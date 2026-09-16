@@ -18,12 +18,18 @@ import {
   assertReportIsBounded,
   createSubagentTracker,
   intersectPermissions,
+  type BoardLimits,
+  type SubagentHandle,
   type SubagentRegistry,
   type SubagentReport,
+  type TaskBoardStore,
 } from "../../orchestration/core/index.js";
+import type { CharacterRegistry } from "../../character/core/index.js";
+import type { ModelEvent } from "../../model/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
 import type { ResolvedConfig } from "../../runtime/core/index.js";
 import { judgeObjective } from "../../session/core/objective.js";
+import { subagentReportStateFromEvent } from "./subagent-recovery.js";
 import { createSession, openSession, type Session } from "../../session/core/session.js";
 import {
   assertIntentUnchanged,
@@ -34,9 +40,21 @@ import {
   type RecipeStep,
   type SkillRegistry,
 } from "../../skill/core/index.js";
+import type { ContextCompactor } from "../../context/core/index.js";
 import type { SystemToolAvailability } from "../../tool/core/index.js";
 import type { Runtime } from "./runtime.js";
-import { createSystemToolRunner, type SessionControlSurface } from "./system-tools.js";
+import {
+  narrowerSandbox,
+  publicWorkspaceBinding,
+  selectSubagentWorkspace,
+  type FrozenSubagentWorkspaces,
+  type SubagentStartedObserver,
+} from "./subagent-workspaces.js";
+import {
+  createSystemToolRunner,
+  type SessionControlSurface,
+  type TaskBoardSurface,
+} from "./system-tools.js";
 
 export function sessionControlSurface(deps: {
   readonly knownSessions: Set<string>;
@@ -189,6 +207,124 @@ export function objectiveJudge(deps: {
 }
 
 /**
+ * 模型伸得到的那块任务图。
+ *
+ * 每一件事都往下委托给任务图的写入口——**这一层不判一条图的规矩**：
+ * 环、悬空、超预算、已开工不换依赖、CAS、终态拒绝改图，全在图那边，
+ * 而且是同一份。这里只做三件事：把模型给的 id 换回引用、把负责人核
+ * 成一份已登记的档案、把「这一跑是谁」填进去。
+ *
+ * 板不属于某一次 Run，所以这一面在一次 Run 之外也造得出来；那时
+ * `by` 就是「没有人」，于是它报不了任何写着名字的节点——这正是想要
+ * 的：没绑档案的一跑本来就不是任何人。
+ */
+export function taskBoardSurface(deps: {
+  readonly boards: TaskBoardStore;
+  /** 点名的负责人得是**已登记**的档案。不认识就当场失败，不等派活时才炸。 */
+  readonly characters: CharacterRegistry;
+  readonly limits: BoardLimits;
+  /**
+   * 这一跑是谁。**每次现取**——这一条 Run 里接管过的话，之后报的进展
+   * 记的是新角色。没绑档案就是没有人，不编一个。
+   */
+  readonly by: () => ExactRef<"character"> | undefined;
+  readonly now: () => Promise<number>;
+}): TaskBoardSurface {
+  const { boards, characters, limits, by } = deps;
+  const at = (board: string): ExactRef<"task-board"> => mintRef("task-board", board);
+  /**
+   * 这个负责人是真有那么一份档案吗。
+   *
+   * 不核的话，一张图可以派给一个根本不存在的角色——图看起来分好了，
+   * 到派活那一刻才发现没人接，而那时前面几步已经跑完了。认不出来
+   * `resolve` 自己会抛 `CHARACTER_NOT_FOUND`。
+   */
+  const known = (ref: ExactRef<"character"> | undefined): void => {
+    if (ref !== undefined) {
+      characters.resolve(ref);
+    }
+  };
+  return {
+    plan: async (input) => {
+      for (const node of input.nodes) {
+        known(node.assignee);
+      }
+      return boards.admit(
+        {
+          nodes: input.nodes,
+          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+        },
+        limits,
+      );
+    },
+    async read(input) {
+      const ref = at(input.board);
+      const held = boards.get(ref);
+      if (input.node !== undefined) {
+        const one = held.nodes.find((node) => node.id === input.node);
+        if (one === undefined) {
+          throw createPrologueError(
+            "TASKBOARD_NOT_FOUND",
+            `This board has no node "${input.node}".`,
+          );
+        }
+        return { version: held.version, terminal: held.terminal, nodes: [one], cursor: undefined };
+      }
+      // 翻页归图自己：游标是**最后一个节点的 id**，不是下标。
+      const page = boards.page({
+        ref,
+        ...(input.state === undefined ? {} : { state: input.state }),
+        ...(input.limit === undefined ? {} : { limit: input.limit }),
+        ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+      });
+      return {
+        version: held.version,
+        terminal: held.terminal,
+        nodes: page.nodes,
+        cursor: page.cursor,
+      };
+    },
+    addNode: async (input) => {
+      known(input.node.assignee);
+      return boards.addNode({
+        ref: at(input.board),
+        expectedVersion: input.version,
+        node: input.node,
+      });
+    },
+    rewire: async (input) =>
+      boards.rewire({
+        ref: at(input.board),
+        expectedVersion: input.version,
+        nodeId: input.node,
+        dependsOn: input.dependsOn,
+      }),
+    reassign: async (input) => {
+      known(input.assignee);
+      return boards.reassign({
+        ref: at(input.board),
+        expectedVersion: input.version,
+        nodeId: input.node,
+        assignee: input.assignee,
+      });
+    },
+    report: async (input) =>
+      boards.report({
+        ref: at(input.board),
+        expectedVersion: input.version,
+        nodeId: input.node,
+        // **谁报的由这一层填**，不收模型给的名字：那样任何一跑都能
+        // 冒充任何角色，而「只报得了自己名下的」就是一句空话。
+        by: by(),
+        note: input.note,
+        atMs: await deps.now(),
+        ...(input.state === undefined ? {} : { to: input.state }),
+        limits,
+      }),
+  };
+}
+
+/**
  * 派一个子任务。
  *
  * 从 `startAgentRun` 里抽出来的九十行。父亲的有效名单是**本 Run 真正
@@ -201,8 +337,43 @@ export function objectiveJudge(deps: {
 export function subagentDispatcher(deps: {
   readonly subagents: ReturnType<typeof createSubagentTracker>;
   readonly registry: SubagentRegistry;
+  /** 这一次父 Run。深度和归属都由引擎写，模型填不进来。 */
+  readonly parentRun: () => ExactRef<"run">;
+  /**
+   * 孩子当前仍需对账时同步标父 control。只在父 Run 尚未真正终态时调用。
+   */
+  readonly notifyParentUncertain?: () => void;
+  /** 不得新派出时抛明确「未派出」的普通错误，不向父 Effect 扔 uncertain。 */
+  readonly assertParentMayDispatch?: () => void;
+  /** 这个孩子 Session 及其后代当前是否仍有未知写。 */
+  readonly descendantNeedsReconcile?: (sessionId: string) => boolean;
+  /** 子 Session 开跑前记下它的深度，下一层不能从键里的点号猜。 */
+  readonly noteChildDepth: (sessionId: string) => void;
+  /**
+   * 持久孩子在关系落盘前把驱动器拦住。不给就是临时 Session，
+   * 没有可恢复身份，不必等。
+   */
+  readonly holdChildStart?: (sessionId: string) => void;
+  readonly releaseChildStart?: (sessionId: string) => void;
+  readonly abortChildStart?: (sessionId: string) => void;
+  /**
+   * 父亲这一跑的取消意图。**不能只听终态 cancelled 事件**——派出
+   * 还卡在起始提交时，父亲已经点了取消，孩子不能在放开闸之后接着跑。
+   */
+  readonly parentCancelled?: () => boolean;
+  readonly onParentCancel?: (listener: () => void) => () => void;
+  /** 持久 Session 才把登记落下。 */
+  readonly durable: boolean;
   /** 起停各叫一声。**不给就是没装钩子。** */
   readonly fireSubagent?: (when: "start" | "end", key: string) => Promise<unknown>;
+  /**
+   * 起停各发一条事件，给外面看。
+   *
+   * 和上面那个钩子是两件事：钩子是**拦截点**（它能拦住这次派出），
+   * 这一条是**给 App 的账**。事件出口在 Run 开跑那一刻才有，所以是
+   * 一个函数而不是一个值。
+   */
+  readonly emitToRun?: (event: ModelEvent) => void;
   readonly systemTools: readonly SystemToolAvailability[];
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly config: ResolvedConfig;
@@ -210,6 +381,19 @@ export function subagentDispatcher(deps: {
   readonly runtime: Runtime;
   readonly session: Session;
   readonly start: Parameters<Runtime["startAgentRun"]>[0]["start"];
+  /**
+   * 这一跑冻住的子目录上限。不给就是未配置，沿用父根；也不隐式传给孙子。
+   */
+  readonly workspaces?: FrozenSubagentWorkspaces;
+  readonly onStarted?: SubagentStartedObserver;
+  /**
+   * 父亲这一跑冻住的摘要实现。不给就是这次没装，孩子也不另编一个。
+   */
+  readonly compactor?: ContextCompactor;
+  /** 父亲这一跑冻住的触发阈值。 */
+  readonly compactAboveTokens: number;
+  /** 父亲这一跑冻住的窗口。 */
+  readonly windowTokens: number;
 }): NonNullable<
   Parameters<typeof createSystemToolRunner>[0]["dispatchSubagent"]
 > {
@@ -226,7 +410,38 @@ export function subagentDispatcher(deps: {
   } = deps;
   return async (request) => {
     assertNoImplicitInheritance(request);
-    subagents.assertCanDispatch();
+    const childKey = request.idempotencyKey;
+    const key = `${frozen.idempotencyKey}.${childKey}`;
+    const parentRun = deps.parentRun();
+    const selected = selectSubagentWorkspace({
+      frozen: deps.workspaces,
+      requested: request.workspace,
+      parentRootRef: rootRef,
+    });
+    const childRootRef = selected?.rootRef ?? rootRef;
+    const selectedRoot = runtime.workspace.get(childRootRef);
+    const claimedWorkspace = selected === undefined ? undefined : publicWorkspaceBinding(selected);
+    const childSandbox =
+      selected === undefined
+        ? undefined
+        : narrowerSandbox(
+            narrowerSandbox(frozen.sandbox, selected.posture),
+            selectedRoot?.posture ?? selected.posture,
+          );
+    /*
+     * 同键重试在已经顶到深度 / 并发上限时仍应拿回同一个孩子。
+     * **不得为查已存在对象占新名额。** 查找按精确父身份 + 子键，
+     * 不把展示用的点号拼接串当成全局身份。
+     */
+    const existing = deps.registry.known({
+      key: childKey,
+      parentSession: session.ref,
+      parentRun,
+    });
+    if (!existing) {
+      deps.assertParentMayDispatch?.();
+      subagents.assertCanDispatch();
+    }
     const effective = intersectPermissions({
       parent: {
         // 父亲的有效名单 = 本 Run **真正开着**的那些：装配了、
@@ -245,7 +460,9 @@ export function subagentDispatcher(deps: {
         .map((tool) => tool.name),
       policyAllowed: systemTools.map((tool) => tool.name),
     });
-    subagents.enter();
+    if (!existing) {
+      subagents.enter();
+    }
     /**
      * 派完就登记。**登记表是「谁还开着」的唯一真相**——没有它，
      * 「派出去」和「等它做完」只能是同一次调用，父亲永远同时
@@ -260,32 +477,75 @@ export function subagentDispatcher(deps: {
      * `claim` 直接回上一个把手，下面这段一个字节都不跑——幂等
      * 键说的正是这件事。
      */
-    // 派出去之前叫一声。**确定性触发**，不靠模型记得说。
-    await deps.fireSubagent?.("start", request.idempotencyKey);
-    const handle = await registry.claim(
+    /*
+     * 这一次是不是真的派出去了。
+     *
+     * **幂等键第二次进来时 `make` 一个字节都不跑**，拿回的是同一个
+     * 把手——那时再发一条「起来了」，外面就会多出一个并不存在的孩子。
+     * `make` 只在头一次跑，所以这个标记是准的。
+     */
+    let dispatchedHere = false;
+    let handle!: SubagentHandle;
+    let childSessionId: string | undefined;
+    let childCancel: (() => Promise<void>) | undefined;
+    let observedChild:
+      | {
+          readonly session: typeof session;
+          readonly started: Awaited<ReturnType<Runtime["startAgentRun"]>>;
+        }
+      | undefined;
+    const abortHeldStart = (): void => {
+      if (childSessionId !== undefined) {
+        deps.abortChildStart?.(childSessionId);
+      }
+    };
+    const stopParentCancel = deps.onParentCancel?.(() => {
+      abortHeldStart();
+      void childCancel?.();
+    });
+    try {
+      handle = await registry.claim(
       {
-        // 带上父亲那一段：两个父亲各自用 `step-1` 当子键很正常，
-        // 不带的话它们会撞成同一个子运行。
-        key: `${frozen.idempotencyKey}.${request.idempotencyKey}`,
+        // 展示键仍带父亲那一段，外面看起来还是 `父.子`。
+        // 查找按精确父 Session/Run + 子键，不靠这段拼接授权。
+        key,
+        childKey,
         parent: frozen.idempotencyKey,
+        parentSession: session.ref,
+        parentRun,
+        durable: deps.durable,
+        ...(claimedWorkspace === undefined ? {} : { workspace: claimedWorkspace }),
+        ...(deps.notifyParentUncertain === undefined
+          ? {}
+          : { onParentUncertain: deps.notifyParentUncertain }),
       },
       async () => {
+        // 派出去之前叫一声。**确定性触发**，不靠模型记得说。
+        await deps.fireSubagent?.("start", request.idempotencyKey);
         // 子线从父线的**已提交历史**分出去，所以打开中的批准、
         // 密钥和授权根能力都不跟着走——分叉搬的是已终态事件账。
         const { session: child } = await session.fork({
           inheritance: request.inheritance ?? "none",
           ...(request.anchor === undefined ? {} : { anchor: request.anchor }),
         });
+        childSessionId = child.ref.id;
+        deps.noteChildDepth(child.ref.id);
+        if (deps.durable || deps.onStarted !== undefined) {
+          deps.holdChildStart?.(child.ref.id);
+        }
         /**
          * 子循环。**同一个 `startAgentRun`**——同一套 Session / Run /
          * Effect / 事件账。它是调度，不是第二套执行核。
          *
          * 权限用求交之后那份：`toolNames` 就是 `effective.tools`，
          * 所以子 Agent 只可能和父亲一样窄。
+         *
+         * 压缩只接这次冻住的实现和两个标量。孩子自己组装指令和历史，
+         * 自己的取消信号、事件和用量；不把父亲的包、信任或权限借过来。
          */
         const childRun = await runtime.startAgentRun({
           session: child,
-          rootRef,
+          rootRef: childRootRef,
           start: {
             ...start,
             messages: [{ role: "user", text: request.instruction }],
@@ -314,12 +574,32 @@ export function subagentDispatcher(deps: {
             idempotencyKey: `${frozen.idempotencyKey}.${request.idempotencyKey}`,
             mode: frozen.limits.mode,
             toolNames: effective.tools,
+            /*
+             * 点名了角色就让它按那份档案干活：角色说明进**它自己**的
+             * 提示，工具在下面这份求交结果之内再收一次。
+             *
+             * **不扩权**：`toolNames` 就是天花板，档案只能在它之内收窄
+             * ——所以一份在别处配着更多工具的档案，在这里只是被收紧，
+             * 而不是拿到了父亲没有的东西。
+             */
+            ...(request.characterRef === undefined
+              ? {}
+              : { characterRef: request.characterRef }),
             network: {
               model: effective.network.model,
               web: effective.network.web,
             },
+            ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
+          },
+          ...(deps.compactor === undefined ? {} : { compactor: deps.compactor }),
+          context: {
+            compactAboveTokens: deps.compactAboveTokens,
+            windowTokens: deps.windowTokens,
           },
         });
+        observedChild = { session: child, started: childRun };
+        childCancel = () => childRun.run.cancel();
+        dispatchedHere = true;
 
         /*
          * 攒它说的话，走到终态时收成一份回报。
@@ -332,14 +612,7 @@ export function subagentDispatcher(deps: {
           if (event.type === "text-delta") {
             text += event.text;
           }
-          const state =
-            event.type === "completed"
-              ? "completed"
-              : event.type === "failed"
-                ? "failed"
-                : event.type === "cancelled"
-                  ? "cancelled"
-                  : undefined;
+          const state = subagentReportStateFromEvent(event.type);
           if (state === undefined) {
             return;
           }
@@ -349,11 +622,17 @@ export function subagentDispatcher(deps: {
            * 成功那一支叫的话，一个挂掉的子任务在钩子看来等于从没结束。
            */
           void deps.fireSubagent?.("end", request.idempotencyKey);
+          const error =
+            event.type === "failed" ? { code: event.error.code } : undefined;
           /**
            * **只回摘要。** 子对话原文、推理过程、大工具输出都不进
            * 父亲的消息——父亲的窗口不是子任务的日志。这里截断，
            * 而 `assertReportIsBounded` 是第二道。
            */
+          if (deps.descendantNeedsReconcile?.(child.ref.id) === true) {
+            deps.notifyParentUncertain?.();
+            deps.registry.notifyUncertainAncestors(session.ref.id);
+          }
           settleReport(
             assertReportIsBounded(
               {
@@ -364,19 +643,29 @@ export function subagentDispatcher(deps: {
                     ? text
                         .trim()
                         .slice(0, config.orchestration.maxReportSummaryChars)
-                    : `the subagent ended as ${state} without saying anything`,
+                    : `the subagent ended as ${event.type} without saying anything`,
                 // 已终态 Run 的事件账在 Session 那边，要细节按引用去读。
                 refs: [],
                 terminal: true,
+                ...(error === undefined ? {} : { error }),
               },
               config.orchestration.maxReportSummaryChars,
             ),
           );
         });
 
+        if (deps.parentCancelled?.() === true) {
+          await childRun.run.cancel();
+          abortHeldStart();
+        }
+
         return {
           session: child.ref,
           run: childRun.run.ref,
+          // 走到这儿说明档案真的冻进去了——绑定不上时上面那句就抛了。
+          ...(request.characterRef === undefined
+            ? {}
+            : { character: request.characterRef }),
           controls: {
             settled,
             cancel: () => childRun.run.cancel(),
@@ -386,17 +675,155 @@ export function subagentDispatcher(deps: {
         };
       },
     );
+      const stopHeldChild = async (): Promise<void> => {
+        if (childCancel !== undefined) {
+          await childCancel().catch(() => undefined);
+        } else {
+          await registry.cancel(handle.ref).catch(() => undefined);
+        }
+        abortHeldStart();
+      };
+
+      /*
+       * 起始提交回来之后，父亲若已经取消，先掐同一条子 Run，再动闸。
+       * onStarted 必须在首个 Provider / 工具前跑完，且能被父取消打断，
+       * 不能把派出卡在一个永不返回的观察回调里。
+       */
+      if (deps.parentCancelled?.() === true) {
+        await stopHeldChild();
+      } else if (dispatchedHere && deps.onStarted !== undefined && observedChild !== undefined) {
+        let stopObserveCancel: (() => void) | undefined;
+        try {
+          await Promise.race([
+            Promise.resolve(
+              deps.onStarted({
+                parentSession: session.ref,
+                parentRun,
+                childSession: observedChild.session,
+                ...(claimedWorkspace === undefined ? {} : { workspace: claimedWorkspace }),
+                run: observedChild.started.run,
+                control: observedChild.started.control,
+                pack: observedChild.started.pack,
+                evidence: observedChild.started.evidence,
+                policy: observedChild.started.policy,
+              }),
+            ),
+            new Promise<never>((_, reject) => {
+              if (deps.parentCancelled?.() === true) {
+                reject(
+                  createPrologueError(
+                    "CANCELLED",
+                    "The parent run was cancelled before the child started.",
+                  ),
+                );
+                return;
+              }
+              stopObserveCancel = deps.onParentCancel?.(() => {
+                reject(
+                  createPrologueError(
+                    "CANCELLED",
+                    "The parent run was cancelled before the child started.",
+                  ),
+                );
+              });
+            }),
+          ]);
+        } catch (error) {
+          await stopHeldChild();
+          throw error;
+        } finally {
+          stopObserveCancel?.();
+        }
+        if (deps.parentCancelled?.() === true) {
+          await stopHeldChild();
+        } else if (childSessionId !== undefined) {
+          deps.releaseChildStart?.(childSessionId);
+        }
+      } else if (childSessionId !== undefined) {
+        deps.releaseChildStart?.(childSessionId);
+      }
+    } catch (error) {
+      /*
+       * 真的 claim 失败必须把这次名额还回去，否则派出一次失败之后
+       * 永远不能继续。孩子已经跑起来时，名额跟它的终态走。
+       */
+      abortHeldStart();
+      if (childCancel !== undefined) {
+        await childCancel().catch(() => undefined);
+      }
+      if (!existing && !dispatchedHere) {
+        subagents.leave();
+      }
+      throw error;
+    } finally {
+      stopParentCancel?.();
+    }
+
+    if (dispatchedHere) {
+      /*
+       * 起停各发一条，**外面于是不必轮询登记表**也知道谁起来了、谁
+       * 结束成了什么样。
+       *
+       * 先登记再发事件：外面拿事件里的 ref 去查，必须已经查得到。
+       * 终态那条等登记表把状态写下之后再发，不能先报结束再还能
+       * 列出 running。
+       */
+      deps.emitToRun?.({
+        type: "subagent-started",
+        ref: handle.ref,
+        key: handle.key,
+        session: handle.session,
+        run: handle.run,
+        parentSession: handle.parentSession,
+        parentRun: handle.parentRun,
+        ...(request.characterRef === undefined
+          ? {}
+          : { character: request.characterRef.id }),
+        ...(handle.workspace === undefined ? {} : { workspace: handle.workspace.id }),
+      });
+      void (registry.settledOf(handle.ref) ?? settled).then(
+        (report) =>
+          deps.emitToRun?.({
+            type: "subagent-ended",
+            ref: handle.ref,
+            state: report.state,
+            session: handle.session,
+            run: handle.run,
+            parentSession: handle.parentSession,
+            parentRun: handle.parentRun,
+            ...(handle.workspace === undefined ? {} : { workspace: handle.workspace.id }),
+          }),
+        () => undefined,
+      );
+    } else if (!existing) {
+      /*
+       * 这次没有真的派出去，**把并发那个位子还回去**。
+       *
+       * `enter()` 紧跟上限检查、在 `claim` 之前占位（中间不留空档是
+       * 对的），而 `leave()` 只挂在真正跑起来的那条路上——于是重复
+       * 派出会占一个不存在的孩子的位子。攒够上限之后，**所有**派出
+       * 都开始失败，而登记表上明明没那么多孩子。
+       */
+      subagents.leave();
+    }
 
     /*
      * 前台就在这儿等它；后台立刻回把手。
      *
      * **后台那条不编结果**：那时它才刚开始跑，把一个还没发生的
      * 结果说成「已完成」，父亲会照着它往下干。
+     *
+     * 等的是**登记表上那一个**，不是上面新建的那个。同一个键第二次
+     * 进来时 `make` 没跑，上面那个 promise 永远不会给结果——那样这次
+     * 工具调用不返回，Run 停在一个既不是完成也不是失败的地方，不超时
+     * 也不报错。而模型重试一次同样的派出就会踩到。
+     *
+     * 头一次派出时两者是同一个对象，所以这不是绕路。
      */
     if (request.background === true) {
       return { handle, report: undefined };
     }
-    return { handle, report: await settled };
+    return { handle, report: await (registry.settledOf(handle.ref) ?? settled) };
   };
 }
 
@@ -406,10 +833,29 @@ export function subagentDispatcher(deps: {
  * 抽出来是为了让「哪些技能可用」这件事有一处可读的落点：可用集是
  * **本 Run 真正开着的工具**求交出来的，不是技能自己声明的那一串。
  * 接受之前还要复验指纹——人改了参数再点执行，旧意图必须作废。
+ *
+ * 装配根把同一本目录、角色限制和冻结绑定已经求交过的名字传进来；
+ * 这里不另开一本，也不自己去扫场景包。工具不因为来源是贡献的就被拒。
+ *
+ * `skills` 是这一次 Run 启动时冻住的定义快照，不是活的登记表。
  */
 export function skillInvoker(deps: {
   readonly skills: SkillRegistry;
-  readonly systemTools: readonly SystemToolAvailability[];
+  /**
+   * 本 Run 当前真正开着、角色允许的工具名。
+   *
+   * **现取**：装配根从普通工具那一套谓词算出来（闭集可用 ∩ 开始名单 ∩
+   * 当前角色 ∩ 本 Session 看得见的贡献工具）。接管换角色之后下一句
+   * invoke 看见的是新角色，不另存一份角色名单。
+   */
+  readonly parentTools: () => readonly string[];
+  /**
+   * 这一轮实际装配且可用的工具名。含内置可用和本 Session/App 已装配的贡献工具。
+   *
+   * 比 `parentTools` 宽：开始名单或角色没收的，Host 上仍可能有——权限岛
+   * 求交时仍只收窄，不会因此扩权。
+   */
+  readonly hostTools: () => readonly string[];
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly config: ResolvedConfig;
   /** 仓库自带的 Skill 要问一句那个根信不信得过。 */
@@ -428,7 +874,7 @@ export function skillInvoker(deps: {
    */
   readonly runRecipeStep?: (step: RecipeStep) => Promise<string>;
 }): NonNullable<Parameters<typeof createSystemToolRunner>[0]["invokeSkill"]> {
-  const { skills, systemTools, frozen, config } = deps;
+  const { skills, parentTools, hostTools, frozen, config } = deps;
   return async (request) => {
     const [id, version] = request.skill.split("@");
     if (
@@ -454,12 +900,8 @@ export function skillInvoker(deps: {
       skillRef: mintRef("skill", `${id}@${version}`),
       parameters: request.parameters,
       mode: request.mode,
-      parentTools: systemTools
-        .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
-        .map((tool) => tool.name),
-      hostTools: systemTools
-        .filter((tool) => tool.available)
-        .map((tool) => tool.name),
+      parentTools: parentTools(),
+      hostTools: hostTools(),
       configuredCredentials: [],
     });
     // 接受之前复验指纹。**用户改了参数再点执行，旧意图必须失效。**

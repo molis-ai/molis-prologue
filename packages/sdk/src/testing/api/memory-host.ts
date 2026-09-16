@@ -15,8 +15,10 @@ import {
   DENY_ALL,
   HOST_PROTOCOL_MAJOR,
   HOST_PROTOCOL_MINOR,
+  CHANNELS_NEEDING_CREDENTIAL,
   isChannelAllowed,
   type NetworkAllowance,
+  patchBaseUnchanged,
 } from "../../host/core/index.js";
 import type {
   CommandReceipt,
@@ -35,9 +37,19 @@ import type {
   WorkspaceMatch,
 } from "../../host/core/index.js";
 
+/**
+ * 一帧正文。
+ *
+ * **写 `Uint8Array` 就是一份真的二进制响应**（音频、图片这类）。它和
+ * 写字符串的差别不只是形状：调用方没要字节的时候，这个 Host 会像真的
+ * Host 那样把它 UTF-8 解一遍——于是「拿文本那条路读二进制会读坏」这件
+ * 事在这里也是真的，不用等到接上真服务才发现。
+ */
+export type MemoryHostFrame = string | Uint8Array;
+
 export interface MemoryHostScript {
-  readonly frames?: readonly string[];
-  readonly turns?: readonly { readonly frames: readonly string[] }[];
+  readonly frames?: readonly MemoryHostFrame[];
+  readonly turns?: readonly { readonly frames: readonly MemoryHostFrame[] }[];
   readonly fail?: Readonly<{ code: "MODEL_HTTP_ERROR" | "MODEL_NETWORK_FAILED"; message: string }>;
   /**
    * 前几次照 `fail` 挂，之后照常吐字。用来测「限流一次、退避、第二次成功」。
@@ -131,12 +143,42 @@ const DEFAULT_CAPABILITIES: HostCapabilityTable = {
 export interface MemoryHostPrepareProbe {
   authScheme?: string;
   toolsInBody?: boolean;
-  /** 最后一次真的送到线上的请求体。用来核「旋钮有没有真的写进去」。 */
+  /**
+   * 最后一次真的送到线上的请求体，**按 UTF-8 解出来的文本**。
+   *
+   * **二进制请求体在这儿是失真的**：解不出来的字节会变成替换字符，而
+   * 一个替换字符占的字节数和原来那个也不一样。核 JSON 那类文本用它；
+   * 要核字节（附件、改图那条路的 multipart）用 `bodyBytes`。
+   */
   bodyText?: string;
+  /** 最后一次送出去的**原始字节**。二进制请求体只能看这个。 */
+  bodyBytes?: Uint8Array;
+  /**
+   * 每一次送出去的请求体，按顺序。
+   *
+   * 一条 Run 里派了子 Agent 的时候，线上会有**父亲那几次和孩子那几次**
+   * ——只留最后一次的话，「孩子的提示里有那份角色说明、父亲的里没有」
+   * 这种事根本没地方看。
+   */
+  bodies?: string[];
   /** 最后一次发去了哪个地址。用来核「换了目标就真的换了地址」。 */
   endpoint?: string;
+  /**
+   * 最后一次算的是哪条通道。
+   *
+   * 「放行了模型不等于放行了网页」这句话只有在这儿看得见：一次走错通道
+   * 的调用在一台两条都开着的 Runtime 上**照样成功**，看结果分不出来。
+   */
+  channel?: string;
   /** 出网准备被调用了几次。**核「零次」要靠它**。 */
   prepareCount?: number;
+  /**
+   * 最后一次带出去的额外头。
+   *
+   * 「adapter 说的类型真的写到线上了吗」只有在这儿看得见——Host 那侧
+   * 原来会把 `content-type` 无条件盖成 JSON，而那种覆盖是**静默**的。
+   */
+  extraHeaders?: Readonly<Record<string, string>>;
 }
 
 interface CallRecord {
@@ -256,7 +298,20 @@ export function createMemoryHost(
       };
     },
     async readClock(): Promise<ClockReading> {
-      commandCount += 1;
+      /*
+       * **看一眼钟不算一条命令。**
+       *
+       * 这个计数器上面写着它管什么：「握手之后还发过几条命令」，而断言
+       * 它的那几处数的是**出网准备、写密钥、授权根**这类真的动了什么的
+       * 调用。读钟一样都不动。
+       *
+       * 算进来会让「创建过程出网和工具次数为零」变成一句假话：建 Runtime
+       * 要把落盘的副作用账读回来，而判哪一笔待批过期得知道现在几点。那
+       * 一下读钟是这一步必须的，不是它碰了不该碰的东西。
+       *
+       * 想数读钟次数的话，`clock` 就在回执上，自己包一层比让这个计数器
+       * 同时管两件事强。
+       */
       return clock.read();
     },
     async declareSandbox(input: { posture: HostSandboxPosture }): Promise<void> {
@@ -349,21 +404,40 @@ export function createMemoryHost(
       }
       checkNetworkTarget(input.endpoint, allowance);
       probe.authScheme = input.authScheme;
+      if (input.extraHeaders !== undefined) {
+        probe.extraHeaders = input.extraHeaders;
+      }
       probe.bodyText = new TextDecoder().decode(input.body);
+      // **原样留一份。** 上面那份对二进制是失真的，见 `bodyText` 的说明。
+      probe.bodyBytes = Uint8Array.from(input.body);
+      probe.bodies = [...(probe.bodies ?? []), probe.bodyText];
       probe.endpoint = input.endpoint;
+      probe.channel = input.channel;
       probe.toolsInBody = probe.bodyText.includes('"tools"');
       probe.prepareCount = (probe.prepareCount ?? 0) + 1;
       /*
-       * **`model` 通道必须带钥匙。** 一次没有钥匙的模型调用是 bug
-       * 不是功能——放过去只会在对方那边变成一个 401。
+       * **和真 Host 同一份判据，两条。**
        *
-       * `web` 通道可以不带：公开网页没有钥匙。
+       * 一、有几条通道必须带钥匙（名单在 `CHANNELS_NEEDING_CREDENTIAL`，
+       * 现役只有 `model`）：一次没有钥匙的模型调用是 bug 不是功能，放过
+       * 去只会在对方那边变成一个 401。
+       *
+       * 二、**声明了钥匙怎么上线，就得真有一把。** `none` 是「这一次没
+       * 有钥匙」，不是「钥匙随便」——声明 `bearer` 却不给，真 Host 在派
+       * 出那一刻报「凭证不可用」。这一条原来这儿没有，于是一条在真 Host
+       * 上**永远走不通**的路在替身上是绿的。
        */
       if (input.credentialRef === undefined) {
-        if (input.channel !== "web") {
+        if (CHANNELS_NEEDING_CREDENTIAL.includes(input.channel)) {
           throw createPrologueError(
             "MODEL_NETWORK_FAILED",
             `Egress on the "${input.channel}" channel needs a credential.`,
+          );
+        }
+        if (input.authScheme !== "none") {
+          throw createPrologueError(
+            "MODEL_NETWORK_FAILED",
+            "Credential is not available.",
           );
         }
       } else if (!credentials.has(input.credentialRef.id)) {
@@ -419,7 +493,7 @@ export function createMemoryHost(
         record.status = "failed";
         record.dispatched = true;
         for (const frame of (script.frames ?? []).slice(0, script.failAfterFrames ?? 0)) {
-          input.onFrame(frame);
+          deliver(input, frame);
         }
         const signal = script.failSignal;
         record.dispatched = signal?.dispatched !== false;
@@ -443,7 +517,7 @@ export function createMemoryHost(
         if (cancelled(record)) {
           return "cancelled";
         }
-        input.onFrame(frame);
+        deliver(input, frame);
       }
       if (cancelled(record)) {
         return "cancelled";
@@ -824,17 +898,54 @@ export function createMemoryHost(
           "That checkpoint is not available for this authorized root.",
         );
       }
+      if (input.sessionId !== undefined && held.sessionId !== input.sessionId) {
+        throw createPrologueError(
+          "CHECKPOINT_NOT_FOUND",
+          "That checkpoint is not available for this session.",
+        );
+      }
+      const includeContents = input.includeContents === true;
+      if (includeContents) {
+        const maxBytes = input.maxBytes;
+        if (typeof maxBytes !== "number" || !Number.isInteger(maxBytes) || maxBytes < 1) {
+          throw createPrologueError(
+            "WORKSPACE_READ_FAILED",
+            "A reviewable rewind preview needs a positive maxBytes limit.",
+          );
+        }
+      }
       const current = files[held.path];
       const digest = async (text: string | undefined) =>
         text === undefined ? undefined : sha256Hex(new TextEncoder().encode(text));
+      const currentExists = current !== undefined;
+      const restoredExists = held.before !== undefined;
       const file = {
         path: held.path,
         current: await digest(current),
         restored: await digest(held.before),
+        ...(includeContents
+          ? {
+              contents: {
+                current: { exists: currentExists, text: current ?? "" },
+                restored: { exists: restoredExists, text: held.before ?? "" },
+              },
+            }
+          : {}),
       };
+      if (includeContents) {
+        const payload = new TextEncoder().encode(JSON.stringify(file.contents));
+        if (payload.byteLength > (input.maxBytes as number)) {
+          throw createPrologueError(
+            "WORKSPACE_TOO_LARGE",
+            `That rewind review exceeds the ${input.maxBytes}-byte limit; nothing can be approved.`,
+          );
+        }
+      }
       return {
         checkpointId: input.checkpointId,
         files: [file],
+        sessionId: held.sessionId,
+        runId: held.runId,
         fingerprint: `${file.path}:${file.current ?? "-"}`,
       };
     },
@@ -869,12 +980,13 @@ export function createMemoryHost(
       commandCount += 1;
       const path = normalizeRelativePath(proposal.path);
       const current = files[path];
-      const expected = proposal.baseText === "" ? undefined : proposal.baseText;
-      // 和真实 Host 同一条判据：基础内容不一致就冲突，不覆盖。
-      if (current !== expected) {
+      // 和真实 Host 同一条判据：分开核对存在性和正文，空文件不是不存在。
+      if (!patchBaseUnchanged(current, proposal)) {
         throw createPrologueError(
           "PATCH_BASE_CHANGED",
-          "That file changed after the patch was prepared; the patch was not applied.",
+          current === undefined
+            ? "That file no longer exists; the patch was not applied."
+            : "That file changed after the patch was prepared; the patch was not applied.",
         );
       }
       const id = `cp-${nextCheckpoint++}`;
@@ -896,10 +1008,21 @@ export function createMemoryHost(
       };
     },
     async rewindToCheckpoint(input) {
+      const held = checkpoints.get(input.checkpointId);
+      if (held === undefined) {
+        throw createPrologueError("CHECKPOINT_NOT_FOUND", "There is no such checkpoint.");
+      }
+      if (input.sessionId !== undefined && held.sessionId !== input.sessionId) {
+        throw createPrologueError(
+          "CHECKPOINT_NOT_FOUND",
+          "That checkpoint is not available for this session.",
+        );
+      }
       if (input.expectPreview !== undefined) {
         const now = await this.previewRewind({
           rootRef: input.rootRef,
           checkpointId: input.checkpointId,
+          ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
         });
         if (now.fingerprint !== input.expectPreview) {
           throw createPrologueError(
@@ -909,10 +1032,6 @@ export function createMemoryHost(
         }
       }
       commandCount += 1;
-      const held = checkpoints.get(input.checkpointId);
-      if (held === undefined) {
-        throw createPrologueError("CHECKPOINT_NOT_FOUND", "There is no such checkpoint.");
-      }
       if (held.before === undefined) {
         delete files[held.path];
       } else {
@@ -925,7 +1044,14 @@ export function createMemoryHost(
       // 内存 Host 不真的起进程。它只证明状态机：脚本给什么就回什么。
       const scripted = options.commands?.[request.executable];
       if (scripted === undefined) {
-        return { exitCode: 127, stdout: "", stderr: "not found", truncated: false, timedOut: false };
+        return {
+          exitCode: 127,
+          stdout: "",
+          stderr: "not found",
+          truncated: false,
+          timedOut: false,
+          cancelled: false,
+        };
       }
       return {
         exitCode: scripted.exitCode ?? 0,
@@ -933,6 +1059,7 @@ export function createMemoryHost(
         stderr: scripted.stderr ?? "",
         truncated: scripted.truncated ?? false,
         timedOut: scripted.timedOut ?? false,
+        cancelled: scripted.cancelled ?? false,
       };
     },
     async readFile(input) {
@@ -972,7 +1099,28 @@ export function createMemoryHost(
   };
 }
 
-function nextFrames(script: MemoryHostScript, turn: number): readonly string[] {
+/**
+ * 把一帧交出去，**按真实 Host 的规矩**。
+ *
+ * 要字节就交字节，要文本就交文本——两边不匹配的那两种，走的是真实 Host
+ * 会走的那条路：写着字符串的一帧按 UTF-8 编成字节，写着字节的一帧按
+ * UTF-8 解成文本（于是解不出来的字节变成替换字符，和线上一模一样）。
+ */
+function deliver(
+  input: {
+    readonly onFrame: (chunk: string) => void;
+    readonly onBytes?: (chunk: Uint8Array) => void;
+  },
+  frame: MemoryHostFrame,
+): void {
+  if (input.onBytes !== undefined) {
+    input.onBytes(typeof frame === "string" ? new TextEncoder().encode(frame) : frame);
+    return;
+  }
+  input.onFrame(typeof frame === "string" ? frame : new TextDecoder().decode(frame));
+}
+
+function nextFrames(script: MemoryHostScript, turn: number): readonly MemoryHostFrame[] {
   if (script.turns !== undefined) {
     const current = script.turns[turn];
     if (current === undefined) {

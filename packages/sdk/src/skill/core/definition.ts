@@ -103,6 +103,13 @@ export interface SkillRegistry {
     readonly capabilities: readonly string[];
     readonly forAutoSelection?: boolean;
   }): { readonly entries: readonly SkillCatalogEntry[]; readonly fingerprint: string };
+  /**
+   * 这一刻所有已登记定义的隔离副本，含嵌套的参数 / 配方 / 工具名单。
+   *
+   * 之后的登记、更新、注销和对原对象的修改都碰不到这份。进行中的
+   * Run 握的是派出时这一份，不是活的登记表。
+   */
+  snapshot(): SkillRegistry;
 }
 
 function keyOf(id: string, version: number): string {
@@ -114,6 +121,54 @@ function fingerprintOf(entries: readonly SkillCatalogEntry[]): string {
   return fingerprintText(
     entries.map((entry) => `${entry.id}@${entry.version}:${entry.shape}`).join("|"),
   );
+}
+
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/**
+ * 嵌套可变字段单独拷开。原 manifest、返回对象、以及它们里面的
+ * tools / recipe / parameters 被改掉之后，快照里仍是派出时那一份。
+ */
+function cloneManifest(manifest: SkillManifest): SkillManifest {
+  return {
+    id: manifest.id,
+    version: manifest.version,
+    label: manifest.label,
+    shape: manifest.shape,
+    tools: [...manifest.tools],
+    ...(manifest.recipe === undefined
+      ? {}
+      : {
+          recipe: {
+            steps: manifest.recipe.steps.map((step) => ({
+              id: step.id,
+              tool: step.tool,
+              args: cloneJson(step.args),
+            })),
+          },
+        }),
+    ...(manifest.needsCredentials === undefined
+      ? {}
+      : { needsCredentials: [...manifest.needsCredentials] }),
+    ...(manifest.requiresCapabilities === undefined
+      ? {}
+      : { requiresCapabilities: [...manifest.requiresCapabilities] }),
+    ...(manifest.humanInvocable === undefined ? {} : { humanInvocable: manifest.humanInvocable }),
+    ...(manifest.autoSelectable === undefined ? {} : { autoSelectable: manifest.autoSelectable }),
+    ...(manifest.body === undefined ? {} : { body: manifest.body }),
+    ...(manifest.parameters === undefined ? {} : { parameters: cloneJson(manifest.parameters) }),
+    ...(manifest.fromRoot === undefined
+      ? {}
+      : {
+          fromRoot: {
+            kind: manifest.fromRoot.kind,
+            id: manifest.fromRoot.id,
+            revision: manifest.fromRoot.revision,
+          },
+        }),
+  };
 }
 
 export function createSkillRegistry(): SkillRegistry {
@@ -218,6 +273,14 @@ export function createSkillRegistry(): SkillRegistry {
       // 顺序确定，否则指纹会无故变化。
       entries.sort((a, b) => (a.ref.id < b.ref.id ? -1 : a.ref.id > b.ref.id ? 1 : 0));
       return { entries, fingerprint: fingerprintOf(entries) };
+    },
+
+    snapshot(): SkillRegistry {
+      const isolated = createSkillRegistry();
+      for (const skill of byKey.values()) {
+        isolated.register(cloneManifest(skill.manifest));
+      }
+      return isolated;
     },
   };
 }

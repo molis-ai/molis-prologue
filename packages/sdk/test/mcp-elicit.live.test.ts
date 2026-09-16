@@ -71,7 +71,7 @@ describe("复用同一个等人账本", () => {
     const runtime = await ready();
     try {
       const request = readElicitRequest(ASKS);
-      const pending = runtime.effects.pendings.open(
+      const pending = await runtime.effects.pendings.open(
         elicitToPending(request, 60_000),
         await runtime.readClock(),
       );
@@ -93,11 +93,11 @@ describe("复用同一个等人账本", () => {
     const runtime = await ready();
     try {
       const request = readElicitRequest(ASKS);
-      const pending = runtime.effects.pendings.open(
+      const pending = await runtime.effects.pendings.open(
         elicitToPending(request, 60_000),
         await runtime.readClock(),
       );
-      const outcome = runtime.effects.pendings.answer(
+      const outcome = await runtime.effects.pendings.answer(
         pending.ref,
         { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] },
         await runtime.readClock(),
@@ -141,7 +141,7 @@ describe("复用同一个等人账本", () => {
 describe("重启之后", () => {
   it("**打开的征求还在**", async () => {
     const first = await ready();
-    const pending = first.effects.pendings.open(
+    const pending = await first.effects.pendings.open(
       elicitToPending(readElicitRequest(ASKS), 600_000),
       await first.readClock(),
     );
@@ -168,11 +168,11 @@ describe("重启之后", () => {
 
   it("**已结束的答不了**", async () => {
     const first = await ready();
-    const pending = first.effects.pendings.open(
+    const pending = await first.effects.pendings.open(
       elicitToPending(readElicitRequest(ASKS), 600_000),
       await first.readClock(),
     );
-    first.effects.pendings.answer(
+    await first.effects.pendings.answer(
       pending.ref,
       { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] },
       await first.readClock(),
@@ -316,7 +316,7 @@ describe("只有人能答", () => {
   it("**一份征求的答案不能由另一个 Runtime 面替出来**", async () => {
     // 等人账本按握手主人隔离：别人的那一笔看起来像不存在。
     const mine = await ready();
-    const pending = mine.effects.pendings.open(
+    const pending = await mine.effects.pendings.open(
       elicitToPending(readElicitRequest(ASKS), 600_000),
       await mine.readClock(),
     );

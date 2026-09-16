@@ -22,7 +22,7 @@
 
 ## 装配根拆成了哪几步
 
-`createRuntime` 现在 **2783 行**（1097–3879），整个文件 4306 行。下面这些命名步骤是从它里面抽出去的：
+`createRuntime` 现在 **3805 行**（1388–5193），整个文件 5645 行。下面这些命名步骤是从它里面抽出去的：
 
 **握手前后两相**（判据 vs 装配，失败方式不同）
 - `resolveJudgement`：姿态、权限模式、配置、规则。**全在碰 Host 之前算完**——非法组合要在握手之前失败，那样外部副作用是真的为零。
@@ -41,14 +41,16 @@
 
 **App 手上的会话那一族**（`session-surface.ts`，230 → 23 行调用）
 - `sessionSurface`：建、找、翻、回退、导入。判据和 `surfaces.ts` 一样——不闭包捕获装配根的任何局部，十来样全靠参数拿。搬得动是因为那 230 行里**有行为**（列表要接着往下翻到凑够一页、墓碑的不列、回退先动盘再记账），不只是接线；留在装配根那边只剩「谁接给了它」。
-- 场景包装在这一层（`create({ pack, executors })`），见 [`scenario-pack/README.md`](../scenario-pack/README.md)。
+- 场景包装在这一层：`create({ pack, executors })`，以及原 Session 的 `open(ref, { pack, executors })`。执行器按 Session 持有，Run 开始冻结；显式重新绑定只影响下一次 Run，兼容包复用共享目录登记。见 [消费合同](../../../../docs/slices/session-pack-bindings.md) 和 [`scenario-pack/README.md`](../scenario-pack/README.md)。
 
 **目标裁判**（`objectiveJudge`，44 → 2 行调用）
 - 循环每轮问一次「达成了没、是不是原地打转」。它自己记着上次量到几份回执——**有状态，而那点状态是它自己的事**，不该摊在装配根的躯干里。窄口只要它真碰的两样（`Pick<Session, "objective" | "noteObjective">`、`Pick<EvidenceLedger, "settle">`）。
 
 剩下的是接线 + 入口对象本身（`Runtime` 接口 544 行、66 个成员，大半是一行转发）。
 
-**债还了一部分，但 `createRuntime` 的行数没降。** 搬走 274 行的同时 Session 级装配又加进来约 270 行，所以这个数字从 2781 走到 2783。**行数不是进展的度量**——「会话怎么来、怎么找、怎么回到之前那一刻」现在有了自己的落点，这才是。
+**债还了一部分，但 `createRuntime` 的行数没降。** 搬走 274 行的同时 Session 级装配又加进来约 270 行，所以那一刀之后这个数字从 2781 走到 2783。**行数不是进展的度量**——「会话怎么来、怎么找、怎么回到之前那一刻」现在有了自己的落点，这才是。
+
+**此后又长了一千行**（2783 → 3805）：出图、搜索、说话听写、界面控制、以及对着别家 harness 补的那几个按钮，每一样都在这里加了一段接线。下面那张表里的行数是**那一次量的**，不是现在的——`startAgentRun` 现在是 1314 行（3804–5118）。结论没变（它长是因为主链长），但**再动这个文件之前该重新量一遍**，别照着一张旧表下判断。
 
 **剩下最大的一块是 `startAgentRun`（878 行，2985–3862）**，它不是下一刀。量过每一段真正要传的东西之后：
 
@@ -82,3 +84,17 @@
 - **策略槽，不是随便换内核。** strategy-registry 有固定槽：agent-loop-driver、context-pack-assembler、model-resolution、refinement、tool-scheduler 等，standard-preset 给默认装填。strategy-resolution 算出这次 run 用哪套，core-gate 卡住不许越过的硬边界。缺的槽记 unavailable / fallback，不静默换成别的内核。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+
+Skill 调用从普通工具的当前可见集合取得父权限，包含当前 Session/App 贡献工具，并跟随角色接管收紧；不另建工具目录。见 [消费修复合同](../../../../docs/slices/skill-contributed-tools.md)。
+
+
+## 子任务独立目录接入合同
+
+本 Run 显式冻结可分配的已授权子目录，模型只能选择标识；同一根不并发交给两个孩子。受信应用在子执行前接上真实 Run 的观察与审批，不能替换执行链。目录来源随原父子关系恢复，未知副作用不重放。详见 [消费合同](../../../../docs/slices/subagent-workspaces.md)。
+
+## 续聊执行事实装配
+
+显式会话续聊消费 Session 的有序事实投影，经 Context 数据来源与预算进入同一 Agent opening。旧聚合文字不重复加入，新 Run 只记新 prompt，历史工具不重派。见 [消费修复合同](../../../../docs/slices/session-tool-history.md)。
+
+固定资料消费补充（2026-09-16）：按 [资料合同](../../../../docs/slices/agent-text-materials.md) 的线路修复，Context负责数据条目的显式JSON来源包装及预算，composition两个入模入口复用同一表示；原pack正文不变，资料不能伪装成裸用户授权。

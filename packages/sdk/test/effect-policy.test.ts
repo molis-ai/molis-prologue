@@ -8,6 +8,7 @@ import {
   type PolicyRule,
   type PrologueError,
 } from "../src/index.js";
+import { createEffectChain } from "../src/effect-policy/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -127,7 +128,7 @@ describe("规则求值", () => {
     expect(host.commandCount()).toBe(before);
 
     // 真准备一次，决定必须和预演一样。
-    const effect = runtime.effects.prepare(
+    const effect = await runtime.effects.prepare(
       { ...PROPOSAL, inputFingerprint: "fp-dry" },
       await runtime.readClock(),
     );
@@ -165,7 +166,7 @@ describe("副作用链", () => {
   it("准备阶段目标副作用次数为零，也不签发派出名额", async () => {
     const { runtime, now } = await chained([{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }]);
     let ran = 0;
-    const effect = runtime.effects.prepare(PROPOSAL, now);
+    const effect = await runtime.effects.prepare(PROPOSAL, now);
     expect(effect.state).toBe("awaiting-approval");
     // 还没批准就派出——直接拒，且 run 一次没跑。
     const error = await asyncFailure(() =>
@@ -177,15 +178,15 @@ describe("副作用链", () => {
 
   it("同一输入指纹只准备一次，不新长版本", async () => {
     const { runtime, now } = await chained([{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }]);
-    const first = runtime.effects.prepare(PROPOSAL, now);
-    const again = runtime.effects.prepare(PROPOSAL, now);
+    const first = await runtime.effects.prepare(PROPOSAL, now);
+    const again = await runtime.effects.prepare(PROPOSAL, now);
     expect(again.ref.id).toBe(first.ref.id);
   });
 
   it("拒绝之后零执行", async () => {
     const { runtime, now } = await chained([{ source: "org", effect: "deny", match: { what: "path" as const, under: ["src"] } }]);
     let ran = 0;
-    const effect = runtime.effects.prepare(PROPOSAL, now);
+    const effect = await runtime.effects.prepare(PROPOSAL, now);
     expect(effect.state).toBe("denied");
     await asyncFailure(() =>
       runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) }),
@@ -196,17 +197,17 @@ describe("副作用链", () => {
   it("批准之后执行一次，且不能再派第二次", async () => {
     const { runtime, now } = await chained([{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }]);
     let ran = 0;
-    const effect = runtime.effects.prepare(PROPOSAL, now);
+    const effect = await runtime.effects.prepare(PROPOSAL, now);
     const pending = effect.pending;
     expect(pending?.kind).toBe("effect-approval");
 
-    const outcome = runtime.effects.pendings.answer(
+    const outcome = await runtime.effects.pendings.answer(
       pending!.ref,
       { kind: "effect-approval", answer: "allow" },
       now,
     );
     expect(outcome.authorized).toBe(true);
-    runtime.effects.settle(effect.ref, outcome.authorized);
+    expect(runtime.effects.get(effect.ref)?.state).toBe("authorized");
 
     const receipt = await runtime.effects.dispatch(effect.ref, {
       recheck: () => true,
@@ -227,7 +228,7 @@ describe("副作用链", () => {
   it("Host 复核不过就不执行，执行次数为零", async () => {
     const { runtime, now } = await chained([{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }]);
     let ran = 0;
-    const effect = runtime.effects.prepare(PROPOSAL, now);
+    const effect = await runtime.effects.prepare(PROPOSAL, now);
     const error = await asyncFailure(() =>
       runtime.effects.dispatch(effect.ref, { recheck: () => false, run: async () => void (ran += 1) }),
     );
@@ -238,7 +239,7 @@ describe("副作用链", () => {
   it("结果未知进对账，不自动再做", async () => {
     const { runtime, now } = await chained([{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }]);
     let ran = 0;
-    const effect = runtime.effects.prepare(PROPOSAL, now);
+    const effect = await runtime.effects.prepare(PROPOSAL, now);
     await asyncFailure(() =>
       runtime.effects.dispatch(effect.ref, {
         recheck: () => true,
@@ -260,11 +261,393 @@ describe("副作用链", () => {
 
   it("取消尚未派出的可以；已派出的不能用取消冒充没执行", async () => {
     const { runtime, now } = await chained([{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }]);
-    const a = runtime.effects.prepare(PROPOSAL, now);
-    expect(runtime.effects.cancel(a.ref).state).toBe("cancelled");
+    const a = await runtime.effects.prepare(PROPOSAL, now);
+    expect((await runtime.effects.cancel(a.ref)).state).toBe("cancelled");
 
-    const b = runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-2" }, now);
+    const b = await runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-2" }, now);
     await runtime.effects.dispatch(b.ref, { recheck: () => true, run: async () => {} });
-    expect(failure(() => runtime.effects.cancel(b.ref)).code).toBe("EFFECT_ALREADY_DISPATCHED");
+    expect((await asyncFailure(() => runtime.effects.cancel(b.ref))).code).toBe("EFFECT_ALREADY_DISPATCHED");
+  });
+});
+
+function latch() {
+  let notifyEntered!: () => void;
+  let notifyRelease!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    notifyEntered = resolve;
+  });
+  const hold = new Promise<void>((resolve) => {
+    notifyRelease = resolve;
+  });
+  return {
+    entered,
+    hold,
+    arrive: () => notifyEntered(),
+    release: () => notifyRelease(),
+  };
+}
+
+describe("派出等待与取消", () => {
+  it("复核等待期间取消：零登记、零执行，状态仍是 cancelled", async () => {
+    const inner = createMemoryHost();
+    let opens = 0;
+    const host = {
+      ...inner,
+      openDispatch: async (input: Parameters<typeof inner.openDispatch>[0]) => {
+        opens += 1;
+        return inner.openDispatch(input);
+      },
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      rules: [{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }],
+      posture: { sandbox: "workspace-write" },
+    });
+    const gate = latch();
+    let ran = 0;
+    const effect = await runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-recheck-cancel" }, await runtime.readClock());
+    const work = runtime.effects.dispatch(effect.ref, {
+      recheck: async () => {
+        gate.arrive();
+        await gate.hold;
+        return true;
+      },
+      run: async () => {
+        ran += 1;
+      },
+    });
+    await gate.entered;
+    expect((await runtime.effects.cancel(effect.ref)).state).toBe("cancelled");
+    gate.release();
+    const error = await asyncFailure(() => work);
+    expect(error.code).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(opens).toBe(0);
+    expect(ran).toBe(0);
+    expect(runtime.effects.get(effect.ref)?.state).toBe("cancelled");
+    await runtime.shutdown();
+  });
+
+  it("复核拒绝时若已取消，不得用 failed 盖掉 cancelled", async () => {
+    const { runtime, now } = await chained([{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }]);
+    const gate = latch();
+    let ran = 0;
+    const effect = await runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-recheck-false-cancel" }, now);
+    const work = runtime.effects.dispatch(effect.ref, {
+      recheck: async () => {
+        gate.arrive();
+        await gate.hold;
+        return false;
+      },
+      run: async () => {
+        ran += 1;
+      },
+    });
+    await gate.entered;
+    expect((await runtime.effects.cancel(effect.ref)).state).toBe("cancelled");
+    gate.release();
+    const error = await asyncFailure(() => work);
+    expect(error.code).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(ran).toBe(0);
+    expect(runtime.effects.get(effect.ref)?.state).toBe("cancelled");
+    await runtime.shutdown();
+  });
+
+  it("Host 登记在途时取消必须拒绝，且这一次目标仍会执行", async () => {
+    const inner = createMemoryHost();
+    const gate = latch();
+    let opens = 0;
+    const host = {
+      ...inner,
+      openDispatch: async (input: Parameters<typeof inner.openDispatch>[0]) => {
+        opens += 1;
+        gate.arrive();
+        await gate.hold;
+        return inner.openDispatch(input);
+      },
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      rules: [{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }],
+      posture: { sandbox: "workspace-write" },
+    });
+    let ran = 0;
+    const effect = await runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-open-cancel" }, await runtime.readClock());
+    const work = runtime.effects.dispatch(effect.ref, {
+      recheck: () => true,
+      run: async () => {
+        ran += 1;
+      },
+    });
+    await gate.entered;
+    expect((await asyncFailure(() => runtime.effects.cancel(effect.ref))).code).toBe("EFFECT_ALREADY_DISPATCHED");
+    expect(runtime.effects.get(effect.ref)?.state).toBe("dispatching");
+    gate.release();
+    const receipt = await work;
+    expect(receipt.state).toBe("completed");
+    expect(opens).toBe(1);
+    expect(ran).toBe(1);
+    expect(runtime.effects.get(effect.ref)?.state).toBe("completed");
+    expect((await asyncFailure(() => runtime.effects.cancel(effect.ref))).code).toBe("EFFECT_ALREADY_DISPATCHED");
+    await runtime.shutdown();
+  });
+
+  it("两次同 Effect 派出交错：只有一次登记和一次执行", async () => {
+    const inner = createMemoryHost();
+    const gate = latch();
+    let opens = 0;
+    const host = {
+      ...inner,
+      openDispatch: async (input: Parameters<typeof inner.openDispatch>[0]) => {
+        opens += 1;
+        gate.arrive();
+        await gate.hold;
+        return inner.openDispatch(input);
+      },
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      rules: [{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }],
+      posture: { sandbox: "workspace-write" },
+    });
+    let ran = 0;
+    const effect = await runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-compete" }, await runtime.readClock());
+    const first = runtime.effects.dispatch(effect.ref, {
+      recheck: () => true,
+      run: async () => {
+        ran += 1;
+      },
+    });
+    await gate.entered;
+    const second = await asyncFailure(() =>
+      runtime.effects.dispatch(effect.ref, {
+        recheck: () => true,
+        run: async () => {
+          ran += 1;
+        },
+      }),
+    );
+    expect(second.code).toBe("EFFECT_ALREADY_DISPATCHED");
+    expect(opens).toBe(1);
+    expect(ran).toBe(0);
+    gate.release();
+    const receipt = await first;
+    expect(receipt.state).toBe("completed");
+    expect(opens).toBe(1);
+    expect(ran).toBe(1);
+    await runtime.shutdown();
+  });
+
+  it("没有 Host 权威时，同一 Effect 仍只能进入一次派出窗口", async () => {
+    let n = 0;
+    const chain = createEffectChain({
+      newId: () => `e${(n += 1)}`,
+      rules: [{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }],
+      posture: resolvePosture({ sandbox: "workspace-write" }),
+    });
+    const effect = await chain.prepare({ ...PROPOSAL, inputFingerprint: "fp-no-authority" }, { wallTimeMs: 1, monotonicMs: 1 });
+    let ran = 0;
+    const results = await Promise.allSettled([
+      chain.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) }),
+      chain.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) }),
+    ]);
+    const fulfilled = results.filter((one) => one.status === "fulfilled");
+    const rejected = results.filter((one) => one.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({ code: "EFFECT_ALREADY_DISPATCHED" });
+    expect(ran).toBe(1);
+    expect(chain.get(effect.ref)?.state).toBe("completed");
+  });
+});
+
+describe("关联审批一次提交", () => {
+  it("允许回答提交后 Effect 已授权，不能再补一次任意布尔 settle", async () => {
+    const { runtime, now } = await chained([
+      { source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } },
+    ]);
+    const effect = await runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-linked-allow" }, now);
+    const outcome = await runtime.effects.pendings.answer(
+      effect.pending!.ref,
+      { kind: "effect-approval", answer: "allow" },
+      now,
+    );
+    expect(outcome.authorized).toBe(true);
+    expect(runtime.effects.get(effect.ref)).toMatchObject({ state: "authorized", pending: { state: "settled" } });
+    expect("settle" in runtime.effects).toBe(false);
+  });
+
+  it("稍后只留一笔等待且期限不延长；调整后旧批准不能派出", async () => {
+    const { runtime, now } = await chained([
+      { source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } },
+    ]);
+    const effect = await runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-later-adjust" }, now);
+    const later = await runtime.effects.pendings.answer(
+      effect.pending!.ref,
+      { kind: "effect-approval", answer: "later" },
+      now,
+    );
+    expect(later.authorized).toBe(false);
+    expect(later.reopened?.expiresAtMs).toBe(effect.pending?.expiresAtMs);
+    expect(runtime.effects.get(effect.ref)).toMatchObject({
+      state: "awaiting-approval",
+      pending: { ref: later.reopened?.ref, state: "open" },
+    });
+    expect(
+      (await asyncFailure(() =>
+        runtime.effects.pendings.answer(
+          effect.pending!.ref,
+          { kind: "effect-approval", answer: "allow" },
+          now,
+        ),
+      )).code,
+    ).toBe("PENDING_ALREADY_SETTLED");
+    const adjusted = await runtime.effects.pendings.answer(
+      later.reopened!.ref,
+      { kind: "effect-approval", answer: "adjust", adjusted: { text: "revised" } },
+      now,
+    );
+    expect(adjusted.authorized).toBe(false);
+    expect(runtime.effects.get(effect.ref)?.state).toBe("denied");
+    let ran = 0;
+    expect(
+      (await asyncFailure(() =>
+        runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) }),
+      )).code,
+    ).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(ran).toBe(0);
+  });
+
+  it("并发允许与拒绝只能留下一套事实", async () => {
+    const { runtime, now } = await chained([
+      { source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } },
+    ]);
+    const effect = await runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-compete-answer" }, now);
+    const allowing = runtime.effects.pendings.answer(
+      effect.pending!.ref,
+      { kind: "effect-approval", answer: "allow" },
+      now,
+    );
+    const denying = runtime.effects.pendings.answer(
+      effect.pending!.ref,
+      { kind: "effect-approval", answer: "deny" },
+      now,
+    );
+    const results = await Promise.allSettled([allowing, denying]);
+    const fulfilled = results.filter((one) => one.status === "fulfilled") as PromiseFulfilledResult<{
+      authorized: boolean;
+    }>[];
+    const rejected = results.filter((one) => one.status === "rejected") as PromiseRejectedResult[];
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]?.reason).toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
+    expect(runtime.effects.get(effect.ref)?.state).toBe(fulfilled[0]?.value.authorized ? "authorized" : "denied");
+    expect(runtime.effects.pendings.get(effect.pending!.ref)?.state).toBe("settled");
+  });
+
+  it("准备提交被拒绝时不公布提案，并沿用 pending-store-failed 审计", async () => {
+    const inner = createMemoryHost();
+    let rejectNext = false;
+    const host = {
+      ...inner,
+      storage: new Proxy(inner.storage, {
+        get(target, key, receiver) {
+          if (key === "commit" || key === "commitBatch") {
+            const write = Reflect.get(target, key, receiver) as (...input: never[]) => Promise<unknown>;
+            return async (...args: never[]) => {
+              if (rejectNext) {
+                throw Object.assign(new Error("required commit rejected"), { code: "STORAGE_CONFLICT" });
+              }
+              return write.apply(target, args);
+            };
+          }
+          const value = Reflect.get(target, key, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      rules: [{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }],
+      posture: { sandbox: "workspace-write" },
+    });
+    rejectNext = true;
+    const rejectedAt = await runtime.readClock();
+    expect(
+      (
+        await asyncFailure(() =>
+          runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-prepare-reject" }, rejectedAt),
+        )
+      ).code,
+    ).toBe("STORAGE_CONFLICT");
+    expect(runtime.effects.find("fp-prepare-reject")).toBeUndefined();
+    expect(runtime.ledgerFailures).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "pending-store-failed" })]),
+    );
+    rejectNext = false;
+    const next = await runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-prepare-ok" }, await runtime.readClock());
+    expect(next.state).toBe("awaiting-approval");
+    await runtime.shutdown();
+  });
+});
+
+describe("恢复查询", () => {
+  it("无存储同进程模式也返回已有取消事实，且不把结束等待装回可回答集合", async () => {
+    let n = 0;
+    const chain = createEffectChain({
+      newId: () => `mem${(n += 1)}`,
+      rules: [{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }],
+      posture: resolvePosture({ sandbox: "workspace-write" }),
+    });
+    const effect = await chain.prepare(
+      { ...PROPOSAL, inputFingerprint: "fp-memory-cancel", origin: { session: "s-memory" } },
+      { wallTimeMs: 10, monotonicMs: 10 },
+    );
+    const pendingRef = effect.pending!.ref;
+    await chain.pendings.cancel(pendingRef);
+    const report = await chain.readRecovery();
+    expect(report.unavailable).toEqual([]);
+    expect(report.effects).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ref: effect.ref,
+          state: "cancelled",
+          preparedAtMs: 10,
+          proposal: expect.objectContaining({ origin: { session: "s-memory" } }),
+          pending: expect.objectContaining({
+            ref: pendingRef,
+            state: "cancelled",
+            origin: { session: "s-memory" },
+            preparedAtMs: 10,
+          }),
+        }),
+      ]),
+    );
+    const recovered = report.effects[0];
+    if (recovered?.proposal.subject.what === "path") {
+      (recovered.proposal.subject.segments as string[]).push("mutated");
+    }
+    expect(chain.get(effect.ref)?.proposal.subject).toEqual({
+      what: "path",
+      segments: ["src", "a.ts"],
+    });
+    expect(chain.pendings.get(pendingRef)?.state).toBe("cancelled");
+    expect(
+      (await asyncFailure(() =>
+        chain.pendings.answer(pendingRef, { kind: "effect-approval", answer: "allow" }, { wallTimeMs: 11, monotonicMs: 11 }),
+      )).code,
+    ).toBe("PENDING_ALREADY_SETTLED");
+    let ran = 0;
+    expect(
+      (
+        await asyncFailure(() =>
+          chain.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) }),
+        )
+      ).code,
+    ).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(ran).toBe(0);
   });
 });

@@ -13,7 +13,7 @@ import {
   type FSWatcher,
   statSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { isSkippedDir, normalizeRelativePath } from "../core/workspace-path.js";
@@ -27,7 +27,6 @@ const EXCERPT = 200;
 
 export class NodeWorkspace {
   private readonly roots = new Map<string, string>();
-  private nextId = 1;
 
   authorize(path: string): WorkspaceGrant {
     if (typeof path !== "string" || path.trim().length < 1) {
@@ -42,8 +41,7 @@ export class NodeWorkspace {
     if (!statSync(canonical).isDirectory()) {
       throw createPrologueError("RUNTIME_OPTIONS_INVALID", "path must be a directory.");
     }
-    const id = `root-${this.nextId}`;
-    this.nextId += 1;
+    const id = `root-${randomBytes(16).toString("hex")}`;
     this.roots.set(id, canonical);
     return {
       ref: mintRef("authorized-root", id),

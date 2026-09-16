@@ -38,3 +38,15 @@
 - **落盘的是索引和状态，不是整棵树。**
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+## 已有 Host 授权接入合同
+
+`workspace.adopt(grant, options?)` 只接 Host 签发的不透明授权；先由同一 Host 核验可用，再复用 authorize 的忽略规则、档位、工作目录和未信任初始化。失败不登记，输入副本固定。原生消费入口与完成门见 [补充合同](../../../../docs/slices/host-grant-adoption.md)。不新增阈值或默认授权。
+
+## Checkpoint ownership across Host restarts
+
+Current authorization and durable directory identity have separate lifetimes. The Host privately binds checkpoints to the canonical directory and its filesystem identity, and checks current authorization on every access. Reauthorization may recover the same directory; reused grant ids, another directory, replacement directories and legacy records without durable identity cannot grant access. Private identity never appears in public receipts or events. Native assembly stores checkpoints under the current App private data directory. See the bounded [contract](../../../../docs/slices/checkpoint-ownership.md).
+
+## 受控检查点回退合同
+
+检查点的可审查确认使用既有 Host 预览的可选有界完整内容，由 workspace 发布不可变 RewindReview 资源并进入唯一 Effect/Pending。绑定 Session 的 mutator 不得读写其他 Session 的检查点；批准绑定当前根、检查点、实际范围和预览正文。Host 在写入串行区内完成全体路径预检与基线复验；读失败不是不存在，未知/部分执行进入既有需对账语义。可配置上限来自现有 resource 配置，不新增槽或恢复账。接口、边界与验收见 [本次合同](../../../../docs/slices/checkpoint-review.md)。

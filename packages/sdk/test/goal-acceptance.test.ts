@@ -40,11 +40,17 @@ const evidence = (input: {
   checks?: readonly { executable: string; argv?: readonly string[]; exitCode?: number; timedOut?: boolean }[];
 }): CompletionEvidence => ({
   changes: (input.changes ?? []).map((path) => ({ path, byteLength: 1, checkpointId: "cp-1" })),
-  checks: (input.checks ?? []).map((one) => ({
+  checks: (input.checks ?? []).map((one, at) => ({
     executable: one.executable,
     argv: one.argv ?? [],
     exitCode: one.exitCode ?? 0,
     timedOut: one.timedOut ?? false,
+    cancelled: false,
+    truncated: false,
+    stdout: "",
+    stderr: "",
+    commandId: `cmd-${at + 1}`,
+    effectRef: { kind: "effect" as const, id: `e-${at + 1}`, revision: 1 },
   })),
   gaps: [],
   resolved: true,

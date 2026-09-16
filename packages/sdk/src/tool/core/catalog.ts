@@ -16,6 +16,21 @@ export interface ToolRegistration {
   readonly parameters: Readonly<Record<string, unknown>>;
   /** 这个工具会造成哪一类副作用。决定它要不要过门。 */
   readonly effectKind: EffectKind;
+  /**
+   * **谁把这一笔送进副作用链。**
+   *
+   * - `broker`（默认）：本块送。目标是「叫这个名字的工具」。MCP 带
+   *   进来的、抓网页、问用户、派子 Agent、接管——它们没有第二个主人，
+   *   都是这一档。
+   * - `owner`：**副作用的主人自己送**。写文件送的是那条路径、跑命令
+   *   送的是可执行文件加 argv——那才是硬拒绝名单和路径规则比得上的
+   *   形状。本块这时不另起一笔，只递加严和「该问人时怎么等」。
+   *
+   * 两层各准备一笔的话，**人批的就不是执行的那笔**：人对着「叫 write
+   * 的工具」点头，而「notes.md 这条路径」自己再判一次，判出来是拒绝
+   * 也没人知道。见需求 `chain.md` 的「一次动作一笔」。
+   */
+  readonly gate?: "broker" | "owner";
   /** 声明的超时。**只能比 Runtime 硬上限更短**，不能更长。 */
   readonly timeoutMs: number;
   readonly idempotency: ToolIdempotency;

@@ -162,17 +162,233 @@ export function assertInvariantsHeld(pack: ContextPack, invariants: CompactionIn
   }
 }
 
+/** 成功摘要 / 已提交摘录的模型可见正文合计上限。超了整次拒绝。 */
+export const MAX_COMPACTION_SUMMARY_BYTES = 64 * 1024;
+
+/** 每次请求前的窗口默认。`compactAboveTokens` 只是触发点，不是这个数。 */
+export const DEFAULT_CONTEXT_WINDOW_TOKENS = 120_000;
+
+/**
+ * 压缩记录的来源。**闭集**，由 Runtime / Agent 赋予，摘要器不能改标。
+ *
+ * 和打包那一侧的 `ContextSource` 不是同一套：这里只回答「这段在压缩
+ * 里算谁的」，不回答「进包时算指令还是数据」。
+ */
+export type ContextCompactionSource =
+  | "user"
+  | "assistant"
+  | "tool-result"
+  | "generated-summary"
+  | "context-data"
+  | "runtime";
+
+/**
+ * 交给摘要器的一条。`role` / `text` 沿现役；`source` / `origin` 由运行时
+ * 从真实打包和历史来源填，**不靠正文前缀猜**。
+ */
+export interface ContextCompactionRecord {
+  readonly role: string;
+  readonly text: string;
+  readonly source?: ContextCompactionSource;
+  readonly origin?: string;
+}
+
+/** 模型选出的一条原文。`record` 是本次 `older` 的从零索引。 */
+export interface ContextCompactionExcerpt {
+  readonly record: number;
+  readonly text: string;
+}
+
+/**
+ * 摘要器的返回。string 沿现役非空 / 64KiB 路径；excerpts 走原文选择。
+ * 显式 `{ excerpts: [] }` 是一次有效选择：这次没有新增保留原文。
+ * 它不等于缺失结果、空 string，也不是「必须已有 retained」。
+ * 两种都不是「把对象当字符串用」。
+ */
+export type ContextCompactionResult =
+  | string
+  | { readonly excerpts: readonly ContextCompactionExcerpt[] };
+
+export interface ValidatedCompactionExcerpt {
+  readonly record: number;
+  readonly text: string;
+  readonly start: number;
+}
+
 /**
  * 把旧段收成一份摘要的那个人。**由装配提供**（`context-compaction` 槽）。
  *
  * 模块自己不带一个：写摘要要么调模型（那是产品判断：用哪个模型、
  * 花多少钱），要么按规则截（那样的「摘要」不如不压）。没装就是
  * **压不了**——那时超预算是一次明确的失败，不是悄悄丢掉一半历史。
+ *
+ * 只消费 `older` 的现役实现仍可被调用。`instructions` / `retained` 只
+ * 帮助选择，不属于可改写的旧段。
  */
 export type ContextCompactor = (input: {
-  /** 要收起来的那一段，按顺序。 */
-  readonly older: readonly { readonly role: string; readonly text: string }[];
-}) => Promise<string>;
+  /** 要收起来的那一段，按顺序。只含切点前真正可被替换的记录。 */
+  readonly older: readonly ContextCompactionRecord[];
+  /**
+   * 本 Run 的取消信号。真实 Agent 路径必须提供；只消费 `older` 的
+   * 实现仍可被调用，分支摘要调用保持原样。
+   */
+  readonly signal?: AbortSignal;
+  /** 本 Run 当前用户原话与已生效 steer，按原顺序。 */
+  readonly instructions?: readonly string[];
+  /** 本 Run 已经提交、不可再改写的摘录。 */
+  readonly retained?: readonly ContextCompactionRecord[];
+}) => Promise<ContextCompactionResult>;
+
+export function isContextCompactionExcerptResult(
+  value: unknown,
+): value is { readonly excerpts: readonly ContextCompactionExcerpt[] } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Array.isArray((value as { readonly excerpts?: unknown }).excerpts)
+  );
+}
+
+export function asContextCompactionResult(value: unknown): ContextCompactionResult | undefined {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (isContextCompactionExcerptResult(value)) {
+    return value;
+  }
+  return undefined;
+}
+
+function compactionInvalid(why: string): never {
+  throw createPrologueError("CONTEXT_COMPACTION_INVALID", why);
+}
+
+/**
+ * 校验模型选出的原文。整批拒绝，不择善提交。
+ *
+ * 显式空数组合法：零条新增摘录。非数组仍拒绝。条目仍要求非空原文切片。
+ * 不接受模型提供的 role / source / origin：正文从 `older` 里逐字拷贝。
+ * 同一记录同一文字只留一次，按原记录顺序、同记录中的原文位置排列。
+ */
+export function validateContextCompactionExcerpts(
+  older: readonly ContextCompactionRecord[],
+  excerpts: readonly ContextCompactionExcerpt[],
+): readonly ValidatedCompactionExcerpt[] {
+  if (!Array.isArray(excerpts)) {
+    compactionInvalid("A compaction needs a summary or excerpts; the old prefix is still in force.");
+  }
+  const accepted: ValidatedCompactionExcerpt[] = [];
+  const seen = new Set<string>();
+  for (const item of excerpts) {
+    if (item === null || typeof item !== "object") {
+      compactionInvalid("Each excerpt must name a record and a contiguous slice of its text.");
+    }
+    const record = item.record;
+    const text = item.text;
+    if (typeof text !== "string" || text.length < 1) {
+      compactionInvalid("An excerpt must be a non-empty contiguous slice of the source record.");
+    }
+    if (!Number.isSafeInteger(record) || record < 0 || record >= older.length) {
+      compactionInvalid("An excerpt record index is out of range.");
+    }
+    const sourceText = older[record]?.text;
+    if (typeof sourceText !== "string") {
+      compactionInvalid("An excerpt record index is out of range.");
+    }
+    const start = sourceText.indexOf(text);
+    if (start < 0) {
+      compactionInvalid("An excerpt must match the source record verbatim.");
+    }
+    const key = `${record}\0${text}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    accepted.push({
+      record,
+      start,
+      text: sourceText.slice(start, start + text.length),
+    });
+  }
+  return accepted.sort((left, right) => left.record - right.record || left.start - right.start);
+}
+
+/** 已提交摘录在模型可见上下文里的来源包装。正文本身仍是原记录逐字拷贝。 */
+export function wrapRetainedExcerpt(record: {
+  readonly source?: ContextCompactionSource;
+  readonly origin?: string;
+  readonly text: string;
+}): string {
+  const source = record.source ?? "context-data";
+  const origin = boundedCompactionOrigin(record.origin);
+  if (origin !== undefined) {
+    return `[retained ${source} ${origin}]\n${record.text}`;
+  }
+  return `[retained ${source}]\n${record.text}`;
+}
+
+export function wrapGeneratedSummary(summary: string): string {
+  return `[earlier conversation, summarised]\n${summary}`;
+}
+
+export function utf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).byteLength;
+}
+
+/**
+ * 压缩元数据上的出处。只留有界引用；绝对路径、模型塞进 callId 的
+ * 路径标签直接省略，不改原文、不编一个「看起来像出处」的替代值。
+ */
+export function boundedCompactionOrigin(origin: string | undefined): string | undefined {
+  if (origin === undefined || origin.length < 1 || origin.length > 80) {
+    return undefined;
+  }
+  if (origin.startsWith("/") || origin.startsWith("\\") || origin.startsWith("~")) {
+    return undefined;
+  }
+  if (/^[A-Za-z]:[\\/]/.test(origin)) {
+    return undefined;
+  }
+  if (origin.includes("/") || origin.includes("\\")) {
+    return undefined;
+  }
+  if (!/^[A-Za-z0-9._:@-]+$/.test(origin)) {
+    return undefined;
+  }
+  return origin;
+}
+
+/**
+ * 把摘要器的返回收成有界文字。分支摘要复用同一份选择校验 / 来源包装，
+ * 不引入跨轮摘录状态。空 excerpts 不能收成空正文摘要。
+ */
+export function renderContextCompactionResult(
+  older: readonly ContextCompactionRecord[],
+  result: ContextCompactionResult,
+): string {
+  if (typeof result === "string") {
+    return result;
+  }
+  const validated = validateContextCompactionExcerpts(older, result.excerpts);
+  if (validated.length < 1) {
+    compactionInvalid(
+      "A compaction needs a summary; dropping the old prefix without one is not compaction.",
+    );
+  }
+  return validated
+    .map((one) => {
+      const record = older[one.record];
+      if (record === undefined) {
+        compactionInvalid("An excerpt record index is out of range.");
+      }
+      return wrapRetainedExcerpt({
+        text: one.text,
+        ...(record.source === undefined ? {} : { source: record.source }),
+        ...(record.origin === undefined ? {} : { origin: record.origin }),
+      });
+    })
+    .join("\n");
+}
 
 /**
  * 这一轮该不该压。

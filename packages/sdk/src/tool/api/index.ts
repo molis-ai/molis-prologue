@@ -7,8 +7,10 @@ export {
   SYSTEM_TOOL_NAMES,
 } from "../core/index.js";
 export type {
+  InputQuestion,
   SystemToolAvailability,
   SystemToolName,
+  ToolAbort,
   ToolCallRequest,
   ToolCatalog,
   ToolCatalogLimits,
@@ -30,4 +32,11 @@ export {
   type CodeStep,
   type CodeToolRunner,
   type CodeValue,
+} from "../core/index.js";
+export {
+  findDeferredTools,
+  splitDeferredTools,
+  type DeferrableToolSpec,
+  type DeferredSplit,
+  type DeferredToolNote,
 } from "../core/index.js";

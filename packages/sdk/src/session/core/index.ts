@@ -11,7 +11,24 @@ export {
   type SessionRewind,
   type SessionState,
 } from "./session.js";
-export { startRun, type Run, type RunState } from "./run.js";
+export {
+  projectConversation,
+  projectConversationTurn,
+  type ConversationFact,
+  type ConversationTurn,
+  type ConversationUserMessage,
+  type SessionConversation,
+} from "./conversation.js";
+export {
+  isTerminalEventType,
+  isTerminalRunState,
+  startRun,
+  type Run,
+  type RunDriver,
+  type RunState,
+  type TerminalRunState,
+} from "./run.js";
+export { listUnfinishedRuns, type UnfinishedRunRecord } from "./run-journal.js";
 export {
   assertSummaryIsBounded,
   selectInheritedRuns,

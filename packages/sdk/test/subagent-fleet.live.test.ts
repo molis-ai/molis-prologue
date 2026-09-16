@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   createRuntime,
   createSubagentRegistry,
+  isPrologueError,
   MAX_STEER_CHARS,
   type ModelEvent,
   type Runtime,
   type SubagentControls,
+  type SubagentHandle,
   type SubagentReport,
-  type SubagentState,
+  type SubagentTerminalState,
 } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -201,7 +203,7 @@ describe("子运行登记表", () => {
 
   function child(): {
     controls: SubagentControls;
-    finish: (state: SubagentState) => void;
+    finish: (state: SubagentTerminalState) => void;
     cancels: number;
     steers: { text: string; interrupt: boolean }[];
   } {
@@ -225,7 +227,7 @@ describe("子运行登记表", () => {
         },
         steer: (text: string, interrupt: boolean) => steers.push({ text, interrupt }),
       },
-      finish: (state: SubagentState) =>
+      finish: (state: SubagentTerminalState) =>
         done({
           sessionRef: mintRef("session", "s1"),
           state,
@@ -243,6 +245,13 @@ describe("子运行登记表", () => {
     session: mintRef("session", "s1"),
     run: mintRef("run", "r1"),
     controls: one.controls,
+  });
+
+  const owned = (key: string, parent: string) => ({
+    key,
+    parent,
+    parentSession: mintRef("session", `${parent}-s`),
+    parentRun: mintRef("run", `${parent}-r`),
   });
 
   const registryOn = (c: ReturnType<typeof clock>) => {
@@ -263,8 +272,8 @@ describe("子运行登记表", () => {
       built += 1;
       return (await make(one)())!;
     };
-    const first = await registry.claim({ key: "p.k1", parent: "p" }, build);
-    const again = await registry.claim({ key: "p.k1", parent: "p" }, build);
+    const first = await registry.claim(owned("p.k1", "p"), build);
+    const again = await registry.claim(owned("p.k1", "p"), build);
     expect(again.ref.id).toBe(first.ref.id);
     // 第二次**没有真的再跑一个**。
     expect(built).toBe(1);
@@ -283,8 +292,8 @@ describe("子运行登记表", () => {
       return (await make(one)())!;
     };
     const [a, b] = await Promise.all([
-      registry.claim({ key: "p.k1", parent: "p" }, build),
-      registry.claim({ key: "p.k1", parent: "p" }, build),
+      registry.claim(owned("p.k1", "p"), build),
+      registry.claim(owned("p.k1", "p"), build),
     ]);
     expect(b.ref.id).toBe(a.ref.id);
     expect(built).toBe(1);
@@ -295,9 +304,155 @@ describe("子运行登记表", () => {
     // 的是第一个父亲的孩子。
     const c = clock();
     const registry = registryOn(c);
-    const a = await registry.claim({ key: "p1.step-1", parent: "p1" }, make(child()));
-    const b = await registry.claim({ key: "p2.step-1", parent: "p2" }, make(child()));
+    const a = await registry.claim(owned("p1.step-1", "p1"), make(child()));
+    const b = await registry.claim(owned("p2.step-1", "p2"), make(child()));
     expect(b.ref.id).not.toBe(a.ref.id);
+  });
+
+  it("展示键点号拼接不能跨父 Session/Run 复用", async () => {
+    const c = clock();
+    const registry = registryOn(c);
+    const alpha = child();
+    const beta = child();
+    const parentA = {
+      key: "root.with.dots.child",
+      parent: "root.with.dots",
+      parentSession: mintRef("session", "alpha-s"),
+      parentRun: mintRef("run", "alpha-r"),
+      childKey: "child",
+    };
+    const parentB = {
+      key: "root.with.dots.child",
+      parent: "root",
+      parentSession: mintRef("session", "beta-s"),
+      parentRun: mintRef("run", "beta-r"),
+      childKey: "with.dots.child",
+    };
+    const a = await registry.claim(parentA, make(alpha));
+    expect(
+      registry.known({
+        key: "child",
+        parentSession: parentA.parentSession,
+        parentRun: parentA.parentRun,
+      }),
+    ).toBe(true);
+    expect(
+      registry.known({
+        key: "with.dots.child",
+        parentSession: parentB.parentSession,
+        parentRun: parentB.parentRun,
+      }),
+    ).toBe(false);
+    const b = await registry.claim(parentB, make(beta));
+    expect(b.ref.id).not.toBe(a.ref.id);
+    expect(registry.list()).toHaveLength(2);
+    expect(a.key).toBe("root.with.dots.child");
+    expect(b.key).toBe("root.with.dots.child");
+    const again = await registry.claim(parentA, make(child()));
+    expect(again.ref.id).toBe(a.ref.id);
+  });
+
+  it("展示键撞车的两个父亲并发 claim 各建一个", async () => {
+    const c = clock();
+    const registry = registryOn(c);
+    let builtA = 0;
+    let builtB = 0;
+    const [a, b] = await Promise.all([
+      registry.claim(
+        {
+          key: "root.with.dots.child",
+          parent: "root.with.dots",
+          parentSession: mintRef("session", "alpha-s"),
+          parentRun: mintRef("run", "alpha-r"),
+          childKey: "child",
+        },
+        async () => {
+          builtA += 1;
+          await Promise.resolve();
+          return (await make(child())())!;
+        },
+      ),
+      registry.claim(
+        {
+          key: "root.with.dots.child",
+          parent: "root",
+          parentSession: mintRef("session", "beta-s"),
+          parentRun: mintRef("run", "beta-r"),
+          childKey: "with.dots.child",
+        },
+        async () => {
+          builtB += 1;
+          await Promise.resolve();
+          return (await make(child())())!;
+        },
+      ),
+    ]);
+    expect(a.ref.id).not.toBe(b.ref.id);
+    expect(builtA).toBe(1);
+    expect(builtB).toBe(1);
+  });
+
+  it("恢复两条展示键相同的关系仍按父身份分开", async () => {
+    const c = clock();
+    const registry = registryOn(c);
+    const alpha: SubagentHandle = {
+      ref: mintRef("subagent", "sub-alpha"),
+      key: "root.with.dots.child",
+      parent: "root.with.dots",
+      parentSession: mintRef("session", "alpha-s"),
+      parentRun: mintRef("run", "alpha-r"),
+      session: mintRef("session", "alpha-child-s"),
+      run: mintRef("run", "alpha-child-r"),
+      state: "completed",
+      startedAtMs: 1,
+    };
+    const beta: SubagentHandle = {
+      ...alpha,
+      ref: mintRef("subagent", "sub-beta"),
+      parent: "root",
+      parentSession: mintRef("session", "beta-s"),
+      parentRun: mintRef("run", "beta-r"),
+      session: mintRef("session", "beta-child-s"),
+      run: mintRef("run", "beta-child-r"),
+    };
+    registry.restore({
+      handle: alpha,
+      report: {
+        sessionRef: alpha.session,
+        state: "completed",
+        summary: "ALPHA-PRIVATE-EVIDENCE",
+        refs: [],
+        terminal: true,
+      },
+    });
+    registry.restore({ handle: beta });
+    expect(registry.list()).toHaveLength(2);
+    expect(
+      registry.known({
+        key: "child",
+        parentSession: alpha.parentSession,
+        parentRun: alpha.parentRun,
+      }),
+    ).toBe(true);
+    expect(
+      registry.known({
+        key: "with.dots.child",
+        parentSession: beta.parentSession,
+        parentRun: beta.parentRun,
+      }),
+    ).toBe(true);
+    const reused = await registry.claim(
+      {
+        key: "root.with.dots.child",
+        parent: "root",
+        parentSession: beta.parentSession,
+        parentRun: beta.parentRun,
+        childKey: "with.dots.child",
+      },
+      make(child()),
+    );
+    expect(reused.ref.id).toBe(beta.ref.id);
+    expect(reused.ref.id).not.toBe(alpha.ref.id);
   });
 
   it("**等其中任意一个**", async () => {
@@ -305,8 +460,8 @@ describe("子运行登记表", () => {
     const registry = registryOn(c);
     const one = child();
     const two = child();
-    await registry.claim({ key: "p.a", parent: "p" }, make(one));
-    await registry.claim({ key: "p.b", parent: "p" }, make(two));
+    await registry.claim(owned("p.a", "p"), make(one));
+    await registry.claim(owned("p.b", "p"), make(two));
     setTimeout(() => one.finish("completed"), 0);
 
     const outcome = await registry.wait({ mode: "any", timeoutMs: 5_000 });
@@ -321,8 +476,8 @@ describe("子运行登记表", () => {
     const registry = registryOn(c);
     const one = child();
     const two = child();
-    await registry.claim({ key: "p.a", parent: "p" }, make(one));
-    await registry.claim({ key: "p.b", parent: "p" }, make(two));
+    await registry.claim(owned("p.a", "p"), make(one));
+    await registry.claim(owned("p.b", "p"), make(two));
     one.finish("completed");
     setTimeout(() => two.finish("failed"), 0);
 
@@ -338,8 +493,8 @@ describe("子运行登记表", () => {
     const registry = registryOn(c);
     const done = child();
     const stuck = child();
-    await registry.claim({ key: "p.a", parent: "p" }, make(done));
-    await registry.claim({ key: "p.b", parent: "p" }, make(stuck));
+    await registry.claim(owned("p.a", "p"), make(done));
+    await registry.claim(owned("p.b", "p"), make(stuck));
     done.finish("completed");
     await done.controls.settled;
 
@@ -356,7 +511,7 @@ describe("子运行登记表", () => {
     const c = clock();
     const registry = registryOn(c);
     const one = child();
-    await registry.claim({ key: "p.a", parent: "p" }, make(one));
+    await registry.claim(owned("p.a", "p"), make(one));
 
     const outcome = await registry.wait({ mode: "all", timeoutMs: 0 });
     expect(outcome.timedOut).toBe(true);
@@ -379,7 +534,7 @@ describe("子运行登记表", () => {
   it("**等到超时不是失败**：说清谁还在跑", async () => {
     const c = clock();
     const registry = registryOn(c);
-    await registry.claim({ key: "p.a", parent: "p" }, make(child()));
+    await registry.claim(owned("p.a", "p"), make(child()));
     const outcome = await registry.wait({ mode: "all", timeoutMs: 50 });
     expect(outcome.timedOut).toBe(true);
     expect(outcome.pending).toHaveLength(1);
@@ -390,19 +545,65 @@ describe("子运行登记表", () => {
     const registry = registryOn(c);
     const mine = child();
     const theirs = child();
-    await registry.claim({ key: "p1.a", parent: "p1" }, make(mine));
-    await registry.claim({ key: "p2.a", parent: "p2" }, make(theirs));
+    await registry.claim(owned("p1.a", "p1"), make(mine));
+    await registry.claim(owned("p2.a", "p2"), make(theirs));
 
-    await registry.cancelAll("p1");
+    await registry.cancelAll({
+      session: mintRef("session", "p1-s"),
+      run: mintRef("run", "p1-r"),
+    });
     expect(mine.cancels).toBe(1);
     expect(theirs.cancels).toBe(0);
+  });
+
+  it("cancelAll 按精确父 Session/Run 认孩子，不靠幂等键文本", async () => {
+    const c = clock();
+    const registry = registryOn(c);
+    const mine = child();
+    const sameKey = child();
+    await registry.claim(owned("p1.a", "p1"), make(mine));
+    await registry.claim(
+      {
+        key: "p1.b",
+        parent: "p1",
+        parentSession: mintRef("session", "p1-s"),
+        parentRun: mintRef("run", "other-r"),
+      },
+      make(sameKey),
+    );
+    await registry.cancelAll({
+      session: mintRef("session", "p1-s"),
+      run: mintRef("run", "p1-r"),
+    });
+    expect(mine.cancels).toBe(1);
+    expect(sameKey.cancels).toBe(0);
+  });
+
+  it("**按引用掐一个在跑的，它真的停了**", async () => {
+    /*
+     * `runtime.subagents.cancel` 就是这一条的公开入口。**不传下去的
+     * 话，外面显示已取消，而那个子进程还在改文件、还在花钱。**
+     *
+     * 端到端造不出「一个还在跑的孩子」——内存 Host 的脚本一给就跑完，
+     * 而它的 `hang` 是整台的（父亲也会挂）。所以这条落在窄口。
+     */
+    const c = clock();
+    const registry = registryOn(c);
+    const one = child();
+    const handle = await registry.claim(owned("p.a", "p"), make(one));
+    expect(registry.get(handle.ref)?.state).toBe("running");
+
+    await registry.cancel(handle.ref);
+    expect(one.cancels).toBe(1);
+    // 登记表上也认了这件事，不是还挂在「跑着」。
+    expect(registry.get(handle.ref)?.state).toBe("cancelled");
   });
 
   it("已经结束的再掐一次不是错误", async () => {
     const c = clock();
     const registry = registryOn(c);
     const one = child();
-    const handle = await registry.claim({ key: "p.a", parent: "p" }, make(one));
+    const handle = await registry.claim(owned("p.a", "p"), make(one));
     one.finish("completed");
     await one.controls.settled;
     await registry.cancel(handle.ref);
@@ -413,7 +614,7 @@ describe("子运行登记表", () => {
     const c = clock();
     const registry = registryOn(c);
     const one = child();
-    const handle = await registry.claim({ key: "p.a", parent: "p" }, make(one));
+    const handle = await registry.claim(owned("p.a", "p"), make(one));
 
     registry.steer(handle.ref, "换个方向", "next");
     registry.steer(handle.ref, "马上停", "now");
@@ -428,7 +629,7 @@ describe("子运行登记表", () => {
     const c = clock();
     const registry = registryOn(c);
     const one = child();
-    const handle = await registry.claim({ key: "p.a", parent: "p" }, make(one));
+    const handle = await registry.claim(owned("p.a", "p"), make(one));
     one.finish("completed");
     await one.controls.settled;
 
@@ -441,10 +642,130 @@ describe("子运行登记表", () => {
   it("话要有界，也不能是空的", async () => {
     const c = clock();
     const registry = registryOn(c);
-    const handle = await registry.claim({ key: "p.a", parent: "p" }, make(child()));
+    const handle = await registry.claim(owned("p.a", "p"), make(child()));
     expect(() => registry.steer(handle.ref, "   ", "next")).toThrow();
     expect(() => registry.steer(handle.ref, "长".repeat(MAX_STEER_CHARS + 1), "next")).toThrow(
       /transcript, not a nudge/,
     );
+  });
+
+  it("省略 refs 的 wait 只等这个父 Run 的直接孩子", async () => {
+    const c = clock();
+    const registry = registryOn(c);
+    const mine = child();
+    const theirs = child();
+    await registry.claim(owned("p1.a", "p1"), make(mine));
+    await registry.claim(owned("p2.a", "p2"), make(theirs));
+    theirs.finish("completed");
+    await theirs.controls.settled;
+
+    const outcome = await registry.wait({
+      mode: "all",
+      timeoutMs: 0,
+      parent: { session: mintRef("session", "p1-s"), run: mintRef("run", "p1-r") },
+    });
+    expect(outcome.pending).toHaveLength(1);
+    expect(outcome.pending[0]?.parent).toBe("p1");
+    expect(outcome.settled).toHaveLength(0);
+    expect(outcome.settled.some((one) => one.report.summary.includes("ended completed"))).toBe(
+      false,
+    );
+  });
+
+  it("显式等待或转向别人的孩子整次 SUBAGENT_NOT_FOUND，不读摘要", async () => {
+    const c = clock();
+    const registry = registryOn(c);
+    const mine = child();
+    const theirs = child();
+    const own = await registry.claim(owned("p1.a", "p1"), make(mine));
+    const foreign = await registry.claim(owned("p2.a", "p2"), make(theirs));
+    theirs.finish("completed");
+    await theirs.controls.settled;
+    const parent = { session: mintRef("session", "p1-s"), run: mintRef("run", "p1-r") };
+
+    await expect(
+      registry.wait({ mode: "all", timeoutMs: 0, refs: [foreign.ref], parent }),
+    ).rejects.toMatchObject({ code: "SUBAGENT_NOT_FOUND" });
+    await expect(
+      registry.wait({ mode: "all", timeoutMs: 0, refs: [own.ref, foreign.ref], parent }),
+    ).rejects.toMatchObject({ code: "SUBAGENT_NOT_FOUND" });
+    expect(() => registry.steer(foreign.ref, "换个方向", "next", parent)).toThrow(
+      /no subagent by that reference/,
+    );
+    expect(theirs.steers).toHaveLength(0);
+  });
+
+  it("wait 遇到需对账的孩子给出明确失败，不谎报全部成功", async () => {
+    const c = clock();
+    const registry = registryOn(c);
+    const restored: SubagentHandle = {
+      ref: mintRef("subagent", "sub-unknown"),
+      key: "p.unknown",
+      parent: "p",
+      parentSession: mintRef("session", "p-s"),
+      parentRun: mintRef("run", "p-r"),
+      session: mintRef("session", "c-s"),
+      run: mintRef("run", "c-r"),
+      state: "reconcile-required",
+      startedAtMs: 1,
+    };
+    registry.restore({ handle: restored, live: false });
+    try {
+      await registry.wait({ mode: "all", timeoutMs: 0 });
+      throw new Error("wait should not treat reconcile-required as all done");
+    } catch (error) {
+      expect(isPrologueError(error)).toBe(true);
+      if (isPrologueError(error)) {
+        expect(error.code).toBe("SUBAGENT_NOT_RUNNING");
+      }
+    }
+  });
+
+  it("恢复的已知终态再取消是空操作；未知终态才 SUBAGENT_NOT_RUNNING", async () => {
+    const c = clock();
+    const registry = registryOn(c);
+    const done: SubagentHandle = {
+      ref: mintRef("subagent", "sub-done"),
+      key: "p.done",
+      parent: "p",
+      parentSession: mintRef("session", "p-s"),
+      parentRun: mintRef("run", "p-r"),
+      session: mintRef("session", "c-s"),
+      run: mintRef("run", "c-r"),
+      state: "completed",
+      startedAtMs: 1,
+    };
+    const unknown: SubagentHandle = {
+      ...done,
+      ref: mintRef("subagent", "sub-unknown"),
+      key: "p.unknown",
+      session: mintRef("session", "unknown-child-session"),
+      run: mintRef("run", "unknown-child-run"),
+      state: "reconcile-required",
+    };
+    registry.restore({
+      handle: done,
+      report: {
+        sessionRef: done.session,
+        state: "completed",
+        summary: "already done",
+        refs: [],
+        terminal: true,
+      },
+      live: false,
+    });
+    registry.restore({ handle: unknown, live: false });
+    await registry.cancel(done.ref);
+    expect(registry.get(done.ref)?.state).toBe("completed");
+    try {
+      await registry.cancel(unknown.ref);
+      throw new Error("unknown recovered cancel should fail");
+    } catch (error) {
+      expect(isPrologueError(error)).toBe(true);
+      if (isPrologueError(error)) {
+        expect(error.code).toBe("SUBAGENT_NOT_RUNNING");
+      }
+    }
+    expect(() => registry.steer(done.ref, "喂", "next")).toThrow(/no live control|already ended/);
   });
 });

@@ -191,7 +191,7 @@ describe("装配回执说实话，而且拦得住调用", () => {
       runtime.hooks.register({
         id: "guard",
         event: "tool-before",
-        handler: async () => ({ outcome: "deny" }),
+        handler: async () => ({ kind: "deny", why: "blocked" }),
       });
     } catch (error) {
       code = (error as PrologueError).code;
@@ -240,6 +240,40 @@ describe("装配回执说实话，而且拦得住调用", () => {
     const slot = runtime.assembly.slots["context-compaction"];
     expect(slot.state).toBe("ready");
     expect(slot.implementation).toBe("app-supplied");
+  });
+
+  it("按次摘要器填补不了明确关掉的压缩槽", async () => {
+    const runtime = await ready({
+      "context-compaction": { implementation: "test", version: "1", disabled: true },
+    });
+    expect(runtime.assembly.slots["context-compaction"].state).toBe("disabled");
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    let failure: PrologueError | undefined;
+    try {
+      await runtime.startAgentRun({
+        session: await runtime.sessions.create(),
+        rootRef: grant.ref,
+        start: {
+          protocol: "openai-compatible",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "go" }],
+        },
+        agent: { idempotencyKey: "slot-compaction-off", mode: "plan" },
+        compactor: async () => "must not run",
+      });
+    } catch (caught) {
+      failure = caught as PrologueError;
+    }
+    expect(failure?.code).toBe("RUNTIME_MODULE_UNAVAILABLE");
+    expect(failure?.message).toContain("context-compaction");
+    expect(failure?.message).toContain("disabled");
+    await runtime.shutdown();
   });
 
   it("App 把一槽关掉之后，用到它的入口就要失败", async () => {

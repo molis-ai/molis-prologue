@@ -9,12 +9,15 @@ export {
 } from "./catalog.js";
 export {
   resolveSystemTools,
+  OWNER_GATED_TOOLS,
   SYSTEM_TOOL_NAMES,
   type SystemToolAvailability,
   type SystemToolName,
 } from "./system.js";
 export {
   createToolInvoker,
+  type InputQuestion,
+  type ToolAbort,
   type ToolCallRequest,
   type ToolInvoker,
   type ToolObservation,
@@ -33,3 +36,12 @@ export {
   type CodeToolRunner,
   type CodeValue,
 } from "./code-mode.js";
+export {
+  deferredRoster,
+  FIND_TOOLS_MAX,
+  findDeferredTools,
+  splitDeferredTools,
+  type DeferredSplit,
+  type DeferredToolNote,
+  type ToolSpec as DeferrableToolSpec,
+} from "./deferral.js";

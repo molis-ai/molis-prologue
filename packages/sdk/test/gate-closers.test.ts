@@ -58,7 +58,7 @@ describe("档位：越界才问", () => {
       posture: { sandbox: "workspace-write", approval: "on-request" },
     });
     let ran = 0;
-    const effect = runtime.effects.prepare(
+    const effect = await runtime.effects.prepare(
       {
         kind: "mutate-external",
         subject: { what: "command" as const, executable: "curl", argv: [] },
@@ -203,7 +203,7 @@ describe("检查点：回到中间那一拍", () => {
     );
 
     // 记一笔「已经发生的外部动作」：它有自己的回执。
-    const dispatched = runtime.effects.prepare(
+    const dispatched = await runtime.effects.prepare(
       { kind: "mutate-external", subject: { what: "command" as const, executable: "echo", argv: [] }, summary: "already ran", inputFingerprint: "fp-net" },
       now,
     );
@@ -250,7 +250,7 @@ describe("等人这件事要能被界面接上", () => {
     };
 
     // 一、准备。停在等人。
-    const effect = runtime.effects.prepare(proposal, now);
+    const effect = await runtime.effects.prepare(proposal, now);
     expect(effect.state).toBe("awaiting-approval");
 
     // 二、**按指纹找回来**——这是界面唯一的入口：它手上只有计划的指纹。
@@ -262,14 +262,13 @@ describe("等人这件事要能被界面接上", () => {
 
     // 三、人点了允许。
     let ran = 0;
-    const outcome = runtime.effects.pendings.answer(
+    const outcome = await runtime.effects.pendings.answer(
       found?.pending?.ref as never,
       { kind: "effect-approval", answer: "allow" },
       now,
     );
     // **授权与否由等人账说，不由调用方猜。**
     expect(outcome.authorized).toBe(true);
-    runtime.effects.settle(effect.ref, outcome.authorized);
 
     // 四、再派一次就真的执行了。
     await runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) });

@@ -1,5 +1,6 @@
 import {
   createPrologueError,
+  decodeBase64,
   errorFromUnknown,
   takeSecretBytes,
   validateClockReading,
@@ -7,7 +8,12 @@ import {
   zeroize,
   type ClockReading,
 } from "../../kernel/core/index.js";
-import { HOST_CAPABILITIES, HOST_PROTOCOL_MAJOR } from "../core/index.js";
+import {
+  HOST_CAPABILITIES,
+  HOST_PROTOCOL_MAJOR,
+  MAX_RESPONSE_CONTENT_TYPE_CHARS,
+  MAX_RESPONSE_SESSION_ID_CHARS,
+} from "../core/index.js";
 import type { NetworkAllowance } from "../core/index.js";
 import { TauriStorage } from "./tauri-storage.js";
 import type {
@@ -26,12 +32,15 @@ import type {
   HostCapabilityTable,
   HostHandshakeReceipt,
   HostHandshakeRequest,
+  Lease,
+  LeaseRecord,
   ModelNetworkExecuteOutcome,
   DispatchPermit,
   DispatchReceipt,
   ModelNetworkHandle,
   ModelNetworkInspect,
   ModelNetworkPrepareInput,
+  ModelNetworkResponseInfo,
   PrologueHost,
   WorkspaceGrant,
 } from "../core/index.js";
@@ -40,7 +49,7 @@ const PLUGIN = "plugin:prologue-host-tauri";
 
 interface TauriIpc {
   invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
-  Channel: new () => { onmessage: ((message: string) => void) | null };
+  Channel: new () => { onmessage: ((message: unknown) => void) | null };
 }
 
 async function ipc(): Promise<TauriIpc> {
@@ -130,22 +139,14 @@ export function createTauriHost(): PrologueHost {
         body: Array.from(input.body),
         timeoutMs: input.timeoutMs,
         authScheme: input.authScheme,
+        method: input.method ?? "POST",
         extraHeaders: input.extraHeaders ?? {},
       });
       return readHandle(raw);
     },
     async executeModelNetwork(input): Promise<ModelNetworkExecuteOutcome> {
       const api = await ipc();
-      const onFrame = new api.Channel();
-      onFrame.onmessage = input.onFrame;
-      const raw = await api.invoke(`${PLUGIN}|model_network_execute`, {
-        handle: input.handle,
-        onFrame,
-      });
-      if (raw === "completed" || raw === "cancelled") {
-        return raw;
-      }
-      throw createPrologueError("HOST_RESPONSE_INVALID", "Host returned an unknown execute outcome.");
+      return executeTauriModelNetwork(api, input);
     },
     async cancelModelNetwork(handle: ModelNetworkHandle): Promise<void> {
       await call("model_network_cancel", { handle });
@@ -267,30 +268,25 @@ export function createTauriHost(): PrologueHost {
       return readCommandReceipt(raw);
     },
     async acquireLease(input) {
-      /*
-       * **还没接。** 跨进程租约要 Rust 那侧的原子建文件，而这一条正是
-       * 「只有 Host 记租约」的全部意义——在 JS 这一侧凑一个出来，
-       * 独占就只在这一个 WebView 里成立。
-       */
-      void input;
-      throw createPrologueError(
-        "LEASE_LOST",
-        "This host does not have cross-process leases wired yet.",
-      );
+      const raw = await call("lease_acquire", {
+        resource: input.resource,
+        ttlMs: input.ttlMs,
+      });
+      return readLease(raw);
     },
     async renewLease(input) {
-      void input;
-      throw createPrologueError(
-        "LEASE_LOST",
-        "This host does not have cross-process leases wired yet.",
-      );
+      const raw = await call("lease_renew", {
+        leaseId: input.leaseId,
+        ttlMs: input.ttlMs,
+      });
+      return readLease(raw);
     },
     async releaseLease(leaseId) {
-      // 没有租约可放。**不抛**——放开一个不存在的租约本来就不是错误。
-      void leaseId;
+      await call("lease_release", { leaseId });
     },
     async listLeases() {
-      return [];
+      const raw = await call("lease_list", {});
+      return readLeaseRecords(raw);
     },
     async openLog(input) {
       /*
@@ -373,11 +369,11 @@ export function createTauriHost(): PrologueHost {
       const raw = await call("workspace_preview_rewind", {
         rootRef: input.rootRef,
         checkpointId: input.checkpointId,
+        sessionId: input.sessionId ?? null,
+        includeContents: input.includeContents === true,
+        maxBytes: input.maxBytes ?? null,
       });
-      if (typeof raw !== "object" || raw === null || !Array.isArray((raw as { files?: unknown }).files)) {
-        throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind preview was invalid.");
-      }
-      return raw as RewindPreview;
+      return readRewindPreview(raw);
     },
     async changePath(input) {
       // `to` **总是带上**，删除时是 `null`。按条件展开的话线上有两种
@@ -400,6 +396,7 @@ export function createTauriHost(): PrologueHost {
       const raw = await call("workspace_apply_patch", {
         rootRef: proposal.rootRef,
         path: proposal.path,
+        baseExists: proposal.baseExists,
         baseText: proposal.baseText,
         nextText: proposal.nextText,
         sessionId: proposal.sessionId ?? null,
@@ -409,16 +406,21 @@ export function createTauriHost(): PrologueHost {
     },
     async rewindToCheckpoint(input) {
       // 预览过就带上指纹复验；没预览过是 `null`，那时没有「预览时
-      // 那一版」可比。
+      // 那一版」可比。Session 范围同样：没有就是 `null`。
       const raw = await call("workspace_rewind", {
         rootRef: input.rootRef,
         checkpointId: input.checkpointId,
         expectPreview: input.expectPreview ?? null,
+        sessionId: input.sessionId ?? null,
       });
       if (typeof raw !== "object" || raw === null || !Array.isArray((raw as { restored?: unknown }).restored)) {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind receipt was invalid.");
       }
-      return { restored: (raw as { restored: string[] }).restored };
+      const restored = (raw as { restored: unknown[] }).restored;
+      if (restored.some((one) => typeof one !== "string")) {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind receipt was invalid.");
+      }
+      return { restored: restored as string[] };
     },
     async runCommand(request) {
       const raw = await call("workspace_run_command", {
@@ -448,6 +450,239 @@ export function createTauriHost(): PrologueHost {
   };
 }
 
+/**
+ * 帧和 invoke 走两条 IPC。只等 invoke 会在排队的帧还没到时关掉解析器；
+ * 只等 finished 会在原生还没返回时提前报成功。两边到齐且一致才返回。
+ */
+function executeTauriModelNetwork(
+  api: TauriIpc,
+  input: {
+    readonly handle: ModelNetworkHandle;
+    readonly onFrame: (chunk: string) => void;
+    readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
+    readonly onBytes?: (chunk: Uint8Array) => void;
+  },
+): Promise<ModelNetworkExecuteOutcome> {
+  const onFrame = new api.Channel();
+  const wantResponse = input.onResponse !== undefined;
+  /*
+   * 要字节的时候原生那侧改送 `bytes` 帧。
+   *
+   * **走 base64 而不是数字数组**：这条 IPC 是 JSON 的，一份一兆的音频
+   * 编成 `[137,80,...]` 是四兆多，base64 是一点四兆。
+   */
+  const wantBytes = input.onBytes !== undefined;
+  const deliverBytes = input.onBytes;
+  const deliverResponse = input.onResponse;
+
+  type Gate =
+    | { readonly kind: "unset" }
+    | { readonly kind: "outcome"; readonly value: ModelNetworkExecuteOutcome }
+    | { readonly kind: "error"; readonly error: unknown };
+
+  let invokeGate: Gate = { kind: "unset" };
+  let markerGate: Gate = { kind: "unset" };
+  let settled = false;
+  let suppress = false;
+  let sawResponse = false;
+  let sawChunk = false;
+  let sawFinished = false;
+
+  let finish!: (result: Promise<ModelNetworkExecuteOutcome>) => void;
+  const done = new Promise<ModelNetworkExecuteOutcome>((resolve, reject) => {
+    finish = (result) => {
+      void result.then(resolve, reject);
+    };
+  });
+
+  const close = (): void => {
+    suppress = true;
+    onFrame.onmessage = () => undefined;
+  };
+
+  const settle = (): void => {
+    if (settled) {
+      return;
+    }
+    if (invokeGate.kind === "error") {
+      settled = true;
+      close();
+      finish(Promise.reject(errorFromUnknown(invokeGate.error)));
+      return;
+    }
+    if (markerGate.kind === "error") {
+      settled = true;
+      close();
+      finish(Promise.reject(errorFromUnknown(markerGate.error)));
+      return;
+    }
+    if (invokeGate.kind === "outcome" && markerGate.kind === "outcome") {
+      settled = true;
+      close();
+      if (invokeGate.value !== markerGate.value) {
+        finish(
+          Promise.reject(
+            createPrologueError(
+              "HOST_RESPONSE_INVALID",
+              "Host execute outcome did not match the stream marker.",
+            ),
+          ),
+        );
+        return;
+      }
+      finish(Promise.resolve(invokeGate.value));
+    }
+  };
+
+  const failTransport = (error: unknown): void => {
+    if (suppress || settled || markerGate.kind !== "unset") {
+      close();
+      return;
+    }
+    markerGate = { kind: "error", error };
+    settle();
+  };
+
+  const deliver = (raw: unknown): void => {
+    if (suppress || settled) {
+      return;
+    }
+    if (sawFinished) {
+      return;
+    }
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Host stream message was not an object.");
+    }
+    const type = (raw as { type?: unknown }).type;
+    if (type === "response") {
+      if (!wantResponse || deliverResponse === undefined) {
+        throw createPrologueError(
+          "HOST_RESPONSE_INVALID",
+          "Host sent response metadata that was not requested.",
+        );
+      }
+      if (sawResponse || sawChunk || sawFinished) {
+        throw createPrologueError(
+          "HOST_RESPONSE_INVALID",
+          "Host sent response metadata out of order.",
+        );
+      }
+      sawResponse = true;
+      deliverResponse(readNetworkResponse((raw as { info?: unknown }).info));
+      return;
+    }
+    if (type === "chunk" || type === "bytes") {
+      if (wantResponse && !sawResponse) {
+        throw createPrologueError(
+          "HOST_RESPONSE_INVALID",
+          "Host sent a body chunk before response metadata.",
+        );
+      }
+      if ((type === "bytes") !== wantBytes) {
+        /*
+         * **要的和给的对不上就当场失败。**
+         *
+         * 悄悄把字节解成文本，或者把文本编回字节，都能跑下去——然后在
+         * 播放那一步或者解析那一步坏掉，而那时已经离这儿很远了。
+         */
+        throw createPrologueError(
+          "HOST_RESPONSE_INVALID",
+          wantBytes
+            ? "Host sent a text chunk for a request that asked for bytes."
+            : "Host sent a byte chunk for a request that asked for text.",
+        );
+      }
+      if (type === "bytes") {
+        const encoded = (raw as { base64?: unknown }).base64;
+        if (typeof encoded !== "string" || deliverBytes === undefined) {
+          throw createPrologueError("HOST_RESPONSE_INVALID", "Host stream chunk was invalid.");
+        }
+        sawChunk = true;
+        // 空块直接交出去。**不为它加一道判断**——一道永远不改变结果的
+        // 判断和没有它是同一件事，而下游攒字节的那一段本来就受得了。
+        deliverBytes(decodeBase64(encoded));
+        return;
+      }
+      const text = (raw as { text?: unknown }).text;
+      if (typeof text !== "string") {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Host stream chunk was invalid.");
+      }
+      sawChunk = true;
+      if (text.length > 0) {
+        input.onFrame(text);
+      }
+      return;
+    }
+    if (type === "finished") {
+      const outcome = (raw as { outcome?: unknown }).outcome;
+      if (outcome !== "completed" && outcome !== "cancelled") {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Host stream marker was invalid.");
+      }
+      if (outcome === "completed" && wantResponse && !sawResponse) {
+        throw createPrologueError(
+          "HOST_RESPONSE_INVALID",
+          "Host completed the stream without response metadata.",
+        );
+      }
+      sawFinished = true;
+      markerGate = { kind: "outcome", value: outcome };
+      settle();
+      return;
+    }
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host sent an unknown stream message.");
+  };
+
+  onFrame.onmessage = (raw: unknown) => {
+    try {
+      deliver(raw);
+    } catch (error) {
+      failTransport(error);
+    }
+  };
+
+  let invokePromise: Promise<unknown>;
+  try {
+    invokePromise = api.invoke(`${PLUGIN}|model_network_execute`, {
+      handle: input.handle,
+      onFrame,
+      withResponse: wantResponse,
+      // 要不要字节**跟着这一次的调用走**，不存在准备那一步：存两处就有
+      // 两处会对不上，而对不上的那一次是静默的。
+      binary: wantBytes,
+    });
+  } catch (error) {
+    invokeGate = { kind: "error", error };
+    settle();
+    return done;
+  }
+
+  void invokePromise.then(
+    (raw) => {
+      if (settled) {
+        return;
+      }
+      if (raw === "completed" || raw === "cancelled") {
+        invokeGate = { kind: "outcome", value: raw };
+      } else {
+        invokeGate = {
+          kind: "error",
+          error: createPrologueError("HOST_RESPONSE_INVALID", "Host returned an unknown execute outcome."),
+        };
+      }
+      settle();
+    },
+    (error: unknown) => {
+      if (settled) {
+        return;
+      }
+      invokeGate = { kind: "error", error };
+      settle();
+    },
+  );
+
+  return done;
+}
+
 async function call(name: string, args: Record<string, unknown>): Promise<unknown> {
   try {
     const api = await ipc();
@@ -455,6 +690,89 @@ async function call(name: string, args: Record<string, unknown>): Promise<unknow
   } catch (error) {
     throw errorFromUnknown(error);
   }
+}
+
+function optionalPreviewId(value: unknown, label: string): string | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  throw createPrologueError("HOST_RESPONSE_INVALID", `Rewind preview ${label} was invalid.`);
+}
+
+function optionalDigest(value: unknown, label: string): string | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  throw createPrologueError("HOST_RESPONSE_INVALID", `Rewind preview ${label} was invalid.`);
+}
+
+function readRewindContentsSide(raw: unknown, label: string): { exists: boolean; text: string } {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", `Rewind preview ${label} was invalid.`);
+  }
+  const value = raw as Record<string, unknown>;
+  if (typeof value.exists !== "boolean" || typeof value.text !== "string") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", `Rewind preview ${label} was invalid.`);
+  }
+  if (value.exists === false && value.text !== "") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", `Rewind preview ${label} was invalid.`);
+  }
+  return { exists: value.exists, text: value.text };
+}
+
+function readRewindPreviewFile(raw: unknown): RewindPreview["files"][number] {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind preview file was invalid.");
+  }
+  const value = raw as Record<string, unknown>;
+  if (typeof value.path !== "string") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind preview file was invalid.");
+  }
+  const file: RewindPreview["files"][number] = {
+    path: value.path,
+    current: optionalDigest(value.current, "current digest"),
+    restored: optionalDigest(value.restored, "restored digest"),
+  };
+  if (value.contents === undefined || value.contents === null) {
+    return file;
+  }
+  if (typeof value.contents !== "object") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind preview contents were invalid.");
+  }
+  const contents = value.contents as Record<string, unknown>;
+  return {
+    ...file,
+    contents: {
+      current: readRewindContentsSide(contents.current, "current contents"),
+      restored: readRewindContentsSide(contents.restored, "restored contents"),
+    },
+  };
+}
+
+function readRewindPreview(raw: unknown): RewindPreview {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind preview was invalid.");
+  }
+  const value = raw as Record<string, unknown>;
+  if (typeof value.checkpointId !== "string" || typeof value.fingerprint !== "string") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind preview was invalid.");
+  }
+  if (!Array.isArray(value.files)) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind preview was invalid.");
+  }
+  return {
+    checkpointId: value.checkpointId,
+    files: value.files.map((one) => readRewindPreviewFile(one)),
+    fingerprint: value.fingerprint,
+    sessionId: optionalPreviewId(value.sessionId, "sessionId"),
+    runId: optionalPreviewId(value.runId, "runId"),
+  };
 }
 
 function readHandshake(raw: unknown): HostHandshakeReceipt {
@@ -696,6 +1014,36 @@ function readHandle(raw: unknown): ModelNetworkHandle {
   return { id };
 }
 
+
+function readNetworkResponse(raw: unknown): ModelNetworkResponseInfo {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Network response metadata was not an object.");
+  }
+  const held = raw as {
+    status?: unknown;
+    contentType?: unknown;
+    mcpSessionId?: unknown;
+  };
+  if (typeof held.status !== "number" || !Number.isFinite(held.status)) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Network response status was invalid.");
+  }
+  if (held.contentType !== undefined && held.contentType !== null) {
+    if (typeof held.contentType !== "string" || held.contentType.length > MAX_RESPONSE_CONTENT_TYPE_CHARS) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Network response content type was invalid.");
+    }
+  }
+  if (held.mcpSessionId !== undefined && held.mcpSessionId !== null) {
+    if (typeof held.mcpSessionId !== "string" || held.mcpSessionId.length > MAX_RESPONSE_SESSION_ID_CHARS) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Network response session id was invalid.");
+    }
+  }
+  return {
+    status: held.status,
+    ...(typeof held.contentType === "string" ? { contentType: held.contentType } : {}),
+    ...(typeof held.mcpSessionId === "string" ? { mcpSessionId: held.mcpSessionId } : {}),
+  };
+}
+
 function readPathChangeReceipt(raw: unknown): PathChangeReceipt {
   if (typeof raw !== "object" || raw === null) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Path change receipt was invalid.");
@@ -748,13 +1096,56 @@ function readCommandReceipt(raw: unknown): CommandReceipt {
   ) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Command receipt was invalid.");
   }
+  if (typeof value.cancelled !== "boolean") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Command receipt was invalid.");
+  }
   return {
     exitCode: typeof value.exitCode === "number" ? value.exitCode : undefined,
     stdout: value.stdout,
     stderr: value.stderr,
     truncated: value.truncated,
     timedOut: value.timedOut,
+    cancelled: value.cancelled,
   };
+}
+
+function readLease(raw: unknown): Lease {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host lease was not an object.");
+  }
+  const id = (raw as { id?: unknown }).id;
+  const resource = (raw as { resource?: unknown }).resource;
+  const holder = (raw as { holder?: unknown }).holder;
+  const expiresAtMs = (raw as { expiresAtMs?: unknown }).expiresAtMs;
+  if (typeof id !== "string" || id.length < 1) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host lease id was invalid.");
+  }
+  if (typeof resource !== "string" || resource.length < 1) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host lease resource was invalid.");
+  }
+  if (typeof holder !== "string" || holder.length < 1) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host lease holder was invalid.");
+  }
+  if (typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs)) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host lease expiry was invalid.");
+  }
+  return { id, resource, holder, expiresAtMs };
+}
+
+function readLeaseRecords(raw: unknown): readonly LeaseRecord[] {
+  if (!Array.isArray(raw)) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host lease list was not an array.");
+  }
+  return Object.freeze(
+    raw.map((item) => {
+      const lease = readLease(item);
+      const expired = (item as { expired?: unknown }).expired;
+      if (typeof expired !== "boolean") {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Host lease record was invalid.");
+      }
+      return { ...lease, expired };
+    }),
+  );
 }
 
 /**

@@ -57,3 +57,12 @@
 
 原有那几条之外：两条协议上**推理与正文分开发**（含从正文里拆出 `<think>`）、**一帧带几样就读几样**、认不出的帧发 `unknown` 且有界、终态带停止原因且没报时是 `unknown`、**拒答与内容过滤是 `failed` 而不是 `completed`**。
 
+
+
+## Tool identity across protocols
+
+Provider-compatible names are translated only at the selected protocol boundary. Public tool identities and persisted history remain canonical. Translated declarations, historical calls and decoded responses must agree within one request, without collisions or broader tool permissions. An App-supplied protocol adapter owns its own wire naming. The current consumer repair is specified in [the implementation contract](../../../../slices/mcp-model-wire.md).
+
+## 同目标原生响应续接
+
+支持思考续接的协议须保留已结束响应的 thinking/text/tool_use 原生块顺序与签名，经 Model 窄口用于同一 Run 的后续工具轮次；不得通过普通正文或 unknown 事件搬运签名。换目标时旧思考不作为新协议原生内容。该需求与公开 reasoning-delta 呈现分开，跨 Run 不声称恢复未保存的签名。见 [补充合同](../../../../slices/model-native-continuation.md)。

@@ -1,5 +1,16 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  mintRef,
+  type ExactRef,
+  type PrologueErrorCode,
+} from "../../kernel/core/index.js";
 import type { ContextInheritance } from "../../session/core/index.js";
+import {
+  SUBAGENT_ROW_SHAPE,
+  SUBAGENT_ROW_VERSION,
+  type StoredSubagent,
+  type SubagentRowStore,
+} from "./subagent-persistence.js";
 
 /**
  * 派出一个子 Agent 的有效权限。
@@ -18,10 +29,32 @@ export interface SubagentRequest {
   readonly instruction: string;
   /** 想要的工具。**求交之后可能更少**，多要不会多给。 */
   readonly tools: readonly string[];
+  /**
+   * 让哪个角色去干。不给就是默认执行者。
+   *
+   * **档案只提供默认包，不是权限来源**：它在求交之后再收一次，
+   * 声明了父亲没有的工具只会被收窄——而 `tools` 里明确要父亲没有的
+   * 是派出失败。前者是一份能复用的档案在这个场景被收紧，后者是模型
+   * 这一次的假设错了，得让它知道。
+   */
+  readonly characterRef?: ExactRef<"character">;
   readonly network?: { readonly model?: boolean; readonly web?: boolean };
   /** 历史怎么带。正在跑的批准、密钥和授权根能力**不跟着复制**。 */
   readonly inheritance?: ContextInheritance;
   readonly anchor?: ExactRef<"run">;
+  /**
+   * 冻结集合里的目录 id。**只收标识**，不收 rootRef、路径或授权数据。
+   *
+   * 不给且父 Run 未要求目录时，沿用父根。点了集合里没有的 id，
+   * 在 fork / 子 Provider / 工具之前失败。
+   */
+  readonly workspace?: string;
+}
+
+/** 受信 App 回收来源用的那一份：展示 id 加真实根引用。 */
+export interface SubagentWorkspaceBinding {
+  readonly id: string;
+  readonly rootRef: ExactRef<"authorized-root">;
 }
 
 export interface SubagentLimits {
@@ -33,7 +66,23 @@ export interface SubagentLimits {
 
 export const DEFAULT_SUBAGENT_LIMITS: SubagentLimits = { maxDepth: 3, maxConcurrent: 8 };
 
-export type SubagentState = "running" | "completed" | "failed" | "cancelled";
+/**
+ * 已经走完的那三种。
+ *
+ * 单独拿出来是因为**回报只在终态产生**：一份 `state` 是 `running` 的
+ * 回报没有意义，而类型比现实宽的时候，每个消费者都得写一个永远走不到
+ * 的分支。
+ */
+export type SubagentTerminalState = "completed" | "failed" | "cancelled";
+
+/**
+ * 登记表上的状态。
+ *
+ * `reconcile-required` 是当前投影：该子 Session 仍有未知 Effect，或
+ * 恢复后没有可靠 Run 终态。它**不是** `SubagentReport` 的终态——回报
+ * 仍然只有三种已知收场。对账之后若有原终态，把手回到那三种。
+ */
+export type SubagentState = "running" | "reconcile-required" | SubagentTerminalState;
 
 /**
  * 父亲收回来的东西。
@@ -43,7 +92,7 @@ export type SubagentState = "running" | "completed" | "failed" | "cancelled";
  */
 export interface SubagentReport {
   readonly sessionRef: ExactRef<"session">;
-  readonly state: SubagentState;
+  readonly state: SubagentTerminalState;
   readonly summary: string;
   readonly refs: readonly ExactRef<"resource">[];
   /**
@@ -53,6 +102,11 @@ export interface SubagentReport {
    * 布尔值是这一块最容易犯的错。
    */
   readonly terminal: boolean;
+  /**
+   * 终止时的稳定错误原因。历史事实，对账后不删改。
+   * 当前还要不要对账不看这一项。
+   */
+  readonly error?: { readonly code: PrologueErrorCode };
 }
 
 /** 摘要的字数上限。子任务全文不该以「摘要」的名义搬回父亲那里。 */
@@ -111,16 +165,24 @@ export interface SubagentTracker {
   leave(): void;
 }
 
+/**
+ * Runtime 共享的并发名额。每一层派出都改这一份，不能每层重置后绕过上限。
+ */
+export interface SubagentConcurrentSlot {
+  running: number;
+}
+
 export function createSubagentTracker(
   limits: SubagentLimits = DEFAULT_SUBAGENT_LIMITS,
   depth = 0,
+  concurrent?: SubagentConcurrentSlot,
 ): SubagentTracker {
-  let running = 0;
+  const slot = concurrent ?? { running: 0 };
 
   return {
     depth,
     get running() {
-      return running;
+      return slot.running;
     },
 
     assertCanDispatch(): void {
@@ -130,21 +192,21 @@ export function createSubagentTracker(
           `Subagent depth ${depth} already reached the limit of ${limits.maxDepth}; nothing was dispatched.`,
         );
       }
-      if (running >= limits.maxConcurrent) {
+      if (slot.running >= limits.maxConcurrent) {
         throw createPrologueError(
           "SUBAGENT_LIMIT_EXCEEDED",
-          `${running} subagents are already running, at the limit of ${limits.maxConcurrent}; ` +
+          `${slot.running} subagents are already running, at the limit of ${limits.maxConcurrent}; ` +
             "nothing was dispatched.",
         );
       }
     },
 
     enter(): void {
-      running += 1;
+      slot.running += 1;
     },
 
     leave(): void {
-      running = Math.max(0, running - 1);
+      slot.running = Math.max(0, slot.running - 1);
     },
   };
 }
@@ -184,8 +246,25 @@ export interface SubagentHandle {
   readonly key: string;
   /** 谁派的。父亲取消时按它找自己的孩子，**不牵连别人的**。 */
   readonly parent: string;
+  /** 精确的父 Session。归属判断用它，不靠幂等键形状。 */
+  readonly parentSession: ExactRef<"session">;
+  /** 精确的父 Run。归属判断用它，不靠幂等键形状。 */
+  readonly parentRun: ExactRef<"run">;
   readonly session: ExactRef<"session">;
   readonly run: ExactRef<"run">;
+  /**
+   * 哪个角色在干这活。没点名就是默认执行者，这里是 `undefined`。
+   *
+   * 派了三个不同角色出去的时候，**登记表得分得清谁是谁**——只有键和
+   * 引用的话，外面看到的是三个长得一样的子运行。
+   */
+  readonly character?: ExactRef<"character">;
+  /**
+   * 这一次绑的已分配目录。没选就是沿用父根，这里没有。
+   *
+   * **给受信 App 精确回收来源**；模型侧事件和工具结果只带 `id`。
+   */
+  readonly workspace?: SubagentWorkspaceBinding;
   readonly state: SubagentState;
   readonly startedAtMs: number;
 }
@@ -210,6 +289,12 @@ export const MAX_STEER_CHARS = 2_000;
 
 export type WaitMode = "any" | "all";
 
+/** 模型侧观察 / 控制绑的就是这一对：精确的父 Session 和父 Run。 */
+export interface SubagentParentIdentity {
+  readonly session: ExactRef<"session">;
+  readonly run: ExactRef<"run">;
+}
+
 export interface WaitOutcome {
   /** 已经走到终态的那几个。 */
   readonly settled: readonly { readonly handle: SubagentHandle; readonly report: SubagentReport }[];
@@ -219,50 +304,269 @@ export interface WaitOutcome {
   readonly timedOut: boolean;
 }
 
+function sameExact<K extends string>(left: ExactRef<K>, right: ExactRef<K>): boolean {
+  return left.kind === right.kind && left.id === right.id && left.revision === right.revision;
+}
+
+function ownedByParent(handle: SubagentHandle, parent: SubagentParentIdentity): boolean {
+  return sameExact(handle.parentSession, parent.session) && sameExact(handle.parentRun, parent.run);
+}
+
+/**
+ * 幂等查找用的是精确父身份 + 孩子自己的键，不是展示用的点号拼接串。
+ *
+ * `root.with.dots` + `child` 和 `root` + `with.dots.child` 展示键一样，
+ * 但它们是两个父亲的两个孩子。
+ */
+function childKeyOf(displayKey: string, parentKey: string): string {
+  const prefix = `${parentKey}.`;
+  return displayKey.startsWith(prefix) ? displayKey.slice(prefix.length) : displayKey;
+}
+
+function identityKey(
+  parentSession: ExactRef<"session">,
+  parentRun: ExactRef<"run">,
+  childKey: string,
+): string {
+  return JSON.stringify([
+    parentSession.id,
+    parentSession.revision,
+    parentRun.id,
+    parentRun.revision,
+    childKey,
+  ]);
+}
+
+function requestedChildKey(input: {
+  readonly key: string;
+  readonly parent: string;
+  readonly childKey?: string;
+}): string {
+  return input.childKey ?? childKeyOf(input.key, input.parent);
+}
+
+function handleIdentityKey(handle: SubagentHandle): string {
+  return identityKey(handle.parentSession, handle.parentRun, childKeyOf(handle.key, handle.parent));
+}
+
+function isKnownTerminal(state: SubagentState): state is SubagentTerminalState {
+  return state === "completed" || state === "failed" || state === "cancelled";
+}
+
 export interface SubagentRegistry {
   /**
-   * 登记一个子运行。**同一键只出一个**——重复派出拿回的是同一个把手，
-   * 而不是第二次执行。
+   * 登记一个子运行。**同一父 Session/Run 下同一子键只出一个**——重复派出
+   * 拿回的是同一个把手，而不是第二次执行。
    *
-   * `make` 只在这个键头一次出现时才跑。
+   * `key` 仍是给外面看的展示串；查找按精确父身份 + 孩子自己的键。
+   * `make` 只在这个父亲下这个子键头一次出现时才跑。
    */
   claim(
-    input: { readonly key: string; readonly parent: string },
+    input: {
+      readonly key: string;
+      readonly parent: string;
+      readonly parentSession: ExactRef<"session">;
+      readonly parentRun: ExactRef<"run">;
+      /**
+       * 孩子请求里的幂等键。不给就从展示键里按我们自己写下的
+       * `父键.子键` 还原——查找仍以父 Session/Run 为准，不靠猜前缀授权。
+       */
+      readonly childKey?: string;
+      /**
+       * 持久 Session 才落盘。临时 Session **不承诺恢复**，写下去也读不回来。
+       */
+      readonly durable?: boolean;
+      /**
+       * 这一次选出的目录绑定。同一父 Session/Run+子键换绑定是冲突；
+       * 已分配根被另一个活跃孩子占着则当场拒，不进 make。
+       */
+      readonly workspace?: SubagentWorkspaceBinding;
+      /**
+       * 这个孩子的直接父亲还活着时，标它的 control。登记表只存回调，
+       * 用来沿原始关系通知还没终态的祖先；不另建关系账。
+       */
+      readonly onParentUncertain?: () => void;
+    },
     make: () => Promise<{
       readonly session: ExactRef<"session">;
       readonly run: ExactRef<"run">;
+      /** 冻成功的那份角色。**绑定失败根本走不到这里**，所以它是准的。 */
+      readonly character?: ExactRef<"character">;
       readonly controls: SubagentControls;
     }>,
   ): Promise<SubagentHandle>;
+  /**
+   * 这个父亲下这个子键是不是已经有了、或者正在建。
+   *
+   * `key` 是孩子自己的幂等键，不是展示用的点号拼接串。
+   * 查已存在对象**不得先占名额**：同键重试在已经顶到深度 / 并发上限时
+   * 仍应拿回同一个孩子。
+   */
+  known(input: {
+    readonly key: string;
+    readonly parentSession: ExactRef<"session">;
+    readonly parentRun: ExactRef<"run">;
+  }): boolean;
+  /**
+   * 把一条从 Host 事实恢复出来的关系装回去。**不跑 make、不占并发名额。**
+   */
+  restore(input: {
+    readonly handle: SubagentHandle;
+    readonly report?: SubagentReport;
+    readonly live?: boolean;
+  }): SubagentHandle;
+  /** 关系 / 终态该落的都落下。关机时等它。 */
+  flush(): Promise<void>;
   list(): readonly SubagentHandle[];
   get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
+  /**
+   * 这一个的结果。**走到终态才给**，已经结束的立刻就给。
+   *
+   * 和 `wait` 的分工：那一个等的是一批（任意一个 / 全部），要一个
+   * 超时值；这一个等的是**点名的那一个**，无限等。重复派出要拿的
+   * 正是「同一个键那个孩子」的结果——按批次等答不了这件事。
+   *
+   * 认不出这个引用就是 `undefined`：**不编一个永远不给结果的等待**。
+   */
+  settledOf(ref: ExactRef<"subagent">): Promise<SubagentReport> | undefined;
   cancel(ref: ExactRef<"subagent">): Promise<void>;
   /**
    * 父亲取消了，**传给还没走到终态的孩子**。
    *
    * 不传的话，父亲那边显示已取消，而几个子进程还在改文件、还在花钱。
    *
-   * 点名 `parent` 就只掐它自己的孩子——**别人的不牵连**。不点名是掐
-   * 全部，那是 Runtime 关门时的用法。
+   * 点名父 Session/Run 就只掐它自己派出的直接孩子——**别人的不牵连**。
+   * 不点名是掐全部，那是 Runtime 关门时的用法。
    */
-  cancelAll(parent?: string): Promise<void>;
-  steer(ref: ExactRef<"subagent">, text: string, when: "now" | "next"): void;
+  cancelAll(parent?: SubagentParentIdentity): Promise<void>;
+  steer(
+    ref: ExactRef<"subagent">,
+    text: string,
+    when: "now" | "next",
+    parent?: SubagentParentIdentity,
+  ): void;
   /**
    * 等其中任意一个、或者全部。
    *
    * `timeoutMs` 为 0 就是**立刻看一眼**：谁回来了、谁还在跑，马上给答案。
+   *
+   * 给了 `parent` 就是模型侧：省略 refs 只等这个父 Run 自己的直接孩子；
+   * 显式 refs 里有不认识的或别人的，整次 `SUBAGENT_NOT_FOUND`，不读摘要。
    */
   wait(input: {
     readonly refs?: readonly ExactRef<"subagent">[];
     readonly mode: WaitMode;
     readonly timeoutMs: number;
+    readonly parent?: SubagentParentIdentity;
   }): Promise<WaitOutcome>;
+  /**
+   * 按当前对账判定刷新把手投影和目录占用。装配根在 Effect 核销后调用。
+   * 不暴露给 App。
+   */
+  refreshCurrentProjection(): void;
+  /** Current Effect facts plus reliable terminal reports across the owned tree. Internal composition only. */
+  requiresReconciliation(sessionId: string): boolean;
+  /**
+   * 从某个 Session 沿原始 parentSession 往上通知还活着的祖先。
+   * 已终态的中间父亲回调自己会跳过改写。
+   */
+  notifyUncertainAncestors(sessionId: string): void;
 }
 
 interface Entry {
   handle: SubagentHandle;
-  readonly controls: SubagentControls;
+  controls: SubagentControls;
   report: SubagentReport | undefined;
+  live: boolean;
+  durable: boolean;
+  /** 起始提交失败之后，终态不得再写盘。 */
+  abandoned: boolean;
+  persistTail: Promise<void>;
+  onParentUncertain?: () => void;
+}
+
+const scope = { kind: "global" } as const;
+
+function storedOf(handle: SubagentHandle, report?: SubagentReport): StoredSubagent {
+  const persisted: StoredSubagent["state"] =
+    report !== undefined
+      ? report.state
+      : handle.state === "completed" || handle.state === "failed" || handle.state === "cancelled"
+        ? handle.state
+        : "running";
+  return {
+    id: handle.ref.id,
+    key: handle.key,
+    parent: handle.parent,
+    parentSessionId: handle.parentSession.id,
+    parentSessionRevision: handle.parentSession.revision,
+    parentRunId: handle.parentRun.id,
+    parentRunRevision: handle.parentRun.revision,
+    sessionId: handle.session.id,
+    sessionRevision: handle.session.revision,
+    runId: handle.run.id,
+    runRevision: handle.run.revision,
+    ...(handle.character === undefined
+      ? {}
+      : {
+          characterId: handle.character.id,
+          characterRevision: handle.character.revision,
+        }),
+    ...(handle.workspace === undefined
+      ? {}
+      : {
+          workspaceId: handle.workspace.id,
+          workspaceRootId: handle.workspace.rootRef.id,
+          workspaceRootRevision: handle.workspace.rootRef.revision,
+        }),
+    startedAtMs: handle.startedAtMs,
+    state: persisted,
+  };
+}
+
+function sameWorkspaceBinding(
+  left: SubagentHandle["workspace"],
+  right: SubagentWorkspaceBinding | undefined,
+): boolean {
+  if (left === undefined && right === undefined) {
+    return true;
+  }
+  if (left === undefined || right === undefined) {
+    return false;
+  }
+  return (
+    left.id === right.id &&
+    left.rootRef.id === right.rootRef.id &&
+    left.rootRef.revision === right.rootRef.revision
+  );
+}
+
+function rootIdentity(rootRef: ExactRef<"authorized-root">): string {
+  return rootRef.id;
+}
+
+function recoveredControls(report: SubagentReport | undefined): SubagentControls {
+  const notLive = (): never => {
+    throw createPrologueError(
+      "SUBAGENT_NOT_RUNNING",
+      "That recovered subagent has no live control; a remote action cannot be cancelled or steered.",
+    );
+  };
+  const settled =
+    report === undefined
+      ? Promise.reject(
+          createPrologueError(
+            "SUBAGENT_NOT_RUNNING",
+            "That recovered subagent has no live control; waiting cannot invent a terminal report.",
+          ),
+        )
+      : Promise.resolve(report);
+  void settled.catch(() => undefined);
+  return {
+    settled,
+    cancel: async () => notLive(),
+    steer: () => notLive(),
+  };
 }
 
 export function createSubagentRegistry(input: {
@@ -274,80 +578,417 @@ export function createSubagentRegistry(input: {
   readonly now: () => Promise<number>;
   /** 睡一小会儿。装配根给，好让测试换掉它。 */
   readonly sleep: (ms: number) => Promise<void>;
+  /** 不给就是不落盘——那时它和以前一样是个纯内存表。 */
+  readonly store?: SubagentRowStore;
+  /** 落盘失败时叫一声。**不吞**——吞了就等于重启后登记表是空的，没人知道。 */
+  readonly onPersistFailure?: (error: unknown) => void;
+  /**
+   * 这个子 Session 当前是否仍有未知 Effect。composition 提供，
+   * 只问 Effect 账，不准再回调 list。
+   */
+  readonly sessionNeedsReconcile?: (sessionId: string) => boolean;
 }): SubagentRegistry {
-  /** 键 → 那一条。**同一键只出一个**靠它。 */
+  /** 父 Session/Run + 子键 → 那一条。**同一父亲下同一子键只出一个**靠它。 */
   const byKey = new Map<string, Entry>();
   const byRef = new Map<string, Entry>();
-  /** 同一个键正在建的那一次。并发两笔不能各建一个。 */
+  /** 同一个父亲下同一个子键正在建的那一次。并发两笔不能各建一个。 */
   const claiming = new Map<string, Promise<SubagentHandle>>();
+  /**
+   * 已分配根 → 占着它的那个孩子身份。
+   *
+   * **先预占再 await make**：两个请求交错时只有一个真正进子 Run。
+   * 键是真实 root id，不是展示 id 或幂等前缀。
+   */
+  const occupied = new Map<string, string>();
+  const pendingWrites: Promise<void>[] = [];
 
-  const settle = (entry: Entry, state: SubagentState, report: SubagentReport): void => {
-    entry.handle = Object.freeze({ ...entry.handle, state });
+  const releaseOccupied = (workspace: SubagentWorkspaceBinding | undefined, owner: string): void => {
+    if (workspace === undefined) {
+      return;
+    }
+    const id = rootIdentity(workspace.rootRef);
+    if (occupied.get(id) === owner) {
+      occupied.delete(id);
+    }
+  };
+
+  const descendantIdsOf = (rootSessionId: string): Set<string> => {
+    const ids = new Set<string>([rootSessionId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const entry of byRef.values()) {
+        if (ids.has(entry.handle.parentSession.id) && !ids.has(entry.handle.session.id)) {
+          ids.add(entry.handle.session.id);
+          grew = true;
+        }
+      }
+    }
+    return ids;
+  };
+
+  const requiresReconciliation = (sessionId: string): boolean => {
+    const ids = descendantIdsOf(sessionId);
+    for (const id of ids) {
+      if (input.sessionNeedsReconcile?.(id) === true) return true;
+    }
+    for (const entry of byRef.values()) {
+      if (ids.has(entry.handle.session.id) && !entry.live && entry.report === undefined) return true;
+    }
+    return false;
+  };
+
+  const projectedState = (entry: Entry): SubagentState => {
+    if (requiresReconciliation(entry.handle.session.id)) {
+      return "reconcile-required";
+    }
+    if (entry.report !== undefined) {
+      return entry.report.state;
+    }
+    return entry.live ? "running" : "reconcile-required";
+  };
+
+  const notifyUncertainAncestors = (sessionId: string): void => {
+    const seen = new Set<string>();
+    let current = sessionId;
+    while (!seen.has(current)) {
+      seen.add(current);
+      let found: Entry | undefined;
+      for (const entry of byRef.values()) {
+        if (entry.handle.session.id === current) {
+          found = entry;
+          break;
+        }
+      }
+      if (found === undefined) {
+        return;
+      }
+      found.onParentUncertain?.();
+      current = found.handle.parentSession.id;
+    }
+  };
+
+  const holdsRoot = (entry: Entry): boolean => {
+    const state = projectedState(entry);
+    if (state === "running" || state === "reconcile-required") return true;
+    const descendants = descendantIdsOf(entry.handle.session.id);
+    for (const child of byRef.values()) {
+      if (descendants.has(child.handle.session.id) && child.live && child.report === undefined) return true;
+    }
+    return false;
+  };
+
+  const occupyRoot = (workspace: SubagentWorkspaceBinding | undefined, owner: string): void => {
+    if (workspace === undefined) {
+      return;
+    }
+    const id = rootIdentity(workspace.rootRef);
+    const current = occupied.get(id);
+    if (current !== undefined && current !== owner) {
+      throw createPrologueError(
+        "SUBAGENT_ROOT_OCCUPIED",
+        "That authorized root is already used by another running subagent.",
+      );
+    }
+    for (const entry of byRef.values()) {
+      const held = entry.handle.workspace;
+      if (
+        held !== undefined &&
+        rootIdentity(held.rootRef) === id &&
+        holdsRoot(entry) &&
+        handleIdentityKey(entry.handle) !== owner
+      ) {
+        throw createPrologueError(
+          "SUBAGENT_ROOT_OCCUPIED",
+          "That authorized root is already used by another running subagent.",
+        );
+      }
+    }
+    occupied.set(id, owner);
+  };
+
+  const applyProjectedHandle = (entry: Entry): SubagentHandle => {
+    const state = projectedState(entry);
+    if (entry.handle.state !== state) {
+      entry.handle = Object.freeze({ ...entry.handle, state });
+    }
+    const owner = handleIdentityKey(entry.handle);
+    if (isKnownTerminal(state) && !holdsRoot(entry)) {
+      releaseOccupied(entry.handle.workspace, owner);
+    } else if (state === "reconcile-required" && entry.handle.workspace !== undefined) {
+      const id = rootIdentity(entry.handle.workspace.rootRef);
+      if (!occupied.has(id)) {
+        occupied.set(id, owner);
+      }
+    }
+    return entry.handle;
+  };
+
+  const refreshCurrentProjection = (): void => {
+    for (const entry of byRef.values()) {
+      applyProjectedHandle(entry);
+    }
+  };
+
+  const rememberWrite = (work: Promise<void>): Promise<void> => {
+    const tracked = work.catch((error: unknown) => {
+      input.onPersistFailure?.(error);
+      throw error;
+    });
+    pendingWrites.push(tracked.then(() => undefined, () => undefined));
+    return tracked;
+  };
+
+  const save = async (entry: Entry): Promise<void> => {
+    if (input.store === undefined) {
+      return;
+    }
+    await input.store.put({
+      scope,
+      id: entry.handle.ref.id,
+      version: SUBAGENT_ROW_VERSION,
+      shape: SUBAGENT_ROW_SHAPE,
+      value: storedOf(entry.handle, entry.report),
+    });
+  };
+
+  const queueSave = (entry: Entry): Promise<void> => {
+    const write = entry.persistTail.then(async () => {
+      if (entry.abandoned || !entry.durable) {
+        return;
+      }
+      await save(entry);
+    });
+    entry.persistTail = write.then(
+      () => undefined,
+      () => undefined,
+    );
+    return rememberWrite(write);
+  };
+
+  const settle = (entry: Entry, report: SubagentReport): void => {
     entry.report = report;
+    refreshCurrentProjection();
+  };
+
+  const bind = (entry: Entry): void => {
+    byKey.set(handleIdentityKey(entry.handle), entry);
+    byRef.set(entry.handle.ref.id, entry);
   };
 
   return {
-    async claim({ key, parent }, make): Promise<SubagentHandle> {
-      const held = byKey.get(key);
+    known(input): boolean {
+      const scoped = identityKey(input.parentSession, input.parentRun, input.key);
+      return byKey.has(scoped) || claiming.has(scoped);
+    },
+
+    restore({ handle, report, live = false }): SubagentHandle {
+      const frozen = Object.freeze({ ...handle });
+      const entry: Entry = {
+        handle: frozen,
+        controls: recoveredControls(report),
+        report,
+        live,
+        durable: true,
+        abandoned: false,
+        persistTail: Promise.resolve(),
+      };
+      bind(entry);
+      return applyProjectedHandle(entry);
+    },
+
+    async flush(): Promise<void> {
+      if (pendingWrites.length === 0) {
+        return;
+      }
+      await Promise.all(pendingWrites.splice(0, pendingWrites.length));
+    },
+
+    async claim(
+      { key, parent, parentSession, parentRun, childKey, durable, workspace, onParentUncertain },
+      make,
+    ): Promise<SubagentHandle> {
+      const scoped = identityKey(
+        parentSession,
+        parentRun,
+        requestedChildKey({ key, parent, ...(childKey === undefined ? {} : { childKey }) }),
+      );
+      const held = byKey.get(scoped);
       if (held !== undefined) {
-        return held.handle;
+        if (!sameWorkspaceBinding(held.handle.workspace, workspace)) {
+          throw createPrologueError(
+            "RUNTIME_IDEMPOTENCY_CONFLICT",
+            "That subagent key is already bound to a different workspace.",
+          );
+        }
+        return applyProjectedHandle(held);
       }
       /*
-       * **同一个键并发两笔也只建一个。**
+       * **同一个父亲下同一个子键并发两笔也只建一个。**
        *
        * `make` 里有 `await`，所以「查过没有」和「登记进去」之间有空档；
        * 两笔同时进来会各建一个子运行，而幂等键说的正是不许这样。
+       * 展示键撞车的两个父亲不共用这一次。
        */
-      const building = claiming.get(key);
+      const building = claiming.get(scoped);
       if (building !== undefined) {
-        return building;
+        return building.then((handle) => {
+          if (!sameWorkspaceBinding(handle.workspace, workspace)) {
+            throw createPrologueError(
+              "RUNTIME_IDEMPOTENCY_CONFLICT",
+              "That subagent key is already bound to a different workspace.",
+            );
+          }
+          return handle;
+        });
       }
-      const started = (async (): Promise<SubagentHandle> => {
+      let resolveStarted: (handle: SubagentHandle) => void = () => undefined;
+      let rejectStarted: (error: unknown) => void = () => undefined;
+      const started = new Promise<SubagentHandle>((resolve, reject) => {
+        resolveStarted = resolve;
+        rejectStarted = reject;
+      });
+      void started.catch(() => undefined);
+      claiming.set(scoped, started);
+      let occupiedHere = false;
+      try {
+        /*
+         * **先预占再 await。** 占位按真实 root id，两个别名同一个根
+         * 也绕不过。失败、取消、重复派出都要在这条路径上把占位还回去。
+         */
+        occupyRoot(workspace, scoped);
+        occupiedHere = workspace !== undefined;
         const made = await make();
         const startedAtMs = await input.now();
+        const persist = durable === true && input.store !== undefined;
+        const boundWorkspace =
+          workspace === undefined
+            ? undefined
+            : Object.freeze({
+                id: workspace.id,
+                rootRef: Object.freeze({
+                  kind: "authorized-root" as const,
+                  id: workspace.rootRef.id,
+                  revision: workspace.rootRef.revision,
+                }) as ExactRef<"authorized-root">,
+              });
         const entry: Entry = {
           handle: Object.freeze({
             ref: mintRef("subagent", input.newId()),
             key,
             parent,
+            parentSession,
+            parentRun,
             session: made.session,
             run: made.run,
+            ...(made.character === undefined ? {} : { character: made.character }),
+            ...(boundWorkspace === undefined ? {} : { workspace: boundWorkspace }),
             state: "running" as const,
             startedAtMs: startedAtMs,
           }),
           controls: made.controls,
           report: undefined,
+          live: true,
+          durable: persist,
+          abandoned: false,
+          persistTail: Promise.resolve(),
+          ...(onParentUncertain === undefined ? {} : { onParentUncertain }),
         };
-        byKey.set(key, entry);
-        byRef.set(entry.handle.ref.id, entry);
-        // 它自己走到终态时把状态记下来。**不等谁来问**——没人问的那些
-        // 也得能在 `list` 里看出已经结束了。
-        void made.controls.settled.then(
-          (report) => settle(entry, report.state, report),
-          () => undefined,
-        );
+        const wrapped: SubagentControls = {
+          settled: made.controls.settled.then(async (report) => {
+            settle(entry, report);
+            if (entry.durable && !entry.abandoned) {
+              try {
+                await queueSave(entry);
+              } catch {
+                // 终态已经在登记表里；落盘失败走 onPersistFailure，不把一次成功的孩子改写成失败。
+              }
+            }
+            return report;
+          }),
+          cancel: () => made.controls.cancel(),
+          steer: (text, interrupt) => made.controls.steer(text, interrupt),
+        };
+        void wrapped.settled.catch(() => undefined);
+        entry.controls = wrapped;
+        bind(entry);
+        if (persist) {
+          try {
+            await queueSave(entry);
+          } catch (error) {
+            entry.abandoned = true;
+            entry.durable = false;
+            byKey.delete(scoped);
+            byRef.delete(entry.handle.ref.id);
+            releaseOccupied(boundWorkspace, scoped);
+            occupiedHere = false;
+            await made.controls.cancel().catch(() => undefined);
+            throw error;
+          }
+        }
+        resolveStarted(entry.handle);
         return entry.handle;
-      })();
-      claiming.set(key, started);
-      try {
-        return await started;
+      } catch (error) {
+        if (occupiedHere) {
+          releaseOccupied(workspace, scoped);
+        }
+        rejectStarted(error);
+        throw error;
       } finally {
-        claiming.delete(key);
+        claiming.delete(scoped);
       }
     },
 
+    refreshCurrentProjection,
+    requiresReconciliation,
+    notifyUncertainAncestors,
+
     list(): readonly SubagentHandle[] {
+      refreshCurrentProjection();
       return Object.freeze([...byRef.values()].map((one) => one.handle));
     },
 
     get(ref): SubagentHandle | undefined {
-      return byRef.get(ref.id)?.handle;
+      const held = byRef.get(ref.id);
+      if (held === undefined) {
+        return undefined;
+      }
+      return applyProjectedHandle(held);
+    },
+
+    settledOf(ref): Promise<SubagentReport> | undefined {
+      const held = byRef.get(ref.id);
+      if (held === undefined) {
+        return undefined;
+      }
+      if (!held.live && held.report === undefined) {
+        return undefined;
+      }
+      return held.controls.settled;
     },
 
     async cancel(ref): Promise<void> {
       const held = byRef.get(ref.id);
-      if (held === undefined || held.handle.state !== "running") {
-        // 已经结束的再掐一次**不是错误**。
+      if (held === undefined) {
+        return;
+      }
+      applyProjectedHandle(held);
+      if (held.report !== undefined) {
+        // 已经有终态回报。未知写不能靠取消说成没发生，占用留给对账释放。
+        return;
+      }
+      if (isKnownTerminal(held.handle.state)) {
+        // 已经结束的再掐一次**不是错误**，恢复回来的 completed / failed /
+        // cancelled 也一样——只有没有活控制、终态未知的才拒。
+        return;
+      }
+      if (!held.live || held.handle.state === "reconcile-required") {
+        throw createPrologueError(
+          "SUBAGENT_NOT_RUNNING",
+          "That recovered subagent has no live control; cancel cannot reach a remote action.",
+        );
+      }
+      if (held.handle.state !== "running") {
         return;
       }
       await held.controls.cancel();
@@ -360,16 +1001,23 @@ export function createSubagentRegistry(input: {
        */
       await Promise.allSettled(
         [...byRef.values()]
-          .filter((one) => one.handle.state === "running")
-          .filter((one) => parent === undefined || one.handle.parent === parent)
+          .filter((one) => one.live && applyProjectedHandle(one).state === "running")
+          .filter((one) => parent === undefined || ownedByParent(one.handle, parent))
           .map((one) => one.controls.cancel()),
       );
     },
 
-    steer(ref, text, when): void {
+    steer(ref, text, when, parent): void {
       const held = byRef.get(ref.id);
-      if (held === undefined) {
+      if (held === undefined || (parent !== undefined && !ownedByParent(held.handle, parent))) {
         throw createPrologueError("SUBAGENT_NOT_FOUND", "There is no subagent by that reference.");
+      }
+      applyProjectedHandle(held);
+      if (!held.live) {
+        throw createPrologueError(
+          "SUBAGENT_NOT_RUNNING",
+          "That recovered subagent has no live control; it cannot be steered.",
+        );
       }
       if (held.handle.state !== "running") {
         // 对一个已经结束的说话是**明确的失败**：静默吞掉会让父亲以为
@@ -397,22 +1045,52 @@ export function createSubagentRegistry(input: {
       held.controls.steer(trimmed, when === "now");
     },
 
-    async wait({ refs, mode, timeoutMs }): Promise<WaitOutcome> {
-      const chosen = (): Entry[] =>
-        refs === undefined
-          ? [...byRef.values()]
-          : refs.map((one) => byRef.get(one.id)).filter((one): one is Entry => one !== undefined);
+    async wait({ refs, mode, timeoutMs, parent }): Promise<WaitOutcome> {
+      if (refs !== undefined) {
+        for (const one of refs) {
+          const held = byRef.get(one.id);
+          if (held === undefined || (parent !== undefined && !ownedByParent(held.handle, parent))) {
+            throw createPrologueError(
+              "SUBAGENT_NOT_FOUND",
+              "There is no subagent by that reference.",
+            );
+          }
+        }
+      }
+
+      const chosen = (): Entry[] => {
+        if (refs !== undefined) {
+          return refs.map((one) => byRef.get(one.id)).filter((one): one is Entry => one !== undefined);
+        }
+        const all = [...byRef.values()];
+        return parent === undefined ? all : all.filter((one) => ownedByParent(one.handle, parent));
+      };
+
+      const unresolved = (entry: Entry): boolean => {
+        applyProjectedHandle(entry);
+        return entry.handle.state === "reconcile-required" && entry.report === undefined;
+      };
+
+      const assertKnown = (): void => {
+        if (chosen().some(unresolved)) {
+          throw createPrologueError(
+            "SUBAGENT_NOT_RUNNING",
+            "That recovered subagent has no live control; waiting cannot invent a terminal report.",
+          );
+        }
+      };
 
       const enough = (): boolean => {
         const held = chosen();
         if (held.length === 0) {
           return true;
         }
-        const done = held.filter((one) => one.handle.state !== "running");
+        const done = held.filter((one) => one.report !== undefined);
         return mode === "any" ? done.length > 0 : done.length === held.length;
       };
 
       const answer = (timedOut: boolean): WaitOutcome => {
+        refreshCurrentProjection();
         const held = chosen();
         return Object.freeze({
           settled: Object.freeze(
@@ -433,6 +1111,7 @@ export function createSubagentRegistry(input: {
        * 先判一次再决定要不要睡：不判就睡的话，一个已经全部结束的批次
        * 也要白等一个时间片。
        */
+      assertKnown();
       if (timeoutMs <= 0 || enough()) {
         return answer(timeoutMs <= 0 && !enough());
       }
@@ -441,6 +1120,7 @@ export function createSubagentRegistry(input: {
       // 轮询而不是各自挂回调：`settled` 那几个 Promise 属于登记表，
       // 在这里再挂一层监听会让「谁在等谁」变成一张说不清的网。
       for (;;) {
+        assertKnown();
         const left = deadline - (await input.now());
         if (left <= 0) {
           return answer(true);

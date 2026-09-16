@@ -37,6 +37,14 @@ export interface Character {
 export interface FrozenCharacter {
   readonly ref: ExactRef<"character">;
   readonly name: string;
+  /**
+   * 这一份档案说自己是干什么的。**要进这一轮的提示**——不然「探索者」
+   * 和「工人」的区别只剩工具名单，而档案上那句话是死字段。
+   *
+   * **默认执行者没有这一项**：它不是一份隐形档案，就是「这一次本来
+   * 有什么」，凭空多一句自我介绍等于替 App 决定了人格。
+   */
+  readonly role: string | undefined;
   readonly tools: readonly string[];
   readonly posture: PostureInput | undefined;
   readonly memoryPolicy: { readonly recall: boolean; readonly write: boolean };
@@ -99,6 +107,28 @@ export interface CharacterRegistry {
 
 function keyOf(id: string, version: number): string {
   return `${id}@${version}`;
+}
+
+/**
+ * 把模型给的那串字变成一个档案引用。
+ *
+ * **认不出来就是认不出来**，这里不抛：接管说不到人是
+ * `HANDOFF_TARGET_UNAVAILABLE`，派子 Agent 点错角色是参数不对，两个
+ * 场景的失败语义不同，各自抛自己的。这里只管格式。
+ *
+ * 必须精确到版本。**没有「按名字取最新」**——那会让同一句话在档案改
+ * 版之后悄悄换一份人格，而人当初点头点的是那一版。
+ */
+export function parseCharacterRef(text: string): ExactRef<"character"> | undefined {
+  const at = text.lastIndexOf("@");
+  if (at <= 0 || at === text.length - 1) {
+    return undefined;
+  }
+  const version = Number(text.slice(at + 1));
+  if (!Number.isInteger(version) || version < 1) {
+    return undefined;
+  }
+  return mintRef("character", keyOf(text.slice(0, at), version));
 }
 
 /** 沙箱档从松到紧。**数字大的更宽**。 */
@@ -290,6 +320,7 @@ export function createCharacterRegistry(
       return {
         ref: entry.ref,
         name: entry.input.name,
+        role: entry.input.role,
         // 没声明工具就是「用这一次本来有的」，而不是「全都要」。
         tools: wanted === undefined ? [...input.ceilingTools] : wanted.filter((name) => ceiling.has(name)),
         posture: entry.input.posture,
@@ -318,12 +349,27 @@ export function createCharacterRegistry(
  * **这不是一份隐形的档案**——它就是「这一次本来有什么」。所以它拿不到
  * 任何额外的东西，也不带记忆策略。
  */
+/** 「没绑档案」那一份的引用。**它不是一份档案**，是这一次本来有什么。 */
+const DEFAULT_EXECUTOR_ID = "default-executor";
+
+/**
+ * 这一份是不是「没绑档案」那一份。
+ *
+ * 判据的主人是这里。装配根要答「这一笔是谁要的」时得分清有没有人——
+ * **在那边比字符串**的话，这个名字改一次就有两处要跟着改。
+ */
+export function isDefaultExecutor(one: FrozenCharacter): boolean {
+  return one.ref.id === DEFAULT_EXECUTOR_ID;
+}
+
 export function defaultExecutor(input: {
   readonly ceilingTools: readonly string[];
 }): FrozenCharacter {
   return {
-    ref: mintRef("character", "default-executor"),
+    ref: mintRef("character", DEFAULT_EXECUTOR_ID),
     name: "default",
+    // **没有自我介绍。** 不绑档案时提示里这一段一个字都没有。
+    role: undefined,
     tools: [...input.ceilingTools],
     posture: undefined,
     memoryPolicy: { recall: false, write: false },

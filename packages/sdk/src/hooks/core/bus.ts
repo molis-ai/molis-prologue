@@ -1,5 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import type { PolicyDecision, PolicyOutcome } from "../../effect-policy/core/index.js";
+import type { EffectOrigin, PolicyDecision, PolicyOutcome } from "../../effect-policy/core/index.js";
 
 /**
  * 钩子挂在哪些点上。
@@ -89,6 +89,22 @@ export interface HookContext {
   readonly event: HookEvent;
   readonly toolName?: string;
   readonly input?: unknown;
+  /**
+   * **这一次是谁的。** Session / Run / 那一刻的角色。
+   *
+   * 和副作用那一侧同一份 `EffectOrigin`，同一条规矩：**引擎在触发那
+   * 一刻记，不由处理器或调用方声明**——说得出自己是谁就等于能把别人
+   * 的一次调用认成自己的。
+   *
+   * 没有它的时候，归属散在各个触发点的 `input` 载荷里，而且各说各的：
+   * `prompt-submit` 带 session 不带 run，`subagent-start` 两样都没有。
+   * 一个想问「这一次是不是我的」的处理器，得先认得出每一种载荷的形状
+   * ——**多应用隔离于是只能靠约定「处理器自己别看错」**。
+   *
+   * 只在引擎说得出的时候才有：一次不在 Run 里的工具调用没有 `run`，
+   * 没点名角色就没有 `character`。**不编。**
+   */
+  readonly origin?: EffectOrigin;
 }
 
 /** 一个钩子实现。**进程内回调**是最基本那种。 */
@@ -100,6 +116,18 @@ export interface HookRegistration {
   readonly handler: HookHandler;
   /** 超时。**超时按失败算**，不按放行算。 */
   readonly timeoutMs?: number;
+  /**
+   * **只给这一条会话使。** 不给就是这台 Runtime 上都使。
+   *
+   * 给了它才是真的隔离：光把归属放进 `HookContext` 只是让处理器**看
+   * 得出**这一次是谁的——而那时候它已经看见别人的工具名和参数了。
+   * 一个 App 把每个插件放在自己那条 Session 上（消费 App 正是这么
+   * 干的），登记时钉上这一项，别人的那几轮就根本不会叫到它。
+   *
+   * 不给 = 全都使，这是有意的：App 自己那道护栏本来就该是 Runtime
+   * 级的。**范围要窄是一次明写的决定**，不是默认。
+   */
+  readonly forSession?: string;
   /**
    * 这条钩子挂了要不要挡住后续。**默认挡。**
    *
@@ -189,7 +217,18 @@ export function createHookBus(): HookBus {
     },
 
     async fire(context, floor): Promise<HookOutcome> {
-      const registrations = byEvent.get(context.event) ?? [];
+      /*
+       * **钉了会话的那几条只在自己那条会话上响。**
+       *
+       * 判在这儿而不是留给处理器自己看：到了处理器手里，它已经拿到
+       * 别人的工具名和参数了——那时候「别看错」已经晚了。
+       *
+       * 这一次说不出是哪条会话（`origin` 没有 session）时，钉过会话
+       * 的**不响**：认不出归属就不该往下走，而不是「也许是我的」。
+       */
+      const registrations = (byEvent.get(context.event) ?? []).filter(
+        (one) => one.forSession === undefined || one.forSession === context.origin?.session,
+      );
       const notes: { id: string; kind: string; why?: string }[] = [];
 
       // 未装配：**次数为零，功能仍可用**。地板原样返回。

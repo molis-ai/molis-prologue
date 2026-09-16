@@ -26,6 +26,17 @@ export interface OpenWorkItem {
     readonly session: string | undefined;
     readonly fingerprint: string | undefined;
     readonly startedAtMs: number | undefined;
+    /**
+     * 哪一次 Run 要的（等待才有）。**重启之后拿它去认那几笔待批**。
+     */
+    readonly run?: string | undefined;
+    /**
+     * 那一刻哪个角色在跑（等待才有），精确到 `id@version`。
+     *
+     * 重启后剩下一排「有个东西想写文件」的时候，人要的正是这个名字。
+     * 没绑档案就没有，**不编一个**。
+     */
+    readonly character?: string | undefined;
   };
   /** 给人看的一句话。不含密钥和不必需正文。 */
   readonly why: string;
@@ -47,7 +58,12 @@ export interface OpenWorkReport {
 }
 
 export interface OpenWorkSources {
-  /** 没走到终态的 Run。查不了就抛——**抛出来会被归进 `unavailable`**。 */
+  /**
+   * 没走到终态的 Run。查不了就抛——**抛出来会被归进 `unavailable`**。
+   *
+   * 来源由 Session 主人提供（持久未结束记录和本次进程的活 Run）。
+   * 这一册只分类，查询时不改终态。
+   */
   runs(): Promise<readonly OpenWorkItem[]>;
   /** 打开着的等待。 */
   pendings(): Promise<readonly OpenWorkItem[]>;
@@ -88,9 +104,4 @@ export async function listOpenWork(sources: OpenWorkSources): Promise<OpenWorkRe
   await collect("effect", () => sources.effects());
 
   return Object.freeze({ items: Object.freeze(items), unavailable: Object.freeze(unavailable) });
-}
-
-/** 把一个引用变成这里要的 id。 */
-export function idOf(ref: ExactRef<string>): string {
-  return ref.id;
 }

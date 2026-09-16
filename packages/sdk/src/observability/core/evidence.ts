@@ -1,4 +1,5 @@
 import type { CommandReceipt, PatchReceipt } from "../../host/core/index.js";
+import type { ExactRef } from "../../kernel/core/index.js";
 
 /**
  * 完成证据：一份**可核对的清单**——哪些变更回执、哪些测试回执真正存在。
@@ -18,9 +19,22 @@ export interface ChangeEvidence {
 export interface CheckEvidence {
   readonly executable: string;
   readonly argv: readonly string[];
-  /** `undefined` 表示没跑完（超时或起不来）。 */
+  /** `undefined` 表示没跑完（超时、取消或起不来）。 */
   readonly exitCode: number | undefined;
   readonly timedOut: boolean;
+  readonly cancelled: boolean;
+  readonly truncated: boolean;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly commandId: string;
+  readonly effectRef: ExactRef<"effect">;
+  /**
+   * 执行层确认的停止原因。**原样转发，不猜。**
+   *
+   * 只有回执确认被停止且主人给了原因时才有。Host 的 `timedOut` /
+   * `cancelled` 仍是原始字段。
+   */
+  readonly stopReason?: "cancelled" | "timed-out";
 }
 
 export interface EvidenceGap {
@@ -44,7 +58,9 @@ export interface EvidenceLedger {
   noteCheck(input: {
     readonly executable: string;
     readonly argv: readonly string[];
-    readonly receipt: CommandReceipt;
+    readonly receipt: CommandReceipt & { readonly stopReason?: "cancelled" | "timed-out" };
+    readonly commandId: string;
+    readonly effectRef: ExactRef<"effect">;
   }): void;
   /**
    * 到目前为止记下的检查回执。
@@ -74,12 +90,23 @@ export function createEvidenceLedger(): EvidenceLedger {
       });
     },
 
-    noteCheck({ executable, argv, receipt }): void {
+    noteCheck({ executable, argv, receipt, commandId, effectRef }): void {
+      const stopReason =
+        receipt.cancelled && (receipt.stopReason === "cancelled" || receipt.stopReason === "timed-out")
+          ? receipt.stopReason
+          : undefined;
       checks.push({
         executable,
         argv: Object.freeze([...argv]),
         exitCode: receipt.exitCode,
         timedOut: receipt.timedOut,
+        cancelled: receipt.cancelled,
+        truncated: receipt.truncated,
+        stdout: receipt.stdout,
+        stderr: receipt.stderr,
+        commandId,
+        effectRef,
+        ...(stopReason === undefined ? {} : { stopReason }),
       });
     },
 
@@ -103,11 +130,15 @@ export function createEvidenceLedger(): EvidenceLedger {
             claim: "ran-checks",
             why: "the task said it ran checks but no command receipt exists",
           });
-        } else if (checks.every((check) => check.timedOut || check.exitCode === undefined)) {
+        } else if (
+          checks.every(
+            (check) => check.timedOut || check.cancelled || check.exitCode === undefined,
+          )
+        ) {
           // 跑了但一次都没跑完，也算没有可核对的结果。
           gaps.push({
             claim: "ran-checks",
-            why: "every check timed out or never started, so there is no usable result",
+            why: "every check timed out, was cancelled, or never started, so there is no usable result",
           });
         }
       }

@@ -3,19 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import { createRuntime, type PolicyRule, type PrologueError, type Runtime } from "../src/index.js";
+import {
+  createPrologueError,
+  createRuntime,
+  type PolicyRule,
+  type PrologueError,
+  type Runtime,
+} from "../src/index.js";
+import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
-let store: string;
-let project: string;
-
-beforeEach(() => {
-  store = mkdtempSync(join(tmpdir(), "snap-store-"));
-  project = mkdtempSync(join(tmpdir(), "snap-proj-"));
-});
-afterEach(() => {
-  for (const dir of [store, project]) rmSync(dir, { recursive: true, force: true });
-});
 
 const ALLOW_LOCAL: PolicyRule = {
   source: "user",
@@ -23,35 +20,10 @@ const ALLOW_LOCAL: PolicyRule = {
   kinds: ["mutate-local"],
 };
 
-async function ready(rules: readonly PolicyRule[] = []): Promise<Runtime> {
-  return createRuntime({
-    app: APP,
-    host: createNodeHost({ storageRoot: store }),
-    preset: "local-agent",
-    network: { model: true },
-    posture: { sandbox: "workspace-write" },
-    rules,
-  });
-}
+const POLICY_KIND = `${APP.appId}~policy-snapshot`;
 
-async function start(runtime: Runtime) {
-  const cred = await runtime.credentials.write({
-    label: "k",
-    secret: { plaintext: new TextEncoder().encode("sk-x") },
-  });
-  const grant = await runtime.workspace.authorize({ path: project });
-  return runtime.startAgentRun({
-    session: await runtime.sessions.create(),
-    rootRef: grant.ref,
-    start: {
-      protocol: "openai-compatible",
-      endpoint: "https://api.example.com/v1/chat/completions",
-      model: "m",
-      credentialRef: cred.ref,
-      messages: [{ role: "user", text: "go" }],
-    },
-    agent: { idempotencyKey: `snap-${Math.random()}`.replace(".", "-"), mode: "plan" },
-  });
+function isPolicySnapshotKind(kind: string): boolean {
+  return kind === "policy-snapshot" || kind.endsWith("~policy-snapshot");
 }
 
 const failure = (run: () => Promise<unknown>): Promise<PrologueError> =>
@@ -62,7 +34,64 @@ const failure = (run: () => Promise<unknown>): Promise<PrologueError> =>
     (error: unknown) => error as PrologueError,
   );
 
+const says = (text: string) => ({
+  frames: [
+    `data: {"choices":[{"index":0,"delta":{"content":${JSON.stringify(text)}}}]}\n`,
+    "data: [DONE]\n",
+  ],
+});
+
+async function startOn(
+  runtime: Runtime,
+  rootPath: string,
+  key: string,
+): Promise<Awaited<ReturnType<Runtime["startAgentRun"]>>> {
+  const cred = await runtime.credentials.write({
+    label: "k",
+    secret: { plaintext: new TextEncoder().encode("sk-x") },
+  });
+  const grant = await runtime.workspace.authorize({ path: rootPath });
+  return runtime.startAgentRun({
+    session: await runtime.sessions.create(),
+    rootRef: grant.ref,
+    start: {
+      protocol: "openai-compatible",
+      endpoint: "https://api.example.com/v1/chat/completions",
+      model: "m",
+      credentialRef: cred.ref,
+      messages: [{ role: "user", text: "go" }],
+    },
+    agent: { idempotencyKey: key, mode: "plan" },
+  });
+}
+
 describe("权限快照", () => {
+  let store: string;
+  let project: string;
+
+  beforeEach(() => {
+    store = mkdtempSync(join(tmpdir(), "snap-store-"));
+    project = mkdtempSync(join(tmpdir(), "snap-proj-"));
+  });
+  afterEach(() => {
+    for (const dir of [store, project]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function ready(rules: readonly PolicyRule[] = []): Promise<Runtime> {
+    return createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store }),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules,
+    });
+  }
+
+  async function start(runtime: Runtime) {
+    return startOn(runtime, project, `snap-${Math.random()}`.replace(".", "-"));
+  }
+
   it("一次 Run 拿到一份**可寻址的**快照，带生效的规则和档位", async () => {
     const runtime = await ready([ALLOW_LOCAL]);
     const { policy } = await start(runtime);
@@ -147,3 +176,225 @@ describe("权限快照", () => {
     expect(Object.isFrozen(policy.posture)).toBe(true);
   }, 20_000);
 });
+
+/**
+ * MemoryHost 替身：用来制造 get/commit 真交错和存储故障。
+ * 真实 Node 存储上的并发由主会话独立验证，这里不冒充那一档证据。
+ */
+describe("权限快照保存：同引用并发（MemoryHost 替身）", () => {
+  async function memoryRuntime(input: {
+    readonly probe?: MemoryHostPrepareProbe;
+    readonly host?: ReturnType<typeof createMemoryHost>;
+    readonly turns?: number;
+  }): Promise<{
+    readonly host: ReturnType<typeof createMemoryHost>;
+    readonly runtime: Runtime;
+  }> {
+    const host =
+      input.host ??
+      createMemoryHost(
+        {
+          network: { model: true },
+          script: {
+            turns: Array.from({ length: input.turns ?? 2 }, (_, index) => says(`done-${index}`)),
+          },
+          files: { "a.ts": "export const a = 1;\n" },
+        },
+        input.probe,
+      );
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [ALLOW_LOCAL],
+    });
+    return { host, runtime };
+  }
+
+  it("两次启动都看见缺失时仍共用一条可加载快照", async () => {
+    const host = createMemoryHost({
+      network: { model: true },
+      script: { turns: [says("one"), says("two")] },
+      files: { "a.ts": "export const a = 1;\n" },
+    });
+    const originalGet = host.storage.get.bind(host.storage);
+    let waiting: Array<() => void> = [];
+    let released = false;
+    host.storage.get = async (input) => {
+      if (!isPolicySnapshotKind(input.kind)) {
+        return originalGet(input);
+      }
+      if (released) {
+        return originalGet(input);
+      }
+      const held = await originalGet(input);
+      if (held !== undefined) {
+        return held;
+      }
+      await new Promise<void>((resolve) => {
+        waiting.push(resolve);
+        if (waiting.length >= 2) {
+          released = true;
+          const ready = waiting;
+          waiting = [];
+          for (const release of ready) {
+            release();
+          }
+        }
+      });
+      return undefined;
+    };
+    const { runtime } = await memoryRuntime({ host });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const [sessionA, sessionB] = await Promise.all([
+      runtime.sessions.create(),
+      runtime.sessions.create(),
+    ]);
+    const begin = (session: Awaited<ReturnType<Runtime["sessions"]["create"]>>, key: string) =>
+      runtime.startAgentRun({
+        session,
+        rootRef: grant.ref,
+        start: {
+          protocol: "openai-compatible",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "go" }],
+        },
+        agent: { idempotencyKey: key, mode: "plan" },
+      });
+    const [one, two] = await Promise.all([
+      begin(sessionA, "snap-concurrent-a"),
+      begin(sessionB, "snap-concurrent-b"),
+    ]);
+    expect(two.policy.ref.id).toBe(one.policy.ref.id);
+    expect(two.policy.fingerprint).toBe(one.policy.fingerprint);
+    const live = (await host.storage.list({ kind: POLICY_KIND })).records.filter(
+      (record) => !record.tombstoned,
+    );
+    expect(live).toHaveLength(1);
+    expect(live[0]?.id).toBe(one.policy.ref.id);
+    const loaded = await runtime.loadPolicySnapshot(one.policy.ref.id);
+    expect(loaded.rules).toEqual(one.policy.rules);
+    expect(loaded.posture).toEqual(one.policy.posture);
+    expect(loaded.fingerprint).toBe(one.policy.fingerprint);
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("非冲突存储失败会挡住启动，零模型请求", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const { host, runtime } = await memoryRuntime({ probe });
+    const originalCommit = host.storage.commit.bind(host.storage);
+    host.storage.commit = async (input) => {
+      if (isPolicySnapshotKind(input.kind)) {
+        throw createPrologueError("STORAGE_UNAVAILABLE", "policy snapshot disk failed");
+      }
+      return originalCommit(input);
+    };
+    const error = await failure(() => startOn(runtime, "/project", "snap-unavailable"));
+    expect(error.code).toBe("STORAGE_UNAVAILABLE");
+    expect(probe.prepareCount ?? 0).toBe(0);
+    expect((await host.storage.list({ kind: POLICY_KIND })).records).toHaveLength(0);
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("假冲突且没有有效记录时挡住启动，零模型请求", async () => {
+    const cases: ReadonlyArray<
+      readonly [
+        string,
+        (
+          kind: string,
+          id: string,
+        ) =>
+          | undefined
+          | {
+              readonly kind: string;
+              readonly id: string;
+              readonly version: number;
+              readonly updatedAtMs: number;
+              readonly metadata: Record<string, unknown>;
+              readonly hasSecureBody: boolean;
+              readonly tombstoned: boolean;
+            },
+      ]
+    > = [
+      ["missing", () => undefined],
+      [
+        "tombstone",
+        (kind, id) => ({
+          kind,
+          id,
+          version: 1,
+          updatedAtMs: 1,
+          metadata: {},
+          hasSecureBody: false,
+          tombstoned: true,
+        }),
+      ],
+    ];
+    for (const [label, reread] of cases) {
+      const probe: MemoryHostPrepareProbe = {};
+      const { host, runtime } = await memoryRuntime({ probe });
+      const originalGet = host.storage.get.bind(host.storage);
+      const originalCommit = host.storage.commit.bind(host.storage);
+      let policyGets = 0;
+      host.storage.get = async (input) => {
+        if (!isPolicySnapshotKind(input.kind)) {
+          return originalGet(input);
+        }
+        policyGets += 1;
+        if (policyGets === 1) {
+          return undefined;
+        }
+        return reread(input.kind, input.id);
+      };
+      host.storage.commit = async (input) => {
+        if (isPolicySnapshotKind(input.kind)) {
+          throw createPrologueError("STORAGE_CONFLICT", `pretend another writer won (${label})`);
+        }
+        return originalCommit(input);
+      };
+      const error = await failure(() => startOn(runtime, "/project", `snap-fake-conflict-${label}`));
+      expect(error.code, label).toBe("STORAGE_CONFLICT");
+      expect(probe.prepareCount ?? 0, label).toBe(0);
+      expect((await host.storage.list({ kind: POLICY_KIND })).records, label).toHaveLength(0);
+      await runtime.shutdown();
+    }
+  }, 20_000);
+
+  it("冲突后读失败会挡住启动，零模型请求", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const { host, runtime } = await memoryRuntime({ probe });
+    const originalGet = host.storage.get.bind(host.storage);
+    const originalCommit = host.storage.commit.bind(host.storage);
+    let policyGets = 0;
+    host.storage.get = async (input) => {
+      if (!isPolicySnapshotKind(input.kind)) {
+        return originalGet(input);
+      }
+      policyGets += 1;
+      if (policyGets === 1) {
+        return undefined;
+      }
+      throw createPrologueError("STORAGE_UNAVAILABLE", "policy snapshot re-read failed");
+    };
+    host.storage.commit = async (input) => {
+      if (isPolicySnapshotKind(input.kind)) {
+        throw createPrologueError("STORAGE_CONFLICT", "conflict before empty re-read");
+      }
+      return originalCommit(input);
+    };
+    const error = await failure(() => startOn(runtime, "/project", "snap-reread-fail"));
+    expect(error.code).toBe("STORAGE_UNAVAILABLE");
+    expect(probe.prepareCount ?? 0).toBe(0);
+    expect((await host.storage.list({ kind: POLICY_KIND })).records).toHaveLength(0);
+    await runtime.shutdown();
+  }, 20_000);
+});
+

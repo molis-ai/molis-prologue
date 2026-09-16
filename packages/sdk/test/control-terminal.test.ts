@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, type AgentControl, type ModelEvent, type Run } from "../src/index.js";
+import {
+  createRuntime,
+  isTerminalEventType,
+  type AgentControl,
+  type ModelEvent,
+  type Run,
+} from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -58,7 +64,7 @@ function settled(run: Run, seen: ModelEvent[]): Promise<ModelEvent> {
   return new Promise((resolve) => {
     run.subscribe((event) => {
       seen.push(event);
-      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+      if (isTerminalEventType(event.type)) {
         resolve(event);
       }
     });

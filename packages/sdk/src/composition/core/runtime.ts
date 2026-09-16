@@ -1,4 +1,23 @@
 import type { RandomSource } from "../../kernel/core/index.js";
+import { readAllBytes } from "../../resource/core/index.js";
+import { createImageSurface, type ImageSurface } from "./images.js";
+import { createWebSearchSurface, type WebSearchSurface } from "./search.js";
+import { createSpeechSurface, type SpeechSurface } from "./speech.js";
+
+import {
+  createImageAdapterRegistry,
+  createSpeechAdapterRegistry,
+  createTranscriptAdapterRegistry,
+  type ImageAdapter,
+  type SpeechAdapter,
+  type TranscriptAdapter,
+} from "../../model/core/index.js";
+import {
+  createUiControl,
+  type ScreenshotPolicy,
+  type UiControl,
+  type UiLimits,
+} from "../../ui-control/core/index.js";
 import {
   createArtifactRegistry,
   type ArtifactRegistry,
@@ -7,7 +26,10 @@ import {
 import {
   createCharacterRegistry,
   defaultExecutor,
+  isDefaultExecutor,
+  parseCharacterRef,
   type CharacterRegistry,
+  type FrozenCharacter,
 } from "../../character/core/index.js";
 import {
   createDeliveryBox,
@@ -30,6 +52,7 @@ import {
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
+  type BoardLimits,
   type GoalRegistry,
   type TaskBoardStore,
 } from "../../orchestration/core/index.js";
@@ -45,20 +68,38 @@ import {
   type IngestReceipt,
   type IndexBuild,
   type SourceRegistry,
+  createWebSearchAdapterRegistry,
+  type WebSearchAdapter,
 } from "../../source/core/index.js";
-import { DEFAULT_TOOL_LIMITS, runCodeScript } from "../../tool/core/index.js";
+import {
+  DEFAULT_TOOL_LIMITS,
+  deferredRoster,
+  FIND_TOOLS_MAX,
+  findDeferredTools,
+  runCodeScript,
+  splitDeferredTools,
+  SYSTEM_TOOL_NAMES,
+  type DeferredSplit,
+  type ToolAbort,
+} from "../../tool/core/index.js";
 import {
   readMcpPrompt,
   readMcpResource,
   toolRegistrationsFrom,
+  type McpConnection,
   type McpPromptContent,
   type McpResourcePort,
   type ReadResource,
   type ResourceReadLimits,
 } from "../../mcp/core/index.js";
-import type {
-  ContextCompactor,
-  IgnoreRules,
+import {
+  DEFAULT_CONTEXT_WINDOW_TOKENS,
+  boundedCompactionOrigin,
+  historyFromTurns,
+  historyToOpening,
+  type ContextCompactor,
+  type ContextPack,
+  type IgnoreRules,
 } from "../../context/core/index.js";
 import {
   createSkillRegistry,
@@ -74,12 +115,16 @@ import {
   type LocalQueue,
   type QueuedTask,
   type StoredBoard,
+  type StoredSubagent,
   type StoredTask,
   type StoredGoal,
+  type SubagentHandle,
   createSubagentTracker,
 } from "../../orchestration/core/index.js";
 import {
   MCP_TOOL_PREFIX,
+  combineMcpSignals,
+  createMcpLifecycle,
   createMcpRegistry,
   getPromptOn,
   listDeclared,
@@ -88,23 +133,22 @@ import {
   readResourceOn,
   type ElicitReply,
   type ElicitRequest,
+  type McpLiveSession,
   type McpRegistry,
   type McpSnapshot,
 } from "../../mcp/core/index.js";
-import {
-  callOverStdio,
-  openMcpStdio,
-  type McpStdioSession,
-  type StdioServerSpec,
-} from "../../mcp/plugin/stdio.js";
-import { openMcpHttp, type HttpServerSpec, type McpHttpSession } from "../../mcp/plugin/http.js";
-import { callToolRequest, readToolResult } from "../../mcp/core/index.js";
+import { openMcpStdio, type StdioServerSpec } from "../../mcp/plugin/stdio.js";
+import { openMcpHttp, type HttpServerSpec } from "../../mcp/plugin/http.js";
 import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/core/index.js";
 import {
   createPackRegistry,
-  type InstalledPack,
   type ScenarioPack,
 } from "../../scenario-pack/core/index.js";
+import {
+  freezeSessionPackBinding,
+  type PackRoster,
+  type SessionPackBinding,
+} from "./session-pack-bindings.js";
 import { sessionSurface } from "./session-surface.js";
 import {
   createUsageLedger,
@@ -129,6 +173,7 @@ import {
 import {
   assertClockAdvanced,
   createPrologueError,
+  isPrologueError,
   mintRef,
   validateAppIdentity,
   type AppIdentity,
@@ -183,12 +228,18 @@ import type {
 } from "../../host/core/index.js";
 import {
   createSession,
+  openSession,
   type InjectionReceipt,
   type Session,
   type TerminalRunState,
   type SessionPage,
 } from "../../session/core/session.js";
-import type { Run } from "../../session/core/run.js";
+import {
+  isTerminalEventType,
+  isTerminalRunState,
+  listUnfinishedRuns,
+  type Run,
+} from "../../session/core/index.js";
 import {
   type LedgerSlice,
   type RewindPlan,
@@ -219,7 +270,13 @@ import {
   type FunctionEngine,
   type FunctionRegistry,
 } from "../../function/core/index.js";
-import { BUILT_IN_ADAPTERS } from "../../model/plugin/registry.js";
+import {
+  BUILT_IN_ADAPTERS,
+  BUILT_IN_IMAGE_ADAPTERS,
+  BUILT_IN_SPEECH_ADAPTERS,
+  BUILT_IN_TRANSCRIPT_ADAPTERS,
+} from "../../model/plugin/registry.js";
+import { BUILT_IN_WEB_SEARCH_ADAPTERS } from "../../source/plugin/registry.js";
 import type { StartRunInput } from "../../model/core/index.js";
 import {
   PROBE_MAX_TOKENS,
@@ -234,6 +291,7 @@ import {
   bindAttachments,
   type BoundAttachments,
   createResourceStore,
+  createStoredPublishedResources,
   DEFAULT_RESOURCE_LIMITS,
   type LineageEdge,
   type IntakeBatch,
@@ -242,6 +300,9 @@ import {
 import {
   createWorkspace,
   createWorkspaceMutator,
+  type CommandReview,
+  type PatchReview,
+  type RewindReview,
   type Workspace,
   type WorkspaceMutator,
 } from "../../workspace/core/index.js";
@@ -266,7 +327,18 @@ import {
   sessionControlSurface,
   skillInvoker,
   subagentDispatcher,
+  taskBoardSurface,
 } from "./surfaces.js";
+import {
+  createChildStartBarrier,
+  recoverSubagents,
+} from "./subagent-recovery.js";
+import {
+  freezeSubagentWorkspaces,
+  narrowerSandbox,
+  subagentWorkspaceFact,
+  type SubagentRunOptions,
+} from "./subagent-workspaces.js";
 import {
   createSystemToolRunner,
   type SessionControlSurface,
@@ -274,10 +346,15 @@ import {
 import {
   assembleAgentContext,
   packToMessages,
+  packToRecipeAndOpening,
   type AgentContextOptions,
   type AssembleAgentContext,
 } from "./agent-context.js";
-import type { ContextPack } from "../../context/core/index.js";
+import {
+  assertRequiredTextMaterialsPacked,
+  readFrozenTextMaterials,
+  revalidateTextResourceBindings,
+} from "./agent-materials.js";
 import {
   createToolCatalog,
   createToolInvoker,
@@ -290,18 +367,20 @@ import {
 } from "../../tool/core/index.js";
 import {
   createEffectChain,
+  createStoredPolicy,
   type Pending,
-  type PendingStore,
   expandPermissionMode,
   freezeRules,
   expandPosturePreset,
   resolvePosture,
   type EffectChain,
+  type EffectOrigin,
   type PermissionMode,
   type PolicyRule,
   type Posture,
   type PostureInput,
   type PosturePresetName,
+  type SandboxPosture,
   freezePolicy,
   loadPolicySnapshot,
   type PolicySnapshot,
@@ -431,7 +510,16 @@ export interface Runtime {
           readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
         } & StdioServerSpec)
       | ({ readonly kind: "http" } & HttpServerSpec);
+    /** 连接 / 握手过程中取消。迟到的握手不得把连接改回 connected。 */
+    readonly signal?: AbortSignal;
   }): Promise<McpSnapshot>;
+  /**
+   * 断开并等到本次 Runtime 拥有的传输收回。
+   *
+   * `mcp.disconnect` / `setEnabled(false)` / `remove` 立刻封新外发并
+   * 请求清理；这个入口把清理等完，好让 App 在关闭已确认后更新交互。
+   */
+  disconnectMcp(ref: ExactRef<"mcp-connection">): Promise<void>;
   /**
    * 长期 Goal。**节点全绿 ≠ Goal 满足**——验收说了才算。
    * 计划器只出提案，确认之前图、Run、Agent 的写入次数为零。
@@ -456,6 +544,28 @@ export interface Runtime {
   }): Promise<InjectionReceipt | undefined>;
   /** Character 档案。**完全关掉仍能干活。** */
   readonly characters: CharacterRegistry;
+  /**
+   * 派出去过的那几个子 Agent。**一台 Runtime 一本**——同一个幂等键在
+   * 哪次 Run 里派出都只出一个，所以列出来的是全部，按 `parent` 分得出
+   * 是哪次 Run 派的。
+   *
+   * **给看、给掐，不给发话。** 往一个在跑的子 Agent 里插一句话，那句
+   * 话在事件账上算谁说的？模型转向有明确的发起人（`steer-subagent` 是
+   * 父亲说的），App 插进去的没有——那是插入动作那一册的事，那里有锚点
+   * 和回执。
+   */
+  readonly subagents: {
+    list(): readonly SubagentHandle[];
+    get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
+    /**
+     * 掐掉一个。
+     *
+     * 和取消父亲同级：App 本来就能取消一次 Run，掐掉其中一个孩子不比
+     * 那个更危险。**已经结束的再掐一次不是错误**，取消也不把已经发生
+     * 的外部动作假装撤销。
+     */
+    cancel(ref: ExactRef<"subagent">): Promise<void>;
+  };
   /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */
   readonly memory: MemoryStore;
   readonly memoryInbox: ExtractionInbox;
@@ -609,6 +719,44 @@ export interface Runtime {
    */
   readonly queue: LocalQueue;
   /**
+   * 出图。**App 不起 Agent 也要得到图。**
+   *
+   * 这就是把它做成 adapter 而不是只做成一个给模型点的工具的全部理由：
+   * 参照物里 Codex / Grok / OpenAI Agents JS 都只做了那个工具，于是他们
+   * 的 App 想要一张图，得先假装派一个 Agent 出来。
+   *
+   * 生成、改图、局部重绘走同一条路——差别只在给不给 `from` 和 `mask`。
+   * 回执里**只有资源引用，没有字节**。
+   */
+  readonly images: ImageSurface;
+  /**
+   * 网页搜索。**App 不起 Agent 也要搜得了**——和出图同一个理由。
+   *
+   * 走 **`web`** 通道，不走 `model`：一台只放行了模型的 Runtime 搜不了，
+   * 这是对的。往搜索服务发的那句话和往模型发的那句话是两次不同的外泄，
+   * 而且去的是两家。
+   */
+  readonly webSearch: WebSearchSurface;
+  /**
+   * 说话和听写。**App 不起 Agent 也要念得出、听得懂**——和出图同一个理由。
+   *
+   * 两样各自登记 adapter、各自设默认：只接了听写的构建，说话那一项仍是
+   * 明确不可用，而不是跟着听写一起被当成接好了。
+   */
+  readonly speech: SpeechSurface;
+  /**
+   * 浏览器与桌面控制：**看、点、打字，每一下都过同一条副作用链**。
+   *
+   * 这一册接进装配根是一次明写的决定（见 `reachability.test.ts`）：它
+   * 是通用能力，不是某个场景自带的产品面。理由是「对谁动手」这件事
+   * 归策略管——规则写得出「可以点浏览器，但别碰网银」，而规则住在
+   * Runtime 上；把接线留给场景，等于每个场景各接一条链。
+   *
+   * **驱动仍然由 App 或插件提供**（`attach`），SDK 自己不带任何一个。
+   * 一台都没挂就是没有目标可观察——那是照实的不可用，不是静默降级。
+   */
+  readonly surfaces: UiControl;
+  /**
    * 换一段执行交给谁跑。**默认是内置那份循环，不依赖任何外部二进制。**
    *
    * 换的是「谁来编排这一轮」，不是「要不要过那几道门」——策略、沙箱、
@@ -650,6 +798,27 @@ export interface Runtime {
   parseDocument(request: {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
+  }): Promise<{
+    readonly ref: ExactRef<"resource">;
+    readonly text: string;
+    readonly truncated: boolean;
+    readonly pages: number | undefined;
+  }>;
+  /**
+   * 把**一份已经在资源库里的东西**读成文字。
+   *
+   * 和上面那条的差别只在「从哪儿拿字节」：那条要一个授权根里的路径，
+   * 这条要一个引用。**没有引用这条路，一张刚生成的图、一张界面截图、
+   * 一份抓回来的附件就都读不了**——它们从来没在磁盘上待过。
+   *
+   * OCR 就落在这儿：它不是一种新能力，是一份认得 `image/*` 的
+   * `DocumentParser`。那个缝本来就是「字节 + 类型 → 文字」，而它的
+   * 合同里早写着「扫描件（没有文本层）是失败」——OCR 补的正是那一句。
+   *
+   * 认类型**按字节**，不按调用方说的。认不出就明确不可用，不猜。
+   */
+  parseResource(request: {
+    readonly ref: ExactRef<"resource">;
   }): Promise<{
     readonly ref: ExactRef<"resource">;
     readonly text: string;
@@ -704,6 +873,12 @@ export interface Runtime {
     readonly runId?: () => string | undefined;
     /** 这一份属于哪个 Session。**检查点按它隔离**——重启后按 Session 列。 */
     readonly sessionId?: string;
+    /**
+     * 这一次的沙箱天花板。只能比根档位更严。
+     *
+     * 子任务用它把父 Run 的只读冻进 mutator：父只读并不授予子写权。
+     */
+    readonly sandbox?: SandboxPosture;
   }): WorkspaceMutator;
   /**
    * 把一次 Agent 跑起来。装配根在这里把整条链串齐：
@@ -718,8 +893,28 @@ export interface Runtime {
     readonly start: StartRunInput;
     readonly agent: AgentStartInput;
     readonly runTool?: ToolRunner;
+    /**
+     * 这一次的摘要器。起跑时冻结，显式值优先于 Runtime 默认槽。
+     *
+     * 可以填补未装配的默认槽，**不能绕过明确 disabled 的槽**。
+     */
+    readonly compactor?: ContextCompactor;
     /** 上下文选项：项目信任、家目录说明、嵌套规则、忽略规则、窗口。 */
     readonly context?: AgentContextOptions;
+    /**
+     * 显式续聊：从本 Session 已提交历史带上双方文本。
+     *
+     * 不给就是原来的独立起跑。给了也只传本轮新用户任务——历史由 SDK
+     * 来读，不再记成本轮新 prompt，也不重放历史工具。
+     */
+    readonly history?: "session";
+    /**
+     * 这一跑显式分配给子任务的已授权目录，以及执行前观察回调。
+     *
+     * 不给就沿用旧同根用法。给了就在开始时深拷贝冻住；重复 id、
+     * 重复根、未知根当场拒绝。子目录集合不隐式传给孙子。
+     */
+    readonly subagents?: SubagentRunOptions;
   }): Promise<{
     readonly run: Run;
     readonly control: AgentControl;
@@ -807,6 +1002,9 @@ export interface Runtime {
      * 活对象、存不进记录里（`PackRegistry` 自己写着「重启之后要再提供
      * 一次」）。存了包却存不了执行器，重启后就是一条装着包、工具却
      * 全部不可调的会话——比不存更让人糊涂。所以重启后要再装一次。
+     *
+     * 这一条会话必须**自己**提供声明的执行器；另一条会话给了同名的
+     * 不算。缺了就在这一刻整体失败，不留下半截绑定。
      */
     create(options?: {
       readonly ephemeral?: boolean;
@@ -814,14 +1012,25 @@ export interface Runtime {
       /**
        * 包声明的那些执行器，按名字给实现。
        *
-       * 包里每个工具都写着 `executor`（插件缝的名字）；这里给不出的
-       * 那一个，工具**照样登记进目录**然后标成不可调——「报不可用，
-       * 不从闭集里消失」。
+       * 只属于这一条会话。缺了当前这条所需的，create 整体失败。
        */
       readonly executors?: Readonly<Record<string, ToolRunner>>;
     }): Promise<Session>;
-    /** 按精确引用打开。异应用和已清除的都返回 `undefined`。 */
-    open(ref: ExactRef<"session">): Promise<Session | undefined>;
+    /**
+     * 按精确引用打开。异应用和已清除的都返回 `undefined`。
+     *
+     * 第二个参数可把原来的包和新的回调交回这条会话：身份和历史不变，
+     * 不新建、不迁移。没给 options 时保持当前进程已装的绑定；明确给了
+     * `pack` 才在依赖都站住之后原子替换对下一次 Run 的绑定。没找到人
+     * 不登记包或执行器。
+     */
+    open(
+      ref: ExactRef<"session">,
+      options?: {
+        readonly pack?: ScenarioPack;
+        readonly executors?: Readonly<Record<string, ToolRunner>>;
+      },
+    ): Promise<Session | undefined>;
     /**
      * 分页列出**本应用**的 Session。跨重启仍在。
      *
@@ -845,6 +1054,16 @@ export interface Runtime {
      * 从一个已脱敏的包新建 Session。包坏了或版本认不出来就失败。
      * **不迁移密钥和授权根**——那两样是这台机器上的事实。
      */
+    /**
+     * 这条会话装的那个包，**舰队落成了哪几份档案**。
+     *
+     * 没装包就是 `undefined`。有它才谈得上「分配角色」：`byRole` 里那
+     * 几个引用正是 `dispatchSubagent({ characterRef })` 收的东西——在这
+     * 之前 `roster()` 回的是一串纯数据，没有可以派的对象。
+     *
+     * 回的是一份副本：拿到之后改它碰不到这条会话。
+     */
+    rosterOf(ref: ExactRef<"session">): PackRoster | undefined;
     import(value: unknown): Promise<Session>;
     /**
      * 对已落盘的会话正文做有界全文检索，**包括被压缩拿掉、模型现在
@@ -1046,6 +1265,40 @@ export interface CreateRuntimeInput {
    */
   readonly extractor?: Extractor;
   /**
+   * 出图的协议实现。**SDK 自带一份 OpenAI 兼容的**，同名的由这里覆盖。
+   *
+   * 和 `slots["model-protocol"]` 分开：那一槽收的是语言模型那种 adapter，
+   * 两者的形状不一样。
+   */
+  readonly imageAdapters?: readonly ImageAdapter[];
+  /**
+   * 额外的搜索服务。**同名盖掉随册发的那份**——App 自己那版优先。
+   */
+  readonly webSearchAdapters?: readonly WebSearchAdapter[];
+  /** 额外的语音合成协议。同名盖掉随册发的那份。 */
+  readonly speechAdapters?: readonly SpeechAdapter[];
+  /** 额外的听写协议。**和上面那张各自独立**——两样常常不是同一家。 */
+  readonly transcriptAdapters?: readonly TranscriptAdapter[];
+  /**
+   * 浏览器与桌面控制。**驱动由 App 或插件提供，SDK 自己不带任何一个。**
+   *
+   * 不给这一项，`runtime.surfaces` 仍在——只是上面一台都没挂，于是
+   * 观察和动作都明确不可用。**这和「没有这个能力」是同一句话**，不是
+   * 一条会静默什么都不做的路。
+   */
+  readonly surfaces?: {
+    /** 截图策略。**不给就是脱敏。** */
+    readonly screenshots?: ScreenshotPolicy;
+    /**
+     * 截图脱敏器。SDK 认不出屏幕上哪一块是密码框，所以它不假装认得。
+     *
+     * 策略是 `redact` 而这个没装：截图**明确不可用**，不是悄悄给原图。
+     */
+    readonly redactScreenshot?: (bytes: Uint8Array) => Promise<Uint8Array>;
+    /** 观察的新鲜期与单次字节上限。 */
+    readonly limits?: UiLimits;
+  };
+  /**
    * 一次 Run 走到终态了。**引擎发，App 只决定弹不弹。**
    *
    * 不挂就是不通知——档位再高也没人接。目的地只有这一种形态：
@@ -1092,6 +1345,53 @@ function joinInsideRoot(base: string, rest: string): string {
     return base;
   }
   return `${base}/${rest}`;
+}
+
+/**
+ * 原 Review 是否仍能经 Resource 公开分块读口完整读出。
+ * 核原引用、分块边界、实际结束和总长度；不解析正文、不复制、不新建资源。
+ */
+async function originalReviewBytesReadable(
+  resources: Pick<ResourceStore, "inspect" | "readChunk">,
+  ref: ExactRef<"resource">,
+): Promise<boolean> {
+  const handle = resources.inspect(ref);
+  if (
+    handle === undefined ||
+    handle.ref.id !== ref.id ||
+    handle.ref.revision !== ref.revision ||
+    !Number.isInteger(handle.byteLength) ||
+    handle.byteLength < 0
+  ) {
+    return false;
+  }
+  try {
+    let offset = 0;
+    let seen = 0;
+    for (;;) {
+      const chunk = await resources.readChunk(ref, offset);
+      if (chunk.offset !== offset) {
+        return false;
+      }
+      const size = chunk.bytes.byteLength;
+      if (size < 1) {
+        return chunk.done && seen === handle.byteLength && offset === handle.byteLength;
+      }
+      seen += size;
+      offset += size;
+      if (seen > handle.byteLength) {
+        return false;
+      }
+      if (chunk.done) {
+        return seen === handle.byteLength;
+      }
+      if (offset >= handle.byteLength) {
+        return false;
+      }
+    }
+  } catch {
+    return false;
+  }
 }
 
 export async function createRuntime(
@@ -1202,6 +1502,7 @@ export async function createRuntime(
         });
       },
     },
+    createStoredPublishedResources(store, runtimeConfig.resource.publish.maxChunkBytes),
   );
   /** 装了哪些文档解析器。**没装就是没有**——不给一个假的。 */
   /**
@@ -1218,20 +1519,33 @@ export async function createRuntime(
    */
   const policySnapshots: PolicySnapshotStore = {
     async save(snapshot) {
-      const held = await store.get({
-        kind: "policy-snapshot",
-        id: snapshot.ref.id,
-      });
+      const key = { kind: "policy-snapshot" as const, id: snapshot.ref.id };
+      const held = await store.get(key);
       if (held !== undefined && !held.tombstoned) {
         // 同一份内容同一个引用，已经写过就不用再写。
         return;
       }
-      await store.commit({
-        kind: "policy-snapshot",
-        id: snapshot.ref.id,
-        expectedVersion: 0,
-        metadata: snapshot as unknown as Record<string, unknown>,
-      });
+      try {
+        await store.commit({
+          ...key,
+          expectedVersion: 0,
+          metadata: snapshot as unknown as Record<string, unknown>,
+        });
+      } catch (error) {
+        /*
+         * 两个同引用的 Run 都看见缺失时，第二次条件写会撞上已经
+         * 成功的那一条。只承认这一次冲突，并且重读必须真的拿到
+         * 同一引用的非墓碑记录——读失败、别的存储故障、仍缺失
+         * 都不能当成已经保存。
+         */
+        if (!isPrologueError(error) || error.code !== "STORAGE_CONFLICT") {
+          throw error;
+        }
+        const confirmed = await store.get(key);
+        if (confirmed === undefined || confirmed.tombstoned) {
+          throw error;
+        }
+      }
     },
     async load(id) {
       const held = await store.get({ kind: "policy-snapshot", id });
@@ -1240,9 +1554,9 @@ export async function createRuntime(
         : (held.metadata as unknown as PolicySnapshot);
     },
   };
-  const pendingStore = pendingStoreOn(store);
+  const policyStore = createStoredPolicy(store);
   const effects = createEffectChain({
-    pendingStore,
+    store: policyStore,
     // 派出权威在 Host 那边。**JS 侧的计数器不算已派出。**
     authority: input.host,
     newId: () => {
@@ -1251,6 +1565,7 @@ export async function createRuntime(
     },
     rules,
     posture,
+    reviewAvailable: (ref) => originalReviewBytesReadable(resources, ref),
   });
   /*
    * 落盘失败报到事件账失败那一处去。**不吞**——吞了就等于重启之后
@@ -1276,6 +1591,40 @@ export async function createRuntime(
   const selectAdapter = protocols.select;
   const speaks = protocols.speaks;
   /**
+   * 出图那张表**和语言模型那张各自独立**。
+   *
+   * 两者只在「按协议名选、选不到就失败」这件事上一样；消息形状、解析、
+   * 计费单位都不同。合成一张表的话，一个只接了出图的 App 会在调语言
+   * 模型时拿到一份根本不认识消息的 adapter。
+   */
+  const imageAdapters = createImageAdapterRegistry([
+    ...(input.imageAdapters ?? []),
+    ...BUILT_IN_IMAGE_ADAPTERS.filter(
+      (one) => !(input.imageAdapters ?? []).some((given) => given.protocol === one.protocol),
+    ),
+  ]);
+  /** 说话和听写**各一张表**：两样常常不是同一家，合成一张就得给只干一样
+   * 的那家写两个「调了就抛」的方法。 */
+  const speechAdapters = createSpeechAdapterRegistry([
+    ...(input.speechAdapters ?? []),
+    ...BUILT_IN_SPEECH_ADAPTERS.filter(
+      (one) => !(input.speechAdapters ?? []).some((given) => given.protocol === one.protocol),
+    ),
+  ]);
+  const transcriptAdapters = createTranscriptAdapterRegistry([
+    ...(input.transcriptAdapters ?? []),
+    ...BUILT_IN_TRANSCRIPT_ADAPTERS.filter(
+      (one) => !(input.transcriptAdapters ?? []).some((given) => given.protocol === one.protocol),
+    ),
+  ]);
+  /** 搜索那张表同样独立。**同名不冲突，各管各的。** */
+  const webSearchAdapters = createWebSearchAdapterRegistry([
+    ...(input.webSearchAdapters ?? []),
+    ...BUILT_IN_WEB_SEARCH_ADAPTERS.filter(
+      (one) => !(input.webSearchAdapters ?? []).some((given) => given.protocol === one.protocol),
+    ),
+  ]);
+  /**
    * Runtime 级的工具执行器。**`startAgentRun` 还能按次覆盖它。**
    *
    * 不给就用内置那套系统工具执行器。
@@ -1292,37 +1641,35 @@ export async function createRuntime(
    * 却存不了它，重启后是一条工具全不可调的会话。
    *
    * 「换装只对下一个 Run 生效」不需要另加机制——正在跑的那个 Run 早就
-   * 冻了它开跑那一刻的名单和配置，改这张表碰不到它。
+   * 冻了它开跑那一刻的名单、配置和这一条的执行器，改这张表碰不到它。
    */
-  const sessionPacks = new Map<string, { readonly installed: InstalledPack; readonly pack: ScenarioPack }>();
+  const sessionPacks = new Map<string, SessionPackBinding>();
   /**
-   * 包声明的执行器，按名字。**一台 Runtime 一张**，和上面那张分开。
+   * 目录启用要看的执行器名字。**只是名字**，不是回调。
    *
-   * 分开是因为两者的时机不同：`enable` 要在会话建出来**之前**判「这个
-   * 工具有没有人干活」，而那时还没有会话号可以入表。
-   *
-   * 名字撞了就是后来的赢。包内命名空间自带前缀（`coding.git`），同一台
-   * Runtime 上同名指两样东西是 App 的接线错，不在这一层兜。
+   * 回调活在各条会话的绑定上。这里并起来只为了让共享目录知道「有人
+   * 提供过这些缝」，好把工具标成可调；真正干活的那一份在开跑时冻在
+   * 那个 Run 上。
    */
-  const packExecutors = new Map<string, ToolRunner>();
+  const providedExecutorNames = new Set<string>();
   /**
    * 包注册表。**一台 Runtime 一个**，因为工具目录只有一本。
    *
    * 每条会话各开一个的话，两条会话装同一个包时第二次登记会撞「同名
    * 已存在」——而那不是冲突，那是同一个包。所以「装了哪些包」由这一个
-   * 管，「哪条会话用哪个包」由上面那张表管。
+   * 管，「哪条会话用哪个包、哪一组回调」由上面那张表管。
    */
   const packs = createPackRegistry({
     catalog: tools,
     // 只有真的有（`present`）那些算。四态里另外三态都不是「能用」。
     hostCapabilities: () => report.effective,
     /*
-     * 这一次提供了哪几个执行器。**所有会话给的并起来。**
+     * 这一次提供了哪几个执行器**名字**。所有成功绑定过的并起来。
      *
-     * `enable` 用它判每个工具可不可调。并起来是因为登记本身是全局的
-     * （一本目录），而「这一次 Run 能不能点到它」由下面那道求交管。
+     * `enable` 用它判目录里的工具可不可调。并的是名字，不是回调——
+     * 另一条会话给了同名执行器，不算本条已经提供。
      */
-    executors: () => [...packExecutors.keys()],
+    executors: () => [...providedExecutorNames],
   });
 
   const models = createModelCatalog(() => {
@@ -1394,14 +1741,164 @@ export async function createRuntime(
   const sharedSystemToolDeps = (at: {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly ignore: IgnoreRules;
+    /**
+     * 报进展时**这一跑是谁**。不给就是没有人——那时它报不了任何写着
+     * 名字的节点，只报得了还没定负责人的那些。
+     */
+    readonly by?: () => ExactRef<"character"> | undefined;
+    /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
+    readonly boardLimits?: BoardLimits;
   }) => ({
     workspace,
     rootRef: at.rootRef,
+    /**
+     * MCP 那一侧的资料和提示模板。**只念快照，不再连一次。**
+     *
+     * 快照是握手那一刻冻住的：现连一次的话，同一条 Run 里前后两轮
+     * 看见的清单可能不一样，而模型会以为是自己记错了。
+     */
+    mcpResources: (which: string | undefined) =>
+      mcp
+        .list()
+        .filter((one) => one.enabled && (which === undefined || one.id === which))
+        .map((one) => {
+          const snapshot = mcp.snapshotOf(one.ref);
+          return {
+            connection: one.id,
+            resources: snapshot.resources,
+            prompts: snapshot.prompts,
+          };
+        }),
+    readMcpResource: async (held: { readonly connection: string; readonly uri: string }) => {
+      const connection = mcp.list().find((one) => one.id === held.connection);
+      if (connection === undefined) {
+        /*
+         * **认不出连接名就明确失败**，不去别的连接上碰运气：两台
+         * 服务器可以暴露同一个 uri，而它们的内容完全不同。
+         */
+        throw createPrologueError(
+          "MCP_NOT_CONNECTED",
+          `No MCP connection named "${held.connection}" is on this runtime.`,
+        );
+      }
+      const read = await runtime.readMcpResource({
+        ref: connection.ref,
+        uri: held.uri,
+      });
+      return read.kind === "inline"
+        ? { text: read.text, mimeType: read.mimeType, dropped: read.dropped }
+        : { ref: read.ref.id, mimeType: read.mimeType, dropped: read.dropped };
+    },
+    /**
+     * 模型伸得到的那块任务图。**接在这个唯一构造点上**，因为板不属于
+     * 某一次 Run：一次 Run 里派出去的角色、下一次 Run、以及 App 自己，
+     * 读写的都得是同一张。
+     */
+    board: taskBoardSurface({
+      boards,
+      characters,
+      limits: at.boardLimits ?? runtimeConfig.orchestration.board,
+      by: at.by ?? (() => undefined),
+      now: async () => (await runtime.readClock()).wallTimeMs,
+    }),
     mutator: runtime.createMutator({
       rootRef: at.rootRef,
       mode: "build" as const,
     }),
     pendings: effects.pendings,
+    /**
+     * 浏览器与桌面控制。**接在这个唯一构造点上**，理由和板一样：挂着
+     * 的那台界面不属于某一次 Run——这一跑观察到的那一页，下一跑和 App
+     * 自己看到的得是同一台。
+     */
+    /**
+     * 模型那条路的出图。**和 `runtime.images` 是同一个 adapter**——
+     * 这一项只是那个按钮，能力本身在模型那一册里。
+     *
+     * 没设默认配置就是这一项不可用：工具仍在闭集里，调用时照实报。
+     */
+    generateImage: async (wanted: Omit<Parameters<typeof images.generate>[0], "protocol" | "endpoint" | "credentialRef" | "model">) => {
+      const held = images.defaults();
+      if (held === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'Generating images needs this Runtime\'s image defaults; call runtime.images.useDefaults first.',
+        );
+      }
+      /*
+       * **`held` 放在后面。**
+       *
+       * 这是第四道，前三道已经拦住了：工具 schema 是
+       * `additionalProperties: false`（模型递不进这三个字段）、`wanted`
+       * 的类型 `Omit` 掉了它们、执行器只逐字段取它认识的那几样。
+       *
+       * 所以这一句**单独拿掉现在不改变任何行为**，也就没有单独的用例钉
+       * 它——写在这儿是因为它免费：将来谁把模型的参数原样透传进来，顺序
+       * 反的那一版会让模型盖掉 provider、端点和钥匙，而那等于把选 provider
+       * 和选钥匙的权力交给提示词。
+       */
+      return images.generate({ ...wanted, ...held });
+    },
+    /**
+     * 模型那条路的网页搜索。**和 `runtime.webSearch` 是同一家 adapter**。
+     *
+     * 没设默认配置就是这一项不可用：工具仍在闭集里，调用时照实报。
+     */
+    webSearch: async (wanted: Omit<Parameters<typeof webSearch.search>[0], "protocol" | "endpoint" | "credentialRef">) => {
+      const held = webSearch.defaults();
+      if (held === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'Searching the web needs this Runtime\'s search defaults; call runtime.webSearch.useDefaults first.',
+        );
+      }
+      // `held` 放在后面，理由和出图那条一模一样：模型不该盖得掉 provider、
+      // 端点和钥匙。前三道已经拦住了，这一句是免费的第四道。
+      return webSearch.search({ ...wanted, ...held });
+    },
+    /**
+     * 模型那条路的说话与听写。**和 `runtime.speech` 是同一份 adapter。**
+     *
+     * 两样各自判各自的默认：只设了听写的构建，`speak` 仍照实报不可用。
+     */
+    speak: async (wanted: { readonly text: string; readonly voice?: string; readonly format?: "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm"; readonly speed?: number }) => {
+      const held = speech.speechDefaults();
+      if (held === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'Speaking needs this Runtime\'s speech defaults; call runtime.speech.useSpeechDefaults first.',
+        );
+      }
+      // `held` 在后面：模型不该盖得掉 provider、端点和钥匙。理由同出图。
+      return speech.speak({ ...wanted, ...held });
+    },
+    transcribe: async (wanted: { readonly audio: ExactRef<"resource">; readonly language?: string; readonly hint?: string }) => {
+      const held = speech.transcriptDefaults();
+      if (held === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'Transcribing needs this Runtime\'s transcription defaults; call runtime.speech.useTranscriptDefaults first.',
+        );
+      }
+      return speech.transcribe({ ...wanted, ...held });
+    },
+    surfaces: {
+      control: surfaces,
+      /*
+       * 模型递的是字面量（它手上没有资源引用），落成资源是这一层的活。
+       * 这样那一整段不会散在意图、回执和审批摘要里。
+       */
+      stageText: async (body: string) => {
+        const bytes = new TextEncoder().encode(body);
+        const staged = resources.stage({
+          mediaKind: "text",
+          byteLength: bytes.byteLength,
+          label: "text to type",
+        });
+        staged.write(bytes);
+        return staged.publish().ref;
+      },
+    },
     ignore: at.ignore,
     now: () => runtime.readClock(),
     /*
@@ -1484,8 +1981,14 @@ export async function createRuntime(
    */
   const buildInvoker = (
     observation: typeof runtimeConfig.tool.observation = runtimeConfig.tool.observation,
+    /**
+     * 这一笔是谁提的。**一次 Run 之外没有归属**——那时既没有 Run，也
+     * 没有「现在谁在跑」，所以这个参数不给。
+     */
+    origin?: () => EffectOrigin | undefined,
   ): ToolInvoker =>
     createToolInvoker({
+      ...(origin === undefined ? {} : { origin }),
       /*
        * **在这里冻一份。**
        *
@@ -1549,13 +2052,11 @@ export async function createRuntime(
       ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus())
       : unavailableHookBus(assembly.slots["hook-transport"].state);
   const skills = createSkillRegistry();
-  const mcp = createMcpRegistry();
-  /**
-   * 连着的那几条 MCP 会话。**留住是为了让调用走同一条管子**——每次
-   * 调用重连一遍的话，stdio 那边等于每次起一个新进程，对方的会话状态
-   * 全丢，而 HTTP 那边则是每次白握一次手。
-   */
-  const mcpSessions = new Map<string, McpStdioSession | McpHttpSession>();
+  const mcpLifecycle = createMcpLifecycle();
+  const mcpShutdown = new AbortController();
+  const mcp = createMcpRegistry({
+    onInvalidate: (ref) => mcpLifecycle.revoke(ref.id),
+  });
 
   /**
    * 真的把一次 `tools/call` 发出去。
@@ -1573,9 +2074,16 @@ export async function createRuntime(
   const fireObserved = async (
     event: "prompt-submit" | "compaction-before" | "compaction-after" | "subagent-start" | "subagent-end",
     payload: unknown,
+    /**
+     * 这一次是谁的。**每个触发点都要给**——给不出来的那几项留空，
+     * 但不能整个不给：归属原来散在各个 `payload` 里，而且各说各的
+     * （`prompt-submit` 带 session 不带 run，`subagent-*` 两样都没有），
+     * 于是想问「这一次是不是我的」的处理器得先认得出每一种载荷。
+     */
+    origin?: EffectOrigin,
   ): Promise<{ blocked: boolean; why: string | undefined; rewritten: unknown }> => {
     const held = await hooks.fire(
-      { event, input: payload },
+      { event, input: payload, ...(origin === undefined ? {} : { origin }) },
       { outcome: "allow", reason: "rule-allow", source: "runtime" } as never,
     );
     return {
@@ -1589,15 +2097,41 @@ export async function createRuntime(
    * 那条连接的活会话。**没连上就是没连上**——一份过期快照看起来和
    * 活的一模一样，而按它读回来的东西会被当成「现在那边就是这样」。
    */
-  const liveMcp = (connectionId: string): McpStdioSession | McpHttpSession => {
-    const session = mcpSessions.get(connectionId);
-    if (session === undefined) {
+  const liveMcp = (connectionId: string): McpLiveSession => mcpLifecycle.sessionOf(connectionId);
+
+  /**
+   * 按引用取那条登记。**取不到就明确失败，不拿 `undefined` 往下递。**
+   *
+   * 会话表和登记表是两本：`markMcpDead` 上那句「登记已经没了，会话这边
+   * 收掉即可」说的就是它们会不同步。
+   *
+   * 原来这两处写的是 `mcp.list().find(...) as never`。**公开入口今天走不到
+   * 那一步**——摘登记会把会话一起收掉，所以前面那道「有没有活会话」先拦
+   * 下了。留这个判断不是为了那条路，是因为那个转换**本身是假话**：它跟
+   * 类型系统说「这里一定找得到」，而同一个文件里另一处明写着两本表会不
+   * 同步。真走到了的话，`undefined` 会一路递进资料那一册再变成一句读不懂
+   * 的 TypeError，而真正的原因在那儿一个字都看不见。
+   */
+  const registeredMcp = (ref: ExactRef<"mcp-connection">): McpConnection => {
+    const held = mcp.list().find((one) => one.ref.id === ref.id);
+    if (held === undefined) {
       throw createPrologueError(
         "MCP_NOT_CONNECTED",
-        `There is no live connection to "${connectionId}"; nothing was read.`,
+        "That MCP connection is no longer registered on this runtime.",
       );
     }
-    return session;
+    return held;
+  };
+
+  const markMcpDead = (connectionId: string): void => {
+    try {
+      const one = mcp.list().find((each) => each.id === connectionId);
+      if (one?.health === "connected") {
+        mcp.disconnect(one.ref);
+      }
+    } catch {
+      // 登记已经没了，会话这边收掉即可。
+    }
   };
 
   /**
@@ -1606,7 +2140,7 @@ export async function createRuntime(
    * stdio 和 HTTP 两种管子，**话是同一套**——所以这里只挑管子，不
    * 在两边各写一遍怎么问。
    */
-  const mcpResourcePort = (session: McpStdioSession | McpHttpSession): McpResourcePort => ({
+  const mcpResourcePort = (session: McpLiveSession): McpResourcePort => ({
     /*
      * **`dropped` 如实转出。** 这里原先硬写 0，而目录那一侧本来就数着
      * 有几条读不准、没要——抹成 0 就等于告诉调用方「对方只有这么几条」。
@@ -1621,35 +2155,32 @@ export async function createRuntime(
     readonly connection: string;
     readonly tool: string;
     readonly args: Readonly<Record<string, unknown>>;
-  }): Promise<string> => {
-    const session = mcpSessions.get(input.connection);
-    if (session === undefined) {
-      throw createPrologueError(
-        "MCP_NOT_CONNECTED",
-        `There is no live connection to "${input.connection}"; nothing was sent.`,
-      );
-    }
-    if ("close" in session) {
-      // stdio：那一侧自己有一条现成的路。
-      return callOverStdio(session, input.tool, input.args);
-    }
-    const held = readToolResult(
-      await session.request((id) => callToolRequest(id, input.tool, input.args)),
-    );
-    if (held.isError) {
-      // **跑成了但结果是失败**，和传输失败不是一回事。
-      throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${held.text}`);
-    }
-    return held.dropped > 0
-      ? `${held.text}\n(${held.dropped} non-text block(s) were not read)`
-      : held.text;
-  };
-  // 派出深度与并发。**递归会把机器打满**，所以超限稳定失败。
-  const subagents = createSubagentTracker(runtimeConfig.orchestration.subagent);
+    readonly version: string;
+    readonly abort?: ToolAbort;
+    readonly signal?: AbortSignal;
+  }): Promise<string> =>
+    mcpLifecycle.callTool({
+      connection: input.connection,
+      tool: input.tool,
+      args: input.args,
+      shapeFingerprint: input.version,
+      ...(input.abort === undefined ? {} : { abort: input.abort }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    });
   /**
-   * 已经派出去的那几个子运行。**一台 Runtime 一本**——同一个幂等键
-   * 在哪一次 Run 里派出都只出一个。
+   * 并发名额 Runtime 共享。每一层派出都改这一份，不能每层重置后绕过上限。
+   * 深度按谱系记在 session id 上，根运行是 0，一次真实派出是父深度 + 1。
    */
+  const subagentConcurrent = { running: 0 };
+  const subagentLineage = new Map<string, number>();
+  const subagentStore = createRegistryStore<StoredSubagent>({ store, kind: "subagents" });
+  /**
+   * 已经派出去的那几个子运行。**一台 Runtime 一本**——同一个父
+   * Session/Run 下同一个子键只出一个；展示键撞车的两个父亲不共用。
+   */
+  const childStartBarrier = createChildStartBarrier();
+  const sessionNeedsReconcile = (sessionId: string): boolean =>
+    effects.openEffects().some((one) => one.proposal.origin?.session === sessionId);
   const subagentRegistry = createSubagentRegistry({
     newId: () => {
       nextId += 1;
@@ -1660,6 +2191,33 @@ export async function createRuntime(
     // 时刻本身仍然走 Host 的钟。
     sleep: (ms: number) =>
       new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    store: subagentStore,
+    sessionNeedsReconcile,
+    onPersistFailure: (error) => {
+      const entry: AuditEntry = {
+        kind: "ledger-write-failed",
+        seq: 0,
+        detail: "subagent-registry",
+        code: (error as { code?: string } | undefined)?.code ?? "STORAGE_UNAVAILABLE",
+      };
+      ledgerFailures.push(entry);
+      try {
+        input.audit?.record(entry);
+      } catch {
+        // 落点坏了不是业务失败。
+      }
+    },
+  });
+  const originalReconcile = effects.reconcile.bind(effects);
+  Object.assign(effects, {
+    reconcile: async (
+      ref: Parameters<EffectChain["reconcile"]>[0],
+      proof: Parameters<EffectChain["reconcile"]>[1],
+    ) => {
+      const result = await originalReconcile(ref, proof);
+      subagentRegistry.refreshCurrentProjection();
+      return result;
+    },
   });
   /**
    * 这台 Runtime 上建过或打开过的 Session。
@@ -1669,16 +2227,12 @@ export async function createRuntime(
    */
   const knownSessions = new Set<string>();
   /**
-   * 这一次进程里开着、还没走到终态的 Run。
+   * 这一次进程里还没对外发布终态的 Run。
    *
-   * **只认得这一次进程里开过的那些**：Run 活在内存里，上一次那些
-   * 从这里看不见。跨重启那一半在会话的事件账上——谁在那之后没写
-   * 终态就是没结束。这里不猜，只报自己知道的。
+   * 模型和 Agent 都从 Session 的 `track` 进来，终态（含 tripped / circuit-tripped）离开。
+   * 跨进程那一半由 Session 的未结束记录提供；这里不猜旧进程还在不在。
    */
-  const liveRuns = new Map<
-    string,
-    { session: string | undefined; startedAtMs: number }
-  >();
+  const liveRuns = new Map<string, { session: string; startedAtMs: number }>();
   const domainId = (): string => {
     nextId += 1;
     return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
@@ -1755,6 +2309,56 @@ export async function createRuntime(
     },
     // **跨重启还在**是这一册的完成门，所以它落盘，理由同任务图。
     store: createRegistryStore<StoredTask>({ store, kind: "queued-tasks" }),
+  });
+  /**
+   * 浏览器与桌面控制。**不落盘**：一台开着的浏览器跨不过重启，把它的
+   * 引用写下来，下一个进程读回来的会是一个指向不存在窗口的目标。
+   *
+   * 派出走的是同一条 `effects` 链，所以「关掉 Runtime 之后动作为零」
+   * 不用在这一册再写一遍——封口之后链本身就不派了。
+   */
+  const images = createImageSurface({
+    host: input.host,
+    resources,
+    usage,
+    selectAdapter: imageAdapters,
+    assertReady: () => {
+      assertReady(state);
+    },
+    defaultTimeoutMs: 120_000,
+  });
+  const webSearch = createWebSearchSurface({
+    host: input.host,
+    usage,
+    selectAdapter: webSearchAdapters,
+    assertReady: () => {
+      assertReady(state);
+    },
+    defaultTimeoutMs: 30_000,
+  });
+  const speech = createSpeechSurface({
+    host: input.host,
+    resources,
+    usage,
+    selectSpeech: speechAdapters,
+    selectTranscript: transcriptAdapters,
+    assertReady: () => {
+      assertReady(state);
+    },
+    defaultTimeoutMs: 120_000,
+  });
+  const surfaces = createUiControl({
+    chain: effects,
+    store: resources,
+    newId: () => {
+      nextId += 1;
+      return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+    ...(input.surfaces?.limits === undefined ? {} : { limits: input.surfaces.limits }),
+    ...(input.surfaces?.screenshots === undefined ? {} : { screenshots: input.surfaces.screenshots }),
+    ...(input.surfaces?.redactScreenshot === undefined
+      ? {}
+      : { redactScreenshot: input.surfaces.redactScreenshot }),
   });
   /**
    * 投递只在**同一个 App 主人**内。收件人必须是这台 Runtime 上活着的
@@ -1946,10 +2550,8 @@ export async function createRuntime(
        * 靠一次断言把它盖掉——两样都让「少一种 tsc 会说话」变成假的。
        *
        * **`tripped` 是护栏绊停，不是熔断。** 熔断发的是
-       * `circuit-tripped`，而那一条**刻意不是终态**——循环那边写着
-       * 「既不是完成也不是失败，会话留着，人给新指示之后接着跑」。
-       * 所以这一版里熔断不触发通知；分册说它算终态，那一处对不上，
-       * 记在分册里了。
+       * `circuit-tripped`：这一跑到终态，会话留着，人给新指示之后另起 Run。
+       * 通知里熔断是 `tripped`，绊停是 `guardrail`，不能混。
        */
       const outcome = ((state: TerminalRunState): TerminalOutcome => {
         switch (state) {
@@ -1961,6 +2563,8 @@ export async function createRuntime(
             return "cancelled";
           case "tripped":
             return "guardrail";
+          case "circuit-tripped":
+            return "tripped";
         }
       })(settled.state);
       const last = settled.events[settled.events.length - 1];
@@ -1975,7 +2579,19 @@ export async function createRuntime(
     bindAttachments: bindAttachmentsHere,
     assertBindable: (binding: ResourceBinding) =>
       resources.assertUsableAs(binding.ref, binding.as),
-    track: (run: Run) => live.add(run),
+    track: (run: Run, origin: { readonly session: string; readonly startedAtMs: number }) => {
+      live.add(run);
+      if (isTerminalRunState(run.state)) {
+        return;
+      }
+      liveRuns.set(run.ref.id, origin);
+      const stop = run.subscribe((event) => {
+        if (isTerminalEventType(event.type)) {
+          liveRuns.delete(run.ref.id);
+          stop();
+        }
+      });
+    },
     // id 走 Runtime 的随机源加一个进程内计数器：种子下可复现，
     // 同一个 Runtime 内不会撞。**不编码时间**——领域不直取系统时钟。
     newId: () => {
@@ -1997,6 +2613,31 @@ export async function createRuntime(
    * 排在盘上的那几条会安静地永远不跑，而 App 那边显示它们还排着。
    */
   await queue.hydrate();
+  await effects.hydrate(
+    assertClockAdvanced(lastClock, (lastClock = await input.host.readClock())),
+  );
+  /*
+   * 子任务关系从 Host 读回来。Runtime 创建完成后，同步 list/get 就能
+   * 查到；终态以原子 Run 的已提交事实为准，未知的标对账，不自动重派。
+   */
+  await recoverSubagents({
+    rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
+    restore: (entry) => subagentRegistry.restore(entry),
+    openSession: (ref) => openSession(sessionDeps(), ref),
+    /*
+     * 那本账读不出来**不拦住建 Runtime**。
+     *
+     * 拦住的话，「查不到和没有打开的分得开」这句话就没机会说了——连
+     * `listOpenWork()` 都问不出来。读不出来时每一笔子任务按 `unknown`
+     * 处理，也就是全部落到对账上；当成空集才是错的那一种。
+     */
+    unfinishedRunIds: await listUnfinishedRuns(store).then(
+      (rows) => new Set(rows.map((one) => one.runId)),
+      () => "unknown" as const,
+    ),
+    maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars,
+  });
+  subagentRegistry.refreshCurrentProjection();
 
   /**
    * 回退用的那份写入口。
@@ -2107,6 +2748,20 @@ export async function createRuntime(
 
     get characters() {
       return characters;
+    },
+
+    /**
+     * 只把「看」和「掐」透出去。
+     *
+     * 登记表自己还有 `claim`、`wait`、`steer`、`cancelAll`——那几个是
+     * **派活那条链在用的**：`claim` 会真的起一个子运行，`steer` 的发起
+     * 人是父亲，`cancelAll` 是关门时用的。整份交出去等于让 App 从旁边
+     * 再开一条派活的路。
+     */
+    subagents: {
+      list: () => subagentRegistry.list(),
+      get: (ref) => subagentRegistry.get(ref),
+      cancel: (ref) => subagentRegistry.cancel(ref),
     },
 
     get memory() {
@@ -2243,7 +2898,7 @@ export async function createRuntime(
       assertReady(state);
       const session = liveMcp(ref.id);
       return readMcpResource({
-        connection: mcp.list().find((one) => one.ref.id === ref.id) as never,
+        connection: registeredMcp(ref),
         capabilities: session.capabilities,
         port: mcpResourcePort(session),
         uri,
@@ -2285,7 +2940,7 @@ export async function createRuntime(
         );
       }
       return readMcpPrompt({
-        connection: mcp.list().find((one) => one.ref.id === ref.id) as never,
+        connection: registeredMcp(ref),
         capabilities: session.capabilities,
         port: mcpResourcePort(session),
         spec,
@@ -2374,6 +3029,71 @@ export async function createRuntime(
       return resources.life;
     },
 
+    async parseResource(request): Promise<{
+      readonly ref: ExactRef<"resource">;
+      readonly text: string;
+      readonly truncated: boolean;
+      readonly pages: number | undefined;
+    }> {
+      assertReady(state);
+      const held = resources.inspect(request.ref);
+      if (held === undefined) {
+        throw createPrologueError(
+          "RESOURCE_NOT_PUBLISHED",
+          "That resource is not published; nothing was parsed.",
+        );
+      }
+      if (held.mediaType === undefined) {
+        /*
+         * **认不出类型就不猜。** 猜错了解析器会把一份别的东西当成
+         * PDF 读，而读出来的「文本」看起来像文本。
+         */
+        throw createPrologueError(
+          "RESOURCE_PARSER_UNAVAILABLE",
+          "This build cannot tell what kind of bytes that resource holds; nothing was parsed.",
+        );
+      }
+      /*
+       * **挑解析器在读字节之前。** 读完再说不认识，白读了一份可能几十
+       * 兆的正文——而「解析次数为零」的承诺里，那一次读也该是零。
+       */
+      const parser = pickParser(documentParsers, held.mediaType);
+      const bytes = await readAllBytes(resources, request.ref, runtimeConfig.resource.parse.maxBytes);
+      const parsed = await parseDocument({
+        parser,
+        bytes,
+        mediaType: held.mediaType,
+        limits: runtimeConfig.resource.parse,
+      });
+      /*
+       * 结果是**派生资源**，父亲就是刚才那一份。这一条比文件那条干净：
+       * 父亲本来就在库里，不用先把它收进来。
+       */
+      const staged = resources.stageDerived(
+        {
+          mediaKind: "text",
+          byteLength: new TextEncoder().encode(parsed.text).byteLength,
+          label: `text from ${held.label}`,
+        },
+        /*
+         * **`output` 不是 `preview`**：抽出来的文字是一份新东西，不是
+         * 原件的缩略版。
+         *
+         * SDK 自己不按这个标签分叉——它是**读给上面看的**：审计的时候
+         * 「这段文字是从哪来的」和「这张缩略图是哪张的缩略图」是两件事。
+         */
+        { parent: request.ref, kind: "output" },
+      );
+      staged.write(new TextEncoder().encode(parsed.text));
+      const published = staged.publish();
+      return {
+        ref: published.ref,
+        text: parsed.text,
+        truncated: parsed.truncated,
+        pages: parsed.pages,
+      };
+    },
+
     async parseDocument(request): Promise<{
       readonly ref: ExactRef<"resource">;
       readonly text: string;
@@ -2403,6 +3123,16 @@ export async function createRuntime(
         );
       }
       const parser = pickParser(documentParsers, bytes.mediaType);
+      if (bytes.totalBytes > runtimeConfig.resource.parse.maxBytes) {
+        /*
+         * **拦在整份读之前。** 那一个字节的探针已经说了它有多大；
+         * 读完再说太大，那份内存已经吃下去了。
+         */
+        throw createPrologueError(
+          "RESOURCE_LIMIT_EXCEEDED",
+          `"${request.path}" is over the ${String(runtimeConfig.resource.parse.maxBytes)}-byte ceiling for parsing; nothing was parsed.`,
+        );
+      }
 
       const whole = await input.host.readBytes({
         rootRef: request.rootRef,
@@ -2478,52 +3208,83 @@ export async function createRuntime(
        * 备份），删一遍删不干净；密钥没了，剩下的那些字节谁也拼不回来。
        *
        * 有人还握着的**留下**——租约的意思就是「我还要用」。
+       * 物理销毁走 Resource 自己的入口，不绕过存储主人。
        */
       const now = await runtime.readClock();
-      return resources.life.collect({
-        nowMs: now.wallTimeMs,
-        purge: (ref: ExactRef<"resource">) => resources.revoke(ref),
-      });
+      return resources.collect(now.wallTimeMs);
     },
     async listOpenWork(): Promise<OpenWorkReport> {
       assertReady(state);
       return listOpenWork({
         async runs() {
           /*
-           * 没走到终态的 Run。
-           *
-           * **这台 Runtime 只认得这一次进程里开过的那些**——Run 活在
-           * 内存里，重启之后上一次那些从这里看不见。真正的跨重启那
-           * 一半在会话的事件账上（`observability/event-log`），谁在那
-           * 之后没写终态就是没结束。这里不猜，只报自己知道的。
+           * 没走到终态的 Run：持久未结束记录 ∪ 本次进程活着的，按 Run
+           * 引用去重。查询只读，不猜旧进程还在跑，也不倒推时刻。
            */
-          return [...liveRuns.entries()].map(([id, held]) => ({
+          const items = new Map<
+            string,
+            {
+              kind: "run";
+              id: string;
+              origin: {
+                session: string | undefined;
+                fingerprint: undefined;
+                startedAtMs: number | undefined;
+              };
+              why: string;
+            }
+          >();
+          const toItem = (
+            id: string,
+            session: string | undefined,
+            startedAtMs: number | undefined,
+          ) => ({
             kind: "run" as const,
             id,
-            origin: {
-              session: held.session,
-              fingerprint: undefined,
-              startedAtMs: held.startedAtMs,
-            },
+            origin: { session, fingerprint: undefined, startedAtMs },
             why: `run ${id} has not reached a terminal state`,
-          }));
+          });
+          for (const one of await listUnfinishedRuns(store)) {
+            items.set(one.runId, toItem(one.runId, one.sessionId, one.startedAtMs));
+          }
+          for (const [id, held] of liveRuns) {
+            const existing = items.get(id);
+            if (existing === undefined) {
+              items.set(id, toItem(id, held.session, held.startedAtMs));
+              continue;
+            }
+            if (existing.origin.startedAtMs === undefined) {
+              items.set(id, toItem(id, existing.origin.session ?? held.session, held.startedAtMs));
+            }
+          }
+          return [...items.values()];
         },
         async pendings() {
+          if (effects.pendingRecoveryIssue !== undefined) {
+            throw effects.pendingRecoveryIssue;
+          }
           const held = await runtime.restorePendings();
-          return held.map((one) => ({
-            kind: "pending" as const,
-            id: one.ref.id,
-            origin: {
-              session: undefined,
-              fingerprint: one.effectRef?.id,
-              // 等待没记「什么时候开的」，记的是「什么时候过期」。
-              // **不倒推一个开始时刻**——那个数会看起来像真的。
-              startedAtMs: undefined,
-            },
-            why: one.why,
-          }));
+          return held.map((one) => {
+            const linked =
+              one.effectRef === undefined ? undefined : effects.get(one.effectRef);
+            return {
+              kind: "pending" as const,
+              id: one.ref.id,
+              origin: {
+                session: one.origin?.session,
+                fingerprint: linked?.proposal.inputFingerprint,
+                startedAtMs: one.preparedAtMs,
+                run: one.origin?.run,
+                character: one.origin?.character,
+              },
+              why: one.why,
+            };
+          });
         },
         async effects() {
+          if (effects.effectRecoveryIssue !== undefined) {
+            throw effects.effectRecoveryIssue;
+          }
           /*
            * 已经派出、结果未知的那些。
            *
@@ -2535,9 +3296,9 @@ export async function createRuntime(
             kind: "effect" as const,
             id: one.ref.id,
             origin: {
-              session: undefined,
+              session: one.proposal.origin?.session,
               fingerprint: one.proposal.inputFingerprint,
-              startedAtMs: undefined,
+              startedAtMs: one.preparedAtMs,
             },
             why: `${one.proposal.summary} was dispatched but its outcome is unknown`,
           }));
@@ -2557,6 +3318,28 @@ export async function createRuntime(
     get queue() {
       assertReady(state);
       return queue;
+    },
+    /**
+     * 封口之后连**看一眼**都够不着。
+     *
+     * 派出那一半链自己会拦，但观察不派出——不在这儿拦的话，一台关掉
+     * 的 Runtime 还能继续截屏。
+     */
+    get surfaces() {
+      assertReady(state);
+      return surfaces;
+    },
+    get images() {
+      assertReady(state);
+      return images;
+    },
+    get webSearch() {
+      assertReady(state);
+      return webSearch;
+    },
+    get speech() {
+      assertReady(state);
+      return speech;
     },
     get harnesses() {
       assertReady(state);
@@ -2653,6 +3436,7 @@ export async function createRuntime(
           rootRef,
           ignore: workspace.ignoreFor(rootRef),
         }),
+        inputWaitTtlMs: runtimeConfig.tool.inputWaitTtlMs,
         // MCP 带进来的工具在这条路上也要发得出去。
         callMcpTool,
       });
@@ -2663,6 +3447,7 @@ export async function createRuntime(
       requireObserved,
       sessionId,
       runId,
+      sandbox: sandboxCeiling,
     }): WorkspaceMutator {
       assertReady(state);
       assertAssembled(assembled, "workspace", "Changing files in a project");
@@ -2673,10 +3458,14 @@ export async function createRuntime(
           "That authorized root is not available.",
         );
       }
+      const sandbox =
+        sandboxCeiling === undefined
+          ? root.posture
+          : narrowerSandbox(sandboxCeiling, root.posture);
       // 档位来自模式 ∩ Runtime 姿态 ∩ 装配——三者求交，只会更窄。
       const limits = resolveModeLimits({
         mode: mode ?? "plan",
-        posture: { ...posture, sandbox: root.posture },
+        posture: { ...posture, sandbox },
         assembled,
       });
       return createWorkspaceMutator({
@@ -2688,6 +3477,30 @@ export async function createRuntime(
         newId: () => {
           nextId += 1;
           return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+        },
+        reviewMaxBytes: runtimeConfig.resource.publish.maxBytes,
+        publishReview: async (review: PatchReview | CommandReview | RewindReview) => {
+          const bytes = new TextEncoder().encode(JSON.stringify(review));
+          const stage = resources.stage({
+            mediaKind: "json",
+            byteLength: bytes.byteLength,
+            label:
+              review.kind === "workspace-patch"
+                ? `workspace-patch:${review.path}`
+                : review.kind === "workspace-command"
+                  ? `workspace-command:${review.executable}`
+                  : `workspace-rewind:${review.checkpointId}`,
+          });
+          try {
+            const chunk = Math.max(1, runtimeConfig.resource.publish.maxChunkBytes);
+            for (let offset = 0; offset < bytes.byteLength; offset += chunk) {
+              stage.write(bytes.subarray(offset, Math.min(offset + chunk, bytes.byteLength)));
+            }
+            return (await stage.publishDurable()).ref;
+          } catch (error) {
+            stage.discard();
+            throw error;
+          }
         },
         /*
          * **只在模型那条路上要「先读后写」。**
@@ -2704,42 +3517,94 @@ export async function createRuntime(
         ...(runId === undefined ? {} : { runId }),
       });
     },
-    async connectMcp({ ref, transport }): Promise<McpSnapshot> {
+    async connectMcp({ ref, transport, signal }): Promise<McpSnapshot> {
       assertReady(state);
-      /*
-       * 握手在 `mcp.connect` 里做，连接状态和快照也在那儿冻——**这一层
-       * 不另记一份**。这里只负责把「哪条管子」接上去，并留住会话。
-       */
-      const snapshot = await mcp.connect(ref, async (connection) => {
-        if (transport.kind === "stdio") {
-          const session = await openMcpStdio({
-            port: {
-              openInteractive: (request) =>
-                input.host.openInteractive({ ...request, rootRef: transport.rootRef }),
-              writeInteractive: (held) => input.host.writeInteractive(held),
-              readInteractive: (held) =>
-                input.host.readInteractive(
-                  held.cursor === undefined
-                    ? { sessionId: held.sessionId }
-                    : { sessionId: held.sessionId, cursor: held.cursor },
-                ),
-              closeInteractive: (sessionId) => input.host.closeInteractive(sessionId),
-            },
-            spec: transport,
-            clientName: identity.app.appId,
-            sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
-            now: async () => (await input.host.readClock()).monotonicMs,
-            /*
-             * 对方反过来问人的那条路。**只有 stdio 有**：HTTP 那一侧是
-             * 「发一次、读一段回来」，没有一条能把答复送回去的路，硬接
-             * 只能假装答过——所以那一支在类型上就没有这个字段。
-             *
-             * 没给就不给：这一层会明着回一句拒绝，而不是沉默——对方那
-             * 一笔在等回答，不答它会一直等到自己超时。
-             */
-            ...(transport.onElicit === undefined ? {} : { onElicit: transport.onElicit }),
-          });
-          mcpSessions.set(ref.id, session);
+      if (mcpShutdown.signal.aborted) {
+        throw createPrologueError("RUNTIME_NOT_READY", "Runtime is not ready.");
+      }
+      const current = mcp.list().find((one) => one.ref.id === ref.id);
+      if (current?.health === "connected") {
+        mcp.disconnect(ref);
+      }
+      const attempt = mcpLifecycle.beginConnect(ref.id);
+      const combined = combineMcpSignals(signal, mcpShutdown.signal, attempt.signal);
+      try {
+        await attempt.previous;
+        if (mcpShutdown.signal.aborted) {
+          throw createPrologueError("RUNTIME_NOT_READY", "Runtime is not ready.");
+        }
+        if (combined?.aborted === true) {
+          throw createPrologueError(
+            "CANCELLED",
+            "That MCP connect was cancelled before the handshake finished.",
+          );
+        }
+        const snapshot = await mcp.connect(ref, async (connection) => {
+          if (combined?.aborted === true) {
+            throw createPrologueError(
+              "CANCELLED",
+              "That MCP connect was cancelled before the handshake finished.",
+            );
+          }
+          const session =
+            transport.kind === "stdio"
+              ? await openMcpStdio({
+                  port: {
+                    openInteractive: (request) =>
+                      input.host.openInteractive({ ...request, rootRef: transport.rootRef }),
+                    writeInteractive: (held) => input.host.writeInteractive(held),
+                    readInteractive: (held) =>
+                      input.host.readInteractive(
+                        held.cursor === undefined
+                          ? { sessionId: held.sessionId }
+                          : { sessionId: held.sessionId, cursor: held.cursor },
+                      ),
+                    closeInteractive: (sessionId) => input.host.closeInteractive(sessionId),
+                  },
+                  spec: transport,
+                  clientName: identity.app.appId,
+                  sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+                  now: async () => (await input.host.readClock()).monotonicMs,
+                  onClosed: () => {
+                    if (!mcpLifecycle.isBound(ref.id, attempt.epoch)) {
+                      return;
+                    }
+                    markMcpDead(ref.id);
+                  },
+                  ...(combined === undefined ? {} : { signal: combined }),
+                  /*
+                   * 对方反过来问人的那条路。**只有 stdio 有**：HTTP 那一侧是
+                   * 「发一次、读一段回来」，没有一条能把答复送回去的路，硬接
+                   * 只能假装答过——所以那一支在类型上就没有这个字段。
+                   *
+                   * 没给就不给：这一层会明着回一句拒绝，而不是沉默——对方那
+                   * 一笔在等回答，不答它会一直等到自己超时。
+                   */
+                  ...(transport.onElicit === undefined ? {} : { onElicit: transport.onElicit }),
+                })
+              : await openMcpHttp({
+                  port: {
+                    prepareModelNetwork: (request) => input.host.prepareModelNetwork(request),
+                    executeModelNetwork: (request) => input.host.executeModelNetwork(request),
+                    cancelModelNetwork: (handle) => input.host.cancelModelNetwork(handle),
+                    inspectModelNetwork: (handle) => input.host.inspectModelNetwork(handle),
+                  },
+                  spec: transport,
+                  clientName: identity.app.appId,
+                  ...(combined === undefined ? {} : { signal: combined }),
+                  onInvalidated: () => {
+                    if (!mcpLifecycle.isBound(ref.id, attempt.epoch)) {
+                      return;
+                    }
+                    markMcpDead(ref.id);
+                  },
+                });
+          if (!mcpLifecycle.hold(ref.id, attempt.epoch, session)) {
+            throw createPrologueError(
+              "CANCELLED",
+              "That MCP handshake finished after the connection was revoked.",
+            );
+          }
           return {
             protocolMajor: connection.protocolMajor,
             tools: session.tools,
@@ -2753,24 +3618,27 @@ export async function createRuntime(
              */
             ...(await listDeclared({ session, capabilities: session.capabilities })),
           };
-        }
-        const session = await openMcpHttp({
-          port: {
-            prepareModelNetwork: (request) => input.host.prepareModelNetwork(request as never),
-            executeModelNetwork: (request) => input.host.executeModelNetwork(request as never),
-          },
-          spec: transport,
-          clientName: identity.app.appId,
         });
-        mcpSessions.set(ref.id, session);
-        return {
-          protocolMajor: connection.protocolMajor,
-          tools: session.tools,
-          // 同一份判据。**能力两种管子读到的是同一句话**，清单也是。
-          ...(await listDeclared({ session, capabilities: session.capabilities })),
-        };
-      });
-      return snapshot;
+        if (!mcpLifecycle.bind(ref.id, attempt.epoch)) {
+          mcp.disconnect(ref);
+          throw createPrologueError(
+            "MCP_NOT_CONNECTED",
+            "That MCP handshake finished after the connection was revoked.",
+          );
+        }
+        return snapshot;
+      } catch (error) {
+        await mcpLifecycle.abandon(ref.id, attempt.epoch);
+        throw error;
+      } finally {
+        attempt.settle();
+      }
+    },
+
+    async disconnectMcp(ref): Promise<void> {
+      assertReady(state);
+      mcp.disconnect(ref);
+      await mcpLifecycle.close(ref.id);
     },
 
     async loadPolicySnapshot(id: string): Promise<PolicySnapshot> {
@@ -2941,7 +3809,23 @@ export async function createRuntime(
       rewindMutator,
       readClock: () => input.host.readClock(),
       packs,
-      packExecutors,
+      characters,
+      /*
+       * 技能名 → 精确引用。**按名字在当前目录里找那一份。**
+       *
+       * 目录按可用工具过滤，所以「这台 Runtime 上跑不起来的技能」在这
+       * 一步就认不出来——而那正是该拦的：一个说「探索者带搜索技能」的
+       * 包，在那份技能跑不起来的机器上整个不启用，好过启用之后那位
+       * 探索者只是个名字。
+       */
+      skillRefOf: (name) => {
+        const available = systemTools.filter((tool) => tool.available).map((tool) => tool.name);
+        const found = skills
+          .catalog({ capabilities: available })
+          .entries.find((entry) => entry.id === name);
+        return found === undefined ? undefined : mintRef("skill", `${found.id}@${String(found.version)}`);
+      },
+      providedExecutorNames,
       sessionPacks,
     }),
     get workspace() {
@@ -2961,10 +3845,39 @@ export async function createRuntime(
       start,
       agent,
       runTool,
+      compactor: runCompactor,
       context: input_context,
+      history,
+      subagents: subagentOptions,
     }) {
       assertReady(state);
       assertAssembled(assembled, "agent", "Running an Agent");
+      if (history !== undefined && history !== "session") {
+        throw createPrologueError(
+          "AGENT_START_INVALID",
+          `Unknown history mode "${String(history)}"; only "session" continues a conversation.`,
+        );
+      }
+      if (history === "session" && start.messages.every((message) => message.role !== "user")) {
+        throw createPrologueError(
+          "AGENT_START_INVALID",
+          "A continuation still needs a new user task.",
+        );
+      }
+      if (effects.effectRecoveryIssue !== undefined) {
+        throw createPrologueError(
+          "EFFECT_RECONCILE_REQUIRED",
+          "This session's side-effect ledger could not be recovered; reconcile before continuing.",
+        );
+      }
+      if (
+        subagentRegistry.requiresReconciliation(session.ref.id)
+      ) {
+        throw createPrologueError(
+          "EFFECT_RECONCILE_REQUIRED",
+          "This session has an unsettled side effect; reconcile it before starting another agent run.",
+        );
+      }
       /*
        * 槽也要核。**只报状态不拦调用的话，`disabled` 就是一句谎话**
        * ——App 明确关掉了，回执照实报了，然后那段逻辑照跑。
@@ -2973,6 +3886,28 @@ export async function createRuntime(
       assertSlotReady(assembly, "context-pack", "Running an Agent");
       assertSlotReady(assembly, "model-protocol", "Running an Agent");
       assertSlotReady(assembly, "tool-executor", "Running an Agent");
+      /*
+       * 显式摘要器可以填补未装配的默认槽，不能绕过明确关掉的槽。
+       */
+      if (
+        runCompactor !== undefined &&
+        assembly.slots["context-compaction"].state === "disabled"
+      ) {
+        throw createPrologueError(
+          "RUNTIME_MODULE_UNAVAILABLE",
+          'Running an Agent needs the "context-compaction" slot, which is disabled.',
+        );
+      }
+      if (
+        input_context?.compactAboveTokens !== undefined &&
+        (!Number.isInteger(input_context.compactAboveTokens) ||
+          input_context.compactAboveTokens < 1)
+      ) {
+        throw createPrologueError(
+          "AGENT_START_INVALID",
+          "compactAboveTokens must be a positive integer.",
+        );
+      }
 
       /*
        * 零、这条会话装了什么包。**开跑这一刻读一次，之后这一轮就认它。**
@@ -2981,7 +3916,7 @@ export async function createRuntime(
        * 东西（配置、工具名单、技能名单、执行器）都在这一次里冻住，中途
        * 改那张表碰不到已经开跑的这一个。
        */
-      const installed = sessionPacks.get(session.ref.id);
+      const installed = freezeSessionPackBinding(sessionPacks.get(session.ref.id));
       /*
        * 包的配置作为**一层**进来，在 App 显式之下、模块默认之上。
        *
@@ -3004,6 +3939,15 @@ export async function createRuntime(
               installed.pack.config as unknown as ModuleConfig,
               input.config,
             );
+      /*
+       * 摘要实现和两个标量在这一跑装配时冻一份。显式 per-Run 优先，
+       * 没有才用已登记槽和配置默认。子任务只拿这份，不拿父亲的包、
+       * 信任标记或权限。
+       */
+      const heldCompactor = runCompactor ?? compactorImpl;
+      const compactAboveTokens =
+        input_context?.compactAboveTokens ?? config.context.compactAboveTokens;
+      const windowTokens = input_context?.windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
       /**
        * 这个名字这一轮看不看得见。**Session 级隔离落在这里。**
        *
@@ -3041,12 +3985,37 @@ export async function createRuntime(
         agent.characterRef === undefined
           ? undefined
           : characters.resolve(agent.characterRef);
+      /*
+       * 本 Run 的 Skill 定义。**开跑这一刻冻一份**，目录摘要、精确
+       * 版本、正文 / 参数 / 配方 / 工具需求和来源检查都认它；后面登记
+       * 表上的更新、注销、原对象被改，都碰不到这份。
+       *
+       * 必须在第一次 catalog 之前同步取完——中间若夹了 await，目录
+       * 和定义就可能来自两份不同的表。
+       */
+      const skillSnapshot = skills.snapshot();
+      const frozenWorkspaces =
+        subagentOptions === undefined
+          ? undefined
+          : freezeSubagentWorkspaces({
+              workspaces: subagentOptions.workspaces ?? [],
+              requireWorkspace: subagentOptions.requireWorkspace === true,
+              parentRootRef: rootRef,
+              lookup: (ref) => workspace.get(ref),
+            });
       const resolved = freezeStart({
         start: agent,
         posture,
         assembled,
         defaultMaxTurns: config.agent.maxTurns,
         diagnosticCommands: config.agent.diagnosticCommands,
+        /*
+         * 这条会话装的那个包说的「默认先不先计划」。
+         *
+         * **只是默认**：点了名的照点的算。没装包就不给，那时默认仍是
+         * `plan`——一个不说话的包改不动这台 Runtime 的默认。
+         */
+        ...(installed === undefined || installed.roster.planFirst ? {} : { defaultMode: "build" as const }),
         defaultWallClockMs: config.agent.maxWallClockMs,
         networkCeiling: input.network ?? DENY_ALL,
         availableToolNames: [
@@ -3054,7 +4023,7 @@ export async function createRuntime(
           ...tools.list().map((entry) => entry.name).filter(visibleHere),
         ],
         available: {
-          skillNames: skills
+          skillNames: skillSnapshot
             .catalog({ capabilities: available })
             .entries.map((entry) => entry.id),
           mcpConnections: mcp.list().map((one) => one.id),
@@ -3075,6 +4044,25 @@ export async function createRuntime(
                 },
               },
             }),
+        ...(frozenWorkspaces === undefined
+          ? {}
+          : { subagentWorkspaces: subagentWorkspaceFact(frozenWorkspaces) }),
+      });
+
+      // freezeStart 已在第一次 await 前复制并冻结引用；历史读取失败仍不消耗幂等键。
+      const historyMessages =
+        history === "session" ? historyFromTurns((await session.conversation()).turns) : undefined;
+
+      /*
+       * 固定文本资料在幂等提交前读完。引用已经冻在配方里；正文不进
+       * FrozenStart。读失败不消耗键。
+       */
+      const textMounted = await readFrozenTextMaterials({
+        store: resources,
+        bindings: resolved.mount.textResources ?? [],
+        maxItems: config.resource.intake.maxItemsPerBatch,
+        resourceMaxBytes: config.resource.publish.maxBytes,
+        now: () => runtime.readClock(),
       });
 
       /*
@@ -3112,12 +4100,18 @@ export async function createRuntime(
        * 驱动器里面——写盘那一刻这一格必然已经填好了。
        */
       let currentRunId: string | undefined;
+      /**
+       * 这一跑的派出深度。根是 0；孩子在 fork 之后、startAgentRun 之前
+       * 被记成父深度 + 1。并发名额仍是 Runtime 那一份。
+       */
+      const lineageDepth = subagentLineage.get(session.ref.id) ?? 0;
       const mutator = runtime.createMutator({
         rootRef,
         mode: frozen.limits.mode,
         requireObserved: true,
         sessionId: session.ref.id,
         runId: () => currentRunId,
+        ...(lineageDepth > 0 ? { sandbox: frozen.sandbox } : {}),
       });
 
       /**
@@ -3169,7 +4163,7 @@ export async function createRuntime(
               checks: {
                 skill: (ref) => {
                   try {
-                    skills.resolve(ref);
+                    skillSnapshot.resolve(ref);
                     return true;
                   } catch {
                     return false;
@@ -3188,8 +4182,69 @@ export async function createRuntime(
 
       // 三、告诉模型有哪些工具：闭集里可用的 ∩ 开始输入的名单 ∩ 档案。
       // **每一轮现算**：接管换掉 `character` 之后，下一轮拿到的就是新的。
-      const toolSpecs = (): ReturnType<typeof visibleToolSpecs> =>
-        visibleToolSpecs({ systemTools, catalogTools: visibleCatalog(), frozen, character });
+      /**
+       * 这一轮**真的会进模型**的那几条，以及被延后的那几条。
+       *
+       * 分在这儿而不是在循环里：循环有六处要工具名单，分在那边就要分
+       * 六次，而六次之间只要有一次忘了，模型那一轮看到的工具面就和
+       * 别的轮不一样。
+       */
+      const splitSpecs = (): {
+        readonly all: ReturnType<typeof visibleToolSpecs>;
+        readonly split: DeferredSplit;
+      } => {
+        /*
+         * **算一次，两个人用。**
+         *
+         * 原来这儿算一遍、`findTools` 那边又算一遍——两份各自算出来的
+         * 名单**必须一致**，而没有任何东西保证它们一致。真错开了，那边
+         * 会报「名单上有这个名字、规格表里没有」，而那句话指的是一个
+         * 根本不存在的毛病。
+         */
+        const all = visibleToolSpecs({
+          systemTools,
+          catalogTools: visibleCatalog(),
+          frozen,
+          character,
+        });
+        return {
+          all,
+          split: splitDeferredTools({
+            specs: all,
+            // 闭集永远带 schema。**硬边界，不看配置怎么说。**
+            alwaysPresent: SYSTEM_TOOL_NAMES,
+            ...(config.tool.deferToolSchemasBeyond === undefined
+              ? {}
+              : { deferBeyond: config.tool.deferToolSchemasBeyond }),
+          }),
+        };
+      };
+      const toolSpecs = (): ReturnType<typeof visibleToolSpecs> => {
+        const { split } = splitSpecs();
+        if (split.deferred.length === 0) {
+          /*
+           * 一条都没延后的时候，**把那个搜索入口也摘掉**。
+           *
+           * 它自己也是一份 schema。默认不延后的装配占绝大多数，让它们
+           * 每一轮白付这几十个 token，正是这一刀要省的那笔钱。
+           *
+           * 摘的只是**这一轮给模型的名单**：`runtime.systemTools` 上它
+           * 仍然在场——闭集不因为这一次用不上就少一个。
+           */
+          return split.present.filter((one) => one.name !== "find-tools");
+        }
+        /*
+         * 延后了的那几个名字**摆进 `find-tools` 那一句话里**。
+         *
+         * 不另开一条进提示的路，是因为它本来就是这个工具的说明：「你能
+         * 搜到的是这些」。摆在别处，模型得先知道该去看别处。
+         */
+        return split.present.map((one) =>
+          one.name === "find-tools"
+            ? { ...one, description: `${one.description}\n\n${deferredRoster(split.deferred)}` }
+            : one,
+        );
+      };
 
       /*
        * 三点五 / 三点六、这一轮**额外带进来的材料**：召回的记忆、
@@ -3198,7 +4253,7 @@ export async function createRuntime(
        * 两样都**按数据进包**，一视同仁——一段召回的记忆和一段检索出来
        * 的文档都改不了指令，也改不了权限。
        */
-      const { recalled, mounted } = gatherMaterial({
+      const { recalled, mounted: searched } = gatherMaterial({
         frozen,
         memory,
         sources,
@@ -3206,6 +4261,7 @@ export async function createRuntime(
         appId: identity.app.appId,
         messages: start.messages,
       });
+      const mounted = [...searched, ...textMounted];
 
       // 四、装上下文：项目指令（要信任）、嵌套规则、用户消息，按预算打包。
       // 打包这一段 App 换得掉。不换就用内置那套。
@@ -3222,10 +4278,12 @@ export async function createRuntime(
        * 挡住是**这一次起不来**，不是「起来了但空跑」：后者会在账上
        * 留下一次谁也没打算做的 Run。
        */
-      const submitted = await fireObserved("prompt-submit", {
-        session: session.ref.id,
-        messages: start.messages,
-      });
+      const submitted = await fireObserved(
+        "prompt-submit",
+        { session: session.ref.id, messages: start.messages },
+        // 还没开跑，所以只有会话——**不编一个 Run 出来**。
+        { session: session.ref.id },
+      );
       if (submitted.blocked) {
         // 和工具那条路同一个码：被挡下就是**没被授权**，不另立一个。
         throw createPrologueError(
@@ -3251,41 +4309,118 @@ export async function createRuntime(
        * 有那几条，否则模型看得见却调不动。
        */
       const visibleSkills = config.skill.autoSelect
-        ? skills
+        ? skillSnapshot
             .catalog({ capabilities: available, forAutoSelection: true })
             .entries.filter(
               (entry) => frozen.skillNames === undefined || frozen.skillNames.includes(entry.id),
             )
-            .map((entry) => ({
-              origin: `skill:${entry.id}@${entry.version}`,
-              // **只有名字和一句说明。** 正文按需才读——整包灌进来
-              // 正是「渐进披露」要挡的事。
-              text: `skill ${entry.id}@${entry.version} (${entry.shape}): ${entry.label}`,
-            }))
+            .map((entry) => {
+              const parameters = skillSnapshot.resolve(entry.ref).manifest.parameters;
+              const summary = `skill ${entry.id}@${entry.version} (${entry.shape}): ${entry.label}`;
+              return {
+                origin: `skill:${entry.id}@${entry.version}`,
+                // 原有摘要加上调用参数合同。无 schema 明确不收参数；
+                // 有 schema 给完整 JSON。正文按需才读。
+                text:
+                  parameters === undefined
+                    ? `${summary}\nThis skill takes no parameters; omit parameters or pass an empty object.`
+                    : `${summary}\nparameters: ${JSON.stringify(parameters)}`,
+              };
+            })
         : [];
 
-      const assembledContext = await packContext({
-        reader: workspace.reader(rootRef, workspace.ignoreFor(rootRef)),
-        rootIgnoreLines: workspace.get(rootRef)?.ignoreLines ?? [],
-        skills: visibleSkills,
-        // **读到底会落在哪**，就从哪一层往回走。
-        //
-        // 这里有两个「工作目录」：根上那一份（`changeWorkingDirectory`
-        // 改的，读口按它解析）和这一次运行自己给的那一段。分层拼接要
-        // 跟着**实际生效的那个**——只看其中一个的话，模型看到的规矩会
-        // 和它实际能读到的文件对不上。
-        workingDirectory: joinInsideRoot(
-          workspace.get(rootRef)?.workingDirectory ?? ".",
-          frozen.workingDirectory,
-        ),
-        // 钩子改写过的那一份。没改就是原来那一份。
-        messages: promptMessages,
-        options: input_context ?? {},
-        config: config.context,
-        now: () => runtime.readClock(),
-        recalled,
-        mounted,
-      });
+      /*
+       * 打一包。**接管时要再打一次**——所以它是个函数，不是一句调用。
+       *
+       * 换角色时变的只有「这一次由谁干活」那一段；项目指令、人的那句
+       * 话、召回的材料、挂上的资料都还是原来那一份，重打一次得到的是
+       * 同样的它们加上新的人格。
+       *
+       * 人格和上面那两样材料不同：召回的记忆和挂上的资料是**数据**，
+       * 而这一段是 App 登记的指令——所以它按 `developer` 进包、标必需、
+       * 排在项目指令之前。见 `character/profile` 的完成门。
+       */
+      const packFor = async (who: FrozenCharacter) => {
+        const assembled = await packContext({
+          reader: workspace.reader(rootRef, workspace.ignoreFor(rootRef)),
+          rootIgnoreLines: workspace.get(rootRef)?.ignoreLines ?? [],
+          persona: await gatherPersona({
+            character: who,
+            readChunk: (ref, offset) => resources.readChunk(ref, offset),
+            maxChars: config.context.maxInstructionChars,
+          }),
+          skills: visibleSkills,
+          // **读到底会落在哪**，就从哪一层往回走。
+          //
+          // 这里有两个「工作目录」：根上那一份（`changeWorkingDirectory`
+          // 改的，读口按它解析）和这一次运行自己给的那一段。分层拼接要
+          // 跟着**实际生效的那个**——只看其中一个的话，模型看到的规矩会
+          // 和它实际能读到的文件对不上。
+          workingDirectory: joinInsideRoot(
+            workspace.get(rootRef)?.workingDirectory ?? ".",
+            frozen.workingDirectory,
+          ),
+          // 钩子改写过的那一份。没改就是原来那一份。
+          // 显式续聊只把本轮新用户任务送进 `messages`；历史走 conversation，
+          // 按原角色和数据来源入模，不经过 source:user 那条扁平路径，
+          // 也不把旧工具调用放进待执行队列。
+          messages:
+            history === "session"
+              ? promptMessages.filter((message) => message.role === "user")
+              : promptMessages,
+          options: input_context ?? {},
+          config: config.context,
+          now: () => runtime.readClock(),
+          recalled,
+          mounted,
+          ...(historyMessages === undefined || historyMessages.length < 1
+            ? {}
+            : { conversation: historyMessages }),
+        });
+        assertRequiredTextMaterialsPacked(assembled.pack, textMounted);
+        return assembled;
+      };
+
+      const assembledContext = await packFor(character);
+
+      /*
+       * 打好的包分两段。
+       *
+       * **能当指令的那几条是配方**：谁在干活、这个项目的规矩、档位和
+       * 工具名单。其余是这一轮的内容：人说的那句话、召回的记忆、挂上
+       * 的资料。
+       *
+       * 分界不用另立判据——就是打包那一侧已经在用的那条线：进得了
+       * 系统位的是配方，其余以人的身份进去。配方每轮现取、压不掉；
+       * 内容进历史，一条长会话里它本来就该让位给摘要。
+       */
+      const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one);
+      const opened = splitPack(assembledContext.pack);
+      const opening = [
+        ...historyToOpening(assembledContext.pack.conversation).map((message) => {
+          const origin = boundedCompactionOrigin(message.origin);
+          return {
+            role: message.role,
+            text: message.text,
+            source: message.source,
+            preserve: false as const,
+            ...(origin === undefined ? {} : { origin }),
+          };
+        }),
+        ...opened.opening,
+      ];
+
+      /*
+       * 循环每一轮现取的那份配方。
+       *
+       * 开跑时是上面这一包；接管换了角色之后，那一步会重打一包放到
+       * 这里，下一轮自然拿到新的人格。**指纹跟着包一起换**——提示
+       * 缓存按它判前缀变没变。
+       */
+      let currentPrompt = {
+        messages: opened.recipe,
+        fingerprint: assembledContext.pack.fingerprint,
+      };
 
       /*
        * **这一次 Run 真正生效的权限，冻成一份可寻址的快照。**
@@ -3304,7 +4439,12 @@ export async function createRuntime(
       });
       await policySnapshots.save(policySnapshot);
 
-      const control = createAgentControl(frozen);
+      let requestRunCancel: () => Promise<void> = async () => undefined;
+      const control = createAgentControl(frozen, {
+        onStop: () => {
+          void requestRunCancel();
+        },
+      });
       /*
        * 待办清单挂在这一跑上。**变化走 Run 的事件流**——另开一条订阅
        * 通道的话，界面要接两根线，而这两根线的先后顺序谁也说不准。
@@ -3335,8 +4475,23 @@ export async function createRuntime(
         emit: (event) => emitToRun?.(event),
         newId: () => `todo-${(todoSeq += 1)}`,
       });
-      // 观察上限用**这一次**那份：包配得动它。
-      const invoker = buildInvoker(config.tool.observation);
+      /*
+       * 观察上限用**这一次**那份：包配得动它。
+       *
+       * 归属**每次过门现取**：这一条 Run 里接管过的话，之后那几笔待批
+       * 记的是新角色——冻在这里的话，人看到的永远是开跑时那个人。
+       */
+      const invoker = buildInvoker(config.tool.observation, () =>
+        currentRunId === undefined
+          ? undefined
+          : {
+              session: session.ref.id,
+              run: currentRunId,
+              // 没绑档案就是没有人。**不编一个**——默认执行者不是一份
+              // 隐形档案，凭空写个名字等于替 App 认了一个角色。
+              ...(isDefaultExecutor(character) ? {} : { character: character.ref.id }),
+            },
+      );
       /*
        * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
        * 当前有哪些 Skill，而不是继承上一次的「已经说过了」。
@@ -3345,6 +4500,103 @@ export async function createRuntime(
       /** 已经报过的检查数。**只报新的**，不把同一条跟着每次调用重复。 */
       let remindedChecks = 0;
       const remindedSubagents = new Set<string>();
+      const runSubagents = createSubagentTracker(
+        {
+          maxDepth: Math.min(
+            runtimeConfig.orchestration.subagent.maxDepth,
+            config.orchestration.subagent.maxDepth,
+          ),
+          maxConcurrent: Math.min(
+            runtimeConfig.orchestration.subagent.maxConcurrent,
+            config.orchestration.subagent.maxConcurrent,
+          ),
+        },
+        lineageDepth,
+        subagentConcurrent,
+      );
+      const parentIntent = {
+        isCancelled: (): boolean => false,
+        onCancel: (_listener: () => void): (() => void) => () => undefined,
+      };
+      const parentRunObject = (): Run | undefined => {
+        if (currentRunId === undefined) {
+          return undefined;
+        }
+        for (const one of live) {
+          if (one.ref.id === currentRunId) {
+            return one;
+          }
+        }
+        return undefined;
+      };
+      const dispatchChild = () =>
+        subagentDispatcher({
+          subagents: runSubagents,
+          registry: subagentRegistry,
+          parentRun: () => {
+            if (currentRunId === undefined) {
+              throw createPrologueError(
+                "RUN_NOT_RUNNING",
+                "A subagent can only be dispatched from a running parent.",
+              );
+            }
+            return mintRef("run", currentRunId);
+          },
+          notifyParentUncertain: () => {
+            const held = parentRunObject();
+            if (held !== undefined && isTerminalRunState(held.state)) {
+              return;
+            }
+            control.markReconcileRequired();
+          },
+          assertParentMayDispatch: () => {
+            const held = parentRunObject();
+            if (held !== undefined && isTerminalRunState(held.state)) {
+              throw createPrologueError(
+                "RUN_NOT_RUNNING",
+                "A subagent can only be dispatched from a running parent.",
+              );
+            }
+            if (control.state === "reconcile-required" || control.shouldStop()) {
+              throw createPrologueError(
+                "AGENT_CONTROL_INVALID",
+                "This parent cannot dispatch another subagent; nothing was dispatched.",
+              );
+            }
+          },
+          descendantNeedsReconcile: (sessionId) => subagentRegistry.requiresReconciliation(sessionId),
+          noteChildDepth: (sessionId) => {
+            subagentLineage.set(sessionId, lineageDepth + 1);
+          },
+          holdChildStart: (sessionId) => childStartBarrier.hold(sessionId),
+          releaseChildStart: (sessionId) => childStartBarrier.release(sessionId),
+          abortChildStart: (sessionId) => childStartBarrier.abort(sessionId),
+          parentCancelled: () => parentIntent.isCancelled(),
+          onParentCancel: (listener) => parentIntent.onCancel(listener),
+          durable: session.ephemeral !== true,
+          // 原来这一处**两样归属都没有**，于是子 Agent 那两个点是全场
+          // 唯一说不出「这是谁的」的触发。
+          fireSubagent: (when, key) =>
+            fireObserved(`subagent-${when}`, { key }, {
+              session: session.ref.id,
+              ...(currentRunId === undefined ? {} : { run: currentRunId }),
+            }),
+          emitToRun: (event) => emitToRun?.(event),
+          systemTools,
+          frozen,
+          config,
+          rootRef,
+          runtime,
+          session,
+          start,
+          ...(frozenWorkspaces === undefined ? {} : { workspaces: frozenWorkspaces }),
+          ...(subagentOptions?.onStarted === undefined
+            ? {}
+            : { onStarted: subagentOptions.onStarted }),
+          ...(heldCompactor === undefined ? {} : { compactor: heldCompactor }),
+          compactAboveTokens,
+          windowTokens,
+        });
       /**
        * 内置那份：系统工具闭集里那些，各归各的主人。
        *
@@ -3352,13 +4604,26 @@ export async function createRuntime(
        * 自己的执行器），而 `?? createSystemToolRunner({…})` 那样内联着
        * 没法被引用。
        */
+      const runSignal: { current: AbortSignal | undefined } = { current: undefined };
       const builtinRunner = createSystemToolRunner({
-          ...sharedSystemToolDeps({ rootRef, ignore: assembledContext.ignore }),
+          ...sharedSystemToolDeps({
+            rootRef,
+            ignore: assembledContext.ignore,
+            /*
+             * 报进展记的是**现在**在跑的那个角色，不是开跑时那个：这一
+             * 条 Run 里接管过的话，之后那几条进展写的是新角色。没绑档案
+             * 就是没有人——凭空写个名字等于替 App 认了一个角色。
+             */
+            by: () => (isDefaultExecutor(character) ? undefined : character.ref),
+            // 板的上界用**这一次**那份：包配得动它。
+            boardLimits: config.orchestration.board,
+          }),
           limits: frozen.limits,
           todo,
           evidence,
           mutator,
           pendings: effects.pendings,
+          inputWaitTtlMs: config.tool.inputWaitTtlMs,
           now: () => runtime.readClock(),
           /**
            * 派子 Agent。**同一个 Runtime、同一条副作用链、同一本事件账**
@@ -3370,10 +4635,51 @@ export async function createRuntime(
            * 引用是字符串进来的（模型只会给字符串），在这里换回引用——
            * 认不出来就是**明确的失败**，不是「等了个空」。
            */
-          callMcpTool,
+          callMcpTool: (held) =>
+            callMcpTool({
+              ...held,
+              ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
+            }),
+          /**
+           * 取延后了的那几份规格。**每一轮现算**——接管换了角色之后，
+           * 延后的那一堆也跟着换。
+           *
+           * 一条都没延后的时候**不接**：那一项于是照实报「这台上没有
+           * 延后的东西」，而不是回一份空名单让模型以为自己搜错了词。
+           */
+          /**
+           * 这一轮还剩多少地方。**念的是这一次真的装出来那一包**。
+           *
+           * 不是按历史条数估：压缩之后条数一样而内容已经换了一份。
+           */
+          contextRemaining: () => ({
+            used: assembledContext.pack.tokens,
+            window: assembledContext.pack.windowTokens,
+            basis: assembledContext.pack.basis,
+          }),
+          findTools: (query) => {
+            const { all, split } = splitSpecs();
+            if (split.deferred.length === 0) {
+              return [];
+            }
+            return findDeferredTools({
+              deferred: split.deferred,
+              // **在没分堆之前那一份里找**，而且是**同一次算出来的那一份**
+              // ——`present` 里没有它们，正是因为它们被延后了。
+              specs: all,
+              query,
+              limit: FIND_TOOLS_MAX,
+            });
+          },
           subagents: {
-            wait: (waitInput) =>
-              subagentRegistry.wait({
+            wait: (waitInput) => {
+              if (currentRunId === undefined) {
+                throw createPrologueError(
+                  "RUN_NOT_RUNNING",
+                  "A parent can only wait for subagents from a running run.",
+                );
+              }
+              return subagentRegistry.wait({
                 ...(waitInput.refs === undefined
                   ? {}
                   : {
@@ -3383,22 +4689,26 @@ export async function createRuntime(
                     }),
                 mode: waitInput.mode,
                 timeoutMs: waitInput.timeoutMs,
-              }),
-            steer: (ref, text, when) =>
-              subagentRegistry.steer(mintRef("subagent", ref), text, when),
+                parent: {
+                  session: session.ref,
+                  run: mintRef("run", currentRunId),
+                },
+              });
+            },
+            steer: (ref, text, when) => {
+              if (currentRunId === undefined) {
+                throw createPrologueError(
+                  "RUN_NOT_RUNNING",
+                  "A parent can only steer a subagent from a running run.",
+                );
+              }
+              subagentRegistry.steer(mintRef("subagent", ref), text, when, {
+                session: session.ref,
+                run: mintRef("run", currentRunId),
+              });
+            },
           },
-          dispatchSubagent: subagentDispatcher({
-            subagents,
-            registry: subagentRegistry,
-            fireSubagent: (when, key) => fireObserved(`subagent-${when}`, { key }),
-            systemTools,
-            frozen,
-            config,
-            rootRef,
-            runtime,
-            session,
-            start,
-          }),
+          dispatchSubagent: dispatchChild(),
           /**
            * 编排入口。**每一个都委托给已有主人**——这一层不另存一份
            * 消息账。操作别人的 Session 要经策略，所以这些工具的
@@ -3446,8 +4756,10 @@ export async function createRuntime(
            * 角色接着跑——拒绝接管不是把 Run 弄死。
            */
           handOff: async ({ character: target, drop, why }) => {
-            const [id, version] = target.split("@");
-            if (id === undefined || version === undefined) {
+            // 格式的主人是 character 模块。派子 Agent 点角色走的是同一份
+            // 解析——**两处各写一遍 `split("@")` 就会漂移**。
+            const to = parseCharacterRef(target);
+            if (to === undefined) {
               throw createPrologueError(
                 "HANDOFF_TARGET_UNAVAILABLE",
                 'A handoff target must be exact, as "id@version"; there is no "latest by name".',
@@ -3455,7 +4767,7 @@ export async function createRuntime(
             }
             const receipt = prepareHandoff({
               from: character.ref,
-              to: mintRef("character", `${id}@${version}`),
+              to,
               characters: {
                 usable: (ref: ExactRef<"character">) => {
                   try {
@@ -3473,7 +4785,7 @@ export async function createRuntime(
               checks: {
                 skill: (ref) => {
                   try {
-                    skills.resolve(ref);
+                    skillSnapshot.resolve(ref);
                     return true;
                   } catch {
                     return false;
@@ -3494,6 +4806,22 @@ export async function createRuntime(
              * 名单——「旧角色的配置不再生效」在这里成立。
              */
             character = receipt.frozen;
+            /*
+             * **人格也得跟着换。**
+             *
+             * 只换名单的话，模型手上是新角色的工具、自我认知还是旧
+             * 角色的——它会接着按旧角色的假设去做新名单里没有的事，
+             * 那比两样都不生效更坏。
+             *
+             * 重打一包：变的只有角色说明和它绑的长指令，项目约定、
+             * 人的那句话、召回的材料都还是开跑时那一份。**指纹跟着
+             * 换**，否则对方会拿旧前缀的缓存接着用。
+             */
+            const repacked = await packFor(character);
+            currentPrompt = {
+              messages: splitPack(repacked.pack).recipe,
+              fingerprint: repacked.pack.fingerprint,
+            };
             emitToRun?.({
               type: "handed-off",
               from: receipt.from.id,
@@ -3514,6 +4842,8 @@ export async function createRuntime(
                   request: { name: tool, args },
                   run: executor,
                   recheck: () => true,
+                  recheckInput: () => !control.shouldStop() && runSignal.current?.aborted === false,
+                  ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
                   now: await runtime.readClock(),
                 });
                 return typeof result === "string" ? result : JSON.stringify(result);
@@ -3522,9 +4852,18 @@ export async function createRuntime(
               now: async () => (await runtime.readClock()).monotonicMs,
             }),
           invokeSkill: skillInvoker({
-            skills,
+            skills: skillSnapshot,
             assertRootTrusted: (ref, what) => workspace.assertTrusted(ref, what),
-            systemTools,
+            /*
+             * 权限岛跟普通工具同一套谓词：`toolSpecs()` 每一轮现算，
+             * 接管换角色之后下一句 invoke 看见的是新名单。目录隔离仍
+             * 走开跑时冻住的 `visibleHere`，不另开一本。
+             */
+            parentTools: () => toolSpecs().map((one) => one.name),
+            hostTools: () => [
+              ...systemTools.filter((tool) => tool.available).map((tool) => tool.name),
+              ...visibleCatalog().map((one) => one.name),
+            ],
             frozen,
             config,
             /*
@@ -3540,24 +4879,15 @@ export async function createRuntime(
                 request: { name: step.tool, args: step.args },
                 run: executor,
                 recheck: () => true,
+                recheckInput: () => !control.shouldStop() && runSignal.current?.aborted === false,
+                ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
                 now: await runtime.readClock(),
               });
               return typeof result === "string" ? result : JSON.stringify(result);
             },
             // `fork` 那条路复用子 Agent 那一套：同一个 `startAgentRun`、
             // 同一本事件账、同一条副作用链。
-            dispatchSubagent: subagentDispatcher({
-              subagents,
-              registry: subagentRegistry,
-              fireSubagent: (when, key) => fireObserved(`subagent-${when}`, { key }),
-              systemTools,
-              frozen,
-              config,
-              rootRef,
-              runtime,
-              session,
-              start,
-            }),
+            dispatchSubagent: dispatchChild(),
           }),
         });
 
@@ -3572,7 +4902,18 @@ export async function createRuntime(
        * 第二条链**：调用照旧从 `invoker.invoke` 进来，过同一道门、记
        * 同一本账，这里换的只是「最后谁干活」。
        */
-      const executor: ToolRunner = async (callInput) => {
+      /**
+       * 让位到哪一级，`ownedTools` / `asksUser` 就跟哪一级。
+       *
+       * 「谁把副作用交给主人」只有真正动手的那一位说得清。转发时把这
+       * 句话丢掉的话，换执行器就等于把门也换掉了——而换执行器换的是
+       * 「怎么执行」，不是「要不要过门」。包贡献的工具不在这行里：
+       * 闭集里那三样有主人的名字轮不到它们答。内置提问者同样：丢掉
+       * `asksUser` 会把普通提问重新变成一笔虚构 Effect。
+       */
+      const handsOff = runTool ?? runtimeToolRunner ?? builtinRunner;
+
+      const handOff: ToolRunner = async (callInput) => {
         if (runTool !== undefined) {
           return runTool(callInput);
         }
@@ -3582,17 +4923,18 @@ export async function createRuntime(
         const contributed = installed?.pack.tools.find(
           (one) => one.registration.name === callInput.registration.name,
         );
-        if (contributed === undefined) {
+        if (installed === undefined || contributed === undefined) {
           return builtinRunner(callInput);
         }
-        const runner = packExecutors.get(contributed.executor);
+        const runner = installed.executors.get(contributed.executor);
         if (runner === undefined) {
           /*
-           * 声明了执行器、这一次没人提供。**报不可用，而不是「没这个
-           * 名字」**——名字是包声明的，它确实存在，只是没人干活。
+           * 声明了执行器、这一条会话开跑时这份冻住的集合里没有。
+           * **报不可用，而不是「没这个名字」**——名字是包声明的，它
+           * 确实存在，只是这条会话没人干活。
            *
-           * 走到这里说明目录那一侧标的 `disabled` 被绕过了（正常路径上
-           * 冻住的目录会先拦住），所以这一句是底线，不是主路。
+           * 不回全局表里再查一次：那张表若还握着回调，另一条会话后
+           * 绑的同名执行器会串到已经开跑的这一次里。
            */
           throw createPrologueError(
             "TOOL_UNAVAILABLE",
@@ -3601,15 +4943,71 @@ export async function createRuntime(
         }
         return runner(callInput);
       };
+      const executor: ToolRunner = Object.assign(
+        handOff,
+        handsOff.ownedTools === undefined ? {} : { ownedTools: handsOff.ownedTools },
+        handsOff.asksUser === true ? { asksUser: true as const } : {},
+      );
 
       const packed = {
         ...start,
         rootRef,
-        messages: packToMessages(assembledContext.pack),
+        // 未选续聊时仍把整包装进账，保持原来的独立起跑记账。
+        // 显式续聊只记本轮新用户任务——历史已经在上一本账里，再记就成两份。
+        messages:
+          history === "session"
+            ? promptMessages.filter((message) => message.role === "user")
+            : packToMessages(assembledContext.pack),
       };
       const run = await session.startRun(packed, async (ctx) => {
         currentRunId = ctx.runRef.id;
         emitToRun = ctx.emit;
+        parentIntent.isCancelled = () => ctx.isCancelled();
+        parentIntent.onCancel = (listener) => ctx.onCancelRequest(listener);
+        const stopParentChildren = ctx.onCancelRequest(() => {
+          void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef });
+        });
+        let stopListening = (): void => undefined;
+        let stopControl = (): void => undefined;
+        try {
+        if (lineageDepth > 0) {
+          const stopHeld = ctx.onCancelRequest(() => childStartBarrier.abort(session.ref.id));
+          try {
+            await childStartBarrier.wait(session.ref.id);
+          } catch {
+            if (!control.shouldStop()) {
+              control.settle(ctx.isCancelled() ? "cancelled" : "failed");
+            }
+            return;
+          } finally {
+            stopHeld();
+          }
+          if (ctx.isCancelled()) {
+            if (!control.shouldStop()) {
+              control.settle("cancelled");
+            }
+            return;
+          }
+        }
+        const runAbort = new AbortController();
+        runSignal.current = runAbort.signal;
+        let lastControl = control.state;
+        stopControl = control.subscribe(() => {
+          const next = control.state;
+          if (next === lastControl) {
+            return;
+          }
+          lastControl = next;
+          if (next === "running" || next === "pausing" || next === "paused") {
+            ctx.emit({ type: "agent-control", state: next });
+          }
+        });
+        stopListening = ctx.onCancelRequest(() => {
+          if (!runAbort.signal.aborted) {
+            runAbort.abort();
+          }
+          void mutator.abortForeground();
+        });
         /*
          * 这一轮交给谁跑。**选择在这里冻住**，之后这一轮就认它。
          *
@@ -3619,7 +5017,8 @@ export async function createRuntime(
          * 一份——回落之后这一轮看起来正常跑完了，而人以为它是外部那台
          * 跑的。
          */
-        return harnesses.freeze(
+        try {
+        await harnesses.freeze(
           session.ref,
           slotImpl<typeof runAgentLoop>(assembly, input.slots, "agent-loop") ?? runAgentLoop,
         ).loop({
@@ -3633,14 +5032,28 @@ export async function createRuntime(
             start: packed,
             frozen,
             toolSpecs,
-            // 这一轮包的真指纹。**不是 transcript 条数**——压缩之后条数
-            // 可能一样而内容已经换了一份。
-            contextFingerprint: assembledContext.pack.fingerprint,
+            /*
+             * 前缀每一轮现取，和上面那份工具名单同一个道理：接管换了
+             * 角色之后，下一轮拿到的是新角色那一包。
+             *
+             * 指纹跟着包一起来。**不是历史条数**——压缩之后条数可能
+             * 一样而内容已经换了一份。
+             */
+            prompt: () => currentPrompt,
+            // 人说的那句话、已提交的双方文本、召回的材料进历史，长了让位给摘要。
+            opening,
           },
           work: {
             invoker,
             runTool: executor,
-            bindAttachments: bindAttachmentsHere,
+            bindAttachments: (bindings, nowMs) => {
+              revalidateTextResourceBindings(
+                resources,
+                frozen.mount.textResources ?? [],
+                nowMs,
+              );
+              return bindAttachmentsHere(bindings, nowMs);
+            },
             /*
              * 确定性提醒的几个来源。
              *
@@ -3695,7 +5108,7 @@ export async function createRuntime(
               },
               skills: () => {
                 const seen = new Set(remindedSkills);
-                const fresh = skills
+                const fresh = skillSnapshot
                   .catalog({ capabilities: [] })
                   .entries.filter((entry) => !seen.has(`${entry.id}@${entry.version}`));
                 for (const entry of fresh) {
@@ -3706,11 +5119,17 @@ export async function createRuntime(
                 );
               },
               background: () => {
+                const parentRun =
+                  currentRunId === undefined ? undefined : mintRef("run", currentRunId);
                 const fresh = subagentRegistry
                   .list()
                   .filter(
                     (one) =>
-                      one.parent === frozen.idempotencyKey &&
+                      parentRun !== undefined &&
+                      one.parentSession.id === session.ref.id &&
+                      one.parentSession.revision === session.ref.revision &&
+                      one.parentRun.id === parentRun.id &&
+                      one.parentRun.revision === parentRun.revision &&
                       one.state !== "running" &&
                       !remindedSubagents.has(one.ref.id),
                   );
@@ -3738,14 +5157,19 @@ export async function createRuntime(
              * 压不了**——那时超预算是一次明确的失败，不是悄悄丢掉
              * 一半历史。
              */
-            ...(compactorImpl === undefined ? {} : { compactor: compactorImpl }),
-            compactAboveTokens: config.context.compactAboveTokens,
+            ...(heldCompactor === undefined ? {} : { compactor: heldCompactor }),
+            compactAboveTokens,
+            windowTokens,
             objective: { check: judgeAgainstObjective },
             fireCompaction: async (when) => {
-              const held = await fireObserved(`compaction-${when}`, {
-                session: session.ref.id,
-                run: currentRunId,
-              });
+              const held = await fireObserved(
+                `compaction-${when}`,
+                { session: session.ref.id, run: currentRunId },
+                {
+                  session: session.ref.id,
+                  ...(currentRunId === undefined ? {} : { run: currentRunId }),
+                },
+              );
               return { blocked: held.blocked, why: held.why };
             },
           },
@@ -3755,25 +5179,35 @@ export async function createRuntime(
             setHandleId: ctx.setHandleId,
             now: () => runtime.readClock(),
             usage,
+            signal: runAbort.signal,
           },
         });
+        } catch (error) {
+          if (!control.shouldStop()) {
+            control.settle("failed");
+          }
+          throw error;
+        }
+        if (!control.shouldStop()) {
+          if (ctx.isCancelled()) {
+            control.settle("cancelled");
+          } else {
+            control.settle("failed");
+          }
+        }
+        } finally {
+          stopListening();
+          stopControl();
+          stopParentChildren();
+        }
       });
+      requestRunCancel = () => run.cancel();
       /*
        * Run 到终点，清单跟着结束。**未完成的不改写成完成**——
        * 一次被取消的跑，清单上那两条没做的就是没做。
        */
-      // 开着的那些记一笔，走到终态就划掉——`listOpenWork` 按它列
-      // 「还没结束的 Run」。
-      liveRuns.set(run.ref.id, {
-        session: session.ref.id,
-        startedAtMs: (await runtime.readClock()).wallTimeMs,
-      });
       run.subscribe((event) => {
-        if (
-          event.type === "completed" ||
-          event.type === "failed" ||
-          event.type === "cancelled"
-        ) {
+        if (isTerminalEventType(event.type)) {
           liveRuns.delete(run.ref.id);
           todo.finish();
           /*
@@ -3813,14 +5247,14 @@ export async function createRuntime(
        *
        * 不传的话，父亲那边显示已取消，而几个子 Agent 还在改文件、还在
        * 花钱——人按取消要的正是「全都停下」。只掐自己派的那几个，别人
-       * 的孩子不牵连（按 `parent` 认）。
+       * 的孩子不牵连（按父 Session/Run 认，不靠幂等键文本）。
        *
        * 挂在事件上而不是包一层 `cancel`：取消也可能从别处来（控制面
        * 停止、上层关门），包 `cancel` 只拦得住其中一条路。
        */
       run.subscribe((event) => {
         if (event.type === "cancelled") {
-          void subagentRegistry.cancelAll(frozen.idempotencyKey);
+          void subagentRegistry.cancelAll({ session: session.ref, run: run.ref });
         }
       });
 
@@ -3835,6 +5269,7 @@ export async function createRuntime(
     },
 
     async shutdown(): Promise<ShutdownReceipt> {
+      await effects.pendings.endLiveWaits();
       /*
        * **心跳第一个停。**
        *
@@ -3846,6 +5281,17 @@ export async function createRuntime(
        * 永远清不掉的定时器，每个都醒来做一件已经注定不做的事。
        */
       heartbeats.stopAll();
+      if (!mcpShutdown.signal.aborted) {
+        mcpShutdown.abort();
+      }
+      for (const one of mcp.list()) {
+        try {
+          mcp.disconnect(one.ref);
+        } catch {
+          // 已经不在表上。
+        }
+      }
+      await mcpLifecycle.closeAll();
       /*
        * 队列的定时器也拆掉，**但一条任务的状态都不动**。
        *
@@ -3853,6 +5299,20 @@ export async function createRuntime(
        * 来的就是一份被这次关机改过的账。关机只是这个进程不再管它们。
        */
       queue.detachTimers();
+      /*
+       * 挂着的界面都关掉。
+       *
+       * 和队列那一条相反，理由也相反：队列是跨重启的账，关机不该动它；
+       * 一台开着的浏览器**跨不过这个进程**，不关就是留一个没人管的窗口
+       * 在那儿。关不上不拦住关机——驱动已经崩了是最常见的那种。
+       */
+      for (const one of surfaces.list()) {
+        try {
+          await surfaces.close(one.ref);
+        } catch {
+          // 那台已经没了。关机不为它停下。
+        }
+      }
       // 血缘落盘落完再关。**关机不该把最后一条边丢掉。**
       await resources.settle();
       // 先封口再排空：封口之后任何新的派出都会 RUNTIME_NOT_READY。
@@ -3872,6 +5332,12 @@ export async function createRuntime(
         }
       }
       live.clear();
+      /*
+       * 子任务关系 / 终态落下再关。取消之后的终态写入可能还在微任务里，
+       * 先让它们挂上再等。不能 fire-and-forget 报完成之后掉账。
+       */
+      await Promise.resolve();
+      await subagentRegistry.flush();
       return { cancelled, reconcileRequired };
     },
   };
@@ -3938,52 +5404,6 @@ function assembleProtocols(extra: readonly ProtocolAdapter[] | undefined): {
   return {
     select: createAdapterRegistry(assembled),
     speaks: new Set(assembled.map((one) => one.protocol)),
-  };
-}
-
-/**
- * 等待账落盘用的口。**重启后「有一笔在等你点」还在。**
- *
- * 用一个独立的存储种类，不混进 Session 的记录里：等待的生命周期跟
- * Session 不一样，一笔等待可以比开它的那个 Run 活得久。
- *
- * 同一笔等待的写要**排成一条队**。落盘是追着状态走的、不拦调用方，
- * 所以「打开」和「答完」两次写会并发跑；两次都在 `get` 那个 await 上
- * 让出去，于是都读到同一个版本号，后一次 CAS 必然被拒——落盘里就
- * 永远停在「打开中」，重启之后一笔已经答完的等待又活过来让人再答一次。
- */
-function pendingStoreOn(store: ScopedStorage): PendingStore {
-  const writes = new Map<string, Promise<unknown>>();
-  return {
-    async save(id: string, row: Readonly<Record<string, unknown>>) {
-      const queued = (writes.get(id) ?? Promise.resolve()).then(async () => {
-        const before = await store.get({ kind: "pendings", id });
-        await store.commit({
-          kind: "pendings",
-          id,
-          metadata: row,
-          expectedVersion: before?.version ?? 0,
-        });
-      });
-      // 队列不因为一次失败就断掉——后面那几笔还得写得下去。
-      writes.set(
-        id,
-        queued.catch(() => undefined),
-      );
-      await queued;
-    },
-    async drop(id: string) {
-      await store.purge({ kind: "pendings", id });
-    },
-    async loadAll() {
-      const page = await store.list({ kind: "pendings" });
-      return (
-        page.records
-          // 墓碑不算一笔等待。
-          .filter((one) => !one.tombstoned)
-          .map((one) => ({ id: one.id, row: one.metadata }))
-      );
-    },
   };
 }
 
@@ -4164,6 +5584,77 @@ function resolveAssemblyPhase(
  * 指令，也改不了权限。**都不标必需**——放不下就丢掉，少一段材料是
  * 少一点帮助，让整包失败是这一轮干不成活。
  */
+/**
+ * 这一次由谁干活，摊成进包的那一两段。
+ *
+ * **不绑档案就是空的。** 默认执行者没有 `role`——它不是一份隐形档案，
+ * 凭空多一句自我介绍等于替 App 定了人格。
+ *
+ * 绑了长指令就把正文读出来，**按项目指令同一个字数上限截断并留痕**：
+ * 两者都是「该怎么干活」的说明，一份能塞满窗口另一份不能，是两套判据。
+ */
+async function gatherPersona(input: {
+  readonly character: FrozenCharacter;
+  readonly readChunk: (
+    ref: ExactRef<"resource">,
+    offset: number,
+  ) => Promise<{ readonly bytes: Uint8Array; readonly done: boolean }>;
+  readonly maxChars: number;
+}): Promise<readonly { readonly text: string; readonly origin: string }[]> {
+  const character = input.character;
+  const out: { readonly text: string; readonly origin: string }[] = [];
+  if (character.role !== undefined) {
+    /*
+     * 名字和职责一起给。
+     *
+     * 只给职责的话，一次接管之后模型说不出自己现在是谁——而事件账上
+     * 那条 `handed-off` 记的是名字。
+     */
+    out.push({
+      text: `You are ${character.name}. ${character.role}`,
+      origin: `character:${character.ref.id}`,
+    });
+  }
+  if (character.instructionsRef !== undefined) {
+    const ref = character.instructionsRef;
+    /*
+     * **跨块解码。** 一个多字节字符会被切在两块之间，逐块 `decode`
+     * 会在接缝处留下替换字符——而这是模型要照着干活的那份说明。
+     */
+    const decoder = new TextDecoder();
+    let text = "";
+    let offset = 0;
+    for (;;) {
+      /*
+       * **读不动就让它抛。**
+       *
+       * 「这一份还在不在」预检已经核过（`checks.instructions`），所以到
+       * 这里还失败的是 Host 那侧的真实 I/O——原始错误说得比包一层
+       * 「绑定不可用」清楚，而对调用方结果一样：这一次起不来、出网为零。
+       * 包过一层，变异测试证明没有任何判据覆盖得到它。
+       */
+      const chunk = await input.readChunk(ref, offset);
+      text += decoder.decode(chunk.bytes, { stream: true });
+      offset += chunk.bytes.length;
+      // 够了就停：再读也要被截掉，而每一块都是一次真实读取。
+      if (chunk.done || text.length >= input.maxChars) {
+        break;
+      }
+    }
+    text += decoder.decode();
+    out.push({
+      text:
+        text.length <= input.maxChars
+          ? text
+          : `${text.slice(0, input.maxChars)}\n…[truncated: these character instructions were cut at ${String(
+              input.maxChars,
+            )} characters]`,
+      origin: `character:${character.ref.id}/instructions`,
+    });
+  }
+  return out;
+}
+
 function gatherMaterial(input: {
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly memory: MemoryStore;

@@ -12,6 +12,8 @@
 
 任何状态机、任何 I/O。不认识 Session、Agent 或 Host 实现。审计投影和脱敏归 `observability/`——这里只提供错误的形状。
 
+Host 时钟与依赖注入使用的既有 `ClockReading` 类型经 kernel API 和 SDK 根入口公开；类型公开不授予读取系统时钟或其他 Host 能力。
+
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** **不设槽。** 这是共同语言，不是策略。

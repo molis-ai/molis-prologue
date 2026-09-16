@@ -1,17 +1,142 @@
-import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
-import type { CodeRun, CodeScript, ToolRunner } from "../../tool/core/index.js";
+import { createPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import type { ObservationKind, UiAction, UiControl } from "../../ui-control/core/index.js";
+import {
+  OWNER_GATED_TOOLS,
+  type CodeRun,
+  type CodeScript,
+  type ToolAbort,
+  type ToolRunner,
+} from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator } from "../../workspace/core/index.js";
-import type { PendingLedger } from "../../effect-policy/core/index.js";
+import type {
+  PendingLedger,
+  PendingQuestion,
+  PendingSettlement,
+} from "../../effect-policy/core/index.js";
 import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import type {
+  FailurePolicy,
+  NodeProposal,
+  NodeState,
   SubagentHandle,
   SubagentReport,
   SubagentRequest,
+  TaskBoard,
+  TaskNode,
 } from "../../orchestration/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 import { isCommandAllowed, type ModeLimits, type TodoList, type TodoState } from "../../agent/core/index.js";
+import { parseCharacterRef } from "../../character/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
+
+/** 模型给的那个观察种类。**闭集**——认不出来就失败，不挑一个替它。 */
+function observationKind(raw: unknown): ObservationKind {
+  if (raw === "dom" || raw === "accessibility-tree" || raw === "screenshot" || raw === "window-metadata") {
+    return raw;
+  }
+  throw createPrologueError(
+    "TOOL_ARGUMENTS_INVALID",
+    '"kind" must be dom, accessibility-tree, screenshot or window-metadata.',
+  );
+}
+
+/** 上传/下载那条路径最多这么长。进摘要和规则的东西不该是一整篇。 */
+const MAX_SURFACE_PATH_CHARS = 1024;
+/** 一次打字最多这么多。长文不该从工具参数里走。 */
+const MAX_SURFACE_TEXT_CHARS = 8192;
+
+/**
+ * 把模型给的那一组扁平参数还原成**一个有类型的动作**。
+ *
+ * 扁平是给模型看的：判别联合在 JSON Schema 里模型填不好。收下来第一
+ * 件事就是还原——**闭集的边界是那个联合类型，不是这组参数**，所以
+ * 这里缺一项就当场失败，不给默认值往下走。
+ */
+async function surfaceAction(
+  args: Record<string, unknown>,
+  stageText: (body: string) => Promise<ExactRef<"resource">>,
+): Promise<UiAction> {
+  const need = (name: string): unknown => {
+    const value = args[name];
+    if (value === undefined || value === null) {
+      throw createPrologueError(
+        "TOOL_ARGUMENTS_INVALID",
+        `A "${String(args.do)}" action needs "${name}".`,
+      );
+    }
+    return value;
+  };
+  const num = (name: string): number => {
+    const value = need(name);
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${name}" must be a finite number.`);
+    }
+    return value;
+  };
+  const path = (): readonly string[] => {
+    const raw = need("path");
+    if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SURFACE_PATH_CHARS) {
+      throw createPrologueError(
+        "TOOL_ARGUMENTS_INVALID",
+        `"path" must be a path of 1 to ${String(MAX_SURFACE_PATH_CHARS)} characters.`,
+      );
+    }
+    // **按段切**，和策略里的路径同一种形状——地板表比的就是段。
+    return raw.split("/").filter((one) => one.length > 0 && one !== ".");
+  };
+  switch (args.do) {
+    case "pointer": {
+      const button = args.button ?? "left";
+      if (button !== "left" && button !== "right" && button !== "middle") {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"button" must be left, right or middle.');
+      }
+      const clicks = args.clicks === undefined ? 1 : num("clicks");
+      return { what: "pointer", x: num("x"), y: num("y"), button, clicks };
+    }
+    case "key": {
+      const keys = need("keys");
+      if (!Array.isArray(keys) || keys.length === 0 || keys.some((one) => typeof one !== "string")) {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"keys" must be a nonempty list of key names.');
+      }
+      return { what: "key", keys: Object.freeze([...(keys as string[])]) };
+    }
+    case "text": {
+      const body = need("text");
+      if (typeof body !== "string" || body.length === 0 || body.length > MAX_SURFACE_TEXT_CHARS) {
+        throw createPrologueError(
+          "TOOL_ARGUMENTS_INVALID",
+          `"text" must be 1 to ${String(MAX_SURFACE_TEXT_CHARS)} characters.`,
+        );
+      }
+      /*
+       * **要打的字落进资源库，动作里只带引用。**
+       *
+       * 模型这一侧递的是字面量——它手上没有资源引用；把它变成引用是
+       * 这一层的活。这样那一整段不会散在意图、回执和审批摘要里。
+       */
+      return { what: "text", body: await stageText(body) };
+    }
+    case "navigate": {
+      const url = need("url");
+      if (typeof url !== "string" || url.length === 0) {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"url" must be a nonempty string.');
+      }
+      return { what: "navigate", url };
+    }
+    case "wait":
+      return { what: "wait", ms: num("ms") };
+    case "upload":
+      return { what: "upload", from: path() };
+    case "download":
+      return { what: "download", to: path() };
+    default:
+      throw createPrologueError(
+        "TOOL_ARGUMENTS_INVALID",
+        `"${String(args.do)}" is not one of this runtime's interface actions.`,
+      );
+  }
+}
 
 /**
  * 系统工具闭集的**默认执行器**。
@@ -51,11 +176,152 @@ export interface SessionControlSurface {
     }): Promise<{ readonly id: string; readonly state: string }>;
   };
 
+/**
+ * 模型伸得到的那块任务图。
+ *
+ * 每一个方法**只调用任务图已有的入口**——真正写图的仍是图自己，CAS、
+ * 整张成功或整张为零、终态拒绝改图、已开工不换依赖，一条都不少。这
+ * 一层不另存状态，也不因为「这次是模型」放宽任何一条校验。
+ *
+ * 板**不属于某一次 Run**：一个角色派出去的子角色有自己的 Session 和
+ * Run，它拿着同一个 id 读到的必须是同一块板，否则「共享的工作区」
+ * 就不成立。所以这一面在一次 Run 之外也造得出来。
+ */
+export interface TaskBoardSurface {
+  /** 吸入一张计划。**整张成功或整张为零。** */
+  plan(input: {
+    readonly nodes: readonly NodeProposal[];
+    readonly idempotencyKey: string | undefined;
+  }): Promise<TaskBoard>;
+  /**
+   * 读板。**不改图。**
+   *
+   * 点名一个节点时只回那一个，连它报上来的进展；不点名时回一页身份
+   * 与状态——「读的一方自己决定要多少」，一次全给会把上下文撑满。
+   */
+  read(input: {
+    readonly board: string;
+    readonly node: string | undefined;
+    readonly state: NodeState | undefined;
+    readonly limit: number | undefined;
+    readonly cursor: string | undefined;
+  }): Promise<{
+    readonly version: number;
+    readonly terminal: boolean;
+    readonly nodes: readonly TaskNode[];
+    readonly cursor: string | undefined;
+  }>;
+  addNode(input: {
+    readonly board: string;
+    readonly version: number;
+    readonly node: NodeProposal;
+  }): Promise<TaskBoard>;
+  rewire(input: {
+    readonly board: string;
+    readonly version: number;
+    readonly node: string;
+    readonly dependsOn: readonly string[];
+  }): Promise<TaskBoard>;
+  reassign(input: {
+    readonly board: string;
+    readonly version: number;
+    readonly node: string;
+    readonly assignee: ExactRef<"character"> | undefined;
+  }): Promise<TaskBoard>;
+  /** 报一条进展，可以顺带改状态。**只报得了自己名下的。** */
+  report(input: {
+    readonly board: string;
+    readonly version: number;
+    readonly node: string;
+    readonly note: string;
+    readonly state: NodeState | undefined;
+  }): Promise<TaskBoard>;
+}
+
+/**
+ * 失败策略。**缺它整张提案被拒**，所以这里不给默认值。
+ *
+ * 替模型挑一个的话，「这张图会怎么收场」就成了 SDK 悄悄替它决定的事
+ * ——而那正是进图时要冻住、之后不许改口的那一栏。
+ */
+function failurePolicy(value: unknown): FailurePolicy {
+  if (
+    value === "fail-dependents" ||
+    value === "cancel-dependents" ||
+    value === "block-for-human"
+  ) {
+    return value;
+  }
+  throw createPrologueError(
+    "TOOL_ARGUMENTS_INVALID",
+    '"onFailure" is required and must be "fail-dependents", "cancel-dependents" or "block-for-human": ' +
+      "a plan without it says nothing about what happens to the steps waiting on this one.",
+  );
+}
+
+/**
+ * 状态名。**报进展能挪到的比筛选能问的少**——`not-started` 和 `ready`
+ * 是图自己按依赖算出来的，不是谁报上来的。
+ */
+function nodeState(value: string, reporting: boolean): NodeState {
+  const movable: readonly NodeState[] = [
+    "running",
+    "succeeded",
+    "failed",
+    "blocked",
+    "cancelled",
+  ];
+  const askable: readonly NodeState[] = [...movable, "not-started", "ready"];
+  const allowed = reporting ? movable : askable;
+  if ((allowed as readonly string[]).includes(value)) {
+    return value as NodeState;
+  }
+  throw createPrologueError(
+    "TOOL_ARGUMENTS_INVALID",
+    `"state" must be one of ${allowed.join(", ")}.`,
+  );
+}
+
+/**
+ * 一个节点讲给模型听。
+ *
+ * 不点名时只有身份、状态、负责人和标题，加一句「有几条进展」——一次
+ * 把两百个节点的进展全念出来会把上下文撑满，而**读的一方自己决定要
+ * 多少**：想看就点名读那一个。
+ */
+function describeNode(node: TaskNode, detailed: boolean): string {
+  const head = [
+    `${node.id} [${node.state}]`,
+    node.title,
+    node.assignee === undefined ? "unowned" : `owner ${node.assignee.id}`,
+    node.dependsOn.length < 1 ? undefined : `waits on ${node.dependsOn.join(", ")}`,
+  ]
+    .filter((one): one is string => one !== undefined)
+    .join(" — ");
+  if (!detailed) {
+    return node.reports.length < 1 ? head : `${head} — ${String(node.reports.length)} note(s)`;
+  }
+  if (node.reports.length < 1) {
+    return [head, "  (no progress reported yet)"].join("\n");
+  }
+  return [
+    head,
+    ...node.reports.map(
+      (report) => `  · ${report.by === undefined ? "unattributed" : report.by.id}: ${report.note}`,
+    ),
+  ].join("\n");
+}
+
 export function createSystemToolRunner(input: {
   readonly workspace: Workspace;
   readonly rootRef: ExactRef<"authorized-root">;
   readonly mutator: WorkspaceMutator;
   readonly pendings: PendingLedger;
+  /**
+   * 普通提问能等多久。开跑冻结。不给沿用现有 10 分钟。
+   * 模型参数不能改这个数。
+   */
+  readonly inputWaitTtlMs?: number;
   /** 忽略规则。**默认搜索和列举打不中被忽略的路径**——规则不生效等于没做。 */
   readonly ignore: IgnoreRules;
   readonly now: () => Promise<ClockReading>;
@@ -79,6 +345,39 @@ export function createSystemToolRunner(input: {
    * 那时没有「这一次声称做了什么」可核。
    */
   readonly evidence?: EvidenceLedger;
+  /**
+   * 浏览器与桌面控制。**由装配根提供**——`runtime.surfaces` 就是它。
+   *
+   * 不给就是这三项不可用，而不是从闭集里消失：模型仍看得见
+   * `surface-observe`，调用时得到的是一句明确的「这台 Runtime 没接」。
+   *
+   * `stageText` 单独交进来，是因为「把要打的字落成资源」要用资源库，
+   * 而这一层不该认识资源库的全部。
+   */
+  readonly surfaces?: {
+    readonly control: UiControl;
+    readonly stageText: (body: string) => Promise<ExactRef<"resource">>;
+  };
+  /**
+   * 出图。**由装配根提供**——`runtime.images` 就是它。
+   *
+   * 模型这条路只说得出「画什么」；**用哪个模型、往哪发、拿哪把钥匙**
+   * 是这台 Runtime 的配置，不该让模型点名——让它点，等于把选 provider
+   * 和选钥匙的权力交给了提示词。
+   *
+   * 不给就是这一项不可用，而不是从闭集里消失。
+   */
+  readonly generateImage?: (input: {
+    readonly prompt?: string;
+    readonly n?: number;
+    readonly size?: `${number}x${number}`;
+    readonly aspectRatio?: `${number}:${number}`;
+    readonly from?: readonly ExactRef<"resource">[];
+    readonly mask?: ExactRef<"resource">;
+  }) => Promise<{
+    readonly images: readonly ExactRef<"resource">[];
+    readonly revisedPrompt: string | undefined;
+  }>;
   /**
    * 派一个子 Agent。**由装配根提供**——它才知道怎么开一条新 Session。
    * 不装就是这一项不可用，而不是从闭集里消失。
@@ -108,6 +407,9 @@ export function createSystemToolRunner(input: {
     readonly connection: string;
     readonly tool: string;
     readonly args: Readonly<Record<string, unknown>>;
+    /** 目录里的版本，对 MCP 就是当前形状指纹。外发前要拿它和同一条活会话复验。 */
+    readonly version: string;
+    readonly abort?: ToolAbort;
   }) => Promise<string>;
   /** 等已经派出去的那几个，或者跟其中一个说话。 */
   readonly subagents?: {
@@ -157,6 +459,13 @@ export function createSystemToolRunner(input: {
    */
   readonly orchestration?: SessionControlSurface;
   /**
+   * 任务图。**每一项只调用任务图已有的入口**，不另存一份执行状态。
+   *
+   * 没接就是这台 Runtime 上没有任务图——那四项报明确不可用，而不是
+   * 从闭集里消失。
+   */
+  readonly board?: TaskBoardSurface;
+  /**
    * 抓一页公开网页。**只读、有界、不是通用 HTTP 后门。**
    *
    * 没接就是没有——`fetch-page` 报明确不可用，而不是静默返回空。
@@ -170,6 +479,95 @@ export function createSystemToolRunner(input: {
    * 返回的是引用，不是字节：磁盘路径和整份 base64 都不该出现在模型
    * 看得到的地方——路径泄露本机布局，base64 会把一张图撑满上下文。
    */
+  /**
+   * 网页搜索。**和 `runtime.webSearch` 走同一家 adapter**——这一项只是
+   * 那个按钮，能力本身在 `source/` 那一册里。
+   *
+   * 没设默认配置就是这一项不可用：工具仍在闭集里，调用时照实报。
+   */
+  readonly webSearch?: (input: {
+    readonly query: string;
+    readonly limit?: number;
+    readonly includeDomains?: readonly string[];
+    readonly excludeDomains?: readonly string[];
+    readonly freshness?: "day" | "week" | "month" | "year";
+  }) => Promise<{
+    readonly hits: readonly {
+      readonly title: string;
+      readonly url: string;
+      readonly snippet: string | undefined;
+      readonly publishedAt: string | undefined;
+    }[];
+    readonly answer: string | undefined;
+  }>;
+  /**
+   * 说话和听写。**和 `runtime.speech` 走同一份 adapter。**
+   *
+   * 两样分开接：只接了听写的构建，`speak` 仍是明确不可用，而不是跟着
+   * 听写一起被当成接好了。
+   */
+  readonly speak?: (input: {
+    readonly text: string;
+    readonly voice?: string;
+    readonly format?: "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm";
+    readonly speed?: number;
+  }) => Promise<{
+    readonly audio: { readonly id: string };
+    readonly byteLength: number;
+    readonly mediaType: string | undefined;
+  }>;
+  readonly transcribe?: (input: {
+    readonly audio: ExactRef<"resource">;
+    readonly language?: string;
+    readonly hint?: string;
+  }) => Promise<{
+    readonly text: string;
+    readonly ref: { readonly id: string };
+    readonly language: string | undefined;
+    readonly durationSeconds: number | undefined;
+  }>;
+  /**
+   * 取几份**这一轮被延后了的**工具规格。
+   *
+   * 没接就是这台 Runtime 一个都没延后——那一项照实报不可用，而不是从
+   * 闭集里消失。
+   */
+  readonly findTools?: (query: string) => readonly {
+    readonly name: string;
+    readonly description: string;
+    readonly parameters: Readonly<Record<string, unknown>>;
+  }[];
+  /**
+   * MCP 那一侧的资料和提示模板。**和工具分开**：工具早就进了目录，
+   * 这两样一直只有 App 入口。
+   *
+   * 没接就是这台 Runtime 上没有 MCP——那两项报明确不可用，而不是从
+   * 闭集里消失。
+   */
+  readonly mcpResources?: (connection?: string) => readonly {
+    readonly connection: string;
+    readonly resources: readonly string[];
+    readonly prompts: readonly string[];
+  }[];
+  readonly readMcpResource?: (input: {
+    readonly connection: string;
+    readonly uri: string;
+  }) => Promise<{
+    readonly text?: string;
+    readonly ref?: string;
+    readonly mimeType: string | undefined;
+    readonly dropped: number;
+  }>;
+  /**
+   * 这一轮还剩多少地方。
+   *
+   * 没接就是这一次不是在一条 Run 里跑——那时没有「这一轮」可言。
+   */
+  readonly contextRemaining?: () => {
+    readonly used: number;
+    readonly window: number;
+    readonly basis: string;
+  };
   readonly readImage?: (path: string) => Promise<{
     readonly ref: string;
     readonly mediaType: string;
@@ -177,6 +575,15 @@ export function createSystemToolRunner(input: {
   }>;
 
 }): ToolRunner {
+  /**
+   * 这一条执行器起过的那些命令，各是哪一种。
+   *
+   * **两种句柄读法不一样**（后台按 commandId，交互按 sessionId），而模型
+   * 手上只有一个字符串。不记的话只能猜一个先试——猜错那一次的错误说的
+   * 是「没有这个 id」，而真正的原因是问错了地方。
+   */
+  const started = new Map<string, "background" | "interactive">();
+
   // 忽略规则跟着这一次的装配走——**读也要拦**，不只是列表过滤。
   const reader = input.workspace.reader(input.rootRef, input.ignore);
 
@@ -187,7 +594,46 @@ export function createSystemToolRunner(input: {
     return value;
   };
 
-  return async ({ registration, args }): Promise<string> => {
+  /**
+   * 点名的那个角色。**格式的主人是 character 模块**，这里只负责说
+   * 「模型这次给的这串字不合格」。
+   */
+  const exactCharacter = (value: string): ExactRef<"character"> => {
+    const ref = parseCharacterRef(value);
+    if (ref === undefined) {
+      throw createPrologueError(
+        "TOOL_ARGUMENTS_INVALID",
+        'A character must be named exactly, as "id@version"; there is no "latest by name".',
+      );
+    }
+    return ref;
+  };
+
+  /**
+   * 模型给的那个 id。**只负责说「这串字不合格」**，不负责它指的东西
+   * 还在不在——那是各自主人的事。
+   */
+  const exactRef = <K extends string>(kind: K, value: string): ExactRef<K> => {
+    try {
+      return mintRef(kind, value);
+    } catch {
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${value}" is not a well-formed ${kind} id.`);
+    }
+  };
+
+  /** 当前这份执行器里，前台命令按调用次序给出的身份。 */
+  let commandInvocations = 0;
+
+  const run: ToolRunner = async ({
+    registration,
+    args,
+    gate,
+    abort,
+    origin,
+    waitForInput,
+    onQuestion,
+    signal,
+  }): Promise<string> => {
     switch (registration.name) {
       case "list": {
         const listed = await reader.list({ path: typeof args.path === "string" ? args.path : "." });
@@ -218,12 +664,17 @@ export function createSystemToolRunner(input: {
       }
 
       case "write": {
-        // 走工作区的补丁路径——**不绕过副作用链**，基础内容照样复核。
+        /*
+         * 走工作区的补丁路径——**不绕过副作用链**，基础内容照样复核。
+         *
+         * 门在工作区那边：它送进链的是**这条路径**，而不是「叫 write
+         * 的工具」。工具那一层递下来的加严和「怎么等人」跟着 `gate` 走。
+         */
         const plan = await input.mutator.preparePatch({
           path: text(args.path, "path"),
-          nextText: text(args.text, "text"),
+          nextText: typeof args.text === "string" ? args.text : text(args.text, "text"),
         });
-        const receipt = await input.mutator.applyPatch(plan, await input.now());
+        const receipt = await input.mutator.applyPatch(plan, await input.now(), gate);
         // 记的是**真实回执**：收口时对着它核，而不是按模型说的话标完成。
         input.evidence?.noteChange(receipt);
         return `wrote ${receipt.path} (${receipt.byteLength} bytes, checkpoint ${receipt.checkpointId})`;
@@ -237,9 +688,12 @@ export function createSystemToolRunner(input: {
         }
         const plan = await input.mutator.preparePatch({
           path,
-          nextText: current.replace(find, text(args.replace, "replace")),
+          nextText: current.replace(
+            find,
+            typeof args.replace === "string" ? args.replace : text(args.replace, "replace"),
+          ),
         });
-        const receipt = await input.mutator.applyPatch(plan, await input.now());
+        const receipt = await input.mutator.applyPatch(plan, await input.now(), gate);
         input.evidence?.noteChange(receipt);
         return `edited ${receipt.path} (checkpoint ${receipt.checkpointId})`;
       }
@@ -261,25 +715,186 @@ export function createSystemToolRunner(input: {
               `${input.limits.diagnosticCommands?.join(", ")}.`,
           );
         }
-        const plan = input.mutator.prepareCommand({ executable, argv });
-        const receipt = await input.mutator.runCommand(plan, await input.now());
-        // 退出码是执行事实。**不在这里下「测试通过」的结论。**
-        input.evidence?.noteCheck({ executable, argv, receipt });
+        commandInvocations += 1;
+        const plan = input.mutator.prepareCommand({
+          executable,
+          argv,
+          operationKey: `run-command:${commandInvocations}`,
+        });
+        let running: ReturnType<WorkspaceMutator["runCommand"]> | undefined;
+        let opened!: () => void;
+        const ready = new Promise<void>((resolve) => {
+          opened = resolve;
+        });
+        let recorded = false;
+        const record = (receipt: Awaited<ReturnType<WorkspaceMutator["runCommand"]>>): void => {
+          if (recorded) {
+            return;
+          }
+          recorded = true;
+          // 退出码是执行事实。**不在这里下「测试通过」的结论。**
+          input.evidence?.noteCheck({
+            executable,
+            argv,
+            receipt,
+            commandId: receipt.commandId,
+            effectRef: receipt.effectRef,
+          });
+        };
+        const stop = abort?.subscribe(async () => {
+          try {
+            await input.mutator.cancelCommand(plan.commandId, "timed-out");
+          } catch {
+            // 取消没送成，仍要等到这次执行有个真实结局。
+          }
+          await ready;
+          try {
+            if (running !== undefined) {
+              record(await running);
+            }
+          } catch {
+            // 未派出或失败：不编一条假回执。
+          }
+        });
+        try {
+          running = input.mutator.runCommand(plan, await input.now(), gate);
+          opened();
+          const receipt = await running;
+          record(receipt);
+          const outcome =
+            receipt.stopReason ??
+            (receipt.cancelled ? "cancelled" : receipt.timedOut ? "timed-out" : String(receipt.exitCode));
+          return [
+            `exit ${outcome}`,
+            receipt.stdout && `stdout:\n${receipt.stdout}`,
+            receipt.stderr && `stderr:\n${receipt.stderr}`,
+          ]
+            .filter(Boolean)
+            .join("\n");
+        } finally {
+          opened();
+          stop?.();
+        }
+      }
+      case "start-command": {
+        const executable = text(args["executable"], "executable");
+        const argv = Array.isArray(args["argv"]) ? args["argv"].map(String) : [];
+        // 诊断模式的名单一样管它——**不管等不等它做完，跑的都是同一条命令**。
+        if (
+          input.limits !== undefined &&
+          !isCommandAllowed(input.limits, [executable, ...argv].join(" "))
+        ) {
+          throw createPrologueError(
+            "AGENT_MODE_UNAVAILABLE",
+            `The "${input.limits.mode}" mode only runs named diagnostics: ` +
+              `${input.limits.diagnosticCommands?.join(", ") ?? ""}.`,
+          );
+        }
+        commandInvocations += 1;
+        const plan = input.mutator.prepareCommand({
+          executable,
+          argv,
+          operationKey: `start-command:${String(commandInvocations)}`,
+        });
+        const interactive = args["interactive"] === true;
+        const now = await input.now();
+        if (interactive) {
+          const opened = await input.mutator.openInteractive(plan, now);
+          started.set(opened.sessionId, "interactive");
+          return `started interactive session ${opened.sessionId}; send input with command-input, read with command-output`;
+        }
+        const running = await input.mutator.startBackground(plan, now);
+        started.set(running.commandId, "background");
+        return `started ${running.commandId} in the background; read it with command-output`;
+      }
+      case "command-output": {
+        const handle = text(args["handle"], "handle");
+        const kind = startedKind(started, handle);
+        const cursor = typeof args["cursor"] === "number" ? args["cursor"] : undefined;
+        const out =
+          kind === "interactive"
+            ? await input.mutator.readInteractive(handle, cursor)
+            : await input.mutator.backgroundOutput(handle, cursor);
         return [
-          `exit ${receipt.timedOut ? "timed-out" : String(receipt.exitCode)}`,
-          receipt.stdout && `stdout:\n${receipt.stdout}`,
-          receipt.stderr && `stderr:\n${receipt.stderr}`,
-        ]
-          .filter(Boolean)
-          .join("\n");
+          // 游标先给：模型下一次要用它，而它在长输出末尾就找不着了。
+          `cursor ${String(out.cursor)}`,
+          out.done
+            ? `finished with exit ${out.exitCode === undefined ? "unknown" : String(out.exitCode)}`
+            : "still running",
+          // 截过就**明说**。不说的话模型会把半份当整份读。
+          ...(out.truncated ? ["[truncated: there was more than this read could carry]"] : []),
+          ...(out.stdout.length > 0 ? [`stdout:\n${out.stdout}`] : []),
+          ...(out.stderr.length > 0 ? [`stderr:\n${out.stderr}`] : []),
+        ].join("\n");
+      }
+      case "command-input": {
+        const handle = text(args["handle"], "handle");
+        if (startedKind(started, handle) !== "interactive") {
+          /*
+           * 往一条后台命令里写 stdin 写不进去。**当场说清楚**，不是转成
+           * 一次静默的空操作——后者会让模型一直等一个永远不会来的回答。
+           */
+          throw createPrologueError(
+            "TOOL_ARGUMENTS_INVALID",
+            `${handle} was not started with interactive: true, so nothing can be sent to it.`,
+          );
+        }
+        await input.mutator.writeInteractive(
+          { sessionId: handle, text: text(args["text"], "text") },
+          await input.now(),
+        );
+        return `sent; read the reply with command-output on ${handle}`;
+      }
+      case "command-stop": {
+        const handle = text(args["handle"], "handle");
+        const kind = startedKind(started, handle);
+        /*
+         * 两种各用各的那一下。
+         *
+         * **进程两种都杀得掉**（交互会话也在那张「还在跑」的表里），所以
+         * 用例看不出差别——这一条是有意留着的没测到的分叉。差的是
+         * `closeInteractive` 还会把那条 stdin 一起从表里摘掉；用
+         * `cancelCommand` 的话进程没了而那一条留在表上，一台长命的
+         * Runtime 上会越积越多。
+         */
+        if (kind === "interactive") {
+          await input.mutator.closeInteractive(handle);
+        } else {
+          await input.mutator.cancelCommand(handle, "cancelled");
+        }
+        // 已经停了的再停一次**不是错误**。
+        started.delete(handle);
+        return `stopped ${handle}`;
       }
       case "ask-user": {
         // 问人走同一个等待实体，不给 Agent 另开一条「问」的路。
-        const pending = input.pendings.open(
-          { kind: "text", why: text(args.why, "why"), ttlMs: 10 * 60 * 1000 },
-          await input.now(),
+        const questions = parseAskUserQuestions(args.questions);
+        const source = origin ?? gate?.origin;
+        const now = await input.now();
+        const pending = await input.pendings.open(
+          {
+            kind: questions === undefined ? "text" : "questionnaire",
+            why: text(args.why, "why"),
+            ttlMs: input.inputWaitTtlMs ?? 10 * 60 * 1000,
+            ...(questions === undefined ? {} : { questions }),
+            ...(source === undefined ? {} : { origin: source }),
+          },
+          now,
         );
-        return `waiting on ${pending.ref.id}: ${pending.why}`;
+        onQuestion?.({
+          pendingRef: pending.ref,
+          kind: pending.kind,
+          why: pending.why,
+          ...(pending.origin === undefined ? {} : { origin: pending.origin }),
+        });
+        const waitSignal = mergeAbort(abort, signal);
+        try {
+          const waiting = input.pendings.whenSettled(pending.ref, now, waitSignal.signal);
+          const settled = waitForInput === undefined ? await waiting : await waitForInput(waiting);
+          return formatAskUserAnswer(settled);
+        } finally {
+          waitSignal.dispose();
+        }
       }
       case "read-image": {
         if (input.readImage === undefined) {
@@ -366,13 +981,14 @@ export function createSystemToolRunner(input: {
          * 「离开计划」的路。人点头之后每一笔写入仍要单独过门；把这一
          * 次点头当成对所有后续写入的批准，是这一册明确不学的那条。
          */
-        const pending = input.pendings.open(
+        const pending = await input.pendings.open(
           {
             kind: "confirmation",
             why:
               "Leave plan mode? Leaving plan is not approval for any specific write — " +
               "each write still goes through the gate on its own.",
             ttlMs: 10 * 60 * 1000,
+            ...(gate?.origin === undefined ? {} : { origin: gate.origin }),
           },
           await input.now(),
         );
@@ -397,19 +1013,45 @@ export function createSystemToolRunner(input: {
           instruction: text(args.instruction, "instruction"),
           tools: (args.tools as unknown[]).map((name) => String(name)),
           background: args.background === true,
+          /*
+           * 点名的角色在这儿从字符串变成引用。**模型给的字符串只在
+           * 这一层校验一次**，往里就只有已验证的引用。
+           *
+           * 要精确到版本：没有「按名字取最新」——那会让同一句派出在
+           * 档案改版之后悄悄换一份人格。
+           */
+          ...(args.character === undefined
+            ? {}
+            : { characterRef: exactCharacter(text(args.character, "character")) }),
           ...(typeof args.maxToolCalls === "number" ? { maxToolCalls: args.maxToolCalls } : {}),
           ...(typeof args.maxTurns === "number" ? { maxTurns: args.maxTurns } : {}),
+          ...(typeof args.workspace === "string" ? { workspace: args.workspace } : {}),
         });
+        /*
+         * 说得出这活是谁干的。**派了三个角色出去就得分得清**——只说
+         * 「一个子 Agent 完成了」的话，父亲手上三份摘要长得一样。
+         */
+        const who =
+          dispatched.handle.character === undefined
+            ? "subagent"
+            : `subagent ${dispatched.handle.character.id}`;
+        const workspaceId = dispatched.handle.workspace?.id;
+        const where = workspaceId === undefined ? "" : ` workspace ${workspaceId}`;
         if (dispatched.report === undefined) {
           /*
            * 丢到后台了。**回的是把手，不是结果**——把一个还没发生的
            * 结果说成「已完成」，父亲会照着它往下干。
            */
-          return `subagent ${dispatched.handle.ref.id} is running; await-subagents will collect it`;
+          return `${who} ${dispatched.handle.ref.id}${where} is running; await-subagents will collect it`;
         }
         // 回给模型的**只有摘要和引用**。子对话原文不灌进父亲消息。
+        const reportCode = dispatched.report.error?.code;
+        const reportState =
+          reportCode === undefined
+            ? dispatched.report.state
+            : `${dispatched.report.state} ${reportCode}`;
         return [
-          `subagent ${dispatched.report.state}: ${dispatched.report.summary}`,
+          `${who} ${reportState}${where}: ${dispatched.report.summary}`,
           ...dispatched.report.refs.map((ref) => `resource ${ref.id}`),
         ].join("\n");
       }
@@ -434,9 +1076,11 @@ export function createSystemToolRunner(input: {
          * 干完。
          */
         return [
-          ...outcome.settled.map(
-            (one) => `subagent ${one.handle.ref.id} ${one.report.state}: ${one.report.summary}`,
-          ),
+          ...outcome.settled.map((one) => {
+            const code = one.report.error?.code;
+            const state = code === undefined ? one.report.state : `${one.report.state} ${code}`;
+            return `subagent ${one.handle.ref.id} ${state}: ${one.report.summary}`;
+          }),
           ...outcome.pending.map((one) => `subagent ${one.ref.id} is still running`),
           outcome.timedOut ? "the wait timed out; the ones above are still running" : "",
         ]
@@ -611,6 +1255,141 @@ export function createSystemToolRunner(input: {
         }
       }
 
+      case "board-plan":
+      case "board-read":
+      case "board-revise":
+      case "board-report": {
+        const board = input.board;
+        if (board === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            `The "${registration.name}" tool has no executor wired on this Runtime.`,
+          );
+        }
+        /** 板的版本。**改图要带它**——不带就是后写赢。 */
+        const version = (): number => {
+          if (typeof args.version !== "number" || !Number.isInteger(args.version)) {
+            throw createPrologueError(
+              "TOOL_ARGUMENTS_INVALID",
+              '"version" is required: pass the board version you last read.',
+            );
+          }
+          return args.version;
+        };
+        const ids = (value: unknown): readonly string[] =>
+          Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
+        switch (registration.name) {
+          case "board-plan": {
+            const nodes = Array.isArray(args.nodes) ? args.nodes : [];
+            if (nodes.length < 1) {
+              throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"nodes" needs at least one step.');
+            }
+            const held = await board.plan({
+              nodes: nodes.map((one): NodeProposal => {
+                const node = (one ?? {}) as Record<string, unknown>;
+                return {
+                  id: text(node.id, "nodes[].id"),
+                  title: text(node.title, "nodes[].title"),
+                  dependsOn: ids(node.dependsOn),
+                  onFailure: failurePolicy(node.onFailure),
+                  ...(typeof node.parent === "string" ? { parent: node.parent } : {}),
+                  ...(typeof node.assignee === "string"
+                    ? { assignee: exactCharacter(node.assignee) }
+                    : {}),
+                };
+              }),
+              idempotencyKey:
+                typeof args.idempotencyKey === "string" ? args.idempotencyKey : undefined,
+            });
+            /*
+             * 回的是引用和版本，**不是整张图**：接着要改图的话得带版本，
+             * 而节点正文它自己刚写的，再念一遍只是占地方。
+             */
+            return [
+              `board ${held.ref.id} at version ${String(held.version)}`,
+              `nodes ready to start: ${
+                held.nodes
+                  .filter((node) => node.state === "ready")
+                  .map((node) => node.id)
+                  .join(", ") || "(none)"
+              }`,
+            ].join("\n");
+          }
+          case "board-read": {
+            const asked = typeof args.node === "string" ? args.node : undefined;
+            const held = await board.read({
+              board: text(args.board, "board"),
+              node: asked,
+              state: typeof args.state === "string" ? nodeState(args.state, false) : undefined,
+              limit: typeof args.limit === "number" ? args.limit : undefined,
+              cursor: typeof args.cursor === "string" ? args.cursor : undefined,
+            });
+            const head = `board at version ${String(held.version)}${held.terminal ? " (terminal)" : ""}`;
+            if (held.nodes.length < 1) {
+              return [head, "(no steps match)"].join("\n");
+            }
+            const lines = held.nodes.map((node) => describeNode(node, asked !== undefined));
+            return [
+              head,
+              ...lines,
+              ...(held.cursor === undefined ? [] : [`more: pass cursor ${held.cursor}`]),
+            ].join("\n");
+          }
+          case "board-revise": {
+            const at = { board: text(args.board, "board"), version: version() };
+            const nodeId = text(args.node, "node");
+            const change = args.change;
+            const held =
+              change === "add"
+                ? await board.addNode({
+                    ...at,
+                    node: {
+                      id: nodeId,
+                      title: text(args.title, "title"),
+                      dependsOn: ids(args.dependsOn),
+                      onFailure: failurePolicy(args.onFailure),
+                      ...(typeof args.parent === "string" ? { parent: args.parent } : {}),
+                      ...(typeof args.assignee === "string"
+                        ? { assignee: exactCharacter(args.assignee) }
+                        : {}),
+                    },
+                  })
+                : change === "depends-on"
+                  ? await board.rewire({ ...at, node: nodeId, dependsOn: ids(args.dependsOn) })
+                  : change === "assignee"
+                    ? await board.reassign({
+                        ...at,
+                        node: nodeId,
+                        // **不给就是退回「还没定」**，那是这一档明写的用法。
+                        assignee:
+                          typeof args.assignee === "string"
+                            ? exactCharacter(args.assignee)
+                            : undefined,
+                      })
+                    : (() => {
+                        throw createPrologueError(
+                          "TOOL_ARGUMENTS_INVALID",
+                          '"change" must be "add", "depends-on" or "assignee".',
+                        );
+                      })();
+            return `board at version ${String(held.version)}`;
+          }
+          default: {
+            const held = await board.report({
+              board: text(args.board, "board"),
+              version: version(),
+              node: text(args.node, "node"),
+              note: text(args.note, "note"),
+              state: typeof args.state === "string" ? nodeState(args.state, true) : undefined,
+            });
+            const node = held.nodes.find((one) => one.id === args.node);
+            return `board at version ${String(held.version)}; ${String(args.node)} is ${
+              node?.state ?? "gone"
+            }`;
+          }
+        }
+      }
+
       case "bounded-script":
         /*
          * **整个 SDK 都还没做这一项**，不是这台 Runtime 没接——两句话
@@ -628,6 +1407,356 @@ export function createSystemToolRunner(input: {
             "interpreter allowlist and a place for the script body, and neither is specified. " +
             "Running it as a shell string would be arbitrary eval, which this tool explicitly is not.",
         );
+      case "generate-image": {
+        if (input.generateImage === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "generate-image" tool has no image adapter wired on this Runtime.',
+          );
+        }
+        const sized = (key: "size" | "aspectRatio"): string | undefined => {
+          const raw = args[key];
+          if (raw === undefined) {
+            return undefined;
+          }
+          if (typeof raw !== "string") {
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${key}" must be a string.`);
+          }
+          const shape = key === "size" ? /^\d+x\d+$/ : /^\d+:\d+$/;
+          if (!shape.test(raw)) {
+            /*
+             * 形状不对**当场失败**，不原样递下去：对方多半会忽略它然后
+             * 照默认出图，而调用方以为自己指定了尺寸。
+             */
+            throw createPrologueError(
+              "TOOL_ARGUMENTS_INVALID",
+              `"${key}" must look like ${key === "size" ? "1024x1024" : "16:9"}; got "${raw}".`,
+            );
+          }
+          return raw;
+        };
+        const refs = (value: unknown, field: string): readonly ExactRef<"resource">[] =>
+          (Array.isArray(value) ? value : []).map((one) => {
+            if (typeof one !== "string") {
+              throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${field}" holds resource ids.`);
+            }
+            return exactRef("resource", one);
+          });
+        const made = await input.generateImage({
+          ...(typeof args.prompt === "string" ? { prompt: args.prompt } : {}),
+          ...(typeof args.n === "number" ? { n: args.n } : {}),
+          ...((): { size?: `${number}x${number}` } => {
+            const value = sized("size");
+            return value === undefined ? {} : { size: value as `${number}x${number}` };
+          })(),
+          ...((): { aspectRatio?: `${number}:${number}` } => {
+            const value = sized("aspectRatio");
+            return value === undefined ? {} : { aspectRatio: value as `${number}:${number}` };
+          })(),
+          ...(args.from === undefined ? {} : { from: refs(args.from, "from") }),
+          ...(typeof args.mask === "string"
+            ? { mask: exactRef("resource", args.mask) }
+            : {}),
+        });
+        /*
+         * **回引用，不回字节。** 一张图几百 KB，塞进这一轮的消息就等于
+         * 把上下文烧掉——而模型对那串 base64 也做不了任何事。
+         */
+        return [
+          `${String(made.images.length)} image(s) made.`,
+          ...made.images.map((one, at) => `image ${String(at + 1)}: resource ${one.id}`),
+          ...(made.revisedPrompt === undefined
+            ? []
+            : [`the provider rewrote the prompt as: ${made.revisedPrompt}`]),
+        ].join("\n");
+      }
+      case "list-mcp-resources": {
+        if (input.mcpResources === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "list-mcp-resources" tool has no MCP registry wired on this Runtime.',
+          );
+        }
+        const which = typeof args["connection"] === "string" ? args["connection"] : undefined;
+        const listed = input.mcpResources(which);
+        if (listed.length === 0) {
+          /*
+           * **一台都没接就照实说空的。** 那不是「这台 Runtime 不会读
+           * MCP 资料」——连接由 App 接，SDK 自己不带任何一个。
+           */
+          return which === undefined
+            ? "No MCP server is connected to this runtime."
+            : `No MCP connection named "${which}" is on this runtime.`;
+        }
+        return listed
+          .map((one) =>
+            [
+              `${one.connection}:`,
+              ...(one.resources.length === 0
+                ? ["  (no documents)"]
+                : one.resources.map((uri) => `  document ${uri}`)),
+              ...(one.prompts.length === 0
+                ? []
+                : one.prompts.map((name) => `  prompt template ${name}`)),
+            ].join("\n"),
+          )
+          .join("\n");
+      }
+      case "read-mcp-resource": {
+        if (input.readMcpResource === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "read-mcp-resource" tool has no MCP registry wired on this Runtime.',
+          );
+        }
+        const held = await input.readMcpResource({
+          connection: text(args["connection"], "connection"),
+          uri: text(args["uri"], "uri"),
+        });
+        /*
+         * 长的那种**回引用不回正文**，短的直接给。两个都给的话，「大正文
+         * 不进事件账」这句就只是一句愿望。
+         *
+         * 掉了多少**说出来**：不说的话模型会把半份当整份读。
+         */
+        const tail = held.dropped > 0 ? `\n[${String(held.dropped)} characters were dropped]` : "";
+        if (held.ref !== undefined) {
+          return `resource ${held.ref} (${held.mimeType ?? "unknown type"})${tail}`;
+        }
+        return `${held.text ?? ""}${tail}`;
+      }
+      case "context-remaining": {
+        if (input.contextRemaining === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "context-remaining" tool only means something inside a run; this one has no packed context.',
+          );
+        }
+        const room = input.contextRemaining();
+        const left = room.window - room.used;
+        return [
+          `${String(left)} of ${String(room.window)} tokens left (${String(room.used)} used).`,
+          /*
+           * **说清这是估的。** 真正的计数在对方那边，而两边的分词器不
+           * 一样；把它当成精确数用来卡边界，会在最紧的那一次差出几百。
+           */
+          `Counted as "${room.basis}" — an estimate from this side, not the provider's own count.`,
+        ].join("\n");
+      }
+      case "find-tools": {
+        if (input.findTools === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'Nothing is deferred on this Runtime, so "find-tools" has nothing to look up; ' +
+              "every tool already carries its parameters.",
+          );
+        }
+        const query = typeof args["query"] === "string" ? args["query"] : "";
+        const found = input.findTools(query);
+        if (found.length === 0) {
+          /*
+           * **一条也没命中就说一条也没命中。** 回一段空的话，模型看到的
+           * 和「这个工具坏了」是同一个样子，而它多半会换个词再搜一遍。
+           *
+           * 空查询走不到这儿：一条都没延后的时候这一项**根本不在这一轮
+           * 的名单上**（装配根摘掉了它），而只要有一条延后，空查询就至少
+           * 命中那一条。
+           */
+          return `No deferred tool matches every word in "${query}".`;
+        }
+        /*
+         * **整份 schema 原样回。** 这一项存在的全部理由就是把那份形状
+         * 交出去——截断它等于让模型拿着半份形状去调。
+         */
+        return found
+          .map((one) =>
+            [
+              `${one.name}: ${one.description}`,
+              `parameters: ${JSON.stringify(one.parameters)}`,
+            ].join("\n"),
+          )
+          .join("\n\n");
+      }
+      case "web-search": {
+        if (input.webSearch === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "web-search" tool has no search adapter wired on this Runtime.',
+          );
+        }
+        const domains = (value: unknown, field: string): readonly string[] | undefined => {
+          if (value === undefined) {
+            return undefined;
+          }
+          if (!Array.isArray(value) || value.some((one) => typeof one !== "string")) {
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${field}" holds domain names.`);
+          }
+          return value as readonly string[];
+        };
+        const freshness = args["freshness"];
+        if (
+          freshness !== undefined &&
+          !["day", "week", "month", "year"].includes(freshness as string)
+        ) {
+          /*
+           * 闭集外的时间窗**当场失败**，不原样递下去：对方多半会忽略它
+           * 然后照默认搜，而调用方以为自己限了时间窗——那是一次静默走样。
+           */
+          throw createPrologueError(
+            "TOOL_ARGUMENTS_INVALID",
+            '"freshness" is one of day, week, month or year.',
+          );
+        }
+        const found = await input.webSearch({
+          query: text(args["query"], "query"),
+          ...(typeof args["limit"] === "number" ? { limit: args["limit"] } : {}),
+          ...((): { includeDomains?: readonly string[] } => {
+            const held = domains(args["includeDomains"], "includeDomains");
+            return held === undefined ? {} : { includeDomains: held };
+          })(),
+          ...((): { excludeDomains?: readonly string[] } => {
+            const held = domains(args["excludeDomains"], "excludeDomains");
+            return held === undefined ? {} : { excludeDomains: held };
+          })(),
+          ...(freshness === undefined
+            ? {}
+            : { freshness: freshness as "day" | "week" | "month" | "year" }),
+        });
+        if (found.hits.length === 0 && found.answer === undefined) {
+          /*
+           * **一条也没有就说一条也没有。** 回一个空串的话，模型看到的
+           * 和「工具坏了」是同一个样子，而它多半会换个词再搜一遍。
+           */
+          return `No results for "${text(args["query"], "query")}".`;
+        }
+        return [
+          /*
+           * 对方那句直接回答**标出来是它写的**。
+           *
+           * 不标的话模型会把一句生成的话当成检索到的事实往下推——而它
+           * 和下面那几条摘要在文本里长得一模一样。
+           */
+          ...(found.answer === undefined
+            ? []
+            : [`The search service wrote this answer itself: ${found.answer}`, ""]),
+          ...found.hits.map((one, at) =>
+            [
+              `${String(at + 1)}. ${one.title}`,
+              `   ${one.url}`,
+              ...(one.publishedAt === undefined ? [] : [`   published ${one.publishedAt}`]),
+              /*
+               * 摘要**说清是对方写的**：它没经过这台机器上任何一道读取
+               * 的门，也没有对应的字节在库里。当成正文用之前该先真的去
+               * 抓那一页。
+               */
+              ...(one.snippet === undefined ? [] : [`   summary from the search service: ${one.snippet}`]),
+            ].join("\n"),
+          ),
+        ].join("\n");
+      }
+      case "speak": {
+        if (input.speak === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "speak" tool has no speech adapter wired on this Runtime.',
+          );
+        }
+        const made = await input.speak({
+          text: text(args["text"], "text"),
+          ...(typeof args["voice"] === "string" ? { voice: args["voice"] } : {}),
+          ...(typeof args["format"] === "string"
+            ? { format: args["format"] as "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm" }
+            : {}),
+          ...(typeof args["speed"] === "number" ? { speed: args["speed"] } : {}),
+        });
+        /*
+         * **回引用，不回字节。** 一段音频几百 KB，塞进这一轮的消息就等于
+         * 把上下文烧掉——而模型对那串 base64 也做不了任何事。
+         */
+        return `audio ${made.audio.id} (${made.mediaType ?? "unknown type"}, ${String(made.byteLength)} bytes)`;
+      }
+      case "transcribe": {
+        if (input.transcribe === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "transcribe" tool has no transcription adapter wired on this Runtime.',
+          );
+        }
+        const heard = await input.transcribe({
+          audio: exactRef("resource", text(args["audio"], "audio")),
+          ...(typeof args["language"] === "string" ? { language: args["language"] } : {}),
+          ...(typeof args["hint"] === "string" ? { hint: args["hint"] } : {}),
+        });
+        /*
+         * 文本直接回：它本来就是要读的东西，而观察那道上限会替它把长的
+         * 截住并落成引用。分段和时间不回——模型要它们的场合极少，而它们
+         * 能把一段五分钟的录音撑成几千行。
+         */
+        return heard.text;
+      }
+      case "surface-list":
+      case "surface-observe":
+      case "surface-act": {
+        const surfaces = input.surfaces;
+        if (surfaces === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            `The "${registration.name}" tool has no executor wired on this Runtime.`,
+          );
+        }
+        if (registration.name === "surface-list") {
+          /*
+           * **一台都没挂就照实说空的。**
+           *
+           * 那不是「这台 Runtime 不会看屏幕」——驱动由 App 或插件挂，
+           * SDK 自己不带任何一个。所以这里不编一个不存在的目标出来，
+           * 也不把空清单说成一次失败。
+           */
+          const open = surfaces.control.list();
+          return open.length === 0
+            ? "No browser page or desktop window is attached to this runtime."
+            : open
+                .map((one) => `${one.ref.id} — ${one.kind}, ${one.open ? "open" : "closed"}`)
+                .join("\n");
+        }
+        if (registration.name === "surface-observe") {
+          const seen = await surfaces.control.observe({
+            targetRef: exactRef("ui-target", text(args.target, "target")),
+            kind: observationKind(args.kind),
+            nowMs: (await input.now()).wallTimeMs,
+          });
+          /*
+           * **正文只回引用。** 整棵 DOM 不进这一轮的消息；它进模型那条
+           * 路时才有出处和信任级。时效也报出来——模型得知道这一眼还能
+           * 用多久，不然它只会在过期之后再试一次。
+           */
+          return [
+            `observation ${seen.ref.id} (${seen.kind})`,
+            `body: resource ${seen.body.id}`,
+            `fresh until ${String(seen.expiresAtMs)}ms; observe again after that`,
+          ].join("\n");
+        }
+        const nowMs = (await input.now()).wallTimeMs;
+        const proposal = await surfaces.control.prepare({
+          observationRef: exactRef("observation", text(args.observation, "observation")),
+          action: await surfaceAction(args, surfaces.stageText),
+          now: await input.now(),
+          nowMs,
+        });
+        const receipt = await surfaces.control.perform({
+          effectRef: proposal.effect.ref,
+          nowMs,
+          ...(abort === undefined ? {} : { cancelled: () => abort.requested() }),
+        });
+        /*
+         * **动作次数照实报。** 过期、被拒、取消、关掉之后都是零，而
+         * 「零次」和「失败」是模型要分开对待的两件事。
+         */
+        return [
+          `${receipt.state}; ${String(receipt.actions)} action(s) performed`,
+          ...(receipt.why === undefined ? [] : [receipt.why]),
+        ].join("\n");
+      }
       default: {
         /*
          * MCP 带进来的那些。
@@ -656,6 +1785,8 @@ export function createSystemToolRunner(input: {
             connection: rest.slice(0, at),
             tool: rest.slice(at + 1),
             args,
+            version: registration.version,
+            ...(abort === undefined ? {} : { abort }),
           });
         }
         // 闭集里但这台 Runtime 没接的：明确不可用，不假装成功。
@@ -665,5 +1796,125 @@ export function createSystemToolRunner(input: {
         );
       }
     }
+  };
+
+  /*
+   * **写文件、改文件、跑命令这三样交给工作区**，所以门也在那儿：它送
+   * 进链的是路径和 `executable + argv`，而那才是硬拒绝名单和路径规则
+   * 比得上的形状。别的名字仍由经纪人按工具名过门。
+   */
+  return Object.assign(run, { ownedTools: OWNER_GATED_TOOLS, asksUser: true as const });
+}
+
+/**
+ * 这个句柄是哪一种。**认不出就明确失败。**
+ *
+ * 不猜一个先试：猜错那一次的错误说的是「没有这个 id」，而真正的原因是
+ * 问错了地方——两句话指向两种完全不同的修法。
+ */
+function startedKind(
+  started: ReadonlyMap<string, "background" | "interactive">,
+  handle: string,
+): "background" | "interactive" {
+  const kind = started.get(handle);
+  if (kind === undefined) {
+    throw createPrologueError(
+      "TOOL_ARGUMENTS_INVALID",
+      `"${handle}" was not started by this run; start-command hands out the handles.`,
+    );
+  }
+  return kind;
+}
+
+function parseAskUserQuestions(raw: unknown): readonly PendingQuestion[] | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(raw) || raw.length < 1) {
+    throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"questions" must be a nonempty list.');
+  }
+  return raw.map((one, index) => {
+    if (typeof one !== "object" || one === null || Array.isArray(one)) {
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Each question must be an object.");
+    }
+    const row = one as Record<string, unknown>;
+    if (typeof row.prompt !== "string" || row.prompt.length < 1) {
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Each question needs a "prompt".');
+    }
+    if (!Array.isArray(row.options) || row.options.length < 1) {
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Each question needs "options".');
+    }
+    const options = row.options.map((opt, optIndex) => {
+      if (typeof opt === "string") {
+        if (opt.length < 1) {
+          throw createPrologueError("TOOL_ARGUMENTS_INVALID", "An option label may not be empty.");
+        }
+        return { index: optIndex, label: opt };
+      }
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Question options must be strings.");
+    });
+    return {
+      index,
+      prompt: row.prompt,
+      options,
+      ...(row.multiple === true ? { multiple: true } : {}),
+      ...(row.allowOther === true ? { allowOther: true } : {}),
+    };
+  });
+}
+
+function formatAskUserAnswer(settled: PendingSettlement): string {
+  if (settled.unavailable === true) {
+    throw createPrologueError(
+      "PENDING_ALREADY_SETTLED",
+      "This question has no recoverable answer.",
+    );
+  }
+  if (settled.pending.state === "cancelled") {
+    throw createPrologueError("CANCELLED", "This question was cancelled before it was answered.");
+  }
+  if (settled.pending.state === "expired") {
+    throw createPrologueError("PENDING_EXPIRED", "This question expired before it was answered.");
+  }
+  if (settled.picked !== undefined) {
+    return JSON.stringify({ kind: "questionnaire", picked: settled.picked });
+  }
+  if (settled.value !== undefined) {
+    return JSON.stringify({ kind: "text", value: settled.value });
+  }
+  throw createPrologueError("PENDING_ALREADY_SETTLED", "This question has no recoverable answer.");
+}
+
+function mergeAbort(
+  abort: ToolAbort | undefined,
+  signal: AbortSignal | undefined,
+): { readonly signal: AbortSignal | undefined; dispose(): void } {
+  if (abort === undefined && signal === undefined) {
+    return { signal: undefined, dispose() {} };
+  }
+  const controller = new AbortController();
+  const stopAbort = abort?.subscribe(() => {
+    if (!controller.signal.aborted) {
+      controller.abort();
+    }
+  });
+  const onSignal = (): void => {
+    if (!controller.signal.aborted) {
+      controller.abort();
+    }
+  };
+  if (signal !== undefined) {
+    if (signal.aborted) {
+      controller.abort();
+    } else {
+      signal.addEventListener("abort", onSignal);
+    }
+  }
+  return {
+    signal: controller.signal,
+    dispose() {
+      stopAbort?.();
+      signal?.removeEventListener("abort", onSignal);
+    },
   };
 }

@@ -1,4 +1,5 @@
 export {
+  assertScope,
   createUiControl,
   redactSurfaceError,
   DEFAULT_UI_LIMITS,

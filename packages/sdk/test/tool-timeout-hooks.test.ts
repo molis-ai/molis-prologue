@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, type PrologueError, type ToolRegistration } from "../src/index.js";
+import {
+  createRuntime,
+  type Effect,
+  type PrologueError,
+  type ToolRegistration,
+  type ToolRunner,
+} from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const BASE: ToolRegistration = {
@@ -32,6 +38,27 @@ async function ready(over: Partial<ToolRegistration> = {}) {
  * 天荒地老，而登记里那个数字看起来是生效的。
  */
 describe("工具超时", () => {
+  it("登记期限到点时 abort 通知真正干活的那一位", async () => {
+    const runtime = await ready();
+    let notified = 0;
+    await runtime
+      .createToolInvoker()
+      .invoke({
+        request: { name: "t", args: {} },
+        run: async ({ abort }) => {
+          abort?.subscribe(() => {
+            notified += 1;
+          });
+          return new Promise<string>(() => {});
+        },
+        recheck: () => true,
+        now: await runtime.readClock(),
+      })
+      .catch(() => undefined);
+    expect(notified).toBe(1);
+    await runtime.shutdown();
+  });
+
   it("卡住的工具被掐掉，报 `TOOL_TIMEOUT`", async () => {
     const runtime = await ready();
     const invoker = runtime.createToolInvoker();
@@ -79,6 +106,258 @@ describe("工具超时", () => {
       now: await runtime.readClock(),
     });
     expect(observed.text).toBe("finished in time");
+  });
+
+  it("登记了异步收尾时，TOOL_TIMEOUT 等到收尾完成才交出", async () => {
+    const runtime = await ready();
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let abortSeen = false;
+    let settled = false;
+    const invoked = runtime.createToolInvoker().invoke({
+      request: { name: "t", args: {} },
+      run: async ({ abort }) => {
+        abort?.subscribe(async () => {
+          abortSeen = true;
+          await hold;
+        });
+        return new Promise<string>(() => {});
+      },
+      recheck: () => true,
+      now: await runtime.readClock(),
+    });
+    void invoked.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    const startedAt = Date.now();
+    while (!abortSeen && Date.now() - startedAt < 2000) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(abortSeen).toBe(true);
+    expect(settled).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+    release();
+    let failure: PrologueError | undefined;
+    try {
+      await invoked;
+    } catch (caught) {
+      failure = caught as PrologueError;
+    }
+    expect(failure?.code).toBe("TOOL_TIMEOUT");
+    expect(settled).toBe(true);
+    await runtime.shutdown();
+  });
+
+  it("期限已响之后，工作成功返回也不能把超时改成成功", async () => {
+    const runtime = await ready();
+    let resolveWork!: (value: string) => void;
+    const work = new Promise<string>((resolve) => {
+      resolveWork = resolve;
+    });
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let abortSeen = false;
+    let settled: "ok" | "err" | undefined;
+    const invoked = runtime.createToolInvoker().invoke({
+      request: { name: "t", args: {} },
+      run: async ({ abort }) => {
+        abort?.subscribe(async () => {
+          abortSeen = true;
+          await hold;
+        });
+        return work;
+      },
+      recheck: () => true,
+      now: await runtime.readClock(),
+    });
+    void invoked.then(
+      () => {
+        settled = "ok";
+      },
+      () => {
+        settled = "err";
+      },
+    );
+    const startedAt = Date.now();
+    while (!abortSeen && Date.now() - startedAt < 2000) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(abortSeen).toBe(true);
+    resolveWork("should-not-win");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).toBeUndefined();
+    release();
+    let failure: PrologueError | undefined;
+    try {
+      await invoked;
+    } catch (caught) {
+      failure = caught as PrologueError;
+    }
+    expect(failure?.code).toBe("TOOL_TIMEOUT");
+    expect(settled).toBe("err");
+    await runtime.shutdown();
+  });
+
+  it("期限收尾期间已产生的未知错误不被 TOOL_TIMEOUT 抹掉", async () => {
+    const runtime = await ready();
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let abortSeen = false;
+    let settled = false;
+    const invoked = runtime.createToolInvoker().invoke({
+      request: { name: "t", args: {} },
+      run: async ({ abort }) =>
+        new Promise<string>((_, reject) => {
+          abort?.subscribe(async () => {
+            abortSeen = true;
+            reject(
+              Object.assign(new Error("The dispatched action has no final result."), {
+                code: "EFFECT_RECONCILE_REQUIRED",
+              }),
+            );
+            await hold;
+          });
+        }),
+      recheck: () => true,
+      now: await runtime.readClock(),
+    });
+    void invoked.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    const startedAt = Date.now();
+    while (!abortSeen && Date.now() - startedAt < 2000) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(abortSeen).toBe(true);
+    expect(settled).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+    release();
+    let failure: PrologueError | undefined;
+    try {
+      await invoked;
+    } catch (caught) {
+      failure = caught as PrologueError;
+    }
+    expect(failure?.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    expect(failure?.safeMessage).toContain("40ms");
+    expect(settled).toBe(true);
+    await runtime.shutdown();
+  });
+
+  it("等人批准的那一段仍不计执行期限", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost(),
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "ask", match: { what: "tool" } }],
+    });
+    runtime.tools.register({ ...BASE, timeoutMs: 40 });
+    let seen!: (value: Effect) => void;
+    const waiting = new Promise<Effect>((resolve) => {
+      seen = resolve;
+    });
+    let done = false;
+    const invoked = runtime.createToolInvoker().invoke({
+      request: { name: "t", args: {} },
+      run: async () => "after-approval",
+      recheck: () => true,
+      now: await runtime.readClock(),
+      onAwaiting: (effect) => {
+        seen(effect);
+      },
+    });
+    void invoked.then(
+      () => {
+        done = true;
+      },
+      () => {
+        done = true;
+      },
+    );
+    const effect = await waiting;
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(done).toBe(false);
+    const pending = runtime.effects.get(effect.ref)?.pending;
+    expect(pending?.state).toBe("open");
+    await runtime.effects.pendings.answer(
+      pending!.ref,
+      { kind: "effect-approval", answer: "allow" },
+      await runtime.readClock(),
+    );
+    const observed = await invoked;
+    expect(observed.text).toBe("after-approval");
+    await runtime.shutdown();
+  });
+
+  it("主人过门：卡住的工具同样报 `TOOL_TIMEOUT`", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost(),
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: [
+        { source: "user", effect: "allow", match: { what: "tool" } },
+        { source: "user", effect: "allow", match: { what: "path" } },
+      ],
+    });
+    runtime.tools.register({ ...BASE, name: "own", gate: "owner" });
+    const run: ToolRunner = Object.assign(
+      async ({ gate }: Parameters<ToolRunner>[0]) => {
+        const now = await runtime.readClock();
+        const effect = await runtime.effects.prepare(
+          {
+            kind: "mutate-local",
+            subject: { what: "path", segments: ["a.ts"] },
+            summary: "write",
+            inputFingerprint: "hang-own",
+            ...(gate?.origin === undefined ? {} : { origin: gate.origin }),
+            ...(gate?.approvalTtlMs === undefined ? {} : { approvalTtlMs: gate.approvalTtlMs }),
+          },
+          now,
+          gate?.restrict,
+        );
+        await runtime.effects.dispatch(effect.ref, {
+          recheck: () => true,
+          run: () => new Promise<void>(() => {}),
+        });
+        return "never";
+      },
+      { ownedTools: ["own"] },
+    );
+    let failure: PrologueError | undefined;
+    const started = Date.now();
+    try {
+      await runtime.createToolInvoker().invoke({
+        request: { name: "own", args: {} },
+        run,
+        recheck: () => true,
+        now: await runtime.readClock(),
+      });
+    } catch (caught) {
+      failure = caught as PrologueError;
+    }
+    expect(failure?.code).toBe("TOOL_TIMEOUT");
+    expect(failure?.safeMessage).toContain("40ms");
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 });
 

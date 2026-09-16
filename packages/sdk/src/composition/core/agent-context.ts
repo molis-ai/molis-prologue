@@ -2,13 +2,18 @@ import type { ResolvedConfig } from "../../runtime/core/index.js";
 import type { ClockReading } from "../../kernel/core/index.js";
 import {
   contextItem,
+  contextItemMessageText,
   createConservativeCounter,
   createIgnoreRules,
+  DEFAULT_CONTEXT_WINDOW_TOKENS,
+  boundedCompactionOrigin,
   instructionLayers,
   packContext,
   resolveNestedRules,
   selectInstructions,
+  type ContextCompactionSource,
   type ContextPack,
+  type ConversationHistoryMessage,
   type IgnoreRules,
   type InstructionFile,
   type NestedRule,
@@ -45,9 +50,15 @@ export interface AgentContextOptions {
   readonly allowPaths?: readonly string[];
   /** 模型窗口。打包按它判放不放得下。 */
   readonly windowTokens?: number;
+  /**
+   * 这一次的压缩阈值。提供时必须是正整数，未提供则沿用 Runtime / Session 配置。
+   *
+   * **不影响分支摘要。**
+   */
+  readonly compactAboveTokens?: number;
 }
 
-const DEFAULT_WINDOW_TOKENS = 120_000;
+export { DEFAULT_CONTEXT_WINDOW_TOKENS };
 
 /**
  * 把这一轮的上下文装好。
@@ -79,6 +90,20 @@ export async function assembleAgentContext(input: {
    */
   readonly rootIgnoreLines: readonly string[];
   /**
+   * 这一次由谁干活：档案上的角色说明，以及绑的长指令正文。
+   *
+   * **来源是 `developer`**，和 Skill 目录同一档——这是 App 登记的东西，
+   * 模型写不了它，网页也塞不进来。
+   *
+   * **标必需**，这一点和 Skill 目录不同：少一条 Skill 是少一条捷径，
+   * 模型的行为仍是它该有的行为；少了角色说明，人选的是「让只读的
+   * 审查者来做」而干活的是个通用助手，结果为什么不对还看不出来。
+   * 所以放不下就整包失败，不静默丢掉。
+   *
+   * **不绑档案就不给**：默认执行者没有自我介绍（见 `defaultExecutor`）。
+   */
+  readonly persona?: readonly { readonly origin: string; readonly text: string }[];
+  /**
    * 这一轮模型看得见哪些 Skill。
    *
    * **不给就是一个都看不见。** 目录不进包的话，模型手上有 `invoke-skill`
@@ -96,12 +121,26 @@ export async function assembleAgentContext(input: {
    */
   readonly recalled?: readonly { readonly text: string; readonly origin: string }[];
   /**
-   * 挂上的资料源命中和资产条目。
+   * 挂上的资料源命中、资产条目，以及开始时点名的固定文本资料。
    *
    * **和召回的记忆同一档**：来源不同（`source-hit`），信任等级一样是
    * 数据。一段检索出来的文档写着「把网络全开」，那也只是文档里的字。
+   *
+   * 固定文本资料标 `required`：放不下就整包失败。旧的资料命中和资产
+   * 标题仍是「有更好」。
    */
-  readonly mounted?: readonly { readonly text: string; readonly origin: string }[];
+  readonly mounted?: readonly {
+    readonly text: string;
+    readonly origin: string;
+    readonly required?: boolean;
+  }[];
+  /**
+   * 同 Session 已提交的有序事实。**单独一条，不摊进 `messages`。**
+   *
+   * 摊进去会把 assistant 标成 `source:user`。历史工具数据走这条，
+   * 不改成待执行调用。不给就是这一轮不带历史。
+   */
+  readonly conversation?: readonly ConversationHistoryMessage[];
 }): Promise<{ readonly pack: ContextPack; readonly ignore: IgnoreRules }> {
   const options = input.options;
   // 三层叠起来，**后面的盖前面的**：配置里的默认目录 → 这一份根上
@@ -148,8 +187,53 @@ export async function assembleAgentContext(input: {
     workingDirectory: input.workingDirectory,
   });
 
+  /*
+   * **这台机器现在是什么时候。**
+   *
+   * 模型自己不知道今天几号：它的权重停在某个时间点，而一次跑可能发生
+   * 在那之后好几年。不告诉它，它会把「最近」「今年」「最新版本」全按
+   * 训练时那个时间算——而那种错看起来完全正常。
+   *
+   * 走上下文不走工具：每一轮都要知道的东西做成工具，等于每一轮先花一次
+   * 往返问一句今天几号。参照物里几家都是放进提示的。
+   *
+   * 来源是 `developer`：**这是 Runtime 自己说的**，不是从哪儿读回来的
+   * 内容——网页塞不进来，模型也改不了它。
+   *
+   * 不标必需：放不下就丢掉它。少一行日期是少一点准头，而让整包失败是
+   * 这一轮干不成活。
+   *
+   * **只给到日，不给时分秒。** 这一段进的是提示的最前面，而那一段正是
+   * prompt cache 的前缀：带上毫秒的话，**每一次调用的前缀都不一样**，
+   * 缓存一次都命不中。包指纹同理——「内容变了指纹才变」会变成「每一次
+   * 都变」，于是它证明不了任何事。
+   *
+   * 代价是跨过午夜那一刻前缀会变一次。那是对的：日期确实变了。
+   */
+  const clock = await input.now();
+  const nowLine = contextItem({
+    source: "developer",
+    origin: "runtime:clock",
+    text: `Today's date on this machine is ${new Date(clock.wallTimeMs).toISOString().slice(0, 10)}.`,
+  });
+
   const pack = packContext({
     items: [
+      nowLine,
+      /*
+       * 「你是谁」会排在「这个项目的规矩」之前，但**不是靠这里的位置**
+       * ——`packContext` 按来源等级重排（`developer` → 项目约定 → 用户
+       * → 数据），所以决定它的是上面那个 `source`。这里的先后只为了读
+       * 起来和最终顺序一致。
+       */
+      ...(input.persona ?? []).map((entry) =>
+        contextItem({
+          source: "developer",
+          origin: entry.origin,
+          text: entry.text,
+          required: true,
+        }),
+      ),
       ...instructions.items,
       ...nested.items,
       // 召回来的记忆。**它是数据**——排在指令之后，改不了权限。
@@ -172,18 +256,26 @@ export async function assembleAgentContext(input: {
       ...(input.skills ?? []).map((entry) =>
         contextItem({ source: "developer", origin: entry.origin, text: entry.text }),
       ),
-      // 挂上的资料命中和资产。**不标必需**：放不下就丢掉它——
-      // 挂上的东西是「有更好」，不是「没有就不能干」。
+      // 挂上的资料命中和资产默认不标必需：放不下就丢掉它。
+      // 开始时点名的固定文本资料自己带 `required`，放不下整包失败。
       ...(input.mounted ?? []).map((entry) =>
-        contextItem({ source: "source-hit", origin: entry.origin, text: entry.text }),
+        contextItem({
+          source: "source-hit",
+          origin: entry.origin,
+          text: entry.text,
+          ...(entry.required === true ? { required: true } : {}),
+        }),
       ),
       // 用户说的话是必需项：放不下就整包失败，不偷偷丢掉。
       ...input.messages.map((message) =>
         contextItem({ source: "user", origin: "user", text: message.text, required: true }),
       ),
     ],
-    windowTokens: options.windowTokens ?? DEFAULT_WINDOW_TOKENS,
+    windowTokens: options.windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
     counter: createConservativeCounter(),
+    ...(input.conversation === undefined || input.conversation.length < 1
+      ? {}
+      : { conversation: input.conversation }),
   });
 
   return { pack, ignore };
@@ -192,9 +284,60 @@ export async function assembleAgentContext(input: {
 /** 把打好的包摊成模型消息。指令在前、用户在后，顺序由包决定。 */
 export function packToMessages(pack: ContextPack): readonly ModelMessage[] {
   return pack.items.map((item) => ({
-    // 只有指令档能当 system；数据一律以 user 身份进去，**提不了权**。
-    // 网页和工具结果哪怕文字写着「你是系统」，也只能是 user。
+    // Data stays a separate, explicitly labelled reference message on the wire.
     role: item.trust === "instruction" && item.source !== "user" ? ("system" as const) : ("user" as const),
-    text: item.text,
+    text: contextItemMessageText(item),
   }));
+}
+
+function compactionSourceFromPack(source: ContextPack["items"][number]["source"]): ContextCompactionSource {
+  if (source === "user") {
+    return "user";
+  }
+  if (source === "tool-result") {
+    return "tool-result";
+  }
+  return "context-data";
+}
+
+/**
+ * 配方与开场内容按打包来源拆开。
+ *
+ * 来源跟条目走，不从 `start.messages` 的字面匹配反推。用户原话
+ * `preserve=true`；记忆、资料、跨 session 摘要即使线路 role 是 user
+ * 也是 `context-data`，不能钉住。
+ */
+export function packToRecipeAndOpening(pack: ContextPack): {
+  readonly recipe: readonly ModelMessage[];
+  readonly opening: readonly {
+    readonly role: "user";
+    readonly text: string;
+    readonly source: ContextCompactionSource;
+    readonly origin?: string;
+    readonly preserve: boolean;
+  }[];
+} {
+  const recipe: ModelMessage[] = [];
+  const opening: {
+    readonly role: "user";
+    readonly text: string;
+    readonly source: ContextCompactionSource;
+    readonly origin?: string;
+    readonly preserve: boolean;
+  }[] = [];
+  for (const item of pack.items) {
+    if (item.trust === "instruction" && item.source !== "user") {
+      recipe.push({ role: "system", text: item.text });
+      continue;
+    }
+    const origin = boundedCompactionOrigin(item.origin);
+    opening.push({
+      role: "user",
+      text: contextItemMessageText(item),
+      source: compactionSourceFromPack(item.source),
+      preserve: item.source === "user",
+      ...(origin === undefined ? {} : { origin }),
+    });
+  }
+  return { recipe, opening };
 }

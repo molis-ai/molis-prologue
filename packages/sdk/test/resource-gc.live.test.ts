@@ -123,4 +123,68 @@ describe("过期与回收接到 Runtime", () => {
     runtime.resourceLeases.lease({ ref, holder: "gone", expiresAtMs: now.wallTimeMs - 1 });
     expect((await runtime.collectResources()).purged.map((one) => one.id)).toContain(ref.id);
   });
+
+  async function publishDurable(runtime: Runtime, text: string) {
+    const bytes = new TextEncoder().encode(text);
+    const stage = runtime.resources.stage({
+      mediaKind: "text",
+      byteLength: bytes.byteLength,
+      label: "durable note",
+    });
+    stage.write(bytes);
+    return (await stage.publishDurable()).ref;
+  }
+
+  it("持久正文回收成功后，新 Runtime 按原引用读不回来", async () => {
+    const runtime = await ready();
+    const ref = await publishDurable(runtime, "durable-gc");
+    const now = await runtime.readClock();
+    runtime.resources.expireAt(ref, now.wallTimeMs - 1);
+    expect((await runtime.collectResources()).purged.map((one) => one.id)).toContain(ref.id);
+    await runtime.shutdown();
+
+    const second = await ready();
+    expect(second.resources.inspect(ref)).toBeUndefined();
+    await expect(second.resources.readChunk(ref, 0)).rejects.toMatchObject({
+      code: "RESOURCE_NOT_PUBLISHED",
+    });
+    await second.shutdown();
+  });
+
+  it("真实撤销成功后重建 Runtime 仍不能读原资源", async () => {
+    const runtime = await ready();
+    const ref = await publishDurable(runtime, "revoked-durable");
+    await runtime.resources.revoke(ref);
+    expect(runtime.resources.inspect(ref)).toBeUndefined();
+    await runtime.shutdown();
+
+    const second = await ready();
+    expect(second.resources.inspect(ref)).toBeUndefined();
+    await expect(second.resources.readChunk(ref, 0)).rejects.toMatchObject({
+      code: "RESOURCE_NOT_PUBLISHED",
+    });
+    await second.shutdown();
+  });
+
+  it("有效租约挡住回收；重启不复活旧进程租约", async () => {
+    const runtime = await ready();
+    const ref = await publishDurable(runtime, "leased-durable");
+    const now = await runtime.readClock();
+    runtime.resources.expireAt(ref, now.wallTimeMs - 1);
+    runtime.resourceLeases.lease({
+      ref,
+      holder: "old-process",
+      expiresAtMs: now.wallTimeMs + 60_000,
+    });
+    const held = await runtime.collectResources();
+    expect(held.purged).toEqual([]);
+    expect(held.heldByLease.map((one) => one.id)).toContain(ref.id);
+    await runtime.shutdown();
+
+    const second = await ready();
+    expect((await second.resources.readChunk(ref, 0)).bytes.byteLength).toBeGreaterThan(0);
+    expect((await second.collectResources()).purged.map((one) => one.id)).toContain(ref.id);
+    expect(second.resources.inspect(ref)).toBeUndefined();
+    await second.shutdown();
+  });
 });

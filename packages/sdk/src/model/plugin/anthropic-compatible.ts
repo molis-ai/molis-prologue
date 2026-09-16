@@ -6,9 +6,14 @@ import type {
   ModelEvent,
   ModelMessage,
   StopReason,
+  ToolCall,
   ToolSpec,
   WireMessage,
 } from "../core/types.js";
+import {
+  createAnthropicContentCollector,
+  nativeBlockToAnthropic,
+} from "./anthropic-content.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -45,6 +50,9 @@ export function buildAnthropicCompatibleBody(input: {
   }
   if (params.temperature !== undefined) {
     payload.temperature = params.temperature;
+  }
+  if (params.thinking !== undefined) {
+    payload.thinking = { type: params.thinking };
   }
   if (input.attachments !== undefined && input.attachments.length > 0) {
     // 图片挂在最后一条用户消息上。体里放的是占位串，**Host 在派出那一刻
@@ -93,7 +101,7 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
   let closed = false;
   /** 对方报的停止原因。没报就是 `unknown`——**不默认成 end**。 */
   let lastStop: StopReason | undefined;
-  const tools: Array<{ id: string; name: string; json: string }> = [];
+  const collector = createAnthropicContentCollector();
 
   function push(chunk: string): void {
     if (closed) {
@@ -120,8 +128,10 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
     try {
       parsed = JSON.parse(data) as unknown;
     } catch {
+      collector.noteInvalid();
       return;
     }
+    const observed = collector.observe(parsed);
     // **停止原因先记，而且无条件记**——一帧可以同时带内容和停止原因。
     const reason = stopReasonOf(parsed);
     if (reason !== undefined) {
@@ -136,7 +146,13 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
      * 推理又都靠 `delta.type` 分——一帧只可能是一样。改成无条件读一遍
      * 在这条协议上**观察不到任何差别**，那就不改：一处读不出差别的
      * 「加固」，下一个人只会当成不一致再改回来。
+     *
+     * signature 增量必须在「未识别」之前认下来：它不是正文，也不是
+     * unknown，只进原生续接窄口。
      */
+    if (observed === "signature") {
+      return;
+    }
     const text = deltaText(parsed);
     if (text !== undefined && text.length > 0) {
       emit({ type: "text-delta", text });
@@ -158,7 +174,6 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
     if (usage !== undefined) {
       emit({ type: "usage", receipt: usage });
     }
-    const consumedTool = accumulateTool(parsed, tools);
     if (isError(parsed)) {
       fail(createPrologueError("MODEL_HTTP_ERROR", "The model provider rejected the request."));
       return;
@@ -172,7 +187,8 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
      * 认识的控制帧（`message_start`、`ping`、各种 `_stop`）照旧无声吞掉；
      * 真没见过的留一条有界的 `unknown`——不当成功，也不默默扔掉。
      */
-    if (!consumedTool && !isKnownControlFrame(parsed)) {
+    if (observed !== "tool" && !isKnownControlFrame(parsed)) {
+      collector.noteInvalid();
       emit({ type: "unknown", frame: data.slice(0, UNKNOWN_FRAME_LIMIT) });
     }
   }
@@ -185,9 +201,11 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
       consumeLine(buffer);
       buffer = "";
     }
+    let flushed: ToolCall[] = [];
     if (outcome === "completed") {
-      flushTools(tools, emit);
+      flushed = flushTools(collector.tools(), emit);
     }
+    collector.complete({ outcome, stopReason: lastStop, flushed });
     closed = true;
     if (outcome === "cancelled") {
       emit({ type: "cancelled" });
@@ -219,10 +237,11 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
       return;
     }
     closed = true;
+    collector.fail();
     emit({ type: "failed", error });
   }
 
-  return { push, finish, fail };
+  return { push, finish, fail, nativeContent: () => collector.nativeContent() };
 }
 
 function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
@@ -252,6 +271,13 @@ function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
     }
     if (message.kind === "assistant-tools") {
       flushResults();
+      if (message.native !== undefined && message.native.length > 0) {
+        out.push({
+          role: "assistant",
+          content: message.native.map(nativeBlockToAnthropic),
+        });
+        continue;
+      }
       const content: unknown[] = [];
       if (message.text.length > 0) {
         content.push({ type: "text", text: message.text });
@@ -341,6 +367,10 @@ function deltaText(parsed: unknown): string | undefined {
   const type = (parsed as { type?: unknown }).type;
   const delta = (parsed as { delta?: unknown }).delta;
   if (type === "content_block_delta" && typeof delta === "object" && delta !== null) {
+    const kind = (delta as { type?: unknown }).type;
+    if (kind === "signature_delta" || kind === "thinking_delta" || kind === "input_json_delta") {
+      return undefined;
+    }
     const text = (delta as { text?: unknown }).text;
     if (typeof text === "string") {
       return text;
@@ -349,64 +379,24 @@ function deltaText(parsed: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * 累积工具调用，**并说清这一帧认没认得**。
- *
- * 不能靠「表的大小变没变」来推：工具参数分片来，续帧只往已有那条上追加，
- * 大小一个字没变——按大小判的话每个续帧都会被误报成 `unknown`。
- * `unknown` 一旦在正常流量上响，就再也不能用来查「流里来过什么没读懂的」。
- */
-function accumulateTool(
-  parsed: unknown,
-  tools: Array<{ id: string; name: string; json: string }>,
-): boolean {
-  if (typeof parsed !== "object" || parsed === null) {
-    return false;
-  }
-  const type = (parsed as { type?: unknown }).type;
-  if (type === "content_block_start") {
-    const block = (parsed as { content_block?: unknown }).content_block;
-    if (typeof block === "object" && block !== null && (block as { type?: unknown }).type === "tool_use") {
-      const id = (block as { id?: unknown }).id;
-      const name = (block as { name?: unknown }).name;
-      const input = (block as { input?: unknown }).input;
-      tools.push({
-        id: typeof id === "string" ? id : `tool-${tools.length + 1}`,
-        name: typeof name === "string" ? name : "",
-        json: input !== undefined ? JSON.stringify(input) : "",
-      });
-      return true;
-    }
-    return false;
-  }
-  if (type === "content_block_delta") {
-    const delta = (parsed as { delta?: unknown }).delta;
-    if (typeof delta === "object" && delta !== null && (delta as { type?: unknown }).type === "input_json_delta") {
-      const partial = (delta as { partial_json?: unknown }).partial_json;
-      const current = tools[tools.length - 1];
-      if (typeof partial === "string" && current !== undefined) {
-        if (current.json === "{}") {
-          current.json = partial;
-        } else {
-          current.json += partial;
-        }
-      }
-      return true;
-    }
-  }
-  return false;
-}
-
 function flushTools(
-  tools: Array<{ id: string; name: string; json: string }>,
+  tools: readonly { readonly id: string; readonly name: string; readonly json: string }[],
   emit: (event: ModelEvent) => void,
-): void {
+): ToolCall[] {
+  const flushed: ToolCall[] = [];
   for (const tool of tools) {
     if (tool.name.length < 1) {
       continue;
     }
-    emit({ type: "tool-call", call: { id: tool.id, name: tool.name, input: parseArgs(tool.json) } });
+    const call = {
+      id: tool.id.length > 0 ? tool.id : `tool-${flushed.length + 1}`,
+      name: tool.name,
+      input: parseArgs(tool.json),
+    };
+    flushed.push(call);
+    emit({ type: "tool-call", call });
   }
+  return flushed;
 }
 
 function parseArgs(raw: string): Record<string, unknown> {

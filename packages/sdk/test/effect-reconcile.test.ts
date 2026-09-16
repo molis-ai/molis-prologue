@@ -41,7 +41,7 @@ const uncertain = () => {
 describe("对账凭证明收口", () => {
   it("结果未知就进对账，不自动再做", async () => {
     const { runtime, now } = await ready();
-    const effect = runtime.effects.prepare(propose("fp-unknown"), now);
+    const effect = await runtime.effects.prepare(propose("fp-unknown"), now);
     let ran = 0;
     let failure: PrologueError | undefined;
     try {
@@ -63,7 +63,7 @@ describe("对账凭证明收口", () => {
 
   it("问 Host 得到 `unknown`——不是「我这边没记录所以大概没发出」", async () => {
     const { runtime, now } = await ready();
-    const effect = runtime.effects.prepare(propose("fp-ask"), now);
+    const effect = await runtime.effects.prepare(propose("fp-ask"), now);
     await runtime.effects
       .dispatch(effect.ref, { recheck: () => true, run: async () => void (() => { throw uncertain(); })() })
       .catch(() => undefined);
@@ -75,7 +75,7 @@ describe("对账凭证明收口", () => {
 
   it("无效证明收不了口——继续对账", async () => {
     const { runtime, now } = await ready();
-    const effect = runtime.effects.prepare(propose("fp-bogus"), now);
+    const effect = await runtime.effects.prepare(propose("fp-bogus"), now);
     await runtime.effects
       .dispatch(effect.ref, { recheck: () => true, run: async () => { throw uncertain(); } })
       .catch(() => undefined);
@@ -96,7 +96,7 @@ describe("对账凭证明收口", () => {
 
   it("「已知没发生」的证明把它收成失败", async () => {
     const { runtime, now } = await ready();
-    const effect = runtime.effects.prepare(propose("fp-not"), now);
+    const effect = await runtime.effects.prepare(propose("fp-not"), now);
     await runtime.effects
       .dispatch(effect.ref, { recheck: () => true, run: async () => { throw uncertain(); } })
       .catch(() => undefined);
@@ -110,7 +110,7 @@ describe("对账凭证明收口", () => {
 
   it("只有对账中的那一笔能收口", async () => {
     const { runtime, now } = await ready();
-    const effect = runtime.effects.prepare(propose("fp-fine"), now);
+    const effect = await runtime.effects.prepare(propose("fp-fine"), now);
     await runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => {} });
     expect(runtime.effects.get(effect.ref)?.state).toBe("completed");
 
@@ -126,11 +126,11 @@ describe("对账凭证明收口", () => {
 
   it("栅栏的真值在 Host：同一指纹换一笔动作也过不去", async () => {
     const { runtime, now } = await ready();
-    const first = runtime.effects.prepare(propose("fp-shared"), now);
+    const first = await runtime.effects.prepare(propose("fp-shared"), now);
     await runtime.effects.dispatch(first.ref, { recheck: () => true, run: async () => {} });
 
     // 换一个 Effect，但**同一个内容指纹**——Host 那道栅栏认指纹。
-    const again = runtime.effects.prepare(propose("fp-shared"), now);
+    const again = await runtime.effects.prepare(propose("fp-shared"), now);
     let failure: PrologueError | undefined;
     try {
       await runtime.effects.dispatch(again.ref, { recheck: () => true, run: async () => {} });
@@ -139,5 +139,108 @@ describe("对账凭证明收口", () => {
     }
     // 同一键同内容会回原来那一笔，所以这里是「已经用掉了名额」。
     expect(failure?.code).toBe("EFFECT_ALREADY_DISPATCHED");
+  });
+
+  it("Host 登记失败时按同一 Host 的事实失败或对账，不自动再做", async () => {
+    const inner = createMemoryHost();
+    let inspectBroken = false;
+    const host = {
+      ...inner,
+      openDispatch: async (input: Parameters<typeof inner.openDispatch>[0]) => {
+        if (input.fingerprint === "fp-open-unknown") {
+          await inner.openDispatch(input);
+        }
+        throw Object.assign(new Error("openDispatch failed"), { code: "STORAGE_UNAVAILABLE" });
+      },
+      inspectDispatch: async (input: Parameters<typeof inner.inspectDispatch>[0]) => {
+        if (inspectBroken) {
+          throw Object.assign(new Error("inspectDispatch failed"), { code: "STORAGE_UNAVAILABLE" });
+        }
+        return inner.inspectDispatch(input);
+      },
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      rules: [{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }],
+      posture: { sandbox: "workspace-write" },
+    });
+    const now = await runtime.readClock();
+
+    let knownRuns = 0;
+    const known = await runtime.effects.prepare(propose("fp-open-none"), now);
+    let knownError: PrologueError | undefined;
+    try {
+      await runtime.effects.dispatch(known.ref, {
+        recheck: () => true,
+        run: async () => {
+          knownRuns += 1;
+        },
+      });
+    } catch (caught) {
+      knownError = caught as PrologueError;
+    }
+    expect(knownError?.code).toBe("STORAGE_UNAVAILABLE");
+    expect(knownRuns).toBe(0);
+    expect(runtime.effects.get(known.ref)?.state).toBe("failed");
+    expect(runtime.effects.openEffects().some((one) => one.ref.id === known.ref.id)).toBe(false);
+    let knownRetry: PrologueError | undefined;
+    try {
+      await runtime.effects.dispatch(known.ref, { recheck: () => true, run: async () => void (knownRuns += 1) });
+    } catch (caught) {
+      knownRetry = caught as PrologueError;
+    }
+    expect(knownRetry?.code).toBe("EFFECT_ALREADY_DISPATCHED");
+    expect(knownRuns).toBe(0);
+
+    let unknownRuns = 0;
+    const unknown = await runtime.effects.prepare(propose("fp-open-unknown"), now);
+    let unknownError: PrologueError | undefined;
+    try {
+      await runtime.effects.dispatch(unknown.ref, {
+        recheck: () => true,
+        run: async () => {
+          unknownRuns += 1;
+        },
+      });
+    } catch (caught) {
+      unknownError = caught as PrologueError;
+    }
+    expect(unknownError?.code).toBe("STORAGE_UNAVAILABLE");
+    expect(unknownRuns).toBe(0);
+    expect(runtime.effects.get(unknown.ref)?.state).toBe("reconcile-required");
+    expect(runtime.effects.openEffects().some((one) => one.ref.id === unknown.ref.id)).toBe(true);
+    const stillUnknown = await runtime.effects.reconcile(unknown.ref, {
+      kind: "host-receipt",
+      receiptId: "not-this-effect",
+    });
+    expect(stillUnknown.state).toBe("reconcile-required");
+    let unknownRetry: PrologueError | undefined;
+    try {
+      await runtime.effects.dispatch(unknown.ref, { recheck: () => true, run: async () => void (unknownRuns += 1) });
+    } catch (caught) {
+      unknownRetry = caught as PrologueError;
+    }
+    expect(unknownRetry?.code).toBe("EFFECT_ALREADY_DISPATCHED");
+    expect(unknownRuns).toBe(0);
+
+    inspectBroken = true;
+    let hiddenRuns = 0;
+    const hidden = await runtime.effects.prepare(propose("fp-open-inspect-down"), now);
+    let hiddenError: PrologueError | undefined;
+    try {
+      await runtime.effects.dispatch(hidden.ref, {
+        recheck: () => true,
+        run: async () => {
+          hiddenRuns += 1;
+        },
+      });
+    } catch (caught) {
+      hiddenError = caught as PrologueError;
+    }
+    expect(hiddenError?.code).toBe("STORAGE_UNAVAILABLE");
+    expect(hiddenRuns).toBe(0);
+    expect(runtime.effects.get(hidden.ref)?.state).toBe("reconcile-required");
+    await runtime.shutdown();
   });
 });

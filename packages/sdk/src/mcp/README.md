@@ -30,6 +30,14 @@
 - `core/connection.ts` — 配置、握手、快照。**协议大版本对不上就失败**，禁止静默升级；三个控制面分开报；断线和停用都让快照跟着作废——**一份过期快照看起来和活的一样，那正是「假装还连着」**；`in-process` 的起点是「没重挂」而不是「断开」，两者修法不同、报错也不同。
 - `core/invoke.ts` — 准备提案 + 派出前复验形状。**它不自己执行**：调用方拿着提案去走 Tool 目录和副作用链，MCP 不另开后门。形状漂移就失败不将就；错误脱敏且整行去掉堆栈；`elicitation` 翻成待处理实体交给同一本账，**不自己弹问题**。
 
+## 连接与请求生命周期 Contract
+
+连接撤销由同一个 MCP 主人同时影响公开状态与实际会话。`disconnect`、停用、删除立即拒绝新外发；`disconnectMcp` 的 await 还等待关闭完成。重连先关闭旧会话，在途握手取消或 Runtime shutdown 后不能重新变成 connected。
+
+调用在派出前核对当前同一会话与已冻结的工具形状。Run 取消和 Tool deadline 到达实际请求，stdio 按请求 id 取消，不能取消另一个 Run 的请求；已发送但没有最终结果的操作沿同一 Effect 链进入需对账，不自动重试。shutdown 收回已连接和在途连接。App 可配置现有 endpoint/root/env/timeout 并传取消 signal；Host/传输仍可替换，身份、审批、撤权和未知语义不可配掉。用户在消费 App 决定连接、启用、批准与取消。
+
+具体消费修复和验收边界见 [mcp-lifecycle.md](../../../../docs/slices/mcp-lifecycle.md)。HTTP 使用 Streamable HTTP 2025-11-25 的 POST JSON/SSE 往返与会话管理；stdio 保持 2024-11-05，初始化核精确支持版本。客户端只声明实际能力。HTTP 会话 id 留在传输内，过期后撤销旧能力，需显式重新初始化；通知取消与 Host 流关闭分别执行，未知请求不重放。HTTP 合同与完成状态见 [mcp-http-standard.md](../../../../docs/slices/mcp-http-standard.md)。该 HTTP 合同已在 Node 与原生命令层验收；真实 WebView / Provider 由消费方完成门验证。
+
 ## 旧实现做过什么（行为参考）
 
 下面是 `mcp` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。

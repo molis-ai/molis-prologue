@@ -38,3 +38,7 @@
 ## 怎样才算这块可用
 
 事件和错误里没有整段正文。未发布块读正式资源失败。超限在发布前失败。
+
+## 完整审查资源的持久发布（2026-09-11）
+
+按 [Review 资源恢复合同](../../../../slices/review-resource-recovery.md)，现役同步 stage/publish 保留，新增 ResourceStage.publishDurable 的异步持久完成边界。Workspace 的补丁、命令和回退 Review 必须等待完整发布后才公布可审查引用；跨进程仍按原精确引用分块读取。真实 Node 强杀基线已复现 RESOURCE_NOT_PUBLISHED，验收前不得称该路径已完成。

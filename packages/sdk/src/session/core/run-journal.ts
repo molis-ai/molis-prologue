@@ -1,0 +1,195 @@
+import { createPrologueError } from "../../kernel/core/index.js";
+import type { ModelEvent } from "../../model/core/index.js";
+import type { ScopedStorage } from "../../runtime/core/index.js";
+import type { StorageRecord } from "../../host/core/index.js";
+import { serializeEvents } from "./export.js";
+import { isTerminalRunState, type TerminalRunState } from "./run.js";
+import { RUN_KIND, runRecordId, type PersistedRun } from "./records.js";
+
+const PAGE = 100;
+
+export interface UnfinishedRunRecord {
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly startedAtMs: number | undefined;
+}
+
+export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
+  if (metadata === null || typeof metadata !== "object") {
+    return undefined;
+  }
+  const held = metadata as Record<string, unknown>;
+  if (typeof held.sessionId !== "string" || typeof held.runId !== "string") {
+    return undefined;
+  }
+  return {
+    sessionId: held.sessionId,
+    runId: held.runId,
+    ...(typeof held.startedAtMs === "number" ? { startedAtMs: held.startedAtMs } : {}),
+    ...(typeof held.state === "string" ? { state: held.state } : {}),
+  };
+}
+
+/** 有明确非终态才算未结束。缺 `state` 的旧记录按已终态处理。 */
+export function isUnfinishedRun(held: PersistedRun): boolean {
+  return held.state !== undefined && !isTerminalRunState(held.state);
+}
+
+function asMetadata(held: PersistedRun): Record<string, unknown> {
+  return {
+    sessionId: held.sessionId,
+    runId: held.runId,
+    ...(held.startedAtMs === undefined ? {} : { startedAtMs: held.startedAtMs }),
+    ...(held.state === undefined ? {} : { state: held.state }),
+  };
+}
+
+async function forEachRunRecord(
+  store: ScopedStorage,
+  visit: (record: StorageRecord) => void | Promise<void>,
+): Promise<void> {
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await store.list(
+      cursor === undefined ? { kind: RUN_KIND, limit: PAGE } : { kind: RUN_KIND, limit: PAGE, cursor },
+    );
+    for (const record of page.records) {
+      await visit(record);
+    }
+    if (page.cursor === undefined) {
+      break;
+    }
+    cursor = page.cursor;
+  }
+}
+
+function belongsToSession(record: StorageRecord, sessionId: string): boolean {
+  const held = readPersistedRun(record.metadata);
+  return held?.sessionId === sessionId || record.id.startsWith(`${sessionId}.`);
+}
+
+/** 执行前写下同一条 Run 记录。失败则调用方不得开驱动。 */
+export async function persistRunStart(input: {
+  readonly store: ScopedStorage;
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly startedAtMs: number;
+  readonly events: readonly ModelEvent[];
+}): Promise<void> {
+  await input.store.commit({
+    kind: RUN_KIND,
+    id: runRecordId(input.sessionId, input.runId),
+    expectedVersion: 0,
+    metadata: asMetadata({
+      sessionId: input.sessionId,
+      runId: input.runId,
+      startedAtMs: input.startedAtMs,
+      state: "prepared",
+    }),
+    secureBody: new TextEncoder().encode(serializeEvents(input.events)),
+  });
+}
+
+/**
+ * 终态更新同一条记录。
+ *
+ * `update`：记录必须已在，CAS 用盘上的真实版本；缺记录或已墓碑则不重建。
+ * `adopt`：分叉/导入接一本已终态账，按首次创建写。
+ */
+export async function persistRunTerminal(input: {
+  readonly store: ScopedStorage;
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly events: readonly ModelEvent[];
+  readonly state: TerminalRunState;
+  readonly mode: "update" | "adopt";
+}): Promise<void> {
+  const id = runRecordId(input.sessionId, input.runId);
+  const current = await input.store.get({ kind: RUN_KIND, id });
+  if (input.mode === "update") {
+    if (current === undefined || current.tombstoned) {
+      return;
+    }
+    const previous = readPersistedRun(current.metadata);
+    if (previous === undefined || !isUnfinishedRun(previous)) {
+      return;
+    }
+    await input.store.commit({
+      kind: RUN_KIND,
+      id,
+      expectedVersion: current.version,
+      metadata: asMetadata({
+        sessionId: input.sessionId,
+        runId: input.runId,
+        ...(previous.startedAtMs === undefined ? {} : { startedAtMs: previous.startedAtMs }),
+        state: input.state,
+      }),
+      secureBody: new TextEncoder().encode(serializeEvents(input.events)),
+    });
+    return;
+  }
+  if (current !== undefined && current.tombstoned) {
+    return;
+  }
+  await input.store.commit({
+    kind: RUN_KIND,
+    id,
+    expectedVersion: current?.version ?? 0,
+    metadata: asMetadata({
+      sessionId: input.sessionId,
+      runId: input.runId,
+      state: input.state,
+    }),
+    secureBody: new TextEncoder().encode(serializeEvents(input.events)),
+  });
+}
+
+/** 只读未结束记录。完整分页；不改记录、不倒推时刻。身份读不出则源失败。 */
+export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly UnfinishedRunRecord[]> {
+  const out: UnfinishedRunRecord[] = [];
+  await forEachRunRecord(store, (record) => {
+    if (record.tombstoned) {
+      return;
+    }
+    const held = readPersistedRun(record.metadata);
+    if (held === undefined) {
+      throw createPrologueError(
+        "STORAGE_UNAVAILABLE",
+        "A stored run record could not be read.",
+      );
+    }
+    if (!isUnfinishedRun(held)) {
+      return;
+    }
+    out.push({
+      sessionId: held.sessionId,
+      runId: held.runId,
+      startedAtMs: held.startedAtMs,
+    });
+  });
+  return out;
+}
+
+export async function listSessionRunRecords(
+  store: ScopedStorage,
+  sessionId: string,
+): Promise<readonly StorageRecord[]> {
+  const out: StorageRecord[] = [];
+  await forEachRunRecord(store, (record) => {
+    if (belongsToSession(record, sessionId)) {
+      out.push(record);
+    }
+  });
+  return out;
+}
+
+/** 清掉这条 Session 名下的 Run 记录，包括还没到终态的。 */
+export async function purgeSessionRunRecords(store: ScopedStorage, sessionId: string): Promise<void> {
+  const records = await listSessionRunRecords(store, sessionId);
+  for (const record of records) {
+    if (!record.tombstoned) {
+      await store.remove({ kind: RUN_KIND, id: record.id, expectedVersion: record.version });
+    }
+    await store.purge({ kind: RUN_KIND, id: record.id });
+  }
+}

@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createNodeHost } from "../src/node.js";
 import { createServer, type Server } from "node:http";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   createRuntime,
   type PrologueError,
@@ -8,6 +11,22 @@ import {
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const KEY = "sk-live-redirect-probe-0123456789";
+const stores: string[] = [];
+
+afterEach(() => {
+  while (stores.length > 0) {
+    const dir = stores.pop();
+    if (dir !== undefined) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+function nodeHost(options: Parameters<typeof createNodeHost>[0] = {}) {
+  const storageRoot = mkdtempSync(join(tmpdir(), "hn-"));
+  stores.push(storageRoot);
+  return createNodeHost({ ...options, storageRoot });
+}
 
 function ingress(text: string): { plaintext: Uint8Array } {
   return { plaintext: new TextEncoder().encode(text) };
@@ -54,7 +73,7 @@ function redirector(location: string): Promise<{
 // 真实 Host 证据：真实 HTTP 服务、真实 302、真实请求头。
 describe("真实 Node Host 的出网闸", () => {
   it("未声明放行时出网为零", async () => {
-    const host = createNodeHost();
+    const host = nodeHost();
     await createRuntime({ app: APP, host, require: ["network"] });
     const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
     const error = await failure(() =>
@@ -72,7 +91,7 @@ describe("真实 Node Host 的出网闸", () => {
 
   // 完成门第二句：**放行一个通道不等于放行另一个**。
   it("只放行模型后，网页抓取仍然被拒", async () => {
-    const host = createNodeHost();
+    const host = nodeHost();
     await createRuntime({ app: APP, host, network: { model: true }, require: ["network"] });
     const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
     const target = {
@@ -97,7 +116,7 @@ describe("真实 Node Host 的出网闸", () => {
     // 「用一个能过闸的名字把流量引到内网」。
     const { server, port, seen } = await redirector("http://169.254.169.254/latest/meta-data");
     try {
-      const host = createNodeHost();
+      const host = nodeHost();
       await createRuntime({
         app: APP,
         host,
@@ -130,7 +149,7 @@ describe("真实 Node Host 的出网闸", () => {
   it("同来源的重定向照常跟完，密钥只送给这一个来源", async () => {
     const { server, port, seen } = await redirector("/landed");
     try {
-      const host = createNodeHost();
+      const host = nodeHost();
       await createRuntime({
         app: APP,
         host,
@@ -160,7 +179,7 @@ describe("真实 Node Host 的出网闸", () => {
   it("回环默认关：同一个地址不放行 loopback 就打不通", async () => {
     const { server, port } = await redirector("/landed");
     try {
-      const host = createNodeHost();
+      const host = nodeHost();
       await createRuntime({ app: APP, host, require: ["network"], network: { model: true } });
       const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
       const error = await failure(() =>
@@ -190,7 +209,7 @@ describe("真实 Node Host 的出网闸", () => {
    * （企业 DNS、拦截、离线）。换掉接线不换语义。
    */
   it("主机名是公网的，但解析进私网时仍然被拒", async () => {
-    const host = createNodeHost({
+    const host = nodeHost({
       resolveHost: async () => ["169.254.169.254"],
     });
     await createRuntime({ app: APP, host, require: ["network"], network: { model: true } });
@@ -213,7 +232,7 @@ describe("真实 Node Host 的出网闸", () => {
   });
 
   it("多个地址里只要有一个在私网，整次就拒——不挑一个公网的连", async () => {
-    const host = createNodeHost({
+    const host = nodeHost({
       // 第一个是公网，第二个在私网。
       resolveHost: async () => ["93.184.216.34", "10.0.0.7"],
     });
@@ -233,7 +252,7 @@ describe("真实 Node Host 的出网闸", () => {
   });
 
   it("解析不出来是明确失败，不是「先发出去再说」", async () => {
-    const host = createNodeHost({
+    const host = nodeHost({
       resolveHost: async () => {
         throw new Error("ENOTFOUND");
       },
@@ -255,7 +274,7 @@ describe("真实 Node Host 的出网闸", () => {
   });
 
   it("解析出空清单也是拒——「没有地址」不等于「随便连」", async () => {
-    const host = createNodeHost({ resolveHost: async () => [] });
+    const host = nodeHost({ resolveHost: async () => [] });
     await createRuntime({ app: APP, host, require: ["network"], network: { model: true } });
     const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
     const error = await failure(() =>
@@ -271,3 +290,343 @@ describe("真实 Node Host 的出网闸", () => {
     expect(error.code).toBe("NETWORK_TARGET_DENIED");
   });
 });
+
+describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => {
+  async function loopbackServer(
+    handler: (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => void,
+  ): Promise<{ server: Server; port: number; hits: number[] }> {
+    const hits: number[] = [];
+    const server = createServer((request, response) => {
+      hits.push(1);
+      handler(request, response);
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    const port = (server.address() as { port: number }).port;
+    return { server, port, hits };
+  }
+
+  it("DELETE 只允许 mcp 通道，model/web 派出前拒绝且零外发", async () => {
+    const { server, port, hits } = await loopbackServer((_request, response) => {
+      response.writeHead(200);
+      response.end("{}");
+    });
+    try {
+      const host = nodeHost();
+      await createRuntime({
+        app: APP,
+        host,
+        require: ["network"],
+        network: { model: true, web: true, mcp: true, loopback: true },
+      });
+      const deniedModel = await failure(() =>
+        host.prepareModelNetwork({
+          channel: "model",
+          endpoint: `http://127.0.0.1:${port}/`,
+          body: new Uint8Array(0),
+          timeoutMs: 1000,
+          authScheme: "none",
+          method: "DELETE",
+        }),
+      );
+      expect(deniedModel.code).toBe("MODEL_NETWORK_FAILED");
+      const deniedWeb = await failure(() =>
+        host.prepareModelNetwork({
+          channel: "web",
+          endpoint: `http://127.0.0.1:${port}/`,
+          body: new Uint8Array(0),
+          timeoutMs: 1000,
+          authScheme: "none",
+          method: "DELETE",
+        }),
+      );
+      expect(deniedWeb.code).toBe("MODEL_NETWORK_FAILED");
+      expect(hits.length).toBe(0);
+      const handle = await host.prepareModelNetwork({
+        channel: "mcp",
+        endpoint: `http://127.0.0.1:${port}/`,
+        body: new Uint8Array(0),
+        timeoutMs: 1000,
+        authScheme: "none",
+        method: "DELETE",
+      });
+      const seen: { status?: number } = {};
+      await host.executeModelNetwork({
+        handle,
+        onFrame: () => undefined,
+        onResponse: (info) => {
+          seen.status = info.status;
+        },
+      });
+      expect(seen.status).toBe(200);
+      expect(hits.length).toBe(1);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("onResponse 先于 onFrame，非 2xx 可见；不传回调时仍抛 MODEL_HTTP_ERROR", async () => {
+    const { server, port } = await loopbackServer((_request, response) => {
+      response.writeHead(404, {
+        "content-type": "application/json",
+        "mcp-session-id": "sess-live",
+      });
+      response.end('{"error":"gone"}');
+    });
+    try {
+      const host = nodeHost();
+      await createRuntime({
+        app: APP,
+        host,
+        require: ["network"],
+        network: { mcp: true, loopback: true },
+      });
+      const handle = await host.prepareModelNetwork({
+        channel: "mcp",
+        endpoint: `http://127.0.0.1:${port}/`,
+        body: new TextEncoder().encode("{}"),
+        timeoutMs: 2000,
+        authScheme: "none",
+      });
+      const order: string[] = [];
+      await host.executeModelNetwork({
+        handle,
+        onResponse: (info) => {
+          order.push(`status:${info.status}`);
+          expect(info.contentType).toContain("application/json");
+          expect(info.mcpSessionId).toBe("sess-live");
+        },
+        onFrame: (chunk) => {
+          order.push(`frame:${chunk}`);
+        },
+      });
+      expect(order[0]).toBe("status:404");
+      expect(order.some((one) => one.startsWith("frame:"))).toBe(true);
+
+      const again = await host.prepareModelNetwork({
+        channel: "mcp",
+        endpoint: `http://127.0.0.1:${port}/`,
+        body: new TextEncoder().encode("{}"),
+        timeoutMs: 2000,
+        authScheme: "none",
+      });
+      const error = await failure(() => host.executeModelNetwork({ handle: again, onFrame: () => undefined }));
+      expect(error.code).toBe("MODEL_HTTP_ERROR");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("UTF-8 中文在字节中间分块仍是同一段文字", async () => {
+    const payload = Buffer.from("你好世界", "utf8");
+    const { server, port } = await loopbackServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/plain" });
+      response.write(payload.subarray(0, 2));
+      setTimeout(() => {
+        response.end(payload.subarray(2));
+      }, 20);
+    });
+    try {
+      const host = nodeHost();
+      await createRuntime({
+        app: APP,
+        host,
+        require: ["network"],
+        network: { mcp: true, loopback: true },
+      });
+      const handle = await host.prepareModelNetwork({
+        channel: "mcp",
+        endpoint: `http://127.0.0.1:${port}/`,
+        body: new Uint8Array(0),
+        timeoutMs: 2000,
+        authScheme: "none",
+      });
+      let text = "";
+      await host.executeModelNetwork({
+        handle,
+        onFrame: (chunk) => {
+          text += chunk;
+        },
+      });
+      expect(text).toBe("你好世界");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("同一 handle 只派出一次；执行前取消零外发", async () => {
+    const { server, port, hits } = await loopbackServer((_request, response) => {
+      response.writeHead(200);
+      response.end("ok");
+    });
+    try {
+      const host = nodeHost();
+      await createRuntime({
+        app: APP,
+        host,
+        require: ["network"],
+        network: { mcp: true, loopback: true },
+      });
+      const first = await host.prepareModelNetwork({
+        channel: "mcp",
+        endpoint: `http://127.0.0.1:${port}/`,
+        body: new Uint8Array(0),
+        timeoutMs: 2000,
+        authScheme: "none",
+      });
+      await host.executeModelNetwork({ handle: first, onFrame: () => undefined });
+      const replay = await failure(() =>
+        host.executeModelNetwork({ handle: first, onFrame: () => undefined }),
+      );
+      expect(replay.code).toBe("CREDENTIAL_USE_TOKEN_SPENT");
+      expect(hits.length).toBe(1);
+
+      const second = await host.prepareModelNetwork({
+        channel: "mcp",
+        endpoint: `http://127.0.0.1:${port}/`,
+        body: new Uint8Array(0),
+        timeoutMs: 2000,
+        authScheme: "none",
+      });
+      await host.cancelModelNetwork(second);
+      const cancelled = await host.executeModelNetwork({ handle: second, onFrame: () => undefined });
+      expect(cancelled).toBe("cancelled");
+      expect(hits.length).toBe(1);
+      const inspected = await host.inspectModelNetwork(second);
+      expect(inspected.status).toBe("cancelled");
+      expect(inspected.dispatched).toBe(false);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("执行中取消后迟到流不再回调", async () => {
+    const { server, port } = await loopbackServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/plain" });
+      response.write("early");
+      setTimeout(() => {
+        response.end("late");
+      }, 200);
+    });
+    try {
+      const host = nodeHost();
+      await createRuntime({
+        app: APP,
+        host,
+        require: ["network"],
+        network: { mcp: true, loopback: true },
+      });
+      const handle = await host.prepareModelNetwork({
+        channel: "mcp",
+        endpoint: `http://127.0.0.1:${port}/`,
+        body: new Uint8Array(0),
+        timeoutMs: 2000,
+        authScheme: "none",
+      });
+      const frames: string[] = [];
+      const running = host.executeModelNetwork({
+        handle,
+        onFrame: (chunk) => {
+          frames.push(chunk);
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      await host.cancelModelNetwork(handle);
+      const outcome = await running;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(outcome).toBe("cancelled");
+      expect(frames.join("")).not.toContain("late");
+      const inspected = await host.inspectModelNetwork(handle);
+      expect(inspected.status).toBe("cancelled");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("未传 onResponse 时不读无关 MCP-Session-Id；web 通道也不交出它", async () => {
+    const huge = "x".repeat(4097);
+    const { server, port } = await loopbackServer((_request, response) => {
+      response.writeHead(200, {
+        "content-type": "text/plain",
+        "mcp-session-id": huge,
+      });
+      response.end("ok");
+    });
+    try {
+      const host = nodeHost();
+      await createRuntime({
+        app: APP,
+        host,
+        require: ["network"],
+        network: { web: true, mcp: true, loopback: true },
+      });
+      const omitted = await host.prepareModelNetwork({
+        channel: "web",
+        endpoint: `http://127.0.0.1:${port}/`,
+        body: new Uint8Array(0),
+        timeoutMs: 2000,
+        authScheme: "none",
+      });
+      const outcome = await host.executeModelNetwork({ handle: omitted, onFrame: () => undefined });
+      expect(outcome).toBe("completed");
+
+      const web = await host.prepareModelNetwork({
+        channel: "web",
+        endpoint: `http://127.0.0.1:${port}/`,
+        body: new Uint8Array(0),
+        timeoutMs: 2000,
+        authScheme: "none",
+      });
+      let info: { mcpSessionId?: string } | undefined;
+      await host.executeModelNetwork({
+        handle: web,
+        onFrame: () => undefined,
+        onResponse: (held) => {
+          info = held;
+        },
+      });
+      expect(info?.mcpSessionId).toBeUndefined();
+    } finally {
+      server.close();
+    }
+  });
+
+  it("mcp 通道上空的 session id 仍交给调用方，不当成没有", async () => {
+    const { server, port } = await loopbackServer((_request, response) => {
+      response.writeHead(200, {
+        "content-type": "application/json",
+        "mcp-session-id": "",
+      });
+      response.end("{}");
+    });
+    try {
+      const host = nodeHost();
+      await createRuntime({
+        app: APP,
+        host,
+        require: ["network"],
+        network: { mcp: true, loopback: true },
+      });
+      const handle = await host.prepareModelNetwork({
+        channel: "mcp",
+        endpoint: `http://127.0.0.1:${port}/`,
+        body: new Uint8Array(0),
+        timeoutMs: 2000,
+        authScheme: "none",
+      });
+      let sessionId: string | undefined;
+      await host.executeModelNetwork({
+        handle,
+        onFrame: () => undefined,
+        onResponse: (info) => {
+          sessionId = info.mcpSessionId;
+        },
+      });
+      expect(sessionId).toBe("");
+    } finally {
+      server.close();
+    }
+  });
+});
+

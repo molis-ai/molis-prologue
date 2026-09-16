@@ -479,7 +479,7 @@ describe("接在装配好的 Runtime 上", () => {
       app: APP,
       host: createMemoryHost(),
       onQueuedWork: async () => {
-        const effect = runtime.effects.prepare(
+        const effect = await runtime.effects.prepare(
           {
             kind: "mutate-external",
             subject: { what: "other", label: "queue:probe" },

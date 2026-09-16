@@ -18,7 +18,13 @@ import type {
   ModelNetworkHandle,
   ModelNetworkInspect,
   ModelNetworkInspectStatus,
+  ModelNetworkMethod,
+  ModelNetworkResponseInfo,
   PrologueHost,
+} from "../core/index.js";
+import {
+  MAX_RESPONSE_CONTENT_TYPE_CHARS,
+  MAX_RESPONSE_SESSION_ID_CHARS,
 } from "../core/index.js";
 import {
   checkNetworkTarget,
@@ -82,12 +88,61 @@ interface CallRecord {
   idleTimeoutMs: number;
   authScheme: string;
   extraHeaders: Record<string, string>;
+  method: ModelNetworkMethod;
+  channel: string;
   status: ModelNetworkInspectStatus;
   abort: AbortController;
   /** 见 `ModelNetworkInspect`。**默认是不许重发的那一边。** */
   dispatched: boolean;
   retryable: boolean;
   retryAfterMs: number | undefined;
+}
+
+
+function readNetworkMethod(value: string | undefined): ModelNetworkMethod {
+  if (value === undefined || value === "POST") {
+    return "POST";
+  }
+  if (value === "DELETE") {
+    return "DELETE";
+  }
+  throw createPrologueError(
+    "MODEL_NETWORK_FAILED",
+    "That HTTP method is not allowed on this network channel.",
+  );
+}
+
+function boundedHeader(value: string | null, limit: number, label: string): string | undefined {
+  if (value === null) {
+    return undefined;
+  }
+  if (value.length > limit) {
+    throw createPrologueError(
+      "MODEL_NETWORK_FAILED",
+      `The HTTP ${label} was too large to accept.`,
+    );
+  }
+  return value;
+}
+
+function readResponseInfo(response: Response, includeSession: boolean): ModelNetworkResponseInfo {
+  const contentType = boundedHeader(
+    response.headers.get("content-type"),
+    MAX_RESPONSE_CONTENT_TYPE_CHARS,
+    "content type",
+  );
+  const mcpSessionId = includeSession
+    ? boundedHeader(
+        response.headers.get("mcp-session-id"),
+        MAX_RESPONSE_SESSION_ID_CHARS,
+        "session id",
+      )
+    : undefined;
+  return {
+    status: response.status,
+    ...(contentType === undefined ? {} : { contentType }),
+    ...(mcpSessionId === undefined ? {} : { mcpSessionId }),
+  };
 }
 
 /**
@@ -428,6 +483,19 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
           `Egress on the "${input.channel}" channel was never allowed for this Runtime.`,
         );
       }
+      const method = readNetworkMethod(input.method);
+      if (method === "DELETE" && input.channel !== "mcp") {
+        throw createPrologueError(
+          "MODEL_NETWORK_FAILED",
+          "That HTTP method is not allowed on this network channel.",
+        );
+      }
+      if (input.channel === "model" && input.authScheme === "none") {
+        throw createPrologueError(
+          "MODEL_NETWORK_FAILED",
+          `Egress on the "${input.channel}" channel needs a credential.`,
+        );
+      }
       // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。
       const target = checkNetworkTarget(input.endpoint, allowance);
       /*
@@ -481,6 +549,8 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
         idleTimeoutMs: input.idleTimeoutMs ?? input.timeoutMs,
         authScheme: input.authScheme,
         extraHeaders: { ...(input.extraHeaders ?? {}) },
+        method,
+        channel: input.channel,
         status: "prepared",
         abort: new AbortController(),
         /*
@@ -501,10 +571,38 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       // status 由 cancelModelNetwork 跨闭包改写，读写都走这两个入口，
       // 免得 TypeScript 把它收窄成赋值那一刻的字面量。
       const setStatus = (next: ModelNetworkInspectStatus): void => {
+        if (record.status === "cancelled") {
+          return;
+        }
         record.status = next;
       };
       const isCancelled = (): boolean => record.status === "cancelled";
-      setStatus("running");
+      let deliveredResponse = false;
+      const emitFrame = (chunk: string): void => {
+        if (isCancelled() || chunk.length === 0) {
+          return;
+        }
+        input.onFrame(chunk);
+      };
+      /**
+       * 正文按字节交。**传了 `onBytes` 就不再解码，也不再调 `onFrame`。**
+       *
+       * 音频和图片的字节 UTF-8 解不出来，会变成替换字符——而一份解码过
+       * 的音频不是一份坏掉的音频，它是一份别的东西。
+       */
+      const emitBytes = (chunk: Uint8Array): void => {
+        if (isCancelled() || chunk.byteLength === 0 || input.onBytes === undefined) {
+          return;
+        }
+        input.onBytes(chunk);
+      };
+      const emitResponse = (info: ModelNetworkResponseInfo): void => {
+        if (isCancelled() || deliveredResponse || input.onResponse === undefined) {
+          return;
+        }
+        deliveredResponse = true;
+        input.onResponse(info);
+      };
 
       // 消费许可：取走（用过即废），再核过期。重放同一个 handle
       // 时表里已经没有它了，出网次数为零。
@@ -531,8 +629,25 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       if (record.authScheme !== "none" && secret.length < 1) {
         throw createPrologueError("MODEL_NETWORK_FAILED", "Credential is not available.");
       }
+      if (isCancelled()) {
+        return "cancelled";
+      }
+      setStatus("running");
       const headers = new Headers(record.extraHeaders);
-      headers.set("content-type", "application/json");
+      /*
+       * **JSON 是默认，不是强制。**
+       *
+       * 原来这一句无条件盖上去，于是一个 adapter 在 `extraHeaders` 里
+       * 明写的类型会被**静默丢掉**——它以为自己声明了 multipart，发出
+       * 去的仍然标着 JSON，而对方按标着的那个解。声明了等于什么也不做，
+       * 是这套 SDK 一直在挡的那种。
+       *
+       * 现在只在没人说过的时候填。想发别的类型（改图那条路的
+       * multipart）就自己在 `extraHeaders` 里写清楚。
+       */
+      if (!headers.has("content-type")) {
+        headers.set("content-type", "application/json");
+      }
       if (record.authScheme === "x-api-key") {
         headers.set("x-api-key", secret);
       } else if (record.authScheme === "bearer") {
@@ -546,6 +661,9 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       // 附件在这一刻才替进体里。和密钥同一条路子：**内容从头到尾
       // 没进过域代码**，也不在任何回执或事件里。
       const body = await spliceAttachments(record.body, record.attachments, intake);
+      if (isCancelled()) {
+        return "cancelled";
+      }
 
       /*
        * **连接和空闲分开计时。**
@@ -561,6 +679,9 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       let target: CheckedTarget = { url: record.endpoint, origin: record.credentialOrigin };
       let response: Response | undefined;
       for (let hop = 0; ; hop += 1) {
+        if (isCancelled()) {
+          return "cancelled";
+        }
         /*
          * **在 `fetch` 之前就翻成「派出了」。**
          *
@@ -569,7 +690,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
          */
         record.dispatched = true;
         response = await fetch(target.url, {
-          method: "POST",
+          method: record.method,
           headers,
           body,
           redirect: "manual",
@@ -585,6 +706,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
             record.dispatched = false;
             record.retryable = true;
           }
+          setStatus("failed");
           throw errorFromUnknown(error);
         });
         if (isCancelled() || response === undefined) {
@@ -614,18 +736,27 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
         await assertTargetResolves(target.url, allowance, resolveHost);
       }
       if (!response.ok) {
-        setStatus("failed");
         // 只认对方自己说的。400 这类是请求本身不对，重发一百次也一样。
         record.retryable = PROVIDER_SAYS_RETRY.has(response.status);
         record.retryAfterMs = record.retryable
           ? parseRetryAfter(response.headers.get("retry-after"), readNodeClock().wallTimeMs)
           : undefined;
-        throw createPrologueError(
-          "MODEL_HTTP_ERROR",
-          `The model provider rejected the request (${response.status}).`,
-        );
+        if (input.onResponse !== undefined) {
+          emitResponse(readResponseInfo(response, record.channel === "mcp"));
+        } else {
+          setStatus("failed");
+          throw createPrologueError(
+            "MODEL_HTTP_ERROR",
+            `The model provider rejected the request (${response.status}).`,
+          );
+        }
+      } else if (input.onResponse !== undefined) {
+        emitResponse(readResponseInfo(response, record.channel === "mcp"));
       }
       if (response.body === null) {
+        if (isCancelled()) {
+          return "cancelled";
+        }
         setStatus("completed");
         return "completed";
       }
@@ -656,14 +787,30 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
             return "cancelled";
           }
           armIdle();
-          input.onFrame(decoder.decode(chunk, { stream: true }));
+          if (input.onBytes === undefined) {
+            emitFrame(decoder.decode(chunk, { stream: true }));
+          } else {
+            emitBytes(chunk);
+          }
         }
+      } catch (error) {
+        if (isCancelled()) {
+          return "cancelled";
+        }
+        throw errorFromUnknown(error);
       } finally {
         if (idle !== undefined) {
           clearTimeout(idle);
         }
       }
-      input.onFrame(decoder.decode());
+      /*
+       * 解码器手里可能还压着半个字符，收尾时交出来。
+       *
+       * **按字节那条路走到这儿是空的**：那条路一次都没喂过解码器，所以
+       * `decode()` 回空串，`emitFrame` 当场返回。不为它加一道判断——
+       * 一道永远不改变结果的判断和没有它是同一件事。
+       */
+      emitFrame(decoder.decode());
       if (isCancelled()) {
         return "cancelled";
       }
@@ -676,7 +823,14 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
         return;
       }
       record.status = "cancelled";
-      record.abort.abort();
+      if (record.abort.signal.aborted) {
+        return;
+      }
+      try {
+        record.abort.abort();
+      } catch {
+        // 已经停了。取消本身不得再抛给调用方。
+      }
     },
     async inspectModelNetwork(handle): Promise<ModelNetworkInspect> {
       const record = calls.get(handle.id);
@@ -862,7 +1016,11 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       return mutation.listCheckpoints(input.rootRef.id, input.sessionId);
     },
     async previewRewind(input) {
-      return mutation.previewRewind(input.rootRef.id, input.checkpointId);
+      return mutation.previewRewind(input.rootRef.id, input.checkpointId, {
+        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+        ...(input.includeContents === undefined ? {} : { includeContents: input.includeContents }),
+        ...(input.maxBytes === undefined ? {} : { maxBytes: input.maxBytes }),
+      });
     },
     async changePath(input) {
       // 删和挪都是写。**每一次都再核一遍档位**，和补丁一个待遇。

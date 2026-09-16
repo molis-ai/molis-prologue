@@ -80,10 +80,14 @@ describe("索引落盘", () => {
     await mine.applyPatch(plan, await runtime.readClock());
 
     expect(await mine.checkpoints(session.ref.id)).toHaveLength(1);
-    // 别人的 Session 上看不到——回退到别的会话的改动上是最难查的一种事故。
-    expect(await mine.checkpoints("ses_someone_else")).toHaveLength(0);
-    // 不筛就是这一份根上的全部。
-    expect((await mine.checkpoints()).length).toBeGreaterThan(0);
+    // 绑定了 Session 的 mutator 默认自己的范围；显式要别人的必须失败。
+    expect(await mine.checkpoints()).toHaveLength(1);
+    expect((await failure(() => mine.checkpoints("ses_someone_else"))).code).toBe(
+      "CHECKPOINT_NOT_FOUND",
+    );
+    // 未绑定 Session 的管理入口仍能看整根。
+    const admin = runtime.createMutator({ rootRef, mode: "build" });
+    expect((await admin.checkpoints()).length).toBeGreaterThan(0);
   });
 
   it("**删和移打的检查点也有归属**，不然按 Session 列不到、回退也回不了", async () => {

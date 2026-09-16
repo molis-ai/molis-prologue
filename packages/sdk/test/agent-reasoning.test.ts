@@ -22,6 +22,7 @@ describe("Agent 循环里的推理与未知帧", () => {
       script: {
         frames: [
           'data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hmm"}}\n',
+          'data: {"type":"content_block_delta","delta":{"type":"signature_delta","signature":"secret-sig"}}\n',
           'data: {"type":"never_seen_before","x":1}\n',
           'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Answer"}}\n',
           'data: {"type":"message_stop"}\n',
@@ -75,6 +76,8 @@ describe("Agent 循环里的推理与未知帧", () => {
     expect(text).toBe("Answer");
     expect(text).not.toContain("hmm");
     expect(text).not.toContain("never_seen_before");
+    expect(text).not.toContain("secret-sig");
+    expect(JSON.stringify(seen.filter((one) => one.type === "unknown"))).not.toContain("secret-sig");
     await runtime.shutdown();
   });
 });

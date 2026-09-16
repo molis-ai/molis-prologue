@@ -78,8 +78,29 @@ describe("真实项目上的上下文装配", () => {
 
     const texts = pack.items.map((item) => item.text).join("\n");
     expect(texts).toContain("This project uses pnpm for tests.");
-    // 指令排在用户消息之前。
-    expect(pack.items[0]?.source).toBe("project-instructions");
+    // 指令排在用户消息之前。**按来源等级比，不按下标**——等级是
+    // `developer` → 项目约定 → 用户 → 数据，而 `developer` 那一档现在
+    // 还有 Runtime 自己说的那行日期。
+    const at = (source: string): number => pack.items.findIndex((one) => one.source === source);
+    expect(at("project-instructions")).toBeGreaterThanOrEqual(0);
+    expect(at("project-instructions")).toBeLessThan(at("user"));
+    /*
+     * **今天几号也在包里。** 模型的权重停在某个时间点，而这一跑可能
+     * 发生在那之后好几年；不告诉它，它会把「最近」「最新版本」按训练
+     * 时那个时间算——而那种错看起来完全正常。
+     */
+    expect(texts).toContain("Today's date on this machine is");
+    // **只到日。** 带上时分秒的话 prompt cache 的前缀每次都不一样。
+    expect(texts).not.toMatch(/Today's date on this machine is \S*T/);
+    /*
+     * **它归 `developer` 那一档**，和技能目录同一个理由：这是 Runtime
+     * 自己登记的东西，网页塞不进来，模型也改不了它。
+     *
+     * 归数据那几档的话它会**排在用户消息之后、而且先被挤掉**——于是
+     * 上下文一紧，模型就又不知道今天几号了，却没有任何地方说过。
+     */
+    const clockItem = pack.items.find((one) => one.origin === "runtime:clock");
+    expect(clockItem?.source).toBe("developer");
     await runtime.shutdown();
   });
 

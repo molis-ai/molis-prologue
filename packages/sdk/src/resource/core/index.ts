@@ -10,6 +10,10 @@ export {
   type ResourceStore,
 } from "./publish.js";
 export {
+  createStoredPublishedResources,
+  type PublishedResourceStore,
+} from "./stored-resource.js";
+export {
   beginIntake,
   DEFAULT_INTAKE_LIMITS,
   type IntakeBatch,
@@ -46,3 +50,4 @@ export {
   type ParsedDocument,
   type ParseLimits,
 } from "./parse.js";
+export { readAllBytes } from "./publish.js";

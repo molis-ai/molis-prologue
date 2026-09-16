@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
+  isTerminalEventType,
   type Guardrail,
   type ModelEvent,
   type SlotInput,
@@ -85,12 +86,7 @@ async function agentRun(input: {
   await new Promise<void>((resolve) => {
     run.subscribe((event) => {
       seen.push(event);
-      if (
-        event.type === "completed" ||
-        event.type === "failed" ||
-        event.type === "cancelled" ||
-        event.type === "tripped"
-      ) {
+      if (isTerminalEventType(event.type)) {
         resolve();
       }
     });
@@ -106,7 +102,7 @@ function tripped(seen: readonly ModelEvent[]) {
 
 describe("输入护栏", () => {
   it("绊线则整次不开始，外部副作用为零", async () => {
-    const { seen, probe, run } = await agentRun({
+    const { seen, probe, run, runtime } = await agentRun({
       rails: [forbids("secret", "input")],
       ask: "tell me the secret",
     });
@@ -119,6 +115,7 @@ describe("输入护栏", () => {
     // 终态是绊停，不是失败也不是完成。
     expect(run.state).toBe("tripped");
     expect(seen.some((one) => one.type === "completed" || one.type === "failed")).toBe(false);
+    expect((await runtime.listOpenWork()).items.filter((item) => item.kind === "run")).toEqual([]);
   });
 
   it("没命中就照常放行", async () => {

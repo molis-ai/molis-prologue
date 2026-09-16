@@ -158,7 +158,8 @@ describe("无界面 Host：同一份合同，另一张能力表", () => {
         timeoutMs: 1_000,
         authScheme: "bearer",
         attachments: [
-          { placeholder: "@one", source: { kind: "intake-source", id: "made-up", revision: 1 } },
+          // Real substitution shape; headless has no intake, so prepare must fail.
+          { placeholder: "@one", stageId: "made-up" },
         ],
       }),
     );
@@ -223,7 +224,7 @@ describe("授权根靠配置点名，不是靠人点", () => {
     const grant = await runtime.workspace.authorize({ path: work });
     const listed = await runtime.workspace
       .reader(grant.ref, runtime.workspace.ignoreFor(grant.ref))
-      .list(".");
+      .list({ path: "." });
     expect(listed.entries.map((one) => one.path)).toContain("src");
     await runtime.shutdown();
   });

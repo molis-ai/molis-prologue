@@ -3,8 +3,13 @@ import { createObservationLog, type ObservationLog } from "./patch.js";
 // 通配转正则住在 kernel：`context` 那边解析嵌套规则也要用同一份，而
 // `workspace` 反过来依赖 `context`——两边各留一份就会各自漂。
 import { globToRegExp } from "../../kernel/core/index.js";
-import type { WorkspaceChange, WorkspaceReadPort, WorkspaceWatch } from "../../host/core/index.js";
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type {
+  WorkspaceChange,
+  WorkspaceGrant,
+  WorkspaceReadPort,
+  WorkspaceWatch,
+} from "../../host/core/index.js";
+import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import type { PrologueHost, WorkspaceEntry, WorkspaceMatch } from "../../host/core/index.js";
 import type { SandboxPosture } from "../../effect-policy/core/index.js";
 
@@ -150,6 +155,19 @@ export interface Workspace {
     readonly posture?: SandboxPosture;
   }): Promise<AuthorizedRoot>;
   /**
+   * 消费 Host 已签发的授权。**不消费路径。**
+   *
+   * 先核引用形状，再问同一 Host 这个根是否真的可用；通过之后和
+   * `authorize` 走同一份域登记：忽略规则、档位、工作目录、默认不信任。
+   * 失败不留下域根。传入对象随后被改，已登记的根也不跟着变。
+   */
+  adopt(
+    grant: WorkspaceGrant,
+    options?: {
+      readonly posture?: SandboxPosture;
+    },
+  ): Promise<AuthorizedRoot>;
+  /**
    * 这一份根冻住的那份忽略规则。
    *
    * **只有这一个入口**：各处自己 `createIgnoreRules()` 的话，同一个
@@ -224,6 +242,33 @@ interface Held {
   readonly observed: ObservationLog;
 }
 
+/**
+ * 登记前先拷一份。调用方随后改传入对象，不能改已经核过的引用和名字。
+ */
+function copyWorkspaceGrant(grant: WorkspaceGrant): WorkspaceGrant {
+  if (typeof grant !== "object" || grant === null) {
+    throw invalidWorkspaceGrant();
+  }
+  const value = grant as { ref?: unknown; displayName?: unknown };
+  if (typeof value.displayName !== "string" || value.displayName.length < 1) {
+    throw invalidWorkspaceGrant();
+  }
+  let ref: ExactRef<"authorized-root">;
+  try {
+    ref = validateExactRef(value.ref, "authorized-root");
+  } catch {
+    throw invalidWorkspaceGrant();
+  }
+  return {
+    ref: { kind: "authorized-root", id: ref.id, revision: ref.revision },
+    displayName: value.displayName,
+  };
+}
+
+function invalidWorkspaceGrant(): never {
+  throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Workspace grant is invalid.");
+}
+
 function normalize(path: string): string {
   const trimmed = path.trim().replace(/^\.\//, "").replace(/\/+$/, "");
   if (trimmed === "" || trimmed === ".") {
@@ -261,31 +306,47 @@ export function createWorkspace(input: {
     return entry;
   };
 
+  /**
+   * authorize 与 adopt 共用的域登记。Host 根必须已经可用。
+   * 忽略文件读完、规则合法之后才入表——失败不留下域根。
+   */
+  const registerFromGrant = async (
+    grant: WorkspaceGrant,
+    posture: SandboxPosture | undefined,
+  ): Promise<AuthorizedRoot> => {
+    const ignoreLines = await loadIgnoreFiles(async (name) =>
+      input.host.readFile({ rootRef: grant.ref, path: name }),
+    );
+    const root: AuthorizedRoot = Object.freeze({
+      ref: grant.ref,
+      displayName: grant.displayName,
+      // 档位冻在这一份根上。根换了旧档位不跟过去。
+      posture: posture ?? input.defaultPosture,
+      workingDirectory: ".",
+      ignoreLines,
+      /*
+       * **默认不信任。**
+       *
+       * 新授权的根一律不信任——从网上克隆来的仓库和自己写了三年的
+       * 那个，在这一刻看起来一模一样。
+       */
+      trusted: false,
+    });
+    held.set(grant.ref.id, { root, observed: createObservationLog() });
+    return root;
+  };
+
   return {
     async authorize({ path, posture }): Promise<AuthorizedRoot> {
       const grant = await input.host.authorizeRoot({ path });
-      // 忽略文件在**这一刻**读一次并冻住。读不到就是没有；内容非法则
-      // 授权失败——不退化成「不过滤」。
-      const ignoreLines = await loadIgnoreFiles(async (name) =>
-        input.host.readFile({ rootRef: grant.ref, path: name }),
-      );
-      const root: AuthorizedRoot = Object.freeze({
-        ref: grant.ref,
-        displayName: grant.displayName,
-        // 档位冻在这一份根上。根换了旧档位不跟过去。
-        posture: posture ?? input.defaultPosture,
-        workingDirectory: ".",
-        ignoreLines,
-        /*
-         * **默认不信任。**
-         *
-         * 新授权的根一律不信任——从网上克隆来的仓库和自己写了三年的
-         * 那个，在这一刻看起来一模一样。
-         */
-        trusted: false,
-      });
-      held.set(grant.ref.id, { root, observed: createObservationLog() });
-      return root;
+      return registerFromGrant(grant, posture);
+    },
+
+    async adopt(grant, options): Promise<AuthorizedRoot> {
+      const copied = copyWorkspaceGrant(grant);
+      // 核验走现有只读口：列举根自己。不是再授权一次，也不编一个文件名去读。
+      await input.host.listDir({ rootRef: copied.ref, path: "." });
+      return registerFromGrant(copied, options?.posture);
     },
 
     roots(): readonly AuthorizedRoot[] {

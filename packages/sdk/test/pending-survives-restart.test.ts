@@ -33,7 +33,7 @@ describe("等待跨重启", () => {
   it("打开中的等待重启后还在，而且答得动", async () => {
     const host = createMemoryHost();
     const first = await boot(host);
-    const opened = first.effects.prepare(propose("fp-1"), await first.readClock());
+    const opened = await first.effects.prepare(propose("fp-1"), await first.readClock());
     expect(opened.pending?.state).toBe("open");
     const pendingRef = opened.pending!.ref;
     await first.shutdown();
@@ -45,7 +45,7 @@ describe("等待跨重启", () => {
     expect(second.effects.pendings.get(pendingRef)?.state).toBe("open");
 
     // 读回来的那一笔真的答得动。
-    const outcome = second.effects.pendings.answer(
+    const outcome = await second.effects.pendings.answer(
       pendingRef,
       { kind: "effect-approval", answer: "allow" },
       await second.readClock(),
@@ -57,9 +57,9 @@ describe("等待跨重启", () => {
     const host = createMemoryHost();
     const first = await boot(host);
     const now = await first.readClock();
-    const opened = first.effects.prepare(propose("fp-1"), now);
+    const opened = await first.effects.prepare(propose("fp-1"), now);
     const pendingRef = opened.pending!.ref;
-    first.effects.pendings.answer(pendingRef, { kind: "effect-approval", answer: "deny" }, now);
+    await first.effects.pendings.answer(pendingRef, { kind: "effect-approval", answer: "deny" }, now);
     await first.shutdown();
 
     const second = await boot(host);
@@ -67,10 +67,19 @@ describe("等待跨重启", () => {
     // **结掉的不进现役账。** 读回来就等于让人再答一次。
     expect(back.map((one) => one.ref.id)).not.toContain(pendingRef.id);
     expect(second.effects.pendings.get(pendingRef)).toBeUndefined();
+    const recovered = await second.effects.readRecovery();
+    expect(recovered.effects).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ref: opened.ref,
+          pending: expect.objectContaining({ ref: pendingRef, state: "settled" }),
+        }),
+      ]),
+    );
 
     let failure: PrologueError | undefined;
     try {
-      second.effects.pendings.answer(
+      await second.effects.pendings.answer(
         pendingRef,
         { kind: "effect-approval", answer: "allow" },
         await second.readClock(),
@@ -84,7 +93,7 @@ describe("等待跨重启", () => {
   it("过期仍走 Host 时钟：读回来那一刻就按当前读数定死", async () => {
     const host = createMemoryHost();
     const first = await boot(host);
-    const opened = first.effects.prepare(propose("fp-1"), await first.readClock());
+    const opened = await first.effects.prepare(propose("fp-1"), await first.readClock());
     const pendingRef = opened.pending!.ref;
     const expiresAtMs = opened.pending!.expiresAtMs;
     await first.shutdown();
@@ -103,8 +112,8 @@ describe("等待跨重启", () => {
     const host = createMemoryHost();
     const first = await boot(host);
     const now = await first.readClock();
-    const opened = first.effects.prepare(propose("fp-1"), now);
-    const outcome = first.effects.pendings.answer(
+    const opened = await first.effects.prepare(propose("fp-1"), now);
+    const outcome = await first.effects.pendings.answer(
       opened.pending!.ref,
       { kind: "effect-approval", answer: "later" },
       now,
@@ -117,5 +126,95 @@ describe("等待跨重启", () => {
     // 稍后是挂起，不是放行——那笔挂起的等待重启后还得在。
     expect(back.map((one) => one.ref.id)).toContain(reopened.id);
     expect(back.map((one) => one.ref.id)).not.toContain(opened.pending!.ref.id);
+    expect(second.effects.get(opened.ref)).toMatchObject({
+      state: "awaiting-approval",
+      pending: { ref: reopened, state: "open" },
+    });
+    expect(second.effects.get(opened.ref)?.pending?.expiresAtMs).toBeDefined();
+  });
+
+  it("调整后旧批准跨重启不能再派出", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const now = await first.readClock();
+    const opened = await first.effects.prepare(propose("fp-adjust"), now);
+    const later = await first.effects.pendings.answer(
+      opened.pending!.ref,
+      { kind: "effect-approval", answer: "later" },
+      now,
+    );
+    await first.effects.pendings.answer(
+      later.reopened!.ref,
+      { kind: "effect-approval", answer: "adjust", adjusted: { text: "revised" } },
+      now,
+    );
+    await first.shutdown();
+
+    const second = await boot(host);
+    expect(second.effects.get(opened.ref)?.state).toBe("denied");
+    expect(await second.restorePendings()).toEqual([]);
+    let writes = 0;
+    let failure: PrologueError | undefined;
+    try {
+      await second.effects.dispatch(opened.ref, { recheck: () => true, run: async () => void (writes += 1) });
+    } catch (caught) {
+      failure = caught as PrologueError;
+    }
+    expect(failure?.code).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(writes).toBe(0);
+  });
+});
+
+/**
+ * **界面动作那一笔也要读得回来。**
+ *
+ * 写的时候主体是原样落盘的，认不认得出来全看读那一侧——少一支，那一
+ * 条待批在重启之后**整条消失**，而人以为自己还欠一个点头。
+ */
+describe("等待跨重启：界面动作", () => {
+  const ON_BANK = {
+    what: "surface" as const,
+    surface: "browser" as const,
+    scope: "https://bank.example",
+    action: "pointer",
+  };
+
+  async function bootUi(host: ReturnType<typeof createMemoryHost>) {
+    return createRuntime({
+      app: APP,
+      host,
+      rules: [{ source: "user", effect: "ask", match: { what: "surface", scope: "https://bank.example" } }],
+      posture: { sandbox: "workspace-write" },
+    });
+  }
+
+  it("**在网银上点一下那笔，重启之后还在，而且答得动**", async () => {
+    const host = createMemoryHost();
+    const first = await bootUi(host);
+    const opened = await first.effects.prepare(
+      {
+        kind: "mutate-local",
+        subject: ON_BANK,
+        summary: "On this browser: click (1×left) at 10,20.",
+        inputFingerprint: "ui-fp-1",
+      },
+      await first.readClock(),
+    );
+    expect(opened.pending?.state).toBe("open");
+    const pendingRef = opened.pending!.ref;
+    await first.shutdown();
+
+    const second = await bootUi(host);
+    const back = await second.restorePendings();
+    expect(back.map((one) => one.ref.id)).toContain(pendingRef.id);
+    // **主体原样读回来**——少一项，人看到的就不是他当初被问的那件事。
+    expect(second.effects.get(opened.ref)?.proposal.subject).toEqual(ON_BANK);
+    const outcome = await second.effects.pendings.answer(
+      pendingRef,
+      { kind: "effect-approval", answer: "allow" },
+      await second.readClock(),
+    );
+    expect(outcome.authorized).toBe(true);
+    await second.shutdown();
   });
 });

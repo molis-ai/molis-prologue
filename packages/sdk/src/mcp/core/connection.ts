@@ -70,6 +70,16 @@ export type McpHandshake = (connection: McpConnection) => Promise<{
   readonly prompts: readonly string[];
 }>;
 
+/**
+ * 登记表撤权时通知传输主人的窄口。
+ *
+ * 登记表只写元数据和快照；真正的会话、请求和进程不在这里。
+ * 断开、停用、删除都走这一下，好让传输侧立刻封新外发并请求关闭。
+ */
+export interface McpRegistryHooks {
+  readonly onInvalidate?: (ref: ExactRef<"mcp-connection">) => void;
+}
+
 export interface McpRegistry {
   add(input: McpConnectionInput): McpConnection;
   remove(ref: ExactRef<"mcp-connection">): void;
@@ -80,6 +90,9 @@ export interface McpRegistry {
    *
    * 协议大版本对不上就失败——**不半实现**。未列入的能力（服务端反过来
    * 调模型、看本机根目录）明确不支持。
+   *
+   * 握手过程中若被撤销、停用、删除或换成一次更新的连接，迟到的握手
+   * **不得把状态改回 connected**。
    */
   connect(ref: ExactRef<"mcp-connection">, handshake: McpHandshake): Promise<McpSnapshot>;
   /** 断线。**快照不能冒充仍活着**——拿快照的人要看得出连接掉了。 */
@@ -99,9 +112,14 @@ interface Entry {
   enabled: boolean;
   health: McpHealth;
   snapshot: McpSnapshot | undefined;
+  /**
+   * 每一次 connect / 撤销都加一。迟到的握手拿着旧世代回来，不能覆盖
+   * 现在的连接。
+   */
+  connectEpoch: number;
 }
 
-export function createMcpRegistry(): McpRegistry {
+export function createMcpRegistry(hooks: McpRegistryHooks = {}): McpRegistry {
   const entries = new Map<string, Entry>();
 
   const shape = (entry: Entry): McpConnection => ({
@@ -122,6 +140,14 @@ export function createMcpRegistry(): McpRegistry {
     return held;
   };
 
+  const invalidate = (entry: Entry): void => {
+    entry.connectEpoch += 1;
+    entry.health = entry.input.transport === "in-process" ? "not-reattached" : "disconnected";
+    // 快照跟着作废。**不能冒充仍活着。**
+    entry.snapshot = undefined;
+    hooks.onInvalidate?.(entry.ref);
+  };
+
   return {
     add(input): McpConnection {
       if (entries.has(input.id)) {
@@ -135,12 +161,18 @@ export function createMcpRegistry(): McpRegistry {
         // 而是「没重挂」——两者的修法不一样，报错也该不一样。
         health: input.transport === "in-process" ? "not-reattached" : "disconnected",
         snapshot: undefined,
+        connectEpoch: 0,
       };
       entries.set(input.id, entry);
       return shape(entry);
     },
 
     remove(ref): void {
+      const held = entries.get(ref.id);
+      if (held !== undefined) {
+        held.connectEpoch += 1;
+        hooks.onInvalidate?.(held.ref);
+      }
       entries.delete(ref.id);
     },
 
@@ -149,8 +181,7 @@ export function createMcpRegistry(): McpRegistry {
       entry.enabled = enabled;
       if (!enabled) {
         // 停用就是断开。留着快照会让停用后的服务看起来还能调。
-        entry.health = entry.input.transport === "in-process" ? "not-reattached" : "disconnected";
-        entry.snapshot = undefined;
+        invalidate(entry);
       }
       return shape(entry);
     },
@@ -164,7 +195,14 @@ export function createMcpRegistry(): McpRegistry {
       if (!entry.enabled) {
         throw createPrologueError("MCP_NOT_CONNECTED", `MCP connection "${entry.input.id}" is disabled.`);
       }
+      const epoch = (entry.connectEpoch += 1);
       const held = await handshake(shape(entry));
+      if (entries.get(ref.id) !== entry || entry.connectEpoch !== epoch || !entry.enabled) {
+        throw createPrologueError(
+          "MCP_NOT_CONNECTED",
+          `Connection "${entry.input.id}" was revoked before the handshake finished; nothing was kept.`,
+        );
+      }
       if (held.protocolMajor !== entry.input.protocolMajor) {
         // **禁止静默升级。** 对方换了大版本就是另一套语义。
         entry.health = "unavailable";
@@ -187,10 +225,7 @@ export function createMcpRegistry(): McpRegistry {
     },
 
     disconnect(ref): void {
-      const entry = entryOf(ref);
-      entry.health = entry.input.transport === "in-process" ? "not-reattached" : "disconnected";
-      // 快照跟着作废。**不能冒充仍活着。**
-      entry.snapshot = undefined;
+      invalidate(entryOf(ref));
     },
 
     snapshotOf(ref): McpSnapshot {

@@ -36,6 +36,15 @@ export type EffectKind =
  * `command:rm -rf /` 拦不住多打一个空格或写成 `/bin/rm`。
  * 每一类各按自己的语义比，那几个洞才关得上。
  */
+/**
+ * 一台能被观察和操作的界面是哪一种。
+ *
+ * **定义在这一册，因为它是策略词汇的一部分。** `ui-control` 从这里
+ * 引过去再对外露出同一个名字——两边各写一份的话，加第三种界面的人
+ * 只会记得改一处，而漏掉的那处决定规则认不认得它。
+ */
+export type SurfaceKind = "browser" | "desktop";
+
 export type PolicySubject =
   /** 路径**按段**存。段是唯一能挡住 `src` / `src-secrets` 混淆的粒度。 */
   | Readonly<{ what: "path"; segments: readonly string[] }>
@@ -45,6 +54,17 @@ export type PolicySubject =
   | Readonly<{ what: "network"; origin: string }>
   /** 工具调用：名字加这次的输入。输入用来做 `Tool(内容模式)` 的匹配。 */
   | Readonly<{ what: "tool"; name: string; input: string }>
+  /**
+   * 界面动作：**对哪一台、对谁、做什么**。
+   *
+   * `scope` 是这一类存在的理由。少了它，规则只写得出「允许点桌面」，
+   * 写不出「可以点浏览器，但别碰网银」——而后者才是人真正想说的那句。
+   *
+   * 三项都**完全相等**才算，不做前缀：`scope` 在浏览器上是 origin，
+   * 按前缀比会把 `https://bank.example.evil.com` 放进
+   * `https://bank.example` 的规则里，和 `network` 那一类踩的是同一个洞。
+   */
+  | Readonly<{ what: "surface"; surface: SurfaceKind; scope: string; action: string }>
   /** 归不进上面几类的。**归不了类就不该被当成安全的**。 */
   | Readonly<{ what: "other"; label: string }>;
 
@@ -70,8 +90,26 @@ export type RuleMatcher =
   | Readonly<{ what: "command"; executable?: string; argvPrefix?: readonly string[] }>
   /** origin **完全相等**才算。前缀比会把 `example.com.evil.com` 放进来。 */
   | Readonly<{ what: "network"; origin?: string }>
-  /** `Tool(内容模式)`：名字要相等，`inputGlob` 给了就拿这次的输入去套。 */
-  | Readonly<{ what: "tool"; name?: string; inputGlob?: string }>
+  /**
+   * 工具调用。几项同时给就是同时成立，缺的那项不约束。
+   *
+   * - `name`：规范名**完全相等**。
+   * - `namePrefix`：规范名的**非空字面前缀**，不是 glob / 正则 / 路径。
+   *   `mcp:` 能挑到 `mcp:server/tool`，挑不到 `invoke-skill` 或 `mcpfoo`。
+   * - `inputGlob`：给了就拿这次的输入去套。
+   */
+  | Readonly<{ what: "tool"; name?: string; namePrefix?: string; inputGlob?: string }>
+  /**
+   * 界面动作。三项**都完全相等**才算，缺的那项不约束。
+   *
+   * 所以一条规则可以只写 `{ what: "surface", scope: "https://bank.example" }`
+   * ——那一家的任何界面动作全拦；也可以只写 `{ action: "upload" }`
+   * ——哪儿都不许往外传文件。
+   *
+   * **一律精确比，没有前缀那一档。** 这一类的 `scope` 是 origin 和
+   * 应用身份，前缀比在这两种值上都是有洞的。
+   */
+  | Readonly<{ what: "surface"; surface?: SurfaceKind; scope?: string; action?: string }>
   | Readonly<{ what: "other"; labelPrefix: string }>;
 
 export interface PolicyRule {
@@ -172,6 +210,77 @@ const ALWAYS_DENIED: readonly RuleMatcher[] = Object.freeze([
   { what: "other", labelPrefix: DESTRUCTIVE_DATA_SOURCE_LABEL },
 ]);
 
+/** scope 最多这么长。进回执和规则的东西不该是一整页。 */
+const MAX_SCOPE_CHARS = 200;
+
+/**
+ * 核一遍 scope**确实是粗粒度的那一个**。
+ *
+ * **住在策略这一册**，因为它校的是 `{ what: "surface", scope }` 那一项
+ * 的形状——而校同一个形状的地方不止一处：界面驱动报上来时要校，插件
+ * 清单声明「会碰哪几台界面」时也要校。各写一份的话两处迟早分岔，而分
+ * 岔的那一刻是「声明过的界面永远匹配不上真正的规则」。
+ *
+ * 这不能只写在注释里：一条完整 URL 塞进来，规则会变成一次性的
+ * （`?page=2` 就不匹配了），而那截查询串会跟着策略主体进副作用账和
+ * 安装摘要——那两处正是令牌最不该出现的地方。
+ */
+export function assertScope(kind: SurfaceKind, raw: string): string {
+  if (raw.length === 0 || raw.length > MAX_SCOPE_CHARS) {
+    throw createPrologueError(
+      "UI_SCOPE_INVALID",
+      `This surface reported a scope of ${String(raw.length)} characters; it must be between 1 and ${String(MAX_SCOPE_CHARS)}.`,
+    );
+  }
+  if (kind === "browser") {
+    /*
+     * **必须正好等于自己的 origin。**
+     *
+     * 比「以 origin 开头」严一档，而那一档正是要紧的：
+     * `https://bank.example/pay?token=…` 是以 origin 开头的。
+     */
+    let origin: string;
+    try {
+      origin = new URL(raw).origin;
+    } catch {
+      throw createPrologueError("UI_SCOPE_INVALID", "This browser surface reported a scope that is not a URL.");
+    }
+    if (origin !== raw) {
+      throw createPrologueError(
+        "UI_SCOPE_INVALID",
+        "A browser scope must be exactly an origin — scheme, host and port, with no path, query or fragment.",
+      );
+    }
+    return raw;
+  }
+  /*
+   * 桌面：**不收路径形状**。
+   *
+   * 按二进制文件在哪儿认应用是可伪造的——把一份可执行文件放到那个
+   * 位置上，规则就认了它。要的是 bundle id / AUMID / 签名主体。
+   */
+  if (raw.startsWith("/") || raw.startsWith("~") || raw.includes("\\") || /^[A-Za-z]:/.test(raw)) {
+    throw createPrologueError(
+      "UI_SCOPE_INVALID",
+      "A desktop scope must be a stable application identity (bundle id, AUMID, or signed publisher and product), not a filesystem path.",
+    );
+  }
+  return raw;
+}
+
+/**
+ * 这一笔是不是撞在**任何姿态都拒**的那张表上。
+ *
+ * 导出它的理由和 `DESTRUCTIVE_DATA_SOURCE_LABEL` 一样：**地板只能有
+ * 一份**。界面动作里的「上传本机某个文件」要在准备阶段就照这张表核
+ * 一遍——一次往外传 `~/.ssh/id_rsa` 的上传，它的策略主体是那一家
+ * 网站，而那张表管的是路径，两者对不上，于是那条 `.ssh` 地板根本不
+ * 会被问到。各写一份的话，改地板的人只会记得改这一处。
+ */
+export function alwaysDenies(subject: PolicySubject): boolean {
+  return ALWAYS_DENIED.some((matcher) => subjectMatches(matcher, subject));
+}
+
 /**
  * 把一条路径切成段。**空段和 `.` 丢掉**——`src//a.ts` 和 `./src/a.ts`
  * 指的是同一处，切出不同的段就等于给规则留了两种写法的缝。
@@ -196,6 +305,29 @@ function basename(executable: string): string {
 function globMatches(pattern: string, value: string): boolean {
   const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
   return new RegExp(`^${escaped}$`, "s").test(value);
+}
+
+/**
+ * `namePrefix` 必须是非空字面量。空串对任何名字都是前缀，会变成
+ * 一条匹配全部工具的规则；非字符串（`null`、数字）同样不能靠隐式
+ * 转成字符串去比。求值和冻结都要当场拒掉，不能当 match-all。
+ */
+function assertValidToolNamePrefix(prefix: unknown): void {
+  if (typeof prefix !== "string" || prefix.length === 0) {
+    throw createPrologueError(
+      "POLICY_RULE_INVALID",
+      "A tool namePrefix must be a nonempty literal prefix of the canonical tool name; an empty prefix cannot match every tool.",
+    );
+  }
+}
+
+function assertValidToolNamePrefixes(rules: readonly PolicyRule[]): void {
+  for (const rule of rules) {
+    const match = rule.match;
+    if (match?.what === "tool" && match.namePrefix !== undefined) {
+      assertValidToolNamePrefix(match.namePrefix);
+    }
+  }
 }
 
 /**
@@ -235,7 +367,27 @@ function subjectMatches(matcher: RuleMatcher, subject: PolicySubject): boolean {
     if (matcher.name !== undefined && matcher.name !== subject.name) {
       return false;
     }
+    if (matcher.namePrefix !== undefined && !subject.name.startsWith(matcher.namePrefix)) {
+      return false;
+    }
     return matcher.inputGlob === undefined || globMatches(matcher.inputGlob, subject.input);
+  }
+  if (matcher.what === "surface" && subject.what === "surface") {
+    /*
+     * **三项各自完全相等**，缺的那项不约束。
+     *
+     * 没有前缀那一档是刻意的：`scope` 在浏览器上是 origin，
+     * `https://bank.example` 按前缀会吃进 `https://bank.example.evil.com`；
+     * 在桌面上是应用身份，`com.acme.Notes` 会吃进 `com.acme.NotesEvil`。
+     * 两种值都经不起前缀比。
+     */
+    if (matcher.surface !== undefined && matcher.surface !== subject.surface) {
+      return false;
+    }
+    if (matcher.scope !== undefined && matcher.scope !== subject.scope) {
+      return false;
+    }
+    return matcher.action === undefined || matcher.action === subject.action;
   }
   if (matcher.what === "other" && subject.what === "other") {
     return subject.label.startsWith(matcher.labelPrefix);
@@ -262,8 +414,10 @@ export function evaluate(
   target: PolicyTarget,
   posture: Posture,
 ): PolicyDecision {
+  assertValidToolNamePrefixes(rules);
+
   // 一、硬拒绝。危险全开也盖不过。
-  if (ALWAYS_DENIED.some((matcher) => subjectMatches(matcher, target.subject))) {
+  if (alwaysDenies(target.subject)) {
     return { outcome: "deny", reason: "hard-deny", why: "This action is denied in every posture." };
   }
   const hard = rules.find((rule) => rule.effect === "hard-deny" && matches(rule, target));
@@ -346,6 +500,44 @@ export function evaluate(
 }
 
 /**
+ * 这条结论**是不是一句「收紧」**。`undefined` = 没意见。
+ *
+ * `evaluate` 答的是「这一笔准不准」，答不出来时默认拒绝。而一次动作
+ * 过两层时，外面那层问的是另一句话：**你那套规则想不想把它收得更紧**。
+ *
+ * 拿前一句当后一句用的话，「没有哪条规则提到这个工具名」会被读成
+ * 「这个工具名被禁了」——于是一套只按路径写的规则，会把每一次写都拒掉。
+ *
+ * 三种「放行」都不算收紧：**没人提到**、有条允许、人批过站着的。
+ */
+export function tightening(decision: PolicyDecision): PolicyOutcome | undefined {
+  return decision.reason === "default-deny" ||
+    decision.reason === "rule-allow" ||
+    decision.reason === "standing-approval"
+    ? undefined
+    : decision.outcome;
+}
+
+/**
+ * 两句收紧取更严的那句。**合并只往严的方向走。**
+ *
+ * 钩子和外层规则可能各说一句。取更松的那句等于让一层把另一层的收紧
+ * 抹掉，而两层都只有加严的权力。
+ */
+export function stricter(
+  one: PolicyOutcome | undefined,
+  other: PolicyOutcome | undefined,
+): PolicyOutcome | undefined {
+  if (one === undefined) {
+    return other;
+  }
+  if (other === undefined) {
+    return one;
+  }
+  return OUTCOME_SEVERITY[one] >= OUTCOME_SEVERITY[other] ? one : other;
+}
+
+/**
  * 预演：跑同一套求值，**不执行、无副作用**。
  * 预演不是批准——它只回答「如果真做会怎样」。
  */
@@ -362,6 +554,7 @@ export function dryRun(
  * 中途改规则不影响正在跑的那一次。
  */
 export function freezeRules(rules: readonly PolicyRule[]): readonly PolicyRule[] {
+  assertValidToolNamePrefixes(rules);
   for (const rule of rules) {
     if (
       rule.effect === "allow" &&
@@ -473,6 +666,14 @@ export function narrowestMatch(subject: PolicySubject): RuleMatcher {
   }
   if (subject.what === "tool") {
     return { what: "tool", name: subject.name, inputGlob: subject.input };
+  }
+  if (subject.what === "surface") {
+    /*
+     * 三项全给。**「以后这一家都不用问我」不是这一步能推出来的**——
+     * 人点头的是「在这一家上做这一件事」，把 `action` 省掉就等于顺手
+     * 把上传也批了。要放宽得他自己再说一次。
+     */
+    return { what: "surface", surface: subject.surface, scope: subject.scope, action: subject.action };
   }
   return { what: "other", labelPrefix: subject.label };
 }

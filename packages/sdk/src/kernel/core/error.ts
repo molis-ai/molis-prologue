@@ -15,6 +15,7 @@ export type PrologueErrorCode =
   | "MODEL_PARAM_UNSUPPORTED"
   | "MODEL_REQUEST_TOO_LARGE"
   | "MODEL_REQUEST_INVALID"
+  | "MODEL_RESPONSE_INVALID"
   | "MODEL_PURPOSE_AMBIGUOUS"
   | "MODEL_NOT_FOUND"
   /**
@@ -73,6 +74,20 @@ export type PrologueErrorCode =
   | "SESSION_REWIND_TARGET_INVALID"
   | "SESSION_SEARCH_QUERY_INVALID"
   | "SESSION_PURGE_PREVIEW_STALE"
+  /**
+   * 事件账已经开始提交，但没写成功。
+   *
+   * **不能当成空历史接着聊**：终态通知和落盘有时序差，提交失败时账上
+   * 没有那一轮，装成「没说过」会让下一轮在缺前文的情况下出网。
+   */
+  | "SESSION_LEDGER_COMMIT_FAILED"
+  /**
+   * 目录里有这一次 Run，账却读不出来。
+   *
+   * **不是空对话。** 空是「这条会话还没跑过」；缺账是「跑过但正文没了」，
+   * 两者在排查时是两件事。
+   */
+  | "SESSION_HISTORY_UNAVAILABLE"
   | "RUN_NOT_REPLAYABLE"
   | "RESOURCE_DECLARATION_INVALID"
   | "EFFECT_RECONCILE_REQUIRED"
@@ -191,6 +206,8 @@ export type PrologueErrorCode =
   | "SUBAGENT_NOT_RUNNING"
   | "SUBAGENT_LIMIT_EXCEEDED"
   | "SUBAGENT_ESCALATION"
+  /** 同一个已分配根被另一个活跃子运行占着。**先预占再 await**，失败不漏占位。 */
+  | "SUBAGENT_ROOT_OCCUPIED"
   | "GOAL_NOT_FOUND"
   | "GOAL_INVALID"
   /** 提案本身不合规：空、超界、成环、悬空父节点、编出来的未覆盖项。 */
@@ -225,6 +242,13 @@ export type PrologueErrorCode =
   | "TASKBOARD_CONFLICT"
   /** 图已经到终态。**终态图拒绝一切新的改图。** */
   | "TASKBOARD_TERMINAL"
+  /**
+   * 这活写着别人的名字。**只有负责人报得了自己那个节点。**
+   *
+   * 和冲突分开报：冲突的补救是「重读一遍再试」，这一条重试多少次都
+   * 一样——该去找那个负责人，或者先把节点改派给自己。
+   */
+  | "TASKBOARD_NOT_ASSIGNED"
   | "DELIVERY_NOT_FOUND"
   | "DELIVERY_RECIPIENT_INVALID"
   | "DELIVERY_CONFLICT"
@@ -262,6 +286,12 @@ export type PrologueErrorCode =
   | "SOURCE_EXTRACT_FAILED"
   /** 抽不到。**明确失败**，不回落成整页注入。 */
   | "SOURCE_EXTRACT_EMPTY"
+  /** 这台构建上没有这家搜索服务。**不静默换一家**——账会记在另一家。 */
+  | "SOURCE_SEARCH_UNSUPPORTED"
+  /** 这一次搜的东西不成立：空查询、条数不是整数或超了这家的上限。 */
+  | "SOURCE_SEARCH_INVALID"
+  /** 对方回了，但回的东西解不出结果。**不当成「没搜到」。** */
+  | "SOURCE_SEARCH_FAILED"
   /** 这套数据源没登记过。 */
   | "DATA_SOURCE_NOT_FOUND"
   /** 要的读写能力或方言驱动给不出。**不静默换一个。** */
@@ -284,6 +314,10 @@ export type PrologueErrorCode =
   | "UI_OBSERVATION_DENIED"
   /** 动作本身不成立：坐标不是数、等待是负数、这一笔不是界面动作。 */
   | "UI_ACTION_INVALID"
+  /** 驱动报的 scope 形状不对：浏览器不是纯 origin，桌面给了一条路径。 */
+  | "UI_SCOPE_INVALID"
+  /** 这一笔界面动作撞在任何姿态都拒的那张表上。**零传输。** */
+  | "UI_ACTION_DENIED"
   /** 清单不合法：形状不对、声明和贡献不符、想关硬边界、占系统工具的名字。 */
   | "PLUGIN_MANIFEST_INVALID"
   /** 装不上：来源不固定、摘要对不上、扫描器拦住、启用时整包回滚。**不留半包。** */
@@ -377,6 +411,7 @@ const CODES: ReadonlySet<string> = new Set([
   "MODEL_PARAM_UNSUPPORTED",
   "MODEL_REQUEST_TOO_LARGE",
   "MODEL_REQUEST_INVALID",
+  "MODEL_RESPONSE_INVALID",
   "MODEL_PURPOSE_AMBIGUOUS",
   "MODEL_NOT_FOUND",
   "MODEL_REFUSED",
@@ -415,6 +450,8 @@ const CODES: ReadonlySet<string> = new Set([
   "SESSION_REWIND_TARGET_INVALID",
   "SESSION_SEARCH_QUERY_INVALID",
   "SESSION_PURGE_PREVIEW_STALE",
+  "SESSION_LEDGER_COMMIT_FAILED",
+  "SESSION_HISTORY_UNAVAILABLE",
   "RUN_NOT_REPLAYABLE",
   "RESOURCE_DECLARATION_INVALID",
   "EFFECT_RECONCILE_REQUIRED",
@@ -503,6 +540,7 @@ const CODES: ReadonlySet<string> = new Set([
   "SUBAGENT_NOT_RUNNING",
   "SUBAGENT_LIMIT_EXCEEDED",
   "SUBAGENT_ESCALATION",
+  "SUBAGENT_ROOT_OCCUPIED",
   "GOAL_NOT_FOUND",
   "GOAL_INVALID",
   "PLAN_INVALID",
@@ -523,6 +561,7 @@ const CODES: ReadonlySet<string> = new Set([
   "TASKBOARD_PROPOSAL_INVALID",
   "TASKBOARD_CONFLICT",
   "TASKBOARD_TERMINAL",
+  "TASKBOARD_NOT_ASSIGNED",
   "DELIVERY_NOT_FOUND",
   "DELIVERY_RECIPIENT_INVALID",
   "DELIVERY_CONFLICT",
@@ -549,6 +588,9 @@ const CODES: ReadonlySet<string> = new Set([
   "SOURCE_LIMIT_EXCEEDED",
   "SOURCE_EXTRACT_FAILED",
   "SOURCE_EXTRACT_EMPTY",
+  "SOURCE_SEARCH_UNSUPPORTED",
+  "SOURCE_SEARCH_INVALID",
+  "SOURCE_SEARCH_FAILED",
   "DATA_SOURCE_NOT_FOUND",
   "DATA_SOURCE_CAPABILITY_MISSING",
   "DATA_SOURCE_INSPECT_FAILED",
@@ -560,6 +602,8 @@ const CODES: ReadonlySet<string> = new Set([
   "UI_OBSERVATION_STALE",
   "UI_OBSERVATION_DENIED",
   "UI_ACTION_INVALID",
+  "UI_SCOPE_INVALID",
+  "UI_ACTION_DENIED",
   "PLUGIN_MANIFEST_INVALID",
   "PLUGIN_INSTALL_FAILED",
   "PLUGIN_CATALOG_INVALID",

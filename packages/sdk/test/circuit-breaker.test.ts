@@ -112,13 +112,17 @@ const SPINS = {
 
 describe("循环里的熔断", () => {
   it("原地打转到上限就停，终态**和失败区分得开**", async () => {
+    const notices: { outcome: string }[] = [];
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost({ script: SPINS, files: {} }),
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      config: { agent: { breaker: LIMITS } },
+      config: { agent: { breaker: LIMITS }, delivery: { notify: "always" } },
+      onRunSettled: (one) => {
+        notices.push(one);
+      },
     });
     const cred = await runtime.credentials.write({
       label: "k",
@@ -162,7 +166,13 @@ describe("循环里的熔断", () => {
     // `failed` 的话，人查了半天也找不到那个不存在的错误。
     expect(seen.some((one) => one.type === "failed")).toBe(false);
     expect(seen.some((one) => one.type === "completed")).toBe(false);
-    // 会话留着——控制面是「停了」，不是「失败了」。
+    // 会话留着——控制面是「停了」，不是「失败了」。Run 是独立熔断终态。
     expect(control.state).toBe("stopped");
+    expect(run.state).toBe("circuit-tripped");
+    expect((await runtime.listOpenWork()).items.filter((item) => item.kind === "run")).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.outcome).toBe("tripped");
+    await runtime.shutdown();
   }, 15000);
 });

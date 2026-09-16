@@ -279,6 +279,110 @@ Denies the handshake command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host-tauri:allow-lease-acquire`
+
+</td>
+<td>
+
+Enables the lease_acquire command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-lease-acquire`
+
+</td>
+<td>
+
+Denies the lease_acquire command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-lease-list`
+
+</td>
+<td>
+
+Enables the lease_list command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-lease-list`
+
+</td>
+<td>
+
+Denies the lease_list command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-lease-release`
+
+</td>
+<td>
+
+Enables the lease_release command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-lease-release`
+
+</td>
+<td>
+
+Denies the lease_release command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-lease-renew`
+
+</td>
+<td>
+
+Enables the lease_renew command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-lease-renew`
+
+</td>
+<td>
+
+Denies the lease_renew command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host-tauri:allow-model-network-cancel`
 
 </td>
@@ -1142,7 +1246,20 @@ Denies the workspace_write_interactive command without any pre-configured scope.
 </td>
 <td>
 
-Apply patches, delete or move paths inside an authorized root, and rewind to a checkpoint.
+Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take or release the matching workspace lease.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:leases`
+
+</td>
+<td>
+
+Acquire, renew, release, and list Host-owned cross-process leases. File writes and commands are NOT included.
 
 </td>
 </tr>

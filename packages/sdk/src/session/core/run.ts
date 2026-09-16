@@ -1,4 +1,4 @@
-import type { ClockPort, ModelNetworkPort } from "../../host/core/index.js";
+import type { ClockPort, ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
 import {
   createPrologueError,
   errorFromUnknown,
@@ -12,11 +12,13 @@ import {
   assertParamsSupported,
   decidePromptCache,
   estimateTokens,
+  mergeUsageSnapshot,
   prepareWire,
   unknownUsage,
   type ResourceBinding,
   type SelectAdapter,
   type UsageLedger,
+  type UsageReceipt,
   type WireRequest,
 } from "../../model/core/index.js";
 import type { ModelEvent, StartRunInput, StreamParser } from "../../model/core/index.js";
@@ -27,24 +29,71 @@ import type { ModelEvent, StartRunInput, StreamParser } from "../../model/core/i
  * 它不是 `failed`（那是没跑成），也不是 `completed`（那是产出放行了）。
  * 混成一个的话，「模型答完了但内容不合规」会被读成「调用挂了」，
  * 而重试一次挂了的调用是合理的、重试一次被拦下的产出不是。
+ *
+ * `circuit-tripped` 是熔断：**这一跑到终态**，既不是完成也不是失败。
+ * 会话留着，人给新指示之后另起 Run。不能把它改写成 `failed`。
  */
-export type RunState =
-  | "prepared"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  /**
-   * 护栏绊停。**不是熔断**——熔断发的是 `circuit-tripped`，而那一条
-   * 刻意不是终态（会话留着，人给新指示之后接着跑）。
-   */
-  | "tripped";
+const TERMINAL_RUN_STATES = [
+  "completed",
+  "failed",
+  "cancelled",
+  "tripped",
+  "circuit-tripped",
+] as const;
+
+export type TerminalRunState = (typeof TERMINAL_RUN_STATES)[number];
+
+export type RunState = "prepared" | "running" | TerminalRunState;
 
 /** 到了就不再动的那几个。**只有它们让 `onTerminal` 叫一次。** */
-export type TerminalRunState = Extract<
-  RunState,
-  "completed" | "failed" | "cancelled" | "tripped"
->;
+export function isTerminalRunState(state: string): state is TerminalRunState {
+  return (TERMINAL_RUN_STATES as readonly string[]).includes(state);
+}
+
+/** 事件种类是否就是 Run 的终态。和 `isTerminalRunState` 同一份名单。 */
+export function isTerminalEventType(type: string): type is TerminalRunState {
+  return isTerminalRunState(type);
+}
+
+/** 账上的开场：人这一轮新说的话。不走 `emit`，状态机不动。 */
+export function openingEvents(
+  messages: StartRunInput["messages"],
+  startedAtMs: number,
+): ModelEvent[] {
+  return messages
+    .filter((message) => message.role !== "assistant")
+    .map((message) => ({
+      type: "prompt" as const,
+      role: message.role as "system" | "user",
+      text: message.text,
+      atMs: startedAtMs,
+    }));
+}
+
+/**
+ * 开始前的预检。失败则**连记录都没有**——不合法输入不能冒充一次已执行。
+ */
+export function assertRunStartable(input: {
+  readonly start: StartRunInput;
+  readonly selectAdapter: SelectAdapter;
+  readonly assertBindable: (binding: ResourceBinding) => void;
+}): ReturnType<SelectAdapter> {
+  const adapter = input.selectAdapter(input.start.protocol);
+  assertParamsSupported(adapter, input.start.params ?? {});
+  for (const binding of input.start.attachments ?? []) {
+    input.assertBindable(binding);
+  }
+  if (typeof input.start.endpoint !== "string" || !/^https:\/\//.test(input.start.endpoint)) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "endpoint must be an https URL.");
+  }
+  if (typeof input.start.model !== "string" || input.start.model.length < 1) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "model is required.");
+  }
+  if (!Array.isArray(input.start.messages) || input.start.messages.length < 1) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "messages are required.");
+  }
+  return adapter;
+}
 
 /**
  * 一次 Run 的执行驱动。它拿到的只有三样：往事件账里写、问有没有被取消、
@@ -61,6 +110,12 @@ export type RunDriver = (input: {
    * 驱动器仍然拿不到 Run 的内部状态，只是知道自己是谁。
    */
   readonly runRef: ExactRef<"run">;
+  /**
+   * 取消请求发出时立刻通知。**不能等当前工作结束再杀前台命令。**
+   *
+   * 已经点过取消再订阅的，回调马上跑一次。
+   */
+  readonly onCancelRequest: (listener: () => void) => () => void;
 }) => Promise<void>;
 
 export interface Run {
@@ -86,7 +141,7 @@ export function startRun(input: {
     runId: string,
     events: readonly ModelEvent[],
     state: TerminalRunState,
-  ) => void;
+  ) => void | Promise<void>;
   /**
    * 可替换的执行驱动。不给就是「打一次模型」；装配根可以换成 Agent
    * 循环或别的驱动。**这是策略槽，不是让调用方绕过 Run 状态机的口子**——
@@ -119,27 +174,7 @@ export function startRun(input: {
   /** 只核血缘的那一半。创建时用——那一刻还没有 Host 的钟。 */
   assertBindable: (binding: ResourceBinding) => void;
 }): Run {
-  // 协议在这里就定下来：名字不认识的话，连 Run 都建不出来。
-  const adapter = input.selectAdapter(input.start.protocol);
-  // 旋钮支不支持在开始时就知道，不必等到派出才发现。
-  // 在这里失败意味着**连 Run 都没建**——不会留下一条「失败的尝试」让人
-  // 以为发生过什么。
-  assertParamsSupported(adapter, input.start.params ?? {});
-  // 附件的身份在开始时就知道，这里先核血缘：**连 Run 都没建**，
-  // 而不是留下一条失败的尝试让人以为发生过什么。
-  // 过期不在这里核——那要 Host 的钟，属于派出前那一步。
-  for (const binding of input.start.attachments ?? []) {
-    input.assertBindable(binding);
-  }
-  if (typeof input.start.endpoint !== "string" || !/^https:\/\//.test(input.start.endpoint)) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "endpoint must be an https URL.");
-  }
-  if (typeof input.start.model !== "string" || input.start.model.length < 1) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "model is required.");
-  }
-  if (!Array.isArray(input.start.messages) || input.start.messages.length < 1) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "messages are required.");
-  }
+  const adapter = assertRunStartable(input);
 
   const listeners = new Set<(event: ModelEvent) => void>();
   /*
@@ -152,32 +187,69 @@ export function startRun(input: {
    * `assistant` 的那些是调用方带过来的上一轮，已经在上一本账里了
    * ——再记一遍就成了两份。
    */
-  const buffer: ModelEvent[] = input.start.messages
-    .filter((message) => message.role !== "assistant")
-    .map((message) => ({
-      type: "prompt" as const,
-      role: message.role as "system" | "user",
-      text: message.text,
-      atMs: input.startedAtMs,
-    }));
+  const buffer: ModelEvent[] = openingEvents(input.start.messages, input.startedAtMs);
+  /**
+   * 已经对外发布的前缀。开场 prompt 一开始就能给订阅者；终态事件要等
+   * 账提交成功——提交中把 `completed` 发出去，等于告诉人「已完成且已保存」。
+   *
+   * 游标在通知之前前移；正在通知时新进来的事件等到当前这条每个订阅者
+   * 都收到，再按账序接着发。否则同步重入（pause → agent-control）会把
+   * 正在发的那条再读一遍，后一个观察者还会先看到后一条。
+   */
+  let published = buffer.length;
+  /** 允许公开到哪：非终态立刻跟上账；终态要等提交成功。 */
+  let revealable = published;
+  let revealing = false;
   let state: RunState = "prepared";
   let handleId: string | undefined;
   let cancelRequested = false;
+  let terminalPublished: Promise<void> | undefined;
+  const cancelListeners = new Set<() => void>();
+  const onCancelRequest = (listener: () => void): (() => void) => {
+    cancelListeners.add(listener);
+    if (cancelRequested) {
+      listener();
+    }
+    return () => {
+      cancelListeners.delete(listener);
+    };
+  };
+
+  const reveal = (): void => {
+    if (revealing) {
+      return;
+    }
+    revealing = true;
+    try {
+      while (published < revealable) {
+        const event = buffer[published];
+        published += 1;
+        if (event === undefined) {
+          continue;
+        }
+        const outward = visibleUnderPrivacy(event, input.privacy?.() ?? false);
+        if (outward === undefined) {
+          continue;
+        }
+        for (const listener of [...listeners]) {
+          if (!listeners.has(listener)) {
+            continue;
+          }
+          listener(outward);
+        }
+      }
+    } finally {
+      revealing = false;
+    }
+  };
 
   const emit = (event: ModelEvent): void => {
+    if (isTerminalRunState(state)) {
+      return;
+    }
     let terminal = false;
-    if (event.type === "tripped") {
-      // 绊停是终态。**不是失败**——见 `RunState`。
-      state = "tripped";
-      terminal = true;
-    } else if (event.type === "completed") {
-      state = "completed";
-      terminal = true;
-    } else if (event.type === "failed") {
-      state = "failed";
-      terminal = true;
-    } else if (event.type === "cancelled") {
-      state = "cancelled";
+    if (isTerminalEventType(event.type)) {
+      state = event.type;
       terminal = true;
     } else if (state === "prepared") {
       state = "running";
@@ -189,7 +261,16 @@ export function startRun(input: {
       //
       // **收场由这儿说**：状态机在这一侧，让上面从事件里再猜一遍
       // 的话，判据就有两份，而只有这一份是真的。
-      input.onTerminal(input.runRef.id, [...buffer], state as TerminalRunState);
+      terminalPublished = Promise.resolve(
+        input.onTerminal(input.runRef.id, [...buffer], state as TerminalRunState),
+      ).then(
+        () => {
+          revealable = buffer.length;
+          reveal();
+        },
+        () => undefined,
+      );
+      return;
     }
     /*
      * 对外这一份**过一遍隐私筛**。
@@ -197,32 +278,56 @@ export function startRun(input: {
      * 每条现读一次开关，不是开跑时定死：人跑到一半打开隐私，后面
      * 那些就该收着——**已经发出去的不追回**，那是另一回事。
      */
-    const outward = visibleUnderPrivacy(event, input.privacy?.() ?? false);
-    if (outward === undefined) {
-      return;
-    }
-    for (const listener of listeners) {
-      listener(outward);
-    }
+    revealable = buffer.length;
+    reveal();
   };
 
   const work = (async () => {
     // 装配根可以塞一个驱动器进来（例如 Agent 循环）。**Session 不认识
     // 那是什么**——它只拥有 Run 的状态、事件顺序和终态。
     if (input.drive !== undefined) {
-      await input.drive({
-        runRef: input.runRef,
-        emit,
-        isCancelled: () => cancelRequested,
-        setHandleId: (id: string | undefined) => {
-          handleId = id;
-        },
-      });
+      try {
+        await input.drive({
+          runRef: input.runRef,
+          emit,
+          isCancelled: () => cancelRequested,
+          setHandleId: (id: string | undefined) => {
+            handleId = id;
+          },
+          onCancelRequest,
+        });
+      } catch (error) {
+        if (!isTerminalRunState(state)) {
+          emit({ type: "failed", error: errorFromUnknown(error) });
+        }
+        return;
+      }
+      if (!isTerminalRunState(state)) {
+        if (cancelRequested) {
+          emit({ type: "cancelled" });
+        } else {
+          emit({
+            type: "failed",
+            error: createPrologueError(
+              "AGENT_CONTROL_INVALID",
+              "The agent loop returned without a terminal state.",
+            ),
+          });
+        }
+      }
       return;
     }
     // 准备阶段。**这一段必须也在保护里**：它以前掉在下面那个 try 外面，
     // 抛出来的错没人接，Run 会永远停在 prepared——既不是成功也不是失败，
     // 订阅者等一辈子。
+    let reportedUsage: UsageReceipt | undefined;
+    let terminalEvent: ModelEvent | undefined;
+    const parserEmit = (event: ModelEvent): void => {
+      if (event.type === "usage") reportedUsage = mergeUsageSnapshot(reportedUsage, event.receipt);
+      // 只暂存终态，正文和原 usage 更新仍即时发布。
+      if (isTerminalEventType(event.type)) terminalEvent = event;
+      else emit(event);
+    };
     let bound: BoundAttachments;
     let wired: WireRequest;
     try {
@@ -252,20 +357,33 @@ export function startRun(input: {
           attachments: bound.wire,
           cache: { useCache: cache.useCache },
         },
-        emit,
+        parserEmit,
       );
     } catch (error) {
       // 还没有解析器可以承接，直接落终态。
       emit({ type: "failed", error: errorFromUnknown(error) });
       return;
     }
+    let handle: ModelNetworkHandle | undefined;
+    let frameBytes = 0;
+    let recorded = false;
+    const recordUsage = async (): Promise<void> => {
+      if (handle === undefined || recorded) return;
+      const receipt = reportedUsage ?? {
+        ...unknownUsage(),
+        input: estimateTokens(wired.body.byteLength),
+        output: estimateTokens(frameBytes),
+      };
+      input.usage.record(receipt, (await input.host.readClock()).wallTimeMs);
+      recorded = true;
+      emit({ type: "usage-recorded", callId: handle.id, receipt });
+    };
     try {
-      const handle = await input.host.prepareModelNetwork({
-    channel: "model",
+      handle = await input.host.prepareModelNetwork({
+        channel: "model",
         endpoint: input.start.endpoint,
         credentialRef: input.start.credentialRef,
         body: wired.body,
-        // Host 在派出那一刻把占位串换成真内容。
         attachments: bound.substitutions,
         timeoutMs: input.start.timeoutMs ?? 60_000,
         authScheme: wired.authScheme,
@@ -278,7 +396,6 @@ export function startRun(input: {
         return;
       }
       state = "running";
-      let frameBytes = 0;
       const outcome = await input.host.executeModelNetwork({
         handle,
         onFrame: (chunk) => {
@@ -287,19 +404,20 @@ export function startRun(input: {
         },
       });
       wired.parser.finish(outcome);
-      // 记一笔用量。**来源是 `estimated`**——我们没解析对方回的头寸，
-      // 所以这不是账单上那个数，不能标成 `reported`。
-      input.usage.record({
-        ...unknownUsage(),
-        input: estimateTokens(wired.body.byteLength),
-        output: estimateTokens(frameBytes),
-      });
-    } catch (error) {
-      if (cancelRequested) {
-        wired.parser.finish("cancelled");
-        return;
+      // 取消可能发生在真正派出前；Host 是派出事实的主人。
+      if (outcome === "completed" || frameBytes > 0 || (await input.host.inspectModelNetwork(handle)).dispatched) {
+        await recordUsage();
       }
-      wired.parser.fail(mapNetworkError(error));
+    } catch (error) {
+      if (handle !== undefined && !recorded) {
+        const inspected = await input.host.inspectModelNetwork(handle).catch(() => undefined);
+        if (frameBytes > 0 || inspected?.dispatched === true) await recordUsage();
+      }
+      if (cancelRequested) wired.parser.finish("cancelled");
+      else wired.parser.fail(mapNetworkError(error));
+    } finally {
+      handleId = undefined;
+      if (terminalEvent !== undefined) emit(terminalEvent);
     }
   })();
 
@@ -309,19 +427,42 @@ export function startRun(input: {
       return state;
     },
     subscribe(listener: (event: ModelEvent) => void): () => void {
-      listeners.add(listener);
-      for (const event of buffer) {
-        listener(event);
-      }
-      return () => {
+      /*
+       * 先按已经公开的账回放，回放完再进实时监听。
+       *
+       * 先挂上去再扫 `published` 的话，回放回调里同步发出的新事件会
+       * 先走发布泵送到这位新订阅者，历史循环随后又读到同一条。回放
+       * 过程中 `published` 可以跟着账往前走：新事件跟在还没回放完的
+       * 旧历史后面，不能插队，也不能因为冻住回放长度而丢。
+       *
+       * 回放当中途取消订阅的，不再加入实时监听；已经回放出去的不追回。
+       */
+      let joinLive = true;
+      const stop = (): void => {
+        joinLive = false;
         listeners.delete(listener);
       };
+      for (let i = 0; i < published; i += 1) {
+        const event = buffer[i];
+        if (event !== undefined) {
+          listener(event);
+        }
+      }
+      if (joinLive) {
+        listeners.add(listener);
+      }
+      return stop;
     },
     async cancel(): Promise<void> {
-      if (state === "completed" || state === "failed" || state === "tripped" || state === "cancelled") {
+      if (isTerminalRunState(state)) {
+        await terminalPublished?.catch(() => undefined);
         return;
       }
       cancelRequested = true;
+      // **先通知执行者**，再等它收口。等命令自己结束再杀，就是复现过的洞。
+      for (const listener of [...cancelListeners]) {
+        listener();
+      }
       if (handleId !== undefined) {
         await input.host.cancelModelNetwork({ id: handleId });
       }
@@ -329,6 +470,7 @@ export function startRun(input: {
       if (state === "prepared" || state === "running") {
         emit({ type: "cancelled" });
       }
+      await terminalPublished?.catch(() => undefined);
     },
   };
   return run;

@@ -1,0 +1,401 @@
+import { describe, expect, it } from "vitest";
+import { createRuntime, type PrologueError, type Runtime } from "../src/index.js";
+import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+const call = (id: string, name: string, args: unknown) => ({
+  frames: [
+    `data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"${id}","name":"${name}","input":${JSON.stringify(
+      args,
+    )}}}\n`,
+    'data: {"type":"message_stop"}\n',
+  ],
+});
+const done = {
+  frames: [
+    'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}\n',
+    'data: {"type":"message_stop"}\n',
+  ],
+};
+
+/** 几件登记进来的外部工具。名字和说明都真的不一样,好让搜索有东西可搜。 */
+const EXTRA = [
+  { name: "calendar-create-event", description: "Put a new event on the person's calendar." },
+  { name: "calendar-list-events", description: "List events on the person's calendar." },
+  { name: "invoice-send", description: "Send an invoice to a customer by email." },
+  { name: "warehouse-stock-check", description: "Check how many units are in the warehouse." },
+  { name: "payroll-run", description: "Run payroll for the current period." },
+];
+
+async function bench(deferBeyond?: number) {
+  const turns: { readonly frames: readonly string[] }[] = [];
+  const probe: MemoryHostPrepareProbe = {};
+  const host = createMemoryHost({ network: { model: true }, script: { turns } }, probe);
+  const runtime: Runtime = await createRuntime({
+    app: APP,
+    host,
+    network: { model: true },
+    preset: "local-agent",
+    posture: { sandbox: "workspace-write" },
+    ...(deferBeyond === undefined ? {} : { config: { tool: { deferToolSchemasBeyond: deferBeyond } } }),
+    rules: [
+      { source: "user", effect: "allow", match: { what: "tool" } },
+      { source: "user", effect: "allow", kinds: ["mutate-external"] },
+    ] as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
+  });
+  for (const one of EXTRA) {
+    runtime.tools.register({
+      name: one.name,
+      version: "1",
+      description: one.description,
+      parameters: {
+        type: "object",
+        properties: { who: { type: "string", description: "Which person or account." } },
+        required: ["who"],
+        additionalProperties: false,
+      },
+      effectKind: "safe-read",
+      timeoutMs: 10_000,
+      idempotency: "pure",
+    });
+  }
+  const cred = await runtime.credentials.write({
+    label: "k",
+    secret: { plaintext: new TextEncoder().encode("sk-x") },
+  });
+  const grant = await runtime.workspace.authorize({ path: "/project" });
+  return { runtime, turns, cred, grant, host, probe };
+}
+
+describe("工具 schema 按需带", () => {
+  it("**不配就一个都不延后**，行为一个字不变", async () => {
+    /*
+     * 延后是要模型多花一次调用的。大多数装配的工具本来就不多,默认打开
+     * 等于让所有人替少数几台接了一堆 MCP 的付账。
+     */
+    const kit = await bench();
+    kit.turns.push(done);
+    const { sentTools } = await runOnceCapturing(kit);
+    for (const one of EXTRA) {
+      const sent = sentTools.find((each) => each.name === one.name);
+      expect(sent, `${one.name} 该在名单里`).toBeDefined();
+      expect(sent?.hasParameters, `${one.name} 该带着形状`).toBe(true);
+    }
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**没延后的时候连那个搜索入口都不摆出来**", async () => {
+    // 它自己也是一份 schema。默认不延后的装配占绝大多数,让它们每一轮
+    // 白付这几十个 token,正是这一刀要省的那笔钱。
+    const kit = await bench();
+    kit.turns.push(done);
+    const { sentTools } = await runOnceCapturing(kit);
+    expect(sentTools.map((one) => one.name)).not.toContain("find-tools");
+    // 但闭集里它仍然在场——不因为这一次用不上就少一个。
+    expect(kit.runtime.systemTools.map((one) => one.name)).toContain("find-tools");
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**超了就把闭集外的形状收走,名字留着**", async () => {
+    const kit = await bench(10);
+    kit.turns.push(done);
+    const { sentTools } = await runOnceCapturing(kit);
+    for (const one of EXTRA) {
+      const sent = sentTools.find((each) => each.name === one.name);
+      // 名字和那一句话**照样在**：看不见名字的话,模型连该搜什么都不知道。
+      expect(sent, `${one.name} 的名字该留着`).toBeUndefined();
+    }
+    // 形状收走了,但名册摆进了搜索入口那一句话里。
+    const find = sentTools.find((one) => one.name === "find-tools");
+    expect(find).toBeDefined();
+    for (const one of EXTRA) {
+      expect(find?.description).toContain(one.name);
+    }
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**闭集一条都不延后**", async () => {
+    // 闭集是模型干活的地基,延后它等于每一轮先搜一次再干活。
+    const kit = await bench(1);
+    kit.turns.push(done);
+    const { sentTools } = await runOnceCapturing(kit);
+    for (const name of ["read", "write", "edit", "run-command", "list", "search"]) {
+      const sent = sentTools.find((one) => one.name === name);
+      expect(sent, `${name} 该在`).toBeDefined();
+      expect(sent?.hasParameters, `${name} 该带着形状`).toBe(true);
+    }
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**真的省下来了**：延后之后请求体小一大截", async () => {
+    // 这一条是整刀的理由。不验体积的话,「延后」可能只是把 schema 挪了
+    // 个地方。
+    const wide = await bench();
+    wide.turns.push(done);
+    const before = (await runOnceCapturing(wide)).bodyLength;
+    await wide.runtime.shutdown();
+
+    const narrow = await bench(10);
+    narrow.turns.push(done);
+    const after = (await runOnceCapturing(narrow)).bodyLength;
+    await narrow.runtime.shutdown();
+
+    expect(after).toBeLessThan(before);
+  }, 30_000);
+});
+
+describe("那个搜索入口", () => {
+  it("**搜得到,而且回的是整份形状**", async () => {
+    const kit = await bench(10);
+    kit.turns.push(call("t1", "find-tools", { query: "calendar" }), done);
+    const { results } = await runOnceCapturing(kit);
+    expect(results[0]).toContain("calendar-create-event");
+    expect(results[0]).toContain("calendar-list-events");
+    // **整份 schema 原样回。** 截断它等于让模型拿着半份形状去调。
+    expect(results[0]).toContain('"who"');
+    expect(results[0]).toContain("required");
+    // 没问的那几个不回——回全部就等于没延后。
+    expect(results[0]).not.toContain("payroll-run");
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("查询里**每一个词都要命中**", async () => {
+    const kit = await bench(10);
+    kit.turns.push(call("t1", "find-tools", { query: "calendar invoice" }), done);
+    const { results } = await runOnceCapturing(kit);
+    expect(results[0]).toContain("No deferred tool matches");
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**空查询就列全部**——「这台机器上还有什么」问的就是这个", async () => {
+    const kit = await bench(10);
+    kit.turns.push(call("t1", "find-tools", {}), done);
+    const { results } = await runOnceCapturing(kit);
+    for (const one of EXTRA) {
+      expect(results[0]).toContain(one.name);
+    }
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**一条也没命中就说一条也没命中**，不是回一段空的", async () => {
+    // 回空的话,模型看到的和「这个工具坏了」是同一个样子。
+    const kit = await bench(10);
+    kit.turns.push(call("t1", "find-tools", { query: "submarine" }), done);
+    const { results } = await runOnceCapturing(kit);
+    expect(results[0]).toContain("No deferred tool matches");
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**一条都没延后的时候它根本不在名单上**，硬点就是无效响应", async () => {
+    /*
+     * 这一条钉的是「摘掉」真的摘掉了。回一句「现在没有延后的东西」听起来
+     * 更客气，但那要求它**在名单上**——而它在名单上就要每一轮付那份 schema，
+     * 正是这一刀要省的那笔钱。
+     */
+    const kit = await bench();
+    kit.turns.push(call("t1", "find-tools", { query: "anything" }), done);
+    const { events } = await runOnceCapturing(kit);
+    expect(events.join("\n")).toContain("MODEL_RESPONSE_INVALID");
+    expect(events.join("\n")).toContain("does not accept");
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**延后了的工具照样调得动**，不用先取形状", async () => {
+    /*
+     * 加一道「取过才准调」的闩要多记一本「这一轮它看过哪几份 schema」
+     * 的账,而那本账跨不过重启也跨不过分支:一条恢复出来的 Run 会突然
+     * 「没看过」它上一轮刚用过的工具。
+     */
+    const kit = await bench(10);
+    kit.turns.push(call("t1", "calendar-list-events", { who: "me" }), done);
+    const { results } = await runOnceCapturing(kit);
+    // 没有执行器,所以它会报「这个工具没有实现」——**不是**「你没取过形状」。
+    expect(results.join("\n")).not.toContain("find-tools");
+    await kit.runtime.shutdown();
+  }, 30_000);
+});
+
+/** 跑一轮并且把**线上真的发出去**的那份请求体取回来。 */
+async function runOnceCapturing(kit: Awaited<ReturnType<typeof bench>>): Promise<{
+  results: string[];
+  events: string[];
+  sentTools: { name: string; description: string; hasParameters: boolean }[];
+  bodyLength: number;
+}> {
+  const { run } = await kit.runtime.startAgentRun({
+    session: await kit.runtime.sessions.create(),
+    rootRef: kit.grant.ref,
+    start: {
+      protocol: "anthropic-compatible",
+      endpoint: "https://api.anthropic.com/v1/messages",
+      model: "primary",
+      credentialRef: kit.cred.ref,
+      messages: [{ role: "user", text: "do the thing" }],
+    },
+    agent: { idempotencyKey: `defer-${Math.random()}`, mode: "build" },
+    // **点一个不常见的窗口**：默认那个数太好猜，写死成它也验不出来。
+    context: { windowTokens: 41_234 },
+  });
+  const results: string[] = [];
+  const events: string[] = [];
+  await new Promise<void>((resolve) => {
+    run.subscribe((event) => {
+      events.push(`${event.type}:${JSON.stringify(event).slice(0, 300)}`);
+      if (event.type === "tool-result") {
+        results.push(event.text);
+      }
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+        resolve();
+      }
+    });
+  });
+  /*
+   * **看线上真的发出去的那一份**，不看我们自己算出来的名单。两者之间
+   * 正是这一刀最容易出错的地方：算对了但没接上去，名单看起来是对的。
+   *
+   * 取第一次那一份：后面还有工具调用之后的第二次、第三次。
+   */
+  const raw = kit.probe.bodies?.[0] ?? "{}";
+  const body = JSON.parse(raw) as {
+    tools?: { name: string; description: string; input_schema?: unknown }[];
+  };
+  return {
+    results,
+    events,
+    sentTools: (body.tools ?? []).map((one) => ({
+      name: one.name,
+      description: one.description,
+      hasParameters: Object.keys((one.input_schema ?? {}) as object).length > 0,
+    })),
+    bodyLength: raw.length,
+  };
+}
+
+/**
+ * 直接对着那两个纯函数。
+ *
+ * 上面几组走的是真 Runtime,验的是「接上去了」;这一组验的是边界——而
+ * 边界要的是**正好那个数**,从 Runtime 那边数工具个数太脆。
+ */
+describe("分堆和搜索本身", () => {
+  const spec = (name: string, description = `does ${name}`) => ({
+    name,
+    description,
+    parameters: { type: "object", properties: { a: { type: "string" } } },
+  });
+
+  it("**正好等于那个数不延后,多一个才延后**", async () => {
+    const { splitDeferredTools } = await import("../src/index.js");
+    const three = [spec("read"), spec("alpha"), spec("beta")];
+    expect(
+      splitDeferredTools({ specs: three, alwaysPresent: ["read"], deferBeyond: 3 }).deferred,
+    ).toHaveLength(0);
+    expect(
+      splitDeferredTools({ specs: three, alwaysPresent: ["read"], deferBeyond: 2 }).deferred.map(
+        (one) => one.name,
+      ),
+    ).toEqual(["alpha", "beta"]);
+  });
+
+  it("**延后的那一份里没有 `parameters`**", async () => {
+    // 有的话就等于没延后——省的正是那一份。
+    const { splitDeferredTools } = await import("../src/index.js");
+    const split = splitDeferredTools({
+      specs: [spec("read"), spec("alpha")],
+      alwaysPresent: ["read"],
+      deferBeyond: 1,
+    });
+    expect(Object.keys(split.deferred[0] ?? {}).sort()).toEqual(["description", "name"]);
+  });
+
+  it("搜索**回的条数有上限**", async () => {
+    // 一次回几十份 schema，和一开始就全带着是同一笔账。
+    const { findDeferredTools } = await import("../src/index.js");
+    const many = Array.from({ length: 30 }, (_, at) => spec(`thing-${String(at)}`, "a thing"));
+    const found = findDeferredTools({
+      deferred: many.map((one) => ({ name: one.name, description: one.description })),
+      specs: many,
+      query: "thing",
+      limit: 8,
+    });
+    expect(found).toHaveLength(8);
+  });
+
+  it("**名单上有名字、规格表里没有：当场失败**", async () => {
+    /*
+     * 少回一条在模型那边看起来就是「没有这个工具」,而它其实有——那是
+     * 这一层自己拼错了,该当场炸掉。
+     */
+    const { findDeferredTools } = await import("../src/index.js");
+    expect(() =>
+      findDeferredTools({
+        deferred: [{ name: "ghost", description: "not in the spec table" }],
+        specs: [],
+        query: "ghost",
+        limit: 8,
+      }),
+    ).toThrow(/deferred/);
+  });
+});
+
+/**
+ * **模型数不了自己的 token。**
+ *
+ * 不给它这个数，它只能等着被截断——而截断发生在它已经把活干到一半的
+ * 时候。给了它才谈得上「先把要紧的写下来再继续」。
+ */
+describe("这一轮还剩多少地方", () => {
+  it("**说得出剩多少、用了多少、窗口多大**", async () => {
+    const kit = await bench();
+    kit.turns.push(call("t1", "context-remaining", {}), done);
+    const { results } = await runOnceCapturing(kit);
+    const said = results[0] ?? "";
+    const hit = /(\d+) of (\d+) tokens left \((\d+) used\)/.exec(said);
+    expect(hit, said).not.toBeNull();
+    const [left, window, used] = [Number(hit?.[1]), Number(hit?.[2]), Number(hit?.[3])];
+    /*
+     * **三个数要对得上。** 光看格式的话，把「剩多少」算成「用了多少」、
+     * 或者把窗口写死成一个大数，都照样匹配——而模型会照着那个假数规划。
+     */
+    expect(left + used).toBe(window);
+    expect(used).toBeGreaterThan(0);
+    /*
+     * **窗口是这一次真的按它装的那个数。**
+     *
+     * 这一条只有点名一个不常见的窗口才验得出来：写死成一个大数的话，
+     * 上面那三个数照样对得上（大数减用掉的，再加回去还是大数），而模型
+     * 会照着一个不存在的余量往下规划。
+     */
+    expect(window).toBe(41_234);
+    expect(used).toBeLessThan(window);
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**说清这是估的**，不是对方的计数", async () => {
+    /*
+     * 真正的计数在对方那边，而两边的分词器不一样。当成精确数用来卡边界，
+     * 会在最紧的那一次差出几百——而那一次正是它要派上用场的那一次。
+     */
+    const kit = await bench();
+    kit.turns.push(call("t1", "context-remaining", {}), done);
+    const { results } = await runOnceCapturing(kit);
+    expect(results[0]).toContain("an estimate from this side");
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**一次 Run 之外照实报不可用**", async () => {
+    // 那时没有「这一轮」可言：装一份假的窗口出来，模型会照着它规划。
+    const kit = await bench();
+    const grant = await kit.runtime.workspace.authorize({ path: "/project" });
+    const runner = kit.runtime.createSystemToolRunner(grant.ref);
+    await expect(
+      runner({
+        registration: kit.runtime.systemTools.find((one) => one.name === "context-remaining")!
+          .registration,
+        args: {},
+      }),
+    ).rejects.toMatchObject({ code: "TOOL_UNAVAILABLE" });
+    await kit.runtime.shutdown();
+  }, 30_000);
+});

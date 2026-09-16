@@ -52,6 +52,20 @@ export function unknownUsage(): UsageReceipt {
   };
 }
 
+/** 同一次调用的累计快照：只替换已知字段，不相加，也不让缺项抹掉旧值。 */
+export function mergeUsageSnapshot(previous: UsageReceipt | undefined, next: UsageReceipt): UsageReceipt {
+  const prior = previous ?? unknownUsage();
+  const count = (before: TokenCount, after: TokenCount): TokenCount =>
+    after.source === "unknown" || after.tokens === undefined ? before : after;
+  return {
+    input: count(prior.input, next.input),
+    output: count(prior.output, next.output),
+    cacheRead: count(prior.cacheRead, next.cacheRead),
+    cacheWrite: count(prior.cacheWrite, next.cacheWrite),
+    cost: next.cost.source === "unknown" || next.cost.amount === undefined ? prior.cost : next.cost,
+  };
+}
+
 /** 跨次预算。到达上限后**不再发出**。 */
 export interface UsageBudget {
   /** 已确认的用量累加值。**只累加 reported 和 estimated**。 */
@@ -182,7 +196,7 @@ export function readReportedUsage(raw: unknown): UsageReceipt | undefined {
   }
   const held = raw as Record<string, unknown>;
   const num = (value: unknown): number | undefined =>
-    typeof value === "number" && Number.isFinite(value) ? value : undefined;
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
   // OpenAI 兼容线：`prompt_tokens` / `completion_tokens`，
   // 缓存命中在 `prompt_tokens_details.cached_tokens`。
@@ -195,12 +209,11 @@ export function readReportedUsage(raw: unknown): UsageReceipt | undefined {
 
   const input = openaiIn ?? anthropicIn;
   const output = openaiOut ?? anthropicOut;
-  if (input === undefined && output === undefined) {
-    return undefined;
-  }
-
   const cacheRead = num(details?.["cached_tokens"]) ?? num(held["cache_read_input_tokens"]);
   const cacheWrite = num(held["cache_creation_input_tokens"]);
+  if (input === undefined && output === undefined && cacheRead === undefined && cacheWrite === undefined) {
+    return undefined;
+  }
   const counted = (value: number | undefined): TokenCount =>
     value === undefined ? UNKNOWN_COUNT : { source: "reported", tokens: value };
 

@@ -1,0 +1,64 @@
+/**
+ * 子任务登记的落盘形状。
+ *
+ * **只存关系与引用**：谁派的、派给谁、哪一次 Run、哪个角色。不复制
+ * 另一本事件账，也不把子任务正文或完整开始输入写进公开元数据。
+ *
+ * 完整合同在 `runtime/` 的登记表存法里。这一册只声明「我要什么」，
+ * 装配根把真的那一份传进来——从这里 import 回去会成环。
+ */
+
+export interface StoredSubagent {
+  readonly id: string;
+  readonly key: string;
+  /** 父亲那一次的幂等键。兼容旧的 `parent` 字段。 */
+  readonly parent: string;
+  readonly parentSessionId: string;
+  readonly parentSessionRevision: number;
+  readonly parentRunId: string;
+  readonly parentRunRevision: number;
+  readonly sessionId: string;
+  readonly sessionRevision: number;
+  readonly runId: string;
+  readonly runRevision: number;
+  readonly characterId?: string;
+  readonly characterRevision?: number;
+  /**
+   * 选出的目录标识。旧行可以没有这一段——恢复时当作未绑定目录。
+   */
+  readonly workspaceId?: string;
+  readonly workspaceRootId?: string;
+  readonly workspaceRootRevision?: number;
+  readonly startedAtMs: number;
+  /**
+   * 落盘时看到的状态。恢复时仍以原子 Run 的已提交事实为准；
+   * `running` 在新进程里不得继续显示为 running。
+   */
+  readonly state: "running" | "completed" | "failed" | "cancelled";
+}
+
+/**
+ * 这张表落盘要用到的那两件事。**只要这两样。**
+ */
+export interface SubagentRowStore {
+  put(input: {
+    readonly scope: { readonly kind: "global" };
+    readonly id: string;
+    readonly version: number;
+    readonly shape: number;
+    readonly value: StoredSubagent;
+  }): Promise<unknown>;
+  list(scope: { readonly kind: "global" }): Promise<
+    readonly { readonly value: StoredSubagent }[]
+  >;
+}
+
+/** 这一版代码认的行形状。 */
+export const SUBAGENT_ROW_SHAPE = 1;
+
+/**
+ * 落盘那一行的版本号。**恒等于 1。**
+ *
+ * 存储那一层的「版本」是形状指纹，不是「这条改了几次」。
+ */
+export const SUBAGENT_ROW_VERSION = 1;

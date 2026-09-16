@@ -2,6 +2,8 @@ export {
   BUILT_IN_CHARACTERS,
   createCharacterRegistry,
   defaultExecutor,
+  isDefaultExecutor,
+  parseCharacterRef,
   type BindingChecks,
   type Character,
   type CharacterInput,

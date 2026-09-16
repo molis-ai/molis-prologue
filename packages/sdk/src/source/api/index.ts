@@ -29,3 +29,17 @@ export {
   type ExtractLimits,
   type Extractor,
 } from "../core/index.js";
+export {
+  assertWebSearchLimit,
+  assertWebSearchRequest,
+  createWebSearchAdapterRegistry,
+  type SelectWebSearchAdapter,
+  type WebSearchAdapter,
+  type WebSearchBody,
+  type WebSearchHit,
+  type WebSearchOutcome,
+  type WebSearchRequest,
+  type WebSearchSpend,
+} from "../core/index.js";
+export { BUILT_IN_WEB_SEARCH_ADAPTERS } from "../plugin/registry.js";
+export { TAVILY } from "../plugin/tavily.js";

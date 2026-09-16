@@ -1,10 +1,15 @@
 import type { ProtocolAdapter } from "../core/adapter.js";
+import type { ImageAdapter } from "../core/image.js";
+import type { SpeechAdapter, TranscriptAdapter } from "../core/speech.js";
+import { OPENAI_IMAGES } from "./openai-images.js";
+import { OPENAI_SPEECH, OPENAI_TRANSCRIPTIONS } from "./openai-speech.js";
 import {
   anthropicExtraHeaders,
   buildAnthropicCompatibleBody,
   createAnthropicCompatibleParser,
 } from "./anthropic-compatible.js";
 import { buildOpenAICompatibleBody, createOpenAICompatibleParser } from "./openai-compatible.js";
+import { mapBuiltInToolNames } from "./tool-names.js";
 
 const NO_HEADERS: Readonly<Record<string, string>> = Object.freeze({});
 
@@ -17,10 +22,12 @@ const NO_HEADERS: Readonly<Record<string, string>> = Object.freeze({});
 const anthropicCompatible: ProtocolAdapter = {
   protocol: "anthropic-compatible",
   authScheme: "x-api-key",
-  supports: ["temperature", "maxOutputTokens", "toolChoice"],
+  supports: ["temperature", "maxOutputTokens", "toolChoice", "thinking"],
   // 这条线有 cache_control。
   supportsPromptCache: true,
+  supportsNativeContent: true,
   extraHeaders: () => anthropicExtraHeaders(),
+  mapToolNames: mapBuiltInToolNames,
   buildBody: (input) => buildAnthropicCompatibleBody(input),
   createParser: (emit) => createAnthropicCompatibleParser(emit),
 };
@@ -42,6 +49,7 @@ const openaiCompatible: ProtocolAdapter = {
   // 不是探不出来。
   supportsPromptCache: false,
   extraHeaders: () => NO_HEADERS,
+  mapToolNames: mapBuiltInToolNames,
   buildBody: (input) => buildOpenAICompatibleBody(input),
   createParser: (emit) => createOpenAICompatibleParser(emit),
 };
@@ -53,4 +61,24 @@ const openaiCompatible: ProtocolAdapter = {
 export const BUILT_IN_ADAPTERS: readonly ProtocolAdapter[] = Object.freeze([
   anthropicCompatible,
   openaiCompatible,
+]);
+
+/**
+ * 随 SDK 一起发的**出图**协议。和上面那张表各自独立：两者只在「按名字
+ * 选」这件事上一样，消息形状、解析和计费单位都不同。
+ */
+export const BUILT_IN_IMAGE_ADAPTERS: readonly ImageAdapter[] = Object.freeze([OPENAI_IMAGES]);
+
+/**
+ * 随 SDK 一起发的**说话**协议。
+ *
+ * 和听写那张分开，因为两样**常常不是同一家**：AssemblyAI 只听写，几家
+ * TTS 只说话。合成一张表的话，只干一样的那家得给另一半写两个「调了就
+ * 抛」的方法，而那种方法在类型上看起来是有的。
+ */
+export const BUILT_IN_SPEECH_ADAPTERS: readonly SpeechAdapter[] = Object.freeze([OPENAI_SPEECH]);
+
+/** 随 SDK 一起发的**听写**协议。 */
+export const BUILT_IN_TRANSCRIPT_ADAPTERS: readonly TranscriptAdapter[] = Object.freeze([
+  OPENAI_TRANSCRIPTIONS,
 ]);

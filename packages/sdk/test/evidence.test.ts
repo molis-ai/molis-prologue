@@ -2,15 +2,51 @@ import { describe, expect, it } from "vitest";
 import { createEvidenceLedger } from "../src/index.js";
 
 const PATCH = { path: "a.ts", byteLength: 42, checkpointId: "cp-1", digest: "a".repeat(64) };
-const PASSED = { exitCode: 0, stdout: "ok", stderr: "", truncated: false, timedOut: false };
-const FAILED = { exitCode: 1, stdout: "", stderr: "boom", truncated: false, timedOut: false };
-const TIMED_OUT = { exitCode: undefined, stdout: "", stderr: "", truncated: false, timedOut: true };
+const EFFECT = { kind: "effect" as const, id: "e1", revision: 1 };
+const PASSED = {
+  exitCode: 0,
+  stdout: "ok",
+  stderr: "",
+  truncated: false,
+  timedOut: false,
+  cancelled: false,
+};
+const FAILED = {
+  exitCode: 1,
+  stdout: "",
+  stderr: "boom",
+  truncated: false,
+  timedOut: false,
+  cancelled: false,
+};
+const TIMED_OUT = {
+  exitCode: undefined,
+  stdout: "",
+  stderr: "",
+  truncated: false,
+  timedOut: true,
+  cancelled: false,
+};
+const note = (
+  executable: string,
+  argv: readonly string[],
+  receipt: {
+    exitCode: number | undefined;
+    stdout: string;
+    stderr: string;
+    truncated: boolean;
+    timedOut: boolean;
+    cancelled: boolean;
+    stopReason?: "cancelled" | "timed-out";
+  },
+  commandId = "cmd-1",
+) => ({ executable, argv, receipt, commandId, effectRef: EFFECT });
 
 describe("完成证据：只引用真实回执", () => {
   it("有写入和命令回执时，清单列得出来且已解决", () => {
     const ledger = createEvidenceLedger();
     ledger.noteChange(PATCH);
-    ledger.noteCheck({ executable: "pytest", argv: ["-q"], receipt: PASSED });
+    ledger.noteCheck(note("pytest", ["-q"], PASSED));
 
     const evidence = ledger.settle(["changed-files", "ran-checks"]);
     // 投影掉了摘要：**完成证据要的是「有没有这一笔回执」**，
@@ -19,6 +55,10 @@ describe("完成证据：只引用真实回执", () => {
       { path: PATCH.path, byteLength: PATCH.byteLength, checkpointId: PATCH.checkpointId },
     ]);
     expect(evidence.checks[0]?.executable).toBe("pytest");
+    expect(evidence.checks[0]?.commandId).toBe("cmd-1");
+    expect(evidence.checks[0]?.effectRef.id).toBe("e1");
+    expect(evidence.checks[0]?.stdout).toBe("ok");
+    expect(evidence.checks[0]?.cancelled).toBe(false);
     expect(evidence.gaps).toEqual([]);
     expect(evidence.resolved).toBe(true);
   });
@@ -42,16 +82,50 @@ describe("完成证据：只引用真实回执", () => {
 
   it("命令失败也是真实回执——失败不等于缺证据", () => {
     const ledger = createEvidenceLedger();
-    ledger.noteCheck({ executable: "pytest", argv: [], receipt: FAILED });
+    ledger.noteCheck(note("pytest", [], FAILED));
     const evidence = ledger.settle(["ran-checks"]);
     // 退出码非零是执行事实，证据本身是齐的。产品结论不由这里下。
     expect(evidence.resolved).toBe(true);
     expect(evidence.checks[0]?.exitCode).toBe(1);
   });
 
+  it("取消的检查也没有可核对的结果", () => {
+    const ledger = createEvidenceLedger();
+    ledger.noteCheck(note("pytest", [], { ...TIMED_OUT, timedOut: false, cancelled: true }));
+    const evidence = ledger.settle(["ran-checks"]);
+    expect(evidence.resolved).toBe(false);
+    expect(evidence.gaps[0]?.why).toContain("cancelled");
+    expect(evidence.checks[0]?.stopReason).toBeUndefined();
+  });
+
+  it("转发执行层的 stopReason，不改 Host 原始字段，也不给成功回执编一个", () => {
+    const ledger = createEvidenceLedger();
+    ledger.noteCheck(
+      note("pytest", [], {
+        ...TIMED_OUT,
+        timedOut: false,
+        cancelled: true,
+        stopReason: "timed-out",
+      }),
+    );
+    ledger.noteCheck(note("ok", [], PASSED, "cmd-2"));
+    ledger.noteCheck(
+      note("fail", [], { ...FAILED, stopReason: "cancelled" }, "cmd-3"),
+    );
+    const evidence = ledger.settle(["ran-checks"]);
+    expect(evidence.checks[0]?.stopReason).toBe("timed-out");
+    expect(evidence.checks[0]?.cancelled).toBe(true);
+    expect(evidence.checks[0]?.timedOut).toBe(false);
+    expect(evidence.checks[1]?.stopReason).toBeUndefined();
+    expect(evidence.checks[1]?.cancelled).toBe(false);
+    expect(evidence.checks[2]?.stopReason).toBeUndefined();
+    expect(evidence.checks[2]?.exitCode).toBe(1);
+    expect(evidence.resolved).toBe(true);
+  });
+
   it("全都超时 → 没有可核对的结果，仍算未解决", () => {
     const ledger = createEvidenceLedger();
-    ledger.noteCheck({ executable: "pytest", argv: [], receipt: TIMED_OUT });
+    ledger.noteCheck(note("pytest", [], TIMED_OUT));
     const evidence = ledger.settle(["ran-checks"]);
     expect(evidence.resolved).toBe(false);
     expect(evidence.gaps[0]?.why).toContain("timed out");
@@ -59,8 +133,8 @@ describe("完成证据：只引用真实回执", () => {
 
   it("有一次跑完了就够——不要求全部通过", () => {
     const ledger = createEvidenceLedger();
-    ledger.noteCheck({ executable: "a", argv: [], receipt: TIMED_OUT });
-    ledger.noteCheck({ executable: "b", argv: [], receipt: FAILED });
+    ledger.noteCheck(note("a", [], TIMED_OUT));
+    ledger.noteCheck(note("b", [], FAILED, "cmd-2"));
     expect(ledger.settle(["ran-checks"]).resolved).toBe(true);
   });
 

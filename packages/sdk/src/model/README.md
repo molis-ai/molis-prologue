@@ -12,6 +12,8 @@
 
 不持有密钥（Host 在最后边界注入），不拥有 Run 状态，不做协议探测或失败换格式。
 
+公开协议缝使用的 `ToolSpec`、`WireMessage` 与 `ProtocolAdapter` 一同经模块 API 和 SDK 根入口提供类型；消费者无需深导入才能声明规范工具和消息。它们是已有协议合同的命名类型，不是原始 Provider 帧读取入口。
+
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** `model-protocol`——协议翻译：请求体与流解析。内置实现在 `plugin/`。
@@ -27,6 +29,22 @@
 
 **已开工。** 现役文件按真实职责落在下面的落点里。
 
+**这一册装着四种 adapter，它们是平级的。**
+
+- `core/adapter.ts` — 语言模型那种。消息是 `{ role, text }`，解析器一段段收**字符串**，用量按 token 记。
+- `core/image.ts` — 出图那种。请求是一句话加几张图，响应是一堆**字节**，按张计费。
+- `core/speech.ts` — 说话和听写那两种。说话回一段音频（**按字节收**），听写收一段音频回一份 JSON，按字符或按秒计费。
+
+合成一份的代价是具体的：把图像分支撑进上面那份，文字那条主路从此一直背着它。所以是同一册里的**另外几种**——共用凭据只进不出那条路、`model` 通道那道出网门、用量账本和「按协议名选，选不到就失败」；几张登记表**各自独立**，同名不冲突。
+
+说话和听写**也彼此独立**：两样常常不是同一家（有的服务只听写，有的只说话），合成一张表的话，只干一样的那家得给另一半写两个「调了就抛」的方法——而那种方法在类型上看起来是有的。
+
+合成那条路要 Host 那道门**按字节交**（`onBytes`）：裸音频 UTF-8 解不出来，而一份解码过的音频不是一份坏掉的音频，它是一份别的东西。那条路是这一刀加上去的，见 [出网](../../../../docs/product/requirements/modules/host/network.md)。
+
+`plugin/multipart.ts` 是改图和听写共用的表单拼法——两边都要把一段二进制和几个文本字段一起发上去，而这件事只有一种拼法，尤其是那个**按内容挑分隔串**的坑：固定分隔串在二进制上随机撞上的概率不是零，撞上那一次请求体会从中间裂开。
+
+出图、说话、听写的**能力**在这儿，**接线**在装配根（`runtime.images` / `runtime.speech`），给模型的那几个**按钮**在 Tool 的闭集里（`generate-image` / `speak` / `transcribe`）。三样分开的理由是 App 不起 Agent 也要拿得到——参照物里 Codex / Grok Build / OpenAI Agents JS 都只做了那个按钮，于是他们的 App 想要一张图，得先假装派一个 Agent 出来。
+
 ## 旧实现做过什么（行为参考）
 
 下面是 `model` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
@@ -38,3 +56,14 @@
 - **用量分两路。** provider 上报与本地估算；对不上就记 unknown 原因，**不编数字**。一次调用可以冻住工具表，避免跑到一半工具清单变了。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+
+## Tool identity on the model wire
+
+Canonical tool names belong to the SDK tool catalog and remain in permission checks, effects and session events. A protocol adapter may supply a per-request `mapToolNames` mapping. `prepareWire` uses that same mapping for declarations, canonical history and decoded model calls; only tools advertised in the current request may be returned as calls. Built-in adapters opt into their Provider's portable naming format; replacing an adapter under the same protocol name does not opt the replacement in. Name maps are transient protocol data, never another catalog or persisted identity.
+
+This extends the existing model-protocol slot, without a new slot or App naming setting. Tool identity, permission intersection and the existing execution chain remain hard boundaries. Exact scope, validation and current implementation status are in [the wire-name contract](../../../../docs/slices/mcp-model-wire.md).
+
+## 显式思考与原生续接
+
+ModelParams 的 thinking 是显式闭集参数；协议未声明支持则发出前失败。原生响应块通过可选的类型化解析器窄口仅供同 Run 续接，保留原顺序与签名，不能写成普通正文或公开 unknown 帧；换目标不能冒充该目标原生内容。具体边界见 [消费修复合同](../../../../docs/slices/model-native-continuation.md)。

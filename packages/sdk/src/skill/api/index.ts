@@ -51,3 +51,4 @@ export {
   type StepOutcome,
   type StepRunner,
 } from "../core/index.js";
+export { createGitSkillFetcher, type SkillFetchPort } from "../plugin/git.js";

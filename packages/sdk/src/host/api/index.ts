@@ -5,6 +5,7 @@ export type {
   DispatchState,
 } from "../core/index.js";
 export type {
+  CommandReceipt,
   CredentialSnapshot,
   CredentialWriteInput,
   HostCapability,
@@ -14,6 +15,8 @@ export type {
   HostHandshakeReceipt,
   HostHandshakeRequest,
   ModelNetworkHandle,
+  ModelNetworkMethod,
+  ModelNetworkResponseInfo,
   NetworkAllowance,
   NetworkChannel,
   ModelNetworkPrepareInput,

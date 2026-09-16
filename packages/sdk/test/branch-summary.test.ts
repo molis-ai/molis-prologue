@@ -138,6 +138,38 @@ describe("分支摘要真正生成", () => {
     ).rejects.toMatchObject({ code: "SESSION_FORK_INVALID" });
   });
 
+  it("excerpts 返回收成有来源的文字，不把对象当字符串", async () => {
+    const runtime = await ready(async ({ older }) => {
+      const first = older[0]?.text ?? "";
+      return { excerpts: [{ record: 0, text: first.slice(0, Math.min(12, first.length)) }] };
+    });
+    const session = await withHistory(runtime);
+    const { receipt } = await session.fork({ inheritance: "all", summarise: true });
+    expect(receipt.summary).toBeDefined();
+    expect(receipt.summary).not.toBe("[object Object]");
+    expect(receipt.summary).toContain("[retained assistant]");
+  });
+
+  it("空 excerpts 不留下空摘要，分叉仍继承完整历史", async () => {
+    const runtime = await ready(async () => ({ excerpts: [] }));
+    const session = await withHistory(runtime);
+    const { receipt, session: child } = await session.fork({
+      inheritance: "all",
+      summarise: true,
+    });
+    expect(child).toBeDefined();
+    expect(receipt.summary).toBeUndefined();
+    expect(receipt.inherited.length).toBeGreaterThan(0);
+    const parent = await session.conversation();
+    const inherited = await child.conversation();
+    expect(inherited.turns).toHaveLength(parent.turns.length);
+    expect(
+      inherited.turns.some((turn) =>
+        turn.user.some((message) => message.text.includes("check the login tests")),
+      ),
+    ).toBe(true);
+  });
+
   it("父线没有历史时不生成", async () => {
     // 没东西可摘的时候调一次模型，花的是一次没有意义的钱。
     let asked = 0;

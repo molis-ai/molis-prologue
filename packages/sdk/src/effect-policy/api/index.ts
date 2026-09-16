@@ -47,8 +47,8 @@ export {
   type QuestionnairePick,
   type PendingOutcome,
   type PendingRequest,
+  type PendingSettlement,
   type PendingState,
-  type PendingStore,
   type TextAnswer,
 } from "../core/index.js";
 export {
@@ -58,6 +58,7 @@ export {
   type EffectChain,
   type EffectProposal,
   type EffectReceipt,
+  type EffectRecoveryReport,
   type EffectRun,
   type EffectState,
   type HostRecheck,

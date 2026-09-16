@@ -5,10 +5,12 @@ export {
   type McpHandshake,
   type McpHealth,
   type McpRegistry,
+  type McpRegistryHooks,
   type McpSnapshot,
   type McpToolSpec,
   type McpTransport,
 } from "../core/index.js";
+export type { McpAbort, McpLiveSession, McpRequestControl } from "../core/index.js";
 export {
   assertShapeUnchanged,
   fingerprintShape,

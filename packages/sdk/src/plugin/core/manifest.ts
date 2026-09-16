@@ -1,5 +1,6 @@
 import { createPrologueError, isPackageId, isSemanticVersion } from "../../kernel/core/index.js";
 import { SYSTEM_TOOL_NAMES } from "../../tool/core/index.js";
+import { assertScope, type SurfaceKind } from "../../effect-policy/core/index.js";
 
 /**
  * 一包声明。**没有独立执行权。**
@@ -59,6 +60,19 @@ export interface PluginPermissions {
   readonly network: readonly string[];
   /** 会碰哪几段路径。**按段**，和策略那一侧同一个粒度。 */
   readonly paths: readonly (readonly string[])[];
+  /**
+   * 会看、会点哪几台界面。**按 origin / 应用身份**，和策略那一侧
+   * `{ what: "surface", scope }` 同一个值。
+   *
+   * **可选，不给就是这包一台界面都不碰。** 上面三样是必填的，这一样
+   * 不是——它是后加的，而把它改成必填会让每一份已有清单在校验那一刻
+   * 变成不合法，那不是「这些包权限变大了」，只是名单多了一栏。缺省是
+   * 最窄的那一档，所以不给也不会放宽任何东西。
+   *
+   * 有它的理由和 `network` 一样：这一份是**安装那一刻摆到人面前的东
+   * 西**。一个会驱动密码管理器窗口的包，不该只在装完之后才看得出来。
+   */
+  readonly surfaces?: readonly { readonly surface: SurfaceKind; readonly scope: string }[];
 }
 
 /**
@@ -171,6 +185,17 @@ export function validateManifest(input: PluginManifest): ValidatedManifest {
     }
   }
 
+  /*
+   * 声明的界面**照策略那一侧同一条规则核形状**。
+   *
+   * 不核的话有两个后果，都不小：一条带查询串的「origin」会把令牌摆进
+   * **安装摘要**——那一份是要给人看的；而且它永远匹配不上真正的规则，
+   * 于是这条声明在装完之后什么也不说明。
+   */
+  for (const one of input.permissions.surfaces ?? []) {
+    assertScope(one.surface, one.scope);
+  }
+
   // **声明和贡献要对得上。** 多要不给，少声明也不行。
   const declaredTools = new Set(input.permissions.tools);
   const declaredNetwork = new Set(input.permissions.network);
@@ -231,6 +256,7 @@ export function permissionUnion(
   const tools = new Set<string>();
   const network = new Set<string>();
   const paths = new Set<string>();
+  const surfaces = new Set<string>();
   for (const one of manifests) {
     for (const tool of one.permissions.tools) {
       tools.add(tool);
@@ -243,10 +269,21 @@ export function permissionUnion(
       // `["src"]` 和 `["src", ""]` 看起来是两条。
       paths.add(JSON.stringify(segments));
     }
+    for (const one0 of one.permissions.surfaces ?? []) {
+      // 同理：两项一起才是一台界面，只按 scope 去重会把浏览器上的
+      // `com.acme.Notes` 和桌面上的那个合成一条。
+      surfaces.add(JSON.stringify([one0.surface, one0.scope]));
+    }
   }
   return {
     tools: Object.freeze([...tools].sort()),
     network: Object.freeze([...network].sort()),
+    surfaces: Object.freeze(
+      [...surfaces]
+        .map((one) => JSON.parse(one) as [SurfaceKind, string])
+        .sort((left, right) => (left[0] === right[0] ? left[1].localeCompare(right[1]) : left[0].localeCompare(right[0])))
+        .map(([surface, scope]) => ({ surface, scope })),
+    ),
     /*
      * **按段排，不按那串 JSON 排。**
      *

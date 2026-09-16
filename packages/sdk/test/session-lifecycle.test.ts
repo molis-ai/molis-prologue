@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, type PrologueError, type Run } from "../src/index.js";
+import { createRuntime, type ModelEvent, type PrologueError, type Run } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -200,4 +200,328 @@ describe("Run 终态回放", () => {
     expect(run.state).toBe("cancelled");
     expect((await session.replay(run.ref)).some((event) => event.type === "cancelled")).toBe(true);
   });
+
+  it("持久 Session 在开跑前就有 Run 记录，终态目录里还没有", async () => {
+    const host = createMemoryHost({ script: { hang: true } });
+    const { runtime, credentialRef } = await ready(host);
+    const session = await runtime.sessions.create();
+    const run = await session.startRun(start(credentialRef));
+    const records = (await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned);
+    expect(records).toHaveLength(1);
+    expect(records[0]?.metadata).toMatchObject({
+      sessionId: session.ref.id,
+      runId: run.ref.id,
+      state: "prepared",
+    });
+    expect(typeof records[0]?.metadata.startedAtMs).toBe("number");
+    expect(await session.terminalRuns()).toEqual([]);
+    await run.cancel();
+    expect(await session.terminalRuns()).toEqual([run.ref]);
+  });
+
+  it("不合法输入不会留下已执行的 Run 记录", async () => {
+    const { runtime, credentialRef } = await ready();
+    const session = await runtime.sessions.create();
+    const error = await failure(() =>
+      session.startRun({ ...start(credentialRef), endpoint: "http://insecure.example" }),
+    );
+    expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
+    expect((await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
+  });
+
+  it("开始记录失败则不开模型，也不留下假历史", async () => {
+    const host = createMemoryHost({ script: { hang: true } });
+    const { runtime, credentialRef } = await ready(host);
+    const original = host.storage.commit.bind(host.storage);
+    host.storage.commit = async (input) => {
+      if (String(input.kind).endsWith("~runs") || input.kind === "runs") {
+        throw Object.assign(new Error("disk full"), { code: "STORAGE_UNAVAILABLE" });
+      }
+      return original(input);
+    };
+    const session = await runtime.sessions.create();
+    let modelCalls = 0;
+    const originalPrepare = host.prepareModelNetwork.bind(host);
+    host.prepareModelNetwork = async (input) => {
+      modelCalls += 1;
+      return originalPrepare(input);
+    };
+    const error = await failure(() => session.startRun(start(credentialRef)));
+    expect(error.code).toBe("SESSION_LEDGER_COMMIT_FAILED");
+    expect(modelCalls).toBe(0);
+    expect(await session.terminalRuns()).toEqual([]);
+    expect((await runtime.listOpenWork()).items.filter((item) => item.kind === "run")).toEqual([]);
+  });
+
+  it("临时 Session 的 Run 不落盘，本次进程仍能看见", async () => {
+    const host = createMemoryHost({ script: { hang: true } });
+    const { runtime, credentialRef } = await ready(host);
+    const session = await runtime.sessions.create({ ephemeral: true });
+    const run = await session.startRun(start(credentialRef));
+    expect((await runtime.store.list({ kind: "runs" })).records).toEqual([]);
+    expect((await runtime.listOpenWork()).items.some((item) => item.id === run.ref.id)).toBe(true);
+    await run.cancel();
+  });
+
+  it("清除会清掉未结束的 Run 记录，迟到终态不能写回来", async () => {
+    const host = createMemoryHost({ script: { hang: true } });
+    const { runtime, credentialRef } = await ready(host);
+    const session = await runtime.sessions.create();
+    const run = await session.startRun(start(credentialRef));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await session.purge(await session.previewPurge());
+    expect((await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
+    await run.cancel();
+    expect((await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
+    expect(await runtime.sessions.open(session.ref)).toBeUndefined();
+  });
+
+  it("开始记录提交被挂住时清除，完成后不得再派模型或留下 Run", async () => {
+    const host = createMemoryHost({ script: { hang: true } });
+    const { runtime, credentialRef } = await ready(host);
+    let recordKey: { kind: string; id: string } | undefined;
+    let entered!: () => void;
+    let release!: () => void;
+    const atStartCommit = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let modelCalls = 0;
+    const originalCommit = host.storage.commit.bind(host.storage);
+    const originalPrepare = host.prepareModelNetwork.bind(host);
+    host.storage.commit = async (input) => {
+      if ((String(input.kind).endsWith("~runs") || input.kind === "runs") && recordKey === undefined) {
+        recordKey = { kind: input.kind, id: input.id };
+        entered();
+        await held;
+      }
+      return originalCommit(input);
+    };
+    host.prepareModelNetwork = async (input) => {
+      modelCalls += 1;
+      return originalPrepare(input);
+    };
+    const session = await runtime.sessions.create();
+    let run: Run | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const starting = session.startRun(start(credentialRef)).then(
+      (value) => {
+        run = value;
+        return "started";
+      },
+      (error: { code?: string }) => error.code,
+    );
+    await atStartCommit;
+    const purging = session.purge(await session.previewPurge());
+    const purgedWhileHeld = await Promise.race([
+      purging.then(() => true),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), 300);
+      }),
+    ]);
+    clearTimeout(timer);
+    release();
+    await starting;
+    await purging;
+    await run?.cancel();
+    expect(session.state).toBe("purged");
+    if (recordKey === undefined) {
+      throw new Error("No initial Run commit was observed.");
+    }
+    const stored = await host.storage.get(recordKey);
+    const report = await runtime.listOpenWork();
+    expect({
+      modelCallsAfterCompletedPurge: purgedWhileHeld ? modelCalls : 0,
+      unclearedRunRecord: stored !== undefined && !stored.tombstoned,
+      unfinishedRunIds: report.items.filter((item) => item.kind === "run").map((item) => item.id),
+    }).toEqual({
+      modelCallsAfterCompletedPurge: 0,
+      unclearedRunRecord: false,
+      unfinishedRunIds: [],
+    });
+  }, 20_000);
+});
+
+describe("Run 事件发布", () => {
+  it("订阅回调同步请求暂停时，每个观察者按账序各收到一次工具结果", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({
+        script: {
+          turns: [
+            {
+              frames: [
+                'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"read-once","function":{"name":"read","arguments":"{\\"path\\":\\"a.ts\\"}"}}]}}]}\n',
+                "data: [DONE]\n",
+              ],
+            },
+            {
+              frames: [
+                'data: {"choices":[{"index":0,"delta":{"content":"Finished."}}]}\n',
+                "data: [DONE]\n",
+              ],
+            },
+          ],
+        },
+        files: { "a.ts": "export const a = 1;\n" },
+      }),
+      preset: "local-agent",
+      network: { model: true },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const session = await runtime.sessions.create();
+    const { run, control } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "Read a.ts once." }],
+      },
+      agent: { idempotencyKey: "read-once-with-pause", mode: "plan" },
+    });
+    const before: ModelEvent[] = [];
+    const after: ModelEvent[] = [];
+    const ended = new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        before.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+    run.subscribe((event) => {
+      if (event.type === "tool-result") {
+        control.pause();
+      }
+    });
+    run.subscribe((event) => {
+      after.push(event);
+    });
+    const paused = new Promise<void>((resolve) => {
+      const stop = control.subscribe(() => {
+        if (control.state === "paused") {
+          stop();
+          resolve();
+        }
+      });
+    });
+    await paused;
+    control.resume();
+    await ended;
+    const ledger = await session.replay(run.ref);
+    const sequence = (events: readonly ModelEvent[]) =>
+      events.flatMap((event) =>
+        event.type === "tool-result" ? [event.name] : event.type === "agent-control" ? [event.state] : [],
+      );
+    expect({
+      recordedToolResults: ledger.filter((event) => event.type === "tool-result").length,
+      before: sequence(before),
+      after: sequence(after),
+    }).toEqual({
+      recordedToolResults: 1,
+      before: ["read", "pausing", "paused", "running"],
+      after: ["read", "pausing", "paused", "running"],
+    });
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("迟到订阅者在历史回放里请求暂停时，每个观察者按账序各收到一次", async () => {
+    const host = createMemoryHost({
+      script: {
+        turns: [
+          {
+            frames: [
+              'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"read-once","function":{"name":"read","arguments":"{\\"path\\":\\"a.ts\\"}"}}]}}]}\n',
+              "data: [DONE]\n",
+            ],
+          },
+          {
+            frames: [
+              'data: {"choices":[{"index":0,"delta":{"content":"Finished."}}]}\n',
+              "data: [DONE]\n",
+            ],
+          },
+        ],
+      },
+      files: { "a.ts": "export const a = 1;\n" },
+    });
+    let prepared = 0;
+    let releaseModel = (): void => undefined;
+    const heldModel = new Promise<void>((resolve) => {
+      releaseModel = resolve;
+    });
+    const originalPrepare = host.prepareModelNetwork.bind(host);
+    host.prepareModelNetwork = async (input) => {
+      prepared += 1;
+      if (prepared === 2) {
+        await heldModel;
+      }
+      return originalPrepare(input);
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+    });
+    try {
+      const cred = await runtime.credentials.write({
+        label: "k",
+        secret: { plaintext: new TextEncoder().encode("sk-x") },
+      });
+      const grant = await runtime.workspace.authorize({ path: "/project" });
+      const session = await runtime.sessions.create();
+      const { run, control } = await runtime.startAgentRun({
+        session,
+        rootRef: grant.ref,
+        start: {
+          protocol: "openai-compatible",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "Read a.ts once." }],
+        },
+        agent: { idempotencyKey: "read-once-with-pause", mode: "plan" },
+      });
+      const live: ModelEvent[] = [];
+      const late: ModelEvent[] = [];
+      const firstTool = new Promise<void>((resolve) => {
+        run.subscribe((event) => {
+          live.push(event);
+          if (event.type === "tool-result") {
+            resolve();
+          }
+        });
+      });
+      await firstTool;
+      let paused = false;
+      run.subscribe((event) => {
+        late.push(event);
+        if (event.type === "tool-result" && !paused) {
+          paused = true;
+          control.pause();
+        }
+      });
+      const sequence = (events: readonly ModelEvent[]) =>
+        events.flatMap((event) =>
+          event.type === "tool-result" ? [event.name] : event.type === "agent-control" ? [event.state] : [],
+        );
+      expect({ live: sequence(live), late: sequence(late) }).toEqual({
+        live: ["read", "pausing"],
+        late: ["read", "pausing"],
+      });
+    } finally {
+      releaseModel();
+      await runtime.shutdown();
+    }
+  }, 20_000);
 });

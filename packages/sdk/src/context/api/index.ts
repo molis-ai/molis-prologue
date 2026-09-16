@@ -38,6 +38,14 @@ export {
 } from "../core/index.js";
 export { packContext, type ContextPack } from "../core/index.js";
 export {
+  conversationToMessages,
+  historyFromTurns,
+  historyToOpening,
+  wrapHistoricalData,
+  NO_RECORDED_TOOL_RESULT,
+} from "../core/index.js";
+export type { ConversationHistoryMessage, ConversationHistorySource } from "../core/index.js";
+export {
   assertInvariantsHeld,
   compact,
   type CompactionInput,
@@ -47,7 +55,22 @@ export {
 export {
   isContextOverflow,
   shouldCompact,
+  asContextCompactionResult,
+  isContextCompactionExcerptResult,
+  renderContextCompactionResult,
+  validateContextCompactionExcerpts,
+  wrapGeneratedSummary,
+  wrapRetainedExcerpt,
+  utf8ByteLength,
+  boundedCompactionOrigin,
+  DEFAULT_CONTEXT_WINDOW_TOKENS,
+  MAX_COMPACTION_SUMMARY_BYTES,
   type ContextCompactor,
+  type ContextCompactionExcerpt,
+  type ContextCompactionRecord,
+  type ContextCompactionResult,
+  type ContextCompactionSource,
+  type ValidatedCompactionExcerpt,
 } from "../core/index.js";
 export {
   buildReminders,

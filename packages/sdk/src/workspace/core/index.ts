@@ -12,9 +12,14 @@ export {
 export {
   createWorkspaceMutator,
   type CommandPlan,
+  type CommandReview,
   type MutationLimits,
   type PatchPlan,
+  type PatchReview,
+  type RewindReview,
+  type WorkspaceCommandReceipt,
   type WorkspaceMutator,
+  type WorkspaceRewindReceipt,
 } from "./mutate.js";
 export {
   createObservationLog,

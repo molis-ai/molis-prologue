@@ -29,3 +29,15 @@ export {
   type ExtractLimits,
   type Extractor,
 } from "./extract.js";
+export {
+  assertWebSearchLimit,
+  assertWebSearchRequest,
+  createWebSearchAdapterRegistry,
+  type SelectWebSearchAdapter,
+  type WebSearchAdapter,
+  type WebSearchBody,
+  type WebSearchHit,
+  type WebSearchOutcome,
+  type WebSearchRequest,
+  type WebSearchSpend,
+} from "./search.js";

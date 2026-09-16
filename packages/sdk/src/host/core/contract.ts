@@ -146,11 +146,35 @@ export interface CredentialDestruction {
 export type HostSandboxPosture = "read-only" | "workspace-write" | "danger-full-access";
 
 /**
- * 钥匙怎么放进请求。`none` 表示**这一次没有钥匙**——公开网页那一类。
+ * 钥匙怎么放进请求。`none` 表示**这一次没有钥匙**——公开网页或公开 MCP 那一类。
  *
- * `none` 只在 `web` 通道上合法：模型调用不带钥匙是 bug 不是功能。
+ * `none` 只在 `web` / `mcp` 通道上合法：模型调用不带钥匙是 bug 不是功能。
  */
 export type ModelAuthScheme = "bearer" | "x-api-key" | "none";
+
+/** 出网允许的 HTTP 方法。缺省 POST；DELETE 只给 MCP 结束会话。 */
+export type ModelNetworkMethod = "POST" | "DELETE";
+
+/**
+ * 最终 HTTP 响应头里 MCP 需要的那三个有界字段。
+ *
+ * **不是任意 headers。** session id 只给 MCP 消费，不进普通错误或日志。
+ */
+/**
+ * 响应元信息那两个字段各自的上界。
+ *
+ * **两台 Host 共用这一份。** 各记一份的话，一边调了另一边不会跟着调，
+ * 于是同一份响应在一台 Host 上收得下、另一台收不下——而那种差别只会在
+ * 换 Host 的时候冒出来。
+ */
+export const MAX_RESPONSE_CONTENT_TYPE_CHARS = 256;
+export const MAX_RESPONSE_SESSION_ID_CHARS = 4096;
+
+export interface ModelNetworkResponseInfo {
+  readonly status: number;
+  readonly contentType?: string;
+  readonly mcpSessionId?: string;
+}
 
 /**
  * 请求体里的一个附件占位。
@@ -170,12 +194,19 @@ export interface ModelNetworkPrepareInput {
   readonly channel: NetworkChannel;
   readonly endpoint: string;
   /**
-   * 这一次用哪把钥匙。**`web` 通道可以不给**——公开网页没有钥匙。
+   * 这一次用哪把钥匙。**`web` / `mcp` 通道可以不给**——公开网页和本机
+   * MCP 服务常常没有钥匙。
    *
    * `model` 通道**必须给**：一次没有钥匙的模型调用是 bug 不是功能，
    * Host 那边会拒。
    */
   readonly credentialRef?: ExactRef<"credential">;
+  /**
+   * 这一次用哪一种 HTTP 方法。不给就是 POST。
+   *
+   * Host **只允许 mcp 通道 DELETE**；model / web 和任意其他方法在派出前拒绝。
+   */
+  readonly method?: ModelNetworkMethod;
   readonly body: Uint8Array;
   /**
    * 整次调用的上限。**兜底用**，不是主判据——见下面两个。
@@ -292,8 +323,13 @@ export interface WorkspaceMatch {
 export interface PatchProposal {
   readonly rootRef: ExactRef<"authorized-root">;
   readonly path: string;
-  /** 准备时读到的内容。空串表示「这个文件当时不存在」。 */
+  /**
+   * 准备时读到的正文。空串只表示当时是空文件或还不存在——
+   * **存在性看 `baseExists`**，禁止把空串猜成「没有这个文件」。
+   */
   readonly baseText: string;
+  /** 准备时目标是否存在。从实际读取结果取得，不是从空串推断。 */
+  readonly baseExists: boolean;
   readonly nextText: string;
   /**
    * 这一笔属于哪个 Session。检查点按它隔离。
@@ -312,6 +348,22 @@ export interface PatchProposal {
    * 不给就是不属于任何一次 Run（App 自己改的），**回退不碰它**。
    */
   readonly runId?: string;
+}
+
+/**
+ * Host 分开核对存在性和正文。空文件不是不存在。
+ *
+ * `current === undefined` 只表示目标缺失；读失败必须在走到这里之前
+ * 变成错误，不能冒充缺失。
+ */
+export function patchBaseUnchanged(
+  current: string | undefined,
+  proposal: Pick<PatchProposal, "baseExists" | "baseText">,
+): boolean {
+  if (proposal.baseExists) {
+    return current !== undefined && current === proposal.baseText;
+  }
+  return current === undefined;
 }
 
 export interface Lease {
@@ -416,6 +468,11 @@ export interface CheckpointSummary {
   readonly takenAtMs: number;
 }
 
+export interface RewindFileContents {
+  readonly exists: boolean;
+  readonly text: string;
+}
+
 export interface RewindPreview {
   readonly checkpointId: string;
   readonly files: readonly {
@@ -424,12 +481,24 @@ export interface RewindPreview {
     readonly current: string | undefined;
     /** 回退之后会变成的那一版的摘要。当时不存在则 `undefined`（回退＝删掉）。 */
     readonly restored: string | undefined;
+    /**
+     * 完整两端正文。只在 `includeContents=true` 且未超限时出现。
+     * 不存在时 `exists=false` 且 `text` 为空串；已存在空文件是 `exists=true`。
+     */
+    readonly contents?: {
+      readonly current: RewindFileContents;
+      readonly restored: RewindFileContents;
+    };
   }[];
   /**
    * 这一份预览的指纹。**确认时带回来复验**——外面改过或预览过期，
    * 确认必须失败且零写入。
    */
   readonly fingerprint: string;
+  /** 检查点实际所属 Session。没有就明确缺失，不编造。 */
+  readonly sessionId: string | undefined;
+  /** 检查点实际所属 Run。没有就明确缺失。 */
+  readonly runId: string | undefined;
 }
 
 export interface PathChangeReceipt {
@@ -479,6 +548,13 @@ export interface CommandReceipt {
   readonly stderr: string;
   readonly truncated: boolean;
   readonly timedOut: boolean;
+  /**
+   * 这一笔是被取消掐掉的。**不是超时，也不是非零退出。**
+   *
+   * 正常结束、非零退出、超时、启动失败都不能写成 `true`，也不能冒充
+   * 退出码 0。
+   */
+  readonly cancelled: boolean;
 }
 
 /**
@@ -557,9 +633,42 @@ export interface HostIntake {
  */
 export interface ModelNetworkPort {
   prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle>;
+  /**
+   * 派出一次已准备好的请求。
+   *
+   * **成功返回之前**，这一次请求过的 `onResponse` 和每一块 `onFrame` 必须
+   * 已经按序交完，各恰好一次；返回之后不准再来回调。这是 Host 的完成
+   * 边界，不是调用方再等一拍能补上的。`cancelled` 同样：返回时这一次
+   * 的正文已经停了。
+   */
   executeModelNetwork(input: {
     readonly handle: ModelNetworkHandle;
     readonly onFrame: (chunk: string) => void;
+    /**
+     * 最终 HTTP 响应头。**至多一次，先于 onFrame**。非 2xx 同样可见。
+     *
+     * 传了就是调用方自己看 HTTP 状态：完整消费的非 2xx 返回 `completed`，
+     * 由回调里的 `status` 判断。不传则保持原来的 model / web 行为，
+     * 非 2xx 仍是 `MODEL_HTTP_ERROR`。没有这个回调时不读取、不校验
+     * 响应元信息。`mcpSessionId` 只在 mcp 通道出现。
+     *
+     * 成功完成时，若请求了这个回调，它一定已经发生过，且在任何 onFrame 之前。
+     */
+    readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
+    /**
+     * 正文按**字节**交，一块一块。
+     *
+     * 传了它，Host 就**不再调 `onFrame`**：这一次的正文原样交出来，中间
+     * 不过 UTF-8。
+     *
+     * 为什么要有这条路：语音合成、下一张图这类回的是音频和图片的字节，
+     * 而 UTF-8 解不出来的那些字节会变成替换字符——**一份解码过的音频
+     * 不是一份坏掉的音频，它是一份别的东西**，而坏在哪要到播放的时候
+     * 才看得出来。
+     *
+     * 不传就是原来的行为，一个字节都不变。
+     */
+    readonly onBytes?: (chunk: Uint8Array) => void;
   }): Promise<ModelNetworkExecuteOutcome>;
   cancelModelNetwork(handle: ModelNetworkHandle): Promise<void>;
   inspectModelNetwork(handle: ModelNetworkHandle): Promise<ModelNetworkInspect>;
@@ -652,9 +761,20 @@ export interface PrologueHost {
     readonly label: string;
   }): Promise<CredentialSnapshot>;
   prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle>;
+  /**
+   * 见 `ModelNetworkPort`。成功返回前回调和正文必须已经按序交完；
+   * 返回之后不再投递。
+   */
   executeModelNetwork(input: {
     readonly handle: ModelNetworkHandle;
     readonly onFrame: (chunk: string) => void;
+    /**
+     * 见 `ModelNetworkPort`。传了则完整消费的非 2xx 返回 completed；
+     * 不传保留 MODEL_HTTP_ERROR。未请求时不读元信息。
+     */
+    readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
+    /** 见 `ModelNetworkPort`。传了就按字节交，`onFrame` 不再响。 */
+    readonly onBytes?: (chunk: Uint8Array) => void;
   }): Promise<ModelNetworkExecuteOutcome>;
   cancelModelNetwork(handle: ModelNetworkHandle): Promise<void>;
   inspectModelNetwork(handle: ModelNetworkHandle): Promise<ModelNetworkInspect>;
@@ -778,6 +898,14 @@ export interface PrologueHost {
   previewRewind(input: {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly checkpointId: string;
+    /** 只看某一个 Session 的检查点。不给就是当前授权根上按归属能见的。 */
+    readonly sessionId?: string;
+    /**
+     * 要完整两端正文。为 true 时必须带合法正整数 `maxBytes`。
+     * 超限或缺内容明确不可审查，不能截断后当作可批准结果。
+     */
+    readonly includeContents?: boolean;
+    readonly maxBytes?: number;
   }): Promise<RewindPreview>;
   /** 按检查点回退。回退本身也是一次受控动作，由调用方过门。 */
   rewindToCheckpoint(input: {
@@ -790,6 +918,8 @@ export interface PrologueHost {
      * 可比。**能预览的路径上都该给**。
      */
     readonly expectPreview?: string;
+    /** 确认时核验检查点仍属于这个 Session。 */
+    readonly sessionId?: string;
   }): Promise<{ readonly restored: readonly string[] }>;
   /** 跑一条命令。`executable + argv`，Host 不调 shell 解释字符串。 */
   runCommand(request: CommandRequest): Promise<CommandReceipt>;

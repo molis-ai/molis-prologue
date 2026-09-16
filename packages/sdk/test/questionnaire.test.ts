@@ -36,9 +36,9 @@ async function ledger() {
   return { runtime, pendings: runtime.effects.pendings, now: await runtime.readClock() };
 }
 
-function failure(run: () => unknown): PrologueError {
+async function failure(run: () => unknown): Promise<PrologueError> {
   try {
-    run();
+    await run();
   } catch (caught) {
     return caught as PrologueError;
   }
@@ -52,14 +52,14 @@ function failure(run: () => unknown): PrologueError {
 describe("结构化多选题", () => {
   it("一次问一组题，单选和多选各按自己的规矩", async () => {
     const { pendings, now } = await ledger();
-    const opened = pendings.open(
+    const opened = await pendings.open(
       { kind: "questionnaire", why: "Need a few decisions.", questions: QUESTIONS, ttlMs: 60_000 },
       now,
     );
     expect(opened.kind).toBe("questionnaire");
     expect(opened.questions).toHaveLength(2);
 
-    const outcome = pendings.answer(
+    const outcome = await pendings.answer(
       opened.ref,
       {
         kind: "questionnaire",
@@ -80,11 +80,11 @@ describe("结构化多选题", () => {
 
   it("界面上从没出现过的选项选不中", async () => {
     const { pendings, now } = await ledger();
-    const opened = pendings.open(
+    const opened = await pendings.open(
       { kind: "questionnaire", why: "w", questions: QUESTIONS, ttlMs: 60_000 },
       now,
     );
-    const error = failure(() =>
+    const error = await failure(() =>
       pendings.answer(
         opened.ref,
         {
@@ -105,11 +105,11 @@ describe("结构化多选题", () => {
 
   it("单选题给两个答案要失败——挑一个就是替人做决定", async () => {
     const { pendings, now } = await ledger();
-    const opened = pendings.open(
+    const opened = await pendings.open(
       { kind: "questionnaire", why: "w", questions: QUESTIONS, ttlMs: 60_000 },
       now,
     );
-    const error = failure(() =>
+    const error = await failure(() =>
       pendings.answer(
         opened.ref,
         {
@@ -127,12 +127,12 @@ describe("结构化多选题", () => {
 
   it("漏答一题不算填完了", async () => {
     const { pendings, now } = await ledger();
-    const opened = pendings.open(
+    const opened = await pendings.open(
       { kind: "questionnaire", why: "w", questions: QUESTIONS, ttlMs: 60_000 },
       now,
     );
     // 漏答不能当成「这题没意见」——半填的表被读成填完了才是坏的。
-    const error = failure(() =>
+    const error = await failure(() =>
       pendings.answer(
         opened.ref,
         { kind: "questionnaire", answers: [{ question: 1, indexes: [1] }] },
@@ -145,11 +145,11 @@ describe("结构化多选题", () => {
 
   it("同一题答两次要失败", async () => {
     const { pendings, now } = await ledger();
-    const opened = pendings.open(
+    const opened = await pendings.open(
       { kind: "questionnaire", why: "w", questions: QUESTIONS, ttlMs: 60_000 },
       now,
     );
-    const error = failure(() =>
+    const error = await failure(() =>
       pendings.answer(
         opened.ref,
         {
@@ -167,11 +167,11 @@ describe("结构化多选题", () => {
 
   it("没开「其他」的题不接开放输入", async () => {
     const { pendings, now } = await ledger();
-    const opened = pendings.open(
+    const opened = await pendings.open(
       { kind: "questionnaire", why: "w", questions: QUESTIONS, ttlMs: 60_000 },
       now,
     );
-    const error = failure(() =>
+    const error = await failure(() =>
       pendings.answer(
         opened.ref,
         {
@@ -190,11 +190,11 @@ describe("结构化多选题", () => {
 
   it("「其他」也有长度上限", async () => {
     const { pendings, now } = await ledger();
-    const opened = pendings.open(
+    const opened = await pendings.open(
       { kind: "questionnaire", why: "w", questions: QUESTIONS, ttlMs: 60_000 },
       now,
     );
-    const error = failure(() =>
+    const error = await failure(() =>
       pendings.answer(
         opened.ref,
         {
@@ -216,7 +216,7 @@ describe("结构化多选题", () => {
       { length: QUESTIONNAIRE_LIMITS.maxQuestions + 1 },
       (_, i) => ({ index: i + 1, prompt: "p", options: [{ index: 1, label: "a" }] }),
     );
-    const error = failure(() =>
+    const error = await failure(() =>
       pendings.open({ kind: "questionnaire", why: "w", questions: many, ttlMs: 60_000 }, now),
     );
     expect(error.message).toContain("at most");
@@ -224,7 +224,7 @@ describe("结构化多选题", () => {
 
   it("题号撞了要失败——说不清「第 2 题」指哪一道", async () => {
     const { pendings, now } = await ledger();
-    const error = failure(() =>
+    const error = await failure(() =>
       pendings.open(
         {
           kind: "questionnaire",
@@ -243,7 +243,7 @@ describe("结构化多选题", () => {
 
   it("别的种类不带题目，带了就是种类用错了", async () => {
     const { pendings, now } = await ledger();
-    const error = failure(() =>
+    const error = await failure(() =>
       pendings.open({ kind: "text", why: "w", questions: QUESTIONS, ttlMs: 60_000 }, now),
     );
     expect(error.message).toContain("does not carry questions");
@@ -251,7 +251,7 @@ describe("结构化多选题", () => {
 
   it("答完之后不能再答", async () => {
     const { pendings, now } = await ledger();
-    const opened = pendings.open(
+    const opened = await pendings.open(
       { kind: "questionnaire", why: "w", questions: QUESTIONS, ttlMs: 60_000 },
       now,
     );
@@ -262,7 +262,7 @@ describe("结构化多选题", () => {
         { question: 2, indexes: [1] },
       ],
     };
-    pendings.answer(opened.ref, reply, now);
-    expect(failure(() => pendings.answer(opened.ref, reply, now)).code).toBe("PENDING_ALREADY_SETTLED");
+    await pendings.answer(opened.ref, reply, now);
+    expect((await failure(() => pendings.answer(opened.ref, reply, now))).code).toBe("PENDING_ALREADY_SETTLED");
   });
 });

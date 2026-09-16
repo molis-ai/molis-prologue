@@ -363,6 +363,8 @@ function openaiMessages(transcript: readonly WireMessage[]): unknown[] {
       continue;
     }
     if (message.kind === "assistant-tools") {
+      // 便携序列化：只送信文和工具事实。原生思考/签名不能改写成这段
+      // 协议的普通文字，也不能在这条线上新开一套 reasoning 协议。
       out.push({
         role: "assistant",
         content: message.text.length > 0 ? message.text : null,

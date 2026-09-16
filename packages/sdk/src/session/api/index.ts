@@ -1,4 +1,5 @@
-export type { Run, RunState } from "../core/run.js";
+export { isTerminalEventType, isTerminalRunState } from "../core/run.js";
+export type { Run, RunDriver, RunState, TerminalRunState } from "../core/run.js";
 export type {
   Injection,
   InjectionReceipt,
@@ -8,6 +9,12 @@ export type {
   SessionState,
   SessionSummary,
 } from "../core/session.js";
+export type {
+  ConversationFact,
+  ConversationTurn,
+  ConversationUserMessage,
+  SessionConversation,
+} from "../core/conversation.js";
 export {
   assertSummaryIsBounded,
   buildExport,

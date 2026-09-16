@@ -1,9 +1,12 @@
 import {
+  alwaysDenies,
+  assertScope,
   type Effect,
   type EffectChain,
   type EffectKind,
   type EffectState,
   type PolicyDecision,
+  type SurfaceKind,
 } from "../../effect-policy/core/index.js";
 import { createPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
@@ -24,7 +27,21 @@ import type { ResourceStore } from "../../resource/core/index.js";
  * 引用出现，进模型那一段归 Context——那条路上才有出处和信任级。
  */
 
-export type SurfaceKind = "browser" | "desktop";
+/**
+ * 界面种类。**定义在 `effect-policy`**，这里只是把同一个名字露出去。
+ *
+ * 它同时是策略词汇里的一项（`{ what: "surface", surface }`），两边各
+ * 写一份的话，加第三种界面的人只会记得改一处。
+ */
+export type { SurfaceKind };
+
+/**
+ * scope 的形状校验。**住在 `effect-policy`**，这里只是把同一个名字
+ * 露出去——它校的是策略词汇里那一项的形状，而清单那一侧声明「会碰
+ * 哪几台界面」时校的是同一件事。各写一份的话，两处迟早会分岔，而分
+ * 岔的那一刻是「声明过的界面永远匹配不上真正的规则」。
+ */
+export { assertScope };
 
 export type ObservationKind = "dom" | "accessibility-tree" | "screenshot" | "window-metadata";
 
@@ -35,7 +52,18 @@ export type UiAction =
   /** 要打的字。**长文走资源引用**，不把整段散在意图里。 */
   | Readonly<{ what: "text"; body: ExactRef<"resource"> }>
   | Readonly<{ what: "navigate"; url: string }>
-  | Readonly<{ what: "wait"; ms: number }>;
+  | Readonly<{ what: "wait"; ms: number }>
+  /**
+   * 把本机一个文件交给这台界面。**按段存**，和策略里的路径同一种形状。
+   *
+   * 它在闭集里的理由和 `wait` 那条一样，但更要紧：一台能上传的驱动
+   * 要是没有一种**说得出口**的动作，它只会把上传伪装成点一下文件
+   * 选择框——于是这一笔在账上是「点击」，而实际发生的是**把仓库送
+   * 出去**。归 `mutate-external` 也是这个道理。
+   */
+  | Readonly<{ what: "upload"; from: readonly string[] }>
+  /** 把这台界面上的一份东西落到本机。**按段存**，同上。 */
+  | Readonly<{ what: "download"; to: readonly string[] }>;
 
 /**
  * 一次观察拿回来的东西。**正文只给引用。**
@@ -71,6 +99,27 @@ export interface UiSurface {
    * 义，也不把它交出去**。
    */
   identity(): Promise<string>;
+  /**
+   * 现在这一页/这一窗**属于谁**。规则按它挑目标。
+   *
+   * **和 `identity()` 是两样东西，两个方向换都错。**
+   *
+   * - 拿 `identity` 当 scope：那个 `?token=` 会跟着策略主体进副作用账
+   *   和审计投影——刚把它从观察记录上挪走，又从这儿漏出去。
+   * - 拿 scope 当 `identity`：origin 在站内跳转时不变，于是
+   *   `?page=1` 和 `?page=2` 算成同一页，而那一下按坐标的点击点到的
+   *   是另一行。
+   *
+   * 所以这个口要的是**粗粒度、有含义、进得了回执**的那一个：
+   *
+   * - 浏览器：**只到 origin**（scheme + host + port）。带路径、查询串
+   *   或片段一律当场拒——那几截正是令牌待的地方。
+   * - 桌面：**稳定的应用身份**。macOS 的 bundle id、Windows 的 AUMID，
+   *   或签名主体加产品名。**不收路径**：按二进制文件在哪儿认应用是
+   *   可伪造的，Codex 那边的 Windows 一支特意按签名主体而不按路径，
+   *   也是这个理由。
+   */
+  scope(): Promise<string>;
   /** 看一眼。回的是字节，**这一册不解释它的含义**。 */
   observe(kind: ObservationKind): Promise<Uint8Array>;
   /** 真的动一下。**只在过完那条门之后被叫到。** */
@@ -157,7 +206,7 @@ export interface UiControl {
     readonly action: UiAction;
     readonly now: ClockReading;
     readonly nowMs: number;
-  }): UiProposal;
+  }): Promise<UiProposal>;
   /**
    * 执行。**最多一次**，栅栏在链上。
    *
@@ -214,6 +263,18 @@ function kindOf(action: UiAction): EffectKind {
     case "navigate":
       // 点、打字、跳页都在改这台机器上的状态，而且人看得见。
       return "mutate-local";
+    case "download":
+      // 落到本机磁盘上。和上面几样同一档。
+      return "mutate-local";
+    case "upload":
+      /*
+       * **`mutate-external`，不是 `mutate-local`。**
+       *
+       * 上传是把本机的字节送出这台机器——归本机那一档的话，一条
+       * 「本机随便改」的规则会顺手把外传也放过去，而写规则的人从没
+       * 打算允许这件事。
+       */
+      return "mutate-external";
     case "wait":
       /*
        * 等一会儿什么都不改。
@@ -238,6 +299,14 @@ function labelOf(action: UiAction): string {
       return `navigate to ${action.url}`;
     case "wait":
       return `wait ${String(action.ms)}ms`;
+    case "upload":
+      /*
+       * **路径写全。** 批准这一笔的人要看见送出去的是哪一个文件——
+       * 「上传一个文件」这句话里没有他要判断的那件事。
+       */
+      return `upload ${action.from.join("/")}`;
+    case "download":
+      return `download to ${action.to.join("/")}`;
   }
 }
 
@@ -258,6 +327,16 @@ export function createUiControl(deps: UiControlDeps): UiControl {
      * 只是不跟着观察记录走出去。
      */
     readonly identity: string;
+    /**
+     * 那一刻这台界面属于谁。**规则是照着它判的。**
+     *
+     * 和身份分开记，因为两样管的事不同：身份管「还是那一页吗」，
+     * scope 管「这一笔该不该被允许」。执行前两样都再核一遍——**核
+     * scope 不是重复**：身份是驱动自己定义的不透明串，一台把标签页
+     * id 当身份的驱动在跳站之后照样能对上，而那时候人批的那一家已经
+     * 不是眼前这一家了。
+     */
+    readonly scope: string;
   }
   interface Planned {
     readonly seen: Seen;
@@ -303,21 +382,72 @@ export function createUiControl(deps: UiControlDeps): UiControl {
           "That interface target is closed; there is nothing left to observe.",
         );
       }
+      const identity = await target.surface.identity();
+      // **在这一刻定下规则要看的那个值。** 核过形状才收。
+      const scope = assertScope(target.surface.kind, await target.surface.scope());
+      /*
+       * **看也要过规则——「看得见」和「动得了」是两根轴。**
+       *
+       * 一张桌面截图里可能有另一个窗口的密码框、另一个人的邮件。只
+       * gate 动作的话，规则写得出「别点密码管理器」，写不出「别看
+       * 密码管理器」——而看一眼就已经把那一屏收进资源库了。
+       *
+       * 两处和动作那一侧**故意不一样**：
+       *
+       * 一、**只求值，不准备一笔。** 一次循环里观察很多次，每一次都
+       * 进账会把事件账淹掉，而观察本身不改变世界。
+       *
+       * 二、**没有规则提到它 = 没意见，不是拒绝。** 观察不是副作用，
+       * 拿不到「默认拒绝」那一档——那一档是给改变世界的动作的。真按
+       * 默认拒绝办，这一册在一条规则都没写的 Runtime 上连看都看不了，
+       * 而这不是这一册原来的合同。判据和工具经纪人那边同一条：
+       * 「没有哪条规则提到它」是没意见。
+       *
+       * 明写的拒绝当然算数——这正是新加的那一半。明写的「问一声」也
+       * 按拒绝办：这一层不准备一笔，也就产生不了待批，**朝关着的方向
+       * 错**，并且把话说清楚。
+       */
+      const ruled = deps.chain.evaluate({
+        kind: "safe-read",
+        subject: { what: "surface", surface: target.surface.kind, scope, action: "observe" },
+        summary: `Look at this ${target.surface.kind}.`,
+        inputFingerprint: `ui-observe:${scope}:${kind}`,
+      });
+      if (ruled.reason !== "default-deny" && ruled.outcome !== "allow") {
+        throw createPrologueError(
+          "UI_OBSERVATION_DENIED",
+          ruled.outcome === "ask"
+            ? "A rule asks before looking at this surface, but observing raises no approval; allow it outright or leave it alone."
+            : "A rule forbids looking at this surface; nothing was captured.",
+        );
+      }
+      /*
+       * **规则过完了才真的看。**
+       *
+       * 反过来的话——先拿字节再问规则——那一屏已经被截下来了，拒绝
+       * 只是「截了但不给你」。这一册的完成门写的是**次数为零**，而
+       * 那一版的次数是一。
+       */
+      /*
+       * **没脱敏器就连截都不截。**
+       *
+       * 这道门原来排在 `observe()` 后面，于是那一屏已经拍下来了，拒绝
+       * 只是「拍了但不给你」——而错误正文写的正是「nothing was
+       * captured」。和上面那道规则门同一个道理：**门要在拿字节之前**。
+       *
+       * 桌面截图里可能有另一个窗口的密码框、另一个人的邮件。SDK 认不
+       * 出屏幕上哪一块该盖掉，所以它不假装认得——给一张原图比不给更糟。
+       */
+      const redact = kind === "screenshot" && policy === "redact" ? deps.redactScreenshot : undefined;
+      if (kind === "screenshot" && policy === "redact" && redact === undefined) {
+        throw createPrologueError(
+          "UI_OBSERVATION_DENIED",
+          "Screenshots are set to be redacted but no redactor is installed; nothing was captured.",
+        );
+      }
       let bytes = await target.surface.observe(kind);
-      if (kind === "screenshot" && policy === "redact") {
-        if (deps.redactScreenshot === undefined) {
-          /*
-           * **明确不可用，不是悄悄给原图。**
-           *
-           * 桌面截图里可能有另一个窗口的密码框、另一个人的邮件。SDK
-           * 认不出屏幕上哪一块该盖掉，所以它不假装认得。
-           */
-          throw createPrologueError(
-            "UI_OBSERVATION_DENIED",
-            "Screenshots are set to be redacted but no redactor is installed; nothing was captured.",
-          );
-        }
-        bytes = await deps.redactScreenshot(bytes);
+      if (redact !== undefined) {
+        bytes = await redact(bytes);
       }
       if (bytes.byteLength > limits.maxObservationBytes) {
         /*
@@ -337,7 +467,6 @@ export function createUiControl(deps: UiControlDeps): UiControl {
         label: `${target.surface.kind} ${kind}`,
       });
       stage.write(bytes);
-      const identity = await target.surface.identity();
       const observation: Observation = {
         ref: mintRef("observation", deps.newId()),
         targetRef: target.ref,
@@ -348,11 +477,11 @@ export function createUiControl(deps: UiControlDeps): UiControl {
         expiresAtMs: nowMs + limits.observationTtlMs,
       };
       // 身份原文进内部册子，**不进上面那份记录**。
-      observations.set(observation.ref.id, { observation, target, identity });
+      observations.set(observation.ref.id, { observation, target, identity, scope });
       return observation;
     },
 
-    prepare({ observationRef, action, now, nowMs }): UiProposal {
+    async prepare({ observationRef, action, now, nowMs }): Promise<UiProposal> {
       const seen = observations.get(observationRef.id);
       if (seen === undefined) {
         throw createPrologueError("UI_OBSERVATION_STALE", "There is no such observation.");
@@ -381,10 +510,44 @@ export function createUiControl(deps: UiControlDeps): UiControl {
       if (action.what === "pointer" && (!Number.isFinite(action.x) || !Number.isFinite(action.y))) {
         throw createPrologueError("UI_ACTION_INVALID", "A pointer action needs finite coordinates.");
       }
-      const effect = deps.chain.prepare(
+      const carried = action.what === "upload" ? action.from : action.what === "download" ? action.to : undefined;
+      if (carried !== undefined) {
+        if (carried.length === 0) {
+          throw createPrologueError("UI_ACTION_INVALID", "A file action needs a path.");
+        }
+        /*
+         * **照那张「任何姿态都拒」的表核一遍本机路径。**
+         *
+         * 这一笔的策略主体是那一家网站，而那张表管的是路径——两者对
+         * 不上，于是一次往外传 `~/.ssh/id_rsa` 的上传根本不会问到
+         * `.ssh` 那条地板。核的是**同一张表**（`alwaysDenies` 从
+         * `effect-policy` 引过来），不是这一册自己再写一份。
+         */
+        if (alwaysDenies({ what: "path", segments: carried })) {
+          throw createPrologueError(
+            "UI_ACTION_DENIED",
+            "That path is denied in every posture; nothing was prepared and nothing was transferred.",
+          );
+        }
+      }
+      const effect = await deps.chain.prepare(
         {
           kind: kindOf(action),
-          subject: { what: "other", label: `ui:${seen.target.surface.kind}:${action.what}` },
+          /*
+           * **主体里有「对谁动手」。**
+           *
+           * 上一版是 `{ what: "other", label: "ui:browser:pointer" }`：
+           * 界面种类加动作种类，说得出「禁止点桌面」，说不出「可以点
+           * 浏览器，但别碰网银」——而后者才是人真正想说的那句。而且
+           * `other` 走的是前缀匹配，`https://bank.example` 会吃进
+           * `https://bank.example.evil.com`。
+           */
+          subject: {
+            what: "surface",
+            surface: seen.target.surface.kind,
+            scope: seen.scope,
+            action: action.what,
+          },
           summary: `On this ${seen.target.surface.kind}: ${labelOf(action)}.`,
           /*
            * 内容键里有**那一次观察**。
@@ -432,7 +595,18 @@ export function createUiControl(deps: UiControlDeps): UiControl {
               return false;
             }
             try {
-              return (await held.seen.target.surface.identity()) === held.seen.identity;
+              if ((await held.seen.target.surface.identity()) !== held.seen.identity) {
+                return false;
+              }
+              /*
+               * **scope 也再核一遍。**
+               *
+               * 不是重复：身份是驱动自己定义的不透明串，一台拿标签页
+               * id 当身份的驱动在跳站之后照样对得上——而那时候人批的
+               * 那一家已经不是眼前这一家了。规则是照着 scope 判的，
+               * 判过之后它就不许再变。
+               */
+              return (await held.seen.target.surface.scope()) === held.seen.scope;
             } catch {
               return false;
             }

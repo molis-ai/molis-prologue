@@ -115,8 +115,15 @@ function assertHeaderIsSafe(header: Readonly<Record<string, unknown>>): void {
   }
 }
 
-const SHAPE_KEY = "__shapeVersion";
-const HEADER_KEY = "__header";
+/**
+ * 落盘那两把键。
+ *
+ * **只有这一处定义**，改写那一侧（`migrate.ts`）从这儿取。两份的话，
+ * 改一处另一处就读不出来了——而这是已经落了盘的数据，读不出来不是
+ * 一次报错，是一条记录突然没有形状版本。
+ */
+export const SHAPE_KEY = "__shapeVersion";
+export const HEADER_KEY = "__header";
 
 interface Registered {
   readonly input: CollectionInput;

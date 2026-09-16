@@ -203,8 +203,7 @@ describe("真实本机吸入", () => {
     expect((await runtime.resources.readChunk(kept.ref, 0)).bytes.byteLength).toBeGreaterThan(0);
 
     // 经**资源层**撤销——App 拿不到 stageId，那是 Host 内部的事。
-    runtime.resources.revoke(doomed.ref);
-    await new Promise((r) => setTimeout(r, 20));
+    await runtime.resources.revoke(doomed.ref);
 
     // 被毁的那份：**密钥没了就解不开**，报的是不可用而不是空内容。
     await expect(runtime.resources.readChunk(doomed.ref, 0)).rejects.toThrow();

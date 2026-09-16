@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTauriHost } from "../src/tauri.js";
+import type { PrologueError } from "../src/index.js";
+
+const invoke = vi.fn();
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args),
+  Channel: class Channel {
+    onmessage: ((message: string) => void) | null = null;
+  },
+}));
+
+const PLUGIN = "plugin:prologue-host-tauri";
+
+const LEASE = {
+  id: "lease-1",
+  resource: "patch:/a.ts",
+  holder: "pid-1",
+  expiresAtMs: 1_700_000_000_000,
+};
+
+async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
+  try {
+    await run();
+  } catch (error) {
+    return error as PrologueError;
+  }
+  throw new Error("expected a failure");
+}
+
+describe("Tauri adapter：租约走真实命令名和键", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    (globalThis as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__ = {
+      invoke,
+    };
+  });
+
+  afterEach(() => {
+    delete (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  });
+
+  it("acquire 调用 lease_acquire，并把回执解出来", async () => {
+    invoke.mockResolvedValue(LEASE);
+    const host = createTauriHost();
+    const held = await host.acquireLease({ resource: "patch:/a.ts", ttlMs: 30_000 });
+    expect(invoke).toHaveBeenCalledWith(`${PLUGIN}|lease_acquire`, {
+      resource: "patch:/a.ts",
+      ttlMs: 30_000,
+    });
+    expect(held).toEqual(LEASE);
+  });
+
+  it("renew / release / list 走对应命令", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd.endsWith("lease_renew")) {
+        return { ...LEASE, expiresAtMs: LEASE.expiresAtMs + 1 };
+      }
+      if (cmd.endsWith("lease_list")) {
+        return [{ ...LEASE, expired: false }];
+      }
+      return null;
+    });
+    const host = createTauriHost();
+    const renewed = await host.renewLease({ leaseId: "lease-1", ttlMs: 10_000 });
+    await host.releaseLease("lease-1");
+    const listed = await host.listLeases();
+    expect(invoke).toHaveBeenCalledWith(`${PLUGIN}|lease_renew`, {
+      leaseId: "lease-1",
+      ttlMs: 10_000,
+    });
+    expect(invoke).toHaveBeenCalledWith(`${PLUGIN}|lease_release`, { leaseId: "lease-1" });
+    expect(invoke).toHaveBeenCalledWith(`${PLUGIN}|lease_list`, {});
+    expect(renewed.expiresAtMs).toBe(LEASE.expiresAtMs + 1);
+    expect(listed).toEqual([{ ...LEASE, expired: false }]);
+  });
+
+  it("被占是 LEASE_HELD，丢了是 LEASE_LOST", async () => {
+    const host = createTauriHost();
+    invoke.mockRejectedValue({ code: "LEASE_HELD", message: "\"patch:/a.ts\" is held by pid-2." });
+    expect((await failure(() => host.acquireLease({ resource: "patch:/a.ts", ttlMs: 1000 }))).code).toBe(
+      "LEASE_HELD",
+    );
+    invoke.mockRejectedValue({
+      code: "LEASE_LOST",
+      message: "That lease is gone; whatever it was protecting is no longer safe.",
+    });
+    expect((await failure(() => host.renewLease({ leaseId: "lease-1", ttlMs: 1000 }))).code).toBe(
+      "LEASE_LOST",
+    );
+  });
+
+  it("存储失败安全失败，不把它读成空闲", async () => {
+    invoke.mockRejectedValue({
+      code: "STORAGE_UNAVAILABLE",
+      message: "The lease store could not be used.",
+    });
+    const host = createTauriHost();
+    expect((await failure(() => host.acquireLease({ resource: "patch:/a.ts", ttlMs: 1000 }))).code).toBe(
+      "STORAGE_UNAVAILABLE",
+    );
+  });
+
+  it("形状不对的回执是 HOST_RESPONSE_INVALID", async () => {
+    const host = createTauriHost();
+    invoke.mockResolvedValue({ resource: "patch:/a.ts" });
+    expect((await failure(() => host.acquireLease({ resource: "patch:/a.ts", ttlMs: 1000 }))).code).toBe(
+      "HOST_RESPONSE_INVALID",
+    );
+    invoke.mockResolvedValue("not-an-array");
+    expect((await failure(() => host.listLeases())).code).toBe("HOST_RESPONSE_INVALID");
+    invoke.mockResolvedValue([{ ...LEASE }]);
+    expect((await failure(() => host.listLeases())).code).toBe("HOST_RESPONSE_INVALID");
+  });
+});

@@ -1,6 +1,8 @@
 export {
   createResourceStore,
+  createStoredPublishedResources,
   DEFAULT_RESOURCE_LIMITS,
+  type PublishedResourceStore,
   type ResourceChunk,
   type ResourceDeclaration,
   type ResourceHandle,

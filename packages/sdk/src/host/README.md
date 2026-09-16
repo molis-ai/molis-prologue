@@ -1,5 +1,7 @@
 # host
 
+原生凭据消费边界：版本化钥匙串的解码归 Native credential 模块；网络只在 Host 内使用解码后的认证值，不把存储格式传到协议头。无新增公开读密钥口。合同见 [原生凭据到网络](../../../../docs/slices/host-credential-network.md)。
+
 > 层：模块层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/modules/host/`](../../../../docs/product/requirements/modules/host.md)
 > 进入队列：第 1 段
@@ -29,6 +31,9 @@ JS 与原生 Host 之间的合同和窄桥：握手、只写凭证、网络放�
 
 **两个真实装配**：`plugin/node.ts` 是桌面那台；`plugin/node-headless.ts` 是没有图形窗口的那台（第 18 段），包着同一台执行器，改的只有能力表（本机吸入 `absent`）、授权根入口（配置点名，不是人点）和凭证入口（环境注入，只进不出）。**少的是能力，不是门。**
 
+**出网那一段的正文有两条路。** 默认按 **UTF-8 文本**一块块交（`onFrame`）；传了 `onBytes` 就**原样交字节**，而且不再调 `onFrame`。第二条是给语音合成这类回二进制的调用用的——裸音频 UTF-8 解不出来，而一份解码过的音频不是一份坏掉的音频，它是一份别的东西，坏在哪要到播放那一刻才看得出来。**要不要字节跟着这一次的调用走**，不是准备那一步的一个开关：存两处就有两处会对不上，而对不上的那一次是静默的。原生那条 IPC 是 JSON 的，所以字节在那一侧 base64 编着过（数字数组是四倍体积）。
+
+
 ## 旧实现做过什么（行为参考）
 
 下面是 `host` + 旧 `storage` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
@@ -41,3 +46,21 @@ JS 与原生 Host 之间的合同和窄桥：握手、只写凭证、网络放�
 - **schema 迁移**按目录一步步从 fromVersion 升到 toVersion，每步有 verified 回执；租约丢了或步失败就停，**不跳步**。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+## Checkpoint ownership across Host restarts
+
+Current authorization and durable directory identity have separate lifetimes. The Host privately binds checkpoints to the canonical directory and its filesystem identity, and checks current authorization on every access. Reauthorization may recover the same directory; reused grant ids, another directory, replacement directories and legacy records without durable identity cannot grant access. Private identity never appears in public receipts or events. Native assembly stores checkpoints under the current App private data directory. See the bounded [contract](../../../../docs/slices/checkpoint-ownership.md).
+
+## 受控检查点回退合同
+
+检查点的可审查确认使用既有 Host 预览的可选有界完整内容，由 workspace 发布不可变 RewindReview 资源并进入唯一 Effect/Pending。绑定 Session 的 mutator 不得读写其他 Session 的检查点；批准绑定当前根、检查点、实际范围和预览正文。Host 在写入串行区内完成全体路径预检与基线复验；读失败不是不存在，未知/部分执行进入既有需对账语义。可配置上限来自现有 resource 配置，不新增槽或恢复账。接口、边界与验收见 [本次合同](../../../../docs/slices/checkpoint-review.md)。
+
+
+## MCP HTTP 网络合同
+
+既有 network 准备口可选 POST/DELETE，只有 mcp 通道可 DELETE；现有 model/web 的通道、目标、重定向和凭据约束继续生效。可选 onResponse 只提供有限的 status/contentType/mcpSessionId，先于正文，非成功状态同样可见；不暴露任意头。无认证 web/mcp 仍签发一次性派出许可；model 仍要凭据。Native/Node 必须同义，取消与真实派出状态只由 Host 回答，UTF-8 跨块不损坏。四层、精确口形状和本次实施边界见 [HTTP 合同](../../../../docs/slices/mcp-http-standard.md)，未装配仍零外发。
+
+For optional network response metadata, supplying `onResponse` opts into status handling: a fully consumed non-2xx response may complete and the consumer handles its status. Omitting the callback preserves the existing MODEL_HTTP_ERROR behavior. Unrequested metadata is not parsed; MCP session ids are read and exposed only for the MCP channel. Native model requests cannot use authScheme=none. Rejected handle reuse preserves the original terminal inspect status.
+
+
+Tauri 的网络完成必须等待正文通道的终止标记，不能把原生 invoke 返回当作所有回调已送达；现有公开 Port 不变。精确边界与验收见 [流完成合同](../../../../docs/slices/tauri-stream-completion.md)。

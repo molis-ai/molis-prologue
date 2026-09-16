@@ -11,3 +11,28 @@ export {
   type ShutdownReceipt,
 } from "../core/index.js";
 export type { AgentContextOptions } from "../core/index.js";
+export type { PackRoster } from "../core/index.js";
+export type {
+  FrozenSubagentGrant,
+  FrozenSubagentWorkspaces,
+  SubagentRunOptions,
+  SubagentStartedObserver,
+  SubagentWorkspaceFact,
+  SubagentWorkspaceGrant,
+} from "../core/index.js";
+export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "../core/index.js";
+export type {
+  WebSearchDefaults,
+  WebSearchInput,
+  WebSearchReceipt,
+  WebSearchSurface,
+} from "../core/index.js";
+export type {
+  SpeakInput,
+  SpeechDefaults,
+  SpeechReceipt,
+  SpeechSurface,
+  TranscribeInput,
+  TranscriptDefaults,
+  TranscriptReceipt,
+} from "../core/index.js";

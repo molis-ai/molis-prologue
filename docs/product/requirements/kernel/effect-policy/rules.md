@@ -60,3 +60,6 @@
 
 以下是 `应有`，**不属于完成门**：
 - **读、写、命令分开的默认策略**（`应有`，本册原有前提已这么标）：例如读自动、写确认、网络必确认，**仍是同一套求值器**。
+
+
+2026-09-12 consumer contract: a tool matcher may constrain the canonical name by a nonempty literal namePrefix, conjunctively with exact name and inputGlob. This scopes dynamic tool namespaces such as mcp: without weakening ask/deny precedence or affecting path/network matching. See [the bounded correction](../../../../slices/tool-policy-prefix.md).

@@ -3,7 +3,16 @@ export { MAX_READ_LINES, sliceLines } from "../core/index.js";
 export type { LineWindow, WorkspaceRead } from "../core/index.js";
 export { isReadOnlyMetadata, READ_ONLY_METADATA } from "../core/index.js";
 export type { AuthorizedRoot, Workspace, WorkspaceReader } from "../core/index.js";
-export type { CommandPlan, PatchPlan, WorkspaceMutator } from "../core/index.js";
+export type {
+  CommandPlan,
+  CommandReview,
+  PatchPlan,
+  PatchReview,
+  RewindReview,
+  WorkspaceCommandReceipt,
+  WorkspaceMutator,
+  WorkspaceRewindReceipt,
+} from "../core/index.js";
 export {
   createObservationLog,
   unifiedDiff,

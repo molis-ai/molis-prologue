@@ -1,6 +1,7 @@
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { deserializeEvents } from "./export.js";
+import { isTerminalRunState } from "./run.js";
 
 /**
  * Session 在盘上长什么样。**只有这一处知道。**
@@ -9,8 +10,24 @@ import { deserializeEvents } from "./export.js";
  * 的结果是「搜出来的和回放出来的对不上」，而那种不一致查起来极难。
  */
 export const SESSION_KIND = "sessions";
-/** 已终态 Run 的事件账。**正文进加密体**——事件里有人和模型说的话。 */
+/**
+ * Run 记录。**同一条从执行前写到终态**，正文进加密体。
+ *
+ * 元数据只留身份和生命周期；人和模型说的话不进明文。
+ */
 export const RUN_KIND = "runs";
+
+/**
+ * 一条 Run 落盘记录的明文元数据。
+ *
+ * `state` 缺省表示旧账：当时只在终态才建记录，按已终态处理，不倒推、不重写。
+ */
+export interface PersistedRun {
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly startedAtMs?: number;
+  readonly state?: string;
+}
 
 /** 落盘的那部分。正文在加密体里，这里只有状态。 */
 export interface Persisted {
@@ -85,6 +102,11 @@ export async function readLedger(
   const id = runRecordId(sessionId, runId);
   const record = await store.get({ kind: RUN_KIND, id });
   if (record === undefined || record.tombstoned) {
+    return undefined;
+  }
+  const state = (record.metadata as { state?: unknown }).state;
+  if (typeof state === "string" && !isTerminalRunState(state)) {
+    // 非终态账不能当回放：那会把一次还没结束的 Run 说成已经完成。
     return undefined;
   }
   // **先解密再看正文**——所以这件事只能在本机、由持有密钥的一方做。

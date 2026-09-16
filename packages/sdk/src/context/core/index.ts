@@ -5,6 +5,7 @@ export {
 } from "./screening.js";
 export {
   contextItem,
+  contextItemMessageText,
   trustFor,
   MAX_UNTRUSTED_CHARS,
   type ContextItem,
@@ -46,11 +47,36 @@ export {
 } from "./budget.js";
 export { packContext, type ContextPack } from "./pack.js";
 export {
+  assertConversationHistory,
+  conversationToMessages,
+  historyFromTurns,
+  historyToOpening,
+  wrapHistoricalData,
+  NO_RECORDED_TOOL_RESULT,
+  type ConversationHistoryMessage,
+  type ConversationHistorySource,
+} from "./conversation.js";
+export {
   assertInvariantsHeld,
   compact,
   isContextOverflow,
   shouldCompact,
+  asContextCompactionResult,
+  isContextCompactionExcerptResult,
+  renderContextCompactionResult,
+  validateContextCompactionExcerpts,
+  wrapGeneratedSummary,
+  wrapRetainedExcerpt,
+  utf8ByteLength,
+  boundedCompactionOrigin,
+  DEFAULT_CONTEXT_WINDOW_TOKENS,
+  MAX_COMPACTION_SUMMARY_BYTES,
   type ContextCompactor,
+  type ContextCompactionExcerpt,
+  type ContextCompactionRecord,
+  type ContextCompactionResult,
+  type ContextCompactionSource,
+  type ValidatedCompactionExcerpt,
   type CompactionInput,
   type CompactionInvariants,
   type CompactionReceipt,

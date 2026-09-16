@@ -69,3 +69,7 @@
 
 当前没有未补的 `必须`。
 
+
+## 原生宿主已有授权的接入
+
+受信任消费 App 可以在原生侧通过公开 Host 入口签发目录授权，再把不透明 WorkspaceGrant 交给 workspace 的 adopt 入口。Host 必须能核验该根，域侧与 authorize 共用忽略规则和档位登记，不接收裸路径、不绕过来源核验，不默认信任。具体消费补充合同见 [host-grant-adoption](../../../../slices/host-grant-adoption.md)。完成门补充：真实 Host 签发后可读取，伪造/跨 Host/旧进程引用不能登记，真实桌面消费路径无需向 WebView 传目录路径。

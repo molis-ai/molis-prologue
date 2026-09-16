@@ -11,8 +11,16 @@ import type { McpToolSpec } from "./connection.js";
  * 分开之后这一层是纯的：给一段字节，回一批帧，全测得动。
  */
 
-/** 这个构建认哪一版协议。**握手时钉死，禁止静默升级。** */
+/** stdio 这一管认哪一版协议。**握手时钉死，禁止静默升级。** */
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
+
+/**
+ * HTTP Streamable 这一管认哪一版协议。
+ *
+ * 和 stdio 不是同一句话：**不能拿年份当兼容**，也不能拿这一版去改
+ * stdio 的握手。
+ */
+export const MCP_HTTP_PROTOCOL_VERSION = "2025-11-25";
 
 /**
  * 一条请求最多多长，一条响应最多多长。**有界**，对方不能把内存撑爆。
@@ -55,7 +63,46 @@ export function isError(frame: JsonRpcFrame): frame is JsonRpcErr {
  * 带换行的请求会被对方读成两条残帧。
  */
 export function encodeFrame(request: JsonRpcRequest): string {
-  const line = JSON.stringify(request);
+  return encodeJsonRpcLine(request);
+}
+
+/**
+ * 一条 JSON-RPC 消息变成 HTTP 正文。
+ *
+ * Streamable HTTP 的 POST 体是**一个完整 JSON 对象**，不是换行分隔。
+ * 不在这里加换行，对方按 EOF 读才读得完。
+ */
+export function encodeJsonRpcPayload(value: object): string {
+  const text = JSON.stringify(value);
+  if (text.length > MAX_MCP_FRAME_CHARS) {
+    throw createPrologueError(
+      "MCP_PROTOCOL_UNSUPPORTED",
+      `That request is longer than ${MAX_MCP_FRAME_CHARS} characters; it was not sent.`,
+    );
+  }
+  return text;
+}
+
+/**
+ * 一条通知变成线上的一行。
+ *
+ * 通知**没有 id**，也不等答复。`initialize` 成功之后的
+ * `notifications/initialized`、以及按请求 id 取消的
+ * `notifications/cancelled`，都走这里。
+ */
+export function encodeNotification(
+  method: string,
+  params?: Readonly<Record<string, unknown>>,
+): string {
+  return encodeJsonRpcLine({
+    jsonrpc: "2.0",
+    method,
+    ...(params === undefined ? {} : { params }),
+  });
+}
+
+function encodeJsonRpcLine(value: object): string {
+  const line = encodeJsonRpcPayload(value);
   if (line.includes("\n")) {
     throw createPrologueError(
       "MCP_PROTOCOL_UNSUPPORTED",
@@ -69,6 +116,23 @@ export function encodeFrame(request: JsonRpcRequest): string {
     );
   }
   return `${line}\n`;
+}
+
+/** 握手成功之后告诉对方：可以开始正常交换了。 */
+export function initializedNotification(): string {
+  return encodeNotification("notifications/initialized");
+}
+
+/**
+ * 按请求 id 取消已经发出去的那一笔。
+ *
+ * **不是关掉整条连接。** 同一根管子上别的 Run 还在用。
+ */
+export function cancelledNotification(requestId: number, reason?: string): string {
+  return encodeNotification("notifications/cancelled", {
+    requestId,
+    ...(reason === undefined ? {} : { reason }),
+  });
 }
 
 /**
@@ -126,7 +190,7 @@ export function createFrameReader(): {
         if (line.length === 0) {
           continue;
         }
-        const frame = readFrame(line);
+        const frame = readJsonRpcReply(line);
         if (frame !== undefined) {
           out.push(frame);
         } else {
@@ -140,19 +204,22 @@ export function createFrameReader(): {
 }
 
 /**
- * 一行变成一帧。
+ * 一段 JSON 变成一帧答复。stdio 的一行和 HTTP 组装完的对象走同一份规则。
  *
- * 读不懂的一行**跳过**，不是把整条连接判死：MCP 服务端也会主动发
- * 通知（没有 `id`），而那些不是给我们这次请求的回答。整条掐掉的话，
- * 一个多话的服务端就永远连不上。
+ * 读不懂或不是给我们的答复时返回 `undefined`，不在这里另写一套识别。
  */
-function readFrame(line: string): JsonRpcFrame | undefined {
+export function readJsonRpcReply(text: string): JsonRpcFrame | undefined {
   let held: unknown;
   try {
-    held = JSON.parse(line);
+    held = JSON.parse(text);
   } catch {
     return undefined;
   }
+  return readJsonRpcReplyValue(held);
+}
+
+/** 已经解析过的值走同一份答复识别，避免 HTTP JSON 再 parse 一次。 */
+export function readJsonRpcReplyValue(held: unknown): JsonRpcFrame | undefined {
   if (typeof held !== "object" || held === null) {
     return undefined;
   }
@@ -196,14 +263,18 @@ function readFrame(line: string): JsonRpcFrame | undefined {
   };
 }
 
-/** 握手那一条。 */
-export function initializeRequest(id: number, clientName: string): JsonRpcRequest {
+/** 握手那一条。版本由这一管自己钉死，缺省仍是 stdio 那一版。 */
+export function initializeRequest(
+  id: number,
+  clientName: string,
+  protocolVersion: string = MCP_PROTOCOL_VERSION,
+): JsonRpcRequest {
   return {
     jsonrpc: "2.0",
     id,
     method: "initialize",
     params: {
-      protocolVersion: MCP_PROTOCOL_VERSION,
+      protocolVersion,
       /*
        * **只声明我们真做得到的。**
        *
@@ -235,7 +306,10 @@ export function callToolRequest(
  * **大版本对不上就失败**，不半连着：一个说着另一版协议的服务端，
  * 它的工具形状我们读不准，而读不准的形状会变成一次错误的派出。
  */
-export function readInitializeResult(result: Readonly<Record<string, unknown>>): {
+export function readInitializeResult(
+  result: Readonly<Record<string, unknown>>,
+  expectedVersion: string = MCP_PROTOCOL_VERSION,
+): {
   readonly protocolVersion: string;
   readonly serverName: string;
   readonly capabilities: McpCapabilities;
@@ -247,11 +321,10 @@ export function readInitializeResult(result: Readonly<Record<string, unknown>>):
       "That server did not say which protocol version it speaks.",
     );
   }
-  const major = (text: string): string => (text.split("-")[0] ?? text);
-  if (major(version) !== major(MCP_PROTOCOL_VERSION)) {
+  if (version !== expectedVersion) {
     throw createPrologueError(
       "MCP_PROTOCOL_UNSUPPORTED",
-      `That server speaks ${version}; this build speaks ${MCP_PROTOCOL_VERSION}.`,
+      `That server speaks ${version}; this transport speaks ${expectedVersion}.`,
     );
   }
   const info = result.serverInfo;

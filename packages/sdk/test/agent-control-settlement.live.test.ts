@@ -1,0 +1,353 @@
+import { describe, expect, it } from "vitest";
+import {
+  createRuntime,
+  isTerminalEventType,
+  type ModelEvent,
+  type PrologueError,
+  type PrologueHost,
+  type Run,
+} from "../src/index.js";
+import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+const says = (text: string) => ({
+  frames: [
+    `data: {"choices":[{"index":0,"delta":{"content":${JSON.stringify(text)}}}]}\n`,
+    "data: [DONE]\n",
+  ],
+});
+
+const HALF = 'data: {"choices":[{"index":0,"delta":{"content":"this half should not be replayed"}}]}\n';
+const TOOL_CALL = {
+  frames: [
+    'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"{\\"path\\":\\"a.ts\\"}"}},{"index":1,"id":"c2","function":{"name":"read","arguments":"{\\"path\\":\\"b.ts\\"}"}}]}}]}\n',
+    "data: [DONE]\n",
+  ],
+};
+
+async function waitUntil(label: string, check: () => boolean, ms = 4_000): Promise<void> {
+  const started = Date.now();
+  while (!check()) {
+    if (Date.now() - started > ms) {
+      throw new Error(`timed out waiting for ${label}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+function waitTerminal(run: Run, seen: ModelEvent[]): Promise<ModelEvent> {
+  return new Promise((resolve) => {
+    run.subscribe((event) => {
+      seen.push(event);
+      if (isTerminalEventType(event.type)) {
+        resolve(event);
+      }
+    });
+  });
+}
+
+function hangFirstGeneration(inner: PrologueHost, prefixFrames: readonly string[] = []) {
+  let generation = 0;
+  const waiters = new Map<string, () => void>();
+  return {
+    ...inner,
+    async executeModelNetwork(input: Parameters<PrologueHost["executeModelNetwork"]>[0]) {
+      const n = generation;
+      generation += 1;
+      if (n === 0) {
+        for (const frame of prefixFrames) {
+          input.onFrame(frame);
+        }
+        await new Promise<void>((resolve) => {
+          waiters.set(input.handle.id, resolve);
+        });
+        return "cancelled" as const;
+      }
+      return inner.executeModelNetwork(input);
+    },
+    async cancelModelNetwork(handle: { readonly id: string }) {
+      waiters.get(handle.id)?.();
+      waiters.delete(handle.id);
+      return inner.cancelModelNetwork(handle);
+    },
+  } as typeof inner;
+}
+
+async function boot(input: {
+  readonly host: PrologueHost;
+  readonly probe?: MemoryHostPrepareProbe;
+  readonly runTool?: (call: {
+    readonly registration: { readonly name: string };
+  }) => Promise<string>;
+}) {
+  const runtime = await createRuntime({
+    app: APP,
+    host: input.host,
+    preset: "local-agent",
+    network: { model: true },
+    posture: { sandbox: "workspace-write" },
+    rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["src"] } }],
+  });
+  const cred = await runtime.credentials.write({
+    label: "k",
+    secret: { plaintext: new TextEncoder().encode("sk-x") },
+  });
+  const grant = await runtime.workspace.authorize({ path: "/project" });
+  const session = await runtime.sessions.create();
+  const seen: ModelEvent[] = [];
+  const started = await runtime.startAgentRun({
+    session,
+    rootRef: grant.ref,
+    start: {
+      protocol: "openai-compatible",
+      endpoint: "https://api.example.com/v1/chat/completions",
+      model: "m",
+      credentialRef: cred.ref,
+      messages: [{ role: "user", text: "go" }],
+    },
+    agent: { idempotencyKey: `settle-${Math.random()}`.replace(".", "-"), mode: "plan" },
+    ...(input.runTool === undefined ? {} : { runTool: input.runTool }),
+  });
+  const ended = waitTerminal(started.run, seen);
+  return { runtime, cred, grant, session, seen, ended, probe: input.probe, ...started };
+}
+
+describe("打断：同 Run 继续，取消优先", () => {
+  it("静默流上打断不等下一帧，纠正进下一次请求，半句不回放", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const inner = createMemoryHost(
+      { script: { turns: [says("after steer")] }, files: { "a.ts": "export const a = 1;\n" } },
+      probe,
+    );
+    const { runtime, run, control, seen, ended, probe: held } = await boot({
+      host: hangFirstGeneration(inner, [HALF]),
+      probe,
+    });
+    await waitUntil("first generation prepared", () => (held?.prepareCount ?? 0) >= 1);
+    const runId = run.ref.id;
+    control.steer({ text: "go the other way", interrupt: true });
+    const terminal = await ended;
+    expect(terminal.type).toBe("completed");
+    expect(run.ref.id).toBe(runId);
+    expect(run.state).toBe("completed");
+    expect(control.state).toBe("completed");
+    const bodies = held?.bodies ?? [];
+    expect(bodies.length).toBeGreaterThan(1);
+    expect(bodies[0] ?? "").toContain("go");
+    expect(bodies.slice(1).join("\n")).toContain("go the other way");
+    expect(bodies.slice(1).join("\n")).not.toContain("this half should not be replayed");
+    expect(seen.some((one) => one.type === "cancelled")).toBe(false);
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("Run.cancel 优先于打断：一次终态，零后续请求", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const inner = createMemoryHost(
+      { script: { turns: [says("should not run")] }, files: { "a.ts": "export const a = 1;\n" } },
+      probe,
+    );
+    const { runtime, run, control, ended, probe: held } = await boot({
+      host: hangFirstGeneration(inner),
+      probe,
+    });
+    await waitUntil("hanging generation", () => (held?.prepareCount ?? 0) >= 1);
+    const prepared = held?.prepareCount ?? 0;
+    control.steer({ text: "redirect", interrupt: true });
+    await run.cancel();
+    const terminal = await ended;
+    expect(terminal.type).toBe("cancelled");
+    expect(run.state).toBe("cancelled");
+    expect(control.state === "cancelled" || control.state === "stopped").toBe(true);
+    expect(held?.prepareCount).toBe(prepared);
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("打断后不执行当轮未提交的工具，半截不回放", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const inner = createMemoryHost(
+      { script: { turns: [says("done")] }, files: { "a.ts": "export const a = 1;\n" } },
+      probe,
+    );
+    let calls = 0;
+    const { runtime, run, control, ended, probe: held } = await boot({
+      host: hangFirstGeneration(inner, TOOL_CALL.frames),
+      probe,
+      runTool: async () => {
+        calls += 1;
+        return "should not run";
+      },
+    });
+    await waitUntil("tool frames hanging", () => (held?.prepareCount ?? 0) >= 1);
+    control.steer({ text: "stop that tool", interrupt: true });
+    const terminal = await ended;
+    expect(terminal.type).toBe("completed");
+    expect(calls).toBe(0);
+    expect((held?.bodies ?? []).slice(1).join("\n")).not.toContain("this half should not be replayed");
+    expect(run.state).toBe("completed");
+    await runtime.shutdown();
+  }, 20_000);
+});
+
+describe("未知副作用：同批止步，同 Session 续跑前置", () => {
+  it("EFFECT_RECONCILE_REQUIRED 失败收口，余下工具不跑，不可重试", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const names: string[] = [];
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(
+        { script: { turns: [TOOL_CALL, says("should not request again")] }, files: { "a.ts": "1\n" } },
+        probe,
+      ),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const seen: ModelEvent[] = [];
+    const { run, control } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "read both" }],
+      },
+      agent: { idempotencyKey: `unk-${Math.random()}`.replace(".", "-"), mode: "plan" },
+      runTool: async ({ registration }) => {
+        names.push(registration.name);
+        const error = new Error("receipt lost") as Error & { code: string };
+        error.code = "EFFECT_RECONCILE_REQUIRED";
+        throw error;
+      },
+    });
+    const terminal = await waitTerminal(run, seen);
+    expect(terminal.type).toBe("failed");
+    expect((terminal as Extract<ModelEvent, { type: "failed" }>).error.code).toBe(
+      "EFFECT_RECONCILE_REQUIRED",
+    );
+    expect(run.state).toBe("failed");
+    expect(control.state).toBe("reconcile-required");
+    expect(control.canRetry).toBe(false);
+    expect(names).toHaveLength(1);
+    expect(seen.some((one) => one.type === "tool-result" && one.text.includes("EFFECT_RECONCILE_REQUIRED"))).toBe(
+      true,
+    );
+    expect(probe.prepareCount).toBe(1);
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("同 Session 新 Run 在未对账时拒绝，无论是否传 history", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ files: { "src/a.ts": "1\n" } }, probe),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["src"] } }],
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const blocked = await runtime.sessions.create();
+    const other = await runtime.sessions.create();
+    const now = await runtime.readClock();
+    const effect = await runtime.effects.prepare(
+      {
+        kind: "mutate-local",
+        subject: { what: "path", segments: ["src", "a.ts"] },
+        summary: "write a.ts",
+        inputFingerprint: "fp-session-preflight",
+        origin: { session: blocked.ref.id },
+      },
+      now,
+    );
+    try {
+      await runtime.effects.dispatch(effect.ref, {
+        recheck: () => true,
+        run: async () => {
+          const error = new Error("maybe wrote") as Error & { code: string };
+          error.code = "EFFECT_RECONCILE_REQUIRED";
+          throw error;
+        },
+      });
+    } catch {
+      // 未知结果是预期。
+    }
+    expect(runtime.effects.get(effect.ref)?.state).toBe("reconcile-required");
+
+    const start = {
+      protocol: "openai-compatible" as const,
+      endpoint: "https://api.example.com/v1/chat/completions",
+      model: "m",
+      credentialRef: cred.ref,
+      messages: [{ role: "user" as const, text: "continue" }],
+    };
+    const agent = { idempotencyKey: `pf-${Math.random()}`.replace(".", "-"), mode: "plan" as const };
+    let omittedHistory: PrologueError | undefined;
+    try {
+      await runtime.startAgentRun({
+        session: blocked,
+        rootRef: grant.ref,
+        start,
+        agent,
+      });
+    } catch (error) {
+      omittedHistory = error as PrologueError;
+    }
+    expect(omittedHistory?.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    expect(probe.prepareCount).toBeUndefined();
+    let blockedError: PrologueError | undefined;
+    try {
+      await runtime.startAgentRun({
+        session: blocked,
+        rootRef: grant.ref,
+        start,
+        agent: { idempotencyKey: `pf-hist-${Math.random()}`.replace(".", "-"), mode: "plan" },
+        history: "session",
+      });
+    } catch (error) {
+      blockedError = error as PrologueError;
+    }
+    expect(blockedError?.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    expect(probe.prepareCount).toBeUndefined();
+
+    const { run: otherRun } = await runtime.startAgentRun({
+      session: other,
+      rootRef: grant.ref,
+      start: { ...start, messages: [{ role: "user", text: "other session" }] },
+      agent: { idempotencyKey: `pf-other-${Math.random()}`.replace(".", "-"), mode: "plan" },
+      history: "session",
+    });
+    expect(["prepared", "running", "completed", "failed", "cancelled"].includes(otherRun.state)).toBe(
+      true,
+    );
+    await otherRun.cancel();
+
+    await runtime.effects.reconcile(effect.ref, {
+      kind: "known-not-happened",
+      why: "the file still holds the old bytes",
+    });
+    const { run: resumed } = await runtime.startAgentRun({
+      session: blocked,
+      rootRef: grant.ref,
+      start,
+      agent: { idempotencyKey: `pf-resume-${Math.random()}`.replace(".", "-"), mode: "plan" },
+      history: "session",
+    });
+    expect(resumed.state === "prepared" || resumed.state === "running" || isTerminalEventType(resumed.state)).toBe(
+      true,
+    );
+    await resumed.cancel();
+    await runtime.shutdown();
+  }, 20_000);
+});

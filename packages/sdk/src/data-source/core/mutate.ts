@@ -277,7 +277,7 @@ export async function prepareMutation(
       JSON.stringify(request.params),
     ].join(" "),
   );
-  const effect = deps.chain.prepare(
+  const effect = await deps.chain.prepare(
     {
       kind,
       subject: { what: "other", label },

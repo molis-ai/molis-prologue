@@ -74,7 +74,7 @@ fn read_whole_file(target: &Path, max: usize) -> Result<Vec<u8>, HostError> {
     Ok(bytes)
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceGrant {
     #[serde(rename = "ref")]
@@ -127,6 +127,8 @@ pub struct WorkspaceBytes {
 }
 
 
+/// 签发一份授权根。IPC `workspace_authorize` 和公开 `authorize_workspace`
+/// 都走这里，共用调用方给的那张根表。
 pub fn authorize(path: String, roots: &Mutex<HashMap<String, PathBuf>>) -> Result<WorkspaceGrant, HostError> {
     if path.trim().is_empty() {
         return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "path is required."));

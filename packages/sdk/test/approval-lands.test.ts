@@ -1,0 +1,231 @@
+import { describe, expect, it } from "vitest";
+import { createRuntime, type ModelEvent, type PolicyRule } from "../src/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+function callTool(id: string, name: string, input: Readonly<Record<string, unknown>>) {
+  return {
+    frames: [
+      `data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"${id}","name":"${name}","input":${JSON.stringify(
+        input,
+      )}}}\n`,
+      'data: {"type":"message_stop"}\n',
+    ],
+  };
+}
+
+function say(text: string) {
+  return {
+    frames: [
+      `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"${text}"}}\n`,
+      'data: {"type":"message_stop"}\n',
+    ],
+  };
+}
+
+type Awaiting = Extract<ModelEvent, { type: "awaiting-approval" }>;
+
+function terminal(seen: readonly ModelEvent[]): ModelEvent | undefined {
+  return seen.find((one) => one.type === "completed" || one.type === "failed" || one.type === "cancelled");
+}
+
+/**
+ * 起一台 Runtime 跑一段脚本，**见一笔待批就点允许**，跑到终态为止。
+ *
+ * 这一册要看的是点头之后**东西真的动了没有**，所以每一笔都点允许；
+ * 拒绝那条路单独一条用例。
+ */
+async function approving(input: {
+  readonly turns: readonly { readonly frames: readonly string[] }[];
+  readonly rules?: readonly PolicyRule[];
+  readonly permissionMode?: { readonly mode: "ask-always" };
+  readonly answer?: "allow" | "deny";
+  readonly commands?: Readonly<Record<string, { readonly exitCode?: number; readonly stdout?: string }>>;
+}) {
+  const host = createMemoryHost({
+    network: { model: true },
+    script: { turns: input.turns },
+    files: { "notes.md": "before\n" },
+    ...(input.commands === undefined ? {} : { commands: input.commands }),
+  });
+  const runtime = await createRuntime({
+    app: APP,
+    host,
+    preset: "local-agent",
+    network: { model: true },
+    posture: { sandbox: "workspace-write" },
+    ...(input.rules === undefined ? {} : { rules: input.rules }),
+    ...(input.permissionMode === undefined ? {} : { permissionMode: input.permissionMode }),
+  });
+  const cred = await runtime.credentials.write({
+    label: "k",
+    secret: { plaintext: new TextEncoder().encode("sk-x") },
+  });
+  const grant = await runtime.workspace.authorize({ path: "/project" });
+  const seen: ModelEvent[] = [];
+  const asked: Awaiting[] = [];
+  const { run } = await runtime.startAgentRun({
+    session: await runtime.sessions.create(),
+    rootRef: grant.ref,
+    start: {
+      protocol: "anthropic-compatible",
+      endpoint: "https://api.anthropic.com/v1/messages",
+      model: "primary",
+      credentialRef: cred.ref,
+      messages: [{ role: "user", text: "get this done" }],
+    },
+    agent: { idempotencyKey: `lands-${Math.random()}`, mode: "build" },
+  });
+  run.subscribe((event) => {
+    seen.push(event);
+    if (event.type !== "awaiting-approval") {
+      return;
+    }
+    asked.push(event);
+    void (async () => {
+      const now = await runtime.readClock();
+      await runtime.effects.pendings.answer(
+        event.pendingRef,
+        { kind: "effect-approval", answer: input.answer ?? "allow" },
+        now,
+      );
+    })();
+  });
+  await new Promise<void>((resolve) => {
+    const timer = setInterval(() => {
+      if (terminal(seen) !== undefined) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 5);
+  });
+  return {
+    runtime,
+    host,
+    grant,
+    seen,
+    asked,
+    terminal: terminal(seen),
+    /** 盘上现在是什么。**这才是「落地了没有」的唯一答案。** */
+    onDisk: (path: string) => host.readFile({ rootRef: grant.ref, path }),
+    /** 工具回灌给模型的那几句。 */
+    toolResults: () =>
+      seen.flatMap((one) => (one.type === "tool-result" ? [one] : [])),
+  };
+}
+
+describe("批准之后那一笔真的落地", () => {
+  it("**点了允许，文件内容真的变了**", async () => {
+    /*
+     * 之前这里是绿的但盘上没动：一次写被两层各准备一笔，人对着「叫
+     * write 的工具」点了头，而真正执行的那笔看的是「notes.md 这条
+     * 路径」——它自己再判一次，判出来是默认拒绝，没人知道。
+     *
+     * 所以断言看的是**盘上的字**，不是 Run 报没报 completed。
+     */
+    const it_ = await approving({
+      rules: [{ source: "user", effect: "ask", match: { what: "tool" } }],
+      turns: [
+        callTool("c1", "read", { path: "notes.md" }),
+        callTool("c2", "write", { path: "notes.md", text: "after\n" }),
+        say("done"),
+      ],
+    });
+    expect(it_.terminal?.type).toBe("completed");
+    expect((await it_.onDisk("notes.md")).text).toBe("after\n");
+  });
+
+  it("一次写只问一次，**不是一层一次**", async () => {
+    /*
+     * 两笔的话人要点两次头，而第二笔在里面那层根本没有循环可停——
+     * 它只会当场派出、报一句「还没授权」，同时在账上留下一笔谁也
+     * 叫不醒的等待。
+     */
+    const it_ = await approving({
+      // 「一律问」下两层都会想问，孤儿那一笔才露得出来。
+      permissionMode: { mode: "ask-always" },
+      turns: [
+        callTool("c1", "read", { path: "notes.md" }),
+        callTool("c2", "write", { path: "notes.md", text: "after\n" }),
+        say("done"),
+      ],
+    });
+    expect(it_.asked).toHaveLength(1);
+    // 账上不留孤儿：批完就没有还开着的了。
+    expect(await it_.runtime.restorePendings()).toHaveLength(0);
+    expect((await it_.onDisk("notes.md")).text).toBe("after\n");
+  });
+
+  it("规则只按**路径**写也拦得住，不会被工具那一层的默认拒绝顶掉", async () => {
+    /*
+     * 「没有哪条规则提到 write 这个工具名」是**没意见**，不是拒绝。
+     * 拿它当拒绝用的话，一套只按路径写的规则会把每一次写都拒掉——
+     * 而人写这套规则的意思恰恰是「按路径决定」。
+     */
+    const it_ = await approving({
+      rules: [{ source: "user", effect: "ask", match: { what: "path", under: ["notes.md"] } }],
+      turns: [
+        callTool("c1", "read", { path: "notes.md" }),
+        callTool("c2", "write", { path: "notes.md", text: "after\n" }),
+        say("done"),
+      ],
+    });
+    expect(it_.asked).toHaveLength(1);
+    expect((await it_.onDisk("notes.md")).text).toBe("after\n");
+  });
+
+  it("`ask-always` 下点了允许，**命令真的跑了**", async () => {
+    /*
+     * 跑命令那一笔的主人也是工作区：它送进链的是可执行文件加 argv，
+     * 硬拒绝名单比的正是这个形状。
+     */
+    const it_ = await approving({
+      permissionMode: { mode: "ask-always" },
+      commands: { echo: { exitCode: 0, stdout: "hi" } },
+      turns: [callTool("c1", "run-command", { executable: "echo", argv: ["hi"] }), say("done")],
+    });
+    expect(it_.terminal?.type).toBe("completed");
+    expect(it_.asked).toHaveLength(1);
+    /*
+     * `hi` 只可能来自 Host 那条脚本。没跑的话回的是 `exit 127 / not
+     * found`，或者干脆是一句「还没授权」。
+     */
+    const ran = it_.toolResults().find((one) => one.name === "run-command");
+    expect(ran?.text).toContain("exit 0");
+    expect(ran?.text).toContain("hi");
+  });
+
+  it("一条规则都没有时**仍然是默认拒绝**——外层「我这边没拦」解不开它", async () => {
+    /*
+     * 门交给主人之后，工具那一层对没提到的名字是**没意见**。没意见
+     * 不能当成一句允许往下递：那样一台没写任何规则的 Runtime 就成了
+     * 敞开的，而默认拒绝正是笼子本身。
+     */
+    const it_ = await approving({
+      turns: [
+        callTool("c1", "read", { path: "notes.md" }),
+        callTool("c2", "write", { path: "notes.md", text: "after\n" }),
+        say("done"),
+      ],
+    });
+    // 没人可问——它就是拒绝，不是停在等人上。
+    expect(it_.asked).toHaveLength(0);
+    expect((await it_.onDisk("notes.md")).text).toBe("before\n");
+    expect(it_.toolResults().some((one) => one.text.includes("EFFECT_NOT_AUTHORIZED"))).toBe(true);
+  });
+
+  it("**拒绝就零写入**，而且说得清是被挡了", async () => {
+    const it_ = await approving({
+      rules: [{ source: "user", effect: "ask", match: { what: "tool" } }],
+      answer: "deny",
+      turns: [
+        callTool("c1", "read", { path: "notes.md" }),
+        callTool("c2", "write", { path: "notes.md", text: "after\n" }),
+        say("done"),
+      ],
+    });
+    expect((await it_.onDisk("notes.md")).text).toBe("before\n");
+    expect(it_.toolResults().some((one) => one.text.includes("EFFECT_NOT_AUTHORIZED"))).toBe(true);
+  });
+});

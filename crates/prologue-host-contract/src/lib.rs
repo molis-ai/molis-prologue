@@ -135,9 +135,10 @@ pub struct CredentialDestruction {
 #[serde(rename_all = "camelCase")]
 pub struct ModelNetworkPrepareRequest {
     pub endpoint: String,
-    pub credential_ref: ExactRef,
+    pub credential_ref: Option<ExactRef>,
     pub body: Vec<u8>,
     pub timeout_ms: u64,
+    pub method: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -146,8 +147,23 @@ pub struct ModelNetworkHandle {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModelNetworkInspect {
     pub status: String,
+    pub dispatched: bool,
+    pub retryable: bool,
+    pub retry_after_ms: Option<f64>,
+}
+
+/// 最终 HTTP 响应头里 MCP 要的三个有界字段。不是任意 headers。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelNetworkResponseInfo {
+    pub status: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp_session_id: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]

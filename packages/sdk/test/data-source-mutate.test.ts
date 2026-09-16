@@ -181,22 +181,21 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
     (error: unknown) => error as PrologueError,
   );
 
-/** 人点允许 / 拒绝。走等人账那一条，不是直接 `settle`。 */
-function answer(
+/** 人点允许 / 拒绝。走等人账那一条，回答提交后 Effect 已生效。 */
+async function answer(
   chain: EffectChain,
   ref: ExactRef<"effect">,
   now: ClockReading,
   allowed: boolean,
-): void {
+): Promise<void> {
   const effect = chain.get(ref);
   if (effect?.pending !== undefined) {
-    chain.pendings.answer(effect.pending.ref, { kind: "effect-approval", answer: allowed ? "allow" : "deny" }, now);
+    await chain.pendings.answer(effect.pending.ref, { kind: "effect-approval", answer: allowed ? "allow" : "deny" }, now);
   }
-  chain.settle(ref, allowed);
 }
 
-const allow = (chain: EffectChain, ref: ExactRef<"effect">, now: ClockReading): void => {
-  answer(chain, ref, now, true);
+const allow = (chain: EffectChain, ref: ExactRef<"effect">, now: ClockReading): Promise<void> => {
+  return answer(chain, ref, now, true);
 };
 
 describe("准备：目标库执行次数为零", () => {
@@ -481,7 +480,7 @@ describe("过门：归「改外部」，默认询问", () => {
       kit.now,
     );
     expect(book.runs).toBe(0);
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     const receipt = await runMutation(kit.deps, proposal.effect.ref);
     expect(receipt.state).toBe("completed");
     expect(receipt.rows).toBe(3);
@@ -496,7 +495,7 @@ describe("过门：归「改外部」，默认询问", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    answer(kit.chain, proposal.effect.ref, kit.now, false);
+    await answer(kit.chain, proposal.effect.ref, kit.now, false);
     const receipt = await runMutation(kit.deps, proposal.effect.ref);
     expect(receipt.state).toBe("denied");
     expect(book.runs).toBe(0);
@@ -510,7 +509,7 @@ describe("过门：归「改外部」，默认询问", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    kit.chain.cancel(proposal.effect.ref);
+    await kit.chain.cancel(proposal.effect.ref);
     const receipt = await runMutation(kit.deps, proposal.effect.ref);
     expect(receipt.state).toBe("cancelled");
     expect(book.runs).toBe(0);
@@ -525,7 +524,7 @@ describe("内容键：一份批准不会漂到另一笔身上", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, first.effect.ref, kit.now);
+    await allow(kit.chain, first.effect.ref, kit.now);
     expect(kit.chain.get(first.effect.ref)?.state).toBe("authorized");
 
     const second = await prepareMutation(
@@ -549,7 +548,7 @@ describe("内容键：一份批准不会漂到另一笔身上", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask({ params: ["archived", 7] }) },
       kit.now,
     );
-    allow(kit.chain, first.effect.ref, kit.now);
+    await allow(kit.chain, first.effect.ref, kit.now);
 
     const other = await prepareMutation(
       kit.deps,
@@ -568,7 +567,7 @@ describe("内容键：一份批准不会漂到另一笔身上", () => {
       kit.now,
     );
     expect(first.preview.summary).toContain("at most 10");
-    allow(kit.chain, first.effect.ref, kit.now);
+    await allow(kit.chain, first.effect.ref, kit.now);
 
     const wider = await prepareMutation(
       kit.deps,
@@ -587,7 +586,7 @@ describe("内容键：一份批准不会漂到另一笔身上", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, first.effect.ref, kit.now);
+    await allow(kit.chain, first.effect.ref, kit.now);
 
     tables = [{ name: "orders", columns: [...TABLES[0]!.columns, { name: "note", type: "TEXT", nullable: true }] }];
     const drifted = await kit.registry.inspect({ ref: kit.source.ref });
@@ -614,7 +613,7 @@ describe("Host / 驱动再检查：不过就执行次数为零", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
 
     // 有人在批准和执行之间加了一列。
     tables = [{ name: "orders", columns: [...TABLES[0]!.columns, { name: "note", type: "TEXT", nullable: true }] }];
@@ -638,7 +637,7 @@ describe("Host / 驱动再检查：不过就执行次数为零", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
 
     const receipt = await runMutation(
       { ...kit.deps, registry: await remount({ write: false, book }) },
@@ -656,7 +655,7 @@ describe("Host / 驱动再检查：不过就执行次数为零", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
 
     const receipt = await runMutation(
       { ...kit.deps, registry: await remount({ noMutate: true, book }) },
@@ -676,7 +675,7 @@ describe("派出栅栏：同一批准重试不变成第二次执行", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     const first = await runMutation(kit.deps, proposal.effect.ref);
     const again = await runMutation(kit.deps, proposal.effect.ref);
     expect(first.state).toBe("completed");
@@ -695,7 +694,7 @@ describe("执行一次：成功、失败、结果未知", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     await runMutation(kit.deps, proposal.effect.ref);
     expect(book.seen[0]?.statement).toBe("UPDATE orders SET state = ? WHERE id = ?");
     expect(book.seen[0]?.params).toEqual(["archived", 7]);
@@ -711,7 +710,7 @@ describe("执行一次：成功、失败、结果未知", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     const receipt = await runMutation(kit.deps, proposal.effect.ref);
     expect(receipt.state).toBe("failed");
     expect(receipt.rows).toBeUndefined();
@@ -727,7 +726,7 @@ describe("执行一次：成功、失败、结果未知", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     const receipt = await runMutation(kit.deps, proposal.effect.ref);
     // **不是 failed。** 判成失败的话，下一个人会重试，而那一次可能是第二遍。
     expect(receipt.state).toBe("reconcile-required");
@@ -741,7 +740,7 @@ describe("执行一次：成功、失败、结果未知", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     await runMutation(kit.deps, proposal.effect.ref);
     await runMutation(kit.deps, proposal.effect.ref);
     await runMutation(kit.deps, proposal.effect.ref);
@@ -758,7 +757,7 @@ describe("执行一次：成功、失败、结果未知", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask({ maxRows: 10 }) },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     const receipt = await runMutation(kit.deps, proposal.effect.ref);
     expect(receipt.state).toBe("completed");
     expect(receipt.rows).toBe(99);
@@ -772,7 +771,7 @@ describe("执行一次：成功、失败、结果未知", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask({ maxRows: 10 }) },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     expect((await runMutation(kit.deps, proposal.effect.ref)).overshot).toBe(false);
   });
 
@@ -783,7 +782,7 @@ describe("执行一次：成功、失败、结果未知", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask({ maxRows: 10 }) },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     const receipt = await runMutation(kit.deps, proposal.effect.ref);
     expect(receipt.rows).toBe(10);
     expect(receipt.overshot).toBe(false);
@@ -798,7 +797,7 @@ describe("执行一次：成功、失败、结果未知", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     const receipt = await runMutation(kit.deps, proposal.effect.ref);
     expect(receipt.state).toBe("reconcile-required");
     expect(receipt.why).not.toContain("hunter2");
@@ -818,7 +817,7 @@ describe("回执：不含连接串，大结果进资源引用", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     const receipt = await runMutation(kit.deps, proposal.effect.ref);
     expect(receipt.why).not.toContain("hunter2");
     expect(receipt.why).not.toContain("/Users/me");
@@ -839,7 +838,7 @@ describe("回执：不含连接串，大结果进资源引用", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     const receipt = await runMutation(kit.deps, proposal.effect.ref);
     expect(receipt.body?.kind).toBe("resource");
     const back = readResultBlock(kit.store, receipt.body!);
@@ -853,7 +852,7 @@ describe("回执：不含连接串，大结果进资源引用", () => {
       { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() },
       kit.now,
     );
-    allow(kit.chain, proposal.effect.ref, kit.now);
+    await allow(kit.chain, proposal.effect.ref, kit.now);
     expect((await runMutation(kit.deps, proposal.effect.ref)).body).toBeUndefined();
   });
 });

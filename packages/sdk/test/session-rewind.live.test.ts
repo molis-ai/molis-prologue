@@ -154,8 +154,13 @@ describe("按消息回退", () => {
     expect(await onDisk(runtime, rootRef, "a.ts")).toBe("一\n");
     expect(await digestOf(runtime, rootRef, "a.ts")).toBe(plan.files[0]?.restored);
     expect(receipt.restored).toEqual(["a.ts"]);
-    // 视野截到那一条，而那一条**留着**——人要回到「说这句话的那一刻」。
-    expect(receipt.view.map((one) => one.text)).toEqual(["第一轮：改成二"]);
+    // 日期系统消息留着；用户截点那一条留着；那一刻之后的对话拿掉。
+    expect(receipt.view).toEqual([
+      { role: "system", text: "Today's date on this machine is 2023-11-14." },
+      { role: "user", text: "第一轮：改成二" },
+    ]);
+    expect(receipt.view.some((one) => one.text.includes("第二轮"))).toBe(false);
+    expect(receipt.view.some((one) => one.role === "assistant")).toBe(false);
   }, 30_000);
 
   it("**改过好几次的文件回到最早那一版**，不是上一次改动之前那一版", async () => {

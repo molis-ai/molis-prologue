@@ -34,26 +34,36 @@ describe("过期", () => {
 });
 
 describe("租约", () => {
-  it("仍被引用的资源不会被回收", () => {
+  it("仍被引用的资源不会被回收", async () => {
     const life = createResourceLifecycle();
     const ref = mintRef("resource", "r1");
     life.track(ref, { expiresAtMs: 100 });
     const lease = life.lease({ ref, holder: "run:abc", expiresAtMs: 5_000 });
 
     const purged: string[] = [];
-    const first = life.collect({ nowMs: 1_000, purge: (r) => purged.push(r.id) });
+    const first = await life.collect({
+      nowMs: 1_000,
+      purge: (r) => {
+        purged.push(r.id);
+      },
+    });
     // 过窗口了，但**有人还在用**。引用方说了算，GC 说了不算。
     expect(purged).toEqual([]);
     expect(first.heldByLease.map((r) => r.id)).toEqual(["r1"]);
     expect(first.purged).toEqual([]);
 
     life.release(lease.id);
-    const second = life.collect({ nowMs: 1_000, purge: (r) => purged.push(r.id) });
+    const second = await life.collect({
+      nowMs: 1_000,
+      purge: (r) => {
+        purged.push(r.id);
+      },
+    });
     expect(purged).toEqual(["r1"]);
     expect(second.purged.map((r) => r.id)).toEqual(["r1"]);
   });
 
-  it("过期的租约不算还在用——崩掉的持有者不能让资源永远留着", () => {
+  it("过期的租约不算还在用——崩掉的持有者不能让资源永远留着", async () => {
     const life = createResourceLifecycle();
     const ref = mintRef("resource", "r1");
     life.track(ref, { expiresAtMs: 100 });
@@ -61,16 +71,21 @@ describe("租约", () => {
 
     // 租约本身到期了。持有者已经不在了。
     const purged: string[] = [];
-    const receipt = life.collect({ nowMs: 1_000, purge: (r) => purged.push(r.id) });
+    const receipt = await life.collect({
+      nowMs: 1_000,
+      purge: (r) => {
+        purged.push(r.id);
+      },
+    });
     expect(purged).toEqual(["r1"]);
     expect(receipt.heldByLease).toEqual([]);
   });
 
-  it("已清掉的东西不能再发租约", () => {
+  it("已清掉的东西不能再发租约", async () => {
     const life = createResourceLifecycle();
     const ref = mintRef("resource", "r1");
     life.track(ref, { expiresAtMs: 1 });
-    life.collect({ nowMs: 10, purge: () => {} });
+    await life.collect({ nowMs: 10, purge: () => {} });
     // 发得出租约就意味着调用方以为它还在。
     expect(sync(() => life.lease({ ref, holder: "h", expiresAtMs: 99 })).code).toBe(
       "RESOURCE_NOT_PUBLISHED",
@@ -79,7 +94,7 @@ describe("租约", () => {
 });
 
 describe("孤儿", () => {
-  it("取消或崩溃留下的孤儿可清理，且读不出来", () => {
+  it("取消或崩溃留下的孤儿可清理，且读不出来", async () => {
     const store = createResourceStore(() => "r1");
     const stage = store.stage({ mediaKind: "text", byteLength: 3, label: "half" });
     stage.write(new Uint8Array([1, 2, 3]));
@@ -90,25 +105,25 @@ describe("孤儿", () => {
     expect(store.lifeOf(stage.ref, 0)?.state).toBe("orphan");
 
     // 孤儿不用等保留窗口——它本来就不该在。
-    const receipt = store.collect(0);
+    const receipt = await store.collect(0);
     expect(receipt.purged.map((r) => r.id)).toEqual(["r1"]);
   });
 
-  it("还活着的资源，GC 一次也不碰", () => {
+  it("还活着的资源，GC 一次也不碰", async () => {
     let n = 0;
     const store = createResourceStore(() => `r${(n += 1)}`);
     const stage = store.stage({ mediaKind: "text", byteLength: 2, label: "live" });
     stage.write(new Uint8Array([7, 8]));
     const handle = stage.publish();
 
-    expect(store.collect(1_000_000).purged).toEqual([]);
+    expect((await store.collect(1_000_000)).purged).toEqual([]);
     // 还读得出来，字节没变。
     expect([...store.read(handle.ref, 0).bytes]).toEqual([7, 8]);
   });
 });
 
 describe("回收之后", () => {
-  it("清掉的资源读不回来，累计字节数也退回去了", () => {
+  it("清掉的资源读不回来，累计字节数也退回去了", async () => {
     let n = 0;
     const store = createResourceStore(() => `r${(n += 1)}`);
     const stage = store.stage({ mediaKind: "text", byteLength: 4, label: "doomed" });
@@ -117,7 +132,7 @@ describe("回收之后", () => {
     expect(store.publishedBytes).toBe(4);
 
     store.expireAt(handle.ref, 100);
-    const receipt = store.collect(200);
+    const receipt = await store.collect(200);
     expect(receipt.purged.map((r) => r.id)).toEqual([handle.ref.id]);
 
     // 索引没了，字节也没了——**不是只删索引假装没了**。
@@ -126,7 +141,7 @@ describe("回收之后", () => {
     expect(store.publishedBytes).toBe(0);
   });
 
-  it("清掉之后血缘也断了，孩子不能装成还有来源", () => {
+  it("清掉之后血缘也断了，孩子不能装成还有来源", async () => {
     let n = 0;
     const store = createResourceStore(() => `r${(n += 1)}`);
     const parent = store.stage({ mediaKind: "text", byteLength: 1, label: "orig" });
@@ -142,13 +157,30 @@ describe("回收之后", () => {
     expect(store.lineageOf(preview.ref).rootedInOriginal).toBe(true);
 
     store.expireAt(original.ref, 10);
-    store.collect(20);
+    await store.collect(20);
 
     // 原件被回收 → 链断了 → 预览绑不出去。
     expect(store.lineageOf(preview.ref).rootedInOriginal).toBe(false);
     expect(sync(() => store.assertUsableAs(preview.ref, "derived")).code).toBe(
       "RESOURCE_LINEAGE_BROKEN",
     );
+  });
+
+  it("销毁失败不能报已经清掉，资源仍可读", async () => {
+    const life = createResourceLifecycle();
+    const ref = mintRef("resource", "r1");
+    life.track(ref, { expiresAtMs: 1 });
+    const error = { code: "STORAGE_UNAVAILABLE" };
+    await expect(
+      life.collect({
+        nowMs: 10,
+        purge: () => {
+          throw error;
+        },
+      }),
+    ).rejects.toBe(error);
+    // 没标 purged：还能发租约，说明还在账上。
+    expect(life.lease({ ref, holder: "still-there", expiresAtMs: 99 }).ref.id).toBe("r1");
   });
 });
 

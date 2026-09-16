@@ -7,12 +7,18 @@ import {
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
-/** 模型先要一次写入，再给答案。写入要过门，所以第一轮会停在等人上。 */
+/**
+ * 模型先要一次写入，再给答案。写入要过门，所以第一轮会停在等人上。
+ *
+ * 写的是**一个新文件**：改已有文件得先读过当前这一版，而那道检查排在
+ * 问人之前（人批的是一份算得出来的 diff）。这一册要看的是循环停不停，
+ * 不是那道检查。
+ */
 const WRITE_THEN_ANSWER = {
   turns: [
     {
       frames: [
-        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"write","arguments":"{\\"path\\":\\"a.ts\\",\\"text\\":\\"next\\"}"}}]}}]}\n',
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"write","arguments":"{\\"path\\":\\"b.ts\\",\\"text\\":\\"next\\"}"}}]}}]}\n',
         "data: [DONE]\n",
       ],
     },
@@ -103,12 +109,11 @@ describe("循环真的停在等人上", () => {
     const event = await awaiting;
 
     const now = await runtime.readClock();
-    const outcome = runtime.effects.pendings.answer(
+    await runtime.effects.pendings.answer(
       event.pendingRef,
       { kind: "effect-approval", answer: "allow" },
       now,
     );
-    runtime.effects.settle(event.effectRef, outcome.authorized);
 
     await new Promise<void>((resolve) => {
       const timer = setInterval(() => {
@@ -129,13 +134,12 @@ describe("循环真的停在等人上", () => {
     const event = await awaiting;
 
     const now = await runtime.readClock();
-    const outcome = runtime.effects.pendings.answer(
+    const outcome = await runtime.effects.pendings.answer(
       event.pendingRef,
       { kind: "effect-approval", answer: "deny" },
       now,
     );
     expect(outcome.authorized).toBe(false);
-    runtime.effects.settle(event.effectRef, outcome.authorized);
 
     await new Promise<void>((resolve) => {
       const timer = setInterval(() => {
@@ -159,7 +163,7 @@ describe("循环真的停在等人上", () => {
     const event = await awaiting;
 
     const now = await runtime.readClock();
-    const outcome = runtime.effects.pendings.answer(
+    const outcome = await runtime.effects.pendings.answer(
       event.pendingRef,
       { kind: "effect-approval", answer: "later" },
       now,

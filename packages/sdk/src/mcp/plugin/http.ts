@@ -1,30 +1,43 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { ModelNetworkResponseInfo } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
-  createFrameReader,
-  encodeFrame,
+  cancelledBeforeSend,
+  encodeJsonRpcPayload,
   initializeRequest,
   isError,
   listDeclared,
   listToolsRequest,
+  mcpControlAborted,
   readInitializeResult,
+  readJsonRpcReply,
+  readJsonRpcReplyValue,
   readToolList,
+  unknownMcpResult,
+  whenMcpAborted,
+  MCP_HTTP_PROTOCOL_VERSION,
   type JsonRpcRequest,
   type McpCapabilities,
+  type McpRequestControl,
 } from "../core/index.js";
+import {
+  createHttpJsonAssembler,
+  createSseAssembler,
+  isJsonMediaType,
+  isSseMediaType,
+} from "./http-response.js";
 
 /**
  * 按 HTTP 真正连上一个外部 MCP 服务。
  *
- * **同一条出网路径，第三条通道。** 地址闸、只认 https（回环除外）、
- * 重定向换来源要拒——这几条判据在出网那一侧只有一份，这里不重写。
- * 通道标成 `mcp`：**放行了网页不等于放行了 MCP**，前者是读一页公开
- * 内容，后者是让一个外部服务往这台机器上挂一批能被模型点名的工具。
- *
- * 和 stdio 那一半的分工：话都是 `mcp/core` 说的，只有管子不同。
+ * Streamable HTTP（2025-11-25）：每个 JSON-RPC 消息一次 POST，
+ * 按响应 Content-Type 读 JSON 或 SSE。会话协议状态在这里；
+ * 地址闸、许可、凭据和真实网络仍是 Host 的。
  */
 
-/** 这一层要 Host 的哪两件事。**只要出网那两个方法。** */
+const ACCEPT = "application/json, text/event-stream";
+
+/** 这一层要 Host 的哪几件事。**只要出网那四个方法。** */
 export interface McpHttpPort {
   prepareModelNetwork(input: {
     readonly channel: "mcp";
@@ -33,13 +46,28 @@ export interface McpHttpPort {
     readonly body: Uint8Array;
     readonly timeoutMs: number;
     readonly authScheme: "bearer" | "none";
+    readonly extraHeaders?: Readonly<Record<string, string>>;
+    readonly method?: "POST" | "DELETE";
   }): Promise<{ readonly id: string }>;
   executeModelNetwork(input: {
     readonly handle: { readonly id: string };
     /** 一块**已经解好码的文本**——出网那一侧就是这么给的，不是字节。 */
     readonly onFrame: (chunk: string) => void;
-    /** 完成还是被掐了。**这一层不看**，但要如实转出去。 */
+    readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
   }): Promise<unknown>;
+  /**
+   * 取消这一次已经准备或正在执行的出网。
+   *
+   * **走已有 Host 口**，不升级 MCP HTTP 协议，也不新增 Host 方法。
+   */
+  cancelModelNetwork(handle: { readonly id: string }): Promise<void>;
+  /**
+   * 这一次字节有没有真的出去过。
+   *
+   * **只问 Host 已经有的 inspect**，用来区分 execute 阶段「确定没上线」
+   * 和「已经派出但没有最终答复」。不根据模型文案或错误码名单猜。
+   */
+  inspectModelNetwork(handle: { readonly id: string }): Promise<{ readonly dispatched: boolean }>;
 }
 
 export interface HttpServerSpec {
@@ -57,7 +85,11 @@ export interface HttpServerSpec {
 export const DEFAULT_MCP_HTTP_TIMEOUT_MS = 30_000;
 
 export interface McpHttpSession {
-  request(build: (id: number) => JsonRpcRequest): Promise<Readonly<Record<string, unknown>>>;
+  request(
+    build: (id: number) => JsonRpcRequest,
+    control?: McpRequestControl,
+  ): Promise<Readonly<Record<string, unknown>>>;
+  close(): Promise<void>;
   readonly tools: readonly McpToolSpec[];
   readonly serverName: string;
   /**
@@ -70,111 +102,542 @@ export interface McpHttpSession {
   readonly capabilities: McpCapabilities;
 }
 
+function assertMcpSessionId(value: string): string {
+  if (value.length === 0 || value.length > 4096) {
+    throw createPrologueError("MCP_PROTOCOL_UNSUPPORTED", "That MCP session id is not usable.");
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x21 || code > 0x7e) {
+      throw createPrologueError("MCP_PROTOCOL_UNSUPPORTED", "That MCP session id is not usable.");
+    }
+  }
+  return value;
+}
+
+function mcpHeaders(
+  sessionId: string | undefined,
+  protocolVersion: string | undefined,
+): Record<string, string> {
+  return {
+    accept: ACCEPT,
+    ...(protocolVersion === undefined ? {} : { "mcp-protocol-version": protocolVersion }),
+    ...(sessionId === undefined ? {} : { "mcp-session-id": sessionId }),
+  };
+}
+
 /**
  * 连上、握手、拉工具快照。
  *
- * HTTP 这条路**一次请求一次往返**：没有长连接，也就没有「连着」这个
- * 状态可以假装——每一笔都自己出网、自己过闸。
+ * HTTP 这条路**一次请求一次往返**：没有长连接。会话 id 只在 initialize
+ * 那一次收下，之后自己带着，不被无关响应替换。
  */
 export async function openMcpHttp(input: {
   readonly port: McpHttpPort;
   readonly spec: HttpServerSpec;
   readonly clientName: string;
+  /** 连接 / 握手过程中取消。 */
+  readonly signal?: AbortSignal;
+  /**
+   * 会话被对端 404 判失效时通知登记表。走同一条撤权窄口。
+   * 旧回调不能撤销新连接——调用方用 epoch 挡。
+   */
+  readonly onInvalidated?: () => void;
 }): Promise<McpHttpSession> {
   let nextId = 1;
+  let closed = false;
+  let ready = false;
+  let sessionId: string | undefined;
+  let protocolVersion: string | undefined;
+  const inflight = new Map<string, { readonly id: string }>();
+  const owned = new Set<Promise<unknown>>();
+  let closing: Promise<void> | undefined;
 
-  const request = async (
-    build: (id: number) => JsonRpcRequest,
-  ): Promise<Readonly<Record<string, unknown>>> => {
-    const built = build(nextId++);
-    const handle = await input.port.prepareModelNetwork({
+  const timeoutMs = input.spec.requestTimeoutMs ?? DEFAULT_MCP_HTTP_TIMEOUT_MS;
+  const emptyBody = new Uint8Array(0);
+
+  const watch = (job: Promise<unknown>): void => {
+    owned.add(job);
+    void job.finally(() => {
+      owned.delete(job);
+    });
+  };
+
+  const prepare = (
+    body: Uint8Array,
+    method: "POST" | "DELETE" = "POST",
+    headerSession: string | undefined = sessionId,
+  ) =>
+    input.port.prepareModelNetwork({
       channel: "mcp",
       endpoint: input.spec.endpoint,
-      ...(input.spec.credentialRef === undefined
-        ? {}
-        : { credentialRef: input.spec.credentialRef }),
-      body: new TextEncoder().encode(encodeFrame(built)),
-      timeoutMs: input.spec.requestTimeoutMs ?? DEFAULT_MCP_HTTP_TIMEOUT_MS,
-      // 没钥匙就一个认证头也不加。**不编一个空 Bearer。**
+      ...(input.spec.credentialRef === undefined ? {} : { credentialRef: input.spec.credentialRef }),
+      body,
+      timeoutMs,
       authScheme: input.spec.credentialRef === undefined ? "none" : "bearer",
+      extraHeaders: mcpHeaders(headerSession, protocolVersion),
+      method,
     });
 
-    /*
-     * 回来的字节按和 stdio 同一套切帧。
-     *
-     * 一次响应可能是一行 JSON，也可能是 SSE 那种多行——两种都按换行
-     * 切得动，因为我们只认「有数字 id 且没有 method」的那几行，别的
-     * 一律跳过。**不为 SSE 另写一套解析**：那会变成第二份「什么算一帧」
-     * 的判断，而两份判断迟早会不一致。
-     */
-    const reader = createFrameReader();
-    let answer: Readonly<Record<string, unknown>> | undefined;
-    let refused: string | undefined;
-    await input.port.executeModelNetwork({
-      handle,
-      onFrame: (chunk) => {
-        /*
-         * **这一侧不接对方主动发来的请求。**
-         *
-         * 不是漏了：HTTP 这条管子是「发一次、读一段回来」，没有一条
-         * 能把答复送回去的路——而征求要的正是「对方问、我们答、它
-         * 接着做完这一次」。硬接的话只能假装答过，那比不接更坏。
-         *
-         * 要支持的话得先有双向通道（SSE 加回帖那种），那是另一件事。
-         * stdio 那一侧有双向管子，所以征求接在那儿。
-         */
-        for (const frame of reader.push(chunk).frames) {
-          if (frame.id !== built.id) {
-            continue;
-          }
-          if (isError(frame)) {
-            // 对方的话**当数据看**，不原样当我们的错误消息。
-            refused = `That MCP server refused ${built.method} (code ${frame.code}).`;
-            continue;
-          }
-          answer = frame.result;
-        }
-      },
+  const expireSession = (): void => {
+    sessionId = undefined;
+    closed = true;
+    queueMicrotask(() => {
+      input.onInvalidated?.();
     });
-    if (refused !== undefined) {
-      throw createPrologueError("MCP_CALL_FAILED", refused);
+  };
+
+  const tryDelete = async (): Promise<void> => {
+    const held = sessionId;
+    if (held === undefined) {
+      return;
     }
-    if (answer === undefined) {
-      /*
-       * 一次往返回来了，却没有这一笔的答复。
-       *
-       * **说出来**，不是给一份空结果：空结果会被当成「对方说没有」，
-       * 而实际上是我们没读到它说的话。
-       */
-      throw createPrologueError(
-        "MCP_CALL_FAILED",
-        `That MCP server did not answer ${built.method}.`,
+    sessionId = undefined;
+    try {
+      const handle = await prepare(emptyBody, "DELETE", held);
+      inflight.set(handle.id, handle);
+      try {
+        await input.port.executeModelNetwork({
+          handle,
+          onFrame: () => undefined,
+          onResponse: () => undefined,
+        });
+      } finally {
+        inflight.delete(handle.id);
+      }
+    } catch {
+      // 服务器失败不能让已撤销连接重活。405 在有 onResponse 时不会抛。
+    }
+  };
+
+  const close = (): Promise<void> => {
+    if (closing !== undefined) {
+      return closing;
+    }
+    closed = true;
+    closing = (async () => {
+      const handles = [...inflight.values()];
+      await Promise.all(
+        handles.map((handle) => input.port.cancelModelNetwork(handle).catch(() => undefined)),
       );
-    }
-    return answer;
+      await Promise.all([...owned].map((job) => Promise.resolve(job).catch(() => undefined)));
+      await tryDelete();
+    })();
+    return closing;
   };
 
-  const hello = readInitializeResult(
-    await request((id) => initializeRequest(id, input.clientName)),
-  );
-  const listed = readToolList(await request((id) => listToolsRequest(id)));
-  return {
-    tools: listed.tools,
-    serverName: hello.serverName,
-    capabilities: hello.capabilities,
-    request,
+  const post = (inputPost: {
+    readonly body: Uint8Array;
+    readonly method?: "POST" | "DELETE";
+    readonly captureSession?: boolean;
+    readonly expectReply: boolean;
+    readonly requestId?: number;
+    readonly rpcMethod: string;
+    readonly control?: McpRequestControl;
+  }): Promise<Readonly<Record<string, unknown>>> => {
+    if (closed) {
+      return Promise.reject(createPrologueError("MCP_NOT_CONNECTED", "That MCP connection is closed."));
+    }
+    if (mcpControlAborted(inputPost.control)) {
+      return Promise.reject(cancelledBeforeSend(inputPost.rpcMethod));
+    }
+
+    let dispatched = false;
+    let settled = false;
+    let sealed = false;
+    let handle: { readonly id: string } | undefined;
+    let cancelJob: Promise<void> | undefined;
+    let abortError: unknown | undefined;
+    let resolve!: (result: Readonly<Record<string, unknown>>) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<Readonly<Record<string, unknown>>>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+
+    const settle = (
+      next:
+        | { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
+        | { readonly ok: false; readonly error: unknown },
+    ): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      sealed = true;
+      if (next.ok) {
+        resolve(next.result);
+      } else {
+        reject(next.error);
+      }
+    };
+
+    const finish = (
+      next:
+        | { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
+        | { readonly ok: false; readonly error: unknown },
+    ): void => {
+      if (settled || sealed) {
+        return;
+      }
+      settle(next);
+    };
+
+    const unknownOrCancel = (): unknown =>
+      dispatched && ready && inputPost.rpcMethod !== "initialize"
+        ? unknownMcpResult(inputPost.rpcMethod)
+        : cancelledBeforeSend(inputPost.rpcMethod);
+
+    const stopHostStream = async (): Promise<void> => {
+      if (handle === undefined) {
+        return;
+      }
+      await input.port.cancelModelNetwork(handle).catch(() => undefined);
+    };
+
+    const sendCancelled = async (): Promise<void> => {
+      if (
+        closed ||
+        !dispatched ||
+        !ready ||
+        inputPost.rpcMethod === "initialize" ||
+        inputPost.requestId === undefined
+      ) {
+        return;
+      }
+      try {
+        const notice = await prepare(
+          new TextEncoder().encode(
+            encodeJsonRpcPayload({
+              jsonrpc: "2.0",
+              method: "notifications/cancelled",
+              params: { requestId: inputPost.requestId },
+            }),
+          ),
+        );
+        inflight.set(notice.id, notice);
+        try {
+          await input.port.executeModelNetwork({
+            handle: notice,
+            onFrame: () => undefined,
+            onResponse: () => undefined,
+          });
+        } finally {
+          inflight.delete(notice.id);
+        }
+      } catch {
+        // 对端忽略取消时仍按未知结算。
+      }
+    };
+
+    /**
+     * 取消意图立刻封住迟到结果。这一笔的公开结算只在 work 真正离开
+     * prepare/execute，并且已经启动的取消通知（含 prepare）也结束后。
+     * 不在 work 里面等 work。
+     */
+    const finalizeAborted = async (): Promise<void> => {
+      if (settled) {
+        return;
+      }
+      if (cancelJob !== undefined) {
+        await Promise.resolve(cancelJob).catch(() => undefined);
+      }
+      if (!settled) {
+        settle({
+          ok: false,
+          error: abortError ?? unknownOrCancel(),
+        });
+      }
+    };
+
+    const abortThis = async (): Promise<void> => {
+      if (settled) {
+        await stopHostStream();
+        return;
+      }
+      abortError ??=
+        dispatched && ready && inputPost.rpcMethod !== "initialize"
+          ? unknownMcpResult(inputPost.rpcMethod)
+          : cancelledBeforeSend(inputPost.rpcMethod);
+      sealed = true;
+      if (cancelJob === undefined) {
+        cancelJob = Promise.all([sendCancelled(), stopHostStream()]).then(() => undefined);
+        watch(cancelJob);
+      }
+      await cancelJob;
+      await stopHostStream();
+    };
+
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const stopListening = whenMcpAborted(
+      {
+        signal:
+          inputPost.control?.signal === undefined
+            ? timeout
+            : AbortSignal.any([inputPost.control.signal, timeout]),
+        ...(inputPost.control?.abort === undefined ? {} : { abort: inputPost.control.abort }),
+      },
+      abortThis,
+    );
+
+    const work = (async () => {
+      let httpStatus: number | undefined;
+      let contentType: string | undefined;
+      const json = createHttpJsonAssembler();
+      const sse = createSseAssembler();
+      let mode: "json" | "sse" | undefined;
+
+      const acceptEvent = (payload: string): void => {
+        if (sealed || inputPost.requestId === undefined) {
+          return;
+        }
+        const frame = readJsonRpcReply(payload);
+        if (frame === undefined || frame.id !== inputPost.requestId) {
+          return;
+        }
+        if (isError(frame)) {
+          finish({
+            ok: false,
+            error: createPrologueError(
+              "MCP_CALL_FAILED",
+              `That MCP server refused that request (code ${frame.code}).`,
+            ),
+          });
+        } else {
+          finish({ ok: true, result: frame.result });
+        }
+        void stopHostStream();
+      };
+
+      const absorb = (chunk: string): void => {
+        if (sealed && mode !== "sse") {
+          return;
+        }
+        if (mode === undefined) {
+          if (isSseMediaType(contentType)) {
+            mode = "sse";
+          } else if (isJsonMediaType(contentType)) {
+            mode = "json";
+          } else {
+            return;
+          }
+        }
+        if (mode === "sse") {
+          if (sealed) {
+            return;
+          }
+          for (const payload of sse.push(chunk)) {
+            acceptEvent(payload);
+          }
+          return;
+        }
+        if (!sealed) {
+          json.push(chunk);
+        }
+      };
+
+      try {
+        if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) {
+          await abortThis();
+          return;
+        }
+        handle = await prepare(inputPost.body, inputPost.method ?? "POST");
+        inflight.set(handle.id, handle);
+        if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) {
+          await abortThis();
+          return;
+        }
+
+        dispatched = true;
+        const outcome = await input.port.executeModelNetwork({
+          handle,
+          onResponse: (info) => {
+            if (sealed) {
+              return;
+            }
+            httpStatus = info.status;
+            contentType = info.contentType;
+            if (inputPost.captureSession && info.mcpSessionId !== undefined) {
+              sessionId = assertMcpSessionId(info.mcpSessionId);
+            }
+            if (info.status === 404 && sessionId !== undefined && !inputPost.captureSession) {
+              expireSession();
+            }
+          },
+          onFrame: absorb,
+        });
+        if (settled) {
+          return;
+        }
+        if (mode === "sse") {
+          sse.finish();
+        } else {
+          const text = json.finish();
+          if (text !== undefined) {
+            if (!isJsonMediaType(contentType)) {
+              throw createPrologueError(
+                "MCP_PROTOCOL_UNSUPPORTED",
+                "That MCP response used an unsupported content type.",
+              );
+            }
+            let held: unknown;
+            try {
+              held = JSON.parse(text);
+            } catch {
+              throw createPrologueError(
+                "MCP_PROTOCOL_UNSUPPORTED",
+                "That MCP response was not valid JSON.",
+              );
+            }
+            const frame = readJsonRpcReplyValue(held);
+            if (frame !== undefined && inputPost.requestId !== undefined && frame.id === inputPost.requestId) {
+              if (isError(frame)) {
+                finish({
+                  ok: false,
+                  error: createPrologueError(
+                    "MCP_CALL_FAILED",
+                    `That MCP server refused that request (code ${frame.code}).`,
+                  ),
+                });
+              } else {
+                finish({ ok: true, result: frame.result });
+              }
+            }
+          } else if (
+            inputPost.expectReply &&
+            contentType !== undefined &&
+            !isJsonMediaType(contentType) &&
+            !isSseMediaType(contentType)
+          ) {
+            throw createPrologueError(
+              "MCP_PROTOCOL_UNSUPPORTED",
+              "That MCP response used an unsupported content type.",
+            );
+          }
+        }
+
+        if (settled) {
+          return;
+        }
+        if (
+          inputPost.expectReply &&
+          httpStatus !== undefined &&
+          httpStatus >= 200 &&
+          httpStatus < 300 &&
+          !isJsonMediaType(contentType) &&
+          !isSseMediaType(contentType)
+        ) {
+          throw createPrologueError(
+            "MCP_PROTOCOL_UNSUPPORTED",
+            "That MCP response used an unsupported content type.",
+          );
+        }
+        if (sealed || mcpControlAborted(inputPost.control) || closed || outcome === "cancelled") {
+          finish({ ok: false, error: unknownOrCancel() });
+          return;
+        }
+        if (!inputPost.expectReply) {
+          if (httpStatus !== undefined && httpStatus >= 400 && httpStatus !== 405) {
+            finish({
+              ok: false,
+              error: createPrologueError("MCP_CALL_FAILED", `That MCP request was not accepted.`),
+            });
+            return;
+          }
+          finish({ ok: true, result: {} });
+          return;
+        }
+        finish({
+          ok: false,
+          error:
+            dispatched && ready && inputPost.rpcMethod !== "initialize"
+              ? unknownMcpResult(inputPost.rpcMethod)
+              : createPrologueError(
+                  "MCP_CALL_FAILED",
+                  `That MCP server did not answer ${inputPost.rpcMethod}.`,
+                ),
+        });
+      } catch (error) {
+        if (!settled && handle !== undefined && ready && inputPost.rpcMethod !== "initialize") {
+          const inspected = await input.port.inspectModelNetwork(handle).catch(() => undefined);
+          if (inspected?.dispatched !== false) {
+            finish({ ok: false, error: unknownMcpResult(inputPost.rpcMethod) });
+            return;
+          }
+        }
+        finish({ ok: false, error });
+      } finally {
+        stopListening();
+        if (handle !== undefined) {
+          inflight.delete(handle.id);
+        }
+        if (sealed && !settled) {
+          await finalizeAborted();
+        }
+      }
+    })();
+    watch(work);
+    return promise;
   };
+
+  const request = (
+    build: (id: number) => JsonRpcRequest,
+    control?: McpRequestControl,
+  ): Promise<Readonly<Record<string, unknown>>> => {
+    const built = build(nextId++);
+    return post({
+      body: new TextEncoder().encode(encodeJsonRpcPayload(built)),
+      expectReply: true,
+      requestId: built.id,
+      rpcMethod: built.method,
+      captureSession: built.method === "initialize",
+      ...(control === undefined ? {} : { control }),
+    });
+  };
+
+  const handshakeControl: McpRequestControl | undefined =
+    input.signal === undefined ? undefined : { signal: input.signal };
+
+  try {
+    if (input.signal?.aborted === true) {
+      throw cancelledBeforeSend("initialize");
+    }
+    const hello = readInitializeResult(
+      await request(
+        (id) => initializeRequest(id, input.clientName, MCP_HTTP_PROTOCOL_VERSION),
+        handshakeControl,
+      ),
+      MCP_HTTP_PROTOCOL_VERSION,
+    );
+    protocolVersion = hello.protocolVersion;
+    await post({
+      body: new TextEncoder().encode(
+        encodeJsonRpcPayload({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      ),
+      expectReply: false,
+      rpcMethod: "notifications/initialized",
+      ...(handshakeControl === undefined ? {} : { control: handshakeControl }),
+    });
+    const listed = readToolList(await request((id) => listToolsRequest(id), handshakeControl));
+    ready = true;
+    return {
+      tools: listed.tools,
+      serverName: hello.serverName,
+      capabilities: hello.capabilities,
+      request,
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
 
 /**
  * 把一条 HTTP 会话包成 `McpHandshake`。**SDK 自带传输**之后 App 不必再注入。
  *
  * 和 stdio 那一半填的是同一份清单（`listDeclared`）：**能力两种管子读到
- * 的是同一句话**，列清单也该是。之前这一半恒置空，于是「这个服务支不
- * 支持资料」变成了「你走的是哪条管子」。
- *
- * 仍然没有消费者：装配根用自己那条（要留住会话）。这一份留给「App 想
- * 自己挑管子但不想自己写握手」的用法。
+ * 的是同一句话**，列清单也该是。
  */
 export function httpHandshake(input: {
   readonly port: McpHttpPort;

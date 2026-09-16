@@ -1,4 +1,11 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import {
+  asContextCompactionResult,
+  boundedCompactionOrigin,
+  renderContextCompactionResult,
+  type ContextCompactionRecord,
+  type ContextCompactor,
+} from "../../context/core/index.js";
 import type { PrologueHost } from "../../host/core/index.js";
 import type {
   ModelEvent,
@@ -15,8 +22,21 @@ import {
   type ForkInput,
   type ForkReceipt,
 } from "./fork.js";
-import { buildExport, readExport, serializeEvents, type SessionExport } from "./export.js";
-import { startRun, type Run, type RunDriver, type TerminalRunState } from "./run.js";
+import { buildExport, readExport, type SessionExport } from "./export.js";
+import {
+  assertRunStartable,
+  isTerminalEventType,
+  openingEvents,
+  startRun,
+  type Run,
+  type RunDriver,
+  type TerminalRunState,
+} from "./run.js";
+import {
+  conversationRunRef,
+  projectConversationTurn,
+  type SessionConversation,
+} from "./conversation.js";
 
 // 终态那几个值也从这一册转出去：接终态回调的人要拿它做全表。
 export type { TerminalRunState };
@@ -39,6 +59,12 @@ import {
   SESSION_KIND,
   type Persisted,
 } from "./records.js";
+import {
+  listSessionRunRecords,
+  persistRunStart,
+  persistRunTerminal,
+  purgeSessionRunRecords,
+} from "./run-journal.js";
 
 /** 一次回退发生过的事实。 */
 export interface SessionRewind {
@@ -128,6 +154,13 @@ export interface Session {
   replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
   /** 这条 Session 上已终态的 Run。分叉选锚点、导出都要它。 */
   terminalRuns(): Promise<readonly ExactRef<"run">[]>;
+  /**
+   * 已提交 Run 事件账上的双方文本投影。**不另建一本聊天账。**
+   *
+   * 终态通知和落盘有时序差：这里等待本 Session **已经开始**的提交。
+   * 提交失败、目录里有账却读不出来，都明确失败，不返回假的空历史。
+   */
+  conversation(): Promise<SessionConversation>;
   /** 接一本已终态事件账。分叉和导入用；**不是给业务代码伪造历史的口子**。 */
   adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void>;
   /**
@@ -214,7 +247,10 @@ export interface SessionDeps {
   readonly host: PrologueHost;
   readonly assembled: AssembledModules;
   readonly store: ScopedStorage;
-  readonly track: (run: Run) => void;
+  readonly track: (
+    run: Run,
+    origin: { readonly session: string; readonly startedAtMs: number },
+  ) => void;
   /** 分支摘要留多长。装配根按 `config.session.branchSummaryChars` 发下来。 */
   readonly branchSummaryChars: number;
   /**
@@ -223,9 +259,7 @@ export interface SessionDeps {
    *
    * 不给就是不生成：分叉照常进行，回执里标明没有摘要。
    */
-  readonly summariseBranch?: (input: {
-    readonly older: readonly { readonly role: string; readonly text: string }[];
-  }) => Promise<string>;
+  readonly summariseBranch?: ContextCompactor;
   readonly newId: () => string;
   /**
    * 事件账落盘失败时叫一声。
@@ -299,8 +333,20 @@ function makeSession(
   let runCount = seed.runs.length;
   // 已终态 Run 的落盘顺序。分叉锚点和导出都按它走。
   const order: string[] = [...seed.runs];
+  /** 这条 Session 开过的 Run，含还没到终态的。清除要扫到它们。 */
+  const startedRunIds = new Set<string>(seed.runs);
   let state = seed.state;
   let version = seed.version;
+  /** 清除已经开始、还没把 `state` 改成 purged。迟到的开始提交要看见它。 */
+  let purging = false;
+  /**
+   * 已经开始、还没结束的事件账提交。
+   *
+   * 终态事件是同步发的，落盘是异步的。读历史必须等这些，不能把「还没
+   * 写上盘」当成「这一轮没发生过」。失败的那几份留着——提交失败不是
+   * 空历史。
+   */
+  const pendingCommits: Promise<void>[] = [];
 
   /**
    * 临时 Session 的注入队列。
@@ -395,24 +441,49 @@ function makeSession(
    * 一条 Run 走到终态：**先把事件账落盘，再记进目录**。
    *
    * 反过来会留下「目录里有、账上没有」的悬挂——重启后回放会找不到东西，
-   * 而调用方以为它在。
+   * 而调用方以为它在。清除之后的迟到终态不得把记录再写回来。
    */
-  const recordTerminal = async (runId: string, events: readonly ModelEvent[]): Promise<void> => {
-    terminal.set(runId, events);
-    if (seed.ephemeral) {
-      // 临时 Session 不落盘，**也不承诺跨进程**。
-      order.push(runId);
+  const recordTerminal = async (
+    runId: string,
+    events: readonly ModelEvent[],
+    runState: TerminalRunState,
+    mode: "update" | "adopt",
+  ): Promise<void> => {
+    if (state === "purged") {
       return;
     }
-    await deps.store.commit({
-      kind: RUN_KIND,
-      id: runRecordId(seed.id, runId),
-      expectedVersion: 0,
-      metadata: { sessionId: seed.id, runId },
-      // 事件里有模型说的话。**进加密体**，不明文躺在盘上。
-      secureBody: new TextEncoder().encode(serializeEvents(events)),
+    if (seed.ephemeral) {
+      // 临时 Session 不落盘，**也不承诺跨进程**。
+      terminal.set(runId, events);
+      if (!order.includes(runId)) {
+        order.push(runId);
+      }
+      return;
+    }
+    const sessionHeld = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
+    if (sessionHeld === undefined || sessionHeld.tombstoned) {
+      return;
+    }
+    await persistRunTerminal({
+      store: deps.store,
+      sessionId: seed.id,
+      runId,
+      events,
+      state: runState,
+      mode,
     });
-    order.push(runId);
+    const written = await deps.store.get({ kind: RUN_KIND, id: runRecordId(seed.id, runId) });
+    if (written === undefined || written.tombstoned) {
+      return;
+    }
+    terminal.set(runId, events);
+    if (!order.includes(runId)) {
+      order.push(runId);
+    }
+    const still = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
+    if (still === undefined || still.tombstoned) {
+      return;
+    }
     await persist(state);
   };
 
@@ -501,51 +572,140 @@ function makeSession(
       // **时刻由 Host 的钟说了算。** 回退要拿这一刻去对检查点，
       // 而 JS 自己那个钟在别的进程眼里不算数。
       const startedAtMs = (await deps.host.readClock()).wallTimeMs;
+      const runRef = mintRef("run", deps.newId());
+      // 预检过了才写记录：不合法输入不能冒充一次已执行。
+      assertRunStartable({
+        start: withInjections,
+        selectAdapter: deps.selectAdapter,
+        assertBindable: deps.assertBindable,
+      });
+      if (!seed.ephemeral) {
+        try {
+          await persistRunStart({
+            store: deps.store,
+            sessionId: seed.id,
+            runId: runRef.id,
+            startedAtMs,
+            events: openingEvents(withInjections.messages, startedAtMs),
+          });
+        } catch (error) {
+          if (isPrologueError(error) && error.code === "SESSION_LEDGER_COMMIT_FAILED") {
+            throw error;
+          }
+          throw createPrologueError(
+            "SESSION_LEDGER_COMMIT_FAILED",
+            "A run could not be recorded before it started; nothing was dispatched.",
+          );
+        }
+      }
+      /*
+       * 开始记录提交期间会话可能已经被清掉。迟到的提交不能再派模型，
+       * 也不能留下一条已脱离 Session 的 Run。
+       */
+      if (state !== "active" || purging) {
+        if (!seed.ephemeral) {
+          const id = runRecordId(seed.id, runRef.id);
+          const written = await deps.store.get({ kind: RUN_KIND, id });
+          if (written !== undefined) {
+            if (!written.tombstoned) {
+              await deps.store.remove({ kind: RUN_KIND, id, expectedVersion: written.version });
+            }
+            await deps.store.purge({ kind: RUN_KIND, id });
+          }
+        }
+        throw createPrologueError(
+          "SESSION_NOT_ACTIVE",
+          `This session is ${purging ? "purged" : state}; only an active session can start or replay work.`,
+        );
+      }
+      startedRunIds.add(runRef.id);
       const run = startRun({
         startedAtMs,
         host: deps.host,
         start: withInjections,
-        runRef: mintRef("run", deps.newId()),
+        runRef,
         selectAdapter: deps.selectAdapter,
         bindAttachments: deps.bindAttachments,
         assertBindable: deps.assertBindable,
         usage: deps.usage,
         // 逐条事件现读，所以给的是取值的方法，不是开跑时的那个值。
         privacy: () => meta.privacy,
-        onTerminal: (runId, events, state) => {
+        onTerminal: (runId, events, runState) => {
           // 落盘是异步的，而事件是同步发出来的。失败要看得见——
           // 悄悄吞掉就等于「回放不了但没人知道」。
-          void recordTerminal(runId, events).catch((error: unknown) => {
-            deps.onLedgerFailure?.(mintRef("run", runId), error);
-          });
-          /*
-           * **终态告诉 App。**
-           *
-           * 接在这里而不是在循环里：这一处每次终态**恰好走一遍**——
-           * 取消那条路不经过循环的正常出口，接在循环上会漏掉它。
-           *
-           * 通知发不出去不改 Run 的终态，那一条在通知器自己那侧兜着；
-           * 这里连 `await` 都不用等——等它的话，一个慢落点会把「这一
-           * 跑结束了」这件事拖住。
-           */
-          void deps.onRunSettled?.({
-            // **会话身份从这儿带过去**：装配根那一份 deps 是所有会话
-            // 共用的，它自己认不出这一条是哪一个。
-            sessionRef: mintRef("session", seed.id),
-            runRef: mintRef("run", runId),
-            state,
-            events,
-          });
+          //
+          // **先记下这份提交再发终态给订阅者**：下一轮若立刻读历史，
+          // 必须能等到这一份，而不是看见终态就当已经落盘。
+          const commit = recordTerminal(runId, events, runState, "update");
+          pendingCommits.push(commit);
+          void commit.then(
+            () => {
+              /*
+               * **终态告诉 App。**
+               *
+               * 接在这里而不是在循环里：这一处每次终态**恰好走一遍**——
+               * 取消那条路不经过循环的正常出口，接在循环上会漏掉它。
+               *
+               * 通知发不出去不改 Run 的终态，那一条在通知器自己那侧兜着；
+               * 这里连 `await` 都不用等——等它的话，一个慢落点会把「这一
+               * 跑结束了」这件事拖住。
+               */
+              void deps.onRunSettled?.({
+                // **会话身份从这儿带过去**：装配根那一份 deps 是所有会话
+                // 共用的，它自己认不出这一条是哪一个。
+                sessionRef: mintRef("session", seed.id),
+                runRef: mintRef("run", runId),
+                state: runState,
+                events,
+              });
+            },
+            (error: unknown) => {
+              deps.onLedgerFailure?.(mintRef("run", runId), error);
+            },
+          );
+          return commit;
         },
         ...(drive === undefined ? {} : { drive }),
       });
-      deps.track(run);
+      deps.track(run, { session: seed.id, startedAtMs });
       return run;
     },
 
     async terminalRuns(): Promise<readonly ExactRef<"run">[]> {
       assertActive();
       return order.map((runId) => mintRef("run", runId));
+    },
+
+    async conversation(): Promise<SessionConversation> {
+      assertActive();
+      try {
+        await Promise.all(pendingCommits);
+      } catch {
+        throw createPrologueError(
+          "SESSION_LEDGER_COMMIT_FAILED",
+          "A session ledger commit failed; history cannot be read as if it were empty.",
+        );
+      }
+      const turns = [];
+      for (const runId of order) {
+        let events: readonly ModelEvent[];
+        try {
+          events = await this.replay(conversationRunRef(runId));
+        } catch (error) {
+          if (isPrologueError(error) && error.code === "RUN_NOT_REPLAYABLE") {
+            throw createPrologueError(
+              "SESSION_HISTORY_UNAVAILABLE",
+              "A committed run is listed but its ledger cannot be read; history cannot be invented.",
+            );
+          }
+          throw error;
+        }
+        turns.push(projectConversationTurn(conversationRunRef(runId), events));
+      }
+      return Object.freeze({
+        sessionRef: ref,
+        turns: Object.freeze(turns),
+      });
     },
 
     async fork(input: ForkInput): Promise<{ readonly session: Session; readonly receipt: ForkReceipt }> {
@@ -561,14 +721,20 @@ function makeSession(
        */
       let summary = input.summary === undefined ? undefined : input.summary;
       if (summary === undefined && input.summarise === true && deps.summariseBranch !== undefined) {
-        const older: { role: string; text: string }[] = [];
+        const older: ContextCompactionRecord[] = [];
         for (const runRef of committed) {
           for (const event of await this.replay(runRef)) {
             if (event.type === "text-delta") {
-              older.push({ role: "assistant", text: event.text });
+              older.push({ role: "assistant", text: event.text, source: "assistant" });
             }
             if (event.type === "tool-result") {
-              older.push({ role: "tool", text: `${event.name}: ${event.text}` });
+              const origin = boundedCompactionOrigin(event.name);
+              older.push({
+                role: "tool",
+                text: `${event.name}: ${event.text}`,
+                source: "tool-result",
+                ...(origin === undefined ? {} : { origin }),
+              });
             }
           }
         }
@@ -581,9 +747,17 @@ function makeSession(
              * 超界是摘要器的毛病；让用户的分叉因为插件的毛病而做不成，
              * 罚错了人。调用方自己写的那一段不一样——那是调用方的错，
              * 要当面报（见下面那一句）。
+             *
+             * excerpts 返回复用同一份选择校验 / 来源包装，收成文字；
+             * 不把对象强转成字符串，也不记住跨轮摘录。
              */
+            const raw = await deps.summariseBranch({ older });
+            const result = asContextCompactionResult(raw);
+            if (result === undefined) {
+              throw new Error("branch summariser returned neither text nor excerpts");
+            }
             summary = assertSummaryIsBounded(
-              await deps.summariseBranch({ older }),
+              renderContextCompactionResult(older, result),
               deps.branchSummaryChars,
             );
           } catch {
@@ -620,7 +794,10 @@ function makeSession(
 
     /** 把一本已终态事件账接过来。**只在分叉和导入时用。** */
     async adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void> {
-      await recordTerminal(runRef.id, events);
+      startedRunIds.add(runRef.id);
+      const commit = recordTerminal(runRef.id, events, terminalStateOf(events), "adopt");
+      pendingCommits.push(commit);
+      await commit;
     },
 
     async exportPackage(): Promise<SessionExport> {
@@ -765,16 +942,23 @@ function makeSession(
        * 就让预览失败，宁可让人再看一眼。
        */
       let resources = 0;
-      for (const id of terminal.keys()) {
-        const record = await deps.store.get({ kind: RUN_KIND, id });
-        const held = record?.metadata as { resources?: unknown } | undefined;
-        if (Array.isArray(held?.resources)) {
-          resources += held.resources.length;
+      let runs = terminal.size;
+      if (!seed.ephemeral) {
+        const records = await listSessionRunRecords(deps.store, seed.id);
+        runs = records.filter((one) => !one.tombstoned).length;
+        for (const record of records) {
+          if (record.tombstoned) {
+            continue;
+          }
+          const held = record.metadata as { resources?: unknown };
+          if (Array.isArray(held.resources)) {
+            resources += held.resources.length;
+          }
         }
       }
       return {
         sessionRef: ref,
-        runs: terminal.size,
+        runs,
         resources,
         // 临时 Session 本来没落盘，所以没有钥匙可毁。
         destroysKey: !seed.ephemeral,
@@ -793,35 +977,52 @@ function makeSession(
           "This session changed after the purge preview; look at it again before purging.",
         );
       }
-      if (!seed.ephemeral) {
-        // **先清事件账再清 Session**。反过来的话，Session 那条没了而
-        // 各个 Run 的账还躺在盘上——那里面有模型说过的每一句话，
-        // 而且再也没有目录指向它们，谁也不会去清。
-        for (const runId of order) {
-          const id = runRecordId(seed.id, runId);
-          const record = await deps.store.get({ kind: RUN_KIND, id });
-          if (record === undefined) {
-            continue;
+      purging = true;
+      try {
+        if (!seed.ephemeral) {
+          // **先清事件账再清 Session**。反过来的话，Session 那条没了而
+          // 各个 Run 的账还躺在盘上——那里面有模型说过的每一句话，
+          // 而且再也没有目录指向它们，谁也不会去清。未结束的记录也要清。
+          await purgeSessionRunRecords(deps.store, seed.id);
+          for (const runId of startedRunIds) {
+            const id = runRecordId(seed.id, runId);
+            const record = await deps.store.get({ kind: RUN_KIND, id });
+            if (record === undefined) {
+              continue;
+            }
+            if (!record.tombstoned) {
+              await deps.store.remove({ kind: RUN_KIND, id, expectedVersion: record.version });
+            }
+            await deps.store.purge({ kind: RUN_KIND, id });
           }
-          if (!record.tombstoned) {
-            await deps.store.remove({ kind: RUN_KIND, id, expectedVersion: record.version });
-          }
-          await deps.store.purge({ kind: RUN_KIND, id });
+          // 按密钥作废：先墓碑（记录还在账上），再物理清掉带密钥的正文。
+          const tombstone = await deps.store.remove({
+            kind: SESSION_KIND,
+            id: seed.id,
+            expectedVersion: version,
+          });
+          version = tombstone.version;
+          await deps.store.purge({ kind: SESSION_KIND, id: seed.id });
         }
-        // 按密钥作废：先墓碑（记录还在账上），再物理清掉带密钥的正文。
-        const tombstone = await deps.store.remove({
-          kind: SESSION_KIND,
-          id: seed.id,
-          expectedVersion: version,
-        });
-        version = tombstone.version;
-        await deps.store.purge({ kind: SESSION_KIND, id: seed.id });
+        terminal.clear();
+        order.length = 0;
+        startedRunIds.clear();
+        state = "purged";
+      } finally {
+        if (state !== "purged") {
+          purging = false;
+        }
       }
-      terminal.clear();
-      order.length = 0;
-      state = "purged";
     },
   };
+}
+
+function terminalStateOf(events: readonly ModelEvent[]): TerminalRunState {
+  const last = events[events.length - 1];
+  if (last !== undefined && isTerminalEventType(last.type)) {
+    return last.type;
+  }
+  return "completed";
 }
 
 export async function createSession(

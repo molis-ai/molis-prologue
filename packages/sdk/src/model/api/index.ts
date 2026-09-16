@@ -3,8 +3,12 @@ export type {
   ModelMessage,
   ModelProtocol,
   ModelTarget,
+  NativeContentBlock,
+  ResourceBinding,
   StartRunInput,
   ToolCall,
+  ToolSpec,
+  WireMessage,
 } from "../core/index.js";
 export type {
   ModelCapabilities,
@@ -67,3 +71,37 @@ export {
 } from "../core/index.js";
 export { readReportedUsage } from "../core/index.js";
 export { MAX_USAGE_ENTRIES, type UsageEntry } from "../core/index.js";
+export {
+  createImageAdapterRegistry,
+  type ImageAdapter,
+  type ImageBody,
+  type ImageOutcome,
+  type ImagePayload,
+  type ImageRequest,
+  type ImageSpend,
+} from "../core/index.js";
+export { OPENAI_IMAGES } from "../plugin/openai-images.js";
+export {
+  assertSpeechRequest,
+  createSpeechAdapterRegistry,
+  createTranscriptAdapterRegistry,
+  type AudioPayload,
+  type SelectSpeechAdapter,
+  type SelectTranscriptAdapter,
+  type SpeechAdapter,
+  type SpeechBody,
+  type SpeechFormat,
+  type SpeechOutcome,
+  type SpeechRequest,
+  type SpeechSpend,
+  type TranscriptAdapter,
+  type TranscriptOutcome,
+  type TranscriptRequest,
+  type TranscriptSegment,
+} from "../core/index.js";
+export { OPENAI_SPEECH, OPENAI_TRANSCRIPTIONS } from "../plugin/openai-speech.js";
+export {
+  BUILT_IN_IMAGE_ADAPTERS,
+  BUILT_IN_SPEECH_ADAPTERS,
+  BUILT_IN_TRANSCRIPT_ADAPTERS,
+} from "../plugin/registry.js";

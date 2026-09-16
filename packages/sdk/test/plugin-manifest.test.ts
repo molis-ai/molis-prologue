@@ -262,6 +262,7 @@ describe("权限并集查得出来", () => {
       tools: ["mail.send", "notes.search"],
       network: ["https://api.acme.com", "https://mail.acme.com"],
       paths: [["home", "mail"], ["home", "notes"]],
+      surfaces: [],
     });
   });
 
@@ -271,7 +272,48 @@ describe("权限并集查得出来", () => {
   });
 
   it("**一包都不装就是空的**", () => {
-    expect(permissionUnion([])).toEqual({ tools: [], network: [], paths: [] });
+    expect(permissionUnion([])).toEqual({ tools: [], network: [], paths: [], surfaces: [] });
+  });
+
+  it("**声明过的界面也摆进这一份**——装完才看出它会驱动密码管理器就晚了", () => {
+    /*
+     * 这一份是**安装那一刻摆到人面前的东西**。界面是后加进来的一栏：
+     * 不声明就是「这包一台界面都不碰」，所以缺省是最窄的那一档，老清单
+     * 不会因为多了这一栏而变宽。
+     */
+    const browser = manifest({
+      id: "acme.web",
+      permissions: { tools: [], network: [], paths: [], surfaces: [{ surface: "browser", scope: "https://mail.acme.com" }] },
+    });
+    const desktop = manifest({
+      id: "acme.vault",
+      permissions: { tools: [], network: [], paths: [], surfaces: [{ surface: "desktop", scope: "com.acme.Vault" }] },
+    });
+    expect(permissionUnion([browser, desktop]).surfaces).toEqual([
+      { surface: "browser", scope: "https://mail.acme.com" },
+      { surface: "desktop", scope: "com.acme.Vault" },
+    ]);
+    // 没声明的那些仍然是空的，不是「没写就是都可以」。
+    expect(permissionUnion([manifest({})]).surfaces).toEqual([]);
+  });
+
+  it("**同名不同种类的两台不合成一条**", () => {
+    const a = manifest({ id: "a.one", permissions: { tools: [], network: [], paths: [], surfaces: [{ surface: "browser", scope: "https://acme.com" }] } });
+    const b = manifest({ id: "b.one", permissions: { tools: [], network: [], paths: [], surfaces: [{ surface: "browser", scope: "https://acme.com" }] } });
+    // 一样的算一条。
+    expect(permissionUnion([a, b]).surfaces).toHaveLength(1);
+  });
+
+  it("**声明里的 scope 照策略同一条规则核**——带查询串的会把令牌摆进安装摘要", () => {
+    expect(
+      fail(() =>
+        validateManifest(
+          manifest({
+            permissions: { tools: [], network: [], paths: [], surfaces: [{ surface: "browser", scope: "https://mail.acme.com/inbox?token=x" }] },
+          }),
+        ),
+      ).code,
+    ).toBe("UI_SCOPE_INVALID");
   });
 
   it("**路径按段比,不是拼成字符串比**", () => {

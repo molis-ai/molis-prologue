@@ -8,6 +8,7 @@ import {
   createPrologueError,
   errorFromUnknown,
   type ClockReading,
+  type PrologueError,
   type RandomSource,
 } from "../../kernel/core/index.js";
 import type {
@@ -21,6 +22,7 @@ import {
   decidePromptCache,
   decideRetry,
   estimateTokens,
+  mergeUsageSnapshot,
   prepareWire,
   unknownUsage,
   type ProtocolAdapter,
@@ -52,18 +54,28 @@ import {
   shouldCompact,
   type ContextCompactor,
 } from "../../context/core/index.js";
-
-/**
- * 压缩之后留几条最近的原文。
- *
- * 太少的话正在做的那件事会被收进摘要，模型下一轮不知道自己刚才在干
- * 什么；太多的话压了等于没压。
- */
-const KEEP_RECENT_MESSAGES = 6;
 import { createRunBudget } from "./budget.js";
 import { liftToolCalls } from "./repair.js";
 import { isToolAllowed, type FrozenStart } from "./start-input.js";
-import type { AgentControl } from "./control.js";
+import type { AgentControl, AgentControlState } from "./control.js";
+import {
+  assertWindowFits,
+  assistantToolsRecord,
+  candidateFromCompactionResult,
+  compactTailCut,
+  historyToWire,
+  modelVisibleText,
+  openingToHistory,
+  partitionCompactible,
+  resolvedWindowTokens,
+  runtimePromptRecord,
+  steerRecord,
+  toCompactionRecord,
+  toolResultRecord,
+  type AgentHistoryRecord,
+  type AgentOpeningMessage,
+  type NativeContinuationTarget,
+} from "./compaction-history.js";
 
 const SYSTEM =
   "You inspect a local project with list, search, and read. Use those tools before answering questions about files. Stay inside the project.";
@@ -115,12 +127,37 @@ export interface AgentLoopInput {
      */
     readonly toolSpecs: () => readonly ToolSpec[];
     /**
-     * 这一轮上下文包的指纹。压缩换了包它就变。
+     * 这一轮的**前缀**：打好的包和它的指纹。
      *
-     * **不能拿 transcript 的条数当指纹**：压缩之后条数可能一样，内容
-     * 已经换了一份；而对方那边的缓存前缀是按内容算的。
+     * **每一轮现取**，和上面那份工具名单同一个道理：同 Run 接管之后
+     * 由新角色干活，而角色说明就在这份包里。定死一份的话，换完角色
+     * 模型手上是新名单、自我认知还是旧的——那比两样都不生效更坏。
+     *
+     * **指纹要跟着包一起来。** 提示缓存按它判前缀变没变；换了包而
+     * 指纹不动，对方会拿旧前缀的缓存接着用。也**不能拿历史条数当
+     * 指纹**：压缩之后条数可能一样而内容已经换了一份。
      */
-    readonly contextFingerprint: string;
+    readonly prompt: () => {
+      readonly messages: StartRunInput["messages"];
+      readonly fingerprint: string;
+    };
+    /**
+     * 这一轮的开场：人说的那句话、召回的记忆、挂上的资料。
+     *
+     * **它进历史，不进前缀**——一条长会话里这些本来就该让位给摘要。
+     * 前缀只放配方：谁在干活、这个项目的规矩、档位和工具名单。
+     *
+     * 分界不是拍脑袋定的：能当指令的那几档（`developer`、项目约定）
+     * 是配方，人说的话和各类数据是内容，而这正是打包那一侧已经用来
+     * 判「以什么身份进模型」的同一条线。
+     */
+    /**
+     * 这一轮的开场：人说的那句话、召回的记忆、挂上的资料、继承历史。
+     *
+     * **它进历史，不进前缀**。`source` / `origin` / `preserve` 由 Runtime
+     * 从 ContextPack 来源填充；直接旧 loop 调用缺省按真实 user 保护。
+     */
+    readonly opening: readonly AgentOpeningMessage[];
     /**
      * 上一次真的送上线的那份前缀指纹。压缩产出的 `CompactionReceipt`
      * `.previousFingerprint` 就该喂到这里——**否则「前缀变了」这件事
@@ -177,6 +214,11 @@ export interface AgentLoopInput {
     /** 估出来的 token 数过了这个就先压一次。 */
     readonly compactAboveTokens?: number;
     /**
+     * 每次请求前的窗口硬上限。真实 Runtime 从 `AgentContextOptions.windowTokens`
+     * 传入已解析值；直接调用沿现役默认 120000。
+     */
+    readonly windowTokens?: number;
+    /**
      * 压一次之前 / 之后各叫一声。
      *
      * **只要这一个窄口**：循环不认识钩子总线，也不认识策略地板——它
@@ -211,6 +253,11 @@ export interface AgentLoopInput {
     readonly now: () => Promise<ClockReading>;
     /** 跨次预算。**每一轮都要问**，不是开始时问一次。 */
     readonly usage: UsageLedger;
+    /**
+     * 本 Run 的取消信号。Runtime 真实装配始终提供；旧的直接 loop
+     * 调用方仍兼容。复用 `RunDriver.onCancelRequest` 的立即通知。
+     */
+    readonly signal?: AbortSignal;
   };
 }
 
@@ -242,6 +289,12 @@ export async function runAgentLoop(input: AgentLoopInput): Promise<void> {
 }
 
 async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
+  /**
+   * 控制面状态每次现取。直接比较 `control.state` 会被收窄成一次快照，
+   * 异步之后再比同一属性会变成永假。
+   */
+  const readControlState = (): AgentControlState => input.guards.control.state;
+  const needsReconcile = (): boolean => readControlState() === "reconcile-required";
   /**
    * 上一次真的准备好、要送上线的那份前缀指纹。**跨轮往前传**——
    * 只在开始时读一次外面给的值，之后由循环自己接着记。
@@ -276,7 +329,11 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
     const verdict = await runGuardrails({
       rails: input.guards.guardrails,
       stage: "input",
-      text: input.recipe.start.messages.map((one) => one.text).join("\n"),
+      // **整份输入都过一遍**：配方和人说的话分开是为了压缩和接管，
+      // 不是给其中一半开一道免检的门。
+      text: [...input.recipe.prompt().messages, ...input.recipe.opening]
+        .map((one) => one.text)
+        .join("\n"),
       onError: input.guards.guardrailOnError,
       isCancelled: input.run.isCancelled,
     });
@@ -318,9 +375,9 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
   /**
    * 因为溢出压过几次。
    *
-   * 压一次之后前缀就是「系统那条 + 摘要 + 最近几条」，正好是
-   * `compactOnce` 判为「没有旧段可压」的形状，所以同一个触发点上第二
-   * 次必然返回 `false`——循环本来就停得下来。这个计数是**兜底**：
+   * 压一次之后历史就是「一份摘要 + 最近几条」，正好是 `compactOnce`
+   * 判为「没有旧段可压」的形状，所以同一个触发点上第二次必然返回
+   * `false`——循环本来就停得下来。这个计数是**兜底**：
    * 哪天有人改了 `compactOnce` 让它在没缩短的情况下也返回 `true`，
    * 上面那句话就不成立了，而后果是一个不会停的循环。
    */
@@ -358,23 +415,70 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
   };
 
   /**
+   * 在模型边界等暂停结束。恢复为 true，取消/终态为 false。
+   *
+   * 取消走 Run 的 signal（`onCancelRequest`），不另加轮询。
+   */
+  const waitForResume = async (): Promise<boolean> => {
+    if (input.guards.control.shouldStop() || input.run.isCancelled()) {
+      return false;
+    }
+    if (!input.guards.control.shouldHaltAtBoundary()) {
+      return true;
+    }
+    const signal = input.run.signal;
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (value: boolean): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
+        resolve(value);
+      };
+      const onAbort = (): void => finish(false);
+      if (signal !== undefined) {
+        signal.addEventListener("abort", onAbort);
+        if (signal.aborted) {
+          finish(false);
+          return;
+        }
+      }
+      if (input.run.isCancelled() || input.guards.control.shouldStop()) {
+        finish(false);
+        return;
+      }
+      void input.guards.control.waitAtBoundary().then(finish);
+    });
+  };
+
+  /**
    * 空转熔断。**和预算分工**：预算管「花了多少」，它管「有没有在
    * 原地打转」——一次打转的跑可能远没花到上限，而它已经不值得继续了。
    */
   const breaker = createCircuitBreaker(input.guards.breakerLimits);
+  const windowTokens = resolvedWindowTokens(input.guards.windowTokens);
+
+  type CompactOnceResult =
+    | { readonly status: "skipped" }
+    | { readonly status: "compacted" }
+    | { readonly status: "cancelled" }
+    | { readonly status: "failed"; readonly error: PrologueError };
 
   /**
-   * 把模型看见的旧段收成一份摘要。
+   * 把模型看见的旧段收成一份摘要或原文摘录。
    *
    * **事件账不删**：压的是下一次请求的前缀，不是历史。已经发出去的
    * 事件、已经落账的工具结果，一条都不动——那是审计。
    *
-   * 返回是否真的压过。压不了（没装摘要器、没有可压的旧段）就是压不了。
+   * 只有成功、未取消、通过校验且真正缩短可见正文的候选才会原子替换。
+   * 失败或取消保留原 history，不再派出模型请求。
    */
-  const compactOnce = async (): Promise<boolean> => {
+  const compactOnce = async (): Promise<CompactOnceResult> => {
     const compactor = input.guards.compactor;
     if (compactor === undefined) {
-      return false;
+      return { status: "skipped" };
     }
     /*
      * 压之前叫一声。**挡得住**——一个知道这一轮不能丢历史的钩子
@@ -385,62 +489,186 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
      */
     const before = await input.guards.fireCompaction?.("before");
     if (before?.blocked === true) {
-      return false;
+      return { status: "skipped" };
     }
     /*
-     * **头和尾都留着。**
-     *
-     * 头是系统消息：它说的是这一轮的档位和工具名单，压掉它模型就会
-     * 在不知道自己少了什么的情况下继续干活。尾是最近几轮：正在做的
-     * 那件事全在里面。
+     * 先按完整工具批次切，再把保护项从 older 里拿掉。保护项另留，
+     * 不能因为前缀已经有保留项就空转压缩。
      */
-    const keepTail = KEEP_RECENT_MESSAGES;
-    if (transcript.length <= keepTail + 2) {
-      // 没有可压的旧段。**压不了不是压过了。**
-      return false;
+    const cut = compactTailCut(history);
+    if (cut === undefined) {
+      return { status: "skipped" };
     }
-    const older = transcript.slice(1, transcript.length - keepTail);
-    const summary = await compactor({
-      older: older.map((one) => ({
-        role: one.kind === "text" ? one.role : one.kind,
-        text: one.kind === "text" ? one.text : one.kind === "tool-result" ? one.text : one.text,
-      })),
+    const partitioned = partitionCompactible({ history, cut });
+    if (partitioned.older.length < 1) {
+      return { status: "skipped" };
+    }
+    if (input.run.isCancelled() || input.run.signal?.aborted === true || needsReconcile()) {
+      return { status: "cancelled" };
+    }
+    const olderView = partitioned.older.map(toCompactionRecord);
+    const retainedView = partitioned.retained.map(toCompactionRecord);
+    input.run.emit({ type: "compaction-started" });
+
+    const signal = input.run.signal;
+    let settled: CompactOnceResult | undefined;
+    let candidate: Extract<
+      ReturnType<typeof candidateFromCompactionResult>,
+      { kind: "next" }
+    > | undefined;
+    let wake: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      wake = resolve;
     });
+    const settle = (next: CompactOnceResult): void => {
+      if (settled !== undefined) {
+        return;
+      }
+      settled = next;
+      wake();
+    };
+    const onAbort = (): void => settle({ status: "cancelled" });
+    const stopReconcileWatch = input.guards.control.subscribe(() => {
+      if (needsReconcile()) {
+        settle({ status: "cancelled" });
+      }
+    });
+    if (signal !== undefined) {
+      signal.addEventListener("abort", onAbort);
+      if (signal.aborted) {
+        settle({ status: "cancelled" });
+      }
+    }
+    if (input.run.isCancelled() || needsReconcile()) {
+      settle({ status: "cancelled" });
+    }
+
+    const work = Promise.resolve()
+      .then(() =>
+        compactor({
+          older: olderView,
+          ...(signal === undefined ? {} : { signal }),
+          ...(partitioned.instructions.length < 1 ? {} : { instructions: partitioned.instructions }),
+          ...(retainedView.length < 1 ? {} : { retained: retainedView }),
+        }),
+      )
+      .then((raw) => {
+        if (settled !== undefined) {
+          return;
+        }
+        if (signal?.aborted === true || input.run.isCancelled() || needsReconcile()) {
+          settle({ status: "cancelled" });
+          return;
+        }
+        const built = candidateFromCompactionResult({
+          history,
+          prefix: prefix(),
+          cut,
+          older: partitioned.older,
+          olderIndexes: partitioned.olderIndexes,
+          tools: input.recipe.toolSpecs(),
+          windowTokens,
+          raw,
+        });
+        if (built.kind === "skip") {
+          settle({ status: "skipped" });
+          return;
+        }
+        candidate = built;
+        settle({ status: "compacted" });
+      })
+      .catch((error: unknown) => {
+        if (settled !== undefined) {
+          return;
+        }
+        if (signal?.aborted === true || input.run.isCancelled() || needsReconcile()) {
+          settle({ status: "cancelled" });
+          return;
+        }
+        settle({ status: "failed", error: errorFromUnknown(error) });
+      });
+
+    await gate;
+    signal?.removeEventListener("abort", onAbort);
+    stopReconcileWatch();
+    void work;
+
+    if (settled?.status === "cancelled") {
+      input.run.emit({ type: "compaction-cancelled" });
+      return { status: "cancelled" };
+    }
+    if (settled?.status === "skipped") {
+      return { status: "skipped" };
+    }
+    if (settled?.status !== "compacted" || candidate === undefined) {
+      const error =
+        settled?.status === "failed"
+          ? settled.error
+          : createPrologueError("CONTEXT_COMPACTION_INVALID", "Compaction failed; the old prefix is still in force.");
+      input.run.emit({ type: "compaction-failed", error });
+      return { status: "failed", error };
+    }
+
+    if (input.run.isCancelled() || signal?.aborted === true || needsReconcile()) {
+      input.run.emit({ type: "compaction-cancelled" });
+      return { status: "cancelled" };
+    }
+
     /*
      * **原子切换**：新前缀一次拼好再换上。中间失败就还用旧的，
-     * 「半新半旧」在结构上不可能出现。
+     * 「半新半旧」在结构上不可能出现。迟到的摘要也走不到这里。
      */
-    const next: WireMessage[] = [
-      transcript[0] as WireMessage,
-      { kind: "text", role: "user", text: `[earlier conversation, summarised]\n${summary}` },
-      ...transcript.slice(transcript.length - keepTail),
-    ];
-    transcript.length = 0;
-    transcript.push(...next);
-    input.run.emit({ type: "compacted", replaced: older.length });
+    history.length = 0;
+    history.push(...candidate.history);
+    input.run.emit({ type: "compacted", replaced: candidate.replaced });
     /*
      * 压完再叫一声。**这一次挡不住什么**——事已经做了；它是给要记账、
      * 要画界面的那些钩子用的。挡住只会让调用方以为没压过，而前缀已经
      * 换了，那才是真正对不上的状态。
      */
     await input.guards.fireCompaction?.("after");
-    return true;
+    return { status: "compacted" };
   };
 
-  const transcript: WireMessage[] = [
+  /**
+   * 这一轮的**前缀**：那条常量加打好的包。**每轮现取。**
+   *
+   * 和历史分开有两个后果，两个都是要的：接管之后这里拿到的是新角色
+   * 那一份；压缩压不到它——压的是发生过的事，而配方不是发生过的事。
+   */
+  const prefix = (): readonly WireMessage[] => [
     { kind: "text", role: "system", text: SYSTEM },
-    ...input.recipe.start.messages.map((message) => ({
+    ...input.recipe.prompt().messages.map((message) => ({
       kind: "text" as const,
       role: message.role,
       text: message.text,
     })),
   ];
 
-  turns: for (let turn = 0; turn < input.recipe.frozen.maxTurns; turn += 1) {
-    // 人按了暂停/停止就停在模型边界，不是掐在半路。
+  /** 发生过的事：开场那几条，加这一跑里攒出来的。压缩只收这一段。 */
+  const history: AgentHistoryRecord[] = openingToHistory(input.recipe.opening);
+
+  /** 这一轮真正送上线的那一份：配方在前，发生过的事在后。元数据在这里剥掉。 */
+  const wire = (target?: NativeContinuationTarget): readonly WireMessage[] => [
+    ...prefix(),
+    ...historyToWire(history, target),
+  ];
+
+  /**
+   * 下一次模型请求前的安全边界：暂停、取消、一次吃掉排队的转向。
+   *
+   * 轮次开头走这里。异步压缩结束之后也必须再走一次——摘要在飞时
+   * 请求的暂停或转向，不能等下一轮开头才看见。
+   */
+  const applyModelBoundary = async (): Promise<boolean> => {
+    if (input.guards.control.shouldStop() || input.run.isCancelled()) {
+      return false;
+    }
     if (input.guards.control.shouldHaltAtBoundary()) {
-      done({ type: "cancelled" });
-      return;
+      const continued = await waitForResume();
+      if (!continued || input.guards.control.shouldStop() || input.run.isCancelled()) {
+        return false;
+      }
     }
     // 转向在**下一个模型边界**生效：当轮已经冻住的东西一律不动。
     /*
@@ -451,7 +679,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
      */
     let steered = false;
     for (let steer = input.guards.control.takeSteer(); steer !== undefined; ) {
-      transcript.push({ kind: "text", role: "user", text: steer });
+      history.push(steerRecord(steer));
       steered = true;
       steer = input.guards.control.takeSteer();
     }
@@ -459,15 +687,82 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       // 人给了新指示：三个计数一起清零。**会话留着，接着跑。**
       breaker.noteNewInstruction();
     }
-    if (input.run.isCancelled()) {
-      done({ type: "cancelled" });
+    // 没有当前生成：打断只把纠正留给下一次请求，不能把带纠正的新响应废掉。
+    input.guards.control.clearInterrupt();
+    return !(input.run.isCancelled() || input.guards.control.shouldStop());
+  };
+
+  let liveHandle: ModelNetworkHandle | undefined;
+  let generationInterrupted = false;
+  const runCancelled = (): boolean =>
+    input.run.isCancelled() || input.guards.control.shouldStop();
+  const abortLiveGeneration = (): void => {
+    if (liveHandle === undefined) {
+      return;
+    }
+    if (needsReconcile()) {
+      void input.wire.host.cancelModelNetwork(liveHandle);
+      return;
+    }
+    if (runCancelled() || !input.guards.control.shouldInterrupt()) {
+      return;
+    }
+    generationInterrupted = true;
+    void input.wire.host.cancelModelNetwork(liveHandle);
+  };
+  const emitUnexecuted = (
+    calls: readonly ToolCall[],
+    why: "cancelled" | "interrupted" | "reconcile",
+    intoHistory: boolean,
+  ): void => {
+    const text =
+      why === "cancelled"
+        ? "TOOL_INTERRUPTED: this run was cancelled before the tool ran. Nothing ran."
+        : why === "interrupted"
+          ? "TOOL_INTERRUPTED: this turn was interrupted before the tool ran. Nothing ran."
+          : "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
+    for (const missed of calls) {
+      input.run.emit({ type: "tool-result", callId: missed.id, name: missed.name, text });
+      if (intoHistory) {
+        history.push(toolResultRecord({ callId: missed.id, name: missed.name, text }));
+      }
+    }
+  };
+  const concludeHalt = (calls: readonly ToolCall[], intoHistory: boolean): void => {
+    if (needsReconcile()) {
+      emitUnexecuted(calls, "reconcile", intoHistory);
+      done({
+        type: "failed",
+        error: createPrologueError(
+          "EFFECT_RECONCILE_REQUIRED",
+          "A descendant action needs reconciliation before this run can continue.",
+        ),
+      });
+      return;
+    }
+    emitUnexecuted(calls, "cancelled", intoHistory);
+    done({ type: "cancelled" });
+  };
+  const stopIfHalted = (calls: readonly ToolCall[], intoHistory: boolean): boolean => {
+    if (!needsReconcile() && !runCancelled()) {
+      return false;
+    }
+    concludeHalt(calls, intoHistory);
+    return true;
+  };
+  const stopInterruptWatch = input.guards.control.subscribe(abortLiveGeneration);
+  try {
+  turns: for (let turn = 0; turn < input.recipe.frozen.maxTurns; turn += 1) {
+    // 人按了停止就在模型边界收尾。暂停则等到恢复，不写成终态。
+    if (!(await applyModelBoundary())) {
+      concludeHalt([], false);
       return;
     }
     let pending: ToolCall[] = [];
     /** 这一轮被人打断了。**当轮作废，循环继续。** */
     let interrupted = false;
     let turnText = "";
-    let failed = false;
+    let failure: Extract<ModelEvent, { type: "failed" }> | undefined;
     /** 这一轮对方报的停止原因。截断续写靠它判。 */
     let lastStop: StopReason | undefined;
     /**
@@ -480,7 +775,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         lastStop = event.stopReason;
       }
       if (event.type === "usage") {
-        reportedUsage = event.receipt;
+        reportedUsage = mergeUsageSnapshot(reportedUsage, event.receipt);
       }
       /*
        * 解析器自己发的终态**也要写回控制面**。
@@ -489,8 +784,24 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
        * 解析器直接发 `failed`，不经过循环里那几处 `done`。漏了这一条，
        * 恰恰是最该看见「失败了」的几种情况下界面还显示「在跑」。
        */
-      if (event.type === "failed" || event.type === "cancelled") {
-        input.guards.control.settle(event.type);
+      if (event.type === "cancelled") {
+        if (needsReconcile()) {
+          return;
+        }
+        if (runCancelled()) {
+          input.guards.control.settle(
+            input.guards.control.state === "stopped" ? "stopped" : "cancelled",
+          );
+        }
+        return;
+      }
+      if (event.type === "failed") {
+        if (needsReconcile()) {
+          return;
+        }
+        // 先结清当前调用，再将失败同步给控制面和 Run 事件账。
+        failure = event;
+        return;
       }
       if (event.type === "tool-call") {
         pending.push(event.call);
@@ -523,10 +834,6 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       ) {
         input.run.emit(event);
         return;
-      }
-      if (event.type === "failed") {
-        failed = true;
-        input.run.emit(event);
       }
     };
     // 准备阶段也在保护里。循环里抛出来没人接的话，Run 会停在半路——
@@ -566,13 +873,35 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       if (
         aboveTokens !== undefined &&
         shouldCompact({
-          text: transcript.map((one) => (one.kind === "text" ? one.text : one.text)).join("\n"),
+          text: modelVisibleText(prefix(), history, input.recipe.toolSpecs()),
           counter: createConservativeCounter(),
           aboveTokens,
         })
       ) {
-        await compactOnce();
+        const compacted = await compactOnce();
+        if (compacted.status === "cancelled") {
+          concludeHalt(pending, false);
+          return;
+        }
+        if (compacted.status === "failed") {
+          if (stopIfHalted(pending, false)) {
+            return;
+          }
+          done({ type: "failed", error: compacted.error });
+          return;
+        }
       }
+      // 压缩是异步的：摘要在飞时请求的暂停/取消/转向，在发出之前生效。
+      if (!(await applyModelBoundary())) {
+        concludeHalt(pending, false);
+        return;
+      }
+      assertWindowFits({
+        prefix: prefix(),
+        history,
+        windowTokens,
+        tools: input.recipe.toolSpecs(),
+      });
       input.run.usage.assertCanDispatch();
       budget.turnStarted();
       budget.assertCanDispatch(await input.run.now());
@@ -595,6 +924,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
     ];
     const callTimeoutMs = input.recipe.start.timeoutMs ?? 60_000;
     let wired: WireRequest | undefined;
+    let usedTarget: ModelTarget | undefined;
     targets: for (let index = 0; index < targets.length; index += 1) {
       const target = targets[index] as ModelTarget;
       /*
@@ -603,6 +933,9 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
        */
       let adapter: ProtocolAdapter;
       try {
+        // 备选是另一笔调用；前一个目标已记账时，仍须在派出前服从预算。
+        input.run.usage.assertCanDispatch();
+        budget.assertCanDispatch(await input.run.now());
         adapter = input.wire.selectAdapter(target.protocol);
         /*
          * 前缀指纹要把**目标身份**也算进去。
@@ -617,8 +950,8 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
           target.protocol,
           target.endpoint,
           target.model,
-          input.recipe.contextFingerprint,
-          transcript.length,
+          input.recipe.prompt().fingerprint,
+          history.length,
         ].join("|");
         const cache = decidePromptCache({
           state: { mode: input.recipe.start.promptCache ?? "off", fingerprint: lastSent },
@@ -630,10 +963,14 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
           adapter,
           {
             model: target.model,
-            messages: input.recipe.start.messages,
+            messages: input.recipe.prompt().messages,
             params: input.recipe.start.params ?? {},
             tools: input.recipe.toolSpecs(),
-            transcript,
+            transcript: wire({
+              protocol: target.protocol,
+              endpoint: target.endpoint,
+              model: target.model,
+            }),
             attachments: bound.wire,
             cache: { useCache: cache.useCache },
           },
@@ -654,6 +991,22 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         let handle: ModelNetworkHandle | undefined;
         /** 这一次收到过多少字节。**收到过就不许重发也不许换目标**。 */
         let frameBytes = 0;
+        generationInterrupted = false;
+        let outcome: "completed" | "cancelled" | undefined;
+        reportedUsage = undefined;
+        let recorded = false;
+        const recordUsage = async (): Promise<void> => {
+          if (handle === undefined || recorded) return;
+          const receipt = reportedUsage ?? {
+            ...unknownUsage(),
+            input: estimateTokens(ready.body.byteLength),
+            output: estimateTokens(frameBytes),
+          };
+          input.run.usage.record(receipt, (await input.run.now()).wallTimeMs);
+          recorded = true;
+          budget.record(receipt);
+          input.run.emit({ type: "usage-recorded", callId: handle.id, receipt });
+        };
         try {
           handle = await input.wire.host.prepareModelNetwork({
             channel: "model",
@@ -665,52 +1018,54 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
             authScheme: ready.authScheme,
             extraHeaders: ready.extraHeaders,
           });
+          liveHandle = handle;
           input.run.setHandleId(handle.id);
-          if (input.run.isCancelled()) {
+          abortLiveGeneration();
+          if (stopIfHalted(pending, false)) {
             await input.wire.host.cancelModelNetwork(handle);
-            done({ type: "cancelled" });
             return;
           }
-          const outcome = await input.wire.host.executeModelNetwork({
-            handle,
-            onFrame: (chunk) => {
-              frameBytes += chunk.length;
-              ready.parser.push(chunk);
-              // 人一眼看出跑偏了就打断——**当轮的话不要了，这一跑接着走**。
-              // 和取消不一样：取消是这一跑结束。
-              if (input.guards.control.shouldInterrupt()) {
-                interrupted = true;
-                void input.wire.host.cancelModelNetwork(handle as ModelNetworkHandle);
-              }
-            },
-          });
-          ready.parser.finish(outcome);
-          /*
-           * 每一轮记一笔。**对方报了就用报的**，没报才按字节估。
-           *
-           * 缓存读写在报的那一份里是**单独字段**，不摊进输入——摊进去
-           * 「这次省了多少」就再也算不出来，而那正是开缓存的全部理由。
-           */
-          const receipt =
-            reportedUsage ?? {
-              ...unknownUsage(),
-              input: estimateTokens(ready.body.byteLength),
-              output: estimateTokens(frameBytes),
-            };
-          // 带上时间：明细查询按它排，「趋势」靠它成立。
-          input.run.usage.record(receipt, (await input.run.now()).wallTimeMs);
-          budget.record(receipt);
+          if (!generationInterrupted) {
+            outcome = await input.wire.host.executeModelNetwork({
+              handle,
+              onFrame: (chunk) => {
+                frameBytes += chunk.length;
+                ready.parser.push(chunk);
+                abortLiveGeneration();
+              },
+            });
+            ready.parser.finish(outcome);
+            if (outcome === "completed" || frameBytes > 0 || (await input.wire.host.inspectModelNetwork(handle)).dispatched) {
+              await recordUsage();
+            }
+          } else {
+            await input.wire.host.cancelModelNetwork(handle);
+          }
+          if (stopIfHalted(pending, false)) {
+            return;
+          }
+          if (generationInterrupted) {
+            interrupted = true;
+            break targets;
+          }
           if (outcome === "cancelled") {
-            done({ type: "cancelled" });
+            concludeHalt(pending, false);
             return;
           }
+          usedTarget = target;
           break targets;
         } catch (error) {
-          if (input.run.isCancelled()) {
-            done({ type: "cancelled" });
+          const signal = await readRetrySignal(input.wire.host, handle, frameBytes);
+          if (frameBytes > 0 || (signal?.dispatched && (runCancelled() || generationInterrupted || needsReconcile()))) {
+            await recordUsage();
+          }
+          if (stopIfHalted(pending, false)) {
             return;
           }
-          const signal = await readRetrySignal(input.wire.host, handle, frameBytes);
+          if (generationInterrupted) {
+            interrupted = true;
+            break targets;
+          }
           const waitMs =
             signal === undefined
               ? undefined
@@ -722,10 +1077,8 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
                   remainingMs: callTimeoutMs - ((await input.run.now()).monotonicMs - callStartedMs),
                 });
           if (waitMs !== undefined) {
-            await sleepUnlessCancelled(waitMs, input.run.isCancelled);
-            if (input.run.isCancelled()) {
-              // 等待中被取消了。**等完不等于要发**。
-              done({ type: "cancelled" });
+            await sleepUnlessCancelled(waitMs, runCancelled);
+            if (stopIfHalted(pending, false)) {
               return;
             }
             continue;
@@ -737,15 +1090,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
            * 新请求体、新回执、新用量条目，不是这一次的续跑。
            */
           if (next !== undefined && signal !== undefined && canSendAgain(signal)) {
-            if (signal.dispatched) {
-              // 发出去了就记一笔：对方按收到的东西计费，这一笔是真花掉的。
-              input.run.usage.record({
-                ...unknownUsage(),
-                input: estimateTokens(ready.body.byteLength),
-                // 一个字节都没收到——**输出是 0，不是「不知道」**。
-                output: { source: "estimated", tokens: 0 },
-              });
-            }
+            if (signal.dispatched) await recordUsage();
             input.run.emit({
               type: "fallback",
               from: target.model,
@@ -757,44 +1102,66 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
           /*
            * **对方明确报窗口溢出：压一次，从同一个触发点续。**
            *
-           * 「每种溢出只试一轮」不用另设开关：压一次之后前缀就是
-           * 「系统那条 + 一份摘要 + 最近几条」，正好是 `compactOnce`
-           * 判为「没有旧段可压」的形状。所以同一个触发点上压第二次
-           * 必然返回 `false`，循环自己就停了。
+           * 「每种溢出只试一轮」不用另设开关：压一次之后历史就是
+           * 「一份摘要 + 最近几条」，正好是 `compactOnce` 判为「没有
+           * 旧段可压」的形状。所以同一个触发点上压第二次必然返回
+           * `false`，循环自己就停了。
            *
            * 另设一个「这一跑压过了」的开关反而是错的：它会把后面几轮
            * 攒出新历史之后那次**该压的**压缩也一并挡掉。
            */
           if (compactionsForOverflow < MAX_OVERFLOW_COMPACTIONS && isContextOverflow(errorFromUnknown(error))) {
             compactionsForOverflow += 1;
-            if (await compactOnce()) {
+            const compacted = await compactOnce();
+            if (compacted.status === "compacted") {
+              if (!(await applyModelBoundary())) {
+                concludeHalt(pending, false);
+                return;
+              }
               // 不扣轮次：这一轮什么也没产出。
               turn -= 1;
               budget.turnResampled();
               continue turns;
             }
+            if (compacted.status === "cancelled") {
+              concludeHalt(pending, false);
+              return;
+            }
+            if (compacted.status === "failed") {
+              if (stopIfHalted(pending, false)) {
+                return;
+              }
+              done({ type: "failed", error: compacted.error });
+              return;
+            }
           }
+          if (signal?.dispatched) await recordUsage();
           ready.parser.fail(mapNetworkError(error));
           break targets;
+        } finally {
+          liveHandle = undefined;
+          input.run.setHandleId(undefined);
         }
       }
     }
-    input.run.setHandleId(undefined);
-    if (failed) {
+    if (failure !== undefined) {
+      if (stopIfHalted(pending, false)) return;
+      done(failure);
       return;
     }
-    if (input.run.isCancelled()) {
-      done({ type: "cancelled" });
+    if (stopIfHalted(pending, false)) {
       return;
     }
-    breaker.noteText(turnText);
     if (interrupted) {
-      // 打断：当轮说了半句的话**不进历史**——半句话回灌给模型，它会
-      // 当成自己真的那么说过，然后接着那半句往下编。
+      // 打断：当轮说了半句的话**不进历史**，半截原生块也不回放。
+      // 已发出的工具调用必须有未执行占位，这一跑接着走。
+      emitUnexecuted(pending, "interrupted", false);
       input.guards.control.clearInterrupt();
+      generationInterrupted = false;
       turn -= 1;
       continue;
     }
+    breaker.noteText(turnText);
     if (pending.length < 1 && turnText.length > 0) {
       /*
        * **明文工具调用先提升，再当成回答。**
@@ -825,14 +1192,14 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         // 只是吃得更隐蔽。
         turn -= 1;
         budget.turnResampled();
-        transcript.push({
-          kind: "text",
-          role: "user",
-          text:
+        history.push(
+          runtimePromptRecord(
             stalled === "truncated"
               ? "Your last message was cut off at the output limit. Continue from exactly where it stopped; do not repeat what you already wrote."
               : "That turn produced nothing. Either call a tool to make progress, or answer the question.",
-        });
+            stalled === "truncated" ? "runtime:truncated" : "runtime:empty",
+          ),
+        );
         continue;
       }
       if (input.guards.guardrails.length > 0) {
@@ -884,11 +1251,12 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       if (verdict !== undefined && !verdict.mayFinish) {
         // 把还差什么塞回去，接着跑。**说的是形状不是正文**——
         // 「还缺一份 npm test 的回执」，不是替它写一段测试结果。
-        transcript.push({
-          kind: "text",
-          role: "user",
-          text: `Not done yet. The objective still needs: ${verdict.missing.join("; ")}. Keep working; do not claim completion without a real receipt.`,
-        });
+        history.push(
+          runtimePromptRecord(
+            `Not done yet. The objective still needs: ${verdict.missing.join("; ")}. Keep working; do not claim completion without a real receipt.`,
+            "runtime:objective",
+          ),
+        );
         continue;
       }
       /*
@@ -907,23 +1275,25 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       done({ type: "completed" });
       return;
     }
-    transcript.push({ kind: "assistant-tools", text: turnText, calls: pending });
+    const nativeBlocks = wired?.parser.nativeContent?.();
+    history.push(
+      assistantToolsRecord(
+        turnText,
+        pending,
+        nativeBlocks !== undefined && nativeBlocks.length > 0 && usedTarget !== undefined
+          ? {
+              blocks: nativeBlocks,
+              target: {
+                protocol: usedTarget.protocol,
+                endpoint: usedTarget.endpoint,
+                model: usedTarget.model,
+              },
+            }
+          : undefined,
+      ),
+    );
     for (const [index, call] of pending.entries()) {
-      if (input.run.isCancelled()) {
-        /*
-         * **给剩下那些一条标明打断的占位。**
-         *
-         * 不给的话，续跑会对着一个悬空的工具请求说话——模型那边留着
-         * 「我调了 write」而历史里没有任何回应，它分不出「没做」和
-         * 「做了没回话」。
-         */
-        for (const missed of pending.slice(index)) {
-          const text =
-            "TOOL_INTERRUPTED: this run was cancelled before the tool ran. Nothing ran.";
-          input.run.emit({ type: "tool-result", callId: missed.id, name: missed.name, text });
-          transcript.push({ kind: "tool-result", callId: missed.id, name: missed.name, text });
-        }
-        done({ type: "cancelled" });
+      if (stopIfHalted(pending.slice(index), true)) {
         return;
       }
       let text: string;
@@ -949,8 +1319,10 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
           request: { name: call.name, args: call.input },
           run: input.work.runTool,
           // 派出前再确认这一轮的模式限制没变。
-          recheck: () => !input.guards.control.shouldHaltAtBoundary(),
+          recheck: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
+          recheckInput: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
           now: await input.run.now(),
+          ...(input.run.signal === undefined ? {} : { signal: input.run.signal }),
           /*
            * 落到等人上就发一条事件然后**停住**。
            *
@@ -966,6 +1338,19 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
               effectRef: effect.ref,
               pendingRef: effect.pending.ref,
               why: effect.pending.why,
+              // 谁在要。**几个角色同时干活时，这一项才是人点头的依据。**
+              ...(effect.pending.origin?.character === undefined
+                ? {}
+                : { character: effect.pending.origin.character }),
+            });
+          },
+          onAwaitingInput: (question) => {
+            input.run.emit({
+              type: "awaiting-input",
+              pendingRef: question.pendingRef,
+              kind: question.kind,
+              why: question.why,
+              ...(question.origin === undefined ? {} : { origin: question.origin }),
             });
           },
         });
@@ -975,6 +1360,20 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         offloaded = observed.resourceRef;
       } catch (error) {
         const mapped = errorFromUnknown(error);
+        if (mapped.code === "EFFECT_RECONCILE_REQUIRED") {
+          const held = `${mapped.code}: ${mapped.safeMessage}`;
+          input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held });
+          history.push(toolResultRecord({ callId: call.id, name: call.name, text: held }));
+          input.guards.control.markReconcileRequired();
+          emitUnexecuted(pending.slice(index + 1), "reconcile", true);
+          done({ type: "failed", error: mapped });
+          return;
+        }
+        if (runCancelled() || mapped.code === "CANCELLED") {
+          if (stopIfHalted(pending.slice(index + 1), true)) {
+            return;
+          }
+        }
         text = `${mapped.code}: ${mapped.safeMessage}`;
       }
       // 工具跑成没跑成，喂给熔断。**成功一次就清零**——一次跑到一半
@@ -1013,13 +1412,20 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         input.work.reminders === undefined ? text : withReminders(text, input.work.reminders);
       // **下一轮的模型前缀里只留有界的那一截。** 整份在资源里，事件账
       // 指得过去；把它整份灌回去，两三次工具调用就能把窗口吃光。
-      transcript.push({ kind: "tool-result", callId: call.id, name: call.name, text: shown });
+      history.push(toolResultRecord({ callId: call.id, name: call.name, text: shown }));
+      if (stopIfHalted(pending.slice(index + 1), true)) {
+        return;
+      }
     }
   }
   input.run.emit({
     type: "failed",
     error: createPrologueError("TOOL_FAILED", "The agent stopped after too many tool turns."),
   });
+  } finally {
+    stopInterruptWatch();
+    liveHandle = undefined;
+  }
 }
 
 

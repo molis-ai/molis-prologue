@@ -49,6 +49,7 @@ describe("取消与进程树杀掉", () => {
     const started = Date.now();
     const receipt = await mutator.runCommand(plan, await runtime.readClock());
     expect(receipt.timedOut).toBe(true);
+    expect(receipt.cancelled).toBe(false);
     // 真的被掐了：等的是超时那点时间，不是三十秒。
     expect(Date.now() - started).toBeLessThan(10_000);
   }, 20_000);
@@ -70,7 +71,9 @@ describe("取消与进程树杀掉", () => {
     const receipt = await running;
     // 掐完就回来了，不是等六十秒。
     expect(Date.now() - started).toBeLessThan(10_000);
-    expect(receipt.exitCode).not.toBe(0);
+    expect(receipt.cancelled).toBe(true);
+    expect(receipt.timedOut).toBe(false);
+    expect(receipt.exitCode).toBeUndefined();
   }, 20_000);
 
   it("已经跑完的**掐不动，但那不是失败**", async () => {

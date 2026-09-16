@@ -8,6 +8,7 @@ import type { FrozenStart } from "./start-input.js";
  */
 export type AgentControlState =
   | "running"
+  | "pausing"
   | "paused"
   | "stopped"
   | "cancelled"
@@ -37,10 +38,29 @@ export interface AgentControl {
 
   /** 停止/取消。**终态是取消或停止，不是成功。** */
   stop(reason: "stopped" | "cancelled"): void;
-  /** 暂停。停在下一个安全模型边界，不是立刻掐断。 */
+  /**
+   * 请求暂停。立即进入 `pausing`，到下一个安全模型边界才进入 `paused`。
+   *
+   * **不终结 Run。** 已经派出的操作仍按原审批收尾；下一模型请求在真正
+   * 恢复前为零。重复请求保持当前暂停状态。
+   */
   pause(): void;
   /** 恢复。从那个边界继续，**不重放已有回执的副作用**。 */
   resume(): void;
+  /**
+   * 观察 `state` 与 `queuedSteers`。订阅时立即通知一次。
+   *
+   * 控制面仍是唯一状态主人，不把副本写给调用方去改。
+   */
+  subscribe(listener: () => void): () => void;
+  /**
+   * 真正暂停时等待。恢复后为 `true`，终态为 `false`。
+   *
+   * 若还在 `pausing`，先落到 `paused` 再等——模型边界之外不会假称已经停住。
+   */
+  waitAtBoundary(): Promise<boolean>;
+  /** 终态：该停，而不是边界上的暂停。 */
+  shouldStop(): boolean;
   /**
    * 转向。**在下一模型边界生效**，当轮已冻住的东西一律不动。
    *
@@ -94,11 +114,16 @@ const TERMINAL: readonly AgentControlState[] = [
   "reconcile-required",
 ];
 
-export function createAgentControl(frozen: FrozenStart): AgentControl {
+export function createAgentControl(
+  frozen: FrozenStart,
+  hooks?: { readonly onStop?: (reason: "stopped" | "cancelled") => void },
+): AgentControl {
   let state: AgentControlState = "running";
   const steers: string[] = [];
   let interrupt = false;
   let settledEffects = 0;
+  const listeners = new Set<() => void>();
+  const waiters: ((continued: boolean) => void)[] = [];
 
   const assertLive = (what: string): void => {
     if (TERMINAL.includes(state)) {
@@ -113,6 +138,19 @@ export function createAgentControl(frozen: FrozenStart): AgentControl {
         "RUN_NOT_RUNNING",
         `This agent run is ${state}; it cannot be ${what}.`,
       );
+    }
+  };
+
+  const notify = (): void => {
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
+
+  const wake = (continued: boolean): void => {
+    const pending = waiters.splice(0, waiters.length);
+    for (const waiter of pending) {
+      waiter(continued);
     }
   };
 
@@ -131,20 +169,65 @@ export function createAgentControl(frozen: FrozenStart): AgentControl {
         return;
       }
       state = reason;
+      wake(false);
+      notify();
+      // 停止/取消要立刻通知前台命令。暂停不走这里。
+      hooks?.onStop?.(reason);
     },
 
     pause(): void {
+      if (state === "pausing" || state === "paused") {
+        // 重复请求保持当前暂停状态，不报成功也不改写。
+        return;
+      }
       assertLive("paused");
-      state = "paused";
+      state = "pausing";
+      notify();
     },
 
     resume(): void {
-      if (state !== "paused") {
-        throw createPrologueError("AGENT_CONTROL_INVALID", `This agent run is ${state}, not paused.`);
+      if (state !== "pausing" && state !== "paused") {
+        throw createPrologueError(
+          "AGENT_CONTROL_INVALID",
+          `This agent run is ${state}, not pausing or paused.`,
+        );
       }
       // 恢复只是继续跑。已经落了回执的副作用一次都不重放——
       // 恢复不是重试。
       state = "running";
+      wake(true);
+      notify();
+    },
+
+    subscribe(listener): () => void {
+      listeners.add(listener);
+      listener();
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
+    waitAtBoundary(): Promise<boolean> {
+      if (TERMINAL.includes(state)) {
+        return Promise.resolve(false);
+      }
+      if (state === "running") {
+        return Promise.resolve(true);
+      }
+      const arrived = state === "pausing";
+      if (arrived) {
+        state = "paused";
+      }
+      return new Promise((resolve) => {
+        waiters.push(resolve);
+        if (arrived) {
+          notify();
+        }
+      });
+    },
+
+    shouldStop(): boolean {
+      return TERMINAL.includes(state);
     },
 
     steer(input): void {
@@ -158,10 +241,15 @@ export function createAgentControl(frozen: FrozenStart): AgentControl {
       if (input.interrupt === true) {
         interrupt = true;
       }
+      notify();
     },
 
     takeSteer(): string | undefined {
-      return steers.shift();
+      const next = steers.shift();
+      if (next !== undefined) {
+        notify();
+      }
+      return next;
     },
 
     get queuedSteers() {
@@ -183,6 +271,8 @@ export function createAgentControl(frozen: FrozenStart): AgentControl {
         return;
       }
       state = next;
+      wake(false);
+      notify();
     },
 
     get canRetry() {
@@ -190,7 +280,7 @@ export function createAgentControl(frozen: FrozenStart): AgentControl {
     },
 
     shouldHaltAtBoundary(): boolean {
-      return state === "paused" || TERMINAL.includes(state);
+      return state === "pausing" || state === "paused" || TERMINAL.includes(state);
     },
 
     noteSettledEffect(): void {
@@ -200,6 +290,8 @@ export function createAgentControl(frozen: FrozenStart): AgentControl {
     markReconcileRequired(): void {
       // 对账优先于其他终态：不知道有没有发生，比「已取消」更要紧。
       state = "reconcile-required";
+      wake(false);
+      notify();
     },
 
     assertRetryable(): void {

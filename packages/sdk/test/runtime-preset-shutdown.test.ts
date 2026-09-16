@@ -113,7 +113,29 @@ describe("创建与关闭", () => {
     await createRuntime({ app: APP, host, network: { model: true } });
     // 握手本身不计数；出网准备、写密钥、授权根都计数。
     // 创建只该握手加设放行，不该碰这些。
+    //
+    // **读钟不算**：建 Runtime 要把落盘的副作用账读回来，而判哪一笔待批
+    // 过期得知道现在几点。那一下不是「碰了不该碰的东西」。
     expect(host.commandCount()).toBe(0);
+  });
+
+  it("**那个计数器真的数得到东西**——不然上面那条是句空话", async () => {
+    /*
+     * 上面那条断言的是「计数为零」。计数器要是根本不增，它**永远**为零
+     * ——一条不可能红的断言等于没有。
+     *
+     * 这一条是它的另一半：真发一条会动东西的命令，数字得动。变异测试
+     * 把「写密钥不再计数」改进去时，上面那条纹丝不动，就是这么发现的。
+     */
+    const host = createMemoryHost();
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
+    expect(host.commandCount()).toBe(0);
+    await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    expect(host.commandCount()).toBeGreaterThan(0);
+    await runtime.shutdown();
   });
 
   it("关闭时已经派出的 Run 进入对账，不假装没发生", async () => {

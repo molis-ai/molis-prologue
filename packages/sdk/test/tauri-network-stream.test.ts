@@ -1,0 +1,389 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTauriHost } from "../src/tauri.js";
+import type { ModelNetworkResponseInfo, PrologueError } from "../src/index.js";
+
+type ExecuteOutcome = "completed" | "cancelled";
+
+const invoke = vi.fn();
+
+class FakeChannel {
+  onmessage: ((message: unknown) => void) | null = null;
+  emit(message: unknown): void {
+    this.onmessage?.(message);
+  }
+}
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args),
+  Channel: FakeChannel,
+}));
+
+const PLUGIN = "plugin:prologue-host-tauri";
+const BODY = "alpha-head|mayEdit(session, now|omega-tail";
+
+function defer<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error?: unknown) => void;
+} {
+  let resolve!: (value: T) => void;
+  let reject!: (error?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
+  try {
+    await run();
+  } catch (error) {
+    return error as PrologueError;
+  }
+  throw new Error("expected a failure");
+}
+
+function leakText(error: PrologueError): string {
+  return `${error.message}\n${error.safeMessage}\n${JSON.stringify(error)}`;
+}
+
+describe("Tauri 网络流：单通道双门完成", () => {
+  let gate: ReturnType<typeof defer<unknown>>;
+  let channel: FakeChannel | undefined;
+
+  beforeEach(() => {
+    invoke.mockReset();
+    gate = defer<unknown>();
+    channel = undefined;
+    invoke.mockImplementation((_cmd: string, args?: Record<string, unknown>) => {
+      channel = args?.onFrame as FakeChannel;
+      return gate.promise;
+    });
+    (globalThis as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__ = {
+      invoke,
+    };
+  });
+
+  afterEach(() => {
+    delete (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  });
+
+  async function start(input?: {
+    readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
+    readonly onFrame?: (chunk: string) => void;
+    readonly wantBytes?: boolean;
+  }): Promise<{
+    frames: string[];
+    bytes: Uint8Array[];
+    responses: ModelNetworkResponseInfo[];
+    resolved: { value: ExecuteOutcome | "pending" | "threw" };
+    running: Promise<ExecuteOutcome>;
+  }> {
+    const frames: string[] = [];
+    const bytes: Uint8Array[] = [];
+    const responses: ModelNetworkResponseInfo[] = [];
+    const resolved: { value: ExecuteOutcome | "pending" | "threw" } = { value: "pending" };
+    const host = createTauriHost();
+    const running = host
+      .executeModelNetwork({
+        handle: { id: "call-1" },
+        onFrame: (chunk) => {
+          frames.push(chunk);
+          input?.onFrame?.(chunk);
+        },
+        ...(input?.onResponse === undefined
+          ? {}
+          : {
+              onResponse: (info: ModelNetworkResponseInfo) => {
+                responses.push(info);
+                input.onResponse?.(info);
+              },
+            }),
+        ...(input?.wantBytes === true
+          ? {
+              onBytes: (chunk: Uint8Array) => {
+                bytes.push(chunk);
+              },
+            }
+          : {}),
+      })
+      .then(
+        (outcome) => {
+          resolved.value = outcome;
+          return outcome;
+        },
+        (error: unknown) => {
+          resolved.value = "threw";
+          throw error;
+        },
+      );
+    await vi.waitFor(() => {
+      expect(invoke).toHaveBeenCalled();
+      expect(channel).toBeDefined();
+    });
+    return { frames, bytes, responses, resolved, running };
+  }
+
+  function emit(message: unknown): void {
+    expect(channel).toBeDefined();
+    channel?.emit(message);
+  }
+
+  it("invoke 先完成时仍等排队的正文和 finished，交完才返回，之后不再回调", async () => {
+    const { frames, resolved, running } = await start();
+    expect(invoke).toHaveBeenCalledWith(`${PLUGIN}|model_network_execute`, {
+      handle: { id: "call-1" },
+      onFrame: channel,
+      // 这一次没要字节。**传 `false` 而不是不传**：不传的话，一个把
+      // 「没说」当成「要字节」的原生实现照样能过。
+      binary: false,
+      withResponse: false,
+    });
+
+    gate.resolve("completed");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resolved.value).toBe("pending");
+    expect(frames).toEqual([]);
+
+    emit({ type: "chunk", text: "alpha-head|" });
+    emit({ type: "chunk", text: "mayEdit(session, now|" });
+    emit({ type: "chunk", text: "omega-tail" });
+    expect(resolved.value).toBe("pending");
+    expect(frames.join("")).toBe(BODY);
+    emit({ type: "finished", outcome: "completed" });
+
+    await expect(running).resolves.toBe("completed");
+    expect(frames.join("")).toBe(BODY);
+    emit({ type: "chunk", text: "LATE" });
+    emit({ type: "finished", outcome: "cancelled" });
+    expect(frames.join("")).toBe(BODY);
+  });
+
+  it("finished 先到时不能提前报成功，等 invoke 一致后才返回", async () => {
+    const { frames, resolved, running } = await start();
+    emit({ type: "chunk", text: BODY });
+    emit({ type: "finished", outcome: "completed" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resolved.value).toBe("pending");
+    expect(frames).toEqual([BODY]);
+
+    gate.resolve("completed");
+    await expect(running).resolves.toBe("completed");
+    expect(frames).toEqual([BODY]);
+    emit({ type: "chunk", text: "LATE" });
+    expect(frames).toEqual([BODY]);
+  });
+
+  it("请求 onResponse 时元数据至多一次且先于正文；命令带 withResponse", async () => {
+    const order: string[] = [];
+    const { frames, responses, running } = await start({
+      onResponse: (info) => {
+        order.push(`response:${info.status}`);
+      },
+      onFrame: (chunk) => {
+        order.push(`chunk:${chunk}`);
+      },
+    });
+    expect(invoke).toHaveBeenCalledWith(`${PLUGIN}|model_network_execute`, {
+      handle: { id: "call-1" },
+      onFrame: channel,
+      // 这一次没要字节。**传 `false` 而不是不传**：不传的话，一个把
+      // 「没说」当成「要字节」的原生实现照样能过。
+      binary: false,
+      withResponse: true,
+    });
+
+    emit({
+      type: "response",
+      info: { status: 200, contentType: "text/plain", mcpSessionId: "sess-1" },
+    });
+    emit({ type: "chunk", text: "one" });
+    emit({ type: "chunk", text: "two" });
+    emit({ type: "finished", outcome: "completed" });
+    expect(order).toEqual(["response:200", "chunk:one", "chunk:two"]);
+    gate.resolve("completed");
+    await expect(running).resolves.toBe("completed");
+    expect(frames).toEqual(["one", "two"]);
+    expect(responses).toEqual([{ status: 200, contentType: "text/plain", mcpSessionId: "sess-1" }]);
+    emit({ type: "response", info: { status: 500 } });
+    expect(responses).toHaveLength(1);
+  });
+
+  it("预取消：没有正文，两边都是 cancelled", async () => {
+    const { frames, resolved, running } = await start();
+    emit({ type: "finished", outcome: "cancelled" });
+    await Promise.resolve();
+    expect(resolved.value).toBe("pending");
+    gate.resolve("cancelled");
+    await expect(running).resolves.toBe("cancelled");
+    expect(frames).toEqual([]);
+  });
+
+  it("invoke 拒绝时不等待 marker，立刻稳定失败", async () => {
+    const { frames, running } = await start();
+    gate.reject({
+      code: "MODEL_HTTP_ERROR",
+      message: "The model provider rejected the request (404).",
+    });
+    const error = await failure(() => running);
+    expect(error.code).toBe("MODEL_HTTP_ERROR");
+    expect(frames).toEqual([]);
+    emit({ type: "chunk", text: "LATE" });
+    expect(frames).toEqual([]);
+  });
+
+  it("非法传输消息立刻失败，不泄漏原文，之后不再回调", async () => {
+    const { frames, running } = await start();
+    emit({ type: "nope", payload: "SECRET_TOKEN_SHOULD_NOT_LEAK" });
+    const error = await failure(() => running);
+    expect(error.code).toBe("HOST_RESPONSE_INVALID");
+    expect(leakText(error)).not.toContain("SECRET_TOKEN_SHOULD_NOT_LEAK");
+    emit({ type: "chunk", text: "SECRET_TOKEN_SHOULD_NOT_LEAK" });
+    expect(frames).toEqual([]);
+  });
+
+  it("回调抛错不会变成未处理异常，也不会一直挂起", async () => {
+    const { running } = await start({
+      onFrame: () => {
+        throw new Error("callback exploded");
+      },
+    });
+    emit({ type: "chunk", text: "x" });
+    const error = await failure(() => running);
+    expect(error.code).toBe("HOST_RESPONSE_INVALID");
+    expect(error.safeMessage).toContain("callback exploded");
+  });
+
+  it("invoke 与 marker 不一致是稳定失败", async () => {
+    const { running } = await start();
+    emit({ type: "finished", outcome: "cancelled" });
+    gate.resolve("completed");
+    const error = await failure(() => running);
+    expect(error.code).toBe("HOST_RESPONSE_INVALID");
+  });
+
+  it("请求了 onResponse 却先到 chunk，传输失败且不投递正文", async () => {
+    const { frames, running } = await start({
+      onResponse: () => undefined,
+    });
+    emit({ type: "chunk", text: "too-early" });
+    const error = await failure(() => running);
+    expect(error.code).toBe("HOST_RESPONSE_INVALID");
+    expect(frames).toEqual([]);
+  });
+});
+
+/**
+ * 按字节收正文。
+ *
+ * 这条路是给语音合成、下一张图这类回二进制的调用用的：那条 IPC 是 JSON
+ * 的，所以字节 base64 编着过来。**要的和给的对不上就当场失败**——悄悄
+ * 解一遍或者编一遍都能跑下去，然后在播放那一步坏掉。
+ */
+describe("Tauri 网络流：按字节收正文", () => {
+  let gate: ReturnType<typeof defer<unknown>>;
+  let channel: FakeChannel | undefined;
+  let lastArgs: Record<string, unknown> | undefined;
+
+  beforeEach(() => {
+    invoke.mockReset();
+    gate = defer<unknown>();
+    channel = undefined;
+    lastArgs = undefined;
+    invoke.mockImplementation((_cmd: string, args?: Record<string, unknown>) => {
+      channel = args?.onFrame as FakeChannel;
+      lastArgs = args;
+      return gate.promise;
+    });
+    (globalThis as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__ = {
+      invoke,
+    };
+  });
+
+  afterEach(() => {
+    delete (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  });
+
+  async function startBytes(): Promise<{
+    bytes: Uint8Array[];
+    running: Promise<ExecuteOutcome>;
+  }> {
+    const bytes: Uint8Array[] = [];
+    const host = createTauriHost();
+    const running = host.executeModelNetwork({
+      handle: { id: "call-1" },
+      onFrame: () => {
+        throw new Error("text frames must not arrive on a byte request");
+      },
+      onBytes: (chunk) => {
+        bytes.push(chunk);
+      },
+    });
+    await vi.waitFor(() => {
+      expect(channel).toBeDefined();
+    });
+    return { bytes, running };
+  }
+
+  it("**命令上带 `binary: true`**", async () => {
+    // 不带的话原生那侧照旧解成文本，而这一侧要的是字节——两边对不上
+    // 的那一次是静默的。
+    const { running } = await startBytes();
+    expect(lastArgs?.["binary"]).toBe(true);
+    channel?.emit({ type: "finished", outcome: "completed" });
+    gate.resolve("completed");
+    await running;
+  });
+
+  it("**每个字节一个不差**，包括 UTF-8 解不出来的那些", async () => {
+    const { bytes, running } = await startBytes();
+    const every = Uint8Array.from({ length: 256 }, (_, at) => at);
+    channel?.emit({ type: "bytes", base64: Buffer.from(every).toString("base64") });
+    channel?.emit({ type: "finished", outcome: "completed" });
+    gate.resolve("completed");
+    await running;
+    expect([...(bytes[0] ?? new Uint8Array())]).toEqual([...every]);
+  });
+
+  it("多块按序拼得起来", async () => {
+    const { bytes, running } = await startBytes();
+    channel?.emit({ type: "bytes", base64: Buffer.from([1, 2]).toString("base64") });
+    channel?.emit({ type: "bytes", base64: Buffer.from([3, 4]).toString("base64") });
+    channel?.emit({ type: "finished", outcome: "completed" });
+    gate.resolve("completed");
+    await running;
+    expect(bytes.map((one) => [...one])).toEqual([[1, 2], [3, 4]]);
+  });
+
+  it("**要字节却收到文本帧：当场失败**", async () => {
+    // 悄悄把它编回字节也能跑下去，然后在播放那一步坏掉——而那时离这儿
+    // 已经很远了。
+    const { running } = await startBytes();
+    channel?.emit({ type: "chunk", text: "not audio" });
+    gate.resolve("completed");
+    const error = await failure(() => running);
+    expect(error.code).toBe("HOST_RESPONSE_INVALID");
+    // 说的是**这一次要的是字节**，不是一句笼统的「这一帧不对」——后者
+    // 听起来像原生那侧发坏了，而实际上是两边说的不是一回事。
+    expect(error.message).toContain("asked for bytes");
+  });
+
+  it("**没要字节却收到字节帧：当场失败**", async () => {
+    const host = createTauriHost();
+    const running = host.executeModelNetwork({
+      handle: { id: "call-1" },
+      onFrame: () => undefined,
+    });
+    await vi.waitFor(() => {
+      expect(channel).toBeDefined();
+    });
+    channel?.emit({ type: "bytes", base64: "AQI=" });
+    gate.resolve("completed");
+    const error = await failure(() => running);
+    expect(error.code).toBe("HOST_RESPONSE_INVALID");
+    expect(error.message).toContain("asked for text");
+  });
+});

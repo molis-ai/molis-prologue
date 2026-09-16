@@ -1,0 +1,176 @@
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import type { ModelEvent } from "../../model/core/index.js";
+import { isTerminalEventType, type TerminalRunState } from "./run.js";
+
+/**
+ * 一轮已提交对话里，人说的那几句。
+ *
+ * **只收人说的。** 系统提示、召回的记忆如果当时被记成了 `prompt` 且
+ * `role` 不是 `user`，不会出现在这里。
+ */
+export interface ConversationUserMessage {
+  readonly text: string;
+  readonly atMs: number;
+}
+
+/**
+ * 一轮已提交事件账上的一条公开事实。
+ *
+ * 按事件顺序排列：用户原文、相邻助手正文、工具调用、工具结果。
+ * 系统提示、隐藏推理、未知 Provider 帧不在这里。
+ */
+export type ConversationFact =
+  | { readonly kind: "user"; readonly text: string; readonly atMs: number }
+  | { readonly kind: "assistant"; readonly text: string }
+  | {
+      readonly kind: "tool-call";
+      readonly name: string;
+      readonly callId: string;
+      readonly input: Readonly<Record<string, unknown>>;
+    }
+  | {
+      readonly kind: "tool-result";
+      readonly name: string;
+      readonly callId: string;
+      readonly text: string;
+      readonly resourceRef?: ExactRef<"resource">;
+    };
+
+/**
+ * 一次已终态 Run 投影出来的双方文本。
+ *
+ * 终态写在 `state` 上：**取消和失败不是完整答案**，部分模型输出仍可读。
+ * `user` / `assistant` 是给既有消费者的聚合字段；入模走 `entries`。
+ */
+export interface ConversationTurn {
+  readonly runRef: ExactRef<"run">;
+  readonly state: TerminalRunState;
+  readonly user: readonly ConversationUserMessage[];
+  /** 这一轮模型吐出的正文。没有就是没有，不编一句。 */
+  readonly assistant: string | undefined;
+  /** 按事件顺序的语义条目。工具前后的正文和中途用户话不会被重排。 */
+  readonly entries: readonly ConversationFact[];
+  /** 仅失败终态：已有的安全机器码。没有失败事件就没有这一项。 */
+  readonly errorCode?: string;
+}
+
+/** 一条会话上已提交的对话投影。**不是第二本聊天账。** */
+export interface SessionConversation {
+  readonly sessionRef: ExactRef<"session">;
+  readonly turns: readonly ConversationTurn[];
+}
+
+function terminalOf(events: readonly ModelEvent[]): TerminalRunState {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event === undefined) {
+      continue;
+    }
+    if (isTerminalEventType(event.type)) {
+      return event.type;
+    }
+  }
+  throw createPrologueError(
+    "SESSION_HISTORY_UNAVAILABLE",
+    "A listed run has no terminal event; history cannot be invented.",
+  );
+}
+
+function failedCodeOf(events: readonly ModelEvent[]): string | undefined {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event?.type === "failed") {
+      return event.error.code;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 从一本已提交事件账投影一轮对话。
+ *
+ * 聚合字段仍只收用户 `prompt` 和模型 `text-delta`。有序 `entries`
+ * 另外保留工具调用与结果；系统提示、隐藏推理、未知帧不进投影。
+ */
+export function projectConversationTurn(
+  runRef: ExactRef<"run">,
+  events: readonly ModelEvent[],
+): ConversationTurn {
+  const user: ConversationUserMessage[] = [];
+  const entries: ConversationFact[] = [];
+  let assistant = "";
+  let pendingAssistant = "";
+
+  const flushAssistant = (): void => {
+    if (pendingAssistant.length < 1) {
+      return;
+    }
+    entries.push(Object.freeze({ kind: "assistant", text: pendingAssistant }));
+    pendingAssistant = "";
+  };
+
+  for (const event of events) {
+    if (event.type === "prompt" && event.role === "user") {
+      flushAssistant();
+      const message = Object.freeze({ text: event.text, atMs: event.atMs });
+      user.push(message);
+      entries.push(Object.freeze({ kind: "user", text: event.text, atMs: event.atMs }));
+      continue;
+    }
+    if (event.type === "text-delta") {
+      pendingAssistant += event.text;
+      assistant += event.text;
+      continue;
+    }
+    if (event.type === "tool-call") {
+      flushAssistant();
+      entries.push(
+        Object.freeze({
+          kind: "tool-call",
+          name: event.call.name,
+          callId: event.call.id,
+          input: event.call.input,
+        }),
+      );
+      continue;
+    }
+    if (event.type === "tool-result") {
+      flushAssistant();
+      entries.push(
+        Object.freeze({
+          kind: "tool-result",
+          name: event.name,
+          callId: event.callId,
+          text: event.text,
+          ...(event.resourceRef === undefined ? {} : { resourceRef: event.resourceRef }),
+        }),
+      );
+    }
+  }
+  flushAssistant();
+
+  const state = terminalOf(events);
+  const errorCode = state === "failed" ? failedCodeOf(events) : undefined;
+  return Object.freeze({
+    runRef,
+    state,
+    user: Object.freeze(user),
+    assistant: assistant.length > 0 ? assistant : undefined,
+    entries: Object.freeze(entries),
+    ...(errorCode === undefined ? {} : { errorCode }),
+  });
+}
+
+export function projectConversation(
+  sessionRef: ExactRef<"session">,
+  runs: readonly { readonly runRef: ExactRef<"run">; readonly events: readonly ModelEvent[] }[],
+): SessionConversation {
+  return Object.freeze({
+    sessionRef,
+    turns: Object.freeze(runs.map((run) => projectConversationTurn(run.runRef, run.events))),
+  });
+}
+
+export function conversationRunRef(runId: string): ExactRef<"run"> {
+  return mintRef("run", runId);
+}

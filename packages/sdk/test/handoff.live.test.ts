@@ -123,6 +123,22 @@ describe("模型点名接管，同一条会话换角色", () => {
     expect(sent[1]).toContain('"read"');
   }, 40_000);
 
+  it("**接管之后模型的自我认知也换成新角色**", async () => {
+    /*
+     * 只换名单不换人格是**比两样都不生效更坏**的状态：模型手上是新
+     * 角色的工具、自我认知还是旧角色的，于是它会接着按旧角色的假设
+     * 去做新名单里根本没有的事。而第 4 条写的是「旧角色的配置不再
+     * 生效」——人格也是配置。
+     */
+    const { sent } = await run({ args: { character: "reviewer@1" } });
+    // 第一轮：通用角色说自己是谁。
+    expect(sent[0]).toContain("You are General. does what it is asked");
+    expect(sent[0]).not.toContain("You are Reviewer.");
+    // 第二轮：换成审查角色，**旧那句没了**。
+    expect(sent[1]).toContain("You are Reviewer. reads and comments");
+    expect(sent[1]).not.toContain("You are General.");
+  }, 40_000);
+
   it("**事件上看得出谁交给谁**", async () => {
     const { seen } = await run({ args: { character: "reviewer@1", why: "这段该审查看" } });
     const handed = seen.find((one) => one.type === "handed-off") as
@@ -169,6 +185,14 @@ describe("接不了的时候原角色继续", () => {
     expect(seen.some((one) => one.type === "completed")).toBe(true);
     // 而且第二轮的名单还是**原角色**那份：`write` 还在。
     expect(sent[1]).toContain('"write"');
+  }, 40_000);
+
+  it("**接不了的时候人格也不换**", async () => {
+    // 拒绝接管是「什么都没发生」，不是「换了一半」：名单没换，说自己
+    // 是谁的那句话也不能换。
+    const { sent } = await run({ args: { character: "nobody@1" } });
+    expect(sent[1]).toContain("You are General.");
+    expect(sent[1]).not.toContain("You are Reviewer.");
   }, 40_000);
 
   it("**没写版本号 → 拒绝**", async () => {

@@ -207,7 +207,7 @@ describe("分叉", () => {
     await runOnce(runtime, parent, "first");
 
     // 父线上挂一笔还没批的副作用。
-    const pending = runtime.effects.prepare(
+    const pending = await runtime.effects.prepare(
       {
         kind: "mutate-local",
         subject: { what: "path" as const, segments: ["src", "a.ts"] },
@@ -308,44 +308,149 @@ describe("导出与导入", () => {
   });
 });
 
+/**
+ * 开始记录已经落盘之后，在**终态提交**这一下把真实 Node 存储变成只读。
+ *
+ * 故障点是 Host `commit` 收到带终态的 Run 记录，不是 startRun 之前整树
+ * chmod，也不是靠 sleep 猜提交时机。
+ */
+function isTerminalRunCommit(input: {
+  readonly kind: string;
+  readonly metadata: Readonly<Record<string, unknown>>;
+}): boolean {
+  const state = input.metadata.state;
+  return (
+    String(input.kind).endsWith("~runs") &&
+    (state === "completed" || state === "failed" || state === "cancelled" || state === "tripped")
+  );
+}
+
+function makeStoreReadOnly(storageRoot: string): void {
+  chmodSync(storageRoot, 0o500);
+  const records = join(storageRoot, "records");
+  chmodSync(records, 0o500);
+  for (const name of readdirSync(records)) {
+    const full = join(records, name);
+    if (statSync(full).isDirectory()) {
+      chmodSync(full, 0o500);
+    }
+  }
+}
+
+function nodeHostWithTerminalLedgerFault(storageRoot: string) {
+  const actual = createNodeHost({ storageRoot });
+  let locked = false;
+  const lockIfTerminal = (input: {
+    readonly kind: string;
+    readonly metadata: Readonly<Record<string, unknown>>;
+  }) => {
+    if (locked || !isTerminalRunCommit(input)) {
+      return;
+    }
+    makeStoreReadOnly(storageRoot);
+    locked = true;
+  };
+  return {
+    ...actual,
+    storage: new Proxy(actual.storage, {
+      get(target, key) {
+        if (key === "commit") {
+          return async (input: Parameters<typeof target.commit>[0]) => {
+            lockIfTerminal(input);
+            return target.commit(input);
+          };
+        }
+        if (key === "commitBatch") {
+          return async (inputs: Parameters<typeof target.commitBatch>[0]) => {
+            for (const one of inputs) {
+              lockIfTerminal(one);
+            }
+            return target.commitBatch(inputs);
+          };
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }),
+  };
+}
+
+function restoreStoreMode(storageRoot: string): void {
+  try {
+    chmodSync(storageRoot, 0o700);
+  } catch {
+    // Best-effort so the tree can be deleted.
+  }
+  const records = join(storageRoot, "records");
+  try {
+    chmodSync(records, 0o700);
+  } catch {
+    // records/ may not exist if start never persisted.
+  }
+  try {
+    for (const name of readdirSync(records)) {
+      const full = join(records, name);
+      if (statSync(full).isDirectory()) {
+        chmodSync(full, 0o700);
+      }
+    }
+  } catch {
+    // Best-effort restore of kind directories.
+  }
+}
+
+async function startOnce(runtime: Runtime, session: Session, text: string) {
+  const credential = await runtime.credentials.write({
+    label: "k",
+    secret: { plaintext: new TextEncoder().encode("sk-live-abcdefgh12345678") },
+  });
+  return session.startRun({
+    protocol: "openai-compatible",
+    endpoint: "https://example.com/v1",
+    model: "m",
+    credentialRef: credential.ref,
+    messages: [{ role: "user", text }],
+  });
+}
+
 describe("事件账落不下去要看得见", () => {
-  it("落盘失败时报出来，而不是悄悄变成「回放不了」", async () => {
+  it("落盘失败时报出来，而不是悄悄变成「回放不了」", { timeout: 20_000 }, async () => {
     const store = mkdtempSync(join(tmpdir(), "prologue-badledger-"));
     const seen: { kind: string; code: string | undefined }[] = [];
     const runtime = await createRuntime({
       app: APP,
-      host: createNodeHost({ storageRoot: store }),
+      host: nodeHostWithTerminalLedgerFault(store),
       network: { model: true },
       audit: { record: (entry) => seen.push({ kind: entry.kind, code: entry.code }) },
     });
     const session = await runtime.sessions.create();
-
-    // Session 建好之后把存储根**和已经建出来的 records/ 一起**变成只读。
-    // 只 chmod 根目录不够——`records/` 已经存在且仍可写，新建 `runs/`
-    // 子目录照样成功。
-    chmodSync(join(store, "records"), 0o500);
-    chmodSync(store, 0o500);
     try {
-      await runOnce(runtime, session, "hello");
+      const run = await startOnce(runtime, session, "hello");
+      await expect
+        .poll(() => runtime.ledgerFailures.length, { timeout: 15_000 })
+        .toBeGreaterThan(0);
       // **Run 本身照常走完**——落账失败不该把一次成功的调用改写成失败。
+      expect(["completed", "failed", "cancelled", "tripped"]).toContain(run.state);
       const failures = runtime.ledgerFailures;
       expect(failures.length).toBeGreaterThan(0);
       expect(failures[0]?.kind).toBe("ledger-write-failed");
       // App 挂的 sink 也收到了同一件事。
       expect(seen.some((entry) => entry.kind === "ledger-write-failed")).toBe(true);
+      await expect(session.replay(run.ref)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+      const open = await runtime.listOpenWork();
+      expect(open.items.some((item) => item.kind === "run" && item.id === run.ref.id)).toBe(true);
     } finally {
-      chmodSync(store, 0o700);
-      chmodSync(join(store, "records"), 0o700);
+      restoreStoreMode(store);
       await runtime.shutdown();
       rmSync(store, { recursive: true, force: true });
     }
   });
 
-  it("审计落点自己抛异常，不改变业务结果", async () => {
+  it("审计落点自己抛异常，不改变业务结果", { timeout: 20_000 }, async () => {
     const store = mkdtempSync(join(tmpdir(), "prologue-badsink-"));
     const runtime = await createRuntime({
       app: APP,
-      host: createNodeHost({ storageRoot: store }),
+      host: nodeHostWithTerminalLedgerFault(store),
       network: { model: true },
       audit: {
         record: () => {
@@ -354,16 +459,20 @@ describe("事件账落不下去要看得见", () => {
       },
     });
     const session = await runtime.sessions.create();
-    chmodSync(join(store, "records"), 0o500);
-    chmodSync(store, 0o500);
     try {
       // 落账失败 + sink 也坏了。**Run 仍然走完，而且那件事仍然记在
       // ledgerFailures 上**——落点坏了不等于事情没发生。
-      await runOnce(runtime, session, "hello");
+      const run = await startOnce(runtime, session, "hello");
+      await expect
+        .poll(() => runtime.ledgerFailures.length, { timeout: 15_000 })
+        .toBeGreaterThan(0);
+      expect(["completed", "failed", "cancelled", "tripped"]).toContain(run.state);
       expect(runtime.ledgerFailures.length).toBeGreaterThan(0);
+      await expect(session.replay(run.ref)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+      const open = await runtime.listOpenWork();
+      expect(open.items.some((item) => item.kind === "run" && item.id === run.ref.id)).toBe(true);
     } finally {
-      chmodSync(store, 0o700);
-      chmodSync(join(store, "records"), 0o700);
+      restoreStoreMode(store);
       await runtime.shutdown();
       rmSync(store, { recursive: true, force: true });
     }

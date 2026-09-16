@@ -60,15 +60,15 @@ async function connected(answer: "accept" | "decline" | "none"): Promise<{
           onElicit: async (request: ElicitRequest): Promise<ElicitReply> => {
             asked.push(request);
             // **进的是同一个等人账本**，不是这一层自己弹一个问题。
-            const pending = runtime.effects.pendings.open(
+            const pending = await runtime.effects.pendings.open(
               elicitToPending(request, 60_000),
               await runtime.readClock(),
             );
             if (answer === "decline") {
-              runtime.effects.pendings.cancel(pending.ref);
+              await runtime.effects.pendings.cancel(pending.ref);
               return { action: "decline" };
             }
-            const outcome = runtime.effects.pendings.answer(
+            const outcome = await runtime.effects.pendings.answer(
               pending.ref,
               { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] },
               await runtime.readClock(),
@@ -198,11 +198,11 @@ describe("对方发起的征求真的走得通", () => {
     const { runtime, rootRef } = await connectedRuntime(async (request) => {
       asked.push(request);
       // **进的是同一个等人账本**，和上面那几条同一套实体、同一套终态。
-      const pending = runtime.effects.pendings.open(
+      const pending = await runtime.effects.pendings.open(
         elicitToPending(request, 60_000),
         await runtime.readClock(),
       );
-      const outcome = runtime.effects.pendings.answer(
+      const outcome = await runtime.effects.pendings.answer(
         pending.ref,
         { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] },
         await runtime.readClock(),

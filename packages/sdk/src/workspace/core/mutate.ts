@@ -1,5 +1,10 @@
 import { createPathQueue, unifiedDiff, type ObservationLog, type UnifiedDiff } from "./patch.js";
 import {
+  attachCheckpointMutations,
+  type RewindReview,
+  type WorkspaceRewindReceipt,
+} from "./checkpoint.js";
+import {
   createPrologueError,
   fingerprintText,
   type ClockReading,
@@ -15,7 +20,14 @@ import type {
   RewindPreview,
 } from "../../host/core/index.js";
 
-import { pathSegments, type EffectChain } from "../../effect-policy/core/index.js";
+import {
+  pathSegments,
+  type Effect,
+  type EffectChain,
+  type EffectGate,
+  type EffectOrigin,
+  type EffectProposal,
+} from "../../effect-policy/core/index.js";
 /**
  * 工作区从这一次的模式里**只要三样**。
  *
@@ -37,6 +49,8 @@ import { isReadOnlyMetadata, type AuthorizedRoot } from "./root.js";
  */
 export interface PatchPlan {
   readonly path: string;
+  /** 准备时目标是否存在。从实际读取结果取得，不是从空串推断。 */
+  readonly baseExists: boolean;
   readonly baseText: string;
   readonly nextText: string;
   /**
@@ -48,6 +62,23 @@ export interface PatchPlan {
   readonly preview: UnifiedDiff;
   /** 输入指纹：同一键同一内容只准备一次。 */
   readonly fingerprint: string;
+}
+
+/**
+ * 一次待审补丁的不可变载荷。经资源引用公开读取，不进 Effect 本身。
+ *
+ * JSON：`kind: "workspace-patch"`、`version: 1`、rootRef、path、
+ * baseExists、baseText、nextText、preview。
+ */
+export interface PatchReview {
+  readonly kind: "workspace-patch";
+  readonly version: 1;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly path: string;
+  readonly baseExists: boolean;
+  readonly baseText: string;
+  readonly nextText: string;
+  readonly preview: UnifiedDiff;
 }
 
 export interface CommandPlan {
@@ -64,11 +95,56 @@ export interface CommandPlan {
    */
   readonly escalate?: boolean;
   /**
+   * 执行侧给出的调用身份。**同 Run 里每一次明确的新调用各有一份。**
+   *
+   * 不给则保留同计划幂等，并至少绑定授权根和真实 Run。不进取消凭据，
+   * 也不用模型给的 tool call id。
+   */
+  readonly operationKey?: string;
+  /**
    * 取消这一笔用的凭据。**准备时就定下来**——取消要在命令还没返回的
    * 时候发得出去，而那时回执还没有。
+   *
+   * **不进指纹**：它是取消句柄，不是「批准的是哪次操作」。
    */
   readonly commandId: string;
   readonly fingerprint: string;
+}
+
+/**
+ * 一次待审命令的不可变载荷。经资源引用公开读取，不进 Effect 本身。
+ *
+ * JSON：`kind: "workspace-command"`、`version: 1`、rootRef、executable、
+ * 分项 argv、根内 cwd、envAllowlist 名称、timeoutMs、escalate，以及可
+ * 关联实际操作的身份。环境值、绝对根和凭据不进入预览。
+ */
+export interface CommandReview {
+  readonly kind: "workspace-command";
+  readonly version: 1;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly executable: string;
+  readonly argv: readonly string[];
+  readonly cwd: string;
+  readonly envAllowlist: readonly string[];
+  readonly timeoutMs: number;
+  readonly escalate: boolean;
+  readonly operationKey?: string;
+}
+
+/** 工作区跑完一条命令后的公开回执：Host 事实加上 commandId 与 Effect 关联。 */
+export type { RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";
+
+export interface WorkspaceCommandReceipt extends CommandReceipt {
+  readonly commandId: string;
+  readonly effectRef: ExactRef<"effect">;
+  /**
+   * 执行层确认的停止原因。**只有结果确认被停止时才有。**
+   *
+   * Host 的 `timedOut` / `cancelled` 仍是原始物理事实；这一栏回答
+   * 「是谁下的停止令」——工具期限是 `timed-out`，人工取消是
+   * `cancelled`。正常完成、非零退出、Host 自己超时都不写。
+   */
+  readonly stopReason?: "cancelled" | "timed-out";
 }
 
 function fingerprintOf(value: unknown): string {
@@ -81,8 +157,12 @@ export interface WorkspaceMutator {
   /**
    * 应用。走副作用链：过门 → Host 复核基础内容 → 派出栅栏 → 最多一次。
    * **拒绝零写入；基础内容变了就冲突，不覆盖。**
+   *
+   * `gate` 是经手那一层递下来的（Tool 那道经纪人就是）：它那层的加严、
+   * 谁在要、以及该问人时怎么停下来等。**这一笔仍然只有这里准备一次**
+   * ——过门的是这条路径，不是「叫 write 的工具」。
    */
-  applyPatch(plan: PatchPlan, now: ClockReading): Promise<PatchReceipt>;
+  applyPatch(plan: PatchPlan, now: ClockReading, gate?: EffectGate): Promise<PatchReceipt>;
   /** 准备一条命令。`executable + argv`，不接受 shell 字符串。 */
   prepareCommand(input: {
     readonly executable: string;
@@ -97,16 +177,31 @@ export interface WorkspaceMutator {
      * `PolicyTarget.escalation`。
      */
     readonly escalate?: boolean;
+    /**
+     * 执行侧的调用身份。系统执行器按当前 Run 内调用次序给出。
+     * 直接 App 不提供时保留同计划幂等，并至少绑定 root/Run。
+     */
+    readonly operationKey?: string;
   }): CommandPlan;
   /** 跑。同样走副作用链。**退出码不是产品结论。** */
-  runCommand(plan: CommandPlan, now: ClockReading): Promise<CommandReceipt>;
+  runCommand(plan: CommandPlan, now: ClockReading, gate?: EffectGate): Promise<WorkspaceCommandReceipt>;
+  /**
+   * 立刻通知这一份 mutator 上还在跑或还在等人的前台命令停掉。
+   *
+   * Run.cancel / control.stop 走这里，不能等命令自己结束再杀。
+   */
+  abortForeground(): Promise<void>;
   /**
    * 掐掉一条还在跑的命令。**整棵子进程树一起。**
    *
    * 按 `CommandPlan.commandId` 找。返回 `false` 表示没有可掐的
    * （已经跑完了）——**那不是失败**。
+   *
+   * `reason` 是执行层的停止原因：工具期限传 `timed-out`，其余（含省略）
+   * 仍是人工取消。只对本 mutator 的前台操作记第一次已接受的原因，
+   * 迟到的期限改不掉更早的取消。后台行为不变。
    */
-  cancelCommand(commandId: string): Promise<boolean>;
+  cancelCommand(commandId: string, reason?: "cancelled" | "timed-out"): Promise<boolean>;
   /**
    * 把一条命令丢到后台，**循环立刻往下走**。
    *
@@ -168,12 +263,21 @@ export interface WorkspaceMutator {
    * `expectPreview` 给了就在**确认那一刻**再核一遍盘——人是照着预览
    * 按的确认，预览之后外面又改过的话，那次确认针对的是一份已经不存在
    * 的现状。
+   *
+   * `gate` 沿用现有审批来源、期限和 awaitApproval。不给时仍可公开取得
+   * Pending，回答后再对同一未变化操作调用。
+   *
+   * `operationKey` 由受信任消费方在用户明确开始一次新操作时给出。同一
+   * 次操作的等待、决定、重试复用同一值。不给则完整保留原身份语义。空
+   * 字符串是无效输入，Effect 和目标写入均为零。
    */
   rewind(
     checkpointId: string,
     now: ClockReading,
     expectPreview?: string,
-  ): Promise<{ readonly restored: readonly string[] }>;
+    gate?: EffectGate,
+    operationKey?: string,
+  ): Promise<WorkspaceRewindReceipt>;
 }
 
 const DEFAULT_ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "TZ"] as const;
@@ -216,12 +320,63 @@ export function createWorkspaceMutator(input: {
   readonly runId?: () => string | undefined;
   /** 造 id 用。**域代码不自己摸随机源。** */
   readonly newId: () => string;
+  /**
+   * 把真实准备的补丁预览发布成有界资源。composition 接到 ResourceStore；
+   * 本模块不依赖资源实现。失败则这一笔不可审查，不能交出半份提案。
+   */
+  readonly publishReview: (
+    review: PatchReview | CommandReview | RewindReview,
+  ) => Promise<ExactRef<"resource">>;
+  /** 完整审查载荷上限。来自现有 resource.publish.maxBytes，交给 Host。 */
+  readonly reviewMaxBytes: number;
 }): WorkspaceMutator {
   const rootRef: ExactRef<"authorized-root"> = input.root.ref;
   /** 写盘那一刻这是哪一次 Run。不给就是不属于任何一次。 */
   const runIdNow = (): string | undefined => input.runId?.();
   /** 同一路径上的写按顺序排队。**进程内那一半**，跨进程要租约。 */
   const queue = createPathQueue();
+
+  /**
+   * 送一笔进链，该等人就停在那儿等。
+   *
+   * `gate` 是经手那一层递下来的。**这一笔只有这里准备一次**——过门的是
+   * 这条路径、这条命令，那才是硬拒绝名单和路径规则比得上的形状。
+   *
+   * 等人**排在租约和排队之前**：租约的存活时长是按「一次写要多久」定
+   * 的，不是按「一个人要想多久」定的，占着它等人会把别的进程堵到过期。
+   */
+  const boundOrigin = (gate?: EffectGate): EffectOrigin | undefined => {
+    const session = gate?.origin?.session ?? input.sessionId;
+    const run = gate?.origin?.run ?? runIdNow();
+    const character = gate?.origin?.character;
+    if (session === undefined && run === undefined && character === undefined) {
+      return undefined;
+    }
+    return {
+      ...(session === undefined ? {} : { session }),
+      ...(run === undefined ? {} : { run }),
+      ...(character === undefined ? {} : { character }),
+    };
+  };
+  const gated = async (
+    proposal: EffectProposal,
+    now: ClockReading,
+    gate: EffectGate | undefined,
+  ): Promise<Effect> => {
+    const origin = boundOrigin(gate);
+    const effect = await input.effects.prepare(
+      {
+        ...proposal,
+        ...(origin === undefined ? {} : { origin }),
+        ...(gate?.approvalTtlMs === undefined ? {} : { approvalTtlMs: gate.approvalTtlMs }),
+      },
+      now,
+      gate?.restrict,
+    );
+    return effect.state === "awaiting-approval" && gate?.awaitApproval !== undefined
+      ? await gate.awaitApproval(effect, now)
+      : effect;
+  };
   /**
    * 这一份 mutator 起过、还没收掉的后台命令。Run 结束时按它清场。
    *
@@ -233,6 +388,62 @@ export function createWorkspaceMutator(input: {
   const started = new Set<string>();
   /** 这一份 mutator 开过、还没关的交互进程。Run 结束时一起关掉。 */
   const sessions = new Set<string>();
+  /**
+   * 这一跑已经被取消。之后的前台命令零派出；正在跑的立刻通知 Host。
+   *
+   * 只对这一份 mutator 生效——相邻 Run 各有各的 mutator。
+   */
+  let aborted = false;
+  /** 正在等人或正在派出的前台命令。取消按它通知 Host。 */
+  const inflight = new Set<string>();
+  /**
+   * 这一笔前台操作第一次已接受的停止原因。
+   *
+   * 记在 mutator 上、跟 commandId 走：工具期限和 Run 取消都经
+   * `cancelCommand`，Host 只看得见「收到了取消」。第一次留下，迟到的
+   * 改不掉；已经正常完成的回执不会因为事后通知被改成停止。
+   */
+  const stopIntent = new Map<string, "cancelled" | "timed-out">();
+  /** 正在等待批准的那一笔。取消时立刻叫醒，不能挂到超时。 */
+  let awaitingEffect: ExactRef<"effect"> | undefined;
+  const checkpointMutations = attachCheckpointMutations({
+    host: input.host,
+    rootRef,
+    effects: input.effects,
+    limits: input.limits,
+    canWrite: input.canWrite,
+    publishReview: (review) => input.publishReview(review),
+    reviewMaxBytes: input.reviewMaxBytes,
+    gated,
+    ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+    ...(input.runId === undefined ? {} : { runId: input.runId }),
+  });
+
+  const rememberStop = (commandId: string, reason: "cancelled" | "timed-out"): void => {
+    if (!stopIntent.has(commandId)) {
+      stopIntent.set(commandId, reason);
+    }
+  };
+
+  const requestCancel = async (
+    commandId: string,
+    reason: "cancelled" | "timed-out",
+  ): Promise<boolean> => {
+    rememberStop(commandId, reason);
+    started.delete(commandId);
+    return input.host.cancelCommand(commandId);
+  };
+
+  const stoppedBeforeDispatch = (commandId: string): boolean =>
+    aborted || stopIntent.has(commandId);
+
+  const notDispatchedError = () =>
+    createPrologueError(
+      "CANCELLED",
+      aborted
+        ? "This run was cancelled; the command was not dispatched."
+        : "This command was stopped before it was dispatched.",
+    );
 
   const assertMayMutate = (path: string): void => {
     if (!input.limits.mayMutateFiles) {
@@ -255,19 +466,22 @@ export function createWorkspaceMutator(input: {
       assertMayMutate(path);
       // 读当前内容当基础。准备阶段**只读**。
       let baseText = "";
+      let baseExists = false;
       let baseDigest: string | undefined;
       try {
         const held = await input.host.readFile({ rootRef, path });
         baseText = held.text;
         baseDigest = held.digest;
+        baseExists = true;
       } catch (error) {
         const code = (error as { code?: unknown } | undefined)?.code;
         if (code !== "ROOT_NOT_FOUND") {
           throw error;
         }
-        // 文件还不存在：基础是空串，这就是新建。
+        // 只有「找不到」才是不存在。读失败不是缺失，不能当成新建。
       }
-      if (baseText === nextText) {
+      // 已有目标正文完全相同才是无变化。还不存在的文件写成空串仍是创建。
+      if (baseExists && baseText === nextText) {
         throw createPrologueError("PATCH_APPLY_FAILED", "That patch would not change the file.");
       }
       /*
@@ -282,9 +496,9 @@ export function createWorkspaceMutator(input: {
        *
        * 没看过就写，等于凭记忆改文件——而模型的「记忆」可能是上一次
        * 会话、另一个分支、或者干脆是它编的。新建文件不在此列：还不
-       * 存在的东西没什么可看的。
+       * 存在的东西没什么可看的。空文件也是已有文件。
        */
-      if (baseText !== "" && input.observed !== undefined) {
+      if (baseExists && input.observed !== undefined) {
         const seen = input.observed.seen(path);
         if (seen === undefined) {
           throw createPrologueError(
@@ -300,25 +514,49 @@ export function createWorkspaceMutator(input: {
           );
         }
       }
+      const runNow = runIdNow();
       return Object.freeze({
         path,
+        baseExists,
         baseText,
         nextText,
         preview: unifiedDiff({ path, before: baseText, after: nextText }),
-        fingerprint: fingerprintOf({ kind: "patch", path, baseText, nextText }),
+        fingerprint: fingerprintOf({
+          kind: "patch",
+          root: rootRef.id,
+          path,
+          baseExists,
+          baseText,
+          nextText,
+          ...(runNow === undefined ? {} : { run: runNow }),
+        }),
       });
     },
 
-    async applyPatch(plan, now): Promise<PatchReceipt> {
+    async applyPatch(plan, now, gate): Promise<PatchReceipt> {
       assertMayMutate(plan.path);
-      const effect = input.effects.prepare(
+      const reviewRef = await input.publishReview(
+        Object.freeze({
+          kind: "workspace-patch",
+          version: 1,
+          rootRef,
+          path: plan.path,
+          baseExists: plan.baseExists,
+          baseText: plan.baseText,
+          nextText: plan.nextText,
+          preview: plan.preview,
+        }),
+      );
+      const effect = await gated(
         {
           kind: "mutate-local",
           subject: { what: "path", segments: pathSegments(plan.path) },
           summary: `${plan.preview.hunks.length} hunk(s) in ${plan.path}`,
           inputFingerprint: plan.fingerprint,
+          reviewRef,
         },
         now,
+        gate,
       );
       let receipt: PatchReceipt | undefined;
       /*
@@ -344,12 +582,13 @@ export function createWorkspaceMutator(input: {
           await input.effects.dispatch(effect.ref, {
             // Host 复核在它自己那一侧：applyPatch 会比对基础内容。
             // 这里只再确认一次档位没变。
-            recheck: () => input.limits.mayMutateFiles && input.canWrite(plan.path),
+            recheck: () => !aborted && input.limits.mayMutateFiles && input.canWrite(plan.path),
             run: async () => {
               const runNow = runIdNow();
               receipt = await input.host.applyPatch({
                 rootRef,
                 path: plan.path,
+                baseExists: plan.baseExists,
                 baseText: plan.baseText,
                 nextText: plan.nextText,
                 // 检查点按 Session 隔离。不给就是没有归属——**不编一个**，
@@ -378,12 +617,14 @@ export function createWorkspaceMutator(input: {
         // 只读区域写东西的办法。
         assertMayMutate(to);
       }
-      const effect = input.effects.prepare(
+      const origin = boundOrigin();
+      const effect = await input.effects.prepare(
         {
           kind: "mutate-local",
           subject: { what: "path", segments: pathSegments(path) },
           summary: to === undefined ? `delete ${path}` : `move ${path} to ${to}`,
           inputFingerprint: fingerprintOf({ kind: "change-path", path, to }),
+          ...(origin === undefined ? {} : { origin }),
         },
         now,
       );
@@ -413,7 +654,7 @@ export function createWorkspaceMutator(input: {
       return receipt;
     },
 
-    prepareCommand({ executable, argv, cwd, envAllowlist, timeoutMs, escalate }): CommandPlan {
+    prepareCommand({ executable, argv, cwd, envAllowlist, timeoutMs, escalate, operationKey }): CommandPlan {
       if (!input.limits.mayRunCommands) {
         // plan 态：命令次数必须为零，**连 shell 一起禁**。
         throw createPrologueError(
@@ -431,6 +672,8 @@ export function createWorkspaceMutator(input: {
           "A command must be a bare executable name plus argv, not a shell string.",
         );
       }
+      const trustedKey =
+        typeof operationKey === "string" && operationKey.trim() !== "" ? operationKey : undefined;
       const plan = {
         executable,
         argv: Object.freeze([...(argv ?? [])]),
@@ -439,6 +682,7 @@ export function createWorkspaceMutator(input: {
         timeoutMs: timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
         // 进指纹：沙箱内外是**两笔**，不是同一笔换了个开关。
         ...(escalate === true ? { escalate: true as const } : {}),
+        ...(trustedKey === undefined ? {} : { operationKey: trustedKey }),
       };
       /*
        * `commandId` **不进指纹**。
@@ -446,22 +690,54 @@ export function createWorkspaceMutator(input: {
        * 指纹回答的是「这是不是同一笔」；两次同样的命令就该是同一笔，
        * 而它们各有各的取消凭据。把它算进去的话，幂等和批准都会因为
        * 一个每次都不同的 id 而永远对不上。
+       *
+       * 授权根、真实 Run、执行侧 operationKey 要进来：同检查在同 Run
+       * 修完再跑是新的一笔；新 Run / 新根也是新的一笔。
        */
       const commandId = `cmd-${input.newId()}`;
+      const runNow = runIdNow();
       return Object.freeze({
         ...plan,
         commandId,
-        fingerprint: fingerprintOf({ kind: "command", ...plan }),
+        fingerprint: fingerprintOf({
+          kind: "command",
+          root: rootRef.id,
+          ...(runNow === undefined ? {} : { run: runNow }),
+          ...(trustedKey === undefined ? {} : { operation: trustedKey }),
+          executable: plan.executable,
+          argv: plan.argv,
+          cwd: plan.cwd,
+          envAllowlist: plan.envAllowlist,
+          timeoutMs: plan.timeoutMs,
+          ...(plan.escalate === true ? { escalate: true } : {}),
+        }),
       });
     },
 
-    async cancelCommand(commandId): Promise<boolean> {
-      started.delete(commandId);
-      return input.host.cancelCommand(commandId);
+    async cancelCommand(commandId, reason): Promise<boolean> {
+      return requestCancel(commandId, reason === "timed-out" ? "timed-out" : "cancelled");
+    },
+
+    async abortForeground(): Promise<void> {
+      aborted = true;
+      // 先记下原因再等 Host：和工具期限交错时，第一次接受的留下。
+      for (const id of inflight) {
+        rememberStop(id, "cancelled");
+      }
+      const waiting = awaitingEffect;
+      if (waiting !== undefined) {
+        try {
+          await input.effects.cancel(waiting);
+        } catch {
+          // 已经派出或已经取消。取消意图仍然要送到 Host。
+        }
+      }
+      await Promise.all([...inflight].map((id) => requestCancel(id, "cancelled")));
     },
 
     async startBackground(plan, now): Promise<{ commandId: string }> {
-      const effect = input.effects.prepare(
+      const origin = boundOrigin();
+      const effect = await input.effects.prepare(
         {
           kind: "mutate-external",
           subject: { what: "command", executable: plan.executable, argv: plan.argv },
@@ -470,6 +746,7 @@ export function createWorkspaceMutator(input: {
           // 「跑一下就完」不是同一件事。
           summary: `${plan.executable} ${plan.argv.join(" ")}`.trim() + " (in the background)",
           inputFingerprint: plan.fingerprint,
+          ...(origin === undefined ? {} : { origin }),
         },
         now,
       );
@@ -488,13 +765,15 @@ export function createWorkspaceMutator(input: {
     },
 
     async openInteractive(plan, now): Promise<{ sessionId: string }> {
-      const effect = input.effects.prepare(
+      const origin = boundOrigin();
+      const effect = await input.effects.prepare(
         {
           kind: "mutate-external",
           subject: { what: "command", executable: plan.executable, argv: plan.argv },
           ...(plan.escalate === true ? { escalation: true as const } : {}),
           summary: `${plan.executable} ${plan.argv.join(" ")}`.trim() + " (interactive session)",
           inputFingerprint: plan.fingerprint,
+          ...(origin === undefined ? {} : { origin }),
         },
         now,
       );
@@ -520,12 +799,14 @@ export function createWorkspaceMutator(input: {
        * 通用执行器：开的时候批的是 `sh`，之后往里写什么都不再问。
        * 写什么进提案摘要，人看得见。
        */
-      const effect = input.effects.prepare(
+      const origin = boundOrigin();
+      const effect = await input.effects.prepare(
         {
           kind: "mutate-external",
           subject: { what: "command", executable: "stdin", argv: [sessionId] },
           summary: `write to interactive session ${sessionId}: ${text.slice(0, 200)}`,
           inputFingerprint: fingerprintOf({ kind: "stdin", sessionId, text }),
+          ...(origin === undefined ? {} : { origin }),
         },
         now,
       );
@@ -579,68 +860,98 @@ export function createWorkspaceMutator(input: {
       return Object.freeze(killed);
     },
 
-    async runCommand(plan, now): Promise<CommandReceipt> {
-      const effect = input.effects.prepare(
-        {
-          kind: "mutate-external",
-          subject: { what: "command", executable: plan.executable, argv: plan.argv },
-          // 逃出沙箱的一律再问。见 `PolicyTarget.escalation`。
-          ...(plan.escalate === true ? { escalation: true as const } : {}),
-          summary: `${plan.executable} ${plan.argv.join(" ")}`.trim() +
-            (plan.escalate === true ? " (outside the sandbox)" : ""),
-          inputFingerprint: plan.fingerprint,
-        },
-        now,
-      );
-      let receipt: CommandReceipt | undefined;
-      await input.effects.dispatch(effect.ref, {
-        recheck: () => input.limits.mayRunCommands,
-        run: async () => {
-          receipt = await input.host.runCommand({ rootRef, ...plan });
-        },
-      });
-      if (receipt === undefined) {
-        throw createPrologueError("COMMAND_FAILED", "The command produced no receipt.");
+    async runCommand(plan, now, gate): Promise<WorkspaceCommandReceipt> {
+      inflight.add(plan.commandId);
+      try {
+        if (stoppedBeforeDispatch(plan.commandId)) {
+          throw notDispatchedError();
+        }
+        const reviewRef = await input.publishReview(
+          Object.freeze({
+            kind: "workspace-command",
+            version: 1,
+            rootRef,
+            executable: plan.executable,
+            argv: plan.argv,
+            cwd: plan.cwd,
+            envAllowlist: plan.envAllowlist,
+            timeoutMs: plan.timeoutMs,
+            escalate: plan.escalate === true,
+            ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
+          }),
+        );
+        const wrappedGate: EffectGate | undefined =
+          gate === undefined
+            ? undefined
+            : {
+                ...gate,
+                awaitApproval: async (waiting, at) => {
+                  awaitingEffect = waiting.ref;
+                  try {
+                    if (stoppedBeforeDispatch(plan.commandId)) {
+                      return await input.effects.cancel(waiting.ref);
+                    }
+                    const next =
+                      gate.awaitApproval !== undefined
+                        ? await gate.awaitApproval(waiting, at)
+                        : waiting;
+                    if (stoppedBeforeDispatch(plan.commandId) && next.state === "awaiting-approval") {
+                      return await input.effects.cancel(waiting.ref);
+                    }
+                    return next;
+                  } finally {
+                    awaitingEffect = undefined;
+                  }
+                },
+              };
+        const effect = await gated(
+          {
+            kind: "mutate-external",
+            subject: { what: "command", executable: plan.executable, argv: plan.argv },
+            // 逃出沙箱的一律再问。见 `PolicyTarget.escalation`。
+            ...(plan.escalate === true ? { escalation: true as const } : {}),
+            summary:
+              `${plan.executable} ${plan.argv.join(" ")}`.trim() +
+              (plan.escalate === true ? " (outside the sandbox)" : ""),
+            inputFingerprint: plan.fingerprint,
+            reviewRef,
+          },
+          now,
+          wrappedGate,
+        );
+        if (stoppedBeforeDispatch(plan.commandId) || effect.state === "cancelled") {
+          if (effect.state === "awaiting-approval") {
+            await input.effects.cancel(effect.ref);
+          }
+          throw notDispatchedError();
+        }
+        let receipt: CommandReceipt | undefined;
+        await input.effects.dispatch(effect.ref, {
+          recheck: () => input.limits.mayRunCommands,
+          run: async () => {
+            if (stoppedBeforeDispatch(plan.commandId)) {
+              throw notDispatchedError();
+            }
+            receipt = await input.host.runCommand({ rootRef, ...plan });
+          },
+        });
+        if (receipt === undefined) {
+          throw createPrologueError("COMMAND_FAILED", "The command produced no receipt.");
+        }
+        const reason = stopIntent.get(plan.commandId);
+        return Object.freeze({
+          ...receipt,
+          commandId: plan.commandId,
+          effectRef: effect.ref,
+          ...(receipt.cancelled && reason !== undefined ? { stopReason: reason } : {}),
+        });
+      } finally {
+        inflight.delete(plan.commandId);
       }
-      return receipt;
     },
 
-    async checkpoints(sessionId): Promise<readonly CheckpointSummary[]> {
-      return input.host.listCheckpoints({
-        rootRef,
-        ...(sessionId === undefined ? {} : { sessionId }),
-      });
-    },
-
-    async previewRewind(checkpointId): Promise<RewindPreview> {
-      return input.host.previewRewind({ rootRef, checkpointId });
-    },
-
-    async rewind(checkpointId, now, expectPreview): Promise<{ restored: readonly string[] }> {
-      // 回退不是「撤销」，它是**另一次受控动作**：同样要过门。
-      const effect = input.effects.prepare(
-        {
-          kind: "mutate-local",
-          subject: { what: "path", segments: pathSegments(checkpointId) },
-          summary: `rewind to checkpoint ${checkpointId}`,
-          inputFingerprint: fingerprintOf({ kind: "rewind", checkpointId }),
-        },
-        now,
-      );
-      let restored: readonly string[] = [];
-      await input.effects.dispatch(effect.ref, {
-        recheck: () => input.limits.mayMutateFiles,
-        run: async () => {
-          restored = (
-            await input.host.rewindToCheckpoint({
-              rootRef,
-              checkpointId,
-              ...(expectPreview === undefined ? {} : { expectPreview }),
-            })
-          ).restored;
-        },
-      });
-      return { restored };
-    },
+    checkpoints: checkpointMutations.checkpoints,
+    previewRewind: checkpointMutations.previewRewind,
+    rewind: checkpointMutations.rewind,
   };
 }

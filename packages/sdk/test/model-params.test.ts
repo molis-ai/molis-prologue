@@ -140,6 +140,8 @@ describe("协议名单", () => {
       "parallelToolCalls",
       "structuredOutput",
       "temperature",
+      // 显式思考档。**没声明就是不支持**，不按模型名或地址自动开。
+      "thinking",
       "toolChoice",
     ]);
   });

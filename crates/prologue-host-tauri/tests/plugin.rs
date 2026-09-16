@@ -6,7 +6,7 @@
 
 use serde_json::json;
 use tauri::test::{mock_builder, mock_context, noop_assets};
-use tauri::WebviewWindowBuilder;
+use tauri::{Manager, WebviewWindowBuilder};
 
 /// 这个插件对外的全部命令。ACL 要逐条放行。
 const COMMANDS: [&str; 14] = [
@@ -27,17 +27,26 @@ const COMMANDS: [&str; 14] = [
 ];
 
 fn app() -> tauri::App<tauri::test::MockRuntime> {
+    app_allowing(
+        COMMANDS
+            .iter()
+            .copied()
+            .chain(["workspace_list", "workspace_search", "workspace_rewind", "workspace_run_command"])
+            .chain(["model_network_prepare", "model_network_execute", "model_network_cancel", "model_network_inspect"])
+            .chain(["lease_acquire", "lease_renew", "lease_release", "lease_list"]),
+    )
+}
+
+fn app_allowing(commands: impl IntoIterator<Item = &'static str>) -> tauri::App<tauri::test::MockRuntime> {
     // mock app 没有 capabilities/ 目录，Tauri 的 ACL 会挡住插件命令。
     // 这里手搓一份**只给测试用**的放行表——线上的那份仍由消费 App
     // 自己在 `capabilities/` 里写，这里不替它决定。
+    //
+    // 每次一个新的 identifier，避免落到用户默认的 Application Support。
     let mut context = mock_context(noop_assets());
+    context.config_mut().identifier = format!("prologue.lease.test.{}", uuid::Uuid::new_v4().as_u128());
     let mut allowed = std::collections::BTreeMap::new();
-    for command in COMMANDS
-        .iter()
-        .copied()
-        .chain(["workspace_list", "workspace_search", "workspace_rewind", "workspace_run_command"])
-        .chain(["model_network_prepare", "model_network_execute", "model_network_cancel", "model_network_inspect"])
-    {
+    for command in commands {
         allowed.insert(
             format!("plugin:prologue-host-tauri|{command}"),
             vec![tauri::utils::acl::resolved::ResolvedCommand {
@@ -268,6 +277,7 @@ fn patches_and_commands_round_trip_through_the_command_layer() {
         json!({
             "rootRef": root_ref,
             "path": "a.ts",
+            "baseExists": true,
             "baseText": "export const a = 1;\n",
             "nextText": "export const a = 2;\n"
         }),
@@ -285,6 +295,7 @@ fn patches_and_commands_round_trip_through_the_command_layer() {
         json!({
             "rootRef": root_ref,
             "path": "a.ts",
+            "baseExists": true,
             "baseText": "something else\n",
             "nextText": "clobbered\n"
         }),
@@ -326,4 +337,82 @@ fn patches_and_commands_round_trip_through_the_command_layer() {
     assert_eq!(ran["stdout"].as_str().unwrap().trim(), "hello");
 
     std::fs::remove_dir_all(&dir).ok();
+}
+
+fn cleanup_app_data(app: &tauri::App<tauri::test::MockRuntime>) {
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn leases_round_trip_through_the_command_layer() {
+    let app = app();
+    let window = window(&app);
+
+    let held = invoke(
+        &window,
+        "lease_acquire",
+        json!({ "resource": "patch:/a.ts", "ttlMs": 60_000 }),
+    )
+    .expect("acquire");
+    assert_eq!(held["resource"], "patch:/a.ts");
+    assert!(held["id"].as_str().is_some_and(|s| s.starts_with("lease-")));
+    assert!(held["holder"].as_str().is_some_and(|s| s.starts_with("pid-")));
+    assert!(held["expiresAtMs"].as_u64().is_some());
+
+    let blocked = invoke(
+        &window,
+        "lease_acquire",
+        json!({ "resource": "patch:/a.ts", "ttlMs": 60_000 }),
+    )
+    .expect_err("held");
+    assert_eq!(blocked["code"], "LEASE_HELD");
+
+    let listed = invoke(&window, "lease_list", json!({})).expect("list");
+    assert!(listed.as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|row| row["resource"] == "patch:/a.ts" && row["expired"] == false)
+    }));
+
+    let renewed = invoke(
+        &window,
+        "lease_renew",
+        json!({ "leaseId": held["id"], "ttlMs": 60_000 }),
+    )
+    .expect("renew");
+    assert_eq!(renewed["id"], held["id"]);
+
+    invoke(&window, "lease_release", json!({ "leaseId": held["id"] })).expect("release");
+    invoke(
+        &window,
+        "lease_acquire",
+        json!({ "resource": "patch:/a.ts", "ttlMs": 60_000 }),
+    )
+    .expect("reacquire");
+
+    let invalid = invoke(&window, "lease_acquire", json!({ "resource": "", "ttlMs": 1000 }))
+        .expect_err("empty resource");
+    assert_eq!(invalid["code"], "RUNTIME_OPTIONS_INVALID");
+
+    cleanup_app_data(&app);
+}
+
+#[test]
+fn lease_commands_are_denied_without_acl() {
+    let app = app_allowing(["handshake"]);
+    let window = window(&app);
+    invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+    invoke(
+        &window,
+        "lease_acquire",
+        json!({ "resource": "patch:/a.ts", "ttlMs": 60_000 }),
+    )
+    .expect_err("acl");
+    cleanup_app_data(&app);
 }

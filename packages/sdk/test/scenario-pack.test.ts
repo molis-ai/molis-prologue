@@ -10,6 +10,7 @@ import {
   resolvePackConfig,
   validatePack,
   type PackRegistry,
+  type PolicyRule,
   type PrologueError,
   type ToolRegistration,
   type ScenarioPack,
@@ -396,6 +397,14 @@ const NAMES = [
   "coding.edit-notebook-cell",
   "coding.format-after-write",
 ] as const;
+/** Advertised OpenAI-compatible names. Independent of production encoding. */
+const WIRE = {
+  "coding.git-status": "coding_git-status",
+  "coding.find-symbol": "coding_find-symbol",
+  "coding.edit-notebook-cell": "coding_edit-notebook-cell",
+  "coding.format-after-write": "coding_format-after-write",
+  "acme.talk-a-lot": "acme_talk-a-lot",
+} as const;
 
 describe("那四样真的跑得起来，而且停掉之后不是「不存在」", () => {
   const ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
@@ -436,7 +445,7 @@ describe("那四样真的跑得起来，而且停掉之后不是「不存在」"
       resources: kit.runtime.resources,
       // 包贡献的不在系统闭集里，所以这份名单是空的——它们走目录那条路。
       allowed: [],
-      observation: { maxLines: 50, maxChars: 2_000 },
+      observation: { maxLines: 50, maxBytes: 2_000 },
       newNonce: () => `n-${(n += 1)}`,
     });
   }
@@ -707,7 +716,7 @@ describe("从公开入口装进一条会话", () => {
           turns: [
             {
               frames: [
-                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"coding.git-status","arguments":"{}"}}]}}]}\n',
+                `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"${WIRE["coding.git-status"]}","arguments":"{}"}}]}}]}\n`,
                 "data: [DONE]\n",
               ],
             },
@@ -773,14 +782,14 @@ describe("从公开入口装进一条会话", () => {
           turns: [
             {
               frames: [
-                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"coding.git-status","arguments":"{}"}}]}}]}\n',
+                `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"${WIRE["coding.git-status"]}","arguments":"{}"}}]}}]}\n`,
                 "data: [DONE]\n",
               ],
             },
             { frames: ['data: {"choices":[{"delta":{"content":"a"}}]}\n', "data: [DONE]\n"] },
             {
               frames: [
-                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c2","function":{"name":"coding.git-status","arguments":"{}"}}]}}]}\n',
+                `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c2","function":{"name":"${WIRE["coding.git-status"]}","arguments":"{}"}}]}}]}\n`,
                 "data: [DONE]\n",
               ],
             },
@@ -811,13 +820,15 @@ describe("从公开入口装进一条会话", () => {
         agent: { idempotencyKey: `vis-${Math.random()}`, mode: "build" },
       });
       let said = "";
+      let failed: PrologueError | undefined;
       await new Promise<void>((resolve) => {
         run.subscribe((event) => {
           if (event.type === "tool-result") said = event.text;
+          if (event.type === "failed") failed = event.error;
           if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
         });
       });
-      return said;
+      return { said, failed };
     };
 
     const mine = await askOn(
@@ -825,17 +836,13 @@ describe("从公开入口装进一条会话", () => {
     );
     const theirs = await askOn(await runtime.sessions.create());
 
-    expect(mine).toContain("git ran coding.git-status");
+    expect(mine.said).toContain("git ran coding.git-status");
     /*
-     * 没装包的那条：**硬点也点不动**，而且执行器一次都没多被叫到。
-     *
-     * 报的是「没人接这个执行器」——也就是拦住它的是执行器分派那一道，
-     * 不是准入那一道。准入认的是目录，而目录只有一本（包的 Contract
-     * 不许另开），所以那一层放它过；真正兜住的是「这条会话没有这个
-     * 包，也就没有它的执行器」。
+     * 没装包的那条根本没把这个名字写进模型名单。模型硬点这个线上名
+     * 会在协议边界被拒，执行器一次都不会多被叫到。
      */
-    expect(theirs).toContain("TOOL_UNAVAILABLE");
-    expect(theirs).not.toContain("git ran");
+    expect(theirs.failed?.code).toBe("MODEL_RESPONSE_INVALID");
+    expect(theirs.said).not.toContain("git ran");
     expect(ran.map((one) => one.name)).toEqual(["coding.git-status"]);
     await runtime.shutdown();
   });
@@ -893,8 +900,9 @@ describe("从公开入口装进一条会话", () => {
     );
     const sawBare = await runOn(await runtime.sessions.create());
     for (const name of NAMES) {
-      expect(sawWithPack, `装了包的那条该在名单里看到 ${name}`).toContain(name);
-      expect(sawBare, `没装包的那条不该看到 ${name}`).not.toContain(name);
+      expect(sawWithPack, `装了包的那条该在名单里看到 ${WIRE[name]}`).toContain(WIRE[name]);
+      expect(sawBare, `没装包的那条不该看到 ${WIRE[name]}`).not.toContain(WIRE[name]);
+      expect(sawBare, `没装包的那条也不该看到逻辑名 ${name}`).not.toContain(name);
     }
     // 名单本身没空掉——筛走的只有别人包里的名字。
     expect(sawBare).toContain('"tools"');
@@ -957,7 +965,7 @@ describe("从公开入口装进一条会话", () => {
           turns: [
             {
               frames: [
-                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"acme.talk-a-lot","arguments":"{}"}}]}}]}\n',
+                `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"${WIRE["acme.talk-a-lot"]}","arguments":"{}"}}]}}]}\n`,
                 "data: [DONE]\n",
               ],
             },
@@ -1052,5 +1060,46 @@ describe("失败不半启用", () => {
     expect(kit.catalog.listWithState().map((one) => one.registration.name)).toEqual(["coding.find-symbol"]);
     expect(kit.catalog.listWithState()[0]?.registration.version).toBe("9");
     expect(kit.registry.get("prologue.coding")?.state).toBe("prepared");
+  });
+});
+
+describe("兼容的同一包可复用，不冲掉已有登记", () => {
+  it("**同一包 prepare/enable 两次 → 目录还是那四条**", () => {
+    const kit = bench();
+    kit.registry.prepare(OFFICIAL_CODING_PACK);
+    kit.registry.enable("prologue.coding");
+    const again = kit.registry.prepare(OFFICIAL_CODING_PACK);
+    expect(again.state).toBe("enabled");
+    expect(kit.registry.enable("prologue.coding").tools).toHaveLength(4);
+    expect(kit.catalog.listWithState()).toHaveLength(4);
+  });
+
+  it("**同一身份不同内容 → 拒，已启用的原样在**", () => {
+    const kit = bench();
+    kit.registry.prepare(OFFICIAL_CODING_PACK);
+    kit.registry.enable("prologue.coding");
+    const error = fail(() =>
+      kit.registry.prepare(
+        pack({
+          id: "prologue.coding",
+          version: "1.0.0",
+          needs: OFFICIAL_CODING_PACK.needs,
+        }),
+      ),
+    );
+    expect(error.code).toBe("SCENARIO_PACK_INVALID");
+    expect(error.safeMessage).toContain("not compatible");
+    expect(kit.registry.get("prologue.coding")?.state).toBe("enabled");
+    expect(kit.catalog.list()).toHaveLength(4);
+  });
+
+  it("**同一身份不同版本 → 拒，也不把原工具撤掉**", () => {
+    const kit = bench();
+    kit.registry.prepare(OFFICIAL_CODING_PACK);
+    kit.registry.enable("prologue.coding");
+    const error = fail(() => kit.registry.prepare({ ...OFFICIAL_CODING_PACK, version: "1.0.1" }));
+    expect(error.code).toBe("SCENARIO_PACK_INVALID");
+    expect(kit.catalog.listWithState().every((one) => one.state !== "tombstoned")).toBe(true);
+    expect(kit.registry.get("prologue.coding")?.version).toBe("1.0.0");
   });
 });

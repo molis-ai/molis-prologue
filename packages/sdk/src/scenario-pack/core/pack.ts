@@ -314,6 +314,28 @@ export interface PackRegistry {
   packConfig(): Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }
 
+/**
+ * 深拷一份包。
+ *
+ * **包只装得下声明，装不下活对象**——这一条就是那句话的落法：JSON 走
+ * 一圈，函数、类实例、引用全都留不下来。
+ *
+ * 导出是因为装配根收包的时候也要拷一份（`session-pack-bindings.ts`）。
+ * 两边各写一份的话，这边哪天换成别的拷法，那边不会跟着换。
+ */
+export function clonePack(pack: ScenarioPack): ScenarioPack {
+  return JSON.parse(JSON.stringify(pack)) as ScenarioPack;
+}
+
+/**
+ * 同一身份、同一版本、同一份声明才能复用已有登记。
+ *
+ * 不同内容占同一个包身份/版本，不是热升级——这一项不协调卸载。
+ */
+function packsAreCompatible(left: ScenarioPack, right: ScenarioPack): boolean {
+  return JSON.stringify(clonePack(left)) === JSON.stringify(clonePack(right));
+}
+
 export function createPackRegistry(deps: PackDeps): PackRegistry {
   interface Held {
     readonly pack: ScenarioPack;
@@ -354,9 +376,28 @@ export function createPackRegistry(deps: PackDeps): PackRegistry {
   return {
     prepare(pack): InstalledPack {
       validatePack(pack);
+      const existing = held.get(pack.id);
+      if (existing !== undefined) {
+        /*
+         * **兼容的同一包可以复用。**
+         *
+         * 再 prepare 一遍若覆盖成 `registered: false`，下一次 enable
+         * 会把已经在目录里的工具再登记一次，撞上「同名已存在」，然后
+         * 失败清理还可能把别人正在用的那一份撤掉。
+         *
+         * 不同内容占同一身份/版本则明确拒绝，已有登记一个字不改。
+         */
+        if (!packsAreCompatible(existing.pack, pack)) {
+          throw createPrologueError(
+            "SCENARIO_PACK_INVALID",
+            `A scenario pack called "${pack.id}"@${existing.pack.version} is already prepared; this declaration is not compatible with the one already registered.`,
+          );
+        }
+        return view(pack.id, existing);
+      }
       // **这一步不往目录里写任何东西。** 准备 ≠ 启用。
       const entry: Held = {
-        pack,
+        pack: clonePack(pack),
         state: "prepared",
         tools: Object.freeze([]),
         unavailable: Object.freeze([]),

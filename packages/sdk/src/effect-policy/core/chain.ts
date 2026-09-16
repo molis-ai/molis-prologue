@@ -7,24 +7,41 @@ import {
 } from "../../kernel/core/index.js";
 import {
   evaluate,
-  OUTCOME_SEVERITY,
+  narrowestMatch,
+  stricter,
+  tightening,
   type EffectKind,
   type PolicyDecision,
   type PolicyOutcome,
   type PolicyRule,
-  narrowestMatch,
   type PolicySubject,
   type PolicyTarget,
   type RuleMatcher,
   type RuleScope,
 } from "./rules.js";
 import {
-  createPendingLedger,
+  createPendingBook,
   type Pending,
+  type PendingAnswer,
   type PendingLedger,
-  type PendingStore,
+  type PendingOutcome,
 } from "./pending.js";
+import { bindWhenSettled } from "./pending-wait.js";
+import {
+  answerHeldPending,
+  cancelHeldPending,
+  createHeldPending,
+  expireHeldIfDue,
+  freezeOrigin,
+  reviveHeldPending,
+  viewPending,
+  type EffectOrigin,
+  type HeldPending,
+} from "./pending-state.js";
 import type { Posture } from "./posture.js";
+import type { StoredEffectRecord, StoredPolicy } from "./stored-policy.js";
+
+export type { EffectOrigin };
 
 /**
  * 副作用的唯一一条门。
@@ -51,12 +68,22 @@ export interface EffectProposal {
   readonly kind: EffectKind;
   /** 这一笔动的是什么。**有类型的**——见 `PolicySubject`。 */
   readonly subject: PolicySubject;
+  /**
+   * 从哪来。**不进指纹**——同一笔动作换个角色提仍是同一笔，而指纹
+   * 是「这是不是同一笔」的判据。
+   */
+  readonly origin?: EffectOrigin;
   /** 这一笔要逃出沙箱。见 `PolicyTarget.escalation`。 */
   readonly escalation?: boolean;
   /** 给人看的提案。不含密钥和不必需正文。 */
   readonly summary: string;
   /** 输入指纹。**同一键同一内容只准备一次**，不新长版本。 */
   readonly inputFingerprint: string;
+  /**
+   * 不可变审查资源引用。副作用主人在等待通知前发布；链只保留关联，
+   * 不解析工作区业务、不复制正文。没有/读不到就不能假装可审查。
+   */
+  readonly reviewRef?: ExactRef<"resource">;
   /** 等人的存活时间。 */
   readonly approvalTtlMs?: number;
 }
@@ -67,6 +94,39 @@ export interface Effect {
   readonly proposal: EffectProposal;
   readonly decision: PolicyDecision;
   readonly pending: Pending | undefined;
+  /** 实际准备时刻。墙钟，不从 TTL 反推。 */
+  readonly preparedAtMs: number;
+}
+
+/**
+ * 外面那一层对这一笔知道的事。
+ *
+ * **一次动作只准备一笔，由副作用的主人准备**（见需求 `chain.md` 的
+ * 「一次动作一笔」）。经手的中间层——Tool 那道经纪人就是——不另起一笔，
+ * 只把这几件**只有它知道**的事递下来。
+ */
+export interface EffectGate {
+  /**
+   * 外层那套规则想把这一笔收到多紧。**只能加严**，和钩子同一条规矩。
+   *
+   * 不给 = **没意见**。这里要的是「想不想收紧」，不是「这一笔准不准」
+   * ——见 `tightening`。
+   */
+  readonly restrict?: PolicyOutcome;
+  /** 谁在要。**主人不知道这个**：它不认识 Run，也不认识角色。 */
+  readonly origin?: EffectOrigin;
+  /** 这个问题能站多久。不给就用链的默认。 */
+  readonly approvalTtlMs?: number;
+  /**
+   * 这一笔落到等人上了：**发事件，然后停下来等**。
+   *
+   * 停哪条循环是调用方的事——链不认识循环，主人也没有循环可停。不给
+   * 就不等：那时 `dispatch` 会因为没授权失败，和 App 自己直接调这几个
+   * 入口时一样。
+   *
+   * **醒不等于被批准。** 回来的是那一笔当时的状态。
+   */
+  readonly awaitApproval?: (effect: Effect, now: ClockReading) => Promise<Effect>;
 }
 
 /** Host 在执行前重新核对当前事实。返回 `false` 就是不执行。 */
@@ -83,20 +143,13 @@ export interface EffectReceipt {
 }
 
 export interface EffectChain {
-  /**
-   * 只求值，不准备。
-   *
-   * 钩子要在**策略地板之上**加严，所以它得先知道地板是什么。而准备一笔
-   * 再取消，会在账上留下一条从没打算做的动作。所以给一个纯求值入口。
-   */
   evaluate(proposal: EffectProposal): PolicyDecision;
+  restriction(proposal: EffectProposal): PolicyOutcome | undefined;
   /**
    * 准备。**这一步目标副作用次数为零**，也不签发批准或派出名额。
-   *
-   * `restrict` 是钩子这类外层加的额外收紧。**只能加严**：它把放行变成
-   * 询问或拒绝，但把不了拒绝变成放行——那是硬边界。
+   * 持久提交完成前不返回、不公布可批准状态。
    */
-  prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Effect;
+  prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Promise<Effect>;
   get(ref: ExactRef<"effect">): Effect | undefined;
   /**
    * 还没落定的那些：**已经派出、结果未知**的。
@@ -104,83 +157,44 @@ export interface EffectChain {
    * 崩溃之后要列得出来——这一类不能自动重派，也不能当成没发生过。
    */
   openEffects(): readonly Effect[];
-  /**
-   * 按内容指纹找那一笔。
-   *
-   * 链上本来就维护着「同键同内容只准备一次」这张映射——这里只是把它读
-   * 出来。**没有这个读口，消费 App 就做不出审批界面**：`dispatch` 在
-   * 未授权时抛错，而抛错里没有待处理项的引用，于是「有一笔写在等你点」
-   * 这件事在界面上无从表达，审批也就只剩「失败」一种观感。
-   */
   find(inputFingerprint: string): Effect | undefined;
-  /** 回答等人。授权与否由等人账说，不由调用方猜。 */
+  /** 回答等人。授权与否由等人账说，不由调用方猜。关联审批一次提交。 */
   readonly pendings: PendingLedger;
-  /**
-   * 把等人的结果接回动作。
-   *
-   * `remember` 是人点允许时顺带说的「以后都行」。写回在这里做，**不
-   * 让调用方自己去调 `remember`**：那等于把「记没记住」变成 App 会不
-   * 会忘的事，而人以为自己已经设好了。
-   */
-  settle(
-    ref: ExactRef<"effect">,
-    authorized: boolean,
-    remember?: Readonly<{ scope: RuleScope; match?: RuleMatcher }>,
-  ): Effect;
-  /** 派出。Host 先复核，再占名额，最多执行一次。 */
+  /** 派出。Host 先复核，回来后重核，再同步占名额，最多执行一次。 */
   dispatch(
     ref: ExactRef<"effect">,
     input: { readonly recheck: HostRecheck; readonly run: EffectRun },
   ): Promise<EffectReceipt>;
   /** 取消尚未派出的。**已派出的不能用取消冒充没执行。** */
-  cancel(ref: ExactRef<"effect">): Effect;
-  /**
-   * 按指纹问 Host：这一笔到底派出去没有。
-   *
-   * **只有 Host 答得出。** 重启之后 JS 侧只知道「我准备过」，
-   * 而「我这边没记录所以大概没发出」正是这一册禁的那句话。
-   */
+  cancel(ref: ExactRef<"effect">): Promise<Effect>;
   inspectDispatch(ref: ExactRef<"effect">): Promise<DispatchReceipt>;
-  /**
-   * 凭证明把 `unknown` 收成成功或失败。
-   *
-   * **只有两种证明收得了口**：Host 自己那份回执，或者「已知没发生」
-   * 的断言。**证明无效就继续对账**——禁止自动再做。
-   */
   reconcile(ref: ExactRef<"effect">, proof: DispatchProof): Promise<Effect>;
-  /**
-   * 把人刚批的这一笔**记成一条规则**，下次同类不再问。
-   *
-   * 只接 `allow` 之后的调用——见 `PendingLedger` 那一侧的判断。
-   * 写进来的规则**排在冻住的规则集之后**：它加不进新的允许优先级，
-   * 只是在没人拒绝、也没人要问的时候把结果变成放行。
-   *
-   * 冻住的是**外面给的**规则集。人在这次运行里自己批的算这次运行的
-   * 一部分，所以它对后面几笔立刻生效——那正是人点「以后都允许」时
-   * 想要的；等到下一次 Run 才生效等于没记。
-   */
   remember(rule: PolicyRule): void;
-  /** 这次运行里人自己批出来的规则。App 拿它落盘到 user / project。 */
   remembered(): readonly PolicyRule[];
+  /** 可选取消信号结束原未派出提案；持久成功后才唤醒等待。 */
+  whenSettled(ref: ExactRef<"effect">, now: ClockReading, signal?: AbortSignal): Promise<Effect>;
   /**
-   * 等到这一笔**不再等人**。
-   *
-   * 这是「引擎停住」的落点：没有它，工具那道门只能把「在等人」当成
-   * 一次失败抛出去，于是模型收到一句「你的工具挂了」然后接着干——
-   * 人还没点，Run 已经往下走了。
-   *
-   * 人答完（`settle`）、被取消、或者那笔等待过期，都会醒。**醒不等于
-   * 被批准**：回来的是那一笔当时的状态，授权与否看它自己。
+   * 把落盘里的 Effect/Pending 读回现役账。不请求模型、不执行目标、
+   * 不重建旧闭包。派出意图按 Host inspectDispatch 分类。
    */
-  whenSettled(ref: ExactRef<"effect">, now: ClockReading): Promise<Effect>;
+  hydrate(now: ClockReading): Promise<void>;
+  readonly pendingRecoveryIssue: Error | undefined;
+  readonly effectRecoveryIssue: Error | undefined;
+  /**
+   * 当前作用域内已有 Effect 的只读恢复快照，含仍打开、未知与已结束的原记录。
+   * 关联 Pending 保留原引用、真实终态、来源和时刻；不把结束等待装回可回答集合。
+   */
+  readRecovery(): Promise<EffectRecoveryReport>;
 }
 
-/**
- * 派出权威这一口。**只要 Host 那四个方法**，不要整个 Host。
- *
- * 窄到这个程度，是因为链只关心「派出去没有」这一个事实；把整个
- * `PrologueHost` 传进来会让这一层顺手拿到出网和文件，那不是它的事。
- */
+export interface EffectRecoveryReport {
+  readonly effects: readonly Effect[];
+  readonly unavailable: readonly {
+    readonly kind: "pending" | "effect";
+    readonly why: string;
+  }[];
+}
+
 export interface DispatchAuthority {
   openDispatch(input: {
     readonly fingerprint: string;
@@ -195,13 +209,8 @@ export interface DispatchAuthority {
   }): Promise<DispatchReceipt>;
 }
 
-/**
- * 派出许可活多久。
- *
- * 准备到执行是**同一个用户动作**，给足余量就行；久到能被捡起来重放
- * 就失去意义了。
- */
 const DISPATCH_TTL_MS = 60_000;
+const DEFAULT_APPROVAL_TTL_MS = 10 * 60 * 1000;
 
 interface Held {
   state: EffectState;
@@ -209,49 +218,162 @@ interface Held {
   decision: PolicyDecision;
   pendingRef: ExactRef<"pending"> | undefined;
   dispatches: number;
+  preparedAtMs: number;
+}
+
+function isolateProposal(proposal: EffectProposal): EffectProposal {
+  const reviewRef = proposal.reviewRef;
+  const origin = freezeOrigin(proposal.origin);
+  return {
+    ...proposal,
+    ...(origin === undefined ? {} : { origin }),
+    ...(reviewRef === undefined
+      ? {}
+      : { reviewRef: mintRef(reviewRef.kind, reviewRef.id, reviewRef.revision) }),
+  };
+}
+
+function isolateSubject(subject: PolicySubject): PolicySubject {
+  if (subject.what === "path") {
+    return { what: "path", segments: [...subject.segments] };
+  }
+  if (subject.what === "command") {
+    return { what: "command", executable: subject.executable, argv: [...subject.argv] };
+  }
+  if (subject.what === "network") {
+    return { what: "network", origin: subject.origin };
+  }
+  if (subject.what === "tool") {
+    return { what: "tool", name: subject.name, input: subject.input };
+  }
+  if (subject.what === "surface") {
+    return { what: "surface", surface: subject.surface, scope: subject.scope, action: subject.action };
+  }
+  return { what: "other", label: subject.label };
+}
+
+function isolateRecoveryProposal(proposal: EffectProposal): EffectProposal {
+  const reviewRef = proposal.reviewRef;
+  const origin = proposal.origin;
+  return {
+    ...proposal,
+    subject: isolateSubject(proposal.subject),
+    ...(origin === undefined ? {} : { origin: { ...origin } }),
+    ...(reviewRef === undefined
+      ? {}
+      : { reviewRef: mintRef(reviewRef.kind, reviewRef.id, reviewRef.revision) }),
+  };
+}
+
+function isolateRecoveryPending(id: string, entry: HeldPending): Pending {
+  const effectRef = entry.effectRef;
+  const origin = entry.origin;
+  return {
+    ref: mintRef("pending", id),
+    kind: entry.kind,
+    state: entry.state,
+    why: entry.why,
+    options: entry.options.map((one) => ({ index: one.index, label: one.label })),
+    questions: entry.questions.map((one) => ({
+      index: one.index,
+      prompt: one.prompt,
+      options: one.options.map((option) => ({ index: option.index, label: option.label })),
+      ...(one.multiple === undefined ? {} : { multiple: one.multiple }),
+      ...(one.allowOther === undefined ? {} : { allowOther: one.allowOther }),
+    })),
+    effectRef:
+      effectRef === undefined ? undefined : mintRef(effectRef.kind, effectRef.id, effectRef.revision),
+    origin: origin === undefined ? undefined : { ...origin },
+    expiresAtMs: entry.expiresAtMs,
+    preparedAtMs: entry.preparedAtMs,
+  };
+}
+
+function isolateRecoveryEffect(id: string, entry: Held, pending: Pending | undefined): Effect {
+  return {
+    ref: mintRef("effect", id),
+    state: entry.state,
+    proposal: isolateRecoveryProposal(entry.proposal),
+    decision: { ...entry.decision },
+    pending,
+    preparedAtMs: entry.preparedAtMs,
+  };
+}
+
+function sourceWhy(error: unknown): string {
+  const row = error as { safeMessage?: string; message?: string } | undefined;
+  return row?.safeMessage ?? row?.message ?? "that source could not be read";
+}
+
+function asStoredProposal(proposal: EffectProposal): StoredEffectRecord["proposal"] {
+  return {
+    kind: proposal.kind,
+    subject: proposal.subject,
+    origin: proposal.origin,
+    escalation: proposal.escalation,
+    summary: proposal.summary,
+    inputFingerprint: proposal.inputFingerprint,
+    reviewRef: proposal.reviewRef,
+    approvalTtlMs: proposal.approvalTtlMs,
+  };
+}
+
+function fromStoredProposal(proposal: StoredEffectRecord["proposal"]): EffectProposal {
+  return {
+    kind: proposal.kind,
+    subject: proposal.subject,
+    summary: proposal.summary,
+    inputFingerprint: proposal.inputFingerprint,
+    ...(proposal.origin === undefined ? {} : { origin: proposal.origin }),
+    ...(proposal.escalation === undefined ? {} : { escalation: proposal.escalation }),
+    ...(proposal.reviewRef === undefined ? {} : { reviewRef: proposal.reviewRef }),
+    ...(proposal.approvalTtlMs === undefined ? {} : { approvalTtlMs: proposal.approvalTtlMs }),
+  };
 }
 
 export function createEffectChain(input: {
   readonly newId: () => string;
   readonly rules: readonly PolicyRule[];
   readonly posture: Posture;
-  /**
-   * 等待账落盘用的口。**不给就是纯内存的**——进程一重启，「有一笔写
-   * 在等你点」这件事就消失了。
-   */
-  readonly pendingStore?: PendingStore;
-  /**
-   * 派出权威。**「这一笔派出去没有」的真值来源。**
-   *
-   * 不给的话，栅栏就只剩 JS 侧那个计数器——它在崩溃之后不成立，
-   * 所以对账也就无从收口。
-   */
+  readonly store?: StoredPolicy;
   readonly authority?: DispatchAuthority;
+  /**
+   * 原 Review 是否仍可读。由装配根接 Resource 主人，链不解析正文。
+   * 缺原 Review 的待审不能当成可批准的完整操作。
+   */
+  readonly reviewAvailable?: (ref: ExactRef<"resource">) => boolean | Promise<boolean>;
 }): EffectChain {
-  /** 人在这次运行里自己批出来的。**永远排在冻住的规则集后面。** */
   const learned: PolicyRule[] = [];
-  /** 在等这一笔醒过来的人。一笔可以有多个等的人。 */
   const waiters = new Map<string, ((effect: Effect) => void)[]>();
+  // Share the original store for read-only history; linked mutations below still commit together.
+  const book = createPendingBook(input.newId, input.store);
+  const held = new Map<string, Held>();
+  const byFingerprint = new Map<string, string>();
+  let pendingRecoveryIssue: Error | undefined;
+  let effectRecoveryIssue: Error | undefined;
+  let writes = Promise.resolve();
+  let hydrated = false;
 
-/**
- * 往前推一段时间的读数。
- *
- * 只推单调钟：过期判定只看它。墙钟一起推的话，一次校时就能把「过期」
- * 算错——那正是不用墙钟判过期的原因。
- */
+  const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = writes.then(work, work);
+    writes = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+
   const nowPlus = (reading: ClockReading, ms: number): ClockReading => ({
     wallTimeMs: reading.wallTimeMs,
     monotonicMs: reading.monotonicMs + ms,
   });
 
-  /** 提案 → 策略目标。`escalation` 不给就是不逃。 */
   const targetOf = (proposal: EffectProposal): PolicyTarget => ({
     kind: proposal.kind,
     subject: proposal.subject,
     ...(proposal.escalation === undefined ? {} : { escalation: proposal.escalation }),
   });
 
-  /** 这一笔离开「等人」了，叫醒所有等的人。 */
   const wake = (id: string, effect: Effect): void => {
     const list = waiters.get(id);
     if (list === undefined) {
@@ -262,20 +384,79 @@ export function createEffectChain(input: {
       resolve(effect);
     }
   };
+
   const inForce = (): readonly PolicyRule[] =>
     learned.length < 1 ? input.rules : [...input.rules, ...learned];
-  const held = new Map<string, Held>();
-  // 同一输入指纹只准备一次，不新长版本。
-  const byFingerprint = new Map<string, string>();
-  const pendings = createPendingLedger(input.newId, input.pendingStore);
 
   const view = (id: string, entry: Held): Effect => ({
     ref: mintRef("effect", id),
     state: entry.state,
-    proposal: entry.proposal,
+    proposal: isolateProposal(entry.proposal),
     decision: entry.decision,
-    pending: entry.pendingRef === undefined ? undefined : pendings.get(entry.pendingRef),
+    pending: entry.pendingRef === undefined ? undefined : book.public.get(entry.pendingRef),
+    preparedAtMs: entry.preparedAtMs,
   });
+
+  const snapshot = (id: string, entry: Held): StoredEffectRecord => ({
+    id,
+    state: entry.state,
+    proposal: asStoredProposal(entry.proposal),
+    decision: entry.decision,
+    pendingId: entry.pendingRef?.id,
+    dispatches: entry.dispatches,
+    preparedAtMs: entry.preparedAtMs,
+  });
+
+  const persist = async (batch: {
+    readonly effects?: readonly { readonly id: string; readonly entry: Held }[];
+    readonly pendings?: readonly { readonly id: string; readonly held: HeldPending }[];
+  }): Promise<void> => {
+    if (input.store === undefined) {
+      return;
+    }
+    try {
+      await input.store.commit({
+        ...(batch.effects === undefined
+          ? {}
+          : { effects: batch.effects.map((one) => snapshot(one.id, one.entry)) }),
+        ...(batch.pendings === undefined ? {} : { pendings: batch.pendings }),
+      });
+    } catch (error) {
+      for (const one of batch.pendings ?? []) {
+        book.notifyFailure(one.id, error);
+      }
+      throw error;
+    }
+  };
+
+  const sourceUnavailable = (issue: Error | undefined, present: boolean): void => {
+    if (!present && issue !== undefined) {
+      throw issue;
+    }
+  };
+
+  const originalReviewAvailable = async (
+    ref: ExactRef<"resource"> | undefined,
+  ): Promise<boolean> => {
+    if (ref === undefined || input.reviewAvailable === undefined) {
+      return true;
+    }
+    try {
+      return Boolean(await input.reviewAvailable(ref));
+    } catch {
+      return false;
+    }
+  };
+
+  const rejectIfReviewUnavailable = async (entry: Held): Promise<void> => {
+    if (await originalReviewAvailable(entry.proposal.reviewRef)) {
+      return;
+    }
+    throw createPrologueError(
+      "EFFECT_NOT_AUTHORIZED",
+      "The original review is unavailable; this approval cannot complete the operation.",
+    );
+  };
 
   const load = (ref: ExactRef<"effect">): { id: string; entry: Held } => {
     const entry = held.get(ref.id);
@@ -285,223 +466,766 @@ export function createEffectChain(input: {
     return { id: ref.id, entry };
   };
 
+  const rejectUnlessDispatchable = (entry: Held): void => {
+    if (entry.state === "dispatching" || entry.dispatches > 0) {
+      throw createPrologueError(
+        "EFFECT_ALREADY_DISPATCHED",
+        "This effect already claimed its single dispatch slot.",
+      );
+    }
+    if (entry.state !== "authorized") {
+      throw createPrologueError(
+        "EFFECT_NOT_AUTHORIZED",
+        `This effect is ${entry.state}; only an authorized effect may be dispatched.` +
+          (entry.state === "denied"
+            ? ` Policy blocked it: ${entry.decision.why ?? `the decision was "${entry.decision.reason}"`}`
+            : ""),
+      );
+    }
+  };
+
+  const hostKnowsNotDispatched = async (entry: Held): Promise<boolean> => {
+    if (input.authority === undefined) {
+      return false;
+    }
+    try {
+      const receipt = await input.authority.inspectDispatch({
+        fingerprint: entry.proposal.inputFingerprint,
+      });
+      return receipt.state === "not-dispatched";
+    } catch {
+      return false;
+    }
+  };
+
+  const classifyDispatched = async (entry: Held): Promise<Held> => {
+    if (input.authority === undefined) {
+      return { ...entry, state: "reconcile-required" };
+    }
+    let receipt: DispatchReceipt;
+    try {
+      receipt = await input.authority.inspectDispatch({
+        fingerprint: entry.proposal.inputFingerprint,
+      });
+    } catch {
+      return { ...entry, state: "reconcile-required" };
+    }
+    if (receipt.state === "not-dispatched") {
+      return { ...entry, state: "failed" };
+    }
+    if (receipt.state === "unknown") {
+      return { ...entry, state: "reconcile-required" };
+    }
+    return {
+      ...entry,
+      state: receipt.ok === true ? "completed" : "failed",
+    };
+  };
+
+  const applyRemember = (
+    entry: Held,
+    remember: Readonly<{ scope: RuleScope; match?: RuleMatcher }> | undefined,
+  ): void => {
+    if (remember === undefined) {
+      return;
+    }
+    learned.push({
+      source: remember.scope === "session" ? "runtime" : remember.scope,
+      effect: "approved",
+      match: remember.match ?? narrowestMatch(entry.proposal.subject),
+      why: "A person allowed this and asked to be remembered.",
+    });
+  };
+
+  const linkedEffect = (pending: HeldPending): { id: string; entry: Held } | undefined => {
+    const effectId = pending.effectRef?.id;
+    if (effectId === undefined) {
+      return undefined;
+    }
+    const entry = held.get(effectId);
+    if (entry === undefined) {
+      return undefined;
+    }
+    return { id: effectId, entry };
+  };
+
+  const answerOne = async (
+    ref: ExactRef<"pending">,
+    answer: PendingAnswer,
+    now: ClockReading,
+  ): Promise<PendingOutcome> => {
+    const entry = book.peek(ref.id);
+    if (entry === undefined) {
+      throw createPrologueError("PENDING_ALREADY_SETTLED", "There is no such pending.");
+    }
+    const due = expireHeldIfDue(entry, now);
+    if (due.state === "expired" && entry.state === "open") {
+      await expireLinked(now);
+      throw createPrologueError("PENDING_EXPIRED", "This pending is expired; answering it changes nothing.");
+    }
+    const answered = answerHeldPending(entry, answer, now, input.newId);
+    const linked = entry.kind === "effect-approval" ? linkedEffect(entry) : undefined;
+    if (entry.kind === "effect-approval") {
+      if (linked === undefined || linked.entry.pendingRef?.id !== ref.id) {
+        throw createPrologueError(
+          "PENDING_KIND_MISMATCH",
+          "This approval is not the unique pending currently linked to its effect.",
+        );
+      }
+      if (linked.entry.state !== "awaiting-approval") {
+        throw createPrologueError(
+          "EFFECT_NOT_AUTHORIZED",
+          `This effect is ${linked.entry.state}; it is not waiting on a person.`,
+        );
+      }
+      if (answered.outcome.authorized) {
+        await rejectIfReviewUnavailable(linked.entry);
+      }
+    }
+
+    const nextEffect: Held | undefined =
+      linked === undefined
+        ? undefined
+        : {
+            ...linked.entry,
+            state: answered.outcome.authorized
+              ? "authorized"
+              : answered.reopened !== undefined
+                ? "awaiting-approval"
+                : "denied",
+            pendingRef:
+              answered.reopened === undefined
+                ? linked.entry.pendingRef
+                : mintRef("pending", answered.reopened.id),
+          };
+
+    const pendings = [{ id: ref.id, held: answered.held }];
+    if (answered.reopened !== undefined) {
+      pendings.push({ id: answered.reopened.id, held: answered.reopened.held });
+    }
+    await persist({
+      pendings,
+      effects: nextEffect === undefined || linked === undefined ? [] : [{ id: linked.id, entry: nextEffect }],
+    });
+    book.install(ref.id, answered.held);
+    book.notifyCommitted(ref.id);
+    if (answered.reopened !== undefined) {
+      book.install(answered.reopened.id, answered.reopened.held);
+    }
+    if (linked !== undefined && nextEffect !== undefined) {
+      held.set(linked.id, nextEffect);
+      if (answered.outcome.authorized) {
+        applyRemember(nextEffect, answered.outcome.remember);
+      }
+      if (answered.reopened === undefined) {
+        wake(linked.id, view(linked.id, nextEffect));
+      }
+    }
+    return {
+      pending: viewPending(ref.id, answered.held),
+      ...answered.outcome,
+      ...(answered.reopened === undefined
+        ? {}
+        : { reopened: viewPending(answered.reopened.id, answered.reopened.held) }),
+    };
+  };
+
+  const cancelPendingOne = async (ref: ExactRef<"pending">): Promise<Pending> => {
+    const entry = book.peek(ref.id);
+    if (entry === undefined) {
+      throw createPrologueError("PENDING_ALREADY_SETTLED", "There is no such pending.");
+    }
+    const next = cancelHeldPending(entry);
+    const linked = entry.kind === "effect-approval" ? linkedEffect(entry) : undefined;
+    const nextEffect =
+      linked !== undefined &&
+      linked.entry.pendingRef?.id === ref.id &&
+      linked.entry.state === "awaiting-approval" &&
+      linked.entry.dispatches === 0
+        ? { ...linked.entry, state: "cancelled" as const }
+        : undefined;
+    await persist({
+      pendings: [{ id: ref.id, held: next }],
+      effects: nextEffect === undefined || linked === undefined ? [] : [{ id: linked.id, entry: nextEffect }],
+    });
+    book.install(ref.id, next);
+    book.notifyCommitted(ref.id);
+    if (linked !== undefined && nextEffect !== undefined) {
+      held.set(linked.id, nextEffect);
+      wake(linked.id, view(linked.id, nextEffect));
+    }
+    return viewPending(ref.id, next);
+  };
+
+  const expireLinked = async (now: ClockReading): Promise<readonly Pending[]> => {
+    const expired: Pending[] = [];
+    const pendings: { id: string; held: HeldPending }[] = [];
+    const effects: { id: string; entry: Held }[] = [];
+    const wakes: string[] = [];
+    for (const id of book.ids()) {
+      const entry = book.peek(id);
+      if (entry === undefined) {
+        continue;
+      }
+      const next = expireHeldIfDue(entry, now);
+      if (entry.state !== "open" || next.state !== "expired") {
+        continue;
+      }
+      pendings.push({ id, held: next });
+      expired.push(viewPending(id, next));
+      const linked = next.kind === "effect-approval" ? linkedEffect(next) : undefined;
+      if (
+        linked !== undefined &&
+        linked.entry.pendingRef?.id === id &&
+        linked.entry.state === "awaiting-approval" &&
+        linked.entry.dispatches === 0
+      ) {
+        const denied = { ...linked.entry, state: "denied" as const };
+        effects.push({ id: linked.id, entry: denied });
+        wakes.push(linked.id);
+      }
+    }
+    if (pendings.length === 0 && effects.length === 0) {
+      return expired;
+    }
+    await persist({ pendings, effects });
+    for (const one of pendings) {
+      book.install(one.id, one.held);
+      book.notifyCommitted(one.id);
+    }
+    for (const one of effects) {
+      held.set(one.id, one.entry);
+    }
+    for (const id of wakes) {
+      const entry = held.get(id);
+      if (entry !== undefined) {
+        wake(id, view(id, entry));
+      }
+    }
+    return expired;
+  };
+
+  const cancelEffectOne = async (ref: ExactRef<"effect">): Promise<Effect> => {
+    const { id, entry } = load(ref);
+    if (entry.dispatches > 0 || entry.state === "dispatching") {
+      throw createPrologueError(
+        "EFFECT_ALREADY_DISPATCHED",
+        "This effect was already dispatched; cancelling cannot pretend it did not happen.",
+      );
+    }
+    if (
+      entry.state === "completed" ||
+      entry.state === "denied" ||
+      entry.state === "cancelled" ||
+      entry.state === "failed" ||
+      entry.state === "reconcile-required"
+    ) {
+      return view(id, entry);
+    }
+    let pendingHeld: { id: string; held: HeldPending } | undefined;
+    if (entry.pendingRef !== undefined) {
+      const pending = book.peek(entry.pendingRef.id);
+      if (pending?.state === "open") {
+        pendingHeld = { id: entry.pendingRef.id, held: cancelHeldPending(pending) };
+      }
+    }
+    const next: Held = { ...entry, state: "cancelled" };
+    await persist({
+      effects: [{ id, entry: next }],
+      pendings: pendingHeld === undefined ? [] : [pendingHeld],
+    });
+    if (pendingHeld !== undefined) {
+      book.install(pendingHeld.id, pendingHeld.held);
+      book.notifyCommitted(pendingHeld.id);
+    }
+    held.set(id, next);
+    const cancelled = view(id, next);
+    wake(id, cancelled);
+    return cancelled;
+  };
+
+  const pendings: PendingLedger = {
+    open(request, now) {
+      return enqueue(async () => {
+        const id = input.newId();
+        const entry = createHeldPending(request, now);
+        await persist({ pendings: [{ id, held: entry }] });
+        book.install(id, entry);
+        return viewPending(id, entry);
+      });
+    },
+    get(ref) {
+      return book.public.get(ref);
+    },
+    read(ref) {
+      return book.public.read(ref);
+    },
+    answer(ref, answer, now) {
+      return enqueue(() => answerOne(ref, answer, now));
+    },
+    cancel(ref) {
+      return enqueue(() => cancelPendingOne(ref));
+    },
+    whenSettled: bindWhenSettled({
+      enqueue,
+      peek: (id) => book.peek(id),
+      persistTerminal: async (id, next) => {
+        if (next.state === "cancelled") {
+          if (book.peek(id)?.state === "open") {
+            await cancelPendingOne(mintRef("pending", id));
+            return;
+          }
+          book.notifyCommitted(id);
+          return;
+        }
+        if (next.state === "expired") {
+          await expireLinked({
+            wallTimeMs: next.deadlineWallMs,
+            monotonicMs: next.expiresAtMs,
+          });
+          return;
+        }
+        await persist({ pendings: [{ id, held: next }] });
+        book.install(id, next);
+        book.notifyCommitted(id);
+      },
+      expireDue: async (at) => {
+        await expireLinked(at);
+      },
+      waits: book.waits,
+    }),
+    hasLiveWaiter(ref) {
+      return book.hasLiveWaiter(ref.id);
+    },
+    endLiveWaits() {
+      return enqueue(async () => {
+        for (const id of book.liveWaitIds()) {
+          const entry = book.peek(id);
+          if (entry === undefined) {
+            continue;
+          }
+          if (entry.state === "open") {
+            await cancelPendingOne(mintRef("pending", id));
+          } else {
+            book.notifyCommitted(id);
+          }
+        }
+      });
+    },
+    restore(now) {
+      return enqueue(async () => {
+        if (!hydrated && input.store !== undefined) {
+          await hydrateOne(now);
+        } else {
+          await expireLinked(now);
+        }
+        const back: Pending[] = [];
+        for (const id of book.ids()) {
+          const entry = book.peek(id);
+          if (entry?.state === "open") {
+            back.push(viewPending(id, entry));
+          }
+        }
+        if (pendingRecoveryIssue !== undefined && back.length === 0) {
+          throw pendingRecoveryIssue;
+        }
+        return Object.freeze(back);
+      });
+    },
+    onStoreFailure(sink) {
+      book.public.onStoreFailure(sink);
+    },
+    sweep(now) {
+      return enqueue(() => expireLinked(now));
+    },
+  };
+
+  async function hydrateOne(now: ClockReading): Promise<void> {
+    if (input.store === undefined) {
+      hydrated = true;
+      return;
+    }
+    const loaded = await input.store.loadAll();
+    pendingRecoveryIssue = loaded.pendingIssue;
+    effectRecoveryIssue = loaded.effectIssue;
+    const effectsById = new Map(loaded.effects.map((one) => [one.id, one]));
+    const openByEffect = new Map<string, { id: string; held: HeldPending }>();
+
+    for (const one of loaded.pendings) {
+      const revived = reviveHeldPending(one.held, now);
+      if (revived.status === "unrecoverable") {
+        pendingRecoveryIssue =
+          pendingRecoveryIssue ??
+          createPrologueError(
+            "STORAGE_RECONCILE_REQUIRED",
+            "A stored pending had no usable cross-process deadline and was not revived as an approval.",
+          );
+        continue;
+      }
+      if (revived.status === "ended") {
+        continue;
+      }
+      if (revived.held.kind === "effect-approval") {
+        const effectId = revived.held.effectRef?.id;
+        if (effectId === undefined || !effectsById.has(effectId)) {
+          pendingRecoveryIssue =
+            pendingRecoveryIssue ??
+            createPrologueError(
+              "STORAGE_RECONCILE_REQUIRED",
+              "A stored approval pending is missing its effect and was not treated as approvable.",
+            );
+          continue;
+        }
+        if (revived.status === "open") {
+          openByEffect.set(effectId, { id: one.id, held: revived.held });
+        }
+      }
+      book.install(one.id, revived.held);
+    }
+
+    const dirtyEffects: { id: string; entry: Held }[] = [];
+    const dirtyPendings: { id: string; held: HeldPending }[] = [];
+
+    for (const record of loaded.effects) {
+      let entry: Held = {
+        state: record.state,
+        proposal: isolateProposal(fromStoredProposal(record.proposal)),
+        decision: record.decision,
+        pendingRef: record.pendingId === undefined ? undefined : mintRef("pending", record.pendingId),
+        dispatches: record.dispatches,
+        preparedAtMs: record.preparedAtMs,
+      };
+      if (record.state === "dispatching" || record.state === "reconcile-required") {
+        entry = await classifyDispatched(entry);
+        if (entry.state !== record.state) {
+          dirtyEffects.push({ id: record.id, entry });
+        }
+      } else if (record.state === "awaiting-approval") {
+        const open = openByEffect.get(record.id);
+        const named = record.pendingId === undefined ? undefined : book.peek(record.pendingId);
+        const current =
+          named?.state === "open"
+            ? { id: record.pendingId as string, held: named }
+            : open;
+        if (current === undefined) {
+          const namedExpired = named?.state === "expired";
+          entry = {
+            ...entry,
+            state: "denied",
+            pendingRef: named === undefined ? entry.pendingRef : mintRef("pending", record.pendingId as string),
+          };
+          if (!namedExpired && named === undefined) {
+            pendingRecoveryIssue =
+              pendingRecoveryIssue ??
+              createPrologueError(
+                "STORAGE_RECONCILE_REQUIRED",
+                "An awaiting effect is missing a coherent pending and was not revived as approvable.",
+              );
+          }
+          dirtyEffects.push({ id: record.id, entry });
+        } else {
+          const pendingRef = mintRef("pending", current.id);
+          entry = { ...entry, pendingRef };
+          if (pendingRef.id !== record.pendingId) {
+            dirtyEffects.push({ id: record.id, entry });
+          }
+        }
+      }
+      if (
+        entry.state === "awaiting-approval" &&
+        !(await originalReviewAvailable(entry.proposal.reviewRef))
+      ) {
+        effectRecoveryIssue =
+          effectRecoveryIssue ??
+          createPrologueError(
+            "STORAGE_RECONCILE_REQUIRED",
+            "The original review is unavailable; this approval cannot complete the operation.",
+          );
+      }
+      held.set(record.id, entry);
+      byFingerprint.set(entry.proposal.inputFingerprint, record.id);
+    }
+
+    for (const id of book.ids()) {
+      const pending = book.peek(id);
+      if (pending === undefined || pending.state !== "expired" || pending.kind !== "effect-approval") {
+        continue;
+      }
+      const linked = linkedEffect(pending);
+      if (
+        linked !== undefined &&
+        linked.entry.state === "awaiting-approval" &&
+        linked.entry.pendingRef?.id === id
+      ) {
+        const denied = { ...linked.entry, state: "denied" as const };
+        held.set(linked.id, denied);
+        dirtyEffects.push({ id: linked.id, entry: denied });
+      }
+    }
+
+    await expireLinked(now);
+
+    if (dirtyEffects.length > 0 || dirtyPendings.length > 0) {
+      try {
+        await persist({ effects: dirtyEffects, pendings: dirtyPendings });
+      } catch (error) {
+        pendingRecoveryIssue =
+          pendingRecoveryIssue ??
+          (error instanceof Error
+            ? error
+            : createPrologueError("STORAGE_UNAVAILABLE", "Hydrated policy could not be committed."));
+      }
+    }
+    hydrated = true;
+  }
+
   return {
     pendings,
+    get pendingRecoveryIssue() {
+      return pendingRecoveryIssue;
+    },
+    get effectRecoveryIssue() {
+      return effectRecoveryIssue;
+    },
 
     evaluate(proposal: EffectProposal): PolicyDecision {
       return evaluate(inForce(), targetOf(proposal), input.posture);
     },
 
-    prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Effect {
-      const existing = byFingerprint.get(proposal.inputFingerprint);
-      if (existing !== undefined) {
-        // 同一键同一内容再来一次：回原来那一笔，不新长版本。
-        return view(existing, held.get(existing) as Held);
-      }
+    restriction(proposal: EffectProposal): PolicyOutcome | undefined {
+      return tightening(evaluate(inForce(), targetOf(proposal), input.posture));
+    },
 
-      const target: PolicyTarget = targetOf(proposal);
-      const ruled = evaluate(inForce(), target, input.posture);
-      // **只能加严。** 外层给的 `restrict` 把放行变成询问或拒绝，
-      // 但把不了拒绝变成放行。
-      const decision: PolicyDecision =
-        restrict === undefined || OUTCOME_SEVERITY[restrict] <= OUTCOME_SEVERITY[ruled.outcome]
-          ? ruled
-          : { ...ruled, outcome: restrict, reason: "hook-restricted" };
+    prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Promise<Effect> {
+      return enqueue(async () => {
+        const existing = byFingerprint.get(proposal.inputFingerprint);
+        if (existing !== undefined) {
+          return view(existing, held.get(existing) as Held);
+        }
 
-      const id = input.newId();
-      const entry: Held = {
-        state: decision.outcome === "deny" ? "denied" : decision.outcome === "ask" ? "awaiting-approval" : "authorized",
-        proposal,
-        decision,
-        pendingRef: undefined,
-        dispatches: 0,
-      };
+        const target: PolicyTarget = targetOf(proposal);
+        const ruled = evaluate(inForce(), target, input.posture);
+        const said = restrict === "allow" ? undefined : restrict;
+        const merged = stricter(tightening(ruled), said);
+        const decision: PolicyDecision =
+          merged === undefined || merged === ruled.outcome
+            ? ruled
+            : { ...ruled, outcome: merged, reason: "hook-restricted" };
 
-      if (decision.outcome === "ask") {
-        // 不能先把动作标成等待却没有等待记录——所以这两件事一起落。
-        const pending = pendings.open(
-          {
-            kind: "effect-approval",
-            why: decision.why ?? proposal.summary,
-            ttlMs: proposal.approvalTtlMs ?? 10 * 60 * 1000,
-            effectRef: mintRef("effect", id),
-          },
-          now,
-        );
-        entry.pendingRef = pending.ref;
-      }
+        const id = input.newId();
+        const isolated = isolateProposal(proposal);
+        const entry: Held = {
+          state:
+            decision.outcome === "deny"
+              ? "denied"
+              : decision.outcome === "ask"
+                ? "awaiting-approval"
+                : "authorized",
+          proposal: isolated,
+          decision,
+          pendingRef: undefined,
+          dispatches: 0,
+          preparedAtMs: now.wallTimeMs,
+        };
 
-      held.set(id, entry);
-      byFingerprint.set(proposal.inputFingerprint, id);
-      return view(id, entry);
+        let pending: { id: string; held: HeldPending } | undefined;
+        if (decision.outcome === "ask") {
+          const pendingId = input.newId();
+          pending = {
+            id: pendingId,
+            held: createHeldPending(
+              {
+                kind: "effect-approval",
+                why: decision.why ?? proposal.summary,
+                ttlMs: proposal.approvalTtlMs ?? DEFAULT_APPROVAL_TTL_MS,
+                effectRef: mintRef("effect", id),
+                ...(proposal.origin === undefined ? {} : { origin: proposal.origin }),
+              },
+              now,
+            ),
+          };
+          entry.pendingRef = mintRef("pending", pendingId);
+        }
+
+        await persist({
+          effects: [{ id, entry }],
+          pendings: pending === undefined ? [] : [pending],
+        });
+        if (pending !== undefined) {
+          book.install(pending.id, pending.held);
+        }
+        held.set(id, entry);
+        byFingerprint.set(proposal.inputFingerprint, id);
+        return view(id, entry);
+      });
     },
 
     find(inputFingerprint: string): Effect | undefined {
       const id = byFingerprint.get(inputFingerprint);
-      return id === undefined ? undefined : view(id, held.get(id) as Held);
+      if (id !== undefined) {
+        return view(id, held.get(id) as Held);
+      }
+      sourceUnavailable(effectRecoveryIssue, false);
+      return undefined;
     },
 
     get(ref: ExactRef<"effect">): Effect | undefined {
       const entry = held.get(ref.id);
-      return entry === undefined ? undefined : view(ref.id, entry);
+      if (entry !== undefined) {
+        return view(ref.id, entry);
+      }
+      sourceUnavailable(effectRecoveryIssue, false);
+      return undefined;
     },
 
     openEffects(): readonly Effect[] {
       return Object.freeze(
         [...held.entries()]
           .filter(([, entry]) => entry.state === "reconcile-required")
-          .map(([id]) => view(id, held.get(id) as never)),
+          .map(([id, entry]) => view(id, entry)),
       );
     },
 
-    settle(
-      ref: ExactRef<"effect">,
-      authorized: boolean,
-      remember?: Readonly<{ scope: RuleScope; match?: RuleMatcher }>,
-    ): Effect {
+    async whenSettled(ref: ExactRef<"effect">, now: ClockReading, signal?: AbortSignal): Promise<Effect> {
+      if (signal?.aborted) {
+        return enqueue(() => cancelEffectOne(ref));
+      }
       const { id, entry } = load(ref);
       if (entry.state !== "awaiting-approval") {
-        throw createPrologueError(
-          "EFFECT_NOT_AUTHORIZED",
-          `This effect is ${entry.state}; it is not waiting on a person.`,
-        );
-      }
-      // 只有 allow 会把动作变成已授权。`later` 传进来的是 false——
-      // 不能因为没人点按钮就把询问当成已经批准。
-      entry.state = authorized ? "authorized" : "denied";
-      if (authorized && remember !== undefined) {
-        /*
-         * 写回只跟着**真的授权**走。没批准就记一条允许，等于把一次
-         * 犹豫读成了同意。
-         *
-         * 不给 `match` 就取最窄的那条：人点的是「这一次可以」，放宽
-         * 得是人自己再说一次。
-         */
-        learned.push({
-          source: remember.scope === "session" ? "runtime" : remember.scope,
-          // **`approved` 不是 `allow`。** 见 `RuleEffect`：一条普通的允许
-          // 盖不过站着的 `ask`，那样「下次不再问」根本不成立。
-          effect: "approved",
-          match: remember.match ?? narrowestMatch(entry.proposal.subject),
-          why: "A person allowed this and asked to be remembered.",
-        });
-      }
-      const settled = view(id, entry);
-      wake(id, settled);
-      return settled;
-    },
-
-    async whenSettled(ref: ExactRef<"effect">, now: ClockReading): Promise<Effect> {
-      const { id, entry } = load(ref);
-      if (entry.state !== "awaiting-approval") {
-        // 已经不在等人了。**不挂在这儿等一个永远不来的答案。**
         return view(id, entry);
       }
       const pending = entry.pendingRef;
       if (pending === undefined) {
         return view(id, entry);
       }
-      const open = pendings.get(pending);
-      /*
-       * 也给过期留一条醒的路。
-       *
-       * 过期时没人会调 `settle`，只挂在 `settle` 上就会等到天荒地老——
-       * 而那笔等待早就作废了。所以到点自己去扫一次。
-       */
+      const open = book.peek(pending.id);
       const leftMs = Math.max(0, (open?.expiresAtMs ?? now.monotonicMs) - now.monotonicMs);
-      return new Promise<Effect>((resolve) => {
+      return new Promise<Effect>((resolve, reject) => {
+        const cleanup = (): void => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", cancel);
+          const remaining = waiters.get(id)?.filter(one => one !== finish);
+          if (remaining?.length) waiters.set(id, remaining);
+          else waiters.delete(id);
+        };
+        const finish = (effect: Effect): void => {
+          cleanup();
+          resolve(effect);
+        };
+        const fail = (error: unknown): void => {
+          cleanup();
+          reject(error);
+        };
+        const cancel = (): void => {
+          void enqueue(() => cancelEffectOne(ref)).then(finish, fail);
+        };
         const list = waiters.get(id) ?? [];
-        list.push(resolve);
+        list.push(finish);
         waiters.set(id, list);
         const timer = setTimeout(() => {
-          // 到点了：把过期定死，然后按当时的状态醒。
-          pendings.sweep(nowPlus(now, leftMs));
-          const list2 = waiters.get(id);
-          if (list2 !== undefined) {
-            waiters.delete(id);
-            for (const one of list2) {
-              one(view(id, entry));
+          void enqueue(async () => {
+            await expireLinked(nowPlus(now, leftMs));
+            const list2 = waiters.get(id);
+            if (list2 !== undefined) {
+              waiters.delete(id);
+              const current = held.get(id) as Held;
+              for (const one of list2) {
+                one(view(id, current));
+              }
             }
-          }
+          }).catch(fail);
         }, leftMs);
         timer.unref?.();
+        signal?.addEventListener("abort", cancel, { once: true });
+        if (signal?.aborted) cancel();
       });
     },
 
     async dispatch(ref, { recheck, run }): Promise<EffectReceipt> {
-      const { id, entry } = load(ref);
-      if (entry.state === "dispatching" || entry.dispatches > 0) {
-        // 派出栅栏：已派出不得再派。同一批准被重试，不变成第二次执行。
-        throw createPrologueError(
-          "EFFECT_ALREADY_DISPATCHED",
-          "This effect already claimed its single dispatch slot.",
-        );
-      }
-      if (entry.state !== "authorized") {
-        throw createPrologueError(
-          "EFFECT_NOT_AUTHORIZED",
-          `This effect is ${entry.state}; only an authorized effect may be dispatched.`,
-        );
-      }
-
-      // Host 在执行前重新核对当前事实。不过就失败，执行次数为零。
-      const stillGood = await recheck(view(id, entry));
-      if (!stillGood) {
-        entry.state = "failed";
-        throw createPrologueError(
-          "POLICY_DENIED",
-          "The Host rechecked current facts before dispatch and refused; nothing was executed.",
-        );
-      }
-
-      /*
-       * **栅栏的真值在 Host 那边。**
-       *
-       * JS 侧那个 `dispatches` 计数器是本进程的记忆——崩溃就没了，
-       * 重启之后这一笔就成了薛定谔的。所以先跟 Host 开一笔：同一指纹
-       * 第二次来它自己会拒，而且它的记录**落盘**。
-       */
-      const permit = await input.authority?.openDispatch({
-        fingerprint: entry.proposal.inputFingerprint,
-        policyReceipt: id,
-        ttlMs: DISPATCH_TTL_MS,
-      });
-      entry.state = "dispatching";
-      entry.dispatches += 1;
-      try {
-        await run(view(id, entry));
-        entry.state = "completed";
-        if (permit !== undefined) {
-          await input.authority?.closeDispatch({ permit, ok: true });
+      const loaded = load(ref);
+      rejectUnlessDispatchable(loaded.entry);
+      const stillGood = await recheck(view(loaded.id, loaded.entry));
+      await enqueue(async () => {
+        const { id, entry } = load(ref);
+        rejectUnlessDispatchable(entry);
+        if (!stillGood) {
+          const failed: Held = { ...entry, state: "failed" };
+          await persist({ effects: [{ id, entry: failed }] });
+          held.set(id, failed);
+          throw createPrologueError(
+            "POLICY_DENIED",
+            "The Host rechecked current facts before dispatch and refused; nothing was executed.",
+          );
         }
+        const next: Held = { ...entry, state: "dispatching", dispatches: entry.dispatches + 1 };
+        await persist({ effects: [{ id, entry: next }] });
+        held.set(id, next);
+      });
+
+      const { id, entry } = load(ref);
+      const rememberResult = async (next: Held, required: boolean): Promise<void> => {
+        await enqueue(async () => {
+          const live = load(ref).entry;
+          const written: Held = { ...live, state: next.state };
+          try {
+            await persist({ effects: [{ id, entry: written }] });
+            held.set(id, written);
+          } catch (error) {
+            held.set(id, { ...live, state: "reconcile-required" });
+            if (required) {
+              throw error;
+            }
+          }
+        });
+      };
+
+      let permit: DispatchPermit | undefined;
+      try {
+        permit = await input.authority?.openDispatch({
+          fingerprint: entry.proposal.inputFingerprint,
+          policyReceipt: id,
+          ttlMs: DISPATCH_TTL_MS,
+        });
       } catch (error) {
-        // 结果未知的那种失败进对账，绝不自动再做一次。
+        const knownClear = await hostKnowsNotDispatched(load(ref).entry);
+        await rememberResult({ ...load(ref).entry, state: knownClear ? "failed" : "reconcile-required" }, false);
+        throw error;
+      }
+      try {
+        await run(view(id, load(ref).entry));
+      } catch (error) {
         const code = (error as { code?: unknown } | undefined)?.code;
         const unknown = code === "EFFECT_RECONCILE_REQUIRED";
-        entry.state = unknown ? "reconcile-required" : "failed";
+        await rememberResult(
+          { ...load(ref).entry, state: unknown ? "reconcile-required" : "failed" },
+          true,
+        );
         if (permit !== undefined && !unknown) {
-          /*
-           * 明确失败的收口，让 Host 也记下来。
-           *
-           * **结果未知的那一笔不收** —— 收了就等于替它断言「没发生」，
-           * 而那正是要靠证明才能说的话。
-           */
           await input.authority?.closeDispatch({ permit, ok: false }).catch(() => undefined);
         }
         throw error;
       }
-      return { ref, state: entry.state, dispatches: entry.dispatches };
+      try {
+        if (permit !== undefined) {
+          await input.authority?.closeDispatch({ permit, ok: true });
+        }
+      } catch (error) {
+        await rememberResult({ ...load(ref).entry, state: "reconcile-required" }, false);
+        throw error;
+      }
+      try {
+        await rememberResult({ ...load(ref).entry, state: "completed" }, true);
+      } catch (error) {
+        await rememberResult({ ...load(ref).entry, state: "reconcile-required" }, false);
+        throw error;
+      }
+      const done = load(ref).entry;
+      return { ref, state: done.state, dispatches: done.dispatches };
     },
 
     async inspectDispatch(ref: ExactRef<"effect">): Promise<DispatchReceipt> {
       const { entry } = load(ref);
       if (input.authority === undefined) {
-        /*
-         * 没接派出权威。**不许猜。**
-         *
-         * 「我这边没记录，所以大概没发出」正是这一册禁的那句话——
-         * 说不出就报 `unknown`，让它留在对账里。
-         */
         return {
           fingerprint: entry.proposal.inputFingerprint,
           state: "unknown",
@@ -521,35 +1245,28 @@ export function createEffectChain(input: {
         );
       }
       if (input.authority === undefined) {
-        // 没有真值来源就收不了口。留在对账里。
         return view(id, entry);
       }
       const settled = await input.authority.settleDispatch({
         fingerprint: entry.proposal.inputFingerprint,
         proof,
       });
-      /*
-       * **证明无效就还是对账中。**
-       *
-       * Host 回 `unknown` 表示这份证明它不认——那这一笔就不动，
-       * 不许因为「有人交了个东西过来」就当收了口。
-       */
       if (settled.state === "unknown") {
         return view(id, entry);
       }
-      entry.state = settled.state === "dispatched" && settled.ok === true ? "completed" : "failed";
-      return view(id, entry);
+      return enqueue(async () => {
+        const current = held.get(id);
+        if (current === undefined || current.state !== "reconcile-required") {
+          return view(id, current ?? entry);
+        }
+        current.state = settled.state === "dispatched" && settled.ok === true ? "completed" : "failed";
+        await persist({ effects: [{ id, entry: current }] });
+        return view(id, current);
+      });
     },
 
     remember(rule: PolicyRule): void {
       if (rule.effect !== "approved") {
-        /*
-         * 写回只写**人批过的那一档**。
-         *
-         * 拒绝和询问也能写回的话，一次「这次别做」就会变成一条谁也看
-         * 不见的长期禁令——而那本该是 App 明确配的规则，不是从一次
-         * 回答里长出来的。
-         */
         throw createPrologueError(
           "POLICY_RULE_INVALID",
           "Only a standing approval can be remembered from an approval.",
@@ -562,26 +1279,75 @@ export function createEffectChain(input: {
       return Object.freeze([...learned]);
     },
 
-    cancel(ref: ExactRef<"effect">): Effect {
-      const { id, entry } = load(ref);
-      if (entry.dispatches > 0 || entry.state === "dispatching") {
-        // 已经派出的不能用取消冒充没执行。
-        throw createPrologueError(
-          "EFFECT_ALREADY_DISPATCHED",
-          "This effect was already dispatched; cancelling cannot pretend it did not happen.",
-        );
-      }
-      if (entry.state === "completed" || entry.state === "denied" || entry.state === "cancelled") {
-        return view(id, entry);
-      }
-      if (entry.pendingRef !== undefined) {
-        const pending = pendings.get(entry.pendingRef);
-        if (pending?.state === "open") {
-          pendings.cancel(entry.pendingRef);
+    cancel(ref: ExactRef<"effect">): Promise<Effect> {
+      return enqueue(() => cancelEffectOne(ref));
+    },
+
+    hydrate(now: ClockReading): Promise<void> {
+      return enqueue(() => hydrateOne(now));
+    },
+
+    readRecovery(): Promise<EffectRecoveryReport> {
+      return enqueue(async () => {
+        const unavailable: { kind: "pending" | "effect"; why: string }[] = [];
+        const seen = new Set<string>();
+        const note = (kind: "pending" | "effect", error: unknown): void => {
+          const why = sourceWhy(error);
+          const key = `${kind}:${why}`;
+          if (seen.has(key)) {
+            return;
+          }
+          seen.add(key);
+          unavailable.push({ kind, why });
+        };
+        if (effectRecoveryIssue !== undefined) {
+          note("effect", effectRecoveryIssue);
         }
-      }
-      entry.state = "cancelled";
-      return view(id, entry);
+        if (pendingRecoveryIssue !== undefined) {
+          note("pending", pendingRecoveryIssue);
+        }
+
+        const storedPendings = new Map<string, HeldPending>();
+        if (input.store !== undefined) {
+          try {
+            const loaded = await input.store.loadAll();
+            if (loaded.effectIssue !== undefined) {
+              note("effect", loaded.effectIssue);
+            }
+            if (loaded.pendingIssue !== undefined) {
+              note("pending", loaded.pendingIssue);
+            }
+            for (const one of loaded.pendings) {
+              storedPendings.set(one.id, one.held);
+            }
+          } catch (error) {
+            note("effect", error);
+            note("pending", error);
+          }
+        }
+
+        const effects = [...held.entries()].map(([id, entry]) => {
+          const pendingId = entry.pendingRef?.id;
+          let pending: Pending | undefined;
+          if (pendingId !== undefined) {
+            const live = book.peek(pendingId);
+            if (live !== undefined) {
+              pending = isolateRecoveryPending(pendingId, live);
+            } else {
+              const stored = storedPendings.get(pendingId);
+              if (stored !== undefined && stored.state !== "open") {
+                pending = isolateRecoveryPending(pendingId, stored);
+              }
+            }
+          }
+          return isolateRecoveryEffect(id, entry, pending);
+        });
+
+        return Object.freeze({
+          effects: Object.freeze(effects),
+          unavailable: Object.freeze(unavailable),
+        });
+      });
     },
   };
 }

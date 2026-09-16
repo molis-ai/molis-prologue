@@ -36,9 +36,24 @@ export interface DocumentParser {
 export interface ParseLimits {
   /** 抽出来的文本最多多少字。超了截断并标明。 */
   readonly maxChars: number;
+  /**
+   * 进解析器的字节最多多少。**超了整份失败，不给半份**——半份 PDF
+   * 解出来的文字看起来是好的。
+   *
+   * 这一条和 `maxChars` 管的不是一回事：抽出来的文本再小，解析的
+   * 时候原件、文本、解析器自己的中间结构是**同时**在内存里的。
+   *
+   * 走授权根那条路时这是唯一的上限——文件多大都有可能。走资源引用
+   * 那条路时，资源库自己单份的上限一般更紧，这一条只有在被调小到
+   * 它以下时才轮得到它说话。
+   */
+  readonly maxBytes: number;
 }
 
-export const DEFAULT_PARSE_LIMITS: ParseLimits = Object.freeze({ maxChars: 40_000 });
+export const DEFAULT_PARSE_LIMITS: ParseLimits = Object.freeze({
+  maxChars: 40_000,
+  maxBytes: 8 * 1024 * 1024,
+});
 
 export interface ParsedDocument {
   /** 抽出来的文本，已经截过。 */

@@ -14,3 +14,4 @@ export {
   type RosterSlot,
   type ScenarioPack,
 } from "./pack.js";
+export { clonePack } from "./pack.js";

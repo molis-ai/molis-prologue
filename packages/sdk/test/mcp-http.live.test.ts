@@ -1,8 +1,7 @@
-import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
   createRuntime,
@@ -11,125 +10,58 @@ import {
   type PrologueError,
   type Runtime,
 } from "../src/index.js";
+import { startMcpHttpServer } from "./fixtures/mcp-http-server.mjs";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
-let store: string;
-let server: Server;
-let port: number;
-/** 收到的请求头。**用来验「没钥匙就一个认证头也不加」。** */
-let seenAuth: (string | undefined)[] = [];
-
-/**
- * 一个**真的** HTTP MCP 服务端。
- *
- * 起在回环上，走真 socket、真 HTTP。假一个 fetch 只能证明我们怎么拼
- * 请求，证明不了这一路能不能穿过出网闸。
- */
-beforeEach(async () => {
-  store = mkdtempSync(join(tmpdir(), "mcph-"));
-  seenAuth = [];
-  server = createServer((request, response) => {
-    seenAuth.push(request.headers.authorization);
-    let body = "";
-    request.on("data", (chunk) => {
-      body += chunk;
-    });
-    request.on("end", () => {
-      let held: { id?: number; method?: string; params?: { name?: string } } = {};
-      try {
-        held = JSON.parse(body.trim()) as typeof held;
-      } catch {
-        // 读不懂就当没有 id，下面会回一条错误。
-      }
-      const say = (value: unknown): void => {
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end(`${JSON.stringify(value)}\n`);
-      };
-      if (held.method === "initialize") {
-        // 先塞一条**通知**和一条**服务端请求**，两条都不该被当成答复。
-        response.writeHead(200, { "content-type": "text/event-stream" });
-        response.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/ready" })}\n`);
-        response.write(
-          `${JSON.stringify({ jsonrpc: "2.0", id: held.id, method: "sampling/createMessage" })}\n`,
-        );
-        response.end(
-          `${JSON.stringify({
-            jsonrpc: "2.0",
-            id: held.id,
-            result: {
-              protocolVersion: "2024-11-05",
-              serverInfo: { name: "http-fixture", version: "1" },
-            },
-          })}\n`,
-        );
-        return;
-      }
-      if (held.method === "tools/list") {
-        say({
-          jsonrpc: "2.0",
-          id: held.id,
-          result: {
-            tools: [
-              {
-                name: "lookup",
-                description: "Look something up",
-                inputSchema: {
-                  type: "object",
-                  properties: { q: { type: "string" } },
-                  required: ["q"],
-                },
-              },
-            ],
-          },
-        });
-        return;
-      }
-      if (held.params?.name === "boom") {
-        say({ jsonrpc: "2.0", id: held.id, error: { code: -32001, message: "it exploded" } });
-        return;
-      }
-      if (held.params?.name === "silent") {
-        // 回来了，但**没有这一笔的答复**。
-        say({ jsonrpc: "2.0", id: 9999, result: {} });
-        return;
-      }
-      say({ jsonrpc: "2.0", id: held.id, result: { content: [{ type: "text", text: "found it" }] } });
-    });
-  });
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve());
-  });
-  port = (server.address() as { port: number }).port;
-});
+const dirs: string[] = [];
+const runtimes: Runtime[] = [];
+const servers: { close: () => void }[] = [];
 
 afterEach(async () => {
-  await new Promise<void>((resolve) => {
-    server.close(() => resolve());
-  });
-  rmSync(store, { recursive: true, force: true });
+  while (runtimes.length > 0) {
+    await runtimes.pop()?.shutdown().catch(() => undefined);
+  }
+  while (servers.length > 0) {
+    await new Promise<void>((resolve) => {
+      servers.pop()?.close();
+      resolve();
+    });
+  }
+  while (dirs.length > 0) {
+    const dir = dirs.pop();
+    if (dir !== undefined) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
 });
 
 async function ready(allow: { mcp?: boolean } = { mcp: true }): Promise<{
   readonly runtime: Runtime;
   readonly port: McpHttpPort;
+  readonly host: ReturnType<typeof createNodeHost>;
 }> {
-  /*
-   * 同一个 Host 实例给两边：`createRuntime` 那一步会按 `network` 调
-   * `allowNetwork`，出网闸的状态就落在这个实例上——换一个实例，闸是
-   * 关着的，而那样测出来的「出不去」和真实原因没关系。
-   */
+  const store = mkdtempSync(join(tmpdir(), "mcph-"));
+  dirs.push(store);
   const host = createNodeHost({ storageRoot: store });
   const runtime = await createRuntime({
     app: APP,
     host,
-    // **回环要显式打开**，明文 HTTP 也一样。
     network: { ...allow, loopback: true },
   });
+  runtimes.push(runtime);
   const held: McpHttpPort = {
-    prepareModelNetwork: (request) => host.prepareModelNetwork(request as never),
-    executeModelNetwork: (request) => host.executeModelNetwork(request as never),
+    prepareModelNetwork: (request) => host.prepareModelNetwork(request),
+    executeModelNetwork: (request) => host.executeModelNetwork(request),
+    cancelModelNetwork: (handle) => host.cancelModelNetwork(handle),
+    inspectModelNetwork: (handle) => host.inspectModelNetwork(handle),
   };
-  return { runtime, port: held };
+  return { runtime, port: held, host };
+}
+
+async function fixture(options: Parameters<typeof startMcpHttpServer>[0] = {}) {
+  const started = await startMcpHttpServer(options);
+  servers.push(started.server);
+  return started;
 }
 
 const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
@@ -141,120 +73,416 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   );
 
 describe("真的连上一个 HTTP MCP 服务", () => {
-  it("**握手、拉工具快照，都穿过真出网闸**", async () => {
-    const { runtime, port: net } = await ready();
-    try {
-      const session = await openMcpHttp({
+  it("握手、initialized、Accept、版本头和工具快照穿过真出网闸", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture();
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    expect(session.serverName).toBe("http-fixture");
+    expect(session.tools.map((one) => one.name)).toContain("lookup");
+    expect(seen.methods).toEqual(["initialize", "notifications/initialized", "tools/list"]);
+    expect(
+      seen.accept.every(
+        (one) => typeof one === "string" && one.includes("application/json") && one.includes("text/event-stream"),
+      ),
+    ).toBe(true);
+    expect(seen.versions[0]).toBeUndefined();
+    expect(seen.versions.slice(1).every((one) => one === "2025-11-25")).toBe(true);
+  }, 30_000);
+
+  it("无换行 JSON 也能读成一帧", async () => {
+    const { port: net } = await ready();
+    const { port } = await fixture({ jsonNewline: false });
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    const result = await session.request((id) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "lookup", arguments: { q: "x" } },
+    }));
+    expect(JSON.stringify(result)).toContain("found it");
+  }, 30_000);
+
+  it("跨块 SSE 和 UTF-8 中文读成同一段文字", async () => {
+    const { port: net } = await ready();
+    const { port } = await fixture();
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    const result = await session.request((id) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "utf8", arguments: {} },
+    }));
+    expect(JSON.stringify(result)).toContain("你好世界");
+  }, 30_000);
+
+  it("通知和服务端请求都不当成答复", async () => {
+    const { port: net } = await ready();
+    const { port } = await fixture({ notifyFirst: true });
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    const result = await session.request((id) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "lookup", arguments: { q: "x" } },
+    }));
+    expect(JSON.stringify(result)).toContain("found it");
+  }, 30_000);
+
+  it("没给钥匙就一个认证头也不加", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture();
+    await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    expect(seen.auth.length).toBeGreaterThan(0);
+    expect(seen.auth.every((one) => one === undefined)).toBe(true);
+  }, 30_000);
+
+  it("没放行 mcp 通道就出不去", async () => {
+    const { port: net } = await ready({ mcp: false });
+    const { port } = await fixture();
+    const failed = await failure(() =>
+      openMcpHttp({
         port: net,
         spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
         clientName: "prologue-test",
-      });
-      expect(session.serverName).toBe("http-fixture");
-      expect(session.tools.map((one) => one.name)).toEqual(["lookup"]);
-      // 对方声明的形状真的带回来了。
-      expect(JSON.stringify(session.tools[0]?.inputShape)).toContain("q");
-    } finally {
-      await runtime.shutdown();
-    }
+      }),
+    );
+    expect(failed.code).toBe("NETWORK_CHANNEL_DENIED");
   }, 30_000);
 
-  it("**通知和服务端请求都不当成答复**", async () => {
-    // fixture 在握手响应里先塞了这两条。认错的话，握手会读到一份空的。
+  it("对方拒了是失败，而且它写不了我们的错误文本", async () => {
+    const { port: net } = await ready();
+    const { port } = await fixture();
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    const failed = await failure(() =>
+      session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "boom", arguments: {} },
+      })),
+    );
+    expect(failed.code).toBe("MCP_CALL_FAILED");
+    expect(failed.safeMessage).not.toContain("it exploded");
+    expect(failed.safeMessage).toContain("-32001");
+  }, 30_000);
+
+  it("一次往返没带回这一笔的答复，已派出就是未知", async () => {
+    const { port: net } = await ready();
+    const { port } = await fixture();
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    const failed = await failure(() =>
+      session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "silent", arguments: {} },
+      })),
+    );
+    expect(failed.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    expect(failed.code).not.toBe("MCP_CALL_FAILED");
+  }, 30_000);
+
+  it("已派出之后断流是未知，不是确定失败", async () => {
+    const { port: net } = await ready();
+    const { port } = await fixture();
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    const failed = await failure(() =>
+      session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "drop", arguments: {} },
+      })),
+    );
+    expect(failed.code).toBe("EFFECT_RECONCILE_REQUIRED");
+  }, 30_000);
+
+  it("Host inspect 抛错不能证明没上线", async () => {
+    const { port: net } = await ready();
+    const throwing: McpHttpPort = {
+      ...net,
+      async inspectModelNetwork() {
+        throw new Error("查询不可用");
+      },
+    };
+    const { port } = await fixture();
+    const session = await openMcpHttp({
+      port: throwing,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    const failed = await failure(() =>
+      session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "drop", arguments: {} },
+      })),
+    );
+    expect(failed.code).toBe("EFFECT_RECONCILE_REQUIRED");
+  }, 30_000);
+
+  it("有状态会话后续 POST 带 session id，断开时 DELETE", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture({ session: true });
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    await session.request((id) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "lookup", arguments: { q: "x" } },
+    }));
+    expect(seen.sessions[0]).toBeUndefined();
+    const issued = seen.issuedSessions[0];
+    expect(issued).toEqual(expect.any(String));
+    expect(seen.sessions.slice(1).every((one) => one === issued)).toBe(true);
+    await session.close();
+    expect(seen.deleteRejected).toBe(false);
+    expect(seen.deleted).toBe(true);
+    expect(seen.deleteSession).toBe(issued);
+    expect(seen.deleteVersion).toBe("2025-11-25");
+    expect(seen.httpMethods).toContain("DELETE");
+  }, 30_000);
+
+  it("无状态服务不断开时不发 DELETE", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture({ session: false });
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    await session.close();
+    expect(seen.deleted).toBe(false);
+    expect(seen.httpMethods).not.toContain("DELETE");
+  }, 30_000);
+
+  it("DELETE 405 仍完成本地撤销", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture({ session: true, deleteStatus: 405 });
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+    });
+    await session.close();
+    expect(seen.deleteRejected).toBe(false);
+    expect(seen.deleted).toBe(true);
+    expect(seen.deleteSession).toBe(seen.issuedSessions[0]);
+    const failed = await failure(() =>
+      session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "lookup", arguments: { q: "x" } },
+      })),
+    );
+    expect(failed.code).toBe("MCP_NOT_CONNECTED");
+  }, 30_000);
+
+  it("会话 404 立刻失效，旧会话零外发，显式新 connect 才能用", async () => {
     const { runtime, port: net } = await ready();
-    try {
-      const session = await openMcpHttp({
-        port: net,
-        spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
-        clientName: "prologue-test",
-      });
-      expect(session.serverName).toBe("http-fixture");
-    } finally {
-      await runtime.shutdown();
-    }
+    const { port, seen } = await fixture({ session: true, expireAfter: true });
+    let invalidated = 0;
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
+      clientName: "prologue-test",
+      onInvalidated: () => {
+        invalidated += 1;
+      },
+    });
+    const failed = await failure(() =>
+      session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "lookup", arguments: { q: "x" } },
+      })),
+    );
+    expect(failed.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    expect(invalidated).toBe(1);
+    const outbound = seen.methods.length;
+    const later = await failure(() =>
+      session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "lookup", arguments: { q: "again" } },
+      })),
+    );
+    expect(later.code).toBe("MCP_NOT_CONNECTED");
+    expect(seen.methods.length).toBe(outbound);
+
+    const connection = runtime.mcp.add({
+      id: "http-404",
+      transport: "http",
+      label: "http-404",
+      protocolMajor: 1,
+    });
+    const firstSession = seen.issuedSessions[0];
+    const again = await runtime.connectMcp({
+      ref: connection.ref,
+      transport: { kind: "http", endpoint: `http://127.0.0.1:${port}/mcp` },
+    });
+    expect(again.tools.map((one) => one.name)).toContain("lookup");
+    expect(seen.issuedSessions[1]).toBeDefined();
+    expect(seen.issuedSessions[1]).not.toBe(firstSession);
+  }, 40_000);
+
+  it("超时发出 cancelled 通知并走 Host cancel，迟到完成不改未知", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture({ slowMs: 800 });
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp`, requestTimeoutMs: 80 },
+      clientName: "prologue-test",
+    });
+    const failed = await failure(() =>
+      session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "slow", arguments: { text: "n" } },
+      })),
+    );
+    expect(failed.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    expect(JSON.stringify(failed)).not.toContain("too-late");
+    expect(seen.methods).toContain("notifications/cancelled");
+    expect(seen.cancelledIds.length).toBeGreaterThan(0);
+    await session.request((id) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "lookup", arguments: { q: "still" } },
+    }));
   }, 30_000);
 
-  it("**没给钥匙就一个认证头也不加**", async () => {
-    // 编一个空 Bearer 出去，对方会把它当成一次失败的认证而不是「没带」。
-    const { runtime, port: net } = await ready();
-    try {
-      await openMcpHttp({
-        port: net,
-        spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
-        clientName: "prologue-test",
-      });
-      expect(seenAuth.length).toBeGreaterThan(0);
-      expect(seenAuth.every((one) => one === undefined)).toBe(true);
-    } finally {
-      await runtime.shutdown();
-    }
-  }, 30_000);
-
-  it("**没放行 `mcp` 通道就出不去**", async () => {
-    /*
-     * 放行了网页不等于放行了 MCP：前者是读一页公开内容，后者是让一个
-     * 外部服务往这台机器上挂一批能被模型点名的工具。
-     */
-    const { runtime, port: net } = await ready({ mcp: false });
-    try {
-      const failed = await failure(() =>
-        openMcpHttp({
-          port: net,
-          spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
-          clientName: "prologue-test",
-        }),
+  it("超时结算等这一笔 Host execute 真正离开，不只等 cancel 调用", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture({ slowMs: 800 });
+    let releaseCleanup!: () => void;
+    const cleanupHeld = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    let holdNextExecute = false;
+    const heldHandles = new Set<string>();
+    let inHostCleanup = false;
+    let leftHostCleanup = false;
+    const blocked: McpHttpPort = {
+      ...net,
+      async executeModelNetwork(request) {
+        if (holdNextExecute) {
+          heldHandles.add(request.handle.id);
+          holdNextExecute = false;
+        }
+        try {
+          return await net.executeModelNetwork(request);
+        } finally {
+          if (heldHandles.has(request.handle.id)) {
+            inHostCleanup = true;
+            try {
+              await cleanupHeld;
+            } finally {
+              leftHostCleanup = true;
+            }
+          }
+        }
+      },
+    };
+    const session = await openMcpHttp({
+      port: blocked,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp`, requestTimeoutMs: 80 },
+      clientName: "prologue-test",
+    });
+    holdNextExecute = true;
+    let publicSettled = false;
+    const pending = session
+      .request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "slow", arguments: { text: "n" } },
+      }))
+      .then(
+        (result) => {
+          publicSettled = true;
+          return result;
+        },
+        (error: unknown) => {
+          publicSettled = true;
+          throw error;
+        },
       );
-      // 「这条通道从来没放行过」是它自己的码，和地址被闸掉分得开。
-      expect(failed.code).toBe("NETWORK_CHANNEL_DENIED");
-    } finally {
-      await runtime.shutdown();
+    const waitStart = Date.now();
+    while (!inHostCleanup && Date.now() - waitStart < 15_000) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 10);
+      });
     }
+    expect(inHostCleanup).toBe(true);
+    expect(leftHostCleanup).toBe(false);
+    expect(publicSettled).toBe(false);
+    releaseCleanup();
+    const failed = await failure(() => pending);
+    expect(leftHostCleanup).toBe(true);
+    expect(failed.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    expect(JSON.stringify(failed)).not.toContain("too-late");
+    expect(seen.methods).toContain("notifications/cancelled");
   }, 30_000);
 
-  it("**对方拒了是失败，而且它写不了我们的错误文本**", async () => {
-    const { runtime, port: net } = await ready();
-    try {
-      const session = await openMcpHttp({
-        port: net,
-        spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
-        clientName: "prologue-test",
-      });
-      const failed = await failure(() =>
-        session.request((id) => ({
-          jsonrpc: "2.0",
-          id,
-          method: "tools/call",
-          params: { name: "boom", arguments: {} },
-        })),
-      );
-      expect(failed.code).toBe("MCP_CALL_FAILED");
-      expect(failed.safeMessage).not.toContain("it exploded");
-      expect(failed.safeMessage).toContain("-32001");
-    } finally {
-      await runtime.shutdown();
-    }
-  }, 30_000);
-
-  it("**一次往返没带回这一笔的答复,不给一份空结果**", async () => {
-    // 空结果会被当成「对方说没有」，而实际上是我们没读到它说的话。
-    const { runtime, port: net } = await ready();
-    try {
-      const session = await openMcpHttp({
-        port: net,
-        spec: { endpoint: `http://127.0.0.1:${port}/mcp` },
-        clientName: "prologue-test",
-      });
-      const failed = await failure(() =>
-        session.request((id) => ({
-          jsonrpc: "2.0",
-          id,
-          method: "tools/call",
-          params: { name: "silent", arguments: {} },
-        })),
-      );
-      expect(failed.code).toBe("MCP_CALL_FAILED");
-      expect(failed.safeMessage).toContain("did not answer");
-    } finally {
-      await runtime.shutdown();
-    }
+  it("SSE 最终答复到达后立即认定，不等待对端保持打开", async () => {
+    const { port: net } = await ready();
+    const { port } = await fixture({ holdOpenMs: 650 });
+    const started = Date.now();
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp`, requestTimeoutMs: 250 },
+      clientName: "prologue-test",
+    });
+    const result = await session.request((id) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "lookup", arguments: { q: "x" } },
+    }));
+    expect(JSON.stringify(result)).toContain("found it");
+    expect(Date.now() - started).toBeLessThan(600);
   }, 30_000);
 });

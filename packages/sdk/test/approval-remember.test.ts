@@ -24,18 +24,18 @@ describe("批准写回", () => {
     const runtime = await asking();
     const now = await runtime.readClock();
 
-    const first = runtime.effects.prepare(propose(A_TS, "fp-1"), now);
+    const first = await runtime.effects.prepare(propose(A_TS, "fp-1"), now);
     expect(first.decision.outcome).toBe("ask");
 
-    const outcome = runtime.effects.pendings.answer(
+    const outcome = await runtime.effects.pendings.answer(
       first.pending!.ref,
       { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
       now,
     );
-    runtime.effects.settle(first.ref, outcome.authorized, outcome.remember);
+    expect(outcome.authorized).toBe(true);
 
     // 同一个目标再来一笔（换指纹，所以是新的一笔）——这次不问了。
-    const again = runtime.effects.prepare(propose(A_TS, "fp-2"), now);
+    const again = await runtime.effects.prepare(propose(A_TS, "fp-2"), now);
     expect(again.decision.outcome).toBe("allow");
     expect(again.decision.source).toBe("runtime");
   });
@@ -43,24 +43,24 @@ describe("批准写回", () => {
   it("默认取**最窄**的那条：批了 `a.ts` 不等于批了 `b.ts`", async () => {
     const runtime = await asking();
     const now = await runtime.readClock();
-    const first = runtime.effects.prepare(propose(A_TS, "fp-1"), now);
-    const outcome = runtime.effects.pendings.answer(
+    const first = await runtime.effects.prepare(propose(A_TS, "fp-1"), now);
+    const outcome = await runtime.effects.pendings.answer(
       first.pending!.ref,
       { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
       now,
     );
-    runtime.effects.settle(first.ref, outcome.authorized, outcome.remember);
+    expect(outcome.authorized).toBe(true);
 
     // 人点的是「这一次可以」。放宽成「这个目录都可以」得是人自己再说一次。
-    expect(runtime.effects.prepare(propose(B_TS, "fp-b"), now).decision.outcome).toBe("ask");
+    expect((await runtime.effects.prepare(propose(B_TS, "fp-b"), now)).decision.outcome).toBe("ask");
     expect(narrowestMatch(A_TS)).toEqual({ what: "path", under: ["src", "a.ts"] });
   });
 
   it("人可以点名放宽到一整个目录", async () => {
     const runtime = await asking();
     const now = await runtime.readClock();
-    const first = runtime.effects.prepare(propose(A_TS, "fp-1"), now);
-    const outcome = runtime.effects.pendings.answer(
+    const first = await runtime.effects.prepare(propose(A_TS, "fp-1"), now);
+    const outcome = await runtime.effects.pendings.answer(
       first.pending!.ref,
       {
         kind: "effect-approval",
@@ -69,30 +69,29 @@ describe("批准写回", () => {
       },
       now,
     );
-    runtime.effects.settle(first.ref, outcome.authorized, outcome.remember);
-    expect(runtime.effects.prepare(propose(B_TS, "fp-b"), now).decision.outcome).toBe("allow");
+    expect(outcome.authorized).toBe(true);
+    expect((await runtime.effects.prepare(propose(B_TS, "fp-b"), now)).decision.outcome).toBe("allow");
   });
 
   it("没说「记下来」就不记：下一笔照样问", async () => {
     const runtime = await asking();
     const now = await runtime.readClock();
-    const first = runtime.effects.prepare(propose(A_TS, "fp-1"), now);
-    const outcome = runtime.effects.pendings.answer(
+    const first = await runtime.effects.prepare(propose(A_TS, "fp-1"), now);
+    const outcome = await runtime.effects.pendings.answer(
       first.pending!.ref,
       { kind: "effect-approval", answer: "allow" },
       now,
     );
     expect(outcome.remember).toBeUndefined();
-    runtime.effects.settle(first.ref, outcome.authorized, outcome.remember);
-    expect(runtime.effects.prepare(propose(A_TS, "fp-2"), now).decision.outcome).toBe("ask");
+    expect((await runtime.effects.prepare(propose(A_TS, "fp-2"), now)).decision.outcome).toBe("ask");
   });
 
   it("拒绝、稍后、调整都不写回——那不是一次授权", async () => {
     for (const answer of ["deny", "later"] as const) {
       const runtime = await asking();
       const now = await runtime.readClock();
-      const first = runtime.effects.prepare(propose(A_TS, "fp-1"), now);
-      const outcome = runtime.effects.pendings.answer(
+      const first = await runtime.effects.prepare(propose(A_TS, "fp-1"), now);
+      const outcome = await runtime.effects.pendings.answer(
         first.pending!.ref,
         { kind: "effect-approval", answer, remember: { scope: "session" } },
         now,
@@ -100,8 +99,7 @@ describe("批准写回", () => {
       // 一次犹豫不该变成一条长期许可。
       expect(outcome.authorized).toBe(false);
       expect(outcome.remember).toBeUndefined();
-      runtime.effects.settle(first.ref, outcome.authorized, outcome.remember);
-      expect(runtime.effects.prepare(propose(A_TS, "fp-2"), now).decision.outcome).toBe("ask");
+      expect((await runtime.effects.prepare(propose(A_TS, "fp-2"), now)).decision.outcome).toBe("ask");
     }
   });
 
@@ -117,7 +115,7 @@ describe("批准写回", () => {
     });
     const now = await runtime.readClock();
     // 组织拒了，压根不会走到问人那一步。
-    expect(runtime.effects.prepare(propose(A_TS, "fp-1"), now).decision.reason).toBe("floor-deny");
+    expect((await runtime.effects.prepare(propose(A_TS, "fp-1"), now)).decision.reason).toBe("floor-deny");
 
     // 就算硬塞一条写回进去，地板照样赢——人能免掉的只是被问，不是被拦。
     runtime.effects.remember({
@@ -125,7 +123,7 @@ describe("批准写回", () => {
       effect: "approved",
       match: { what: "path", under: ["src", "a.ts"] },
     });
-    const after = runtime.effects.prepare(propose(A_TS, "fp-2"), now);
+    const after = await runtime.effects.prepare(propose(A_TS, "fp-2"), now);
     expect(after.decision.reason).toBe("floor-deny");
   });
 
@@ -147,13 +145,13 @@ describe("批准写回", () => {
     const now = await runtime.readClock();
     expect(runtime.effects.remembered()).toEqual([]);
 
-    const first = runtime.effects.prepare(propose(A_TS, "fp-1"), now);
-    const outcome = runtime.effects.pendings.answer(
+    const first = await runtime.effects.prepare(propose(A_TS, "fp-1"), now);
+    const outcome = await runtime.effects.pendings.answer(
       first.pending!.ref,
       { kind: "effect-approval", answer: "allow", remember: { scope: "project" } },
       now,
     );
-    runtime.effects.settle(first.ref, outcome.authorized, outcome.remember);
+    expect(outcome.authorized).toBe(true);
 
     const learned = runtime.effects.remembered();
     expect(learned).toHaveLength(1);

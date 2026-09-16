@@ -104,6 +104,32 @@ describe("打开中的操作", () => {
     expect(after.items.map((one) => one.id)).toEqual(before.items.map((one) => one.id));
     await run.cancel();
   }, 20_000);
+
+  it("模型 Run 也走同一份未结束名单", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ script: HANGS as never }),
+      network: { model: true },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const session = await runtime.sessions.create();
+    const run = await session.startRun({
+      protocol: "openai-compatible",
+      endpoint: "https://api.example.com/v1/chat/completions",
+      model: "m",
+      credentialRef: cred.ref,
+      messages: [{ role: "user", text: "go" }],
+    });
+    const held = await runtime.listOpenWork();
+    const one = held.items.find((item) => item.kind === "run");
+    expect(one?.id).toBe(run.ref.id);
+    expect(one?.origin.session).toBe(session.ref.id);
+    expect(one?.origin.startedAtMs).toBeGreaterThan(0);
+    await run.cancel();
+  }, 20_000);
 });
 
 describe("结果未知的副作用", () => {
@@ -111,7 +137,7 @@ describe("结果未知的副作用", () => {
     // 这一类不能自动重派，也不能当成没发生过。
     const runtime = await ready(SAYS, true);
     const now = await runtime.readClock();
-    const settled = runtime.effects.prepare(
+    const settled = await runtime.effects.prepare(
       {
         kind: "mutate-external",
         subject: { what: "other", label: "a settled thing" },
@@ -120,7 +146,7 @@ describe("结果未知的副作用", () => {
       },
       now,
     );
-    const unknown = runtime.effects.prepare(
+    const unknown = await runtime.effects.prepare(
       {
         kind: "mutate-external",
         subject: { what: "other", label: "an unknown thing" },
@@ -194,4 +220,74 @@ describe("查不到和没有打开的分得开", () => {
     expect(held.items).toEqual([]);
     expect(held.unavailable.map((one) => one.kind)).toEqual(["run", "pending", "effect"]);
   });
+
+  it("真实 Run 源读失败报 unavailable，不当成空名单", async () => {
+    const host = createMemoryHost({ script: SAYS as never, files: {} });
+    const original = host.storage.list.bind(host.storage);
+    host.storage.list = async (input) => {
+      if (String(input.kind).endsWith("~runs") || input.kind === "runs") {
+        throw new Error("the run index is corrupt");
+      }
+      return original(input);
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+    });
+    const held = await runtime.listOpenWork();
+    expect(held.items.filter((item) => item.kind === "run")).toEqual([]);
+    expect(held.unavailable).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "run" })]));
+  });
+
+  it("身份元数据损坏的持久 Run 报 Run 源不可用，不当成空名单", async () => {
+    const runtime = await ready(HANGS);
+    const { run } = await start(runtime);
+    const records = (await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned);
+    const record = records[0];
+    if (record === undefined) {
+      throw new Error("The started persistent Run did not write a record.");
+    }
+    await runtime.store.commit({
+      kind: "runs",
+      id: record.id,
+      expectedVersion: record.version,
+      metadata: {},
+    });
+    const report = await runtime.listOpenWork();
+    expect(report.unavailable.map((item) => item.kind)).toEqual(["run"]);
+    expect(report.items.filter((item) => item.kind === "pending" || item.kind === "effect")).toEqual([]);
+    await run.cancel();
+  }, 20_000);
+
+  it("缺 state 的旧终态记录仍按已结束处理，不当成读失败", async () => {
+    const runtime = await ready(SAYS);
+    const { run } = await start(runtime);
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+    const records = (await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned);
+    const record = records.find((one) => (one.metadata as { runId?: string }).runId === run.ref.id);
+    if (record === undefined) {
+      throw new Error("The completed Run did not leave a record.");
+    }
+    const sessionId = (record.metadata as { sessionId?: string }).sessionId;
+    if (typeof sessionId !== "string") {
+      throw new Error("The completed Run record lost its session identity.");
+    }
+    await runtime.store.commit({
+      kind: "runs",
+      id: record.id,
+      expectedVersion: record.version,
+      metadata: { sessionId, runId: run.ref.id },
+    });
+    const report = await runtime.listOpenWork();
+    expect(report.unavailable.filter((item) => item.kind === "run")).toEqual([]);
+    expect(report.items.filter((item) => item.kind === "run")).toEqual([]);
+  }, 20_000);
 });

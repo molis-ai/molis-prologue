@@ -37,3 +37,23 @@
 - **硬上限。** max-depth 0–64、max-files 最多 10000、search-limit 1–200、redirect-limit 0–10。超了直接拒绝，不在运行时再发明一套配额。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+## 会话历史的装配合同
+
+显式续聊带入的历史保留 user/assistant 角色、来源与时序，不能把 assistant 当成用户指令。历史与当前 Prompt 一起受现有预算约束，并有可查看的实际入模投影；预算不足零请求，不静默截掉前文。当前角色/项目规则与旧会话 system 指令分开，后者不继承。见 [补充合同](../../../../docs/slices/agent-session-continuation.md)。
+
+## 压缩原文与来源合同
+
+ContextCompactor 的来源输入、原文摘录选择校验、预算和兼容 string 返回见 [压缩保留合同](../../../../docs/slices/compaction-retention.md)。来源由 Runtime/Agent 赋予，摘要器只能选择已提供的原文；本 Run 已提交摘录不可在后续压缩中静默删除。
+
+## 历史工具数据合同
+
+history=session 的工具事实和终态按结构化历史数据进入同一预算与来源装配，不是新的用户指令或待执行工具。实际包装、参数和结果都计入预算；历史顺序与来源保留，不能把失败、取消或缺失结果改写成已完成。见 [消费修复合同](../../../../docs/slices/session-tool-history.md)。
+
+## 显式空摘录
+
+Agent 压缩可用显式 excerpts 空数组表达“不新增摘录”，仍须真实缩短并保留所有保护项、满足预算和取消原子性；缺失/非法结果及空 string 仍无效。分支生成仍要求正文。见 [合同](../../../../docs/slices/compaction-empty-selection.md)。
+
+显式固定文本资料由Resource持有原字节、Agent冻结引用、composition有界读取，再经本模块按必需数据装包。失效/超限不退化为标题或当前路径正文。见 [消费合同](../../../../docs/slices/agent-text-materials.md)。
+
+固定资料消费补充（2026-09-16）：按 [资料合同](../../../../docs/slices/agent-text-materials.md) 的线路修复，Context负责数据条目的显式JSON来源包装及预算，composition两个入模入口复用同一表示；原pack正文不变，资料不能伪装成裸用户授权。

@@ -63,7 +63,7 @@
 
 按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
 
-当前没有未补的 `必须`。
+- **真实 interrupt 与未知结果收口回归**：当前实际模型流打断会结束整次 Run，未知副作用可能继续自动派出。按[修复合同](../../../../slices/agent-control-settlement.md)复验，不以 control 字段测试代替真实循环。
 
 以下是 `应有`，**不属于完成门**：
 - **同 Run 自节奏休眠**（`应有`）：当前这一跑可以睡一段有界时间，到点从下一个模型边界接着，不新开 Session 也不另排队列。

@@ -43,11 +43,22 @@
 
 **超时和取消都把整棵子进程树杀掉。** 每条命令自己一个进程组，掐的是**组**不是那一个进程——只杀直接子进程的话，`npm test` 被杀了它拉起来的 vitest 还在跑、还在占端口、还在写文件，「已经停了」就成了一句假话。组已经自己退干净了不算错误。
 
-**取消凭据由调用方在准备时给。** Host 不发一个 id 回来：取消要在命令**还没返回**的时候发得出去，而那时回执还没有。凭据**不进指纹**——指纹回答的是「这是不是同一笔」，两次同样的命令就该是同一笔，混进一个每次都不同的 id，幂等和批准就永远对不上。
+**Command identity and cancellation.** The command cancellation handle is available during preparation, before any receipt returns. It is separate from the approved operation identity. Fingerprints bind the authorized root, the actual Run when present, and the trusted invocation identity. Re-dispatching the same prepared operation remains at most once; an explicitly new command invocation, including the same check after a fix in the same Run, is a new operation and needs a new approval. Provider tool-call ids are not globally unique operation ids. Direct callers may supply a stable operation key; omitting it retains content idempotency within the actual root/Run. See the current [consumer regression contract](../../../../slices/command-control.md).
 
 已经跑完的掐不动，返回 `false`。**那不是失败**，是「没有可掐的」。
 
 真实检查命令成功和失败都能回到同一 Run。命令不是一段随便的 shell 字符串。计划态下次数为零。
+
+## 不等它做完的那三个按钮
+
+后台和交互两套本来就在：Host 有、`WorkspaceMutator` 有、App 经 `createMutator` 也够得着。**缺的一直是模型这边的按钮**——在 `run-command` 下面，一台开发服务器、一次十分钟的构建、一个要回答问题的 REPL 只有一个结局：等到超时被掐。
+
+1. **起一条不等它做完**（`start-command`）。`interactive` 决定它是一条后台命令还是一个来回说话的会话。**诊断模式的名单一样管它**：不管等不等它做完，跑的都是同一条命令。
+2. **读输出按游标续取**（`command-output`）。**游标先给**——模型下一次要用它，而它在长输出末尾就找不着了。截过要明说；结束了要说得出退出码。
+3. **写 stdin**（`command-input`）。**每一次写单独过门**，不因为进程已经开着就免检：一个开着的 shell 是这套里最容易变成「不过门的通用执行器」的东西。往一条后台命令里写要当场说清楚，不是一次静默的空操作——后者会让模型一直等一个永远不会来的回答。
+4. **停掉**（`command-stop`）。整棵进程树。已经停了的再停一次不是错误。
+
+**句柄由起的那一下发，而且记着它是哪一种。** 两种读法不一样（后台按命令 id，交互按会话 id），而模型手上只有一个字符串；不记的话只能猜一个先试，而猜错那一次的错误说的是「没有这个 id」，真正的原因却是问错了地方。
 
 ## 还缺什么
 

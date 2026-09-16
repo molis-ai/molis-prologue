@@ -9,6 +9,7 @@ import {
   createMemoryStore,
   createSourceRegistry,
   createTaskBoardStore,
+  DEFAULT_BOARD_LIMITS,
   defaultExecutor,
   type PrologueError,
 } from "../src/index.js";
@@ -213,7 +214,9 @@ describe("任务图", () => {
         onFailure: "fail-dependents" as const,
       })),
     };
-    expect((await asyncFail(() => boards.admit(big, { maxNodes: 4 }))).message).toContain("no node was written");
+    expect(
+      (await asyncFail(() => boards.admit(big, { ...DEFAULT_BOARD_LIMITS, maxNodes: 4 }))).message,
+    ).toContain("no node was written");
   });
 
   it("改节点要带当前版本", async () => {

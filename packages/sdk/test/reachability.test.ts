@@ -60,6 +60,20 @@ describe("引擎该叫的东西，装配层真的叫得到", () => {
        */
       why: "场景包在建 Session 时注入：目录只有一本、能力表在引擎手上",
     },
+    {
+      name: "createUiControl",
+      /*
+       * 也是从「故意够不着」挪上来的。原来的理由是「归浏览器/桌面控制
+       * 那个场景」，而那句站不住：**「对谁动手」归策略管**——一条
+       * 「可以点浏览器，但别碰网银」的规则住在 Runtime 的规则表上，
+       * 不在某个场景里。接线留给场景，等于每个场景各自接一条副作用
+       * 链，而那正是这一册最不能有的东西。
+       *
+       * 驱动仍然由 App 或插件提供（`attach`）。挪上来的是**接线**，
+       * 不是驱动——SDK 还是一台浏览器都不带。
+       */
+      why: "界面动作要按这一家/这个应用判，而规则表在 Runtime 上",
+    },
   ];
 
   /**
@@ -99,7 +113,6 @@ describe("引擎该叫的东西，装配层真的叫得到", () => {
    */
   const ASSEMBLY_MUST_NOT_REACH: readonly { readonly module: string; readonly why: string }[] = [
     { module: "data-source", why: "分册写「被谁组合：数据工作台」——接线归那个场景" },
-    { module: "ui-control", why: "同上，归浏览器/桌面控制那个场景；系统工具入口归 Tool" },
     { module: "plugin", why: "装不装、启不启用是 App 的决定，各域登记也由 App 接" },
   ];
 

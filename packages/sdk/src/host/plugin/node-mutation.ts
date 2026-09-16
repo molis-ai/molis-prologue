@@ -1,30 +1,102 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import {
   closeSync,
+  constants as fsConstants,
   readdirSync,
   writeFileSync,
   existsSync,
+  fstatSync,
   fsyncSync,
   mkdirSync,
   openSync,
   readFileSync,
+  readSync,
+  realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
-import type {
-  BackgroundOutput,
-  CheckpointSummary,
-  PathChangeReceipt,
-  RewindPreview,
-} from "../core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
-import type { CommandReceipt, CommandRequest, PatchProposal, PatchReceipt } from "../core/index.js";
+import {
+  patchBaseUnchanged,
+  type BackgroundOutput,
+  type CheckpointSummary,
+  type CommandReceipt,
+  type CommandRequest,
+  type PatchProposal,
+  type PatchReceipt,
+  type PathChangeReceipt,
+  type RewindPreview,
+} from "../core/index.js";
 
-/** 命令输出上限。超了截断并标明，不把整份日志塞回内存。 */
+/** 命令输出上限。超了截断并标明，不把整份日志塞回内存。按**字节**计。 */
 const MAX_OUTPUT_BYTES = 64 * 1024;
+
+function groupAlive(pid: number | undefined): boolean {
+  if (pid === undefined) {
+    return false;
+  }
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 把已解码文本收到 64 KiB 完整字符边界。
+ *
+ * 非法字节先按标准解码器换成替换符，再按**解码后的 UTF-8 字节**封顶，
+ * 避免 0xFF 这类单字节膨胀成三字节替换符后撑破上限。
+ */
+function capDecodedUtf8(text: string): { text: string; cut: boolean } {
+  const encoded = Buffer.from(text, "utf8");
+  if (encoded.length <= MAX_OUTPUT_BYTES) {
+    return { text, cut: false };
+  }
+  let end = MAX_OUTPUT_BYTES;
+  while (end > 0 && ((encoded[end] as number) & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return { text: encoded.subarray(0, end).toString("utf8"), cut: true };
+}
+
+function createBoundedOutput(): {
+  push(chunk: Buffer): void;
+  decode(): { text: string; truncated: boolean };
+} {
+  const parts: Buffer[] = [];
+  let stored = 0;
+  let truncated = false;
+  return {
+    push(chunk) {
+      if (stored >= MAX_OUTPUT_BYTES) {
+        truncated = true;
+        return;
+      }
+      if (stored + chunk.length > MAX_OUTPUT_BYTES) {
+        truncated = true;
+        const take = MAX_OUTPUT_BYTES - stored;
+        if (take > 0) {
+          parts.push(chunk.subarray(0, take));
+          stored += take;
+        }
+        return;
+      }
+      parts.push(chunk);
+      stored += chunk.length;
+    },
+    decode() {
+      const bytes = stored === 0 ? Buffer.alloc(0) : Buffer.concat(parts, stored);
+      const { text, cut } = capDecodedUtf8(bytes.toString("utf8"));
+      return { text, truncated: truncated || cut };
+    },
+  };
+}
 
 /** 在所有姿态下都拒的可执行文件。危险档也关不掉。 */
 const NEVER_RUN = ["rm", "rmdir", "mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown", "chmod"];
@@ -39,13 +111,25 @@ interface Background {
   done: boolean;
   exitCode: number | undefined;
   truncated: boolean;
+  cancelled: boolean;
   /** 在等它结束的那些。结束时一次叫醒。 */
   readonly waiters: (() => void)[];
 }
 
+/** 一条还在跑的命令。pid 在 spawn 前后都可能为空：取消必须盖住这段临界区。 */
+interface RunningCommand {
+  pid: number | undefined;
+  cancelled: boolean;
+  timedOut: boolean;
+}
+
 interface Checkpoint {
   readonly id: string;
-  readonly rootId: string;
+  /**
+   * Host 私有目录身份。由当前规范路径和设备 / inode 得出，
+   * **不是**短期授权 id。缺了就不匹配，不猜测。
+   */
+  readonly directoryIdentity: string | undefined;
   /** 相对路径 → 应用前的内容。`undefined` 表示当时不存在。 */
   readonly before: Map<string, string | undefined>;
   /** 哪个 Session 打的。跨 Session 隔离按它。 */
@@ -66,12 +150,13 @@ export class NodeMutation {
    */
   private checkpointDir: string | undefined;
   /**
-   * 还在跑的命令：调用方给的 id → 进程组 pid。
+   * 还在跑的命令：调用方给的 id → 进程组。
    *
    * 记 pid 而不是 `ChildProcess`：要杀的是**整个进程组**，那要的正是
-   * 一个数字。
+   * 一个数字。pid 尚未填上时也要占着位子，否则派出临界区的取消会漏掉
+   * 刚起来的进程。
    */
-  private readonly running = new Map<string, number>();
+  private readonly running = new Map<string, RunningCommand>();
   /** 还在后台跑的那些：id → 攒下来的输出和结束状态。 */
   private readonly background = new Map<string, Background>();
   /** 交互进程的 stdin。**开着才写得进去**。 */
@@ -102,20 +187,49 @@ export class NodeMutation {
       }
       try {
         const held = JSON.parse(readFileSync(join(dir, name), "utf8")) as {
-          id: string;
-          rootId: string;
-          sessionId?: string;
-          runId?: string;
-          takenAtMs: number;
-          before: [string, string | null][];
+          id?: unknown;
+          directoryIdentity?: unknown;
+          sessionId?: unknown;
+          runId?: unknown;
+          takenAtMs?: unknown;
+          before?: unknown;
         };
+        if (typeof held.id !== "string" || held.id.length < 1 || !Array.isArray(held.before)) {
+          continue;
+        }
+        const before = new Map<string, string | undefined>();
+        let malformed = false;
+        for (const row of held.before) {
+          // 只有明确的 `null` 表示当时不存在，只有字符串是原文。
+          // 缺第二项、对象或其他类型都让整份记录不可用，不把坏值当成缺失。
+          if (!Array.isArray(row) || typeof row[0] !== "string" || row.length < 2) {
+            malformed = true;
+            break;
+          }
+          const text = row[1];
+          if (text === null) {
+            before.set(row[0], undefined);
+          } else if (typeof text === "string") {
+            before.set(row[0], text);
+          } else {
+            malformed = true;
+            break;
+          }
+        }
+        if (malformed) {
+          continue;
+        }
         this.checkpoints.set(held.id, {
           id: held.id,
-          rootId: held.rootId,
-          sessionId: held.sessionId,
-          runId: held.runId,
-          takenAtMs: held.takenAtMs,
-          before: new Map(held.before.map(([path, text]) => [path, text ?? undefined])),
+          // 旧记录没有身份：留下文件，但不匹配任何当前授权。
+          directoryIdentity:
+            typeof held.directoryIdentity === "string" && held.directoryIdentity.length > 0
+              ? held.directoryIdentity
+              : undefined,
+          sessionId: typeof held.sessionId === "string" ? held.sessionId : undefined,
+          runId: typeof held.runId === "string" ? held.runId : undefined,
+          takenAtMs: typeof held.takenAtMs === "number" ? held.takenAtMs : 0,
+          before,
         });
       } catch {
         // 这一份读不动。跳过，不让它把别的也带走。
@@ -134,7 +248,7 @@ export class NodeMutation {
       join(dir, `${checkpoint.id}.json`),
       JSON.stringify({
         id: checkpoint.id,
-        rootId: checkpoint.rootId,
+        directoryIdentity: checkpoint.directoryIdentity,
         sessionId: checkpoint.sessionId,
         runId: checkpoint.runId,
         takenAtMs: checkpoint.takenAtMs,
@@ -146,9 +260,15 @@ export class NodeMutation {
     );
   }
 
+  /** 当前授权必须有效；身份只从这一次解析到的根上取。 */
+  private identityFor(rootId: string): string {
+    return directoryIdentity(this.resolve(rootId, "."));
+  }
+
   async listCheckpoints(rootId: string, sessionId?: string): Promise<CheckpointSummary[]> {
+    const identity = this.identityFor(rootId);
     return [...this.checkpoints.values()]
-      .filter((one) => one.rootId === rootId)
+      .filter((one) => one.directoryIdentity === identity)
       .filter((one) => sessionId === undefined || one.sessionId === sessionId)
       // **早的在前**，见合同。倒着排的话，一次要回好几个检查点的回退
       // 会按相反的顺序落盘，最后停在中间某一版上。
@@ -162,23 +282,87 @@ export class NodeMutation {
       }));
   }
 
-  async previewRewind(rootId: string, checkpointId: string): Promise<RewindPreview> {
+  async previewRewind(
+    rootId: string,
+    checkpointId: string,
+    options: {
+      sessionId?: string;
+      includeContents?: boolean;
+      maxBytes?: number;
+    } = {},
+  ): Promise<RewindPreview> {
+    const identity = this.identityFor(rootId);
     const held = this.checkpoints.get(checkpointId);
-    if (held === undefined || held.rootId !== rootId) {
+    if (held === undefined || held.directoryIdentity !== identity) {
       throw createPrologueError(
         "CHECKPOINT_NOT_FOUND",
         "That checkpoint is not available for this authorized root.",
       );
     }
-    const files = [...held.before].map(([path, before]) => ({
-      path,
-      current: digestOrUndefined(this.read(this.resolve(rootId, path))),
-      restored: digestOrUndefined(before),
-    }));
+    if (options.sessionId !== undefined && held.sessionId !== options.sessionId) {
+      throw createPrologueError(
+        "CHECKPOINT_NOT_FOUND",
+        "That checkpoint is not available for this session.",
+      );
+    }
+    return this.previewHeld(rootId, held, options);
+  }
+
+  private previewHeld(
+    rootId: string,
+    held: Checkpoint,
+    options: {
+      includeContents?: boolean;
+      maxBytes?: number;
+    },
+  ): RewindPreview {
+    const includeContents = options.includeContents === true;
+    if (includeContents) {
+      const maxBytes = options.maxBytes;
+      if (typeof maxBytes !== "number" || !Number.isInteger(maxBytes) || maxBytes < 1) {
+        throw createPrologueError(
+          "WORKSPACE_READ_FAILED",
+          "A reviewable rewind preview needs a positive maxBytes limit.",
+        );
+      }
+    }
+    const files = [...held.before].map(([path, before]) => {
+      const absolute = this.resolve(rootId, path);
+      const current = inspectRegularUtf8(absolute);
+      const restoredExists = before !== undefined;
+      const restoredText = before ?? "";
+      const row: RewindPreview["files"][number] = {
+        path,
+        current: current.exists ? digestOrUndefined(current.text) : undefined,
+        restored: restoredExists ? digestOrUndefined(restoredText) : undefined,
+        ...(includeContents
+          ? {
+              contents: {
+                current: { exists: current.exists, text: current.exists ? current.text : "" },
+                restored: { exists: restoredExists, text: restoredText },
+              },
+            }
+          : {}),
+      };
+      return row;
+    });
+    if (includeContents) {
+      const payload = Buffer.from(
+        JSON.stringify(files.map((one) => one.contents)),
+        "utf8",
+      );
+      if (payload.byteLength > (options.maxBytes as number)) {
+        throw createPrologueError(
+          "WORKSPACE_TOO_LARGE",
+          `That rewind review exceeds the ${options.maxBytes}-byte limit; nothing can be approved.`,
+        );
+      }
+    }
     return {
-      checkpointId,
+      checkpointId: held.id,
       files,
-      // 指纹只盖**盘上现在是什么**：确认时要复验的正是这一样。
+      sessionId: held.sessionId,
+      runId: held.runId,
       fingerprint: hashOf(files.map((one) => `${one.path}:${one.current ?? "-"}`).join("\n")),
     };
   }
@@ -244,6 +428,7 @@ export class NodeMutation {
       done: false,
       exitCode: undefined,
       truncated: false,
+      cancelled: false,
       waiters: [],
     };
     this.background.set(commandId, held);
@@ -280,7 +465,7 @@ export class NodeMutation {
       this.background.delete(commandId);
       throw createPrologueError("COMMAND_FAILED", "That executable could not be started.");
     }
-    this.running.set(commandId, started);
+    this.running.set(commandId, { pid: started, cancelled: false, timedOut: false });
     return { commandId };
   }
 
@@ -309,11 +494,12 @@ export class NodeMutation {
       await new Promise<void>((resolve) => held.waiters.push(resolve));
     }
     return {
-      exitCode: held.exitCode,
+      exitCode: held.cancelled ? undefined : held.exitCode,
       stdout: held.stdout,
       stderr: held.stderr,
       truncated: held.truncated,
       timedOut: false,
+      cancelled: held.cancelled,
     };
   }
 
@@ -331,6 +517,7 @@ export class NodeMutation {
       done: false,
       exitCode: undefined,
       truncated: false,
+      cancelled: false,
       waiters: [],
     };
     let stdin: ChildProcess["stdin"] = null;
@@ -363,7 +550,7 @@ export class NodeMutation {
     }
     this.background.set(sessionId, held);
     this.interactive.set(sessionId, stdin);
-    this.running.set(sessionId, pid);
+    this.running.set(sessionId, { pid, cancelled: false, timedOut: false });
     return { sessionId };
   }
 
@@ -386,10 +573,10 @@ export class NodeMutation {
 
   async closeInteractive(sessionId: string): Promise<void> {
     // 已经关掉的再关一次**不是错误**。
-    const pid = this.running.get(sessionId);
-    if (pid !== undefined) {
+    const heldProc = this.running.get(sessionId);
+    if (heldProc?.pid !== undefined) {
       try {
-        process.kill(-pid, "SIGKILL");
+        process.kill(-heldProc.pid, "SIGKILL");
       } catch {
         // 组已经没了。
       }
@@ -411,16 +598,28 @@ export class NodeMutation {
    * 已经跑完的就是跑完了——`false` 不是失败，是「没有可掐的」。
    */
   async cancelCommand(commandId: string): Promise<boolean> {
-    const pid = this.running.get(commandId);
-    if (pid === undefined) {
+    const held = this.running.get(commandId);
+    if (held === undefined) {
       return false;
     }
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      // 组已经没了。
+    if (held.cancelled && held.pid === undefined) {
+      // 已经掐过、进程也已经不在了。**重复取消无重复动作。**
+      return false;
     }
-    this.running.delete(commandId);
+    held.cancelled = true;
+    const pid = held.pid;
+    held.pid = undefined;
+    if (pid !== undefined) {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // 组已经没了。
+      }
+    }
+    const background = this.background.get(commandId);
+    if (background !== undefined) {
+      background.cancelled = true;
+    }
     return true;
   }
 
@@ -466,12 +665,22 @@ export class NodeMutation {
   async applyPatch(proposal: PatchProposal): Promise<PatchReceipt> {
     return this.serialize(async () => {
       const absolute = this.resolve(proposal.rootRef.id, proposal.path);
-      const current = this.read(absolute);
-      const expected = proposal.baseText === "" ? undefined : proposal.baseText;
+      let current: string | undefined;
+      try {
+        current = readFileSync(absolute, "utf8");
+      } catch (error) {
+        const code = (error as { code?: string } | undefined)?.code;
+        if (code !== "ENOENT") {
+          throw createPrologueError(
+            "WORKSPACE_READ_FAILED",
+            "The current file could not be read; the patch was not applied.",
+          );
+        }
+      }
 
-      // Host 在写之前重新核对基础内容。不一致就冲突——**不覆盖**。
+      // 分开核对存在性和正文。空文件不是不存在；读失败不是缺失。
       // 这一刻的磁盘才是真值，准备时读到的只是当时的样子。
-      if (current !== expected) {
+      if (!patchBaseUnchanged(current, proposal)) {
         throw createPrologueError(
           "PATCH_BASE_CHANGED",
           current === undefined
@@ -484,7 +693,7 @@ export class NodeMutation {
       const id = `cp-${randomBytes(8).toString("hex")}`;
       this.remember({
         id,
-        rootId: proposal.rootRef.id,
+        directoryIdentity: this.identityFor(proposal.rootRef.id),
         sessionId: proposal.sessionId,
         runId: proposal.runId,
         takenAtMs: Date.now(),
@@ -532,7 +741,7 @@ export class NodeMutation {
       }
       this.remember({
         id,
-        rootId: input.rootRef.id,
+        directoryIdentity: this.identityFor(input.rootRef.id),
         // **归属跟着这一笔走。** 原来这里硬写 `undefined`，于是一次
         // 删文件打的检查点谁也不属于——按 Session 列不到，回退也回不
         // 了它，而删掉的文件恰恰是最该回得来的。
@@ -557,17 +766,31 @@ export class NodeMutation {
     rootRef: { id: string };
     checkpointId: string;
     expectPreview?: string;
+    sessionId?: string;
   }): Promise<{ restored: readonly string[] }> {
     return this.serialize(async () => {
-      /*
-       * **确认时再核一遍盘。**
-       *
-       * 人是照着预览按的确认。预览之后外面又改过的话，那次确认针对的
-       * 是一份已经不存在的现状——按下去会把别人的改动悄悄盖掉，而人
-       * 以为自己只是回退了自己的那一笔。
-       */
+      const identity = this.identityFor(input.rootRef.id);
+      const held = this.checkpoints.get(input.checkpointId);
+      if (held === undefined || held.directoryIdentity !== identity) {
+        throw createPrologueError(
+          "CHECKPOINT_NOT_FOUND",
+          "That checkpoint is not available for this authorized root.",
+        );
+      }
+      if (input.sessionId !== undefined && held.sessionId !== input.sessionId) {
+        throw createPrologueError(
+          "CHECKPOINT_NOT_FOUND",
+          "That checkpoint is not available for this session.",
+        );
+      }
+      const planned: { path: string; absolute: string; before: string | undefined }[] = [];
+      for (const [path, before] of held.before) {
+        const absolute = this.resolve(input.rootRef.id, path);
+        inspectRegularUtf8(absolute);
+        planned.push({ path, absolute, before });
+      }
       if (input.expectPreview !== undefined) {
-        const now = await this.previewRewind(input.rootRef.id, input.checkpointId);
+        const now = this.previewHeld(input.rootRef.id, held, {});
         if (now.fingerprint !== input.expectPreview) {
           throw createPrologueError(
             "CHECKPOINT_STALE",
@@ -575,23 +798,36 @@ export class NodeMutation {
           );
         }
       }
-      const held = this.checkpoints.get(input.checkpointId);
-      if (held === undefined || held.rootId !== input.rootRef.id) {
-        throw createPrologueError(
-          "CHECKPOINT_NOT_FOUND",
-          "That checkpoint is not available for this authorized root.",
-        );
-      }
       const restored: string[] = [];
-      for (const [path, before] of held.before) {
-        const absolute = this.resolve(held.rootId, path);
-        if (before === undefined) {
-          // 当时不存在，回退就是删掉。
-          rmSync(absolute, { force: true });
-        } else {
-          this.write(absolute, before);
+      let started = false;
+      try {
+        for (const one of planned) {
+          if (one.before === undefined) {
+            try {
+              rmSync(one.absolute);
+            } catch (error) {
+              const code = (error as { code?: string } | undefined)?.code;
+              if (code !== "ENOENT") {
+                throw createPrologueError(
+                  "PATCH_APPLY_FAILED",
+                  `"${one.path}" could not be removed; rewind did not finish.`,
+                );
+              }
+            }
+          } else {
+            this.write(one.absolute, one.before);
+          }
+          started = true;
+          restored.push(one.path);
         }
-        restored.push(path);
+      } catch (error) {
+        if (started) {
+          throw createPrologueError(
+            "EFFECT_RECONCILE_REQUIRED",
+            "Rewind started writing targets but could not confirm the whole batch.",
+          );
+        }
+        throw error;
       }
       return { restored };
     });
@@ -623,7 +859,53 @@ export class NodeMutation {
       }
     }
 
+    const commandId = request.commandId;
+    const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };
+    if (commandId !== undefined) {
+      const existing = this.running.get(commandId);
+      if (existing?.cancelled === true) {
+        // 派出前就已经被掐：零启动。
+        return {
+          exitCode: undefined,
+          stdout: "",
+          stderr: "",
+          truncated: false,
+          timedOut: false,
+          cancelled: true,
+        };
+      }
+      // **先占位子再 spawn**：取消盖得住「进程刚起来、id 还没登记」那一瞬。
+      this.running.set(commandId, entry);
+    }
+
     return new Promise<CommandReceipt>((resolve) => {
+      let settled = false;
+      let childExited = false;
+      let exitCode: number | undefined;
+      let killWaitStarted = 0;
+      const stdout = createBoundedOutput();
+      const stderr = createBoundedOutput();
+
+      const finish = (receipt: Omit<CommandReceipt, "stdout" | "stderr" | "truncated">): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        clearInterval(poll);
+        if (commandId !== undefined) {
+          this.running.delete(commandId);
+        }
+        const out = stdout.decode();
+        const err = stderr.decode();
+        resolve({
+          ...receipt,
+          stdout: out.text,
+          stderr: err.text,
+          truncated: out.truncated || err.truncated,
+        });
+      };
+
       // 不经 shell：argv 直接交给内核，没有字符串再被解释一次的机会。
       const child = spawn(request.executable, [...request.argv], {
         cwd,
@@ -640,80 +922,167 @@ export class NodeMutation {
         detached: true,
       });
       const pid = child.pid;
-      if (request.commandId !== undefined && pid !== undefined) {
-        this.running.set(request.commandId, pid);
-      }
+      entry.pid = pid;
+      const pgid = pid;
 
       /** 杀整棵树：负 pid 指的是整个进程组。 */
       const killTree = (): void => {
-        if (pid === undefined) {
+        if (pgid === undefined) {
           child.kill("SIGKILL");
           return;
         }
         try {
-          process.kill(-pid, "SIGKILL");
+          process.kill(-pgid, "SIGKILL");
         } catch {
           // 组已经没了（自己退干净了）。**不是错误。**
         }
       };
 
-      let stdout = "";
-      let stderr = "";
-      let truncated = false;
-      let timedOut = false;
+      if (entry.cancelled) {
+        killTree();
+      }
 
-      const collect = (into: "out" | "err") => (chunk: Buffer) => {
-        const text = chunk.toString("utf8");
-        if (into === "out") {
-          if (stdout.length + text.length > MAX_OUTPUT_BYTES) {
-            truncated = true;
-            stdout = `${stdout}${text}`.slice(0, MAX_OUTPUT_BYTES);
-          } else {
-            stdout += text;
+      child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
+      child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
+
+      const consider = (): void => {
+        if (settled) {
+          return;
+        }
+        const cancelled = entry.cancelled;
+        const timedOut = entry.timedOut && !cancelled;
+        if (cancelled || timedOut) {
+          if (killWaitStarted === 0) {
+            killWaitStarted = Date.now();
           }
-        } else if (stderr.length + text.length > MAX_OUTPUT_BYTES) {
-          truncated = true;
-          stderr = `${stderr}${text}`.slice(0, MAX_OUTPUT_BYTES);
-        } else {
-          stderr += text;
+          if (!groupAlive(pgid) || Date.now() - killWaitStarted > 2_000) {
+            finish({
+              exitCode: undefined,
+              timedOut,
+              cancelled,
+            });
+          }
+          return;
+        }
+        // 直系进程退了不算完：继承了管道的子孙可能还在写。组空了才收口。
+        if (childExited && !groupAlive(pgid)) {
+          finish({
+            exitCode,
+            timedOut: false,
+            cancelled: false,
+          });
         }
       };
-      child.stdout.on("data", collect("out"));
-      child.stderr.on("data", collect("err"));
 
       const timer = setTimeout(() => {
-        timedOut = true;
-        killTree();
-      }, Math.max(request.timeoutMs, 1));
-
-      const done = (): void => {
-        clearTimeout(timer);
-        if (request.commandId !== undefined) {
-          this.running.delete(request.commandId);
+        if (settled || entry.cancelled) {
+          return;
         }
-      };
+        entry.timedOut = true;
+        killTree();
+        consider();
+      }, Math.max(request.timeoutMs, 1));
+      timer.unref?.();
+
+      const poll = setInterval(consider, 15);
+      poll.unref?.();
+
       child.on("error", () => {
-        done();
-        resolve({ exitCode: undefined, stdout, stderr, truncated, timedOut });
+        childExited = true;
+        consider();
       });
       child.on("close", (code) => {
-        done();
-        // 超时和「跑完了但失败」是两件事，回执分得开。
-        resolve({
-          exitCode: timedOut ? undefined : (code ?? undefined),
-          stdout,
-          stderr,
-          truncated,
-          timedOut,
-        });
+        childExited = true;
+        exitCode = code ?? undefined;
+        consider();
       });
     });
+  }
+}
+
+/**
+ * 回退预检用的当前正文。读错误不是不存在；链接、目录、非文本各自失败。
+ */
+function inspectRegularUtf8(absolute: string): { exists: boolean; text: string } {
+  let handle: number;
+  try {
+    handle = openSync(absolute, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  } catch (error) {
+    const code = (error as { code?: string } | undefined)?.code;
+    if (code === "ENOENT") {
+      return { exists: false, text: "" };
+    }
+    if (code === "ELOOP") {
+      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+    }
+    throw createPrologueError("WORKSPACE_READ_FAILED", "The current file could not be read.");
+  }
+  try {
+    const st = fstatSync(handle);
+    if (st.isDirectory()) {
+      throw createPrologueError(
+        "WORKSPACE_IS_DIRECTORY",
+        "That path is a directory; list it instead of reading it.",
+      );
+    }
+    if (!st.isFile()) {
+      throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
+    }
+    const buf = Buffer.alloc(st.size);
+    let filled = 0;
+    while (filled < st.size) {
+      const n = readSync(handle, buf, filled, st.size - filled, filled);
+      if (n === 0) {
+        break;
+      }
+      filled += n;
+    }
+    const bytes = buf.subarray(0, filled);
+    if (bytes.includes(0)) {
+      throw createPrologueError(
+        "WORKSPACE_NOT_TEXT",
+        "That file is not text; it cannot be reviewed for rewind.",
+      );
+    }
+    try {
+      return { exists: true, text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+    } catch {
+      throw createPrologueError(
+        "WORKSPACE_NOT_TEXT",
+        "That file is not text; it cannot be reviewed for rewind.",
+      );
+    }
+  } finally {
+    closeSync(handle);
   }
 }
 
 /** 摘要，或者「当时没有这个文件」。**两者不能混**：一个是内容，一个是不存在。 */
 function digestOrUndefined(text: string | undefined): string | undefined {
   return text === undefined ? undefined : createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/**
+ * Host 私有目录身份：规范路径 + 设备 / inode。
+ * 不进回执、事件或错误；缺身份的旧记录不能靠旧 id 或路径后缀猜回来。
+ */
+function directoryIdentity(rootPath: string): string {
+  let canonical: string;
+  try {
+    canonical = realpathSync(rootPath);
+  } catch {
+    throw createPrologueError("ROOT_NOT_FOUND", "Authorized root is not available.");
+  }
+  let st: ReturnType<typeof statSync>;
+  try {
+    st = statSync(canonical);
+  } catch {
+    throw createPrologueError("ROOT_NOT_FOUND", "Authorized root is not available.");
+  }
+  if (!st.isDirectory()) {
+    throw createPrologueError("ROOT_NOT_FOUND", "Authorized root is not available.");
+  }
+  return createHash("sha256").update(`${canonical}\0${st.dev}:${st.ino}`).digest("hex");
 }
 
 /** 预览指纹。要的是「变没变」，不是密码学强度。 */

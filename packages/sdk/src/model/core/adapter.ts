@@ -5,7 +5,9 @@ import type {
   ModelEvent,
   ModelMessage,
   ModelProtocol,
+  NativeContentBlock,
   StreamParser,
+  ToolCall,
   ToolSpec,
   WireMessage,
 } from "./types.js";
@@ -23,7 +25,12 @@ export type ModelKnob =
   | "toolChoice"
   | "parallelToolCalls"
   /** 原生结构化输出。**没声明就是不支持**，`native` 那一档发出前失败。 */
-  | "structuredOutput";
+  | "structuredOutput"
+  /**
+   * 显式思考档。闭集只有 `adaptive` / `disabled`。
+   * **没声明就是不支持**，设置后发出前失败，不按模型名或地址自动开。
+   */
+  | "thinking";
 
 export const ALL_KNOBS: readonly ModelKnob[] = [
   "temperature",
@@ -31,6 +38,7 @@ export const ALL_KNOBS: readonly ModelKnob[] = [
   "toolChoice",
   "parallelToolCalls",
   "structuredOutput",
+  "thinking",
 ];
 
 /** 调用方拧的旋钮。**没给就是没拧**，不是「用默认值再替你发一个」。 */
@@ -44,6 +52,11 @@ export interface ModelParams {
    * 一份 schema。
    */
   readonly structured?: StructuredRequest;
+  /**
+   * 显式思考档。**没给就不发这个字段**——省略不是默认开，也不是默认关
+   * 之后再替你写一个 `disabled`。
+   */
+  readonly thinking?: "adaptive" | "disabled";
 }
 
 /** 序列化后的体积上限。超了在**发出前**失败，不截断消息再发。 */
@@ -90,6 +103,20 @@ export interface ProtocolAdapter {
    */
   readonly supportsPromptCache: boolean | undefined;
   extraHeaders(): Readonly<Record<string, string>>;
+  /**
+   * 这一次规范名到线上名的映射。**只负责名字**，不改消息、不改参数。
+   *
+   * 不给就维持现有行为：线上名就是规范名。内置适配器自己提供；自定义
+   * 适配器即使用了同一个 protocol 字符串，也不会被套进内置格式。
+   */
+  mapToolNames?(names: readonly string[]): ReadonlyMap<string, string>;
+  /**
+   * 下一轮能不能把已结束的原生响应块原样送回去。
+   *
+   * **没声明就是不能。** 不能把思考块改成普通文字迁到别的协议，
+   * 也不能靠换一个同名 adapter 偷偷开通。
+   */
+  readonly supportsNativeContent?: boolean;
   buildBody(input: {
     readonly model: string;
     readonly messages: readonly ModelMessage[];
@@ -138,7 +165,10 @@ const KNOB_KEYS: Readonly<Record<ModelKnob, keyof ModelParams>> = {
   toolChoice: "toolChoice",
   parallelToolCalls: "parallelToolCalls",
   structuredOutput: "structured",
+  thinking: "thinking",
 };
+
+const THINKING_VALUES: ReadonlySet<string> = new Set(["adaptive", "disabled"]);
 
 /**
  * 发出前核参数。**不支持就失败，不删字段、不静默降级。**
@@ -171,6 +201,12 @@ export function assertParamsSupported(adapter: ProtocolAdapter, params: ModelPar
         "The request was not sent; nothing was dropped to make it fit.",
     );
   }
+  if (params.thinking !== undefined && !THINKING_VALUES.has(params.thinking)) {
+    throw createPrologueError(
+      "MODEL_PARAM_UNSUPPORTED",
+      "thinking must be adaptive or disabled. The request was not sent.",
+    );
+  }
 }
 
 /** 组一次线上请求：先核旋钮，再组体，最后核体积。任一步不过都不出网。 */
@@ -188,7 +224,26 @@ export function prepareWire(
   emit: (event: ModelEvent) => void,
 ): WireRequest {
   assertParamsSupported(adapter, input.params);
-  const body = adapter.buildBody(input);
+  const names = collectToolNames(input.tools, input.transcript);
+  const mapping = adapter.mapToolNames?.(names);
+  const wired =
+    mapping === undefined
+      ? input
+      : {
+          ...input,
+          ...(input.tools === undefined ? {} : { tools: rewriteTools(input.tools, mapping) }),
+          ...(input.transcript === undefined
+            ? {}
+            : { transcript: rewriteTranscript(input.transcript, mapping) }),
+        };
+  const sendable =
+    wired.transcript === undefined
+      ? wired
+      : {
+          ...wired,
+          transcript: sendableNativeTranscript(wired.transcript, adapter),
+        };
+  const body = adapter.buildBody(sendable);
   if (body.byteLength > MAX_REQUEST_BYTES) {
     // 体积是发出前就知道的事，不该让它变成对方那边的 413。
     throw createPrologueError(
@@ -196,10 +251,251 @@ export function prepareWire(
       `This request serializes to ${body.byteLength} bytes, over the ${MAX_REQUEST_BYTES} byte limit.`,
     );
   }
+  const declared = new Set((input.tools ?? []).map((tool) => tool.name));
   return {
     body,
     authScheme: adapter.authScheme,
     extraHeaders: adapter.extraHeaders(),
-    parser: adapter.createParser(emit),
+    parser: adapter.createParser(
+      /*
+       * **这一次一个工具名都没有，就不套那层还原。**
+       *
+       * 空映射意味着 `tools` 和整段历史里都没出现过任何工具名——没有
+       * 名字要翻，也就没有「靠改名把一把工具塞进来」这件事可防。套上去
+       * 的话它会顺带带进一条这一刀没打算立的规矩：**一次没声明工具的
+       * 请求，模型只要提到工具就整轮失败**。
+       *
+       * 那条规矩的代价不只是丢掉那一笔调用：同一帧里的正文也跟着没了
+       * （真实端点会把 `</think>` 那截正文和第一个 `tool_calls` 放在
+       * 同一帧），而调用方看到的是一次没有任何解释的失败。
+       *
+       * 未声明的工具照旧拦得住——**拦在 Tool/Agent 那道门上**，这一刀
+       * 的合同里也写着那两道门继续独立核工具和权限。
+       */
+      mapping === undefined || mapping.size === 0
+        ? emit
+        : restoreToolNames(emit, names, mapping, declared),
+    ),
+  };
+}
+
+function collectToolNames(
+  tools: readonly ToolSpec[] | undefined,
+  transcript: readonly WireMessage[] | undefined,
+): readonly string[] {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  const add = (name: string): void => {
+    if (seen.has(name)) {
+      return;
+    }
+    seen.add(name);
+    names.push(name);
+  };
+  for (const tool of tools ?? []) {
+    add(tool.name);
+  }
+  for (const message of transcript ?? []) {
+    if (message.kind === "assistant-tools") {
+      for (const call of message.calls) {
+        add(call.name);
+      }
+    } else if (message.kind === "tool-result") {
+      add(message.name);
+    }
+  }
+  return names;
+}
+
+function wireNameOf(mapping: ReadonlyMap<string, string>, canonical: string): string {
+  return mapping.get(canonical) ?? canonical;
+}
+
+function rewriteTools(
+  tools: readonly ToolSpec[],
+  mapping: ReadonlyMap<string, string>,
+): readonly ToolSpec[] {
+  return tools.map((tool) => {
+    const name = wireNameOf(mapping, tool.name);
+    return name === tool.name ? tool : { ...tool, name };
+  });
+}
+
+function rewriteTranscript(
+  transcript: readonly WireMessage[],
+  mapping: ReadonlyMap<string, string>,
+): readonly WireMessage[] {
+  return transcript.map((message) => {
+    if (message.kind === "assistant-tools") {
+      const calls = message.calls.map((call) => {
+        const name = wireNameOf(mapping, call.name);
+        return name === call.name ? call : { ...call, name };
+      });
+      return {
+        kind: "assistant-tools" as const,
+        text: message.text,
+        calls,
+        // 原生块保持原样：里面已经是线上名和原签名，再改一遍会破坏可重放性。
+        ...(message.native === undefined ? {} : { native: message.native }),
+      };
+    }
+    if (message.kind === "tool-result") {
+      const name = wireNameOf(mapping, message.name);
+      return name === message.name ? message : { ...message, name };
+    }
+    return message;
+  });
+}
+
+function portableAssistantTools(
+  message: Extract<WireMessage, { kind: "assistant-tools" }>,
+): WireMessage {
+  return { kind: "assistant-tools", text: message.text, calls: message.calls };
+}
+
+/**
+ * 原生块只在当前 adapter 声明支持、且块里的工具与已校验调用对得上时才送出。
+ * 对不上就退回便携正文/工具事实，不把思考改成普通文字，也不改写已保存的块。
+ */
+function sendableNativeTranscript(
+  transcript: readonly WireMessage[],
+  adapter: ProtocolAdapter,
+): readonly WireMessage[] {
+  return transcript.map((message) => {
+    if (message.kind !== "assistant-tools" || message.native === undefined) {
+      return message;
+    }
+    if (adapter.supportsNativeContent !== true) {
+      return portableAssistantTools(message);
+    }
+    if (!nativeMatchesRewrittenCalls(message.native, message.calls)) {
+      return portableAssistantTools(message);
+    }
+    return message;
+  });
+}
+
+function nativeMatchesRewrittenCalls(
+  native: readonly NativeContentBlock[],
+  calls: readonly ToolCall[],
+): boolean {
+  const tools = native.filter(
+    (block): block is Extract<NativeContentBlock, { type: "tool_use" }> => block.type === "tool_use",
+  );
+  if (tools.length !== calls.length) {
+    return false;
+  }
+  for (const [index, block] of tools.entries()) {
+    const call = calls[index];
+    if (
+      call === undefined ||
+      block.id !== call.id ||
+      block.name !== call.name ||
+      !sameJsonValue(block.input, call.input)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameJsonValue(left: unknown, right: unknown): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (left === null || right === null || typeof left !== typeof right) {
+    return left === right;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+    return left.every((item, index) => sameJsonValue(item, right[index]));
+  }
+  if (typeof left !== "object" || typeof right !== "object") {
+    return false;
+  }
+  const leftKeys = Object.keys(left as Record<string, unknown>).sort();
+  const rightKeys = Object.keys(right as Record<string, unknown>).sort();
+  if (leftKeys.length !== rightKeys.length) {
+    return false;
+  }
+  return leftKeys.every(
+    (key, index) =>
+      key === rightKeys[index] &&
+      sameJsonValue(
+        (left as Record<string, unknown>)[key],
+        (right as Record<string, unknown>)[key],
+      ),
+  );
+}
+
+/**
+ * 拼完完整工具调用后再还原。未知、仅历史、未声明或原内部非法名失败一次，
+ * 不让规范 tool-call 逃出去，也不再发 completed。
+ */
+function restoreToolNames(
+  emit: (event: ModelEvent) => void,
+  names: readonly string[],
+  mapping: ReadonlyMap<string, string>,
+  declared: ReadonlySet<string>,
+): (event: ModelEvent) => void {
+  const reverse = new Map<string, string>();
+  for (const canonical of names) {
+    reverse.set(wireNameOf(mapping, canonical), canonical);
+  }
+  const pending: ToolCall[] = [];
+  let stopped = false;
+
+  const reject = (): void => {
+    if (stopped) {
+      return;
+    }
+    stopped = true;
+    pending.length = 0;
+    emit({
+      type: "failed",
+      error: createPrologueError(
+        "MODEL_RESPONSE_INVALID",
+        "The model named a tool this request does not accept.",
+      ),
+    });
+  };
+
+  return (event) => {
+    if (stopped) {
+      if (event.type === "tool-call" || event.type === "completed") {
+        return;
+      }
+      emit(event);
+      return;
+    }
+    if (event.type === "tool-call") {
+      pending.push(event.call);
+      return;
+    }
+    if (event.type === "completed") {
+      const restored: ToolCall[] = [];
+      for (const call of pending) {
+        const canonical = reverse.get(call.name);
+        if (canonical === undefined || !declared.has(canonical)) {
+          reject();
+          return;
+        }
+        restored.push(canonical === call.name ? call : { ...call, name: canonical });
+      }
+      pending.length = 0;
+      for (const call of restored) {
+        emit({ type: "tool-call", call });
+      }
+      emit(event);
+      return;
+    }
+    if (event.type === "failed" || event.type === "cancelled") {
+      pending.length = 0;
+      emit(event);
+      return;
+    }
+    emit(event);
   };
 }

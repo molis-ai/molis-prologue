@@ -1,0 +1,186 @@
+import { createPrologueError } from "../../kernel/core/index.js";
+
+/**
+ * 工具**按需带 schema**。
+ *
+ * ## 为什么要有这件事
+ *
+ * 一份工具登记进模型的时候带着完整的 JSON Schema。一条登记几百 token，
+ * 一台接了三四个 MCP 服务的 Runtime 轻易就有上百条——**每一轮都付一遍**。
+ * 那笔钱没换来什么：一轮里模型真正会用的通常是两三个。
+ *
+ * 参照物里 Codex 的 `tool_search` 干的就是这件事。
+ *
+ * ## 延后的不是「不存在」
+ *
+ * **名字和那一句话照样进模型**，省掉的只有参数形状。这是有意的：模型
+ * 看不见名字的话，它连该搜什么都不知道，而「这台机器上有没有能改日程
+ * 的工具」这个问题它只能靠猜。
+ *
+ * 名字加一句话大约十几个 token，一份 schema 是它的几十倍——**省的是
+ * 那几十倍，不是那十几个**。
+ *
+ * ## 闭集不延后
+ *
+ * 那是硬边界，不看登记怎么说。闭集是模型干活的地基：读、写、跑命令、
+ * 派子 Agent——每一轮都要用，延后它等于每一轮先搜一次再干活。
+ *
+ * ## 没有「取过才准调」那道闩
+ *
+ * 模型直接调一个没取过 schema 的工具，**照常放行**。参数核对那一关本来
+ * 就按真 schema 核，形状不对会当场失败并说出该长什么样——模型据此改一次
+ * 就对了。
+ *
+ * 加那道闩要多记一本「这一轮它看过哪几份 schema」的账，而那本账**跨不过
+ * 重启、也跨不过分支**：一条恢复出来的 Run 会突然「没看过」它上一轮刚用
+ * 过的工具。一本会说谎的账比没有这本账坏。
+ */
+
+export interface ToolSpec {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: Readonly<Record<string, unknown>>;
+}
+
+/** 只报名字和一句话的那几条。**没有 `parameters`。** */
+export interface DeferredToolNote {
+  readonly name: string;
+  readonly description: string;
+}
+
+export interface DeferredSplit {
+  /** 这一轮带着 schema 进模型的。 */
+  readonly present: readonly ToolSpec[];
+  /** 这一轮只报名字和一句话的。 */
+  readonly deferred: readonly DeferredToolNote[];
+}
+
+/**
+ * 把这一轮的工具分成「带 schema」和「只报名字」两堆。
+ *
+ * `deferBeyond` 不给就是**一个都不延后**——这是默认，因为大多数装配的
+ * 工具数量本来就不多，而延后是要模型多花一次调用的。
+ *
+ * 数的是**总数**（闭集也算），因为撑爆上下文的是总数。但延后只从闭集
+ * 外面挑：闭集永远带着 schema。
+ */
+export function splitDeferredTools(input: {
+  readonly specs: readonly ToolSpec[];
+  /** 闭集那几个名字。**永远带 schema。** */
+  readonly alwaysPresent: readonly string[];
+  /** 超过这个数才开始延后。不给就一个都不延后。 */
+  readonly deferBeyond?: number;
+}): DeferredSplit {
+  const beyond = input.deferBeyond;
+  if (beyond === undefined || input.specs.length <= beyond) {
+    return Object.freeze({ present: input.specs, deferred: Object.freeze([]) });
+  }
+  const closed = new Set(input.alwaysPresent);
+  const present: ToolSpec[] = [];
+  const deferred: DeferredToolNote[] = [];
+  for (const spec of input.specs) {
+    if (closed.has(spec.name)) {
+      present.push(spec);
+      continue;
+    }
+    deferred.push(Object.freeze({ name: spec.name, description: spec.description }));
+  }
+  /*
+   * **要么全延后，要么全不延后。**
+   *
+   * 「留前 N 个」听起来更省事，但它要一个排序判据，而登记顺序是装配
+   * 顺序——那对模型没有任何意义，却会让两台装配顺序不同的 Runtime 给
+   * 模型看见不一样的工具面。
+   */
+  return Object.freeze({ present: Object.freeze(present), deferred: Object.freeze(deferred) });
+}
+
+/**
+ * 在延后的那一堆里找。
+ *
+ * ## 为什么按"名字里有没有"而不是按相关度排
+ *
+ * 排相关度要一个打分函数，而这一层手上只有名字和一句话——打出来的分和
+ * 「猜」差不多，却看起来像有依据。**按子串命中**说得清楚：问什么命中
+ * 什么，没命中就是真的没有这个词。
+ *
+ * 查询按空格拆开，**每一段都要命中**（名字或者那句话里）。一段都不给
+ * 就是列全部——那正是「这台机器上还有什么」这个问题。
+ */
+export function findDeferredTools(input: {
+  readonly deferred: readonly DeferredToolNote[];
+  readonly specs: readonly ToolSpec[];
+  readonly query: string;
+  /** 最多回几条。回太多就等于没延后。 */
+  readonly limit: number;
+}): readonly ToolSpec[] {
+  const terms = input.query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((one) => one.length > 0);
+  const byName = new Map(input.specs.map((one) => [one.name, one] as const));
+  const hits: ToolSpec[] = [];
+  for (const note of input.deferred) {
+    const haystack = `${note.name}\n${note.description}`.toLowerCase();
+    if (!terms.every((term) => haystack.includes(term))) {
+      continue;
+    }
+    const spec = byName.get(note.name);
+    if (spec === undefined) {
+      /*
+       * 延后名单里有个名字，而这一轮的规格表里没有它。这只可能是这一层
+       * 自己拼错了——**当场失败**，不悄悄少回一条：少回一条在模型那边
+       * 看起来就是「没有这个工具」。
+       */
+      throw createPrologueError(
+        "TOOL_REGISTRATION_INVALID",
+        `"${note.name}" is listed as deferred but has no specification this turn.`,
+      );
+    }
+    hits.push(spec);
+    if (hits.length >= input.limit) {
+      break;
+    }
+  }
+  return Object.freeze(hits);
+}
+
+/**
+ * 一次 `find-tools` 最多回几份规格。
+ *
+ * 回太多就等于没延后过——那一轮的观察里塞进几十份 schema，和一开始
+ * 就全带着是同一笔账。
+ */
+export const FIND_TOOLS_MAX = 8;
+
+/** 名册最多列几条。再多就只报个数——一份列不完的名册和没有名册一样。 */
+const DEFERRED_ROSTER_MAX = 60;
+
+/**
+ * 把延后了的那几条拼成一句话，摆进 `find-tools` 的说明里。
+ *
+ * **名字和那一句话照样给**，省掉的只有参数形状。模型看不见名字的话，
+ * 它连该搜什么都不知道。
+ */
+export function deferredRoster(
+  deferred: readonly DeferredToolNote[],
+): string {
+  const shown = deferred.slice(0, DEFERRED_ROSTER_MAX);
+  const lines = shown.map((one) => `- ${one.name}: ${firstSentence(one.description)}`);
+  const rest = deferred.length - shown.length;
+  return [
+    `These ${String(deferred.length)} tools are available but their input shapes were left out of this turn:`,
+    ...lines,
+    // 列不下的那些**说出来有多少**，不是悄悄截断：悄悄截断之后模型会
+    // 以为它看到的就是全部。
+    ...(rest > 0 ? [`…and ${String(rest)} more; search for them by name or topic.`] : []),
+  ].join("\n");
+}
+
+/** 取第一句。说明可能很长，而名册上一条只该占一行。 */
+function firstSentence(description: string): string {
+  const flat = description.replace(/\s+/g, " ").trim();
+  const stop = flat.indexOf(". ");
+  const cut = stop < 0 ? flat : flat.slice(0, stop + 1);
+  return cut.length > 160 ? `${cut.slice(0, 157)}...` : cut;
+}

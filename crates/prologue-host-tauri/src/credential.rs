@@ -91,6 +91,22 @@ fn decode_secret(stored: &str) -> (u64, &str) {
     }
 }
 
+/// 网络注入走这里：钥匙串里是 `<版本>\n<明文>`，解码后才是头要用的密钥。
+///
+/// crate 内部窄口，不进公开命令或 testing 导出。存储原文用后清掉；
+/// 解码结果交给调用方，调用方用完同样清。既有无版本条目仍按
+/// `decode_secret` 原语义，不改密钥内容。
+pub(crate) fn read_secret(id: &str) -> Result<String, HostError> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, id)
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Keyring is unavailable."))?;
+    let mut stored = entry
+        .get_password()
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Credential is not available."))?;
+    let secret = decode_secret(&stored).1.to_owned();
+    stored.zeroize();
+    Ok(secret)
+}
+
 /// 读出这一把现在的版本；读不到就是 0（不存在）。
 pub fn current_version(id: &str) -> u64 {
     match keyring::Entry::new(KEYRING_SERVICE, id) {

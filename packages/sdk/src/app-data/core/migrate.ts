@@ -1,6 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
-import type { Migrator } from "./collection.js";
+import { HEADER_KEY, SHAPE_KEY, type Migrator } from "./collection.js";
 
 /** 一次升级跑完之后说得清发生了什么。 */
 export interface MigrateReceipt {
@@ -19,8 +19,7 @@ export interface MigrateReceipt {
   readonly stoppedAtSafePoint: boolean;
 }
 
-const SHAPE_KEY = "__shapeVersion";
-const HEADER_KEY = "__header";
+
 
 /**
  * 把一个集合升到目标版本。

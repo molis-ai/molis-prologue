@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertScope,
   createRuntime,
   createUiControl,
+  narrowestMatch,
   type ObservationKind,
   type PrologueError,
   type SurfaceKind,
@@ -28,6 +30,7 @@ interface Screen {
 function surface(over: Partial<{
   kind: SurfaceKind;
   identity: () => string;
+  scope: () => string;
   bytes: Uint8Array;
   observeThrows: unknown;
   performThrows: unknown;
@@ -37,6 +40,9 @@ function surface(over: Partial<{
   return {
     kind: over.kind ?? "browser",
     identity: async () => (over.identity ?? (() => "https://example.com/orders#1"))(),
+    scope: async () =>
+      (over.scope ??
+        (() => ((over.kind ?? "browser") === "browser" ? "https://example.com" : "com.example.Notes")))(),
     observe: async (kind: ObservationKind) => {
       if (screen !== undefined) {
         screen.looks += 1;
@@ -76,7 +82,7 @@ async function ready(over: Partial<{
     app: APP,
     host: createMemoryHost(),
     // **同一条门**：这一册只把动作递进去，不另开一条。
-    rules: [{ source: "user", effect: "allow", match: { what: "other", labelPrefix: "ui:" } }],
+    rules: [{ source: "user", effect: "allow", match: { what: "surface" } }],
   });
   let ids = 0;
   const control: UiControl = createUiControl({
@@ -118,7 +124,7 @@ async function fullCycle(
     kind: "dom",
     nowMs: over.observeAtMs ?? 0,
   });
-  const proposal = kit.control.prepare({
+  const proposal = await kit.control.prepare({
     observationRef: observation.ref,
     action: over.action ?? CLICK,
     now: kit.now,
@@ -271,7 +277,7 @@ describe("观察旧了就不得再点", () => {
       limits: { observationTtlMs: 1_000, maxObservationBytes: 1_000 },
     });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const error = fail(() =>
+    const error = await failure(() =>
       kit.control.prepare({ observationRef: observation.ref, action: CLICK, now: kit.now, nowMs: 1_000 }),
     );
     expect(error.code).toBe("UI_OBSERVATION_STALE");
@@ -297,7 +303,7 @@ describe("观察旧了就不得再点", () => {
     let where = "https://example.com/orders#1";
     const kit = await ready({ surface: surface({ screen: seen, identity: () => where }) });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: kit.now,
@@ -320,7 +326,7 @@ describe("观察旧了就不得再点", () => {
     let where = "https://example.com/orders?page=1";
     const kit = await ready({ surface: surface({ screen: seen, identity: () => where }) });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: kit.now,
@@ -368,7 +374,7 @@ describe("过门：动作仍然是副作用", () => {
     });
     const target = control.attach(surface({ screen: seen }));
     const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
-    const proposal = control.prepare({
+    const proposal = await control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: await runtime.readClock(),
@@ -392,7 +398,7 @@ describe("过门：动作仍然是副作用", () => {
     });
     const target = control.attach(surface());
     const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
-    const proposal = control.prepare({
+    const proposal = await control.prepare({
       observationRef: observation.ref,
       action: { what: "wait", ms: 5 },
       now: await runtime.readClock(),
@@ -412,7 +418,7 @@ describe("过门：动作仍然是副作用", () => {
       app: APP,
       host: createMemoryHost(),
       rules: [
-        { source: "user", effect: "allow", kinds: ["safe-read"], match: { what: "other", labelPrefix: "ui:" } },
+        { source: "user", effect: "allow", kinds: ["safe-read"], match: { what: "surface" } },
       ],
     });
     let ids = 0;
@@ -424,7 +430,7 @@ describe("过门：动作仍然是副作用", () => {
     const target = control.attach(surface({ screen: seen }));
     const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
     for (const action of [CLICK, { what: "wait", ms: 5 } as UiAction]) {
-      const proposal = control.prepare({
+      const proposal = await control.prepare({
         observationRef: observation.ref,
         action,
         now: await runtime.readClock(),
@@ -439,7 +445,7 @@ describe("过门：动作仍然是副作用", () => {
   it("**换了一次观察就是另一笔**——旧画面上那份批准不跟过来", async () => {
     const kit = await ready();
     const first = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const one = kit.control.prepare({
+    const one = await kit.control.prepare({
       observationRef: first.ref,
       action: CLICK,
       now: kit.now,
@@ -447,7 +453,7 @@ describe("过门：动作仍然是副作用", () => {
     });
     // 又看了一眼（页面可能已经变了，也可能没变——不由这一册猜）。
     const second = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const two = kit.control.prepare({
+    const two = await kit.control.prepare({
       observationRef: second.ref,
       action: CLICK,
       now: kit.now,
@@ -461,13 +467,13 @@ describe("过门：动作仍然是副作用", () => {
   it("**同一次观察上的两个动作也是两笔**——批了点击不等于批了跳页", async () => {
     const kit = await ready();
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const click = kit.control.prepare({
+    const click = await kit.control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: kit.now,
       nowMs: 0,
     });
-    const go = kit.control.prepare({
+    const go = await kit.control.prepare({
       observationRef: observation.ref,
       action: { what: "navigate", url: "https://example.com/checkout" },
       now: kit.now,
@@ -481,7 +487,7 @@ describe("过门：动作仍然是副作用", () => {
     const seen = screen();
     const kit = await ready({ surface: surface({ screen: seen }) });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: kit.now,
@@ -504,7 +510,7 @@ describe("过门：动作仍然是副作用", () => {
       label: "typed text",
     });
     stage.write(secret);
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: { what: "text", body: stage.publish().ref },
       now: kit.now,
@@ -521,7 +527,7 @@ describe("等待 / 取消：放弃了就不动手", () => {
     const seen = screen();
     const kit = await ready({ surface: surface({ screen: seen }) });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: kit.now,
@@ -542,7 +548,7 @@ describe("等待 / 取消：放弃了就不动手", () => {
     const seen = screen();
     const kit = await ready({ surface: surface({ screen: seen }) });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: kit.now,
@@ -562,7 +568,7 @@ describe("等待 / 取消：放弃了就不动手", () => {
     const seen = screen();
     const kit = await ready({ surface: surface({ screen: seen }) });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: { what: "wait", ms: 10_000 },
       now: kit.now,
@@ -594,9 +600,9 @@ describe("关闭之后动作次数必须为零", () => {
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
     await kit.control.close(kit.target.ref);
     expect(
-      fail(() =>
+      (await failure(() =>
         kit.control.prepare({ observationRef: observation.ref, action: CLICK, now: kit.now, nowMs: 0 }),
-      ).code,
+      )).code,
     ).toBe("UI_TARGET_UNAVAILABLE");
     await kit.runtime.shutdown();
   });
@@ -605,7 +611,7 @@ describe("关闭之后动作次数必须为零", () => {
     const seen = screen();
     const kit = await ready({ surface: surface({ screen: seen }) });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: kit.now,
@@ -635,13 +641,15 @@ describe("动作本身不成立就不准备", () => {
     const kit = await ready();
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
     expect(
-      fail(() =>
-        kit.control.prepare({
-          observationRef: observation.ref,
-          action: { what: "pointer", x: Number.NaN, y: 1, button: "left", clicks: 1 },
-          now: kit.now,
-          nowMs: 0,
-        }),
+      (
+        await failure(() =>
+          kit.control.prepare({
+            observationRef: observation.ref,
+            action: { what: "pointer", x: Number.NaN, y: 1, button: "left", clicks: 1 },
+            now: kit.now,
+            nowMs: 0,
+          }),
+        )
       ).code,
     ).toBe("UI_ACTION_INVALID");
     await kit.runtime.shutdown();
@@ -651,13 +659,15 @@ describe("动作本身不成立就不准备", () => {
     const kit = await ready();
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
     expect(
-      fail(() =>
-        kit.control.prepare({
-          observationRef: observation.ref,
-          action: { what: "wait", ms: -1 },
-          now: kit.now,
-          nowMs: 0,
-        }),
+      (
+        await failure(() =>
+          kit.control.prepare({
+            observationRef: observation.ref,
+            action: { what: "wait", ms: -1 },
+            now: kit.now,
+            nowMs: 0,
+          }),
+        )
       ).code,
     ).toBe("UI_ACTION_INVALID");
     await kit.runtime.shutdown();
@@ -665,7 +675,7 @@ describe("动作本身不成立就不准备", () => {
 
   it("**别处准备的那一笔派不出去**", async () => {
     const kit = await ready();
-    const stray = kit.runtime.effects.prepare(
+    const stray = await kit.runtime.effects.prepare(
       {
         kind: "mutate-local",
         subject: { what: "other", label: "ui:browser:pointer" },
@@ -709,7 +719,7 @@ describe("驱动说的话也不可信：脱一遍再走", () => {
       }),
     });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: kit.now,
@@ -743,7 +753,7 @@ describe("崩溃且结果未知不自动重放", () => {
       surface: surface({ screen: seen, performThrows: new Error("the driver crashed") }),
     });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: kit.now,
@@ -762,7 +772,7 @@ describe("崩溃且结果未知不自动重放", () => {
     uncertain.code = "EFFECT_RECONCILE_REQUIRED";
     const kit = await ready({ surface: surface({ performThrows: uncertain }) });
     const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
-    const proposal = kit.control.prepare({
+    const proposal = await kit.control.prepare({
       observationRef: observation.ref,
       action: CLICK,
       now: kit.now,
@@ -771,6 +781,313 @@ describe("崩溃且结果未知不自动重放", () => {
     const receipt = await kit.control.perform({ effectRef: proposal.effect.ref, nowMs: 0 });
     expect(receipt.state).toBe("reconcile-required");
     expect(kit.runtime.effects.openEffects()).toHaveLength(1);
+    await kit.runtime.shutdown();
+  });
+});
+
+/**
+ * **规则说得出「对谁动手」。**
+ *
+ * 这一组是这一册存在的理由里最晚补上的那一条。在它之前，策略主体是
+ * `ui:browser:pointer`——界面种类加动作种类，写得出「禁止点桌面」，
+ * 写不出「可以点浏览器，但别碰网银」。而后者才是人真正想说的那句。
+ */
+describe("按这一家、按这个应用挑目标", () => {
+  /** 只放行指定 scope 的那一条规则；其余落到默认拒绝。 */
+  async function withRules(
+    rules: Parameters<typeof createRuntime>[0]["rules"],
+    over: Parameters<typeof surface>[0] = {},
+  ) {
+    const seen = screen();
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: rules as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
+    });
+    let ids = 0;
+    const control = createUiControl({
+      chain: runtime.effects,
+      store: runtime.resources,
+      newId: () => `u-${(ids += 1)}`,
+    });
+    const target = control.attach(surface({ ...over, screen: seen }));
+    return { runtime, control, target, seen, now: await runtime.readClock() };
+  }
+
+  async function outcomeOn(
+    scope: string,
+    match: NonNullable<Parameters<typeof createRuntime>[0]["rules"]>[number]["match"],
+    over: Parameters<typeof surface>[0] = {},
+  ) {
+    const kit = await withRules(
+      [{ source: "user", effect: "allow", ...(match === undefined ? {} : { match }) }],
+      { ...over, scope: () => scope },
+    );
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    const proposal = await kit.control.prepare({
+      observationRef: observation.ref,
+      action: CLICK,
+      now: kit.now,
+      nowMs: 0,
+    });
+    await kit.runtime.shutdown();
+    return proposal.decision.outcome;
+  }
+
+  it("**放行的是这一家，别家落到默认拒绝**", async () => {
+    const match = { what: "surface", scope: "https://github.com" } as const;
+    expect(await outcomeOn("https://github.com", match)).toBe("allow");
+    expect(await outcomeOn("https://bank.example", match)).toBe("deny");
+  });
+
+  it("**`https://bank.example` 的规则吃不进 `bank.example.evil.com`**", async () => {
+    /*
+     * 上一版的主体走 `{ what: "other", labelPrefix }`——**前缀匹配**，
+     * 于是一条给 `https://bank.example` 写的规则会顺带盖住
+     * `https://bank.example.evil.com`。`network` 那一类早就踩过这个洞，
+     * 所以这一类一律精确比。
+     */
+    const match = { what: "surface", scope: "https://bank.example" } as const;
+    expect(await outcomeOn("https://bank.example", match)).toBe("allow");
+    expect(await outcomeOn("https://bank.example.evil.com", match)).toBe("deny");
+  });
+
+  it("**桌面按应用身份挑，`com.acme.Notes` 吃不进 `com.acme.NotesEvil`**", async () => {
+    const match = { what: "surface", surface: "desktop", scope: "com.acme.Notes" } as const;
+    const desktop = { kind: "desktop" } as const;
+    expect(await outcomeOn("com.acme.Notes", match, desktop)).toBe("allow");
+    expect(await outcomeOn("com.acme.NotesEvil", match, desktop)).toBe("deny");
+    expect(await outcomeOn("com.acme.Vault", match, desktop)).toBe("deny");
+  });
+
+  it("**挑界面种类的规则不会认错另一种**", async () => {
+    const match = { what: "surface", surface: "browser" } as const;
+    expect(await outcomeOn("https://example.com", match)).toBe("allow");
+    expect(await outcomeOn("com.example.Notes", match, { kind: "desktop" })).toBe("deny");
+  });
+
+  it("**一条只挑动作的规则管所有目标**——「哪儿都不许往外传文件」写得出来", async () => {
+    const kit = await withRules([
+      { source: "user", effect: "allow", match: { what: "surface" } },
+      { source: "user", effect: "deny", match: { what: "surface", action: "upload" } },
+    ]);
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    const click = await kit.control.prepare({
+      observationRef: observation.ref,
+      action: CLICK,
+      now: kit.now,
+      nowMs: 0,
+    });
+    const send = await kit.control.prepare({
+      observationRef: observation.ref,
+      action: { what: "upload", from: ["work", "notes.txt"] },
+      now: kit.now,
+      nowMs: 0,
+    });
+    expect(click.decision.outcome).toBe("allow");
+    expect(send.decision.outcome).toBe("deny");
+    await kit.runtime.shutdown();
+  });
+
+  it("**地址栏那一截进不了策略主体**", async () => {
+    /*
+     * `de79267e` 把身份原文从交给 App 的观察记录上挪走了。这一条守的
+     * 是同一个字符串的另一条出路：**策略主体会进副作用账和审计投影**，
+     * 一册之内不该只关一扇门。
+     */
+    const kit = await withRules([{ source: "user", effect: "allow", match: { what: "surface" } }], {
+      identity: () => "https://example.com/pay?token=super-secret",
+      scope: () => "https://example.com",
+    });
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    const proposal = await kit.control.prepare({
+      observationRef: observation.ref,
+      action: CLICK,
+      now: kit.now,
+      nowMs: 0,
+    });
+    expect(JSON.stringify(proposal.effect.proposal)).not.toContain("super-secret");
+    expect(proposal.effect.proposal.subject).toEqual({
+      what: "surface",
+      surface: "browser",
+      scope: "https://example.com",
+      action: "pointer",
+    });
+    await kit.runtime.shutdown();
+  });
+
+  it("**批过一次不等于把这一家都批了**", async () => {
+    /*
+     * `narrowestMatch` 从这一笔推出来的规则**三项全给**。省掉 `action`
+     * 的话，人点头「在这一家点一下」就顺带把上传也批了。
+     */
+    expect(
+      narrowestMatch({ what: "surface", surface: "browser", scope: "https://github.com", action: "pointer" }),
+    ).toEqual({ what: "surface", surface: "browser", scope: "https://github.com", action: "pointer" });
+  });
+});
+
+describe("驱动报的 scope 得是粗粒度的那一个", () => {
+  it.each([
+    ["https://example.com/orders", "带路径"],
+    ["https://example.com/?token=x", "带查询串"],
+    ["https://example.com#top", "带片段"],
+    ["example.com", "不是 URL"],
+    ["", "空的"],
+  ])("**浏览器：`%s` 当场拒**（%s）", (raw) => {
+    expect(fail(() => assertScope("browser", raw)).code).toBe("UI_SCOPE_INVALID");
+  });
+
+  it("**浏览器：正好是 origin 才收**", () => {
+    expect(assertScope("browser", "https://example.com")).toBe("https://example.com");
+    expect(assertScope("browser", "https://example.com:8443")).toBe("https://example.com:8443");
+  });
+
+  it.each([
+    ["/Applications/Notes.app", "绝对路径"],
+    ["~/Downloads/Thing.app", "家目录"],
+    ["C:\\Program Files\\Thing.exe", "Windows 路径"],
+  ])("**桌面：`%s` 当场拒**（%s）", (raw) => {
+    /*
+     * 按二进制文件在哪儿认应用是**可伪造的**——把一份可执行文件放到
+     * 那个位置上，规则就认了它。要的是 bundle id / AUMID / 签名主体。
+     */
+    expect(fail(() => assertScope("desktop", raw)).code).toBe("UI_SCOPE_INVALID");
+  });
+
+  it("**桌面：应用身份才收**", () => {
+    expect(assertScope("desktop", "com.apple.Safari")).toBe("com.apple.Safari");
+    expect(assertScope("desktop", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")).toBe(
+      "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+    );
+  });
+
+  it("**驱动报了一整条 URL，观察当场失败**——不是悄悄记下来", async () => {
+    const kit = await ready({ surface: surface({ scope: () => "https://example.com/pay?token=x" }) });
+    expect(
+      (await failure(() => kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 }))).code,
+    ).toBe("UI_SCOPE_INVALID");
+    await kit.runtime.shutdown();
+  });
+});
+
+describe("往外传文件是一种说得出口的动作", () => {
+  it("**上传归 `mutate-external`，一条「本机随便改」的规则放不过去**", async () => {
+    const seen = screen();
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local"], match: { what: "surface" } }],
+    });
+    let ids = 0;
+    const control = createUiControl({
+      chain: runtime.effects,
+      store: runtime.resources,
+      newId: () => `u-${(ids += 1)}`,
+    });
+    const target = control.attach(surface({ screen: seen }));
+    const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
+    const now = await runtime.readClock();
+    const click = await control.prepare({ observationRef: observation.ref, action: CLICK, now, nowMs: 0 });
+    const send = await control.prepare({
+      observationRef: observation.ref,
+      action: { what: "upload", from: ["work", "notes.txt"] },
+      now,
+      nowMs: 0,
+    });
+    expect(click.decision.outcome).toBe("allow");
+    // **不是 `mutate-local`。** 上传是把本机的字节送出这台机器。
+    expect(send.decision.outcome).toBe("deny");
+    expect(seen.acts).toBe(0);
+    await runtime.shutdown();
+  });
+
+  it("**送出去的是哪个文件写在摘要里**——「上传一个文件」里没有人要判断的那件事", async () => {
+    const kit = await ready();
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    const proposal = await kit.control.prepare({
+      observationRef: observation.ref,
+      action: { what: "upload", from: ["work", "notes.txt"] },
+      now: kit.now,
+      nowMs: 0,
+    });
+    expect(proposal.effect.proposal.summary).toContain("work/notes.txt");
+    await kit.runtime.shutdown();
+  });
+
+  it.each([
+    [{ what: "upload", from: [".ssh", "id_rsa"] } as UiAction, "把私钥传出去"],
+    [{ what: "download", to: [".ssh", "authorized_keys"] } as UiAction, "把下载落到私钥目录"],
+  ])("**撞在任何姿态都拒的那张表上：零传输**（%#，%s）", async (action) => {
+    /*
+     * 这一笔的策略主体是**那一家网站**，而那张地板表管的是**路径**——
+     * 两者对不上，所以不在准备阶段照它核一遍的话，`.ssh` 那条地板
+     * 根本不会被问到。核的是同一张表，不是这一册自己再写一份。
+     */
+    const seen = screen();
+    const kit = await ready({ surface: surface({ screen: seen }) });
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    expect(
+      (
+        await failure(() =>
+          kit.control.prepare({ observationRef: observation.ref, action, now: kit.now, nowMs: 0 }),
+        )
+      ).code,
+    ).toBe("UI_ACTION_DENIED");
+    expect(seen.acts).toBe(0);
+    await kit.runtime.shutdown();
+  });
+
+  it("**没有路径的传输不成立**", async () => {
+    const kit = await ready();
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    expect(
+      (
+        await failure(() =>
+          kit.control.prepare({
+            observationRef: observation.ref,
+            action: { what: "upload", from: [] },
+            now: kit.now,
+            nowMs: 0,
+          }),
+        )
+      ).code,
+    ).toBe("UI_ACTION_INVALID");
+    await kit.runtime.shutdown();
+  });
+});
+
+describe("判过之后这一家就不许再换", () => {
+  it("**身份对得上但 scope 变了：动作次数为零**", async () => {
+    /*
+     * 这一条不是「再核一遍身份」的重复。身份是**驱动自己定义的不透明
+     * 串**——一台拿标签页 id 当身份的驱动在跳站之后照样对得上，而那时
+     * 候人批的那一家已经不是眼前这一家了。规则是照着 scope 判的，判过
+     * 之后它就不许再变。
+     */
+    const seen = screen();
+    let where = "https://github.com";
+    const kit = await ready({
+      surface: surface({
+        screen: seen,
+        // 身份一直是同一个标签页——**它对得上**。
+        identity: () => "tab-7",
+        scope: () => where,
+      }),
+    });
+    const observation = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: 0 });
+    const proposal = await kit.control.prepare({
+      observationRef: observation.ref,
+      action: CLICK,
+      now: kit.now,
+      nowMs: 0,
+    });
+    expect(proposal.decision.outcome).toBe("allow");
+    where = "https://bank.example";
+    const receipt = await kit.control.perform({ effectRef: proposal.effect.ref, nowMs: 0 });
+    expect(receipt.state).not.toBe("completed");
+    expect(receipt.actions).toBe(0);
+    expect(seen.acts).toBe(0);
     await kit.runtime.shutdown();
   });
 });

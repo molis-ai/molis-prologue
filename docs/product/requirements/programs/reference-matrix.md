@@ -44,6 +44,10 @@
 | LangGraph JS | 沙箱浅克隆 | `ref-checkout/langgraphjs` | `dd287b4` | MIT |
 | Mastra | 沙箱浅克隆 | `ref-checkout/mastra` | `f4af10ca` | 主体 Apache-2.0；`ee/` 另有许可，不读不拷 |
 | OpenClaw | 沙箱浅克隆 | `ref-checkout/openclaw` | `b517dc77` | MIT |
+| Apodex | 本地检出（两仓：harness 与 frontier agent） | `/Users/yijunwang/reference/apodex-agent-harness`、`…/apodex-frontier-agent` | `7cc9e3b` / `1233828` | Apache-2.0 |
+| Cline | 本地检出 | `/Users/yijunwang/reference/cline` | `5de79a7` | Apache-2.0 |
+| Cherry Studio | 本地检出 | `/Users/yijunwang/reference/cherry-studio` | `bfa8ba8` | GPL；**只读行为，不拷源码** |
+| DeerFlow | 本地检出 | `/Users/yijunwang/reference/deer-flow` | `83cb676` | MIT |
 | Hermes Agent | 本轮浅克隆未完成 | 官方文档 + 旧市场快照 | — | 仓库声明 MIT；本轮无完整源码审计 |
 | Grok Build / Cursor | 无开源引擎可拉 | 产品文档级 | — | 只学引擎语义，不拷产品壳 |
 
@@ -103,12 +107,18 @@
 | 未信任项目不加载项目指令；指令按家目录 / 仓库根到工作目录分层 | [Context](../kernel/context.md) |
 | MCP 的 elicitation 走同一审批面 | [MCP](../modules/mcp.md) |
 | 子 Agent 分叉历史：不继承 / 最近若干轮 / 全部已提交 | [子 Agent](../engines/orchestration/subagent.md) |
+| 生成的图片**不留在对话历史里** | [出图](../kernel/model/image.md) |
 | 云任务只留接口 | [编排](../engines/orchestration.md)（后置） |
+| **界面控制按「对谁动手」授权**：桌面按应用身份（bundle id / AUMID），浏览器按 origin | [浏览器与桌面控制](../modules/ui-control.md) + [副作用与策略](../kernel/effect-policy.md) |
+| **Windows 一支按签名主体加产品名，不按 exe 路径** | [浏览器与桌面控制](../modules/ui-control.md) |
+| 看得见一页 ≠ 能往上传文件：传输和访问是分开的轴 | [浏览器与桌面控制](../modules/ui-control.md) |
+| 「以后都准」有类型的寿命，且能被上层整个关掉 | [副作用与策略](../kernel/effect-policy.md) |
 
 **不学**
 
 - 把危险全开当默认。
 - 企业托管规则产品、强制 Git 仓库、云虚拟机产品、TUI/IDE 壳。
+- **原始 CDP 那个逃生口**（他们的 `full_cdp_access`）。我们这一册的立场是「动作是有类型的，不是一段脚本」——留一个能跑任意页面脚本的口，上面那一整套有类型动作就都只是建议。
 
 ### Claude Code
 
@@ -197,6 +207,7 @@
 | 行为 | 主人 |
 |---|---|
 | Provider 登记、类型化工具形状、流式事件、中间件包模型 | [Model](../kernel/model.md) / [Tool](../modules/tool.md) |
+| **出图是和语言模型平级的另一种 adapter**，不是它的一种；生成 / 改图 / 局部重绘同一个口；张数上限由 provider 声明；结果不做无谓转换 | [出图](../kernel/model/image.md) |
 | MCP 客户端发现工具 / 资源 / 提示 | [MCP](../modules/mcp.md) |
 
 **不学（硬约束）**
@@ -265,6 +276,14 @@
 - 容器后端跳过危险命令。换执行环境仍走同一条门。
 - 自营 Skills Hub、默认让 Agent 任意改 Skill、YOLO 产品开关。
 
+### Apodex / Cline / Cherry Studio / DeerFlow（本轮只作证据源，未做学 / 不学）
+
+这四家在 [`docs/function-reivew`](../../../function-reivew/) 里当过对照证据，但**一直没进这张矩阵**——表上十四家，磁盘上二十三个检出，而 `function-reivew/README.md` 自报用了十七家。差的就是这几个。
+
+**先把它们记上，而不是先编几条「学」出来。** 这张表的契约是「每一条『学』都能指到唯一主人分册」；没读过就往上写，等于把这张表变成愿望清单，而那正是它要挡的东西。本轮为 Computer Use 查过一遍：这四家都**没有**可学的界面控制实现（Apodex 那两仓里 `screenshot` 只出现在读 PDF 和 TUI 演示里），所以 Computer Use 这一段的唯一参考系是 Codex。
+
+各自该学什么，等真正读它们的那一刀再补——补的时候连同「不学」一起写，并指到唯一主人。
+
 ### CodePilot（净室）
 
 只复述可独立验证的行为，不写他们的接口名。
@@ -289,6 +308,7 @@
 | Ask / Debug 更窄剖面 | [Agent](../engines/agent.md) | IDE、Tab 补全、行内编辑 |
 | 嵌套目录规则 + glob | [Context](../kernel/context.md) | 编辑器规则产品 |
 | 统一补丁预览再应用 | [工作区](../modules/workspace.md) | 云 VM Agent、PR Bot 即服务 |
+| 生成的图**只把引用回给模型**，不回字节 | [出图](../kernel/model/image.md) | 「关掉就整个不登记工具」——我们照实报不可用 |
 | 本地后台队列 | [编排](../engines/orchestration.md) | 云 worker 产品 |
 
 ## 按分册反向索引

@@ -1,3 +1,4 @@
+import { sniffMediaType } from "../../kernel/core/index.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import {
   closeSync,
@@ -38,30 +39,6 @@ interface OpenSource {
   readonly byteLength: number;
   readonly digest: string;
   readonly mediaType: string;
-}
-
-/**
- * 按魔数嗅类型。**不看扩展名**——把 `evil.exe` 改名成 `cat.png` 就能骗过
- * 扩展名，骗不过前几个字节。
- */
-function sniffMediaType(head: Buffer): string {
-  if (head.length >= 8 && head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
-    return "image/png";
-  }
-  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) {
-    return "image/jpeg";
-  }
-  if (head.length >= 6 && head.subarray(0, 6).toString("ascii").startsWith("GIF8")) {
-    return "image/gif";
-  }
-  if (
-    head.length >= 12 &&
-    head.subarray(0, 4).toString("ascii") === "RIFF" &&
-    head.subarray(8, 12).toString("ascii") === "WEBP"
-  ) {
-    return "image/webp";
-  }
-  return "application/octet-stream";
 }
 
 /**
@@ -168,7 +145,12 @@ export class NodeIntake {
           break;
         }
         if (offset === 0) {
-          mediaType = sniffMediaType(buffer.subarray(0, got));
+          /*
+           * 认不出来回 `application/octet-stream`——**吸入这一侧要一个
+           * 答案**：Host 的合同里 `mediaType` 是必填的。认这件事本身
+           * 归 `kernel`，一份定义两处用。
+           */
+          mediaType = sniffMediaType(buffer.subarray(0, got)) ?? "application/octet-stream";
         }
         hash.update(buffer.subarray(0, got));
         offset += got;

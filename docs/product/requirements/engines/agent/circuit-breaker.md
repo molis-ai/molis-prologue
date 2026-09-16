@@ -54,4 +54,4 @@
 
 按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
 
-当前没有未补的 `必须`。
+- **熔断 Run 终态回归**：当前 circuit-tripped 后循环退出但 Run 仍 running。须按[修复合同](../../../../slices/agent-control-settlement.md)证明持久终态、释放活动与子任务槽，并能在明确新指示后继续。

@@ -1,5 +1,22 @@
-import { createPrologueError, errorFromUnknown, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
-import type { Effect, EffectChain, EffectProposal, HostRecheck } from "../../effect-policy/core/index.js";
+import {
+  createPrologueError,
+  errorFromUnknown,
+  isPrologueError,
+  type ClockReading,
+  type ExactRef,
+} from "../../kernel/core/index.js";
+import {
+  stricter,
+  tightening,
+  type Effect,
+  type EffectChain,
+  type EffectGate,
+  type EffectOrigin,
+  type EffectProposal,
+  type HostRecheck,
+  type PolicyDecision,
+  type PolicyOutcome,
+} from "../../effect-policy/core/index.js";
 import type { HookBus } from "../../hooks/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import type { FrozenToolCatalog, ToolRegistration } from "./catalog.js";
@@ -43,10 +60,83 @@ export interface ToolCallRequest {
 }
 
 /** 真正干活的那一下。由工具主人提供，不是链自己碰磁盘。 */
-export type ToolRunner = (input: {
-  readonly registration: ToolRegistration;
-  readonly args: Readonly<Record<string, unknown>>;
-}) => Promise<string>;
+/**
+ * 一次工具调用的超时通知。登记的 deadline 到点时走这里，不能等
+ * `Promise.race` 回来之后进程还在跑。
+ *
+ * 监听器可以返回 `Promise<void>`：那表示执行者还要确认停止并写完
+ * 本次结果。期限一到立刻发出停止意图；把 `TOOL_TIMEOUT` 交给调用
+ * 方则等到这些异步收尾完成。没登记异步收尾的，期限仍然有界，不会
+ * 去等那个可能永不结束的工作 Promise。
+ *
+ * 期限一旦响过，收尾期间工作 Promise 正常返回也不能改成成功。
+ *
+ * Run 取消不走这一口：它经 `RunDriver.onCancelRequest` 到
+ * `mutator.abortForeground`。
+ */
+export interface ToolAbort {
+  readonly requested: () => boolean;
+  subscribe(listener: () => void | Promise<void>): () => void;
+}
+
+/**
+ * 一次输入等待要公开的那几样。问卷题目走 Pending 公开读取，这里不复制。
+ */
+export interface InputQuestion {
+  readonly pendingRef: ExactRef<"pending">;
+  readonly kind: import("../../effect-policy/core/index.js").PendingKind;
+  readonly why: string;
+  readonly origin?: EffectOrigin;
+}
+
+export interface ToolRunner {
+  (input: {
+    readonly registration: ToolRegistration;
+    readonly args: Readonly<Record<string, unknown>>;
+    /**
+     * 只有下面 `ownedTools` 点了名的那几样才有：**这一笔由副作用的主人
+     * 送进链**，本块不另起一笔，只把外面这一层知道的事递下来。见
+     * `EffectGate`。
+     */
+    readonly gate?: EffectGate;
+    /** 这一次该停的时候通知真正动手的那一位。 */
+    readonly abort?: ToolAbort;
+    /**
+     * 谁在要。普通提问不另造一笔 Effect，归属仍从执行层现取。
+     */
+    readonly origin?: EffectOrigin;
+    /**
+     * 把「等人」套进这一次调用的期限：停表、等人、再开表。
+     * 没有全局定时器，也不轮询私有 map。
+     */
+    readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
+    /** 问题打开后、开始等之前。同步处理器里立刻回答也不会丢。 */
+    readonly onQuestion?: (question: InputQuestion) => void;
+    /** Run / 公开调用的取消。等人时结束这笔等待。 */
+    readonly signal?: AbortSignal;
+  }): Promise<string>;
+  /**
+   * 这个执行器**把哪几样交给它们的主人去做**。
+   *
+   * 门要跟着真正动手的那一位。内置执行器把写文件交给工作区，那一笔就
+   * 该由工作区送进链——它送的是路径，而路径才是硬拒绝名单和路径规则
+   * 比得上的形状。
+   *
+   * 换了执行器就不同了：**副作用去哪儿只有它自己知道**。不点名就是门
+   * 留在经纪人这一层，按工具名过——换执行器换的是「怎么执行」，不是
+   * 「要不要过门」。**不点名是安全的那一侧**：宁可按工具名过一道门，
+   * 不能一道都不过。
+   */
+  readonly ownedTools?: readonly string[];
+  /**
+   * 这个执行器是不是内置提问者。
+   *
+   * 点了名、而且登记仍是普通提问（`user-visible` 的 `ask-user`）才跳过
+   * Effect：钩子和 Host 复核仍走，但不造 awaiting-approval。没点名就是
+   * 普通执行器——名字碰巧相同不能免过门。
+   */
+  readonly asksUser?: true;
+}
 
 export interface ToolInvoker {
   /**
@@ -57,6 +147,8 @@ export interface ToolInvoker {
     readonly request: ToolCallRequest;
     readonly run: ToolRunner;
     readonly recheck: HostRecheck;
+    /** 普通输入的作用域复核；缺失时内置提问不可用，不生成 Effect。 */
+    readonly recheckInput?: () => boolean | Promise<boolean>;
     readonly now: ClockReading;
     /**
      * 这一笔落到「等人」上了。
@@ -65,17 +157,36 @@ export interface ToolInvoker {
      * 保持老行为：`dispatch` 因为未授权抛错。
      */
     readonly onAwaiting?: (effect: Effect) => void;
+    /**
+     * 普通提问打开后。**不是 awaiting-approval**，也不为此造一笔 Effect。
+     */
+    readonly onAwaitingInput?: (question: InputQuestion) => void;
+    /** 这一次 Run 的取消信号。等人时停住原链。 */
+    readonly signal?: AbortSignal;
   }): Promise<ToolObservation>;
   /** 同一轮并行调多个。超上限失败。 */
   invokeAll(input: {
     readonly requests: readonly ToolCallRequest[];
     readonly run: ToolRunner;
     readonly recheck: HostRecheck;
+    readonly recheckInput?: () => boolean | Promise<boolean>;
     readonly now: ClockReading;
   }): Promise<readonly ToolObservation[]>;
   /** Run 结束之后迟到的观察不写进来。 */
   close(): void;
 }
+
+/**
+ * 「本层没意见」。给有主人的那几样当钩子地板用。
+ *
+ * `reason` 必须是 `tightening` 认得的那三种放行之一——不然这句「没意见」
+ * 转一圈回来会变成一句收紧。
+ */
+const NO_OPINION: PolicyDecision = Object.freeze({
+  outcome: "allow",
+  reason: "rule-allow",
+  why: "The owner of this side effect decides; no rule here names this tool.",
+});
 
 function requiredNames(parameters: Readonly<Record<string, unknown>>): readonly string[] {
   const required = (parameters as { required?: unknown }).required;
@@ -124,6 +235,13 @@ export function createToolInvoker(input: {
    * 执行走同一条路，才谈得上「到点一定会响」。
    */
   readonly hooks?: HookBus;
+  /**
+   * 这一笔是谁提的。**每次过门现取**，不在构造时冻住——同一条 Run 里
+   * 接管之后就换人了，冻住的话之后每一笔待批都记着上一个角色的名字。
+   *
+   * 不给就是不记归属（没接线的调用方照常过门）。
+   */
+  readonly origin?: () => EffectOrigin | undefined;
 }): ToolInvoker {
   let closed = false;
 
@@ -255,6 +373,9 @@ export function createToolInvoker(input: {
     recheck: HostRecheck,
     now: ClockReading,
     onAwaiting?: (effect: Effect) => void,
+    onAwaitingInput?: (question: InputQuestion) => void,
+    signal?: AbortSignal,
+    recheckInput?: () => boolean | Promise<boolean>,
   ): Promise<ToolObservation> => {
     if (closed) {
       // 迟到的观察不写进已经结束的 Run。
@@ -289,30 +410,37 @@ export function createToolInvoker(input: {
       }
     }
 
-    const proposalFor = (args: Readonly<Record<string, unknown>>): EffectProposal => ({
-      kind: registration.effectKind,
-      // 输入一起带上，`Tool(内容模式)` 那类规则要拿它来匹配。
-      subject: {
-        what: "tool",
-        name: registration.name,
-        input: JSON.stringify(Object.fromEntries(Object.entries(args).sort())),
-      },
-      summary: `${registration.name} with ${Object.keys(args).sort().join(", ") || "no arguments"}`,
-      /*
-       * 指纹要和回放键**说同一件事**。
-       *
-       * - `pure`：参数就是身份，不加东西。
-       * - `caller-key`：加上那把钥匙；**没给钥匙就是每次都新**（加一次性号）。
-       * - `none`：每次都新，加一次性号。
-       *
-       * 两层说不一样的话，`caller-key` 换了钥匙的第二次会撞上派出栅栏
-       * ——回放说「这是另一笔」，栅栏说「这是同一笔」。
-       */
-      inputFingerprint:
-        `${registration.name}@${registration.version}:${JSON.stringify(Object.entries(args).sort())}` +
-        discriminator,
-      ...(registration.timeoutMs === undefined ? {} : { approvalTtlMs: registration.timeoutMs }),
-    });
+    const proposalFor = (args: Readonly<Record<string, unknown>>): EffectProposal => {
+      // 谁在要。**每次现取**：这一轮之前接管过的话，要的是新那个人。
+      const origin = input.origin?.();
+      return {
+        kind: registration.effectKind,
+        // 输入一起带上，`Tool(内容模式)` 那类规则要拿它来匹配。
+        subject: {
+          what: "tool",
+          name: registration.name,
+          input: JSON.stringify(Object.fromEntries(Object.entries(args).sort())),
+        },
+        summary: `${registration.name} with ${Object.keys(args).sort().join(", ") || "no arguments"}`,
+        ...(origin === undefined ? {} : { origin }),
+        /*
+         * 指纹要和回放键**说同一件事**。
+         *
+         * - `pure`：参数就是身份，不加东西。
+         * - `caller-key`：加上那把钥匙；**没给钥匙就是每次都新**（加一次性号）。
+         * - `none`：每次都新，加一次性号。
+         *
+         * 两层说不一样的话，`caller-key` 换了钥匙的第二次会撞上派出栅栏
+         * ——回放说「这是另一笔」，栅栏说「这是同一笔」。
+         *
+         * **归属不进来。** 同一笔动作换个角色提仍是同一笔，而这里答的
+         * 是「这是不是同一笔」。
+         */
+        inputFingerprint:
+          `${registration.name}@${registration.version}:${JSON.stringify(Object.entries(args).sort())}` +
+          discriminator,
+      };
+    };
 
     /** 指纹里那一截「这是不是同一笔」。见下面 `inputFingerprint`。 */
     const discriminator =
@@ -321,14 +449,47 @@ export function createToolInvoker(input: {
         : registration.idempotency === "caller-key" && request.idempotencyKey !== undefined
           ? `:key:${request.idempotencyKey}`
           : `:${input.newNonce()}`;
+    /*
+     * 有主人、而且这一次真的走主人：**主人自己送进链**，本块不另起
+     * 一笔。两层各准备一笔的话，人批的就不是执行的那笔——一层看到的
+     * 是「叫 write 的工具」，另一层看到的是「notes.md 这条路径」。
+     *
+     * 换了执行器的那一次不算：那时副作用去哪儿本块看不见，门就留在
+     * 本块。
+     */
+    const ownerGated =
+      registration.gate === "owner" && run.ownedTools?.includes(registration.name) === true;
+
     let args = request.args;
     // 钩子在**策略地板之上**加严。所以先纯求值拿到地板——不先准备一笔
     // 再取消，那会在账上留下一条从没打算做的动作。
-    let restrict: "allow" | "ask" | "deny" | undefined;
+    let restrict: PolicyOutcome | undefined = ownerGated
+      ? input.effects.restriction(proposalFor(args))
+      : undefined;
     if (input.hooks !== undefined) {
-      const floor = input.effects.evaluate(proposalFor(args));
+      const ruled = input.effects.evaluate(proposalFor(args));
+      /*
+       * 有主人的那几样，本块这一层的结论**只当加严用**。
+       *
+       * 「没有哪条规则提到这个工具名」是没意见，不是拒绝。直接把它当
+       * 地板递给钩子的话，一套只按路径写的规则会把每一次写都拒掉——
+       * 而真正该判这一笔的是路径那一层。
+       */
+      const floor: PolicyDecision = ownerGated && tightening(ruled) === undefined ? NO_OPINION : ruled;
+      /*
+       * 归属**和这一笔副作用用的是同一份**。
+       *
+       * 两处各算各的话，钩子看到的「谁在要」会和人点头时看到的那个
+       * 对不上——而这两句话必须是同一句。
+       */
+      const hookOrigin = input.origin?.();
       const hooked = await input.hooks.fire(
-        { event: "tool-before", toolName: registration.name, input: args },
+        {
+          event: "tool-before",
+          toolName: registration.name,
+          input: args,
+          ...(hookOrigin === undefined ? {} : { origin: hookOrigin }),
+        },
         floor,
       );
       if (hooked.rewritten !== undefined) {
@@ -361,12 +522,37 @@ export function createToolInvoker(input: {
           `A hook deferred "${registration.name}"; this is neither an approval nor a denial.`,
         );
       }
-      restrict = hooked.outcome;
+      /*
+       * 钩子改写过输入的话，本块那一层要**照新输入再判一次**——
+       * `Tool(write, 内容模式)` 那类规则匹配的正是内容。
+       *
+       * 合并只往严的方向走：一层把另一层的收紧抹掉的话，两层里就有
+       * 一层白说了。
+       */
+      restrict = ownerGated
+        ? stricter(hooked.outcome, input.effects.restriction(proposalFor(args)))
+        : hooked.outcome;
     }
 
-    let effect = input.effects.prepare(proposalFor(args), now, restrict);
+    /*
+     * **登记的超时真的掐死这一次**，但**等人的那一段不算**。
+     *
+     * 三十秒说的是「这一下要跑多久」，不是「人要想多久」。不停表的话，
+     * 主人在里面等人批的那几样，每一次都会在人点头之前先超时。
+     */
+    const abort = createToolAbort();
+    const deadline = toolDeadline(registration.timeoutMs, registration.name, () => abort.fire());
+    const waitForInput = async <T>(work: Promise<T>): Promise<T> => {
+      deadline.pause();
+      try {
+        return await work;
+      } finally {
+        deadline.resume();
+      }
+    };
 
-    if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
+    /** 停下来等人：发事件、停表、等它落定。 */
+    const waitForApproval = async (waiting: Effect, at: ClockReading): Promise<Effect> => {
       /*
        * **引擎在这里停住。**
        *
@@ -374,28 +560,87 @@ export function createToolInvoker(input: {
        * 一次工具失败喂回模型——人还没点，模型已经收到「你的工具挂了」
        * 并接着往下干。那不是「等人」，那是把询问当成了拒绝。
        */
-      onAwaiting(effect);
-      effect = await input.effects.whenSettled(effect.ref, now);
-    }
+      onAwaiting?.(waiting);
+      deadline.pause();
+      try {
+        return await input.effects.whenSettled(waiting.ref, at, signal);
+      } finally {
+        deadline.resume();
+      }
+    };
 
     let body = "";
     try {
-      await input.effects.dispatch(effect.ref, {
-        recheck,
-        run: async () => {
-          /*
-           * **登记的超时真的掐死这一次。**
-           *
-           * 之前它只当审批的存活时间用——于是一个卡住的工具能把整个
-           * Run 拖到天荒地老，而登记里那个数字看起来是生效的。
-           */
-          body = await withToolTimeout(
-            run({ registration, args }),
-            registration.timeoutMs,
-            registration.name,
+      /*
+       * 普通提问不是一笔要批准的副作用。为它准备 Effect 只会多出
+       * 虚构的 awaiting-approval。问答授权永远是 false。
+       *
+       * 这不是「叫这个名字就免过门」：钩子改写/拒绝和 Host 复核仍走。
+       * 只有内置提问者 + 仍是 user-visible 的 ask-user 才走这条；同名
+       * 自定义突变登记或没点名的执行器，门留在经纪人这一层。
+       */
+      const builtinQuestion =
+        run.asksUser === true &&
+        registration.name === "ask-user" &&
+        registration.effectKind === "user-visible";
+      if (builtinQuestion) {
+        const origin = input.origin?.();
+        const decided = input.effects.evaluate(proposalFor(args));
+        if (decided.outcome === "deny") {
+          throw createPrologueError(
+            "POLICY_DENIED",
+            `Policy blocked "${registration.name}": ${decided.why}. Nothing was executed.`,
           );
-        },
-      });
+        }
+        if (recheckInput === undefined) {
+          throw createPrologueError("TOOL_UNAVAILABLE", "Input scope recheck is not connected.");
+        }
+        const stillGood = await recheckInput();
+        if (!stillGood) {
+          throw createPrologueError(
+            "POLICY_DENIED",
+            "The Host rechecked current facts before dispatch and refused; nothing was executed.",
+          );
+        }
+        body = await deadline.race(
+          run({
+            registration,
+            args,
+            abort,
+            waitForInput,
+            ...(origin === undefined ? {} : { origin }),
+            ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
+            ...(signal === undefined ? {} : { signal }),
+          }),
+        );
+      } else if (ownerGated) {
+        /*
+         * 主人准备那一笔，本块只递这几件**只有它知道**的事：谁在要、
+         * 本块那一层想不想收得更紧、以及该问人时怎么停下来等
+         * （停哪条循环是本块的事，链不认识循环）。
+         *
+         * 登记的超时是「这一下要跑多久」，不是审批期限。不塞进 gate；
+         * 链用自己的默认，主人仍可显式写 `approvalTtlMs`。
+         */
+        const origin = input.origin?.();
+        const gate: EffectGate = {
+          ...(restrict === undefined ? {} : { restrict }),
+          ...(origin === undefined ? {} : { origin }),
+          ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
+        };
+        body = await deadline.race(run({ registration, args, gate, abort, waitForInput }));
+      } else {
+        let effect = await input.effects.prepare(proposalFor(args), now, restrict);
+        if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
+          effect = await waitForApproval(effect, now);
+        }
+        await input.effects.dispatch(effect.ref, {
+          recheck,
+          run: async () => {
+            body = await deadline.race(run({ registration, args, abort, waitForInput }));
+          },
+        });
+      }
     } catch (error) {
       /*
        * 失败也是终态，也要记。
@@ -410,6 +655,8 @@ export function createToolInvoker(input: {
       // 「记一笔审计」这类钩子在出错时静默丢掉。
       await fireAfter(registration, args, false);
       throw error;
+    } finally {
+      deadline.clear();
     }
     const observed = observe(registration, body);
     if (replayKey !== undefined) {
@@ -420,11 +667,11 @@ export function createToolInvoker(input: {
   };
 
   return {
-    async invoke({ request, run, recheck, now, onAwaiting }): Promise<ToolObservation> {
-      return one(request, run, recheck, now, onAwaiting);
+    async invoke({ request, run, recheck, recheckInput, now, onAwaiting, onAwaitingInput, signal }): Promise<ToolObservation> {
+      return one(request, run, recheck, now, onAwaiting, onAwaitingInput, signal, recheckInput);
     },
 
-    async invokeAll({ requests, run, recheck, now }): Promise<readonly ToolObservation[]> {
+    async invokeAll({ requests, run, recheck, recheckInput, now }): Promise<readonly ToolObservation[]> {
       if (requests.length > input.catalog.limits.maxParallel) {
         throw createPrologueError(
           "TOOL_PARALLEL_LIMIT",
@@ -441,7 +688,7 @@ export function createToolInvoker(input: {
          * 一起飞——单一写主人是笼子，不是调度器的偏好。
          */
         const settled = await Promise.allSettled(
-          wave.map((request) => one(request, run, recheck, now)),
+          wave.map((request) => one(request, run, recheck, now, undefined, undefined, undefined, recheckInput)),
         );
         for (const [k, result] of settled.entries()) {
           observed.push(
@@ -588,28 +835,167 @@ function replayKeyFor(
  * **超时算这一次失败，不算它成功。** 一个跑不完的工具和一个报错的
  * 工具是同一回事；当成成功会让模型收到一段空观察还以为做完了。
  */
-async function withToolTimeout(work: Promise<string>, ms: number, name: string): Promise<string> {
+/**
+ * 登记的超时。**可以停表**——等人的那一段不算在里面。
+ *
+ * 有主人的那几样在 `run` 里面等人（人批的必须是执行的那笔，所以门在
+ * 主人那儿）。不停表的话，一个三十秒的工具超时会在人点头之前先炸，
+ * 而那个数说的是「这一下要跑多久」。
+ */
+function createToolAbort(): ToolAbort & { fire(): Promise<void> } {
+  let requested = false;
+  const listeners = new Set<() => void | Promise<void>>();
+  return {
+    requested: () => requested,
+    subscribe(listener) {
+      listeners.add(listener);
+      if (requested) {
+        // 已经响过：补一次通知，但不再挡住已经交出的超时结果。
+        try {
+          void Promise.resolve(listener()).catch(() => undefined);
+        } catch {
+          // 同步抛错不改已经发出的停止意图。
+        }
+      }
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    async fire() {
+      if (requested) {
+        return;
+      }
+      requested = true;
+      const jobs = [...listeners].map((listener) => {
+        try {
+          return Promise.resolve(listener());
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      });
+      await Promise.allSettled(jobs);
+    },
+  };
+}
+
+function toolDeadline(
+  ms: number,
+  name: string,
+  onFire?: () => void | Promise<void>,
+): {
+  race(work: Promise<string>): Promise<string>;
+  pause(): void;
+  resume(): void;
+  clear(): void;
+} {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              createPrologueError(
-                "TOOL_TIMEOUT",
-                `The tool "${name}" did not finish within its registered ${ms}ms.`,
-              ),
-            ),
-          ms,
+  let fired: ((reason: unknown) => void) | undefined;
+  let deadlineFired = false;
+  const timeoutError = (): ReturnType<typeof createPrologueError> =>
+    createPrologueError(
+      "TOOL_TIMEOUT",
+      `The tool "${name}" did not finish within its registered ${ms}ms.`,
+    );
+  const rang = new Promise<never>((_, reject) => {
+    fired = reject;
+  });
+  // 没人接的话，停表期间到点的那一下会变成未处理的拒绝。
+  rang.catch(() => undefined);
+
+  const arm = (): void => {
+    timer = setTimeout(() => {
+      // 意图立刻发出；结果要等已经登记的异步收尾。
+      deadlineFired = true;
+      void Promise.resolve()
+        .then(() => onFire?.())
+        .then(
+          () => fired?.(timeoutError()),
+          () => fired?.(timeoutError()),
         );
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
+    }, ms);
+    timer.unref?.();
+  };
+  const disarm = (): void => {
     if (timer !== undefined) {
       clearTimeout(timer);
+      timer = undefined;
     }
-  }
+  };
+  arm();
+
+  return {
+    race: (work) =>
+      new Promise<string>((resolve, reject) => {
+        let settled = false;
+        const finish = (apply: () => void): void => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          disarm();
+          apply();
+        };
+        let workError: unknown;
+        void work.then(
+          (value) => {
+            // 期限已响：收尾期间成功返回也不能把这一次改成做成了。
+            if (deadlineFired) {
+              return;
+            }
+            finish(() => resolve(value));
+          },
+          (error) => {
+            workError = error;
+            if (deadlineFired) {
+              /*
+               * 期限已经表达过停止意图。未知先留下，等 `abort.fire`
+               * 的异步 listener 走完，再经 `rang` 结算。这里立刻
+               * finish 会让取消通知还没发出去，工具调用却已经终态。
+               */
+              return;
+            }
+            finish(() => reject(error));
+          },
+        );
+        void rang.then(
+          () => undefined,
+          (error) => {
+            if (isUnknownOutcome(workError)) {
+              finish(() => reject(keepUnknownWithTimeout(workError, timeoutError())));
+              return;
+            }
+            finish(() => reject(error));
+          },
+        );
+      }),
+    pause: disarm,
+    // 停多久就往后推多久：重新上表，不补回停掉的那一段。
+    resume: () => {
+      if (timer === undefined && !deadlineFired) {
+        arm();
+      }
+    },
+    clear: disarm,
+  };
+}
+
+function isUnknownOutcome(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "EFFECT_RECONCILE_REQUIRED"
+  );
+}
+
+/**
+ * 期限收尾期间已经产生的未知错误要留下来，并带上「是期限导致的」这句话。
+ *
+ * **不改码**：EffectChain 认的是 `EFFECT_RECONCILE_REQUIRED`，换成
+ * `TOOL_TIMEOUT` 会把一次已派出的操作写成确定失败。
+ */
+function keepUnknownWithTimeout(error: unknown, timeout: ReturnType<typeof createPrologueError>) {
+  const prior = isPrologueError(error)
+    ? error.safeMessage
+    : "The dispatched action has no final result.";
+  return createPrologueError("EFFECT_RECONCILE_REQUIRED", `${prior} ${timeout.safeMessage}`);
 }

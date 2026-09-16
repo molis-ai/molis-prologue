@@ -211,6 +211,45 @@ describe("开始时指定", () => {
     expect(c.fingerprint).not.toBe(a.fingerprint);
   });
 
+  it("省略或空的 textResources 保持旧开始形状和指纹", () => {
+    const omitted = frozen({ idempotencyKey: "k" });
+    const empty = frozen({ idempotencyKey: "k", mount: { textResources: [] } });
+    expect(empty.fingerprint).toBe(omitted.fingerprint);
+    expect(omitted.mount).not.toHaveProperty("textResources");
+    expect(empty.mount).not.toHaveProperty("textResources");
+  });
+
+  it("非空 textResources 进指纹，且复制后改传入对象不动冻住的引用", () => {
+    const binding: {
+      ref: { kind: "resource"; id: string; revision: number };
+      as: "original" | "derived";
+    } = {
+      ref: { kind: "resource", id: "note-1", revision: 1 },
+      as: "original",
+    };
+    const held = frozen({ idempotencyKey: "k", mount: { textResources: [binding] } });
+    binding.ref.id = "swapped";
+    binding.as = "derived";
+    expect(held.mount.textResources).toEqual([
+      { ref: { kind: "resource", id: "note-1", revision: 1 }, as: "original" },
+    ]);
+    expect(Object.isFrozen(held.mount.textResources)).toBe(true);
+    const other = frozen({
+      idempotencyKey: "k",
+      mount: {
+        textResources: [{ ref: { kind: "resource", id: "note-2", revision: 1 }, as: "original" }],
+      },
+    });
+    expect(other.fingerprint).not.toBe(held.fingerprint);
+    const derived = frozen({
+      idempotencyKey: "k",
+      mount: {
+        textResources: [{ ref: { kind: "resource", id: "note-1", revision: 1 }, as: "derived" }],
+      },
+    });
+    expect(derived.fingerprint).not.toBe(held.fingerprint);
+  });
+
   it("默认是 plan——默认不改世界", () => {
     expect(frozen({ idempotencyKey: "k" }).limits.mode).toBe("plan");
   });
@@ -294,12 +333,52 @@ describe("控制：停止、暂停、转向、重试", () => {
     c.noteSettledEffect();
     c.noteSettledEffect();
     c.pause();
+    expect(c.state).toBe("pausing");
     expect(c.shouldHaltAtBoundary()).toBe(true);
+    expect(c.shouldStop()).toBe(false);
     c.resume();
     expect(c.state).toBe("running");
     expect(c.shouldHaltAtBoundary()).toBe(false);
     // 恢复不是重试：已经落回执的两笔一次都不重放。
     expect(c.settledEffects).toBe(2);
+  });
+
+  it("pause 先进 pausing，到边界才是 paused；resume 两者都接", async () => {
+    const c = control();
+    c.pause();
+    c.pause();
+    expect(c.state).toBe("pausing");
+    const waiting = c.waitAtBoundary();
+    expect(c.state).toBe("paused");
+    c.pause();
+    expect(c.state).toBe("paused");
+    c.resume();
+    expect(await waiting).toBe(true);
+    expect(c.state).toBe("running");
+  });
+
+  it("暂停等待在终态时以 false 收尾，不永久挂起", async () => {
+    const c = control();
+    c.pause();
+    const waiting = c.waitAtBoundary();
+    c.stop("cancelled");
+    expect(await waiting).toBe(false);
+    expect(c.shouldStop()).toBe(true);
+  });
+
+  it("subscribe 立即通知，且能看到 state 与排队的转向", () => {
+    const c = control();
+    const seen: string[] = [];
+    const stop = c.subscribe(() => {
+      seen.push(`${c.state}:${c.queuedSteers}`);
+    });
+    expect(seen).toEqual(["running:0"]);
+    c.pause();
+    c.steer({ text: "turn left" });
+    expect(seen.at(-1)).toBe("pausing:1");
+    stop();
+    c.resume();
+    expect(seen.at(-1)).toBe("pausing:1");
   });
 
   it("没暂停就恢复是调用方的错", () => {

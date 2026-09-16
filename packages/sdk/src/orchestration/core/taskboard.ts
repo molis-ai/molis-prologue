@@ -1,4 +1,10 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  fingerprintText,
+  mintRef,
+  stableStringify,
+  type ExactRef,
+} from "../../kernel/core/index.js";
 
 /**
  * 一个节点没跑成时，后面怎么办。
@@ -26,10 +32,39 @@ export interface NodeProposal {
   readonly parent?: string;
   /** 缺它整张提案被拒。 */
   readonly onFailure: FailurePolicy;
+  /**
+   * 这活归谁。
+   *
+   * **不给是合法的**——那是「还没定」，不是「谁都不管」。拆图的人
+   * 可以先把步骤和依赖写下来，负责人稍后再定。
+   */
+  readonly assignee?: ExactRef<"character">;
 }
 
 export interface BoardProposal {
   readonly nodes: readonly NodeProposal[];
+  /**
+   * 同一个键同一份内容再来一次，**回原来那一张**，不长第二张。
+   *
+   * 不给就是每次一张新板。这一栏是给**模型那条路**的：它会重试，而
+   * 「重试一次多一张板」意味着它接着干活的那张不是别人在看的那张。
+   * App 自己调的时候手上就有引用，用不着这一栏。
+   */
+  readonly idempotencyKey?: string;
+}
+
+/**
+ * 节点上的一条进展。**有界。**
+ *
+ * 它是「另一个角色读得到别人干到哪」的唯一来源——只有终态的话，一个
+ * 正在跑的节点在别人眼里和没开工没有区别。
+ */
+export interface NodeReport {
+  /** 谁报的。**没绑档案就是没有人**，不编一个。 */
+  readonly by: ExactRef<"character"> | undefined;
+  /** 一句有界的说明。**正文不进图**，大正文走资源引用。 */
+  readonly note: string;
+  readonly atMs: number;
 }
 
 export interface TaskNode {
@@ -39,6 +74,10 @@ export interface TaskNode {
   readonly parent: string | undefined;
   readonly onFailure: FailurePolicy;
   readonly state: NodeState;
+  /** 这活归谁。**没定就是 `undefined`**，那时谁都报得了。 */
+  readonly assignee: ExactRef<"character"> | undefined;
+  /** 报上来的那几条，早的在前。条数满了丢最早的。 */
+  readonly reports: readonly NodeReport[];
 }
 
 export interface TaskBoard {
@@ -53,9 +92,25 @@ export interface TaskBoard {
 export interface BoardLimits {
   /** 一张图最多几个节点。**超预算整张拒绝。** */
   readonly maxNodes: number;
+  /**
+   * 一个节点上留多少条进展。**满了丢最早的那条。**
+   *
+   * 不设上限的话，一个跑了两百轮的节点会把整段过程堆在执行真相上，
+   * 而这张图是要被读、被落盘、被别的角色翻页看的。
+   */
+  readonly maxReportsPerNode: number;
+  /**
+   * 一条进展多长。**超了是明确失败，不是悄悄截断**——图上留半句话，
+   * 读的人不知道后面还有。
+   */
+  readonly maxReportChars: number;
 }
 
-export const DEFAULT_BOARD_LIMITS: BoardLimits = { maxNodes: 200 };
+export const DEFAULT_BOARD_LIMITS: BoardLimits = {
+  maxNodes: 200,
+  maxReportsPerNode: 20,
+  maxReportChars: 500,
+};
 
 /**
  * 这张表落盘要用到的那两件事。**只要这两样**——完整合同在 `runtime/`，
@@ -82,6 +137,14 @@ export interface StoredBoard {
   readonly id: string;
   readonly version: number;
   readonly nodes: readonly TaskNode[];
+  /**
+   * 吸入时那个键，和当时那份提案的指纹。
+   *
+   * **两样一起落盘**：重启后凭键去重（否则「不双份」只在本进程成立），
+   * 凭指纹认出「同一个键换了内容」。指纹不能事后从节点算——节点会随
+   * 干活变，而要比的是当初提的那一份。
+   */
+  readonly intake?: { readonly key: string; readonly fingerprint: string };
 }
 
 export interface TaskBoardStore {
@@ -124,6 +187,41 @@ export interface TaskBoardStore {
     readonly nodeId: string;
     readonly dependsOn: readonly string[];
   }): Promise<TaskBoard>;
+  /**
+   * 换负责人。**只在它还没开工时。**
+   *
+   * 已经在跑、或者已经到终态的节点换个名字，等于说这活是另一个人干
+   * 的——而干活的那个已经在外面留下副作用了。同「已经开工的不换依赖」。
+   *
+   * `assignee` 给 `undefined` 就是退回「还没定」。
+   */
+  reassign(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly assignee: ExactRef<"character"> | undefined;
+  }): Promise<TaskBoard>;
+  /**
+   * 在一个节点上报一条进展，可以顺带把状态改掉。
+   *
+   * **只报得了自己名下的**：节点写着别人的名字时这一次是明确失败。
+   * 没写名字的谁都报得了。
+   *
+   * 进展和状态是**同一次改动**：分两次的话，那条说明落下去之后版本
+   * 就变了，紧跟着的状态转换会撞上自己刚造成的冲突。
+   */
+  report(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    /** 谁报的。**没绑档案就是 `undefined`**，那时报不了别人名下的活。 */
+    readonly by: ExactRef<"character"> | undefined;
+    readonly note: string;
+    readonly atMs: number;
+    /** 顺带改状态。不给就只留一条进展。 */
+    readonly to?: NodeState;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
   /** 取消整张图。**已经发生的外部动作不假装撤销。** */
   cancelBoard(input: {
     readonly ref: ExactRef<"task-board">;
@@ -154,6 +252,9 @@ export type BoardEvent =
   | { readonly type: "node-state"; readonly nodeId: string; readonly to: NodeState }
   | { readonly type: "node-added"; readonly nodeId: string }
   | { readonly type: "rewired"; readonly nodeId: string }
+  | { readonly type: "reassigned"; readonly nodeId: string }
+  /** 有人报了一条。**不带那句说明**——事件里只有身份和状态。 */
+  | { readonly type: "node-reported"; readonly nodeId: string }
   | { readonly type: "board-cancelled" };
 
 /** 一页最多几个。 */
@@ -164,6 +265,8 @@ interface Held {
   version: number;
   nodes: Map<string, TaskNode>;
   order: string[];
+  /** 吸入时那个键与提案指纹。**没给键就是没有**，那时它不参与去重。 */
+  readonly intake: { readonly key: string; readonly fingerprint: string } | undefined;
 }
 
 /** 允许的状态转换。**终态不可改写。** */
@@ -177,12 +280,24 @@ const ALLOWED: Readonly<Record<NodeState, readonly NodeState[]>> = {
   cancelled: [],
 };
 
+/** 已经收场了的那三档。终态不改写，也不再收进展。 */
+function isTerminal(state: NodeState): boolean {
+  return state === "succeeded" || state === "failed" || state === "cancelled";
+}
+
 export function createTaskBoardStore(
   newId: () => string,
   /** 落在哪。**不给就是不落盘**，和以前一样是个纯内存表。 */
   store?: BoardRowStore,
 ): TaskBoardStore {
   const boards = new Map<string, Held>();
+  /**
+   * 吸入过的键 → 那张板的 id。
+   *
+   * 跟着板一起落盘，`hydrate` 里重建——**否则「重启后不双份」只在
+   * 本进程成立**：崩一次之后同一个键会再长一张。
+   */
+  const admitted = new Map<string, string>();
   const scope = { kind: "global" } as const;
   /** 这一版代码认的行形状。 */
   const SHAPE = 1;
@@ -214,6 +329,7 @@ export function createTaskBoardStore(
         id: held.ref.id,
         version: held.version,
         nodes: held.order.map((id) => held.nodes.get(id) as TaskNode),
+        ...(held.intake === undefined ? {} : { intake: held.intake }),
       },
     });
   };
@@ -225,9 +341,7 @@ export function createTaskBoardStore(
       version: held.version,
       nodes,
       // 整张图到终态 = 每个节点都到终态。
-      terminal: nodes.every(
-        (node) => node.state === "succeeded" || node.state === "failed" || node.state === "cancelled",
-      ),
+      terminal: nodes.every((node) => isTerminal(node.state)),
     };
   };
 
@@ -335,7 +449,7 @@ export function createTaskBoardStore(
         if (!node.dependsOn.includes(at)) {
           continue;
         }
-        if (node.state === "succeeded" || node.state === "failed" || node.state === "cancelled") {
+        if (isTerminal(node.state)) {
           // 已经到终态的不改写。
           continue;
         }
@@ -345,6 +459,43 @@ export function createTaskBoardStore(
     }
   };
 
+  /**
+   * 把一个节点挪到另一个状态。**只有这一份**——`transition` 和
+   * `report` 走的是同一段。
+   *
+   * 两处各写一遍的话，报进展顺带改状态就成了第二套状态机：依赖没
+   * 满足也能开工、终态也回得去，而那两条正是这张图的头两条规矩。
+   *
+   * **依赖先看。** 一个节点开不了工，绝大多数时候真正的原因是「它还
+   * 等着别人」，而不是「状态机不许这么跳」。先报状态机的话，读到错误
+   * 的人得自己回去推为什么它还没 ready。
+   */
+  const moveTo = (held: Held, nodeId: string, to: NodeState): void => {
+    const node = held.nodes.get(nodeId) as TaskNode;
+    if (to === "running") {
+      const unmet = node.dependsOn.filter(
+        (dep) => (held.nodes.get(dep) as TaskNode).state !== "succeeded",
+      );
+      if (unmet.length > 0) {
+        throw createPrologueError(
+          "TASKBOARD_CONFLICT",
+          `Node "${node.id}" still depends on ${unmet.join(", ")}; it cannot start.`,
+        );
+      }
+    }
+    if (!ALLOWED[node.state].includes(to)) {
+      throw createPrologueError(
+        "TASKBOARD_CONFLICT",
+        `A ${node.state} node cannot become ${to}; nothing changed.`,
+      );
+    }
+    held.nodes.set(node.id, { ...node, state: to });
+    if (to === "failed") {
+      cascade(held, node.id);
+    }
+    normalize(held);
+  };
+
   return {
     async hydrate(): Promise<void> {
       if (store === undefined) {
@@ -352,18 +503,60 @@ export function createTaskBoardStore(
       }
       // **落盘那份是真相。** 不读回来，这张表只剩这个进程里发生过的。
       for (const row of await store.list(scope)) {
-        const nodes = new Map(row.value.nodes.map((node) => [node.id, node] as const));
+        /*
+         * 读回来的先归一。**这是外面的数据进来那道边界**——盘上那份
+         * 可能是「负责人」和「进展」这两栏出现之前存的，那时的行里
+         * 根本没有这两个键。不归一的话，第一次翻页就会去读一个
+         * `undefined` 的 `reports`。
+         */
+        const nodes = new Map(
+          row.value.nodes.map(
+            (node) =>
+              [
+                node.id,
+                { ...node, assignee: node.assignee, reports: node.reports ?? [] },
+              ] as const,
+          ),
+        );
         boards.set(row.value.id, {
           // 引用**重新铸**：存下去的那个是上一个进程铸的。
           ref: mintRef("task-board", row.value.id),
           version: row.value.version,
           nodes,
           order: row.value.nodes.map((node) => node.id),
+          intake: row.value.intake,
         });
+        if (row.value.intake !== undefined) {
+          admitted.set(row.value.intake.key, row.value.id);
+        }
       }
     },
 
     async admit(proposal, limits = DEFAULT_BOARD_LIMITS): Promise<TaskBoard> {
+      /*
+       * 零、同一个键再来一次。
+       *
+       * **排在所有校验之前**：同一个键同一份内容第二次进来，回的就是
+       * 原来那一张，一个节点都不重写。换了内容是冲突——不是「照新的
+       * 改一遍」，那样一次重试会悄悄改掉别人正在照着干的那张图。
+       */
+      const fingerprint = fingerprintText(stableStringify(proposal.nodes));
+      if (proposal.idempotencyKey !== undefined) {
+        const already = admitted.get(proposal.idempotencyKey);
+        if (already !== undefined) {
+          const held = boards.get(already);
+          if (held !== undefined) {
+            if (held.intake?.fingerprint !== fingerprint) {
+              throw createPrologueError(
+                "TASKBOARD_CONFLICT",
+                `The key "${proposal.idempotencyKey}" was already used for a different plan; nothing changed.`,
+              );
+            }
+            return view(held);
+          }
+        }
+      }
+
       // 一、体积。**超预算整张拒绝。**
       if (proposal.nodes.length < 1) {
         throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "A task board needs at least one node.");
@@ -455,6 +648,10 @@ export function createTaskBoardStore(
         version: 1,
         nodes: new Map(),
         order: [],
+        intake:
+          proposal.idempotencyKey === undefined
+            ? undefined
+            : { key: proposal.idempotencyKey, fingerprint },
       };
       for (const node of proposal.nodes) {
         held.nodes.set(node.id, {
@@ -465,6 +662,8 @@ export function createTaskBoardStore(
           // **进图时冻住。**
           onFailure: node.onFailure,
           state: "not-started",
+          assignee: node.assignee,
+          reports: [],
         });
         held.order.push(node.id);
       }
@@ -477,6 +676,9 @@ export function createTaskBoardStore(
        */
       await save(held);
       boards.set(held.ref.id, held);
+      if (held.intake !== undefined) {
+        admitted.set(held.intake.key, held.ref.id);
+      }
       return view(held);
     },
 
@@ -531,6 +733,8 @@ export function createTaskBoardStore(
         // **进图时冻住**，加进来的这个也一样。
         onFailure: node.onFailure,
         state: "not-started",
+        assignee: node.assignee,
+        reports: [],
       });
       held.order.push(node.id);
       normalize(held);
@@ -595,11 +799,99 @@ export function createTaskBoardStore(
       return view(held);
     },
 
+    async reassign({ ref, expectedVersion, nodeId, assignee }): Promise<TaskBoard> {
+      const held = guard(ref, expectedVersion);
+      const node = held.nodes.get(nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${nodeId}".`);
+      }
+      if (node.state !== "not-started" && node.state !== "ready") {
+        /*
+         * **已经开工的不换负责人。**
+         *
+         * 它已经在干了，副作用也已经在外面；事后写上另一个名字，等于
+         * 说这活是那个人干的。同「已经开工的不换依赖」。
+         */
+        throw createPrologueError(
+          "TASKBOARD_CONFLICT",
+          `"${nodeId}" is ${node.state}; who did it was settled when it started.`,
+        );
+      }
+      held.nodes.set(nodeId, { ...node, assignee });
+      held.version += 1;
+      await save(held);
+      announce({ type: "reassigned", nodeId });
+      return view(held);
+    },
+
+    async report(input): Promise<TaskBoard> {
+      const limits = input.limits ?? DEFAULT_BOARD_LIMITS;
+      const held = guard(input.ref, input.expectedVersion);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      if (isTerminal(node.state)) {
+        // **终态之后不再收。** 再多一条进展，等于它的结论还能变。
+        throw createPrologueError(
+          "TASKBOARD_CONFLICT",
+          `"${node.id}" is already ${node.state}; it takes no further progress.`,
+        );
+      }
+      /*
+       * **只报得了自己名下的。**
+       *
+       * 没绑档案的那一跑（`by` 是 `undefined`）报不了任何写着名字的
+       * 节点：那时根本没有「我是谁」可比，而这一栏正是「这活归谁」。
+       */
+      if (node.assignee !== undefined && input.by?.id !== node.assignee.id) {
+        throw createPrologueError(
+          "TASKBOARD_NOT_ASSIGNED",
+          `"${node.id}" is assigned to someone else; only its assignee reports on it.`,
+        );
+      }
+      if (input.note.length < 1) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "A progress note needs some text.");
+      }
+      if (input.note.length > limits.maxReportChars) {
+        // **超了是失败，不是截断。** 图上留半句话，读的人不知道后面还有。
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `That note is ${input.note.length} characters, over the limit of ${limits.maxReportChars}; ` +
+            "shorten it, or put the long form behind a resource reference.",
+        );
+      }
+      const report: NodeReport = { by: input.by, note: input.note, atMs: input.atMs };
+      // 满了丢最早的那条。**不是拒绝**——正在干活的那个不该因为
+      // 「说过太多次」就再也报不上来。
+      const kept = [...node.reports, report].slice(-limits.maxReportsPerNode);
+      /*
+       * 进展和状态是**同一次改动**：分两次的话，那条说明落下去之后
+       * 版本就变了，紧跟着的状态转换会撞上自己刚造成的冲突。
+       *
+       * **状态先挪**，因为挪不动是明确失败（依赖没满足、终态回不去），
+       * 而这一次要么两样都成、要么一样都不成。反过来的话，一次「从
+       * ready 直接报成功」会被拒绝，却已经把那句说明留在了图上——版本
+       * 没加、盘上没有，只有这个进程里多了一条谁也解释不了的进展。
+       */
+      if (input.to !== undefined) {
+        moveTo(held, node.id, input.to);
+      }
+      held.nodes.set(node.id, { ...(held.nodes.get(node.id) as TaskNode), reports: kept });
+      held.version += 1;
+      await save(held);
+      announce({ type: "node-reported", nodeId: node.id });
+      if (input.to !== undefined) {
+        announce({ type: "node-state", nodeId: node.id, to: input.to });
+      }
+      return view(held);
+    },
+
     async cancelBoard({ ref, expectedVersion }): Promise<TaskBoard> {
       const held = guard(ref, expectedVersion);
       for (const id of held.order) {
         const node = held.nodes.get(id) as TaskNode;
-        if (node.state === "succeeded" || node.state === "failed" || node.state === "cancelled") {
+        if (isTerminal(node.state)) {
           /*
            * **已经到终态的不改写。**
            *
@@ -662,32 +954,7 @@ export function createTaskBoardStore(
       if (node === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `There is no node "${input.nodeId}".`);
       }
-      // **依赖先看。** 顺序是有意的：一个节点开不了工，绝大多数时候
-      // 真正的原因是「它还等着别人」，而不是「状态机不许这么跳」。
-      // 先报状态机的话，读到错误的人得自己回去推为什么它还没 ready。
-      if (input.to === "running") {
-        const unmet = node.dependsOn.filter(
-          (dep) => (held.nodes.get(dep) as TaskNode).state !== "succeeded",
-        );
-        if (unmet.length > 0) {
-          throw createPrologueError(
-            "TASKBOARD_CONFLICT",
-            `Node "${node.id}" still depends on ${unmet.join(", ")}; it cannot start.`,
-          );
-        }
-      }
-      if (!ALLOWED[node.state].includes(input.to)) {
-        throw createPrologueError(
-          "TASKBOARD_CONFLICT",
-          `A ${node.state} node cannot become ${input.to}; nothing changed.`,
-        );
-      }
-
-      held.nodes.set(node.id, { ...node, state: input.to });
-      if (input.to === "failed") {
-        cascade(held, node.id);
-      }
-      normalize(held);
+      moveTo(held, node.id, input.to);
       held.version += 1;
       // **落下去再返回**：写不下去是稳定错误，不是「改成功了但没存」。
       await save(held);

@@ -12,6 +12,8 @@
 
 不直接读文件、不持有密钥、不自己批准写入。真正执行在 `workspace/` 与 `effect-policy/`。
 
+原问题等待、持久答案、独立Run输入事件与取消/重启的现役消费合同见 [AskUser](../../../../docs/slices/ask-user.md)。该合同不把UI或第二套等待状态搬入模块。
+
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** `agent-loop`——一轮怎么编排：轮次、观察屏障、停止转向；`guardrail`——**放不放行**这一段输入/输出（合同在 `core/guardrail.ts`）。
@@ -45,3 +47,15 @@
 - **跑完可以验证。** verification 是独立的过/不过/跳过/可修/预算耗尽，**不是 Agent 自己宣布成功**。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+## 同 Session 显式续聊
+
+startAgentRun 显式选择会话历史时，由装配层从 Session 公开投影取已提交双方文本，按原角色加入同一循环；不让 App 拼接第二份聊天账、不重放历史工具。未选择仍维持独立 Run 起跑语义。本轮事件只记录新 prompt，历史不再次记作用户新说的话。见 [补充合同](../../../../docs/slices/agent-session-continuation.md)。
+
+## 压缩原文与来源合同
+
+本 Run 用户原话与已生效 steer 在同一份当前上下文中原序保留。Agent 维护历史来源与原子候选，Context 校验摘录，Runtime 提供真实 ContextPack 来源及窗口预算；不改 Provider 消息协议或执行账。失败/取消不提交。见 [压缩保留合同](../../../../docs/slices/compaction-retention.md)。
+
+## 同 Run 原生响应历史
+
+Agent 通过 Model 窄口保留当前 Run 完整原生响应，并仅向原协议、地址和模型续接。工具执行仍只走原 Tool/Effect 链；签名不发公开事件、不入便携事实历史。原生块按实际内容计入预算，与工具批次一并压缩或保留。跨 Run 沿 Session 事实投影。见 [消费修复合同](../../../../docs/slices/model-native-continuation.md)。

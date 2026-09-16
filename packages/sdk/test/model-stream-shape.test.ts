@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime } from "../src/index.js";
+import { BUILT_IN_ADAPTERS, createRuntime, prepareWire } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
-import type { ModelEvent, ModelProtocol, Run } from "../src/index.js";
+import type { ModelEvent, ModelProtocol, ProtocolAdapter, Run } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -162,6 +162,184 @@ describe("两条协议的流事件形状一致", () => {
     ]);
     expect(seen.filter((one) => one.type === "unknown")).toHaveLength(0);
     expect(seen.filter((one) => one.type === "tool-call")).toHaveLength(1);
+  });
+
+  it("分帧 signature 不进 unknown，也不进 text-delta", async () => {
+    const { seen } = await stream("anthropic-compatible", [
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}\n',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"let me think"}}\n',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-one"}}\n',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-two"}}\n',
+      'data: {"type":"content_block_stop","index":0}\n',
+      'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}\n',
+      'data: {"type":"message_stop"}\n',
+    ]);
+    expect(seen.filter((one) => one.type === "unknown")).toHaveLength(0);
+    expect(
+      seen.filter((one) => one.type === "text-delta").map((one) => (one as { text: string }).text).join(""),
+    ).toBe("Hello");
+    expect(
+      seen
+        .filter((one) => one.type === "reasoning-delta")
+        .map((one) => (one as { text: string }).text)
+        .join(""),
+    ).toBe("let me think");
+    expect(JSON.stringify(seen)).not.toContain("sig-one");
+    expect(JSON.stringify(seen)).not.toContain("sig-two");
+  });
+});
+
+describe("原生续接窄口", () => {
+  const anthropic = BUILT_IN_ADAPTERS.find((one) => one.protocol === "anthropic-compatible") as ProtocolAdapter;
+  const openai = BUILT_IN_ADAPTERS.find((one) => one.protocol === "openai-compatible") as ProtocolAdapter;
+
+  function parserOf(adapter: ProtocolAdapter, events: ModelEvent[] = []) {
+    return prepareWire(
+      adapter,
+      { model: "m", messages: [{ role: "user", text: "hi" }], params: {} },
+      (event) => {
+        events.push(event);
+      },
+    ).parser;
+  }
+
+  it("完整分帧块才返回原生数据；缺签名或取消则没有", () => {
+    const complete = parserOf(anthropic);
+    complete.push(
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}\n',
+    );
+    complete.push(
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"plan"}}\n',
+    );
+    complete.push(
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SIG"}}\n',
+    );
+    complete.push('data: {"type":"content_block_stop","index":0}\n');
+    complete.push(
+      'data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n',
+    );
+    complete.push(
+      'data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hi"}}\n',
+    );
+    complete.push('data: {"type":"content_block_stop","index":1}\n');
+    complete.push('data: {"type":"message_stop"}\n');
+    complete.finish("completed");
+    expect(complete.nativeContent?.()).toEqual([
+      { type: "thinking", thinking: "plan", signature: "SIG" },
+      { type: "text", text: "Hi" },
+    ]);
+
+    const missing = parserOf(anthropic);
+    missing.push(
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}\n',
+    );
+    missing.push(
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"plan"}}\n',
+    );
+    missing.finish("completed");
+    expect(missing.nativeContent?.()).toBeUndefined();
+
+    const cancelled = parserOf(anthropic);
+    cancelled.push(
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}\n',
+    );
+    cancelled.push(
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"plan"}}\n',
+    );
+    cancelled.push(
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SIG"}}\n',
+    );
+    cancelled.finish("cancelled");
+    expect(cancelled.nativeContent?.()).toBeUndefined();
+  });
+
+  it("没有原生续接的兼容纯文本流不要求完整块", () => {
+    const events: ModelEvent[] = [];
+    const parser = parserOf(anthropic, events);
+    parser.push('data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}\n');
+    parser.finish("completed");
+    expect(events.filter((one) => one.type === "text-delta")).toHaveLength(1);
+    expect(parser.nativeContent?.()).toBeUndefined();
+    expect(parserOf(openai).nativeContent).toBeUndefined();
+  });
+
+  it("缺 content_block_stop、缺 message_stop、坏 JSON、错 index 都不能给出完整原生续接", () => {
+    const think = "fixture-think";
+    const sigOne = "fixture-signature-one";
+    const sigTwo = "fixture-signature-two";
+    const text = "fixture-text";
+    const toolInput = { path: "a.ts" } as const;
+    const completeFrames = [
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}\n',
+      `data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":${JSON.stringify(think)}}}\n`,
+      `data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":${JSON.stringify(sigOne)}}}\n`,
+      `data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":${JSON.stringify(sigTwo)}}}\n`,
+      'data: {"type":"content_block_stop","index":0}\n',
+      'data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n',
+      `data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":${JSON.stringify(text)}}}\n`,
+      'data: {"type":"content_block_stop","index":1}\n',
+      'data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"t1","name":"read","input":{}}}\n',
+      `data: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":${JSON.stringify(JSON.stringify(toolInput))}}}\n`,
+      'data: {"type":"content_block_stop","index":2}\n',
+      'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}\n',
+      'data: {"type":"message_stop"}\n',
+    ];
+
+    const intactEvents: ModelEvent[] = [];
+    const intact = parserOf(anthropic, intactEvents);
+    for (const frame of completeFrames) {
+      intact.push(frame);
+    }
+    intact.finish("completed");
+    expect(intact.nativeContent?.()).toEqual([
+      { type: "thinking", thinking: think, signature: `${sigOne}${sigTwo}` },
+      { type: "text", text },
+      { type: "tool_use", id: "t1", name: "read", input: toolInput },
+    ]);
+
+    const cases: readonly { readonly label: string; readonly frames: readonly string[] }[] = [
+      {
+        label: "no-block-stop",
+        frames: completeFrames.filter((frame) => !frame.includes('"content_block_stop"')),
+      },
+      {
+        label: "no-message-stop",
+        frames: completeFrames.filter((frame) => !frame.includes('"message_stop"')),
+      },
+      {
+        label: "bad-json",
+        frames: completeFrames.flatMap((frame) =>
+          frame.includes("signature_delta") && frame.includes(sigOne)
+            ? ['data: {not-json\n', frame]
+            : [frame],
+        ),
+      },
+      {
+        label: "signature-index-8",
+        frames: completeFrames.map((frame) =>
+          frame.includes("signature_delta") && frame.includes(sigOne)
+            ? frame.replace('"index":0', '"index":8')
+            : frame,
+        ),
+      },
+    ];
+    for (const one of cases) {
+      const events: ModelEvent[] = [];
+      const parser = parserOf(anthropic, events);
+      for (const frame of one.frames) {
+        parser.push(frame);
+      }
+      parser.finish("completed");
+      expect(parser.nativeContent?.(), one.label).toBeUndefined();
+      expect(
+        events.filter((event) => event.type === "text-delta").map((event) => (event as { text: string }).text).join(""),
+        one.label,
+      ).toBe(text);
+      expect(
+        events.filter((event) => event.type === "tool-call"),
+        one.label,
+      ).toMatchObject([{ call: { id: "t1", name: "read", input: toolInput } }]);
+    }
   });
 });
 

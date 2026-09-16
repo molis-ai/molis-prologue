@@ -51,6 +51,10 @@ const COMMANDS: &[&str] = &[
     "workspace_write_interactive",
     "workspace_read_interactive",
     "workspace_close_interactive",
+    "lease_acquire",
+    "lease_renew",
+    "lease_release",
+    "lease_list",
 ];
 
 fn main() {

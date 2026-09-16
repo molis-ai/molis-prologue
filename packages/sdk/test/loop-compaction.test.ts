@@ -4,8 +4,11 @@ import {
   isContextOverflow,
   shouldCompact,
   createConservativeCounter,
+  type AgentControl,
+  type AgentControlState,
   type ContextCompactor,
   type ModelEvent,
+  type Run,
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
@@ -24,27 +27,106 @@ const READS = {
   ],
 };
 
+const SEED = 8;
+
+function overflowFrom(
+  host: ReturnType<typeof createMemoryHost>,
+  fromExecute: number,
+  only = false,
+): ReturnType<typeof createMemoryHost> {
+  let executes = 0;
+  const overflowed = new Set<string>();
+  const execute = host.executeModelNetwork.bind(host);
+  const inspect = host.inspectModelNetwork.bind(host);
+  return {
+    ...host,
+    async executeModelNetwork(input) {
+      executes += 1;
+      if (executes >= fromExecute && (!only || executes === fromExecute)) {
+        overflowed.add(input.handle.id);
+        const error = new Error("This model's maximum context length is 8192 tokens") as Error & {
+          code: string;
+        };
+        error.code = "MODEL_HTTP_ERROR";
+        throw error;
+      }
+      return execute(input);
+    },
+    async inspectModelNetwork(handle) {
+      if (overflowed.has(handle.id)) {
+        return { status: "failed", dispatched: true, retryable: false, retryAfterMs: undefined };
+      }
+      return inspect(handle);
+    },
+  };
+}
+
+async function seedHistory(
+  runtime: Awaited<ReturnType<typeof createRuntime>>,
+  session: Awaited<ReturnType<Awaited<ReturnType<typeof createRuntime>>["sessions"]["create"]>>,
+  cred: Awaited<ReturnType<Awaited<ReturnType<typeof createRuntime>>["credentials"]["write"]>>,
+  grant: Awaited<ReturnType<Awaited<ReturnType<typeof createRuntime>>["workspace"]["authorize"]>>,
+  count = SEED,
+): Promise<void> {
+  for (let index = 0; index < count; index += 1) {
+    const seen: ModelEvent[] = [];
+    const { run: seeded } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: `earlier turn ${index}` }],
+      },
+      agent: { idempotencyKey: `seed-${index}-${Math.random()}`.replace(".", "-"), mode: "plan" },
+    });
+    await waitTerminal(seeded, seen);
+  }
+}
+
 async function run(options: {
   readonly turns: readonly { frames: readonly string[] }[];
   readonly compactor?: ContextCompactor;
   readonly aboveTokens?: number;
+  /** 先提交这么多轮继承历史，再开压缩这一跑。 */
+  readonly seed?: number;
+  /** 从第几次 execute 起报溢出（含种子轮）。`only` 时只炸这一次。 */
+  readonly overflowFrom?: number;
+  readonly overflowOnly?: boolean;
   readonly script?: unknown;
-  /** 开局就给一长串消息，好让「有旧段可压」这件事成立。 */
   readonly messages?: readonly { readonly role: "user"; readonly text: string }[];
+  /** 项目自己那份 `AGENTS.md`。给了就一并信任——用来核压缩压不到配方。 */
+  readonly projectInstructions?: string;
   /** 看最后一次真的送上线的请求体长什么样。 */
   readonly probe?: MemoryHostPrepareProbe;
 }) {
+  const seed = options.seed ?? 0;
+  const turns = [
+    ...Array.from({ length: seed }, (_, index) => says(`seeded reply ${index}`)),
+    ...options.turns,
+  ];
+  let host = createMemoryHost(
+    {
+      script: (options.script ?? {
+        turns: turns.map((one) => ({ frames: [...one.frames] })),
+      }) as never,
+      files: {
+        "a.ts": "export const a = 1;\n",
+        ...(options.projectInstructions === undefined
+          ? {}
+          : { "AGENTS.md": options.projectInstructions }),
+      },
+    },
+    options.probe,
+  );
+  if (options.overflowFrom !== undefined) {
+    host = overflowFrom(host, options.overflowFrom, options.overflowOnly === true);
+  }
   const runtime = await createRuntime({
     app: APP,
-    host: createMemoryHost(
-      {
-        script: (options.script ?? {
-          turns: options.turns.map((one) => ({ frames: [...one.frames] })),
-        }) as never,
-        files: { "a.ts": "export const a = 1;\n" },
-      },
-      options.probe,
-    ),
+    host,
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -68,9 +150,13 @@ async function run(options: {
     secret: { plaintext: new TextEncoder().encode("sk-x") },
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
+  const session = await runtime.sessions.create();
+  if (seed > 0) {
+    await seedHistory(runtime, session, cred, grant, seed);
+  }
   const seen: ModelEvent[] = [];
   const { run: started } = await runtime.startAgentRun({
-    session: await runtime.sessions.create(),
+    session,
     rootRef: grant.ref,
     start: {
       protocol: "openai-compatible",
@@ -80,15 +166,17 @@ async function run(options: {
       messages: options.messages ?? [{ role: "user", text: "go" }],
     },
     agent: { idempotencyKey: `cp-${Math.random()}`.replace(".", "-"), mode: "plan" },
+    ...(seed > 0 ? { history: "session" as const } : {}),
+    ...(options.projectInstructions === undefined && options.aboveTokens === undefined
+      ? {}
+      : {
+          context: {
+            ...(options.aboveTokens === undefined ? {} : { compactAboveTokens: options.aboveTokens }),
+            ...(options.projectInstructions === undefined ? {} : { projectTrusted: true }),
+          },
+        }),
   });
-  await new Promise<void>((resolve) => {
-    started.subscribe((event) => {
-      seen.push(event);
-      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-        resolve();
-      }
-    });
-  });
+  await waitTerminal(started, seen);
   return seen;
 }
 
@@ -132,10 +220,7 @@ describe("超预算就先压一次", () => {
       turns: [says("a"), says("b")],
       compactor: async () => "the earlier part",
       aboveTokens: 1,
-      messages: Array.from({ length: 12 }, (_, n) => ({
-        role: "user" as const,
-        text: `earlier turn ${n}`,
-      })),
+      seed: SEED,
       probe,
     });
     // 压过之后送上线的那一份里，系统提示还在。
@@ -143,6 +228,31 @@ describe("超预算就先压一次", () => {
     // 而被收起来的那些原文不在了。
     expect(probe.bodyText).not.toContain("earlier turn 0");
     expect(probe.bodyText).toContain("the earlier part");
+  }, 20_000);
+
+  it("**打包出来的配方也留着**：项目那份约定压过之后还在", async () => {
+    /*
+     * 本册第 23 行要求新前缀仍含档位说明和必需的引用，第 54 行说
+     * 「头是系统消息：它说的是这一轮的档位和工具名单」。那个「头」
+     * 不是循环里那句通用提示——真正说明项目怎么干活的是打出来的
+     * 那一包，它排在通用提示之后。
+     *
+     * 所以这一条判的是**配方整体**压不掉，不是「第 0 条还在」。
+     */
+    const probe: MemoryHostPrepareProbe = {};
+    await run({
+      turns: [says("a"), says("b")],
+      compactor: async () => "the earlier part",
+      aboveTokens: 1,
+      projectInstructions: "改任何文件之前先跑一次检查命令。",
+      seed: SEED,
+      probe,
+    });
+    // 确实压过了：旧段没了，摘要在。
+    expect(probe.bodyText).not.toContain("earlier turn 0");
+    expect(probe.bodyText).toContain("the earlier part");
+    // 而项目那份约定还在——它是配方，不是发生过的事。
+    expect(probe.bodyText).toContain("改任何文件之前先跑一次检查命令。");
   }, 20_000);
 
   it("没超阈值就不压", async () => {
@@ -179,30 +289,15 @@ describe("溢出后压一次再试同一轮", () => {
     // 那一轮什么也没产出。
     let asked = 0;
     const seen = await run({
-      turns: [],
-      script: {
-        frames: [
-          'data: {"choices":[{"index":0,"delta":{"content":"recovered"}}]}\n',
-          "data: [DONE]\n",
-        ],
-        fail: { code: "MODEL_HTTP_ERROR", message: "maximum context length is 8192 tokens" },
-        failTimes: 1,
-        // **已派出、不可重试**：重发不安全，所以重试那一档不接手，
-        // 溢出这一档才轮得上。`dispatched: false` 的失败是可以直接重发
-        // 的，那时重试先把它解决了，压缩根本不该插手。
-        failSignal: { dispatched: true, retryable: false },
-      },
+      turns: [says("recovered")],
+      seed: SEED,
+      overflowFrom: SEED + 1,
+      overflowOnly: true,
       compactor: async () => {
         asked += 1;
         return "the earlier part, summarised";
       },
       aboveTokens: 10_000_000,
-      // 开局就有旧段可压。只有两条消息的对话，压缩救不了溢出——
-      // 那时压不了就是压不了。
-      messages: Array.from({ length: 12 }, (_, n) => ({
-        role: "user" as const,
-        text: `earlier turn ${n}`,
-      })),
     });
     expect(asked).toBe(1);
     expect(seen.some((one) => one.type === "compacted")).toBe(true);
@@ -215,23 +310,14 @@ describe("溢出后压一次再试同一轮", () => {
     // 正好是「没有旧段可压」的形状，循环自己就停了。
     let asked = 0;
     const seen = await run({
-      turns: [],
-      script: {
-        frames: [],
-        fail: { code: "MODEL_HTTP_ERROR", message: "maximum context length is 8192 tokens" },
-        failSignal: { dispatched: true, retryable: false },
-      },
+      turns: [says("should not recover")],
+      seed: SEED,
+      overflowFrom: SEED + 1,
       compactor: async () => {
         asked += 1;
         return "summary";
       },
       aboveTokens: 10_000_000,
-      // 开局足够长，**压完之后仍然有旧段可压**——不然「只试一轮」
-      // 和「压不动了」在结果上分不开。
-      messages: Array.from({ length: 40 }, (_, n) => ({
-        role: "user" as const,
-        text: `earlier turn ${n}`,
-      })),
     });
     expect(asked).toBe(1);
     expect(seen.at(-1)?.type).toBe("failed");
@@ -242,23 +328,16 @@ describe("溢出后压一次再试同一轮", () => {
     // 一次，而请求体一个字都没变。
     const probe: MemoryHostPrepareProbe = {};
     const seen = await run({
-      turns: [],
-      script: {
-        frames: [],
-        fail: { code: "MODEL_HTTP_ERROR", message: "maximum context length is 8192 tokens" },
-        failSignal: { dispatched: true, retryable: false },
-      },
-      messages: Array.from({ length: 40 }, (_, n) => ({
-        role: "user" as const,
-        text: `earlier turn ${n}`,
-      })),
+      turns: [says("should not recover")],
+      seed: SEED,
+      overflowFrom: SEED + 1,
       probe,
     });
     expect(seen.at(-1)?.type).toBe("failed");
     expect(seen.some((one) => one.type === "compacted")).toBe(false);
     // **而且没有多发一次。** 假装压过了会让循环回到同一个触发点再发
-    // 一次，而请求体一个字都没变——白花一次钱。
-    expect(probe.prepareCount).toBe(1);
+    // 一次，而请求体一个字都没变——白花一次钱。种子轮不算进这一跑。
+    expect(probe.prepareCount).toBe(SEED + 1);
   }, 20_000);
 
   it("**没有旧段可压时，溢出就是一次明确的失败**", async () => {
@@ -302,6 +381,142 @@ describe("溢出后压一次再试同一轮", () => {
   }, 20_000);
 });
 
+describe("摘要必须有效才提交", () => {
+  it("空白摘要不发 compacted，也不再请求模型", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const seen = await run({
+      turns: [says("should not be asked")],
+      compactor: async () => "  ",
+      aboveTokens: 1,
+      seed: SEED,
+      probe,
+    });
+    expect(seen.some((one) => one.type === "compaction-started")).toBe(true);
+    expect(seen.some((one) => one.type === "compaction-failed")).toBe(true);
+    expect(seen.some((one) => one.type === "compacted")).toBe(false);
+    expect(seen.at(-1)?.type).toBe("failed");
+    expect(probe.prepareCount ?? 0).toBe(SEED);
+  }, 20_000);
+
+  it("超限摘要不提交", async () => {
+    const seen = await run({
+      turns: [says("no")],
+      compactor: async () => "x".repeat(65_537),
+      aboveTokens: 1,
+      seed: SEED,
+    });
+    expect(seen.some((one) => one.type === "compacted")).toBe(false);
+    expect(seen.at(-1)?.type).toBe("failed");
+  }, 20_000);
+
+  it("摘要器抛错是明确失败，旧段还在", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const seen = await run({
+      turns: [says("no")],
+      compactor: async () => {
+        throw new Error("summariser down");
+      },
+      aboveTokens: 1,
+      seed: SEED,
+      probe,
+    });
+    expect(seen.some((one) => one.type === "compaction-failed")).toBe(true);
+    expect(seen.some((one) => one.type === "compacted")).toBe(false);
+    expect(probe.prepareCount ?? 0).toBe(SEED);
+    expect(seen.at(-1)?.type).toBe("failed");
+  }, 20_000);
+
+  it("挂起时取消：信号送到摘要器，迟到结果不提交，零新增请求", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    let release: (text: string) => void = () => undefined;
+    let seenSignal: AbortSignal | undefined;
+    const hung = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(
+        {
+          script: {
+            turns: [
+              ...Array.from({ length: SEED }, (_, index) => ({
+                frames: [...says(`seeded reply ${index}`).frames],
+              })),
+              { frames: [...says("late").frames] },
+            ],
+          },
+          files: { "a.ts": "export const a = 1;\n" },
+        },
+        probe,
+      ),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      slots: {
+        "context-compaction": {
+          implementation: "test",
+          version: "1.0.0",
+          impl: async ({ signal }) => {
+            seenSignal = signal;
+            return hung;
+          },
+        },
+      },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const session = await runtime.sessions.create();
+    await seedHistory(runtime, session, cred, grant);
+    const prepared = probe.prepareCount ?? 0;
+    const seen: ModelEvent[] = [];
+    const { run: started } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      agent: { idempotencyKey: `hang-${Math.random()}`.replace(".", "-"), mode: "plan" },
+      history: "session",
+      context: { compactAboveTokens: 1 },
+    });
+    const finished = new Promise<void>((resolve) => {
+      started.subscribe((event) => {
+        seen.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
+    await new Promise<void>((resolve) => {
+      const timer = setInterval(() => {
+        if (seenSignal !== undefined) {
+          clearInterval(timer);
+          resolve();
+        }
+      }, 5);
+    });
+    await started.cancel();
+    await finished;
+    expect(seenSignal?.aborted).toBe(true);
+    expect(seen.some((one) => one.type === "compaction-cancelled")).toBe(true);
+    expect(seen.some((one) => one.type === "compacted")).toBe(false);
+    expect(seen.at(-1)?.type).toBe("cancelled");
+    expect(probe.prepareCount ?? 0).toBe(prepared);
+    release("late summary that must be ignored");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(seen.some((one) => one.type === "compacted")).toBe(false);
+    expect(probe.prepareCount ?? 0).toBe(prepared);
+    await runtime.shutdown();
+  }, 20_000);
+});
+
 describe("溢出判据", () => {
   it("只认明确说了窗口装不下的那几种", () => {
     // 把一切失败都当溢出，一次网络抖动会让历史被压掉一半，而压掉的
@@ -319,4 +534,318 @@ describe("溢出判据", () => {
     expect(shouldCompact({ text: "x".repeat(4000), counter, aboveTokens: 100 })).toBe(true);
     expect(shouldCompact({ text: "short", counter, aboveTokens: 100 })).toBe(false);
   });
+});
+
+function seedScriptTurns(turns: readonly { frames: readonly string[] }[]): { frames: string[] }[] {
+  return [
+    ...Array.from({ length: SEED }, (_, index) => ({
+      frames: [...says(`seeded reply ${index}`).frames],
+    })),
+    ...turns.map((one) => ({ frames: [...one.frames] })),
+  ];
+}
+
+async function waitUntil(label: string, check: () => boolean, ms = 4_000): Promise<void> {
+  const started = Date.now();
+  while (!check()) {
+    if (Date.now() - started > ms) {
+      throw new Error(`timed out waiting for ${label}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+function waitState(control: AgentControl, state: AgentControlState): Promise<void> {
+  return new Promise((resolve) => {
+    let stop: () => void = () => undefined;
+    stop = control.subscribe(() => {
+      if (control.state === state) {
+        stop();
+        resolve();
+      }
+    });
+  });
+}
+
+function waitTerminal(started: Run, seen: ModelEvent[]): Promise<ModelEvent> {
+  return new Promise((resolve) => {
+    started.subscribe((event) => {
+      seen.push(event);
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+        resolve(event);
+      }
+    });
+  });
+}
+
+describe("压缩完成后、下一次模型请求前的控制边界", () => {
+  it("阈值入口：摘要挂起时暂停，释放后 paused、零请求；resume 后一次请求含摘要和两条转向", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    let release: (text: string) => void = () => undefined;
+    let held = false;
+    const hung = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(
+        {
+          script: { turns: seedScriptTurns([says("after resume")]) },
+          files: { "a.ts": "export const a = 1;\n" },
+        },
+        probe,
+      ),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const session = await runtime.sessions.create();
+    await seedHistory(runtime, session, cred, grant);
+    const prepared = probe.prepareCount ?? 0;
+    const seen: ModelEvent[] = [];
+    const { run: started, control } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      agent: { idempotencyKey: `loop-pause-${Math.random()}`.replace(".", "-"), mode: "plan" },
+      history: "session",
+      context: { compactAboveTokens: 1 },
+      compactor: async () => {
+        held = true;
+        return hung;
+      },
+    });
+    const runId = started.ref.id;
+    const ended = waitTerminal(started, seen);
+    await waitUntil("compactor held", () => held);
+    expect(probe.prepareCount ?? 0).toBe(prepared);
+    control.pause();
+    release("HELD-SUMMARY");
+    await waitState(control, "paused");
+    expect(control.state).toBe("paused");
+    expect(started.ref.id).toBe(runId);
+    expect(seen.some((one) => one.type === "compacted")).toBe(true);
+    expect(probe.prepareCount ?? 0).toBe(prepared);
+    control.steer({ text: "first steer" });
+    control.steer({ text: "second steer" });
+    expect(control.queuedSteers).toBe(2);
+    control.resume();
+    expect((await ended).type).toBe("completed");
+    expect(started.ref.id).toBe(runId);
+    expect(probe.prepareCount).toBe(prepared + 1);
+    const body = probe.bodies?.at(-1) ?? probe.bodyText ?? "";
+    expect(body).toContain("HELD-SUMMARY");
+    expect(body.indexOf("first steer")).toBeGreaterThanOrEqual(0);
+    expect(body.indexOf("second steer")).toBeGreaterThan(body.indexOf("first steer"));
+    expect(seen.filter((one) => one.type === "compacted")).toHaveLength(1);
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("阈值入口：该 paused 边界上取消，零后续请求", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    let release: (text: string) => void = () => undefined;
+    let held = false;
+    const hung = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(
+        {
+          script: { turns: seedScriptTurns([says("should not run")]) },
+          files: { "a.ts": "export const a = 1;\n" },
+        },
+        probe,
+      ),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const session = await runtime.sessions.create();
+    await seedHistory(runtime, session, cred, grant);
+    const prepared = probe.prepareCount ?? 0;
+    const seen: ModelEvent[] = [];
+    const { run: started, control } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      agent: { idempotencyKey: `loop-pause-cancel-${Math.random()}`.replace(".", "-"), mode: "plan" },
+      history: "session",
+      context: { compactAboveTokens: 1 },
+      compactor: async () => {
+        held = true;
+        return hung;
+      },
+    });
+    const ended = waitTerminal(started, seen);
+    await waitUntil("compactor held", () => held);
+    control.pause();
+    release("HELD-SUMMARY");
+    await waitState(control, "paused");
+    expect(probe.prepareCount ?? 0).toBe(prepared);
+    await started.cancel();
+    expect((await ended).type).toBe("cancelled");
+    expect(control.state).toBe("cancelled");
+    expect(probe.prepareCount ?? 0).toBe(prepared);
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("溢出入口：摘要挂起时暂停，恢复后一次后续请求含摘要和两条转向", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    let release: (text: string) => void = () => undefined;
+    let held = false;
+    const hung = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    let host = createMemoryHost(
+      {
+        script: { turns: seedScriptTurns([says("recovered")]) },
+        files: { "a.ts": "export const a = 1;\n" },
+      },
+      probe,
+    );
+    host = overflowFrom(host, SEED + 1, true);
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const session = await runtime.sessions.create();
+    await seedHistory(runtime, session, cred, grant);
+    const prepared = probe.prepareCount ?? 0;
+    const seen: ModelEvent[] = [];
+    const { run: started, control } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      agent: { idempotencyKey: `loop-ovf-pause-${Math.random()}`.replace(".", "-"), mode: "plan" },
+      history: "session",
+      context: { compactAboveTokens: 10_000_000 },
+      compactor: async () => {
+        held = true;
+        return hung;
+      },
+    });
+    const runId = started.ref.id;
+    const ended = waitTerminal(started, seen);
+    await waitUntil("compactor held", () => held);
+    expect(probe.prepareCount).toBe(prepared + 1);
+    control.pause();
+    release("HELD-SUMMARY");
+    await waitState(control, "paused");
+    expect(control.state).toBe("paused");
+    expect(started.ref.id).toBe(runId);
+    expect(seen.some((one) => one.type === "compacted")).toBe(true);
+    expect(probe.prepareCount).toBe(prepared + 1);
+    control.steer({ text: "first steer" });
+    control.steer({ text: "second steer" });
+    control.resume();
+    expect((await ended).type).toBe("completed");
+    expect(started.ref.id).toBe(runId);
+    expect(probe.prepareCount).toBe(prepared + 2);
+    const later = probe.bodies?.at(-1) ?? "";
+    expect(later).toContain("HELD-SUMMARY");
+    expect(later.indexOf("first steer")).toBeGreaterThanOrEqual(0);
+    expect(later.indexOf("second steer")).toBeGreaterThan(later.indexOf("first steer"));
+    expect(seen.filter((one) => one.type === "compacted")).toHaveLength(1);
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("溢出入口：该 paused 边界上取消，零后续请求", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    let release: (text: string) => void = () => undefined;
+    let held = false;
+    const hung = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    let host = createMemoryHost(
+      {
+        script: { turns: seedScriptTurns([says("should not run")]) },
+        files: { "a.ts": "export const a = 1;\n" },
+      },
+      probe,
+    );
+    host = overflowFrom(host, SEED + 1, true);
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const session = await runtime.sessions.create();
+    await seedHistory(runtime, session, cred, grant);
+    const prepared = probe.prepareCount ?? 0;
+    const seen: ModelEvent[] = [];
+    const { run: started, control } = await runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      agent: { idempotencyKey: `loop-ovf-cancel-${Math.random()}`.replace(".", "-"), mode: "plan" },
+      history: "session",
+      context: { compactAboveTokens: 10_000_000 },
+      compactor: async () => {
+        held = true;
+        return hung;
+      },
+    });
+    const ended = waitTerminal(started, seen);
+    await waitUntil("compactor held", () => held);
+    expect(probe.prepareCount).toBe(prepared + 1);
+    control.pause();
+    release("HELD-SUMMARY");
+    await waitState(control, "paused");
+    expect(probe.prepareCount).toBe(prepared + 1);
+    await started.cancel();
+    expect((await ended).type).toBe("cancelled");
+    expect(control.state).toBe("cancelled");
+    expect(probe.prepareCount).toBe(prepared + 1);
+    await runtime.shutdown();
+  }, 20_000);
 });

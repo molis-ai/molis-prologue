@@ -19,6 +19,17 @@ export type StreamParser = {
   push(chunk: string): void;
   finish(outcome: "completed" | "cancelled"): void;
   fail(error: import("../../kernel/core/index.js").PrologueError): void;
+  /**
+   * 已结束、可原样续接的原生响应块。可选、只读。
+   *
+   * 仅当这条解析器确实支持该语义、并且这一轮收齐了闭合的类型化块时
+   * 才返回。不完整、中断、坏 JSON、未知块或失败时是 `undefined`——
+   * **没有就是没有**，不返回半截去假装可重放。
+   *
+   * 这不是一条公开事件：signature 和思考块不进 `text-delta`、
+   * `unknown`、会话账或日志。
+   */
+  nativeContent?(): readonly NativeContentBlock[] | undefined;
 };
 
 export interface ModelMessage {
@@ -45,9 +56,34 @@ export interface ToolSpec {
   readonly parameters: Readonly<Record<string, unknown>>;
 }
 
+/**
+ * 协议续接用的原生内容块。闭集，不是任意帧或无约束 metadata。
+ *
+ * 只活在同一 Run 的工具链请求体里。跨 Run 续聊仍走便携 Session 事实。
+ */
+export type NativeContentBlock =
+  | Readonly<{ type: "thinking"; thinking: string; signature: string }>
+  | Readonly<{ type: "redacted_thinking"; data: string }>
+  | Readonly<{ type: "text"; text: string }>
+  | Readonly<{
+      type: "tool_use";
+      id: string;
+      name: string;
+      input: Readonly<Record<string, unknown>>;
+    }>;
+
 export type WireMessage =
   | Readonly<{ kind: "text"; role: "system" | "user" | "assistant"; text: string }>
-  | Readonly<{ kind: "assistant-tools"; text: string; calls: readonly ToolCall[] }>
+  | Readonly<{
+      kind: "assistant-tools";
+      text: string;
+      calls: readonly ToolCall[];
+      /**
+       * 同一 Run 里可原样回放的原生块。没有就是便携正文/工具事实。
+       * 块顺序、签名和工具参数必须是解析器收齐的那一份，不能改写。
+       */
+      native?: readonly NativeContentBlock[];
+    }>
   | Readonly<{ kind: "tool-result"; callId: string; name: string; text: string }>;
 
 /**
@@ -138,6 +174,37 @@ export type ModelEvent =
       pendingRef: import("../../kernel/core/index.js").ExactRef<"pending">;
       /** 给人看的安全说明。不含密钥和不必需正文。 */
       why: string;
+      /**
+       * 谁在要，精确到 `id@version`。
+       *
+       * 几个角色同时干活时，**没有它人看到的是一排一模一样的「有个东西
+       * 想写文件」**——而「Reviewer 想写文件」本身就是拒绝的理由。
+       *
+       * 没绑档案就没有这一项。**不编一个。**
+       */
+      character?: string;
+    }>
+  /**
+   * 这一笔在等输入。**Run 停在这里**，没有往下发模型。
+   *
+   * 不是审批：普通答案的 `authorized` 永远是 false。问卷题目经
+   * Pending 公开入口读取，事件不另复制一份。
+   */
+  | Readonly<{
+      type: "awaiting-input";
+      pendingRef: import("../../kernel/core/index.js").ExactRef<"pending">;
+      kind: "text" | "single-choice" | "confirmation" | "questionnaire" | "effect-approval";
+      /** 给人看的安全说明。不含密钥和不必需正文。 */
+      why: string;
+      /**
+       * 实际来源：确知的 Session、实际存在的 Run、那一刻的角色。
+       * 由执行层绑定，不从工具参数声明。没点名的项就没有。
+       */
+      origin?: Readonly<{
+        session?: string;
+        run?: string;
+        character?: string;
+      }>;
     }>
   /**
    * 被护栏拦下。**跑成了但不许放行**——这是终态，不是失败。
@@ -185,7 +252,7 @@ export type ModelEvent =
    * 出错了，熔断是「没有任何新东西发生」。混成 `failed` 的话，人查了
    * 半天也找不到那个不存在的错误。
    *
-   * **会话留着**：人给新指示之后计数清零，接着跑。
+   * **这一跑到终态**，会话留着：人给新指示之后计数清零，另起 Run。
    */
   | Readonly<{
       type: "circuit-tripped";
@@ -209,6 +276,8 @@ export type ModelEvent =
    * 就再也算不出来，而那正是开缓存的全部理由。
    */
   | Readonly<{ type: "usage"; receipt: import("./usage.js").UsageReceipt }>
+  /** 原用量账已记下这次调用；位于 Run 终态之前，可直接回放，不能再次记账。 */
+  | Readonly<{ type: "usage-recorded"; callId: string; receipt: import("./usage.js").UsageReceipt }>
   /**
    * 同一条会话换了角色。
    *
@@ -222,6 +291,60 @@ export type ModelEvent =
       dropped: readonly string[];
       why?: string;
     }>
+  /**
+   * 派出去了一个子 Agent。
+   *
+   * 和上面那条同一个理由：**不发的话，人回头查「这一段是谁跑的」只能
+   * 靠猜**。有了它，App 不必轮询登记表也知道谁起来了。
+   *
+   * `character` 是它按哪份档案干活。没点名就是默认执行者，这里没有。
+   */
+  | Readonly<{
+      type: "subagent-started";
+      ref: import("../../kernel/core/index.js").ExactRef<"subagent">;
+      /** 幂等键，带父亲那一段。同一键只出一个。 */
+      key: string;
+      character?: string;
+      session: import("../../kernel/core/index.js").ExactRef<"session">;
+      run: import("../../kernel/core/index.js").ExactRef<"run">;
+      parentSession: import("../../kernel/core/index.js").ExactRef<"session">;
+      parentRun: import("../../kernel/core/index.js").ExactRef<"run">;
+      /** 安全的目录 id。不含根能力、绝对路径或内部正文。 */
+      workspace?: string;
+    }>
+  /**
+   * 一个子 Agent 走到终态了。
+   *
+   * **完成、失败、被取消都发**——只在成功那一支发的话，一个挂掉的
+   * 孩子在外面看来等于从没结束，那张卡片会一直转。
+   */
+  | Readonly<{
+      type: "subagent-ended";
+      ref: import("../../kernel/core/index.js").ExactRef<"subagent">;
+      state: "completed" | "failed" | "cancelled";
+      session: import("../../kernel/core/index.js").ExactRef<"session">;
+      run: import("../../kernel/core/index.js").ExactRef<"run">;
+      parentSession: import("../../kernel/core/index.js").ExactRef<"session">;
+      parentRun: import("../../kernel/core/index.js").ExactRef<"run">;
+      /** 安全的目录 id。不含根能力、绝对路径或内部正文。 */
+      workspace?: string;
+    }>
+  /**
+   * 人对这一跑的控制面发生了真实转换。
+   *
+   * 只记 `running` / `pausing` / `paused`。终态仍走 `completed` /
+   * `failed` / `cancelled`，不在这里再造一份。
+   */
+  | Readonly<{ type: "agent-control"; state: "running" | "pausing" | "paused" }>
+  /**
+   * 开始把模型看见的旧段收成摘要。**正文不进事件。**
+   */
+  | Readonly<{ type: "compaction-started" }>
+  | Readonly<{
+      type: "compaction-failed";
+      error: import("../../kernel/core/index.js").PrologueError;
+    }>
+  | Readonly<{ type: "compaction-cancelled" }>
   | Readonly<{ type: "compacted"; replaced: number }>
   | Readonly<{ type: "completed"; stopReason?: StopReason }>
   | Readonly<{ type: "failed"; error: import("../../kernel/core/index.js").PrologueError }>

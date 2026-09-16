@@ -15,7 +15,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** `document-parser`——一份文档**怎么变成可读的正文**（PDF、Office、图片里的字）。
-  - **可用性：** ✅ 已建（`slots["document-parser"].impl` 收一组 `DocumentParser`，合同在 `core/parse.ts`）。**没装就明确不可用**，解析次数为零——SDK 不内置任何一个解析器，内置一个就等于替 App 选了依赖。
+  - **可用性：** ✅ 已建（`slots["document-parser"].impl` 收一组 `DocumentParser`，合同在 `core/parse.ts`）。**没装就明确不可用**，解析次数为零——SDK 不内置任何一个解析器，内置一个就等于替 App 选了依赖。 **OCR 走的就是这个槽**：它的合同本来就是「字节+类型→文字」，而合同上早写着「扫描件（没有文本层）是失败」——装一份认得 `image/png` 的解析器，那句话就不再是失败。不新开一个 OCR 缝。
 - **可配（`config.<模块>`）：** `config.resource.publish`（条数、体积、暂存块）、`config.resource.intake`（一批的数量与体积）。
 - **不可配（硬边界）：** 未发布的暂存块读不成正式资源。
 
@@ -28,6 +28,7 @@
 **已开工。** 现役文件按真实职责落在下面的落点里。
 
 - `core/publish.ts` — 暂存、原子发布、分块读。两种背书：**字节在 JS 里**（函数输出那种）和**字节在 Host 里**（本机吸入那种）。后者的同步 `read` 报 `RESOURCE_HOST_BACKED`，不谎称「没发布」。
+- `core/media-type.ts` 住在 `kernel/`，不在这儿：Host 吸入那侧和这儿的发布那侧**共用同一份魔数嗅探**。两份的话，同一张 PNG 在两条路上会得到两个答案。发布时嗅一次记在句柄上，**认不出就留空、不猜**——没有它的话，`stage()` 进来的东西只有一个粗粒度的 `mediaKind`，任何解析器都选不中。
 - `core/intake.ts` — 一批本机吸入的编排。**字节不经过这一层**：它只拿引用、长度和摘要，读回也只能经 Host 分块。
 - 字节真值在 `host/`：能力 `resource.intake`，Node Host 有，内存 Host 与桌面 Host 诚实报 `absent`。
 

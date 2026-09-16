@@ -23,9 +23,10 @@ fn applies_a_patch_and_rewinds_it() {
     let mutation = Mutation::new();
     let receipt = mutation
         .apply_patch(
-            "root-1",
+            &dir,
             &file,
             "a.ts",
+            true,
             "export const a = 1;\n",
             "export const a = 2;\n",
             None,
@@ -40,7 +41,7 @@ fn applies_a_patch_and_rewinds_it() {
     // 按检查点回退能还原。
     let target = file.clone();
     let restored = mutation
-        .rewind("root-1", &receipt.checkpoint_id, None, |_| Ok(target.clone()))
+        .rewind(&dir, &receipt.checkpoint_id, None, |_| Ok(target.clone()))
         .expect("rewind");
     assert_eq!(restored.restored, vec!["a.ts".to_string()]);
     assert_eq!(fs::read_to_string(&file).unwrap(), "export const a = 1;\n");
@@ -59,7 +60,7 @@ fn refuses_when_the_base_changed_and_does_not_overwrite() {
     fs::write(&file, "edited by hand\n").unwrap();
 
     let error = mutation
-        .apply_patch("root-1", &file, "a.ts", "original\n", "from agent\n", None, None)
+        .apply_patch(&dir, &file, "a.ts", true, "original\n", "from agent\n", None, None)
         .expect_err("should conflict");
     assert_eq!(error.code(), "PATCH_BASE_CHANGED");
     // **没覆盖**：盘上留的是人手改的那份。
@@ -75,7 +76,7 @@ fn creates_a_new_file_when_the_base_is_empty() {
 
     let mutation = Mutation::new();
     mutation
-        .apply_patch("root-1", &file, "nested/new.ts", "", "export const n = 1;\n", None, None)
+        .apply_patch(&dir, &file, "nested/new.ts", false, "", "export const n = 1;\n", None, None)
         .expect("create");
     assert_eq!(fs::read_to_string(&file).unwrap(), "export const n = 1;\n");
 
@@ -151,6 +152,159 @@ fn times_out_without_pretending_to_succeed_or_fail() {
     assert!(receipt.timed_out);
     // 超时**不是退出码 0，也不是某个失败码**——它没有退出码。
     assert_eq!(receipt.exit_code, None);
+    assert!(!receipt.cancelled);
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn drains_stdout_and_stderr_together_and_flags_truncation() {
+    let dir = temp_dir("dual");
+    let mutation = Mutation::new();
+    let script = "process.stdout.write('O'.repeat(512 * 1024)); process.stderr.write('E'.repeat(128 * 1024));";
+    let started = std::time::Instant::now();
+    let receipt = mutation
+        .run_command(
+            "node",
+            &["-e".into(), script.into()],
+            &dir,
+            &["PATH".into()],
+            5_000,
+            None,
+        )
+        .expect("run");
+    // 双管道同时排空：不能被满管道堵住再等到超时。
+    assert!(!receipt.timed_out, "dual-stream drain timed out");
+    assert!(!receipt.cancelled);
+    assert_eq!(receipt.exit_code, Some(0));
+    assert!(receipt.truncated);
+    assert_eq!(receipt.stdout.len(), 64 * 1024);
+    assert_eq!(receipt.stderr.len(), 64 * 1024);
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn cancel_kills_the_process_tree_and_does_not_claim_success() {
+    let dir = temp_dir("cancel");
+    let after = dir.join("after-cancel.txt");
+    let started = dir.join("started.txt");
+    let mutation = std::sync::Arc::new(Mutation::new());
+    let worker = std::sync::Arc::clone(&mutation);
+    let handle = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        worker.cancel_command("c1").expect("cancel")
+    });
+    let script = format!(
+        "const fs = require('fs'); fs.writeFileSync({:?}, '1'); setTimeout(() => fs.writeFileSync({:?}, '1'), 4000);",
+        started, after
+    );
+    let receipt = mutation
+        .run_command(
+            "node",
+            &["-e".into(), script],
+            &dir,
+            &["PATH".into()],
+            20_000,
+            Some("c1"),
+        )
+        .expect("run");
+    let did = handle.join().expect("join");
+    assert!(did);
+    assert!(receipt.cancelled);
+    assert!(!receipt.timed_out);
+    assert_eq!(receipt.exit_code, None);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!after.exists(), "grandchild/late write must not land after cancel");
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn timeout_covers_descendants_after_the_parent_exits() {
+    let dir = temp_dir("orphan");
+    let late = dir.join("late.txt");
+    let mutation = Mutation::new();
+    let inner = "setTimeout(()=>require('fs').writeFileSync('late.txt','1'),800); setTimeout(()=>process.exit(0),1200);";
+    let script = format!(
+        "const {{spawn}}=require('child_process'); const child=spawn(process.execPath,['-e',{}],{{stdio:'inherit'}}); child.unref();",
+        serde_json::to_string(inner).unwrap()
+    );
+    let started = std::time::Instant::now();
+    let receipt = mutation
+        .run_command(
+            "node",
+            &["-e".into(), script],
+            &dir,
+            &["PATH".into()],
+            150,
+            None,
+        )
+        .expect("run");
+    assert!(receipt.timed_out);
+    assert!(!receipt.cancelled);
+    assert_eq!(receipt.exit_code, None);
+    assert!(started.elapsed() < std::time::Duration::from_millis(800));
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    assert!(!late.exists(), "descendant write must not land after timeout");
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn caps_output_in_bytes_and_keeps_valid_utf8() {
+    let dir = temp_dir("utf8");
+    let mutation = Mutation::new();
+    let script = "process.stdout.write('汉'.repeat(40000)); process.stderr.write('界'.repeat(40000));";
+    let receipt = mutation
+        .run_command(
+            "node",
+            &["-e".into(), script.into()],
+            &dir,
+            &["PATH".into()],
+            5_000,
+            None,
+        )
+        .expect("run");
+    assert!(!receipt.timed_out);
+    assert!(receipt.truncated);
+    assert!(receipt.stdout.is_char_boundary(receipt.stdout.len()));
+    assert!(receipt.stderr.is_char_boundary(receipt.stderr.len()));
+    assert!(receipt.stdout.len() <= 64 * 1024);
+    assert!(receipt.stderr.len() <= 64 * 1024);
+    assert!(!receipt.stdout.contains('\u{FFFD}'));
+    assert!(!receipt.stderr.contains('\u{FFFD}'));
+    assert!(receipt.stdout.chars().all(|one| one == '汉'));
+    assert!(receipt.stderr.chars().all(|one| one == '界'));
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn caps_decoded_replacement_text_not_just_raw_bytes() {
+    let dir = temp_dir("invalid-utf8");
+    let mutation = Mutation::new();
+    let script =
+        "process.stdout.write(Buffer.alloc(30000, 255)); process.stderr.write(Buffer.alloc(30000, 254));";
+    let receipt = mutation
+        .run_command(
+            "node",
+            &["-e".into(), script.into()],
+            &dir,
+            &["PATH".into()],
+            5_000,
+            None,
+        )
+        .expect("run");
+    assert!(!receipt.timed_out);
+    assert!(receipt.truncated);
+    assert!(receipt.stdout.len() <= 64 * 1024);
+    assert!(receipt.stderr.len() <= 64 * 1024);
+    assert!(receipt.stdout.contains('\u{FFFD}'));
+    assert!(receipt.stderr.contains('\u{FFFD}'));
+    assert!(receipt.stdout.is_char_boundary(receipt.stdout.len()));
+    assert!(receipt.stderr.is_char_boundary(receipt.stderr.len()));
 
     fs::remove_dir_all(&dir).ok();
 }
@@ -185,7 +339,7 @@ fn read_and_write_both_report_the_revision() {
 
     let mutation = Mutation::new();
     let receipt = mutation
-        .apply_patch(&grant.root_ref.id, &file, "a.txt", "hello\n", "goodbye\n", None, None)
+        .apply_patch(&dir, &file, "a.txt", true, "hello\n", "goodbye\n", None, None)
         .expect("apply");
     // **不是写之前那一版。**
     assert_ne!(receipt.digest, HELLO);
@@ -194,6 +348,53 @@ fn read_and_write_both_report_the_revision() {
         .expect("read again");
     // 两头同一个算法，所以对得上。
     assert_eq!(after.digest, receipt.digest);
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn empty_file_patch_is_not_a_missing_target() {
+    let dir = temp_dir("empty-patch");
+    let file = dir.join("empty.txt");
+    fs::write(&file, "").unwrap();
+
+    let mutation = Mutation::new();
+    mutation
+        .apply_patch(&dir, &file, "empty.txt", true, "", "filled\n", None, None)
+        .expect("empty exists");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "filled\n");
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn missing_patch_target_appearing_empty_conflicts() {
+    let dir = temp_dir("appeared-patch");
+    let file = dir.join("new.txt");
+    fs::write(&file, "").unwrap();
+
+    let mutation = Mutation::new();
+    let error = mutation
+        .apply_patch(&dir, &file, "new.txt", false, "", "filled\n", None, None)
+        .expect_err("appeared empty");
+    assert_eq!(error.code(), "PATCH_BASE_CHANGED");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "");
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn unreadable_patch_target_is_not_a_missing_baseline() {
+    let dir = temp_dir("unread-patch");
+    let file = dir.join("dir-not-file");
+    fs::create_dir(&file).unwrap();
+
+    let mutation = Mutation::new();
+    let error = mutation
+        .apply_patch(&dir, &file, "dir-not-file", false, "", "x\n", None, None)
+        .expect_err("unreadable");
+    assert_eq!(error.code(), "WORKSPACE_READ_FAILED");
+    assert!(file.is_dir());
 
     fs::remove_dir_all(&dir).ok();
 }

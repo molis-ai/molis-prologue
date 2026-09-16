@@ -218,7 +218,7 @@ describe("真实吸入之后的血缘与派出", () => {
     expect(runtime.resources.lineageOf(published.ref).rootedInOriginal).toBe(true);
 
     // 原件被撤（密钥作废 / 过期 / 删除都走这条）。
-    runtime.resources.revoke(original.ref);
+    await runtime.resources.revoke(original.ref);
     expect(runtime.resources.lineageOf(published.ref).brokenAt?.id).toBe(original.ref.id);
 
     const session = await runtime.sessions.create();

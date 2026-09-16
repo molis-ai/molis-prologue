@@ -3,6 +3,13 @@ export { MAX_READ_LINES, sliceLines } from "./workspace/api/index.js";
 export type { LineWindow, WorkspaceRead } from "./workspace/api/index.js";
 export { createSystemToolRunner } from "./composition/api/index.js";
 export { intoWaves } from "./tool/api/index.js";
+export {
+  findDeferredTools,
+  splitDeferredTools,
+  type DeferrableToolSpec,
+  type DeferredSplit,
+  type DeferredToolNote,
+} from "./tool/api/index.js";
 export type { AgentLoop, AgentLoopInput } from "./agent/api/index.js";
 export type { SessionControlSurface } from "./composition/api/index.js";
 export type {
@@ -22,6 +29,73 @@ export type {
 } from "./agent/api/index.js";
 export { DEFAULT_GUARDRAIL_TIMEOUT_MS, runGuardrails } from "./agent/api/index.js";
 export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
+export type { PackRoster } from "./composition/api/index.js";
+export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./composition/api/index.js";
+export type {
+  WebSearchDefaults,
+  WebSearchInput,
+  WebSearchReceipt,
+  WebSearchSurface,
+} from "./composition/api/index.js";
+export {
+  BUILT_IN_WEB_SEARCH_ADAPTERS,
+  createWebSearchAdapterRegistry,
+  TAVILY,
+  type SelectWebSearchAdapter,
+  type WebSearchAdapter,
+  type WebSearchBody,
+  type WebSearchHit,
+  type WebSearchOutcome,
+  type WebSearchRequest,
+  type WebSearchSpend,
+} from "./source/api/index.js";
+export type {
+  SpeakInput,
+  SpeechDefaults,
+  SpeechReceipt,
+  SpeechSurface,
+  TranscribeInput,
+  TranscriptDefaults,
+  TranscriptReceipt,
+} from "./composition/api/index.js";
+export {
+  assertSpeechRequest,
+  BUILT_IN_SPEECH_ADAPTERS,
+  BUILT_IN_TRANSCRIPT_ADAPTERS,
+  createSpeechAdapterRegistry,
+  createTranscriptAdapterRegistry,
+  OPENAI_SPEECH,
+  OPENAI_TRANSCRIPTIONS,
+  type AudioPayload,
+  type SelectSpeechAdapter,
+  type SelectTranscriptAdapter,
+  type SpeechAdapter,
+  type SpeechBody,
+  type SpeechFormat,
+  type SpeechOutcome,
+  type SpeechRequest,
+  type SpeechSpend,
+  type TranscriptAdapter,
+  type TranscriptOutcome,
+  type TranscriptRequest,
+  type TranscriptSegment,
+} from "./model/api/index.js";
+export {
+  BUILT_IN_IMAGE_ADAPTERS,
+  createImageAdapterRegistry,
+  OPENAI_IMAGES,
+  type ImageAdapter,
+  type ImageBody,
+  type ImageOutcome,
+  type ImagePayload,
+  type ImageRequest,
+  type ImageSpend,
+} from "./model/api/index.js";
+export type {
+  SubagentRunOptions,
+  SubagentStartedObserver,
+  SubagentWorkspaceGrant,
+} from "./composition/api/index.js";
 export type { RandomSource } from "./kernel/api/index.js";
 export { QUESTIONNAIRE_LIMITS } from "./effect-policy/api/index.js";
 export {
@@ -62,27 +136,37 @@ export type {
   RuntimePreset,
 } from "./runtime/api/index.js";
 export type {
+  CommandReceipt,
   CredentialSnapshot,
   CredentialWriteInput,
   HostCapability,
   HostCapabilityManifest,
   HostCapabilityState,
   HostCapabilityTable,
+  ModelNetworkMethod,
+  ModelNetworkResponseInfo,
   NetworkAllowance,
   NetworkChannel,
   PrologueHost,
   WorkspaceGrant,
 } from "./host/api/index.js";
+export { isTerminalEventType, isTerminalRunState } from "./session/api/index.js";
 export type {
   Injection,
   InjectionReceipt,
   PurgePreview,
   Run,
+  RunDriver,
   RunState,
+  TerminalRunState,
   Session,
+  SessionConversation,
   SessionPage,
   SessionState,
   SessionSummary,
+  ConversationTurn,
+  ConversationUserMessage,
+  ConversationFact,
 } from "./session/api/index.js";
 export type {
   ModelCapabilities,
@@ -98,10 +182,14 @@ export type {
   ModelResolution,
   ModelKnob,
   ModelParams,
+  NativeContentBlock,
   ProtocolAdapter,
+  ResourceBinding,
   SelectAdapter,
   StartRunInput,
   ToolCall,
+  ToolSpec,
+  WireMessage,
   WireRequest,
 } from "./model/api/index.js";
 // 协议是插件缝：消费者可以自带 adapter 装进名单，也可以只核旋钮支不支持。
@@ -129,6 +217,7 @@ export type {
 export type { AuditEntry, AuditKind, AuditSink } from "./observability/api/index.js";
 export type {
   AppIdentity,
+  ClockReading,
   ExactRef,
   OwnerScope,
   PrologueError,
@@ -143,7 +232,7 @@ export type {
  * 但带一个我们不认的码时，那不是我们的错误。App 手写的那种
  * `(e as PrologueError).code` 判不出这一层。
  */
-export { isPrologueError } from "./kernel/api/index.js";
+export { createPrologueError, isPrologueError } from "./kernel/api/index.js";
 export {
   beginIntake,
   createLineageGraph,
@@ -203,6 +292,7 @@ export type {
   EffectKind,
   EffectProposal,
   EffectReceipt,
+  EffectRecoveryReport,
   EffectState,
   Pending,
   PendingAnswer,
@@ -211,6 +301,7 @@ export type {
   PendingState,
   QuestionnaireAnswer,
   QuestionnairePick,
+  PendingSettlement,
   PolicyDecision,
   PolicyOutcome,
   PolicyRule,
@@ -233,8 +324,10 @@ export {
   SYSTEM_TOOL_NAMES,
 } from "./tool/api/index.js";
 export type {
+  InputQuestion,
   SystemToolAvailability,
   SystemToolName,
+  ToolAbort,
   ToolCallRequest,
   ToolCatalog,
   ToolInvoker,
@@ -246,10 +339,15 @@ export { isReadOnlyMetadata, READ_ONLY_METADATA } from "./workspace/api/index.js
 export type {
   AuthorizedRoot,
   CommandPlan,
+  CommandReview,
   PatchPlan,
+  PatchReview,
+  RewindReview,
   Workspace,
+  WorkspaceCommandReceipt,
   WorkspaceMutator,
   WorkspaceReader,
+  WorkspaceRewindReceipt,
 } from "./workspace/api/index.js";
 export {
   contextItem,
@@ -261,6 +359,11 @@ export {
   createProviderCounter,
   HARD_SENSITIVE,
   packContext,
+  conversationToMessages,
+  historyFromTurns,
+  historyToOpening,
+  wrapHistoricalData,
+  NO_RECORDED_TOOL_RESULT,
   resolveNestedRules,
   selectInstructions,
   instructionLayers,
@@ -271,6 +374,8 @@ export type {
   BudgetLedger,
   ContextItem,
   ContextPack,
+  ConversationHistoryMessage,
+  ConversationHistorySource,
   ContextSource,
   InboundScreening,
   ScreeningReason,
@@ -454,10 +559,13 @@ export {
 } from "./orchestration/api/index.js";
 export type {
   EffectivePermissions,
+  SubagentConcurrentSlot,
   SubagentLimits,
   SubagentReport,
   SubagentRequest,
+  SubagentWorkspaceBinding,
   SubagentState,
+  SubagentTerminalState,
   SubagentTracker,
 } from "./orchestration/api/index.js";
 export {
@@ -517,6 +625,7 @@ export type {
   ValidatedManifest,
 } from "./plugin/api/index.js";
 export {
+  assertScope,
   createUiControl,
   DEFAULT_UI_LIMITS,
   redactSurfaceError,
@@ -728,7 +837,21 @@ export {
 export {
   isContextOverflow,
   shouldCompact,
+  asContextCompactionResult,
+  isContextCompactionExcerptResult,
+  renderContextCompactionResult,
+  validateContextCompactionExcerpts,
+  wrapGeneratedSummary,
+  wrapRetainedExcerpt,
+  utf8ByteLength,
+  DEFAULT_CONTEXT_WINDOW_TOKENS,
+  MAX_COMPACTION_SUMMARY_BYTES,
   type ContextCompactor,
+  type ContextCompactionExcerpt,
+  type ContextCompactionRecord,
+  type ContextCompactionResult,
+  type ContextCompactionSource,
+  type ValidatedCompactionExcerpt,
 } from "./context/api/index.js";
 export { readReportedUsage } from "./model/api/index.js";
 export { MAX_USAGE_ENTRIES, type UsageEntry } from "./model/api/index.js";
@@ -760,6 +883,7 @@ export {
 export type {
   SubagentControls,
   SubagentHandle,
+  SubagentParentIdentity,
   SubagentRegistry,
   WaitMode,
   WaitOutcome,
@@ -792,6 +916,7 @@ export {
   type SkillFetcher,
   type SkillSource,
 } from "./skill/api/index.js";
+export { createGitSkillFetcher, type SkillFetchPort } from "./skill/api/index.js";
 export {
   callOverStdio,
   openMcpStdio,
@@ -799,7 +924,14 @@ export {
   DEFAULT_MCP_ENV_ALLOWLIST,
   DEFAULT_MCP_REQUEST_TIMEOUT_MS,
 } from "./mcp/api/index.js";
-export type { McpProcessPort, McpStdioSession, StdioServerSpec } from "./mcp/api/index.js";
+export type {
+  McpAbort,
+  McpLiveSession,
+  McpProcessPort,
+  McpRequestControl,
+  McpStdioSession,
+  StdioServerSpec,
+} from "./mcp/api/index.js";
 export { httpHandshake, openMcpHttp, DEFAULT_MCP_HTTP_TIMEOUT_MS } from "./mcp/api/index.js";
 export type { HttpServerSpec, McpHttpPort, McpHttpSession } from "./mcp/api/index.js";
 export { OBSERVE_ONLY_EVENTS } from "./hooks/api/index.js";

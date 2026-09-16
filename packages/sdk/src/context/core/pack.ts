@@ -1,6 +1,10 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { createBudgetLedger, type CountBasis, type TokenCounter } from "./budget.js";
-import { trustFor, type ContextItem } from "./provenance.js";
+import {
+  assertConversationHistory,
+  type ConversationHistoryMessage,
+} from "./conversation.js";
+import { contextItemMessageText, trustFor, type ContextItem } from "./provenance.js";
 
 /**
  * 一包冻住的上下文：这一轮模型到底看见哪几条、按什么顺序。
@@ -11,6 +15,14 @@ import { trustFor, type ContextItem } from "./provenance.js";
 export interface ContextPack {
   readonly items: readonly ContextItem[];
   readonly tokens: number;
+  /**
+   * 这一包是按多大的窗口装的。
+   *
+   * 和 `tokens` 一起才回答得了「还剩多少」——光有用掉的那个数，调用方
+   * 得自己再去找一遍窗口配了多大，而那个数在另一处，两处一旦不一致
+   * 算出来的余量就是假的。
+   */
+  readonly windowTokens: number;
   readonly basis: CountBasis;
   /** 内容指纹。同样的条目同样的顺序给同样的指纹。 */
   readonly fingerprint: string;
@@ -32,6 +44,14 @@ export interface ContextPack {
    * 而那写在理由和原文摘录里。
    */
   readonly flagged: readonly ContextItem[];
+  /**
+   * 实际进模型的会话历史。**角色还在。** 工具事实以数据身份走这里，
+   * 不摊进 `items`，也不改成待执行的原生工具帧。
+   *
+   * 不把 assistant 摊进 `items`：那一条路会把上一轮回答标成 `source:user`。
+   * 空数组就是这一轮没带历史。
+   */
+  readonly conversation: readonly ConversationHistoryMessage[];
 }
 
 /**
@@ -60,18 +80,31 @@ function order(items: readonly ContextItem[]): readonly ContextItem[] {
 }
 
 /** 便宜且确定的指纹。不用密码学摘要——这里要的是「变了没变」。 */
-function fingerprintOf(items: readonly ContextItem[]): string {
+function fingerprintOf(
+  items: readonly ContextItem[],
+  conversation: readonly ConversationHistoryMessage[],
+): string {
   let hash = 0x811c9dc5;
+  const mix = (chunk: string): void => {
+    for (let i = 0; i < chunk.length; i += 1) {
+      hash ^= chunk.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    hash ^= 0x1f;
+    hash = Math.imul(hash, 0x01000193);
+  };
   for (const item of items) {
     // `origin` 也进指纹：同一段字从两个不同的页面来，是两包不同的上下文。
     for (const chunk of [item.source, item.trust, item.origin, String(item.required), item.text]) {
-      for (let i = 0; i < chunk.length; i += 1) {
-        hash ^= chunk.charCodeAt(i);
-        hash = Math.imul(hash, 0x01000193);
-      }
-      hash ^= 0x1f;
-      hash = Math.imul(hash, 0x01000193);
+      mix(chunk);
     }
+  }
+  for (const message of conversation) {
+    mix("conversation");
+    mix(message.role);
+    mix(message.source ?? "");
+    mix(message.origin);
+    mix(message.text);
   }
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
@@ -86,6 +119,11 @@ export function packContext(input: {
   readonly items: readonly ContextItem[];
   readonly windowTokens: number;
   readonly counter: TokenCounter;
+  /**
+   * 已提交的有序会话事实，含历史工具数据。**全部必需**：放不下就整包
+   * 失败，出网为零。不给就是这一轮不带历史。
+   */
+  readonly conversation?: readonly ConversationHistoryMessage[];
 }): ContextPack {
   for (const item of input.items) {
     // 缺来源的条目进不了包。`contextItem` 已经挡过一次，这里是第二道
@@ -127,30 +165,53 @@ export function packContext(input: {
   const ledger = createBudgetLedger({ windowTokens: input.windowTokens, counter: input.counter });
   const kept: ContextItem[] = [];
   const omitted: ContextItem[] = [];
+  const budgetExceeded = (): never => {
+    throw createPrologueError(
+      "CONTEXT_BUDGET_EXCEEDED",
+      `Required context does not fit in a ${input.windowTokens}-token window ` +
+        `(${ledger.basis === "conservative-estimate" ? "conservative estimate" : "provider count"}).`,
+    );
+  };
+  const conversation = assertConversationHistory(input.conversation ?? []);
+  const isInstructionPrefix = (item: ContextItem): boolean =>
+    item.trust === "instruction" && item.source !== "user";
+  const prefix = sorted.filter(isInstructionPrefix);
+  const rest = sorted.filter((item) => !isInstructionPrefix(item));
 
-  for (const item of sorted) {
-    if (ledger.fits(item.text)) {
-      ledger.add(item.text);
+  const take = (item: ContextItem): void => {
+    const messageText = contextItemMessageText(item);
+    if (ledger.fits(messageText)) {
+      ledger.add(messageText);
       kept.push(item);
-      continue;
+      return;
     }
     if (item.required) {
-      // 必需的放不下：整包失败，出网次数为零。
-      throw createPrologueError(
-        "CONTEXT_BUDGET_EXCEEDED",
-        `Required context does not fit in a ${input.windowTokens}-token window ` +
-          `(${ledger.basis === "conservative-estimate" ? "conservative estimate" : "provider count"}).`,
-      );
+      budgetExceeded();
     }
     omitted.push(item);
+  };
+
+  for (const item of prefix) {
+    take(item);
+  }
+  for (const message of conversation) {
+    if (!ledger.fits(message.text)) {
+      budgetExceeded();
+    }
+    ledger.add(message.text);
+  }
+  for (const item of rest) {
+    take(item);
   }
 
   return Object.freeze({
     items: Object.freeze(kept),
     tokens: ledger.total,
+    windowTokens: input.windowTokens,
     basis: ledger.basis,
-    fingerprint: fingerprintOf(kept),
+    fingerprint: fingerprintOf(kept, conversation),
     omitted: Object.freeze(omitted),
     flagged: Object.freeze(kept.filter((item) => item.screening?.verdict === "hold")),
+    conversation: Object.freeze([...conversation]),
   });
 }

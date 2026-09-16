@@ -1,7 +1,8 @@
-import { fingerprintText, type ExactRef } from "../../kernel/core/index.js";
+import { fingerprintText, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
 import type { Posture, SandboxPosture } from "../../effect-policy/core/index.js";
+import type { ResourceBinding } from "../../model/core/index.js";
 import {
   assertModeAvailable,
   resolveModeLimits,
@@ -67,6 +68,12 @@ export interface AgentStartInput {
   readonly mount?: {
     readonly sources?: readonly string[];
     readonly artifacts?: readonly string[];
+    /**
+     * 本 Runtime 已发布的文本资源。**精确引用，不是路径。**
+     *
+     * 省略或空数组按未提供处理，旧开始形状和指纹不变。
+     */
+    readonly textResources?: readonly ResourceBinding[];
   };
   /**
    * 记忆注不注。**只能关不能开**：档案说不读，这一次说读，那是扩权。
@@ -133,17 +140,92 @@ export interface FrozenStart {
   readonly mount: {
     readonly sources: readonly string[];
     readonly artifacts: readonly string[];
+    /**
+     * 开始时冻住的文本资料引用。**只有非空才出现**——省略或空数组
+     * 不进这份对象，旧开始指纹保持原样。正文不在这里。
+     */
+    readonly textResources?: readonly ResourceBinding[];
   };
   /** 记忆注不注。已经和档案求过交。 */
   readonly memory: { readonly recall: boolean; readonly write: boolean };
   /** 有效护栏名单。`undefined` 表示全跑。 */
   readonly guardrailNames: readonly string[] | undefined;
+  /**
+   * 这一跑显式获授的子目录上限。不给就是未配置，沿用旧同根用法。
+   *
+   * **进同一份开始指纹**：相同开始键换目录集合、required 或冻结档位
+   * 不能悄悄复用原权限。不含 root 能力、路径或观察回调。
+   */
+  readonly subagentWorkspaces?: {
+    readonly requireWorkspace: boolean;
+    readonly workspaces: readonly {
+      readonly id: string;
+      readonly rootId: string;
+      readonly rootRevision: number;
+      readonly posture: SandboxPosture;
+    }[];
+  };
   /** 内容指纹。幂等键碰撞时用它判「同键不同内容」。 */
   readonly fingerprint: string;
 }
 
 function fingerprintOf(value: unknown): string {
   return fingerprintText(JSON.stringify(value));
+}
+
+/**
+ * 同步复制并校验文本资料绑定。**第一次 await 前必须已经冻住**，
+ * 调用方事后改传入数组或对象不能换掉这一轮认的引用和身份。
+ *
+ * 省略或空数组按未提供处理，保持旧开始形状。
+ */
+function freezeTextResourceBindings(
+  input: readonly ResourceBinding[] | undefined,
+): readonly ResourceBinding[] | undefined {
+  if (input === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(input)) {
+    throw createPrologueError(
+      "AGENT_START_INVALID",
+      "Mounted text resources must be a list of exact resource bindings.",
+    );
+  }
+  if (input.length === 0) {
+    return undefined;
+  }
+  const copied: ResourceBinding[] = [];
+  for (const item of input) {
+    if (typeof item !== "object" || item === null) {
+      throw createPrologueError(
+        "AGENT_START_INVALID",
+        "Each mounted text resource needs an exact resource ref and a role.",
+      );
+    }
+    const value = item as { readonly ref?: unknown; readonly as?: unknown };
+    if (value.as !== "original" && value.as !== "derived") {
+      throw createPrologueError(
+        "AGENT_START_INVALID",
+        'A mounted text resource role must be "original" or "derived".',
+      );
+    }
+    let ref: ExactRef<"resource">;
+    try {
+      ref = validateExactRef(value.ref, "resource");
+    } catch {
+      throw createPrologueError(
+        "AGENT_START_INVALID",
+        "Each mounted text resource needs an exact resource ref.",
+      );
+    }
+    copied.push(
+      Object.freeze({
+        ref: Object.freeze({ kind: ref.kind, id: ref.id, revision: ref.revision }),
+        as: value.as,
+      }),
+    );
+  }
+  return Object.freeze(copied);
 }
 
 /** 出网只能求交：开始输入想放开 Runtime 没给的通道，直接失败。 */
@@ -186,6 +268,11 @@ export function freezeStart(input: {
   /** `debug` 认哪几条诊断命令。装配根按 `config.agent.diagnosticCommands` 发下来。 */
   readonly diagnosticCommands?: readonly string[];
   /**
+   * 没点名模式时用哪一档。**这条会话装的那个包说了算**
+   * （`planning.planFirst` 为假时是 `build`）。不给就是 `plan`。
+   */
+  readonly defaultMode?: AgentMode;
+  /**
    * 没点名墙钟时用多久。装配根按 `config.agent.maxWallClockMs` 发下来。
    *
    * **有个默认值**：轮次和 token 都拦不住「一次调用挂住不动」，那种
@@ -210,6 +297,19 @@ export function freezeStart(input: {
     readonly sandbox?: SandboxPosture;
     readonly memory?: { readonly recall: boolean; readonly write: boolean };
   };
+  /**
+   * 父 Run 冻结的子目录权限集合。不给模型开裸根入口；只进开始事实
+   * 和幂等比较。档位是开跑当时的上限。
+   */
+  readonly subagentWorkspaces?: {
+    readonly requireWorkspace: boolean;
+    readonly workspaces: readonly {
+      readonly id: string;
+      readonly rootId: string;
+      readonly rootRevision: number;
+      readonly posture: SandboxPosture;
+    }[];
+  };
 }): FrozenStart {
   const { start } = input;
   if (typeof start.idempotencyKey !== "string" || start.idempotencyKey.length < 1) {
@@ -229,7 +329,20 @@ export function freezeStart(input: {
     );
   }
 
-  const mode: AgentMode = assertModeAvailable(start.mode ?? "plan", input.assembled);
+  /*
+   * 没点名就用默认那一档。
+   *
+   * `defaultMode` 是**这条会话装的那个包**说了算的那一项：包的
+   * `planning.planFirst` 为假时它是 `build`。不给就还是 `plan`——
+   * 「先想清楚再动手」是这台 Runtime 的默认，一个不说话的包改不动它。
+   *
+   * 点了名的照点的算：包配的是**默认**，不是天花板。收窄仍归模式、
+   * 姿态和档案那三层求交。
+   */
+  const mode: AgentMode = assertModeAvailable(
+    start.mode ?? input.defaultMode ?? "plan",
+    input.assembled,
+  );
   const limits = resolveModeLimits({
     mode,
     posture: input.posture,
@@ -303,9 +416,11 @@ export function freezeStart(input: {
     return want === false ? false : ceiling;
   };
 
+  const textResources = freezeTextResourceBindings(start.mount?.textResources);
   const mount = Object.freeze({
     sources: narrowNames(start.mount?.sources, available.sources ?? [], "sources") ?? [],
     artifacts: narrowNames(start.mount?.artifacts, available.artifacts ?? [], "artifacts") ?? [],
+    ...(textResources === undefined ? {} : { textResources }),
   });
 
   const frozen = {
@@ -337,6 +452,9 @@ export function freezeStart(input: {
     maxCost: start.budget?.maxCost,
     maxWallClockMs: start.budget?.maxWallClockMs ?? input.defaultWallClockMs,
     maxToolCalls: start.budget?.maxToolCalls,
+    ...(input.subagentWorkspaces === undefined
+      ? {}
+      : { subagentWorkspaces: input.subagentWorkspaces }),
   };
   return Object.freeze({ ...frozen, fingerprint: fingerprintOf(frozen) });
 }

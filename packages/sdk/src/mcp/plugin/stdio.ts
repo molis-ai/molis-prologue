@@ -11,18 +11,26 @@ import {
 } from "../core/index.js";
 import {
   callToolRequest,
+  cancelledBeforeSend,
+  cancelledNotification,
+  combineMcpSignals,
   createFrameReader,
   encodeFrame,
+  initializedNotification,
   initializeRequest,
   isError,
   listDeclared,
   listToolsRequest,
+  mcpControlAborted,
   readInitializeResult,
   readToolList,
   readToolResult,
+  unknownMcpResult,
+  whenMcpAborted,
   type McpCapabilities,
   type JsonRpcFrame,
   type JsonRpcRequest,
+  type McpRequestControl,
 } from "../core/index.js";
 
 /**
@@ -82,7 +90,10 @@ export const DEFAULT_MCP_ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "TZ"] as const
 /** 一条连上的 stdio 会话：能发请求，也能关掉。 */
 export interface McpStdioSession {
   /** 发一条请求。**id 由会话自己发**，调用方不必也不该管。 */
-  request(build: (id: number) => JsonRpcRequest): Promise<Readonly<Record<string, unknown>>>;
+  request(
+    build: (id: number) => JsonRpcRequest,
+    control?: McpRequestControl,
+  ): Promise<Readonly<Record<string, unknown>>>;
   close(): Promise<void>;
   readonly tools: readonly McpToolSpec[];
   readonly serverName: string;
@@ -113,6 +124,10 @@ export async function openMcpStdio(input: {
    * 那是等人账本的事。
    */
   readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
+  /** 连接 / 握手过程中取消。**initialize 本身不发 cancelled**，取消连接用关传输。 */
+  readonly signal?: AbortSignal;
+  /** 对端进程自己退了。装配根用来更新健康，不另做事件系统。 */
+  readonly onClosed?: () => void;
 }): Promise<McpStdioSession> {
   const timeoutMs = input.spec.requestTimeoutMs ?? DEFAULT_MCP_REQUEST_TIMEOUT_MS;
   const opened = await input.port.openInteractive({
@@ -166,6 +181,39 @@ export async function openMcpStdio(input: {
   let cursor = 0;
   let nextId = 1;
   let closed = false;
+  let ready = false;
+  let announcedClosed = false;
+  let closeJob: Promise<void> | undefined;
+  const waiters = new Set<() => void>();
+
+  const announceClosed = (): void => {
+    if (announcedClosed) {
+      return;
+    }
+    announcedClosed = true;
+    input.onClosed?.();
+  };
+
+  const wake = (): void => {
+    for (const one of waiters) {
+      one();
+    }
+  };
+
+  const close = async (): Promise<void> => {
+    if (closeJob !== undefined) {
+      return closeJob;
+    }
+    closed = true;
+    wake();
+    closeJob = input.port
+      .closeInteractive(opened.sessionId)
+      .catch(() => undefined)
+      .then(() => {
+        announceClosed();
+      });
+    return closeJob;
+  };
 
   const pump = async (): Promise<void> => {
     const slice = await input.port.readInteractive({ sessionId: opened.sessionId, cursor });
@@ -198,11 +246,42 @@ export async function openMcpStdio(input: {
        * 对调用方是两件事：前者该报错，后者该等。
        */
       closed = true;
+      wake();
+      announceClosed();
     }
   };
 
-  const request = async (
+  const waitTick = async (signal: AbortSignal): Promise<void> => {
+    if (signal.aborted || closed) {
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      let done = false;
+      const finish = (): void => {
+        if (done) {
+          return;
+        }
+        done = true;
+        waiters.delete(onWake);
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      const onWake = (): void => finish();
+      const onAbort = (): void => finish();
+      waiters.add(onWake);
+      signal.addEventListener("abort", onAbort, { once: true });
+      void input.sleep(10).then(finish);
+    });
+  };
+
+  const handshakeLost = (method: string): ReturnType<typeof createPrologueError> =>
+    method === "initialize" || !ready
+      ? cancelledBeforeSend(method)
+      : unknownMcpResult(method);
+
+  const request = (
     build: (id: number) => JsonRpcRequest,
+    control?: McpRequestControl,
   ): Promise<Readonly<Record<string, unknown>>> => {
     /*
      * **每一条自己发 id。**
@@ -212,60 +291,205 @@ export async function openMcpStdio(input: {
      */
     const built = build(nextId++);
     if (closed) {
-      throw createPrologueError("MCP_NOT_CONNECTED", "That MCP server is no longer running.");
+      return Promise.reject(
+        createPrologueError("MCP_NOT_CONNECTED", "That MCP server is no longer running."),
+      );
     }
-    await input.port.writeInteractive({
-      sessionId: opened.sessionId,
-      text: encodeFrame(built),
+    if (mcpControlAborted(control)) {
+      return Promise.reject(cancelledBeforeSend(built.method));
+    }
+
+    let sent = false;
+    let settled = false;
+    let sealed = false;
+    let cancelJob: Promise<void> | undefined;
+    let abortError: unknown | undefined;
+    let resolve!: (result: Readonly<Record<string, unknown>>) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<Readonly<Record<string, unknown>>>((res, rej) => {
+      resolve = res;
+      reject = rej;
     });
-    const deadline = (await input.now()) + timeoutMs;
-    for (;;) {
-      await pump();
-      const frame = arrived.get(built.id);
-      if (frame !== undefined) {
-        arrived.delete(built.id);
-        if (isError(frame)) {
-          /*
-           * 对方说这一次不行。**它的话当数据看**——原样当我们的错误
-           * 消息，等于让一个外部服务写我们的错误文本。
-           */
-          throw createPrologueError(
-            "MCP_CALL_FAILED",
-            `That MCP server refused ${built.method} (code ${frame.code}).`,
-          );
+    const localAbort = new AbortController();
+    const combined = combineMcpSignals(control?.signal, localAbort.signal) ?? localAbort.signal;
+
+    const settle = (
+      next:
+        | { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
+        | { readonly ok: false; readonly error: unknown },
+    ): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      sealed = true;
+      localAbort.abort();
+      wake();
+      if (next.ok) {
+        resolve(next.result);
+      } else {
+        reject(next.error);
+      }
+    };
+
+    const finish = (
+      next:
+        | { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
+        | { readonly ok: false; readonly error: unknown },
+    ): void => {
+      if (settled || sealed) {
+        return;
+      }
+      settle(next);
+    };
+
+    const abortThis = async (error?: unknown): Promise<void> => {
+      if (settled) {
+        return;
+      }
+      if (!sent || built.method === "initialize" || !ready) {
+        /*
+         * 没发出去，或取消的是握手 / initialize。
+         * **不发 cancelled 通知**，取消连接用关传输。
+         */
+        finish({ ok: false, error: error ?? cancelledBeforeSend(built.method) });
+        if (built.method === "initialize" || !ready) {
+          await close();
         }
-        return frame.result;
+        return;
       }
-      if (closed) {
-        throw createPrologueError(
-          "MCP_NOT_CONNECTED",
-          `That MCP server exited before answering ${built.method}.`,
-        );
+      /*
+       * 立刻封掉迟到成功；按 id 只写一次 cancelled；等这条写完才结算。
+       * 期限和控制面上的 abort 共用这一段未完收尾，不让调用方先拿到终态。
+       */
+      abortError ??= error ?? unknownMcpResult(built.method);
+      if (cancelJob === undefined) {
+        sealed = true;
+        localAbort.abort();
+        wake();
+        cancelJob = input.port
+          .writeInteractive({
+            sessionId: opened.sessionId,
+            text: cancelledNotification(built.id),
+          })
+          .catch(() => undefined);
       }
-      if ((await input.now()) > deadline) {
-        throw createPrologueError(
-          "MCP_CALL_FAILED",
-          `That MCP server did not answer ${built.method} within ${timeoutMs}ms.`,
-        );
+      await cancelJob;
+      settle({ ok: false, error: abortError ?? unknownMcpResult(built.method) });
+    };
+
+    const stopListening = whenMcpAborted(control, abortThis);
+    void (async () => {
+      try {
+        if (mcpControlAborted(control) || closed) {
+          await abortThis();
+          return;
+        }
+        await input.port.writeInteractive({
+          sessionId: opened.sessionId,
+          text: encodeFrame(built),
+        });
+        sent = true;
+        if (mcpControlAborted(control) || closed) {
+          await abortThis();
+          return;
+        }
+
+        const deadline = (await input.now()) + timeoutMs;
+        while (!settled) {
+          await pump();
+          if (settled) {
+            break;
+          }
+          const frame = arrived.get(built.id);
+          if (frame !== undefined) {
+            arrived.delete(built.id);
+            if (sealed) {
+              break;
+            }
+            if (isError(frame)) {
+              /*
+               * 对方说这一次不行。**它的话当数据看**——原样当我们的错误
+               * 消息，等于让一个外部服务写我们的错误文本。
+               */
+              finish({
+                ok: false,
+                error: createPrologueError(
+                  "MCP_CALL_FAILED",
+                  `That MCP server refused ${built.method} (code ${frame.code}).`,
+                ),
+              });
+              break;
+            }
+            finish({ ok: true, result: frame.result });
+            break;
+          }
+          if (sealed) {
+            break;
+          }
+          if (closed) {
+            finish({
+              ok: false,
+              error: sent
+                ? handshakeLost(built.method)
+                : createPrologueError(
+                    "MCP_NOT_CONNECTED",
+                    `That MCP server exited before answering ${built.method}.`,
+                  ),
+            });
+            break;
+          }
+          if ((await input.now()) > deadline) {
+            await abortThis(
+              sent && ready && built.method !== "initialize"
+                ? unknownMcpResult(
+                    built.method,
+                    `it did not finish within ${timeoutMs}ms`,
+                  )
+                : createPrologueError(
+                    "MCP_CALL_FAILED",
+                    `That MCP server did not answer ${built.method} within ${timeoutMs}ms.`,
+                  ),
+            );
+            break;
+          }
+          await waitTick(combined);
+        }
+      } catch (error) {
+        finish({ ok: false, error });
+      } finally {
+        stopListening();
       }
-      await input.sleep(10);
-    }
+    })();
+
+    return promise;
   };
 
+  const handshakeControl: McpRequestControl | undefined =
+    input.signal === undefined ? undefined : { signal: input.signal };
+
   try {
+    if (input.signal?.aborted === true) {
+      await close();
+      throw cancelledBeforeSend("initialize");
+    }
     const hello = readInitializeResult(
-      await request((id) => initializeRequest(id, input.clientName)),
+      await request((id) => initializeRequest(id, input.clientName), handshakeControl),
     );
-    const listed = readToolList(await request((id) => listToolsRequest(id)));
+    await input.port.writeInteractive({
+      sessionId: opened.sessionId,
+      text: initializedNotification(),
+    });
+    const listed = readToolList(
+      await request((id) => listToolsRequest(id), handshakeControl),
+    );
+    ready = true;
     return {
       tools: listed.tools,
       serverName: hello.serverName,
       capabilities: hello.capabilities,
       request,
-      close: async () => {
-        closed = true;
-        await input.port.closeInteractive(opened.sessionId);
-      },
+      close,
     };
   } catch (error) {
     /*
@@ -274,7 +498,7 @@ export async function openMcpStdio(input: {
      * 留一个连不上的在那儿，下一次重连会再起一个，而第一个还占着
      * stdin 等我们说话——重试几次就是一把没人管的进程。
      */
-    await input.port.closeInteractive(opened.sessionId).catch(() => undefined);
+    await close();
     throw error;
   }
 }
@@ -327,8 +551,11 @@ export async function callOverStdio(
   session: McpStdioSession,
   name: string,
   args: Readonly<Record<string, unknown>>,
+  control?: McpRequestControl,
 ): Promise<string> {
-  const held = readToolResult(await session.request((id) => callToolRequest(id, name, args)));
+  const held = readToolResult(
+    await session.request((id) => callToolRequest(id, name, args), control),
+  );
   if (held.isError) {
     // **跑成了但结果是失败**，和传输失败不是一回事。
     throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${held.text}`);

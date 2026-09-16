@@ -11,6 +11,8 @@ export {
   type SandboxPosture,
 } from "./posture.js";
 export {
+  alwaysDenies,
+  assertScope,
   dryRun,
   evaluate,
   DESTRUCTIVE_DATA_SOURCE_LABEL,
@@ -23,6 +25,8 @@ export {
   expandPermissionMode,
   narrowestMatch,
   pathSegments,
+  stricter,
+  tightening,
   type PermissionMode,
   type RuleScope,
   type PolicySubject,
@@ -30,6 +34,7 @@ export {
   type RuleMatcher,
   type RuleEffect,
   type RuleSource,
+  type SurfaceKind,
 } from "./rules.js";
 export {
   createPendingLedger,
@@ -48,8 +53,8 @@ export {
   type QuestionnairePick,
   type PendingOutcome,
   type PendingRequest,
+  type PendingSettlement,
   type PendingState,
-  type PendingStore,
   type TextAnswer,
 } from "./pending.js";
 export {
@@ -57,12 +62,16 @@ export {
   type Effect,
   type DispatchAuthority,
   type EffectChain,
+  type EffectGate,
+  type EffectOrigin,
   type EffectProposal,
   type EffectReceipt,
+  type EffectRecoveryReport,
   type EffectRun,
   type EffectState,
   type HostRecheck,
 } from "./chain.js";
+export { createStoredPolicy, type StoredPolicy } from "./stored-policy.js";
 export {
   freezePolicy,
   loadPolicySnapshot,

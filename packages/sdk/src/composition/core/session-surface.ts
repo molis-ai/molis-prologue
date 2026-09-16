@@ -10,10 +10,11 @@
  * 「会话」在两边指的事也不同——那边是「从这条会话分叉出一条新的」，
  * 这边是「这台机器上有哪些会话」。
  *
- * 场景包装在这一层，见 `create`。
+ * 场景包装在这一层，见 `create` / `open`：各条会话自己的执行器，
+ * Run 开跑时冻一份；`open(ref, { pack, executors })` 只换下一次 Run。
  */
 
-import { createPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import { mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import {
   applyRewind,
   planRewind,
@@ -42,9 +43,15 @@ import {
   type CapabilityReport,
   type ScopedStorage,
 } from "../../runtime/core/index.js";
-import type { InstalledPack, PackRegistry, ScenarioPack } from "../../scenario-pack/core/index.js";
+import type { CharacterRegistry } from "../../character/core/index.js";
+import type { PackRegistry, ScenarioPack } from "../../scenario-pack/core/index.js";
 import type { ToolRunner } from "../../tool/core/index.js";
 import type { Runtime } from "./runtime.js";
+import {
+  bindSessionPack,
+  type PackRoster,
+  type SessionPackBinding,
+} from "./session-pack-bindings.js";
 
 export interface SessionSurfaceDeps {
   /**
@@ -65,10 +72,18 @@ export interface SessionSurfaceDeps {
   readonly rewindMutator: (rootRef: ExactRef<"authorized-root">, sessionId: string) => RewindWorkspacePort;
   readonly readClock: () => Promise<ClockReading>;
   readonly packs: PackRegistry;
-  /** 包声明的执行器，按名字。见装配根里那一段。 */
-  readonly packExecutors: Map<string, ToolRunner>;
-  /** 哪条会话装了哪个包。 */
-  readonly sessionPacks: Map<string, { readonly installed: InstalledPack; readonly pack: ScenarioPack }>;
+  /** 舰队落成的那几份档案登在这张表上。**实体仍是 Character。** */
+  readonly characters: CharacterRegistry;
+  /** 技能名 → 精确引用。**认不出来就是认不出来**，包整个不启用。 */
+  readonly skillRefOf: (name: string) => ExactRef<"skill"> | undefined;
+  /**
+   * 目录启用要看的执行器**名字**并集。
+   *
+   * 回调不进这张表：各条会话自己握着自己的那一份，Run 开跑时再冻。
+   */
+  readonly providedExecutorNames: Set<string>;
+  /** 哪条会话装了哪个包、用哪一组执行器。 */
+  readonly sessionPacks: Map<string, SessionPackBinding>;
 }
 
 export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
@@ -229,56 +244,63 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
        * **包在建出会话之前就得站得住。**
        *
        * 装不上的话这里抛，而会话还没建——不留一条「装了个半截包」的
-       * 会话。`prepare` 校形状（含来源、权限、舰队和规划者对得上），
-       * `enable` 校 Host 能力并把工具写进目录；缺能力时它整体不启用、
-       * 副作用为零，那时 `why` 里说得出缺哪几样。
+       * 会话。执行器完整性按**这一条**会话核；缺 Host 能力时整包不启用。
+       * 兼容的同一包复用已有目录登记，不把别人的绑定拆掉。
        */
       const wanted = options.pack;
-      let ready: InstalledPack | undefined;
-      if (wanted !== undefined) {
-        // 执行器先入表：`enable` 要靠它判每个工具可不可调。
-        const added = Object.entries(options.executors ?? {});
-        for (const [name, runner] of added) {
-          deps.packExecutors.set(name, runner);
-        }
-        const forget = (): void => {
-          // 装不上就把刚填进去的名字撤掉，别让下一个包误判「已提供」。
-          for (const [name] of added) {
-            deps.packExecutors.delete(name);
-          }
-        };
-        try {
-          deps.packs.prepare(wanted);
-          ready = deps.packs.enable(wanted.id);
-        } catch (error) {
-          forget();
-          throw error;
-        }
-        if (ready.why !== undefined) {
-          forget();
-          /*
-           * 和槽不可用同一个码：**这台 Runtime 上装不起来**。
-           *
-           * 不是 `SCENARIO_PACK_INVALID`——包本身没问题，是这台机器
-           * 缺它要的东西。`why` 里说得出缺哪几样。
-           */
-          throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", ready.why);
-        }
-      }
+      const binding =
+        wanted === undefined
+          ? undefined
+          : bindSessionPack({
+              packs: deps.packs,
+              characters: deps.characters,
+              skillRefOf: deps.skillRefOf,
+              providedExecutorNames: deps.providedExecutorNames,
+              pack: wanted,
+              executors: options.executors,
+            });
       const session = await createSession(deps.sessionDeps(), options);
       deps.knownSessions.add(session.ref.id);
-      if (wanted !== undefined && ready !== undefined) {
-        deps.sessionPacks.set(session.ref.id, { installed: ready, pack: wanted });
+      if (binding !== undefined) {
+        deps.sessionPacks.set(session.ref.id, binding);
       }
       return session;
     },
 
-    async open(ref: ExactRef<"session">): Promise<Session | undefined> {
+    async open(
+      ref: ExactRef<"session">,
+      options?: {
+        readonly pack?: ScenarioPack;
+        readonly executors?: Readonly<Record<string, ToolRunner>>;
+      },
+    ): Promise<Session | undefined> {
       deps.assertReady();
       assertCapability(deps.report, "storage", "Opening a persisted session");
       const session = await openSession(deps.sessionDeps(), ref);
-      if (session !== undefined) {
-        deps.knownSessions.add(session.ref.id);
+      if (session === undefined) {
+        /*
+         * **没找到就不登记。**
+         *
+         * 先装包再找人的话，一次打错引用会在目录里留下一份没人认的
+         * 贡献——而这条会话根本不存在。
+         */
+        return undefined;
+      }
+      deps.knownSessions.add(session.ref.id);
+      if (options?.pack !== undefined) {
+        /*
+         * 先把依赖全部准备好，成功才替换这一条对**下一次 Run** 的绑定。
+         * 失败走 `bindSessionPack` 的回滚，原绑定和其他会话一个字不改。
+         */
+        const binding = bindSessionPack({
+          packs: deps.packs,
+          characters: deps.characters,
+          skillRefOf: deps.skillRefOf,
+          providedExecutorNames: deps.providedExecutorNames,
+          pack: options.pack,
+          executors: options.executors,
+        });
+        deps.sessionPacks.set(session.ref.id, binding);
       }
       return session;
     },
@@ -287,6 +309,21 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
      * 从一个包新建 Session。**不迁移密钥和授权根**——
      * 那两样是这台机器上的事实，不跟着包走。
      */
+    rosterOf(ref): PackRoster | undefined {
+      deps.assertReady();
+      const held = deps.sessionPacks.get(ref.id);
+      if (held === undefined) {
+        return undefined;
+      }
+      // **回副本。** 拿到之后改它碰不到这条会话对下一次 Run 的绑定。
+      return {
+        byRole: new Map(held.roster.byRole),
+        plannedBy: held.roster.plannedBy,
+        planFirst: held.roster.planFirst,
+        missingSkills: new Map(held.roster.missingSkills),
+      };
+    },
+
     import(value: unknown): Promise<Session> {
       return importSession(deps.sessionDeps(), value);
     },

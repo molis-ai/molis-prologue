@@ -24,6 +24,7 @@ export type {
   CheckpointSummary,
   PatchReceipt,
   PathChangeReceipt,
+  RewindFileContents,
   RewindPreview,
   CredentialDestruction,
   HostSandboxPosture,
@@ -42,7 +43,9 @@ export type {
   ModelNetworkHandle,
   ModelNetworkInspect,
   ModelNetworkInspectStatus,
+  ModelNetworkMethod,
   ModelNetworkPrepareInput,
+  ModelNetworkResponseInfo,
   PrologueHost,
   WorkspaceEntry,
   WorkspaceGrant,
@@ -54,6 +57,7 @@ export {
   HOST_PROTOCOL_MAJOR,
   HOST_PROTOCOL_MINOR,
   isCapabilityPresent,
+  patchBaseUnchanged,
 } from "./contract.js";
 export { isSkippedDir, normalizeRelativePath, PROTECTED_SEGMENTS } from "./workspace-path.js";
 export {
@@ -77,3 +81,7 @@ export type {
   StorageListPage,
   StorageRecord,
 } from "./storage-contract.js";
+export {
+  MAX_RESPONSE_CONTENT_TYPE_CHARS,
+  MAX_RESPONSE_SESSION_ID_CHARS,
+} from "./contract.js";

@@ -40,6 +40,8 @@
 | `onRunSettled` | 终态通知落到哪 | 不通知（档位再高也没人接） |
 | `onQueuedWork` | 后台队列到点跑什么 | 到点是一次**明确失败**，不是静默不跑 |
 | `vectorRecall` | 向量召回后端 | 退关键词，**回执如实说没向量化** |
+| `surfaces` | 浏览器/桌面控制的截图策略、脱敏器和上限 | 用默认：截图**脱敏**，而脱敏器没装就是截图**明确不可用** |
+| `imageAdapters` | 出图的协议实现（同名的覆盖内置那份） | 只有内置那条 OpenAI 兼容线；点名别的协议**明确不可用**，不悄悄换一条线 |
 
 ### 三、模块窄口：那一册自己收
 
@@ -48,7 +50,7 @@
 | 口 | 落点 | 交的是 | 不给会怎样 |
 | --- | --- | --- | --- |
 | `DataSourceDriver` | `packages/sdk/src/data-source/core/registry.ts` | 一套数据库驱动（`read` / `explain` / `mutate` 都可选） | 登记不上；缺哪一样就那一样明确失败 |
-| `UiSurface` | `packages/sdk/src/ui-control/core/control.ts` | 一台能被观察和操作的浏览器或桌面 | 没挂就没有目标可观察 |
+| `UiSurface` | `packages/sdk/src/ui-control/core/control.ts` | 一台能被观察和操作的浏览器或桌面（挂在 `runtime.surfaces.attach`；要报 `identity` 和 `scope` **两样**——前者精确不外流，后者粗粒度进回执） | 一台都没挂就没有目标可观察；`surface-list` 照实回空，不是一次失败 |
 | `redactScreenshot` | `packages/sdk/src/ui-control/core/control.ts` | 截图脱敏器 | 截图**明确不可用**（默认脱敏），不是悄悄给原图 |
 | `Reviewer` | `packages/sdk/src/orchestration/core/refine.ts` | 隔离评审者 | 这一档就是没打开，`open` 当场失败 |
 | `Harness` | `packages/sdk/src/orchestration/core/harness.ts` | 另一种本机执行循环 | 用内置那份；选一台不在的**失败，不悄悄回落** |
@@ -59,6 +61,7 @@
 | `DomainRegistrar` | `packages/sdk/src/plugin/core/install.ts` | 各域真正的登记表 | 那一域收不到贡献 |
 | `PackTool.executor` | `packages/sdk/src/scenario-pack/core/pack.ts` | 场景包贡献的工具的执行器 | 那一样**留在目录里但报不可用** |
 | `ModelAdapter` | `packages/sdk/src/model/core/adapter.ts` | 一份协议 adapter（也是 `model-protocol` 那一槽收的东西） | 那个协议不可用 |
+| `ImageAdapter` | `packages/sdk/src/model/core/image.ts` | 一份**出图**协议（和上面那份平级，两张表各自独立：消息形状、解析、计费单位都不同） | 那个协议不可用；SDK 自带的那条 OpenAI 兼容线仍在 |
 | `FunctionContract` | `packages/sdk/src/function/core/contract.ts` | 函数形状怎么算合法 | 那个函数登记不上 |
 | `AppData` 升级步 | `packages/sdk/src/app-data/core/collection.ts` | 一步形状升级 | 升不上去，落后形状的行不当新行改 |
 | `ToolRunner` | `packages/sdk/src/composition/core/system-tools.ts` | 工具怎么执行（也是 `tool-executor` 那一槽收的东西） | 用内置那套 |

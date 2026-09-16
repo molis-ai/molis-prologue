@@ -12,6 +12,14 @@
 
 不自己碰磁盘、进程或网络（Host 执行），不拥有 Diff 内容或命令语义（工作区拥有）。模型出网不在这条链上。
 
+持久准备、关联审批与恢复的接口合同见 [Effect/Pending 恢复合同](../../../../docs/slices/effect-pending-recovery.md)。Pending 和 Effect 各自拥有状态，联合变化由模块内窄口一次提交；存储只承载类型化快照，composition 只装配。
+
+原问题等待、持久答案、独立Run输入事件与取消/重启的现役消费合同见 [AskUser](../../../../docs/slices/ask-user.md)。该合同不把UI或第二套等待状态搬入模块。
+
+`PendingLedger.read(ref)` 只读原作用域内的精确问题记录（包含已结束问题），不安装现役等待、不授予回答资格或重放执行；活问题恢复与期限仍由原 `restore` / `sweep` 负责。
+
+原 Effect 的 `whenSettled(ref, now, signal?)` 消费 Run 取消信号，在未派出时由本模块持久取消并唤醒等待；结论、期限和监听仍归原等待主人。关闭及批准/停止交错见 [待审关闭合同](../../../../docs/slices/effect-wait-shutdown.md)。
+
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** **不设槽。** 副作用单链是笼子本身，换掉就没有门了。

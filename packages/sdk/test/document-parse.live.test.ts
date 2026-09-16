@@ -27,7 +27,7 @@ afterEach(() => {
 
 async function ready(
   parsers?: readonly DocumentParser[],
-  parse?: { readonly maxChars: number },
+  parse?: Partial<{ readonly maxChars: number; readonly maxBytes: number }>,
 ): Promise<{
   runtime: Runtime;
   rootRef: Awaited<ReturnType<Runtime["workspace"]["authorize"]>>["ref"];
@@ -153,5 +153,154 @@ describe("文档解析", () => {
   it("说不出页数就是 `undefined`，**不猜一个**", async () => {
     const { runtime, rootRef } = await ready([pdfParser("no page count")]);
     expect((await runtime.parseDocument({ rootRef, path: "report.pdf" })).pages).toBeUndefined();
+  });
+});
+
+/** 一张真的 PNG（1×1）。认类型是按字节来的，所以这里不能拿假的糊弄。 */
+const PNG = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+  0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+  0x42, 0x60, 0x82,
+]);
+
+/**
+ * 一个假的 OCR 解析器。真的那种要一个模型或者一个不小的本地库——
+ * 而**这一层要验的是那条缝接没接上**，不是识别得准不准。
+ */
+const ocr = (text: string): DocumentParser => ({
+  mediaTypes: ["image/png", "image/jpeg"],
+  async parse() {
+    return { text };
+  },
+});
+
+/** 往库里放一份，拿到引用。**不说它是什么类型**——类型该由字节说了算。 */
+function publish(runtime: Runtime, bytes: Uint8Array, label: string) {
+  const staged = runtime.resources.stage({
+    mediaKind: "binary",
+    byteLength: bytes.byteLength,
+    label,
+  });
+  staged.write(bytes);
+  return staged.publish().ref;
+}
+
+describe("资源解析（OCR 走的就是这条）", () => {
+  it("**一张从来没落过盘的图也读得出文字**", async () => {
+    /*
+     * 这一条是这条路存在的全部理由：刚生成的图、一张界面截图、一份
+     * 抓回来的附件，都没有授权根里的路径可以给 `parseDocument`。
+     */
+    const { runtime } = await ready([ocr("INVOICE 2026-09")]);
+    const ref = publish(runtime, PNG, "screenshot");
+    const held = await runtime.parseResource({ ref });
+    expect(held.text).toContain("INVOICE 2026-09");
+    expect(held.truncated).toBe(false);
+    await runtime.shutdown();
+  });
+
+  it("认类型**按字节，不按登记的时候说的**", async () => {
+    // 上面那份是按 `binary` 登记进来的，没有一个字说它是 PNG；
+    // 只认 `image/png` 的解析器仍然选得中，说明认的是那八个字节。
+    const { runtime } = await ready([ocr("read from the bytes")]);
+    expect((await runtime.parseResource({ ref: publish(runtime, PNG, "shot") })).text).toBe(
+      "read from the bytes",
+    );
+    await runtime.shutdown();
+  });
+
+  it("抽出来的文字**接得回原件**", async () => {
+    const { runtime } = await ready([ocr("some words")]);
+    const ref = publish(runtime, PNG, "shot");
+    const held = await runtime.parseResource({ ref });
+    const walk = runtime.resources.lineageOf(held.ref);
+    expect(walk.rootedInOriginal).toBe(true);
+    expect(walk.brokenAt).toBeUndefined();
+    // 链上不止它自己——只有它自己就说明这条边根本没挂上。
+    expect(walk.chain.length).toBeGreaterThan(1);
+    // 而且标的是 `output` 不是 `preview`：抽出来的文字是一份新东西，
+    // 不是原件的缩略版。审计的时候这两句话不是一句话。
+    expect(walk.chain[0]?.kind).toBe("output");
+    await runtime.shutdown();
+  });
+
+  it("**认不出这堆字节是什么就不猜**", async () => {
+    const { runtime } = await ready([ocr("never used")]);
+    const ref = publish(runtime, Uint8Array.from([0x7a, 0x7a, 0x7a, 0x7a]), "mystery");
+    const failed = await failure(() => runtime.parseResource({ ref }));
+    expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    // 说的是「认不出这是什么」，不是「没有解析器」——两句话指向两种
+    // 不同的修法。
+    expect(failed.message).toContain("cannot tell what kind of bytes");
+    await runtime.shutdown();
+  });
+
+  it("没装认这种图的解析器，**就是不可用，不当成空文本**", async () => {
+    // 这一条就是「没有 OCR 的构建拿到一张扫描件」。
+    const { runtime } = await ready();
+    const failed = await failure(() =>
+      runtime.parseResource({ ref: publish(runtime, PNG, "shot") }),
+    );
+    expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    expect(failed.message).toContain("image/png");
+    await runtime.shutdown();
+  });
+
+  it("**挑解析器在读字节之前**", async () => {
+    /*
+     * 把字节上限调到比这份还小。没人认得这种类型的话，该听到的是
+     * 「不认识」——听到「太大了」就说明它先把整份读进来了，而
+     * 「解析次数为零」的承诺里，那一次读也该是零。
+     */
+    const { runtime } = await ready([ocr("never used")], { maxBytes: 4 });
+    const ref = publish(runtime, Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]), "big.pdf");
+    expect((await failure(() => runtime.parseResource({ ref }))).code).toBe(
+      "RESOURCE_PARSER_UNAVAILABLE",
+    );
+    await runtime.shutdown();
+  });
+
+  it("认得这种类型但**太大，整份失败，不给半份**", async () => {
+    // 半份图片解出来是坏的，而坏在哪要到很远的地方才看得出来。
+    const { runtime } = await ready([ocr("never used")], { maxBytes: 8 });
+    const failed = await failure(() =>
+      runtime.parseResource({ ref: publish(runtime, PNG, "shot") }),
+    );
+    expect(failed.code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    await runtime.shutdown();
+  });
+
+  it("**扫描件解不出来就是失败**，不是「这张上面没字」", async () => {
+    const blind: DocumentParser = {
+      mediaTypes: ["image/png"],
+      async parse() {
+        throw new Error("no text layer and OCR found nothing legible");
+      },
+    };
+    const { runtime } = await ready([blind]);
+    await failure(() => runtime.parseResource({ ref: publish(runtime, PNG, "scan") }));
+    await runtime.shutdown();
+  });
+
+  it("超了字数上限一样截断并标明", async () => {
+    const { runtime } = await ready([ocr("x".repeat(200))], { maxChars: 50 });
+    const held = await runtime.parseResource({ ref: publish(runtime, PNG, "shot") });
+    expect(held.truncated).toBe(true);
+    expect(held.text).toContain("truncated");
+    await runtime.shutdown();
+  });
+
+  it("引用不在库里就明确说不在，**不是解析出一份空的**", async () => {
+    const { runtime } = await ready([ocr("never used")]);
+    const ref = publish(runtime, PNG, "shot");
+    const gone = { ...ref, id: `${ref.id}-not-a-real-one` } as typeof ref;
+    const failed = await failure(() => runtime.parseResource({ ref: gone }));
+    expect(failed.code).toBe("RESOURCE_NOT_PUBLISHED");
+    // 说的是**这一次解析没发生**，不是一句笼统的「读不出来」——后者听
+    // 起来像那份东西坏了，而实际上是引用指错了。
+    expect(failed.message).toContain("nothing was parsed");
+    await runtime.shutdown();
   });
 });

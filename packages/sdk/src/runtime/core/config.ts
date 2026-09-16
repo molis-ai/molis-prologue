@@ -65,6 +65,13 @@ export interface ModuleConfig {
   readonly tool?: Readonly<{
     /** 一次工具观察回灌多少。看构建日志要 500 行，问一句 50 行就够。 */
     observation?: Readonly<{ maxLines?: number; maxBytes?: number }>;
+    /** 超过这个数就把闭集外的工具**只报名字**，形状等模型来取。 */
+    deferToolSchemasBeyond?: number;
+    /**
+     * 普通提问能等多久。开跑冻结。默认 10 分钟。
+     * 模型参数不能改这个数。
+     */
+    inputWaitTtlMs?: number;
   }>;
   readonly skill?: Readonly<{
     autoSelect?: boolean;
@@ -88,7 +95,7 @@ export interface ModuleConfig {
     publish?: Partial<ResourceLimits>;
     /** 一批吸入的数量与体积。 */
     intake?: Partial<IntakeLimits>;
-    /** 文档解析抽出来的文本上限。 */
+    /** 文档解析吃进去的字节上限与抽出来的文本上限。 */
     parse?: Partial<ParseLimits>;
   }>;
   /** 同一 App 内两个 Session 之间传话的上界。 */
@@ -134,7 +141,20 @@ export interface ResolvedConfig {
      */
     compactAboveTokens: number;
   }>;
-  readonly tool: Readonly<{ observation: Readonly<{ maxLines: number; maxBytes: number }> }>;
+  readonly tool: Readonly<{
+    observation: Readonly<{ maxLines: number; maxBytes: number }>;
+    /** 普通提问的存活时间。开跑冻结。 */
+    inputWaitTtlMs: number;
+    /**
+     * 这一轮工具总数超过这个数时，**闭集外的只报名字和一句话**，参数
+     * 形状等模型用 `find-tools` 来取。
+     *
+     * `undefined` 是默认：**一个都不延后**。大多数装配的工具本来就不多，
+     * 而延后是要模型多花一次调用的。接了好几台 MCP 服务的那种才需要
+     * 打开它——那时每一轮几万 token 花在没人会调的 schema 上。
+     */
+    deferToolSchemasBeyond: number | undefined;
+  }>;
   readonly skill: Readonly<{
     maxSummaryChars: number;
     /**
@@ -155,7 +175,7 @@ export interface ResolvedConfig {
   readonly resource: Readonly<{
     publish: ResourceLimits;
     intake: IntakeLimits;
-    /** 文档解析抽出来的文本上限。超了截断并标明。 */
+    /** 文档解析吃进去的字节上限（超了整份失败）与抽出来的文本上限（超了截断并标明）。 */
     parse: ParseLimits;
   }>;
   readonly delivery: DeliveryLimits;
@@ -197,7 +217,12 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     maxInstructionChars: MAX_INSTRUCTION_CHARS,
     compactAboveTokens: 100_000,
   }),
-  tool: Object.freeze({ observation: Object.freeze({ maxLines: 200, maxBytes: 32 * 1024 }) }),
+  tool: Object.freeze({
+    observation: Object.freeze({ maxLines: 200, maxBytes: 32 * 1024 }),
+    // 默认不延后。见上面那段。
+    deferToolSchemasBeyond: undefined,
+    inputWaitTtlMs: 10 * 60 * 1000,
+  }),
   // **`autoSelect` 默认关**：开着等于替 App 决定「模型可以自己找活干」。
   skill: Object.freeze({ maxSummaryChars: 200, autoSelect: false }),
   session: Object.freeze({ branchSummaryChars: 2000 }),
@@ -251,6 +276,9 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       }),
       context: Object.freeze({ ...resolved.context, ...strip(layer.context) }),
       tool: Object.freeze({
+        ...resolved.tool,
+        ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
+        inputWaitTtlMs: finiteTtl(layer.tool?.inputWaitTtlMs) ?? resolved.tool.inputWaitTtlMs,
         observation: Object.freeze({
           ...resolved.tool.observation,
           ...strip(layer.tool?.observation),
@@ -291,6 +319,13 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
  * 不去的话，`{ maxTurns: undefined }` 展开之后会把下层那个真值**盖成
  * `undefined`**——一个「我没意见」的写法变成了「我要求这里没有值」。
  */
+function finiteTtl(value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value)) {
+    return undefined;
+  }
+  return Math.max(0, value);
+}
+
 function strip<T extends object>(layer: T | undefined): Partial<T> {
   if (layer === undefined) {
     return {};

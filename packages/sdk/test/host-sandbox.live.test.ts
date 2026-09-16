@@ -131,7 +131,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
     const project = mkdtempSync(join(tmpdir(), "prologue-posture-"));
     writeFileSync(join(project, "a.txt"), "before\n");
     try {
-      const host = createNodeHost();
+      const host = createNodeHost({ storageRoot: join(project, "store") });
       // 只读档：这是 Host 自己的状态，不是 JS 侧那本账。
       await host.declareSandbox({ posture: "read-only" });
       const grant = await host.authorizeRoot({ path: project });
@@ -142,6 +142,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
         await host.applyPatch({
           rootRef: grant.ref,
           path: "a.txt",
+          baseExists: true,
           baseText: "before\n",
           nextText: "after\n",
         });
@@ -157,6 +158,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
       await host.applyPatch({
         rootRef: grant.ref,
         path: "a.txt",
+        baseExists: true,
         baseText: "before\n",
         nextText: "after\n",
       });
@@ -178,6 +180,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
         await host.applyPatch({
           rootRef: grant.ref,
           path: "a.txt",
+          baseExists: true,
           baseText: "before\n",
           nextText: "after\n",
         });

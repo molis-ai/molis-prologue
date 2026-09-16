@@ -8,7 +8,9 @@ export {
   type SubagentLimits,
   type SubagentReport,
   type SubagentRequest,
+  type SubagentWorkspaceBinding,
   type SubagentState,
+  type SubagentTerminalState,
   type SubagentTracker,
 } from "../core/index.js";
 export {
@@ -28,6 +30,7 @@ export {
   type BoardProposal,
   type FailurePolicy,
   type NodeProposal,
+  type NodeReport,
   type NodeState,
   type TaskBoard,
   type TaskBoardStore,
@@ -36,8 +39,10 @@ export {
 export {
   createSubagentRegistry,
   MAX_STEER_CHARS,
+  type SubagentConcurrentSlot,
   type SubagentControls,
   type SubagentHandle,
+  type SubagentParentIdentity,
   type SubagentRegistry,
   type WaitMode,
   type WaitOutcome,

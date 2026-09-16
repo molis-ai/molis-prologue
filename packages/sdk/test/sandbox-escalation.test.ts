@@ -80,7 +80,7 @@ describe("逃出沙箱在工作区那条真链上", () => {
     expect(outside.fingerprint).not.toBe(inside.fingerprint);
 
     const now = await runtime.readClock();
-    const insideEffect = runtime.effects.prepare(
+    const insideEffect = await runtime.effects.prepare(
       {
         kind: "mutate-external",
         subject,
@@ -91,7 +91,7 @@ describe("逃出沙箱在工作区那条真链上", () => {
     );
     expect(insideEffect.decision.reason).toBe("standing-approval");
 
-    const outsideEffect = runtime.effects.prepare(
+    const outsideEffect = await runtime.effects.prepare(
       {
         kind: "mutate-external",
         subject,

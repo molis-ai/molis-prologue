@@ -1,4 +1,5 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import {
+  sniffMediaType, createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { createResourceLifecycle, type ResourceLifecycle, type CollectReceipt, type Lease, type ResourceLife } from "./gc.js";
 import {
   createLineageGraph,
@@ -8,6 +9,7 @@ import {
   type LineageWalk,
   type ResourceRole,
 } from "./lineage.js";
+import type { PublishedResourceStore } from "./stored-resource.js";
 
 /**
  * 大正文对外**只给精确引用**。事件、错误、任务图里都不放整段正文——
@@ -28,6 +30,16 @@ export interface ResourceHandle {
   readonly mediaKind: ResourceMediaKind;
   readonly byteLength: number;
   readonly label: string;
+  /**
+   * 这一份**到底是什么**，按头几个字节认出来的。
+   *
+   * `mediaKind` 只分「文本还是二进制」——那不够挑解析器：PDF、PNG、
+   * 一段录音在它眼里是同一样东西。
+   *
+   * **认不出来就是 `undefined`，不猜**。也不看调用方说的：说的是它
+   * 希望别人怎么当它，字节说的才是它是什么。
+   */
+  readonly mediaType: string | undefined;
 }
 
 export interface ResourceChunk {
@@ -52,12 +64,71 @@ export const DEFAULT_RESOURCE_LIMITS: ResourceLimits = {
   maxTotalBytes: 64 * 1024 * 1024,
 };
 
+/**
+ * 把一份已发布的资源**整个读进内存**。
+ *
+ * 住在这一册是因为它是资源的事：按块读、拼起来、判「读到头了没有」都是
+ * 这一层的语义，别处重写一遍只会在「块回空了算不算读完」这种地方分岔。
+ *
+ * **必须给上限。** 没有上限的「整个读出来」是一句好听的话——一份 64MB
+ * 的资源会把它变成一次 64MB 的分配，而调用它的那一处多半只是想拿一张图。
+ * 上限由调用方给：它才知道自己受得了多大。
+ */
+export async function readAllBytes(
+  store: Pick<ResourceStore, "readChunk">,
+  ref: ExactRef<"resource">,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  let offset = 0;
+  for (;;) {
+    const chunk = await store.readChunk(ref, offset);
+    offset += chunk.bytes.byteLength;
+    if (offset > maxBytes) {
+      /*
+       * **超界整份失败，不给半份。** 半份图片解出来是坏的，而坏在哪
+       * 要到很远的地方才看得出来。
+       */
+      throw createPrologueError(
+        "RESOURCE_LIMIT_EXCEEDED",
+        `That resource is over the ${String(maxBytes)}-byte ceiling for reading it whole.`,
+      );
+    }
+    parts.push(chunk.bytes);
+    if (chunk.done) {
+      break;
+    }
+    if (chunk.bytes.byteLength === 0) {
+      /*
+       * 一块都没读出来又说没读完——再转一圈还是零，这就是个死循环。
+       * **当场失败**好过把进程挂在这儿。
+       */
+      throw createPrologueError(
+        "RESOURCE_NOT_PUBLISHED",
+        "This resource stopped yielding bytes before it was complete.",
+      );
+    }
+  }
+  const bytes = new Uint8Array(offset);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.byteLength;
+  }
+  return bytes;
+}
+
 export interface ResourceStage {
   readonly ref: ExactRef<"resource">;
   /** 往暂存块里写。写满声明的字节数才能发布。 */
   write(bytes: Uint8Array): void;
-  /** 原子发布。成功之后才可按引用读；失败则仍不可读。 */
+  /** 原子发布。成功之后才可按引用读；失败则仍不可读。进程内内存行为。 */
   publish(): ResourceHandle;
+  /**
+   * 持久发布。Promise 只在正文和发布记录都落盘之后成功。
+   * 提交前 inspect / readChunk 不得把它当成已发布。
+   */
+  publishDurable(): Promise<ResourceHandle>;
   /** 放弃暂存。未发布的块不能被当成成功结果读出。 */
   discard(): void;
 }
@@ -139,8 +210,8 @@ export interface ResourceStore {
    * **硬失败，不降级**——预览冒充原件和原件顶替预览都挡。
    */
   assertUsableAs(ref: ExactRef<"resource">, as: ResourceRole): void;
-  /** 父母被撤：密钥作废、过期或删除之后，孩子不能再装成有来源。 */
-  revoke(ref: ExactRef<"resource">): void;
+  /** 父母被撤：密钥作废、过期或删除之后，孩子不能再装成有来源。物理销毁完成才算成功。 */
+  revoke(ref: ExactRef<"resource">): Promise<void>;
   /**
    * 这份资源在 Host 暂存里的位置和类型。**不返回字节**——
    * 派出时由 Host 自己去取。字节在 JS 里的资源没有这个。
@@ -163,8 +234,8 @@ export interface ResourceStore {
   }): Lease;
   releaseLease(leaseId: string): void;
   lifeOf(ref: ExactRef<"resource">, nowMs: number): ResourceLife | undefined;
-  /** 跑一次回收。持租约的和还没过期的都不碰。 */
-  collect(nowMs: number): CollectReceipt;
+  /** 跑一次回收。持租约的和还没过期的都不碰。物理销毁完成才算成功。 */
+  collect(nowMs: number): Promise<CollectReceipt>;
   /** 派出/回放前核一次：过期或已清就是稳定错误。 */
   assertUsable(ref: ExactRef<"resource">, nowMs: number): void;
   /**
@@ -183,6 +254,7 @@ interface Staged {
   readonly parts: Uint8Array[];
   filled: number;
   published: boolean;
+  persisting: boolean;
 }
 
 interface HostBacked {
@@ -205,9 +277,21 @@ export function createResourceStore(
   newId: () => string,
   limits: ResourceLimits = DEFAULT_RESOURCE_LIMITS,
   persistence?: ResourcePersistence,
+  publishedRecords?: PublishedResourceStore,
 ): ResourceStore {
   const staged = new Map<string, Staged>();
   const published = new Map<string, { handle: ResourceHandle; bytes: Uint8Array }>();
+  // 已持久发布、字节在 Host 加密体里的句柄。**不把整份正文装回这张表。**
+  const storedPublished = new Map<string, ResourceHandle>();
+  // 已确认撤销 / 丢弃的 id。迟到的持久提交不能再把它变回可读。
+  const blocked = new Set<string>();
+  // 在途的持久发布。成功清理（撤销和回收）都等它收口后再清盘，不能先报成功再靠迟到回执补偿。
+  const inflightDurable = new Map<string, Promise<void>>();
+  /**
+   * 在途发布的结算信号。没有在途则同步继续——撤销要立刻挡住当前读，
+   * 不能包一层 async 再无条件 await。不要返回本次 publishDurable 的结果 Promise。
+   */
+  const outstandingPublication = (id: string): Promise<void> | undefined => inflightDurable.get(id);
   // 字节在 Host 里的那些。**不和上面那张表混**——混了就迟早有人
   // 从这张表里 `.bytes` 一把拿走整份。
   const hostBacked = new Map<string, HostBacked>();
@@ -270,6 +354,73 @@ export function createResourceStore(
   const pendingParent = new Map<string, { parent: ExactRef<"resource">; kind: DerivationKind }>();
   let publishedBytes = 0;
 
+  const assembleBytes = (entry: Staged): Uint8Array => {
+    if (entry.filled !== entry.declaration.byteLength) {
+      throw createPrologueError(
+        "RESOURCE_DECLARATION_INVALID",
+        `This resource declared ${entry.declaration.byteLength} bytes but staged ${entry.filled}.`,
+      );
+    }
+    const bytes = new Uint8Array(entry.filled);
+    let at = 0;
+    for (const part of entry.parts) {
+      bytes.set(part, at);
+      at += part.byteLength;
+    }
+    return bytes;
+  };
+
+  const dropFromSnapshot = (id: string): void => {
+    const atOriginal = originals.indexOf(id);
+    if (atOriginal >= 0) {
+      originals.splice(atOriginal, 1);
+    }
+    for (let at = edges.length - 1; at >= 0; at -= 1) {
+      if (edges[at]?.child.id === id || edges[at]?.parent.id === id) {
+        edges.splice(at, 1);
+      }
+    }
+    expiries.delete(id);
+  };
+
+  const forgetMemory = (ref: ExactRef<"resource">): void => {
+    const backed = hostBacked.get(ref.id);
+    const inMemory = published.get(ref.id);
+    const stored = storedPublished.get(ref.id);
+    if (backed !== undefined) {
+      // 已经对读者藏起来的吸入资源，容量在藏的那一刻扣过，这里不能再扣一次。
+      if (backed.published) {
+        publishedBytes -= backed.handle.byteLength;
+      }
+    } else if (inMemory !== undefined) {
+      publishedBytes -= inMemory.bytes.byteLength;
+    } else if (stored !== undefined) {
+      publishedBytes -= stored.byteLength;
+    }
+    hostBacked.delete(ref.id);
+    published.delete(ref.id);
+    storedPublished.delete(ref.id);
+    lineage.revoke(ref);
+  };
+
+  const installPublished = (ref: ExactRef<"resource">, handle: ResourceHandle, bytes: Uint8Array): ResourceHandle => {
+    published.set(ref.id, { handle, bytes });
+    const from = pendingParent.get(ref.id);
+    if (from === undefined) {
+      lineage.recordOriginal(ref);
+      originals.push(ref.id);
+    } else {
+      const edge = { child: ref, parent: from.parent, kind: from.kind };
+      lineage.recordDerived(edge);
+      edges.push(edge);
+      pendingParent.delete(ref.id);
+    }
+    flush();
+    life.track(ref);
+    publishedBytes += bytes.byteLength;
+    return handle;
+  };
+
   const store: ResourceStore = {
     get publishedBytes() {
       return publishedBytes;
@@ -301,15 +452,19 @@ export function createResourceStore(
       }
 
       const ref = mintRef("resource", newId());
-      const entry: Staged = { declaration, parts: [], filled: 0, published: false };
+      const entry: Staged = { declaration, parts: [], filled: 0, published: false, persisting: false };
       staged.set(ref.id, entry);
+
+      const assertWritable = (): void => {
+        if (entry.published || entry.persisting || blocked.has(ref.id)) {
+          throw createPrologueError("RESOURCE_NOT_PUBLISHED", "This resource was already published.");
+        }
+      };
 
       return {
         ref,
         write(bytes: Uint8Array): void {
-          if (entry.published) {
-            throw createPrologueError("RESOURCE_NOT_PUBLISHED", "This resource was already published.");
-          }
+          assertWritable();
           if (entry.filled + bytes.byteLength > entry.declaration.byteLength) {
             throw createPrologueError(
               "RESOURCE_LIMIT_EXCEEDED",
@@ -320,50 +475,71 @@ export function createResourceStore(
           entry.filled += bytes.byteLength;
         },
         publish(): ResourceHandle {
-          if (entry.published) {
-            throw createPrologueError("RESOURCE_NOT_PUBLISHED", "This resource was already published.");
-          }
-          // 摘要对不上就不发布：要么完整新值，要么完整旧值，
-          // 不留下「看起来成功、内容残缺」的资源。
-          if (entry.filled !== entry.declaration.byteLength) {
-            throw createPrologueError(
-              "RESOURCE_DECLARATION_INVALID",
-              `This resource declared ${entry.declaration.byteLength} bytes but staged ${entry.filled}.`,
-            );
-          }
-          const bytes = new Uint8Array(entry.filled);
-          let at = 0;
-          for (const part of entry.parts) {
-            bytes.set(part, at);
-            at += part.byteLength;
-          }
+          assertWritable();
+          const bytes = assembleBytes(entry);
           const handle: ResourceHandle = {
             ref,
             mediaKind: entry.declaration.mediaKind,
             byteLength: entry.declaration.byteLength,
             label: entry.declaration.label,
+            // **按字节认**，不按调用方说的。认不出就是 `undefined`。
+            mediaType: sniffMediaType(bytes.subarray(0, 16)),
           };
-          // 原子：published 里出现的那一刻才可读。
-          published.set(ref.id, { handle, bytes });
-          // 发布这一刻才进血缘图：未发布的派生不该能被指向。
-          const from = pendingParent.get(ref.id);
-          if (from === undefined) {
-            lineage.recordOriginal(ref);
-            originals.push(ref.id);
-          } else {
-            const edge = { child: ref, parent: from.parent, kind: from.kind };
-            lineage.recordDerived(edge);
-            edges.push(edge);
-            pendingParent.delete(ref.id);
-          }
-          flush();
-          life.track(ref);
-          publishedBytes += bytes.byteLength;
+          installPublished(ref, handle, bytes);
           entry.published = true;
           staged.delete(ref.id);
           return handle;
         },
+        async publishDurable(): Promise<ResourceHandle> {
+          assertWritable();
+          if (publishedRecords === undefined) {
+            throw createPrologueError(
+              "STORAGE_UNAVAILABLE",
+              "Persistent publication needs a published-resource store; this Runtime does not have one.",
+            );
+          }
+          if (blocked.has(ref.id)) {
+            throw createPrologueError(
+              "RESOURCE_NOT_PUBLISHED",
+              "That resource was discarded or revoked; it cannot be published.",
+            );
+          }
+          const bytes = assembleBytes(entry);
+          const handle: ResourceHandle = {
+            ref,
+            mediaKind: entry.declaration.mediaKind,
+            byteLength: entry.declaration.byteLength,
+            label: entry.declaration.label,
+            mediaType: sniffMediaType(bytes.subarray(0, 16)),
+          };
+          entry.persisting = true;
+          let settleInflight = (): void => {};
+          const inflight = new Promise<void>((resolve) => {
+            settleInflight = resolve;
+          });
+          inflightDurable.set(ref.id, inflight);
+          try {
+            await publishedRecords.save({ handle, bytes });
+            if (blocked.has(ref.id) || !staged.has(ref.id) || entry.published) {
+              await publishedRecords.destroy(ref.id);
+              throw createPrologueError(
+                "RESOURCE_NOT_PUBLISHED",
+                "That resource was discarded or revoked before durable publication finished.",
+              );
+            }
+            storedPublished.set(ref.id, handle);
+            installPublished(ref, handle, bytes);
+            entry.published = true;
+            staged.delete(ref.id);
+            return handle;
+          } finally {
+            inflightDurable.delete(ref.id);
+            settleInflight();
+            entry.persisting = false;
+          }
+        },
         discard(): void {
+          blocked.add(ref.id);
           staged.delete(ref.id);
           // 放弃的派生不留边。
           pendingParent.delete(ref.id);
@@ -382,7 +558,14 @@ export function createResourceStore(
       }
       const ref = mintRef("resource", newId());
       hostBacked.set(ref.id, {
-        handle: { ref, mediaKind: "binary", byteLength: input.byteLength, label: input.label },
+        handle: {
+          ref,
+          mediaKind: "binary",
+          byteLength: input.byteLength,
+          label: input.label,
+          // Host 吸入那条路自己认过了，照它说的记。
+          mediaType: input.mediaType,
+        },
         digest: input.digest,
         stageId: input.stageId,
         mediaType: input.mediaType,
@@ -421,6 +604,23 @@ export function createResourceStore(
         const got = await backed.readChunk(offset, want);
         return { offset, bytes: got.bytes, done: got.done };
       }
+      if (published.has(ref.id)) {
+        return store.read(ref, offset, length);
+      }
+      if (storedPublished.has(ref.id)) {
+        if (publishedRecords === undefined) {
+          throw createPrologueError(
+            "STORAGE_UNAVAILABLE",
+            "That published resource cannot be read; this Runtime has no published-resource store.",
+          );
+        }
+        return publishedRecords.readChunk({
+          id: ref.id,
+          offset,
+          length: length ?? limits.maxChunkBytes,
+          maxChunkBytes: limits.maxChunkBytes,
+        });
+      }
       return store.read(ref, offset, length);
     },
 
@@ -453,28 +653,42 @@ export function createResourceStore(
       lineage.assertUsableAs(ref, as);
     },
 
-    revoke(ref): void {
-      lineage.revoke(ref);
-      /*
-       * Host 手里那份也要作废。
-       *
-       * 只撤销血缘的话，密文和它的密钥都还在——「撤销」就只是让 JS 忘了
-       * 它在哪。**故意不 await**：撤销是同步语义，而销毁失败不该把撤销
-       * 变成没发生。失败会被 Host 自己记下。
-       */
-      const backed = hostBacked.get(ref.id);
-      if (backed !== undefined) {
-        void backed.destroy();
+    async revoke(ref): Promise<void> {
+      blocked.add(ref.id);
+      staged.delete(ref.id);
+      pendingParent.delete(ref.id);
+      const outstanding = outstandingPublication(ref.id);
+      if (outstanding !== undefined) {
+        await outstanding;
       }
+      const backed = hostBacked.get(ref.id);
+      const hadStored = storedPublished.has(ref.id) || publishedRecords !== undefined;
       /*
-       * 字节在 JS 这一侧的那种，**这里就是「按密钥作废」的等价物**：
-       * 把它从表里拿掉。
-       *
-       * 不拿掉的话，一份已经撤销的资源照样读得出正文——而「撤销」
-       * 的整个意思就是「读不出来了」。Host 那种走的是销毁密钥，这种
-       * 没有密钥可销，那就销掉字节本身。
+       * 先对当前读者不可用，再等物理销毁。吸入资源的销毁回调必须留到
+       * 真正销毁成功：可读表空了不等于 Host 侧已经作废。
        */
-      published.delete(ref.id);
+      if (backed !== undefined) {
+        if (backed.published) {
+          backed.published = false;
+          publishedBytes -= backed.handle.byteLength;
+          lineage.revoke(ref);
+        }
+      } else {
+        forgetMemory(ref);
+      }
+      if (backed !== undefined) {
+        await backed.destroy();
+      }
+      if (publishedRecords !== undefined) {
+        await publishedRecords.destroy(ref.id);
+      }
+      if (backed !== undefined) {
+        hostBacked.delete(ref.id);
+      }
+      if (hadStored) {
+        dropFromSnapshot(ref.id);
+        flush();
+      }
     },
 
     life,
@@ -492,6 +706,16 @@ export function createResourceStore(
     settle,
 
     async hydrate(): Promise<void> {
+      if (publishedRecords !== undefined) {
+        for (const handle of await publishedRecords.listHandles()) {
+          if (storedPublished.has(handle.ref.id) || blocked.has(handle.ref.id)) {
+            continue;
+          }
+          storedPublished.set(handle.ref.id, handle);
+          publishedBytes += handle.byteLength;
+          life.track(handle.ref);
+        }
+      }
       const held = await persistence?.load();
       if (held === undefined) {
         return;
@@ -529,35 +753,25 @@ export function createResourceStore(
       return life.inspect(ref, nowMs);
     },
 
-    collect(nowMs): CollectReceipt {
+    collect(nowMs): Promise<CollectReceipt> {
       return life.collect({
         nowMs,
-        // 按密钥作废：从两张表里都拿掉，旧字节再拼不出来。
-        purge: (ref) => {
+        // 按密钥作废：物理销毁成功之后才从账上拿掉。
+        purge: async (ref) => {
+          blocked.add(ref.id);
+          const outstanding = outstandingPublication(ref.id);
+          if (outstanding !== undefined) {
+            await outstanding;
+          }
           const backed = hostBacked.get(ref.id);
+          if (publishedRecords !== undefined) {
+            await publishedRecords.destroy(ref.id);
+          }
           if (backed !== undefined) {
-            publishedBytes -= backed.handle.byteLength;
-            // **真的去废那一条的密钥**，不是只从这张表里拿掉。
-            void backed.destroy();
+            await backed.destroy();
           }
-          const inMemory = published.get(ref.id);
-          if (inMemory !== undefined) {
-            publishedBytes -= inMemory.bytes.byteLength;
-          }
-          hostBacked.delete(ref.id);
-          published.delete(ref.id);
-          lineage.revoke(ref);
-          // 清掉的不再留在落盘账上——留着会让重启后又「活」回来。
-          const atOriginal = originals.indexOf(ref.id);
-          if (atOriginal >= 0) {
-            originals.splice(atOriginal, 1);
-          }
-          for (let at = edges.length - 1; at >= 0; at -= 1) {
-            if (edges[at]?.child.id === ref.id || edges[at]?.parent.id === ref.id) {
-              edges.splice(at, 1);
-            }
-          }
-          expiries.delete(ref.id);
+          forgetMemory(ref);
+          dropFromSnapshot(ref.id);
           flush();
         },
       });
@@ -568,11 +782,11 @@ export function createResourceStore(
       if (backed !== undefined) {
         return backed.published ? backed.handle : undefined;
       }
-      return published.get(ref.id)?.handle;
+      return published.get(ref.id)?.handle ?? storedPublished.get(ref.id);
     },
 
     read(ref: ExactRef<"resource">, offset: number, length?: number): ResourceChunk {
-      if (hostBacked.has(ref.id)) {
+      if (hostBacked.has(ref.id) || (storedPublished.has(ref.id) && !published.has(ref.id))) {
         // 说实话：不是「没发布」，是字节根本不在这一侧。
         throw createPrologueError(
           "RESOURCE_HOST_BACKED",

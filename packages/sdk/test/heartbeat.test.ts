@@ -386,7 +386,7 @@ describe("接在装配好的 Runtime 上", () => {
          * 无人值守不得把「要批准」当成自动过。心跳唤醒的那一段代码
          * 和人点出来的那一段走的是**同一条链、同一个姿态**。
          */
-        const effect = runtime.effects.prepare(
+        const effect = await runtime.effects.prepare(
           {
             kind: "mutate-external",
             subject: { what: "other", label: "heartbeat:probe" },

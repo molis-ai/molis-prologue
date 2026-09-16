@@ -52,11 +52,12 @@ export interface ResourceLifecycle {
   /**
    * 跑一次回收。**只碰无租约且过了保留窗口的**。
    * 真正的物理清除由 `purge` 回调按密钥作废——GC 自己不删字节。
+   * 销毁失败则这一份不能标成已清，整次回收也不能报成功。
    */
   collect(input: {
     readonly nowMs: number;
-    readonly purge: (ref: ExactRef<"resource">) => void;
-  }): CollectReceipt;
+    readonly purge: (ref: ExactRef<"resource">) => void | Promise<void>;
+  }): Promise<CollectReceipt>;
 }
 
 interface Tracked {
@@ -166,7 +167,7 @@ export function createResourceLifecycle(): ResourceLifecycle {
       }
     },
 
-    collect(input): CollectReceipt {
+    async collect(input): Promise<CollectReceipt> {
       const purged: ExactRef<"resource">[] = [];
       const heldByLease: ExactRef<"resource">[] = [];
 
@@ -187,8 +188,8 @@ export function createResourceLifecycle(): ResourceLifecycle {
           heldByLease.push(entry.ref);
           continue;
         }
-        // 按密钥作废。只删索引、密钥还在，旧字节就还能被拼出来。
-        input.purge(entry.ref);
+        // 先真正作废，成功了才标 purged。失败必须失败，不能报已经清掉。
+        await input.purge(entry.ref);
         entry.state = "purged";
         purged.push(entry.ref);
       }

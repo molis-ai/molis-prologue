@@ -25,14 +25,43 @@ function toSnake(name: string): string {
 }
 
 /** Rust 里 `#[tauri::command]` 的函数名和它收的参数名。 */
+/**
+ * 把**整行都是注释**的那几行剥掉。
+ *
+ * 只剥整行，不剥行尾：`"https://x"` 里那两个斜杠也是 `//`，按行尾剥会把
+ * 同一行后面的键一起吃掉，而那是一次静默的漏检——这道门本来就是查漏的。
+ *
+ * 要剥是因为参数和调用上都只能写 `//`（Rust 不许在参数位写 `///`），
+ * 不剥的话这道门实际上变成「谁也不许给参数写注释」。
+ *
+ * 代价是**行尾注释仍然会让这道门报红**（它会把同一行后面的键读没）。
+ * 这个方向是选的：一道会多叫的门好过一道悄悄不再查的门，何况它报出来
+ * 的就是那个读丢了的键名，照着把注释挪到上一行就好。
+ */
+function stripCommentLines(source: string): string {
+  return source
+    .split("\n")
+    .filter((line) => !/^\s*\/\//.test(line))
+    .join("\n");
+}
+
 function readRustCommands(): Map<string, Set<string>> {
   const source = readFileSync(RUST, "utf8");
   const commands = new Map<string, Set<string>>();
-  const pattern = /#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)\s*\(([^)]*)\)/g;
+  const pattern =
+    /#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)(?:<[^>]*>)?\s*\(([^)]*)\)/g;
   for (const match of source.matchAll(pattern)) {
     const name = match[1] as string;
     const params = new Set<string>();
-    for (const raw of (match[2] as string).split(",")) {
+    /*
+     * **先把行注释剥掉。**
+     *
+     * 参数上只能写 `//`——Rust 不许在参数位置写 `///`。第一版没剥，于是
+     * 一个带注释的参数被读成了 `// 注释\n    binary`，而那个名字当然对
+     * 不上任何一个 JS 传的键：这道门于是变成「谁也不许给参数写注释」。
+     */
+    const list = stripCommentLines(match[2] as string);
+    for (const raw of list.split(",")) {
       const trimmed = raw.trim();
       if (trimmed.length === 0) {
         continue;
@@ -49,7 +78,7 @@ function readRustCommands(): Map<string, Set<string>> {
        * 第一版按名字排除了 `app`——结果把 `handshake(app: AppIdentity)`
        * 这个真参数当成了 Tauri 的 `AppHandle`。名字会撞，类型不会。
        */
-      if (param.startsWith("_") || /^(?:State<|AppHandle|Window|WebviewWindow|tauri::)/.test(type)) {
+      if (param.startsWith("_") || /^(?:State<|AppHandle|Window|Webview(?:Window)?<|tauri::)/.test(type)) {
         continue;
       }
       params.add(param);
@@ -72,6 +101,7 @@ function readRustCommands(): Map<string, Set<string>> {
 const RUST_RESPONSE_FILES = [
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/workspace.rs", import.meta.url)),
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/mutation.rs", import.meta.url)),
+  fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/lease.rs", import.meta.url)),
 ];
 
 /** 哪个解码器解哪个结构体。**加一个解码器就得在这里登记**。 */
@@ -79,6 +109,8 @@ const DECODER_STRUCTS: Readonly<Record<string, string>> = {
   readFileResult: "WorkspaceFile",
   readPatchReceipt: "PatchReceipt",
   readCommandReceipt: "CommandReceipt",
+  readLease: "Lease",
+  readRewindPreview: "RewindPreview",
 };
 
 /** Rust 里 `pub struct X { pub a: ..., pub b: ... }` 的字段名。 */
@@ -137,7 +169,7 @@ function readJsCalls(): { name: string; keys: string[]; where: string }[] {
     const pattern = /(?:call\(\s*"([a-z_0-9]+)"|invoke\(\s*`\$\{PLUGIN\}\|([a-z_0-9]+)`)\s*,\s*\{([^}]*)\}/g;
     for (const match of source.matchAll(pattern)) {
       const name = (match[1] ?? match[2]) as string;
-      const keys = (match[3] as string)
+      const keys = stripCommentLines(match[3] as string)
         .split(",")
         .map((entry) => entry.split(":")[0]?.trim() ?? "")
         .filter((key) => key.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(key));
@@ -346,11 +378,16 @@ describe("Tauri 权限契约：注册了的命令，App 授权得出来", () => 
       "allow-workspace-apply-patch",
       "allow-workspace-rewind",
       "allow-workspace-run-command",
+      "allow-lease-acquire",
+      "allow-lease-renew",
+      "allow-lease-release",
+      "allow-lease-list",
     ]) {
       expect(defaultBlock).not.toContain(dangerous);
     }
     // 但它们各自有一档，App 显式加得上。
     expect(source).toContain('identifier = "workspace-write"');
     expect(source).toContain('identifier = "workspace-command"');
+    expect(source).toContain('identifier = "leases"');
   });
 });
