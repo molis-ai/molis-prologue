@@ -98,3 +98,9 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 显式会话续聊消费 Session 的有序事实投影，经 Context 数据来源与预算进入同一 Agent opening。旧聚合文字不重复加入，新 Run 只记新 prompt，历史工具不重派。见 [消费修复合同](../../../../docs/slices/session-tool-history.md)。
 
 固定资料消费补充（2026-09-16）：按 [资料合同](../../../../docs/slices/agent-text-materials.md) 的线路修复，Context负责数据条目的显式JSON来源包装及预算，composition两个入模入口复用同一表示；原pack正文不变，资料不能伪装成裸用户授权。
+
+## 命令回执消费
+
+失败检查的既有诊断提醒读取同一 EvidenceLedger，区分非零、超时、取消与未知退出码，并附有界双流数据。输出标为不可信数据、转义提醒定界符；长度由既有 reminder 配置控制。诊断不把超时改成成功，也不替代原持久回执。
+
+内置 run-command 的真实回执通过窄回调交给装配根，先存原 Resource 再发原 Session 事件；没有另建执行账。取消/超时与正常返回等待同一保存 Promise，资源发布失败不能导致命令自动重跑。

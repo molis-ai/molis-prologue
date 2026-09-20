@@ -147,6 +147,16 @@ export interface WorkspaceCommandReceipt extends CommandReceipt {
   readonly stopReason?: "cancelled" | "timed-out";
 }
 
+/** Durable, versioned command facts for Run consumers. */
+export interface WorkspaceCommandRecord {
+  readonly kind: "workspace-command-receipt";
+  readonly version: 1;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly executable: string;
+  readonly argv: readonly string[];
+  readonly receipt: WorkspaceCommandReceipt;
+}
+
 function fingerprintOf(value: unknown): string {
   return fingerprintText(JSON.stringify(value));
 }

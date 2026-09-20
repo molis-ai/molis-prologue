@@ -41,3 +41,7 @@
 - **内置那几把。** ask-user、read-file、search-files、write-file、run-command、web-fetch。都是登记 + 实现挂接，**写文件和跑命令仍走 Host 的补丁/进程口，不在 JS 里直接 syscall**。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+## 命令回执消费
+
+ToolCallRequest 与 ToolRunner 可传递可选 callId，仅关联本轮工具结果，不授予权限、不成为幂等键。执行器替换语义不变。

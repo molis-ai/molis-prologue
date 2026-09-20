@@ -46,6 +46,8 @@ export interface ToolObservation {
 }
 
 export interface ToolCallRequest {
+  /** Correlation only; never permission or an idempotency key. */
+  readonly callId?: string;
   readonly name: string;
   readonly version?: string;
   readonly args: Readonly<Record<string, unknown>>;
@@ -91,6 +93,7 @@ export interface InputQuestion {
 
 export interface ToolRunner {
   (input: {
+    readonly callId?: string;
     readonly registration: ToolRegistration;
     readonly args: Readonly<Record<string, unknown>>;
     /**
@@ -386,7 +389,7 @@ export function createToolInvoker(input: {
 
     // 安全只读的不必过门；会改外界的**一律**来副作用链准备。
     if (registration.effectKind === "safe-read") {
-      return observe(registration, await run({ registration, args: request.args }));
+      return observe(registration, await run({ registration, args: request.args, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
     }
 
     /*
@@ -606,6 +609,7 @@ export function createToolInvoker(input: {
           run({
             registration,
             args,
+            ...(request.callId === undefined ? {} : { callId: request.callId }),
             abort,
             waitForInput,
             ...(origin === undefined ? {} : { origin }),
@@ -628,7 +632,7 @@ export function createToolInvoker(input: {
           ...(origin === undefined ? {} : { origin }),
           ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
         };
-        body = await deadline.race(run({ registration, args, gate, abort, waitForInput }));
+        body = await deadline.race(run({ registration, args, gate, abort, waitForInput, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
         if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
@@ -637,7 +641,7 @@ export function createToolInvoker(input: {
         await input.effects.dispatch(effect.ref, {
           recheck,
           run: async () => {
-            body = await deadline.race(run({ registration, args, abort, waitForInput }));
+            body = await deadline.race(run({ registration, args, abort, waitForInput, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
           },
         });
       }

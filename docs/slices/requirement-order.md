@@ -1,5 +1,7 @@
 # 需求执行顺序
 
+当前 Coding 消费前置修复：[命令回执与工具结果状态](command-receipt-consumption.md)。Molis Work 需从原 SDK 账读取持久命令结果，修复此缺口后回到消费 App；不推进其余场景。实现与验证进行中。
+
 2026-09-16 固定资料消费复查发现pack data标记在线路丢失，已按[原固定文本合同](agent-text-materials.md)修复Context表示与实际预算，6路径精确集成。类型/构建及54定向通过，完整测试环境缺材料和浏览器时序失败已单独复验42项通过；独立安装后真实Node/HTTPS含双轮、BOM/CRLF、原资源重建及零出网拒绝通过。模型现在得到明确资料来源包装；Flyleaf原生消费继续，不推进新场景。
 
 2026-09-16 Flyleaf资源用量缺陷已按[用量收口](usage-settlement.md)修复并精确集成6路径。用户要求不使用Grok，当前Codex直接完成：同call快照归并、单次Run采用reported、原记账后的usage-recorded先于终态、备选预算复查。完整258文件3204项、类型与构建通过；独立安装SDK的16条真实Node/HTTPS消费验证并发、预算、取消/断流/拒答及重建回放零重计。Flyleaf展示仍待消费切片，不把SDK结果当成桌面完成。

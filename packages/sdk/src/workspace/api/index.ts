@@ -10,6 +10,7 @@ export type {
   PatchReview,
   RewindReview,
   WorkspaceCommandReceipt,
+  WorkspaceCommandRecord,
   WorkspaceMutator,
   WorkspaceRewindReceipt,
 } from "../core/index.js";

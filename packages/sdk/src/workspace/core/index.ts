@@ -18,6 +18,7 @@ export {
   type PatchReview,
   type RewindReview,
   type WorkspaceCommandReceipt,
+  type WorkspaceCommandRecord,
   type WorkspaceMutator,
   type WorkspaceRewindReceipt,
 } from "./mutate.js";

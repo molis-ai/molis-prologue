@@ -143,6 +143,9 @@ export type ModelEvent =
    */
   | Readonly<{
       type: "tool-result";
+      /** Missing in older events; do not infer success from text. */
+      outcome?: "returned" | "failed";
+      errorCode?: string;
       callId: string;
       name: string;
       text: string;
@@ -155,6 +158,14 @@ export type ModelEvent =
    * 东西算进结果），也不默默扔掉（那会让人查不出流里到底来过什么）。
    */
   | Readonly<{ type: "unknown"; frame: string }>
+  /** Real command receipt stored before emission; output remains in Resource. */
+  | Readonly<{
+      type: "command-receipt";
+      callId: string;
+      commandId: string;
+      effectRef: import("../../kernel/core/index.js").ExactRef<"effect">;
+      receiptRef: import("../../kernel/core/index.js").ExactRef<"resource">;
+    }>
   /**
    * 这次调用换了目标。
    *

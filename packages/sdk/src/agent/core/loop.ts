@@ -722,7 +722,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
           ? "TOOL_INTERRUPTED: this turn was interrupted before the tool ran. Nothing ran."
           : "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
     for (const missed of calls) {
-      input.run.emit({ type: "tool-result", callId: missed.id, name: missed.name, text });
+      input.run.emit({ type: "tool-result", callId: missed.id, name: missed.name, text, outcome: "failed", errorCode: "TOOL_INTERRUPTED" });
       if (intoHistory) {
         history.push(toolResultRecord({ callId: missed.id, name: missed.name, text }));
       }
@@ -1297,6 +1297,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         return;
       }
       let text: string;
+      let errorCode: string | undefined;
       /** 整份被卸到哪。没卸就是 `undefined`。 */
       let offloaded: import("../../kernel/core/index.js").ExactRef<"resource"> | undefined;
       try {
@@ -1316,7 +1317,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
          */
         budget.toolCallStarted();
         const observed = await input.work.invoker.invoke({
-          request: { name: call.name, args: call.input },
+          request: { name: call.name, args: call.input, callId: call.id },
           run: input.work.runTool,
           // 派出前再确认这一轮的模式限制没变。
           recheck: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
@@ -1360,9 +1361,10 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         offloaded = observed.resourceRef;
       } catch (error) {
         const mapped = errorFromUnknown(error);
+        errorCode = mapped.code;
         if (mapped.code === "EFFECT_RECONCILE_REQUIRED") {
           const held = `${mapped.code}: ${mapped.safeMessage}`;
-          input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held });
+          input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
           history.push(toolResultRecord({ callId: call.id, name: call.name, text: held }));
           input.guards.control.markReconcileRequired();
           emitUnexecuted(pending.slice(index + 1), "reconcile", true);
@@ -1381,7 +1383,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       breaker.noteToolCall({
         name: call.name,
         args: JSON.stringify(call.input),
-        ok: !text.startsWith("TOOL_") && !/^[A-Z_]+: /.test(text),
+        ok: errorCode === undefined,
       });
       // 工具结果是外面来的字。它在线路上是 `tool-result` 帧，提不了权
       // ——但**人该看得见**它想干什么，所以报上去，不拦。
@@ -1406,6 +1408,8 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         callId: call.id,
         name: call.name,
         text,
+        outcome: errorCode === undefined ? "returned" : "failed",
+        ...(errorCode === undefined ? {} : { errorCode }),
         ...(offloaded === undefined ? {} : { resourceRef: offloaded }),
       });
       const shown =

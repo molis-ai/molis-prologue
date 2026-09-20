@@ -345,6 +345,8 @@ export function createSystemToolRunner(input: {
    * 那时没有「这一次声称做了什么」可核。
    */
   readonly evidence?: EvidenceLedger;
+  /** Persist actual command facts before yielding the tool result. */
+  readonly onCommandReceipt?: (callId: string, record: import("../../workspace/core/index.js").WorkspaceCommandRecord) => Promise<void>;
   /**
    * 浏览器与桌面控制。**由装配根提供**——`runtime.surfaces` 就是它。
    *
@@ -627,6 +629,7 @@ export function createSystemToolRunner(input: {
   const run: ToolRunner = async ({
     registration,
     args,
+    callId,
     gate,
     abort,
     origin,
@@ -726,20 +729,31 @@ export function createSystemToolRunner(input: {
         const ready = new Promise<void>((resolve) => {
           opened = resolve;
         });
-        let recorded = false;
-        const record = (receipt: Awaited<ReturnType<WorkspaceMutator["runCommand"]>>): void => {
-          if (recorded) {
-            return;
-          }
-          recorded = true;
-          // 退出码是执行事实。**不在这里下「测试通过」的结论。**
-          input.evidence?.noteCheck({
-            executable,
-            argv,
-            receipt,
-            commandId: receipt.commandId,
-            effectRef: receipt.effectRef,
-          });
+        let recorded: Promise<void> | undefined;
+        const record = (receipt: Awaited<ReturnType<WorkspaceMutator["runCommand"]>>): Promise<void> => {
+          if (recorded) return recorded;
+          recorded = (async () => {
+            // 退出码是执行事实。**不在这里下「测试通过」的结论。**
+            input.evidence?.noteCheck({
+              executable,
+              argv,
+              receipt,
+              commandId: receipt.commandId,
+              effectRef: receipt.effectRef,
+            });
+            if (callId !== undefined && input.onCommandReceipt !== undefined) {
+              try {
+                await input.onCommandReceipt(callId, { kind: "workspace-command-receipt", version: 1,
+                  rootRef: input.rootRef, executable, argv, receipt });
+              } catch {
+                // The process already ran. A storage failure must not invite
+                // a new command; preserve the existing effect for reconciliation.
+                throw createPrologueError("EFFECT_RECONCILE_REQUIRED",
+                  "The command executed, but its durable receipt could not be saved. Do not repeat it; inspect the existing effect.");
+              }
+            }
+          })();
+          return recorded;
         };
         const stop = abort?.subscribe(async () => {
           try {
@@ -750,7 +764,7 @@ export function createSystemToolRunner(input: {
           await ready;
           try {
             if (running !== undefined) {
-              record(await running);
+              await record(await running);
             }
           } catch {
             // 未派出或失败：不编一条假回执。
@@ -760,7 +774,7 @@ export function createSystemToolRunner(input: {
           running = input.mutator.runCommand(plan, await input.now(), gate);
           opened();
           const receipt = await running;
-          record(receipt);
+          await record(receipt);
           const outcome =
             receipt.stopReason ??
             (receipt.cancelled ? "cancelled" : receipt.timedOut ? "timed-out" : String(receipt.exitCode));

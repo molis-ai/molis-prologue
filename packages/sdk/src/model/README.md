@@ -67,3 +67,7 @@ This extends the existing model-protocol slot, without a new slot or App naming 
 ## 显式思考与原生续接
 
 ModelParams 的 thinking 是显式闭集参数；协议未声明支持则发出前失败。原生响应块通过可选的类型化解析器窄口仅供同 Run 续接，保留原顺序与签名，不能写成普通正文或公开 unknown 帧；换目标不能冒充该目标原生内容。具体边界见 [消费修复合同](../../../../docs/slices/model-native-continuation.md)。
+
+## 命令回执消费
+
+Agent 的公开事件可附带工具结果 outcome（returned/failed）和安全 errorCode；字段缺失的旧记录不证明成功。command-receipt 只携带 callId、commandId、effectRef 与固定 Resource 引用，正文不进入事件。语义见 [命令回执消费合同](../../../../docs/slices/command-receipt-consumption.md)。

@@ -11,6 +11,7 @@ import {
   type PrologueError,
   type PrologueHost,
   type Runtime,
+  type WorkspaceCommandRecord,
 } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -224,6 +225,8 @@ describe("真实 Node Host 上的命令审查、身份、取消与输出", () =>
       check();
     });
     expect(host.dispatches).toHaveLength(0);
+    expect(seen.some(event => event.type === "command-receipt")).toBe(false);
+    expect(seen.find(event => event.type === "tool-result")).toMatchObject({ outcome: "failed", errorCode: "CANCELLED" });
     expect(readFileSync(join(project, "ok.txt"), "utf8")).toBe("n=0\n");
     await runtime.shutdown();
   });
@@ -569,3 +572,95 @@ child.unref();
     await runtime.shutdown();
   }, 20_000);
 });
+
+
+describe("命令实际回执的公开持久消费", () => {
+  it.each([0, 7, "cancel"] as const)("%s：原资源与事件在重建后仍可核对，零重新派出", async (exit) => {
+    writeFileSync(join(project, "receipt.mjs"), exit === "cancel"
+      ? "import {writeFileSync} from 'node:fs'; console.log('before-stop'); writeFileSync('ready','yes'); await new Promise(r=>setTimeout(r,10000));"
+      : `console.log('OUT-${exit}'); console.error('ERR-${exit}'); process.exit(${exit});`);
+    const host = withScriptedModel(createNodeHost({ storageRoot: store }), [
+      callTool("receipt-call", "run-command", { executable: "node", argv: ["receipt.mjs"] }), say("done"),
+    ]);
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
+      posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }] });
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const grant = await runtime.workspace.authorize({ path: project });
+    const session = await runtime.sessions.create();
+    const { run } = await runtime.startAgentRun({ session, rootRef: grant.ref,
+      start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+        credentialRef: cred.ref, messages: [{ role: "user", text: "run once" }] },
+      agent: { idempotencyKey: "receipt", mode: "build" } });
+    const seen: ModelEvent[] = [];
+    const ended = new Promise<void>((resolve) => run.subscribe(event => {
+      seen.push(event);
+      if (["completed", "failed", "cancelled"].includes(event.type)) resolve();
+    }));
+    if (exit === "cancel") {
+      const until = Date.now() + WAIT_MS;
+      while (!existsSync(join(project, "ready")) && Date.now() < until) await sleep(10);
+      expect(existsSync(join(project, "ready"))).toBe(true);
+      await run.cancel();
+    }
+    await ended;
+    const receipts = seen.filter((event): event is Extract<ModelEvent, { type: "command-receipt" }> => event.type === "command-receipt");
+    expect(receipts).toHaveLength(1);
+    const receipt = receipts[0]!;
+    expect(receipt.callId).toBe("receipt-call");
+    const record = JSON.parse(await publishedText(runtime, receipt.receiptRef)) as WorkspaceCommandRecord;
+    expect(record.kind).toBe("workspace-command-receipt");
+    expect(record.rootRef).toEqual(grant.ref);
+    expect(record.argv).toEqual(["receipt.mjs"]);
+    expect(record.receipt.commandId).toBe(receipt.commandId);
+    expect(record.receipt.effectRef).toEqual(receipt.effectRef);
+    expect(record.receipt.cancelled).toBe(exit === "cancel");
+    if (exit !== "cancel") {
+      expect(record.receipt.exitCode).toBe(exit);
+      expect(record.receipt.stdout).toContain(`OUT-${exit}`);
+      expect(record.receipt.stderr).toContain(`ERR-${exit}`);
+      expect(seen.find(event => event.type === "tool-result")).toMatchObject({ outcome: "returned" });
+    } else expect(record.receipt.stdout).toContain("before-stop");
+    expect(seen.indexOf(receipt)).toBeLessThan(seen.findIndex(event => ["completed", "cancelled", "failed"].includes(event.type)));
+    await runtime.shutdown();
+    const secondHost = withScriptedModel(createNodeHost({ storageRoot: store }), []);
+    const second = await createRuntime({ app: APP, host: secondHost, preset: "local-agent" });
+    const reopened = await second.sessions.open(session.ref);
+    const replay = await reopened!.replay(run.ref);
+    expect(replay.filter(event => event.type === "command-receipt")).toEqual(receipts);
+    expect(JSON.parse(await publishedText(second, receipt.receiptRef))).toEqual(record);
+    expect(secondHost.dispatches).toHaveLength(0);
+    await second.shutdown();
+  }, 15_000);
+});
+
+it("命令已执行但持久回执保存失败：停止对账，不能进入下一轮重复执行", async () => {
+  const base = createNodeHost({ storageRoot: store });
+  const storage = new Proxy(base.storage, { get(target, key) {
+    if (key === "commitBatch") return async (records: Parameters<typeof base.storage.commitBatch>[0]) => {
+      if (records.some(record => record.metadata.label === "command-receipt")) throw new Error("receipt disk unavailable");
+      return target.commitBatch(records);
+    };
+    const value = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+  const host = withScriptedModel({ ...base, storage }, [callTool("save-failed", "run-command", { executable: "node", argv: ["-e", "require('fs').appendFileSync('ran.txt','x')"] })]);
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
+    posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }] });
+  const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+  const root = await runtime.workspace.authorize({ path: project });
+  const { run, control } = await runtime.startAgentRun({ session: await runtime.sessions.create(), rootRef: root.ref,
+    start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+      credentialRef: cred.ref, messages: [{ role: "user", text: "run once" }] },
+    agent: { idempotencyKey: "receipt-save-fails", mode: "build" } });
+  const seen: ModelEvent[] = [];
+  await new Promise<void>(resolve => run.subscribe(event => {
+    seen.push(event);
+    if (["completed", "failed", "cancelled"].includes(event.type)) resolve();
+  }));
+  expect(control.state).toBe("reconcile-required");
+  expect(seen.find(event => event.type === "failed")).toMatchObject({ error: { code: "EFFECT_RECONCILE_REQUIRED" } });
+  expect(seen.filter(event => event.type === "command-receipt")).toEqual([]);
+  expect(host.dispatches).toHaveLength(1);
+  expect(readFileSync(join(project, "ran.txt"), "utf8")).toBe("x");
+  await runtime.shutdown();
+}, 15_000);

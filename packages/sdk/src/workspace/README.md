@@ -50,3 +50,7 @@ Current authorization and durable directory identity have separate lifetimes. Th
 ## 受控检查点回退合同
 
 检查点的可审查确认使用既有 Host 预览的可选有界完整内容，由 workspace 发布不可变 RewindReview 资源并进入唯一 Effect/Pending。绑定 Session 的 mutator 不得读写其他 Session 的检查点；批准绑定当前根、检查点、实际范围和预览正文。Host 在写入串行区内完成全体路径预检与基线复验；读失败不是不存在，未知/部分执行进入既有需对账语义。可配置上限来自现有 resource 配置，不新增槽或恢复账。接口、边界与验收见 [本次合同](../../../../docs/slices/checkpoint-review.md)。
+
+## 命令回执消费
+
+命令持久消费文档 workspace-command-receipt v1 保存授权根、executable、argv 和原 WorkspaceCommandReceipt。执行事实仍由 Host 返回；消费方不能从模型文字还原退出码。

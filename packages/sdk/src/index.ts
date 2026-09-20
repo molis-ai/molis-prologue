@@ -345,6 +345,7 @@ export type {
   RewindReview,
   Workspace,
   WorkspaceCommandReceipt,
+  WorkspaceCommandRecord,
   WorkspaceMutator,
   WorkspaceReader,
   WorkspaceRewindReceipt,
