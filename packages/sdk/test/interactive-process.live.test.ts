@@ -61,6 +61,36 @@ async function until(
 }
 
 describe("交互进程", () => {
+  it("连续读取超过保留上限的中文输出，确认过的前缀不重放", async () => {
+    const { runtime, mutator } = await ready();
+    const expected = "资料🌲\n".repeat(30_000);
+    const plan = mutator.prepareCommand({ executable: process.execPath,
+      argv: ["-e", 'process.stdout.write("资料🌲\\n".repeat(30000))'] });
+    const held = await mutator.openInteractive(plan, await runtime.readClock());
+    try {
+      let cursor = 0;
+      let all = "";
+      let done = false;
+      for (let n = 0; n < 200 && !done; n++) {
+        const page = await mutator.readInteractive(held.sessionId, cursor);
+        expect(page.truncated).toBe(false);
+        expect(page.cursor).toBeGreaterThanOrEqual(cursor);
+        all += page.stdout;
+        cursor = page.cursor;
+        done = page.done;
+        if (!done) await settle(20);
+      }
+      expect(done).toBe(true);
+      expect(all).toBe(expected);
+      expect((await mutator.readInteractive(held.sessionId, cursor)).stdout).toBe("");
+      expect((await mutator.readInteractive(held.sessionId, 0)).truncated).toBe(true);
+      expect((await failure(() => mutator.readInteractive(held.sessionId, cursor + 1))).code).toBe("COMMAND_FAILED");
+    } finally {
+      await mutator.closeInteractive(held.sessionId);
+      await runtime.shutdown();
+    }
+  }, 30_000);
+
   it("**同一个进程活着**：`cd` 之后下一条还在新目录", async () => {
     // 这是人的直觉，而每次新进程给不了。
     const { runtime, mutator } = await ready();

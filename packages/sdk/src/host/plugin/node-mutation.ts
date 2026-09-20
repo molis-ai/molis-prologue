@@ -106,6 +106,8 @@ const NEVER_RUN = ["rm", "rmdir", "mkfs", "dd", "shutdown", "reboot", "sudo", "s
  * 只有被这次补丁碰过的文件才需要能回退。
  */
 interface Background {
+  /** Interactive stdout is retained from this absolute cursor onward. */
+  stdoutBase?: number;
   stdout: string;
   stderr: string;
   done: boolean;
@@ -160,7 +162,7 @@ export class NodeMutation {
   /** 还在后台跑的那些：id → 攒下来的输出和结束状态。 */
   private readonly background = new Map<string, Background>();
   /** 交互进程的 stdin。**开着才写得进去**。 */
-  private readonly interactive = new Map<string, ChildProcess["stdin"]>();
+  private readonly interactive = new Map<string, { stdin: ChildProcess["stdin"]; stdout: ChildProcess["stdout"] }>();
   /**
    * 同一工作区的写入串行。按**解析后的真实路径**排队——两个名字指向
    * 同一文件也要排成一次一个，否则并发写会互相盖掉。
@@ -407,8 +409,8 @@ export class NodeMutation {
       return undefined;
     }
     hooks.onChild?.(child);
-    child.stdout?.on("data", (chunk: Buffer) => hooks.onOut(chunk.toString("utf8")));
-    child.stderr?.on("data", (chunk: Buffer) => hooks.onErr(chunk.toString("utf8")));
+    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => hooks.onOut(chunk));
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => hooks.onErr(chunk));
     child.on("error", () => hooks.onDone(undefined));
     child.on("close", (code) => hooks.onDone(code ?? undefined));
     return child.pid;
@@ -474,6 +476,19 @@ export class NodeMutation {
     if (held === undefined) {
       throw createPrologueError("COMMAND_FAILED", "There is no background command by that id.");
     }
+    if (held.stdoutBase !== undefined) {
+      if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > held.stdoutBase + held.stdout.length) {
+        throw createPrologueError("COMMAND_FAILED", "That interactive output cursor is invalid.");
+      }
+      const missed = cursor < held.stdoutBase;
+      if (cursor > held.stdoutBase) {
+        held.stdout = held.stdout.slice(cursor - held.stdoutBase);
+        held.stdoutBase = cursor;
+      }
+      if (Buffer.byteLength(held.stdout, "utf8") < MAX_OUTPUT_BYTES) this.interactive.get(commandId)?.stdout?.resume();
+      return { stdout: held.stdout, stderr: held.stderr, cursor: held.stdoutBase + held.stdout.length,
+        done: held.done, exitCode: held.exitCode, truncated: missed || held.truncated };
+    }
     return {
       stdout: held.stdout.slice(cursor),
       stderr: held.stderr,
@@ -512,6 +527,7 @@ export class NodeMutation {
   async openInteractive(request: CommandRequest): Promise<{ sessionId: string }> {
     const sessionId = request.commandId ?? `pty-${randomBytes(6).toString("hex")}`;
     const held: Background = {
+      stdoutBase: 0,
       stdout: "",
       stderr: "",
       done: false,
@@ -521,21 +537,24 @@ export class NodeMutation {
       waiters: [],
     };
     let stdin: ChildProcess["stdin"] = null;
-    const append = (into: "stdout" | "stderr") => (text: string) => {
-      if (held[into].length + text.length > MAX_OUTPUT_BYTES) {
-        held.truncated = true;
-        held[into] = `${held[into]}${text}`.slice(0, MAX_OUTPUT_BYTES);
-      } else {
-        held[into] += text;
-      }
-    };
+    let stdout: ChildProcess["stdout"] = null;
     const pid = this.spawnFor(request, {
       keepStdin: true,
       onChild: (child) => {
         stdin = child.stdin;
+        stdout = child.stdout;
       },
-      onOut: append("stdout"),
-      onErr: append("stderr"),
+      onOut: (text) => {
+        held.stdout += text;
+        // At most the water mark plus one pipe chunk is retained. Consumers
+        // acknowledge a prefix with their next cursor before we resume the pipe.
+        if (Buffer.byteLength(held.stdout, "utf8") >= MAX_OUTPUT_BYTES) stdout?.pause();
+      },
+      onErr: (text) => {
+        const capped = capDecodedUtf8(held.stderr + text);
+        held.stderr = capped.text;
+        held.truncated ||= capped.cut;
+      },
       onDone: (exitCode) => {
         held.done = true;
         held.exitCode = exitCode;
@@ -549,14 +568,14 @@ export class NodeMutation {
       throw createPrologueError("COMMAND_FAILED", "That interactive process could not be started.");
     }
     this.background.set(sessionId, held);
-    this.interactive.set(sessionId, stdin);
+    this.interactive.set(sessionId, { stdin, stdout });
     this.running.set(sessionId, { pid, cancelled: false, timedOut: false });
     return { sessionId };
   }
 
   async writeInteractive(sessionId: string, text: string): Promise<void> {
     const held = this.background.get(sessionId);
-    const stdin = this.interactive.get(sessionId);
+    const stdin = this.interactive.get(sessionId)?.stdin;
     if (held === undefined || stdin === undefined || stdin === null) {
       throw createPrologueError("COMMAND_FAILED", "There is no interactive session by that id.");
     }
