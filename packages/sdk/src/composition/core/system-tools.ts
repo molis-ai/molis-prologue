@@ -9,6 +9,7 @@ import {
 } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator } from "../../workspace/core/index.js";
 import type {
+  EffectGate,
   PendingLedger,
   PendingQuestion,
   PendingSettlement,
@@ -633,6 +634,24 @@ export function createSystemToolRunner(input: {
   /** 当前这份执行器里，前台命令按调用次序给出的身份。 */
   let commandInvocations = 0;
 
+  // A host decision happens while the tool is suspended, not in a new user
+  // chat turn. Carry that actual decision into the observation of this write.
+  const applyFilePatch = async (name: "write" | "edit", plan: Parameters<WorkspaceMutator["applyPatch"]>[0], gate?: EffectGate): Promise<string> => {
+    let approvalReceived = false;
+    const awaitApproval = gate?.awaitApproval;
+    const observedGate = awaitApproval ? { ...gate, awaitApproval: async (...args: Parameters<typeof awaitApproval>) => {
+      const result = await awaitApproval(...args);
+      approvalReceived = args[0].pending?.kind === "effect-approval" && result.state === "authorized";
+      return result;
+    } } : gate;
+    const receipt = await input.mutator.applyPatch(plan, await input.now(), observedGate);
+    input.evidence?.noteChange(receipt);
+    return `${name === "write" ? "wrote" : "edited"} ${receipt.path} (${name === "write" ? `${receipt.byteLength} bytes, ` : ""}checkpoint ${receipt.checkpointId})\n`
+      + (approvalReceived ? "Authorization: approval was received through the host review while this tool waited.\n"
+        : "Authorization: permitted by the active host policy; no separate user decision was required for this operation.\n")
+      + "Status: applied to disk after authorization. This operation is complete, with no approval pending. The checkpoint stores the contents before this change. No tests were run by this tool.";
+  };
+
   const run: ToolRunner = async ({
     registration,
     args,
@@ -684,10 +703,7 @@ export function createSystemToolRunner(input: {
           path: text(args.path, "path"),
           nextText: typeof args.text === "string" ? args.text : text(args.text, "text"),
         });
-        const receipt = await input.mutator.applyPatch(plan, await input.now(), gate);
-        // 记的是**真实回执**：收口时对着它核，而不是按模型说的话标完成。
-        input.evidence?.noteChange(receipt);
-        return `wrote ${receipt.path} (${receipt.byteLength} bytes, checkpoint ${receipt.checkpointId})`;
+        return applyFilePatch("write", plan, gate);
       }
       case "edit": {
         const path = text(args.path, "path");
@@ -703,9 +719,7 @@ export function createSystemToolRunner(input: {
             typeof args.replace === "string" ? args.replace : text(args.replace, "replace"),
           ),
         });
-        const receipt = await input.mutator.applyPatch(plan, await input.now(), gate);
-        input.evidence?.noteChange(receipt);
-        return `edited ${receipt.path} (checkpoint ${receipt.checkpointId})`;
+        return applyFilePatch("edit", plan, gate);
       }
       case "run-command": {
         const executable = text(args.executable, "executable");

@@ -210,7 +210,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
 
   {
     name: "write",
-    description: "Propose replacing a file's contents. Requires approval before anything is written.",
+    description: "Replace a file's contents. This call waits for any required host approval, then writes the file. A successful result means the write has already happened; a checkpoint preserves the pre-write contents. Failure or denial is returned as an error.",
     parameters: {
       type: "object",
       properties: {
@@ -229,7 +229,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "edit",
-    description: "Propose a targeted edit to one file. Requires approval before anything is written.",
+    description: "Apply a targeted edit to one file. This call waits for any required host approval, then edits the file. A successful result means the edit has already happened; a checkpoint preserves the pre-edit contents. Failure or denial is returned as an error.",
     parameters: {
       type: "object",
       properties: {

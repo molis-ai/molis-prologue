@@ -57,6 +57,57 @@ const onDisk = (name = "a.ts"): string => readFileSync(join(project, name), "utf
 /** 独立算一遍 SHA-256——**不用被测代码的那个实现**来验它自己。 */
 const sha256 = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 
+describe.each(["write", "edit"] as const)("%s 的模型观察与真实磁盘一致", (name) => {
+  it.each(["allow", "deny", "cancel", "conflict"] as const)("%s：只有完成写入才返回成功观察", async (decision) => {
+    const { runtime, root } = await ready({ rules: [{ source: "user", effect: "ask", match: { what: "path", under: [] } }] });
+    try {
+      const runner = runtime.createSystemToolRunner(root.ref);
+      const registration = runtime.systemTools.find(tool => tool.name === name)!.registration;
+      const oldText = onDisk();
+      const nextText = "export const a = 2;\n";
+      let returned = false;
+      const result = runner({ registration,
+        args: name === "write" ? { path: "a.ts", text: nextText } : { path: "a.ts", find: oldText, replace: nextText },
+        gate: { awaitApproval: async effect => {
+          expect(returned).toBe(false);
+          expect(onDisk()).toBe(oldText);
+          if (decision === "cancel") return runtime.effects.cancel(effect.ref);
+          if (decision === "conflict") writeFileSync(join(project, "a.ts"), "external change\n");
+          await runtime.effects.pendings.answer(effect.pending!.ref,
+            { kind: "effect-approval", answer: decision === "deny" ? "deny" : "allow" }, await runtime.readClock());
+          return runtime.effects.get(effect.ref)!;
+        } },
+      }).then(text => { returned = true; return text; });
+      if (decision === "allow") {
+        const observation = await result;
+        expect(onDisk()).toBe(nextText);
+        expect(observation).toContain("Status: applied to disk after authorization.");
+        expect(observation).toContain("approval was received through the host review while this tool waited");
+        expect(observation).toContain("no approval pending");
+        expect(observation).toContain("No tests were run by this tool.");
+        expect(observation).toMatch(/checkpoint cp-/);
+      } else {
+        await expect(result).rejects.toMatchObject({ code: decision === "conflict" ? "PATCH_BASE_CHANGED" : "EFFECT_NOT_AUTHORIZED" });
+        expect(returned).toBe(false);
+        expect(onDisk()).toBe(decision === "conflict" ? "external change\n" : oldText);
+      }
+    } finally { await runtime.shutdown(); }
+  });
+  it("常驻策略放行不冒充收到用户的逐次批准", async () => {
+    const { runtime, root } = await ready();
+    try {
+      const runner = runtime.createSystemToolRunner(root.ref);
+      const registration = runtime.systemTools.find(tool => tool.name === name)!.registration;
+      const observation = await runner({ registration, args: name === "write"
+        ? { path: "a.ts", text: "export const a = 2;\n" }
+        : { path: "a.ts", find: "a = 1", replace: "a = 2" } });
+      expect(onDisk()).toBe("export const a = 2;\n");
+      expect(observation).toContain("permitted by the active host policy");
+      expect(observation).not.toContain("approval was received");
+    } finally { await runtime.shutdown(); }
+  });
+});
+
 // 真实 Host 证据：真实磁盘、真实写入、真实进程。
 describe("真实 Host 上的补丁", () => {
   it("准备阶段磁盘写入为零，Diff 可见", async () => {
