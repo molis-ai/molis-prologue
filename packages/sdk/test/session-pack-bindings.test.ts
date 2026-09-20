@@ -721,7 +721,7 @@ describe("裸 Session、审批链、内置工具", () => {
       const seenBare = await runOnce(runtime, bare, "bare");
       expect(seenMine.some((one) => one.type === "tool-result" && one.text.includes("mine-ok"))).toBe(true);
       expect(
-        seenBare.some((one) => one.type === "failed" && one.error.code === "MODEL_RESPONSE_INVALID"),
+        seenBare.some((one) => one.type === "model-response-repair" && one.reason === "tool-not-declared"),
       ).toBe(true);
       expect(
         seenBare.some((one) => one.type === "tool-result" && one.text.includes("mine-ok")),

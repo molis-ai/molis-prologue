@@ -187,7 +187,7 @@ describe("那个搜索入口", () => {
     await kit.runtime.shutdown();
   }, 30_000);
 
-  it("**一条都没延后的时候它根本不在名单上**，硬点就是无效响应", async () => {
+  it("**一条都没延后的时候它根本不在名单上**，硬点整批被拦并给一次纠正", async () => {
     /*
      * 这一条钉的是「摘掉」真的摘掉了。回一句「现在没有延后的东西」听起来
      * 更客气，但那要求它**在名单上**——而它在名单上就要每一轮付那份 schema，
@@ -195,9 +195,10 @@ describe("那个搜索入口", () => {
      */
     const kit = await bench();
     kit.turns.push(call("t1", "find-tools", { query: "anything" }), done);
-    const { events } = await runOnceCapturing(kit);
-    expect(events.join("\n")).toContain("MODEL_RESPONSE_INVALID");
-    expect(events.join("\n")).toContain("does not accept");
+    const { events, results } = await runOnceCapturing(kit);
+    expect(events.filter(event => event.startsWith("model-response-repair:"))).toHaveLength(1);
+    expect(results).toEqual([]);
+    expect(events.some(event => event.startsWith("tool-call:"))).toBe(false);
     await kit.runtime.shutdown();
   }, 30_000);
 

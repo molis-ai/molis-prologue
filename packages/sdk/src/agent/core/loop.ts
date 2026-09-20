@@ -370,6 +370,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
   /**
    * 重采样过几次。**有上界**——「不扣轮次」少了上界就是个不会停的循环。
    */
+  let toolNameRepaired = false;
   let resamples = 0;
   const MAX_RESAMPLES = 2;
   /**
@@ -1146,6 +1147,17 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
     }
     if (failure !== undefined) {
       if (stopIfHalted(pending, false)) return;
+      // Model 已挡住整批，没有调用进入工具链。只纠正一次，正常扣轮次与用量。
+      if (failure.error.code === "MODEL_TOOL_NOT_DECLARED" && pending.length === 0 &&
+          !toolNameRepaired && turn + 1 < input.recipe.frozen.maxTurns) {
+        toolNameRepaired = true;
+        history.push(runtimePromptRecord(
+          "The previous model response requested a tool not declared for that request. No tool in that batch was executed, including any valid tools in the same batch. Earlier tool results remain valid: do not repeat completed actions. Use only the tool names and schemas declared in the current request; names mentioned in history or instructions do not make a tool available. Correct the request using available tools, or explain the missing capability. Do not invent aliases or claim the rejected actions happened.",
+          "runtime:tool-not-declared",
+        ));
+        input.run.emit({ type: "model-response-repair", reason: "tool-not-declared" });
+        continue;
+      }
       done(failure);
       return;
     }

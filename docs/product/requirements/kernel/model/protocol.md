@@ -66,3 +66,5 @@ Provider-compatible names are translated only at the selected protocol boundary.
 ## 同目标原生响应续接
 
 支持思考续接的协议须保留已结束响应的 thinking/text/tool_use 原生块顺序与签名，经 Model 窄口用于同一 Run 的后续工具轮次；不得通过普通正文或 unknown 事件搬运签名。换目标时旧思考不作为新协议原生内容。该需求与公开 reasoning-delta 呈现分开，跨 Run 不声称恢复未保存的签名。见 [补充合同](../../../../slices/model-native-continuation.md)。
+
+工具名还原的整批校验失败使用 `MODEL_TOOL_NOT_DECLARED`，与其他 `MODEL_RESPONSE_INVALID` 区分。它保证该批没有规范 tool-call 发出；安全错误不包含原始名或参数。单次 Model 调用仍失败；Agent 是否在后续轮次请求纠正由 [Agent 循环](../../engines/agent/loop.md) 决定。

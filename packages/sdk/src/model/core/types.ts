@@ -347,9 +347,9 @@ export type ModelEvent =
    * `failed` / `cancelled`，不在这里再造一份。
    */
   | Readonly<{ type: "agent-control"; state: "running" | "pausing" | "paused" }>
-  /**
-   * 开始把模型看见的旧段收成摘要。**正文不进事件。**
-   */
+  /** 整批工具未执行，已请求模型纠正；不代表纠正成功，不含原始工具名或参数。 */
+  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" }>
+  /** 开始把模型看见的旧段收成摘要。正文不进事件。 */
   | Readonly<{ type: "compaction-started" }>
   | Readonly<{
       type: "compaction-failed";

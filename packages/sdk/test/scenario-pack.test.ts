@@ -820,15 +820,17 @@ describe("从公开入口装进一条会话", () => {
         agent: { idempotencyKey: `vis-${Math.random()}`, mode: "build" },
       });
       let said = "";
+      let repairs = 0;
       let failed: PrologueError | undefined;
       await new Promise<void>((resolve) => {
         run.subscribe((event) => {
+          if (event.type === "model-response-repair") repairs += 1;
           if (event.type === "tool-result") said = event.text;
           if (event.type === "failed") failed = event.error;
           if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
         });
       });
-      return { said, failed };
+      return { said, failed, repairs };
     };
 
     const mine = await askOn(
@@ -841,7 +843,9 @@ describe("从公开入口装进一条会话", () => {
      * 没装包的那条根本没把这个名字写进模型名单。模型硬点这个线上名
      * 会在协议边界被拒，执行器一次都不会多被叫到。
      */
-    expect(theirs.failed?.code).toBe("MODEL_RESPONSE_INVALID");
+    expect(theirs.failed).toBeUndefined();
+    expect(theirs.repairs).toBe(1);
+    expect(mine.repairs).toBe(0);
     expect(theirs.said).not.toContain("git ran");
     expect(ran.map((one) => one.name)).toEqual(["coding.git-status"]);
     await runtime.shutdown();

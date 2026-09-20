@@ -270,7 +270,7 @@ describe("parser 拼完再还原", () => {
       expect(failed).toHaveLength(1);
       if (failed[0]?.type === "failed") {
         expect(isPrologueError(failed[0].error)).toBe(true);
-        expect(failed[0].error.code).toBe("MODEL_RESPONSE_INVALID");
+        expect(failed[0].error.code).toBe("MODEL_TOOL_NOT_DECLARED");
         expect(JSON.stringify(failed[0].error)).not.toContain("mcp:wire/wait");
         expect(JSON.stringify(failed[0].error)).not.toContain("not_advertised_tool");
         expect(JSON.stringify(failed[0].error)).not.toContain('"x":1');
@@ -292,7 +292,7 @@ describe("parser 拼完再还原", () => {
     expect(historyFailed).toHaveLength(1);
     if (historyFailed[0]?.type === "failed") {
       expect(isPrologueError(historyFailed[0].error)).toBe(true);
-      expect(historyFailed[0].error.code).toBe("MODEL_RESPONSE_INVALID");
+      expect(historyFailed[0].error.code).toBe("MODEL_TOOL_NOT_DECLARED");
       expect(JSON.stringify(historyFailed[0].error)).not.toContain("mcp:old/echo");
     }
   });

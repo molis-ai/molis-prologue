@@ -456,8 +456,8 @@ function restoreToolNames(
     emit({
       type: "failed",
       error: createPrologueError(
-        "MODEL_RESPONSE_INVALID",
-        "The model named a tool this request does not accept.",
+        "MODEL_TOOL_NOT_DECLARED",
+        "The model named a tool this request does not accept; no tool in this batch was executed.",
       ),
     });
   };
