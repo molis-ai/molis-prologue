@@ -45,7 +45,9 @@ Session 从自己已提交的 Run 事件账提供只读、有来源的会话历�
 
 ## Run 持久生命周期合同
 
-持久 Session 的 Run 在执行前写入同一 Run 记录，终态更新同一记录和事件账；临时 Session 不落盘。恢复查询只读 Session 主人的未结束记录，不复活旧进程或决定外部副作用结果。输入输出、失败、取消与验收边界见 [Run 恢复合同](../../../../docs/slices/run-recovery.md)。
+持久 Session 的 Run 在执行前写入同一 Run 记录，运行过程以串行合并的加密快照更新，保存成功后才向订阅者发布。终态等待此前过程写入；Session 从终态提出时就追踪该提交，后续历史读取不能越过它。临时 Session 不落盘。`Session.readRunProgress(runRef)` 只读本会话的非终态持久前缀，不等于终态 replay，也不复活旧进程或决定外部副作用结果。输入输出、失败、取消与验收边界见 [Run 恢复合同](../../../../docs/slices/run-recovery.md)。
+
+`Runtime.sessions.inspectRecovery(session)` 组合原 Run、Effect、Host 派出回执与 Pending；有活执行、未知结果或不可读记录时明确阻塞。消费 App 可按查询到的精确 Run/版本调用 `recoverRun(session, run, expectedVersion)`，只结束已核实的中断轮次。它取消遗留等待、原子写入中断失败和会话目录，不自动重试或补造流式正文；原任务、已知操作与已关闭未回答问题作为运行时事实进入后续历史。具体交互与未提交草稿仍归 App。
 
 ## 执行事实续聊合同
 

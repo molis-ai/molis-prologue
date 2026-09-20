@@ -101,6 +101,8 @@ export function assertRunStartable(input: {
  */
 export type RunDriver = (input: {
   readonly emit: (event: ModelEvent) => void;
+  /** 等待已有过程保存并发布，让边界上的干预先于下一步执行。 */
+  readonly flushProgress: () => Promise<void>;
   readonly isCancelled: () => boolean;
   readonly setHandleId: (id: string | undefined) => void;
   /**
@@ -142,6 +144,10 @@ export function startRun(input: {
     events: readonly ModelEvent[],
     state: TerminalRunState,
   ) => void | Promise<void>;
+  /** Session persists the current prefix before it is published. Absent for ephemeral Runs. */
+  onProgress?: (runId: string, events: readonly ModelEvent[]) => Promise<void>;
+  /** Register terminal settlement before waiting for the preceding progress write. */
+  onTerminalPending?: (settlement: Promise<void>) => void;
   /**
    * 可替换的执行驱动。不给就是「打一次模型」；装配根可以换成 Agent
    * 循环或别的驱动。**这是策略槽，不是让调用方绕过 Run 状态机的口子**——
@@ -197,13 +203,18 @@ export function startRun(input: {
    * 正在发的那条再读一遍，后一个观察者还会先看到后一条。
    */
   let published = buffer.length;
-  /** 允许公开到哪：非终态立刻跟上账；终态要等提交成功。 */
+  /** 允许公开到哪：持久 Run 的过程和终态都要等提交成功。 */
   let revealable = published;
   let revealing = false;
   let state: RunState = "prepared";
   let handleId: string | undefined;
   let cancelRequested = false;
   let terminalPublished: Promise<void> | undefined;
+  let progressTail = Promise.resolve();
+  let progressWriting = false;
+  let requestedPrefix = buffer.length;
+  let savedPrefix = buffer.length;
+  let progressFailure: PrologueError | undefined;
   const cancelListeners = new Set<() => void>();
   const onCancelRequest = (listener: () => void): (() => void) => {
     cancelListeners.add(listener);
@@ -243,6 +254,40 @@ export function startRun(input: {
     }
   };
 
+  const queueProgress = (): void => {
+    requestedPrefix = buffer.length;
+    if (input.onProgress === undefined) {
+      revealable = requestedPrefix;
+      reveal();
+      return;
+    }
+    if (progressWriting) return;
+    progressWriting = true;
+    progressTail = (async () => {
+      // Synchronous bursts and events arriving during I/O share a snapshot.
+      await Promise.resolve();
+      try {
+        while (savedPrefix < requestedPrefix) {
+          const end = requestedPrefix;
+          try {
+            await input.onProgress!(input.runRef.id, buffer.slice(0, end));
+          } catch {
+            progressFailure = createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "Run progress could not be saved during execution. Execution was stopped; only committed history is durable.");
+            cancelRequested = true;
+            for (const listener of [...cancelListeners]) listener();
+            if (handleId !== undefined) void input.host.cancelModelNetwork({ id: handleId }).catch(() => undefined);
+            if (!isTerminalRunState(state)) emit({ type: "failed", error: progressFailure });
+            throw progressFailure;
+          }
+          savedPrefix = end;
+          revealable = end;
+          reveal();
+        }
+      } finally { progressWriting = false; }
+    })();
+    void progressTail.catch(() => undefined);
+  };
+
   const emit = (event: ModelEvent): void => {
     if (isTerminalRunState(state)) {
       return;
@@ -261,15 +306,21 @@ export function startRun(input: {
       //
       // **收场由这儿说**：状态机在这一侧，让上面从事件里再猜一遍
       // 的话，判据就有两份，而只有这一份是真的。
-      terminalPublished = Promise.resolve(
-        input.onTerminal(input.runRef.id, [...buffer], state as TerminalRunState),
-      ).then(
-        () => {
-          revealable = buffer.length;
-          reveal();
-        },
-        () => undefined,
-      );
+      terminalPublished = (async () => {
+        await progressTail.catch(() => undefined);
+        if (progressFailure !== undefined) {
+          // A fast driver may finish while a progress write is still pending.
+          // Its provisional completion cannot turn a failed save into success.
+          state = "failed";
+          buffer[buffer.length - 1] = { type: "failed", error: progressFailure };
+          await work.catch(() => undefined);
+        }
+        await input.onTerminal(input.runRef.id, [...buffer], state as TerminalRunState);
+        revealable = buffer.length;
+        reveal();
+      })();
+      input.onTerminalPending?.(terminalPublished);
+      void terminalPublished.catch(() => undefined);
       return;
     }
     /*
@@ -278,8 +329,7 @@ export function startRun(input: {
      * 每条现读一次开关，不是开跑时定死：人跑到一半打开隐私，后面
      * 那些就该收着——**已经发出去的不追回**，那是另一回事。
      */
-    revealable = buffer.length;
-    reveal();
+    queueProgress();
   };
 
   const work = (async () => {
@@ -290,6 +340,11 @@ export function startRun(input: {
         await input.drive({
           runRef: input.runRef,
           emit,
+          flushProgress: async () => {
+            // Publication callbacks may append another control event.
+            while (progressWriting) await progressTail;
+            if (progressFailure !== undefined) throw progressFailure;
+          },
           isCancelled: () => cancelRequested,
           setHandleId: (id: string | undefined) => {
             handleId = id;

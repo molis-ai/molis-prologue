@@ -248,6 +248,8 @@ export interface AgentLoopInput {
   /** 结果往哪儿走：发事件、问取消、记句柄、读钟、记账。 */
   readonly run: {
     readonly emit: (event: ModelEvent) => void;
+    /** Runtime 装配的持久发布边界；直接临时循环可不提供。 */
+    readonly flushProgress?: () => Promise<void>;
     readonly isCancelled: () => boolean;
     readonly setHandleId: (id: string | undefined) => void;
     readonly now: () => Promise<ClockReading>;
@@ -383,6 +385,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
    * 上面那句话就不成立了，而后果是一个不会停的循环。
    */
   let compactionsForOverflow = 0;
+  const compactionUsageCalls = new Set<string>();
   const MAX_OVERFLOW_COMPACTIONS = 2;
   /**
    * 这一轮能调哪些工具。提升明文调用时按它认名字。
@@ -507,10 +510,14 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
     if (input.run.isCancelled() || input.run.signal?.aborted === true || needsReconcile()) {
       return { status: "cancelled" };
     }
+    input.run.usage.assertCanDispatch();
+    budget.assertCanDispatch(await input.run.now());
     const olderView = partitioned.older.map(toCompactionRecord);
     const retainedView = partitioned.retained.map(toCompactionRecord);
     input.run.emit({ type: "compaction-started" });
 
+    let usageRecorded = false;
+    let usageSaved: Promise<void> = Promise.resolve();
     const signal = input.run.signal;
     let settled: CompactOnceResult | undefined;
     let candidate: Extract<
@@ -548,6 +555,17 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       .then(() =>
         compactor({
           older: olderView,
+          reportUsage: async ({ callId, receipt }) => {
+            if (settled !== undefined || input.run.isCancelled() || signal?.aborted || needsReconcile()) return;
+            usageRecorded = true;
+            if (compactionUsageCalls.has(callId)) return usageSaved;
+            compactionUsageCalls.add(callId);
+            // The child model Run already wrote Runtime usage. Attribute only to this Run.
+            budget.record(receipt);
+            input.run.emit({ type: "compaction-usage-recorded", callId, receipt });
+            usageSaved = input.run.flushProgress?.() ?? Promise.resolve();
+            await usageSaved;
+          },
           ...(signal === undefined ? {} : { signal }),
           ...(partitioned.instructions.length < 1 ? {} : { instructions: partitioned.instructions }),
           ...(retainedView.length < 1 ? {} : { retained: retainedView }),
@@ -592,6 +610,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
     await gate;
     signal?.removeEventListener("abort", onAbort);
     stopReconcileWatch();
+    await usageSaved;
     void work;
 
     if (settled?.status === "cancelled") {
@@ -599,6 +618,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       return { status: "cancelled" };
     }
     if (settled?.status === "skipped") {
+      input.run.emit({ type: "compaction-skipped", usageRecorded });
       return { status: "skipped" };
     }
     if (settled?.status !== "compacted" || candidate === undefined) {
@@ -621,7 +641,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
      */
     history.length = 0;
     history.push(...candidate.history);
-    input.run.emit({ type: "compacted", replaced: candidate.replaced });
+    input.run.emit({ type: "compacted", replaced: candidate.replaced, usageRecorded });
     /*
      * 压完再叫一声。**这一次挡不住什么**——事已经做了；它是给要记账、
      * 要画界面的那些钩子用的。挡住只会让调用方以为没压过，而前缀已经
@@ -662,6 +682,8 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
    * 请求的暂停或转向，不能等下一轮开头才看见。
    */
   const applyModelBoundary = async (): Promise<boolean> => {
+    await input.run.flushProgress?.();
+    await input.guards.control.waitForSteers();
     if (input.guards.control.shouldStop() || input.run.isCancelled()) {
       return false;
     }
@@ -670,6 +692,8 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       if (!continued || input.guards.control.shouldStop() || input.run.isCancelled()) {
         return false;
       }
+      // 暂停期间也能提交补充；恢复时不能消费尚未保存的条目。
+      await input.guards.control.waitForSteers();
     }
     // 转向在**下一个模型边界**生效：当轮已经冻住的东西一律不动。
     /*
@@ -688,6 +712,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       // 人给了新指示：三个计数一起清零。**会话留着，接着跑。**
       breaker.noteNewInstruction();
     }
+    await input.run.flushProgress?.();
     // 没有当前生成：打断只把纠正留给下一次请求，不能把带纠正的新响应废掉。
     input.guards.control.clearInterrupt();
     return !(input.run.isCancelled() || input.guards.control.shouldStop());
@@ -1284,6 +1309,16 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       } catch {
         // **提炼失败不影响这一次的收场。** 它是附加物，不是主体。
       }
+      // Persist/publish the response before deciding that the person has no
+      // further input. Receipt writes may still be in flight at this point.
+      await input.run.flushProgress?.();
+      await input.guards.control.waitForSteers();
+      if (stopIfHalted([], false)) return;
+      if (input.guards.control.queuedSteers > 0) {
+        history.push({ kind: "text", role: "assistant", text: turnText, source: "assistant" });
+        continue;
+      }
+      // No await between the queue check and terminal control transition.
       done({ type: "completed" });
       return;
     }
@@ -1305,6 +1340,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       ),
     );
     for (const [index, call] of pending.entries()) {
+      await input.run.flushProgress?.();
       if (stopIfHalted(pending.slice(index), true)) {
         return;
       }

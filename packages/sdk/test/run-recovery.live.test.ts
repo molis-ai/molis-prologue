@@ -1,13 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type PrologueError, type Session } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
-import { createMemoryHost } from "../src/testing/api/index.js";
+import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.run-recovery.live", appVersion: "0.1.0" };
 const CHILD = fileURLToPath(new URL("./fixtures/run-recovery-child.mjs", import.meta.url));
@@ -40,9 +40,9 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
 
 type ChildRef = { readonly kind: string; readonly id: string; readonly revision: number };
 
-async function fromChild(mode: "run" | "completed" | "ephemeral"): Promise<{
+async function fromChild(mode: "run" | "completed" | "ephemeral" | "wrote" | "pending" | "unknown" | "question" | "progress" | "steer"): Promise<{
   temp: string;
-  before: { session: ChildRef; run: ChildRef; startedAtMs: number | undefined };
+  before: { session: ChildRef; run: ChildRef; startedAtMs: number | undefined; observed?: import("../src/index.js").ModelEvent[] };
 }> {
   const temp = mkdtempSync(join(tmpdir(), "prologue-run-recovery-"));
   root = temp;
@@ -535,6 +535,8 @@ describe("真实 Host 存储闸口", () => {
           (error: { code?: string }) => error.code,
         );
       await atStartCommit;
+      await expect(runtime.sessions.recoverRun(session.ref, { kind: "run", id: "older-run", revision: 1 }, 1))
+        .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
       const purging = session.purge(await session.previewPurge());
       const purgedWhileHeld = await Promise.race([
         purging.then(() => true),
@@ -569,5 +571,190 @@ describe("真实 Host 存储闸口", () => {
       await run?.cancel();
       await runtime?.shutdown();
     }
+  }, 20_000);
+});
+
+
+describe("公开核对与中断收口", () => {
+  it.each(["progress", "steer"] as const)("%s：已经发布的正文、真实读取结果与补充在强杀后按原顺序恢复，收口不重放", async mode => {
+    const { temp, before } = await fromChild(mode);
+    let modelCalls = 0;
+    const runtime = await createRuntime({ app: APP, preset: "local-agent", host: {
+      ...createNodeHost({ storageRoot: join(temp, "store") }),
+      prepareModelNetwork: async () => { modelCalls++; throw new Error("No model during recovery"); },
+    } });
+    try {
+      const sessionRef = before.session as { kind: "session"; id: string; revision: number };
+      const runRef = before.run as { kind: "run"; id: string; revision: number };
+      const session = (await runtime.sessions.open(sessionRef))!;
+      const prefix = await session.readRunProgress(runRef);
+      expect(before.observed?.some(event => event.type === "text-delta")).toBe(true);
+      expect(before.observed?.some(event => event.type === "tool-result" && event.text.includes("durable fixture content"))).toBe(true);
+      expect(before.observed?.some(event => event.type === "awaiting-input")).toBe(true);
+      expect(prefix.slice(0, before.observed!.length)).toEqual(before.observed);
+      expect(prefix.some(event => event.type === "completed")).toBe(false);
+      if (mode === "steer") {
+        expect(prefix.flatMap(event => event.type === "prompt" && event.steerId !== undefined ? [event.text] : [])).toEqual([
+          "Keep the existing tests unchanged.", "This supplement is not my answer to the question.",
+        ]);
+        expect(prefix.some(event => event.type === "steer-applied")).toBe(false);
+      }
+      await expect(session.replay(runRef)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+      const other = await runtime.sessions.create();
+      await expect(other.readRunProgress(runRef)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+      await expect(session.readRunProgress({ ...runRef, revision: 2 })).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+      const interrupted = (await runtime.sessions.inspectRecovery(sessionRef)).runs[0]!;
+      await runtime.sessions.recoverRun(sessionRef, runRef, interrupted.version);
+      const reopened = (await runtime.sessions.open(sessionRef))!;
+      const closed = await reopened.replay(runRef);
+      expect(closed.slice(0, prefix.length)).toEqual(prefix);
+      expect(closed.find(event => event.type === "run-recovered")).toMatchObject({ transcript: "durable-prefix" });
+      expect(closed.filter(event => event.type === "tool-call" && event.call.name === "read")).toHaveLength(1);
+      expect(closed.at(-1)).toMatchObject({ type: "failed", error: { code: "RUN_INTERRUPTED" } });
+      expect((await reopened.conversation()).turns[0]?.assistant).toBe("Inspecting the file. The durable content was read. ");
+      expect(readFileSync(join(temp, "project", "value.txt"), "utf8")).toBe("durable fixture content\n");
+      expect(modelCalls).toBe(0);
+    } finally { await runtime.shutdown(); }
+  }, 20_000);
+
+  it.each(["question", "steer"] as const)("%s：强杀后的新请求收到已提出且关闭的问题事实，不伪造用户回答或工具重放", async mode => {
+    const { temp, before } = await fromChild(mode);
+    const probe: MemoryHostPrepareProbe = {};
+    const model = createMemoryHost({ network: { model: true }, script: { frames: [
+      'data: {"choices":[{"index":0,"delta":{"content":"Observed recovery."}}]}\n',
+      'data: [DONE]\n',
+    ] } }, probe);
+    const runtime = await createRuntime({ app: APP, preset: "local-agent", network: { model: true }, host: {
+      ...createNodeHost({ storageRoot: join(temp, "store") }),
+      writeCredential: model.writeCredential,
+      replaceCredential: model.replaceCredential,
+      deleteCredential: model.deleteCredential,
+      inspectCredential: model.inspectCredential,
+      prepareModelNetwork: model.prepareModelNetwork,
+      executeModelNetwork: model.executeModelNetwork,
+      cancelModelNetwork: model.cancelModelNetwork,
+      inspectModelNetwork: model.inspectModelNetwork,
+    } });
+    try {
+      const sessionRef = before.session as { kind: "session"; id: string; revision: number };
+      const report = await runtime.sessions.inspectRecovery(sessionRef);
+      const interrupted = report.runs[0]!;
+      await runtime.sessions.recoverRun(sessionRef, interrupted.ref, interrupted.version);
+      expect(probe.bodies ?? []).toEqual([]);
+      const session = (await runtime.sessions.open(sessionRef))!;
+      const credential = await runtime.credentials.write({ label: "synthetic", secret: { plaintext: new TextEncoder().encode("synthetic-only") } });
+      const rootRef = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;
+      const { run } = await runtime.startAgentRun({ session, rootRef, history: "session",
+        start: { protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "local-script",
+          credentialRef: credential.ref, messages: [{ role: "user", text: "Explain the interruption without taking action." }] },
+        agent: { mode: "plan", idempotencyKey: "recovery-question-continuation" } });
+      const ended = await new Promise<string>(resolve => run.subscribe(event => {
+        if (["completed", "failed", "cancelled"].includes(event.type)) resolve(event.type);
+      }));
+      expect(ended).toBe("completed");
+      expect(probe.bodies).toHaveLength(1);
+      const messages = (JSON.parse(probe.bodies![0]!) as { messages: { role: string; content: string }[] }).messages;
+      const facts = messages.filter(message => typeof message.content === "string" && message.content.startsWith("[historical runtime "))
+        .map(message => JSON.parse(message.content.slice(message.content.indexOf("\n") + 1)) as { kind: string; text?: string });
+      const recovery = JSON.parse(facts.find(fact => fact.kind === "run-recovery")!.text!) as { unansweredQuestions: unknown[]; note: string };
+      expect(recovery.unansweredQuestions).toEqual([{ ...interrupted.questions[0], state: "closed-without-answer" }]);
+      expect(recovery.note).toContain("Listed questions were already asked");
+      expect(messages.filter(message => message.role === "user" && !message.content.startsWith("[historical ")).map(message => message.content))
+        .toEqual(["Keep this synthetic task open.", ...(mode === "steer" ? ["Keep the existing tests unchanged.", "This supplement is not my answer to the question."] : []), "Explain the interruption without taking action."]);
+      if (mode === "steer") {
+        expect(facts.filter(fact => fact.kind === "steer-received")).toHaveLength(2);
+        expect(facts.filter(fact => fact.kind === "steer-application-unconfirmed")).toHaveLength(2);
+        expect(facts.some(fact => fact.kind === "steer-applied")).toBe(false);
+      }
+      expect(await runtime.effects.pendings.read(interrupted.questions[0]!.ref)).toMatchObject({ state: "cancelled" });
+    } finally { await runtime.shutdown(); }
+  }, 20_000);
+
+  it.each(["run", "wrote", "pending", "question"] as const)("%s: 原任务与实际操作保留，关闭中断不重放，重启可继续读原历史", async mode => {
+    const { temp, before } = await fromChild(mode);
+    let modelCalls = 0;
+    const open = () => createRuntime({ app: APP, host: { ...createNodeHost({ storageRoot: join(temp, "store") }),
+      prepareModelNetwork: async () => { modelCalls++; throw new Error("Recovery must not request a model"); } }, preset: "local-agent" });
+    let runtime = await open();
+    const sessionRef = before.session as { kind: "session"; id: string; revision: number };
+    const runRef = before.run as { kind: "run"; id: string; revision: number };
+    try {
+      const report = await runtime.sessions.inspectRecovery(sessionRef);
+      expect(report.runs).toHaveLength(1);
+      const interrupted = report.runs[0]!;
+      expect(interrupted.canClose).toBe(true);
+      if (mode === "wrote" || mode === "pending") expect(interrupted.operations.map(item => item.outcome)).toEqual([mode === "wrote" ? "completed" : "not-dispatched"]);
+      if (mode === "pending") expect(interrupted.waiting).toBe(1);
+      const other = await runtime.sessions.create();
+      await expect(runtime.sessions.recoverRun(other.ref, runRef, interrupted.version)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+      await expect(runtime.sessions.recoverRun(sessionRef, runRef, interrupted.version + 1)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      expect((await runtime.sessions.recoverRun(sessionRef, runRef, interrupted.version)).runs).toEqual([]);
+      await runtime.sessions.recoverRun(sessionRef, runRef, interrupted.version);
+      const session = (await runtime.sessions.open(sessionRef))!;
+      const events = await session.replay(runRef);
+      expect(events.filter(event => event.type === "run-recovered")).toHaveLength(1);
+      if (mode === "question") {
+        expect(interrupted.questions[0]?.prompt).toBe("Should tests run?");
+        expect(events.find(event => event.type === "run-recovered")).toMatchObject({ questions: interrupted.questions });
+        expect(await runtime.effects.pendings.read(interrupted.questions[0]!.ref)).toMatchObject({ state: "cancelled", why: "Should tests run?" });
+        expect(await runtime.effects.pendings.readByOrigin({ session: sessionRef.id, run: runRef.id })).toEqual([expect.objectContaining({ state: "cancelled", why: "Should tests run?" })]);
+      }
+      expect(events.at(-1)).toMatchObject({ type: "failed", error: { code: "RUN_INTERRUPTED" } });
+      expect(events.some(event => event.type === "completed")).toBe(false);
+      expect(events.filter(event => event.type === "text-delta" || event.type === "tool-result")).toEqual([]);
+      const conversation = await session.conversation();
+      expect(conversation.turns[0]?.user[0]?.text).toBe("Keep this synthetic task open.");
+      expect(conversation.turns[0]?.entries.some(entry => entry.kind === "recovery")).toBe(true);
+      expect((await runtime.listOpenWork()).items.filter(item => item.origin.session === sessionRef.id)).toEqual([]);
+      if (mode === "wrote" || mode === "pending") expect(readFileSync(join(temp, "project", "value.txt"), "utf8")).toBe(mode === "wrote" ? "after\n" : "before\n");
+      await runtime.shutdown(); runtime = await open();
+      expect((await runtime.sessions.inspectRecovery(sessionRef)).runs).toEqual([]);
+      expect(await (await runtime.sessions.open(sessionRef))!.replay(runRef)).toEqual(events);
+      expect(modelCalls).toBe(0);
+    } finally { await runtime.shutdown(); }
+  }, 20_000);
+
+  it("中断收口的原子提交失败不会留下半份终态，重试不重复写入", async () => {
+    const { temp, before } = await fromChild("wrote");
+    const actual = createNodeHost({ storageRoot: join(temp, "store") });
+    let rejectRecovery = true;
+    const storage = new Proxy(actual.storage, {
+      get(target, key) {
+        if (key === "commitBatch") return async (inputs: Parameters<typeof actual.storage.commitBatch>[0]) => {
+          if (rejectRecovery && inputs.some(item => item.kind.endsWith("~runs") && item.secureBody
+            && new TextDecoder().decode(item.secureBody).includes('"run-recovered"'))) throw new Error("Recovery commit unavailable");
+          return target.commitBatch(inputs);
+        };
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === "function" ? (value as (...args: never[]) => unknown).bind(target) : value;
+      },
+    });
+    const runtime = await createRuntime({ app: APP, host: { ...actual, storage }, preset: "local-agent" });
+    const sessionRef = before.session as { kind: "session"; id: string; revision: number };
+    const runRef = before.run as { kind: "run"; id: string; revision: number };
+    try {
+      const initial = await runtime.sessions.inspectRecovery(sessionRef);
+      await expect(runtime.sessions.recoverRun(sessionRef, runRef, initial.runs[0]!.version)).rejects.toThrow();
+      expect(await (await runtime.sessions.open(sessionRef))!.terminalRuns()).toEqual([]);
+      expect((await runtime.sessions.inspectRecovery(sessionRef)).runs).toEqual(initial.runs);
+      rejectRecovery = false;
+      await runtime.sessions.recoverRun(sessionRef, runRef, initial.runs[0]!.version);
+      expect(await (await runtime.sessions.open(sessionRef))!.terminalRuns()).toEqual([runRef]);
+      expect(readFileSync(join(temp, "project", "value.txt"), "utf8")).toBe("after\n");
+    } finally { await runtime.shutdown(); }
+  }, 20_000);
+
+  it("真实写入后丢失派出回执仍为未知，不能靠点击核对重写结果", async () => {
+    const { temp, before } = await fromChild("unknown");
+    const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(temp, "store") }), preset: "local-agent" });
+    const sessionRef = before.session as { kind: "session"; id: string; revision: number };
+    const runRef = before.run as { kind: "run"; id: string; revision: number };
+    try {
+      const report = await runtime.sessions.inspectRecovery(sessionRef);
+      expect(report.runs[0]).toMatchObject({ canClose: false, operations: [{ outcome: "unknown" }] });
+      await expect(runtime.sessions.recoverRun(sessionRef, runRef, report.runs[0]!.version)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      await expect((await runtime.sessions.open(sessionRef))!.terminalRuns()).resolves.toEqual([]);
+      expect(readFileSync(join(temp, "project", "value.txt"), "utf8")).toBe("after\n");
+    } finally { await runtime.shutdown(); }
   }, 20_000);
 });

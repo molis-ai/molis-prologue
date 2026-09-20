@@ -57,3 +57,5 @@ Agent 压缩可用显式 excerpts 空数组表达“不新增摘录”，仍须�
 显式固定文本资料由Resource持有原字节、Agent冻结引用、composition有界读取，再经本模块按必需数据装包。失效/超限不退化为标题或当前路径正文。见 [消费合同](../../../../docs/slices/agent-text-materials.md)。
 
 固定资料消费补充（2026-09-16）：按 [资料合同](../../../../docs/slices/agent-text-materials.md) 的线路修复，Context负责数据条目的显式JSON来源包装及预算，composition两个入模入口复用同一表示；原pack正文不变，资料不能伪装成裸用户授权。
+
+上下文整理器可通过既有输入的 reportUsage 转交同 Runtime 已结算调用；父 Run 只记录归属与本轮预算，不重复记录 Runtime 总预算。硬边界、可替换摘要器、App 模型选择及失败/取消/恢复见 [整理用量合同](../../../../docs/slices/compaction-usage.md)。无新增阈值或用户设置。

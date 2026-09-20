@@ -67,7 +67,9 @@ export interface AgentControl {
    * **排队，不覆盖。** 人连说两句话，第二句不该把第一句吃掉——那两句
    * 往往是一件事的两半（「换个方向」＋「顺便看下那个文件」）。
    */
-  steer(input: SteerInput): void;
+  steer(input: SteerInput): Promise<void>;
+  /** 等待已接收要求的持久回执，模型边界不得抢先消费。 */
+  waitForSteers(): Promise<void>;
   /** 下一轮消费**一条**转向。队列空时是 `undefined`。 */
   takeSteer(): string | undefined;
   /** 排着几条还没轮到的转向。 */
@@ -116,10 +118,18 @@ const TERMINAL: readonly AgentControlState[] = [
 
 export function createAgentControl(
   frozen: FrozenStart,
-  hooks?: { readonly onStop?: (reason: "stopped" | "cancelled") => void },
+  hooks?: {
+    readonly onStop?: (reason: "stopped" | "cancelled") => void;
+    readonly onSteer?: (id: string, input: SteerInput) => Promise<void>;
+    readonly onSteerApplied?: (id: string) => void;
+  },
 ): AgentControl {
   let state: AgentControlState = "running";
-  const steers: string[] = [];
+  const steers: { id: string; text: string; ready: boolean }[] = [];
+  let steerSequence = 0;
+  const receiving = new Set<Promise<void>>();
+  let receivingTail = Promise.resolve();
+  let steerFailure: unknown;
   let interrupt = false;
   let settledEffects = 0;
   const listeners = new Set<() => void>();
@@ -230,26 +240,52 @@ export function createAgentControl(
       return TERMINAL.includes(state);
     },
 
-    steer(input): void {
+    steer(input): Promise<void> {
       const { text } = input;
       assertLive("steered");
       if (typeof text !== "string" || text.trim() === "") {
         throw createPrologueError("AGENT_CONTROL_INVALID", "A steer needs something to say.");
       }
       // 只排队，不立刻插进当前轮——当前轮已经冻住了。
-      steers.push(text);
+      const entry = { id: `steer-${++steerSequence}`, text, ready: hooks?.onSteer === undefined };
+      steers.push(entry);
       if (input.interrupt === true) {
         interrupt = true;
       }
       notify();
+      if (!hooks?.onSteer) return Promise.resolve();
+      // 接收时刻和持久写入也按提交顺序，不能由两个异步 Host 调用抢排。
+      const received = receivingTail.then(() => hooks.onSteer!(entry.id, input)).then(() => {
+        entry.ready = true;
+      }, (error: unknown) => {
+        steerFailure = error;
+        const index = steers.indexOf(entry);
+        if (index >= 0) steers.splice(index, 1);
+        notify();
+        throw error;
+      }).finally(() => { receiving.delete(received); });
+      receiving.add(received);
+      receivingTail = received;
+      // Older callers may ignore the receipt; the model boundary still sees failure.
+      void received.catch(() => undefined);
+      return received;
+    },
+
+    async waitForSteers(): Promise<void> {
+      while (receiving.size > 0) await Promise.all([...receiving]);
+      if (steerFailure !== undefined) throw steerFailure;
     },
 
     takeSteer(): string | undefined {
+      if (steers[0]?.ready === false) {
+        throw createPrologueError("AGENT_CONTROL_INVALID", "Wait for the steer receipt before applying it.");
+      }
       const next = steers.shift();
       if (next !== undefined) {
+        hooks?.onSteerApplied?.(next.id);
         notify();
       }
-      return next;
+      return next?.text;
     },
 
     get queuedSteers() {

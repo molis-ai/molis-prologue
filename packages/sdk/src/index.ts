@@ -1203,3 +1203,5 @@ export {
   type MutationShape,
   type DataSourceMutationPreview,
 } from "./data-source/api/index.js";
+
+export type { InterruptedRun, RunRecoveryOperation, RunRecoveryView, SessionRecoveryReport } from "./session/api/index.js";

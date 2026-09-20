@@ -56,6 +56,10 @@ startAgentRun 显式选择会话历史时，由装配层从 Session 公开投影
 
 本 Run 用户原话与已生效 steer 在同一份当前上下文中原序保留。Agent 维护历史来源与原子候选，Context 校验摘录，Runtime 提供真实 ContextPack 来源及窗口预算；不改 Provider 消息协议或执行账。失败/取消不提交。见 [压缩保留合同](../../../../docs/slices/compaction-retention.md)。
 
+Runtime 返回的 `control.steer(input)` 是异步接收回执：持久 Session 在原 Run 保存用户 prompt 后才成功，调用方应 await 后确认收到。下一模型边界依提交顺序消费，并发出 `steer-applied`；只表示加入上下文，不表示模型已遵循。收工前检查排队要求，失败和停止不复活旧 Run。独立 `createAgentControl` 未装接收 hook 时仍同步排队并返回已完成 Promise；使用异步 hook 时，直接消费方先 `waitForSteers()`。见 [恢复与补充要求合同](../../../../docs/slices/run-recovery.md)。
+
 ## 同 Run 原生响应历史
 
 Agent 通过 Model 窄口保留当前 Run 完整原生响应，并仅向原协议、地址和模型续接。工具执行仍只走原 Tool/Effect 链；签名不发公开事件、不入便携事实历史。原生块按实际内容计入预算，与工具批次一并压缩或保留。跨 Run 沿 Session 事实投影。见 [消费修复合同](../../../../docs/slices/model-native-continuation.md)。
+
+上下文整理器可通过既有输入的 reportUsage 转交同 Runtime 已结算调用；父 Run 只记录归属与本轮预算，不重复记录 Runtime 总预算。硬边界、可替换摘要器、App 模型选择及失败/取消/恢复见 [整理用量合同](../../../../docs/slices/compaction-usage.md)。无新增阈值或用户设置。

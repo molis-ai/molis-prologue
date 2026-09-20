@@ -27,6 +27,8 @@ export interface PersistedRun {
   readonly runId: string;
   readonly startedAtMs?: number;
   readonly state?: string;
+  /** V1: published events were persisted before delivery; absence is a legacy opening-only record. */
+  readonly progressVersion?: 1;
 }
 
 /** 落盘的那部分。正文在加密体里，这里只有状态。 */

@@ -760,6 +760,9 @@ export function createEffectChain(input: {
     read(ref) {
       return book.public.read(ref);
     },
+    readByOrigin(origin) {
+      return book.public.readByOrigin(origin);
+    },
     answer(ref, answer, now) {
       return enqueue(() => answerOne(ref, answer, now));
     },

@@ -11,6 +11,7 @@ import { isTerminalEventType, type TerminalRunState } from "./run.js";
 export interface ConversationUserMessage {
   readonly text: string;
   readonly atMs: number;
+  readonly steerId?: string;
 }
 
 /**
@@ -20,7 +21,9 @@ export interface ConversationUserMessage {
  * 系统提示、隐藏推理、未知 Provider 帧不在这里。
  */
 export type ConversationFact =
-  | { readonly kind: "user"; readonly text: string; readonly atMs: number }
+  | { readonly kind: "recovery"; readonly text: string }
+  | { readonly kind: "user"; readonly text: string; readonly atMs: number; readonly steerId?: string }
+  | { readonly kind: "steer-applied"; readonly steerId: string }
   | { readonly kind: "assistant"; readonly text: string }
   | {
       readonly kind: "tool-call";
@@ -112,9 +115,31 @@ export function projectConversationTurn(
   for (const event of events) {
     if (event.type === "prompt" && event.role === "user") {
       flushAssistant();
-      const message = Object.freeze({ text: event.text, atMs: event.atMs });
+      const message = Object.freeze({ text: event.text, atMs: event.atMs,
+        ...(event.steerId === undefined ? {} : { steerId: event.steerId }) });
       user.push(message);
-      entries.push(Object.freeze({ kind: "user", text: event.text, atMs: event.atMs }));
+      entries.push(Object.freeze({ kind: "user", ...message }));
+      continue;
+    }
+    if (event.type === "steer-applied") {
+      flushAssistant();
+      entries.push(Object.freeze({ kind: "steer-applied", steerId: event.steerId }));
+      continue;
+    }
+    if (event.type === "run-recovered") {
+      flushAssistant();
+      entries.push(Object.freeze({ kind: "recovery", text: JSON.stringify({
+        transcript: event.transcript,
+        operations: event.operations,
+        unansweredQuestions: (event.questions ?? []).map(question => ({
+          ...question,
+          state: "closed-without-answer",
+        })),
+        note: (event.transcript === "durable-prefix"
+          ? "The persisted event prefix was recovered; any unreported tail or usage remains unknown. "
+          : "Streaming output and usage were not recovered. ")
+          + "Completed operations must not be replayed; failed does not mean rolled back. Re-read current files before deciding how to continue. Listed questions were already asked; their waits have ended without a submitted answer. They are not active and must not be described as unasked or still waiting. An unsent draft is not a user answer or instruction. Missing stream events do not prove that an action never happened.",
+      }) }));
       continue;
     }
     if (event.type === "text-delta") {

@@ -32,7 +32,13 @@ async function setup(path: "model" | "agent", script: MemoryHostScript = { frame
     ...baseHost,
     executeModelNetwork: async (input: Parameters<typeof baseHost.executeModelNetwork>[0]) => {
       await dispatchGate;
-      return baseHost.executeModelNetwork(input);
+      const running = baseHost.executeModelNetwork(input);
+      // The hanging MemoryHost dispatches but emits no frames itself. Feed the
+      // chosen prefix after dispatch; cancellation releases its actual waiter.
+      if (script.hang) for (const frame of script.frames ?? []) {
+        input.onFrame(typeof frame === "string" ? frame : new TextDecoder().decode(frame));
+      }
+      return running;
     },
   };
   const runtime = await createRuntime({
@@ -119,7 +125,10 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
   it("keeps streamed usage on cancellation and never records a zero-dispatch failure", async () => {
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
-    const { runtime, execute, session } = await setup(path, { frames: FRAMES }, undefined, gate);
+    // Keep the provider active after its first usage receipt. Publication now
+    // waits for durable storage; a fully synchronous completed response could
+    // legitimately finish before that receipt reaches the observer.
+    const { runtime, execute, session } = await setup(path, { frames: [START], hang: true }, undefined, gate);
     try {
       const run = await execute();
       const observed = observe(run, event => { if (event.type === "usage") void run.cancel(); });

@@ -114,6 +114,83 @@ async function boot(input: {
 }
 
 describe("打断：同 Run 继续，取消优先", () => {
+  it("正文发布时连发两条补充不会被 completed 遗落，下一请求及持久历史均按序保留", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const inner = createMemoryHost({ script: { turns: [says("first response"), says("after both instructions")] } }, probe);
+    const { runtime, session, run, control, seen, ended } = await boot({ host: inner, probe });
+    const receipts: Promise<void>[] = [];
+    run.subscribe(event => {
+      if (event.type === "text-delta" && event.text === "first response") {
+        receipts.push(control.steer({ text: "first: read current files" }), control.steer({ text: "second: leave tests unchanged" }));
+      }
+    });
+    try {
+      expect((await ended).type).toBe("completed");
+      await Promise.all(receipts);
+      expect(receipts).toHaveLength(2);
+      expect(probe.bodies).toHaveLength(2);
+      const messages = JSON.parse(probe.bodies![1]!).messages as Array<{ role: string; content: string }>;
+      const texts = messages.map(message => message.content);
+      expect(texts.indexOf("first response")).toBeLessThan(texts.indexOf("first: read current files"));
+      expect(texts.indexOf("first: read current files")).toBeLessThan(texts.indexOf("second: leave tests unchanged"));
+      expect(seen.filter(event => event.type === "steer-applied")).toEqual([
+        { type: "steer-applied", steerId: "steer-1" }, { type: "steer-applied", steerId: "steer-2" },
+      ]);
+      const replay = await session.replay(run.ref);
+      expect(replay).toEqual(seen);
+      const conversation = await session.conversation();
+      expect(conversation.turns[0]?.user.map(message => message.text)).toEqual(["go", "first: read current files", "second: leave tests unchanged"]);
+      expect(() => control.steer({ text: "too late" })).toThrow();
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("持久提交挂起时不确认收到，停止后已保存原话仍在而不能伪称已应用", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const inner = createMemoryHost({ script: { frames: [], hang: true } }, probe);
+    const { runtime, session, run, control, seen, ended } = await boot({ host: inner, probe });
+    await waitUntil("provider active", () => (probe.prepareCount ?? 0) > 0);
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const commit = inner.storage.commit.bind(inner.storage);
+    inner.storage.commit = async input => {
+      if (input.metadata.state === "running") { entered.resolve(); await gate.promise; }
+      return commit(input);
+    };
+    let accepted = false;
+    const receipt = control.steer({ text: "keep this saved instruction" }).then(() => { accepted = true; });
+    try {
+      await entered.promise;
+      expect(accepted).toBe(false);
+      expect(seen.some(event => event.type === "prompt" && event.steerId !== undefined)).toBe(false);
+      gate.resolve();
+      await receipt;
+      expect((await session.readRunProgress(run.ref)).some(event => event.type === "prompt" && event.text === "keep this saved instruction")).toBe(true);
+      control.stop("stopped");
+      await ended;
+      expect((await session.replay(run.ref)).some(event => event.type === "prompt" && event.text === "keep this saved instruction")).toBe(true);
+      expect(seen.some(event => event.type === "steer-applied")).toBe(false);
+    } finally { gate.resolve(); await runtime.shutdown(); }
+  });
+
+  it("补充原话保存失败则回执拒绝并停止，不调用后续模型或假称收到", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const inner = createMemoryHost({ script: { frames: [], hang: true } }, probe);
+    const { runtime, control, seen, ended } = await boot({ host: inner, probe });
+    await waitUntil("provider active", () => (probe.prepareCount ?? 0) > 0);
+    const commit = inner.storage.commit.bind(inner.storage);
+    inner.storage.commit = async input => {
+      if (input.metadata.state === "running") throw new Error("disk full");
+      return commit(input);
+    };
+    try {
+      await expect(control.steer({ text: "unsaved instruction" })).rejects.toMatchObject({ code: "SESSION_LEDGER_COMMIT_FAILED" });
+      expect(await ended).toMatchObject({ type: "failed", error: { code: "SESSION_LEDGER_COMMIT_FAILED" } });
+      expect(probe.prepareCount).toBe(1);
+      expect(seen.some(event => event.type === "steer-applied")).toBe(false);
+      expect(seen.some(event => event.type === "completed")).toBe(false);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("静默流上打断不等下一帧，纠正进下一次请求，半句不回放", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const inner = createMemoryHost(

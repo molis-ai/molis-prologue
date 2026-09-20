@@ -1,3 +1,4 @@
+import type { UsageReceipt } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { contextItem, type ContextItem } from "./provenance.js";
 import { packContext, type ContextPack } from "./pack.js";
@@ -237,6 +238,9 @@ export type ContextCompactor = (input: {
   readonly instructions?: readonly string[];
   /** 本 Run 已经提交、不可再改写的摘录。 */
   readonly retained?: readonly ContextCompactionRecord[];
+  /** Forward finalized calls already charged by the same Runtime; await persistence.
+   * This attributes to the parent Run only, never charges the Runtime again. */
+  readonly reportUsage?: (entry: { readonly callId: string; readonly receipt: UsageReceipt }) => Promise<void>;
 }) => Promise<ContextCompactionResult>;
 
 export function isContextCompactionExcerptResult(

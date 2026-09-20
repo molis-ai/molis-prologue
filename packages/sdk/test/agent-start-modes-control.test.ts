@@ -301,6 +301,47 @@ describe("开始时指定", () => {
 });
 
 describe("控制：停止、暂停、转向、重试", () => {
+  it("接收回执串行，挂起时不可消费；两条原文按顺序应用", async () => {
+    const first = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    const applied: string[] = [];
+    const c = createAgentControl(frozen({ idempotencyKey: "receipt" }), {
+      onSteer: async (id, input) => {
+        calls.push(`${id}:${input.text}`);
+        if (id === "steer-1") { entered.resolve(); await first.promise; }
+      },
+      onSteerApplied: id => { applied.push(id); },
+    });
+    const one = c.steer({ text: "先看当前文件" });
+    const two = c.steer({ text: "不要修改测试" });
+    const boundary = c.waitForSteers();
+    await entered.promise;
+    expect(calls).toEqual(["steer-1:先看当前文件"]);
+    expect(failure(() => c.takeSteer()).code).toBe("AGENT_CONTROL_INVALID");
+    first.resolve();
+    await Promise.all([one, two, boundary]);
+    expect(calls).toEqual(["steer-1:先看当前文件", "steer-2:不要修改测试"]);
+    expect(c.takeSteer()).toBe("先看当前文件");
+    expect(c.takeSteer()).toBe("不要修改测试");
+    expect(applied).toEqual(["steer-1", "steer-2"]);
+  });
+
+  it("接收失败同时拒绝回执与模型边界，后续条目不能越过失败", async () => {
+    const error = new Error("storage unavailable");
+    let calls = 0;
+    const c = createAgentControl(frozen({ idempotencyKey: "failed-receipt" }), {
+      onSteer: async () => { calls++; throw error; },
+    });
+    const one = c.steer({ text: "先核对" });
+    const two = c.steer({ text: "再修改" });
+    await expect(one).rejects.toBe(error);
+    await expect(two).rejects.toBe(error);
+    await expect(c.waitForSteers()).rejects.toBe(error);
+    expect(calls).toBe(1);
+    expect(c.queuedSteers).toBe(0);
+  });
+
   function control() {
     return createAgentControl(frozen({ idempotencyKey: "k", mode: "build" }));
   }

@@ -184,6 +184,7 @@ async function beginCompactRun(input: {
   readonly cred: Awaited<ReturnType<typeof agentRuntime>>["cred"];
   readonly grant: Awaited<ReturnType<typeof agentRuntime>>["grant"];
   readonly key: string;
+  readonly maxTokens?: number;
   readonly context?: { readonly compactAboveTokens?: number; readonly projectTrusted?: boolean };
   readonly compactor?: ContextCompactor;
   readonly model?: string;
@@ -208,7 +209,7 @@ async function beginCompactRun(input: {
       credentialRef: input.cred.ref,
       messages: [{ role: "user", text: "go" }],
     },
-    agent: { idempotencyKey: input.key, mode: "plan" },
+    agent: { idempotencyKey: input.key, mode: "plan", ...(input.maxTokens === undefined ? {} : { budget: { maxTokens: input.maxTokens } }) },
     history: "session",
     ...(input.context === undefined ? {} : { context: input.context }),
     ...(input.compactor === undefined ? {} : { compactor: input.compactor }),
@@ -649,4 +650,66 @@ describe("公开路径：摘要等待期间的暂停边界", () => {
     expect(seen.some((one) => one.type === "compacted")).toBe(true);
     await runtime.shutdown();
   }, 20_000);
+});
+
+
+describe("整理调用的原回执归入父 Run", () => {
+  for (const outcome of ["success", "invalid", "budget"] as const) it(outcome, async () => {
+    const modelReply = { frames: [
+      'data: {"choices":[{"index":0,"delta":{"content":"summary"}}],"usage":{"prompt_tokens":13,"completion_tokens":7}}\n',
+      'data: [DONE]\n',
+    ] };
+    const { runtime, cred, grant } = await agentRuntime({ seed: true, turns: [modelReply, modelReply] });
+    try {
+      let before = 0;
+      const seen: ModelEvent[] = [];
+      const { run, session } = await beginCompactRun({ runtime, cred, grant, key: `usage-${outcome}`,
+        context: { compactAboveTokens: 1 }, ...(outcome === "budget" ? { maxTokens: 10 } : {}),
+        compactor: async request => {
+          before = runtime.usage.spentTokens;
+          const childSession = await runtime.sessions.create({ ephemeral: true });
+          const child = await childSession.startRun({ protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions",
+            model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "Select original context." }] });
+          const childEvents: ModelEvent[] = [];
+          await waitTerminal(child, childEvents);
+          const recorded = childEvents.find((event): event is Extract<ModelEvent, { type: "usage-recorded" }> => event.type === "usage-recorded")!;
+          expect(recorded.receipt.input.tokens).toBe(13);
+          expect(request.reportUsage).toBeTypeOf("function");
+          await request.reportUsage!(recorded);
+          await request.reportUsage!(recorded);
+          expect(runtime.usage.spentTokens - before).toBe(20);
+          return outcome === "invalid" ? " " : "short summary";
+        },
+      });
+      const end = await waitTerminal(run, seen);
+      expect(end.type).toBe(outcome === "success" ? "completed" : "failed");
+      const attributed = seen.filter(event => event.type === "compaction-usage-recorded");
+      expect(attributed).toHaveLength(1);
+      expect(runtime.usage.spentTokens - before).toBe(outcome === "success" ? 40 : 20);
+      expect((await session.replay(run.ref)).filter(event => event.type === "compaction-usage-recorded")).toEqual(attributed);
+      expect(runtime.usage.spentTokens - before).toBe(outcome === "success" ? 40 : 20);
+      if (outcome === "success") expect(seen.find(event => event.type === "compacted")).toMatchObject({ usageRecorded: true });
+      if (outcome === "budget") expect(end).toMatchObject({ type: "failed", error: { code: "AGENT_BUDGET_EXCEEDED" } });
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("取消后迟到的摘要回执不能改写父 Run", async () => {
+    const { runtime, cred, grant } = await agentRuntime({ seed: true });
+    let release!: () => void, report!: NonNullable<Parameters<ContextCompactor>[0]["reportUsage"]>;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    try {
+      const { run, control, session } = await beginCompactRun({ runtime, cred, grant, key: "usage-cancel", context: { compactAboveTokens: 1 },
+        compactor: async request => { report = request.reportUsage!; await waiting; return "summary"; },
+      });
+      const seen: ModelEvent[] = [], ended = waitTerminal(run, seen);
+      await waitUntil("compactor", () => report !== undefined);
+      await control.stop("stopped"); await ended;
+      const before = await session.replay(run.ref);
+      await report({ callId: "late", receipt: { input: { source: "reported", tokens: 1 }, output: { source: "reported", tokens: 1 },
+        cacheRead: { source: "unknown", tokens: undefined }, cacheWrite: { source: "unknown", tokens: undefined }, cost: { source: "unknown", amount: undefined, currency: undefined } } });
+      release(); await new Promise(resolve => setTimeout(resolve, 5));
+      expect(await session.replay(run.ref)).toEqual(before);
+      expect(seen.some(event => event.type === "compaction-usage-recorded")).toBe(false);
+    } finally { release(); await runtime.shutdown(); }
+  });
 });

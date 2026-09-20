@@ -345,6 +345,102 @@ describe("Run 终态回放", () => {
 });
 
 describe("Run 事件发布", () => {
+  it("过程写入挂起时不发布，连续片段合并且终态不能越过过程账", async () => {
+    const { runtime, host, credentialRef } = await ready();
+    const session = await runtime.sessions.create();
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const commit = host.storage.commit.bind(host.storage);
+    let snapshots = 0;
+    let concurrent = 0;
+    let maxConcurrent = 0;
+    host.storage.commit = async input => {
+      if (input.metadata.state !== "running") return commit(input);
+      snapshots += 1;
+      maxConcurrent = Math.max(maxConcurrent, ++concurrent);
+      try { enter(); await held; return await commit(input); }
+      finally { concurrent -= 1; }
+    };
+    const run = await session.startRun(start(credentialRef), async ({ emit, flushProgress }) => {
+      for (let i = 0; i < 100; i += 1) emit({ type: "text-delta", text: `${i} ` });
+      await flushProgress();
+      emit({ type: "completed" });
+    });
+    const seen: ModelEvent[] = [];
+    run.subscribe(event => seen.push(event));
+    try {
+      await entered;
+      expect(seen.map(event => event.type)).toEqual(["prompt"]);
+      expect(await session.readRunProgress(run.ref)).toEqual(seen);
+      expect(await session.terminalRuns()).toEqual([]);
+      const ended = terminal(run);
+      release();
+      await ended;
+      expect(seen.filter(event => event.type === "text-delta")).toHaveLength(100);
+      expect(seen.at(-1)?.type).toBe("completed");
+      expect(await session.replay(run.ref)).toEqual(seen);
+      expect({ snapshots, maxConcurrent }).toEqual({ snapshots: 1, maxConcurrent: 1 });
+    } finally { release(); await runtime.shutdown(); }
+  });
+
+  it("过程持久化失败时取消驱动，不派下一步，也不发布假完成", async () => {
+    const { runtime, host, credentialRef } = await ready();
+    const session = await runtime.sessions.create();
+    const commit = host.storage.commit.bind(host.storage);
+    host.storage.commit = async input => {
+      if (input.metadata.state === "running") throw new Error("disk full");
+      return commit(input);
+    };
+    let nextStep = 0;
+    let cancelled = 0;
+    const run = await session.startRun(start(credentialRef), async ({ emit, flushProgress, onCancelRequest }) => {
+      onCancelRequest(() => { cancelled += 1; });
+      emit({ type: "text-delta", text: "Uncommitted progress" });
+      await flushProgress();
+      nextStep += 1;
+      emit({ type: "completed" });
+    });
+    try {
+      await terminal(run);
+      const events = await session.replay(run.ref);
+      expect({ nextStep, cancelled, state: run.state }).toEqual({ nextStep: 0, cancelled: 1, state: "failed" });
+      expect(events.at(-1)).toMatchObject({ type: "failed", error: { code: "SESSION_LEDGER_COMMIT_FAILED" } });
+      expect(events.some(event => event.type === "completed")).toBe(false);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("清除与正在保存的过程交错时，不留下或复活 Run", async () => {
+    const { runtime, host, credentialRef } = await ready();
+    const session = await runtime.sessions.create();
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const commit = host.storage.commit.bind(host.storage);
+    host.storage.commit = async input => {
+      if (input.metadata.state === "running") { enter(); await held; }
+      return commit(input);
+    };
+    const run = await session.startRun(start(credentialRef), async ({ emit, flushProgress }) => {
+      emit({ type: "text-delta", text: "Before purge" });
+      await flushProgress();
+      emit({ type: "text-delta", text: "After purge request" });
+      await flushProgress();
+      emit({ type: "completed" });
+    });
+    try {
+      await entered;
+      const purging = session.purge(await session.previewPurge());
+      release();
+      await purging;
+      await run.cancel();
+      expect(await runtime.sessions.open(session.ref)).toBeUndefined();
+      expect((await runtime.store.list({ kind: "runs" })).records.filter(record => !record.tombstoned)).toEqual([]);
+    } finally { release(); await runtime.shutdown(); }
+  });
+
   it("订阅回调同步请求暂停时，每个观察者按账序各收到一次工具结果", async () => {
     const runtime = await createRuntime({
       app: APP,
@@ -504,13 +600,18 @@ describe("Run 事件发布", () => {
       });
       await firstTool;
       let paused = false;
+      let publishedPause = (): void => undefined;
+      const pausePublished = new Promise<void>((resolve) => { publishedPause = resolve; });
       run.subscribe((event) => {
         late.push(event);
+        if (event.type === "agent-control" && event.state === "pausing") publishedPause();
         if (event.type === "tool-result" && !paused) {
           paused = true;
           control.pause();
         }
       });
+      // 持久事件在保存之后发布；同步 pause 请求不等于已经发布。
+      await pausePublished;
       const sequence = (events: readonly ModelEvent[]) =>
         events.flatMap((event) =>
           event.type === "tool-result" ? [event.name] : event.type === "agent-control" ? [event.state] : [],

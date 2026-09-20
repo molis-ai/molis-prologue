@@ -2,7 +2,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import type { StorageRecord } from "../../host/core/index.js";
-import { serializeEvents } from "./export.js";
+import { deserializeEvents, serializeEvents } from "./export.js";
 import { isTerminalRunState, type TerminalRunState } from "./run.js";
 import { RUN_KIND, runRecordId, type PersistedRun } from "./records.js";
 
@@ -27,6 +27,7 @@ export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
     runId: held.runId,
     ...(typeof held.startedAtMs === "number" ? { startedAtMs: held.startedAtMs } : {}),
     ...(typeof held.state === "string" ? { state: held.state } : {}),
+    ...(held.progressVersion === 1 ? { progressVersion: 1 as const } : {}),
   };
 }
 
@@ -41,6 +42,7 @@ function asMetadata(held: PersistedRun): Record<string, unknown> {
     runId: held.runId,
     ...(held.startedAtMs === undefined ? {} : { startedAtMs: held.startedAtMs }),
     ...(held.state === undefined ? {} : { state: held.state }),
+    ...(held.progressVersion === undefined ? {} : { progressVersion: held.progressVersion }),
   };
 }
 
@@ -85,9 +87,43 @@ export async function persistRunStart(input: {
       runId: input.runId,
       startedAtMs: input.startedAtMs,
       state: "prepared",
+      progressVersion: 1,
     }),
     secureBody: new TextEncoder().encode(serializeEvents(input.events)),
   });
+}
+
+/** Update the same encrypted Run; callers serialize progress and terminal writes. */
+export async function persistRunProgress(input: {
+  readonly store: ScopedStorage;
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly events: readonly ModelEvent[];
+}): Promise<void> {
+  const id = runRecordId(input.sessionId, input.runId);
+  const current = await input.store.get({ kind: RUN_KIND, id });
+  const held = current && readPersistedRun(current.metadata);
+  if (!current || current.tombstoned || !held || held.sessionId !== input.sessionId
+    || held.runId !== input.runId || !isUnfinishedRun(held)) {
+    throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "The active Run record is no longer writable; progress was not published.");
+  }
+  await input.store.commit({ kind: RUN_KIND, id, expectedVersion: current.version,
+    metadata: asMetadata({ ...held, state: "running", progressVersion: 1 }),
+    secureBody: new TextEncoder().encode(serializeEvents(input.events)),
+  });
+}
+
+/** Incomplete stored prefix, never a terminal replay or a restarted executor. */
+export async function readRunProgress(store: ScopedStorage, sessionId: string, runId: string): Promise<readonly ModelEvent[]> {
+  const id = runRecordId(sessionId, runId);
+  const record = await store.get({ kind: RUN_KIND, id });
+  const held = record && readPersistedRun(record.metadata);
+  if (!record || record.tombstoned || !held || held.sessionId !== sessionId || held.runId !== runId || !isUnfinishedRun(held)) {
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "Only this session's unfinished Run has a readable progress prefix.");
+  }
+  const bytes = await store.readSecure({ kind: RUN_KIND, id });
+  try { return deserializeEvents(new TextDecoder().decode(bytes)); }
+  finally { bytes.fill(0); }
 }
 
 /**
@@ -123,6 +159,7 @@ export async function persistRunTerminal(input: {
         runId: input.runId,
         ...(previous.startedAtMs === undefined ? {} : { startedAtMs: previous.startedAtMs }),
         state: input.state,
+        ...(previous.progressVersion === undefined ? {} : { progressVersion: previous.progressVersion }),
       }),
       secureBody: new TextEncoder().encode(serializeEvents(input.events)),
     });

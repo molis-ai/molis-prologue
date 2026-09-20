@@ -76,3 +76,5 @@ export {
   type InterventionState,
   type InterventionStore,
 } from "../core/index.js";
+
+export type { InterruptedRun, RunRecoveryOperation, RunRecoveryView, SessionRecoveryReport } from "../core/recovery.js";

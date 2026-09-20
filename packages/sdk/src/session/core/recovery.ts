@@ -1,0 +1,97 @@
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import type { ModelEvent } from "../../model/core/index.js";
+import type { ScopedStorage } from "../../runtime/core/index.js";
+import { deserializeEvents, serializeEvents } from "./export.js";
+import { RUN_KIND, SESSION_KIND, runRecordId, secureBodyFor, type Persisted } from "./records.js";
+import { isUnfinishedRun, listSessionRunRecords, readPersistedRun } from "./run-journal.js";
+import { isTerminalEventType } from "./run.js";
+
+export type RunRecoveryOperation = Extract<ModelEvent, { type: "run-recovered" }>["operations"][number];
+export interface InterruptedRun {
+  readonly ref: ExactRef<"run">;
+  readonly version: number;
+  readonly startedAtMs: number | undefined;
+}
+export interface RunRecoveryView extends InterruptedRun {
+  readonly live: boolean;
+  readonly operations: readonly RunRecoveryOperation[];
+  readonly questions: NonNullable<Extract<ModelEvent, { type: "run-recovered" }>["questions"]>;
+  readonly waiting: number;
+  readonly blockers: readonly string[];
+  readonly canClose: boolean;
+}
+export interface SessionRecoveryReport {
+  readonly session: ExactRef<"session">;
+  readonly runs: readonly RunRecoveryView[];
+}
+
+async function activeSession(store: ScopedStorage, ref: ExactRef<"session">) {
+  if (ref.kind !== "session" || ref.revision !== 1) throw createPrologueError("SESSION_NOT_ACTIVE", "The session reference is not available for recovery.");
+  const session = await store.get({ kind: SESSION_KIND, id: ref.id });
+  if (!session || session.tombstoned || session.metadata.state !== "active") {
+    throw createPrologueError("SESSION_NOT_ACTIVE", "Only a persisted active session can be recovered.");
+  }
+  return session;
+}
+
+/** Read the owner's records; no side effects or model requests. */
+export async function interruptedRuns(store: ScopedStorage, session: ExactRef<"session">): Promise<readonly InterruptedRun[]> {
+  await activeSession(store, session);
+  const result: InterruptedRun[] = [];
+  for (const record of await listSessionRunRecords(store, session.id)) {
+    if (record.tombstoned) continue;
+    const held = readPersistedRun(record.metadata);
+    if (!held || held.sessionId !== session.id || record.id !== runRecordId(session.id, held.runId)) {
+      throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "A run's stored ownership cannot be verified.");
+    }
+    if (isUnfinishedRun(held)) result.push({ ref: mintRef("run", held.runId), version: record.version, startedAtMs: held.startedAtMs });
+  }
+  return result;
+}
+
+/** Only composition supplies checked Effect facts; Session alone writes its records. */
+export async function closeInterruptedRun(input: {
+  readonly store: ScopedStorage;
+  readonly session: ExactRef<"session">;
+  readonly run: ExactRef<"run">;
+  readonly expectedVersion: number;
+  readonly atMs: number;
+  readonly operations: readonly RunRecoveryOperation[];
+  readonly questions?: RunRecoveryView["questions"];
+}): Promise<void> {
+  const session = await activeSession(input.store, input.session);
+  if (input.run.kind !== "run" || input.run.revision !== 1) throw createPrologueError("RUN_NOT_REPLAYABLE", "The run reference does not match this recovery.");
+  const id = runRecordId(input.session.id, input.run.id);
+  const record = await input.store.get({ kind: RUN_KIND, id });
+  const held = record && readPersistedRun(record.metadata);
+  if (!record || record.tombstoned || !held || held.sessionId !== input.session.id || held.runId !== input.run.id) {
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "The interrupted run does not belong to this session.");
+  }
+  const bytes = await input.store.readSecure({ kind: RUN_KIND, id });
+  const opening = deserializeEvents(new TextDecoder().decode(bytes));
+  if (!isUnfinishedRun(held)) {
+    if (opening.some(event => event.type === "run-recovered")) return;
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "A terminal run cannot be changed by recovery.");
+  }
+  if (record.version !== input.expectedVersion || opening.some(event => isTerminalEventType(event.type))) {
+    throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");
+  }
+  if (input.operations.some(operation => operation.outcome === "unknown")) {
+    throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "An operation still has an unknown outcome; the run was not closed.");
+  }
+  const transcript = held.progressVersion === 1 ? "durable-prefix" : "opening-only";
+  const events: ModelEvent[] = [...opening,
+    { type: "run-recovered", atMs: input.atMs, transcript, operations: input.operations, questions: input.questions ?? [] },
+    { type: "failed", error: createPrologueError("RUN_INTERRUPTED", transcript === "durable-prefix"
+      ? "This run was interrupted. Its persisted event prefix and verified operation outcomes were preserved; an unreported tail or usage may still be missing. No operation was replayed."
+      : "This run was interrupted. Only its opening and independently verified operation outcomes were recovered; streaming output and usage are incomplete. No operation was replayed.") },
+  ];
+  const metadata = session.metadata as unknown as Persisted;
+  const runs = [...(metadata.runs ?? [])];
+  if (!runs.includes(input.run.id)) runs.push(input.run.id);
+  // Neither an orphan terminal record nor a dangling Session directory is published.
+  await input.store.commitBatch([
+    { kind: RUN_KIND, id, expectedVersion: record.version, metadata: { ...record.metadata, state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
+    { kind: SESSION_KIND, id: session.id, expectedVersion: session.version, metadata: { ...session.metadata, runs }, secureBody: secureBodyFor(session.id) },
+  ]);
+}

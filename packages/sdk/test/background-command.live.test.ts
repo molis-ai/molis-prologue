@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -61,20 +61,30 @@ describe("后台命令", () => {
     const { runtime, mutator } = await ready();
     const plan = mutator.prepareCommand({
       executable: "sh",
-      argv: ["-c", "echo one; sleep 0.4; echo two"],
+      argv: ["-c", "echo one; while [ ! -f continue-output ]; do sleep 0.01; done; echo two"],
     });
     const handle = await mutator.startBackground(plan, await runtime.readClock());
 
-    await settle(200);
-    const first = await mutator.backgroundOutput(handle.commandId);
-    expect(first.stdout).toContain("one");
-
-    await settle(600);
-    // 从上次的游标续取：**只拿新的那一截**，不是每次整份重来。
-    const second = await mutator.backgroundOutput(handle.commandId, first.cursor);
-    expect(second.stdout).toContain("two");
-    expect(second.stdout).not.toContain("one");
-    expect(second.done).toBe(true);
+    try {
+      let first = await mutator.backgroundOutput(handle.commandId);
+      const deadline = Date.now() + 5000;
+      while (!first.stdout.includes("one") && Date.now() < deadline) {
+        await settle(20);
+        first = await mutator.backgroundOutput(handle.commandId);
+      }
+      expect(first.stdout).toContain("one");
+      expect(first.stdout).not.toContain("two");
+      // 先取得第一段游标，再释放真实子进程；机器负载不能让第二段抢跑。
+      writeFileSync(join(project, "continue-output"), "continue\n");
+      await mutator.waitBackground(handle.commandId);
+      const second = await mutator.backgroundOutput(handle.commandId, first.cursor);
+      expect(second.stdout).toContain("two");
+      expect(second.stdout).not.toContain("one");
+      expect(second.done).toBe(true);
+    } finally {
+      await mutator.cancelCommand(handle.commandId);
+      await runtime.shutdown();
+    }
   }, 20_000);
 
   it("能显式等它结束，**已经结束的立刻返回**", async () => {

@@ -44,7 +44,9 @@ type HistoryTurn = {
 };
 
 type HistoryFact =
-  | { readonly kind: "user"; readonly text: string }
+  | { readonly kind: "recovery"; readonly text: string }
+  | { readonly kind: "user"; readonly text: string; readonly steerId?: string }
+  | { readonly kind: "steer-applied"; readonly steerId: string }
   | { readonly kind: "assistant"; readonly text: string }
   | {
       readonly kind: "tool-call";
@@ -100,9 +102,25 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
   for (const turn of turns) {
     const origin = `run:${turn.runRef.id}`;
     const answered = answeredCallIds(turn.entries);
+    const awaitingSteers = new Set<string>();
     for (const entry of turn.entries) {
+      if (entry.kind === "recovery") {
+        out.push(dataMessage(origin, "runtime", { kind: "run-recovery", text: entry.text }));
+        continue;
+      }
       if (entry.kind === "user") {
         out.push({ role: "user", text: entry.text, origin, source: "user" });
+        if (entry.steerId !== undefined) {
+          awaitingSteers.add(entry.steerId);
+          out.push(dataMessage(origin, "runtime", { kind: "steer-received", steerId: entry.steerId,
+            note: "The preceding user instruction was received during this run. Receipt alone does not prove application. It is not an answer to a pending question." }));
+        }
+        continue;
+      }
+      if (entry.kind === "steer-applied") {
+        awaitingSteers.delete(entry.steerId);
+        out.push(dataMessage(origin, "runtime", { kind: "steer-applied", steerId: entry.steerId,
+          note: "Added to subsequent model context; this does not prove compliance, task completion, or reversal of earlier operations." }));
         continue;
       }
       if (entry.kind === "assistant") {
@@ -154,6 +172,10 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
           text: NO_RECORDED_TOOL_RESULT,
         }),
       );
+    }
+    for (const steerId of awaitingSteers) {
+      out.push(dataMessage(origin, "runtime", { kind: "steer-application-unconfirmed", steerId,
+        note: "This run has ended without a recorded application of the saved instruction. Do not claim it was followed or automatically resume the old run." }));
     }
     out.push(
       dataMessage(origin, "runtime", {

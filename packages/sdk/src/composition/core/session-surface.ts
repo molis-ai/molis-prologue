@@ -54,6 +54,7 @@ import {
 } from "./session-pack-bindings.js";
 
 export interface SessionSurfaceDeps {
+  readonly recovery: ReturnType<typeof import("./session-recovery.js").sessionRecovery>;
   /**
    * Runtime 还没就绪 / 已经停了就失败。
    *
@@ -88,6 +89,8 @@ export interface SessionSurfaceDeps {
 
 export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
   return {
+    inspectRecovery: deps.recovery.inspect,
+    recoverRun: deps.recovery.close,
     async list(
       listInput: {
         readonly limit?: number;

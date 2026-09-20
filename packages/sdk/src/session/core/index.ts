@@ -104,3 +104,5 @@ export {
   type InterventionState,
   type InterventionStore,
 } from "./intervene.js";
+
+export { interruptedRuns, closeInterruptedRun, type InterruptedRun, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport } from "./recovery.js";

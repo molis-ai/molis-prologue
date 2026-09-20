@@ -18,6 +18,8 @@
 
 `PendingLedger.read(ref)` 只读原作用域内的精确问题记录（包含已结束问题），不安装现役等待、不授予回答资格或重放执行；活问题恢复与期限仍由原 `restore` / `sweep` 负责。
 
+`PendingLedger.readByOrigin({ session, run })` 按同一来源读取全部问题记录，包含已取消和过期项；读取失败明确报错，不当作没有问题。它不恢复等待、不重新判断期限，也不产生回答资格。消费 App 可用原引用展示已结束问题与自己的未提交草稿；草稿不能变成已收到的回答。
+
 原 Effect 的 `whenSettled(ref, now, signal?)` 消费 Run 取消信号，在未派出时由本模块持久取消并唤醒等待；结论、期限和监听仍归原等待主人。关闭及批准/停止交错见 [待审关闭合同](../../../../docs/slices/effect-wait-shutdown.md)。
 
 ## 可配与可换

@@ -1,3 +1,5 @@
+import { sessionRecovery } from "./session-recovery.js";
+import type { SessionRecoveryReport } from "../../session/core/index.js";
 import type { RandomSource } from "../../kernel/core/index.js";
 import { readAllBytes } from "../../resource/core/index.js";
 import { createImageSurface, type ImageSurface } from "./images.js";
@@ -988,6 +990,11 @@ export interface Runtime {
     ): Promise<CredentialSnapshot>;
   };
   readonly sessions: {
+    /** Inspect interrupted work without replaying it. The App owns exclusive use of its runtime storage. */
+    inspectRecovery(session: ExactRef<"session">): Promise<SessionRecoveryReport>;
+    /** Cancel orphan waits and close a verified interruption; never executes a new task. Reopen Session before continuing. */
+    recoverRun(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number): Promise<SessionRecoveryReport>;
+
     /**
      * 默认落盘且加密。临时 Session 要显式声明，不承诺跨进程。
      *
@@ -2260,6 +2267,8 @@ export async function createRuntime(
    * 跨进程那一半由 Session 的未结束记录提供；这里不猜旧进程还在不在。
    */
   const liveRuns = new Map<string, { session: string; startedAtMs: number }>();
+  const recoveringSessions = new Set<string>();
+  const startingSessions = new Map<string, number>();
   const domainId = (): string => {
     nextId += 1;
     return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
@@ -2520,6 +2529,14 @@ export async function createRuntime(
   });
 
   const sessionDeps = () => ({
+    acquireRunStart: (sessionId: string) => {
+      if (recoveringSessions.has(sessionId)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "This session is being recovered.");
+      startingSessions.set(sessionId, (startingSessions.get(sessionId) ?? 0) + 1);
+      return () => {
+        const count = (startingSessions.get(sessionId) ?? 1) - 1;
+        if (count) startingSessions.set(sessionId, count); else startingSessions.delete(sessionId);
+      };
+    },
     branchSummaryChars: runtimeConfig.session.branchSummaryChars,
     /*
      * 生成分支摘要和压缩共用一个摘要器：两件事要的是同一样东西
@@ -3829,6 +3846,10 @@ export async function createRuntime(
      * 只剩「谁把什么接给了它」。
      */
     sessions: sessionSurface({
+      recovery: sessionRecovery({ store, effects, assertReady: () => assertReady(state),
+        liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
+        pending: () => runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions }),
+
       assertReady: () => assertReady(state),
       report,
       assembled,
@@ -3882,6 +3903,7 @@ export async function createRuntime(
     }) {
       assertReady(state);
       assertAssembled(assembled, "agent", "Running an Agent");
+      if (recoveringSessions.has(session.ref.id)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "This session is being recovered; start a new run only after recovery finishes.");
       if (history !== undefined && history !== "session") {
         throw createPrologueError(
           "AGENT_START_INVALID",
@@ -4470,10 +4492,20 @@ export async function createRuntime(
       await policySnapshots.save(policySnapshot);
 
       let requestRunCancel: () => Promise<void> = async () => undefined;
+      let flushRunProgress: (() => Promise<void>) | undefined;
       const control = createAgentControl(frozen, {
         onStop: () => {
           void requestRunCancel();
         },
+        onSteer: async (steerId, input) => {
+          const atMs = (await runtime.readClock()).wallTimeMs;
+          if (control.shouldStop() || isTerminalRunState(run.state) || !emitToRun || !flushRunProgress) {
+            throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this steer could be accepted; keep the input for a new run.");
+          }
+          emitToRun({ type: "prompt", role: "user", text: input.text, atMs, steerId });
+          await flushRunProgress();
+        },
+        onSteerApplied: (steerId) => { emitToRun?.({ type: "steer-applied", steerId }); },
       });
       /*
        * 待办清单挂在这一跑上。**变化走 Run 的事件流**——另开一条订阅
@@ -5010,6 +5042,7 @@ export async function createRuntime(
       const run = await session.startRun(packed, async (ctx) => {
         currentRunId = ctx.runRef.id;
         emitToRun = ctx.emit;
+        flushRunProgress = ctx.flushProgress;
         parentIntent.isCancelled = () => ctx.isCancelled();
         parentIntent.onCancel = (listener) => ctx.onCancelRequest(listener);
         const stopParentChildren = ctx.onCancelRequest(() => {
@@ -5229,6 +5262,7 @@ export async function createRuntime(
           },
           run: {
             emit: ctx.emit,
+            flushProgress: ctx.flushProgress,
             isCancelled: ctx.isCancelled,
             setHandleId: ctx.setHandleId,
             now: () => runtime.readClock(),

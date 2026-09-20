@@ -115,6 +115,8 @@ export type ModelEvent =
       type: "prompt";
       role: "system" | "user";
       text: string;
+      /** 本 Run 内补充要求编号；普通开场没有此字段。 */
+      steerId?: string;
       /**
        * 这一轮**什么时候**说的，按 Host 的钟。
        *
@@ -126,6 +128,8 @@ export type ModelEvent =
       atMs: number;
     }>
   | Readonly<{ type: "text-delta"; text: string }>
+  /** 已加入后续模型上下文，不等于模型已遵循或任务已完成。 */
+  | Readonly<{ type: "steer-applied"; steerId: string }>
   /**
    * 对方回的推理过程。**和正文分开**——把推理拼进 `text-delta` 等于
    * 让「模型说了什么」和「模型想了什么」再也分不开。
@@ -349,14 +353,23 @@ export type ModelEvent =
   | Readonly<{ type: "agent-control"; state: "running" | "pausing" | "paused" }>
   /** 整批工具未执行，已请求模型纠正；不代表纠正成功，不含原始工具名或参数。 */
   | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" }>
+  /** Explicit recovery of an interrupted Run, never a reconstructed tool transcript. */
+  | Readonly<{ type: "run-recovered"; atMs: number; transcript: "opening-only" | "durable-prefix";
+      questions?: readonly { ref: ExactRef<"pending">; kind: string; prompt: string }[];
+      operations: readonly { effect_id: string; kind: string; summary: string;
+        outcome: "completed" | "failed" | "not-dispatched" | "unknown" }[] }>
+
   /** 开始把模型看见的旧段收成摘要。正文不进事件。 */
   | Readonly<{ type: "compaction-started" }>
+  /** Attribution of a call already charged by the same Runtime, not another bill. */
+  | Readonly<{ type: "compaction-usage-recorded"; callId: string; receipt: import("./usage.js").UsageReceipt }>
+  | Readonly<{ type: "compaction-skipped"; usageRecorded?: boolean }>
   | Readonly<{
       type: "compaction-failed";
       error: import("../../kernel/core/index.js").PrologueError;
     }>
   | Readonly<{ type: "compaction-cancelled" }>
-  | Readonly<{ type: "compacted"; replaced: number }>
+  | Readonly<{ type: "compacted"; replaced: number; usageRecorded?: boolean }>
   | Readonly<{ type: "completed"; stopReason?: StopReason }>
   | Readonly<{ type: "failed"; error: import("../../kernel/core/index.js").PrologueError }>
   | Readonly<{ type: "cancelled" }>;

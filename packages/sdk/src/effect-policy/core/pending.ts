@@ -61,6 +61,8 @@ export interface PendingLedger {
    * 不装回现役集合，不授予回答资格，不写盘，不按当前时钟重判期限。
    */
   read(ref: ExactRef<"pending">): Promise<Pending | undefined>;
+  /** Read original questions for one exact origin, including ended waits, without reopening them. */
+  readByOrigin(origin: { readonly session: string; readonly run: string }): Promise<readonly Pending[]>;
   /** 回答。种类对不上、编号越界、已结束再答——**等待和动作零变化**。 */
   answer(ref: ExactRef<"pending">, answer: PendingAnswer, now: ClockReading): Promise<PendingOutcome>;
   cancel(ref: ExactRef<"pending">): Promise<Pending>;
@@ -200,6 +202,20 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
     get(ref: ExactRef<"pending">): Pending | undefined {
       const entry = held.get(ref.id);
       return entry === undefined ? undefined : view(ref.id, entry);
+    },
+
+    async readByOrigin(origin) {
+      return enqueue(async () => {
+        const candidates = new Map<string, HeldPending>();
+        if (store) {
+          const loaded = await store.loadAll();
+          if (loaded.pendingIssue) throw loaded.pendingIssue;
+          for (const item of loaded.pendings) candidates.set(item.id, item.held);
+        }
+        for (const [id, item] of held) candidates.set(id, item);
+        return Object.freeze([...candidates].filter(([, item]) => item.origin?.session === origin.session && item.origin.run === origin.run)
+          .map(([id, item]) => view(id, item)));
+      });
     },
 
     async read(ref: ExactRef<"pending">): Promise<Pending | undefined> {

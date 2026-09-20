@@ -125,12 +125,14 @@ describe("后续输入排队，不覆盖", () => {
   });
 
   it("取一条就少一条", async () => {
-    const { control } = await start([says("x")]);
-    control.steer({ text: "a" });
-    control.steer({ text: "b" });
+    const { control, run, seen } = await start([says("x")]);
+    control.pause();
+    await Promise.all([control.steer({ text: "a" }), control.steer({ text: "b" })]);
     expect(control.takeSteer()).toBe("a");
     expect(control.takeSteer()).toBe("b");
     expect(control.takeSteer()).toBeUndefined();
+    control.resume();
+    await settled(run, seen);
   });
 
   it("空话不算转向", async () => {
