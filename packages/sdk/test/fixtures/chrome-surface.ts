@@ -108,6 +108,9 @@ export async function servePages(
         server.close(() => {
           resolve();
         });
+        // The fixture owns every connection; speculative browser sockets must
+        // not keep teardown waiting after all assertions are done.
+        server.closeAllConnections();
       }),
   };
 }
@@ -185,6 +188,21 @@ export async function launchChromeSurface(startAt: string): Promise<ChromeSurfac
     };
     return String(result.value ?? "");
   };
+
+  // A DevTools target exists before its requested document has loaded.
+  // Readiness must refer to that document, not the initial about:blank page.
+  const readyExpression = `location.href === ${JSON.stringify(new URL(startAt).href)} && document.readyState === "complete"`;
+  const deadline = Date.now() + 10_000;
+  let loaded = false;
+  while (Date.now() < deadline) {
+    if (await evaluate(readyExpression) === "true") { loaded = true; break; }
+    await wait(25);
+  }
+  if (!loaded) {
+    cdp.close();
+    chrome.kill();
+    throw new Error("chrome target did not load its requested document");
+  }
 
   let acts = 0;
   let open = true;

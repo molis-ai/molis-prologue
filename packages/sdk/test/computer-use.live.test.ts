@@ -39,12 +39,8 @@ describe.skipIf(!chromeAvailable())("真实浏览器上的 Computer Use", () => 
   const stopping: (() => Promise<void>)[] = [];
 
   afterAll(async () => {
-    for (const one of started) {
-      await one.stop();
-    }
-    for (const close of stopping) {
-      await close();
-    }
+    await Promise.all(started.map(one => one.stop()));
+    await Promise.all(stopping.map(close => close()));
   });
 
   async function bench(rules: readonly unknown[] = [{ source: "user", effect: "allow", match: { what: "surface" } }]) {
