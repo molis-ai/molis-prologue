@@ -554,11 +554,18 @@ export function createSystemToolRunner(input: {
   readonly readMcpResource?: (input: {
     readonly connection: string;
     readonly uri: string;
+    readonly resource?: string;
+    readonly offset?: number;
+    readonly maxBytes?: number;
   }) => Promise<{
     readonly text?: string;
     readonly ref?: string;
     readonly mimeType: string | undefined;
     readonly dropped: number;
+    readonly offset?: number;
+    readonly nextOffset?: number;
+    readonly totalBytes?: number;
+    readonly done?: boolean;
   }>;
   /**
    * 这一轮还剩多少地方。
@@ -1494,13 +1501,10 @@ export function createSystemToolRunner(input: {
         const which = typeof args["connection"] === "string" ? args["connection"] : undefined;
         const listed = input.mcpResources(which);
         if (listed.length === 0) {
-          /*
-           * **一台都没接就照实说空的。** 那不是「这台 Runtime 不会读
-           * MCP 资料」——连接由 App 接，SDK 自己不带任何一个。
-           */
+          // 当前工具范围可以比 Runtime 更窄；空名单不能宣称全局没有连接。
           return which === undefined
-            ? "No MCP server is connected to this runtime."
-            : `No MCP connection named "${which}" is on this runtime.`;
+            ? "No MCP connections are available in this tool's current scope."
+            : `MCP connection "${which}" is not available in this tool's current scope.`;
         }
         return listed
           .map((one) =>
@@ -1526,6 +1530,9 @@ export function createSystemToolRunner(input: {
         const held = await input.readMcpResource({
           connection: text(args["connection"], "connection"),
           uri: text(args["uri"], "uri"),
+          ...(args["resource"] === undefined ? {} : { resource: text(args["resource"], "resource") }),
+          ...(args["offset"] === undefined ? {} : { offset: args["offset"] as number }),
+          ...(args["max_bytes"] === undefined ? {} : { maxBytes: args["max_bytes"] as number }),
         });
         /*
          * 长的那种**回引用不回正文**，短的直接给。两个都给的话，「大正文
@@ -1534,8 +1541,13 @@ export function createSystemToolRunner(input: {
          * 掉了多少**说出来**：不说的话模型会把半份当整份读。
          */
         const tail = held.dropped > 0 ? `\n[${String(held.dropped)} characters were dropped]` : "";
+        if (held.ref !== undefined && held.offset !== undefined) {
+          return `resource ${held.ref}: bytes ${held.offset}..${held.nextOffset} of ${held.totalBytes}\n`
+            + `${held.text ?? ""}\n` + (held.done ? "[End of resource]"
+              : `[More content: call read-mcp-resource with the same connection, uri and resource; next_offset=${held.nextOffset}]`) + tail;
+        }
         if (held.ref !== undefined) {
-          return `resource ${held.ref} (${held.mimeType ?? "unknown type"})${tail}`;
+          return `resource ${held.ref} (${held.mimeType ?? "unknown type"})${tail}\nLong document stored. Call read-mcp-resource again with the same connection and uri, resource="${held.ref}", offset=0 to read bounded pages. This reference is only valid in this runner while the connection snapshot is unchanged.`;
         }
         return `${held.text ?? ""}${tail}`;
       }

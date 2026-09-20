@@ -575,12 +575,12 @@ describe("MCP 工具名经内置协议往返", () => {
     expect(readLog(log2).filter((one) => one.event === "call")).toHaveLength(0);
   }, 40_000);
 
-  it("未声明的线上名失败且目标服务零调用", async () => {
+  it("未声明的线上名纠正后仍非法就失败，目标服务始终零调用", async () => {
     const store = temp("mcp-wire-store-");
     const probe = { bodies: [] as string[] };
     const host = scriptedNodeHost(
       store,
-      [() => openaiCall("not_advertised_tool", { text: "nope" }, "c1")],
+      [() => openaiCall("not_advertised_tool", { text: "nope" }, "c1"), () => openaiCall("not_advertised_tool", { text: "nope" }, "c2")],
       probe,
     );
     const { runtime, rootRef } = await readyRuntime(host);
@@ -611,7 +611,7 @@ describe("MCP 工具名经内置协议往返", () => {
     expect(ended.type).toBe("failed");
     if (ended.type === "failed") {
       expect(isPrologueError(ended.error)).toBe(true);
-      expect(ended.error.code).toBe("MODEL_RESPONSE_INVALID");
+      expect(ended.error.code).toBe("MODEL_TOOL_NOT_DECLARED");
       expect(JSON.stringify(ended.error)).not.toContain("not_advertised_tool");
     }
     expect(seen.filter((one) => one.type === "tool-call")).toEqual([]);
@@ -634,11 +634,12 @@ describe("MCP 工具名经内置协议往返", () => {
     const reopened = await second.sessions.open(sessionRef);
     expect(reopened).toBeDefined();
     const ledger = await reopened!.replay(runRef);
+    expect(ledger.filter(one => one.type === "model-response-repair")).toEqual([{ type: "model-response-repair", reason: "tool-not-declared" }]);
     const failed = ledger.filter((one) => one.type === "failed");
     expect(failed).toHaveLength(1);
     if (failed[0]?.type === "failed") {
       expect(isPrologueError(failed[0].error)).toBe(true);
-      expect(failed[0].error.code).toBe("MODEL_RESPONSE_INVALID");
+      expect(failed[0].error.code).toBe("MODEL_TOOL_NOT_DECLARED");
       expect(JSON.stringify(failed[0].error)).not.toContain("not_advertised_tool");
     }
   }, 40_000);

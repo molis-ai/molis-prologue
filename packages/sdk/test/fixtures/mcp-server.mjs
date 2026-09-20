@@ -19,6 +19,7 @@ const BARE = process.env.MCP_FAKE_BARE === "1";
 /** 一份大到该走资源引用的正文。 */
 const BIG = "行\n".repeat(4_000);
 let buffer = "";
+let pageReads = 0;
 
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
@@ -95,12 +96,16 @@ function handle(line) {
            * **有那个键才算有。** 值是空对象也算——协议就是这么写的，
            * 而按真值判会把 `{"resources":{}}` 读成不支持。
            */
-          capabilities: BARE
+          capabilities: process.argv.includes("--resources-only") ? { resources: {} } : BARE
             ? { tools: {} }
             : { tools: {}, resources: {}, prompts: {}, elicitation: {} },
         },
       });
     }, 30);
+    return;
+  }
+  if (method === "tools/list" && process.argv.includes("--resources-only")) {
+    say({ jsonrpc: "2.0", id, error: { code: -32601, message: "Tools are not supported" } });
     return;
   }
   if (method === "tools/list") {
@@ -220,6 +225,15 @@ function handle(line) {
           ],
         },
       });
+      return;
+    }
+    if (uri === "file:///paged.txt") {
+      pageReads += 1;
+      const text = `snapshot=${pageReads}\n` + "资料🌲行\n".repeat(8_000) + `尾部标记：松桥-947；snapshot=${pageReads}`;
+      const bytes = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, result: { contents: [{ uri, mimeType: "text/plain", text }] } }) + "\n");
+      const split = bytes.indexOf(Buffer.from("资料")) + 1;
+      process.stdout.write(bytes.subarray(0, split));
+      setTimeout(() => process.stdout.write(bytes.subarray(split)), 30);
       return;
     }
     if (uri === "file:///big.txt") {

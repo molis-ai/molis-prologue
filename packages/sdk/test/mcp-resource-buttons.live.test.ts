@@ -119,6 +119,49 @@ describe("MCP 资料的两个按钮", () => {
     await kit.runtime.shutdown();
   }, 40_000);
 
+  it("长资料按固定引用读到尾部，中文与 emoji 不截坏，分页不重复读取服务", async () => {
+    const kit = await bench();
+    try {
+      const base = { connection: "fixture", uri: "file:///paged.txt" };
+      const first = await press(kit, "read-mcp-resource", base);
+      const resource = /^resource (\S+)/.exec(first)![1]!;
+      let offset = 0;
+      const bodies: string[] = [];
+      for (let page = 0; page < 200; page++) {
+        const result = await press(kit, "read-mcp-resource", { ...base, resource, offset, max_bytes: 4099 });
+        const range = /^resource \S+: bytes (\d+)\.\.(\d+) of (\d+)\n/.exec(result)!;
+        expect(Number(range[1])).toBe(offset);
+        expect(Buffer.byteLength(result)).toBeLessThan(32 * 1024);
+        expect(result.split("\n").length).toBeLessThanOrEqual(200);
+        const body = result.slice(range[0].length, result.lastIndexOf("\n["));
+        expect(body).not.toContain("�");
+        bodies.push(body);
+        offset = Number(range[2]);
+        if (result.endsWith("[End of resource]")) break;
+        expect(body.endsWith("\n")).toBe(true);
+        expect(offset).toBeLessThan(Number(range[3]));
+        expect(page).toBeLessThan(199);
+      }
+      expect(bodies.join("")).toBe("snapshot=1\n" + "资料🌲行\n".repeat(8_000) + "尾部标记：松桥-947；snapshot=1");
+      // A line longer than the requested page must still advance, without dropping bytes.
+      expect(await press(kit, "read-mcp-resource", { ...base, resource, offset: 0, max_bytes: 4 })).toContain("bytes 0..4");
+      const again = await press(kit, "read-mcp-resource", base);
+      const nextRef = /^resource (\S+)/.exec(again)![1]!;
+      expect(await press(kit, "read-mcp-resource", { ...base, resource: nextRef, offset: 0 })).toContain("snapshot=2");
+      expect(await press(kit, "read-mcp-resource", { ...base, resource, offset: 0 })).toContain("snapshot=1");
+      await expect(press(kit, "read-mcp-resource", { ...base, resource, offset: -1 })).rejects.toMatchObject({ code: "TOOL_ARGUMENTS_INVALID" });
+      await expect(press(kit, "read-mcp-resource", { ...base, resource, offset: 12 })).rejects.toMatchObject({ code: "TOOL_ARGUMENTS_INVALID" });
+      await expect(press(kit, "read-mcp-resource", { ...base, resource, uri: "file:///cfg.json", offset: 0 })).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+      const other = { ...kit, runner: kit.runtime.createSystemToolRunner(kit.grant.ref) };
+      await expect(press(other, "read-mcp-resource", { ...base, resource, offset: 0 })).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+      const connection = kit.runtime.mcp.list()[0]!;
+      await kit.runtime.disconnectMcp(connection.ref);
+      await expect(press(kit, "read-mcp-resource", { ...base, resource, offset: 0 })).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+      await kit.runtime.connectMcp({ ref: connection.ref, transport: { kind: "stdio", rootRef: kit.grant.ref, executable: "node", argv: [SERVER] } });
+      await expect(press(kit, "read-mcp-resource", { ...base, resource, offset: 0 })).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+    } finally { await kit.runtime.shutdown(); }
+  }, 40_000);
+
   it("**连接名认不出就明确失败**，不去别的连接上碰运气", async () => {
     /*
      * 两台服务器可以暴露同一个 uri，而它们的内容完全不同。挑一个「差不多
@@ -135,7 +178,7 @@ describe("MCP 资料的两个按钮", () => {
     // 那不是「这台 Runtime 不会读 MCP 资料」——连接由 App 接，SDK 自己
     // 不带任何一个。
     const kit = await bench(false);
-    expect(await press(kit, "list-mcp-resources", {})).toContain("No MCP server is connected");
+    expect(await press(kit, "list-mcp-resources", {})).toContain("No MCP connections are available");
     await kit.runtime.shutdown();
   }, 40_000);
 
@@ -147,14 +190,14 @@ describe("MCP 资料的两个按钮", () => {
     const kit = await bench();
     const connection = kit.runtime.mcp.list()[0]!;
     kit.runtime.mcp.setEnabled(connection.ref, false);
-    expect(await press(kit, "list-mcp-resources", {})).toContain("No MCP server is connected");
+    expect(await press(kit, "list-mcp-resources", {})).toContain("No MCP connections are available");
     await kit.runtime.shutdown();
   }, 40_000);
 
   it("点名一个不存在的连接，说的是**那个名字**不在", async () => {
     const kit = await bench();
     expect(await press(kit, "list-mcp-resources", { connection: "nope" })).toContain(
-      'No MCP connection named "nope"',
+      'MCP connection "nope" is not available',
     );
     await kit.runtime.shutdown();
   }, 40_000);

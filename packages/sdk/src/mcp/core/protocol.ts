@@ -445,6 +445,8 @@ export function readToolResult(result: Readonly<Record<string, unknown>>): {
  * 让人以为它一份模板都没写。
  */
 export interface McpCapabilities {
+  /** SDK 握手始终记录；可选以兼容已有 App 自定义能力快照。 */
+  readonly tools?: boolean;
   readonly resources: boolean;
   readonly prompts: boolean;
   /**
@@ -468,7 +470,7 @@ export function readCapabilities(result: Readonly<Record<string, unknown>>): Mcp
    * 而按真值判会把它读成不支持。
    */
   const has = (key: string): boolean => record[key] !== undefined && record[key] !== null;
-  return { resources: has("resources"), prompts: has("prompts"), elicitation: has("elicitation") };
+  return { tools: has("tools"), resources: has("resources"), prompts: has("prompts"), elicitation: has("elicitation") };
 }
 
 /**

@@ -117,3 +117,5 @@ export {
   type McpAuthState,
   type McpAuthStore,
 } from "./auth.js";
+
+export { createMcpResourcePages } from "./resource-pages.js";

@@ -618,7 +618,9 @@ export async function openMcpHttp(input: {
       rpcMethod: "notifications/initialized",
       ...(handshakeControl === undefined ? {} : { control: handshakeControl }),
     });
-    const listed = readToolList(await request((id) => listToolsRequest(id), handshakeControl));
+    const listed = hello.capabilities.tools === false
+      ? { tools: [], dropped: 0 }
+      : readToolList(await request((id) => listToolsRequest(id), handshakeControl));
     ready = true;
     return {
       tools: listed.tools,

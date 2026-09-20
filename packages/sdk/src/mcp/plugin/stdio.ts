@@ -480,9 +480,9 @@ export async function openMcpStdio(input: {
       sessionId: opened.sessionId,
       text: initializedNotification(),
     });
-    const listed = readToolList(
-      await request((id) => listToolsRequest(id), handshakeControl),
-    );
+    const listed = hello.capabilities.tools === false
+      ? { tools: [], dropped: 0 }
+      : readToolList(await request((id) => listToolsRequest(id), handshakeControl));
     ready = true;
     return {
       tools: listed.tools,

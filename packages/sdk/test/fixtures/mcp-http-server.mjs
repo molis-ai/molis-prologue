@@ -137,7 +137,7 @@ export function startMcpHttpServer(options = {}) {
             result: {
               protocolVersion: "2025-11-25",
               serverInfo: { name: options.serverName ?? "http-fixture", version: "1" },
-              capabilities: { tools: {} },
+              capabilities: options.resourcesOnly ? { resources: {} } : { tools: {} },
             },
           },
           sessionHeaders,
@@ -155,6 +155,16 @@ export function startMcpHttpServer(options = {}) {
         return;
       }
 
+      if (options.resourcesOnly && held.method === "resources/read") {
+        writeJson(response, { jsonrpc: "2.0", id: held.id, result: {
+          contents: [{ uri: "fixture://policy", text: "资料专用服务", mimeType: "text/plain" }],
+        } });
+        return;
+      }
+      if (options.resourcesOnly && held.method === "tools/list") {
+        writeJson(response, { jsonrpc: "2.0", id: held.id, error: { code: -32601, message: "Tools are not supported" } });
+        return;
+      }
       if (held.method === "tools/list") {
         writeJson(response, {
           jsonrpc: "2.0",

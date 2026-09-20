@@ -1,0 +1,61 @@
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { McpSnapshot } from "./connection.js";
+
+/** Only references issued by this runner can be paged; bytes remain in ResourceStore. */
+export function createMcpResourcePages(port: {
+  readChunk(ref: ExactRef<"resource">, offset: number, length: number): Promise<{ bytes: Uint8Array; done: boolean }>;
+  byteLength(ref: ExactRef<"resource">): number | undefined;
+  readonly maxBytes: number;
+  readonly maxChunkBytes: number;
+  readonly maxLines: number;
+}) {
+  const issued = new Map<string, {
+    ref: ExactRef<"resource">; connection: string; uri: string; snapshot: McpSnapshot;
+    mimeType: string | undefined; dropped: number;
+  }>();
+  return {
+    remember(held: {
+      ref: ExactRef<"resource">; connection: string; uri: string; snapshot: McpSnapshot;
+      mimeType: string | undefined; dropped: number;
+    }): void { issued.set(held.ref.id, held); },
+    async read(request: {
+      resource: string; connection: string; uri: string; snapshot: McpSnapshot;
+      offset: number; maxBytes?: number;
+    }) {
+      const held = issued.get(request.resource);
+      if (!held || held.connection !== request.connection || held.uri !== request.uri || held.snapshot !== request.snapshot) {
+        throw createPrologueError("MCP_NOT_CONNECTED", "This resource reference is not valid for this runner and connection snapshot. Start a new read explicitly; nothing was fetched.");
+      }
+      const totalBytes = port.byteLength(held.ref);
+      if (totalBytes === undefined) throw createPrologueError("RESOURCE_NOT_PUBLISHED", "This MCP resource is no longer available; nothing was fetched.");
+      if (!Number.isSafeInteger(request.offset) || request.offset < 0 || request.offset > totalBytes
+          || (request.maxBytes !== undefined && (!Number.isSafeInteger(request.maxBytes) || request.maxBytes < 4))) {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Use a returned byte offset and max_bytes of at least 4.");
+      }
+      // Reserve space for source, range and continuation metadata in the observation.
+      const limit = Math.min(request.maxBytes ?? port.maxBytes, port.maxBytes - 512, port.maxChunkBytes - 3);
+      const lines = port.maxLines - 8;
+      if (limit < 4 || lines < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "The configured tool observation is too small to show an MCP resource page.");
+      const chunk = await port.readChunk(held.ref, request.offset, limit + 3);
+      let end = Math.min(limit, chunk.bytes.byteLength);
+      // A page ends before an incomplete UTF-8 character. The caller uses nextOffset.
+      while (end > 0 && end < chunk.bytes.byteLength && (chunk.bytes[end]! & 0xc0) === 0x80) end--;
+      let text: string;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(chunk.bytes.subarray(0, end)); }
+      catch { throw createPrologueError("TOOL_ARGUMENTS_INVALID", "That offset cuts a UTF-8 character; use the next_offset returned by the previous page."); }
+      let seen = 0;
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === "\n" && ++seen === lines) { text = text.slice(0, i + 1); break; }
+      }
+      // Keep ordinary document lines together so pagination does not look like
+      // missing or damaged source text. Oversized single lines still make progress.
+      if (request.offset + new TextEncoder().encode(text).byteLength < totalBytes) {
+        const newline = text.lastIndexOf("\n");
+        if (newline >= 0) text = text.slice(0, newline + 1);
+      }
+      const nextOffset = request.offset + new TextEncoder().encode(text).byteLength;
+      return { text, ref: held.ref.id, mimeType: held.mimeType, dropped: held.dropped,
+        offset: request.offset, nextOffset, totalBytes, done: nextOffset === totalBytes };
+    },
+  };
+}

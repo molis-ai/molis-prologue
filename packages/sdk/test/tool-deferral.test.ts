@@ -217,7 +217,7 @@ describe("那个搜索入口", () => {
 });
 
 /** 跑一轮并且把**线上真的发出去**的那份请求体取回来。 */
-async function runOnceCapturing(kit: Awaited<ReturnType<typeof bench>>): Promise<{
+async function runOnceCapturing(kit: Awaited<ReturnType<typeof bench>>, mcpConnections?: readonly string[]): Promise<{
   results: string[];
   events: string[];
   sentTools: { name: string; description: string; hasParameters: boolean }[];
@@ -233,7 +233,7 @@ async function runOnceCapturing(kit: Awaited<ReturnType<typeof bench>>): Promise
       credentialRef: kit.cred.ref,
       messages: [{ role: "user", text: "do the thing" }],
     },
-    agent: { idempotencyKey: `defer-${Math.random()}`, mode: "build" },
+    agent: { idempotencyKey: `defer-${Math.random()}`, mode: "build", ...(mcpConnections === undefined ? {} : {mcpConnections}) },
     // **点一个不常见的窗口**：默认那个数太好猜，写死成它也验不出来。
     context: { windowTokens: 41_234 },
   });
@@ -398,4 +398,23 @@ describe("这一轮还剩多少地方", () => {
     ).rejects.toMatchObject({ code: "TOOL_UNAVAILABLE" });
     await kit.runtime.shutdown();
   }, 30_000);
+});
+
+
+describe("MCP resource tools obey the frozen run selection", () => {
+  it.each([["allowed"], []])("lists only selected live resources; empty selection exposes none (%j)", async (...selected: string[]) => {
+    const kit = await bench();
+    try {
+      for (const id of ["allowed", "foreign", "offline"]) {
+        const connection = kit.runtime.mcp.add({id, transport:"stdio",label:id,protocolMajor:1});
+        if (id !== "offline") await kit.runtime.mcp.connect(connection.ref, async()=>({protocolMajor:1,tools:[],resources:["fixture://"+id],prompts:[]}));
+      }
+      kit.turns.push(call("list", "list-mcp-resources", {}), call("read", "read-mcp-resource", {connection:"foreign",uri:"fixture://foreign"}), done);
+      const {results}=await runOnceCapturing(kit,selected);
+      expect(results[0]).not.toContain("fixture://foreign");
+      if(selected.length)expect(results[0]).toContain("fixture://allowed");
+      else expect(results[0]).toContain("No MCP connections are available in this tool's current scope");
+      expect(results[1]).toContain("not selected for this run");
+    } finally { await kit.runtime.shutdown(); }
+  });
 });

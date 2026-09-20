@@ -73,6 +73,19 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   );
 
 describe("真的连上一个 HTTP MCP 服务", () => {
+  it("只有资料的 HTTP 服务不请求工具目录，仍可读取资料", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture({ resourcesOnly: true });
+    const session = await openMcpHttp({ port: net, spec: { endpoint: `http://127.0.0.1:${port}/mcp` }, clientName: "prologue-test" });
+    try {
+      expect(session.tools).toEqual([]);
+      expect(session.capabilities.tools).toBe(false);
+      const result = await session.request((id) => ({ jsonrpc: "2.0", id, method: "resources/read", params: { uri: "fixture://policy" } }));
+      expect(JSON.stringify(result)).toContain("资料专用服务");
+      expect(seen.methods).toEqual(["initialize", "notifications/initialized", "resources/read"]);
+    } finally { await session.close(); }
+  }, 30_000);
+
   it("握手、initialized、Accept、版本头和工具快照穿过真出网闸", async () => {
     const { port: net } = await ready();
     const { port, seen } = await fixture();

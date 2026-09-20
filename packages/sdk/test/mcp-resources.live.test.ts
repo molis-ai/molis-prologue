@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 /** 一条真连接：真进程、真管道、真握手。 */
-async function connected(bare = false): Promise<{
+async function connected(bare = false, resourcesOnly = false): Promise<{
   readonly runtime: Runtime;
   readonly session: McpStdioSession;
 }> {
@@ -58,7 +58,7 @@ async function connected(bare = false): Promise<{
     spec: {
       rootRef: grant.ref,
       executable: "node",
-      argv: [SERVER],
+      argv: [SERVER, ...(resourcesOnly ? ["--resources-only"] : [])],
       ...(bare ? { envAllowlist: ["PATH", "MCP_FAKE_BARE"] } : {}),
     },
     clientName: "prologue-test",
@@ -77,11 +77,25 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   );
 
 describe("资源真的读得回来", () => {
+  it("只有资料的 stdio 服务能连接并读取，不要求 tools/list", async () => {
+    const { runtime, session } = await connected(false, true);
+    try {
+      expect(session.tools).toEqual([]);
+      expect(session.capabilities.tools).toBe(false);
+      const listed = await listResourcesOn(session);
+      expect(listed.resources.map((one) => one.uri)).toContain("file:///cfg.json");
+      expect((await readResourceOn(session, "file:///cfg.json")).text).toBe('{"retries":3}');
+    } finally {
+      await session.close();
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
   it("**握手就说得清对方有哪几样**", async () => {
     const { runtime, session } = await connected();
     try {
       // **有那个键才算有**——值是空对象也算，协议就是这么写的。
-      expect(session.capabilities).toEqual({ resources: true, prompts: true, elicitation: true });
+      expect(session.capabilities).toEqual({ tools: true, resources: true, prompts: true, elicitation: true });
     } finally {
       await session.close();
       await runtime.shutdown();
@@ -306,6 +320,7 @@ describe("不支持就是不支持", () => {
     const { runtime, session } = await connected(true);
     try {
       expect(session.capabilities).toEqual({
+        tools: true,
         resources: false,
         prompts: false,
         elicitation: false,

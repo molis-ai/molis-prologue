@@ -85,6 +85,7 @@ import {
 import {
   readMcpPrompt,
   readMcpResource,
+  createMcpResourcePages,
   toolRegistrationsFrom,
   type McpConnection,
   type McpPromptContent,
@@ -1748,7 +1749,18 @@ export async function createRuntime(
     readonly by?: () => ExactRef<"character"> | undefined;
     /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
     readonly boardLimits?: BoardLimits;
-  }) => ({
+    /** Omitted keeps the Runtime scope; explicit lists freeze the Agent selection. */
+    readonly mcpConnections?: readonly string[] | undefined;
+    readonly observation?: typeof runtimeConfig.tool.observation;
+  }) => {
+    const pages = createMcpResourcePages({
+      readChunk: (ref, offset, length) => resources.readChunk(ref, offset, length),
+      byteLength: ref => resources.inspect(ref)?.byteLength,
+      maxBytes: (at.observation ?? runtimeConfig.tool.observation).maxBytes,
+      maxLines: (at.observation ?? runtimeConfig.tool.observation).maxLines,
+      maxChunkBytes: runtimeConfig.resource.publish.maxChunkBytes,
+    });
+    return ({
     workspace,
     rootRef: at.rootRef,
     /**
@@ -1760,7 +1772,9 @@ export async function createRuntime(
     mcpResources: (which: string | undefined) =>
       mcp
         .list()
-        .filter((one) => one.enabled && (which === undefined || one.id === which))
+        .filter((one) => one.enabled && one.health === "connected"
+          && (at.mcpConnections === undefined || at.mcpConnections.includes(one.id))
+          && (which === undefined || one.id === which))
         .map((one) => {
           const snapshot = mcp.snapshotOf(one.ref);
           return {
@@ -1769,7 +1783,11 @@ export async function createRuntime(
             prompts: snapshot.prompts,
           };
         }),
-    readMcpResource: async (held: { readonly connection: string; readonly uri: string }) => {
+    readMcpResource: async (held: { readonly connection: string; readonly uri: string;
+      readonly resource?: string; readonly offset?: number; readonly maxBytes?: number }) => {
+      if (at.mcpConnections !== undefined && !at.mcpConnections.includes(held.connection)) {
+        throw createPrologueError("MCP_NOT_CONNECTED", "That MCP connection is not selected for this run; nothing was read.");
+      }
       const connection = mcp.list().find((one) => one.id === held.connection);
       if (connection === undefined) {
         /*
@@ -1781,13 +1799,21 @@ export async function createRuntime(
           `No MCP connection named "${held.connection}" is on this runtime.`,
         );
       }
-      const read = await runtime.readMcpResource({
-        ref: connection.ref,
-        uri: held.uri,
-      });
-      return read.kind === "inline"
-        ? { text: read.text, mimeType: read.mimeType, dropped: read.dropped }
-        : { ref: read.ref.id, mimeType: read.mimeType, dropped: read.dropped };
+      const snapshot = mcp.snapshotOf(connection.ref);
+      if (held.resource !== undefined) {
+        const page = await pages.read({ connection: held.connection, uri: held.uri, snapshot,
+          resource: held.resource, offset: held.offset ?? 0,
+          ...(held.maxBytes === undefined ? {} : { maxBytes: held.maxBytes }) });
+        if (mcp.snapshotOf(connection.ref) !== snapshot) throw createPrologueError("MCP_NOT_CONNECTED", "The MCP connection changed while reading this page; no page was returned.");
+        return page;
+      }
+      if (held.offset !== undefined || held.maxBytes !== undefined) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Read the URI first, then use its resource reference to request a page.");
+      const read = await runtime.readMcpResource({ ref: connection.ref, uri: held.uri });
+      if (mcp.snapshotOf(connection.ref) !== snapshot) throw createPrologueError("MCP_NOT_CONNECTED", "The MCP connection changed while reading; no resource was returned.");
+      if (read.kind === "inline") return { text: read.text, mimeType: read.mimeType, dropped: read.dropped };
+      pages.remember({ ref: read.ref, connection: held.connection, uri: held.uri, snapshot,
+        mimeType: read.mimeType, dropped: read.dropped });
+      return { ref: read.ref.id, mimeType: read.mimeType, dropped: read.dropped };
     },
     /**
      * 模型伸得到的那块任务图。**接在这个唯一构造点上**，因为板不属于
@@ -1971,6 +1997,7 @@ export async function createRuntime(
       };
     },
   });
+  };
 
   /**
    * @param observation 观察上限。**不给就用 Runtime 那份。**
@@ -2915,8 +2942,11 @@ export async function createRuntime(
             byteLength: bytes.byteLength,
             label: `mcp:${ref.id} ${label}${mimeType === undefined ? "" : ` (${mimeType})`}`,
           });
-          stage.write(bytes);
-          return stage.publish().ref;
+          try {
+            const chunkSize = runtimeConfig.resource.publish.maxChunkBytes;
+            for (let offset = 0; offset < bytes.length; offset += chunkSize) stage.write(bytes.subarray(offset, offset + chunkSize));
+            return stage.publish().ref;
+          } catch (error) { stage.discard(); throw error; }
         },
         ...(limits === undefined ? {} : { limits }),
       });
@@ -4617,6 +4647,8 @@ export async function createRuntime(
             by: () => (isDefaultExecutor(character) ? undefined : character.ref),
             // 板的上界用**这一次**那份：包配得动它。
             boardLimits: config.orchestration.board,
+            mcpConnections: frozen.mcpConnections,
+            observation: config.tool.observation,
           }),
           limits: frozen.limits,
           todo,

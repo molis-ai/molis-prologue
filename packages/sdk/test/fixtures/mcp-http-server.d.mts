@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 
 export type McpHttpServerOptions = {
+  resourcesOnly?: boolean;
   readonly session?: boolean;
   readonly deleteStatus?: number;
   readonly jsonNewline?: boolean;
