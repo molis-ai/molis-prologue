@@ -408,7 +408,7 @@ export function subagentDispatcher(deps: {
     session,
     start,
   } = deps;
-  return async (request) => {
+  return async (request, deferResult) => {
     assertNoImplicitInheritance(request);
     const childKey = request.idempotencyKey;
     const key = `${frozen.idempotencyKey}.${childKey}`;
@@ -823,7 +823,9 @@ export function subagentDispatcher(deps: {
     if (request.background === true) {
       return { handle, report: undefined };
     }
-    return { handle, report: await (registry.settledOf(handle.ref) ?? settled) };
+    const result = registry.settledOf(handle.ref) ?? settled;
+    if (deferResult) return { handle, report: undefined, collect: () => result };
+    return { handle, report: await result };
   };
 }
 

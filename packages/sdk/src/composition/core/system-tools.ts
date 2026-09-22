@@ -397,9 +397,11 @@ export function createSystemToolRunner(input: {
       readonly maxToolCalls?: number;
       readonly maxTurns?: number;
     },
+    deferResult?: boolean,
   ) => Promise<{
     readonly handle: SubagentHandle;
     readonly report: SubagentReport | undefined;
+    readonly collect?: () => Promise<SubagentReport>;
   }>;
   /**
    * 把一次 `tools/call` 真的经传输发出去。
@@ -661,6 +663,7 @@ export function createSystemToolRunner(input: {
     abort,
     origin,
     waitForInput,
+    afterDispatch,
     onQuestion,
     signal,
   }): Promise<string> => {
@@ -1062,7 +1065,7 @@ export function createSystemToolRunner(input: {
           ...(typeof args.maxToolCalls === "number" ? { maxToolCalls: args.maxToolCalls } : {}),
           ...(typeof args.maxTurns === "number" ? { maxTurns: args.maxTurns } : {}),
           ...(typeof args.workspace === "string" ? { workspace: args.workspace } : {}),
-        });
+        }, afterDispatch !== undefined);
         /*
          * 说得出这活是谁干的。**派了三个角色出去就得分得清**——只说
          * 「一个子 Agent 完成了」的话，父亲手上三份摘要长得一样。
@@ -1073,24 +1076,21 @@ export function createSystemToolRunner(input: {
             : `subagent ${dispatched.handle.character.id}`;
         const workspaceId = dispatched.handle.workspace?.id;
         const where = workspaceId === undefined ? "" : ` workspace ${workspaceId}`;
-        if (dispatched.report === undefined) {
-          /*
-           * 丢到后台了。**回的是把手，不是结果**——把一个还没发生的
-           * 结果说成「已完成」，父亲会照着它往下干。
-           */
-          return `${who} ${dispatched.handle.ref.id}${where} is running; await-subagents will collect it`;
+        const summarize = (report: SubagentReport): string => {
+          const state = report.error?.code === undefined ? report.state : `${report.state} ${report.error.code}`;
+          return [
+            `${who} ${state}${where}: ${report.summary}`,
+            `[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${dispatched.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
+            ...report.refs.map((ref) => `resource ${ref.id}`),
+          ].join("\n");
+        };
+        if (dispatched.collect !== undefined && afterDispatch !== undefined) {
+          const collect = dispatched.collect;
+          afterDispatch(async () => summarize(await collect()));
         }
-        // 回给模型的**只有摘要和引用**。子对话原文不灌进父亲消息。
-        const reportCode = dispatched.report.error?.code;
-        const reportState =
-          reportCode === undefined
-            ? dispatched.report.state
-            : `${dispatched.report.state} ${reportCode}`;
-        return [
-          `${who} ${reportState}${where}: ${dispatched.report.summary}`,
-          `[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${dispatched.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
-          ...dispatched.report.refs.map((ref) => `resource ${ref.id}`),
-        ].join("\n");
+        return dispatched.report === undefined
+          ? `${who} ${dispatched.handle.ref.id}${where} is running; await-subagents will collect it`
+          : summarize(dispatched.report);
       }
 
       case "await-subagents": {

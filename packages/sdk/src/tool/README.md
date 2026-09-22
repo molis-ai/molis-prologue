@@ -16,6 +16,8 @@
 
 ## 可配与可换
 
+同步子任务在关系提交后先收口原派出 Effect，再由执行器 afterDispatch 收取原结果；Host 许可不跨越子任务执行与人工等待。子 Run 仍拥有预算、审批和取消，无新阈值或权限。见[同步子任务等待合同](../../../../docs/slices/model-facing-gaps.md)。
+
 - **槽（可换执行逻辑）：** `tool-executor`——工具**怎么**执行；`tool-source`——工具**从哪来**（**闭集里还没有**）。
   - **可用性：** `tool-executor` ✅ 已建（Runtime 级 + Run 级两处，Run 级优先）；`tool-source` 📋 已设计未建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `config.tool.observation`（默认 200 行 / 32KB）。「启用哪些工具」现在**只有 Run 一级**（`start.toolNames`），还没有 Session 或包级名单。

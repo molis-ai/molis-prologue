@@ -113,6 +113,8 @@ export interface ToolRunner {
      * 没有全局定时器，也不轮询私有 map。
      */
     readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
+    /** Collect a committed child result only after the original dispatch receipt is closed. */
+    readonly afterDispatch?: (collect: () => Promise<string>) => void;
     /** 问题打开后、开始等之前。同步处理器里立刻回答也不会丢。 */
     readonly onQuestion?: (question: InputQuestion) => void;
     /** Run / 公开调用的取消。等人时结束这笔等待。 */
@@ -573,6 +575,8 @@ export function createToolInvoker(input: {
     };
 
     let body = "";
+    let collectResult: (() => Promise<string>) | undefined;
+    const afterDispatch = (collect: () => Promise<string>): void => { collectResult = collect; };
     try {
       /*
        * 普通提问不是一笔要批准的副作用。为它准备 Effect 只会多出
@@ -612,6 +616,7 @@ export function createToolInvoker(input: {
             ...(request.callId === undefined ? {} : { callId: request.callId }),
             abort,
             waitForInput,
+            afterDispatch,
             ...(origin === undefined ? {} : { origin }),
             ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
             ...(signal === undefined ? {} : { signal }),
@@ -632,7 +637,7 @@ export function createToolInvoker(input: {
           ...(origin === undefined ? {} : { origin }),
           ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
         };
-        body = await deadline.race(run({ registration, args, gate, abort, waitForInput, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+        body = await deadline.race(run({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
         if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
@@ -641,9 +646,15 @@ export function createToolInvoker(input: {
         await input.effects.dispatch(effect.ref, {
           recheck,
           run: async () => {
-            body = await deadline.race(run({ registration, args, abort, waitForInput, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+            body = await deadline.race(run({ registration, args, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
           },
         });
+      }
+      // Dispatch has its own durable receipt now. Waiting for the already
+      // running child is observation, not another side effect or dispatch lease.
+      if (collectResult !== undefined) {
+        deadline.clear();
+        body = await collectResult();
       }
     } catch (error) {
       /*
