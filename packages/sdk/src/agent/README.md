@@ -1,5 +1,7 @@
 # agent
 
+连续整理沿用 App 的 compactAboveTokens：首次按完整上下文触发，实际整理后按新增量再次触发，避免保护内容引起逐工具调用。窗口硬检查和 Provider 溢出不等待新增量；无新槽、持久状态或用户设置。见 [消费触发合同](../../../../docs/slices/model-facing-gaps.md)。
+
 > 层：引擎层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/engines/agent/`](../../../../docs/product/requirements/engines/agent.md)
 > 进入队列：第 9 段

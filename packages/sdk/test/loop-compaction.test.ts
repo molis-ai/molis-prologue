@@ -90,6 +90,8 @@ async function run(options: {
   readonly turns: readonly { frames: readonly string[] }[];
   readonly compactor?: ContextCompactor;
   readonly aboveTokens?: number;
+  readonly windowTokens?: number;
+  readonly fileText?: string;
   /** 先提交这么多轮继承历史，再开压缩这一跑。 */
   readonly seed?: number;
   /** 从第几次 execute 起报溢出（含种子轮）。`only` 时只炸这一次。 */
@@ -113,7 +115,7 @@ async function run(options: {
         turns: turns.map((one) => ({ frames: [...one.frames] })),
       }) as never,
       files: {
-        "a.ts": "export const a = 1;\n",
+        "a.ts": options.fileText ?? "export const a = 1;\n",
         ...(options.projectInstructions === undefined
           ? {}
           : { "AGENTS.md": options.projectInstructions }),
@@ -167,11 +169,12 @@ async function run(options: {
     },
     agent: { idempotencyKey: `cp-${Math.random()}`.replace(".", "-"), mode: "plan" },
     ...(seed > 0 ? { history: "session" as const } : {}),
-    ...(options.projectInstructions === undefined && options.aboveTokens === undefined
+    ...(options.projectInstructions === undefined && options.aboveTokens === undefined && options.windowTokens === undefined
       ? {}
       : {
           context: {
             ...(options.aboveTokens === undefined ? {} : { compactAboveTokens: options.aboveTokens }),
+            ...(options.windowTokens === undefined ? {} : { windowTokens: options.windowTokens }),
             ...(options.projectInstructions === undefined ? {} : { projectTrusted: true }),
           },
         }),
@@ -200,6 +203,86 @@ describe("超预算就先压一次", () => {
     );
     expect(compacted.length).toBeGreaterThan(0);
     expect(compacted[0]?.replaced).toBeGreaterThan(0);
+  }, 20_000);
+
+  it.each(["compacted", "skipped"] as const)("protected context does not retrigger soft compaction after %s", async (outcome) => {
+    let asked = 0;
+    const probe: MemoryHostPrepareProbe = {};
+    const instruction = "Keep this user constraint unchanged. ".repeat(2000);
+    const seen = await run({
+      seed: SEED,
+      messages: [{ role: "user", text: instruction }],
+      turns: [READS, READS, READS, READS, READS, READS, says("done")],
+      aboveTokens: 4000,
+      probe,
+      compactor: async () => {
+        asked += 1;
+        return outcome === "compacted" ? { excerpts: [] } : "too long to shorten ".repeat(1000);
+      },
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(asked).toBe(1);
+    expect(seen.filter(one => one.type === "tool-result")).toHaveLength(6);
+    expect(probe.bodyText).toContain(instruction);
+    expect(seen.some(one => one.type === (outcome === "compacted" ? "compacted" : "compaction-skipped"))).toBe(true);
+  }, 20_000);
+
+  it("new tool observations reaching the soft threshold compact again", async () => {
+    let asked = 0;
+    const seen = await run({
+      seed: SEED,
+      messages: [{ role: "user", text: "Keep this user constraint. ".repeat(2000) }],
+      fileText: "new observation ".repeat(1500),
+      turns: [READS, READS, READS, READS, READS, READS, says("done")],
+      aboveTokens: 4000,
+      compactor: async () => { asked += 1; return { excerpts: [] }; },
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(asked).toBeGreaterThan(1);
+    expect(seen.filter(one => one.type === "tool-result")).toHaveLength(6);
+  }, 20_000);
+
+  it("a provider overflow bypasses the growth wait after a skipped attempt", async () => {
+    let asked = 0;
+    const seen = await run({
+      seed: SEED,
+      messages: [{ role: "user", text: "Keep this user constraint. ".repeat(2000) }],
+      turns: [READS, says("done")],
+      aboveTokens: 4000,
+      overflowFrom: SEED + 2,
+      overflowOnly: true,
+      compactor: async () => {
+        asked += 1;
+        return asked === 1 ? "too long to shorten ".repeat(1000) : { excerpts: [] };
+      },
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(asked).toBe(2);
+    expect(seen.filter(one => one.type === "tool-result")).toHaveLength(1);
+  }, 20_000);
+
+  it("hard window pressure bypasses growth wait and never dispatches oversized context", async () => {
+    let asked = 0;
+    const probe: MemoryHostPrepareProbe = {};
+    const seen = await run({
+      seed: SEED,
+      messages: [{ role: "user", text: "p".repeat(80000) }],
+      fileText: "n".repeat(40000),
+      turns: [READS, says("must not dispatch")],
+      aboveTokens: 20000,
+      // Initial user input plus tool schemas fits; one bounded read pushes it
+      // over the window while adding less than the 20k soft growth threshold.
+      windowTokens: 40000,
+      probe,
+      compactor: async () => {
+        asked += 1;
+        return asked === 1 ? "too long to shorten ".repeat(1000) : { excerpts: [] };
+      },
+    });
+    expect(asked).toBe(2);
+    expect(seen.at(-1)?.type).toBe("failed");
+    expect(seen.at(-1)).toMatchObject({ error: { code: "CONTEXT_BUDGET_EXCEEDED" } });
+    expect(probe.prepareCount).toBe(SEED + 1);
   }, 20_000);
 
   it("**没装摘要器就压不了**，不是悄悄丢一半历史", async () => {

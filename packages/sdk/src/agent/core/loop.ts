@@ -51,7 +51,6 @@ import { createCircuitBreaker, type BreakerLimits } from "./circuit-breaker.js";
 import {
   createConservativeCounter,
   isContextOverflow,
-  shouldCompact,
   type ContextCompactor,
 } from "../../context/core/index.js";
 import { createRunBudget } from "./budget.js";
@@ -460,6 +459,13 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
    */
   const breaker = createCircuitBreaker(input.guards.breakerLimits);
   const windowTokens = resolvedWindowTokens(input.guards.windowTokens);
+  // Protected content can itself exceed the soft trigger. After an actual
+  // attempt, wait for another threshold's worth of growth, not another tool.
+  // This is Run-local; hard-window and provider-overflow checks remain in force.
+  let compactedContextTokens = 0;
+  const visibleTokens = (): number => createConservativeCounter().count(
+    modelVisibleText(prefix(), history, input.recipe.toolSpecs()),
+  ).tokens;
 
   type CompactOnceResult =
     | { readonly status: "skipped" }
@@ -615,6 +621,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       return { status: "cancelled" };
     }
     if (settled?.status === "skipped") {
+      compactedContextTokens = visibleTokens();
       input.run.emit({ type: "compaction-skipped", usageRecorded });
       return { status: "skipped" };
     }
@@ -638,6 +645,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
      */
     history.length = 0;
     history.push(...candidate.history);
+    compactedContextTokens = visibleTokens();
     input.run.emit({ type: "compacted", replaced: candidate.replaced, usageRecorded });
     /*
      * 压完再叫一声。**这一次挡不住什么**——事已经做了；它是给要记账、
@@ -895,11 +903,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       const aboveTokens = input.guards.compactAboveTokens;
       if (
         aboveTokens !== undefined &&
-        shouldCompact({
-          text: modelVisibleText(prefix(), history, input.recipe.toolSpecs()),
-          counter: createConservativeCounter(),
-          aboveTokens,
-        })
+        visibleTokens() >= Math.min(windowTokens, compactedContextTokens + aboveTokens)
       ) {
         const compacted = await compactOnce();
         if (compacted.status === "cancelled") {

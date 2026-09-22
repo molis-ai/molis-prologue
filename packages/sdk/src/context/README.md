@@ -1,5 +1,7 @@
 # context
 
+连续整理沿用 App 的 compactAboveTokens：首次按完整上下文触发，实际整理后按新增量再次触发。窗口硬检查和 Provider 溢出不等待新增量；摘要器、App 配置和用户界面归属不变。见 [消费触发合同](../../../../docs/slices/model-facing-gaps.md)。
+
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/context/`](../../../../docs/product/requirements/kernel/context.md)
 > 进入队列：第 8 段（读侧）、第 13 段（压缩）
