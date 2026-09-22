@@ -77,9 +77,6 @@ import {
   type NativeContinuationTarget,
 } from "./compaction-history.js";
 
-const SYSTEM =
-  "You inspect a local project with list, search, and read. Use those tools before answering questions about files. Stay inside the project.";
-
 /**
  * 单 Agent 的轮次循环。
  *
@@ -652,13 +649,13 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
   };
 
   /**
-   * 这一轮的**前缀**：那条常量加打好的包。**每轮现取。**
+   * 这一轮的**前缀**：调用方与角色打好的包。**每轮现取。**
+   * 循环不暗加人格或固定工具流程；可用工具由本次规格和执行名单决定。
    *
    * 和历史分开有两个后果，两个都是要的：接管之后这里拿到的是新角色
    * 那一份；压缩压不到它——压的是发生过的事，而配方不是发生过的事。
    */
   const prefix = (): readonly WireMessage[] => [
-    { kind: "text", role: "system", text: SYSTEM },
     ...input.recipe.prompt().messages.map((message) => ({
       kind: "text" as const,
       role: message.role,

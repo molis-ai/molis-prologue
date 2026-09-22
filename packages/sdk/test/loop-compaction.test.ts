@@ -212,9 +212,8 @@ describe("超预算就先压一次", () => {
     expect(seen.at(-1)?.type).toBe("completed");
   }, 20_000);
 
-  it("**系统那一条永远留着**", async () => {
-    // 它说的是这一轮的档位和工具名单。压掉它，模型就会在不知道自己
-    // 少了什么的情况下继续干活。
+  it("运行时日期说明在压缩后仍保留", async () => {
+    // 系统配方与可压缩的历史分开：运行时提供的日期不被摘要替代。
     const probe: MemoryHostPrepareProbe = {};
     await run({
       turns: [says("a"), says("b")],
@@ -224,7 +223,7 @@ describe("超预算就先压一次", () => {
       probe,
     });
     // 压过之后送上线的那一份里，系统提示还在。
-    expect(probe.bodyText).toContain("You inspect a local project");
+    expect(probe.bodyText).toContain("Today's date on this machine");
     // 而被收起来的那些原文不在了。
     expect(probe.bodyText).not.toContain("earlier turn 0");
     expect(probe.bodyText).toContain("the earlier part");
@@ -234,8 +233,7 @@ describe("超预算就先压一次", () => {
     /*
      * 本册第 23 行要求新前缀仍含档位说明和必需的引用，第 54 行说
      * 「头是系统消息：它说的是这一轮的档位和工具名单」。那个「头」
-     * 不是循环里那句通用提示——真正说明项目怎么干活的是打出来的
-     * 那一包，它排在通用提示之后。
+     * 来自实际打包的指令。循环不另加代码检查人格或固定工具流程。
      *
      * 所以这一条判的是**配方整体**压不掉，不是「第 0 条还在」。
      */

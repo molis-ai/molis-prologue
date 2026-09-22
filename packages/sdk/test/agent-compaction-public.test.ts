@@ -246,7 +246,7 @@ describe("公开路径：按次压缩装配", () => {
     expect(used).toBe("run");
     expect(probe.bodyText).toContain("RUN-SUMMARY");
     expect(probe.bodyText).not.toContain("DEFAULT-SUMMARY");
-    expect(probe.bodyText).toContain("You inspect a local project");
+    expect(probe.bodyText).not.toContain("You inspect a local project");
     expect(probe.bodyText).toContain("改任何文件之前先跑一次检查命令。");
     expect(probe.bodyText).not.toContain("earlier turn 0");
     await runtime.shutdown();
@@ -356,7 +356,7 @@ describe("公开路径：压缩校验、取消与账", () => {
     ).toBe(true);
     expect(replayed.some((one) => one.type === "compacted")).toBe(true);
     expect(probe.bodyText).toContain("bounded nonblank summary");
-    expect(probe.bodyText).toContain("You inspect a local project");
+    expect(probe.bodyText).not.toContain("You inspect a local project");
     await runtime.shutdown();
   }, 20_000);
 

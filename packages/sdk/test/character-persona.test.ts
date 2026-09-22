@@ -27,6 +27,7 @@ async function runWith(
   persona?: Persona,
   /** 项目自己那份 `AGENTS.md`。给了就一并信任，用来核两者的先后。 */
   projectInstructions?: string,
+  toolNames?: readonly string[],
 ): Promise<{
   readonly body: string | undefined;
   /**
@@ -109,6 +110,7 @@ async function runWith(
       agent: {
         idempotencyKey: `persona-${Math.random()}`,
         mode: "plan",
+        ...(toolNames === undefined ? {} : { toolNames }),
         ...(characterRef === undefined ? {} : { characterRef }),
       },
       ...(projectInstructions === undefined ? {} : { context: { projectTrusted: true } }),
@@ -159,8 +161,27 @@ describe("档案上的角色说明要真的进这一轮的提示", () => {
      * 多一句自我介绍等于替 App 定了人格。
      */
     expect(system).not.toContain("You are");
+    expect(system).not.toContain("You inspect a local project");
     // 用户说的话照样送到了——少的只有人格那一段。
     expect(body).toContain("what should you be doing");
+  });
+
+  it("无工具的非编码角色不会收到 SDK 强加的文件检查流程", async () => {
+    const instruction = "Respond only about the supplied prose; no workspace inspection is needed.";
+    const { system, body, last } = await runWith({ name: "Editor", role: "comments on supplied prose", instructions: instruction }, undefined, []);
+    expect(last?.type).toBe("completed");
+    expect(system).toContain(instruction);
+    expect(system).not.toMatch(/\b(list|search|read)\b/);
+    expect(JSON.parse(body!).tools ?? []).toHaveLength(0);
+  });
+
+  it("只开放 read 时不向角色宣称 list 或 search 可用", async () => {
+    const instruction = "Inspect the known file directly with read.";
+    const { system, body, last } = await runWith({ name: "Verifier", role: "checks a named file", instructions: instruction }, undefined, ["read"]);
+    expect(last?.type).toBe("completed");
+    expect(system).toContain(instruction);
+    expect(system).not.toMatch(/\b(list|search)\b/);
+    expect(JSON.parse(body!).tools.map((tool: { name: string }) => tool.name)).toEqual(["read"]);
   });
 
   it("**绑的长指令正文真的读出来送进去**", async () => {
