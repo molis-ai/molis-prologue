@@ -445,3 +445,29 @@ describe("派出后钩子", () => {
     expect(observed.text).toBe("already done");
   });
 });
+
+
+describe("安全读取也经过 App 范围 hook", () => {
+  for (const kind of ["deny", "ask", "later", "failed"] as const) it(kind + " 不调用读取执行器", async () => {
+    const runtime = await ready({ effectKind: "safe-read" });
+    let reads = 0;
+    runtime.hooks.register({ id: "read-scope", event: "tool-before", handler: context => {
+      expect(context.toolName).toBe("t");expect(context.input).toEqual({ secret: "other-board" });
+      if (kind === "failed") throw new Error("scope unavailable");
+      return { kind, why: "original read is not authorized" };
+    } });
+    await expect(runtime.createToolInvoker().invoke({ request: { name: "t", args: { secret: "other-board" } },
+      run: async () => { reads++;return "private content"; }, recheck: () => true, now: await runtime.readClock(),
+    })).rejects.toHaveProperty("code", kind === "later" ? "HOOK_DEFERRED" : "EFFECT_NOT_AUTHORIZED");
+    expect(reads).toBe(0);await runtime.shutdown();
+  });
+  it("改写读取参数后重新检查原工具合同", async () => {
+    const runtime = await ready({ effectKind: "safe-read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false } });
+    let valid = true, reads = 0;
+    runtime.hooks.register({ id: "read-scope", event: "tool-before", handler: () => ({ kind: "rewrite", input: valid ? { path: "allowed" } : { path: "allowed", outside: true } }) });
+    const invoke = async () => runtime.createToolInvoker().invoke({ request: { name: "t", args: { path: "original" } },
+      run: async ({ args }) => { reads++;expect(args).toEqual({ path: "allowed" });return "scoped content"; }, recheck: () => true, now: await runtime.readClock() });
+    expect((await invoke()).text).toBe("scoped content");valid=false;
+    await expect(invoke()).rejects.toHaveProperty("code", "TOOL_ARGUMENTS_INVALID");expect(reads).toBe(1);await runtime.shutdown();
+  });
+});

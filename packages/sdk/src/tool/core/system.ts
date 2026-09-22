@@ -807,9 +807,9 @@ const BLUEPRINTS: readonly Blueprint[] = [
         state: {
           type: "string",
           description:
-            "Move the step as you report. Omit to only leave the note. A finished step takes no " +
+            "Move the step as you report. Use ready only to resolve a blocked step before running it again. Omit to only leave the note. A finished step takes no " +
             "further reports.",
-          enum: ["running", "succeeded", "failed", "blocked", "cancelled"],
+          enum: ["ready", "running", "succeeded", "failed", "blocked", "cancelled"],
         },
       },
       required: ["board", "version", "node", "note"],

@@ -153,6 +153,35 @@ function boardIdIn(text: string): string {
 }
 
 describe("模型手上那块任务图", () => {
+  it("原阻塞步骤可回报 ready 后继续，但不能重置其他状态或绕过依赖", async () => {
+    const b = await bench();
+    const board = await b.runtime.boards.admit({ nodes: [
+      { id: "first", title: "first", dependsOn: [], onFailure: "block-for-human" },
+      { id: "second", title: "second", dependsOn: ["first"], onFailure: "block-for-human" },
+    ] });
+    const report = (id: string, node: string, version: number, state: string) => call(id, "board-report", { board: board.ref.id, node, version, state, note: state });
+    b.stage([report("a", "second", 1, "ready"), report("b", "first", 1, "running"), report("c", "first", 2, "blocked"),
+      report("d", "first", 2, "ready"), report("e", "first", 3, "ready"), report("f", "first", 4, "running"), say("resumed")]);
+    const results = await b.run();
+    expect(results[0]).toContain("TASKBOARD_CONFLICT");
+    expect(results[3]).toContain("TASKBOARD_CONFLICT");
+    expect(results[4]).toContain("first is ready");
+    expect(results[5]).toContain("first is running");
+    let held = b.runtime.boards.get(board.ref);
+    expect(held.version).toBe(5);
+    expect(held.nodes[0]?.reports).toHaveLength(4);
+    expect(held.nodes[1]?.state).toBe("not-started");
+    b.stage([report("g", "second", 5, "running"), report("h", "first", 5, "succeeded"), report("i", "first", 6, "ready"), say("done")]);
+    const ended = await b.run();
+    expect(ended[0]).toContain("TASKBOARD_CONFLICT");
+    expect(ended[2]).toContain("TASKBOARD_CONFLICT");
+    held = b.runtime.boards.get(board.ref);
+    expect(held.nodes[0]?.state).toBe("succeeded");
+    expect(held.nodes[1]?.state).toBe("ready");
+    expect(held.version).toBe(6);
+    await b.runtime.shutdown();
+  });
+
   it("**两条 Run 读写的是同一张板**：一条拆的图，另一条在上面报进展", async () => {
     const it_ = await bench();
     it_.stage([

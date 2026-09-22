@@ -261,11 +261,11 @@ function failurePolicy(value: unknown): FailurePolicy {
 }
 
 /**
- * 状态名。**报进展能挪到的比筛选能问的少**——`not-started` 和 `ready`
- * 是图自己按依赖算出来的，不是谁报上来的。
+ * `not-started` 只可筛选。回报 ready 仅用于解除既有 blocked，下面再核对原节点。
  */
 function nodeState(value: string, reporting: boolean): NodeState {
   const movable: readonly NodeState[] = [
+    "ready",
     "running",
     "succeeded",
     "failed",
@@ -1421,6 +1421,12 @@ export function createSystemToolRunner(input: {
             return `board at version ${String(held.version)}`;
           }
           default: {
+            if (args.state === "ready") {
+              const original = await board.read({ board: text(args.board, "board"), node: text(args.node, "node"), state: undefined, limit: undefined, cursor: undefined });
+              if (original.version !== version() || original.nodes[0]?.state !== "blocked") {
+                throw createPrologueError("TASKBOARD_CONFLICT", "Only an originally blocked step at the current board version can report ready.");
+              }
+            }
             const held = await board.report({
               board: text(args.board, "board"),
               version: version(),

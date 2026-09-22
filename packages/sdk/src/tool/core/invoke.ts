@@ -389,9 +389,22 @@ export function createToolInvoker(input: {
     const { registration } = resolve(request);
     checkArgs(registration, request.args);
 
-    // 安全只读的不必过门；会改外界的**一律**来副作用链准备。
+    // Read effects need no mutation approval, but App data-scope hooks still
+    // apply. Skipping these leaks another session's board through board-read.
     if (registration.effectKind === "safe-read") {
-      return observe(registration, await run({ registration, args: request.args, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+      let args = request.args;
+      if (input.hooks !== undefined) {
+        const origin = input.origin?.();
+        const hooked = await input.hooks.fire({ event: "tool-before", toolName: registration.name, input: args,
+          ...(origin === undefined ? {} : { origin }) }, { outcome: "allow", reason: "rule-allow" });
+        if (hooked.outcome === "later") throw createPrologueError("HOOK_DEFERRED", `A hook deferred "${registration.name}"; nothing was read.`);
+        if (hooked.outcome !== "allow") {
+          const note = hooked.notes.find(note => note.kind === "deny" || note.kind === "failed" || note.kind === "ask");
+          throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Hook blocked "${registration.name}": ${note?.why ?? "This read requires authorization unavailable on the read-only path"}. Nothing was read.`);
+        }
+        if (hooked.rewritten !== undefined) { args = hooked.rewritten as Readonly<Record<string, unknown>>; checkArgs(registration, args); }
+      }
+      return observe(registration, await run({ registration, args, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
     }
 
     /*
