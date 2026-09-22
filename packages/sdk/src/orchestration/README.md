@@ -14,6 +14,8 @@
 
 ## 可配与可换
 
+子报告默认回有界摘要；`await-subagents` 的 `reportOffset` 从原终态 Run 分页读取最后一段助手结果正文。页长沿用 `config.orchestration.maxReportSummaryChars`；精确父 Session/Run 归属不可放宽，无额外结果存储或执行循环，终端验收仍归消费 App。见[消费 App 分页合同](../../../../docs/slices/model-facing-gaps.md)。
+
 - **槽（可换执行逻辑）：** `collaboration`——多单元怎么协作、怎么派活。
   - **可用性：** `collaboration` ✅ 已建（`slots.collaboration.impl` 收一份 `SessionControlSurface`）。窄口是把 `startAgentRun` 里那三个回调抽出来才有的——见 [composition/README](../composition/README.md)。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `config.orchestration.subagent`（深度与并发）、`config.orchestration.board`（节点上界、一个节点留多少条进展、一条进展多长）、`config.orchestration.maxReportSummaryChars`（默认 2000）。**换个场景这几个数会变**：写代码的一张图十几个节点，客服排班能上百；进展写一句话够，写复盘不够。

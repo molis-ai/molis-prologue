@@ -379,7 +379,9 @@ const BLUEPRINTS: readonly Blueprint[] = [
     name: "await-subagents",
     description:
       "Wait for subagents dispatched in the background: either any one of them or all of them. " +
-      "A timeout of 0 just looks at who has finished right now. Timing out is not a failure.",
+      "A timeout of 0 just looks at who has finished right now. Timing out is not a failure. " +
+      "Default results are bounded summaries, not full reports. To read a completed child's full final assistant result, " +
+      "pass exactly one ref and reportOffset: 0, then follow nextReportOffset until reportComplete is true.",
     parameters: {
       type: "object",
       properties: {
@@ -390,6 +392,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         },
         mode: { type: "string", enum: ["any", "all"], description: "Any one, or all of them." },
         timeoutMs: { type: "number", description: "How long to wait. 0 looks without waiting." },
+        reportOffset: { type: "integer", minimum: 0, description: "Read a page of the original terminal child final assistant result at this UTF-16 character offset. Requires exactly one ref. No model or tool execution is restarted." },
       },
       required: ["mode", "timeoutMs"],
       additionalProperties: false,

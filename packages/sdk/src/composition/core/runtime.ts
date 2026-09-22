@@ -4752,6 +4752,26 @@ export async function createRuntime(
             });
           },
           subagents: {
+            readReport: async (ref, offset) => {
+              if (currentRunId === undefined) throw createPrologueError("RUN_NOT_RUNNING", "There is no active parent run.");
+              const found = await subagentRegistry.wait({ refs: [mintRef("subagent", ref)], mode: "all", timeoutMs: 0,
+                parent: { session: session.ref, run: mintRef("run", currentRunId) } });
+              const child = found.settled[0]?.handle;
+              if (!child) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "The child has no confirmed terminal report yet.");
+              const childSession = await runtime.sessions.open(child.session);
+              const terminal = childSession && (await childSession.terminalRuns()).find(run => run.id === child.run.id && run.revision === child.run.revision);
+              if (!childSession || !terminal) throw createPrologueError("TOOL_UNAVAILABLE", "The original terminal child record is unavailable.");
+              // Only the final assistant segment is a report: prior conversation,
+              // thought and tool output do not become parent context through this port.
+              let report = "";
+              for (const event of await childSession.replay(terminal)) {
+                if (event.type === "tool-call") report = "";
+                else if (event.type === "text-delta") report += event.text;
+              }
+              if (offset > report.length) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Report offset is beyond the terminal result.");
+              const end = Math.min(report.length, offset + Math.max(1, config.orchestration.maxReportSummaryChars));
+              return { text: report.slice(offset, end), offset, total: report.length, nextOffset: end < report.length ? end : null, state: child.state };
+            },
             wait: (waitInput) => {
               if (currentRunId === undefined) {
                 throw createPrologueError(

@@ -416,6 +416,7 @@ export function createSystemToolRunner(input: {
   }) => Promise<string>;
   /** 等已经派出去的那几个，或者跟其中一个说话。 */
   readonly subagents?: {
+    readReport?(ref: string, offset: number): Promise<{ readonly text: string; readonly offset: number; readonly total: number; readonly nextOffset: number | null; readonly state: string }>;
     wait(input: {
       readonly refs?: readonly string[];
       readonly mode: "any" | "all";
@@ -1087,6 +1088,7 @@ export function createSystemToolRunner(input: {
             : `${dispatched.report.state} ${reportCode}`;
         return [
           `${who} ${reportState}${where}: ${dispatched.report.summary}`,
+          `[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${dispatched.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
           ...dispatched.report.refs.map((ref) => `resource ${ref.id}`),
         ].join("\n");
       }
@@ -1097,6 +1099,15 @@ export function createSystemToolRunner(input: {
             "TOOL_UNAVAILABLE",
             'The "await-subagents" tool has no executor wired on this Runtime.',
           );
+        }
+        if (args.reportOffset !== undefined) {
+          if (!Number.isSafeInteger(args.reportOffset) || Number(args.reportOffset) < 0 || !Array.isArray(args.refs) || args.refs.length !== 1 || typeof args.refs[0] !== "string") {
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Report pagination requires exactly one subagent ref and a nonnegative integer reportOffset.");
+          }
+          if (!input.subagents.readReport) throw createPrologueError("TOOL_UNAVAILABLE", "Full subagent report reading is not wired on this Runtime.");
+          const page = await input.subagents.readReport(args.refs[0], Number(args.reportOffset));
+          return JSON.stringify({ subagent: args.refs[0], state: page.state, reportOffset: page.offset, totalCharacters: page.total,
+            nextReportOffset: page.nextOffset, reportComplete: page.nextOffset === null, text: page.text });
         }
         const outcome = await input.subagents.wait({
           ...(Array.isArray(args.refs)
@@ -1114,7 +1125,7 @@ export function createSystemToolRunner(input: {
           ...outcome.settled.map((one) => {
             const code = one.report.error?.code;
             const state = code === undefined ? one.report.state : `${one.report.state} ${code}`;
-            return `subagent ${one.handle.ref.id} ${state}: ${one.report.summary}`;
+            return `subagent ${one.handle.ref.id} ${state}: ${one.report.summary}\n[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${one.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`;
           }),
           ...outcome.pending.map((one) => `subagent ${one.ref.id} is still running`),
           outcome.timedOut ? "the wait timed out; the ones above are still running" : "",

@@ -779,3 +779,43 @@ describe("派出幂等按精确父身份认，不靠展示键拼接", () => {
     }
   });
 });
+
+it("父任务分页读取原子结果，保留结尾、隔离过程文本并拒绝错误偏移与其他父运行", async () => {
+  const report = "逐项核对结果。".repeat(600) + "REPORT_END_SENTINEL";
+  const page = (offset: number) => ({ frames: [
+    `data: ${JSON.stringify({type:"content_block_start",content_block:{type:"tool_use",id:"page-"+offset,name:"await-subagents",input:{refs:["REPORT_CHILD_REF"],mode:"all",timeoutMs:0,reportOffset:offset}}})}\n`,
+    'data: {"type":"message_stop"}\n',
+  ] });
+  const read = { frames: [
+    ...says("PRIVATE_PROGRESS_ONLY").frames.slice(0,-1),
+    `data: ${JSON.stringify({type:"content_block_start",content_block:{type:"tool_use",id:"read-child",name:"read",input:{path:"src/a.ts"}}})}\n`,
+    'data: {"type":"message_stop"}\n',
+  ] };
+  const routed = routedHost({ scripts: {
+    parent: [dispatch({instruction:"child-report",idempotencyKey:"report",tools:["read"]}),awaitAll(),page(0),page(2000),page(4000),page(99999),page(-1),says("parent-done")],
+    "child-report": [read,says(report)],
+  }});
+  let runtime: Runtime;
+  const host = {...routed.host, executeModelNetwork: (input: Parameters<typeof routed.host.executeModelNetwork>[0]) => routed.host.executeModelNetwork({
+    ...input, onFrame: frame => input.onFrame(frame.replaceAll("REPORT_CHILD_REF", runtime.subagents.list()[0]?.ref.id ?? "missing")),
+  })};
+  runtime = await bootRuntime({host});
+  try {
+    const {toolResults,events} = await runParent({runtime,task:"parent",parentKey:"report-owner"});
+    expect(events.at(-1)?.type).toBe("completed");
+    expect(toolResults[1]).toContain("bounded summary, not the full report");
+    const pages = toolResults.slice(2,5).map(text => JSON.parse(text));
+    expect(pages.map(one => one.text).join("")).toBe(report);
+    expect(pages.every(one => one.text.length <= 2000)).toBe(true);
+    expect(pages.map(one => one.nextReportOffset)).toEqual([2000,4000,null]);
+    expect(pages.at(-1).reportComplete).toBe(true);
+    expect(pages.every(one => !one.text.includes("PRIVATE_PROGRESS_ONLY"))).toBe(true);
+    expect(toolResults[5]).toContain("TOOL_ARGUMENTS_INVALID");
+    expect(toolResults[6]).toContain("TOOL_ARGUMENTS_INVALID");
+    const childCalls = routed.prepares.get("child-report");
+    routed.enqueue("parent",[page(0),says("foreign-ref-rejected")]);
+    const foreign = await runParent({runtime,task:"parent",parentKey:"other-report-parent"});
+    expect(foreign.toolResults[0]).toContain("SUBAGENT_NOT_FOUND");
+    expect(routed.prepares.get("child-report")).toBe(childCalls);
+  } finally { await runtime.shutdown(); }
+});
