@@ -78,6 +78,24 @@ export function buildAnthropicCompatibleBody(input: {
     }
     last.content = blocks;
   }
+  if (input.cache?.useCache === true && system.length < 1) {
+    // 没有系统段（有界文字只发一条用户消息）时，断点挂在最后一条用户消息的
+    // 末块上。不挂的话档位打开了、体里却一个缓存字段都没有——`required`
+    // 照价收费而调用方以为命中了。附件已经先排进去，所以末块是正文。
+    const messages = payload.messages as { role: string; content: unknown }[];
+    const last = messages.findLast((message) => message.role === "user");
+    if (last !== undefined) {
+      const blocks =
+        typeof last.content === "string"
+          ? [{ type: "text", text: last.content }]
+          : [...(last.content as Record<string, unknown>[])];
+      const tail = blocks.at(-1);
+      if (tail !== undefined) {
+        blocks[blocks.length - 1] = { ...tail, cache_control: { type: "ephemeral" } };
+        last.content = blocks;
+      }
+    }
+  }
   if (input.tools !== undefined && input.tools.length > 0) {
     payload.tools = input.tools.map((tool) => ({
       name: tool.name,
@@ -131,6 +149,8 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
       collector.noteInvalid();
       return;
     }
+    const reportedModel = (parsed as { message?: { model?: unknown } } | null)?.message?.model;
+    if (typeof reportedModel === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/.test(reportedModel)) emit({ type: "model-reported", model: reportedModel });
     const observed = collector.observe(parsed);
     // **停止原因先记，而且无条件记**——一帧可以同时带内容和停止原因。
     const reason = stopReasonOf(parsed);

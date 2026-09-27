@@ -12,17 +12,20 @@
 
 import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
 import { createDeliveryBox } from "../../delivery/core/index.js";
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import {
   assertNoImplicitInheritance,
   assertReportIsBounded,
   createSubagentTracker,
+  describeAssignee,
   intersectPermissions,
+  type BoardAssignee,
   type BoardLimits,
   type SubagentHandle,
   type SubagentRegistry,
   type SubagentReport,
   type TaskBoardStore,
+  type TaskNode,
 } from "../../orchestration/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
@@ -102,9 +105,13 @@ export function sessionControlSurface(deps: {
           kind: request.kind as never,
           body: request.body,
           idempotencyKey: request.idempotencyKey,
+          ...(request.inReplyTo === undefined ? {} : { inReplyTo: mintRef("envelope", request.inReplyTo) }),
+          ...(request.awaitReply === true ? { awaitReply: true } : {}),
         },
         (await runtime.readClock()).wallTimeMs,
       );
+      // Kept before the model is told it was sent.
+      await delivery.flush();
       return { id: envelope.ref.id, state: envelope.state };
     },
     async waitOn(envelope) {
@@ -228,6 +235,13 @@ export function taskBoardSurface(deps: {
    * 记的是新角色。没绑档案就是没有人，不编一个。
    */
   readonly by: () => ExactRef<"character"> | undefined;
+  /**
+   * The session this run works in. A report made here counts for tasks assigned to that session, and the board
+   * reads such tasks back as "you". Not given (outside a run): no session, as with `by`.
+   */
+  readonly session?: () => ExactRef<"session"> | undefined;
+  /** How other sessions read to this run (a subagent it dispatched, say). Not given: their kind and id. */
+  readonly name?: (assignee: BoardAssignee) => string | undefined;
   readonly now: () => Promise<number>;
 }): TaskBoardSurface {
   const { boards, characters, limits, by } = deps;
@@ -239,8 +253,8 @@ export function taskBoardSurface(deps: {
    * 到派活那一刻才发现没人接，而那时前面几步已经跑完了。认不出来
    * `resolve` 自己会抛 `CHARACTER_NOT_FOUND`。
    */
-  const known = (ref: ExactRef<"character"> | undefined): void => {
-    if (ref !== undefined) {
+  const known = (ref: BoardAssignee | undefined): void => {
+    if (ref?.kind === "character") {
       characters.resolve(ref);
     }
   };
@@ -299,6 +313,28 @@ export function taskBoardSurface(deps: {
         nodeId: input.node,
         dependsOn: input.dependsOn,
       }),
+    name: (assignee) => {
+      if (assignee.kind === "session" && assignee.id === deps.session?.()?.id) return "you (this session)";
+      return deps.name?.(assignee) ?? (assignee.kind === "character" ? assignee.id : describeAssignee(assignee));
+    },
+    handOver: async (input) => {
+      const session = deps.session?.();
+      if (session === undefined) {
+        throw createPrologueError("TOOL_UNAVAILABLE", "Only a run in a session can hand its steps to another session.");
+      }
+      const ref = at(input.board);
+      const held = boards.get(ref);
+      return boards.handOver({
+        ref,
+        expectedVersion: held.version,
+        nodeId: input.node,
+        from: session,
+        to: mintRef("session", input.to),
+        note: input.note,
+        atMs: await deps.now(),
+        limits,
+      });
+    },
     reassign: async (input) => {
       known(input.assignee);
       return boards.reassign({
@@ -316,12 +352,34 @@ export function taskBoardSurface(deps: {
         // **谁报的由这一层填**，不收模型给的名字：那样任何一跑都能
         // 冒充任何角色，而「只报得了自己名下的」就是一句空话。
         by: by(),
+        ...((): { session?: ExactRef<"session"> } => {
+          const session = deps.session?.();
+          return session === undefined ? {} : { session };
+        })(),
         note: input.note,
         atMs: await deps.now(),
         ...(input.state === undefined ? {} : { to: input.state }),
         limits,
       }),
   };
+}
+
+/** The board tools a subagent holding steps is always shown. */
+const BOARD_TOOLS = ["board-read", "board-report"] as const;
+
+function finishedStep(state: TaskNode["state"]): boolean {
+  return state === "succeeded" || state === "failed" || state === "cancelled";
+}
+
+/** What a subagent is told about the steps it holds, after its instruction. */
+function heldStepsNote(board: string, nodes: readonly TaskNode[]): string {
+  return [
+    `You hold these steps on task board ${board}:`,
+    ...nodes.map((node) => `- ${node.id}: ${node.title}`),
+    "They are yours while you run: only you report on them. Read them with board-read and report progress with " +
+      "board-report, ending each as succeeded or failed. Whatever you leave unfinished goes back to the one who " +
+      "dispatched you when you end.",
+  ].join("\n");
 }
 
 /**
@@ -392,8 +450,18 @@ export function subagentDispatcher(deps: {
   readonly compactor?: ContextCompactor;
   /** 父亲这一跑冻住的触发阈值。 */
   readonly compactAboveTokens: number;
+  /** 父亲这一跑是否在提前压失败、窗口还放得下时接着跑。孩子照同一条。 */
+  readonly continueWhenCompactionFails?: boolean;
   /** 父亲这一跑冻住的窗口。 */
   readonly windowTokens: number;
+  /** The task boards, when this Runtime has them: a dispatch naming `claims` hands those steps to the child. */
+  readonly boards?: {
+    readonly store: TaskBoardStore;
+    readonly limits: BoardLimits;
+    readonly now: () => Promise<number>;
+  };
+  /** The parent's character, when it has one: steps assigned to it are the parent's to hand over too. */
+  readonly parentCharacter?: () => ExactRef<"character"> | undefined;
 }): NonNullable<
   Parameters<typeof createSystemToolRunner>[0]["dispatchSubagent"]
 > {
@@ -408,6 +476,51 @@ export function subagentDispatcher(deps: {
     session,
     start,
   } = deps;
+  /** Whether a step is the parent's to hand over: its session's, its character's, or no one's yet. */
+  const parentHolds = (assignee: BoardAssignee | undefined): boolean =>
+    assignee === undefined ||
+    (assignee.kind === "session" && assignee.id === session.ref.id) ||
+    (assignee.kind === "character" && assignee.id === deps.parentCharacter?.()?.id);
+  /**
+   * Pass steps to another assignee, one at a time, each against the board as it is now: another run may be writing
+   * the same board, so a version conflict is read again and retried. A step `mayPass` refuses is left alone.
+   */
+  const passSteps = async (input: {
+    readonly boards: NonNullable<typeof deps.boards>;
+    readonly ref: ExactRef<"task-board">;
+    readonly ids: readonly string[];
+    readonly to: (from: BoardAssignee | undefined) => BoardAssignee | undefined;
+    readonly note: string;
+    readonly mayPass: (node: TaskNode) => boolean;
+    readonly passed?: (id: string, from: BoardAssignee | undefined) => void;
+  }): Promise<void> => {
+    for (const id of input.ids) {
+      for (let attempt = 0; ; attempt += 1) {
+        const node = input.boards.store.get(input.ref).nodes.find((one) => one.id === id);
+        if (node === undefined || !input.mayPass(node)) break;
+        const atMs = await input.boards.now();
+        const version = input.boards.store.get(input.ref).version;
+        try {
+          await input.boards.store.handOver({
+            ref: input.ref,
+            expectedVersion: version,
+            nodeId: id,
+            from: node.assignee,
+            to: input.to(node.assignee),
+            note: input.note,
+            atMs,
+            limits: input.boards.limits,
+          });
+          input.passed?.(id, node.assignee);
+          break;
+        } catch (error) {
+          const conflict = isPrologueError(error) &&
+            (error.code === "TASKBOARD_CONFLICT" || error.code === "TASKBOARD_NOT_ASSIGNED");
+          if (!conflict || attempt >= 4) throw error;
+        }
+      }
+    }
+  };
   return async (request, deferResult) => {
     assertNoImplicitInheritance(request);
     const childKey = request.idempotencyKey;
@@ -442,13 +555,70 @@ export function subagentDispatcher(deps: {
       deps.assertParentMayDispatch?.();
       subagents.assertCanDispatch();
     }
+    /*
+     * Steps the child takes on. Checked in full before anything is created: a step that is finished, missing, or
+     * someone else's fails the dispatch, and no child exists. A repeated dispatch took them the first time.
+     */
+    const claimed = existing || request.claims === undefined ? undefined : (() => {
+      const boards = deps.boards;
+      if (boards === undefined) {
+        throw createPrologueError("TOOL_UNAVAILABLE", "This Runtime has no task boards; a subagent cannot take on steps.");
+      }
+      const ref = mintRef("task-board", request.claims.board);
+      const held = boards.store.get(ref);
+      const nodes = request.claims.nodes.map((id) => {
+        const node = held.nodes.find((one) => one.id === id);
+        if (node === undefined) {
+          throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${id}".`);
+        }
+        if (finishedStep(node.state)) {
+          throw createPrologueError("TASKBOARD_CONFLICT", `"${id}" is already ${node.state}; a subagent cannot take it on.`);
+        }
+        if (!parentHolds(node.assignee)) {
+          throw createPrologueError(
+            "TASKBOARD_NOT_ASSIGNED",
+            `"${id}" belongs to ${describeAssignee(node.assignee)}; only steps that are yours or no one's can be handed to a subagent.`,
+          );
+        }
+        return node;
+      });
+      return { boards, ref, nodes };
+    })();
+    /*
+     * A named role brings the tools it declares, as far as this parent itself holds them. A parent that leaves one
+     * out of its list (a read-only "list", say) no longer makes the whole dispatch fail on the role's ceiling, and the
+     * child still never gets a tool its parent does not have.
+     */
+    const parentTools = systemTools
+      .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
+      .map((tool) => tool.name);
+    if (claimed !== undefined) {
+      // A child holding steps reads and reports on them, whatever else it was given.
+      const missing = BOARD_TOOLS.filter((name) => !(parentTools as readonly string[]).includes(name));
+      if (missing.length > 0) {
+        throw createPrologueError(
+          "TOOL_ARGUMENTS_INVALID",
+          `Handing steps to a subagent needs ${missing.join(" and ")} on this run, so the subagent can report on them.`,
+        );
+      }
+      request = { ...request, tools: [...new Set([...request.tools, ...BOARD_TOOLS])] as typeof request.tools };
+    }
+    const roleTools = (() => {
+      if (request.characterRef === undefined) return [];
+      try {
+        return runtime.characters.resolve(request.characterRef).input.tools ?? [];
+      } catch {
+        return [];
+      }
+    })().filter((name) => (parentTools as readonly string[]).includes(name));
+    if (roleTools.some((name) => !(request.tools as readonly string[]).includes(name))) {
+      request = { ...request, tools: [...new Set([...request.tools, ...roleTools])] as typeof request.tools };
+    }
     const effective = intersectPermissions({
       parent: {
         // 父亲的有效名单 = 本 Run **真正开着**的那些：装配了、
         // 而且没被开始输入收窄掉。不是闭集全体。
-        tools: systemTools
-          .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
-          .map((tool) => tool.name),
+        tools: parentTools,
         network: {
           model: frozen.network.model === true,
           web: frozen.network.web === true,
@@ -533,6 +703,44 @@ export function subagentDispatcher(deps: {
         if (deps.durable || deps.onStarted !== undefined) {
           deps.holdChildStart?.(child.ref.id);
         }
+        /*
+         * The steps pass to the child's session before its first turn, so from its first report on they are its
+         * own. Should one have changed hands in between, the ones already passed go back and nothing starts.
+         */
+        if (claimed !== undefined) {
+          const taken: Array<{ readonly id: string; readonly from: BoardAssignee | undefined }> = [];
+          try {
+            await passSteps({
+              boards: claimed.boards,
+              ref: claimed.ref,
+              ids: claimed.nodes.map((node) => node.id),
+              to: () => child.ref,
+              note: `taken on by subagent "${request.idempotencyKey}"`,
+              mayPass: (node) => {
+                if (finishedStep(node.state) || !parentHolds(node.assignee)) {
+                  throw createPrologueError(
+                    "TASKBOARD_NOT_ASSIGNED",
+                    `"${node.id}" changed hands (${node.state}, ${describeAssignee(node.assignee)}) before the subagent started; nothing was dispatched.`,
+                  );
+                }
+                return true;
+              },
+              passed: (id, from) => taken.push({ id, from }),
+            });
+          } catch (error) {
+            for (const one of taken) {
+              await passSteps({
+                boards: claimed.boards,
+                ref: claimed.ref,
+                ids: [one.id],
+                to: () => one.from,
+                note: `subagent "${request.idempotencyKey}" was not dispatched`,
+                mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.ref.id,
+              }).catch(() => undefined);
+            }
+            throw error;
+          }
+        }
         /**
          * 子循环。**同一个 `startAgentRun`**——同一套 Session / Run /
          * Effect / 事件账。它是调度，不是第二套执行核。
@@ -548,7 +756,12 @@ export function subagentDispatcher(deps: {
           rootRef: childRootRef,
           start: {
             ...start,
-            messages: [{ role: "user", text: request.instruction }],
+            messages: [{
+              role: "user",
+              text: claimed === undefined
+                ? request.instruction
+                : `${request.instruction}\n\n${heldStepsNote(claimed.ref.id, claimed.nodes)}`,
+            }],
             /*
              * **子任务有自己的预算。** 不给的话它花的是父亲那一
              * 本，于是「一个跑飞的孩子」和「父亲自己跑飞」在账上
@@ -574,6 +787,7 @@ export function subagentDispatcher(deps: {
             idempotencyKey: `${frozen.idempotencyKey}.${request.idempotencyKey}`,
             mode: frozen.limits.mode,
             toolNames: effective.tools,
+            ...(claimed === undefined ? {} : { grantedTools: BOARD_TOOLS }),
             /*
              * 点名了角色就让它按那份档案干活：角色说明进**它自己**的
              * 提示，工具在下面这份求交结果之内再收一次。
@@ -595,6 +809,7 @@ export function subagentDispatcher(deps: {
           context: {
             compactAboveTokens: deps.compactAboveTokens,
             windowTokens: deps.windowTokens,
+            ...(deps.continueWhenCompactionFails === true ? { continueWhenCompactionFails: true } : {}),
           },
         });
         observedChild = { session: child, started: childRun };
@@ -633,8 +848,7 @@ export function subagentDispatcher(deps: {
             deps.notifyParentUncertain?.();
             deps.registry.notifyUncertainAncestors(session.ref.id);
           }
-          settleReport(
-            assertReportIsBounded(
+          const report = assertReportIsBounded(
               {
                 sessionRef: child.ref,
                 state,
@@ -650,8 +864,23 @@ export function subagentDispatcher(deps: {
                 ...(error === undefined ? {} : { error }),
               },
               config.orchestration.maxReportSummaryChars,
-            ),
-          );
+            );
+          if (claimed === undefined) {
+            settleReport(report);
+            return;
+          }
+          /*
+           * What the child leaves unfinished comes back before the parent hears it ended, so the parent reads its
+           * steps back as its own. Steps the child finished stay as it reported them.
+           */
+          void passSteps({
+            boards: claimed.boards,
+            ref: claimed.ref,
+            ids: claimed.nodes.map((node) => node.id),
+            to: () => session.ref,
+            note: `subagent "${request.idempotencyKey}" ended (${state}) without finishing this step; it is back with the one that dispatched it`,
+            mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.ref.id,
+          }).catch(() => undefined).then(() => settleReport(report));
         });
 
         if (deps.parentCancelled?.() === true) {

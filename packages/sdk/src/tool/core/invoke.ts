@@ -193,6 +193,9 @@ const NO_OPINION: PolicyDecision = Object.freeze({
   why: "The owner of this side effect decides; no rule here names this tool.",
 });
 
+/** One storage segment, short enough to sit after the parent run's key. */
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
+
 function requiredNames(parameters: Readonly<Record<string, unknown>>): readonly string[] {
   const required = (parameters as { required?: unknown }).required;
   return Array.isArray(required) ? required.filter((name): name is string => typeof name === "string") : [];
@@ -247,6 +250,11 @@ export function createToolInvoker(input: {
    * 不给就是不记归属（没接线的调用方照常过门）。
    */
   readonly origin?: () => EffectOrigin | undefined;
+  /**
+   * Arguments that name something the runtime can check (such as a subagent's character) are checked here,
+   * before any review: otherwise the person approves a call that can only fail afterwards.
+   */
+  readonly precheck?: (name: string, args: Readonly<Record<string, unknown>>) => void;
 }): ToolInvoker {
   let closed = false;
 
@@ -295,6 +303,18 @@ export function createToolInvoker(input: {
           `The "${registration.name}" tool requires "${name}".`,
         );
       }
+    }
+    /*
+     * **幂等键会成为存储地址的一段。** 不合法的键若放过去，要等到落盘才被拒——那时人已经批准了这次
+     * 调用，得到的却是一次失败。在进审查之前就拒，模型当场改一个键重来。
+     */
+    const key = args.idempotencyKey;
+    const properties = (registration.parameters as { properties?: Record<string, unknown> }).properties;
+    if (typeof key === "string" && properties !== undefined && "idempotencyKey" in properties && !IDEMPOTENCY_KEY.test(key)) {
+      throw createPrologueError(
+        "TOOL_ARGUMENTS_INVALID",
+        `The "${registration.name}" tool needs an idempotencyKey of 1–48 letters, digits, dots, dashes or underscores, starting with a letter or digit.`,
+      );
     }
     const allowed = allowedNames(registration.parameters);
     if (allowed !== undefined) {
@@ -388,10 +408,18 @@ export function createToolInvoker(input: {
     }
     const { registration } = resolve(request);
     checkArgs(registration, request.args);
+    input.precheck?.(registration.name, request.args);
 
     // Read effects need no mutation approval, but App data-scope hooks still
     // apply. Skipping these leaks another session's board through board-read.
     if (registration.effectKind === "safe-read") {
+      const origin = input.origin?.();
+      const decision = input.effects.evaluate({ kind: "safe-read", subject: { what: "tool", name: registration.name, input: JSON.stringify(request.args) },
+        summary: registration.name, inputFingerprint: registration.name,
+        ...(origin === undefined ? {} : { origin }) });
+      if (decision.outcome === "deny" && decision.reason !== "default-deny") {
+        throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Policy blocked "${registration.name}". Nothing was read.`);
+      }
       let args = request.args;
       if (input.hooks !== undefined) {
         const origin = input.origin?.();

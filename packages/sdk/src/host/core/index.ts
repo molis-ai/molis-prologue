@@ -67,6 +67,7 @@ export {
   DENY_ALL,
   CHANNELS_NEEDING_CREDENTIAL,
   isChannelAllowed,
+  isLoopbackHost,
   MAX_REDIRECTS,
   type CheckedTarget,
   type NetworkAllowance,

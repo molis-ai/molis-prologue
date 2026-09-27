@@ -40,6 +40,48 @@ export interface EnvelopeInput {
   readonly ttlMs?: number;
   /** 已经转过几手。**防止一封信在两个 Session 之间来回弹。** */
   readonly hops?: number;
+  /** The envelope this one answers. */
+  readonly inReplyTo?: ExactRef<"envelope">;
+  /** The sender will wait for an answer before going on with what depends on it. */
+  readonly awaitReply?: boolean;
+  /** The App's own references it carries (a fixed report, a change set): opaque here, kept and given back as they are. */
+  readonly attachments?: readonly EnvelopeAttachment[];
+  /**
+   * Who it is for. `agents` (the default): the recipient's model hears it. `people`: the App shows it to the people
+   * working the sessions and never hands it to a model — an exchange they run themselves, such as a delegation.
+   */
+  readonly audience?: "agents" | "people";
+  /** Who sent it, for its history (a person, when the App sends for one). */
+  readonly by?: string;
+}
+
+/** An App's own reference, carried by an envelope as it is. */
+export interface EnvelopeAttachment {
+  readonly kind: string;
+  readonly id: string;
+  readonly version?: number;
+  readonly title?: string;
+}
+
+/** One entry of an envelope's history: what happened, who did it, and why. */
+export interface EnvelopeReceipt {
+  readonly event: string;
+  /** The envelope's state after it. */
+  readonly state: EnvelopeState;
+  readonly atMs: number;
+  readonly by?: string;
+  readonly note?: string;
+  readonly attachments?: readonly EnvelopeAttachment[];
+  /** Came after the envelope ended: kept as a fact, changing nothing. */
+  readonly late?: true;
+}
+
+/** Who moved an envelope, and why; `event` names it when the App's word for it is not the state's. */
+export interface EnvelopeDetail {
+  readonly by?: string;
+  readonly note?: string;
+  readonly event?: string;
+  readonly attachments?: readonly EnvelopeAttachment[];
 }
 
 export interface Envelope {
@@ -54,6 +96,42 @@ export interface Envelope {
   readonly expiresAtMs: number;
   /** 终态之后来的答复只记在这里，**不再改业务对象**。 */
   readonly lateReplies: readonly string[];
+  readonly attachments: readonly EnvelopeAttachment[];
+  readonly audience: "agents" | "people";
+  /** Every step it went through, oldest first (bounded). */
+  readonly history: readonly EnvelopeReceipt[];
+  readonly inReplyTo?: ExactRef<"envelope">;
+  readonly awaitReply?: boolean;
+  readonly sentAtMs: number;
+}
+
+/** What happened to an envelope, for whoever delivers it. */
+export type EnvelopeEvent =
+  | { readonly type: "sent"; readonly envelope: Envelope }
+  | { readonly type: "state"; readonly envelope: Envelope };
+
+/** Where envelopes are kept so they outlive the process: the same row shape the task boards use. */
+export interface EnvelopeRowStore {
+  put(input: {
+    readonly scope: { readonly kind: "global" };
+    readonly id: string;
+    readonly version: number;
+    readonly shape: number;
+    readonly value: StoredEnvelope;
+  }): Promise<unknown>;
+  list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredEnvelope }[]>;
+}
+
+export interface StoredEnvelope {
+  readonly id: string;
+  readonly input: EnvelopeInput;
+  readonly body: string;
+  readonly hops: number;
+  readonly expiresAtMs: number;
+  readonly sentAtMs: number;
+  readonly state: EnvelopeState;
+  readonly lateReplies: readonly string[];
+  readonly history?: readonly EnvelopeReceipt[];
 }
 
 export interface DeliveryLimits {
@@ -68,6 +146,8 @@ export interface DeliveryLimits {
    * 放在这一族里是因为它归投递那一册；语义和上界都在 `notify`。
    */
   readonly notify: "off" | "failures" | "always";
+  /** A body for people (a delegated task) may be longer than one between agents. */
+  readonly maxPeopleBodyChars?: number;
 }
 
 export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
@@ -86,12 +166,17 @@ const ABSOLUTE_PATH = /(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-
 export interface DeliveryBox {
   send(input: EnvelopeInput, nowMs: number): Envelope;
   /** 标记送到。**送达不是接受。** */
-  markDelivered(ref: ExactRef<"envelope">, nowMs: number): Envelope;
+  markDelivered(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail): Envelope;
   /** 对方接受或拒绝。**接受不是完成。** */
-  respond(ref: ExactRef<"envelope">, accepted: boolean, nowMs: number): Envelope;
+  respond(ref: ExactRef<"envelope">, accepted: boolean, nowMs: number, detail?: EnvelopeDetail): Envelope;
   /** 事情真的做完了。 */
-  complete(ref: ExactRef<"envelope">, nowMs: number): Envelope;
-  cancel(ref: ExactRef<"envelope">): Envelope;
+  complete(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail): Envelope;
+  cancel(ref: ExactRef<"envelope">, detail?: EnvelopeDetail, nowMs?: number): Envelope;
+  /**
+   * Note something on an envelope's history without moving it (work started on it, say). After it ended, the entry is
+   * kept as late and changes nothing.
+   */
+  record(ref: ExactRef<"envelope">, detail: EnvelopeDetail & { readonly event: string }, nowMs: number): Envelope;
   /**
    * 终态之后来的答复。
    *
@@ -100,6 +185,14 @@ export interface DeliveryBox {
   recordLate(ref: ExactRef<"envelope">, note: string): Envelope;
   inboxOf(session: ExactRef<"session">): readonly Envelope[];
   get(ref: ExactRef<"envelope">): Envelope;
+  /** Envelopes sent by or to a session, oldest first. */
+  list(filter?: { readonly from?: ExactRef<"session">; readonly to?: ExactRef<"session"> }): readonly Envelope[];
+  /** Hear of every send and state change. Returns a way to stop. */
+  subscribe(listener: (event: EnvelopeEvent) => void): () => void;
+  /** Read back what was kept. Before any send. */
+  hydrate(): Promise<void>;
+  /** Wait until every change so far is kept; a write that failed is thrown here. */
+  flush(): Promise<void>;
 }
 
 interface Held {
@@ -108,31 +201,87 @@ interface Held {
   readonly body: string;
   readonly hops: number;
   readonly expiresAtMs: number;
+  readonly sentAtMs: number;
   state: EnvelopeState;
   lateReplies: string[];
+  history: EnvelopeReceipt[];
 }
 
+const MAX_ATTACHMENTS = 30;
+const MAX_HISTORY = 100;
+const MAX_NOTE_CHARS = 2000;
+
 const TERMINAL: readonly EnvelopeState[] = ["rejected", "completed", "expired", "cancelled"];
+
+/** Attachments are the App's own references: bounded in number and size, and nothing more is read into them. */
+function checkAttachments(attachments: readonly EnvelopeAttachment[]): readonly EnvelopeAttachment[] {
+  if (!Array.isArray(attachments) || attachments.length > MAX_ATTACHMENTS) {
+    throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", `An envelope carries at most ${String(MAX_ATTACHMENTS)} attachments.`);
+  }
+  return attachments.map((one) => {
+    if (typeof one?.kind !== "string" || typeof one.id !== "string" || one.kind.length < 1 || one.kind.length > 64 || one.id.length < 1 || one.id.length > 512
+      || (one.version !== undefined && !Number.isSafeInteger(one.version)) || (one.title !== undefined && (typeof one.title !== "string" || one.title.length > 200))) {
+      throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "An attachment is a kind, an id, and optionally a version and a short title.");
+    }
+    return Object.freeze({ kind: one.kind, id: one.id, ...(one.version === undefined ? {} : { version: one.version }), ...(one.title === undefined ? {} : { title: one.title }) });
+  });
+}
 
 export function createDeliveryBox(input: {
   readonly newId: () => string;
   /** 收件人存在且有权。**不存在、已关、越权，发出前拒绝。** */
   readonly canReceive: (session: ExactRef<"session">) => boolean;
   readonly limits?: DeliveryLimits;
+  /** Where envelopes are kept. Not given: they live only as long as the process, as before. */
+  readonly store?: EnvelopeRowStore;
 }): DeliveryBox {
   const limits = input.limits ?? DEFAULT_DELIVERY_LIMITS;
   const held = new Map<string, Held>();
   const byKey = new Map<string, string>();
-  const sentBy = new Map<string, number>();
+  const listeners = new Set<(event: EnvelopeEvent) => void>();
+  const scope = { kind: "global" } as const;
+  let writes: Promise<void> = Promise.resolve();
+  let failed: unknown;
+  /** Changes are kept in the order they happen; `flush` says when, and surfaces a write that failed. */
+  const keep = (entry: Held): void => {
+    const store = input.store;
+    if (store === undefined) return;
+    const value: StoredEnvelope = { id: entry.ref.id, input: entry.input, body: entry.body, hops: entry.hops,
+      expiresAtMs: entry.expiresAtMs, sentAtMs: entry.sentAtMs, state: entry.state, lateReplies: [...entry.lateReplies], history: [...entry.history] };
+    writes = writes.then(() => store.put({ scope, id: entry.ref.id, version: 1, shape: 1, value })).then(
+      () => undefined,
+      (error: unknown) => { failed ??= error; },
+    );
+  };
+  const announce = (event: EnvelopeEvent): void => {
+    for (const listener of listeners) {
+      try { listener(event); } catch { /* a listener's failure is its own */ }
+    }
+  };
+  /** Keep and tell of a state change. */
+  const moved = (entry: Held, envelope: Envelope): Envelope => {
+    keep(entry);
+    announce({ type: "state", envelope });
+    return envelope;
+  };
 
+  /** One more entry on an envelope's history; the oldest go when it is full. */
+  const note = (entry: Held, event: string, atMs: number, detail?: EnvelopeDetail, late?: true): void => {
+    const attachments = detail?.attachments === undefined ? undefined : checkAttachments(detail.attachments);
+    entry.history.push({ event, state: entry.state, atMs, ...(detail?.by === undefined ? {} : { by: detail.by.slice(0, 200) }),
+      ...(detail?.note === undefined || detail.note === "" ? {} : { note: detail.note.slice(0, MAX_NOTE_CHARS) }),
+      ...(attachments === undefined ? {} : { attachments }), ...(late ? { late } : {}) });
+    if (entry.history.length > MAX_HISTORY) entry.history.splice(0, entry.history.length - MAX_HISTORY);
+  };
   const view = (entry: Held, nowMs?: number): Envelope => {
     // 到点就是过期。**用传进来的时刻判**——领域不直取系统钟。
     const state =
       nowMs !== undefined && !TERMINAL.includes(entry.state) && nowMs >= entry.expiresAtMs
         ? "expired"
         : entry.state;
-    if (state === "expired") {
+    if (state === "expired" && entry.state !== "expired") {
       entry.state = "expired";
+      note(entry, "expired", nowMs ?? entry.expiresAtMs);
     }
     return {
       ref: entry.ref,
@@ -145,6 +294,12 @@ export function createDeliveryBox(input: {
       hops: entry.hops,
       expiresAtMs: entry.expiresAtMs,
       lateReplies: [...entry.lateReplies],
+      attachments: [...(entry.input.attachments ?? [])],
+      audience: entry.input.audience ?? "agents",
+      history: [...entry.history],
+      ...(entry.input.inReplyTo === undefined ? {} : { inReplyTo: entry.input.inReplyTo }),
+      ...(entry.input.awaitReply === true ? { awaitReply: true } : {}),
+      sentAtMs: entry.sentAtMs,
     };
   };
 
@@ -178,12 +333,15 @@ export function createDeliveryBox(input: {
         return view(previous, nowMs);
       }
       // 三、体积与跳数。
-      if (request.body.length > limits.maxBodyChars) {
+      const forPeople = request.audience === "people";
+      const maxBody = forPeople ? Math.max(limits.maxBodyChars, limits.maxPeopleBodyChars ?? 20_000) : limits.maxBodyChars;
+      if (request.body.length > maxBody) {
         throw createPrologueError(
           "DELIVERY_LIMIT_EXCEEDED",
-          `An envelope body may not exceed ${limits.maxBodyChars} characters; put it in a resource instead.`,
+          `An envelope body may not exceed ${maxBody} characters; put it in a resource instead.`,
         );
       }
+      if (request.attachments !== undefined) checkAttachments(request.attachments);
       const hops = request.hops ?? 0;
       if (hops >= limits.maxHops) {
         // 一封信在两个 Session 之间来回弹，是很容易发生的事。
@@ -192,16 +350,22 @@ export function createDeliveryBox(input: {
           `That envelope already made ${hops} hops, at the limit of ${limits.maxHops}.`,
         );
       }
-      // 四、扇出。
-      const already = sentBy.get(request.from.id) ?? 0;
+      // 四、扇出：一个 Session 同时还开着的信。
+      // An exchange between people (a delegation) is theirs to pace: it does not use up a session's agent fan-out.
+      const already = forPeople ? 0 : [...held.values()].filter((entry) => entry.input.from.id === request.from.id && entry.input.audience !== "people" &&
+        !TERMINAL.includes(view(entry, nowMs).state)).length;
       if (already >= limits.maxFanOut) {
         throw createPrologueError(
           "DELIVERY_LIMIT_EXCEEDED",
-          `That session already sent ${already} envelopes, at the fan-out limit of ${limits.maxFanOut}.`,
+          `That session already has ${already} envelopes open, at the fan-out limit of ${limits.maxFanOut}.`,
         );
       }
+      if (request.inReplyTo !== undefined && !held.has(request.inReplyTo.id)) {
+        throw createPrologueError("DELIVERY_NOT_FOUND", "The envelope this answers does not exist.");
+      }
       // 五、不许携带密钥和裸路径。**信是要被别人读的。**
-      if (SECRET_SHAPED.test(request.body) || ABSOLUTE_PATH.test(request.body)) {
+      // A path in a person's own task is theirs to write; a secret never goes, whoever the reader.
+      if (SECRET_SHAPED.test(request.body) || (!forPeople && ABSOLUTE_PATH.test(request.body))) {
         SECRET_SHAPED.lastIndex = 0;
         ABSOLUTE_PATH.lastIndex = 0;
         throw createPrologueError(
@@ -218,16 +382,21 @@ export function createDeliveryBox(input: {
         body: request.body,
         hops: hops + 1,
         expiresAtMs: nowMs + (request.ttlMs ?? limits.defaultTtlMs),
+        sentAtMs: nowMs,
         state: "queued",
         lateReplies: [],
+        history: [],
       };
+      note(entry, "sent", nowMs, { ...(request.by === undefined ? {} : { by: request.by }) });
       held.set(entry.ref.id, entry);
       byKey.set(request.idempotencyKey, entry.ref.id);
-      sentBy.set(request.from.id, already + 1);
-      return view(entry, nowMs);
+      keep(entry);
+      const sent = view(entry, nowMs);
+      announce({ type: "sent", envelope: sent });
+      return sent;
     },
 
-    markDelivered(ref, nowMs): Envelope {
+    markDelivered(ref, nowMs, detail): Envelope {
       const entry = entryOf(ref);
       const current = view(entry, nowMs);
       if (current.state !== "queued") {
@@ -237,10 +406,11 @@ export function createDeliveryBox(input: {
         );
       }
       entry.state = "delivered";
-      return view(entry, nowMs);
+      note(entry, detail?.event ?? "delivered", nowMs, detail);
+      return moved(entry, view(entry, nowMs));
     },
 
-    respond(ref, accepted, nowMs): Envelope {
+    respond(ref, accepted, nowMs, detail): Envelope {
       const entry = entryOf(ref);
       const current = view(entry, nowMs);
       if (current.state !== "delivered") {
@@ -251,10 +421,11 @@ export function createDeliveryBox(input: {
       }
       // **接受不是完成。** 接受之后事情才开始做。
       entry.state = accepted ? "accepted" : "rejected";
-      return view(entry, nowMs);
+      note(entry, detail?.event ?? entry.state, nowMs, detail);
+      return moved(entry, view(entry, nowMs));
     },
 
-    complete(ref, nowMs): Envelope {
+    complete(ref, nowMs, detail): Envelope {
       const entry = entryOf(ref);
       const current = view(entry, nowMs);
       if (current.state !== "accepted") {
@@ -264,10 +435,11 @@ export function createDeliveryBox(input: {
         );
       }
       entry.state = "completed";
-      return view(entry, nowMs);
+      note(entry, detail?.event ?? "completed", nowMs, detail);
+      return moved(entry, view(entry, nowMs));
     },
 
-    cancel(ref): Envelope {
+    cancel(ref, detail, nowMs): Envelope {
       const entry = entryOf(ref);
       if (TERMINAL.includes(entry.state)) {
         throw createPrologueError(
@@ -276,7 +448,14 @@ export function createDeliveryBox(input: {
         );
       }
       entry.state = "cancelled";
-      return view(entry);
+      note(entry, detail?.event ?? "cancelled", nowMs ?? entry.history.at(-1)?.atMs ?? entry.sentAtMs, detail);
+      return moved(entry, view(entry));
+    },
+
+    record(ref, detail, nowMs): Envelope {
+      const entry = entryOf(ref);
+      note(entry, detail.event, nowMs, detail, TERMINAL.includes(view(entry, nowMs).state) ? true : undefined);
+      return moved(entry, view(entry, nowMs));
     },
 
     recordLate(ref, note): Envelope {
@@ -289,7 +468,7 @@ export function createDeliveryBox(input: {
       }
       // **只记录。** 状态一个字都不动——取消之后来的答复不能写错原来的任务。
       entry.lateReplies.push(note.slice(0, 500));
-      return view(entry);
+      return moved(entry, view(entry));
     },
 
     inboxOf(session): readonly Envelope[] {
@@ -300,6 +479,38 @@ export function createDeliveryBox(input: {
 
     get(ref): Envelope {
       return view(entryOf(ref));
+    },
+
+    list(filter): readonly Envelope[] {
+      return [...held.values()]
+        .filter((entry) => (filter?.from === undefined || entry.input.from.id === filter.from.id) &&
+          (filter?.to === undefined || entry.input.to.id === filter.to.id))
+        .sort((a, b) => a.sentAtMs - b.sentAtMs)
+        .map((entry) => view(entry));
+    },
+
+    subscribe(listener): () => void {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+
+    async hydrate(): Promise<void> {
+      if (input.store === undefined) return;
+      for (const row of await input.store.list(scope)) {
+        const value = row.value;
+        held.set(value.id, { ref: mintRef("envelope", value.id), input: value.input, body: value.body, hops: value.hops,
+          expiresAtMs: value.expiresAtMs, sentAtMs: value.sentAtMs ?? 0, state: value.state, lateReplies: [...value.lateReplies], history: [...(value.history ?? [])] });
+        byKey.set(value.input.idempotencyKey, value.id);
+      }
+    },
+
+    async flush(): Promise<void> {
+      await writes;
+      if (failed !== undefined) {
+        const error = failed;
+        failed = undefined;
+        throw error;
+      }
     },
   };
 }

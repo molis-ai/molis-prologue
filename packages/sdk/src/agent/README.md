@@ -72,3 +72,7 @@ Runtime 返回的 `control.steer(input)` 是异步接收回执：持久 Session 
 Agent 通过 Model 窄口保留当前 Run 完整原生响应，并仅向原协议、地址和模型续接。工具执行仍只走原 Tool/Effect 链；签名不发公开事件、不入便携事实历史。原生块按实际内容计入预算，与工具批次一并压缩或保留。跨 Run 沿 Session 事实投影。见 [消费修复合同](../../../../docs/slices/model-native-continuation.md)。
 
 上下文整理器可通过既有输入的 reportUsage 转交同 Runtime 已结算调用；父 Run 只记录归属与本轮预算，不重复记录 Runtime 总预算。硬边界、可替换摘要器、App 模型选择及失败/取消/恢复见 [整理用量合同](../../../../docs/slices/compaction-usage.md)。无新增阈值或用户设置。
+
+### Explicit workspace-free runs
+
+`Runtime.startAgentRun` accepts `workspace: "none"` with explicit `agent.toolNames: []`. It preserves the same Character, text resources, history, loop, control, budget and Session ledger while rejecting workspace access and tools. Rooted runs keep their required-root behavior. See [bounded Agent scopes](../../../../docs/slices/bounded-inference.md).

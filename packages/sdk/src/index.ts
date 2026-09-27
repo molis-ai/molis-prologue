@@ -662,6 +662,27 @@ export type {
   Reviewer,
 } from "./orchestration/api/index.js";
 export {
+  createBackgroundRegistry,
+  DEFAULT_BACKGROUND_LIMITS,
+  createWaitRegistry,
+  DEFAULT_WAIT_LIMITS,
+} from "./orchestration/api/index.js";
+export type {
+  BackgroundEvent,
+  BackgroundLimits,
+  BackgroundRegistry,
+  BackgroundTask,
+  BackgroundTaskState,
+  BackgroundWaitOutcome,
+  ParkedWait,
+  WaitCondition,
+  WaitEvent,
+  WaitFiring,
+  WaitLimits,
+  WaitRegistry,
+  WaitState,
+} from "./orchestration/api/index.js";
+export {
   BUILTIN_HARNESS,
   createGoalRegistry,
   createHarnessRegistry,
@@ -669,6 +690,7 @@ export {
   createLocalQueue,
   createTaskBoardStore,
   DEFAULT_BOARD_LIMITS,
+  describeAssignee,
 } from "./orchestration/api/index.js";
 export type {
   BackgroundClaim,
@@ -697,9 +719,11 @@ export type {
 export type {
   AcceptanceCheck,
   AcceptanceOutcome,
+  BoardAssignee,
   BoardLimits,
   BoardProposal,
   ExecutionBinding,
+  HumanPrincipal,
   FailurePolicy,
   Goal,
   GoalInput,
@@ -710,6 +734,7 @@ export type {
   TaskBoard,
   TaskBoardStore,
   TaskNode,
+  NodeReport,
 } from "./orchestration/api/index.js";
 export { createDeliveryBox, DEFAULT_DELIVERY_LIMITS } from "./delivery/api/index.js";
 export type {
@@ -719,6 +744,10 @@ export type {
   EnvelopeInput,
   EnvelopeKind,
   EnvelopeState,
+  EnvelopeEvent,
+  EnvelopeAttachment,
+  EnvelopeDetail,
+  EnvelopeReceipt,
 } from "./delivery/api/index.js";
 export {
   BUILT_IN_CHARACTERS,
@@ -1205,3 +1234,7 @@ export {
 } from "./data-source/api/index.js";
 
 export type { InterruptedRun, RunRecoveryOperation, RunRecoveryView, SessionRecoveryReport } from "./session/api/index.js";
+
+export type { TypeSafeInput, TypeSafeSurface } from "./composition/api/index.js";
+
+export type { AgentRunGrants } from "./composition/api/index.js";

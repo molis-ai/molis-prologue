@@ -1,6 +1,6 @@
 import { createNodeHost } from "../src/node.js";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -104,6 +104,28 @@ describe.each(["write", "edit"] as const)("%s 的模型观察与真实磁盘一�
       expect(onDisk()).toBe("export const a = 2;\n");
       expect(observation).toContain("permitted by the active host policy");
       expect(observation).not.toContain("approval was received");
+    } finally { await runtime.shutdown(); }
+  });
+});
+
+describe("超过 64KB 的文件", () => {
+  it("整读仍被拒并指向行窗；按行窗读得到任意一段；edit 照样能改", async () => {
+    const lines = Array.from({ length: 6000 }, (_, index) => `/* padding ${index + 1} */`);
+    writeFileSync(join(project, "styles.ts"), `${lines.join("\n")}\n.coding-tool-state[data-tone=unknown] { color: amber; }\n`);
+    const { runtime, root } = await ready();
+    try {
+      const runner = runtime.createSystemToolRunner(root.ref);
+      const tool = (name: string) => runtime.systemTools.find(one => one.name === name)!.registration;
+      await expect(runner({ registration: tool("read"), args: { path: "styles.ts" } })).rejects.toThrow(/offset and limit/);
+      const window = await runner({ registration: tool("read"), args: { path: "styles.ts", offset: 5999, limit: 5 } });
+      expect(window).toBe("/* padding 5999 */\n/* padding 6000 */\n.coding-tool-state[data-tone=unknown] { color: amber; }\n[lines 5999–6001 of 6001]");
+      const observation = await runner({ registration: tool("edit"), args: {
+        path: "styles.ts",
+        find: ".coding-tool-state[data-tone=unknown] { color: amber; }",
+        replace: ".coding-tool-state[data-tone=retry] { color: gray; }\n.coding-tool-state[data-tone=unknown] { color: amber; }",
+      } });
+      expect(observation).toContain("Status: applied to disk");
+      expect(onDisk("styles.ts").endsWith("/* padding 6000 */\n.coding-tool-state[data-tone=retry] { color: gray; }\n.coding-tool-state[data-tone=unknown] { color: amber; }\n")).toBe(true);
     } finally { await runtime.shutdown(); }
   });
 });
@@ -213,6 +235,24 @@ describe("真实 Host 上的补丁", () => {
     expect(plan.baseText).toBe("");
     await mutator.applyPatch(plan, now);
     expect(onDisk("src/new.ts")).toContain("export const n = 1;");
+    await runtime.shutdown();
+  });
+
+  it("改文件不改它的权限：可执行的脚本改完、回退后仍可执行；新文件是普通权限", async () => {
+    const { runtime, root, now } = await ready();
+    const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
+    const script = join(project, "run.sh");
+    writeFileSync(script, "#!/bin/sh\necho 1\n");
+    chmodSync(script, 0o755);
+    const edited = await mutator.applyPatch(await mutator.preparePatch({ path: "run.sh", nextText: "#!/bin/sh\necho 2\n" }), now);
+    expect(readFileSync(script, "utf8")).toBe("#!/bin/sh\necho 2\n");
+    expect(statSync(script).mode & 0o777).toBe(0o755);
+    await mutator.rewind(edited.checkpointId, now);
+    expect(readFileSync(script, "utf8")).toBe("#!/bin/sh\necho 1\n");
+    expect(statSync(script).mode & 0o777).toBe(0o755);
+    await mutator.applyPatch(await mutator.preparePatch({ path: "fresh.ts", nextText: "export {};\n" }), now);
+    const umask = process.umask();
+    expect(statSync(join(project, "fresh.ts")).mode & 0o777).toBe(0o666 & ~umask);
     await runtime.shutdown();
   });
 

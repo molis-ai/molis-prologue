@@ -68,7 +68,7 @@ export interface ImageSpend {
 
 /** adapter 从响应正文里解出来的东西。 */
 export interface ImageOutcome {
-  readonly images: readonly ImagePayload[];
+  readonly images: readonly (ImagePayload | { readonly url: string; readonly mediaType: string | undefined })[];
   /**
    * 对方改写过的提示词。**有些服务会重写**，而人得看得见它照着什么画的。
    */
@@ -116,7 +116,7 @@ export interface ImageAdapter {
     readonly mask: ImagePayload | undefined;
   }): ImageBody;
   /** 从响应正文里解出图片。**解不出来要抛**，不回一个空数组。 */
-  readOutcome(body: string): ImageOutcome;
+  readOutcome(body: string, limits?: ImageLimits): ImageOutcome;
 }
 
 export type SelectImageAdapter = (protocol: string) => ImageAdapter;
@@ -202,3 +202,10 @@ export function assertImageRequest(request: ImageRequest): void {
     );
   }
 }
+
+export interface ImageLimits {
+  readonly maxResponseBytes: number;
+  readonly maxImageBytes: number;
+  readonly maxImages: number;
+}
+export const DEFAULT_IMAGE_LIMITS: ImageLimits = Object.freeze({ maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 10 });

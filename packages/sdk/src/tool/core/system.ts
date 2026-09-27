@@ -113,6 +113,13 @@ export const SYSTEM_TOOL_NAMES = [
   "command-input",
   "command-stop",
   /*
+   * Waiting on a background command without asking again and again.
+   *
+   * Reading `command-output` in a loop spends a model call on every "still running". This waits without one: inside
+   * the run until the command ends or prints what it looks for, or — `park` — with the run over, until it does.
+   */
+  "await-commands",
+  /*
    * MCP 那一侧除了工具，还有**资料**和**提示模板**。工具早就进了目录，
    * 这两样一直只有 `runtime.readMcpResource` 这个 App 入口——模型看不见
    * 它们，于是一台接了文档服务器的 Runtime 上，模型能调它的工具却读不了
@@ -167,7 +174,14 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "list",
     description: "List files and directories under a relative path in the authorized project.",
-    parameters: relativePath(false, "Relative directory path. Defaults to the project root."),
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Relative directory path. Defaults to the project root." },
+        workspace: { type: "string", description: "Optional: the id of a subtask workspace this run was granted to read. Leave out for this run's own workspace." },
+      },
+      additionalProperties: false,
+    },
     effectKind: "safe-read",
     needs: "workspace",
   },
@@ -178,7 +192,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
       type: "object",
       properties: {
         query: { type: "string", description: "Substring to find." },
-        path: { type: "string", description: "Optional relative directory to search in." },
+        path: { type: "string", description: "Optional relative directory or single file to search in." },
+        workspace: { type: "string", description: "Optional: the id of a subtask workspace this run was granted to read. Leave out for this run's own workspace." },
       },
       required: ["query"],
       additionalProperties: false,
@@ -188,8 +203,19 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "read",
-    description: "Read a UTF-8 text file at a relative path.",
-    parameters: relativePath(true, "Relative file path."),
+    description:
+      "Read a UTF-8 text file at a relative path. Files over 64 KB cannot be read whole: pass offset and limit to read a window of lines.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Relative file path." },
+        offset: { type: "integer", minimum: 1, description: "Optional first line to read (1-based)." },
+        limit: { type: "integer", minimum: 1, maximum: 2000, description: "Optional number of lines to read from offset (at most 2000)." },
+        workspace: { type: "string", description: "Optional: the id of a subtask workspace this run was granted to read. Leave out for this run's own workspace." },
+      },
+      required: ["path"],
+      additionalProperties: false,
+    },
     effectKind: "safe-read",
     needs: "workspace",
   },  {
@@ -342,7 +368,10 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "Exactly which tools the subagent may use. An empty list means none; " +
             "omitting it does not inherit this run's tools.",
         },
-        idempotencyKey: { type: "string", description: "Same key and same request dispatches once." },
+        idempotencyKey: {
+          type: "string",
+          description: "Same key and same request dispatches once. 1–48 letters, digits, dots, dashes or underscores.",
+        },
         character: {
           type: "string",
           description:
@@ -366,6 +395,19 @@ const BLUEPRINTS: readonly Blueprint[] = [
           description:
             "Optional id of a workspace this run was granted. Choose only from those ids; " +
             "do not pass a path, root reference, or authorization data.",
+        },
+        claims: {
+          type: "object",
+          description:
+            "Optional steps on a task board this subagent takes on. They become its own: only it reports on them " +
+            "until it ends, and whatever it leaves unfinished comes back to you. Only unfinished steps that are " +
+            "yours or no one's can be handed over.",
+          properties: {
+            board: { type: "string", description: "The board id." },
+            nodes: { type: "array", items: { type: "string" }, description: "The step ids." },
+          },
+          required: ["board", "nodes"],
+          additionalProperties: false,
         },
       },
       required: ["instruction", "tools", "idempotencyKey"],
@@ -542,19 +584,37 @@ const BLUEPRINTS: readonly Blueprint[] = [
     name: "session-send",
     description:
       "Send one envelope to another session in this app. Delivered is not accepted, and accepted is " +
-      "not completed.",
+      "not completed. A handoff gives the recipient part of your work: say in the body what it takes over and how far " +
+      "you got; if your run has a plan with steps assigned to you, also name those steps with board and steps, " +
+      "otherwise leave board and steps out. A notice can go to several sessions at once with recipients.",
     parameters: {
       type: "object",
       properties: {
-        to: { type: "string", description: "Recipient session." },
+        to: { type: "string", description: "Recipient session (leave out when using recipients)." },
+        recipients: {
+          type: "array",
+          items: { type: "string" },
+          description: "Instead of to, for a notice: several sessions, each sent its own envelope.",
+        },
         kind: {
           type: "string",
           enum: ["notice", "request", "reply", "handoff", "status", "cancel-request", "inject"],
         },
         body: { type: "string", description: "Bounded text. No secrets, no absolute paths." },
-        idempotencyKey: { type: "string" },
+        idempotencyKey: { type: "string", description: "1–48 letters, digits, dots, dashes or underscores." },
+        inReplyTo: { type: "string", description: "Optional: the envelope this answers." },
+        wait: {
+          type: "boolean",
+          description: "Optional: you will wait for the answer before doing what depends on it. End your turn after sending; you are resumed when it is answered or the other work is done.",
+        },
+        board: { type: "string", description: "Only with a handoff of plan steps: the id of the task board of your plan that holds them. Leave out when you have no plan." },
+        steps: {
+          type: "array",
+          items: { type: "string" },
+          description: "Only with board: node ids of unfinished steps assigned to you that the recipient takes over; they change hands when it is sent.",
+        },
       },
-      required: ["to", "kind", "body", "idempotencyKey"],
+      required: ["kind", "body", "idempotencyKey"],
       additionalProperties: false,
     },
     effectKind: "mutate-external",
@@ -595,7 +655,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       properties: {
         session: { type: "string" },
         text: { type: "string" },
-        idempotencyKey: { type: "string" },
+        idempotencyKey: { type: "string", description: "1–48 letters, digits, dots, dashes or underscores." },
       },
       required: ["session", "text", "idempotencyKey"],
       additionalProperties: false,
@@ -1160,6 +1220,34 @@ const BLUEPRINTS: readonly Blueprint[] = [
      * 真实的外部变化，不是纯读。
      */
     effectKind: "mutate-external",
+    needs: "workspace",
+  },
+  {
+    name: "await-commands",
+    description:
+      "Wait for background commands from `start-command` instead of reading their output again and again. " +
+      "Returns when one of them ends (until \"exit\"), or prints a new line — one matching `match` when given " +
+      "(until \"output\"); nothing is spent while it waits. With `park`, do not wait here: you are suspended " +
+      "instead — say what you are waiting for and end your turn, and you are resumed with what happened once it " +
+      "does. Use `park` when the wait may be long and you have nothing else to do meanwhile. A subagent cannot park.",
+    parameters: {
+      type: "object",
+      properties: {
+        handles: { type: "array", items: { type: "string" }, description: "Handles from `start-command`, this session's or its parent's." },
+        until: { type: "string", enum: ["exit", "output"], description: "Wait for an end (default), or for new output." },
+        match: { type: "string", description: "With until \"output\": a regular expression a new line must match." },
+        cursor: { type: "number", description: "With until \"output\": only output after this cursor (from command-output or an earlier wait) counts; omit to count what it printed so far." },
+        timeoutMs: { type: "number", description: "How long to wait here (default 600000). Ignored with park." },
+        park: { type: "boolean", description: "Suspend instead of waiting here; resumed when it happens." },
+        reason: { type: "string", description: "With park: what you are waiting for and why, in a sentence." },
+      },
+      required: ["handles"],
+      additionalProperties: false,
+    },
+    /*
+     * **纯读。** Waiting changes nothing; the command it waits on went through its own gate when it started.
+     */
+    effectKind: "safe-read",
     needs: "workspace",
   },
   {

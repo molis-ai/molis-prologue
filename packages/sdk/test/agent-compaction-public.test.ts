@@ -411,6 +411,53 @@ describe("公开路径：压缩校验、取消与账", () => {
     }
   }, 20_000);
 
+  it("调用方允许时，提前压失败但窗口放得下就接着跑，再攒一个阈值后再压；放不下仍然失败", async () => {
+    let attempts = 0;
+    const probe: MemoryHostPrepareProbe = {};
+    const { runtime, cred, grant } = await agentRuntime({
+      probe,
+      seed: true,
+      compactor: async () => {
+        attempts += 1;
+        throw new Error("summariser down");
+      },
+    });
+    const seen: ModelEvent[] = [];
+    const { run, prepared } = await beginCompactRun({
+      runtime,
+      cred,
+      grant,
+      probe,
+      key: `cp-continue-${Math.random()}`.replace(".", "-"),
+      context: { compactAboveTokens: 1, continueWhenCompactionFails: true },
+    });
+    const terminal = await waitTerminal(run, seen);
+    expect(terminal.type).toBe("completed");
+    expect(seen.some((one) => one.type === "compaction-failed")).toBe(true);
+    expect(seen.some((one) => one.type === "compacted")).toBe(false);
+    expect(probe.prepareCount).toBe(prepared + 1);
+    expect(attempts).toBe(1);
+    await runtime.shutdown();
+
+    // A window too small for what the run has: the failure still ends it.
+    const tight: MemoryHostPrepareProbe = {};
+    const second = await agentRuntime({ probe: tight, seed: true, compactor: async () => { throw new Error("summariser down"); } });
+    const seenTight: ModelEvent[] = [];
+    const small = await beginCompactRun({
+      runtime: second.runtime,
+      cred: second.cred,
+      grant: second.grant,
+      probe: tight,
+      key: `cp-continue-tight-${Math.random()}`.replace(".", "-"),
+      // Room for what a run starts with, not for the earlier turns it carries.
+      context: { compactAboveTokens: 1, windowTokens: 400, continueWhenCompactionFails: true },
+    });
+    expect((await waitTerminal(small.run, seenTight)).type).toBe("failed");
+    expect(seenTight.some((one) => one.type === "compaction-failed")).toBe(true);
+    expect(tight.prepareCount ?? 0).toBe(small.prepared);
+    await second.runtime.shutdown();
+  }, 20_000);
+
   it("挂起后取消只中止本次摘要，迟到结果忽略", async () => {
     const probe: MemoryHostPrepareProbe = {};
     let release: (text: string) => void = () => undefined;

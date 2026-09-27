@@ -10,6 +10,7 @@ import { visibleUnderPrivacy } from "./metadata.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import {
   assertParamsSupported,
+  assertModelEndpoint,
   decidePromptCache,
   estimateTokens,
   mergeUsageSnapshot,
@@ -83,9 +84,7 @@ export function assertRunStartable(input: {
   for (const binding of input.start.attachments ?? []) {
     input.assertBindable(binding);
   }
-  if (typeof input.start.endpoint !== "string" || !/^https:\/\//.test(input.start.endpoint)) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "endpoint must be an https URL.");
-  }
+  assertModelEndpoint(input.start.endpoint);
   if (typeof input.start.model !== "string" || input.start.model.length < 1) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "model is required.");
   }

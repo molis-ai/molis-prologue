@@ -7,6 +7,12 @@ export {
   type EnvelopeInput,
   type EnvelopeKind,
   type EnvelopeState,
+  type EnvelopeEvent,
+  type EnvelopeAttachment,
+  type EnvelopeDetail,
+  type EnvelopeReceipt,
+  type EnvelopeRowStore,
+  type StoredEnvelope,
 } from "./envelope.js";
 export {
   assertSinkTyped,

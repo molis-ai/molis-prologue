@@ -12,6 +12,8 @@
 
 不持有密钥（Host 在最后边界注入），不拥有 Run 状态，不做协议探测或失败换格式。
 
+目录登记和 Run 启动使用相同的端点形状合同：HTTPS 或本机回环 HTTP。Host 的回环主机判断经模块窄口复用，登记通过不授予网络权限；真实调用仍由 Host 逐跳检查。见 [回环端点合同](../../../../docs/slices/model-loopback.md)。
+
 公开协议缝使用的 `ToolSpec`、`WireMessage` 与 `ProtocolAdapter` 一同经模块 API 和 SDK 根入口提供类型；消费者无需深导入才能声明规范工具和消息。它们是已有协议合同的命名类型，不是原始 Provider 帧读取入口。
 
 ## 可配与可换

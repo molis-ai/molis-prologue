@@ -41,3 +41,7 @@ export type {
   TranscriptDefaults,
   TranscriptReceipt,
 } from "./speech.js";
+
+export type { TypeSafeInput, TypeSafeSurface } from "./typesafe.js";
+
+export type { AgentRunGrants } from "./agent-permissions.js";

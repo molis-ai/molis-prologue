@@ -23,6 +23,12 @@ export interface AgentStartInput {
   readonly mode?: string;
   /** 本轮工具名单。**不给表示不限制到更窄**，给了就只有这些能调。 */
   readonly toolNames?: readonly string[];
+  /**
+   * Tools shown to the model even though the bound character does not list them. Each still has to be in this
+   * run's list and ceiling, so it never widens what the run may call. A subagent holding board steps gets the board
+   * tools this way: it has to report on its steps whatever role it plays.
+   */
+  readonly grantedTools?: readonly string[];
   /** 可选。**不绑 Character 也能跑**，走默认执行者。 */
   readonly characterName?: string;
   /**
@@ -115,6 +121,7 @@ function narrowNames(
 
 /** 冻住的这一轮配方。转向和续跑都改不了它。 */
 export interface FrozenStart {
+  readonly workspace?: "none";
   readonly idempotencyKey: string;
   readonly limits: ModeLimits;
   /** 有效工具名单。`undefined` 表示不额外收窄。 */
@@ -158,6 +165,7 @@ export interface FrozenStart {
    */
   readonly subagentWorkspaces?: {
     readonly requireWorkspace: boolean;
+    readonly parentReads?: true;
     readonly workspaces: readonly {
       readonly id: string;
       readonly rootId: string;
@@ -256,6 +264,7 @@ function intersectNetwork(wanted: NetworkAllowance | undefined, ceiling: Network
  */
 export function freezeStart(input: {
   readonly start: AgentStartInput;
+  readonly workspace?: "none";
   readonly posture: Posture;
   readonly assembled: ModeCapabilities;
   /** Runtime 的出网上限。 */
@@ -303,6 +312,7 @@ export function freezeStart(input: {
    */
   readonly subagentWorkspaces?: {
     readonly requireWorkspace: boolean;
+    readonly parentReads?: true;
     readonly workspaces: readonly {
       readonly id: string;
       readonly rootId: string;
@@ -424,6 +434,7 @@ export function freezeStart(input: {
   });
 
   const frozen = {
+    ...(input.workspace === undefined ? {} : { workspace: input.workspace }),
     sandbox,
     skillNames: narrowNames(start.skillNames, available.skillNames ?? [], "skills"),
     mcpConnections: narrowNames(

@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { DEFAULT_MODULE_CONFIG } from "../../runtime/core/index.js";
 import type { EffectKind } from "../../effect-policy/core/index.js";
 
 /** 幂等边界。**未声明就是非幂等**，非幂等的结果未知时不自动重做。 */
@@ -57,7 +58,7 @@ export interface ToolCatalogLimits {
 }
 
 export const DEFAULT_TOOL_LIMITS: ToolCatalogLimits = {
-  maxTimeoutMs: 60_000,
+  maxTimeoutMs: DEFAULT_MODULE_CONFIG.tool.maxTimeoutMs,
   maxParallel: 4,
 };
 

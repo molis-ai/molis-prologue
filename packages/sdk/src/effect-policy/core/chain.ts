@@ -43,6 +43,13 @@ import type { StoredEffectRecord, StoredPolicy } from "./stored-policy.js";
 
 export type { EffectOrigin };
 
+/** Private composition capability; proposal origin is never permission authority. */
+export interface EffectScopeAuthority {
+  readonly id: string;
+  readonly rules: readonly PolicyRule[];
+  readonly active: () => boolean;
+}
+
 /**
  * 副作用的唯一一条门。
  *
@@ -333,6 +340,7 @@ function fromStoredProposal(proposal: StoredEffectRecord["proposal"]): EffectPro
 
 export function createEffectChain(input: {
   readonly newId: () => string;
+  readonly scopeAuthority?: { get(request: object): EffectScopeAuthority | undefined };
   readonly rules: readonly PolicyRule[];
   readonly posture: Posture;
   readonly store?: StoredPolicy;
@@ -344,6 +352,12 @@ export function createEffectChain(input: {
   readonly reviewAvailable?: (ref: ExactRef<"resource">) => boolean | Promise<boolean>;
 }): EffectChain {
   const learned: PolicyRule[] = [];
+  const effectScopes = new Map<string, EffectScopeAuthority>();
+  const scopeOf = (request: object): EffectScopeAuthority | undefined => {
+    const scope = input.scopeAuthority?.get(request);
+    if (scope !== undefined && !scope.active()) throw createPrologueError("EFFECT_NOT_AUTHORIZED", "This Run's trusted grants expired.");
+    return scope;
+  };
   const waiters = new Map<string, ((effect: Effect) => void)[]>();
   // Share the original store for read-only history; linked mutations below still commit together.
   const book = createPendingBook(input.newId, input.store);
@@ -385,8 +399,17 @@ export function createEffectChain(input: {
     }
   };
 
-  const inForce = (): readonly PolicyRule[] =>
-    learned.length < 1 ? input.rules : [...input.rules, ...learned];
+  const inForce = (proposal: EffectProposal): readonly PolicyRule[] => {
+    const scoped = scopeOf(proposal)?.rules ?? [];
+    return learned.length < 1 && scoped.length < 1 ? input.rules : [...input.rules, ...learned, ...scoped];
+  };
+  const assertScope = (id: string, request: object): void => {
+    const expected = effectScopes.get(id);
+    const actual = scopeOf(request);
+    if (expected !== actual || (expected === undefined && held.get(id)?.proposal.inputFingerprint.startsWith("@run-scope:"))) {
+      throw createPrologueError("EFFECT_NOT_AUTHORIZED", "This effect belongs to a different or expired Run authority.");
+    }
+  };
 
   const view = (id: string, entry: Held): Effect => ({
     ref: mintRef("effect", id),
@@ -992,22 +1015,23 @@ export function createEffectChain(input: {
     },
 
     evaluate(proposal: EffectProposal): PolicyDecision {
-      return evaluate(inForce(), targetOf(proposal), input.posture);
+      return evaluate(inForce(proposal), targetOf(proposal), input.posture);
     },
 
     restriction(proposal: EffectProposal): PolicyOutcome | undefined {
-      return tightening(evaluate(inForce(), targetOf(proposal), input.posture));
+      return tightening(evaluate(inForce(proposal), targetOf(proposal), input.posture));
     },
 
     prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Promise<Effect> {
       return enqueue(async () => {
         const existing = byFingerprint.get(proposal.inputFingerprint);
         if (existing !== undefined) {
+          assertScope(existing, proposal);
           return view(existing, held.get(existing) as Held);
         }
 
         const target: PolicyTarget = targetOf(proposal);
-        const ruled = evaluate(inForce(), target, input.posture);
+        const ruled = evaluate(inForce(proposal), target, input.posture);
         const said = restrict === "allow" ? undefined : restrict;
         const merged = stricter(tightening(ruled), said);
         const decision: PolicyDecision =
@@ -1016,6 +1040,7 @@ export function createEffectChain(input: {
             : { ...ruled, outcome: merged, reason: "hook-restricted" };
 
         const id = input.newId();
+        const scoped = scopeOf(proposal);
         const isolated = isolateProposal(proposal);
         const entry: Held = {
           state:
@@ -1058,6 +1083,7 @@ export function createEffectChain(input: {
           book.install(pending.id, pending.held);
         }
         held.set(id, entry);
+        if (scoped !== undefined) effectScopes.set(id, scoped);
         byFingerprint.set(proposal.inputFingerprint, id);
         return view(id, entry);
       });
@@ -1144,13 +1170,16 @@ export function createEffectChain(input: {
       });
     },
 
-    async dispatch(ref, { recheck, run }): Promise<EffectReceipt> {
+    async dispatch(ref, request): Promise<EffectReceipt> {
+      const { recheck, run } = request;
       const loaded = load(ref);
+      assertScope(loaded.id, request);
       rejectUnlessDispatchable(loaded.entry);
       const stillGood = await recheck(view(loaded.id, loaded.entry));
       await enqueue(async () => {
         const { id, entry } = load(ref);
         rejectUnlessDispatchable(entry);
+        assertScope(id, request);
         if (!stillGood) {
           const failed: Held = { ...entry, state: "failed" };
           await persist({ effects: [{ id, entry: failed }] });
@@ -1195,6 +1224,7 @@ export function createEffectChain(input: {
         throw error;
       }
       try {
+        assertScope(id, request);
         await run(view(id, load(ref).entry));
       } catch (error) {
         const code = (error as { code?: unknown } | undefined)?.code;

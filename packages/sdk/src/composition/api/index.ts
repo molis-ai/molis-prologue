@@ -36,3 +36,7 @@ export type {
   TranscriptDefaults,
   TranscriptReceipt,
 } from "../core/index.js";
+
+export type { TypeSafeInput, TypeSafeSurface } from "../core/index.js";
+
+export type { AgentRunGrants } from "../core/agent-permissions.js";

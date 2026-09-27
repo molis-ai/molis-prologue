@@ -209,6 +209,8 @@ export interface AgentLoopInput {
     readonly compactor?: ContextCompactor;
     /** 估出来的 token 数过了这个就先压一次。 */
     readonly compactAboveTokens?: number;
+    /** 提前压失败时，窗口还放得下就接着跑，再攒一个 `compactAboveTokens` 后再压；不给就失败。 */
+    readonly continueWhenCompactionFails?: boolean;
     /**
      * 每次请求前的窗口硬上限。真实 Runtime 从 `AgentContextOptions.windowTokens`
      * 传入已解析值；直接调用沿现役默认 120000。
@@ -371,6 +373,15 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
   let toolNameRepaired = false;
   let resamples = 0;
   const MAX_RESAMPLES = 2;
+  /**
+   * 截断续写。回答被输出上限截在半句时**接着写，直到写完**：写出来的那段留在历史里，模型看得见自己
+   * 写到了哪；每次续写都必须写出新正文，否则按重采样计。续写也有上界，到了还没写完就如实失败——
+   * 半截回答不能当成完成交出去。
+   */
+  let continuations = 0;
+  const MAX_CONTINUATIONS = 8;
+  /** 这一段回答里之前几次续写已经说出的正文。收工时和最后一段拼成完整回答再过护栏。 */
+  let continuedText = "";
   /**
    * 因为溢出压过几次。
    *
@@ -856,6 +867,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
        *     模型的。未知帧同理：没读懂的东西不该变成模型说过的话。
        */
       if (
+        event.type === "model-reported" ||
         event.type === "reasoning-delta" ||
         event.type === "unknown" ||
         // 用量也照原样转发：**不转发的话「这次花了多少」在 Agent
@@ -914,8 +926,19 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
           if (stopIfHalted(pending, false)) {
             return;
           }
-          done({ type: "failed", error: compacted.error });
-          return;
+          // 压是为了省窗口，不是窗口已经放不下：放得下、调用方又允许，就用原来的接着跑。
+          let fits = false;
+          if (input.guards.continueWhenCompactionFails === true) {
+            try {
+              assertWindowFits({ prefix: prefix(), history, windowTokens, tools: input.recipe.toolSpecs() });
+              fits = true;
+            } catch { /* 放不下：照旧失败 */ }
+          }
+          if (!fits) {
+            done({ type: "failed", error: compacted.error });
+            return;
+          }
+          compactedContextTokens = visibleTokens();
         }
       }
       // 压缩是异步的：摘要在飞时请求的暂停/取消/转向，在发出之前生效。
@@ -1214,16 +1237,53 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         pending = [...lifted];
       }
     }
+    if (pending.length > 0) {
+      // 续写走到了工具调用：前面几段已在历史里，下一段回答重新计。
+      continuedText = "";
+      continuations = 0;
+    }
     if (pending.length < 1) {
+      const truncated = lastStop === "max-tokens";
+      if (truncated && turnText.trim().length > 0) {
+        /*
+         * 被上限截在半句，但写出了新正文：**接着写**。
+         *
+         * 截下来的那段先进历史，再说「从断的地方接着」——不放进去的话模型根本不知道断在哪，
+         * 只能从头再写一遍，而那一遍多半又被截在同一个地方。续写不扣轮次（两边都退），
+         * 界面上几段正文本来就连成一条回答。
+         */
+        if (continuations >= MAX_CONTINUATIONS) {
+          done({
+            type: "failed",
+            error: createPrologueError(
+              "MODEL_OUTPUT_TRUNCATED",
+              `The answer was still cut off at the output limit after ${MAX_CONTINUATIONS} continuations.`,
+            ),
+          });
+          return;
+        }
+        continuations += 1;
+        turn -= 1;
+        budget.turnResampled();
+        continuedText += turnText;
+        history.push({ kind: "text", role: "assistant", text: turnText, source: "assistant" });
+        history.push(
+          runtimePromptRecord(
+            "Your last message was cut off at the output limit. Continue from exactly where it stopped; do not repeat what you already wrote.",
+            "runtime:truncated",
+          ),
+        );
+        input.run.emit({ type: "model-response-repair", reason: "output-truncated" });
+        continue;
+      }
       /*
-       * 这一轮没往前走：一个字没说，或者被上限截在半句。
+       * 这一轮没往前走：一个字没说——没开口，或者还没写正文就撞上了上限（思考把上限用完了）。
        *
        * **重采样，而且不扣轮次**——这一轮什么也没产出，扣它等于让
        * 一次网络抖动吃掉用户的预算。重试本身有上界，否则「不扣轮次」
        * 就成了一个不会停的循环。
        */
-      const stalled =
-        turnText.trim().length < 1 ? "empty" : lastStop === "max-tokens" ? "truncated" : undefined;
+      const stalled = turnText.trim().length < 1 ? (truncated ? "truncated" : "empty") : undefined;
       if (stalled !== undefined && resamples < MAX_RESAMPLES) {
         resamples += 1;
         // **两边都退。** 只退循环那个计数的话，重采样照样吃掉轮次预算，
@@ -1233,13 +1293,26 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         history.push(
           runtimePromptRecord(
             stalled === "truncated"
-              ? "Your last message was cut off at the output limit. Continue from exactly where it stopped; do not repeat what you already wrote."
+              ? "Your last message reached the output limit before any answer text was written. Keep your reasoning shorter and write the answer."
               : "That turn produced nothing. Either call a tool to make progress, or answer the question.",
             stalled === "truncated" ? "runtime:truncated" : "runtime:empty",
           ),
         );
         continue;
       }
+      if (stalled === "truncated") {
+        // 重采样用完仍然一个字没写出来：**失败，不是完成**。空回答当完成，人会以为拿到了答案。
+        done({
+          type: "failed",
+          error: createPrologueError(
+            "MODEL_OUTPUT_TRUNCATED",
+            "The output limit was reached before any answer text was written.",
+          ),
+        });
+        return;
+      }
+      // 护栏和记忆看的是整段回答；历史里前几段已经放过，只补最后这段。
+      const answerText = continuedText + turnText;
       if (input.guards.guardrails.length > 0) {
         /*
          * **输出护栏在终态前跑。**
@@ -1250,7 +1323,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         const verdict = await runGuardrails({
           rails: input.guards.guardrails,
           stage: "output",
-          text: turnText,
+          text: answerText,
           onError: input.guards.guardrailOnError,
           isCancelled: input.run.isCancelled,
         });
@@ -1306,7 +1379,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
        */
       try {
         // 空话不成候选，那一条在提炼那一侧判——**这里不重复一遍**。
-        input.work.extractMemory?.({ text: turnText });
+        input.work.extractMemory?.({ text: answerText });
       } catch {
         // **提炼失败不影响这一次的收场。** 它是附加物，不是主体。
       }

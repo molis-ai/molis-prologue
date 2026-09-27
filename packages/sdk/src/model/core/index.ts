@@ -15,6 +15,7 @@ export type {
 export {
   ALL_KNOBS,
   assertParamsSupported,
+  assertModelEndpoint,
   createAdapterRegistry,
   MAX_REQUEST_BYTES,
   prepareWire,
@@ -109,3 +110,7 @@ export {
   type TranscriptRequest,
   type TranscriptSegment,
 } from "./speech.js";
+
+export { DEFAULT_IMAGE_LIMITS, type ImageLimits } from "./image.js";
+
+export type { TypeSafeRequest, TypeSafeOutcome, TypeSafeAdapter } from "./typesafe.js";

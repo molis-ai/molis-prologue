@@ -26,6 +26,12 @@ export type PrologueErrorCode =
    * 手里其实是一段空的。
    */
   | "MODEL_REFUSED"
+  /**
+   * 回答一直撞输出上限：续写到上界仍没写完，或者还没写出正文就用完了上限。
+   *
+   * **是失败，不是成功**——半截回答当成完成，人会以为拿到了完整的答案。
+   */
+  | "MODEL_OUTPUT_TRUNCATED"
   | "MODEL_STRUCTURED_INVALID"
   /** 这份 schema 用了这个构建核不动的关键字。**当场失败**，不是「先跑起来，核不动的那几条就算过」。 */
   | "MODEL_STRUCTURED_UNSUPPORTED"
@@ -384,6 +390,10 @@ export type PrologueErrorCode =
   | "CONTEXT_SOURCE_MISSING"
   | "TOOL_OBSERVATION_LATE"
   | "TOOL_PARALLEL_LIMIT"
+  /** A session already runs as many background commands as it may. */
+  | "BACKGROUND_LIMIT"
+  /** Parking would make sessions wait on each other in a circle. */
+  | "WAIT_CYCLE"
   | "TOOL_ARGUMENTS_INVALID"
   | "TOOL_TIMEOUT"
   | "TOOL_UNAVAILABLE"
@@ -394,6 +404,8 @@ export interface PrologueError extends Error {
   readonly name: "PrologueError";
   readonly code: PrologueErrorCode;
   readonly safeMessage: string;
+  /** Safe HTTP status only, never provider response content. */
+  readonly status?: number;
 }
 
 const CODES: ReadonlySet<string> = new Set([
@@ -418,6 +430,7 @@ const CODES: ReadonlySet<string> = new Set([
   "MODEL_PURPOSE_AMBIGUOUS",
   "MODEL_NOT_FOUND",
   "MODEL_REFUSED",
+  "MODEL_OUTPUT_TRUNCATED",
   "MODEL_STRUCTURED_INVALID",
   "MODEL_STRUCTURED_UNSUPPORTED",
   "MODEL_HTTP_ERROR",
@@ -641,6 +654,8 @@ const CODES: ReadonlySet<string> = new Set([
   "CONTEXT_SOURCE_MISSING",
   "TOOL_OBSERVATION_LATE",
   "TOOL_PARALLEL_LIMIT",
+  "BACKGROUND_LIMIT",
+  "WAIT_CYCLE",
   "TOOL_ARGUMENTS_INVALID",
   "TOOL_TIMEOUT",
   "TOOL_UNAVAILABLE",
@@ -651,6 +666,7 @@ const CODES: ReadonlySet<string> = new Set([
 export function createPrologueError(
   code: PrologueErrorCode,
   safeMessage: string,
+  detail?: { readonly status?: number },
 ): PrologueError {
   const error = new Error(safeMessage) as PrologueError;
   Object.defineProperties(error, {
@@ -658,6 +674,7 @@ export function createPrologueError(
     code: { value: code, enumerable: true },
     safeMessage: { value: safeMessage, enumerable: true },
   });
+  if (detail?.status !== undefined && Number.isInteger(detail.status) && detail.status >= 400 && detail.status <= 599) Object.defineProperty(error, "status", { value: detail.status, enumerable: true });
   return error;
 }
 

@@ -46,3 +46,7 @@
 - **回执。** policy-receipt 可 issue / inspect / revoke / assert，状态 active / expired / revoked；过期或撤销后不能再当授权用。sandbox lease 把「沙箱已套上」变成可检查的事实。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+### Trusted per-Run grants
+
+The Runtime may bind trusted App tool/root grants privately to one Session/Run/authorized-root. They use this same effect ledger and evaluator, never caller-provided origin as authority. Cached effects and dispatch require the original live capability; expiry and restart do not recreate grants. Denies, unknown kinds, escalation, hooks and Host restrictions remain stronger. The bounded public API supports whole authorized roots only (`paths: ["."]`), not lexical child-directory isolation.

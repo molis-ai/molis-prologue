@@ -13,7 +13,7 @@ import type { ExactRef } from "../../kernel/core/index.js";
  */
 export type ModelProtocol = "openai-compatible" | "anthropic-compatible" | (string & {});
 
-export type ModelAuthScheme = "bearer" | "x-api-key";
+export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key";
 
 export type StreamParser = {
   push(chunk: string): void;
@@ -101,6 +101,7 @@ export type StopReason =
   | "unknown";
 
 export type ModelEvent =
+  | Readonly<{ type: "model-reported"; model: string }>
   /**
    * 人这一轮说了什么。
    *
@@ -352,7 +353,7 @@ export type ModelEvent =
    */
   | Readonly<{ type: "agent-control"; state: "running" | "pausing" | "paused" }>
   /** 整批工具未执行，已请求模型纠正；不代表纠正成功，不含原始工具名或参数。 */
-  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" }>
+  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" }>
   /** Explicit recovery of an interrupted Run, never a reconstructed tool transcript. */
   | Readonly<{ type: "run-recovered"; atMs: number; transcript: "opening-only" | "durable-prefix";
       questions?: readonly { ref: ExactRef<"pending">; kind: string; prompt: string }[];

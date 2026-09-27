@@ -1777,3 +1777,142 @@ describe("真实 Node Host 跨进程恢复 workspace 来源", () => {
     }
   }, 30_000);
 });
+
+describe("父任务只读子目录（parentReads）", () => {
+  const call = (id: string, name: string, input: Record<string, unknown>) => ({
+    frames: [
+      `data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"${id}","name":"${name}","input":${JSON.stringify(input)}}}\n`,
+      'data: {"type":"message_stop"}\n',
+    ],
+  });
+
+  it("授权后父任务按 id 读、列、搜子目录，不能写；它的查看不替子任务的先读后改；未授权时点名子目录被拒", async () => {
+    const temp = mkdtempSync(join(tmpdir(), "prologue-parent-reads-"));
+    tempRoot = temp;
+    const parentDir = join(temp, "parent");
+    const aDir = join(temp, "writer-a");
+    mkdirSync(parentDir);
+    mkdirSync(aDir);
+    writeFileSync(join(parentDir, "note.txt"), "parent-note\n");
+    writeFileSync(join(aDir, "note.txt"), "from-a\n");
+    writeFileSync(join(aDir, "other.txt"), "other-a\n");
+    const mixed = mixNodeModel({
+      storageRoot: join(temp, "store"),
+      scripts: {
+        "parent-task": [
+          call("p1", "read", { path: "other.txt", workspace: "writer-a" }),
+          dispatch({ instruction: "child-a-work", tools: ["read", "write"], idempotencyKey: "a", workspace: "writer-a" }),
+          call("p2", "read", { path: "note.txt", workspace: "writer-a" }),
+          call("p3", "list", { workspace: "writer-a" }),
+          call("p4", "search", { query: "edited", workspace: "writer-a" }),
+          call("p5", "read", { path: "note.txt" }),
+          call("p6", "read", { path: "note.txt", workspace: "writer-b" }),
+          call("p7", "write", { path: "note.txt", text: "parent-wrote\n", workspace: "writer-a" }),
+          says("parent-done"),
+        ],
+        // The parent looked at other.txt; the child never did, so its change is refused.
+        "child-a-work": [writeCall("other.txt", "changed\n"), readCall("note.txt"), writeCall("note.txt", "edited-a\n"), says("a-done")],
+      },
+    });
+    const runtime = await createRuntime({
+      app: APP,
+      host: mixed.host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      require: ["workspace.read", "workspace.write"],
+      rules: [
+        ...ASK_WRITE_ALLOW_ORCHESTRATION,
+        { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const, name: "list" } },
+        { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const, name: "search" } },
+      ],
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const parent = await runtime.workspace.authorize({ path: parentDir });
+      const writerA = await runtime.workspace.authorize({ path: aDir, posture: "workspace-write" });
+      const childResults: string[] = [];
+      const started = await runtime.startAgentRun({
+        session: await runtime.sessions.create(),
+        rootRef: parent.ref,
+        start: {
+          protocol: "anthropic-compatible",
+          endpoint: "https://api.anthropic.com/v1/messages",
+          model: "primary",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "parent-task" }],
+        },
+        agent: { idempotencyKey: "parent-reads", mode: "build", budget: { maxTurns: 12 } },
+        subagents: {
+          requireWorkspace: true,
+          parentReads: true,
+          workspaces: [{ id: "writer-a", rootRef: writerA.ref }],
+          onStarted: async ({ run }) => {
+            run.subscribe((event) => {
+              if (event.type === "tool-result") childResults.push(event.text);
+              if (event.type === "awaiting-approval") {
+                void runtime.readClock().then((now) =>
+                  runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" }, now),
+                );
+              }
+            });
+          },
+        },
+      });
+      const { events, toolResults } = await terminalOf(started.run);
+      expect(events.at(-1)?.type, JSON.stringify({ last: events.at(-1), toolResults, childResults })).toBe("completed");
+      // The parent's look at other.txt did not count as the child's read.
+      expect(childResults[0]).toContain("WORKSPACE_NOT_OBSERVED");
+      expect(toolResults[0]).toContain("other-a");
+      expect(toolResults.some((one) => one.includes("edited-a")), JSON.stringify({ toolResults, childResults })).toBe(true);
+      expect(toolResults.some((one) => one.includes("other.txt") && one.includes("note.txt") && !one.includes("edited"))).toBe(true);
+      expect(toolResults.some((one) => one.includes("note.txt:1:edited-a"))).toBe(true);
+      expect(toolResults.some((one) => one.includes("parent-note"))).toBe(true);
+      expect(toolResults.some((one) => one.includes('"workspace" must be one of "writer-a"'))).toBe(true);
+      expect(toolResults.at(-1)).toMatch(/TOOL_ARGUMENTS_INVALID|workspace/);
+      expect(readFileSync(join(aDir, "note.txt"), "utf8")).toBe("edited-a\n");
+      expect(readFileSync(join(aDir, "other.txt"), "utf8")).toBe("other-a\n");
+      expect(readFileSync(join(parentDir, "note.txt"), "utf8")).toBe("parent-note\n");
+    } finally {
+      await runtime.shutdown();
+    }
+
+    const plainStore = join(temp, "store-plain");
+    mkdirSync(plainStore);
+    const plainMix = mixNodeModel({
+      storageRoot: plainStore,
+      scripts: { "parent-task": [call("q1", "read", { path: "note.txt", workspace: "writer-a" }), says("parent-done")] },
+    });
+    const plain = await createRuntime({
+      app: APP,
+      host: plainMix.host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+    });
+    try {
+      const cred = await plain.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const parent = await plain.workspace.authorize({ path: parentDir });
+      const writerA = await plain.workspace.authorize({ path: aDir, posture: "workspace-write" });
+      const started = await plain.startAgentRun({
+        session: await plain.sessions.create(),
+        rootRef: parent.ref,
+        start: {
+          protocol: "anthropic-compatible",
+          endpoint: "https://api.anthropic.com/v1/messages",
+          model: "primary",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "parent-task" }],
+        },
+        agent: { idempotencyKey: "no-parent-reads", mode: "build" },
+        subagents: { requireWorkspace: true, workspaces: [{ id: "writer-a", rootRef: writerA.ref }] },
+      });
+      const { toolResults } = await terminalOf(started.run);
+      expect(toolResults[0]).toContain("reads only its own workspace");
+      expect(toolResults[0]).not.toContain("edited-a");
+    } finally {
+      await plain.shutdown();
+    }
+  }, 30_000);
+});
