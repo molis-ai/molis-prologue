@@ -60,6 +60,10 @@ Current authorization and durable directory identity have separate lifetimes. Th
 
 ## MCP HTTP 网络合同
 
+Node 装配允许可信 App 通过 `beforeNetworkDispatch` 在每次 fetch 前收紧当前调用的授权（含 MCP HTTP 与重定向）；异步复核受原请求的取消/超时约束。拒绝为 `EFFECT_NOT_AUTHORIZED`，Host 继续独占派发事实，原网络和凭据政策不可被回调放宽。旧 `beforeModelDispatch` 只检查 model 通道，若两者都有则都执行。没有新增 Runtime 配置或存储；见 [本次合同](../../../../docs/slices/network-dispatch-authority.md)。
+
+MCP 取消先停止 Host 执行再读取其派发事实。Host 明确从未派发时保持 CANCELLED，不向远端发送无对应请求的取消通知；已派发或无法核实时保留需对账语义。
+
 既有 network 准备口可选 POST/DELETE，只有 mcp 通道可 DELETE；现有 model/web 的通道、目标、重定向和凭据约束继续生效。可选 onResponse 只提供有限的 status/contentType/mcpSessionId，先于正文，非成功状态同样可见；不暴露任意头。无认证 web/mcp 仍签发一次性派出许可；model 仍要凭据。Native/Node 必须同义，取消与真实派出状态只由 Host 回答，UTF-8 跨块不损坏。四层、精确口形状和本次实施边界见 [HTTP 合同](../../../../docs/slices/mcp-http-standard.md)，未装配仍零外发。
 
 For optional network response metadata, supplying `onResponse` opts into status handling: a fully consumed non-2xx response may complete and the consumer handles its status. Omitting the callback preserves the existing MODEL_HTTP_ERROR behavior. Unrequested metadata is not parsed; MCP session ids are read and exposed only for the MCP channel. Native model requests cannot use authScheme=none. Rejected handle reuse preserves the original terminal inspect status.

@@ -10,6 +10,7 @@ import { visibleUnderPrivacy } from "./metadata.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import {
   assertParamsSupported,
+  checkLocalStructure,
   assertModelEndpoint,
   decidePromptCache,
   estimateTokens,
@@ -376,7 +377,9 @@ export function startRun(input: {
     // 订阅者等一辈子。
     let reportedUsage: UsageReceipt | undefined;
     let terminalEvent: ModelEvent | undefined;
+    let structuredText = "";
     const parserEmit = (event: ModelEvent): void => {
+      if (event.type === "text-delta" && input.start.params?.structured?.schema) structuredText += event.text;
       if (event.type === "usage") reportedUsage = mergeUsageSnapshot(reportedUsage, event.receipt);
       // 只暂存终态，正文和原 usage 更新仍即时发布。
       if (isTerminalEventType(event.type)) terminalEvent = event;
@@ -471,6 +474,10 @@ export function startRun(input: {
       else wired.parser.fail(mapNetworkError(error));
     } finally {
       handleId = undefined;
+      if (terminalEvent?.type === "completed" && input.start.params?.structured?.schema) {
+        try { checkLocalStructure(structuredText, input.start.params.structured.schema); }
+        catch (error) { terminalEvent = { type: "failed", error: errorFromUnknown(error) }; }
+      }
       if (terminalEvent !== undefined) emit(terminalEvent);
     }
   })();

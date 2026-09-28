@@ -150,7 +150,7 @@ export type {
   PrologueHost,
   WorkspaceGrant,
 } from "./host/api/index.js";
-export { isTerminalEventType, isTerminalRunState } from "./session/api/index.js";
+export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
 export type {
   Injection,
   InjectionReceipt,
@@ -808,6 +808,8 @@ export {
   assertSchemaSupported,
   assertStructuredSupported,
   checkLocalStructure,
+  decodeJsonOutput,
+  type JsonOutput,
   validateAgainst,
   type JsonSchema,
   type SchemaViolation,

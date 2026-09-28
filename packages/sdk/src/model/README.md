@@ -18,6 +18,10 @@
 
 ## 可配与可换
 
+`decodeJsonOutput` 只解码 JSON 语法；围栏容忍由调用方显式选择。它返回可区分的成功/失败，不能代替 schema 或领域校验。Function 和 Model 使用同一格式解码入口，外部领域校验继续由 Function validators 或消费 App 执行。
+
+普通 Session Run 在发布 completed 前执行所声明的结构校验；失败保持本次已发生的用量，终态为 failed，不自动纠正或重试。schema 档位与约束由 App 按次传入，领域有效性不属于 Model。详见 [有界结果合同](../../../../docs/slices/bounded-run-results.md)。
+
 - **槽（可换执行逻辑）：** `model-protocol`——协议翻译：请求体与流解析。内置实现在 `plugin/`。
   - **可用性：** `model-protocol` ✅ 已建（`slots["model-protocol"].impl`，自带的盖掉同名内置）。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `defaults.retry`、超时三档、`config.model.tokenBudget`、备选链。

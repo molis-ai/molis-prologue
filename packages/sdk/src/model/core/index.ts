@@ -74,6 +74,8 @@ export {
   assertSchemaSupported,
   assertStructuredSupported,
   checkLocalStructure,
+  decodeJsonOutput,
+  type JsonOutput,
   validateAgainst,
   type JsonSchema,
   type SchemaViolation,

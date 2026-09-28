@@ -78,3 +78,4 @@ export {
 } from "../core/index.js";
 
 export type { InterruptedRun, RunRecoveryOperation, RunRecoveryView, SessionRecoveryReport } from "../core/recovery.js";
+export { collectRun, type RunCompletion } from "../core/collect-run.js";

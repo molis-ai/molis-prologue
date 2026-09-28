@@ -204,6 +204,8 @@ function parseRetryAfter(header: string | null, nowMs: number): number | undefin
 }
 
 export interface NodeHostOptions {
+  /** Trusted App revocation check after preparation, before every network dispatch (including MCP and redirect hops). Can deny, never bypass Host policy. */
+  readonly beforeNetworkDispatch?: () => void | Promise<void>;
   /** Trusted App revocation check after preparation, immediately before model bytes leave. Can deny, never bypass Host policy. */
   readonly beforeModelDispatch?: () => void | Promise<void>;
   /**
@@ -735,9 +737,10 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
          * 之后任何一种挂法——连接被拒、读到一半断线、进程被杀——都不该
          * 让引擎以为它没出去过。下面的 `catch` 只在能确定没上线时翻回来。
          */
-        if (record.channel === "model" && options.beforeModelDispatch) {
+        if (options.beforeNetworkDispatch || (record.channel === "model" && options.beforeModelDispatch)) {
           try {
-            await awaitDispatchGuard(options.beforeModelDispatch(), signal);
+            if (options.beforeNetworkDispatch) await awaitDispatchGuard(options.beforeNetworkDispatch(), signal);
+            if (record.channel === "model" && options.beforeModelDispatch) await awaitDispatchGuard(options.beforeModelDispatch(), signal);
           } catch (error) {
             // 等到超时或被取消的，保留原来的意思；只有 App 说「不行」才算拒绝。
             if (isCancelled() || signal.aborted) throw error;
@@ -1133,7 +1136,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
 function dispatchDenied(error: unknown): PrologueError {
   const mapped = errorFromUnknown(error);
   if (mapped.code === "CANCELLED" || mapped.code === "EFFECT_NOT_AUTHORIZED") return mapped;
-  return createPrologueError("EFFECT_NOT_AUTHORIZED", `The App refused this model dispatch before sending: ${mapped.safeMessage}`);
+  return createPrologueError("EFFECT_NOT_AUTHORIZED", `The App refused this network dispatch before sending: ${mapped.safeMessage}`);
 }
 
 async function awaitDispatchGuard(work: void | Promise<void>, signal: AbortSignal): Promise<void> {
