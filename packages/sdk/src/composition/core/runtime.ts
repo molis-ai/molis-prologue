@@ -404,6 +404,12 @@ import {
   type PolicySnapshotStore,
 } from "../../effect-policy/core/index.js";
 
+/**
+ * The system tools an App-tools run (`workspace: "app"`) may name: none of them reads or writes a workspace.
+ * Asking the person, the run's todo list, looking up deferred tool schemas and the context room left.
+ */
+export const APP_MODE_SYSTEM_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining"] as const;
+
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 
 export interface Runtime {
@@ -918,6 +924,14 @@ export interface Runtime {
   } | {
     /** Pure inference on this Session: no workspace capability or tools. */
     readonly workspace: "none";
+    readonly rootRef?: never;
+  } | {
+    /**
+     * No authorized root, but the App's own tools: the Session pack's tools and the system tools that touch no
+     * workspace (`APP_MODE_SYSTEM_TOOLS`). File and command tools are never available. The App's business
+     * authority is separate from a code directory; this is where it runs.
+     */
+    readonly workspace: "app";
     readonly rootRef?: never;
   }) & {
     readonly session: Session;
@@ -1780,7 +1794,8 @@ export async function createRuntime(
    * 要冻住的配方和当前 Session，公开入口拿不到。
    */
   const sharedSystemToolDeps = (at: {
-    readonly rootRef: ExactRef<"authorized-root">;
+    /** Absent for an App-tools run: its file and command tools then fail as unavailable. */
+    readonly rootRef?: ExactRef<"authorized-root"> | undefined;
     readonly ignore: IgnoreRules;
     /**
      * 报进展时**这一跑是谁**。不给就是没有人——那时它报不了任何写着
@@ -1873,7 +1888,7 @@ export async function createRuntime(
       ...(at.name === undefined ? {} : { name: at.name }),
       now: async () => (await runtime.readClock()).wallTimeMs,
     }),
-    mutator: runtime.createMutator({
+    mutator: at.rootRef === undefined ? undefined : runtime.createMutator({
       rootRef: at.rootRef,
       mode: "build" as const,
     }),
@@ -1990,8 +2005,10 @@ export async function createRuntime(
      * 回执里。
      */
     readImage: async (path: string) => {
+      const rootRef = at.rootRef;
+      if (rootRef === undefined) throw createPrologueError("TOOL_UNAVAILABLE", "This run has no authorized workspace to read an image from.");
       const head = await input.host.readBytes({
-        rootRef: at.rootRef,
+        rootRef,
         path,
         offset: 0,
         length: 1,
@@ -2014,7 +2031,7 @@ export async function createRuntime(
       const ref = resources.adoptHostBytes(
         {
           // 字节在 Host 里，这里只记它在哪、多大、是什么。
-          stageId: `image:${at.rootRef.id}:${path}`,
+          stageId: `image:${rootRef.id}:${path}`,
           byteLength: head.totalBytes,
           digest: head.digest,
           label: path,
@@ -2022,7 +2039,7 @@ export async function createRuntime(
         },
         async (offset: number, length: number) => {
           const part = await input.host.readBytes({
-            rootRef: at.rootRef,
+            rootRef,
             path,
             offset,
             length,
@@ -4077,12 +4094,24 @@ export async function createRuntime(
       assertReady(state);
       assertAssembled(assembled, "agent", "Running an Agent");
       const noWorkspace = workspaceMode === "none";
+      // No root, but the App's own tools. Everything that needs a root stays out, exactly as for "none".
+      const appMode = workspaceMode === "app";
+      const rootless = noWorkspace || appMode;
       const grants = freezeAgentGrants(requestedGrants);
       if (rootRef !== undefined) rootRef = Object.freeze({ ...rootRef });
-      if (workspaceMode !== undefined && workspaceMode !== "required" && !noWorkspace) {
+      if (workspaceMode !== undefined && workspaceMode !== "required" && !rootless) {
         throw createPrologueError("AGENT_START_INVALID", "Unknown Agent workspace mode.");
       }
-      if (noWorkspace) {
+      if (appMode) {
+        if (grants !== undefined || rootRef !== undefined || start.rootRef !== undefined || runTool !== undefined ||
+            subagentOptions !== undefined || agent.toolNames === undefined ||
+            agent.workingDirectory !== undefined || (agent.skillNames?.length ?? 0) > 0 ||
+            (agent.mcpConnections?.length ?? 0) > 0 || (agent.mount?.sources?.length ?? 0) > 0 ||
+            (agent.mount?.artifacts?.length ?? 0) > 0 ||
+            Object.keys(input_context ?? {}).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails"].includes(key))) {
+          throw createPrologueError("AGENT_START_INVALID", "An App-tools Agent names its tools explicitly and cannot carry a root, runner, subagents, skills, MCP, mounts, or workspace context.");
+        }
+      } else if (noWorkspace) {
         if (grants !== undefined || rootRef !== undefined || start.rootRef !== undefined || runTool !== undefined ||
             subagentOptions !== undefined || agent.toolNames === undefined || agent.toolNames.length !== 0 ||
             agent.workingDirectory !== undefined || (agent.skillNames?.length ?? 0) > 0 ||
@@ -4162,6 +4191,15 @@ export async function createRuntime(
       const installed = freezeSessionPackBinding(sessionPacks.get(session.ref.id));
       if (noWorkspace && (installed?.pack.tools.length ?? 0) > 0) {
         throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent cannot use a Session pack that contributes tools.");
+      }
+      if (appMode) {
+        // Only this Session's own pack tools and the root-free system tools. A name outside both is refused here,
+        // before anything is frozen, rather than surfacing later as a tool that cannot run.
+        const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+        const outside = (agent.toolNames ?? []).filter((name) => !own.has(name) && !(APP_MODE_SYSTEM_TOOLS as readonly string[]).includes(name));
+        if (outside.length > 0) {
+          throw createPrologueError("AGENT_START_INVALID", `An App-tools Agent cannot use ${outside.sort().join(", ")}: only this Session's pack tools and ${APP_MODE_SYSTEM_TOOLS.join(", ")}.`);
+        }
       }
       /*
        * 包的配置作为**一层**进来，在 App 显式之下、模块默认之上。
@@ -4244,6 +4282,13 @@ export async function createRuntime(
           (profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0)) {
         throw createPrologueError("AGENT_START_INVALID", "A workspace-free Character cannot bind tools, skills, or MCP.");
       }
+      if (appMode) {
+        const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+        if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||
+            (profile?.input.tools ?? []).some((name) => !own.has(name) && !(APP_MODE_SYSTEM_TOOLS as readonly string[]).includes(name))) {
+          throw createPrologueError("AGENT_START_INVALID", "An App-tools Character may bind only this Session's pack tools and the root-free system tools, and no skills or MCP.");
+        }
+      }
       const skillSnapshot = skills.snapshot();
       const frozenWorkspaces =
         subagentOptions === undefined || rootRef === undefined
@@ -4256,8 +4301,8 @@ export async function createRuntime(
               lookup: (ref) => workspace.get(ref),
             });
       const startSnapshot = freezeStart({
-        start: noWorkspace ? { ...agent, skillNames: [], mcpConnections: [] } : agent,
-        ...(noWorkspace ? { workspace: "none" as const } : {}),
+        start: rootless ? { ...agent, skillNames: [], mcpConnections: [] } : agent,
+        ...(noWorkspace ? { workspace: "none" as const } : appMode ? { workspace: "app" as const } : {}),
         posture,
         assembled,
         defaultMaxTurns: config.agent.maxTurns,
@@ -4574,7 +4619,7 @@ export async function createRuntime(
        * 还要再过一次本轮名单：开跑时点了 `skillNames`，目录里也只能
        * 有那几条，否则模型看得见却调不动。
        */
-      const visibleSkills = !noWorkspace && config.skill.autoSelect
+      const visibleSkills = !rootless && config.skill.autoSelect
         ? skillSnapshot
             .catalog({ capabilities: available, forAutoSelection: true })
             .entries.filter(
@@ -4807,8 +4852,9 @@ export async function createRuntime(
         }
         return undefined;
       };
-      const dispatchChild = () => {
-        if (rootRef === undefined) throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent cannot dispatch tools or subagents.");
+      const dispatchChild = (): ReturnType<typeof subagentDispatcher> => {
+        // A rootless run (App tools) builds its tool runner too; a child it cannot have fails when asked for, not before.
+        if (rootRef === undefined) return async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent cannot dispatch tools or subagents."); };
         return subagentDispatcher({
           subagents: runSubagents,
           registry: subagentRegistry,
@@ -4892,7 +4938,7 @@ export async function createRuntime(
        * 没法被引用。
        */
       const runSignal: { current: AbortSignal | undefined } = { current: undefined };
-      const builtinRunner: ToolRunner = rootRef === undefined || mutator === undefined
+      const builtinRunner: ToolRunner = noWorkspace || !appMode && (rootRef === undefined || mutator === undefined)
         ? async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent has no tools."); }
         : createSystemToolRunner({
           ...sharedSystemToolDeps({
@@ -5075,7 +5121,8 @@ export async function createRuntime(
               });
             },
           },
-          dispatchSubagent: dispatchChild(),
+          // No root, no child to dispatch: the tool then reports itself unavailable, as for any unwired system tool.
+          ...(rootRef === undefined ? {} : { dispatchSubagent: dispatchChild() }),
           /**
            * 编排入口。**每一个都委托给已有主人**——这一层不另存一份
            * 消息账。操作别人的 Session 要经策略，所以这些工具的
@@ -5278,14 +5325,16 @@ export async function createRuntime(
        * 闭集里那三样有主人的名字轮不到它们答。内置提问者同样：丢掉
        * `asksUser` 会把普通提问重新变成一笔虚构 Effect。
        */
-      const handsOff = noWorkspace ? builtinRunner : runTool ?? runtimeToolRunner ?? builtinRunner;
+      // An App-tools run never reaches the Runtime-wide executor slot: that one may be bound to a workspace. Its pack
+      // tools go to this Session's own executors and everything else to the root-free built-in runner.
+      const handsOff = rootless ? builtinRunner : runTool ?? runtimeToolRunner ?? builtinRunner;
 
       const handOff: ToolRunner = async (callInput) => {
         if (noWorkspace) return builtinRunner(callInput);
-        if (runTool !== undefined) {
+        if (!appMode && runTool !== undefined) {
           return runTool(callInput);
         }
-        if (runtimeToolRunner !== undefined) {
+        if (!appMode && runtimeToolRunner !== undefined) {
           return runtimeToolRunner(callInput);
         }
         const contributed = installed?.pack.tools.find(
@@ -5482,7 +5531,7 @@ export async function createRuntime(
                 });
               },
               skills: () => {
-                if (noWorkspace) return [];
+                if (rootless) return [];
                 const seen = new Set(remindedSkills);
                 const fresh = skillSnapshot
                   .catalog({ capabilities: [] })
