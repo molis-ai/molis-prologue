@@ -127,3 +127,43 @@ it("workspace:none keeps refusing every tool, including a pack's", async () => {
     await expect(f.runtime.startAgentRun({ session, workspace: "none", start: f.start(), agent: { idempotencyKey: "n", toolNames: [] } })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
   } finally { await f.close(); }
 });
+
+it("a session-stop hook can hold a run that only announced what it would do; the loop continues with the hook's reason, at most twice", async () => {
+  const f = await fixture((_body, response, turn) => turn === 0 ? say(response, "现在去保存。") : turn === 1 ? call(response, "lookup", { id: "plan-7" }) : say(response, turn === 2 ? "Now saving." : turn === 3 ? "Saving now." : "all done"));
+  try {
+    const { pack, executors } = businessPack({ lookup: async () => "plan-7", save: async () => "saved" });
+    const session = await f.runtime.sessions.create({ pack, executors });
+    const seen: Array<{ text: unknown; run: unknown }> = [];
+    // Holds every stop: the loop's own limit must still end the run.
+    f.runtime.hooks.register({ id: "announce-guard", event: "session-stop", forSession: session.ref.id, handler: async context => {
+      seen.push({ text: (context.input as { text?: unknown }).text, run: context.origin?.run });
+      return { kind: "deny" as const, why: "You only announced the next step; call the tool now or say you are done." };
+    } });
+    const started = await f.runtime.startAgentRun({ session, workspace: "app", start: f.start(), agent: { idempotencyKey: "s1", mode: "build", toolNames: ["lookup", "save"] } });
+    const run = watch(started.run);
+    expect((await run.until("terminal")).type).toBe("completed");
+    const repairs = run.events.filter(event => event.type === "model-response-repair");
+    expect(repairs).toEqual([{ type: "model-response-repair", reason: "stop-held" }, { type: "model-response-repair", reason: "stop-held" }]);
+    expect(seen.map(one => one.text)).toEqual(["现在去保存。", "Now saving."]);
+    expect(seen.every(one => typeof one.run === "string")).toBe(true);
+    // The held answer stays in the model's view, followed by the hook's reason.
+    const second = JSON.stringify(f.requests[1]);
+    expect(second).toContain("现在去保存。");
+    expect(second).toContain("You only announced the next step");
+    // Two holds, then it finishes on the third plain answer without asking again.
+    expect(f.requests).toHaveLength(4);
+  } finally { await f.close(); }
+});
+
+it("without a session-stop hook a plain answer completes the run as before", async () => {
+  const f = await fixture((_body, response) => say(response, "现在去保存。"));
+  try {
+    const { pack, executors } = businessPack({ lookup: async () => "plan-7", save: async () => "saved" });
+    const session = await f.runtime.sessions.create({ pack, executors });
+    const started = await f.runtime.startAgentRun({ session, workspace: "app", start: f.start(), agent: { idempotencyKey: "s2", mode: "build", toolNames: ["lookup"] } });
+    const run = watch(started.run);
+    expect((await run.until("terminal")).type).toBe("completed");
+    expect(run.events.some(event => event.type === "model-response-repair")).toBe(false);
+    expect(f.requests).toHaveLength(1);
+  } finally { await f.close(); }
+});

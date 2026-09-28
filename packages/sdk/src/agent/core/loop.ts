@@ -235,6 +235,15 @@ export interface AgentLoopInput {
      *
      * 只是一个窄口：循环不认识证据账，也不认识 Session。判在外面做。
      */
+    /**
+     * 自然收工前问一次 `session-stop` 钩子。**不给就是没装钩子**，照常收工。
+     *
+     * 挡住（`blocked`）时，理由作为运行时提示放回历史，循环接着跑——
+     * 例如这一轮只宣布了「现在去改」却一个工具都没调：收工的话，人看到的
+     * 是一句承诺，什么都没发生。放不放、放几次由 App 的钩子判；循环自己
+     * 另有上限，一个总说「不许停」的钩子不会让它转到轮次预算耗尽。
+     */
+    readonly fireStop?: (answer: { readonly text: string }) => Promise<{ readonly blocked: boolean; readonly why: string | undefined }>;
     readonly objective?: {
       check(): Promise<{
         readonly mayFinish: boolean;
@@ -380,6 +389,9 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
    */
   let continuations = 0;
   const MAX_CONTINUATIONS = 8;
+  // 收工钩子一次 Run 里最多挡这么多次；之后照常收工，不再问。
+  const MAX_STOP_HOLDS = 2;
+  let stopHolds = 0;
   /** 这一段回答里之前几次续写已经说出的正文。收工时和最后一段拼成完整回答再过护栏。 */
   let continuedText = "";
   /**
@@ -1371,6 +1383,25 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
           ),
         );
         continue;
+      }
+      /*
+       * **收工钩子。** 放在目标判断之后：目标管「证据够不够」，钩子管
+       * App 自己的收工条件。挡住就把这段回答留在历史里（模型要看得见
+       * 自己刚说了什么），再放入钩子的理由，接着跑；这一轮不扣轮次预算
+       * 以外的东西，也不提记忆候选——还没收工。
+       */
+      if (input.guards.fireStop !== undefined && stopHolds < MAX_STOP_HOLDS) {
+        const held = await input.guards.fireStop({ text: answerText });
+        if (held.blocked) {
+          stopHolds += 1;
+          history.push({ kind: "text", role: "assistant", text: turnText, source: "assistant" });
+          history.push(runtimePromptRecord(
+            held.why ?? "Not done yet. If the task needs actions, call the tools now; if it is finished or blocked, say so plainly.",
+            "runtime:stop-hook",
+          ));
+          input.run.emit({ type: "model-response-repair", reason: "stop-held" });
+          continue;
+        }
       }
       /*
        * **收工那一刻提一次候选。**

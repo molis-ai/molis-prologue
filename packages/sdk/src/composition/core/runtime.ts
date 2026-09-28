@@ -2179,7 +2179,7 @@ export async function createRuntime(
    * 钩子仍然只能加严：说 `deny` 就是挡住。
    */
   const fireObserved = async (
-    event: "prompt-submit" | "compaction-before" | "compaction-after" | "subagent-start" | "subagent-end",
+    event: "prompt-submit" | "compaction-before" | "compaction-after" | "subagent-start" | "subagent-end" | "session-stop",
     payload: unknown,
     /**
      * 这一次是谁的。**每个触发点都要给**——给不出来的那几项留空，
@@ -5593,6 +5593,17 @@ export async function createRuntime(
             ...(continueWhenCompactionFails ? { continueWhenCompactionFails } : {}),
             windowTokens,
             objective: { check: judgeAgainstObjective },
+            fireStop: async ({ text }) => {
+              const held = await fireObserved(
+                "session-stop",
+                { session: session.ref.id, run: currentRunId, text },
+                {
+                  session: session.ref.id,
+                  ...(currentRunId === undefined ? {} : { run: currentRunId }),
+                },
+              );
+              return { blocked: held.blocked, why: held.why };
+            },
             fireCompaction: async (when) => {
               const held = await fireObserved(
                 `compaction-${when}`,
