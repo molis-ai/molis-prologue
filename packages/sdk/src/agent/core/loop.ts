@@ -1138,8 +1138,10 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
            * 这个目标不再试了。还有备选、而且这一次**还动得**（见
            * `readRetrySignal`），就换下一个——换目标是**新的一次调用**：
            * 新请求体、新回执、新用量条目，不是这一次的续跑。
+           *
+           * App 拒绝派出的不换：拒的是这一跑的授权，不是这个目标，换了也一样被拒。
            */
-          if (next !== undefined && signal !== undefined && canSendAgain(signal)) {
+          if (next !== undefined && signal !== undefined && canSendAgain(signal) && errorFromUnknown(error).code !== "EFFECT_NOT_AUTHORIZED") {
             if (signal.dispatched) await recordUsage();
             input.run.emit({
               type: "fallback",
@@ -1560,7 +1562,9 @@ function mapNetworkError(error: unknown): import("../../kernel/core/index.js").P
   if (
     mapped.code === "CANCELLED" ||
     mapped.code === "MODEL_HTTP_ERROR" ||
-    mapped.code === "MODEL_NETWORK_FAILED"
+    mapped.code === "MODEL_NETWORK_FAILED" ||
+    // App 在派出前拒绝：什么都没发出去，不是网络问题。
+    mapped.code === "EFFECT_NOT_AUTHORIZED"
   ) {
     return mapped;
   }

@@ -8,6 +8,7 @@ import {
   zeroize,
   type AppIdentity,
   type ClockReading,
+  type PrologueError,
 } from "../../kernel/core/index.js";
 import type {
   CredentialSnapshot,
@@ -734,7 +735,16 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
          * 之后任何一种挂法——连接被拒、读到一半断线、进程被杀——都不该
          * 让引擎以为它没出去过。下面的 `catch` 只在能确定没上线时翻回来。
          */
-        if (record.channel === "model" && options.beforeModelDispatch) await awaitDispatchGuard(options.beforeModelDispatch(), signal);
+        if (record.channel === "model" && options.beforeModelDispatch) {
+          try {
+            await awaitDispatchGuard(options.beforeModelDispatch(), signal);
+          } catch (error) {
+            // 等到超时或被取消的，保留原来的意思；只有 App 说「不行」才算拒绝。
+            if (isCancelled() || signal.aborted) throw error;
+            setStatus("failed");
+            throw dispatchDenied(error);
+          }
+        }
         if (isCancelled()) return "cancelled";
         record.dispatched = true;
         response = await fetch(target.url, {
@@ -1112,6 +1122,18 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
     // 字节走 Host 的句柄到句柄搬运，域代码拿不到整份。
     intake,
   };
+}
+
+/**
+ * App 的撤权复核拒绝了这一次派出（授权被收回、Character 被停用）。
+ *
+ * **不是网络失败**：一个字节都没出本机，重发或换备选得到的还是同一个答复。
+ * 报成 `MODEL_NETWORK_FAILED` 会让人去查网络。App 给的原因保留在消息里。
+ */
+function dispatchDenied(error: unknown): PrologueError {
+  const mapped = errorFromUnknown(error);
+  if (mapped.code === "CANCELLED" || mapped.code === "EFFECT_NOT_AUTHORIZED") return mapped;
+  return createPrologueError("EFFECT_NOT_AUTHORIZED", `The App refused this model dispatch before sending: ${mapped.safeMessage}`);
 }
 
 async function awaitDispatchGuard(work: void | Promise<void>, signal: AbortSignal): Promise<void> {

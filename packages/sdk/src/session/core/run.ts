@@ -536,7 +536,8 @@ function mapNetworkError(error: unknown): PrologueError {
   if (mapped.code === "CANCELLED") {
     return mapped;
   }
-  if (mapped.code === "MODEL_HTTP_ERROR" || mapped.code === "MODEL_NETWORK_FAILED") {
+  // App 在派出前拒绝（`EFFECT_NOT_AUTHORIZED`）：什么都没发出去，不是网络问题。
+  if (mapped.code === "MODEL_HTTP_ERROR" || mapped.code === "MODEL_NETWORK_FAILED" || mapped.code === "EFFECT_NOT_AUTHORIZED") {
     return mapped;
   }
   return createPrologueError("MODEL_NETWORK_FAILED", mapped.safeMessage);
