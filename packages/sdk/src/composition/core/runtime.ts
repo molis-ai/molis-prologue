@@ -308,7 +308,6 @@ import {
   type BoundAttachments,
   createResourceStore,
   createStoredPublishedResources,
-  DEFAULT_RESOURCE_LIMITS,
   type LineageEdge,
   type IntakeBatch,
   type ResourceStore,
@@ -2996,7 +2995,7 @@ export async function createRuntime(
           return `stage-${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
         },
         limits: runtimeConfig.resource.intake,
-        resourceLimits: DEFAULT_RESOURCE_LIMITS,
+        resourceLimits: runtimeConfig.resource.publish,
       });
     },
 

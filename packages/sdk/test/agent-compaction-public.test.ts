@@ -185,7 +185,7 @@ async function beginCompactRun(input: {
   readonly grant: Awaited<ReturnType<typeof agentRuntime>>["grant"];
   readonly key: string;
   readonly maxTokens?: number;
-  readonly context?: { readonly compactAboveTokens?: number; readonly projectTrusted?: boolean };
+  readonly context?: Parameters<Awaited<ReturnType<typeof createRuntime>>["startAgentRun"]>[0]["context"];
   readonly compactor?: ContextCompactor;
   readonly model?: string;
   readonly probe?: MemoryHostPrepareProbe;
