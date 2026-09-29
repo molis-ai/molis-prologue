@@ -106,6 +106,7 @@ export {
 } from "./runtime/api/index.js";
 export {
   createRuntime,
+  APP_MODE_SYSTEM_TOOLS,
   type AgentContextOptions,
   type CreateRuntimeInput,
   type Runtime,

@@ -365,8 +365,12 @@ function describeNode(
 
 export function createSystemToolRunner(input: {
   readonly workspace: Workspace;
-  readonly rootRef: ExactRef<"authorized-root">;
-  readonly mutator: WorkspaceMutator;
+  /**
+   * The run's authorized root. Absent for an App-tools run (`workspace: "app"`): every file and command tool then
+   * fails as unavailable, and the tools that touch no workspace (asking the person, the todo list, …) still work.
+   */
+  readonly rootRef?: ExactRef<"authorized-root"> | undefined;
+  readonly mutator?: WorkspaceMutator | undefined;
   readonly pendings: PendingLedger;
   /**
    * 普通提问能等多久。开跑冻结。不给沿用现有 10 分钟。
@@ -677,11 +681,20 @@ export function createSystemToolRunner(input: {
   const started = new Map<string, "background" | "interactive">();
 
   // 忽略规则跟着这一次的装配走——**读也要拦**，不只是列表过滤。
-  const reader = input.workspace.reader(input.rootRef, input.ignore);
+  const noRoot = () => createPrologueError("TOOL_UNAVAILABLE", "This run has no authorized workspace; file and command tools are not available here.");
+  const rootReader = input.rootRef === undefined ? undefined : input.workspace.reader(input.rootRef, input.ignore);
+  const ownReader = (): WorkspaceReader => {
+    if (rootReader === undefined) throw noRoot();
+    return rootReader;
+  };
+  const mutatorOf = (): WorkspaceMutator => {
+    if (input.mutator === undefined) throw noRoot();
+    return input.mutator;
+  };
   const readRoots = new Map((input.readRoots ?? []).map((one) => [one.id, input.workspace.reader(one.rootRef, input.ignore, { observe: false })]));
   /** The reader a read-only tool call names: this run's own root, or one of the roots it may read. */
   const readerFor = (args: Record<string, unknown>): WorkspaceReader => {
-    if (args.workspace === undefined) return reader;
+    if (args.workspace === undefined) return ownReader();
     const named = typeof args.workspace === "string" ? readRoots.get(args.workspace) : undefined;
     if (named === undefined) {
       throw createPrologueError(
@@ -741,7 +754,7 @@ export function createSystemToolRunner(input: {
       approvalReceived = args[0].pending?.kind === "effect-approval" && result.state === "authorized";
       return result;
     } } : gate;
-    const receipt = await input.mutator.applyPatch(plan, await input.now(), observedGate);
+    const receipt = await mutatorOf().applyPatch(plan, await input.now(), observedGate);
     input.evidence?.noteChange(receipt);
     return `${name === "write" ? "wrote" : "edited"} ${receipt.path} (${name === "write" ? `${receipt.byteLength} bytes, ` : ""}checkpoint ${receipt.checkpointId})\n`
       + (approvalReceived ? "Authorization: approval was received through the host review while this tool waited.\n"
@@ -810,7 +823,7 @@ export function createSystemToolRunner(input: {
          * 门在工作区那边：它送进链的是**这条路径**，而不是「叫 write
          * 的工具」。工具那一层递下来的加严和「怎么等人」跟着 `gate` 走。
          */
-        const plan = await input.mutator.preparePatch({
+        const plan = await mutatorOf().preparePatch({
           path: text(args.path, "path"),
           nextText: typeof args.text === "string" ? args.text : text(args.text, "text"),
         });
@@ -820,11 +833,11 @@ export function createSystemToolRunner(input: {
         const path = text(args.path, "path");
         const find = text(args.find, "find");
         // The whole file is read to make the change, not to show it: a file over 64 KB can still be edited.
-        const current = (await reader.read({ path, forEdit: true })).text;
+        const current = (await ownReader().read({ path, forEdit: true })).text;
         if (!current.includes(find)) {
           throw createPrologueError("TOOL_ARGUMENTS_INVALID", "That exact text is not in the file.");
         }
-        const plan = await input.mutator.preparePatch({
+        const plan = await mutatorOf().preparePatch({
           path,
           nextText: current.replace(
             find,
@@ -852,7 +865,7 @@ export function createSystemToolRunner(input: {
           );
         }
         commandInvocations += 1;
-        const plan = input.mutator.prepareCommand({
+        const plan = mutatorOf().prepareCommand({
           executable,
           argv,
           operationKey: `run-command:${commandInvocations}`,
@@ -877,7 +890,7 @@ export function createSystemToolRunner(input: {
             if (callId !== undefined && input.onCommandReceipt !== undefined) {
               try {
                 await input.onCommandReceipt(callId, { kind: "workspace-command-receipt", version: 1,
-                  rootRef: input.rootRef, executable, argv, receipt });
+                  rootRef: input.rootRef!, executable, argv, receipt });
               } catch {
                 // The process already ran. A storage failure must not invite
                 // a new command; preserve the existing effect for reconciliation.
@@ -890,7 +903,7 @@ export function createSystemToolRunner(input: {
         };
         const stop = abort?.subscribe(async () => {
           try {
-            await input.mutator.cancelCommand(plan.commandId, "timed-out");
+            await mutatorOf().cancelCommand(plan.commandId, "timed-out");
           } catch {
             // 取消没送成，仍要等到这次执行有个真实结局。
           }
@@ -904,7 +917,7 @@ export function createSystemToolRunner(input: {
           }
         });
         try {
-          running = input.mutator.runCommand(plan, await input.now(), gate);
+          running = mutatorOf().runCommand(plan, await input.now(), gate);
           opened();
           const receipt = await running;
           await record(receipt);
@@ -938,7 +951,7 @@ export function createSystemToolRunner(input: {
           );
         }
         commandInvocations += 1;
-        const plan = input.mutator.prepareCommand({
+        const plan = mutatorOf().prepareCommand({
           executable,
           argv,
           operationKey: `start-command:${String(commandInvocations)}`,
@@ -946,12 +959,12 @@ export function createSystemToolRunner(input: {
         const interactive = args["interactive"] === true;
         const now = await input.now();
         if (interactive) {
-          const opened = await input.mutator.openInteractive(plan, now);
+          const opened = await mutatorOf().openInteractive(plan, now);
           started.set(opened.sessionId, "interactive");
           return `started interactive session ${opened.sessionId}; send input with command-input, read with command-output`;
         }
         input.background?.admit();
-        const running = await input.mutator.startBackground(plan, now, { outlive: input.background?.outlive === true, ...(gate === undefined ? {} : { gate }) });
+        const running = await mutatorOf().startBackground(plan, now, { outlive: input.background?.outlive === true, ...(gate === undefined ? {} : { gate }) });
         started.set(running.commandId, "background");
         await input.background?.started(running.commandId, `${executable} ${argv.join(" ")}`.trim());
         return `started ${running.commandId} in the background; read it with command-output, or wait for it with await-commands` +
@@ -963,8 +976,8 @@ export function createSystemToolRunner(input: {
         const cursor = typeof args["cursor"] === "number" ? args["cursor"] : undefined;
         const out =
           kind === "interactive"
-            ? await input.mutator.readInteractive(handle, cursor)
-            : await input.mutator.backgroundOutput(handle, cursor);
+            ? await mutatorOf().readInteractive(handle, cursor)
+            : await mutatorOf().backgroundOutput(handle, cursor);
         return [
           // 游标先给：模型下一次要用它，而它在长输出末尾就找不着了。
           `cursor ${String(out.cursor)}`,
@@ -989,7 +1002,7 @@ export function createSystemToolRunner(input: {
             `${handle} was not started with interactive: true, so nothing can be sent to it.`,
           );
         }
-        await input.mutator.writeInteractive(
+        await mutatorOf().writeInteractive(
           { sessionId: handle, text: text(args["text"], "text") },
           await input.now(),
         );
@@ -1013,9 +1026,9 @@ export function createSystemToolRunner(input: {
          * Runtime 上会越积越多。
          */
         if (kind === "interactive") {
-          await input.mutator.closeInteractive(handle);
+          await mutatorOf().closeInteractive(handle);
         } else {
-          await input.mutator.cancelCommand(handle, "cancelled");
+          await mutatorOf().cancelCommand(handle, "cancelled");
         }
         // 已经停了的再停一次**不是错误**。
         started.delete(handle);

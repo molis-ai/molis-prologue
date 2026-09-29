@@ -5,6 +5,7 @@ export type { AssembleAgentContext } from "../core/index.js";
 export type { SlotImplementations, SlotInput } from "../core/index.js";
 export {
   createRuntime,
+  APP_MODE_SYSTEM_TOOLS,
   type CreateRuntimeInput,
   type Runtime,
   type RuntimeState,
