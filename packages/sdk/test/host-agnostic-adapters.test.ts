@@ -49,7 +49,8 @@ describe("随册发的 adapter 不许要 Node", () => {
     const encoded = btoa(String.fromCharCode(...PNG));
     const body = JSON.stringify({ data: [{ b64_json: encoded }] });
     const out = withoutBuffer(() => OPENAI_IMAGES.readOutcome(body));
-    expect([...(out.images[0]?.bytes ?? [])]).toEqual([...PNG]);
+    const first = out.images[0];
+    expect([...(first !== undefined && "bytes" in first ? first.bytes : [])]).toEqual([...PNG]);
   });
 
   it("**改图拼得出 multipart**，没有 `Buffer` 也一样", () => {

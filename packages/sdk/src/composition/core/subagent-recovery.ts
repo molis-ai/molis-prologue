@@ -177,6 +177,28 @@ async function inspectRow(input: {
   return { handle: handleFrom(row, terminal), report };
 }
 
+/**
+ * A subtask whose interrupted run was just closed by recovery: read its outcome again.
+ *
+ * At startup such a child is `reconcile-required` because its run had no terminal event. Closing the run writes
+ * one, but the registry only reads rows at startup — so without this the parent session stays blocked ("an
+ * unsettled side effect") until the next restart, even though the person already reconciled it.
+ */
+export async function refreshClosedSubagentRun(input: {
+  readonly rows: readonly StoredSubagent[];
+  readonly restore: SubagentRegistry["restore"];
+  readonly openSession: (ref: ExactRef<"session">) => Promise<Session | undefined>;
+  readonly maxSummaryChars: number;
+  readonly sessionId: string;
+  readonly runId: string;
+}): Promise<void> {
+  for (const row of input.rows) {
+    if (row.sessionId !== input.sessionId || row.runId !== input.runId) continue;
+    const inspected = await inspectRow({ row, openSession: input.openSession, unfinishedRunIds: new Set(), maxSummaryChars: input.maxSummaryChars });
+    input.restore({ handle: inspected.handle, ...(inspected.report === undefined ? {} : { report: inspected.report }), live: false });
+  }
+}
+
 export async function recoverSubagents(input: {
   readonly rows: readonly StoredSubagent[];
   readonly restore: SubagentRegistry["restore"];

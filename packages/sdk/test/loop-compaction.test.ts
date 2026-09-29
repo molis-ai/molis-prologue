@@ -90,6 +90,8 @@ async function run(options: {
   readonly turns: readonly { frames: readonly string[] }[];
   readonly compactor?: ContextCompactor;
   readonly aboveTokens?: number;
+  readonly windowTokens?: number;
+  readonly fileText?: string;
   /** 先提交这么多轮继承历史，再开压缩这一跑。 */
   readonly seed?: number;
   /** 从第几次 execute 起报溢出（含种子轮）。`only` 时只炸这一次。 */
@@ -113,7 +115,7 @@ async function run(options: {
         turns: turns.map((one) => ({ frames: [...one.frames] })),
       }) as never,
       files: {
-        "a.ts": "export const a = 1;\n",
+        "a.ts": options.fileText ?? "export const a = 1;\n",
         ...(options.projectInstructions === undefined
           ? {}
           : { "AGENTS.md": options.projectInstructions }),
@@ -167,11 +169,12 @@ async function run(options: {
     },
     agent: { idempotencyKey: `cp-${Math.random()}`.replace(".", "-"), mode: "plan" },
     ...(seed > 0 ? { history: "session" as const } : {}),
-    ...(options.projectInstructions === undefined && options.aboveTokens === undefined
+    ...(options.projectInstructions === undefined && options.aboveTokens === undefined && options.windowTokens === undefined
       ? {}
       : {
           context: {
             ...(options.aboveTokens === undefined ? {} : { compactAboveTokens: options.aboveTokens }),
+            ...(options.windowTokens === undefined ? {} : { windowTokens: options.windowTokens }),
             ...(options.projectInstructions === undefined ? {} : { projectTrusted: true }),
           },
         }),
@@ -202,6 +205,86 @@ describe("超预算就先压一次", () => {
     expect(compacted[0]?.replaced).toBeGreaterThan(0);
   }, 20_000);
 
+  it.each(["compacted", "skipped"] as const)("protected context does not retrigger soft compaction after %s", async (outcome) => {
+    let asked = 0;
+    const probe: MemoryHostPrepareProbe = {};
+    const instruction = "Keep this user constraint unchanged. ".repeat(2000);
+    const seen = await run({
+      seed: SEED,
+      messages: [{ role: "user", text: instruction }],
+      turns: [READS, READS, READS, READS, READS, READS, says("done")],
+      aboveTokens: 4000,
+      probe,
+      compactor: async () => {
+        asked += 1;
+        return outcome === "compacted" ? { excerpts: [] } : "too long to shorten ".repeat(1000);
+      },
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(asked).toBe(1);
+    expect(seen.filter(one => one.type === "tool-result")).toHaveLength(6);
+    expect(probe.bodyText).toContain(instruction);
+    expect(seen.some(one => one.type === (outcome === "compacted" ? "compacted" : "compaction-skipped"))).toBe(true);
+  }, 20_000);
+
+  it("new tool observations reaching the soft threshold compact again", async () => {
+    let asked = 0;
+    const seen = await run({
+      seed: SEED,
+      messages: [{ role: "user", text: "Keep this user constraint. ".repeat(2000) }],
+      fileText: "new observation ".repeat(1500),
+      turns: [READS, READS, READS, READS, READS, READS, says("done")],
+      aboveTokens: 4000,
+      compactor: async () => { asked += 1; return { excerpts: [] }; },
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(asked).toBeGreaterThan(1);
+    expect(seen.filter(one => one.type === "tool-result")).toHaveLength(6);
+  }, 20_000);
+
+  it("a provider overflow bypasses the growth wait after a skipped attempt", async () => {
+    let asked = 0;
+    const seen = await run({
+      seed: SEED,
+      messages: [{ role: "user", text: "Keep this user constraint. ".repeat(2000) }],
+      turns: [READS, says("done")],
+      aboveTokens: 4000,
+      overflowFrom: SEED + 2,
+      overflowOnly: true,
+      compactor: async () => {
+        asked += 1;
+        return asked === 1 ? "too long to shorten ".repeat(1000) : { excerpts: [] };
+      },
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(asked).toBe(2);
+    expect(seen.filter(one => one.type === "tool-result")).toHaveLength(1);
+  }, 20_000);
+
+  it("hard window pressure bypasses growth wait and never dispatches oversized context", async () => {
+    let asked = 0;
+    const probe: MemoryHostPrepareProbe = {};
+    const seen = await run({
+      seed: SEED,
+      messages: [{ role: "user", text: "p".repeat(80000) }],
+      fileText: "n".repeat(40000),
+      turns: [READS, says("must not dispatch")],
+      aboveTokens: 20000,
+      // Initial user input plus tool schemas fits; one bounded read pushes it
+      // over the window while adding less than the 20k soft growth threshold.
+      windowTokens: 40000,
+      probe,
+      compactor: async () => {
+        asked += 1;
+        return asked === 1 ? "too long to shorten ".repeat(1000) : { excerpts: [] };
+      },
+    });
+    expect(asked).toBe(2);
+    expect(seen.at(-1)?.type).toBe("failed");
+    expect(seen.at(-1)).toMatchObject({ error: { code: "CONTEXT_BUDGET_EXCEEDED" } });
+    expect(probe.prepareCount).toBe(SEED + 1);
+  }, 20_000);
+
   it("**没装摘要器就压不了**，不是悄悄丢一半历史", async () => {
     const seen = await run({
       turns: [READS, READS, READS, says("done")],
@@ -212,9 +295,8 @@ describe("超预算就先压一次", () => {
     expect(seen.at(-1)?.type).toBe("completed");
   }, 20_000);
 
-  it("**系统那一条永远留着**", async () => {
-    // 它说的是这一轮的档位和工具名单。压掉它，模型就会在不知道自己
-    // 少了什么的情况下继续干活。
+  it("运行时日期说明在压缩后仍保留", async () => {
+    // 系统配方与可压缩的历史分开：运行时提供的日期不被摘要替代。
     const probe: MemoryHostPrepareProbe = {};
     await run({
       turns: [says("a"), says("b")],
@@ -224,7 +306,7 @@ describe("超预算就先压一次", () => {
       probe,
     });
     // 压过之后送上线的那一份里，系统提示还在。
-    expect(probe.bodyText).toContain("You inspect a local project");
+    expect(probe.bodyText).toContain("Today's date on this machine");
     // 而被收起来的那些原文不在了。
     expect(probe.bodyText).not.toContain("earlier turn 0");
     expect(probe.bodyText).toContain("the earlier part");
@@ -234,8 +316,7 @@ describe("超预算就先压一次", () => {
     /*
      * 本册第 23 行要求新前缀仍含档位说明和必需的引用，第 54 行说
      * 「头是系统消息：它说的是这一轮的档位和工具名单」。那个「头」
-     * 不是循环里那句通用提示——真正说明项目怎么干活的是打出来的
-     * 那一包，它排在通用提示之后。
+     * 来自实际打包的指令。循环不另加代码检查人格或固定工具流程。
      *
      * 所以这一条判的是**配方整体**压不掉，不是「第 0 条还在」。
      */

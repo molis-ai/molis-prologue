@@ -234,6 +234,8 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
      * ——被吞掉的是一次工具请求，而调用方看到的是「模型什么也没做就
      * 完成了」。停止原因当初就是这么漏的，这里是同一个坑的另一半。
      */
+    const reportedModel = (parsed as { model?: unknown } | null)?.model;
+    if (typeof reportedModel === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/.test(reportedModel)) emit({ type: "model-reported", model: reportedModel });
     const reason = finishReasonOf(parsed);
     if (reason !== undefined) {
       lastStop = reason;

@@ -3,7 +3,7 @@ import {
   stableStringify,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import type { ModelEvent, ModelParams, ModelProtocol } from "../../model/core/index.js";
+import { decodeJsonOutput, type ModelEvent, type ModelParams, type ModelProtocol } from "../../model/core/index.js";
 import type { FunctionRegistry } from "./contract.js";
 
 /** 一次函数执行的终态回执。**大正文只留引用**，不塞整篇进来。 */
@@ -119,18 +119,12 @@ function defaultPrompt(input: unknown): string {
  * 那正是这块要挡住的事。
  */
 function parseOutput(text: string): unknown {
-  const trimmed = text.trim();
-  // 模型常把 JSON 包在代码围栏里。剥掉围栏是格式问题，不是内容让步。
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(trimmed);
-  const body = fenced?.[1] ?? trimmed;
-  try {
-    return JSON.parse(body);
-  } catch {
-    throw createPrologueError(
-      "FUNCTION_OUTPUT_INVALID",
-      "The model's reply was not a JSON object; it was not turned into a typed result.",
-    );
-  }
+  const decoded = decodeJsonOutput(text, { allowCodeFence: true });
+  if (decoded.ok) return decoded.value;
+  throw createPrologueError(
+    "FUNCTION_OUTPUT_INVALID",
+    "The model's reply was not a JSON object; it was not turned into a typed result.",
+  );
 }
 
 export function createFunctionEngine(deps: {

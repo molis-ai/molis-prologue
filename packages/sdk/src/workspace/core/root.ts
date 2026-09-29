@@ -69,7 +69,8 @@ export interface WorkspaceReader {
      * 灾难性回溯的模式会被拒——见 `assertPatternIsSafe`。
      */
     readonly regex?: boolean;
-  }): Promise<{ readonly matches: readonly WorkspaceMatch[] }>;
+    /** `truncated`：没有搜全（走到文件数或条数上界）。没找到时据此说明，而不是说不存在。 */
+  }): Promise<{ readonly matches: readonly WorkspaceMatch[]; readonly truncated?: boolean }>;
   /**
    * 在授权根里**按名字**找路径。受忽略规则约束。
    *
@@ -105,6 +106,8 @@ export interface WorkspaceReader {
      * 过忽略规则，只是不再叠上工作目录那一段。
      */
     readonly fromRoot?: boolean;
+    /** 为编辑读整份：正文只用来生成差异、不进模型上下文，所以可超过 64KB（最多 2MB）。 */
+    readonly forEdit?: boolean;
   }): Promise<WorkspaceRead>;
 }
 
@@ -208,7 +211,7 @@ export interface Workspace {
    * `.env` 会大摇大摆地进列表、进检索、进模型上下文。硬敏感名单在
    * 规则那边是配不掉的一档，这里只是把它真的用上。
    */
-  reader(ref: ExactRef<"authorized-root">, ignore: IgnoreRules): WorkspaceReader;
+  reader(ref: ExactRef<"authorized-root">, ignore: IgnoreRules, options?: { readonly observe?: boolean }): WorkspaceReader;
   /**
    * 这一份根上「看过什么」的账。
    *
@@ -413,7 +416,7 @@ export function createWorkspace(input: {
       return { from, to };
     },
 
-    reader(ref, ignore): WorkspaceReader {
+    reader(ref, ignore, options): WorkspaceReader {
       const entry = load(ref);
       const observed = entry.observed;
       const at = (path?: string): string => {
@@ -440,7 +443,7 @@ export function createWorkspace(input: {
           }
           if (regex !== true) {
             const found = await input.host.searchFiles({ rootRef: ref, query, path: at(path) });
-            return { matches: found.matches.filter((one) => ignore.isVisible(rel(one.path))) };
+            return { matches: found.matches.filter((one) => ignore.isVisible(rel(one.path))), ...(found.truncated ? { truncated: true } : {}) };
           }
           /*
            * **正则这一档自己扫。**
@@ -453,8 +456,18 @@ export function createWorkspace(input: {
            */
           const pattern = new RegExp(query, "s");
           const candidates = await this.find({ glob: "**", ...(path === undefined ? {} : { path }) });
+          const files = [...candidates.paths];
+          // 路径指的是单个文件时，find 只会列目录、找不到候选：这份文件本身就是唯一候选。
+          if (path !== undefined && files.length === 0 && ignore.isVisible(rel(path))) {
+            try {
+              await input.host.readFile({ rootRef: ref, path: at(path) });
+              files.push(rel(path));
+            } catch {
+              // 不是可读的文件（目录、不存在、二进制）：照旧没有候选。
+            }
+          }
           const matches: WorkspaceMatch[] = [];
-          for (const where of candidates.paths.slice(0, MAX_SEARCH_FILES)) {
+          for (const where of files.slice(0, MAX_SEARCH_FILES)) {
             if (matches.length >= MAX_SEARCH_MATCHES) {
               break;
             }
@@ -482,7 +495,8 @@ export function createWorkspace(input: {
               }
             }
           }
-          return { matches };
+          const truncated = candidates.truncated || files.length > MAX_SEARCH_FILES || matches.length >= MAX_SEARCH_MATCHES;
+          return { matches, ...(truncated ? { truncated: true } : {}) };
         },
 
         async find({ glob, path }) {
@@ -525,7 +539,7 @@ export function createWorkspace(input: {
           };
         },
 
-        async read({ path, lines, fromRoot }) {
+        async read({ path, lines, fromRoot, forEdit }) {
           const why = ignore.hiddenBecause(rel(path));
           if (why !== undefined) {
             /*
@@ -538,9 +552,12 @@ export function createWorkspace(input: {
           }
           // `fromRoot` 只是不叠工作目录那一段。规范化、拒 `..`、拒绝对
           // 路径、过忽略规则，一样都没少。
+          // A line window or an edit never puts the whole text in front of the model, so it may read past the
+          // 64KB whole-read cap (up to 2MB); a plain whole read keeps the cap.
           const held = await input.host.readFile({
             rootRef: ref,
             path: fromRoot === true ? rel(path) : at(path),
+            ...(lines !== undefined || forEdit === true ? { maxBytes: MAX_LARGE_READ } : {}),
           });
           /*
            * 记下**看到的是哪一版**。
@@ -551,7 +568,9 @@ export function createWorkspace(input: {
            * **只记整份读**：取了一段行窗的那次，调用方看到的不是整个
            * 文件，拿它当「看过了」就是骗自己。
            */
-          if (lines === undefined) {
+          // A look from outside the root (a parent checking a child's workspace) is not this root's own read:
+          // it must not stand in for the read that an edit here requires.
+          if (lines === undefined && options?.observe !== false) {
             observed.note(fromRoot === true ? rel(path) : at(path), held.digest);
           }
           return lines === undefined ? { ...held, truncated: false } : sliceLines(held, lines);
@@ -634,6 +653,8 @@ export function sliceLines(
 
 /** 一次按名字找最多回多少条。**有界**，不是把整棵树倒出来。 */
 export const MAX_FIND = 200;
+/** 行窗与编辑读取的字节上限（整份读仍是 64KB）。 */
+export const MAX_LARGE_READ = 2 * 1024 * 1024;
 /** 正则检索最多读几份文件。**有界**——这一档是逐份读的。 */
 export const MAX_SEARCH_FILES = 200;
 /** 正则检索最多回几条。 */

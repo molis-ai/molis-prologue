@@ -180,8 +180,10 @@ export interface ResourceStore {
     /** 作废这一份的 Host 侧字节和密钥。撤销与回收都会调它。 */
     destroy: () => Promise<void>,
   ): ExactRef<"resource">;
-  /** 把已收下的 Host 资源标成已发布。整批原子由吸入侧保证。 */
+  /** 把已收下的 Host 资源标成已发布，遵守共享容量；重复标记不重复计数。整批原子由吸入侧保证。 */
   publishHostBytes(ref: ExactRef<"resource">): ResourceHandle;
+  /** 验证整批当前引用与共享容量后，一次性标成正式资源。 */
+  publishHostBatch(refs: readonly ExactRef<"resource">[]): readonly ResourceHandle[];
   /**
    * 分块读，**两种背书都走这一条**。
    *
@@ -404,6 +406,9 @@ export function createResourceStore(
   };
 
   const installPublished = (ref: ExactRef<"resource">, handle: ResourceHandle, bytes: Uint8Array): ResourceHandle => {
+    if (publishedBytes + bytes.byteLength > limits.maxTotalBytes) {
+      throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing this resource would pass the total capacity limit.");
+    }
     published.set(ref.id, { handle, bytes });
     const from = pendingParent.get(ref.id);
     if (from === undefined) {
@@ -527,8 +532,9 @@ export function createResourceStore(
                 "That resource was discarded or revoked before durable publication finished.",
               );
             }
+            try { installPublished(ref, handle, bytes); }
+            catch (error) { await publishedRecords.destroy(ref.id); throw error; }
             storedPublished.set(ref.id, handle);
-            installPublished(ref, handle, bytes);
             entry.published = true;
             staged.delete(ref.id);
             return handle;
@@ -577,18 +583,31 @@ export function createResourceStore(
     },
 
     publishHostBytes(ref: ExactRef<"resource">): ResourceHandle {
-      const held = hostBacked.get(ref.id);
-      if (held === undefined) {
-        throw createPrologueError("RESOURCE_NOT_PUBLISHED", "That resource was not taken in from a Host.");
+      return store.publishHostBatch([ref])[0]!;
+    },
+
+    publishHostBatch(refs): readonly ResourceHandle[] {
+      const entries = refs.map(ref => {
+        const held = hostBacked.get(ref.id);
+        if (held === undefined || blocked.has(ref.id)) {
+          throw createPrologueError("RESOURCE_NOT_PUBLISHED", "That resource was not taken in from a Host.");
+        }
+        return held;
+      });
+      const fresh = [...new Set(entries)].filter(held => !held.published);
+      const bytes = fresh.reduce((sum, held) => sum + held.handle.byteLength, 0);
+      if (publishedBytes + bytes > limits.maxTotalBytes) {
+        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing these resources would pass the total capacity limit.");
       }
-      held.published = true;
-      // 吸进来的是原件。它可以被指向。
-      lineage.recordOriginal(ref);
-      originals.push(ref.id);
-      life.track(ref);
+      for (const held of fresh) {
+        held.published = true;
+        lineage.recordOriginal(held.handle.ref);
+        originals.push(held.handle.ref.id);
+        life.track(held.handle.ref);
+      }
+      publishedBytes += bytes;
       flush();
-      publishedBytes += held.handle.byteLength;
-      return held.handle;
+      return entries.map(held => held.handle);
     },
 
     async readChunk(ref, offset, length): Promise<ResourceChunk> {

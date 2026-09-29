@@ -1,3 +1,8 @@
+import { fingerprintText } from "../../kernel/core/index.js";
+import { bindAgentEffects, freezeAgentGrants, type AgentRunGrants } from "./agent-permissions.js";
+import { createModelResponses } from "./model-response.js";
+import { createTypeSafeSurface, type TypeSafeSurface } from "./typesafe.js";
+import { TYPESAFE_SYSTEMONE } from "../../model/plugin/typesafe-systemone.js";
 import { sessionRecovery } from "./session-recovery.js";
 import type { SessionRecoveryReport } from "../../session/core/index.js";
 import type { RandomSource } from "../../kernel/core/index.js";
@@ -39,6 +44,7 @@ import {
   type NotifySink,
   type TerminalOutcome,
   type DeliveryBox,
+  type StoredEnvelope,
 } from "../../delivery/core/index.js";
 import {
   createExtractionInbox,
@@ -54,6 +60,7 @@ import {
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
+  type BoardAssignee,
   type BoardLimits,
   type GoalRegistry,
   type TaskBoardStore,
@@ -112,6 +119,12 @@ import {
 } from "../../skill/core/index.js";
 import {
   createSubagentRegistry,
+  createBackgroundRegistry,
+  createWaitRegistry,
+  type BackgroundRegistry,
+  type StoredBackgroundTask,
+  type StoredWait,
+  type WaitRegistry,
   type HarnessRegistry,
   type Heartbeat,
   type HeartbeatReceipt,
@@ -295,7 +308,6 @@ import {
   type BoundAttachments,
   createResourceStore,
   createStoredPublishedResources,
-  DEFAULT_RESOURCE_LIMITS,
   type LineageEdge,
   type IntakeBatch,
   type ResourceStore,
@@ -335,6 +347,7 @@ import {
 import {
   createChildStartBarrier,
   recoverSubagents,
+  refreshClosedSubagentRun,
 } from "./subagent-recovery.js";
 import {
   freezeSubagentWorkspaces,
@@ -389,6 +402,12 @@ import {
   type PolicySnapshot,
   type PolicySnapshotStore,
 } from "../../effect-policy/core/index.js";
+
+/**
+ * The system tools an App-tools run (`workspace: "app"`) may name: none of them reads or writes a workspace.
+ * Asking the person, the run's todo list, looking up deferred tool schemas and the context room left.
+ */
+export const APP_MODE_SYSTEM_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining"] as const;
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 
@@ -532,6 +551,13 @@ export interface Runtime {
   readonly boards: TaskBoardStore;
   /** 同一 App 内 Session 之间寄信。**送达 ≠ 接受 ≠ 完成。** */
   readonly delivery: DeliveryBox;
+  /** Background commands of every session: running, ended, cut off by a restart. */
+  readonly background: BackgroundRegistry;
+  /**
+   * Sessions parked until something happens. The App listens for firings and starts the next run with them; it
+   * resumes or cancels a wait when the session goes on.
+   */
+  readonly waits: WaitRegistry;
   /**
    * 收下一封已送达的注入信，把条目写进**目标 Session 的下一轮上下文**。
    *
@@ -732,6 +758,7 @@ export interface Runtime {
    * 回执里**只有资源引用，没有字节**。
    */
   readonly images: ImageSurface;
+  readonly typesafe: TypeSafeSurface;
   /**
    * 网页搜索。**App 不起 Agent 也要搜得了**——和出图同一个理由。
    *
@@ -890,9 +917,25 @@ export interface Runtime {
    * `runTool` 是**插件缝**：不给就用这台 Runtime 的默认系统工具执行器，
    * App 可以整个换成自己的。换不掉的是它下游那条副作用链。
    */
-  startAgentRun(input: {
-    readonly session: Session;
+  startAgentRun(input: ({
+    readonly workspace?: "required";
     readonly rootRef: ExactRef<"authorized-root">;
+  } | {
+    /** Pure inference on this Session: no workspace capability or tools. */
+    readonly workspace: "none";
+    readonly rootRef?: never;
+  } | {
+    /**
+     * No authorized root, but the App's own tools: the Session pack's tools and the system tools that touch no
+     * workspace (`APP_MODE_SYSTEM_TOOLS`). File and command tools are never available. The App's business
+     * authority is separate from a code directory; this is where it runs.
+     */
+    readonly workspace: "app";
+    readonly rootRef?: never;
+  }) & {
+    readonly session: Session;
+    /** Trusted App grants, frozen for this exact Session/Run/root; never global or inherited. */
+    readonly grants?: AgentRunGrants;
     readonly start: StartRunInput;
     readonly agent: AgentStartInput;
     readonly runTool?: ToolRunner;
@@ -931,7 +974,8 @@ export interface Runtime {
      */
     readonly todo: TodoList;
     /**
-     * 这一次 Run 真正生效的权限快照。
+     * 这一次 Run 的规则与沙箱基线快照。显式 grants 仅在私有的 Run
+     * 作用域生效，其实际决策记录在同一 Effect 账中，不转成全局规则。
      *
      * **整个 Run 用同一份**，事后能核「当时批的是这一份」。Run 期间
      * 改规则不影响这一次。
@@ -1563,8 +1607,10 @@ export async function createRuntime(
     },
   };
   const policyStore = createStoredPolicy(store);
+  const effectScopes = new WeakMap<object, import("../../effect-policy/core/index.js").EffectScopeAuthority>();
   const effects = createEffectChain({
     store: policyStore,
+    scopeAuthority: effectScopes,
     // 派出权威在 Host 那边。**JS 侧的计数器不算已派出。**
     authority: input.host,
     newId: () => {
@@ -1591,7 +1637,7 @@ export async function createRuntime(
     defaultPosture: posture.sandbox,
     defaultIgnored: runtimeConfig.context.ignored,
   });
-  const tools = createToolCatalog();
+  const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs });
   const systemTools = resolveSystemTools({ assembled });
   const protocols = assembleProtocols(
     slotImpl<Parameters<typeof assembleProtocols>[0]>(assembly, input.slots, "model-protocol"),
@@ -1747,13 +1793,18 @@ export async function createRuntime(
    * 要冻住的配方和当前 Session，公开入口拿不到。
    */
   const sharedSystemToolDeps = (at: {
-    readonly rootRef: ExactRef<"authorized-root">;
+    /** Absent for an App-tools run: its file and command tools then fail as unavailable. */
+    readonly rootRef?: ExactRef<"authorized-root"> | undefined;
     readonly ignore: IgnoreRules;
     /**
      * 报进展时**这一跑是谁**。不给就是没有人——那时它报不了任何写着
      * 名字的节点，只报得了还没定负责人的那些。
      */
     readonly by?: () => ExactRef<"character"> | undefined;
+    /** The run's own session: tasks assigned to it are this run's to report on. Not given outside a run. */
+    readonly session?: () => ExactRef<"session"> | undefined;
+    /** How other sessions read on the board from this run. */
+    readonly name?: (assignee: BoardAssignee) => string | undefined;
     /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
     readonly boardLimits?: BoardLimits;
     /** Omitted keeps the Runtime scope; explicit lists freeze the Agent selection. */
@@ -1832,9 +1883,11 @@ export async function createRuntime(
       characters,
       limits: at.boardLimits ?? runtimeConfig.orchestration.board,
       by: at.by ?? (() => undefined),
+      ...(at.session === undefined ? {} : { session: at.session }),
+      ...(at.name === undefined ? {} : { name: at.name }),
       now: async () => (await runtime.readClock()).wallTimeMs,
     }),
-    mutator: runtime.createMutator({
+    mutator: at.rootRef === undefined ? undefined : runtime.createMutator({
       rootRef: at.rootRef,
       mode: "build" as const,
     }),
@@ -1951,8 +2004,10 @@ export async function createRuntime(
      * 回执里。
      */
     readImage: async (path: string) => {
+      const rootRef = at.rootRef;
+      if (rootRef === undefined) throw createPrologueError("TOOL_UNAVAILABLE", "This run has no authorized workspace to read an image from.");
       const head = await input.host.readBytes({
-        rootRef: at.rootRef,
+        rootRef,
         path,
         offset: 0,
         length: 1,
@@ -1975,7 +2030,7 @@ export async function createRuntime(
       const ref = resources.adoptHostBytes(
         {
           // 字节在 Host 里，这里只记它在哪、多大、是什么。
-          stageId: `image:${at.rootRef.id}:${path}`,
+          stageId: `image:${rootRef.id}:${path}`,
           byteLength: head.totalBytes,
           digest: head.digest,
           label: path,
@@ -1983,7 +2038,7 @@ export async function createRuntime(
         },
         async (offset: number, length: number) => {
           const part = await input.host.readBytes({
-            rootRef: at.rootRef,
+            rootRef,
             path,
             offset,
             length,
@@ -2020,9 +2075,26 @@ export async function createRuntime(
      * 没有「现在谁在跑」，所以这个参数不给。
      */
     origin?: () => EffectOrigin | undefined,
+    scopedEffects: EffectChain = effects,
   ): ToolInvoker =>
     createToolInvoker({
       ...(origin === undefined ? {} : { origin }),
+      // A subagent's character is named as id@version; one that does not exist fails before the dispatch is reviewed.
+      precheck: (name, args) => {
+        if (name !== "dispatch-subagent" || typeof args.character !== "string") return;
+        const ref = parseCharacterRef(args.character);
+        if (ref === undefined) return;
+        try {
+          characters.resolve(ref);
+        } catch {
+          const id = args.character.slice(0, args.character.lastIndexOf("@"));
+          const known = characters.list().map((one) => one.ref.id).filter((each) => each.startsWith(`${id}@`));
+          throw createPrologueError(
+            "CHARACTER_NOT_FOUND",
+            `There is no character "${args.character}"${known.length ? `; use one of: ${known.join(", ")}` : ""}. Nothing was dispatched.`,
+          );
+        }
+      },
       /*
        * **在这里冻一份。**
        *
@@ -2030,7 +2102,7 @@ export async function createRuntime(
        * 那一刻的定义；登记表后来怎么改，都改不动正在跑的这一次。
        */
       catalog: tools.freeze(),
-      effects,
+      effects: scopedEffects,
       resources,
       observation,
       allowed: systemTools,
@@ -2106,7 +2178,7 @@ export async function createRuntime(
    * 钩子仍然只能加严：说 `deny` 就是挡住。
    */
   const fireObserved = async (
-    event: "prompt-submit" | "compaction-before" | "compaction-after" | "subagent-start" | "subagent-end",
+    event: "prompt-submit" | "compaction-before" | "compaction-after" | "subagent-start" | "subagent-end" | "session-stop",
     payload: unknown,
     /**
      * 这一次是谁的。**每个触发点都要给**——给不出来的那几项留空，
@@ -2353,8 +2425,12 @@ export async function createRuntime(
    * 派出走的是同一条 `effects` 链，所以「关掉 Runtime 之后动作为零」
    * 不用在这一册再写一遍——封口之后链本身就不派了。
    */
+  const modelResponses = createModelResponses(input.host);
+  const typesafe = createTypeSafeSurface({ responses: modelResponses, adapter: TYPESAFE_SYSTEMONE, usage,
+    assertReady: () => assertReady(state), maxResponseBytes: runtimeConfig.model.maxStructuredResponseBytes });
   const images = createImageSurface({
-    host: input.host,
+    responses: modelResponses,
+    limits: runtimeConfig.model.images,
     resources,
     usage,
     selectAdapter: imageAdapters,
@@ -2431,10 +2507,81 @@ export async function createRuntime(
 
   const delivery = createDeliveryBox({
     newId: domainId,
+    // Envelopes outlive the process, like the task boards: a request and the wait on it survive a restart.
+    store: createRegistryStore<StoredEnvelope>({ store, kind: "envelopes" }),
     // 这台 Runtime 上建过或打开过的 Session 才收得到信。
     // **一个从没见过的引用不该收信**——那要么是打错了，要么是别的应用的。
     canReceive: (session) => knownSessions.has(session.id),
     limits: runtimeConfig.delivery,
+  });
+  const clockMs = async (): Promise<number> => (await input.host.readClock()).wallTimeMs;
+  /**
+   * Background commands, as the sessions that started them know them. Kept across a restart, so a session waiting
+   * on one learns it was cut off rather than waiting for ever.
+   */
+  const background = createBackgroundRegistry({
+    host: {
+      wait: (id) => input.host.waitBackgroundCommand(id),
+      read: (id, cursor) => input.host.readBackgroundOutput({ commandId: id, ...(cursor === undefined ? {} : { cursor }) }),
+      cancel: (id) => input.host.cancelCommand(id),
+    },
+    now: clockMs,
+    limits: runtimeConfig.background,
+    store: createRegistryStore<StoredBackgroundTask>({ store, kind: "background-tasks" }),
+  });
+  /** Sessions parked until a command, an answer or another session's work comes through. */
+  const waits = createWaitRegistry({
+    newId: domainId,
+    now: clockMs,
+    limits: runtimeConfig.waits,
+    store: createRegistryStore<StoredWait>({ store, kind: "waits" }),
+    sources: {
+      command: (id) => background.get(id),
+      commandOutput: (id, cursor, match) => background.peek(id, cursor, match),
+      envelope: (id) => {
+        try {
+          const one = delivery.get(mintRef("envelope", id));
+          return { state: one.state, from: one.from.id, to: one.to.id };
+        } catch {
+          return undefined;
+        }
+      },
+      replyTo: (id) => {
+        let asked;
+        try { asked = delivery.get(mintRef("envelope", id)); } catch { return undefined; }
+        const reply = delivery.list({ to: asked.from }).find((one) => one.inReplyTo?.id === id);
+        return reply === undefined ? undefined : { id: reply.ref.id, body: reply.body };
+      },
+      node: (board, node) => {
+        try {
+          const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
+          return found === undefined ? undefined : { state: found.state, title: found.title,
+            ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
+        } catch {
+          return undefined;
+        }
+      },
+    },
+  });
+  // Whatever a wait may be waiting on changed: look again.
+  const recheckWaits = (): void => { void clockMs().then((at) => waits.check(at)).catch(() => undefined); };
+  background.subscribe((event) => { if (event.type === "ended") recheckWaits(); });
+  delivery.subscribe(() => { recheckWaits(); });
+  boards.subscribe(() => { recheckWaits(); });
+  /** The sessions whose background commands a session may see and wait on: its own, and those that dispatched it. */
+  const lineageOf = (sessionId: string): Set<string> => {
+    const seen = new Set([sessionId]);
+    for (let id: string | undefined = sessionId; id !== undefined; ) {
+      id = subagentRegistry.list().find((one) => one.session.id === id)?.parentSession.id;
+      if (id === undefined || seen.has(id)) break;
+      seen.add(id);
+    }
+    return seen;
+  };
+  /** Commands already told of (a wait fired on them, or a reminder named them). */
+  const toldTasks = new Set<string>();
+  waits.subscribe((event) => {
+    if (event.type === "fired" && event.wait.fired?.condition.kind === "command") toldTasks.add(event.wait.fired.condition.task);
   });
   const characters = createCharacterRegistry({
     // **内置目录 App 可以整份关掉**——不强制产品人格。
@@ -2625,6 +2772,10 @@ export async function createRuntime(
       resources.assertUsableAs(binding.ref, binding.as),
     track: (run: Run, origin: { readonly session: string; readonly startedAtMs: number }) => {
       live.add(run);
+      let detach: (() => void) | undefined;
+      let terminal = false;
+      detach = run.subscribe(event => { if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); detach?.(); } });
+      if (terminal) detach();
       if (isTerminalRunState(run.state)) {
         return;
       }
@@ -2652,6 +2803,12 @@ export async function createRuntime(
   await goals.hydrate();
   await artifacts.hydrate();
   await boards.hydrate();
+  await delivery.hydrate();
+  // Commands recorded running by the process that is gone are cut off; waits on them, or on what changed while
+  // nobody was running, fire now.
+  await background.hydrate(await clockMs());
+  await waits.hydrate();
+  await waits.check(await clockMs());
   /*
    * **队列也读回来。** 不读的话，「重启恢复队列」就只是一句注释——
    * 排在盘上的那几条会安静地永远不跑，而 App 那边显示它们还排着。
@@ -2711,6 +2868,83 @@ export async function createRuntime(
     return out;
   };
 
+  const makeMutator = ({
+      rootRef,
+      mode,
+      requireObserved,
+      sessionId,
+      runId,
+      sandbox: sandboxCeiling,
+    }: Parameters<Runtime["createMutator"]>[0], scopedEffects: EffectChain = effects): WorkspaceMutator => {
+      assertReady(state);
+      assertAssembled(assembled, "workspace", "Changing files in a project");
+      const root = workspace.get(rootRef);
+      if (root === undefined) {
+        throw createPrologueError(
+          "ROOT_NOT_FOUND",
+          "That authorized root is not available.",
+        );
+      }
+      const sandbox =
+        sandboxCeiling === undefined
+          ? root.posture
+          : narrowerSandbox(sandboxCeiling, root.posture);
+      // 档位来自模式 ∩ Runtime 姿态 ∩ 装配——三者求交，只会更窄。
+      const limits = resolveModeLimits({
+        mode: mode ?? "plan",
+        posture: { ...posture, sandbox },
+        assembled,
+      });
+      return createWorkspaceMutator({
+        host: input.host,
+        root,
+        effects: scopedEffects,
+        limits,
+        canWrite: (path) => workspace.canWrite(rootRef, path),
+        newId: () => {
+          nextId += 1;
+          return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+        },
+        reviewMaxBytes: runtimeConfig.resource.publish.maxBytes,
+        publishReview: async (review: PatchReview | CommandReview | RewindReview) => {
+          const bytes = new TextEncoder().encode(JSON.stringify(review));
+          const stage = resources.stage({
+            mediaKind: "json",
+            byteLength: bytes.byteLength,
+            label:
+              review.kind === "workspace-patch"
+                ? `workspace-patch:${review.path}`
+                : review.kind === "workspace-command"
+                  ? `workspace-command:${review.executable}`
+                  : `workspace-rewind:${review.checkpointId}`,
+          });
+          try {
+            const chunk = Math.max(1, runtimeConfig.resource.publish.maxChunkBytes);
+            for (let offset = 0; offset < bytes.byteLength; offset += chunk) {
+              stage.write(bytes.subarray(offset, Math.min(offset + chunk, bytes.byteLength)));
+            }
+            return (await stage.publishDurable()).ref;
+          } catch (error) {
+            stage.discard();
+            throw error;
+          }
+        },
+        /*
+         * **只在模型那条路上要「先读后写」。**
+         *
+         * 这条规矩挡的是「凭记忆改文件」——而记忆是模型才有的问题：
+         * 它可能记的是上一次会话、另一个分支、或者干脆是它编的。App
+         * 自己调这个入口时手上就有内容（不然它拼不出 `nextText`），
+         * 逼它再读一遍是白加一道，挡不住任何东西。
+         */
+        ...(requireObserved === true
+          ? { observed: workspace.observedOn(rootRef) }
+          : {}),
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(runId === undefined ? {} : { runId }),
+      });
+  };
+
   const runtime: Runtime = {
     get identity() {
       return identity;
@@ -2761,7 +2995,7 @@ export async function createRuntime(
           return `stage-${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
         },
         limits: runtimeConfig.resource.intake,
-        resourceLimits: DEFAULT_RESOURCE_LIMITS,
+        resourceLimits: runtimeConfig.resource.publish,
       });
     },
 
@@ -2788,6 +3022,14 @@ export async function createRuntime(
 
     get delivery() {
       return delivery;
+    },
+
+    get background() {
+      return background;
+    },
+
+    get waits() {
+      return waits;
     },
 
     get characters() {
@@ -3376,6 +3618,7 @@ export async function createRuntime(
       assertReady(state);
       return surfaces;
     },
+    get typesafe() { assertReady(state); return typesafe; },
     get images() {
       assertReady(state);
       return images;
@@ -3488,82 +3731,7 @@ export async function createRuntime(
         callMcpTool,
       });
     },
-    createMutator({
-      rootRef,
-      mode,
-      requireObserved,
-      sessionId,
-      runId,
-      sandbox: sandboxCeiling,
-    }): WorkspaceMutator {
-      assertReady(state);
-      assertAssembled(assembled, "workspace", "Changing files in a project");
-      const root = workspace.get(rootRef);
-      if (root === undefined) {
-        throw createPrologueError(
-          "ROOT_NOT_FOUND",
-          "That authorized root is not available.",
-        );
-      }
-      const sandbox =
-        sandboxCeiling === undefined
-          ? root.posture
-          : narrowerSandbox(sandboxCeiling, root.posture);
-      // 档位来自模式 ∩ Runtime 姿态 ∩ 装配——三者求交，只会更窄。
-      const limits = resolveModeLimits({
-        mode: mode ?? "plan",
-        posture: { ...posture, sandbox },
-        assembled,
-      });
-      return createWorkspaceMutator({
-        host: input.host,
-        root,
-        effects,
-        limits,
-        canWrite: (path) => workspace.canWrite(rootRef, path),
-        newId: () => {
-          nextId += 1;
-          return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
-        },
-        reviewMaxBytes: runtimeConfig.resource.publish.maxBytes,
-        publishReview: async (review: PatchReview | CommandReview | RewindReview) => {
-          const bytes = new TextEncoder().encode(JSON.stringify(review));
-          const stage = resources.stage({
-            mediaKind: "json",
-            byteLength: bytes.byteLength,
-            label:
-              review.kind === "workspace-patch"
-                ? `workspace-patch:${review.path}`
-                : review.kind === "workspace-command"
-                  ? `workspace-command:${review.executable}`
-                  : `workspace-rewind:${review.checkpointId}`,
-          });
-          try {
-            const chunk = Math.max(1, runtimeConfig.resource.publish.maxChunkBytes);
-            for (let offset = 0; offset < bytes.byteLength; offset += chunk) {
-              stage.write(bytes.subarray(offset, Math.min(offset + chunk, bytes.byteLength)));
-            }
-            return (await stage.publishDurable()).ref;
-          } catch (error) {
-            stage.discard();
-            throw error;
-          }
-        },
-        /*
-         * **只在模型那条路上要「先读后写」。**
-         *
-         * 这条规矩挡的是「凭记忆改文件」——而记忆是模型才有的问题：
-         * 它可能记的是上一次会话、另一个分支、或者干脆是它编的。App
-         * 自己调这个入口时手上就有内容（不然它拼不出 `nextText`），
-         * 逼它再读一遍是白加一道，挡不住任何东西。
-         */
-        ...(requireObserved === true
-          ? { observed: workspace.observedOn(rootRef) }
-          : {}),
-        ...(sessionId === undefined ? {} : { sessionId }),
-        ...(runId === undefined ? {} : { runId }),
-      });
-    },
+    createMutator(request): WorkspaceMutator { return makeMutator(request); },
     async connectMcp({ ref, transport, signal }): Promise<McpSnapshot> {
       assertReady(state);
       if (mcpShutdown.signal.aborted) {
@@ -3846,9 +4014,28 @@ export async function createRuntime(
      * 只剩「谁把什么接给了它」。
      */
     sessions: sessionSurface({
-      recovery: sessionRecovery({ store, effects, assertReady: () => assertReady(state),
-        liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
-        pending: () => runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions }),
+      recovery: (() => {
+        const recovery = sessionRecovery({ store, effects, assertReady: () => assertReady(state),
+          liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
+          pending: () => runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions });
+        return {
+          ...recovery,
+          // A closed run may be a subtask's: its parent learns the outcome now, not at the next restart.
+          async close(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number) {
+            const report = await recovery.close(session, run, expectedVersion);
+            await refreshClosedSubagentRun({
+              rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
+              restore: (entry) => subagentRegistry.restore(entry),
+              openSession: (ref) => openSession(sessionDeps(), ref),
+              maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars,
+              sessionId: session.id,
+              runId: run.id,
+            });
+            subagentRegistry.refreshCurrentProjection();
+            return report;
+          },
+        };
+      })(),
 
       assertReady: () => assertReady(state),
       report,
@@ -3893,6 +4080,8 @@ export async function createRuntime(
     async startAgentRun({
       session,
       rootRef,
+      workspace: workspaceMode,
+      grants: requestedGrants,
       start,
       agent,
       runTool,
@@ -3903,6 +4092,36 @@ export async function createRuntime(
     }) {
       assertReady(state);
       assertAssembled(assembled, "agent", "Running an Agent");
+      const noWorkspace = workspaceMode === "none";
+      // No root, but the App's own tools. Everything that needs a root stays out, exactly as for "none".
+      const appMode = workspaceMode === "app";
+      const rootless = noWorkspace || appMode;
+      const grants = freezeAgentGrants(requestedGrants);
+      if (rootRef !== undefined) rootRef = Object.freeze({ ...rootRef });
+      if (workspaceMode !== undefined && workspaceMode !== "required" && !rootless) {
+        throw createPrologueError("AGENT_START_INVALID", "Unknown Agent workspace mode.");
+      }
+      if (appMode) {
+        if (grants !== undefined || rootRef !== undefined || start.rootRef !== undefined || runTool !== undefined ||
+            subagentOptions !== undefined || agent.toolNames === undefined ||
+            agent.workingDirectory !== undefined || (agent.skillNames?.length ?? 0) > 0 ||
+            (agent.mcpConnections?.length ?? 0) > 0 || (agent.mount?.sources?.length ?? 0) > 0 ||
+            (agent.mount?.artifacts?.length ?? 0) > 0 ||
+            Object.keys(input_context ?? {}).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails"].includes(key))) {
+          throw createPrologueError("AGENT_START_INVALID", "An App-tools Agent names its tools explicitly and cannot carry a root, runner, subagents, skills, MCP, mounts, or workspace context.");
+        }
+      } else if (noWorkspace) {
+        if (grants !== undefined || rootRef !== undefined || start.rootRef !== undefined || runTool !== undefined ||
+            subagentOptions !== undefined || agent.toolNames === undefined || agent.toolNames.length !== 0 ||
+            agent.workingDirectory !== undefined || (agent.skillNames?.length ?? 0) > 0 ||
+            (agent.mcpConnections?.length ?? 0) > 0 || (agent.mount?.sources?.length ?? 0) > 0 ||
+            (agent.mount?.artifacts?.length ?? 0) > 0 ||
+            Object.keys(input_context ?? {}).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails"].includes(key))) {
+          throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent requires explicit toolNames: [] and cannot carry a root, tools, subagents, or workspace context.");
+        }
+      } else if (rootRef === undefined || workspace.get(rootRef) === undefined) {
+        throw createPrologueError("ROOT_NOT_FOUND", "An Agent needs an available authorized workspace root.");
+      }
       if (recoveringSessions.has(session.ref.id)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "This session is being recovered; start a new run only after recovery finishes.");
       if (history !== undefined && history !== "session") {
         throw createPrologueError(
@@ -3937,7 +4156,7 @@ export async function createRuntime(
       assertSlotReady(assembly, "agent-loop", "Running an Agent");
       assertSlotReady(assembly, "context-pack", "Running an Agent");
       assertSlotReady(assembly, "model-protocol", "Running an Agent");
-      assertSlotReady(assembly, "tool-executor", "Running an Agent");
+      if (!noWorkspace) assertSlotReady(assembly, "tool-executor", "Running an Agent");
       /*
        * 显式摘要器可以填补未装配的默认槽，不能绕过明确关掉的槽。
        */
@@ -3969,6 +4188,18 @@ export async function createRuntime(
        * 改那张表碰不到已经开跑的这一个。
        */
       const installed = freezeSessionPackBinding(sessionPacks.get(session.ref.id));
+      if (noWorkspace && (installed?.pack.tools.length ?? 0) > 0) {
+        throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent cannot use a Session pack that contributes tools.");
+      }
+      if (appMode) {
+        // Only this Session's own pack tools and the root-free system tools. A name outside both is refused here,
+        // before anything is frozen, rather than surfacing later as a tool that cannot run.
+        const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+        const outside = (agent.toolNames ?? []).filter((name) => !own.has(name) && !(APP_MODE_SYSTEM_TOOLS as readonly string[]).includes(name));
+        if (outside.length > 0) {
+          throw createPrologueError("AGENT_START_INVALID", `An App-tools Agent cannot use ${outside.sort().join(", ")}: only this Session's pack tools and ${APP_MODE_SYSTEM_TOOLS.join(", ")}.`);
+        }
+      }
       /*
        * 包的配置作为**一层**进来，在 App 显式之下、模块默认之上。
        *
@@ -4000,6 +4231,7 @@ export async function createRuntime(
       const compactAboveTokens =
         input_context?.compactAboveTokens ?? config.context.compactAboveTokens;
       const windowTokens = input_context?.windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
+      const continueWhenCompactionFails = input_context?.continueWhenCompactionFails === true;
       /**
        * 这个名字这一轮看不看得见。**Session 级隔离落在这里。**
        *
@@ -4045,18 +4277,31 @@ export async function createRuntime(
        * 必须在第一次 catalog 之前同步取完——中间若夹了 await，目录
        * 和定义就可能来自两份不同的表。
        */
+      if (noWorkspace && ((profile?.input.tools?.length ?? 0) > 0 ||
+          (profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0)) {
+        throw createPrologueError("AGENT_START_INVALID", "A workspace-free Character cannot bind tools, skills, or MCP.");
+      }
+      if (appMode) {
+        const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+        if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||
+            (profile?.input.tools ?? []).some((name) => !own.has(name) && !(APP_MODE_SYSTEM_TOOLS as readonly string[]).includes(name))) {
+          throw createPrologueError("AGENT_START_INVALID", "An App-tools Character may bind only this Session's pack tools and the root-free system tools, and no skills or MCP.");
+        }
+      }
       const skillSnapshot = skills.snapshot();
       const frozenWorkspaces =
-        subagentOptions === undefined
+        subagentOptions === undefined || rootRef === undefined
           ? undefined
           : freezeSubagentWorkspaces({
               workspaces: subagentOptions.workspaces ?? [],
               requireWorkspace: subagentOptions.requireWorkspace === true,
+              parentReads: subagentOptions.parentReads === true,
               parentRootRef: rootRef,
               lookup: (ref) => workspace.get(ref),
             });
-      const resolved = freezeStart({
-        start: agent,
+      const startSnapshot = freezeStart({
+        start: rootless ? { ...agent, skillNames: [], mcpConnections: [] } : agent,
+        ...(noWorkspace ? { workspace: "none" as const } : appMode ? { workspace: "app" as const } : {}),
         posture,
         assembled,
         defaultMaxTurns: config.agent.maxTurns,
@@ -4101,6 +4346,13 @@ export async function createRuntime(
           : { subagentWorkspaces: subagentWorkspaceFact(frozenWorkspaces) }),
       });
 
+      if (grants !== undefined && grants.toolNames.some((name) => !isToolAllowed(startSnapshot, name) ||
+          ![...available, ...tools.list().filter((entry) => visibleHere(entry.name)).map((entry) => entry.name)].includes(name))) {
+        throw createPrologueError("AGENT_START_INVALID", "Run grants may name only tools available to this Run.");
+      }
+      const resolved = grants === undefined ? startSnapshot : Object.freeze({ ...startSnapshot,
+        fingerprint: fingerprintText(JSON.stringify([startSnapshot.fingerprint, session.ref, rootRef, grants])),
+      });
       // freezeStart 已在第一次 await 前复制并冻结引用；历史读取失败仍不消耗幂等键。
       const historyMessages =
         history === "session" ? historyFromTurns((await session.conversation()).turns) : undefined;
@@ -4157,14 +4409,18 @@ export async function createRuntime(
        * 被记成父深度 + 1。并发名额仍是 Runtime 那一份。
        */
       const lineageDepth = subagentLineage.get(session.ref.id) ?? 0;
-      const mutator = runtime.createMutator({
+      const scoped = grants === undefined || rootRef === undefined ? undefined : bindAgentEffects({
+        effects, grants, session: session.ref, root: Object.freeze({ ...rootRef }), runId: () => currentRunId, scopes: effectScopes,
+      });
+      const runEffects = scoped?.effects ?? effects;
+      const mutator = rootRef === undefined ? undefined : makeMutator({
         rootRef,
         mode: frozen.limits.mode,
         requireObserved: true,
         sessionId: session.ref.id,
         runId: () => currentRunId,
-        ...(lineageDepth > 0 ? { sandbox: frozen.sandbox } : {}),
-      });
+        ...(lineageDepth > 0 || grants !== undefined ? { sandbox: frozen.sandbox } : {}),
+      }, runEffects);
 
       /**
        * 二点五、Character。
@@ -4191,6 +4447,8 @@ export async function createRuntime(
           .filter((one) => isToolAllowed(frozen, one.name))
           .map((one) => one.name),
       ];
+      // Granted past the character, never past this run's ceiling.
+      const grantedTools = (agent.grantedTools ?? []).filter((name) => ceilingTools.includes(name));
       /**
        * 这一次由哪个角色干活。
        *
@@ -4257,7 +4515,7 @@ export async function createRuntime(
           systemTools,
           catalogTools: visibleCatalog(),
           frozen,
-          character,
+          character: grantedTools.length < 1 ? character : { tools: [...character.tools, ...grantedTools] },
         });
         return {
           all,
@@ -4360,7 +4618,7 @@ export async function createRuntime(
        * 还要再过一次本轮名单：开跑时点了 `skillNames`，目录里也只能
        * 有那几条，否则模型看得见却调不动。
        */
-      const visibleSkills = config.skill.autoSelect
+      const visibleSkills = !rootless && config.skill.autoSelect
         ? skillSnapshot
             .catalog({ capabilities: available, forAutoSelection: true })
             .entries.filter(
@@ -4394,8 +4652,12 @@ export async function createRuntime(
        */
       const packFor = async (who: FrozenCharacter) => {
         const assembled = await packContext({
-          reader: workspace.reader(rootRef, workspace.ignoreFor(rootRef)),
-          rootIgnoreLines: workspace.get(rootRef)?.ignoreLines ?? [],
+          ...(rootRef === undefined
+            ? { workspace: "none" as const }
+            : { reader: workspace.reader(rootRef, workspace.ignoreFor(rootRef)), workingDirectory: joinInsideRoot(
+                workspace.get(rootRef)?.workingDirectory ?? ".", frozen.workingDirectory,
+              ) }),
+          rootIgnoreLines: rootRef === undefined ? [] : workspace.get(rootRef)?.ignoreLines ?? [],
           persona: await gatherPersona({
             character: who,
             readChunk: (ref, offset) => resources.readChunk(ref, offset),
@@ -4408,10 +4670,7 @@ export async function createRuntime(
           // 改的，读口按它解析）和这一次运行自己给的那一段。分层拼接要
           // 跟着**实际生效的那个**——只看其中一个的话，模型看到的规矩会
           // 和它实际能读到的文件对不上。
-          workingDirectory: joinInsideRoot(
-            workspace.get(rootRef)?.workingDirectory ?? ".",
-            frozen.workingDirectory,
-          ),
+
           // 钩子改写过的那一份。没改就是原来那一份。
           // 显式续聊只把本轮新用户任务送进 `messages`；历史走 conversation，
           // 按原角色和数据来源入模，不经过 source:user 那条扁平路径，
@@ -4553,6 +4812,7 @@ export async function createRuntime(
               // 隐形档案，凭空写个名字等于替 App 认了一个角色。
               ...(isDefaultExecutor(character) ? {} : { character: character.ref.id }),
             },
+        runEffects,
       );
       /*
        * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
@@ -4591,8 +4851,10 @@ export async function createRuntime(
         }
         return undefined;
       };
-      const dispatchChild = () =>
-        subagentDispatcher({
+      const dispatchChild = (): ReturnType<typeof subagentDispatcher> => {
+        // A rootless run (App tools) builds its tool runner too; a child it cannot have fails when asked for, not before.
+        if (rootRef === undefined) return async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent cannot dispatch tools or subagents."); };
+        return subagentDispatcher({
           subagents: runSubagents,
           registry: subagentRegistry,
           parentRun: () => {
@@ -4657,8 +4919,16 @@ export async function createRuntime(
             : { onStarted: subagentOptions.onStarted }),
           ...(heldCompactor === undefined ? {} : { compactor: heldCompactor }),
           compactAboveTokens,
+          ...(continueWhenCompactionFails ? { continueWhenCompactionFails } : {}),
           windowTokens,
+          boards: {
+            store: boards,
+            limits: config.orchestration.board,
+            now: async () => (await runtime.readClock()).wallTimeMs,
+          },
+          parentCharacter: () => (isDefaultExecutor(character) ? undefined : character.ref),
         });
+      };
       /**
        * 内置那份：系统工具闭集里那些，各归各的主人。
        *
@@ -4667,7 +4937,9 @@ export async function createRuntime(
        * 没法被引用。
        */
       const runSignal: { current: AbortSignal | undefined } = { current: undefined };
-      const builtinRunner = createSystemToolRunner({
+      const builtinRunner: ToolRunner = noWorkspace || !appMode && (rootRef === undefined || mutator === undefined)
+        ? async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent has no tools."); }
+        : createSystemToolRunner({
           ...sharedSystemToolDeps({
             rootRef,
             ignore: assembledContext.ignore,
@@ -4677,6 +4949,16 @@ export async function createRuntime(
              * 就是没有人——凭空写个名字等于替 App 认了一个角色。
              */
             by: () => (isDefaultExecutor(character) ? undefined : character.ref),
+            session: () => session.ref,
+            // A subagent reads by the reference the model got when dispatching it; a subagent's dispatcher, as such.
+            name: (assignee) => {
+              if (assignee.kind !== "session") return undefined;
+              const all = subagentRegistry.list();
+              const child = all.find((one) => one.session.id === assignee.id);
+              if (child !== undefined) return `subagent ${child.ref.id}`;
+              const self = all.find((one) => one.session.id === session.ref.id);
+              return self !== undefined && self.parentSession.id === assignee.id ? "the session that dispatched you" : undefined;
+            },
             // 板的上界用**这一次**那份：包配得动它。
             boardLimits: config.orchestration.board,
             mcpConnections: frozen.mcpConnections,
@@ -4685,6 +4967,36 @@ export async function createRuntime(
           limits: frozen.limits,
           todo,
           evidence,
+          session: () => session.ref,
+          background: {
+            outlive: runtimeConfig.background.outliveRun,
+            admit: () => { background.admit(session.ref); },
+            started: async (handle, summary) => {
+              background.started({ id: handle, session: session.ref, ...(currentRunId === undefined ? {} : { run: mintRef("run", currentRunId) }), summary }, await clockMs());
+            },
+            find: (handle) => {
+              const task = background.get(handle);
+              return task !== undefined && lineageOf(session.ref.id).has(task.session.id) ? task : undefined;
+            },
+            wait: (request) => background.wait({ ids: request.handles, until: request.until, timeoutMs: request.timeoutMs,
+              ...(request.match === undefined ? {} : { match: request.match }), ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
+              ...(request.signal === undefined ? {} : { signal: request.signal }) }),
+            stop: (handle) => background.stop(handle),
+          },
+          waits: {
+            // A subagent's run is what its parent waits for; it does not end early to be woken later.
+            canPark: lineageDepth < 1,
+            park: async (on, reason) => {
+              const at = await clockMs();
+              const already = await waits.happened(on, at);
+              if (already !== undefined) return { already };
+              return { parked: await waits.park({ session: session.ref, ...(currentRunId === undefined ? {} : { run: mintRef("run", currentRunId) }), on, reason, by: "agent" }, at) };
+            },
+          },
+          // Read-only views of the children's workspaces, when the parent was granted them.
+          ...(frozenWorkspaces?.parentReads
+            ? { readRoots: frozenWorkspaces.workspaces.map(({ id, rootRef }) => ({ id, rootRef })) }
+            : {}),
           async onCommandReceipt(callId, record) {
             const bytes = new TextEncoder().encode(JSON.stringify(record));
             const stage = resources.stage({ mediaKind: "json", byteLength: bytes.byteLength, label: "command-receipt" });
@@ -4752,6 +5064,26 @@ export async function createRuntime(
             });
           },
           subagents: {
+            readReport: async (ref, offset) => {
+              if (currentRunId === undefined) throw createPrologueError("RUN_NOT_RUNNING", "There is no active parent run.");
+              const found = await subagentRegistry.wait({ refs: [mintRef("subagent", ref)], mode: "all", timeoutMs: 0,
+                parent: { session: session.ref, run: mintRef("run", currentRunId) } });
+              const child = found.settled[0]?.handle;
+              if (!child) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "The child has no confirmed terminal report yet.");
+              const childSession = await runtime.sessions.open(child.session);
+              const terminal = childSession && (await childSession.terminalRuns()).find(run => run.id === child.run.id && run.revision === child.run.revision);
+              if (!childSession || !terminal) throw createPrologueError("TOOL_UNAVAILABLE", "The original terminal child record is unavailable.");
+              // Only the final assistant segment is a report: prior conversation,
+              // thought and tool output do not become parent context through this port.
+              let report = "";
+              for (const event of await childSession.replay(terminal)) {
+                if (event.type === "tool-call") report = "";
+                else if (event.type === "text-delta") report += event.text;
+              }
+              if (offset > report.length) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Report offset is beyond the terminal result.");
+              const end = Math.min(report.length, offset + Math.max(1, config.orchestration.maxReportSummaryChars));
+              return { text: report.slice(offset, end), offset, total: report.length, nextOffset: end < report.length ? end : null, state: child.state };
+            },
             wait: (waitInput) => {
               if (currentRunId === undefined) {
                 throw createPrologueError(
@@ -4788,7 +5120,8 @@ export async function createRuntime(
               });
             },
           },
-          dispatchSubagent: dispatchChild(),
+          // No root, no child to dispatch: the tool then reports itself unavailable, as for any unwired system tool.
+          ...(rootRef === undefined ? {} : { dispatchSubagent: dispatchChild() }),
           /**
            * 编排入口。**每一个都委托给已有主人**——这一层不另存一份
            * 消息账。操作别人的 Session 要经策略，所以这些工具的
@@ -4991,13 +5324,16 @@ export async function createRuntime(
        * 闭集里那三样有主人的名字轮不到它们答。内置提问者同样：丢掉
        * `asksUser` 会把普通提问重新变成一笔虚构 Effect。
        */
-      const handsOff = runTool ?? runtimeToolRunner ?? builtinRunner;
+      // An App-tools run never reaches the Runtime-wide executor slot: that one may be bound to a workspace. Its pack
+      // tools go to this Session's own executors and everything else to the root-free built-in runner.
+      const handsOff = rootless ? builtinRunner : runTool ?? runtimeToolRunner ?? builtinRunner;
 
       const handOff: ToolRunner = async (callInput) => {
-        if (runTool !== undefined) {
+        if (noWorkspace) return builtinRunner(callInput);
+        if (!appMode && runTool !== undefined) {
           return runTool(callInput);
         }
-        if (runtimeToolRunner !== undefined) {
+        if (!appMode && runtimeToolRunner !== undefined) {
           return runtimeToolRunner(callInput);
         }
         const contributed = installed?.pack.tools.find(
@@ -5031,7 +5367,7 @@ export async function createRuntime(
 
       const packed = {
         ...start,
-        rootRef,
+        ...(rootRef === undefined ? {} : { rootRef }),
         // 未选续聊时仍把整包装进账，保持原来的独立起跑记账。
         // 显式续聊只记本轮新用户任务——历史已经在上一本账里，再记就成两份。
         messages:
@@ -5087,7 +5423,7 @@ export async function createRuntime(
           if (!runAbort.signal.aborted) {
             runAbort.abort();
           }
-          void mutator.abortForeground();
+          void mutator?.abortForeground();
         });
         /*
          * 这一轮交给谁跑。**选择在这里冻住**，之后这一轮就认它。
@@ -5194,6 +5530,7 @@ export async function createRuntime(
                 });
               },
               skills: () => {
+                if (rootless) return [];
                 const seen = new Set(remindedSkills);
                 const fresh = skillSnapshot
                   .catalog({ capabilities: [] })
@@ -5223,7 +5560,13 @@ export async function createRuntime(
                 for (const one of fresh) {
                   remindedSubagents.add(one.ref.id);
                 }
-                return fresh.map((one) => `Subagent "${one.key}" is ${one.state}.`);
+                // The session's background commands that ended, told once.
+                const ended = background.list({ session: session.ref.id, running: false }).filter((one) => !toldTasks.has(one.id));
+                for (const one of ended) toldTasks.add(one.id);
+                return [
+                  ...fresh.map((one) => `Subagent "${one.key}" is ${one.state}.`),
+                  ...ended.map((one) => `Background command ${one.id} (${one.summary}) ${one.state}${one.exitCode === undefined ? "" : ` with exit ${String(one.exitCode)}`}.`),
+                ];
               },
             },
           },
@@ -5246,8 +5589,20 @@ export async function createRuntime(
              */
             ...(heldCompactor === undefined ? {} : { compactor: heldCompactor }),
             compactAboveTokens,
+            ...(continueWhenCompactionFails ? { continueWhenCompactionFails } : {}),
             windowTokens,
             objective: { check: judgeAgainstObjective },
+            fireStop: async ({ text }) => {
+              const held = await fireObserved(
+                "session-stop",
+                { session: session.ref.id, run: currentRunId, text },
+                {
+                  session: session.ref.id,
+                  ...(currentRunId === undefined ? {} : { run: currentRunId }),
+                },
+              );
+              return { blocked: held.blocked, why: held.why };
+            },
             fireCompaction: async (when) => {
               const held = await fireObserved(
                 `compaction-${when}`,
@@ -5296,6 +5651,7 @@ export async function createRuntime(
        */
       run.subscribe((event) => {
         if (isTerminalEventType(event.type)) {
+          scoped?.revoke();
           liveRuns.delete(run.ref.id);
           todo.finish();
           /*
@@ -5327,7 +5683,7 @@ export async function createRuntime(
            * 最常见的一种就是 Runtime 已经关了——那时 Host 那边本来
            * 就把所有子进程一起收了。
            */
-          void mutator.reapBackground().catch(() => undefined);
+          void mutator?.reapBackground().catch(() => undefined);
         }
       });
       /*
@@ -5357,6 +5713,10 @@ export async function createRuntime(
     },
 
     async shutdown(): Promise<ShutdownReceipt> {
+      // Commands still running are cut off, not left behind: they do not outlive the Runtime that watches them.
+      waits.close();
+      for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
+      await modelResponses.close();
       await effects.pendings.endLiveWaits();
       /*
        * **心跳第一个停。**
@@ -5426,6 +5786,8 @@ export async function createRuntime(
        */
       await Promise.resolve();
       await subagentRegistry.flush();
+      await background.flush().catch(() => undefined);
+      await waits.flush().catch(() => undefined);
       return { cancelled, reconcileRequired };
     },
   };

@@ -1,5 +1,6 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelProtocol } from "./types.js";
+import { assertModelEndpoint } from "./adapter.js";
 
 /**
  * 一条模型登记。**能干什么要明说**——「支持结构化输出」这类东西
@@ -14,7 +15,7 @@ export interface ModelCapabilities {
 export interface ModelEntryInput {
   readonly name: string;
   readonly protocol: ModelProtocol;
-  /** 完整的 HTTPS URL。本机回环要在出网放行里显式打开。 */
+  /** HTTPS 或本机回环 HTTP URL。回环仍要在 Host 出网放行里显式打开。 */
   readonly endpoint: string;
   /** Provider 侧的 model 标识。 */
   readonly model: string;
@@ -209,12 +210,7 @@ export function createModelCatalog(
       if (input.name.length < 1 || input.model.length < 1) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A model entry needs a name and a model id.");
       }
-      if (!/^https:\/\//.test(input.endpoint) && !/^http:\/\/(localhost|127\.)/.test(input.endpoint)) {
-        throw createPrologueError(
-          "RUNTIME_OPTIONS_INVALID",
-          "A model endpoint must be an https URL (or explicit loopback).",
-        );
-      }
+      assertModelEndpoint(input.endpoint);
       const entry: ModelEntry = { ...input, ref: mintRef("model", newId()) };
       entries.set(entry.ref.id, entry);
       return entry;

@@ -132,6 +132,7 @@ export function createTauriHost(): PrologueHost {
       return readCredential(raw);
     },
     async prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle> {
+      if (input.imageDownloadOf || input.maxResponseBytes !== undefined || input.authScheme === "x-goog-api-key" || input.channel === "model" && input.authScheme === "none") throw createPrologueError("HOST_CAPABILITY_MISSING", "This Tauri Host does not support bounded native model requests yet.");
       const raw = await call("model_network_prepare", {
         channel: input.channel,
         endpoint: input.endpoint,
@@ -435,7 +436,8 @@ export function createTauriHost(): PrologueHost {
       return readCommandReceipt(raw);
     },
     async readFile(input) {
-      const raw = await call("workspace_read", { rootRef: input.rootRef, path: input.path });
+      // An absent maxBytes is dropped when serialised, and Rust reads it as None (the 64 KiB cap).
+      const raw = await call("workspace_read", { rootRef: input.rootRef, path: input.path, maxBytes: input.maxBytes });
       return readFileResult(raw);
     },
     async readBytes(input) {

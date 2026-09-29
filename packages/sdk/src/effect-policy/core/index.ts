@@ -64,6 +64,7 @@ export {
   type EffectChain,
   type EffectGate,
   type EffectOrigin,
+  type EffectScopeAuthority,
   type EffectProposal,
   type EffectReceipt,
   type EffectRecoveryReport,

@@ -49,6 +49,12 @@ export interface SubagentRequest {
    * 在 fork / 子 Provider / 工具之前失败。
    */
   readonly workspace?: string;
+  /**
+   * Steps on a task board the subagent takes on. They pass to the subagent's session before it starts, so only it
+   * reports on them while it runs; whatever it leaves unfinished passes back to the dispatching session when it
+   * ends. Only steps that are unfinished and belong to the dispatching session (or to no one) can be handed over.
+   */
+  readonly claims?: { readonly board: string; readonly nodes: readonly string[] };
 }
 
 /** 受信 App 回收来源用的那一份：展示 id 加真实根引用。 */

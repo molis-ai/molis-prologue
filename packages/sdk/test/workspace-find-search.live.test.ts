@@ -135,6 +135,37 @@ describe("内容正则检索", () => {
     expect(found.matches.every((one) => one.line > 0)).toBe(true);
   });
 
+  it("路径可以是单个文件：只在这份文件里找；路径不存在时报错，不答成「没找到」", async () => {
+    const read = await reader();
+    const literal = await read.search({ query: "const port", path: "src/index.ts" });
+    expect(literal.matches).toEqual([{ path: "src/index.ts", line: 2, text: "const port = 3000;" }]);
+    const pattern = await read.search({ query: "port\\s*=\\s*\\d+", regex: true, path: "src/index.ts" });
+    expect(pattern.matches.map((one) => `${one.path}:${one.line}`)).toEqual(["src/index.ts:2"]);
+    await expect(read.search({ query: "const port", path: "src/gone.ts" })).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+  });
+
+  it("大仓库里走过一千多个文件也照样找到；到了条数上界就说没搜全，不假装找全了", async () => {
+    const at = mkdtempSync(join(tmpdir(), "search-large-"));
+    for (let dir = 0; dir < 30; dir += 1) {
+      mkdirSync(join(at, `a${String(dir).padStart(2, "0")}`));
+      for (let file = 0; file < 50; file += 1) writeFileSync(join(at, `a${String(dir).padStart(2, "0")}`, `f${file}.txt`), `filler ${dir}-${file}\n`);
+    }
+    mkdirSync(join(at, "zz"));
+    writeFileSync(join(at, "zz", "target.ts"), "export const needle = 1;\n");
+    const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: createNodeHost(), preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" } });
+    const grant = await runtime.workspace.authorize({ path: at });
+    const read = runtime.workspace.reader(grant.ref, createIgnoreRules({ ignored: DEFAULT_MODULE_CONFIG.context.ignored }));
+    const deep = await read.search({ query: "needle" });
+    expect(deep.matches.map((one) => one.path)).toEqual(["zz/target.ts"]);
+    expect(deep.truncated ?? false).toBe(false);
+    const many = await read.search({ query: "filler" });
+    expect(many.truncated).toBe(true);
+    // A file over the whole-read limit is still searched: 76 KB of styles is where the rule lives.
+    writeFileSync(join(at, "zz", "styles.ts"), `${"/* padding */\n".repeat(6000)}.coding-tool-state[data-tone=failed] { color: red; }\n`);
+    const big = await read.search({ query: "coding-tool-state", path: "zz" });
+    expect(big.matches.map((one) => one.path)).toEqual(["zz/styles.ts"]);
+  });
+
   it("不给 `regex` 就是字面量——元字符不当正则", async () => {
     const read = await reader();
     // 字面量档下这串谁也匹配不上。

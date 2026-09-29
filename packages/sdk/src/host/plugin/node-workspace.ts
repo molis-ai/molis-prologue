@@ -21,8 +21,12 @@ import type { WorkspaceEntry, WorkspaceGrant, WorkspaceMatch } from "../core/con
 
 const MAX_LIST = 256;
 const MAX_SEARCH = 50;
-const MAX_WALK = 1024;
+// 一次搜索最多走过的文件数。原来 1024：中等仓库（几千个文件）搜到一半就停，还答成「没找到」。
+const MAX_WALK = 20_000;
 const MAX_READ = 64 * 1024;
+// 搜索读的单个文件上限，和整份读取（MAX_READ）分开：原来超过 64KB 的文件在搜索里被悄悄跳过，
+// 76KB 的样式文件里明明有，却答「没找到」。更大的文件仍跳过，并计入「没搜全」。
+const MAX_SEARCH_FILE = 2 * 1024 * 1024;
 const EXCERPT = 200;
 
 export class NodeWorkspace {
@@ -90,21 +94,37 @@ export class NodeWorkspace {
     rootRef: ExactRef<"authorized-root">,
     query: string,
     path: string,
-  ): { matches: WorkspaceMatch[] } {
+  ): { matches: WorkspaceMatch[]; truncated: boolean } {
     if (query.length < 1) {
       throw createPrologueError("RUNTIME_OPTIONS_INVALID", "query is required.");
     }
     const root = this.rootPath(rootRef);
     const start = this.resolvePath(root, path);
     const matches: WorkspaceMatch[] = [];
-    this.walk(root, start, 0, (file) => {
+    // 路径可以是目录，也可以是单个文件：把文件当目录去列举会拿到 ENOTDIR，原来被吞掉后答成「没找到」，
+    // 模型据此断定文件里没有这段代码。路径不存在时如实报错，不答「没找到」。
+    let kind: "file" | "dir";
+    try {
+      const stat = statSync(start);
+      kind = stat.isFile() ? "file" : "dir";
+    } catch {
+      throw createPrologueError("ROOT_NOT_FOUND", "Path was not found.");
+    }
+    let skippedLarge = 0;
+    const visitFile = (file: string): boolean => {
       if (matches.length >= MAX_SEARCH) {
         return false;
       }
       let text: string;
       try {
-        const buf = readWholeFile(file);
-        if (buf.includes(0) || buf.byteLength > MAX_READ) {
+        let buf: Buffer;
+        try {
+          buf = readWholeFile(file, MAX_SEARCH_FILE);
+        } catch (error) {
+          if ((error as { code?: string } | undefined)?.code === "WORKSPACE_TOO_LARGE") skippedLarge += 1;
+          return true;
+        }
+        if (buf.includes(0)) {
           return true;
         }
         text = buf.toString("utf8");
@@ -128,20 +148,28 @@ export class NodeWorkspace {
         }
       }
       return true;
-    });
-    return { matches };
+    };
+    // 没走完（文件数到上界）或结果条数到上界，都如实说「没搜全」，不让「没找到」被读成「不存在」。
+    let walked = 0;
+    if (kind === "file") {
+      visitFile(start);
+    } else {
+      walked = this.walk(root, start, 0, visitFile);
+    }
+    return { matches, truncated: matches.length >= MAX_SEARCH || walked >= MAX_WALK || skippedLarge > 0 };
   }
 
   read(
     rootRef: ExactRef<"authorized-root">,
     path: string,
+    maxBytes: number = MAX_READ,
   ): { path: string; text: string; digest: string } {
     const root = this.rootPath(rootRef);
     const target = this.resolvePath(root, path);
     // 打开一次，之后只认这个句柄。原来是「校验一条路径，再按路径重新
     // 打开」——两次解析之间最后一段可以被换成指向根外的符号链接，
     // 检查过的和读到的就不是同一个东西了。
-    const buf = readWholeFile(target);
+    const buf = readWholeFile(target, Math.min(Math.max(maxBytes, MAX_READ), MAX_SEARCH_FILE));
     // **按字节算**，再解码。顺序反了就变成对解码结果的断言。
     const digest = createHash("sha256").update(buf).digest("hex");
     /*
@@ -380,7 +408,7 @@ function inside(root: string, target: string): boolean {
  * 只信句柄，不信路径。`O_NOFOLLOW` 让最后一段是符号链接时直接失败，
  * `fstat` 在同一个句柄上判类型和大小——不再有第二次按路径解析。
  */
-function readWholeFile(target: string): Buffer {
+function readWholeFile(target: string, max: number = MAX_READ): Buffer {
   let handle: number;
   try {
     handle = openSync(target, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
@@ -403,7 +431,7 @@ function readWholeFile(target: string): Buffer {
     if (!stat.isFile()) {
       throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
     }
-    if (stat.size > MAX_READ) {
+    if (stat.size > max) {
       /*
        * **换行窗或按字节读，不是这份文件坏了。**
        *
@@ -411,8 +439,8 @@ function readWholeFile(target: string): Buffer {
        */
       throw createPrologueError(
         "WORKSPACE_TOO_LARGE",
-        `That file is ${stat.size} bytes, over the ${MAX_READ}-byte limit for one whole read; ` +
-          "read a line window or a byte range instead.",
+        `That file is ${stat.size} bytes, over the ${max}-byte limit for one whole read; ` +
+          "read a line window instead (the read tool's offset and limit).",
       );
     }
     const buf = Buffer.alloc(stat.size);

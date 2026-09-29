@@ -106,3 +106,4 @@ export {
 } from "./intervene.js";
 
 export { interruptedRuns, closeInterruptedRun, type InterruptedRun, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport } from "./recovery.js";
+export { collectRun, type RunCompletion } from "./collect-run.js";

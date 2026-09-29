@@ -30,13 +30,24 @@ export interface StructuredRequest {
  * 「拿回来的东西对不对得上」。用不了的关键字**明确拒**，不是当它不存在
  * ——静默忽略一条 `pattern`，调用方会以为验过了。
  */
+type SchemaType = "object" | "array" | "string" | "number" | "integer" | "boolean" | "null";
 export interface JsonSchema {
-  readonly type: "object" | "array" | "string" | "number" | "integer" | "boolean";
+  readonly type?: SchemaType | readonly SchemaType[];
+  readonly anyOf?: readonly JsonSchema[];
   readonly properties?: Readonly<Record<string, JsonSchema>>;
   readonly required?: readonly string[];
   readonly items?: JsonSchema;
-  readonly enum?: readonly (string | number | boolean)[];
+  readonly enum?: readonly (string | number | boolean | null)[];
   readonly additionalProperties?: boolean;
+  readonly minLength?: number;
+  readonly maxLength?: number;
+  readonly minItems?: number;
+  readonly maxItems?: number;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly description?: string;
+  readonly title?: string;
+  readonly $schema?: string;
 }
 
 const KNOWN_KEYWORDS = [
@@ -46,6 +57,7 @@ const KNOWN_KEYWORDS = [
   "items",
   "enum",
   "additionalProperties",
+  "anyOf", "minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum", "$schema",
   // 说明性的，带着不影响判定。
   "description",
   "title",
@@ -57,7 +69,9 @@ const KNOWN_KEYWORDS = [
  * 在**发出之前**问一次：验不了的 schema 要在这里说清楚，而不是等
  * 结果回来才发现「其实那条约束一直没生效」。
  */
-export function assertSchemaSupported(schema: JsonSchema, at = "$"): void {
+export function assertSchemaSupported(schema: JsonSchema, at = "$", depth = 0): void {
+  const invalid = () => { throw createPrologueError("MODEL_STRUCTURED_UNSUPPORTED", `The schema at ${at} is malformed or exceeds supported nesting.`); };
+  if (!schema || typeof schema !== "object" || Array.isArray(schema) || depth > 64) invalid();
   const seen = Object.keys(schema as unknown as Record<string, unknown>);
   const unknown = seen.filter((key) => !(KNOWN_KEYWORDS as readonly string[]).includes(key));
   if (unknown.length > 0) {
@@ -66,11 +80,30 @@ export function assertSchemaSupported(schema: JsonSchema, at = "$"): void {
       `The schema at ${at} uses keywords this build cannot check: ${unknown.sort().join(", ")}.`,
     );
   }
+  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  if ((!types.length && !schema.anyOf) || types.some(type => !["object", "array", "string", "number", "integer", "boolean", "null"].includes(type))) invalid();
+  if (schema.type !== undefined && !types.length) invalid();
+  for (const name of ["minLength", "maxLength", "minItems", "maxItems"] as const) {
+    const value = schema[name];
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) invalid();
+  }
+  for (const name of ["minimum", "maximum"] as const) if (schema[name] !== undefined && !Number.isFinite(schema[name])) invalid();
+  for (const [min, max] of [[schema.minLength, schema.maxLength], [schema.minItems, schema.maxItems], [schema.minimum, schema.maximum]]) {
+    if (min !== undefined && max !== undefined && min > max) invalid();
+  }
+  if (schema.required !== undefined && (!Array.isArray(schema.required) || schema.required.some(key => typeof key !== "string"))) invalid();
+  if (schema.enum !== undefined && (!Array.isArray(schema.enum) || !schema.enum.length || schema.enum.some(value => value !== null && !["string", "number", "boolean"].includes(typeof value)))) invalid();
+  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== "boolean") invalid();
+  if (schema.properties !== undefined && (!schema.properties || typeof schema.properties !== "object" || Array.isArray(schema.properties))) invalid();
+  if (schema.anyOf !== undefined) {
+    if (!Array.isArray(schema.anyOf) || !schema.anyOf.length) invalid();
+    schema.anyOf.forEach((child, index) => assertSchemaSupported(child, `${at}.anyOf[${index}]`, depth + 1));
+  }
   for (const [name, child] of Object.entries(schema.properties ?? {})) {
-    assertSchemaSupported(child, `${at}.${name}`);
+    assertSchemaSupported(child, `${at}.${name}`, depth + 1);
   }
   if (schema.items !== undefined) {
-    assertSchemaSupported(schema.items, `${at}[]`);
+    assertSchemaSupported(schema.items, `${at}[]`, depth + 1);
   }
 }
 
@@ -94,17 +127,21 @@ export function validateAgainst(value: unknown, schema: JsonSchema, at = "$"): r
     if (!schema.enum.includes(value as string | number | boolean)) {
       bad.push({ path: at, why: `must be one of ${schema.enum.map(String).join(", ")}` });
     }
-    return Object.freeze(bad);
+  }
+
+  if (schema.anyOf && !schema.anyOf.some(child => validateAgainst(value, child, at).length === 0)) {
+    bad.push({ path: at, why: "must match one of the declared alternatives" });
   }
 
   const actual = kindOf(value);
-  if (!matchesType(actual, schema.type, value)) {
+  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (types.length && !types.some(type => matchesType(actual, type, value))) {
     // **只说类型，不抄正文。** 正文可能带着密钥或者一整页网页。
     bad.push({ path: at, why: `must be ${schema.type}, got ${actual}` });
     return Object.freeze(bad);
   }
 
-  if (schema.type === "object") {
+  if (actual === "object") {
     const object = value as Record<string, unknown>;
     for (const name of schema.required ?? []) {
       if (object[name] === undefined) {
@@ -126,10 +163,20 @@ export function validateAgainst(value: unknown, schema: JsonSchema, at = "$"): r
     }
   }
 
-  if (schema.type === "array" && schema.items !== undefined) {
-    (value as readonly unknown[]).forEach((one, index) => {
-      bad.push(...validateAgainst(one, schema.items as JsonSchema, `${at}[${index}]`));
-    });
+  if (typeof value === "string") {
+    const length = Array.from(value).length;
+    if (schema.minLength !== undefined && length < schema.minLength) bad.push({ path: at, why: `must have at least ${schema.minLength} characters` });
+    if (schema.maxLength !== undefined && length > schema.maxLength) bad.push({ path: at, why: `must have at most ${schema.maxLength} characters` });
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) bad.push({ path: at, why: "must be a finite number" });
+    if (schema.minimum !== undefined && value < schema.minimum) bad.push({ path: at, why: `must be at least ${schema.minimum}` });
+    if (schema.maximum !== undefined && value > schema.maximum) bad.push({ path: at, why: `must be at most ${schema.maximum}` });
+  }
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) bad.push({ path: at, why: `must have at least ${schema.minItems} items` });
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) bad.push({ path: at, why: `must have at most ${schema.maxItems} items` });
+    if (schema.items !== undefined) value.forEach((one, index) => bad.push(...validateAgainst(one, schema.items!, `${at}[${index}]`)));
   }
 
   return Object.freeze(bad);
@@ -145,7 +192,7 @@ function kindOf(value: unknown): string {
   return typeof value;
 }
 
-function matchesType(actual: string, wanted: JsonSchema["type"], value: unknown): boolean {
+function matchesType(actual: string, wanted: SchemaType, value: unknown): boolean {
   // `integer` 是 `number` 的一种，但反过来不成立——一个 `1.5` 不该
   // 悄悄通过一条要整数的约束。**只比 JS 类型是不够的**：`typeof 1.5`
   // 就是 `"number"`。
@@ -153,6 +200,16 @@ function matchesType(actual: string, wanted: JsonSchema["type"], value: unknown)
     return actual === "number" && Number.isInteger(value);
   }
   return actual === wanted;
+}
+
+export type JsonOutput = { readonly ok: true; readonly value: unknown } | { readonly ok: false };
+
+/** Syntax only. Whole-response code fences require explicit opt-in; domain validation stays with the caller. */
+export function decodeJsonOutput(text: string, options: { readonly allowCodeFence?: boolean } = {}): JsonOutput {
+  const trimmed = text.trim();
+  const fenced = options.allowCodeFence ? /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(trimmed) : null;
+  try { return { ok: true, value: JSON.parse(fenced?.[1] ?? trimmed) as unknown }; }
+  catch { return { ok: false }; }
 }
 
 /**
@@ -165,15 +222,14 @@ export function checkLocalStructure(
   text: string,
   schema: JsonSchema,
 ): { readonly value: unknown } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text) as unknown;
-  } catch {
+  const decoded = decodeJsonOutput(text);
+  if (!decoded.ok) {
     throw createPrologueError(
       "MODEL_STRUCTURED_INVALID",
       "The model's answer is not JSON, so it cannot be checked against the schema.",
     );
   }
+  const parsed = decoded.value;
   const violations = validateAgainst(parsed, schema);
   if (violations.length > 0) {
     throw createPrologueError(

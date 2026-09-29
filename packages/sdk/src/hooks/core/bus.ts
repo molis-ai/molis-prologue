@@ -13,6 +13,12 @@ export type HookEvent =
   | "tool-failed"
   | "session-start"
   | "session-end"
+  /**
+   * 一次 Run **正要自然收工**：模型这一轮只写了回答、没有调用工具，目标判断也放行了。
+   *
+   * `deny` 表示「还不能停」：理由作为运行时提示放回历史，循环接着跑（一次 Run 最多挡两次）。
+   * 载荷是 `{ session, run, text }`，`text` 是这次要收工的整段回答。
+   */
   | "session-stop"
   | "session-stop-failed"
   /**

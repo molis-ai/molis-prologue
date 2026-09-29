@@ -51,7 +51,6 @@ import { createCircuitBreaker, type BreakerLimits } from "./circuit-breaker.js";
 import {
   createConservativeCounter,
   isContextOverflow,
-  shouldCompact,
   type ContextCompactor,
 } from "../../context/core/index.js";
 import { createRunBudget } from "./budget.js";
@@ -76,9 +75,6 @@ import {
   type AgentOpeningMessage,
   type NativeContinuationTarget,
 } from "./compaction-history.js";
-
-const SYSTEM =
-  "You inspect a local project with list, search, and read. Use those tools before answering questions about files. Stay inside the project.";
 
 /**
  * 单 Agent 的轮次循环。
@@ -213,6 +209,8 @@ export interface AgentLoopInput {
     readonly compactor?: ContextCompactor;
     /** 估出来的 token 数过了这个就先压一次。 */
     readonly compactAboveTokens?: number;
+    /** 提前压失败时，窗口还放得下就接着跑，再攒一个 `compactAboveTokens` 后再压；不给就失败。 */
+    readonly continueWhenCompactionFails?: boolean;
     /**
      * 每次请求前的窗口硬上限。真实 Runtime 从 `AgentContextOptions.windowTokens`
      * 传入已解析值；直接调用沿现役默认 120000。
@@ -237,6 +235,15 @@ export interface AgentLoopInput {
      *
      * 只是一个窄口：循环不认识证据账，也不认识 Session。判在外面做。
      */
+    /**
+     * 自然收工前问一次 `session-stop` 钩子。**不给就是没装钩子**，照常收工。
+     *
+     * 挡住（`blocked`）时，理由作为运行时提示放回历史，循环接着跑——
+     * 例如这一轮只宣布了「现在去改」却一个工具都没调：收工的话，人看到的
+     * 是一句承诺，什么都没发生。放不放、放几次由 App 的钩子判；循环自己
+     * 另有上限，一个总说「不许停」的钩子不会让它转到轮次预算耗尽。
+     */
+    readonly fireStop?: (answer: { readonly text: string }) => Promise<{ readonly blocked: boolean; readonly why: string | undefined }>;
     readonly objective?: {
       check(): Promise<{
         readonly mayFinish: boolean;
@@ -376,6 +383,18 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
   let resamples = 0;
   const MAX_RESAMPLES = 2;
   /**
+   * 截断续写。回答被输出上限截在半句时**接着写，直到写完**：写出来的那段留在历史里，模型看得见自己
+   * 写到了哪；每次续写都必须写出新正文，否则按重采样计。续写也有上界，到了还没写完就如实失败——
+   * 半截回答不能当成完成交出去。
+   */
+  let continuations = 0;
+  const MAX_CONTINUATIONS = 8;
+  // 收工钩子一次 Run 里最多挡这么多次；之后照常收工，不再问。
+  const MAX_STOP_HOLDS = 2;
+  let stopHolds = 0;
+  /** 这一段回答里之前几次续写已经说出的正文。收工时和最后一段拼成完整回答再过护栏。 */
+  let continuedText = "";
+  /**
    * 因为溢出压过几次。
    *
    * 压一次之后历史就是「一份摘要 + 最近几条」，正好是 `compactOnce`
@@ -463,6 +482,13 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
    */
   const breaker = createCircuitBreaker(input.guards.breakerLimits);
   const windowTokens = resolvedWindowTokens(input.guards.windowTokens);
+  // Protected content can itself exceed the soft trigger. After an actual
+  // attempt, wait for another threshold's worth of growth, not another tool.
+  // This is Run-local; hard-window and provider-overflow checks remain in force.
+  let compactedContextTokens = 0;
+  const visibleTokens = (): number => createConservativeCounter().count(
+    modelVisibleText(prefix(), history, input.recipe.toolSpecs()),
+  ).tokens;
 
   type CompactOnceResult =
     | { readonly status: "skipped" }
@@ -618,6 +644,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       return { status: "cancelled" };
     }
     if (settled?.status === "skipped") {
+      compactedContextTokens = visibleTokens();
       input.run.emit({ type: "compaction-skipped", usageRecorded });
       return { status: "skipped" };
     }
@@ -641,6 +668,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
      */
     history.length = 0;
     history.push(...candidate.history);
+    compactedContextTokens = visibleTokens();
     input.run.emit({ type: "compacted", replaced: candidate.replaced, usageRecorded });
     /*
      * 压完再叫一声。**这一次挡不住什么**——事已经做了；它是给要记账、
@@ -652,13 +680,13 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
   };
 
   /**
-   * 这一轮的**前缀**：那条常量加打好的包。**每轮现取。**
+   * 这一轮的**前缀**：调用方与角色打好的包。**每轮现取。**
+   * 循环不暗加人格或固定工具流程；可用工具由本次规格和执行名单决定。
    *
    * 和历史分开有两个后果，两个都是要的：接管之后这里拿到的是新角色
    * 那一份；压缩压不到它——压的是发生过的事，而配方不是发生过的事。
    */
   const prefix = (): readonly WireMessage[] => [
-    { kind: "text", role: "system", text: SYSTEM },
     ...input.recipe.prompt().messages.map((message) => ({
       kind: "text" as const,
       role: message.role,
@@ -851,6 +879,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
        *     模型的。未知帧同理：没读懂的东西不该变成模型说过的话。
        */
       if (
+        event.type === "model-reported" ||
         event.type === "reasoning-delta" ||
         event.type === "unknown" ||
         // 用量也照原样转发：**不转发的话「这次花了多少」在 Agent
@@ -898,11 +927,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       const aboveTokens = input.guards.compactAboveTokens;
       if (
         aboveTokens !== undefined &&
-        shouldCompact({
-          text: modelVisibleText(prefix(), history, input.recipe.toolSpecs()),
-          counter: createConservativeCounter(),
-          aboveTokens,
-        })
+        visibleTokens() >= Math.min(windowTokens, compactedContextTokens + aboveTokens)
       ) {
         const compacted = await compactOnce();
         if (compacted.status === "cancelled") {
@@ -913,8 +938,19 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
           if (stopIfHalted(pending, false)) {
             return;
           }
-          done({ type: "failed", error: compacted.error });
-          return;
+          // 压是为了省窗口，不是窗口已经放不下：放得下、调用方又允许，就用原来的接着跑。
+          let fits = false;
+          if (input.guards.continueWhenCompactionFails === true) {
+            try {
+              assertWindowFits({ prefix: prefix(), history, windowTokens, tools: input.recipe.toolSpecs() });
+              fits = true;
+            } catch { /* 放不下：照旧失败 */ }
+          }
+          if (!fits) {
+            done({ type: "failed", error: compacted.error });
+            return;
+          }
+          compactedContextTokens = visibleTokens();
         }
       }
       // 压缩是异步的：摘要在飞时请求的暂停/取消/转向，在发出之前生效。
@@ -1114,8 +1150,10 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
            * 这个目标不再试了。还有备选、而且这一次**还动得**（见
            * `readRetrySignal`），就换下一个——换目标是**新的一次调用**：
            * 新请求体、新回执、新用量条目，不是这一次的续跑。
+           *
+           * App 拒绝派出的不换：拒的是这一跑的授权，不是这个目标，换了也一样被拒。
            */
-          if (next !== undefined && signal !== undefined && canSendAgain(signal)) {
+          if (next !== undefined && signal !== undefined && canSendAgain(signal) && errorFromUnknown(error).code !== "EFFECT_NOT_AUTHORIZED") {
             if (signal.dispatched) await recordUsage();
             input.run.emit({
               type: "fallback",
@@ -1213,16 +1251,53 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         pending = [...lifted];
       }
     }
+    if (pending.length > 0) {
+      // 续写走到了工具调用：前面几段已在历史里，下一段回答重新计。
+      continuedText = "";
+      continuations = 0;
+    }
     if (pending.length < 1) {
+      const truncated = lastStop === "max-tokens";
+      if (truncated && turnText.trim().length > 0) {
+        /*
+         * 被上限截在半句，但写出了新正文：**接着写**。
+         *
+         * 截下来的那段先进历史，再说「从断的地方接着」——不放进去的话模型根本不知道断在哪，
+         * 只能从头再写一遍，而那一遍多半又被截在同一个地方。续写不扣轮次（两边都退），
+         * 界面上几段正文本来就连成一条回答。
+         */
+        if (continuations >= MAX_CONTINUATIONS) {
+          done({
+            type: "failed",
+            error: createPrologueError(
+              "MODEL_OUTPUT_TRUNCATED",
+              `The answer was still cut off at the output limit after ${MAX_CONTINUATIONS} continuations.`,
+            ),
+          });
+          return;
+        }
+        continuations += 1;
+        turn -= 1;
+        budget.turnResampled();
+        continuedText += turnText;
+        history.push({ kind: "text", role: "assistant", text: turnText, source: "assistant" });
+        history.push(
+          runtimePromptRecord(
+            "Your last message was cut off at the output limit. Continue from exactly where it stopped; do not repeat what you already wrote.",
+            "runtime:truncated",
+          ),
+        );
+        input.run.emit({ type: "model-response-repair", reason: "output-truncated" });
+        continue;
+      }
       /*
-       * 这一轮没往前走：一个字没说，或者被上限截在半句。
+       * 这一轮没往前走：一个字没说——没开口，或者还没写正文就撞上了上限（思考把上限用完了）。
        *
        * **重采样，而且不扣轮次**——这一轮什么也没产出，扣它等于让
        * 一次网络抖动吃掉用户的预算。重试本身有上界，否则「不扣轮次」
        * 就成了一个不会停的循环。
        */
-      const stalled =
-        turnText.trim().length < 1 ? "empty" : lastStop === "max-tokens" ? "truncated" : undefined;
+      const stalled = turnText.trim().length < 1 ? (truncated ? "truncated" : "empty") : undefined;
       if (stalled !== undefined && resamples < MAX_RESAMPLES) {
         resamples += 1;
         // **两边都退。** 只退循环那个计数的话，重采样照样吃掉轮次预算，
@@ -1232,13 +1307,26 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         history.push(
           runtimePromptRecord(
             stalled === "truncated"
-              ? "Your last message was cut off at the output limit. Continue from exactly where it stopped; do not repeat what you already wrote."
+              ? "Your last message reached the output limit before any answer text was written. Keep your reasoning shorter and write the answer."
               : "That turn produced nothing. Either call a tool to make progress, or answer the question.",
             stalled === "truncated" ? "runtime:truncated" : "runtime:empty",
           ),
         );
         continue;
       }
+      if (stalled === "truncated") {
+        // 重采样用完仍然一个字没写出来：**失败，不是完成**。空回答当完成，人会以为拿到了答案。
+        done({
+          type: "failed",
+          error: createPrologueError(
+            "MODEL_OUTPUT_TRUNCATED",
+            "The output limit was reached before any answer text was written.",
+          ),
+        });
+        return;
+      }
+      // 护栏和记忆看的是整段回答；历史里前几段已经放过，只补最后这段。
+      const answerText = continuedText + turnText;
       if (input.guards.guardrails.length > 0) {
         /*
          * **输出护栏在终态前跑。**
@@ -1249,7 +1337,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         const verdict = await runGuardrails({
           rails: input.guards.guardrails,
           stage: "output",
-          text: turnText,
+          text: answerText,
           onError: input.guards.guardrailOnError,
           isCancelled: input.run.isCancelled,
         });
@@ -1297,6 +1385,25 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         continue;
       }
       /*
+       * **收工钩子。** 放在目标判断之后：目标管「证据够不够」，钩子管
+       * App 自己的收工条件。挡住就把这段回答留在历史里（模型要看得见
+       * 自己刚说了什么），再放入钩子的理由，接着跑；这一轮不扣轮次预算
+       * 以外的东西，也不提记忆候选——还没收工。
+       */
+      if (input.guards.fireStop !== undefined && stopHolds < MAX_STOP_HOLDS) {
+        const held = await input.guards.fireStop({ text: answerText });
+        if (held.blocked) {
+          stopHolds += 1;
+          history.push({ kind: "text", role: "assistant", text: turnText, source: "assistant" });
+          history.push(runtimePromptRecord(
+            held.why ?? "Not done yet. If the task needs actions, call the tools now; if it is finished or blocked, say so plainly.",
+            "runtime:stop-hook",
+          ));
+          input.run.emit({ type: "model-response-repair", reason: "stop-held" });
+          continue;
+        }
+      }
+      /*
        * **收工那一刻提一次候选。**
        *
        * 放在这里而不是每一轮：中间那些轮次多半是工具往返，从里面提
@@ -1305,7 +1412,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
        */
       try {
         // 空话不成候选，那一条在提炼那一侧判——**这里不重复一遍**。
-        input.work.extractMemory?.({ text: turnText });
+        input.work.extractMemory?.({ text: answerText });
       } catch {
         // **提炼失败不影响这一次的收场。** 它是附加物，不是主体。
       }
@@ -1486,7 +1593,9 @@ function mapNetworkError(error: unknown): import("../../kernel/core/index.js").P
   if (
     mapped.code === "CANCELLED" ||
     mapped.code === "MODEL_HTTP_ERROR" ||
-    mapped.code === "MODEL_NETWORK_FAILED"
+    mapped.code === "MODEL_NETWORK_FAILED" ||
+    // App 在派出前拒绝：什么都没发出去，不是网络问题。
+    mapped.code === "EFFECT_NOT_AUTHORIZED"
   ) {
     return mapped;
   }

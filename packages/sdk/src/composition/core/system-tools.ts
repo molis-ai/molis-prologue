@@ -7,7 +7,7 @@ import {
   type ToolAbort,
   type ToolRunner,
 } from "../../tool/core/index.js";
-import type { Workspace, WorkspaceMutator } from "../../workspace/core/index.js";
+import type { Workspace, WorkspaceMutator, WorkspaceReader } from "../../workspace/core/index.js";
 import type {
   EffectGate,
   PendingLedger,
@@ -16,15 +16,23 @@ import type {
 } from "../../effect-policy/core/index.js";
 import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
-import type {
-  FailurePolicy,
-  NodeProposal,
-  NodeState,
-  SubagentHandle,
-  SubagentReport,
-  SubagentRequest,
-  TaskBoard,
-  TaskNode,
+import {
+  describeAssignee,
+  type BackgroundTask,
+  type BackgroundWaitOutcome,
+  type ParkedWait,
+  type WaitCondition,
+  type WaitFiring,
+  type BoardAssignee,
+  type FailurePolicy,
+  type NodeProposal,
+  type NodeReport,
+  type NodeState,
+  type SubagentHandle,
+  type SubagentReport,
+  type SubagentRequest,
+  type TaskBoard,
+  type TaskNode,
 } from "../../orchestration/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 import { isCommandAllowed, type ModeLimits, type TodoList, type TodoState } from "../../agent/core/index.js";
@@ -167,6 +175,8 @@ export interface SessionControlSurface {
       readonly kind: string;
       readonly body: string;
       readonly idempotencyKey: string;
+      readonly inReplyTo?: string;
+      readonly awaitReply?: boolean;
     }): Promise<{ readonly id: string; readonly state: string }>;
     waitOn(envelope: string): Promise<{ readonly state: string }>;
     archiveSession(session: string): Promise<void>;
@@ -227,8 +237,12 @@ export interface TaskBoardSurface {
     readonly board: string;
     readonly version: number;
     readonly node: string;
-    readonly assignee: ExactRef<"character"> | undefined;
+    readonly assignee: BoardAssignee | undefined;
   }): Promise<TaskBoard>;
+  /**
+   * How an assignee reads to this run: "you (this session)", "subagent …". Not given: the bare kind and id.
+   */
+  name?(assignee: BoardAssignee): string;
   /** 报一条进展，可以顺带改状态。**只报得了自己名下的。** */
   report(input: {
     readonly board: string;
@@ -237,6 +251,11 @@ export interface TaskBoardSurface {
     readonly note: string;
     readonly state: NodeState | undefined;
   }): Promise<TaskBoard>;
+  /**
+   * Hand a step this session holds to another session: it takes the step on as it is (state and reports stay), and
+   * the handover is recorded on the step. Only a run in a session can; only a step it holds and has not finished.
+   */
+  handOver?(input: { readonly board: string; readonly node: string; readonly to: string; readonly note: string }): Promise<TaskBoard>;
 }
 
 /**
@@ -261,11 +280,11 @@ function failurePolicy(value: unknown): FailurePolicy {
 }
 
 /**
- * 状态名。**报进展能挪到的比筛选能问的少**——`not-started` 和 `ready`
- * 是图自己按依赖算出来的，不是谁报上来的。
+ * `not-started` 只可筛选。回报 ready 仅用于解除既有 blocked，下面再核对原节点。
  */
 function nodeState(value: string, reporting: boolean): NodeState {
   const movable: readonly NodeState[] = [
+    "ready",
     "running",
     "succeeded",
     "failed",
@@ -283,6 +302,20 @@ function nodeState(value: string, reporting: boolean): NodeState {
   );
 }
 
+/** The steps a subagent is asked to take on, as the model wrote them. Shape only; the board checks the rest. */
+function boardClaims(value: unknown): { readonly board: string; readonly nodes: readonly string[] } {
+  const held = (value ?? {}) as Record<string, unknown>;
+  const nodes = Array.isArray(held.nodes) ? held.nodes : [];
+  if (typeof held.board !== "string" || held.board.length < 1 || nodes.length < 1 ||
+      nodes.some((one) => typeof one !== "string" || one.length < 1) || new Set(nodes).size !== nodes.length) {
+    throw createPrologueError(
+      "TOOL_ARGUMENTS_INVALID",
+      '"claims" needs a board id and a list of distinct step ids on it.',
+    );
+  }
+  return { board: held.board, nodes: nodes as string[] };
+}
+
 /**
  * 一个节点讲给模型听。
  *
@@ -290,11 +323,30 @@ function nodeState(value: string, reporting: boolean): NodeState {
  * 把两百个节点的进展全念出来会把上下文撑满，而**读的一方自己决定要
  * 多少**：想看就点名读那一个。
  */
-function describeNode(node: TaskNode, detailed: boolean): string {
+function describeNode(
+  node: TaskNode,
+  detailed: boolean,
+  named?: (assignee: BoardAssignee) => string,
+): string {
+  // A role reads as its reference, as it always has; sessions and people say which they are.
+  const name = (assignee: BoardAssignee): string =>
+    named?.(assignee) ?? (assignee.kind === "character" ? assignee.id : describeAssignee(assignee));
+  const who = (report: NodeReport): string =>
+    report.handover !== undefined
+      ? `handed from ${report.handover.from === undefined ? "no one" : name(report.handover.from)} to ${
+          report.handover.to === undefined ? "no one" : name(report.handover.to)
+        }`
+      : report.human !== undefined
+        ? name(report.human)
+        : report.by !== undefined
+          ? report.by.id
+          : report.session !== undefined
+            ? name(report.session)
+            : "unattributed";
   const head = [
     `${node.id} [${node.state}]`,
     node.title,
-    node.assignee === undefined ? "unowned" : `owner ${node.assignee.id}`,
+    node.assignee === undefined ? "unowned" : `owner ${name(node.assignee)}`,
     node.dependsOn.length < 1 ? undefined : `waits on ${node.dependsOn.join(", ")}`,
   ]
     .filter((one): one is string => one !== undefined)
@@ -307,16 +359,18 @@ function describeNode(node: TaskNode, detailed: boolean): string {
   }
   return [
     head,
-    ...node.reports.map(
-      (report) => `  · ${report.by === undefined ? "unattributed" : report.by.id}: ${report.note}`,
-    ),
+    ...node.reports.map((report) => `  · ${who(report)}: ${report.note}`),
   ].join("\n");
 }
 
 export function createSystemToolRunner(input: {
   readonly workspace: Workspace;
-  readonly rootRef: ExactRef<"authorized-root">;
-  readonly mutator: WorkspaceMutator;
+  /**
+   * The run's authorized root. Absent for an App-tools run (`workspace: "app"`): every file and command tool then
+   * fails as unavailable, and the tools that touch no workspace (asking the person, the todo list, …) still work.
+   */
+  readonly rootRef?: ExactRef<"authorized-root"> | undefined;
+  readonly mutator?: WorkspaceMutator | undefined;
   readonly pendings: PendingLedger;
   /**
    * 普通提问能等多久。开跑冻结。不给沿用现有 10 分钟。
@@ -346,6 +400,11 @@ export function createSystemToolRunner(input: {
    * 那时没有「这一次声称做了什么」可核。
    */
   readonly evidence?: EvidenceLedger;
+  /**
+   * Other roots this run may read, list and search by id, never write. A parent gets its children's workspaces here
+   * when it was granted them; the model names one with the `workspace` argument.
+   */
+  readonly readRoots?: readonly { readonly id: string; readonly rootRef: ExactRef<"authorized-root"> }[];
   /** Persist actual command facts before yielding the tool result. */
   readonly onCommandReceipt?: (callId: string, record: import("../../workspace/core/index.js").WorkspaceCommandRecord) => Promise<void>;
   /**
@@ -397,9 +456,11 @@ export function createSystemToolRunner(input: {
       readonly maxToolCalls?: number;
       readonly maxTurns?: number;
     },
+    deferResult?: boolean,
   ) => Promise<{
     readonly handle: SubagentHandle;
     readonly report: SubagentReport | undefined;
+    readonly collect?: () => Promise<SubagentReport>;
   }>;
   /**
    * 把一次 `tools/call` 真的经传输发出去。
@@ -414,8 +475,33 @@ export function createSystemToolRunner(input: {
     readonly version: string;
     readonly abort?: ToolAbort;
   }) => Promise<string>;
+  /** The session this run works in, where one does: what it holds on a task board is "its own". */
+  readonly session?: () => ExactRef<"session"> | undefined;
+  /**
+   * The session's background commands: this run's, earlier runs', and its parent's. Not given: a command belongs to
+   * the run that started it and nothing else knows it, as before.
+   */
+  readonly background?: {
+    /** A background command keeps running after this run ends. */
+    readonly outlive: boolean;
+    /** Refuse one more when the session already runs as many as it may. */
+    admit(): void;
+    started(handle: string, summary: string): Promise<void>;
+    /** A command this session, or the one that dispatched it, started. */
+    find(handle: string): BackgroundTask | undefined;
+    wait(input: { readonly handles: readonly string[]; readonly until: "exit" | "output"; readonly match?: RegExp; readonly cursor?: number; readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<BackgroundWaitOutcome>;
+    stop(handle: string): Promise<boolean>;
+  };
+  /** Parking this session until something happens, its run over. Not given: nothing can park. */
+  readonly waits?: {
+    /** A subagent waits inside its run; only a session of its own parks. */
+    readonly canPark: boolean;
+    /** Parks the session, unless what it would wait for has already happened: then that is told instead. */
+    park(on: readonly WaitCondition[], reason: string): Promise<{ readonly parked: ParkedWait } | { readonly already: WaitFiring }>;
+  };
   /** 等已经派出去的那几个，或者跟其中一个说话。 */
   readonly subagents?: {
+    readReport?(ref: string, offset: number): Promise<{ readonly text: string; readonly offset: number; readonly total: number; readonly nextOffset: number | null; readonly state: string }>;
     wait(input: {
       readonly refs?: readonly string[];
       readonly mode: "any" | "all";
@@ -595,7 +681,31 @@ export function createSystemToolRunner(input: {
   const started = new Map<string, "background" | "interactive">();
 
   // 忽略规则跟着这一次的装配走——**读也要拦**，不只是列表过滤。
-  const reader = input.workspace.reader(input.rootRef, input.ignore);
+  const noRoot = () => createPrologueError("TOOL_UNAVAILABLE", "This run has no authorized workspace; file and command tools are not available here.");
+  const rootReader = input.rootRef === undefined ? undefined : input.workspace.reader(input.rootRef, input.ignore);
+  const ownReader = (): WorkspaceReader => {
+    if (rootReader === undefined) throw noRoot();
+    return rootReader;
+  };
+  const mutatorOf = (): WorkspaceMutator => {
+    if (input.mutator === undefined) throw noRoot();
+    return input.mutator;
+  };
+  const readRoots = new Map((input.readRoots ?? []).map((one) => [one.id, input.workspace.reader(one.rootRef, input.ignore, { observe: false })]));
+  /** The reader a read-only tool call names: this run's own root, or one of the roots it may read. */
+  const readerFor = (args: Record<string, unknown>): WorkspaceReader => {
+    if (args.workspace === undefined) return ownReader();
+    const named = typeof args.workspace === "string" ? readRoots.get(args.workspace) : undefined;
+    if (named === undefined) {
+      throw createPrologueError(
+        "TOOL_ARGUMENTS_INVALID",
+        readRoots.size < 1
+          ? "This run reads only its own workspace; leave out \"workspace\"."
+          : `"workspace" must be one of ${[...readRoots.keys()].map((id) => `"${id}"`).join(", ")}, or left out for this run's own workspace.`,
+      );
+    }
+    return named;
+  };
 
   const text = (value: unknown, field: string): string => {
     if (typeof value !== "string" || value.length < 1) {
@@ -644,7 +754,7 @@ export function createSystemToolRunner(input: {
       approvalReceived = args[0].pending?.kind === "effect-approval" && result.state === "authorized";
       return result;
     } } : gate;
-    const receipt = await input.mutator.applyPatch(plan, await input.now(), observedGate);
+    const receipt = await mutatorOf().applyPatch(plan, await input.now(), observedGate);
     input.evidence?.noteChange(receipt);
     return `${name === "write" ? "wrote" : "edited"} ${receipt.path} (${name === "write" ? `${receipt.byteLength} bytes, ` : ""}checkpoint ${receipt.checkpointId})\n`
       + (approvalReceived ? "Authorization: approval was received through the host review while this tool waited.\n"
@@ -660,12 +770,13 @@ export function createSystemToolRunner(input: {
     abort,
     origin,
     waitForInput,
+    afterDispatch,
     onQuestion,
     signal,
   }): Promise<string> => {
     switch (registration.name) {
       case "list": {
-        const listed = await reader.list({ path: typeof args.path === "string" ? args.path : "." });
+        const listed = await readerFor(args).list({ path: typeof args.path === "string" ? args.path : "." });
         // 被忽略的默认看不见。它们在磁盘上还在，只是不进默认集合。
         const visible = listed.entries.filter((entry) => input.ignore.isVisible(entry.path));
         return visible.length < 1
@@ -673,14 +784,19 @@ export function createSystemToolRunner(input: {
           : visible.map((entry) => `${entry.kind}\t${entry.path}`).join("\n");
       }
       case "search": {
-        const found = await reader.search({
+        const found = await readerFor(args).search({
           query: text(args.query, "query"),
           path: typeof args.path === "string" ? args.path : ".",
         });
         const visible = found.matches.filter((m) => input.ignore.isVisible(m.path));
-        return visible.length < 1
-          ? "(no matches)"
-          : visible.map((m) => `${m.path}:${m.line}:${m.text}`).join("\n");
+        // 没搜全时说清楚：「没找到」不等于「不存在」，缩小 path 再搜。
+        if (visible.length < 1) {
+          return found.truncated
+            ? "(no matches in the files searched so far — the search stopped before covering everything under this path; search a narrower path, e.g. a subdirectory, before concluding it is absent)"
+            : "(no matches)";
+        }
+        const lines = visible.map((m) => `${m.path}:${m.line}:${m.text}`).join("\n");
+        return found.truncated ? `${lines}\n(more matches may exist: the search stopped early; search a narrower path to see the rest)` : lines;
       }
       case "read": {
         const path = text(args.path, "path");
@@ -689,7 +805,15 @@ export function createSystemToolRunner(input: {
         if (hidden !== undefined) {
           throw createPrologueError("ROOT_PATH_PROTECTED", `"${path}" is not in the default set: ${hidden}.`);
         }
-        return (await reader.read({ path })).text;
+        // A window of lines when asked (or needed for a large file); the reply says which lines it holds.
+        if (args.offset !== undefined || args.limit !== undefined) {
+          const offset = typeof args.offset === "number" && Number.isInteger(args.offset) && args.offset >= 1 ? args.offset : 1;
+          const limit = typeof args.limit === "number" && Number.isInteger(args.limit) && args.limit >= 1 ? Math.min(args.limit, 2000) : 400;
+          const held = await readerFor(args).read({ path, lines: { from: "head", skip: offset - 1, take: limit } });
+          const shown = held.window && held.window.lastLine >= held.window.firstLine ? `lines ${held.window.firstLine}–${held.window.lastLine}` : "no lines";
+          return `${held.text}\n[${shown} of ${held.totalLines ?? "?"}]`;
+        }
+        return (await readerFor(args).read({ path })).text;
       }
 
       case "write": {
@@ -699,7 +823,7 @@ export function createSystemToolRunner(input: {
          * 门在工作区那边：它送进链的是**这条路径**，而不是「叫 write
          * 的工具」。工具那一层递下来的加严和「怎么等人」跟着 `gate` 走。
          */
-        const plan = await input.mutator.preparePatch({
+        const plan = await mutatorOf().preparePatch({
           path: text(args.path, "path"),
           nextText: typeof args.text === "string" ? args.text : text(args.text, "text"),
         });
@@ -708,11 +832,12 @@ export function createSystemToolRunner(input: {
       case "edit": {
         const path = text(args.path, "path");
         const find = text(args.find, "find");
-        const current = (await reader.read({ path })).text;
+        // The whole file is read to make the change, not to show it: a file over 64 KB can still be edited.
+        const current = (await ownReader().read({ path, forEdit: true })).text;
         if (!current.includes(find)) {
           throw createPrologueError("TOOL_ARGUMENTS_INVALID", "That exact text is not in the file.");
         }
-        const plan = await input.mutator.preparePatch({
+        const plan = await mutatorOf().preparePatch({
           path,
           nextText: current.replace(
             find,
@@ -740,7 +865,7 @@ export function createSystemToolRunner(input: {
           );
         }
         commandInvocations += 1;
-        const plan = input.mutator.prepareCommand({
+        const plan = mutatorOf().prepareCommand({
           executable,
           argv,
           operationKey: `run-command:${commandInvocations}`,
@@ -765,7 +890,7 @@ export function createSystemToolRunner(input: {
             if (callId !== undefined && input.onCommandReceipt !== undefined) {
               try {
                 await input.onCommandReceipt(callId, { kind: "workspace-command-receipt", version: 1,
-                  rootRef: input.rootRef, executable, argv, receipt });
+                  rootRef: input.rootRef!, executable, argv, receipt });
               } catch {
                 // The process already ran. A storage failure must not invite
                 // a new command; preserve the existing effect for reconciliation.
@@ -778,7 +903,7 @@ export function createSystemToolRunner(input: {
         };
         const stop = abort?.subscribe(async () => {
           try {
-            await input.mutator.cancelCommand(plan.commandId, "timed-out");
+            await mutatorOf().cancelCommand(plan.commandId, "timed-out");
           } catch {
             // 取消没送成，仍要等到这次执行有个真实结局。
           }
@@ -792,7 +917,7 @@ export function createSystemToolRunner(input: {
           }
         });
         try {
-          running = input.mutator.runCommand(plan, await input.now(), gate);
+          running = mutatorOf().runCommand(plan, await input.now(), gate);
           opened();
           const receipt = await running;
           await record(receipt);
@@ -826,7 +951,7 @@ export function createSystemToolRunner(input: {
           );
         }
         commandInvocations += 1;
-        const plan = input.mutator.prepareCommand({
+        const plan = mutatorOf().prepareCommand({
           executable,
           argv,
           operationKey: `start-command:${String(commandInvocations)}`,
@@ -834,22 +959,25 @@ export function createSystemToolRunner(input: {
         const interactive = args["interactive"] === true;
         const now = await input.now();
         if (interactive) {
-          const opened = await input.mutator.openInteractive(plan, now);
+          const opened = await mutatorOf().openInteractive(plan, now);
           started.set(opened.sessionId, "interactive");
           return `started interactive session ${opened.sessionId}; send input with command-input, read with command-output`;
         }
-        const running = await input.mutator.startBackground(plan, now);
+        input.background?.admit();
+        const running = await mutatorOf().startBackground(plan, now, { outlive: input.background?.outlive === true, ...(gate === undefined ? {} : { gate }) });
         started.set(running.commandId, "background");
-        return `started ${running.commandId} in the background; read it with command-output`;
+        await input.background?.started(running.commandId, `${executable} ${argv.join(" ")}`.trim());
+        return `started ${running.commandId} in the background; read it with command-output, or wait for it with await-commands` +
+          (input.background?.outlive === true ? " (it keeps running after this turn ends; stop it with command-stop when it is no longer needed)" : "");
       }
       case "command-output": {
         const handle = text(args["handle"], "handle");
-        const kind = startedKind(started, handle);
+        const kind = startedKind(started, handle, input.background);
         const cursor = typeof args["cursor"] === "number" ? args["cursor"] : undefined;
         const out =
           kind === "interactive"
-            ? await input.mutator.readInteractive(handle, cursor)
-            : await input.mutator.backgroundOutput(handle, cursor);
+            ? await mutatorOf().readInteractive(handle, cursor)
+            : await mutatorOf().backgroundOutput(handle, cursor);
         return [
           // 游标先给：模型下一次要用它，而它在长输出末尾就找不着了。
           `cursor ${String(out.cursor)}`,
@@ -874,7 +1002,7 @@ export function createSystemToolRunner(input: {
             `${handle} was not started with interactive: true, so nothing can be sent to it.`,
           );
         }
-        await input.mutator.writeInteractive(
+        await mutatorOf().writeInteractive(
           { sessionId: handle, text: text(args["text"], "text") },
           await input.now(),
         );
@@ -882,7 +1010,12 @@ export function createSystemToolRunner(input: {
       }
       case "command-stop": {
         const handle = text(args["handle"], "handle");
-        const kind = startedKind(started, handle);
+        const kind = startedKind(started, handle, input.background);
+        // A command an earlier run (or the parent) started is stopped through the session's list of them.
+        if (!started.has(handle) && input.background !== undefined) {
+          await input.background.stop(handle);
+          return `stopped ${handle}`;
+        }
         /*
          * 两种各用各的那一下。
          *
@@ -893,9 +1026,9 @@ export function createSystemToolRunner(input: {
          * Runtime 上会越积越多。
          */
         if (kind === "interactive") {
-          await input.mutator.closeInteractive(handle);
+          await mutatorOf().closeInteractive(handle);
         } else {
-          await input.mutator.cancelCommand(handle, "cancelled");
+          await mutatorOf().cancelCommand(handle, "cancelled");
         }
         // 已经停了的再停一次**不是错误**。
         started.delete(handle);
@@ -1061,7 +1194,8 @@ export function createSystemToolRunner(input: {
           ...(typeof args.maxToolCalls === "number" ? { maxToolCalls: args.maxToolCalls } : {}),
           ...(typeof args.maxTurns === "number" ? { maxTurns: args.maxTurns } : {}),
           ...(typeof args.workspace === "string" ? { workspace: args.workspace } : {}),
-        });
+          ...(args.claims === undefined ? {} : { claims: boardClaims(args.claims) }),
+        }, afterDispatch !== undefined);
         /*
          * 说得出这活是谁干的。**派了三个角色出去就得分得清**——只说
          * 「一个子 Agent 完成了」的话，父亲手上三份摘要长得一样。
@@ -1072,23 +1206,21 @@ export function createSystemToolRunner(input: {
             : `subagent ${dispatched.handle.character.id}`;
         const workspaceId = dispatched.handle.workspace?.id;
         const where = workspaceId === undefined ? "" : ` workspace ${workspaceId}`;
-        if (dispatched.report === undefined) {
-          /*
-           * 丢到后台了。**回的是把手，不是结果**——把一个还没发生的
-           * 结果说成「已完成」，父亲会照着它往下干。
-           */
-          return `${who} ${dispatched.handle.ref.id}${where} is running; await-subagents will collect it`;
+        const summarize = (report: SubagentReport): string => {
+          const state = report.error?.code === undefined ? report.state : `${report.state} ${report.error.code}`;
+          return [
+            `${who} ${state}${where}: ${report.summary}`,
+            `[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${dispatched.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
+            ...report.refs.map((ref) => `resource ${ref.id}`),
+          ].join("\n");
+        };
+        if (dispatched.collect !== undefined && afterDispatch !== undefined) {
+          const collect = dispatched.collect;
+          afterDispatch(async () => summarize(await collect()));
         }
-        // 回给模型的**只有摘要和引用**。子对话原文不灌进父亲消息。
-        const reportCode = dispatched.report.error?.code;
-        const reportState =
-          reportCode === undefined
-            ? dispatched.report.state
-            : `${dispatched.report.state} ${reportCode}`;
-        return [
-          `${who} ${reportState}${where}: ${dispatched.report.summary}`,
-          ...dispatched.report.refs.map((ref) => `resource ${ref.id}`),
-        ].join("\n");
+        return dispatched.report === undefined
+          ? `${who} ${dispatched.handle.ref.id}${where} is running; await-subagents will collect it`
+          : summarize(dispatched.report);
       }
 
       case "await-subagents": {
@@ -1097,6 +1229,15 @@ export function createSystemToolRunner(input: {
             "TOOL_UNAVAILABLE",
             'The "await-subagents" tool has no executor wired on this Runtime.',
           );
+        }
+        if (args.reportOffset !== undefined) {
+          if (!Number.isSafeInteger(args.reportOffset) || Number(args.reportOffset) < 0 || !Array.isArray(args.refs) || args.refs.length !== 1 || typeof args.refs[0] !== "string") {
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Report pagination requires exactly one subagent ref and a nonnegative integer reportOffset.");
+          }
+          if (!input.subagents.readReport) throw createPrologueError("TOOL_UNAVAILABLE", "Full subagent report reading is not wired on this Runtime.");
+          const page = await input.subagents.readReport(args.refs[0], Number(args.reportOffset));
+          return JSON.stringify({ subagent: args.refs[0], state: page.state, reportOffset: page.offset, totalCharacters: page.total,
+            nextReportOffset: page.nextOffset, reportComplete: page.nextOffset === null, text: page.text });
         }
         const outcome = await input.subagents.wait({
           ...(Array.isArray(args.refs)
@@ -1114,7 +1255,7 @@ export function createSystemToolRunner(input: {
           ...outcome.settled.map((one) => {
             const code = one.report.error?.code;
             const state = code === undefined ? one.report.state : `${one.report.state} ${code}`;
-            return `subagent ${one.handle.ref.id} ${state}: ${one.report.summary}`;
+            return `subagent ${one.handle.ref.id} ${state}: ${one.report.summary}\n[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${one.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`;
           }),
           ...outcome.pending.map((one) => `subagent ${one.ref.id} is still running`),
           outcome.timedOut ? "the wait timed out; the ones above are still running" : "",
@@ -1123,6 +1264,48 @@ export function createSystemToolRunner(input: {
           .join("\n");
       }
 
+      case "await-commands": {
+        if (input.background === undefined) {
+          throw createPrologueError("TOOL_UNAVAILABLE", 'The "await-commands" tool has no background commands wired on this Runtime.');
+        }
+        const handles = Array.isArray(args.handles) ? (args.handles as unknown[]).map(String) : [];
+        if (handles.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"handles" names at least one background command.');
+        for (const handle of handles) startedKind(started, handle, input.background);
+        const until = args.until === "output" ? "output" : "exit";
+        let match: RegExp | undefined;
+        if (typeof args.match === "string") {
+          try { match = new RegExp(args.match); } catch { throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${args.match}" is not a valid regular expression.`); }
+        }
+        if (args.park === true) {
+          if (input.waits === undefined || !input.waits.canPark) {
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", "This run cannot park (a subagent waits inside its run): leave out park and wait here.");
+          }
+          const reason = typeof args.reason === "string" && args.reason.trim().length > 0 ? args.reason.trim() : `background commands ${handles.join(", ")}`;
+          const parked = await input.waits.park(handles.map((handle): WaitCondition => ({ kind: "command", task: handle, until,
+            ...(typeof args.match === "string" ? { match: args.match } : {}), ...(typeof args.cursor === "number" && args.cursor >= 0 ? { cursor: args.cursor } : {}) })), reason);
+          if ("already" in parked) {
+            return `already happened, nothing to wait for; go on:\n${parked.already.text}`;
+          }
+          return `parked (wait ${parked.parked.ref.id}): say in a sentence what you are waiting for, then end your turn without doing what depends on it. ` +
+            "You are resumed with what happened once it does; the commands keep running meanwhile.";
+        }
+        const timeoutMs = typeof args.timeoutMs === "number" && args.timeoutMs >= 0 ? Math.min(args.timeoutMs, 60 * 60 * 1000) : 600_000;
+        const waitSignal = mergeAbort(abort, signal);
+        try {
+          const outcome = await input.background.wait({ handles, until, ...(match === undefined ? {} : { match }),
+            ...(typeof args.cursor === "number" && args.cursor >= 0 ? { cursor: args.cursor } : {}), timeoutMs, ...(waitSignal.signal === undefined ? {} : { signal: waitSignal.signal }) });
+          const lines = outcome.changed.map(({ task, output }) => [
+            `${task.id} (${task.summary}): ${task.state}${task.exitCode === undefined ? "" : ` exit ${String(task.exitCode)}`}`,
+            ...(output?.matched ? [`matched: ${output.matched}`] : []),
+            ...(output?.text ? [`output:\n${output.text}`, `cursor ${String(output.cursor)}`] : []),
+          ].join("\n"));
+          if (outcome.interrupted) lines.push("the wait was stopped before anything happened");
+          if (outcome.timedOut) lines.push(`nothing happened within ${String(timeoutMs)} ms; the commands are still running`);
+          return lines.join("\n");
+        } finally {
+          waitSignal.dispose();
+        }
+      }
       case "steer-subagent": {
         if (input.subagents === undefined) {
           throw createPrologueError(
@@ -1260,14 +1443,78 @@ export function createSystemToolRunner(input: {
             return `session ${id}`;
           }
           case "session-send": {
+            // A handover may name steps of a plan this session holds: they are checked before anything is sent.
+            const handing = args.kind === "handoff" && Array.isArray(args.steps) ? (args.steps as unknown[]).map(String) : [];
+            const withoutSteps = "To hand work over without plan steps, leave out board and steps and say in the body what the recipient takes over.";
+            if (args.kind === "handoff" && (args.board !== undefined) !== (handing.length > 0)) {
+              throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Plan steps are handed over with both board and steps. ${withoutSteps} Nothing was sent.`);
+            }
+            const handBoard = handing.length > 0 ? text(args.board, "board") : undefined;
+            if (handBoard !== undefined) {
+              const surface = input.board;
+              if (surface?.handOver === undefined) throw createPrologueError("TOOL_UNAVAILABLE", `This run has no task board to hand steps from. ${withoutSteps} Nothing was sent.`);
+              const me = input.session?.();
+              for (const step of handing) {
+                let node: Awaited<ReturnType<typeof surface.read>>["nodes"][number] | undefined;
+                try {
+                  [node] = (await surface.read({ board: handBoard, node: step, state: undefined, limit: undefined, cursor: undefined })).nodes;
+                } catch (error) {
+                  // A board that is not an id, or one this run cannot read, is the model's mistake to correct, told how.
+                  if (!["RUNTIME_OPTIONS_INVALID", "TASKBOARD_NOT_FOUND", "TOOL_DENIED"].includes(String((error as { code?: unknown }).code))) throw error;
+                  throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${handBoard}" is not a task board of your plan. ${withoutSteps} Nothing was sent.`);
+                }
+                if (node === undefined || node.assignee?.kind !== "session" || node.assignee.id !== me?.id || ["succeeded", "failed", "cancelled"].includes(node.state)) {
+                  throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Step "${step}" is not an unfinished step of yours on board ${handBoard}; only those can be handed over. ${withoutSteps} Nothing was sent.`);
+                }
+              }
+            }
+            const handedNote = handBoard === undefined ? "" : `\n\nSteps handed over to you on task board ${handBoard}: ${handing.join(", ")}. They are yours now: report on them with board-report.`;
+            // A notice to several sessions: one envelope each, under the same fan-out bound as any other sending.
+            if (Array.isArray(args.recipients)) {
+              if (args.to !== undefined) throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Give either "to" or "recipients", not both.');
+              if (args.kind !== "notice") throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Only a notice goes to several sessions at once; send a request to one session with "to".');
+              const recipients = [...new Set((args.recipients as unknown[]).map(String))];
+              if (recipients.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"recipients" names at least one session.');
+              const sent: string[] = [];
+              for (const [index, one] of recipients.entries()) {
+                const each = await orchestration.send({ to: one, kind: "notice", body: text(args.body, "body"), idempotencyKey: `${text(args.idempotencyKey, "idempotencyKey")}.${String(index)}` });
+                sent.push(`envelope ${each.id} to ${one} is ${each.state}`);
+              }
+              return sent.join("\n");
+            }
             const receipt = await orchestration.send({
               to: text(args.to, "to"),
               kind: text(args.kind, "kind"),
-              body: text(args.body, "body"),
+              body: text(args.body, "body") + handedNote,
               idempotencyKey: text(args.idempotencyKey, "idempotencyKey"),
+              ...(typeof args.inReplyTo === "string" ? { inReplyTo: args.inReplyTo } : {}),
+              ...(args.wait === true ? { awaitReply: true } : {}),
             });
+            // Waiting for the answer parks this session on it: it is resumed when the answer comes, not asked to look.
+            // The envelope is sent either way; a wait that would close a circle is refused, and the model is told why.
+            let circle: string | undefined;
+            if (args.wait === true && input.waits?.canPark === true) {
+              try {
+                await input.waits.park([{ kind: "envelope", envelope: receipt.id }], `the answer to envelope ${receipt.id}: ${text(args.body, "body").slice(0, 300)}`);
+              } catch (error) {
+                if ((error as { code?: unknown }).code !== "WAIT_CYCLE") throw error;
+                circle = (error as { message?: string }).message ?? "it is already waiting on this session";
+              }
+            }
+            // The steps change hands once the handover is sent; the handover is on each step's record.
+            const handed: string[] = [];
+            if (handBoard !== undefined && input.board?.handOver !== undefined) {
+              for (const step of handing) {
+                await input.board.handOver({ board: handBoard, node: step, to: text(args.to, "to"), note: `handed over with envelope ${receipt.id}` });
+                handed.push(step);
+              }
+            }
             // **送达不是接受。** 回执如实说现在到哪一步。
-            return `envelope ${receipt.id} is ${receipt.state}`;
+            return `envelope ${receipt.id} is ${receipt.state}` + (handed.length > 0 ? `; steps ${handed.join(", ")} are now held by session ${text(args.to, "to")}` : "") + (circle !== undefined
+              ? `; it was sent, but you cannot wait for its answer: ${circle}`
+              : args.wait === true
+              ? "; you asked to wait for the answer: say what you are waiting for and end this turn, without doing what depends on it"
+              : "");
           }
           case "session-wait": {
             const held = await orchestration.waitOn(text(args.envelope, "envelope"));
@@ -1363,7 +1610,9 @@ export function createSystemToolRunner(input: {
             if (held.nodes.length < 1) {
               return [head, "(no steps match)"].join("\n");
             }
-            const lines = held.nodes.map((node) => describeNode(node, asked !== undefined));
+            const lines = held.nodes.map((node) =>
+              describeNode(node, asked !== undefined, board.name === undefined ? undefined : (one) => board.name!(one)),
+            );
             return [
               head,
               ...lines,
@@ -1410,6 +1659,12 @@ export function createSystemToolRunner(input: {
             return `board at version ${String(held.version)}`;
           }
           default: {
+            if (args.state === "ready") {
+              const original = await board.read({ board: text(args.board, "board"), node: text(args.node, "node"), state: undefined, limit: undefined, cursor: undefined });
+              if (original.version !== version() || original.nodes[0]?.state !== "blocked") {
+                throw createPrologueError("TASKBOARD_CONFLICT", "Only an originally blocked step at the current board version can report ready.");
+              }
+            }
             const held = await board.report({
               board: text(args.board, "board"),
               version: version(),
@@ -1855,12 +2110,13 @@ export function createSystemToolRunner(input: {
 function startedKind(
   started: ReadonlyMap<string, "background" | "interactive">,
   handle: string,
+  background?: { find(handle: string): BackgroundTask | undefined },
 ): "background" | "interactive" {
-  const kind = started.get(handle);
+  const kind = started.get(handle) ?? (background?.find(handle) === undefined ? undefined : "background");
   if (kind === undefined) {
     throw createPrologueError(
       "TOOL_ARGUMENTS_INVALID",
-      `"${handle}" was not started by this run; start-command hands out the handles.`,
+      `"${handle}" is not a command this session (or the one that dispatched it) started; start-command hands out the handles.`,
     );
   }
   return kind;
@@ -1885,13 +2141,16 @@ function parseAskUserQuestions(raw: unknown): readonly PendingQuestion[] | undef
       throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Each question needs "options".');
     }
     const options = row.options.map((opt, optIndex) => {
-      if (typeof opt === "string") {
-        if (opt.length < 1) {
+      // Models often write a choice as { label, description }: the label is the choice.
+      const named = opt !== null && typeof opt === "object" ? (opt as Record<string, unknown>) : undefined;
+      const label = typeof opt === "string" ? opt : [named?.label, named?.text, named?.value].find((value): value is string => typeof value === "string");
+      if (label !== undefined) {
+        if (label.length < 1) {
           throw createPrologueError("TOOL_ARGUMENTS_INVALID", "An option label may not be empty.");
         }
-        return { index: optIndex, label: opt };
+        return { index: optIndex, label };
       }
-      throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Question options must be strings.");
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Question options are plain labels, like "options": ["Rename now", "Keep the old name"].');
     });
     return {
       index,

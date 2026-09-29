@@ -41,7 +41,7 @@ export interface MutationLimits {
   readonly mayMutateFiles: boolean;
   readonly mayRunCommands: boolean;
 }
-import { isReadOnlyMetadata, type AuthorizedRoot } from "./root.js";
+import { isReadOnlyMetadata, MAX_LARGE_READ, type AuthorizedRoot } from "./root.js";
 
 /**
  * 一次可见的补丁提案。**准备阶段磁盘写入为零**——它只读当前内容、
@@ -129,6 +129,10 @@ export interface CommandReview {
   readonly timeoutMs: number;
   readonly escalate: boolean;
   readonly operationKey?: string;
+  /** Started in the background: it does not end the tool call, and runs on after it. */
+  readonly background?: true;
+  /** A background command that keeps running after the run that started it ends. */
+  readonly outlivesRun?: true;
 }
 
 /** 工作区跑完一条命令后的公开回执：Host 事实加上 commandId 与 Effect 关联。 */
@@ -218,7 +222,8 @@ export interface WorkspaceMutator {
    * **放后台不降低门槛**：过的是和前台同一条副作用链、同一道策略。
    * 这里只是不等它结束。
    */
-  startBackground(plan: CommandPlan, now: ClockReading): Promise<{ readonly commandId: string }>;
+  /** With `outlive`, the command is not stopped when this mutator's run ends: it belongs to the session. */
+  startBackground(plan: CommandPlan, now: ClockReading, options?: { readonly outlive?: boolean; readonly gate?: EffectGate }): Promise<{ readonly commandId: string }>;
   /** 取到目前为止的输出。有界，可带游标续取。 */
   backgroundOutput(commandId: string, cursor?: number): Promise<BackgroundOutput>;
   /** 等它结束。已经结束的立刻返回。 */
@@ -479,7 +484,8 @@ export function createWorkspaceMutator(input: {
       let baseExists = false;
       let baseDigest: string | undefined;
       try {
-        const held = await input.host.readFile({ rootRef, path });
+        // The base is only diffed, never shown whole, so a file up to 2MB can be changed.
+        const held = await input.host.readFile({ rootRef, path, maxBytes: MAX_LARGE_READ });
         baseText = held.text;
         baseDigest = held.digest;
         baseExists = true;
@@ -745,9 +751,28 @@ export function createWorkspaceMutator(input: {
       await Promise.all([...inflight].map((id) => requestCancel(id, "cancelled")));
     },
 
-    async startBackground(plan, now): Promise<{ commandId: string }> {
-      const origin = boundOrigin();
-      const effect = await input.effects.prepare(
+    async startBackground(plan, now, options): Promise<{ commandId: string }> {
+      /*
+       * Reviewed like any command: the person sees exactly what will run, and that it keeps running — the review says
+       * it is a background command, and whether it outlives this run.
+       */
+      const reviewRef = await input.publishReview(
+        Object.freeze({
+          kind: "workspace-command",
+          version: 1,
+          rootRef,
+          executable: plan.executable,
+          argv: plan.argv,
+          cwd: plan.cwd,
+          envAllowlist: plan.envAllowlist,
+          timeoutMs: plan.timeoutMs,
+          escalate: plan.escalate === true,
+          background: true,
+          ...(options?.outlive === true ? { outlivesRun: true } : {}),
+          ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
+        }),
+      );
+      const effect = await gated(
         {
           kind: "mutate-external",
           subject: { what: "command", executable: plan.executable, argv: plan.argv },
@@ -756,10 +781,12 @@ export function createWorkspaceMutator(input: {
           // 「跑一下就完」不是同一件事。
           summary: `${plan.executable} ${plan.argv.join(" ")}`.trim() + " (in the background)",
           inputFingerprint: plan.fingerprint,
-          ...(origin === undefined ? {} : { origin }),
+          reviewRef,
         },
         now,
+        options?.gate,
       );
+      if (effect.state === "cancelled") throw notDispatchedError();
       let handle: { commandId: string } | undefined;
       await input.effects.dispatch(effect.ref, {
         recheck: () => input.limits.mayRunCommands,
@@ -770,7 +797,7 @@ export function createWorkspaceMutator(input: {
       if (handle === undefined) {
         throw createPrologueError("COMMAND_FAILED", "That background command produced no handle.");
       }
-      started.add(handle.commandId);
+      if (options?.outlive !== true) started.add(handle.commandId);
       return handle;
     },
 

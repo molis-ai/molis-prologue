@@ -48,8 +48,11 @@ fn denied(message: &'static str) -> HostError {
 fn is_loopback_host(host: &str) -> bool {
     host == "localhost"
         || host == "::1"
+        || host == "[::1]"
         || host.ends_with(".localhost")
-        || host.starts_with("127.")
+        || host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// 不该让请求打到的地址段。挡的是「用一个能过闸的名字把流量引到内网」，
@@ -81,7 +84,9 @@ fn is_private_host(host: &str) -> bool {
     if lower.starts_with("fc") || lower.starts_with("fd") {
         return true;
     }
-    if lower.starts_with("fe8") || lower.starts_with("fe9") || lower.starts_with("fea")
+    if lower.starts_with("fe8")
+        || lower.starts_with("fe9")
+        || lower.starts_with("fea")
         || lower.starts_with("feb")
     {
         return true;
@@ -146,4 +151,47 @@ pub fn check_redirect(
         ));
     }
     Ok(next)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_loopback_does_not_allow_hostname_lookalikes() {
+        let allowance = NetworkAllowance {
+            model: true,
+            loopback: true,
+            ..Default::default()
+        };
+        for url in [
+            "http://localhost:11434/v1",
+            "http://model.localhost/v1",
+            "http://127.0.0.1/v1",
+            "http://127.2.3.4/v1",
+            "http://[::1]/v1",
+        ] {
+            assert!(check_target(url, &allowance).is_ok(), "{url}");
+            assert!(
+                check_target(
+                    url,
+                    &NetworkAllowance {
+                        model: true,
+                        ..Default::default()
+                    }
+                )
+                .is_err(),
+                "{url}"
+            );
+        }
+        for url in [
+            "http://localhost.example.com/v1",
+            "http://127.example.com/v1",
+            "http://127.0.0.1.example.com/v1",
+            "http://localhost@api.example.com/v1",
+            "http://192.168.0.1/v1",
+        ] {
+            assert!(check_target(url, &allowance).is_err(), "{url}");
+        }
+    }
 }

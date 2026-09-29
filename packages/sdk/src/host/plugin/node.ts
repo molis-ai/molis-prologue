@@ -8,6 +8,7 @@ import {
   zeroize,
   type AppIdentity,
   type ClockReading,
+  type PrologueError,
 } from "../../kernel/core/index.js";
 import type {
   CredentialSnapshot,
@@ -35,6 +36,7 @@ import {
   HOST_PROTOCOL_MINOR,
   CHANNELS_NEEDING_CREDENTIAL,
   isChannelAllowed,
+  isLoopbackHost,
   MAX_REDIRECTS,
   type CheckedTarget,
   type HostSandboxPosture,
@@ -89,6 +91,8 @@ interface CallRecord {
   authScheme: string;
   extraHeaders: Record<string, string>;
   method: ModelNetworkMethod;
+  imageDownload: boolean;
+  maxResponseBytes?: number;
   channel: string;
   status: ModelNetworkInspectStatus;
   abort: AbortController;
@@ -100,6 +104,7 @@ interface CallRecord {
 
 
 function readNetworkMethod(value: string | undefined): ModelNetworkMethod {
+  if (value === "GET") return "GET";
   if (value === undefined || value === "POST") {
     return "POST";
   }
@@ -161,6 +166,25 @@ const NEVER_LEFT: ReadonlySet<string> = new Set([
 const PROVIDER_SAYS_RETRY: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
 
 /**
+ * The connection itself failed — reset, closed, or never finished connecting — with nothing back from the provider.
+ * Only these count as "unanswered": an error without such a cause (or a certificate failure, or a response that
+ * started) is not a dropped connection, and is never sent again for it. A provider slow to answer (headers timeout)
+ * is not here either: it has the request and is working on it.
+ */
+const DROPPED_CONNECTION: ReadonlySet<string> = new Set([
+  "ECONNRESET",
+  "ECONNABORTED",
+  "EPIPE",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENETDOWN",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CLOSED",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+/**
  * `Retry-After` 可以是秒数，也可以是 HTTP 日期。两种都读，读不动就
  * 当没给——**读错一个数比没有更糟**，会让引擎等一个凭空来的时长。
  */
@@ -180,6 +204,10 @@ function parseRetryAfter(header: string | null, nowMs: number): number | undefin
 }
 
 export interface NodeHostOptions {
+  /** Trusted App revocation check after preparation, before every network dispatch (including MCP and redirect hops). Can deny, never bypass Host policy. */
+  readonly beforeNetworkDispatch?: () => void | Promise<void>;
+  /** Trusted App revocation check after preparation, immediately before model bytes leave. Can deny, never bypass Host policy. */
+  readonly beforeModelDispatch?: () => void | Promise<void>;
   /**
    * 落盘根目录。不给就用本机默认位置。**这是 Host 的内部事实**，
    * 只在这里出现一次，不会顺着回执流到 App。
@@ -194,6 +222,15 @@ export interface NodeHostOptions {
    * 语义一个字不改（AGENTS.md §3.5.3：两者可替换接线，不可替换语义）。
    */
   readonly resolveHost?: (hostname: string) => Promise<readonly string[]>;
+  /**
+   * A model call that failed before any response came back — the connection was reset, closed or timed out — may be
+   * sent again, under the Runtime's retry policy.
+   *
+   * **Off by default.** The provider may have received the request before the connection died, so a second send can
+   * be billed twice. An App whose person prefers the round to go on over a manual "continue" turns this on; a call
+   * that failed after its response started never is (its answer would be spliced from two).
+   */
+  readonly retryUnansweredModelCalls?: boolean;
 }
 
 /**
@@ -490,21 +527,29 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
           "That HTTP method is not allowed on this network channel.",
         );
       }
-      if (input.channel === "model" && input.authScheme === "none") {
+      const download = input.imageDownloadOf === undefined ? undefined : calls.get(input.imageDownloadOf.id);
+      if (input.maxResponseBytes !== undefined && (!Number.isSafeInteger(input.maxResponseBytes) || input.maxResponseBytes < 1)) throw createPrologueError("MODEL_REQUEST_INVALID", "A response bound must be a positive byte count.");
+      if (input.imageDownloadOf !== undefined && (input.channel !== "model" || method !== "GET" || !download || download.channel !== "model" || download.status !== "completed" || download.imageDownload || input.authScheme !== "none" || input.credentialRef !== undefined || input.body.byteLength !== 0 || Object.keys(input.extraHeaders ?? {}).length || input.attachments?.length || input.maxResponseBytes === undefined)) throw createPrologueError("MODEL_REQUEST_INVALID", "Image downloads require a completed model call and no credentials or request content.");
+      if (method === "GET" && !download) throw createPrologueError("MODEL_REQUEST_INVALID", "GET is reserved for model image downloads.");
+      const wanted = new URL(input.endpoint);
+      const localNoAuth = allowance.loopback === true && isLoopbackHost(wanted.hostname) && input.credentialRef === undefined;
+      if (download && (wanted.username || wanted.password || wanted.protocol !== "https:" && !(localNoAuth && wanted.origin === new URL(download.endpoint).origin) || isLoopbackHost(wanted.hostname) && wanted.origin !== new URL(download.endpoint).origin)) throw createPrologueError("NETWORK_TARGET_DENIED", "An image download needs public HTTPS or its original loopback model origin.");
+      if (input.channel === "model" && input.authScheme === "none" && !download && !localNoAuth) {
         throw createPrologueError(
           "MODEL_NETWORK_FAILED",
           `Egress on the "${input.channel}" channel needs a credential.`,
         );
       }
       // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。
-      const target = checkNetworkTarget(input.endpoint, allowance);
+      const targetAllowance = download ? { ...allowance, loopback: localNoAuth && wanted.origin === new URL(download.endpoint).origin } : allowance;
+      const target = checkNetworkTarget(input.endpoint, targetAllowance);
       /*
        * 名字过了闸还不够——**把它真的解析一遍，逐个地址核**。
        *
        * `evil.example.com` 是个公网名字，A 记录却可以指向
        * `169.254.169.254`。只看名字的话这一枪就打进元数据服务了。
        */
-      await assertTargetResolves(target.url, allowance, resolveHost);
+      await assertTargetResolves(target.url, targetAllowance, resolveHost);
       /*
        * **有几条通道必须带钥匙**，名单在 `CHANNELS_NEEDING_CREDENTIAL`。
        *
@@ -513,7 +558,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
        * 的事，不该由一个否定式替它决定。
        */
       if (input.credentialRef === undefined) {
-        if (CHANNELS_NEEDING_CREDENTIAL.includes(input.channel)) {
+        if (CHANNELS_NEEDING_CREDENTIAL.includes(input.channel) && !(input.authScheme === "none" && (download || localNoAuth))) {
           throw createPrologueError(
             "MODEL_NETWORK_FAILED",
             `Egress on the "${input.channel}" channel needs a credential.`,
@@ -550,6 +595,8 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
         authScheme: input.authScheme,
         extraHeaders: { ...(input.extraHeaders ?? {}) },
         method,
+        imageDownload: download !== undefined,
+        ...(input.maxResponseBytes === undefined ? {} : { maxResponseBytes: input.maxResponseBytes }),
         channel: input.channel,
         status: "prepared",
         abort: new AbortController(),
@@ -650,6 +697,8 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       }
       if (record.authScheme === "x-api-key") {
         headers.set("x-api-key", secret);
+      } else if (record.authScheme === "x-goog-api-key") {
+        headers.set("x-goog-api-key", secret);
       } else if (record.authScheme === "bearer") {
         headers.set("authorization", `Bearer ${secret}`);
       }
@@ -688,11 +737,24 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
          * 之后任何一种挂法——连接被拒、读到一半断线、进程被杀——都不该
          * 让引擎以为它没出去过。下面的 `catch` 只在能确定没上线时翻回来。
          */
+        if (options.beforeNetworkDispatch || (record.channel === "model" && options.beforeModelDispatch)) {
+          try {
+            if (options.beforeNetworkDispatch) await awaitDispatchGuard(options.beforeNetworkDispatch(), signal);
+            if (record.channel === "model" && options.beforeModelDispatch) await awaitDispatchGuard(options.beforeModelDispatch(), signal);
+          } catch (error) {
+            // 等到超时或被取消的，保留原来的意思；只有 App 说「不行」才算拒绝。
+            if (isCancelled() || signal.aborted) throw error;
+            setStatus("failed");
+            throw dispatchDenied(error);
+          }
+        }
+        if (isCancelled()) return "cancelled";
         record.dispatched = true;
         response = await fetch(target.url, {
           method: record.method,
           headers,
-          body,
+          ...(record.method === "GET" ? {} : { body }),
+          credentials: "omit",
           redirect: "manual",
           signal,
         }).catch((error: unknown) => {
@@ -701,9 +763,15 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
           }
           const cause = (error as { cause?: { code?: unknown } }).cause;
           const code = typeof cause?.code === "string" ? cause.code : "";
+          // Say which way it failed: "fetch failed" alone does not tell a refused connection from a dropped one.
+          if (code && error instanceof Error && !error.message.includes(code)) error.message = `${error.message} (${code})`;
           if (NEVER_LEFT.has(code)) {
             // 名字没解出来、连接被拒——重发是安全的。
             record.dispatched = false;
+            record.retryable = true;
+          } else if (options.retryUnansweredModelCalls === true && record.channel === "model" && DROPPED_CONNECTION.has(code)) {
+            // No response came back at all: sent again if the App chose so. It may have reached the provider, so it
+            // stays "dispatched" (its usage is recorded as unknown), and only the retry policy bounds how often.
             record.retryable = true;
           }
           setStatus("failed");
@@ -714,6 +782,10 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
         }
         if (response.status < 300 || response.status >= 400) {
           break;
+        }
+        if (record.imageDownload) {
+          await response.body?.cancel();
+          throw createPrologueError("NETWORK_TARGET_DENIED", "Image downloads cannot follow redirects.");
         }
         if (hop >= MAX_REDIRECTS) {
           setStatus("failed");
@@ -735,6 +807,12 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
         // 每一跳都重新解析并逐个核——否则第一跳干净、第二跳指进内网。
         await assertTargetResolves(target.url, allowance, resolveHost);
       }
+      const declaredLength = Number(response.headers.get("content-length"));
+      if (record.maxResponseBytes !== undefined && declaredLength > record.maxResponseBytes) {
+        await response.body?.cancel();
+        setStatus("failed");
+        throw createPrologueError("MODEL_RESPONSE_INVALID", "The model response exceeded its byte limit.");
+      }
       if (!response.ok) {
         // 只认对方自己说的。400 这类是请求本身不对，重发一百次也一样。
         record.retryable = PROVIDER_SAYS_RETRY.has(response.status);
@@ -747,7 +825,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
           setStatus("failed");
           throw createPrologueError(
             "MODEL_HTTP_ERROR",
-            `The model provider rejected the request (${response.status}).`,
+            `The model provider rejected the request (${response.status}).`, { status: response.status },
           );
         }
       } else if (input.onResponse !== undefined) {
@@ -782,7 +860,10 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       };
       try {
         armIdle();
+        let receivedBytes = 0;
         for await (const chunk of response.body) {
+          receivedBytes += chunk.byteLength;
+          if (record.maxResponseBytes !== undefined && receivedBytes > record.maxResponseBytes) throw createPrologueError("MODEL_RESPONSE_INVALID", "The model response exceeded its byte limit.");
           if (isCancelled()) {
             return "cancelled";
           }
@@ -954,7 +1035,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       return workspace.search(input.rootRef, input.query, input.path);
     },
     async readFile(input) {
-      return workspace.read(input.rootRef, input.path);
+      return workspace.read(input.rootRef, input.path, input.maxBytes);
     },
     async readBytes(input) {
       return workspace.readBytes(input.rootRef, input.path, input.offset, input.length);
@@ -1044,4 +1125,24 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
     // 字节走 Host 的句柄到句柄搬运，域代码拿不到整份。
     intake,
   };
+}
+
+/**
+ * App 的撤权复核拒绝了这一次派出（授权被收回、Character 被停用）。
+ *
+ * **不是网络失败**：一个字节都没出本机，重发或换备选得到的还是同一个答复。
+ * 报成 `MODEL_NETWORK_FAILED` 会让人去查网络。App 给的原因保留在消息里。
+ */
+function dispatchDenied(error: unknown): PrologueError {
+  const mapped = errorFromUnknown(error);
+  if (mapped.code === "CANCELLED" || mapped.code === "EFFECT_NOT_AUTHORIZED") return mapped;
+  return createPrologueError("EFFECT_NOT_AUTHORIZED", `The App refused this network dispatch before sending: ${mapped.safeMessage}`);
+}
+
+async function awaitDispatchGuard(work: void | Promise<void>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  let abort: (() => void) | undefined;
+  try { await Promise.race([work, new Promise<never>((_resolve, reject) => { abort = () => reject(signal.reason); signal.addEventListener("abort", abort, { once: true }); })]); }
+  finally { if (abort) signal.removeEventListener("abort", abort); }
+  signal.throwIfAborted();
 }
