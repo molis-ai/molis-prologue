@@ -9,8 +9,11 @@ import {
  * 一条记忆能被谁看见。
  *
  * **彼此隔离。** 会话范围的记忆不该在另一条会话里冒出来。
+ *
+ * `project`：App 自己的一个项目（归属者是项目标识）。同一个人在两个项目里记下的东西各在各的格子里，
+ * 不因为是同一个人、同一个角色就互相召回——不是给个人记忆贴一张项目标签。
  */
-export type MemoryScope = "user" | "app" | "character" | "session";
+export type MemoryScope = "user" | "app" | "character" | "session" | "project";
 
 export interface MemoryInput {
   readonly scope: MemoryScope;
