@@ -370,7 +370,12 @@ export type ModelEvent =
    * 只记 `running` / `pausing` / `paused`。终态仍走 `completed` /
    * `failed` / `cancelled`，不在这里再造一份。
    */
-  | Readonly<{ type: "agent-control"; state: "running" | "pausing" | "paused" }>
+  | Readonly<{
+      type: "agent-control";
+      state: "running" | "pausing" | "paused" | "sleeping";
+      /** `sleeping` 才有：睡到什么时候（墙钟毫秒）。 */
+      untilMs?: number;
+    }>
   /** 整批工具未执行，已请求模型纠正；不代表纠正成功，不含原始工具名或参数。 */
   | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" | "stop-held" }>
   /** Explicit recovery of an interrupted Run, never a reconstructed tool transcript. */

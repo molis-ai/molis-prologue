@@ -4866,6 +4866,19 @@ export async function createRuntime(
           const adapter = selectAdapter(target.protocol);
           assertParamsSupported(adapter, packed.params ?? {});
         },
+        /*
+         * 睡眠的定时器在这儿：域这一层不碰时钟也不起定时器。到点只是
+         * `resume()`——中途被取消、被人提前叫醒的，到点再来就是空操作。
+         * `unref`：一条十分钟的睡眠不该拖住进程退出。
+         */
+        maxSleepMs: config.agent.sleep.maxMs,
+        onSleep: (ms) => {
+          const timer = setTimeout(() => {
+            if (control.state === "sleeping") control.resume();
+          }, ms);
+          timer.unref?.();
+          return { nowMs: Date.now() };
+        },
       });
       /*
        * 待办清单挂在这一跑上。**变化走 Run 的事件流**——另开一条订阅
@@ -5202,6 +5215,8 @@ export async function createRuntime(
             window: assembledContext.pack.windowTokens,
             basis: assembledContext.pack.basis,
           }),
+          // 自节奏休眠落到这一跑的控制面；上限和形状在那儿核。
+          sleep: (ms) => control.sleep(ms),
           findTools: (query) => {
             const { all, split } = splitSpecs();
             if (split.deferred.length === 0) {
@@ -5575,6 +5590,12 @@ export async function createRuntime(
           lastControl = next;
           if (next === "running" || next === "pausing" || next === "paused") {
             ctx.emit({ type: "agent-control", state: next });
+          } else if (next === "sleeping") {
+            ctx.emit({
+              type: "agent-control",
+              state: next,
+              ...(control.sleepUntilMs === undefined ? {} : { untilMs: control.sleepUntilMs }),
+            });
           }
         });
         stopListening = ctx.onCancelRequest(() => {

@@ -54,6 +54,8 @@ export interface ModuleConfig {
     maxWallClockMs?: number;
     /** 空转熔断的三个上限。**保守默认**：误触发比多花一次调用更难查。 */
     breaker?: Partial<BreakerLimits>;
+    /** 一次自节奏休眠最长多久（毫秒）。默认 10 分钟。 */
+    sleep?: Readonly<{ maxMs?: number }>;
   }>;
   readonly context?: Readonly<{
     /**
@@ -160,6 +162,8 @@ export interface ResolvedConfig {
     maxWallClockMs: number;
     /** 空转熔断的三个上限。预算管「花了多少」，它管「有没有在原地打转」。 */
     breaker: BreakerLimits;
+    /** 一次自节奏休眠最长多久。睡着也算这一跑的墙钟。 */
+    sleep: Readonly<{ maxMs: number }>;
   }>;
   readonly context: Readonly<{
     instructionNames: readonly string[];
@@ -242,6 +246,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     diagnosticCommands: Object.freeze([...DEFAULT_DIAGNOSTIC_COMMANDS]),
     maxWallClockMs: 15 * 60 * 1000,
     breaker: DEFAULT_BREAKER_LIMITS,
+    sleep: Object.freeze({ maxMs: 10 * 60 * 1000 }),
   }),
   context: Object.freeze({
     instructionNames: Object.freeze(["AGENTS.md", "CLAUDE.md", ".prologue/instructions.md"]),
@@ -325,6 +330,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...resolved.agent,
         ...strip(layer.agent),
         breaker: Object.freeze({ ...resolved.agent.breaker, ...strip(layer.agent?.breaker) }),
+        sleep: Object.freeze({ ...resolved.agent.sleep, ...strip(layer.agent?.sleep) }),
       }),
       context: Object.freeze({ ...resolved.context, ...strip(layer.context) }),
       tool: Object.freeze({

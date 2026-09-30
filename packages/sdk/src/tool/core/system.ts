@@ -138,6 +138,11 @@ export const SYSTEM_TOOL_NAMES = [
    * 再继续」。
    */
   "context-remaining",
+  /*
+   * 自己定节奏。模型要等一个外部系统、给人留一会儿，原来只能空转调工具。
+   * 这是**这一跑自己睡一会儿**，不是停靠等待（那是结束这一跑、等条件叫）。
+   */
+  "sleep",
 ] as const;
 
 export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
@@ -1337,6 +1342,22 @@ const BLUEPRINTS: readonly Blueprint[] = [
       "How much room is left in this turn's context window. Check it before starting something long: " +
       "running out mid-task leaves the work half done and the reason invisible.",
     parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
+    effectKind: "safe-read",
+    needs: undefined,
+  },
+  {
+    name: "sleep",
+    description:
+      "Pause this run for a bounded number of milliseconds and continue afterwards on your own; use it to wait " +
+      "for an external system or to poll at a sensible pace. Nothing is spent while asleep. Your current tool batch " +
+      "finishes first; you are woken when the time is up. To wait for a background command use await-commands instead.",
+    parameters: {
+      type: "object",
+      properties: { ms: { type: "number", description: "How long to sleep, in milliseconds. Bounded by the App." } },
+      required: ["ms"],
+      additionalProperties: false,
+    },
+    // 什么都不改：它不进副作用链。
     effectKind: "safe-read",
     needs: undefined,
   },

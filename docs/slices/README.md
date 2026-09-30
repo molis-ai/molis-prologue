@@ -30,6 +30,7 @@
 - [`mcp-rule-allow.md`](./mcp-rule-allow.md)：done（2026-09-30，对照别家 harness 第 8 项：MCP 工具按规则放行；不改代码，补真实 Host 证据与分册）。
 - [`sandbox-grants.md`](./sandbox-grants.md)：done（2026-09-30，对照别家 harness 第 9 项：沙箱内点名扩权；OS 级放开随真隔离一起做，两台 Host 仍报 `absent`）。
 - [`subagent-writeback.md`](./subagent-writeback.md)：done（2026-09-30，对照别家 harness 第 10 项：子任务后台化与父亲让出；顺手补上「已接受的注入不进 Agent 包」的旧缺口）。
-- 当前无 active 切片。下一项是对照清单的第 11 项：Run 内自节奏休眠。
+- [`agent-sleep.md`](./agent-sleep.md)：done（2026-09-30，对照别家 harness 第 11 项：Run 内自节奏休眠）。
+- 当前无 active 切片。下一项是对照清单的第 12 项：旧工具观察微压缩。
 
 **下一项做什么看 [`requirement-order.md`](./requirement-order.md)**：从上往下第一个不是 `[x]` 的项。产品最终结果和验证里程碑见根目录 [`GOAL.md`](../../GOAL.md)。

@@ -676,6 +676,10 @@ export function createSystemToolRunner(input: {
     readonly window: number;
     readonly basis: string;
   };
+  /**
+   * 让这一跑睡一会儿：落到 Agent 控制面的 `sleep`。没接就是这一次不在一条 Run 里跑。
+   */
+  readonly sleep?: (ms: number) => { readonly untilMs: number };
   readonly readImage?: (path: string) => Promise<{
     readonly ref: string;
     readonly mediaType: string;
@@ -1842,6 +1846,19 @@ export function createSystemToolRunner(input: {
         }
         return `${held.text ?? ""}${tail}`;
       }
+      case "sleep": {
+        if (input.sleep === undefined) {
+          throw createPrologueError(
+            "TOOL_UNAVAILABLE",
+            'The "sleep" tool only means something inside a run; this one has no run to pause.',
+          );
+        }
+        const ms = typeof args.ms === "number" ? args.ms : Number.NaN;
+        // 上限与形状在控制面核：超了当场失败，不截短。
+        const { untilMs } = input.sleep(ms);
+        return `sleeping ${String(ms)} ms (until ${String(untilMs)}); this batch finishes first and the run continues on its own when the time is up`;
+      }
+
       case "context-remaining": {
         if (input.contextRemaining === undefined) {
           throw createPrologueError(

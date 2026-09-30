@@ -11,6 +11,8 @@ export type AgentControlState =
   | "running"
   | "pausing"
   | "paused"
+  /** 自节奏休眠：到下一个模型边界停住，到点自己接着。 */
+  | "sleeping"
   | "stopped"
   | "cancelled"
   | "completed"
@@ -54,8 +56,17 @@ export interface AgentControl {
    * 恢复前为零。重复请求保持当前暂停状态。
    */
   pause(): void;
-  /** 恢复。从那个边界继续，**不重放已有回执的副作用**。 */
+  /** 恢复。从那个边界继续，**不重放已有回执的副作用**。睡着的也用它叫醒。 */
   resume(): void;
+  /**
+   * 自节奏休眠：这一跑睡一段有界时间，到下一个模型边界停住，到点从那个边界接着。
+   *
+   * **不新开 Session，不排进等待队列。** 取消 / 停止盖过它；`resume()` 提前叫醒；
+   * 期间的转向排着队，醒来那一刻一次带上。超上限当场失败、零变化。
+   */
+  sleep(ms: number): { readonly untilMs: number };
+  /** 睡到什么时候（墙钟毫秒）。没睡就是 `undefined`。 */
+  readonly sleepUntilMs: number | undefined;
   /**
    * 观察 `state` 与 `queuedSteers`。订阅时立即通知一次。
    *
@@ -146,6 +157,13 @@ export function createAgentControl(
      * 冻住了哪些 params。抛了就是拒绝，零变化。
      */
     readonly onModelSwitch?: (target: ModelTarget) => Promise<void>;
+    /**
+     * 睡眠的定时器归装配根：这一层不碰时钟也不起定时器。到点叫 `resume()`。
+     * 回来的是「现在几点」——`untilMs` 由它算，账上才对得上 Host 的钟。
+     */
+    readonly onSleep?: (ms: number) => { readonly nowMs: number };
+    /** 一次能睡多久。不给就是不许睡。 */
+    readonly maxSleepMs?: number;
   },
 ): AgentControl {
   let state: AgentControlState = "running";
@@ -158,6 +176,7 @@ export function createAgentControl(
   let pendingSwitch: ModelTarget | undefined;
   let settledEffects = 0;
   const yields: ExactRef<"subagent">[] = [];
+  let sleepUntilMs: number | undefined;
   const listeners = new Set<() => void>();
   const waiters: ((continued: boolean) => void)[] = [];
 
@@ -222,17 +241,45 @@ export function createAgentControl(
     },
 
     resume(): void {
-      if (state !== "pausing" && state !== "paused") {
+      if (state !== "pausing" && state !== "paused" && state !== "sleeping") {
         throw createPrologueError(
           "AGENT_CONTROL_INVALID",
-          `This agent run is ${state}, not pausing or paused.`,
+          `This agent run is ${state}, not pausing, paused or sleeping.`,
         );
       }
       // 恢复只是继续跑。已经落了回执的副作用一次都不重放——
       // 恢复不是重试。
       state = "running";
+      sleepUntilMs = undefined;
       wake(true);
       notify();
+    },
+
+    sleep(ms): { readonly untilMs: number } {
+      assertLive("put to sleep");
+      if (state !== "running") {
+        throw createPrologueError("AGENT_CONTROL_INVALID", `This agent run is ${state}; only a running run can sleep.`);
+      }
+      if (!Number.isSafeInteger(ms) || ms <= 0) {
+        throw createPrologueError("AGENT_CONTROL_INVALID", "A sleep needs a positive whole number of milliseconds.");
+      }
+      const max = hooks?.maxSleepMs;
+      if (max === undefined || hooks?.onSleep === undefined) {
+        throw createPrologueError("AGENT_CONTROL_INVALID", "This run cannot sleep: no timer is wired for it.");
+      }
+      if (ms > max) {
+        // 超上限就失败，不悄悄截短——截短之后模型以为睡够了。
+        throw createPrologueError("AGENT_CONTROL_INVALID", `A sleep may last at most ${String(max)} ms; ${String(ms)} ms was asked.`);
+      }
+      const { nowMs } = hooks.onSleep(ms);
+      state = "sleeping";
+      sleepUntilMs = nowMs + ms;
+      notify();
+      return { untilMs: sleepUntilMs };
+    },
+
+    get sleepUntilMs() {
+      return sleepUntilMs;
     },
 
     requestYield(child): void {
@@ -259,6 +306,7 @@ export function createAgentControl(
       if (state === "running") {
         return Promise.resolve(true);
       }
+      // 睡着的和暂停的在这里等的是同一件事：有人叫醒（到点、resume）或终态。
       const arrived = state === "pausing";
       if (arrived) {
         state = "paused";
@@ -374,7 +422,7 @@ export function createAgentControl(
     },
 
     shouldHaltAtBoundary(): boolean {
-      return state === "pausing" || state === "paused" || TERMINAL.includes(state);
+      return state === "pausing" || state === "paused" || state === "sleeping" || TERMINAL.includes(state);
     },
 
     noteSettledEffect(): void {
