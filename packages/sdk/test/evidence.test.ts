@@ -52,7 +52,7 @@ describe("完成证据：只引用真实回执", () => {
     // 投影掉了摘要：**完成证据要的是「有没有这一笔回执」**，
     // 不是内容完整性。用 digest 去证明流程正确是 AGENTS.md §6.7 明禁的。
     expect(evidence.changes).toEqual([
-      { path: PATCH.path, byteLength: PATCH.byteLength, checkpointId: PATCH.checkpointId },
+      { path: PATCH.path, byteLength: PATCH.byteLength, checkpointId: PATCH.checkpointId, digest: PATCH.digest },
     ]);
     expect(evidence.checks[0]?.executable).toBe("pytest");
     expect(evidence.checks[0]?.commandId).toBe("cmd-1");
@@ -153,4 +153,4 @@ describe("完成证据：只引用真实回执", () => {
   });
 });
 
-type ChangeEvidence = { path: string; byteLength: number; checkpointId: string };
+type ChangeEvidence = { path: string; byteLength: number; checkpointId: string; digest: string };

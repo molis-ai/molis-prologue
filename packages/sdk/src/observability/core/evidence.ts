@@ -14,6 +14,8 @@ export interface ChangeEvidence {
   readonly path: string;
   readonly byteLength: number;
   readonly checkpointId: string;
+  /** 写完之后盘上那些字节的 SHA-256。**可核对**就是拿它对盘上的文件。 */
+  readonly digest: string;
 }
 
 export interface CheckEvidence {
@@ -70,6 +72,14 @@ export interface EvidenceLedger {
    * 的状态往下干了好几轮。
    */
   checksSoFar(): readonly CheckEvidence[];
+  /** 到目前为止记下的写入回执。 */
+  changesSoFar(): readonly ChangeEvidence[];
+  /**
+   * 这一轮新记的写入回执：**取走即清游标**。循环在每一轮工具批次跑完
+   * 时取一次，发成 `turn-changes`——这一轮实际改了哪些文件，从回执
+   * 算出来，不靠模型口头汇报。
+   */
+  takeTurnChanges(): readonly ChangeEvidence[];
   /**
    * 收口。`claims` 是这次任务**声称**做到的事；
    * 没有对应回执的一律进 `gaps`。
@@ -80,6 +90,8 @@ export interface EvidenceLedger {
 export function createEvidenceLedger(): EvidenceLedger {
   const changes: ChangeEvidence[] = [];
   const checks: CheckEvidence[] = [];
+  /** 上一次按轮取走到哪。 */
+  let turnCursor = 0;
 
   return {
     noteChange(receipt: PatchReceipt): void {
@@ -87,6 +99,7 @@ export function createEvidenceLedger(): EvidenceLedger {
         path: receipt.path,
         byteLength: receipt.byteLength,
         checkpointId: receipt.checkpointId,
+        digest: receipt.digest,
       });
     },
 
@@ -112,6 +125,16 @@ export function createEvidenceLedger(): EvidenceLedger {
 
     checksSoFar(): readonly CheckEvidence[] {
       return Object.freeze([...checks]);
+    },
+
+    changesSoFar(): readonly ChangeEvidence[] {
+      return Object.freeze([...changes]);
+    },
+
+    takeTurnChanges(): readonly ChangeEvidence[] {
+      const fresh = changes.slice(turnCursor);
+      turnCursor = changes.length;
+      return Object.freeze(fresh);
     },
 
     settle(claims: readonly EvidenceClaim[]): CompletionEvidence {

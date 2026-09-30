@@ -311,6 +311,17 @@ export type ModelEvent =
    * 就再也算不出来，而那正是开缓存的全部理由。
    */
   | Readonly<{ type: "usage"; receipt: import("./usage.js").UsageReceipt }>
+  /**
+   * 这一轮工具批次**真的**写过哪些文件：路径、写后字节数、盘上字节的
+   * SHA-256、检查点 id——从写入回执算出来，不靠模型口头汇报。只读的
+   * 一轮没有这条。
+   */
+  | Readonly<{
+      type: "turn-changes";
+      /** 第几轮（从 0 起）。 */
+      turn: number;
+      changes: readonly Readonly<{ path: string; byteLength: number; digest: string; checkpointId: string }>[];
+    }>
   /** 原用量账已记下这次调用；位于 Run 终态之前，可直接回放，不能再次记账。 */
   | Readonly<{ type: "usage-recorded"; callId: string; receipt: import("./usage.js").UsageReceipt }>
   /**

@@ -32,6 +32,7 @@
 - [`subagent-writeback.md`](./subagent-writeback.md)：done（2026-09-30，对照别家 harness 第 10 项：子任务后台化与父亲让出；顺手补上「已接受的注入不进 Agent 包」的旧缺口）。
 - [`agent-sleep.md`](./agent-sleep.md)：done（2026-09-30，对照别家 harness 第 11 项：Run 内自节奏休眠）。
 - [`context-micro-compaction.md`](./context-micro-compaction.md)：done（2026-09-30，对照别家 harness 第 12 项：旧工具观察微压缩）。
-- 当前无 active 切片。下一项是对照清单的第 13 项：Turn 级变更摘要。
+- [`evidence-turn-changes.md`](./evidence-turn-changes.md)：done（2026-09-30，对照别家 harness 第 13 项：Turn 级变更摘要）。
+- 当前无 active 切片。下一项是对照清单的第 14 项：自动记忆提炼。
 
 **下一项做什么看 [`requirement-order.md`](./requirement-order.md)**：从上往下第一个不是 `[x]` 的项。产品最终结果和验证里程碑见根目录 [`GOAL.md`](../../GOAL.md)。

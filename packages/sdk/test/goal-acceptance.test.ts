@@ -39,7 +39,7 @@ const evidence = (input: {
   changes?: readonly string[];
   checks?: readonly { executable: string; argv?: readonly string[]; exitCode?: number; timedOut?: boolean }[];
 }): CompletionEvidence => ({
-  changes: (input.changes ?? []).map((path) => ({ path, byteLength: 1, checkpointId: "cp-1" })),
+  changes: (input.changes ?? []).map((path) => ({ path, byteLength: 1, checkpointId: "cp-1", digest: "d".repeat(64) })),
   checks: (input.checks ?? []).map((one, at) => ({
     executable: one.executable,
     argv: one.argv ?? [],

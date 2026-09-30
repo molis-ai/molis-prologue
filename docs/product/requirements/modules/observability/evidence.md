@@ -51,5 +51,4 @@
 
 当前没有未补的 `必须`。
 
-以下是 `应有`，**不属于完成门**：
-- **Turn 级变更摘要**（`应有`）：这一轮实际改了哪些文件，给出可核对的摘要，**不靠模型口头汇报**。
+**Turn 级变更摘要**（2026-09-30 落地）：每一轮工具批次跑完，Run 上一条 `turn-changes { turn, changes }`——这一轮真的写过哪些文件，路径、写后字节数、盘上字节的 SHA-256、检查点 id，全部从写入回执算出来（`EvidenceLedger.takeTurnChanges`，取走即清游标）；只读的一轮不发；进 Session 事件账，重启后回放得出。整跑仍经 `changesSoFar()` / `settle()`。证据 `evidence-turn-changes.test.ts` / `.live.test.ts`（真盘上摘要等于文件的 SHA-256）。

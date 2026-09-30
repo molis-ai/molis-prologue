@@ -260,6 +260,16 @@ export interface AgentLoopInput {
         readonly giveUp: boolean;
       }>;
     };
+    /**
+     * 这一轮新记的写入回执。**取走即清**。循环在每一轮工具批次跑完时
+     * 取一次，发成 `turn-changes`——不靠模型口头汇报这一轮改了什么。
+     */
+    readonly turnChanges?: () => readonly Readonly<{
+      path: string;
+      byteLength: number;
+      digest: string;
+      checkpointId: string;
+    }>[];
   };
   /** 结果往哪儿走：发事件、问取消、记句柄、读钟、记账。 */
   readonly run: {
@@ -1680,6 +1690,14 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       if (stopIfHalted(pending.slice(index + 1), true)) {
         return;
       }
+    }
+    /*
+     * 这一轮真的改了哪些文件：从回执算出来，不靠模型口头汇报。
+     * 只读的一轮什么都没记，就不发。
+     */
+    const changedThisTurn = input.guards.turnChanges?.();
+    if (changedThisTurn !== undefined && changedThisTurn.length > 0) {
+      input.run.emit({ type: "turn-changes", turn, changes: changedThisTurn });
     }
   }
   input.run.emit({
