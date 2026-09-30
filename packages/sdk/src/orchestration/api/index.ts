@@ -38,10 +38,12 @@ export {
 } from "../core/index.js";
 export {
   createSubagentRegistry,
+  describeSubagentReport,
   MAX_STEER_CHARS,
   type SubagentConcurrentSlot,
   type SubagentControls,
   type SubagentHandle,
+  type SubagentWake,
   type SubagentParentIdentity,
   type SubagentRegistry,
   type WaitMode,

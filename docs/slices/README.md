@@ -20,6 +20,16 @@
 ## 现状
 
 - [`s1-openai-compatible.md`](./s1-openai-compatible.md)、[`s1-anthropic-compatible.md`](./s1-anthropic-compatible.md)、[`s2-readonly-agent.md`](./s2-readonly-agent.md)：done。这三刀是 V1 / V2 的验证记录，不是队列上某一项的完整落地。
-- 当前无 active 切片。
+- [`model-reasoning-effort.md`](./model-reasoning-effort.md)：done（2026-09-30，对照别家 harness 补缺第 1 项：推理力度旋钮；Provider 侧接受与否未跑）。
+- [`workspace-secret-scan.md`](./workspace-secret-scan.md)：done（2026-09-30，对照别家 harness 补缺第 2 项：写前扫密钥）。
+- [`session-app-entries.md`](./session-app-entries.md)：done（2026-09-30，对照别家 harness 补缺第 3 项：App 自有条目）。
+- [`agent-model-switch.md`](./agent-model-switch.md)：done（2026-09-30，对照别家 harness 补缺第 4 项：中途换模型）。
+- [`host-enterprise-network.md`](./host-enterprise-network.md)：done（2026-09-30，对照别家 harness 补缺第 5 项：企业网络只经 Host）。
+- [`agent-streaming-tools.md`](./agent-streaming-tools.md)：done（2026-09-30，对照别家 harness 第 6 项：流式边收边跑；未声明工具的整批拒绝改成逐条核名）。
+- 对照清单第 7 项「本轮点名 Skill 注入」按用户指示跳过：它的价值在斜杠交互，归 App。
+- [`mcp-rule-allow.md`](./mcp-rule-allow.md)：done（2026-09-30，对照别家 harness 第 8 项：MCP 工具按规则放行；不改代码，补真实 Host 证据与分册）。
+- [`sandbox-grants.md`](./sandbox-grants.md)：done（2026-09-30，对照别家 harness 第 9 项：沙箱内点名扩权；OS 级放开随真隔离一起做，两台 Host 仍报 `absent`）。
+- [`subagent-writeback.md`](./subagent-writeback.md)：done（2026-09-30，对照别家 harness 第 10 项：子任务后台化与父亲让出；顺手补上「已接受的注入不进 Agent 包」的旧缺口）。
+- 当前无 active 切片。下一项是对照清单的第 11 项：Run 内自节奏休眠。
 
 **下一项做什么看 [`requirement-order.md`](./requirement-order.md)**：从上往下第一个不是 `[x]` 的项。产品最终结果和验证里程碑见根目录 [`GOAL.md`](../../GOAL.md)。

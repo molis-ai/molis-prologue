@@ -18,8 +18,8 @@ JS 与原生 Host 之间的合同和窄桥：握手、只写凭证、网络放�
 
 - **槽（可换执行逻辑）：** `host`——原生能力：存储、网络、命令、时钟、沙箱。**现役唯一真的能换的槽。**
   - **可用性：** `host` ✅ 已建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `network` 放行、超时三档（连接 / 空闲 / 总时长）。吸入上限归 `config.resource.intake`，不在这一层。
-- **不可配（硬边界）：** 密钥不进 JavaScript、授权根由 Host 强制解析、派出权威只能 Host 回答。
+- **可配（`config.<模块>`）：** `network` 放行、超时三档（连接 / 空闲 / 总时长）。吸入上限归 `config.resource.intake`，不在这一层；企业网络（代理 / 额外 CA）是 **Host 的选项**（`createNodeHost({ network })`），不是 Runtime 的 `config`——它描述这台机器。
+- **不可配（硬边界）：** 密钥不进 JavaScript、授权根由 Host 强制解析、派出权威只能 Host 回答；命令的点名扩权（`CommandRequest.grants`，`core/sandbox-grants.ts`）由 Host 执行前再核一遍，报 `sandbox: absent` 的 Host 照跑但**不假装放开了什么**。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 

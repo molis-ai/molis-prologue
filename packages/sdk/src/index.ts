@@ -148,6 +148,8 @@ export type {
   NetworkAllowance,
   NetworkChannel,
   PrologueHost,
+  SandboxGrants,
+  SandboxPathGrant,
   WorkspaceGrant,
 } from "./host/api/index.js";
 export { isTerminalEventType, isTerminalRunState } from "./session/api/index.js";
@@ -184,6 +186,7 @@ export type {
   ModelParams,
   NativeContentBlock,
   ProtocolAdapter,
+  ReasoningEffort,
   ResourceBinding,
   SelectAdapter,
   StartRunInput,
@@ -198,6 +201,7 @@ export {
   assertParamsSupported,
   BUILT_IN_ADAPTERS,
   createAdapterRegistry,
+  REASONING_EFFORTS,
   MAX_REQUEST_BYTES,
   prepareWire,
 } from "./model/api/index.js";
@@ -336,6 +340,7 @@ export type {
   ToolRunner,
 } from "./tool/api/index.js";
 export { isReadOnlyMetadata, READ_ONLY_METADATA } from "./workspace/api/index.js";
+export { HARD_SECRET_PATTERNS, type SecretFinding, type SecretPattern } from "./workspace/api/index.js";
 export type {
   AuthorizedRoot,
   CommandPlan,
@@ -469,7 +474,12 @@ export type {
   ObjectiveState,
   SessionObjective,
   SessionRewind,
+  EntryValue,
+  SessionEntry,
+  SessionEntryAbout,
+  SessionEntryInput,
 } from "./session/api/index.js";
+export { MAX_ENTRY_KEY_CHARS } from "./session/api/index.js";
 export { applyRewind, planRewind } from "./session/api/index.js";
 export {
   DEFAULT_MAX_STALLED_TURNS,

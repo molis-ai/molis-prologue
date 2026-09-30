@@ -255,6 +255,33 @@ const BLUEPRINTS: readonly Blueprint[] = [
       properties: {
         executable: { type: "string", description: "The program to run." },
         argv: { type: "array", items: { type: "string" }, description: "Arguments." },
+        /*
+         * 沙箱内点名多要。**不是出沙箱的口子**：模型说得出「这一笔还要读
+         * 哪条路径 / 要出网」，人对着这句话点头，Host 只放开点名的那几处。
+         */
+        grants: {
+          type: "object",
+          description:
+            "Extra access this one command needs inside the sandbox. It is asked of the person; " +
+            "it never lifts the sandbox. Leave it out when nothing extra is needed.",
+          properties: {
+            paths: {
+              type: "array",
+              description: "Absolute paths outside the workspace this command must touch.",
+              items: {
+                type: "object",
+                properties: {
+                  path: { type: "string", description: "An absolute path." },
+                  access: { type: "string", enum: ["read", "write"], description: "write includes read." },
+                },
+                required: ["path", "access"],
+                additionalProperties: false,
+              },
+            },
+            network: { type: "boolean", description: "True when this command must reach the network." },
+          },
+          additionalProperties: false,
+        },
       },
       required: ["executable"],
       additionalProperties: false,
@@ -354,7 +381,14 @@ const BLUEPRINTS: readonly Blueprint[] = [
           type: "boolean",
           description:
             "Return as soon as it starts instead of waiting for it to finish. " +
-            "Use await-subagents to collect the result.",
+            "Its result comes back to you on its own when it ends; await-subagents can collect it sooner.",
+        },
+        yield: {
+          type: "boolean",
+          description:
+            "Dispatch in the background, then end this run after the current tool batch. " +
+            "When the subagent finishes, this session is woken as a new run with its result. " +
+            "Use it when nothing useful can happen until it is done.",
         },
         maxToolCalls: {
           type: "number",

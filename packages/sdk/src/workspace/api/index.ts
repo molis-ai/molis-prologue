@@ -24,3 +24,5 @@ export {
   type ObservationLog,
   type UnifiedDiff,
 } from "../core/index.js";
+// 写前扫密钥的内置名单公开出去：App 能看见自己装的 Runtime 会拦什么，也能核「错误里没有内容」。
+export { HARD_SECRET_PATTERNS, type SecretFinding, type SecretPattern } from "../core/index.js";

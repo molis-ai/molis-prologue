@@ -4,7 +4,13 @@ import {
   validateExactRef,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import type { HostStorage, StorageCommitInput, StorageRecord } from "../../host/core/index.js";
+import {
+  normalizeSandboxGrants,
+  type HostStorage,
+  type SandboxGrants,
+  type StorageCommitInput,
+  type StorageRecord,
+} from "../../host/core/index.js";
 import type {
   EffectKind,
   PolicyDecision,
@@ -43,6 +49,7 @@ export interface StoredEffectProposal {
   readonly subject: PolicySubject;
   readonly origin: EffectOrigin | undefined;
   readonly escalation: boolean | undefined;
+  readonly grants: SandboxGrants | undefined;
   readonly summary: string;
   readonly inputFingerprint: string;
   readonly reviewRef: ExactRef<"resource"> | undefined;
@@ -117,6 +124,7 @@ const DECISION_REASONS: readonly PolicyDecision["reason"][] = [
   "unknown-kind",
   "standing-approval",
   "sandbox-escalation",
+  "sandbox-grant",
   "hook-restricted",
   "default-deny",
 ];
@@ -337,6 +345,10 @@ function parseProposal(value: unknown): StoredEffectProposal | undefined {
   if (row.escalation !== undefined && escalation === undefined) {
     return undefined;
   }
+  const grants = row.grants === undefined ? undefined : parseGrants(row.grants);
+  if (row.grants !== undefined && grants === undefined) {
+    return undefined;
+  }
   const approvalTtlMs = row.approvalTtlMs === undefined ? undefined : asFinite(row.approvalTtlMs);
   if (row.approvalTtlMs !== undefined && approvalTtlMs === undefined) {
     return undefined;
@@ -346,11 +358,21 @@ function parseProposal(value: unknown): StoredEffectProposal | undefined {
     subject,
     origin,
     escalation,
+    grants,
     summary,
     inputFingerprint,
     reviewRef,
     approvalTtlMs,
   };
+}
+
+/** 落盘的声明按同一份合同再核；核不过就是整条记录不可用，不静默丢字段。 */
+function parseGrants(value: unknown): SandboxGrants | undefined {
+  try {
+    return normalizeSandboxGrants(value);
+  } catch {
+    return undefined;
+  }
 }
 
 function parseOptions(value: unknown): readonly PendingOption[] | undefined {
@@ -647,6 +669,7 @@ function effectBody(record: StoredEffectRecord): unknown {
       subject: record.proposal.subject,
       ...(record.proposal.origin === undefined ? {} : { origin: record.proposal.origin }),
       ...(record.proposal.escalation === undefined ? {} : { escalation: record.proposal.escalation }),
+      ...(record.proposal.grants === undefined ? {} : { grants: record.proposal.grants }),
       summary: record.proposal.summary,
       inputFingerprint: record.proposal.inputFingerprint,
       ...(record.proposal.reviewRef === undefined ? {} : { reviewRef: record.proposal.reviewRef }),

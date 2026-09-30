@@ -177,6 +177,11 @@ export interface ToolInvoker {
   }): Promise<readonly ToolObservation[]>;
   /** Run 结束之后迟到的观察不写进来。 */
   close(): void;
+  /**
+   * 这个名字在这一跑冻住的目录里是哪一份登记。**只读**——循环用它判
+   * 「不改世界的那一档」能不能在流还没结束时就开跑。没有就是 `undefined`。
+   */
+  registrationOf?(name: string): ToolRegistration | undefined;
 }
 
 /**
@@ -673,6 +678,12 @@ export function createToolInvoker(input: {
   return {
     async invoke({ request, run, recheck, recheckInput, now, onAwaiting, onAwaitingInput, signal }): Promise<ToolObservation> {
       return one(request, run, recheck, now, onAwaiting, onAwaitingInput, signal, recheckInput);
+    },
+
+    registrationOf(name: string): ToolRegistration | undefined {
+      // 和 `resolve` 同一条找法：目录里的先，闭集里的后；闭集里不可用的不算。
+      const system = input.allowed.find((entry) => entry.name === name);
+      return input.catalog.get(name) ?? (system?.available ? system.registration : undefined);
     },
 
     async invokeAll({ requests, run, recheck, recheckInput, now }): Promise<readonly ToolObservation[]> {

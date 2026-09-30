@@ -1,4 +1,5 @@
 import { createPathQueue, unifiedDiff, type ObservationLog, type UnifiedDiff } from "./patch.js";
+import { createSecretScanner, type SecretScanner } from "./secrets.js";
 import {
   attachCheckpointMutations,
   type RewindReview,
@@ -10,14 +11,17 @@ import {
   type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import type {
-  BackgroundOutput,
-  CheckpointSummary,
-  CommandReceipt,
-  PatchReceipt,
-  PathChangeReceipt,
-  PrologueHost,
-  RewindPreview,
+import {
+  describeSandboxGrants,
+  normalizeSandboxGrants,
+  type BackgroundOutput,
+  type CheckpointSummary,
+  type CommandReceipt,
+  type PatchReceipt,
+  type PathChangeReceipt,
+  type PrologueHost,
+  type RewindPreview,
+  type SandboxGrants,
 } from "../../host/core/index.js";
 
 import {
@@ -95,6 +99,11 @@ export interface CommandPlan {
    */
   readonly escalate?: boolean;
   /**
+   * 这一笔在沙箱**之内**点名再要的路径或网络。和 `escalate` 是两件事，
+   * **不能同时给**。已正规化（去重、排序）；进指纹，所以也是另一笔。
+   */
+  readonly grants?: SandboxGrants;
+  /**
    * 执行侧给出的调用身份。**同 Run 里每一次明确的新调用各有一份。**
    *
    * 不给则保留同计划幂等，并至少绑定授权根和真实 Run。不进取消凭据，
@@ -115,8 +124,8 @@ export interface CommandPlan {
  * 一次待审命令的不可变载荷。经资源引用公开读取，不进 Effect 本身。
  *
  * JSON：`kind: "workspace-command"`、`version: 1`、rootRef、executable、
- * 分项 argv、根内 cwd、envAllowlist 名称、timeoutMs、escalate，以及可
- * 关联实际操作的身份。环境值、绝对根和凭据不进入预览。
+ * 分项 argv、根内 cwd、envAllowlist 名称、timeoutMs、escalate、点名的
+ * grants，以及可关联实际操作的身份。环境值、绝对根和凭据不进入预览。
  */
 export interface CommandReview {
   readonly kind: "workspace-command";
@@ -128,6 +137,8 @@ export interface CommandReview {
   readonly envAllowlist: readonly string[];
   readonly timeoutMs: number;
   readonly escalate: boolean;
+  /** 这一笔点名再要的路径或网络。人点头的就是这一份，和送到 Host 的一字不差。 */
+  readonly grants?: SandboxGrants;
   readonly operationKey?: string;
 }
 
@@ -161,6 +172,11 @@ function fingerprintOf(value: unknown): string {
   return fingerprintText(JSON.stringify(value));
 }
 
+/** 提案摘要里那一句「外加什么」。没点名就什么都不加。 */
+function grantsSuffix(grants: SandboxGrants | undefined): string {
+  return grants === undefined ? "" : ` (+ ${describeSandboxGrants(grants)})`;
+}
+
 export interface WorkspaceMutator {
   /** 准备一次补丁。**磁盘写入为零。** */
   preparePatch(input: { readonly path: string; readonly nextText: string }): Promise<PatchPlan>;
@@ -187,6 +203,12 @@ export interface WorkspaceMutator {
      * `PolicyTarget.escalation`。
      */
     readonly escalate?: boolean;
+    /**
+     * 在沙箱**之内**点名再要的路径或网络。**不是出沙箱**，和 `escalate`
+     * 不能同时给。形状在这里过第一道（绝对路径、非空），Host 执行前再核。
+     * 见 `SandboxGrants`。
+     */
+    readonly grants?: SandboxGrants;
     /**
      * 执行侧的调用身份。系统执行器按当前 Run 内调用次序给出。
      * 直接 App 不提供时保留同计划幂等，并至少绑定 root/Run。
@@ -339,8 +361,14 @@ export function createWorkspaceMutator(input: {
   ) => Promise<ExactRef<"resource">>;
   /** 完整审查载荷上限。来自现有 resource.publish.maxBytes，交给 Host。 */
   readonly reviewMaxBytes: number;
+  /**
+   * 写前扫密钥。装配根按 `config.workspace.secretPatterns` 造一份发下来；
+   * **不给就用只有内置名单的那一份**——这一条没有「不设防」的口子。
+   */
+  readonly secrets?: SecretScanner;
 }): WorkspaceMutator {
   const rootRef: ExactRef<"authorized-root"> = input.root.ref;
+  const secrets = input.secrets ?? createSecretScanner();
   /** 写盘那一刻这是哪一次 Run。不给就是不属于任何一次。 */
   const runIdNow = (): string | undefined => input.runId?.();
   /** 同一路径上的写按顺序排队。**进程内那一半**，跨进程要租约。 */
@@ -524,6 +552,19 @@ export function createWorkspaceMutator(input: {
           );
         }
       }
+      /*
+       * **写前扫密钥，只扫这一笔新加的行。** 扫中就在这里停：没有预览、
+       * 没有待审资源、磁盘一个字节不动。错误里只有路径、种类、行号——
+       * 把匹配到的那段再抄进错误，等于把密钥送进事件账和模型上下文。
+       */
+      const found = secrets.findInAddedLines(baseText, nextText);
+      if (found !== undefined) {
+        throw createPrologueError(
+          "WORKSPACE_SECRET_DETECTED",
+          `"${path}" line ${found.line} looks like a ${found.kind}; nothing was proposed or written. ` +
+            "Keep secrets out of the project; the credential store holds them.",
+        );
+      }
       const runNow = runIdNow();
       return Object.freeze({
         path,
@@ -664,7 +705,7 @@ export function createWorkspaceMutator(input: {
       return receipt;
     },
 
-    prepareCommand({ executable, argv, cwd, envAllowlist, timeoutMs, escalate, operationKey }): CommandPlan {
+    prepareCommand({ executable, argv, cwd, envAllowlist, timeoutMs, escalate, grants, operationKey }): CommandPlan {
       if (!input.limits.mayRunCommands) {
         // plan 态：命令次数必须为零，**连 shell 一起禁**。
         throw createPrologueError(
@@ -682,6 +723,15 @@ export function createWorkspaceMutator(input: {
           "A command must be a bare executable name plus argv, not a shell string.",
         );
       }
+      if (escalate === true && grants !== undefined) {
+        // 「别管我了」和「多给我这几样」是两句话，一笔只能说一句。
+        throw createPrologueError(
+          "COMMAND_DENIED",
+          "A command either runs outside the sandbox (escalate) or names extra grants inside it, not both.",
+        );
+      }
+      // 第一道边界：App 或模型给的原始输入在这里核形状、正规化。
+      const named = grants === undefined ? undefined : normalizeSandboxGrants(grants);
       const trustedKey =
         typeof operationKey === "string" && operationKey.trim() !== "" ? operationKey : undefined;
       const plan = {
@@ -692,6 +742,8 @@ export function createWorkspaceMutator(input: {
         timeoutMs: timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
         // 进指纹：沙箱内外是**两笔**，不是同一笔换了个开关。
         ...(escalate === true ? { escalate: true as const } : {}),
+        // 同理：点了名的也是另一笔——人批的是「外加这几样」。
+        ...(named === undefined ? {} : { grants: named }),
         ...(trustedKey === undefined ? {} : { operationKey: trustedKey }),
       };
       /*
@@ -720,6 +772,7 @@ export function createWorkspaceMutator(input: {
           envAllowlist: plan.envAllowlist,
           timeoutMs: plan.timeoutMs,
           ...(plan.escalate === true ? { escalate: true } : {}),
+          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
         }),
       });
     },
@@ -752,9 +805,11 @@ export function createWorkspaceMutator(input: {
           kind: "mutate-external",
           subject: { what: "command", executable: plan.executable, argv: plan.argv },
           ...(plan.escalate === true ? { escalation: true as const } : {}),
+          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
           // 摘要里说清是后台——人批的是「让它在后台一直跑」，那和
           // 「跑一下就完」不是同一件事。
-          summary: `${plan.executable} ${plan.argv.join(" ")}`.trim() + " (in the background)",
+          summary:
+            `${plan.executable} ${plan.argv.join(" ")}`.trim() + grantsSuffix(plan.grants) + " (in the background)",
           inputFingerprint: plan.fingerprint,
           ...(origin === undefined ? {} : { origin }),
         },
@@ -781,7 +836,9 @@ export function createWorkspaceMutator(input: {
           kind: "mutate-external",
           subject: { what: "command", executable: plan.executable, argv: plan.argv },
           ...(plan.escalate === true ? { escalation: true as const } : {}),
-          summary: `${plan.executable} ${plan.argv.join(" ")}`.trim() + " (interactive session)",
+          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
+          summary:
+            `${plan.executable} ${plan.argv.join(" ")}`.trim() + grantsSuffix(plan.grants) + " (interactive session)",
           inputFingerprint: plan.fingerprint,
           ...(origin === undefined ? {} : { origin }),
         },
@@ -887,6 +944,7 @@ export function createWorkspaceMutator(input: {
             envAllowlist: plan.envAllowlist,
             timeoutMs: plan.timeoutMs,
             escalate: plan.escalate === true,
+            ...(plan.grants === undefined ? {} : { grants: plan.grants }),
             ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
           }),
         );
@@ -920,9 +978,12 @@ export function createWorkspaceMutator(input: {
             subject: { what: "command", executable: plan.executable, argv: plan.argv },
             // 逃出沙箱的一律再问。见 `PolicyTarget.escalation`。
             ...(plan.escalate === true ? { escalation: true as const } : {}),
+            // 沙箱内点名多要的也再问。见 `PolicyTarget.grants`。
+            ...(plan.grants === undefined ? {} : { grants: plan.grants }),
             summary:
               `${plan.executable} ${plan.argv.join(" ")}`.trim() +
-              (plan.escalate === true ? " (outside the sandbox)" : ""),
+              (plan.escalate === true ? " (outside the sandbox)" : "") +
+              grantsSuffix(plan.grants),
             inputFingerprint: plan.fingerprint,
             reviewRef,
           },

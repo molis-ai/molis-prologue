@@ -247,7 +247,7 @@ describe("打断：同 Run 继续，取消优先", () => {
       probe,
     );
     let calls = 0;
-    const { runtime, run, control, ended, probe: held } = await boot({
+    const { runtime, run, control, seen, ended, probe: held } = await boot({
       host: hangFirstGeneration(inner, TOOL_CALL.frames),
       probe,
       runTool: async () => {
@@ -259,7 +259,15 @@ describe("打断：同 Run 继续，取消优先", () => {
     control.steer({ text: "stop that tool", interrupt: true });
     const terminal = await ended;
     expect(terminal.type).toBe("completed");
-    expect(calls).toBe(0);
+    /*
+     * 这条调用是只读的，流里一收完整就提前开跑了（见 loop.md「流式边收边跑」）：
+     * 它可能在打断落地之前已经跑过一次，**但结果丢弃**——账上是占位，不是回执，
+     * 半截正文和那次读都不回灌给模型。改世界的工具不会提前跑，这里也没有。
+     */
+    expect(calls).toBeLessThanOrEqual(1);
+    expect(seen.some((one) => one.type === "tool-result" && one.outcome === "returned")).toBe(false);
+    expect(seen.some((one) => one.type === "tool-result" && one.errorCode === "TOOL_INTERRUPTED")).toBe(true);
+    expect((held?.bodies ?? []).slice(1).join("\n")).not.toContain("should not run");
     expect((held?.bodies ?? []).slice(1).join("\n")).not.toContain("this half should not be replayed");
     expect(run.state).toBe("completed");
     await runtime.shutdown();
@@ -312,10 +320,18 @@ describe("未知副作用：同批止步，同 Session 续跑前置", () => {
     expect(run.state).toBe("failed");
     expect(control.state).toBe("reconcile-required");
     expect(control.canRetry).toBe(false);
-    expect(names).toHaveLength(1);
+    /*
+     * 两条都是只读的，流里一收完整就都提前开跑了：第二条可能在第一条报「结果
+     * 未知」之前已经跑过，**但结果丢弃**——账上是占位，不是回执。改世界的工具
+     * 不会提前跑；未知副作用之后再没有任何一笔派出（下面的 prepareCount 也钉着）。
+     */
+    expect(names.length).toBeGreaterThanOrEqual(1);
+    expect(names.every((one) => one === "read")).toBe(true);
     expect(seen.some((one) => one.type === "tool-result" && one.text.includes("EFFECT_RECONCILE_REQUIRED"))).toBe(
       true,
     );
+    expect(seen.some((one) => one.type === "tool-result" && one.outcome === "returned")).toBe(false);
+    expect(seen.filter((one) => one.type === "tool-result" && one.errorCode === "TOOL_INTERRUPTED")).toHaveLength(1);
     expect(probe.prepareCount).toBe(1);
     await runtime.shutdown();
   }, 20_000);

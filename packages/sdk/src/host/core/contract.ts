@@ -1,4 +1,5 @@
 import type { NetworkAllowance, NetworkChannel } from "./network-guard.js";
+import type { SandboxGrants } from "./sandbox-grants.js";
 import type { HostStorage } from "./storage-contract.js";
 import type {
   AppIdentity,
@@ -63,12 +64,30 @@ export type HostCapabilityState = "present" | "absent" | "unavailable" | "undete
 
 export type HostCapabilityTable = Readonly<Record<HostCapability, HostCapabilityState>>;
 
+/**
+ * 这台 Host 出网怎么走、信谁签的证书。**照实报。**
+ *
+ * - `proxy`：`none` 直连；`configured` Host 自己配了一台；`system` 跟操作系统或
+ *   进程环境里的代理设置。
+ * - `trust`：`bundled` 只认内置根；`bundled+extra` 内置根之上再加 Host 配的一份；
+ *   `system` 操作系统信任库。
+ */
+export interface EnterpriseNetworkDeclaration {
+  readonly proxy: "none" | "configured" | "system";
+  readonly trust: "bundled" | "bundled+extra" | "system";
+}
+
 export interface HostCapabilityManifest {
   readonly schemaVersion: 1;
   readonly protocol: Readonly<{ major: number; minor: number }>;
   readonly hostInstanceId: string;
   readonly platform: "macos" | "windows" | "linux" | "unknown";
   readonly capabilities: HostCapabilityTable;
+  /**
+   * 企业网络：代理与信任。**老 Host 不报就是 `undefined`**，读的一侧不猜。
+   * 证书字节和代理口令永远不在这里——这里只说「走不走、信谁」。
+   */
+  readonly enterpriseNetwork?: EnterpriseNetworkDeclaration;
   /**
    * 图形窗口关掉之后，这台 Host 还在不在。
    *
@@ -539,6 +558,14 @@ export interface CommandRequest {
    * 取消要在命令还没返回的时候发得出去，而那时回执还没有。
    */
   readonly commandId?: string;
+  /**
+   * 这一笔在沙箱**之内**点名再要的路径或网络。见 `SandboxGrants`。
+   *
+   * Host 拿到之后**再核一遍**（形状、绝对路径），有 OS 隔离时按声明
+   * 放开点名的那几处、其余照旧；报 `sandbox: absent` 的 Host 照跑，
+   * 不假装已隔离。和「跑在沙箱外」不是一回事——那一笔不带这个字段。
+   */
+  readonly grants?: SandboxGrants;
 }
 
 export interface CommandReceipt {

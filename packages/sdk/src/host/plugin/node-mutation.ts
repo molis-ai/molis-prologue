@@ -21,6 +21,7 @@ import { dirname, join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { createPrologueError } from "../../kernel/core/index.js";
 import {
+  normalizeSandboxGrants,
   patchBaseUnchanged,
   type BackgroundOutput,
   type CheckpointSummary,
@@ -865,6 +866,15 @@ export class NodeMutation {
         "COMMAND_DENIED",
         `Running "${request.executable}" is denied in every posture.`,
       );
+    }
+    if (request.grants !== undefined) {
+      /*
+       * 沙箱内点名多要的，Host 这一道再核一遍形状——绕开 JS 直接打这里的
+       * 也一样。这台 Host 报 `sandbox: absent`：它本来就没在挡，所以这里
+       * 没有可放开的东西；声明是这一笔被批准的范围，**不是这台已隔离**。
+       * 有 OS 隔离的 Host 在这一步按声明放开点名的那几处、其余照旧。
+       */
+      normalizeSandboxGrants(request.grants);
     }
     const cwd = this.resolve(request.rootRef.id, request.cwd);
 

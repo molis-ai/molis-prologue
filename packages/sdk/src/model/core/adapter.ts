@@ -30,7 +30,14 @@ export type ModelKnob =
    * 显式思考档。闭集只有 `adaptive` / `disabled`。
    * **没声明就是不支持**，设置后发出前失败，不按模型名或地址自动开。
    */
-  | "thinking";
+  | "thinking"
+  /**
+   * 推理力度。闭集见 `REASONING_EFFORTS`。
+   *
+   * **没声明就是不支持**，设置后发出前失败。SDK 不按模型名猜哪一档
+   * 合法：对方不认的档位由对方拒，这边不删也不换一档再发。
+   */
+  | "reasoningEffort";
 
 export const ALL_KNOBS: readonly ModelKnob[] = [
   "temperature",
@@ -39,7 +46,19 @@ export const ALL_KNOBS: readonly ModelKnob[] = [
   "parallelToolCalls",
   "structuredOutput",
   "thinking",
+  "reasoningEffort",
 ];
+
+/**
+ * 推理力度的闭集。
+ *
+ * 五档是 2026 年两条协议线上的交集：Anthropic Messages API 与 MiniMax 的
+ * Anthropic 兼容端点放在 `output_config.effort`，OpenAI 兼容线是顶层
+ * `reasoning_effort`。某一家不认其中一档（OpenAI 本家没有 `max`）是那一家
+ * 的事，由它拒；这里不按品牌收窄闭集。
+ */
+export const REASONING_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 /** 调用方拧的旋钮。**没给就是没拧**，不是「用默认值再替你发一个」。 */
 export interface ModelParams {
@@ -57,6 +76,40 @@ export interface ModelParams {
    * 之后再替你写一个 `disabled`。
    */
   readonly thinking?: "adaptive" | "disabled";
+  /**
+   * 推理力度。**没给就不发这个字段**——省略不是默认某一档。
+   *
+   * 和 `thinking` 是两个旋钮：一个说开不开，一个说开了想多深。两样在
+   * Anthropic 线上可以同时给，组合起来什么效果由对方定，这里不替调用方判。
+   */
+  readonly reasoningEffort?: ReasoningEffort;
+}
+
+/**
+ * 默认档那一份允许写 `undefined`：配置解析出来的值本来就可能是「没配」，
+ * 而 `ModelParams` 上「没给」只能靠不写这个键。合并时 `undefined` 会被剥掉。
+ */
+export type ModelParamDefaults = { readonly [K in keyof ModelParams]?: ModelParams[K] | undefined };
+
+/**
+ * 显式盖默认。
+ *
+ * 装配根拿会话冻住的配置当 `defaults`，调用方这一次给的当 `params`。
+ * 两边值为 `undefined` 的键都不算数——「我没意见」不能把另一边的真值
+ * 盖成没有。合出来的那份和调用方直接写全一样，走同一条预检。
+ */
+export function withParamDefaults(
+  defaults: ModelParamDefaults | undefined,
+  params: ModelParams | undefined,
+): ModelParams {
+  const merged: Record<string, unknown> = {};
+  for (const source of [defaults, params]) {
+    if (source === undefined) continue;
+    for (const [key, value] of Object.entries(source)) {
+      if (value !== undefined) merged[key] = value;
+    }
+  }
+  return merged as ModelParams;
 }
 
 /** 序列化后的体积上限。超了在**发出前**失败，不截断消息再发。 */
@@ -166,9 +219,11 @@ const KNOB_KEYS: Readonly<Record<ModelKnob, keyof ModelParams>> = {
   parallelToolCalls: "parallelToolCalls",
   structuredOutput: "structured",
   thinking: "thinking",
+  reasoningEffort: "reasoningEffort",
 };
 
 const THINKING_VALUES: ReadonlySet<string> = new Set(["adaptive", "disabled"]);
+const REASONING_EFFORT_VALUES: ReadonlySet<string> = new Set(REASONING_EFFORTS);
 
 /**
  * 发出前核参数。**不支持就失败，不删字段、不静默降级。**
@@ -205,6 +260,15 @@ export function assertParamsSupported(adapter: ProtocolAdapter, params: ModelPar
     throw createPrologueError(
       "MODEL_PARAM_UNSUPPORTED",
       "thinking must be adaptive or disabled. The request was not sent.",
+    );
+  }
+  if (
+    params.reasoningEffort !== undefined &&
+    !REASONING_EFFORT_VALUES.has(params.reasoningEffort as string)
+  ) {
+    throw createPrologueError(
+      "MODEL_PARAM_UNSUPPORTED",
+      `reasoningEffort must be one of ${REASONING_EFFORTS.join(", ")}. The request was not sent.`,
     );
   }
 }
@@ -431,8 +495,13 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
 }
 
 /**
- * 拼完完整工具调用后再还原。未知、仅历史、未声明或原内部非法名失败一次，
- * 不让规范 tool-call 逃出去，也不再发 completed。
+ * **一条到了就核。** 名字能还原成本次声明的规范名，这一条立刻按规范名
+ * 发出——循环因此能让不改世界的读在流还没结束时就开跑。碰到第一条还原
+ * 不了的（未知、仅历史、原内部非法名），整批拒绝：发一次 `failed`，之后
+ * 这一批的调用和 `completed` 都不再发。
+ *
+ * 保证的是**该批没有一笔改世界的调用进入执行**：拒绝之前已发出的那几条
+ * 由循环补占位、不进历史。
  */
 function restoreToolNames(
   emit: (event: ModelEvent) => void,
@@ -444,7 +513,6 @@ function restoreToolNames(
   for (const canonical of names) {
     reverse.set(wireNameOf(mapping, canonical), canonical);
   }
-  const pending: ToolCall[] = [];
   let stopped = false;
 
   const reject = (): void => {
@@ -452,12 +520,11 @@ function restoreToolNames(
       return;
     }
     stopped = true;
-    pending.length = 0;
     emit({
       type: "failed",
       error: createPrologueError(
         "MODEL_TOOL_NOT_DECLARED",
-        "The model named a tool this request does not accept; no tool in this batch was executed.",
+        "The model named a tool this request does not accept; nothing in this batch changed anything.",
       ),
     });
   };
@@ -471,29 +538,15 @@ function restoreToolNames(
       return;
     }
     if (event.type === "tool-call") {
-      pending.push(event.call);
-      return;
-    }
-    if (event.type === "completed") {
-      const restored: ToolCall[] = [];
-      for (const call of pending) {
-        const canonical = reverse.get(call.name);
-        if (canonical === undefined || !declared.has(canonical)) {
-          reject();
-          return;
-        }
-        restored.push(canonical === call.name ? call : { ...call, name: canonical });
+      const canonical = reverse.get(event.call.name);
+      if (canonical === undefined || !declared.has(canonical)) {
+        reject();
+        return;
       }
-      pending.length = 0;
-      for (const call of restored) {
-        emit({ type: "tool-call", call });
-      }
-      emit(event);
-      return;
-    }
-    if (event.type === "failed" || event.type === "cancelled") {
-      pending.length = 0;
-      emit(event);
+      emit({
+        type: "tool-call",
+        call: canonical === event.call.name ? event.call : { ...event.call, name: canonical },
+      });
       return;
     }
     emit(event);

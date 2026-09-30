@@ -22,7 +22,7 @@ const NO_HEADERS: Readonly<Record<string, string>> = Object.freeze({});
 const anthropicCompatible: ProtocolAdapter = {
   protocol: "anthropic-compatible",
   authScheme: "x-api-key",
-  supports: ["temperature", "maxOutputTokens", "toolChoice", "thinking"],
+  supports: ["temperature", "maxOutputTokens", "toolChoice", "thinking", "reasoningEffort"],
   // 这条线有 cache_control。
   supportsPromptCache: true,
   supportsNativeContent: true,
@@ -43,7 +43,14 @@ const anthropicCompatible: ProtocolAdapter = {
 const openaiCompatible: ProtocolAdapter = {
   protocol: "openai-compatible",
   authScheme: "bearer",
-  supports: ["temperature", "maxOutputTokens", "toolChoice", "parallelToolCalls", "structuredOutput"],
+  supports: [
+    "temperature",
+    "maxOutputTokens",
+    "toolChoice",
+    "parallelToolCalls",
+    "structuredOutput",
+    "reasoningEffort",
+  ],
   // OpenAI 兼容线由对方自动做前缀缓存，**没有可以由我们打开的字段**。
   // 声明 `false` 而不是 `undefined`：我们确实知道它没有这个开关，
   // 不是探不出来。

@@ -108,7 +108,7 @@ describe("子 Agent 舰队", () => {
     const { seen, done } = await parent(runtime, rootRef);
     await done;
     const results = resultsOf(seen);
-    expect(results[0]).toMatch(/is running; await-subagents will collect it/);
+    expect(results[0]).toMatch(/is running; its result will come back on its own/);
     // **不是**一句「已完成」。
     expect(results[0]).not.toContain("completed");
   }, 40_000);

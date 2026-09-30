@@ -386,6 +386,10 @@ export function subagentDispatcher(deps: {
    */
   readonly workspaces?: FrozenSubagentWorkspaces;
   readonly onStarted?: SubagentStartedObserver;
+  /** 让出：父跑在下一个模型边界收工。归控制面，这里只转告。 */
+  readonly requestYield?: (child: ExactRef<"subagent">) => void;
+  /** 孩子到终态了。写回 / 叫醒归装配根那份 `subagent-writeback`。 */
+  readonly onChildSettled?: (handle: SubagentHandle, report: SubagentReport) => void;
   /**
    * 父亲这一跑冻住的摘要实现。不给就是这次没装，孩子也不另编一个。
    */
@@ -518,6 +522,7 @@ export function subagentDispatcher(deps: {
         ...(deps.notifyParentUncertain === undefined
           ? {}
           : { onParentUncertain: deps.notifyParentUncertain }),
+        ...(request.yield === true ? { wake: true } : {}),
       },
       async () => {
         // 派出去之前叫一声。**确定性触发**，不靠模型记得说。
@@ -782,7 +787,7 @@ export function subagentDispatcher(deps: {
         ...(handle.workspace === undefined ? {} : { workspace: handle.workspace.id }),
       });
       void (registry.settledOf(handle.ref) ?? settled).then(
-        (report) =>
+        (report) => {
           deps.emitToRun?.({
             type: "subagent-ended",
             ref: handle.ref,
@@ -792,7 +797,10 @@ export function subagentDispatcher(deps: {
             parentSession: handle.parentSession,
             parentRun: handle.parentRun,
             ...(handle.workspace === undefined ? {} : { workspace: handle.workspace.id }),
-          }),
+          });
+          // 结果自己回到父亲手上。**读登记表上那一份把手**——让出的标记在它上面。
+          deps.onChildSettled?.(registry.get(handle.ref) ?? handle, report);
+        },
         () => undefined,
       );
     } else if (!existing) {
@@ -820,6 +828,11 @@ export function subagentDispatcher(deps: {
      *
      * 头一次派出时两者是同一个对象，所以这不是绕路。
      */
+    if (request.yield === true) {
+      // 让出：这一批工具之后父跑收工，孩子一到终态就叫醒它。
+      deps.requestYield?.(handle.ref);
+      return { handle, report: undefined };
+    }
     if (request.background === true) {
       return { handle, report: undefined };
     }

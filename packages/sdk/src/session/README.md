@@ -17,7 +17,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** 无。这个模块没有第二家 App 一定要换的执行逻辑。
-- **可配（`config.<模块>`）：** `config.session.branchSummaryChars`（默认 2000）、列表分页。
+- **可配（`config.<模块>`）：** `config.session.branchSummaryChars`（默认 2000）、列表分页；`config.session.maxEntries` / `maxEntryBytes`（App 自有条目的上限）。
 - **不可配（硬边界）：** 导出脱敏正则；事件顺序与游标。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**

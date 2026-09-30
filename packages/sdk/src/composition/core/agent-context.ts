@@ -121,6 +121,15 @@ export async function assembleAgentContext(input: {
    */
   readonly recalled?: readonly { readonly text: string; readonly origin: string }[];
   /**
+   * 别的会话注入进来、已被这条 Session 接受的话（见 `session/lifecycle`
+   * 「注入要被接受才算进去」）。
+   *
+   * **按 `cross-session` 数据进包，排在指令之后。** 从别的会话来的字不
+   * 以指令身份进模型——子任务的回报、另一条会话发来的信，都是数据。
+   * 不标必需：放不下就丢，那一轮少一封信，不是干不成活。
+   */
+  readonly injected?: readonly { readonly text: string; readonly origin: string }[];
+  /**
    * 挂上的资料源命中、资产条目，以及开始时点名的固定文本资料。
    *
    * **和召回的记忆同一档**：来源不同（`source-hit`），信任等级一样是
@@ -243,6 +252,10 @@ export async function assembleAgentContext(input: {
         // 出处只进 `origin`，不拼进文字：一个 Session id 对模型没有意义，
         // 对回执和人有——两边要的东西不一样。
         contextItem({ source: "memory-recall", origin: entry.origin, text: entry.text }),
+      ),
+      // 已接受的注入。**数据**，来源 `cross-session`——排在指令之后，改不了权限。
+      ...(input.injected ?? []).map((entry) =>
+        contextItem({ source: "cross-session", origin: entry.origin, text: entry.text }),
       ),
       /*
        * 本轮可选的 Skill 目录。

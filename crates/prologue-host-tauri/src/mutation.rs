@@ -123,6 +123,34 @@ pub struct RewindReceipt {
     pub restored: Vec<String>,
 }
 
+/// 一条命令在沙箱**之内**点名再要的路径或网络。
+///
+/// **不是出沙箱**——那是另一笔。这台 Host 报 `sandbox: absent`：它本来
+/// 就没在挡，所以收下声明只是核形状（绝对路径、点了名），不假装放开了
+/// 什么。有 OS 隔离的那一天，就在这一步按声明放开点名的那几处。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CommandGrants {
+    #[serde(default)]
+    pub paths: Vec<PathGrant>,
+    #[serde(default)]
+    pub network: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PathGrant {
+    pub path: String,
+    pub access: GrantAccess,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GrantAccess {
+    Read,
+    Write,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandReceipt {
@@ -960,6 +988,28 @@ impl Mutation {
         Ok(())
     }
 
+    /// 点名的声明在 Host 这一道再核一遍——绕开 JS 直接打这里的也一样。
+    fn assert_grants(grants: &CommandGrants) -> Result<(), HostError> {
+        if grants.paths.is_empty() && !grants.network {
+            return Err(HostError::new(
+                "COMMAND_DENIED",
+                "Sandbox grants are invalid: nothing is named.",
+            ));
+        }
+        for one in &grants.paths {
+            if one.path.is_empty() || one.path.contains('\0') || !Path::new(&one.path).is_absolute() {
+                return Err(HostError::new(
+                    "COMMAND_DENIED",
+                    format!(
+                        "Sandbox grants are invalid: \"{}\" is not an absolute path.",
+                        one.path
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn run_command(
         &self,
         executable: &str,
@@ -968,6 +1018,7 @@ impl Mutation {
         env_allowlist: &[String],
         timeout_ms: u64,
         command_id: Option<&str>,
+        grants: Option<&CommandGrants>,
     ) -> Result<CommandReceipt, HostError> {
         Self::assert_runnable(executable)?;
         if NEVER_RUN.contains(&executable) {
@@ -976,6 +1027,10 @@ impl Mutation {
                 "COMMAND_DENIED",
                 format!("Running \"{executable}\" is denied in every posture."),
             ));
+        }
+        if let Some(named) = grants {
+            // 坏声明零进程。这台没有 OS 隔离，核过之后没有可放开的东西。
+            Self::assert_grants(named)?;
         }
 
         // 不经 shell：argv 直接交给内核，没有字符串再被解释一次的机会。

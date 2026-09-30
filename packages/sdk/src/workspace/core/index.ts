@@ -33,3 +33,10 @@ export {
   type ObservationLog,
   type UnifiedDiff,
 } from "./patch.js";
+export {
+  createSecretScanner,
+  HARD_SECRET_PATTERNS,
+  type SecretFinding,
+  type SecretPattern,
+  type SecretScanner,
+} from "./secrets.js";

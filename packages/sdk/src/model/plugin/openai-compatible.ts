@@ -50,6 +50,10 @@ export function buildOpenAICompatibleBody(input: {
   if (params.maxOutputTokens !== undefined) {
     payload.max_tokens = params.maxOutputTokens;
   }
+  if (params.reasoningEffort !== undefined) {
+    // 这条线上力度是顶层字段。档位原样交出去，对方不认的由对方拒。
+    payload.reasoning_effort = params.reasoningEffort;
+  }
   /*
    * 原生结构化：`response_format` 的 `json_schema` 形态。
    *
@@ -189,7 +193,27 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
   /** 对方报的停止原因。没报就是 `unknown`。 */
   let lastStop: StopReason | undefined;
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
+  /** 已经发出去的工具下标。收尾时不再发第二遍。 */
+  const emittedIndexes = new Set<number>();
   const content = createContentSplitter(emit);
+
+  /**
+   * 下标小于 `below` 的调用已经收完整了——这条线上一个调用的参数可以
+   * 跨好几帧，只有**下一个下标开始**才说明上一个结束了。那时就发，
+   * 不等 `[DONE]`；只有一个调用时仍然等收尾，和原来一样。
+   */
+  function emitToolsBelow(below: number): void {
+    const ready = [...toolAcc.entries()]
+      .filter(([index, acc]) => index < below && acc.name.length > 0 && !emittedIndexes.has(index))
+      .sort((left, right) => left[0] - right[0]);
+    for (const [index, acc] of ready) {
+      emittedIndexes.add(index);
+      emit({
+        type: "tool-call",
+        call: { id: acc.id.length > 0 ? acc.id : acc.name, name: acc.name, input: parseArgs(acc.args) },
+      });
+    }
+  }
 
   function push(chunk: string): void {
     if (closed) {
@@ -256,7 +280,11 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
     if (usage !== undefined) {
       emit({ type: "usage", receipt: usage });
     }
-    const consumedTool = accumulateTools(parsed, toolAcc);
+    const touched = accumulateTools(parsed, toolAcc);
+    const consumedTool = touched !== undefined;
+    if (touched !== undefined) {
+      emitToolsBelow(touched);
+    }
     const error = providerError(parsed);
     if (error) {
       fail(error);
@@ -317,7 +345,7 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
     // 攒在拆分器里没判完的那一截也要发出去——扣着不发等于把内容吃掉。
     content.end();
     if (outcome === "completed") {
-      flushTools(toolAcc, emit);
+      flushTools(toolAcc, emit, emittedIndexes);
     }
     closed = true;
     if (outcome === "cancelled") {
@@ -435,20 +463,23 @@ function deltaText(parsed: unknown): string | undefined {
  * `unknown`，而那些帧我们明明读懂了。`unknown` 一旦在正常流量上响，
  * 它就再也不能用来查「流里来过什么没读懂的东西」。
  */
+/** 攒工具调用的增量。回这一帧碰到的**最大下标**；没有工具增量回 `undefined`。 */
 function accumulateTools(
   parsed: unknown,
   toolAcc: Map<number, { id: string; name: string; args: string }>,
-): boolean {
+): number | undefined {
   const delta = firstDelta(parsed);
   if (delta === undefined || !Array.isArray(delta.tool_calls)) {
-    return false;
+    return undefined;
   }
+  let highest = -1;
   for (const raw of delta.tool_calls) {
     if (typeof raw !== "object" || raw === null) {
       continue;
     }
     const item = raw as { index?: unknown; id?: unknown; function?: { name?: unknown; arguments?: unknown } };
     const index = typeof item.index === "number" ? item.index : 0;
+    highest = Math.max(highest, index);
     const current = toolAcc.get(index) ?? { id: "", name: "", args: "" };
     if (typeof item.id === "string" && item.id.length > 0) {
       current.id = item.id;
@@ -461,16 +492,17 @@ function accumulateTools(
     }
     toolAcc.set(index, current);
   }
-  return true;
+  return highest >= 0 ? highest : undefined;
 }
 
 function flushTools(
   toolAcc: Map<number, { id: string; name: string; args: string }>,
   emit: (event: ModelEvent) => void,
+  emitted: ReadonlySet<number>,
 ): void {
   const ordered = [...toolAcc.entries()].sort((left, right) => left[0] - right[0]);
-  for (const [, acc] of ordered) {
-    if (acc.name.length < 1) {
+  for (const [index, acc] of ordered) {
+    if (acc.name.length < 1 || emitted.has(index)) {
       continue;
     }
     emit({

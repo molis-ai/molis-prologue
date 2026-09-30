@@ -39,6 +39,13 @@ export type AuditKind =
    * 副作用还在等一个**永远不来的答案**。
    */
   | "pending-store-failed"
+  /**
+   * 孩子的结果没能写回父亲（投递、注入或叫醒失败）。
+   *
+   * 同一类：**附加物没做成，不是孩子没做成**——登记表上那份回报还在，
+   * 只是父亲的下一轮里没有它。吞了就是父亲静静地少了一份结果。
+   */
+  | "subagent-writeback-failed"
   | "unknown";
 
 export interface AuditEntry {

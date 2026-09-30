@@ -51,7 +51,7 @@
 4. **拒答和内容过滤是失败，不是完成。** 发成 `completed` 等于让调用方以为拿到了答案，而对方明说它没有回答。稳定码是 `MODEL_REFUSED`。
 5. **一帧里有几样就读几样。** 一帧可以**同时**带内容和 `finish_reason`，也可以同时带内容和 `tool_calls`——MiniMax 的 OpenAI 兼容端点就把 `</think>` 那一截正文和第一个工具请求放在同一帧里。读完一样就跳过的话，被吞掉的是一次工具请求，而调用方看到的是「模型什么也没做就完成了」：一整个 Agent 回合凭空消失，没有任何地方报错。**这一条只对 OpenAI 兼容那侧成立**：Anthropic 那侧帧种类写在 `type` 上，一帧只可能是一样，在那边改成无条件读一遍观察不到差别，就不改。
 6. **正文里的 `<think>` 要拆出来。** 有的服务不走 `reasoning_content` 字段，而把推理包在 `<think>…</think>` 里塞进正文（MiniMax 的 OpenAI 兼容端点就是）。原样透传的话第 1 条就落空了——一段只想了没答的回合，看起来像答了一大段。**只认开头那一个**：正文中间的 `<think>` 按字面算，一个在讲 HTML 的回答里出现这几个字是正常的。标签**会被切在两帧之间**，两头都要留手；攒着没判完的在流末尾要发出去，扣着不发等于把内容吃掉。
-7. **对方执行的工具**（`providerExecuted`）：有的工具在提供商服务器上跑，本机不跑它的 execute。循环要认这一条，否则会去找一个本地根本没有的执行器。
+7. **对方执行的工具：明确不支持。** 有的服务把搜索、代码解释器放在自己服务器上跑。这一条不学：那些工具绕开了 Host 那道出网门和这边的用量账，模型看到的「结果」没有经过任何一道本机的门。两条内置 adapter 都**不产出**「对方已执行」这种工具调用；对方回的服务端工具块按认不出的帧发 `unknown`，不当成功、不当本机要执行的调用。要搜索走 [网页搜索](../../modules/source/web-search.md)，它过的是同一道门。
 
 ## 怎样才算这块可用（补充）
 
@@ -67,4 +67,4 @@ Provider-compatible names are translated only at the selected protocol boundary.
 
 支持思考续接的协议须保留已结束响应的 thinking/text/tool_use 原生块顺序与签名，经 Model 窄口用于同一 Run 的后续工具轮次；不得通过普通正文或 unknown 事件搬运签名。换目标时旧思考不作为新协议原生内容。该需求与公开 reasoning-delta 呈现分开，跨 Run 不声称恢复未保存的签名。见 [补充合同](../../../../slices/model-native-continuation.md)。
 
-工具名还原的整批校验失败使用 `MODEL_TOOL_NOT_DECLARED`，与其他 `MODEL_RESPONSE_INVALID` 区分。它保证该批没有规范 tool-call 发出；安全错误不包含原始名或参数。单次 Model 调用仍失败；Agent 是否在后续轮次请求纠正由 [Agent 循环](../../engines/agent/loop.md) 决定。
+工具名还原**一条到了就核**：名字能还原成本次声明的规范名，这一条立刻按规范名发出（循环因此能让不改世界的读在流还没结束时就开跑）；碰到第一条还原不了的，整批以 `MODEL_TOOL_NOT_DECLARED` 拒绝，之后这一批的调用和 `completed` 都不再发，与其他 `MODEL_RESPONSE_INVALID` 区分。它保证的是**该批没有一笔改世界的调用进入执行**：拒绝之前已发出的那几条由 Agent 循环补占位、不进历史；不改世界的读可能已经开跑，结果丢弃。安全错误不包含原始名或参数。单次 Model 调用仍失败；Agent 是否在后续轮次请求纠正由 [Agent 循环](../../engines/agent/loop.md) 决定。

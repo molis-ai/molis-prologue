@@ -54,6 +54,10 @@ export function buildAnthropicCompatibleBody(input: {
   if (params.thinking !== undefined) {
     payload.thinking = { type: params.thinking };
   }
+  if (params.reasoningEffort !== undefined) {
+    // 2026 年的 Messages API 把力度放在 `output_config` 里，不在 `thinking` 里。
+    payload.output_config = { effort: params.reasoningEffort };
+  }
   if (input.attachments !== undefined && input.attachments.length > 0) {
     // 图片挂在最后一条用户消息上。体里放的是占位串，**Host 在派出那一刻
     // 换成真内容**——所以这份 JSON 从头到尾没有整图。
@@ -102,6 +106,37 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
   /** 对方报的停止原因。没报就是 `unknown`——**不默认成 end**。 */
   let lastStop: StopReason | undefined;
   const collector = createAnthropicContentCollector();
+  /** 已经发出去的 tool-call，按出现顺序；`complete` 要拿整份对齐原生块。 */
+  const flushed: ToolCall[] = [];
+  /** `collector.tools()` 里前几块已经发过了。 */
+  let emittedTools = 0;
+
+  /**
+   * 把收完整的工具调用发出去。**流还没结束时也发**：一个 `tool_use` 块到了
+   * `content_block_stop` 就是完整的，等到 `message_stop` 再发只是让循环白等。
+   * `all` 为真是收尾——没收到 stop 的也按手上的发，和原来一样。
+   * 只发前缀：中间有一块没收完，后面的等它，顺序不能乱。
+   */
+  function emitReadyTools(all: boolean): void {
+    const tools = collector.tools();
+    for (let at = emittedTools; at < tools.length; at += 1) {
+      const tool = tools[at] as (typeof tools)[number];
+      if (!all && !tool.stopped) {
+        return;
+      }
+      emittedTools = at + 1;
+      if (tool.name.length < 1) {
+        continue;
+      }
+      const call = {
+        id: tool.id.length > 0 ? tool.id : `tool-${flushed.length + 1}`,
+        name: tool.name,
+        input: parseArgs(tool.json),
+      };
+      flushed.push(call);
+      emit({ type: "tool-call", call });
+    }
+  }
 
   function push(chunk: string): void {
     if (closed) {
@@ -132,6 +167,8 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
       return;
     }
     const observed = collector.observe(parsed);
+    // 刚收完整的工具调用现在就发，不等流结束。
+    emitReadyTools(false);
     // **停止原因先记，而且无条件记**——一帧可以同时带内容和停止原因。
     const reason = stopReasonOf(parsed);
     if (reason !== undefined) {
@@ -201,9 +238,8 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
       consumeLine(buffer);
       buffer = "";
     }
-    let flushed: ToolCall[] = [];
     if (outcome === "completed") {
-      flushed = flushTools(collector.tools(), emit);
+      emitReadyTools(true);
     }
     collector.complete({ outcome, stopReason: lastStop, flushed });
     closed = true;
@@ -377,26 +413,6 @@ function deltaText(parsed: unknown): string | undefined {
     }
   }
   return undefined;
-}
-
-function flushTools(
-  tools: readonly { readonly id: string; readonly name: string; readonly json: string }[],
-  emit: (event: ModelEvent) => void,
-): ToolCall[] {
-  const flushed: ToolCall[] = [];
-  for (const tool of tools) {
-    if (tool.name.length < 1) {
-      continue;
-    }
-    const call = {
-      id: tool.id.length > 0 ? tool.id : `tool-${flushed.length + 1}`,
-      name: tool.name,
-      input: parseArgs(tool.json),
-    };
-    flushed.push(call);
-    emit({ type: "tool-call", call });
-  }
-  return flushed;
 }
 
 function parseArgs(raw: string): Record<string, unknown> {

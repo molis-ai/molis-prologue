@@ -7,9 +7,11 @@ import { createWebSearchSurface, type WebSearchSurface } from "./search.js";
 import { createSpeechSurface, type SpeechSurface } from "./speech.js";
 
 import {
+  assertParamsSupported,
   createImageAdapterRegistry,
   createSpeechAdapterRegistry,
   createTranscriptAdapterRegistry,
+  withParamDefaults,
   type ImageAdapter,
   type SpeechAdapter,
   type TranscriptAdapter,
@@ -54,6 +56,7 @@ import {
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
+  describeSubagentReport,
   type BoardLimits,
   type GoalRegistry,
   type TaskBoardStore,
@@ -301,6 +304,7 @@ import {
   type ResourceStore,
 } from "../../resource/core/index.js";
 import {
+  createSecretScanner,
   createWorkspace,
   createWorkspaceMutator,
   type CommandReview,
@@ -342,6 +346,7 @@ import {
   subagentWorkspaceFact,
   type SubagentRunOptions,
 } from "./subagent-workspaces.js";
+import { createSubagentWriteback } from "./subagent-writeback.js";
 import {
   createSystemToolRunner,
   type SessionControlSurface,
@@ -1427,6 +1432,11 @@ export async function createRuntime(
    */
   const judgement = resolveJudgement(input);
   const { posture, config: runtimeConfig, rules } = judgement;
+  /*
+   * 写前扫密钥：内置名单 + App 配的额外模式。模式在**这里**核——不合法
+   * 或会灾难性回溯的让建 Runtime 失败，不留到写盘那一刻。
+   */
+  const secretScanner = createSecretScanner(runtimeConfig.workspace.secretPatterns);
   const receipt = await input.host.handshake({ app });
   assertProtocol(receipt.manifest);
   assertCapabilities(receipt.manifest.capabilities, input.require ?? []);
@@ -2528,6 +2538,26 @@ export async function createRuntime(
     },
   });
 
+  /**
+   * 这条会话冻住的配置：包的 config 作为**一层**进来，在 App 显式之下、
+   * 模块默认之上。
+   *
+   * `resolveModuleConfig` 本来就是分层的（后一层盖前一层），所以这条链
+   * 一行都不用改：包在前、App 在后，于是**App 压得住包**——它是最终
+   * 装配者；而包压得住模块默认。硬边界和地板不在这条链上，它们不是配置项。
+   *
+   * 包的 config 是**运行时数据**，形状上只是「模块名 → 一堆值」。往下这
+   * 一层只认得自己那几个模块键，别的原样不看；认得的键里放错类型的值，
+   * 编译期挡不住——那和 App 在 `input.config` 里写错同级，都是 App 自己
+   * 的数据。包**从哪儿来**才是信任边界，那归安装那一册。
+   *
+   * Agent 开跑和纯模型调用共用这一份判据：两条路各算一遍，总有一天只改一边。
+   */
+  const configWith = (installed: ReturnType<typeof freezeSessionPackBinding>) =>
+    installed === undefined
+      ? runtimeConfig
+      : resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, input.config);
+
   const sessionDeps = () => ({
     acquireRunStart: (sessionId: string) => {
       if (recoveringSessions.has(sessionId)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "This session is being recovered.");
@@ -2538,6 +2568,18 @@ export async function createRuntime(
       };
     },
     branchSummaryChars: runtimeConfig.session.branchSummaryChars,
+    entryLimits: {
+      maxEntries: runtimeConfig.session.maxEntries,
+      maxEntryBytes: runtimeConfig.session.maxEntryBytes,
+    },
+    /*
+     * 模型参数的默认档按**这条会话**冻住的配置算：装了包的会话拿包那
+     * 一层，没装的拿 Runtime 那一份。显式给的盖它，合并在 Session 里做。
+     */
+    modelParamDefaults: (sessionId: string) => ({
+      reasoningEffort: configWith(freezeSessionPackBinding(sessionPacks.get(sessionId))).model
+        .reasoningEffort,
+    }),
     /*
      * 生成分支摘要和压缩共用一个摘要器：两件事要的是同一样东西
      * ——「把一长段对话收成一小段」。分两个槽只会让装配的人挂两遍
@@ -3526,6 +3568,7 @@ export async function createRuntime(
           return `${nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
         },
         reviewMaxBytes: runtimeConfig.resource.publish.maxBytes,
+        secrets: secretScanner,
         publishReview: async (review: PatchReview | CommandReview | RewindReview) => {
           const bytes = new TextEncoder().encode(JSON.stringify(review));
           const stage = resources.stage({
@@ -3969,28 +4012,8 @@ export async function createRuntime(
        * 改那张表碰不到已经开跑的这一个。
        */
       const installed = freezeSessionPackBinding(sessionPacks.get(session.ref.id));
-      /*
-       * 包的配置作为**一层**进来，在 App 显式之下、模块默认之上。
-       *
-       * `resolveModuleConfig` 本来就是分层的（后一层盖前一层），所以这
-       * 条链一行都不用改：包在前、App 在后，于是**App 压得住包**——它是
-       * 最终装配者；而包压得住模块默认。硬边界和地板不在这条链上，它们
-       * 不是配置项。
-       */
-      const config =
-        installed === undefined
-          ? runtimeConfig
-          : resolveModuleConfig(
-              /*
-               * 包的 config 是**运行时数据**，形状上只是「模块名 → 一堆
-               * 值」。往下这一层只认得自己那几个模块键，别的原样不看；
-               * 认得的键里放错类型的值，编译期挡不住——那和 App 在
-               * `input.config` 里写错同级，都是 App 自己的数据。包**从
-               * 哪儿来**才是信任边界，那归安装那一册。
-               */
-              installed.pack.config as unknown as ModuleConfig,
-              input.config,
-            );
+      // 包的配置作为一层进来，判据在 `configWith` 上——纯模型调用那条路也用它。
+      const config = configWith(installed);
       /*
        * 摘要实现和两个标量在这一跑装配时冻一份。显式 per-Run 优先，
        * 没有才用已登记槽和配置默认。子任务只拿这份，不拿父亲的包、
@@ -4314,6 +4337,15 @@ export async function createRuntime(
         messages: start.messages,
       });
       const mounted = [...searched, ...textMounted];
+      /*
+       * 已接受的注入**进这一轮的包**。Session 那一层只把它们并进 Run 记录
+       * （开场事件），而循环发给模型的是这里打的包——不进包的话，接受了
+       * 的信在账上有、模型眼前没有。带走仍由 Session 在开跑那一刻清掉。
+       */
+      const injected = (await session.pendingInjections()).map((one) => ({
+        origin: `injected:${one.from.id}`,
+        text: one.text,
+      }));
 
       // 四、装上下文：项目指令（要信任）、嵌套规则、用户消息，按预算打包。
       // 打包这一段 App 换得掉。不换就用内置那套。
@@ -4424,6 +4456,7 @@ export async function createRuntime(
           config: config.context,
           now: () => runtime.readClock(),
           recalled,
+          injected,
           mounted,
           ...(historyMessages === undefined || historyMessages.length < 1
             ? {}
@@ -4506,6 +4539,14 @@ export async function createRuntime(
           await flushRunProgress();
         },
         onSteerApplied: (steerId) => { emitToRun?.({ type: "steer-applied", steerId }); },
+        /*
+         * 换模型先核两样：协议装了没有、这一跑冻住的 params 新协议支不支持。
+         * 和一次调用同一条判据——发出前失败，不删字段、不降级。
+         */
+        onModelSwitch: async (target) => {
+          const adapter = selectAdapter(target.protocol);
+          assertParamsSupported(adapter, packed.params ?? {});
+        },
       });
       /*
        * 待办清单挂在这一跑上。**变化走 Run 的事件流**——另开一条订阅
@@ -4562,6 +4603,57 @@ export async function createRuntime(
       /** 已经报过的检查数。**只报新的**，不把同一条跟着每次调用重复。 */
       let remindedChecks = 0;
       const remindedSubagents = new Set<string>();
+      /*
+       * 孩子的结果自己回到父亲手上。父跑还在跑就靠上面那份提醒；父跑
+       * 收工了就进 Session 下一轮；让出的孩子叫醒父亲。它只组合已有
+       * 主人，见 `subagent-writeback.ts`。
+       */
+      const writeback = createSubagentWriteback({
+        registry: subagentRegistry,
+        delivery,
+        parentSession: session.ref,
+        readClock: () => runtime.readClock(),
+        acceptInjection: async (envelope) => {
+          // 投递箱记「接受」，再经**这个**父 Session 实例的写入口收下——
+          // 不走 `sessions.open` 另开一份，那会和 Run 收工那笔落盘抢版本。
+          const answered = delivery.respond(envelope, true, (await runtime.readClock()).wallTimeMs);
+          return session.acceptInjected({ envelope: answered.ref, from: answered.from, text: answered.body });
+        },
+        parentOutcome: () =>
+          control.state === "completed" ? "completed" : control.shouldStop() ? "other" : "running",
+        wakeRun: async (child, text) => {
+          // **每次都重新打开原来那条会话**，不攥着开跑时那个对象；没了就是叫不醒。
+          const again = await runtime.sessions.open(session.ref);
+          if (again === undefined) {
+            throw createPrologueError(
+              "SESSION_NOT_ACTIVE",
+              "That session is gone, so its subagent could not wake it.",
+            );
+          }
+          const woken = await runtime.startAgentRun({
+            session: again,
+            rootRef,
+            start: { ...start, messages: [{ role: "user", text }] },
+            // 同一份配方，另一个幂等键：这是一次新的跑，不是重放。
+            agent: { ...agent, idempotencyKey: `${agent.idempotencyKey}.wake.${child.ref.id}` },
+            ...(runTool === undefined ? {} : { runTool }),
+            ...(runCompactor === undefined ? {} : { compactor: runCompactor }),
+            ...(input_context === undefined ? {} : { context: input_context }),
+            history: "session",
+            ...(subagentOptions === undefined ? {} : { subagents: subagentOptions }),
+          });
+          return { run: woken.run, control: woken.control };
+        },
+        onWake: subagentOptions?.onWake,
+        onFailure: (what, error) => {
+          ledgerFailures.push({
+            seq: ledgerFailures.length + 1,
+            kind: "subagent-writeback-failed",
+            detail: `${what}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+            ...(isPrologueError(error) ? { code: error.code } : {}),
+          });
+        },
+      });
       const runSubagents = createSubagentTracker(
         {
           maxDepth: Math.min(
@@ -4644,6 +4736,10 @@ export async function createRuntime(
               ...(currentRunId === undefined ? {} : { run: currentRunId }),
             }),
           emitToRun: (event) => emitToRun?.(event),
+          requestYield: (child) => control.requestYield(child),
+          onChildSettled: (handle, report) => {
+            void writeback.onChildSettled(handle, report);
+          },
           systemTools,
           frozen,
           config,
@@ -5032,6 +5128,9 @@ export async function createRuntime(
       const packed = {
         ...start,
         rootRef,
+        // 显式盖默认。循环那条路读的是这份 `recipe.start`，所以在这里合，
+        // 不能只指望 Session 那一层——它合的那份循环看不见。
+        params: withParamDefaults({ reasoningEffort: config.model.reasoningEffort }, start.params),
         // 未选续聊时仍把整包装进账，保持原来的独立起跑记账。
         // 显式续聊只记本轮新用户任务——历史已经在上一本账里，再记就成两份。
         messages:
@@ -5223,7 +5322,13 @@ export async function createRuntime(
                 for (const one of fresh) {
                   remindedSubagents.add(one.ref.id);
                 }
-                return fresh.map((one) => `Subagent "${one.key}" is ${one.state}.`);
+                // 带完整回报：终态、摘要、可续跑引用——不只是一句「结束了」。
+                return fresh.map((one) => {
+                  const report = subagentRegistry.reportOf(one.ref);
+                  return report === undefined
+                    ? `Subagent "${one.key}" is ${one.state}.`
+                    : describeSubagentReport(one, report);
+                });
               },
             },
           },
@@ -5298,6 +5403,8 @@ export async function createRuntime(
         if (isTerminalEventType(event.type)) {
           liveRuns.delete(run.ref.id);
           todo.finish();
+          // 这一跑派出、已到终态、还没提醒过的孩子：**现在**写回或叫醒。
+          void writeback.flushForRun(run.ref, remindedSubagents);
           /*
            * **走到终态就把调用器合上**，之后新发起的调用一律
            * `TOOL_OBSERVATION_LATE`。

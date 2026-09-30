@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { describeSandboxGrants, type SandboxGrants } from "../../host/core/index.js";
 import type { Posture } from "./posture.js";
 
 /**
@@ -132,6 +133,15 @@ export interface PolicyTarget {
    * 跑这个」，不是「在沙箱外跑这个」，那是两件不同的事。
    */
   readonly escalation?: boolean;
+  /**
+   * 这一笔在沙箱**之内**点名再要的路径或网络。和 `escalation` 是两件事：
+   * 一个是「多给我这几样」，一个是「别管我了」。
+   *
+   * 点名要的**不在冻住档位里**就再问一次——理由同上：人上次批的是
+   * 「沙箱里已有的那些」。已经在档位里的（全开档下的路径、已开网时的
+   * 网络）不算多要，照原路走。
+   */
+  readonly grants?: SandboxGrants;
 }
 
 export type PolicyOutcome = "allow" | "ask" | "deny";
@@ -158,6 +168,8 @@ export interface PolicyDecision {
     | "standing-approval"
     /** 这一笔要逃出沙箱，所以重新问一次。 */
     | "sandbox-escalation"
+    /** 这一笔在沙箱内点名多要了档位里没有的东西，所以重新问一次。 */
+    | "sandbox-grant"
     /** 钩子在策略地板之上加严。**只会是加严**，见 `EffectChain.prepare`。 */
     | "hook-restricted"
     | "default-deny";
@@ -403,8 +415,27 @@ function matches(rule: PolicyRule, target: PolicyTarget): boolean {
 }
 
 /**
+ * 点名要的里面，冻住档位**没有**的那部分；全在档位里就是 `undefined`。
+ *
+ * 路径：只有全开档才没有路径边界；网络：档位已开网就不算多要。
+ */
+function grantsBeyondPosture(grants: SandboxGrants | undefined, posture: Posture): string | undefined {
+  if (grants === undefined) {
+    return undefined;
+  }
+  const beyond: SandboxGrants = {
+    ...(grants.paths !== undefined && grants.paths.length > 0 && posture.sandbox !== "danger-full-access"
+      ? { paths: grants.paths }
+      : {}),
+    ...(grants.network === true && !posture.network ? { network: true } : {}),
+  };
+  const text = describeSandboxGrants(beyond);
+  return text === "" ? undefined : text;
+}
+
+/**
  * 求值顺序写死：**硬拒绝 → 地板拒绝 → 拒绝 → 未知种类 → 逃出沙箱
- * → 人批过的 → 询问 → 允许 → 仍默认拒绝**。
+ * → 沙箱内点名多要 → 人批过的 → 询问 → 允许 → 仍默认拒绝**。
  *
  * 这个顺序本身是硬边界。任何来源的 `allow` 都盖不过硬拒绝——包括
  * 钩子（钩子返回允许只是一个 `runtime` 来源的 allow，落在最后一档）。
@@ -460,6 +491,24 @@ export function evaluate(
           outcome: "ask",
           reason: "sandbox-escalation",
           why: "This command asks to run outside the sandbox, so it needs a fresh answer.",
+        };
+  }
+
+  /*
+   * 五之二、沙箱内点名多要的，也再问一次。
+   *
+   * 和逃出沙箱同一条理：人上次批的是「沙箱里已有的那些」，不是
+   * 「外加这几条路径 / 这次出网」。只问**档位里没有的**那部分——
+   * 全开档下的路径、已开网时的网络本来就有，不算多要。
+   */
+  const extra = grantsBeyondPosture(target.grants, posture);
+  if (extra !== undefined) {
+    return posture.approval === "never"
+      ? { outcome: "deny", reason: "posture-never-denies" }
+      : {
+          outcome: "ask",
+          reason: "sandbox-grant",
+          why: `This command asks for more inside the sandbox (${extra}), so it needs a fresh answer.`,
         };
   }
 

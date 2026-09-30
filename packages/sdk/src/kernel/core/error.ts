@@ -70,6 +70,8 @@ export type PrologueErrorCode =
   | "AGENT_MODE_UNKNOWN"
   | "SESSION_NOT_ACTIVE"
   | "SESSION_METADATA_INVALID"
+  /** App 条目不合法：键、体积、条数、或指向的 Run 不是这条会话的。**零写入。** */
+  | "SESSION_ENTRY_INVALID"
   | "SESSION_OBJECTIVE_INVALID"
   | "SESSION_OBJECTIVE_STALLED"
   | "SESSION_REWIND_TARGET_INVALID"
@@ -367,6 +369,8 @@ export type PrologueErrorCode =
   /** 这台机器或这个句柄上限盯不了这个目录。**说出来**，不是假装盯上了。 */
   | "WORKSPACE_WATCH_UNAVAILABLE"
   | "WORKSPACE_READ_FAILED"
+  /** 这一笔新加的行里有一把看得出形状的密钥。**零提案、零写入**；消息带路径、种类、行号，**不带内容**。 */
+  | "WORKSPACE_SECRET_DETECTED"
   /** 预览之后外面又改过。人是照着预览按的确认，那次确认针对的是一份已经不存在的现状——**零写入**。 */
   | "CHECKPOINT_STALE"
   | "CHECKPOINT_NOT_FOUND"
@@ -448,6 +452,7 @@ const CODES: ReadonlySet<string> = new Set([
   "AGENT_MODE_UNKNOWN",
   "SESSION_NOT_ACTIVE",
   "SESSION_METADATA_INVALID",
+  "SESSION_ENTRY_INVALID",
   "SESSION_OBJECTIVE_INVALID",
   "SESSION_OBJECTIVE_STALLED",
   "SESSION_REWIND_TARGET_INVALID",
@@ -626,6 +631,7 @@ const CODES: ReadonlySet<string> = new Set([
   "WORKSPACE_PATH_HIDDEN",
   "WORKSPACE_WATCH_UNAVAILABLE",
   "WORKSPACE_READ_FAILED",
+  "WORKSPACE_SECRET_DETECTED",
   "CHECKPOINT_STALE",
   "CHECKPOINT_NOT_FOUND",
   "COMMAND_FAILED",

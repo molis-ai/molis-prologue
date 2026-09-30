@@ -41,13 +41,6 @@ export interface ToolCall {
   readonly id: string;
   readonly name: string;
   readonly input: Readonly<Record<string, unknown>>;
-  /**
-   * 这一次是**对方服务器上跑的**（搜索、代码解释器一类）。
-   *
-   * 本机不跑它的 execute——循环要认这一条，否则会去找一个本地根本没有
-   * 的执行器，然后报「工具不可用」，而实际上对方已经跑完了。
-   */
-  readonly providerExecuted?: boolean;
 }
 
 export interface ToolSpec {
@@ -177,6 +170,17 @@ export type ModelEvent =
    * 一条看不出来源的回答。`why` 是上一个目标失败的稳定说法。
    */
   | Readonly<{ type: "fallback"; from: string; to: string; why: string }>
+  /**
+   * 人在这一跑中途换了模型，从下一个模型边界起生效。
+   *
+   * 和 `fallback` 分开：那是引擎因为失败自己换的，这是人要的。只带协议名
+   * 和模型名——凭据引用不进账。
+   */
+  | Readonly<{
+      type: "model-switched";
+      from: { readonly protocol: ModelProtocol; readonly model: string };
+      to: { readonly protocol: ModelProtocol; readonly model: string };
+    }>
   /**
    * 这一笔在等人。**Run 停在这里**，没有往下发模型。
    *
@@ -370,7 +374,12 @@ export type ModelEvent =
     }>
   | Readonly<{ type: "compaction-cancelled" }>
   | Readonly<{ type: "compacted"; replaced: number; usageRecorded?: boolean }>
-  | Readonly<{ type: "completed"; stopReason?: StopReason }>
+  | Readonly<{
+      type: "completed";
+      stopReason?: StopReason;
+      /** 这一跑是**让出**收的工：把唤醒权交给了这几个孩子的终态。 */
+      yielded?: readonly import("../../kernel/core/index.js").ExactRef<"subagent">[];
+    }>
   | Readonly<{ type: "failed"; error: import("../../kernel/core/index.js").PrologueError }>
   | Readonly<{ type: "cancelled" }>;
 

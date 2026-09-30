@@ -59,3 +59,7 @@
 2026-09-16 03:22 左右，最终位置修正后完整 typecheck、SDK build、11 文件/109 行为通过。独立 npm pack → 新文件名 tarball 安装，基础磁盘/命令/会话恢复 smoke 和公开类型消费通过；真实 Node HTTPS 半段/完全静默打断均继续同一 Run，两种真实 cancel 竞争均只有一次取消和零下一请求；熔断只有一个 circuit-tripped 终态；实际命令回执丢失 count=1、requests=1、control=reconcile-required、canRetry=false，新 Agent Run 未传 history 也被前置拒绝；公开错误工厂经过实际 compactor 保留错误码/安全原因、没有提交错误摘要。
 
 证据日志为 `/private/tmp/flyleaf-v01-completeness/sdk-control-*.log`、`sdk-control-consumer-results.json`。子摘要继承从此候选串行继续。尚未正式集成、未跑本轮 SDK 全套联合回归、Flyleaf 实际可见消费待接线与真桌面验收；这些未完成项不能用本节通过替代。
+
+## 2026-09-30 补充：流式边收边跑之后
+
+「无被中断工具执行」「余下工具不跑」这两句收窄为：**改世界的工具一笔都不执行**；不改世界的读可能在流里一收完整就提前开跑了（[loop.md](../product/requirements/engines/agent/loop.md)「流式边收边跑」），打断或未知副作用之后它的结果丢弃，账上是 `TOOL_INTERRUPTED` 占位、不是回执，也不回灌给模型。本册两条测试按这一句改（只读调用次数 ≤ 1 / 全是 read，且没有一条 `returned`）。

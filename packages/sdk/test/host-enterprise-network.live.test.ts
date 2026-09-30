@@ -1,0 +1,190 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import { connect as netConnect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { createNodeHost, type NodeHostOptions } from "../src/node.js";
+import { createRuntime, type PrologueError } from "../src/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const KEY = "sk-live-enterprise-probe-0123456789";
+const ingress = (text: string) => ({ plaintext: new TextEncoder().encode(text) });
+const dirs: string[] = [];
+const servers: Server[] = [];
+let certDir: string;
+let keyPem: string;
+let certPem: string;
+
+beforeAll(() => {
+  // 一份现签的自签证书，只认 localhost / 127.0.0.1，两天就过期。
+  certDir = mkdtempSync(join(tmpdir(), "ent-cert-"));
+  execFileSync("openssl", [
+    "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+    "-keyout", join(certDir, "key.pem"), "-out", join(certDir, "cert.pem"),
+    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+  ], { stdio: "ignore" });
+  keyPem = join(certDir, "key.pem");
+  certPem = join(certDir, "cert.pem");
+});
+afterAll(() => rmSync(certDir, { recursive: true, force: true }));
+afterEach(() => {
+  for (const server of servers.splice(0)) server.close();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function listen(server: Server): Promise<number> {
+  servers.push(server);
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port));
+  });
+}
+
+/** 一台本机 HTTP 代理：明文走绝对 URL 转发，加密走 CONNECT 隧道。两种都记下来。 */
+async function proxy(): Promise<{ port: number; absolute: string[]; tunnels: string[]; tunnelPorts: number[] }> {
+  const absolute: string[] = [];
+  const tunnels: string[] = [];
+  /** 每条隧道在代理这一侧对目标开的本地端口——目标看到的对端端口必须是它，请求才算真走了隧道。 */
+  const tunnelPorts: number[] = [];
+  const server = createHttpServer((request, response) => {
+    absolute.push(request.url ?? "");
+    const target = new URL(request.url ?? "");
+    const upstream = httpRequest(
+      { host: target.hostname, port: Number(target.port), method: request.method, path: `${target.pathname}${target.search}`, headers: request.headers },
+      (res) => {
+        response.writeHead(res.statusCode ?? 502, res.headers);
+        res.pipe(response);
+      },
+    );
+    request.pipe(upstream);
+  });
+  server.on("connect", (request, socket, head) => {
+    tunnels.push(request.url ?? "");
+    const [host, port] = (request.url ?? "").split(":");
+    const upstream = netConnect(Number(port), host, () => {
+      tunnelPorts.push(upstream.localPort ?? -1);
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length > 0) upstream.write(head);
+      upstream.pipe(socket);
+      socket.pipe(upstream);
+    });
+    upstream.on("error", () => socket.destroy());
+  });
+  return { port: await listen(server), absolute, tunnels, tunnelPorts };
+}
+
+/** 目标服务：记下每次请求带了什么头，回一帧就收。 */
+function target(secure: boolean): Promise<{ port: number; seen: { path: string; hadKey: boolean; from: number }[] }> {
+  const seen: { path: string; hadKey: boolean; from: number }[] = [];
+  const handler = (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => {
+    seen.push({ path: request.url ?? "", hadKey: request.headers["x-api-key"] === KEY, from: request.socket.remotePort ?? -1 });
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.write("data: [DONE]\n\n");
+    response.end();
+  };
+  const server = secure
+    ? createHttpsServer({ key: readFileSync(keyPem), cert: readFileSync(certPem) }, handler)
+    : createHttpServer(handler);
+  return listen(server).then((port) => ({ port, seen }));
+}
+
+function nodeHost(network?: NodeHostOptions["network"]) {
+  const storageRoot = mkdtempSync(join(tmpdir(), "ent-"));
+  dirs.push(storageRoot);
+  return createNodeHost({ storageRoot, ...(network === undefined ? {} : { network }) });
+}
+
+async function send(host: ReturnType<typeof createNodeHost>, endpoint: string): Promise<string[]> {
+  await createRuntime({ app: APP, host, require: ["network"], network: { model: true, loopback: true } });
+  const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
+  const handle = await host.prepareModelNetwork({
+    channel: "model",
+    endpoint,
+    credentialRef: written.ref,
+    body: new TextEncoder().encode("{}"),
+    timeoutMs: 5_000,
+    authScheme: "x-api-key",
+  });
+  const frames: string[] = [];
+  await host.executeModelNetwork({ handle, onFrame: (frame) => frames.push(frame) });
+  return frames;
+}
+
+const failure = (run: () => Promise<unknown>): Promise<PrologueError> =>
+  run().then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (error: unknown) => error as PrologueError,
+  );
+
+describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签证书）", () => {
+  it("明文目标走代理：代理看见绝对 URL，目标收到带密钥的原请求", async () => {
+    const p = await proxy();
+    const t = await target(false);
+    const host = nodeHost({ proxy: { url: `http://127.0.0.1:${p.port}` } });
+    const frames = await send(host, `http://127.0.0.1:${t.port}/v1/messages`);
+    expect(frames.join("")).toContain("[DONE]");
+    expect(p.absolute).toEqual([`http://127.0.0.1:${t.port}/v1/messages`]);
+    expect(t.seen.map((one) => [one.path, one.hadKey])).toEqual([["/v1/messages", true]]);
+  }, 20_000);
+
+  it("加密目标走代理：代理只看见一次 CONNECT，TLS 在隧道里用额外 CA 核过", async () => {
+    const p = await proxy();
+    const t = await target(true);
+    const host = nodeHost({ proxy: { url: `http://127.0.0.1:${p.port}` }, extraCaFile: certPem });
+    const frames = await send(host, `https://localhost:${t.port}/v1/messages`);
+    expect(frames.join("")).toContain("[DONE]");
+    expect(p.tunnels).toEqual([`localhost:${t.port}`]);
+    expect(p.absolute).toEqual([]);
+    expect(t.seen.map((one) => [one.path, one.hadKey])).toEqual([["/v1/messages", true]]);
+    // **请求真的在隧道里**：目标看到的对端端口是代理开隧道时那条连接的本地端口，不是客户端直连的。
+    expect(t.seen[0]?.from).toBe(p.tunnelPorts[0]);
+  }, 20_000);
+
+  it("额外 CA 直连自签的 HTTPS 能连上；不给就连不上", async () => {
+    const t = await target(true);
+    const trusted = nodeHost({ extraCaFile: certPem });
+    expect((await send(trusted, `https://localhost:${t.port}/v1`)).join("")).toContain("[DONE]");
+    const untrusted = nodeHost();
+    // 没给额外 CA 就是连不上：TLS 在握手就断，目标一次都没看见第二个请求。
+    const error = await failure(() => send(untrusted, `https://localhost:${t.port}/v1`));
+    expect(error.code).toBeTruthy();
+    expect(t.seen).toHaveLength(1);
+  }, 20_000);
+
+  it("noProxy 里的主机直连：代理一次都没看见", async () => {
+    const p = await proxy();
+    const t = await target(false);
+    const host = nodeHost({ proxy: { url: `http://127.0.0.1:${p.port}`, noProxy: ["127.0.0.1"] } });
+    await send(host, `http://127.0.0.1:${t.port}/direct`);
+    expect(p.absolute).toEqual([]);
+    expect(p.tunnels).toEqual([]);
+    expect(t.seen.map((one) => [one.path, one.hadKey])).toEqual([["/direct", true]]);
+  }, 20_000);
+
+  it("地址闸不因代理放松：指向元数据地址的请求在派出前就被拒，代理零请求", async () => {
+    const p = await proxy();
+    const host = nodeHost({ proxy: { url: `http://127.0.0.1:${p.port}` } });
+    const error = await failure(() => send(host, "http://169.254.169.254/latest/meta-data"));
+    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+    expect(p.absolute).toEqual([]);
+  }, 20_000);
+
+  it("握手清单照实报：配了就是 configured / bundled+extra，没配就是 none / bundled", async () => {
+    const plain = await nodeHost().handshake({ app: APP });
+    expect(plain.manifest.enterpriseNetwork).toEqual({ proxy: "none", trust: "bundled" });
+    const p = await proxy();
+    const configured = await nodeHost({ proxy: { url: `http://127.0.0.1:${p.port}` }, extraCaFile: certPem }).handshake({ app: APP });
+    expect(configured.manifest.enterpriseNetwork).toEqual({ proxy: "configured", trust: "bundled+extra" });
+  });
+
+  it("不支持的代理形态、读不到的 CA：建 Host 就失败，不静默直连", () => {
+    for (const url of ["socks5://127.0.0.1:1080", "https://proxy.example:3128", "not a url"]) {
+      expect(() => nodeHost({ proxy: { url } })).toThrow(/RUNTIME_OPTIONS_INVALID|proxy/);
+    }
+    expect(() => nodeHost({ extraCaFile: join(certDir, "missing.pem") })).toThrow(/CA/);
+  });
+});

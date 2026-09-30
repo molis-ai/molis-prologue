@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { createOutboundTransport, type NodeNetworkOptions } from "./node-outbound.js";
 import { lookup as dnsLookup } from "node:dns/promises";
 import {
   createPrologueError,
@@ -194,6 +195,11 @@ export interface NodeHostOptions {
    * 语义一个字不改（AGENTS.md §3.5.3：两者可替换接线，不可替换语义）。
    */
   readonly resolveHost?: (hostname: string) => Promise<readonly string[]>;
+  /**
+   * 企业网络：代理与额外信任的 CA。**这是这台机器的事实**，所以在 Host 上，
+   * 不在 Runtime 的 `config` 里。不给就直连、只认内置根。
+   */
+  readonly network?: NodeNetworkOptions;
 }
 
 /**
@@ -254,6 +260,12 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       );
     }
   };
+
+  /*
+   * 出网传输在建 Host 时定下：不合法的代理形态、读不到的 CA 文件都在这里
+   * 失败，不留到第一次出网。证书字节只在它的闭包里。
+   */
+  const outbound = createOutboundTransport(options.network);
 
   /** 默认走系统 DNS。测试可以换掉它，语义不变。 */
   const resolveHost =
@@ -364,6 +376,8 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
             "workspace.command": "present",
             "resource.intake": "present",
           },
+          // 出网走不走代理、信谁签的证书：照实报，字节和口令不在这里。
+          enterpriseNetwork: outbound.declaration,
           /*
            * **报 false，即使这个进程其实没有窗口。**
            *
@@ -689,13 +703,9 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
          * 让引擎以为它没出去过。下面的 `catch` 只在能确定没上线时翻回来。
          */
         record.dispatched = true;
-        response = await fetch(target.url, {
-          method: record.method,
-          headers,
-          body,
-          redirect: "manual",
-          signal,
-        }).catch((error: unknown) => {
+        response = await outbound
+          .send(target.url, { method: record.method, headers, body, signal })
+          .catch((error: unknown) => {
           if (isCancelled()) {
             return undefined;
           }

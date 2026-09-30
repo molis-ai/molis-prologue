@@ -21,6 +21,8 @@ export type {
   NetworkChannel,
   ModelNetworkPrepareInput,
   PrologueHost,
+  SandboxGrants,
+  SandboxPathGrant,
   WorkspaceGrant,
 } from "../core/index.js";
 export { HOST_CAPABILITIES } from "../core/index.js";

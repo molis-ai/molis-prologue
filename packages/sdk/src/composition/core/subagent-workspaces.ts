@@ -10,7 +10,7 @@ import type { AgentControl } from "../../agent/core/index.js";
 import type { ContextPack } from "../../context/core/index.js";
 import type { PolicySnapshot, SandboxPosture } from "../../effect-policy/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
-import type { SubagentWorkspaceBinding } from "../../orchestration/core/index.js";
+import type { SubagentHandle, SubagentReport, SubagentWorkspaceBinding } from "../../orchestration/core/index.js";
 import type { Session, Run } from "../../session/core/index.js";
 import type { AuthorizedRoot } from "../../workspace/core/index.js";
 
@@ -41,7 +41,21 @@ export interface SubagentRunOptions {
   readonly workspaces?: readonly SubagentWorkspaceGrant[];
   readonly requireWorkspace?: boolean;
   readonly onStarted?: SubagentStartedObserver;
+  /**
+   * 父亲让出之后被孩子叫醒的那一跑。**观察口，不是开关**：不给也叫醒，
+   * 只是没人拿到把手（登记表把手上的 `wake.run` 仍查得到）。
+   */
+  readonly onWake?: SubagentWakeObserver;
 }
+
+/** 让出之后被叫醒的那一跑到手了：同一条父 Session 上的续跑，报告是它的用户任务。 */
+export type SubagentWakeObserver = (input: {
+  readonly child: SubagentHandle;
+  readonly report: SubagentReport;
+  readonly parentSession: ExactRef<"session">;
+  readonly run: Run;
+  readonly control: AgentControl;
+}) => void | Promise<void>;
 
 /**
  * 开跑时冻住的一项子目录授权：精确根引用加上当时的档位。

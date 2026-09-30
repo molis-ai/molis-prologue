@@ -6,7 +6,7 @@ mod lease;
 /// 只给同 crate 的集成测试用的窄入口。**不是公开 API**——
 /// JS 侧永远经 Tauri 命令，不碰这些类型。
 pub mod testing {
-    pub use crate::mutation::{BackgroundOutput, CommandReceipt, Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, PreviewRewindOptions, RewindPreview, RewindReceipt};
+    pub use crate::mutation::{BackgroundOutput, CommandGrants, CommandReceipt, GrantAccess, Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, PathGrant, PreviewRewindOptions, RewindPreview, RewindReceipt};
     pub use crate::credential::{credential_delete, credential_replace, credential_write};
     pub use crate::dispatch::{close, inspect, open, settle, DispatchPermit, DispatchProof};
     pub use crate::storage::Storage;
@@ -34,7 +34,7 @@ use prologue_host_contract::{
 
 mod workspace;
 pub use workspace::WorkspaceGrant;
-use crate::mutation::{BackgroundOutput, CommandReceipt, Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt};
+use crate::mutation::{BackgroundOutput, CommandGrants, CommandReceipt, Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt};
 use crate::storage::{Storage, StorageRecord};
 use crate::network_guard::{
     check_redirect, check_target, CheckedTarget, NetworkAllowance, MAX_REDIRECTS,
@@ -681,6 +681,7 @@ async fn workspace_run_command(
     env_allowlist: Vec<String>,
     timeout_ms: u64,
     command_id: Option<String>,
+    grants: Option<CommandGrants>,
     state: State<'_, HostState>,
 ) -> Result<CommandReceipt, HostError> {
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
@@ -693,6 +694,7 @@ async fn workspace_run_command(
             &env_allowlist,
             timeout_ms,
             command_id.as_deref(),
+            grants.as_ref(),
         )
     })
     .await

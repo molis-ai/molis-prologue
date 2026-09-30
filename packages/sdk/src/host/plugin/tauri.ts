@@ -431,6 +431,8 @@ export function createTauriHost(): PrologueHost {
         envAllowlist: [...request.envAllowlist],
         timeoutMs: request.timeoutMs,
         commandId: request.commandId ?? null,
+        // 点名的声明跟着过线；Rust 侧再核绝对路径，报 `absent` 的它也不假装放开了什么。
+        grants: request.grants ?? null,
       });
       return readCommandReceipt(raw);
     },
@@ -834,6 +836,12 @@ function readManifest(raw: unknown): HostHandshakeReceipt["manifest"] {
     hostInstanceId: value.hostInstanceId,
     platform,
     capabilities: readCapabilityTable(value.capabilities),
+    /*
+     * 原生那侧走 reqwest（rustls，webpki 内置根）：默认跟系统 / 进程环境里的
+     * 代理设置，不认操作系统信任库里加装的 CA。**照它真实的样子报**，
+     * 而不是留空让上层猜。
+     */
+    enterpriseNetwork: { proxy: "system", trust: "bundled" },
     /*
      * **只有原生那边明说 `true` 才算 true。**
      *

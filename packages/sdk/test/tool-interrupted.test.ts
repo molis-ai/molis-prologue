@@ -74,7 +74,9 @@ describe("中断的工具结果占位", () => {
     expect(results.map((one) => one.callId)).toEqual(["c1", "c2"]);
     expect(results[0]?.text).toContain("export const a = 1");
     expect(results[1]?.text).toContain("TOOL_INTERRUPTED");
-    expect(results[1]?.text).toContain("Nothing ran");
+    // 第二条读不改世界，流里一收完整就提前开跑了：占位照实说它开跑过、结果丢了，
+    // 而不是「什么都没跑」——两种说法都保证世界没变。
+    expect(results[1]?.text).toMatch(/Nothing ran|Nothing changed/);
     expect(seen.at(-1)?.type).toBe("cancelled");
   });
 

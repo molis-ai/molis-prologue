@@ -20,6 +20,7 @@ import {
   type ResourceLimits,
 } from "../../resource/core/index.js";
 import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
+import type { ReasoningEffort } from "../../model/core/index.js";
 
 /**
  * 按模块分组的配置。
@@ -81,6 +82,10 @@ export interface ModuleConfig {
   readonly session?: Readonly<{
     /** 分支摘要留多长。 */
     branchSummaryChars?: number;
+    /** App 自有条目：一条会话最多几条。 */
+    maxEntries?: number;
+    /** App 自有条目：一条的数据最大多少字节。 */
+    maxEntryBytes?: number;
   }>;
   readonly orchestration?: Readonly<{
     /** 子任务报告留多长。 */
@@ -110,9 +115,24 @@ export interface ModuleConfig {
     /** 开自动提炼。**默认关**——「默认自动记」这一档本来就不该有。 */
     extraction?: boolean;
   }>;
+  readonly workspace?: Readonly<{
+    /**
+     * 写前扫密钥的**额外**模式（正则源码）。**只能加，不能减**：内置那
+     * 几条形状配不掉。不合法或会灾难性回溯的模式让 `createRuntime` 失败。
+     */
+    secretPatterns?: readonly string[];
+  }>;
   readonly model?: Readonly<{
     /** 一次运行最多花多少 token。不给就是不限。 */
     tokenBudget?: number;
+    /**
+     * 推理力度的默认档。**不给就不发这个字段。**
+     *
+     * 写代码要 `xhigh`，客服问答要 `low`——换个场景这一档就变，所以它
+     * 是配置。每次调用显式给的盖它；配了一档而装的 adapter 不支持，
+     * 第一次调用就失败，不静默丢掉。
+     */
+    reasoningEffort?: ReasoningEffort;
   }>;
 }
 
@@ -166,7 +186,7 @@ export interface ResolvedConfig {
      */
     autoSelect: boolean;
   }>;
-  readonly session: Readonly<{ branchSummaryChars: number }>;
+  readonly session: Readonly<{ branchSummaryChars: number; maxEntries: number; maxEntryBytes: number }>;
   readonly orchestration: Readonly<{
     maxReportSummaryChars: number;
     subagent: SubagentLimits;
@@ -182,7 +202,11 @@ export interface ResolvedConfig {
   readonly source: SourceLimits;
   readonly character: Readonly<{ includeBuiltIns: boolean }>;
   readonly memory: Readonly<{ extraction: boolean }>;
-  readonly model: Readonly<{ tokenBudget: number | undefined }>;
+  readonly workspace: Readonly<{ secretPatterns: readonly string[] }>;
+  readonly model: Readonly<{
+    tokenBudget: number | undefined;
+    reasoningEffort: ReasoningEffort | undefined;
+  }>;
 }
 
 /**
@@ -225,7 +249,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   }),
   // **`autoSelect` 默认关**：开着等于替 App 决定「模型可以自己找活干」。
   skill: Object.freeze({ maxSummaryChars: 200, autoSelect: false }),
-  session: Object.freeze({ branchSummaryChars: 2000 }),
+  session: Object.freeze({ branchSummaryChars: 2000, maxEntries: 2000, maxEntryBytes: 4096 }),
   orchestration: Object.freeze({
     maxReportSummaryChars: 2000,
     /*
@@ -249,8 +273,10 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   character: Object.freeze({ includeBuiltIns: false }),
   // 默认不自动提炼记忆。
   memory: Object.freeze({ extraction: false }),
+  // 额外密钥模式默认一条都没有；内置名单不在这里，它不是配置。
+  workspace: Object.freeze({ secretPatterns: Object.freeze([]) as readonly string[] }),
   // 不给就是不限。未知用量**不当成零**。
-  model: Object.freeze({ tokenBudget: undefined }),
+  model: Object.freeze({ tokenBudget: undefined, reasoningEffort: undefined }),
 });
 
 /**
@@ -307,6 +333,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       source: Object.freeze({ ...resolved.source, ...strip(layer.source) }),
       character: Object.freeze({ ...resolved.character, ...strip(layer.character) }),
       memory: Object.freeze({ ...resolved.memory, ...strip(layer.memory) }),
+      workspace: Object.freeze({ ...resolved.workspace, ...strip(layer.workspace) }),
       model: Object.freeze({ ...resolved.model, ...strip(layer.model) }),
     });
   }

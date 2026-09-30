@@ -1,4 +1,5 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { ModelTarget } from "../../model/core/index.js";
 import type { FrozenStart } from "./start-input.js";
 
 /**
@@ -39,6 +40,14 @@ export interface AgentControl {
   /** 停止/取消。**终态是取消或停止，不是成功。** */
   stop(reason: "stopped" | "cancelled"): void;
   /**
+   * 让出：派完这一批工具，这一跑在**下一个模型边界**以 `completed`
+   * 收工，把唤醒权交给这几个孩子的终态。不是停止也不是取消——账上
+   * 是完成，事件上标着让给了谁。
+   */
+  requestYield(child: ExactRef<"subagent">): void;
+  /** 循环在模型边界取走让出请求。**取走即清**。 */
+  takeYield(): readonly ExactRef<"subagent">[];
+  /**
    * 请求暂停。立即进入 `pausing`，到下一个安全模型边界才进入 `paused`。
    *
    * **不终结 Run。** 已经派出的操作仍按原审批收尾；下一模型请求在真正
@@ -68,6 +77,16 @@ export interface AgentControl {
    * 往往是一件事的两半（「换个方向」＋「顺便看下那个文件」）。
    */
   steer(input: SteerInput): Promise<void>;
+  /**
+   * 中途换模型：从**下一个模型边界**起发往新目标，这一跑不结束、不新开。
+   *
+   * 和转向分开——转向明写不改冻住的模型，这是另一条命令。校验在这里
+   * 就做（协议装了没有、冻住的 params 新协议支不支持），不通过零变化。
+   * 边界到来之前再换一次，**后一次盖前一次**。凭据不给就沿用开始时那把。
+   */
+  switchModel(target: ModelTarget): Promise<void>;
+  /** 循环在边界取走排着的换模型。没有就是 `undefined`。 */
+  takeModelSwitch(): ModelTarget | undefined;
   /** 等待已接收要求的持久回执，模型边界不得抢先消费。 */
   waitForSteers(): Promise<void>;
   /** 下一轮消费**一条**转向。队列空时是 `undefined`。 */
@@ -122,6 +141,11 @@ export function createAgentControl(
     readonly onStop?: (reason: "stopped" | "cancelled") => void;
     readonly onSteer?: (id: string, input: SteerInput) => Promise<void>;
     readonly onSteerApplied?: (id: string) => void;
+    /**
+     * 换模型的校验。**装配根给**：控制面自己不认识协议，也不知道这一跑
+     * 冻住了哪些 params。抛了就是拒绝，零变化。
+     */
+    readonly onModelSwitch?: (target: ModelTarget) => Promise<void>;
   },
 ): AgentControl {
   let state: AgentControlState = "running";
@@ -131,7 +155,9 @@ export function createAgentControl(
   let receivingTail = Promise.resolve();
   let steerFailure: unknown;
   let interrupt = false;
+  let pendingSwitch: ModelTarget | undefined;
   let settledEffects = 0;
+  const yields: ExactRef<"subagent">[] = [];
   const listeners = new Set<() => void>();
   const waiters: ((continued: boolean) => void)[] = [];
 
@@ -209,6 +235,15 @@ export function createAgentControl(
       notify();
     },
 
+    requestYield(child): void {
+      assertLive("yielded");
+      yields.push(child);
+    },
+
+    takeYield(): readonly ExactRef<"subagent">[] {
+      return yields.splice(0, yields.length);
+    },
+
     subscribe(listener): () => void {
       listeners.add(listener);
       listener();
@@ -269,6 +304,29 @@ export function createAgentControl(
       // Older callers may ignore the receipt; the model boundary still sees failure.
       void received.catch(() => undefined);
       return received;
+    },
+
+    async switchModel(target: ModelTarget): Promise<void> {
+      assertLive("re-targeted");
+      if (
+        typeof target?.protocol !== "string" ||
+        typeof target.endpoint !== "string" ||
+        typeof target.model !== "string" ||
+        target.model.length === 0
+      ) {
+        throw createPrologueError("AGENT_CONTROL_INVALID", "A model switch needs protocol, endpoint and model.");
+      }
+      // 校验先于排队：不通过就零变化，原目标照跑。
+      await hooks?.onModelSwitch?.(target);
+      assertLive("re-targeted");
+      pendingSwitch = { ...target };
+      notify();
+    },
+
+    takeModelSwitch(): ModelTarget | undefined {
+      const next = pendingSwitch;
+      pendingSwitch = undefined;
+      return next;
     },
 
     async waitForSteers(): Promise<void> {

@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use prologue_host_tauri::testing::Mutation;
+use prologue_host_tauri::testing::{CommandGrants, GrantAccess, Mutation, PathGrant};
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("prologue-rs-{name}-{}", uuid::Uuid::new_v4()));
@@ -89,7 +89,7 @@ fn runs_a_real_process_and_reports_the_exit_code() {
     let mutation = Mutation::new();
 
     let receipt = mutation
-        .run_command("echo", &["hello".into(), "prologue".into()], &dir, &["PATH".into()], 5_000, None)
+        .run_command("echo", &["hello".into(), "prologue".into()], &dir, &["PATH".into()], 5_000, None, None)
         .expect("run");
     assert_eq!(receipt.exit_code, Some(0));
     assert_eq!(receipt.stdout.trim(), "hello prologue");
@@ -97,7 +97,7 @@ fn runs_a_real_process_and_reports_the_exit_code() {
 
     // 失败也是执行事实，不是异常。
     let failed = mutation
-        .run_command("false", &[], &dir, &["PATH".into()], 5_000, None)
+        .run_command("false", &[], &dir, &["PATH".into()], 5_000, None, None)
         .expect("run");
     assert_ne!(failed.exit_code, Some(0));
 
@@ -111,13 +111,13 @@ fn denies_dangerous_executables_and_paths() {
 
     for bad in ["rm", "sudo", "mkfs"] {
         let error = mutation
-            .run_command(bad, &[], &dir, &[], 1_000, None)
+            .run_command(bad, &[], &dir, &[], 1_000, None, None)
             .expect_err("should deny");
         assert_eq!(error.code(), "COMMAND_DENIED", "{bad}");
     }
     // 带路径的也拒——只接受裸可执行名。
     let error = mutation
-        .run_command("/bin/echo", &[], &dir, &[], 1_000, None)
+        .run_command("/bin/echo", &[], &dir, &[], 1_000, None, None)
         .expect_err("should deny");
     assert_eq!(error.code(), "COMMAND_DENIED");
 
@@ -132,7 +132,7 @@ fn does_not_pass_environment_outside_the_allowlist() {
 
     let mutation = Mutation::new();
     let receipt = mutation
-        .run_command("env", &[], &dir, &["PATH".into()], 5_000, None)
+        .run_command("env", &[], &dir, &["PATH".into()], 5_000, None, None)
         .expect("run");
     // 白名单里只有 PATH——探针变量不该出现。
     assert!(!receipt.stdout.contains("must-not-leak"), "{}", receipt.stdout);
@@ -147,7 +147,7 @@ fn times_out_without_pretending_to_succeed_or_fail() {
     let mutation = Mutation::new();
 
     let receipt = mutation
-        .run_command("sleep", &["5".into()], &dir, &["PATH".into()], 150, None)
+        .run_command("sleep", &["5".into()], &dir, &["PATH".into()], 150, None, None)
         .expect("run");
     assert!(receipt.timed_out);
     // 超时**不是退出码 0，也不是某个失败码**——它没有退出码。
@@ -170,6 +170,7 @@ fn drains_stdout_and_stderr_together_and_flags_truncation() {
             &dir,
             &["PATH".into()],
             5_000,
+            None,
             None,
         )
         .expect("run");
@@ -208,6 +209,7 @@ fn cancel_kills_the_process_tree_and_does_not_claim_success() {
             &["PATH".into()],
             20_000,
             Some("c1"),
+            None,
         )
         .expect("run");
     let did = handle.join().expect("join");
@@ -240,6 +242,7 @@ fn timeout_covers_descendants_after_the_parent_exits() {
             &["PATH".into()],
             150,
             None,
+            None,
         )
         .expect("run");
     assert!(receipt.timed_out);
@@ -264,6 +267,7 @@ fn caps_output_in_bytes_and_keeps_valid_utf8() {
             &dir,
             &["PATH".into()],
             5_000,
+            None,
             None,
         )
         .expect("run");
@@ -294,6 +298,7 @@ fn caps_decoded_replacement_text_not_just_raw_bytes() {
             &dir,
             &["PATH".into()],
             5_000,
+            None,
             None,
         )
         .expect("run");
@@ -397,4 +402,49 @@ fn unreadable_patch_target_is_not_a_missing_baseline() {
     assert!(file.is_dir());
 
     fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn grants_are_rechecked_at_the_host_and_a_bad_one_spawns_nothing() {
+    let dir = temp_dir("grants");
+    let marker = dir.join("ran.txt");
+    let mutation = Mutation::new();
+
+    // 相对路径不是一份点名：这台 Host 自己拒，进程一个都不起。
+    let relative = CommandGrants {
+        paths: vec![PathGrant { path: "../.npmrc".into(), access: GrantAccess::Read }],
+        network: false,
+    };
+    let error = mutation
+        .run_command(
+            "touch",
+            &[marker.to_string_lossy().into_owned()],
+            &dir,
+            &["PATH".into()],
+            5_000,
+            None,
+            Some(&relative),
+        )
+        .expect_err("relative grant must be denied");
+    assert_eq!(error.code(), "COMMAND_DENIED");
+    assert!(!marker.exists(), "a denied grant must not start the process");
+
+    // 什么都没点名也不是一份点名。
+    let empty = CommandGrants { paths: vec![], network: false };
+    let error = mutation
+        .run_command("touch", &[marker.to_string_lossy().into_owned()], &dir, &["PATH".into()], 5_000, None, Some(&empty))
+        .expect_err("empty grant must be denied");
+    assert_eq!(error.code(), "COMMAND_DENIED");
+    assert!(!marker.exists());
+
+    // 点得清楚的照跑——这台报 `absent`，核过形状之后没有可放开的东西。
+    let named = CommandGrants {
+        paths: vec![PathGrant { path: dir.to_string_lossy().into_owned(), access: GrantAccess::Write }],
+        network: true,
+    };
+    let receipt = mutation
+        .run_command("touch", &[marker.to_string_lossy().into_owned()], &dir, &["PATH".into()], 5_000, None, Some(&named))
+        .expect("run");
+    assert_eq!(receipt.exit_code, Some(0));
+    assert!(marker.exists());
 }

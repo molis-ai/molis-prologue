@@ -46,7 +46,8 @@ import type {
 } from "../../model/core/index.js";
 import { screenInbound, withReminders, type ReminderSources } from "../../context/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
-import type { ToolInvoker, ToolRunner } from "../../tool/core/index.js";
+import type { ToolInvoker,
+  ToolObservation, ToolRunner } from "../../tool/core/index.js";
 import { createCircuitBreaker, type BreakerLimits } from "./circuit-breaker.js";
 import {
   createConservativeCounter,
@@ -669,6 +670,17 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
   /** 发生过的事：开场那几条，加这一跑里攒出来的。压缩只收这一段。 */
   const history: AgentHistoryRecord[] = openingToHistory(input.recipe.opening);
 
+  /**
+   * 这一跑**当前**往哪儿发。开始时冻的那份是起点；人中途换了模型，
+   * 从下一个边界起这里就是新目标。备选链仍是开始时那份，接在它后面。
+   */
+  let currentTarget: ModelTarget = {
+    protocol: input.recipe.start.protocol,
+    endpoint: input.recipe.start.endpoint,
+    model: input.recipe.start.model,
+    credentialRef: input.recipe.start.credentialRef,
+  };
+
   /** 这一轮真正送上线的那一份：配方在前，发生过的事在后。元数据在这里剥掉。 */
   const wire = (target?: NativeContinuationTarget): readonly WireMessage[] => [
     ...prefix(),
@@ -712,6 +724,25 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       // 人给了新指示：三个计数一起清零。**会话留着，接着跑。**
       breaker.noteNewInstruction();
     }
+    /*
+     * 中途换模型也在这个边界落地——转向之后、下一次请求之前。历史一条
+     * 不动；上一个模型的原生思考块在 `wire(target)` 那一步因为目标对不上
+     * 而自然不带，不用在这里再擦一遍。
+     */
+    const switched = input.guards.control.takeModelSwitch();
+    if (switched !== undefined) {
+      input.run.emit({
+        type: "model-switched",
+        from: { protocol: currentTarget.protocol, model: currentTarget.model },
+        to: { protocol: switched.protocol, model: switched.model },
+      });
+      currentTarget = {
+        protocol: switched.protocol,
+        endpoint: switched.endpoint,
+        model: switched.model,
+        credentialRef: switched.credentialRef ?? input.recipe.start.credentialRef,
+      };
+    }
     await input.run.flushProgress?.();
     // 没有当前生成：打断只把纠正留给下一次请求，不能把带纠正的新响应废掉。
     input.guards.control.clearInterrupt();
@@ -736,18 +767,31 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
     generationInterrupted = true;
     void input.wire.host.cancelModelNetwork(liveHandle);
   };
+  /**
+   * 这一轮里**在流还没结束时就开跑**的那几条，按调用 id 记着它们的结果。
+   *
+   * 只有不改世界的那一档、且只有这一批的前缀会进来（见 `startEarly`）。
+   * 每轮清空：上一轮攥着的结果不会漏到下一轮。
+   */
+  const earlyStarts = new Map<string, Promise<ToolObservation>>();
   const emitUnexecuted = (
     calls: readonly ToolCall[],
-    why: "cancelled" | "interrupted" | "reconcile",
+    why: "cancelled" | "interrupted" | "reconcile" | "rejected",
     intoHistory: boolean,
   ): void => {
-    const text =
+    const untouched =
       why === "cancelled"
         ? "TOOL_INTERRUPTED: this run was cancelled before the tool ran. Nothing ran."
         : why === "interrupted"
           ? "TOOL_INTERRUPTED: this turn was interrupted before the tool ran. Nothing ran."
-          : "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
+          : why === "rejected"
+            ? "TOOL_INTERRUPTED: this batch was rejected because the model also named an undeclared tool; this tool did not run. Nothing changed."
+            : "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
     for (const missed of calls) {
+      // 提前开跑过的读：**不说「什么都没跑」**——它跑了，只是这一轮作废，结果丢了；世界没变。
+      const text = earlyStarts.has(missed.id)
+        ? `TOOL_INTERRUPTED: this turn was ${why === "reconcile" ? "stopped" : why}; the read-only tool had already started and its result was discarded. Nothing changed.`
+        : untouched;
       input.run.emit({ type: "tool-result", callId: missed.id, name: missed.name, text, outcome: "failed", errorCode: "TOOL_INTERRUPTED" });
       if (intoHistory) {
         history.push(toolResultRecord({ callId: missed.id, name: missed.name, text }));
@@ -784,7 +828,18 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       concludeHalt([], false);
       return;
     }
+    /*
+     * 让出：上一批工具里把活派给了孩子。**在模型边界收工**，不再开新
+     * 一轮——父亲一边等一边空转正是要避免的事。账上是 `completed`，
+     * 事件上标着让给了谁；叫醒归装配根，孩子一到终态就起续跑。
+     */
+    const yielded = input.guards.control.takeYield();
+    if (yielded.length > 0) {
+      done({ type: "completed", yielded });
+      return;
+    }
     let pending: ToolCall[] = [];
+    earlyStarts.clear();
     /** 这一轮被人打断了。**当轮作废，循环继续。** */
     let interrupted = false;
     let turnText = "";
@@ -796,6 +851,71 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
      * 而两者在账上分得开（`source`）。
      */
     let reportedUsage: UsageReceipt | undefined;
+    /** 同一份调用参数：提前开跑和流后补跑都走它——两条路一份判据。 */
+    const invokeCall = (call: ToolCall, now: ClockReading): Promise<ToolObservation> =>
+      input.work.invoker.invoke({
+        request: { name: call.name, args: call.input, callId: call.id },
+        run: input.work.runTool,
+        // 派出前再确认这一轮的模式限制没变。
+        recheck: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
+        recheckInput: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
+        now,
+        ...(input.run.signal === undefined ? {} : { signal: input.run.signal }),
+        /*
+         * 落到等人上就发一条事件然后**停住**。
+         *
+         * 不发的话，「有一笔在等人」这件事在界面上无从表达；不停的话，
+         * 模型会收到一句「你的工具挂了」并接着干——那是把询问读成了拒绝。
+         */
+        onAwaiting: (effect) => {
+          if (effect.pending === undefined) {
+            return;
+          }
+          input.run.emit({
+            type: "awaiting-approval",
+            effectRef: effect.ref,
+            pendingRef: effect.pending.ref,
+            why: effect.pending.why,
+            // 谁在要。**几个角色同时干活时，这一项才是人点头的依据。**
+            ...(effect.pending.origin?.character === undefined
+              ? {}
+              : { character: effect.pending.origin.character }),
+          });
+        },
+        onAwaitingInput: (question) => {
+          input.run.emit({
+            type: "awaiting-input",
+            pendingRef: question.pendingRef,
+            kind: question.kind,
+            why: question.why,
+            ...(question.origin === undefined ? {} : { origin: question.origin }),
+          });
+        },
+      });
+    /**
+     * 流里刚拼完整的一条调用，能不能现在就开跑。
+     *
+     * 三条判据：**只对不改世界的那一档**（`safe-read`）；**只对这一批的
+     * 前缀**——前面有一条没提前，后面的也不提前，顺序是合同的一部分，
+     * 一条读可能依赖前面那条写；名单、预算、取消和原路同一份判据，核不过
+     * 就不提前，留给原路照常报错。结果先攥着，流结束后按原顺序消费——
+     * 外面看到的顺序一个字不变，变的只有等待时间。
+     */
+    const startEarly = (call: ToolCall): void => {
+      if (input.work.invoker.registrationOf?.(call.name)?.effectKind !== "safe-read") return;
+      if (pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;
+      if (!isToolAllowed(input.recipe.frozen, call.name)) return;
+      if (runCancelled() || input.guards.control.shouldInterrupt()) return;
+      try {
+        budget.toolCallStarted();
+      } catch {
+        return;
+      }
+      const started = input.run.now().then((now) => invokeCall(call, now));
+      // 失败留到流后按原路处理；这里只是不让它变成没人接的拒绝。
+      started.catch(() => undefined);
+      earlyStarts.set(call.id, started);
+    };
     const parserEmit = (event: ModelEvent): void => {
       if (event.type === "completed") {
         lastStop = event.stopReason;
@@ -831,7 +951,9 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       }
       if (event.type === "tool-call") {
         pending.push(event.call);
+        // **先入账再调用。**
         input.run.emit(event);
+        startEarly(event.call);
         return;
       }
       if (event.type === "text-delta") {
@@ -940,12 +1062,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
      * 一次也不会往下走——「默认关」就是这么落的。
      */
     const targets: readonly ModelTarget[] = [
-      {
-        protocol: input.recipe.start.protocol,
-        endpoint: input.recipe.start.endpoint,
-        model: input.recipe.start.model,
-        credentialRef: input.recipe.start.credentialRef,
-      },
+      currentTarget,
       ...(input.recipe.start.fallback ?? []),
     ];
     const callTimeoutMs = input.recipe.start.timeoutMs ?? 60_000;
@@ -1172,12 +1289,20 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
     }
     if (failure !== undefined) {
       if (stopIfHalted(pending, false)) return;
-      // Model 已挡住整批，没有调用进入工具链。只纠正一次，正常扣轮次与用量。
-      if (failure.error.code === "MODEL_TOOL_NOT_DECLARED" && pending.length === 0 &&
+      if (failure.error.code === "MODEL_TOOL_NOT_DECLARED") {
+        /*
+         * Model 整批拒绝了：改世界的一笔都没进工具链。名字合法、排在前面
+         * 的那几条已经在账上，给它们补占位（提前开跑过的读说清结果丢了），
+         * 不进历史——这一轮作废。
+         */
+        emitUnexecuted(pending, "rejected", false);
+      }
+      // 只纠正一次，正常扣轮次与用量。
+      if (failure.error.code === "MODEL_TOOL_NOT_DECLARED" &&
           !toolNameRepaired && turn + 1 < input.recipe.frozen.maxTurns) {
         toolNameRepaired = true;
         history.push(runtimePromptRecord(
-          "The previous model response requested a tool not declared for that request. No tool in that batch was executed, including any valid tools in the same batch. Earlier tool results remain valid: do not repeat completed actions. Use only the tool names and schemas declared in the current request; names mentioned in history or instructions do not make a tool available. Correct the request using available tools, or explain the missing capability. Do not invent aliases or claim the rejected actions happened.",
+          "The previous model response requested a tool not declared for that request. Nothing in that batch changed anything: world-changing tools did not run, and any read-only tool that had started was discarded. Only the tools declared in this request are available; names seen in history or prompts are not.",
           "runtime:tool-not-declared",
         ));
         input.run.emit({ type: "model-response-repair", reason: "tool-not-declared" });
@@ -1349,60 +1474,26 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       /** 整份被卸到哪。没卸就是 `undefined`。 */
       let offloaded: import("../../kernel/core/index.js").ExactRef<"resource"> | undefined;
       try {
-        // 开始输入给了名单就只有名单里的能调。**名单之外调用为零**——
-        // 在这里就拦住，连 invoker 都不进。
-        if (!isToolAllowed(input.recipe.frozen, call.name)) {
-          throw createPrologueError(
-            "AGENT_TOOL_NOT_ALLOWED",
-            `"${call.name}" is not in this run's tool list.`,
-          );
-        }
-        /*
-         * 工具次数也走预算，**在派出去之前**。
-         *
-         * 轮次拦不住它：一轮里可以并排发十几个工具调用，而那十几次
-         * 都是真副作用。
-         */
-        budget.toolCallStarted();
-        const observed = await input.work.invoker.invoke({
-          request: { name: call.name, args: call.input, callId: call.id },
-          run: input.work.runTool,
-          // 派出前再确认这一轮的模式限制没变。
-          recheck: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
-          recheckInput: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
-          now: await input.run.now(),
-          ...(input.run.signal === undefined ? {} : { signal: input.run.signal }),
+        const early = earlyStarts.get(call.id);
+        if (early === undefined) {
+          // 开始输入给了名单就只有名单里的能调。**名单之外调用为零**——
+          // 在这里就拦住，连 invoker 都不进。
+          if (!isToolAllowed(input.recipe.frozen, call.name)) {
+            throw createPrologueError(
+              "AGENT_TOOL_NOT_ALLOWED",
+              `"${call.name}" is not in this run's tool list.`,
+            );
+          }
           /*
-           * 落到等人上就发一条事件然后**停住**。
+           * 工具次数也走预算，**在派出去之前**。
            *
-           * 不发的话，「有一笔在等人」这件事在界面上无从表达；不停的话，
-           * 模型会收到一句「你的工具挂了」并接着干——那是把询问读成了拒绝。
+           * 轮次拦不住它：一轮里可以并排发十几个工具调用，而那十几次
+           * 都是真副作用。
            */
-          onAwaiting: (effect) => {
-            if (effect.pending === undefined) {
-              return;
-            }
-            input.run.emit({
-              type: "awaiting-approval",
-              effectRef: effect.ref,
-              pendingRef: effect.pending.ref,
-              why: effect.pending.why,
-              // 谁在要。**几个角色同时干活时，这一项才是人点头的依据。**
-              ...(effect.pending.origin?.character === undefined
-                ? {}
-                : { character: effect.pending.origin.character }),
-            });
-          },
-          onAwaitingInput: (question) => {
-            input.run.emit({
-              type: "awaiting-input",
-              pendingRef: question.pendingRef,
-              kind: question.kind,
-              why: question.why,
-              ...(question.origin === undefined ? {} : { origin: question.origin }),
-            });
-          },
-        });
+          budget.toolCallStarted();
+        }
+        // 提前开跑过的取现成结果；没跑过的现在跑。名单和预算提前那一步已经核过。
+        const observed = await (early ?? invokeCall(call, await input.run.now()));
         text = observed.text;
         // 整份太大时被卸到资源里。**引用单独带出去**，让事件账能直接
         // 跳过去——从正文里刮一个 id 出来不算「查得到」。

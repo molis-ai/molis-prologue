@@ -1,4 +1,6 @@
+import { createPrologueError } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
+import type { SessionEntry } from "./entries.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { deserializeEvents } from "./export.js";
 import { isTerminalRunState } from "./run.js";
@@ -16,6 +18,11 @@ export const SESSION_KIND = "sessions";
  * 元数据只留身份和生命周期；人和模型说的话不进明文。
  */
 export const RUN_KIND = "runs";
+/**
+ * App 自有条目的记录。**一条会话一份**，正文进加密体——它是 App 的数据，
+ * 不比对话正文更该躺在明文里。元数据只留身份和条数。
+ */
+export const ENTRIES_KIND = "entries";
 
 /**
  * 一条 Run 落盘记录的明文元数据。
@@ -114,4 +121,37 @@ export async function readLedger(
   // **先解密再看正文**——所以这件事只能在本机、由持有密钥的一方做。
   const bytes = await store.readSecure({ kind: RUN_KIND, id });
   return deserializeEvents(new TextDecoder().decode(bytes));
+}
+
+/** 读一条会话的条目。没有记录、或已墓碑，就是**一条都没有**。 */
+export async function readEntries(
+  store: ScopedStorage,
+  sessionId: string,
+): Promise<{ readonly entries: readonly SessionEntry[]; readonly version: number | undefined }> {
+  const record = await store.get({ kind: ENTRIES_KIND, id: sessionId });
+  if (record === undefined || record.tombstoned) {
+    return { entries: [], version: record?.version };
+  }
+  const bytes = await store.readSecure({ kind: ENTRIES_KIND, id: sessionId });
+  const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+  if (!Array.isArray(parsed)) {
+    throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "This session's entry record is unreadable.");
+  }
+  return { entries: parsed as readonly SessionEntry[], version: record.version };
+}
+
+/** 整份写回，按盘上版本 CAS。崩在中间要么有这一条要么没有，不出现半条。 */
+export async function writeEntries(
+  store: ScopedStorage,
+  sessionId: string,
+  entries: readonly SessionEntry[],
+  expectedVersion: number | undefined,
+): Promise<void> {
+  await store.commit({
+    kind: ENTRIES_KIND,
+    id: sessionId,
+    expectedVersion: expectedVersion ?? 0,
+    metadata: { sessionId, count: entries.length },
+    secureBody: new TextEncoder().encode(JSON.stringify(entries)),
+  });
 }

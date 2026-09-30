@@ -11,7 +11,8 @@ export type AnthropicContentCollector = {
   observe(parsed: unknown): "tool" | "signature" | "other";
   /** 坏 JSON、未知帧：公开事件仍可走，原生续接不能当完整。 */
   noteInvalid(): void;
-  tools(): readonly { readonly id: string; readonly name: string; json: string }[];
+  /** 按出现顺序的 tool_use 块。`stopped` 为真的那一块已经收完整——可以在流还没结束时就发出去。 */
+  tools(): readonly { readonly id: string; readonly name: string; json: string; readonly stopped: boolean }[];
   complete(input: {
     readonly outcome: "completed" | "cancelled";
     readonly stopReason: StopReason | undefined;

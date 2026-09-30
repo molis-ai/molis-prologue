@@ -8,6 +8,7 @@ import {
   type ToolRunner,
 } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator } from "../../workspace/core/index.js";
+import type { SandboxGrants } from "../../host/core/index.js";
 import type {
   EffectGate,
   PendingLedger,
@@ -16,6 +17,7 @@ import type {
 } from "../../effect-policy/core/index.js";
 import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
+import { describeSubagentReport } from "../../orchestration/core/index.js";
 import type {
   FailurePolicy,
   NodeProposal,
@@ -743,6 +745,8 @@ export function createSystemToolRunner(input: {
         const plan = input.mutator.prepareCommand({
           executable,
           argv,
+          // 原样递给准备入口——那里是这份声明的第一道边界，形状在那儿核。
+          ...(args.grants === undefined ? {} : { grants: args.grants as SandboxGrants }),
           operationKey: `run-command:${commandInvocations}`,
         });
         let running: ReturnType<WorkspaceMutator["runCommand"]> | undefined;
@@ -1047,7 +1051,9 @@ export function createSystemToolRunner(input: {
           idempotencyKey: text(args.idempotencyKey, "idempotencyKey"),
           instruction: text(args.instruction, "instruction"),
           tools: (args.tools as unknown[]).map((name) => String(name)),
-          background: args.background === true,
+          // 让出隐含后台：让出的父亲不站着等。
+          background: args.background === true || args.yield === true,
+          yield: args.yield === true,
           /*
            * 点名的角色在这儿从字符串变成引用。**模型给的字符串只在
            * 这一层校验一次**，往里就只有已验证的引用。
@@ -1077,18 +1083,12 @@ export function createSystemToolRunner(input: {
            * 丢到后台了。**回的是把手，不是结果**——把一个还没发生的
            * 结果说成「已完成」，父亲会照着它往下干。
            */
-          return `${who} ${dispatched.handle.ref.id}${where} is running; await-subagents will collect it`;
+          return args.yield === true
+            ? `${who} ${dispatched.handle.ref.id}${where} is running; this run yields now and this session will be woken with its result`
+            : `${who} ${dispatched.handle.ref.id}${where} is running; its result will come back on its own, or await-subagents collects it sooner`;
         }
         // 回给模型的**只有摘要和引用**。子对话原文不灌进父亲消息。
-        const reportCode = dispatched.report.error?.code;
-        const reportState =
-          reportCode === undefined
-            ? dispatched.report.state
-            : `${dispatched.report.state} ${reportCode}`;
-        return [
-          `${who} ${reportState}${where}: ${dispatched.report.summary}`,
-          ...dispatched.report.refs.map((ref) => `resource ${ref.id}`),
-        ].join("\n");
+        return describeSubagentReport(dispatched.handle, dispatched.report);
       }
 
       case "await-subagents": {
@@ -1111,11 +1111,7 @@ export function createSystemToolRunner(input: {
          * 干完。
          */
         return [
-          ...outcome.settled.map((one) => {
-            const code = one.report.error?.code;
-            const state = code === undefined ? one.report.state : `${one.report.state} ${code}`;
-            return `subagent ${one.handle.ref.id} ${state}: ${one.report.summary}`;
-          }),
+          ...outcome.settled.map((one) => describeSubagentReport(one.handle, one.report)),
           ...outcome.pending.map((one) => `subagent ${one.ref.id} is still running`),
           outcome.timedOut ? "the wait timed out; the ones above are still running" : "",
         ]

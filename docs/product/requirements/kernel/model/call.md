@@ -64,3 +64,15 @@
 ## 显式思考参数
 
 调用方可显式选择已装协议支持的 thinking 档位；未设置不发字段，协议不支持则在派出前失败，不能静默忽略。SDK 不按 Provider 品牌启用默认，不将思考设置当作原生结构化输出保证。见 [补充合同](../../../../slices/model-native-continuation.md)。
+
+## 推理力度
+
+和 `thinking` 是两个旋钮：一个说开不开，一个说开了想多深。`params.reasoningEffort` 取闭集 `low` / `medium` / `high` / `xhigh` / `max`——这五档是 2026 年两条协议线的交集（Anthropic 兼容线放在 `output_config.effort`，OpenAI 兼容线是顶层 `reasoning_effort`）。
+
+1. **没给就不发这个字段。** 省略不是默认某一档，也不替调用方写一个。
+2. **adapter 自己声明支不支持。** 没声明就是不支持，设置后发出前失败、出网为零；闭集外的值同样发出前失败，错误说得出是哪个旋钮。
+3. **SDK 不按模型名猜哪一档合法。** 对方不认的档位（OpenAI 本家没有 `max`）由对方拒，这边照实报，不删字段、不换一档再发。
+4. **默认档是配置，不是笼子。** `config.model.reasoningEffort` 是 Runtime 默认，场景包的 `config.model.reasoningEffort` 作一层（App 压得住包），每次调用显式给的盖过两者。默认档走的是同一条预检：配了一档而装的 adapter 不支持，第一次调用就失败，不静默丢掉。
+5. **思考预算不做。** `budget_tokens` 在现行 Anthropic 模型上已被拒，MiniMax 与 OpenAI 兼容线都没有对应字段——今天没有一条内置线发得出去。要接的那家出现时，作为新旋钮进闭集。
+
+证据：`model-reasoning-effort.test.ts` 15 条（两条线的翻译、闭集、不支持零出网、Runtime / 场景包 / 显式三层谁盖谁）；`model-reasoning-effort.live.test.ts` 2 条（真实 Node Host、本机 HTTP，字段原样到达）。MiniMax 侧接受 `output_config.effort` 未在本机验（无 Key）。合同见 [推理力度切片](../../../slices/model-reasoning-effort.md)。

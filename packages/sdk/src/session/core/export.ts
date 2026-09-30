@@ -1,5 +1,6 @@
 import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
+import type { SessionEntry } from "./entries.js";
 
 /** 包的格式版本。**认不出来就失败**，不猜着读。 */
 export const EXPORT_FORMAT_VERSION = 1;
@@ -8,6 +9,11 @@ export interface SessionExport {
   readonly formatVersion: number;
   readonly sessionId: string;
   readonly runs: readonly { readonly runId: string; readonly events: readonly ModelEvent[] }[];
+  /**
+   * App 自有条目。**数据过同一份脱敏**；键是 App 的标识符，不改。
+   * 旧包没有这一项——照常读，就是一条都没有。
+   */
+  readonly entries?: readonly SessionEntry[];
   /** 校验用。导入时对不上就是包坏了。 */
   readonly digest: string;
 }
@@ -54,6 +60,14 @@ function redactEvent(event: ModelEvent): ModelEvent {
     }
   }
   return out as unknown as ModelEvent;
+}
+
+/** 条目的数据过同一份脱敏；键不动——它是 App 的标识符，改了导入就对不上。 */
+function redactEntry(entry: SessionEntry): SessionEntry {
+  return {
+    ...entry,
+    data: JSON.parse(redactText(JSON.stringify(entry.data))) as SessionEntry["data"],
+  };
 }
 
 /**
@@ -110,12 +124,18 @@ function digestOf(value: unknown): string {
 export function buildExport(input: {
   readonly sessionId: string;
   readonly runs: readonly { readonly runId: string; readonly events: readonly ModelEvent[] }[];
+  readonly entries?: readonly SessionEntry[];
 }): SessionExport {
   const runs = input.runs.map((run) => ({
     runId: run.runId,
     events: run.events.map(redactEvent),
   }));
-  const body = { formatVersion: EXPORT_FORMAT_VERSION, sessionId: input.sessionId, runs };
+  const body = {
+    formatVersion: EXPORT_FORMAT_VERSION,
+    sessionId: input.sessionId,
+    runs,
+    ...(input.entries === undefined ? {} : { entries: input.entries.map(redactEntry) }),
+  };
   return { ...body, digest: digestOf(body) };
 }
 
@@ -141,7 +161,15 @@ export function readExport(value: unknown): SessionExport {
   if (typeof held.sessionId !== "string" || !Array.isArray(held.runs)) {
     throw createPrologueError("SESSION_EXPORT_INVALID", "That export package is missing its contents.");
   }
-  const body = { formatVersion: held.formatVersion, sessionId: held.sessionId, runs: held.runs };
+  if (held.entries !== undefined && !Array.isArray(held.entries)) {
+    throw createPrologueError("SESSION_EXPORT_INVALID", "That export package's entries are not a list.");
+  }
+  const body = {
+    formatVersion: held.formatVersion,
+    sessionId: held.sessionId,
+    runs: held.runs,
+    ...(held.entries === undefined ? {} : { entries: held.entries }),
+  };
   if (held.digest !== digestOf(body)) {
     throw createPrologueError(
       "SESSION_EXPORT_INVALID",

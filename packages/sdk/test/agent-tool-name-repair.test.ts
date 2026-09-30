@@ -38,15 +38,20 @@ describe("未声明工具只给一次有界纠正机会", () => {
     const ctx = await start([calls({ id: "before", name: "read" }), wrong(), calls({ id: "corrected", name: "read" }), answer]);
     try {
       expect((await terminal(ctx.run)).type).toBe("completed");
-      expect(ctx.events.filter(e => e.type === "tool-call").map(e => e.call.id)).toEqual(["before", "corrected"]);
+      // 名字合法的那一条先到了就发；整批被拒后它在账上有占位，不进历史。
+      expect(ctx.events.filter(e => e.type === "tool-call").map(e => e.call.id)).toEqual(["before", "rejected-valid", "corrected"]);
       const results = ctx.events.filter(e => e.type === "tool-result");
-      expect(results.map(e => e.callId)).toEqual(["before", "corrected"]);
-      expect(results.every(e => e.text.includes("export const a = 1"))).toBe(true);
+      expect(results.map(e => e.callId)).toEqual(["before", "rejected-valid", "corrected"]);
+      expect(results.filter(e => e.callId !== "rejected-valid").every(e => e.text.includes("export const a = 1"))).toBe(true);
+      const placeholder = results.find(e => e.callId === "rejected-valid");
+      expect(placeholder?.outcome).toBe("failed");
+      expect(placeholder?.errorCode).toBe("TOOL_INTERRUPTED");
+      expect(placeholder?.text).not.toContain("export const a = 1");
       const repairs = ctx.events.filter(e => e.type === "model-response-repair");
       expect(repairs).toEqual([{ type: "model-response-repair", reason: "tool-not-declared" }]);
       expect(ctx.probe.prepareCount).toBe(4);
       const retryBody = ctx.probe.bodies![2]!;
-      expect(retryBody).toContain("No tool in that batch was executed");
+      expect(retryBody).toContain("Nothing in that batch changed anything");
       expect(retryBody).toContain("export const a = 1");
       expect(retryBody).not.toContain("secret_unknown_tool");
       expect(retryBody).not.toContain("do-not-copy");
@@ -65,7 +70,9 @@ describe("未声明工具只给一次有界纠正机会", () => {
       expect(end).toMatchObject({ type: "failed", error: { code: "MODEL_TOOL_NOT_DECLARED" } });
       expect(JSON.stringify(end)).not.toContain("secret_unknown_tool");
       expect(ctx.probe.prepareCount).toBe(2);
-      expect(ctx.events.filter(e => e.type === "tool-call")).toHaveLength(0);
+      // 两批里名字合法的那条各发过一次，但都只有占位，没有一条真正回了结果。
+      expect(ctx.events.filter(e => e.type === "tool-call")).toHaveLength(2);
+      expect(ctx.events.filter(e => e.type === "tool-result").every(e => e.errorCode === "TOOL_INTERRUPTED")).toBe(true);
       expect(ctx.events.filter(e => e.type === "model-response-repair")).toHaveLength(1);
     } finally { await ctx.runtime.shutdown(); }
   });
@@ -90,7 +97,7 @@ describe("未声明工具只给一次有界纠正机会", () => {
       ctx.run.subscribe(event => { if (event.type === "model-response-repair") void ctx.run.cancel(); });
       expect((await terminal(ctx.run)).type).toBe("cancelled");
       expect(ctx.probe.prepareCount).toBe(1);
-      expect(ctx.events.some(e => e.type === "tool-call")).toBe(false);
+      expect(ctx.events.some(e => e.type === "tool-result" && e.outcome === "returned")).toBe(false);
     } finally { await ctx.runtime.shutdown(); }
   });
   it("拒答不当工具错误纠正", async () => {

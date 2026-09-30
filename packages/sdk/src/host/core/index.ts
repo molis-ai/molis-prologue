@@ -33,6 +33,7 @@ export type {
   CredentialState,
   CredentialWriteInput,
   HostCapability,
+  EnterpriseNetworkDeclaration,
   HostCapabilityManifest,
   HostCapabilityState,
   HostCapabilityTable,
@@ -60,6 +61,8 @@ export {
   patchBaseUnchanged,
 } from "./contract.js";
 export { isSkippedDir, normalizeRelativePath, PROTECTED_SEGMENTS } from "./workspace-path.js";
+export { describeSandboxGrants, normalizeSandboxGrants } from "./sandbox-grants.js";
+export type { SandboxGrants, SandboxPathGrant } from "./sandbox-grants.js";
 export {
   assertResolvedAddressesArePublic,
   checkNetworkTarget,

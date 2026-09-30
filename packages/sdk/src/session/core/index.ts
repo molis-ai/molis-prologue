@@ -106,3 +106,13 @@ export {
 } from "./intervene.js";
 
 export { interruptedRuns, closeInterruptedRun, type InterruptedRun, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport } from "./recovery.js";
+export {
+  assertEntryInput,
+  assertEntryKey,
+  MAX_ENTRY_KEY_CHARS,
+  type EntryLimits,
+  type EntryValue,
+  type SessionEntry,
+  type SessionEntryAbout,
+  type SessionEntryInput,
+} from "./entries.js";

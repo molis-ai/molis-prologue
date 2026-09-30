@@ -1,4 +1,4 @@
-import type { DispatchPermit, DispatchProof, DispatchReceipt } from "../../host/core/index.js";
+import type { DispatchPermit, DispatchProof, DispatchReceipt, SandboxGrants } from "../../host/core/index.js";
 import {
   createPrologueError,
   mintRef,
@@ -75,6 +75,8 @@ export interface EffectProposal {
   readonly origin?: EffectOrigin;
   /** 这一笔要逃出沙箱。见 `PolicyTarget.escalation`。 */
   readonly escalation?: boolean;
+  /** 这一笔在沙箱内点名再要的路径或网络。见 `PolicyTarget.grants`。 */
+  readonly grants?: SandboxGrants;
   /** 给人看的提案。不含密钥和不必需正文。 */
   readonly summary: string;
   /** 输入指纹。**同一键同一内容只准备一次**，不新长版本。 */
@@ -311,6 +313,7 @@ function asStoredProposal(proposal: EffectProposal): StoredEffectRecord["proposa
     subject: proposal.subject,
     origin: proposal.origin,
     escalation: proposal.escalation,
+    grants: proposal.grants,
     summary: proposal.summary,
     inputFingerprint: proposal.inputFingerprint,
     reviewRef: proposal.reviewRef,
@@ -326,6 +329,7 @@ function fromStoredProposal(proposal: StoredEffectRecord["proposal"]): EffectPro
     inputFingerprint: proposal.inputFingerprint,
     ...(proposal.origin === undefined ? {} : { origin: proposal.origin }),
     ...(proposal.escalation === undefined ? {} : { escalation: proposal.escalation }),
+    ...(proposal.grants === undefined ? {} : { grants: proposal.grants }),
     ...(proposal.reviewRef === undefined ? {} : { reviewRef: proposal.reviewRef }),
     ...(proposal.approvalTtlMs === undefined ? {} : { approvalTtlMs: proposal.approvalTtlMs }),
   };
@@ -372,6 +376,7 @@ export function createEffectChain(input: {
     kind: proposal.kind,
     subject: proposal.subject,
     ...(proposal.escalation === undefined ? {} : { escalation: proposal.escalation }),
+    ...(proposal.grants === undefined ? {} : { grants: proposal.grants }),
   });
 
   const wake = (id: string, effect: Effect): void => {

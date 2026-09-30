@@ -8,12 +8,14 @@ import {
 } from "../../context/core/index.js";
 import type { PrologueHost } from "../../host/core/index.js";
 import type {
+  ModelParamDefaults,
   ModelEvent,
   ResourceBinding,
   SelectAdapter,
   StartRunInput,
   UsageLedger,
 } from "../../model/core/index.js";
+import { withParamDefaults } from "../../model/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import { assertAssembled, type AssembledModules, type ScopedStorage } from "../../runtime/core/index.js";
 import {
@@ -52,13 +54,22 @@ import {
   type SessionMetadataPatch,
 } from "./metadata.js";
 import {
+  ENTRIES_KIND,
+  readEntries,
   readLedger,
   runRecordId,
   RUN_KIND,
   secureBodyFor,
   SESSION_KIND,
+  writeEntries,
   type Persisted,
 } from "./records.js";
+import {
+  assertEntryInput,
+  type EntryLimits,
+  type SessionEntry,
+  type SessionEntryInput,
+} from "./entries.js";
 import {
   listSessionRunRecords,
   persistRunStart,
@@ -235,6 +246,23 @@ export interface Session {
    * 自己判及格。
    */
   closeObjective(): Promise<void>;
+  /**
+   * App 自己的条目：随会话落盘、分叉、导出；**模型永远看不见**。
+   *
+   * 指向某一次 Run 的话，那次 Run 必须是这条会话的。只增不改；要撤销
+   * 就再记一条。上限由装配根按 `config.session` 发下来。
+   */
+  appendEntry(input: SessionEntryInput): Promise<SessionEntry>;
+  /** 按键或按 Run 筛。**空就是空。** */
+  entries(query?: {
+    readonly key?: string;
+    readonly run?: ExactRef<"run">;
+  }): Promise<readonly SessionEntry[]>;
+  /**
+   * 把别处已经记下的条目照原样接过来——**分叉与导入用**，和 `adoptRun`
+   * 同类。序号按这条会话重新编，时刻保留。
+   */
+  adoptEntries(entries: readonly SessionEntry[]): Promise<void>;
   metadata(): Promise<SessionMetadata>;
   /**
    * 改元数据。没给的那几样保持原样，不是清空。
@@ -259,6 +287,16 @@ export interface SessionDeps {
   ) => void;
   /** 分支摘要留多长。装配根按 `config.session.branchSummaryChars` 发下来。 */
   readonly branchSummaryChars: number;
+  /** App 自有条目的上限。装配根按 `config.session` 发下来。 */
+  readonly entryLimits: EntryLimits;
+  /**
+   * 这条会话的模型参数默认档（例如 `config.model.reasoningEffort`）。
+   *
+   * 由装配根按「App 显式 › 场景包 › 模块默认」解析后发下来；Session 不长
+   * 自己的默认，只把它和这一次显式给的合起来再走同一条预检——所以配了
+   * 一档而 adapter 不支持，失败和调用方自己写错一样，发出前、零出网。
+   */
+  readonly modelParamDefaults?: (sessionId: string) => ModelParamDefaults;
   /**
    * 生成分支摘要的那个人。**由装配给**（和压缩共用一个槽）——
    * 写摘要要么调模型、要么按规则截，两样都是产品判断。
@@ -383,8 +421,26 @@ function makeSession(
    * 没了」，而那种丢失事后根本看不出是谁弄的。
    *
    * 这里先读回当前那份，只覆盖 `patch` 点到的字段，剩下的原样带走。
+   *
+   * **同一实例上串成一条写链。** Run 收工写状态、别的会话的注入被收下、
+   * 回退记一笔——这几样会同时发生，而它们改的是同一条记录：并发各读一次
+   * 版本再各提交一次，后到的那笔就是 `STORAGE_CONFLICT`，而 Run 收工那笔
+   * 一失败，终态事件就永远发不出来。链上每一笔都在前一笔落定之后再读
+   * 当前版本，所以没有丢失更新，也没有版本竞争。跨实例仍归存储的锁。
    */
-  const commitPersisted = async (patch: Partial<Persisted>): Promise<void> => {
+  let persistTail: Promise<void> = Promise.resolve();
+  /** 排进写链。读-改-写要整段排进来，不然并发的两笔各读一次旧值，后写的把前写的盖掉。 */
+  const serialize = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = persistTail.then(work, work);
+    persistTail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+  const commitPersisted = (patch: Partial<Persisted>): Promise<void> =>
+    serialize(() => commitPersistedNow(patch));
+  const commitPersistedNow = async (patch: Partial<Persisted>): Promise<void> => {
     const current = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
     const held = current?.metadata as unknown as Persisted | undefined;
     const record = await deps.store.commit({
@@ -411,7 +467,8 @@ function makeSession(
     version = record.version;
   };
 
-  const writeInjected = async (
+  /** 写注入队列。**只在写链里面调**——外面的入口是下面那个排队的。 */
+  const writeInjectedNow = async (
     next: readonly { envelope: string; from: string; text: string }[],
   ): Promise<void> => {
     if (seed.ephemeral) {
@@ -419,8 +476,11 @@ function makeSession(
       ephemeralInjected.push(...next);
       return;
     }
-    await commitPersisted({ injected: [...next] });
+    await commitPersistedNow({ injected: [...next] });
   };
+  const writeInjected = (
+    next: readonly { envelope: string; from: string; text: string }[],
+  ): Promise<void> => serialize(() => writeInjectedNow(next));
 
   const persist = async (next: SessionState): Promise<void> => {
     if (!seed.ephemeral) {
@@ -441,6 +501,9 @@ function makeSession(
 
   /** 临时 Session 的回退记录。它本来就不落盘。 */
   const ephemeralRewinds: SessionRewind[] = [];
+  const ephemeralEntries: SessionEntry[] = [];
+  /** 这条会话认不认得这次 Run：已终态的在目录里，还在跑的在开跑名单里。 */
+  const knowsRun = (runId: string): boolean => order.includes(runId) || startedRunIds.has(runId);
   /** 临时 Session 的目标。同上。 */
   let ephemeralObjective: SessionObjective | undefined;
 
@@ -523,15 +586,18 @@ function makeSession(
       text: string;
     }): Promise<InjectionReceipt> {
       assertActive();
-      const held = await readInjected();
-      // 同一封信只收一次。重复接受不该让同一段话进两遍。
-      if (!held.some((one) => one.envelope === input.envelope.id)) {
-        await writeInjected([
-          ...held,
-          { envelope: input.envelope.id, from: input.from.id, text: input.text },
-        ]);
-      }
-      return { envelope: input.envelope, beforeRun: runCount + 1 };
+      // 读-改-写整段排进写链：并发收几封信，每一封都在前一封落定之后再读。
+      return serialize(async () => {
+        const held = await readInjected();
+        // 同一封信只收一次。重复接受不该让同一段话进两遍。
+        if (!held.some((one) => one.envelope === input.envelope.id)) {
+          await writeInjectedNow([
+            ...held,
+            { envelope: input.envelope.id, from: input.from.id, text: input.text },
+          ]);
+        }
+        return { envelope: input.envelope, beforeRun: runCount + 1 };
+      });
     },
 
     async pendingInjections(): Promise<readonly Injection[]> {
@@ -559,22 +625,32 @@ function makeSession(
          *
          * 带走就清掉：注入是**一次性**进下一轮，不是每一轮都重放一遍。
          */
-        const carried = await readInjected();
-        if (carried.length > 0) {
-          // 带走就清掉：注入是**一次性**进下一轮，不是每轮重放一遍。
-          await writeInjected([]);
-        }
+        // 读和清整段排进写链：一封正在被收下的信不会卡在「读过、还没清」之间丢掉。
+        const carried = await serialize(async () => {
+          const held = await readInjected();
+          if (held.length > 0) {
+            // 带走就清掉：注入是**一次性**进下一轮，不是每轮重放一遍。
+            await writeInjectedNow([]);
+          }
+          return held;
+        });
+        // 显式盖默认。合出来的那份和调用方直接写全一样，下面走同一条预检。
+        const defaults = deps.modelParamDefaults?.(seed.id);
+        const withDefaults: StartRunInput =
+          defaults === undefined
+            ? start
+            : { ...start, params: withParamDefaults(defaults, start.params) };
         const withInjections: StartRunInput =
           carried.length === 0
-            ? start
+            ? withDefaults
             : {
-                ...start,
+                ...withDefaults,
                 messages: [
                   ...carried.map((one) => ({
                     role: "user" as const,
                     text: `<injected from="${one.from}">\n${one.text}\n</injected>`,
                   })),
-                  ...start.messages,
+                  ...withDefaults.messages,
                 ],
               };
         runCount += 1;
@@ -799,6 +875,20 @@ function makeSession(
         const events = await this.replay(runRef);
         await child.adoptRun(runRef, events);
       }
+      /*
+       * App 的条目跟着继承规则走：`all` 全带；`anchored` 只带指向已继承
+       * Run 的那些——一条指着没带过去的 Run 的条目，在新线上是悬空的；
+       * `none` 一条不带，带一条就是「悄悄出现」。
+       */
+      if (input.inheritance !== "none") {
+        const inheritedIds = new Set(inherited.map((one) => one.id));
+        const held = await this.entries();
+        const carried =
+          input.inheritance === "all"
+            ? held
+            : held.filter((one) => one.about !== undefined && inheritedIds.has(one.about.run.id));
+        await child.adoptEntries(carried);
+      }
       return {
         session: child,
         receipt: {
@@ -825,7 +915,7 @@ function makeSession(
       for (const runId of order) {
         runs.push({ runId, events: await this.replay(mintRef("run", runId)) });
       }
-      return buildExport({ sessionId: seed.id, runs });
+      return buildExport({ sessionId: seed.id, runs, entries: await this.entries() });
     },
 
     async replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]> {
@@ -866,6 +956,73 @@ function makeSession(
     async restore(): Promise<void> {
       assertNotPurged("restored");
       await persist("active");
+    },
+
+    async entries(query): Promise<readonly SessionEntry[]> {
+      assertNotPurged("read");
+      const held = seed.ephemeral ? ephemeralEntries : (await readEntries(deps.store, seed.id)).entries;
+      return Object.freeze(
+        held
+          .filter(
+            (one) =>
+              (query?.key === undefined || one.key === query.key) &&
+              (query?.run === undefined || one.about?.run.id === query.run.id),
+          )
+          .map((one) => Object.freeze({ ...one })),
+      );
+    },
+
+    async appendEntry(input: SessionEntryInput): Promise<SessionEntry> {
+      assertNotPurged("annotated");
+      const current = seed.ephemeral
+        ? { entries: ephemeralEntries, version: undefined }
+        : await readEntries(deps.store, seed.id);
+      assertEntryInput(input, deps.entryLimits, current.entries.length);
+      if (input.about !== undefined && !knowsRun(input.about.run.id)) {
+        throw createPrologueError(
+          "SESSION_ENTRY_INVALID",
+          "That entry points at a run this session does not have; nothing was recorded.",
+        );
+      }
+      // **时刻由 Host 的钟说了算**，和账上别的时刻同一口钟。
+      const atMs = (await deps.host.readClock()).wallTimeMs;
+      const entry: SessionEntry = Object.freeze({
+        seq: current.entries.length + 1,
+        atMs,
+        key: input.key,
+        data: input.data,
+        ...(input.about === undefined ? {} : { about: Object.freeze({ ...input.about }) }),
+      });
+      if (seed.ephemeral) {
+        ephemeralEntries.push(entry);
+      } else {
+        await writeEntries(deps.store, seed.id, [...current.entries, entry], current.version);
+      }
+      return entry;
+    },
+
+    async adoptEntries(entries: readonly SessionEntry[]): Promise<void> {
+      assertNotPurged("annotated");
+      if (entries.length === 0) return;
+      const current = seed.ephemeral
+        ? { entries: ephemeralEntries, version: undefined }
+        : await readEntries(deps.store, seed.id);
+      const next = [...current.entries];
+      for (const one of entries) {
+        assertEntryInput(one, deps.entryLimits, next.length);
+        if (one.about !== undefined && !knowsRun(one.about.run.id)) {
+          throw createPrologueError(
+            "SESSION_ENTRY_INVALID",
+            "That entry points at a run this session does not have; nothing was adopted.",
+          );
+        }
+        next.push(Object.freeze({ ...one, seq: next.length + 1 }));
+      }
+      if (seed.ephemeral) {
+        ephemeralEntries.splice(0, ephemeralEntries.length, ...next);
+      } else {
+        await writeEntries(deps.store, seed.id, next, current.version);
+      }
     },
 
     async rewinds(): Promise<readonly SessionRewind[]> {
@@ -1012,6 +1169,14 @@ function makeSession(
           // 各个 Run 的账还躺在盘上——那里面有模型说过的每一句话，
           // 而且再也没有目录指向它们，谁也不会去清。未结束的记录也要清。
           await purgeSessionRunRecords(deps.store, seed.id);
+          // App 的条目和账一样：先墓碑，再物理清掉带密钥的正文。
+          const entriesRecord = await deps.store.get({ kind: ENTRIES_KIND, id: seed.id });
+          if (entriesRecord !== undefined) {
+            if (!entriesRecord.tombstoned) {
+              await deps.store.remove({ kind: ENTRIES_KIND, id: seed.id, expectedVersion: entriesRecord.version });
+            }
+            await deps.store.purge({ kind: ENTRIES_KIND, id: seed.id });
+          }
           for (const runId of startedRunIds) {
             const id = runRecordId(seed.id, runId);
             const record = await deps.store.get({ kind: RUN_KIND, id });
@@ -1034,6 +1199,7 @@ function makeSession(
         }
         terminal.clear();
         order.length = 0;
+        ephemeralEntries.length = 0;
         startedRunIds.clear();
         state = "purged";
       } finally {
@@ -1106,6 +1272,9 @@ export async function importSession(deps: SessionDeps, value: unknown): Promise<
   const session = await createSession(deps);
   for (const run of held.runs) {
     await session.adoptRun(mintRef("run", run.runId), run.events);
+  }
+  if (held.entries !== undefined) {
+    await session.adoptEntries(held.entries);
   }
   return session;
 }

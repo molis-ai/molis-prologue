@@ -28,6 +28,7 @@ export type {
   ModelKnob,
   ModelParams,
   ProtocolAdapter,
+  ReasoningEffort,
   SelectAdapter,
   WireRequest,
 } from "../core/index.js";
@@ -35,6 +36,7 @@ export type {
 export {
   ALL_KNOBS,
   assertParamsSupported,
+  REASONING_EFFORTS,
   createAdapterRegistry,
   MAX_REQUEST_BYTES,
   prepareWire,
