@@ -2083,7 +2083,7 @@ export function createSystemToolRunner(input: {
           now: await input.now(),
           nowMs,
           ...(gate === undefined ? {} : { gate }),
-          clockMs: () => Date.now(),
+          clockMs: async () => (await input.now()).wallTimeMs,
         });
         const receipt = await surfaces.control.perform({
           effectRef: proposal.effect.ref,

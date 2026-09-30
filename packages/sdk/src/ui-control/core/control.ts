@@ -224,8 +224,8 @@ export interface UiControl {
      * 给了就在这里等到人答复：回来的 `effect` 是答复之后的状态。
      */
     readonly gate?: EffectGate;
-    /** 等人的那段时间从哪儿读——等完之后「观察还新鲜吗」要把这段扣掉。 */
-    readonly clockMs?: () => number;
+    /** 等完之后此刻的墙钟——「观察还新鲜吗」要把等人的这段扣掉。不给就不顺延。 */
+    readonly clockMs?: () => Promise<number>;
   }): Promise<UiProposal>;
   /**
    * 执行。**最多一次**，栅栏在链上。
@@ -598,9 +598,8 @@ export function createUiControl(deps: UiControlDeps): UiControl {
       if (prepared.state !== "awaiting-approval" || gate?.awaitApproval === undefined) {
         return { effect: prepared, decision: prepared.decision, observationRef: seen.observation.ref };
       }
-      const before = clockMs?.() ?? Date.now();
       const effect = await gate.awaitApproval(prepared, now);
-      plan.waitedMs = Math.max(0, (clockMs?.() ?? Date.now()) - before);
+      if (clockMs !== undefined) plan.waitedMs = Math.max(0, (await clockMs()) - nowMs);
       return { effect, decision: effect.decision, observationRef: seen.observation.ref };
     },
 
