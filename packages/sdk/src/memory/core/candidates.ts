@@ -70,13 +70,21 @@ export interface CandidateBox {
   }): Promise<ScopedCandidate>;
   get(ref: ExactRef<"memory-candidate">): ScopedCandidate | undefined;
   list(query: { readonly scope: MemoryScope; readonly owner: string }): readonly ScopedCandidate[];
-  /** 人接受（可以改写正文）。批准者记为人。 */
-  accept(ref: ExactRef<"memory-candidate">, change?: { readonly text?: string }): Promise<MemoryEntry>;
+  /**
+   * 人接受（可以改写正文）。批准者记为人。`origin` / `meta` 让 App 写上进库那一刻的出处与信息（批准者仍由这一册写）。
+   */
+  accept(ref: ExactRef<"memory-candidate">, change?: { readonly text?: string; readonly origin?: string; readonly meta?: MemoryMeta }): Promise<MemoryEntry>;
   /**
    * App 登记的确定性策略晋升。**不是模型**：调用方是 App 自己的规则代码，名字和版本写进条目的
    * `meta.approvedBy`，人事后看得见“谁批准的”，也就撤得回。
    */
-  promote(ref: ExactRef<"memory-candidate">, by: { readonly policy: string; readonly version: number }): Promise<MemoryEntry>;
+  promote(ref: ExactRef<"memory-candidate">, by: { readonly policy: string; readonly version: number },
+    change?: { readonly origin?: string; readonly meta?: MemoryMeta }): Promise<MemoryEntry>;
+  /**
+   * 候选并入一条**已有**的记忆：它纠正的是那一条，App 已经经 `MemoryStore.update` 改了正文（同一个写入口）。
+   * 这一册把候选记成接受或晋升，并把批准者写到那一条上。
+   */
+  settleInto(ref: ExactRef<"memory-candidate">, entry: ExactRef<"memory">, by: { readonly by: "person" } | { readonly by: "policy"; readonly policy: string; readonly version: number }): Promise<MemoryEntry>;
   discard(ref: ExactRef<"memory-candidate">): Promise<ScopedCandidate>;
   /** 过了等待期：不再提，也不进库。 */
   expire(ref: ExactRef<"memory-candidate">): Promise<ScopedCandidate>;
@@ -124,9 +132,11 @@ export function createCandidateBox(input: {
     if (row.state !== "pending") throw createPrologueError("MEMORY_NOT_ACCEPTED", `That candidate is already ${row.state}.`);
     return row;
   };
-  const settle = async (row: StoredCandidate, text: string, approvedBy: NonNullable<MemoryMeta["approvedBy"]>, state: "accepted" | "promoted"): Promise<MemoryEntry> => {
-    // **走同一个写入口。** 批准者由这一册写上，不从候选里读。
-    const entry = await input.memory.write({ scope: row.scope, owner: row.owner, text, origin: row.origin, tags: row.tags, meta: { ...row.meta, approvedBy } });
+  const settle = async (row: StoredCandidate, text: string, approvedBy: NonNullable<MemoryMeta["approvedBy"]>, state: "accepted" | "promoted",
+    change: { readonly origin?: string; readonly meta?: MemoryMeta } = {}): Promise<MemoryEntry> => {
+    const { approvedBy: _ignored, ...meta } = change.meta ?? row.meta;
+    // **走同一个写入口。** 批准者由这一册写上，不从候选或调用方读。
+    const entry = await input.memory.write({ scope: row.scope, owner: row.owner, text, origin: change.origin?.trim() ? change.origin : row.origin, tags: row.tags, meta: { ...meta, approvedBy } });
     await save({ ...row, text, state, settledAtMs: await clock(), entryId: entry.ref.id });
     return entry;
   };
@@ -162,15 +172,30 @@ export function createCandidateBox(input: {
     async accept(ref, change = {}): Promise<MemoryEntry> {
       const row = pending(ref);
       const text = change.text?.trim() ? change.text.trim() : row.text;
-      return settle(row, text, { by: "person" }, "accepted");
+      return settle(row, text, { by: "person" }, "accepted", change);
     },
 
-    async promote(ref, by): Promise<MemoryEntry> {
+    async promote(ref, by, change = {}): Promise<MemoryEntry> {
       const row = pending(ref);
       if (typeof by.policy !== "string" || !by.policy.trim() || !Number.isSafeInteger(by.version) || by.version < 1) {
         throw createPrologueError("MEMORY_NOT_ACCEPTED", "A promotion names the App's policy and its version.");
       }
-      return settle(row, row.text, { by: "policy", policy: by.policy, version: by.version }, "promoted");
+      return settle(row, row.text, { by: "policy", policy: by.policy, version: by.version }, "promoted", change);
+    },
+
+    async settleInto(ref, entryRef, by): Promise<MemoryEntry> {
+      const row = pending(ref);
+      if (by.by === "policy" && (typeof by.policy !== "string" || !by.policy.trim() || !Number.isSafeInteger(by.version) || by.version < 1)) {
+        throw createPrologueError("MEMORY_NOT_ACCEPTED", "A promotion names the App's policy and its version.");
+      }
+      const entry = input.memory.get(entryRef);
+      if (entry === undefined || entry.scope !== row.scope || entry.owner !== row.owner) {
+        throw createPrologueError("MEMORY_NOT_ACCEPTED", "A candidate settles only into a live memory of its own scope and owner.");
+      }
+      const approvedBy = by.by === "person" ? { by: "person" as const } : { by: "policy" as const, policy: by.policy, version: by.version };
+      const updated = await input.memory.setMeta(entryRef, { ...entry.meta, approvedBy });
+      await save({ ...row, state: by.by === "person" ? "accepted" : "promoted", settledAtMs: await clock(), entryId: entry.ref.id });
+      return updated;
     },
 
     async discard(ref): Promise<ScopedCandidate> {

@@ -184,3 +184,31 @@ describe("开跑时按引用注入记忆", () => {
     await ctx.runtime.shutdown();
   });
 });
+
+describe("候选进库时 App 写上出处；纠正型候选并入已有那一条", () => {
+  it("**接受与晋升可带最终出处和信息，批准者仍由候选箱写；并入已有条目时不另写一条**", async () => {
+    const runtime = await onDisk();
+    try {
+      const project = { scope: "project" as const, owner: "p" };
+      const first = await runtime.memoryCandidates.propose({ ...project, text: "周报先写风险", origin: "建议", meta: { kind: "convention" } });
+      const kept = await runtime.memoryCandidates.promote(first.ref, { policy: "molis.write-gate", version: 1 },
+        { origin: "自动记住 · 规则 v1 · 依据：两次", meta: { kind: "convention", source: "auto", basis: "repeated", approvedBy: { by: "person" } } });
+      expect(kept.origin).toBe("自动记住 · 规则 v1 · 依据：两次");
+      expect(kept.meta.approvedBy).toEqual({ by: "policy", policy: "molis.write-gate", version: 1 });
+      expect(kept.meta.source).toBe("auto");
+      const old = await runtime.memory.write({ ...project, text: "周报用表格", origin: "你说的", meta: { kind: "convention", source: "said" } });
+      const fix = await runtime.memoryCandidates.propose({ ...project, text: "周报用要点列表", origin: "建议" });
+      await runtime.memory.update(old.ref, "周报用要点列表");
+      const settled = await runtime.memoryCandidates.settleInto(fix.ref, old.ref, { by: "person" });
+      expect(settled.ref.id).toBe(old.ref.id);
+      expect(settled.meta.approvedBy).toEqual({ by: "person" });
+      expect(runtime.memoryCandidates.get(fix.ref)?.state).toBe("accepted");
+      expect(runtime.memory.list(project).length).toBe(2);
+      const other = await runtime.memoryCandidates.propose({ ...project, text: "别处的", origin: "o" });
+      const elsewhere = await runtime.memory.write({ scope: "project", owner: "q", text: "别的项目", origin: "o" });
+      expect((await failure(() => runtime.memoryCandidates.settleInto(other.ref, elsewhere.ref, { by: "person" }))).code).toBe("MEMORY_NOT_ACCEPTED");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
