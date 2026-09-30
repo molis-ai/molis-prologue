@@ -1,6 +1,11 @@
 export {
   createExtractionInbox,
   createMemoryStore,
+  assertMemoryMeta,
+  memoryKeywords,
+  MEMORY_META_LIMITS,
+  type MemoryApproval,
+  type MemoryMeta,
   type ExtractionInbox,
   type MemoryCandidate,
   type MemoryEntry,
@@ -27,3 +32,10 @@ export {
   type MemoryPackage,
   type RedactionNote,
 } from "./export.js";
+export {
+  createCandidateBox,
+  type CandidateBox,
+  type CandidateRowStore,
+  type ScopedCandidate,
+  type StoredCandidate,
+} from "./candidates.js";

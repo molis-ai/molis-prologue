@@ -269,6 +269,8 @@ export type PrologueErrorCode =
   | "MEMORY_NOT_FOUND"
   /** 预览之后范围里的东西变了。**整批不删**，让人重看一次。 */
   | "MEMORY_SCOPE_CHANGED"
+  /** 条目的结构化信息不合形状或超界。**整条不写**，不修剪。 */
+  | "MEMORY_META_INVALID"
   /** 导出超界。**整份不导**，不静默截断。 */
   | "MEMORY_EXPORT_TOO_LARGE"
   /** 包的版本不认识，或包坏了。**拒绝，不半导入。** */
@@ -589,6 +591,7 @@ const CODES: ReadonlySet<string> = new Set([
   "CHARACTER_BINDING_UNAVAILABLE",
   "MEMORY_NOT_FOUND",
   "MEMORY_SCOPE_CHANGED",
+  "MEMORY_META_INVALID",
   "MEMORY_EXPORT_TOO_LARGE",
   "MEMORY_PACKAGE_UNREADABLE",
   "MEMORY_SCOPE_DENIED",
