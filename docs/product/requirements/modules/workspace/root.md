@@ -28,7 +28,7 @@
 
 - Git 只读探测**不在本册**：它要认工具链，归编码场景包贡献（见 [`scenario-pack/pack.md`](../scenario-pack/pack.md)）。
 - 应有：可选语言服务接口，不绑编辑器。
-- 以后：隔离副本。
+- **隔离副本**（2026-09-30 落地）：第二份授权根即副本——`authorize({ path, copyOf })` / `adopt(grant, { copyOf })` 把 App 或编码包做出来的 worktree / 复制目录登记成原根的副本：完整的一份根（自己的引用、忽略行、检查点、写队列），身上多一条血缘 `copyOf`，`copiesOf(origin)` 列得出；档位默认继承原根，**不得更宽**（宽了 `ROOT_COPY_INVALID`，零登记）。子 Agent 各拿一份副本就真并行；写回原根走原根的 mutator，同一条队列与基础核对，基础变了 `PATCH_BASE_CHANGED` 不覆盖。**SDK 不建副本、不跑 git**——那归编码包。证据 `workspace-copy-root.test.ts` / `.live.test.ts`。
 
 ## 正常、失败、取消、恢复
 

@@ -345,6 +345,7 @@ export type PrologueErrorCode =
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
+  | "ROOT_COPY_INVALID"
   | "ROOT_NOT_FOUND"
   /** 改一个还没读过的文件。挡的是「凭记忆改文件」——记忆可能来自上一次会话、另一个分支，或者干脆是编的。 */
   /**
@@ -638,6 +639,7 @@ const CODES: ReadonlySet<string> = new Set([
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",
+  "ROOT_COPY_INVALID",
   "ROOT_NOT_FOUND",
   "WORKSPACE_IS_DIRECTORY",
   "WORKSPACE_TOO_LARGE",

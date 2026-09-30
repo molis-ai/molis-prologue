@@ -45,7 +45,22 @@ export interface AuthorizedRoot {
    * 那正是这一条的意思。
    */
   readonly trusted: boolean;
+  /**
+   * 这一份根是另一份根的**隔离副本**（编码包做的 worktree、复制的目录……）。
+   *
+   * 它仍是完整的一份根：自己的引用、忽略行、检查点、写队列。血缘只用来
+   * 让 App 分得清「哪几份是同一个项目」，以及守住一条规矩：副本的档位
+   * **不得宽于原根**。SDK 不建副本、不跑 git。
+   */
+  readonly copyOf?: ExactRef<"authorized-root">;
 }
+
+/** 档位从窄到宽。副本只能落在原根这一格或更窄。 */
+const POSTURE_RANK: Readonly<Record<SandboxPosture, number>> = {
+  "read-only": 0,
+  "workspace-write": 1,
+  "danger-full-access": 2,
+};
 
 /**
  * 默认只读的危险元数据目录。钩子目录、引擎私有目录里的东西
@@ -154,8 +169,13 @@ export interface Workspace {
    */
   authorize(input: {
     readonly path: string;
-    /** 这一份根用哪个档位。不给就继承 Runtime 的。 */
+    /** 这一份根用哪个档位。不给就继承 Runtime 的；是副本时继承原根的。 */
     readonly posture?: SandboxPosture;
+    /**
+     * 登记成这一份根的隔离副本。原根必须已登记；副本的档位不得宽于原根，
+     * 宽了当场失败、零登记。
+     */
+    readonly copyOf?: ExactRef<"authorized-root">;
   }): Promise<AuthorizedRoot>;
   /**
    * 消费 Host 已签发的授权。**不消费路径。**
@@ -168,8 +188,11 @@ export interface Workspace {
     grant: WorkspaceGrant,
     options?: {
       readonly posture?: SandboxPosture;
+      readonly copyOf?: ExactRef<"authorized-root">;
     },
   ): Promise<AuthorizedRoot>;
+  /** 某一份根的隔离副本们。没有就是空。 */
+  copiesOf(ref: ExactRef<"authorized-root">): readonly AuthorizedRoot[];
   /**
    * 这一份根冻住的那份忽略规则。
    *
@@ -313,9 +336,35 @@ export function createWorkspace(input: {
    * authorize 与 adopt 共用的域登记。Host 根必须已经可用。
    * 忽略文件读完、规则合法之后才入表——失败不留下域根。
    */
+  /**
+   * 副本的血缘和档位天花板。**在 Host 签发之前核**：核不过就一次授权都不发。
+   * 回来的是副本该用的档位——不给就继承原根的。
+   */
+  const resolveCopy = (
+    copyOf: ExactRef<"authorized-root"> | undefined,
+    posture: SandboxPosture | undefined,
+  ): { readonly copyOf?: ExactRef<"authorized-root">; readonly posture: SandboxPosture | undefined } => {
+    if (copyOf === undefined) {
+      return { posture };
+    }
+    const origin = held.get(copyOf.id)?.root;
+    if (origin === undefined || origin.ref.revision !== copyOf.revision) {
+      throw createPrologueError("ROOT_COPY_INVALID", "A copy names a root that is authorized on this runtime.");
+    }
+    const chosen = posture ?? origin.posture;
+    if (POSTURE_RANK[chosen] > POSTURE_RANK[origin.posture]) {
+      throw createPrologueError(
+        "ROOT_COPY_INVALID",
+        `A copy may not be wider than its origin: the origin is "${origin.posture}", "${chosen}" was asked.`,
+      );
+    }
+    return { copyOf: origin.ref, posture: chosen };
+  };
+
   const registerFromGrant = async (
     grant: WorkspaceGrant,
     posture: SandboxPosture | undefined,
+    copyOf?: ExactRef<"authorized-root">,
   ): Promise<AuthorizedRoot> => {
     const ignoreLines = await loadIgnoreFiles(async (name) =>
       input.host.readFile({ rootRef: grant.ref, path: name }),
@@ -327,6 +376,7 @@ export function createWorkspace(input: {
       posture: posture ?? input.defaultPosture,
       workingDirectory: ".",
       ignoreLines,
+      ...(copyOf === undefined ? {} : { copyOf }),
       /*
        * **默认不信任。**
        *
@@ -340,16 +390,25 @@ export function createWorkspace(input: {
   };
 
   return {
-    async authorize({ path, posture }): Promise<AuthorizedRoot> {
+    async authorize({ path, posture, copyOf }): Promise<AuthorizedRoot> {
+      // 副本先核血缘和天花板：核不过，Host 那一次授权都不发。
+      const lineage = resolveCopy(copyOf, posture);
       const grant = await input.host.authorizeRoot({ path });
-      return registerFromGrant(grant, posture);
+      return registerFromGrant(grant, lineage.posture, lineage.copyOf);
     },
 
     async adopt(grant, options): Promise<AuthorizedRoot> {
+      const lineage = resolveCopy(options?.copyOf, options?.posture);
       const copied = copyWorkspaceGrant(grant);
       // 核验走现有只读口：列举根自己。不是再授权一次，也不编一个文件名去读。
       await input.host.listDir({ rootRef: copied.ref, path: "." });
-      return registerFromGrant(copied, options?.posture);
+      return registerFromGrant(copied, lineage.posture, lineage.copyOf);
+    },
+
+    copiesOf(ref): readonly AuthorizedRoot[] {
+      return [...held.values()]
+        .map((entry) => entry.root)
+        .filter((root) => root.copyOf !== undefined && root.copyOf.id === ref.id && root.copyOf.revision === ref.revision);
     },
 
     roots(): readonly AuthorizedRoot[] {
