@@ -47,10 +47,14 @@ import {
   type StoredEnvelope,
 } from "../../delivery/core/index.js";
 import {
+  createCandidateBox,
   createExtractionInbox,
   createMemoryStore,
+  type CandidateBox,
   type ExtractionInbox,
+  type MemoryEntry,
   type MemoryStore,
+  type StoredCandidate,
   type StoredMemory,
   type VectorBackend,
 } from "../../memory/core/index.js";
@@ -598,6 +602,11 @@ export interface Runtime {
   /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */
   readonly memory: MemoryStore;
   readonly memoryInbox: ExtractionInbox;
+  /**
+   * 待认可的记忆候选：落盘、分作用域。进库只有两条路：人接受，或 App 登记的确定性策略晋升（带版本）。
+   * **模型不能自己批准自己**——它只能经 App 提候选。
+   */
+  readonly memoryCandidates: CandidateBox;
   /** 通用资产。未登记的类型 fail-closed。 */
   readonly artifacts: ArtifactRegistry;
   /** 资料来源。搜索只认就绪版本，引用撤掉之后出网前失败。 */
@@ -2589,6 +2598,8 @@ export async function createRuntime(
   });
   const memory = createMemoryStore({
     newId: domainId,
+    // 时刻走 Host 的时钟 Port：到期判断和时间戳都能在测试里拨。
+    now: async () => (await input.host.readClock()).wallTimeMs,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
     /*
      * 记忆落盘。**存法和 Goal / 任务图同一份合同**——作用域进 key、
@@ -2601,6 +2612,13 @@ export async function createRuntime(
     newId: domainId,
     // **默认关。** 悄悄记是这一块点名要挡的事。
     enabled: runtimeConfig.memory.extraction,
+  });
+  const memoryCandidates = createCandidateBox({
+    memory,
+    newId: domainId,
+    now: async () => (await input.host.readClock()).wallTimeMs,
+    // 候选落盘：**另一张表**，存法同记忆那一张。
+    store: createRegistryStore<StoredCandidate>({ store, kind: "memory-candidates" }),
   });
   const artifacts = createArtifactRegistry({
     newId: domainId,
@@ -3054,6 +3072,9 @@ export async function createRuntime(
       return memory;
     },
 
+    get memoryCandidates() {
+      return memoryCandidates;
+    },
     get memoryInbox() {
       return memoryInbox;
     },
@@ -4563,7 +4584,8 @@ export async function createRuntime(
        * 两样都**按数据进包**，一视同仁——一段召回的记忆和一段检索出来
        * 的文档都改不了指令，也改不了权限。
        */
-      const { recalled, mounted: searched } = gatherMaterial({
+      const { recalled, mounted: searched, memoryChoice } = gatherMaterial({
+        nowMs: (await runtime.readClock()).wallTimeMs,
         frozen,
         memory,
         sources,
@@ -4693,6 +4715,8 @@ export async function createRuntime(
       };
 
       const assembledContext = await packFor(character);
+      // 记下这一跑实际用了哪几条记忆：窗口放不下而被丢掉的，算“没放下”。
+      const memoryUsed = memoryChoice === undefined ? undefined : settleMemoryChoice(memoryChoice, assembledContext.pack.omitted);
 
       /*
        * 打好的包分两段。
@@ -5379,6 +5403,8 @@ export async function createRuntime(
         currentRunId = ctx.runRef.id;
         emitToRun = ctx.emit;
         flushRunProgress = ctx.flushProgress;
+        // 开跑第一件事：说清这一跑带着哪几条记忆（只有引用和版本）。
+        if (memoryUsed !== undefined) ctx.emit({ type: "memory-recalled", ...memoryUsed });
         parentIntent.isCancelled = () => ctx.isCancelled();
         parentIntent.onCancel = (listener) => ctx.onCancelRequest(listener);
         const stopParentChildren = ctx.onCancelRequest(() => {
@@ -6107,6 +6133,7 @@ async function gatherPersona(input: {
 
 function gatherMaterial(input: {
   readonly frozen: ReturnType<typeof freezeStart>;
+  readonly nowMs: number;
   readonly memory: MemoryStore;
   readonly sources: SourceRegistry;
   readonly artifacts: ArtifactRegistry;
@@ -6115,6 +6142,8 @@ function gatherMaterial(input: {
 }): {
   readonly recalled: readonly { readonly text: string; readonly origin: string }[];
   readonly mounted: readonly { readonly text: string; readonly origin: string }[];
+  /** App 点名或按格子召回时：注入了哪几条、哪几条没放下、哪几条不可用。旧的 `app` 默认召回没有这一项。 */
+  readonly memoryChoice?: MemoryChoice;
 } {
   /*
    * **只有档案说要读才读。** 默认不读——一个默认就把过去的东西塞进
@@ -6123,7 +6152,12 @@ function gatherMaterial(input: {
    * **冻住的那个说了算**：档案说读、这一次说不读，就不读；反过来
    * （档案不读、这一次要读）在冻的时候就已经失败了。
    */
-  const recalled = input.frozen.memory.recall
+  const chosen = input.frozen.memory.recall && (input.frozen.memory.pinned !== undefined || input.frozen.memory.scopes !== undefined)
+    ? chooseMemory(input)
+    : undefined;
+  const recalled = chosen !== undefined
+    ? chosen.items
+    : input.frozen.memory.recall
     ? input.memory.toContextItems(
         input.memory.recall({
           scope: "app",
@@ -6160,7 +6194,88 @@ function gatherMaterial(input: {
     }),
   ];
 
-  return { recalled, mounted };
+  return { recalled, mounted, ...(chosen === undefined ? {} : { memoryChoice: chosen.choice }) };
+}
+
+/** 一次开跑挑中的记忆。只有引用和版本。 */
+interface MemoryChoice {
+  readonly method: "pinned" | "recall";
+  readonly segmentation: "given" | "cjk-bigram";
+  readonly injected: readonly { readonly id: string; readonly version: number }[];
+  readonly omitted: readonly { readonly id: string; readonly version: number }[];
+  readonly unavailable: readonly string[];
+}
+
+/** 召回条目在包里的出处尾巴：从包里认回是哪一条、哪一版，不靠比正文。 */
+const MEMORY_ORIGIN_TAG = /\s\[memory:([^@\]\s]+)@v(\d+)\]$/;
+
+/**
+ * App 点名的几条（`pinned`），或按几个格子自己召回（`scopes`，中文按两字切）。
+ *
+ * **点名的也要重读**：App 挑的那一刻和开跑这一刻之间，那条可能刚被删、被暂停或到期了——
+ * 这时它不进包，记在 `unavailable` 里，而不是照着 App 手里的旧副本注入。
+ */
+function chooseMemory(input: {
+  readonly frozen: ReturnType<typeof freezeStart>;
+  readonly memory: MemoryStore;
+  readonly appId: string;
+  readonly messages: readonly ModelMessage[];
+  /** 开跑这一刻（走时钟 Port 读的）：到期的不注入。 */
+  readonly nowMs: number;
+}): { readonly items: readonly { readonly text: string; readonly origin: string }[]; readonly choice: MemoryChoice } {
+  const budget = input.frozen.memory.budgetChars ?? 2000;
+  const now = input.nowMs;
+  const unavailable: string[] = [];
+  let entries: MemoryEntry[] = [];
+  let segmentation: MemoryChoice["segmentation"] = "given";
+  if (input.frozen.memory.pinned !== undefined) {
+    for (const ref of input.frozen.memory.pinned) {
+      const entry = input.memory.get(ref);
+      if (entry === undefined || entry.paused !== undefined || (entry.meta.expiresAtMs !== undefined && entry.meta.expiresAtMs <= now)) unavailable.push(ref.id);
+      else entries.push(entry);
+    }
+  } else {
+    const text = input.messages.map((message) => message.text).join(" ");
+    const hits = (input.frozen.memory.scopes ?? []).flatMap((one) => input.memory.recall({ scope: one.scope, owner: one.owner, text, limit: 12, atMs: input.nowMs }).hits);
+    entries = [...hits].sort((a, b) => b.score - a.score).map((hit) => hit.entry);
+    segmentation = "cjk-bigram";
+  }
+  const items: { text: string; origin: string }[] = [];
+  const injected: { id: string; version: number }[] = [];
+  const omitted: { id: string; version: number }[] = [];
+  let used = 0;
+  for (const entry of entries) {
+    // 预算不够就裁。**裁掉 ≠ 删持久**，而且如实记下裁了哪几条。
+    if (used + entry.text.length > budget) {
+      omitted.push({ id: entry.ref.id, version: entry.version });
+      continue;
+    }
+    used += entry.text.length;
+    injected.push({ id: entry.ref.id, version: entry.version });
+    items.push({ text: entry.text, origin: `${entry.origin} [memory:${entry.ref.id}@v${entry.version}]` });
+  }
+  return {
+    items,
+    choice: {
+      method: input.frozen.memory.pinned !== undefined ? "pinned" : "recall",
+      segmentation,
+      injected: Object.freeze(injected),
+      omitted: Object.freeze(omitted),
+      unavailable: Object.freeze(unavailable),
+    },
+  };
+}
+
+/** 包打好之后：因窗口放不下被丢掉的召回条目，从“注入”挪到“没放下”。 */
+function settleMemoryChoice(choice: MemoryChoice, packOmitted: readonly { readonly source: string; readonly origin: string }[]): MemoryChoice {
+  const dropped = new Set(packOmitted.filter((item) => item.source === "memory-recall")
+    .map((item) => MEMORY_ORIGIN_TAG.exec(item.origin)?.[1]).filter((id): id is string => id !== undefined));
+  if (dropped.size === 0) return choice;
+  return {
+    ...choice,
+    injected: Object.freeze(choice.injected.filter((one) => !dropped.has(one.id))),
+    omitted: Object.freeze([...choice.omitted, ...choice.injected.filter((one) => dropped.has(one.id))]),
+  };
 }
 
 /**

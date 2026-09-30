@@ -15,6 +15,59 @@ import {
  */
 export type MemoryScope = "user" | "app" | "character" | "session" | "project";
 
+/**
+ * App 记在条目上的**有界**结构化信息：是什么、什么时候用、凭什么、谁批准的、什么时候到期。
+ *
+ * **它不是第二份正文**：只放短字段，整份 JSON 有上限，超了就拒绝写，不静默截断。
+ * 召回只认其中两件事——`expiresAtMs`（到期不召回）和 `kind`（按类别过滤）；
+ * 其余是 App 自己的解释，这一册原样保存、原样交还。
+ */
+export interface MemoryMeta {
+  /** App 的类别，例如 preference / convention / fact / experience。 */
+  readonly kind?: string;
+  /** App 的来源，例如 said / accepted / auto / imported / manual。 */
+  readonly source?: string;
+  readonly basis?: "explicit" | "repeated" | "inferred";
+  /** 什么时候适用。字符串数组各不超过 20 项。 */
+  readonly appliesWhen?: {
+    readonly plugins?: readonly string[];
+    readonly objectKinds?: readonly string[];
+    readonly goals?: readonly string[];
+    readonly task?: string;
+    readonly fromMs?: number;
+    readonly untilMs?: number;
+  };
+  /** 依据：原话摘录或对象引用。最多 6 条，原话不超过 200 字。 */
+  readonly evidence?: readonly {
+    readonly kind: string;
+    readonly text?: string;
+    readonly ref?: string;
+    readonly atMs?: number;
+  }[];
+  /** 到期时刻。**过了就不召回**，条目还在，由 App 决定停用还是删。 */
+  readonly expiresAtMs?: number;
+  /**
+   * 谁批准它进库的。**模型不能自己批准自己**：要么是人，要么是 App 登记过的确定性策略（带版本）。
+   * 经候选箱 `accept` / `promote` 进库的条目由候选箱写上，不从调用方读。
+   */
+  readonly approvedBy?: MemoryApproval;
+  /** 插件自己的命名空间：只有它自己能读写。 */
+  readonly namespace?: string;
+}
+
+export type MemoryApproval =
+  | { readonly by: "person" }
+  | { readonly by: "policy"; readonly policy: string; readonly version: number };
+
+/** 结构化信息的上限。**超了拒绝**——一个塞进几万字的 meta 就是第二份正文。 */
+export const MEMORY_META_LIMITS = Object.freeze({
+  maxJsonChars: 4096,
+  maxEvidence: 6,
+  maxEvidenceText: 200,
+  maxListItems: 20,
+  maxShortText: 200,
+});
+
 export interface MemoryInput {
   readonly scope: MemoryScope;
   /** 作用域内的归属者。`app` 范围下是应用身份，`session` 下是那条 Session。 */
@@ -23,6 +76,7 @@ export interface MemoryInput {
   /** 出处。**召回时要带着**——注入的东西必须说得出从哪来。 */
   readonly origin: string;
   readonly tags?: readonly string[];
+  readonly meta?: MemoryMeta;
 }
 
 export interface MemoryEntry {
@@ -35,6 +89,15 @@ export interface MemoryEntry {
   readonly version: number;
   /** 墓碑。**默认召回不见**，过保留窗口再物理清除。 */
   readonly tombstoned: boolean;
+  /** 结构化信息。没有就是空对象。 */
+  readonly meta: MemoryMeta;
+  /**
+   * 暂停：条目还在、列得出来，但**不召回**。用在“人停用了”或“依据已经不在了”。
+   * 和墓碑不同：暂停能恢复，墓碑不能。
+   */
+  readonly paused?: { readonly reason: string; readonly atMs: number };
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
 }
 
 export interface RecallQuery {
@@ -42,6 +105,18 @@ export interface RecallQuery {
   readonly owner: string;
   /** 关键词。**没有向量后端时它必须仍然可用。** */
   readonly keywords?: readonly string[];
+  /**
+   * 一段话。给了就由这一册切词：英文按词（三个字母起），中日韩文字按相邻两字——
+   * **中文没有空格**，按空格切等于一个词也切不出来。回执里写明用的是哪种切法。
+   */
+  readonly text?: string;
+  /** 只召回这几类（`meta.kind`）。 */
+  readonly kinds?: readonly string[];
+  /**
+   * 按哪个时刻判到期（毫秒）。**召回是同步的，而时钟走 Runtime 的 Port**：调用方先读一次时钟再传进来。
+   * 不传就用这一册最近一次读到的时刻。
+   */
+  readonly atMs?: number;
   readonly limit?: number;
 }
 
@@ -61,6 +136,21 @@ export interface RecallResult {
   readonly hits: readonly RecallHit[];
   /** 这次召回**有没有真的用上向量**。没有就是没有。 */
   readonly vectorised: boolean;
+  /** 关键词从哪来：调用方给的，还是这一册从 `text` 切出来的（中文按两字切）。 */
+  readonly segmentation: "given" | "cjk-bigram";
+}
+
+/**
+ * 从一段话切出召回关键词：英文、数字按词（三个字符起，小写），中日韩文字按相邻两字，单字的片段保留单字。
+ * **确定性**：同一段话永远切出同一组词。
+ */
+export function memoryKeywords(text: string): readonly string[] {
+  const latin = text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
+  const cjk = [...text.matchAll(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+/g)].flatMap((run) => {
+    const chars = [...run[0]];
+    return chars.length === 1 ? [chars[0]!] : chars.slice(0, -1).map((char, index) => char + chars[index + 1]!);
+  });
+  return Object.freeze([...new Set([...latin, ...cjk])].slice(0, 60));
 }
 
 /** 可选的向量后端。**不装就退关键词，而且回执要说出来。** */
@@ -93,7 +183,7 @@ export interface MemoryRowStore {
   ): Promise<void>;
 }
 
-/** 落盘那一行长什么样。 */
+/** 落盘那一行长什么样。第 1 版的行没有后面四项，读回来按空值补。 */
 export interface StoredMemory {
   readonly id: string;
   readonly scope: MemoryScope;
@@ -103,6 +193,10 @@ export interface StoredMemory {
   readonly tags: readonly string[];
   readonly version: number;
   readonly tombstoned: boolean;
+  readonly meta?: MemoryMeta;
+  readonly paused?: { readonly reason: string; readonly atMs: number };
+  readonly createdAtMs?: number;
+  readonly updatedAtMs?: number;
 }
 
 /** 一次按范围删除的预览。**先看见再确认。** */
@@ -133,6 +227,11 @@ export interface MemoryStore {
   get(ref: ExactRef<"memory">): MemoryEntry | undefined;
   list(query: { readonly scope: MemoryScope; readonly owner: string }): readonly MemoryEntry[];
   update(ref: ExactRef<"memory">, text: string): Promise<MemoryEntry>;
+  /** 换掉结构化信息。**不算改正文**：`version` 不变。 */
+  setMeta(ref: ExactRef<"memory">, meta: MemoryMeta): Promise<MemoryEntry>;
+  /** 暂停：还在，不召回。 */
+  pause(ref: ExactRef<"memory">, reason: string): Promise<MemoryEntry>;
+  resume(ref: ExactRef<"memory">): Promise<MemoryEntry>;
   /** 先墓碑。**不是只在列表里藏起来**——召回也不再命中。 */
   remove(ref: ExactRef<"memory">): Promise<MemoryEntry>;
   /** 过保留窗口之后物理清除。**按密钥作废。** */
@@ -173,8 +272,78 @@ interface Held {
   entry: MemoryEntry;
 }
 
+/** 结构化信息合不合形状、超没超界。**不合就拒绝写**，不修剪。 */
+export function assertMemoryMeta(meta: MemoryMeta): void {
+  const fail = (why: string): never => {
+    throw createPrologueError("MEMORY_META_INVALID", `Memory metadata is not usable: ${why}`);
+  };
+  if (meta === null || typeof meta !== "object" || Array.isArray(meta)) fail("it must be an object.");
+  const known = ["kind", "source", "basis", "appliesWhen", "evidence", "expiresAtMs", "approvedBy", "namespace"];
+  for (const key of Object.keys(meta)) if (!known.includes(key)) fail(`"${key}" is not a metadata field.`);
+  const short = (value: unknown, what: string): void => {
+    if (value !== undefined && (typeof value !== "string" || value.length > MEMORY_META_LIMITS.maxShortText)) {
+      fail(`${what} must be text of at most ${MEMORY_META_LIMITS.maxShortText} characters.`);
+    }
+  };
+  const time = (value: unknown, what: string): void => {
+    if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) fail(`${what} must be a time in milliseconds.`);
+  };
+  const list = (value: unknown, what: string): void => {
+    if (value === undefined) return;
+    if (!Array.isArray(value) || value.length > MEMORY_META_LIMITS.maxListItems
+      || value.some((one) => typeof one !== "string" || one.length > MEMORY_META_LIMITS.maxShortText)) {
+      fail(`${what} must be at most ${MEMORY_META_LIMITS.maxListItems} short texts.`);
+    }
+  };
+  short(meta.kind, "kind");
+  short(meta.source, "source");
+  short(meta.namespace, "namespace");
+  if (meta.basis !== undefined && !["explicit", "repeated", "inferred"].includes(meta.basis)) fail("basis must be explicit, repeated or inferred.");
+  time(meta.expiresAtMs, "expiresAtMs");
+  if (meta.appliesWhen !== undefined) {
+    const when = meta.appliesWhen;
+    if (when === null || typeof when !== "object" || Array.isArray(when)) fail("appliesWhen must be an object.");
+    for (const key of Object.keys(when)) {
+      if (!["plugins", "objectKinds", "goals", "task", "fromMs", "untilMs"].includes(key)) fail(`appliesWhen.${key} is not a field.`);
+    }
+    list(when.plugins, "appliesWhen.plugins");
+    list(when.objectKinds, "appliesWhen.objectKinds");
+    list(when.goals, "appliesWhen.goals");
+    short(when.task, "appliesWhen.task");
+    time(when.fromMs, "appliesWhen.fromMs");
+    time(when.untilMs, "appliesWhen.untilMs");
+  }
+  if (meta.evidence !== undefined) {
+    if (!Array.isArray(meta.evidence) || meta.evidence.length > MEMORY_META_LIMITS.maxEvidence) fail(`evidence must be at most ${MEMORY_META_LIMITS.maxEvidence} items.`);
+    for (const one of meta.evidence) {
+      if (one === null || typeof one !== "object" || typeof one.kind !== "string" || one.kind.length > 32) fail("each evidence item needs a short kind.");
+      if (one.text !== undefined && (typeof one.text !== "string" || one.text.length > MEMORY_META_LIMITS.maxEvidenceText)) {
+        fail(`evidence text is at most ${MEMORY_META_LIMITS.maxEvidenceText} characters.`);
+      }
+      short(one.ref, "evidence ref");
+      time(one.atMs, "evidence atMs");
+    }
+  }
+  if (meta.approvedBy !== undefined) {
+    const by = meta.approvedBy as { by?: unknown; policy?: unknown; version?: unknown };
+    if (by.by === "person") {
+      if (Object.keys(by).length !== 1) fail("approvedBy person takes no other fields.");
+    } else if (by.by === "policy") {
+      if (typeof by.policy !== "string" || !by.policy || by.policy.length > 120 || !Number.isSafeInteger(by.version) || (by.version as number) < 1) {
+        fail("approvedBy policy needs a policy name and a version.");
+      }
+    } else fail("approvedBy is a person or a policy.");
+  }
+  if (JSON.stringify(meta).length > MEMORY_META_LIMITS.maxJsonChars) fail(`it is longer than ${MEMORY_META_LIMITS.maxJsonChars} characters.`);
+}
+
 export function createMemoryStore(input: {
   readonly newId: () => string;
+  /**
+   * 墙钟（毫秒），走 Runtime 的 Port。时间戳用它，最近一次读到的也用来判到期。
+   * 不给就不记时刻（记 0）——**这一册不直取系统时钟**。
+   */
+  readonly now?: () => Promise<number>;
   readonly vector?: VectorBackend;
   /** 落盘。**不给就是不落盘**——那时它是个纯内存表，和以前一样。 */
   readonly store?: MemoryRowStore;
@@ -191,7 +360,13 @@ export function createMemoryStore(input: {
   const keyed = (scope: MemoryScope, owner: string): string => `${scope}:${owner}`;
 
   /** 这一版代码认的行形状。 */
-  const SHAPE = 1;
+  const SHAPE = 2;
+  let lastSeenMs = 0;
+  const clock = async (): Promise<number> => {
+    const at = input.now === undefined ? 0 : await input.now();
+    lastSeenMs = Math.max(lastSeenMs, at);
+    return at;
+  };
 
   /**
    * 把归属者编成一个**存储放得下的段**。
@@ -251,6 +426,10 @@ export function createMemoryStore(input: {
         tags: [...entry.tags],
         version: entry.version,
         tombstoned: entry.tombstoned,
+        meta: entry.meta,
+        ...(entry.paused === undefined ? {} : { paused: entry.paused }),
+        createdAtMs: entry.createdAtMs,
+        updatedAtMs: entry.updatedAtMs,
       },
     });
   };
@@ -307,6 +486,11 @@ export function createMemoryStore(input: {
               tags: Object.freeze([...row.value.tags]),
               version: row.value.version,
               tombstoned: row.value.tombstoned,
+              // 第 1 版的行没有结构化信息和时间戳：按空值补，不编造一个写入时间。
+              meta: Object.freeze({ ...(row.value.meta ?? {}) }),
+              ...(row.value.paused === undefined ? {} : { paused: row.value.paused }),
+              createdAtMs: row.value.createdAtMs ?? 0,
+              updatedAtMs: row.value.updatedAtMs ?? 0,
             },
           });
         }
@@ -324,6 +508,8 @@ export function createMemoryStore(input: {
           "A memory entry needs an origin; recalled text must be able to say where it came from.",
         );
       }
+      if (request.meta !== undefined) assertMemoryMeta(request.meta);
+      const at = await clock();
       const entry: MemoryEntry = {
         ref: mintRef("memory", input.newId()),
         scope: request.scope,
@@ -333,6 +519,9 @@ export function createMemoryStore(input: {
         tags: [...(request.tags ?? [])],
         version: 1,
         tombstoned: false,
+        meta: Object.freeze({ ...(request.meta ?? {}) }),
+        createdAtMs: at,
+        updatedAtMs: at,
       };
       // **先落盘，再进表。** 反过来一次写不下去会留下「内存里有、盘上没有」。
       await save(entry);
@@ -361,7 +550,7 @@ export function createMemoryStore(input: {
       if (found === undefined || found.entry.tombstoned) {
         throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
       }
-      const next = { ...found.entry, text, version: found.entry.version + 1 };
+      const next = { ...found.entry, text, version: found.entry.version + 1, updatedAtMs: await clock() };
       await save(next);
       found.entry = next;
       // **改了就失效。** 缓存继续返回旧正文是合同失败。
@@ -369,6 +558,46 @@ export function createMemoryStore(input: {
       return found.entry;
     },
 
+    async setMeta(ref, meta): Promise<MemoryEntry> {
+      const found = held.get(ref.id);
+      if (found === undefined || found.entry.tombstoned) {
+        throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
+      }
+      assertMemoryMeta(meta);
+      const next = { ...found.entry, meta: Object.freeze({ ...meta }), updatedAtMs: await clock() };
+      await save(next);
+      found.entry = next;
+      // 类别、到期变了，召回结果跟着变：缓存里的那条作废。
+      invalidate(ref);
+      return found.entry;
+    },
+
+    async pause(ref, reason): Promise<MemoryEntry> {
+      const found = held.get(ref.id);
+      if (found === undefined || found.entry.tombstoned) {
+        throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
+      }
+      const at = await clock();
+      const next = { ...found.entry, paused: { reason: reason.trim().slice(0, 200) || "paused", atMs: at }, updatedAtMs: at };
+      await save(next);
+      found.entry = next;
+      // **暂停就不召回**：缓存里那条若还能命中，就等于没暂停。
+      invalidate(ref);
+      return found.entry;
+    },
+
+    async resume(ref): Promise<MemoryEntry> {
+      const found = held.get(ref.id);
+      if (found === undefined || found.entry.tombstoned) {
+        throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
+      }
+      const { paused: _paused, ...rest } = found.entry;
+      const next: MemoryEntry = { ...rest, updatedAtMs: await clock() };
+      await save(next);
+      found.entry = next;
+      invalidate(ref);
+      return found.entry;
+    },
     async remove(ref): Promise<MemoryEntry> {
       const found = held.get(ref.id);
       if (found === undefined) {
@@ -445,15 +674,23 @@ export function createMemoryStore(input: {
     },
 
     recall(query): RecallResult {
-      const entries = entriesFor(query.scope, query.owner);
+      const now = query.atMs ?? lastSeenMs;
+      // 暂停的、到期的、不是要的类别的：一律不召回。
+      const entries = entriesFor(query.scope, query.owner).filter((entry) =>
+        entry.paused === undefined
+        && (entry.meta.expiresAtMs === undefined || entry.meta.expiresAtMs > now)
+        && (query.kinds === undefined || (entry.meta.kind !== undefined && query.kinds.includes(entry.meta.kind))));
+      // 给了一段话、没给关键词：这一册来切（中文按两字），回执写明切法。
+      const segmented = query.keywords === undefined && query.text !== undefined;
+      const effective: RecallQuery = segmented ? { ...query, keywords: memoryKeywords(query.text!) } : query;
       // 有向量后端就用，没有就退关键词——**而且回执如实说是哪一种**。
-      const hits = input.vector !== undefined ? input.vector(query, entries) : keywordRecall(query, entries);
+      const hits = input.vector !== undefined ? input.vector(effective, entries) : keywordRecall(effective, entries);
       const limited = hits.slice(0, query.limit ?? 10);
       for (const hit of limited) {
         // 刚用过的进工作集。
         cache.set(hit.entry.ref.id, hit);
       }
-      return { hits: limited, vectorised: input.vector !== undefined };
+      return { hits: limited, vectorised: input.vector !== undefined, segmentation: segmented ? "cjk-bigram" : "given" };
     },
 
     toContextItems(result, budgetChars): readonly { text: string; origin: string }[] {

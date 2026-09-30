@@ -762,12 +762,18 @@ export type {
   CharacterState,
   FrozenCharacter,
 } from "./character/api/index.js";
-export { createExtractionInbox, createMemoryStore } from "./memory/api/index.js";
+export { assertMemoryMeta, createCandidateBox, createExtractionInbox, createMemoryStore, MEMORY_META_LIMITS, memoryKeywords } from "./memory/api/index.js";
 export type {
+  CandidateBox,
+  CandidateRowStore,
   ExtractionInbox,
+  MemoryApproval,
   MemoryCandidate,
   MemoryEntry,
   MemoryInput,
+  MemoryMeta,
+  ScopedCandidate,
+  StoredCandidate,
   MemoryScope,
   MemoryStore,
   RecallHit,
