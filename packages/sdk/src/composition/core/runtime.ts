@@ -59,6 +59,7 @@ import {
   type StoredCandidate,
   type StoredMemory,
   type VectorBackend,
+  type MemoryPromotionLatch,
 } from "../../memory/core/index.js";
 import {
   createGoalRegistry,
@@ -1387,6 +1388,11 @@ export interface CreateRuntimeInput {
   readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
   /** 可选的向量召回后端。**不装就退关键词，而且回执如实说没向量化。** */
   readonly vectorRecall?: VectorBackend;
+  /**
+   * 自动晋升的门闩。**不给就是关**：候选等人。给了，提炼每提一条就问一次；
+   * 晋升仍走同一个写入口，入库那条记的是策略批准。模型没有工具能接受候选。
+   */
+  readonly memoryPromotion?: MemoryPromotionLatch;
   /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。
@@ -5667,13 +5673,43 @@ export async function createRuntime(
             ...(memoryInbox.enabled
               ? {
                   extractMemory: ({ text }: { readonly text: string }) => {
-                    memoryInbox.propose({
+                    const candidate = memoryInbox.propose({
                       text,
                       // 出处说得出「这句话从哪来」——注入的东西必须能溯源。
                       origin: `run ${frozen.idempotencyKey}`,
                       // 建议范围只是建议：接受那一刻由人决定归到谁名下。
                       suggestedScope: "session",
                     });
+                    /*
+                     * 门闩：App 给了才问。**模型不在这条路上**——它没有工具
+                     * 能接受候选，这里跑的是 App 的代码。炸了不影响这一跑。
+                     */
+                    const latch = input.memoryPromotion;
+                    if (candidate === undefined || latch === undefined) return;
+                    void (async () => {
+                      try {
+                        const verdict = await latch.decide(candidate);
+                        if (verdict === "discard") {
+                          memoryInbox.discard(candidate.ref);
+                          return;
+                        }
+                        if (verdict !== "promote") return;
+                        // 同一个写入口；归属：会话范围归这条会话，其余归这个 App。
+                        const owner = candidate.suggestedScope === "session" ? session.ref.id : input.app.appId;
+                        const entry = await memoryInbox.accept(candidate.ref, owner);
+                        await memory.setMeta(entry.ref, {
+                          ...entry.meta,
+                          approvedBy: { by: "policy", policy: latch.policy, version: latch.version },
+                        });
+                      } catch (error) {
+                        ledgerFailures.push({
+                          seq: ledgerFailures.length + 1,
+                          kind: "memory-promotion-failed",
+                          detail: `candidate ${candidate.ref.id}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+                          ...(isPrologueError(error) ? { code: error.code } : {}),
+                        });
+                      }
+                    })();
                   },
                 }
               : {}),

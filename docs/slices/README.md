@@ -33,6 +33,7 @@
 - [`agent-sleep.md`](./agent-sleep.md)：done（2026-09-30，对照别家 harness 第 11 项：Run 内自节奏休眠）。
 - [`context-micro-compaction.md`](./context-micro-compaction.md)：done（2026-09-30，对照别家 harness 第 12 项：旧工具观察微压缩）。
 - [`evidence-turn-changes.md`](./evidence-turn-changes.md)：done（2026-09-30，对照别家 harness 第 13 项：Turn 级变更摘要）。
-- 当前无 active 切片。下一项是对照清单的第 14 项：自动记忆提炼。
+- [`memory-auto-promotion.md`](./memory-auto-promotion.md)：done（2026-09-30，对照别家 harness 第 14 项：自动记忆提炼与伪标记中和）。
+- 当前无 active 切片。下一项是对照清单的第 15 项：隔离副本。
 
 **下一项做什么看 [`requirement-order.md`](./requirement-order.md)**：从上往下第一个不是 `[x]` 的项。产品最终结果和验证里程碑见根目录 [`GOAL.md`](../../GOAL.md)。

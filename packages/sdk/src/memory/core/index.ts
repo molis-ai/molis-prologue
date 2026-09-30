@@ -1,5 +1,6 @@
 export {
   createExtractionInbox,
+  type MemoryPromotionLatch,
   createMemoryStore,
   assertMemoryMeta,
   memoryKeywords,

@@ -778,6 +778,7 @@ export type {
   CandidateBox,
   CandidateRowStore,
   ExtractionInbox,
+  MemoryPromotionLatch,
   MemoryApproval,
   MemoryCandidate,
   MemoryEntry,
@@ -887,6 +888,7 @@ export {
 export {
   isContextOverflow,
   shouldCompact,
+  neutralizeFakeMarkers,
   microCompactObservations,
   DEFAULT_MICRO_COMPACTION,
   type MicroCompactionLimits,

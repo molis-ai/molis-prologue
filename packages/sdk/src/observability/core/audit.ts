@@ -46,6 +46,8 @@ export type AuditKind =
    * 只是父亲的下一轮里没有它。吞了就是父亲静静地少了一份结果。
    */
   | "subagent-writeback-failed"
+  /** 自动晋升的门闩炸了或入库失败。候选还在等人，这一跑不受影响。 */
+  | "memory-promotion-failed"
   | "unknown";
 
 export interface AuditEntry {

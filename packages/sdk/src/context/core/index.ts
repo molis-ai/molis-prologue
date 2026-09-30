@@ -6,6 +6,7 @@ export {
 export {
   contextItem,
   contextItemMessageText,
+  neutralizeFakeMarkers,
   trustFor,
   MAX_UNTRUSTED_CHARS,
   type ContextItem,

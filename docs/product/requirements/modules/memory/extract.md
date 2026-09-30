@@ -56,5 +56,4 @@
 按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。**只要这里有一条 `必须`，本册就不算可用**——队列项已退回 `[~]`。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
 当前没有未补的 `必须`。
 
-以下是 `应有`，**不属于完成门**：
-- **自动提炼管道**（`应有`，本册已有第 4 条）：批量或硬门闩自动晋升，默认仍关，**打开后仍不得 self-accept**。
+**自动提炼管道**（2026-09-30 落地）：`createRuntime({ memoryPromotion: { policy, version, decide } })` 是硬门闩——不给就是关（零调用）；给了，提炼每提一条候选就问一次，`promote` 走**同一个写入口**入库且入库那条 `meta.approvedBy` 记 `{ by: "policy", policy, version }`，`hold` 留给人，`discard` 丢掉。**仍不得 self-accept**：模型没有任何工具能接受候选，门闩是 App 的代码；门闩炸了不影响这一跑（审计 `memory-promotion-failed`）。批量由 App 在门闩里攒。证据 `memory-auto-promotion.test.ts` / `.live.test.ts`。

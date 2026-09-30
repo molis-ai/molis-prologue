@@ -12,6 +12,7 @@ export {
   type ScopedCandidate,
   type StoredCandidate,
   type ExtractionInbox,
+  type MemoryPromotionLatch,
   type MemoryCandidate,
   type MemoryEntry,
   type MemoryInput,

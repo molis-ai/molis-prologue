@@ -725,6 +725,20 @@ export interface MemoryCandidate {
   readonly accepted: boolean;
 }
 
+/**
+ * 自动晋升的**门闩**。App 装配时给，不给就是关（零调用）。
+ *
+ * 提炼每提出一条候选就问它一次：`promote` 走同一个写入口入库，入库那条记
+ * `approvedBy: { by: "policy", policy, version }`——账上分得清是人点的还是策略
+ * 放的；`hold` 留给人；`discard` 丢掉。**模型没有任何工具能接受候选**，门闩
+ * 是 App 的代码，不是模型的话。
+ */
+export interface MemoryPromotionLatch {
+  readonly policy: string;
+  readonly version: number;
+  decide(candidate: MemoryCandidate): "promote" | "hold" | "discard" | Promise<"promote" | "hold" | "discard">;
+}
+
 export interface ExtractionInbox {
   /** 提炼是否打开。**默认关，此时本块调用次数为零。** */
   readonly enabled: boolean;
