@@ -222,6 +222,9 @@ const ALWAYS_DENIED: readonly RuleMatcher[] = Object.freeze([
   { what: "other", labelPrefix: DESTRUCTIVE_DATA_SOURCE_LABEL },
 ]);
 
+/** 还没打开任何网站的浏览器页面报的 scope。 */
+export const BLANK_BROWSER_SCOPE = "about:blank";
+
 /** scope 最多这么长。进回执和规则的东西不该是一整页。 */
 const MAX_SCOPE_CHARS = 200;
 
@@ -245,6 +248,13 @@ export function assertScope(kind: SurfaceKind, raw: string): string {
     );
   }
   if (kind === "browser") {
+    /*
+     * 空白页没有 origin（`new URL("about:blank").origin` 是 `"null"`），
+     * 可浏览器刚开出来就是它。给它一个固定的 scope，才看得了这一页、
+     * 再从这里打开网址；没有哪条按网站写的规则会匹配它，所以从空白页
+     * 出发的每一步照常要问。
+     */
+    if (raw === BLANK_BROWSER_SCOPE) return raw;
     /*
      * **必须正好等于自己的 origin。**
      *

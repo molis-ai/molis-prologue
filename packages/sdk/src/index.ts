@@ -107,6 +107,7 @@ export {
 export {
   createRuntime,
   APP_MODE_SYSTEM_TOOLS,
+  APP_MODE_SURFACE_TOOLS,
   type AgentContextOptions,
   type CreateRuntimeInput,
   type Runtime,

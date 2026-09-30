@@ -114,6 +114,11 @@ export interface Effect {
  * 「一次动作一笔」）。经手的中间层——Tool 那道经纪人就是——不另起一笔，
  * 只把这几件**只有它知道**的事递下来。
  */
+/** Key order does not make two matchers different. */
+function canonicalMatcher(match: RuleMatcher): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(match as Record<string, unknown>).filter(([, value]) => value !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+}
+
 export interface EffectGate {
   /**
    * 外层那套规则想把这一笔收到多紧。**只能加严**，和钩子同一条规矩。
@@ -180,6 +185,13 @@ export interface EffectChain {
   reconcile(ref: ExactRef<"effect">, proof: DispatchProof): Promise<Effect>;
   remember(rule: PolicyRule): void;
   remembered(): readonly PolicyRule[];
+  /**
+   * 收回记住的批准：匹配条件**完全相同**的那几条从此不再算数。回来的是收回了几条。
+   *
+   * 只碰人记住的那一档——App 装配时给的规则、组织和项目的地板都不在这里；人「以后别再问我」
+   * 说过的，人也得说得回来，而不是只能重启。
+   */
+  forget(match: RuleMatcher): number;
   /** 可选取消信号结束原未派出提案；持久成功后才唤醒等待。 */
   whenSettled(ref: ExactRef<"effect">, now: ClockReading, signal?: AbortSignal): Promise<Effect>;
   /**
@@ -1315,6 +1327,19 @@ export function createEffectChain(input: {
 
     remembered(): readonly PolicyRule[] {
       return Object.freeze([...learned]);
+    },
+
+    forget(match: RuleMatcher): number {
+      const wanted = JSON.stringify(canonicalMatcher(match));
+      let removed = 0;
+      for (let index = learned.length - 1; index >= 0; index -= 1) {
+        const held = learned[index]!.match;
+        if (held !== undefined && JSON.stringify(canonicalMatcher(held)) === wanted) {
+          learned.splice(index, 1);
+          removed += 1;
+        }
+      }
+      return removed;
     },
 
     cancel(ref: ExactRef<"effect">): Promise<Effect> {
