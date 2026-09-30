@@ -24,6 +24,8 @@ export const SLOT_NAMES = [
   "hook-transport",
   /** 文档解析器。**没装就明确不可用**，解析次数为零。 */
   "document-parser",
+  /** 审计投影往外送。不装就是 `unavailable`，调用次数为零。 */
+  "exporter",
 ] as const;
 
 export type SlotName = (typeof SLOT_NAMES)[number];

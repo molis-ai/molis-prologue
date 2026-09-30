@@ -176,6 +176,7 @@ Adapter 只实现某个已有 Port，不在适配器里长出第二套领域规�
 | `context-compaction` | ✅ 收一份 `ContextCompactor`，已接到循环和分支摘要（两件事共用一个摘要器）。**SDK 不内置摘要器**——写摘要要调模型，选哪个、收成什么样是产品判断；所以没挂就报 `unavailable`，那时超预算是一次明确失败，不是悄悄丢掉一半历史 |
 | `collaboration` | ✅ 收一份 `SessionControlSurface`。窄口是把 `startAgentRun` 里那三个回调（编排面 / 派子任务 / 调技能）抽出来才有的。**关掉不回落**：干脆不给执行器，那七个 `session-*` 于是报 `TOOL_UNAVAILABLE`——工具仍在闭集里，只是「这台 Runtime 没接」 |
 | `document-parser` | ✅ 收一串 `DocumentParser`。**SDK 不带解析库**；没挂就报 `unavailable`，解析次数为零 |
+| `exporter` | ✅ 收一份 `AuditExporter`。审计投影往外送：每一跑的脱敏时间线和 Runtime 自身的失败记录成批交给它；**送出前再脱敏一遍**（无密钥无裸路径），炸了只记 `exporter-failed`、不改业务结果、不递归。**SDK 不带后端**（内置 `createLineExporter` 只做 JSONL 序列化，I/O 由 App 的 `emit` 出）；没挂就报 `unavailable`，调用次数为零 |
 
 **槽名决定 `impl` 的类型**（`SlotImplementations`），传错槽在编译期就红。
 

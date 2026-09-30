@@ -210,7 +210,9 @@ export {
 export {
   createAuditProjection,
   createEvidenceLedger,
+  createLineExporter,
   isPublicErrorClean,
+  redactAuditEntry,
 } from "./observability/api/index.js";
 export type {
   ChangeEvidence,
@@ -220,7 +222,7 @@ export type {
   EvidenceGap,
   EvidenceLedger,
 } from "./observability/api/index.js";
-export type { AuditEntry, AuditKind, AuditSink } from "./observability/api/index.js";
+export type { AuditEntry, AuditExporter, AuditKind, AuditSink, LineExporterInput } from "./observability/api/index.js";
 export type {
   AppIdentity,
   ClockReading,

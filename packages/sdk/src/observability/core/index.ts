@@ -1,7 +1,9 @@
 export {
   createAuditProjection,
   isPublicErrorClean,
+  redactAuditEntry,
   type AuditEntry,
+  type AuditExporter,
   type AuditKind,
   type AuditSink,
 } from "./audit.js";

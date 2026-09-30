@@ -1,10 +1,13 @@
 export {
   createAuditProjection,
   isPublicErrorClean,
+  redactAuditEntry,
   type AuditEntry,
+  type AuditExporter,
   type AuditKind,
   type AuditSink,
 } from "../core/index.js";
+export { createLineExporter, type LineExporterInput } from "../plugin/line-exporter.js";
 export {
   createEvidenceLedger,
   type CheckEvidence,

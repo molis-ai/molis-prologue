@@ -14,7 +14,8 @@
 
 ## 可配与可换
 
-- **槽（可换执行逻辑）：** 无。`audit` sink 是一个**注入口**，不是 `SLOT_NAMES` 里的槽——别把两者混成一栏。
+- **槽（可换执行逻辑）：** `exporter`——审计投影往外送（每跑的脱敏时间线 + Runtime 自身失败记录，成批、送前再脱敏、炸了只记 `exporter-failed`）。内置 `plugin/line-exporter.ts` 只做 JSONL 序列化，I/O 由 App 的 `emit` 出。`audit` sink 仍是一个**注入口**，不是槽——两者并存。
+  - **可用性：** `exporter` ✅ 已建（`slots.exporter.impl` 收一份 `AuditExporter`）；没挂就报 `unavailable`，调用次数为零。
 - **可配（`config.<模块>`）：** 隐私开关、指标分轨。
 - **不可配（硬边界）：** 出门前脱敏。
 

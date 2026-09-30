@@ -179,7 +179,7 @@ import {
   type UsageEntry,
   type UsageBudget,
 } from "../../model/core/index.js";
-import type { AuditEntry, AuditSink } from "../../observability/core/index.js";
+import { createAuditProjection, redactAuditEntry, type AuditEntry, type AuditExporter, type AuditSink } from "../../observability/core/index.js";
 import {
   createEvidenceLedger,
   listOpenWork,
@@ -1243,6 +1243,12 @@ export interface SlotImplementations {
    * 判断），要么按规则截（那样的「摘要」不如不压）。没装就是压不了。
    */
   readonly "context-compaction": ContextCompactor;
+  /**
+   * 审计投影往外送。**SDK 不带任何后端**（内置 `createLineExporter` 只做
+   * 序列化）；不装就是 `unavailable`，调用次数为零。收到的是脱敏后的
+   * `AuditEntry` 批；炸了只记一条 `exporter-failed`，业务结果不变。
+   */
+  readonly exporter: AuditExporter;
 }
 
 /**
@@ -2195,6 +2201,55 @@ export async function createRuntime(
 
   // 没人接的事件账失败。**至少留在这里问得出来**，不彻底消失。
   const ledgerFailures: AuditEntry[] = [];
+  /*
+   * `exporter` 槽：审计投影往外送。**成批、异步、失败隔离**——一批送不出去
+   * 记一条 `exporter-failed`（这一条自己不再导出，不然坏出口会无限送自己的
+   * 失败）。不装就是 `undefined`，下面每一处都是零调用。
+   */
+  const exporter = slotImpl<AuditExporter>(assembly, input.slots, "exporter");
+  let exportQueue: AuditEntry[] = [];
+  let exportScheduled = false;
+  /** 批与批串行：上一批没送完不送下一批，出口那头看到的顺序才是 seq 的顺序。 */
+  let exportTail: Promise<void> = Promise.resolve();
+  const flushExports = async (): Promise<void> => {
+    exportScheduled = false;
+    if (exporter === undefined || exportQueue.length === 0) return;
+    const batch = exportQueue;
+    exportQueue = [];
+    try {
+      await (exportTail = exportTail.then(() => exporter.export(batch), () => exporter.export(batch)));
+    } catch (error) {
+      const entry: AuditEntry = {
+        seq: ledgerFailures.length + 1,
+        kind: "exporter-failed",
+        detail: `${batch.length} entries were not exported: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+        ...(isPrologueError(error) ? { code: error.code } : {}),
+      };
+      ledgerFailures.push(entry);
+      // App 的 audit sink 该知道出口坏了；exporter 自己按 `exportAudit` 的守卫跳过这一条，不递归。
+      recordAudit(entry);
+    }
+  };
+  const exportAudit = (entry: AuditEntry): void => {
+    if (exporter === undefined || entry.kind === "exporter-failed") return;
+    // 送出前再脱敏一遍：无密钥无裸路径是硬边界，不靠上游每一处都记得。
+    exportQueue.push(redactAuditEntry(entry));
+    if (!exportScheduled) {
+      exportScheduled = true;
+      queueMicrotask(() => {
+        void flushExports();
+      });
+    }
+  };
+  /** Runtime 自身的审计记录：App 的 sink 和 exporter 同一条出口。**自己不抛。** */
+  const recordAudit = (entry: AuditEntry): void => {
+    try {
+      input.audit?.record(entry);
+    } catch {
+      // 落点坏了不是业务失败。
+    }
+    exportAudit(entry);
+  };
   // 跨次预算。**一个 Runtime 一本账**——每条 Session 一本就不叫「跨次」了。
   const usage = createUsageLedger(runtimeConfig.model.tokenBudget);
   /**
@@ -2362,7 +2417,7 @@ export async function createRuntime(
       };
       ledgerFailures.push(entry);
       try {
-        input.audit?.record(entry);
+        recordAudit(entry);
       } catch {
         // 落点坏了不是业务失败。
       }
@@ -2547,7 +2602,7 @@ export async function createRuntime(
        * 而不是「这一跑没做成」。
        */
       try {
-        input.audit?.record({
+        recordAudit({
           kind: "notify-failed",
           seq: 0,
           detail: (error as { message?: string } | undefined)?.message ?? "notify failed",
@@ -2810,7 +2865,7 @@ export async function createRuntime(
       ledgerFailures.push(entry);
       // 审计挂了不改变业务结果，所以它自己抛也不能往上传。
       try {
-        input.audit?.record(entry);
+        recordAudit(entry);
       } catch {
         // 落点坏了不是业务失败。上面那份账仍然记住了这件事。
       }
@@ -5900,6 +5955,16 @@ export async function createRuntime(
        * Run 到终点，清单跟着结束。**未完成的不改写成完成**——
        * 一次被取消的跑，清单上那两条没做的就是没做。
        */
+      /*
+       * 这一跑的脱敏时间线投影往 exporter 送。**只在装了 exporter 时订**：
+       * 没装就是零调用；投影自己失败也不影响这一跑（`createAuditProjection`
+       * 已经兜住 sink 抛错）。
+       */
+      if (exporter !== undefined) {
+        const projection = createAuditProjection({ record: exportAudit });
+        projection.start();
+        run.subscribe((event) => projection.observe(event));
+      }
       run.subscribe((event) => {
         if (isTerminalEventType(event.type)) {
           scoped?.revoke();

@@ -48,6 +48,8 @@ export type AuditKind =
   | "subagent-writeback-failed"
   /** 自动晋升的门闩炸了或入库失败。候选还在等人，这一跑不受影响。 */
   | "memory-promotion-failed"
+  /** exporter 自己炸了。只记，不再导出这一条——不然一条坏出口会把自己的失败无限送出去。 */
+  | "exporter-failed"
   | "unknown";
 
 export interface AuditEntry {
@@ -66,6 +68,31 @@ export interface AuditEntry {
  */
 export interface AuditSink {
   record(entry: AuditEntry): void;
+}
+
+/**
+ * 审计投影往外送的那一段（`exporter` 槽）。
+ *
+ * 收到的是**脱敏后的** `AuditEntry` 批，不是事件账；一批送不出去只记
+ * 一条 `exporter-failed`，业务结果不变。**SDK 不带任何后端**——OTLP、
+ * 日志系统、文件都由实现出；内置的 `createLineExporter` 只做序列化。
+ */
+export interface AuditExporter {
+  export(entries: readonly AuditEntry[]): void | Promise<void>;
+}
+
+/** 绝对路径与密钥样式。审计里本不该有，送出去之前再挡一道。 */
+const RAW_PATH = /(?:[A-Za-z]:\\|\/(?:Users|home|var|etc|private|tmp|opt|root)\/)[^\s"'`)\]]*/g;
+const SECRET_LIKE = /\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{8,}\b|\bBearer\s+[A-Za-z0-9._-]{8,}/gi;
+
+/**
+ * 送出前再脱敏一遍：**无密钥无裸路径**是这一册的硬边界，不靠上游每一处
+ * 都记得。原条目不改，回的是新的一份。
+ */
+export function redactAuditEntry(entry: AuditEntry): AuditEntry {
+  if (entry.detail === undefined) return entry;
+  const detail = entry.detail.replace(RAW_PATH, "[redacted-path]").replace(SECRET_LIKE, "[redacted-secret]");
+  return detail === entry.detail ? entry : { ...entry, detail };
 }
 
 /** 有界文本：截断而不是塞爆，且标明截断过。 */
