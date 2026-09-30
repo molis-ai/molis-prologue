@@ -412,6 +412,12 @@ import {
  * Asking the person, the run's todo list, looking up deferred tool schemas and the context room left.
  */
 export const APP_MODE_SYSTEM_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining"] as const;
+/**
+ * Interface control in an App-tools run: only while an interface is attached that this Session may use (its own, or
+ * one attached for everyone). Looking and acting still go through the same rules, approvals and receipts; a run with
+ * nothing attached is refused these names at start, like any other tool it cannot use.
+ */
+export const APP_MODE_SURFACE_TOOLS = ["surface-list", "surface-observe", "surface-act"] as const;
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 
@@ -1992,6 +1998,29 @@ export async function createRuntime(
         });
         staged.write(bytes);
         return staged.publish().ref;
+      },
+      readText: async (ref: ExactRef<"resource">, maxChars: number) => {
+        const handle = resources.inspect(ref);
+        if (handle === undefined) {
+          throw createPrologueError("UI_TARGET_UNAVAILABLE", "That observation's body is no longer readable.");
+        }
+        // Enough bytes for maxChars of UTF-8, never the whole of an oversized body.
+        const want = Math.min(handle.byteLength, maxChars * 4);
+        const parts: Uint8Array[] = [];
+        let offset = 0;
+        while (offset < want) {
+          const chunk = await resources.readChunk(ref, offset, Math.min(64 * 1024, want - offset));
+          if (chunk.bytes.byteLength === 0) break;
+          parts.push(chunk.bytes);
+          offset += chunk.bytes.byteLength;
+          if (chunk.done) break;
+        }
+        const joined = new Uint8Array(offset);
+        let at = 0;
+        for (const part of parts) { joined.set(part, at); at += part.byteLength; }
+        const decoded = new TextDecoder("utf-8", { fatal: false }).decode(joined);
+        const text = decoded.length > maxChars ? decoded.slice(0, maxChars) : decoded;
+        return { text, truncated: decoded.length > maxChars || handle.byteLength > want };
       },
     },
     ignore: at.ignore,
@@ -4212,13 +4241,18 @@ export async function createRuntime(
       if (noWorkspace && (installed?.pack.tools.length ?? 0) > 0) {
         throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent cannot use a Session pack that contributes tools.");
       }
+      // The root-free tools an App-tools Run may name: the system ones, plus the interface tools while a surface this
+      // Session may drive is attached. The same list bounds the Run's own tool names and its Character's.
+      const appModeAllowed: readonly string[] = surfaces.list().some((one) => one.open && (one.owner === undefined || one.owner.id === session.ref.id))
+        ? [...APP_MODE_SYSTEM_TOOLS, ...APP_MODE_SURFACE_TOOLS] : APP_MODE_SYSTEM_TOOLS;
       if (appMode) {
         // Only this Session's own pack tools and the root-free system tools. A name outside both is refused here,
         // before anything is frozen, rather than surfacing later as a tool that cannot run.
         const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
-        const outside = (agent.toolNames ?? []).filter((name) => !own.has(name) && !(APP_MODE_SYSTEM_TOOLS as readonly string[]).includes(name));
+        const allowed = appModeAllowed;
+        const outside = (agent.toolNames ?? []).filter((name) => !own.has(name) && !allowed.includes(name));
         if (outside.length > 0) {
-          throw createPrologueError("AGENT_START_INVALID", `An App-tools Agent cannot use ${outside.sort().join(", ")}: only this Session's pack tools and ${APP_MODE_SYSTEM_TOOLS.join(", ")}.`);
+          throw createPrologueError("AGENT_START_INVALID", `An App-tools Agent cannot use ${outside.sort().join(", ")}: only this Session's pack tools and ${allowed.join(", ")}.`);
         }
       }
       /*
@@ -4305,7 +4339,7 @@ export async function createRuntime(
       if (appMode) {
         const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
         if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||
-            (profile?.input.tools ?? []).some((name) => !own.has(name) && !(APP_MODE_SYSTEM_TOOLS as readonly string[]).includes(name))) {
+            (profile?.input.tools ?? []).some((name) => !own.has(name) && !appModeAllowed.includes(name))) {
           throw createPrologueError("AGENT_START_INVALID", "An App-tools Character may bind only this Session's pack tools and the root-free system tools, and no skills or MCP.");
         }
       }

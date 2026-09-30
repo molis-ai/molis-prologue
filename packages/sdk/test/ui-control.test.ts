@@ -943,6 +943,12 @@ describe("驱动报的 scope 得是粗粒度的那一个", () => {
     expect(assertScope("browser", "https://example.com:8443")).toBe("https://example.com:8443");
   });
 
+  it("**浏览器：还没打开网站的空白页报 `about:blank`**，别的 about: 页不收", () => {
+    expect(assertScope("browser", "about:blank")).toBe("about:blank");
+    expect(fail(() => assertScope("browser", "about:blank#x")).code).toBe("UI_SCOPE_INVALID");
+    expect(fail(() => assertScope("browser", "null")).code).toBe("UI_SCOPE_INVALID");
+  });
+
   it.each([
     ["/Applications/Notes.app", "绝对路径"],
     ["~/Downloads/Thing.app", "家目录"],

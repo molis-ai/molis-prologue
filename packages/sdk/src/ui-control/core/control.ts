@@ -3,6 +3,7 @@ import {
   assertScope,
   type Effect,
   type EffectChain,
+  type EffectGate,
   type EffectKind,
   type EffectState,
   type PolicyDecision,
@@ -132,6 +133,14 @@ export interface UiTarget {
   readonly ref: ExactRef<"ui-target">;
   readonly kind: SurfaceKind;
   readonly open: boolean;
+  /**
+   * 只给这一条会话用的界面。**不给就是这台 Runtime 上谁都看得见。**
+   *
+   * 一个 App 常同时开着几件事：给甲项目开的那一页，乙项目那条会话既不该在
+   * `surface-list` 里看见，也不该拿得到它的观察去点。归属在挂上的那一刻定，
+   * 之后不改。
+   */
+  readonly owner?: ExactRef<"session">;
 }
 
 export interface UiLimits {
@@ -185,8 +194,10 @@ export interface UiReceipt {
 }
 
 export interface UiControl {
-  /** 挂上一台。 */
-  attach(surface: UiSurface): UiTarget;
+  /** 挂上一台。给了 `owner` 就只归那一条会话。 */
+  attach(surface: UiSurface, options?: { readonly owner?: ExactRef<"session"> }): UiTarget;
+  /** 一次观察看的是哪一台。认不出就是没有。 */
+  targetOfObservation(ref: ExactRef<"observation">): UiTarget | undefined;
   get(ref: ExactRef<"ui-target">): UiTarget | undefined;
   list(): readonly UiTarget[];
   /** 看一眼。**正文落进资源库，这里只回引用和时效。** */
@@ -206,6 +217,15 @@ export interface UiControl {
     readonly action: UiAction;
     readonly now: ClockReading;
     readonly nowMs: number;
+    /**
+     * 模型那条路上的门：谁在要、能等多久、外层想收多紧，以及**落到等人上时停下来等**。
+     *
+     * 不给就和原来一样——一笔要问的动作准备好就回来，由 App 自己去问、去批、再 perform。
+     * 给了就在这里等到人答复：回来的 `effect` 是答复之后的状态。
+     */
+    readonly gate?: EffectGate;
+    /** 等完之后此刻的墙钟——「观察还新鲜吗」要把等人的这段扣掉。不给就不顺延。 */
+    readonly clockMs?: () => Promise<number>;
   }): Promise<UiProposal>;
   /**
    * 执行。**最多一次**，栅栏在链上。
@@ -314,6 +334,7 @@ export function createUiControl(deps: UiControlDeps): UiControl {
   interface Held {
     readonly ref: ExactRef<"ui-target">;
     readonly surface: UiSurface;
+    readonly owner: ExactRef<"session"> | undefined;
     open: boolean;
   }
   interface Seen {
@@ -341,6 +362,11 @@ export function createUiControl(deps: UiControlDeps): UiControl {
   interface Planned {
     readonly seen: Seen;
     readonly action: UiAction;
+    /**
+     * 等人批准花掉的时间。**那段时间人正看着那一页、批的是写明了的这一件事**，所以新鲜期顺延这么
+     * 久；那一页还是不是那一页、还属不属于那一家，执行前照样逐项核。
+     */
+    waitedMs: number;
   }
   const targets = new Map<string, Held>();
   const observations = new Map<string, Seen>();
@@ -356,13 +382,18 @@ export function createUiControl(deps: UiControlDeps): UiControl {
     return found;
   };
 
-  const view = (one: Held): UiTarget => ({ ref: one.ref, kind: one.surface.kind, open: one.open });
+  const view = (one: Held): UiTarget => ({ ref: one.ref, kind: one.surface.kind, open: one.open, ...(one.owner === undefined ? {} : { owner: one.owner }) });
 
   return {
-    attach(surface): UiTarget {
-      const entry: Held = { ref: mintRef("ui-target", deps.newId()), surface, open: true };
+    attach(surface, options): UiTarget {
+      const entry: Held = { ref: mintRef("ui-target", deps.newId()), surface, owner: options?.owner, open: true };
       targets.set(entry.ref.id, entry);
       return view(entry);
+    },
+
+    targetOfObservation(ref): UiTarget | undefined {
+      const seen = observations.get(ref.id);
+      return seen === undefined ? undefined : view(seen.target);
     },
 
     get(ref): UiTarget | undefined {
@@ -481,7 +512,7 @@ export function createUiControl(deps: UiControlDeps): UiControl {
       return observation;
     },
 
-    async prepare({ observationRef, action, now, nowMs }): Promise<UiProposal> {
+    async prepare({ observationRef, action, now, nowMs, gate, clockMs }): Promise<UiProposal> {
       const seen = observations.get(observationRef.id);
       if (seen === undefined) {
         throw createPrologueError("UI_OBSERVATION_STALE", "There is no such observation.");
@@ -530,7 +561,7 @@ export function createUiControl(deps: UiControlDeps): UiControl {
           );
         }
       }
-      const effect = await deps.chain.prepare(
+      const prepared = await deps.chain.prepare(
         {
           kind: kindOf(action),
           /*
@@ -555,11 +586,25 @@ export function createUiControl(deps: UiControlDeps): UiControl {
            * 不算的话，一份在旧画面上批过的点击会被当成同一笔——而那
            * 正是「观察旧了就不得再点」要挡的。
            */
-          inputFingerprint: `ui:${seen.observation.ref.id}:${labelOf(action)}`,
+          inputFingerprint: `ui:${seen.observation.ref.id}:${labelOf(action)}${action.what === "text" ? `:${action.body.id}` : ""}`,
+          /*
+           * **要打的字就是这一笔的审查正文。** 批准的人得看见准确要输入什么——摘要里故意不放正文
+           * （它会跟着回执和事件走），所以正文走审查引用，由 App 的审查界面按引用读出来给人看。
+           */
+          ...(action.what === "text" ? { reviewRef: action.body } : {}),
+          ...(gate?.origin === undefined ? {} : { origin: gate.origin }),
+          ...(gate?.approvalTtlMs === undefined ? {} : { approvalTtlMs: gate.approvalTtlMs }),
         },
         now,
+        gate?.restrict,
       );
-      planned.set(effect.ref.id, { seen, action });
+      const plan: Planned = { seen, action, waitedMs: 0 };
+      planned.set(prepared.ref.id, plan);
+      if (prepared.state !== "awaiting-approval" || gate?.awaitApproval === undefined) {
+        return { effect: prepared, decision: prepared.decision, observationRef: seen.observation.ref };
+      }
+      const effect = await gate.awaitApproval(prepared, now);
+      if (clockMs !== undefined) plan.waitedMs = Math.max(0, (await clockMs()) - nowMs);
       return { effect, decision: effect.decision, observationRef: seen.observation.ref };
     },
 
@@ -591,7 +636,7 @@ export function createUiControl(deps: UiControlDeps): UiControl {
             if (!held.seen.target.open) {
               return false;
             }
-            if (nowMs >= held.seen.observation.expiresAtMs) {
+            if (nowMs >= held.seen.observation.expiresAtMs + held.waitedMs) {
               return false;
             }
             try {
