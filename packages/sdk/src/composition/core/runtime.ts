@@ -5767,6 +5767,8 @@ export async function createRuntime(
                   ),
             guardrailOnError: config.agent.guardrailOnError,
             breakerLimits: config.agent.breaker,
+            // 每轮发出前的旧观察微压缩：阈值按这一跑的配置。
+            microCompaction: config.context.microCompaction,
             /*
              * 压缩摘要器由装配给（`context-compaction` 槽）。**没装就
              * 压不了**——那时超预算是一次明确的失败，不是悄悄丢掉

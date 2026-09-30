@@ -887,6 +887,9 @@ export {
 export {
   isContextOverflow,
   shouldCompact,
+  microCompactObservations,
+  DEFAULT_MICRO_COMPACTION,
+  type MicroCompactionLimits,
   asContextCompactionResult,
   isContextCompactionExcerptResult,
   renderContextCompactionResult,

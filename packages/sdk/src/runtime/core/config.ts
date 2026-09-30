@@ -4,7 +4,7 @@ import {
   DEFAULT_DIAGNOSTIC_COMMANDS,
   type BreakerLimits,
 } from "../../agent/core/index.js";
-import { MAX_INSTRUCTION_CHARS } from "../../context/core/index.js";
+import { DEFAULT_MICRO_COMPACTION, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
 import { DEFAULT_DELIVERY_LIMITS, type DeliveryLimits } from "../../delivery/core/index.js";
 import {
   DEFAULT_BACKGROUND_LIMITS,
@@ -69,6 +69,8 @@ export interface ModuleConfig {
     maxInstructionChars?: number;
     /** 估出来的对话 token 数过了这个就先压一次。 */
     compactAboveTokens?: number;
+    /** 每轮发出前把较旧的工具观察收成短标记：最近几轮全文、多小的不收。 */
+    microCompaction?: Partial<MicroCompactionLimits>;
   }>;
   readonly tool?: Readonly<{
     /** Trusted App ceiling for registered tool deadlines; does not change individual timeouts. */
@@ -177,6 +179,8 @@ export interface ResolvedConfig {
      * 之前做完。
      */
     compactAboveTokens: number;
+    /** 每轮发出前的旧观察微压缩。见 `context/core/compaction.ts`。 */
+    microCompaction: MicroCompactionLimits;
   }>;
   readonly tool: Readonly<{
     maxTimeoutMs: number;
@@ -263,6 +267,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     ]),
     maxInstructionChars: MAX_INSTRUCTION_CHARS,
     compactAboveTokens: 100_000,
+    microCompaction: DEFAULT_MICRO_COMPACTION,
   }),
   tool: Object.freeze({
     maxTimeoutMs: 60_000,
@@ -332,7 +337,11 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         breaker: Object.freeze({ ...resolved.agent.breaker, ...strip(layer.agent?.breaker) }),
         sleep: Object.freeze({ ...resolved.agent.sleep, ...strip(layer.agent?.sleep) }),
       }),
-      context: Object.freeze({ ...resolved.context, ...strip(layer.context) }),
+      context: Object.freeze({
+        ...resolved.context,
+        ...strip(layer.context),
+        microCompaction: Object.freeze({ ...resolved.context.microCompaction, ...strip(layer.context?.microCompaction) }),
+      }),
       tool: Object.freeze({
         ...resolved.tool,
         maxTimeoutMs: toolTimeout(layer.tool?.maxTimeoutMs) ?? resolved.tool.maxTimeoutMs,

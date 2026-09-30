@@ -426,3 +426,85 @@ export function isContextOverflow(error: { readonly code?: string; readonly mess
     said.includes("too many tokens")
   );
 }
+
+/**
+ * 微压缩旧工具观察：**每轮发出前**的一层投影。
+ *
+ * 最近 `keepRecentTurns` 轮的工具观察全文保留；更早的、超过 `minBytes` 的
+ * 收成一行短标记。**不调模型、不删事件账、不改循环里的历史**——它只改
+ * 这一次送上线的那一份。真正的摘要压缩照旧，两者叠加。
+ */
+export interface MicroCompactionLimits {
+  /** 最近几轮（按助手发出工具调用的批次数）保留全文。 */
+  readonly keepRecentTurns: number;
+  /** 小于这个字节数的观察不值得收——标记本身也占地方。 */
+  readonly minBytes: number;
+}
+
+export const DEFAULT_MICRO_COMPACTION: MicroCompactionLimits = Object.freeze({
+  keepRecentTurns: 4,
+  minBytes: 512,
+});
+
+/** 这一层只认得的几个字段。Agent 的历史记录满足它，别的模块的也可以。 */
+export interface MicroCompactible {
+  readonly kind: string;
+  readonly text?: string;
+  readonly name?: string;
+  readonly callId?: string;
+  /** 明说要留的（当前用户原话、纠正、保留摘录）**不碰**。 */
+  readonly preserve?: boolean;
+  readonly retained?: boolean;
+}
+
+function kilobytes(bytes: number): string {
+  return bytes < 1024 ? `${String(bytes)} B` : `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+}
+
+/**
+ * 把较旧的工具观察收成短标记。**纯函数**：回一份新数组，原记录一个字不改。
+ *
+ * 轮次从末尾往前数：每条 `assistant-tools` 记录开一轮，它后面的 `tool-result`
+ * 归这一轮。最后 `keepRecentTurns` 轮的观察原样；再往前的、正文超过
+ * `minBytes` 的换成标记——标记里只有工具名、调用 id 和原大小，**没有原文**。
+ */
+export function microCompactObservations<T extends MicroCompactible>(
+  records: readonly T[],
+  limits: MicroCompactionLimits = DEFAULT_MICRO_COMPACTION,
+): readonly T[] {
+  const keep = Math.max(0, Math.floor(limits.keepRecentTurns));
+  // 从末尾往前找第 keep 条 assistant-tools：它以及它之后的都保留全文。
+  let seen = 0;
+  let cutoff = records.length;
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    if (records[index]!.kind === "assistant-tools") {
+      seen += 1;
+      if (seen >= keep) {
+        cutoff = index;
+        break;
+      }
+    }
+  }
+  if (seen < keep) {
+    // 还没攒够那么多轮：全都算最近的。
+    return records;
+  }
+  let changed = false;
+  const out = records.map((record, index) => {
+    if (index >= cutoff || record.kind !== "tool-result" || record.preserve === true || record.retained === true) {
+      return record;
+    }
+    const text = record.text ?? "";
+    const bytes = utf8ByteLength(text);
+    if (bytes < limits.minBytes) {
+      return record;
+    }
+    changed = true;
+    const who = `${record.name ?? "tool"}${record.callId === undefined ? "" : ` (${record.callId})`}`;
+    return {
+      ...record,
+      text: `[observation compacted: ${who} — ${kilobytes(bytes)}; call it again if you need it]`,
+    } as T;
+  });
+  return changed ? out : records;
+}

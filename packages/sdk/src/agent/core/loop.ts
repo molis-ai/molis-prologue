@@ -44,7 +44,10 @@ import type {
   ToolSpec,
   WireMessage,
 } from "../../model/core/index.js";
-import { screenInbound, withReminders, type ReminderSources } from "../../context/core/index.js";
+import { screenInbound, withReminders, type ReminderSources,
+  microCompactObservations,
+  type MicroCompactionLimits,
+} from "../../context/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import type { ToolInvoker,
   ToolObservation, ToolRunner } from "../../tool/core/index.js";
@@ -217,6 +220,11 @@ export interface AgentLoopInput {
      * 传入已解析值；直接调用沿现役默认 120000。
      */
     readonly windowTokens?: number;
+    /**
+     * 每轮发出前把较旧的工具观察收成短标记（最近几轮全文）。**不调模型、
+     * 不删事件账、不改这里的历史**——只改送上线的那一份。不给就不收。
+     */
+    readonly microCompaction?: MicroCompactionLimits;
     /**
      * 压一次之前 / 之后各叫一声。
      *
@@ -712,7 +720,13 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
   /** 这一轮真正送上线的那一份：配方在前，发生过的事在后。元数据在这里剥掉。 */
   const wire = (target?: NativeContinuationTarget): readonly WireMessage[] => [
     ...prefix(),
-    ...historyToWire(history, target),
+    // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
+    ...historyToWire(
+      input.guards.microCompaction === undefined
+        ? history
+        : microCompactObservations(history, input.guards.microCompaction),
+      target,
+    ),
   ];
 
   /**
