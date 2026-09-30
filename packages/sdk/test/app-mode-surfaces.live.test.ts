@@ -77,6 +77,23 @@ it("workspace:app refuses the surface tools while nothing is attached for the Se
   } finally { await f.close(); }
 });
 
+it("a Character that binds the surface tools starts in workspace:app only while the Session has an interface attached", async () => {
+  const f = await fixture((_body, response) => say(response));
+  try {
+    const session = await f.runtime.sessions.create({ pack, executors: {} });
+    // What an App publishes for one round: its role, bound to the tools that round may use.
+    const character = f.runtime.characters.create({ id: "assistant-round", version: 1, name: "Assistant", role: "Assistant", tools: [...APP_MODE_SURFACE_TOOLS] });
+    f.runtime.characters.publish(character.ref);
+    const agent = (key: string) => ({ idempotencyKey: key, mode: "build" as const, toolNames: [...APP_MODE_SURFACE_TOOLS], characterRef: character.ref });
+    await expect(f.runtime.startAgentRun({ session, workspace: "app", start: f.start(), agent: agent("bare") }))
+      .rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    f.runtime.surfaces.attach(createMemorySurface({ scope: "https://example.test" }), { owner: session.ref });
+    const started = await f.runtime.startAgentRun({ session, workspace: "app", start: f.start(), agent: agent("attached") });
+    expect((await watch(started.run).until("terminal")).type).toBe("completed");
+    expect(f.requests[0].tools.map((tool: any) => tool.function.name).sort()).toEqual([...APP_MODE_SURFACE_TOOLS].sort());
+  } finally { await f.close(); }
+});
+
 it("workspace:app looks at its own page, reads the text as page content, and acts only after approval", async () => {
   let target = "", observation = "";
   const f = await fixture((body, response, turn) => {

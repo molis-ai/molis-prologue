@@ -4241,12 +4241,15 @@ export async function createRuntime(
       if (noWorkspace && (installed?.pack.tools.length ?? 0) > 0) {
         throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent cannot use a Session pack that contributes tools.");
       }
+      // The root-free tools an App-tools Run may name: the system ones, plus the interface tools while a surface this
+      // Session may drive is attached. The same list bounds the Run's own tool names and its Character's.
+      const appModeAllowed: readonly string[] = surfaces.list().some((one) => one.open && (one.owner === undefined || one.owner.id === session.ref.id))
+        ? [...APP_MODE_SYSTEM_TOOLS, ...APP_MODE_SURFACE_TOOLS] : APP_MODE_SYSTEM_TOOLS;
       if (appMode) {
         // Only this Session's own pack tools and the root-free system tools. A name outside both is refused here,
         // before anything is frozen, rather than surfacing later as a tool that cannot run.
         const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
-        const attached = surfaces.list().some((one) => one.open && (one.owner === undefined || one.owner.id === session.ref.id));
-        const allowed: readonly string[] = attached ? [...APP_MODE_SYSTEM_TOOLS, ...APP_MODE_SURFACE_TOOLS] : APP_MODE_SYSTEM_TOOLS;
+        const allowed = appModeAllowed;
         const outside = (agent.toolNames ?? []).filter((name) => !own.has(name) && !allowed.includes(name));
         if (outside.length > 0) {
           throw createPrologueError("AGENT_START_INVALID", `An App-tools Agent cannot use ${outside.sort().join(", ")}: only this Session's pack tools and ${allowed.join(", ")}.`);
@@ -4336,7 +4339,7 @@ export async function createRuntime(
       if (appMode) {
         const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
         if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||
-            (profile?.input.tools ?? []).some((name) => !own.has(name) && !(APP_MODE_SYSTEM_TOOLS as readonly string[]).includes(name))) {
+            (profile?.input.tools ?? []).some((name) => !own.has(name) && !appModeAllowed.includes(name))) {
           throw createPrologueError("AGENT_START_INVALID", "An App-tools Character may bind only this Session's pack tools and the root-free system tools, and no skills or MCP.");
         }
       }
