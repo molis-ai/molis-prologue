@@ -130,6 +130,29 @@ it("workspace:app looks at its own page, reads the text as page content, and act
   } finally { await f.close(); }
 });
 
+it("a blank page is looked at, and opening a site from it waits for the person", async () => {
+  const state = { target: "", observation: "" };
+  const f = await fixture((body, response, turn) => {
+    if (turn === 0) { call(response, "surface-list", {}); return; }
+    if (turn === 1) { state.target = /([A-Za-z0-9_-]+) — browser/u.exec(toolText(body))?.[1] ?? ""; call(response, "surface-observe", { target: state.target, kind: "window-metadata" }); return; }
+    if (turn === 2) { state.observation = /observation ([^\s"\\]+)/u.exec(toolText(body))?.[1] ?? ""; call(response, "surface-act", { observation: state.observation, do: "navigate", url: "https://example.test/" }); return; }
+    say(response, "opened");
+  });
+  try {
+    const session = await f.runtime.sessions.create({ pack, executors: {} });
+    const page = createMemorySurface({ scope: "about:blank" });
+    f.runtime.surfaces.attach(page, { owner: session.ref });
+    const started = await f.runtime.startAgentRun({ session, workspace: "app", start: f.start(), agent: { idempotencyKey: "blank", mode: "build", toolNames: [...APP_MODE_SURFACE_TOOLS] } });
+    const run = watch(started.run);
+    const asked = await run.until("awaiting-approval") as Extract<ModelEvent, { type: "awaiting-approval" }>;
+    expect(page.looks()).toBe(1);
+    expect(page.acts()).toBe(0);
+    await f.runtime.effects.pendings.answer(asked.pendingRef, { kind: "effect-approval", answer: "allow" }, await f.runtime.readClock());
+    expect((await run.until("terminal")).type).toBe("completed");
+    expect(page.done()).toEqual([{ what: "navigate", url: "https://example.test/" }]);
+  } finally { await f.close(); }
+});
+
 it("another Session's target and observation are refused before the driver is touched", async () => {
   let foreignTarget = "";
   const f = await fixture((_body, response, turn) => {
