@@ -194,6 +194,24 @@ describe("真实 Node Host 跨进程的子任务登记恢复", () => {
       await runtime.shutdown();
     }
   }, 30_000);
+
+  it("核对并结束孩子被中断的那一轮后，孩子有了终态，不再卡住父会话（不必等下次重启）", async () => {
+    const { temp } = await fromChild("running");
+    const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(temp, "store") }), preset: "local-agent", network: { model: true } });
+    try {
+      const held = runtime.subagents.list()[0]!;
+      expect(held.state).toBe("reconcile-required");
+      const inspected = await runtime.sessions.inspectRecovery(held.session);
+      const interrupted = inspected.runs.find((run) => run.ref.id === held.run.id)!;
+      expect(interrupted.canClose).toBe(true);
+      await runtime.sessions.recoverRun(held.session, held.run, interrupted.version);
+      const after = runtime.subagents.list()[0]!;
+      expect(after.state).not.toBe("reconcile-required");
+      expect(["completed", "failed", "cancelled"]).toContain(after.state);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
 });
 
 function userHas(body: string, token: string): boolean {

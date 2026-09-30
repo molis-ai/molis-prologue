@@ -3,6 +3,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
 import type { Posture, SandboxPosture } from "../../effect-policy/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
+import type { MemoryScope } from "../../memory/core/index.js";
 import {
   assertModeAvailable,
   resolveModeLimits,
@@ -23,6 +24,12 @@ export interface AgentStartInput {
   readonly mode?: string;
   /** 本轮工具名单。**不给表示不限制到更窄**，给了就只有这些能调。 */
   readonly toolNames?: readonly string[];
+  /**
+   * Tools shown to the model even though the bound character does not list them. Each still has to be in this
+   * run's list and ceiling, so it never widens what the run may call. A subagent holding board steps gets the board
+   * tools this way: it has to report on its steps whatever role it plays.
+   */
+  readonly grantedTools?: readonly string[];
   /** 可选。**不绑 Character 也能跑**，走默认执行者。 */
   readonly characterName?: string;
   /**
@@ -77,12 +84,53 @@ export interface AgentStartInput {
   };
   /**
    * 记忆注不注。**只能关不能开**：档案说不读，这一次说读，那是扩权。
+   *
+   * `pinned`：App 按自己的策略（开关、适用情境、授权）挑好的几条，精确引用。Runtime 开跑时逐条重读：
+   * 删了的、墓碑的、暂停的、到期的一律不进包；其余按数据档注入、按预算裁，并在 Run 事件里记下用了哪几条、
+   * 哪几条没放下。给了它就**不再**做内置召回。
+   * `scopes`：内置召回查哪几个格子（不给就是原来的 `app` 那一格），按这一轮的话中文两字切词。
    */
-  readonly memory?: { readonly recall?: boolean; readonly write?: boolean };
+  readonly memory?: {
+    readonly recall?: boolean;
+    readonly write?: boolean;
+    readonly pinned?: readonly ExactRef<"memory">[];
+    readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+    readonly budgetChars?: number;
+  };
   /** 这一轮跑哪几条护栏。不给就是全跑。**给了只能是子集**——关掉一条
    * 护栏是收紧还是放松，取决于护栏本身，所以名单只做交集，点不存在的
    * 名字直接失败。 */
   readonly guardrailNames?: readonly string[];
+}
+
+/** 记忆怎么挑，冻进这一次的事实（和指纹）。形状不对直接失败，不静默丢。 */
+function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
+  readonly pinned?: readonly ExactRef<"memory">[];
+  readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+  readonly budgetChars?: number;
+} {
+  if (memory === undefined) return {};
+  const out: { pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number } = {};
+  if (memory.pinned !== undefined) {
+    if (!Array.isArray(memory.pinned) || memory.pinned.length > 50 || memory.pinned.some((ref) => ref?.kind !== "memory" || typeof ref.id !== "string" || !ref.id)) {
+      throw createPrologueError("AGENT_START_INVALID", "memory.pinned takes at most 50 exact memory references.");
+    }
+    out.pinned = Object.freeze(memory.pinned.map((ref) => ({ ...ref })));
+  }
+  if (memory.scopes !== undefined) {
+    const allowed: readonly MemoryScope[] = ["user", "app", "character", "session", "project"];
+    if (!Array.isArray(memory.scopes) || memory.scopes.length > 8 || memory.scopes.some((one) => !allowed.includes(one?.scope) || typeof one.owner !== "string" || !one.owner)) {
+      throw createPrologueError("AGENT_START_INVALID", "memory.scopes takes at most 8 scope and owner pairs.");
+    }
+    out.scopes = Object.freeze(memory.scopes.map((one) => Object.freeze({ scope: one.scope, owner: one.owner })));
+  }
+  if (memory.budgetChars !== undefined) {
+    if (!Number.isSafeInteger(memory.budgetChars) || memory.budgetChars < 100 || memory.budgetChars > 20_000) {
+      throw createPrologueError("AGENT_START_INVALID", "memory.budgetChars is between 100 and 20000.");
+    }
+    out.budgetChars = memory.budgetChars;
+  }
+  return out;
 }
 
 const SANDBOX_RANK: Readonly<Record<SandboxPosture, number>> = {
@@ -115,6 +163,7 @@ function narrowNames(
 
 /** 冻住的这一轮配方。转向和续跑都改不了它。 */
 export interface FrozenStart {
+  readonly workspace?: "none" | "app";
   readonly idempotencyKey: string;
   readonly limits: ModeLimits;
   /** 有效工具名单。`undefined` 表示不额外收窄。 */
@@ -146,8 +195,14 @@ export interface FrozenStart {
      */
     readonly textResources?: readonly ResourceBinding[];
   };
-  /** 记忆注不注。已经和档案求过交。 */
-  readonly memory: { readonly recall: boolean; readonly write: boolean };
+  /** 记忆注不注。已经和档案求过交。怎么挑（`pinned` / `scopes` / `budgetChars`）只有给了才出现，旧开始指纹不变。 */
+  readonly memory: {
+    readonly recall: boolean;
+    readonly write: boolean;
+    readonly pinned?: readonly ExactRef<"memory">[];
+    readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+    readonly budgetChars?: number;
+  };
   /** 有效护栏名单。`undefined` 表示全跑。 */
   readonly guardrailNames: readonly string[] | undefined;
   /**
@@ -158,6 +213,7 @@ export interface FrozenStart {
    */
   readonly subagentWorkspaces?: {
     readonly requireWorkspace: boolean;
+    readonly parentReads?: true;
     readonly workspaces: readonly {
       readonly id: string;
       readonly rootId: string;
@@ -256,6 +312,7 @@ function intersectNetwork(wanted: NetworkAllowance | undefined, ceiling: Network
  */
 export function freezeStart(input: {
   readonly start: AgentStartInput;
+  readonly workspace?: "none" | "app";
   readonly posture: Posture;
   readonly assembled: ModeCapabilities;
   /** Runtime 的出网上限。 */
@@ -303,6 +360,7 @@ export function freezeStart(input: {
    */
   readonly subagentWorkspaces?: {
     readonly requireWorkspace: boolean;
+    readonly parentReads?: true;
     readonly workspaces: readonly {
       readonly id: string;
       readonly rootId: string;
@@ -416,6 +474,12 @@ export function freezeStart(input: {
     return want === false ? false : ceiling;
   };
 
+  // 点名要哪几条、查哪几格，也是“读记忆”：档案不读的执行者，点名同样是扩权。
+  const memoryChoice = freezeMemoryChoice(start.memory);
+  if ((memoryChoice.pinned !== undefined || memoryChoice.scopes !== undefined) && !memoryCeiling.recall) {
+    throw createPrologueError("AGENT_START_WIDENS_ACCESS", "Start input named memories to recall, which this executor never does.");
+  }
+
   const textResources = freezeTextResourceBindings(start.mount?.textResources);
   const mount = Object.freeze({
     sources: narrowNames(start.mount?.sources, available.sources ?? [], "sources") ?? [],
@@ -424,6 +488,7 @@ export function freezeStart(input: {
   });
 
   const frozen = {
+    ...(input.workspace === undefined ? {} : { workspace: input.workspace }),
     sandbox,
     skillNames: narrowNames(start.skillNames, available.skillNames ?? [], "skills"),
     mcpConnections: narrowNames(
@@ -435,6 +500,7 @@ export function freezeStart(input: {
     memory: Object.freeze({
       recall: narrowMemory(start.memory?.recall, memoryCeiling.recall, "recall"),
       write: narrowMemory(start.memory?.write, memoryCeiling.write, "write"),
+      ...memoryChoice,
     }),
     guardrailNames: narrowNames(
       start.guardrailNames,

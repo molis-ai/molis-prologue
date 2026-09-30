@@ -13,7 +13,7 @@ import type { ExactRef } from "../../kernel/core/index.js";
  */
 export type ModelProtocol = "openai-compatible" | "anthropic-compatible" | (string & {});
 
-export type ModelAuthScheme = "bearer" | "x-api-key";
+export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key";
 
 export type StreamParser = {
   push(chunk: string): void;
@@ -94,6 +94,7 @@ export type StopReason =
   | "unknown";
 
 export type ModelEvent =
+  | Readonly<{ type: "model-reported"; model: string }>
   /**
    * 人这一轮说了什么。
    *
@@ -265,6 +266,21 @@ export type ModelEvent =
       items: readonly import("../../agent/core/todo.js").TodoItem[];
     }>
   /**
+   * 这一跑开跑时注入了哪几条记忆、哪几条因为篇幅没放下、哪几条点了名却已不可用（删了、暂停、到期）。
+   *
+   * **只报引用和版本，不报正文**：正文在记忆库里，删了就再也查不到——这条事件不能变成它的第二份副本。
+   */
+  | Readonly<{
+      type: "memory-recalled";
+      /** `pinned`：App 点名的那几条；`recall`：Runtime 按这一轮的话自己召回的。 */
+      method: "pinned" | "recall";
+      /** 关键词怎么来的：App 给的，还是按中文两字切出来的。 */
+      segmentation: "given" | "cjk-bigram";
+      injected: readonly { readonly id: string; readonly version: number }[];
+      omitted: readonly { readonly id: string; readonly version: number }[];
+      unavailable: readonly string[];
+    }>
+  /**
    * 熔断：原地打转到了上限。
    *
    * **既不是完成也不是失败**——它得和真失败区分得开：真失败是某件事
@@ -356,7 +372,7 @@ export type ModelEvent =
    */
   | Readonly<{ type: "agent-control"; state: "running" | "pausing" | "paused" }>
   /** 整批工具未执行，已请求模型纠正；不代表纠正成功，不含原始工具名或参数。 */
-  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" }>
+  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" | "stop-held" }>
   /** Explicit recovery of an interrupted Run, never a reconstructed tool transcript. */
   | Readonly<{ type: "run-recovered"; atMs: number; transcript: "opening-only" | "durable-prefix";
       questions?: readonly { ref: ExactRef<"pending">; kind: string; prompt: string }[];

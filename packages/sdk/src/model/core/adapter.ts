@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { isLoopbackHost } from "../../host/core/index.js";
 import { assertStructuredSupported, type StructuredRequest } from "./structured.js";
 import type {
   ModelAuthScheme,
@@ -11,6 +12,17 @@ import type {
   ToolSpec,
   WireMessage,
 } from "./types.js";
+
+/** Input shape only. Host separately enforces channel, loopback and target permissions. */
+export function assertModelEndpoint(endpoint: unknown): asserts endpoint is string {
+  if (typeof endpoint === "string") {
+    try {
+      const url = new URL(endpoint);
+      if (url.protocol === "https:" || url.protocol === "http:" && isLoopbackHost(url.hostname)) return;
+    } catch { /* Report a stable error without echoing the target. */ }
+  }
+  throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A model endpoint must be an https URL or a loopback http URL; network permission is checked separately.");
+}
 
 /**
  * 一次调用可以拧的旋钮。

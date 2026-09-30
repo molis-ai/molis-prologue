@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createToolCatalog } from "../src/tool/core/index.js";
 import {
   createRuntime,
   DEFAULT_MODULE_CONFIG,
@@ -11,6 +12,21 @@ import {
 } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+it("standalone and Runtime tools retain the 60-second default ceiling", async () => {
+  const catalog = createToolCatalog();
+  const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
+  const entry = { name: "deadline-check", version: "1", description: "Check default ceiling", parameters: { type: "object" },
+    effectKind: "safe-read" as const, timeoutMs: 60_000, idempotency: "pure" as const };
+  try {
+    expect(catalog.limits.maxTimeoutMs).toBe(60_000);
+    expect(runtime.tools.limits.maxTimeoutMs).toBe(60_000);
+    for (const tools of [catalog, runtime.tools]) {
+      expect(tools.register(entry).timeoutMs).toBe(60_000);
+      expect(() => tools.register({ ...entry, name: "overlong", timeoutMs: 60_001 })).toThrow();
+    }
+  } finally { await runtime.shutdown(); }
+});
 
 /** 场景包给一层，App 再给一层。**App 是最终装配者，压得住包。** */
 const PACK: ModuleConfig = {
@@ -221,4 +237,18 @@ describe("阈值只有一处入口", () => {
     // 深度 1 意味着子任务一层都不许再往下派。
     expect(resolveModuleConfig({ orchestration: { subagent: { maxDepth: 1 } } }).orchestration.subagent.maxDepth).toBe(1);
   });
+});
+
+it("App tool deadline ceiling admits long checks without changing existing tool deadlines", async () => {
+  const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent", config: { tool: { maxTimeoutMs: 300_000 } } });
+  try {
+    const before = runtime.tools.get("read")?.timeoutMs;
+    runtime.tools.register({ name: "long-check", version: "1", description: "Host-owned build checks", parameters: { type: "object" },
+      effectKind: "safe-read", timeoutMs: 300_000, idempotency: "pure" });
+    expect(runtime.tools.get("long-check")?.timeoutMs).toBe(300_000);
+    expect(runtime.tools.get("read")?.timeoutMs).toBe(before);
+    expect(() => runtime.tools.register({ name: "overlong", version: "1", description: "Over ceiling", parameters: { type: "object" },
+      effectKind: "safe-read", timeoutMs: 300_001, idempotency: "pure" })).toThrow();
+    expect(() => resolveModuleConfig({ tool: { maxTimeoutMs: NaN } })).toThrow();
+  } finally { await runtime.shutdown(); }
 });

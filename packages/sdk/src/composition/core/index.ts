@@ -3,6 +3,7 @@ export type { AssembleAgentContext } from "./agent-context.js";
 export type { SlotImplementations, SlotInput } from "./runtime.js";
 export {
   createRuntime,
+  APP_MODE_SYSTEM_TOOLS,
   type CreateRuntimeInput,
   type Runtime,
   type RuntimeState,
@@ -41,3 +42,7 @@ export type {
   TranscriptDefaults,
   TranscriptReceipt,
 } from "./speech.js";
+
+export type { TypeSafeInput, TypeSafeSurface } from "./typesafe.js";
+
+export type { AgentRunGrants } from "./agent-permissions.js";

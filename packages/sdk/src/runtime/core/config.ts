@@ -1,3 +1,4 @@
+import { DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
 import {
   DEFAULT_BREAKER_LIMITS,
   DEFAULT_DIAGNOSTIC_COMMANDS,
@@ -6,10 +7,14 @@ import {
 import { MAX_INSTRUCTION_CHARS } from "../../context/core/index.js";
 import { DEFAULT_DELIVERY_LIMITS, type DeliveryLimits } from "../../delivery/core/index.js";
 import {
+  DEFAULT_BACKGROUND_LIMITS,
   DEFAULT_BOARD_LIMITS,
   DEFAULT_SUBAGENT_LIMITS,
+  DEFAULT_WAIT_LIMITS,
+  type BackgroundLimits,
   type BoardLimits,
   type SubagentLimits,
+  type WaitLimits,
 } from "../../orchestration/core/index.js";
 import {
   DEFAULT_INTAKE_LIMITS,
@@ -64,6 +69,8 @@ export interface ModuleConfig {
     compactAboveTokens?: number;
   }>;
   readonly tool?: Readonly<{
+    /** Trusted App ceiling for registered tool deadlines; does not change individual timeouts. */
+    maxTimeoutMs?: number;
     /** 一次工具观察回灌多少。看构建日志要 500 行，问一句 50 行就够。 */
     observation?: Readonly<{ maxLines?: number; maxBytes?: number }>;
     /** 超过这个数就把闭集外的工具**只报名字**，形状等模型来取。 */
@@ -105,6 +112,10 @@ export interface ModuleConfig {
   }>;
   /** 同一 App 内两个 Session 之间传话的上界。 */
   readonly delivery?: Partial<DeliveryLimits>;
+  /** Background commands: whether they outlive the run that started them, and how many a session may run. */
+  readonly background?: Partial<BackgroundLimits>;
+  /** Sessions parked until something happens. */
+  readonly waits?: Partial<WaitLimits>;
   /** 资料源切块的上界。 */
   readonly source?: Partial<SourceLimits>;
   readonly character?: Readonly<{
@@ -123,6 +134,8 @@ export interface ModuleConfig {
     secretPatterns?: readonly string[];
   }>;
   readonly model?: Readonly<{
+    images?: Partial<ImageLimits>;
+    maxStructuredResponseBytes?: number;
     /** 一次运行最多花多少 token。不给就是不限。 */
     tokenBudget?: number;
     /**
@@ -162,6 +175,7 @@ export interface ResolvedConfig {
     compactAboveTokens: number;
   }>;
   readonly tool: Readonly<{
+    maxTimeoutMs: number;
     observation: Readonly<{ maxLines: number; maxBytes: number }>;
     /** 普通提问的存活时间。开跑冻结。 */
     inputWaitTtlMs: number;
@@ -199,6 +213,8 @@ export interface ResolvedConfig {
     parse: ParseLimits;
   }>;
   readonly delivery: DeliveryLimits;
+  readonly background: BackgroundLimits;
+  readonly waits: WaitLimits;
   readonly source: SourceLimits;
   readonly character: Readonly<{ includeBuiltIns: boolean }>;
   readonly memory: Readonly<{ extraction: boolean }>;
@@ -206,6 +222,8 @@ export interface ResolvedConfig {
   readonly model: Readonly<{
     tokenBudget: number | undefined;
     reasoningEffort: ReasoningEffort | undefined;
+    images: ImageLimits;
+    maxStructuredResponseBytes: number;
   }>;
 }
 
@@ -242,6 +260,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     compactAboveTokens: 100_000,
   }),
   tool: Object.freeze({
+    maxTimeoutMs: 60_000,
     observation: Object.freeze({ maxLines: 200, maxBytes: 32 * 1024 }),
     // 默认不延后。见上面那段。
     deferToolSchemasBeyond: undefined,
@@ -268,6 +287,8 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     intake: DEFAULT_INTAKE_LIMITS,
   }),
   delivery: DEFAULT_DELIVERY_LIMITS,
+  background: DEFAULT_BACKGROUND_LIMITS,
+  waits: DEFAULT_WAIT_LIMITS,
   source: DEFAULT_SOURCE_LIMITS,
   // 默认不带内置人设：内置的是样例，不是产品默认。
   character: Object.freeze({ includeBuiltIns: false }),
@@ -276,7 +297,12 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   // 额外密钥模式默认一条都没有；内置名单不在这里，它不是配置。
   workspace: Object.freeze({ secretPatterns: Object.freeze([]) as readonly string[] }),
   // 不给就是不限。未知用量**不当成零**。
-  model: Object.freeze({ tokenBudget: undefined, reasoningEffort: undefined }),
+  model: Object.freeze({
+    tokenBudget: undefined,
+    reasoningEffort: undefined,
+    images: DEFAULT_IMAGE_LIMITS,
+    maxStructuredResponseBytes: 4 * 1024 * 1024,
+  }),
 });
 
 /**
@@ -303,6 +329,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       context: Object.freeze({ ...resolved.context, ...strip(layer.context) }),
       tool: Object.freeze({
         ...resolved.tool,
+        maxTimeoutMs: toolTimeout(layer.tool?.maxTimeoutMs) ?? resolved.tool.maxTimeoutMs,
         ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
         inputWaitTtlMs: finiteTtl(layer.tool?.inputWaitTtlMs) ?? resolved.tool.inputWaitTtlMs,
         observation: Object.freeze({
@@ -330,11 +357,13 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         intake: Object.freeze({ ...resolved.resource.intake, ...strip(layer.resource?.intake) }),
       }),
       delivery: Object.freeze({ ...resolved.delivery, ...strip(layer.delivery) }),
+      background: Object.freeze({ ...resolved.background, ...strip(layer.background) }),
+      waits: Object.freeze({ ...resolved.waits, ...strip(layer.waits) }),
       source: Object.freeze({ ...resolved.source, ...strip(layer.source) }),
       character: Object.freeze({ ...resolved.character, ...strip(layer.character) }),
       memory: Object.freeze({ ...resolved.memory, ...strip(layer.memory) }),
       workspace: Object.freeze({ ...resolved.workspace, ...strip(layer.workspace) }),
-      model: Object.freeze({ ...resolved.model, ...strip(layer.model) }),
+      model: Object.freeze({ ...resolved.model, ...strip(layer.model), images: Object.freeze({ ...resolved.model.images, ...strip(layer.model?.images) }) }),
     });
   }
   return resolved;
@@ -360,4 +389,9 @@ function strip<T extends object>(layer: T | undefined): Partial<T> {
   return Object.fromEntries(
     Object.entries(layer).filter(([, value]) => value !== undefined),
   ) as Partial<T>;
+}
+
+function toolTimeout(value: number | undefined): number | undefined {
+  if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) throw new RangeError("tool.maxTimeoutMs must be a positive integer");
+  return value;
 }

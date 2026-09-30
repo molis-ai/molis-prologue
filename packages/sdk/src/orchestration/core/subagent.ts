@@ -55,6 +55,12 @@ export interface SubagentRequest {
    * 结果就是那一轮的用户任务。**隐含后台**：让出的父亲不站着等。
    */
   readonly yield?: boolean;
+  /**
+   * Steps on a task board the subagent takes on. They pass to the subagent's session before it starts, so only it
+   * reports on them while it runs; whatever it leaves unfinished passes back to the dispatching session when it
+   * ends. Only steps that are unfinished and belong to the dispatching session (or to no one) can be handed over.
+   */
+  readonly claims?: { readonly board: string; readonly nodes: readonly string[] };
 }
 
 /**

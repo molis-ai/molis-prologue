@@ -1,0 +1,162 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { createRuntime, OFFICIAL_CODING_PACK, type CreateRuntimeInput, type ModelEvent, type Run, type ScenarioPack } from "../src/index.js";
+import { createNodeHost } from "../src/node.js";
+
+function end(run: Run) {
+  return new Promise<ModelEvent[]>((resolve, reject) => {
+    const events: ModelEvent[] = [];
+    const timer = setTimeout(() => reject(new Error(`Run did not finish: ${events.map(e => e.type).join(",")}`)), 8000);
+    run.subscribe(event => { events.push(event); if (["completed", "failed", "cancelled"].includes(event.type)) { clearTimeout(timer); resolve(events); } });
+  });
+}
+function say(response: ServerResponse, text = "answered") {
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end(`data: ${JSON.stringify({ model: "provider-model", choices: [{ delta: { content: text } }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
+}
+function call(response: ServerResponse, name: string, args: object) {
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end(`data: ${JSON.stringify({ usage: { prompt_tokens: 7, completion_tokens: 3 }, choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] })}\n\ndata: [DONE]\n\n`);
+}
+async function fixture(handler: (body: any, response: ServerResponse, turn: number) => void, over: Partial<CreateRuntimeInput> = {}) {
+  const home = mkdtempSync(join(tmpdir(), "prologue-agent-scopes-"));
+  const workspaceCalls: string[] = [];
+  const requests: any[] = [];
+  const turns = new Map<string, number>();
+  const server = createServer(async (request, response) => {
+    let raw = ""; for await (const chunk of request) raw += chunk;
+    const body = JSON.parse(raw); requests.push(body);
+    const turn = turns.get(body.model) ?? 0; turns.set(body.model, turn + 1);
+    handler(body, response, turn);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); if (!address || typeof address === "string") throw new Error("missing endpoint");
+  let dispatchGuards = 0;
+  const actual = createNodeHost({ storageRoot: join(home, "store"), beforeModelDispatch: async () => { dispatchGuards += 1; } });
+  const methods = new Set(["authorizeRoot", "listDirectory", "searchFiles", "readFile", "readBinary", "writeFile", "applyPatch", "prepareCommand", "runCommand"]);
+  const host = new Proxy(actual, { get(target, key, receiver) { const value = Reflect.get(target, key, receiver); return typeof value !== "function" ? value : (...args: unknown[]) => { if (methods.has(String(key))) workspaceCalls.push(String(key)); return value.apply(target, args); }; } });
+  const runtime = await createRuntime({ app: { appId: "prologue.agent-scopes", appVersion: "1.0.0" }, host, preset: "local-agent",
+    network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" }, permissionMode: { mode: "ask-always" }, ...over });
+  const credentialRef = (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
+  const start = (model: string) => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model, messages: [{ role: "user" as const, text: `task ${model}` }] });
+  const root = async (name: string, posture: "read-only" | "workspace-write" = "workspace-write") => { const path = join(home, name); mkdirSync(path); writeFileSync(join(path, "draft.txt"), "before"); return { path, grant: await runtime.workspace.authorize({ path, posture }) }; };
+  return { runtime, home, workspaceCalls, requests, start, root, guardCalls: () => dispatchGuards, async close() { await runtime.shutdown(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); } };
+}
+
+it("workspace:none preserves fixed Character, materials, history, model usage and durable Session with zero workspace calls", async () => {
+  const f = await fixture((_body, response, turn) => say(response, turn === 0 ? "first answer" : "second answer"));
+  try {
+    const session = await f.runtime.sessions.create();
+    const character = f.runtime.characters.create({ id: "lia", version: 1, name: "Lia", role: "Fixed warm persona", tools: [] });
+    f.runtime.characters.publish(character.ref);
+    const bytes = new TextEncoder().encode("FIXED MATERIAL");
+    const stage = f.runtime.resources.stage({ mediaKind: "text", byteLength: bytes.length, label: "note" }); stage.write(bytes); const material = stage.publish().ref;
+    for (const key of ["one", "two"]) {
+      const started = await f.runtime.startAgentRun({ session, workspace: "none", start: f.start("assistant"), history: "session",
+        agent: { idempotencyKey: key, toolNames: [], characterRef: character.ref, mount: { textResources: [{ ref: material, as: "original" }] } } });
+      const events = await end(started.run); expect(events.at(-1)?.type).toBe("completed");
+      expect(events.some(event => event.type === "usage-recorded")).toBe(true);
+      expect(started.pack.items.some(item => item.text.includes("Fixed warm persona"))).toBe(true);
+    }
+    expect(f.workspaceCalls).toEqual([]);
+    expect(f.requests.every(request => !request.tools?.length)).toBe(true);
+    expect(JSON.stringify(f.requests[1])).toContain("first answer");
+    expect(JSON.stringify(f.requests[1])).toContain("FIXED MATERIAL");
+    expect(f.runtime.usage.spentTokens).toBe(20);
+    expect(f.guardCalls()).toBe(2);
+    expect((await session.conversation()).turns).toHaveLength(2);
+  } finally { await f.close(); }
+});
+
+it("workspace:none rejects tools, roots, workspace context, subagents and contributed Session pack before network", async () => {
+  const f = await fixture((_body, response) => say(response));
+  try {
+    const session = await f.runtime.sessions.create();
+    const base = { session, workspace: "none" as const, start: f.start("reject"), agent: { idempotencyKey: "reject", toolNames: [] } };
+    for (const change of [{ agent: { idempotencyKey: "missing" } }, { agent: { idempotencyKey: "tool", toolNames: ["read"] } },
+      { context: { projectTrusted: true } }, { subagents: {} }, { rootRef: { kind: "authorized-root", id: "fake", revision: 1 } },
+      { runTool: async () => "forbidden" }, { grants: { toolNames: [], paths: ["."] } },
+      { agent: { idempotencyKey: "directory", toolNames: [], workingDirectory: "." } }]) {
+      await expect(f.runtime.startAgentRun({ ...base, ...change } as never)).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    }
+    const packed = await f.runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: Object.fromEntries(OFFICIAL_CODING_PACK.needs.executors.map(name => [name, async () => "unused"])) });
+    await expect(f.runtime.startAgentRun({ ...base, session: packed })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    await expect(f.runtime.startAgentRun({ session, start: f.start("default"), agent: { idempotencyKey: "default" } } as never)).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+    expect(f.workspaceCalls).toEqual([]); expect(f.requests).toEqual([]);
+  } finally { await f.close(); }
+});
+
+it("workspace:none keeps token budgets and cancellation on the same loop", async () => {
+  let arrived!: () => void; const entered = new Promise<void>(resolve => { arrived = resolve; });
+  const f = await fixture((body, response) => { if (body.model === "hang") { response.writeHead(200, { "content-type": "text/event-stream" }); response.write(": waiting\n\n"); arrived(); } else call(response, "read", { path: "forbidden.txt" }); });
+  try {
+    const budget = await f.runtime.startAgentRun({ session: await f.runtime.sessions.create(), workspace: "none", start: f.start("budget"), agent: { idempotencyKey: "budget", toolNames: [], budget: { maxTokens: 1 } } });
+    expect((await end(budget.run)).at(-1)).toMatchObject({ type: "failed", error: { code: "AGENT_BUDGET_EXCEEDED" } });
+    const hanging = await f.runtime.startAgentRun({ session: await f.runtime.sessions.create(), workspace: "none", start: f.start("hang"), agent: { idempotencyKey: "cancel", toolNames: [] } });
+    const ended = end(hanging.run); await entered; await hanging.run.cancel(); expect((await ended).at(-1)?.type).toBe("cancelled");
+    expect(f.workspaceCalls).toEqual([]);
+  } finally { await f.close(); }
+});
+
+it("a Builder grants only its own concurrent Session/root; Coding still awaits approval", async () => {
+  const f = await fixture((_body, response, turn) => turn === 0 ? call(response, "read", { path: "draft.txt" }) : turn === 1 ? call(response, "write", { path: "draft.txt", text: "after" }) : say(response));
+  try {
+    const builder = await f.runtime.sessions.create(), coding = await f.runtime.sessions.create();
+    const a = await f.root("builder"), b = await f.root("coding");
+    for (const path of ["nested", "../escape", "/absolute"]) {
+      await expect(f.runtime.startAgentRun({ session: builder, rootRef: a.grant.ref, grants: { toolNames: ["write"], paths: [path] }, start: f.start("invalid-path"), agent: { idempotencyKey: "invalid-path", mode: "build", toolNames: ["write"] } })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    }
+    const grants = { toolNames: ["read", "write"], paths: ["."] };
+    const launch = f.runtime.startAgentRun({ session: builder, rootRef: a.grant.ref, grants, start: f.start("builder"), agent: { idempotencyKey: "builder", mode: "build", toolNames: ["read", "write"] } });
+    grants.toolNames.length = 0; grants.paths.length = 0;
+    const startedA = await launch;
+    const startedB = await f.runtime.startAgentRun({ session: coding, rootRef: b.grant.ref, start: f.start("coding"), agent: { idempotencyKey: "coding", mode: "build", toolNames: ["read", "write"] } });
+    const bEnd = end(startedB.run);
+    const eventsA = await end(startedA.run); expect(eventsA.at(-1)?.type).toBe("completed");
+    expect(readFileSync(join(a.path, "draft.txt"), "utf8")).toBe("after");
+    expect(readFileSync(join(b.path, "draft.txt"), "utf8")).toBe("before");
+    expect(startedB.run.state).not.toBe("completed");
+    const recovery = await f.runtime.effects.readRecovery();
+    const scoped = recovery.effects.find(effect => effect.proposal.origin?.session === builder.ref.id)!;
+    expect(scoped).toBeDefined();
+    await expect(f.runtime.effects.prepare(scoped.proposal, await f.runtime.readClock())).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    await expect(f.runtime.effects.dispatch(scoped.ref, { recheck: () => true, run: async () => { throw new Error("must not dispatch"); } })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    expect(f.runtime.effects.evaluate({ ...scoped.proposal, inputFingerprint: "origin-spoof" }).outcome).not.toBe("allow");
+    await startedB.run.cancel(); await bEnd;
+  } finally { await f.close(); }
+});
+
+for (const blocker of ["policy", "hook", "sandbox", "escape"] as const) it(`Builder grants cannot bypass ${blocker}`, async () => {
+  const f = await fixture((_body, response, turn) => turn === 0 ? call(response, "read", { path: "draft.txt" }) : turn === 1 ? call(response, "write", { path: blocker === "escape" ? "../outside.txt" : "draft.txt", text: "after" }) : say(response),
+    blocker === "policy" ? { rules: [{ source: "org", effect: "deny", match: { what: "path", under: ["draft.txt"] } }] } : {});
+  try {
+    const session = await f.runtime.sessions.create(); const root = await f.root("builder", blocker === "sandbox" ? "read-only" : "workspace-write");
+    if (blocker === "hook") f.runtime.hooks.register({ id: "deny-write", event: "tool-before", forSession: session.ref.id, handler: async event => event.toolName === "write" ? { kind: "deny", why: "outside allowed builder files" } : { kind: "allow" } });
+    const started = await f.runtime.startAgentRun({ session, rootRef: root.grant.ref, grants: { toolNames: ["read", "write"], paths: ["."] }, start: f.start(blocker), agent: { idempotencyKey: blocker, mode: "build", toolNames: ["read", "write"] } });
+    await end(started.run);
+    expect(readFileSync(join(root.path, "draft.txt"), "utf8")).toBe("before");
+  } finally { await f.close(); }
+});
+
+it("two simultaneous granted Sessions retain separate pack executors and effect receipts", async () => {
+  const f = await fixture((_body, response, turn) => turn === 0 ? call(response, "builder_checks", {}) : say(response));
+  try {
+    const pack: ScenarioPack = { id: "builder", version: "1.0.0", source: { kind: "app-embedded" }, permissions: { tools: ["builder.checks"], network: [], paths: [] },
+      memory: { scope: "session", write: "deny" }, needs: { hostCapabilities: [], executors: ["checks"] }, roster: [{ role: "builder", skills: [], writes: true }],
+      planning: { plannedBy: "builder", planFirst: false }, config: {},
+      tools: [{ executor: "checks", registration: { name: "builder.checks", version: "1", description: "Run builder checks", parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "mutate-local", timeoutMs: 1000, idempotency: "pure" } }] };
+    const calls: string[] = [];
+    const sessions = await Promise.all(["a", "b"].map(name => f.runtime.sessions.create({ pack, executors: { checks: async () => { calls.push(name); return `checked ${name}`; } } })));
+    const roots = await Promise.all([f.root("a"), f.root("b")]);
+    const started = await Promise.all(sessions.map((session, index) => f.runtime.startAgentRun({ session, rootRef: roots[index]!.grant.ref, grants: { toolNames: ["builder.checks"], paths: ["."] }, start: f.start(`plugin${index}`), agent: { idempotencyKey: `plugin${index}`, mode: "build", toolNames: ["builder.checks"] } })));
+    const results = await Promise.all(started.map(item => end(item.run)));
+    expect(results.every(events => events.at(-1)?.type === "completed")).toBe(true);
+    expect(calls.sort()).toEqual(["a", "b"]);
+    const effects = (await f.runtime.effects.readRecovery()).effects.filter(effect => effect.proposal.subject.what === "tool");
+    expect(effects).toHaveLength(2); expect(new Set(effects.map(effect => effect.proposal.origin?.session)).size).toBe(2);
+    expect(effects.every(effect => effect.state === "completed")).toBe(true);
+  } finally { await f.close(); }
+});

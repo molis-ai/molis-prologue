@@ -179,6 +179,26 @@ describe("AskUser：同一 Run 真停真续", () => {
     await runtime.shutdown();
   });
 
+  it("选项写成 { label, description } 时取 label；写不出 label 的才拒，并给出写法", async () => {
+    const { runtime, seen, awaiting } = await boot({
+      turns: [openaiTool("c1", "ask-user", { why: "改名吗？", questions: [{ prompt: "现在改名？", options: [{ label: "现在改", description: "别的会话要跟着改" }, { label: "先不改" }] }] }), openaiSays("ok")],
+    });
+    const event = await awaiting;
+    expect(event.kind).toBe("questionnaire");
+    await runtime.effects.pendings.answer(event.pendingRef, { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] }, await runtime.readClock());
+    await waitUntil(() => terminalOf(seen) !== undefined);
+    const answered = seen.find((one) => one.type === "tool-result");
+    expect(answered && "text" in answered ? answered.text : "").toContain("现在改");
+    await runtime.shutdown();
+    const refused = await boot({
+      turns: [openaiTool("c1", "ask-user", { why: "?", questions: [{ prompt: "?", options: [{ weight: 1 }] }] }), openaiSays("ok")],
+    });
+    await waitUntil(() => refused.seen.some((one) => one.type === "tool-result"));
+    const result = refused.seen.find((one) => one.type === "tool-result");
+    expect(result && "text" in result ? result.text : "").toContain('like "options": [');
+    await refused.runtime.shutdown();
+  });
+
   it("事件内立即回答不丢失，普通答案不授权 Effect", async () => {
     const { runtime, probe, seen, awaiting } = await boot({
       turns: [openaiTool("c1", "ask-user", { why: "now?" }), openaiSays("ok")],

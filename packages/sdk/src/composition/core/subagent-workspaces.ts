@@ -40,6 +40,11 @@ export interface SubagentWorkspaceGrant {
 export interface SubagentRunOptions {
   readonly workspaces?: readonly SubagentWorkspaceGrant[];
   readonly requireWorkspace?: boolean;
+  /**
+   * The parent may read, list and search these workspaces by id — never write or run commands in them — to check
+   * what its children did. Off by default: a parent sees only its own root.
+   */
+  readonly parentReads?: boolean;
   readonly onStarted?: SubagentStartedObserver;
   /**
    * 父亲让出之后被孩子叫醒的那一跑。**观察口，不是开关**：不给也叫醒，
@@ -71,6 +76,7 @@ export interface FrozenSubagentGrant {
 
 export interface FrozenSubagentWorkspaces {
   readonly requireWorkspace: boolean;
+  readonly parentReads: boolean;
   readonly workspaces: readonly FrozenSubagentGrant[];
 }
 
@@ -94,6 +100,8 @@ export type SubagentStartedObserver = (input: {
 /** 参与已有 Agent 开始指纹的那一份不可变事实。不含回调。 */
 export interface SubagentWorkspaceFact {
   readonly requireWorkspace: boolean;
+  /** Present only when granted, so runs started without it keep their fingerprint. */
+  readonly parentReads?: true;
   readonly workspaces: readonly {
     readonly id: string;
     readonly rootId: string;
@@ -148,6 +156,7 @@ export function subagentWorkspaceFact(
 ): SubagentWorkspaceFact {
   return Object.freeze({
     requireWorkspace: frozen.requireWorkspace,
+    ...(frozen.parentReads ? { parentReads: true as const } : {}),
     workspaces: Object.freeze(
       frozen.workspaces
         .map((one) =>
@@ -167,6 +176,7 @@ export function subagentWorkspaceFact(
 export function freezeSubagentWorkspaces(input: {
   readonly workspaces: readonly SubagentWorkspaceGrant[];
   readonly requireWorkspace: boolean;
+  readonly parentReads?: boolean;
   readonly parentRootRef: ExactRef<"authorized-root">;
   readonly lookup: (ref: ExactRef<"authorized-root">) => AuthorizedRoot | undefined;
 }): FrozenSubagentWorkspaces {
@@ -221,6 +231,7 @@ export function freezeSubagentWorkspaces(input: {
 
   return Object.freeze({
     requireWorkspace: input.requireWorkspace,
+    parentReads: input.parentReads === true,
     workspaces: Object.freeze(copied),
   });
 }

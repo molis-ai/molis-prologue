@@ -528,6 +528,8 @@ describe("持久发布：提交成功才可读", () => {
       },
     );
     s.publishHostBytes(ref);
+    s.publishHostBytes(ref);
+    expect(s.publishedBytes).toBe(3);
     expect((await asyncFailure(() => s.revoke(ref))).code).toBe("STORAGE_CONFLICT");
     expect(calls).toBe(1);
     expect(s.inspect(ref)).toBeUndefined();

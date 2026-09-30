@@ -1,0 +1,235 @@
+import { describe, expect, it } from "vitest";
+import { createRuntime, type ModelEvent } from "../src/index.js";
+import { createTaskBoardStore, reportsFor } from "../src/orchestration/core/index.js";
+import { mintRef } from "../src/kernel/core/index.js";
+import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+function call(id: string, name: string, args: unknown): { readonly frames: readonly string[] } {
+  return {
+    frames: [
+      `data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"${id}","name":"${name}","input":${JSON.stringify(args)}}}\n`,
+      'data: {"type":"message_stop"}\n',
+    ],
+  };
+}
+
+function say(text: string): { readonly frames: readonly string[] } {
+  return {
+    frames: [
+      `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":${JSON.stringify(text)}}}\n`,
+      'data: {"type":"message_stop"}\n',
+    ],
+  };
+}
+
+function toolNamesIn(body: string): readonly string[] {
+  return ((JSON.parse(body) as { readonly tools?: readonly { readonly name: string }[] }).tools ?? []).map((tool) => tool.name);
+}
+
+describe("任务的负责人可以是角色、会话或人", () => {
+  it("只有负责人报得了；交接不改状态和进展，只换负责人并留一条记录", async () => {
+    let n = 0;
+    const boards = createTaskBoardStore(() => `b${String(++n)}`);
+    const events: Array<{ type: string; board: string }> = [];
+    boards.subscribe((event) => events.push({ type: event.type, board: event.board }));
+    const session = mintRef("session", "s-1");
+    const other = mintRef("session", "s-2");
+    const person = { kind: "human", id: "u-1" } as const;
+    const held = await boards.admit({ nodes: [
+      { id: "mine", title: "session step", dependsOn: [], onFailure: "block-for-human", assignee: session },
+      { id: "theirs", title: "person step", dependsOn: [], onFailure: "block-for-human", assignee: person },
+      { id: "open", title: "no one's", dependsOn: [], onFailure: "block-for-human" },
+    ] });
+    const report = (node: string, who: Record<string, unknown>) =>
+      boards.report({ ref: held.ref, expectedVersion: boards.get(held.ref).version, nodeId: node, by: undefined, ...who, note: "n", atMs: 1, to: "running" });
+    await expect(report("mine", { session: other })).rejects.toThrow(/assigned to session s-1/);
+    await expect(report("mine", { human: person })).rejects.toThrow(/TASKBOARD_NOT_ASSIGNED|assigned to session/);
+    await report("mine", { session });
+    await expect(report("theirs", { session })).rejects.toThrow(/assigned to person u-1/);
+    await report("theirs", { human: person });
+    await report("open", { session: other });
+    const after = boards.get(held.ref);
+    expect(after.nodes.find((node) => node.id === "mine")?.reports[0]?.session?.id).toBe("s-1");
+    expect(after.nodes.find((node) => node.id === "theirs")?.reports[0]?.human?.id).toBe("u-1");
+    expect(reportsFor(undefined, { by: undefined })).toBe(true);
+
+    // A handover must name who holds it now; a stale one changes nothing.
+    await expect(boards.handOver({ ref: held.ref, expectedVersion: after.version, nodeId: "mine", from: other, to: other, note: "x", atMs: 2 }))
+      .rejects.toThrow(/now belongs to session s-1/);
+    const passed = await boards.handOver({ ref: held.ref, expectedVersion: after.version, nodeId: "mine", from: session, to: other, note: "taken on", atMs: 2 });
+    const mine = passed.nodes.find((node) => node.id === "mine")!;
+    expect(mine.state).toBe("running");
+    expect(mine.assignee).toEqual(other);
+    expect(mine.reports.map((one) => one.note)).toEqual(["n", "taken on"]);
+    expect(mine.reports[1]?.handover).toEqual({ from: session, to: other });
+    expect(mine.reports[1]?.human).toBeUndefined();
+    // Each change says which board it happened on, so a listener can follow just one.
+    expect(events.at(-1)).toEqual({ type: "handed-over", board: held.ref.id });
+    // The one it came from can no longer report; the new holder can.
+    await expect(report("mine", { session })).rejects.toThrow(/assigned to session s-2/);
+    await boards.report({ ref: held.ref, expectedVersion: boards.get(held.ref).version, nodeId: "mine", by: undefined, session: other, note: "done", atMs: 3, to: "succeeded" });
+    // A person's decision through the App passes over the assignee, and says who decided.
+    await expect(boards.report({ ref: held.ref, expectedVersion: boards.get(held.ref).version, nodeId: "open", by: undefined, override: true, note: "x", atMs: 3 }))
+      .rejects.toThrow(/which person decided/);
+    await boards.report({ ref: held.ref, expectedVersion: boards.get(held.ref).version, nodeId: "theirs", by: undefined, human: { kind: "human", id: "u-2" }, override: true, note: "decided", atMs: 3, to: "blocked" });
+    expect(boards.get(held.ref).nodes.find((node) => node.id === "theirs")?.reports.at(-1)).toMatchObject({ human: { id: "u-2" }, note: "decided" });
+    // A person's handover says who made it.
+    const byPerson = await boards.handOver({ ref: held.ref, expectedVersion: boards.get(held.ref).version, nodeId: "open", from: undefined, to: person, note: "mine now", atMs: 4, human: person });
+    expect(byPerson.nodes.find((node) => node.id === "open")?.reports.at(-1)).toMatchObject({ human: person, handover: { from: undefined, to: person } });
+    // A finished step keeps who finished it.
+    await expect(boards.handOver({ ref: held.ref, expectedVersion: boards.get(held.ref).version, nodeId: "mine", from: other, to: session, note: "back", atMs: 4 }))
+      .rejects.toThrow(/already succeeded/);
+  });
+});
+
+describe("派子任务时交给它几步（claims）", () => {
+  it("子任务开跑前接过这几步、只有它报得了；它没做完的在它结束时回到父会话；别人的步骤派不出去", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const turns: { readonly frames: readonly string[] }[] = [];
+    const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } }, probe);
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      network: { model: true },
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+    });
+    try {
+      // The role reads only; the board tools come with the steps it holds.
+      const reviewer = runtime.characters.create({ id: "reviewer", version: 1, name: "Reviewer", role: "reads", tools: ["read"] });
+      runtime.characters.publish(reviewer.ref);
+      const session = await runtime.sessions.create();
+      const board = await runtime.boards.admit({ nodes: [
+        { id: "a", title: "fix a", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
+        { id: "b", title: "fix b", dependsOn: [], onFailure: "block-for-human" },
+        { id: "c", title: "someone else's", dependsOn: [], onFailure: "block-for-human", assignee: mintRef("session", "elsewhere") },
+        { id: "d", title: "the parent's own", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
+      ] });
+      const id = board.ref.id;
+      turns.push(
+        // Someone else's step: refused whole, and no child exists.
+        call("p1", "dispatch-subagent", { instruction: "take c", tools: ["read"], idempotencyKey: "c", claims: { board: id, nodes: ["c"] } }),
+        call("p2", "dispatch-subagent", { instruction: "fix a and b", tools: ["read"], idempotencyKey: "ab", character: "reviewer@1", claims: { board: id, nodes: ["a", "b"] } }),
+        // The child's turns: the parent waits on it, so these land on the child.
+        call("c1", "board-read", { board: id }),
+        call("c2", "board-report", { board: id, version: 3, node: "a", note: "fixing a", state: "running" }),
+        call("c3", "board-report", { board: id, version: 4, node: "a", note: "a fixed", state: "succeeded" }),
+        call("c4", "board-report", { board: id, version: 5, node: "b", note: "b half done", state: "running" }),
+        say("a done, b half done"),
+        // Back with the parent: b is its own again.
+        call("p3", "board-read", { board: id, node: "b" }),
+        call("p4", "board-report", { board: id, version: 7, node: "b", note: "finished b myself", state: "succeeded" }),
+        say("all done"),
+      );
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const grant = await runtime.workspace.authorize({ path: "/project" });
+      const { run } = await runtime.startAgentRun({
+        session,
+        rootRef: grant.ref,
+        start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref,
+          messages: [{ role: "user", text: "split the work" }] },
+        agent: { idempotencyKey: `claims-${Math.random()}`, mode: "build" },
+      });
+      const results: string[] = [];
+      const seen: ModelEvent[] = [];
+      await new Promise<void>((resolve) => {
+        run.subscribe((event) => {
+          seen.push(event);
+          if (event.type === "tool-result") results.push(event.text);
+          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
+        });
+      });
+      expect(seen.at(-1)?.type, JSON.stringify(results)).toBe("completed");
+      expect(results[0]).toMatch(/TASKBOARD_NOT_ASSIGNED/);
+      expect(results[0]).toContain("belongs to session elsewhere");
+      expect(runtime.subagents.list().map((one) => one.key)).toEqual([expect.stringMatching(/\.ab$/)]);
+
+      const bodies = probe.bodies ?? [];
+      const child = bodies.filter((body) => body.includes("You hold these steps on task board"));
+      expect(child.length).toBeGreaterThan(0);
+      expect(child[0]).toContain("- a: fix a");
+      expect(toolNamesIn(child[0]!)).toEqual(expect.arrayContaining(["read", "board-read", "board-report"]));
+      expect(toolNamesIn(child[0]!)).not.toContain("write");
+
+      const childSession = runtime.subagents.list()[0]!.session;
+      // The child's own board read, as its next request carried it back to the model.
+      const childRead = child.at(-1)!;
+      expect(childRead).toMatch(/a \[ready\] — fix a — owner you \(this session\)/);
+      expect(childRead).toMatch(/c \[ready\] — someone else's — owner session elsewhere/);
+      // A step its dispatcher still holds reads as such, not as a bare session id.
+      expect(childRead).toMatch(/d \[ready\] — the parent's own — owner the session that dispatched you/);
+      expect(results[1]).toContain("subagent reviewer@1 completed");
+
+      const final = runtime.boards.get(board.ref);
+      const [a, b, c] = ["a", "b", "c"].map((one) => final.nodes.find((node) => node.id === one)!);
+      expect(a!.state).toBe("succeeded");
+      expect(a!.assignee).toEqual(childSession);
+      expect(a!.reports.at(-1)).toMatchObject({ note: "a fixed", session: childSession, by: { id: "reviewer@1" } });
+      expect(b!.state).toBe("succeeded");
+      expect(b!.assignee).toEqual(session.ref);
+      expect(b!.reports.map((one) => one.handover === undefined ? one.note : "handover")).toEqual(["handover", "b half done", "handover", "finished b myself"]);
+      expect(b!.reports[2]?.note).toMatch(/ended \(completed\) without finishing/);
+      expect(c!.assignee).toEqual(mintRef("session", "elsewhere"));
+
+      // The parent reads the subagent by the reference it got when dispatching it.
+      const parentRead = results.at(-2)!;
+      const subagent = runtime.subagents.list()[0]!.ref.id;
+      expect(parentRead).toContain("owner you (this session)");
+      expect(parentRead).toContain(`handed from subagent ${subagent} to you (this session)`);
+      expect(results.at(-1)).toContain("b is succeeded");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("常开的任务图（standing）", () => {
+  it("可以空着开、同一个键回同一张、从不因节点都结束而终止，只留最近几个已结束的，被等着的不丢，重启后照旧", async () => {
+    const rows = new Map<string, unknown>();
+    const disk = {
+      put: async (row: { id: string; value: unknown }) => { rows.set(row.id, row.value); },
+      list: async () => [...rows.values()].map((value) => ({ value })),
+    } as never;
+    let n = 0;
+    const boards = createTaskBoardStore(() => `p${String(++n)}`, disk);
+    const board = await boards.admit({ nodes: [], idempotencyKey: "project:1", standing: { keepFinished: 2 } });
+    expect(board.nodes).toEqual([]);
+    expect(board.terminal).toBe(false);
+    expect((await boards.admit({ nodes: [], idempotencyKey: "project:1", standing: { keepFinished: 2 } })).ref.id).toBe(board.ref.id);
+    await expect(boards.admit({ nodes: [], standing: { keepFinished: 9999 } })).rejects.toThrow(/keeps 0 to/);
+    await expect(boards.admit({ nodes: [] })).rejects.toThrow(/at least one node/);
+
+    const add = async (id: string, dependsOn: string[] = []) => {
+      const at = boards.get(board.ref);
+      await boards.addNode({ ref: board.ref, expectedVersion: at.version, node: { id, title: id, dependsOn, onFailure: "block-for-human" } });
+    };
+    const finish = async (id: string) => {
+      for (const to of ["running", "succeeded"] as const) {
+        await boards.transition({ ref: board.ref, expectedVersion: boards.get(board.ref).version, nodeId: id, to });
+      }
+    };
+    await add("a"); await finish("a");
+    // "b" is finished but "w" waits on it, so it stays however many finish after it.
+    await add("b"); await add("w", ["b"]); await finish("b");
+    expect(boards.get(board.ref).terminal).toBe(false);
+    for (const id of ["c", "d", "e"]) { await add(id); await finish(id); }
+    const kept = boards.get(board.ref);
+    expect(kept.nodes.map((node) => [node.id, node.state])).toEqual([["b", "succeeded"], ["w", "ready"], ["d", "succeeded"], ["e", "succeeded"]]);
+    expect(kept.terminal).toBe(false);
+
+    // After a restart the board is still standing and still found by its key.
+    const again = createTaskBoardStore(() => `q${String(++n)}`, disk);
+    await again.hydrate();
+    const reopened = await again.admit({ nodes: [], idempotencyKey: "project:1", standing: { keepFinished: 2 } });
+    expect(reopened.ref.id).toBe(board.ref.id);
+    await again.transition({ ref: board.ref, expectedVersion: reopened.version, nodeId: "w", to: "running" });
+    await again.transition({ ref: board.ref, expectedVersion: again.get(board.ref).version, nodeId: "w", to: "succeeded" });
+    const after = again.get(board.ref);
+    // Nothing waits on "b" any more, so only the two finished nodes added last remain; the board is still open.
+    expect(after.nodes.map((node) => node.id)).toEqual(["d", "e"]);
+    expect(after.terminal).toBe(false);
+  });
+});

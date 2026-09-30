@@ -1,3 +1,5 @@
+import { DEFAULT_IMAGE_LIMITS } from "../core/image.js";
+import { imageBytes } from "./image-bytes.js";
 import { createPrologueError, decodeBase64 as decode } from "../../kernel/core/index.js";
 import { buildMultipart, type MultipartFile } from "./multipart.js";
 import type {
@@ -23,6 +25,7 @@ import type {
 interface ImagesResponse {
   readonly data?: readonly {
     readonly b64_json?: unknown;
+    readonly url?: unknown;
     readonly revised_prompt?: unknown;
   }[];
   readonly usage?: {
@@ -100,9 +103,7 @@ export const OPENAI_IMAGES: ImageAdapter = {
     }
     const body: Record<string, unknown> = {
       model: request.model,
-      n: request.n ?? 1,
-      // **只要字节。** URL 会过期，而且取它还得再出一次网。
-      response_format: "b64_json",
+      ...(request.n === undefined ? {} : { n: request.n }),
     };
     if (request.prompt !== undefined) {
       body.prompt = request.prompt;
@@ -116,14 +117,14 @@ export const OPENAI_IMAGES: ImageAdapter = {
     return { bytes: new TextEncoder().encode(JSON.stringify(body)) };
   },
 
-  readOutcome(raw): ImageOutcome {
+  readOutcome(raw, limits = DEFAULT_IMAGE_LIMITS): ImageOutcome {
     let parsed: ImagesResponse;
     try {
       parsed = JSON.parse(raw) as ImagesResponse;
     } catch {
       throw createPrologueError("MODEL_RESPONSE_INVALID", "The image response was not JSON.");
     }
-    const rows = parsed.data ?? [];
+    const rows = Array.isArray(parsed?.data) ? parsed.data.slice(0, limits.maxImages) : [];
     if (rows.length === 0) {
       /*
        * **空名单是失败，不是「零张图」。**
@@ -133,18 +134,10 @@ export const OPENAI_IMAGES: ImageAdapter = {
        */
       throw createPrologueError("MODEL_RESPONSE_INVALID", "The image response carried no images.");
     }
-    const images: ImagePayload[] = rows.map((row) => {
-      if (typeof row.b64_json !== "string") {
-        throw createPrologueError(
-          "MODEL_RESPONSE_INVALID",
-          "An image came back without base64 bytes; this adapter asks for b64_json.",
-        );
-      }
-      return {
-        bytes: decodeBase64(row.b64_json),
-        // 认不出就别猜——留空，由资源那侧按魔数嗅。
-        mediaType: undefined,
-      };
+    const images: ImageOutcome["images"] = rows.map(row => {
+      if (typeof row.b64_json === "string") return { bytes: imageBytes(row.b64_json, limits.maxImageBytes), mediaType: undefined };
+      if (typeof row.url === "string") return { url: row.url, mediaType: undefined };
+      throw createPrologueError("MODEL_RESPONSE_INVALID", "An image response needs bytes or a URL.");
     });
     const revised = rows.find((row) => typeof row.revised_prompt === "string")?.revised_prompt;
     return {

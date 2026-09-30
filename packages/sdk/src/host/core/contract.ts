@@ -169,10 +169,10 @@ export type HostSandboxPosture = "read-only" | "workspace-write" | "danger-full-
  *
  * `none` 只在 `web` / `mcp` 通道上合法：模型调用不带钥匙是 bug 不是功能。
  */
-export type ModelAuthScheme = "bearer" | "x-api-key" | "none";
+export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key" | "none";
 
 /** 出网允许的 HTTP 方法。缺省 POST；DELETE 只给 MCP 结束会话。 */
-export type ModelNetworkMethod = "POST" | "DELETE";
+export type ModelNetworkMethod = "POST" | "DELETE" | "GET";
 
 /**
  * 最终 HTTP 响应头里 MCP 需要的那三个有界字段。
@@ -209,6 +209,10 @@ export interface AttachmentSubstitution {
 }
 
 export interface ModelNetworkPrepareInput {
+  /** Only GET of an image URL returned by this completed model call. No body, credentials, headers or redirects. */
+  readonly imageDownloadOf?: ModelNetworkHandle;
+  /** Bounds both declared and streamed response bytes at the Host. */
+  readonly maxResponseBytes?: number;
   /** 这一次算哪一类出网。放行了模型不等于放行了网页。 */
   readonly channel: NetworkChannel;
   readonly endpoint: string;
@@ -725,10 +729,14 @@ export interface WorkspaceReadPort {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly query: string;
     readonly path: string;
-  }): Promise<{ readonly matches: readonly WorkspaceMatch[] }>;
+  }): Promise<{ readonly matches: readonly WorkspaceMatch[]; readonly truncated?: boolean }>;
   readFile(input: {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
+    /**
+     * 整份读的字节上限，默认 64KB，最多 2MB。只在正文不整份进模型上下文时放宽：编辑（只出差异）和取行窗。
+     */
+    readonly maxBytes?: number;
   }): Promise<{ readonly path: string; readonly text: string; readonly digest: string }>;
 }
 
@@ -842,7 +850,7 @@ export interface PrologueHost {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly query: string;
     readonly path: string;
-  }): Promise<{ readonly matches: readonly WorkspaceMatch[] }>;
+  }): Promise<{ readonly matches: readonly WorkspaceMatch[]; readonly truncated?: boolean }>;
   /**
    * 读一个文件。**摘要和正文出自同一次读取**。
    *
@@ -853,6 +861,10 @@ export interface PrologueHost {
   readFile(input: {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
+    /**
+     * 整份读的字节上限，默认 64KB，最多 2MB。只在正文不整份进模型上下文时放宽：编辑（只出差异）和取行窗。
+     */
+    readonly maxBytes?: number;
   }): Promise<{ readonly path: string; readonly text: string; readonly digest: string }>;
   /**
    * 按**字节**读授权根里的一份文件。

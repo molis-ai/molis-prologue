@@ -13,8 +13,11 @@ const PROTECTED_SEGMENTS: [&str; 3] = [".git", "node_modules", ".prologue"];
 
 const MAX_LIST: usize = 256;
 const MAX_SEARCH: usize = 50;
-const MAX_WALK: usize = 1024;
+// A search walks at most this many files. 1024 stopped halfway through a mid-sized repository and still said "no matches".
+const MAX_WALK: usize = 20_000;
 const MAX_READ: usize = 64 * 1024;
+// Files a search reads, separately from a whole read: over 64 KiB used to be skipped silently.
+const MAX_SEARCH_FILE: usize = 2 * 1024 * 1024;
 const EXCERPT: usize = 200;
 
 /// 只信句柄，不信路径。`O_NOFOLLOW` 让最后一段是符号链接时直接失败，
@@ -103,6 +106,8 @@ pub struct WorkspaceMatch {
 #[derive(Serialize)]
 pub struct WorkspaceSearch {
     pub matches: Vec<WorkspaceMatch>,
+    /// The search stopped before covering everything (file or match limit): "no matches" then does not mean absent.
+    pub truncated: bool,
 }
 
 #[derive(Serialize)]
@@ -205,16 +210,27 @@ pub fn search(
     }
     let root = root_path(&root_ref, roots)?;
     let start = resolve_path(&root, &path)?;
+    // A path may name one file as well as a directory: listing a file as a directory fails, and that used to read as
+    // "no matches". A path that does not exist is reported as such, never as an empty search.
+    let is_file = match fs::metadata(&start) {
+        Ok(meta) => meta.is_file(),
+        Err(_) => return Err(HostError::new("ROOT_NOT_FOUND", "Path was not found.")),
+    };
     let mut matches = Vec::new();
-    walk(&root, &start, 0, &mut |file| {
+    let mut skipped_large = 0usize;
+    let mut visit = |file: &Path| {
         if matches.len() >= MAX_SEARCH {
             return false;
         }
-        let bytes = match read_whole_file(file, MAX_READ) {
+        if fs::metadata(file).map(|meta| meta.len() as usize > MAX_SEARCH_FILE).unwrap_or(false) {
+            skipped_large += 1;
+            return true;
+        }
+        let bytes = match read_whole_file(file, MAX_SEARCH_FILE) {
             Ok(value) => value,
             Err(_) => return true,
         };
-        if bytes.contains(&0) || bytes.len() > MAX_READ {
+        if bytes.contains(&0) {
             return true;
         }
         let text = String::from_utf8_lossy(&bytes);
@@ -238,8 +254,15 @@ pub fn search(
             }
         }
         true
-    });
-    Ok(WorkspaceSearch { matches })
+    };
+    let mut walked = 0;
+    if is_file {
+        visit(&start);
+    } else {
+        walked = walk(&root, &start, 0, &mut visit);
+    }
+    let truncated = matches.len() >= MAX_SEARCH || walked >= MAX_WALK || skipped_large > 0;
+    Ok(WorkspaceSearch { matches, truncated })
 }
 
 /// 一份内容的 SHA-256 十六进制。**读取和写入回执共用这一个**——
@@ -313,10 +336,23 @@ pub fn read_text(
     path: String,
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<WorkspaceFile, HostError> {
+    read_text_up_to(root_ref, path, None, roots)
+}
+
+/// A line window or an edit may read past the 64 KiB whole-read cap, up to 2 MiB; nothing lowers it below 64 KiB.
+pub fn read_text_up_to(
+    root_ref: ExactRef,
+    path: String,
+    max_bytes: Option<u64>,
+    roots: &Mutex<HashMap<String, PathBuf>>,
+) -> Result<WorkspaceFile, HostError> {
     let root = root_path(&root_ref, roots)?;
     let target = resolve_path(&root, &path)?;
+    let max = max_bytes.map_or(MAX_READ, |asked| {
+        (asked.min(MAX_SEARCH_FILE as u64) as usize).max(MAX_READ)
+    });
     // 类型、大小和正文都从同一个句柄取，不再按路径重新解析。
-    let bytes = read_whole_file(&target, MAX_READ)?;
+    let bytes = read_whole_file(&target, max)?;
     // **先按字节算摘要**，再解码。顺序反了就变成对解码结果的断言。
     let digest = hex_digest(&bytes);
     // **「这不是文本」和「读不了」分开报**：前者调用方该换一条路走

@@ -86,3 +86,4 @@ export {
   type SessionEntryAbout,
   type SessionEntryInput,
 } from "../core/index.js";
+export { collectRun, type RunCompletion } from "../core/collect-run.js";

@@ -1,6 +1,7 @@
 import type { ProtocolAdapter } from "../core/adapter.js";
 import type { ImageAdapter } from "../core/image.js";
 import type { SpeechAdapter, TranscriptAdapter } from "../core/speech.js";
+import { GEMINI_IMAGES } from "./gemini-images.js";
 import { OPENAI_IMAGES } from "./openai-images.js";
 import { OPENAI_SPEECH, OPENAI_TRANSCRIPTIONS } from "./openai-speech.js";
 import {
@@ -74,7 +75,7 @@ export const BUILT_IN_ADAPTERS: readonly ProtocolAdapter[] = Object.freeze([
  * 随 SDK 一起发的**出图**协议。和上面那张表各自独立：两者只在「按名字
  * 选」这件事上一样，消息形状、解析和计费单位都不同。
  */
-export const BUILT_IN_IMAGE_ADAPTERS: readonly ImageAdapter[] = Object.freeze([OPENAI_IMAGES]);
+export const BUILT_IN_IMAGE_ADAPTERS: readonly ImageAdapter[] = Object.freeze([OPENAI_IMAGES, GEMINI_IMAGES]);
 
 /**
  * 随 SDK 一起发的**说话**协议。

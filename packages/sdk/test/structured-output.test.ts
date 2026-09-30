@@ -4,6 +4,7 @@ import {
   assertParamsSupported,
   assertStructuredSupported,
   checkLocalStructure,
+  decodeJsonOutput,
   prepareWire,
   BUILT_IN_ADAPTERS,
   validateAgainst,
@@ -214,5 +215,24 @@ describe("类型判定", () => {
   it("数组里每一项的路径带下标", () => {
     const schema: JsonSchema = { type: "array", items: { type: "string" } };
     expect(validateAgainst(["ok", 2], schema)[0]?.path).toBe("$[1]");
+  });
+});
+
+
+describe("shared JSON syntax decoder", () => {
+  it("keeps strict schema parsing and makes whole-response fence tolerance explicit", () => {
+    const fenced = '```json\n{"title":"source"}\n```';
+    expect(decodeJsonOutput(fenced)).toEqual({ ok: false });
+    expect(decodeJsonOutput(fenced, { allowCodeFence: true })).toEqual({ ok: true, value: { title: "source" } });
+    expect(decodeJsonOutput('```\n[1,2]\n```', { allowCodeFence: true })).toEqual({ ok: true, value: [1, 2] });
+    expect(failure(() => checkLocalStructure(fenced, { type: "object" })).code).toBe("MODEL_STRUCTURED_INVALID");
+    expect(decodeJsonOutput('before ' + fenced, { allowCodeFence: true })).toEqual({ ok: false });
+    expect(decodeJsonOutput(fenced + ' after', { allowCodeFence: true })).toEqual({ ok: false });
+    expect(decodeJsonOutput('{"secret":"invalid', { allowCodeFence: true })).toEqual({ ok: false });
+  });
+  it("does not mistake JSON syntax for domain validation", () => {
+    expect(decodeJsonOutput('null')).toEqual({ ok: true, value: null });
+    expect(decodeJsonOutput('{"title":3}')).toEqual({ ok: true, value: { title: 3 } });
+    expect(failure(() => checkLocalStructure('{"title":3}', { type: "object", properties: { title: { type: "string" } } })).code).toBe("MODEL_STRUCTURED_INVALID");
   });
 });

@@ -10,6 +10,8 @@ import { visibleUnderPrivacy } from "./metadata.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import {
   assertParamsSupported,
+  checkLocalStructure,
+  assertModelEndpoint,
   decidePromptCache,
   estimateTokens,
   mergeUsageSnapshot,
@@ -83,9 +85,7 @@ export function assertRunStartable(input: {
   for (const binding of input.start.attachments ?? []) {
     input.assertBindable(binding);
   }
-  if (typeof input.start.endpoint !== "string" || !/^https:\/\//.test(input.start.endpoint)) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "endpoint must be an https URL.");
-  }
+  assertModelEndpoint(input.start.endpoint);
   if (typeof input.start.model !== "string" || input.start.model.length < 1) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "model is required.");
   }
@@ -377,7 +377,9 @@ export function startRun(input: {
     // 订阅者等一辈子。
     let reportedUsage: UsageReceipt | undefined;
     let terminalEvent: ModelEvent | undefined;
+    let structuredText = "";
     const parserEmit = (event: ModelEvent): void => {
+      if (event.type === "text-delta" && input.start.params?.structured?.schema) structuredText += event.text;
       if (event.type === "usage") reportedUsage = mergeUsageSnapshot(reportedUsage, event.receipt);
       // 只暂存终态，正文和原 usage 更新仍即时发布。
       if (isTerminalEventType(event.type)) terminalEvent = event;
@@ -472,6 +474,10 @@ export function startRun(input: {
       else wired.parser.fail(mapNetworkError(error));
     } finally {
       handleId = undefined;
+      if (terminalEvent?.type === "completed" && input.start.params?.structured?.schema) {
+        try { checkLocalStructure(structuredText, input.start.params.structured.schema); }
+        catch (error) { terminalEvent = { type: "failed", error: errorFromUnknown(error) }; }
+      }
       if (terminalEvent !== undefined) emit(terminalEvent);
     }
   })();
@@ -537,7 +543,8 @@ function mapNetworkError(error: unknown): PrologueError {
   if (mapped.code === "CANCELLED") {
     return mapped;
   }
-  if (mapped.code === "MODEL_HTTP_ERROR" || mapped.code === "MODEL_NETWORK_FAILED") {
+  // App 在派出前拒绝（`EFFECT_NOT_AUTHORIZED`）：什么都没发出去，不是网络问题。
+  if (mapped.code === "MODEL_HTTP_ERROR" || mapped.code === "MODEL_NETWORK_FAILED" || mapped.code === "EFFECT_NOT_AUTHORIZED") {
     return mapped;
   }
   return createPrologueError("MODEL_NETWORK_FAILED", mapped.safeMessage);

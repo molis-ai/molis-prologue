@@ -24,6 +24,41 @@ export type NodeState =
   /** 按 `block-for-human` 卡住。**这不是失败，也不是成功。** */
   | "blocked";
 
+/**
+ * A person, as a task's assignee. People are not Runtime objects, so this is a plain App-given identity.
+ */
+export interface HumanPrincipal {
+  readonly kind: "human";
+  readonly id: string;
+}
+
+/**
+ * Who a task belongs to: a role (character), a whole session (including a subagent's own session), or a person.
+ * Only that assignee reports on the task; an unassigned task takes reports from anyone.
+ */
+export type BoardAssignee = ExactRef<"character"> | ExactRef<"session"> | HumanPrincipal;
+
+/** The identity a report is made under. Filled by the layer that knows it, never by the model. */
+export interface BoardReporter {
+  readonly by: ExactRef<"character"> | undefined;
+  readonly session?: ExactRef<"session">;
+  readonly human?: HumanPrincipal;
+}
+
+/** An assignee in a few words, for messages and for reading the board. */
+export function describeAssignee(assignee: BoardAssignee | undefined): string {
+  if (assignee === undefined) return "no one";
+  return `${assignee.kind === "human" ? "person" : assignee.kind} ${assignee.id}`;
+}
+
+/** Whether this reporter is the node's assignee (or the node has none). */
+export function reportsFor(assignee: BoardAssignee | undefined, reporter: BoardReporter): boolean {
+  if (assignee === undefined) return true;
+  if (assignee.kind === "character") return reporter.by?.id === assignee.id;
+  if (assignee.kind === "session") return reporter.session?.id === assignee.id;
+  return reporter.human?.id === assignee.id;
+}
+
 export interface NodeProposal {
   readonly id: string;
   readonly title: string;
@@ -38,7 +73,7 @@ export interface NodeProposal {
    * **不给是合法的**——那是「还没定」，不是「谁都不管」。拆图的人
    * 可以先把步骤和依赖写下来，负责人稍后再定。
    */
-  readonly assignee?: ExactRef<"character">;
+  readonly assignee?: BoardAssignee;
 }
 
 export interface BoardProposal {
@@ -51,6 +86,12 @@ export interface BoardProposal {
    * App 自己调的时候手上就有引用，用不着这一栏。
    */
   readonly idempotencyKey?: string;
+  /**
+   * A board that stays open: it does not end when its nodes do, may start empty, and keeps only the `keepFinished`
+   * finished nodes added most recently (plus any an unfinished node still waits on). For a long-lived shared board,
+   * such as a project's list of work under way.
+   */
+  readonly standing?: { readonly keepFinished: number };
 }
 
 /**
@@ -62,6 +103,12 @@ export interface BoardProposal {
 export interface NodeReport {
   /** 谁报的。**没绑档案就是没有人**，不编一个。 */
   readonly by: ExactRef<"character"> | undefined;
+  /** The session the report came from, when the reporter runs in one. */
+  readonly session?: ExactRef<"session">;
+  /** The person who reported, when a person did. */
+  readonly human?: HumanPrincipal;
+  /** Set when this entry records the task passing from one assignee to another. */
+  readonly handover?: { readonly from: BoardAssignee | undefined; readonly to: BoardAssignee | undefined };
   /** 一句有界的说明。**正文不进图**，大正文走资源引用。 */
   readonly note: string;
   readonly atMs: number;
@@ -75,7 +122,7 @@ export interface TaskNode {
   readonly onFailure: FailurePolicy;
   readonly state: NodeState;
   /** 这活归谁。**没定就是 `undefined`**，那时谁都报得了。 */
-  readonly assignee: ExactRef<"character"> | undefined;
+  readonly assignee: BoardAssignee | undefined;
   /** 报上来的那几条，早的在前。条数满了丢最早的。 */
   readonly reports: readonly NodeReport[];
 }
@@ -145,6 +192,8 @@ export interface StoredBoard {
    * 干活变，而要比的是当初提的那一份。
    */
   readonly intake?: { readonly key: string; readonly fingerprint: string };
+  /** Set for a standing board; see `BoardProposal.standing`. */
+  readonly standing?: { readonly keepFinished: number };
 }
 
 export interface TaskBoardStore {
@@ -158,6 +207,11 @@ export interface TaskBoardStore {
    */
   admit(proposal: BoardProposal, limits?: BoardLimits): Promise<TaskBoard>;
   get(ref: ExactRef<"task-board">): TaskBoard;
+  /**
+   * The unfinished tasks a session holds, board by board: its own plan's, and those another session handed to it.
+   * Read-only; a board with none is left out.
+   */
+  assignedTo(session: ExactRef<"session">): readonly { readonly ref: ExactRef<"task-board">; readonly standing: boolean; readonly nodes: readonly TaskNode[] }[];
   /**
    * 改一个节点的状态。**必须带当前图版本**——不带就是后写赢，
    * 而两个调度者同时改同一张图时，后写赢会静默丢掉一次转换。
@@ -199,7 +253,26 @@ export interface TaskBoardStore {
     readonly ref: ExactRef<"task-board">;
     readonly expectedVersion: number;
     readonly nodeId: string;
-    readonly assignee: ExactRef<"character"> | undefined;
+    readonly assignee: BoardAssignee | undefined;
+  }): Promise<TaskBoard>;
+  /**
+   * Pass an unfinished task from its assignee to another: to a subagent that takes it on, or back from one that
+   * ended. Unlike `reassign` this works on a task already under way: its state and reports stay as they are, and a
+   * report says who handed it to whom and why, so who did what remains on the record.
+   */
+  handOver(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    /** It must still belong to this assignee (`undefined`: to no one); otherwise someone else changed it and nothing happens. */
+    readonly from: BoardAssignee | undefined;
+    readonly to: BoardAssignee | undefined;
+    readonly note: string;
+    readonly atMs: number;
+    /** The person who handed it over, when a person did (through the App); recorded on the handover entry. */
+    readonly human?: HumanPrincipal;
+    /** 不给就用默认上界：说明同样受字数上限、进展条数同样只留最近那些。 */
+    readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
   /**
    * 在一个节点上报一条进展，可以顺带把状态改掉。
@@ -216,6 +289,15 @@ export interface TaskBoardStore {
     readonly nodeId: string;
     /** 谁报的。**没绑档案就是 `undefined`**，那时报不了别人名下的活。 */
     readonly by: ExactRef<"character"> | undefined;
+    /** The reporter's session, when it runs in one: it can report on tasks assigned to that session. */
+    readonly session?: ExactRef<"session">;
+    /** The reporting person, when a person reports: it can report on tasks assigned to them. */
+    readonly human?: HumanPrincipal;
+    /**
+     * A person's decision on a task someone else holds, recorded by the App: it passes the assignee check and is
+     * recorded under `human`. Only the App's own calls set it; the model's board tools never do.
+     */
+    readonly override?: boolean;
     readonly note: string;
     readonly atMs: number;
     /** 顺带改状态。不给就只留一条进展。 */
@@ -247,12 +329,15 @@ export interface TaskBoardStore {
   subscribe(listener: (event: BoardEvent) => void): () => void;
 }
 
-/** 图上发生了什么。**订阅拿到的就是这个**，有界。 */
-export type BoardEvent =
+/** 图上发生了什么。**订阅拿到的就是这个**，有界。`board` is the id of the board it happened on. */
+export type BoardEvent = BoardChange & { readonly board: string };
+
+type BoardChange =
   | { readonly type: "node-state"; readonly nodeId: string; readonly to: NodeState }
   | { readonly type: "node-added"; readonly nodeId: string }
   | { readonly type: "rewired"; readonly nodeId: string }
   | { readonly type: "reassigned"; readonly nodeId: string }
+  | { readonly type: "handed-over"; readonly nodeId: string }
   /** 有人报了一条。**不带那句说明**——事件里只有身份和状态。 */
   | { readonly type: "node-reported"; readonly nodeId: string }
   | { readonly type: "board-cancelled" };
@@ -267,6 +352,7 @@ interface Held {
   order: string[];
   /** 吸入时那个键与提案指纹。**没给键就是没有**，那时它不参与去重。 */
   readonly intake: { readonly key: string; readonly fingerprint: string } | undefined;
+  readonly standing?: { readonly keepFinished: number };
 }
 
 /** 允许的状态转换。**终态不可改写。** */
@@ -316,7 +402,29 @@ export function createTaskBoardStore(
    */
   const ROW_VERSION = 1;
 
+  /**
+   * A standing board forgets its oldest finished nodes past its limit, never one an unfinished node still waits on;
+   * finished nodes that pointed at a forgotten one no longer do. Runs before every write, so what is kept is saved.
+   */
+  const prune = (held: Held): void => {
+    if (held.standing === undefined) return;
+    const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
+    const waitedOn = new Set(nodes.filter((node) => !isTerminal(node.state)).flatMap((node) => node.dependsOn));
+    const finished = nodes.filter((node) => isTerminal(node.state) && !waitedOn.has(node.id));
+    const drop = new Set(finished.slice(0, Math.max(0, finished.length - held.standing.keepFinished)).map((node) => node.id));
+    if (drop.size < 1) return;
+    held.order = held.order.filter((id) => !drop.has(id));
+    for (const id of drop) held.nodes.delete(id);
+    for (const id of held.order) {
+      const node = held.nodes.get(id) as TaskNode;
+      if (node.dependsOn.some((dep) => drop.has(dep))) {
+        held.nodes.set(id, { ...node, dependsOn: node.dependsOn.filter((dep) => !drop.has(dep)) });
+      }
+    }
+  };
+
   const save = async (held: Held): Promise<void> => {
+    prune(held);
     if (store === undefined) {
       return;
     }
@@ -330,6 +438,7 @@ export function createTaskBoardStore(
         version: held.version,
         nodes: held.order.map((id) => held.nodes.get(id) as TaskNode),
         ...(held.intake === undefined ? {} : { intake: held.intake }),
+        ...(held.standing === undefined ? {} : { standing: held.standing }),
       },
     });
   };
@@ -340,8 +449,8 @@ export function createTaskBoardStore(
       ref: held.ref,
       version: held.version,
       nodes,
-      // 整张图到终态 = 每个节点都到终态。
-      terminal: nodes.every((node) => isTerminal(node.state)),
+      // 整张图到终态 = 每个节点都到终态。A standing board stays open.
+      terminal: held.standing === undefined && nodes.every((node) => isTerminal(node.state)),
     };
   };
 
@@ -354,7 +463,8 @@ export function createTaskBoardStore(
   };
 
   const listeners = new Set<(event: BoardEvent) => void>();
-  const announce = (event: BoardEvent): void => {
+  const announce = (held: Held, change: BoardChange): void => {
+    const event: BoardEvent = { ...change, board: held.ref.id };
     for (const listener of listeners) {
       try {
         listener(event);
@@ -525,6 +635,7 @@ export function createTaskBoardStore(
           nodes,
           order: row.value.nodes.map((node) => node.id),
           intake: row.value.intake,
+          ...(row.value.standing === undefined ? {} : { standing: row.value.standing }),
         });
         if (row.value.intake !== undefined) {
           admitted.set(row.value.intake.key, row.value.id);
@@ -558,7 +669,11 @@ export function createTaskBoardStore(
       }
 
       // 一、体积。**超预算整张拒绝。**
-      if (proposal.nodes.length < 1) {
+      if (proposal.standing !== undefined && (!Number.isSafeInteger(proposal.standing.keepFinished) ||
+          proposal.standing.keepFinished < 0 || proposal.standing.keepFinished >= limits.maxNodes)) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `A standing board keeps 0 to ${String(limits.maxNodes - 1)} finished nodes.`);
+      }
+      if (proposal.nodes.length < 1 && proposal.standing === undefined) {
         throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "A task board needs at least one node.");
       }
       if (proposal.nodes.length > limits.maxNodes) {
@@ -652,6 +767,7 @@ export function createTaskBoardStore(
           proposal.idempotencyKey === undefined
             ? undefined
             : { key: proposal.idempotencyKey, fingerprint },
+        ...(proposal.standing === undefined ? {} : { standing: { keepFinished: proposal.standing.keepFinished } }),
       };
       for (const node of proposal.nodes) {
         held.nodes.set(node.id, {
@@ -684,6 +800,15 @@ export function createTaskBoardStore(
 
     get(ref): TaskBoard {
       return view(heldOf(ref));
+    },
+
+    assignedTo(session) {
+      const out: { ref: ExactRef<"task-board">; standing: boolean; nodes: TaskNode[] }[] = [];
+      for (const held of boards.values()) {
+        const nodes = view(held).nodes.filter((node) => node.assignee?.kind === "session" && node.assignee.id === session.id && !isTerminal(node.state));
+        if (nodes.length > 0) out.push({ ref: held.ref, standing: held.standing !== undefined, nodes });
+      }
+      return out;
     },
 
     async addNode({ ref, expectedVersion, node }): Promise<TaskBoard> {
@@ -740,7 +865,7 @@ export function createTaskBoardStore(
       normalize(held);
       held.version += 1;
       await save(held);
-      announce({ type: "node-added", nodeId: node.id });
+      announce(held, { type: "node-added", nodeId: node.id });
       return view(held);
     },
 
@@ -795,7 +920,7 @@ export function createTaskBoardStore(
       normalize(held);
       held.version += 1;
       await save(held);
-      announce({ type: "rewired", nodeId });
+      announce(held, { type: "rewired", nodeId });
       return view(held);
     },
 
@@ -820,7 +945,36 @@ export function createTaskBoardStore(
       held.nodes.set(nodeId, { ...node, assignee });
       held.version += 1;
       await save(held);
-      announce({ type: "reassigned", nodeId });
+      announce(held, { type: "reassigned", nodeId });
+      return view(held);
+    },
+
+    async handOver(input): Promise<TaskBoard> {
+      const held = guard(input.ref, input.expectedVersion);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      if (isTerminal(node.state)) {
+        // A finished task keeps who finished it.
+        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is already ${node.state}; there is nothing to hand over.`);
+      }
+      const same = (a: BoardAssignee | undefined, b: BoardAssignee | undefined): boolean =>
+        a === undefined || b === undefined ? a === b : a.kind === b.kind && a.id === b.id;
+      if (!same(node.assignee, input.from)) {
+        throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${node.id}" now belongs to ${describeAssignee(node.assignee)}, not the one handing it over.`);
+      }
+      const limits = input.limits ?? DEFAULT_BOARD_LIMITS;
+      if (input.note.length < 1 || input.note.length > limits.maxReportChars) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID",
+          `Handing a task over needs a note saying why, at most ${String(limits.maxReportChars)} characters.`);
+      }
+      const report: NodeReport = { by: undefined, ...(input.human === undefined ? {} : { human: input.human }),
+        handover: { from: input.from, to: input.to }, note: input.note, atMs: input.atMs };
+      held.nodes.set(node.id, { ...node, assignee: input.to, reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
+      held.version += 1;
+      await save(held);
+      announce(held, { type: "handed-over", nodeId: node.id });
       return view(held);
     },
 
@@ -844,10 +998,13 @@ export function createTaskBoardStore(
        * 没绑档案的那一跑（`by` 是 `undefined`）报不了任何写着名字的
        * 节点：那时根本没有「我是谁」可比，而这一栏正是「这活归谁」。
        */
-      if (node.assignee !== undefined && input.by?.id !== node.assignee.id) {
+      if (input.override === true && input.human === undefined) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "A report over the assignee must say which person decided.");
+      }
+      if (input.override !== true && !reportsFor(node.assignee, input)) {
         throw createPrologueError(
           "TASKBOARD_NOT_ASSIGNED",
-          `"${node.id}" is assigned to someone else; only its assignee reports on it.`,
+          `"${node.id}" is assigned to ${describeAssignee(node.assignee)}; only its assignee reports on it.`,
         );
       }
       if (input.note.length < 1) {
@@ -861,7 +1018,8 @@ export function createTaskBoardStore(
             "shorten it, or put the long form behind a resource reference.",
         );
       }
-      const report: NodeReport = { by: input.by, note: input.note, atMs: input.atMs };
+      const report: NodeReport = { by: input.by, ...(input.session === undefined ? {} : { session: input.session }),
+        ...(input.human === undefined ? {} : { human: input.human }), note: input.note, atMs: input.atMs };
       // 满了丢最早的那条。**不是拒绝**——正在干活的那个不该因为
       // 「说过太多次」就再也报不上来。
       const kept = [...node.reports, report].slice(-limits.maxReportsPerNode);
@@ -874,15 +1032,18 @@ export function createTaskBoardStore(
        * ready 直接报成功」会被拒绝，却已经把那句说明留在了图上——版本
        * 没加、盘上没有，只有这个进程里多了一条谁也解释不了的进展。
        */
-      if (input.to !== undefined) {
-        moveTo(held, node.id, input.to);
+      // Reporting the state a node is already in ("still running", "still blocked") is progress, not a move:
+      // the note is kept and the state is left alone. Refusing it lost the note and read like a version conflict.
+      const moves = input.to !== undefined && input.to !== node.state;
+      if (moves) {
+        moveTo(held, node.id, input.to as NodeState);
       }
       held.nodes.set(node.id, { ...(held.nodes.get(node.id) as TaskNode), reports: kept });
       held.version += 1;
       await save(held);
-      announce({ type: "node-reported", nodeId: node.id });
-      if (input.to !== undefined) {
-        announce({ type: "node-state", nodeId: node.id, to: input.to });
+      announce(held, { type: "node-reported", nodeId: node.id });
+      if (moves) {
+        announce(held, { type: "node-state", nodeId: node.id, to: input.to as NodeState });
       }
       return view(held);
     },
@@ -904,7 +1065,7 @@ export function createTaskBoardStore(
       }
       held.version += 1;
       await save(held);
-      announce({ type: "board-cancelled" });
+      announce(held, { type: "board-cancelled" });
       return view(held);
     },
 
@@ -958,7 +1119,7 @@ export function createTaskBoardStore(
       held.version += 1;
       // **落下去再返回**：写不下去是稳定错误，不是「改成功了但没存」。
       await save(held);
-      announce({ type: "node-state", nodeId: input.nodeId, to: input.to });
+      announce(held, { type: "node-state", nodeId: input.nodeId, to: input.to });
       return view(held);
     },
   };

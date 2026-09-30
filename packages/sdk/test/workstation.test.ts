@@ -227,6 +227,18 @@ describe("任务图", () => {
     expect(error.message).toContain("nothing changed");
   });
 
+  it("报一个节点已经在的状态只记进展，不算冲突；显式转换仍然严格", async () => {
+    const boards = createTaskBoardStore(newId);
+    let board = await boards.admit(good);
+    board = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "read", by: undefined, note: "started", atMs: 1, to: "running" });
+    board = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "read", by: undefined, note: "two callers found", atMs: 2, to: "running" });
+    const read = board.nodes.find((node) => node.id === "read");
+    expect(read?.state).toBe("running");
+    expect(read?.reports.map((report) => report.note)).toEqual(["started", "two callers found"]);
+    const error = await asyncFail(() => boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "read", to: "running" }));
+    expect(error.message).toContain("cannot become running");
+  });
+
   it("依赖没满足不得调度", async () => {
     const boards = createTaskBoardStore(newId);
     const board = await boards.admit(good);

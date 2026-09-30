@@ -18,6 +18,7 @@
   - **可用性：** ✅ 已建（`slots["document-parser"].impl` 收一组 `DocumentParser`，合同在 `core/parse.ts`）。**没装就明确不可用**，解析次数为零——SDK 不内置任何一个解析器，内置一个就等于替 App 选了依赖。 **OCR 走的就是这个槽**：它的合同本来就是「字节+类型→文字」，而合同上早写着「扫描件（没有文本层）是失败」——装一份认得 `image/png` 的解析器，那句话就不再是失败。不新开一个 OCR 缝。
 - **可配（`config.<模块>`）：** `config.resource.publish`（条数、体积、暂存块）、`config.resource.intake`（一批的数量与体积）。
 - **不可配（硬边界）：** 未发布的暂存块读不成正式资源。
+- 本机吸入的单份上限取当前 publish/intake 配置较小者；共享总容量在整批发布前和 Host 等待后复核，取消不会被晚发布复活。同批 add/publish 不并发，取消等待在途操作后清理。见 [消费修复合同](../../../../docs/slices/resource-intake-limits.md)。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 

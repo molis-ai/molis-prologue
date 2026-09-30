@@ -56,6 +56,11 @@ export interface AgentContextOptions {
    * **不影响分支摘要。**
    */
   readonly compactAboveTokens?: number;
+  /**
+   * An early compaction that fails does not end the run while what it has still fits the window: the run goes on with
+   * it and tries again once another `compactAboveTokens` has come in. Off by default: a failed compaction ends the run.
+   */
+  readonly continueWhenCompactionFails?: boolean;
 }
 
 export { DEFAULT_CONTEXT_WINDOW_TOKENS };
@@ -74,9 +79,15 @@ export { DEFAULT_CONTEXT_WINDOW_TOKENS };
  */
 export type AssembleAgentContext = typeof assembleAgentContext;
 
-export async function assembleAgentContext(input: {
+export async function assembleAgentContext(input: ({
+  readonly workspace?: "required";
   readonly reader: WorkspaceReader;
   readonly workingDirectory: string;
+} | {
+  readonly workspace: "none";
+  readonly reader?: never;
+  readonly workingDirectory?: never;
+}) & {
   readonly messages: readonly ModelMessage[];
   readonly options: AgentContextOptions;
   /**
@@ -166,7 +177,7 @@ export async function assembleAgentContext(input: {
   // ——不编一份。只读根上那份的话，monorepo 里最具体的那一份规矩永远
   // 不生效，而那恰恰是最该生效的一份。
   const repository: InstructionFile[] = [];
-  if (options.projectTrusted === true) {
+  if (input.workspace !== "none" && options.projectTrusted === true) {
     for (const layer of instructionLayers(input.workingDirectory)) {
       for (const name of input.config.instructionNames) {
         const path = layer === "." ? name : `${layer}/${name}`;
@@ -188,7 +199,7 @@ export async function assembleAgentContext(input: {
     maxChars: input.config.maxInstructionChars,
   });
 
-  const nested = resolveNestedRules({
+  const nested = input.workspace === "none" ? { items: [] } : resolveNestedRules({
     rules: options.nestedRules ?? [],
     ...(options.rulePaths === undefined ? {} : { paths: options.rulePaths }),
     ...(options.namedRules === undefined ? {} : { named: options.namedRules }),

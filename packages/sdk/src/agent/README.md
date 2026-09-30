@@ -1,5 +1,7 @@
 # agent
 
+连续整理沿用 App 的 compactAboveTokens：首次按完整上下文触发，实际整理后按新增量再次触发，避免保护内容引起逐工具调用。窗口硬检查和 Provider 溢出不等待新增量；无新槽、持久状态或用户设置。见 [消费触发合同](../../../../docs/slices/model-facing-gaps.md)。
+
 > 层：引擎层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/engines/agent/`](../../../../docs/product/requirements/engines/agent.md)
 > 进入队列：第 9 段
@@ -22,6 +24,13 @@
 - **不可配（硬边界）：** 冻结后的配方不可改；观察屏障不可绕。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+
+## 指令归属
+
+内置循环不替消费 App 设定本地代码检查人格或 `list/search/read` 等固定流程。
+本次配方来自原 Context/Character/项目与 App 指令；工具可用性来自冻结名单和实际规格。
+没有 Character 时仍可运行，但不暗加另一个角色。提示不是授权，Host、工具名单和审批继续强制执行。
+范围与消费验收见 [模型可见能力](../../../../docs/slices/model-facing-gaps.md)。
 
 ## 循环为什么这么长
 
@@ -63,3 +72,7 @@ Runtime 返回的 `control.steer(input)` 是异步接收回执：持久 Session 
 Agent 通过 Model 窄口保留当前 Run 完整原生响应，并仅向原协议、地址和模型续接。工具执行仍只走原 Tool/Effect 链；签名不发公开事件、不入便携事实历史。原生块按实际内容计入预算，与工具批次一并压缩或保留。跨 Run 沿 Session 事实投影。见 [消费修复合同](../../../../docs/slices/model-native-continuation.md)。
 
 上下文整理器可通过既有输入的 reportUsage 转交同 Runtime 已结算调用；父 Run 只记录归属与本轮预算，不重复记录 Runtime 总预算。硬边界、可替换摘要器、App 模型选择及失败/取消/恢复见 [整理用量合同](../../../../docs/slices/compaction-usage.md)。无新增阈值或用户设置。
+
+### Explicit workspace-free runs
+
+`Runtime.startAgentRun` accepts `workspace: "none"` with explicit `agent.toolNames: []`. It preserves the same Character, text resources, history, loop, control, budget and Session ledger while rejecting workspace access and tools. Rooted runs keep their required-root behavior. See [bounded Agent scopes](../../../../docs/slices/bounded-inference.md).

@@ -32,7 +32,8 @@ export interface NodeNetworkOptions {
 export interface OutboundInit {
   readonly method: string;
   readonly headers: Headers;
-  readonly body: Uint8Array;
+  /** 没有就是不带正文（GET）。 */
+  readonly body?: Uint8Array;
   readonly signal: AbortSignal;
 }
 
@@ -132,12 +133,14 @@ function asFetchFailure(error: unknown): TypeError {
 
 function awaitResponse(
   make: (onResponse: (res: IncomingMessage) => void) => import("node:http").ClientRequest,
-  body: Uint8Array,
+  body: Uint8Array | undefined,
 ): Promise<Response> {
   return new Promise((resolve, reject) => {
     const req = make((res) => resolve(toResponse(res)));
     req.once("error", (error) => reject(asFetchFailure(error)));
-    req.end(body);
+    // 没有正文（GET）就只收尾，不写空字节。
+    if (body === undefined) req.end();
+    else req.end(body);
   });
 }
 
@@ -181,7 +184,8 @@ export function createOutboundTransport(network: NodeNetworkOptions | undefined)
         fetch(url, {
           method: init.method,
           headers: init.headers,
-          body: init.body,
+          ...(init.body === undefined ? {} : { body: init.body }),
+          credentials: "omit",
           redirect: "manual",
           signal: init.signal,
         }),

@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import {
   closeSync,
   constants as fsConstants,
+  fchmodSync,
   readdirSync,
   writeFileSync,
   existsSync,
@@ -142,6 +143,14 @@ interface Checkpoint {
   readonly takenAtMs: number;
 }
 
+/**
+ * Every Host in this process with commands still running. When the process exits — a service stopped without closing
+ * its Runtime — their process groups go with it: a command left running in the background must not outlive the
+ * process that watches it (there would be no one to read it, stop it, or say how it ended).
+ */
+const LIVE_MUTATIONS = new Set<NodeMutation>();
+let stopsOnExit = false;
+
 export class NodeMutation {
   private readonly checkpoints = new Map<string, Checkpoint>();
   /**
@@ -176,6 +185,19 @@ export class NodeMutation {
   ) {
     this.checkpointDir = checkpointDir;
     this.hydrate();
+    LIVE_MUTATIONS.add(this);
+    if (!stopsOnExit) {
+      stopsOnExit = true;
+      process.once("exit", () => { for (const one of LIVE_MUTATIONS) one.stopAllNow(); });
+    }
+  }
+
+  /** Stop every process group still running, at once (process exit: nothing can be awaited). */
+  stopAllNow(): void {
+    for (const run of this.running.values()) {
+      if (run.pid === undefined) continue;
+      try { process.kill(-run.pid, "SIGTERM"); } catch { /* already gone */ }
+    }
   }
 
   /** 重启后把索引读回来。读不动的那一份跳过——**不因为一份坏了就全丢**。 */
@@ -657,14 +679,24 @@ export class NodeMutation {
     return existsSync(absolute) ? readFileSync(absolute, "utf8") : undefined;
   }
 
-  /** 临时文件 + fsync + 原子改名。写一半不会让原文变坏。 */
+  /**
+   * 临时文件 + fsync + 原子改名。写一半不会让原文变坏。
+   * 改已有文件时沿用它原来的权限（可执行的脚本改完仍可执行）；新文件按普通文件的默认权限（0666 减去 umask）。
+   */
   private write(absolute: string, text: string): number {
     mkdirSync(dirname(absolute), { recursive: true });
     const temp = `${absolute}.${randomBytes(6).toString("hex")}.tmp`;
     const bytes = Buffer.from(text, "utf8");
+    let mode: number | undefined;
     try {
-      const handle = openSync(temp, "wx", 0o600);
+      mode = statSync(absolute).mode & 0o7777;
+    } catch {
+      mode = undefined;
+    }
+    try {
+      const handle = openSync(temp, "wx", mode ?? 0o666);
       try {
+        if (mode !== undefined) fchmodSync(handle, mode);
         writeSync(handle, bytes);
         fsyncSync(handle);
       } finally {

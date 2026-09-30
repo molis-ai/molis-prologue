@@ -48,13 +48,14 @@ export function isChannelAllowed(allowance: NetworkAllowance, channel: NetworkCh
   return allowance[channel] === true;
 }
 
-function isLoopbackHost(host: string): boolean {
+/** Pure target classification; this never grants network permission. */
+export function isLoopbackHost(host: string): boolean {
   return (
     host === "localhost" ||
     host === "::1" ||
     host === "[::1]" ||
     host.endsWith(".localhost") ||
-    /^127\./.test(host)
+    /^127(?:\.(?:\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5])){3}$/.test(host)
   );
 }
 

@@ -80,13 +80,14 @@ function redactEntry(entry: SessionEntry): SessionEntry {
 export function serializeEvents(events: readonly ModelEvent[]): string {
   return JSON.stringify(events, (_key, value: unknown) => {
     if (value instanceof Error) {
-      const held = value as Error & { code?: string; safeMessage?: string };
+      const held = value as Error & { code?: string; safeMessage?: string; status?: unknown };
       return {
         __error: true,
         name: held.name,
         message: held.message,
         ...(held.code === undefined ? {} : { code: held.code }),
         ...(held.safeMessage === undefined ? {} : { safeMessage: held.safeMessage }),
+        ...(isSafeHttpStatus(held.status) ? { status: held.status } : {}),
       };
     }
     return value;
@@ -97,7 +98,7 @@ export function serializeEvents(events: readonly ModelEvent[]): string {
 export function deserializeEvents(text: string): readonly ModelEvent[] {
   const parsed: unknown = JSON.parse(text, (_key, value: unknown) => {
     if (value !== null && typeof value === "object" && (value as { __error?: unknown }).__error === true) {
-      const held = value as { name: string; message: string; code?: string; safeMessage?: string };
+      const held = value as { name: string; message: string; code?: string; safeMessage?: string; status?: unknown };
       const error = new Error(held.message);
       Object.defineProperties(error, {
         name: { value: held.name, enumerable: true },
@@ -105,6 +106,7 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
         ...(held.safeMessage === undefined
           ? {}
           : { safeMessage: { value: held.safeMessage, enumerable: true } }),
+        ...(isSafeHttpStatus(held.status) ? { status: { value: held.status, enumerable: true } } : {}),
       });
       return error;
     }
@@ -114,6 +116,10 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
   }
   return parsed as readonly ModelEvent[];
+}
+
+function isSafeHttpStatus(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 400 && value <= 599;
 }
 
 /** 一个稳定的摘要。**不是加密**——它只回答「这包有没有被改过」。 */

@@ -355,13 +355,18 @@ export async function openMcpHttp(input: {
         await stopHostStream();
         return;
       }
-      abortError ??=
-        dispatched && ready && inputPost.rpcMethod !== "initialize"
-          ? unknownMcpResult(inputPost.rpcMethod)
-          : cancelledBeforeSend(inputPost.rpcMethod);
       sealed = true;
       if (cancelJob === undefined) {
-        cancelJob = Promise.all([sendCancelled(), stopHostStream()]).then(() => undefined);
+        cancelJob = (async () => {
+          // Entering execute is not proof of dispatch: the Host may still be awaiting the App's final authority check.
+          await stopHostStream();
+          if (handle !== undefined) {
+            const inspected = await input.port.inspectModelNetwork(handle).catch(() => undefined);
+            if (inspected?.dispatched === false) dispatched = false;
+          }
+          abortError = unknownOrCancel();
+          await sendCancelled();
+        })();
         watch(cancelJob);
       }
       await cancelJob;

@@ -17,6 +17,7 @@ import {
   HOST_PROTOCOL_MINOR,
   CHANNELS_NEEDING_CREDENTIAL,
   isChannelAllowed,
+  isLoopbackHost,
   type NetworkAllowance,
   patchBaseUnchanged,
 } from "../../host/core/index.js";
@@ -396,6 +397,8 @@ export function createMemoryHost(
     },
     async prepareModelNetwork(input): Promise<ModelNetworkHandle> {
       commandCount += 1;
+      if (input.imageDownloadOf || input.method === "GET") throw createPrologueError("HOST_CAPABILITY_MISSING", "Memory Host image download requires a real Node Host test.");
+      const localNoAuth = input.authScheme === "none" && input.credentialRef === undefined && allowance.loopback === true && isLoopbackHost(new URL(input.endpoint).hostname);
       if (!isChannelAllowed(allowance, input.channel)) {
         throw createPrologueError(
           "NETWORK_CHANNEL_DENIED",
@@ -428,7 +431,7 @@ export function createMemoryHost(
        * 上**永远走不通**的路在替身上是绿的。
        */
       if (input.credentialRef === undefined) {
-        if (CHANNELS_NEEDING_CREDENTIAL.includes(input.channel)) {
+        if (CHANNELS_NEEDING_CREDENTIAL.includes(input.channel) && !localNoAuth) {
           throw createPrologueError(
             "MODEL_NETWORK_FAILED",
             `Egress on the "${input.channel}" channel needs a credential.`,

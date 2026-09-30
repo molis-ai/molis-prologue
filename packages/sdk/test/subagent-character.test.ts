@@ -202,21 +202,34 @@ describe("派出去的子 Agent 能点名一个角色", () => {
     expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read"]);
   });
 
-  it("**档案要的比天花板宽：整次派出失败，那个孩子一次都没上线**", async () => {
+  it("**档案声明、父亲也有的工具直接给上：派出时少写一个不再整次失败**", async () => {
     /*
-     * 父亲**有** `write`，但这一次派出只要了 `read`，而档案声明
-     * `read` 和 `write`。
+     * 父亲有 `write`，这一次派出只写了 `read`，而档案声明 `read` 和 `write`。
      *
-     * 天花板是求交后那份名单，不是父亲手上全部。所以这是一次扩权
-     * 尝试：**不是「尽力给一部分」**——一份档案拿不到它声明的东西，
-     * 它就不是当初被点头的那份档案了。这条语义在 `character/profile`
-     * 的绑定预检那儿，这里只是证明子 Agent 这条路也走它。
+     * 用户定的是"就给工具"：点名的角色带着它声明的工具去，只要父亲自己有。原来这里整次派出失败，
+     * 模型只是在名单里漏写一个，就要重派、再审一次。
      */
     const { bodies, terminal, toolResults } = await dispatch({
       character: "reviewer@1",
       characterTools: ["read", "write"],
       tools: ["read"],
       parentTools: ["read", "write", "dispatch-subagent"],
+    });
+    expect(terminal?.type).toBe("completed");
+    expect(toolResults).toContain("subagent reviewer@1 completed");
+    expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read", "write"]);
+  });
+
+  it("**档案要的工具父亲没有：整次派出失败，那个孩子一次都没上线**", async () => {
+    /*
+     * 孩子永远拿不到父亲没有的东西。档案要 `write`，而父亲这一次没开 `write`：这是扩权尝试，
+     * 不是「尽力给一部分」。
+     */
+    const { bodies, terminal, toolResults } = await dispatch({
+      character: "reviewer@1",
+      characterTools: ["read", "write"],
+      tools: ["read"],
+      parentTools: ["read", "dispatch-subagent"],
     });
     // 父亲自己没死：拒绝一次派出不等于把这条 Run 弄坏。
     expect(terminal?.type).toBe("completed");
@@ -233,6 +246,14 @@ describe("派出去的子 Agent 能点名一个角色", () => {
      */
     const { toolResults } = await dispatch({ character: "reviewer" });
     expect(toolResults).toContain("latest by name");
+  });
+
+  it("**点了登记过的角色却写错版本：审查之前就拒，并说出现有的版本**", async () => {
+    const { toolResults, bodies } = await dispatch({ character: "reviewer@2" });
+    expect(toolResults).toContain("CHARACTER_NOT_FOUND");
+    expect(toolResults).toContain("reviewer@2");
+    expect(toolResults).toContain("use one of: reviewer@1. Nothing was dispatched.");
+    expect(bodies).toHaveLength(2);
   });
 
   it("**点了一个没登记的角色：派不出去，而且孩子没上线**", async () => {
