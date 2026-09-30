@@ -64,7 +64,7 @@ export interface AgentControl {
    * **不新开 Session，不排进等待队列。** 取消 / 停止盖过它；`resume()` 提前叫醒；
    * 期间的转向排着队，醒来那一刻一次带上。超上限当场失败、零变化。
    */
-  sleep(ms: number): { readonly untilMs: number };
+  sleep(ms: number): Promise<{ readonly untilMs: number }>;
   /** 睡到什么时候（墙钟毫秒）。没睡就是 `undefined`。 */
   readonly sleepUntilMs: number | undefined;
   /**
@@ -159,9 +159,10 @@ export function createAgentControl(
     readonly onModelSwitch?: (target: ModelTarget) => Promise<void>;
     /**
      * 睡眠的定时器归装配根：这一层不碰时钟也不起定时器。到点叫 `resume()`。
-     * 回来的是「现在几点」——`untilMs` 由它算，账上才对得上 Host 的钟。
+     * 回来的是「现在几点」——**从 Host 的钟读**，所以是异步的；`untilMs`
+     * 由它算，账上才对得上 Host 的钟。
      */
-    readonly onSleep?: (ms: number) => { readonly nowMs: number };
+    readonly onSleep?: (ms: number) => Promise<{ readonly nowMs: number }>;
     /** 一次能睡多久。不给就是不许睡。 */
     readonly maxSleepMs?: number;
   },
@@ -255,7 +256,7 @@ export function createAgentControl(
       notify();
     },
 
-    sleep(ms): { readonly untilMs: number } {
+    async sleep(ms): Promise<{ readonly untilMs: number }> {
       assertLive("put to sleep");
       if (state !== "running") {
         throw createPrologueError("AGENT_CONTROL_INVALID", `This agent run is ${state}; only a running run can sleep.`);
@@ -271,7 +272,11 @@ export function createAgentControl(
         // 超上限就失败，不悄悄截短——截短之后模型以为睡够了。
         throw createPrologueError("AGENT_CONTROL_INVALID", `A sleep may last at most ${String(max)} ms; ${String(ms)} ms was asked.`);
       }
-      const { nowMs } = hooks.onSleep(ms);
+      const { nowMs } = await hooks.onSleep(ms);
+      if (state !== "running") {
+        // 读钟这一瞬里这一跑结束或被停了：不睡，定时器到点看见不是 sleeping 就什么也不做。
+        throw createPrologueError("AGENT_CONTROL_INVALID", `This agent run is ${state}; only a running run can sleep.`);
+      }
       state = "sleeping";
       sleepUntilMs = nowMs + ms;
       notify();

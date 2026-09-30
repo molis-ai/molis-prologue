@@ -4931,14 +4931,16 @@ export async function createRuntime(
          * 睡眠的定时器在这儿：域这一层不碰时钟也不起定时器。到点只是
          * `resume()`——中途被取消、被人提前叫醒的，到点再来就是空操作。
          * `unref`：一条十分钟的睡眠不该拖住进程退出。
+         * 「现在几点」**从 Host 的钟读**，不直取系统时钟——`untilMs` 才对得上账。
          */
         maxSleepMs: config.agent.sleep.maxMs,
-        onSleep: (ms) => {
+        onSleep: async (ms) => {
+          const nowMs = (await runtime.readClock()).wallTimeMs;
           const timer = setTimeout(() => {
             if (control.state === "sleeping") control.resume();
           }, ms);
           timer.unref?.();
-          return { nowMs: Date.now() };
+          return { nowMs };
         },
       });
       /*

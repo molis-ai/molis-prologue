@@ -679,7 +679,7 @@ export function createSystemToolRunner(input: {
   /**
    * 让这一跑睡一会儿：落到 Agent 控制面的 `sleep`。没接就是这一次不在一条 Run 里跑。
    */
-  readonly sleep?: (ms: number) => { readonly untilMs: number };
+  readonly sleep?: (ms: number) => Promise<{ readonly untilMs: number }>;
   /**
    * 写后诊断：`write` / `edit` 落盘之后、这次工具执行还没返回时调一次，回来的
    * 字拼进这次写入的观察。**不给就不调**（默认关）；它自己不能让写入失败。
@@ -1866,7 +1866,7 @@ export function createSystemToolRunner(input: {
         }
         const ms = typeof args.ms === "number" ? args.ms : Number.NaN;
         // 上限与形状在控制面核：超了当场失败，不截短。
-        const { untilMs } = input.sleep(ms);
+        const { untilMs } = await input.sleep(ms);
         return `sleeping ${String(ms)} ms (until ${String(untilMs)}); this batch finishes first and the run continues on its own when the time is up`;
       }
 

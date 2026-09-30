@@ -152,7 +152,7 @@ describe("Run 内自节奏休眠", () => {
      * 请求都在 150ms 以后才发出。
      */
     const sleptAt = Date.now();
-    const { untilMs } = control.sleep(150);
+    const { untilMs } = await control.sleep(150);
     expect(control.state).toBe("sleeping");
     expect(control.sleepUntilMs).toBe(untilMs);
     expect((await done).type).toBe("completed");
@@ -164,10 +164,10 @@ describe("Run 内自节奏休眠", () => {
 
   it("不是正整数、已经结束的跑：明确拒绝", async () => {
     const { runtime, control, done } = await boot([says("done")]);
-    expect(() => control.sleep(0)).toThrow(/positive whole number/);
-    expect(() => control.sleep(1.5)).toThrow(/positive whole number/);
+    await expect(control.sleep(0)).rejects.toThrow(/positive whole number/);
+    await expect(control.sleep(1.5)).rejects.toThrow(/positive whole number/);
     await done;
-    expect(() => control.sleep(10)).toThrow(/RUN_NOT_RUNNING|completed/);
+    await expect(control.sleep(10)).rejects.toThrow(/RUN_NOT_RUNNING|completed/);
     await runtime.shutdown();
   });
 });
