@@ -17,6 +17,7 @@ const ID: &str = "PROLOGUE_LEASE_ID";
 const OUT: &str = "PROLOGUE_LEASE_OUT";
 const CMD: &str = "PROLOGUE_LEASE_CMD";
 const READY: &str = "PROLOGUE_LEASE_READY";
+const TIMEOUT: &str = "PROLOGUE_LEASE_TIMEOUT";
 
 #[test]
 fn lease_worker() {
@@ -64,6 +65,19 @@ fn run_worker(op: &str) -> Result<(), i32> {
             Ok(rows) => write_ok(&out, serde_json::to_value(rows).unwrap()),
             Err(err) => Err(write_fail(&out, err.code(), err.to_string())),
         },
+        "wait" => {
+            // 真实的另一个进程在排队：票落盘、按间隔复核、拿到才返回。
+            let resource = std::env::var(RESOURCE).map_err(|_| 3)?;
+            let ttl: f64 = std::env::var(TTL).ok().and_then(|v| v.parse().ok()).unwrap_or(60_000.0);
+            let timeout: f64 = std::env::var(TIMEOUT).ok().and_then(|v| v.parse().ok()).unwrap_or(5_000.0);
+            if let Ok(ready) = std::env::var(READY) {
+                let _ = fs::write(ready, b"ready");
+            }
+            match store.wait(&resource, ttl, timeout, &|| false) {
+                Ok(lease) => write_ok(&out, serde_json::to_value(lease).unwrap()),
+                Err(err) => Err(write_fail(&out, err.code(), err.to_string())),
+            }
+        }
         "session" => run_session(&store, &out),
         _ => Err(3),
     }
@@ -465,5 +479,117 @@ fn expiry_reacquire_waits_on_the_existing_guard() {
     if let Some(mut child) = b_child.0.take() {
         let _ = child.wait();
     }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+// ---- 排队：拿不到可登记「轮到我叫我」 ----
+
+#[test]
+fn waiter_gets_the_lease_only_after_release() {
+    let dir = temp_dir("queue-release");
+    let holder = LeaseStore::open(dir.clone()).expect("holder");
+    let held = holder.acquire("patch:/q.ts", 60_000.0).expect("held");
+    let waiter_dir = dir.clone();
+    let started = std::time::Instant::now();
+    let waiter = thread::spawn(move || {
+        let store = LeaseStore::open(waiter_dir).expect("waiter");
+        store.wait("patch:/q.ts", 60_000.0, 5_000.0, &|| false)
+    });
+    thread::sleep(Duration::from_millis(200));
+    holder.release(&held.id).expect("release");
+    let got = waiter.join().expect("join").expect("waited lease");
+    assert_eq!(got.resource, "patch:/q.ts");
+    assert_ne!(got.id, held.id);
+    // 放开之前拿不到：等待的时间至少覆盖了持有的那 200ms。
+    assert!(started.elapsed() >= Duration::from_millis(200));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn wait_times_out_and_withdraws_the_ticket() {
+    let dir = temp_dir("queue-timeout");
+    let holder = LeaseStore::open(dir.clone()).expect("holder");
+    let held = holder.acquire("patch:/t.ts", 60_000.0).expect("held");
+    let waiter = LeaseStore::open(dir.clone()).expect("waiter");
+    let err = waiter
+        .wait("patch:/t.ts", 60_000.0, 150.0, &|| false)
+        .expect_err("still held");
+    assert_eq!(err.code(), "LEASE_WAIT_TIMEOUT");
+    holder.release(&held.id).expect("release");
+    // 票撤掉了：后来的人直接拿得到，不被一张过期的票挡住。
+    let later = LeaseStore::open(dir.clone()).expect("later");
+    assert!(later.acquire("patch:/t.ts", 60_000.0).is_ok());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn acquire_does_not_jump_a_queued_waiter() {
+    let dir = temp_dir("queue-no-barge");
+    let holder = LeaseStore::open(dir.clone()).expect("holder");
+    let held = holder.acquire("patch:/b.ts", 60_000.0).expect("held");
+    let waiter_dir = dir.clone();
+    let waiter = thread::spawn(move || {
+        let store = LeaseStore::open(waiter_dir).expect("waiter");
+        store.wait("patch:/b.ts", 60_000.0, 5_000.0, &|| false)
+    });
+    thread::sleep(Duration::from_millis(120));
+    holder.release(&held.id).expect("release");
+    // 刚放开、队首还没复核到——后来者直接申请也拿不到，说的是「有人在等」。
+    let barger = LeaseStore::open(dir.clone()).expect("barger");
+    let err = barger.acquire("patch:/b.ts", 60_000.0).expect_err("queued ahead");
+    assert_eq!(err.code(), "LEASE_HELD");
+    assert!(err.to_string().contains("queued ahead"), "{err}");
+    let got = waiter.join().expect("join").expect("waiter wins");
+    assert_eq!(got.resource, "patch:/b.ts");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cancel_withdraws_the_ticket() {
+    let dir = temp_dir("queue-cancel");
+    let holder = LeaseStore::open(dir.clone()).expect("holder");
+    let held = holder.acquire("patch:/c.ts", 60_000.0).expect("held");
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let check = std::sync::Arc::clone(&flag);
+    let waiter_dir = dir.clone();
+    let waiter = thread::spawn(move || {
+        let store = LeaseStore::open(waiter_dir).expect("waiter");
+        store.wait("patch:/c.ts", 60_000.0, 5_000.0, &|| check.load(std::sync::atomic::Ordering::SeqCst))
+    });
+    thread::sleep(Duration::from_millis(120));
+    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    let err = waiter.join().expect("join").expect_err("cancelled");
+    assert_eq!(err.code(), "CANCELLED");
+    holder.release(&held.id).expect("release");
+    // 票撤掉了，别人拿得到。
+    let later = LeaseStore::open(dir.clone()).expect("later");
+    assert!(later.acquire("patch:/c.ts", 60_000.0).is_ok());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn another_process_waits_its_turn() {
+    // 真实两个进程：父进程占着，子进程排队；父放开之后子进程才拿到。
+    let dir = temp_dir("queue-process");
+    let holder = LeaseStore::open(dir.clone()).expect("holder");
+    let held = holder.acquire("patch:/p.ts", 60_000.0).expect("held");
+    let out = dir.join("waiter.json");
+    let ready = dir.join("ready");
+    let mut child = spawn(&dir, "wait", &out);
+    child
+        .env(RESOURCE, "patch:/p.ts")
+        .env(TTL, "60000")
+        .env(TIMEOUT, "10000")
+        .env(READY, &ready);
+    let child = child.spawn().expect("child");
+    assert!(wait_exists(&ready), "child never started waiting");
+    thread::sleep(Duration::from_millis(250));
+    assert!(!out.exists(), "the child must not get the lease while it is held");
+    holder.release(&held.id).expect("release");
+    let child = child.wait_with_output().expect("child wait");
+    let got = wait_out(&out);
+    assert_eq!(got["ok"], true, "child={got} status={:?}", child.status);
+    assert_eq!(got["value"]["resource"], "patch:/p.ts");
+    assert_ne!(got["value"]["id"], serde_json::Value::String(held.id.clone()));
     let _ = fs::remove_dir_all(&dir);
 }

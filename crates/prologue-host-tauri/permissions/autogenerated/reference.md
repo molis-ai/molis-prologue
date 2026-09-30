@@ -383,6 +383,58 @@ Denies the lease_renew command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host-tauri:allow-lease-wait`
+
+</td>
+<td>
+
+Enables the lease_wait command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-lease-wait`
+
+</td>
+<td>
+
+Denies the lease_wait command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-lease-wait-cancel`
+
+</td>
+<td>
+
+Enables the lease_wait_cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-lease-wait-cancel`
+
+</td>
+<td>
+
+Denies the lease_wait_cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host-tauri:allow-model-network-cancel`
 
 </td>
@@ -1246,7 +1298,7 @@ Denies the workspace_write_interactive command without any pre-configured scope.
 </td>
 <td>
 
-Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take or release the matching workspace lease.
+Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take, wait for, or release the matching workspace lease.
 
 </td>
 </tr>
@@ -1259,7 +1311,7 @@ Apply patches, delete or move paths inside an authorized root, rewind to a check
 </td>
 <td>
 
-Acquire, renew, release, and list Host-owned cross-process leases. File writes and commands are NOT included.
+Acquire, wait for, renew, release, and list Host-owned cross-process leases. File writes and commands are NOT included.
 
 </td>
 </tr>

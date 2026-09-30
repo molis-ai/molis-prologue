@@ -8,7 +8,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use prologue_host_contract::HostError;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,10 @@ const MAX_STEM_BYTES: usize = 240;
 const MAX_LEASE_ID_BYTES: usize = 128;
 const MIN_TTL_MS: f64 = 1.0;
 const MAX_TTL_MS: f64 = 86_400_000.0;
+/// 排队时多久复核一次别的进程放开了没有。
+const WAIT_POLL: Duration = Duration::from_millis(50);
+/// 票号的进程内序号：同一进程（几个窗口）同一毫秒登记，靠它分先后。
+static TICKET_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// 交给 JS 的租约回执。**没有磁盘路径。**
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,6 +51,17 @@ struct OnDisk {
     resource: String,
     holder: String,
     lease_id: String,
+    expires_at_ms: u64,
+}
+
+/// 排队的一张票。到期时刻就是它自己的超时：崩溃的等待者到点出队。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Ticket {
+    resource: String,
+    holder: String,
+    ticket_id: String,
+    enqueued_at_ms: u64,
     expires_at_ms: u64,
 }
 
@@ -84,6 +99,12 @@ impl LeaseStore {
             }
             Some(held) if held.expires_at_ms > now => Err(held_error(resource, &held.holder)),
             existing => {
+                // **不插队。** 有人登记在前，空着也不是你的——不然排队就只是
+                // 「谁复核得勤谁拿到」。
+                let ahead = live_tickets(&self.waiters_dir(&stem)?, resource, now)?.len();
+                if ahead > 0 {
+                    return Err(queued_error(resource, ahead));
+                }
                 let lease = OnDisk {
                     resource: resource.to_string(),
                     holder: self.holder.clone(),
@@ -93,6 +114,90 @@ impl LeaseStore {
                 write_record(&record_path, &lease, existing.is_none())?;
                 Ok(to_lease(&lease))
             }
+        }
+    }
+
+    /// 拿不到就登记排队，**轮到我叫我**。
+    ///
+    /// 先来先得：票落在 `<stem>.waiters/`，轮到队首而且资源空着才建租约，
+    /// 仍在同一把 guard 锁下、仍走 `create_new`。`timeout_ms` 内没轮到报
+    /// `LEASE_WAIT_TIMEOUT`，`cancelled` 变真报 `CANCELLED`；两种都撤票。
+    /// 别的进程放开这件事从这里看不见，所以按固定间隔复核。
+    pub fn wait(
+        &self,
+        resource: &str,
+        ttl_ms: f64,
+        timeout_ms: f64,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Lease, HostError> {
+        #[cfg(not(unix))]
+        {
+            let _ = (resource, ttl_ms, timeout_ms, cancelled);
+            return Err(platform());
+        }
+        let stem = encode_stem(resource)?;
+        let ttl = parse_ttl(ttl_ms)?;
+        let timeout = parse_timeout(timeout_ms)?;
+        let record_path = self.record_path(&stem)?;
+        let guard_path = self.guard_path(&stem)?;
+        let waiters = self.waiters_dir(&stem)?;
+        let (ticket, ticket_path) = {
+            let _guard = FileLock::exclusive(&guard_path)?;
+            fs::create_dir_all(&waiters).map_err(|_| unavailable())?;
+            let now = wall_ms()?;
+            let ticket = Ticket {
+                resource: resource.to_string(),
+                holder: self.holder.clone(),
+                ticket_id: format!(
+                    "w-{now:016x}-{:016x}-{}",
+                    TICKET_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+                    Uuid::new_v4()
+                ),
+                enqueued_at_ms: now,
+                expires_at_ms: now.saturating_add(timeout),
+            };
+            let path = waiters.join(format!("{}.wait", ticket.ticket_id));
+            write_ticket(&path, &ticket)?;
+            (ticket, path)
+        };
+        loop {
+            if cancelled() {
+                let _ = fs::remove_file(&ticket_path);
+                return Err(cancelled_error(resource));
+            }
+            {
+                let _guard = FileLock::exclusive(&guard_path)?;
+                let now = wall_ms()?;
+                if now >= ticket.expires_at_ms {
+                    let _ = fs::remove_file(&ticket_path);
+                    return Err(timeout_error(resource));
+                }
+                let existing = read_record(&record_path)?;
+                let free = match &existing {
+                    Some(held) if held.resource != resource => {
+                        let _ = fs::remove_file(&ticket_path);
+                        return Err(unavailable());
+                    }
+                    Some(held) => held.expires_at_ms <= now,
+                    None => true,
+                };
+                if free {
+                    // 轮到我了吗？队首不是我就继续等——空着也不抢。
+                    let head = live_tickets(&waiters, resource, now)?.into_iter().next();
+                    if head.map(|one| one.ticket_id == ticket.ticket_id).unwrap_or(false) {
+                        let lease = OnDisk {
+                            resource: resource.to_string(),
+                            holder: self.holder.clone(),
+                            lease_id: format!("lease-{}", Uuid::new_v4()),
+                            expires_at_ms: now.saturating_add(ttl),
+                        };
+                        write_record(&record_path, &lease, existing.is_none())?;
+                        let _ = fs::remove_file(&ticket_path);
+                        return Ok(to_lease(&lease));
+                    }
+                }
+            }
+            std::thread::sleep(WAIT_POLL);
         }
     }
 
@@ -194,6 +299,10 @@ impl LeaseStore {
         inside(&self.root, self.root.join(format!("{stem}.guard")))
     }
 
+    fn waiters_dir(&self, stem: &str) -> Result<PathBuf, HostError> {
+        inside(&self.root, self.root.join(format!("{stem}.waiters")))
+    }
+
     fn find_resource(&self, lease_id: &str) -> Result<Option<String>, HostError> {
         let entries = fs::read_dir(&self.root).map_err(|_| unavailable())?;
         for entry in entries {
@@ -255,6 +364,68 @@ fn parse_ttl(ttl_ms: f64) -> Result<u64, HostError> {
         return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "Lease ttlMs is invalid."));
     }
     Ok(ttl_ms.floor() as u64)
+}
+
+fn parse_timeout(timeout_ms: f64) -> Result<u64, HostError> {
+    if !timeout_ms.is_finite() || timeout_ms < MIN_TTL_MS || timeout_ms > MAX_TTL_MS {
+        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "Lease timeoutMs is invalid."));
+    }
+    Ok(timeout_ms.floor() as u64)
+}
+
+/// 这个资源现在还算数的票，按登记顺序。**过期的顺手清掉**——崩溃的
+/// 等待者不该堵住后面的人。调用方持有 guard 锁。
+fn live_tickets(dir: &Path, resource: &str, now: u64) -> Result<Vec<Ticket>, HostError> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => return Err(unavailable()),
+    };
+    let mut out = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|_| unavailable())?;
+        let path = entry.path();
+        if !entry.file_name().to_string_lossy().ends_with(".wait") {
+            continue;
+        }
+        let Ok(mut file) = open_lease_file(&path) else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if file.read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        let Ok(ticket) = serde_json::from_slice::<Ticket>(&bytes) else {
+            // 读不懂的票**当成没有**：一张坏票把队伍永远堵死，比一次多余的
+            // 争抢坏得多。
+            let _ = fs::remove_file(&path);
+            continue;
+        };
+        if ticket.resource != resource {
+            continue;
+        }
+        if ticket.expires_at_ms <= now {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        out.push(ticket);
+    }
+    out.sort_by(|a, b| {
+        a.enqueued_at_ms
+            .cmp(&b.enqueued_at_ms)
+            .then_with(|| a.ticket_id.cmp(&b.ticket_id))
+    });
+    Ok(out)
+}
+
+fn write_ticket(path: &Path, ticket: &Ticket) -> Result<(), HostError> {
+    let bytes = serde_json::to_vec(ticket).map_err(|_| unavailable())?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|_| unavailable())?;
+    file.write_all(&bytes).map_err(|_| unavailable())
 }
 
 fn parse_lease_id(lease_id: &str) -> Result<(), HostError> {
@@ -417,6 +588,27 @@ fn held_error(resource: &str, holder: &str) -> HostError {
         "LEASE_HELD",
         format!("\"{resource}\" is held by {holder}."),
     )
+}
+
+fn queued_error(resource: &str, ahead: usize) -> HostError {
+    HostError::new(
+        "LEASE_HELD",
+        format!(
+            "\"{resource}\" is free but {ahead} {} queued ahead; wait your turn.",
+            if ahead == 1 { "waiter is" } else { "waiters are" }
+        ),
+    )
+}
+
+fn timeout_error(resource: &str) -> HostError {
+    HostError::new(
+        "LEASE_WAIT_TIMEOUT",
+        format!("\"{resource}\" did not become available in time; the wait was withdrawn."),
+    )
+}
+
+fn cancelled_error(resource: &str) -> HostError {
+    HostError::new("CANCELLED", format!("Waiting for \"{resource}\" was cancelled."))
 }
 
 fn lost() -> HostError {

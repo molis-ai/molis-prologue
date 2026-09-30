@@ -103,7 +103,11 @@ struct HostState {
     /// 这一次的沙箱档。**默认最严**——不声明就是只读。
     sandbox: Mutex<String>,
     /// 跨进程租约。落在 App 私有数据目录，锁在原生这一侧。
-    leases: crate::lease::LeaseStore,
+    ///
+    /// `Arc`：排队等租约要丢到阻塞线程里等，取消 IPC 才能同时进来。
+    leases: Arc<crate::lease::LeaseStore>,
+    /// 正在排队的等待，按 JS 给的 `waitId`。取消命令翻这一位，等待当场返回。
+    lease_waits: Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
 }
 
 /// 落盘根目录。这是 Host 的内部事实，**不出现在任何回执里**。
@@ -243,6 +247,8 @@ pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
             workspace_read_interactive,
             workspace_close_interactive,
             lease_acquire,
+            lease_wait,
+            lease_wait_cancel,
             lease_renew,
             lease_release,
             lease_list,
@@ -261,7 +267,8 @@ pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
                 credential_write: Mutex::new(()),
                 next_dispatch: Mutex::new(1),
                 sandbox: Mutex::new("read-only".to_string()),
-                leases: crate::lease::LeaseStore::open(lease_root(app)?)?,
+                leases: Arc::new(crate::lease::LeaseStore::open(lease_root(app)?)?),
+                lease_waits: Mutex::new(HashMap::new()),
             });
             Ok(())
         })
@@ -643,6 +650,56 @@ fn lease_acquire(
     state: State<'_, HostState>,
 ) -> Result<crate::lease::Lease, HostError> {
     state.leases.acquire(&resource, ttl_ms)
+}
+
+#[tauri::command]
+async fn lease_wait(
+    resource: String,
+    ttl_ms: f64,
+    timeout_ms: f64,
+    wait_id: String,
+    state: State<'_, HostState>,
+) -> Result<crate::lease::Lease, HostError> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    if wait_id.is_empty() || wait_id.len() > 128 {
+        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "Lease waitId is invalid."));
+    }
+    let flag = Arc::new(AtomicBool::new(false));
+    {
+        let mut waits = state
+            .lease_waits
+            .lock()
+            .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "Host state is poisoned."))?;
+        if waits.contains_key(&wait_id) {
+            return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "That lease waitId is already waiting."));
+        }
+        waits.insert(wait_id.clone(), Arc::clone(&flag));
+    }
+    let leases = Arc::clone(&state.leases);
+    let check = Arc::clone(&flag);
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        leases.wait(&resource, ttl_ms, timeout_ms, &|| check.load(Ordering::SeqCst))
+    })
+    .await
+    .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "The lease wait task did not finish."));
+    if let Ok(mut waits) = state.lease_waits.lock() {
+        waits.remove(&wait_id);
+    }
+    result?
+}
+
+/// 取消一次排队。**已经拿到的那份由 JS 当场放开**——这里只翻位。
+#[tauri::command]
+fn lease_wait_cancel(wait_id: String, state: State<'_, HostState>) -> Result<(), HostError> {
+    use std::sync::atomic::Ordering;
+    let waits = state
+        .lease_waits
+        .lock()
+        .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "Host state is poisoned."))?;
+    if let Some(flag) = waits.get(&wait_id) {
+        flag.store(true, Ordering::SeqCst);
+    }
+    Ok(())
 }
 
 #[tauri::command]

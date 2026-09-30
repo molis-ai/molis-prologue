@@ -371,8 +371,15 @@ export function createWorkspaceMutator(input: {
    * **不给就用只有内置名单的那一份**——这一条没有「不设防」的口子。
    */
   readonly secrets?: SecretScanner;
+  /**
+   * 补丁租约被别的窗口占着时最多等多久。**不给或 `0` 就不等**，立刻报
+   * `LEASE_HELD`。大于零时登记排队、轮到再写——等到之后 Host 仍核基础
+   * 内容，另一个窗口真改过就是 `PATCH_BASE_CHANGED`，不覆盖。
+   */
+  readonly leaseWaitMs?: number;
 }): WorkspaceMutator {
   const rootRef: ExactRef<"authorized-root"> = input.root.ref;
+  const leaseWaitMs = input.leaseWaitMs ?? 0;
   const secrets = input.secrets ?? createSecretScanner();
   /** 写盘那一刻这是哪一次 Run。不给就是不属于任何一次。 */
   const runIdNow = (): string | undefined => input.runId?.();
@@ -437,6 +444,8 @@ export function createWorkspaceMutator(input: {
    * 只对这一份 mutator 生效——相邻 Run 各有各的 mutator。
    */
   let aborted = false;
+  /** 排队等租约的那一段按它取消：票撤掉，不留一份没人要的租约。 */
+  const abortController = new AbortController();
   /** 正在等人或正在派出的前台命令。取消按它通知 Host。 */
   const inflight = new Set<string>();
   /**
@@ -630,11 +639,19 @@ export function createWorkspaceMutator(input: {
          * 进程之外也成立。
          *
          * 拿不到就是**别人正在改这个文件**——报出来让人等，不覆盖。
+         * App 配了 `leaseWaitMs` 就登记排队、轮到再写：排队解决的是
+         * 「瞬时撞上」，不是「合并冲突」——等到之后 Host 仍核基础内容。
          */
-        const lease = await input.host.acquireLease({
-          resource: `patch:${rootRef.id}:${plan.path}`,
-          ttlMs: PATCH_LEASE_MS,
-        });
+        const resource = `patch:${rootRef.id}:${plan.path}`;
+        const lease =
+          leaseWaitMs > 0
+            ? await input.host.waitLease({
+                resource,
+                ttlMs: PATCH_LEASE_MS,
+                timeoutMs: leaseWaitMs,
+                signal: abortController.signal,
+              })
+            : await input.host.acquireLease({ resource, ttlMs: PATCH_LEASE_MS });
         try {
           await input.effects.dispatch(effect.ref, {
             // Host 复核在它自己那一侧：applyPatch 会比对基础内容。
@@ -789,6 +806,7 @@ export function createWorkspaceMutator(input: {
 
     async abortForeground(): Promise<void> {
       aborted = true;
+      abortController.abort();
       // 先记下原因再等 Host：和工具期限交错时，第一次接受的留下。
       for (const id of inflight) {
         rememberStop(id, "cancelled");

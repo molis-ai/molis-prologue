@@ -237,6 +237,13 @@ export interface NodeHostOptions {
    * that failed after its response started never is (its answer would be spliced from two).
    */
   readonly retryUnansweredModelCalls?: boolean;
+  /**
+   * 排队等租约时多久复核一次别的进程放开了没有。默认 50ms。
+   *
+   * 别的进程放开这件事从这个进程看不见，只能复核；同一进程里放开的
+   * 立刻叫醒，不经这个间隔。跑批的 CI 可以拉长，交互式窗口保持默认。
+   */
+  readonly leaseWaitPollMs?: number;
 }
 
 /**
@@ -339,6 +346,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
     directory: join(storageRoot, "leases"),
     holder: `pid-${process.pid}`,
     now: () => Date.now(),
+    ...(options.leaseWaitPollMs === undefined ? {} : { pollMs: options.leaseWaitPollMs }),
   });
   const mutation = new NodeMutation(
     (rootId, relativePath) => workspace.resolveForWrite(rootId, relativePath),
@@ -1067,6 +1075,9 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
     },
     async acquireLease(input) {
       return leases.acquire(input.resource, input.ttlMs);
+    },
+    async waitLease(input) {
+      return leases.wait(input.resource, input.ttlMs, input.timeoutMs, input.signal);
     },
     async renewLease(input) {
       return leases.renew(input.leaseId, input.ttlMs);

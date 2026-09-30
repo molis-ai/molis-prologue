@@ -48,7 +48,7 @@ permissions = [
 # **Host 仍然自己复核基础内容并挡住越根**——这一档只是「允许问」。
 [[set]]
 identifier = "workspace-write"
-description = "Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take or release the matching workspace lease."
+description = "Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take, wait for, or release the matching workspace lease."
 permissions = [
   "allow-workspace-apply-patch",
   "allow-workspace-change-path",
@@ -56,6 +56,8 @@ permissions = [
   "allow-workspace-preview-rewind",
   "allow-workspace-rewind",
   "allow-lease-acquire",
+  "allow-lease-wait",
+  "allow-lease-wait-cancel",
   "allow-lease-release",
 ]
 
@@ -63,9 +65,11 @@ permissions = [
 # 里的 acquire/release；只操作租约本身的用这一档。
 [[set]]
 identifier = "leases"
-description = "Acquire, renew, release, and list Host-owned cross-process leases. File writes and commands are NOT included."
+description = "Acquire, wait for, renew, release, and list Host-owned cross-process leases. File writes and commands are NOT included."
 permissions = [
   "allow-lease-acquire",
+  "allow-lease-wait",
+  "allow-lease-wait-cancel",
   "allow-lease-renew",
   "allow-lease-release",
   "allow-lease-list",

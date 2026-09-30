@@ -52,6 +52,9 @@ const COMMANDS: &[&str] = &[
     "workspace_read_interactive",
     "workspace_close_interactive",
     "lease_acquire",
+    // 排队等租约，和取消那一次排队。
+    "lease_wait",
+    "lease_wait_cancel",
     "lease_renew",
     "lease_release",
     "lease_list",

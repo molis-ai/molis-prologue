@@ -451,6 +451,30 @@
           "markdownDescription": "Denies the lease_renew command without any pre-configured scope."
         },
         {
+          "description": "Enables the lease_wait command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-lease-wait",
+          "markdownDescription": "Enables the lease_wait command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the lease_wait command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-lease-wait",
+          "markdownDescription": "Denies the lease_wait command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the lease_wait_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-lease-wait-cancel",
+          "markdownDescription": "Enables the lease_wait_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the lease_wait_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-lease-wait-cancel",
+          "markdownDescription": "Denies the lease_wait_cancel command without any pre-configured scope."
+        },
+        {
           "description": "Enables the model_network_cancel command without any pre-configured scope.",
           "type": "string",
           "const": "allow-model-network-cancel",
@@ -853,16 +877,16 @@
           "markdownDescription": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-search`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`"
         },
         {
-          "description": "Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take or release the matching workspace lease.\n#### This permission set includes:\n\n- `allow-workspace-apply-patch`\n- `allow-workspace-change-path`\n- `allow-workspace-list-checkpoints`\n- `allow-workspace-preview-rewind`\n- `allow-workspace-rewind`\n- `allow-lease-acquire`\n- `allow-lease-release`",
+          "description": "Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take, wait for, or release the matching workspace lease.\n#### This permission set includes:\n\n- `allow-workspace-apply-patch`\n- `allow-workspace-change-path`\n- `allow-workspace-list-checkpoints`\n- `allow-workspace-preview-rewind`\n- `allow-workspace-rewind`\n- `allow-lease-acquire`\n- `allow-lease-wait`\n- `allow-lease-wait-cancel`\n- `allow-lease-release`",
           "type": "string",
           "const": "workspace-write",
-          "markdownDescription": "Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take or release the matching workspace lease.\n#### This permission set includes:\n\n- `allow-workspace-apply-patch`\n- `allow-workspace-change-path`\n- `allow-workspace-list-checkpoints`\n- `allow-workspace-preview-rewind`\n- `allow-workspace-rewind`\n- `allow-lease-acquire`\n- `allow-lease-release`"
+          "markdownDescription": "Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take, wait for, or release the matching workspace lease.\n#### This permission set includes:\n\n- `allow-workspace-apply-patch`\n- `allow-workspace-change-path`\n- `allow-workspace-list-checkpoints`\n- `allow-workspace-preview-rewind`\n- `allow-workspace-rewind`\n- `allow-lease-acquire`\n- `allow-lease-wait`\n- `allow-lease-wait-cancel`\n- `allow-lease-release`"
         },
         {
-          "description": "Acquire, renew, release, and list Host-owned cross-process leases. File writes and commands are NOT included.\n#### This permission set includes:\n\n- `allow-lease-acquire`\n- `allow-lease-renew`\n- `allow-lease-release`\n- `allow-lease-list`",
+          "description": "Acquire, wait for, renew, release, and list Host-owned cross-process leases. File writes and commands are NOT included.\n#### This permission set includes:\n\n- `allow-lease-acquire`\n- `allow-lease-wait`\n- `allow-lease-wait-cancel`\n- `allow-lease-renew`\n- `allow-lease-release`\n- `allow-lease-list`",
           "type": "string",
           "const": "leases",
-          "markdownDescription": "Acquire, renew, release, and list Host-owned cross-process leases. File writes and commands are NOT included.\n#### This permission set includes:\n\n- `allow-lease-acquire`\n- `allow-lease-renew`\n- `allow-lease-release`\n- `allow-lease-list`"
+          "markdownDescription": "Acquire, wait for, renew, release, and list Host-owned cross-process leases. File writes and commands are NOT included.\n#### This permission set includes:\n\n- `allow-lease-acquire`\n- `allow-lease-wait`\n- `allow-lease-wait-cancel`\n- `allow-lease-renew`\n- `allow-lease-release`\n- `allow-lease-list`"
         },
         {
           "description": "Run one bounded command inside an authorized root.\n#### This permission set includes:\n\n- `allow-workspace-run-command`\n- `allow-workspace-cancel-command`\n- `allow-workspace-start-background`\n- `allow-workspace-read-background`\n- `allow-workspace-wait-background`\n- `allow-workspace-open-interactive`\n- `allow-workspace-write-interactive`\n- `allow-workspace-read-interactive`\n- `allow-workspace-close-interactive`",

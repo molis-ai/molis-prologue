@@ -275,6 +275,67 @@ export function createTauriHost(): PrologueHost {
       });
       return readLease(raw);
     },
+    async waitLease(input) {
+      /*
+       * 等在原生那一侧：票、队首、复核都由 Rust 记。JS 只拿一个 `waitId`
+       * 用来取消——取消是另一条命令，让原生那边的等待当场返回并撤票。
+       * 取消和拿到撞车时（原生刚建出租约，取消才到），拿到的那份当场
+       * 放开，不留一份没人要的租约。
+       */
+      const waitId = `wait-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      const pending = call("lease_wait", {
+        resource: input.resource,
+        ttlMs: input.ttlMs,
+        timeoutMs: input.timeoutMs,
+        waitId,
+      });
+      const signal = input.signal;
+      if (signal === undefined) {
+        return readLease(await pending);
+      }
+      return new Promise<Lease>((resolve, reject) => {
+        let settled = false;
+        const onAbort = (): void => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          void call("lease_wait_cancel", { waitId }).catch(() => undefined);
+          void pending.then(
+            (raw) => call("lease_release", { leaseId: readLease(raw).id }).catch(() => undefined),
+            () => undefined,
+          );
+          reject(createPrologueError("CANCELLED", `Waiting for "${input.resource}" was cancelled.`));
+        };
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+        pending.then(
+          (raw) => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            signal.removeEventListener("abort", onAbort);
+            try {
+              resolve(readLease(raw));
+            } catch (error) {
+              reject(error);
+            }
+          },
+          (error: unknown) => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            signal.removeEventListener("abort", onAbort);
+            reject(error);
+          },
+        );
+      });
+    },
     async renewLease(input) {
       const raw = await call("lease_renew", {
         leaseId: input.leaseId,

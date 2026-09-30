@@ -49,6 +49,8 @@ export type PrologueErrorCode =
   | "LEASE_HELD"
   /** 自己的租约没了。**这一笔已经不安全**：它护着的东西可能已经被别人动过。和 `LEASE_HELD` 要分开处理。 */
   | "LEASE_LOST"
+  /** 登记排队等到超时还没轮到。**票已经撤掉**；和 `LEASE_HELD` 一样是「等一等」，只是这次已经等过了。 */
+  | "LEASE_WAIT_TIMEOUT"
   | "STORAGE_UNAVAILABLE"
   /** 复用了一个已经停用的版本号。**版本是形状指纹**——顶着旧号发新定义，会让冻住那一版的 Run 指向别的东西，而它完全看不出来。 */
   | "REGISTRY_VERSION_RETIRED"
@@ -452,6 +454,7 @@ const CODES: ReadonlySet<string> = new Set([
   "STORAGE_RECONCILE_REQUIRED",
   "LEASE_HELD",
   "LEASE_LOST",
+  "LEASE_WAIT_TIMEOUT",
   "STORAGE_UNAVAILABLE",
   "REGISTRY_VERSION_RETIRED",
   "REGISTRY_SHAPE_AHEAD",

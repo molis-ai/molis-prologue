@@ -229,7 +229,19 @@ export function createMemoryHost(
   const script: MemoryHostScript = options.script ?? {
     frames: ['data: {"choices":[{"delta":{"content":"Hello"}}]}\n', "data: [DONE]\n"],
   };
-  const clock = createVirtualClock(options.startWallTimeMs);
+  const baseClock = createVirtualClock(options.startWallTimeMs);
+  /**
+   * 拨快之后先结算排队的租约：超时的出队、队首若资源已过期就拿到。
+   * 真 Host 靠定时复核做这件事；虚拟钟没有定时器，只有「拨快」这一个
+   * 时间前进的时刻。
+   */
+  const clock: VirtualClock = {
+    advance(ms) {
+      baseClock.advance(ms);
+      settleLeaseWaiters();
+    },
+    read: () => baseClock.read(),
+  };
   /** 派出栅栏。**落在存储里**，所以换一个 Runtime 也读得回来。 */
   let nextDispatch = 1;
   const dispatches = new Map<string, {
@@ -255,6 +267,63 @@ export function createMemoryHost(
     string,
     { id: string; resource: string; holder: string; expiresAtMs: number }
   >();
+  /**
+   * 排队等租约的票，按登记顺序。**进程内**——这台 Host 本来就只在
+   * 一个进程里成立。语义照抄真 Host：先来先得、不插队、超时撤票、
+   * 取消撤票、拿到才出队。
+   */
+  interface LeaseWaiter {
+    readonly resource: string;
+    readonly ttlMs: number;
+    readonly expiresAtMs: number;
+    readonly resolve: (lease: { id: string; resource: string; holder: string; expiresAtMs: number }) => void;
+    readonly reject: (error: unknown) => void;
+    readonly detach: () => void;
+  }
+  const leaseWaiters: LeaseWaiter[] = [];
+  const leaseFree = (resource: string, nowMs: number): boolean => {
+    const held = leases.get(resource);
+    return held === undefined || held.expiresAtMs <= nowMs;
+  };
+  const mintLease = (resource: string, ttlMs: number, nowMs: number) => {
+    const lease = {
+      id: `lease-${nextCheckpoint++}`,
+      resource,
+      holder: "memory-host",
+      expiresAtMs: nowMs + Math.max(1, ttlMs),
+    };
+    leases.set(resource, lease);
+    return lease;
+  };
+  /** 超时的出队报 `LEASE_WAIT_TIMEOUT`；每个资源的队首若空着就拿到。 */
+  const settleLeaseWaiters = (): void => {
+    const nowMs = baseClock.read().wallTimeMs;
+    for (const one of [...leaseWaiters]) {
+      if (one.expiresAtMs <= nowMs) {
+        leaseWaiters.splice(leaseWaiters.indexOf(one), 1);
+        one.detach();
+        one.reject(
+          createPrologueError(
+            "LEASE_WAIT_TIMEOUT",
+            `"${one.resource}" did not become available in time; the wait was withdrawn.`,
+          ),
+        );
+      }
+    }
+    const seen = new Set<string>();
+    for (const one of [...leaseWaiters]) {
+      if (seen.has(one.resource)) {
+        continue;
+      }
+      seen.add(one.resource);
+      if (!leaseFree(one.resource, nowMs)) {
+        continue;
+      }
+      leaseWaiters.splice(leaseWaiters.indexOf(one), 1);
+      one.detach();
+      one.resolve(mintLease(one.resource, one.ttlMs, nowMs));
+    }
+  };
   const background = new Map<string, CommandReceipt>();
   const interactive = new Map<string, { written: string[]; alive: boolean }>();
   const checkpoints = new Map<
@@ -734,14 +803,43 @@ export function createMemoryHost(
           `"${input.resource}" is held by ${held.holder} until ${held.expiresAtMs}.`,
         );
       }
-      const lease = {
-        id: `lease-${nextCheckpoint++}`,
-        resource: input.resource,
-        holder: "memory-host",
-        expiresAtMs: nowMs + Math.max(1, input.ttlMs),
-      };
-      leases.set(input.resource, lease);
-      return lease;
+      // **不插队。** 有人登记在前，空着也不是你的。
+      const ahead = leaseWaiters.filter((one) => one.resource === input.resource).length;
+      if (ahead > 0) {
+        throw createPrologueError(
+          "LEASE_HELD",
+          `"${input.resource}" is free but ${ahead} ${ahead === 1 ? "waiter is" : "waiters are"} queued ahead; wait your turn.`,
+        );
+      }
+      return mintLease(input.resource, input.ttlMs, nowMs);
+    },
+    async waitLease(input) {
+      if (input.signal?.aborted === true) {
+        throw createPrologueError("CANCELLED", `Waiting for "${input.resource}" was cancelled before it started.`);
+      }
+      const nowMs = clock.read().wallTimeMs;
+      return new Promise((resolve, reject) => {
+        const onAbort = (): void => {
+          const at = leaseWaiters.indexOf(waiter);
+          if (at < 0) {
+            return;
+          }
+          leaseWaiters.splice(at, 1);
+          reject(createPrologueError("CANCELLED", `Waiting for "${input.resource}" was cancelled.`));
+        };
+        const waiter: LeaseWaiter = {
+          resource: input.resource,
+          ttlMs: input.ttlMs,
+          expiresAtMs: nowMs + Math.max(1, input.timeoutMs),
+          resolve,
+          reject,
+          detach: () => input.signal?.removeEventListener("abort", onAbort),
+        };
+        leaseWaiters.push(waiter);
+        input.signal?.addEventListener("abort", onAbort, { once: true });
+        // 空着而且轮到我，当场拿到。
+        settleLeaseWaiters();
+      });
     },
     async renewLease(input) {
       const nowMs = clock.read().wallTimeMs;
@@ -762,6 +860,8 @@ export function createMemoryHost(
           leases.delete(resource);
         }
       }
+      // 放开就叫队首，不等谁来复核。
+      settleLeaseWaiters();
     },
     async listLeases() {
       const nowMs = clock.read().wallTimeMs;

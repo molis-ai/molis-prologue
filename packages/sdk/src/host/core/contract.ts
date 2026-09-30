@@ -1043,6 +1043,26 @@ export interface PrologueHost {
     readonly resource: string;
     readonly ttlMs: number;
   }): Promise<Lease>;
+  /**
+   * 拿不到就登记排队，**轮到我叫我**。
+   *
+   * 先来先得：Host 记一张带到期时刻的票，轮到这张票而且资源空着时把
+   * 租约交回来，形状和 `acquireLease` 一样。**不插队**——有人登记在前
+   * 时，`acquireLease` 也报 `LEASE_HELD`。
+   *
+   * `timeoutMs` 内没轮到 → `LEASE_WAIT_TIMEOUT`，票撤掉；`signal` 取消
+   * → `CANCELLED`，票撤掉。**已经拿到的不会因为取消悄悄留着**：取消和
+   * 拿到撞车时，拿到的那份当场放开。崩溃的等待者靠票的到期时刻出队。
+   *
+   * 只有 Host 记票。JavaScript 侧自己轮询 `acquireLease` 等于把「轮到我」
+   * 降级成「我恰好抢到」。
+   */
+  waitLease(input: {
+    readonly resource: string;
+    readonly ttlMs: number;
+    readonly timeoutMs: number;
+    readonly signal?: AbortSignal;
+  }): Promise<Lease>;
   /** 续约。**只有持有者能续，过期之后不能续**——只能重新申请。 */
   renewLease(input: { readonly leaseId: string; readonly ttlMs: number }): Promise<Lease>;
   /** 释放。**已经放开的再放一次不是错误。** */

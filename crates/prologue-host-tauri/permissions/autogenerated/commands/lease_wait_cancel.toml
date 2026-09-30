@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-lease-wait-cancel"
+description = "Enables the lease_wait_cancel command without any pre-configured scope."
+commands.allow = ["lease_wait_cancel"]
+
+[[permission]]
+identifier = "deny-lease-wait-cancel"
+description = "Denies the lease_wait_cancel command without any pre-configured scope."
+commands.deny = ["lease_wait_cancel"]

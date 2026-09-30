@@ -1508,6 +1508,12 @@ export async function createRuntime(
    * 或会灾难性回溯的让建 Runtime 失败，不留到写盘那一刻。
    */
   const secretScanner = createSecretScanner(runtimeConfig.workspace.secretPatterns);
+  if (!Number.isFinite(runtimeConfig.workspace.leaseWaitMs) || runtimeConfig.workspace.leaseWaitMs < 0) {
+    throw createPrologueError(
+      "RUNTIME_OPTIONS_INVALID",
+      "config.workspace.leaseWaitMs must be a finite number of milliseconds, zero or more.",
+    );
+  }
   const receipt = await input.host.handshake({ app });
   assertProtocol(receipt.manifest);
   assertCapabilities(receipt.manifest.capabilities, input.require ?? []);
@@ -3057,6 +3063,7 @@ export async function createRuntime(
         },
         reviewMaxBytes: runtimeConfig.resource.publish.maxBytes,
         secrets: secretScanner,
+        leaseWaitMs: runtimeConfig.workspace.leaseWaitMs,
         publishReview: async (review: PatchReview | CommandReview | RewindReview) => {
           const bytes = new TextEncoder().encode(JSON.stringify(review));
           const stage = resources.stage({

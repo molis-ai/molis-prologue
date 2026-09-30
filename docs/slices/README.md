@@ -37,6 +37,7 @@
 - [`workspace-copy-root.md`](./workspace-copy-root.md)：done（2026-09-30，对照别家 harness 第 15 项：隔离副本）。
 - [`coding-diagnose-after-write.md`](./coding-diagnose-after-write.md)：done（2026-09-30，对照别家 harness 第 16 项：写后诊断回灌）。
 - [`observability-exporter-slot.md`](./observability-exporter-slot.md)：done（2026-09-30，对照别家 harness 第 17 项：exporter 槽）。
-- 当前无 active 切片。下一项是对照清单的第 18 项：多窗口锁与租约排队。
+- [`host-lease-queue.md`](./host-lease-queue.md)：done（2026-09-30，对照别家 harness 第 18 项：多窗口锁与租约排队）。
+- 对照别家 harness 的 18 项到此全部处理完（第 7 项按指示跳过）。当前无 active 切片。
 
 **下一项做什么看 [`requirement-order.md`](./requirement-order.md)**：从上往下第一个不是 `[x]` 的项。产品最终结果和验证里程碑见根目录 [`GOAL.md`](../../GOAL.md)。
