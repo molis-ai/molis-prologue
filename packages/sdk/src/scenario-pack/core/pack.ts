@@ -66,6 +66,11 @@ export interface PackTool {
   readonly registration: ToolRegistration;
   /** 执行器来自哪个插件缝。**缺了报不可用，不从目录里消失。** */
   readonly executor: string;
+  /**
+   * **可选缝**：这一样的执行器缺了，只是这一样标不可用，**不算包缺依赖**
+   * ——绑到会话上照样成立。不标就是必需：缺了整包绑不上。
+   */
+  readonly optional?: boolean;
 }
 
 /**

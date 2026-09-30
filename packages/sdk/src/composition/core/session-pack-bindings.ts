@@ -150,6 +150,8 @@ export function freezeSessionExecutors(
 export function requiredExecutorNames(pack: ScenarioPack): readonly string[] {
   const names = new Set<string>(pack.needs.executors);
   for (const tool of pack.tools) {
+    // 可选缝不算依赖：缺了只是那一样标不可用。
+    if (tool.optional === true) continue;
     names.add(tool.executor);
   }
   return [...names];

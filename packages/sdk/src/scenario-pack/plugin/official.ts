@@ -18,6 +18,8 @@ export const CODING_EXECUTORS = {
   symbols: "coding.symbol-index",
   notebook: "coding.notebook-edit",
   formatter: "coding.formatter",
+  /** 写后诊断。**可选缝**：缺了只是这一样标不可用，整包照常。 */
+  diagnostics: "coding.diagnostics",
 } as const;
 
 function tool(input: {
@@ -27,8 +29,10 @@ function tool(input: {
   readonly effectKind: PackTool["registration"]["effectKind"];
   readonly executor: string;
   readonly lockOn?: readonly string[];
+  readonly optional?: boolean;
 }): PackTool {
   return {
+    ...(input.optional === true ? { optional: true } : {}),
     registration: {
       name: input.name,
       version: "1",
@@ -66,6 +70,7 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
       "coding.find-symbol",
       "coding.edit-notebook-cell",
       "coding.format-after-write",
+      "coding.diagnose-after-write",
     ],
     // 这几样都在本机干活，一个 origin 都不要。
     network: [],
@@ -172,6 +177,22 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
       effectKind: "mutate-local",
       executor: CODING_EXECUTORS.formatter,
       lockOn: ["path"],
+    }),
+    /*
+     * 写后诊断。**SDK 不内置语言服务器**——跑 tsc、eslint 还是 LSP 是执行器的事。
+     * 开关 `config.workspace.diagnoseAfterWrite`（默认关）打开后，每次 write / edit
+     * 落盘就在同一次工具执行里经同一道门调它，结果拼进这次写入的观察。
+     * **可选缝**：不在 `needs.executors` 里，缺了只是这一样标不可用。
+     */
+    tool({
+      name: "coding.diagnose-after-write",
+      description:
+        "Report diagnostics (type errors, lint findings) for a file that was just written. Read-only analysis; " +
+        "runs after each write on the same effect chain when the App turns it on.",
+      parameters: OBJECT({ path: { type: "string" } }, ["path"]),
+      effectKind: "safe-read",
+      executor: CODING_EXECUTORS.diagnostics,
+      optional: true,
     }),
   ],
   skills: ["decompose", "edit-code", "run-tests", "read-code"],

@@ -338,6 +338,7 @@ describe("官方编码包那四样：点得了名，也真跑得起来", () => {
     "coding.find-symbol",
     "coding.edit-notebook-cell",
     "coding.format-after-write",
+    "coding.diagnose-after-write",
   ];
 
   it("**四样都进了同一本目录,而且都可调**", () => {
@@ -396,6 +397,7 @@ const NAMES = [
   "coding.find-symbol",
   "coding.edit-notebook-cell",
   "coding.format-after-write",
+  "coding.diagnose-after-write",
 ] as const;
 /** Advertised OpenAI-compatible names. Independent of production encoding. */
 const WIRE = {
@@ -403,6 +405,7 @@ const WIRE = {
   "coding.find-symbol": "coding_find-symbol",
   "coding.edit-notebook-cell": "coding_edit-notebook-cell",
   "coding.format-after-write": "coding_format-after-write",
+  "coding.diagnose-after-write": "coding_diagnose-after-write",
   "acme.talk-a-lot": "acme_talk-a-lot",
 } as const;
 
@@ -412,6 +415,7 @@ describe("那四样真的跑得起来，而且停掉之后不是「不存在」"
     "coding.find-symbol": { symbol: "createRuntime" },
     "coding.edit-notebook-cell": { path: "a.ipynb", cellId: "c1", source: "print(1)" },
     "coding.format-after-write": { path: "a.ts" },
+    "coding.diagnose-after-write": { path: "a.ts" },
   };
 
   /** 装一台真 Runtime、一本真目录、一个真调用器，把包启用进去。 */
@@ -582,8 +586,8 @@ describe("执行器缺了：报不可用，不从目录里消失", () => {
     kit.registry.prepare(OFFICIAL_CODING_PACK);
     const on = kit.registry.enable("prologue.coding");
     expect(on.tools).toEqual([]);
-    expect(on.unavailable).toHaveLength(4);
-    expect(kit.catalog.listWithState()).toHaveLength(4);
+    expect(on.unavailable).toHaveLength(5);
+    expect(kit.catalog.listWithState()).toHaveLength(5);
   });
 });
 
@@ -616,8 +620,8 @@ describe("停用与卸载", () => {
     const off = kit.registry.disable("prologue.coding");
     expect(off.state).toBe("disabled");
     expect(off.tools).toEqual([]);
-    expect(off.unavailable).toHaveLength(4);
-    expect(kit.catalog.listWithState()).toHaveLength(4);
+    expect(off.unavailable).toHaveLength(5);
+    expect(kit.catalog.listWithState()).toHaveLength(5);
     expect(kit.catalog.listWithState().every((one) => one.state === "disabled")).toBe(true);
     // 舰队也跟着不生效了。
     expect(kit.registry.roster()).toEqual([]);
@@ -630,10 +634,10 @@ describe("停用与卸载", () => {
     kit.registry.disable("prologue.coding");
     const again = kit.registry.enable("prologue.coding");
     expect(again.state).toBe("enabled");
-    expect(again.tools).toHaveLength(4);
-    expect(kit.catalog.list()).toHaveLength(4);
+    expect(again.tools).toHaveLength(5);
+    expect(kit.catalog.list()).toHaveLength(5);
     // 还是那四条，不是新的四条。
-    expect(kit.catalog.listWithState()).toHaveLength(4);
+    expect(kit.catalog.listWithState()).toHaveLength(5);
   });
 
   it("**没启用过就卸载 → 目录里没有要退役的东西**", () => {
@@ -652,12 +656,12 @@ describe("停用与卸载", () => {
       executors: () => executors,
     });
     registry.prepare(OFFICIAL_CODING_PACK);
-    expect(registry.enable("prologue.coding").tools).toHaveLength(4);
+    expect(registry.enable("prologue.coding").tools).toHaveLength(5);
     registry.disable("prologue.coding");
     executors = ALL_CODING.filter((one) => one !== CODING_EXECUTORS.formatter);
     const again = registry.enable("prologue.coding");
     expect(again.unavailable).toEqual(["coding.format-after-write"]);
-    expect(again.tools).toHaveLength(3);
+    expect(again.tools).toHaveLength(4);
   });
 
   it("**卸载是立墓碑,不是删掉**——退役的形状不能悄悄复活", () => {
@@ -666,7 +670,7 @@ describe("停用与卸载", () => {
     kit.registry.enable("prologue.coding");
     kit.registry.uninstall("prologue.coding");
     const listed = kit.catalog.listWithState();
-    expect(listed).toHaveLength(4);
+    expect(listed).toHaveLength(5);
     expect(listed.every((one) => one.state === "tombstoned")).toBe(true);
     expect(kit.registry.get("prologue.coding")).toBeUndefined();
   });
@@ -704,6 +708,7 @@ describe("从公开入口装进一条会话", () => {
       [CODING_EXECUTORS.symbols]: note("symbols"),
       [CODING_EXECUTORS.notebook]: note("notebook"),
       [CODING_EXECUTORS.formatter]: note("formatter"),
+      [CODING_EXECUTORS.diagnostics]: note("diagnostics"),
     };
   }
 
@@ -1074,8 +1079,8 @@ describe("兼容的同一包可复用，不冲掉已有登记", () => {
     kit.registry.enable("prologue.coding");
     const again = kit.registry.prepare(OFFICIAL_CODING_PACK);
     expect(again.state).toBe("enabled");
-    expect(kit.registry.enable("prologue.coding").tools).toHaveLength(4);
-    expect(kit.catalog.listWithState()).toHaveLength(4);
+    expect(kit.registry.enable("prologue.coding").tools).toHaveLength(5);
+    expect(kit.catalog.listWithState()).toHaveLength(5);
   });
 
   it("**同一身份不同内容 → 拒，已启用的原样在**", () => {
@@ -1094,7 +1099,7 @@ describe("兼容的同一包可复用，不冲掉已有登记", () => {
     expect(error.code).toBe("SCENARIO_PACK_INVALID");
     expect(error.safeMessage).toContain("not compatible");
     expect(kit.registry.get("prologue.coding")?.state).toBe("enabled");
-    expect(kit.catalog.list()).toHaveLength(4);
+    expect(kit.catalog.list()).toHaveLength(5);
   });
 
   it("**同一身份不同版本 → 拒，也不把原工具撤掉**", () => {

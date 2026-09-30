@@ -136,6 +136,8 @@ export interface ModuleConfig {
      * 几条形状配不掉。不合法或会灾难性回溯的模式让 `createRuntime` 失败。
      */
     secretPatterns?: readonly string[];
+    /** 写后诊断：每次 write / edit 落盘后调编码包的 `coding.diagnose-after-write`。**默认关。** */
+    diagnoseAfterWrite?: boolean;
   }>;
   readonly model?: Readonly<{
     images?: Partial<ImageLimits>;
@@ -226,7 +228,7 @@ export interface ResolvedConfig {
   readonly source: SourceLimits;
   readonly character: Readonly<{ includeBuiltIns: boolean }>;
   readonly memory: Readonly<{ extraction: boolean }>;
-  readonly workspace: Readonly<{ secretPatterns: readonly string[] }>;
+  readonly workspace: Readonly<{ secretPatterns: readonly string[]; diagnoseAfterWrite: boolean }>;
   readonly model: Readonly<{
     tokenBudget: number | undefined;
     reasoningEffort: ReasoningEffort | undefined;
@@ -305,7 +307,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   // 默认不自动提炼记忆。
   memory: Object.freeze({ extraction: false }),
   // 额外密钥模式默认一条都没有；内置名单不在这里，它不是配置。
-  workspace: Object.freeze({ secretPatterns: Object.freeze([]) as readonly string[] }),
+  workspace: Object.freeze({ secretPatterns: Object.freeze([]) as readonly string[], diagnoseAfterWrite: false }),
   // 不给就是不限。未知用量**不当成零**。
   model: Object.freeze({
     tokenBudget: undefined,

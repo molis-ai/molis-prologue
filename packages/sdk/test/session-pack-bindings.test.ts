@@ -124,6 +124,7 @@ function codingExecutors(
     [CODING_EXECUTORS.symbols]: note(CODING_EXECUTORS.symbols),
     [CODING_EXECUTORS.notebook]: note(CODING_EXECUTORS.notebook),
     [CODING_EXECUTORS.formatter]: note(CODING_EXECUTORS.formatter),
+    [CODING_EXECUTORS.diagnostics]: note(CODING_EXECUTORS.diagnostics),
   };
 }
 
@@ -276,7 +277,7 @@ describe("相同 pack：两条 Session 各自的执行器，交错也不串", ()
         pack: OFFICIAL_CODING_PACK,
         executors: codingExecutors("B", ran),
       });
-      expect(runtime.tools.listWithState()).toHaveLength(4);
+      expect(runtime.tools.listWithState()).toHaveLength(5);
       await runOnce(runtime, sessionA, "status-a");
       await runOnce(runtime, sessionB, "status-b");
       expect(ran).toEqual(["A:coding.git-status", "B:coding.git-status"]);
@@ -576,7 +577,7 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
       );
       expect(error.code).toBe("SCENARIO_PACK_INVALID");
       expect((await runtime.sessions.list()).sessions).toHaveLength(1);
-      expect(runtime.tools.list()).toHaveLength(4);
+      expect(runtime.tools.list()).toHaveLength(5);
       await runOnce(runtime, sessionA, "go");
       expect(ran).toEqual(["A:coding.git-status"]);
     } finally {

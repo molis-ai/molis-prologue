@@ -5136,6 +5136,32 @@ export async function createRuntime(
             mcpConnections: frozen.mcpConnections,
             observation: config.tool.observation,
           }),
+          /*
+           * 写后诊断。开关关着就不给这个字段（零调用）。开着时经**同一个
+           * 调用器、同一道门**调编码包声明的那一样；执行器缺了、炸了都只是
+           * 观察里多一句，写入本身不受影响——盘上已经改了。
+           */
+          ...(config.workspace.diagnoseAfterWrite
+            ? {
+                afterWrite: async (path: string): Promise<string | undefined> => {
+                  const declared = installed?.pack.tools.some((one) => one.registration.name === "coding.diagnose-after-write") === true;
+                  if (!declared) return "diagnostics unavailable: this session's pack does not declare coding.diagnose-after-write";
+                  try {
+                    const result = await invoker.invoke({
+                      request: { name: "coding.diagnose-after-write", args: { path } },
+                      run: executor,
+                      recheck: () => true,
+                      recheckInput: () => !control.shouldStop() && runSignal.current?.aborted === false,
+                      ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
+                      now: await runtime.readClock(),
+                    });
+                    return typeof result === "string" ? result : JSON.stringify(result);
+                  } catch (error) {
+                    return `diagnostics unavailable: ${isPrologueError(error) ? error.code : "unknown"}`;
+                  }
+                },
+              }
+            : {}),
           limits: frozen.limits,
           todo,
           evidence,
