@@ -143,7 +143,7 @@ const clickSteps = (state: { target: string; observation: string }) => (body: an
 };
 
 it("an approval that takes longer than the observation stays fresh for still acts, on the same page", async () => {
-  const f = await fixture(clickSteps({ target: "", observation: "" }), 50);
+  const f = await fixture(clickSteps({ target: "", observation: "" }), 300);
   try {
     const session = await f.runtime.sessions.create({ pack, executors: {} });
     const page = createMemorySurface({ scope: "https://example.test" });
@@ -151,7 +151,7 @@ it("an approval that takes longer than the observation stays fresh for still act
     const started = await f.runtime.startAgentRun({ session, workspace: "app", start: f.start(), agent: { idempotencyKey: "slow", mode: "build", toolNames: [...APP_MODE_SURFACE_TOOLS] } });
     const run = watch(started.run);
     const asked = await run.until("awaiting-approval") as Extract<ModelEvent, { type: "awaiting-approval" }>;
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await new Promise(resolve => setTimeout(resolve, 800));
     await f.runtime.effects.pendings.answer(asked.pendingRef, { kind: "effect-approval", answer: "allow" }, await f.runtime.readClock());
     expect((await run.until("terminal")).type).toBe("completed");
     expect(page.acts()).toBe(1);
@@ -189,5 +189,33 @@ it("a remembered approval for one site stops the asking there until it is forgot
     expect(page.acts()).toBe(1);
     expect(f.runtime.effects.forget({ scope: "https://example.test", action: "pointer", what: "surface" })).toBe(1);
     expect(f.runtime.effects.forget(site)).toBe(0);
+  } finally { await f.close(); }
+});
+
+it("text to type is the approval's review body, so the person sees exactly what will be typed", async () => {
+  const state = { target: "", observation: "" };
+  const f = await fixture((body, response, turn) => {
+    if (turn === 0) { call(response, "surface-list", {}); return; }
+    if (turn === 1) { state.target = /([A-Za-z0-9_-]+) — browser/u.exec(toolText(body))?.[1] ?? ""; call(response, "surface-observe", { target: state.target, kind: "dom" }); return; }
+    if (turn === 2) { state.observation = /observation ([^\s"\\]+)/u.exec(toolText(body))?.[1] ?? ""; call(response, "surface-act", { observation: state.observation, do: "text", text: "你好，这是要输入的内容" }); return; }
+    say(response, "typed");
+  });
+  try {
+    const session = await f.runtime.sessions.create({ pack, executors: {} });
+    const page = createMemorySurface({ scope: "https://example.test" });
+    f.runtime.surfaces.attach(page, { owner: session.ref });
+    const run = watch((await f.runtime.startAgentRun({ session, workspace: "app", start: f.start(), agent: { idempotencyKey: "typed", mode: "build", toolNames: [...APP_MODE_SURFACE_TOOLS] } })).run);
+    const asked = await run.until("awaiting-approval") as Extract<ModelEvent, { type: "awaiting-approval" }>;
+    const pending = f.runtime.effects.pendings.get(asked.pendingRef);
+    const effect = pending?.effectRef ? f.runtime.effects.get(pending.effectRef) : undefined;
+    const review = effect?.proposal.reviewRef;
+    expect(review).toBeDefined();
+    const handle = f.runtime.resources.inspect(review!);
+    const chunk = await f.runtime.resources.readChunk(review!, 0, handle!.byteLength);
+    expect(new TextDecoder().decode(chunk.bytes)).toBe("你好，这是要输入的内容");
+    expect(effect?.proposal.summary).not.toContain("你好");
+    await f.runtime.effects.pendings.answer(asked.pendingRef, { kind: "effect-approval", answer: "allow" }, await f.runtime.readClock());
+    expect((await run.until("terminal")).type).toBe("completed");
+    expect(page.acts()).toBe(1);
   } finally { await f.close(); }
 });

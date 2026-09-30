@@ -586,7 +586,12 @@ export function createUiControl(deps: UiControlDeps): UiControl {
            * 不算的话，一份在旧画面上批过的点击会被当成同一笔——而那
            * 正是「观察旧了就不得再点」要挡的。
            */
-          inputFingerprint: `ui:${seen.observation.ref.id}:${labelOf(action)}`,
+          inputFingerprint: `ui:${seen.observation.ref.id}:${labelOf(action)}${action.what === "text" ? `:${action.body.id}` : ""}`,
+          /*
+           * **要打的字就是这一笔的审查正文。** 批准的人得看见准确要输入什么——摘要里故意不放正文
+           * （它会跟着回执和事件走），所以正文走审查引用，由 App 的审查界面按引用读出来给人看。
+           */
+          ...(action.what === "text" ? { reviewRef: action.body } : {}),
           ...(gate?.origin === undefined ? {} : { origin: gate.origin }),
           ...(gate?.approvalTtlMs === undefined ? {} : { approvalTtlMs: gate.approvalTtlMs }),
         },
