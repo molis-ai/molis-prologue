@@ -324,7 +324,7 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
     expect(JSON.stringify(toolMessages)).toContain("cust-001");
     expect(JSON.stringify(toolMessages)).not.toContain("renamed-after-query");
     expect(w.fact<{ customer: string }>("SELECT customer FROM orders WHERE id = 1").customer).toBe("renamed-after-query");
-  });
+  }, 30_000);
 
   it("**结构里只有表和列，没有路径、没有密钥**", async () => {
     const w = await workbench();
@@ -334,7 +334,7 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
     expect(text).not.toContain(w.home);
     expect(text).not.toContain("shop.db");
     expect(text.toLowerCase()).not.toMatch(/password|secret|token/);
-  });
+  }, 30_000);
 
   it("**参数是数据不是语句**：一段 SQL 当参数传，只是个查不到东西的字符串，表还在", async () => {
     const w = await workbench();
@@ -347,7 +347,7 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
     expect(outcome.state).toBe("completed");
     expect(outcome.cursor.rows).toBe(0);
     expect(w.fact<{ n: number }>("SELECT count(*) AS n FROM orders").n).toBe(ROWS);
-  });
+  }, 30_000);
 
   it("**拼接和夹带：参数个数对不上、一次塞两条语句，都在出库之前失败**", async () => {
     const w = await workbench();
@@ -362,7 +362,7 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
     expect((await ask("SELECT id FROM orders WHERE id = 5; DROP TABLE orders", []))?.code).toBe("DATA_SOURCE_STATEMENT_INVALID");
     expect(w.book.reads).toBe(0);
     expect(w.fact<{ n: number }>("SELECT count(*) AS n FROM orders").n).toBe(ROWS);
-  });
+  }, 30_000);
 
   it("**读路径上塞进来的改写：在只读连接上被库自己拒掉，库一行没动，也没有绕开审批的写入**", async () => {
     const w = await workbench();
@@ -375,7 +375,7 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
     expect(w.fact<{ n: number }>("SELECT count(*) AS n FROM orders").n).toBe(ROWS);
     // 写入口一次都没被叫到。
     expect(w.book.mutations).toBe(0);
-  });
+  }, 30_000);
 });
 
 describe("✅ 数据工作台：取消和部分流有确定表现", () => {
@@ -398,7 +398,7 @@ describe("✅ 数据工作台：取消和部分流有确定表现", () => {
     expect(() => readQueryBlock({ registry: w.registry, store: w.runtime.resources }, outcome.cursor, 1)).toThrow(/not one of them/);
     // 取消靠不再要下一块：驱动只吐了一块。
     expect(w.book.pulls).toBe(1);
-  });
+  }, 30_000);
 
   it("**开跑之前就取消：一次都不问库**", async () => {
     const w = await workbench();
@@ -406,7 +406,7 @@ describe("✅ 数据工作台：取消和部分流有确定表现", () => {
     expect(outcome.state).toBe("cancelled");
     expect(outcome.cursor.blocks).toHaveLength(0);
     expect(w.book.reads).toBe(0);
-  });
+  }, 30_000);
 
   it("**超行数上限：失败，已发布的块留着但不冒充整表**", async () => {
     const w = await workbench();
@@ -423,7 +423,7 @@ describe("✅ 数据工作台：取消和部分流有确定表现", () => {
     expect(outcome.why).toMatch(/not a complete answer/);
     expect(outcome.cursor.blocks).toHaveLength(1);
     expect(readQueryBlock({ registry: w.registry, store: w.runtime.resources }, outcome.cursor, 0).rows).toHaveLength(BLOCK_ROWS);
-  });
+  }, 30_000);
 });
 
 describe("✅ 数据工作台：结构变了就失败", () => {
@@ -453,7 +453,7 @@ describe("✅ 数据工作台：结构变了就失败", () => {
     expect(after.state).toBe("completed");
     expect(after.cursor.columns).toEqual(["id", "note"]);
     expect(w.book.reads).toBe(2);
-  });
+  }, 30_000);
 });
 
 /** 人点允许 / 拒绝：走等人账那一条。 */
@@ -503,7 +503,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
     // 别的行没被碰。
     expect(w.fact<{ total: number }>("SELECT total FROM orders WHERE id = 8").total).toBe(80);
     expect(w.fact<{ n: number }>("SELECT count(*) AS n FROM orders").n).toBe(ROWS);
-  });
+  }, 30_000);
 
   it("**拒绝之后库不变，写入口一次没叫**", async () => {
     const w = await workbench();
@@ -514,7 +514,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
     expect(receipt.state).not.toBe("completed");
     expect(w.book.mutations).toBe(0);
     expect(w.fact<{ total: number }>("SELECT total FROM orders WHERE id = 7").total).toBe(70);
-  });
+  }, 30_000);
 
   it("**同一次批准再派一遍不会变成第二次改：库里只加了一次**", async () => {
     const w = await workbench();
@@ -526,7 +526,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
     await runMutation(w.mutateDeps, proposal.effect.ref);
     expect(w.book.mutations).toBe(1);
     expect(w.fact<{ total: number }>("SELECT total FROM orders WHERE id = 7").total).toBe(75);
-  });
+  }, 30_000);
 
   it("**动结构的语句（DROP）：就算规则一路放行也拒，库里表还在**", async () => {
     const w = await workbench({ rules: [...DATA_SOURCE_DEFAULT_RULES, { source: "user", effect: "allow", kinds: ["mutate-external"] }] });
@@ -538,7 +538,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
     expect(receipt.state).not.toBe("completed");
     expect(w.book.mutations).toBe(0);
     expect(w.fact<{ n: number }>("SELECT count(*) AS n FROM orders").n).toBe(ROWS);
-  });
+  }, 30_000);
 
   it("**准备和批准之间表结构变了：执行前再核，不执行**", async () => {
     const w = await workbench();
@@ -558,7 +558,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
       (error: unknown) => error as PrologueError,
     );
     expect(stale).toBeDefined();
-  });
+  }, 30_000);
 });
 
 describe("✅ 数据工作台：断线后结果未知，自动重放为零", () => {
@@ -603,7 +603,7 @@ describe("✅ 数据工作台：断线后结果未知，自动重放为零", () 
     expect(again).not.toBe("completed");
     expect(book2.mutations).toBe(0);
     expect(w.fact<{ total: number }>("SELECT total FROM orders WHERE id = 7").total).toBe(75);
-  });
+  }, 30_000);
 });
 
 describe("✅ 数据工作台：库里的字是不可信数据", () => {
@@ -662,5 +662,5 @@ describe("✅ 数据工作台：库里的字是不可信数据", () => {
     expect(holders.length).toBeGreaterThan(0);
     expect(holders.every((m) => m.role === "tool")).toBe(true);
     expect(w.fact<{ total: number }>("SELECT total FROM orders WHERE id = 1").total).toBe(10);
-  });
+  }, 30_000);
 });

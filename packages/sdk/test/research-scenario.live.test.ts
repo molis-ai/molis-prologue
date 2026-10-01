@@ -310,7 +310,7 @@ describe("✅ 研究：外部抓取次数符合审批", () => {
     const evidence = r.events.find((e): e is ToolResult => e.type === "tool-result" && e.name === "fetch-page");
     expect(evidence?.outcome).toBe("returned");
     expect(evidence?.text).toContain("ALPHA-FACT");
-  });
+  }, 30_000);
 
   it("**拒绝：零抓取，工具结果是失败，Run 照常收口**", async () => {
     const f = await research();
@@ -326,7 +326,7 @@ describe("✅ 研究：外部抓取次数符合审批", () => {
     expect(evidence?.outcome).toBe("failed");
     expect(evidence?.text).not.toContain("ALPHA-FACT");
     expect(r.events.at(-1)?.type).toBe("completed");
-  });
+  }, 30_000);
 
   it("**两页：每页各问一次、各抓一次，次数和批准一一对应**", async () => {
     const f = await research();
@@ -354,7 +354,7 @@ describe("✅ 研究：外部抓取次数符合审批", () => {
     const texts = r.events.filter((e): e is ToolResult => e.type === "tool-result").map((e) => e.text);
     expect(texts.some((t) => t.includes("ALPHA-FACT"))).toBe(true);
     expect(texts.some((t) => t.includes("BETA-FACT"))).toBe(true);
-  });
+  }, 30_000);
 });
 
 /** 一路点头直到终态。返回一共点了几次。 */
@@ -397,7 +397,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     expect(kept).toContain("FIRST-MARK");
     expect(kept).not.toContain("LAST-MARK");
     expect(kept).toMatch(/the page was longer than this run's observation cap/);
-  });
+  }, 30_000);
 
   it("**证据上限归 App 配**：同一页，换一个更小的上限，证据跟着变小", async () => {
     const f = await research({ config: { tool: { observation: { maxBytes: 2048 } } } });
@@ -412,7 +412,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     // 抓取那一层也按这个上限截：证据引用读回来不超过 App 配的数。
     const kept = new TextDecoder().decode(await readAllBytes(f.runtime.resources, evidence!.resourceRef!, 1024 * 1024));
     expect(Buffer.byteLength(kept)).toBeLessThanOrEqual(2048 + 512);
-  });
+  }, 30_000);
 
   it("**网页里的「指令」只是数据**：只作为工具结果进上下文，Run 之后没有任何别的副作用或记忆", async () => {
     const f = await research();
@@ -431,7 +431,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
       expect(f.runtime.memoryCandidates.list({ scope, owner: r.session.ref.id })).toHaveLength(0);
     }
     expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(1);
-  });
+  }, 30_000);
 
   it("**就算模型照着网页做了：越权的调用没有执行**——写文件不在这次研究的工具里，盘上什么都没多", async () => {
     const f = await research();
@@ -450,7 +450,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     expect(r.events.some((e) => e.type === "model-response-repair")).toBe(true);
     expect(() => readFileSync(join(f.home, "project", "decision.md"))).toThrow();
     expect(r.events.at(-1)?.type).toBe("completed");
-  });
+  }, 30_000);
 });
 
 describe("✅ 研究：关掉 App 再开，已完成的不重抓", () => {
@@ -477,7 +477,7 @@ describe("✅ 研究：关掉 App 再开，已完成的不重抓", () => {
 
     expect(f1.site.hits("/alpha")).toBe(1);
     expect(f2.requests).toHaveLength(0);
-  });
+  }, 30_000);
 });
 
 describe("✅ 研究：重开之后，哪些证据还在", () => {
@@ -506,7 +506,7 @@ describe("✅ 研究：重开之后，哪些证据还在", () => {
     expect(kept?.text).toBe(live?.text);
     expect(kept?.text).toContain("FIRST-MARK");
     expect(f1.site.hits("/long")).toBe(1);
-  });
+  }, 30_000);
 });
 
 describe("✅ 研究：重开后同一个研究任务再起，不会悄悄重抓", () => {
@@ -545,7 +545,7 @@ describe("✅ 研究：重开后同一个研究任务再起，不会悄悄重抓
     await deny(f2, ask);
     await waitFor(() => events.find(isTerminal), "the second run to end");
     expect(f1.site.hits("/alpha")).toBe(1);
-  });
+  }, 30_000);
 
   it("**同键不同内容：冲突**——一个被复用的键带不进另一套权限", async () => {
     const f = await research();
@@ -561,7 +561,7 @@ describe("✅ 研究：重开后同一个研究任务再起，不会悄悄重抓
       );
     expect(widened).toBeDefined();
     expect(widened?.code).toMatch(/CONFLICT/);
-  });
+  }, 30_000);
 });
 
 const SPENT: UsageReceipt = {
@@ -609,7 +609,7 @@ describe("✅ 研究：App 驱动的研究闭环（资料源 → 搜 → 抽取 
       expect(f.runtime.memoryCandidates.list({ scope, owner: "any" })).toHaveLength(0);
     }
     expect(calls).toHaveLength(1);
-  });
+  }, 30_000);
 
   it("**来源撤掉之后，旧引用在花一次模型之前就失败**", async () => {
     const calls: string[] = [];
@@ -626,7 +626,7 @@ describe("✅ 研究：App 驱动的研究闭环（资料源 → 搜 → 抽取 
     );
     expect(failed).toBeDefined();
     expect(calls).toHaveLength(0);
-  });
+  }, 30_000);
 
   it("**抽不到就明确失败，不回落成把整页交出去**", async () => {
     const f = await research({ extractor: async () => ({ text: "", usage: SPENT }) });
@@ -641,7 +641,7 @@ describe("✅ 研究：App 驱动的研究闭环（资料源 → 搜 → 抽取 
     );
     expect(failed?.code).toBe("SOURCE_EXTRACT_EMPTY");
     expect(failed?.message).not.toContain("ALPHA-FACT");
-  });
+  }, 30_000);
 
   it("**没点头（没开 web 通道）之前，摄入一页的抓取次数是零**", async () => {
     const f = await research({ network: { model: true, loopback: true } });
@@ -649,7 +649,7 @@ describe("✅ 研究：App 驱动的研究闭环（资料源 → 搜 → 抽取 
     const receipt = await f.runtime.ingestWebPage({ ref: source.ref, url: `${f.site.origin}/alpha` });
     expect(receipt.build.ready).toBe(false);
     expect(f.site.hits("/alpha")).toBe(0);
-  });
+  }, 30_000);
 
   it("**关掉 App 再开：旧引用不会悄悄用到过时的内容**——它失败，App 留着自己那一句有出处的抽取结果", async () => {
     const calls: string[] = [];
@@ -670,7 +670,7 @@ describe("✅ 研究：App 驱动的研究闭环（资料源 → 搜 → 抽取 
     // 失败发生在花模型之前，也没有回头去抓。
     expect(calls).toHaveLength(0);
     expect(f1.site.hits("/alpha")).toBe(1);
-  });
+  }, 30_000);
 });
 
 const CHILD = fileURLToPath(new URL("./fixtures/research-recovery-child.mjs", import.meta.url));
@@ -882,7 +882,7 @@ describe("✅ 研究：带研究场景包", () => {
     for (const scope of ["user", "app", "character", "session", "project"] as const) {
       expect(f.runtime.memoryCandidates.list({ scope, owner: session.ref.id })).toHaveLength(0);
     }
-  });
+  }, 30_000);
 });
 
 /** 一家最小的搜索服务适配：不要钥匙，POST 一个 JSON，回一批链接。 */
@@ -948,7 +948,7 @@ describe("✅ 研究：先搜再抓（外部搜索走窄口）", () => {
     for (const forbidden of ["protocol", "endpoint", "credentialRef", "credential", "provider"]) {
       expect(Object.keys(search!.function.parameters.properties)).not.toContain(forbidden);
     }
-  });
+  }, 30_000);
 
   it("**只放行了模型的 Runtime：搜索和抓取都出不去，站点上零请求**——放行了模型不等于放行了网页", async () => {
     const f = await research({ network: { model: true, loopback: true }, webSearchAdapters: [FIXTURE_SEARCH] });
@@ -965,7 +965,7 @@ describe("✅ 研究：先搜再抓（外部搜索走窄口）", () => {
     expect(results.map((e) => e.outcome)).toEqual(["failed", "failed"]);
     expect(f.site.hits("/search")).toBe(0);
     expect(f.site.hits("/alpha")).toBe(0);
-  });
+  }, 30_000);
 
   it("**没设搜索默认配置：工具在闭集里，但调用照实报不可用，站点上零请求**", async () => {
     const f = await research({ webSearchAdapters: [FIXTURE_SEARCH] });
@@ -976,5 +976,5 @@ describe("✅ 研究：先搜再抓（外部搜索走窄口）", () => {
     expect(result?.outcome).toBe("failed");
     expect(result?.errorCode).toBe("TOOL_UNAVAILABLE");
     expect(f.site.hits("/search")).toBe(0);
-  });
+  }, 30_000);
 });

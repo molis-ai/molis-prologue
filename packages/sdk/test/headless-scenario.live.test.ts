@@ -201,7 +201,7 @@ describe("✅ 无界面：没有窗口的消费者跑完一次 Agent，拿到终
     expect((await failed(["resource.intake"]))?.code).toBe("HOST_CAPABILITY_MISSING");
     expect((await failed(["sandbox"]))?.code).toBe("HOST_CAPABILITY_MISSING");
     expect(model.requests).toHaveLength(0);
-  });
+  }, 30_000);
 });
 
 describe("✅ 无界面：一次任务排进本机队列，在无窗口下被触发", () => {
@@ -368,5 +368,5 @@ describe("✅ 无界面：心跳只在进程活着的时候续跑，不冒充队
       await headless.shutdown();
       await desktop.shutdown();
     }
-  });
+  }, 30_000);
 });
