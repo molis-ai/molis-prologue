@@ -31,6 +31,21 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 
 **已开工。** 现役文件按真实职责落在下面的落点里。
 
+**Node 那台 Host 的内部分工**（`plugin/node*.ts`）：`createNodeHost` 只做装配、沙箱档的每次再核，和把 `PrologueHost` 的每个方法委托给下面各自的主人。**一个事实只有一个写主人**，主人之间只通过构造时交进来的对象说话（出网向钥匙表要「有没有 / 取值」，补丁向检查点要「打一份 / 查一份」），不互相伸手进对方的表。
+
+| 文件 | 拥有 |
+|---|---|
+| `node.ts` | 装配、握手与能力表、沙箱档（每次读 / 写 / 命令之前再核一遍）、方法委托 |
+| `node-credentials.ts` | 钥匙表与发号器：只写、替换（CAS）、销毁、查状态，没有读回明文的口 |
+| `node-network.ts` | 出网：放行声明、一次性许可、逐跳核验重定向、流式正文的计时与交付 |
+| `node-dispatch.ts` | 派出栅栏：同一指纹只放行一次，落盘 |
+| `node-checkpoints.ts` | 检查点索引（落盘）、目录身份、列出与回退预览 |
+| `node-mutation.ts` | 补丁、删除 / 挪动、回退落盘；同一台 Host 的写入在这里串行 |
+| `node-processes.ts` | 前台 / 后台 / 交互命令、取消、进程退出时的清场 |
+| `node-workspace.ts`、`node-intake.ts`、`node-storage.ts`、`node-lease.ts`、`node-log.ts`、`node-outbound.ts` | 授权根与读、吸入、原子存储、租约、日志、代理与证书 |
+
+**存储记录的形状读写**在 `core/storage-contract.ts`：`decodeMetadata`（读成某个形状，形状不对是 `STORAGE_RECONCILE_REQUIRED`）、`encodeMetadata`（写出去），以及 `isPlainRecord` / `isStringArray` 两个守卫起手式。各种记录的守卫写在各自的主人那里（会话的 `isPersisted`、登记表、幂等账、派出栅栏、血缘、权限快照、尝试账），只核读者要解引用的字段。规则见 [architecture.md §12](../../../../docs/product/architecture.md)。
+
 **两个真实装配**：`plugin/node.ts` 是桌面那台；`plugin/node-headless.ts` 是没有图形窗口的那台（第 18 段），包着同一台执行器，改的只有能力表（本机吸入 `absent`）、授权根入口（配置点名，不是人点）和凭证入口（环境注入，只进不出）。**少的是能力，不是门。**
 
 **出网那一段的正文有两条路。** 默认按 **UTF-8 文本**一块块交（`onFrame`）；传了 `onBytes` 就**原样交字节**，而且不再调 `onFrame`。第二条是给语音合成这类回二进制的调用用的——裸音频 UTF-8 解不出来，而一份解码过的音频不是一份坏掉的音频，它是一份别的东西，坏在哪要到播放那一刻才看得出来。**要不要字节跟着这一次的调用走**，不是准备那一步的一个开关：存两处就有两处会对不上，而对不上的那一次是静默的。原生那条 IPC 是 JSON 的，所以字节在那一侧 base64 编着过（数字数组是四倍体积）。

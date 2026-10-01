@@ -41,7 +41,7 @@ createRuntime({ preset, disable })
 ## 不包含
 
 - 「结构升级栅栏」（`bootstrap.md` 第 2 步）——schema 版本升级要有持久化 schema 才谈得上，第 12 段 AppData 集合升级才有真实产出方。
-- 「运行默认」（`composition.md` 第 5 步：同一 Session 并发 Agent 数、子任务默认模型、打断说明）——并发 Agent 在第 14 段，子任务默认在第 15 段。
+- 「运行默认」（`composition.md` 第 5 步：同一 Session 并发 Agent 数、子任务默认模型、打断说明）——并发 Agent 在第 14 段，子任务默认在第 15 段。（**2026-10-01 更正：** 这两段都没有接上读者，四样默认连字段已删，见 [architecture-hygiene.md](./architecture-hygiene.md) K1。）
 - 槽位的六要素与版本冻结——策略槽的第二实现还不存在，现在做就是空 registry。
 - 关闭的**时限**：现役排空是即时的，没有在飞的长任务需要限时等待。
 

@@ -1,0 +1,302 @@
+/**
+ * **装配环境的类型。**
+ *
+ * `createRuntime` 原来是一个 4600 行的函数，几十个局部变量被闭包彼此捕获着。拆成并列文件里的
+ * 具名装配相以后，那些局部变量就收在这里：一个成员固定、有类型的环境，各相按顺序往里放。
+ */
+
+import type { CreateRuntimeInput, Runtime, RuntimeState } from "./runtime.js";
+import type { SystemToolInput } from "./system-tools-context.js";
+import type { createModelResponses } from "./model-response.js";
+import type { TypeSafeSurface } from "./typesafe.js";
+import type { ImageSurface } from "./images.js";
+import type { WebSearchSurface } from "./search.js";
+import type { SpeechSurface } from "./speech.js";
+import type { UiControl } from "../../ui-control/core/index.js";
+import type { ArtifactRegistry } from "../../artifact/core/index.js";
+import type { CharacterRegistry } from "../../character/core/index.js";
+import type { DeliveryBox, Notifier } from "../../delivery/core/index.js";
+import type { MemoryStore, ExtractionInbox, CandidateBox } from "../../memory/core/index.js";
+import type {
+  BoardAssignee,
+  BoardLimits,
+  StoredSubagent,
+  GoalRegistry,
+  TaskBoardStore,
+  HarnessRegistry,
+  LocalQueue,
+  BackgroundRegistry,
+  WaitRegistry,
+  SubagentRegistry,
+  HeartbeatRegistry,
+} from "../../orchestration/core/index.js";
+import type { SourceRegistry, SelectWebSearchAdapter } from "../../source/core/index.js";
+import type { IgnoreRules, ContextCompactor } from "../../context/core/index.js";
+import type { SkillRegistry } from "../../skill/core/index.js";
+import type {
+  McpRegistry,
+  McpLiveSession,
+  McpConnection,
+  McpResourcePort,
+  McpLifecycle,
+} from "../../mcp/core/index.js";
+import type { HookBus } from "../../hooks/core/index.js";
+import type { SessionPackBinding, freezeSessionPackBinding } from "./session-pack-bindings.js";
+import type { AuditEntry, AuditExporter } from "../../observability/core/index.js";
+import type { ExactRef, RuntimeIdentity, ClockReading, RandomSource } from "../../kernel/core/index.js";
+import type {
+  AssembledModules,
+  AssemblyReceipt,
+  RuntimeDefaults,
+  CapabilityReport,
+  ScopedStorage,
+  RegistryStore,
+} from "../../runtime/core/index.js";
+import type { ResolvedConfig } from "./config.js";
+import type { HostHandshakeReceipt } from "../../host/core/index.js";
+import type {
+  Run,
+  createSession,
+  RewindWorkspacePort,
+  Session,
+  LedgerSlice,
+} from "../../session/core/index.js";
+import type { CollectionRegistry } from "../../app-data/core/index.js";
+import type { FunctionRegistry, FunctionEngine } from "../../function/core/index.js";
+import type {
+  SelectAdapter,
+  ModelCatalog,
+  ResourceBinding,
+  SelectImageAdapter,
+  SelectSpeechAdapter,
+  SelectTranscriptAdapter,
+  UsageLedger,
+} from "../../model/core/index.js";
+import type { ResourceStore, DocumentParser, BoundAttachments } from "../../resource/core/index.js";
+import type { Workspace, WorkspaceMutator, SecretScanner } from "../../workspace/core/index.js";
+import type { Guardrail, runAgentLoop } from "../../agent/core/index.js";
+import type {
+  ToolCatalog,
+  SystemToolAvailability,
+  ToolRunner,
+  ToolAbort,
+  ToolInvoker,
+} from "../../tool/core/index.js";
+import type {
+  Posture,
+  PolicyRule,
+  PolicySnapshotStore,
+  EffectChain,
+  EffectOrigin,
+  EffectScopeAuthority,
+} from "../../effect-policy/core/index.js";
+import type { PackRegistry } from "../../scenario-pack/core/index.js";
+import type { ChildStartBarrier } from "./subagent-recovery.js";
+
+/**
+ * `sharedSystemToolDeps` 要的那一次 Run 的上下文。
+ */
+export interface SharedToolScope {
+  /** Absent for an App-tools run: its file and command tools then fail as unavailable. */
+  readonly rootRef?: ExactRef<"authorized-root"> | undefined;
+  readonly ignore: IgnoreRules;
+  /**
+   * 报进展时**这一跑是谁**。不给就是没有人——那时它报不了任何写着
+   * 名字的节点，只报得了还没定负责人的那些。
+   */
+  readonly by?: () => ExactRef<"character"> | undefined;
+  /** The run's own session: tasks assigned to it are this run's to report on. Not given outside a run. */
+  readonly session?: () => ExactRef<"session"> | undefined;
+  /** How other sessions read on the board from this run. */
+  readonly name?: (assignee: BoardAssignee) => string | undefined;
+  /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
+  readonly boardLimits?: BoardLimits;
+  /** Omitted keeps the Runtime scope; explicit lists freeze the Agent selection. */
+  readonly mcpConnections?: readonly string[] | undefined;
+  readonly observation?: ResolvedConfig["tool"]["observation"];
+}
+
+/** 系统工具执行器**共有的**那几样依赖：公开入口和 Agent 循环各建一份的话，必接的东西就只接上了一边。 */
+export type SharedToolDeps = Pick<
+  SystemToolInput,
+  "workspace"
+  | "rootRef"
+  | "mcpResources"
+  | "readMcpResource"
+  | "board"
+  | "mutator"
+  | "pendings"
+  | "generateImage"
+  | "webSearch"
+  | "speak"
+  | "transcribe"
+  | "surfaces"
+  | "ignore"
+  | "now"
+  | "fetchPage"
+  | "readImage"
+>;
+
+/**
+ * 装配的**环境**：每一相读它、往里放自己造出来的东西，`createRuntime` 最后把它交给句柄。
+ *
+ * 它不是容器，也不是服务定位器：**成员是固定的、有类型的**，谁往里放什么写在各相的返回类型里
+ * （`Pick<RuntimeScope, …>`），谁读什么写在各相开头的解构里。原来这些都是 `createRuntime` 里的局部
+ * `const`，被几千行闭包捕获着；拆开之后，捕获变成了显式的读取。
+ *
+ * 约定：
+ *  · 装配完就**不再变**——除了 `cells` 里那三样（它们本来就是 `let`）；
+ *  · `input` 在第一相之前就在，`runtime`（句柄自己）在**最后**才放进来，所以只有调用时才读的闭包能用它。
+ */
+export interface RuntimeScope {
+  readonly input: CreateRuntimeInput;
+  /** 句柄自己，最后一步才放进来。只在调用时才读它的闭包可以用；装配期间读到的是 `undefined`。 */
+  readonly runtime: Runtime;
+
+  // ── assembleOpening
+  readonly assembled: AssembledModules;
+  readonly posture: Posture;
+  readonly runtimeConfig: ResolvedConfig;
+  readonly rules: readonly PolicyRule[];
+  readonly secretScanner: SecretScanner;
+  readonly receipt: HostHandshakeReceipt;
+  readonly guardrails: readonly Guardrail[];
+  readonly assembly: AssemblyReceipt;
+  readonly defaults: RuntimeDefaults;
+  readonly identity: RuntimeIdentity;
+  readonly cells: {
+    state: RuntimeState;
+    lastClock: ClockReading;
+    nextId: number;
+  };
+  readonly report: CapabilityReport;
+
+  // ── assembleStorage
+  readonly ledgerFailures: AuditEntry[];
+  readonly store: ScopedStorage;
+  readonly random: RandomSource;
+  readonly live: Set<Run>;
+  readonly resources: ResourceStore;
+  readonly compactorImpl: ContextCompactor | undefined;
+  readonly documentParsers: readonly DocumentParser[];
+  readonly policySnapshots: PolicySnapshotStore;
+  readonly effectScopes: WeakMap<object, EffectScopeAuthority>;
+  readonly effects: EffectChain;
+  readonly workspace: Workspace;
+
+  // ── assembleCatalogs
+  readonly tools: ToolCatalog;
+  readonly systemTools: readonly SystemToolAvailability[];
+  readonly selectAdapter: SelectAdapter;
+  readonly speaks: ReadonlySet<string>;
+  readonly imageAdapters: SelectImageAdapter;
+  readonly speechAdapters: SelectSpeechAdapter;
+  readonly transcriptAdapters: SelectTranscriptAdapter;
+  readonly webSearchAdapters: SelectWebSearchAdapter;
+  readonly runtimeToolRunner: ToolRunner | undefined;
+  readonly sessionPacks: Map<string, SessionPackBinding>;
+  readonly providedExecutorNames: Set<string>;
+  readonly packs: PackRegistry;
+  readonly models: ModelCatalog;
+  readonly fetchPageHere: (url: string) => Promise<{
+    readonly text: string;
+    readonly truncated: boolean;
+  }>;
+  readonly bindAttachmentsHere: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
+
+  // ── assembleAudit
+  readonly exporter: AuditExporter | undefined;
+  readonly exportAudit: (entry: AuditEntry) => void;
+  readonly recordAudit: (entry: AuditEntry) => void;
+  readonly usage: UsageLedger;
+
+  // ── assembleHooksAndMcp
+  readonly hooks: HookBus;
+  readonly skills: SkillRegistry;
+  readonly mcpLifecycle: McpLifecycle;
+  readonly mcpShutdown: AbortController;
+  readonly mcp: McpRegistry;
+  readonly fireObserved: (event: "prompt-submit" | "compaction-before" | "compaction-after" | "subagent-start" | "subagent-end" | "session-stop", payload: unknown, origin?: EffectOrigin) => Promise<{
+    blocked: boolean;
+    why: string | undefined;
+    rewritten: unknown;
+  }>;
+  readonly liveMcp: (connectionId: string) => McpLiveSession;
+  readonly registeredMcp: (ref: ExactRef<"mcp-connection">) => McpConnection;
+  readonly markMcpDead: (connectionId: string) => void;
+  readonly mcpResourcePort: (session: McpLiveSession) => McpResourcePort;
+  readonly callMcpTool: (input: {
+      readonly connection: string;
+      readonly tool: string;
+      readonly args: Readonly<Record<string, unknown>>;
+      readonly version: string;
+      readonly abort?: ToolAbort;
+      readonly signal?: AbortSignal;
+  }) => Promise<string>;
+
+  // ── assembleSubagents
+  readonly subagentConcurrent: {
+    running: number;
+  };
+  readonly subagentLineage: Map<string, number>;
+  readonly subagentStore: RegistryStore<StoredSubagent>;
+  readonly childStartBarrier: ChildStartBarrier;
+  readonly subagentRegistry: SubagentRegistry;
+
+  // ── assembleSessionState
+  readonly knownSessions: Set<string>;
+  readonly liveRuns: Map<string, {
+    session: string;
+    startedAtMs: number;
+  }>;
+  readonly recoveringSessions: Set<string>;
+  readonly startingSessions: Map<string, number>;
+  readonly domainId: () => string;
+  readonly goals: GoalRegistry;
+  readonly boards: TaskBoardStore;
+  readonly heartbeats: HeartbeatRegistry;
+  readonly harnesses: HarnessRegistry<typeof runAgentLoop>;
+  readonly queue: LocalQueue;
+  readonly modelResponses: ReturnType<typeof createModelResponses>;
+
+  // ── assembleModelSurfaces
+  readonly typesafe: TypeSafeSurface;
+  readonly images: ImageSurface;
+  readonly webSearch: WebSearchSurface;
+  readonly speech: SpeechSurface;
+  readonly surfaces: UiControl;
+
+  // ── assembleDeliveryAndWaits
+  readonly notifier: Notifier;
+  readonly delivery: DeliveryBox;
+  readonly clockMs: () => Promise<number>;
+  readonly background: BackgroundRegistry;
+  readonly waits: WaitRegistry;
+  readonly lineageOf: (sessionId: string) => Set<string>;
+  readonly toldTasks: Set<string>;
+
+  // ── assembleDomains
+  readonly characters: CharacterRegistry;
+  readonly memory: MemoryStore;
+  readonly memoryInbox: ExtractionInbox;
+  readonly memoryCandidates: CandidateBox;
+  readonly artifacts: ArtifactRegistry;
+  readonly sources: SourceRegistry;
+  readonly collections: CollectionRegistry;
+  readonly functions: FunctionRegistry;
+  readonly functionEngine: FunctionEngine;
+  readonly configWith: (installed: ReturnType<typeof freezeSessionPackBinding>) => ResolvedConfig;
+  readonly sessionDeps: () => Parameters<typeof createSession>[0];
+
+  // ── assembleToolDeps
+  readonly sharedSystemToolDeps: (at: SharedToolScope) => SharedToolDeps;
+  readonly buildInvoker: (observation?: Readonly<{
+      maxLines: number;
+      maxBytes: number;
+    }>, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain) => ToolInvoker;
+
+  // ── assembleMutation
+  readonly rewindMutator: (rootRef: ExactRef<"authorized-root">, sessionId: string) => RewindWorkspacePort;
+  readonly ledgersOf: (session: Session) => Promise<readonly LedgerSlice[]>;
+  readonly makeMutator: (params: Parameters<Runtime["createMutator"]>[0], scopedEffects?: EffectChain) => WorkspaceMutator;
+}

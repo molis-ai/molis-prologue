@@ -4,6 +4,7 @@ import {
   type ExactRef,
 } from "../../kernel/core/index.js";
 import { decodeJsonOutput, type ModelEvent, type ModelParams, type ModelProtocol } from "../../model/core/index.js";
+import { isPlainRecord } from "../../host/core/index.js";
 import type { FunctionRegistry } from "./contract.js";
 
 /** 一次函数执行的终态回执。**大正文只留引用**，不塞整篇进来。 */
@@ -73,6 +74,19 @@ export interface FunctionAttempt {
   readonly deadlineAtMs: number | undefined;
   /** 只有 `settled` 才有。 */
   readonly receipt?: FunctionReceipt;
+}
+
+/** 读回来的尝试账是不是这个形状。阶段必须是三种之一——**认不出的阶段不能当成「没发生过」**。 */
+export function isFunctionAttempt(value: unknown): value is FunctionAttempt {
+  return (
+    isPlainRecord(value) &&
+    typeof value.idempotencyKey === "string" &&
+    (value.phase === "prepared" || value.phase === "dispatched" || value.phase === "settled") &&
+    typeof value.contractVersion === "number" &&
+    typeof value.inputFingerprint === "string" &&
+    (value.deadlineAtMs === undefined || typeof value.deadlineAtMs === "number") &&
+    (value.receipt === undefined || isPlainRecord(value.receipt))
+  );
 }
 
 /**

@@ -93,6 +93,28 @@ export type StopReason =
   | "content-filter"
   | "unknown";
 
+/**
+ * 待办清单里一条的状态与形状。
+ *
+ * 放在这里，是因为它是 `todo-changed` 事件的载荷，而事件词汇表归 `model`——
+ * 之前这里反过来 import `agent` 的类型，等于内核层依赖引擎层，还把一大圈
+ * 模块拉成了环。清单本身（语义、权威、转换规则）仍归 `agent/core/todo.ts`，
+ * 那里再把这两个类型转出来，名字不变。
+ */
+export type TodoState = "pending" | "in-progress" | "done" | "abandoned";
+
+export interface TodoItem {
+  readonly id: string;
+  readonly text: string;
+  readonly state: TodoState;
+  /**
+   * 有任务图时可以引用图上的节点。
+   *
+   * **引用是给人看的，不是同步关系**——清单仍然不是任务图的投影。
+   */
+  readonly nodeRef?: string;
+}
+
 export type ModelEvent =
   | Readonly<{ type: "model-reported"; model: string }>
   /**
@@ -263,7 +285,7 @@ export type ModelEvent =
    */
   | Readonly<{
       type: "todo-changed";
-      items: readonly import("../../agent/core/todo.js").TodoItem[];
+      items: readonly TodoItem[];
     }>
   /**
    * 这一跑开跑时注入了哪几条记忆、哪几条因为篇幅没放下、哪几条点了名却已不可用（删了、暂停、到期）。

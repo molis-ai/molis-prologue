@@ -75,4 +75,4 @@
 4. **默认档是配置，不是笼子。** `config.model.reasoningEffort` 是 Runtime 默认，场景包的 `config.model.reasoningEffort` 作一层（App 压得住包），每次调用显式给的盖过两者。默认档走的是同一条预检：配了一档而装的 adapter 不支持，第一次调用就失败，不静默丢掉。
 5. **思考预算不做。** `budget_tokens` 在现行 Anthropic 模型上已被拒，MiniMax 与 OpenAI 兼容线都没有对应字段——今天没有一条内置线发得出去。要接的那家出现时，作为新旋钮进闭集。
 
-证据：`model-reasoning-effort.test.ts` 15 条（两条线的翻译、闭集、不支持零出网、Runtime / 场景包 / 显式三层谁盖谁）；`model-reasoning-effort.live.test.ts` 2 条（真实 Node Host、本机 HTTP，字段原样到达）。MiniMax 侧接受 `output_config.effort` 未在本机验（无 Key）。合同见 [推理力度切片](../../../slices/model-reasoning-effort.md)。
+证据：`model-reasoning-effort.test.ts` 15 条（两条线的翻译、闭集、不支持零出网、Runtime / 场景包 / 显式三层谁盖谁）；`model-reasoning-effort.live.test.ts` 2 条（真实 Node Host、本机 HTTP，字段原样到达）。MiniMax 侧接受 `output_config.effort` 未在本机验（无 Key）。合同见 [推理力度切片](../../../../slices/model-reasoning-effort.md)。

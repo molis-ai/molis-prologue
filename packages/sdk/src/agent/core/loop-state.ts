@@ -1,0 +1,424 @@
+/**
+ * **这一跑的状态与作用域**：循环各阶段共用的东西。
+ *
+ * 跨轮会变的格子在 `LoopState`，这一轮会变的在 `TurnState`，不变的引用和围绕它们的几条小规则在 `LoopScope`。
+ * 阶段（`loop-model-call.ts`、`loop-reply.ts`、`loop-tools.ts`）开头从 `scope` 解构自己用到的几样；会变的格子一律写成
+ * `state.xxx` / `turnState.xxx`，读到哪一格、改到哪一格一目了然。
+ */
+
+import type { GuardrailOutcome } from "./guardrail.js";
+import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
+import type { ModelNetworkHandle } from "../../host/core/index.js";
+import type {
+  ModelEvent,
+  ModelTarget,
+  StopReason,
+  ToolCall,
+  UsageReceipt,
+  WireMessage,
+  WireRequest,
+} from "../../model/core/index.js";
+import { createConservativeCounter } from "../../context/core/index.js";
+import type { ToolObservation } from "../../tool/core/index.js";
+import { createCircuitBreaker, type CircuitBreaker } from "./circuit-breaker.js";
+import type { RunBudget } from "./budget.js";
+import type { AgentControlState } from "./control.js";
+import {
+  modelVisibleText,
+  openingToHistory,
+  resolvedWindowTokens,
+  toolResultRecord,
+  type AgentHistoryRecord,
+} from "./compaction-history.js";
+import type { AgentLoopInput } from "./loop-contract.js";
+import { createModelBoundary } from "./loop-boundary.js";
+import { createCompactOnce, type CompactOnceResult } from "./loop-compaction.js";
+
+/**
+ * 一个阶段做完之后，**这一轮接着怎么走**。
+ *
+ *   · `"proceed"`：这一阶段没有收尾，往下一阶段走；
+ *   · `"next"`：这一轮到此为止，回到循环头开下一轮（续写和重采样不扣轮次，由阶段自己把 `state.turn` 往回拨）；
+ *   · `"end"`：整次运行到此为止——终态已经写回控制面，也已经发了事件。
+ */
+export type TurnStep = "proceed" | "next" | "end";
+
+/**
+ * 一次 Agent 运行里**跨轮会变**的格子。
+ *
+ * 每一格都被不止一个阶段读写（压缩、模型边界、一次模型调用、读回复各碰其中几格），所以收在这一处：
+ * 有名字、有类型、有说明。
+ */
+export interface LoopState {
+  /**
+   * 上一次真的准备好、要送上线的那份前缀指纹。**跨轮往前传**——
+   * 只在开始时读一次外面给的值，之后由循环自己接着记。
+   */
+  lastSent: string | undefined;
+  /** 模型点了没声明的工具时，整批作废、只纠正一次：这一格记着已经纠正过了。 */
+  toolNameRepaired: boolean;
+  /**
+   * 重采样过几次。**有上界**——「不扣轮次」少了上界就是个不会停的循环。
+   */
+  resamples: number;
+  /**
+   * 截断续写。回答被输出上限截在半句时**接着写，直到写完**：写出来的那段留在历史里，模型看得见自己
+   * 写到了哪；每次续写都必须写出新正文，否则按重采样计。续写也有上界，到了还没写完就如实失败——
+   * 半截回答不能当成完成交出去。
+   */
+  continuations: number;
+  /** 收工钩子已经挡过几次。到 `MAX_STOP_HOLDS` 就不再问。 */
+  stopHolds: number;
+  /** 这一段回答里之前几次续写已经说出的正文。收工时和最后一段拼成完整回答再过护栏。 */
+  continuedText: string;
+  /**
+   * 因为溢出压过几次。
+   *
+   * 压一次之后历史就是「一份摘要 + 最近几条」，正好是 `compactOnce`
+   * 判为「没有旧段可压」的形状，所以同一个触发点上第二次必然返回
+   * `false`——循环本来就停得下来。这个计数是**兜底**：
+   * 哪天有人改了 `compactOnce` 让它在没缩短的情况下也返回 `true`，
+   * 上面那句话就不成立了，而后果是一个不会停的循环。
+   */
+  compactionsForOverflow: number;
+  // Protected content can itself exceed the soft trigger. After an actual
+  // attempt, wait for another threshold's worth of growth, not another tool.
+  // This is Run-local; hard-window and provider-overflow checks remain in force.
+  compactedContextTokens: number;
+  /**
+   * 这一跑**当前**往哪儿发。开始时冻的那份是起点；人中途换了模型，
+   * 从下一个边界起这里就是新目标。备选链仍是开始时那份，接在它后面。
+   */
+  currentTarget: ModelTarget;
+  /** 正在飞的那一次模型请求的句柄；没有在飞的就是 `undefined`。 */
+  liveHandle: ModelNetworkHandle | undefined;
+  /** 这一次生成被人打断了。只在确有请求在飞时才置位；每次发出前清零。 */
+  generationInterrupted: boolean;
+  /**
+   * 当前轮次。
+   *
+   * 续写和重采样**不扣轮次**，所以它会被往回拨一格——这就是它必须是共享状态、而不是 `for` 的私有计数器的原因。
+   */
+  turn: number;
+}
+
+/**
+ * **一轮**里会变的格子：这一轮模型说了什么、要调什么、有没有被打断。
+ *
+ * 每一轮新开一份（`openTurnState`），流解析器的回调和这一轮的各阶段共同读写。**不放进 `LoopState`** 是有意的：
+ * 迟到的流帧只会碰到它所属那一轮的这份，碰不到已经开始的下一轮。
+ */
+export interface TurnState {
+  /** 这一轮模型要调的工具，按流里出现的顺序。明文写成的调用被提升时，整个换成提升出来的那一批。 */
+  pending: ToolCall[];
+  /** 这一轮被人打断了。**当轮作废，循环继续。** */
+  interrupted: boolean;
+  /** 这一轮说出的正文。推理和未知帧不进来——它们会作为「这一轮说了什么」回到下一轮的历史里。 */
+  turnText: string;
+  /** 解析器报的失败。先攥着，流结束后按原路处理。 */
+  failure: Extract<ModelEvent, { type: "failed" }> | undefined;
+  /** 这一轮对方报的停止原因。截断续写靠它判。 */
+  lastStop: StopReason | undefined;
+  /**
+   * 对方报的用量。**报了就用报的**——估的那份是在没得选时才用的，
+   * 而两者在账上分得开（`source`）。
+   */
+  reportedUsage: UsageReceipt | undefined;
+  /** 这一轮最后一次准备好的请求；读原生内容块时要用它。 */
+  wired: WireRequest | undefined;
+  /** 真正发成功的那个目标；没发成功就是 `undefined`。 */
+  usedTarget: ModelTarget | undefined;
+}
+
+/**
+ * 一次 Agent 运行的**作用域**：账本、历史，和围绕它们的几条小规则（停机、前缀、可见 token 数、工具调用）。
+ *
+ * 引用本身不变（`readonly`）；会变的东西都在 `state` 里。
+ */
+export interface LoopScope {
+  readonly input: AgentLoopInput;
+  /** 跨轮会变的格子。 */
+  readonly state: LoopState;
+  /** 这一跑自己的账：轮次、token、费用、墙钟、工具次数。 */
+  readonly budget: RunBudget;
+  /** 一条护栏绊线就发终态；回 `true` 表示绊了。 */
+  readonly trip: (stage: "input" | "output", outcome: GuardrailOutcome) => boolean;
+  /** 空转熔断。和预算分工：预算管「花了多少」，它管「有没有在原地打转」。 */
+  readonly breaker: CircuitBreaker;
+  /** 窗口硬上限（已解析）。 */
+  readonly windowTokens: number;
+  /**
+   * 发生过的事：开场那几条，加这一跑里攒出来的。
+   * 压缩**整段换掉它的内容**（`length = 0` 再填），所以引用不变、内容会变。
+   */
+  readonly history: AgentHistoryRecord[];
+  /** 这一轮里在流还没结束时就开跑的那几条只读调用，按调用 id 记着它们的结果。每轮清空。 */
+  readonly earlyStarts: Map<string, Promise<ToolObservation>>;
+  /** 有后代动作需要对账：这一跑不能继续。 */
+  readonly needsReconcile: () => boolean;
+  /** 人按了停止，或这一跑已经被取消。 */
+  readonly runCancelled: () => boolean;
+  /** 写终态：同时写回控制面、发事件。 */
+  readonly done: (event: ModelEvent & { type: "completed" | "failed" | "cancelled" }) => void;
+  /** 对正在飞的那次请求按控制面的意思动手：需要对账就取消；被打断就取消，并记下「这一次被打断」。 */
+  readonly abortLiveGeneration: () => void;
+  /** 给没跑的工具调用补一条占位结果（事件，必要时也进历史），不留孤立调用。 */
+  readonly emitUnexecuted: (
+    calls: readonly ToolCall[],
+    why: "cancelled" | "interrupted" | "reconcile" | "rejected",
+    intoHistory: boolean,
+  ) => void;
+  /** 按停机原因收尾：需要对账写 `failed`，否则写 `cancelled`；没跑的调用补占位。 */
+  readonly concludeHalt: (calls: readonly ToolCall[], intoHistory: boolean) => void;
+  /** 该停就收尾并回 `true`。 */
+  readonly stopIfHalted: (calls: readonly ToolCall[], intoHistory: boolean) => boolean;
+  /** 这一轮的前缀：调用方与角色打好的包，每轮现取。 */
+  readonly prefix: () => readonly WireMessage[];
+  /** 模型现在看得见的那些字，估成多少 token。 */
+  readonly visibleTokens: () => number;
+  /** 下一次模型请求前的安全点；回 `false` 表示该收尾了。 */
+  readonly applyModelBoundary: () => Promise<boolean>;
+  /** 把旧段压成摘要，原子换上。 */
+  readonly compactOnce: () => Promise<CompactOnceResult>;
+  /** 把一条工具调用交给调用器。流里提前开跑和流后补跑走同一份。 */
+  readonly invokeCall: (call: ToolCall, now: ClockReading) => Promise<ToolObservation>;
+}
+
+/** 开一轮：每一格取它的初值。 */
+export function openTurnState(): TurnState {
+  return {
+    pending: [],
+    interrupted: false,
+    turnText: "",
+    failure: undefined,
+    lastStop: undefined,
+    reportedUsage: undefined,
+    wired: undefined,
+    usedTarget: undefined,
+  };
+}
+
+/**
+ * 搭起这一跑的作用域：会变的格子、账本、历史，和围绕它们的几条小规则（停机、前缀、可见 token 数、
+ * 工具调用）。模型边界和压缩各在自己的文件里，这里只接线。
+ *
+ * 全是同步的、没有副作用：该先问的（输入护栏、预算起点）由调用方在这之前做完。
+ */
+export function createLoopScope(
+  input: AgentLoopInput,
+  budget: RunBudget,
+  trip: LoopScope["trip"],
+): LoopScope {
+  const state: LoopState = {
+    lastSent: input.recipe.previousFingerprint,
+    toolNameRepaired: false,
+    resamples: 0,
+    continuations: 0,
+    stopHolds: 0,
+    continuedText: "",
+    compactionsForOverflow: 0,
+    compactedContextTokens: 0,
+    currentTarget: {
+      protocol: input.recipe.start.protocol,
+      endpoint: input.recipe.start.endpoint,
+      model: input.recipe.start.model,
+      credentialRef: input.recipe.start.credentialRef,
+    },
+    liveHandle: undefined,
+    generationInterrupted: false,
+    turn: 0,
+  };
+  /**
+   * 控制面状态每次现取。直接比较 `control.state` 会被收窄成一次快照，
+   * 异步之后再比同一属性会变成永假。
+   */
+  const readControlState = (): AgentControlState => input.guards.control.state;
+  const needsReconcile = (): boolean => readControlState() === "reconcile-required";
+  /**
+   * 终态**同时写回控制面**。
+   *
+   * 只发事件不写回的话，`control.state` 永远停在 `running`——照它画
+   * 界面的人就永远看到「还在跑」。写回那一侧自己判「终态不改写」：
+   * 人在模型还在吐字时点了停止，这一次不能因为后面那句 `completed`
+   * 就变成成功。
+   */
+  const done = (event: ModelEvent & { type: "completed" | "failed" | "cancelled" }): void => {
+    input.guards.control.settle(
+      event.type === "cancelled"
+        ? input.guards.control.state === "stopped"
+          ? "stopped"
+          : "cancelled"
+        : event.type,
+    );
+    input.run.emit(event);
+  };
+  /**
+   * 空转熔断。**和预算分工**：预算管「花了多少」，它管「有没有在
+   * 原地打转」——一次打转的跑可能远没花到上限，而它已经不值得继续了。
+   */
+  const breaker = createCircuitBreaker(input.guards.breakerLimits);
+  const windowTokens = resolvedWindowTokens(input.guards.windowTokens);
+  /**
+   * 这一轮的**前缀**：调用方与角色打好的包。**每轮现取。**
+   * 循环不暗加人格或固定工具流程；可用工具由本次规格和执行名单决定。
+   *
+   * 和历史分开有两个后果，两个都是要的：接管之后这里拿到的是新角色
+   * 那一份；压缩压不到它——压的是发生过的事，而配方不是发生过的事。
+   */
+  const prefix = (): readonly WireMessage[] => [
+    ...input.recipe.prompt().messages.map((message) => ({
+      kind: "text" as const,
+      role: message.role,
+      text: message.text,
+    })),
+  ];
+  /** 发生过的事：开场那几条，加这一跑里攒出来的。压缩只收这一段。 */
+  const history: AgentHistoryRecord[] = openingToHistory(input.recipe.opening);
+  const visibleTokens = (): number => createConservativeCounter().count(
+    modelVisibleText(prefix(), history, input.recipe.toolSpecs()),
+  ).tokens;
+  const runCancelled = (): boolean =>
+    input.run.isCancelled() || input.guards.control.shouldStop();
+  /**
+   * 这一轮里**在流还没结束时就开跑**的那几条，按调用 id 记着它们的结果。
+   *
+   * 只有不改世界的那一档、且只有这一批的前缀会进来（见 `startEarly`）。
+   * 每轮清空：上一轮攥着的结果不会漏到下一轮。
+   */
+  const earlyStarts = new Map<string, Promise<ToolObservation>>();
+  const abortLiveGeneration = (): void => {
+    if (state.liveHandle === undefined) {
+      return;
+    }
+    if (needsReconcile()) {
+      void input.wire.host.cancelModelNetwork(state.liveHandle);
+      return;
+    }
+    if (runCancelled() || !input.guards.control.shouldInterrupt()) {
+      return;
+    }
+    state.generationInterrupted = true;
+    void input.wire.host.cancelModelNetwork(state.liveHandle);
+  };
+  const emitUnexecuted = (
+    calls: readonly ToolCall[],
+    why: "cancelled" | "interrupted" | "reconcile" | "rejected",
+    intoHistory: boolean,
+  ): void => {
+    const untouched =
+      why === "cancelled"
+        ? "TOOL_INTERRUPTED: this run was cancelled before the tool ran. Nothing ran."
+        : why === "interrupted"
+          ? "TOOL_INTERRUPTED: this turn was interrupted before the tool ran. Nothing ran."
+          : why === "rejected"
+            ? "TOOL_INTERRUPTED: this batch was rejected because the model also named an undeclared tool; this tool did not run. Nothing changed."
+            : "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
+    for (const missed of calls) {
+      // 提前开跑过的读：**不说「什么都没跑」**——它跑了，只是这一轮作废，结果丢了；世界没变。
+      const text = earlyStarts.has(missed.id)
+        ? `TOOL_INTERRUPTED: this turn was ${why === "reconcile" ? "stopped" : why}; the read-only tool had already started and its result was discarded. Nothing changed.`
+        : untouched;
+      input.run.emit({ type: "tool-result", callId: missed.id, name: missed.name, text, outcome: "failed", errorCode: "TOOL_INTERRUPTED" });
+      if (intoHistory) {
+        history.push(toolResultRecord({ callId: missed.id, name: missed.name, text }));
+      }
+    }
+  };
+  const concludeHalt = (calls: readonly ToolCall[], intoHistory: boolean): void => {
+    if (needsReconcile()) {
+      emitUnexecuted(calls, "reconcile", intoHistory);
+      done({
+        type: "failed",
+        error: createPrologueError(
+          "EFFECT_RECONCILE_REQUIRED",
+          "A descendant action needs reconciliation before this run can continue.",
+        ),
+      });
+      return;
+    }
+    emitUnexecuted(calls, "cancelled", intoHistory);
+    done({ type: "cancelled" });
+  };
+  const stopIfHalted = (calls: readonly ToolCall[], intoHistory: boolean): boolean => {
+    if (!needsReconcile() && !runCancelled()) {
+      return false;
+    }
+    concludeHalt(calls, intoHistory);
+    return true;
+  };
+  /** 同一份调用参数：提前开跑和流后补跑都走它——两条路一份判据。 */
+  const invokeCall = (call: ToolCall, now: ClockReading): Promise<ToolObservation> =>
+    input.work.invoker.invoke({
+      request: { name: call.name, args: call.input, callId: call.id },
+      run: input.work.runTool,
+      // 派出前再确认这一轮的模式限制没变。
+      recheck: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
+      recheckInput: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
+      now,
+      ...(input.run.signal === undefined ? {} : { signal: input.run.signal }),
+      /*
+       * 落到等人上就发一条事件然后**停住**。
+       *
+       * 不发的话，「有一笔在等人」这件事在界面上无从表达；不停的话，
+       * 模型会收到一句「你的工具挂了」并接着干——那是把询问读成了拒绝。
+       */
+      onAwaiting: (effect) => {
+        if (effect.pending === undefined) {
+          return;
+        }
+        input.run.emit({
+          type: "awaiting-approval",
+          effectRef: effect.ref,
+          pendingRef: effect.pending.ref,
+          why: effect.pending.why,
+          // 谁在要。**几个角色同时干活时，这一项才是人点头的依据。**
+          ...(effect.pending.origin?.character === undefined
+            ? {}
+            : { character: effect.pending.origin.character }),
+        });
+      },
+      onAwaitingInput: (question) => {
+        input.run.emit({
+          type: "awaiting-input",
+          pendingRef: question.pendingRef,
+          kind: question.kind,
+          why: question.why,
+          ...(question.origin === undefined ? {} : { origin: question.origin }),
+        });
+      },
+    });
+  const applyModelBoundary = createModelBoundary({ input, state, history, breaker });
+  const compactOnce = createCompactOnce({
+    input,
+    state,
+    history,
+    budget,
+    windowTokens,
+    needsReconcile,
+    prefix,
+    visibleTokens,
+  });
+
+  return {
+    input,
+    state,
+    budget,
+    trip,
+    breaker,
+    windowTokens,
+    history,
+    earlyStarts,
+    needsReconcile,
+    runCancelled,
+    done,
+    abortLiveGeneration,
+    emitUnexecuted,
+    concludeHalt,
+    stopIfHalted,
+    prefix,
+    visibleTokens,
+    applyModelBoundary,
+    compactOnce,
+    invokeCall,
+  };
+}

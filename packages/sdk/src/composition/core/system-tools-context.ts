@@ -1,0 +1,584 @@
+/**
+ * **系统工具执行器的依赖合同，和各族工具共用的几样东西。**
+ *
+ * `createSystemToolRunner` 原来是一个 1800 行的函数：330 行的内联入参类型、几个小闭包，
+ * 加一个 47 个分支的 `switch`。拆开之后这里放前两样——入参合同（`SystemToolInput` 和两个
+ * 模型可见的面）、以及每一族都要用的核对 / 读口 / 变更口——分派留在 `system-tools.ts`，
+ * 函数体按族放在 `system-tools-*.ts`。
+ */
+
+import { createPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import type { UiControl } from "../../ui-control/core/index.js";
+import type { CodeRun, CodeScript, ToolAbort, ToolRunner } from "../../tool/core/index.js";
+import type { Workspace, WorkspaceMutator, WorkspaceReader } from "../../workspace/core/index.js";
+import type { PendingLedger } from "../../effect-policy/core/index.js";
+import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.js";
+import type {
+  BackgroundTask,
+  BackgroundWaitOutcome,
+  ParkedWait,
+  WaitCondition,
+  WaitFiring,
+  BoardAssignee,
+  NodeProposal,
+  NodeState,
+  SubagentHandle,
+  SubagentReport,
+  SubagentRequest,
+  TaskBoard,
+  TaskNode,
+} from "../../orchestration/core/index.js";
+import type { IgnoreRules } from "../../context/core/index.js";
+import type { ModeLimits, TodoList } from "../../agent/core/index.js";
+import { parseCharacterRef } from "../../character/core/index.js";
+import type { EvidenceLedger } from "../../observability/core/index.js";
+
+/**
+ * 模型可见的会话编排面。**这是 `collaboration` 那一槽的窄口。**
+ *
+ * 每一个方法**只调用已有主人**：真正写 Session 的仍是 Session，真正
+ * 写投递的仍是投递。换掉这一份就换掉了「多个执行单元怎么协作」，
+ * 而不用碰 Session 本身。
+ */
+export interface SessionControlSurface {
+  listSessions(): Promise<readonly string[]>;
+  createSession(): Promise<string>;
+  forkSession(input: {
+    readonly session: string;
+    readonly inheritance: "none" | "all" | "anchored";
+    readonly anchor?: string;
+  }): Promise<string>;
+  send(input: {
+    readonly to: string;
+    readonly kind: string;
+    readonly body: string;
+    readonly idempotencyKey: string;
+    readonly inReplyTo?: string;
+    readonly awaitReply?: boolean;
+  }): Promise<{ readonly id: string; readonly state: string }>;
+  waitOn(envelope: string): Promise<{ readonly state: string }>;
+  archiveSession(session: string): Promise<void>;
+  inject(input: {
+    readonly session: string;
+    readonly text: string;
+    readonly idempotencyKey: string;
+  }): Promise<{ readonly id: string; readonly state: string }>;
+}
+
+/**
+ * 模型伸得到的那块任务图。
+ *
+ * 每一个方法**只调用任务图已有的入口**——真正写图的仍是图自己，CAS、
+ * 整张成功或整张为零、终态拒绝改图、已开工不换依赖，一条都不少。这
+ * 一层不另存状态，也不因为「这次是模型」放宽任何一条校验。
+ *
+ * 板**不属于某一次 Run**：一个角色派出去的子角色有自己的 Session 和
+ * Run，它拿着同一个 id 读到的必须是同一块板，否则「共享的工作区」
+ * 就不成立。所以这一面在一次 Run 之外也造得出来。
+ */
+export interface TaskBoardSurface {
+  /** 吸入一张计划。**整张成功或整张为零。** */
+  plan(input: {
+    readonly nodes: readonly NodeProposal[];
+    readonly idempotencyKey: string | undefined;
+  }): Promise<TaskBoard>;
+  /**
+   * 读板。**不改图。**
+   *
+   * 点名一个节点时只回那一个，连它报上来的进展；不点名时回一页身份
+   * 与状态——「读的一方自己决定要多少」，一次全给会把上下文撑满。
+   */
+  read(input: {
+    readonly board: string;
+    readonly node: string | undefined;
+    readonly state: NodeState | undefined;
+    readonly limit: number | undefined;
+    readonly cursor: string | undefined;
+  }): Promise<{
+    readonly version: number;
+    readonly terminal: boolean;
+    readonly nodes: readonly TaskNode[];
+    readonly cursor: string | undefined;
+  }>;
+  addNode(input: {
+    readonly board: string;
+    readonly version: number;
+    readonly node: NodeProposal;
+  }): Promise<TaskBoard>;
+  rewire(input: {
+    readonly board: string;
+    readonly version: number;
+    readonly node: string;
+    readonly dependsOn: readonly string[];
+  }): Promise<TaskBoard>;
+  reassign(input: {
+    readonly board: string;
+    readonly version: number;
+    readonly node: string;
+    readonly assignee: BoardAssignee | undefined;
+  }): Promise<TaskBoard>;
+  /**
+   * How an assignee reads to this run: "you (this session)", "subagent …". Not given: the bare kind and id.
+   */
+  name?(assignee: BoardAssignee): string;
+  /** 报一条进展，可以顺带改状态。**只报得了自己名下的。** */
+  report(input: {
+    readonly board: string;
+    readonly version: number;
+    readonly node: string;
+    readonly note: string;
+    readonly state: NodeState | undefined;
+  }): Promise<TaskBoard>;
+  /**
+   * Hand a step this session holds to another session: it takes the step on as it is (state and reports stay), and
+   * the handover is recorded on the step. Only a run in a session can; only a step it holds and has not finished.
+   */
+  handOver?(input: { readonly board: string; readonly node: string; readonly to: string; readonly note: string }): Promise<TaskBoard>;
+}
+
+/** `createSystemToolRunner` 要的全部依赖。 */
+export interface SystemToolInput {
+  readonly workspace: Workspace;
+  /**
+   * The run's authorized root. Absent for an App-tools run (`workspace: "app"`): every file and command tool then
+   * fails as unavailable, and the tools that touch no workspace (asking the person, the todo list, …) still work.
+   */
+  readonly rootRef?: ExactRef<"authorized-root"> | undefined;
+  readonly mutator?: WorkspaceMutator | undefined;
+  readonly pendings: PendingLedger;
+  /**
+   * 普通提问能等多久。开跑冻结。不给沿用现有 10 分钟。
+   * 模型参数不能改这个数。
+   */
+  readonly inputWaitTtlMs?: number;
+  /** 忽略规则。**默认搜索和列举打不中被忽略的路径**——规则不生效等于没做。 */
+  readonly ignore: IgnoreRules;
+  readonly now: () => Promise<ClockReading>;
+  /**
+   * 这一轮的模式限制。
+   *
+   * 不给就是「模式这一层不额外限制」——`createSystemToolRunner` 在一次
+   * Run 之外也造得出来，那时根本没有模式可言。
+   */
+  readonly limits?: ModeLimits;
+  /**
+   * 这一跑的待办清单。**只在一次 Run 里有**——它不跨 Run，也不进
+   * 任何登记表。不给就是这一项不可用，而不是从闭集里消失。
+   */
+  readonly todo?: TodoList;
+  /**
+   * 完成证据账。**每一笔真实回执都记一条**——收口时对着它核，而不是
+   * 按模型说的话标完成。
+   *
+   * 不给就是不记：`createSystemToolRunner` 在一次 Run 之外也造得出来，
+   * 那时没有「这一次声称做了什么」可核。
+   */
+  readonly evidence?: EvidenceLedger;
+  /**
+   * Other roots this run may read, list and search by id, never write. A parent gets its children's workspaces here
+   * when it was granted them; the model names one with the `workspace` argument.
+   */
+  readonly readRoots?: readonly { readonly id: string; readonly rootRef: ExactRef<"authorized-root"> }[];
+  /** Persist actual command facts before yielding the tool result. */
+  readonly onCommandReceipt?: (callId: string, record: import("../../workspace/core/index.js").WorkspaceCommandRecord) => Promise<void>;
+  /**
+   * 浏览器与桌面控制。**由装配根提供**——`runtime.surfaces` 就是它。
+   *
+   * 不给就是这三项不可用，而不是从闭集里消失：模型仍看得见
+   * `surface-observe`，调用时得到的是一句明确的「这台 Runtime 没接」。
+   *
+   * `stageText` 单独交进来，是因为「把要打的字落成资源」要用资源库，
+   * 而这一层不该认识资源库的全部。
+   */
+  readonly surfaces?: {
+    readonly control: UiControl;
+    readonly stageText: (body: string) => Promise<ExactRef<"resource">>;
+    /**
+     * 一次文字观察的正文，给模型读的那一份：**有上限，超了明说截了**。
+     *
+     * 不给的话观察只回引用——而一个拿不到正文的模型只能对着引用猜那一页上有什么，
+     * 这一册的「看一眼再动手」就只剩前半句。截图不走这里：字节进不了文本通道。
+     */
+    readonly readText?: (ref: ExactRef<"resource">, maxChars: number) => Promise<{ readonly text: string; readonly truncated: boolean }>;
+  };
+  /**
+   * 出图。**由装配根提供**——`runtime.images` 就是它。
+   *
+   * 模型这条路只说得出「画什么」；**用哪个模型、往哪发、拿哪把钥匙**
+   * 是这台 Runtime 的配置，不该让模型点名——让它点，等于把选 provider
+   * 和选钥匙的权力交给了提示词。
+   *
+   * 不给就是这一项不可用，而不是从闭集里消失。
+   */
+  readonly generateImage?: (input: {
+    readonly prompt?: string;
+    readonly n?: number;
+    readonly size?: `${number}x${number}`;
+    readonly aspectRatio?: `${number}:${number}`;
+    readonly from?: readonly ExactRef<"resource">[];
+    readonly mask?: ExactRef<"resource">;
+  }) => Promise<{
+    readonly images: readonly ExactRef<"resource">[];
+    readonly revisedPrompt: string | undefined;
+  }>;
+  /**
+   * 派一个子 Agent。**由装配根提供**——它才知道怎么开一条新 Session。
+   * 不装就是这一项不可用，而不是从闭集里消失。
+   */
+  /**
+   * 派一个子 Agent。
+   *
+   * 回的是把手加一份**可能还没有**的结果：丢到后台时结果是 `undefined`
+   * ——那时它才刚开始跑，编一个结果出来父亲会照着它往下干。
+   */
+  readonly dispatchSubagent?: (
+    request: SubagentRequest & {
+      readonly background?: boolean;
+      readonly maxToolCalls?: number;
+      readonly maxTurns?: number;
+    },
+    deferResult?: boolean,
+  ) => Promise<{
+    readonly handle: SubagentHandle;
+    readonly report: SubagentReport | undefined;
+    readonly collect?: () => Promise<SubagentReport>;
+  }>;
+  /**
+   * 把一次 `tools/call` 真的经传输发出去。
+   *
+   * 没接就是这台 Runtime 上没有那条连接——**明确不可用**，不假装成功。
+   */
+  readonly callMcpTool?: (input: {
+    readonly connection: string;
+    readonly tool: string;
+    readonly args: Readonly<Record<string, unknown>>;
+    /** 目录里的版本，对 MCP 就是当前形状指纹。外发前要拿它和同一条活会话复验。 */
+    readonly version: string;
+    readonly abort?: ToolAbort;
+  }) => Promise<string>;
+  /** The session this run works in, where one does: what it holds on a task board is "its own". */
+  readonly session?: () => ExactRef<"session"> | undefined;
+  /**
+   * The session's background commands: this run's, earlier runs', and its parent's. Not given: a command belongs to
+   * the run that started it and nothing else knows it, as before.
+   */
+  readonly background?: {
+    /** A background command keeps running after this run ends. */
+    readonly outlive: boolean;
+    /** Refuse one more when the session already runs as many as it may. */
+    admit(): void;
+    started(handle: string, summary: string): Promise<void>;
+    /** A command this session, or the one that dispatched it, started. */
+    find(handle: string): BackgroundTask | undefined;
+    wait(input: { readonly handles: readonly string[]; readonly until: "exit" | "output"; readonly match?: RegExp; readonly cursor?: number; readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<BackgroundWaitOutcome>;
+    stop(handle: string): Promise<boolean>;
+  };
+  /** Parking this session until something happens, its run over. Not given: nothing can park. */
+  readonly waits?: {
+    /** A subagent waits inside its run; only a session of its own parks. */
+    readonly canPark: boolean;
+    /** Parks the session, unless what it would wait for has already happened: then that is told instead. */
+    park(on: readonly WaitCondition[], reason: string): Promise<{ readonly parked: ParkedWait } | { readonly already: WaitFiring }>;
+  };
+  /** 等已经派出去的那几个，或者跟其中一个说话。 */
+  readonly subagents?: {
+    readReport?(ref: string, offset: number): Promise<{ readonly text: string; readonly offset: number; readonly total: number; readonly nextOffset: number | null; readonly state: string }>;
+    wait(input: {
+      readonly refs?: readonly string[];
+      readonly mode: "any" | "all";
+      readonly timeoutMs: number;
+    }): Promise<{
+      readonly settled: readonly {
+        readonly handle: SubagentHandle;
+        readonly report: SubagentReport;
+      }[];
+      readonly pending: readonly SubagentHandle[];
+      readonly timedOut: boolean;
+    }>;
+    steer(ref: string, text: string, when: "now" | "next"): void;
+  };
+  /** 跑一个 Skill。同上，由装配根提供。 */
+  readonly invokeSkill?: (input: {
+    readonly skill: string;
+    readonly parameters: Readonly<Record<string, unknown>>;
+    readonly mode: SkillInvocationMode;
+  }) => Promise<SkillReceipt>;
+  /**
+   * 换个角色接着跑。
+   *
+   * 由装配根接上：这一层不认识角色登记表，也够不着这一次的天花板
+   * ——而接管**不扩权**这件事正是靠那两样判出来的。
+   */
+  readonly handOff?: (input: {
+    readonly character: string;
+    readonly drop: readonly string[];
+    readonly why: string | undefined;
+  }) => Promise<{ readonly to: string; readonly dropped: readonly string[] }>;
+  /**
+   * 跑一段编排脚本。
+   *
+   * 由装配根接上：这一层不认识解释器，也不认识那条工具调用链——
+   * 脚本里每一次调用**逐个走同一道门**，那条门只有装配根手里有。
+   */
+  readonly runScript?: (input: {
+    readonly script: CodeScript;
+  }) => Promise<CodeRun>;
+  /**
+   * 编排入口。**每一个都只调用已有主人**——真正写 Session 的仍是 Session，
+   * 真正写投递的仍是投递。这一层不另存一份状态。
+   */
+  readonly orchestration?: SessionControlSurface;
+  /**
+   * 任务图。**每一项只调用任务图已有的入口**，不另存一份执行状态。
+   *
+   * 没接就是这台 Runtime 上没有任务图——那四项报明确不可用，而不是
+   * 从闭集里消失。
+   */
+  readonly board?: TaskBoardSurface;
+  /**
+   * 抓一页公开网页。**只读、有界、不是通用 HTTP 后门。**
+   *
+   * 没接就是没有——`fetch-page` 报明确不可用，而不是静默返回空。
+   */
+  readonly fetchPage?: (
+    url: string,
+  ) => Promise<{ readonly text: string; readonly truncated: boolean }>;
+  /**
+   * 读一张图片，**经资源引用**交出去。
+   *
+   * 返回的是引用，不是字节：磁盘路径和整份 base64 都不该出现在模型
+   * 看得到的地方——路径泄露本机布局，base64 会把一张图撑满上下文。
+   */
+  /**
+   * 网页搜索。**和 `runtime.webSearch` 走同一家 adapter**——这一项只是
+   * 那个按钮，能力本身在 `source/` 那一册里。
+   *
+   * 没设默认配置就是这一项不可用：工具仍在闭集里，调用时照实报。
+   */
+  readonly webSearch?: (input: {
+    readonly query: string;
+    readonly limit?: number;
+    readonly includeDomains?: readonly string[];
+    readonly excludeDomains?: readonly string[];
+    readonly freshness?: "day" | "week" | "month" | "year";
+  }) => Promise<{
+    readonly hits: readonly {
+      readonly title: string;
+      readonly url: string;
+      readonly snippet: string | undefined;
+      readonly publishedAt: string | undefined;
+    }[];
+    readonly answer: string | undefined;
+  }>;
+  /**
+   * 说话和听写。**和 `runtime.speech` 走同一份 adapter。**
+   *
+   * 两样分开接：只接了听写的构建，`speak` 仍是明确不可用，而不是跟着
+   * 听写一起被当成接好了。
+   */
+  readonly speak?: (input: {
+    readonly text: string;
+    readonly voice?: string;
+    readonly format?: "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm";
+    readonly speed?: number;
+  }) => Promise<{
+    readonly audio: { readonly id: string };
+    readonly byteLength: number;
+    readonly mediaType: string | undefined;
+  }>;
+  readonly transcribe?: (input: {
+    readonly audio: ExactRef<"resource">;
+    readonly language?: string;
+    readonly hint?: string;
+  }) => Promise<{
+    readonly text: string;
+    readonly ref: { readonly id: string };
+    readonly language: string | undefined;
+    readonly durationSeconds: number | undefined;
+  }>;
+  /**
+   * 取几份**这一轮被延后了的**工具规格。
+   *
+   * 没接就是这台 Runtime 一个都没延后——那一项照实报不可用，而不是从
+   * 闭集里消失。
+   */
+  readonly findTools?: (query: string) => readonly {
+    readonly name: string;
+    readonly description: string;
+    readonly parameters: Readonly<Record<string, unknown>>;
+  }[];
+  /**
+   * MCP 那一侧的资料和提示模板。**和工具分开**：工具早就进了目录，
+   * 这两样一直只有 App 入口。
+   *
+   * 没接就是这台 Runtime 上没有 MCP——那两项报明确不可用，而不是从
+   * 闭集里消失。
+   */
+  readonly mcpResources?: (connection?: string) => readonly {
+    readonly connection: string;
+    readonly resources: readonly string[];
+    readonly prompts: readonly string[];
+  }[];
+  readonly readMcpResource?: (input: {
+    readonly connection: string;
+    readonly uri: string;
+    readonly resource?: string;
+    readonly offset?: number;
+    readonly maxBytes?: number;
+  }) => Promise<{
+    readonly text?: string;
+    readonly ref?: string;
+    readonly mimeType: string | undefined;
+    readonly dropped: number;
+    readonly offset?: number;
+    readonly nextOffset?: number;
+    readonly totalBytes?: number;
+    readonly done?: boolean;
+  }>;
+  /**
+   * 这一轮还剩多少地方。
+   *
+   * 没接就是这一次不是在一条 Run 里跑——那时没有「这一轮」可言。
+   */
+  readonly contextRemaining?: () => {
+    readonly used: number;
+    readonly window: number;
+    readonly basis: string;
+  };
+  /**
+   * 让这一跑睡一会儿：落到 Agent 控制面的 `sleep`。没接就是这一次不在一条 Run 里跑。
+   */
+  readonly sleep?: (ms: number) => Promise<{ readonly untilMs: number }>;
+  /**
+   * 写后诊断：`write` / `edit` 落盘之后、这次工具执行还没返回时调一次，回来的
+   * 字拼进这次写入的观察。**不给就不调**（默认关）；它自己不能让写入失败。
+   */
+  readonly afterWrite?: (path: string) => Promise<string | undefined>;
+  readonly readImage?: (path: string) => Promise<{
+    readonly ref: string;
+    readonly mediaType: string;
+    readonly byteLength: number;
+  }>;
+
+}
+
+/**
+ * 每一族工具共用的几样东西：读口、变更口、字符串参数的核对，以及整份依赖。
+ *
+ * 都是纯的小闭包，只读 `input`，不持有状态；各族自己的状态活在各族里。
+ */
+export interface ToolContext {
+  readonly input: SystemToolInput;
+  readonly ownReader: () => WorkspaceReader;
+  readonly mutatorOf: () => WorkspaceMutator;
+  readonly readerFor: (args: Record<string, unknown>) => WorkspaceReader;
+  readonly text: (value: unknown, field: string) => string;
+  readonly exactCharacter: (value: string) => ExactRef<"character">;
+  readonly exactRef: <K extends string>(kind: K, value: string) => ExactRef<K>;
+}
+
+/** 一次工具调用的入参，就是 `ToolRunner` 收的那一份。 */
+export type ToolCall = Parameters<ToolRunner>[0];
+
+export function createToolContext(input: SystemToolInput): ToolContext {
+  // 忽略规则跟着这一次的装配走——**读也要拦**，不只是列表过滤。
+  const noRoot = () => createPrologueError("TOOL_UNAVAILABLE", "This run has no authorized workspace; file and command tools are not available here.");
+  const rootReader = input.rootRef === undefined ? undefined : input.workspace.reader(input.rootRef, input.ignore);
+  const ownReader = (): WorkspaceReader => {
+    if (rootReader === undefined) throw noRoot();
+    return rootReader;
+  };
+  const mutatorOf = (): WorkspaceMutator => {
+    if (input.mutator === undefined) throw noRoot();
+    return input.mutator;
+  };
+  const readRoots = new Map((input.readRoots ?? []).map((one) => [one.id, input.workspace.reader(one.rootRef, input.ignore, { observe: false })]));
+  /** The reader a read-only tool call names: this run's own root, or one of the roots it may read. */
+  const readerFor = (args: Record<string, unknown>): WorkspaceReader => {
+    if (args.workspace === undefined) return ownReader();
+    const named = typeof args.workspace === "string" ? readRoots.get(args.workspace) : undefined;
+    if (named === undefined) {
+      throw createPrologueError(
+        "TOOL_ARGUMENTS_INVALID",
+        readRoots.size < 1
+          ? "This run reads only its own workspace; leave out \"workspace\"."
+          : `"workspace" must be one of ${[...readRoots.keys()].map((id) => `"${id}"`).join(", ")}, or left out for this run's own workspace.`,
+      );
+    }
+    return named;
+  };
+
+  const text = (value: unknown, field: string): string => {
+    if (typeof value !== "string" || value.length < 1) {
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${field}" is required.`);
+    }
+    return value;
+  };
+
+  /**
+   * 点名的那个角色。**格式的主人是 character 模块**，这里只负责说
+   * 「模型这次给的这串字不合格」。
+   */
+  const exactCharacter = (value: string): ExactRef<"character"> => {
+    const ref = parseCharacterRef(value);
+    if (ref === undefined) {
+      throw createPrologueError(
+        "TOOL_ARGUMENTS_INVALID",
+        'A character must be named exactly, as "id@version"; there is no "latest by name".',
+      );
+    }
+    return ref;
+  };
+
+  /**
+   * 模型给的那个 id。**只负责说「这串字不合格」**，不负责它指的东西
+   * 还在不在——那是各自主人的事。
+   */
+  const exactRef = <K extends string>(kind: K, value: string): ExactRef<K> => {
+    try {
+      return mintRef(kind, value);
+    } catch {
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${value}" is not a well-formed ${kind} id.`);
+    }
+  };
+
+  return { input, ownReader, mutatorOf, readerFor, text, exactCharacter, exactRef };
+}
+
+/**
+ * 把工具到点的通知（`abort`）和这一次调用的取消信号（`signal`）并成一个 `AbortSignal`。
+ * 用完要 `dispose()`，把两头的监听摘掉。
+ */
+export function mergeAbort(
+  abort: ToolAbort | undefined,
+  signal: AbortSignal | undefined,
+): { readonly signal: AbortSignal | undefined; dispose(): void } {
+  if (abort === undefined && signal === undefined) {
+    return { signal: undefined, dispose() {} };
+  }
+  const controller = new AbortController();
+  const stopAbort = abort?.subscribe(() => {
+    if (!controller.signal.aborted) {
+      controller.abort();
+    }
+  });
+  const onSignal = (): void => {
+    if (!controller.signal.aborted) {
+      controller.abort();
+    }
+  };
+  if (signal !== undefined) {
+    if (signal.aborted) {
+      controller.abort();
+    } else {
+      signal.addEventListener("abort", onSignal);
+    }
+  }
+  return {
+    signal: controller.signal,
+    dispose() {
+      stopAbort?.();
+      signal?.removeEventListener("abort", onSignal);
+    },
+  };
+}

@@ -1,0 +1,341 @@
+/**
+ * **对外的集成面：审计出口、钩子、MCP，以及模型那一侧的几个面。**
+ *
+ * 它们的共同点是都有一个可替换的出口（槽或 adapter），所以放在一起。
+ */
+
+import type { RuntimeScope } from "./runtime-scope.js";
+import { assertReady } from "./runtime-support.js";
+import { createTypeSafeSurface } from "./typesafe.js";
+import { TYPESAFE_SYSTEMONE } from "../../model/plugin/typesafe-systemone.js";
+import { createImageSurface } from "./images.js";
+import { createWebSearchSurface } from "./search.js";
+import { createSpeechSurface } from "./speech.js";
+import { createUiControl } from "../../ui-control/core/index.js";
+import type { ToolAbort } from "../../tool/core/index.js";
+import { createSkillRegistry } from "../../skill/core/index.js";
+import {
+  createMcpLifecycle,
+  createMcpRegistry,
+  type McpLiveSession,
+  listResourcesOn,
+  readResourceOn,
+  listPromptsOn,
+  getPromptOn,
+  type McpConnection,
+  type McpResourcePort,
+} from "../../mcp/core/index.js";
+import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/core/index.js";
+import { createUsageLedger } from "../../model/core/index.js";
+import { redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
+import { isPrologueError, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
+import { slotImpl } from "../../runtime/core/index.js";
+import type { EffectOrigin } from "../../effect-policy/core/index.js";
+
+/**
+ * 审计出口和跨次用量账。
+ *
+ * `exporter` 槽把审计投影往外送：成批、异步、失败隔离；一批送不出去记一条
+ * `exporter-failed`，这一条自己不再导出，否则坏出口会无限送自己的失败。
+ */
+export function assembleAudit(
+  scope: RuntimeScope,
+): Pick<RuntimeScope, "exporter" | "exportAudit" | "recordAudit" | "usage"> {
+  const { input, runtimeConfig, assembly, ledgerFailures } = scope;
+
+  /*
+   * `exporter` 槽：审计投影往外送。**成批、异步、失败隔离**——一批送不出去
+   * 记一条 `exporter-failed`（这一条自己不再导出，不然坏出口会无限送自己的
+   * 失败）。不装就是 `undefined`，下面每一处都是零调用。
+   */
+  const exporter = slotImpl<AuditExporter>(assembly, input.slots, "exporter");
+  let exportQueue: AuditEntry[] = [];
+  let exportScheduled = false;
+  /** 批与批串行：上一批没送完不送下一批，出口那头看到的顺序才是 seq 的顺序。 */
+  let exportTail: Promise<void> = Promise.resolve();
+  const flushExports = async (): Promise<void> => {
+    exportScheduled = false;
+    if (exporter === undefined || exportQueue.length === 0) return;
+    const batch = exportQueue;
+    exportQueue = [];
+    try {
+      await (exportTail = exportTail.then(() => exporter.export(batch), () => exporter.export(batch)));
+    } catch (error) {
+      const entry: AuditEntry = {
+        seq: ledgerFailures.length + 1,
+        kind: "exporter-failed",
+        detail: `${batch.length} entries were not exported: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+        ...(isPrologueError(error) ? { code: error.code } : {}),
+      };
+      ledgerFailures.push(entry);
+      // App 的 audit sink 该知道出口坏了；exporter 自己按 `exportAudit` 的守卫跳过这一条，不递归。
+      recordAudit(entry);
+    }
+  };
+  const exportAudit = (entry: AuditEntry): void => {
+    if (exporter === undefined || entry.kind === "exporter-failed") return;
+    // 送出前再脱敏一遍：无密钥无裸路径是硬边界，不靠上游每一处都记得。
+    exportQueue.push(redactAuditEntry(entry));
+    if (!exportScheduled) {
+      exportScheduled = true;
+      queueMicrotask(() => {
+        void flushExports();
+      });
+    }
+  };
+  /** Runtime 自身的审计记录：App 的 sink 和 exporter 同一条出口。**自己不抛。** */
+  const recordAudit = (entry: AuditEntry): void => {
+    try {
+      input.audit?.record(entry);
+    } catch {
+      // 落点坏了不是业务失败。
+    }
+    exportAudit(entry);
+  };
+  // 跨次预算。**一个 Runtime 一本账**——每条 Session 一本就不叫「跨次」了。
+  const usage = createUsageLedger(runtimeConfig.model.tokenBudget);
+  return {
+    exporter,
+    exportAudit,
+    recordAudit,
+    usage,
+  };
+}
+
+/**
+ * 钩子总线和 MCP 的登记表与会话口。
+ *
+ * 钩子**一条总线，接在工具那道门上**，关掉那一槽时不回落到内置——给一条封住的总线。
+ * MCP 的活会话和登记表是两本，`registeredMcp` / `markMcpDead` 正是处理它们不同步的地方。
+ */
+export function assembleHooksAndMcp(
+  scope: RuntimeScope,
+): Pick<
+  RuntimeScope,
+  | "hooks"
+  | "skills"
+  | "mcpLifecycle"
+  | "mcpShutdown"
+  | "mcp"
+  | "fireObserved"
+  | "liveMcp"
+  | "registeredMcp"
+  | "markMcpDead"
+  | "mcpResourcePort"
+  | "callMcpTool"
+> {
+  const { input, assembly } = scope;
+
+  /**
+   * 钩子总线。**一条总线，接在工具那道门上**——不另开一条写文件的链。
+   *
+   * **App 换得掉**：进程内、子进程、HTTP 是三种投法。换掉它不改
+   * 「钩子只能加严」那条，那是笼子。
+   *
+   * 关掉这一槽时**不回落到内置**：那样「已关闭」就是一句谎话，App
+   * 明明关了投递，钩子照样在跑。给一条封住的总线——注册立刻失败，
+   * 触发照旧原样交回地板（见 `unavailableHookBus`）。
+   */
+  const hooks =
+    assembly.slots["hook-transport"].state === "ready"
+      ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus())
+      : unavailableHookBus(assembly.slots["hook-transport"].state);
+  const skills = createSkillRegistry();
+  const mcpLifecycle = createMcpLifecycle();
+  const mcpShutdown = new AbortController();
+  const mcp = createMcpRegistry({
+    onInvalidate: (ref) => mcpLifecycle.revoke(ref.id),
+  });
+
+  /**
+   * 真的把一次 `tools/call` 发出去。
+   *
+   * 到这一步，名字、版本、形状和副作用链都已经过完了——这里只负责
+   * 发。**连接不在就是不在**：报出来，不假装成功。
+   */
+  /**
+   * 只观察那几个点上的触发。
+   *
+   * **地板取 `allow`**：这几个点没有一笔待批的副作用可以求值——它们
+   * 不是「要不要放这一笔出去」，而是「这件事发生了 / 要发生了」。
+   * 钩子仍然只能加严：说 `deny` 就是挡住。
+   */
+  const fireObserved = async (
+    event: "prompt-submit" | "compaction-before" | "compaction-after" | "subagent-start" | "subagent-end" | "session-stop",
+    payload: unknown,
+    /**
+     * 这一次是谁的。**每个触发点都要给**——给不出来的那几项留空，
+     * 但不能整个不给：归属原来散在各个 `payload` 里，而且各说各的
+     * （`prompt-submit` 带 session 不带 run，`subagent-*` 两样都没有），
+     * 于是想问「这一次是不是我的」的处理器得先认得出每一种载荷。
+     */
+    origin?: EffectOrigin,
+  ): Promise<{ blocked: boolean; why: string | undefined; rewritten: unknown }> => {
+    const held = await hooks.fire(
+      { event, input: payload, ...(origin === undefined ? {} : { origin }) },
+      { outcome: "allow", reason: "rule-allow", source: "runtime" } as never,
+    );
+    return {
+      blocked: held.outcome === "deny",
+      why: held.notes.find((one) => one.kind === "deny")?.why,
+      rewritten: held.rewritten,
+    };
+  };
+
+  /**
+   * 那条连接的活会话。**没连上就是没连上**——一份过期快照看起来和
+   * 活的一模一样，而按它读回来的东西会被当成「现在那边就是这样」。
+   */
+  const liveMcp = (connectionId: string): McpLiveSession => mcpLifecycle.sessionOf(connectionId);
+
+  /**
+   * 按引用取那条登记。**取不到就明确失败，不拿 `undefined` 往下递。**
+   *
+   * 会话表和登记表是两本：`markMcpDead` 上那句「登记已经没了，会话这边
+   * 收掉即可」说的就是它们会不同步。
+   *
+   * 原来这两处写的是 `mcp.list().find(...) as never`。**公开入口今天走不到
+   * 那一步**——摘登记会把会话一起收掉，所以前面那道「有没有活会话」先拦
+   * 下了。留这个判断不是为了那条路，是因为那个转换**本身是假话**：它跟
+   * 类型系统说「这里一定找得到」，而同一个文件里另一处明写着两本表会不
+   * 同步。真走到了的话，`undefined` 会一路递进资料那一册再变成一句读不懂
+   * 的 TypeError，而真正的原因在那儿一个字都看不见。
+   */
+  const registeredMcp = (ref: ExactRef<"mcp-connection">): McpConnection => {
+    const held = mcp.list().find((one) => one.ref.id === ref.id);
+    if (held === undefined) {
+      throw createPrologueError(
+        "MCP_NOT_CONNECTED",
+        "That MCP connection is no longer registered on this runtime.",
+      );
+    }
+    return held;
+  };
+
+  const markMcpDead = (connectionId: string): void => {
+    try {
+      const one = mcp.list().find((each) => each.id === connectionId);
+      if (one?.health === "connected") {
+        mcp.disconnect(one.ref);
+      }
+    } catch {
+      // 登记已经没了，会话这边收掉即可。
+    }
+  };
+
+  /**
+   * 把一条活会话包成资料那一册要的那个口。
+   *
+   * stdio 和 HTTP 两种管子，**话是同一套**——所以这里只挑管子，不
+   * 在两边各写一遍怎么问。
+   */
+  const mcpResourcePort = (session: McpLiveSession): McpResourcePort => ({
+    /*
+     * **`dropped` 如实转出。** 这里原先硬写 0，而目录那一侧本来就数着
+     * 有几条读不准、没要——抹成 0 就等于告诉调用方「对方只有这么几条」。
+     */
+    listResources: () => listResourcesOn(session),
+    readResource: (_ref, uri) => readResourceOn(session, uri),
+    listPrompts: () => listPromptsOn(session),
+    getPrompt: (_ref, name, args) => getPromptOn(session, name, args),
+  });
+
+  const callMcpTool = async (input: {
+    readonly connection: string;
+    readonly tool: string;
+    readonly args: Readonly<Record<string, unknown>>;
+    readonly version: string;
+    readonly abort?: ToolAbort;
+    readonly signal?: AbortSignal;
+  }): Promise<string> =>
+    mcpLifecycle.callTool({
+      connection: input.connection,
+      tool: input.tool,
+      args: input.args,
+      shapeFingerprint: input.version,
+      ...(input.abort === undefined ? {} : { abort: input.abort }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    });
+  return {
+    hooks,
+    skills,
+    mcpLifecycle,
+    mcpShutdown,
+    mcp,
+    fireObserved,
+    liveMcp,
+    registeredMcp,
+    markMcpDead,
+    mcpResourcePort,
+    callMcpTool,
+  };
+}
+
+/**
+ * 模型那一侧的几个面：类型安全调用、出图、网页搜索、说话与听写、界面控制。
+ *
+ * 都是**同一个 adapter 的按钮**：系统工具那一侧和 `runtime.*` 公开入口用的是同一份，
+ * 不另起第二套。
+ */
+export function assembleModelSurfaces(
+  scope: RuntimeScope,
+): Pick<RuntimeScope, "typesafe" | "images" | "webSearch" | "speech" | "surfaces"> {
+  const {
+    input, runtimeConfig, cells, random, resources, effects, imageAdapters, speechAdapters,
+    transcriptAdapters, webSearchAdapters, usage, modelResponses,
+  } = scope;
+
+  const typesafe = createTypeSafeSurface({ responses: modelResponses, adapter: TYPESAFE_SYSTEMONE, usage,
+    assertReady: () => assertReady(cells.state), maxResponseBytes: runtimeConfig.model.maxStructuredResponseBytes });
+  const images = createImageSurface({
+    responses: modelResponses,
+    limits: runtimeConfig.model.images,
+    resources,
+    usage,
+    selectAdapter: imageAdapters,
+    assertReady: () => {
+      assertReady(cells.state);
+    },
+    defaultTimeoutMs: 120_000,
+  });
+  const webSearch = createWebSearchSurface({
+    host: input.host,
+    usage,
+    selectAdapter: webSearchAdapters,
+    assertReady: () => {
+      assertReady(cells.state);
+    },
+    defaultTimeoutMs: 30_000,
+  });
+  const speech = createSpeechSurface({
+    host: input.host,
+    resources,
+    usage,
+    selectSpeech: speechAdapters,
+    selectTranscript: transcriptAdapters,
+    assertReady: () => {
+      assertReady(cells.state);
+    },
+    defaultTimeoutMs: 120_000,
+  });
+  const surfaces = createUiControl({
+    chain: effects,
+    store: resources,
+    newId: () => {
+      cells.nextId += 1;
+      return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+    ...(input.surfaces?.limits === undefined ? {} : { limits: input.surfaces.limits }),
+    ...(input.surfaces?.screenshots === undefined ? {} : { screenshots: input.surfaces.screenshots }),
+    ...(input.surfaces?.redactScreenshot === undefined
+      ? {}
+      : { redactScreenshot: input.surfaces.redactScreenshot }),
+  });
+  return {
+    typesafe,
+    images,
+    webSearch,
+    speech,
+    surfaces,
+  };
+}

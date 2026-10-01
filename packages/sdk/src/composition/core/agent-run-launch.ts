@@ -1,0 +1,227 @@
+/**
+ * **一次 Agent 运行的事实与可变格子。**
+ *
+ * 只有类型。`startAgentRun` 的各段（见 `start-agent-run.ts`）靠它交接，不靠闭包捕获。
+ */
+
+import type { AgentControl, AgentStartInput, FrozenStart, TodoList } from "../../agent/core/index.js";
+import type { FrozenCharacter } from "../../character/core/index.js";
+import type {
+  ContextCompactionSource,
+  ContextCompactor,
+  ContextPack,
+  ConversationHistoryMessage,
+  ConversationHistorySource,
+  IgnoreRules,
+} from "../../context/core/index.js";
+import type { EffectChain, PolicySnapshot } from "../../effect-policy/core/index.js";
+import type { ExactRef } from "../../kernel/core/index.js";
+import type {
+  ModelEvent,
+  ModelMessage,
+  ModelParams,
+  ModelProtocol,
+  ModelTarget,
+  PromptCacheMode,
+  ResourceBinding,
+  StartRunInput,
+} from "../../model/core/index.js";
+import type { EvidenceLedger } from "../../observability/core/index.js";
+import type { Run, Session } from "../../session/core/index.js";
+import type { SkillRegistry } from "../../skill/core/index.js";
+import type {
+  DeferredSplit,
+  SystemToolName,
+  ToolInvoker,
+  ToolRegistration,
+  ToolRunner,
+} from "../../tool/core/index.js";
+import type { WorkspaceMutator } from "../../workspace/core/index.js";
+import type { AgentContextOptions } from "./agent-context.js";
+import type { AgentRunGrants } from "./agent-permissions.js";
+import type { ResolvedConfig } from "./config.js";
+import type { SessionPackBinding } from "./session-pack-bindings.js";
+import type { FrozenSubagentWorkspaces, SubagentRunOptions } from "./subagent-workspaces.js";
+import type { SubagentWriteback } from "./subagent-writeback.js";
+import type { subagentDispatcher } from "./surfaces.js";
+import type { Runtime } from "./runtime.js";
+
+/** 一次开跑挑中的记忆。只有引用和版本。 */
+export interface MemoryChoice {
+  readonly method: "pinned" | "recall";
+  readonly segmentation: "given" | "cjk-bigram";
+  readonly injected: readonly { readonly id: string; readonly version: number }[];
+  readonly omitted: readonly { readonly id: string; readonly version: number }[];
+  readonly unavailable: readonly string[];
+}
+
+/** 告诉模型的工具名单：名字、说明、参数形状。 */
+type ToolSpecs = readonly { name: string; description: string; parameters: Readonly<Record<string, unknown>> }[];
+
+/**
+ * 一次 Agent 运行**这一次的**事实：每一段读它、往里放自己算出来的东西，编排最后拿它收尾。
+ *
+ * 它不是容器，也不是服务定位器：**成员是固定的、有类型的**，谁往里放什么写在各段的返回类型里
+ * （`Pick<AgentLaunch, …>`），谁读什么写在各段开头的解构里。原来这些都是 `startAgentRun` 里的局部
+ * `const`，被一千多行闭包捕获着；拆开之后，捕获变成了显式的读取。
+ *
+ * 约定：
+ *  · 放进去就**不再变**——会变的七样在 `RunCells` 里；
+ *  · `startInput` 在第一段之前就在；`run`、`packed` 晚一点才有，所以只有在闭包里（调用时才读）才能用。
+ */
+export interface AgentLaunch {
+  readonly startInput: Parameters<Runtime["startAgentRun"]>[0];
+
+  // ── 准入
+  readonly rootRef: ExactRef<"authorized-root"> | undefined;
+  readonly session: Session;
+  readonly start: StartRunInput;
+  readonly agent: AgentStartInput;
+  readonly runTool: ToolRunner | undefined;
+  readonly runCompactor: ContextCompactor | undefined;
+  readonly input_context: AgentContextOptions | undefined;
+  readonly history: "session" | undefined;
+  readonly subagentOptions: SubagentRunOptions | undefined;
+  readonly noWorkspace: boolean;
+  readonly appMode: boolean;
+  readonly rootless: boolean;
+  readonly grants: AgentRunGrants | undefined;
+  readonly installed: SessionPackBinding | undefined;
+  readonly appModeAllowed: readonly string[];
+
+  // ── 冻配方
+  readonly config: ResolvedConfig;
+  readonly heldCompactor: ContextCompactor | undefined;
+  readonly compactAboveTokens: number;
+  readonly windowTokens: number;
+  readonly continueWhenCompactionFails: boolean;
+  readonly visibleHere: (name: string) => boolean;
+  readonly available: SystemToolName[];
+  readonly skillSnapshot: SkillRegistry;
+  readonly frozenWorkspaces: FrozenSubagentWorkspaces | undefined;
+  readonly resolved: FrozenStart;
+
+  // ── 幂等提交
+  readonly historyMessages: readonly ConversationHistoryMessage[] | undefined;
+  readonly textMounted: readonly {
+    readonly text: string;
+    readonly origin: string;
+    readonly required: true;
+  }[];
+  readonly frozen: FrozenStart;
+
+  // ── 工具面
+  readonly lineageDepth: number;
+  readonly scoped: {
+    readonly effects: EffectChain;
+    readonly revoke: () => void;
+  } | undefined;
+  readonly runEffects: EffectChain;
+  readonly mutator: WorkspaceMutator | undefined;
+  readonly visibleCatalog: () => readonly ToolRegistration[];
+  readonly ceilingTools: string[];
+  readonly splitSpecs: () => {
+    readonly all: ToolSpecs;
+    readonly split: DeferredSplit;
+  };
+  readonly toolSpecs: () => ToolSpecs;
+
+  // ── 上下文与策略快照
+  readonly promptMessages: readonly ModelMessage[];
+  readonly packFor: (who: FrozenCharacter) => Promise<{
+    readonly pack: ContextPack;
+    readonly ignore: IgnoreRules;
+  }>;
+  readonly assembledContext: {
+    readonly pack: ContextPack;
+    readonly ignore: IgnoreRules;
+  };
+  readonly memoryUsed: MemoryChoice | undefined;
+  readonly splitPack: (one: ContextPack) => {
+    readonly recipe: readonly ModelMessage[];
+    readonly opening: readonly {
+      readonly role: "user";
+      readonly text: string;
+      readonly source: ContextCompactionSource;
+      readonly origin?: string;
+      readonly preserve: boolean;
+    }[];
+  };
+  readonly opening: (
+      | {
+          readonly role: "user";
+          readonly text: string;
+          readonly source: ContextCompactionSource;
+          readonly origin?: string;
+          readonly preserve: boolean;
+        }
+      | {
+          origin?: string;
+          role: "user" | "assistant";
+          text: string;
+          source: ConversationHistorySource;
+          preserve: false;
+        }
+    )[];
+  readonly policySnapshot: PolicySnapshot;
+
+  // ── 协作者
+  readonly control: AgentControl;
+  readonly evidence: EvidenceLedger;
+  readonly judgeAgainstObjective: () => Promise<{
+    readonly mayFinish: boolean;
+    readonly missing: readonly string[];
+    readonly giveUp: boolean;
+  }>;
+  readonly todo: TodoList;
+  readonly invoker: ToolInvoker;
+  readonly remindedSkills: Set<string>;
+  readonly remindedSubagents: Set<string>;
+  readonly writeback: SubagentWriteback;
+  readonly parentIntent: {
+    isCancelled: () => boolean;
+    onCancel: (_listener: () => void) => (() => void);
+  };
+  readonly dispatchChild: () => ReturnType<typeof subagentDispatcher>;
+
+  // ── 工具执行
+  readonly runSignal: {
+    current: AbortSignal | undefined;
+  };
+  readonly executor: ToolRunner;
+  readonly packed: {
+    params: ModelParams;
+    messages: readonly ModelMessage[];
+    rootRef?: ExactRef<"authorized-root">;
+    protocol: ModelProtocol;
+    endpoint: string;
+    model: string;
+    credentialRef: ExactRef<"credential">;
+    fallback?: readonly ModelTarget[];
+    timeoutMs?: number;
+    attachments?: readonly ResourceBinding[];
+    promptCache?: PromptCacheMode;
+  };
+
+  // ── 开跑
+  readonly run: Run;
+}
+
+/**
+ * 一次 Run 运行期间会变的七格。读写都走它，不再是局部变量。
+ *
+ *  · `currentRunId`：驱动器一开跑就填；工具在循环里跑，所以写盘那一刻必然已填；
+ *  · `character`：这一次由哪个角色干活，同 Run 接管换的就是它；
+ *  · `currentPrompt`：循环每一轮现取的那份配方（接管后重打一包放到这里，指纹跟着换）；
+ *  · `requestRunCancel` / `flushRunProgress` / `emitToRun`：Run 一开跑才有的出口；
+ *  · `remindedChecks`：已经报过的检查数，只报新的。
+ */
+export interface RunCells {
+  currentRunId: string | undefined;
+  character: FrozenCharacter;
+  currentPrompt: { messages: readonly ModelMessage[]; fingerprint: string };
+  requestRunCancel: () => Promise<void>;
+  flushRunProgress: (() => Promise<void>) | undefined;
+  emitToRun: ((event: ModelEvent) => void) | undefined;
+  remindedChecks: number;
+}

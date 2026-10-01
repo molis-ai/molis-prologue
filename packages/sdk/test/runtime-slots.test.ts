@@ -112,11 +112,10 @@ describe("Runtime 上的装配回执与运行默认", () => {
     await runtime.shutdown();
   });
 
-  it("运行默认保守：并发一个，子任务不预设模型", async () => {
+  it("运行默认保守：模型调用最多试三次，退避有界", async () => {
     const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
-    expect(runtime.defaults.maxConcurrentAgents).toBe(1);
-    expect(runtime.defaults.subagentModel).toBeUndefined();
-    expect(runtime.defaults.interruptNotice.length).toBeGreaterThan(0);
+    // 运行默认现在只有模型调用的退避策略（其余四项没有实现，已删，见 architecture-hygiene.md K1）。
+    expect(runtime.defaults).toEqual({ retry: { maxAttempts: 3, baseDelayMs: 500, maxDelayMs: 20_000 } });
     await runtime.shutdown();
   });
 
@@ -124,10 +123,9 @@ describe("Runtime 上的装配回执与运行默认", () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
-      defaults: { maxConcurrentAgents: 3, subagentEffort: "low" },
+      defaults: { retry: { maxAttempts: 1, baseDelayMs: 100, maxDelayMs: 1_000 } },
     });
-    expect(runtime.defaults.maxConcurrentAgents).toBe(3);
-    expect(runtime.defaults.subagentEffort).toBe("low");
+    expect(runtime.defaults.retry).toEqual({ maxAttempts: 1, baseDelayMs: 100, maxDelayMs: 1_000 });
     await runtime.shutdown();
   });
 

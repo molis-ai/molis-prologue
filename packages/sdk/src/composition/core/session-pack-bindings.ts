@@ -129,7 +129,7 @@ export function registerPackRoster(input: {
   return { byRole, plannedBy, planFirst: input.pack.planning.planFirst, missingSkills };
 }
 
-export interface SessionPackBindInput {
+interface SessionPackBindInput {
   readonly packs: PackRegistry;
   readonly characters: CharacterRegistry;
   readonly skillRefOf: (name: string) => ExactRef<"skill"> | undefined;
@@ -141,13 +141,13 @@ export interface SessionPackBindInput {
 }
 
 /** 调用方随后改原对象碰不到这份。 */
-export function freezeSessionExecutors(
+function freezeSessionExecutors(
   executors: Readonly<Record<string, ToolRunner>> | undefined,
 ): ReadonlyMap<string, ToolRunner> {
   return new Map(Object.entries(executors ?? {}));
 }
 
-export function requiredExecutorNames(pack: ScenarioPack): readonly string[] {
+function requiredExecutorNames(pack: ScenarioPack): readonly string[] {
   const names = new Set<string>(pack.needs.executors);
   for (const tool of pack.tools) {
     // 可选缝不算依赖：缺了只是那一样标不可用。
@@ -162,7 +162,7 @@ export function requiredExecutorNames(pack: ScenarioPack): readonly string[] {
  *
  * 失败发生在登记之前，所以不会留下半截绑定。
  */
-export function assertSessionExecutorsComplete(
+function assertSessionExecutorsComplete(
   pack: ScenarioPack,
   executors: ReadonlyMap<string, ToolRunner>,
 ): void {

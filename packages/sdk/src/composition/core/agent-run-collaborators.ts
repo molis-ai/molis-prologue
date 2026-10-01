@@ -1,0 +1,346 @@
+/**
+ * **开始一次 Agent 运行的接线之一：这一次 Run 的协作者。**
+ *
+ * 只造**定义**（闭包和对象），开跑之前一次也不调用。
+ */
+
+import type { RuntimeScope } from "./runtime-scope.js";
+import { isDefaultExecutor } from "../../character/core/index.js";
+import { createSubagentTracker } from "../../orchestration/core/index.js";
+import { assertParamsSupported } from "../../model/core/index.js";
+import { createEvidenceLedger } from "../../observability/core/index.js";
+import { createPrologueError, mintRef, isPrologueError } from "../../kernel/core/index.js";
+import { type Run, isTerminalRunState } from "../../session/core/index.js";
+import { createAgentControl, createTodoList } from "../../agent/core/index.js";
+import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
+import { createSubagentWriteback } from "./subagent-writeback.js";
+import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
+
+/**
+ * **接线一：这一次 Run 的协作者。**
+ *
+ * 控制面（暂停 / 转向 / 睡眠 / 换模型）、证据账、待办、工具调用器、已提醒的记账、子任务写回和派出。
+ * 它们都只是**定义**，开跑之前一次也不调用；彼此靠 `runCells` 和 `launch` 里晚一点才有的引用（`run`、
+ * `packed`）连起来，所以那些读都放在闭包里，调用的时候它们早就有了。
+ */
+export function wireRunCollaborators(
+  scope: Pick<
+    RuntimeScope,
+    | "runtime"
+    | "runtimeConfig"
+    | "ledgerFailures"
+    | "live"
+    | "systemTools"
+    | "selectAdapter"
+    | "fireObserved"
+    | "subagentConcurrent"
+    | "subagentLineage"
+    | "childStartBarrier"
+    | "subagentRegistry"
+    | "boards"
+    | "delivery"
+    | "buildInvoker"
+  >,
+  launch: Pick<
+    AgentLaunch,
+    | "startInput"
+    | "rootRef"
+    | "session"
+    | "start"
+    | "agent"
+    | "subagentOptions"
+    | "config"
+    | "heldCompactor"
+    | "compactAboveTokens"
+    | "windowTokens"
+    | "continueWhenCompactionFails"
+    | "frozenWorkspaces"
+    | "frozen"
+    | "lineageDepth"
+    | "runEffects"
+    | "packed"
+    | "run"
+  >,
+  runCells: RunCells,
+): Pick<
+  AgentLaunch,
+  | "control"
+  | "evidence"
+  | "judgeAgainstObjective"
+  | "todo"
+  | "invoker"
+  | "remindedSkills"
+  | "remindedSubagents"
+  | "writeback"
+  | "parentIntent"
+  | "dispatchChild"
+> {
+  const {
+    runtimeConfig, ledgerFailures, live, systemTools, selectAdapter, fireObserved,
+    subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, delivery,
+    buildInvoker,
+  } = scope;
+  const {
+    startInput, rootRef, session, start, agent, subagentOptions, config, heldCompactor,
+    compactAboveTokens, windowTokens, continueWhenCompactionFails, frozenWorkspaces, frozen,
+    lineageDepth, runEffects,
+  } = launch;
+
+  runCells.requestRunCancel = async () => undefined;
+  runCells.flushRunProgress = undefined;
+  const control = createAgentControl(frozen, {
+    onStop: () => {
+      void runCells.requestRunCancel();
+    },
+    onSteer: async (steerId, input) => {
+      const atMs = (await scope.runtime.readClock()).wallTimeMs;
+      if (control.shouldStop() || isTerminalRunState(launch.run.state) || !runCells.emitToRun || !runCells.flushRunProgress) {
+        throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this steer could be accepted; keep the input for a new run.");
+      }
+      runCells.emitToRun({ type: "prompt", role: "user", text: input.text, atMs, steerId });
+      await runCells.flushRunProgress();
+    },
+    onSteerApplied: (steerId) => { runCells.emitToRun?.({ type: "steer-applied", steerId }); },
+    /*
+     * 换模型先核两样：协议装了没有、这一跑冻住的 params 新协议支不支持。
+     * 和一次调用同一条判据——发出前失败，不删字段、不降级。
+     */
+    onModelSwitch: async (target) => {
+      const adapter = selectAdapter(target.protocol);
+      assertParamsSupported(adapter, launch.packed.params ?? {});
+    },
+    /*
+     * 睡眠的定时器在这儿：域这一层不碰时钟也不起定时器。到点只是
+     * `resume()`——中途被取消、被人提前叫醒的，到点再来就是空操作。
+     * `unref`：一条十分钟的睡眠不该拖住进程退出。
+     * 「现在几点」**从 Host 的钟读**，不直取系统时钟——`untilMs` 才对得上账。
+     */
+    maxSleepMs: config.agent.sleep.maxMs,
+    onSleep: async (ms) => {
+      const nowMs = (await scope.runtime.readClock()).wallTimeMs;
+      const timer = setTimeout(() => {
+        if (control.state === "sleeping") control.resume();
+      }, ms);
+      timer.unref?.();
+      return { nowMs };
+    },
+  });
+  /*
+   * 待办清单挂在这一跑上。**变化走 Run 的事件流**——另开一条订阅
+   * 通道的话，界面要接两根线，而这两根线的先后顺序谁也说不准。
+   */
+  /*
+   * 这一跑的完成证据账。
+   *
+   * **只引用真实回执**：它是一份投影，发明不出「测试已过」。
+   * 收口时对着它核——缺回执就是未解决，而不是按模型说的话标完成。
+   */
+  const evidence = createEvidenceLedger();
+
+  /**
+   * 每一轮到收工那一步问一次：这条会话上的目标准不准收。
+   *
+   * 判在这里而不在循环里：循环不认识证据账，也不认识 Session。
+   * 它只拿到「能不能收 / 还差什么 / 要不要交给人」三个答案。
+   *
+   * 没登记目标就一律放行——**绝大多数会话没有目标**，这时这一整
+   * 段等于不存在。
+   */
+  // 目标裁判连回执基线一起搬到了 `surfaces.ts`——它有自己的状态。
+  const judgeAgainstObjective = objectiveJudge({ session, evidence });
+  let todoSeq = 0;
+  /** 事件出口在 Run 开跑那一刻才有。清单只可能在跑起来之后被写。 */
+  runCells.emitToRun = undefined;
+  const todo = createTodoList({
+    emit: (event) => runCells.emitToRun?.(event),
+    newId: () => `todo-${(todoSeq += 1)}`,
+  });
+  /*
+   * 观察上限用**这一次**那份：包配得动它。
+   *
+   * 归属**每次过门现取**：这一条 Run 里接管过的话，之后那几笔待批
+   * 记的是新角色——冻在这里的话，人看到的永远是开跑时那个人。
+   */
+  const invoker = buildInvoker(config.tool.observation, () =>
+    runCells.currentRunId === undefined
+      ? undefined
+      : {
+          session: session.ref.id,
+          run: runCells.currentRunId,
+          // 没绑档案就是没有人。**不编一个**——默认执行者不是一份
+          // 隐形档案，凭空写个名字等于替 App 认了一个角色。
+          ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref.id }),
+        },
+    runEffects,
+  );
+  /*
+   * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
+   * 当前有哪些 Skill，而不是继承上一次的「已经说过了」。
+   */
+  const remindedSkills = new Set<string>();
+  /** 已经报过的检查数。**只报新的**，不把同一条跟着每次调用重复。 */
+  runCells.remindedChecks = 0;
+  const remindedSubagents = new Set<string>();
+  /*
+   * 孩子的结果自己回到父亲手上。父跑还在跑就靠上面那份提醒；父跑
+   * 收工了就进 Session 下一轮；让出的孩子叫醒父亲。它只组合已有
+   * 主人，见 `subagent-writeback.ts`。
+   */
+  const writeback = createSubagentWriteback({
+    registry: subagentRegistry,
+    delivery,
+    parentSession: session.ref,
+    readClock: () => scope.runtime.readClock(),
+    acceptInjection: async (envelope) => {
+      // 投递箱记「接受」，再经**这个**父 Session 实例的写入口收下——
+      // 不走 `sessions.open` 另开一份，那会和 Run 收工那笔落盘抢版本。
+      const answered = delivery.respond(envelope, true, (await scope.runtime.readClock()).wallTimeMs);
+      return session.acceptInjected({ envelope: answered.ref, from: answered.from, text: answered.body });
+    },
+    parentOutcome: () =>
+      control.state === "completed" ? "completed" : control.shouldStop() ? "other" : "running",
+    wakeRun: async (child, text) => {
+      // **每次都重新打开原来那条会话**，不攥着开跑时那个对象；没了就是叫不醒。
+      const again = await scope.runtime.sessions.open(session.ref);
+      if (again === undefined) {
+        throw createPrologueError(
+          "SESSION_NOT_ACTIVE",
+          "That session is gone, so its subagent could not wake it.",
+        );
+      }
+      // **同一份开始输入**（工作区模式、授权、执行器、上下文选项……都原样），只换三样：
+      // 会话对象、这一轮的用户任务、另一个幂等键——这是一次新的续跑，不是重放。
+      const woken = await scope.runtime.startAgentRun({
+        ...startInput,
+        session: again,
+        start: { ...start, messages: [{ role: "user", text }] },
+        agent: { ...agent, idempotencyKey: `${agent.idempotencyKey}.wake.${child.ref.id}` },
+        history: "session",
+      });
+      return { run: woken.run, control: woken.control };
+    },
+    onWake: subagentOptions?.onWake,
+    onFailure: (what, error) => {
+      ledgerFailures.push({
+        seq: ledgerFailures.length + 1,
+        kind: "subagent-writeback-failed",
+        detail: `${what}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+        ...(isPrologueError(error) ? { code: error.code } : {}),
+      });
+    },
+  });
+  const runSubagents = createSubagentTracker(
+    {
+      maxDepth: Math.min(
+        runtimeConfig.orchestration.subagent.maxDepth,
+        config.orchestration.subagent.maxDepth,
+      ),
+      maxConcurrent: Math.min(
+        runtimeConfig.orchestration.subagent.maxConcurrent,
+        config.orchestration.subagent.maxConcurrent,
+      ),
+    },
+    lineageDepth,
+    subagentConcurrent,
+  );
+  const parentIntent = {
+    isCancelled: (): boolean => false,
+    onCancel: (_listener: () => void): (() => void) => () => undefined,
+  };
+  const parentRunObject = (): Run | undefined => {
+    if (runCells.currentRunId === undefined) {
+      return undefined;
+    }
+    for (const one of live) {
+      if (one.ref.id === runCells.currentRunId) {
+        return one;
+      }
+    }
+    return undefined;
+  };
+  const dispatchChild = (): ReturnType<typeof subagentDispatcher> => {
+    // A rootless run (App tools) builds its tool runner too; a child it cannot have fails when asked for, not before.
+    if (rootRef === undefined) return async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent cannot dispatch tools or subagents."); };
+    return subagentDispatcher({
+      subagents: runSubagents,
+      registry: subagentRegistry,
+      parentRun: () => {
+        if (runCells.currentRunId === undefined) {
+          throw createPrologueError(
+            "RUN_NOT_RUNNING",
+            "A subagent can only be dispatched from a running parent.",
+          );
+        }
+        return mintRef("run", runCells.currentRunId);
+      },
+      notifyParentUncertain: () => {
+        const held = parentRunObject();
+        if (held !== undefined && isTerminalRunState(held.state)) {
+          return;
+        }
+        control.markReconcileRequired();
+      },
+      assertParentMayDispatch: () => {
+        const held = parentRunObject();
+        if (held !== undefined && isTerminalRunState(held.state)) {
+          throw createPrologueError(
+            "RUN_NOT_RUNNING",
+            "A subagent can only be dispatched from a running parent.",
+          );
+        }
+        if (control.state === "reconcile-required" || control.shouldStop()) {
+          throw createPrologueError(
+            "AGENT_CONTROL_INVALID",
+            "This parent cannot dispatch another subagent; nothing was dispatched.",
+          );
+        }
+      },
+      descendantNeedsReconcile: (sessionId) => subagentRegistry.requiresReconciliation(sessionId),
+      noteChildDepth: (sessionId) => {
+        subagentLineage.set(sessionId, lineageDepth + 1);
+      },
+      holdChildStart: (sessionId) => childStartBarrier.hold(sessionId),
+      releaseChildStart: (sessionId) => childStartBarrier.release(sessionId),
+      abortChildStart: (sessionId) => childStartBarrier.abort(sessionId),
+      parentCancelled: () => parentIntent.isCancelled(),
+      onParentCancel: (listener) => parentIntent.onCancel(listener),
+      durable: session.ephemeral !== true,
+      // 原来这一处**两样归属都没有**，于是子 Agent 那两个点是全场
+      // 唯一说不出「这是谁的」的触发。
+      fireSubagent: (when, key) =>
+        fireObserved(`subagent-${when}`, { key }, {
+          session: session.ref.id,
+          ...(runCells.currentRunId === undefined ? {} : { run: runCells.currentRunId }),
+        }),
+      emitToRun: (event) => runCells.emitToRun?.(event),
+      requestYield: (child) => control.requestYield(child),
+      onChildSettled: (handle, report) => {
+        void writeback.onChildSettled(handle, report);
+      },
+      systemTools,
+      frozen,
+      config,
+      rootRef,
+      runtime: scope.runtime,
+      session,
+      start,
+      ...(frozenWorkspaces === undefined ? {} : { workspaces: frozenWorkspaces }),
+      ...(subagentOptions?.onStarted === undefined
+        ? {}
+        : { onStarted: subagentOptions.onStarted }),
+      ...(heldCompactor === undefined ? {} : { compactor: heldCompactor }),
+      compactAboveTokens,
+      ...(continueWhenCompactionFails ? { continueWhenCompactionFails } : {}),
+      windowTokens,
+      boards: {
+        store: boards,
+        limits: config.orchestration.board,
+        now: async () => (await scope.runtime.readClock()).wallTimeMs,
+      },
+      parentCharacter: () => (isDefaultExecutor(runCells.character) ? undefined : runCells.character.ref),
+    });
+  };
+
+  return { control, evidence, judgeAgainstObjective, todo, invoker, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
+}
+

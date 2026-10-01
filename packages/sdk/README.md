@@ -10,6 +10,15 @@
 
 现役树只包含已经做过的模块。需要新模块时由带来它的队列项新建，不预建空壳。
 
+## 公开面的成熟度
+
+根入口导出的名字分两档：
+
+- **稳定**：有真实消费者在用，或是 `Runtime` 上分册定义的能力。破坏性变更走主版本。
+- **experimental**：已实现、已测试，但**还没有真实消费者、或没接到 Runtime 上**——要么是独立的积木（调度、精炼、插件目录、数据源注册表……），要么是被顺手导出的内部常量。**可以用，但不承诺稳定**：有第二家 App 真去用之前，形状可以改，不走主版本。
+
+名单（85 个值）在 [`test/public-surface.test.ts`](./test/public-surface.test.ts) 的 `EXPERIMENTAL`，导出快照 [`test/__snapshots__/public-surface.txt`](./test/__snapshots__/public-surface.txt) 里这些名字后面带 `[experimental]`。名单由测试守着：名字一旦被 `src` 里别的文件用上（说明接到生产代码上了），测试就红，要把它摘掉。`Runtime` 句柄上标 `@internal` 的三个成员（`random`、`assembled`、`defaults`）同理，不是稳定合同。
+
 ## 不做什么
 
 不提供产品 UI。不拥有消费 App 的项目、任务和按钮状态。不在 JavaScript 里保存或读回 API Key。

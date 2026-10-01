@@ -223,7 +223,7 @@ const ALWAYS_DENIED: readonly RuleMatcher[] = Object.freeze([
 ]);
 
 /** 还没打开任何网站的浏览器页面报的 scope。 */
-export const BLANK_BROWSER_SCOPE = "about:blank";
+const BLANK_BROWSER_SCOPE = "about:blank";
 
 /** scope 最多这么长。进回执和规则的东西不该是一整页。 */
 const MAX_SCOPE_CHARS = 200;

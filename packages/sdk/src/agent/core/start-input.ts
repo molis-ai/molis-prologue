@@ -1,4 +1,4 @@
-import { fingerprintText, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
+import { fingerprintJson, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
 import type { Posture, SandboxPosture } from "../../effect-policy/core/index.js";
@@ -223,10 +223,6 @@ export interface FrozenStart {
   };
   /** 内容指纹。幂等键碰撞时用它判「同键不同内容」。 */
   readonly fingerprint: string;
-}
-
-function fingerprintOf(value: unknown): string {
-  return fingerprintText(JSON.stringify(value));
 }
 
 /**
@@ -522,7 +518,7 @@ export function freezeStart(input: {
       ? {}
       : { subagentWorkspaces: input.subagentWorkspaces }),
   };
-  return Object.freeze({ ...frozen, fingerprint: fingerprintOf(frozen) });
+  return Object.freeze({ ...frozen, fingerprint: fingerprintJson(frozen) });
 }
 
 /**

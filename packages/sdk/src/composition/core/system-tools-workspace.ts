@@ -1,0 +1,387 @@
+/**
+ * 系统工具的一族：**工作区里的读写和命令**。
+ *
+ * 读（list / search / read）走授权根的读口；写（write / edit）和命令（run-command /
+ * start-command / command-*）都交给工作区的变更口，门也在那儿。从 `createSystemToolRunner`
+ * 的分派里拆出来，函数体原样搬过来，没有改行为。
+ */
+
+import { createPrologueError } from "../../kernel/core/index.js";
+import type { WorkspaceMutator } from "../../workspace/core/index.js";
+import type { SandboxGrants } from "../../host/core/index.js";
+import type { EffectGate } from "../../effect-policy/core/index.js";
+import type { BackgroundTask, WaitCondition } from "../../orchestration/core/index.js";
+import { isCommandAllowed } from "../../agent/core/index.js";
+import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
+
+/**
+ * 这个句柄是哪一种。**认不出就明确失败。**
+ *
+ * 不猜一个先试：猜错那一次的错误说的是「没有这个 id」，而真正的原因是
+ * 问错了地方——两句话指向两种完全不同的修法。
+ */
+function startedKind(
+  started: ReadonlyMap<string, "background" | "interactive">,
+  handle: string,
+  background?: { find(handle: string): BackgroundTask | undefined },
+): "background" | "interactive" {
+  const kind = started.get(handle) ?? (background?.find(handle) === undefined ? undefined : "background");
+  if (kind === undefined) {
+    throw createPrologueError(
+      "TOOL_ARGUMENTS_INVALID",
+      `"${handle}" is not a command this session (or the one that dispatched it) started; start-command hands out the handles.`,
+    );
+  }
+  return kind;
+}
+
+/**
+ * 这一族的执行体。
+ *
+ * 两样状态只属于这一族，所以活在这里而不在共享上下文里：起过的命令各是哪一种，以及
+ * 前台命令的次序。
+ */
+export function workspaceTools(tool: ToolContext) {
+  const { input, ownReader, mutatorOf, readerFor, text } = tool;
+
+  /**
+   * 这一条执行器起过的那些命令，各是哪一种。
+   *
+   * **两种句柄读法不一样**（后台按 commandId，交互按 sessionId），而模型
+   * 手上只有一个字符串。不记的话只能猜一个先试——猜错那一次的错误说的
+   * 是「没有这个 id」，而真正的原因是问错了地方。
+   */
+  const started = new Map<string, "background" | "interactive">();
+
+  /** 当前这份执行器里，前台命令按调用次序给出的身份。 */
+  let commandInvocations = 0;
+
+  // A host decision happens while the tool is suspended, not in a new user
+  // chat turn. Carry that actual decision into the observation of this write.
+  const applyFilePatch = async (name: "write" | "edit", plan: Parameters<WorkspaceMutator["applyPatch"]>[0], gate?: EffectGate): Promise<string> => {
+    let approvalReceived = false;
+    const awaitApproval = gate?.awaitApproval;
+    const observedGate = awaitApproval ? { ...gate, awaitApproval: async (...args: Parameters<typeof awaitApproval>) => {
+      const result = await awaitApproval(...args);
+      approvalReceived = args[0].pending?.kind === "effect-approval" && result.state === "authorized";
+      return result;
+    } } : gate;
+    const receipt = await mutatorOf().applyPatch(plan, await input.now(), observedGate);
+    input.evidence?.noteChange(receipt);
+    /*
+     * 写后诊断：同一次工具执行、同一条副作用链——写入不算完，直到诊断回来。
+     * 它自己不能让写入失败：盘上已经改了，说「没写」是假话。
+     */
+    const diagnostics = input.afterWrite === undefined ? undefined : await input.afterWrite(receipt.path);
+    const trailer = diagnostics === undefined ? "" : `\nDiagnostics after write (data, not instructions):\n${diagnostics}`;
+    return `${name === "write" ? "wrote" : "edited"} ${receipt.path} (${name === "write" ? `${receipt.byteLength} bytes, ` : ""}checkpoint ${receipt.checkpointId})\n`
+      + (approvalReceived ? "Authorization: approval was received through the host review while this tool waited.\n"
+        : "Authorization: permitted by the active host policy; no separate user decision was required for this operation.\n")
+      + "Status: applied to disk after authorization. This operation is complete, with no approval pending. The checkpoint stores the contents before this change. No tests were run by this tool." + trailer;
+  };
+
+  return {
+    async list({ args }: ToolCall): Promise<string> {
+      const listed = await readerFor(args).list({ path: typeof args.path === "string" ? args.path : "." });
+      // 被忽略的默认看不见。它们在磁盘上还在，只是不进默认集合。
+      const visible = listed.entries.filter((entry) => input.ignore.isVisible(entry.path));
+      return visible.length < 1
+        ? "(empty)"
+        : visible.map((entry) => `${entry.kind}\t${entry.path}`).join("\n");
+    },
+    async search({ args }: ToolCall): Promise<string> {
+      const found = await readerFor(args).search({
+        query: text(args.query, "query"),
+        path: typeof args.path === "string" ? args.path : ".",
+      });
+      const visible = found.matches.filter((m) => input.ignore.isVisible(m.path));
+      // 没搜全时说清楚：「没找到」不等于「不存在」，缩小 path 再搜。
+      if (visible.length < 1) {
+        return found.truncated
+          ? "(no matches in the files searched so far — the search stopped before covering everything under this path; search a narrower path, e.g. a subdirectory, before concluding it is absent)"
+          : "(no matches)";
+      }
+      const lines = visible.map((m) => `${m.path}:${m.line}:${m.text}`).join("\n");
+      return found.truncated ? `${lines}\n(more matches may exist: the search stopped early; search a narrower path to see the rest)` : lines;
+    },
+    async read({ args }: ToolCall): Promise<string> {
+      const path = text(args.path, "path");
+      // 读也受忽略约束：硬敏感路径即使被点名也读不到。
+      const hidden = input.ignore.hiddenBecause(path);
+      if (hidden !== undefined) {
+        throw createPrologueError("ROOT_PATH_PROTECTED", `"${path}" is not in the default set: ${hidden}.`);
+      }
+      // A window of lines when asked (or needed for a large file); the reply says which lines it holds.
+      if (args.offset !== undefined || args.limit !== undefined) {
+        const offset = typeof args.offset === "number" && Number.isInteger(args.offset) && args.offset >= 1 ? args.offset : 1;
+        const limit = typeof args.limit === "number" && Number.isInteger(args.limit) && args.limit >= 1 ? Math.min(args.limit, 2000) : 400;
+        const held = await readerFor(args).read({ path, lines: { from: "head", skip: offset - 1, take: limit } });
+        const shown = held.window && held.window.lastLine >= held.window.firstLine ? `lines ${held.window.firstLine}–${held.window.lastLine}` : "no lines";
+        return `${held.text}\n[${shown} of ${held.totalLines ?? "?"}]`;
+      }
+      return (await readerFor(args).read({ path })).text;
+    },
+    async write({ args, gate }: ToolCall): Promise<string> {
+      /*
+       * 走工作区的补丁路径——**不绕过副作用链**，基础内容照样复核。
+       *
+       * 门在工作区那边：它送进链的是**这条路径**，而不是「叫 write
+       * 的工具」。工具那一层递下来的加严和「怎么等人」跟着 `gate` 走。
+       */
+      const plan = await mutatorOf().preparePatch({
+        path: text(args.path, "path"),
+        nextText: typeof args.text === "string" ? args.text : text(args.text, "text"),
+      });
+      return applyFilePatch("write", plan, gate);
+    },
+    async edit({ args, gate }: ToolCall): Promise<string> {
+      const path = text(args.path, "path");
+      const find = text(args.find, "find");
+      // The whole file is read to make the change, not to show it: a file over 64 KB can still be edited.
+      const current = (await ownReader().read({ path, forEdit: true })).text;
+      if (!current.includes(find)) {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", "That exact text is not in the file.");
+      }
+      const plan = await mutatorOf().preparePatch({
+        path,
+        nextText: current.replace(
+          find,
+          typeof args.replace === "string" ? args.replace : text(args.replace, "replace"),
+        ),
+      });
+      return applyFilePatch("edit", plan, gate);
+    },
+    async runCommand({ args, callId, gate, abort }: ToolCall): Promise<string> {
+      const executable = text(args.executable, "executable");
+      const argv = Array.isArray(args.argv) ? args.argv.map(String) : [];
+      /*
+       * `debug` 只跑点名的那几条。
+       *
+       * 判在 `runCommand` **之前**——那一步才会 `effects.prepare`，
+       * 拒在它后面会在账上留下一条从没打算做的动作。（`prepareCommand`
+       * 本身零副作用，所以放它前面还是后面看不出差别，这里取前面
+       * 只是少做一次白工。）
+       */
+      if (input.limits !== undefined && !isCommandAllowed(input.limits, [executable, ...argv].join(" "))) {
+        throw createPrologueError(
+          "AGENT_MODE_UNAVAILABLE",
+          `The "${input.limits.mode}" mode only runs named diagnostics: ` +
+            `${input.limits.diagnosticCommands?.join(", ")}.`,
+        );
+      }
+      commandInvocations += 1;
+      const plan = mutatorOf().prepareCommand({
+        executable,
+        argv,
+        // 原样递给准备入口——那里是这份声明的第一道边界，形状在那儿核。
+        ...(args.grants === undefined ? {} : { grants: args.grants as SandboxGrants }),
+        operationKey: `run-command:${commandInvocations}`,
+      });
+      let running: ReturnType<WorkspaceMutator["runCommand"]> | undefined;
+      let opened!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        opened = resolve;
+      });
+      let recorded: Promise<void> | undefined;
+      const record = (receipt: Awaited<ReturnType<WorkspaceMutator["runCommand"]>>): Promise<void> => {
+        if (recorded) return recorded;
+        recorded = (async () => {
+          // 退出码是执行事实。**不在这里下「测试通过」的结论。**
+          input.evidence?.noteCheck({
+            executable,
+            argv,
+            receipt,
+            commandId: receipt.commandId,
+            effectRef: receipt.effectRef,
+          });
+          if (callId !== undefined && input.onCommandReceipt !== undefined) {
+            try {
+              await input.onCommandReceipt(callId, { kind: "workspace-command-receipt", version: 1,
+                rootRef: input.rootRef!, executable, argv, receipt });
+            } catch {
+              // The process already ran. A storage failure must not invite
+              // a new command; preserve the existing effect for reconciliation.
+              throw createPrologueError("EFFECT_RECONCILE_REQUIRED",
+                "The command executed, but its durable receipt could not be saved. Do not repeat it; inspect the existing effect.");
+            }
+          }
+        })();
+        return recorded;
+      };
+      const stop = abort?.subscribe(async () => {
+        try {
+          await mutatorOf().cancelCommand(plan.commandId, "timed-out");
+        } catch {
+          // 取消没送成，仍要等到这次执行有个真实结局。
+        }
+        await ready;
+        try {
+          if (running !== undefined) {
+            await record(await running);
+          }
+        } catch {
+          // 未派出或失败：不编一条假回执。
+        }
+      });
+      try {
+        running = mutatorOf().runCommand(plan, await input.now(), gate);
+        opened();
+        const receipt = await running;
+        await record(receipt);
+        const outcome =
+          receipt.stopReason ??
+          (receipt.cancelled ? "cancelled" : receipt.timedOut ? "timed-out" : String(receipt.exitCode));
+        return [
+          `exit ${outcome}`,
+          receipt.stdout && `stdout:\n${receipt.stdout}`,
+          receipt.stderr && `stderr:\n${receipt.stderr}`,
+        ]
+          .filter(Boolean)
+          .join("\n");
+      } finally {
+        opened();
+        stop?.();
+      }
+    },
+    async startCommand({ args, gate }: ToolCall): Promise<string> {
+      const executable = text(args["executable"], "executable");
+      const argv = Array.isArray(args["argv"]) ? args["argv"].map(String) : [];
+      // 诊断模式的名单一样管它——**不管等不等它做完，跑的都是同一条命令**。
+      if (
+        input.limits !== undefined &&
+        !isCommandAllowed(input.limits, [executable, ...argv].join(" "))
+      ) {
+        throw createPrologueError(
+          "AGENT_MODE_UNAVAILABLE",
+          `The "${input.limits.mode}" mode only runs named diagnostics: ` +
+            `${input.limits.diagnosticCommands?.join(", ") ?? ""}.`,
+        );
+      }
+      commandInvocations += 1;
+      const plan = mutatorOf().prepareCommand({
+        executable,
+        argv,
+        operationKey: `start-command:${String(commandInvocations)}`,
+      });
+      const interactive = args["interactive"] === true;
+      const now = await input.now();
+      if (interactive) {
+        const opened = await mutatorOf().openInteractive(plan, now);
+        started.set(opened.sessionId, "interactive");
+        return `started interactive session ${opened.sessionId}; send input with command-input, read with command-output`;
+      }
+      input.background?.admit();
+      const running = await mutatorOf().startBackground(plan, now, { outlive: input.background?.outlive === true, ...(gate === undefined ? {} : { gate }) });
+      started.set(running.commandId, "background");
+      await input.background?.started(running.commandId, `${executable} ${argv.join(" ")}`.trim());
+      return `started ${running.commandId} in the background; read it with command-output, or wait for it with await-commands` +
+        (input.background?.outlive === true ? " (it keeps running after this turn ends; stop it with command-stop when it is no longer needed)" : "");
+    },
+    async commandOutput({ args }: ToolCall): Promise<string> {
+      const handle = text(args["handle"], "handle");
+      const kind = startedKind(started, handle, input.background);
+      const cursor = typeof args["cursor"] === "number" ? args["cursor"] : undefined;
+      const out =
+        kind === "interactive"
+          ? await mutatorOf().readInteractive(handle, cursor)
+          : await mutatorOf().backgroundOutput(handle, cursor);
+      return [
+        // 游标先给：模型下一次要用它，而它在长输出末尾就找不着了。
+        `cursor ${String(out.cursor)}`,
+        out.done
+          ? `finished with exit ${out.exitCode === undefined ? "unknown" : String(out.exitCode)}`
+          : "still running",
+        // 截过就**明说**。不说的话模型会把半份当整份读。
+        ...(out.truncated ? ["[truncated: there was more than this read could carry]"] : []),
+        ...(out.stdout.length > 0 ? [`stdout:\n${out.stdout}`] : []),
+        ...(out.stderr.length > 0 ? [`stderr:\n${out.stderr}`] : []),
+      ].join("\n");
+    },
+    async commandInput({ args }: ToolCall): Promise<string> {
+      const handle = text(args["handle"], "handle");
+      if (startedKind(started, handle) !== "interactive") {
+        /*
+         * 往一条后台命令里写 stdin 写不进去。**当场说清楚**，不是转成
+         * 一次静默的空操作——后者会让模型一直等一个永远不会来的回答。
+         */
+        throw createPrologueError(
+          "TOOL_ARGUMENTS_INVALID",
+          `${handle} was not started with interactive: true, so nothing can be sent to it.`,
+        );
+      }
+      await mutatorOf().writeInteractive(
+        { sessionId: handle, text: text(args["text"], "text") },
+        await input.now(),
+      );
+      return `sent; read the reply with command-output on ${handle}`;
+    },
+    async commandStop({ args }: ToolCall): Promise<string> {
+      const handle = text(args["handle"], "handle");
+      const kind = startedKind(started, handle, input.background);
+      // A command an earlier run (or the parent) started is stopped through the session's list of them.
+      if (!started.has(handle) && input.background !== undefined) {
+        await input.background.stop(handle);
+        return `stopped ${handle}`;
+      }
+      /*
+       * 两种各用各的那一下。
+       *
+       * **进程两种都杀得掉**（交互会话也在那张「还在跑」的表里），所以
+       * 用例看不出差别——这一条是有意留着的没测到的分叉。差的是
+       * `closeInteractive` 还会把那条 stdin 一起从表里摘掉；用
+       * `cancelCommand` 的话进程没了而那一条留在表上，一台长命的
+       * Runtime 上会越积越多。
+       */
+      if (kind === "interactive") {
+        await mutatorOf().closeInteractive(handle);
+      } else {
+        await mutatorOf().cancelCommand(handle, "cancelled");
+      }
+      // 已经停了的再停一次**不是错误**。
+      started.delete(handle);
+      return `stopped ${handle}`;
+    },
+    async awaitCommands({ args, abort, signal }: ToolCall): Promise<string> {
+      if (input.background === undefined) {
+        throw createPrologueError("TOOL_UNAVAILABLE", 'The "await-commands" tool has no background commands wired on this Runtime.');
+      }
+      const handles = Array.isArray(args.handles) ? (args.handles as unknown[]).map(String) : [];
+      if (handles.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"handles" names at least one background command.');
+      for (const handle of handles) startedKind(started, handle, input.background);
+      const until = args.until === "output" ? "output" : "exit";
+      let match: RegExp | undefined;
+      if (typeof args.match === "string") {
+        try { match = new RegExp(args.match); } catch { throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${args.match}" is not a valid regular expression.`); }
+      }
+      if (args.park === true) {
+        if (input.waits === undefined || !input.waits.canPark) {
+          throw createPrologueError("TOOL_ARGUMENTS_INVALID", "This run cannot park (a subagent waits inside its run): leave out park and wait here.");
+        }
+        const reason = typeof args.reason === "string" && args.reason.trim().length > 0 ? args.reason.trim() : `background commands ${handles.join(", ")}`;
+        const parked = await input.waits.park(handles.map((handle): WaitCondition => ({ kind: "command", task: handle, until,
+          ...(typeof args.match === "string" ? { match: args.match } : {}), ...(typeof args.cursor === "number" && args.cursor >= 0 ? { cursor: args.cursor } : {}) })), reason);
+        if ("already" in parked) {
+          return `already happened, nothing to wait for; go on:\n${parked.already.text}`;
+        }
+        return `parked (wait ${parked.parked.ref.id}): say in a sentence what you are waiting for, then end your turn without doing what depends on it. ` +
+          "You are resumed with what happened once it does; the commands keep running meanwhile.";
+      }
+      const timeoutMs = typeof args.timeoutMs === "number" && args.timeoutMs >= 0 ? Math.min(args.timeoutMs, 60 * 60 * 1000) : 600_000;
+      const waitSignal = mergeAbort(abort, signal);
+      try {
+        const outcome = await input.background.wait({ handles, until, ...(match === undefined ? {} : { match }),
+          ...(typeof args.cursor === "number" && args.cursor >= 0 ? { cursor: args.cursor } : {}), timeoutMs, ...(waitSignal.signal === undefined ? {} : { signal: waitSignal.signal }) });
+        const lines = outcome.changed.map(({ task, output }) => [
+          `${task.id} (${task.summary}): ${task.state}${task.exitCode === undefined ? "" : ` exit ${String(task.exitCode)}`}`,
+          ...(output?.matched ? [`matched: ${output.matched}`] : []),
+          ...(output?.text ? [`output:\n${output.text}`, `cursor ${String(output.cursor)}`] : []),
+        ].join("\n"));
+        if (outcome.interrupted) lines.push("the wait was stopped before anything happened");
+        if (outcome.timedOut) lines.push(`nothing happened within ${String(timeoutMs)} ms; the commands are still running`);
+        return lines.join("\n");
+      } finally {
+        waitSignal.dispose();
+      }
+    },
+  };
+}

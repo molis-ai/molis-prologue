@@ -1,0 +1,25 @@
+/**
+ * 装配相、句柄和各成员文件共用的小东西：Runtime 是否 ready 的检查，以及两份公开的工具名常量。
+ */
+
+import type { RuntimeState } from "./runtime.js";
+import { createPrologueError } from "../../kernel/core/index.js";
+
+/**
+ * The system tools an App-tools run (`workspace: "app"`) may name: none of them reads or writes a workspace.
+ * Asking the person, the run's todo list, looking up deferred tool schemas and the context room left.
+ */
+export const APP_MODE_SYSTEM_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining"] as const;
+
+/**
+ * Interface control in an App-tools run: only while an interface is attached that this Session may use (its own, or
+ * one attached for everyone). Looking and acting still go through the same rules, approvals and receipts; a run with
+ * nothing attached is refused these names at start, like any other tool it cannot use.
+ */
+export const APP_MODE_SURFACE_TOOLS = ["surface-list", "surface-observe", "surface-act"] as const;
+
+export function assertReady(state: RuntimeState): void {
+  if (state !== "ready") {
+    throw createPrologueError("RUNTIME_NOT_READY", "Runtime is not ready.");
+  }
+}

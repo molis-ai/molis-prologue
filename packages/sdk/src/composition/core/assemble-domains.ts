@@ -1,0 +1,331 @@
+/**
+ * **领域注册表：角色、记忆、资产、资料来源、函数引擎，以及 Session 层的依赖包。**
+ */
+
+import type { RuntimeScope } from "./runtime-scope.js";
+import { createArtifactRegistry, type StoredArtifact } from "../../artifact/core/index.js";
+import { createCharacterRegistry } from "../../character/core/index.js";
+import type { TerminalOutcome } from "../../delivery/core/index.js";
+import {
+  createCandidateBox,
+  createExtractionInbox,
+  createMemoryStore,
+  type StoredCandidate,
+  type StoredMemory,
+} from "../../memory/core/index.js";
+import { createSourceRegistry } from "../../source/core/index.js";
+import { freezeSessionPackBinding } from "./session-pack-bindings.js";
+import type { AuditEntry } from "../../observability/core/index.js";
+import { mintRef, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createRegistryStore } from "../../runtime/core/index.js";
+import { resolveModuleConfig, type ModuleConfig } from "./config.js";
+import {
+  createSession,
+  type TerminalRunState,
+  type Run,
+  isTerminalEventType,
+  isTerminalRunState,
+} from "../../session/core/index.js";
+import type { ModelEvent, ResourceBinding } from "../../model/core/index.js";
+import { createCollectionRegistry } from "../../app-data/core/index.js";
+import {
+  createFunctionRegistry,
+  createFunctionEngine,
+  isFunctionAttempt,
+} from "../../function/core/index.js";
+import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
+
+/**
+ * 角色、记忆、资产、资料来源、函数引擎，以及 Session 层要的那一包依赖（`sessionDeps`）。
+ *
+ * `sessionDeps` 是**所有会话入口共用的唯一构造点**：建、开、恢复、函数引擎的模型往返，
+ * 拿的都是同一份。
+ */
+export function assembleDomains(
+  scope: RuntimeScope,
+): Pick<
+  RuntimeScope,
+  | "characters"
+  | "memory"
+  | "memoryInbox"
+  | "memoryCandidates"
+  | "artifacts"
+  | "sources"
+  | "collections"
+  | "functions"
+  | "functionEngine"
+  | "configWith"
+  | "sessionDeps"
+> {
+  const {
+    input, assembled, runtimeConfig, cells, ledgerFailures, store, random, live, resources,
+    compactorImpl, selectAdapter, sessionPacks, bindAttachmentsHere, recordAudit, usage, liveRuns,
+    recoveringSessions, startingSessions, domainId, notifier,
+  } = scope;
+
+  const characters = createCharacterRegistry({
+    // **内置目录 App 可以整份关掉**——不强制产品人格。
+    includeBuiltIns: runtimeConfig.character.includeBuiltIns,
+  });
+  const memory = createMemoryStore({
+    newId: domainId,
+    // 时刻走 Host 的时钟 Port：到期判断和时间戳都能在测试里拨。
+    now: async () => (await input.host.readClock()).wallTimeMs,
+    ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
+    /*
+     * 记忆落盘。**存法和 Goal / 任务图同一份合同**——作用域进 key、
+     * 墓碑不算删、真删按密钥作废，那几样在 `registry-store` 里只有一份。
+     */
+    store: createRegistryStore<StoredMemory>({ store, kind: "memories" }),
+  });
+  const memoryInbox = createExtractionInbox({
+    store: memory,
+    newId: domainId,
+    // **默认关。** 悄悄记是这一块点名要挡的事。
+    enabled: runtimeConfig.memory.extraction,
+  });
+  const memoryCandidates = createCandidateBox({
+    memory,
+    newId: domainId,
+    now: async () => (await input.host.readClock()).wallTimeMs,
+    // 候选落盘：**另一张表**，存法同记忆那一张。
+    store: createRegistryStore<StoredCandidate>({ store, kind: "memory-candidates" }),
+  });
+  const artifacts = createArtifactRegistry({
+    newId: domainId,
+    // 资产登记表落盘。**存法和上面几张表同一份合同。**
+    store: createRegistryStore<StoredArtifact>({ store, kind: "artifacts" }),
+  });
+  const sources = createSourceRegistry();
+  const collections = createCollectionRegistry({ store, mintRef });
+  const functions = createFunctionRegistry();
+  /**
+   * 函数引擎的模型往返**接在同一套 Session / Run 上**。
+   *
+   * 它开一个临时 Session 打一次模型，然后把整段文本交回去校验。
+   * 另写一条循环就等于让取消、终态、回放、对账各有两份实现——
+   * 迟早对不上。
+   */
+  const functionEngine = createFunctionEngine({
+    registry: functions,
+    /**
+     * 尝试账落盘。**崩溃之后要问得出「准备没准备、派出没派出」**——
+     * 只记「成功了没有」的话，崩在派出和回执之间的那一次看起来像
+     * 从没发生过，而它可能已经花了钱。
+     */
+    attempts: {
+      async load() {
+        const page = await store.list({ kind: "function-attempt" });
+        return page.records
+          .filter((one) => !one.tombstoned)
+          .map((one) => decodeMetadata(one, isFunctionAttempt, "function attempt"));
+      },
+      async save(attempt) {
+        const held = await store.get({
+          kind: "function-attempt",
+          id: attempt.idempotencyKey,
+        });
+        await store.commit({
+          kind: "function-attempt",
+          id: attempt.idempotencyKey,
+          expectedVersion: held?.version ?? 0,
+          metadata: encodeMetadata(attempt),
+        });
+      },
+    },
+    now: async () => (await scope.runtime.readClock()).wallTimeMs,
+    call: async (call) => {
+      const session = await createSession(sessionDeps(), { ephemeral: true });
+      const run = await session.startRun({
+        protocol: call.protocol,
+        endpoint: call.endpoint,
+        model: call.model,
+        credentialRef: call.credentialRef,
+        messages: [{ role: "user", text: call.text }],
+        ...(call.params === undefined ? {} : { params: call.params }),
+        ...(call.timeoutMs === undefined ? {} : { timeoutMs: call.timeoutMs }),
+      });
+      let text = "";
+      const terminal = await new Promise<ModelEvent>((resolve) => {
+        run.subscribe((event) => {
+          if (event.type === "text-delta") {
+            text += event.text;
+          }
+          if (
+            event.type === "completed" ||
+            event.type === "failed" ||
+            event.type === "cancelled"
+          ) {
+            resolve(event);
+          }
+        });
+      });
+      return { runRef: run.ref, text, terminal };
+    },
+  });
+
+  /**
+   * 这条会话冻住的配置：包的 config 作为**一层**进来，在 App 显式之下、
+   * 模块默认之上。
+   *
+   * `resolveModuleConfig` 本来就是分层的（后一层盖前一层），所以这条链
+   * 一行都不用改：包在前、App 在后，于是**App 压得住包**——它是最终
+   * 装配者；而包压得住模块默认。硬边界和地板不在这条链上，它们不是配置项。
+   *
+   * 包的 config 是**运行时数据**，形状上只是「模块名 → 一堆值」。往下这
+   * 一层只认得自己那几个模块键，别的原样不看；认得的键里放错类型的值，
+   * 编译期挡不住——那和 App 在 `input.config` 里写错同级，都是 App 自己
+   * 的数据。包**从哪儿来**才是信任边界，那归安装那一册。
+   *
+   * Agent 开跑和纯模型调用共用这一份判据：两条路各算一遍，总有一天只改一边。
+   */
+  const configWith = (installed: ReturnType<typeof freezeSessionPackBinding>) =>
+    installed === undefined
+      ? runtimeConfig
+      : resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, input.config);
+
+  const sessionDeps = () => ({
+    acquireRunStart: (sessionId: string) => {
+      if (recoveringSessions.has(sessionId)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "This session is being recovered.");
+      startingSessions.set(sessionId, (startingSessions.get(sessionId) ?? 0) + 1);
+      return () => {
+        const count = (startingSessions.get(sessionId) ?? 1) - 1;
+        if (count) startingSessions.set(sessionId, count); else startingSessions.delete(sessionId);
+      };
+    },
+    branchSummaryChars: runtimeConfig.session.branchSummaryChars,
+    entryLimits: {
+      maxEntries: runtimeConfig.session.maxEntries,
+      maxEntryBytes: runtimeConfig.session.maxEntryBytes,
+    },
+    /*
+     * 模型参数的默认档按**这条会话**冻住的配置算：装了包的会话拿包那
+     * 一层，没装的拿 Runtime 那一份。显式给的盖它，合并在 Session 里做。
+     */
+    modelParamDefaults: (sessionId: string) => ({
+      reasoningEffort: configWith(freezeSessionPackBinding(sessionPacks.get(sessionId))).model
+        .reasoningEffort,
+    }),
+    /*
+     * 生成分支摘要和压缩共用一个摘要器：两件事要的是同一样东西
+     * ——「把一长段对话收成一小段」。分两个槽只会让装配的人挂两遍
+     * 同一份实现，然后有一天只更新其中一份。
+     */
+    ...(compactorImpl === undefined ? {} : { summariseBranch: compactorImpl }),
+    host: input.host,
+    assembled,
+    store,
+    selectAdapter,
+    usage,
+    /**
+     * 事件账落不下去时报出来。**不吞**——吞了就等于「重启后回放不了，
+     * 而没人知道为什么」。
+     *
+     * App 挂了 sink 就走 sink；没挂就落到 `unhandledLedgerFailures`，
+     * 让它至少在这个 Runtime 上问得出来，而不是彻底消失。
+     */
+    onLedgerFailure: (runRef: ExactRef<"run">, error: unknown) => {
+      const entry: AuditEntry = {
+        kind: "ledger-write-failed",
+        seq: 0,
+        detail: `run ${runRef.id}`,
+        code:
+          (error as { code?: string } | undefined)?.code ??
+          "STORAGE_WRITE_FAILED",
+      };
+      ledgerFailures.push(entry);
+      // 审计挂了不改变业务结果，所以它自己抛也不能往上传。
+      try {
+        recordAudit(entry);
+      } catch {
+        // 落点坏了不是业务失败。上面那份账仍然记住了这件事。
+      }
+    },
+    /**
+     * 终态告诉 App。**引擎发**，App 只决定弹不弹。
+     *
+     * 从事件账最后那一条读收场：Run 自己的状态机不外露，而账上那一条
+     * 正是它写的——两处各判一次的话，判据会有两份。
+     */
+    onRunSettled: (settled: {
+      readonly sessionRef: ExactRef<"session">;
+      readonly runRef: ExactRef<"run">;
+      readonly state: TerminalRunState;
+      readonly events: readonly ModelEvent[];
+    }) => {
+      /*
+       * 收场**由 Run 的状态机说**，不是从事件里再猜一遍。
+       *
+       * 猜的话判据就有两份，而只有那一份看得见状态转换。这张表因此
+       * 这张表因此是**全的**：用 `switch` 而不是查表，是因为查表在
+       * `noUncheckedIndexedAccess` 下要么多一个 `| undefined`、要么
+       * 靠一次断言把它盖掉——两样都让「少一种 tsc 会说话」变成假的。
+       *
+       * **`tripped` 是护栏绊停，不是熔断。** 熔断发的是
+       * `circuit-tripped`：这一跑到终态，会话留着，人给新指示之后另起 Run。
+       * 通知里熔断是 `tripped`，绊停是 `guardrail`，不能混。
+       */
+      const outcome = ((state: TerminalRunState): TerminalOutcome => {
+        switch (state) {
+          case "completed":
+            return "completed";
+          case "failed":
+            return "failed";
+          case "cancelled":
+            return "cancelled";
+          case "tripped":
+            return "guardrail";
+          case "circuit-tripped":
+            return "tripped";
+        }
+      })(settled.state);
+      const last = settled.events[settled.events.length - 1];
+      void notifier.settled({
+        runRef: settled.runRef,
+        sessionRef: settled.sessionRef,
+        outcome,
+        // **只带错误码，不带错误正文**——正文不该经通知这条路搬出去。
+        ...(last?.type === "failed" ? { reason: last.error.code } : {}),
+      });
+    },
+    bindAttachments: bindAttachmentsHere,
+    assertBindable: (binding: ResourceBinding) =>
+      resources.assertUsableAs(binding.ref, binding.as),
+    track: (run: Run, origin: { readonly session: string; readonly startedAtMs: number }) => {
+      live.add(run);
+      let detach: (() => void) | undefined;
+      let terminal = false;
+      detach = run.subscribe(event => { if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); detach?.(); } });
+      if (terminal) detach();
+      if (isTerminalRunState(run.state)) {
+        return;
+      }
+      liveRuns.set(run.ref.id, origin);
+      const stop = run.subscribe((event) => {
+        if (isTerminalEventType(event.type)) {
+          liveRuns.delete(run.ref.id);
+          stop();
+        }
+      });
+    },
+    // id 走 Runtime 的随机源加一个进程内计数器：种子下可复现，
+    // 同一个 Runtime 内不会撞。**不编码时间**——领域不直取系统时钟。
+    newId: () => {
+      cells.nextId += 1;
+      return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+  });
+  return {
+    characters,
+    memory,
+    memoryInbox,
+    memoryCandidates,
+    artifacts,
+    sources,
+    collections,
+    functions,
+    functionEngine,
+    configWith,
+    sessionDeps,
+  };
+}

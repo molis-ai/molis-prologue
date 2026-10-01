@@ -23,7 +23,7 @@ import type { FrozenToolCatalog, ToolRegistration } from "./catalog.js";
 import type { SystemToolAvailability } from "./system.js";
 
 /** 观察上限。装配根按 `config.tool.observation` 发下来。 */
-export interface ObservationLimits {
+interface ObservationLimits {
   readonly maxLines: number;
   readonly maxBytes: number;
 }

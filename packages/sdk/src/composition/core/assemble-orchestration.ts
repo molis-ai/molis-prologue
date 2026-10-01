@@ -1,0 +1,392 @@
+/**
+ * **编排那一侧：子任务、会话簿记、投递与等待。**
+ *
+ * 这几张表只记这台 Runtime 的进程内事实，互相之间有依赖，所以顺序固定。
+ */
+
+import type { RuntimeScope } from "./runtime-scope.js";
+import { createModelResponses } from "./model-response.js";
+import { createDeliveryBox, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
+import {
+  type StoredSubagent,
+  createSubagentRegistry,
+  type StoredGoal,
+  type StoredBoard,
+  type StoredTask,
+  createBackgroundRegistry,
+  type StoredBackgroundTask,
+  createWaitRegistry,
+  type StoredWait,
+  createGoalRegistry,
+  createHarnessRegistry,
+  createHeartbeatRegistry,
+  createLocalQueue,
+  createTaskBoardStore,
+} from "../../orchestration/core/index.js";
+import type { AuditEntry } from "../../observability/core/index.js";
+import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { createRegistryStore } from "../../runtime/core/index.js";
+import { runAgentLoop } from "../../agent/core/index.js";
+import { createChildStartBarrier } from "./subagent-recovery.js";
+import type { EffectChain } from "../../effect-policy/core/index.js";
+
+/**
+ * 子任务登记：并发名额、谱系深度、落盘账、起始闸，以及登记表本身。
+ *
+ * 名额和谱系是**一台 Runtime 一份**：每一层派出都改同一份，不能每层重置后绕过上限。
+ */
+export function assembleSubagents(
+  scope: RuntimeScope,
+): Pick<
+  RuntimeScope,
+  | "subagentConcurrent"
+  | "subagentLineage"
+  | "subagentStore"
+  | "childStartBarrier"
+  | "subagentRegistry"
+> {
+  const { input, cells, ledgerFailures, store, random, effects, recordAudit } = scope;
+
+  /**
+   * 并发名额 Runtime 共享。每一层派出都改这一份，不能每层重置后绕过上限。
+   * 深度按谱系记在 session id 上，根运行是 0，一次真实派出是父深度 + 1。
+   */
+  const subagentConcurrent = { running: 0 };
+  const subagentLineage = new Map<string, number>();
+  const subagentStore = createRegistryStore<StoredSubagent>({ store, kind: "subagents" });
+  /**
+   * 已经派出去的那几个子运行。**一台 Runtime 一本**——同一个父
+   * Session/Run 下同一个子键只出一个；展示键撞车的两个父亲不共用。
+   */
+  const childStartBarrier = createChildStartBarrier();
+  const sessionNeedsReconcile = (sessionId: string): boolean =>
+    effects.openEffects().some((one) => one.proposal.origin?.session === sessionId);
+  const subagentRegistry = createSubagentRegistry({
+    newId: () => {
+      cells.nextId += 1;
+      return `sub-${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+    now: async () => (await input.host.readClock()).monotonicMs,
+    // 等待要睡一小会儿再看一眼。**只有这一处用定时器**，
+    // 时刻本身仍然走 Host 的钟。
+    sleep: (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    store: subagentStore,
+    sessionNeedsReconcile,
+    onPersistFailure: (error) => {
+      const entry: AuditEntry = {
+        kind: "ledger-write-failed",
+        seq: 0,
+        detail: "subagent-registry",
+        code: (error as { code?: string } | undefined)?.code ?? "STORAGE_UNAVAILABLE",
+      };
+      ledgerFailures.push(entry);
+      try {
+        recordAudit(entry);
+      } catch {
+        // 落点坏了不是业务失败。
+      }
+    },
+  });
+  const originalReconcile = effects.reconcile.bind(effects);
+  Object.assign(effects, {
+    reconcile: async (
+      ref: Parameters<EffectChain["reconcile"]>[0],
+      proof: Parameters<EffectChain["reconcile"]>[1],
+    ) => {
+      const result = await originalReconcile(ref, proof);
+      subagentRegistry.refreshCurrentProjection();
+      return result;
+    },
+  });
+  return {
+    subagentConcurrent,
+    subagentLineage,
+    subagentStore,
+    childStartBarrier,
+    subagentRegistry,
+  };
+}
+
+/**
+ * 会话簿记（知道的、跑着的、恢复中的、正在起的）、Goal、任务板、心跳、本机队列。
+ *
+ * 这几张表只记**这台 Runtime 的进程内事实**；落盘的那部分在 `restoreDurableState` 里读回来。
+ */
+export function assembleSessionState(
+  scope: RuntimeScope,
+): Pick<
+  RuntimeScope,
+  | "knownSessions"
+  | "liveRuns"
+  | "recoveringSessions"
+  | "startingSessions"
+  | "domainId"
+  | "goals"
+  | "boards"
+  | "heartbeats"
+  | "harnesses"
+  | "queue"
+  | "modelResponses"
+> {
+  const { input, receipt, cells, store, random, effects } = scope;
+
+  /**
+   * 这台 Runtime 上建过或打开过的 Session。
+   *
+   * 投递用它判「收件人存在且有权」。**按身份隔离的存储已经保证了
+   * 打不开别人的 Session**，所以这里只需要「见过没见过」。
+   */
+  const knownSessions = new Set<string>();
+  /**
+   * 这一次进程里还没对外发布终态的 Run。
+   *
+   * 模型和 Agent 都从 Session 的 `track` 进来，终态（含 tripped / circuit-tripped）离开。
+   * 跨进程那一半由 Session 的未结束记录提供；这里不猜旧进程还在不在。
+   */
+  const liveRuns = new Map<string, { session: string; startedAtMs: number }>();
+  const recoveringSessions = new Set<string>();
+  const startingSessions = new Map<string, number>();
+  const domainId = (): string => {
+    cells.nextId += 1;
+    return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+  };
+  /**
+   * Goal 落盘。
+   *
+   * **跨进程还在**是这一册的完成门：一张只活在内存里的 Goal 表，重启
+   * 之后人昨天定下的目标就没了。装配根在这里把真的那份存储接上去，
+   * `orchestration` 那一侧只认一个窄口（不然两个模块会成环）。
+   */
+  const goals = createGoalRegistry(
+    createRegistryStore<StoredGoal>({ store, kind: "goals" }),
+  );
+  /** 任务图落盘。**跨进程还在**是这一册的完成门，理由同 Goal。 */
+  const boards = createTaskBoardStore(
+    domainId,
+    createRegistryStore<StoredBoard>({ store, kind: "taskboards" }),
+  );
+  /**
+   * 进程还在时按节奏续上原会话。
+   *
+   * **三个口都窄**：活没活着只有装配根答得出；「还有几笔结果未知」问
+   * 的是同一条副作用链（不是另开一本账）；定时器由环境给——时钟是
+   * Host 的，这一册两样都不自己造。
+   */
+  const heartbeats = createHeartbeatRegistry({
+    newId: () => {
+      cells.nextId += 1;
+      return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+    alive: () => cells.state === "ready",
+    unsettled: () => effects.openEffects().length,
+    arm: (delayMs, fire) => {
+      const timer = setTimeout(fire, delayMs);
+      // **不拖住进程退出。** 一条五分钟的心跳不该让 CI 多等五分钟。
+      timer.unref?.();
+      return () => {
+        clearTimeout(timer);
+      };
+    },
+  });
+  /**
+   * 外部执行后端。**空着就是只有内置那一份**，而那一份不依赖外部二进制。
+   */
+  const harnesses = createHarnessRegistry<typeof runAgentLoop>();
+  /**
+   * 本机后台队列。**跨重启还在**，所以它落盘，而且用**墙钟**——
+   * 单调钟一重启就从头开始，「今晚三点」会变成「开机三小时后」。
+   */
+  const queue = createLocalQueue({
+    newId: () => {
+      cells.nextId += 1;
+      return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+    now: async () => (await input.host.readClock()).wallTimeMs,
+    // **照实说**：这台 Host 在窗口关掉之后还在不在，只有它自己知道。
+    detached: () => receipt.manifest.detached,
+    runner: async (task) => {
+      if (input.onQueuedWork === undefined) {
+        throw createPrologueError(
+          "RUNTIME_OPTIONS_INVALID",
+          "This Runtime has no queued-work runner; nothing was run.",
+        );
+      }
+      await input.onQueuedWork(task);
+    },
+    arm: (delayMs, fire) => {
+      const timer = setTimeout(fire, delayMs);
+      timer.unref?.();
+      return () => {
+        clearTimeout(timer);
+      };
+    },
+    // **跨重启还在**是这一册的完成门，所以它落盘，理由同任务图。
+    store: createRegistryStore<StoredTask>({ store, kind: "queued-tasks" }),
+  });
+  /**
+   * 浏览器与桌面控制。**不落盘**：一台开着的浏览器跨不过重启，把它的
+   * 引用写下来，下一个进程读回来的会是一个指向不存在窗口的目标。
+   *
+   * 派出走的是同一条 `effects` 链，所以「关掉 Runtime 之后动作为零」
+   * 不用在这一册再写一遍——封口之后链本身就不派了。
+   */
+  const modelResponses = createModelResponses(input.host);
+  return {
+    knownSessions,
+    liveRuns,
+    recoveringSessions,
+    startingSessions,
+    domainId,
+    goals,
+    boards,
+    heartbeats,
+    harnesses,
+    queue,
+    modelResponses,
+  };
+}
+
+/**
+ * 通知投递、后台命令、等待登记。
+ *
+ * 等待登记依赖板和投递，所以排在它们之后；三者在这里互相接上，重启后的读回在
+ * `restoreDurableState` 里做。
+ */
+export function assembleDeliveryAndWaits(
+  scope: RuntimeScope,
+): Pick<
+  RuntimeScope,
+  | "notifier"
+  | "delivery"
+  | "clockMs"
+  | "background"
+  | "waits"
+  | "lineageOf"
+  | "toldTasks"
+> {
+  const {
+    input, runtimeConfig, store, recordAudit, subagentRegistry, knownSessions, domainId, boards,
+  } = scope;
+
+  /**
+   * 投递只在**同一个 App 主人**内。收件人必须是这台 Runtime 上活着的
+   * Session——不存在、已关、越权都在发出前拒绝，不入队再退。
+   */
+  /**
+   * 终态通知。**引擎发**，App 只决定弹不弹。
+   *
+   * 档位走配置（默认关）；落点是 App 传进来的那个进程内回调——
+   * 任意网址在 `notify` 那一侧就拒了，这里没有第二条路。
+   */
+  const notifier = createNotifier({
+    level: runtimeConfig.delivery.notify,
+    ...(input.onRunSettled === undefined ? {} : { sink: input.onRunSettled }),
+    onFailure: (error: unknown) => {
+      /*
+       * **通知发不出去不改 Run 的终态。**
+       *
+       * 记进审计，和落账失败同一条路——那件事同样是「附加物没做成」，
+       * 而不是「这一跑没做成」。
+       */
+      try {
+        recordAudit({
+          kind: "notify-failed",
+          seq: 0,
+          detail: (error as { message?: string } | undefined)?.message ?? "notify failed",
+          code: (error as { code?: string } | undefined)?.code ?? "NOTIFY_SINK_UNTYPED",
+        });
+      } catch {
+        // 落点坏了不是业务失败。
+      }
+    },
+  });
+
+  const delivery = createDeliveryBox({
+    newId: domainId,
+    // Envelopes outlive the process, like the task boards: a request and the wait on it survive a restart.
+    store: createRegistryStore<StoredEnvelope>({ store, kind: "envelopes" }),
+    // 这台 Runtime 上建过或打开过的 Session 才收得到信。
+    // **一个从没见过的引用不该收信**——那要么是打错了，要么是别的应用的。
+    canReceive: (session) => knownSessions.has(session.id),
+    limits: runtimeConfig.delivery,
+  });
+  const clockMs = async (): Promise<number> => (await input.host.readClock()).wallTimeMs;
+  /**
+   * Background commands, as the sessions that started them know them. Kept across a restart, so a session waiting
+   * on one learns it was cut off rather than waiting for ever.
+   */
+  const background = createBackgroundRegistry({
+    host: {
+      wait: (id) => input.host.waitBackgroundCommand(id),
+      read: (id, cursor) => input.host.readBackgroundOutput({ commandId: id, ...(cursor === undefined ? {} : { cursor }) }),
+      cancel: (id) => input.host.cancelCommand(id),
+    },
+    now: clockMs,
+    limits: runtimeConfig.background,
+    store: createRegistryStore<StoredBackgroundTask>({ store, kind: "background-tasks" }),
+  });
+  /** Sessions parked until a command, an answer or another session's work comes through. */
+  const waits = createWaitRegistry({
+    newId: domainId,
+    now: clockMs,
+    limits: runtimeConfig.waits,
+    store: createRegistryStore<StoredWait>({ store, kind: "waits" }),
+    sources: {
+      command: (id) => background.get(id),
+      commandOutput: (id, cursor, match) => background.peek(id, cursor, match),
+      envelope: (id) => {
+        try {
+          const one = delivery.get(mintRef("envelope", id));
+          return { state: one.state, from: one.from.id, to: one.to.id };
+        } catch {
+          return undefined;
+        }
+      },
+      replyTo: (id) => {
+        let asked;
+        try { asked = delivery.get(mintRef("envelope", id)); } catch { return undefined; }
+        const reply = delivery.list({ to: asked.from }).find((one) => one.inReplyTo?.id === id);
+        return reply === undefined ? undefined : { id: reply.ref.id, body: reply.body };
+      },
+      node: (board, node) => {
+        try {
+          const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
+          return found === undefined ? undefined : { state: found.state, title: found.title,
+            ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
+        } catch {
+          return undefined;
+        }
+      },
+    },
+  });
+  // Whatever a wait may be waiting on changed: look again.
+  const recheckWaits = (): void => { void clockMs().then((at) => waits.check(at)).catch(() => undefined); };
+  background.subscribe((event) => { if (event.type === "ended") recheckWaits(); });
+  delivery.subscribe(() => { recheckWaits(); });
+  boards.subscribe(() => { recheckWaits(); });
+  /** The sessions whose background commands a session may see and wait on: its own, and those that dispatched it. */
+  const lineageOf = (sessionId: string): Set<string> => {
+    const seen = new Set([sessionId]);
+    for (let id: string | undefined = sessionId; id !== undefined; ) {
+      id = subagentRegistry.list().find((one) => one.session.id === id)?.parentSession.id;
+      if (id === undefined || seen.has(id)) break;
+      seen.add(id);
+    }
+    return seen;
+  };
+  /** Commands already told of (a wait fired on them, or a reminder named them). */
+  const toldTasks = new Set<string>();
+  waits.subscribe((event) => {
+    if (event.type === "fired" && event.wait.fired?.condition.kind === "command") toldTasks.add(event.wait.fired.condition.task);
+  });
+  return {
+    notifier,
+    delivery,
+    clockMs,
+    background,
+    waits,
+    lineageOf,
+    toldTasks,
+  };
+}

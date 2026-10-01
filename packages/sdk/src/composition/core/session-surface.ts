@@ -17,18 +17,16 @@
 import { mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import {
   applyRewind,
+  createSession,
+  importSession,
+  openSession,
   planRewind,
+  searchSessions,
   type LedgerSlice,
   type RewindPlan,
   type RewindReceipt,
   type RewindTarget,
   type RewindWorkspacePort,
-} from "../../session/core/rewind.js";
-import {
-  createSession,
-  importSession,
-  openSession,
-  searchSessions,
   type Session,
   type SessionPage,
   type SessionSearchQuery,
@@ -53,7 +51,7 @@ import {
   type SessionPackBinding,
 } from "./session-pack-bindings.js";
 
-export interface SessionSurfaceDeps {
+interface SessionSurfaceDeps {
   readonly recovery: ReturnType<typeof import("./session-recovery.js").sessionRecovery>;
   /**
    * Runtime 还没就绪 / 已经停了就失败。

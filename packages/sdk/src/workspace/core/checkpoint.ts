@@ -1,6 +1,6 @@
 import {
   createPrologueError,
-  fingerprintText,
+  fingerprintJson,
   type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
@@ -47,10 +47,6 @@ export interface RewindReview {
 export interface WorkspaceRewindReceipt {
   readonly restored: readonly string[];
   readonly effectRef: ExactRef<"effect">;
-}
-
-function fingerprintOf(value: unknown): string {
-  return fingerprintText(JSON.stringify(value));
 }
 
 function scopedSession(
@@ -198,7 +194,7 @@ export function attachCheckpointMutations(input: {
         ...(operationKey === undefined ? {} : { operationKey }),
       });
       const reviewRef = await input.publishReview(review);
-      const inputFingerprint = fingerprintOf({
+      const inputFingerprint = fingerprintJson({
         kind: "rewind",
         root: rootRef.id,
         session: boundSession ?? null,

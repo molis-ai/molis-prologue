@@ -1,0 +1,134 @@
+/**
+ * 钥匙串里那几把：只写、替换、销毁、查状态。**没有读回明文的口。**
+ *
+ * 拥有：凭据表和发号器。不拥有：怎么用——出网时由 `NodeNetwork` 在签发一次性许可的那一刻取走值
+ * （`has` / `get` 只在 Host 内部给出网用，不经 `PrologueHost`）。
+ *
+ * 这台 Host 把密钥放在进程内存里，不是系统钥匙串；它的安全等级照实写在握手能力表里。
+ */
+
+import { createPrologueError, mintRef, takeSecretBytes, zeroize } from "../../kernel/core/index.js";
+import type {
+  CredentialReplaceInput,
+  CredentialSnapshot,
+  CredentialWriteInput,
+  PrologueHost,
+} from "../core/index.js";
+
+export class NodeCredentials {
+  /**
+   * 钥匙串里那几把。
+   *
+   * `version` 是给 CAS 用的：**没有版本就说不出「我要换的是我刚读到的
+   * 那一份」**，两个并发的轮换会互相盖掉而且谁都不知道。
+   */
+  private readonly credentials = new Map<string, { secret: string; label: string; version: number }>();
+  /**
+   * 发号器。**不能用 `credentials.size + 1`**——删掉一把之后 size 会退回去，
+   * 下一把新钥匙的 id 就会撞上一把还活着的钥匙，把它悄悄盖掉。
+   */
+  private nextCredential = 1;
+
+  async write(input: CredentialWriteInput): Promise<CredentialSnapshot> {
+    if (input.label.length < 1) {
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Credential label is required.");
+    }
+    const bytes = takeSecretBytes(input.secret);
+    try {
+      const key = new TextDecoder().decode(bytes);
+      /*
+       * 空字节在**写新的**这条路上是错误。
+       *
+       * 上一版这里当成「清除」：它 mint 一个全新的引用、删一个根本不
+       * 存在的 id，然后回一个 `missing`——**原来那把钥匙一点没动**。
+       * 测试只断言返回的 state 是 missing，所以一直是绿的。
+       * 清除必须说清楚清哪一把，所以它归 `replaceCredential`。
+       */
+      if (key.length < 1) {
+        throw createPrologueError(
+          "RUNTIME_OPTIONS_INVALID",
+          "An empty secret cannot create a credential; clear an existing one with replaceCredential.",
+        );
+      }
+      const id = `cred-${this.nextCredential}`;
+      this.nextCredential += 1;
+      this.credentials.set(id, { secret: key, label: input.label, version: 1 });
+      return { ref: mintRef("credential", id), label: input.label, state: "ready", version: 1 };
+    } finally {
+      zeroize(bytes);
+    }
+  }
+
+  async replace(input: CredentialReplaceInput): Promise<CredentialSnapshot> {
+    const id = input.ref.id;
+    /*
+     * 「同一把钥匙的替换必须串行」在这里是**结构上成立**的，不靠队列。
+     *
+     * 下面这段读—校验—写中间**没有 await**，而 JavaScript 是单线程的，
+     * 所以两次并发替换不可能交错。我一开始加了一个按引用排队的 Promise
+     * 链，然后做变异测试发现：**把它整个删掉，测试照样全绿**——它一点
+     * 作用都没有。按 §6.1「删掉也不影响当前用户结果，就不要加」，删了。
+     *
+     * 真正需要锁的是 Rust 那侧：那里的钥匙串写入是真的会让出去的，
+     * 所以 `credential_replace` 拿的是 `credential_write` 那把互斥锁。
+     * **谁在保证这条性质，要说得出来**，不能靠一段看起来像在排队的代码。
+     */
+    const run = (async () => {
+      const held = this.credentials.get(id);
+      if (held === undefined) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Unknown credential.");
+      }
+      if (input.expectedVersion !== undefined && input.expectedVersion !== held.version) {
+        // CAS 对不上：**一个字节都不换**，让调用方重新读了再来。
+        throw createPrologueError(
+          "STORAGE_CONFLICT",
+          `That credential moved on: expected version ${input.expectedVersion}, found ${held.version}.`,
+        );
+      }
+      const bytes = takeSecretBytes(input.secret);
+      try {
+        const key = new TextDecoder().decode(bytes);
+        const version = held.version + 1;
+        if (key.length < 1) {
+          // 空字节就是清除这一把。**引用还在，状态变 missing。**
+          this.credentials.delete(id);
+          return { ref: input.ref, label: held.label, state: "missing" as const, version };
+        }
+        this.credentials.set(id, { secret: key, label: held.label, version });
+        return { ref: input.ref, label: held.label, state: "ready" as const, version };
+      } finally {
+        zeroize(bytes);
+      }
+    })();
+    return run;
+  }
+
+  async destroy(
+    input: Parameters<PrologueHost["deleteCredential"]>[0],
+  ): Promise<{ ref: typeof input.ref; destroyed: true }> {
+    // 删掉就是删掉。**已经签发的许可不受影响**——它们握着自己那一份。
+    this.credentials.delete(input.ref.id);
+    return { ref: input.ref, destroyed: true as const };
+  }
+
+  async inspect(
+    input: Parameters<PrologueHost["inspectCredential"]>[0],
+  ): Promise<CredentialSnapshot> {
+    return {
+      ref: input.ref,
+      label: input.label,
+      state: this.credentials.has(input.ref.id) ? "ready" : "missing",
+      version: this.credentials.get(input.ref.id)?.version ?? 0,
+    };
+  }
+
+  /** 出网准备时核「这把钥匙还在不在」。 */
+  has(id: string): boolean {
+    return this.credentials.has(id);
+  }
+
+  /** 出网签发一次性许可时取值。只给 Host 内部的出网用。 */
+  get(id: string): { readonly secret: string; readonly label: string; readonly version: number } | undefined {
+    return this.credentials.get(id);
+  }
+}

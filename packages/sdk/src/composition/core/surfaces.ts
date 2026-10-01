@@ -30,10 +30,9 @@ import {
 import type { CharacterRegistry } from "../../character/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
-import type { ResolvedConfig } from "../../runtime/core/index.js";
-import { judgeObjective } from "../../session/core/objective.js";
+import type { ResolvedConfig } from "./config.js";
+import { createSession, judgeObjective, openSession, type Session } from "../../session/core/index.js";
 import { subagentReportStateFromEvent } from "./subagent-recovery.js";
-import { createSession, openSession, type Session } from "../../session/core/session.js";
 import {
   assertIntentUnchanged,
   assertRecipeMayNotDispatch,
@@ -53,11 +52,8 @@ import {
   type FrozenSubagentWorkspaces,
   type SubagentStartedObserver,
 } from "./subagent-workspaces.js";
-import {
-  createSystemToolRunner,
-  type SessionControlSurface,
-  type TaskBoardSurface,
-} from "./system-tools.js";
+import { createSystemToolRunner } from "./system-tools.js";
+import type { SessionControlSurface, TaskBoardSurface } from "./system-tools-context.js";
 
 export function sessionControlSurface(deps: {
   readonly knownSessions: Set<string>;

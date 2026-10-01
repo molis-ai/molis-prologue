@@ -223,12 +223,12 @@ export interface HeldPending {
   readonly picked?: readonly QuestionnairePick[];
 }
 
-export interface OpenedPending {
+interface OpenedPending {
   readonly id: string;
   readonly held: HeldPending;
 }
 
-export interface AnsweredPending {
+interface AnsweredPending {
   readonly held: HeldPending;
   readonly outcome: Omit<PendingOutcome, "pending" | "reopened">;
   readonly reopened: OpenedPending | undefined;
@@ -280,7 +280,7 @@ export function freezeQuestions(
 }
 
 /** 一组题必须有界，而且题号和选项号都要自洽。 */
-export function assertQuestionsAreBounded(questions: readonly PendingQuestion[] | undefined): void {
+function assertQuestionsAreBounded(questions: readonly PendingQuestion[] | undefined): void {
   if (questions === undefined || questions.length < 1) {
     throw createPrologueError("PENDING_KIND_MISMATCH", "A questionnaire pending needs questions.");
   }
@@ -311,7 +311,7 @@ export function assertQuestionsAreBounded(questions: readonly PendingQuestion[] 
   }
 }
 
-export function assertOpenRequest(request: PendingRequest): void {
+function assertOpenRequest(request: PendingRequest): void {
   if (request.kind === "single-choice") {
     if (request.options === undefined || request.options.length < 1) {
       throw createPrologueError("PENDING_KIND_MISMATCH", "A single-choice pending needs options.");
@@ -608,7 +608,7 @@ export function answerHeldPending(
   }
 }
 
-export type RevivedPending =
+type RevivedPending =
   | { readonly status: "open" | "expired" | "ended"; readonly held: HeldPending }
   | { readonly status: "unrecoverable" };
 

@@ -1,7 +1,7 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
-import { readLedger, SESSION_KIND, type Persisted } from "./records.js";
+import { readLedger, readPersisted, SESSION_KIND, type Persisted } from "./records.js";
 
 /**
  * 对**本机已落盘的会话正文**做有界全文检索，**包括已经被压缩拿掉、
@@ -124,7 +124,7 @@ function excerptAround(text: string, at: number, length: number, max: number): s
   return `${from > 0 ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
 }
 
-export interface SessionSearchDeps {
+interface SessionSearchDeps {
   readonly store: ScopedStorage;
   /**
    * 人喊停了没有。
@@ -186,7 +186,17 @@ export async function searchSessions(
       if (named !== undefined && !named.has(record.id)) {
         continue;
       }
-      const held = record.metadata as unknown as Persisted | undefined;
+      let held: Persisted | undefined;
+      try {
+        held = readPersisted(record);
+      } catch (error) {
+        // 这条会话的记录坏了。**记一笔，不当成「这条没命中」**——和下面账读不出来同一个处理。
+        unreadable.push({
+          session: mintRef("session", record.id),
+          why: (error as { safeMessage?: string }).safeMessage ?? "that session record could not be read",
+        });
+        continue;
+      }
       rows.push({ id: record.id, runs: held?.runs ?? [] });
     }
     if (page.cursor === undefined) {

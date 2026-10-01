@@ -15,7 +15,7 @@ export interface MultipartFile {
   readonly mediaType: string | undefined;
 }
 
-export interface MultipartPart {
+interface MultipartPart {
   readonly name: string;
   readonly value: string | MultipartFile;
 }

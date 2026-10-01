@@ -1,5 +1,4 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import { DEFAULT_MODULE_CONFIG } from "../../runtime/core/index.js";
 import type { EffectKind } from "../../effect-policy/core/index.js";
 
 /** 幂等边界。**未声明就是非幂等**，非幂等的结果未知时不自动重做。 */
@@ -57,8 +56,12 @@ export interface ToolCatalogLimits {
   readonly maxParallel: number;
 }
 
+/**
+ * 超时上限只在这里落一份：装配根的配置树（`config.tool.maxTimeoutMs`）引用它，
+ * 不再反过来由这里去读 `runtime`。
+ */
 export const DEFAULT_TOOL_LIMITS: ToolCatalogLimits = {
-  maxTimeoutMs: DEFAULT_MODULE_CONFIG.tool.maxTimeoutMs,
+  maxTimeoutMs: 60_000,
   maxParallel: 4,
 };
 
@@ -71,10 +74,10 @@ export const DEFAULT_TOOL_LIMITS: ToolCatalogLimits = {
  * - `tombstoned`：永久退役。**墓碑撤不掉**：撤得掉的话，一个曾经被
  *   撤下的定义可以悄悄复活，而模型那边的历史里还留着它的调用。
  */
-export type ToolState = "active" | "disabled" | "tombstoned";
+type ToolState = "active" | "disabled" | "tombstoned";
 
 /** 一条登记加上它现在的状态。**停用的仍在清单里**，只是标着不可调。 */
-export interface ToolListing {
+interface ToolListing {
   readonly registration: ToolRegistration;
   readonly state: ToolState;
 }

@@ -1,4 +1,4 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, versionedKey, type ExactRef } from "../../kernel/core/index.js";
 
 /**
  * 一次校验的结果。
@@ -63,10 +63,6 @@ interface Entry {
 }
 
 /** `id@version` 就是约定的身份。同 id 不同版本是两份约定。 */
-function keyOf(id: string, version: number): string {
-  return `${id}@${version}`;
-}
-
 export function createFunctionRegistry(): FunctionRegistry {
   const entries = new Map<string, Entry>();
   const byRefId = new Map<string, Entry>();
@@ -98,7 +94,7 @@ export function createFunctionRegistry(): FunctionRegistry {
           "A function contract version must be a positive integer.",
         );
       }
-      const key = keyOf(input.id, input.version);
+      const key = versionedKey(input.id, input.version);
       if (entries.has(key)) {
         // 同一版本登记两次，取到哪一份要看顺序——那是不确定的。
         // 改形状请发新版本。

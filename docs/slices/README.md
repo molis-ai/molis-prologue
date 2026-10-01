@@ -42,6 +42,6 @@
 - [`research-scenario.md`](./research-scenario.md)：done（2026-09-30，队列第 16 段：研究场景验收；没有新功能项，只加真实 Host 上的验收）。
 - [`data-workbench-scenario.md`](./data-workbench-scenario.md)：done（2026-09-30，队列第 17 段最后一格：数据工作台场景验收；没有新功能项，不改 SDK 代码，附一条待用户决定的读路径边界）。
 - [`headless-scenario.md`](./headless-scenario.md)：done（2026-09-30，队列第 18 段最后一格：无界面 / 后台场景验收；没有新功能项，不改 SDK 代码，用真实无窗口进程）。
-- 当前无 active 切片。
+- [`architecture-hygiene.md`](./architecture-hygiene.md)：done（2026-10-01，架构防腐与存量逻辑审计：阶段 0 只读审计已完成；P1–P5 与 K1、K2 / K3、Q5–Q7、Q9、Q10 已按裁决执行，F10、F8、Q8 已按你的授权执行，守卫 G1–G4 已立，`createRuntime` 4642 → 18 行、`startAgentRun` 1800 → 370 行、`driveAgentLoop` 1393 → 125 行（拆成 `LoopState` / `TurnState` / `LoopScope` 加按阶段命名的并列文件）、`createWorkspaceMutator` 742 → 24 行、`createNodeHost` / `NodeMutation` 各拆成按职责命名的类，存储记录的 `metadata` 强转 26 处换成带形状守卫的 `decodeMetadata`（Q6），全部未提交；Q8 的阶段边界各多一个微任务回合，差分结果与退路见该文 §0.4 更正 9；执行记录见该文 §0.4）。
 
 **下一项做什么看 [`requirement-order.md`](./requirement-order.md)**：从上往下第一个不是 `[x]` 的项。产品最终结果和验证里程碑见根目录 [`GOAL.md`](../../GOAL.md)。

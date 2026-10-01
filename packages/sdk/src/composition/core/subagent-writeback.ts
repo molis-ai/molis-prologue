@@ -26,7 +26,7 @@ import type { SubagentWakeObserver } from "./subagent-workspaces.js";
  * 它只组合已有主人——投递箱、Session 写入口、`startAgentRun`——**不另开
  * 事件账，不另开第二条循环**。
  */
-export interface SubagentWritebackDeps {
+interface SubagentWritebackDeps {
   readonly registry: Pick<SubagentRegistry, "list" | "reportOf" | "noteWake">;
   readonly delivery: Pick<DeliveryBox, "send" | "markDelivered">;
   readonly parentSession: ExactRef<"session">;

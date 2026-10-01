@@ -163,7 +163,7 @@ export const DEFAULT_BOARD_LIMITS: BoardLimits = {
  * 这张表落盘要用到的那两件事。**只要这两样**——完整合同在 `runtime/`，
  * 从这里 import 回去会成环（§3.6）。装配根把真的那一份传进来。
  */
-export interface BoardRowStore {
+interface BoardRowStore {
   put(input: {
     readonly scope: { readonly kind: "global" };
     readonly id: string;

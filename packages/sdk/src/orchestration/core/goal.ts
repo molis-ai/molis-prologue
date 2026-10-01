@@ -1,4 +1,4 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, versionedKey, type ExactRef } from "../../kernel/core/index.js";
 
 /**
  * 长期 Goal 是**跨任务图、跨 Session、跨多次 Run 仍然稳定的结果承诺**。
@@ -129,10 +129,6 @@ export interface StoredGoal {
   readonly children: number;
 }
 
-function keyOf(id: string, version: number): string {
-  return `${id}@${version}`;
-}
-
 export function createGoalRegistry(
   /**
    * 落在哪。
@@ -192,7 +188,7 @@ export function createGoalRegistry(
        * 进程里发生过的——而「跨进程还在」正是这一册要的。
        */
       for (const row of await store.list(scope)) {
-        const key = keyOf(row.value.input.id, row.value.input.version);
+        const key = versionedKey(row.value.input.id, row.value.input.version);
         entries.set(key, {
           input: row.value.input,
           // 引用**重新铸**：存下去的那个是上一个进程铸的。
@@ -224,7 +220,7 @@ export function createGoalRegistry(
         // **非法预算不得落下。**
         throw createPrologueError("GOAL_INVALID", "A goal budget must allow at least one task.");
       }
-      const key = keyOf(input.id, input.version);
+      const key = versionedKey(input.id, input.version);
       if (entries.has(key)) {
         throw createPrologueError("GOAL_INVALID", `Goal "${key}" already exists; propose a new version.`);
       }

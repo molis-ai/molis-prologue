@@ -32,12 +32,14 @@ function methodsOf(name: string): readonly string[] {
  */
 describe("域模块只拿得到自己那一段窄口", () => {
   const cases = [
-    { file: "agent/core/loop.ts", port: "ModelNetworkPort" },
+    // Agent 循环：合同里声明 `host: ModelNetworkPort`，退避判断那一步也只收这一段。
+    { file: "agent/core/loop-contract.ts", port: "ModelNetworkPort" },
+    { file: "agent/core/loop-model-call.ts", port: "ModelNetworkPort" },
     { file: "session/core/run.ts", port: "ModelNetworkPort" },
     { file: "workspace/core/root.ts", port: "WorkspaceReadPort" },
   ] as const;
 
-  it("这三处不许再出现整个 `PrologueHost`", () => {
+  it("这几处不许再出现整个 `PrologueHost`", () => {
     for (const { file } of cases) {
       const text = readFileSync(fileURLToPath(new URL(file, SRC)), "utf8");
       // 注释里提它可以（解释为什么不用），类型位置上不行。

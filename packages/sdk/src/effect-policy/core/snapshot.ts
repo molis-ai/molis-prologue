@@ -1,4 +1,5 @@
-import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintJson, type ExactRef } from "../../kernel/core/index.js";
+import { isPlainRecord } from "../../host/core/index.js";
 import type { Posture } from "./posture.js";
 import type { PolicyRule } from "./rules.js";
 
@@ -26,15 +27,26 @@ export interface PolicySnapshot {
   readonly takenAtMs: number;
 }
 
+/** 读回来的快照是不是这个形状：带精确引用，规则是一串对象，档位是个对象，指纹和时间各是字符串和数。 */
+export function isPolicySnapshot(value: unknown): value is PolicySnapshot {
+  return (
+    isPlainRecord(value) &&
+    isPlainRecord(value.ref) &&
+    value.ref.kind === "policy-snapshot" &&
+    typeof value.ref.id === "string" &&
+    typeof value.ref.revision === "number" &&
+    Array.isArray(value.rules) &&
+    value.rules.every(isPlainRecord) &&
+    isPlainRecord(value.posture) &&
+    typeof value.fingerprint === "string" &&
+    typeof value.takenAtMs === "number"
+  );
+}
+
 /** 快照落在哪。**不落盘就跨不了重启**，而审计正是事后的事。 */
 export interface PolicySnapshotStore {
   save(snapshot: PolicySnapshot): Promise<void>;
   load(id: string): Promise<PolicySnapshot | undefined>;
-}
-
-/** 便宜且确定的指纹。这里要的是「是不是同一份」，不是密码学强度。 */
-function fingerprintOf(value: unknown): string {
-  return fingerprintText(JSON.stringify(value));
 }
 
 /**
@@ -52,7 +64,7 @@ export function freezePolicy(input: {
 }): PolicySnapshot {
   const rules = Object.freeze(input.rules.map((one) => Object.freeze({ ...one })));
   const posture = Object.freeze({ ...input.posture });
-  const fingerprint = fingerprintOf({ rules, posture });
+  const fingerprint = fingerprintJson({ rules, posture });
   return Object.freeze({
     // 引用**就是指纹**：同一份内容在哪儿冻都是同一个引用，
     // 而两次 Run 批的是不是同一份，看一眼引用就知道。

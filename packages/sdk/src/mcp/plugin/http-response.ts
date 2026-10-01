@@ -6,7 +6,7 @@ import { MAX_MCP_FRAME_CHARS } from "../core/index.js";
  * 不识别 JSON-RPC 答复——那一份规则在 protocol 里。
  */
 
-export function httpMediaType(contentType: string | undefined): string {
+function httpMediaType(contentType: string | undefined): string {
   if (contentType === undefined) {
     return "";
   }

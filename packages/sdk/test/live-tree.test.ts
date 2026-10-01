@@ -1,10 +1,12 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const SRC = join(ROOT, "packages/sdk/src");
+const ts = createRequire(import.meta.url)("typescript") as typeof import("typescript");
 
 // 终态分包：封闭集合，不可增删改名。按需求父分册 1:1 推出来。
 // 要改这份清单，先改 docs/product/architecture.md 和需求分册，
@@ -61,6 +63,49 @@ function walk(at: string, acc: string[] = []): string[] {
 function sources(at: string): string[] {
   return walk(at).filter((abs) => /\.ts$/.test(abs));
 }
+
+/*
+ * src 内部的 import 图。
+ *
+ * 用 TypeScript 自己的 `preProcessFile` 取：它认静态 `import`、`export … from`、
+ * 动态 `import()`，也认 `import type`，并且不会被注释和字符串里长得像 import 的
+ * 文字骗到。以前这里是一条匹配 `from "../../x/(core|plugin)/y.js"` 的正则——只认
+ * 两层相对路径，更深的、动态的、`api/` 的写法一概看不见。
+ */
+interface ImportEdge {
+  /** 相对 src 的发起文件。 */
+  readonly from: string;
+  /** 相对 src 的目标文件。 */
+  readonly to: string;
+}
+
+function resolveTarget(fromAbs: string, specifier: string): string | undefined {
+  const base = resolve(dirname(fromAbs), specifier);
+  for (const candidate of [base.replace(/\.js$/, ".ts"), `${base}.ts`, join(base, "index.ts")]) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+function importEdges(): ImportEdge[] {
+  const edges: ImportEdge[] = [];
+  for (const abs of sources(SRC)) {
+    for (const imported of ts.preProcessFile(readFileSync(abs, "utf8"), true, true).importedFiles) {
+      if (!imported.fileName.startsWith(".")) continue;
+      const target = resolveTarget(abs, imported.fileName);
+      if (target === undefined) continue; // 指不到文件的 import 由 tsc 报，不是这里的事
+      edges.push({
+        from: relative(SRC, abs).replaceAll("\\", "/"),
+        to: relative(SRC, target).replaceAll("\\", "/"),
+      });
+    }
+  }
+  return edges;
+}
+
+/** 模块 = src 下第一级目录；src 根上的文件（index / node / tauri）是公开入口。 */
+const ENTRY = "(入口)";
+const moduleOf = (rel: string): string => (rel.includes("/") ? (rel.split("/")[0] as string) : ENTRY);
 
 describe("终态分包", () => {
   const present = dirs(SRC);
@@ -141,42 +186,36 @@ describe("终态分包", () => {
   });
 
   /*
-   * 跨模块只走对方的 barrel。
+   * 跨模块只走对方的 barrel（`core/index.ts`）。
    *
    * AGENTS.md §3.6：「跨模块只走 Port ... 禁止 deep import 另一个模块的
-   * 内部类、状态机或存储。」这条纪律**本来一直是人记着的**，没有任何东西
-   * 在守。而这一轮已经被「两边分开编译、谁也看不见谁」咬了三次
-   * （命令没登记、回应字段、寻址片段字符集），所以这类纪律一律做成机械
-   * 检查，不靠人记得。
+   * 内部类、状态机或存储。」这条纪律本来一直是人记着的，所以做成机械
+   * 检查，不靠人记得。（TS 与 Rust 两侧的命令契约另有 `tauri-contract.test.ts`
+   * 做机械对照，不在这里。）
+   *
+   * 检查的是**任意相对深度、任意写法**的 import（静态、`export … from`、
+   * 动态 `import()`、`import type`），不是某一种路径形状。
    *
    * 两处**点名的例外**，不是一刀豁免：
-   *   · `composition/` 是装配根，§3.6 明说「装配根负责接线」；
+   *   · `composition/` 是装配根，§3.6 明说「装配根负责接线」——但接的是别的
+   *     模块的 `plugin/`（适配器），不是它们的 `core/` 内部文件；
    *   · `testing/` 复用 host 的真实路径规则——测试笼子和生产笼子必须是
    *     **同一份规则**（§3.5.3），抄一份才是错的。
    */
   it("跨模块只从对方的 barrel 进，不绕过去直取内部文件", () => {
-    /** 装配根接线，和测试笼子复用生产规则。 */
-    const ALLOWED = ["composition", "testing"];
     const offenders: string[] = [];
-
-    for (const abs of walk(SRC)) {
-      if (!abs.endsWith(".ts")) {
-        continue;
-      }
-      const rel = relative(SRC, abs);
-      const owner = rel.split("/")[0] ?? "";
-      const source = readFileSync(abs, "utf8");
-      for (const hit of source.matchAll(/from "\.\.\/\.\.\/([a-z-]+)\/(core|plugin)\/([a-z-]+)\.js"/g)) {
-        const target = hit[1] ?? "";
-        const file = hit[3] ?? "";
-        if (target === owner || file === "index" || ALLOWED.includes(owner)) {
-          continue;
-        }
-        offenders.push(`${rel} 直取了 ${target}/${hit[2]}/${file}.js`);
-      }
+    for (const edge of importEdges()) {
+      const importer = moduleOf(edge.from);
+      const target = moduleOf(edge.to);
+      // 公开入口另有一条检查；同一模块内部的 import 随便。
+      if (importer === ENTRY || importer === target) continue;
+      const inside = edge.to.slice(target.length + 1); // 相对目标模块根，如 core/index.ts
+      if (inside === "core/index.ts") continue;
+      if (importer === "composition" && inside.startsWith("plugin/")) continue;
+      if (importer === "testing" && edge.to === "host/core/workspace-path.ts") continue;
+      offenders.push(`${edge.from} → ${edge.to}`);
     }
-
-    expect(offenders, "跨模块要走对方的 core/index.js，不绕过 barrel").toEqual([]);
+    expect(offenders, "跨模块要走对方的 core/index.ts，不绕过 barrel").toEqual([]);
   });
 
   it("有代码的模块，README 不能还写着未开工", () => {
@@ -205,35 +244,105 @@ describe("终态分包", () => {
     }
   });
 
-  it("模块之间不成环", () => {
+  /*
+   * 层方向。
+   *
+   * 每个模块的 README 声明了自己属于哪一层（内核层 / 引擎层 / 模块层 / 测试替身）。
+   * 声明了却没人查方向，等于没有声明——原先内核层的 `runtime` 为了凑配置树去
+   * 反向 import 引擎层，就是这么长出来的。规则：
+   *   · 内核层只可依赖内核层，以及 `host/core`——Host 的合同 / Port 正是
+   *     「跨模块只走 Port」要依赖的那一份；
+   *   · 模块层不得依赖引擎层；
+   *   · 谁都不得依赖装配根和测试替身；装配根与测试替身可以依赖所有模块。
+   * 现在没有存量例外。要加一条，先在 architecture.md §13 写明理由。
+   */
+  it("层方向：内核层不依赖上层，模块层不依赖引擎层", () => {
+    const layerOf = new Map<string, string>();
+    for (const name of TERMINAL) {
+      const layer = readFileSync(join(SRC, name, "README.md"), "utf8").match(/^> 层：([^\s·]+)/m)?.[1];
+      expect(layer, `${name}/README.md 的层声明读不出来`).toBeDefined();
+      layerOf.set(name, layer as string);
+    }
+    const offenders: string[] = [];
+    for (const edge of importEdges()) {
+      const importer = moduleOf(edge.from);
+      const target = moduleOf(edge.to);
+      if (importer === ENTRY || importer === target) continue;
+      if (importer === "composition" || importer === "testing") continue;
+      if (target === "composition" || target === "testing") {
+        offenders.push(`${edge.from} → ${edge.to}（谁都不得依赖装配根和测试替身）`);
+        continue;
+      }
+      const from = layerOf.get(importer);
+      const to = layerOf.get(target);
+      if (from === "内核层" && to !== "内核层" && !edge.to.startsWith("host/core/")) {
+        offenders.push(`${edge.from} → ${edge.to}（内核层 → ${to ?? "?"}）`);
+      }
+      if (from === "模块层" && to === "引擎层") {
+        offenders.push(`${edge.from} → ${edge.to}（模块层 → 引擎层）`);
+      }
+    }
+    expect(offenders, "层方向反了：把共用的东西沉到下层，或让装配根接线").toEqual([]);
+  });
+
+  it("模块之间不成环（含类型 import，任意长度）", () => {
     /*
-     * **双向依赖就是分包没分清。**
+     * **环就是分包没分清。**
      *
-     * 两个模块互相 import，就说不清谁是谁的下层：改一边要同时读两边，
-     * 而共用的那点东西本该往 `kernel` 沉。type-only 的环运行时不炸，
-     * 但结构上一样是环——而且它会静默长出来，所以这条断言必须在。
+     * 模块之间互相 import，就说不清谁是谁的下层：改一边要同时读几边，而共用的
+     * 那点东西本该往 `kernel` 沉。type-only 的环运行时不炸，但结构上一样是环——
+     * 而且它会静默长出来。以前这里只比较 A↔B 两两互指，查不出 A→B→C→A 这样的
+     * 长环（现存过一个横跨 agent / orchestration / runtime / session / tool 的
+     * 五模块环，它就是这样漏过去的）；这一条用强连通分量，任意长度都查。
+     * 装配根和测试替身不算：它们本来就依赖所有模块，没人依赖它们（上一条在守）。
      */
     const edges = new Map<string, Set<string>>();
-    for (const abs of sources(SRC)) {
-      const rel = relative(SRC, abs).replaceAll("\\", "/");
-      const owner = rel.split("/")[0] as string;
-      const text = readFileSync(abs, "utf8");
-      for (const [, other] of text.matchAll(/from "\.\.\/\.\.\/([a-z-]+)\//g)) {
-        if (other === owner) continue;
-        const set = edges.get(owner) ?? new Set<string>();
-        set.add(other as string);
-        edges.set(owner, set);
-      }
+    for (const edge of importEdges()) {
+      const a = moduleOf(edge.from);
+      const b = moduleOf(edge.to);
+      if (a === b) continue;
+      if ([a, b].some((one) => one === ENTRY || one === "composition" || one === "testing")) continue;
+      const set = edges.get(a) ?? new Set<string>();
+      set.add(b);
+      edges.set(a, set);
     }
+    let counter = 0;
+    const index = new Map<string, number>();
+    const low = new Map<string, number>();
+    const stack: string[] = [];
+    const onStack = new Set<string>();
     const cycles: string[] = [];
-    for (const [a, deps] of edges) {
-      for (const b of deps) {
-        if (edges.get(b)?.has(a) === true && a < b) {
-          cycles.push(`${a} ↔ ${b}`);
+    const visit = (node: string): void => {
+      index.set(node, counter);
+      low.set(node, counter);
+      counter += 1;
+      stack.push(node);
+      onStack.add(node);
+      for (const next of edges.get(node) ?? []) {
+        if (!index.has(next)) {
+          visit(next);
+          low.set(node, Math.min(low.get(node) ?? 0, low.get(next) ?? 0));
+        } else if (onStack.has(next)) {
+          low.set(node, Math.min(low.get(node) ?? 0, index.get(next) ?? 0));
         }
       }
+      if (low.get(node) === index.get(node)) {
+        const group: string[] = [];
+        let member: string | undefined;
+        do {
+          member = stack.pop();
+          if (member !== undefined) {
+            onStack.delete(member);
+            group.push(member);
+          }
+        } while (member !== undefined && member !== node);
+        if (group.length > 1) cycles.push(group.sort().join(" ↔ "));
+      }
+    };
+    for (const node of [...edges.keys()].sort()) {
+      if (!index.has(node)) visit(node);
     }
-    expect(cycles, "这几对模块互相依赖；把共用的那点东西沉到 kernel").toEqual([]);
+    expect(cycles, "这几个模块绕成了环；把共用的那点东西沉到 kernel，或让装配根接线").toEqual([]);
   });
 
   it("现役源码不引用 Archive", () => {

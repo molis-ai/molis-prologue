@@ -1,4 +1,4 @@
-import type { ResolvedConfig } from "../../runtime/core/index.js";
+import type { ResolvedConfig } from "./config.js";
 import type { ClockReading } from "../../kernel/core/index.js";
 import {
   contextItem,

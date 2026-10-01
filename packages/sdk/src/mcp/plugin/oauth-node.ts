@@ -15,7 +15,7 @@ import type { McpAuthPort } from "../core/index.js";
  */
 
 /** 这一层要 Host 的哪两件事。**只要凭证那两个方法。** */
-export interface OAuthCredentialPort {
+interface OAuthCredentialPort {
   writeCredential(input: {
     readonly label: string;
     readonly secret: { plaintext: Uint8Array };

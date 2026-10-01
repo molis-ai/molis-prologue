@@ -103,7 +103,7 @@ export {
   resolveModuleConfig,
   type ModuleConfig,
   type ResolvedConfig,
-} from "./runtime/api/index.js";
+} from "./composition/api/index.js";
 export {
   createRuntime,
   APP_MODE_SYSTEM_TOOLS,

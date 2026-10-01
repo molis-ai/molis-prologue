@@ -1,8 +1,9 @@
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
-import type {
-  HostStorage,
-  StorageCommitInput,
-  StorageRecord,
+import {
+  listAllOfKind,
+  type HostStorage,
+  type StorageCommitInput,
+  type StorageRecord,
 } from "../../host/core/index.js";
 import type { ResourceChunk, ResourceHandle, ResourceMediaKind } from "./publish.js";
 
@@ -117,24 +118,6 @@ async function destroyRecord(
   await storage.purge({ kind, id });
 }
 
-async function listKind(
-  storage: Pick<HostStorage, "list">,
-  kind: string,
-): Promise<readonly StorageRecord[]> {
-  const records: StorageRecord[] = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await storage.list(
-      cursor === undefined ? { kind, limit: 100 } : { kind, limit: 100, cursor },
-    );
-    records.push(...page.records);
-    if (page.cursor === undefined || page.records.length === 0) {
-      return records;
-    }
-    cursor = page.cursor;
-  }
-}
-
 /**
  * 用现役 ScopedStorage / Host 存已发布正文。
  *
@@ -242,7 +225,7 @@ export function createStoredPublishedResources(
 
     async listHandles(): Promise<readonly ResourceHandle[]> {
       const handles: ResourceHandle[] = [];
-      for (const record of await listKind(storage, INDEX_KIND)) {
+      for (const record of await listAllOfKind(storage, INDEX_KIND)) {
         if (record.tombstoned) {
           continue;
         }
@@ -263,7 +246,7 @@ export function createStoredPublishedResources(
           await destroyRecord(storage, CHUNK_KIND, chunkId(id, index));
         }
       } else {
-        for (const record of await listKind(storage, CHUNK_KIND)) {
+        for (const record of await listAllOfKind(storage, CHUNK_KIND)) {
           if (isChunkOf(id, record.id)) {
             await destroyRecord(storage, CHUNK_KIND, record.id);
           }

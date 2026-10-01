@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { decodeMetadata, isPlainRecord, isStringArray, type StorageRecord } from "../../host/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { SessionEntry } from "./entries.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
@@ -86,6 +87,60 @@ export interface Persisted {
     readonly title?: string;
     readonly privacy?: boolean;
   };
+}
+
+const isInjection = (value: unknown): boolean =>
+  isPlainRecord(value) &&
+  typeof value.envelope === "string" &&
+  typeof value.from === "string" &&
+  typeof value.text === "string";
+
+const isRewind = (value: unknown): boolean =>
+  isPlainRecord(value) &&
+  typeof value.runId === "string" &&
+  typeof value.seq === "number" &&
+  typeof value.atMs === "number" &&
+  isStringArray(value.restored);
+
+const isObjective = (value: unknown): boolean =>
+  isPlainRecord(value) &&
+  typeof value.description === "string" &&
+  Array.isArray(value.conditions) &&
+  typeof value.state === "string" &&
+  typeof value.stalledTurns === "number" &&
+  typeof value.maxStalledTurns === "number";
+
+const isMeta = (value: unknown): boolean =>
+  isPlainRecord(value) &&
+  (value.tags === undefined || isStringArray(value.tags)) &&
+  (value.favorite === undefined || typeof value.favorite === "boolean") &&
+  (value.title === undefined || typeof value.title === "string") &&
+  (value.privacy === undefined || typeof value.privacy === "boolean");
+
+/**
+ * 一条 Session 落盘记录的形状守卫。
+ *
+ * 只核读者要解引用的字段：`state` 必须是三种之一，其余都是可选的——旧记录没有后来才加的
+ * 字段，那不是损坏；有但类型不对才是。多出来的字段放行（整份带走再提交靠的就是这一点）。
+ */
+export function isPersisted(value: unknown): value is Persisted {
+  return (
+    isPlainRecord(value) &&
+    (value.state === "active" || value.state === "archived" || value.state === "purged") &&
+    (value.runs === undefined || isStringArray(value.runs)) &&
+    (value.injected === undefined || (Array.isArray(value.injected) && value.injected.every(isInjection))) &&
+    (value.rewinds === undefined || (Array.isArray(value.rewinds) && value.rewinds.every(isRewind))) &&
+    (value.objective === undefined || isObjective(value.objective)) &&
+    (value.meta === undefined || isMeta(value.meta))
+  );
+}
+
+/**
+ * 这条 Session 在盘上的那份。没有这条记录就是 `undefined`；有记录而形状不对是**损坏**，
+ * 明确失败（`STORAGE_RECONCILE_REQUIRED`），不是「读出一份缺字段的东西接着用」。
+ */
+export function readPersisted(record: StorageRecord | undefined): Persisted | undefined {
+  return record === undefined ? undefined : decodeMetadata(record, isPersisted, "session");
 }
 
 export function secureBodyFor(id: string): Uint8Array {

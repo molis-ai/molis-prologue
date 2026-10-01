@@ -17,7 +17,7 @@
 ## 逻辑说明
 
 - [钩子总线](./hooks/bus.md)
-- [钩子执行器](./hooks/transport.md)：命令 / HTTP / Prompt 三种，同样过门
+- [钩子执行器](./hooks/transport.md)：命令 / HTTP / Prompt 三种，都过 Host 这一道（沙箱档位、硬拒绝、网络闸），不经 effect 链的审批与回执
 
 ## 不拥有
 

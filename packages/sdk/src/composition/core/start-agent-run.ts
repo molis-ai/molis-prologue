@@ -1,0 +1,636 @@
+/**
+ * **开始一次 Agent 运行。**
+ *
+ * 原来是 `createRuntime` 里那个对象字面量的一个成员，一个成员 1800 行、捕获 61 个外层局部变量——它不是「装配」，是一个完整的用例：
+ * 冻这一轮的配方 → 装上下文 → 接工具 → 开跑 → 收尾。现在它是一条**编排**：
+ *
+ *  · 同步的几段各是一个具名函数（`agent-run-admission.ts` / `agent-run-recipe.ts` / `agent-run-collaborators.ts` / `agent-run-tool-runner.ts` / `agent-run-drive.ts`），
+ *    读 `scope`（Runtime 的）和 `launch`（这一次的，见 `agent-run-launch.ts`），把自己算出来的放回 `launch`；
+ *  · **所有 `await` 都留在这里**——历史、固定文本资料、幂等提交、召回的材料、钩子、打包、策略快照落盘、`startRun`。
+ *    拆开之后每一步的先后和微任务次数都和原来一样；要是把带 `await` 的段也搬出去，每个函数边界都会多出一拍；
+ *  · 会变的七样（当前 Run 的 id、角色、提示、取消 / 进度 / 事件出口、已提醒的检查数）收在 `runCells` 里，
+ *    不再是被闭包共享的局部变量。
+ */
+
+import type { Runtime } from "./runtime.js";
+import type { RuntimeScope } from "./runtime-scope.js";
+import type { ArtifactRegistry } from "../../artifact/core/index.js";
+import type { FrozenCharacter } from "../../character/core/index.js";
+import type { MemoryEntry, MemoryStore } from "../../memory/core/index.js";
+import type { SourceRegistry } from "../../source/core/index.js";
+import { boundedCompactionOrigin, historyFromTurns, historyToOpening } from "../../context/core/index.js";
+import type { ModelMessage } from "../../model/core/index.js";
+import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
+import { freezeStart } from "../../agent/core/index.js";
+import { assembleAgentContext, packToRecipeAndOpening } from "./agent-context.js";
+import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "./agent-materials.js";
+import { freezePolicy } from "../../effect-policy/core/index.js";
+import type { AgentLaunch, MemoryChoice, RunCells } from "./agent-run-launch.js";
+import { admitAgentStart } from "./agent-run-admission.js";
+import { bindAgentTools, freezeAgentRecipe } from "./agent-run-recipe.js";
+import { wireRunCollaborators } from "./agent-run-collaborators.js";
+import { wireToolRunner } from "./agent-run-tool-runner.js";
+import { driveAgentRun, watchAgentRun } from "./agent-run-drive.js";
+
+/** 把根上的工作目录和这一次运行给的那一段接起来。两段都在根内。 */
+function joinInsideRoot(base: string, rest: string): string {
+  if (base === "." || base === "") {
+    return rest;
+  }
+  if (rest === "." || rest === "") {
+    return base;
+  }
+  return `${base}/${rest}`;
+}
+
+/**
+ * 这一轮额外带进来的材料：召回的记忆、挂上的资料命中和资产。
+ *
+ * 抽出来是因为这两段说的是同一件事——**「这一轮桌上还摆着什么」**，
+ * 而它们和「怎么打包」「怎么开跑」没有关系。
+ *
+ * 两样都**按数据进包**：一段召回的记忆和一段检索出来的文档都改不了
+ * 指令，也改不了权限。**都不标必需**——放不下就丢掉，少一段材料是
+ * 少一点帮助，让整包失败是这一轮干不成活。
+ */
+/**
+ * 这一次由谁干活，摊成进包的那一两段。
+ *
+ * **不绑档案就是空的。** 默认执行者没有 `role`——它不是一份隐形档案，
+ * 凭空多一句自我介绍等于替 App 定了人格。
+ *
+ * 绑了长指令就把正文读出来，**按项目指令同一个字数上限截断并留痕**：
+ * 两者都是「该怎么干活」的说明，一份能塞满窗口另一份不能，是两套判据。
+ */
+async function gatherPersona(input: {
+  readonly character: FrozenCharacter;
+  readonly readChunk: (
+    ref: ExactRef<"resource">,
+    offset: number,
+  ) => Promise<{ readonly bytes: Uint8Array; readonly done: boolean }>;
+  readonly maxChars: number;
+}): Promise<readonly { readonly text: string; readonly origin: string }[]> {
+  const character = input.character;
+  const out: { readonly text: string; readonly origin: string }[] = [];
+  if (character.role !== undefined) {
+    /*
+     * 名字和职责一起给。
+     *
+     * 只给职责的话，一次接管之后模型说不出自己现在是谁——而事件账上
+     * 那条 `handed-off` 记的是名字。
+     */
+    out.push({
+      text: `You are ${character.name}. ${character.role}`,
+      origin: `character:${character.ref.id}`,
+    });
+  }
+  if (character.instructionsRef !== undefined) {
+    const ref = character.instructionsRef;
+    /*
+     * **跨块解码。** 一个多字节字符会被切在两块之间，逐块 `decode`
+     * 会在接缝处留下替换字符——而这是模型要照着干活的那份说明。
+     */
+    const decoder = new TextDecoder();
+    let text = "";
+    let offset = 0;
+    for (;;) {
+      /*
+       * **读不动就让它抛。**
+       *
+       * 「这一份还在不在」预检已经核过（`checks.instructions`），所以到
+       * 这里还失败的是 Host 那侧的真实 I/O——原始错误说得比包一层
+       * 「绑定不可用」清楚，而对调用方结果一样：这一次起不来、出网为零。
+       * 包过一层，变异测试证明没有任何判据覆盖得到它。
+       */
+      const chunk = await input.readChunk(ref, offset);
+      text += decoder.decode(chunk.bytes, { stream: true });
+      offset += chunk.bytes.length;
+      // 够了就停：再读也要被截掉，而每一块都是一次真实读取。
+      if (chunk.done || text.length >= input.maxChars) {
+        break;
+      }
+    }
+    text += decoder.decode();
+    out.push({
+      text:
+        text.length <= input.maxChars
+          ? text
+          : `${text.slice(0, input.maxChars)}\n…[truncated: these character instructions were cut at ${String(
+              input.maxChars,
+            )} characters]`,
+      origin: `character:${character.ref.id}/instructions`,
+    });
+  }
+  return out;
+}
+
+function gatherMaterial(input: {
+  readonly frozen: ReturnType<typeof freezeStart>;
+  readonly nowMs: number;
+  readonly memory: MemoryStore;
+  readonly sources: SourceRegistry;
+  readonly artifacts: ArtifactRegistry;
+  readonly appId: string;
+  readonly messages: readonly ModelMessage[];
+}): {
+  readonly recalled: readonly { readonly text: string; readonly origin: string }[];
+  readonly mounted: readonly { readonly text: string; readonly origin: string }[];
+  /** App 点名或按格子召回时：注入了哪几条、哪几条没放下、哪几条不可用。旧的 `app` 默认召回没有这一项。 */
+  readonly memoryChoice?: MemoryChoice;
+} {
+  /*
+   * **只有档案说要读才读。** 默认不读——一个默认就把过去的东西塞进
+   * 每次对话的 SDK，等于替 App 决定了「记得住」这件事。
+   *
+   * **冻住的那个说了算**：档案说读、这一次说不读，就不读；反过来
+   * （档案不读、这一次要读）在冻的时候就已经失败了。
+   */
+  const chosen = input.frozen.memory.recall && (input.frozen.memory.pinned !== undefined || input.frozen.memory.scopes !== undefined)
+    ? chooseMemory(input)
+    : undefined;
+  const recalled = chosen !== undefined
+    ? chosen.items
+    : input.frozen.memory.recall
+    ? input.memory.toContextItems(
+        input.memory.recall({
+          scope: "app",
+          owner: input.appId,
+          keywords: input.messages.flatMap((message) => message.text.split(/\s+/).slice(0, 12)),
+        }),
+        2000,
+      )
+    : [];
+
+  /*
+   * **挂了才看得见**：没挂的资料源这一轮搜不到，也不会有命中进包。
+   *
+   * 资产只带**标题和类型**：正文是资源，该走引用不该整份灌进上下文。
+   * 「桌上有哪几样东西」是有用的，「每一样有多长」不是。
+   */
+  // 拿这一轮的问题去搜挂上的资料源。
+  const question = input.messages.map((message) => message.text).join(" ");
+  const mounted = [
+    ...input.frozen.mount.sources.flatMap((id) => {
+      const found = input.sources.search({
+        ref: mintRef("source", id),
+        query: question,
+        limit: 3,
+      });
+      return found.hits.map((hit) => ({
+        text: hit.chunk.text,
+        origin: `${id}#${hit.chunk.origin}`,
+      }));
+    }),
+    ...input.frozen.mount.artifacts.flatMap((id) => {
+      const found = input.artifacts.list().find((one) => one.ref.id === id);
+      return found === undefined ? [] : [{ text: `${found.type}: ${found.title}`, origin: id }];
+    }),
+  ];
+
+  return { recalled, mounted, ...(chosen === undefined ? {} : { memoryChoice: chosen.choice }) };
+}
+
+/** 召回条目在包里的出处尾巴：从包里认回是哪一条、哪一版，不靠比正文。 */
+const MEMORY_ORIGIN_TAG = /\s\[memory:([^@\]\s]+)@v(\d+)\]$/;
+
+/**
+ * App 点名的几条（`pinned`），或按几个格子自己召回（`scopes`，中文按两字切）。
+ *
+ * **点名的也要重读**：App 挑的那一刻和开跑这一刻之间，那条可能刚被删、被暂停或到期了——
+ * 这时它不进包，记在 `unavailable` 里，而不是照着 App 手里的旧副本注入。
+ */
+function chooseMemory(input: {
+  readonly frozen: ReturnType<typeof freezeStart>;
+  readonly memory: MemoryStore;
+  readonly appId: string;
+  readonly messages: readonly ModelMessage[];
+  /** 开跑这一刻（走时钟 Port 读的）：到期的不注入。 */
+  readonly nowMs: number;
+}): { readonly items: readonly { readonly text: string; readonly origin: string }[]; readonly choice: MemoryChoice } {
+  const budget = input.frozen.memory.budgetChars ?? 2000;
+  const now = input.nowMs;
+  const unavailable: string[] = [];
+  let entries: MemoryEntry[] = [];
+  let segmentation: MemoryChoice["segmentation"] = "given";
+  if (input.frozen.memory.pinned !== undefined) {
+    for (const ref of input.frozen.memory.pinned) {
+      const entry = input.memory.get(ref);
+      if (entry === undefined || entry.paused !== undefined || (entry.meta.expiresAtMs !== undefined && entry.meta.expiresAtMs <= now)) unavailable.push(ref.id);
+      else entries.push(entry);
+    }
+  } else {
+    const text = input.messages.map((message) => message.text).join(" ");
+    const hits = (input.frozen.memory.scopes ?? []).flatMap((one) => input.memory.recall({ scope: one.scope, owner: one.owner, text, limit: 12, atMs: input.nowMs }).hits);
+    entries = [...hits].sort((a, b) => b.score - a.score).map((hit) => hit.entry);
+    segmentation = "cjk-bigram";
+  }
+  const items: { text: string; origin: string }[] = [];
+  const injected: { id: string; version: number }[] = [];
+  const omitted: { id: string; version: number }[] = [];
+  let used = 0;
+  for (const entry of entries) {
+    // 预算不够就裁。**裁掉 ≠ 删持久**，而且如实记下裁了哪几条。
+    if (used + entry.text.length > budget) {
+      omitted.push({ id: entry.ref.id, version: entry.version });
+      continue;
+    }
+    used += entry.text.length;
+    injected.push({ id: entry.ref.id, version: entry.version });
+    items.push({ text: entry.text, origin: `${entry.origin} [memory:${entry.ref.id}@v${entry.version}]` });
+  }
+  return {
+    items,
+    choice: {
+      method: input.frozen.memory.pinned !== undefined ? "pinned" : "recall",
+      segmentation,
+      injected: Object.freeze(injected),
+      omitted: Object.freeze(omitted),
+      unavailable: Object.freeze(unavailable),
+    },
+  };
+}
+
+/** 包打好之后：因窗口放不下被丢掉的召回条目，从“注入”挪到“没放下”。 */
+function settleMemoryChoice(choice: MemoryChoice, packOmitted: readonly { readonly source: string; readonly origin: string }[]): MemoryChoice {
+  const dropped = new Set(packOmitted.filter((item) => item.source === "memory-recall")
+    .map((item) => MEMORY_ORIGIN_TAG.exec(item.origin)?.[1]).filter((id): id is string => id !== undefined));
+  if (dropped.size === 0) return choice;
+  return {
+    ...choice,
+    injected: Object.freeze(choice.injected.filter((one) => !dropped.has(one.id))),
+    omitted: Object.freeze([...choice.omitted, ...choice.injected.filter((one) => dropped.has(one.id))]),
+  };
+}
+
+export async function runtimeStartAgentRun(
+  scope: Pick<
+    RuntimeScope,
+    | "runtime"
+    | "input"
+    | "assembled"
+    | "posture"
+    | "runtimeConfig"
+    | "guardrails"
+    | "assembly"
+    | "defaults"
+    | "identity"
+    | "cells"
+    | "ledgerFailures"
+    | "store"
+    | "random"
+    | "live"
+    | "resources"
+    | "compactorImpl"
+    | "policySnapshots"
+    | "effectScopes"
+    | "effects"
+    | "workspace"
+    | "tools"
+    | "systemTools"
+    | "selectAdapter"
+    | "speaks"
+    | "runtimeToolRunner"
+    | "sessionPacks"
+    | "packs"
+    | "bindAttachmentsHere"
+    | "exporter"
+    | "exportAudit"
+    | "usage"
+    | "skills"
+    | "mcp"
+    | "fireObserved"
+    | "callMcpTool"
+    | "subagentConcurrent"
+    | "subagentLineage"
+    | "childStartBarrier"
+    | "subagentRegistry"
+    | "knownSessions"
+    | "liveRuns"
+    | "recoveringSessions"
+    | "boards"
+    | "harnesses"
+    | "surfaces"
+    | "delivery"
+    | "clockMs"
+    | "background"
+    | "waits"
+    | "lineageOf"
+    | "toldTasks"
+    | "characters"
+    | "memory"
+    | "memoryInbox"
+    | "artifacts"
+    | "sources"
+    | "configWith"
+    | "sessionDeps"
+    | "sharedSystemToolDeps"
+    | "buildInvoker"
+    | "makeMutator"
+  >,
+  startInput: Parameters<Runtime["startAgentRun"]>[0],
+) {
+  // 唯一的强转：每一段在自己的位置把自己算出来的东西放进 `launch`，后面的段按需读取（见 `AgentLaunch`）。
+  const launch = { startInput } as AgentLaunch;
+  /**
+   * 这一次 Run 运行期间会变的七样，收在一处。
+   *
+   * 它们原来是函数里的局部 `let`，被好几个闭包共享着读写；分到不同的函数以后，
+   * 局部变量就没法再这么共享了。每一格在原来 `let` 的位置填上初值——**填之前没有任何
+   * 代码会读它**（所有读都在后面或在闭包里，闭包只在 Run 跑起来以后才被调用）。
+   */
+  const runCells = {} as RunCells;
+
+  // 零、准入：模式、前置状态、槽、这条会话装的包。
+  Object.assign(launch, admitAgentStart(scope, launch));
+
+  // 一、冻住这一轮的配方。
+  Object.assign(launch, freezeAgentRecipe(scope, launch));
+
+  // 历史、固定文本资料和幂等提交：这几步要 await，所以留在编排里，先后和次数都和原来一样。
+  const { store, resources } = scope;
+  const { session, history, config, resolved } = launch;
+  // freezeStart 已在第一次 await 前复制并冻结引用；历史读取失败仍不消耗幂等键。
+  const historyMessages =
+    history === "session" ? historyFromTurns((await session.conversation()).turns) : undefined;
+
+  /*
+   * 固定文本资料在幂等提交前读完。引用已经冻在配方里；正文不进
+   * FrozenStart。读失败不消耗键。
+   */
+  const textMounted = await readFrozenTextMaterials({
+    store: resources,
+    bindings: resolved.mount.textResources ?? [],
+    maxItems: config.resource.intake.maxItemsPerBatch,
+    resourceMaxBytes: config.resource.publish.maxBytes,
+    now: () => scope.runtime.readClock(),
+  });
+
+  /*
+   * 一点五、**把这次解析提交一次**。
+   *
+   * 同键同内容只提交一次；同键不同内容**冲突**——一个被复用的
+   * 幂等键要是能带进另一套权限，幂等就成了一个换配方的入口。
+   * 提交结果是不可改回执，崩溃重启后按同一个键还找得回来。
+   *
+   * 提交的是**解析结果**，不是 Run：Run 活在内存里，重启之后复活
+   * 不了；而「这个键当初解析成了什么」是能落盘也应该落盘的，
+   * `findAgentStart` 就按这个键读它。
+   *
+   * 这一笔不产出值——同键同内容时账上那份和刚算出来的这份是同一
+   * 份内容（指纹相等正是这个意思），所以直接用 `resolved`。要它是
+   * 为了那道**门**和那份**落盘回执**。
+   */
+  await runIdempotent(
+    store,
+    {
+      command: "agent-start",
+      key: resolved.idempotencyKey,
+      fingerprint: resolved.fingerprint,
+    },
+    async () => resolved,
+  );
+  const frozen = resolved;
+  Object.assign(launch, { historyMessages, textMounted, frozen });
+
+  // 二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。
+  Object.assign(launch, bindAgentTools(scope, launch, runCells));
+
+  // 装上下文：召回的材料、已接受的注入、人的那段话（钩子可改可拦）、按预算打包、冻这一次的策略快照。
+  // 这一段一半是 await、一半是同步，也留在编排里。
+  const {
+    input, posture, assembly, identity, policySnapshots, workspace, fireObserved, memory,
+    artifacts, sources,
+  } = scope;
+  const { rootRef, start, input_context, rootless, available, skillSnapshot } = launch;
+  /*
+   * 三点五 / 三点六、这一轮**额外带进来的材料**：召回的记忆、
+   * 挂上的资料命中和资产。
+   *
+   * 两样都**按数据进包**，一视同仁——一段召回的记忆和一段检索出来
+   * 的文档都改不了指令，也改不了权限。
+   */
+  const { recalled, mounted: searched, memoryChoice } = gatherMaterial({
+    nowMs: (await scope.runtime.readClock()).wallTimeMs,
+    frozen,
+    memory,
+    sources,
+    artifacts,
+    appId: identity.app.appId,
+    messages: start.messages,
+  });
+  const mounted = [...searched, ...textMounted];
+  /*
+   * 已接受的注入**进这一轮的包**。Session 那一层只把它们并进 Run 记录
+   * （开场事件），而循环发给模型的是这里打的包——不进包的话，接受了
+   * 的信在账上有、模型眼前没有。带走仍由 Session 在开跑那一刻清掉。
+   */
+  const injected = (await session.pendingInjections()).map((one) => ({
+    origin: `injected:${one.from.id}`,
+    text: one.text,
+  }));
+
+  // 四、装上下文：项目指令（要信任）、嵌套规则、用户消息，按预算打包。
+  // 打包这一段 App 换得掉。不换就用内置那套。
+  const packContext =
+    slotImpl<typeof assembleAgentContext>(assembly, input.slots, "context-pack") ??
+    assembleAgentContext;
+  /*
+   * **人的这一段话送进模型之前**，先叫一声。
+   *
+   * 放在打包之前：钩子可以往里注入上下文（`rewrite` 回一份新的
+   * 消息数组），也可以直接拒。送完再挡没有意义——那段话已经在
+   * 对方那边了。
+   *
+   * 挡住是**这一次起不来**，不是「起来了但空跑」：后者会在账上
+   * 留下一次谁也没打算做的 Run。
+   */
+  const submitted = await fireObserved(
+    "prompt-submit",
+    { session: session.ref.id, messages: start.messages },
+    // 还没开跑，所以只有会话——**不编一个 Run 出来**。
+    { session: session.ref.id },
+  );
+  if (submitted.blocked) {
+    // 和工具那条路同一个码：被挡下就是**没被授权**，不另立一个。
+    throw createPrologueError(
+      "EFFECT_NOT_AUTHORIZED",
+      `A hook blocked this prompt before it reached the model: ${
+            submitted.why ?? "no reason was given"
+          }`,
+    );
+  }
+  const promptMessages = Array.isArray(submitted.rewritten)
+    ? (submitted.rewritten as typeof start.messages)
+    : start.messages;
+
+  /*
+   * 本轮模型看得见哪些 Skill。
+   *
+   * **`autoSelect` 关着就一个都不给。** 目录不进包时，模型手上那个
+   * `invoke-skill` 只有在 App 或人点名之后才用得上——它自己找不到
+   * 可调的东西。开着才把「允许自动选用」的那几条摆出来：
+   * `forAutoSelection` 会把没打开自动选用的挡在外面。
+   *
+   * 还要再过一次本轮名单：开跑时点了 `skillNames`，目录里也只能
+   * 有那几条，否则模型看得见却调不动。
+   */
+  const visibleSkills = !rootless && config.skill.autoSelect
+    ? skillSnapshot
+        .catalog({ capabilities: available, forAutoSelection: true })
+        .entries.filter(
+          (entry) => frozen.skillNames === undefined || frozen.skillNames.includes(entry.id),
+        )
+        .map((entry) => {
+          const parameters = skillSnapshot.resolve(entry.ref).manifest.parameters;
+          const summary = `skill ${entry.id}@${entry.version} (${entry.shape}): ${entry.label}`;
+          return {
+            origin: `skill:${entry.id}@${entry.version}`,
+            // 原有摘要加上调用参数合同。无 schema 明确不收参数；
+            // 有 schema 给完整 JSON。正文按需才读。
+            text:
+              parameters === undefined
+                ? `${summary}\nThis skill takes no parameters; omit parameters or pass an empty object.`
+                : `${summary}\nparameters: ${JSON.stringify(parameters)}`,
+          };
+        })
+    : [];
+
+  /*
+   * 打一包。**接管时要再打一次**——所以它是个函数，不是一句调用。
+   *
+   * 换角色时变的只有「这一次由谁干活」那一段；项目指令、人的那句
+   * 话、召回的材料、挂上的资料都还是原来那一份，重打一次得到的是
+   * 同样的它们加上新的人格。
+   *
+   * 人格和上面那两样材料不同：召回的记忆和挂上的资料是**数据**，
+   * 而这一段是 App 登记的指令——所以它按 `developer` 进包、标必需、
+   * 排在项目指令之前。见 `character/profile` 的完成门。
+   */
+  const packFor = async (who: FrozenCharacter) => {
+    const assembled = await packContext({
+      ...(rootRef === undefined
+        ? { workspace: "none" as const }
+        : { reader: workspace.reader(rootRef, workspace.ignoreFor(rootRef)), workingDirectory: joinInsideRoot(
+            workspace.get(rootRef)?.workingDirectory ?? ".", frozen.workingDirectory,
+          ) }),
+      rootIgnoreLines: rootRef === undefined ? [] : workspace.get(rootRef)?.ignoreLines ?? [],
+      persona: await gatherPersona({
+        character: who,
+        readChunk: (ref, offset) => resources.readChunk(ref, offset),
+        maxChars: config.context.maxInstructionChars,
+      }),
+      skills: visibleSkills,
+      // **读到底会落在哪**，就从哪一层往回走。
+      //
+      // 这里有两个「工作目录」：根上那一份（`changeWorkingDirectory`
+      // 改的，读口按它解析）和这一次运行自己给的那一段。分层拼接要
+      // 跟着**实际生效的那个**——只看其中一个的话，模型看到的规矩会
+      // 和它实际能读到的文件对不上。
+
+      // 钩子改写过的那一份。没改就是原来那一份。
+      // 显式续聊只把本轮新用户任务送进 `messages`；历史走 conversation，
+      // 按原角色和数据来源入模，不经过 source:user 那条扁平路径，
+      // 也不把旧工具调用放进待执行队列。
+      messages:
+        history === "session"
+          ? promptMessages.filter((message) => message.role === "user")
+          : promptMessages,
+      options: input_context ?? {},
+      config: config.context,
+      now: () => scope.runtime.readClock(),
+      recalled,
+      injected,
+      mounted,
+      ...(historyMessages === undefined || historyMessages.length < 1
+        ? {}
+        : { conversation: historyMessages }),
+    });
+    assertRequiredTextMaterialsPacked(assembled.pack, textMounted);
+    return assembled;
+  };
+
+  const assembledContext = await packFor(runCells.character);
+  // 记下这一跑实际用了哪几条记忆：窗口放不下而被丢掉的，算“没放下”。
+  const memoryUsed = memoryChoice === undefined ? undefined : settleMemoryChoice(memoryChoice, assembledContext.pack.omitted);
+
+  /*
+   * 打好的包分两段。
+   *
+   * **能当指令的那几条是配方**：谁在干活、这个项目的规矩、档位和
+   * 工具名单。其余是这一轮的内容：人说的那句话、召回的记忆、挂上
+   * 的资料。
+   *
+   * 分界不用另立判据——就是打包那一侧已经在用的那条线：进得了
+   * 系统位的是配方，其余以人的身份进去。配方每轮现取、压不掉；
+   * 内容进历史，一条长会话里它本来就该让位给摘要。
+   */
+  const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one);
+  const opened = splitPack(assembledContext.pack);
+  const opening = [
+    ...historyToOpening(assembledContext.pack.conversation).map((message) => {
+      const origin = boundedCompactionOrigin(message.origin);
+      return {
+        role: message.role,
+        text: message.text,
+        source: message.source,
+        preserve: false as const,
+        ...(origin === undefined ? {} : { origin }),
+      };
+    }),
+    ...opened.opening,
+  ];
+
+  /*
+   * 循环每一轮现取的那份配方。
+   *
+   * 开跑时是上面这一包；接管换了角色之后，那一步会重打一包放到
+   * 这里，下一轮自然拿到新的人格。**指纹跟着包一起换**——提示
+   * 缓存按它判前缀变没变。
+   */
+  runCells.currentPrompt = {
+    messages: opened.recipe,
+    fingerprint: assembledContext.pack.fingerprint,
+  };
+
+  /*
+   * **这一次 Run 真正生效的权限，冻成一份可寻址的快照。**
+   *
+   * Run 开始时写一次，Run 期间不许改——中途改规则影响的是下一次
+   * Run。一次跑到一半权限被换掉的 Run，事后没有任何办法说清它
+   * 到底是按哪一份跑的。
+   *
+   * **写不下去就是这一次起不来**：不允许「先跑着，权限稍后补」。
+   */
+  const policySnapshot = freezePolicy({
+    rules: input.rules ?? [],
+    posture: { ...posture, sandbox: frozen.sandbox },
+    takenAtMs: (await scope.runtime.readClock()).wallTimeMs,
+    mintRef: (id) => mintRef("policy-snapshot", id),
+  });
+  await policySnapshots.save(policySnapshot);
+  Object.assign(launch, { promptMessages, packFor, assembledContext, memoryUsed, splitPack, opening, policySnapshot });
+
+  // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
+  Object.assign(launch, wireRunCollaborators(scope, launch, runCells));
+
+  // 接线：这一轮谁来跑工具，以及装成循环要的开始输入。
+  Object.assign(launch, wireToolRunner(scope, launch, runCells));
+  const { packed } = launch;
+  const run = await session.startRun(packed, (ctx) => driveAgentRun(scope, launch, runCells, ctx));
+  Object.assign(launch, { run });
+
+  // 开跑之后的订阅：脱敏时间线、终态收尾、父亲取消时孩子一起停。
+  watchAgentRun(scope, launch, runCells);
+
+  const { control, todo, evidence } = launch;
+  return {
+    run,
+    control,
+    pack: assembledContext.pack,
+    todo,
+    evidence,
+    policy: policySnapshot,
+  };
+}
+

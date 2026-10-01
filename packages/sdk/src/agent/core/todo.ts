@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import type { TodoItem, TodoState } from "../../model/core/index.js";
 
 /**
  * 一次 Run 内部的待办清单：模型把打算做的几步写下来，做完一步改一步。
@@ -18,20 +19,11 @@ import { createPrologueError } from "../../kernel/core/index.js";
  * 挡住，而不是靠禁止它存在。
  *
  * 引擎只保管，不解释语义：**不会因为清单没做完就不许收工。**
+ *
+ * （两个类型 `TodoState` / `TodoItem` 的定义在 `model/core/types.ts`，因为它们是
+ * `todo-changed` 事件的载荷；这里转出来，名字不变。）
  */
-export type TodoState = "pending" | "in-progress" | "done" | "abandoned";
-
-export interface TodoItem {
-  readonly id: string;
-  readonly text: string;
-  readonly state: TodoState;
-  /**
-   * 有任务图时可以引用图上的节点。
-   *
-   * **引用是给人看的，不是同步关系**——清单仍然不是任务图的投影。
-   */
-  readonly nodeRef?: string;
-}
+export type { TodoItem, TodoState };
 
 /** 清单变了就发一条。界面照着画。 */
 export interface TodoEvent {

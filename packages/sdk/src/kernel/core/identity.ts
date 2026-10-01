@@ -76,6 +76,16 @@ export function mintRef<K extends string>(kind: K, id: string, revision = 1): Ex
   return { kind, id, revision };
 }
 
+/**
+ * 「名字 + 版本」拼成的键：`id@version`。
+ *
+ * 引用的 id 和登记表的键都用这个格式（`mintRef("character", versionedKey(id, version))`）。
+ * 它在四个模块里各写过一份；一旦各写各的，改一处忘一处，引用就对不上了。
+ */
+export function versionedKey(id: string, version: number): string {
+  return `${id}@${version}`;
+}
+
 function invalid(field: string): Error {
   const error = new Error(`Invalid ${field}`) as Error & { code: string };
   error.code = "RUNTIME_OPTIONS_INVALID";

@@ -1,4 +1,4 @@
-//! 桌面 Host 的写入与命令。语义必须和 JS 侧 `node-mutation.ts` 一致：
+//! 桌面 Host 的写入与命令。语义必须和 JS 侧 `node-mutation.ts`（补丁、删挪、回退）、`node-checkpoints.ts`（检查点）、`node-processes.ts`（命令与进程）一致：
 //! 写前复核基础内容、检查点、临时文件加原子改名、写入串行；
 //! 命令不经 shell、环境变量白名单、输出有界、超时与退出码分得开。
 

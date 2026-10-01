@@ -1,5 +1,6 @@
 import {
   sniffMediaType, createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { isPlainRecord, isStringArray } from "../../host/core/index.js";
 import { createResourceLifecycle, type ResourceLifecycle, type CollectReceipt, type Lease, type ResourceLife } from "./gc.js";
 import {
   createLineageGraph,
@@ -155,17 +156,42 @@ export interface HostBackedRef {
  * 租约**不落**——需求要求「重启后租约必须重新申明」：一个上次进程里
  * 持着租约的 Run 已经不在了，把它的租约读回来等于让资源永远清不掉。
  */
-export interface ResourcePersistence {
-  load(): Promise<{
-    readonly edges: readonly LineageEdge[];
-    readonly originals: readonly string[];
-    readonly expiries: readonly { readonly id: string; readonly atMs: number }[];
-  } | undefined>;
-  save(state: {
-    readonly edges: readonly LineageEdge[];
-    readonly originals: readonly string[];
-    readonly expiries: readonly { readonly id: string; readonly atMs: number }[];
-  }): Promise<void>;
+interface ResourcePersistence {
+  load(): Promise<LineageSnapshot | undefined>;
+  save(state: LineageSnapshot): Promise<void>;
+}
+
+/** 落盘的血缘与保留窗口：已发布的边、原件、各自的到期时间。 */
+export interface LineageSnapshot {
+  readonly edges: readonly LineageEdge[];
+  readonly originals: readonly string[];
+  readonly expiries: readonly { readonly id: string; readonly atMs: number }[];
+}
+
+const isResourceRef = (value: unknown): boolean =>
+  isPlainRecord(value) &&
+  value.kind === "resource" &&
+  typeof value.id === "string" &&
+  typeof value.revision === "number";
+
+/** 读回来的血缘是不是这个形状：边的两头是资源引用，原件是 id 列表，到期表是 `{ id, atMs }`。 */
+export function isLineageSnapshot(value: unknown): value is LineageSnapshot {
+  return (
+    isPlainRecord(value) &&
+    Array.isArray(value.edges) &&
+    value.edges.every(
+      (edge) =>
+        isPlainRecord(edge) &&
+        isResourceRef(edge.child) &&
+        isResourceRef(edge.parent) &&
+        typeof edge.kind === "string",
+    ) &&
+    isStringArray(value.originals) &&
+    Array.isArray(value.expiries) &&
+    value.expiries.every(
+      (one) => isPlainRecord(one) && typeof one.id === "string" && typeof one.atMs === "number",
+    )
+  );
 }
 
 export interface ResourceStore {

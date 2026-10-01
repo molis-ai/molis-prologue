@@ -30,6 +30,12 @@
 - `core/connection.ts` — 配置、握手、快照。**协议大版本对不上就失败**，禁止静默升级；三个控制面分开报；断线和停用都让快照跟着作废——**一份过期快照看起来和活的一样，那正是「假装还连着」**；`in-process` 的起点是「没重挂」而不是「断开」，两者修法不同、报错也不同。
 - `core/invoke.ts` — 准备提案 + 派出前复验形状。**它不自己执行**：调用方拿着提案去走 Tool 目录和副作用链，MCP 不另开后门。形状漂移就失败不将就；错误脱敏且整行去掉堆栈；`elicitation` 翻成待处理实体交给同一本账，**不自己弹问题**。
 
+## `plugin/oauth-node.ts` 的现状（2026-10-01，Q7 裁决：不动、写明）
+
+OAuth 授权在 Node 上的落地——开授权、等回调、把令牌经 Host 的凭据口收下。**它目前只被测试引用**（`test/mcp-auth.live.test.ts`，走真实 Node Host 与本机回环授权服务器），没有任何一个公开入口导出它，也没有消费 App 在用。它读写 Host 凭据（`writeCredential` / `replaceCredential` / `deleteCredential`），所以 `test/host-call-sites.test.ts` 把它列在凭据那一档里。
+
+保留的理由：分册要求 MCP 能做 OAuth，这是唯一一份真实实现，测过；删掉等于丢掉一条已经验证过的路。不导出的理由：没有 Node App 要用，导出就是多承诺一个公开面。**等有 Node App 要用 OAuth + Host 凭据时再导出**（改公开面，要走一次裁决）。
+
 ## 连接与请求生命周期 Contract
 
 连接撤销由同一个 MCP 主人同时影响公开状态与实际会话。`disconnect`、停用、删除立即拒绝新外发；`disconnectMcp` 的 await 还等待关闭完成。重连先关闭旧会话，在途握手取消或 Runtime shutdown 后不能重新变成 connected。

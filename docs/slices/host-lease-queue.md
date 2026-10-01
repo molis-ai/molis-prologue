@@ -43,7 +43,7 @@ App / Agent 工具
 
 ## 允许修改路径
 
-`packages/sdk/src/kernel/core/error.ts`、`packages/sdk/src/host/{core/contract.ts,plugin/node-lease.ts,plugin/node.ts,plugin/tauri.ts,README.md}`、`packages/sdk/src/testing/api/memory-host.ts`、`packages/sdk/src/runtime/core/config.ts`、`packages/sdk/src/workspace/{core/mutate.ts,README.md}`、`packages/sdk/src/composition/core/runtime.ts`、`crates/prologue-host-tauri/{src/lease.rs,src/lib.rs,tests/lease.rs}`、`packages/sdk/test/{host-lease-queue.test.ts,host-lease-queue.live.test.ts,tauri-lease.test.ts}`、`docs/product/requirements/modules/host/{lease.md,handshake.md}`、`docs/slices/{requirement-order.md,README.md}`。
+`packages/sdk/src/kernel/core/error.ts`、`packages/sdk/src/host/{core/contract.ts,plugin/node-lease.ts,plugin/node.ts,plugin/tauri.ts,README.md}`、`packages/sdk/src/testing/api/memory-host.ts`、`packages/sdk/src/composition/core/config.ts`（原在 `runtime/core/`）、`packages/sdk/src/workspace/{core/mutate.ts,README.md}`、`packages/sdk/src/composition/core/runtime.ts`、`crates/prologue-host-tauri/{src/lease.rs,src/lib.rs,tests/lease.rs}`、`packages/sdk/test/{host-lease-queue.test.ts,host-lease-queue.live.test.ts,tauri-lease.test.ts}`、`docs/product/requirements/modules/host/{lease.md,handshake.md}`、`docs/slices/{requirement-order.md,README.md}`。
 
 ## 正常 / 失败 / 取消 / 恢复
 

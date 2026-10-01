@@ -1,8 +1,9 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { decodeMetadata } from "../../host/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
-import { RUN_KIND, SESSION_KIND, runRecordId, secureBodyFor, type Persisted } from "./records.js";
+import { RUN_KIND, SESSION_KIND, isPersisted, runRecordId, secureBodyFor } from "./records.js";
 import { isUnfinishedRun, listSessionRunRecords, readPersistedRun } from "./run-journal.js";
 import { isTerminalEventType } from "./run.js";
 
@@ -86,7 +87,7 @@ export async function closeInterruptedRun(input: {
       ? "This run was interrupted. Its persisted event prefix and verified operation outcomes were preserved; an unreported tail or usage may still be missing. No operation was replayed."
       : "This run was interrupted. Only its opening and independently verified operation outcomes were recovered; streaming output and usage are incomplete. No operation was replayed.") },
   ];
-  const metadata = session.metadata as unknown as Persisted;
+  const metadata = decodeMetadata(session, isPersisted, "session");
   const runs = [...(metadata.runs ?? [])];
   if (!runs.includes(input.run.id)) runs.push(input.run.id);
   // Neither an orphan terminal record nor a dangling Session directory is published.

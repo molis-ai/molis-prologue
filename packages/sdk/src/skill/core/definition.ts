@@ -2,6 +2,7 @@ import {
   createPrologueError,
   fingerprintText,
   mintRef,
+  versionedKey,
   type ExactRef,
 } from "../../kernel/core/index.js";
 import type { JsonSchema } from "../../model/core/index.js";
@@ -112,10 +113,6 @@ export interface SkillRegistry {
   snapshot(): SkillRegistry;
 }
 
-function keyOf(id: string, version: number): string {
-  return `${id}@${version}`;
-}
-
 /** 目录指纹。同一批可见项、同样顺序，给同样的指纹。 */
 function fingerprintOf(entries: readonly SkillCatalogEntry[]): string {
   return fingerprintText(
@@ -175,7 +172,7 @@ export function createSkillRegistry(): SkillRegistry {
   const byKey = new Map<string, Skill>();
 
   const shapeOf = (manifest: SkillManifest): Skill => ({
-    ref: mintRef("skill", keyOf(manifest.id, manifest.version)),
+    ref: mintRef("skill", versionedKey(manifest.id, manifest.version)),
     manifest,
   });
 
@@ -205,7 +202,7 @@ export function createSkillRegistry(): SkillRegistry {
   return {
     register(manifest): Skill {
       validate(manifest);
-      const key = keyOf(manifest.id, manifest.version);
+      const key = versionedKey(manifest.id, manifest.version);
       if (byKey.has(key)) {
         throw createPrologueError(
           "SKILL_VERSION_REQUIRED",
@@ -219,7 +216,7 @@ export function createSkillRegistry(): SkillRegistry {
 
     update(manifest): Skill {
       validate(manifest);
-      const key = keyOf(manifest.id, manifest.version);
+      const key = versionedKey(manifest.id, manifest.version);
       if (!byKey.has(key)) {
         throw createPrologueError("SKILL_NOT_FOUND", `Skill "${key}" is not registered.`);
       }

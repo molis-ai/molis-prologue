@@ -8,6 +8,8 @@ export type {
   ResourceBinding,
   StartRunInput,
   StreamParser,
+  TodoItem,
+  TodoState,
   ToolCall,
   ToolSpec,
   WireMessage,

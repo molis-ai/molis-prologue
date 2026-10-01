@@ -88,6 +88,7 @@ export {
   MAX_OBJECTIVE_CHARS,
   MAX_OBJECTIVE_CONDITIONS,
   type ObjectiveCondition,
+  type ObjectiveEvidence,
   type ObjectiveInput,
   type ObjectiveState,
   type ObjectiveVerdict,

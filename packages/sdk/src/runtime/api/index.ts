@@ -1,10 +1,4 @@
 export {
-  DEFAULT_MODULE_CONFIG,
-  resolveModuleConfig,
-  type ModuleConfig,
-  type ResolvedConfig,
-} from "../core/index.js";
-export {
   resolveSlots,
   SLOT_NAMES,
   assertCapability,

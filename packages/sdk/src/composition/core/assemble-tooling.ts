@@ -1,0 +1,515 @@
+/**
+ * **工具与写入口的接线。**
+ *
+ * 这里的东西都是**定义**：系统工具的共有依赖、工具调用器的构造点、写入口的构造点。
+ * 装配时一次也不调用，所以排在最后，那时前面各相要的东西都已经备好。
+ */
+
+import type { Runtime } from "./runtime.js";
+import type { RuntimeScope, SharedToolScope, SharedToolDeps } from "./runtime-scope.js";
+import { assertReady } from "./runtime-support.js";
+import { parseCharacterRef } from "../../character/core/index.js";
+import { createMcpResourcePages } from "../../mcp/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { assertAssembled } from "../../runtime/core/index.js";
+import type { RewindWorkspacePort, Session, LedgerSlice } from "../../session/core/index.js";
+import {
+  createWorkspaceMutator,
+  type CommandReview,
+  type PatchReview,
+  type RewindReview,
+  type WorkspaceMutator,
+} from "../../workspace/core/index.js";
+import { resolveModeLimits } from "../../agent/core/index.js";
+import { taskBoardSurface } from "./surfaces.js";
+import { narrowerSandbox } from "./subagent-workspaces.js";
+import { type ToolInvoker, createToolInvoker } from "../../tool/core/index.js";
+import type { EffectChain, EffectOrigin } from "../../effect-policy/core/index.js";
+
+/**
+ * 系统工具执行器和调用器共有的那几样依赖，以及工具调用器的构造点。
+ *
+ * 这两个都只是**定义**，装配时一次也不调用；它们要的东西（MCP、板、角色、各个面、
+ * 句柄自己）都在前面各相里备好了。`runtime` 在这里只能晚读（`scope.runtime`）：句柄
+ * 要等最后一步才建出来。
+ */
+export function assembleToolDeps(
+  scope: RuntimeScope,
+): Pick<RuntimeScope, "sharedSystemToolDeps" | "buildInvoker"> {
+  const {
+    input, runtimeConfig, cells, random, resources, effects, workspace, tools, systemTools,
+    fetchPageHere, hooks, mcp, boards, images, webSearch, speech, surfaces, characters,
+  } = scope;
+
+  /**
+   * 系统工具执行器**共有的那几样**。
+   *
+   * 之前公开入口和 Agent 循环各建一份，于是接网页抓取的时候只接上了
+   * 一边——**一个必须接上的东西，只有在唯一的构造点上才谈得上「一定
+   * 接上」**。这个函数就是那个点。
+   *
+   * 跑起来才有的那几样（子任务派出、编排面、技能调用）不在这里：它们
+   * 要冻住的配方和当前 Session，公开入口拿不到。
+   */
+  const sharedSystemToolDeps = (at: SharedToolScope): SharedToolDeps => {
+    const pages = createMcpResourcePages({
+      readChunk: (ref, offset, length) => resources.readChunk(ref, offset, length),
+      byteLength: ref => resources.inspect(ref)?.byteLength,
+      maxBytes: (at.observation ?? runtimeConfig.tool.observation).maxBytes,
+      maxLines: (at.observation ?? runtimeConfig.tool.observation).maxLines,
+      maxChunkBytes: runtimeConfig.resource.publish.maxChunkBytes,
+    });
+    return ({
+    workspace,
+    rootRef: at.rootRef,
+    /**
+     * MCP 那一侧的资料和提示模板。**只念快照，不再连一次。**
+     *
+     * 快照是握手那一刻冻住的：现连一次的话，同一条 Run 里前后两轮
+     * 看见的清单可能不一样，而模型会以为是自己记错了。
+     */
+    mcpResources: (which: string | undefined) =>
+      mcp
+        .list()
+        .filter((one) => one.enabled && one.health === "connected"
+          && (at.mcpConnections === undefined || at.mcpConnections.includes(one.id))
+          && (which === undefined || one.id === which))
+        .map((one) => {
+          const snapshot = mcp.snapshotOf(one.ref);
+          return {
+            connection: one.id,
+            resources: snapshot.resources,
+            prompts: snapshot.prompts,
+          };
+        }),
+    readMcpResource: async (held: { readonly connection: string; readonly uri: string;
+      readonly resource?: string; readonly offset?: number; readonly maxBytes?: number }) => {
+      if (at.mcpConnections !== undefined && !at.mcpConnections.includes(held.connection)) {
+        throw createPrologueError("MCP_NOT_CONNECTED", "That MCP connection is not selected for this run; nothing was read.");
+      }
+      const connection = mcp.list().find((one) => one.id === held.connection);
+      if (connection === undefined) {
+        /*
+         * **认不出连接名就明确失败**，不去别的连接上碰运气：两台
+         * 服务器可以暴露同一个 uri，而它们的内容完全不同。
+         */
+        throw createPrologueError(
+          "MCP_NOT_CONNECTED",
+          `No MCP connection named "${held.connection}" is on this runtime.`,
+        );
+      }
+      const snapshot = mcp.snapshotOf(connection.ref);
+      if (held.resource !== undefined) {
+        const page = await pages.read({ connection: held.connection, uri: held.uri, snapshot,
+          resource: held.resource, offset: held.offset ?? 0,
+          ...(held.maxBytes === undefined ? {} : { maxBytes: held.maxBytes }) });
+        if (mcp.snapshotOf(connection.ref) !== snapshot) throw createPrologueError("MCP_NOT_CONNECTED", "The MCP connection changed while reading this page; no page was returned.");
+        return page;
+      }
+      if (held.offset !== undefined || held.maxBytes !== undefined) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Read the URI first, then use its resource reference to request a page.");
+      const read = await scope.runtime.readMcpResource({ ref: connection.ref, uri: held.uri });
+      if (mcp.snapshotOf(connection.ref) !== snapshot) throw createPrologueError("MCP_NOT_CONNECTED", "The MCP connection changed while reading; no resource was returned.");
+      if (read.kind === "inline") return { text: read.text, mimeType: read.mimeType, dropped: read.dropped };
+      pages.remember({ ref: read.ref, connection: held.connection, uri: held.uri, snapshot,
+        mimeType: read.mimeType, dropped: read.dropped });
+      return { ref: read.ref.id, mimeType: read.mimeType, dropped: read.dropped };
+    },
+    /**
+     * 模型伸得到的那块任务图。**接在这个唯一构造点上**，因为板不属于
+     * 某一次 Run：一次 Run 里派出去的角色、下一次 Run、以及 App 自己，
+     * 读写的都得是同一张。
+     */
+    board: taskBoardSurface({
+      boards,
+      characters,
+      limits: at.boardLimits ?? runtimeConfig.orchestration.board,
+      by: at.by ?? (() => undefined),
+      ...(at.session === undefined ? {} : { session: at.session }),
+      ...(at.name === undefined ? {} : { name: at.name }),
+      now: async () => (await scope.runtime.readClock()).wallTimeMs,
+    }),
+    mutator: at.rootRef === undefined ? undefined : scope.runtime.createMutator({
+      rootRef: at.rootRef,
+      mode: "build" as const,
+    }),
+    pendings: effects.pendings,
+    /**
+     * 浏览器与桌面控制。**接在这个唯一构造点上**，理由和板一样：挂着
+     * 的那台界面不属于某一次 Run——这一跑观察到的那一页，下一跑和 App
+     * 自己看到的得是同一台。
+     */
+    /**
+     * 模型那条路的出图。**和 `runtime.images` 是同一个 adapter**——
+     * 这一项只是那个按钮，能力本身在模型那一册里。
+     *
+     * 没设默认配置就是这一项不可用：工具仍在闭集里，调用时照实报。
+     */
+    generateImage: async (wanted: Omit<Parameters<typeof images.generate>[0], "protocol" | "endpoint" | "credentialRef" | "model">) => {
+      const held = images.defaults();
+      if (held === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'Generating images needs this Runtime\'s image defaults; call runtime.images.useDefaults first.',
+        );
+      }
+      /*
+       * **`held` 放在后面。**
+       *
+       * 这是第四道，前三道已经拦住了：工具 schema 是
+       * `additionalProperties: false`（模型递不进这三个字段）、`wanted`
+       * 的类型 `Omit` 掉了它们、执行器只逐字段取它认识的那几样。
+       *
+       * 所以这一句**单独拿掉现在不改变任何行为**，也就没有单独的用例钉
+       * 它——写在这儿是因为它免费：将来谁把模型的参数原样透传进来，顺序
+       * 反的那一版会让模型盖掉 provider、端点和钥匙，而那等于把选 provider
+       * 和选钥匙的权力交给提示词。
+       */
+      return images.generate({ ...wanted, ...held });
+    },
+    /**
+     * 模型那条路的网页搜索。**和 `runtime.webSearch` 是同一家 adapter**。
+     *
+     * 没设默认配置就是这一项不可用：工具仍在闭集里，调用时照实报。
+     */
+    webSearch: async (wanted: Omit<Parameters<typeof webSearch.search>[0], "protocol" | "endpoint" | "credentialRef">) => {
+      const held = webSearch.defaults();
+      if (held === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'Searching the web needs this Runtime\'s search defaults; call runtime.webSearch.useDefaults first.',
+        );
+      }
+      // `held` 放在后面，理由和出图那条一模一样：模型不该盖得掉 provider、
+      // 端点和钥匙。前三道已经拦住了，这一句是免费的第四道。
+      return webSearch.search({ ...wanted, ...held });
+    },
+    /**
+     * 模型那条路的说话与听写。**和 `runtime.speech` 是同一份 adapter。**
+     *
+     * 两样各自判各自的默认：只设了听写的构建，`speak` 仍照实报不可用。
+     */
+    speak: async (wanted: { readonly text: string; readonly voice?: string; readonly format?: "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm"; readonly speed?: number }) => {
+      const held = speech.speechDefaults();
+      if (held === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'Speaking needs this Runtime\'s speech defaults; call runtime.speech.useSpeechDefaults first.',
+        );
+      }
+      // `held` 在后面：模型不该盖得掉 provider、端点和钥匙。理由同出图。
+      return speech.speak({ ...wanted, ...held });
+    },
+    transcribe: async (wanted: { readonly audio: ExactRef<"resource">; readonly language?: string; readonly hint?: string }) => {
+      const held = speech.transcriptDefaults();
+      if (held === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'Transcribing needs this Runtime\'s transcription defaults; call runtime.speech.useTranscriptDefaults first.',
+        );
+      }
+      return speech.transcribe({ ...wanted, ...held });
+    },
+    surfaces: {
+      control: surfaces,
+      /*
+       * 模型递的是字面量（它手上没有资源引用），落成资源是这一层的活。
+       * 这样那一整段不会散在意图、回执和审批摘要里。
+       */
+      stageText: async (body: string) => {
+        const bytes = new TextEncoder().encode(body);
+        const staged = resources.stage({
+          mediaKind: "text",
+          byteLength: bytes.byteLength,
+          label: "text to type",
+        });
+        staged.write(bytes);
+        return staged.publish().ref;
+      },
+      readText: async (ref: ExactRef<"resource">, maxChars: number) => {
+        const handle = resources.inspect(ref);
+        if (handle === undefined) {
+          throw createPrologueError("UI_TARGET_UNAVAILABLE", "That observation's body is no longer readable.");
+        }
+        // Enough bytes for maxChars of UTF-8, never the whole of an oversized body.
+        const want = Math.min(handle.byteLength, maxChars * 4);
+        const parts: Uint8Array[] = [];
+        let offset = 0;
+        while (offset < want) {
+          const chunk = await resources.readChunk(ref, offset, Math.min(64 * 1024, want - offset));
+          if (chunk.bytes.byteLength === 0) break;
+          parts.push(chunk.bytes);
+          offset += chunk.bytes.byteLength;
+          if (chunk.done) break;
+        }
+        const joined = new Uint8Array(offset);
+        let at = 0;
+        for (const part of parts) { joined.set(part, at); at += part.byteLength; }
+        const decoded = new TextDecoder("utf-8", { fatal: false }).decode(joined);
+        const text = decoded.length > maxChars ? decoded.slice(0, maxChars) : decoded;
+        return { text, truncated: decoded.length > maxChars || handle.byteLength > want };
+      },
+    },
+    ignore: at.ignore,
+    now: () => scope.runtime.readClock(),
+    /*
+     * 抓一页公开网页。**走的是同一条出网路径**，只是通道标成 `web`
+     * ——地址闸、只认 https、重定向换来源要拒，这几条判据在出网那一侧
+     * 只有一份，不在这儿再写一遍。
+     *
+     * 出网放行没开 `web` 的话，`prepareModelNetwork` 自己就拒了。
+     */
+    fetchPage: fetchPageHere,
+
+    /**
+     * 读一张图片，**字节留在 Host 里**，只把引用交出去。
+     *
+     * 走的是和本机吸入同一条路：`adoptHostBytes` 收下、`publishHostBytes`
+     * 发布。字节一次都没进过 JavaScript 的域代码，也不在任何事件或
+     * 回执里。
+     */
+    readImage: async (path: string) => {
+      const rootRef = at.rootRef;
+      if (rootRef === undefined) throw createPrologueError("TOOL_UNAVAILABLE", "This run has no authorized workspace to read an image from.");
+      const head = await input.host.readBytes({
+        rootRef,
+        path,
+        offset: 0,
+        length: 1,
+      });
+      if (
+        head.mediaType === undefined ||
+        !head.mediaType.startsWith("image/")
+      ) {
+        /*
+         * **认不出就拒**，不猜。
+         *
+         * 猜错了下游会按错的类型编码，而一张认不出的图片比一张被当成
+         * PNG 的 JPEG 好处理——前者能被发现，后者只会在很远的地方炸。
+         */
+        throw createPrologueError(
+          "WORKSPACE_READ_FAILED",
+          `That file is not a supported image (${head.mediaType ?? "unrecognised type"}).`,
+        );
+      }
+      const ref = resources.adoptHostBytes(
+        {
+          // 字节在 Host 里，这里只记它在哪、多大、是什么。
+          stageId: `image:${rootRef.id}:${path}`,
+          byteLength: head.totalBytes,
+          digest: head.digest,
+          label: path,
+          mediaType: head.mediaType,
+        },
+        async (offset: number, length: number) => {
+          const part = await input.host.readBytes({
+            rootRef,
+            path,
+            offset,
+            length,
+          });
+          return {
+            bytes: part.bytes,
+            done: offset + part.bytes.byteLength >= part.totalBytes,
+          };
+        },
+        // 磁盘上的原文件不归资源账管——**回收不删用户的文件**。
+        async () => undefined,
+      );
+      resources.publishHostBytes(ref);
+      return {
+        ref: ref.id,
+        mediaType: head.mediaType,
+        byteLength: head.totalBytes,
+      };
+    },
+  });
+  };
+
+  /**
+   * @param observation 观察上限。**不给就用 Runtime 那份。**
+   *
+   * 一次 Run 要能传自己那份：这条会话装的场景包配得动它（`tool` 那一
+   * 组），而这里冻的时候只看得见 Runtime 级的——不收这个参数的话，包
+   * 把上限调到 500 行，模型拿到的还是 200 行截断，而回执上写着 500。
+   */
+  const buildInvoker = (
+    observation: typeof runtimeConfig.tool.observation = runtimeConfig.tool.observation,
+    /**
+     * 这一笔是谁提的。**一次 Run 之外没有归属**——那时既没有 Run，也
+     * 没有「现在谁在跑」，所以这个参数不给。
+     */
+    origin?: () => EffectOrigin | undefined,
+    scopedEffects: EffectChain = effects,
+  ): ToolInvoker =>
+    createToolInvoker({
+      ...(origin === undefined ? {} : { origin }),
+      // A subagent's character is named as id@version; one that does not exist fails before the dispatch is reviewed.
+      precheck: (name, args) => {
+        if (name !== "dispatch-subagent" || typeof args.character !== "string") return;
+        const ref = parseCharacterRef(args.character);
+        if (ref === undefined) return;
+        try {
+          characters.resolve(ref);
+        } catch {
+          const id = args.character.slice(0, args.character.lastIndexOf("@"));
+          const known = characters.list().map((one) => one.ref.id).filter((each) => each.startsWith(`${id}@`));
+          throw createPrologueError(
+            "CHARACTER_NOT_FOUND",
+            `There is no character "${args.character}"${known.length ? `; use one of: ${known.join(", ")}` : ""}. Nothing was dispatched.`,
+          );
+        }
+      },
+      /*
+       * **在这里冻一份。**
+       *
+       * 每次建调用器都拍一份新快照，所以一次 Run 从头到尾用的是它开跑
+       * 那一刻的定义；登记表后来怎么改，都改不动正在跑的这一次。
+       */
+      catalog: tools.freeze(),
+      effects: scopedEffects,
+      resources,
+      observation,
+      allowed: systemTools,
+      hooks,
+      /*
+       * `none` 档的工具靠它区分两次调用。
+       *
+       * 不给的话，两个参数一样的 `none` 工具会算出同一个指纹，第二次
+       * 撞上派出栅栏——而 `none` 的意思恰恰是「每次都是新的一笔」。
+       */
+      newNonce: () => {
+        cells.nextId += 1;
+        return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+      },
+    });
+  return {
+    sharedSystemToolDeps,
+    buildInvoker,
+  };
+}
+
+/**
+ * 写入口：回退用的那份、按发生顺序排的终态账，以及 `createMutator` 的构造点。
+ *
+ * 档位按**模式 ∩ Runtime 姿态 ∩ 装配**求交，只会更窄；Runtime 状态在这里是 `cells.state`。
+ */
+export function assembleMutation(
+  scope: RuntimeScope,
+): Pick<RuntimeScope, "rewindMutator" | "ledgersOf" | "makeMutator"> {
+  const {
+    input, assembled, posture, runtimeConfig, secretScanner, cells, random, resources, effects,
+    workspace,
+  } = scope;
+
+  /**
+   * 回退用的那份写入口。
+   *
+   * **档位按 `build`**，不是按模型当前那个模式。模式是拴模型的绳子——
+   * 「这一轮只准看不准改」说的是模型；而回退是**人**按下去的，人不该
+   * 因为上一轮 Agent 跑在 plan 里就回不了自己的文件。
+   *
+   * 这不是放宽：`resolveModeLimits` 求的是模式 ∩ Runtime 姿态 ∩ 装配，
+   * 所以一份 `read-only` 的根照样拒，规则那一关也照样过。松掉的只有
+   * 「模型这一轮能干什么」这一项，而这一笔本来就不是模型干的。
+   */
+  const rewindMutator = (
+    rootRef: ExactRef<"authorized-root">,
+    sessionId: string,
+  ): RewindWorkspacePort =>
+    scope.runtime.createMutator({ rootRef, mode: "build", sessionId });
+
+  /** 一条会话所有已终态的账，**按发生顺序**。回退按它排。 */
+  const ledgersOf = async (
+    session: Session,
+  ): Promise<readonly LedgerSlice[]> => {
+    const out: LedgerSlice[] = [];
+    for (const run of await session.terminalRuns()) {
+      out.push({ run, events: await session.replay(run) });
+    }
+    return out;
+  };
+
+  const makeMutator = ({
+      rootRef,
+      mode,
+      requireObserved,
+      sessionId,
+      runId,
+      sandbox: sandboxCeiling,
+    }: Parameters<Runtime["createMutator"]>[0], scopedEffects: EffectChain = effects): WorkspaceMutator => {
+      assertReady(cells.state);
+      assertAssembled(assembled, "workspace", "Changing files in a project");
+      const root = workspace.get(rootRef);
+      if (root === undefined) {
+        throw createPrologueError(
+          "ROOT_NOT_FOUND",
+          "That authorized root is not available.",
+        );
+      }
+      const sandbox =
+        sandboxCeiling === undefined
+          ? root.posture
+          : narrowerSandbox(sandboxCeiling, root.posture);
+      // 档位来自模式 ∩ Runtime 姿态 ∩ 装配——三者求交，只会更窄。
+      const limits = resolveModeLimits({
+        mode: mode ?? "plan",
+        posture: { ...posture, sandbox },
+        assembled,
+      });
+      return createWorkspaceMutator({
+        host: input.host,
+        root,
+        effects: scopedEffects,
+        limits,
+        canWrite: (path) => workspace.canWrite(rootRef, path),
+        newId: () => {
+          cells.nextId += 1;
+          return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+        },
+        reviewMaxBytes: runtimeConfig.resource.publish.maxBytes,
+        secrets: secretScanner,
+        leaseWaitMs: runtimeConfig.workspace.leaseWaitMs,
+        publishReview: async (review: PatchReview | CommandReview | RewindReview) => {
+          const bytes = new TextEncoder().encode(JSON.stringify(review));
+          const stage = resources.stage({
+            mediaKind: "json",
+            byteLength: bytes.byteLength,
+            label:
+              review.kind === "workspace-patch"
+                ? `workspace-patch:${review.path}`
+                : review.kind === "workspace-command"
+                  ? `workspace-command:${review.executable}`
+                  : `workspace-rewind:${review.checkpointId}`,
+          });
+          try {
+            const chunk = Math.max(1, runtimeConfig.resource.publish.maxChunkBytes);
+            for (let offset = 0; offset < bytes.byteLength; offset += chunk) {
+              stage.write(bytes.subarray(offset, Math.min(offset + chunk, bytes.byteLength)));
+            }
+            return (await stage.publishDurable()).ref;
+          } catch (error) {
+            stage.discard();
+            throw error;
+          }
+        },
+        /*
+         * **只在模型那条路上要「先读后写」。**
+         *
+         * 这条规矩挡的是「凭记忆改文件」——而记忆是模型才有的问题：
+         * 它可能记的是上一次会话、另一个分支、或者干脆是它编的。App
+         * 自己调这个入口时手上就有内容（不然它拼不出 `nextText`），
+         * 逼它再读一遍是白加一道，挡不住任何东西。
+         */
+        ...(requireObserved === true
+          ? { observed: workspace.observedOn(rootRef) }
+          : {}),
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(runId === undefined ? {} : { runId }),
+      });
+  };
+  return {
+    rewindMutator,
+    ledgersOf,
+    makeMutator,
+  };
+}

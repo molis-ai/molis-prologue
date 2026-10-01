@@ -120,13 +120,13 @@ function heldBackLength(text: string, tag: string): number {
   return 0;
 }
 
-export interface ContentSplitter {
+interface ContentSplitter {
   push(chunk: string): void;
   /** 流结束。攒着没判完的按正文发出去——扣着不发等于把内容吃掉。 */
   end(): void;
 }
 
-export function createContentSplitter(emit: (event: ModelEvent) => void): ContentSplitter {
+function createContentSplitter(emit: (event: ModelEvent) => void): ContentSplitter {
   let mode: "start" | "thinking" | "text" = "start";
   let carry = "";
 

@@ -1,4 +1,4 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, versionedKey, type ExactRef } from "../../kernel/core/index.js";
 import type { PostureInput } from "../../effect-policy/core/index.js";
 
 /**
@@ -105,10 +105,6 @@ export interface CharacterRegistry {
   }): FrozenCharacter;
 }
 
-function keyOf(id: string, version: number): string {
-  return `${id}@${version}`;
-}
-
 /**
  * 把模型给的那串字变成一个档案引用。
  *
@@ -128,7 +124,7 @@ export function parseCharacterRef(text: string): ExactRef<"character"> | undefin
   if (!Number.isInteger(version) || version < 1) {
     return undefined;
   }
-  return mintRef("character", keyOf(text.slice(0, at), version));
+  return mintRef("character", versionedKey(text.slice(0, at), version));
 }
 
 /** 沙箱档从松到紧。**数字大的更宽**。 */
@@ -187,7 +183,7 @@ export function createCharacterRegistry(
       if (!Number.isInteger(input.version) || input.version < 1) {
         throw createPrologueError("CHARACTER_NOT_FOUND", "A character version must be a positive integer.");
       }
-      const key = keyOf(input.id, input.version);
+      const key = versionedKey(input.id, input.version);
       if (entries.has(key)) {
         throw createPrologueError(
           "CHARACTER_NOT_FOUND",
@@ -206,7 +202,7 @@ export function createCharacterRegistry(
     },
 
     update(input): Character {
-      const entry = entryOf(mintRef("character", keyOf(input.id, input.version)));
+      const entry = entryOf(mintRef("character", versionedKey(input.id, input.version)));
       entry.input = input;
       return view(entry);
     },

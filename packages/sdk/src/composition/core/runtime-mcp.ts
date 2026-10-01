@@ -1,0 +1,253 @@
+/**
+ * **句柄上 MCP 那一族：连、读资料、读提示、把工具收进目录。**
+ *
+ * 从 `createRuntime` 的字面量里搬出来的，函数体原样；各自读 `RuntimeScope`。
+ */
+
+import type { Runtime } from "./runtime.js";
+import type { RuntimeScope } from "./runtime-scope.js";
+import { assertReady } from "./runtime-support.js";
+import {
+  type McpSnapshot,
+  combineMcpSignals,
+  listDeclared,
+  readMcpPrompt,
+  readMcpResource,
+  toolRegistrationsFrom,
+} from "../../mcp/core/index.js";
+import { openMcpStdio } from "../../mcp/plugin/stdio.js";
+import { openMcpHttp } from "../../mcp/plugin/http.js";
+import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
+import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
+
+export async function runtimeConnectMcp(
+  scope: Pick<
+    RuntimeScope,
+    | "input"
+    | "identity"
+    | "cells"
+    | "mcpLifecycle"
+    | "mcpShutdown"
+    | "mcp"
+    | "markMcpDead"
+  >,
+  { ref, transport, signal }: Parameters<Runtime["connectMcp"]>[0],
+): Promise<McpSnapshot> {
+  const { input, identity, cells, mcpLifecycle, mcpShutdown, mcp, markMcpDead } = scope;
+
+  assertReady(cells.state);
+  if (mcpShutdown.signal.aborted) {
+    throw createPrologueError("RUNTIME_NOT_READY", "Runtime is not ready.");
+  }
+  const current = mcp.list().find((one) => one.ref.id === ref.id);
+  if (current?.health === "connected") {
+    mcp.disconnect(ref);
+  }
+  const attempt = mcpLifecycle.beginConnect(ref.id);
+  const combined = combineMcpSignals(signal, mcpShutdown.signal, attempt.signal);
+  try {
+    await attempt.previous;
+    if (mcpShutdown.signal.aborted) {
+      throw createPrologueError("RUNTIME_NOT_READY", "Runtime is not ready.");
+    }
+    if (combined?.aborted === true) {
+      throw createPrologueError(
+        "CANCELLED",
+        "That MCP connect was cancelled before the handshake finished.",
+      );
+    }
+    const snapshot = await mcp.connect(ref, async (connection) => {
+      if (combined?.aborted === true) {
+        throw createPrologueError(
+          "CANCELLED",
+          "That MCP connect was cancelled before the handshake finished.",
+        );
+      }
+      const session =
+        transport.kind === "stdio"
+          ? await openMcpStdio({
+              port: {
+                openInteractive: (request) =>
+                  input.host.openInteractive({ ...request, rootRef: transport.rootRef }),
+                writeInteractive: (held) => input.host.writeInteractive(held),
+                readInteractive: (held) =>
+                  input.host.readInteractive(
+                    held.cursor === undefined
+                      ? { sessionId: held.sessionId }
+                      : { sessionId: held.sessionId, cursor: held.cursor },
+                  ),
+                closeInteractive: (sessionId) => input.host.closeInteractive(sessionId),
+              },
+              spec: transport,
+              clientName: identity.app.appId,
+              sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+              now: async () => (await input.host.readClock()).monotonicMs,
+              onClosed: () => {
+                if (!mcpLifecycle.isBound(ref.id, attempt.epoch)) {
+                  return;
+                }
+                markMcpDead(ref.id);
+              },
+              ...(combined === undefined ? {} : { signal: combined }),
+              /*
+               * 对方反过来问人的那条路。**只有 stdio 有**：HTTP 那一侧是
+               * 「发一次、读一段回来」，没有一条能把答复送回去的路，硬接
+               * 只能假装答过——所以那一支在类型上就没有这个字段。
+               *
+               * 没给就不给：这一层会明着回一句拒绝，而不是沉默——对方那
+               * 一笔在等回答，不答它会一直等到自己超时。
+               */
+              ...(transport.onElicit === undefined ? {} : { onElicit: transport.onElicit }),
+            })
+          : await openMcpHttp({
+              port: {
+                prepareModelNetwork: (request) => input.host.prepareModelNetwork(request),
+                executeModelNetwork: (request) => input.host.executeModelNetwork(request),
+                cancelModelNetwork: (handle) => input.host.cancelModelNetwork(handle),
+                inspectModelNetwork: (handle) => input.host.inspectModelNetwork(handle),
+              },
+              spec: transport,
+              clientName: identity.app.appId,
+              ...(combined === undefined ? {} : { signal: combined }),
+              onInvalidated: () => {
+                if (!mcpLifecycle.isBound(ref.id, attempt.epoch)) {
+                  return;
+                }
+                markMcpDead(ref.id);
+              },
+            });
+      if (!mcpLifecycle.hold(ref.id, attempt.epoch, session)) {
+        throw createPrologueError(
+          "CANCELLED",
+          "That MCP handshake finished after the connection was revoked.",
+        );
+      }
+      return {
+        protocolMajor: connection.protocolMajor,
+        tools: session.tools,
+        /*
+         * 资源和提示**按对方声明的列出来**。
+         *
+         * 三个控制面分开报，App 才说得清这个服务能干什么；拿不到
+         * 名字就无从去读——`readMcpResource` 通不通是另一回事。
+         * 判据是 `capabilities` 里有没有那个键，只有 `listDeclared`
+         * 那一份，两条管子和两个握手包装共用它。
+         */
+        ...(await listDeclared({ session, capabilities: session.capabilities })),
+      };
+    });
+    if (!mcpLifecycle.bind(ref.id, attempt.epoch)) {
+      mcp.disconnect(ref);
+      throw createPrologueError(
+        "MCP_NOT_CONNECTED",
+        "That MCP handshake finished after the connection was revoked.",
+      );
+    }
+    return snapshot;
+  } catch (error) {
+    await mcpLifecycle.abandon(ref.id, attempt.epoch);
+    throw error;
+  } finally {
+    attempt.settle();
+  }
+}
+
+export async function runtimeReadMcpResource(
+  scope: Pick<
+    RuntimeScope,
+    | "runtimeConfig"
+    | "cells"
+    | "resources"
+    | "liveMcp"
+    | "registeredMcp"
+    | "mcpResourcePort"
+  >,
+  { ref, uri, limits }: Parameters<Runtime["readMcpResource"]>[0],
+) {
+  const { runtimeConfig, cells, resources, liveMcp, registeredMcp, mcpResourcePort } = scope;
+
+  assertReady(cells.state);
+  const session = liveMcp(ref.id);
+  return readMcpResource({
+    connection: registeredMcp(ref),
+    capabilities: session.capabilities,
+    port: mcpResourcePort(session),
+    uri,
+    /*
+     * 大正文进资源库，**不进事件账**。
+     *
+     * 标成不可信来源：这一段是外部服务给的，而资源那一册按来源
+     * 决定它接下来能不能被当成指令读。
+     */
+    sink: ({ label, mimeType, text }) => {
+      const bytes = new TextEncoder().encode(text);
+      const stage = resources.stage({
+        mediaKind: "text",
+        byteLength: bytes.byteLength,
+        label: `mcp:${ref.id} ${label}${mimeType === undefined ? "" : ` (${mimeType})`}`,
+      });
+      try {
+        const chunkSize = runtimeConfig.resource.publish.maxChunkBytes;
+        for (let offset = 0; offset < bytes.length; offset += chunkSize) stage.write(bytes.subarray(offset, offset + chunkSize));
+        return stage.publish().ref;
+      } catch (error) { stage.discard(); throw error; }
+    },
+    ...(limits === undefined ? {} : { limits }),
+  });
+}
+
+export async function runtimeReadMcpPrompt(
+  scope: Pick<RuntimeScope, "cells" | "liveMcp" | "registeredMcp" | "mcpResourcePort">,
+  { ref, name, args }: Parameters<Runtime["readMcpPrompt"]>[0],
+) {
+  const { cells, liveMcp, registeredMcp, mcpResourcePort } = scope;
+
+  assertReady(cells.state);
+  const session = liveMcp(ref.id);
+  const listed = await mcpResourcePort(session).listPrompts(ref);
+  const spec = listed.prompts.find((one) => one.name === name);
+  if (spec === undefined) {
+    /*
+     * **对方没有这一份就说没有。**
+     *
+     * 编一份空形状出来的话，参数校验会全过——而那正是「参数按
+     * 它自己声明的形状校验」要挡的事。
+     */
+    throw createPrologueError(
+      "MCP_PROMPT_ARGUMENTS_INVALID",
+      `That server has no prompt called "${name}".`,
+    );
+  }
+  return readMcpPrompt({
+    connection: registeredMcp(ref),
+    capabilities: session.capabilities,
+    port: mcpResourcePort(session),
+    spec,
+    args: args ?? {},
+  });
+}
+
+export function runtimeAdoptMcpTools(
+  scope: Pick<RuntimeScope, "cells" | "tools" | "mcp">,
+  ref: ExactRef<"mcp-connection">,
+): readonly string[] {
+  const { cells, tools, mcp } = scope;
+
+  assertReady(cells.state);
+  // 快照取不到就在这里失败——**断开的连接并不进目录**，
+  // 那会让一批调不通的工具出现在模型眼前。
+  const snapshot = mcp.snapshotOf(ref);
+  const adopted: string[] = [];
+  for (const registration of toolRegistrationsFrom(snapshot, {
+    timeoutMs: DEFAULT_TOOL_LIMITS.maxTimeoutMs,
+  })) {
+    // 已经在的就更新——对方改了形状，版本跟着变。
+    if (tools.get(registration.name) !== undefined) {
+      tools.update(registration);
+    } else {
+      tools.register(registration);
+    }
+    adopted.push(registration.name);
+  }
+  return adopted;
+}

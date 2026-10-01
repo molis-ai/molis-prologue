@@ -85,7 +85,8 @@ describe("引擎该叫的东西，装配层真的叫得到", () => {
    */
   const engine = [
     ...sources(join(SRC, "composition")),
-    join(SRC, "agent/core/loop.ts"),
+    // 循环按阶段分在几个并列文件里：骨架 `loop.ts`、`loop-*.ts`。
+    ...sources(join(SRC, "agent/core")).filter((one) => /\/loop(-[a-z-]+)?\.ts$/.test(one)),
   ]
     .map((one) => readFileSync(one, "utf8"))
     .join("\n");

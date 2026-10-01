@@ -1,6 +1,8 @@
 export {
   createResourceStore,
   DEFAULT_RESOURCE_LIMITS,
+  isLineageSnapshot,
+  type LineageSnapshot,
   type ResourceChunk,
   type ResourceDeclaration,
   type ResourceHandle,

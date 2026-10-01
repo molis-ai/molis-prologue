@@ -61,7 +61,7 @@ export type AgentOpeningMessage = {
   readonly preserve?: boolean;
 };
 
-export type CompactCandidate =
+type CompactCandidate =
   | { readonly kind: "skip" }
   | {
       readonly kind: "next";
@@ -101,7 +101,7 @@ export function openingToHistory(
   });
 }
 
-export function toWireMessage(
+function toWireMessage(
   record: AgentHistoryRecord,
   target?: NativeContinuationTarget,
 ): WireMessage {
@@ -245,7 +245,7 @@ export function modelVisibleText(
   ].join("\n");
 }
 
-export function modelVisibleUtf8Bytes(
+function modelVisibleUtf8Bytes(
   prefix: readonly WireMessage[],
   history: readonly AgentHistoryRecord[],
   tools: readonly ToolSpec[] = [],
@@ -253,7 +253,7 @@ export function modelVisibleUtf8Bytes(
   return utf8ByteLength(modelVisibleText(prefix, history, tools));
 }
 
-export function windowTokensFit(input: {
+function windowTokensFit(input: {
   readonly prefix: readonly WireMessage[];
   readonly history: readonly AgentHistoryRecord[];
   readonly windowTokens: number;

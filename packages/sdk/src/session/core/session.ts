@@ -1,12 +1,6 @@
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import {
-  asContextCompactionResult,
-  boundedCompactionOrigin,
-  renderContextCompactionResult,
-  type ContextCompactionRecord,
-  type ContextCompactor,
-} from "../../context/core/index.js";
-import type { PrologueHost } from "../../host/core/index.js";
+import type { ContextCompactor } from "../../context/core/index.js";
+import { decodeMetadata, encodeMetadata, type PrologueHost } from "../../host/core/index.js";
 import type {
   ModelParamDefaults,
   ModelEvent,
@@ -18,12 +12,7 @@ import type {
 import { withParamDefaults } from "../../model/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import { assertAssembled, type AssembledModules, type ScopedStorage } from "../../runtime/core/index.js";
-import {
-  assertSummaryIsBounded,
-  selectInheritedRuns,
-  type ForkInput,
-  type ForkReceipt,
-} from "./fork.js";
+import { forkSession, type ForkInput, type ForkReceipt } from "./fork.js";
 import { buildExport, readExport, type SessionExport } from "./export.js";
 import {
   assertRunStartable,
@@ -55,8 +44,10 @@ import {
 } from "./metadata.js";
 import {
   ENTRIES_KIND,
+  isPersisted,
   readEntries,
   readLedger,
+  readPersisted,
   runRecordId,
   RUN_KIND,
   secureBodyFor,
@@ -275,7 +266,7 @@ export interface Session {
   purge(preview: PurgePreview): Promise<void>;
 }
 
-export interface SessionDeps {
+interface SessionDeps {
   /** Runtime excludes recovery while the initial record is being committed. */
   readonly acquireRunStart?: (sessionId: string) => () => void;
   readonly host: PrologueHost;
@@ -408,7 +399,7 @@ function makeSession(
       return [...ephemeralInjected];
     }
     const record = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
-    const held = record?.metadata as unknown as Persisted | undefined;
+    const held = readPersisted(record);
     return held?.injected ?? [];
   };
 
@@ -442,12 +433,12 @@ function makeSession(
     serialize(() => commitPersistedNow(patch));
   const commitPersistedNow = async (patch: Partial<Persisted>): Promise<void> => {
     const current = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
-    const held = current?.metadata as unknown as Persisted | undefined;
+    const held = readPersisted(current);
     const record = await deps.store.commit({
       kind: SESSION_KIND,
       id: seed.id,
       expectedVersion: current?.version ?? version,
-      metadata: {
+      metadata: encodeMetadata({
         /*
          * **整份原样带走，再盖上要改的那几个。**
          *
@@ -460,7 +451,7 @@ function makeSession(
         runs: held?.runs ?? [...order],
         injected: held?.injected ?? [],
         ...patch,
-      } satisfies Persisted as unknown as Record<string, unknown>,
+      } satisfies Persisted),
       // 状态变更保留加密体；只有清除才作废它。
       secureBody: secureBodyFor(seed.id),
     });
@@ -803,102 +794,20 @@ function makeSession(
       });
     },
 
-    async fork(input: ForkInput): Promise<{ readonly session: Session; readonly receipt: ForkReceipt }> {
-      assertActive();
-      const committed = order.map((runId) => mintRef("run", runId));
-      const inherited = selectInheritedRuns({ committed, fork: input });
-      /*
-       * 摘要有两种来源：调用方自己给一段，或者**让引擎生成**。
-       *
-       * 生成要有摘要器。没装、或者生成挂了，都是「这一次没有摘要」
-       * ——**不带着半份父对话冒充摘要**：半份对话看起来像摘要，而
-       * 新线会照着它干活。
-       */
-      let summary = input.summary === undefined ? undefined : input.summary;
-      if (summary === undefined && input.summarise === true && deps.summariseBranch !== undefined) {
-        const older: ContextCompactionRecord[] = [];
-        for (const runRef of committed) {
-          for (const event of await this.replay(runRef)) {
-            if (event.type === "text-delta") {
-              older.push({ role: "assistant", text: event.text, source: "assistant" });
-            }
-            if (event.type === "tool-result") {
-              const origin = boundedCompactionOrigin(event.name);
-              older.push({
-                role: "tool",
-                text: `${event.name}: ${event.text}`,
-                source: "tool-result",
-                ...(origin === undefined ? {} : { origin }),
-              });
-            }
-          }
-        }
-        if (older.length > 0) {
-          try {
-            /*
-             * 生成出来的**也要过上界**，而且**超了按「这次没有摘要」
-             * 算**，不是让整次分叉失败。
-             *
-             * 超界是摘要器的毛病；让用户的分叉因为插件的毛病而做不成，
-             * 罚错了人。调用方自己写的那一段不一样——那是调用方的错，
-             * 要当面报（见下面那一句）。
-             *
-             * excerpts 返回复用同一份选择校验 / 来源包装，收成文字；
-             * 不把对象强转成字符串，也不记住跨轮摘录。
-             */
-            const raw = await deps.summariseBranch({ older });
-            const result = asContextCompactionResult(raw);
-            if (result === undefined) {
-              throw new Error("branch summariser returned neither text nor excerpts");
-            }
-            summary = assertSummaryIsBounded(
-              renderContextCompactionResult(older, result),
-              deps.branchSummaryChars,
-            );
-          } catch {
-            // 生成挂了、或者生成出来的太长，都是「这一次没有摘要」。
-            // **不编一段，也不带着半份父对话冒充摘要。**
-            summary = undefined;
-          }
-        }
-      }
-      // 调用方自己给的那一段超界是**调用方的错**，当面报。
-      summary =
-        input.summary === undefined
-          ? summary
-          : assertSummaryIsBounded(input.summary, deps.branchSummaryChars);
-
-      const child = await createSession(deps, { ephemeral: seed.ephemeral });
-      // **只搬已提交的事件账。** 打开中的批准、密钥、授权根能力和正在跑的
-      // 回合根本不在候选里——候选只有已终态的 Run。
-      for (const runRef of inherited) {
-        const events = await this.replay(runRef);
-        await child.adoptRun(runRef, events);
-      }
-      /*
-       * App 的条目跟着继承规则走：`all` 全带；`anchored` 只带指向已继承
-       * Run 的那些——一条指着没带过去的 Run 的条目，在新线上是悬空的；
-       * `none` 一条不带，带一条就是「悄悄出现」。
-       */
-      if (input.inheritance !== "none") {
-        const inheritedIds = new Set(inherited.map((one) => one.id));
-        const held = await this.entries();
-        const carried =
-          input.inheritance === "all"
-            ? held
-            : held.filter((one) => one.about !== undefined && inheritedIds.has(one.about.run.id));
-        await child.adoptEntries(carried);
-      }
-      return {
-        session: child,
-        receipt: {
-          session: child.ref,
-          parent: ref,
-          inheritance: input.inheritance,
-          inherited,
-          summary,
+    fork(input: ForkInput): Promise<{ readonly session: Session; readonly receipt: ForkReceipt }> {
+      return forkSession(
+        {
+          ref,
+          assertActive,
+          committedRuns: () => order.map((runId) => mintRef("run", runId)),
+          replay: (runRef) => this.replay(runRef),
+          entries: () => this.entries(),
+          createChild: () => createSession(deps, { ephemeral: seed.ephemeral }),
+          summariseBranch: deps.summariseBranch,
+          branchSummaryChars: deps.branchSummaryChars,
         },
-      };
+        input,
+      );
     },
 
     /** 把一本已终态事件账接过来。**只在分叉和导入时用。** */
@@ -1030,7 +939,7 @@ function makeSession(
         return Object.freeze([...ephemeralRewinds]);
       }
       const record = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
-      const held = record?.metadata as unknown as Persisted | undefined;
+      const held = readPersisted(record);
       return Object.freeze((held?.rewinds ?? []).map((one) => Object.freeze({ ...one })));
     },
 
@@ -1049,7 +958,7 @@ function makeSession(
         return ephemeralObjective;
       }
       const record = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
-      const held = record?.metadata as unknown as Persisted | undefined;
+      const held = readPersisted(record);
       return held?.objective === undefined
         ? undefined
         : (Object.freeze({ ...held.objective }) as unknown as SessionObjective);
@@ -1094,7 +1003,7 @@ function makeSession(
       // 落盘的那种**从盘上读**，不吃闭包里的旧值——别的实例改过的，
       // 这里要看得见。
       const record = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
-      const held = record?.metadata as unknown as Persisted | undefined;
+      const held = readPersisted(record);
       meta = metadataFrom(held?.meta);
       return meta;
     },
@@ -1241,7 +1150,7 @@ export async function createSession(
     kind: SESSION_KIND,
     id,
     expectedVersion: 0,
-    metadata: { state: "active" } satisfies Persisted as unknown as Record<string, unknown>,
+    metadata: encodeMetadata({ state: "active" } satisfies Persisted),
     secureBody: secureBodyFor(id),
   });
   return makeSession(deps, {
@@ -1287,7 +1196,7 @@ export async function openSession(
   if (held === undefined || held.tombstoned) {
     return undefined;
   }
-  const persisted = held.metadata as unknown as Persisted;
+  const persisted = decodeMetadata(held, isPersisted, "session");
   return makeSession(deps, {
     id: ref.id,
     state: persisted.state,

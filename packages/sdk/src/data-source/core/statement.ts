@@ -26,7 +26,7 @@ import type { QueryValue, SqlDialect } from "./registry.js";
  * 提前结束，于是后面那截露出来，多条语句那一关会拒掉它。**宁可误拒
  * 一条合法的 MySQL 语句**，也不放过一个看起来像第二条语句的东西。
  */
-export function skeletonOf(statement: string): string {
+function skeletonOf(statement: string): string {
   let out = "";
   let at = 0;
   while (at < statement.length) {
@@ -72,7 +72,7 @@ export function skeletonOf(statement: string): string {
  * **只认两种占位法**：Postgres 的 `$1`，其余方言的 `?`。要具名参数
  * 就得改这里——比让每家 App 自己发明一套好，那样最后总有一家是拼的。
  */
-export function holesOf(skeleton: string, dialect: SqlDialect): number {
+function holesOf(skeleton: string, dialect: SqlDialect): number {
   if (dialect === "postgres") {
     const seen = new Set<number>();
     for (const hit of skeleton.matchAll(/\$(\d+)/g)) {

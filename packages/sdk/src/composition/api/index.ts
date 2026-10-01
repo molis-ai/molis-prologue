@@ -1,5 +1,11 @@
+export {
+  DEFAULT_MODULE_CONFIG,
+  resolveModuleConfig,
+  type ModuleConfig,
+  type ResolvedConfig,
+} from "../core/index.js";
 export { createSystemToolRunner } from "../core/system-tools.js";
-export type { SessionControlSurface } from "../core/system-tools.js";
+export type { SessionControlSurface } from "../core/system-tools-context.js";
 export { assembleAgentContext } from "../core/agent-context.js";
 export type { AssembleAgentContext } from "../core/index.js";
 export type { SlotImplementations, SlotInput } from "../core/index.js";

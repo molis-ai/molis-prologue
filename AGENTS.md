@@ -223,7 +223,7 @@ config: {
 }
 ```
 
-**默认值仍归各模块**：树上挂的就是模块自己那份 `DEFAULT_*`，不抄数字——抄了就是两个真相，改一处忘一处。唯一的例外是 `tool` / `agent` / `session` 那几项：它们反向依赖 `runtime`，默认从这里 import 回去会成环，所以那几个数落在配置表里。
+**默认值仍归各模块**：树上挂的就是模块自己那份 `DEFAULT_*`，不抄数字——抄了就是两个真相，改一处忘一处。汇总这棵树的是装配根（`composition/core/config.ts`）。`tool` / `agent` / `session` 那几项目前仍是直接写在表里的字面数——它们原先反向依赖 `runtime`，默认从这里 import 回去会成环；汇总上移到装配根之后环已经没了，`tool.maxTimeoutMs` 已回到 `tool`，其余等有人改到时再回各自模块。**新增阈值不要照着它们写**：默认值放进所属模块，表里只挂引用。
 
 顶层只留**不是阈值**的东西：`host`、`vectorRecall` 这类实现注入（第 2 层），`rules` / `permissionMode` / `posture` 这类策略，以及 `slots` / `preset` / `audit`。**看见一个新的 `xxxLimits` 想加到顶层，就是走错门了。**
 

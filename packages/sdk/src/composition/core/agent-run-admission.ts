@@ -1,0 +1,196 @@
+/**
+ * **开始一次 Agent 运行的第一段：准入。**
+ *
+ * 从 `startAgentRun` 里拆出来的（见 `composition/README.md`）：那个函数原来是 1800 行的一条直线，现在它是
+ * 一条编排——按顺序接起几个同步段，**所有 `await` 都留在编排里**，这样拆开以后每一步的先后和微任务次数
+ * 都和原来一样。
+ */
+
+import type { RuntimeScope } from "./runtime-scope.js";
+import { APP_MODE_SURFACE_TOOLS, APP_MODE_SYSTEM_TOOLS, assertReady } from "./runtime-support.js";
+import { freezeAgentGrants } from "./agent-permissions.js";
+import { freezeSessionPackBinding } from "./session-pack-bindings.js";
+import { createPrologueError } from "../../kernel/core/index.js";
+import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
+import type { AgentLaunch } from "./agent-run-launch.js";
+
+/**
+ * **零、准入：这一次 Agent 运行能不能开始。**
+ *
+ * 解出开始输入、核工作区模式（根 / 无工作区 / 只用 App 自己的工具）、核前置状态（会话没在恢复、历史模式、
+ * 副作用账、子任务对账、槽、摘要器），再读这条会话装的那个包。**开跑这一刻读一次，之后这一轮就认它**——
+ * 「换装只对下一个 Run 生效」就是这么成立的。
+ *
+ * 全部同步，一个外部副作用都没有：核不过就是**这一次起不来**，不留半个 Run。
+ */
+export function admitAgentStart(
+  scope: Pick<
+    RuntimeScope,
+    | "assembled"
+    | "assembly"
+    | "cells"
+    | "effects"
+    | "workspace"
+    | "sessionPacks"
+    | "subagentRegistry"
+    | "recoveringSessions"
+    | "surfaces"
+  >,
+  launch: Pick<AgentLaunch, "startInput">,
+): Pick<
+  AgentLaunch,
+  | "rootRef"
+  | "session"
+  | "start"
+  | "agent"
+  | "runTool"
+  | "runCompactor"
+  | "input_context"
+  | "history"
+  | "subagentOptions"
+  | "noWorkspace"
+  | "appMode"
+  | "rootless"
+  | "grants"
+  | "installed"
+  | "appModeAllowed"
+> {
+  const {
+    assembled, assembly, cells, effects, workspace, sessionPacks, subagentRegistry,
+    recoveringSessions, surfaces,
+  } = scope;
+  const { startInput } = launch;
+
+  // `rootRef` 下面会按工作区模式改写，其余照原样解出来。
+  let { rootRef } = startInput;
+  const {
+    session,
+    workspace: workspaceMode,
+    grants: requestedGrants,
+    start,
+    agent,
+    runTool,
+    compactor: runCompactor,
+    context: input_context,
+    history,
+    subagents: subagentOptions,
+  } = startInput;
+  assertReady(cells.state);
+  assertAssembled(assembled, "agent", "Running an Agent");
+  const noWorkspace = workspaceMode === "none";
+  // No root, but the App's own tools. Everything that needs a root stays out, exactly as for "none".
+  const appMode = workspaceMode === "app";
+  const rootless = noWorkspace || appMode;
+  const grants = freezeAgentGrants(requestedGrants);
+  if (rootRef !== undefined) rootRef = Object.freeze({ ...rootRef });
+  if (workspaceMode !== undefined && workspaceMode !== "required" && !rootless) {
+    throw createPrologueError("AGENT_START_INVALID", "Unknown Agent workspace mode.");
+  }
+  if (appMode) {
+    if (grants !== undefined || rootRef !== undefined || start.rootRef !== undefined || runTool !== undefined ||
+        subagentOptions !== undefined || agent.toolNames === undefined ||
+        agent.workingDirectory !== undefined || (agent.skillNames?.length ?? 0) > 0 ||
+        (agent.mcpConnections?.length ?? 0) > 0 || (agent.mount?.sources?.length ?? 0) > 0 ||
+        (agent.mount?.artifacts?.length ?? 0) > 0 ||
+        Object.keys(input_context ?? {}).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails"].includes(key))) {
+      throw createPrologueError("AGENT_START_INVALID", "An App-tools Agent names its tools explicitly and cannot carry a root, runner, subagents, skills, MCP, mounts, or workspace context.");
+    }
+  } else if (noWorkspace) {
+    if (grants !== undefined || rootRef !== undefined || start.rootRef !== undefined || runTool !== undefined ||
+        subagentOptions !== undefined || agent.toolNames === undefined || agent.toolNames.length !== 0 ||
+        agent.workingDirectory !== undefined || (agent.skillNames?.length ?? 0) > 0 ||
+        (agent.mcpConnections?.length ?? 0) > 0 || (agent.mount?.sources?.length ?? 0) > 0 ||
+        (agent.mount?.artifacts?.length ?? 0) > 0 ||
+        Object.keys(input_context ?? {}).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails"].includes(key))) {
+      throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent requires explicit toolNames: [] and cannot carry a root, tools, subagents, or workspace context.");
+    }
+  } else if (rootRef === undefined || workspace.get(rootRef) === undefined) {
+    throw createPrologueError("ROOT_NOT_FOUND", "An Agent needs an available authorized workspace root.");
+  }
+  if (recoveringSessions.has(session.ref.id)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "This session is being recovered; start a new run only after recovery finishes.");
+  if (history !== undefined && history !== "session") {
+    throw createPrologueError(
+      "AGENT_START_INVALID",
+      `Unknown history mode "${String(history)}"; only "session" continues a conversation.`,
+    );
+  }
+  if (history === "session" && start.messages.every((message) => message.role !== "user")) {
+    throw createPrologueError(
+      "AGENT_START_INVALID",
+      "A continuation still needs a new user task.",
+    );
+  }
+  if (effects.effectRecoveryIssue !== undefined) {
+    throw createPrologueError(
+      "EFFECT_RECONCILE_REQUIRED",
+      "This session's side-effect ledger could not be recovered; reconcile before continuing.",
+    );
+  }
+  if (
+    subagentRegistry.requiresReconciliation(session.ref.id)
+  ) {
+    throw createPrologueError(
+      "EFFECT_RECONCILE_REQUIRED",
+      "This session has an unsettled side effect; reconcile it before starting another agent run.",
+    );
+  }
+  /*
+   * 槽也要核。**只报状态不拦调用的话，`disabled` 就是一句谎话**
+   * ——App 明确关掉了，回执照实报了，然后那段逻辑照跑。
+   */
+  assertSlotReady(assembly, "agent-loop", "Running an Agent");
+  assertSlotReady(assembly, "context-pack", "Running an Agent");
+  assertSlotReady(assembly, "model-protocol", "Running an Agent");
+  if (!noWorkspace) assertSlotReady(assembly, "tool-executor", "Running an Agent");
+  /*
+   * 显式摘要器可以填补未装配的默认槽，不能绕过明确关掉的槽。
+   */
+  if (
+    runCompactor !== undefined &&
+    assembly.slots["context-compaction"].state === "disabled"
+  ) {
+    throw createPrologueError(
+      "RUNTIME_MODULE_UNAVAILABLE",
+      'Running an Agent needs the "context-compaction" slot, which is disabled.',
+    );
+  }
+  if (
+    input_context?.compactAboveTokens !== undefined &&
+    (!Number.isInteger(input_context.compactAboveTokens) ||
+      input_context.compactAboveTokens < 1)
+  ) {
+    throw createPrologueError(
+      "AGENT_START_INVALID",
+      "compactAboveTokens must be a positive integer.",
+    );
+  }
+
+  /*
+   * 零、这条会话装了什么包。**开跑这一刻读一次，之后这一轮就认它。**
+   *
+   * 「换装只对下一个 Run 生效」是这么成立的：下面所有由它算出来的
+   * 东西（配置、工具名单、技能名单、执行器）都在这一次里冻住，中途
+   * 改那张表碰不到已经开跑的这一个。
+   */
+  const installed = freezeSessionPackBinding(sessionPacks.get(session.ref.id));
+  if (noWorkspace && (installed?.pack.tools.length ?? 0) > 0) {
+    throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent cannot use a Session pack that contributes tools.");
+  }
+  // The root-free tools an App-tools Run may name: the system ones, plus the interface tools while a surface this
+  // Session may drive is attached. The same list bounds the Run's own tool names and its Character's.
+  const appModeAllowed: readonly string[] = surfaces.list().some((one) => one.open && (one.owner === undefined || one.owner.id === session.ref.id))
+    ? [...APP_MODE_SYSTEM_TOOLS, ...APP_MODE_SURFACE_TOOLS] : APP_MODE_SYSTEM_TOOLS;
+  if (appMode) {
+    // Only this Session's own pack tools and the root-free system tools. A name outside both is refused here,
+    // before anything is frozen, rather than surfacing later as a tool that cannot run.
+    const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+    const allowed = appModeAllowed;
+    const outside = (agent.toolNames ?? []).filter((name) => !own.has(name) && !allowed.includes(name));
+    if (outside.length > 0) {
+      throw createPrologueError("AGENT_START_INVALID", `An App-tools Agent cannot use ${outside.sort().join(", ")}: only this Session's pack tools and ${allowed.join(", ")}.`);
+    }
+  }
+
+  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, subagentOptions, noWorkspace, appMode, rootless, grants, installed, appModeAllowed };
+}
+

@@ -5,6 +5,7 @@ import {
   type ExactRef,
 } from "../../kernel/core/index.js";
 import {
+  listAllOfKind,
   normalizeSandboxGrants,
   type HostStorage,
   type SandboxGrants,
@@ -33,7 +34,7 @@ import {
 /**
  * 有界 Effect 快照。存储层只认这一份已经校验的形状，不接受任意对象。
  */
-export type StoredEffectState =
+type StoredEffectState =
   | "prepared"
   | "awaiting-approval"
   | "authorized"
@@ -44,7 +45,7 @@ export type StoredEffectState =
   | "failed"
   | "reconcile-required";
 
-export interface StoredEffectProposal {
+interface StoredEffectProposal {
   readonly kind: EffectKind;
   readonly subject: PolicySubject;
   readonly origin: EffectOrigin | undefined;
@@ -66,12 +67,12 @@ export interface StoredEffectRecord {
   readonly preparedAtMs: number;
 }
 
-export interface StoredPendingRecord {
+interface StoredPendingRecord {
   readonly id: string;
   readonly held: HeldPending;
 }
 
-export interface PolicyLoad {
+interface PolicyLoad {
   readonly effects: readonly StoredEffectRecord[];
   readonly pendings: readonly StoredPendingRecord[];
   readonly effectIssue: Error | undefined;
@@ -578,24 +579,6 @@ function decode(bytes: Uint8Array): unknown {
   }
 }
 
-async function listKind(
-  storage: Pick<HostStorage, "list">,
-  kind: string,
-): Promise<readonly StorageRecord[]> {
-  const records: StorageRecord[] = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await storage.list(
-      cursor === undefined ? { kind, limit: 100 } : { kind, limit: 100, cursor },
-    );
-    records.push(...page.records);
-    if (page.cursor === undefined || page.records.length === 0) {
-      return records;
-    }
-    cursor = page.cursor;
-  }
-}
-
 function pendingMeta(_id: string, held: HeldPending): Record<string, unknown> {
   return {
     format: FORMAT,
@@ -748,7 +731,7 @@ export function createStoredPolicy(
       ): Promise<{ records: unknown[]; issue: Error | undefined }> => {
         let listed: readonly StorageRecord[];
         try {
-          listed = await listKind(storage, kind);
+          listed = await listAllOfKind(storage, kind);
         } catch (error) {
           return {
             records: [],

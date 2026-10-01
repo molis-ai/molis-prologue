@@ -399,7 +399,7 @@
 | 钩子可改输入同时仍询问；稍后求值不是允许 | [钩子总线](../modules/hooks/bus.md) |
 | 工具派出前，上一轮观察必须处理完 | [Agent 循环](../engines/agent/loop.md) |
 | 完成后通知可配总是 / 只失败；不接受任意网址 | [Agent 控制](../engines/agent/control.md) |
-| 子任务默认模型与推理力度、打断说明来自 Runtime 默认 | [能力装配](../kernel/runtime/composition.md) |
+| 推理力度的默认档来自 Runtime 配置（`config.model.reasoningEffort`）；子任务默认模型、打断说明**不设 Runtime 默认** | [能力装配](../kernel/runtime/composition.md) |
 | Skill 人可点名、允许自动选用，默认不乱调 | [Skill 定义](../modules/skill/definition.md) |
 | 截断必须标明；网页抓取惰性有界 | [工具调用](../modules/tool/invoke.md) |
 | 写入排队按解析后真实路径 | [补丁](../modules/workspace/patch.md) |

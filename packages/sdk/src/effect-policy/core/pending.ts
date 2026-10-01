@@ -96,7 +96,7 @@ export interface PendingLedger {
   onStoreFailure(sink: (id: string, error: unknown) => void): void;
 }
 
-export interface PendingLedgerInternals {
+interface PendingLedgerInternals {
   readonly public: PendingLedger;
   peek(id: string): HeldPending | undefined;
   install(id: string, held: HeldPending): void;

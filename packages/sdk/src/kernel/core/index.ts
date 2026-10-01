@@ -1,6 +1,7 @@
 export type { RandomSource } from "./random-port.js";
 export {
   mintRef,
+  versionedKey,
   isPackageId,
   isSemanticVersion,
   validateAppIdentity,
@@ -25,6 +26,6 @@ export {
 } from "./clock.js";
 export { takeSecretBytes, zeroize, type SecretIngress } from "./secret.js";
 export { globToRegExp, assertGlobIsUsable } from "./glob.js";
-export { fingerprintText, stableStringify } from "./fingerprint.js";
+export { fingerprintJson, fingerprintText, stableStringify } from "./fingerprint.js";
 export { sniffMediaType } from "./media-type.js";
 export { bytesToLatin1, decodeBase64 } from "./base64.js";

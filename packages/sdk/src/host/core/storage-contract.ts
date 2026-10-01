@@ -60,6 +60,77 @@ export interface HostStorage {
 }
 
 /**
+ * 把某一种记录**整种翻完**：一页一页取，直到没有下一页。
+ *
+ * 每页一百条。只用 `list`——所以传 `Pick<HostStorage, "list">` 就够，
+ * 不必递整个存储。两个模块各写过一份一模一样的这一段，合在合同旁边。
+ */
+export async function listAllOfKind(
+  storage: Pick<HostStorage, "list">,
+  kind: StorageKind,
+): Promise<readonly StorageRecord[]> {
+  const records: StorageRecord[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await storage.list(
+      cursor === undefined ? { kind, limit: 100 } : { kind, limit: 100, cursor },
+    );
+    records.push(...page.records);
+    if (page.cursor === undefined || page.records.length === 0) {
+      return records;
+    }
+    cursor = page.cursor;
+  }
+}
+
+/** 一个普通对象：不是 `null`，也不是数组。各种记录的形状守卫都从它起手。 */
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** 一个全是字符串的数组。 */
+export function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((one) => typeof one === "string");
+}
+
+/**
+ * 把一条存储记录的 `metadata` 读成某个形状。**形状不对就是损坏**，明确失败。
+ *
+ * 存储只保证「是个对象」，各读者各有各的形状。以前读者直接 `as unknown as` 强转：记录损坏、
+ * 或者被别的写者写成了别的形状，要到远处以 `undefined` 访问的形式才炸；有的路径还会把坏的
+ * 内容整份带走再提交，原样写回去。现在失败在读的这一刻，码是 `STORAGE_RECONCILE_REQUIRED`
+ * ——和 Host 存储解不开一条记录是同一个码，说的也是同一件事：这条记录要人去对账。
+ *
+ * 守卫**只核读者真的要解引用的字段**。认得的字段类型不对才算坏；缺省的可选字段（旧记录没有
+ * 后来才加的字段）和多出来的字段都放行，那不是损坏。`what` 是给人看的记录种类，不带 id 或路径。
+ */
+export function decodeMetadata<T>(
+  record: Pick<StorageRecord, "metadata">,
+  accepts: (metadata: unknown) => metadata is T,
+  what: string,
+): T {
+  const metadata: unknown = record.metadata;
+  if (!accepts(metadata)) {
+    throw createPrologueError(
+      "STORAGE_RECONCILE_REQUIRED",
+      `A stored ${what} record is damaged and cannot be read as one; it needs to be reconciled by hand.`,
+    );
+  }
+  return metadata;
+}
+
+/**
+ * 把一个有形状的对象交给存储当 `metadata`。
+ *
+ * **这一个方向本来就安全**：任何对象都是一个字段表。需要这一处断言，只是因为 TypeScript 的
+ * `interface` 没有索引签名，不能直接赋给 `Record<string, unknown>`。集中在这里，免得每个写者
+ * 各写一遍 `as unknown as`——写者仍用 `satisfies <形状>` 让编译器核字段，这里不拷贝、不改值。
+ */
+export function encodeMetadata<T extends object>(value: T): Readonly<Record<string, unknown>> {
+  return value as unknown as Readonly<Record<string, unknown>>;
+}
+
+/**
  * `kind` 与 `id` 是寻址片段，不是路径。只允许一段安全字符，
  * 挡住空字节、路径分隔符和 `..`——正规化在这里做完，
  * 而不是让每个调用方各自小心。

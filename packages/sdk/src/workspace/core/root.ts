@@ -715,14 +715,14 @@ export const MAX_FIND = 200;
 /** 行窗与编辑读取的字节上限（整份读仍是 64KB）。 */
 export const MAX_LARGE_READ = 2 * 1024 * 1024;
 /** 正则检索最多读几份文件。**有界**——这一档是逐份读的。 */
-export const MAX_SEARCH_FILES = 200;
+const MAX_SEARCH_FILES = 200;
 /** 正则检索最多回几条。 */
-export const MAX_SEARCH_MATCHES = 100;
+const MAX_SEARCH_MATCHES = 100;
 /** 一条摘录最多几个字符。一行几万字符不该整条进事件。 */
 const MAX_EXCERPT = 200;
 
 /** 走多少个目录就停。深目录树上这是自保，不是策略。 */
-export const MAX_FIND_DIRS = 500;
+const MAX_FIND_DIRS = 500;
 
 
 /**

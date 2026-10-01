@@ -24,6 +24,20 @@ export function fingerprintText(text: string): string {
 }
 
 /**
+ * 把一个值 `JSON.stringify` 之后取指纹。
+ *
+ * **键按插入顺序走**，所以只适合键序由代码里的字面量固定下来的值（冻住的开始
+ * 输入、一笔提案的形状）。要「同一份东西不管谁先被赋值都算出同一个指纹」，
+ * 用下面的 `stableStringify`——**两者算出的值不同，不能互换**，换了会让已经
+ * 落盘的指纹对不上。
+ *
+ * 四个模块各写过一份一模一样的这一行，合在这里。
+ */
+export function fingerprintJson(value: unknown): string {
+  return fingerprintText(JSON.stringify(value));
+}
+
+/**
  * 先把对象拍成**跟键顺序无关**的一句话，再交给上面那个。
  *
  * `JSON.stringify` 按键的插入顺序走，所以 `{a:1,b:2}` 和 `{b:2,a:1}`

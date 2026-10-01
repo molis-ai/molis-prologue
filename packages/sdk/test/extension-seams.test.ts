@@ -30,7 +30,7 @@ function sources(dir: string): string[] {
 describe("扩展缝清单", () => {
   const catalogue = readFileSync(CATALOGUE, "utf8");
 
-  it("**十个槽一个不少地在表上**", () => {
+  it("**每个槽一个不少地在表上**", () => {
     const missing = SLOT_NAMES.filter((one) => !catalogue.includes(`\`${one}\``));
     expect(missing, "这几槽在闭集里但表上没有").toEqual([]);
   });

@@ -1,0 +1,70 @@
+/**
+ * **重启恢复：把落盘的东西读回来。**
+ *
+ * 异步，且顺序有意义。读不出来的那几类不拦住建 Runtime，由 `listOpenWork` 如实报「查不到」。
+ */
+
+import type { RuntimeScope } from "./runtime-scope.js";
+import { assertClockAdvanced } from "../../kernel/core/index.js";
+import { openSession, listUnfinishedRuns } from "../../session/core/index.js";
+import { recoverSubagents } from "./subagent-recovery.js";
+
+/**
+ * 把落盘的东西读回来：血缘、尝试账、Goal、资产、板、投递、后台命令、等待、队列、
+ * 副作用链，以及子任务关系。
+ *
+ * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
+ * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
+ */
+export async function restoreDurableState(scope: RuntimeScope): Promise<void> {
+  const {
+    input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
+    boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps,
+  } = scope;
+
+  // 把已发布的血缘和保留窗口读回来。**不读就等于每次重启血缘都是空的**
+  // ——一份预览会因为「找不到父母」被判成断链，明明它的原件还在。
+  await resources.hydrate();
+  // 尝试账也读回来：崩溃之后「派出没派出」要问得出来。
+  await functionEngine.hydrate();
+  // **重启后先把 Goal 读回来**，否则这张表只剩这个进程里发生过的。
+  await goals.hydrate();
+  await artifacts.hydrate();
+  await boards.hydrate();
+  await delivery.hydrate();
+  // Commands recorded running by the process that is gone are cut off; waits on them, or on what changed while
+  // nobody was running, fire now.
+  await background.hydrate(await clockMs());
+  await waits.hydrate();
+  await waits.check(await clockMs());
+  /*
+   * **队列也读回来。** 不读的话，「重启恢复队列」就只是一句注释——
+   * 排在盘上的那几条会安静地永远不跑，而 App 那边显示它们还排着。
+   */
+  await queue.hydrate();
+  await effects.hydrate(
+    assertClockAdvanced(cells.lastClock, (cells.lastClock = await input.host.readClock())),
+  );
+  /*
+   * 子任务关系从 Host 读回来。Runtime 创建完成后，同步 list/get 就能
+   * 查到；终态以原子 Run 的已提交事实为准，未知的标对账，不自动重派。
+   */
+  await recoverSubagents({
+    rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
+    restore: (entry) => subagentRegistry.restore(entry),
+    openSession: (ref) => openSession(sessionDeps(), ref),
+    /*
+     * 那本账读不出来**不拦住建 Runtime**。
+     *
+     * 拦住的话，「查不到和没有打开的分得开」这句话就没机会说了——连
+     * `listOpenWork()` 都问不出来。读不出来时每一笔子任务按 `unknown`
+     * 处理，也就是全部落到对账上；当成空集才是错的那一种。
+     */
+    unfinishedRunIds: await listUnfinishedRuns(store).then(
+      (rows) => new Set(rows.map((one) => one.runId)),
+      () => "unknown" as const,
+    ),
+    maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars,
+  });
+  subagentRegistry.refreshCurrentProjection();
+}

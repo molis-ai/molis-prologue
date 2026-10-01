@@ -7,7 +7,7 @@ import type { NativeContentBlock, StopReason, ToolCall } from "../core/types.js"
  * 同一 Run 续接要的闭合序列。未知块、缺签名、坏 JSON 一律得不到
  * 可重放的完整响应。
  */
-export type AnthropicContentCollector = {
+type AnthropicContentCollector = {
   observe(parsed: unknown): "tool" | "signature" | "other";
   /** 坏 JSON、未知帧：公开事件仍可走，原生续接不能当完整。 */
   noteInvalid(): void;

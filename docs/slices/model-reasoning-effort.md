@@ -23,7 +23,7 @@ App → session.startRun({ params }) / runtime.startAgentRun({ start: { params }
 
 - 参数合同与闭集归 Model（`model/core/adapter.ts`）。
 - 翻译归两份内置 adapter（`model/plugin/`）。
-- 默认档归 Runtime 配置（`runtime/core/config.ts` 的 `config.model`），由装配根在开跑那一刻按会话解析并冻住。
+- 默认档归 Runtime 配置（装配根 `composition/core/config.ts` 的 `config.model`；该文件原在 `runtime/core/`，2026-10-01 上移），由装配根在开跑那一刻按会话解析并冻住。
 - Session 只把参数传下去；不长自己的默认。
 
 ## 四层

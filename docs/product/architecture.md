@@ -238,6 +238,8 @@ Agent 先基于读取到的内容生成变更提案和 Diff。Host 应用前验�
 
 同一信任边界内，原始输入由一个 owner 解码和映射错误；下游消费已验证类型。不重复解析，不为每层复制 validator。只有协议字节兼容、内容完整性或真实安全需求要求时才使用 digest/checksum。
 
+**存储记录的 `metadata` 就是持久化边界。** 存储只保证「是个对象」，各读者各有各的形状：读者用 `decodeMetadata`（`host/core/storage-contract.ts`）读成自己的形状，守卫**只核要解引用的字段**——认得的字段类型不对才算坏，缺省的可选字段（旧记录没有后来才加的字段）和多出来的字段都放行；形状不对是 `STORAGE_RECONCILE_REQUIRED`（和 Host 存储解不开一条记录同一个码），消息只说记录种类，不带 id 和路径。写者用 `encodeMetadata` 交出去，仍用 `satisfies <形状>` 让编译器核字段。不再在各处 `as unknown as` 强转。读者各自选怎么对待坏记录：按 id 读就失败；扫一批的，已有「记一笔」口子的（会话搜索的 `unreadable`）就记，没有的（登记表按作用域列）只放过**说不清自己属于哪个作用域**的那一条，属于本作用域而形状坏了的仍然失败；启动时读回来的几样（血缘图、尝试账）坏了就让建 Runtime 失败——派出过没有答不出，就不能装作没发生过。
+
 ## 13. Composition 与依赖方向
 
 - 唯一 composition root 构造 Runtime 并注入实际 Adapter/Host。
@@ -245,6 +247,16 @@ Agent 先基于读取到的内容生成变更提案和 Diff。Host 应用前验�
 - Adapter 实现 owner Port；Provider adapter 不拥有 Session 或 Agent 状态。
 - 消费 App 的 adapter 只把 Prologue public fact 映射为产品交互，不 deep import internal。
 - 测试 double 实现相同 Port，但不能宣称具备真实 Host 安全。
+
+**层方向与模块间依赖。** 每个模块的 README 声明自己属于哪一层（内核层 / 引擎层 / 模块层 / 测试替身）。方向是：
+
+- **内核层只依赖内核层**，外加 `host/core`——Host 的合同与 Port 是最底层。
+- **模块层不依赖引擎层。**
+- **谁都不依赖装配根（`composition`）和测试替身（`testing`）。** 装配根和测试替身可以依赖任何模块。
+- **跨模块只走对方的 `core/index.ts`。** 只有两处点名的例外：装配根接各模块的 `plugin/`（适配器），测试替身复用 Host 的真实路径规则。公开入口只从各模块的 `api/index.ts` 转出。
+- **模块之间不成环。** 静态 import、`export … from`、`import type`、动态 `import()` 和 `import("…").X` 类型表达式都算一条边，任意长度的环都不许。
+
+这几条**没有存量例外**，由 `packages/sdk/test/live-tree.test.ts` 机械守住。两个模块互相需要同一样东西时，把它沉到下层，或让装配根接线；不要用类型 import 绕开——类型 import 也是边。
 
 不要引入全局 DI container、Service Locator、任意动态模块加载或无第二实现需求的 strategy registry。
 
@@ -261,6 +273,8 @@ Agent 先基于读取到的内容生成变更提案和 Diff。Host 应用前验�
 第 4 条是完成证据的下限：内存假 Host 只能证明状态机，不能证明安全或原生行为。缺 Key、缺环境导致真实证据没跑时必须写明「未跑」，不得用跳过或 Mock 顶替。
 
 测试断言公开输入、输出、事件、状态变化、副作用和回执。source/AST 检查只用于依赖方向、公开 exports 和硬安全禁令，不替代产品行为。
+
+**公开面是快照守着的。** `package.json` 的 `exports` 列出的每个入口，其导出的名字和种类写在 `packages/sdk/test/__snapshots__/public-surface.txt`；增删改名都要有意更新（`pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u`）。`Runtime` 句柄的成员分三档——A 有真实消费者、B 公开能力暂无消费者、C 基础设施 / 诊断回显（成员上标 `@internal`，不是稳定的 App 合同）；新增成员要在 `public-surface.test.ts` 里表态归哪一档，漏了就红。 快照里带 `[experimental]` 的名字（没有真实消费者、或没接到 Runtime 上）不承诺稳定，见 [`packages/sdk/README.md`](../../packages/sdk/README.md)。
 
 `Archive/` 永不进入 build、typecheck、test、package 或发布输入。
 

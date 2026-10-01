@@ -1,4 +1,4 @@
-export type { AgentLoop, AgentLoopInput } from "./loop.js";
+export type { AgentLoop, AgentLoopInput } from "./loop-contract.js";
 export {
   DEFAULT_GUARDRAIL_TIMEOUT_MS,
   runGuardrails,

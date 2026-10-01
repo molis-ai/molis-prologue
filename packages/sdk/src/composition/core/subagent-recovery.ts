@@ -125,7 +125,7 @@ function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
  * 谁也不知道对不对。混成一个值，一次索引损坏就会把还在跑的子任务全部
  * 判成已完成。
  */
-export type UnfinishedRunIds = ReadonlySet<string> | "unknown";
+type UnfinishedRunIds = ReadonlySet<string> | "unknown";
 
 async function inspectRow(input: {
   readonly row: StoredSubagent;

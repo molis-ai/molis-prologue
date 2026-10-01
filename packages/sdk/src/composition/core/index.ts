@@ -1,3 +1,9 @@
+export {
+  DEFAULT_MODULE_CONFIG,
+  resolveModuleConfig,
+  type ModuleConfig,
+  type ResolvedConfig,
+} from "./config.js";
 export { assembleAgentContext } from "./agent-context.js";
 export type { AssembleAgentContext } from "./agent-context.js";
 export type { SlotImplementations, SlotInput } from "./runtime.js";

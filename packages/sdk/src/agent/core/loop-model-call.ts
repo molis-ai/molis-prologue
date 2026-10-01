@@ -1,0 +1,598 @@
+/**
+ * **一次模型调用**：发出前的检查（`prepareModelCall`）、逐个目标逐次尝试地发出去（`callModel`），
+ * 以及流解析器的回调和退避的几个小函数。
+ *
+ * 阶段之间只传两样东西：作用域 `scope`（这一跑的账与规则）和这一轮自己的状态 `turnState`。
+ */
+
+import {
+  createPrologueError,
+  errorFromUnknown,
+  type PrologueError,
+  type RandomSource,
+} from "../../kernel/core/index.js";
+import type { ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
+import {
+  canSendAgain,
+  decidePromptCache,
+  decideRetry,
+  estimateTokens,
+  mergeUsageSnapshot,
+  prepareWire,
+  unknownUsage,
+  type ModelEvent,
+  type ModelTarget,
+  type ProtocolAdapter,
+  type RetryPolicy,
+  type RetrySignal,
+  type ToolCall,
+  type WireMessage,
+} from "../../model/core/index.js";
+import { isContextOverflow, microCompactObservations } from "../../context/core/index.js";
+import type { BoundAttachments } from "../../resource/core/index.js";
+import { isToolAllowed } from "./start-input.js";
+import {
+  assertWindowFits,
+  historyToWire,
+  type NativeContinuationTarget,
+} from "./compaction-history.js";
+import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
+
+const MAX_OVERFLOW_COMPACTIONS = 2;
+
+/**
+ * **发出前的检查**：附件走同一道门、熔断、超预算先压一次、窗口放不放得下、两本账的上限。
+ *
+ * 上限已到就一轮也不发——出网次数为零。返回绑好的附件；返回 `undefined` 表示这一轮已经收了尾
+ * （终态写回了控制面、事件发了），调用方直接结束整次运行。
+ */
+export async function prepareModelCall(scope: LoopScope, turnState: TurnState): Promise<BoundAttachments | undefined> {
+  const {
+    input, state, budget, breaker, windowTokens, history, done, concludeHalt, stopIfHalted,
+    prefix, visibleTokens, applyModelBoundary, compactOnce,
+  } = scope;
+  // 准备阶段也在保护里。循环里抛出来没人接的话，Run 会停在半路——
+  // 既没结束也没失败，和单次调用那边是同一个坑。
+  let bound: BoundAttachments;
+  try {
+    // 附件走和单次调用**同一道门**。循环里另开一条路就等于给自己留了
+    // 个绕过核对的暗门——第一轮过了不代表后面每一轮都过，中途被撤或
+    // 过期要立刻生效。
+    bound = input.work.bindAttachments(
+      input.recipe.start.attachments ?? [],
+      (await input.run.now()).wallTimeMs,
+    );
+    // 预算先问。**上限已到就一轮也不发。** 循环里每一轮都要问——
+    // 第一轮还在预算里不代表第十轮还在。
+    //
+    // 两本账各问一次：Runtime 那本管「这台机器一共花了多少」，
+    // 这一跑这本管「这一跑花了多少」。少问一本，另一本就形同虚设。
+    /*
+     * 熔断在**发出之前**判。停在这里，出网次数为零——判在发完之后
+     * 等于「先烧一次再说」。
+     */
+    const hit = breaker.tripped();
+    if (hit !== undefined) {
+      // **既不是完成也不是失败。** 会话留着，人给新指示之后接着跑。
+      input.guards.control.settle("stopped");
+      input.run.emit({ type: "circuit-tripped", reason: hit.reason, count: hit.count, why: hit.why });
+      return;
+    }
+    /*
+     * **超预算就先压一次再发。**
+     *
+     * 判据是估出来的 token 数：报的那个数要等对方回话才有，而压缩
+     * 要在发出之前做完。
+     */
+    const aboveTokens = input.guards.compactAboveTokens;
+    if (
+      aboveTokens !== undefined &&
+      visibleTokens() >= Math.min(windowTokens, state.compactedContextTokens + aboveTokens)
+    ) {
+      const compacted = await compactOnce();
+      if (compacted.status === "cancelled") {
+        concludeHalt(turnState.pending, false);
+        return;
+      }
+      if (compacted.status === "failed") {
+        if (stopIfHalted(turnState.pending, false)) {
+          return;
+        }
+        // 压是为了省窗口，不是窗口已经放不下：放得下、调用方又允许，就用原来的接着跑。
+        let fits = false;
+        if (input.guards.continueWhenCompactionFails === true) {
+          try {
+            assertWindowFits({ prefix: prefix(), history, windowTokens, tools: input.recipe.toolSpecs() });
+            fits = true;
+          } catch { /* 放不下：照旧失败 */ }
+        }
+        if (!fits) {
+          done({ type: "failed", error: compacted.error });
+          return;
+        }
+        state.compactedContextTokens = visibleTokens();
+      }
+    }
+    // 压缩是异步的：摘要在飞时请求的暂停/取消/转向，在发出之前生效。
+    if (!(await applyModelBoundary())) {
+      concludeHalt(turnState.pending, false);
+      return;
+    }
+    assertWindowFits({
+      prefix: prefix(),
+      history,
+      windowTokens,
+      tools: input.recipe.toolSpecs(),
+    });
+    input.run.usage.assertCanDispatch();
+    budget.turnStarted();
+    budget.assertCanDispatch(await input.run.now());
+  } catch (error) {
+    done({ type: "failed", error: errorFromUnknown(error) });
+    return;
+  }
+  return bound;
+}
+
+/**
+ * **这一轮流进来的事件怎么收**：正文累加、工具调用入列、用量和停止原因记下、失败先攥着，其余照原样转发。
+ * 流里一条只读调用拼完整，就在流还没结束时提前开跑（见 `startEarly`）。
+ *
+ * 回调绑在**这一轮**的 `turnState` 上——迟到的帧只会写到它所属那一轮。
+ */
+function createParserEmit(scope: LoopScope, turnState: TurnState): (event: ModelEvent) => void {
+  const { input, budget, earlyStarts, needsReconcile, runCancelled, invokeCall } = scope;
+  /**
+   * 流里刚拼完整的一条调用，能不能现在就开跑。
+   *
+   * 三条判据：**只对不改世界的那一档**（`safe-read`）；**只对这一批的
+   * 前缀**——前面有一条没提前，后面的也不提前，顺序是合同的一部分，
+   * 一条读可能依赖前面那条写；名单、预算、取消和原路同一份判据，核不过
+   * 就不提前，留给原路照常报错。结果先攥着，流结束后按原顺序消费——
+   * 外面看到的顺序一个字不变，变的只有等待时间。
+   */
+  const startEarly = (call: ToolCall): void => {
+    if (input.work.invoker.registrationOf?.(call.name)?.effectKind !== "safe-read") return;
+    if (turnState.pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;
+    if (!isToolAllowed(input.recipe.frozen, call.name)) return;
+    if (runCancelled() || input.guards.control.shouldInterrupt()) return;
+    try {
+      budget.toolCallStarted();
+    } catch {
+      return;
+    }
+    const started = input.run.now().then((now) => invokeCall(call, now));
+    // 失败留到流后按原路处理；这里只是不让它变成没人接的拒绝。
+    started.catch(() => undefined);
+    earlyStarts.set(call.id, started);
+  };
+  const parserEmit = (event: ModelEvent): void => {
+    if (event.type === "completed") {
+      turnState.lastStop = event.stopReason;
+    }
+    if (event.type === "usage") {
+      turnState.reportedUsage = mergeUsageSnapshot(turnState.reportedUsage, event.receipt);
+    }
+    /*
+     * 解析器自己发的终态**也要写回控制面**。
+     *
+     * 它是另一条出口：流坏了、对方拒答、内容被过滤，这几种都由
+     * 解析器直接发 `failed`，不经过循环里那几处 `done`。漏了这一条，
+     * 恰恰是最该看见「失败了」的几种情况下界面还显示「在跑」。
+     */
+    if (event.type === "cancelled") {
+      if (needsReconcile()) {
+        return;
+      }
+      if (runCancelled()) {
+        input.guards.control.settle(
+          input.guards.control.state === "stopped" ? "stopped" : "cancelled",
+        );
+      }
+      return;
+    }
+    if (event.type === "failed") {
+      if (needsReconcile()) {
+        return;
+      }
+      // 先结清当前调用，再将失败同步给控制面和 Run 事件账。
+      turnState.failure = event;
+      return;
+    }
+    if (event.type === "tool-call") {
+      turnState.pending.push(event.call);
+      // **先入账再调用。**
+      input.run.emit(event);
+      startEarly(event.call);
+      return;
+    }
+    if (event.type === "text-delta") {
+      turnState.turnText += event.text;
+      input.run.emit(event);
+      return;
+    }
+    /*
+     * 推理和未知帧**照原样转发出去，但不进 `turnText`**。
+     *
+     * 两件事各有理由：
+     *   · 不转发的话，Agent 这条路上它们就消失了——单次调用看得见、
+     *     循环里看不见，同一条协议在两条路上说的话就不一样了。
+     *   · 不进 `turnText` 是因为 `turnText` 会作为「这一轮说了什么」
+     *     回到下一轮的历史里。**推理进了历史，换一个协议续跑时就会
+     *     被当成对方的原生推理送回去**——那是拿 A 模型的思考冒充 B
+     *     模型的。未知帧同理：没读懂的东西不该变成模型说过的话。
+     */
+    if (
+      event.type === "model-reported" ||
+      event.type === "reasoning-delta" ||
+      event.type === "unknown" ||
+      // 用量也照原样转发：**不转发的话「这次花了多少」在 Agent
+      // 这条路上就看不见**，而单次调用那边看得见——同一条协议在
+      // 两条路上说的话就不一样了。
+      event.type === "usage"
+    ) {
+      input.run.emit(event);
+      return;
+    }
+  };
+
+  return parserEmit;
+}
+
+/**
+ * **一次模型调用**：主目标排头、备选跟在后面，每个目标内部带重试；中间穿着前缀指纹、提示缓存、
+ * 对方报窗口溢出时压一次再续、被人打断，以及「停下来等人」。
+ *
+ * 这是**一个不可分的算法**——依次试每个目标，放弃这个目标、换下一个靠 `break targets` / `continue targets`
+ * 表达，拆开会把这条控制流打散成几个互相回调的函数。可命名的子步骤（`readRetrySignal`、`planWait`、
+ * `sleepUnlessCancelled`）已经各自成名。
+ *
+ * 结果写在 `turnState` 里（`wired` / `usedTarget` / `interrupted` / 正文 / 工具调用 / 失败）；返回值只说这一轮
+ * 接着怎么走。
+ */
+export async function callModel(scope: LoopScope, turnState: TurnState, bound: BoundAttachments): Promise<TurnStep> {
+  const {
+    input, state, budget, history, needsReconcile, runCancelled, done, abortLiveGeneration,
+    concludeHalt, stopIfHalted, prefix, applyModelBoundary, compactOnce,
+  } = scope;
+  const parserEmit = createParserEmit(scope, turnState);
+  /** 这一轮真正送上线的那一份：配方在前，发生过的事在后。元数据在这里剥掉。 */
+  const wire = (target?: NativeContinuationTarget): readonly WireMessage[] => [
+    ...prefix(),
+    // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
+    ...historyToWire(
+      input.guards.microCompaction === undefined
+        ? history
+        : microCompactObservations(history, input.guards.microCompaction),
+      target,
+    ),
+  ];
+  /*
+   * 主目标排头，备选跟在后面。**没配备选就只有一个目标**，这条链
+   * 一次也不会往下走——「默认关」就是这么落的。
+   */
+  const targets: readonly ModelTarget[] = [
+    state.currentTarget,
+    ...(input.recipe.start.fallback ?? []),
+  ];
+  const callTimeoutMs = input.recipe.start.timeoutMs ?? 60_000;
+  targets: for (let index = 0; index < targets.length; index += 1) {
+    const target = targets[index] as ModelTarget;
+    /*
+     * **每换一个目标就重新走一遍准备**：换协议要换 adapter，换模型
+     * 要换请求体。沿用上一个目标的请求体就是拿 A 的线发给 B。
+     */
+    let adapter: ProtocolAdapter;
+    try {
+      // 备选是另一笔调用；前一个目标已记账时，仍须在派出前服从预算。
+      input.run.usage.assertCanDispatch();
+      budget.assertCanDispatch(await input.run.now());
+      adapter = input.wire.selectAdapter(target.protocol);
+      /*
+       * 前缀指纹要把**目标身份**也算进去。
+       *
+       * 备选链让「一轮里换模型」成为可能，而对方那边的缓存前缀是
+       * 一家一份的。只按内容算指纹的话，切到一个从没见过这段前缀
+       * 的 Provider 时指纹完全相同，于是我们照样带上缓存字段——
+       * `required` 档该失败而不失败，`best-effort` 档则是照价收费
+       * 而调用方以为省了。
+       */
+      const sending = [
+        target.protocol,
+        target.endpoint,
+        target.model,
+        input.recipe.prompt().fingerprint,
+        history.length,
+      ].join("|");
+      const cache = decidePromptCache({
+        state: { mode: input.recipe.start.promptCache ?? "off", fingerprint: state.lastSent },
+        fingerprint: sending,
+        providerSupports: adapter.supportsPromptCache,
+      });
+      // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。
+      turnState.wired = prepareWire(
+        adapter,
+        {
+          model: target.model,
+          messages: input.recipe.prompt().messages,
+          params: input.recipe.start.params ?? {},
+          tools: input.recipe.toolSpecs(),
+          transcript: wire({
+            protocol: target.protocol,
+            endpoint: target.endpoint,
+            model: target.model,
+          }),
+          attachments: bound.wire,
+          cache: { useCache: cache.useCache },
+        },
+        parserEmit,
+      );
+      /*
+       * 记在**准备成功之后**：同一个目标重发时算出同一个指纹，所以
+       * 重试不会被判成「前缀变了」；换了目标或下一轮，指纹就不同了。
+       */
+      state.lastSent = sending;
+    } catch (error) {
+      done({ type: "failed", error: errorFromUnknown(error) });
+      return "end";
+    }
+    const ready = turnState.wired;
+    const callStartedMs = (await input.run.now()).monotonicMs;
+    for (let attempt = 1; ; attempt += 1) {
+      let handle: ModelNetworkHandle | undefined;
+      /** 这一次收到过多少字节。**收到过就不许重发也不许换目标**。 */
+      let frameBytes = 0;
+      state.generationInterrupted = false;
+      let outcome: "completed" | "cancelled" | undefined;
+      turnState.reportedUsage = undefined;
+      let recorded = false;
+      const recordUsage = async (): Promise<void> => {
+        if (handle === undefined || recorded) return;
+        const receipt = turnState.reportedUsage ?? {
+          ...unknownUsage(),
+          input: estimateTokens(ready.body.byteLength),
+          output: estimateTokens(frameBytes),
+        };
+        input.run.usage.record(receipt, (await input.run.now()).wallTimeMs);
+        recorded = true;
+        budget.record(receipt);
+        input.run.emit({ type: "usage-recorded", callId: handle.id, receipt });
+      };
+      try {
+        handle = await input.wire.host.prepareModelNetwork({
+          channel: "model",
+          endpoint: target.endpoint,
+          credentialRef: target.credentialRef ?? input.recipe.start.credentialRef,
+          body: ready.body,
+          attachments: bound.substitutions,
+          timeoutMs: callTimeoutMs,
+          authScheme: ready.authScheme,
+          extraHeaders: ready.extraHeaders,
+        });
+        state.liveHandle = handle;
+        input.run.setHandleId(handle.id);
+        abortLiveGeneration();
+        if (stopIfHalted(turnState.pending, false)) {
+          await input.wire.host.cancelModelNetwork(handle);
+          return "end";
+        }
+        if (!state.generationInterrupted) {
+          outcome = await input.wire.host.executeModelNetwork({
+            handle,
+            onFrame: (chunk) => {
+              frameBytes += chunk.length;
+              ready.parser.push(chunk);
+              abortLiveGeneration();
+            },
+          });
+          ready.parser.finish(outcome);
+          if (outcome === "completed" || frameBytes > 0 || (await input.wire.host.inspectModelNetwork(handle)).dispatched) {
+            await recordUsage();
+          }
+        } else {
+          await input.wire.host.cancelModelNetwork(handle);
+        }
+        if (stopIfHalted(turnState.pending, false)) {
+          return "end";
+        }
+        if (state.generationInterrupted) {
+          turnState.interrupted = true;
+          break targets;
+        }
+        if (outcome === "cancelled") {
+          concludeHalt(turnState.pending, false);
+          return "end";
+        }
+        turnState.usedTarget = target;
+        break targets;
+      } catch (error) {
+        const signal = await readRetrySignal(input.wire.host, handle, frameBytes);
+        if (frameBytes > 0 || (signal?.dispatched && (runCancelled() || state.generationInterrupted || needsReconcile()))) {
+          await recordUsage();
+        }
+        if (stopIfHalted(turnState.pending, false)) {
+          return "end";
+        }
+        if (state.generationInterrupted) {
+          turnState.interrupted = true;
+          break targets;
+        }
+        const waitMs =
+          signal === undefined
+            ? undefined
+            : planWait({
+                attempt,
+                policy: input.wire.retry,
+                random: input.wire.random,
+                signal,
+                remainingMs: callTimeoutMs - ((await input.run.now()).monotonicMs - callStartedMs),
+              });
+        if (waitMs !== undefined) {
+          await sleepUnlessCancelled(waitMs, runCancelled);
+          if (stopIfHalted(turnState.pending, false)) {
+            return "end";
+          }
+          continue;
+        }
+        const next = targets[index + 1];
+        /*
+         * 这个目标不再试了。还有备选、而且这一次**还动得**（见
+         * `readRetrySignal`），就换下一个——换目标是**新的一次调用**：
+         * 新请求体、新回执、新用量条目，不是这一次的续跑。
+         *
+         * App 拒绝派出的不换：拒的是这一跑的授权，不是这个目标，换了也一样被拒。
+         */
+        if (next !== undefined && signal !== undefined && canSendAgain(signal) && errorFromUnknown(error).code !== "EFFECT_NOT_AUTHORIZED") {
+          if (signal.dispatched) await recordUsage();
+          input.run.emit({
+            type: "fallback",
+            from: target.model,
+            to: next.model,
+            why: errorFromUnknown(error).safeMessage,
+          });
+          continue targets;
+        }
+        /*
+         * **对方明确报窗口溢出：压一次，从同一个触发点续。**
+         *
+         * 「每种溢出只试一轮」不用另设开关：压一次之后历史就是
+         * 「一份摘要 + 最近几条」，正好是 `compactOnce` 判为「没有
+         * 旧段可压」的形状。所以同一个触发点上压第二次必然返回
+         * `false`，循环自己就停了。
+         *
+         * 另设一个「这一跑压过了」的开关反而是错的：它会把后面几轮
+         * 攒出新历史之后那次**该压的**压缩也一并挡掉。
+         */
+        if (state.compactionsForOverflow < MAX_OVERFLOW_COMPACTIONS && isContextOverflow(errorFromUnknown(error))) {
+          state.compactionsForOverflow += 1;
+          const compacted = await compactOnce();
+          if (compacted.status === "compacted") {
+            if (!(await applyModelBoundary())) {
+              concludeHalt(turnState.pending, false);
+              return "end";
+            }
+            // 不扣轮次：这一轮什么也没产出。
+            state.turn -= 1;
+            budget.turnResampled();
+            return "next";
+          }
+          if (compacted.status === "cancelled") {
+            concludeHalt(turnState.pending, false);
+            return "end";
+          }
+          if (compacted.status === "failed") {
+            if (stopIfHalted(turnState.pending, false)) {
+              return "end";
+            }
+            done({ type: "failed", error: compacted.error });
+            return "end";
+          }
+        }
+        if (signal?.dispatched) await recordUsage();
+        ready.parser.fail(mapNetworkError(error));
+        break targets;
+      } finally {
+        state.liveHandle = undefined;
+        input.run.setHandleId(undefined);
+      }
+    }
+  }
+  return "proceed";
+}
+
+function mapNetworkError(error: unknown): import("../../kernel/core/index.js").PrologueError {
+  const mapped = errorFromUnknown(error);
+  if (
+    mapped.code === "CANCELLED" ||
+    mapped.code === "MODEL_HTTP_ERROR" ||
+    mapped.code === "MODEL_NETWORK_FAILED" ||
+    // App 在派出前拒绝：什么都没发出去，不是网络问题。
+    mapped.code === "EFFECT_NOT_AUTHORIZED"
+  ) {
+    return mapped;
+  }
+  return createPrologueError("MODEL_NETWORK_FAILED", mapped.safeMessage);
+}
+
+/** 退避中每隔这么久回头看一眼有没有被取消。 */
+const CANCEL_POLL_MS = 20;
+
+/**
+ * 退避地等。**取消了就立刻醒**——对方给的 `Retry-After` 可能是五分钟，
+ * 人按了停止还要再等五分钟才看到「已取消」，那和没取消没区别。
+ */
+async function sleepUnlessCancelled(waitMs: number, isCancelled: () => boolean): Promise<void> {
+  /*
+   * **不读钟，按定时器自己数。**
+   *
+   * 读钟会把这段等待绑在 Runtime 那口钟上，而那口钟在测试里是虚拟的、
+   * 不会自己往前走——真等下去就是死循环。定时器本身就是计时器。
+   */
+  let left = waitMs;
+  while (left > 0 && !isCancelled()) {
+    const slice = Math.min(CANCEL_POLL_MS, left);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, slice).unref?.();
+    });
+    left -= slice;
+  }
+}
+
+/**
+ * 这次失败之后，还能不能再动它。**返回 `undefined` 就是不能**——
+ * 不重发，也不换目标。
+ *
+ * 一道闸：收到过字节的不能动。已经吐出去的 delta 收不回来，再发一次
+ * 会让新的正文接在残段后面，拼成一个看起来完整、其实是两段拼的回答。
+ */
+async function readRetrySignal(
+  host: ModelNetworkPort,
+  handle: ModelNetworkHandle | undefined,
+  frameBytes: number,
+): Promise<RetrySignal | undefined> {
+  if (frameBytes > 0) {
+    return undefined;
+  }
+  if (handle === undefined) {
+    /*
+     * 准备阶段就挂了——**确定一个字节都没上线**。
+     *
+     * 这恰恰是该换备选的形状：主目标的地址被拒了、凭证不在了，换一个
+     * 目标就好了。`retryable` 是「对方说的」，这里对方一个字都没说过，
+     * 所以留 `false`；能不能动全靠 `dispatched: false`。
+     */
+    return { dispatched: false, retryable: false, retryAfterMs: undefined };
+  }
+  const inspected = await host.inspectModelNetwork(handle).catch(() => undefined);
+  if (inspected === undefined) {
+    return undefined;
+  }
+  return {
+    dispatched: inspected.dispatched,
+    retryable: inspected.retryable,
+    retryAfterMs: inspected.retryAfterMs,
+  };
+}
+
+/**
+ * 同一个目标要不要再发一次，等多久。返回 `undefined` 就是不发了。
+ *
+ * 预算不在这里问——每一轮开头已经问过一次，而失败的那次不记账，
+ * 同一轮的两次尝试之间预算不会变。在这儿再问一遍是句永远为真的话。
+ */
+function planWait(input: {
+  readonly attempt: number;
+  readonly policy: RetryPolicy;
+  readonly random: RandomSource;
+  readonly signal: RetrySignal;
+  readonly remainingMs: number;
+}): number | undefined {
+  const decision = decideRetry({
+    attempt: input.attempt,
+    policy: input.policy,
+    signal: input.signal,
+    random: input.random,
+    remainingMs: input.remainingMs,
+  });
+  return decision.kind === "retry" ? decision.waitMs : undefined;
+}

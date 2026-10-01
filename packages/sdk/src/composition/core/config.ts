@@ -25,6 +25,7 @@ import {
   type ResourceLimits,
 } from "../../resource/core/index.js";
 import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
+import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
 import type { ReasoningEffort } from "../../model/core/index.js";
 
 /**
@@ -245,9 +246,13 @@ export interface ResolvedConfig {
 /**
  * 默认值在这里落**一份**。
  *
- * 不放回各自模块，是因为 `tool`、`agent`、`session` 已经反向依赖
- * `runtime/core`——再从这里 import 回去就是一个环。一份默认值有两个
- * 出处比放在哪儿更糟。
+ * 这棵树住在装配根：只有装配根可以依赖所有模块，所以只有它收得下
+ * 「各模块的默认」。它原先住在 `runtime`——内核层——于是 `runtime` 要反向
+ * import `agent` / `orchestration` / `delivery` / `source`，再加上 `tool` /
+ * `agent` / `session` 对 `runtime` 的依赖，合起来成环，那几项的数字当时
+ * 就被抄进了这张表。环没了，但数字没有自动回家：`tool` 的超时上限现在
+ * 只认 `DEFAULT_TOOL_LIMITS`，其余几项等有人改到它们时再回各自模块。
+ * 一份默认值有两个出处，比放在哪儿更糟。
  */
 export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   // 护栏出错默认按绊停算。放行要 App 明说。
@@ -277,7 +282,8 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     microCompaction: DEFAULT_MICRO_COMPACTION,
   }),
   tool: Object.freeze({
-    maxTimeoutMs: 60_000,
+    // 归 `tool`：这个数只有一个出处。
+    maxTimeoutMs: DEFAULT_TOOL_LIMITS.maxTimeoutMs,
     observation: Object.freeze({ maxLines: 200, maxBytes: 32 * 1024 }),
     // 默认不延后。见上面那段。
     deferToolSchemasBeyond: undefined,
@@ -291,9 +297,10 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     /*
      * 各模块的默认**仍归各模块**——这里只是把它们收进同一棵树。
      *
-     * 不把数字抄一遍：抄了就是两个真相，改一处忘一处。上面那六项是
-     * 例外，因为 `tool` / `agent` / `session` 反向依赖 `runtime`，从这里
-     * import 回去会成环。
+     * 不把数字抄一遍：抄了就是两个真相，改一处忘一处。上面那几项原先
+     * 是例外（当时 `tool` / `agent` / `session` 与 `runtime` 成环）；环已经
+     * 没了，`tool.maxTimeoutMs` 已回到 `tool`，其余几项等有人改到它们时
+     * 再回各自模块。
      */
     subagent: DEFAULT_SUBAGENT_LIMITS,
     board: DEFAULT_BOARD_LIMITS,

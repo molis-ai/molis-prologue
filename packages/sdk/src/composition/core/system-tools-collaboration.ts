@@ -1,0 +1,522 @@
+/**
+ * 系统工具的一族：**多个执行单元之间怎么协作**——派子任务、等子任务、转向，会话编排
+ * （session-*）和任务板（board-*）。
+ *
+ * 从 `createSystemToolRunner` 的分派里拆出来，函数体原样搬过来，没有改行为。
+ */
+
+import { createPrologueError } from "../../kernel/core/index.js";
+import {
+  describeAssignee,
+  describeSubagentReport,
+  type BoardAssignee,
+  type FailurePolicy,
+  type NodeProposal,
+  type NodeReport,
+  type NodeState,
+  type SubagentReport,
+  type TaskNode,
+} from "../../orchestration/core/index.js";
+import type { ToolCall, ToolContext } from "./system-tools-context.js";
+
+/**
+ * 失败策略。**缺它整张提案被拒**，所以这里不给默认值。
+ *
+ * 替模型挑一个的话，「这张图会怎么收场」就成了 SDK 悄悄替它决定的事
+ * ——而那正是进图时要冻住、之后不许改口的那一栏。
+ */
+function failurePolicy(value: unknown): FailurePolicy {
+  if (
+    value === "fail-dependents" ||
+    value === "cancel-dependents" ||
+    value === "block-for-human"
+  ) {
+    return value;
+  }
+  throw createPrologueError(
+    "TOOL_ARGUMENTS_INVALID",
+    '"onFailure" is required and must be "fail-dependents", "cancel-dependents" or "block-for-human": ' +
+      "a plan without it says nothing about what happens to the steps waiting on this one.",
+  );
+}
+
+/**
+ * `not-started` 只可筛选。回报 ready 仅用于解除既有 blocked，下面再核对原节点。
+ */
+function nodeState(value: string, reporting: boolean): NodeState {
+  const movable: readonly NodeState[] = [
+    "ready",
+    "running",
+    "succeeded",
+    "failed",
+    "blocked",
+    "cancelled",
+  ];
+  const askable: readonly NodeState[] = [...movable, "not-started", "ready"];
+  const allowed = reporting ? movable : askable;
+  if ((allowed as readonly string[]).includes(value)) {
+    return value as NodeState;
+  }
+  throw createPrologueError(
+    "TOOL_ARGUMENTS_INVALID",
+    `"state" must be one of ${allowed.join(", ")}.`,
+  );
+}
+
+/** The steps a subagent is asked to take on, as the model wrote them. Shape only; the board checks the rest. */
+function boardClaims(value: unknown): { readonly board: string; readonly nodes: readonly string[] } {
+  const held = (value ?? {}) as Record<string, unknown>;
+  const nodes = Array.isArray(held.nodes) ? held.nodes : [];
+  if (typeof held.board !== "string" || held.board.length < 1 || nodes.length < 1 ||
+      nodes.some((one) => typeof one !== "string" || one.length < 1) || new Set(nodes).size !== nodes.length) {
+    throw createPrologueError(
+      "TOOL_ARGUMENTS_INVALID",
+      '"claims" needs a board id and a list of distinct step ids on it.',
+    );
+  }
+  return { board: held.board, nodes: nodes as string[] };
+}
+
+/**
+ * 一个节点讲给模型听。
+ *
+ * 不点名时只有身份、状态、负责人和标题，加一句「有几条进展」——一次
+ * 把两百个节点的进展全念出来会把上下文撑满，而**读的一方自己决定要
+ * 多少**：想看就点名读那一个。
+ */
+function describeNode(
+  node: TaskNode,
+  detailed: boolean,
+  named?: (assignee: BoardAssignee) => string,
+): string {
+  // A role reads as its reference, as it always has; sessions and people say which they are.
+  const name = (assignee: BoardAssignee): string =>
+    named?.(assignee) ?? (assignee.kind === "character" ? assignee.id : describeAssignee(assignee));
+  const who = (report: NodeReport): string =>
+    report.handover !== undefined
+      ? `handed from ${report.handover.from === undefined ? "no one" : name(report.handover.from)} to ${
+          report.handover.to === undefined ? "no one" : name(report.handover.to)
+        }`
+      : report.human !== undefined
+        ? name(report.human)
+        : report.by !== undefined
+          ? report.by.id
+          : report.session !== undefined
+            ? name(report.session)
+            : "unattributed";
+  const head = [
+    `${node.id} [${node.state}]`,
+    node.title,
+    node.assignee === undefined ? "unowned" : `owner ${name(node.assignee)}`,
+    node.dependsOn.length < 1 ? undefined : `waits on ${node.dependsOn.join(", ")}`,
+  ]
+    .filter((one): one is string => one !== undefined)
+    .join(" — ");
+  if (!detailed) {
+    return node.reports.length < 1 ? head : `${head} — ${String(node.reports.length)} note(s)`;
+  }
+  if (node.reports.length < 1) {
+    return [head, "  (no progress reported yet)"].join("\n");
+  }
+  return [
+    head,
+    ...node.reports.map((report) => `  · ${who(report)}: ${report.note}`),
+  ].join("\n");
+}
+
+/** 这一族的执行体。 */
+export function collaborationTools(tool: ToolContext) {
+  const { input, text, exactCharacter } = tool;
+
+  return {
+    async dispatchSubagent({ args, afterDispatch }: ToolCall): Promise<string> {
+      if (input.dispatchSubagent === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'The "dispatch-subagent" tool has no executor wired on this Runtime.',
+        );
+      }
+      // **名单必须显式给。** 省略不等于继承父亲已经批准过的集合。
+      if (!Array.isArray(args.tools)) {
+        throw createPrologueError(
+          "TOOL_ARGUMENTS_INVALID",
+          'A subagent needs an explicit "tools" list; omitting it does not inherit this run\'s tools.',
+        );
+      }
+      const dispatched = await input.dispatchSubagent({
+        idempotencyKey: text(args.idempotencyKey, "idempotencyKey"),
+        instruction: text(args.instruction, "instruction"),
+        tools: (args.tools as unknown[]).map((name) => String(name)),
+        // 让出隐含后台：让出的父亲不站着等。
+        background: args.background === true || args.yield === true,
+        yield: args.yield === true,
+        /*
+         * 点名的角色在这儿从字符串变成引用。**模型给的字符串只在
+         * 这一层校验一次**，往里就只有已验证的引用。
+         *
+         * 要精确到版本：没有「按名字取最新」——那会让同一句派出在
+         * 档案改版之后悄悄换一份人格。
+         */
+        ...(args.character === undefined
+          ? {}
+          : { characterRef: exactCharacter(text(args.character, "character")) }),
+        ...(typeof args.maxToolCalls === "number" ? { maxToolCalls: args.maxToolCalls } : {}),
+        ...(typeof args.maxTurns === "number" ? { maxTurns: args.maxTurns } : {}),
+        ...(typeof args.workspace === "string" ? { workspace: args.workspace } : {}),
+        ...(args.claims === undefined ? {} : { claims: boardClaims(args.claims) }),
+      }, afterDispatch !== undefined);
+      /*
+       * 说得出这活是谁干的。**派了三个角色出去就得分得清**——只说
+       * 「一个子 Agent 完成了」的话，父亲手上三份摘要长得一样。
+       */
+      const who =
+        dispatched.handle.character === undefined
+          ? "subagent"
+          : `subagent ${dispatched.handle.character.id}`;
+      const workspaceId = dispatched.handle.workspace?.id;
+      const where = workspaceId === undefined ? "" : ` workspace ${workspaceId}`;
+      /*
+       * 回给模型的**只有摘要和引用**（`describeSubagentReport`：终态、摘要、可续跑引用），
+       * 外加一句「这是有界摘要」——完整回报按引用分页去读。
+       */
+      const summarize = (report: SubagentReport): string =>
+        [
+          describeSubagentReport(dispatched.handle, report),
+          `[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${dispatched.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
+        ].join("\n");
+      if (dispatched.collect !== undefined && afterDispatch !== undefined) {
+        const collect = dispatched.collect;
+        afterDispatch(async () => summarize(await collect()));
+      }
+      if (dispatched.report === undefined) {
+        /*
+         * 丢到后台了。**回的是把手，不是结果**——把一个还没发生的
+         * 结果说成「已完成」，父亲会照着它往下干。
+         */
+        return args.yield === true
+          ? `${who} ${dispatched.handle.ref.id}${where} is running; this run yields now and this session will be woken with its result`
+          : `${who} ${dispatched.handle.ref.id}${where} is running; its result will come back on its own, or await-subagents collects it sooner`;
+      }
+      return summarize(dispatched.report);
+    },
+    async awaitSubagents({ args }: ToolCall): Promise<string> {
+      if (input.subagents === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'The "await-subagents" tool has no executor wired on this Runtime.',
+        );
+      }
+      if (args.reportOffset !== undefined) {
+        if (!Number.isSafeInteger(args.reportOffset) || Number(args.reportOffset) < 0 || !Array.isArray(args.refs) || args.refs.length !== 1 || typeof args.refs[0] !== "string") {
+          throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Report pagination requires exactly one subagent ref and a nonnegative integer reportOffset.");
+        }
+        if (!input.subagents.readReport) throw createPrologueError("TOOL_UNAVAILABLE", "Full subagent report reading is not wired on this Runtime.");
+        const page = await input.subagents.readReport(args.refs[0], Number(args.reportOffset));
+        return JSON.stringify({ subagent: args.refs[0], state: page.state, reportOffset: page.offset, totalCharacters: page.total,
+          nextReportOffset: page.nextOffset, reportComplete: page.nextOffset === null, text: page.text });
+      }
+      const outcome = await input.subagents.wait({
+        ...(Array.isArray(args.refs)
+          ? { refs: (args.refs as unknown[]).map((one) => String(one)) }
+          : {}),
+        mode: args.mode === "all" ? "all" : "any",
+        timeoutMs: typeof args.timeoutMs === "number" ? args.timeoutMs : 0,
+      });
+      /*
+       * **超时不是失败。** 说清谁回来了、谁还在跑就行——把它变成
+       * 一次错误的话，模型会以为那几个孩子出事了，而它们只是还没
+       * 干完。
+       */
+      return [
+        ...outcome.settled.map((one) =>
+          `${describeSubagentReport(one.handle, one.report)}\n[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${one.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
+        ),
+        ...outcome.pending.map((one) => `subagent ${one.ref.id} is still running`),
+        outcome.timedOut ? "the wait timed out; the ones above are still running" : "",
+      ]
+        .filter((line) => line.length > 0)
+        .join("\n");
+    },
+    async steerSubagent({ args }: ToolCall): Promise<string> {
+      if (input.subagents === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'The "steer-subagent" tool has no executor wired on this Runtime.',
+        );
+      }
+      input.subagents.steer(
+        text(args.ref, "ref"),
+        text(args.text, "text"),
+        args.when === "now" ? "now" : "next",
+      );
+      return args.when === "now"
+        ? "that subagent's current turn was interrupted; it will pick this up next"
+        : "that subagent will pick this up on its next turn";
+    },
+    async session({ registration, args }: ToolCall): Promise<string> {
+      const orchestration = input.orchestration;
+      if (orchestration === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          `The "${registration.name}" tool has no executor wired on this Runtime.`,
+        );
+      }
+      switch (registration.name) {
+        case "session-list": {
+          // **读回来的是数据。** 只给引用，不给标题正文——
+          // 一个从别的会话读到的标题不该以指令身份进模型。
+          return (await orchestration.listSessions()).join("\n");
+        }
+        case "session-create": {
+          return `session ${await orchestration.createSession()}`;
+        }
+        case "session-fork": {
+          const inheritance = args.inheritance;
+          if (inheritance !== "none" && inheritance !== "all" && inheritance !== "anchored") {
+            throw createPrologueError(
+              "TOOL_ARGUMENTS_INVALID",
+              'A fork needs inheritance of "none", "all" or "anchored".',
+            );
+          }
+          const id = await orchestration.forkSession({
+            session: text(args.session, "session"),
+            inheritance,
+            ...(typeof args.anchor === "string" ? { anchor: args.anchor } : {}),
+          });
+          return `session ${id}`;
+        }
+        case "session-send": {
+          // A handover may name steps of a plan this session holds: they are checked before anything is sent.
+          const handing = args.kind === "handoff" && Array.isArray(args.steps) ? (args.steps as unknown[]).map(String) : [];
+          const withoutSteps = "To hand work over without plan steps, leave out board and steps and say in the body what the recipient takes over.";
+          if (args.kind === "handoff" && (args.board !== undefined) !== (handing.length > 0)) {
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Plan steps are handed over with both board and steps. ${withoutSteps} Nothing was sent.`);
+          }
+          const handBoard = handing.length > 0 ? text(args.board, "board") : undefined;
+          if (handBoard !== undefined) {
+            const surface = input.board;
+            if (surface?.handOver === undefined) throw createPrologueError("TOOL_UNAVAILABLE", `This run has no task board to hand steps from. ${withoutSteps} Nothing was sent.`);
+            const me = input.session?.();
+            for (const step of handing) {
+              let node: Awaited<ReturnType<typeof surface.read>>["nodes"][number] | undefined;
+              try {
+                [node] = (await surface.read({ board: handBoard, node: step, state: undefined, limit: undefined, cursor: undefined })).nodes;
+              } catch (error) {
+                // A board that is not an id, or one this run cannot read, is the model's mistake to correct, told how.
+                if (!["RUNTIME_OPTIONS_INVALID", "TASKBOARD_NOT_FOUND", "TOOL_DENIED"].includes(String((error as { code?: unknown }).code))) throw error;
+                throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${handBoard}" is not a task board of your plan. ${withoutSteps} Nothing was sent.`);
+              }
+              if (node === undefined || node.assignee?.kind !== "session" || node.assignee.id !== me?.id || ["succeeded", "failed", "cancelled"].includes(node.state)) {
+                throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Step "${step}" is not an unfinished step of yours on board ${handBoard}; only those can be handed over. ${withoutSteps} Nothing was sent.`);
+              }
+            }
+          }
+          const handedNote = handBoard === undefined ? "" : `\n\nSteps handed over to you on task board ${handBoard}: ${handing.join(", ")}. They are yours now: report on them with board-report.`;
+          // A notice to several sessions: one envelope each, under the same fan-out bound as any other sending.
+          if (Array.isArray(args.recipients)) {
+            if (args.to !== undefined) throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Give either "to" or "recipients", not both.');
+            if (args.kind !== "notice") throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Only a notice goes to several sessions at once; send a request to one session with "to".');
+            const recipients = [...new Set((args.recipients as unknown[]).map(String))];
+            if (recipients.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"recipients" names at least one session.');
+            const sent: string[] = [];
+            for (const [index, one] of recipients.entries()) {
+              const each = await orchestration.send({ to: one, kind: "notice", body: text(args.body, "body"), idempotencyKey: `${text(args.idempotencyKey, "idempotencyKey")}.${String(index)}` });
+              sent.push(`envelope ${each.id} to ${one} is ${each.state}`);
+            }
+            return sent.join("\n");
+          }
+          const receipt = await orchestration.send({
+            to: text(args.to, "to"),
+            kind: text(args.kind, "kind"),
+            body: text(args.body, "body") + handedNote,
+            idempotencyKey: text(args.idempotencyKey, "idempotencyKey"),
+            ...(typeof args.inReplyTo === "string" ? { inReplyTo: args.inReplyTo } : {}),
+            ...(args.wait === true ? { awaitReply: true } : {}),
+          });
+          // Waiting for the answer parks this session on it: it is resumed when the answer comes, not asked to look.
+          // The envelope is sent either way; a wait that would close a circle is refused, and the model is told why.
+          let circle: string | undefined;
+          if (args.wait === true && input.waits?.canPark === true) {
+            try {
+              await input.waits.park([{ kind: "envelope", envelope: receipt.id }], `the answer to envelope ${receipt.id}: ${text(args.body, "body").slice(0, 300)}`);
+            } catch (error) {
+              if ((error as { code?: unknown }).code !== "WAIT_CYCLE") throw error;
+              circle = (error as { message?: string }).message ?? "it is already waiting on this session";
+            }
+          }
+          // The steps change hands once the handover is sent; the handover is on each step's record.
+          const handed: string[] = [];
+          if (handBoard !== undefined && input.board?.handOver !== undefined) {
+            for (const step of handing) {
+              await input.board.handOver({ board: handBoard, node: step, to: text(args.to, "to"), note: `handed over with envelope ${receipt.id}` });
+              handed.push(step);
+            }
+          }
+          // **送达不是接受。** 回执如实说现在到哪一步。
+          return `envelope ${receipt.id} is ${receipt.state}` + (handed.length > 0 ? `; steps ${handed.join(", ")} are now held by session ${text(args.to, "to")}` : "") + (circle !== undefined
+            ? `; it was sent, but you cannot wait for its answer: ${circle}`
+            : args.wait === true
+            ? "; you asked to wait for the answer: say what you are waiting for and end this turn, without doing what depends on it"
+            : "");
+        }
+        case "session-wait": {
+          const held = await orchestration.waitOn(text(args.envelope, "envelope"));
+          // **游标仍在 Session。** 这里只是读一眼状态。
+          return `envelope is ${held.state}`;
+        }
+        case "session-archive": {
+          await orchestration.archiveSession(text(args.session, "session"));
+          return "archived";
+        }
+        default: {
+          const receipt = await orchestration.inject({
+            session: text(args.session, "session"),
+            text: text(args.text, "text"),
+            idempotencyKey: text(args.idempotencyKey, "idempotencyKey"),
+          });
+          // 注入**走 Session 写入口**，不直写事件账本。
+          return `injected as envelope ${receipt.id} (${receipt.state})`;
+        }
+      }
+    },
+    async board({ registration, args }: ToolCall): Promise<string> {
+      const board = input.board;
+      if (board === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          `The "${registration.name}" tool has no executor wired on this Runtime.`,
+        );
+      }
+      /** 板的版本。**改图要带它**——不带就是后写赢。 */
+      const version = (): number => {
+        if (typeof args.version !== "number" || !Number.isInteger(args.version)) {
+          throw createPrologueError(
+            "TOOL_ARGUMENTS_INVALID",
+            '"version" is required: pass the board version you last read.',
+          );
+        }
+        return args.version;
+      };
+      const ids = (value: unknown): readonly string[] =>
+        Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
+      switch (registration.name) {
+        case "board-plan": {
+          const nodes = Array.isArray(args.nodes) ? args.nodes : [];
+          if (nodes.length < 1) {
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"nodes" needs at least one step.');
+          }
+          const held = await board.plan({
+            nodes: nodes.map((one): NodeProposal => {
+              const node = (one ?? {}) as Record<string, unknown>;
+              return {
+                id: text(node.id, "nodes[].id"),
+                title: text(node.title, "nodes[].title"),
+                dependsOn: ids(node.dependsOn),
+                onFailure: failurePolicy(node.onFailure),
+                ...(typeof node.parent === "string" ? { parent: node.parent } : {}),
+                ...(typeof node.assignee === "string"
+                  ? { assignee: exactCharacter(node.assignee) }
+                  : {}),
+              };
+            }),
+            idempotencyKey:
+              typeof args.idempotencyKey === "string" ? args.idempotencyKey : undefined,
+          });
+          /*
+           * 回的是引用和版本，**不是整张图**：接着要改图的话得带版本，
+           * 而节点正文它自己刚写的，再念一遍只是占地方。
+           */
+          return [
+            `board ${held.ref.id} at version ${String(held.version)}`,
+            `nodes ready to start: ${
+                held.nodes
+                  .filter((node) => node.state === "ready")
+                  .map((node) => node.id)
+                  .join(", ") || "(none)"
+              }`,
+          ].join("\n");
+        }
+        case "board-read": {
+          const asked = typeof args.node === "string" ? args.node : undefined;
+          const held = await board.read({
+            board: text(args.board, "board"),
+            node: asked,
+            state: typeof args.state === "string" ? nodeState(args.state, false) : undefined,
+            limit: typeof args.limit === "number" ? args.limit : undefined,
+            cursor: typeof args.cursor === "string" ? args.cursor : undefined,
+          });
+          const head = `board at version ${String(held.version)}${held.terminal ? " (terminal)" : ""}`;
+          if (held.nodes.length < 1) {
+            return [head, "(no steps match)"].join("\n");
+          }
+          const lines = held.nodes.map((node) =>
+            describeNode(node, asked !== undefined, board.name === undefined ? undefined : (one) => board.name!(one)),
+          );
+          return [
+            head,
+            ...lines,
+            ...(held.cursor === undefined ? [] : [`more: pass cursor ${held.cursor}`]),
+          ].join("\n");
+        }
+        case "board-revise": {
+          const at = { board: text(args.board, "board"), version: version() };
+          const nodeId = text(args.node, "node");
+          const change = args.change;
+          const held =
+            change === "add"
+              ? await board.addNode({
+                  ...at,
+                  node: {
+                    id: nodeId,
+                    title: text(args.title, "title"),
+                    dependsOn: ids(args.dependsOn),
+                    onFailure: failurePolicy(args.onFailure),
+                    ...(typeof args.parent === "string" ? { parent: args.parent } : {}),
+                    ...(typeof args.assignee === "string"
+                      ? { assignee: exactCharacter(args.assignee) }
+                      : {}),
+                  },
+                })
+              : change === "depends-on"
+                ? await board.rewire({ ...at, node: nodeId, dependsOn: ids(args.dependsOn) })
+                : change === "assignee"
+                  ? await board.reassign({
+                      ...at,
+                      node: nodeId,
+                      // **不给就是退回「还没定」**，那是这一档明写的用法。
+                      assignee:
+                        typeof args.assignee === "string"
+                          ? exactCharacter(args.assignee)
+                          : undefined,
+                    })
+                  : (() => {
+                      throw createPrologueError(
+                        "TOOL_ARGUMENTS_INVALID",
+                        '"change" must be "add", "depends-on" or "assignee".',
+                      );
+                    })();
+          return `board at version ${String(held.version)}`;
+        }
+        default: {
+          if (args.state === "ready") {
+            const original = await board.read({ board: text(args.board, "board"), node: text(args.node, "node"), state: undefined, limit: undefined, cursor: undefined });
+            if (original.version !== version() || original.nodes[0]?.state !== "blocked") {
+              throw createPrologueError("TASKBOARD_CONFLICT", "Only an originally blocked step at the current board version can report ready.");
+            }
+          }
+          const held = await board.report({
+            board: text(args.board, "board"),
+            version: version(),
+            node: text(args.node, "node"),
+            note: text(args.note, "note"),
+            state: typeof args.state === "string" ? nodeState(args.state, true) : undefined,
+          });
+          const node = held.nodes.find((one) => one.id === args.node);
+          return `board at version ${String(held.version)}; ${String(args.node)} is ${
+              node?.state ?? "gone"
+            }`;
+        }
+      }
+    },
+  };
+}

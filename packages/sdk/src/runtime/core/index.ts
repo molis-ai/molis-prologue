@@ -1,9 +1,3 @@
-export {
-  DEFAULT_MODULE_CONFIG,
-  resolveModuleConfig,
-  type ModuleConfig,
-  type ResolvedConfig,
-} from "./config.js";
 export { assertCapability, buildCapabilityReport, type CapabilityReport } from "./capability.js";
 export {
   assertAppMaySetSlots,

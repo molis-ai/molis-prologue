@@ -1,5 +1,4 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import type { CompletionEvidence } from "../../observability/core/index.js";
 
 /**
  * 在会话上登记一个「**干到做成为止**」的目标。
@@ -117,8 +116,24 @@ export function assertObjective(input: ObjectiveInput): SessionObjective {
   });
 }
 
+/**
+ * 目标判定要读的证据——**只是它读的那几个字段**。
+ *
+ * 证据账本（`observability`）的 `CompletionEvidence` 结构上满足它。这里自己
+ * 声明窄口、不 import 那一册：内核层不依赖模块层，两边由装配根接线。
+ */
+export interface ObjectiveEvidence {
+  readonly changes: readonly { readonly path: string }[];
+  readonly checks: readonly {
+    readonly executable: string;
+    readonly argv: readonly string[];
+    readonly exitCode: number | undefined;
+    readonly timedOut: boolean;
+  }[];
+}
+
 /** 一条条件成没成立。**只看证据。** */
-function conditionMet(condition: ObjectiveCondition, evidence: CompletionEvidence): boolean {
+function conditionMet(condition: ObjectiveCondition, evidence: ObjectiveEvidence): boolean {
   if (condition.kind === "changed-files") {
     const changed =
       condition.paths === undefined
@@ -164,7 +179,7 @@ export function describeCondition(condition: ObjectiveCondition): string {
  */
 export function judgeObjective(input: {
   readonly objective: SessionObjective;
-  readonly evidence: CompletionEvidence;
+  readonly evidence: ObjectiveEvidence;
   readonly progressed: boolean;
 }): ObjectiveVerdict {
   const { objective } = input;

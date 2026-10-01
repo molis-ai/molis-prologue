@@ -36,7 +36,7 @@ interface Ticket {
 }
 
 /** 默认多久复核一次别的进程有没有放开。 */
-export const DEFAULT_LEASE_WAIT_POLL_MS = 50;
+const DEFAULT_LEASE_WAIT_POLL_MS = 50;
 
 /**
  * 票号的进程内序号。**模块级**：同一进程里几台 Host 实例同一毫秒登记，

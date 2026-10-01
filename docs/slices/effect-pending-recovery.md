@@ -96,8 +96,8 @@ Prologue：
 
 Flyleaf：
 
-- `packages/prologue-adapter/src/review.ts`
-- `packages/prologue-adapter/src/checkpoint.ts`
+- `flyleaf/packages/prologue-adapter/src/review.ts`
+- `flyleaf/packages/prologue-adapter/src/checkpoint.ts`
 
 其中 stored-policy.ts 只承载类型化存储；可新增的 pending-state.ts 只在必要时放完整的纯等待转换规则与类型，不预建空文件、不拆成每函数一文件。UiController.prepare 随必须等待的 Effect 准备改为 Promise。Workspace/Tool/data-source/ui-control 只适配该准备/取消合同，保持其业务规则。
 

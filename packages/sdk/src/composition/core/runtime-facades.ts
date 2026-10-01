@@ -1,0 +1,314 @@
+/**
+ * **句柄上几个小门面：心跳、会话、凭据，以及模型探测和系统工具执行器的构造点。**
+ *
+ * 从 `createRuntime` 的字面量里搬出来的，函数体 / 表达式原样；各自读 `RuntimeScope`。
+ */
+
+import type { Runtime } from "./runtime.js";
+import type { RuntimeScope } from "./runtime-scope.js";
+import { assertReady } from "./runtime-support.js";
+import { sessionRecovery } from "./session-recovery.js";
+import { sessionSurface } from "./session-surface.js";
+import { PROBE_MAX_TOKENS, PROBE_PROMPT } from "../../model/core/index.js";
+import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
+import type {
+  CredentialWriteInput,
+  CredentialSnapshot,
+  CredentialReplaceInput,
+  CredentialDestruction,
+} from "../../host/core/index.js";
+import { openSession } from "../../session/core/index.js";
+import { refreshClosedSubagentRun } from "./subagent-recovery.js";
+import { createSystemToolRunner } from "./system-tools.js";
+import type { ToolRunner } from "../../tool/core/index.js";
+
+export function runtimeHeartbeats(scope: Pick<RuntimeScope, "cells" | "heartbeats" | "runtime">): Runtime["heartbeats"] {
+  const { cells, heartbeats } = scope;
+
+  return {
+    async register(input) {
+      assertReady(cells.state);
+      /*
+       * **先确认那条会话真的在。**
+       *
+       * 登记一条指着不存在的会话的心跳，等于到点了才发现续不上——
+       * 而那时人早就以为「它在盯着」了。
+       */
+      const session = await scope.runtime.sessions.open(input.sessionRef);
+      if (session === undefined) {
+        throw createPrologueError(
+          "SESSION_NOT_ACTIVE",
+          "That session is not open on this Runtime, so nothing can be scheduled to continue it.",
+        );
+      }
+      return heartbeats.register(
+        {
+          sessionRef: input.sessionRef,
+          everyMs: input.everyMs,
+          ...(input.maxBeats === undefined ? {} : { maxBeats: input.maxBeats }),
+          beat: async () => {
+            /*
+             * **每一跳都重新打开原来那条会话**，不是攥着登记时那个
+             * 对象。中间被关掉、被清掉的话，这一跳就是一次失败——
+             * **不新开一条无关的顶上**。
+             */
+            const still = await scope.runtime.sessions.open(input.sessionRef);
+            if (still === undefined) {
+              throw createPrologueError(
+                "SESSION_NOT_ACTIVE",
+                "That session is gone, so this heartbeat could not continue it.",
+              );
+            }
+            await input.onBeat(still);
+          },
+        },
+        await scope.runtime.readClock(),
+      );
+    },
+    get: (ref) => heartbeats.get(ref),
+    list: () => heartbeats.list(),
+    stop: (ref) => heartbeats.stop(ref),
+    tick: async () => {
+      /*
+       * **关了之后问「跳了几次」，答案是零，不是一句报错。**
+       *
+       * 这一格的完成门就是「关掉 Runtime 后心跳次数为零」——观察得
+       * 到零，它才算成立。读时钟要 Runtime 还在，所以先答这一句。
+       */
+      if (cells.state !== "ready") {
+        heartbeats.stopAll();
+        return { beats: 0, held: "runtime-stopped" };
+      }
+      return heartbeats.tick((await scope.runtime.readClock()).monotonicMs);
+    },
+  };
+}
+
+/**
+ * 会话那一族**搬到了 `session-surface.ts`**。
+ *
+ * 它需要的十来样全从这里递进去，自己不捕获装配根的局部——所以那边
+ * 一屏之内说得完「会话怎么来、怎么找、怎么回到之前那一刻」，而这边
+ * 只剩「谁把什么接给了它」。
+ */
+export function runtimeSessions(scope: Pick<
+    RuntimeScope,
+    "input"
+    | "assembled"
+    | "runtimeConfig"
+    | "cells"
+    | "report"
+    | "store"
+    | "effects"
+    | "systemTools"
+    | "sessionPacks"
+    | "providedExecutorNames"
+    | "packs"
+    | "skills"
+    | "subagentStore"
+    | "subagentRegistry"
+    | "knownSessions"
+    | "liveRuns"
+    | "recoveringSessions"
+    | "startingSessions"
+    | "characters"
+    | "sessionDeps"
+    | "rewindMutator"
+    | "ledgersOf"
+    | "runtime"
+  >): Runtime["sessions"] {
+  const {
+    input, assembled, runtimeConfig, cells, report, store, effects, systemTools, sessionPacks,
+    providedExecutorNames, packs, skills, subagentStore, subagentRegistry, knownSessions, liveRuns,
+    recoveringSessions, startingSessions, characters, sessionDeps, rewindMutator, ledgersOf,
+  } = scope;
+
+  return sessionSurface({
+    recovery: (() => {
+      const recovery = sessionRecovery({ store, effects, assertReady: () => assertReady(cells.state),
+        liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
+        pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions });
+      return {
+        ...recovery,
+        // A closed run may be a subtask's: its parent learns the outcome now, not at the next restart.
+        async close(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number) {
+          const report = await recovery.close(session, run, expectedVersion);
+          await refreshClosedSubagentRun({
+            rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
+            restore: (entry) => subagentRegistry.restore(entry),
+            openSession: (ref) => openSession(sessionDeps(), ref),
+            maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars,
+            sessionId: session.id,
+            runId: run.id,
+          });
+          subagentRegistry.refreshCurrentProjection();
+          return report;
+        },
+      };
+    })(),
+
+    assertReady: () => assertReady(cells.state),
+    report,
+    assembled,
+    store,
+    sessionDeps,
+    knownSessions,
+    ledgersOf,
+    rewindMutator,
+    readClock: () => input.host.readClock(),
+    packs,
+    characters,
+    /*
+     * 技能名 → 精确引用。**按名字在当前目录里找那一份。**
+     *
+     * 目录按可用工具过滤，所以「这台 Runtime 上跑不起来的技能」在这
+     * 一步就认不出来——而那正是该拦的：一个说「探索者带搜索技能」的
+     * 包，在那份技能跑不起来的机器上整个不启用，好过启用之后那位
+     * 探索者只是个名字。
+     */
+    skillRefOf: (name) => {
+      const available = systemTools.filter((tool) => tool.available).map((tool) => tool.name);
+      const found = skills
+        .catalog({ capabilities: available })
+        .entries.find((entry) => entry.id === name);
+      return found === undefined ? undefined : mintRef("skill", `${found.id}@${String(found.version)}`);
+    },
+    providedExecutorNames,
+    sessionPacks,
+  });
+}
+
+export function runtimeCredentials(scope: Pick<RuntimeScope, "input" | "cells">): Runtime["credentials"] {
+  const { input, cells } = scope;
+
+  return {
+    async write(
+      writeInput: CredentialWriteInput,
+    ): Promise<CredentialSnapshot> {
+      assertReady(cells.state);
+      return input.host.writeCredential(writeInput);
+    },
+    async replace(
+      replaceInput: CredentialReplaceInput,
+    ): Promise<CredentialSnapshot> {
+      assertReady(cells.state);
+      return input.host.replaceCredential(replaceInput);
+    },
+    async destroy(
+      ref: ExactRef<"credential">,
+    ): Promise<CredentialDestruction> {
+      assertReady(cells.state);
+      return input.host.deleteCredential({ ref });
+    },
+    async inspect(
+      ref: ExactRef<"credential">,
+      label: string,
+    ): Promise<CredentialSnapshot> {
+      assertReady(cells.state);
+      return input.host.inspectCredential({ ref, label });
+    },
+  };
+}
+
+export async function runtimeProbeModel(
+  scope: Pick<RuntimeScope, "input" | "assembly" | "cells" | "models">,
+  probeInput: {
+      readonly ref: ExactRef<"model">;
+      readonly credentialRef: ExactRef<"credential">;
+    },
+) {
+  const { input, assembly, cells, models } = scope;
+
+  assertReady(cells.state);
+  assertSlotReady(assembly, "model-protocol", "Probing a model");
+  const probeRef = probeInput.ref;
+  const readiness = models.readinessOf(probeRef);
+  if (
+    readiness.readiness === "missing" ||
+    readiness.readiness === "unknown"
+  ) {
+    /*
+     * 目录里没有，或者这个构建说不了它那套协议——两种都**组不出**
+     * 这条请求。不发网。
+     *
+     * `disabled` 和 `error` 不挡：想在重新打开前先探一下，正是
+     * 这个探测存在的理由。
+     */
+    return { ref: probeRef, reachable: false, why: readiness.why };
+  }
+  const resolved = models.resolve({ ref: probeRef });
+  try {
+    const handle = await input.host.prepareModelNetwork({
+      channel: "model",
+      endpoint: resolved.endpoint,
+      credentialRef: probeInput.credentialRef,
+      // **固定内容**。调用方给不了提示——那会变成一条不计账的出网口子。
+      body: new TextEncoder().encode(
+        JSON.stringify({
+          model: resolved.model,
+          max_tokens: PROBE_MAX_TOKENS,
+          messages: [{ role: "user", content: PROBE_PROMPT }],
+        }),
+      ),
+      timeoutMs: 10_000,
+      connectTimeoutMs: 5_000,
+      authScheme:
+        resolved.protocol === "anthropic-compatible"
+          ? "x-api-key"
+          : "bearer",
+    });
+    // 收到第一帧就算连得上——**探测不读内容**。
+    await input.host.executeModelNetwork({ handle, onFrame: () => {} });
+    return { ref: probeRef, reachable: true, why: undefined };
+  } catch (error) {
+    return {
+      ref: probeRef,
+      reachable: false,
+      why:
+        error instanceof Error
+          ? error.message
+          : "The probe could not reach that model.",
+    };
+  }
+}
+
+export function runtimeCreateSystemToolRunner(
+  scope: Pick<
+    RuntimeScope,
+    | "assembled"
+    | "runtimeConfig"
+    | "cells"
+    | "workspace"
+    | "callMcpTool"
+    | "sharedSystemToolDeps"
+  >,
+  rootRef: ExactRef<"authorized-root">,
+): ToolRunner {
+  const { assembled, runtimeConfig, cells, workspace, callMcpTool, sharedSystemToolDeps } = scope;
+
+  assertReady(cells.state);
+  assertAssembled(assembled, "workspace", "Running a system tool");
+  /**
+   * 这一份执行器**不带派子 Agent、不带调用 Skill、也不带编排面**。
+   *
+   * 前两样不是漏了：它们的权限岛必须 ⊆ **父亲这一次冻住的名单**，
+   * 而在一次 Run 之外根本没有「父亲」可以求交。给一个默认宽的父亲
+   * 就是扩权；给一个空的父亲则永远失败。
+   *
+   * 编排面（那七个 `session-*`）同理：它要「当前这条会话」才说得清
+   * 从哪儿分叉、往哪儿注入，而这里没有当前会话。
+   *
+   * 三样都在这里明确不可用，理由写清楚——真正带着它们的是
+   * `startAgentRun` 里那一份。
+   */
+  return createSystemToolRunner({
+    ...sharedSystemToolDeps({
+      rootRef,
+      ignore: workspace.ignoreFor(rootRef),
+    }),
+    inputWaitTtlMs: runtimeConfig.tool.inputWaitTtlMs,
+    // MCP 带进来的工具在这条路上也要发得出去。
+    callMcpTool,
+  });
+}

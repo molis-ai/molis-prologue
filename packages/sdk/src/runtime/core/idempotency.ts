@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { decodeMetadata, encodeMetadata, isPlainRecord } from "../../host/core/index.js";
 import type { ScopedStorage } from "./scope.js";
 
 const LEDGER_KIND = "idempotency";
@@ -22,6 +23,10 @@ interface LedgerEntry {
   readonly outcome: unknown;
 }
 
+/** 只核读者要比的那一项。`outcome` 是什么都行——结果是 `undefined` 时落盘就没有这个字段。 */
+const isLedgerEntry = (value: unknown): value is LedgerEntry =>
+  isPlainRecord(value) && typeof value.fingerprint === "string";
+
 function entryId(command: string, key: string): string {
   // `.` 在寻址片段里是合法字符，用它分隔命令种类和键。
   return `${command}.${key}`;
@@ -41,7 +46,7 @@ export async function runIdempotent<T>(
   const held = await store.get({ kind: LEDGER_KIND, id });
 
   if (held !== undefined && !held.tombstoned) {
-    const entry = held.metadata as unknown as LedgerEntry;
+    const entry = decodeMetadata(held, isLedgerEntry, "idempotency ledger");
     if (entry.fingerprint !== input.fingerprint) {
       throw createPrologueError(
         "RUNTIME_IDEMPOTENCY_CONFLICT",
@@ -58,7 +63,7 @@ export async function runIdempotent<T>(
     kind: LEDGER_KIND,
     id,
     expectedVersion: held?.version ?? 0,
-    metadata: { fingerprint: input.fingerprint, outcome: value } as unknown as Record<string, unknown>,
+    metadata: encodeMetadata({ fingerprint: input.fingerprint, outcome: value } satisfies LedgerEntry),
   });
   return { value, replayed: false };
 }
@@ -77,5 +82,5 @@ export async function findIdempotent<T>(
   if (held === undefined || held.tombstoned) {
     return undefined;
   }
-  return (held.metadata as unknown as LedgerEntry).outcome as T;
+  return decodeMetadata(held, isLedgerEntry, "idempotency ledger").outcome as T;
 }

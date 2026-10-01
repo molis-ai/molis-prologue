@@ -1,5 +1,13 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import {
+  asContextCompactionResult,
+  boundedCompactionOrigin,
+  renderContextCompactionResult,
+  type ContextCompactionRecord,
+  type ContextCompactor,
+} from "../../context/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
+import type { SessionEntry } from "./entries.js";
 
 /**
  * 新线怎么看父线的历史。
@@ -101,4 +109,136 @@ export function assertSummaryIsBounded(summary: string, maxChars: number): strin
     );
   }
   return summary;
+}
+
+/**
+ * 分叉要从父线拿的几样：引用、已提交的 Run、回放和条目、开一条新线，以及摘要那一头。
+ *
+ * 都是父线自己递过来的**取值的方法**，不是父线的内部状态——分叉的规则（继承什么、摘要怎么生成怎么设界、
+ * 条目怎么带）在这里，Session 只负责「它有哪些已提交的账」。
+ */
+export interface ForkSource<Child extends ForkChild> {
+  readonly ref: ExactRef<"session">;
+  /** 父线现在能不能开新线。不能就在这里失败（`SESSION_NOT_ACTIVE`）。 */
+  assertActive(): void;
+  /** 父线已提交的 Run，按发生顺序。**每次现取**，不是开头捕获的一份。 */
+  committedRuns(): readonly ExactRef<"run">[];
+  replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
+  entries(): Promise<readonly SessionEntry[]>;
+  /** 开一条新线，和父线同样临时与否。 */
+  createChild(): Promise<Child>;
+  readonly summariseBranch: ContextCompactor | undefined;
+  readonly branchSummaryChars: number;
+}
+
+/** 新线要被接账和接条目的那两口。 */
+export interface ForkChild {
+  readonly ref: ExactRef<"session">;
+  adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void>;
+  adoptEntries(entries: readonly SessionEntry[]): Promise<void>;
+}
+
+/**
+ * 从已提交历史分出一条旁路：选继承哪些 Run、生成或接收分支摘要、开新线、搬账、搬条目。
+ */
+export async function forkSession<Child extends ForkChild>(
+  source: ForkSource<Child>,
+  input: ForkInput,
+): Promise<{ readonly session: Child; readonly receipt: ForkReceipt }> {
+  source.assertActive();
+  const { ref, summariseBranch, branchSummaryChars } = source;
+  const committed = source.committedRuns();
+  const inherited = selectInheritedRuns({ committed, fork: input });
+  /*
+   * 摘要有两种来源：调用方自己给一段，或者**让引擎生成**。
+   *
+   * 生成要有摘要器。没装、或者生成挂了，都是「这一次没有摘要」
+   * ——**不带着半份父对话冒充摘要**：半份对话看起来像摘要，而
+   * 新线会照着它干活。
+   */
+  let summary = input.summary === undefined ? undefined : input.summary;
+  if (summary === undefined && input.summarise === true && summariseBranch !== undefined) {
+    const older: ContextCompactionRecord[] = [];
+    for (const runRef of committed) {
+      for (const event of await source.replay(runRef)) {
+        if (event.type === "text-delta") {
+          older.push({ role: "assistant", text: event.text, source: "assistant" });
+        }
+        if (event.type === "tool-result") {
+          const origin = boundedCompactionOrigin(event.name);
+          older.push({
+            role: "tool",
+            text: `${event.name}: ${event.text}`,
+            source: "tool-result",
+            ...(origin === undefined ? {} : { origin }),
+          });
+        }
+      }
+    }
+    if (older.length > 0) {
+      try {
+        /*
+         * 生成出来的**也要过上界**，而且**超了按「这次没有摘要」
+         * 算**，不是让整次分叉失败。
+         *
+         * 超界是摘要器的毛病；让用户的分叉因为插件的毛病而做不成，
+         * 罚错了人。调用方自己写的那一段不一样——那是调用方的错，
+         * 要当面报（见下面那一句）。
+         *
+         * excerpts 返回复用同一份选择校验 / 来源包装，收成文字；
+         * 不把对象强转成字符串，也不记住跨轮摘录。
+         */
+        const raw = await summariseBranch({ older });
+        const result = asContextCompactionResult(raw);
+        if (result === undefined) {
+          throw new Error("branch summariser returned neither text nor excerpts");
+        }
+        summary = assertSummaryIsBounded(
+          renderContextCompactionResult(older, result),
+          branchSummaryChars,
+        );
+      } catch {
+        // 生成挂了、或者生成出来的太长，都是「这一次没有摘要」。
+        // **不编一段，也不带着半份父对话冒充摘要。**
+        summary = undefined;
+      }
+    }
+  }
+  // 调用方自己给的那一段超界是**调用方的错**，当面报。
+  summary =
+    input.summary === undefined
+      ? summary
+      : assertSummaryIsBounded(input.summary, branchSummaryChars);
+
+  const child = await source.createChild();
+  // **只搬已提交的事件账。** 打开中的批准、密钥、授权根能力和正在跑的
+  // 回合根本不在候选里——候选只有已终态的 Run。
+  for (const runRef of inherited) {
+    const events = await source.replay(runRef);
+    await child.adoptRun(runRef, events);
+  }
+  /*
+   * App 的条目跟着继承规则走：`all` 全带；`anchored` 只带指向已继承
+   * Run 的那些——一条指着没带过去的 Run 的条目，在新线上是悬空的；
+   * `none` 一条不带，带一条就是「悄悄出现」。
+   */
+  if (input.inheritance !== "none") {
+    const inheritedIds = new Set(inherited.map((one) => one.id));
+    const held = await source.entries();
+    const carried =
+      input.inheritance === "all"
+        ? held
+        : held.filter((one) => one.about !== undefined && inheritedIds.has(one.about.run.id));
+    await child.adoptEntries(carried);
+  }
+  return {
+    session: child,
+    receipt: {
+      session: child.ref,
+      parent: ref,
+      inheritance: input.inheritance,
+      inherited,
+      summary,
+    },
+  };
 }

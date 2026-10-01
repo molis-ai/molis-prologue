@@ -75,6 +75,7 @@ export {
 export { createStoredPolicy, type StoredPolicy } from "./stored-policy.js";
 export {
   freezePolicy,
+  isPolicySnapshot,
   loadPolicySnapshot,
   type PolicySnapshot,
   type PolicySnapshotStore,

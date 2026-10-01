@@ -1,0 +1,494 @@
+/**
+ * **开始一次 Agent 运行的配方：冻配方，再算这一轮的工具面。**
+ *
+ * 两段都是同步的、都不产生外部副作用。冻出来的 `resolved` 是后面幂等提交和整个 Run 认的那一份。
+ */
+
+import type { RuntimeScope } from "./runtime-scope.js";
+import { bindAgentEffects } from "./agent-permissions.js";
+import { defaultExecutor } from "../../character/core/index.js";
+import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "../../context/core/index.js";
+import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
+import { createPrologueError, fingerprintText } from "../../kernel/core/index.js";
+import { DENY_ALL } from "../../host/core/index.js";
+import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
+import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "./subagent-workspaces.js";
+import {
+  type SystemToolAvailability,
+  type ToolRegistration,
+  deferredRoster,
+  splitDeferredTools,
+  SYSTEM_TOOL_NAMES,
+  type DeferredSplit,
+} from "../../tool/core/index.js";
+import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
+
+/**
+ * 这一轮**告诉模型有哪些工具**。
+ *
+ * 三样求交，只会更少：闭集里这台 Runtime 真装了的 ∩ 开始输入点的名单
+ * ∩ 这一次冻住的 Character。抽出来是因为它是纯的——给同样三样东西，
+ * 永远算出同一份名单，而混在六百行的开跑流程里看不出这一点。
+ */
+function visibleToolSpecs(input: {
+  readonly systemTools: readonly SystemToolAvailability[];
+  /**
+   * 目录里这一轮看得见的登记。**场景包贡献的从这里进模型的名单。**
+   *
+   * 和系统闭集分两份传进来，是因为两者的「在不在场」不是同一回事：
+   * 系统工具永远列着、按 `available` 标可不可用（装配缺了也不消失）；
+   * 目录里的东西是登记进来的，停用和墓碑在 `list()` 那一层就没了。
+   */
+  readonly catalogTools: readonly ToolRegistration[];
+  readonly frozen: ReturnType<typeof freezeStart>;
+  readonly character: { readonly tools: readonly string[] };
+}): readonly { name: string; description: string; parameters: Readonly<Record<string, unknown>> }[] {
+  const characterTools = new Set(input.character.tools);
+  /*
+   * 点了 MCP 连接名单就只认那几个连接带进来的工具。
+   *
+   * MCP 工具的名字带 `mcp:<连接>/` 前缀——这里就是那个前缀的用处，
+   * 不必再维护一张「哪个工具来自哪个连接」的表。**不点就不收窄**，
+   * 而不是「不点等于一个都不要」。
+   */
+  const fromAllowedConnection = (name: string): boolean => {
+    if (input.frozen.mcpConnections === undefined || !name.startsWith(MCP_TOOL_PREFIX)) {
+      return true;
+    }
+    const connection = name.slice(MCP_TOOL_PREFIX.length).split("/")[0] ?? "";
+    return input.frozen.mcpConnections.includes(connection);
+  };
+  // 两份过**同样三道**：这一轮的名单、这一次的 Character、点了的连接。
+  const passes = (name: string): boolean =>
+    isToolAllowed(input.frozen, name) && characterTools.has(name) && fromAllowedConnection(name);
+  return [
+    ...input.systemTools
+      .filter((tool) => tool.available && passes(tool.name))
+      .map((tool) => ({
+        name: tool.registration.name,
+        description: tool.registration.description,
+        parameters: tool.registration.parameters,
+      })),
+    ...input.catalogTools.filter((one) => passes(one.name)).map((one) => ({
+      name: one.name,
+      description: one.description,
+      parameters: one.parameters,
+    })),
+  ];
+}
+
+/**
+ * **一、冻住这一轮的配方。**
+ *
+ * 配置（包的那一层压在模块默认上）、摘要器和两个标量、这个名字这一轮看不看得见、档案、Skill 快照、
+ * 子任务工作区，全部求交冻成一份 `resolved`——工具名单、模式、出网、工作目录都在里面。
+ * 之后这一轮只认这一份。同步：读历史、读文本资料和提交幂等键是后面的事（那些要 await，留在编排里）。
+ */
+export function freezeAgentRecipe(
+  scope: Pick<
+    RuntimeScope,
+    | "input"
+    | "assembled"
+    | "posture"
+    | "guardrails"
+    | "compactorImpl"
+    | "workspace"
+    | "tools"
+    | "systemTools"
+    | "packs"
+    | "skills"
+    | "mcp"
+    | "characters"
+    | "artifacts"
+    | "sources"
+    | "configWith"
+  >,
+  launch: Pick<
+    AgentLaunch,
+    | "rootRef"
+    | "session"
+    | "agent"
+    | "runCompactor"
+    | "input_context"
+    | "subagentOptions"
+    | "noWorkspace"
+    | "appMode"
+    | "rootless"
+    | "grants"
+    | "installed"
+    | "appModeAllowed"
+  >,
+): Pick<
+  AgentLaunch,
+  | "config"
+  | "heldCompactor"
+  | "compactAboveTokens"
+  | "windowTokens"
+  | "continueWhenCompactionFails"
+  | "visibleHere"
+  | "available"
+  | "skillSnapshot"
+  | "frozenWorkspaces"
+  | "resolved"
+> {
+  const {
+    input, assembled, posture, guardrails, compactorImpl, workspace, tools, systemTools, packs,
+    skills, mcp, characters, artifacts, sources, configWith,
+  } = scope;
+  const {
+    rootRef, session, agent, runCompactor, input_context, subagentOptions, noWorkspace, appMode,
+    rootless, grants, installed, appModeAllowed,
+  } = launch;
+
+  // 包的配置作为一层进来，判据在 `configWith` 上——纯模型调用那条路也用它。
+  const config = configWith(installed);
+  /*
+   * 摘要实现和两个标量在这一跑装配时冻一份。显式 per-Run 优先，
+   * 没有才用已登记槽和配置默认。子任务只拿这份，不拿父亲的包、
+   * 信任标记或权限。
+   */
+  const heldCompactor = runCompactor ?? compactorImpl;
+  const compactAboveTokens =
+    input_context?.compactAboveTokens ?? config.context.compactAboveTokens;
+  const windowTokens = input_context?.windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
+  const continueWhenCompactionFails = input_context?.continueWhenCompactionFails === true;
+  /**
+   * 这个名字这一轮看不看得见。**Session 级隔离落在这里。**
+   *
+   * 包贡献的工具进的是**同一本目录**（包自己的 Contract：不另开一本，
+   * 另开就等于能给自己的工具开旁路）。可是目录只有一本，而一台
+   * Runtime 上可以同时开着一条写代码的会话和一条做研究的——所以
+   * 「谁看得见」不能由目录答，得由这一次求交答。
+   *
+   * 别的包贡献的名字这一轮筛掉；**自己这个包的留着，包括执行器缺了
+   * 的那几个**——「报不可用而不是从闭集里消失」，从模型的座位上看，
+   * 一个消失了的工具会让它以为自己记错了名字，换个拼法再试一遍。
+   */
+  const visibleHere = (name: string): boolean => {
+    const mine = installed === undefined ? undefined : installed.installed;
+    if (mine !== undefined && (mine.tools.includes(name) || mine.unavailable.includes(name))) {
+      return true;
+    }
+    return !packs
+      .list()
+      .some((one) => one.tools.includes(name) || one.unavailable.includes(name));
+  };
+
+  // 一、冻住这一轮的配方：模式、工具名单、出网、工作目录，全求交。
+  const available = systemTools
+    .filter((tool) => tool.available)
+    .map((tool) => tool.name);
+  /*
+   * 档案那一层的默认要在冻之前拿到——**回落链是「这一次 → 档案 →
+   * Runtime」，每层只能更窄**，所以冻的时候三层都得在手上。
+   *
+   * 这里读的是登记表里那份原始档案，工具名单还没求交（求交要用
+   * 冻出来的天花板）。两步分开正是因为它们互为前提。
+   */
+  const profile =
+    agent.characterRef === undefined
+      ? undefined
+      : characters.resolve(agent.characterRef);
+  /*
+   * 本 Run 的 Skill 定义。**开跑这一刻冻一份**，目录摘要、精确
+   * 版本、正文 / 参数 / 配方 / 工具需求和来源检查都认它；后面登记
+   * 表上的更新、注销、原对象被改，都碰不到这份。
+   *
+   * 必须在第一次 catalog 之前同步取完——中间若夹了 await，目录
+   * 和定义就可能来自两份不同的表。
+   */
+  if (noWorkspace && ((profile?.input.tools?.length ?? 0) > 0 ||
+      (profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0)) {
+    throw createPrologueError("AGENT_START_INVALID", "A workspace-free Character cannot bind tools, skills, or MCP.");
+  }
+  if (appMode) {
+    const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+    if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||
+        (profile?.input.tools ?? []).some((name) => !own.has(name) && !appModeAllowed.includes(name))) {
+      throw createPrologueError("AGENT_START_INVALID", "An App-tools Character may bind only this Session's pack tools and the root-free system tools, and no skills or MCP.");
+    }
+  }
+  const skillSnapshot = skills.snapshot();
+  const frozenWorkspaces =
+    subagentOptions === undefined || rootRef === undefined
+      ? undefined
+      : freezeSubagentWorkspaces({
+          workspaces: subagentOptions.workspaces ?? [],
+          requireWorkspace: subagentOptions.requireWorkspace === true,
+          parentReads: subagentOptions.parentReads === true,
+          parentRootRef: rootRef,
+          lookup: (ref) => workspace.get(ref),
+        });
+  const startSnapshot = freezeStart({
+    start: rootless ? { ...agent, skillNames: [], mcpConnections: [] } : agent,
+    ...(noWorkspace ? { workspace: "none" as const } : appMode ? { workspace: "app" as const } : {}),
+    posture,
+    assembled,
+    defaultMaxTurns: config.agent.maxTurns,
+    diagnosticCommands: config.agent.diagnosticCommands,
+    /*
+     * 这条会话装的那个包说的「默认先不先计划」。
+     *
+     * **只是默认**：点了名的照点的算。没装包就不给，那时默认仍是
+     * `plan`——一个不说话的包改不动这台 Runtime 的默认。
+     */
+    ...(installed === undefined || installed.roster.planFirst ? {} : { defaultMode: "build" as const }),
+    defaultWallClockMs: config.agent.maxWallClockMs,
+    networkCeiling: input.network ?? DENY_ALL,
+    availableToolNames: [
+      ...available,
+      ...tools.list().map((entry) => entry.name).filter(visibleHere),
+    ],
+    available: {
+      skillNames: skillSnapshot
+        .catalog({ capabilities: available })
+        .entries.map((entry) => entry.id),
+      mcpConnections: mcp.list().map((one) => one.id),
+      guardrailNames: guardrails.map((rail) => rail.name),
+      sources: sources.list().map((entry) => entry.ref.id),
+      artifacts: artifacts.list().map((entry) => entry.ref.id),
+    },
+    ...(profile === undefined
+      ? {}
+      : {
+          profile: {
+            ...(profile.input.posture?.sandbox === undefined
+              ? {}
+              : { sandbox: profile.input.posture.sandbox }),
+            memory: {
+              recall: profile.input.memoryPolicy?.recall === true,
+              write: profile.input.memoryPolicy?.write === true,
+            },
+          },
+        }),
+    ...(frozenWorkspaces === undefined
+      ? {}
+      : { subagentWorkspaces: subagentWorkspaceFact(frozenWorkspaces) }),
+  });
+
+  if (grants !== undefined && grants.toolNames.some((name) => !isToolAllowed(startSnapshot, name) ||
+      ![...available, ...tools.list().filter((entry) => visibleHere(entry.name)).map((entry) => entry.name)].includes(name))) {
+    throw createPrologueError("AGENT_START_INVALID", "Run grants may name only tools available to this Run.");
+  }
+  const resolved = grants === undefined ? startSnapshot : Object.freeze({ ...startSnapshot,
+    fingerprint: fingerprintText(JSON.stringify([startSnapshot.fingerprint, session.ref, rootRef, grants])),
+  });
+
+  return { config, heldCompactor, compactAboveTokens, windowTokens, continueWhenCompactionFails, visibleHere, available, skillSnapshot, frozenWorkspaces, resolved };
+}
+
+/**
+ * **二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。**
+ *
+ * 副作用的作用域（授权过的才有）、写入口、这一轮目录里这条会话看得见的登记、工具天花板，以及
+ * **这一次由哪个角色干活**（`runCells.character`，接管会换它）。告诉模型有哪些工具的两个函数
+ * （`splitSpecs` / `toolSpecs`）每一轮现算——接管换了角色之后下一轮拿到的就是新的。
+ */
+export function bindAgentTools(
+  scope: Pick<
+    RuntimeScope,
+    | "posture"
+    | "resources"
+    | "effectScopes"
+    | "effects"
+    | "tools"
+    | "systemTools"
+    | "speaks"
+    | "mcp"
+    | "subagentLineage"
+    | "characters"
+    | "makeMutator"
+  >,
+  launch: Pick<
+    AgentLaunch,
+    | "rootRef"
+    | "session"
+    | "agent"
+    | "grants"
+    | "config"
+    | "visibleHere"
+    | "skillSnapshot"
+    | "frozen"
+  >,
+  runCells: RunCells,
+): Pick<
+  AgentLaunch,
+  | "lineageDepth"
+  | "scoped"
+  | "runEffects"
+  | "mutator"
+  | "visibleCatalog"
+  | "ceilingTools"
+  | "splitSpecs"
+  | "toolSpecs"
+> {
+  const {
+    posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
+    characters, makeMutator,
+  } = scope;
+  const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen } = launch;
+
+  // 二、模式限制 ∩ 这一份根的档位。
+  /**
+   * 这一轮是哪一次 Run。
+   *
+   * mutator 要在 Run 之前造出来（工具执行器闭包住它），所以这里只
+   * 留一个格子，驱动器一开跑就填上。工具都在循环里跑，也就是在
+   * 驱动器里面——写盘那一刻这一格必然已经填好了。
+   */
+  runCells.currentRunId = undefined;
+  /**
+   * 这一跑的派出深度。根是 0；孩子在 fork 之后、startAgentRun 之前
+   * 被记成父深度 + 1。并发名额仍是 Runtime 那一份。
+   */
+  const lineageDepth = subagentLineage.get(session.ref.id) ?? 0;
+  const scoped = grants === undefined || rootRef === undefined ? undefined : bindAgentEffects({
+    effects, grants, session: session.ref, root: Object.freeze({ ...rootRef }), runId: () => runCells.currentRunId, scopes: effectScopes,
+  });
+  const runEffects = scoped?.effects ?? effects;
+  const mutator = rootRef === undefined ? undefined : makeMutator({
+    rootRef,
+    mode: frozen.limits.mode,
+    requireObserved: true,
+    sessionId: session.ref.id,
+    runId: () => runCells.currentRunId,
+    ...(lineageDepth > 0 || grants !== undefined ? { sandbox: frozen.sandbox } : {}),
+  }, runEffects);
+
+  /**
+   * 二点五、Character。
+   *
+   * **不绑也能跑**——那时用默认执行者，它就是「这一次本来有什么」。
+   * 绑了就冻住那一份档案，**并且只能收紧**：档案要的比天花板宽会在
+   * 这里失败，而不是「尽力给一部分」。
+   */
+  /**
+   * 这一轮目录里**这条会话看得见**的那些登记。
+   *
+   * `list()` 本身已经排除了停用和墓碑；`visibleHere` 再筛掉别的包
+   * 贡献的名字。场景包的工具就是从这里进天花板和模型名单的——
+   * 少了这一份，包装上了、工具也登记了，而模型从头到尾不知道
+   * 它存在。
+   */
+  const visibleCatalog = (): readonly ToolRegistration[] =>
+    tools.list().filter((one) => visibleHere(one.name));
+  const ceilingTools = [
+    ...systemTools
+      .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
+      .map((tool) => tool.name),
+    ...visibleCatalog()
+      .filter((one) => isToolAllowed(frozen, one.name))
+      .map((one) => one.name),
+  ];
+  // Granted past the character, never past this run's ceiling.
+  const grantedTools = (agent.grantedTools ?? []).filter((name) => ceilingTools.includes(name));
+  /**
+   * 这一次由哪个角色干活。
+   *
+   * **可变**：同 Run 接管换的就是它。换完之后工具名单每一轮现取，
+   * 所以「旧角色的配置不再生效」是真的不再生效，不是一句话。
+   */
+  runCells.character =
+    agent.characterRef === undefined
+      ? defaultExecutor({ ceilingTools })
+      : characters.freeze({
+          ref: agent.characterRef,
+          ceilingTools,
+          ceilingSandbox: posture.sandbox,
+          /*
+           * **绑定一次核完，全部可用才冻进这次 Run。**
+           *
+           * 每一条都问那本表自己：档案上的引用是精确的，所以能不能
+           * 用只有那本表说得准。缺了、停用了都算不可用——不是「先跑
+           * 起来，用到那一件的时候再说」，那时前面几步的副作用已经
+           * 发生了。
+           */
+          checks: {
+            skill: (ref) => {
+              try {
+                skillSnapshot.resolve(ref);
+                return true;
+              } catch {
+                return false;
+              }
+            },
+            mcp: (ref) => {
+              const one = mcp.list().find((each) => each.ref.id === ref.id);
+              // **停用的算不可用**：它还在表上，但这一次用不了。
+              return one !== undefined && one.enabled;
+            },
+            instructions: (ref) => resources.inspect(ref) !== undefined,
+            // 协议认不认得，是选适配器那一步说了算。
+            model: ({ protocol }) => speaks.has(protocol),
+          },
+        });
+
+  // 三、告诉模型有哪些工具：闭集里可用的 ∩ 开始输入的名单 ∩ 档案。
+  // **每一轮现算**：接管换掉 `character` 之后，下一轮拿到的就是新的。
+  /**
+   * 这一轮**真的会进模型**的那几条，以及被延后的那几条。
+   *
+   * 分在这儿而不是在循环里：循环有六处要工具名单，分在那边就要分
+   * 六次，而六次之间只要有一次忘了，模型那一轮看到的工具面就和
+   * 别的轮不一样。
+   */
+  const splitSpecs = (): {
+    readonly all: ReturnType<typeof visibleToolSpecs>;
+    readonly split: DeferredSplit;
+  } => {
+    /*
+     * **算一次，两个人用。**
+     *
+     * 原来这儿算一遍、`findTools` 那边又算一遍——两份各自算出来的
+     * 名单**必须一致**，而没有任何东西保证它们一致。真错开了，那边
+     * 会报「名单上有这个名字、规格表里没有」，而那句话指的是一个
+     * 根本不存在的毛病。
+     */
+    const all = visibleToolSpecs({
+      systemTools,
+      catalogTools: visibleCatalog(),
+      frozen,
+      character: grantedTools.length < 1 ? runCells.character : { tools: [...runCells.character.tools, ...grantedTools] },
+    });
+    return {
+      all,
+      split: splitDeferredTools({
+        specs: all,
+        // 闭集永远带 schema。**硬边界，不看配置怎么说。**
+        alwaysPresent: SYSTEM_TOOL_NAMES,
+        ...(config.tool.deferToolSchemasBeyond === undefined
+          ? {}
+          : { deferBeyond: config.tool.deferToolSchemasBeyond }),
+      }),
+    };
+  };
+  const toolSpecs = (): ReturnType<typeof visibleToolSpecs> => {
+    const { split } = splitSpecs();
+    if (split.deferred.length === 0) {
+      /*
+       * 一条都没延后的时候，**把那个搜索入口也摘掉**。
+       *
+       * 它自己也是一份 schema。默认不延后的装配占绝大多数，让它们
+       * 每一轮白付这几十个 token，正是这一刀要省的那笔钱。
+       *
+       * 摘的只是**这一轮给模型的名单**：`runtime.systemTools` 上它
+       * 仍然在场——闭集不因为这一次用不上就少一个。
+       */
+      return split.present.filter((one) => one.name !== "find-tools");
+    }
+    /*
+     * 延后了的那几个名字**摆进 `find-tools` 那一句话里**。
+     *
+     * 不另开一条进提示的路，是因为它本来就是这个工具的说明：「你能
+     * 搜到的是这些」。摆在别处，模型得先知道该去看别处。
+     */
+    return split.present.map((one) =>
+      one.name === "find-tools"
+        ? { ...one, description: `${one.description}\n\n${deferredRoster(split.deferred)}` }
+        : one,
+    );
+  };
+
+  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs };
+}
+

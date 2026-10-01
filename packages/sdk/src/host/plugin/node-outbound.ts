@@ -29,7 +29,7 @@ export interface NodeNetworkOptions {
   readonly extraCaFile?: string;
 }
 
-export interface OutboundInit {
+interface OutboundInit {
   readonly method: string;
   readonly headers: Headers;
   /** 没有就是不带正文（GET）。 */
@@ -90,7 +90,7 @@ function readExtraCa(path: string): string {
 }
 
 /** 这台主机要不要绕开代理。 */
-export function bypassesProxy(hostname: string, noProxy: readonly string[]): boolean {
+function bypassesProxy(hostname: string, noProxy: readonly string[]): boolean {
   const host = hostname.toLowerCase();
   return noProxy.some((entry) => {
     if (entry === "*") return true;

@@ -1,0 +1,435 @@
+/**
+ * **命令与进程的实现。** 合同见 `mutate-contract.ts`，共用底座见 `mutate-context.ts`。
+ */
+
+import { createPrologueError, fingerprintJson, type ExactRef } from "../../kernel/core/index.js";
+import {
+  describeSandboxGrants,
+  normalizeSandboxGrants,
+  type BackgroundOutput,
+  type CommandReceipt,
+  type SandboxGrants,
+} from "../../host/core/index.js";
+import type { EffectGate } from "../../effect-policy/core/index.js";
+import type { MutatorContext } from "./mutate-context.js";
+import type { CommandPlan, WorkspaceCommandReceipt, WorkspaceMutator } from "./mutate-contract.js";
+
+/** 提案摘要里那一句「外加什么」。没点名就什么都不加。 */
+function grantsSuffix(grants: SandboxGrants | undefined): string {
+  return grants === undefined ? "" : ` (+ ${describeSandboxGrants(grants)})`;
+}
+
+const DEFAULT_ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "TZ"] as const;
+const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
+
+/**
+ * **命令与进程：准备 → 过门 → 派出，前台、后台、交互进程，以及取消和收场。**
+ *
+ * 放后台不降低门槛，交互进程每一次写也单独过门——这些最容易变成不过门的通用执行器。
+ * 前台命令的停止原因、正在等人的那一笔、还活着的后台命令和交互进程，记在这一簇自己的状态里；
+ * 取消状态（`cancellation`）和补丁共用。
+ */
+export function attachCommandMutations(
+  context: MutatorContext,
+): Pick<
+  WorkspaceMutator,
+  | "prepareCommand"
+  | "cancelCommand"
+  | "abortForeground"
+  | "startBackground"
+  | "openInteractive"
+  | "writeInteractive"
+  | "readInteractive"
+  | "closeInteractive"
+  | "backgroundOutput"
+  | "waitBackground"
+  | "reapBackground"
+  | "runCommand"
+> {
+  const { input, rootRef, runIdNow, boundOrigin, gated, cancellation } = context;
+  /**
+   * 这一份 mutator 起过、还没收掉的后台命令。Run 结束时按它清场。
+   *
+   * 名单里留没留一条已经结束的，**在结果上看不出来**：`cancelCommand`
+   * 对一条已经结束的命令返回 `false`，收场名单里也就不会有它。所以
+   * 下面那几处 `delete` 是**防止这个集合无限长**，不是行为——一个跑了
+   * 一整天的 mutator 起过几千条命令，那才是它们的用处。
+   */
+  const started = new Set<string>();
+  /** 这一份 mutator 开过、还没关的交互进程。Run 结束时一起关掉。 */
+  const sessions = new Set<string>();
+  /** 正在等人或正在派出的前台命令。取消按它通知 Host。 */
+  const inflight = new Set<string>();
+  /**
+   * 这一笔前台操作第一次已接受的停止原因。
+   *
+   * 记在 mutator 上、跟 commandId 走：工具期限和 Run 取消都经
+   * `cancelCommand`，Host 只看得见「收到了取消」。第一次留下，迟到的
+   * 改不掉；已经正常完成的回执不会因为事后通知被改成停止。
+   */
+  const stopIntent = new Map<string, "cancelled" | "timed-out">();
+  /** 正在等待批准的那一笔。取消时立刻叫醒，不能挂到超时。 */
+  let awaitingEffect: ExactRef<"effect"> | undefined;
+  const rememberStop = (commandId: string, reason: "cancelled" | "timed-out"): void => {
+    if (!stopIntent.has(commandId)) {
+      stopIntent.set(commandId, reason);
+    }
+  };
+  const requestCancel = async (
+    commandId: string,
+    reason: "cancelled" | "timed-out",
+  ): Promise<boolean> => {
+    rememberStop(commandId, reason);
+    started.delete(commandId);
+    return input.host.cancelCommand(commandId);
+  };
+  const stoppedBeforeDispatch = (commandId: string): boolean =>
+    cancellation.aborted || stopIntent.has(commandId);
+  const notDispatchedError = () =>
+    createPrologueError(
+      "CANCELLED",
+      cancellation.aborted
+        ? "This run was cancelled; the command was not dispatched."
+        : "This command was stopped before it was dispatched.",
+    );
+
+  return {
+    prepareCommand({ executable, argv, cwd, envAllowlist, timeoutMs, escalate, grants, operationKey }): CommandPlan {
+      if (!input.limits.mayRunCommands) {
+        // plan 态：命令次数必须为零，**连 shell 一起禁**。
+        throw createPrologueError(
+          "COMMAND_DENIED",
+          `The "${input.limits.mode}" mode may not run commands.`,
+        );
+      }
+      if (typeof executable !== "string" || executable.trim() === "") {
+        throw createPrologueError("COMMAND_DENIED", "A command needs an executable name.");
+      }
+      // 一段 shell 字符串会被拆成「可执行文件」加参数——那正是要挡住的。
+      if (/[\s;&|><$`]/.test(executable)) {
+        throw createPrologueError(
+          "COMMAND_DENIED",
+          "A command must be a bare executable name plus argv, not a shell string.",
+        );
+      }
+      if (escalate === true && grants !== undefined) {
+        // 「别管我了」和「多给我这几样」是两句话，一笔只能说一句。
+        throw createPrologueError(
+          "COMMAND_DENIED",
+          "A command either runs outside the sandbox (escalate) or names extra grants inside it, not both.",
+        );
+      }
+      // 第一道边界：App 或模型给的原始输入在这里核形状、正规化。
+      const named = grants === undefined ? undefined : normalizeSandboxGrants(grants);
+      const trustedKey =
+        typeof operationKey === "string" && operationKey.trim() !== "" ? operationKey : undefined;
+      const plan = {
+        executable,
+        argv: Object.freeze([...(argv ?? [])]),
+        cwd: cwd ?? input.root.workingDirectory,
+        envAllowlist: Object.freeze([...(envAllowlist ?? DEFAULT_ENV_ALLOWLIST)]),
+        timeoutMs: timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
+        // 进指纹：沙箱内外是**两笔**，不是同一笔换了个开关。
+        ...(escalate === true ? { escalate: true as const } : {}),
+        // 同理：点了名的也是另一笔——人批的是「外加这几样」。
+        ...(named === undefined ? {} : { grants: named }),
+        ...(trustedKey === undefined ? {} : { operationKey: trustedKey }),
+      };
+      /*
+       * `commandId` **不进指纹**。
+       *
+       * 指纹回答的是「这是不是同一笔」；两次同样的命令就该是同一笔，
+       * 而它们各有各的取消凭据。把它算进去的话，幂等和批准都会因为
+       * 一个每次都不同的 id 而永远对不上。
+       *
+       * 授权根、真实 Run、执行侧 operationKey 要进来：同检查在同 Run
+       * 修完再跑是新的一笔；新 Run / 新根也是新的一笔。
+       */
+      const commandId = `cmd-${input.newId()}`;
+      const runNow = runIdNow();
+      return Object.freeze({
+        ...plan,
+        commandId,
+        fingerprint: fingerprintJson({
+          kind: "command",
+          root: rootRef.id,
+          ...(runNow === undefined ? {} : { run: runNow }),
+          ...(trustedKey === undefined ? {} : { operation: trustedKey }),
+          executable: plan.executable,
+          argv: plan.argv,
+          cwd: plan.cwd,
+          envAllowlist: plan.envAllowlist,
+          timeoutMs: plan.timeoutMs,
+          ...(plan.escalate === true ? { escalate: true } : {}),
+          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
+        }),
+      });
+    },
+
+    async cancelCommand(commandId, reason): Promise<boolean> {
+      return requestCancel(commandId, reason === "timed-out" ? "timed-out" : "cancelled");
+    },
+
+    async abortForeground(): Promise<void> {
+      cancellation.aborted = true;
+      cancellation.controller.abort();
+      // 先记下原因再等 Host：和工具期限交错时，第一次接受的留下。
+      for (const id of inflight) {
+        rememberStop(id, "cancelled");
+      }
+      const waiting = awaitingEffect;
+      if (waiting !== undefined) {
+        try {
+          await input.effects.cancel(waiting);
+        } catch {
+          // 已经派出或已经取消。取消意图仍然要送到 Host。
+        }
+      }
+      await Promise.all([...inflight].map((id) => requestCancel(id, "cancelled")));
+    },
+
+    async startBackground(plan, now, options): Promise<{ commandId: string }> {
+      /*
+       * Reviewed like any command: the person sees exactly what will run, and that it keeps running — the review says
+       * it is a background command, and whether it outlives this run.
+       */
+      const reviewRef = await input.publishReview(
+        Object.freeze({
+          kind: "workspace-command",
+          version: 1,
+          rootRef,
+          executable: plan.executable,
+          argv: plan.argv,
+          cwd: plan.cwd,
+          envAllowlist: plan.envAllowlist,
+          timeoutMs: plan.timeoutMs,
+          escalate: plan.escalate === true,
+          background: true,
+          ...(options?.outlive === true ? { outlivesRun: true } : {}),
+          ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
+        }),
+      );
+      const effect = await gated(
+        {
+          kind: "mutate-external",
+          subject: { what: "command", executable: plan.executable, argv: plan.argv },
+          ...(plan.escalate === true ? { escalation: true as const } : {}),
+          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
+          // 摘要里说清是后台——人批的是「让它在后台一直跑」，那和
+          // 「跑一下就完」不是同一件事。
+          summary:
+            `${plan.executable} ${plan.argv.join(" ")}`.trim() + grantsSuffix(plan.grants) + " (in the background)",
+          inputFingerprint: plan.fingerprint,
+          reviewRef,
+        },
+        now,
+        options?.gate,
+      );
+      if (effect.state === "cancelled") throw notDispatchedError();
+      let handle: { commandId: string } | undefined;
+      await input.effects.dispatch(effect.ref, {
+        recheck: () => input.limits.mayRunCommands,
+        run: async () => {
+          handle = await input.host.startBackgroundCommand({ rootRef, ...plan });
+        },
+      });
+      if (handle === undefined) {
+        throw createPrologueError("COMMAND_FAILED", "That background command produced no handle.");
+      }
+      if (options?.outlive !== true) started.add(handle.commandId);
+      return handle;
+    },
+
+    async openInteractive(plan, now): Promise<{ sessionId: string }> {
+      const origin = boundOrigin();
+      const effect = await input.effects.prepare(
+        {
+          kind: "mutate-external",
+          subject: { what: "command", executable: plan.executable, argv: plan.argv },
+          ...(plan.escalate === true ? { escalation: true as const } : {}),
+          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
+          summary:
+            `${plan.executable} ${plan.argv.join(" ")}`.trim() + grantsSuffix(plan.grants) + " (interactive session)",
+          inputFingerprint: plan.fingerprint,
+          ...(origin === undefined ? {} : { origin }),
+        },
+        now,
+      );
+      let handle: { sessionId: string } | undefined;
+      await input.effects.dispatch(effect.ref, {
+        recheck: () => input.limits.mayRunCommands,
+        run: async () => {
+          handle = await input.host.openInteractive({ rootRef, ...plan });
+        },
+      });
+      if (handle === undefined) {
+        throw createPrologueError("COMMAND_FAILED", "That interactive session produced no handle.");
+      }
+      sessions.add(handle.sessionId);
+      return handle;
+    },
+
+    async writeInteractive({ sessionId, text }, now): Promise<void> {
+      /*
+       * **每一次写单独过门。**
+       *
+       * 不能因为进程已经开着就免检——交互进程最容易变成一个不过门的
+       * 通用执行器：开的时候批的是 `sh`，之后往里写什么都不再问。
+       * 写什么进提案摘要，人看得见。
+       */
+      const origin = boundOrigin();
+      const effect = await input.effects.prepare(
+        {
+          kind: "mutate-external",
+          subject: { what: "command", executable: "stdin", argv: [sessionId] },
+          summary: `write to interactive session ${sessionId}: ${text.slice(0, 200)}`,
+          inputFingerprint: fingerprintJson({ kind: "stdin", sessionId, text }),
+          ...(origin === undefined ? {} : { origin }),
+        },
+        now,
+      );
+      await input.effects.dispatch(effect.ref, {
+        recheck: () => input.limits.mayRunCommands,
+        run: async () => {
+          await input.host.writeInteractive({ sessionId, text });
+        },
+      });
+    },
+
+    async readInteractive(sessionId, cursor): Promise<BackgroundOutput> {
+      return input.host.readInteractive({
+        sessionId,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+    },
+
+    async closeInteractive(sessionId): Promise<void> {
+      sessions.delete(sessionId);
+      await input.host.closeInteractive(sessionId);
+    },
+
+    async backgroundOutput(commandId, cursor): Promise<BackgroundOutput> {
+      return input.host.readBackgroundOutput({
+        commandId,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+    },
+
+    async waitBackground(commandId): Promise<CommandReceipt> {
+      const receipt = await input.host.waitBackgroundCommand(commandId);
+      started.delete(commandId);
+      return receipt;
+    },
+
+    async reapBackground(): Promise<readonly string[]> {
+      const killed: string[] = [];
+      // 交互进程和后台命令一起收：两样都是「还活着的子进程」。
+      for (const sessionId of [...sessions]) {
+        await input.host.closeInteractive(sessionId);
+        sessions.delete(sessionId);
+        killed.push(sessionId);
+      }
+      for (const commandId of [...started]) {
+        if (await input.host.cancelCommand(commandId)) {
+          killed.push(commandId);
+        }
+        started.delete(commandId);
+      }
+      return Object.freeze(killed);
+    },
+
+    async runCommand(plan, now, gate): Promise<WorkspaceCommandReceipt> {
+      inflight.add(plan.commandId);
+      try {
+        if (stoppedBeforeDispatch(plan.commandId)) {
+          throw notDispatchedError();
+        }
+        const reviewRef = await input.publishReview(
+          Object.freeze({
+            kind: "workspace-command",
+            version: 1,
+            rootRef,
+            executable: plan.executable,
+            argv: plan.argv,
+            cwd: plan.cwd,
+            envAllowlist: plan.envAllowlist,
+            timeoutMs: plan.timeoutMs,
+            escalate: plan.escalate === true,
+            ...(plan.grants === undefined ? {} : { grants: plan.grants }),
+            ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
+          }),
+        );
+        const wrappedGate: EffectGate | undefined =
+          gate === undefined
+            ? undefined
+            : {
+                ...gate,
+                awaitApproval: async (waiting, at) => {
+                  awaitingEffect = waiting.ref;
+                  try {
+                    if (stoppedBeforeDispatch(plan.commandId)) {
+                      return await input.effects.cancel(waiting.ref);
+                    }
+                    const next =
+                      gate.awaitApproval !== undefined
+                        ? await gate.awaitApproval(waiting, at)
+                        : waiting;
+                    if (stoppedBeforeDispatch(plan.commandId) && next.state === "awaiting-approval") {
+                      return await input.effects.cancel(waiting.ref);
+                    }
+                    return next;
+                  } finally {
+                    awaitingEffect = undefined;
+                  }
+                },
+              };
+        const effect = await gated(
+          {
+            kind: "mutate-external",
+            subject: { what: "command", executable: plan.executable, argv: plan.argv },
+            // 逃出沙箱的一律再问。见 `PolicyTarget.escalation`。
+            ...(plan.escalate === true ? { escalation: true as const } : {}),
+            // 沙箱内点名多要的也再问。见 `PolicyTarget.grants`。
+            ...(plan.grants === undefined ? {} : { grants: plan.grants }),
+            summary:
+              `${plan.executable} ${plan.argv.join(" ")}`.trim() +
+              (plan.escalate === true ? " (outside the sandbox)" : "") +
+              grantsSuffix(plan.grants),
+            inputFingerprint: plan.fingerprint,
+            reviewRef,
+          },
+          now,
+          wrappedGate,
+        );
+        if (stoppedBeforeDispatch(plan.commandId) || effect.state === "cancelled") {
+          if (effect.state === "awaiting-approval") {
+            await input.effects.cancel(effect.ref);
+          }
+          throw notDispatchedError();
+        }
+        let receipt: CommandReceipt | undefined;
+        await input.effects.dispatch(effect.ref, {
+          recheck: () => input.limits.mayRunCommands,
+          run: async () => {
+            if (stoppedBeforeDispatch(plan.commandId)) {
+              throw notDispatchedError();
+            }
+            receipt = await input.host.runCommand({ rootRef, ...plan });
+          },
+        });
+        if (receipt === undefined) {
+          throw createPrologueError("COMMAND_FAILED", "The command produced no receipt.");
+        }
+        const reason = stopIntent.get(plan.commandId);
+        return Object.freeze({
+          ...receipt,
+          commandId: plan.commandId,
+          effectRef: effect.ref,
+          ...(receipt.cancelled && reason !== undefined ? { stopReason: reason } : {}),
+        });
+      } finally {
+        inflight.delete(plan.commandId);
+      }
+    }
+  };
+}

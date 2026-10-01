@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { decodeMetadata, encodeMetadata, isPlainRecord } from "../../host/core/index.js";
 import type { ScopedStorage } from "./scope.js";
 
 /**
@@ -114,6 +115,14 @@ interface Persisted {
   readonly shape: number;
 }
 
+const isPersistedRow = (value: unknown): value is Persisted =>
+  isPlainRecord(value) &&
+  typeof value.scope === "string" &&
+  typeof value.rowId === "string" &&
+  typeof value.version === "number" &&
+  (value.state === "active" || value.state === "retired") &&
+  typeof value.shape === "number";
+
 /**
  * 一行的落盘身份。
  *
@@ -139,7 +148,7 @@ export function createRegistryStore<T>(input: {
       // 墓碑的**当成没有**。它的正文已经按密钥作废了。
       return undefined;
     }
-    const held = record.metadata as unknown as Persisted;
+    const held = decodeMetadata(record, isPersistedRow, "registry row");
     const bytes = await input.store.readSecure({ kind: input.kind, id });
     return {
       id: held.rowId,
@@ -161,7 +170,7 @@ export function createRegistryStore<T>(input: {
        * 定义顶着一个停用过的版本号发布，那次冻住的引用就指向了别的
        * 东西，而冻住的那一方完全看不出来。
        */
-      const held = current?.metadata as unknown as Persisted | undefined;
+      const held = current === undefined ? undefined : decodeMetadata(current, isPersistedRow, "registry row");
       if (held?.state === "retired") {
         throw createPrologueError(
           "REGISTRY_VERSION_RETIRED",
@@ -172,13 +181,13 @@ export function createRegistryStore<T>(input: {
         kind: input.kind,
         id: recordKey,
         expectedVersion: current?.version ?? 0,
-        metadata: {
+        metadata: encodeMetadata({
           scope: scopeKey(scope),
           rowId: id,
           version,
           state: "active",
           shape,
-        } satisfies Persisted as unknown as Record<string, unknown>,
+        } satisfies Persisted),
         // 正文进加密体。**真删按密钥作废**，靠的就是它。
         secureBody: encode(value),
       });
@@ -211,9 +220,9 @@ export function createRegistryStore<T>(input: {
           if (record.tombstoned) {
             continue;
           }
-          const held = record.metadata as unknown as Persisted;
-          // **作用域隔离在这里。** 别的作用域看起来像不存在。
-          if (held.scope !== want) {
+          // **作用域隔离在这里。** 别的作用域看起来像不存在——连自己说不清属于哪个作用域的记录也是：
+          // 它不在任何人的视野里。真属于这个作用域而形状坏了的，下面 `readRow` 会明确失败。
+          if (!isPlainRecord(record.metadata) || record.metadata.scope !== want) {
             continue;
           }
           const row = await readRow(record.id);
@@ -236,15 +245,12 @@ export function createRegistryStore<T>(input: {
         // 已经不在了。**再停用一次不是错误。**
         return;
       }
-      const held = current.metadata as unknown as Persisted;
+      const held = decodeMetadata(current, isPersistedRow, "registry row");
       await input.store.commit({
         kind: input.kind,
         id: recordKey,
         expectedVersion: current.version,
-        metadata: { ...held, state: "retired" } satisfies Persisted as unknown as Record<
-          string,
-          unknown
-        >,
+        metadata: encodeMetadata({ ...held, state: "retired" } satisfies Persisted),
         // 停用**保留正文**：停用不是删除，冻住它的那一次仍然读得到。
         secureBody: await input.store.readSecure({ kind: input.kind, id: recordKey }),
       });

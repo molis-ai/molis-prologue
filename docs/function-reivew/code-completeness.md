@@ -68,7 +68,7 @@ Goal、TaskBoard、投递、Character、Memory、Artifact、Source 索引、钩�
 
 对照的是 AGENTS.md §3.7 的四层（硬边界 / 插件 / App 可配 / 终端用户可调）。查法是**先写一条会失败的测试，再改**。
 
-**槽的状态是报给人看的，不是拿来判的。** 十个槽里有五个（`guardrail`、`context-compaction`、`collaboration`、`hook-transport`、`document-parser`）直接读 `slots[x].impl`，从不看解析出来的状态。后果正是这一册自己写下的那句话——「只报状态不拦调用的话，`disabled` 就是一句谎话」：App 明确关掉一槽，回执照实报「已关闭」，那段逻辑照跑。`unavailable` 同理，一槽声称要某个 Host 能力、那能力不在，它的实现照样跑。已加 `slotImpl`，所有消费点改走它。
+**槽的状态是报给人看的，不是拿来判的。** 当时的十个槽里有五个（`guardrail`、`context-compaction`、`collaboration`、`hook-transport`、`document-parser`）直接读 `slots[x].impl`，从不看解析出来的状态。后果正是这一册自己写下的那句话——「只报状态不拦调用的话，`disabled` 就是一句谎话」：App 明确关掉一槽，回执照实报「已关闭」，那段逻辑照跑。`unavailable` 同理，一槽声称要某个 Host 能力、那能力不在，它的实现照样跑。已加 `slotImpl`，所有消费点改走它。
 
 **退到回退时跑的是主实现。** 一槽退到 `fallback`，回执报的是回退的名字和版本，而代码读的仍是主实现的 `impl`——「挂着回退的牌子跑主实现」，事后按回执追根本追不到真正跑的那一段。同一个 `slotImpl` 一起修掉。
 

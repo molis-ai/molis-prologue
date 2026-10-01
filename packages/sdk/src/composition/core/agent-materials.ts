@@ -4,11 +4,11 @@ import type { ResourceBinding } from "../../model/core/index.js";
 import { readAllBytes, type ResourceStore } from "../../resource/core/index.js";
 
 /** 单份读取上限：现有资源发布上限，且不超过不可信字数上限的四倍字节。 */
-export function textMaterialByteCeiling(resourceMaxBytes: number): number {
+function textMaterialByteCeiling(resourceMaxBytes: number): number {
   return Math.min(resourceMaxBytes, 4 * MAX_UNTRUSTED_CHARS);
 }
 
-export function textMaterialOrigin(ref: { readonly id: string; readonly revision: number }): string {
+function textMaterialOrigin(ref: { readonly id: string; readonly revision: number }): string {
   return `resource:${ref.id}@${ref.revision}`;
 }
 
