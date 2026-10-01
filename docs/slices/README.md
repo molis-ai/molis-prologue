@@ -40,6 +40,7 @@
 - [`host-lease-queue.md`](./host-lease-queue.md)：done（2026-09-30，对照别家 harness 第 18 项：多窗口锁与租约排队）。
 - 对照别家 harness 的 18 项到此全部处理完（第 7 项按指示跳过）。
 - [`research-scenario.md`](./research-scenario.md)：done（2026-09-30，队列第 16 段：研究场景验收；没有新功能项，只加真实 Host 上的验收）。
+- [`data-workbench-scenario.md`](./data-workbench-scenario.md)：done（2026-09-30，队列第 17 段最后一格：数据工作台场景验收；没有新功能项，不改 SDK 代码，附一条待用户决定的读路径边界）。
 - 当前无 active 切片。
 
 **下一项做什么看 [`requirement-order.md`](./requirement-order.md)**：从上往下第一个不是 `[x]` 的项。产品最终结果和验证里程碑见根目录 [`GOAL.md`](../../GOAL.md)。

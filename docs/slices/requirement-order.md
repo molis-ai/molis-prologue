@@ -343,7 +343,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [查看结构](../product/requirements/modules/data-source/inspect.md) → `data-source/` — 驱动只读就写只读
 - [x] [只读查询](../product/requirements/modules/data-source/query.md) → `data-source/` — 界面不握驱动游标
 - [x] [数据源改写](../product/requirements/modules/data-source/mutate.md) → `data-source/` — 走同一条副作用链
-- [ ] ✅ [数据工作台](../product/requirements/scenarios/data-workbench.md)
+- [x] ✅ [数据工作台](../product/requirements/scenarios/data-workbench.md) — **四句验收都在真实 SQLite 库、真实 Node Host、真实 Runtime 资源库与副作用链上验过**：一次查询库里只被问一次，查询之后库被改了，面板和 Agent 读到的仍是同一份旧快照；改写**确认前驱动写入口零次、库原值不变**，拒绝后不变，批准后只改那一行，同一批准再派库里仍只改一次，`DROP` 规则放行也拒；取消后已到块可读、没到块不存在、驱动只被要一块；真实 `ALTER TABLE` 后旧游标作废、旧指纹查询在问库之前失败、准备与批准之间结构变了不执行；**写入后断线进对账、重开 Runtime 也不重放**；库里的字只作为工具消息进上下文。**发现一条要用户决定的边界**：读路径只核语句形状、不核是否只读，在可写连接上一句 `DELETE` 走 `runQuery` 会真的执行并绕开审批——文档写明的取舍，驱动的读必须用只读连接，是否加领头动词白名单做纵深待定。数据工作台还没接进 Runtime，App 用导出的模块函数拼。见 [`data-workbench-scenario.md`](./data-workbench-scenario.md)
 
 ## 第 18 段 · 无界面与后台
 
