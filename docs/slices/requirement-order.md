@@ -353,7 +353,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [运行中心跳](../product/requirements/engines/orchestration/heartbeat.md) → `orchestration/` — 窗口关了心跳次数为零
 - [x] [本地后台队列与定时](../product/requirements/engines/orchestration/queue.md) → `orchestration/`
 - [x] [外部执行后端](../product/requirements/engines/orchestration/harness.md) → `orchestration/` — 换执行位置不改语义，不因「已经在容器里」跳过门
-- [ ] ✅ [无界面 / 后台](../product/requirements/scenarios/headless.md)
+- [x] ✅ [无界面 / 后台](../product/requirements/scenarios/headless.md) — **用真实的、没有窗口的子进程验过**：Agent 读真文件跑到 `completed`、终态与回执写进日志、握手说 `detached` 且没有原生选择器、沙箱不宣称、钥匙从环境进去读不回明文；**一个进程往本机队列排任务后退出，另一个无窗口进程之后起来、从盘上读回队列、到点才触发、只跑一次**，再重开不重触发；**进程在任务进行中被 SIGKILL，重开后那一条是 `reconcile-required`、不自动重跑**；心跳进程内续跑原 Session、Runtime 一关次数为零；无界面 Host 要沙箱或原生选择器创建失败，桌面 Host 的 `claim()` 说不能、心跳不改变它。边界写在切片里：未知副作用验到的是队列任务这一层（外部动作层在研究与数据工作台两格验过）；只验了 Agent、没验 Function。见 [`headless-scenario.md`](./headless-scenario.md)
 
 ## 第 19 段 · 浏览器与桌面控制
 
