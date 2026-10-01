@@ -1,0 +1,139 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createRuntime, type ModelEvent, type Runtime } from "../src/index.js";
+import { createNodeHost } from "../src/node.js";
+
+/**
+ * 这一跑自己的账——真实 Node Host、真实 HTTP 流上的三个上限。
+ *
+ * 轮次、token、墙钟各管各的；预算单元测试在 `loop-budget-repair.test.ts`。这里要的是
+ * 「真实的一跑，真的被拦下」：超限在向模型发出**之前**判，所以拦下之后模型请求数就停在那里；
+ * 墙钟挡的是一次调用挂住不动，那时轮次和 token 一个都不会涨。
+ */
+
+const APP = { appId: "prologue.budget.live", appVersion: "0.1.0" };
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const isTerminal = (event: ModelEvent) => event.type === "completed" || event.type === "failed" || event.type === "cancelled";
+
+async function waitFor<T>(probe: () => T | undefined, what: string, ms = 8000): Promise<T> {
+  const until = Date.now() + ms;
+  for (;;) {
+    const found = probe();
+    if (found !== undefined) return found;
+    if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
+    await sleep(10);
+  }
+}
+
+function callRead(response: ServerResponse, n: number, usage: object): void {
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end(
+    `data: ${JSON.stringify({
+      usage,
+      choices: [{ delta: { tool_calls: [{ index: 0, id: `c${String(n)}`, type: "function", function: { name: "read", arguments: JSON.stringify({ path: n % 2 === 0 ? "a.ts" : "b.ts" }) } }] } }],
+    })}\n\ndata: [DONE]\n\n`,
+  );
+}
+
+const closers: (() => Promise<void> | void)[] = [];
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+async function fixture(plan: (n: number, response: ServerResponse, onClose: (fn: () => void) => void) => void) {
+  const home = mkdtempSync(join(tmpdir(), "prologue-budget-live-"));
+  dirs.push(home);
+  mkdirSync(join(home, "project"));
+  writeFileSync(join(home, "project", "a.ts"), "export const a = 1;\n");
+  writeFileSync(join(home, "project", "b.ts"), "export const b = 2;\n");
+  let requests = 0;
+  let dropped = 0;
+  const server: Server = createServer(async (request, response) => {
+    for await (const _chunk of request) void _chunk;
+    const n = requests;
+    requests += 1;
+    response.on("close", () => {
+      if (!response.writableEnded) dropped += 1;
+    });
+    plan(n, response, () => undefined);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("the model has no address");
+  closers.push(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  const runtime: Runtime = await createRuntime({
+    app: APP,
+    host: createNodeHost({ storageRoot: join(home, "store") }),
+    preset: "local-agent",
+    network: { model: true, loopback: true },
+    posture: { sandbox: "read-only" },
+  });
+  closers.push(() => runtime.shutdown().then(() => undefined));
+  const credentialRef = (await runtime.credentials.write({ label: "scripted", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
+  const grant = await runtime.workspace.authorize({ path: join(home, "project"), posture: "read-only" });
+  const run = async (budget: Record<string, unknown>) => {
+    const started = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "scripted", messages: [{ role: "user", text: "keep reading" }] },
+      agent: { idempotencyKey: `budget-${Math.random().toString(36).slice(2, 8)}`, mode: "build", toolNames: ["read"], budget },
+    });
+    const events: ModelEvent[] = [];
+    started.run.subscribe((event) => events.push(event));
+    return { ...started, events };
+  };
+  return { run, requests: () => requests, dropped: () => dropped };
+}
+
+const failedWith = (events: ModelEvent[]) => {
+  const end = events.find(isTerminal);
+  return end?.type === "failed" ? end.error.code : end?.type;
+};
+
+describe("✅ 这一跑自己的账：真实 Host 上被真的拦下", () => {
+  it("**轮次：到上限就停，之后零请求**", async () => {
+    const f = await fixture((n, response) => callRead(response, n, { prompt_tokens: 1, completion_tokens: 1 }));
+    const r = await f.run({ maxTurns: 2 });
+    await waitFor(() => r.events.find(isTerminal), "the run to end");
+    // 轮次这一道的终态是「工具轮次太多」，不是预算那一类错误码。
+    const end = r.events.find(isTerminal);
+    expect(end?.type).toBe("failed");
+    expect(end?.type === "failed" ? end.error.message : "").toMatch(/too many tool turns/);
+    expect(f.requests()).toBe(2);
+    await sleep(200);
+    expect(f.requests()).toBe(2);
+  }, 30_000);
+
+  it("**token：花够了就停，下一次发出之前判**", async () => {
+    // 每次报 7 + 3 = 10 个 token，上限 10：第一次花完就够了。
+    const f = await fixture((n, response) => callRead(response, n, { prompt_tokens: 7, completion_tokens: 3 }));
+    const r = await f.run({ maxTurns: 20, maxTokens: 10 });
+    await waitFor(() => r.events.find(isTerminal), "the run to end");
+    expect(failedWith(r.events)).toBe("AGENT_BUDGET_EXCEEDED");
+    expect(f.requests()).toBe(1);
+  }, 30_000);
+
+  it("**墙钟：到点之后不再发出下一次请求**——判在发出之前，错误里说「nothing was sent」", async () => {
+    // 每次回复都要 300ms；墙钟 500ms：第三次发出之前已经过了点。
+    const f = await fixture((n, response) => {
+      setTimeout(() => callRead(response, n, { prompt_tokens: 1, completion_tokens: 1 }), 300);
+    });
+    const r = await f.run({ maxTurns: 20, maxWallClockMs: 500 });
+    await waitFor(() => r.events.find(isTerminal), "the run to end");
+    const end = r.events.find(isTerminal);
+    expect(end?.type).toBe("failed");
+    expect(end?.type === "failed" ? end.error.code : undefined).toBe("AGENT_BUDGET_EXCEEDED");
+    expect(end?.type === "failed" ? end.error.message : "").toContain("nothing was sent");
+    expect(f.requests()).toBe(2);
+    await sleep(300);
+    expect(f.requests()).toBe(2);
+  }, 30_000);
+});

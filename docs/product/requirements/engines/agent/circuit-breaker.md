@@ -54,4 +54,6 @@
 
 按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
 
-- **熔断 Run 终态回归**：当前 circuit-tripped 后循环退出但 Run 仍 running。须按[修复合同](../../../../slices/agent-control-settlement.md)证明持久终态、释放活动与子任务槽，并能在明确新指示后继续。
+当前没有未补的 `必须`。
+
+**熔断 Run 终态回归**（`必须`，**已补** 2026-09-30）：熔断后 Run 是持久的独立终态，不再停在 running。证据 `circuit-breaker.live.test.ts`，真实 Node Host：终态不是 failed 也不是 completed；发出之前判，到上限就停、之后零请求；按原引用回放读到熔断终态，重开 Runtime 后仍如此、不被列成未结束；同一条会话在明确的新指示下能再起 Run、计数从头来；一个子任务在自己的循环里熔断，终态独立，占的并发名额放开、父亲接着派下一个。变异验证：终态名单去掉熔断、晚一次才熔断、子任务不放名额，各自让测试变红。修复合同见 [agent-control-settlement](../../../../slices/agent-control-settlement.md)。

@@ -1,5 +1,14 @@
 # 真实打断、熔断与未知副作用收口
 
+## 2026-09-30 补充：真实传输、真实命令上的证据
+
+内存 Host 上的 `agent-control-settlement.live.test.ts` 之外，补两份真实 Node Host 上的回归：
+
+- `agent-control-settlement-node.live.test.ts` 4 条：回环真实 HTTP 流上半句时打断（连接真的被掐断、纠正进下一次请求、半句不回放、同一 Run 跑到 completed）；静默流上打断不等下一帧；取消优先于打断；真实 `node` 命令跑了一次而 Host 回执丢了，Run 以 `EFFECT_RECONCILE_REQUIRED` 收口、同批下一条没跑、不可重试、同会话对账前不能新起 Run。
+- `circuit-breaker.live.test.ts` 3 条：熔断是持久的独立终态（不是 failed / completed，发出之前判所以之后零请求，重开后回放仍是熔断、不被列成未结束）；同一条会话在明确的新指示下再起 Run；子任务在自己的循环里熔断，终态独立、并发名额放开。
+
+变异验证（改一处、对应测试变红、随后从 git 还原）：打断当成普通排队、未知结果不止步、对账前允许新起 Run、终态名单去掉熔断、晚一次才熔断、子任务不放名额。取消到 Host 的那一步由好几层共同保证，只去掉两处不变红，这是纵深不是缺口。
+
 ## 全量分包复查补充
 
 完整 suite 检出 context/conversation 对 session/core/run 的类型 deep import，并形成 context ↔ session 依赖环。Context 只消费主人已提交的历史事实并编码 state，不拥有或判定 Run 终态；其窄输入使用状态文本，不反向导入 Session，也不复制终态联合或搬迁 Session 分类器。修复仅该输入类型，运行时语义不变；以 live-tree 边界、历史上下文行为、类型及完整 suite 验证，不放宽结构测试。

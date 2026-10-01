@@ -1,0 +1,252 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createRuntime, type ModelEvent, type PrologueError, type Runtime } from "../src/index.js";
+import { createPrologueError } from "../src/kernel/core/index.js";
+import { createNodeHost } from "../src/node.js";
+
+/**
+ * 真实打断与未知副作用收口——**真实传输、真实命令**。
+ *
+ * `agent-control-settlement.live.test.ts` 用的是内存 Host：脚本化的帧、内存里的文件。
+ * [收口修复合同](../../../docs/slices/agent-control-settlement.md) 要的是另一层证据：
+ * 打断落在**真实的 HTTP 流**上（连接真的被掐断），未知副作用来自**真实跑过的命令**。
+ * 这里是那一层：真实 Node Host、本机回环的 HTTP 模型、真实的 `node` 子进程。
+ */
+
+const APP = { appId: "prologue.control-settlement.live", appVersion: "0.1.0" };
+const HALF = "go this half should not be replayed";
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const isTerminal = (event: ModelEvent) => event.type === "completed" || event.type === "failed" || event.type === "cancelled";
+
+async function waitFor<T>(probe: () => T | undefined, what: string, ms = 8000): Promise<T> {
+  const until = Date.now() + ms;
+  for (;;) {
+    const found = probe();
+    if (found !== undefined) return found;
+    if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
+    await sleep(10);
+  }
+}
+
+interface Recorded {
+  readonly body: { messages: { role: string; content: unknown }[] };
+  /** 客户端把这条连接掐了（响应还没写完就关了）。 */
+  closed: boolean;
+}
+
+type Plan = (n: number, response: ServerResponse) => void;
+
+function say(response: ServerResponse, text: string): void {
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end(`data: ${JSON.stringify({ model: "scripted", choices: [{ delta: { content: text } }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
+}
+
+/** 一条回复里带两个工具调用（同一批）。 */
+function twoCalls(response: ServerResponse, first: object, second: object): void {
+  const entry = (index: number, id: string, args: object) => ({ index, id, type: "function", function: { name: "run-command", arguments: JSON.stringify(args) } });
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end(`data: ${JSON.stringify({ usage: { prompt_tokens: 7, completion_tokens: 3 }, choices: [{ delta: { tool_calls: [entry(0, "c1", first), entry(1, "c2", second)] } }] })}\n\ndata: [DONE]\n\n`);
+}
+
+const closers: (() => Promise<void> | void)[] = [];
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+async function fixture(plan: Plan, hostWrap: (host: ReturnType<typeof createNodeHost>) => ReturnType<typeof createNodeHost> = (host) => host) {
+  const home = mkdtempSync(join(tmpdir(), "prologue-control-node-"));
+  dirs.push(home);
+  mkdirSync(join(home, "project"));
+  writeFileSync(join(home, "project", "a.ts"), "export const a = 1;\n");
+  const requests: Recorded[] = [];
+  const server: Server = createServer(async (request, response) => {
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
+    const record: Recorded = { body: JSON.parse(raw) as Recorded["body"], closed: false };
+    response.on("close", () => {
+      if (!response.writableEnded) record.closed = true;
+    });
+    const n = requests.length;
+    requests.push(record);
+    plan(n, response);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("the model has no address");
+  closers.push(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  const runtime: Runtime = await createRuntime({
+    app: APP,
+    host: hostWrap(createNodeHost({ storageRoot: join(home, "store") })),
+    preset: "local-agent",
+    network: { model: true, loopback: true },
+    posture: { sandbox: "workspace-write" },
+    rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+  });
+  closers.push(() => runtime.shutdown().then(() => undefined));
+  const credentialRef = (await runtime.credentials.write({ label: "scripted", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
+  const start = (text: string) => ({
+    protocol: "openai-compatible" as const,
+    endpoint: `http://127.0.0.1:${address.port}/chat`,
+    credentialRef,
+    model: "scripted",
+    messages: [{ role: "user" as const, text }],
+  });
+  return { home, runtime, requests, start };
+}
+
+describe("✅ 打断：真实 HTTP 流上，同 Run 继续，取消优先", () => {
+  it("**正文流到一半时打断：连接真的被掐断，纠正进下一次请求，半句不回放，同一个 Run 跑到 completed**", async () => {
+    const f = await fixture((n, response) => {
+      if (n > 0) return say(response, "after steer");
+      // 第一次回复：流出半句话，然后一直不结束。
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write(`data: ${JSON.stringify({ model: "scripted", choices: [{ delta: { content: HALF } }] })}\n\n`);
+    });
+    const session = await f.runtime.sessions.create();
+    const { run, control } = await f.runtime.startAgentRun({
+      session,
+      workspace: "none",
+      start: f.start("go"),
+      agent: { idempotencyKey: "interrupt-half", toolNames: [] },
+    });
+    const events: ModelEvent[] = [];
+    run.subscribe((event) => events.push(event));
+    // 半句话已经流到客户端了。
+    await waitFor(() => events.find((e) => e.type === "text-delta" && e.text.includes("go this half")), "the half sentence to arrive");
+    const runId = run.ref.id;
+
+    await control.steer({ text: "go the other way", interrupt: true });
+    await waitFor(() => events.find(isTerminal), "the run to end");
+
+    expect(events.at(-1)?.type).toBe("completed");
+    expect(run.ref.id).toBe(runId);
+    expect(control.state).toBe("completed");
+    expect(events.some((e) => e.type === "cancelled")).toBe(false);
+    // 真实连接被掐断：服务端看到第一次请求的连接在回复写完之前就关了。
+    await waitFor(() => (f.requests[0]?.closed ? true : undefined), "the first connection to be dropped");
+    expect(f.requests.length).toBeGreaterThanOrEqual(2);
+    const later = f.requests.slice(1).map((one) => JSON.stringify(one.body.messages)).join("\n");
+    expect(later).toContain("go the other way");
+    expect(later).not.toContain(HALF);
+  }, 30_000);
+
+  it("**静默流上打断：不等下一帧，连接掐断，纠正进下一次请求**", async () => {
+    const f = await fixture((n, response) => {
+      if (n > 0) return say(response, "after steer");
+      // 第一次回复：什么都不写，连响应头都没有。
+    });
+    const session = await f.runtime.sessions.create();
+    const { run, control } = await f.runtime.startAgentRun({
+      session,
+      workspace: "none",
+      start: f.start("go"),
+      agent: { idempotencyKey: "interrupt-silent", toolNames: [] },
+    });
+    const events: ModelEvent[] = [];
+    run.subscribe((event) => events.push(event));
+    await waitFor(() => (f.requests.length >= 1 ? true : undefined), "the silent request to arrive");
+
+    const interruptedAt = Date.now();
+    await control.steer({ text: "go the other way", interrupt: true });
+    await waitFor(() => events.find(isTerminal), "the run to end", 6000);
+    // 没有等任何一帧：很快就结束了，不是等到连接超时。
+    expect(Date.now() - interruptedAt).toBeLessThan(5000);
+    expect(events.at(-1)?.type).toBe("completed");
+    await waitFor(() => (f.requests[0]?.closed ? true : undefined), "the silent connection to be dropped");
+    expect(f.requests.slice(1).map((one) => JSON.stringify(one.body.messages)).join("\n")).toContain("go the other way");
+  }, 30_000);
+
+  it("**取消优先于打断：一次终态 cancelled，连接掐断，之后零请求**", async () => {
+    const f = await fixture(() => {
+      // 一直不回。
+    });
+    const session = await f.runtime.sessions.create();
+    const { run, control } = await f.runtime.startAgentRun({
+      session,
+      workspace: "none",
+      start: f.start("go"),
+      agent: { idempotencyKey: "interrupt-cancel", toolNames: [] },
+    });
+    const events: ModelEvent[] = [];
+    run.subscribe((event) => events.push(event));
+    await waitFor(() => (f.requests.length >= 1 ? true : undefined), "the request to arrive");
+
+    void control.steer({ text: "redirect", interrupt: true }).catch(() => undefined);
+    await run.cancel();
+    await waitFor(() => events.find(isTerminal), "the run to end");
+    expect(events.at(-1)?.type).toBe("cancelled");
+    expect(events.filter(isTerminal)).toHaveLength(1);
+    await waitFor(() => (f.requests[0]?.closed ? true : undefined), "the connection to be dropped");
+    await sleep(300);
+    expect(f.requests).toHaveLength(1);
+  }, 30_000);
+});
+
+describe("✅ 未知副作用：真实跑过的命令，回执丢了，同批止步、不重复执行", () => {
+  it("**命令真的跑了一次、Host 回执丢了：Run 以 EFFECT_RECONCILE_REQUIRED 收口，同批下一条命令没跑，不可重试，模型不再被问**", async () => {
+    const count = (home: string) => (existsSync(join(home, "project", "count.txt")) ? readFileSync(join(home, "project", "count.txt"), "utf8") : "");
+    const bump = { executable: "node", argv: ["-e", "require('fs').appendFileSync('count.txt','x')"] };
+    const f = await fixture(
+      (n, response) => (n === 0 ? twoCalls(response, bump, bump) : say(response, "should never be asked")),
+      (host) => ({
+        ...host,
+        // 命令真的跑完了，然后回执在回来的路上丢了。
+        runCommand: async (request: Parameters<typeof host.runCommand>[0]) => {
+          await host.runCommand(request);
+          throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The command ran but its receipt was lost.");
+        },
+      }),
+    );
+    const grant = await f.runtime.workspace.authorize({ path: join(f.home, "project") });
+    const session = await f.runtime.sessions.create();
+    const started = await f.runtime.startAgentRun({
+      session,
+      rootRef: grant.ref,
+      start: f.start("bump the counter twice"),
+      agent: { idempotencyKey: "unknown-real", mode: "build" },
+    });
+    const events: ModelEvent[] = [];
+    started.run.subscribe((event) => events.push(event));
+    const ended = await waitFor(() => events.find(isTerminal), "the run to end");
+
+    expect(ended.type).toBe("failed");
+    expect((ended as Extract<ModelEvent, { type: "failed" }>).error.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    expect(started.control.state).toBe("reconcile-required");
+    expect(started.control.canRetry).toBe(false);
+    // 真的跑过的那一次：恰好一次。同批的第二条命令没有跑。
+    expect(count(f.home)).toBe("x");
+    // 同批没跑的那一条是占位，不是回执；也没有任何一条被当成成功回给模型。
+    expect(events.filter((e) => e.type === "tool-result" && e.errorCode === "TOOL_INTERRUPTED")).toHaveLength(1);
+    expect(events.some((e) => e.type === "tool-result" && e.outcome === "returned")).toBe(false);
+    // 未知之后模型一次都没再被问。
+    expect(f.requests).toHaveLength(1);
+
+    // 同一条会话在对账之前不能再起新的 Run，无论传不传 history。
+    for (const history of [undefined, "session" as const]) {
+      const refused = await f.runtime
+        .startAgentRun({
+          session,
+          rootRef: grant.ref,
+          start: f.start("try again"),
+          agent: { idempotencyKey: `again-${String(history)}`, mode: "build" },
+          ...(history === undefined ? {} : { history }),
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error as PrologueError,
+        );
+      expect(refused?.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    }
+    expect(count(f.home)).toBe("x");
+    expect(f.requests).toHaveLength(1);
+  }, 40_000);
+});
