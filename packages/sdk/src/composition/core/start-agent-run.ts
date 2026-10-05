@@ -14,6 +14,7 @@
 
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
+import { acceptSessionInjection } from "./session-injection.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
 import type { MemoryEntry, MemoryStore } from "../../memory/core/index.js";
@@ -330,26 +331,50 @@ export async function runtimeStartAgentRun(
   >,
   startInput: Parameters<Runtime["startAgentRun"]>[0],
 ) {
-  // 唯一的强转：每一段在自己的位置把自己算出来的东西放进 `launch`，后面的段按需读取（见 `AgentLaunch`）。
-  const launch = { startInput } as AgentLaunch;
-  /**
-   * 这一次 Run 运行期间会变的七样，收在一处。
-   *
-   * 它们原来是函数里的局部 `let`，被好几个闭包共享着读写；分到不同的函数以后，
-   * 局部变量就没法再这么共享了。每一格在原来 `let` 的位置填上初值——**填之前没有任何
-   * 代码会读它**（所有读都在后面或在闭包里，闭包只在 Run 跑起来以后才被调用）。
-   */
-  const runCells = {} as RunCells;
-
-  // 零、准入：模式、前置状态、槽、这条会话装的包。
-  Object.assign(launch, admitAgentStart(scope, launch));
-
-  // 一、冻住这一轮的配方。
-  Object.assign(launch, freezeAgentRecipe(scope, launch));
+  let launchedRun: AgentLaunch["run"] | undefined;
+  let packedStart: AgentLaunch["packed"] | undefined;
+  let currentCharacter: RunCells["character"] | undefined;
+  let currentPrompt: RunCells["currentPrompt"] | undefined;
+  const pending = {
+    startInput,
+    get run(): AgentLaunch["run"] {
+      if (launchedRun === undefined) throw createPrologueError("RUNTIME_NOT_READY", "The Agent run is not started yet.");
+      return launchedRun;
+    },
+    get packed(): AgentLaunch["packed"] {
+      if (packedStart === undefined) throw createPrologueError("RUNTIME_NOT_READY", "The Agent request is not packed yet.");
+      return packedStart;
+    },
+  };
+  const runCells: RunCells = {
+    currentRunId: undefined,
+    get character() {
+      if (currentCharacter === undefined) throw createPrologueError("RUNTIME_NOT_READY", "The Agent character is not frozen yet.");
+      return currentCharacter;
+    },
+    set character(next) { currentCharacter = next; },
+    get currentPrompt() {
+      if (currentPrompt === undefined) throw createPrologueError("RUNTIME_NOT_READY", "The Agent prompt is not packed yet.");
+      return currentPrompt;
+    },
+    set currentPrompt(next) { currentPrompt = next; },
+    requestRunCancel: async () => { throw createPrologueError("RUNTIME_NOT_READY", "The Agent run is not started yet."); },
+    flushRunProgress: undefined,
+    emitToRun: undefined,
+    remindedChecks: 0,
+  };
+  const admitted = Object.assign(pending, admitAgentStart(scope, pending));
+  const recipe = Object.assign(admitted, freezeAgentRecipe(scope, admitted));
 
   // 历史、固定文本资料和幂等提交：这几步要 await，所以留在编排里，先后和次数都和原来一样。
   const { store, resources } = scope;
-  const { session, history, config, resolved } = launch;
+  const { session, history, config, resolved } = recipe;
+  // 只补交已经接受的信封；失败在开跑前暴露，不在缺报告的上下文上继续。
+  for (const envelope of scope.delivery.list({ to: session.ref })) {
+    if (envelope.kind === "inject" && envelope.state === "accepted") {
+      await acceptSessionInjection({ delivery: scope.delivery, session, envelope: envelope.ref, nowMs: (await scope.runtime.readClock()).wallTimeMs });
+    }
+  }
   // freezeStart 已在第一次 await 前复制并冻结引用；历史读取失败仍不消耗幂等键。
   const historyMessages =
     history === "session" ? historyFromTurns((await session.conversation()).turns) : undefined;
@@ -391,10 +416,10 @@ export async function runtimeStartAgentRun(
     async () => resolved,
   );
   const frozen = resolved;
-  Object.assign(launch, { historyMessages, textMounted, frozen });
+  const frozenRecipe = Object.assign(recipe, { historyMessages, textMounted, frozen });
 
   // 二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。
-  Object.assign(launch, bindAgentTools(scope, launch, runCells));
+  const tools = Object.assign(frozenRecipe, bindAgentTools(scope, frozenRecipe, runCells));
 
   // 装上下文：召回的材料、已接受的注入、人的那段话（钩子可改可拦）、按预算打包、冻这一次的策略快照。
   // 这一段一半是 await、一半是同步，也留在编排里。
@@ -402,7 +427,7 @@ export async function runtimeStartAgentRun(
     input, posture, assembly, identity, policySnapshots, workspace, fireObserved, memory,
     artifacts, sources,
   } = scope;
-  const { rootRef, start, input_context, rootless, available, skillSnapshot } = launch;
+  const { rootRef, start, input_context, rootless, available, skillSnapshot } = tools;
   /*
    * 三点五 / 三点六、这一轮**额外带进来的材料**：召回的记忆、
    * 挂上的资料命中和资产。
@@ -609,16 +634,19 @@ export async function runtimeStartAgentRun(
     mintRef: (id) => mintRef("policy-snapshot", id),
   });
   await policySnapshots.save(policySnapshot);
-  Object.assign(launch, { promptMessages, packFor, assembledContext, memoryUsed, splitPack, opening, policySnapshot });
+  const context = Object.assign(tools, { promptMessages, packFor, assembledContext, memoryUsed, splitPack, opening, policySnapshot });
 
   // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
-  Object.assign(launch, wireRunCollaborators(scope, launch, runCells));
+  const collaborators = Object.assign(context, wireRunCollaborators(scope, context, runCells));
 
   // 接线：这一轮谁来跑工具，以及装成循环要的开始输入。
-  Object.assign(launch, wireToolRunner(scope, launch, runCells));
-  const { packed } = launch;
+  const execution = wireToolRunner(scope, collaborators, runCells);
+  packedStart = execution.packed;
+  const { packed: _packed, ...executor } = execution;
+  const launch = Object.assign(collaborators, executor);
+  const packed = packedStart;
   const run = await session.startRun(packed, (ctx) => driveAgentRun(scope, launch, runCells, ctx));
-  Object.assign(launch, { run });
+  launchedRun = run;
 
   // 开跑之后的订阅：脱敏时间线、终态收尾、父亲取消时孩子一起停。
   watchAgentRun(scope, launch, runCells);
@@ -633,4 +661,3 @@ export async function runtimeStartAgentRun(
     policy: policySnapshot,
   };
 }
-

@@ -70,6 +70,7 @@ import type {
   AuditExporter,
   AuditSink,
 } from "../../observability/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
 import type {
   RuntimeIdentity,
   RandomSource,
@@ -773,7 +774,8 @@ export interface Runtime {
    */
   findAgentStart(key: string): Promise<FrozenStart | undefined>;
   /**
-   * 幂等地跑一次命令。同键同内容回放上次结果，同键不同内容冲突。
+   * 幂等地跑一次命令。先 CAS 占用再执行，同键同内容回放完成结果，同键不同内容冲突。
+   * 已占用而无完成结果时 STORAGE_RECONCILE_REQUIRED，不自动重执行可能已发生的动作。
    */
   idempotent<T>(
     input: {
@@ -1176,21 +1178,26 @@ export interface ShutdownReceipt {
 export async function createRuntime(
   input: CreateRuntimeInput,
 ): Promise<Runtime> {
-  // 唯一的强转：scope 是按相一层层填满的，类型上直接是完整的 `RuntimeScope`，填没填由下面这行顺序保证。
-  const scope = { input, ...(await assembleOpening(input)) } as RuntimeScope;
-  Object.assign(scope, assembleStorage(scope));
-  Object.assign(scope, assembleCatalogs(scope));
-  Object.assign(scope, assembleAudit(scope));
-  Object.assign(scope, assembleHooksAndMcp(scope));
-  Object.assign(scope, assembleSubagents(scope));
-  Object.assign(scope, assembleSessionState(scope));
-  Object.assign(scope, assembleModelSurfaces(scope));
-  Object.assign(scope, assembleDeliveryAndWaits(scope));
-  Object.assign(scope, assembleDomains(scope));
-  await restoreDurableState(scope);
-  Object.assign(scope, assembleToolDeps(scope));
-  Object.assign(scope, assembleMutation(scope));
-  return buildRuntimeHandle(scope);
+  let published: Runtime | undefined;
+  const opening = { input, ...(await assembleOpening(input)), get runtime(): Runtime {
+    if (published === undefined) throw createPrologueError("RUNTIME_NOT_READY", "The Runtime handle is not available during assembly.");
+    return published;
+  } };
+  // Object.assign 的返回交集逐相扩宽；每个阶段只能消费前面已构造的成员。
+  const storage = Object.assign(opening, assembleStorage(opening));
+  const catalogs = Object.assign(storage, assembleCatalogs(storage));
+  const audit = Object.assign(catalogs, assembleAudit(catalogs));
+  const integrations = Object.assign(audit, assembleHooksAndMcp(audit));
+  const subagents = Object.assign(integrations, assembleSubagents(integrations));
+  const sessions = Object.assign(subagents, assembleSessionState(subagents));
+  const models = Object.assign(sessions, assembleModelSurfaces(sessions));
+  const delivery = Object.assign(models, assembleDeliveryAndWaits(models));
+  const domains = Object.assign(delivery, assembleDomains(delivery));
+  await restoreDurableState(domains);
+  const tools = Object.assign(domains, assembleToolDeps(domains));
+  const mutation = Object.assign(tools, assembleMutation(tools));
+  published = buildRuntimeHandle(mutation);
+  return published;
 }
 
 /** 每个 scope 名字都由某一相导出——漏一个，下面这行就编译不过。 */
@@ -1209,4 +1216,3 @@ type Assembled = Awaited<ReturnType<typeof assembleOpening>> &
 type NotAssembled = Exclude<keyof RuntimeScope, keyof Assembled | "input" | "runtime">;
 type AssertTrue<T extends true> = T;
 type EveryNameAssembled = AssertTrue<[NotAssembled] extends [never] ? true : false>;
-

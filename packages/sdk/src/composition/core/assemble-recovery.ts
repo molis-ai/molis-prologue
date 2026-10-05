@@ -16,7 +16,7 @@ import { recoverSubagents } from "./subagent-recovery.js";
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: RuntimeScope): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "waits">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
     boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps,

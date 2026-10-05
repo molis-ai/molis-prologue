@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type PrologueError, type Runtime } from "../src/index.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,9 +38,9 @@ describe.skipIf(!chromeAvailable())("真实浏览器上的 Computer Use", () => 
   const started: ChromeSurface[] = [];
   const stopping: (() => Promise<void>)[] = [];
 
-  afterAll(async () => {
-    await Promise.all(started.map(one => one.stop()));
-    await Promise.all(stopping.map(close => close()));
+  afterEach(async () => {
+    await Promise.all(started.splice(0).map(one => one.stop()));
+    await Promise.all(stopping.splice(0).map(close => close()));
   });
 
   async function bench(rules: readonly unknown[] = [{ source: "user", effect: "allow", match: { what: "surface" } }]) {

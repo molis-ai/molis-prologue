@@ -93,6 +93,15 @@ export async function persistRunStart(input: {
   });
 }
 
+/** 派出前准备失败；只撤销本次尚未交给驱动的开始记录。 */
+export async function abandonRunStart(store: ScopedStorage, sessionId: string, runId: string): Promise<void> {
+  const id = runRecordId(sessionId, runId);
+  const record = await store.get({ kind: RUN_KIND, id });
+  if (record === undefined) return;
+  if (!record.tombstoned) await store.remove({ kind: RUN_KIND, id, expectedVersion: record.version });
+  await store.purge({ kind: RUN_KIND, id });
+}
+
 /** Update the same encrypted Run; callers serialize progress and terminal writes. */
 export async function persistRunProgress(input: {
   readonly store: ScopedStorage;

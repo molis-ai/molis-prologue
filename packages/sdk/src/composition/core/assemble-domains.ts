@@ -42,7 +42,30 @@ import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
  * 拿的都是同一份。
  */
 export function assembleDomains(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "assembled"
+    | "bindAttachmentsHere"
+    | "cells"
+    | "compactorImpl"
+    | "domainId"
+    | "input"
+    | "ledgerFailures"
+    | "live"
+    | "liveRuns"
+    | "notifier"
+    | "random"
+    | "recordAudit"
+    | "recoveringSessions"
+    | "resources"
+    | "runtime"
+    | "runtimeConfig"
+    | "selectAdapter"
+    | "sessionPacks"
+    | "startingSessions"
+    | "store"
+    | "usage"
+  >,
 ): Pick<
   RuntimeScope,
   | "characters"

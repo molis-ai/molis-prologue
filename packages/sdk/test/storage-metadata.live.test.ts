@@ -141,7 +141,10 @@ describe("幂等账", () => {
     expect(await runIdempotent(store, input, async () => "other")).toMatchObject({ value: "value", replayed: true });
     expect(await findIdempotent(store, { command: "demo", key: "k1" })).toBe("value");
 
-    await overwrite(store, "idempotency", "demo.k1", { fingerprint: 42 });
+    const records = (await store.list({ kind: "idempotency" })).records;
+    const original = records.find((one) => one.metadata.command === input.command && one.metadata.key === input.key);
+    if (original === undefined) throw new Error("The completed command has no stored identity.");
+    await overwrite(store, "idempotency", original.id, { fingerprint: 42 });
     const again = await failure(() => runIdempotent(store, input, async () => "other"));
     expect(again.code).toBe(RECONCILE);
     safe(again, "demo.k1");

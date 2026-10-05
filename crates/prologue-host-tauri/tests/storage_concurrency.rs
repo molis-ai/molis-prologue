@@ -1,0 +1,126 @@
+//! 独立 OS 进程直接调用生产 Storage，版本检查不能靠单进程 Mutex。
+use prologue_host_tauri::testing::Storage;
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+struct Workers(Vec<Child>);
+impl Drop for Workers {
+    fn drop(&mut self) {
+        for child in &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+struct Temp(PathBuf);
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn storage_worker() {
+    let Ok(root) = std::env::var("PROLOGUE_STORAGE_CAS_ROOT") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    let id = std::env::var("PROLOGUE_STORAGE_CAS_WORKER").unwrap();
+    let store = Storage::new(root.join("store"));
+    fs::write(root.join(format!("ready-{id}")), "ready").unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    while !root.join("go").exists() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let result = store.commit(
+        "race",
+        "one",
+        0,
+        serde_json::json!({"body":"x".repeat(4_000_000)}),
+        None,
+    );
+    fs::write(
+        root.join(format!("result-{id}")),
+        match result {
+            Ok(_) => "committed",
+            Err(ref error) => error.code(),
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn only_one_process_can_commit_the_same_storage_version() {
+    let root =
+        Temp(std::env::temp_dir().join(format!("prologue-native-cas-{}", uuid::Uuid::new_v4())));
+    fs::create_dir_all(&root.0).unwrap();
+    let mut workers = Workers(Vec::new());
+    for id in 0..4 {
+        workers.0.push(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "storage_worker"])
+                .env("PROLOGUE_STORAGE_CAS_ROOT", &root.0)
+                .env("PROLOGUE_STORAGE_CAS_WORKER", id.to_string())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+    }
+    let until = Instant::now() + Duration::from_secs(10);
+    while !(0..4).all(|id| root.0.join(format!("ready-{id}")).exists()) {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    fs::write(root.0.join("go"), "go").unwrap();
+    while !(0..4).all(|id| root.0.join(format!("result-{id}")).exists()) {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let results = (0..4)
+        .map(|id| fs::read_to_string(root.0.join(format!("result-{id}"))).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        results
+            .iter()
+            .filter(|one| one.as_str() == "committed")
+            .count(),
+        1,
+        "{results:?}"
+    );
+    assert!(
+        results
+            .iter()
+            .all(|one| one == "committed" || one == "STORAGE_CONFLICT")
+    );
+    assert_eq!(
+        Storage::new(root.0.join("store"))
+            .get("race", "one")
+            .unwrap()
+            .unwrap()
+            .version,
+        1
+    );
+}
+
+#[test]
+fn a_held_claim_blocks_the_whole_batch_before_any_target_write() {
+    let root =
+        Temp(std::env::temp_dir().join(format!("prologue-native-held-{}", uuid::Uuid::new_v4())));
+    let store = Storage::new(root.0.clone());
+    store
+        .commit("race", "one", 0, serde_json::json!({"original":true}), None)
+        .unwrap();
+    fs::write(root.0.join("records/race/one.json.cas"), "").unwrap();
+    let result = store.commit_batch(vec![
+        ("race".into(), "new".into(), 0, serde_json::json!({}), None),
+        ("race".into(), "one".into(), 1, serde_json::json!({}), None),
+    ]);
+    assert_eq!(result.unwrap_err().code(), "STORAGE_CONFLICT");
+    assert!(store.get("race", "new").unwrap().is_none());
+    assert_eq!(store.get("race", "one").unwrap().unwrap().version, 1);
+    assert!(!root.0.join("records/race/new.json.cas").exists());
+}

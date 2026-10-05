@@ -36,7 +36,16 @@ import type { EffectChain } from "../../effect-policy/core/index.js";
  * 名额和谱系是**一台 Runtime 一份**：每一层派出都改同一份，不能每层重置后绕过上限。
  */
 export function assembleSubagents(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "cells"
+    | "effects"
+    | "input"
+    | "ledgerFailures"
+    | "random"
+    | "recordAudit"
+    | "store"
+  >,
 ): Pick<
   RuntimeScope,
   | "subagentConcurrent"
@@ -114,7 +123,15 @@ export function assembleSubagents(
  * 这几张表只记**这台 Runtime 的进程内事实**；落盘的那部分在 `restoreDurableState` 里读回来。
  */
 export function assembleSessionState(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "cells"
+    | "effects"
+    | "input"
+    | "random"
+    | "receipt"
+    | "store"
+  >,
 ): Pick<
   RuntimeScope,
   | "knownSessions"
@@ -254,7 +271,17 @@ export function assembleSessionState(
  * `restoreDurableState` 里做。
  */
 export function assembleDeliveryAndWaits(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "boards"
+    | "domainId"
+    | "input"
+    | "knownSessions"
+    | "recordAudit"
+    | "runtimeConfig"
+    | "store"
+    | "subagentRegistry"
+  >,
 ): Pick<
   RuntimeScope,
   | "notifier"

@@ -51,6 +51,8 @@ export interface Persisted {
    * 另一个实例，注入就进了一个没人看的队列——那等于「接受了但没进去」。
    */
   readonly injected?: readonly { envelope: string; from: string; text: string }[];
+  /** 已收过的信封：消费队列后仍保留原回执，不把重试当成新注入。 */
+  readonly injectionReceipts?: readonly { readonly envelope: string; readonly beforeRun: number }[];
   /**
    * 给人用的元数据：标签、收藏、标题、隐私开关。
    *
@@ -129,6 +131,7 @@ export function isPersisted(value: unknown): value is Persisted {
     (value.state === "active" || value.state === "archived" || value.state === "purged") &&
     (value.runs === undefined || isStringArray(value.runs)) &&
     (value.injected === undefined || (Array.isArray(value.injected) && value.injected.every(isInjection))) &&
+    (value.injectionReceipts === undefined || (Array.isArray(value.injectionReceipts) && value.injectionReceipts.every((one) => isPlainRecord(one) && typeof one.envelope === "string" && Number.isSafeInteger(one.beforeRun) && (one.beforeRun as number) > 0))) &&
     (value.rewinds === undefined || (Array.isArray(value.rewinds) && value.rewinds.every(isRewind))) &&
     (value.objective === undefined || isObjective(value.objective)) &&
     (value.meta === undefined || isMeta(value.meta))

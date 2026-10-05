@@ -101,6 +101,7 @@ function readRustCommands(): Map<string, Set<string>> {
 const RUST_RESPONSE_FILES = [
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/workspace.rs", import.meta.url)),
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/mutation.rs", import.meta.url)),
+  fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/processes.rs", import.meta.url)),
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/lease.rs", import.meta.url)),
 ];
 

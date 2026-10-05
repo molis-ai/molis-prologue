@@ -8,6 +8,8 @@
 
 Runtime 自己的事实：状态、能力表、应用身份与幂等键。回答「这个 Runtime 能干什么」。
 
+幂等键先由 Host CAS 占用，再执行回调，最后保存完成结果。占用但没有完成结果时明确需对账，不自动重放；命令/键用无歧义地址保存身份；无歧义的旧格式完成结果仍可回放，缺身份且地址有歧义的旧记录需对账。见 [身份合同](../../../../docs/product/requirements/kernel/runtime/identity.md)。
+
 ## 不拥有
 
 不做装配接线（那是 `composition/`），不 import 任何 adapter 或 plugin。

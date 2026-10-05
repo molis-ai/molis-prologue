@@ -108,7 +108,16 @@ async function originalReviewBytesReadable(
  * 工具、命令、补丁、子任务后面都挂在它上面。落盘失败报到事件账失败那一处，不吞。
  */
 export function assembleStorage(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "assembly"
+    | "cells"
+    | "identity"
+    | "input"
+    | "posture"
+    | "rules"
+    | "runtimeConfig"
+  >,
 ): Pick<
   RuntimeScope,
   | "ledgerFailures"
@@ -295,7 +304,17 @@ function assembleProtocols(extra: readonly ProtocolAdapter[] | undefined): {
  * 消息形状、解析、计费单位都不同，合成一张会让一个只接了一样的 App 拿到不认识消息的 adapter。
  */
 export function assembleCatalogs(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "assembled"
+    | "assembly"
+    | "cells"
+    | "input"
+    | "random"
+    | "report"
+    | "resources"
+    | "runtimeConfig"
+  >,
 ): Pick<
   RuntimeScope,
   | "tools"

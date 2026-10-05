@@ -11,8 +11,8 @@ use std::path::PathBuf;
 
 use aes_gcm::aead::{Aead, KeyInit, OsRng};
 use aes_gcm::{AeadCore, Aes256Gcm, Key, Nonce};
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use prologue_host_contract::HostError;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
@@ -55,7 +55,9 @@ pub struct StorageRecord {
 fn invalid(field: &str) -> HostError {
     HostError::new(
         "STORAGE_KEY_INVALID",
-        format!("A storage {field} must be one safe segment: letters, digits, dot, dash or underscore."),
+        format!(
+            "A storage {field} must be one safe segment: letters, digits, dot, dash or underscore."
+        ),
     )
 }
 
@@ -114,6 +116,16 @@ pub struct Storage {
     key_id: String,
 }
 
+/// 持有记录的写声明；进程崩溃时不猜写到哪一步，也不按 TTL 抢占。
+struct WriteClaims(Vec<PathBuf>);
+impl Drop for WriteClaims {
+    fn drop(&mut self) {
+        for path in self.0.iter().rev() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 impl Storage {
     pub fn new(root: PathBuf) -> Self {
         Self {
@@ -152,7 +164,8 @@ impl Storage {
                 "The Host could not obtain a storage key, so nothing was written in the clear.",
             )
         };
-        let entry = keyring::Entry::new(KEYRING_SERVICE, &self.key_id).map_err(|_| unavailable())?;
+        let entry =
+            keyring::Entry::new(KEYRING_SERVICE, &self.key_id).map_err(|_| unavailable())?;
         let mut raw = match entry.get_password() {
             Ok(held) => BASE64.decode(held).map_err(|_| unavailable())?,
             Err(keyring::Error::NoEntry) => {
@@ -202,7 +215,11 @@ impl Storage {
         let dir = self.dir(kind)?;
         fs::create_dir_all(&dir).map_err(write_error)?;
         let target = self.file(kind, id)?;
-        let temp = dir.join(format!("{}.{}.tmp", safe_segment(id, "id")?, uuid::Uuid::new_v4()));
+        let temp = dir.join(format!(
+            "{}.{}.tmp",
+            safe_segment(id, "id")?,
+            uuid::Uuid::new_v4()
+        ));
         let body = serde_json::to_vec(envelope).map_err(|_| {
             HostError::new("STORAGE_RECONCILE_REQUIRED", "Could not encode the record.")
         })?;
@@ -266,7 +283,57 @@ impl Storage {
         Ok(records)
     }
 
+    fn write_claims(&self, records: &[(&str, &str)]) -> Result<WriteClaims, HostError> {
+        let mut paths = records
+            .iter()
+            .map(|(kind, id)| {
+                self.file(kind, id)
+                    .map(|path| path.with_extension("json.cas"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        paths.sort();
+        if paths.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(HostError::new(
+                "STORAGE_CONFLICT",
+                "A storage batch cannot write the same record twice.",
+            ));
+        }
+        let mut claims = WriteClaims(Vec::new());
+        for path in paths {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).map_err(|error| write_error(error))?;
+            }
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(_) => claims.0.push(path),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(HostError::new(
+                        "STORAGE_CONFLICT",
+                        "Another write owns this record; an interrupted write must be reconciled before it is retried.",
+                    ));
+                }
+                Err(error) => return Err(write_error(error)),
+            }
+        }
+        Ok(claims)
+    }
+
     pub fn commit(
+        &self,
+        kind: &str,
+        id: &str,
+        expected_version: u64,
+        metadata: serde_json::Value,
+        secure_body: Option<Vec<u8>>,
+    ) -> Result<StorageRecord, HostError> {
+        let _claims = self.write_claims(&[(kind, id)])?;
+        self.commit_claimed(kind, id, expected_version, metadata, secure_body)
+    }
+
+    fn commit_claimed(
         &self,
         kind: &str,
         id: &str,
@@ -279,7 +346,9 @@ impl Storage {
         if held_version != expected_version {
             return Err(HostError::new(
                 "STORAGE_CONFLICT",
-                format!("This record is at version {held_version}, not the expected {expected_version}."),
+                format!(
+                    "This record is at version {held_version}, not the expected {expected_version}."
+                ),
             ));
         }
 
@@ -324,6 +393,24 @@ impl Storage {
         &self,
         items: Vec<(String, String, u64, serde_json::Value, Option<Vec<u8>>)>,
     ) -> Result<Vec<StorageRecord>, HostError> {
+        let records = items
+            .iter()
+            .map(|(kind, id, _, _, _)| (kind.as_str(), id.as_str()))
+            .collect::<Vec<_>>();
+        let _claims = self.write_claims(&records)?;
+        // 在任何目标写入之前核完整批次的版本。
+        for (kind, id, expected, _, _) in &items {
+            let version = self
+                .read(kind, id)?
+                .map(|record| record.version)
+                .unwrap_or(0);
+            if version != *expected {
+                return Err(HostError::new(
+                    "STORAGE_CONFLICT",
+                    "A batch record changed before this commit.",
+                ));
+            }
+        }
         // 原样先记下来。`None` 表示这一条本来不存在——回滚要删掉它，不是写回空。
         let mut before: Vec<(String, String, Option<StoredEnvelope>)> = Vec::new();
         for (kind, id, _, _, _) in &items {
@@ -334,7 +421,7 @@ impl Storage {
         let mut done = 0usize;
         let mut failure: Option<HostError> = None;
         for (kind, id, expected, metadata, secure) in items {
-            match self.commit(&kind, &id, expected, metadata, secure) {
+            match self.commit_claimed(&kind, &id, expected, metadata, secure) {
                 Ok(record) => {
                     written.push(record);
                     done += 1;
@@ -373,6 +460,7 @@ impl Storage {
         id: &str,
         expected_version: u64,
     ) -> Result<StorageRecord, HostError> {
+        let _claims = self.write_claims(&[(kind, id)])?;
         let current = self.read(kind, id)?.ok_or_else(|| {
             HostError::new("STORAGE_NOT_FOUND", "There is no such record to remove.")
         })?;
@@ -397,6 +485,7 @@ impl Storage {
     }
 
     pub fn purge(&self, kind: &str, id: &str) -> Result<(), HostError> {
+        let _claims = self.write_claims(&[(kind, id)])?;
         let Some(current) = self.read(kind, id)? else {
             return Ok(());
         };

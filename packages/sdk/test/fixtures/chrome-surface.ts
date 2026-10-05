@@ -134,11 +134,25 @@ export async function launchChromeSurface(startAt: string): Promise<ChromeSurfac
       "--no-default-browser-check",
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
-      startAt,
+      "about:blank",
     ],
     { stdio: "ignore" },
   );
 
+  let closeCdp: (() => void) | undefined;
+  const stop = async (): Promise<void> => {
+    closeCdp?.();
+    if (chrome.exitCode === null && chrome.signalCode === null) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const exited = new Promise<void>((resolve) => chrome.once("exit", () => resolve()));
+      chrome.kill();
+      await Promise.race([exited, new Promise<void>((resolve) => { timer = setTimeout(resolve, 2000); })]);
+      if (timer !== undefined) clearTimeout(timer);
+      if (chrome.exitCode === null && chrome.signalCode === null) { chrome.kill("SIGKILL"); await exited; }
+    }
+    rmSync(profile, { recursive: true, force: true });
+  };
+  try {
   // 端口是 0，真实端口写在 profile 里的这个文件的第一行。
   const portFile = join(profile, "DevToolsActivePort");
   let port = "";
@@ -152,35 +166,21 @@ export async function launchChromeSurface(startAt: string): Promise<ChromeSurfac
     }
   }
   if (port === "") {
-    chrome.kill();
-    rmSync(profile, { recursive: true, force: true });
     throw new Error("chrome never reported a devtools port");
   }
 
-  // 找到那个真正的页面 target（`browser_ui` 那几个不是）。
-  let socketUrl = "";
-  for (let tries = 0; tries < 60 && socketUrl === ""; tries += 1) {
-    const listed = (await fetch(`http://127.0.0.1:${port}/json/list`).then((one) => one.json())) as readonly {
-      type: string;
-      url: string;
-      webSocketDebuggerUrl: string;
-    }[];
-    const page = listed.find((one) => one.type === "page" && !one.url.startsWith("chrome://"));
-    if (page !== undefined) {
-      socketUrl = page.webSocketDebuggerUrl;
-    } else {
-      await wait(100);
-    }
-  }
-  if (socketUrl === "") {
-    chrome.kill();
-    rmSync(profile, { recursive: true, force: true });
-    throw new Error("chrome never opened a page target");
-  }
+  // 专用 target 由夹具创建，不把启动时尚未导航的 about:blank 当作目标文档。
+  const targetResponse = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" });
+  if (!targetResponse.ok) throw new Error("chrome could not create a dedicated page target");
+  const target = await targetResponse.json() as { webSocketDebuggerUrl: string };
+  const socketUrl = target.webSocketDebuggerUrl;
 
   const cdp = await connect(socketUrl);
+  closeCdp = () => cdp.close();
   await cdp.send("Page.enable");
   await cdp.send("Runtime.enable");
+  const navigation = await cdp.send("Page.navigate", { url: new URL(startAt).href });
+  if (typeof navigation.errorText === "string") throw new Error(`chrome navigation failed: ${navigation.errorText}`);
 
   const evaluate = async (expression: string): Promise<string> => {
     const result = (await cdp.send("Runtime.evaluate", { expression, returnByValue: true })).result as {
@@ -199,9 +199,8 @@ export async function launchChromeSurface(startAt: string): Promise<ChromeSurfac
     await wait(25);
   }
   if (!loaded) {
-    cdp.close();
-    chrome.kill();
-    throw new Error("chrome target did not load its requested document");
+    const state = await evaluate("JSON.stringify({url:location.href,ready:document.readyState,title:document.title,text:document.body?.innerText?.slice(0,200)})");
+    throw new Error(`chrome target did not load its requested document: ${state}`);
   }
 
   let acts = 0;
@@ -317,16 +316,10 @@ export async function launchChromeSurface(startAt: string): Promise<ChromeSurfac
     },
     acts: () => acts,
     textOnPage: () => evaluate("document.body.innerText"),
-    async stop(): Promise<void> {
-      open = false;
-      cdp.close();
-      chrome.kill();
-      await wait(200);
-      try {
-        rmSync(profile, { recursive: true, force: true });
-      } catch {
-        // Chrome 有时还攥着几个文件。留在 tmp 里，不拦住收尾。
-      }
-    },
+    async stop(): Promise<void> { open = false; await stop(); },
   };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
 }

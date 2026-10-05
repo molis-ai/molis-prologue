@@ -4,6 +4,10 @@
 
 每条命令都是类型化入口，没有通用「随便 invoke 一下」的后门。JS 只拿到不透明引用和回执，看不到密钥、真实路径或原始报文。
 
+## 写入与进程的职责
+
+`Mutation` 只拥有文件修改、检查点及回退；`Processes` 只拥有命令派出、前台/后台/交互进程、输出与取消。Host 命令入口先解析授权根，再调用对应主人，不增加第二套 SDK 副作用链。stdout/stderr 同时排空且各保留至多 64 KiB；多字节跨块与截断不产生坏字符，非法字节游标明确失败。进程及管道结束后才发布 done/退出码；取消仍杀进程组，已结束的取消返回 false。
+
 ## 现有能力
 
 - **握手与身份。** 报出这台 Host 真有的能力；缺必需能力就失败，不降级成「先用着」。**报的是这次构建真的授予的那几档**——见下面「能力表照实报」。
@@ -42,3 +46,5 @@ tauri::Builder::default().plugin(prologue_host_tauri::init_with_grants(
 ## 消费 App 原生授权入口
 
 公开 `authorize_workspace` 供受信任 App 的 Rust 代码在确认用户已授权后调用；与 workspace_authorize IPC 共用同一根登记实现和当前插件状态，返回公开 WorkspaceGrant，不暴露路径或 HostState。未安装插件/目录不可用明确失败。它不替 App 判断用户是否授权，App 必须先核验；不得把它接成不受限的插件业务入口。行为与验收见 [补充合同](../../docs/slices/host-grant-adoption.md)。
+
+存储 CAS 的版本检查与落盘由逐记录独占写声明覆盖，跨进程仍只有一个写主人。声明崩溃遗留不自动抢占，返回 STORAGE_CONFLICT 并交回对账；读口可检查已提交记录。

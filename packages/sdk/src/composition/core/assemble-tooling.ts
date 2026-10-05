@@ -34,7 +34,28 @@ import type { EffectChain, EffectOrigin } from "../../effect-policy/core/index.j
  * 要等最后一步才建出来。
  */
 export function assembleToolDeps(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "boards"
+    | "cells"
+    | "characters"
+    | "effects"
+    | "fetchPageHere"
+    | "hooks"
+    | "images"
+    | "input"
+    | "mcp"
+    | "random"
+    | "resources"
+    | "runtime"
+    | "runtimeConfig"
+    | "speech"
+    | "surfaces"
+    | "systemTools"
+    | "tools"
+    | "webSearch"
+    | "workspace"
+  >,
 ): Pick<RuntimeScope, "sharedSystemToolDeps" | "buildInvoker"> {
   const {
     input, runtimeConfig, cells, random, resources, effects, workspace, tools, systemTools,
@@ -394,7 +415,20 @@ export function assembleToolDeps(
  * 档位按**模式 ∩ Runtime 姿态 ∩ 装配**求交，只会更窄；Runtime 状态在这里是 `cells.state`。
  */
 export function assembleMutation(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "assembled"
+    | "cells"
+    | "effects"
+    | "input"
+    | "posture"
+    | "random"
+    | "resources"
+    | "runtime"
+    | "runtimeConfig"
+    | "secretScanner"
+    | "workspace"
+  >,
 ): Pick<RuntimeScope, "rewindMutator" | "ledgersOf" | "makeMutator"> {
   const {
     input, assembled, posture, runtimeConfig, secretScanner, cells, random, resources, effects,

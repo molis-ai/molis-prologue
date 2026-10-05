@@ -63,6 +63,7 @@ import {
 } from "./entries.js";
 import {
   listSessionRunRecords,
+  abandonRunStart,
   persistRunStart,
   persistRunProgress,
   readRunProgress,
@@ -381,7 +382,7 @@ function makeSession(
    * 写上盘」当成「这一轮没发生过」。失败的那几份留着——提交失败不是
    * 空历史。
    */
-  const pendingCommits: Promise<void>[] = [];
+  const pendingCommits = new Map<string, Promise<void>>();
   const progressCommits = new Set<Promise<void>>();
 
   /**
@@ -390,6 +391,7 @@ function makeSession(
    * 它本来就不落盘，所以只能放在进程内——和它「不承诺跨进程」那条一致。
    */
   const ephemeralInjected: { envelope: string; from: string; text: string }[] = [];
+  const ephemeralInjectionReceipts = new Map<string, number>();
 
   /** 读这条 Session 现在挂着的注入。落盘的那种从盘上读，**不吃闭包里的旧值**。 */
   const readInjected = async (): Promise<
@@ -431,9 +433,11 @@ function makeSession(
   };
   const commitPersisted = (patch: Partial<Persisted>): Promise<void> =>
     serialize(() => commitPersistedNow(patch));
-  const commitPersistedNow = async (patch: Partial<Persisted>): Promise<void> => {
+  const commitPersistedNow = async (change: Partial<Persisted> | ((current: Persisted | undefined) => Partial<Persisted> | undefined)): Promise<void> => {
     const current = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
     const held = readPersisted(current);
+    const patch = typeof change === "function" ? change(held) : change;
+    if (patch === undefined) return;
     const record = await deps.store.commit({
       kind: SESSION_KIND,
       id: seed.id,
@@ -458,21 +462,7 @@ function makeSession(
     version = record.version;
   };
 
-  /** 写注入队列。**只在写链里面调**——外面的入口是下面那个排队的。 */
-  const writeInjectedNow = async (
-    next: readonly { envelope: string; from: string; text: string }[],
-  ): Promise<void> => {
-    if (seed.ephemeral) {
-      ephemeralInjected.length = 0;
-      ephemeralInjected.push(...next);
-      return;
-    }
-    await commitPersistedNow({ injected: [...next] });
-  };
-  const writeInjected = (
-    next: readonly { envelope: string; from: string; text: string }[],
-  ): Promise<void> => serialize(() => writeInjectedNow(next));
-
+  /** 更新会话状态；持久实例经唯一写链提交。 */
   const persist = async (next: SessionState): Promise<void> => {
     if (!seed.ephemeral) {
       // Run 目录也一起写回：终态那一笔正是靠它记下去的。
@@ -579,15 +569,26 @@ function makeSession(
       assertActive();
       // 读-改-写整段排进写链：并发收几封信，每一封都在前一封落定之后再读。
       return serialize(async () => {
-        const held = await readInjected();
-        // 同一封信只收一次。重复接受不该让同一段话进两遍。
-        if (!held.some((one) => one.envelope === input.envelope.id)) {
-          await writeInjectedNow([
-            ...held,
-            { envelope: input.envelope.id, from: input.from.id, text: input.text },
-          ]);
+        let beforeRun = runCount + 1;
+        const injection = { envelope: input.envelope.id, from: input.from.id, text: input.text };
+        if (seed.ephemeral) {
+          const existing = ephemeralInjectionReceipts.get(input.envelope.id);
+          if (existing !== undefined) return { envelope: input.envelope, beforeRun: existing };
+          ephemeralInjected.push(injection);
+          ephemeralInjectionReceipts.set(input.envelope.id, beforeRun);
+        } else {
+          await commitPersistedNow((current) => {
+            const receipts = current?.injectionReceipts ?? [];
+            const existing = receipts.find((one) => one.envelope === input.envelope.id);
+            if (existing !== undefined) { beforeRun = existing.beforeRun; return undefined; }
+            const pending = current?.injected ?? [];
+            return {
+              injected: pending.some((one) => one.envelope === input.envelope.id) ? pending : [...pending, injection],
+              injectionReceipts: [...receipts, { envelope: input.envelope.id, beforeRun }],
+            };
+          });
         }
-        return { envelope: input.envelope, beforeRun: runCount + 1 };
+        return { envelope: input.envelope, beforeRun };
       });
     },
 
@@ -602,158 +603,173 @@ function makeSession(
     async startRun(start: StartRunInput, drive?: RunDriver): Promise<Run> {
       const releaseStart = deps.acquireRunStart?.(seed.id);
       try {
-        assertActive();
-        assertAssembled(deps.assembled, "model", "Starting a model run");
-        // 带授权根就是 Agent 那条路：要装了 Agent 和工作区才有。
-        // 未装配时这里失败，出网和读盘次数都为零。
-        if (start.rootRef !== undefined) {
-          assertAssembled(deps.assembled, "agent", "Running an Agent over a project");
-          assertAssembled(deps.assembled, "workspace", "Reading a project");
-        }
-        /*
-         * 把已接受的注入放到这一轮**最前面**，而且标成 `cross-session`
-         * 那一类的数据——从别的会话来的字排在指令之后、不以指令身份进模型。
-         *
-         * 带走就清掉：注入是**一次性**进下一轮，不是每一轮都重放一遍。
-         */
-        // 读和清整段排进写链：一封正在被收下的信不会卡在「读过、还没清」之间丢掉。
-        const carried = await serialize(async () => {
-          const held = await readInjected();
-          if (held.length > 0) {
-            // 带走就清掉：注入是**一次性**进下一轮，不是每轮重放一遍。
-            await writeInjectedNow([]);
+        return await serialize(async () => {
+          assertActive();
+          assertAssembled(deps.assembled, "model", "Starting a model run");
+          // 带授权根就是 Agent 那条路：要装了 Agent 和工作区才有。
+          // 未装配时这里失败，出网和读盘次数都为零。
+          if (start.rootRef !== undefined) {
+            assertAssembled(deps.assembled, "agent", "Running an Agent over a project");
+            assertAssembled(deps.assembled, "workspace", "Reading a project");
           }
-          return held;
-        });
-        // 显式盖默认。合出来的那份和调用方直接写全一样，下面走同一条预检。
-        const defaults = deps.modelParamDefaults?.(seed.id);
-        const withDefaults: StartRunInput =
-          defaults === undefined
-            ? start
-            : { ...start, params: withParamDefaults(defaults, start.params) };
-        const withInjections: StartRunInput =
-          carried.length === 0
-            ? withDefaults
-            : {
-                ...withDefaults,
-                messages: [
-                  ...carried.map((one) => ({
-                    role: "user" as const,
-                    text: `<injected from="${one.from}">\n${one.text}\n</injected>`,
-                  })),
-                  ...withDefaults.messages,
-                ],
-              };
-        runCount += 1;
-        // **时刻由 Host 的钟说了算。** 回退要拿这一刻去对检查点，
-        // 而 JS 自己那个钟在别的进程眼里不算数。
-        const startedAtMs = (await deps.host.readClock()).wallTimeMs;
-        const runRef = mintRef("run", deps.newId());
-        // 预检过了才写记录：不合法输入不能冒充一次已执行。
-        assertRunStartable({
-          start: withInjections,
-          selectAdapter: deps.selectAdapter,
-          assertBindable: deps.assertBindable,
-        });
-        if (!seed.ephemeral) {
-          try {
-            await persistRunStart({
-              store: deps.store,
-              sessionId: seed.id,
-              runId: runRef.id,
-              startedAtMs,
-              events: openingEvents(withInjections.messages, startedAtMs),
-            });
-          } catch (error) {
-            if (isPrologueError(error) && error.code === "SESSION_LEDGER_COMMIT_FAILED") {
-              throw error;
+          /*
+           * 把已接受的注入放到这一轮**最前面**，而且标成 `cross-session`
+           * 那一类的数据——从别的会话来的字排在指令之后、不以指令身份进模型。
+           *
+           * 带走就清掉：注入是**一次性**进下一轮，不是每一轮都重放一遍。
+           */
+          // 先读取，预检和开始记录成功后才消费；失败不能把已接受报告清掉。
+          const carried = await readInjected();
+          // 显式盖默认。合出来的那份和调用方直接写全一样，下面走同一条预检。
+          const defaults = deps.modelParamDefaults?.(seed.id);
+          const withDefaults: StartRunInput =
+            defaults === undefined
+              ? start
+              : { ...start, params: withParamDefaults(defaults, start.params) };
+          const withInjections: StartRunInput =
+            carried.length === 0
+              ? withDefaults
+              : {
+                  ...withDefaults,
+                  messages: [
+                    ...carried.map((one) => ({
+                      role: "user" as const,
+                      text: `<injected from="${one.from}">\n${one.text}\n</injected>`,
+                    })),
+                    ...withDefaults.messages,
+                  ],
+                };
+          // **时刻由 Host 的钟说了算。** 回退要拿这一刻去对检查点，
+          // 而 JS 自己那个钟在别的进程眼里不算数。
+          const startedAtMs = (await deps.host.readClock()).wallTimeMs;
+          const runRef = mintRef("run", deps.newId());
+          // 预检过了才写记录：不合法输入不能冒充一次已执行。
+          assertRunStartable({
+            start: withInjections,
+            selectAdapter: deps.selectAdapter,
+            assertBindable: deps.assertBindable,
+          });
+          if (!seed.ephemeral) {
+            try {
+              await persistRunStart({
+                store: deps.store,
+                sessionId: seed.id,
+                runId: runRef.id,
+                startedAtMs,
+                events: openingEvents(withInjections.messages, startedAtMs),
+              });
+            } catch (error) {
+              if (isPrologueError(error) && error.code === "SESSION_LEDGER_COMMIT_FAILED") {
+                throw error;
+              }
+              throw createPrologueError(
+                "SESSION_LEDGER_COMMIT_FAILED",
+                "A run could not be recorded before it started; nothing was dispatched.",
+              );
+            }
+          }
+          /*
+           * 开始记录提交期间会话可能已经被清掉。迟到的提交不能再派模型，
+           * 也不能留下一条已脱离 Session 的 Run。
+           */
+          if (state !== "active" || purging) {
+            if (!seed.ephemeral) {
+              const id = runRecordId(seed.id, runRef.id);
+              const written = await deps.store.get({ kind: RUN_KIND, id });
+              if (written !== undefined) {
+                if (!written.tombstoned) {
+                  await deps.store.remove({ kind: RUN_KIND, id, expectedVersion: written.version });
+                }
+                await deps.store.purge({ kind: RUN_KIND, id });
+              }
             }
             throw createPrologueError(
-              "SESSION_LEDGER_COMMIT_FAILED",
-              "A run could not be recorded before it started; nothing was dispatched.",
+              "SESSION_NOT_ACTIVE",
+              `This session is ${purging ? "purged" : state}; only an active session can start or replay work.`,
             );
           }
-        }
-        /*
-         * 开始记录提交期间会话可能已经被清掉。迟到的提交不能再派模型，
-         * 也不能留下一条已脱离 Session 的 Run。
-         */
-        if (state !== "active" || purging) {
-          if (!seed.ephemeral) {
-            const id = runRecordId(seed.id, runRef.id);
-            const written = await deps.store.get({ kind: RUN_KIND, id });
-            if (written !== undefined) {
-              if (!written.tombstoned) {
-                await deps.store.remove({ kind: RUN_KIND, id, expectedVersion: written.version });
+          if (carried.length > 0) {
+            const consumed = new Set(carried.map((one) => one.envelope));
+            try {
+              if (seed.ephemeral) {
+                const remaining = ephemeralInjected.filter((one) => !consumed.has(one.envelope));
+                ephemeralInjected.splice(0, ephemeralInjected.length, ...remaining);
+              } else {
+                await commitPersistedNow((current) => {
+                  const pending = current?.injected ?? [];
+                  if (carried.some((one) => !pending.some((held) => held.envelope === one.envelope))) {
+                    throw createPrologueError("STORAGE_CONFLICT", "Another run consumed this Session's injection; this run was not dispatched.");
+                  }
+                  return { injected: pending.filter((one) => !consumed.has(one.envelope)) };
+                });
               }
-              await deps.store.purge({ kind: RUN_KIND, id });
+            } catch (error) {
+              if (!seed.ephemeral) await abandonRunStart(deps.store, seed.id, runRef.id);
+              throw error;
             }
           }
-          throw createPrologueError(
-            "SESSION_NOT_ACTIVE",
-            `This session is ${purging ? "purged" : state}; only an active session can start or replay work.`,
-          );
-        }
-        startedRunIds.add(runRef.id);
-        const run = startRun({
-          startedAtMs,
-          host: deps.host,
-          start: withInjections,
-          runRef,
-          selectAdapter: deps.selectAdapter,
-          bindAttachments: deps.bindAttachments,
-          assertBindable: deps.assertBindable,
-          usage: deps.usage,
-          // 逐条事件现读，所以给的是取值的方法，不是开跑时的那个值。
-          privacy: () => meta.privacy,
-          onTerminalPending: (settlement) => { pendingCommits.push(settlement); },
-          ...(seed.ephemeral ? {} : { onProgress: (runId: string, events: readonly ModelEvent[]) => {
-            const commit = (async () => {
-              if (state === "purged" || purging) throw createPrologueError("SESSION_NOT_ACTIVE", "A purged session cannot publish more progress.");
-              await persistRunProgress({ store: deps.store, sessionId: seed.id, runId, events });
-            })();
-            progressCommits.add(commit);
-            void commit.then(() => progressCommits.delete(commit), () => progressCommits.delete(commit));
-            return commit;
-          } }),
-          onTerminal: (runId, events, runState) => {
-            // 落盘是异步的，而事件是同步发出来的。失败要看得见——
-            // 悄悄吞掉就等于「回放不了但没人知道」。
-            //
-            // **先记下这份提交再发终态给订阅者**：下一轮若立刻读历史，
-            // 必须能等到这一份，而不是看见终态就当已经落盘。
-            const commit = recordTerminal(runId, events, runState, "update");
-            void commit.then(
-              () => {
-                /*
-                 * **终态告诉 App。**
-                 *
-                 * 接在这里而不是在循环里：这一处每次终态**恰好走一遍**——
-                 * 取消那条路不经过循环的正常出口，接在循环上会漏掉它。
-                 *
-                 * 通知发不出去不改 Run 的终态，那一条在通知器自己那侧兜着；
-                 * 这里连 `await` 都不用等——等它的话，一个慢落点会把「这一
-                 * 跑结束了」这件事拖住。
-                 */
-                void deps.onRunSettled?.({
-                  // **会话身份从这儿带过去**：装配根那一份 deps 是所有会话
-                  // 共用的，它自己认不出这一条是哪一个。
-                  sessionRef: mintRef("session", seed.id),
-                  runRef: mintRef("run", runId),
-                  state: runState,
-                  events,
-                });
-              },
-              (error: unknown) => {
-                deps.onLedgerFailure?.(mintRef("run", runId), error);
-              },
-            );
-            return commit;
-          },
-          ...(drive === undefined ? {} : { drive }),
+          runCount += 1;
+          startedRunIds.add(runRef.id);
+          const run = startRun({
+            startedAtMs,
+            host: deps.host,
+            start: withInjections,
+            runRef,
+            selectAdapter: deps.selectAdapter,
+            bindAttachments: deps.bindAttachments,
+            assertBindable: deps.assertBindable,
+            usage: deps.usage,
+            // 逐条事件现读，所以给的是取值的方法，不是开跑时的那个值。
+            privacy: () => meta.privacy,
+            onTerminalPending: (settlement) => { pendingCommits.set(runRef.id, settlement); },
+            ...(seed.ephemeral ? {} : { onProgress: (runId: string, events: readonly ModelEvent[]) => {
+              const commit = (async () => {
+                if (state === "purged" || purging) throw createPrologueError("SESSION_NOT_ACTIVE", "A purged session cannot publish more progress.");
+                await persistRunProgress({ store: deps.store, sessionId: seed.id, runId, events });
+              })();
+              progressCommits.add(commit);
+              void commit.then(() => progressCommits.delete(commit), () => progressCommits.delete(commit));
+              return commit;
+            } }),
+            onTerminal: (runId, events, runState) => {
+              // 落盘是异步的，而事件是同步发出来的。失败要看得见——
+              // 悄悄吞掉就等于「回放不了但没人知道」。
+              //
+              // **先记下这份提交再发终态给订阅者**：下一轮若立刻读历史，
+              // 必须能等到这一份，而不是看见终态就当已经落盘。
+              const commit = recordTerminal(runId, events, runState, "update");
+              void commit.then(
+                () => {
+                  /*
+                   * **终态告诉 App。**
+                   *
+                   * 接在这里而不是在循环里：这一处每次终态**恰好走一遍**——
+                   * 取消那条路不经过循环的正常出口，接在循环上会漏掉它。
+                   *
+                   * 通知发不出去不改 Run 的终态，那一条在通知器自己那侧兜着；
+                   * 这里连 `await` 都不用等——等它的话，一个慢落点会把「这一
+                   * 跑结束了」这件事拖住。
+                   */
+                  void deps.onRunSettled?.({
+                    // **会话身份从这儿带过去**：装配根那一份 deps 是所有会话
+                    // 共用的，它自己认不出这一条是哪一个。
+                    sessionRef: mintRef("session", seed.id),
+                    runRef: mintRef("run", runId),
+                    state: runState,
+                    events,
+                  });
+                },
+                (error: unknown) => {
+                  deps.onLedgerFailure?.(mintRef("run", runId), error);
+                },
+              );
+              return commit;
+            },
+            ...(drive === undefined ? {} : { drive }),
+          });
+          deps.track(run, { session: seed.id, startedAtMs });
+          return run;
         });
-        deps.track(run, { session: seed.id, startedAtMs });
-        return run;
       } finally { releaseStart?.(); }
     },
 
@@ -765,7 +781,7 @@ function makeSession(
     async conversation(): Promise<SessionConversation> {
       assertActive();
       try {
-        await Promise.all(pendingCommits);
+        await Promise.all(pendingCommits.values());
       } catch {
         throw createPrologueError(
           "SESSION_LEDGER_COMMIT_FAILED",
@@ -814,7 +830,7 @@ function makeSession(
     async adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void> {
       startedRunIds.add(runRef.id);
       const commit = recordTerminal(runRef.id, events, terminalStateOf(events), "adopt");
-      pendingCommits.push(commit);
+      pendingCommits.set(runRef.id, commit);
       await commit;
     },
 
@@ -829,6 +845,8 @@ function makeSession(
 
     async replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]> {
       assertActive();
+      // 失败由原提交口报告；回放仍只消费已提交事实，保持原公开失败码。
+      await pendingCommits.get(runRef.id)?.catch(() => undefined);
       const cached = terminal.get(runRef.id);
       if (cached !== undefined) {
         return cached;
@@ -1072,7 +1090,7 @@ function makeSession(
       }
       purging = true;
       try {
-        await Promise.allSettled([...progressCommits, ...pendingCommits]);
+        await Promise.allSettled([...progressCommits, ...pendingCommits.values()]);
         if (!seed.ephemeral) {
           // **先清事件账再清 Session**。反过来的话，Session 那条没了而
           // 各个 Run 的账还躺在盘上——那里面有模型说过的每一句话，

@@ -1,5 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import { decodeMetadata, encodeMetadata, isPlainRecord } from "../../host/core/index.js";
+import { decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord } from "../../host/core/index.js";
 import type { ScopedStorage } from "./scope.js";
 
 const LEDGER_KIND = "idempotency";
@@ -19,17 +19,55 @@ export interface IdempotentOutcome<T> {
 }
 
 interface LedgerEntry {
+  readonly command?: string;
+  readonly key?: string;
   readonly fingerprint: string;
-  readonly outcome: unknown;
+  /** 缺省是旧格式的完成记录；claimed 不得被当成空结果回放。 */
+  readonly state?: "claimed" | "completed";
+  readonly outcome?: unknown;
 }
 
 /** 只核读者要比的那一项。`outcome` 是什么都行——结果是 `undefined` 时落盘就没有这个字段。 */
 const isLedgerEntry = (value: unknown): value is LedgerEntry =>
-  isPlainRecord(value) && typeof value.fingerprint === "string";
+  isPlainRecord(value) && typeof value.fingerprint === "string" &&
+  (value.state === undefined || value.state === "claimed" || value.state === "completed");
+
+function completedOutcome(entry: LedgerEntry): unknown {
+  if (entry.state === "claimed") {
+    throw createPrologueError(
+      "STORAGE_RECONCILE_REQUIRED",
+      "This command key is already claimed but has no committed result; it was not executed again.",
+    );
+  }
+  return entry.outcome;
+}
 
 function entryId(command: string, key: string): string {
-  // `.` 在寻址片段里是合法字符，用它分隔命令种类和键。
-  return `${command}.${key}`;
+  return `v2.${command.length}.${command}.${key}`;
+}
+
+async function readEntry(store: ScopedStorage, input: { readonly command: string; readonly key: string }): Promise<{
+  readonly held: StorageRecord | undefined;
+  readonly entry: LedgerEntry | undefined;
+}> {
+  const held = await store.get({ kind: LEDGER_KIND, id: entryId(input.command, input.key) });
+  if (held !== undefined && !held.tombstoned) {
+    const entry = decodeMetadata(held, isLedgerEntry, "idempotency ledger");
+    if (entry.command !== input.command || entry.key !== input.key) {
+      throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "This stored command identity cannot be verified; nothing was replayed or dispatched.");
+    }
+    return { held, entry };
+  }
+  const legacy = await store.get({ kind: LEDGER_KIND, id: `${input.command}.${input.key}` });
+  if (legacy === undefined || legacy.tombstoned) return { held, entry: undefined };
+  const entry = decodeMetadata(legacy, isLedgerEntry, "idempotency ledger");
+  if (entry.command !== undefined || entry.key !== undefined) {
+    return { held, entry: entry.command === input.command && entry.key === input.key ? entry : undefined };
+  }
+  if (input.command.includes(".") || input.key.includes(".")) {
+    throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A legacy command address is ambiguous; its owner must be reconciled before it can be replayed.");
+  }
+  return { held, entry };
 }
 
 export async function runIdempotent<T>(
@@ -43,27 +81,31 @@ export async function runIdempotent<T>(
   run: () => Promise<T>,
 ): Promise<IdempotentOutcome<T>> {
   const id = entryId(input.command, input.key);
-  const held = await store.get({ kind: LEDGER_KIND, id });
+  const { held, entry } = await readEntry(store, input);
 
-  if (held !== undefined && !held.tombstoned) {
-    const entry = decodeMetadata(held, isLedgerEntry, "idempotency ledger");
+  if (entry !== undefined) {
     if (entry.fingerprint !== input.fingerprint) {
       throw createPrologueError(
         "RUNTIME_IDEMPOTENCY_CONFLICT",
         `This idempotency key was already used for different input; it will not be overwritten.`,
       );
     }
-    return { value: entry.outcome as T, replayed: true };
+    return { value: completedOutcome(entry) as T, replayed: true };
   }
 
-  // 先占位再跑：占位用 CAS，两个并发的同键请求只有一个占得到。
-  // 另一个拿到 STORAGE_CONFLICT，那正是「不新长一份」。
+  // 先占位再跑；失败不释放键，因为回调可能已经改变了外界。
+  const claim = await store.commit({
+    kind: LEDGER_KIND,
+    id,
+    expectedVersion: held?.version ?? 0,
+    metadata: encodeMetadata({ command: input.command, key: input.key, fingerprint: input.fingerprint, state: "claimed" } satisfies LedgerEntry),
+  });
   const value = await run();
   await store.commit({
     kind: LEDGER_KIND,
     id,
-    expectedVersion: held?.version ?? 0,
-    metadata: encodeMetadata({ fingerprint: input.fingerprint, outcome: value } satisfies LedgerEntry),
+    expectedVersion: claim.version,
+    metadata: encodeMetadata({ command: input.command, key: input.key, fingerprint: input.fingerprint, state: "completed", outcome: value } satisfies LedgerEntry),
   });
   return { value, replayed: false };
 }
@@ -78,9 +120,9 @@ export async function findIdempotent<T>(
   store: ScopedStorage,
   input: { readonly command: string; readonly key: string },
 ): Promise<T | undefined> {
-  const held = await store.get({ kind: LEDGER_KIND, id: entryId(input.command, input.key) });
-  if (held === undefined || held.tombstoned) {
+  const { entry } = await readEntry(store, input);
+  if (entry === undefined) {
     return undefined;
   }
-  return decodeMetadata(held, isLedgerEntry, "idempotency ledger").outcome as T;
+  return completedOutcome(entry) as T;
 }

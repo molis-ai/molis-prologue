@@ -39,7 +39,13 @@ import type { EffectOrigin } from "../../effect-policy/core/index.js";
  * `exporter-failed`，这一条自己不再导出，否则坏出口会无限送自己的失败。
  */
 export function assembleAudit(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "assembly"
+    | "input"
+    | "ledgerFailures"
+    | "runtimeConfig"
+  >,
 ): Pick<RuntimeScope, "exporter" | "exportAudit" | "recordAudit" | "usage"> {
   const { input, runtimeConfig, assembly, ledgerFailures } = scope;
 
@@ -109,7 +115,11 @@ export function assembleAudit(
  * MCP 的活会话和登记表是两本，`registeredMcp` / `markMcpDead` 正是处理它们不同步的地方。
  */
 export function assembleHooksAndMcp(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "assembly"
+    | "input"
+  >,
 ): Pick<
   RuntimeScope,
   | "hooks"
@@ -278,7 +288,21 @@ export function assembleHooksAndMcp(
  * 不另起第二套。
  */
 export function assembleModelSurfaces(
-  scope: RuntimeScope,
+  scope: Pick<
+    RuntimeScope,
+    | "cells"
+    | "effects"
+    | "imageAdapters"
+    | "input"
+    | "modelResponses"
+    | "random"
+    | "resources"
+    | "runtimeConfig"
+    | "speechAdapters"
+    | "transcriptAdapters"
+    | "usage"
+    | "webSearchAdapters"
+  >,
 ): Pick<RuntimeScope, "typesafe" | "images" | "webSearch" | "speech" | "surfaces"> {
   const {
     input, runtimeConfig, cells, random, resources, effects, imageAdapters, speechAdapters,

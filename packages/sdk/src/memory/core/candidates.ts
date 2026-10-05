@@ -1,4 +1,4 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { assertMemoryMeta, type MemoryEntry, type MemoryMeta, type MemoryScope, type MemoryStore } from "./memory.js";
 
 /**
@@ -38,6 +38,8 @@ export interface StoredCandidate {
   readonly createdAtMs: number;
   readonly settledAtMs?: number;
   readonly entryId?: string;
+  /** 决定已占用，正式记忆尚未确认；公开状态仍 pending。 */
+  readonly decision?: { readonly input: string };
 }
 
 /** 候选怎么落盘。形状同 `MemoryRowStore`，另一张表。 */
@@ -48,8 +50,10 @@ export interface CandidateRowStore {
     readonly version: number;
     readonly shape: number;
     readonly value: StoredCandidate;
-  }): Promise<unknown>;
-  list(scope: { readonly kind: "owner"; readonly id: string }): Promise<readonly { readonly value: StoredCandidate }[]>;
+    readonly expectedAt?: number;
+  }): Promise<{ readonly at: number }>;
+  get?(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<{ readonly value: StoredCandidate; readonly at?: number } | undefined>;
+  list(scope: { readonly kind: "owner"; readonly id: string }): Promise<readonly { readonly value: StoredCandidate; readonly at?: number }[]>;
   purge(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<void>;
 }
 
@@ -104,6 +108,14 @@ export function createCandidateBox(input: {
   readonly store?: CandidateRowStore;
 }): CandidateBox {
   const held = new Map<string, StoredCandidate>();
+  const versions = new Map<string, number>();
+  // 所有决定读已提交状态；前一次失败也不毒化队列。
+  let writes = Promise.resolve();
+  const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = writes.then(work, work);
+    writes = run.then(() => undefined, () => undefined);
+    return run;
+  };
   const clock = async (): Promise<number> => (input.now === undefined ? 0 : await input.now());
   const encodeOwner = (text: string): string => {
     let out = "";
@@ -123,41 +135,76 @@ export function createCandidateBox(input: {
   });
   // **先落盘，再进表。**
   const save = async (row: StoredCandidate): Promise<void> => {
-    if (input.store !== undefined) await input.store.put({ scope: scopeOf(row.scope, row.owner), id: row.id, version: ROW_VERSION, shape: SHAPE, value: row });
+    if (input.store !== undefined) {
+      const receipt = await input.store.put({ scope: scopeOf(row.scope, row.owner), id: row.id, version: ROW_VERSION, shape: SHAPE, value: row, expectedAt: versions.get(row.id) ?? 0 });
+      versions.set(row.id, receipt.at);
+    }
     held.set(row.id, row);
   };
-  const pending = (ref: ExactRef<"memory-candidate">): StoredCandidate => {
-    const row = held.get(ref.id);
+  const pending = async (ref: ExactRef<"memory-candidate">): Promise<StoredCandidate> => {
+    let row = held.get(ref.id);
+    if (row !== undefined && input.store !== undefined) {
+      if (input.store.get === undefined) throw createPrologueError("STORAGE_UNAVAILABLE", "Candidate decisions need a store that can reread its version.");
+      const current = await input.store.get(scopeOf(row.scope, row.owner), row.id, ROW_VERSION);
+      if (current !== undefined) {
+        if (current.at === undefined) throw createPrologueError("STORAGE_UNAVAILABLE", "Candidate decisions need the record's storage version.");
+        row = current.value;
+        held.set(row.id, row);
+        versions.set(row.id, current.at);
+      } else row = undefined;
+    }
     if (row === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory candidate does not exist.");
     if (row.state !== "pending") throw createPrologueError("MEMORY_NOT_ACCEPTED", `That candidate is already ${row.state}.`);
     return row;
   };
+  const reserve = async (row: StoredCandidate, decision: unknown): Promise<StoredCandidate> => {
+    const canonical = stableStringify(decision);
+    if (row.decision !== undefined) {
+      if (row.decision.input !== canonical) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate has already started a different decision.");
+      return row;
+    }
+    const reserved = { ...row, decision: { input: canonical } };
+    await save(reserved);
+    return reserved;
+  };
+  const assertUndecided = (row: StoredCandidate): void => {
+    if (row.decision !== undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate's decision must be completed before it can be discarded or removed.");
+  };
   const settle = async (row: StoredCandidate, text: string, approvedBy: NonNullable<MemoryMeta["approvedBy"]>, state: "accepted" | "promoted",
     change: { readonly origin?: string; readonly meta?: MemoryMeta } = {}): Promise<MemoryEntry> => {
     const { approvedBy: _ignored, ...meta } = change.meta ?? row.meta;
+    assertMemoryMeta({ ...meta, approvedBy });
+    row = await reserve(row, { state, text, origin: change.origin?.trim() ? change.origin : row.origin, meta, approvedBy });
     // **走同一个写入口。** 批准者由这一册写上，不从候选或调用方读。
-    const entry = await input.memory.write({ scope: row.scope, owner: row.owner, text, origin: change.origin?.trim() ? change.origin : row.origin, tags: row.tags, meta: { ...meta, approvedBy } });
+    const entry = await input.memory.write({ idempotencyKey: `candidate.${row.id}`, scope: row.scope, owner: row.owner, text, origin: change.origin?.trim() ? change.origin : row.origin, tags: row.tags, meta: { ...meta, approvedBy } });
     await save({ ...row, text, state, settledAtMs: await clock(), entryId: entry.ref.id });
     return entry;
   };
 
   return {
     async hydrate(scopes): Promise<void> {
-      if (input.store === undefined) return;
-      for (const one of scopes) for (const row of await input.store.list(scopeOf(one.scope, one.owner))) held.set(row.value.id, row.value);
+      return enqueue(async () => {
+        if (input.store === undefined) return;
+        for (const one of scopes) for (const row of await input.store.list(scopeOf(one.scope, one.owner))) {
+          held.set(row.value.id, row.value);
+          if (row.at !== undefined) versions.set(row.value.id, row.at);
+        }
+      });
     },
 
     async propose(request): Promise<ScopedCandidate> {
-      if (request.text.trim().length < 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory candidate needs text.");
-      if (request.origin.trim().length < 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory candidate needs an origin.");
-      const { approvedBy: _ignored, ...meta } = request.meta ?? {};
-      assertMemoryMeta(meta);
-      const existing = [...held.values()].find((row) => row.scope === request.scope && row.owner === request.owner && row.state !== "expired" && same(row.text) === same(request.text));
-      if (existing !== undefined) return view(existing);
-      const row: StoredCandidate = { id: input.newId(), scope: request.scope, owner: request.owner, text: request.text, origin: request.origin,
-        tags: [...(request.tags ?? [])], meta, state: "pending", createdAtMs: await clock() };
-      await save(row);
-      return view(row);
+      return enqueue(async () => {
+        if (request.text.trim().length < 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory candidate needs text.");
+        if (request.origin.trim().length < 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory candidate needs an origin.");
+        const { approvedBy: _ignored, ...meta } = request.meta ?? {};
+        assertMemoryMeta(meta);
+        const existing = [...held.values()].find((row) => row.scope === request.scope && row.owner === request.owner && row.state !== "expired" && same(row.text) === same(request.text));
+        if (existing !== undefined) return view(existing);
+        const row: StoredCandidate = { id: input.newId(), scope: request.scope, owner: request.owner, text: request.text, origin: request.origin,
+          tags: [...(request.tags ?? [])], meta, state: "pending", createdAtMs: await clock() };
+        await save(row);
+        return view(row);
+      });
     },
 
     get(ref): ScopedCandidate | undefined {
@@ -170,52 +217,68 @@ export function createCandidateBox(input: {
     },
 
     async accept(ref, change = {}): Promise<MemoryEntry> {
-      const row = pending(ref);
-      const text = change.text?.trim() ? change.text.trim() : row.text;
-      return settle(row, text, { by: "person" }, "accepted", change);
+      return enqueue(async () => {
+        const row = await pending(ref);
+        const text = change.text?.trim() ? change.text.trim() : row.text;
+        return settle(row, text, { by: "person" }, "accepted", change);
+      });
     },
 
     async promote(ref, by, change = {}): Promise<MemoryEntry> {
-      const row = pending(ref);
-      if (typeof by.policy !== "string" || !by.policy.trim() || !Number.isSafeInteger(by.version) || by.version < 1) {
-        throw createPrologueError("MEMORY_NOT_ACCEPTED", "A promotion names the App's policy and its version.");
-      }
-      return settle(row, row.text, { by: "policy", policy: by.policy, version: by.version }, "promoted", change);
+      return enqueue(async () => {
+        const row = await pending(ref);
+        if (typeof by.policy !== "string" || !by.policy.trim() || !Number.isSafeInteger(by.version) || by.version < 1) {
+          throw createPrologueError("MEMORY_NOT_ACCEPTED", "A promotion names the App's policy and its version.");
+        }
+        return settle(row, row.text, { by: "policy", policy: by.policy, version: by.version }, "promoted", change);
+      });
     },
 
     async settleInto(ref, entryRef, by): Promise<MemoryEntry> {
-      const row = pending(ref);
-      if (by.by === "policy" && (typeof by.policy !== "string" || !by.policy.trim() || !Number.isSafeInteger(by.version) || by.version < 1)) {
-        throw createPrologueError("MEMORY_NOT_ACCEPTED", "A promotion names the App's policy and its version.");
-      }
-      const entry = input.memory.get(entryRef);
-      if (entry === undefined || entry.scope !== row.scope || entry.owner !== row.owner) {
-        throw createPrologueError("MEMORY_NOT_ACCEPTED", "A candidate settles only into a live memory of its own scope and owner.");
-      }
-      const approvedBy = by.by === "person" ? { by: "person" as const } : { by: "policy" as const, policy: by.policy, version: by.version };
-      const updated = await input.memory.setMeta(entryRef, { ...entry.meta, approvedBy });
-      await save({ ...row, state: by.by === "person" ? "accepted" : "promoted", settledAtMs: await clock(), entryId: entry.ref.id });
-      return updated;
+      return enqueue(async () => {
+        let row = await pending(ref);
+        if (by.by === "policy" && (typeof by.policy !== "string" || !by.policy.trim() || !Number.isSafeInteger(by.version) || by.version < 1)) {
+          throw createPrologueError("MEMORY_NOT_ACCEPTED", "A promotion names the App's policy and its version.");
+        }
+        const entry = input.memory.get(entryRef);
+        if (entry === undefined || entry.scope !== row.scope || entry.owner !== row.owner) {
+          throw createPrologueError("MEMORY_NOT_ACCEPTED", "A candidate settles only into a live memory of its own scope and owner.");
+        }
+        const approvedBy = by.by === "person" ? { by: "person" as const } : { by: "policy" as const, policy: by.policy, version: by.version };
+        row = await reserve(row, { state: by.by === "person" ? "accepted" : "promoted", entryId: entry.ref.id, approvedBy });
+        const updated = await input.memory.setMeta(entryRef, { ...entry.meta, approvedBy });
+        await save({ ...row, state: by.by === "person" ? "accepted" : "promoted", settledAtMs: await clock(), entryId: entry.ref.id });
+        return updated;
+      });
     },
 
     async discard(ref): Promise<ScopedCandidate> {
-      const row = pending(ref);
-      const next: StoredCandidate = { ...row, state: "discarded", settledAtMs: await clock() };
-      await save(next);
-      return view(next);
+      return enqueue(async () => {
+        const row = await pending(ref);
+        assertUndecided(row);
+        const next: StoredCandidate = { ...row, state: "discarded", settledAtMs: await clock() };
+        await save(next);
+        return view(next);
+      });
     },
 
     async expire(ref): Promise<ScopedCandidate> {
-      const row = pending(ref);
-      const next: StoredCandidate = { ...row, state: "expired", settledAtMs: await clock() };
-      await save(next);
-      return view(next);
+      return enqueue(async () => {
+        const row = await pending(ref);
+        assertUndecided(row);
+        const next: StoredCandidate = { ...row, state: "expired", settledAtMs: await clock() };
+        await save(next);
+        return view(next);
+      });
     },
 
     async purge(ref): Promise<void> {
-      const row = held.get(ref.id);
-      if (row !== undefined && input.store !== undefined) await input.store.purge(scopeOf(row.scope, row.owner), ref.id, ROW_VERSION);
-      held.delete(ref.id);
+      return enqueue(async () => {
+        const row = held.get(ref.id);
+        if (row?.state === "pending") assertUndecided(await pending(ref));
+        if (row !== undefined && input.store !== undefined) await input.store.purge(scopeOf(row.scope, row.owner), ref.id, ROW_VERSION);
+        held.delete(ref.id);
+      });
     },
   };
 }

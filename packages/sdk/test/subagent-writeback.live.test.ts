@@ -11,7 +11,7 @@ import {
   type Run,
   type Runtime,
 } from "../src/index.js";
-import { createPrologueError } from "../src/kernel/core/index.js";
+import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const dirs: string[] = [];
@@ -139,6 +139,42 @@ const dispatchChild = (extra: Record<string, unknown>) =>
   calls("c1", "dispatch-subagent", { instruction: "CHILD: look around", tools: [], idempotencyKey: "kid", ...extra });
 
 describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Session）", () => {
+  it.each([false, true])("并发开跑只消费一次注入（跨 Runtime：%s）", async (across) => {
+    const { host, bodies } = scriptedNodeHost(temp("wb-consume-"), { parent: [says("one"), says("two")], child: [], woken: [] });
+    const { runtime, session, start } = await boot(host);
+    await session.acceptInjected({ envelope: mintRef("envelope", "once"), from: session.ref, text: "ONCE_REPORT" });
+    const other = across ? await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true } }) : runtime;
+    if (across) runtimes.push(other);
+    const secondSession = across ? await other.sessions.open(session.ref) : session;
+    if (secondSession === undefined) throw new Error("persisted Session must reopen");
+    const reached = deferred();
+    const release = deferred();
+    const originalCommit = host.storage.commit.bind(host.storage);
+    let first = true;
+    host.storage.commit = async (input) => {
+      if (first && input.metadata.state === "prepared") {
+        first = false;
+        reached.resolve();
+        await release.promise;
+      }
+      return originalCommit(input);
+    };
+    const one = session.startRun(start);
+    await reached.promise;
+    const two = secondSession.startRun(start);
+    void two.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    release.resolve();
+    const results = await Promise.allSettled([one, two]);
+    for (const result of results) {
+      if (result.status === "fulfilled") expect((await terminal(result.value)).type).toBe("completed");
+      else expect(result.reason).toMatchObject({ code: "STORAGE_CONFLICT" });
+    }
+    expect(bodies.filter((one) => one.body.includes("ONCE_REPORT"))).toHaveLength(1);
+    expect(await session.pendingInjections()).toEqual([]);
+    expect((await runtime.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
+  });
+
   it("让出：父跑收工，孩子一结束就在同一条 Session 上叫醒父亲，回报是那一轮的任务", async () => {
     const parentDone = deferred();
     const { host, bodies } = scriptedNodeHost(
@@ -232,4 +268,73 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
     const held = await session.pendingInjections();
     expect(held.map((one) => one.envelope.id).sort()).toEqual(["e1", "e2", "e3", "e4"]);
   }, 20_000);
+
+  it("子任务回报接受后落盘失败：下一跑补交，消费后重开重试不再注入", async () => {
+    const storageRoot = temp("wb-recovery-");
+    const childGate = deferred();
+    const { host, bodies } = scriptedNodeHost(storageRoot, {
+      parent: [dispatchChild({ background: true }), says("parent done")],
+      child: [says("CHILD recovered report")],
+      woken: [says("report received")],
+    }, (who) => who === "child" ? childGate.promise : undefined);
+    const { runtime, rootRef, session, start } = await boot(host);
+    const first = await runtime.startAgentRun({ session, rootRef, start, agent: { idempotencyKey: "recovery-first", mode: "build" } });
+    expect((await terminal(first.run)).type).toBe("completed");
+    const commit = host.storage.commit.bind(host.storage);
+    let fail = true;
+    host.storage.commit = async (input) => {
+      if (fail && input.kind.endsWith("~sessions") && Array.isArray(input.metadata.injected) && input.metadata.injected.length > 0) {
+        fail = false;
+        throw new Error("injected Session commit failed");
+      }
+      return commit(input);
+    };
+    childGate.resolve();
+    await waitUntil(() => runtime.ledgerFailures.some((one) => one.kind === "subagent-writeback-failed"));
+    const envelope = runtime.delivery.list({ to: session.ref }).find((one) => one.kind === "inject")!;
+    expect(envelope.state).toBe("accepted");
+    expect(await session.pendingInjections()).toEqual([]);
+
+    const next = await runtime.startAgentRun({
+      session, rootRef,
+      start: { ...start, messages: [{ role: "user", text: "resume: subagent recovery" }] },
+      agent: { idempotencyKey: "recovery-next", mode: "build" },
+    });
+    expect((await terminal(next.run)).type).toBe("completed");
+    expect(bodies.find((one) => one.who === "woken")?.body).toContain("CHILD recovered report");
+    expect(runtime.delivery.get(envelope.ref).state).toBe("completed");
+    expect(await session.pendingInjections()).toEqual([]);
+    const receipt = await runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
+    expect(receipt?.envelope).toEqual(envelope.ref);
+    expect(await session.pendingInjections()).toEqual([]);
+    await runtime.shutdown();
+    runtimes.pop();
+    const reopened = await createRuntime({ app: APP, host: createNodeHost({ storageRoot }), preset: "local-agent" });
+    runtimes.push(reopened);
+    expect(await reopened.acceptInjection({ envelope: envelope.ref, accepted: true })).toEqual(receipt);
+    expect(await (await reopened.sessions.open(session.ref))!.pendingInjections()).toEqual([]);
+  }, 20_000);
+
+  it("公开接受失败可原信补交；不合法的开始输入不消费注入", async () => {
+    const { host } = scriptedNodeHost(temp("wb-direct-"), { parent: [], child: [], woken: [] });
+    const { runtime, session, start } = await boot(host);
+    const from = await runtime.sessions.create();
+    const envelope = runtime.delivery.send({ to: session.ref, from: from.ref, kind: "inject", body: "keep this report", idempotencyKey: "direct-recovery" }, Date.now());
+    runtime.delivery.markDelivered(envelope.ref, Date.now());
+    const commit = host.storage.commit.bind(host.storage);
+    let fail = true;
+    host.storage.commit = async (input) => {
+      if (fail && input.kind.endsWith("~sessions") && Array.isArray(input.metadata.injected) && input.metadata.injected.length > 0) {
+        fail = false;
+        throw new Error("injection failed");
+      }
+      return commit(input);
+    };
+    await expect(runtime.acceptInjection({ envelope: envelope.ref, accepted: true })).rejects.toThrow("injection failed");
+    expect(runtime.delivery.get(envelope.ref).state).toBe("accepted");
+    await runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
+    expect(runtime.delivery.get(envelope.ref).state).toBe("completed");
+    await expect(session.startRun({ ...start, protocol: "missing" })).rejects.toBeDefined();
+    expect((await session.pendingInjections()).map((one) => one.text)).toEqual(["keep this report"]);
+  });
 });

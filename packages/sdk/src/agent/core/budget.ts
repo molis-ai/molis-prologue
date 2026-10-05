@@ -80,6 +80,7 @@ export function createRunBudget(input: {
   let cost = 0;
   let currency: string | undefined;
   let unknownCalls = 0;
+  let unknownCostCalls = 0;
   /**
    * 费用里出现过对不上的币种。
    *
@@ -141,6 +142,9 @@ export function createRunBudget(input: {
       if (unknownUsage) {
         unknownCalls += 1;
       }
+      if (receipt.cost.source === "unknown" || receipt.cost.amount === undefined || receipt.cost.currency === undefined) {
+        unknownCostCalls += 1;
+      }
       if (receipt.cost.source !== "unknown" && receipt.cost.amount !== undefined) {
         if (currency !== undefined && receipt.cost.currency !== currency) {
           currencyClash = true;
@@ -177,6 +181,9 @@ export function createRunBudget(input: {
         );
       }
       if (limits.maxCost !== undefined) {
+        if (unknownCostCalls > 0) {
+          throw createPrologueError("AGENT_BUDGET_EXCEEDED", "This run has calls of unknown cost and cannot safely dispatch under its cost limit; nothing was sent.");
+        }
         const known = spentCost();
         if (known === undefined) {
           // 币种对不上，总费用没有意义。**有费用上限就必须停**——

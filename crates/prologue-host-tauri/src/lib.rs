@@ -1,12 +1,14 @@
 //! 桌面 Host：握手、钥匙串写密钥、OpenAI-compatible HTTP 流。
 
 mod mutation;
+mod processes;
 mod lease;
 
 /// 只给同 crate 的集成测试用的窄入口。**不是公开 API**——
 /// JS 侧永远经 Tauri 命令，不碰这些类型。
 pub mod testing {
-    pub use crate::mutation::{BackgroundOutput, CommandGrants, CommandReceipt, GrantAccess, Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, PathGrant, PreviewRewindOptions, RewindPreview, RewindReceipt};
+    pub use crate::mutation::{Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, PreviewRewindOptions, RewindPreview, RewindReceipt};
+    pub use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, GrantAccess, PathGrant, Processes};
     pub use crate::credential::{credential_delete, credential_replace, credential_write};
     pub use crate::dispatch::{close, inspect, open, settle, DispatchPermit, DispatchProof};
     pub use crate::storage::Storage;
@@ -34,7 +36,8 @@ use prologue_host_contract::{
 
 mod workspace;
 pub use workspace::WorkspaceGrant;
-use crate::mutation::{BackgroundOutput, CommandGrants, CommandReceipt, Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt};
+use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, Processes};
+use crate::mutation::{Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt};
 use crate::storage::{Storage, StorageRecord};
 use crate::network_guard::{
     check_redirect, check_target, CheckedTarget, NetworkAllowance, MAX_REDIRECTS,
@@ -89,10 +92,10 @@ struct HostState {
     network: Mutex<NetworkAllowance>,
     /// 本机原子存储。写入串行，避免两条命令同时改同一条记录。
     store: Mutex<Storage>,
-    /// 工作区写入与命令。检查点和写入串行都在它里面。
-    ///
-    /// `Arc`：前台命令要丢到阻塞线程里跑，取消 IPC 才能同时进来。
-    mutation: Arc<Mutation>,
+    /// 文件修改、检查点与回退的唯一主人。
+    mutation: Mutation,
+    /// 进程生命周期；前台派出进阻塞线程，取消仍可同时进入。
+    processes: Arc<Processes>,
     /// 同一密钥的刷新必须串行。密钥写入是稀有的用户动作，
     /// 一把写锁就够，不为并发写造分片。
     credential_write: Mutex<()>,
@@ -263,7 +266,8 @@ pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
                 use_tokens: Mutex::new(HashMap::new()),
                 network: Mutex::new(NetworkAllowance::default()),
                 store: Mutex::new(Storage::new(store_root(app))),
-                mutation: Arc::new(Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?))),
+                mutation: Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?)),
+                processes: Arc::new(Processes::new()),
                 credential_write: Mutex::new(()),
                 next_dispatch: Mutex::new(1),
                 sandbox: Mutex::new("read-only".to_string()),
@@ -577,7 +581,7 @@ fn workspace_start_background(
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let id = command_id.unwrap_or_else(|| format!("bg-{}", uuid::Uuid::new_v4()));
     let held = state
-        .mutation
+        .processes
         .start_background(&executable, &argv, &dir, &env_allowlist, &id)?;
     Ok(serde_json::json!({ "commandId": held }))
 }
@@ -588,15 +592,18 @@ fn workspace_read_background(
     cursor: usize,
     state: State<'_, HostState>,
 ) -> Result<BackgroundOutput, HostError> {
-    state.mutation.read_background(&command_id, cursor)
+    state.processes.read_background(&command_id, cursor)
 }
 
 #[tauri::command]
-fn workspace_wait_background(
+async fn workspace_wait_background(
     command_id: String,
     state: State<'_, HostState>,
 ) -> Result<CommandReceipt, HostError> {
-    state.mutation.wait_background(&command_id)
+    let processes = Arc::clone(&state.processes);
+    tauri::async_runtime::spawn_blocking(move || processes.wait_background(&command_id))
+        .await
+        .map_err(|_| HostError::new("COMMAND_FAILED", "The background wait task did not finish."))?
 }
 
 #[tauri::command]
@@ -612,7 +619,7 @@ fn workspace_open_interactive(
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let id = command_id.unwrap_or_else(|| format!("pty-{}", uuid::Uuid::new_v4()));
     let held = state
-        .mutation
+        .processes
         .open_interactive(&executable, &argv, &dir, &env_allowlist, &id)?;
     Ok(serde_json::json!({ "sessionId": held }))
 }
@@ -623,7 +630,7 @@ fn workspace_write_interactive(
     text: String,
     state: State<'_, HostState>,
 ) -> Result<(), HostError> {
-    state.mutation.write_interactive(&session_id, &text)
+    state.processes.write_interactive(&session_id, &text)
 }
 
 #[tauri::command]
@@ -632,7 +639,7 @@ fn workspace_read_interactive(
     cursor: usize,
     state: State<'_, HostState>,
 ) -> Result<BackgroundOutput, HostError> {
-    state.mutation.read_background(&session_id, cursor)
+    state.processes.read_background(&session_id, cursor)
 }
 
 #[tauri::command]
@@ -640,7 +647,7 @@ fn workspace_close_interactive(
     session_id: String,
     state: State<'_, HostState>,
 ) -> Result<(), HostError> {
-    state.mutation.close_interactive(&session_id)
+    state.processes.close_interactive(&session_id)
 }
 
 #[tauri::command]
@@ -726,7 +733,7 @@ fn workspace_cancel_command(
     command_id: String,
     state: State<'_, HostState>,
 ) -> Result<bool, HostError> {
-    state.mutation.cancel_command(&command_id)
+    state.processes.cancel_command(&command_id)
 }
 
 #[tauri::command]
@@ -742,9 +749,9 @@ async fn workspace_run_command(
     state: State<'_, HostState>,
 ) -> Result<CommandReceipt, HostError> {
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
-    let mutation = Arc::clone(&state.mutation);
+    let processes = Arc::clone(&state.processes);
     tauri::async_runtime::spawn_blocking(move || {
-        mutation.run_command(
+        processes.run_command(
             &executable,
             &argv,
             &dir,

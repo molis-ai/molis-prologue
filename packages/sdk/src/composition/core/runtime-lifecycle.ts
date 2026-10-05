@@ -10,6 +10,7 @@ import { assertReady } from "./runtime-support.js";
 import { type OpenWorkReport, listOpenWork } from "../../observability/core/index.js";
 import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { type InjectionReceipt, listUnfinishedRuns } from "../../session/core/index.js";
+import { acceptSessionInjection } from "./session-injection.js";
 
 export async function runtimeShutdown(
   scope: Pick<
@@ -230,16 +231,12 @@ export async function runtimeAcceptInjection(
     );
   }
   const now = (await scope.runtime.readClock()).wallTimeMs;
-  const answered = delivery.respond(
-    acceptInput.envelope,
-    acceptInput.accepted,
-    now,
-  );
   if (!acceptInput.accepted) {
     // **拒绝就是零注入。** 目标 Session 一个字没多。
+    delivery.respond(acceptInput.envelope, false, now);
     return undefined;
   }
-  const target = await scope.runtime.sessions.open(answered.to);
+  const target = await scope.runtime.sessions.open(envelope.to);
   if (target === undefined) {
     throw createPrologueError(
       "SESSION_NOT_ACTIVE",
@@ -247,9 +244,10 @@ export async function runtimeAcceptInjection(
     );
   }
   // 经目标 Session **自己的**写入口收下——不直写它的账。
-  return target.acceptInjected({
-    envelope: answered.ref,
-    from: answered.from,
-    text: answered.body,
+  return acceptSessionInjection({
+    delivery,
+    session: target,
+    envelope: envelope.ref,
+    nowMs: now,
   });
 }

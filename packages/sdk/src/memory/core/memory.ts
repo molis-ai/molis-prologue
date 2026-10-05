@@ -1,6 +1,8 @@
 import {
   createPrologueError,
+  stableStringify,
   fingerprintText,
+  isPrologueError,
   mintRef,
   type ExactRef,
 } from "../../kernel/core/index.js";
@@ -69,6 +71,8 @@ export const MEMORY_META_LIMITS = Object.freeze({
 });
 
 export interface MemoryInput {
+  /** 同一 scope/owner/key 只创建一次；内容不同拒绝，已删除的记录不复活。 */
+  readonly idempotencyKey?: string;
   readonly scope: MemoryScope;
   /** 作用域内的归属者。`app` 范围下是应用身份，`session` 下是那条 Session。 */
   readonly owner: string;
@@ -170,16 +174,20 @@ export interface MemoryRowStore {
     readonly version: number;
     readonly shape: number;
     readonly value: StoredMemory;
+    readonly expectedAt?: number;
   }): Promise<unknown>;
+  /** 幂等创建必须能按稳定键重读；未提供时不能声明支持持久幂等。 */
+  get?(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<{ readonly value: StoredMemory } | undefined>;
   list(scope: {
     readonly kind: "owner";
     readonly id: string;
   }): Promise<readonly { readonly value: StoredMemory }[]>;
-  /** 真删。**先墓碑再按密钥作废**都在它那一侧。 */
+  /** 真删正文；有幂等键时只保留墓碑身份，避免清除后重试复活。 */
   purge(
     scope: { readonly kind: "owner"; readonly id: string },
     id: string,
     version: number,
+    options?: { readonly retainIdentity?: boolean },
   ): Promise<void>;
 }
 
@@ -197,6 +205,8 @@ export interface StoredMemory {
   readonly paused?: { readonly reason: string; readonly atMs: number };
   readonly createdAtMs?: number;
   readonly updatedAtMs?: number;
+  /** 首次创建的输入，后续更新仍保留；只在加密正文里，不进入公开条目。 */
+  readonly creationInput?: string;
 }
 
 /** 一次按范围删除的预览。**先看见再确认。** */
@@ -349,6 +359,13 @@ export function createMemoryStore(input: {
   readonly store?: MemoryRowStore;
 }): MemoryStore {
   const held = new Map<string, Held>();
+  const creations = new Map<string, string | undefined>();
+  let creationWrites = Promise.resolve();
+  const enqueueCreation = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = creationWrites.then(work, work);
+    creationWrites = run.then(() => undefined, () => undefined);
+    return run;
+  };
   /**
    * 热缓存。
    *
@@ -408,7 +425,7 @@ export function createMemoryStore(input: {
    */
   const ROW_VERSION = 1;
 
-  const save = async (entry: MemoryEntry): Promise<void> => {
+  const save = async (entry: MemoryEntry, creationInput = creations.get(entry.ref.id), expectedAt?: number): Promise<void> => {
     if (input.store === undefined) {
       return;
     }
@@ -417,6 +434,7 @@ export function createMemoryStore(input: {
       id: entry.ref.id,
       version: ROW_VERSION,
       shape: SHAPE,
+      ...(expectedAt === undefined ? {} : { expectedAt }),
       value: {
         id: entry.ref.id,
         scope: entry.scope,
@@ -430,8 +448,36 @@ export function createMemoryStore(input: {
         ...(entry.paused === undefined ? {} : { paused: entry.paused }),
         createdAtMs: entry.createdAtMs,
         updatedAtMs: entry.updatedAtMs,
+        ...(creationInput === undefined ? {} : { creationInput }),
       },
     });
+  };
+
+  const restore = (row: StoredMemory): MemoryEntry => {
+    const entry: MemoryEntry = {
+      ref: mintRef("memory", row.id), scope: row.scope, owner: row.owner,
+      text: row.text, origin: row.origin, tags: Object.freeze([...row.tags]),
+      version: row.version, tombstoned: row.tombstoned,
+      meta: Object.freeze({ ...(row.meta ?? {}) }),
+      ...(row.paused === undefined ? {} : { paused: row.paused }),
+      createdAtMs: row.createdAtMs ?? 0, updatedAtMs: row.updatedAtMs ?? 0,
+    };
+    held.set(row.id, { entry });
+    if (row.creationInput !== undefined) creations.set(row.id, row.creationInput);
+    return entry;
+  };
+
+  const existingCreation = async (id: string, request: MemoryInput, creationInput: string): Promise<MemoryEntry | undefined> => {
+    if (creations.has(id) && creations.get(id) === undefined) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory creation key was purged and cannot be reused.");
+    }
+    const persisted = await input.store?.get?.(scopeOf(request.scope, request.owner), id, ROW_VERSION);
+    const entry = input.store === undefined ? held.get(id)?.entry : persisted === undefined ? undefined : restore(persisted.value);
+    if (entry === undefined) return undefined;
+    if (entry.tombstoned || creations.get(id) !== creationInput) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "This memory creation key belongs to different input or a removed record.");
+    }
+    return entry;
   };
 
   const entriesFor = (scope: MemoryScope, owner: string): MemoryEntry[] =>
@@ -475,64 +521,72 @@ export function createMemoryStore(input: {
        */
       for (const one of scopes) {
         for (const row of await input.store.list(scopeOf(one.scope, one.owner))) {
-          held.set(row.value.id, {
-            entry: {
-              // 引用**重新铸**：存下去的那个是上一个进程铸的。
-              ref: mintRef("memory", row.value.id),
-              scope: row.value.scope,
-              owner: row.value.owner,
-              text: row.value.text,
-              origin: row.value.origin,
-              tags: Object.freeze([...row.value.tags]),
-              version: row.value.version,
-              tombstoned: row.value.tombstoned,
-              // 第 1 版的行没有结构化信息和时间戳：按空值补，不编造一个写入时间。
-              meta: Object.freeze({ ...(row.value.meta ?? {}) }),
-              ...(row.value.paused === undefined ? {} : { paused: row.value.paused }),
-              createdAtMs: row.value.createdAtMs ?? 0,
-              updatedAtMs: row.value.updatedAtMs ?? 0,
-            },
-          });
+          // 引用重新铸；旧行缺失的信息按空值，不编造时间。
+          restore(row.value);
         }
       }
     },
 
     async write(request): Promise<MemoryEntry> {
-      if (request.text.trim().length < 1) {
-        throw createPrologueError("MEMORY_NOT_FOUND", "A memory entry needs text.");
-      }
-      if (request.origin.trim().length < 1) {
-        // 出处缺了，召回之后就说不出这句话从哪来——那样的东西不该进上下文。
-        throw createPrologueError(
-          "MEMORY_NOT_FOUND",
-          "A memory entry needs an origin; recalled text must be able to say where it came from.",
-        );
-      }
-      if (request.meta !== undefined) assertMemoryMeta(request.meta);
-      const at = await clock();
-      const entry: MemoryEntry = {
-        ref: mintRef("memory", input.newId()),
-        scope: request.scope,
-        owner: request.owner,
-        text: request.text,
-        origin: request.origin,
-        tags: [...(request.tags ?? [])],
-        version: 1,
-        tombstoned: false,
-        meta: Object.freeze({ ...(request.meta ?? {}) }),
-        createdAtMs: at,
-        updatedAtMs: at,
-      };
-      // **先落盘，再进表。** 反过来一次写不下去会留下「内存里有、盘上没有」。
-      await save(entry);
-      held.set(entry.ref.id, { entry });
-      // 新写的条目让同域的缓存作废：它可能本来就该命中。
-      for (const [id, hit] of cache) {
-        if (keyed(hit.entry.scope, hit.entry.owner) === keyed(entry.scope, entry.owner)) {
-          cache.delete(id);
+      return enqueueCreation(async () => {
+        if (request.text.trim().length < 1) {
+          throw createPrologueError("MEMORY_NOT_FOUND", "A memory entry needs text.");
         }
-      }
-      return entry;
+        if (request.origin.trim().length < 1) {
+          // 出处缺了，召回之后就说不出这句话从哪来——那样的东西不该进上下文。
+          throw createPrologueError(
+            "MEMORY_NOT_FOUND",
+            "A memory entry needs an origin; recalled text must be able to say where it came from.",
+          );
+        }
+        if (request.meta !== undefined) assertMemoryMeta(request.meta);
+        const key = request.idempotencyKey;
+        if (key !== undefined && (typeof key !== "string" || key.length === 0)) {
+          throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory creation key must be nonempty text.");
+        }
+        if (key !== undefined && input.store !== undefined && input.store.get === undefined) {
+          throw createPrologueError("STORAGE_UNAVAILABLE", "Idempotent memory creation needs a store that can reread its record.");
+        }
+        const owner = encodeOwner(request.owner);
+        const id = key === undefined ? input.newId() : `once.${request.scope}.${owner.length}.${owner}.${encodeOwner(key)}`;
+        const creationInput = key === undefined ? undefined : stableStringify({ scope: request.scope, owner: request.owner, text: request.text, origin: request.origin, tags: request.tags ?? [], meta: request.meta ?? {} });
+        if (creationInput !== undefined) {
+          const existing = await existingCreation(id, request, creationInput);
+          if (existing !== undefined) return existing;
+        }
+        const at = await clock();
+        const entry: MemoryEntry = {
+          ref: mintRef("memory", id),
+          scope: request.scope,
+          owner: request.owner,
+          text: request.text,
+          origin: request.origin,
+          tags: [...(request.tags ?? [])],
+          version: 1,
+          tombstoned: false,
+          meta: Object.freeze({ ...(request.meta ?? {}) }),
+          createdAtMs: at,
+          updatedAtMs: at,
+        };
+        // **先落盘，再进表。** 反过来一次写不下去会留下「内存里有、盘上没有」。
+        try {
+          await save(entry, creationInput, creationInput === undefined ? undefined : 0);
+        } catch (error) {
+          if (creationInput === undefined || !isPrologueError(error) || error.code !== "STORAGE_CONFLICT") throw error;
+          const winner = await existingCreation(id, request, creationInput);
+          if (winner === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory creation key was removed or cannot be recovered.");
+          return winner;
+        }
+        if (creationInput !== undefined) creations.set(id, creationInput);
+        held.set(entry.ref.id, { entry });
+        // 新写的条目让同域的缓存作废：它可能本来就该命中。
+        for (const [id, hit] of cache) {
+          if (keyed(hit.entry.scope, hit.entry.owner) === keyed(entry.scope, entry.owner)) {
+            cache.delete(id);
+          }
+        }
+        return entry;
+      });
     },
 
     get(ref): MemoryEntry | undefined {
@@ -622,8 +676,10 @@ export function createMemoryStore(input: {
          * 先删内存再作废的话，一次作废失败会留下「我们以为没了、盘上
          * 还在」——而那份正文从此没人管得着。
          */
-        await input.store.purge(scopeOf(found.entry.scope, found.entry.owner), ref.id, ROW_VERSION);
+        await input.store.purge(scopeOf(found.entry.scope, found.entry.owner), ref.id, ROW_VERSION,
+          creations.has(ref.id) ? { retainIdentity: true } : undefined);
       }
+      if (creations.has(ref.id)) creations.set(ref.id, undefined);
       held.delete(ref.id);
       invalidate(ref);
     },

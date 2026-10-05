@@ -67,7 +67,7 @@ type ToolSpecs = readonly { name: string; description: string; parameters: Reado
  *
  * 约定：
  *  · 放进去就**不再变**——会变的七样在 `RunCells` 里；
- *  · `startInput` 在第一段之前就在；`run`、`packed` 晚一点才有，所以只有在闭包里（调用时才读）才能用。
+ *  · `startInput` 在第一段之前就在；`run`、`packed` 晚一点才有，所以通过带就绪检查的延迟读口在闭包里访问，早读明确失败。
  */
 export interface AgentLaunch {
   readonly startInput: Parameters<Runtime["startAgentRun"]>[0];

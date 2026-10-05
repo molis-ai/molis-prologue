@@ -386,6 +386,5 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
 
     shutdown: () => runtimeShutdown(scope),
   };
-  Object.assign(scope, { runtime });
   return runtime;
 }

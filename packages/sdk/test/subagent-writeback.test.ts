@@ -326,7 +326,7 @@ describe("写回本身（窄口直测）", () => {
     refs: [],
     terminal: true,
   };
-  function harness(input: { outcome: "running" | "completed" | "other"; wakeFails?: boolean }) {
+  function harness(input: { outcome: "running" | "completed" | "other"; wakeFails?: boolean; failFirstWrite?: boolean }) {
     const sent: string[] = [];
     const accepted: string[] = [];
     const notes: SubagentHandle["wake"][] = [];
@@ -346,7 +346,10 @@ describe("写回本身（窄口直测）", () => {
       },
       parentSession: mintRef("session", "parent"),
       readClock: async () => ({ wallTimeMs: 1 }),
-      acceptInjection: async (envelope) => void accepted.push(envelope.id),
+      acceptInjection: async (envelope) => {
+        if (input.failFirstWrite && failures.length === 0) throw new Error("temporary write failure");
+        accepted.push(envelope.id);
+      },
       parentOutcome: () => input.outcome,
       wakeRun: async () => {
         if (input.wakeFails === true) throw new Error("no session");
@@ -384,5 +387,16 @@ describe("写回本身（窄口直测）", () => {
     await h.wb.onChildSettled(handleOf(), report);
     await h.wb.onChildSettled(handleOf(), report);
     expect(h.sent).toHaveLength(1);
+  });
+
+  it("同一个写回器失败后可补投，成功后再次通知不重复写", async () => {
+    const h = harness({ outcome: "completed", failFirstWrite: true });
+    await h.wb.onChildSettled(handleOf(), report);
+    expect(h.failures).toEqual(["subagent-writeback"]);
+    expect(h.accepted).toEqual([]);
+    await h.wb.onChildSettled(handleOf(), report);
+    await h.wb.onChildSettled(handleOf(), report);
+    expect(h.accepted).toHaveLength(1);
+    expect(h.sent).toHaveLength(2);
   });
 });

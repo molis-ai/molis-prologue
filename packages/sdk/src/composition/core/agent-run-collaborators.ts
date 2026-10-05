@@ -14,6 +14,7 @@ import { type Run, isTerminalRunState } from "../../session/core/index.js";
 import { createAgentControl, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
 import { createSubagentWriteback } from "./subagent-writeback.js";
+import { acceptSessionInjection } from "./session-injection.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 
 /**
@@ -194,8 +195,7 @@ export function wireRunCollaborators(
     acceptInjection: async (envelope) => {
       // 投递箱记「接受」，再经**这个**父 Session 实例的写入口收下——
       // 不走 `sessions.open` 另开一份，那会和 Run 收工那笔落盘抢版本。
-      const answered = delivery.respond(envelope, true, (await scope.runtime.readClock()).wallTimeMs);
-      return session.acceptInjected({ envelope: answered.ref, from: answered.from, text: answered.body });
+      return acceptSessionInjection({ delivery, session, envelope, nowMs: (await scope.runtime.readClock()).wallTimeMs });
     },
     parentOutcome: () =>
       control.state === "completed" ? "completed" : control.shouldStop() ? "other" : "running",
@@ -343,4 +343,3 @@ export function wireRunCollaborators(
 
   return { control, evidence, judgeAgainstObjective, todo, invoker, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
 }
-

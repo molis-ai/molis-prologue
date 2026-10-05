@@ -56,6 +56,7 @@ export interface SubagentWriteback {
 export function createSubagentWriteback(deps: SubagentWritebackDeps): SubagentWriteback {
   /** 已经写回或叫醒过的孩子。**一次**。 */
   const written = new Set<string>();
+  const writing = new Map<string, Promise<void>>();
 
   const inject = async (handle: SubagentHandle, report: SubagentReport): Promise<void> => {
     const now = (await deps.readClock()).wallTimeMs;
@@ -75,7 +76,7 @@ export function createSubagentWriteback(deps: SubagentWritebackDeps): SubagentWr
       now,
     );
     const delivered = sent.state === "queued" ? deps.delivery.markDelivered(sent.ref, now) : sent;
-    if (delivered.state === "delivered") {
+    if (delivered.state === "delivered" || delivered.state === "accepted") {
       await deps.acceptInjection(delivered.ref);
     }
   };
@@ -121,16 +122,24 @@ export function createSubagentWriteback(deps: SubagentWritebackDeps): SubagentWr
     if (written.has(handle.ref.id)) {
       return;
     }
-    written.add(handle.ref.id);
-    try {
-      if (handle.wake?.state === "pending") {
-        await wake(handle, report);
-      } else {
-        await inject(handle, report);
+    const active = writing.get(handle.ref.id);
+    if (active !== undefined) return active;
+    const work = (async () => {
+      try {
+        if (handle.wake?.state === "pending") {
+          await wake(handle, report);
+        } else {
+          await inject(handle, report);
+        }
+        written.add(handle.ref.id);
+      } catch (error) {
+        deps.onFailure?.("subagent-writeback", error);
+      } finally {
+        writing.delete(handle.ref.id);
       }
-    } catch (error) {
-      deps.onFailure?.("subagent-writeback", error);
-    }
+    })();
+    writing.set(handle.ref.id, work);
+    return work;
   };
 
   return {

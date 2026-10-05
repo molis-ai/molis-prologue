@@ -506,6 +506,7 @@ function mapNetworkError(error: unknown): import("../../kernel/core/index.js").P
     mapped.code === "CANCELLED" ||
     mapped.code === "MODEL_HTTP_ERROR" ||
     mapped.code === "MODEL_NETWORK_FAILED" ||
+    mapped.code === "AGENT_BUDGET_EXCEEDED" ||
     // App 在派出前拒绝：什么都没发出去，不是网络问题。
     mapped.code === "EFFECT_NOT_AUTHORIZED"
   ) {

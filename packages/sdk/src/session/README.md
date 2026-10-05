@@ -1,5 +1,7 @@
 # session
 
+注入回执与待消费队列由 Session 同一次提交写入；队列消费后仍保留 envelope/beforeRun 回执，重试和重开都回原回执。开始预检或记录失败时保留注入。准备开跑串入同一写链，跨实例竞争消费在派模型前失败，不重复入模。回放等待本 Run 正在进行的终态提交，提交失败由原失败口报告；回放只读已提交事实，失败码保持原合同。见 [质量修复合同](../../../../docs/slices/runtime-quality-repair.md)。
+
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/session/`](../../../../docs/product/requirements/kernel/session.md)
 > 进入队列：第 3 段

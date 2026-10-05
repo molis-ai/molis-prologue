@@ -43,6 +43,8 @@ export type RegistryRowState = "active" | "retired";
 
 export interface RegistryRow<T> {
   readonly id: string;
+  /** 实际存储版本；现役存储始终返回，用于读后提交同一行的 CAS。 */
+  readonly at?: number;
   /**
    * 版本。**它是形状指纹**，不是一个递增计数。
    *
@@ -84,14 +86,16 @@ export interface RegistryStore<T> {
     readonly version: number;
     readonly shape: number;
     readonly value: T;
+    /** 点名所期望的存储版本；0 表示只允许创建，不覆盖已有记录。 */
+    readonly expectedAt?: number;
   }): Promise<RegistryWriteReceipt>;
   get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
   /** 这个作用域里的全部。**墓碑的不列。** */
   list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
   /** 停用。**还在，但不能再拿来用**，而且这个版本号从此不可复用。 */
   retire(scope: RegistryScope, id: string, version: number): Promise<void>;
-  /** 立墓碑再按密钥作废。**真删只有这一条路。** */
-  purge(scope: RegistryScope, id: string, version: number): Promise<void>;
+  /** 立墓碑再按密钥作废；retainIdentity 只保留无正文的墓碑，供领域拒绝复用首次创建键。 */
+  purge(scope: RegistryScope, id: string, version: number, options?: { readonly retainIdentity?: boolean }): Promise<void>;
   /**
    * 形状升级。
    *
@@ -152,6 +156,7 @@ export function createRegistryStore<T>(input: {
     const bytes = await input.store.readSecure({ kind: input.kind, id });
     return {
       id: held.rowId,
+      at: record.version,
       version: held.version,
       state: held.state,
       shape: held.shape,
@@ -160,9 +165,12 @@ export function createRegistryStore<T>(input: {
   };
 
   return {
-    async put({ scope, id, version, shape, value }): Promise<RegistryWriteReceipt> {
+    async put({ scope, id, version, shape, value, expectedAt }): Promise<RegistryWriteReceipt> {
       const recordKey = recordId(scope, id, version);
       const current = await input.store.get({ kind: input.kind, id: recordKey });
+      if (current?.tombstoned) {
+        throw createPrologueError("STORAGE_CONFLICT", "A tombstoned registry identity cannot be reused.");
+      }
       /*
        * **停用过的版本号不能复用。**
        *
@@ -180,7 +188,7 @@ export function createRegistryStore<T>(input: {
       const committed = await input.store.commit({
         kind: input.kind,
         id: recordKey,
-        expectedVersion: current?.version ?? 0,
+        expectedVersion: expectedAt ?? current?.version ?? 0,
         metadata: encodeMetadata({
           scope: scopeKey(scope),
           rowId: id,
@@ -256,7 +264,7 @@ export function createRegistryStore<T>(input: {
       });
     },
 
-    async purge(scope, id, version): Promise<void> {
+    async purge(scope, id, version, options): Promise<void> {
       const recordKey = recordId(scope, id, version);
       const current = await input.store.get({ kind: input.kind, id: recordKey });
       if (current === undefined) {
@@ -270,7 +278,8 @@ export function createRegistryStore<T>(input: {
           expectedVersion: current.version,
         });
       }
-      await input.store.purge({ kind: input.kind, id: recordKey });
+      // 幂等创建的身份不能复用；墓碑已没有正文，只保留同一记录的身份。
+      if (options?.retainIdentity !== true) await input.store.purge({ kind: input.kind, id: recordKey });
     },
 
     async migrate({ scope, to, step }): Promise<{
