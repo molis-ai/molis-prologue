@@ -1,10 +1,10 @@
 # 能完整审查并正确批准的检查点回退
 
-状态：2026-09-11 本合同的 SDK/Host 受控回退入口已验收并集成，原仓 SDK 重建通过。完整审查、Session/路径范围、批准绑定和部分写入语义已通过真实 Node 与默认 Tauri IPC 验证；Flyleaf 可见界面和执行恢复仍由其父合同管理。
+状态：2026-09-11 本合同的 SDK/Host 受控回退入口已验收并集成，原仓 SDK 重建通过。完整审查、Session/路径范围、批准绑定和部分写入语义已通过真实 Node 与默认 Tauri IPC 验证；消费 App 可见界面和执行恢复仍由其父合同管理。
 
 ## 目标、依据和证据
 
-Flyleaf 的 Coding Agent 用户从某次实际修改找到检查点，打开统一审查，看到每个文件当前正文及回退后的正文，明确批准或拒绝。批准只适用于看过的目录、会话、检查点及版本。依据 workspace/checkpoint.md、effect-policy/chain.md、Host/Workspace 模块 Contract；本合同恢复已有检查点需求的真实消费完成门，不推进新场景。
+消费 App 的 Coding Agent 用户从某次实际修改找到检查点，打开统一审查，看到每个文件当前正文及回退后的正文，明确批准或拒绝。批准只适用于看过的目录、会话、检查点及版本。依据 workspace/checkpoint.md、effect-policy/chain.md、Host/Workspace 模块 Contract；本合同恢复已有检查点需求的真实消费完成门，不推进新场景。
 
 已确认的公开 SDK + Node Host + 真实合成磁盘缺口：
 
@@ -16,14 +16,14 @@ Flyleaf 的 Coding Agent 用户从某次实际修改找到检查点，打开统�
 
 ## 主人、调用链和四层
 
-Host 持有目录授权、检查点原文及实际读写；workspace 拥有回退内容、范围校验和受控回退用例；effect-policy 拥有唯一审批/派出/回执；resource 拥有不可变有界正文；composition 只接线。Flyleaf 消费公开引用与结果，不重建执行账。
+Host 持有目录授权、检查点原文及实际读写；workspace 拥有回退内容、范围校验和受控回退用例；effect-policy 拥有唯一审批/派出/回执；resource 拥有不可变有界正文；composition 只接线。消费 App 消费公开引用与结果，不重建执行账。
 
 App → Runtime.createMutator（固定根/可选 Session）→ workspace 回退用例 → Host 当前授权与检查点归属核验/完整读取 → resource 发布不可变 Review → 同一个 Effect/Pending → 明确决定 → Host 临界区内复验并恢复 → Effect/回执。
 
 - 硬边界：目录授权、Session 范围、每条目标路径权限、完整预览与批准绑定、最多一次派出不可绕过。准备/拒绝/取消/过期/读失败均零目标写入；未知或部分完成不自动重放。
 - 可替换：既有 host 槽和 resource 实现；不新增插件槽、检查点 registry 或第二条审批链。缺完整内容的旧 Host 只能提供轻量预览，不能假装支持可审查确认。
-- App 配置：沿用 config.resource.publish.maxBytes/maxChunkBytes 限制审查资源；workspace 通过窄输入接收该上限并交给 Host。不要写入 Flyleaf 专属数值。既有策略和审批有效期继续生效。
-- 用户可调：选检查点、查看全部差异、批准/拒绝/取消。UI 在后续 Flyleaf 切片实现，本 SDK 不内置页面或自动批准。
+- App 配置：沿用 config.resource.publish.maxBytes/maxChunkBytes 限制审查资源；workspace 通过窄输入接收该上限并交给 Host。不要写入 消费 App 专属数值。既有策略和审批有效期继续生效。
+- 用户可调：选检查点、查看全部差异、批准/拒绝/取消。UI 在后续 消费 App 切片实现，本 SDK 不内置页面或自动批准。
 
 ## 冻结公开行为
 
@@ -76,7 +76,7 @@ Host.rewindToCheckpoint 增加可选 sessionId。SDK 的可审查确认始终传
 3. 旧批准后外部改动：旧指纹确认拒绝；新指纹必须生成新的待审操作，不能沿用旧批准。相同操作再次派出不会重复写入。
 4. 同真实根内另一个 Session 的 list/preview/confirm 被拒；两根相同 checkpoint id 请求不复用 Effect。受策略拒绝的任一目标均令整次回退零写入，包括移动检查点的第二条路径。
 5. 多路径完整预检：一个目标已改变、不可读、被链接/目录替代时，其他目标也零写入；真正执行中发生的部分失败进入需对账，实际磁盘与 Effect 语义一致。使用真实磁盘并用可控交错/故障触发，不靠等待固定毫秒数猜时序。
-6. SDK 构建、相关回归及 Native 完整编译通过；默认 Tauri 插件 IPC 验证完整内容、Session 拒绝、过期/错误零写和实际回退。之后 Flyleaf 再跑真实可见窗口的交互/双尺寸/重启门；本合同不替代它。
+6. SDK 构建、相关回归及 Native 完整编译通过；默认 Tauri 插件 IPC 验证完整内容、Session 拒绝、过期/错误零写和实际回退。之后 消费 App 再跑真实可见窗口的交互/双尺寸/重启门；本合同不替代它。
 
 SDK 命令：./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json；./node_modules/.bin/vitest run --configLoader native packages/sdk/test/checkpoint-review.live.test.ts packages/sdk/test/checkpoint-root-ownership.live.test.ts packages/sdk/test/checkpoint-durable.live.test.ts packages/sdk/test/session-rewind.live.test.ts packages/sdk/test/tauri-contract.test.ts。全量测试类型检查有 13 处已确认原仓基线错误，不夹带修复，新增相关错误仍必须处理。
 
@@ -84,13 +84,13 @@ Native 由主会话执行：CARGO_TARGET_DIR=/private/tmp/flyleaf-native-review/
 
 ## 非目标与实际缺口
 
-不做 Session 消息历史回退的新产品入口、未知 Run/Pending 持久恢复、自动重试、命令撤销、摘要质量修正、跨进程全局事务或全盘文件备份。不改目录身份算法，不补无关全仓类型错误，不 commit/push/merge/发布。最终完成等级仅为这条 SDK/Host 受控回退入口功能可用；Flyleaf 父项仍须完成后续界面、压缩质量与重启恢复门。
+不做 Session 消息历史回退的新产品入口、未知 Run/Pending 持久恢复、自动重试、命令撤销、摘要质量修正、跨进程全局事务或全盘文件备份。不改目录身份算法，不补无关全仓类型错误，不 commit/push/merge/发布。最终完成等级仅为这条 SDK/Host 受控回退入口功能可用；消费 App 父项仍须完成后续界面、压缩质量与重启恢复门。
 
 ## 原生基线补验（实现前，2026-09-11）
 
 独立默认 Tauri 插件 IPC / 真实磁盘测试位于 /private/tmp/flyleaf-run-commands-m9vdrcnt/acceptance/checkpoint-native-ipc/src/main.rs 的 review_preflight。四个合同场景在未修复版本均失败：完整正文为缺失；session-b 的 preview 和 rewind 可访问 session-a 检查点并实际恢复；当前文件被目录替换时 preview 仍成功且 current=null；真实 move 检查点的第二目标被目录替换后 rewind 返回错误，但第一个目标已经恢复到盘上。最后一项证实预检失败可以造成部分写入，不只是源码推测。
 
-测试仅使用唯一测试 App 私有目录和合成临时项目，已清理。无外发源码、无模型、无用户文件操作。该测试是命令层基线，不代替 Flyleaf 真实可见窗口验收。
+测试仅使用唯一测试 App 私有目录和合成临时项目，已清理。无外发源码、无模型、无用户文件操作。该测试是命令层基线，不代替 消费 App 真实可见窗口验收。
 
 2026-09-11 用户对本合同所列回退审查修复源码、合同和测试发送至已配置 Grok（grok-4.6 / xhigh）明确回复“确认”。仅合同范围的隔离副本，不包含凭据、环境文件或用户项目内容。
 
@@ -107,12 +107,12 @@ Native 由主会话执行：CARGO_TARGET_DIR=/private/tmp/flyleaf-native-review/
 | 全体预检与部分失败 | 通过。目录或链接替代、无效 UTF-8、读失败等被拒；第二目标不可恢复时第一目标仍不变。实际原子写入在第二目标父目录权限处失败时，第一目标已恢复、第二目标保留原状，SDK Effect 为 reconcile-required，Native 返回 EFFECT_RECONCILE_REQUIRED，不能自动重放。 |
 | 编译与回归 | 通过。SDK 构建、45 项 SDK 相关测试、20 项主会话独立公开 SDK 场景、27 项 Native 测试、8 项默认 Tauri 插件 IPC 场景和完整 Host cargo check 通过。全量测试类型检查仍有原仓已确认的 13 处既有错误，没有新增诊断；不能称全量类型检查通过。 |
 
-独立 SDK 场景位于 /private/tmp/flyleaf-run-commands-m9vdrcnt/acceptance/checkpoint-review-public.test.ts 与 checkpoint-root-preflight.test.ts；原生 IPC 位于同目录 checkpoint-native-ipc/src/main.rs。测试使用合成临时目录、真实文件与唯一测试 App 私有数据，完成后清理。Tauri IPC 测试没有可见 Flyleaf 窗口，因此不替代父项的回退界面、双尺寸及重启交互验收。未知/未完成执行的跨进程恢复与摘要事实质量仍在 Flyleaf 父项中开放。
+独立 SDK 场景位于 /private/tmp/flyleaf-run-commands-m9vdrcnt/acceptance/checkpoint-review-public.test.ts 与 checkpoint-root-preflight.test.ts；原生 IPC 位于同目录 checkpoint-native-ipc/src/main.rs。测试使用合成临时目录、真实文件与唯一测试 App 私有数据，完成后清理。Tauri IPC 测试没有可见 消费 App 窗口，因此不替代父项的回退界面、双尺寸及重启交互验收。未知/未完成执行的跨进程恢复与摘要事实质量仍在 消费 App 父项中开放。
 
 
 ## 2026-09-11 消费接线补充：手动回退的再次发起
 
-此前正文、归属、批准绑定与 Host 验收仍成立；Flyleaf 接线预检新增失败：同 Runtime、同真实 Session/根、相同正文的回退被用户拒绝后，新建 mutator 再次请求不会产生新 Pending，永远沿用原 denied Effect。独立真实 Node 程序 checkpoint-new-attempt-public.test.ts 已失败，磁盘保持 Edited，第二次审批回调没有进入。不能用虚构 runId 绕开，也不能由 Flyleaf 改 Effect 账。
+此前正文、归属、批准绑定与 Host 验收仍成立；消费 App 接线预检新增失败：同 Runtime、同真实 Session/根、相同正文的回退被用户拒绝后，新建 mutator 再次请求不会产生新 Pending，永远沿用原 denied Effect。独立真实 Node 程序 checkpoint-new-attempt-public.test.ts 已失败，磁盘保持 Edited，第二次审批回调没有进入。不能用虚构 runId 绕开，也不能由 消费 App 改 Effect 账。
 
 冻结增量：WorkspaceMutator.rewind(checkpointId, now, expectPreview?, gate?, operationKey?) 末尾增加可选 string。由受信任消费方在用户明确开始一次新操作时生成；同一操作的等待、决定、重试只能复用同一值。不给时完整保留原签名与原身份语义。operationKey 参与回退 Effect 的输入指纹，并作为可选字段进入 RewindReview，便于消费方核对当前操作；它不是 Run/Session/Checkpoint id，不可写进这些事实。空字符串视作无效输入，在任何 Effect/目标副作用前用既有 RUNTIME_OPTIONS_INVALID 拒绝；不引入长度/字符白名单或通用重试机制。
 
@@ -120,6 +120,6 @@ Native 由主会话执行：CARGO_TARGET_DIR=/private/tmp/flyleaf-native-review/
 
 生产只允许 packages/sdk/src/workspace/core/checkpoint.ts 与 mutate.ts；测试只允许 packages/sdk/test/checkpoint-review.live.test.ts。现有源码外发授权覆盖的 22 路径中仅这 3 个文件参与本增量；不外发新增仓库、凭据、环境文件或用户项目。主会话仍维护合同和集成，Grok 仅写隔离副本。
 
-验收：真实 Node 先 patch 后 rewind 的拒绝/取消/过期零写；同 key 再请求无新批准/写入；用户新 key 得到不同 Pending，资源中的 key、真实 Session 和可选真实 Run 正确，批准后逐字恢复；同 key 再派出零重复写。无 key 的既有公开用法和已有 checkpoint 回归保持。运行 SDK 构建与现有五文件定向测试；Native 未改无需重跑原生组，Flyleaf 真桌面随后验证。
+验收：真实 Node 先 patch 后 rewind 的拒绝/取消/过期零写；同 key 再请求无新批准/写入；用户新 key 得到不同 Pending，资源中的 key、真实 Session 和可选真实 Run 正确，批准后逐字恢复；同 key 再派出零重复写。无 key 的既有公开用法和已有 checkpoint 回归保持。运行 SDK 构建与现有五文件定向测试；Native 未改无需重跑原生组，消费 App 真桌面随后验证。
 
-2026-09-11 本增量已验收并集成：SDK 构建及五文件 46 项通过；主会话独立 SDK/真实 Node 三文件 23 项通过，涵盖拒绝/取消/过期后的新请求审批、旧 key 不复活、已完成同 key 零重复写，以及既有正文/权限/归属/部分执行回归。只改上述 3 文件，Native 未改，未重复原生组。Flyleaf 交互仍待实现。
+2026-09-11 本增量已验收并集成：SDK 构建及五文件 46 项通过；主会话独立 SDK/真实 Node 三文件 23 项通过，涵盖拒绝/取消/过期后的新请求审批、旧 key 不复活、已完成同 key 零重复写，以及既有正文/权限/归属/部分执行回归。只改上述 3 文件，Native 未改，未重复原生组。消费 App 交互仍待实现。

@@ -56,7 +56,7 @@ function driver(over: Partial<{
 }> = {}): DataSourceDriver {
   const book = over.book;
   const base: DataSourceDriver = {
-    name: "flyleaf-sqlite",
+    name: "notes-sqlite",
     capabilities: () => ({ dialect: "sqlite", read: true, write: true, ...over.caps }),
     probe: async () => ({ state: "reachable" }),
     describe: async () => over.tables ?? TABLES,
@@ -130,7 +130,7 @@ async function ready(over: Partial<{
   const source = registry.register(
     {
       id: "shop",
-      driver: "flyleaf-sqlite",
+      driver: "notes-sqlite",
       dialect: "sqlite",
       wants: over.wants ?? { read: true, write: true },
     },
@@ -160,7 +160,7 @@ async function remount(over: { write?: boolean; noMutate?: boolean; book: Book }
   const registry = createDataSourceRegistry(() => `ds-${(ids += 1)}`);
   const write = over.write ?? true;
   const source = registry.register(
-    { id: "shop", driver: "flyleaf-sqlite", dialect: "sqlite", wants: { read: true, write } },
+    { id: "shop", driver: "notes-sqlite", dialect: "sqlite", wants: { read: true, write } },
     driver({ caps: { write }, book: over.book, ...(over.noMutate === true ? { noMutate: true } : {}) }),
   );
   await registry.inspect({ ref: source.ref });

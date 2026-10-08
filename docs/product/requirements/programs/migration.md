@@ -12,7 +12,7 @@
 
 曾经用 Adeptify SDK 的 App 要换成 Prologue。迁移是一段程序，不是一种新的引擎能力。产品功能仍写在横向分册里。这里只规定换的时候不许怎样、怎样才算换完。
 
-四个已知消费者：FlyLeaf、Elsewhere、Collision、Pocket Museum。Nexus 作为产品已经退役，但它的运行时机制仍是能力矿：能跨 App 的留下或重塑，只有界面和产品主人可以丢掉。
+已知消费者：Elsewhere、Collision、Pocket Museum。Nexus 作为产品已经退役，但它的运行时机制仍是能力矿：能跨 App 的留下或重塑，只有界面和产品主人可以丢掉。
 
 ## 具备和需要的约束
 

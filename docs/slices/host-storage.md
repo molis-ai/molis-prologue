@@ -79,7 +79,7 @@ kind 里没有 `~`）。这类分岔只有在**真实 webview 进程**里点开�
 修法和防线：
 - Rust 的字符集补上 `~`，并在注释里写明它必须和 JS 那份一模一样、以及为什么。
 - Rust 加一条 `accepts_the_owner_scoped_kind_that_the_runtime_composes`：真实形状
-  `flyleaf.desktop~session` 存得进、读得回；`~leading` 仍然拒（首字符必须是字母或数字）。
+  `notes.desktop~session` 存得进、读得回；`~leading` 仍然拒（首字符必须是字母或数字）。
 - `tauri-contract.test.ts` 加一条**机械对账**：把两边的标点集合解析出来直接比。
   这条自己也验过——把 Rust 那边的 `~` 去掉，它就报不一致。
 

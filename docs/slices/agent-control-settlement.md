@@ -13,7 +13,7 @@
 
 完整 suite 检出 context/conversation 对 session/core/run 的类型 deep import，并形成 context ↔ session 依赖环。Context 只消费主人已提交的历史事实并编码 state，不拥有或判定 Run 终态；其窄输入使用状态文本，不反向导入 Session，也不复制终态联合或搬迁 Session 分类器。修复仅该输入类型，运行时语义不变；以 live-tree 边界、历史上下文行为、类型及完整 suite 验证，不放宽结构测试。
 
-2026-09-16 Flyleaf V0.1 全规格复查及 Harness 对照发现；属于现役 Agent/Session 执行合同回归，不推进后续场景。依据 agent/control、agent/circuit-breaker、session/run、effect-policy 的明确终态和未知不重放要求。
+2026-09-16 消费 App V0.1 全规格复查及 Harness 对照发现；属于现役 Agent/Session 执行合同回归，不推进后续场景。依据 agent/control、agent/circuit-breaker、session/run、effect-policy 的明确终态和未知不重放要求。
 
 ## 独立证据
 
@@ -37,7 +37,7 @@
 
 单一 writer 串行：packages/sdk/src/agent/core/{loop,control}.ts；session/core/{run,run-journal,session,conversation}.ts 与同模块公开入口；context/core/conversation.ts 仅便携 Run 终态投影的联合类型；model/core/types.ts 仅终态事件类型必要调整；对应 api 和 sdk/src/index.ts 只公开必要的既有终态判定；composition/core/{runtime,surfaces,subagent-recovery}.ts 只终态释放、子任务持久状态映射及同 Session 对账前置；orchestration/core/subagent.ts 及该模块 core/api index 只现有子结果/控制收口与必要的单一映射函数导出；kernel/core/error.ts 仅已有失败码接线所需，不引入新类别掩盖原因。相关行为测试及真实 Node 回归可改/新增。若还需别的生产边界，先反馈并更新合同再写。
 
-主会话拥有 docs、Flyleaf 消费适配合同、独立测试和集成。Flyleaf 只补安全状态投影/释放/恢复说明，不拥有终态状态机。Package 清理与 Artifact/UI 实现不与本项交叉修改。子压缩继承另有合同，不能塞进终态补丁。
+主会话拥有 docs、消费 App 消费适配合同、独立测试和集成。消费 App 只补安全状态投影/释放/恢复说明，不拥有终态状态机。Package 清理与 Artifact/UI 实现不与本项交叉修改。子压缩继承另有合同，不能塞进终态补丁。
 
 ## 验收
 
@@ -45,7 +45,7 @@
 2. 熔断和护栏均有持久终态与可理解原因；Runtime 活动槽和后台子任务配额释放；原 Session 可在新的明确指示下再起 Run，重启不把已熔断者列 unfinished。
 3. 实际已派出但回执丢失：count 只增一次，Effect 仍未知、control 不可重试、Run 稳定错误收口；同批其余工具与后续模型请求为零，用户能经原对账口处理后继续。
 4. 现有暂停/继续、普通纠正、写批准/拒绝、父子取消和未知恢复回归保持。声明缺失不能退化放行。
-5. 全量类型、SDK build、相关行为和独立安装消费通过；Flyleaf core/adapter 的活动释放与安全投影单独消费验证，最终真实 Tauri 验证受影响可见路径。
+5. 全量类型、SDK build、相关行为和独立安装消费通过；消费 App core/adapter 的活动释放与安全投影单独消费验证，最终真实 Tauri 验证受影响可见路径。
 
 完成标准是实际输入/事件/持久状态/外部副作用一致；不以控制按钮值或单一测试返回值当终态证明。
 
@@ -67,7 +67,7 @@
 
 2026-09-16 03:22 左右，最终位置修正后完整 typecheck、SDK build、11 文件/109 行为通过。独立 npm pack → 新文件名 tarball 安装，基础磁盘/命令/会话恢复 smoke 和公开类型消费通过；真实 Node HTTPS 半段/完全静默打断均继续同一 Run，两种真实 cancel 竞争均只有一次取消和零下一请求；熔断只有一个 circuit-tripped 终态；实际命令回执丢失 count=1、requests=1、control=reconcile-required、canRetry=false，新 Agent Run 未传 history 也被前置拒绝；公开错误工厂经过实际 compactor 保留错误码/安全原因、没有提交错误摘要。
 
-证据日志为 `/private/tmp/flyleaf-v01-completeness/sdk-control-*.log`、`sdk-control-consumer-results.json`。子摘要继承从此候选串行继续。尚未正式集成、未跑本轮 SDK 全套联合回归、Flyleaf 实际可见消费待接线与真桌面验收；这些未完成项不能用本节通过替代。
+证据日志为 `/private/tmp/flyleaf-v01-completeness/sdk-control-*.log`、`sdk-control-consumer-results.json`。子摘要继承从此候选串行继续。尚未正式集成、未跑本轮 SDK 全套联合回归、消费 App 实际可见消费待接线与真桌面验收；这些未完成项不能用本节通过替代。
 
 ## 2026-09-30 补充：流式边收边跑之后
 

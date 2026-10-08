@@ -4,7 +4,7 @@
 
 ## 目标与依据
 
-消费 [父项](../../../flyleaf/specs/flyleaf-v01/work-items/run-controls/spec.md) 中同 Run 的暂停、继续、转向及长任务压缩。依据 Prologue Agent control、Context compaction 与 Session/Run 合同。继续使用现役循环、模型执行和会话账，不在 Flyleaf 重造暂停或压缩机制。
+消费 [父项](../../../flyleaf/specs/flyleaf-v01/work-items/run-controls/spec.md) 中同 Run 的暂停、继续、转向及长任务压缩。依据 Prologue Agent control、Context compaction 与 Session/Run 合同。继续使用现役循环、模型执行和会话账，不在 消费 App 重造暂停或压缩机制。
 
 ## 已复现问题
 
@@ -37,9 +37,9 @@
 
 真实公开 SDK 测试应在已落下文件/命令回执后暂停，证明边界期间零新派出、继续仍为同 Run 且不重放；转向要在下一次实际模型请求体中可见，冻结权限不变；暂停中取消可结束。不能只测 createAgentControl 对象的局部方法。
 
-压缩测试实际调用 Agent 循环，覆盖有效摘要、空白摘要、摘要失败和挂起时取消；核对下一次请求内容、请求次数、旧事件账和状态。双 Run 交错，分别消费自己的冻结模型/策略，取消一方不干扰另一方。最终在 Flyleaf 真 Tauri + 真实模型上完成长任务压缩后的后续工作，并验证界面状态。
+压缩测试实际调用 Agent 循环，覆盖有效摘要、空白摘要、摘要失败和挂起时取消；核对下一次请求内容、请求次数、旧事件账和状态。双 Run 交错，分别消费自己的冻结模型/策略，取消一方不干扰另一方。最终在 消费 App 真 Tauri + 真实模型上完成长任务压缩后的后续工作，并验证界面状态。
 
-生产范围为下方六个 SDK 文件及定向测试；不改命令、补丁、检查点或分支算法。不涉及 Native、网络协议、凭据或 Flyleaf UI。
+生产范围为下方六个 SDK 文件及定向测试；不改命令、补丁、检查点或分支算法。不涉及 Native、网络协议、凭据或 消费 App UI。
 
 ## 接口收敛依据
 
@@ -59,7 +59,7 @@
 ### 同一 Run 的控制
 
 - AgentControlState 增加 pausing。pause 请求进入 pausing，到下一个模型边界才进入 paused；pause 不终结 Run。重复请求暂停可保持当前暂停状态。resume 接受 pausing/paused，回到 running；其他不合法操作保留现有稳定错误。
-- AgentControl 增加 subscribe(listener: () => void): () => void，用于观察 state 与 queuedSteers，订阅时立即通知。控制本身仍是唯一状态主人，不把状态副本写进 Flyleaf。
+- AgentControl 增加 subscribe(listener: () => void): () => void，用于观察 state 与 queuedSteers，订阅时立即通知。控制本身仍是唯一状态主人，不把状态副本写进 消费 App。
 - AgentControl 增加 waitAtBoundary(): Promise<boolean>：真正暂停时等待；恢复后为 true，终态为 false。增加 shouldStop(): boolean 表示终态，供当前工具批次派出检查使用。shouldHaltAtBoundary 保留“在模型边界停下”的含义，包含 pausing/paused。暂停请求不得被工具 recheck 误读成权限拒绝或取消。
 - Runtime 通过现役 onCancelRequest 通知前台命令、取消本次压缩，并使暂停等待收尾；不依赖下一条模型事件才能响应取消。原对账优先级和终态不可改写继续生效。
 - ModelEvent 增加 agent-control，state 为 running | pausing | paused。只记录真实控制转换；终态仍用既有 completed/failed/cancelled 等事件，不重复制造终态。控制订阅不向其他 Run 发通知。
@@ -87,7 +87,7 @@
 2. 暂停期间连续两条转向在恢复后的请求按序出现，模型/根/工具/权限快照不变；暂停期间取消能够结束；其他 Run 不受影响。
 3. 每 Run 的 compactor 与阈值各自生效，默认槽仍兼容，disabled 不可绕过。两条 Run 实际交错压缩，取消一条只通知自己的 signal，另一条正常完成。
 4. 有效摘要后下一次请求保留角色约束、关键任务与最近尾段，旧事件账完整；空白、超限、抛错与挂起后取消均不提交、不新增模型请求，迟到摘要也不提交。
-5. SDK build 与上述受影响定向测试通过；原命令取消行为不退化。Flyleaf 真实摘要模型与桌面控制在下一消费合同中验收，本 SDK 完成不冒充整个父项完成。
+5. SDK build 与上述受影响定向测试通过；原命令取消行为不退化。消费 App 真实摘要模型与桌面控制在下一消费合同中验收，本 SDK 完成不冒充整个父项完成。
 
 命令：./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json；./node_modules/.bin/vitest run --configLoader native 加上述具体测试路径。主会话追加独立公共路径验证。无需 Cargo、全仓 typecheck、网络或重写其他模块。
 
@@ -110,24 +110,24 @@ Grok 候选 SDK build 与六套定向测试共 88 项通过。主会话通过公
 - 既有真实父/子/孙进程取消回归两场景通过，分别调用 Run.cancel 与 control.stop。
 - 独立摘要公开路径预检确认临时 Session 不进入持久会话列表、无工具请求，以及 startRun 的 maxOutputTokens 真正进入请求。初始化时钟和网络准备两个异步边界收到父取消后，真实 executeModelNetwork 调用次数均为零。
 
-独立脚本为 /private/tmp/flyleaf-run-controls-preflight/accept-controls.mjs、accept-commands.mjs 与 summary-start-cancel.mjs。脚本 Provider 只证明执行和归属语义；尚未证明真实模型摘要质量或 Flyleaf 界面完整。后者由 Flyleaf 控制界面合同 继续，父项仍未完成。
+独立脚本为 /private/tmp/flyleaf-run-controls-preflight/accept-controls.mjs、accept-commands.mjs 与 summary-start-cancel.mjs。脚本 Provider 只证明执行和归属语义；尚未证明真实模型摘要质量或 消费 App 界面完整。后者由 消费 App 控制界面合同 继续，父项仍未完成。
 
 
 ## 真实模型回归：压缩保留完整工具批次（2026-09-10）
 
 Mac 解锁后，最终组合 Tauri + MiniMax-M3 长任务实际读完六份 dossier 与两个脚本，多次显示摘要成功，随后继续请求返回安全错误 400；尚未提出命令或修改文件。独立公共 SDK 复现确认：先四轮单文件读取，再一轮两个 read，压缩后请求里 `r-3-0` 的 tool_result 存在，对应 tool_use 已被压走。根因在 compactOnce 按固定六条 WireMessage 截断历史，没有尊重一次 assistant-tools 及其全部 tool-result 的边界。脚本 Provider 原先宽松接受残缺请求，所以以前的通过不能覆盖真实协议合法性。
 
-本次只修最近尾段的选择：保留至少现役最近消息目标，但分界不得穿过工具批次；同批调用和所有结果共同保留或共同进入摘要，顺序不变、没有工具重放。若为保留完整批次而扩大尾段后没有能缩短的旧段，则跳过本次摘要，沿既有预算/溢出失败语义处理；不能反复摘要同一前缀来空转。阈值和溢出两入口复用同一选择结果。保留已有摘要非空/有界、取消不提交、压缩后暂停/FIFO 边界、配方独立和原会话事件账；不改摘要输出预算、Provider 容错、纯 compact()、网络或 Flyleaf UI。
+本次只修最近尾段的选择：保留至少现役最近消息目标，但分界不得穿过工具批次；同批调用和所有结果共同保留或共同进入摘要，顺序不变、没有工具重放。若为保留完整批次而扩大尾段后没有能缩短的旧段，则跳过本次摘要，沿既有预算/溢出失败语义处理；不能反复摘要同一前缀来空转。阈值和溢出两入口复用同一选择结果。保留已有摘要非空/有界、取消不提交、压缩后暂停/FIFO 边界、配方独立和原会话事件账；不改摘要输出预算、Provider 容错、纯 compact()、网络或 消费 App UI。
 
 这是原合同“原子替换并保留最近尾段”的缺陷修复，不新增公开接口、写主人或配置。硬边界为工具协议配对与零重放；可替换摘要器和 App 阈值沿用原口；用户操作和 UI 不变。唯一生产允许路径是 `packages/sdk/src/agent/core/loop.ts`；允许测试为 `packages/sdk/test/agent-compaction-public.test.ts`、`packages/sdk/test/loop-compaction.test.ts` 及新 `packages/sdk/test/compaction-tool-groups.test.ts`。主会话维护文档，Grok CLI/grok-4.6/xhigh 单 writer 只写隔离候选。
 
-验收：公开 startAgentRun 产生单工具和多工具混合历史，检查压缩后 Anthropic 与 OpenAI 实际请求中的调用/结果精确配对，最近事实保留，事件账和真实工具副作用不重复；覆盖切点落在批次中间、整个大批次无法再缩短、阈值与溢出两入口。原控制/压缩六套回归与 SDK build 通过后，再跑 Flyleaf 长任务真实摘要质量。复现脚本的第一轮 cleanup 误写 dispose 已改为公共 shutdown，随后失败明确为孤立 tool_result；不能把前一次夹具错误当作生产证据。
+验收：公开 startAgentRun 产生单工具和多工具混合历史，检查压缩后 Anthropic 与 OpenAI 实际请求中的调用/结果精确配对，最近事实保留，事件账和真实工具副作用不重复；覆盖切点落在批次中间、整个大批次无法再缩短、阈值与溢出两入口。原控制/压缩六套回归与 SDK build 通过后，再跑 消费 App 长任务真实摘要质量。复现脚本的第一轮 cleanup 误写 dispose 已改为公共 shutdown，随后失败明确为孤立 tool_result；不能把前一次夹具错误当作生产证据。
 
 
 ## 工具批次切点修复集成（2026-09-10）
 
 最终集成只含 `packages/sdk/src/agent/core/loop.ts` 和新 `packages/sdk/test/compaction-tool-groups.test.ts`。切点向前对齐完整工具批次，不能缩短时跳过；原来的控制、取消、配方和原子提交逻辑保持原语义。主会话去掉重复测试，保留同一公开套件的两协议 × 混合批次/大批次 × 阈值/溢出场景，并明确要求切点处的最近文件事实仍在，不能靠删结果消除孤立调用。
 
-SDK 构建、7 套 104 项定向测试通过；独立 7 套 18 场景全部通过，包括之前稳定失败的两个协议请求、完整最近结果保留，以及全部真实 Node 命令/控制/摘要消费回归。原仓逐文件确认未发生并行修改后集成，原 SDK 重建通过；Flyleaf 组合候选标准 `npm run check`（281 项）和 `npm run build` 再次通过。没有范围外生产修改。
+SDK 构建、7 套 104 项定向测试通过；独立 7 套 18 场景全部通过，包括之前稳定失败的两个协议请求、完整最近结果保留，以及全部真实 Node 命令/控制/摘要消费回归。原仓逐文件确认未发生并行修改后集成，原 SDK 重建通过；消费 App 组合候选标准 `npm run check`（281 项）和 `npm run build` 再次通过。没有范围外生产修改。
 
-2026-09-11 新打包的真实 Tauri 1440 应用已通过 MiniMax-M3 摘要质量复验：读取六份合成资料后实际摘要，继续完成失败检查、单行修正、再次检查成功；最终保留 S42、Cedar 等六条资料事实，显示已摘要 8 条历史，原工具配对 400 未再出现。1440 命令拒绝、默认超时、大输出，以及 720 完整审批、输出和暂停/纠正/继续也已验证。Flyleaf 剩余窄窗口场景受桌面工具菜单操作影响，尚未完成；检查点/重启仍在后续。SDK 修复质量已获得真实模型消费证据，不用剩余 UI 验收替代或降低父项完成门。
+2026-09-11 新打包的真实 Tauri 1440 应用已通过 MiniMax-M3 摘要质量复验：读取六份合成资料后实际摘要，继续完成失败检查、单行修正、再次检查成功；最终保留 S42、Cedar 等六条资料事实，显示已摘要 8 条历史，原工具配对 400 未再出现。1440 命令拒绝、默认超时、大输出，以及 720 完整审批、输出和暂停/纠正/继续也已验证。消费 App 剩余窄窗口场景受桌面工具菜单操作影响，尚未完成；检查点/重启仍在后续。SDK 修复质量已获得真实模型消费证据，不用剩余 UI 验收替代或降低父项完成门。

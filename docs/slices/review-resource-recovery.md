@@ -1,10 +1,10 @@
 # 重启后仍能按原引用读取完整审查正文
 
-状态：2026-09-11 已独立验收并集成 15 个代码/测试文件。SDK 构建与 164 项定向回归、Main 15 项真实 Node Host/强杀验收、原 SDK 重建、Flyleaf 299 项 check 与构建通过。完成等级为 Resource 持久发布和 Workspace Review 消费入口功能可用。Effect/Pending 执行恢复与最终 Flyleaf 真实桌面重启继续按后续合同验收。
+状态：2026-09-11 已独立验收并集成 15 个代码/测试文件。SDK 构建与 164 项定向回归、Main 15 项真实 Node Host/强杀验收、原 SDK 重建、消费 App 299 项 check 与构建通过。完成等级为 Resource 持久发布和 Workspace Review 消费入口功能可用。Effect/Pending 执行恢复与最终 消费 App 真实桌面重启继续按后续合同验收。
 
 ## 用户结果、依据和证据
 
-消费 Flyleaf run-controls 父项及 Resource publish/gc 分册：用户已经收到并读过的补丁、命令或检查点完整提案，进程退出后仍能用同一个 resource ref 分块读回原文与来源；读取不产生模型、命令或目标写入。
+消费 App 的 run-controls 父项及 Resource publish/gc 分册：用户已经收到并读过的补丁、命令或检查点完整提案，进程退出后仍能用同一个 resource ref 分块读回原文与来源；读取不产生模型、命令或目标写入。
 
 独立 acceptance/review-resource-restart-public.test.ts 使用真实 Node Host 存储和合成项目。子进程实际把 draft.txt 改为 Edited，再提出人工回退并经公开回调读完全部 Review 正文；此边界立即 SIGKILL，不调用 shutdown 或额外刷盘。新 Runtime 下 Host 明确 not-dispatched、文件仍为 Edited，但按原资源引用读取失败为 RESOURCE_NOT_PUBLISHED。原完整 Review 只存在于 JS published 表；现有 ResourcePersistence 仅保存血缘与保留窗口，不保存正文。该基线不依赖 Effect/Pending 是否恢复。
 
@@ -14,7 +14,7 @@
 
 保留现有精确引用、JSON Review 格式、分块限额、同步暂存/内存发布、Host 吸入、血缘、租约与加密存储。替换 Workspace Review 的进程内发布为提交成功后才交出引用的持久发布；恢复读取仍由 Resource 主人完成。
 
-不实现 Effect/Pending 状态持久化，不恢复原闭包/Run/目录授权，不批准或重放旧操作，不修改 Prompt、模型、检查点目标写入与 Host 实现。不把 Review 正文塞进 Effect、Session 或 Flyleaf 的状态。不做通用附件迁移、存储后端替换或历史资源猜测。
+不实现 Effect/Pending 状态持久化，不恢复原闭包/Run/目录授权，不批准或重放旧操作，不修改 Prompt、模型、检查点目标写入与 Host 实现。不把 Review 正文塞进 Effect、Session 或 消费 App 的状态。不做通用附件迁移、存储后端替换或历史资源猜测。
 
 ## 主人和四层
 
@@ -55,13 +55,13 @@
 - 真实撤销/回收成功后重建 Runtime 仍不能读原资源；存储销毁失败不能报告成功；有效租约阻止回收，不复活旧进程租约。
 - 真实 Node 存储与公开 SDK 证明持久内容；单测验证实际异步交错与失败。Native 未改，不以 Node 代替父项真实 Tauri 验收。
 
-命令：./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json；./node_modules/.bin/vitest run --configLoader native --config vitest.config.ts 后接上述允许测试及只读消费回归 pending.test.ts / effect-policy.test.ts / effect-dispatch-cancellation.live.test.ts。Main 独立运行 review-resource-restart-public.test.ts，并在接入后复验 Flyleaf Review 消费。通过当前必要检查即交回，不跑无关全量或改低层 Host。
+命令：./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json；./node_modules/.bin/vitest run --configLoader native --config vitest.config.ts 后接上述允许测试及只读消费回归 pending.test.ts / effect-policy.test.ts / effect-dispatch-cancellation.live.test.ts。Main 独立运行 review-resource-restart-public.test.ts，并在接入后复验 消费 App Review 消费。通过当前必要检查即交回，不跑无关全量或改低层 Host。
 
 ## 当前完成结论
 
 本切片完成等级为功能可用，已集成到原 Prologue 工作区：原精确引用在真实消费者读完 Review 后立即强杀，仍能在新 Runtime 分块读回完整原文和来源。存储提交挂起/拒绝时零审批、零目标执行；合法 EOF 和截短块错误明确；撤销与回收在途交错、实际销毁失败重试、租约和跨 App 隔离均通过。未修改 Host。
 
-证据：SDK 12 个文件 164 项回归通过；Main resource-durability-public.test.ts 与 review-resource-restart-public.test.ts 共 15 项通过；原 SDK 构建、Flyleaf 37 文件 299 项 check 与构建通过。真实 Tauri 重启未运行，本结果不关闭 Flyleaf run-controls 父项。下一依赖见 [Effect/Pending 恢复合同](effect-pending-recovery.md)，新源码外发授权待确认。
+证据：SDK 12 个文件 164 项回归通过；Main resource-durability-public.test.ts 与 review-resource-restart-public.test.ts 共 15 项通过；原 SDK 构建、消费 App 37 文件 299 项 check 与构建通过。真实 Tauri 重启未运行，本结果不关闭 消费 App run-controls 父项。下一依赖见 [Effect/Pending 恢复合同](effect-pending-recovery.md)，新源码外发授权待确认。
 
 ## 第一候选独立验收后的收尾（2026-09-11）
 

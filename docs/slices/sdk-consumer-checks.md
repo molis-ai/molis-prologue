@@ -1,6 +1,6 @@
 # SDK 公开消费与检查基线修复
 
-2026-09-16。Flyleaf V0.1 全面复查的消费前置；用户已授权检查 SDK 并补齐缺陷。只修当前公共接口和检查基线，不启动研究、数据工作台或后台场景。
+2026-09-16。消费 App V0.1 全面复查的消费前置；用户已授权检查 SDK 并补齐缺陷。只修当前公共接口和检查基线，不启动研究、数据工作台或后台场景。
 
 ## 已复现问题
 
@@ -28,7 +28,7 @@
 
 ## 验收与命令
 
-完整类型检查、完整 Vitest（含类型用例）、SDK build 通过；编译后的公开包在隔离消费者项目中可导入这些类型并走已有公开 Runtime/真实 Node Host 读写及恢复。MCP 重启与 Session 回退测试证明事实传递、不重放和真实磁盘结果；测试预期不能由生产核心函数自生成。Flyleaf 受影响 adapter 及最终 check/build 通过。纯导出与测试修正不需要重新向真实 Provider 发请求；这不替代后续整版真实桌面验收。
+完整类型检查、完整 Vitest（含类型用例）、SDK build 通过；编译后的公开包在隔离消费者项目中可导入这些类型并走已有公开 Runtime/真实 Node Host 读写及恢复。MCP 重启与 Session 回退测试证明事实传递、不重放和真实磁盘结果；测试预期不能由生产核心函数自生成。消费 App 受影响 adapter 及最终 check/build 通过。纯导出与测试修正不需要重新向真实 Provider 发请求；这不替代后续整版真实桌面验收。
 
 命令：`./node_modules/.bin/tsc --noEmit -p tsconfig.typecheck.json`；`./node_modules/.bin/vitest run`；`./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`。独立消费验证由主会话运行并记录真实结果。现有脏树不覆盖，隔离候选完成审查后按路径集成；不提交或发布。
 
@@ -48,7 +48,7 @@
 
 ## 公开错误工厂补充
 
-Flyleaf 的已登记 ContextCompactor 需要通过 SDK 错误合同说明“摘要预算耗尽/没有正文/非法选择”等具体失败。`kernel/api/index.ts` 已公开 `createPrologueError`，根入口只导出错误类型与识别函数，导致正常包消费者不能使用既有工厂。将该工厂从根入口导出，沿用现有 `CONTEXT_COMPACTION_INVALID` 和安全说明；不新建错误码、异常形状或取消语义。范围仅 sdk/src/index.ts、公共类型消费用例/打包消费者和相关错误文档；完成后用真正安装产物创建错误、进入实际 compactor 失败路径，验证 SDK 保留安全原因且不提交错误摘要。此补充与前述候选改动串行集成。
+消费 App 的已登记 ContextCompactor 需要通过 SDK 错误合同说明“摘要预算耗尽/没有正文/非法选择”等具体失败。`kernel/api/index.ts` 已公开 `createPrologueError`，根入口只导出错误类型与识别函数，导致正常包消费者不能使用既有工厂。将该工厂从根入口导出，沿用现有 `CONTEXT_COMPACTION_INVALID` 和安全说明；不新建错误码、异常形状或取消语义。范围仅 sdk/src/index.ts、公共类型消费用例/打包消费者和相关错误文档；完成后用真正安装产物创建错误、进入实际 compactor 失败路径，验证 SDK 保留安全原因且不提交错误摘要。此补充与前述候选改动串行集成。
 # 2026-09-16 MCP 超时夹具的初始化竞争
 
 子摘要扩大回归以及单独 MCP 复验均在 initialize 阶段超过 90ms，未进入被测的工具取消。该配置同时限制进程冷启动/握手和工具请求；生产代码按要求超时正确，失败来自夹具把初始化也压到 90ms。验收侧只将两条 requestTimeoutMs 用例改为 300ms，并将故意慢回复延长到 1500ms，保持请求期限远早于回复、仍晚于通常进程初始化。仍断言精确超时原因、对应请求 id 的取消、外层等待写完、未知 Effect 和后续连接可用，不改生产超时或放宽业务断言。调用 Promise 立即接失败观察，避免日志等待遮住已发生拒绝。

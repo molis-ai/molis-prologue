@@ -2,9 +2,9 @@
 
 ## 目标与依据
 
-Flyleaf V0.1 Coding Agent 多轮读取的前置接缝。依据 workspace/root、Host README 与 Session 无关；沿第 8 段已完成「授权根与读取」做真实消费补充验收，不插入新的业务功能队列。
+消费 App V0.1 Coding Agent 多轮读取的前置接缝。依据 workspace/root、Host README 与 Session 无关；沿第 8 段已完成「授权根与读取」做真实消费补充验收，不插入新的业务功能队列。
 
-当前 `runtime.workspace.authorize({path})` 只能让 JS 提交路径；Tauri 的真实授权实现 `workspace::authorize` 与 HostState 为私有，消费 App 只能调用明确标为非公开的 testing 入口。Flyleaf Projects 已在 Rust 持有用户选中目录，不能为 AI 再选一次，也不能把裸路径传回 WebView。缺的仅是公开接入。
+当前 `runtime.workspace.authorize({path})` 只能让 JS 提交路径；Tauri 的真实授权实现 `workspace::authorize` 与 HostState 为私有，消费 App 只能调用明确标为非公开的 testing 入口。消费 App Projects 已在 Rust 持有用户选中目录，不能为 AI 再选一次，也不能把裸路径传回 WebView。缺的仅是公开接入。
 
 ## 行为与唯一主人
 
@@ -23,7 +23,7 @@ Flyleaf V0.1 Coding Agent 多轮读取的前置接缝。依据 workspace/root、
 - 原 authorize 行为不变，adopt 的真实 Host 授权可 list/read，忽略规则与默认不信任一致；同样的根内/越根限制仍成立。
 - 无效/跨 Host/失效根拒绝且无新域根；传入对象修改不能改变已登记根。
 - 两个真实临时目录不混读；新 Host 不认旧授权。定向测试必须调用生产公开入口，独立预期并核最终 roots 状态。
-- Tauri 公开 Rust 入口编译，最终 Flyleaf 真桌面从既有 Projects 授权到模型读文件的链路补真实消费证据；此证据未跑前队列保持补验收状态。
+- Tauri 公开 Rust 入口编译，最终 消费 App 真桌面从既有 Projects 授权到模型读文件的链路补真实消费证据；此证据未跑前队列保持补验收状态。
 
 验证：SDK typecheck/build、相关 workspace 定向测试（含真实 Node Host 磁盘）、crate check/相关原生测试；消费端真实 Tauri。不上模型也可完成当前接口验证，模型与桌面验证由父项继续。未运行明确写未运行。
 
@@ -31,4 +31,4 @@ Flyleaf V0.1 Coding Agent 多轮读取的前置接缝。依据 workspace/root、
 
 Grok CLI / grok-4.6 / xhigh 在独立副本实现，主会话审查并无冲突集成 3 个生产文件与 2 个测试文件。新增授权测试 4 项、既有 root/ignore/trust 回归 27 项通过；SDK 构建通过；Rust workspace_grant 5 项公开原生入口测试通过，证明和 IPC 共享根、跨 App 不互通、越根拒绝及缺插件/无效目录安全失败。Rust 测试使用 Tauri MockRuntime 加真实磁盘，不是可见桌面证据。
 
-全仓 tsconfig.typecheck.json 有 10 处既有测试类型错误，改动前副本与候选输出完全相同，不在本项扩修。目录授权接口已具备接入条件；最终 Flyleaf 真实 Tauri 与模型读文件仍未跑，关联队列继续保持补验收。
+全仓 tsconfig.typecheck.json 有 10 处既有测试类型错误，改动前副本与候选输出完全相同，不在本项扩修。目录授权接口已具备接入条件；最终 消费 App 真实 Tauri 与模型读文件仍未跑，关联队列继续保持补验收。

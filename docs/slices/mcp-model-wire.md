@@ -1,6 +1,6 @@
 # 工具身份与模型协议名称往返
 
-日期：2026-09-12。状态：Accepted；Main 已完成独立验收、范围审查、集成与原 SDK 构建。消费方是 Flyleaf 当前 [Skill/MCP 本项](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。本刀达到 SDK 协议边界功能可用，真实 Provider / WebView 由消费方完成门验证，不把受控模型当成真实模型。
+日期：2026-09-12。状态：Accepted；Main 已完成独立验收、范围审查、集成与原 SDK 构建。消费方是 消费 App 当前 [Skill/MCP 本项](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。本刀达到 SDK 协议边界功能可用，真实 Provider / WebView 由消费方完成门验证，不把受控模型当成真实模型。
 
 ## 目标与证据
 
@@ -8,7 +8,7 @@ MCP 工具能经内置 OpenAI-compatible / Anthropic-compatible 协议被模型�
 
 Main 通过公开 Runtime 连接真实 Node Host/stdio 服务、adopt 工具并 startAgentRun，捕获生产请求体：两种协议均发送 `mcp:wire/wait`，包含 Provider 不允许的冒号和斜杠。完整名称/历史验收同样失败，未向真实 Provider 发送此请求。证据在 `/private/tmp/flyleaf-skill-mcp-preflight/mcp-model-wire-{before,acceptance-before}.log`。依据为 [OpenAI Chat API](https://platform.openai.com/docs/api-reference/chat/create)、[Claude 工具定义](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools) 和 [现有协议需求](../product/requirements/kernel/model/protocol.md)。
 
-调用链：`App → startAgentRun / Session → model.prepareWire → 选定的 ProtocolAdapter → Host → Provider`；返回时先由同一请求的名称映射还原，再进入既有 Tool/Agent 门。Model 拥有协议翻译，MCP/Tool 保持内部身份、连接归属和版本，Session 只保存规范事件，Flyleaf 不为命名另建工具目录或执行入口。
+调用链：`App → startAgentRun / Session → model.prepareWire → 选定的 ProtocolAdapter → Host → Provider`；返回时先由同一请求的名称映射还原，再进入既有 Tool/Agent 门。Model 拥有协议翻译，MCP/Tool 保持内部身份、连接归属和版本，Session 只保存规范事件，消费 App 不为命名另建工具目录或执行入口。
 
 ## 冻结行为与最小窄口
 
@@ -22,7 +22,7 @@ Main 通过公开 Runtime 连接真实 Node Host/stdio 服务、adopt 工具并 
 - parser 拼完完整工具调用后再还原，不能逐个流片段猜名字。本次当前未声明的线上名、原内部非法名、仅历史中出现的工具名或未知别名，产生一个安全稳定的 `MODEL_RESPONSE_INVALID`；不发合法 tool-call、不再发 completed 或迟到调用。错误不包含原始帧/参数。既有 Tool/Agent 门继续独立核工具和权限，不能靠名字映射扩大它们。
 - 流式文本、推理、usage、缓存、附件、结构化输出、取消、超时和审批/Effect 结算维持原语义。不自动重试、不切换协议。
 
-四层：内部身份、冻结权限与单链执行是硬边界；协议规则由既有 model-protocol adapter 可替换；App 选择协议与本次工具子集；终端用户在消费 App 选择工具并批准实际操作。64 字符是所选内置线上格式约束，不是 Flyleaf 的配置阈值。
+四层：内部身份、冻结权限与单链执行是硬边界；协议规则由既有 model-protocol adapter 可替换；App 选择协议与本次工具子集；终端用户在消费 App 选择工具并批准实际操作。64 字符是所选内置线上格式约束，不是 消费 App 的配置阈值。
 
 ## 文件边界
 
@@ -33,7 +33,7 @@ Main 通过公开 Runtime 连接真实 Node Host/stdio 服务、adopt 工具并 
 - `packages/sdk/src/kernel/core/error.ts` 仅登记上述一个错误码。Main 审查发现初始合同漏列此文件：当前代码集合不含该码，直接构造后 `isPrologueError` 为 false，`errorFromUnknown` 会变成 `HOST_RESPONSE_INVALID`；必须完成这一既有错误边界的登记。
 - 新增 `packages/sdk/test/model-tool-names.test.ts`、`mcp-model-wire.live.test.ts` 和 `fixtures/mcp-model-wire-server.mjs`；如旧测试确实受本次可选口影响，可改 `model-params.test.ts`、`slot-injection.test.ts`。`mcp-lifecycle.live.test.ts`、`mcp-http.live.test.ts` 仅可把受控模型回复改为读取实际请求声明的线上名，保留取消/未知/进程副作用断言；不改 MCP 生产语义。
 
-不改 Agent、Tool、Effect、Session、MCP、Host、Flyleaf、依赖或锁文件，也不重写两个协议的原流解析。共享模块 Contract、需求与队列仅 Main 更新。缺口或超范围先报告事实，不能写兼容壳绕过。
+不改 Agent、Tool、Effect、Session、MCP、Host、消费 App、依赖或锁文件，也不重写两个协议的原流解析。共享模块 Contract、需求与队列仅 Main 更新。缺口或超范围先报告事实，不能写兼容壳绕过。
 
 ## 验收与命令
 
@@ -56,9 +56,9 @@ Main 通过公开 Runtime 连接真实 Node Host/stdio 服务、adopt 工具并 
 - 通过：公共错误身份与正向续聊断言补正后的两个受影响文件共 14 项；Main 完整审查初始差异与最终四文件补正。
 - 通过：Main 独立公开入口五组验收，两种内置协议各验证名称格式/碰撞/完整调用还原及真实双 stdio 执行、规范事件落盘、重启文本续聊与未选零调用；同协议名自定义 adapter 保持自己的规则。日志为 /private/tmp/flyleaf-skill-mcp-preflight/mcp-model-main-final.log。
 - 通过：仅八个实际变化文件集成，原文件无并发漂移、候选无范围外生产代码变化；原仓 SDK 构建完成。
-- 未运行：真实 Provider / Flyleaf WebView 消费；这些保留在父 Skill/MCP 产品完成门。
+- 未运行：真实 Provider / 消费 App WebView 消费；这些保留在父 Skill/MCP 产品完成门。
 
-本合同在 SDK 协议边界达到功能可用，不推进新场景或宣称 Flyleaf 已内部完整。
+本合同在 SDK 协议边界达到功能可用，不推进新场景或宣称 消费 App 已内部完整。
 
 ## 2026-09-15 补一处：这一次一个工具名都没有时不套还原层
 

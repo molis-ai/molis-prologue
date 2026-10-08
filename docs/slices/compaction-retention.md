@@ -2,11 +2,11 @@
 
 # 压缩保留用户原文与可核对摘录
 
-当前裁决（2026-09-11）：本合同压缩路径达到内部完整。正式 SDK 源码与已审查候选一致并重建成功；Main 10 项公开 SDK 验收及 Flyleaf 真实 Tauri 质量门通过。完整 SDK typecheck 仍有既有 14 条测试诊断，未新增；旧未定因故障不宣称均已修复。详见页末最终验收。
+当前裁决（2026-09-11）：本合同压缩路径达到内部完整。正式 SDK 源码与已审查候选一致并重建成功；Main 10 项公开 SDK 验收及 消费 App 真实 Tauri 质量门通过。完整 SDK typecheck 仍有既有 14 条测试诊断，未新增；旧未定因故障不宣称均已修复。详见页末最终验收。
 
 ## 目标、证据与完成等级
 
-消费 Flyleaf 当前 run-controls 项的长任务事实保留门。用户已要求在 v2 实验失败后继续；本页是重审后的 SDK 执行合同，取代仅改 JSON 编码与摘要 Prompt 的修复假设。目标为该压缩路径内部完整，不能用脚本模型通过代替真实模型结果。
+消费 App 当前 run-controls 项的长任务事实保留门。用户已要求在 v2 实验失败后继续；本页是重审后的 SDK 执行合同，取代仅改 JSON 编码与摘要 Prompt 的修复假设。目标为该压缩路径内部完整，不能用脚本模型通过代替真实模型结果。
 
 真实 MiniMax-M3/Tauri 证据：第一次摘要已有完整用户原话与工具事实，仍虚构用户只读 start 即停止；第三次摘要输入仍含六条事实，输出改成不存在的第二段并丢掉事实。均 completed/end，未达到 2048 输出上限。SDK compactOnce 将生成摘要作为 user 再次提供；当前任务和 steer 会进入可压 history。Main 的公开 SDK 独立用例使用七次真实 MemoryHost 文件读取和故意遗漏任务的脚本摘要，父任务完成且经历四次压缩，最终请求中原任务及纠正已消失。此用例只证明确定性保留缺口，不证明模型质量。
 
@@ -18,11 +18,11 @@
 
 没有另一本事实库：用户原话、摘录和最近尾段仍是同一份当前模型上下文；Session 仍持有原始执行账。摘要器不写状态、不发明来源。完整工具正文不全部常驻，否则主体体积不能缩短。模型第一次选择是否充分仍是质量问题，必须真实验证；精确匹配只保证被选文字确实存在，不证明它是真实世界事实或足够完整。
 
-不新增回查工具、全局记忆、模型校验代理、自动重试、Provider 协议、审批、网络、Native 或持久化机制。不开新槽，不改模型、2048 输出预算或 Flyleaf 12000 触发阈值。本 Run 摘录超限明确失败，不自动删最旧事实。旧 S42→S22 和终态停滞不追认同因。
+不新增回查工具、全局记忆、模型校验代理、自动重试、Provider 协议、审批、网络、Native 或持久化机制。不开新槽，不改模型、2048 输出预算或 消费 App 12000 触发阈值。本 Run 摘录超限明确失败，不自动删最旧事实。旧 S42→S22 和终态停滞不追认同因。
 
 ## 主人、调用链与四层
 
-Runtime 从原 ContextPack 与 conversation 区分本次真正的用户输入、继承历史、资料数据；Agent 为新工具结果、steer 和运行时提示打来源。Context 提供摘要输入/结果类型与原文选择校验。Agent 冻结候选，调用同一 ContextCompactor，成功后原子替换当前 history。Flyleaf adapter 仅通过 SDK ephemeral Session 的无工具模型调用产生摘录选择，Coding Agent 提供选择策略 Prompt。
+Runtime 从原 ContextPack 与 conversation 区分本次真正的用户输入、继承历史、资料数据；Agent 为新工具结果、steer 和运行时提示打来源。Context 提供摘要输入/结果类型与原文选择校验。Agent 冻结候选，调用同一 ContextCompactor，成功后原子替换当前 history。消费 App adapter 仅通过 SDK ephemeral Session 的无工具模型调用产生摘录选择，Coding Agent 提供选择策略 Prompt。
 
 硬边界：来源不能由模型改标、用户原话不被摘要改写、提交摘录不被后续摘要静默删除、选择必须逐字匹配原输入、预算不足/取消/失败不提交、协议批次合法、零工具重放。可替换：原有 compactor 实现；原有返回 string 的实现仍可用，来源和用户原文保留规则同样适用。App 可声明：现有阈值/窗口预算与选择摘要实现。用户仍拥有任务、纠正、暂停与取消，无新设置或审批。
 
@@ -60,7 +60,7 @@ string 返回与 excerpts 返回共存只为现有公开调用方：本 Run 先�
 
 允许测试：现役 agent-compaction-public、loop-compaction、compaction-tool-groups、branch-summary、agent-control-public、runtime-slots，以及新增 compaction-retention.test.ts。旧用例用多条 start.user 消息假装历史的，需改成真实继承历史或真实工具过程；不得通过取消用户原文保护让旧断言通过。不批量改无关断言。
 
-先 SDK 实现/独立验证并构建，再由单独 Flyleaf writer 实现返回选择的 compactor 和对应 Prompt；最后组合真 Tauri 长任务验收。SDK 部分完成不能关闭 Flyleaf 质量门。
+先 SDK 实现/独立验证并构建，再由单独 消费 App writer 实现返回选择的 compactor 和对应 Prompt；最后组合真 Tauri 长任务验收。SDK 部分完成不能关闭 消费 App 质量门。
 
 ## 验收与命令
 
@@ -69,7 +69,7 @@ string 返回与 excerpts 返回共存只为现有公开调用方：本 Run 先�
 3. 真并发/等待：两个 Run 交错选择互不串摘录；取消一条后另一条仍提交；等待中 steer/pause 生效正确；迟到选择不提交。
 4. 两协议与混合工具批次，阈值/溢出入口仍无孤立结果、无重复操作；旧 string compactor、未装配和分支文字摘要保持可消费。
 5. 窗口预算不足和累计摘录过大：明确失败、原文不丢、后续模型/目标操作为零；选择不缩短时不空转。
-6. `./node_modules/.bin/tsc -p tsconfig.typecheck.json`；受影响 Vitest 套件；`./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`。Main 的独立公开 SDK 用例先在原实现失败，再在候选通过；Native/真实模型门在 Flyleaf 后续合同中执行。
+6. `./node_modules/.bin/tsc -p tsconfig.typecheck.json`；受影响 Vitest 套件；`./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`。Main 的独立公开 SDK 用例先在原实现失败，再在候选通过；Native/真实模型门在 消费 App 后续合同中执行。
 
 ## 限制
 
@@ -79,15 +79,15 @@ string 返回与 excerpts 返回共存只为现有公开调用方：本 Run 先�
 
 该阶段候选已通过 Main 独立的 10 项公开 SDK 验收，含真实 MemoryHost 读取、两条已生效纠正、连续选择及 string 后续兼容、坏选择整批拒绝、并行 Session 的取消/暂停/FIFO、动态工具参数与定义预算、提交前窗口校验、安全来源，以及两次选择累计超过 64KiB 的原子拒绝。七个受影响套件共 86 项通过；SDK 构建通过。完整类型检查仍有原仓已有的 14 条测试诊断，未新增，不将其称为通过。
 
-生产实现已由 Main 对照合同审查，改动仅在约定九个源码文件；测试修改在六个允许文件内。候选仍在隔离副本，尚未原仓集成。现在由 Flyleaf 消费公开窄口；原真实模型任务和内容质量门仍待组合验收，本项不记内部完整。此前 v1/v2 真实失败样本保留。
+生产实现已由 Main 对照合同审查，改动仅在约定九个源码文件；测试修改在六个允许文件内。候选仍在隔离副本，尚未原仓集成。现在由 消费 App 消费公开窄口；原真实模型任务和内容质量门仍待组合验收，本项不记内部完整。此前 v1/v2 真实失败样本保留。
 
 
 ## 最终正式树与真实消费验收（2026-09-11）
 
 正式 SDK 九个生产文件及六个测试文件与 Main 已审查候选逐文件一致，未重新覆盖。正式 SDK 重建成功；Main 10 项公开 SDK 验收在原仓通过，覆盖原话和两条纠正、反复选择及 string 后续保留、坏选择整批拒绝、两 Run 实际交错的取消/暂停/FIFO、工具参数与定义预算、提交前预算拒绝、来源与累计 64KiB 上限。候选七个受影响套件 86 项回归通过。完整 typecheck 仍有原仓已有 14 条测试诊断，不称全仓类型检查通过。
 
-Flyleaf 正式接线的独立模型输入/选择边界验收通过，原仓类型检查、318 项回归与前端构建通过。真实 Tauri 使用原 MiniMax-M3、Reader、12,000 触发阈值及 2,048 输出上限，依原任务实际顺序读取 start → willow → amber → kite → moss → lake → copper；四次压缩均 completed/end，摘要工具调用为零。首份选择包含全部六条资料事实，之后逐次输入的 retained 保持这些原文与真实工具来源；后续选择只加入真实已读页的 NEXT 和说明。最终报告全部六条事实正确，准确停在 copper，明确 NEXT 为 birch 且全链未读完；没有虚构第二段用户要求、重读、编辑或命令。父 Run/control 均 completed，ledgerFailures 为空。
+消费 App 正式接线的独立模型输入/选择边界验收通过，原仓类型检查、318 项回归与前端构建通过。真实 Tauri 使用原 MiniMax-M3、Reader、12,000 触发阈值及 2,048 输出上限，依原任务实际顺序读取 start → willow → amber → kite → moss → lake → copper；四次压缩均 completed/end，摘要工具调用为零。首份选择包含全部六条资料事实，之后逐次输入的 retained 保持这些原文与真实工具来源；后续选择只加入真实已读页的 NEXT 和说明。最终报告全部六条事实正确，准确停在 copper，明确 NEXT 为 birch 且全链未读完；没有虚构第二段用户要求、重读、编辑或命令。父 Run/control 均 completed，ledgerFailures 为空。
 
-逐次输入、完整选择及实际最终回答由 Main 经真实原生 QA 面板核对；详见 [Flyleaf 最终验收](../../../flyleaf/specs/flyleaf-v01/work-items/run-controls/control-interface.md#2026-09-11-原文保留方案最终验收)。观察器仅用于既有临时合成资料，未加入产品。Native 本次无源码变更，打包及真实运行通过，未重复 Native 单测。
+逐次输入、完整选择及实际最终回答由 Main 经真实原生 QA 面板核对；详见 [消费 App 最终验收](../../../flyleaf/specs/flyleaf-v01/work-items/run-controls/control-interface.md#2026-09-11-原文保留方案最终验收)。观察器仅用于既有临时合成资料，未加入产品。Native 本次无源码变更，打包及真实运行通过，未重复 Native 单测。
 
 本合同路径完成，恢复压缩条目的完成状态，不推进新场景。模型首次选择充分性与最终理解不由精确匹配保证；旧 S42→S22、一次摘要失败及偶发终态停滞保留各自未定因记录，本次不追认同因或宣称猜测修复。没有提交、推送、发布或另建执行账。

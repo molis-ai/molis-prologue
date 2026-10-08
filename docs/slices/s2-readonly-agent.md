@@ -6,7 +6,7 @@
 
 ## 用户结果
 
-不打开 FlyLeaf。SDK 里授权一个真实本地目录后，一次 Agent Run 能 list / search / read，并基于文件内容回答。越界和符号链接逃逸失败。取消有效。Key 不进 JS 读回。
+不打开 消费 App。SDK 里授权一个真实本地目录后，一次 Agent Run 能 list / search / read，并基于文件内容回答。越界和符号链接逃逸失败。取消有效。Key 不进 JS 读回。
 
 本刀由开发者脚本/测试跑通，不需要人点 UI。
 
@@ -32,13 +32,13 @@ S1 只会调模型。没有授权根，没有工具循环，Host 不碰磁盘。
 
 - Host：`authorizeRoot`、`listDir`、`searchFiles`、`readFile`。
 - Node Host：真实 HTTPS + 真实文件系统，供本刀验证。
-- Tauri Host 实现同一合同，供以后前端用；本刀不改 FlyLeaf。
+- Tauri Host 实现同一合同，供以后前端用；本刀不改 消费 App。
 - 三个只读工具；单 Agent 循环；OpenAI `tool_calls` 与 Anthropic `tool_use`。
 - Memory Host 虚拟文件，测循环和越界。
 
 ## 不包含
 
-FlyLeaf UI、写文件、命令、policy 包、MCP、多 Agent、协议探测、思考块过滤。
+消费 App UI、写文件、命令、policy 包、MCP、多 Agent、协议探测、思考块过滤。
 
 ## 允许修改路径
 
@@ -51,7 +51,7 @@ pnpm exec vitest run packages/sdk/test
 cd crates && cargo check
 ```
 
-真实证据已通过：Node Host 授权 `packages/sdk/test/fixtures/s2-project`，MiniMax-M3 Anthropic-compatible 用工具读到 `ORANGE-QUINCE-42`。Memory Host 只测循环和越界，不算读盘证据。FlyLeaf 未改。
+真实证据已通过：Node Host 授权 `packages/sdk/test/fixtures/s2-project`，MiniMax-M3 Anthropic-compatible 用工具读到 `ORANGE-QUINCE-42`。Memory Host 只测循环和越界，不算读盘证据。消费 App 未改。
 
 ## 后续修正（路线重置时补记）
 

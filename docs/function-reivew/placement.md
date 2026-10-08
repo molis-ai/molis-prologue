@@ -57,7 +57,7 @@
 | 桌面 Host 原子批量提交 / 存储命名空间迁移与写入恢复检查 / 按握手主人隔离 | `storage` | `core` + `plugin` | 主人隔离要 `runtime/identity` 的握手事实 |
 | 敏感正文未发布台与按条毁钥 / 凭证按引用替换与毁钥删除 / 凭证刷新单飞 | `secrets` | `core` + `plugin` | 未发布台和 `resource/publish` 是同一条正文的两端 |
 | 模型出网钉死路由 | `network` | `plugin` | |
-| JS 对桌面窗口握手 | `handshake` | — | **已完成**（FlyLeaf 桌面窗口跑通） |
+| JS 对桌面窗口握手 | `handshake` | — | **已完成**（消费 App 桌面窗口跑通） |
 
 ### model
 

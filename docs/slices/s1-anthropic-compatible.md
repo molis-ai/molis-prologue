@@ -6,7 +6,7 @@
 
 ## 用户结果
 
-FlyLeaf 里选 `anthropic-compatible`，填 Messages URL、API Key、model，点开始，看到真实字流出来；能取消；失败可懂。JavaScript 读不回 Key。OpenAI-compatible 上一刀保持可用。
+消费 App 里选 `anthropic-compatible`，填 Messages URL、API Key、model，点开始，看到真实字流出来；能取消；失败可懂。JavaScript 读不回 Key。OpenAI-compatible 上一刀保持可用。
 
 ## 当前问题
 
@@ -21,7 +21,7 @@ FlyLeaf 里选 `anthropic-compatible`，填 Messages URL、API Key、model，点
 - 协议字面量增加 `anthropic-compatible`。
 - `endpoint` 仍是完整 HTTPS URL（例如 `https://api.anthropic.com/v1/messages`）。
 - Host prepare 增加 `authScheme`: `bearer` | `x-api-key`；禁止 JS 自带 Authorization / x-api-key。
-- FlyLeaf 增加协议选择，切换时换默认 endpoint/model。
+- 消费 App 增加协议选择，切换时换默认 endpoint/model。
 
 ## 不包含
 
@@ -29,7 +29,7 @@ FlyLeaf 里选 `anthropic-compatible`，填 Messages URL、API Key、model，点
 
 ## 允许修改路径
 
-与上一刀相同：`packages/sdk` 的 kernel/host/composition/session/model/testing 与 test、`crates/prologue-host-contract`、`crates/prologue-host-tauri`、`docs/slices/`、FlyLeaf 面板与 Host 接线。
+与上一刀相同：`packages/sdk` 的 kernel/host/composition/session/model/testing 与 test、`crates/prologue-host-contract`、`crates/prologue-host-tauri`、`docs/slices/`、消费 App 面板与 Host 接线。
 
 ## 验证
 
@@ -38,7 +38,7 @@ pnpm exec vitest run packages/sdk/test
 cd crates && cargo check
 ```
 
-真实 Anthropic-compatible smoke 已通过：FlyLeaf 对 MiniMax-M3 Messages 口（`https://api.minimaxi.com/anthropic/v1/messages`）流式输出。Host 注入 `x-api-key`。Mock 不计入。
+真实 Anthropic-compatible smoke 已通过：消费 App 对 MiniMax-M3 Messages 口（`https://api.minimaxi.com/anthropic/v1/messages`）流式输出。Host 注入 `x-api-key`。Mock 不计入。
 
 ## 后续修正（路线重置时补记）
 

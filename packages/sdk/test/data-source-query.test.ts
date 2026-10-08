@@ -59,7 +59,7 @@ function driver(over: Partial<{
 }> = {}): DataSourceDriver {
   const spy = over.spy;
   const base: DataSourceDriver = {
-    name: "flyleaf-sqlite",
+    name: "notes-sqlite",
     capabilities: () => ({ dialect: "sqlite", read: true, write: false, ...over.caps }),
     probe: async () => ({ state: "reachable" }),
     describe: async () => over.tables ?? TABLES,
@@ -126,7 +126,7 @@ async function ready(over: Partial<{
   const source = kit.registry.register(
     {
       id: "shop",
-      driver: "flyleaf-sqlite",
+      driver: "notes-sqlite",
       dialect,
       wants: over.wants ?? { read: true, write: false },
     },
@@ -630,7 +630,7 @@ describe("结构漂移：旧游标失效", () => {
   it("**没看过结构就查 → 失败**", async () => {
     const kit = bench();
     const source = kit.registry.register(
-      { id: "shop", driver: "flyleaf-sqlite", dialect: "sqlite", wants: { read: true, write: false } },
+      { id: "shop", driver: "notes-sqlite", dialect: "sqlite", wants: { read: true, write: false } },
       driver(),
     );
     const error = await failure(() =>
@@ -653,7 +653,7 @@ describe("结构漂移：旧游标失效", () => {
     let tables: readonly TableShape[] = TABLES;
     const kit = bench();
     const source = kit.registry.register(
-      { id: "shop", driver: "flyleaf-sqlite", dialect: "sqlite", wants: { read: true, write: false } },
+      { id: "shop", driver: "notes-sqlite", dialect: "sqlite", wants: { read: true, write: false } },
       { ...driver(), describe: async () => tables },
     );
     const schema = await kit.registry.inspect({ ref: source.ref });

@@ -1,6 +1,6 @@
 # MCP Streamable HTTP 的真实往返
 
-日期：2026-09-12。状态：已验收并集成（SDK / Node / 原生命令层），依赖已集成的 [MCP 生命周期](./mcp-lifecycle.md)；执行时由 Main 在独立候选开始。消费方为 Flyleaf 当前 [Skill/MCP 本项](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。目标完成等级：SDK + Node/原生命令层功能可用；真实 WebView/Provider 和产品设置由 Flyleaf 本项验收。本刀不修模型工具命名，那个缺口已有独立失败证据，随后在 model 协议层处理。
+日期：2026-09-12。状态：已验收并集成（SDK / Node / 原生命令层），依赖已集成的 [MCP 生命周期](./mcp-lifecycle.md)；执行时由 Main 在独立候选开始。消费方为 消费 App 当前 [Skill/MCP 本项](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。目标完成等级：SDK + Node/原生命令层功能可用；真实 WebView/Provider 和产品设置由 消费 App 本项验收。本刀不修模型工具命名，那个缺口已有独立失败证据，随后在 model 协议层处理。
 
 ## 目标、证据与决定
 
@@ -10,7 +10,7 @@
 
 ## 行为与调用链
 
-`App → Runtime.connectMcp → MCP 生命周期主人 → HTTP 协议适配 → 既有 Host network → 实际 HTTP`。MCP 保持会话协议状态；Host 拥有目标校验、一次性许可、凭据、网络派出/取消与真实响应；Tool/Effect 不新增结算规则。Flyleaf 不解析帧、不造第二套会话或 HTTP 请求。
+`App → Runtime.connectMcp → MCP 生命周期主人 → HTTP 协议适配 → 既有 Host network → 实际 HTTP`。MCP 保持会话协议状态；Host 拥有目标校验、一次性许可、凭据、网络派出/取消与真实响应；Tool/Effect 不新增结算规则。消费 App 不解析帧、不造第二套会话或 HTTP 请求。
 
 1. 每个 JSON-RPC 消息是独立 POST，Accept 同时包含 application/json 和 text/event-stream，Content-Type 为 application/json。initialize 成功后发无 id 的 notifications/initialized，接受 202 空体，再列工具。后续请求携带协商的 MCP-Protocol-Version。
 2. 依响应 Content-Type 分支。JSON 有界读到 EOF 解析一个完整对象；SSE 按事件边界组装 data，支持 CRLF、多 data 行、分块、注释与空事件。组装后的 JSON 只经同一 JSON-RPC 校验，不再复制一份识别答复的规则；只认本请求 id 的最终答复。上限沿 MAX_MCP_FRAME_CHARS。无匹配最终答复/断流保持已验收的未知语义；明确匹配 id 的 JSON-RPC 拒绝是确定失败。非法/超限信息报稳定安全错误，不搬出服务器正文、header 或 session id。
@@ -18,7 +18,7 @@
 4. disconnect/shutdown 先封新业务请求，取消本会话在途工作并等实际 Host 收尾；有 session id 时尝试 DELETE，405 表示服务端不支持主动结束，仍完成本地撤销。没 session id 不发送 DELETE。服务器失败不能让已撤销连接重活；旧关闭回调不能撤销新连接。使用既有 lifecycle 与 epoch 检查，HTTP 需要的失效回调沿同一窄口接回 registry。
 5. 工具请求取消/超时：立即封住迟到结果，对已派出、已就绪且非 initialize 的请求按 id 至多一次 notifications/cancelled，同时确保原请求经 Host cancel 停止；等取消通知/本地收尾的有限工作结束才向调用方结算。不能用关闭连接冒充取消通知；initialize 不发 cancelled；同一服务器其他请求与其他服务器不受影响。对端忽略取消时保留 reconcile-required，无自动重放。
 
-非目标：GET 常驻接收、SSE 断流续传、旧 HTTP+SSE 自动回退、tasks、OAuth、扩大 elicitation/sampling/roots、自动重连/工具重试、模型命名映射、Flyleaf 界面、新发布包或依赖。不能主张已经覆盖全部 MCP 可选能力。
+非目标：GET 常驻接收、SSE 断流续传、旧 HTTP+SSE 自动回退、tasks、OAuth、扩大 elicitation/sampling/roots、自动重连/工具重试、模型命名映射、消费 App 界面、新发布包或依赖。不能主张已经覆盖全部 MCP 可选能力。
 
 ## Host Contract 的最小增量
 
@@ -41,7 +41,7 @@
 - `crates/prologue-host-contract/src/lib.rs`、`crates/prologue-host-tauri/src/lib.rs`，仅上述网络合同与 UTF-8/许可/取消。
 - `packages/sdk/test/{mcp-http.live,mcp-lifecycle.live,host-network,host-network.live,tauri-contract}.test.ts`；可新增 `packages/sdk/test/mcp-http-reader.test.ts`、`packages/sdk/test/fixtures/mcp-http-server.mjs`、`crates/prologue-host-tauri/tests/mcp_network.rs`。
 
-不改 stdio、Tool/Effect/Agent/Skill、Flyleaf、依赖/lockfile、现有凭据模块或 Main 验收脚本；需要超范围先报告具体原因。共享文档、Contract、队列仅 Main 改。
+不改 stdio、Tool/Effect/Agent/Skill、消费 App、依赖/lockfile、现有凭据模块或 Main 验收脚本；需要超范围先报告具体原因。共享文档、Contract、队列仅 Main 改。
 
 ## 验收和命令
 
@@ -64,7 +64,7 @@ Main 在审查阶段发现了会话关闭、SSE 早结算、取消收尾和可�
 
 ## 最终验收（2026-09-12，Main 已审查并集成）
 
-完成等级：SDK、Node 与原生命令层功能可用。所有允许生产改动已按原基线核对后集成；完整 scoped diff 及最后四文件修复均由 Main 审查。未 commit / push。真实 WebView、真实 Provider 与 Flyleaf 服务器配置/选择仍归消费方完成门，尚未据此声称产品内部完整。
+完成等级：SDK、Node 与原生命令层功能可用。所有允许生产改动已按原基线核对后集成；完整 scoped diff 及最后四文件修复均由 Main 审查。未 commit / push。真实 WebView、真实 Provider 与 消费 App 服务器配置/选择仍归消费方完成门，尚未据此声称产品内部完整。
 
 | 验收行为 | 结果与证据 |
 | --- | --- |

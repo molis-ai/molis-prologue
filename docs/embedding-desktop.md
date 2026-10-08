@@ -63,7 +63,7 @@ import { createRuntime } from "@prologue/sdk";
 import { createTauriHost } from "@prologue/sdk/tauri";
 
 const runtime = await createRuntime({
-  app: { appId: "flyleaf.desktop", appVersion: "1.0.0" },
+  app: { appId: "notes.desktop", appVersion: "1.0.0" },
   host: createTauriHost(),
   preset: "local-agent",
   // 出网默认全关。**不声明就一次也出不去。**
@@ -124,7 +124,7 @@ externalize」的警告，让人以为哪里配错了——而它其实只是死
 
 ## 六、`file:` 依赖要先构建
 
-如果你像 FlyLeaf 那样用 `"@prologue/sdk": "file:../prologue/packages/sdk"`，
+如果你像 消费 App 那样用 `"@prologue/sdk": "file:../prologue/packages/sdk"`，
 那 **Prologue 得先构建过**——`exports` 指向 `dist/`，而 `dist/` 不进版本库。
 
 ```bash

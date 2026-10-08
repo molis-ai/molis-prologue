@@ -18,7 +18,7 @@ import {
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
-/** Flyleaf git-delivery 清单点名的四件。Skill 要求不能少。 */
+/** 消费 App git-delivery 清单点名的四件。Skill 要求不能少。 */
 const GIT_TOOLS = ["git.status", "git.diff", "git.prepare", "git.execute"] as const;
 
 /** Advertised OpenAI-compatible names. Independent of production encoding. */

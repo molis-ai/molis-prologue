@@ -1,6 +1,6 @@
 # Session 场景包重新绑定与执行器隔离
 
-状态：Accepted and integrated，2026-09-12。真实消费者是 Flyleaf 当前 Git Work Item 的 Coding Agent Git 方法。仅修复第 20 段已完成场景包的消费缺口，不启动新场景，不改变工具副作用或审批语义。
+状态：Accepted and integrated，2026-09-12。真实消费者是 消费 App 当前 Git Work Item 的 Coding Agent Git 方法。仅修复第 20 段已完成场景包的消费缺口，不启动新场景，不改变工具副作用或审批语义。
 
 ## 目标和证据
 
@@ -14,7 +14,7 @@
 - 关闭 Runtime 再打开同一存储中的 Session，`sessions.open(ref, { pack, executors })` 的第二个参数当前被忽略，公开类型也不接受它；原会话能找到，但贡献执行器未被调用。
 - 第二次 `sessions.create` 使用同一个 pack 会重新 prepare/enable，撞上工具已登记；失败清理还可能移除另一会话正在用的全局执行器。
 
-最初独立探针使用公共构建 SDK、受控模型帧和真实 Run/工具分派复现上述问题。修复后同一探针通过；另以两个真实 Node 进程、Node Host 磁盘存储和本机 HTTPS 模型替身完成原会话重开验收。此处不作为真实 Provider 或 Flyleaf 桌面验收。
+最初独立探针使用公共构建 SDK、受控模型帧和真实 Run/工具分派复现上述问题。修复后同一探针通过；另以两个真实 Node 进程、Node Host 磁盘存储和本机 HTTPS 模型替身完成原会话重开验收。此处不作为真实 Provider 或 消费 App 桌面验收。
 
 ## 输入、输出、窄口与主人
 
@@ -29,7 +29,7 @@
 
 ## 四层
 
-硬边界是 Session 隔离、每 Run 冻结、统一目录与审批、失败无半安装。可替换的是 App 提供的执行器实现。App 配置的是当前 Session 的包与回调。终端用户选择任务和恢复哪个会话，由消费 App 呈现；SDK 不增加 Flyleaf/Git 业务。
+硬边界是 Session 隔离、每 Run 冻结、统一目录与审批、失败无半安装。可替换的是 App 提供的执行器实现。App 配置的是当前 Session 的包与回调。终端用户选择任务和恢复哪个会话，由消费 App 呈现；SDK 不增加消费 App 或 Git 业务。
 
 ## 允许修改范围
 
@@ -43,7 +43,7 @@
 4. Node Host 真实存储中创建 Session/完成一轮 → Runtime 关闭 → 新 Runtime 明确 open 原 ref 并重新提供包/回调 → 再执行贡献工具且保留原历史。只调用 create 新 Session 不算恢复。
 5. bare Session 看不到别人的贡献；原包的工具照常过 Effect/审批，拒绝时执行计数为零；原内置工具仍能用。原有场景包定向回归通过。
 
-命令：定向 `vitest run packages/sdk/test/scenario-pack.test.ts` 及新增相关文件；`pnpm --filter @prologue/sdk build`；Main 公开 SDK 独立探针和真实 Node 存储验收。通过后才集成并更新此合同；Flyleaf 真实模型与 Tauri Git 结果仍由父 Work Item 验证。
+命令：定向 `vitest run packages/sdk/test/scenario-pack.test.ts` 及新增相关文件；`pnpm --filter @prologue/sdk build`；Main 公开 SDK 独立探针和真实 Node 存储验收。通过后才集成并更新此合同；消费 App 真实模型与 Tauri Git 结果仍由父 Work Item 验证。
 
 
 ## 验收结果（2026-09-12）
@@ -53,4 +53,4 @@
 - 通过：两个独立 Node 进程使用真实 Node Host 存储；第二进程打开原 Session id，保留首轮用户历史，调用重新提供的执行器，最终由一轮增加为两轮。使用公共构建 SDK 入口和真实工具分派；模型帧由本机 HTTPS 替身提供。
 - 通过：正式 SDK TypeScript 构建；正式工作树场景包与绑定测试 76 项；正式编译产物上的独立 Run 隔离/重开与 Node 双进程验收。
 - 扩大定向回归：124 项中 122 项通过；`runtime-preset-shutdown` 的创建计数及 `approval-attribution` 的三角色审批各一项失败，已在改动前快照独立复现相同断言，作为既有问题保留，本项未改其语义。
-- 已按六文件白名单集成生产与行为测试，集成前正式允许路径无独立漂移。没有 commit/push。Flyleaf 的真实 Provider、Git 审批与原生结果由其父 Work Item 继续验收。
+- 已按六文件白名单集成生产与行为测试，集成前正式允许路径无独立漂移。没有 commit/push。消费 App 的真实 Provider、Git 审批与原生结果由其父 Work Item 继续验收。

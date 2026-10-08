@@ -50,4 +50,4 @@ Memory、Session——AppData 不是它们。导出与搬家在后面的段。
 
 补了 `tsconfig.build.json` + `pnpm build`，`exports` 改指 `dist/`，并加了一条**只碰 `dist/` 的消费者冒烟**：在包外面的临时目录里跑一个脚本，起 Runtime、登记集合、写读一条、确认「没挂校验器就不可用」。产物里也不许留 `../src/` 的路径——所以发布构建关掉了 source map（它们指回不随包发布的 `src/`，装到别人项目里只是一堆解析不到的路径）。
 
-这一条同时是 FlyLeaf 桌面端要能 `import` 的前提。
+这一条同时是 消费 App 桌面端要能 `import` 的前提。

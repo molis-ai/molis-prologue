@@ -105,12 +105,12 @@ fn accepts_the_owner_scoped_kind_that_the_runtime_composes() {
 
     // 真实形状：appId 里有点，分隔符是 `~`。
     let record = store
-        .commit("flyleaf.desktop~session", "s-1", 0, serde_json::json!({"a": 1}), None)
+        .commit("notes.desktop~session", "s-1", 0, serde_json::json!({"a": 1}), None)
         .expect("owner-scoped kind must be accepted");
-    assert_eq!(record.kind, "flyleaf.desktop~session");
+    assert_eq!(record.kind, "notes.desktop~session");
 
     // 读得回来，说明它真的落盘了而不是被当成非法片段。
-    let back = store.get("flyleaf.desktop~session", "s-1").expect("get");
+    let back = store.get("notes.desktop~session", "s-1").expect("get");
     assert!(back.is_some());
 
     // `~` 开头仍然拒：第一个字符必须是字母或数字，和 JS 侧一致。

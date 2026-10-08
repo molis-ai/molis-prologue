@@ -2,7 +2,7 @@
 
 > 状态：**done**（2026-10-01）。阶段 0（只读审计）已完成；你已批准 P1–P3 与 K1、K2 / K3、Q9，**阶段 1 守卫与这几批整改已执行，未提交**；之后按 Goal §四 步骤 2 与 §五（`createRuntime` 不再是单个巨函数）又做了 P5；你再裁决了 Q5、Q6、Q7、P4 与 Q10，这几项也已执行；最后你又授权了原先留作下一轮候选的三项——F10（`createWorkspaceMutator`）、F8（`makeSession` 的 `fork`）、Q8（`driveAgentLoop` 的 `LoopState`），也已执行（执行记录与更正见 §0.4，其中 Q8 有一处**不是纯搬家**的说明，见更正 9）。正文 §1–§11 是阶段 0 的审计原文，数字有更正处已就地标出。
 > 来源：Goal「架构防腐与存量逻辑大扫除」（2026-10-01）。依据：[`AGENTS.md`](../../AGENTS.md) §3、§5、§6；[`architecture.md`](../product/architecture.md) §3.1、§13、§15。
-> 范围：`packages/sdk/src`（267 文件 / 77845 行）、`packages/sdk/test`（331 文件）、`crates/`（23 个 Rust 文件 / 9301 行），以及本机 5 个真实消费者（flyleaf、molis-story、goalboard、molis-work、molis-tool）对公开面的实际使用。
+> 范围：`packages/sdk/src`（267 文件 / 77845 行）、`packages/sdk/test`（331 文件）、`crates/`（23 个 Rust 文件 / 9301 行），以及本机 5 个真实消费者（消费 App、molis-story、goalboard、molis-work、molis-tool）对公开面的实际使用。
 > 方法与口径见文末附 A。结论里的每个数字都能用那里的方法复现；能长期成立的检查已列入 §9，那才是它们的常驻形式。
 
 ## 0. 先看这里

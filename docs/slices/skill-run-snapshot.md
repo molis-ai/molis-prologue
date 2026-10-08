@@ -1,6 +1,6 @@
 # Skill 在一次 Run 内保持启动时的精确定义
 
-日期：2026-09-11。状态：SDK 功能可用，已验收集成。类型：已完成 Skill 定义/发现能力的真实消费缺陷修复，不开启其他排期。消费者：[Flyleaf Skill/MCP 本项合同](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。完成等级：本项 SDK 功能可用；产品内部完整由 Flyleaf 真实任务验收。
+日期：2026-09-11。状态：SDK 功能可用，已验收集成。类型：已完成 Skill 定义/发现能力的真实消费缺陷修复，不开启其他排期。消费者：[消费 App Skill/MCP 本项合同](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。完成等级：本项 SDK 功能可用；产品内部完整由 消费 App 真实任务验收。
 
 ## 目标、证据和主人
 
@@ -8,7 +8,7 @@
 
 Main 通过构建后的公开 `createRuntime` / `startAgentRun` / `skills.update` 复现：启动 Run，在第一个模型请求派出前用 Host Promise gate 阻止返回；更新 `method@1` 正文后释放，Run 的真实 `invoke-skill` 工具结果读到 `CHANGED AFTER RUN START`。测试来源是 `/private/tmp/flyleaf-skill-mcp-preflight/runtime-preflight.mjs`；使用测试 Host 的可控模型响应，断言真实生产循环工具结果。根因是调用器三处重新访问活的 SkillRegistry；目录和定义未形成同一份 Run 快照。registry 注释声称 Run 已握着副本，与实际接线不符。
 
-Prologue 拥有 Skill 的精确定义和 Run 快照。Flyleaf 只登记声明和传选择，不能复制一套快照缓存补这个洞。
+Prologue 拥有 Skill 的精确定义和 Run 快照。消费 App 只登记声明和传选择，不能复制一套快照缓存补这个洞。
 
 ## 唯一行为合同
 
@@ -27,7 +27,7 @@ Prologue 拥有 Skill 的精确定义和 Run 快照。Flyleaf 只登记声明和
 
 生产：`packages/sdk/src/skill/core/definition.ts`、`packages/sdk/src/skill/core/index.ts`、`packages/sdk/src/skill/api/index.ts`、`packages/sdk/src/composition/core/runtime.ts`、`packages/sdk/src/composition/core/surfaces.ts`。如已有 export * 已覆盖，不改无必要 barrel。不得改其他生产文件；需要新增窄口可放当前 definition 的完整职责中，避免为单函数新建文件。
 
-测试：`packages/sdk/test/skill-run-snapshot.test.ts`、必要的现有 `skill-execute.live.test.ts` / `skill-recipe.live.test.ts`。Main 独立验收不交给 writer 改。文档、队列、README 由 Main 维护。当前 compression、tool、Host、MCP、Character 与 Flyleaf 生产代码不可修改。
+测试：`packages/sdk/test/skill-run-snapshot.test.ts`、必要的现有 `skill-execute.live.test.ts` / `skill-recipe.live.test.ts`。Main 独立验收不交给 writer 改。文档、队列、README 由 Main 维护。当前 compression、tool、Host、MCP、Character 与 消费 App 生产代码不可修改。
 
 唯一 writer 为 Grok CLI / grok-4.6 / xhigh，在当前 Prologue 的隔离副本实施。读相关 AGENTS 和上述需求；不访问任何真实凭据、`.env`、其他工作目录、Archive；不 Git 写入、安装依赖或创建 subagent。
 
@@ -36,9 +36,9 @@ Prologue 拥有 Skill 的精确定义和 Run 快照。Flyleaf 只登记声明和
 - 定向回归以真实 Runtime/工具结果验证 update、unregister、原对象嵌套修改、启动后新增版本不可见、下一次 Run 和两个 Run 交错、未选 Skill 与项目撤权。每条断言对应真实行为；不只验 clone 字段。
 - `./node_modules/.bin/vitest run packages/sdk/test/skill-run-snapshot.test.ts packages/sdk/test/skill-execute.live.test.ts packages/sdk/test/skill-recipe.live.test.ts`（先确认现有测试名，缺文件不伪造）。
 - `./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json --pretty false`；完整 typecheck 的现有 14 条测试诊断不属本刀。
-- Main 用保持首请求 gate 的独立公开入口检查更新/注销和实际工具结果，然后审查 scoped diff 并集成。集成后真实 Tauri 模型调用由 Flyleaf 同一项继续完成。
+- Main 用保持首请求 gate 的独立公开入口检查更新/注销和实际工具结果，然后审查 scoped diff 并集成。集成后真实 Tauri 模型调用由 消费 App 同一项继续完成。
 
-交付改了哪些文件、快照生成/消费在哪里、针对性测试与构建结果；失败给出明确调用链和证据，不扩大实现。功能可用不冒充 Flyleaf 产品内部完整。
+交付改了哪些文件、快照生成/消费在哪里、针对性测试与构建结果；失败给出明确调用链和证据，不扩大实现。功能可用不冒充 消费 App 产品内部完整。
 
 
 ## 2026-09-12 验收结果
@@ -49,4 +49,4 @@ Grok CLI / grok-4.6 / xhigh 在隔离副本实现。Main 审查并集成三个�
 
 日志与脚本在 `/private/tmp/flyleaf-skill-mcp-preflight`：`skill-tests.log`、`skill-original-build.log`、`skill-acceptance-original.log`、`accept-skill-snapshot.mjs`。Grok 首次验证因隔离副本把 Vite 缓存也指向只读依赖目录而未运行，随后一条不在允许命令集里的诊断命令被其本地权限策略取消；Main 改成副本独立缓存并完成全部验证。不是产品失败，也未绕过原仓或扩大 worker 写权限。
 
-本刀不涉及 Host/Provider/Native 行为；模型用可控 Host 响应验证真实生产循环时序。Flyleaf 的真实 Tauri/模型方法效果门仍未运行，SDK 功能完成不代替产品内部完整。未做 Git 写入。
+本刀不涉及 Host/Provider/Native 行为；模型用可控 Host 响应验证真实生产循环时序。消费 App 的真实 Tauri/模型方法效果门仍未运行，SDK 功能完成不代替产品内部完整。未做 Git 写入。

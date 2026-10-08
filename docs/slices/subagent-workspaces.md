@@ -1,6 +1,6 @@
 # 子任务独立授权目录与执行前观察
 
-状态：2026-09-13 SDK 前置已实现、集成并验收。Flyleaf 队列当前「多 writer 在隔离 worktree 中工作并整合」的必要前置；不推进 Prologue 新场景，不将本前置通过写成 Flyleaf 内部完整。
+状态：2026-09-13 SDK 前置已实现、集成并验收。消费 App 队列当前「多 writer 在隔离 worktree 中工作并整合」的必要前置；不推进 Prologue 新场景，不将本前置通过写成 消费 App 内部完整。
 
 ## 目标、证据与主人
 
@@ -37,7 +37,7 @@
 
 应用回调在首个子 Provider/工具前观察，并能看到/批准真实写 Effect；持久与 ephemeral、回调失败、父取消、持久提交失败皆无漏执行/永远 running/并发名额泄漏。真实 Node Host 两个进程恢复 workspace 来源和结果，计数证明零模型/工具/回调重放。既有 subagent 回归、角色和结构测试通过；主会话用独立 expected 验证并对关键根选择/屏障故意改错确认测试敏感。
 
-命令：`./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`、`./node_modules/.bin/vitest run packages/sdk/test/subagent*.test.ts`。真实 Provider 验收在 Flyleaf 父合同；当前 SDK 全量 typecheck 的 14 条既有测试诊断与四项既有回归失败须和基线区分，不能宣称全绿。
+命令：`./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`、`./node_modules/.bin/vitest run packages/sdk/test/subagent*.test.ts`。真实 Provider 验收在 消费 App 父合同；当前 SDK 全量 typecheck 的 14 条既有测试诊断与四项既有回归失败须和基线区分，不能宣称全绿。
 
 
 ## 首轮独立验收后的修正（2026-09-13）
@@ -58,4 +58,4 @@
 
 首轮发现的根档位未冻结、错误 revision 被接受已修复并通过真实行为回归。新增测试曾因未回答父 dispatch 审批而超时；仅修正夹具的策略范围，写入仍经真实 Pending，原 readonly 零写断言保留。没有为绿色改生产语义。
 
-通过的是 SDK 消费前置，Git/Tauri/Writers UI 与整合仍在 Flyleaf 父合同继续。本次未重跑 SDK 全量检查；先前记录的全量 typecheck 14 条既有测试诊断与 4 项既有回归失败不在本项修复范围，也未据此宣称全量绿色。
+通过的是 SDK 消费前置，Git/Tauri/Writers UI 与整合仍在 消费 App 父合同继续。本次未重跑 SDK 全量检查；先前记录的全量 typecheck 14 条既有测试诊断与 4 项既有回归失败不在本项修复范围，也未据此宣称全量绿色。

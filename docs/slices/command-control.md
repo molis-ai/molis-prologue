@@ -2,7 +2,7 @@
 
 ## 消费者、依据与目标
 
-消费者是 Flyleaf [当前 Flyleaf Work Item](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/run-controls/spec.md) 的 Coding Agent 修改—验证循环。依据 Prologue 工作区 command、Agent control、副作用 chain 和 Host 分册；本项为已宣称完成能力的真实消费回归，不推进后台命令、PTY 或新的场景。
+消费者是消费 App 的[当前 Work Item](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/run-controls/spec.md) 的 Coding Agent 修改—验证循环。依据 Prologue 工作区 command、Agent control、副作用 chain 和 Host 分册；本项为已宣称完成能力的真实消费回归，不推进后台命令、PTY 或新的场景。
 
 运行规则由 Prologue 的 docs/slices/requirement-order.md 和本补充合同承载。主会话维护文档、独立验收；Grok CLI / grok-4.6 / xhigh 是唯一生产 writer。
 
@@ -25,7 +25,7 @@
 
 沿用已发布的 EffectProposal.reviewRef 和资源读口，新增公开 CommandReview v1（kind 为 workspace-command）。载荷来自同一实际不可变 CommandPlan，至少包括 rootRef、executable、分项 argv、根内 cwd、envAllowlist 名称、timeoutMs、escalate 及可关联实际操作的身份。环境值、绝对根和凭据不进入预览。资源必须在 awaiting 通知前完整可读；不能由 App 重新 prepare、重读参数或解析拼接摘要来重建审批内容。
 
-fingerprint 必须区分实际授权根与真实 Run，且 Agent 在同 Run 的每次明确新工具调用具有可信的调用身份。新调用重新审批，绝不复用旧批准；同一计划重派仍受原先最多一次约束。可信身份由执行侧生成/传递，不把模型提供的 tool call id 当全局唯一，不靠 Flyleaf 加随机 argv 绕过旧判断。prepareCommand 可以增加窄的 operationKey，系统执行器按当前 Run 内调用次序给出；直接 App 不提供时保留同计划幂等并至少绑定 root/Run。取消 commandId 与“批准的是哪次操作”分别表达，取消凭据不作为内容指纹的随机盐。
+fingerprint 必须区分实际授权根与真实 Run，且 Agent 在同 Run 的每次明确新工具调用具有可信的调用身份。新调用重新审批，绝不复用旧批准；同一计划重派仍受原先最多一次约束。可信身份由执行侧生成/传递，不把模型提供的 tool call id 当全局唯一，不靠 消费 App 加随机 argv 绕过旧判断。prepareCommand 可以增加窄的 operationKey，系统执行器按当前 Run 内调用次序给出；直接 App 不提供时保留同计划幂等并至少绑定 root/Run。取消 commandId 与“批准的是哪次操作”分别表达，取消凭据不作为内容指纹的随机盐。
 
 ### 取消与输出
 
@@ -55,7 +55,7 @@ Rust：crates/prologue-host-tauri/src/mutation.rs、lib.rs 的前台命令/取�
 - 真实 Node 同 Run 相同命令两次调用、同 Session 新 Run 和两个授权根分别执行，实际磁盘计数与审批次数一致；同一计划重派仍不能重复执行。expected 独立于实现生成。
 - 真实 Node 与 Rust 子进程及孙进程取消/超时后不再产生延迟磁盘写入；取消批准前、执行中、已完成后语义准确；不影响另一 Run。Run/工具超时路径均验证，不能只调底层 cancelCommand 自证。
 - 真实成功/非零退出 stdout/stderr、64 KiB 以上输出、启动失败、取消、超时均得到准确状态。双管道大量输出不能卡到超时；计数/截断与最终回执一致。
-- 相关公开调用测试、SDK build、定向回归和 Rust command 测试通过；最后由 Flyleaf 真 Tauri + 真实 Provider 验收完整路径。没有真实桌面证据不宣称整个消费项完成。
+- 相关公开调用测试、SDK build、定向回归和 Rust command 测试通过；最后由 消费 App 真 Tauri + 真实 Provider 验收完整路径。没有真实桌面证据不宣称整个消费项完成。
 
 命令：./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json；仓库现有 Vitest 定向命令（--configLoader native）；cargo test --offline --manifest-path crates/Cargo.toml -p prologue-host-tauri --test mutation 与相关 IPC 测试。原仓已有的全量类型检查基线诊断单列，不夹带修复。
 
@@ -73,10 +73,10 @@ Rust：crates/prologue-host-tauri/src/mutation.rs、lib.rs 的前台命令/取�
 - Cargo mutation 16 项通过；Tauri 插件 IPC 7 项通过。IPC 首次在沙箱内因无法创建随机测试 app 的租约目录失败，经仅用于隔离测试数据的权限提升后通过；未改变生产语义。
 - Grok 的 SDK 定向测试涵盖命令、取消、证据、补丁审查、工具期限、后台命令和角色控制，最终相关批次通过。最初隔离快照缺 tsconfig.base.json，主会话补入未修改的原配置后 SDK build 通过，这不是生产代码类型错误。
 
-SDK 与真实 Host 前置达到功能可用。Flyleaf 的真实模型、审查窗口和输出体验尚未运行，最终消费完成门仍在 command-interface.md，不能用本页代替桌面验收。暂停、压缩与恢复不在这次生产改动内。
+SDK 与真实 Host 前置达到功能可用。消费 App 的真实模型、审查窗口和输出体验尚未运行，最终消费完成门仍在 command-interface.md，不能用本页代替桌面验收。暂停、压缩与恢复不在这次生产改动内。
 
 ## Tool-deadline reason correction (2026-09-10)
 
-Flyleaf consumer acceptance found that the real 30-second tool deadline stopped the process but lost its cause: the Host correctly returned cancelled=true and timedOut=false. WorkspaceCommandReceipt and CheckEvidence now carry optional stopReason (cancelled or timed-out) from the existing foreground cancellation seam. Raw Host flags are preserved; the first accepted stop intent wins, natural completion is not relabelled, and pre-dispatch expiry starts no process. The system-tool observation also states the real reason.
+The consumer app's acceptance found that the real 30-second tool deadline stopped the process but lost its cause: the Host correctly returned cancelled=true and timedOut=false. WorkspaceCommandReceipt and CheckEvidence now carry optional stopReason (cancelled or timed-out) from the existing foreground cancellation seam. Raw Host flags are preserved; the first accepted stop intent wins, natural completion is not relabelled, and pre-dispatch expiry starts no process. The system-tool observation also states the real reason.
 
-The 3 source and 4 test files were reviewed and integrated after unchanged original preimages were checked. SDK production build and 31 focused tests passed. Independent public SDK + real Node default-deadline acceptance returned stopReason=timed-out with the raw cancelled=true flag. Flyleaf mapping and real desktop acceptance remain in the current consumer slice; this does not complete the parent controls/compaction/recovery item.
+The 3 source and 4 test files were reviewed and integrated after unchanged original preimages were checked. SDK production build and 31 focused tests passed. Independent public SDK + real Node default-deadline acceptance returned stopReason=timed-out with the raw cancelled=true flag. Consumer app mapping and real desktop acceptance remain in the current consumer slice; this does not complete the parent controls/compaction/recovery item.

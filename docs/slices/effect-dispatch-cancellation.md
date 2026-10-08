@@ -1,14 +1,14 @@
 # 派出等待中的取消结果与真实执行一致
 
-状态：2026-09-11 SDK 修复已独立验收并集成，原仓 SDK 已重建；真实 Node 派出/取消交错和未知结果消费通过。完成等级为 SDK 副作用派出/取消入口功能可用；不代替 Flyleaf 原生交互或跨进程恢复完成门。
+状态：2026-09-11 SDK 修复已独立验收并集成，原仓 SDK 已重建；真实 Node 派出/取消交错和未知结果消费通过。完成等级为 SDK 副作用派出/取消入口功能可用；不代替 消费 App 原生交互或跨进程恢复完成门。
 
 ## 目标与事实
 
-依据 kernel/effect-policy/chain.md 的“已授权仍未执行”“取消尚未派出的提案”“已派出不能用取消冒充”及 Flyleaf run-controls/checkpoint-interface 合同。用户收到取消成功，就不能随后发生该次写入；若已进入不可撤回的派出窗口，API 必须明确拒绝取消并保留真实回执或需对账结果。
+依据 kernel/effect-policy/chain.md 的“已授权仍未执行”“取消尚未派出的提案”“已派出不能用取消冒充”及 消费 App run-controls/checkpoint-interface 合同。用户收到取消成功，就不能随后发生该次写入；若已进入不可撤回的派出窗口，API 必须明确拒绝取消并保留真实回执或需对账结果。
 
 主会话独立测试 `/private/tmp/flyleaf-run-commands-m9vdrcnt/acceptance/checkpoint-dispatch-cancel-public.test.ts` 只导入公开 SDK/Node Host：真实修改 draft.txt 为 Edited，产生并批准真实检查点回退，在 Host.openDispatch 调用进入而实际登记还未完成处设置 Promise 门闩；此时目标写入计数为零。effects.cancel 返回 cancelled。放行后同一回退却成功把磁盘恢复为 Original。没有模型、外网或用户文件；合成目录已清理。
 
-根因：EffectChain.dispatch 在 await recheck / await openDispatch 之间保留 authorized，等待后不再核已取消状态；cancel 改成 cancelled 后，dispatch 覆盖为 dispatching 并执行。这是 Effect 写主人的竞态，不能由 adapter 另记取消状态或从 Workspace 绕开同一 Effect。Flyleaf 的“批准后一刻还没进入 dispatch 时应调用 effects.cancel”另由当前界面合同收尾，不在此复述实现。
+根因：EffectChain.dispatch 在 await recheck / await openDispatch 之间保留 authorized，等待后不再核已取消状态；cancel 改成 cancelled 后，dispatch 覆盖为 dispatching 并执行。这是 Effect 写主人的竞态，不能由 adapter 另记取消状态或从 Workspace 绕开同一 Effect。消费 App 的“批准后一刻还没进入 dispatch 时应调用 effects.cancel”另由当前界面合同收尾，不在此复述实现。
 
 ## 主人、范围与四层
 
@@ -45,10 +45,10 @@ EffectChain 唯一拥有操作状态和本进程派出互斥；Host 仍是跨进
 - Host 登记明确失败与结果未知：目标零执行，实际 Host 事实决定 failed / reconcile-required，不留下无法处理的 dispatching，不自动重试。
 - 既有审批/拒绝/过期、同指纹最多一次、未知对账、手动新操作 key 及已派出不能取消的回归保持。
 
-在 Prologue 根目录运行 `./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`；相关 Vitest 跑 effect-policy、effect-reconcile、pending、checkpoint-review、effect-dispatch-cancellation.live。主会话重跑独立 checkpoint-dispatch-cancel-public 及 Flyleaf adapter 的撤权场景。源码不改 Native，因此不为此重复整套 Rust 构建；Flyleaf 仍须完成自己的原生检查点验收。
+在 Prologue 根目录运行 `./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`；相关 Vitest 跑 effect-policy、effect-reconcile、pending、checkpoint-review、effect-dispatch-cancellation.live。主会话重跑独立 checkpoint-dispatch-cancel-public 及 消费 App adapter 的撤权场景。源码不改 Native，因此不为此重复整套 Rust 构建；消费 App 仍须完成自己的原生检查点验收。
 
 ## 已知未完成
 
 本项不解决崩溃后 Run、Effect 和完整 Review 资源的持久恢复，也不解决摘要事实漂移。父项继续保持未完成，不以此局部竞态修复宣称执行恢复已完整。
 
-2026-09-11 本切片已验收并集成：SDK build 通过；相关五文件 66 项通过；主会话公开 SDK/真实 Node/adapter 三文件 17 项通过。原仓 4 文件经并发改动检查后集成。Node/Native Host 代码未改，不重复 Rust 组。Flyleaf 另有未知登记结果投影为 unavailable 的消费问题，按其检查点合同收尾；该问题不改变已验证的 Effect 终态和取消边界。跨进程恢复仍未完成。
+2026-09-11 本切片已验收并集成：SDK build 通过；相关五文件 66 项通过；主会话公开 SDK/真实 Node/adapter 三文件 17 项通过。原仓 4 文件经并发改动检查后集成。Node/Native Host 代码未改，不重复 Rust 组。消费 App 另有未知登记结果投影为 unavailable 的消费问题，按其检查点合同收尾；该问题不改变已验证的 Effect 终态和取消边界。跨进程恢复仍未完成。

@@ -2,7 +2,7 @@
 
 ## 用户结果与事实
 
-Flyleaf 当前只读 Coding Agent 项要求用户继续提问时模型仍知道此前双方说过什么，重开已完成会话后也成立。Session 是 Prologue 的执行消息主人，消费 App 不复制执行正文数据库、不自行回放成一条新用户消息。
+消费 App 当前只读 Coding Agent 项要求用户继续提问时模型仍知道此前双方说过什么，重开已完成会话后也成立。Session 是 Prologue 的执行消息主人，消费 App 不复制执行正文数据库、不自行回放成一条新用户消息。
 
 2026-09-09 独立公开 SDK 验证：同一 Session 的第二个 startAgentRun 只传新问题，实际 Provider 请求不含第一轮用户 TOKEN-ALPHA 或回答 TOKEN-BETA；若手动传 user/assistant/user，agent-context 将三条都标为 source=user，线上的三个 role 全为 user。复现仅用 Memory Host 观察公开协议请求，不是模型行为证据。现有 Session.replay/terminalRuns 能恢复事件账，缺的是显式续聊接入。
 
@@ -32,15 +32,15 @@ Flyleaf 当前只读 Coding Agent 项要求用户继续提问时模型仍知道�
 1. 连续至少三轮实际协议请求保留独立 user/assistant 顺序、无倍增或丢前文；新 prompt 事件只记录本轮新用户输入，历史无重复工具派出。
 2. 新 Session、另一 App、取消与失败部分答案、缺账、提交失败、预算不足，结果与最终事件/存储/出网副作用一致。
 3. 第一轮终态后立刻发第二轮，制造真实慢提交交错；历史等待提交而不丢轮。故意删掉历史或变更 assistant 身份，关键断言稳定失败。
-4. Node Host 真实临时目录上关 Runtime→重开 Session→继续，前文保持而不重放执行。真实 Provider 与最终 Flyleaf Tauri 连续问答作为真实消费完成门，未跑明确记未跑。
+4. Node Host 真实临时目录上关 Runtime→重开 Session→继续，前文保持而不重放执行。真实 Provider 与最终 消费 App Tauri 连续问答作为真实消费完成门，未跑明确记未跑。
 
 ## 2026-09-09 接口验收
 
 Grok CLI / grok-4.6 / xhigh 实现，经主会话独立验收后无冲突集成。17 项新测试与 101 项现有 Context/Session/Character/Agent 回归通过，SDK 构建通过。新增测试 6 处类型错误已由原 writer 修正；全仓类型检查只剩与基线相同的 10 处无关错误。
 
-独立公开 SDK 请求检查覆盖 OpenAI-compatible 与 Anthropic-compatible：原 user/assistant 身份与顺序、新会话隔离、提交失败时 startAgentRun 零新请求均通过。独立副本故意把历史 assistant 转为 user，三轮请求断言稳定失败，确认测试能抓住已复现根因。Node Host 测试使用真实加密落盘与重开，Provider 使用脚本替代；真实 Provider 与 Flyleaf Tauri 尚未跑，相关队列仍保持补验收。
+独立公开 SDK 请求检查覆盖 OpenAI-compatible 与 Anthropic-compatible：原 user/assistant 身份与顺序、新会话隔离、提交失败时 startAgentRun 零新请求均通过。独立副本故意把历史 assistant 转为 user，三轮请求断言稳定失败，确认测试能抓住已复现根因。Node Host 测试使用真实加密落盘与重开，Provider 使用脚本替代；真实 Provider 与 消费 App Tauri 尚未跑，相关队列仍保持补验收。
 
-Flyleaf 从第一轮起就使用 history: session，本轮事件只记录新用户任务。投影读取已有事件的角色，不恢复旧版本事件从未保存的更细来源；不在本项迁移旧应用的聊天记录或复原已丢失的来源标签。
+消费 App 从第一轮起就使用 history: session，本轮事件只记录新用户任务。投影读取已有事件的角色，不恢复旧版本事件从未保存的更细来源；不在本项迁移旧应用的聊天记录或复原已丢失的来源标签。
 
 ## 2026-09-15 修一条用例里的两个数
 

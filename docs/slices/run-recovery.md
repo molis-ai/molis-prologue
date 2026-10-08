@@ -1,10 +1,10 @@
 # 重启后仍能找到未结束的 Run
 
-状态：2026-09-11 已独立验收并集成。持久 Run 的开始记录、终态提交、只读恢复及通知顺序已功能可用；最终证据见文末。Effect/Pending/完整 Review 和 Flyleaf 真桌面恢复不在本切片完成结论内。
+状态：2026-09-11 已独立验收并集成。持久 Run 的开始记录、终态提交、只读恢复及通知顺序已功能可用；最终证据见文末。Effect/Pending/完整 Review 和 消费 App 真桌面恢复不在本切片完成结论内。
 
 ## 用户结果、依据与现状
 
-依据 kernel/session/run.md、modules/observability/open-work.md 及 Flyleaf run-controls 父项。用户重启后能找到未结束任务属于哪条 Session、何时开始；已落定的 Run 继续按原引用回放，启动和查询本身零模型、零文件写入、零命令重放。
+依据 kernel/session/run.md、modules/observability/open-work.md 及 消费 App run-controls 父项。用户重启后能找到未结束任务属于哪条 Session、何时开始；已落定的 Run 继续按原引用回放，启动和查询本身零模型、零文件写入、零命令重放。
 
 独立 acceptance/restart-public.test.ts 的 run 场景：通过公开 SDK 启动真实 Node 存储的 Agent Run，在公开 listOpenWork 已返回该 Run 后杀掉本次测试子进程。同一存储新建 Runtime，原 Session 可打开，但 Run 丢失，列表 items=[] / unavailable=[]。Session 目前只在 recordTerminal 提交 RUN_KIND 与终态目录，非终态只有内存。该证据不是正常 shutdown 或内存重建。
 
@@ -55,7 +55,7 @@ Session.startRun → Run 同一预检/准备 → Session 持久写口 → 同一
 - 临时 Session 不留下恢复记录；不同 App 不可见，错误 Session 引用不能读；查询分页完整，实际损坏读口报告 unavailable 并保留其他类别结果。
 - 保留会话历史、分叉/导出/清除与现役 Agent 控制回归；所有 expected 独立于实现，不用源字符串、固定总数或正常 shutdown 代替崩溃边界。
 
-运行 SDK build：./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json；定向 Vitest 跑 Run 恢复、会话生命周期/对话/观测/关闭与已有 Agent 控制。主会话独立重跑 restart-public.test.ts 的非终态 Run 场景；其他三项仍属于后续 Effect/Review 恢复，不以它们未通过伪装本项阻塞已解决。真实 Flyleaf Tauri 恢复留在父项最终完成门。
+运行 SDK build：./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json；定向 Vitest 跑 Run 恢复、会话生命周期/对话/观测/关闭与已有 Agent 控制。主会话独立重跑 restart-public.test.ts 的非终态 Run 场景；其他三项仍属于后续 Effect/Review 恢复，不以它们未通过伪装本项阻塞已解决。真实 消费 App Tauri 恢复留在父项最终完成门。
 
 独立开始持久化失败基线：acceptance/run-start-durability-public.test.ts 经真实 Node Host storage.commit/commitBatch 拒绝 Run 记录，现役 startAgentRun 仍返回 started，而未先返回 SESSION_LEDGER_COMMIT_FAILED。测试只使用合成协议和自己创建的真实目录；后续取消清理。该用例约束的是执行前持久提交边界。
 
@@ -92,7 +92,7 @@ Session.startRun → Run 同一预检/准备 → Session 持久写口 → 同一
 
 ## 验收与集成结果（2026-09-11）
 
-本切片已验收并集成 13 个合同内代码/测试文件，原仓 SDK 重建通过。完成等级为持久 Run 与只读恢复入口功能可用；不代表 Effect/Review 或 Flyleaf 真桌面恢复完成。
+本切片已验收并集成 13 个合同内代码/测试文件，原仓 SDK 重建通过。完成等级为持久 Run 与只读恢复入口功能可用；不代表 Effect/Review 或 消费 App 真桌面恢复完成。
 
 | 完成门 | 结果与证据 |
 |---|---|
@@ -100,10 +100,10 @@ Session.startRun → Run 同一预检/准备 → Session 持久写口 → 同一
 | 强杀与原引用恢复 | 通过。公开列表确认后 SIGKILL 自有子进程，新 Runtime 找到同 Run/Session/Host 开始时刻，来源去重；终态、临时 Session、跨 App/Session 隔离由 SDK 真实进程与会话回归验证。查询没有模型、命令或目标文件重放。 |
 | 损坏与清除交错 | 通过。真实 Run 元数据损坏报告 unavailable(kind=run)；开始提交被挂起时清除 Session，迟到提交不会驱动模型或留下 Run 正文与恢复项。 |
 | 通知顺序与订阅历史 | 通过。实际文件读取一次、持久工具结果一次；三位实时观察者，以及在 prompt/tool-result 历史回放中暂停的新观察者均按顺序收到每条事件一次。失败基线实际观察到了重复和插队。 |
-| 消费兼容与构建 | 通过。最终 SDK 7 文件 120 项定向回归、主会话 6 文件 9 项独立真实 Node 验收。Flyleaf 原仓类型检查、37 文件 299 项测试、前端构建通过。旧终态提交夹具曾拦住新增开始记录并超时，已仅收窄夹具至真正终态，三个原断言通过。 |
-| 最终桌面恢复 | 未运行；留在 Flyleaf 父项。Native 本轮未修改，未重复原生测试或打包。Effect/Pending/完整 Review 恢复仍开放。 |
+| 消费兼容与构建 | 通过。最终 SDK 7 文件 120 项定向回归、主会话 6 文件 9 项独立真实 Node 验收。消费 App 原仓类型检查、37 文件 299 项测试、前端构建通过。旧终态提交夹具曾拦住新增开始记录并超时，已仅收窄夹具至真正终态，三个原断言通过。 |
+| 最终桌面恢复 | 未运行；留在 消费 App 父项。Native 本轮未修改，未重复原生测试或打包。Effect/Pending/完整 Review 恢复仍开放。 |
 
-独立命令：候选 flyleaf 中运行 `./node_modules/.bin/vitest run --config ../acceptance/vitest.config.ts run-event-reentrancy-public.test.ts run-event-history-public.test.ts run-start-durability-public.test.ts run-unavailable-public.test.ts run-purge-start-public.test.ts restart-public.test.ts -t 'one real tool|a late subscriber|a rejected durable|a completed event|a durable Run|purging while|a killed nonterminal'`。其余三条 Effect/Review 重启用例在此命令中跳过，不记为通过。
+独立命令：候选 消费 App 中运行 `./node_modules/.bin/vitest run --config ../acceptance/vitest.config.ts run-event-reentrancy-public.test.ts run-event-history-public.test.ts run-start-durability-public.test.ts run-unavailable-public.test.ts run-purge-start-public.test.ts restart-public.test.ts -t 'one real tool|a late subscriber|a rejected durable|a completed event|a durable Run|purging while|a killed nonterminal'`。其余三条 Effect/Review 重启用例在此命令中跳过，不记为通过。
 
 没有 commit、push、merge 或发布。公开 Session/Run 签名未变；终态等待持久提交的行为与原冻结合同一致。
 

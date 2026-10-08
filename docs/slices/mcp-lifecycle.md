@@ -1,6 +1,6 @@
 # MCP 的断开、取消和关闭必须到达实际会话
 
-日期：2026-09-11，更新：2026-09-12。状态：已验收并集成；SDK 141 项定向回归、候选和原仓构建通过。Main 独立真实 Host 验收覆盖主链 8 项、关闭/时序 5 项和 HTTP/取消收尾 3 项；最后改动后重跑受影响 8+3 项通过。此刀达到 SDK 功能可用。完整标准 HTTP、模型线上工具名及 Flyleaf 真桌面仍由后续子合同完成；Skill 产品原生验证暂待系统钥匙串授权，不降低其完成门。消费方为 Flyleaf 的 [Skill/MCP 本项](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。
+日期：2026-09-11，更新：2026-09-12。状态：已验收并集成；SDK 141 项定向回归、候选和原仓构建通过。Main 独立真实 Host 验收覆盖主链 8 项、关闭/时序 5 项和 HTTP/取消收尾 3 项；最后改动后重跑受影响 8+3 项通过。此刀达到 SDK 功能可用。完整标准 HTTP、模型线上工具名及 消费 App 真桌面仍由后续子合同完成；Skill 产品原生验证暂待系统钥匙串授权，不降低其完成门。消费方为 消费 App 的 [Skill/MCP 本项](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。
 
 ## 证据、目标、模块主人
 
@@ -10,7 +10,7 @@ Main 通过已构建 SDK 的公开 Runtime 和 Node Host 复现：`mcp.disconnec
 
 2026-09-12 Main 的 `mcp-effect-timeout-preflight.mjs` 使用同一 SDK/真实 Node Host 与进程验证：超时立即和服务端完成后，公开 `effects.readRecovery()` 均返回该 mutate-external Effect.state=failed。已发送操作的未知语义被 Tool deadline 结算成确定失败，因而行为 5 的最小 Tool 交接修复有实际证据。日志 `mcp-effect-timeout-before.log`。不要通过更改 EffectChain 全局失败语义修 MCP。
 
-根因：连接状态/快照归 mcp registry，实际 session 留在 composition 的私有 Map；失效没有传给 Map/传输。system tool runner 不传 ToolAbort；Run 的 runAbort 未接 MCP；HTTP 口也未接已有 Host cancelModelNetwork。修复在 Prologue；Flyleaf 不保存私有 session 或模拟停止。
+根因：连接状态/快照归 mcp registry，实际 session 留在 composition 的私有 Map；失效没有传给 Map/传输。system tool runner 不传 ToolAbort；Run 的 runAbort 未接 MCP；HTTP 口也未接已有 Host cancelModelNetwork。修复在 Prologue；消费 App 不保存私有 session 或模拟停止。
 
 2026-09-12 的调用链复查进一步确定：`ToolRegistration.version` 对 MCP 就是已准备的 shapeFingerprint，system-tools 可以随 connection/tool/args 传给实际 MCP 入口，在当前 session.tools 外发前调用既有形状复验。不能只用工具名查询新会话后直接发送。Tool deadline 已等待 abort listeners 的异步收尾，但会丢掉此期间工作 Promise 的 `EFFECT_RECONCILE_REQUIRED`，统一改成 TOOL_TIMEOUT；只需保留已明确产生的未知错误并带安全超时原因，EffectChain 已会将该码持久化为 reconcile-required，不改该链的全局语义。
 
@@ -36,7 +36,7 @@ MCP core 拥有连接/请求生命周期，纯 registry 的元数据与传输接
 
 在 Skill 快照候选独立验收并集成后，从当前树生成新隔离副本；不得复用旧原仓覆盖 Skill 修复。
 
-允许生产：`packages/sdk/src/mcp/core/connection.ts`、`protocol.ts`、`invoke.ts`、新 `lifecycle.ts`、`core/index.ts`、`mcp/api/index.ts`、`mcp/plugin/stdio.ts`、`http.ts`、`composition/core/runtime.ts`、`composition/core/system-tools.ts`、必要的 `tool/core/invoke.ts`。仅有必要公开导出时可改 `packages/sdk/src/index.ts`。不改 Host、Provider、Agent loop、compression、Skill、Character、Flyleaf 或数据库；若未知状态需超范围修改，先向 Main 报现有 dispatch 调用证据，再修合同。
+允许生产：`packages/sdk/src/mcp/core/connection.ts`、`protocol.ts`、`invoke.ts`、新 `lifecycle.ts`、`core/index.ts`、`mcp/api/index.ts`、`mcp/plugin/stdio.ts`、`http.ts`、`composition/core/runtime.ts`、`composition/core/system-tools.ts`、必要的 `tool/core/invoke.ts`。仅有必要公开导出时可改 `packages/sdk/src/index.ts`。不改 Host、Provider、Agent loop、compression、Skill、Character、消费 App 或数据库；若未知状态需超范围修改，先向 Main 报现有 dispatch 调用证据，再修合同。
 
 允许测试：新的 `packages/sdk/test/mcp-lifecycle.live.test.ts`，现有 `mcp-stdio.live.test.ts`、`mcp-http.live.test.ts`、`mcp-dispatch.live.test.ts`、`mcp-resources.live.test.ts`、`mcp-elicit-wire.live.test.ts`、`tool-timeout-hooks.test.ts`、`bounded-workflow.test.ts`（已有 connection/shape 纯状态测试），新受控 `packages/sdk/test/fixtures/mcp-lifecycle-server.mjs`。独立 Main 验收不交给 writer 修改。共享合同/README/队列由 Main 维护。
 
@@ -50,7 +50,7 @@ MCP core 拥有连接/请求生命周期，纯 registry 的元数据与传输接
 
 Main 已准备 `accept-mcp-lifecycle.mjs` 和独立 `mcp-acceptance-server.mjs`（尚未运行）。通过 SDK 构建包公开入口与真实 Node Host 验证撤权后旧调用、在途握手关闭、连接取消、重连形状漂移、超时后的持久未知与同连接双 Run 取消隔离。服务端坚持先 initialized 再 list，不从生产实现生成 expected；模型部分是受控请求，不冒充真实 Provider。HTTP 标准 fixture 与 Native 验证仍独立进行。
 
-本刀不等于 HTTP 标准兼容完成或 Native 安全验收通过；这些随后由同一 Flyleaf 队列项继续承担。
+本刀不等于 HTTP 标准兼容完成或 Native 安全验收通过；这些随后由同一 消费 App 队列项继续承担。
 
 2026-09-12 首轮候选：132 项合同测试与构建通过，Main 8 项独立验收通过；Main 补充真实时序/网络复现仍有四项 P1，未集成：同 id 重连在旧 close 完成前已经 connected、Host open 尚未返回时 shutdown 提前完成且进程仍活、自带 stdio requestTimeoutMs 未发 cancelled、HTTP 收到调用后断流将 Effect 写为 failed。按原合同集中修正，尤其保持会话关闭身份、等待 Host 在途工作以及未知结算一致；详细证据在 `/private/tmp/flyleaf-skill-mcp-preflight/mcp-lifecycle-review.md` 与 `mcp-lifecycle-boundaries-before.log`。不是新增机制或降低完成门。
 

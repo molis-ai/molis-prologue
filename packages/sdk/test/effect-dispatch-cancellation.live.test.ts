@@ -97,7 +97,7 @@ describe("派出等待与取消：真实 Node 文件", () => {
       },
     };
     const runtime = await createRuntime({
-      app: { appId: "flyleaf.dispatch.cancel.public", appVersion: "0.1.0" },
+      app: { appId: "notes.dispatch.cancel.public", appVersion: "0.1.0" },
       host,
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },

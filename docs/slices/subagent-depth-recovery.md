@@ -4,7 +4,7 @@
 
 ## 目标、证据与依赖
 
-消费方是 Flyleaf V0.1 的「子 Agent 可观察、可取消、可验收」。沿用 [子 Agent 需求](../product/requirements/engines/orchestration/subagent.md) 与 [orchestration Contract](../../packages/sdk/src/orchestration/README.md)。解除的阻塞是：应用不能可靠限制递归，也不能在重启后展示原子任务来源。
+消费方是 消费 App V0.1 的「子 Agent 可观察、可取消、可验收」。沿用 [子 Agent 需求](../product/requirements/engines/orchestration/subagent.md) 与 [orchestration Contract](../../packages/sdk/src/orchestration/README.md)。解除的阻塞是：应用不能可靠限制递归，也不能在重启后展示原子任务来源。
 
 主会话通过正式 SDK 公开入口独立复现：配置 maxDepth=1 / maxConcurrent=3，父亲派孩子、孩子派孙子，登记表出现两级且孙子完成；真实 Node Host 存储上完成一次派出，shutdown 后重建 Runtime，subagents.list 从 1 变 0，父子 Session 本身仍可用先前保存的引用打开。公开起停事件只有子 ref/key/state，不能完整找回对应的 Session/Run。复现脚本在 /private/tmp/flyleaf-subagent-preflight/probe.mjs，结果在同目录 probe-results.json。
 
@@ -15,7 +15,7 @@
 - orchestration 拥有父子登记、深度与控制；Session/Run 拥有执行账；Host/ScopedStorage 拥有真实持久化。应用只有公开只读观察和取消请求。
 - 硬边界：深度由引擎真实派生，模型/公开开始输入不能伪造；权限只能收窄；未知执行不自动重放；取消不等于撤销副作用。
 - 可替换：沿用现有 Host 存储窄口和 collaboration 装配，不增加槽或执行后端。
-- 应用可配：沿用 config.orchestration.subagent 与 maxReportSummaryChars，不写死 Flyleaf 的角色或人数。
+- 应用可配：沿用 config.orchestration.subagent 与 maxReportSummaryChars，不写死 消费 App 的角色或人数。
 - 用户可调：仍由消费 App 表达派活、观察和取消；本切片不新增 App 给孩子发话的入口。
 
 ## 冻结行为和公开合同
@@ -48,15 +48,15 @@ Grok CLI / grok-4.6 / xhigh 为唯一 production writer，使用 fresh 隔离当
 - 非优雅退出留下活跃孩子：第二进程关系仍在，状态需对账，不自动执行；恢复后的控制/等待给明确结果。不能只修改 fixture 里的状态来代替真实未终态过程。
 - 既有 subagent、idempotent、character、visible、agent subagent 控制与公开导出/结构回归。
 
-命令：`./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`；`./node_modules/.bin/vitest run packages/sdk/test/subagent*.test.ts`（真实 Provider live 如无当前受控凭据则明确未运行，不能冒充通过）。主会话追加公开 SDK 独立测试并故意移除深度传递/恢复接线验证故障敏感性。最终真实 Tauri + Provider 在 Flyleaf 父合同验收，不用本切片的脚本模型宣称完成那一门。完整 SDK typecheck 已知有既有测试诊断，按基线区分。
+命令：`./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`；`./node_modules/.bin/vitest run packages/sdk/test/subagent*.test.ts`（真实 Provider live 如无当前受控凭据则明确未运行，不能冒充通过）。主会话追加公开 SDK 独立测试并故意移除深度传递/恢复接线验证故障敏感性。最终真实 Tauri + Provider 在 消费 App 父合同验收，不用本切片的脚本模型宣称完成那一门。完整 SDK typecheck 已知有既有测试诊断，按基线区分。
 
-完成等级：本前置目标是 SDK 公开行为与真实持久恢复可用；Flyleaf 整项仍需实现和真实桌面验收。
+完成等级：本前置目标是 SDK 公开行为与真实持久恢复可用；消费 App 整项仍需实现和真实桌面验收。
 
 ## 2026-09-13 补充：模型侧父任务归属
 
 主会话继续沿公开调用链复现：同一 Runtime 两条独立父 Session，第一条派出孩子并收得 FIRST-PROJECT-PRIVATE-EVIDENCE；第二条未派孩子，仅调用 await-subagents({mode:"all",timeoutMs:0})，却收到第一条的摘要。源码对应 Runtime 把模型侧 await/steer 直接接到全局 registry，未绑定父执行身份。复现脚本 parent-scope.mjs 与结果在 /private/tmp/flyleaf-subagent-preflight。
 
-这属于当前消费方隔离硬边界，纳入同一回归合同，未增加产品功能。模型侧 await-subagents 省略 refs 时只能等待当前父 Run 自己派出的直接孩子；显式 refs 中存在无归属或外来孩子时整次稳定拒绝，不能返回对方摘要或存在性详情。steer-subagent 同样只能作用于当前父 Run 自己的孩子，检查必须在实际 steer 前，外来控制次数为零。仅依赖可猜的幂等键文本不够，使用引擎传递的父 Session/Run 身份。父侧并发多个孩子的 any/all/0 快照仍正确。App runtime.subagents 的可信全 Runtime list/get/cancel 权限保持，由 Flyleaf 受限 adapter 对插件进一步绑定归属。
+这属于当前消费方隔离硬边界，纳入同一回归合同，未增加产品功能。模型侧 await-subagents 省略 refs 时只能等待当前父 Run 自己派出的直接孩子；显式 refs 中存在无归属或外来孩子时整次稳定拒绝，不能返回对方摘要或存在性详情。steer-subagent 同样只能作用于当前父 Run 自己的孩子，检查必须在实际 steer 前，外来控制次数为零。仅依赖可猜的幂等键文本不够，使用引擎传递的父 Session/Run 身份。父侧并发多个孩子的 any/all/0 快照仍正确。App runtime.subagents 的可信全 Runtime list/get/cancel 权限保持，由 消费 App 受限 adapter 对插件进一步绑定归属。
 
 允许路径仍为本合同的子任务、surfaces 与 runtime 接线，不扩 Host/Session/Agent 公开输入。增加独立公开测试：A/B 两个父 Session，B 的空列表等待不会泄漏 A 摘要，B 显式引用或转向 A 稳定拒绝，A 仍正常收回/控制自己的孩子。
 
@@ -70,11 +70,11 @@ Grok CLI / grok-4.6 / xhigh 为唯一 production writer，使用 fresh 隔离当
 
 The same exact-parent rule also applies when dispatch looks up an existing child. Main reproduced this through public Runtime: parent key `root.with.dots` + child key `child`, followed by a distinct parent Session/Run with parent key `root` + child key `with.dots.child`. Both produce the display key `root.with.dots.child`. Current registry `known/claim` returns the first parent's child and private report to the second parent instead of executing its independent task. The main test is key-scope.test.mjs; the first candidate fails with a leaked ALPHA-PRIVATE-EVIDENCE report.
 
-A display/idempotency string is not parent authority. Child idempotent reuse must be scoped by actual parent Session AND Run identity, then the child's requested key. Preserve the public display key for compatibility if useful; do not add guessed prefix authorization or forbid ordinary dotted root keys to hide the collision. Concurrent same-parent/same-key still starts once, while distinct parents cannot share or read a child through key concatenation. This is the same parent-scope regression contract, not a new feature or scope for Flyleaf. Allowed source paths and public input boundaries remain unchanged.
+A display/idempotency string is not parent authority. Child idempotent reuse must be scoped by actual parent Session AND Run identity, then the child's requested key. Preserve the public display key for compatibility if useful; do not add guessed prefix authorization or forbid ordinary dotted root keys to hide the collision. Concurrent same-parent/same-key still starts once, while distinct parents cannot share or read a child through key concatenation. This is the same parent-scope regression contract, not a new feature or scope for the consumer app. Allowed source paths and public input boundaries remain unchanged.
 
 
 ## 2026-09-13 验收结果
 
 已在隔离候选完成修复，并与当前正式 SDK 的 UI control / policy 改动无冲突合并后重新验收，再逐文件集成。独立公开入口验收通过：深度 0/1/2，正常退出与强制中断后的真实 Node Host 跨进程恢复，模型侧等待/转向及显示键碰撞隔离，真实重叠运行的容量与取消，持久提交前零子请求，以及保存失败/提交期间父取消后零子执行并释放名额。相关 16 个测试文件的 241 项测试和生产构建通过。
 
-公开 SubagentHandle 带精确 parentSession/parentRun，新增 SubagentParentIdentity；恢复未知把手为 reconcile-required，已知终态的重复 cancel 保持无操作。App 的全局 list/get/cancel 保持可用，模型侧入口在 Runtime 中绑定实际父身份。未增加 Agent 公开 start 输入、Host/Rust 或 Session 协议。未运行本合同的独立真实 Provider live 用例；真实 Tauri 与已配置 Provider 主链由 Flyleaf 接入合同继续验收，当前不能据此宣称 Flyleaf 整项完成。
+公开 SubagentHandle 带精确 parentSession/parentRun，新增 SubagentParentIdentity；恢复未知把手为 reconcile-required，已知终态的重复 cancel 保持无操作。App 的全局 list/get/cancel 保持可用，模型侧入口在 Runtime 中绑定实际父身份。未增加 Agent 公开 start 输入、Host/Rust 或 Session 协议。未运行本合同的独立真实 Provider live 用例；真实 Tauri 与已配置 Provider 主链由 消费 App 接入合同继续验收，当前不能据此宣称 消费 App 整项完成。

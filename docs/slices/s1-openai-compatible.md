@@ -6,7 +6,7 @@
 
 ## 用户结果
 
-FlyLeaf 用户填 endpoint、API Key、model，点开始，看到真实字一个个出来；能取消；失败原因能看懂。JavaScript 读不回 API Key。
+消费 App 用户填 endpoint、API Key、model，点开始，看到真实字一个个出来；能取消；失败原因能看懂。JavaScript 读不回 API Key。
 
 ## 当前问题
 
@@ -15,14 +15,14 @@ FlyLeaf 用户填 endpoint、API Key、model，点开始，看到真实字一个
 ## 调用链与 owner
 
 ```text
-FlyLeaf UI（产品交互）
+消费 App UI（产品交互）
 → @prologue/sdk 公开 API（Runtime / Session / Run）
 → Host 握手、只写 credential、发 HTTP、回流式字节（原生真值）
 → OpenAI-compatible adapter 解析公开事件（SDK）
-→ FlyLeaf 展示
+→ 消费 App 展示
 ```
 
-- FlyLeaf 拥有输入框、按钮和展示。
+- 消费 App 拥有输入框、按钮和展示。
 - Prologue 拥有 Runtime / Session / Run 状态和公开事件。
 - Host 拥有密钥和网络。
 
@@ -41,7 +41,7 @@ Anthropic、协议探测、Agent/Tool、模型目录、Session 持久化、Archi
 
 Prologue：`packages/sdk/package.json`、`packages/sdk/src/index.ts`、`packages/sdk/src/{kernel,host,composition,session,model,testing}/{core,api,plugin}/`、`packages/sdk/test/`、`crates/prologue-host-contract/`、`crates/prologue-host-tauri/`、`docs/slices/`。
 
-FlyLeaf：`package.json`、`src-tauri/Cargo.toml`、`src-tauri/src/lib.rs`、`src-tauri/capabilities/`、`src/App.tsx`、新建 `src/` 面板、`src/styles.css`。
+消费 App：`package.json`、`src-tauri/Cargo.toml`、`src-tauri/src/lib.rs`、`src-tauri/capabilities/`、`src/App.tsx`、新建 `src/` 面板、`src/styles.css`。
 
 不碰 GOAL S0 未提交清场 diff。
 
@@ -64,7 +64,7 @@ cd crates && cargo check
 
 已跑：`pnpm exec tsc -p tsconfig.typecheck.json --noEmit`、`pnpm exec vitest run packages/sdk/test`（5 passed）、`cd crates && cargo check`。真实 Provider smoke 未跑（本环境没有用户 Key）。
 
-FlyLeaf 只从 `@prologue/sdk` 包根 import。
+消费 App 只从 `@prologue/sdk` 包根 import。
 
 ## 后续修正（路线重置时补记）
 

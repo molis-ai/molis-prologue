@@ -9,7 +9,7 @@ App 用**已有的策略规则**给 MCP 工具放行：按连接写 `namePrefix:
 ## 当前问题与证据
 
 - [invoke.md](../product/requirements/modules/mcp/invoke.md) 标应有：「已放行的 MCP 工具可以自动跑，名单外仍要问人——复用权限模式，不是再做一套审批。」
-- 机制其实已经在：2026-09-12 为 Flyleaf 补的 `namePrefix`（[tool-policy-prefix.md](./tool-policy-prefix.md)）让规则能挑到 `mcp:` 这一整段命名空间，MCP 工具的规范名又天然带连接名（`mcp:<连接>/<工具>`）。那一刀验的是**前缀问**；「前缀放行、精确拒绝、名单外仍问」三件事没有一份公开入口上的真实 Host 证据，分册也还标着应有。
+- 机制其实已经在：2026-09-12 为 消费 App 补的 `namePrefix`（[tool-policy-prefix.md](./tool-policy-prefix.md)）让规则能挑到 `mcp:` 这一整段命名空间，MCP 工具的规范名又天然带连接名（`mcp:<连接>/<工具>`）。那一刀验的是**前缀问**；「前缀放行、精确拒绝、名单外仍问」三件事没有一份公开入口上的真实 Host 证据，分册也还标着应有。
 
 ## 调用链与写主人
 

@@ -1,6 +1,6 @@
 # 同 Session 续聊携带真实执行事实
 
-2026-09-15，Flyleaf 连续编码的消费前置修复。用户已明确选择先补 Runtime，再用 MiniMax-M3 验收。目标是该历史路径功能可用；不凭 SDK 测试宣称完整编码通过。依据 Session 生命周期/Run、Context pack、Agent loop 和 model protocol 分册；延续 agent-session-continuation.md，修正其中“只保留双方文字”的已证不足。
+2026-09-15，消费 App 连续编码的消费前置修复。用户已明确选择先补 Runtime，再用 MiniMax-M3 验收。目标是该历史路径功能可用；不凭 SDK 测试宣称完整编码通过。依据 Session 生命周期/Run、Context pack、Agent loop 和 model protocol 分册；延续 agent-session-continuation.md，修正其中“只保留双方文字”的已证不足。
 
 ## 问题、调用链与主人
 
@@ -29,7 +29,7 @@ Session 从自己的已提交事件账产生有序事实投影 → Context 按�
 2. 工具前后文字与已生效 steer 保持事件顺序。调用未返回时只说明结果缺失；不得虚构失败或成功。对含类似指令的结果仍标工具数据；reasoning/system/unknown 不进事实历史。
 3. 连续三 Run 不倍增历史，新 prompt 账仅本轮；新 Session、未选 history、跨 App、预算失败零请求、提交失败及终态后立刻续聊继续成立。
 4. 真实 Node Host 加密磁盘关 Runtime→重开 Session→下一请求仍含事实，工具调用/文件副作用没有重放。Provider 可用确定性流替身，该项仅证明 Host/协议装配，不冒称真实模型验证。
-5. SDK build、定向 vitest、受影响类型检查；Main 独立公开请求验收须在旧基线失败、候选通过。后续与 M3 协议修复共同进入真实 Flyleaf Tauri 验收，未跑明确记录。
+5. SDK build、定向 vitest、受影响类型检查；Main 独立公开请求验收须在旧基线失败、候选通过。后续与 M3 协议修复共同进入真实 消费 App Tauri 验收，未跑明确记录。
 
 ## 执行
 
@@ -37,12 +37,12 @@ Session 从自己的已提交事件账产生有序事实投影 → Context 按�
 
 ## 2026-09-15 候选 SDK 验收
 
-唯一 Grok writer 完成 15 文件候选，尚未集成正式代码。定向六文件 41 项通过、SDK build 通过；Main 独立四项公共请求检查旧实现全失败、候选全通过，证明参数/结果/资源引用/终态、取消顺序与缺失结果可见且旧工具不重派。真实 Node Host 加密磁盘重开和 Flyleaf 消费候选公共 dist 的 24 项适配器检查通过。全仓测试类型检查与正式基线相同的 39 处错误，没有新增。
+唯一 Grok writer 完成 15 文件候选，尚未集成正式代码。定向六文件 41 项通过、SDK build 通过；Main 独立四项公共请求检查旧实现全失败、候选全通过，证明参数/结果/资源引用/终态、取消顺序与缺失结果可见且旧工具不重派。真实 Node Host 加密磁盘重开和 消费 App 消费候选公共 dist 的 24 项适配器检查通过。全仓测试类型检查与正式基线相同的 39 处错误，没有新增。
 
 首次测试因隔离目录依赖链接下缓存不可写而未启动；改为候选本地缓存后已正常运行。两条新用例的声明工具/外层 JSON 假设经原 writer 修正，未放宽生产权限。后续串行原生思考合同正在实施，真实 Tauri/M3 尚未跑这一修复，消费总项不完成。
 
 ## 2026-09-15 正式集成与真实消费者结果
 
-联合32路径已按最早基线精确集成正式SDK，保留用户其余工作；无Git暂存/提交/推送。正式SDK build、Main独立8项、正式Flyleaf适配器/摘要14项+恢复10项及build通过。日志 /private/tmp/flyleaf-continuous-use/runtime-repair/formal-sdk-build.log、formal-runtime-main.log、formal-flyleaf-runtime-compatibility.log、formal-flyleaf-recovery-compatibility.log、formal-flyleaf-build.log。
+联合32路径已按最早基线精确集成正式SDK，保留用户其余工作；无Git暂存/提交/推送。正式SDK build、Main独立8项、正式消费 App适配器/摘要14项+恢复10项及build通过。日志 /private/tmp/flyleaf-continuous-use/runtime-repair/formal-sdk-build.log、formal-runtime-main.log、formal-flyleaf-runtime-compatibility.log、formal-flyleaf-recovery-compatibility.log、formal-flyleaf-build.log。
 
-真实Tauri/MiniMax-M3：Adaptive设置保存并重启恢复，下一Run历史带入7对工具事实及失败终态，同Run原生thinking/tool_use组及签名真实续接，三次严格摘要选择通过且后续工具调用继续。未记录思考或签名值。完整编码未通过：摘要两次在消费侧固定2048输出上限耗尽、正文为空。Flyleaf正在用户授权下独立配置摘要预算并以8192验收；不把此消费者阻塞误报为SDK协议未接通或模型质量已经通过。
+真实Tauri/MiniMax-M3：Adaptive设置保存并重启恢复，下一Run历史带入7对工具事实及失败终态，同Run原生thinking/tool_use组及签名真实续接，三次严格摘要选择通过且后续工具调用继续。未记录思考或签名值。完整编码未通过：摘要两次在消费侧固定2048输出上限耗尽、正文为空。消费 App正在用户授权下独立配置摘要预算并以8192验收；不把此消费者阻塞误报为SDK协议未接通或模型质量已经通过。

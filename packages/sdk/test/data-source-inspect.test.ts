@@ -29,7 +29,7 @@ function driver(over: Partial<{
   probeThrows: unknown;
 }> = {}): DataSourceDriver {
   return {
-    name: "flyleaf-sqlite",
+    name: "notes-sqlite",
     capabilities: () => ({ dialect: "sqlite", read: true, write: false, ...over.caps }),
     probe: async () => {
       if (over.probeThrows !== undefined) throw over.probeThrows;
@@ -47,7 +47,7 @@ const registry = () => createDataSourceRegistry(() => `ds-${(seq += 1)}`);
 
 const READ_ONLY = {
   id: "shop",
-  driver: "flyleaf-sqlite",
+  driver: "notes-sqlite",
   dialect: "sqlite" as const,
   wants: { read: true, write: false },
 };
@@ -392,7 +392,7 @@ describe("驱动是进程内的", () => {
   it("**取得回来**", () => {
     const one = registry();
     const source = one.register(READ_ONLY, driver());
-    expect(one.driverFor(source.ref).name).toBe("flyleaf-sqlite");
+    expect(one.driverFor(source.ref).name).toBe("notes-sqlite");
   });
 
   it("**没登记过的明确说不在**", () => {

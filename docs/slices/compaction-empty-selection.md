@@ -1,10 +1,10 @@
 # 显式空摘录的压缩语义
 
-状态：2026-09-16，已授权实现的 Flyleaf 连续使用消费前置；实现及消费验收已通过。补充 compaction-retention.md 的空结果条款，其余合同保持。目标完成等级：压缩路径功能可用；真实 Tauri/M3 编码结果由 Flyleaf 父项验收。
+状态：2026-09-16，已授权实现的 消费 App 连续使用消费前置；实现及消费验收已通过。补充 compaction-retention.md 的空结果条款，其余合同保持。目标完成等级：压缩路径功能可用；真实 Tauri/M3 编码结果由 消费 App 父项验收。
 
 ## 问题与决定
 
-真实 Flyleaf/M3 Adaptive + 8192 的第二次摘要正常 end，返回合法 `{"selections":[]}`，Adapter 和 SDK 均拒绝。提示同时要求只选必要事实、避免重复，却未定义没有新摘录时的表达。输出预算实际已是 8192，此次不是截断。
+真实消费 App 的 M3 Adaptive + 8192 的第二次摘要正常 end，返回合法 `{"selections":[]}`，Adapter 和 SDK 均拒绝。提示同时要求只选必要事实、避免重复，却未定义没有新摘录时的表达。输出预算实际已是 8192，此次不是截断。
 
 显式 `{ excerpts: [] }` 是一次有效选择：摘要器认为 older 中没有需要新增保留的原文。它不等于缺失结果、空文本或已证明不存在有用信息。选择充分性仍由摘要实现和真实任务验收负责；Runtime 不用随意抽取一行、生成占位摘要或另一模型掩盖这一判断。
 
@@ -40,8 +40,8 @@ Agent 只移除切点前可替换的 older；当前用户原话/已生效 steer�
 
 ## 候选验收（2026-09-16）
 
-Grok writer 01a0a5d8-020e-7ed2-8397-04ae4423461d 已完成，exec38204结束0。5路径（2生产，其中history仅解释注释；3测试）。主会话对照完整生产diff和测试审查，无阻塞项。7个SDK文件79项回归及SDK构建通过；Main独立4项通过，其中首次空与已留摘录后空两项先在旧正式SDK失败，取消及分支兼容基线保持。实际请求包含任务/steer/retained、全请求工具配对合法，旧段淘汰、真实执行账结果无缺失/重复。日志 R/empty-runtime-check-0/1.log、empty-main-before/after.log。真实Tauri/M3待Flyleaf消费。
+Grok writer 01a0a5d8-020e-7ed2-8397-04ae4423461d 已完成，exec38204结束0。5路径（2生产，其中history仅解释注释；3测试）。主会话对照完整生产diff和测试审查，无阻塞项。7个SDK文件79项回归及SDK构建通过；Main独立4项通过，其中首次空与已留摘录后空两项先在旧正式SDK失败，取消及分支兼容基线保持。实际请求包含任务/steer/retained、全请求工具配对合法，旧段淘汰、真实执行账结果无缺失/重复。日志 R/empty-runtime-check-0/1.log、empty-main-before/after.log。真实Tauri/M3待消费 App消费。
 
 正式集成：R/integrate-empty-runtime.py --write 已执行5路径，正式SDK重建与Main4项再验证通过。不是Git提交；不得重跑基于旧内容的该integrator。全仓typecheck未重跑，旧已知诊断仍不宣称解决。
 
-真实消费收口：2026-09-16，Flyleaf/M3在Adaptive/8192下多次显式空选择后继续，最终完成测试、README与四文件Git交付。当前用户原话/工具事实/旁侧文件保持，详见/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/continuous-use/evidence/final-acceptance.md。历史偶发摘要失败不统称已修复；本项不保证选择器每次成功。
+真实消费收口：2026-09-16，消费 App 的 M3 在Adaptive/8192下多次显式空选择后继续，最终完成测试、README与四文件Git交付。当前用户原话/工具事实/旁侧文件保持，详见/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/continuous-use/evidence/final-acceptance.md。历史偶发摘要失败不统称已修复；本项不保证选择器每次成功。
