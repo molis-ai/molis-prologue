@@ -49,6 +49,7 @@ export function assembleDomains(
     | "cells"
     | "compactorImpl"
     | "domainId"
+    | "effects"
     | "input"
     | "ledgerFailures"
     | "live"
@@ -83,7 +84,7 @@ export function assembleDomains(
   const {
     input, assembled, runtimeConfig, cells, ledgerFailures, store, random, live, resources,
     compactorImpl, selectAdapter, sessionPacks, bindAttachmentsHere, recordAudit, usage, liveRuns,
-    recoveringSessions, startingSessions, domainId, notifier,
+    recoveringSessions, startingSessions, domainId, notifier, effects,
   } = scope;
 
   const characters = createCharacterRegistry({
@@ -318,9 +319,17 @@ export function assembleDomains(
       live.add(run);
       let detach: (() => void) | undefined;
       let terminal = false;
-      detach = run.subscribe(event => { if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); detach?.(); } });
+      /*
+       * **这一轮到终态，绑在它上面的「这一轮都准」跟着扔掉。** 每次终态（完成、失败、取消、熔断）
+       * 都从这里过一遍——接在循环的正常出口上会漏掉取消那条路。那几条本来就只认这一轮的提案，
+       * 这一下管的是「说扔就真扔了」，以及之后再也绑不上。
+       */
+      detach = run.subscribe(event => {
+        if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); effects.releaseRun(run.ref); detach?.(); }
+      });
       if (terminal) detach();
       if (isTerminalRunState(run.state)) {
+        effects.releaseRun(run.ref);
         return;
       }
       liveRuns.set(run.ref.id, origin);
