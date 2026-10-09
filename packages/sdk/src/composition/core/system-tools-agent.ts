@@ -7,16 +7,30 @@
 
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { CodeScript } from "../../tool/core/index.js";
-import type { PendingQuestion, PendingSettlement } from "../../effect-policy/core/index.js";
+import {
+  assertQuestionsAreBounded,
+  freezeQuestions,
+  isPendingQuestionType,
+  type PendingOption,
+  type PendingQuestion,
+  type PendingQuestionType,
+  type PendingSettlement,
+} from "../../effect-policy/core/index.js";
 import type { TodoState } from "../../agent/core/index.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
 
-function parseAskUserQuestions(raw: unknown): readonly PendingQuestion[] | undefined {
+function parseAskUserQuestions(
+  raw: unknown,
+  types: readonly PendingQuestionType[] | undefined,
+): readonly PendingQuestion[] | undefined {
   if (raw === undefined) {
     return undefined;
   }
   if (!Array.isArray(raw) || raw.length < 1) {
     throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"questions" must be a nonempty list.');
+  }
+  if (types !== undefined) {
+    return parseTypedQuestions(raw, types);
   }
   return raw.map((one, index) => {
     if (typeof one !== "object" || one === null || Array.isArray(one)) {
@@ -51,6 +65,155 @@ function parseAskUserQuestions(raw: unknown): readonly PendingQuestion[] | undef
   });
 }
 
+const TYPED_KEYS: ReadonlySet<string> = new Set([
+  "prompt", "id", "type", "required", "help", "options", "multiple", "allowOther", "default",
+  "multiline", "maxLength", "min", "max", "integer", "refKinds", "maxCount",
+]);
+
+function invalid(message: string): never {
+  throw createPrologueError("TOOL_ARGUMENTS_INVALID", message);
+}
+
+/**
+ * App 声明了题型时的解析。**写错了就说清楚，不静默丢**：名单外的题型、
+ * 不认识的字段、写坏的约束都当场失败，模型照着消息改了再问。
+ */
+function parseTypedQuestions(raw: readonly unknown[], types: readonly PendingQuestionType[]): readonly PendingQuestion[] {
+  const questions = raw.map((one, index): PendingQuestion => {
+    if (typeof one !== "object" || one === null || Array.isArray(one)) {
+      invalid("Each question must be an object.");
+    }
+    const row = one as Record<string, unknown>;
+    const unknown = Object.keys(row).filter((key) => !TYPED_KEYS.has(key));
+    if (unknown.length > 0) {
+      invalid(`Question ${index} has fields this app does not read: ${unknown.join(", ")}.`);
+    }
+    if (typeof row.prompt !== "string" || row.prompt.length < 1) {
+      invalid('Each question needs a "prompt".');
+    }
+    const type = row.type ?? "choice";
+    if (!isPendingQuestionType(type) || !types.includes(type)) {
+      invalid(`This app can show these question types: ${types.join(", ")}. "${String(type)}" is not one of them.`);
+    }
+    const options = type === "choice" ? typedOptions(row.options, index) : [];
+    if (type !== "choice" && row.options !== undefined) {
+      invalid(`Question ${index} is a ${type} question; only choice questions take options.`);
+    }
+    const picked = options.filter((option) => option.prefilled).map((option) => option.option.index);
+    return {
+      index,
+      prompt: row.prompt,
+      options: options.map((option) => option.option),
+      ...booleanField(row, "multiple", index),
+      ...booleanField(row, "allowOther", index),
+      ...booleanField(row, "required", index),
+      ...booleanField(row, "multiline", index),
+      ...booleanField(row, "integer", index),
+      ...textField(row, "id", index),
+      ...textField(row, "help", index),
+      ...(type === "choice" ? {} : { type }),
+      ...(type === "choice" ? (picked.length > 0 ? { default: picked } : {}) : typedDefault(row.default, type, index)),
+      ...(row.maxLength === undefined ? {} : { maxLength: numberOf(row.maxLength, "maxLength", index) }),
+      ...(row.maxCount === undefined ? {} : { maxCount: numberOf(row.maxCount, "maxCount", index) }),
+      ...(row.min === undefined ? {} : { min: bound(row.min, type, index) }),
+      ...(row.max === undefined ? {} : { max: bound(row.max, type, index) }),
+      ...(row.refKinds === undefined ? {} : { refKinds: textList(row.refKinds, index) }),
+    };
+  });
+  try {
+    assertQuestionsAreBounded(questions);
+  } catch (error) {
+    invalid(error instanceof Error ? error.message : "These questions do not fit together.");
+  }
+  return freezeQuestions(questions);
+}
+
+function typedOptions(raw: unknown, index: number): readonly { option: PendingOption; prefilled: boolean }[] {
+  if (!Array.isArray(raw) || raw.length < 1) {
+    invalid(`Question ${index} is a choice question and needs "options".`);
+  }
+  return raw.map((one, optIndex) => {
+    const row = typeof one === "string" ? { label: one } : (one as Record<string, unknown> | null);
+    if (row === null || typeof row !== "object" || typeof row.label !== "string" || row.label.length < 1) {
+      invalid(`Question ${index}'s options each need a "label".`);
+    }
+    if (row.description !== undefined && typeof row.description !== "string") {
+      invalid(`Question ${index}'s option descriptions must be text.`);
+    }
+    if ((row.recommended !== undefined && typeof row.recommended !== "boolean") || (row.default !== undefined && typeof row.default !== "boolean")) {
+      invalid(`Question ${index}'s option "recommended" and "default" are true or false.`);
+    }
+    return {
+      option: {
+        index: optIndex,
+        label: row.label,
+        ...(typeof row.description === "string" ? { description: row.description } : {}),
+        ...(row.recommended === true ? { recommended: true } : {}),
+      },
+      prefilled: row.default === true,
+    };
+  });
+}
+
+function booleanField(row: Record<string, unknown>, name: string, index: number): Record<string, boolean> {
+  if (row[name] === undefined) {
+    return {};
+  }
+  if (typeof row[name] !== "boolean") {
+    invalid(`Question ${index}'s "${name}" is true or false.`);
+  }
+  return { [name]: row[name] as boolean };
+}
+
+function textField(row: Record<string, unknown>, name: string, index: number): Record<string, string> {
+  if (row[name] === undefined) {
+    return {};
+  }
+  if (typeof row[name] !== "string") {
+    invalid(`Question ${index}'s "${name}" must be text.`);
+  }
+  return { [name]: row[name] as string };
+}
+
+function numberOf(value: unknown, name: string, index: number): number {
+  const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof number !== "number" || !Number.isFinite(number)) {
+    invalid(`Question ${index}'s "${name}" must be a number.`);
+  }
+  return number;
+}
+
+function textList(value: unknown, index: number): readonly string[] {
+  if (!Array.isArray(value) || !value.every((one) => typeof one === "string")) {
+    invalid(`Question ${index}'s "refKinds" is a list of kinds.`);
+  }
+  return value as readonly string[];
+}
+
+/** 数字题的界是数，日期题的界是字符串。模型常把数写成字符串，按题型读回来。 */
+function bound(value: unknown, type: PendingQuestionType, index: number): number | string {
+  if (type === "number") {
+    return numberOf(value, "min/max", index);
+  }
+  if (typeof value !== "string") {
+    invalid(`Question ${index}'s bounds are written like its answers.`);
+  }
+  return value;
+}
+
+function typedDefault(value: unknown, type: PendingQuestionType, index: number): { default?: string | number } {
+  if (value === undefined) {
+    return {};
+  }
+  if (type === "number") {
+    return { default: numberOf(value, "default", index) };
+  }
+  if (typeof value !== "string") {
+    invalid(`Question ${index}'s "default" is written like its answer.`);
+  }
+  return { default: value };
+}
+
 function formatAskUserAnswer(settled: PendingSettlement): string {
   if (settled.unavailable === true) {
     throw createPrologueError(
@@ -80,7 +243,7 @@ export function agentTools(tool: ToolContext) {
   return {
     async askUser({ args, gate, abort, origin, waitForInput, onQuestion, signal }: ToolCall): Promise<string> {
       // 问人走同一个等待实体，不给 Agent 另开一条「问」的路。
-      const questions = parseAskUserQuestions(args.questions);
+      const questions = parseAskUserQuestions(args.questions, input.askUserQuestionTypes);
       const source = origin ?? gate?.origin;
       const now = await input.now();
       const pending = await input.pendings.open(

@@ -52,6 +52,16 @@ export type {
   TextAnswer,
 };
 export { QUESTIONNAIRE_LIMITS };
+export {
+  isPendingQuestionType,
+  PENDING_QUESTION_TYPES,
+  validateQuestionnaireAnswer,
+  type PendingQuestionType,
+  type PendingReference,
+  type QuestionnaireProblem,
+  type QuestionnaireProblemReason,
+  type QuestionnaireValue,
+} from "./pending-state.js";
 
 export interface PendingLedger {
   open(request: PendingRequest, now: ClockReading): Promise<Pending>;

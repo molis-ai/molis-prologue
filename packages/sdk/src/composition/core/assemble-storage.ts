@@ -336,7 +336,10 @@ export function assembleCatalogs(
   const { input, assembled, runtimeConfig, assembly, cells, report, random, resources } = scope;
 
   const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs });
-  const systemTools = resolveSystemTools({ assembled });
+  const systemTools = resolveSystemTools({
+    assembled,
+    ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),
+  });
   const protocols = assembleProtocols(
     slotImpl<Parameters<typeof assembleProtocols>[0]>(assembly, input.slots, "model-protocol"),
   );

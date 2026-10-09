@@ -308,6 +308,7 @@ export function runtimeCreateSystemToolRunner(
       ignore: workspace.ignoreFor(rootRef),
     }),
     inputWaitTtlMs: runtimeConfig.tool.inputWaitTtlMs,
+    ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),
     // MCP 带进来的工具在这条路上也要发得出去。
     callMcpTool,
   });

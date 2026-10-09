@@ -46,6 +46,8 @@
 
 ## 怎样才算这块可用
 
+**AskUser 的参数跟着 App 的界面走。** App 不声明题型时参数与原来逐字相同；声明了，模型只看见声明过的题型，写了名单外的题型或 App 不读的字段当场失败并说明，不静默丢。见 [AskUser 带类型的题](../../../../slices/ask-user-fields.md)。
+
 **AskUser薄包装必须返回人的实际答案。** 文本和有界问卷使用同一本Pending；普通工具timeout不消耗等人时间，取消和期限由原主人处理。直接公开Runner与Agent消费行为一致，不能返回waiting字符串就宣称完成。具体行为和未完成证据见[AskUser合同](../../../../slices/ask-user.md)。
 
 

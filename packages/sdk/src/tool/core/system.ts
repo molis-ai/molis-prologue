@@ -1,5 +1,6 @@
 import type { AssembledModules } from "../../runtime/core/index.js";
 import type { ToolRegistration } from "./catalog.js";
+import type { PendingQuestionType } from "../../effect-policy/core/index.js";
 
 /**
  * 系统工具闭集。**插件不能移除，压缩之后仍在。**
@@ -1373,6 +1374,83 @@ export const OWNER_GATED_TOOLS: readonly string[] = Object.freeze(
   BLUEPRINTS.filter((one) => one.gate === "owner").map((one) => one.name),
 );
 
+const TYPED_ASK_USER_DESCRIPTION =
+  "Ask the person a bounded question and wait for the answer. To collect what one task needs, " +
+  "ask the questions together in one call; ask only what changes the result.";
+
+/** 每种题型一句话：只把 App 渲染得了的那几种告诉模型。 */
+const QUESTION_TYPE_HINTS: Readonly<Record<PendingQuestionType, string>> = Object.freeze({
+  choice: "choice (default): pick from options",
+  text: "text: a short or multiline answer",
+  number: "number: a number within min/max",
+  date: "date: YYYY-MM-DD",
+  datetime: "datetime: ISO 8601 with a time zone offset",
+  reference: "reference: the person picks objects of the kinds in refKinds from the app; never list candidates or ids yourself",
+});
+
+/**
+ * 带类型的 `ask-user` 参数。只列 App 声明过的题型和它们用得上的约束——
+ * 模型看不见的题型它就不会用，用了也会当场失败（见 `parseAskUserQuestions`）。
+ */
+function typedAskUserParameters(types: readonly PendingQuestionType[]): Record<string, unknown> {
+  const has = (type: PendingQuestionType): boolean => types.includes(type);
+  const properties: Record<string, unknown> = {
+    prompt: { type: "string", description: "The question to show." },
+    id: { type: "string", description: 'A short stable name to read the answer by, like "deadline".' },
+    type: { type: "string", enum: [...types], description: types.map((type) => QUESTION_TYPE_HINTS[type]).join("; ") + "." },
+    required: { type: "boolean", description: "Default true. Set false when the person may leave it empty." },
+    help: { type: "string", description: "One line on what to fill in and why." },
+    options: {
+      type: "array",
+      description: "choice only. Frozen choices; the answer is taken from these labels.",
+      items: {
+        type: "object",
+        properties: {
+          label: { type: "string" },
+          description: { type: "string", description: "How this choice differs. For the recommended one, say why." },
+          recommended: { type: "boolean", description: "Your recommendation. It is not a choice: the person still picks." },
+          default: { type: "boolean", description: "Prefill this choice in the form. Not an answer." },
+        },
+        required: ["label"],
+        additionalProperties: false,
+      },
+    },
+    multiple: { type: "boolean", description: "Allow more than one choice" + (has("reference") ? " or object" : "") + ". Default false." },
+    allowOther: { type: "boolean", description: "choice only. Allow a free-text other. Default false." },
+  };
+  if (has("text") || has("number") || has("date") || has("datetime")) {
+    properties.default = { type: "string", description: "Prefill for text, number, date or datetime questions. Not an answer." };
+  }
+  if (has("text")) {
+    properties.multiline = { type: "boolean", description: "text only. Allow line breaks." };
+    properties.maxLength = { type: "integer", description: "text only. At most 2000." };
+  }
+  if (has("number") || has("date") || has("datetime")) {
+    properties.min = { type: "string", description: "Lowest allowed answer, written like an answer." };
+    properties.max = { type: "string", description: "Highest allowed answer, written like an answer." };
+  }
+  if (has("number")) {
+    properties.integer = { type: "boolean", description: "number only. Whole numbers only." };
+  }
+  if (has("reference")) {
+    properties.refKinds = { type: "array", items: { type: "string" }, description: "reference only. Which kinds of object, in the app's words." };
+    properties.maxCount = { type: "integer", description: "reference with multiple only. At most this many objects." };
+  }
+  return {
+    type: "object",
+    properties: {
+      why: { type: "string", description: "What is being asked and why." },
+      questions: {
+        type: "array",
+        description: "Optional bounded questionnaire. Omit to ask free text.",
+        items: { type: "object", properties, required: ["prompt"], additionalProperties: false },
+      },
+    },
+    required: ["why"],
+    additionalProperties: false,
+  };
+}
+
 /**
  * 闭集永远全员在场，只是各自标可用与否。
  *
@@ -1383,13 +1461,16 @@ export function resolveSystemTools(input: {
   readonly assembled: AssembledModules;
   /** Host 缺的能力，会让相应工具不可用。 */
   readonly missingCapabilities?: readonly string[];
+  /** App 声明能渲染的题型。不给 = `ask-user` 用原来的参数。 */
+  readonly askUserQuestionTypes?: readonly PendingQuestionType[];
 }): readonly SystemToolAvailability[] {
   return BLUEPRINTS.map((blueprint) => {
+    const typed = blueprint.name === "ask-user" && input.askUserQuestionTypes !== undefined;
     const registration: ToolRegistration = Object.freeze({
       name: blueprint.name,
       version: "1",
-      description: blueprint.description,
-      parameters: Object.freeze(blueprint.parameters),
+      description: typed ? TYPED_ASK_USER_DESCRIPTION : blueprint.description,
+      parameters: Object.freeze(typed ? typedAskUserParameters(input.askUserQuestionTypes ?? ["choice"]) : blueprint.parameters),
       effectKind: blueprint.effectKind,
       timeoutMs: 30_000,
       idempotency: blueprint.effectKind === "safe-read" ? "pure" : "none",
