@@ -50,3 +50,11 @@
 ### Trusted per-Run grants
 
 The Runtime may bind trusted App tool/root grants privately to one Session/Run/authorized-root. They use this same effect ledger and evaluator, never caller-provided origin as authority. Cached effects and dispatch require the original live capability; expiry and restart do not recreate grants. Denies, unknown kinds, escalation, hooks and Host restrictions remain stronger. The bounded public API supports whole authorized roots only (`paths: ["."]`), not lexical child-directory isolation.
+
+### 只活一轮的常驻批准（2026-10-09）
+
+`remember(rule, { run })` 把一条人批过的规则绑到一次 Run 上：只认 `origin.run` 正好是那一次的提案；不落盘、不进 `remembered()`；那一轮到终态由装配根 `releaseRun(run)` 扔掉，已经结束的 Run 绑不上（`RUN_NOT_RUNNING`）；`forget` 照样收得回。需求见[等人](../../../../docs/product/requirements/kernel/effect-policy/pending.md)的「本轮以后都准」。
+
+它**按来源认**，和上面那条「从不拿调用方给的来源当授权」看起来相反，理由是方向：上面那份是**加出来的**授权（这一轮多给了哪些工具、哪个根），拿来源当凭据就能被伪造来源的人借走；这一份只会比一条不绑的 `remember(rule)` **窄**——就算有谁伪造了来源，拿到的也不会多于不绑的那条本来就给所有人的东西。没有来源的提案一律不认。工具那条路上的来源是引擎在过门那一刻记的。
+
+默认那条最窄的写回规则（回答审批时 `remember` 不给 `match`）现在也带上**那一笔的类别**：同一个应用里批过一次能撤回的点击，不等于批过一次收不回的「发送」——两笔目标一样，差的正是类别。
