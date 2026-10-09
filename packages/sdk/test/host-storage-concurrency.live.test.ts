@@ -94,6 +94,14 @@ describe("真实多进程存储 CAS 与幂等副作用", () => {
       await expect(host.storage.commit({ kind: "held", id: "one", expectedVersion: 1, metadata: {} })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
       expect((await host.storage.get({ kind: "held", id: "one" }))?.metadata).toEqual({ done: true });
       expect(existsSync(join(dir, "records", "held", "one.json.cas"))).toBe(true);
+      // 另开一台不带担保的 Host：仍然冲突，不替谁对账。
+      await expect(createNodeHost({ storageRoot: dir }).storage.commit({ kind: "held", id: "one", expectedVersion: 1, metadata: {} }))
+        .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      // App 担保独占（它握着这个位置的 OS 锁）后重开：死掉的主人留下的声明清掉，已提交的那一版原样，之后照常按版本写。
+      const owner = createNodeHost({ storageRoot: dir, exclusiveOwner: true });
+      expect(existsSync(join(dir, "records", "held", "one.json.cas"))).toBe(false);
+      expect((await owner.storage.get({ kind: "held", id: "one" }))?.metadata).toEqual({ done: true });
+      await expect(owner.storage.commit({ kind: "held", id: "one", expectedVersion: 1, metadata: { done: "again" } })).resolves.toMatchObject({ version: 2 });
     } finally {
       if (child && child.exitCode === null && child.signalCode === null) {
         const exited = new Promise<void>((resolve) => child!.once("exit", () => resolve()));

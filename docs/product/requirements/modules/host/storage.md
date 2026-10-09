@@ -34,7 +34,7 @@
 - 正常：条件提交成功，加密体可按密钥读。
 - 失败：冲突、磁盘满、加密不可用。
 - 取消：批量要么全成要么全不成。
-- 恢复：不确定是否完成的本机写入进入对账。Mock 不能证明加密和跨重启。
+- 恢复：不确定是否完成的本机写入进入对账。Mock 不能证明加密和跨重启。崩溃遗留的写声明默认让那条记录明确冲突；App 担保自己是这个位置唯一的写主人（`NodeHostOptions.exclusiveOwner`）时，Host 开起来那一刻清掉它们——记录本身已是提交的事实（[`host-storage-exclusive-owner.md`](../../../../slices/host-storage-exclusive-owner.md)）。
 
 ## 对照旧版与参考
 

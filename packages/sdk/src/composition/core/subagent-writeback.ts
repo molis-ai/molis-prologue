@@ -8,7 +8,7 @@ import {
 import type { DeliveryBox } from "../../delivery/core/index.js";
 import type { AgentControl } from "../../agent/core/index.js";
 import type { Run } from "../../session/core/index.js";
-import type { SubagentWakeObserver } from "./subagent-workspaces.js";
+import type { SubagentWakeObserver, SubagentYieldObserver } from "./subagent-workspaces.js";
 
 /**
  * 孩子的结果**自己回到父亲手上**。
@@ -42,6 +42,8 @@ interface SubagentWritebackDeps {
   /** 在父 Session 上起续跑。抛出去就是叫不醒。 */
   readonly wakeRun: (child: SubagentHandle, text: string) => Promise<{ readonly run: Run; readonly control: AgentControl }>;
   readonly onWake?: SubagentWakeObserver | undefined;
+  /** 续跑归 App：给了就不自己叫醒，写回之后交给它（见 `SubagentRunOptions.onYieldSettled`）。 */
+  readonly onYieldSettled?: SubagentYieldObserver | undefined;
   /** 写回失败往哪报。**不吞**——吞了父亲就静静地少了一份结果。 */
   readonly onFailure?: (what: string, error: unknown) => void;
 }
@@ -86,6 +88,17 @@ export function createSubagentWriteback(deps: SubagentWritebackDeps): SubagentWr
       // 父跑不是让出收的工（被取消、失败了）：**不叫**，报告仍进下一轮。
       deps.registry.noteWake(handle.ref, { state: "skipped" });
       await inject(handle, report);
+      return;
+    }
+    if (deps.onYieldSettled !== undefined) {
+      // 续跑归 App：报告先落进下一轮（持久），再告诉它谁回来了。写回失败就抛给 deliver 记账，不告诉它。
+      await inject(handle, report);
+      deps.registry.noteWake(handle.ref, { state: "handed" });
+      try {
+        await deps.onYieldSettled({ child: handle, report, parentSession: deps.parentSession });
+      } catch (error) {
+        deps.onFailure?.("subagent-yield-observer", error);
+      }
       return;
     }
     let woken: { readonly run: Run; readonly control: AgentControl };

@@ -63,9 +63,37 @@ export class NodeStorage implements HostStorage {
   private readonly root: string;
   private key: Buffer | undefined;
 
-  constructor(root: string) {
+  constructor(root: string, options: { readonly exclusiveOwner?: boolean } = {}) {
     this.root = root;
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
+    if (options.exclusiveOwner === true) {
+      this.clearClaimsOfDeadOwner();
+    }
+  }
+
+  /**
+   * App 担保这台 Host 是这个落盘位置**唯一活着的写主人**（它在进程整个生命里握着 OS 的独占锁）时，
+   * 开起来那一刻盘上的写声明只可能是上一个已经死掉的主人留下的。
+   *
+   * 清掉它不改任何记录：改名是原子的，记录文件就是已提交的事实——写没写成，读出来就是那一版；
+   * 声明本身不带内容。不清的话，那条记录之后每一次写都报 `STORAGE_CONFLICT`，而没有活着的另一方
+   * 会来放开它。**没有这份担保就不碰**：多进程共用同一位置时，声明正是用来裁决谁在写的。
+   */
+  private clearClaimsOfDeadOwner(): void {
+    const records = join(this.root, "records");
+    if (!existsSync(records)) {
+      return;
+    }
+    for (const kind of readdirSync(records, { withFileTypes: true })) {
+      if (!kind.isDirectory()) {
+        continue;
+      }
+      for (const name of readdirSync(join(records, kind.name))) {
+        if (name.endsWith(".json.cas")) {
+          rmSync(join(records, kind.name, name), { force: true });
+        }
+      }
+    }
   }
 
   /**

@@ -220,6 +220,7 @@ export function wireRunCollaborators(
       return { run: woken.run, control: woken.control };
     },
     onWake: subagentOptions?.onWake,
+    onYieldSettled: subagentOptions?.onYieldSettled,
     onFailure: (what, error) => {
       ledgerFailures.push({
         seq: ledgerFailures.length + 1,

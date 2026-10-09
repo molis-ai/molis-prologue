@@ -47,6 +47,8 @@ export type AgentHistoryRecord = WireMessage & {
   readonly origin?: string;
   readonly preserve?: boolean;
   readonly retained?: boolean;
+  /** 工具观察：`false` 表示它是改世界那一笔的回执（或结果未知），微压缩不收。见 `MicroCompactible.rereadable`。 */
+  readonly rereadable?: boolean;
   /**
    * 产出这组原生块的目标。换协议/地址/模型时不能把旧思考当新目标原生内容。
    */
@@ -576,6 +578,8 @@ export function toolResultRecord(input: {
   readonly callId: string;
   readonly name: string;
   readonly text: string;
+  /** 只读工具的观察可以再调一次拿回来；改世界的回执不行。不说就是不知道。 */
+  readonly rereadable?: boolean;
 }): AgentHistoryRecord {
   const origin = toolOrigin(input.name, input.callId);
   return {
@@ -585,5 +589,6 @@ export function toolResultRecord(input: {
     text: input.text,
     source: "tool-result",
     ...(origin === undefined ? {} : { origin }),
+    ...(input.rereadable === undefined ? {} : { rereadable: input.rereadable }),
   };
 }

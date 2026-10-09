@@ -61,6 +61,12 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
    * 立刻叫醒，不经这个间隔。跑批的 CI 可以拉长，交互式窗口保持默认。
    */
   readonly leaseWaitPollMs?: number;
+  /**
+   * App 担保：在这个进程整个生命里，它握着 `storageRoot` 的 OS 级独占锁，没有别的进程会写这里。
+   * 有这份担保，开起来时清掉上一个崩溃的主人遗留的写声明（见 `NodeStorage`）；没有就照旧——
+   * 遗留声明让那条记录明确冲突、等人对账。默认没有。
+   */
+  readonly exclusiveOwner?: boolean;
 }
 
 export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
@@ -105,7 +111,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
   const workspace = new NodeWorkspace();
   const storageRoot =
     options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`);
-  const storage = new NodeStorage(storageRoot);
+  const storage = new NodeStorage(storageRoot, { exclusiveOwner: options.exclusiveOwner === true });
   const intake = new NodeIntake(workspace, storageRoot);
   const network = new NodeNetwork({ outbound, resolveHost, credentials, intake, clock: readNodeClock }, options);
   /**

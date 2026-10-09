@@ -37,6 +37,14 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
         : undefined,
     ),
   );
+  /*
+   * 这条观察能不能「再调一次」拿回来：只有 `safe-read` 那一档能。改世界的调用留下的回执是模型知道
+   * 「已经做过了、做成什么样」的唯一凭据，旧观察微压缩时不能换成「需要就再调」——那等于叫它再做一遍。
+   */
+  const rereadable = (name: string): boolean | undefined => {
+    const kind = input.work.invoker.registrationOf?.(name)?.effectKind;
+    return kind === undefined ? undefined : kind === "safe-read";
+  };
   for (const [index, call] of turnState.pending.entries()) {
     await input.run.flushProgress?.();
     if (stopIfHalted(turnState.pending.slice(index), true)) {
@@ -77,7 +85,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       if (mapped.code === "EFFECT_RECONCILE_REQUIRED") {
         const held = `${mapped.code}: ${mapped.safeMessage}`;
         input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
-        history.push(toolResultRecord({ callId: call.id, name: call.name, text: held }));
+        history.push(toolResultRecord({ callId: call.id, name: call.name, text: held, rereadable: false }));
         input.guards.control.markReconcileRequired();
         emitUnexecuted(turnState.pending.slice(index + 1), "reconcile", true);
         done({ type: "failed", error: mapped });
@@ -128,7 +136,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       input.work.reminders === undefined ? text : withReminders(text, input.work.reminders);
     // **下一轮的模型前缀里只留有界的那一截。** 整份在资源里，事件账
     // 指得过去；把它整份灌回去，两三次工具调用就能把窗口吃光。
-    history.push(toolResultRecord({ callId: call.id, name: call.name, text: shown }));
+    const again = rereadable(call.name);
+    history.push(toolResultRecord({ callId: call.id, name: call.name, text: shown, ...(again === undefined ? {} : { rereadable: again }) }));
     if (stopIfHalted(turnState.pending.slice(index + 1), true)) {
       return "end";
     }

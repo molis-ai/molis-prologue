@@ -86,4 +86,4 @@ For optional network response metadata, supplying `onResponse` opts into status 
 
 Tauri 的网络完成必须等待正文通道的终止标记，不能把原生 invoke 返回当作所有回调已送达；现有公开 Port 不变。精确边界与验收见 [流完成合同](../../../../docs/slices/tauri-stream-completion.md)。
 
-原子存储的 CAS 在 Host 内覆盖读版本到落盘全段，Node/Native 用 exclusive-create 的逐记录写声明串住真实进程。批次先占全体记录；冲突在任何目标写入前失败。声明只在正常返回时释放，进程崩溃遗留明确冲突/需对账，不按 TTL 抢占未知写；已提交记录仍由原读口检查。
+原子存储的 CAS 在 Host 内覆盖读版本到落盘全段，Node/Native 用 exclusive-create 的逐记录写声明串住真实进程。批次先占全体记录；冲突在任何目标写入前失败。声明只在正常返回时释放，进程崩溃遗留明确冲突/需对账，不按 TTL 抢占未知写；已提交记录仍由原读口检查。App 担保独占（`createNodeHost({ exclusiveOwner: true })`，它握着落盘位置的 OS 锁）时，Host 开起来那一刻清掉上一个死掉的主人留下的声明，记录不动。
