@@ -1,5 +1,6 @@
 import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
+import { isTerminalEventType } from "./run.js";
 import type { SessionEntry } from "./entries.js";
 
 /** 包的格式版本。**认不出来就失败**，不猜着读。 */
@@ -181,6 +182,24 @@ export function readExport(value: unknown): SessionExport {
       "SESSION_EXPORT_INVALID",
       "That export package's digest does not match its contents; it was not imported.",
     );
+  }
+  // 逐账校验：包自称完整会话，每一本账都必须以终态结尾——
+  // 没跑完的账落成 `completed` 就是编造（见 `adoptRun`）。
+  for (const run of held.runs) {
+    const events = (run as { events?: unknown } | undefined)?.events;
+    if (!Array.isArray(events) || events.length === 0) {
+      throw createPrologueError(
+        "SESSION_EXPORT_INVALID",
+        "That export package holds a run without a terminal event; it was not imported.",
+      );
+    }
+    const last = events[events.length - 1] as { type?: unknown } | undefined;
+    if (last === undefined || typeof last.type !== "string" || !isTerminalEventType(last.type)) {
+      throw createPrologueError(
+        "SESSION_EXPORT_INVALID",
+        "That export package holds a run without a terminal event; it was not imported.",
+      );
+    }
   }
   return held as SessionExport;
 }

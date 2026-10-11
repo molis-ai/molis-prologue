@@ -409,6 +409,31 @@ pub fn resolve_for_write(
     }
     let joined = root.join(&normalized);
 
+    // `joined` 本身已存在时直接核它本身——只核最近已存在祖先的话，
+    // 最后一段是链向根外的符号链接目录会被放过（与 Node 侧同一处，
+    // 见 `NodeWorkspace.resolveForWrite`）。
+    match joined.canonicalize() {
+        Ok(canonical) => {
+            if canonical != root && !canonical.starts_with(&root) {
+                return Err(HostError::new(
+                    "ROOT_PATH_DENIED",
+                    "Path is outside the authorized root.",
+                ));
+            }
+            return Ok(joined);
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // 不存在：下面走祖先核（新建深路径仍可用）。
+        }
+        Err(_) => {
+            // 不是“不存在”，而是解不开：朝关着的方向错。
+            return Err(HostError::new(
+                "ROOT_PATH_DENIED",
+                "Path is outside the authorized root.",
+            ));
+        }
+    }
+
     let mut probe = joined.clone();
     loop {
         let Some(up) = probe.parent().map(|p| p.to_path_buf()) else {

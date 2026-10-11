@@ -1143,7 +1143,12 @@ function terminalStateOf(events: readonly ModelEvent[]): TerminalRunState {
   if (last !== undefined && isTerminalEventType(last.type)) {
     return last.type;
   }
-  return "completed";
+  // 没有终态的账不能按 `completed` 落盘——那是编造一条从没发生过的终局
+  //（与 `conversation.ts terminalOf` 同一先例：历史不能被发明出来）。
+  throw createPrologueError(
+    "RUN_NOT_REPLAYABLE",
+    "Only a run that already reached a terminal state can be adopted.",
+  );
 }
 
 export async function createSession(
