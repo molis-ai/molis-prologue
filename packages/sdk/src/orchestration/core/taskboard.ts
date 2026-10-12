@@ -122,6 +122,23 @@ export interface BoardScope {
 }
 
 /**
+ * App 开跑时说的：这一跑绑在哪块板的哪个节点上（`startAgentRun({ collaboration })`）。
+ * 受信装配给的，不从模型参数读。
+ */
+export interface AgentCollaboration {
+  readonly board: string;
+  readonly node: string;
+}
+
+/**
+ * 一跑**实际**绑着的位置：板、节点，和开跑那一刻节点的代次。板工具、`acknowledge-inputs` 的执行体都从
+ * 这一处取；代次是这一跑的，节点后来换手它也不变（所以才会被 `TASKBOARD_STALE_GENERATION` 拦下）。
+ */
+export interface RunBinding extends BoardScope {
+  readonly board: string;
+}
+
+/**
  * A person, as a task's assignee. People are not Runtime objects, so this is a plain App-given identity.
  */
 export interface HumanPrincipal {
@@ -506,6 +523,13 @@ export interface TaskBoardStore {
     readonly human?: HumanPrincipal;
     readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
+  /**
+   * 这个位置还认不认：`ref` 板上的 `scope.node` 还在、代次没变，否则报 `TASKBOARD_STALE_GENERATION`。只读、同步。
+   *
+   * 改的不是这个节点所在的那块板时（例如一跑绑在项目板的节点上，却要写它自己新开的计划板），
+   * 写入方在**同一个同步段里**先问这一句再写，两步之间没有别的调用能插进来。
+   */
+  assertScope(ref: ExactRef<"task-board">, scope: BoardScope): void;
   /** 一个 Run 是哪个节点的哪次尝试；没有就是 `undefined`。跨板查。 */
   attemptOf(run: ExactRef<"run">): { readonly board: ExactRef<"task-board">; readonly node: string; readonly attempt: string; readonly generation: number } | undefined;
   /**
@@ -1440,6 +1464,10 @@ export function createTaskBoardStore(
       await save(held);
       announce(held, { type: "retried", nodeId: node.id });
       return view(held);
+    },
+
+    assertScope(ref, scope) {
+      checkScope(heldOf(ref), scope);
     },
 
     attemptOf(run) {
