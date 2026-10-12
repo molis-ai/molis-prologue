@@ -128,7 +128,8 @@ export function runtimeSessions(scope: Pick<
     recovery: (() => {
       const recovery = sessionRecovery({ store, effects, assertReady: () => assertReady(cells.state),
         liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
-        pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions });
+        pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions,
+        inputLimits: { maxQueued: runtimeConfig.session.maxQueuedInputs, maxRecords: runtimeConfig.session.maxInputRecords } });
       return {
         ...recovery,
         // A closed run may be a subtask's: its parent learns the outcome now, not at the next restart.

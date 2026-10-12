@@ -131,6 +131,7 @@ import {
   type Guardrail,
   type AgentControl,
   type AgentMode,
+  type AppRefResolver,
   type AgentStartInput,
 } from "../../agent/core/index.js";
 import type { SubagentRunOptions } from "./subagent-workspaces.js";
@@ -724,6 +725,13 @@ export interface Runtime {
      */
     readonly history?: "session";
     /**
+     * 会话排队里的输入带不带进这一跑：`"carry"` 全带，`"leave"` 不带，或点名带哪几条（必须都还排着）。
+     *
+     * 不给按会话设置（`setQueuedInputCarry`）：缺省 `ask` 是不带，`auto` 是全带。带进来的那几条
+     * 编号不变、开场即在上下文里，排在本轮任务之后。**SDK 不会因为排队而自己开跑。**
+     */
+    readonly queued?: "carry" | "leave" | readonly string[];
+    /**
      * 这一跑显式分配给子任务的已授权目录，以及执行前观察回调。
      *
      * 不给就沿用旧同根用法。给了就在开始时深拷贝冻住；重复 id、
@@ -1148,6 +1156,14 @@ export interface CreateRuntimeInput {
    * 晋升仍走同一个写入口，入库那条记的是策略批准。模型没有工具能接受候选。
    */
   readonly memoryPromotion?: MemoryPromotionLatch;
+  /**
+   * App 认不认 `acknowledge-inputs` 说明里的 `app-ref` 引用（[第三刀](../../../../../docs/slices/input-handling.md)）。
+   *
+   * **不给就一律拒**，而且解析调用为零：SDK 不解释引用指什么，产品对象的真值在 App 一处。
+   * 每次调用里每个不同的引用问一次，不跨调用缓存（App 的真值会变）；抛错按拒绝算。
+   * 它是第 2 层的实现注入，不是插件槽——SDK 没有内置实现可换。
+   */
+  readonly appRefs?: AppRefResolver;
   /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。

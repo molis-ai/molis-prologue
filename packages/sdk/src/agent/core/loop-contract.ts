@@ -195,6 +195,20 @@ export interface AgentLoopInput {
      * 另有上限，一个总说「不许停」的钩子不会让它转到轮次预算耗尽。
      */
     readonly fireStop?: (answer: { readonly text: string }) => Promise<{ readonly blocked: boolean; readonly why: string | undefined }>;
+    /**
+     * 输入处理说明的两个窄口（[第三刀](../../../../../docs/slices/input-handling.md)）。**不给就没有**：
+     * 自定义循环不调它，它的跑里就没有提醒也没有挡——如实，不是猜。
+     *
+     * 循环不认识工具名，也不认识处理方式；「这一轮的工具名单里有没有说明工具」由装配根在窄口外判，
+     * 没有就两样都回空。
+     * - `reminder()`：一批工具跑完、最后一条观察交回模型之前取一次；有就附在那条观察后面。
+     * - `holdFinish()`：模型要自然收工时问一次；回一句提醒就是挡回、把它放进历史接着跑（调用方
+     *   只在还剩轮次时问）。
+     */
+    readonly inputHandling?: {
+      reminder(): string | undefined;
+      holdFinish(): string | undefined;
+    };
     readonly objective?: {
       check(): Promise<{
         readonly mayFinish: boolean;

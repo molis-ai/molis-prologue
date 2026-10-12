@@ -19,7 +19,17 @@ export {
   type ConversationUserMessage,
   type SessionConversation,
 } from "./conversation.js";
-export { projectInputReceipts, type InputReceipt, type InputReceiptState } from "./input-receipts.js";
+export { projectInputReceipts, type InputHandling, type InputReceipt, type InputReceiptState } from "./input-receipts.js";
+export {
+  DEFAULT_INPUT_QUEUE_LIMITS,
+  type InputQueueLimits,
+  type InputQueueView,
+  type QueuedInputRequest,
+  type QueuedInput,
+  type QueuedInputCarry,
+  type QueuedInputReceipt,
+  type SettledInput,
+} from "./input-queue.js";
 export {
   isTerminalEventType,
   isTerminalRunState,

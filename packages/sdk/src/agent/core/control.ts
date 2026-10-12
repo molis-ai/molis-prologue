@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { ModelTarget, SteerSource } from "../../model/core/index.js";
+import { inputFingerprint, type ModelTarget, type SteerSource } from "../../model/core/index.js";
 import type { FrozenStart } from "./start-input.js";
 
 /**
@@ -33,7 +33,8 @@ export interface SteerInput {
   /**
    * App 的幂等键。同键同内容（文本、来源、指向）再来一次，回的是原来那一条——
    * 不再落账，也不再打断一次；同键换了内容是冲突。键要当得了寻址片段。
-   * 键表只在这一跑里。
+   * 键表从这条会话开跑时已知的键起头（排着的、带走的、撤回的、之前几跑里带键的），
+   * 所以以一个已知的键再作补充，回的是会话里原来那一条——它在哪就在哪，不进这一跑的账。
    */
   readonly key?: string;
   /** 谁说的。缺省是人；`app`、`peer` 以数据入模，不冒充人说的话。 */
@@ -204,6 +205,11 @@ export function createAgentControl(
     /** 读到落账。同步：它跟着回复入历史的那一刻走，不等任何东西。 */
     readonly onSteerRead?: (ids: readonly string[], callId: string) => void;
     /**
+     * 一段回复被留进了历史——不论这一次有没有读到谁。处理说明账靠它知道「最近一段被留下的回复」
+     * 是哪次调用，提醒也按它算「一段回复后只提醒一次」。先于 `onSteerRead`。
+     */
+    readonly onReplyKept?: (callId: string | undefined) => void;
+    /**
      * 换模型的校验。**装配根给**：控制面自己不认识协议，也不知道这一跑
      * 冻住了哪些 params。抛了就是拒绝，零变化。
      */
@@ -217,16 +223,27 @@ export function createAgentControl(
     /** 一次能睡多久。不给就是不许睡。 */
     readonly maxSleepMs?: number;
   },
+  /**
+   * 开跑时就有的事实。装配根给：
+   * - `applied`：开跑时从会话排队里带进来的那几条，开场即在上下文里——撤不回来，第一段被留下的回复读到它们；
+   * - `keys`：这条会话已知的键（键 → 编号与内容指纹），以它们再作补充回原来那一条。
+   */
+  seed?: {
+    readonly applied?: readonly string[];
+    readonly keys?: ReadonlyMap<string, { readonly inputId: string; readonly fingerprint: string }>;
+  },
 ): AgentControl {
   let state: AgentControlState = "running";
   const steers: { id: string; text: string; source: SteerSource; ready: boolean }[] = [];
   let steerSequence = 0;
-  /** 键 → 那一条的指纹和回执。只在这一跑里。 */
-  const keyed = new Map<string, { readonly fingerprint: string; readonly receipt: Promise<SteerReceipt> }>();
-  /** 已放进上下文的（撤不回来了）。 */
-  const applied = new Set<string>();
+  /** 键 → 那一条的指纹和回执。从会话已知的键起头。 */
+  const keyed = new Map<string, { readonly fingerprint: string; readonly receipt: Promise<SteerReceipt> }>(
+    [...(seed?.keys ?? [])].map(([key, known]) => [key, { fingerprint: known.fingerprint, receipt: Promise.resolve({ steerId: known.inputId, replayed: false }) }]),
+  );
+  /** 已放进上下文的（撤不回来了）。带进来的那几条开场就在。 */
+  const applied = new Set<string>(seed?.applied ?? []);
   /** 已放进上下文、还没被一次留下的回复读到的，按取走的顺序。 */
-  const appliedUnread: string[] = [];
+  const appliedUnread: string[] = [...(seed?.applied ?? [])];
   /** 已撤回的：同一条再撤一次回原来那一笔。 */
   const withdrawals = new Map<string, Promise<void>>();
   const receiving = new Set<Promise<void>>();
@@ -423,7 +440,7 @@ export function createAgentControl(
           );
         }
       }
-      const fingerprint = JSON.stringify([text, source, input.about ?? null]);
+      const fingerprint = inputFingerprint(text, source, input.about);
       if (input.key !== undefined) {
         const earlier = keyed.get(input.key);
         if (earlier !== undefined) {
@@ -547,6 +564,7 @@ export function createAgentControl(
     takeSteerInput,
 
     noteReplyKept(callId): void {
+      hooks?.onReplyKept?.(callId);
       // 没有调用身份就说不清是哪一次读到的：不报，宁可落成「没读到」。
       if (callId === undefined || appliedUnread.length < 1) {
         return;

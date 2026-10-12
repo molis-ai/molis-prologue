@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1108 个) ==
+== .  (src/index.ts, 1123 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -16,6 +16,7 @@ type AgentStartInput
 type Anchor
 type AppDataCollection
 type AppIdentity
+type AppRefResolver
 type ApprovalAnswer
 type ApprovalPosture
 type Artifact
@@ -268,9 +269,17 @@ type IngestProgress
 type IngestReceipt
 type Injection
 type InjectionReceipt
+type InputHandling
+type InputHandlingItem
+type InputImpact
+type InputKind
 type InputQuestion
+type InputQueueView
 type InputReceipt
 type InputReceiptState
+type InputRemindersConfig
+type InputTarget
+type InputTreatment
 type InspectLimits
 type InstallDeps
 type InstallLimits
@@ -466,6 +475,10 @@ type QuestionnaireValue
 type QueueDeps
 type QueueInput
 type QueueReceipt
+type QueuedInput
+type QueuedInputCarry
+type QueuedInputReceipt
+type QueuedInputRequest
 type QueuedState
 type QueuedTask
 type QueuedWork
@@ -587,6 +600,7 @@ type SessionSearchReport
 type SessionSearchRole
 type SessionState
 type SessionSummary
+type SettledInput
 type ShutdownReceipt
 type Skill
 type SkillBodyReader
@@ -773,6 +787,7 @@ value DEFAULT_EXTRACT_LIMITS
 value DEFAULT_GUARDRAIL_TIMEOUT_MS  [experimental]
 value DEFAULT_HOOK_TIMEOUT_MS  [experimental]
 value DEFAULT_INGEST_LIMITS
+value DEFAULT_INPUT_REMINDERS
 value DEFAULT_INSPECT_LIMITS
 value DEFAULT_INSTALL_LIMITS
 value DEFAULT_INTAKE_LIMITS

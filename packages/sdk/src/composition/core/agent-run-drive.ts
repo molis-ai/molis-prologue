@@ -60,6 +60,7 @@ export async function driveAgentRun(
     | "memoryUsed"
     | "opening"
     | "control"
+    | "inputHandling"
     | "evidence"
     | "judgeAgainstObjective"
     | "invoker"
@@ -81,7 +82,7 @@ export async function driveAgentRun(
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
     continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs,
-    memoryUsed, opening, control, evidence, judgeAgainstObjective, invoker, remindedSkills,
+    memoryUsed, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
     remindedSubagents, parentIntent, runSignal, executor, packed,
   } = launch;
   const began = await scope.runtime.readClock();
@@ -381,6 +382,14 @@ export async function driveAgentRun(
               },
             );
             return { blocked: held.blocked, why: held.why };
+          },
+          /*
+           * 读到了却没说明的输入：提醒和挡。**这一轮的名单里没有 `acknowledge-inputs` 就两样都不做**——
+           * App 列了名单而没列它，等于这一跑不要说明；提醒一个看不见的工具只会把模型推向调用未声明的工具。
+           */
+          inputHandling: {
+            reminder: () => (toolSpecs().some((one) => one.name === "acknowledge-inputs") ? inputHandling.reminder() : undefined),
+            holdFinish: () => (toolSpecs().some((one) => one.name === "acknowledge-inputs") ? inputHandling.holdFinish() : undefined),
           },
           fireCompaction: async (when) => {
             const held = await fireObserved(

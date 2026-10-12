@@ -78,6 +78,10 @@ export type PrologueErrorCode =
    * 和「没有这一条」分开报：前者该发一条更正，后者多半是 App 拿错了编号。
    */
   | "AGENT_STEER_ALREADY_APPLIED"
+  /** 说明点名的输入不是这一跑已读到的：不在这一跑、还没读到、已撤回。**零落账。** */
+  | "AGENT_INPUT_NOT_READ"
+  /** 说明里的 `app-ref` 目标被拒：这台 Runtime 没接解析器，或 App 不认这个引用。**零落账。** */
+  | "AGENT_INPUT_REF_REJECTED"
   | "AGENT_TOOL_NOT_ALLOWED"
   | "AGENT_START_WIDENS_ACCESS"
   | "AGENT_START_INVALID"
@@ -88,6 +92,16 @@ export type PrologueErrorCode =
   | "SESSION_METADATA_INVALID"
   /** App 条目不合法：键、体积、条数、或指向的 Run 不是这条会话的。**零写入。** */
   | "SESSION_ENTRY_INVALID"
+  /** 交给会话排队的那一句不合法：正文空、键或指向不是一个寻址片段、来源不认识。**零写入。** */
+  | "SESSION_INPUT_INVALID"
+  /**
+   * 那一条不在会话排队里：已经被一跑带走了，或者这条会话没有它。**零写入。**
+   *
+   * 已撤回的再撤回不报这个——原样成功。
+   */
+  | "SESSION_INPUT_NOT_QUEUED"
+  /** App 直接交来、还排着的已经到上限。一跑结束时留下的不受它挡。**零写入。** */
+  | "SESSION_INPUT_QUEUE_FULL"
   | "SESSION_OBJECTIVE_INVALID"
   | "SESSION_OBJECTIVE_STALLED"
   | "SESSION_REWIND_TARGET_INVALID"
@@ -473,6 +487,8 @@ const CODES: ReadonlySet<string> = new Set([
   "AGENT_CONTROL_INVALID",
   "AGENT_STEER_NOT_FOUND",
   "AGENT_STEER_ALREADY_APPLIED",
+  "AGENT_INPUT_NOT_READ",
+  "AGENT_INPUT_REF_REJECTED",
   "AGENT_TOOL_NOT_ALLOWED",
   "AGENT_START_WIDENS_ACCESS",
   "AGENT_START_INVALID",
@@ -482,6 +498,9 @@ const CODES: ReadonlySet<string> = new Set([
   "SESSION_NOT_ACTIVE",
   "SESSION_METADATA_INVALID",
   "SESSION_ENTRY_INVALID",
+  "SESSION_INPUT_INVALID",
+  "SESSION_INPUT_NOT_QUEUED",
+  "SESSION_INPUT_QUEUE_FULL",
   "SESSION_OBJECTIVE_INVALID",
   "SESSION_OBJECTIVE_STALLED",
   "SESSION_REWIND_TARGET_INVALID",

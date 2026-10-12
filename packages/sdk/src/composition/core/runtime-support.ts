@@ -9,7 +9,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
  * The system tools an App-tools run (`workspace: "app"`) may name: none of them reads or writes a workspace.
  * Asking the person, the run's todo list, looking up deferred tool schemas and the context room left.
  */
-export const APP_MODE_SYSTEM_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining"] as const;
+export const APP_MODE_SYSTEM_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining", "acknowledge-inputs"] as const;
 
 /**
  * Interface control in an App-tools run: only while an interface is attached that this Session may use (its own, or

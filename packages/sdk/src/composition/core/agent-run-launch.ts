@@ -4,7 +4,7 @@
  * 只有类型。`startAgentRun` 的各段（见 `start-agent-run.ts`）靠它交接，不靠闭包捕获。
  */
 
-import type { AgentControl, AgentStartInput, FrozenStart, TodoList } from "../../agent/core/index.js";
+import type { AgentControl, AgentStartInput, FrozenStart, InputHandlingLedger, TodoList } from "../../agent/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
 import type {
   ContextCompactionSource,
@@ -27,7 +27,7 @@ import type {
   StartRunInput,
 } from "../../model/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
-import type { Run, Session } from "../../session/core/index.js";
+import type { QueuedInput, Run, Session } from "../../session/core/index.js";
 import type { SkillRegistry } from "../../skill/core/index.js";
 import type {
   DeferredSplit,
@@ -38,6 +38,7 @@ import type {
 } from "../../tool/core/index.js";
 import type { WorkspaceMutator } from "../../workspace/core/index.js";
 import type { AgentContextOptions } from "./agent-context.js";
+import type { AgentRunQueued } from "./agent-run-inputs.js";
 import type { AgentRunGrants } from "./agent-permissions.js";
 import type { ResolvedConfig } from "./config.js";
 import type { SessionPackBinding } from "./session-pack-bindings.js";
@@ -81,6 +82,8 @@ export interface AgentLaunch {
   readonly runCompactor: ContextCompactor | undefined;
   readonly input_context: AgentContextOptions | undefined;
   readonly history: "session" | undefined;
+  /** App 说的带不带会话排队里的输入。不给按会话设置。 */
+  readonly queuedChoice: AgentRunQueued | undefined;
   readonly subagentOptions: SubagentRunOptions | undefined;
   readonly noWorkspace: boolean;
   readonly appMode: boolean;
@@ -103,6 +106,10 @@ export interface AgentLaunch {
 
   // ── 幂等提交
   readonly historyMessages: readonly ConversationHistoryMessage[] | undefined;
+  /** 从会话排队里带进这一跑的那几条（开场即在上下文里）。 */
+  readonly carried: readonly QueuedInput[];
+  /** 这条会话已知的键：控制面的键表从它起头。 */
+  readonly knownKeys: ReadonlyMap<string, { readonly inputId: string; readonly fingerprint: string }>;
   readonly textMounted: readonly {
     readonly text: string;
     readonly origin: string;
@@ -167,6 +174,8 @@ export interface AgentLaunch {
 
   // ── 协作者
   readonly control: AgentControl;
+  /** 这一跑的输入处理说明账（模型自称怎么处理读到的输入，以及有界提醒）。 */
+  readonly inputHandling: InputHandlingLedger;
   readonly evidence: EvidenceLedger;
   readonly judgeAgainstObjective: () => Promise<{
     readonly mayFinish: boolean;

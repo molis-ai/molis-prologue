@@ -47,5 +47,7 @@
 - [`headless-scenario.md`](./headless-scenario.md)：done（2026-09-30，队列第 18 段最后一格：无界面 / 后台场景验收；没有新功能项，不改 SDK 代码，用真实无窗口进程）。
 - [`architecture-hygiene.md`](./architecture-hygiene.md)：done（2026-10-01，架构防腐与存量逻辑审计：阶段 0 只读审计已完成；P1–P5 与 K1、K2 / K3、Q5–Q7、Q9、Q10 已按裁决执行，F10、F8、Q8 已按你的授权执行，守卫 G1–G4 已立，`createRuntime` 4642 → 18 行、`startAgentRun` 1800 → 370 行、`driveAgentLoop` 1393 → 125 行（拆成 `LoopState` / `TurnState` / `LoopScope` 加按阶段命名的并列文件）、`createWorkspaceMutator` 742 → 24 行、`createNodeHost` / `NodeMutation` 各拆成按职责命名的类，存储记录的 `metadata` 强转 26 处换成带形状守卫的 `decodeMetadata`（Q6），全部未提交；Q8 的阶段边界各多一个微任务回合，差分结果与退路见该文 §0.4 更正 9；执行记录见该文 §0.4）。
 - [`steer-receipts.md`](./steer-receipts.md)：done（2026-10-11，消费 App 输入回执第一刀：补充有身份、读到有回执；后三刀会话级持久排队、处理说明与提醒、任务板与待办引用输入各写一份合同）。
+- [`input-queue.md`](./input-queue.md)：进行中（2026-10-12，输入回执第二刀：会话级持久排队；获准才带、历史可见不等于获准消费、子任务唤醒不带）。
+- [`input-handling.md`](./input-handling.md)：进行中（2026-10-12，输入回执第三刀：处理说明与有界提醒；模型自称怎么处理读到的输入，说明没有权威、不改状态，提醒有界、不带正文、不挡死收工）。
 
 **下一项做什么看 [`requirement-order.md`](./requirement-order.md)**：从上往下第一个不是 `[x]` 的项。产品最终结果和验证里程碑见根目录 [`GOAL.md`](../../GOAL.md)。

@@ -250,6 +250,20 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     }
   }
   /*
+   * **读到了却没说明的输入，收工前挡一次**（`holdFinish` 打开时）。放在收工钩子之后：钩子管 App 自己的
+   * 收工条件，这一条管「人中途说的话被说明了没有」。受提醒上限约束，到上限必须放行；只在还剩轮次时挡——
+   * 挡掉最后一轮会把一次本来完成的跑变成轮次耗尽，等于用一句声明改写了结局。挡了也不是失败，
+   * 模型说明了（或挡满了）照常 `completed`。
+   */
+  const unacknowledged = state.turn + 1 < input.recipe.frozen.maxTurns ? input.guards.inputHandling?.holdFinish() : undefined;
+  if (unacknowledged !== undefined) {
+    history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
+    input.guards.control.noteReplyKept(turnState.callId);
+    history.push(runtimePromptRecord(unacknowledged, "runtime:input-unacknowledged"));
+    input.run.emit({ type: "model-response-repair", reason: "input-unacknowledged" });
+    return "next";
+  }
+  /*
    * **收工那一刻提一次候选。**
    *
    * 放在这里而不是每一轮：中间那些轮次多半是工具往返，从里面提

@@ -77,6 +77,7 @@ export function wireToolRunner(
     | "assembledContext"
     | "splitPack"
     | "control"
+    | "inputHandling"
     | "evidence"
     | "todo"
     | "invoker"
@@ -92,7 +93,7 @@ export function wireToolRunner(
   const {
     rootRef, session, start, runTool, history, noWorkspace, appMode, rootless, installed, config,
     skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, visibleCatalog, ceilingTools,
-    splitSpecs, toolSpecs, promptMessages, packFor, assembledContext, splitPack, control,
+    splitSpecs, toolSpecs, promptMessages, packFor, assembledContext, splitPack, control, inputHandling,
     evidence, todo, invoker, dispatchChild,
   } = launch;
 
@@ -245,6 +246,7 @@ export function wireToolRunner(
       }),
       // 自节奏休眠落到这一跑的控制面；上限和形状在那儿核。
       sleep: (ms) => control.sleep(ms),
+      acknowledgeInputs: (items, at) => inputHandling.acknowledge(items, at),
       findTools: (query) => {
         const { all, split } = splitSpecs();
         if (split.deferred.length === 0) {
