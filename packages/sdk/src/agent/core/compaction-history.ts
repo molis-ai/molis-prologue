@@ -328,7 +328,8 @@ export function partitionCompactible(input: {
   const retained: AgentHistoryRecord[] = [];
   for (const [index, record] of input.history.entries()) {
     if (record.preserve === true) {
-      instructions.push(record.text);
+      // 运行时的编号说明（`inputIdRecord`）要压缩后仍在，但它不是人交代的话：不当作「必须记住的指示」交给摘要器。
+      if (record.source !== "runtime") instructions.push(record.text);
       continue;
     }
     if (record.retained === true) {

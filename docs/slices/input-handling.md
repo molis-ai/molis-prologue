@@ -242,7 +242,7 @@ App → projectInputReceipts(events) → 每条输入的 handling / handlingRevi
 ### 工程通过
 
 - 两份 `tsc`、SDK 构建通过。
-- 新增 `input-handling.test.ts` 21 条（内存 Host，公开入口；模型是按请求体回帧的脚本函数，回复里点名真实的输入编号）：
+- 新增 `input-handling.test.ts` 22 条（内存 Host，公开入口；模型是按请求体回帧的脚本函数，回复里点名真实的输入编号）：
   - 请求体里补充之后紧跟一条只有编号的说明（说明里没有正文）；说明工具常驻，每次请求的工具名单逐字节相同；
   - 说明落账：`callId` 等于说这句话的那段回复的 `usage-recorded.callId`，`toolCallId` 等于那笔 `tool-call`；投影有 `handling` / `handlingRevisions`，**`state` 仍是 `read`**；去掉说明事件后同一本账推出的 `state` / `readBy` 一样；重放同一本账投影相等；
   - 改口：两次都落账、取最新、`handlingRevisions: 2`；`merged` 并入另一条，两条各自的 `handling` 都在；
@@ -261,7 +261,9 @@ App → projectInputReceipts(events) → 每条输入的 handling / handlingRevi
 - 干净包：本轮构建后 `pnpm pack`，在仓库外空目录 `file:` 依赖 + `pnpm install --offline --ignore-scripts`，`input-handling-consumer.mjs` 通过（编号说明、说明落账与投影、未读到拒绝、`app-ref` 认 / 不认且解析器收到会话与 Run、改口、`max: 1` 的提醒只一次且不带正文、重开回放一致），同包上 S2、S1 的消费者也通过。
 - 定向回归 33 个文件 301 条通过（1 条跳过）：S1、S2、本刀各两份，闭集、模块配置、提醒、公开面、结构守卫、流式工具、待办、错误码、App-tools 模式、控制面三份、Run 恢复、续聊两份、子任务写回两份、会话投影与注入、AskUser 与问卷字段、钩子、迁移守卫、循环边界、会话生命周期。
 - 变异（各自复原后确认源码无残留）：不核「已读到」→ 3 条红；去掉提醒上限 → 4 条红；说明改 `state` → 1 条红；让说明工具提前开跑 → 10 条红；每条观察都提醒 → 1 条红；`holdFinish` 不看剩余轮次 → 1 条红。
-- SDK 全量：排在采用线（adoption）的整机静默时段之后，结果见下一条。
+- **全量发现的一处真回归，已修：** 全量里 `compaction-retention.test.ts` 红了一条——编号说明 `preserve: true`（压缩后要仍在），而「保留的记录」都会作为「必须记住的指示」交给摘要器，于是摘要器的 `instructions` 里多出两条 `[input id] …`。编号说明不是人交代的话：`partitionCompactible` 里 `source === "runtime"` 的保留记录仍留在历史里、但不进摘要器的 `instructions`。新增 `压缩之后编号仍在` 一条（压缩发生后请求体里编号说明还在、晚到的说明照常落账、摘要器拿到的指示里没有编号说明）；变异（把编号说明也交给摘要器）→ 这一条与 `compaction-retention` 共 2 条变红，复原后绿。
+- **SDK 全量**（静默时段改走低优先级侧道：分 9 批、每批先拿 lane 且 1 分钟负载 < 8、`nice -n 19`、`--maxWorkers=2`）：332 个文件、3 700 余条；上面那一条回归之外只有 `agent-budget.live.test.ts` 的「墙钟到点取消正在等待的第二次请求」一条失败。它单独重跑 8/8 通过，且在不含 S2 / S3 的基线上整机满载时同样出现过（第一次全量的失败集里就有它）：整机负载下的计时问题，不是本刀引入。**修复回归后没有再整体重跑一遍全量**，只重跑了受影响的 7 个文件（压缩相关、输入回执三刀）76 条与 4 个真实 Host 文件 25 条。
+- 修复后重建、重新 `pnpm pack`，S3、S2、S1 三份干净包消费者在同一个包上再次通过。
 
 ### 真实产品实操
 

@@ -137,6 +137,7 @@ async function boot(host: PrologueHost, options: BootOptions = {}) {
       readonly mode?: string;
       readonly toolNames?: readonly string[];
       readonly maxTurns?: number;
+      readonly compactor?: (input: { readonly instructions?: readonly string[] }) => string;
     } = {},
   ) => {
     const seen: ModelEvent[] = [];
@@ -159,6 +160,7 @@ async function boot(host: PrologueHost, options: BootOptions = {}) {
       },
       ...(extra.history === undefined ? {} : { history: extra.history }),
       ...(extra.queued === undefined ? {} : { queued: extra.queued }),
+      ...(extra.compactor === undefined ? {} : { context: { compactAboveTokens: 1 }, compactor: async (input) => extra.compactor!(input) }),
     });
     return { seen, ended: waitTerminal(started.run, seen), ...started };
   };
@@ -309,6 +311,42 @@ describe("说明不改状态；批内顺序", () => {
     expect(ended).toMatchObject({ state: "unread", endedBy: { state: "cancelled" }, handlingRevisions: 1 });
     // 点名了账上没有的输入：那一项没有地方挂，不凭空造一条回执。
     expect(projectInputReceipts([{ type: "inputs-acknowledged", items: [{ steerId: "ghost", treatment: "noted", targets: [], impacts: [] }] }])).toEqual([]);
+  });
+});
+
+describe("压缩之后编号仍在", () => {
+  it("编号说明保留到压缩之后（模型仍认得编号、说明仍可落账），但它不是人交代的话：不当作「必须记住的指示」交给摘要器", async () => {
+    const summaries: (readonly string[] | undefined)[] = [];
+    const { host, bodies } = scripted(({ n, ids }) =>
+      n === 0 ? says("first")
+        : n <= 4 ? calls(look(`look-${String(n)}`))
+        : n === 5 ? calls(ack("ack-late", [{ input: ids[0], treatment: "noted" }]))
+        : says("done"));
+    const { runtime, start } = await boot(host);
+    try {
+      const one = await start("go", {
+        compactor: (input) => {
+          summaries.push(input.instructions);
+          return `summary ${String(summaries.length)}`;
+        },
+      });
+      const asked = steerAfterFirst(one, { text: "KEEP-ME the human words" });
+      expect((await one.ended).type).toBe("completed");
+      const { steerId } = (await Promise.all(asked))[0]!;
+      expect(summaries.length).toBeGreaterThan(0);
+      // 摘要器拿到的「指示」只有人交代的话（开场任务和这条补充），没有编号说明。
+      for (const instructions of summaries) {
+        expect(instructions?.join("\n") ?? "").not.toContain("has the id");
+      }
+      expect(summaries.some((instructions) => instructions?.includes("KEEP-ME the human words"))).toBe(true);
+      // 压缩发生之后，请求体里编号说明还在；晚到的说明照常落账。
+      const late = bodies.at(-1)!;
+      expect(contentsOf(late).some((content) => content.includes(`has the id ${steerId}.`))).toBe(true);
+      expect(contentsOf(late).some((content) => content.startsWith("[historical") || content.includes("summary"))).toBe(true);
+      expect(acknowledged(one.seen)).toHaveLength(1);
+    } finally {
+      await runtime.shutdown();
+    }
   });
 });
 
