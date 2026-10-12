@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1123 个) ==
+== .  (src/index.ts, 1125 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -277,6 +277,7 @@ type InputQuestion
 type InputQueueView
 type InputReceipt
 type InputReceiptState
+type InputRef
 type InputRemindersConfig
 type InputTarget
 type InputTreatment
@@ -823,6 +824,7 @@ value HISTORY_FILTER_KINDS
 value HOST_CAPABILITIES
 value HUNK_CONTEXT  [experimental]
 value KNOWN_MODE_NAMES
+value MAX_BOARD_INPUT_REFS
 value MAX_BOARD_PAGE
 value MAX_CARD_ITEMS
 value MAX_CARD_PAYLOAD_CHARS  [experimental]

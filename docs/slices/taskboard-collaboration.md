@@ -406,6 +406,10 @@ interface CollaborationHost {
 6. 干净包消费者：只经公开入口跑一遍「派出 → 等待 → 接续」。
 7. SDK 全量。真实 Provider 无 Key 时写「未跑」。
 
+## P2 进度
+
+- **P2a（2026-10-12，分支 `feature/p2a-input-refs`）：输入引用字段。** Session 模块的 `InputRef = { session, input }`（只导出类型）；任务图 `NodeProposal.origins`、`TaskNode.origins`、`NodeReport.inputs`，上限 `MAX_BOARD_INPUT_REFS = 8`；写入路径 `admit` / `addNode`（提案里的 `origins`）、`rewire` / `reassign`（可选 `origins`，并进节点、合并去重后仍不得超 8）、`report`（可选 `inputs`）；形状不对（缺字段、空串、非字符串、过长）或超上限整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图一个字节不动；多余的键丢掉、重复的并掉，调用方事后改自己的数组不影响图；字段随板落盘，重开读回；同一个幂等键换了 `origins` 是冲突。不做：工具参数（`forInputs`、`inputs`）、`acknowledge-inputs` 的新目标、`pending.about`、Molis 投影——都是输入回执第四刀沿这些字段做。证据：`taskboard-input-refs.test.ts` 9 条、`taskboard-input-refs.live.test.ts`（真实 Node Host 重开）1 条；五个变异（上限改 9、去重去掉、修订不累计、报告丢 inputs、不查形状）各让用例变红；`board-claims`、`board-tools`、`board-shared.live`、`taskboard-schedule`、`registry-store.live`、`reachability` 83 条通过；public-surface 只多 `InputRef`、`MAX_BOARD_INPUT_REFS`。
+
 ## 需求册的变化
 
 [任务图](../product/requirements/engines/orchestration/taskboard.md)「还缺什么」加一条 `必须`：「Agent 协作必须绑定节点；节点有执行代次与尝试；等待是节点上的条件组，观察四态；接续是节点上的唯一记录」，指向本合同。队列里任务图一项因此退回 `[~]`，P2 验收后复为 `[x]`。

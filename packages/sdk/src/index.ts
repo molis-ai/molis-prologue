@@ -157,6 +157,7 @@ export type {
 } from "./host/api/index.js";
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
 export { projectInputReceipts, type InputHandling, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
+export type { InputRef } from "./session/api/index.js";
 export type {
   InputQueueView,
   QueuedInputRequest,
@@ -1114,6 +1115,7 @@ export {
 export {
   DEFAULT_SCHEDULE_LIMITS,
   driveBoard,
+  MAX_BOARD_INPUT_REFS,
   MAX_BOARD_PAGE,
   readyNodes,
   type BoardEvent,
