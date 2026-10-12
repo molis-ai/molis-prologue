@@ -773,6 +773,10 @@ export type {
   TaskBoardStore,
   TaskNode,
   NodeReport,
+  NodeAttempt,
+  AttemptState,
+  BoardScope,
+  RunEntry,
 } from "./orchestration/api/index.js";
 export { createDeliveryBox, DEFAULT_DELIVERY_LIMITS } from "./delivery/api/index.js";
 export type {
