@@ -6,6 +6,7 @@ import { deserializeEvents, serializeEvents } from "./export.js";
 import { RUN_KIND, SESSION_KIND, isPersisted, runRecordId, secureBodyFor } from "./records.js";
 import { isUnfinishedRun, listSessionRunRecords, readPersistedRun } from "./run-journal.js";
 import { isTerminalEventType } from "./run.js";
+import { DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, readInputBook, settleRunInputs, type InputQueueLimits } from "./input-queue.js";
 
 export type RunRecoveryOperation = Extract<ModelEvent, { type: "run-recovered" }>["operations"][number];
 export interface InterruptedRun {
@@ -59,6 +60,8 @@ export async function closeInterruptedRun(input: {
   readonly atMs: number;
   readonly operations: readonly RunRecoveryOperation[];
   readonly questions?: RunRecoveryView["questions"];
+  /** 会话排队的上限。不给用模块默认。 */
+  readonly inputLimits?: InputQueueLimits;
 }): Promise<void> {
   const session = await activeSession(input.store, input.session);
   if (input.run.kind !== "run" || input.run.revision !== 1) throw createPrologueError("RUN_NOT_REPLAYABLE", "The run reference does not match this recovery.");
@@ -90,9 +93,13 @@ export async function closeInterruptedRun(input: {
   const metadata = decodeMetadata(session, isPersisted, "session");
   const runs = [...(metadata.runs ?? [])];
   if (!runs.includes(input.run.id)) runs.push(input.run.id);
+  // 这一跑里没读到的补充，和记进目录同一笔进会话排队：收口不丢人说过的话，也不替人开下一跑。
+  const inputs = await readInputBook(input.store, input.session.id);
+  const settled = settleRunInputs(inputs.records, input.run.id, events, input.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS);
   // Neither an orphan terminal record nor a dangling Session directory is published.
   await input.store.commitBatch([
     { kind: RUN_KIND, id, expectedVersion: record.version, metadata: { ...record.metadata, state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
     { kind: SESSION_KIND, id: session.id, expectedVersion: session.version, metadata: { ...session.metadata, runs }, secureBody: secureBodyFor(session.id) },
+    ...(settled === undefined ? [] : [inputBookCommit(input.session.id, { carry: inputs.carry, records: settled }, inputs.version)]),
   ]);
 }

@@ -221,6 +221,10 @@ export function assembleDomains(
       maxEntries: runtimeConfig.session.maxEntries,
       maxEntryBytes: runtimeConfig.session.maxEntryBytes,
     },
+    inputLimits: {
+      maxQueued: runtimeConfig.session.maxQueuedInputs,
+      maxRecords: runtimeConfig.session.maxInputRecords,
+    },
     /*
      * 模型参数的默认档按**这条会话**冻住的配置算：装了包的会话拿包那
      * 一层，没装的拿 Runtime 那一份。显式给的盖它，合并在 Session 里做。

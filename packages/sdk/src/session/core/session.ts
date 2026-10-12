@@ -1,6 +1,6 @@
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
-import { decodeMetadata, encodeMetadata, type PrologueHost } from "../../host/core/index.js";
+import { decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
 import type {
   ModelParamDefaults,
   ModelEvent,
@@ -64,12 +64,34 @@ import {
 import {
   listSessionRunRecords,
   abandonRunStart,
-  persistRunStart,
   persistRunProgress,
   readRunProgress,
+  persistRunStart,
   persistRunTerminal,
   purgeSessionRunRecords,
 } from "./run-journal.js";
+import {
+  assertQueueInput,
+  carriedOpening,
+  DEFAULT_INPUT_QUEUE_LIMITS,
+  EMPTY_INPUT_BOOK,
+  inputBookCommit,
+  inputQueueView,
+  INPUTS_KIND,
+  knownKeys,
+  queueDirect,
+  readInputBook,
+  settleRunInputs,
+  takeQueued,
+  withdrawQueued,
+  type InputBook,
+  type InputQueueLimits,
+  type InputQueueView,
+  type InputRecord,
+  type QueuedInputRequest,
+  type QueuedInputCarry,
+  type QueuedInputReceipt,
+} from "./input-queue.js";
 
 /** 一次回退发生过的事实。 */
 export interface SessionRewind {
@@ -149,7 +171,11 @@ export interface Session {
   readonly state: SessionState;
   /** 临时 Session 不落盘，**不承诺跨进程**。 */
   readonly ephemeral: boolean;
-  startRun(input: StartRunInput, drive?: RunDriver): Promise<Run>;
+  /**
+   * 开一跑。`options.carry` 是装配根用的：把会话排队里的这几条带进这一跑——再核一次它们都还排着，
+   * 开始记录与「已带走」同一笔提交；有一条已经不在了，整次 `STORAGE_CONFLICT`，什么都没派出去。
+   */
+  startRun(input: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[] }): Promise<Run>;
   /**
    * 已终态的 Run 按精确引用回放。**Provider 调用次数为零**——
    * 回放读的是事件账，不是再打一次模型。
@@ -200,6 +226,25 @@ export interface Session {
   }): Promise<InjectionReceipt>;
   /** 还没被下一轮带走的注入条目。**空就是空。** */
   pendingInjections(): Promise<readonly Injection[]>;
+  /**
+   * 交给会话排着一句话，等 App 决定带进哪一跑。**不开跑。**
+   *
+   * 一跑结束时没读到的补充会自己进来（编号不变），这里是 App 直接交来的那一种：例如没有
+   * 合适的一跑，或一跑刚结束、补充被 `RUN_NOT_RUNNING` 退回。整条会话里同键同内容只算一次，
+   * 同键异内容冲突。见 [合同](../../../../../docs/slices/input-queue.md)。
+   */
+  queueInput(input: QueuedInputRequest): Promise<QueuedInputReceipt>;
+  /** 现在排着什么、离开队列的去哪了、下一跑默认带不带。 */
+  inputQueue(): Promise<InputQueueView>;
+  /** 撤回一条还排着的。已撤回的原样成功；已被带走、或没有这一条，`SESSION_INPUT_NOT_QUEUED`。 */
+  withdrawQueuedInput(inputId: string): Promise<void>;
+  /**
+   * 下一跑默认带不带排着的输入。缺省 `ask`：不带，App 先问人。`auto`：App 开的 Agent 跑默认全带。
+   * 子任务完成后 SDK 叫醒的续跑**一律不带**，设成 `auto` 也一样。
+   */
+  setQueuedInputCarry(carry: QueuedInputCarry): Promise<void>;
+  /** 装配根用的：开跑时给控制面键表起头的那份（键 → 编号与内容指纹）。 */
+  knownInputKeys(): Promise<ReadonlyMap<string, { readonly inputId: string; readonly fingerprint: string }>>;
   /**
    * 给人用的元数据：标签、收藏、标题、隐私开关。**跨重启还在。**
    *
@@ -281,6 +326,8 @@ interface SessionDeps {
   readonly branchSummaryChars: number;
   /** App 自有条目的上限。装配根按 `config.session` 发下来。 */
   readonly entryLimits: EntryLimits;
+  /** 会话排队的上限。装配根按 `config.session` 发下来；不给用模块默认。 */
+  readonly inputLimits?: InputQueueLimits;
   /**
    * 这条会话的模型参数默认档（例如 `config.model.reasoningEffort`）。
    *
@@ -487,6 +534,20 @@ function makeSession(
   const knowsRun = (runId: string): boolean => order.includes(runId) || startedRunIds.has(runId);
   /** 临时 Session 的目标。同上。 */
   let ephemeralObjective: SessionObjective | undefined;
+  /** 临时 Session 的输入记录。它本来就不落盘。 */
+  let ephemeralInputs: InputBook = EMPTY_INPUT_BOOK;
+  const inputLimits = deps.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS;
+  /** 输入记录：落盘的从盘上读（别的实例写过的要看得见），临时的在内存。 */
+  const readInputs = (): Promise<InputBook> =>
+    seed.ephemeral ? Promise.resolve(ephemeralInputs) : readInputBook(deps.store, seed.id);
+  /** 单独改输入记录的那几样（排队、撤回、设置）。和终态、开跑同改的走它们自己那一批。 */
+  const writeInputs = async (book: InputBook, next: { readonly carry: QueuedInputCarry; readonly records: readonly InputRecord[] }): Promise<void> => {
+    if (seed.ephemeral) {
+      ephemeralInputs = { ...next, version: undefined };
+      return;
+    }
+    await deps.store.commit(inputBookCommit(seed.id, next, book.version));
+  };
 
   /**
    * 一条 Run 走到终态：**先把事件账落盘，再记进目录**。
@@ -509,11 +570,28 @@ function makeSession(
       if (!order.includes(runId)) {
         order.push(runId);
       }
+      if (mode === "update") {
+        const settled = settleRunInputs(ephemeralInputs.records, runId, events, inputLimits);
+        if (settled !== undefined) ephemeralInputs = { ...ephemeralInputs, records: settled };
+      }
       return;
     }
     const sessionHeld = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
     if (sessionHeld === undefined || sessionHeld.tombstoned) {
       return;
+    }
+    if (mode === "update") {
+      /*
+       * **没读到的先进队列，再写终态。** 顺序是保证：崩在两笔之间，盘上这一跑仍是未结束的，
+       * 重启收口时再核一遍（已经在队列里的不重复）；反过来先写终态，崩在中间就是一本终态账
+       * 而队列里没有它们——人说过的话就这么没了。进不了队列，整个终态落盘失败，和终态写不下去
+       * 同一条规则：账不可信，有人知道（`onLedgerFailure`）。
+       */
+      await serialize(async () => {
+        const book = await readInputs();
+        const settled = settleRunInputs(book.records, runId, events, inputLimits);
+        if (settled !== undefined) await writeInputs(book, { carry: book.carry, records: settled });
+      });
     }
     await persistRunTerminal({
       store: deps.store,
@@ -536,6 +614,34 @@ function makeSession(
       return;
     }
     await persist(state);
+  };
+
+  /**
+   * 开跑带走已接受的注入：会话记录那一笔。读到的时候就核一遍它们都还在——另一跑先带走了，
+   * 就是 `STORAGE_CONFLICT`，这一跑什么都没派出去。
+   */
+  const injectionConsumption = async (
+    carried: readonly { readonly envelope: string }[],
+  ): Promise<StorageCommitInput> => {
+    const current = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
+    const held = readPersisted(current);
+    const pending = held?.injected ?? [];
+    if (carried.some((one) => !pending.some((still) => still.envelope === one.envelope))) {
+      throw createPrologueError("STORAGE_CONFLICT", "Another run consumed this Session's injection; this run was not dispatched.");
+    }
+    const consumed = new Set(carried.map((one) => one.envelope));
+    return {
+      kind: SESSION_KIND,
+      id: seed.id,
+      expectedVersion: current?.version ?? version,
+      metadata: encodeMetadata({
+        ...held,
+        state: held?.state ?? state,
+        runs: held?.runs ?? [...order],
+        injected: pending.filter((one) => !consumed.has(one.envelope)),
+      } satisfies Persisted),
+      secureBody: secureBodyFor(seed.id),
+    };
   };
 
   const assertActive = (): void => {
@@ -600,7 +706,60 @@ function makeSession(
       }));
     },
 
-    async startRun(start: StartRunInput, drive?: RunDriver): Promise<Run> {
+    async queueInput(submitted: QueuedInputRequest): Promise<QueuedInputReceipt> {
+      assertActive();
+      // 第一次 await 之前复制并校验：调用方事后改自己的对象，改不了这一条。
+      const input = assertQueueInput(submitted);
+      // 这个实例上已经走到终态的那几跑先落定：它们没读到的补充要先进键表，同一个键才认得出来。
+      await Promise.allSettled(pendingCommits.values());
+      const atMs = (await deps.host.readClock()).wallTimeMs;
+      const inputId = `input-${deps.newId()}`;
+      return serialize(async () => {
+        assertActive();
+        const book = await readInputs();
+        const { next, receipt } = queueDirect(book.records, input, inputId, atMs, inputLimits);
+        if (next !== undefined) await writeInputs(book, { carry: book.carry, records: next });
+        return Object.freeze(receipt);
+      });
+    },
+
+    async inputQueue(): Promise<InputQueueView> {
+      assertNotPurged("read");
+      await Promise.allSettled(pendingCommits.values());
+      return inputQueueView(await readInputs());
+    },
+
+    async withdrawQueuedInput(inputId: string): Promise<void> {
+      assertActive();
+      if (typeof inputId !== "string" || inputId.length < 1) {
+        throw createPrologueError("SESSION_INPUT_NOT_QUEUED", "This session has no queued input with that id.");
+      }
+      const atMs = (await deps.host.readClock()).wallTimeMs;
+      await serialize(async () => {
+        const book = await readInputs();
+        const next = withdrawQueued(book.records, inputId, atMs, inputLimits);
+        if (next !== undefined) await writeInputs(book, { carry: book.carry, records: next });
+      });
+    },
+
+    async setQueuedInputCarry(carry: QueuedInputCarry): Promise<void> {
+      assertActive();
+      if (carry !== "ask" && carry !== "auto") {
+        throw createPrologueError("SESSION_INPUT_INVALID", `Queued inputs are carried on "ask" or "auto"; "${String(carry)}" is neither.`);
+      }
+      await serialize(async () => {
+        const book = await readInputs();
+        if (book.carry !== carry) await writeInputs(book, { carry, records: book.records });
+      });
+    },
+
+    async knownInputKeys() {
+      assertActive();
+      await Promise.allSettled(pendingCommits.values());
+      return knownKeys((await readInputs()).records);
+    },
+
+    async startRun(start: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[] }): Promise<Run> {
       const releaseStart = deps.acquireRunStart?.(seed.id);
       try {
         return await serialize(async () => {
@@ -649,6 +808,17 @@ function makeSession(
             selectAdapter: deps.selectAdapter,
             assertBindable: deps.assertBindable,
           });
+          /*
+           * 会话排队里要带进这一跑的那几条：**在写链里再核一次**都还排着。有一条刚被撤回或被
+           * 另一跑带走，整次 `STORAGE_CONFLICT`，开始记录也没有。
+           */
+          const carryIds = options?.carry ?? [];
+          const inputs = carryIds.length > 0 ? await readInputs() : undefined;
+          const took = inputs === undefined ? undefined : takeQueued(inputs.records, carryIds, runRef.id, startedAtMs, inputLimits);
+          const opening = [
+            ...openingEvents(withInjections.messages, startedAtMs),
+            ...carriedOpening(took?.taken ?? [], startedAtMs),
+          ];
           if (!seed.ephemeral) {
             try {
               await persistRunStart({
@@ -656,7 +826,7 @@ function makeSession(
                 sessionId: seed.id,
                 runId: runRef.id,
                 startedAtMs,
-                events: openingEvents(withInjections.messages, startedAtMs),
+                events: opening,
               });
             } catch (error) {
               if (isPrologueError(error) && error.code === "SESSION_LEDGER_COMMIT_FAILED") {
@@ -688,23 +858,29 @@ function makeSession(
               `This session is ${purging ? "purged" : state}; only an active session can start or replay work.`,
             );
           }
-          if (carried.length > 0) {
+          if (seed.ephemeral) {
             const consumed = new Set(carried.map((one) => one.envelope));
+            const remaining = ephemeralInjected.filter((one) => !consumed.has(one.envelope));
+            ephemeralInjected.splice(0, ephemeralInjected.length, ...remaining);
+            if (took !== undefined) ephemeralInputs = { ...ephemeralInputs, records: took.next };
+          } else if (carried.length > 0 || took !== undefined) {
+            /*
+             * **开始记录落下之后再带走**，带走时再核一次都还在：注入在会话记录里、排着的输入在输入记录里，
+             * 两样同一批提交。另一跑先带走了（或刚被撤回）就是 `STORAGE_CONFLICT`，撤掉这一跑的开始记录，
+             * 什么都没派出去。崩在开始记录与带走之间：盘上是一跑未结束的、输入仍排着；收口时它们留在队列里。
+             */
             try {
-              if (seed.ephemeral) {
-                const remaining = ephemeralInjected.filter((one) => !consumed.has(one.envelope));
-                ephemeralInjected.splice(0, ephemeralInjected.length, ...remaining);
-              } else {
-                await commitPersistedNow((current) => {
-                  const pending = current?.injected ?? [];
-                  if (carried.some((one) => !pending.some((held) => held.envelope === one.envelope))) {
-                    throw createPrologueError("STORAGE_CONFLICT", "Another run consumed this Session's injection; this run was not dispatched.");
-                  }
-                  return { injected: pending.filter((one) => !consumed.has(one.envelope)) };
-                });
-              }
+              const consume = carried.length > 0 ? await injectionConsumption(carried) : undefined;
+              const book = took === undefined ? undefined : await readInputs();
+              const retaken = book === undefined ? undefined : takeQueued(book.records, carryIds, runRef.id, startedAtMs, inputLimits);
+              const commits: StorageCommitInput[] = [
+                ...(consume === undefined ? [] : [consume]),
+                ...(book === undefined || retaken === undefined ? [] : [inputBookCommit(seed.id, { carry: book.carry, records: retaken.next }, book.version)]),
+              ];
+              const written = commits.length === 1 ? [await deps.store.commit(commits[0]!)] : await deps.store.commitBatch(commits);
+              if (consume !== undefined) version = written[0]?.version ?? version;
             } catch (error) {
-              if (!seed.ephemeral) await abandonRunStart(deps.store, seed.id, runRef.id);
+              await abandonRunStart(deps.store, seed.id, runRef.id);
               throw error;
             }
           }
@@ -714,6 +890,7 @@ function makeSession(
             startedAtMs,
             host: deps.host,
             start: withInjections,
+            opening,
             runRef,
             selectAdapter: deps.selectAdapter,
             bindAttachments: deps.bindAttachments,
@@ -1096,13 +1273,12 @@ function makeSession(
           // 各个 Run 的账还躺在盘上——那里面有模型说过的每一句话，
           // 而且再也没有目录指向它们，谁也不会去清。未结束的记录也要清。
           await purgeSessionRunRecords(deps.store, seed.id);
-          // App 的条目和账一样：先墓碑，再物理清掉带密钥的正文。
-          const entriesRecord = await deps.store.get({ kind: ENTRIES_KIND, id: seed.id });
-          if (entriesRecord !== undefined) {
-            if (!entriesRecord.tombstoned) {
-              await deps.store.remove({ kind: ENTRIES_KIND, id: seed.id, expectedVersion: entriesRecord.version });
-            }
-            await deps.store.purge({ kind: ENTRIES_KIND, id: seed.id });
+          // App 的条目、排着的输入和账一样：先墓碑，再物理清掉带密钥的正文。
+          for (const kind of [ENTRIES_KIND, INPUTS_KIND]) {
+            const held = await deps.store.get({ kind, id: seed.id });
+            if (held === undefined) continue;
+            if (!held.tombstoned) await deps.store.remove({ kind, id: seed.id, expectedVersion: held.version });
+            await deps.store.purge({ kind, id: seed.id });
           }
           for (const runId of startedRunIds) {
             const id = runRecordId(seed.id, runId);
@@ -1127,6 +1303,7 @@ function makeSession(
         terminal.clear();
         order.length = 0;
         ephemeralEntries.length = 0;
+        ephemeralInputs = EMPTY_INPUT_BOOK;
         startedRunIds.clear();
         state = "purged";
       } finally {

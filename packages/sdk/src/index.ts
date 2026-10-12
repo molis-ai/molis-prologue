@@ -157,6 +157,14 @@ export type {
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
 export { projectInputReceipts, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
 export type {
+  InputQueueView,
+  QueuedInputRequest,
+  QueuedInput,
+  QueuedInputCarry,
+  QueuedInputReceipt,
+  SettledInput,
+} from "./session/api/index.js";
+export type {
   Injection,
   InjectionReceipt,
   PurgePreview,

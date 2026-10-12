@@ -12,6 +12,8 @@ export function sessionRecovery(input: {
   readonly pending: () => Promise<readonly Pending[]>;
   readonly readClock: () => Promise<ClockReading>;
   readonly recovering: Set<string>;
+  /** 收口那一笔里没读到的补充进会话排队，按同一份上限。 */
+  readonly inputLimits?: { readonly maxQueued: number; readonly maxRecords: number };
 }) {
   const inspect = async (session: ExactRef<"session">): Promise<SessionRecoveryReport> => {
     input.assertReady();
@@ -71,6 +73,7 @@ export function sessionRecovery(input: {
         const checked = (await inspect(session)).runs.find(item => item.ref.id === run.id);
         if (checked && (!checked.canClose || checked.waiting || input.liveSession(session.id))) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The run still has unresolved work; it was not closed.");
         await closeInterruptedRun({ store: input.store, session, run, expectedVersion,
+          ...(input.inputLimits === undefined ? {} : { inputLimits: input.inputLimits }),
           atMs: (await input.readClock()).wallTimeMs, operations: checked?.operations ?? [], questions: before?.questions ?? [] });
         return inspect(session);
       } finally {
