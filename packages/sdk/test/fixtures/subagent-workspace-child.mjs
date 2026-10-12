@@ -109,8 +109,14 @@ const credential = await runtime.credentials.write({
   secret: { plaintext: new TextEncoder().encode("synthetic-only") },
 });
 const parentKey = `workspace-recovery-${mode}`;
+// A dispatch happens under the step the run is bound to: a board with one step, held by this session.
+const board = await runtime.boards.admit({
+  standing: { keepFinished: 5 },
+  nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }],
+});
 const { run } = await runtime.startAgentRun({
   session,
+  collaboration: { board: board.ref.id, node: "root" },
   rootRef: parentRoot,
   start: {
     protocol: "openai-compatible",
