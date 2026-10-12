@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { ModelTarget, SteerSource } from "../../model/core/index.js";
+import { inputFingerprint, type ModelTarget, type SteerSource } from "../../model/core/index.js";
 import type { FrozenStart } from "./start-input.js";
 
 /**
@@ -33,7 +33,8 @@ export interface SteerInput {
   /**
    * App 的幂等键。同键同内容（文本、来源、指向）再来一次，回的是原来那一条——
    * 不再落账，也不再打断一次；同键换了内容是冲突。键要当得了寻址片段。
-   * 键表只在这一跑里。
+   * 键表从这条会话开跑时已知的键起头（排着的、带走的、撤回的、之前几跑里带键的），
+   * 所以以一个已知的键再作补充，回的是会话里原来那一条——它在哪就在哪，不进这一跑的账。
    */
   readonly key?: string;
   /** 谁说的。缺省是人；`app`、`peer` 以数据入模，不冒充人说的话。 */
@@ -217,16 +218,27 @@ export function createAgentControl(
     /** 一次能睡多久。不给就是不许睡。 */
     readonly maxSleepMs?: number;
   },
+  /**
+   * 开跑时就有的事实。装配根给：
+   * - `applied`：开跑时从会话排队里带进来的那几条，开场即在上下文里——撤不回来，第一段被留下的回复读到它们；
+   * - `keys`：这条会话已知的键（键 → 编号与内容指纹），以它们再作补充回原来那一条。
+   */
+  seed?: {
+    readonly applied?: readonly string[];
+    readonly keys?: ReadonlyMap<string, { readonly inputId: string; readonly fingerprint: string }>;
+  },
 ): AgentControl {
   let state: AgentControlState = "running";
   const steers: { id: string; text: string; source: SteerSource; ready: boolean }[] = [];
   let steerSequence = 0;
-  /** 键 → 那一条的指纹和回执。只在这一跑里。 */
-  const keyed = new Map<string, { readonly fingerprint: string; readonly receipt: Promise<SteerReceipt> }>();
-  /** 已放进上下文的（撤不回来了）。 */
-  const applied = new Set<string>();
+  /** 键 → 那一条的指纹和回执。从会话已知的键起头。 */
+  const keyed = new Map<string, { readonly fingerprint: string; readonly receipt: Promise<SteerReceipt> }>(
+    [...(seed?.keys ?? [])].map(([key, known]) => [key, { fingerprint: known.fingerprint, receipt: Promise.resolve({ steerId: known.inputId, replayed: false }) }]),
+  );
+  /** 已放进上下文的（撤不回来了）。带进来的那几条开场就在。 */
+  const applied = new Set<string>(seed?.applied ?? []);
   /** 已放进上下文、还没被一次留下的回复读到的，按取走的顺序。 */
-  const appliedUnread: string[] = [];
+  const appliedUnread: string[] = [...(seed?.applied ?? [])];
   /** 已撤回的：同一条再撤一次回原来那一笔。 */
   const withdrawals = new Map<string, Promise<void>>();
   const receiving = new Set<Promise<void>>();
@@ -423,7 +435,7 @@ export function createAgentControl(
           );
         }
       }
-      const fingerprint = JSON.stringify([text, source, input.about ?? null]);
+      const fingerprint = inputFingerprint(text, source, input.about);
       if (input.key !== undefined) {
         const earlier = keyed.get(input.key);
         if (earlier !== undefined) {

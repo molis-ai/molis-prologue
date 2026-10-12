@@ -28,6 +28,11 @@ export interface InputReceipt {
   readonly readBy?: string;
   /** 没读到时这一跑以什么终态结束；失败带上失败码（重启收口是 `RUN_INTERRUPTED`）。 */
   readonly endedBy?: { readonly state: TerminalRunState; readonly code?: string };
+  /**
+   * 这一条是开跑时从会话排队里带进来的（[第二刀](../../../../../docs/slices/input-queue.md)）。
+   * `from` 是没读到它、把它留进队列的那一跑；App 直接排进来的没有。带进来即放进上下文。
+   */
+  readonly carried?: { readonly from?: string };
 }
 
 type Draft = {
@@ -60,6 +65,7 @@ export function projectInputReceipts(events: readonly ModelEvent[]): readonly In
         ...(event.about === undefined ? {} : { about: event.about }),
         state: "accepted",
         applied: false,
+        ...(event.carried === undefined ? {} : { carried: Object.freeze({ ...event.carried }) }),
       });
       continue;
     }

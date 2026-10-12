@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1108 个) ==
+== .  (src/index.ts, 1114 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -269,6 +269,7 @@ type IngestReceipt
 type Injection
 type InjectionReceipt
 type InputQuestion
+type InputQueueView
 type InputReceipt
 type InputReceiptState
 type InspectLimits
@@ -466,6 +467,10 @@ type QuestionnaireValue
 type QueueDeps
 type QueueInput
 type QueueReceipt
+type QueuedInput
+type QueuedInputCarry
+type QueuedInputReceipt
+type QueuedInputRequest
 type QueuedState
 type QueuedTask
 type QueuedWork
@@ -587,6 +592,7 @@ type SessionSearchReport
 type SessionSearchRole
 type SessionState
 type SessionSummary
+type SettledInput
 type ShutdownReceipt
 type Skill
 type SkillBodyReader

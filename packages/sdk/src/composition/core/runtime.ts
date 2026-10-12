@@ -724,6 +724,13 @@ export interface Runtime {
      */
     readonly history?: "session";
     /**
+     * 会话排队里的输入带不带进这一跑：`"carry"` 全带，`"leave"` 不带，或点名带哪几条（必须都还排着）。
+     *
+     * 不给按会话设置（`setQueuedInputCarry`）：缺省 `ask` 是不带，`auto` 是全带。带进来的那几条
+     * 编号不变、开场即在上下文里，排在本轮任务之后。**SDK 不会因为排队而自己开跑。**
+     */
+    readonly queued?: "carry" | "leave" | readonly string[];
+    /**
      * 这一跑显式分配给子任务的已授权目录，以及执行前观察回调。
      *
      * 不给就沿用旧同根用法。给了就在开始时深拷贝冻住；重复 id、

@@ -1,5 +1,13 @@
 export { isTerminalEventType, isTerminalRunState } from "../core/run.js";
 export { projectInputReceipts, type InputReceipt, type InputReceiptState } from "../core/input-receipts.js";
+export type {
+  InputQueueView,
+  QueuedInputRequest,
+  QueuedInput,
+  QueuedInputCarry,
+  QueuedInputReceipt,
+  SettledInput,
+} from "../core/input-queue.js";
 export type { Run, RunDriver, RunState, TerminalRunState } from "../core/run.js";
 export type {
   Injection,

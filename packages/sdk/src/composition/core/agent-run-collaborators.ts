@@ -62,6 +62,8 @@ export function wireRunCollaborators(
     | "runEffects"
     | "packed"
     | "run"
+    | "carried"
+    | "knownKeys"
   >,
   runCells: RunCells,
 ): Pick<
@@ -85,7 +87,7 @@ export function wireRunCollaborators(
   const {
     startInput, rootRef, session, start, agent, subagentOptions, config, heldCompactor,
     compactAboveTokens, windowTokens, continueWhenCompactionFails, frozenWorkspaces, frozen,
-    lineageDepth, runEffects,
+    lineageDepth, runEffects, carried, knownKeys,
   } = launch;
 
   runCells.requestRunCancel = async () => undefined;
@@ -145,6 +147,10 @@ export function wireRunCollaborators(
       timer.unref?.();
       return { nowMs };
     },
+  }, {
+    // 带进来的那几条开场即在上下文里：撤不回来，第一段被留下的回复读到它们。会话已知的键起头键表。
+    applied: carried.map((one) => one.inputId),
+    keys: knownKeys,
   });
   /*
    * 待办清单挂在这一跑上。**变化走 Run 的事件流**——另开一条订阅
@@ -236,6 +242,11 @@ export function wireRunCollaborators(
         start: { ...start, messages: [{ role: "user", text }] },
         agent: { ...agent, idempotencyKey: `${agent.idempotencyKey}.wake.${child.ref.id}` },
         history: "session",
+        /*
+         * **子任务完成不等于获准消费人的输入。** 叫醒父亲是 SDK 自己发起的，不是 App 开的；
+         * 会话排队里的那几条留给 App 决定，会话设成 `auto` 也一样。父跑当初的 `queued` 也不跟过来。
+         */
+        queued: "leave",
       });
       return { run: woken.run, control: woken.control };
     },

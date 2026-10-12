@@ -14,6 +14,13 @@ export interface ConversationUserMessage {
   readonly steerId?: string;
   /** 不是人说的：应用通知或同伴会话交来的话。缺省是人。 */
   readonly source?: "app" | "peer";
+  /**
+   * 这一跑里**没被读到**的那一条补充（没有哪段被留下的回复带着它）。App 看得见全文；
+   * 后续入模的历史里它只剩一条不带正文的说明——历史可见不等于获准消费。
+   */
+  readonly unread?: true;
+  /** 开跑时从会话排队里带进来的。 */
+  readonly carried?: { readonly from?: string };
 }
 
 /**
@@ -30,6 +37,8 @@ export type ConversationFact =
       readonly atMs: number;
       readonly steerId?: string;
       readonly source?: "app" | "peer";
+      readonly unread?: true;
+      readonly carried?: { readonly from?: string };
     }
   | { readonly kind: "steer-applied"; readonly steerId: string }
   | { readonly kind: "assistant"; readonly text: string }
@@ -122,8 +131,10 @@ export function projectConversationTurn(
 
   // 撤回的那一条没进过模型视野：投影里也不出现，下一跑的历史里就不会冒出来。
   const withdrawn = new Set<string>();
+  const read = new Set<string>();
   for (const event of events) {
     if (event.type === "steer-withdrawn") withdrawn.add(event.steerId);
+    if (event.type === "steer-read") for (const id of event.steerIds) read.add(id);
   }
   for (const event of events) {
     if (event.type === "prompt" && event.role === "user") {
@@ -133,7 +144,9 @@ export function projectConversationTurn(
       flushAssistant();
       const message = Object.freeze({ text: event.text, atMs: event.atMs,
         ...(event.steerId === undefined ? {} : { steerId: event.steerId }),
-        ...(event.source === "app" || event.source === "peer" ? { source: event.source } : {}) });
+        ...(event.source === "app" || event.source === "peer" ? { source: event.source } : {}),
+        ...(event.steerId === undefined || read.has(event.steerId) ? {} : { unread: true as const }),
+        ...(event.carried === undefined ? {} : { carried: Object.freeze({ ...event.carried }) }) });
       user.push(message);
       entries.push(Object.freeze({ kind: "user", ...message }));
       continue;

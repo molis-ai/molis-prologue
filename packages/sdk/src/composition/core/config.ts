@@ -25,6 +25,7 @@ import {
   type ResourceLimits,
 } from "../../resource/core/index.js";
 import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
+import { DEFAULT_INPUT_QUEUE_LIMITS } from "../../session/core/index.js";
 import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
 import type { ReasoningEffort } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
@@ -106,6 +107,10 @@ export interface ModuleConfig {
     maxEntries?: number;
     /** App 自有条目：一条的数据最大多少字节。 */
     maxEntryBytes?: number;
+    /** 会话排队：App 直接交来、还排着的最多几条。一跑结束时没读到而留下的不受它挡。 */
+    maxQueuedInputs?: number;
+    /** 会话排队：已离开队列的记录与键表一共留多少条（键的去重窗口）。 */
+    maxInputRecords?: number;
   }>;
   readonly orchestration?: Readonly<{
     /** 子任务报告留多长。 */
@@ -226,7 +231,13 @@ export interface ResolvedConfig {
      */
     autoSelect: boolean;
   }>;
-  readonly session: Readonly<{ branchSummaryChars: number; maxEntries: number; maxEntryBytes: number }>;
+  readonly session: Readonly<{
+    branchSummaryChars: number;
+    maxEntries: number;
+    maxEntryBytes: number;
+    maxQueuedInputs: number;
+    maxInputRecords: number;
+  }>;
   readonly orchestration: Readonly<{
     maxReportSummaryChars: number;
     subagent: SubagentLimits;
@@ -302,7 +313,14 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   }),
   // **`autoSelect` 默认关**：开着等于替 App 决定「模型可以自己找活干」。
   skill: Object.freeze({ maxSummaryChars: 200, autoSelect: false }),
-  session: Object.freeze({ branchSummaryChars: 2000, maxEntries: 2000, maxEntryBytes: 4096 }),
+  session: Object.freeze({
+    branchSummaryChars: 2000,
+    maxEntries: 2000,
+    maxEntryBytes: 4096,
+    // 会话排队的默认归 Session 模块，这里只挂引用。
+    maxQueuedInputs: DEFAULT_INPUT_QUEUE_LIMITS.maxQueued,
+    maxInputRecords: DEFAULT_INPUT_QUEUE_LIMITS.maxRecords,
+  }),
   orchestration: Object.freeze({
     maxReportSummaryChars: 2000,
     /*
