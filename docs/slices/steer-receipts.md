@@ -206,4 +206,4 @@ S1 边界保持：同键去重只在当前 Run 内；普通开场输入不在 pr
 - `pnpm exec tsc -p tsconfig.typecheck.json`、`pnpm --filter @prologue/sdk run build`：通过。
 - `host-storage-concurrency.live`、`steer-receipts-node.live`、`packaged-consumer` 三文件 11 项通过（`--maxWorkers=1`）。
 - S1-10 的干净包消费者用组合后的包重跑通过：只经 `@prologue/sdk` 与 `@prologue/sdk/node` 公开入口，真实回环 HTTP 上的身份、去重、撤回、读到调用引用与磁盘回放一致。
-- 不含 [带类型的问卷](../product/requirements/kernel/effect-policy/pending.md)、Computer Use、S2 会话级持久排队或任务板等待；那些各自另走合同。
+- 同一提交线随后并入 [带类型的问卷](./ask-user-fields.md)（`a06ae62e`，2026-10-12），合成后的复验记在那份合同。不含 Computer Use、S2 会话级持久排队或任务板等待；那些各自另走合同。

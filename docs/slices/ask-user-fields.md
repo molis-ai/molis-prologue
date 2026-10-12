@@ -1,6 +1,6 @@
 # AskUser 带类型的题：一份问卷里问文本、数字、日期和对象
 
-状态：执行合同（2026-10-09）。消费 App 的需求书是 Molis Work `specs/ai-interaction-experience/spec.md` §5、§7.1、§15.2；本文只冻结 SDK 这一刀的范围和验收，产品需求不在这里重写。
+状态：done（2026-10-09 实现；2026-10-12 与消费 App 采用修正、输入回执第一刀合成同一份 SDK 后复验，见文末）。消费 App 的需求书是 Molis Work `specs/ai-interaction-experience/spec.md` §5、§7.1、§15.2；本文只冻结 SDK 这一刀的范围和验收，产品需求不在这里重写。
 
 ## 为什么现在做
 
@@ -84,3 +84,11 @@
 | 消费可用 | `pnpm pack` 后干净安装，公开类型与 `validateQuestionnaireAnswer` 可用 |
 
 验证命令：`pnpm --filter @prologue/sdk typecheck`、`pnpm --filter @prologue/sdk build`、`pnpm --filter @prologue/sdk exec vitest run test/questionnaire.test.ts test/ask-user*.test.ts <受影响用例>`，以及上面的真实 Node Host 用例。消费 App 的实操由 Molis 那份需求书验收。
+
+## 与 A0 采用修正、输入回执第一刀合成（2026-10-12）
+
+本刀与 [消费 App 升级时补的三处](./micro-compaction-receipts.md)（`c4b9fde3`）同基点，和 [输入回执第一刀](./steer-receipts.md) 合进同一提交线，消费 App 只取一份包。唯一文本冲突在 public-surface 快照（生成物），重新生成后对另一侧只多本刀的七个名字。
+
+- 两份 `tsc`、SDK build 通过；合成后 SDK 全量 330 个文件：323 通过、6 跳过，3670 条通过、21 条跳过（缺 Key / 环境）。唯一失败是 `agent-budget.live` 的墙钟用例在 `--maxWorkers=4` 下第二次请求没赶在到点前发出，单独复跑 3/3 通过，与本刀无关。
+- 「消费可用」一行：从合成提交 `pnpm pack` 的包装进独立目录，只经 `@prologue/sdk` 公开入口调用 `validateQuestionnaireAnswer`，有效答案零问题，日期不存在、非整数、对象种类不在名单各报对应原因。
+- 未跑：真实 Provider（本机无 Key，`ask-user-fields.live` 的真实模型段跳过）。消费 App 的问卷界面与对象授权由消费方验收。
