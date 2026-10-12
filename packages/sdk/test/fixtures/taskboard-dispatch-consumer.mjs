@@ -1,7 +1,8 @@
 // P2d (docs/slices/taskboard-collaboration.md): copy into a clean consumer after installing the packed SDK; no source imports.
 // Covers the switch-over through the public entries: collaboration tools are not offered to a run that is not bound to a
 // node and are refused if called anyway; a bound run's subagent gets its own step, is bound to it, and what it leaves
-// unfinished comes back to the dispatching session.
+// unfinished comes back to the dispatching session. The App's host is asked before a child starts: it can attach a
+// reservation or refuse, and a refusal leaves a refused attempt, a cancelled step and no child.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
@@ -20,7 +21,10 @@ const answer = [
   (response) => callTool(response, "dispatch-subagent", { instruction: "look around", tools: [], idempotencyKey: "kid" }),
   (response) => say(response, "child done"),
   (response) => say(response, "parent done"),
+  (response) => callTool(response, "dispatch-subagent", { instruction: "never starts", tools: [], idempotencyKey: "nope" }),
+  (response) => say(response, "parent two done"),
 ];
+const asked = [];
 function say(response, text) {
   response.writeHead(200, { "content-type": "text/event-stream" });
   response.end(`data: ${JSON.stringify({ model: "m", choices: [{ delta: { content: text } }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
@@ -47,6 +51,12 @@ const runtime = await createRuntime({
   network: { model: true, loopback: true },
   posture: { sandbox: "workspace-write" },
   rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+  collaborationHost: {
+    admitDispatch: async (request) => {
+      asked.push(request);
+      return request.key === "nope" ? { admit: false, code: "OUT_OF_BUDGET", note: "no room" } : { admit: true, reservation: "res-consumer" };
+    },
+  },
 });
 try {
   const credential = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
@@ -107,7 +117,25 @@ try {
   assert.equal(kid.state, "running");
   assert.equal(kid.assignee.id, session.ref.id);
   assert.match(kid.reports.at(-1).note, /ended \(completed\) without finishing this step/);
-  console.log("task board dispatch consumer check passed: gating, bypass refusal, child step, binding and hand-back through the public entry");
+  // The host was asked once, before the child ran; its reservation and the dispatching run are on the attempt.
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].node, "root.kid");
+  assert.equal(asked[0].child.session.id, children[0].session.id);
+  assert.equal(kid.attempts[0].reservation, "res-consumer");
+  assert.equal(kid.attempts[0].origin.run.id, parent.run.ref.id);
+
+  // A refusal: nothing is dispatched, the new step is cancelled and its attempt is refused.
+  const second = await begin("bound-run-2", { collaboration: { board: board.ref.id, node: "root" } });
+  assert.equal(await ended(second.run), "completed");
+  assert.equal(runtime.subagents.list().length, 1);
+  assert.equal(requests.length, 6, "the refused child made no model request");
+  const refused = runtime.boards.get(board.ref).nodes.find((node) => node.id === "root.nope");
+  assert.equal(refused.state, "cancelled");
+  assert.equal(refused.attempts.length, 1);
+  assert.equal(refused.attempts[0].state, "refused");
+  assert.equal(refused.attempts[0].reason.code, "TASKBOARD_DISPATCH_REFUSED");
+  assert.equal(refused.attempts[0].run, undefined);
+  console.log("task board dispatch consumer check passed: gating, bypass refusal, child step, host admission, refusal, binding and hand-back through the public entry");
 } finally {
   await runtime.shutdown();
   model.closeAllConnections();
