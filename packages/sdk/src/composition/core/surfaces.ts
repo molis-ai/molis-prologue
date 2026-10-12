@@ -13,6 +13,7 @@
 import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
 import { createDeliveryBox } from "../../delivery/core/index.js";
 import { createPrologueError, fingerprintText, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { openCollaborationAttempt, settleCollaborationAttempt, type CollaborationCell } from "./agent-run-collaboration.js";
 import {
   assertNoImplicitInheritance,
   assertReportIsBounded,
@@ -22,6 +23,11 @@ import {
   type BoardAssignee,
   type BoardLimits,
   type BoardScope,
+  type CollaborationHost,
+  type DispatchVerdict,
+  MAX_DISPATCH_REFUSAL_CODE_CHARS,
+  MAX_DISPATCH_REFUSAL_NOTE_CHARS,
+  MAX_DISPATCH_RESERVATION_CHARS,
   type RunBinding,
   type SubagentHandle,
   type SubagentRegistry,
@@ -407,6 +413,26 @@ function childStartKey(board: string, step: string): string {
   return plain.length <= 120 ? plain : `${board}.~${fingerprintText(step)}${step.length.toString(16)}`;
 }
 
+/**
+ * What the App said about a dispatch, checked for shape. Anything that is not a clean answer counts as a refusal: an
+ * App that throws or answers nonsense has not admitted anything.
+ */
+function readVerdict(answer: unknown): DispatchVerdict {
+  const refused = (code: string): DispatchVerdict => ({ admit: false, code });
+  if (typeof answer !== "object" || answer === null) return refused("HOST_FAILED");
+  const held = answer as { readonly admit?: unknown; readonly reservation?: unknown; readonly code?: unknown; readonly note?: unknown };
+  if (held.admit === true) {
+    if (held.reservation === undefined) return { admit: true };
+    return typeof held.reservation === "string" && held.reservation.length >= 1 && held.reservation.length <= MAX_DISPATCH_RESERVATION_CHARS
+      ? { admit: true, reservation: held.reservation }
+      : refused("HOST_FAILED");
+  }
+  if (held.admit !== false) return refused("HOST_FAILED");
+  if (typeof held.code !== "string" || held.code.length < 1 || held.code.length > MAX_DISPATCH_REFUSAL_CODE_CHARS) return refused("HOST_FAILED");
+  if (held.note !== undefined && (typeof held.note !== "string" || held.note.length > MAX_DISPATCH_REFUSAL_NOTE_CHARS)) return refused("HOST_FAILED");
+  return { admit: false, code: held.code, ...(held.note === undefined ? {} : { note: held.note }) };
+}
+
 /** A new step's title: the first line of the instruction, bounded. */
 function stepTitle(instruction: string): string {
   const first = instruction.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "subagent task";
@@ -501,6 +527,8 @@ export function subagentDispatcher(deps: {
   readonly windowTokens: number;
   /** The step this run is bound to, read each time. A dispatch happens under it: the child's step is its descendant. */
   readonly collaboration?: () => RunBinding | undefined;
+  /** The App's say on a dispatch, asked after the intent is on the board and before anything is started. */
+  readonly collaborationHost?: CollaborationHost;
   /** The task boards, when this Runtime has them: a dispatch gives the child a step on the dispatching run's board. */
   readonly boards?: {
     readonly store: TaskBoardStore;
@@ -852,6 +880,71 @@ export function subagentDispatcher(deps: {
          */
         const plan = placement ?? planStep();
         const step = await giveStep(plan, child.ref, request.idempotencyKey, request.instruction);
+        /*
+         * The four steps, in order, each waiting for the one before: (1) the intent is on the board — the step and an
+         * attempt that is `dispatching`; (2) the App says whether it admits this dispatch; (3) the child run is started
+         * under the same request key, which takes over that attempt; (4) the run is bound to it before its first
+         * request (the driver does that). A refusal or a failure on the way marks the attempt `refused` and gives the
+         * step back, so nothing is left half-dispatched on the board.
+         */
+        const startKey = childStartKey(plan.ref.id, step.node);
+        let cell: CollaborationCell | undefined;
+        const abandon = async (error: unknown): Promise<void> => {
+          if (cell !== undefined) {
+            await settleCollaborationAttempt(
+              plan.boards.store,
+              cell,
+              { refused: isPrologueError(error) ? error.code : "DISPATCH_FAILED" },
+              await plan.boards.now(),
+            ).catch(() => undefined);
+          }
+          await step.undo();
+        };
+        try {
+          // (1)
+          cell = await openCollaborationAttempt(
+            plan.boards.store,
+            { board: plan.ref.id, node: step.node },
+            { session: child.ref, character: request.characterRef },
+            startKey,
+            await plan.boards.now(),
+            { session: session.ref, run: parentRun },
+          );
+          // (2)
+          if (deps.collaborationHost !== undefined) {
+            const verdict = await deps.collaborationHost
+              .admitDispatch({
+                board: plan.ref.id,
+                node: step.node,
+                parent: { board: plan.ref.id, node: plan.scope.node, session: session.ref, run: parentRun },
+                child: { session: child.ref },
+                key: request.idempotencyKey,
+                ...(request.characterRef === undefined ? {} : { character: request.characterRef }),
+                tools: effective.tools,
+                ...(request.workspace === undefined ? {} : { workspace: request.workspace }),
+                model: start.model,
+              })
+              .then(readVerdict, (): DispatchVerdict => ({ admit: false, code: "HOST_FAILED" }));
+            if (!verdict.admit) {
+              throw createPrologueError(
+                "TASKBOARD_DISPATCH_REFUSED",
+                `The host did not admit this dispatch (${verdict.code}${verdict.note === undefined ? "" : `: ${verdict.note}`}); nothing was dispatched.`,
+              );
+            }
+            if (verdict.reservation !== undefined) {
+              await plan.boards.store.reserveAttempt({
+                ref: plan.ref,
+                expectedVersion: plan.boards.store.get(plan.ref).version,
+                nodeId: step.node,
+                attemptId: cell.attempt,
+                reservation: verdict.reservation,
+              });
+            }
+          }
+        } catch (error) {
+          await abandon(error);
+          throw error;
+        }
         /**
          * 子循环。**同一个 `startAgentRun`**——同一套 Session / Run /
          * Effect / 事件账。它是调度，不是第二套执行核。
@@ -896,7 +989,7 @@ export function subagentDispatcher(deps: {
           },
           agent: {
             // 板和孩子的步骤合起来点名这个孩子；用 `.` 而不是 `/`：这个键要当寻址片段用，斜杠在那里不是合法字符。
-            idempotencyKey: childStartKey(plan.ref.id, step.node),
+            idempotencyKey: startKey,
             mode: frozen.limits.mode,
             toolNames: effective.tools,
             ...(childBoardTools.length < 1 ? {} : { grantedTools: childBoardTools }),
@@ -924,7 +1017,7 @@ export function subagentDispatcher(deps: {
             ...(deps.continueWhenCompactionFails === true ? { continueWhenCompactionFails: true } : {}),
           },
         }).catch(async (error: unknown) => {
-          await step.undo();
+          await abandon(error);
           throw error;
         });
         observedChild = { session: child, started: childRun };

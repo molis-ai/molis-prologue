@@ -26,6 +26,7 @@ import type {
   GoalRegistry,
   TaskBoardStore,
   AgentCollaboration,
+  CollaborationHost,
 } from "../../orchestration/core/index.js";
 import type {
   Extraction,
@@ -1174,6 +1175,13 @@ export interface CreateRuntimeInput {
    * 它是第 2 层的实现注入，不是插件槽——SDK 没有内置实现可换。
    */
   readonly appRefs?: AppRefResolver;
+  /**
+   * App 的协作口：每次派出前问一句 App 同不同意（[派出的四步](../../../../../docs/slices/taskboard-collaboration.md)）。
+   *
+   * **不给就没有这一道 App 复核**，只做 Runtime 自己的核对。拒绝（含抛错、答复不合规矩）：那次尝试记 `refused`，
+   * 步骤原样退回，零派出。它是第 2 层的实现注入，不是插件槽——SDK 没有内置实现可换。
+   */
+  readonly collaborationHost?: CollaborationHost;
   /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。

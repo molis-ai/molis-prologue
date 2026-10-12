@@ -3,6 +3,9 @@ import {
   createIgnoreRules,
   createRuntime,
   createSystemToolRunner,
+  type CollaborationHost,
+  type DispatchAdmission,
+  type DispatchVerdict,
   type ModelEvent,
   type PrologueError,
   type Runtime,
@@ -43,7 +46,7 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
   throw new Error("Expected this to fail.");
 }
 
-async function harness(turns: Frames[]) {
+async function harness(turns: Frames[], extra: { readonly collaborationHost?: CollaborationHost } = {}) {
   const probe: MemoryHostPrepareProbe = {};
   const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } }, probe);
   const runtime = await createRuntime({
@@ -53,6 +56,7 @@ async function harness(turns: Frames[]) {
     preset: "local-agent",
     posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+    ...extra,
   });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
   const grant = await runtime.workspace.authorize({ path: "/project" });
@@ -456,7 +460,7 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
 });
 
 describe("COLLAB-08 孩子没起来：它的步骤原样退回", () => {
-  it("点名的步骤交回父会话、不点名新建的步骤被取消；两种都不留尝试", async () => {
+  it("点名的步骤交回父会话、不点名新建的步骤被取消；两种都留下一次 refused 的尝试（意图上过板，没有 Run）", async () => {
     const turns: Frames[] = [];
     const { runtime, start } = await harness(turns);
     try {
@@ -486,13 +490,126 @@ describe("COLLAB-08 孩子没起来：它的步骤原样退回", () => {
       expect(results[1]).toMatch(/no children today/);
       const after = runtime.boards.get(board.ref);
       const a = after.nodes.find((node) => node.id === "a")!;
-      expect(a).toMatchObject({ state: "ready", attempts: [] });
+      expect(a.state).toBe("ready");
+      expect(a.attempts).toHaveLength(1);
+      expect(a.attempts[0]).toMatchObject({ state: "refused" });
+      expect(a.attempts[0]?.run).toBeUndefined();
       expect(a.assignee).toEqual(session.ref);
       expect(a.reports.map((one) => one.handover === undefined ? one.note : "handover")).toEqual(["handover", "handover"]);
       const free = after.nodes.find((node) => node.id === "root.free")!;
-      expect(free).toMatchObject({ state: "cancelled", attempts: [], parent: "root" });
+      expect(free).toMatchObject({ state: "cancelled", parent: "root" });
+      expect(free.attempts).toHaveLength(1);
+      expect(free.attempts[0]).toMatchObject({ state: "refused" });
+      expect(free.attempts[0]?.run).toBeUndefined();
     } finally {
       await runtime.shutdown();
+    }
+  });
+});
+
+describe("COLLAB-09 派出的四步：意图先上板，再问 App，再起孩子；拒绝就原样退回", () => {
+  /** 一个父跑：绑 root，下面有可点名的 a；排好派出，记下每个工具结果。 */
+  async function dispatching(host: CollaborationHost | undefined, dispatchArgs: Record<string, unknown>) {
+    const turns: Frames[] = [];
+    const h = await harness(turns, host === undefined ? {} : { collaborationHost: host });
+    const session = await h.runtime.sessions.create();
+    const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      { id: "root", title: "root", ...NODE, assignee: session.ref },
+      { id: "a", title: "fix a", ...NODE, parent: "root", assignee: session.ref },
+    ] });
+    turns.push(call("p1", "dispatch-subagent", { instruction: "do the part", tools: [], idempotencyKey: "kid", ...dispatchArgs }), say("child said"), say("done"));
+    const results: string[] = [];
+    const { run } = await h.start(session, "k-four", { board: board.ref.id, node: "root" });
+    const events = await finished(run, (event) => { if (event.type === "tool-result") results.push(event.text); });
+    await untilSettled(h.runtime, board.ref, "root");
+    return { ...h, session, board, results, events };
+  }
+
+  it("App 同意：问它的时候意图已在板上（步骤是孩子的、尝试 dispatching、还没有 Run）；预留与来源记在尝试上；孩子随后跑完", async () => {
+    let asked: DispatchAdmission | undefined;
+    let seen: { readonly node: unknown; readonly attempt: unknown; readonly run: unknown } | undefined;
+    let runtimeRef: Runtime | undefined;
+    const host: CollaborationHost = {
+      admitDispatch: async (request) => {
+        asked = request;
+        const node = runtimeRef!.boards.get(mintRef("task-board", request.board)).nodes.find((one) => one.id === request.node)!;
+        seen = { node: { state: node.state, assignee: node.assignee }, attempt: node.attempts[0]?.state, run: node.attempts[0]?.run };
+        return { admit: true, reservation: "res-42" };
+      },
+    };
+    const turns: Frames[] = [];
+    const h = await harness(turns, { collaborationHost: host });
+    runtimeRef = h.runtime;
+    try {
+      const session = await h.runtime.sessions.create();
+      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      turns.push(call("p1", "dispatch-subagent", { instruction: "do the part", tools: [], idempotencyKey: "kid", maxTurns: 3 }), say("child said"), say("done"));
+      const { run } = await h.start(session, "k-four", { board: board.ref.id, node: "root" });
+      expect((await finished(run)).at(-1)?.type).toBe("completed");
+      await untilSettled(h.runtime, board.ref);
+      const child = h.runtime.subagents.list()[0]!;
+
+      expect(asked).toMatchObject({
+        board: board.ref.id, node: "root.kid", key: "kid", model: "primary",
+        // The child holds what it needs to read and report on its own step, as far as the parent holds it.
+        tools: ["board-read", "board-report"],
+        parent: { board: board.ref.id, node: "root", session: { id: session.ref.id } },
+        child: { session: { id: child.session.id } },
+      });
+      expect(asked?.parent.run.id).toBe(run.ref.id);
+      // At the moment the App was asked: the step is the child's, the attempt only dispatching, no run yet.
+      expect(seen).toEqual({ node: { state: "ready", assignee: child.session }, attempt: "dispatching", run: undefined });
+      const kid = h.runtime.boards.get(board.ref).nodes.find((node) => node.id === "root.kid")!;
+      expect(kid.attempts).toHaveLength(1);
+      expect(kid.attempts[0]).toMatchObject({
+        state: "settled", reservation: "res-42", session: { id: child.session.id },
+        origin: { session: { id: session.ref.id }, run: { id: run.ref.id } },
+      });
+      expect(kid.attempts[0]?.run).toBeDefined();
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+
+  it("App 拒绝：模型读到拒绝的码，零孩子、孩子那边零请求；新建的步骤取消、尝试 refused 并带码", async () => {
+    const host: CollaborationHost = { admitDispatch: async () => ({ admit: false, code: "OUT_OF_BUDGET", note: "no room this week" }) };
+    const d = await dispatching(host, {});
+    try {
+      expect(d.events.at(-1)?.type).toBe("completed");
+      expect(d.results[0]).toMatch(/TASKBOARD_DISPATCH_REFUSED/);
+      expect(d.results[0]).toContain("OUT_OF_BUDGET: no room this week");
+      expect(d.runtime.subagents.list()).toEqual([]);
+      // The parent's own request and its reading of the refusal are the only two model requests: no child ran.
+      expect((d.probe.bodies ?? []).length).toBe(2);
+      const kid = d.runtime.boards.get(d.board.ref).nodes.find((node) => node.id === "root.kid")!;
+      expect(kid.state).toBe("cancelled");
+      expect(kid.attempts).toHaveLength(1);
+      expect(kid.attempts[0]).toMatchObject({ state: "refused", reason: { code: "TASKBOARD_DISPATCH_REFUSED" } });
+      expect(kid.attempts[0]?.run).toBeUndefined();
+    } finally {
+      await d.runtime.shutdown();
+    }
+  });
+
+  it("App 拒绝点名的步骤：步骤交回父会话、仍是 ready；抛错或答复不合规矩（预留超长、缺码）一律按拒绝算，码 HOST_FAILED", async () => {
+    for (const verdict of [
+      () => Promise.reject(new Error("host down")),
+      () => Promise.resolve({ admit: true, reservation: "r".repeat(300) } as DispatchVerdict),
+      () => Promise.resolve({ admit: false } as unknown as DispatchVerdict),
+      () => Promise.resolve("yes" as unknown as DispatchVerdict),
+    ]) {
+      const d = await dispatching({ admitDispatch: verdict }, { node: "a" });
+      try {
+        expect(d.results[0]).toMatch(/TASKBOARD_DISPATCH_REFUSED/);
+        expect(d.results[0]).toContain("HOST_FAILED");
+        const a = d.runtime.boards.get(d.board.ref).nodes.find((node) => node.id === "a")!;
+        expect(a.state).toBe("ready");
+        expect(a.assignee).toEqual(d.session.ref);
+        expect(a.attempts[0]).toMatchObject({ state: "refused", reason: { code: "TASKBOARD_DISPATCH_REFUSED" } });
+        expect(d.runtime.subagents.list()).toEqual([]);
+      } finally {
+        await d.runtime.shutdown();
+      }
     }
   });
 });
