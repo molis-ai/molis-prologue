@@ -1,0 +1,272 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_BOARD_LIMITS, createTaskBoardStore, type NodeProposal } from "../src/orchestration/core/index.js";
+import { mintRef } from "../src/kernel/core/index.js";
+
+const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
+const session = (id: string) => mintRef("session", id);
+const run = (id: string) => mintRef("run", id);
+
+function store() {
+  let n = 0;
+  return createTaskBoardStore(() => `id${String(++n)}`);
+}
+
+async function standing(boards: ReturnType<typeof store>, nodes: readonly NodeProposal[] = [{ id: "a", title: "a", ...NODE }]) {
+  return boards.admit({ standing: { keepFinished: 10 }, nodes });
+}
+
+describe("节点的执行代次：只在权威换手时加一（P2b）", () => {
+  it("新节点第 1 代；交接、改派、取消、重试各加一；报进展、改状态（非取消）、开尝试不加", async () => {
+    const boards = store();
+    const me = session("s-1");
+    const other = session("s-2");
+    let board = await standing(boards, [
+      { id: "a", title: "a", ...NODE, assignee: me },
+      { id: "b", title: "b", ...NODE },
+      { id: "c", title: "c", ...NODE },
+    ]);
+    const gen = (id: string) => boards.get(board.ref).nodes.find((one) => one.id === id)?.generation;
+    expect(["a", "b", "c"].map(gen)).toEqual([1, 1, 1]);
+
+    board = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, session: me, note: "开工", atMs: 1, to: "running" });
+    board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attempt: { session: me, requestKey: "k1" }, atMs: 2 });
+    expect(gen("a")).toBe(1);
+
+    board = await boards.handOver({ ref: board.ref, expectedVersion: board.version, nodeId: "a", from: me, to: other, note: "交给 s-2", atMs: 3 });
+    expect(gen("a")).toBe(2);
+
+    board = await boards.reassign({ ref: board.ref, expectedVersion: board.version, nodeId: "b", assignee: other });
+    expect(gen("b")).toBe(2);
+
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "c", to: "cancelled" });
+    expect(gen("c")).toBe(2);
+
+    // 失败后重试：+1，回到可开工，前一次尝试还在。
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "b", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "b", to: "failed" });
+    board = await boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "b", note: "换个办法再来", atMs: 4 });
+    const b = boards.get(board.ref).nodes.find((one) => one.id === "b");
+    expect(b?.generation).toBe(3);
+    expect(b?.state).toBe("ready");
+    expect(b?.reports.at(-1)?.note).toBe("换个办法再来");
+  });
+
+  it("取消整张图：每个未结束的节点代次加一，已经结束的不改写也不加", async () => {
+    const boards = store();
+    let board = await standing(boards, [{ id: "done", title: "done", ...NODE }, { id: "open", title: "open", ...NODE }]);
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "done", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "done", to: "succeeded" });
+    board = await boards.cancelBoard({ ref: board.ref, expectedVersion: board.version });
+    const byId = new Map(board.nodes.map((one) => [one.id, one]));
+    expect(byId.get("done")).toMatchObject({ state: "succeeded", generation: 1 });
+    expect(byId.get("open")).toMatchObject({ state: "cancelled", generation: 2 });
+  });
+
+  it("连带取消（cancel-dependents）的后继也算被取消：代次加一", async () => {
+    const boards = store();
+    let board = await standing(boards, [
+      { id: "root", title: "root", dependsOn: [], onFailure: "cancel-dependents" },
+      { id: "next", title: "next", dependsOn: ["root"], onFailure: "cancel-dependents" },
+    ]);
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "root", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "root", to: "failed" });
+    expect(board.nodes.find((one) => one.id === "next")).toMatchObject({ state: "cancelled", generation: 2 });
+  });
+
+  it("代次对不上就一个字节不动：旧持有者的报告、加节点、改派、交接、转换都被拒", async () => {
+    const boards = store();
+    const me = session("s-1");
+    const other = session("s-2");
+    let board = await standing(boards, [{ id: "mine", title: "mine", ...NODE, assignee: me }, { id: "x", title: "x", ...NODE }]);
+    const stale = { node: "mine", generation: 1 };
+    board = await boards.handOver({ ref: board.ref, expectedVersion: board.version, nodeId: "mine", from: me, to: other, note: "换人", atMs: 1 });
+    const before = boards.get(board.ref);
+    const v = before.version;
+    const rejected = { code: "TASKBOARD_STALE_GENERATION" };
+    await expect(boards.report({ ref: board.ref, expectedVersion: v, nodeId: "x", by: undefined, note: "旧的我还在写", atMs: 2, scope: stale })).rejects.toMatchObject(rejected);
+    await expect(boards.addNode({ ref: board.ref, expectedVersion: v, node: { id: "n", title: "n", ...NODE }, scope: stale })).rejects.toMatchObject(rejected);
+    await expect(boards.reassign({ ref: board.ref, expectedVersion: v, nodeId: "x", assignee: me, scope: stale })).rejects.toMatchObject(rejected);
+    await expect(boards.rewire({ ref: board.ref, expectedVersion: v, nodeId: "x", dependsOn: [], scope: stale })).rejects.toMatchObject(rejected);
+    await expect(boards.transition({ ref: board.ref, expectedVersion: v, nodeId: "x", to: "cancelled", scope: stale })).rejects.toMatchObject(rejected);
+    await expect(boards.handOver({ ref: board.ref, expectedVersion: v, nodeId: "x", from: undefined, to: me, note: "x", atMs: 3, scope: stale })).rejects.toMatchObject(rejected);
+    expect(boards.get(board.ref)).toEqual(before);
+    // 位置对的照常：持有新代次的可以改。
+    const current = { node: "mine", generation: 2 };
+    const ok = await boards.report({ ref: board.ref, expectedVersion: v, nodeId: "x", by: undefined, note: "新持有者", atMs: 4, scope: current });
+    expect(ok.version).toBe(v + 1);
+    // 绑定的节点不存在：同样是过期的位置。
+    await expect(boards.report({ ref: board.ref, expectedVersion: ok.version, nodeId: "x", by: undefined, note: "?", atMs: 5, scope: { node: "gone", generation: 1 } })).rejects.toMatchObject(rejected);
+  });
+
+  it("重试只对明确失败的节点；说明必填且有界；成功、取消、未知的都不能重试", async () => {
+    const boards = store();
+    let board = await standing(boards, [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }]);
+    await expect(boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "x", atMs: 1 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "needs-reconciliation" });
+    await expect(boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "x", atMs: 1 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "failed" });
+    await expect(boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "", atMs: 1 })).rejects.toMatchObject({ code: "TASKBOARD_PROPOSAL_INVALID" });
+    await expect(boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "x".repeat(DEFAULT_BOARD_LIMITS.maxReportChars + 1), atMs: 1 })).rejects.toMatchObject({ code: "TASKBOARD_PROPOSAL_INVALID" });
+    const retried = await boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "再试", atMs: 2, human: { kind: "human", id: "u-1" } });
+    expect(retried.nodes.find((one) => one.id === "a")).toMatchObject({ state: "ready", generation: 2 });
+  });
+
+  it("重试时依赖还没满足：回到没开工，不是可开工", async () => {
+    const boards = store();
+    let board = await standing(boards, [
+      { id: "base", title: "base", dependsOn: [], onFailure: "fail-dependents" },
+      { id: "top", title: "top", dependsOn: ["base"], onFailure: "fail-dependents" },
+    ]);
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "base", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "base", to: "failed" });
+    expect(board.nodes.find((one) => one.id === "top")?.state).toBe("failed");
+    // top 是被连带失败的；它的依赖 base 还是 failed，重试后只能回到没开工。
+    board = await boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "top", note: "先别急", atMs: 1 });
+    expect(board.nodes.find((one) => one.id === "top")?.state).toBe("not-started");
+  });
+});
+
+describe("新的节点状态与转换：waiting、needs-reconciliation", () => {
+  it("running → waiting → running；waiting → blocked / cancelled；running → needs-reconciliation → ready / failed / cancelled", async () => {
+    const boards = store();
+    let board = await standing(boards, [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }, { id: "c", title: "c", ...NODE }]);
+    const go = async (nodeId: string, to: Parameters<typeof boards.transition>[0]["to"]) => {
+      board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId, to });
+    };
+    await go("a", "running"); await go("a", "waiting"); await go("a", "running"); await go("a", "waiting"); await go("a", "blocked");
+    expect(board.nodes.find((one) => one.id === "a")?.state).toBe("blocked");
+    await go("b", "running"); await go("b", "needs-reconciliation"); await go("b", "ready");
+    expect(board.nodes.find((one) => one.id === "b")?.state).toBe("ready");
+    await go("c", "running"); await go("c", "waiting");
+    await expect(boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "c", to: "succeeded" })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    await expect(boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "c", to: "failed" })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    await go("c", "cancelled");
+  });
+
+  it("没开工的节点不能直接进 waiting 或 needs-reconciliation；它们也不是终态", async () => {
+    const boards = store();
+    let board = await standing(boards);
+    for (const to of ["waiting", "needs-reconciliation"] as const) {
+      await expect(boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    }
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "waiting" });
+    // 非标准板：全员终态才算终态；挂着等待的不算。
+    const plain = await boards.admit({ nodes: [{ id: "p", title: "p", ...NODE }] });
+    let p = await boards.transition({ ref: plain.ref, expectedVersion: plain.version, nodeId: "p", to: "running" });
+    p = await boards.transition({ ref: p.ref, expectedVersion: p.version, nodeId: "p", to: "waiting" });
+    expect(p.terminal).toBe(false);
+  });
+});
+
+describe("执行尝试与 Run → 尝试索引", () => {
+  async function held() {
+    const boards = store();
+    const me = session("s-1");
+    const board = await standing(boards, [{ id: "a", title: "a", ...NODE, assignee: me }]);
+    return { boards, me, board };
+  }
+
+  it("开尝试（dispatching）→ 绑 Run（running）→ 收场（settled）；attemptOf 找得到，带代次", async () => {
+    const { boards, me, board } = await held();
+    let b = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a",
+      attempt: { session: me, requestKey: "dispatch-1", origin: { session: session("p"), run: run("r-parent") }, reservation: "res-1" }, atMs: 10 });
+    const attempt = b.nodes[0]?.attempts[0];
+    expect(attempt).toMatchObject({ state: "dispatching", generation: 1, requestKey: "dispatch-1", reservation: "res-1", startedAtMs: 10 });
+    expect(boards.attemptOf(run("r-1"))).toBeUndefined();
+    b = await boards.bindAttempt({ ref: b.ref, expectedVersion: b.version, nodeId: "a", attemptId: attempt?.id as string, run: run("r-1") });
+    expect(b.nodes[0]?.attempts[0]).toMatchObject({ state: "running", run: { id: "r-1" } });
+    expect(boards.attemptOf(run("r-1"))).toMatchObject({ node: "a", attempt: attempt?.id, generation: 1, board: { id: b.ref.id } });
+    b = await boards.settleAttempt({ ref: b.ref, expectedVersion: b.version, nodeId: "a", attemptId: attempt?.id as string, state: "settled", atMs: 20 });
+    expect(b.nodes[0]?.attempts[0]).toMatchObject({ state: "settled", settledAtMs: 20 });
+    // Run 索引在尝试收场后仍然在。
+    expect(boards.attemptOf(run("r-1"))?.node).toBe("a");
+  });
+
+  it("同一个请求键同一个会话再来一次回原来那次（版本不动）；换了会话是冲突", async () => {
+    const { boards, me, board } = await held();
+    const first = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attempt: { session: me, requestKey: "k" }, atMs: 1 });
+    const again = await boards.beginAttempt({ ref: first.ref, expectedVersion: first.version, nodeId: "a", attempt: { session: me, requestKey: "k" }, atMs: 2 });
+    expect(again.version).toBe(first.version);
+    expect(again.nodes[0]?.attempts).toHaveLength(1);
+    await expect(boards.beginAttempt({ ref: first.ref, expectedVersion: first.version, nodeId: "a", attempt: { session: session("s-9"), requestKey: "k" }, atMs: 3 }))
+      .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+  });
+
+  it("别的会话不能给写着别人名字的节点开尝试；另一个会话还有活着的尝试时也不行；终态节点不收", async () => {
+    const boards = store();
+    const me = session("s-1");
+    const other = session("s-2");
+    let board = await standing(boards, [{ id: "mine", title: "mine", ...NODE, assignee: me }, { id: "free", title: "free", ...NODE }]);
+    await expect(boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "mine", attempt: { session: other, requestKey: "k" }, atMs: 1 }))
+      .rejects.toMatchObject({ code: "TASKBOARD_NOT_ASSIGNED" });
+    board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "free", attempt: { session: me, requestKey: "k1" }, atMs: 1 });
+    await expect(boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "free", attempt: { session: other, requestKey: "k2" }, atMs: 2 }))
+      .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    const attemptId = board.nodes.find((one) => one.id === "free")?.attempts[0]?.id as string;
+    board = await boards.settleAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "free", attemptId, state: "settled", atMs: 3 });
+    // 前一个收场了，另一个会话可以接着开。
+    board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "free", attempt: { session: other, requestKey: "k2" }, atMs: 4 });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "mine", to: "cancelled" });
+    await expect(boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "mine", attempt: { session: me, requestKey: "k3" }, atMs: 5 }))
+      .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+  });
+
+  it("带位置开尝试：代次不对被拒；同一个 Run 不能是两次尝试", async () => {
+    const { boards, me, board } = await held();
+    await expect(boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", scope: { node: "a", generation: 7 }, attempt: { session: me, requestKey: "k" }, atMs: 1 }))
+      .rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
+    const one = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attempt: { session: me, run: run("r-1"), requestKey: "k1" }, atMs: 1 });
+    expect(one.nodes[0]?.attempts[0]?.state).toBe("running");
+    await expect(boards.beginAttempt({ ref: one.ref, expectedVersion: one.version, nodeId: "a", attempt: { session: me, run: run("r-1"), requestKey: "k2" }, atMs: 2 }))
+      .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+  });
+
+  it("绑定与收场的状态规则：只有 dispatching 能绑；已收场的不能再变；同状态重复回原样", async () => {
+    const { boards, me, board } = await held();
+    let b = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attempt: { session: me, requestKey: "k" }, atMs: 1 });
+    const id = b.nodes[0]?.attempts[0]?.id as string;
+    b = await boards.bindAttempt({ ref: b.ref, expectedVersion: b.version, nodeId: "a", attemptId: id, run: run("r-1") });
+    const same = await boards.bindAttempt({ ref: b.ref, expectedVersion: b.version, nodeId: "a", attemptId: id, run: run("r-1") });
+    expect(same.version).toBe(b.version);
+    await expect(boards.bindAttempt({ ref: b.ref, expectedVersion: b.version, nodeId: "a", attemptId: id, run: run("r-2") })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    b = await boards.settleAttempt({ ref: b.ref, expectedVersion: b.version, nodeId: "a", attemptId: id, state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, atMs: 2 });
+    expect(b.nodes[0]?.attempts[0]).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" } });
+    const replay = await boards.settleAttempt({ ref: b.ref, expectedVersion: b.version, nodeId: "a", attemptId: id, state: "needs-reconciliation", atMs: 3 });
+    expect(replay.version).toBe(b.version);
+    await expect(boards.settleAttempt({ ref: b.ref, expectedVersion: b.version, nodeId: "a", attemptId: id, state: "settled", atMs: 4 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    await expect(boards.bindAttempt({ ref: b.ref, expectedVersion: b.version, nodeId: "a", attemptId: "nope", run: run("r-3") })).rejects.toMatchObject({ code: "TASKBOARD_NOT_FOUND" });
+  });
+
+  it("尝试有界：保留第一次加最近的几次；被裁掉的尝试，Run 索引仍然找得到", async () => {
+    const boards = store();
+    const me = session("s-1");
+    let board = await standing(boards, [{ id: "a", title: "a", ...NODE }]);
+    const limits = { ...DEFAULT_BOARD_LIMITS, maxAttemptsPerNode: 3 };
+    for (let at = 1; at <= 6; at += 1) {
+      board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", limits,
+        attempt: { session: me, run: run(`r-${String(at)}`), requestKey: `k${String(at)}` }, atMs: at });
+      const latest = board.nodes[0]?.attempts.at(-1)?.id as string;
+      board = await boards.settleAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attemptId: latest, state: "settled", atMs: at });
+    }
+    const keys = boards.get(board.ref).nodes[0]?.attempts.map((one) => one.requestKey);
+    expect(keys).toEqual(["k1", "k5", "k6"]);
+    expect(boards.attemptOf(run("r-3"))).toMatchObject({ node: "a", generation: 1 });
+  });
+
+  it("没有这个 Run 就是 undefined；板上的节点被常驻板裁掉后，它的 Run 索引一起没了", async () => {
+    const boards = store();
+    const me = session("s-1");
+    let board = await boards.admit({ standing: { keepFinished: 0 }, nodes: [{ id: "old", title: "old", ...NODE }, { id: "live", title: "live", ...NODE }] });
+    board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "old", attempt: { session: me, run: run("r-old"), requestKey: "k" }, atMs: 1 });
+    expect(boards.attemptOf(run("r-old"))?.node).toBe("old");
+    expect(boards.attemptOf(run("r-none"))).toBeUndefined();
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "old", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "old", to: "succeeded" });
+    // 再改一次图触发裁剪：keepFinished 为 0，已完成的 old 被忘掉。
+    board = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "live", by: undefined, note: "n", atMs: 2 });
+    expect(boards.get(board.ref).nodes.map((one) => one.id)).toEqual(["live"]);
+    expect(boards.attemptOf(run("r-old"))).toBeUndefined();
+  });
+});

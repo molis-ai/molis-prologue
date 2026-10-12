@@ -834,6 +834,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "failed",
             "cancelled",
             "blocked",
+            "waiting",
+            "needs-reconciliation",
           ],
         },
         limit: { type: "number", description: "How many steps on this page." },
