@@ -366,6 +366,137 @@ describe("COLLAB-03 绑定的跑每次改图都带着它那一代：节点换手
   });
 });
 
+function toolNamesIn(body: string): readonly string[] {
+  return ((JSON.parse(body) as { readonly tools?: readonly { readonly name: string }[] }).tools ?? []).map((tool) => tool.name);
+}
+
+const BOUND_ONLY = ["dispatch-subagent", "board-plan", "board-revise", "board-report"];
+
+describe("COLLAB-06 没绑节点的跑里协作工具不进名单；绑了的都在", () => {
+  it("没绑：board-read 在、四个协作工具不在；绑了：全在。点名这些工具的角色在没绑的跑里照样冻得出来（只是模型看不见）", async () => {
+    const { runtime, probe, start } = await harness([say("plain"), say("bound"), say("persona")]);
+    try {
+      const persona = runtime.characters.create({ id: "planner", version: 1, name: "Planner", role: "plans", tools: ["read", "board-read", ...BOUND_ONLY] });
+      runtime.characters.publish(persona.ref);
+      const session = await runtime.sessions.create();
+      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+
+      const plain = await start(session, "k-plain", undefined);
+      await finished(plain.run);
+      const bound = await start(session, "k-bound", { board: board.ref.id, node: "root" });
+      await finished(bound.run);
+      const [unboundBody, boundBody] = probe.bodies ?? [];
+      for (const name of BOUND_ONLY) expect(toolNamesIn(unboundBody!), name).not.toContain(name);
+      expect(toolNamesIn(unboundBody!)).toContain("board-read");
+      for (const name of [...BOUND_ONLY, "board-read"]) expect(toolNamesIn(boundBody!), name).toContain(name);
+
+      // A character that names them still starts unbound — the ceiling is not narrowed, only what the model is shown.
+      const cred = await runtime.credentials.write({ label: "k2", secret: { plaintext: new TextEncoder().encode("sk-y") } });
+      const { run } = await runtime.startAgentRun({
+        session: await runtime.sessions.create(),
+        workspace: "none",
+        start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref,
+          messages: [{ role: "user", text: "plan" }] },
+        agent: { idempotencyKey: "k-persona", mode: "build", toolNames: [] },
+      });
+      expect((await finished(run)).at(-1)?.type).toBe("completed");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOUND，零派出、零改图", () => {
+  it("dispatch-subagent、board-plan、board-revise、board-report 都被挡在执行体里；board-read 不挡；绑了就放行", async () => {
+    const { runtime } = await harness([]);
+    try {
+      const calls: string[] = [];
+      let binding: RunBinding | undefined;
+      const surface = {
+        plan: async () => { calls.push("plan"); return runtime.boards.get(mintRef("task-board", "none")); },
+        read: async () => { calls.push("read"); return { version: 1, terminal: false, nodes: [], cursor: undefined }; },
+        addNode: async () => { calls.push("addNode"); throw new Error("not reached"); },
+        rewire: async () => { calls.push("rewire"); throw new Error("not reached"); },
+        reassign: async () => { calls.push("reassign"); throw new Error("not reached"); },
+        report: async () => { calls.push("report"); throw new Error("not reached"); },
+        name: () => "x",
+      };
+      const runner = createSystemToolRunner({
+        workspace: runtime.workspace,
+        pendings: runtime.effects.pendings,
+        ignore: createIgnoreRules(),
+        now: () => runtime.readClock(),
+        board: surface as never,
+        dispatchSubagent: (async () => { calls.push("dispatch"); throw new Error("not reached"); }) as never,
+        collaboration: () => binding,
+      });
+      const abort = { requested: () => false, subscribe: () => () => undefined };
+      const call = (name: string, args: Record<string, unknown>) =>
+        runner({ registration: runtime.systemTools.find((one) => one.name === name)!.registration, args, abort });
+      const refuse = async (name: string, args: Record<string, unknown>) => {
+        const error = await failure(() => call(name, args));
+        expect(error.code, name).toBe("TASKBOARD_NOT_BOUND");
+      };
+      await refuse("dispatch-subagent", { instruction: "x", tools: [], idempotencyKey: "k" });
+      await refuse("board-plan", { nodes: [{ id: "n", title: "n", dependsOn: [], onFailure: "block-for-human" }] });
+      await refuse("board-revise", { board: "b", version: 1, add: { id: "n", title: "n", dependsOn: [], onFailure: "block-for-human" } });
+      await refuse("board-report", { board: "b", version: 1, node: "n", note: "x" });
+      expect(calls).toEqual([]);
+      await call("board-read", { board: "b" });
+      expect(calls).toEqual(["read"]);
+      // Bound: the same call is no longer refused for want of a binding (the stub then stops it).
+      binding = { board: "b", node: "n", generation: 1 };
+      const reached = await failure(() => call("dispatch-subagent", { instruction: "x", tools: [], idempotencyKey: "k" }));
+      expect(reached.code).not.toBe("TASKBOARD_NOT_BOUND");
+      expect(calls).toEqual(["read", "dispatch"]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("COLLAB-08 孩子没起来：它的步骤原样退回", () => {
+  it("点名的步骤交回父会话、不点名新建的步骤被取消；两种都不留尝试", async () => {
+    const turns: Frames[] = [];
+    const { runtime, start } = await harness(turns);
+    try {
+      const session = await runtime.sessions.create();
+      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+        { id: "root", title: "root", ...NODE, assignee: session.ref },
+        { id: "a", title: "fix a", ...NODE, parent: "root", assignee: session.ref },
+      ] });
+      const id = board.ref.id;
+      // A hook stops the child's first prompt, so it cannot start — after its step was already given to it.
+      runtime.hooks.register({
+        id: "block-the-child",
+        event: "prompt-submit",
+        handler: (payload: unknown) =>
+          JSON.stringify(payload).includes("BLOCK-THE-CHILD") ? { kind: "deny" as const, why: "no children today" } : { kind: "allow" as const },
+      });
+      turns.push(
+        call("p1", "dispatch-subagent", { instruction: "BLOCK-THE-CHILD fix a", tools: [], idempotencyKey: "named", node: "a" }),
+        call("p2", "dispatch-subagent", { instruction: "BLOCK-THE-CHILD look", tools: [], idempotencyKey: "free" }),
+        say("done"),
+      );
+      const results: string[] = [];
+      const { run } = await start(session, "k-rollback", { board: id, node: "root" });
+      const events = await finished(run, (event) => { if (event.type === "tool-result") results.push(event.text); });
+      expect(events.at(-1)?.type, JSON.stringify(results)).toBe("completed");
+      expect(results[0]).toMatch(/no children today/);
+      expect(results[1]).toMatch(/no children today/);
+      const after = runtime.boards.get(board.ref);
+      const a = after.nodes.find((node) => node.id === "a")!;
+      expect(a).toMatchObject({ state: "ready", attempts: [] });
+      expect(a.assignee).toEqual(session.ref);
+      expect(a.reports.map((one) => one.handover === undefined ? one.note : "handover")).toEqual(["handover", "handover"]);
+      const free = after.nodes.find((node) => node.id === "root.free")!;
+      expect(free).toMatchObject({ state: "cancelled", attempts: [], parent: "root" });
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
 describe("COLLAB-04 acknowledge-inputs 的执行体和板工具从同一处取绑定", () => {
   it("系统执行器把 collaboration() 的结果作为 binding 交给 acknowledgeInputs；没绑就没有这一栏", async () => {
     const { runtime } = await harness([]);

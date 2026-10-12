@@ -154,6 +154,13 @@ export const SYSTEM_TOOL_NAMES = [
 
 export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
 
+/**
+ * 只有绑定了任务图节点的跑才用得上的协作工具：没绑的跑里它们**不进这一跑的工具名单**，绕过名单直接调用报
+ * `TASKBOARD_NOT_BOUND`，零派出、零改图（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「绑定」）。
+ * `board-read` 不在内，谁都能读；`session-send` 的无板交接另随信封 `scope` 一刀处理。
+ */
+export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["dispatch-subagent", "board-plan", "board-revise", "board-report"];
+
 export interface SystemToolAvailability {
   readonly name: SystemToolName;
   readonly registration: ToolRegistration;
@@ -444,18 +451,12 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "Optional id of a workspace this run was granted. Choose only from those ids; " +
             "do not pass a path, root reference, or authorization data.",
         },
-        claims: {
-          type: "object",
+        node: {
+          type: "string",
           description:
-            "Optional steps on a task board this subagent takes on. They become its own: only it reports on them " +
-            "until it ends, and whatever it leaves unfinished comes back to you. Only unfinished steps that are " +
-            "yours or no one's can be handed over.",
-          properties: {
-            board: { type: "string", description: "The board id." },
-            nodes: { type: "array", items: { type: "string" }, description: "The step ids." },
-          },
-          required: ["board", "nodes"],
-          additionalProperties: false,
+            "Optional id of a ready step under the step this run is bound to. The subagent takes it on: only it " +
+            "reports on it until it ends, and whatever it leaves unfinished comes back to you. Omit it and a new " +
+            "step is added under yours for this subagent.",
         },
       },
       required: ["instruction", "tools", "idempotencyKey"],

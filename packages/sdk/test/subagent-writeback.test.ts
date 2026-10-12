@@ -13,6 +13,7 @@ import {
 import { createSubagentWriteback } from "../src/composition/core/subagent-writeback.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -148,7 +149,7 @@ describe("子任务的结果自己回到父亲手上", () => {
       hold: (who, nth) => (who === "parent" && nth === 1 ? childEnded.promise : undefined),
     });
     const { runtime, rootRef, session, start } = await boot(host);
-    const { run } = await runtime.startAgentRun({ session, rootRef, start, agent: { idempotencyKey: "p1", mode: "build" } });
+    const { run } = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start, agent: { idempotencyKey: "p1", mode: "build" } });
     run.subscribe((event) => {
       if (event.type === "subagent-ended") childEnded.resolve();
     });
@@ -174,7 +175,7 @@ describe("子任务的结果自己回到父亲手上", () => {
       hold: (who, nth) => (who === "parent" && nth === 1 ? childEnded.promise : undefined),
     });
     const { runtime, rootRef, session, start } = await boot(host);
-    const { run } = await runtime.startAgentRun({ session, rootRef, start, agent: { idempotencyKey: "p1b", mode: "build" } });
+    const { run } = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start, agent: { idempotencyKey: "p1b", mode: "build" } });
     let child: ExactRef<"subagent"> | undefined;
     run.subscribe((event) => {
       if (event.type === "subagent-started") child = event.ref;
@@ -201,7 +202,7 @@ describe("子任务的结果自己回到父亲手上", () => {
       hold: (who) => (who === "child" ? parentDone.promise : undefined),
     });
     const { runtime, rootRef, session, start } = await boot(host);
-    const { run } = await runtime.startAgentRun({ session, rootRef, start, agent: { idempotencyKey: "p2", mode: "build" } });
+    const { run } = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start, agent: { idempotencyKey: "p2", mode: "build" } });
     let child: ExactRef<"subagent"> | undefined;
     run.subscribe((event) => {
       if (event.type === "subagent-started") child = event.ref;
@@ -219,7 +220,7 @@ describe("子任务的结果自己回到父亲手上", () => {
     expect(injected[0]?.text).toContain(`resume: subagent ${child?.id}`);
 
     const next = await runtime.startAgentRun({
-      session,
+      ...(await bound(runtime, session)),
       rootRef,
       start: { ...start, messages: [{ role: "user", text: "continue; resume: subagent report is above" }] },
       agent: { idempotencyKey: "p2-next", mode: "build" },
@@ -250,7 +251,7 @@ describe("子任务的结果自己回到父亲手上", () => {
     const { runtime, rootRef, session, start } = await boot(host);
     const woke: { child: SubagentHandle; run: Run }[] = [];
     const { run } = await runtime.startAgentRun({
-      session,
+      ...(await bound(runtime, session)),
       rootRef,
       start,
       agent: { idempotencyKey: "p3", mode: "build" },
@@ -304,7 +305,7 @@ describe("子任务的结果自己回到父亲手上", () => {
     const handed: { child: SubagentHandle; text: string }[] = [];
     const woke: unknown[] = [];
     const { run } = await runtime.startAgentRun({
-      session,
+      ...(await bound(runtime, session)),
       rootRef,
       start,
       agent: { idempotencyKey: "p-app", mode: "build" },
@@ -327,7 +328,7 @@ describe("子任务的结果自己回到父亲手上", () => {
     expect(handed[0]!.text).toContain("CHILD result: two checks passed");
     expect(await session.pendingInjections()).toHaveLength(1);
     // The App starts the continuation itself, through its own start; the report reaches that round once.
-    const next = await runtime.startAgentRun({ session, rootRef, start: { ...start, messages: [{ role: "user", text: "children are back" }] },
+    const next = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start: { ...start, messages: [{ role: "user", text: "children are back" }] },
       agent: { idempotencyKey: "p-app-next", mode: "build" }, history: "session" });
     expect((await terminal(next.run)).type).toBe("completed");
     const carried = bodies.filter((one) => one.who === "woken");
@@ -343,7 +344,7 @@ describe("子任务的结果自己回到父亲手上", () => {
       script: { parent: [dispatchChild({}), says("seen it")], child: [], woken: [] },
     });
     const { runtime, rootRef, session, start } = await boot(host);
-    const { run } = await runtime.startAgentRun({ session, rootRef, start, agent: { idempotencyKey: "p4", mode: "build" } });
+    const { run } = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start, agent: { idempotencyKey: "p4", mode: "build" } });
     const seen: ModelEvent[] = [];
     run.subscribe((event) => seen.push(event));
     expect((await terminal(run)).type).toBe("completed");

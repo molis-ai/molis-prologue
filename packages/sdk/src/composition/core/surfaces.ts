@@ -12,7 +12,7 @@
 
 import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
 import { createDeliveryBox } from "../../delivery/core/index.js";
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintText, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import {
   assertNoImplicitInheritance,
   assertReportIsBounded,
@@ -397,14 +397,29 @@ function finishedStep(state: TaskNode["state"]): boolean {
   return state === "succeeded" || state === "failed" || state === "cancelled";
 }
 
-/** What a subagent is told about the steps it holds, after its instruction. */
-function heldStepsNote(board: string, nodes: readonly TaskNode[]): string {
+/**
+ * The start key of a child run: the board and the child's step, which together name it. A step id is unique on its board,
+ * so two parents whose texts happen to join into the same string (`root.with` + `x` and `root` + `with.x`) no longer
+ * share a key. A very deep step id is shortened (a key is at most 128 characters).
+ */
+function childStartKey(board: string, step: string): string {
+  const plain = `${board}.${step}`;
+  return plain.length <= 120 ? plain : `${board}.~${fingerprintText(step)}${step.length.toString(16)}`;
+}
+
+/** A new step's title: the first line of the instruction, bounded. */
+function stepTitle(instruction: string): string {
+  const first = instruction.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "subagent task";
+  return first.length > 80 ? `${first.slice(0, 77)}...` : first;
+}
+
+/** What a subagent is told about the step it holds, after its instruction. */
+function heldStepNote(board: string, node: string, title: string): string {
   return [
-    `You hold these steps on task board ${board}:`,
-    ...nodes.map((node) => `- ${node.id}: ${node.title}`),
-    "They are yours while you run: only you report on them. Read them with board-read and report progress with " +
-      "board-report, ending each as succeeded or failed. Whatever you leave unfinished goes back to the one who " +
-      "dispatched you when you end.",
+    `Your task is step ${node} on task board ${board}: ${title}.`,
+    "It is yours while you run: only you report on it. Read it with board-read and report progress with " +
+      "board-report, ending it as succeeded or failed. If you end without finishing it, it goes back to the " +
+      "one who dispatched you.",
   ].join("\n");
 }
 
@@ -484,7 +499,9 @@ export function subagentDispatcher(deps: {
   readonly continueWhenCompactionFails?: boolean;
   /** 父亲这一跑冻住的窗口。 */
   readonly windowTokens: number;
-  /** The task boards, when this Runtime has them: a dispatch naming `claims` hands those steps to the child. */
+  /** The step this run is bound to, read each time. A dispatch happens under it: the child's step is its descendant. */
+  readonly collaboration?: () => RunBinding | undefined;
+  /** The task boards, when this Runtime has them: a dispatch gives the child a step on the dispatching run's board. */
   readonly boards?: {
     readonly store: TaskBoardStore;
     readonly limits: BoardLimits;
@@ -523,6 +540,8 @@ export function subagentDispatcher(deps: {
     readonly note: string;
     readonly mayPass: (node: TaskNode) => boolean;
     readonly passed?: (id: string, from: BoardAssignee | undefined) => void;
+    /** The position the passing run carries: a run that no longer holds its step passes nothing. */
+    readonly scope?: BoardScope;
   }): Promise<void> => {
     for (const id of input.ids) {
       for (let attempt = 0; ; attempt += 1) {
@@ -540,6 +559,7 @@ export function subagentDispatcher(deps: {
             note: input.note,
             atMs,
             limits: input.boards.limits,
+            ...(input.scope === undefined ? {} : { scope: input.scope }),
           });
           input.passed?.(id, node.assignee);
           break;
@@ -586,34 +606,132 @@ export function subagentDispatcher(deps: {
       subagents.assertCanDispatch();
     }
     /*
-     * Steps the child takes on. Checked in full before anything is created: a step that is finished, missing, or
-     * someone else's fails the dispatch, and no child exists. A repeated dispatch took them the first time.
+     * The step the child takes on, on the board this run is bound to. Checked in full before anything is created: a
+     * named step must be ready, under this run's own step, and held by this run or no one; an unnamed one is a new
+     * step under this run's own. A repeated dispatch (same key) took its step the first time.
      */
-    const claimed = existing || request.claims === undefined ? undefined : (() => {
+    const planStep = () => {
+      const bound = deps.collaboration?.();
+      if (bound === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_BOUND", "Dispatching a subagent needs a run bound to a task-graph node; nothing was dispatched.");
+      }
       const boards = deps.boards;
       if (boards === undefined) {
-        throw createPrologueError("TOOL_UNAVAILABLE", "This Runtime has no task boards; a subagent cannot take on steps.");
+        throw createPrologueError("TOOL_UNAVAILABLE", "This Runtime has no task boards; a subagent cannot be given a step.");
       }
-      const ref = mintRef("task-board", request.claims.board);
+      const ref = mintRef("task-board", bound.board);
       const held = boards.store.get(ref);
-      const nodes = request.claims.nodes.map((id) => {
-        const node = held.nodes.find((one) => one.id === id);
-        if (node === undefined) {
-          throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${id}".`);
-        }
-        if (finishedStep(node.state)) {
-          throw createPrologueError("TASKBOARD_CONFLICT", `"${id}" is already ${node.state}; a subagent cannot take it on.`);
-        }
-        if (!parentHolds(node.assignee)) {
+      const scope: BoardScope = { node: bound.node, generation: bound.generation };
+      if (request.node === undefined) {
+        const id = `${bound.node}.${childKey}`;
+        if (held.nodes.some((one) => one.id === id)) {
           throw createPrologueError(
-            "TASKBOARD_NOT_ASSIGNED",
-            `"${id}" belongs to ${describeAssignee(node.assignee)}; only steps that are yours or no one's can be handed to a subagent.`,
+            "TASKBOARD_CONFLICT",
+            `Step "${id}" already exists; name it with "node" to hand it to a new subagent, or use a new idempotencyKey.`,
           );
         }
-        return node;
+        return { boards, ref, scope, created: id, node: undefined as TaskNode | undefined };
+      }
+      const node = held.nodes.find((one) => one.id === request.node);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no step "${request.node}".`);
+      }
+      const under = (id: string | undefined, hops = 0): boolean => {
+        if (id === undefined || hops > held.nodes.length) return false;
+        if (id === bound.node) return true;
+        return under(held.nodes.find((one) => one.id === id)?.parent, hops + 1);
+      };
+      if (node.id === bound.node || !under(node.parent)) {
+        throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${node.id}" is not under the step this run is bound to; a subagent only takes on steps below yours.`);
+      }
+      if (node.state !== "ready") {
+        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is ${node.state}; a subagent takes on a ready step.`);
+      }
+      if (!parentHolds(node.assignee)) {
+        throw createPrologueError(
+          "TASKBOARD_NOT_ASSIGNED",
+          `"${node.id}" belongs to ${describeAssignee(node.assignee)}; only steps that are yours or no one's can be handed to a subagent.`,
+        );
+      }
+      return { boards, ref, scope, created: undefined as string | undefined, node };
+    };
+    const placement = existing ? undefined : planStep();
+    type Placement = ReturnType<typeof planStep>;
+    /**
+     * Give the child its step: a new one under this run's (the child is its assignee from the start), or the named one
+     * handed over. Each change is against the board as it is now — another run may be writing it, so a version conflict is
+     * read again and retried — and carries this run's position, so a run that has since lost its step gives nothing.
+     */
+    const giveStep = async (plan: Placement, childRef: ExactRef<"session">, key: string, instruction: string): Promise<{
+      readonly node: string;
+      readonly title: string;
+      readonly undo: () => Promise<void>;
+    }> => {
+      if (plan.created !== undefined) {
+        const id = plan.created;
+        const title = stepTitle(instruction);
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            await plan.boards.store.addNode({
+              ref: plan.ref,
+              expectedVersion: plan.boards.store.get(plan.ref).version,
+              node: { id, title, dependsOn: [], onFailure: "block-for-human", parent: plan.scope.node, assignee: childRef },
+              scope: plan.scope,
+            });
+            break;
+          } catch (error) {
+            if (!(isPrologueError(error) && error.code === "TASKBOARD_CONFLICT") || attempt >= 4) throw error;
+          }
+        }
+        return {
+          node: id,
+          title,
+          // Not started: the new step is cancelled, so no one is left holding a step nothing runs.
+          undo: async () => {
+            await plan.boards.store.transition({
+              ref: plan.ref,
+              expectedVersion: plan.boards.store.get(plan.ref).version,
+              nodeId: id,
+              to: "cancelled",
+              scope: plan.scope,
+            }).catch(() => undefined);
+          },
+        };
+      }
+      const named = plan.node as TaskNode;
+      const from = named.assignee;
+      await passSteps({
+        boards: plan.boards,
+        ref: plan.ref,
+        ids: [named.id],
+        to: () => childRef,
+        note: `taken on by subagent "${key}"`,
+        scope: plan.scope,
+        mayPass: (node) => {
+          if (node.state !== "ready" || !parentHolds(node.assignee)) {
+            throw createPrologueError(
+              "TASKBOARD_NOT_ASSIGNED",
+              `"${node.id}" changed hands (${node.state}, ${describeAssignee(node.assignee)}) before the subagent started; nothing was dispatched.`,
+            );
+          }
+          return true;
+        },
       });
-      return { boards, ref, nodes };
-    })();
+      return {
+        node: named.id,
+        title: named.title,
+        undo: async () => {
+          await passSteps({
+            boards: plan.boards,
+            ref: plan.ref,
+            ids: [named.id],
+            to: () => from,
+            note: `subagent "${key}" was not dispatched`,
+            mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === childRef.id,
+          }).catch(() => undefined);
+        },
+      };
+    };
     /*
      * A named role brings the tools it declares, as far as this parent itself holds them. A parent that leaves one
      * out of its list (a read-only "list", say) no longer makes the whole dispatch fail on the role's ceiling, and the
@@ -622,16 +740,10 @@ export function subagentDispatcher(deps: {
     const parentTools = systemTools
       .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
       .map((tool) => tool.name);
-    if (claimed !== undefined) {
-      // A child holding steps reads and reports on them, whatever else it was given.
-      const missing = BOARD_TOOLS.filter((name) => !(parentTools as readonly string[]).includes(name));
-      if (missing.length > 0) {
-        throw createPrologueError(
-          "TOOL_ARGUMENTS_INVALID",
-          `Handing steps to a subagent needs ${missing.join(" and ")} on this run, so the subagent can report on them.`,
-        );
-      }
-      request = { ...request, tools: [...new Set([...request.tools, ...BOARD_TOOLS])] as typeof request.tools };
+    // A child holding a step reads and reports on it, as far as this run itself holds those tools (never wider).
+    const childBoardTools = BOARD_TOOLS.filter((name) => (parentTools as readonly string[]).includes(name));
+    if (placement !== undefined && childBoardTools.length > 0) {
+      request = { ...request, tools: [...new Set([...request.tools, ...childBoardTools])] as typeof request.tools };
     }
     const roleTools = (() => {
       if (request.characterRef === undefined) return [];
@@ -735,43 +847,11 @@ export function subagentDispatcher(deps: {
           deps.holdChildStart?.(child.ref.id);
         }
         /*
-         * The steps pass to the child's session before its first turn, so from its first report on they are its
-         * own. Should one have changed hands in between, the ones already passed go back and nothing starts.
+         * The child's step is on the board before its first turn, and from its first report on it is the child's own.
+         * Should anything fail from here until the child is running, the step goes back as it was.
          */
-        if (claimed !== undefined) {
-          const taken: Array<{ readonly id: string; readonly from: BoardAssignee | undefined }> = [];
-          try {
-            await passSteps({
-              boards: claimed.boards,
-              ref: claimed.ref,
-              ids: claimed.nodes.map((node) => node.id),
-              to: () => child.ref,
-              note: `taken on by subagent "${request.idempotencyKey}"`,
-              mayPass: (node) => {
-                if (finishedStep(node.state) || !parentHolds(node.assignee)) {
-                  throw createPrologueError(
-                    "TASKBOARD_NOT_ASSIGNED",
-                    `"${node.id}" changed hands (${node.state}, ${describeAssignee(node.assignee)}) before the subagent started; nothing was dispatched.`,
-                  );
-                }
-                return true;
-              },
-              passed: (id, from) => taken.push({ id, from }),
-            });
-          } catch (error) {
-            for (const one of taken) {
-              await passSteps({
-                boards: claimed.boards,
-                ref: claimed.ref,
-                ids: [one.id],
-                to: () => one.from,
-                note: `subagent "${request.idempotencyKey}" was not dispatched`,
-                mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.ref.id,
-              }).catch(() => undefined);
-            }
-            throw error;
-          }
-        }
+        const plan = placement ?? planStep();
+        const step = await giveStep(plan, child.ref, request.idempotencyKey, request.instruction);
         /**
          * 子循环。**同一个 `startAgentRun`**——同一套 Session / Run /
          * Effect / 事件账。它是调度，不是第二套执行核。
@@ -785,13 +865,15 @@ export function subagentDispatcher(deps: {
         const childRun = await runtime.startAgentRun({
           session: child,
           rootRef: childRootRef,
+          // The child is bound to its own step: it holds it, reports on it, and its attempt is recorded there.
+          collaboration: { board: plan.ref.id, node: step.node },
           start: {
             ...start,
             messages: [{
               role: "user",
-              text: claimed === undefined
+              text: childBoardTools.length < 1
                 ? request.instruction
-                : `${request.instruction}\n\n${heldStepsNote(claimed.ref.id, claimed.nodes)}`,
+                : `${request.instruction}\n\n${heldStepNote(plan.ref.id, step.node, step.title)}`,
             }],
             /*
              * **子任务有自己的预算。** 不给的话它花的是父亲那一
@@ -813,12 +895,11 @@ export function subagentDispatcher(deps: {
                 }),
           },
           agent: {
-            // 用 `.` 而不是 `/` 接父子：这个键要当寻址片段用，斜杠在那里
-            // 不是合法字符。父子关系仍然看得出来。
-            idempotencyKey: `${frozen.idempotencyKey}.${request.idempotencyKey}`,
+            // 板和孩子的步骤合起来点名这个孩子；用 `.` 而不是 `/`：这个键要当寻址片段用，斜杠在那里不是合法字符。
+            idempotencyKey: childStartKey(plan.ref.id, step.node),
             mode: frozen.limits.mode,
             toolNames: effective.tools,
-            ...(claimed === undefined ? {} : { grantedTools: BOARD_TOOLS }),
+            ...(childBoardTools.length < 1 ? {} : { grantedTools: childBoardTools }),
             /*
              * 点名了角色就让它按那份档案干活：角色说明进**它自己**的
              * 提示，工具在下面这份求交结果之内再收一次。
@@ -842,6 +923,9 @@ export function subagentDispatcher(deps: {
             windowTokens: deps.windowTokens,
             ...(deps.continueWhenCompactionFails === true ? { continueWhenCompactionFails: true } : {}),
           },
+        }).catch(async (error: unknown) => {
+          await step.undo();
+          throw error;
         });
         observedChild = { session: child, started: childRun };
         childCancel = () => childRun.run.cancel();
@@ -896,19 +980,20 @@ export function subagentDispatcher(deps: {
               },
               config.orchestration.maxReportSummaryChars,
             );
-          if (claimed === undefined) {
-            settleReport(report);
-            return;
-          }
           /*
-           * What the child leaves unfinished comes back before the parent hears it ended, so the parent reads its
-           * steps back as its own. Steps the child finished stay as it reported them.
+           * What the child leaves unfinished comes back before the parent hears it ended, so the parent reads its step
+           * back as its own. A step the child finished stays as it reported it. It goes to whoever holds the
+           * parent's step now (the dispatching session, unless that step has since changed hands).
            */
+          const owner = (() => {
+            const holder = plan.boards.store.get(plan.ref).nodes.find((one) => one.id === plan.scope.node)?.assignee;
+            return holder?.kind === "session" ? mintRef("session", holder.id) : session.ref;
+          })();
           void passSteps({
-            boards: claimed.boards,
-            ref: claimed.ref,
-            ids: claimed.nodes.map((node) => node.id),
-            to: () => session.ref,
+            boards: plan.boards,
+            ref: plan.ref,
+            ids: [step.node],
+            to: () => owner,
             note: `subagent "${request.idempotencyKey}" ended (${state}) without finishing this step; it is back with the one that dispatched it`,
             mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.ref.id,
           }).catch(() => undefined).then(() => settleReport(report));

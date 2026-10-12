@@ -63,18 +63,25 @@ function nodeState(value: string, reporting: boolean): NodeState {
   );
 }
 
-/** The steps a subagent is asked to take on, as the model wrote them. Shape only; the board checks the rest. */
-function boardClaims(value: unknown): { readonly board: string; readonly nodes: readonly string[] } {
-  const held = (value ?? {}) as Record<string, unknown>;
-  const nodes = Array.isArray(held.nodes) ? held.nodes : [];
-  if (typeof held.board !== "string" || held.board.length < 1 || nodes.length < 1 ||
-      nodes.some((one) => typeof one !== "string" || one.length < 1) || new Set(nodes).size !== nodes.length) {
+/** The step id a subagent is asked to take on, as the model wrote it. Shape only; the board checks the rest. */
+function subagentNode(value: unknown): string {
+  if (typeof value !== "string" || value.length < 1) {
+    throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"node" is the id of a ready step under yours.');
+  }
+  return value;
+}
+
+/**
+ * 这一跑绑了节点才往下走。没绑就是 `TASKBOARD_NOT_BOUND`：零派出、零改图。
+ * （和协作口没装配的 `TOOL_UNAVAILABLE` 是两回事：那是这台 Runtime 没有协作，这是这一跑没绑节点。）
+ */
+function requireBound(tool: ToolContext, what: string): void {
+  if (tool.input.collaboration?.() === undefined) {
     throw createPrologueError(
-      "TOOL_ARGUMENTS_INVALID",
-      '"claims" needs a board id and a list of distinct step ids on it.',
+      "TASKBOARD_NOT_BOUND",
+      `${what} needs a run bound to a task-graph node; this run is not bound to one, so nothing was done.`,
     );
   }
-  return { board: held.board, nodes: nodes as string[] };
 }
 
 /**
@@ -136,6 +143,7 @@ export function collaborationTools(tool: ToolContext) {
           'The "dispatch-subagent" tool has no executor wired on this Runtime.',
         );
       }
+      requireBound(tool, "Dispatching a subagent");
       // **名单必须显式给。** 省略不等于继承父亲已经批准过的集合。
       if (!Array.isArray(args.tools)) {
         throw createPrologueError(
@@ -163,7 +171,7 @@ export function collaborationTools(tool: ToolContext) {
         ...(typeof args.maxToolCalls === "number" ? { maxToolCalls: args.maxToolCalls } : {}),
         ...(typeof args.maxTurns === "number" ? { maxTurns: args.maxTurns } : {}),
         ...(typeof args.workspace === "string" ? { workspace: args.workspace } : {}),
-        ...(args.claims === undefined ? {} : { claims: boardClaims(args.claims) }),
+        ...(args.node === undefined ? {} : { node: subagentNode(args.node) }),
       }, afterDispatch !== undefined);
       /*
        * 说得出这活是谁干的。**派了三个角色出去就得分得清**——只说
@@ -399,6 +407,8 @@ export function collaborationTools(tool: ToolContext) {
       };
       const ids = (value: unknown): readonly string[] =>
         Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
+      // 读谁都能读；改图（计划、修订、报进展）要这一跑绑了节点。
+      if (registration.name !== "board-read") requireBound(tool, `The "${registration.name}" tool`);
       switch (registration.name) {
         case "board-plan": {
           const nodes = Array.isArray(args.nodes) ? args.nodes : [];

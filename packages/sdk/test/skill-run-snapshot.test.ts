@@ -11,6 +11,7 @@ import {
   createMemoryHost,
   type MemoryHostPrepareProbe,
 } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const ORIGINAL = "KEEP-START-BODY";
@@ -107,7 +108,8 @@ async function startRun(
   const rootRef =
     extra.rootRef ?? (await runtime.workspace.authorize({ path: "/project" })).ref;
   const started = await runtime.startAgentRun({
-    session: await runtime.sessions.create(),
+    // A fork skill dispatches a subagent, and a dispatch happens under the step the run is bound to.
+    ...(await bound(runtime)),
     rootRef,
     start: {
       protocol: "openai-compatible",
