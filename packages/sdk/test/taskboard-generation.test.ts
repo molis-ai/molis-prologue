@@ -270,3 +270,29 @@ describe("执行尝试与 Run → 尝试索引", () => {
     expect(boards.attemptOf(run("r-old"))).toBeUndefined();
   });
 });
+
+describe("尝试上的预算预留：只在 dispatching 的尝试上记一次（P2e）", () => {
+  it("记下 App 给的不透明引用；同一个引用再记回原样；换一个引用、超长、尝试已绑上 Run 都被拒，图不动", async () => {
+    const boards = store();
+    const me = session("s-1");
+    let board = await standing(boards, [{ id: "a", title: "a", ...NODE }]);
+    board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attempt: { session: me, requestKey: "k1" }, atMs: 1 });
+    const attemptId = board.nodes[0]?.attempts[0]?.id as string;
+    const reserve = (reservation: string) =>
+      boards.reserveAttempt({ ref: board.ref, expectedVersion: boards.get(board.ref).version, nodeId: "a", attemptId, reservation });
+
+    board = await reserve("res-1");
+    expect(board.nodes[0]?.attempts[0]).toMatchObject({ state: "dispatching", reservation: "res-1" });
+    const version = board.version;
+    expect((await reserve("res-1")).version).toBe(version);
+    await expect(reserve("res-2")).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    await expect(reserve("")).rejects.toMatchObject({ code: "TASKBOARD_PROPOSAL_INVALID" });
+    await expect(reserve("r".repeat(201))).rejects.toMatchObject({ code: "TASKBOARD_PROPOSAL_INVALID" });
+    expect(boards.get(board.ref).version).toBe(version);
+
+    // 绑上 Run 之后（不再是 dispatching）就不能再记预留。
+    board = await boards.bindAttempt({ ref: board.ref, expectedVersion: version, nodeId: "a", attemptId, run: run("r-1") });
+    await expect(reserve("res-3")).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    expect(boards.get(board.ref).nodes[0]?.attempts[0]?.reservation).toBe("res-1");
+  });
+});

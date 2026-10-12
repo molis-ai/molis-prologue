@@ -779,6 +779,9 @@ export type {
   AgentCollaboration,
   RunBinding,
   RunEntry,
+  CollaborationHost,
+  DispatchAdmission,
+  DispatchVerdict,
 } from "./orchestration/api/index.js";
 export { createDeliveryBox, DEFAULT_DELIVERY_LIMITS } from "./delivery/api/index.js";
 export type {

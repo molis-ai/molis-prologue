@@ -511,6 +511,17 @@ export interface TaskBoardStore {
     readonly atMs: number;
   }): Promise<TaskBoard>;
   /**
+   * 记下 App 协作口给的不透明预算预留引用：只在还是 `dispatching` 的那次尝试上、且还没有预留时。
+   * 同一个引用再记一次回原样；换一个引用或尝试已不在 `dispatching` 是冲突。
+   */
+  reserveAttempt(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly attemptId: string;
+    readonly reservation: string;
+  }): Promise<TaskBoard>;
+  /**
    * 重试一个明确失败的节点：回到「没开工」（依赖满足就 `ready`），代次加一，前一次尝试保留，留一条进展说明。
    * 结果未知的先核对，不走这里。只在不会到终态的板（常驻板）上有意义：终态板不收任何改图。
    */
@@ -1439,6 +1450,32 @@ export function createTaskBoardStore(
       held.version += 1;
       await save(held);
       announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: input.state });
+      return view(held);
+    },
+
+    async reserveAttempt(input): Promise<TaskBoard> {
+      const held = guard(input.ref, input.expectedVersion);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      const attempt = node.attempts.find((one) => one.id === input.attemptId);
+      if (attempt === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `"${node.id}" has no attempt "${input.attemptId}".`);
+      }
+      if (input.reservation.length < 1 || input.reservation.length > ATTEMPT_KEY_CHARS) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `A reservation is 1 to ${String(ATTEMPT_KEY_CHARS)} characters; nothing changed.`);
+      }
+      if (attempt.reservation === input.reservation) {
+        return view(held);
+      }
+      if (attempt.state !== "dispatching" || attempt.reservation !== undefined) {
+        throw createPrologueError("TASKBOARD_CONFLICT", `That attempt is ${attempt.state}${attempt.reservation === undefined ? "" : " and already holds a reservation"}; nothing changed.`);
+      }
+      held.nodes.set(node.id, { ...node, attempts: node.attempts.map((one) => (one.id === attempt.id ? { ...attempt, reservation: input.reservation } : one)) });
+      held.version += 1;
+      await save(held);
+      announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: attempt.state });
       return view(held);
     },
 

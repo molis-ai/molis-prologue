@@ -101,6 +101,8 @@ export async function openCollaborationAttempt(
   who: CollaborationWho,
   idempotencyKey: string,
   nowMs: number,
+  /** 谁派出的：只作来源，不作授权。 */
+  origin?: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> },
 ): Promise<CollaborationCell> {
   const ref = mintRef("task-board", collaboration.board);
   const requestKey = `start:${idempotencyKey}`;
@@ -108,7 +110,7 @@ export async function openCollaborationAttempt(
     ref,
     expectedVersion: boards.get(ref).version,
     nodeId: collaboration.node,
-    attempt: { session: who.session, requestKey },
+    attempt: { session: who.session, requestKey, ...(origin === undefined ? {} : { origin }) },
     atMs: nowMs,
   });
   const node = after.nodes.find((one) => one.id === collaboration.node);
