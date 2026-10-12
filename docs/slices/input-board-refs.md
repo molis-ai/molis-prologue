@@ -288,11 +288,11 @@ interface InputReceipt {
 **验证。**
 - 内存 Host 公开入口（`input-board-refs.test.ts` 19 条）：`forInputs` / `inputs` 盖章与透传、`rewire` / `reassign` 合并去重、没读到 / 形状 / 想自己填会话 / 超 8 条整次拒绝且板版本不变、`todo` / `board-node` / `pending` 目标的认与拒、待办换批保状态与铸号避让、`ask-user` 的 `about` / 取消 / 过期 / 这一跑被停下、投影 `questions` 与 `unresolved`、跑外执行器、绑定板的单元用例（`at.binding`）与真实绑定一跑（`startAgentRun({ collaboration })`，指别的板的节点拒绝）、App 开问题带 `about` 只核形状。
 - 真实 Node Host（`input-board-refs-node.live.test.ts` 2 条）：真实回环 HTTP 的 `tool_use` 帧走完「revise 带 `forInputs` → 待办 → 带 `about` 的提问被回答 → 说明指向节点 / 待办 / 问题」，同盘重开读回 `origins`、`about` 与回放投影；真实子进程在问题等回答时被 SIGKILL，同盘重开问题上的 `about` 还在、账上没有落定事件、`recoverRun` 后投影是 `unresolved`、零模型调用。
-- 干净包：本轮构建后 `pnpm pack`，仓库外空目录离线安装，`input-board-refs-consumer.mjs` 通过，同包上 S3、S2、S1 三份消费者也通过。
+- 干净包：合入 P2c 之后重新构建、`pnpm pack`，仓库外空目录离线安装，`input-board-refs-consumer.mjs` 通过，同包上 S3、S2、S1 与 P2 的 `taskboard-consumer`、`taskboard-binding-consumer` 共六份消费者也通过。
 - 变异（各自复原后确认源码无残留，各让对应用例变红）：去掉「读到」核对（2 条）、待办换批不保状态（2）、铸号不避让（1）、`rewire` 丢 `origins`（1）、`report` 丢 `inputs`（1）、不发落定事件（3）、节点存在核对恒真（1）、问题归属不核会话（1）、`unresolved` 不标（1）、`ask-user` 不盖 `about`（3）、绑定板不核（1）、App 开问题不核 `about` 形状（1）。
 - 已有用例按新合同改了三处期望（`ask-user` 的结果多带 `pending` 编号：`ask-user.test.ts` 四条、`ask-user-fields.test.ts` 一条）；S3 的 `e-board` 用例注释改成「缺 `board` 是形状错」，断言不变。公开面快照多 `InputPointer`、`InputQuestionClosed`、`InputQuestionReceipt` 三个类型。
-- 定向回归 30 个文件 305 条通过（S1–S4 各两份、`ask-user*`、待办、板工具、`taskboard*`、闭集、依赖方向、公开面、effect / pending）。
-- **SDK 全量**（9 批、每批 40 个文件、`nice -n 19`、两个 worker；整机负载 130 的时段）：338 个文件、3 748 条通过；3 条失败：`ask-user-fields.test.ts` 一条是本刀改结果形状没改期望，已修；`app-mode-surfaces.live.test.ts` 与 `mcp-lifecycle.live.test.ts` 各一条是整机高负载下的计时用例，单独重跑与修后一起 3 个文件 39 条全部通过，不碰本刀改动的代码。**修完这几处之后没有再整体重跑一遍全量**：之后只重跑了上面的定向回归与三份消费者。
+- 定向回归（合入 P2c 之前）30 个文件 305 条通过（S1–S4 各两份、`ask-user*`、待办、板工具、`taskboard*`、闭集、依赖方向、公开面、effect / pending）。
+- **SDK 全量**（合入 P2c / main `c0121069` 之后的末端，9 批、每批 40 个文件、`nice -n 19`、两个 worker）：340 个文件，3 764 条通过、21 条跳过，**没有失败**。合入之前的那一次全量（整机负载 130 的时段）有 3 条失败：`ask-user-fields.test.ts` 一条是本刀改结果形状没改期望，已修；`app-mode-surfaces.live.test.ts` 与 `mcp-lifecycle.live.test.ts` 各一条是高负载下的计时用例，当时单独重跑通过，这一次全量里也通过。
 
 **没跑 / 没覆盖。** 真实 Provider（无 Key）；消费 App 的生产入口；用户实操；盘上 `about` 形状损坏时「整笔记录算损坏」的解析分支只有实现、没有直接用例（需要手造坏的盘上记录）。
 
