@@ -169,6 +169,14 @@ App → startAgentRun({ queued })
 - SDK 全量：换基点前一次 330 个文件，3653 条通过、15 条失败、20 条跳过（缺 Key / 环境）。15 条中 12 条单独重跑即过；另 3 个文件（`app-mode-surfaces.live`、`checkpoint-review.live`、`observability-exporter.live`）在**换基点前的干净基线工作树**（不含本刀）上同样间歇失败（基线 3 次中 1 次失败，本分支 3 次中 2 次），是整机负载下的计时问题，不是本刀引入。换基点后全量：见下一条。
 - 换基点后 SDK 全量：330 个文件，3644 条通过、28 条失败、20 条跳过；失败集中在 12 个文件，全部是真实进程 / 命令 / 计时类 live 用例，抓到的机器负载均值在 30–76（其他会话同时在构建）。把这 12 个文件在**同一台机器、较低负载下**单独重跑：本分支 9 个文件 15 条失败，**不含本刀的干净基线 `edb8ec86`（已构建）9 个同样的文件 16 条失败**，两边失败的文件集合完全相同（`agent-budget`、`agent-scopes`、`agent-sleep`、`app-mode-surfaces`、`checkpoint-durable`、`checkpoint-review`、`command-control`、`effect-pending-recovery`、`workspace-find-search`）。结论：这些是负载下的既有间歇失败，不是本刀引入；**但 SDK 全量没有全绿，不能写成全量通过**。本刀新增 / 触及的用例（`input-queue*`、`steer-receipts*`、`run-recovery.live`、子任务写回、续聊、会话投影、公开面）在全量里全部通过。
 
+### 合入整合末端后的复验（2026-10-12）
+
+统筹定：S2 合进采用线整合末端 `a13bf067`（A0 + S1 + 问卷字段 + main），合并提交 `c0194228` 在 `feature/input-receipts-s3` 上，作为「S2 进统一包」的候选。
+
+- 冲突只有 `public-surface` 快照（两边各改计数行）：从源码重新生成，相对 `a13bf067` 只多 S2 的 6 个类型名。另外 5 个聚合文件（`requirement-order.md`、`steer-receipts.md`、`config.ts`、`runtime-facades.ts`、`src/index.ts`）自动合并，逐处核过：问卷加的是 `config.tool.askUserQuestionTypes`，S2 加的是 `config.session` 两项与收口的上限，互不相干。
+- 两份 `tsc`、SDK 构建通过；定向 20 个文件 172 条通过（含 `ask-user-fields` 两份、S1、S2、Run 恢复、续聊、子任务写回、会话投影、公开面、结构守卫、模块配置）。
+- SDK 全量：332 个文件，3652 条通过、30 条失败、23 条跳过，跑时机器负载均值 17–200（其他会话同时在跑构建与浏览器用例）。14 个失败文件单独重跑剩 8 个文件 13 条；**不含 S2 的干净基线 `a13bf067`（已构建）跑这 8 个文件，同样 8 个文件 13 条失败**。不是 S2 引入；全量仍未全绿，不写成通过。
+
 ### 真实产品实操
 
 未跑。真实 Provider（本机无 Key）、Molis 生产入口（D7 未满足，Molis 侧只改需求书）都没有跑；上面的 HTTP 对端是本地脚本服务。
