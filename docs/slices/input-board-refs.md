@@ -271,7 +271,7 @@ interface InputReceipt {
 4. 变异：去掉「读到」核对、模型给的 `session` 被采纳、目标存在核对去掉、待办换批不保留状态、铸号不避让、板接口不透传 `origins`、取消时不发 `pending-cancelled`、落定事件带上回答正文——各自让对应用例变红。
 5. 依赖方向：`test/live-tree.test.ts` 照常通过（model / effect-policy 不 import session）。
 6. 干净包消费者：本轮构建后打包，独立目录离线安装，只 import 公开包，真实 Node Host + 回环 HTTP：`forInputs` → `origins`、`board-node` / `todo` / `pending` 目标、`ask-user{ about }` → 落定事件与投影、重开读回。
-7. SDK 全量由统筹批量跑；真实 Provider 无 Key 写「未跑」。
+7. SDK 全量与干净包消费者检查由本线自己跑（`--maxWorkers=2`，统筹批量跑的是 Molis 的全量回归），写进 PR 证据；真实 Provider 无 Key 写「未跑」。
 
 ## 决策记录
 

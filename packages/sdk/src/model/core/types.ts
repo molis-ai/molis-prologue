@@ -126,11 +126,18 @@ export type InputTreatment =
 export type InputKind = "supplement" | "correction" | "constraint" | "request" | "question";
 /** 模型认为它影响了什么。闭集；是自称，不是观察到的变化。 */
 export type InputImpact = "objective" | "scope" | "priority" | "approach" | "acceptance" | "outputs" | "constraint";
-/** 说明指向的目标：另一条输入，或 App 认可的引用。任务板 / 待办 / 问题的引用留给第四刀。 */
-export interface InputTarget {
-  readonly kind: "input" | "app-ref";
-  readonly id: string;
-}
+/**
+ * 指向一条输入的引用，与 Session 的 `InputRef` 同形。写成结构类型而不 import session：session 已经依赖 model，
+ * 反过来引用会成环。
+ */
+export type InputPointer = Readonly<{ session: string; input: string }>;
+/**
+ * 说明指向的目标：另一条输入、App 认可的引用、任务图上的一个节点（要带是哪块板）、这一跑待办清单上的一条、
+ * 或这个会话里的一个待答问题。指向而已：不改被指的东西，也不授权任何事。
+ */
+export type InputTarget =
+  | Readonly<{ kind: "input" | "app-ref" | "todo" | "pending"; id: string }>
+  | Readonly<{ kind: "board-node"; board: string; id: string }>;
 /** 对一条输入的一次说明（账上的形状）。 */
 export interface InputHandlingItem {
   readonly steerId: string;
@@ -311,6 +318,17 @@ export type ModelEvent =
         run?: string;
         character?: string;
       }>;
+      /** 这个问题是为哪条输入问的（引擎盖章：只会是这一跑读到的输入）。没有就没有。 */
+      about?: InputPointer;
+    }>
+  /**
+   * 一个这一跑问出去的问题落定了：回答了 / 过期了 / 被取消了（含这一跑被取消时它跟着被取消）。
+   * 只带引用：**不带题目，不带回答**——回答归 Pending，App 经公开入口读。
+   */
+  | Readonly<{
+      type: "pending-settled" | "pending-expired" | "pending-cancelled";
+      pendingRef: import("../../kernel/core/index.js").ExactRef<"pending">;
+      about?: InputPointer;
     }>
   /**
    * 被护栏拦下。**跑成了但不许放行**——这是终态，不是失败。

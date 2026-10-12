@@ -390,6 +390,14 @@ export function createLoopScope(
           kind: question.kind,
           why: question.why,
           ...(question.origin === undefined ? {} : { origin: question.origin }),
+          ...(question.about === undefined ? {} : { about: question.about }),
+        });
+      },
+      onAwaitingInputClosed: (closed) => {
+        input.run.emit({
+          type: `pending-${closed.state}`,
+          pendingRef: closed.pendingRef,
+          ...(closed.about === undefined ? {} : { about: closed.about }),
         });
       },
     });

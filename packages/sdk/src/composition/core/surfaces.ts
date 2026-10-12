@@ -308,6 +308,7 @@ export function taskBoardSurface(deps: {
         expectedVersion: input.version,
         nodeId: input.node,
         dependsOn: input.dependsOn,
+        ...(input.origins === undefined ? {} : { origins: input.origins }),
       }),
     name: (assignee) => {
       if (assignee.kind === "session" && assignee.id === deps.session?.()?.id) return "you (this session)";
@@ -338,6 +339,7 @@ export function taskBoardSurface(deps: {
         expectedVersion: input.version,
         nodeId: input.node,
         assignee: input.assignee,
+        ...(input.origins === undefined ? {} : { origins: input.origins }),
       });
     },
     report: async (input) =>
@@ -355,6 +357,7 @@ export function taskBoardSurface(deps: {
         note: input.note,
         atMs: await deps.now(),
         ...(input.state === undefined ? {} : { to: input.state }),
+        ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
         limits,
       }),
   };

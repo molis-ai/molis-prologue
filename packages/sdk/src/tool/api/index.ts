@@ -8,6 +8,7 @@ export {
 } from "../core/index.js";
 export type {
   InputQuestion,
+  InputQuestionClosed,
   SystemToolAvailability,
   SystemToolName,
   ToolAbort,

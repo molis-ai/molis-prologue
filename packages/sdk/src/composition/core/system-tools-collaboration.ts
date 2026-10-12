@@ -17,6 +17,7 @@ import {
   type SubagentReport,
   type TaskNode,
 } from "../../orchestration/core/index.js";
+import type { InputPointer } from "../../model/core/index.js";
 import type { ToolCall, ToolContext } from "./system-tools-context.js";
 
 /**
@@ -397,6 +398,14 @@ export function collaborationTools(tool: ToolContext) {
         }
         return args.version;
       };
+      const origins = (value: unknown, field: string): { readonly origins?: readonly InputPointer[] } => {
+        const refs = tool.inputPointers(value, field);
+        return refs.length === 0 ? {} : { origins: refs };
+      };
+      const reported = (value: unknown, field: string): { readonly inputs?: readonly InputPointer[] } => {
+        const refs = tool.inputPointers(value, field);
+        return refs.length === 0 ? {} : { inputs: refs };
+      };
       const ids = (value: unknown): readonly string[] =>
         Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
       switch (registration.name) {
@@ -417,6 +426,7 @@ export function collaborationTools(tool: ToolContext) {
                 ...(typeof node.assignee === "string"
                   ? { assignee: exactCharacter(node.assignee) }
                   : {}),
+                ...origins(node.forInputs, "nodes[].forInputs"),
               };
             }),
             idempotencyKey:
@@ -475,10 +485,11 @@ export function collaborationTools(tool: ToolContext) {
                     ...(typeof args.assignee === "string"
                       ? { assignee: exactCharacter(args.assignee) }
                       : {}),
+                    ...origins(args.forInputs, "forInputs"),
                   },
                 })
               : change === "depends-on"
-                ? await board.rewire({ ...at, node: nodeId, dependsOn: ids(args.dependsOn) })
+                ? await board.rewire({ ...at, node: nodeId, dependsOn: ids(args.dependsOn), ...origins(args.forInputs, "forInputs") })
                 : change === "assignee"
                   ? await board.reassign({
                       ...at,
@@ -488,6 +499,7 @@ export function collaborationTools(tool: ToolContext) {
                         typeof args.assignee === "string"
                           ? exactCharacter(args.assignee)
                           : undefined,
+                      ...origins(args.forInputs, "forInputs"),
                     })
                   : (() => {
                       throw createPrologueError(
@@ -510,6 +522,7 @@ export function collaborationTools(tool: ToolContext) {
             node: text(args.node, "node"),
             note: text(args.note, "note"),
             state: typeof args.state === "string" ? nodeState(args.state, true) : undefined,
+            ...reported(args.inputs, "inputs"),
           });
           const node = held.nodes.find((one) => one.id === args.node);
           return `board at version ${String(held.version)}; ${String(args.node)} is ${

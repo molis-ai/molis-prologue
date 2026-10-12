@@ -86,7 +86,9 @@ Runtime 返回的 `control.steer(input)` 是异步接收回执：持久 Session 
 
 输入回执（第一刀）：`steer` 收 App 的键、来源（人 / 应用 / 同伴）与针对的旧输入，返回 `{ steerId, replayed }`；编号由装配根铸、跨 Run 不重复，同键同内容只算一次、同键异内容冲突且不污染接收链。`withdrawSteer` 只在放进上下文之前有效（同步移出、账上一笔 `steer-withdrawn`），之后报 `AGENT_STEER_ALREADY_APPLIED`。「读到」由循环在回复被留进历史的五处调 `noteReplyKept(callId)` 报（`steer-read`，`callId` 与那次调用的 `usage-recorded.callId` 相同）；打断、失败、重采样、目标打回、让出收工都不报——自定义循环不调它，补充就如实算「没读到」。应用与同伴的话以数据入模。没有新配置。见 [输入回执合同](../../../../docs/slices/steer-receipts.md)。
 
-输入回执（第三刀）：系统工具 `acknowledge-inputs` 让模型在读到人中途说的话之后**自称**怎么理解、打算怎么处理（处理方式 8 种、类型 5 种、影响维度 7 种、目标收 `input` 与 App 认可的 `app-ref`）。说明账 `core/input-handling.ts` 是这一跑内存里的一份状态：核「点名的输入是这一跑已读到的」、按处理方式该带的都带了才落账，一项不过整次零落账；落账成 `inputs-acknowledged`，投影给每条输入 `handling` / `handlingRevisions`，**不改 `state`**。读到了却没说明，一批工具最后一条观察后面附 `unacknowledged-input` 提醒（只写编号，每条最多 `max` 次）；`holdFinish` 打开时模型要收工先挡一次，受同一上限约束、只在还剩轮次时挡。说明工具登记 `startsEarly: false`，不在流里提前开跑；常驻，不按有没有输入切换。每条输入放进上下文后紧跟一条只有编号的说明。
+输入回执（第三刀）：系统工具 `acknowledge-inputs` 让模型在读到人中途说的话之后**自称**怎么理解、打算怎么处理（处理方式 8 种、类型 5 种、影响维度 7 种、目标收 `input` 与 App 认可的 `app-ref`；第四刀起还有 `board-node`、`todo`、`pending`，由说明账经三个注入的窄口核存在）。说明账 `core/input-handling.ts` 是这一跑内存里的一份状态：核「点名的输入是这一跑已读到的」、按处理方式该带的都带了才落账，一项不过整次零落账；落账成 `inputs-acknowledged`，投影给每条输入 `handling` / `handlingRevisions`，**不改 `state`**。读到了却没说明，一批工具最后一条观察后面附 `unacknowledged-input` 提醒（只写编号，每条最多 `max` 次）；`holdFinish` 打开时模型要收工先挡一次，受同一上限约束、只在还剩轮次时挡。说明工具登记 `startsEarly: false`，不在流里提前开跑；常驻，不按有没有输入切换。每条输入放进上下文后紧跟一条只有编号的说明。
+
+输入回执（第四刀）：`inputRefs(ids)` 是说明账给板工具（`forInputs`、`inputs`）与 `ask-user`（`about`）的窄口——只认这一跑读到的输入，换成 `{ session: 这一跑的会话, input }` 再交给任务图 / Pending，模型给不了别的会话；没读到整次 `AGENT_INPUT_NOT_READ`、零变化。说明的三种新目标由说明账经装配根注入的三个读口核存在（`todoIds`、`nodeExists`、`pendingExists`），核不过 `AGENT_INPUT_REF_REJECTED`。待办清单 `replace` 收模型给的 `id`，同一个 id 是同一条、状态保留，铸号避开已有的。
 - **可配：** `config.agent.inputReminders = { max, holdFinish }`（默认 `{ 2, false }`，默认值在 `input-handling.ts`）。`app-ref` 的解析器由 App 在 `createRuntime({ appRefs })` 注入（不是槽；没注入一律拒）。
 - **不可配：** 说明无权威、只说读到了的、不提前开跑、零落账、提醒不带正文、`holdFinish` 到上限放行。
 见 [输入回执第三刀合同](../../../../docs/slices/input-handling.md)。

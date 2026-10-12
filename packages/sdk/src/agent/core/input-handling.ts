@@ -3,6 +3,7 @@ import type {
   InputHandlingItem,
   InputImpact,
   InputKind,
+  InputPointer,
   InputTarget,
   InputTreatment,
   ModelEvent,
@@ -47,9 +48,7 @@ const KINDS: readonly InputKind[] = ["supplement", "correction", "constraint", "
 const IMPACTS: readonly InputImpact[] = [
   "objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint",
 ];
-const TARGET_KINDS: readonly InputTarget["kind"][] = ["input", "app-ref"];
-/** 第四刀才收的目标：现在明说「还不接受」，而不是装作不认识。 */
-const LATER_TARGET_KINDS: readonly string[] = ["board-node", "todo", "pending"];
+const TARGET_KINDS: readonly InputTarget["kind"][] = ["input", "app-ref", "todo", "pending", "board-node"];
 
 /** App 认不认一个引用。SDK 只问「认不认」，不解释引用指什么。 */
 export interface AppRefResolver {
@@ -57,6 +56,11 @@ export interface AppRefResolver {
 }
 
 export interface InputHandlingLedger {
+  /**
+   * 这几个编号是这一跑读到的输入？是就换成引用（`{ session: 这一跑的会话, input }`）；
+   * 任何一个不是就抛 `AGENT_INPUT_NOT_READ`，不返回部分结果。板工具的 `forInputs` / `inputs` 与 `ask-user` 的 `about` 经它。
+   */
+  inputRefs(ids: readonly string[]): readonly InputPointer[];
   /** 一条补充收下了（还在队里）。 */
   noteAccepted(steerId: string): void;
   /** 一条补充被撤回了。 */
@@ -98,6 +102,9 @@ function closedList<T extends string>(value: unknown, allowed: readonly T[], wha
   return out;
 }
 
+const shortText = (value: unknown): value is string =>
+  typeof value === "string" && value.length >= 1 && value.length <= MAX_APP_REF_CHARS && !/[\u0000-\u001f\u007f]/.test(value);
+
 function parseTargets(value: unknown): readonly InputTarget[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) invalid("targets must be a list.");
@@ -105,14 +112,21 @@ function parseTargets(value: unknown): readonly InputTarget[] {
   const out: InputTarget[] = [];
   for (const one of value) {
     if (!isRecord(one) || typeof one["kind"] !== "string") invalid("each target needs a kind and an id.");
-    if (LATER_TARGET_KINDS.includes(one["kind"])) invalid(`a "${one["kind"]}" target is not accepted yet.`);
     const kind = oneOf(one["kind"], TARGET_KINDS, "target kind");
     const id = one["id"];
-    if (typeof id !== "string" || id.length < 1 || id.length > MAX_APP_REF_CHARS || /[\u0000-\u001f\u007f]/.test(id)) {
-      invalid(`a target id is 1-${String(MAX_APP_REF_CHARS)} characters without control characters.`);
+    if (!shortText(id)) invalid(`a target id is 1-${String(MAX_APP_REF_CHARS)} characters without control characters.`);
+    const board = one["board"];
+    if (kind === "board-node") {
+      // 节点的身份是（板，节点）：缺板、板写得不对，都是形状错，不去猜是哪一块。
+      if (!shortText(board)) invalid('a "board-node" target needs "board": the id of the board the node is on.');
+    } else if (board !== undefined) {
+      invalid(`only a "board-node" target takes "board".`);
     }
-    if (out.some((held) => held.kind === kind && held.id === id)) invalid("targets must not repeat.");
-    out.push(Object.freeze({ kind, id }));
+    const target: InputTarget = kind === "board-node" ? { kind, board: board as string, id } : { kind, id };
+    if (out.some((held) => held.kind === target.kind && held.id === target.id && (held.kind !== "board-node" || (target.kind === "board-node" && held.board === target.board)))) {
+      invalid("targets must not repeat.");
+    }
+    out.push(Object.freeze(target));
   }
   return out;
 }
@@ -131,10 +145,17 @@ function parseItem(raw: unknown): Omit<InputHandlingItem, "targets"> & { readonl
     if (typeof note !== "string" || note.trim().length < 1) invalid("note must say something.");
     if (note.length > MAX_HANDLING_NOTE_CHARS) invalid(`note takes at most ${String(MAX_HANDLING_NOTE_CHARS)} characters.`);
   }
-  const needsNote = treatment === "new-task" || treatment === "needs-clarification" || treatment === "not-adopted";
-  if (needsNote && note === undefined) invalid(`"${treatment}" needs a note saying why or what.`);
-  if (treatment === "later-step" && note === undefined && !targets.some((one) => one.kind === "app-ref")) {
-    invalid('"later-step" needs an app-ref target or a note saying which step.');
+  const has = (...kinds: readonly InputTarget["kind"][]): boolean => targets.some((one) => kinds.includes(one.kind));
+  if (treatment === "not-adopted" && note === undefined) invalid('"not-adopted" needs a note saying why.');
+  // 有真的东西可指时指它就行，没有时用 note 说清（模型不必为了凑必填而选错处理方式）。
+  if (treatment === "new-task" && note === undefined && !has("board-node", "app-ref")) {
+    invalid('"new-task" needs a note saying what, or a board-node / app-ref target for the task already created.');
+  }
+  if (treatment === "needs-clarification" && note === undefined && !has("pending")) {
+    invalid('"needs-clarification" needs a note saying what to ask, or a pending target for the question already asked.');
+  }
+  if (treatment === "later-step" && note === undefined && !has("board-node", "todo", "app-ref")) {
+    invalid('"later-step" needs a board-node, todo or app-ref target, or a note saying which step.');
   }
   if (treatment === "merged" && !targets.some((one) => one.kind === "input")) {
     invalid('"merged" needs an input target: the other input it is merged with.');
@@ -163,6 +184,16 @@ export function createInputHandling(deps: {
   readonly resolveAppRef?: ((ref: string) => Promise<boolean>) | undefined;
   readonly limits: InputRemindersConfig;
   readonly isCancelled?: () => boolean;
+  /** 这一跑的会话。板工具、`ask-user` 经 `inputRefs` 拿到的引用都盖这个，模型给不了别的会话。 */
+  readonly session?: string;
+  /** 这一跑当前待办清单上有哪些编号（取用时才读：清单在说明账之后才建）。没有清单就没有 `todo` 目标。 */
+  readonly todoIds?: () => readonly string[];
+  /** 那块板上有没有这个节点。读不到、抛错都按「没有」算。 */
+  readonly nodeExists?: (board: string, node: string) => Promise<boolean>;
+  /** 这一跑绑定的是哪块板（任务图统一协作落地后才有；没绑定就没有）。绑定了的跑只能指它自己那块板的节点。 */
+  readonly boundBoard?: () => string | undefined;
+  /** 这个会话里有没有这个待答问题。读不到、抛错都按「没有」算。 */
+  readonly pendingExists?: (id: string) => Promise<boolean>;
 }): InputHandlingLedger {
   /** 收下了，还没放进上下文。 */
   const accepted = new Set<string>();
@@ -176,6 +207,62 @@ export function createInputHandling(deps: {
   let replyNo = 0;
   let lastReplyCall: string | undefined;
   let lastRemindedReply = -1;
+
+  const assertRead = (id: string): void => {
+    if (withdrawn.has(id)) {
+      throw createPrologueError("AGENT_INPUT_NOT_READ", `Input ${id} was withdrawn; it never reached your context.`);
+    }
+    if (!read.has(id)) {
+      throw createPrologueError(
+        "AGENT_INPUT_NOT_READ",
+        accepted.has(id)
+          ? `Input ${id} is still queued and not in your context yet.`
+          : applied.includes(id)
+            ? `Input ${id} is in your context but a reply carrying it has not been kept yet; acknowledge it after your next reply.`
+            : `Input ${id} is not an input of this run that you have read.`,
+      );
+    }
+  };
+
+  const reject = (what: string): never => {
+    throw createPrologueError("AGENT_INPUT_REF_REJECTED", what);
+  };
+  const exists = async (look: (() => Promise<boolean>) | undefined, what: string): Promise<void> => {
+    let found = false;
+    try {
+      found = look === undefined ? false : await look();
+    } catch {
+      // 读口的异常正文不交给模型：按「没有」算。
+      found = false;
+    }
+    if (!found) reject(what);
+  };
+  /** todo / board-node / pending：各自的主人认不认。 */
+  const checkOwnTargets = async (targets: readonly InputTarget[]): Promise<void> => {
+    for (const target of targets) {
+      if (target.kind === "todo") {
+        const ids = deps.todoIds?.();
+        if (ids === undefined) reject("This run has no todo list; remove the todo targets.");
+        else if (!ids.includes(target.id)) reject(`There is no todo item "${target.id}" in this run's list.`);
+      }
+    }
+    for (const target of targets) {
+      if (target.kind === "board-node") {
+        const bound = deps.boundBoard?.();
+        if (bound !== undefined && bound !== target.board) {
+          reject(`This run works on board ${bound}; a step on board ${target.board} cannot be pointed at from here.`);
+        }
+        const { board, id } = target;
+        await exists(deps.nodeExists === undefined ? undefined : () => deps.nodeExists!(board, id), `There is no step "${id}" on board ${board}.`);
+      }
+    }
+    for (const target of targets) {
+      if (target.kind === "pending") {
+        const { id } = target;
+        await exists(deps.pendingExists === undefined ? undefined : () => deps.pendingExists!(id), `There is no question "${id}" in this session.`);
+      }
+    }
+  };
 
   const remindText = (ids: readonly string[]): string => {
     const shown = ids.slice(0, MAX_REMINDED_IDS).join(", ");
@@ -193,6 +280,13 @@ export function createInputHandling(deps: {
     [...ids].filter((id) => !handled.has(id) && (reminded.get(id) ?? 0) < deps.limits.max);
 
   return {
+    inputRefs(ids): readonly InputPointer[] {
+      if (deps.session === undefined) {
+        throw createPrologueError("AGENT_INPUT_NOT_READ", "This runtime has no session for these inputs; leave the input ids out.");
+      }
+      for (const id of ids) assertRead(id);
+      return Object.freeze(ids.map((id) => Object.freeze({ session: deps.session as string, input: id })));
+    },
     noteAccepted(steerId): void {
       accepted.add(steerId);
     },
@@ -219,21 +313,7 @@ export function createInputHandling(deps: {
       const named = items.map((one) => one.steerId);
       if (new Set(named).size !== named.length) invalid("an input may appear only once per call.");
       // 先核「读到没有」，再核目标——错误码因此分得开：点名的输入不对是一回事，目标不对是另一回事。
-      for (const item of items) {
-        if (withdrawn.has(item.steerId)) {
-          throw createPrologueError("AGENT_INPUT_NOT_READ", `Input ${item.steerId} was withdrawn; it never reached your context.`);
-        }
-        if (!read.has(item.steerId)) {
-          throw createPrologueError(
-            "AGENT_INPUT_NOT_READ",
-            accepted.has(item.steerId)
-              ? `Input ${item.steerId} is still queued and not in your context yet.`
-              : applied.includes(item.steerId)
-                ? `Input ${item.steerId} is in your context but a reply carrying it has not been kept yet; acknowledge it after your next reply.`
-                : `Input ${item.steerId} is not an input of this run that you have read.`,
-          );
-        }
-      }
+      for (const item of items) assertRead(item.steerId);
       for (const item of items) {
         for (const target of item.targets) {
           if (target.kind !== "input") continue;
@@ -241,6 +321,8 @@ export function createInputHandling(deps: {
           if (!applied.includes(target.id)) invalid(`input target ${target.id} is not an input of this run that is in your context.`);
         }
       }
+      // 任务图节点、待办、问题：都是这个 SDK 自己的事实，先于问 App 核。每个不同的目标只读一次，不跨调用缓存。
+      await checkOwnTargets(items.flatMap((one) => one.targets));
       // app-ref 最后问：前面任何一项不过，就不白叫 App 一次。每个不同的引用只问一次，不跨调用缓存。
       const refs = [...new Set(items.flatMap((one) => one.targets.filter((t) => t.kind === "app-ref").map((t) => t.id)))];
       if (refs.length > 0) {

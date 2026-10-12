@@ -17,6 +17,7 @@ export {
 export {
   createToolInvoker,
   type InputQuestion,
+  type InputQuestionClosed,
   type ToolAbort,
   type ToolCallRequest,
   type ToolInvoker,
