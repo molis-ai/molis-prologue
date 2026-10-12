@@ -37,7 +37,9 @@ import type {
   ToolRunner,
 } from "../../tool/core/index.js";
 import type { WorkspaceMutator } from "../../workspace/core/index.js";
+import type { AgentCollaboration } from "../../orchestration/core/index.js";
 import type { AgentContextOptions } from "./agent-context.js";
+import type { CollaborationCell } from "./agent-run-collaboration.js";
 import type { AgentRunQueued } from "./agent-run-inputs.js";
 import type { AgentRunGrants } from "./agent-permissions.js";
 import type { ResolvedConfig } from "./config.js";
@@ -85,6 +87,8 @@ export interface AgentLaunch {
   /** App 说的带不带会话排队里的输入。不给按会话设置。 */
   readonly queuedChoice: AgentRunQueued | undefined;
   readonly subagentOptions: SubagentRunOptions | undefined;
+  /** 这一跑绑的任务图节点（App 给的，已冻）。没绑就是 `undefined`。 */
+  readonly collaboration: AgentCollaboration | undefined;
   readonly noWorkspace: boolean;
   readonly appMode: boolean;
   readonly rootless: boolean;
@@ -217,13 +221,14 @@ export interface AgentLaunch {
 }
 
 /**
- * 一次 Run 运行期间会变的七格。读写都走它，不再是局部变量。
+ * 一次 Run 运行期间会变的八格。读写都走它，不再是局部变量。
  *
  *  · `currentRunId`：驱动器一开跑就填；工具在循环里跑，所以写盘那一刻必然已填；
  *  · `character`：这一次由哪个角色干活，同 Run 接管换的就是它；
  *  · `currentPrompt`：循环每一轮现取的那份配方（接管后重打一包放到这里，指纹跟着换）；
  *  · `requestRunCancel` / `flushRunProgress` / `emitToRun`：Run 一开跑才有的出口；
- *  · `remindedChecks`：已经报过的检查数，只报新的。
+ *  · `remindedChecks`：已经报过的检查数，只报新的；
+ *  · `collaboration`：开了尝试之后的绑定位置（见 `agent-run-collaboration.ts`），没绑的跑一直是 `undefined`。
  */
 export interface RunCells {
   currentRunId: string | undefined;
@@ -233,4 +238,6 @@ export interface RunCells {
   flushRunProgress: (() => Promise<void>) | undefined;
   emitToRun: ((event: ModelEvent) => void) | undefined;
   remindedChecks: number;
+  /** 开了尝试之后才有：这一跑绑定的位置和那次尝试。板工具、`acknowledge-inputs` 都从这里取，不从模型参数读。 */
+  collaboration: CollaborationCell | undefined;
 }

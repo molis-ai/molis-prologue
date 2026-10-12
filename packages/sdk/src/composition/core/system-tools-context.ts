@@ -20,6 +20,7 @@ import type {
   WaitCondition,
   WaitFiring,
   BoardAssignee,
+  RunBinding,
   NodeProposal,
   NodeState,
   SubagentHandle,
@@ -455,7 +456,15 @@ export interface SystemToolInput {
    * 这一跑的输入处理说明：落到 Agent 的说明账（核「输入已读到」、目标合法，通过才落账）。
    * 没接就是这一次不在一条 Run 里跑。`toolCallId` 是模型的这一笔工具调用。
    */
-  readonly acknowledgeInputs?: (items: unknown, at: { readonly toolCallId?: string }) => Promise<string>;
+  readonly acknowledgeInputs?: (
+    items: unknown,
+    at: { readonly toolCallId?: string; readonly binding?: RunBinding },
+  ) => Promise<string>;
+  /**
+   * 这一跑绑在哪块板的哪个节点、哪一代。**板工具和 `acknowledge-inputs` 从这一处取同一份**，每次现取；
+   * 没绑（或不在一条 Run 里）就是 `undefined`。是受信上下文，不是模型参数。
+   */
+  readonly collaboration?: () => RunBinding | undefined;
   /**
    * 写后诊断：`write` / `edit` 落盘之后、这次工具执行还没返回时调一次，回来的
    * 字拼进这次写入的观察。**不给就不调**（默认关）；它自己不能让写入失败。

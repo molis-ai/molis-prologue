@@ -776,6 +776,8 @@ export type {
   NodeAttempt,
   AttemptState,
   BoardScope,
+  AgentCollaboration,
+  RunBinding,
   RunEntry,
 } from "./orchestration/api/index.js";
 export { createDeliveryBox, DEFAULT_DELIVERY_LIMITS } from "./delivery/api/index.js";
