@@ -53,6 +53,7 @@
 - 节点种类 agent / tool / approval / checkpoint / synthesis，可开始/完成/失败/取消，整板也可取消。
 - 依赖是 DAG，dag-reduce 算出谁能跑。失败策略：连带失败、连带取消、或堵住依赖者。
 - plan-ingest 把某次 run/turn 的计划图灌进板，带哈希和幂等，避免同一份计划灌两次。
+- 节点的 `origins` 与进展的 `inputs`（P2a，[统一协作合同](../../../../docs/slices/taskboard-collaboration.md)）：只指向输入（`InputRef`，归 Session），各最多 `MAX_BOARD_INPUT_REFS`（8）条，修订时累计、重复的不占数，超出整次拒绝、不截断；不存输入的状态。
 
 **后台调度**
 - missed-run-policy：skip / run_latest / catch_up_bounded。

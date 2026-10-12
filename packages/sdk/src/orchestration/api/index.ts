@@ -81,6 +81,7 @@ export {
 export {
   DEFAULT_SCHEDULE_LIMITS,
   driveBoard,
+  MAX_BOARD_INPUT_REFS,
   MAX_BOARD_PAGE,
   readyNodes,
   type BoardEvent,

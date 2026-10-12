@@ -5,6 +5,57 @@ import {
   stableStringify,
   type ExactRef,
 } from "../../kernel/core/index.js";
+import type { InputRef } from "../../session/core/index.js";
+
+/**
+ * 一个节点的 `origins`、一条报告的 `inputs` 各自最多能指向几条输入。
+ *
+ * **硬上限，不进配置**；超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图一个字节不动，不截断、不挑前几条。
+ */
+export const MAX_BOARD_INPUT_REFS = 8;
+const INPUT_REF_FIELD_CHARS = 200;
+
+/**
+ * 外面给的输入引用，收成规整的一份：形状对（两个非空、有界的字符串）、去重、不超上限。
+ * 多余的键丢掉，只留 `session` 和 `input`。`already` 是节点上已有的，合并后的总数才与上限比。
+ */
+function inputRefs(
+  given: readonly InputRef[] | undefined,
+  where: string,
+  already: readonly InputRef[] = [],
+): readonly InputRef[] {
+  const kept: InputRef[] = [...already];
+  const known = new Set(kept.map((one) => `${one.session}\u0000${one.input}`));
+  for (const one of given ?? []) {
+    const ref = one as { session?: unknown; input?: unknown } | null;
+    const session = ref?.session;
+    const input = ref?.input;
+    if (typeof session !== "string" || typeof input !== "string" || session.length < 1 || input.length < 1
+        || session.length > INPUT_REF_FIELD_CHARS || input.length > INPUT_REF_FIELD_CHARS) {
+      throw createPrologueError(
+        "TASKBOARD_PROPOSAL_INVALID",
+        `${where} has an input reference that is not a { session, input } pair of short, non-empty strings; nothing changed.`,
+      );
+    }
+    const key = `${session}\u0000${input}`;
+    if (known.has(key)) continue;
+    known.add(key);
+    kept.push({ session, input });
+  }
+  if (kept.length > MAX_BOARD_INPUT_REFS) {
+    throw createPrologueError(
+      "TASKBOARD_PROPOSAL_INVALID",
+      `${where} would point at ${String(kept.length)} inputs, over the limit of ${String(MAX_BOARD_INPUT_REFS)}; nothing changed.`,
+    );
+  }
+  return kept;
+}
+
+/** 节点上 `origins` 这一栏：有才带，没有就不带这一栏（盘上的形状不变）。 */
+function originsField(given: readonly InputRef[] | undefined, where: string): { readonly origins?: readonly InputRef[] } {
+  const refs = inputRefs(given, where);
+  return refs.length === 0 ? {} : { origins: refs };
+}
 
 /**
  * 一个节点没跑成时，后面怎么办。
@@ -74,6 +125,11 @@ export interface NodeProposal {
    * 可以先把步骤和依赖写下来，负责人稍后再定。
    */
   readonly assignee?: BoardAssignee;
+  /**
+   * 这个节点因哪几条输入而新增（至多 `MAX_BOARD_INPUT_REFS` 条）。只是指向：输入归 Session，图不存它的状态。
+   * 不给就是没有。
+   */
+  readonly origins?: readonly InputRef[];
 }
 
 export interface BoardProposal {
@@ -112,6 +168,8 @@ export interface NodeReport {
   /** 一句有界的说明。**正文不进图**，大正文走资源引用。 */
   readonly note: string;
   readonly atMs: number;
+  /** 这条进展引用了哪几条输入（至多 `MAX_BOARD_INPUT_REFS` 条）；只是指向。 */
+  readonly inputs?: readonly InputRef[];
 }
 
 export interface TaskNode {
@@ -125,6 +183,11 @@ export interface TaskNode {
   readonly assignee: BoardAssignee | undefined;
   /** 报上来的那几条，早的在前。条数满了丢最早的。 */
   readonly reports: readonly NodeReport[];
+  /**
+   * 这个节点因哪几条输入而新增或修订，早的在前（至多 `MAX_BOARD_INPUT_REFS` 条，修订时累计）。
+   * 只是指向：输入的读到、说明、带走都在 Session 的账上。没有就不带这一栏。
+   */
+  readonly origins?: readonly InputRef[];
 }
 
 export interface TaskBoard {
@@ -240,6 +303,8 @@ export interface TaskBoardStore {
     readonly expectedVersion: number;
     readonly nodeId: string;
     readonly dependsOn: readonly string[];
+    /** 这次修订是因哪几条输入；并进节点的 `origins`（合并去重后总数仍不得超上限）。 */
+    readonly origins?: readonly InputRef[];
   }): Promise<TaskBoard>;
   /**
    * 换负责人。**只在它还没开工时。**
@@ -254,6 +319,8 @@ export interface TaskBoardStore {
     readonly expectedVersion: number;
     readonly nodeId: string;
     readonly assignee: BoardAssignee | undefined;
+    /** 这次修订是因哪几条输入；并进节点的 `origins`（合并去重后总数仍不得超上限）。 */
+    readonly origins?: readonly InputRef[];
   }): Promise<TaskBoard>;
   /**
    * Pass an unfinished task from its assignee to another: to a subagent that takes it on, or back from one that
@@ -302,6 +369,8 @@ export interface TaskBoardStore {
     readonly atMs: number;
     /** 顺带改状态。不给就只留一条进展。 */
     readonly to?: NodeState;
+    /** 这条进展引用了哪几条输入（至多 `MAX_BOARD_INPUT_REFS` 条）。 */
+    readonly inputs?: readonly InputRef[];
     readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
   /** 取消整张图。**已经发生的外部动作不假装撤销。** */
@@ -704,6 +773,8 @@ export function createTaskBoardStore(
             `Node "${node.id}" has no failure policy; no node was written.`,
           );
         }
+        // 三之二、输入引用：形状和上限。**不对整张拒绝。**
+        inputRefs(node.origins, `Node "${node.id}"`);
         // 四、悬空依赖与重复边。
         const seen = new Set<string>();
         for (const dep of node.dependsOn) {
@@ -780,6 +851,7 @@ export function createTaskBoardStore(
           state: "not-started",
           assignee: node.assignee,
           reports: [],
+          ...originsField(node.origins, `Node "${node.id}"`),
         });
         held.order.push(node.id);
       }
@@ -832,6 +904,7 @@ export function createTaskBoardStore(
           `"${node.id}" depends on itself; nothing changed.`,
         );
       }
+      const origins = inputRefs(node.origins, `"${node.id}"`);
       const missing = node.dependsOn.filter((dep) => !held.nodes.has(dep));
       if (missing.length > 0) {
         // 悬空依赖：指向一个不存在的节点，那条边永远满足不了。
@@ -860,6 +933,7 @@ export function createTaskBoardStore(
         state: "not-started",
         assignee: node.assignee,
         reports: [],
+        ...(origins.length === 0 ? {} : { origins }),
       });
       held.order.push(node.id);
       normalize(held);
@@ -869,7 +943,7 @@ export function createTaskBoardStore(
       return view(held);
     },
 
-    async rewire({ ref, expectedVersion, nodeId, dependsOn }): Promise<TaskBoard> {
+    async rewire({ ref, expectedVersion, nodeId, dependsOn, origins }): Promise<TaskBoard> {
       const held = guard(ref, expectedVersion);
       const node = held.nodes.get(nodeId);
       if (node === undefined) {
@@ -916,7 +990,8 @@ export function createTaskBoardStore(
        * 换完依赖之后它可能又不满足了；留在 `ready` 上的话，一个依赖
        * 没满足的节点会被派出去——那正是这张图的第一条规矩。
        */
-      held.nodes.set(nodeId, { ...node, dependsOn: [...dependsOn], state: "not-started" });
+      const merged = inputRefs(origins, `"${nodeId}"`, node.origins);
+      held.nodes.set(nodeId, { ...node, dependsOn: [...dependsOn], state: "not-started", ...(merged.length === 0 ? {} : { origins: merged }) });
       normalize(held);
       held.version += 1;
       await save(held);
@@ -924,7 +999,7 @@ export function createTaskBoardStore(
       return view(held);
     },
 
-    async reassign({ ref, expectedVersion, nodeId, assignee }): Promise<TaskBoard> {
+    async reassign({ ref, expectedVersion, nodeId, assignee, origins }): Promise<TaskBoard> {
       const held = guard(ref, expectedVersion);
       const node = held.nodes.get(nodeId);
       if (node === undefined) {
@@ -942,7 +1017,8 @@ export function createTaskBoardStore(
           `"${nodeId}" is ${node.state}; who did it was settled when it started.`,
         );
       }
-      held.nodes.set(nodeId, { ...node, assignee });
+      const merged = inputRefs(origins, `"${nodeId}"`, node.origins);
+      held.nodes.set(nodeId, { ...node, assignee, ...(merged.length === 0 ? {} : { origins: merged }) });
       held.version += 1;
       await save(held);
       announce(held, { type: "reassigned", nodeId });
@@ -1018,8 +1094,10 @@ export function createTaskBoardStore(
             "shorten it, or put the long form behind a resource reference.",
         );
       }
+      const inputs = inputRefs(input.inputs, `A report on "${node.id}"`);
       const report: NodeReport = { by: input.by, ...(input.session === undefined ? {} : { session: input.session }),
-        ...(input.human === undefined ? {} : { human: input.human }), note: input.note, atMs: input.atMs };
+        ...(input.human === undefined ? {} : { human: input.human }), note: input.note, atMs: input.atMs,
+        ...(inputs.length === 0 ? {} : { inputs }) };
       // 满了丢最早的那条。**不是拒绝**——正在干活的那个不该因为
       // 「说过太多次」就再也报不上来。
       const kept = [...node.reports, report].slice(-limits.maxReportsPerNode);

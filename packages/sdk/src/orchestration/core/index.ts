@@ -84,6 +84,7 @@ export {
   type NodeProposal,
   type NodeReport,
   type BoardEvent,
+  MAX_BOARD_INPUT_REFS,
   MAX_BOARD_PAGE,
   type NodeState,
   type StoredBoard,
