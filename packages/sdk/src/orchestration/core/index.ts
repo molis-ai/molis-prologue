@@ -86,6 +86,8 @@ export {
   type NodeAttempt,
   type AttemptState,
   type BoardScope,
+  type AgentCollaboration,
+  type RunBinding,
   type RunEntry,
   type BoardEvent,
   MAX_BOARD_INPUT_REFS,

@@ -56,6 +56,8 @@ export {
   type NodeAttempt,
   type AttemptState,
   type BoardScope,
+  type AgentCollaboration,
+  type RunBinding,
   type RunEntry,
   type NodeState,
   type TaskBoard,

@@ -111,6 +111,7 @@ export function freezeAgentRecipe(
     | "runCompactor"
     | "input_context"
     | "subagentOptions"
+    | "collaboration"
     | "noWorkspace"
     | "appMode"
     | "rootless"
@@ -136,7 +137,7 @@ export function freezeAgentRecipe(
     skills, mcp, characters, artifacts, sources, configWith,
   } = scope;
   const {
-    rootRef, session, agent, runCompactor, input_context, subagentOptions, noWorkspace, appMode,
+    rootRef, session, agent, runCompactor, input_context, subagentOptions, collaboration, noWorkspace, appMode,
     rootless, grants, installed, appModeAllowed,
   } = launch;
 
@@ -264,6 +265,7 @@ export function freezeAgentRecipe(
     ...(frozenWorkspaces === undefined
       ? {}
       : { subagentWorkspaces: subagentWorkspaceFact(frozenWorkspaces) }),
+    ...(collaboration === undefined ? {} : { collaboration }),
   });
 
   if (grants !== undefined && grants.toolNames.some((name) => !isToolAllowed(startSnapshot, name) ||

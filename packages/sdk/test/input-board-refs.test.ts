@@ -95,7 +95,7 @@ async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const session = await runtime.sessions.create();
   let starts = 0;
-  const start = async (text: string, onEvent?: (event: ModelEvent, run: Run) => void) => {
+  const start = async (text: string, onEvent?: (event: ModelEvent, run: Run) => void, collaboration?: { board: string; node: string }) => {
     const seen: ModelEvent[] = [];
     starts += 1;
     const started = await runtime.startAgentRun({
@@ -109,6 +109,7 @@ async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number
         messages: [{ role: "user", text }],
       },
       agent: { idempotencyKey: `board-refs-${String(starts)}`, mode: "build" },
+      ...(collaboration === undefined ? {} : { collaboration }),
     });
     if (onEvent !== undefined) started.run.subscribe((event) => onEvent(event, started.run));
     return { seen, ended: waitTerminal(started.run, seen), ...started };
@@ -618,6 +619,35 @@ describe("App 自己开的问题可以带 about，只核形状", () => {
           .rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
       }
       expect(runtime.effects.pendings.get(opened.ref)).toEqual(before);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("绑定了任务图节点的一跑（P2c 的真实绑定）", () => {
+  it("board-node 目标只能指绑定的那块板：别的板上的节点即使存在也拒绝、零落账；绑定的板上的照常；没绑定的一跑不受限", async () => {
+    const state: { mine?: string; other?: string } = {};
+    const host = scripted(({ n, ids }) =>
+      n === 0 ? says("first")
+        : n === 1 ? calls(
+          ack("on-mine", [{ input: ids[0], treatment: "later-step", targets: [{ kind: "board-node", board: state.mine, id: "root" }] }]),
+          ack("on-other", [{ input: ids[0], treatment: "later-step", targets: [{ kind: "board-node", board: state.other, id: "elsewhere" }] }]),
+        )
+        : says("done"));
+    const { runtime, session, start } = await boot(host);
+    try {
+      const mine = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ ...node("root"), assignee: session.ref }] });
+      const other = await runtime.boards.admit({ nodes: [node("elsewhere")] });
+      state.mine = mine.ref.id;
+      state.other = other.ref.id;
+      const one = await start("go", undefined, { board: mine.ref.id, node: "root" });
+      const asked = steerAfterFirst(one, ["leave it for the root step"]);
+      expect((await one.ended).type).toBe("completed");
+      await Promise.all(asked);
+      expect(outcomeOf(one.seen, "on-mine")).toBe("returned:");
+      expect(outcomeOf(one.seen, "on-other")).toBe("failed:AGENT_INPUT_REF_REJECTED");
+      expect(acknowledged(one.seen)).toHaveLength(1);
     } finally {
       await runtime.shutdown();
     }

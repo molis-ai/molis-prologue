@@ -21,6 +21,8 @@ import {
   intersectPermissions,
   type BoardAssignee,
   type BoardLimits,
+  type BoardScope,
+  type RunBinding,
   type SubagentHandle,
   type SubagentRegistry,
   type SubagentReport,
@@ -238,10 +240,27 @@ export function taskBoardSurface(deps: {
   readonly session?: () => ExactRef<"session"> | undefined;
   /** How other sessions read to this run (a subagent it dispatched, say). Not given: their kind and id. */
   readonly name?: (assignee: BoardAssignee) => string | undefined;
+  /**
+   * 这一跑绑在哪块板的哪个节点、哪一代，每次现取。给了，这一跑每一次改图都带着它的位置：节点的代次变了
+   * （交接、改派、取消、重试）就是 `TASKBOARD_STALE_GENERATION`，图零变化。没给（没绑的跑）不查。
+   */
+  readonly collaboration?: () => RunBinding | undefined;
   readonly now: () => Promise<number>;
 }): TaskBoardSurface {
   const { boards, characters, limits, by } = deps;
   const at = (board: string): ExactRef<"task-board"> => mintRef("task-board", board);
+  /**
+   * 这一次改图带的位置。改的就是绑定的那块板：位置交给存储，和写入在同一个原子步里核；改的是别的板
+   * （例如这一跑自己新开的计划板）：先在**同一个同步段里**问绑定的那块板认不认这一代，再写——
+   * 所以调用方要在 `await` 都做完之后、紧挨着写入再取它。
+   */
+  const placed = (board: string): { readonly scope?: BoardScope } => {
+    const bound = deps.collaboration?.();
+    if (bound === undefined) return {};
+    if (bound.board === board) return { scope: { node: bound.node, generation: bound.generation } };
+    boards.assertScope(at(bound.board), bound);
+    return {};
+  };
   /**
    * 这个负责人是真有那么一份档案吗。
    *
@@ -259,6 +278,9 @@ export function taskBoardSurface(deps: {
       for (const node of input.nodes) {
         known(node.assignee);
       }
+      // 新开一块板没有节点可带位置：问一句绑定的那块板认不认这一代，紧挨着写。
+      const bound = deps.collaboration?.();
+      if (bound !== undefined) boards.assertScope(at(bound.board), bound);
       return boards.admit(
         {
           nodes: input.nodes,
@@ -300,6 +322,7 @@ export function taskBoardSurface(deps: {
         ref: at(input.board),
         expectedVersion: input.version,
         node: input.node,
+        ...placed(input.board),
       });
     },
     rewire: async (input) =>
@@ -309,6 +332,7 @@ export function taskBoardSurface(deps: {
         nodeId: input.node,
         dependsOn: input.dependsOn,
         ...(input.origins === undefined ? {} : { origins: input.origins }),
+        ...placed(input.board),
       }),
     name: (assignee) => {
       if (assignee.kind === "session" && assignee.id === deps.session?.()?.id) return "you (this session)";
@@ -320,6 +344,7 @@ export function taskBoardSurface(deps: {
         throw createPrologueError("TOOL_UNAVAILABLE", "Only a run in a session can hand its steps to another session.");
       }
       const ref = at(input.board);
+      const atMs = await deps.now();
       const held = boards.get(ref);
       return boards.handOver({
         ref,
@@ -328,8 +353,9 @@ export function taskBoardSurface(deps: {
         from: session,
         to: mintRef("session", input.to),
         note: input.note,
-        atMs: await deps.now(),
+        atMs,
         limits,
+        ...placed(input.board),
       });
     },
     reassign: async (input) => {
@@ -340,10 +366,12 @@ export function taskBoardSurface(deps: {
         nodeId: input.node,
         assignee: input.assignee,
         ...(input.origins === undefined ? {} : { origins: input.origins }),
+        ...placed(input.board),
       });
     },
-    report: async (input) =>
-      boards.report({
+    report: async (input) => {
+      const atMs = await deps.now();
+      return boards.report({
         ref: at(input.board),
         expectedVersion: input.version,
         nodeId: input.node,
@@ -355,11 +383,13 @@ export function taskBoardSurface(deps: {
           return session === undefined ? {} : { session };
         })(),
         note: input.note,
-        atMs: await deps.now(),
+        atMs,
         ...(input.state === undefined ? {} : { to: input.state }),
         ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
         limits,
-      }),
+        ...placed(input.board),
+      });
+    },
   };
 }
 

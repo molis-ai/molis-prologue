@@ -118,6 +118,7 @@ export function wireToolRunner(
          */
         by: () => (isDefaultExecutor(runCells.character) ? undefined : runCells.character.ref),
         session: () => session.ref,
+        collaboration: () => runCells.collaboration?.binding,
         // A subagent reads by the reference the model got when dispatching it; a subagent's dispatcher, as such.
         name: (assignee) => {
           if (assignee.kind !== "session") return undefined;
@@ -162,6 +163,7 @@ export function wireToolRunner(
       todo,
       evidence,
       session: () => session.ref,
+      collaboration: () => runCells.collaboration?.binding,
       background: {
         outlive: runtimeConfig.background.outliveRun,
         admit: () => { background.admit(session.ref); },

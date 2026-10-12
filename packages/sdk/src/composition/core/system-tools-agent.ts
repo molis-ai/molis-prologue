@@ -313,7 +313,11 @@ export function agentTools(tool: ToolContext) {
         );
       }
       // 形状与按处理方式的必填、「读到」与目标的核对都在说明账里；这里只转交。
-      return input.acknowledgeInputs(args["items"], callId === undefined ? {} : { toolCallId: callId });
+      const binding = input.collaboration?.();
+      return input.acknowledgeInputs(args["items"], {
+        ...(callId === undefined ? {} : { toolCallId: callId }),
+        ...(binding === undefined ? {} : { binding }),
+      });
     },
     async leavePlan({ gate }: ToolCall): Promise<string> {
       // 没有出口的模式不给出口。ask 只读且**没有出口**——这正是它和
