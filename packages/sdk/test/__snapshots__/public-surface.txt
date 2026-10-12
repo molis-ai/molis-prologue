@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1101 个) ==
+== .  (src/index.ts, 1108 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -415,6 +415,8 @@ type Pending
 type PendingAnswer
 type PendingKind
 type PendingQuestion
+type PendingQuestionType
+type PendingReference
 type PendingSettlement
 type PendingState
 type PermissionMode
@@ -458,6 +460,9 @@ type QueryRequest
 type QueryValue
 type QuestionnaireAnswer
 type QuestionnairePick
+type QuestionnaireProblem
+type QuestionnaireProblemReason
+type QuestionnaireValue
 type QueueDeps
 type QueueInput
 type QueueReceipt
@@ -841,6 +846,7 @@ value OFFICIAL_RESEARCH_PACK  [experimental]
 value OPENAI_IMAGES
 value OPENAI_SPEECH
 value OPENAI_TRANSCRIPTIONS
+value PENDING_QUESTION_TYPES
 value PROBE_MAX_TOKENS
 value PROBE_PROMPT
 value QUESTIONNAIRE_LIMITS
@@ -1097,6 +1103,7 @@ value validateAgainst
 value validateContextCompactionExcerpts
 value validateManifest
 value validatePack
+value validateQuestionnaireAnswer
 value verifyAcceptance  [experimental]
 value weave  [experimental]
 value withReminders

@@ -97,7 +97,7 @@ export type {
   SubagentWorkspaceGrant,
 } from "./composition/api/index.js";
 export type { RandomSource } from "./kernel/api/index.js";
-export { QUESTIONNAIRE_LIMITS } from "./effect-policy/api/index.js";
+export { PENDING_QUESTION_TYPES, QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer } from "./effect-policy/api/index.js";
 export {
   DEFAULT_MODULE_CONFIG,
   resolveModuleConfig,
@@ -308,9 +308,14 @@ export type {
   PendingAnswer,
   PendingKind,
   PendingQuestion,
+  PendingQuestionType,
+  PendingReference,
   PendingState,
   QuestionnaireAnswer,
   QuestionnairePick,
+  QuestionnaireProblem,
+  QuestionnaireProblemReason,
+  QuestionnaireValue,
   PendingSettlement,
   PolicyDecision,
   PolicyOutcome,

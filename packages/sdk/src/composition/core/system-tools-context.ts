@@ -11,7 +11,7 @@ import { createPrologueError, mintRef, type ClockReading, type ExactRef } from "
 import type { UiControl } from "../../ui-control/core/index.js";
 import type { CodeRun, CodeScript, ToolAbort, ToolRunner } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator, WorkspaceReader } from "../../workspace/core/index.js";
-import type { PendingLedger } from "../../effect-policy/core/index.js";
+import type { PendingLedger, PendingQuestionType } from "../../effect-policy/core/index.js";
 import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.js";
 import type {
   BackgroundTask,
@@ -151,6 +151,8 @@ export interface SystemToolInput {
    * 模型参数不能改这个数。
    */
   readonly inputWaitTtlMs?: number;
+  /** `ask-user` 能问的题型；不给就是原来的纯选择题。见 `config.tool.askUserQuestionTypes`。 */
+  readonly askUserQuestionTypes?: readonly PendingQuestionType[];
   /** 忽略规则。**默认搜索和列举打不中被忽略的路径**——规则不生效等于没做。 */
   readonly ignore: IgnoreRules;
   readonly now: () => Promise<ClockReading>;

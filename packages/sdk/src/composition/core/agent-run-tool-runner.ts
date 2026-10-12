@@ -209,6 +209,7 @@ export function wireToolRunner(
       mutator,
       pendings: effects.pendings,
       inputWaitTtlMs: config.tool.inputWaitTtlMs,
+      ...(config.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: config.tool.askUserQuestionTypes }),
       now: () => scope.runtime.readClock(),
       /**
        * 派子 Agent。**同一个 Runtime、同一条副作用链、同一本事件账**

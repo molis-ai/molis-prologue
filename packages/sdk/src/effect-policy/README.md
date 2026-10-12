@@ -16,6 +16,8 @@
 
 原问题等待、持久答案、独立Run输入事件与取消/重启的现役消费合同见 [AskUser](../../../../docs/slices/ask-user.md)。该合同不把UI或第二套等待状态搬入模块。
 
+问卷这一段（题型、冻结、上界、逐题校验与取值）在 `core/questionnaire.ts`：带类型的题（文本、数字、日期、日期时间、对象引用）、必填、预填、选项说明与推荐，以及公开的纯函数 `validateQuestionnaireAnswer`——App 提交前用它逐题标错，`answer` 用同一把尺做最终判定。合同见 [AskUser 带类型的题](../../../../docs/slices/ask-user-fields.md)。
+
 `PendingLedger.read(ref)` 只读原作用域内的精确问题记录（包含已结束问题），不安装现役等待、不授予回答资格或重放执行；活问题恢复与期限仍由原 `restore` / `sweep` 负责。
 
 `PendingLedger.readByOrigin({ session, run })` 按同一来源读取全部问题记录，包含已取消和过期项；读取失败明确报错，不当作没有问题。它不恢复等待、不重新判断期限，也不产生回答资格。消费 App 可用原引用展示已结束问题与自己的未提交草稿；草稿不能变成已收到的回答。
@@ -25,7 +27,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** **不设槽。** 副作用单链是笼子本身，换掉就没有门了。
-- **可配（`config.<模块>`）：** `rules`、`permissionMode`、`posture`——规则可配，门不可换。
+- **可配（`config.<模块>`）：** `rules`、`permissionMode`、`posture`——规则可配，门不可换。问卷能问的题型由 App 在 `config.tool.askUserQuestionTypes` 声明（它渲染得了哪些）；题型闭集与上界不可配。
 - **不可配（硬边界）：** 求值顺序、硬拒绝分类表、默认拒绝、`never` 只把询问变拒绝、逃出沙箱与沙箱内点名多要（档位里没有的）必再问一次。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
