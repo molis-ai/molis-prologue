@@ -131,6 +131,7 @@ import {
   type Guardrail,
   type AgentControl,
   type AgentMode,
+  type AppRefResolver,
   type AgentStartInput,
 } from "../../agent/core/index.js";
 import type { SubagentRunOptions } from "./subagent-workspaces.js";
@@ -1155,6 +1156,14 @@ export interface CreateRuntimeInput {
    * 晋升仍走同一个写入口，入库那条记的是策略批准。模型没有工具能接受候选。
    */
   readonly memoryPromotion?: MemoryPromotionLatch;
+  /**
+   * App 认不认 `acknowledge-inputs` 说明里的 `app-ref` 引用（[第三刀](../../../../../docs/slices/input-handling.md)）。
+   *
+   * **不给就一律拒**，而且解析调用为零：SDK 不解释引用指什么，产品对象的真值在 App 一处。
+   * 每次调用里每个不同的引用问一次，不跨调用缓存（App 的真值会变）；抛错按拒绝算。
+   * 它是第 2 层的实现注入，不是插件槽——SDK 没有内置实现可换。
+   */
+  readonly appRefs?: AppRefResolver;
   /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。

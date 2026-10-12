@@ -1,5 +1,10 @@
 export type {
   ModelAuthScheme,
+  InputHandlingItem,
+  InputImpact,
+  InputKind,
+  InputTarget,
+  InputTreatment,
   ModelEvent,
   ModelTarget,
   ModelMessage,

@@ -4,7 +4,7 @@
  * 只有类型。`startAgentRun` 的各段（见 `start-agent-run.ts`）靠它交接，不靠闭包捕获。
  */
 
-import type { AgentControl, AgentStartInput, FrozenStart, TodoList } from "../../agent/core/index.js";
+import type { AgentControl, AgentStartInput, FrozenStart, InputHandlingLedger, TodoList } from "../../agent/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
 import type {
   ContextCompactionSource,
@@ -174,6 +174,8 @@ export interface AgentLaunch {
 
   // ── 协作者
   readonly control: AgentControl;
+  /** 这一跑的输入处理说明账（模型自称怎么处理读到的输入，以及有界提醒）。 */
+  readonly inputHandling: InputHandlingLedger;
   readonly evidence: EvidenceLedger;
   readonly judgeAgainstObjective: () => Promise<{
     readonly mayFinish: boolean;

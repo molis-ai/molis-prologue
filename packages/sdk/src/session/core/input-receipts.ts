@@ -1,4 +1,8 @@
-import type { ModelEvent, SteerSource } from "../../model/core/index.js";
+import type {
+  InputHandlingItem,
+  ModelEvent,
+  SteerSource,
+} from "../../model/core/index.js";
 import { isTerminalEventType, type TerminalRunState } from "./run.js";
 
 /**
@@ -33,6 +37,22 @@ export interface InputReceipt {
    * `from` 是没读到它、把它留进队列的那一跑；App 直接排进来的没有。带进来即放进上下文。
    */
   readonly carried?: { readonly from?: string };
+  /**
+   * 模型对它的最新一次说明（AI 的理解）。**说明不改 `state`**：读到仍是读到。
+   * 「读到了、没说明」就是 `state === "read" && handling === undefined`，不另起字段。
+   */
+  readonly handling?: InputHandling;
+  /** 说明过几次（改口会再说一次）。没说明过就不给。 */
+  readonly handlingRevisions?: number;
+}
+
+/**
+ * 模型**自称**对一条输入的最新一次说明（[第三刀](../../../../../docs/slices/input-handling.md)）。
+ * 没有权威：不改 `state`、不是「已生效」。`callId` 是说这句话的那段回复的调用，`toolCallId` 是那笔工具调用。
+ */
+export interface InputHandling extends Omit<InputHandlingItem, "steerId"> {
+  readonly callId?: string;
+  readonly toolCallId?: string;
 }
 
 type Draft = {
@@ -84,6 +104,21 @@ export function projectInputReceipts(events: readonly ModelEvent[]): readonly In
           receipt.state = "read";
           receipt.readBy = event.callId;
         }
+      }
+      continue;
+    }
+    if (event.type === "inputs-acknowledged") {
+      for (const item of event.items) {
+        const receipt = receipts.get(item.steerId);
+        // 账上有什么就投什么，不重核（核在引擎）；点名了账上没有的输入，那一项没有地方挂。
+        if (receipt === undefined) continue;
+        const { steerId: _id, ...rest } = item;
+        receipt.handling = Object.freeze({
+          ...rest,
+          ...(event.callId === undefined ? {} : { callId: event.callId }),
+          ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }),
+        });
+        receipt.handlingRevisions = (receipt.handlingRevisions ?? 0) + 1;
       }
       continue;
     }

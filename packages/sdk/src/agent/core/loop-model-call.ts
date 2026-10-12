@@ -152,7 +152,10 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
    * 外面看到的顺序一个字不变，变的只有等待时间。
    */
   const startEarly = (call: ToolCall): void => {
-    if (input.work.invoker.registrationOf?.(call.name)?.effectKind !== "safe-read") return;
+    const registration = input.work.invoker.registrationOf?.(call.name);
+    if (registration?.effectKind !== "safe-read") return;
+    // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如处理说明要核读到），流还没结束时这一条还没成立。
+    if (registration.startsEarly === false) return;
     if (turnState.pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;
     if (!isToolAllowed(input.recipe.frozen, call.name)) return;
     if (runCancelled() || input.guards.control.shouldInterrupt()) return;

@@ -559,6 +559,27 @@ export function steerRecord(text: string, source: SteerSource = "person"): Agent
   };
 }
 
+/** 编号说明的正文。开场带进来的排队输入（装配根）和边界取走的补充（循环）用同一句。 */
+export function inputIdText(steerId: string): string {
+  return `[input id] The input just above has the id ${steerId}. Use it to refer to that input in acknowledge-inputs.`;
+}
+
+/**
+ * 一条输入放进上下文之后紧跟的编号说明：**只有编号，不带输入正文**。模型凭它在
+ * `acknowledge-inputs` 里点名「我说的是哪一条」。保留到压缩之后——否则压缩一过模型就认不出编号了。
+ * 人的原文一个字不改（它在这条说明前面）。
+ */
+export function inputIdRecord(steerId: string): AgentHistoryRecord {
+  return {
+    kind: "text",
+    role: "user",
+    text: inputIdText(steerId),
+    source: "runtime",
+    origin: "runtime:input-id",
+    preserve: true,
+  };
+}
+
 export function runtimePromptRecord(text: string, origin: string): AgentHistoryRecord {
   const bounded = boundedCompactionOrigin(origin);
   return {

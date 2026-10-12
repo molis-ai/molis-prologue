@@ -8,6 +8,17 @@ export {
   type GuardrailStage,
   type GuardrailVerdict,
 } from "./guardrail.js";
+export {
+  createInputHandling,
+  DEFAULT_INPUT_REMINDERS,
+  MAX_HANDLING_ITEMS,
+  MAX_HANDLING_NOTE_CHARS,
+  MAX_HANDLING_TARGETS,
+  type AppRefResolver,
+  type InputHandlingLedger,
+  type InputRemindersConfig,
+} from "./input-handling.js";
+export { inputIdText } from "./compaction-history.js";
 export { runAgentLoop } from "./loop.js";
 export { liftToolCalls } from "./repair.js";
 export {

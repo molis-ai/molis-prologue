@@ -205,6 +205,11 @@ export function createAgentControl(
     /** 读到落账。同步：它跟着回复入历史的那一刻走，不等任何东西。 */
     readonly onSteerRead?: (ids: readonly string[], callId: string) => void;
     /**
+     * 一段回复被留进了历史——不论这一次有没有读到谁。处理说明账靠它知道「最近一段被留下的回复」
+     * 是哪次调用，提醒也按它算「一段回复后只提醒一次」。先于 `onSteerRead`。
+     */
+    readonly onReplyKept?: (callId: string | undefined) => void;
+    /**
      * 换模型的校验。**装配根给**：控制面自己不认识协议，也不知道这一跑
      * 冻住了哪些 params。抛了就是拒绝，零变化。
      */
@@ -559,6 +564,7 @@ export function createAgentControl(
     takeSteerInput,
 
     noteReplyKept(callId): void {
+      hooks?.onReplyKept?.(callId);
       // 没有调用身份就说不清是哪一次读到的：不报，宁可落成「没读到」。
       if (callId === undefined || appliedUnread.length < 1) {
         return;

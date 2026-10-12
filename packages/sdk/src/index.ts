@@ -28,6 +28,7 @@ export type {
   GuardrailVerdict,
 } from "./agent/api/index.js";
 export { DEFAULT_GUARDRAIL_TIMEOUT_MS, runGuardrails } from "./agent/api/index.js";
+export { DEFAULT_INPUT_REMINDERS, type AppRefResolver, type InputRemindersConfig } from "./agent/api/index.js";
 export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
 export type { PackRoster } from "./composition/api/index.js";
 export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./composition/api/index.js";
@@ -155,7 +156,7 @@ export type {
   WorkspaceGrant,
 } from "./host/api/index.js";
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
-export { projectInputReceipts, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
+export { projectInputReceipts, type InputHandling, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
 export type {
   InputQueueView,
   QueuedInputRequest,
@@ -198,6 +199,11 @@ export type {
   NativeContentBlock,
   ProtocolAdapter,
   ReasoningEffort,
+  InputHandlingItem,
+  InputImpact,
+  InputKind,
+  InputTarget,
+  InputTreatment,
   ResourceBinding,
   SelectAdapter,
   StartRunInput,

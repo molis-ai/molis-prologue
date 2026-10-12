@@ -144,6 +144,12 @@ export const SYSTEM_TOOL_NAMES = [
    * 这是**这一跑自己睡一会儿**，不是停靠等待（那是结束这一跑、等条件叫）。
    */
   "sleep",
+  /*
+   * 输入的处理说明。模型读到人中途说的话之后，**自称**怎么理解、打算怎么处理——和 `update-todo`
+   * 同一档：没有权威，不改任何输入的状态，没有东西从它调度。引擎核「输入是这一跑已读到的」才落账。
+   * 见 [输入回执第三刀](../../../../../docs/slices/input-handling.md)。
+   */
+  "acknowledge-inputs",
 ] as const;
 
 export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
@@ -167,6 +173,8 @@ interface Blueprint {
   readonly lockOn?: readonly string[];
   /** 谁把这一笔送进链。见 `ToolRegistration.gate`。不给 = 经纪人送。 */
   readonly gate?: "owner";
+  /** `false` = 不在流里提前开跑。见 `ToolRegistration.startsEarly`。 */
+  readonly startsEarly?: false;
 }
 
 const relativePath = (required: boolean, description: string): Record<string, unknown> => ({
@@ -1362,6 +1370,64 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "safe-read",
     needs: undefined,
   },
+  {
+    name: "acknowledge-inputs",
+    description:
+      "Say how you understand and will handle inputs the person gave you while you were working. " +
+      "It is your own statement: it records nothing about what actually happened and changes nothing. " +
+      "Refer to an input by the id given right after it. Only inputs you have already read can be acknowledged.",
+    parameters: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          minItems: 1,
+          description: "One entry per input; an input appears at most once per call. One invalid entry rejects the whole call.",
+          items: {
+            type: "object",
+            properties: {
+              input: { type: "string", description: "The id of the input, as given right after it." },
+              treatment: {
+                type: "string",
+                enum: ["apply-now", "later-step", "new-task", "needs-clarification", "not-adopted", "answered", "noted", "merged"],
+                description:
+                  "apply-now: changes what you are doing now; later-step: handle at a later step (give an app-ref target or say which step in note); " +
+                  "new-task: a separate task (note says what); needs-clarification: you need the person to clarify (note says what); " +
+                  "not-adopted: you will not act on it (note says why); answered: it was a question and you answered; " +
+                  "noted: recorded, changes nothing; merged: handled together with another input (input target).",
+              },
+              kind: { type: "string", enum: ["supplement", "correction", "constraint", "request", "question"] },
+              targets: {
+                type: "array",
+                description: "input: another input of this run; app-ref: a reference the app recognises. At most 8.",
+                items: {
+                  type: "object",
+                  properties: { kind: { type: "string", enum: ["input", "app-ref"] }, id: { type: "string" } },
+                  required: ["kind", "id"],
+                  additionalProperties: false,
+                },
+              },
+              impacts: {
+                type: "array",
+                description: "What you think it affects. Your claim, not an observed change.",
+                items: { type: "string", enum: ["objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint"] },
+              },
+              note: { type: "string", description: "One short sentence, at most 500 characters." },
+            },
+            required: ["input", "treatment"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["items"],
+      additionalProperties: false,
+    },
+    // **只改这一跑内存里的一份说明账**，不落盘、不出网（事件由 Session 照常落账）。
+    effectKind: "safe-read",
+    needs: "agent",
+    // 它核的是「这段回复已经被留下、读到已记」，所以不能在流里提前开跑。
+    startsEarly: false,
+  },
 ];
 
 /**
@@ -1478,6 +1544,7 @@ export function resolveSystemTools(input: {
       ...(blueprint.lockOn === undefined ? {} : { lockOn: Object.freeze([...blueprint.lockOn]) }),
       // 有主人的那几样由主人送进链。见 `ToolRegistration.gate`。
       ...(blueprint.gate === undefined ? {} : { gate: blueprint.gate }),
+      ...(blueprint.startsEarly === undefined ? {} : { startsEarly: blueprint.startsEarly }),
     });
     const needs = blueprint.needs;
     const missingModule = needs !== undefined && !input.assembled[needs];

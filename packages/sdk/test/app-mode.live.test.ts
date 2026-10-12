@@ -115,7 +115,7 @@ it("workspace:app refuses file tools, roots, runners, subagents, skills and work
     await expect(f.runtime.startAgentRun({ ...base, session: bare })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     expect(f.requests).toEqual([]);
     expect(f.workspaceCalls).toEqual([]);
-    expect(APP_MODE_SYSTEM_TOOLS).toEqual(["ask-user", "update-todo", "find-tools", "context-remaining"]);
+    expect(APP_MODE_SYSTEM_TOOLS).toEqual(["ask-user", "update-todo", "find-tools", "context-remaining", "acknowledge-inputs"]);
   } finally { await f.close(); }
 });
 

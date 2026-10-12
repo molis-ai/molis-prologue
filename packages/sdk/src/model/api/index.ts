@@ -1,4 +1,9 @@
 export type {
+  InputHandlingItem,
+  InputImpact,
+  InputKind,
+  InputTarget,
+  InputTreatment,
   ModelEvent,
   ModelMessage,
   ModelProtocol,

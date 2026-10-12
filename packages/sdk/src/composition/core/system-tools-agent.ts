@@ -292,6 +292,16 @@ export function agentTools(tool: ToolContext) {
       const one = input.todo.items.find((item) => item.id === args["id"]);
       return `todo: "${one?.text ?? ""}" is now ${one?.state ?? "unknown"}`;
     },
+    async acknowledgeInputs({ args, callId }: ToolCall): Promise<string> {
+      if (input.acknowledgeInputs === undefined) {
+        throw createPrologueError(
+          "TOOL_UNAVAILABLE",
+          'The "acknowledge-inputs" tool only means something inside a run; this one has no inputs to acknowledge.',
+        );
+      }
+      // 形状与按处理方式的必填、「读到」与目标的核对都在说明账里；这里只转交。
+      return input.acknowledgeInputs(args["items"], callId === undefined ? {} : { toolCallId: callId });
+    },
     async leavePlan({ gate }: ToolCall): Promise<string> {
       // 没有出口的模式不给出口。ask 只读且**没有出口**——这正是它和
       // plan 的区别，中途冒出一个能转成可写的口子就没区别了。

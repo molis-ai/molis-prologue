@@ -11,7 +11,7 @@ import { assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
 import { createPrologueError, mintRef, isPrologueError } from "../../kernel/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
-import { createAgentControl, createTodoList } from "../../agent/core/index.js";
+import { createAgentControl, createInputHandling, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
 import { createSubagentWriteback } from "./subagent-writeback.js";
 import { acceptSessionInjection } from "./session-injection.js";
@@ -28,6 +28,7 @@ export function wireRunCollaborators(
   scope: Pick<
     RuntimeScope,
     | "runtime"
+    | "input"
     | "domainId"
     | "runtimeConfig"
     | "ledgerFailures"
@@ -69,6 +70,7 @@ export function wireRunCollaborators(
 ): Pick<
   AgentLaunch,
   | "control"
+  | "inputHandling"
   | "evidence"
   | "judgeAgainstObjective"
   | "todo"
@@ -92,11 +94,28 @@ export function wireRunCollaborators(
 
   runCells.requestRunCancel = async () => undefined;
   runCells.flushRunProgress = undefined;
+  /*
+   * 输入处理说明账。事件出口在 Run 开跑那一刻才有（和待办清单同一条路）；解析器绑上这一跑的会话与 Run。
+   * 开场带进来的排队输入已经在上下文里。
+   */
+  const inputHandling = createInputHandling({
+    emit: (event) => runCells.emitToRun?.(event),
+    limits: config.agent.inputReminders,
+    isCancelled: () => control.shouldStop(),
+    ...(scope.input.appRefs === undefined
+      ? {}
+      : {
+          resolveAppRef: (ref: string) =>
+            scope.input.appRefs!.resolve(ref, { session: session.ref.id, run: runCells.currentRunId ?? "" }),
+        }),
+  });
+  for (const one of carried) inputHandling.noteApplied(one.inputId);
   const control = createAgentControl(frozen, {
     onStop: () => {
       void runCells.requestRunCancel();
     },
     onSteer: async (steerId, input) => {
+      inputHandling.noteAccepted(steerId);
       const atMs = (await scope.runtime.readClock()).wallTimeMs;
       if (control.shouldStop() || isTerminalRunState(launch.run.state) || !runCells.emitToRun || !runCells.flushRunProgress) {
         throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this steer could be accepted; keep the input for a new run.");
@@ -110,20 +129,28 @@ export function wireRunCollaborators(
       });
       await runCells.flushRunProgress();
     },
-    onSteerApplied: (steerId) => { runCells.emitToRun?.({ type: "steer-applied", steerId }); },
+    onSteerApplied: (steerId) => {
+      inputHandling.noteApplied(steerId);
+      runCells.emitToRun?.({ type: "steer-applied", steerId });
+    },
     /*
      * 编号跨 Run 不重复：和 Run 的编号同一个来源。后面要拿它指回旧输入（纠正）、
      * 要让没读到的那一条带着同一个身份进下一跑——每一跑都从 steer-1 数起的话，两件事都做不成。
      */
     newSteerId: () => `steer-${scope.domainId()}`,
     onSteerWithdrawn: async (steerId) => {
+      inputHandling.noteWithdrawn(steerId);
       if (control.shouldStop() || isTerminalRunState(launch.run.state) || !runCells.emitToRun || !runCells.flushRunProgress) {
         throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this withdrawal could be recorded.");
       }
       runCells.emitToRun({ type: "steer-withdrawn", steerId });
       await runCells.flushRunProgress();
     },
-    onSteerRead: (steerIds, callId) => { runCells.emitToRun?.({ type: "steer-read", steerIds, callId }); },
+    onSteerRead: (steerIds, callId) => {
+      inputHandling.noteRead(steerIds, callId);
+      runCells.emitToRun?.({ type: "steer-read", steerIds, callId });
+    },
+    onReplyKept: (callId) => inputHandling.noteReplyKept(callId),
     /*
      * 换模型先核两样：协议装了没有、这一跑冻住的 params 新协议支不支持。
      * 和一次调用同一条判据——发出前失败，不删字段、不降级。
@@ -373,5 +400,5 @@ export function wireRunCollaborators(
     });
   };
 
-  return { control, evidence, judgeAgainstObjective, todo, invoker, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
+  return { control, inputHandling, evidence, judgeAgainstObjective, todo, invoker, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
 }

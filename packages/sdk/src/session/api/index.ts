@@ -1,5 +1,5 @@
 export { isTerminalEventType, isTerminalRunState } from "../core/run.js";
-export { projectInputReceipts, type InputReceipt, type InputReceiptState } from "../core/input-receipts.js";
+export { projectInputReceipts, type InputHandling, type InputReceipt, type InputReceiptState } from "../core/input-receipts.js";
 export type {
   InputQueueView,
   QueuedInputRequest,
