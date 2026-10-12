@@ -1,0 +1,439 @@
+# 任务图统一协作：每次 Agent 协作都落在节点上，等待、检查与接续只有一份账
+
+> 状态：合同（P1 冻结，2026-10-12）。只冻结合同，不含实现；实现是下一刀 P2（同一份合同，不另写）。跨线的几处（输入引用、待答问题、操作卡、对外合同落点、常驻板、无板协作的删除）已由消费 App 统筹按「技术决策看防腐后果」确认，见文末决策记录 X1–X6；冻结前做过一次对照代码的独立审查，审查意见已并入（决策记录 R1–R7）。来源：消费 App Molis Work 的 [Prologue 采用需求](https://github.com/molis-ai/molis-work/blob/feature/handoff-prologue-adoption/specs/prologue-adoption/spec.md) §4.6（用户 2026-10-11 定：TaskBoard 是所有 Agent 协作的唯一事实源；简单分工系统自动建少量节点；外部条件由可信非模型检查器等待，满足后统一接续）。队列项：[任务图](../product/requirements/engines/orchestration/taskboard.md) 新增一条 `必须`（见「需求册的变化」）。
+
+## 完成后能做什么
+
+- **协作都有节点。** App 开跑时把这一跑绑到图上的一个节点（`collaboration: { board, node }`）。这一跑里派子任务、给别的会话发请求、登记等待，都在这个节点下面发生：派子任务时没点名节点，Runtime 在调用者节点下自动建一个子节点，人不用先画图、也不会多一次确认；没有绑定的跑里，这几样工具明确不可用，零派出、零投递、零等待。
+- **谁在干、第几代。** 节点上有一个执行代次（`generation`）和执行尝试（哪个 Session / Run 在干、由哪个父 Run 派出）。只有权威换手才让代次加一：交接、接管、取消、重试。旧代次的回调、迟到的工具调用、旧持有者的报告一律被拒，不改图、不起接续。
+- **等一组东西。** 一个节点同时最多一个等待安排：一组条件（子节点、请求的回信、后台命令、待答问题、外部条件），`all` 或 `any`，等成功还是等落定，失败怎么办，必有期限。每个条件的最近观察是四态之一：`pending`、`satisfied`、`failed`、`unknown`。检查器出错、超时、给了读不懂的结果，一律 `unknown`，从不当成成功或失败。
+- **外部条件零模型等待。** App 登记可信的非模型检查器。等待期间只有检查器按有界退避跑，不发任何模型请求。
+- **接续只有一份账。** 等待满足之后，节点上的接续记录走 `armed → eligible → claimed → started`；同时到达的几个结果、加上人点的「继续」，只有一个占得到。父 Run 还活着就把结果交给它，等它在模型边界真的吃下才算 started；它没吃就回到 eligible。起新 Run 只经 App 的协作口，按同一请求键；崩溃在任何一步之后重开，都按这个键核对，不另造键、不重派。
+- **派出也先过 App。** 每次派子任务在首个子 Provider 请求之前先问 App（身份、角色、目录、模型、预算预留），拒绝就零派出。
+- **输入、问题、操作卡挂在同一张图上。** 节点可以记下它因哪几条输入而来、报告引用了哪几条输入（`InputRef`）；节点可以等一个待答问题；App 自己的产品对象（比如操作卡）不进图，App 通过「这个 Run 是哪个节点的哪次尝试」把它们挂回节点。
+
+## 当前问题与证据
+
+以下都指 `packages/sdk/src/`，基线 main `f5ef12e6`。
+
+- **协作可以不绑节点。** `orchestration/core/subagent.ts:26` 的 `SubagentRequest.claims?` 是可选的；`composition/core/system-tools-collaboration.ts:291` 写明「不带计划步骤交接，就省掉 board 和 steps」；请求 / 通知 / 回信从不碰图；`delivery/core/envelope.ts:30` 的信封没有节点引用。
+- **节点上没有「谁在干」。** `orchestration/core/taskboard.ts:117` 的 `TaskNode` 只有 `assignee` 和 `reports`：没有执行尝试、没有 Run 绑定、没有代次，版本只在整块板上。子任务身份由父 Session / Run 拼成（`subagent.ts:376-390`），换一个 Run 就管不了原来的孩子，接续的 Run 用同一个子键再派就会多出一个孩子。
+- **派出没有落盘意图。** `subagent.ts` 先建会话和 Run（`:919`）、后落记录（`:976`）；崩在中间，重开后说不清派没派。App 在子任务首个模型请求之前没有复核口（`subagent-workspaces.ts:41-61` 只有事后观察）。
+- **子任务拿走的步骤，重启后没人还。** `composition/core/surfaces.ts:873-884` 只在进程内把子任务没做完的步骤交还父会话；`subagent-recovery.ts` 不碰图。
+- **等待只认「任何一个」，而且吞掉检查异常。** `orchestration/core/waits.ts:50`「任何一个发生就触发」；同一个会话只有一个等待，再登记就把条件合进去（L309-315）；`L354` 的 `catch { firing = undefined }` 和 `L332` 的 `.catch(() => undefined)` 把检查失败当成「没看到」。子节点不见了被读成 `not-done`（L267-271）；到期先于条件判断（L351），截止前已经发生、截止后才看到的结果被判过期。
+- **等待与图分开写，且不保证落盘。** 等待的持久化是「发出去不等」，错误只在 `flush` 里冒出来（`waits.ts:171-180`）；板的改动先改内存、后 `await save`（`taskboard.ts` 交接约 L973、转换约 L1117），保存失败时内存里已经变了。
+- **没有外部条件；队列不退避、不分道。** 条件闭集只有 `command`、`envelope`、`board-node`（L14）；`orchestration/core/queue.ts:347-352` 失败后立即重排；`tick` 一次只跑一条（L326-336），慢的检查会挡住 App 自己的排队工作；重开时把 running 改成 `reconcile-required` 且不再派（L408-416）。
+- **接续分三处。** `ParkedWait` 由 App 自己听 `fired` 再起跑（`runtime.ts:321-325`）；子任务让出后的叫醒在内存里的 `SubagentWake`（`subagent.ts:70`，不落盘），默认 `wakeRun` 用父 Run 内存里的开跑参数（`agent-run-collaborators.ts:255-277`，重开后就没了），或交给 App 的 `onYieldSettled`（`subagent-writeback.ts:93-102`）；再加上回灌信封。三处各有各的「要不要起跑」判据。
+- **App-tools 模式不能协作。** `composition/core/agent-run-admission.ts:93-101` 拒绝 `subagentOptions`。
+- **输入、问题没有挂图的位置。** `agent/core/input-handling.ts:52` 把 `board-node` / `todo` / `pending` 目标明确拒掉，留给输入回执第四刀（本刀不改它）；`TaskNode` 没有输入引用字段。
+
+## 调用链与写主人
+
+```text
+App（受信）建工作：admit 常驻板 + 根节点（第一跑之前）
+App 开跑：startAgentRun({ collaboration: { board, node } })
+  → 编排：节点存在、未终态、负责人是这个会话 → 按当前代次追加尝试（dispatching，请求键）→ 首个 Provider 请求前 running + Run 引用
+跑里派子任务 dispatch-subagent（可点名 node；不点名就在调用者节点下自动建子节点）
+  ① 编排写板：子节点（若自动建）+ 尝试 dispatching（请求键 = f(board, node, 子键)）——等落盘
+  ② App 协作口 admitDispatch：身份、角色、目录、模型、预算预留 → 拒绝：尝试 refused，零派出
+  ③ 按请求键幂等建子会话与 Run（开跑记录落盘，带 Run 引用）
+  ④ 编排写板：尝试 running + Run 引用
+跑里发请求 session-send（agents 受众）
+  → Delivery：信封带 scope（发送节点、接收节点）→ 编排窄口核：同一张图、父子或兄弟、发送方当前代次 → 才投递
+父 Agent 没有可推进的工作：board-wait（或 dispatch-subagent yield / await-commands park / session-send wait 的简写）
+  ① 编排写板：节点 wait 引用（预先铸好 id）+ 接续 armed ——等落盘
+  ② 等待登记写入 ——等落盘
+  ③ 按每个条件复查一次：已经满足就把结果直接交回这次调用，不让出、接续记 cancelled（结果先到）
+  ④ 否则父 Run 让出；节点（没有活着的尝试时）→ waiting
+条件到达（子 Run 终态 / 回信 / 命令退出 / 问题落定 / 检查器返回）
+  → 各自主人先落事实；等待按组判定 satisfied / failed / expired / needs-reconciliation（等待是结果的权威）
+  → 编排：接续 → eligible（由等待的终态推出）
+占用（接续自己的修订号 CAS，不动代次）
+  → 父会话有活着的跑：claimed{deliver: 这一跑} → 它在模型边界吃下结果 → started；它没吃就结束 → 回 eligible（同一请求键）
+  → 没有活着的跑且 auto：claimed{start} → App 协作口 startContinuation（同一请求键开跑）→ started + Run 引用；被拒 → blocked
+```
+
+| 事实 | 唯一写主人 | 别人只存什么 |
+|---|---|---|
+| 节点、层级、依赖、负责人、协作状态、代次、执行尝试、输入来源与报告引用、结果引用、接续记录、Run → 尝试索引 | 编排（`taskboard.ts`） | 引用 |
+| 等待条件组、每个条件的最近观察、期限、检查代次、下一次检查时刻、等待的终态（结果的权威） | 编排（`waits.ts`），按节点的 wait 引用工作 | 节点只存 wait 引用；接续的 eligible 由等待终态推出 |
+| Session / Run 生命周期、真实终态、用量、工具 / Effect 回执、输入的读到与说明、开跑记录 | Session / Agent / Effect | 尝试只存 Run 引用与请求键，不抄终态 |
+| 信封正文、投递、接受、回信关系 | Delivery | 等待只存信封引用 |
+| 待答问题的冻结、回答、过期、取消、「稍后」重开的去向 | Effect-policy（Pending） | 等待只存问题引用 |
+| 外部条件的真值（作业状态、文件、进程） | App / Host 的原主人 | 检查器只回一次观察；等待只存最近一次 |
+| 谁有权、预算与预留、模型、审批 | App（Host） | 尝试只存 App 给的不透明预留引用；SDK 只收协作口的结果 |
+
+窄口（都在装配根接线）：Effect-policy 提供「问题现在什么状态、稍后重开成了哪个」的只读口，编排使用；编排提供「这个 scope 能不能发给那个节点」的只读口，Delivery 使用；等待读后台命令、信封、节点都走各主人的公开读口，不读别人的存储。
+
+## 合同
+
+### 节点上多出的东西
+
+```ts
+// orchestration/core/taskboard.ts（名字在 P2 落代码时可以更短，语义不变）
+interface TaskNode {
+  // 现有：id、title、dependsOn、parent、onFailure、state、assignee、reports
+  readonly generation: number;                 // 执行代次；只在权威换手时 +1（交接、改派、接管、取消、重试）
+  readonly attempts: readonly NodeAttempt[];   // 有界：保留第一次和最近 N 次（N 由 App 配，缺省 10）；Run → 尝试另有索引，不随裁剪丢
+  readonly origins?: readonly InputRef[];      // 这个节点因哪几条输入而新增或修订：最多 8 条
+  readonly results?: readonly NodeResultRef[]; // 结果引用：Runtime 的资源，或 App 对象（经 App 的引用解析器认过）
+  readonly wait?: { readonly ref: ExactRef<"wait"> }; // 当前等待安排（重登记换新引用）
+  readonly continuation?: Continuation;        // 当前接续记录（最多一个未结束的）
+}
+type NodeState = "not-started" | "ready" | "running" | "waiting" | "blocked"
+  | "needs-reconciliation" | "succeeded" | "failed" | "cancelled";
+
+interface NodeAttempt {
+  readonly id: string;
+  readonly generation: number;                 // 这次尝试开在哪一代
+  readonly session: ExactRef<"session">;
+  readonly run?: ExactRef<"run">;              // 首个 Provider 请求前绑定
+  readonly origin?: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> }; // 谁派出的：只作来源，不作授权
+  readonly requestKey: string;                 // 稳定的派出 / 开跑 / 接续请求键
+  readonly reservation?: string;               // App 协作口给的不透明预算预留引用
+  readonly state: "dispatching" | "running" | "settled" | "refused" | "needs-reconciliation";
+  readonly reason?: { readonly code: string; readonly note?: string }; // refused / needs-reconciliation 的原因
+  readonly startedAtMs: number;
+  readonly settledAtMs?: number;
+}
+interface NodeReport { /* 现有字段 */ readonly inputs?: readonly InputRef[] } // 最多 8 条
+type NodeResultRef = ExactRef<"resource"> | { readonly kind: "app"; readonly type: string; readonly id: string; readonly version?: string };
+```
+
+状态与转换（在现有 `ALLOWED` 上加）：
+
+| 从 | 到 | 条件 |
+|---|---|---|
+| running | waiting | 登记了等待，且节点上没有活着的尝试（父 Run 让出了） |
+| waiting | running | 接续 started 起了新跑，或同一持有者开了新一轮（等待照旧挂着） |
+| running（挂着等待） | waiting | 活着的跑结束而等待未落定（不是 succeeded） |
+| waiting | blocked | 等待失败 / 过期且 `onFailure: block`；接续被协作口拒绝 |
+| running / waiting | needs-reconciliation | 尝试结果说不清：工具 / Effect 结果未知；开跑或派出应答丢失且查不到 |
+| needs-reconciliation | ready / failed / cancelled | 只由人裁定（`resolve-reconciliation`） |
+| failed | ready | 只由人或 App 显式重试：代次 +1，保留前一次尝试 |
+
+- **`waiting` 的意思**是「挂着等待、此刻没有活着的尝试」。同一持有者在等待期间又开了一轮（例如人又说了一句），节点显示 `running`、等待照旧挂着；那一轮结束而等待没落定，节点回 `waiting`。
+- **Run 结束不等于节点成功。** Run 终态到了，编排看：有没有工具 / Effect 结果未知 → `needs-reconciliation`；有没有挂着的等待 → `waiting`；都没有，才按 `board-report` 或人修订走到终态。
+- **挂着等待时不能报完成。** 等待未落定时，`board-report` 把节点报成 succeeded 被拒（`TASKBOARD_CONFLICT`），先取消等待；同一节点再登记一个等待也被拒（`WAIT_ALREADY_ARMED`），要换就先取消。
+- **重启截断不冤枉健康的等待。** 一个被重启截断的跑，如果它已经登记了等待、且没有结果未知的工具 / Effect，尝试记 settled、节点留在 `waiting`；只有真的有未知才进 `needs-reconciliation`。
+- **协作用常驻板。** 承载协作的板都是常驻板（`standing`），节点全终态也不变成终态板，所以重试、追加都可以继续。
+
+### 代次与授权
+
+- **代次什么时候加。** 只在权威换手时加：交接与改派（`handOver` / `reassign`）、接管、取消（节点或它的跑）、重试（`failed → ready`）。接续占用、同一持有者开下一轮、结果交给活着的跑，都不加。新建的节点从第 1 代开始；点名的已有节点保留原代次。
+- **代次检查。** 每一次来自执行的改图（`board-report`、`board-plan`、`board-revise`、派子任务、发请求、登记等待）都带着它所在跑的 scope `{ board, node, generation }`（从受信的跑上下文取，不从模型参数读）；`generation` 不等于节点当前代次就报 `TASKBOARD_STALE_GENERATION`，图零变化。子任务的写回、报告只核**它自己节点**的代次；父节点代次变了不影响仍在跑的孩子。
+- **跨 Run 管理孩子。** 管孩子靠持有父节点的当前代次，不靠「我是派出它的那个 Run」；`origin` 只说明来历。接续起来的新跑与原来的跑是同一持有者、同一代次，可以照常管、等、取消原来的孩子。换另一个会话 / 角色接手要走显式交接（代次 +1），不能凭猜到的 id 接管。
+- **交接会让等待失效。** 挂着等待的节点被交接或改派时，等待与接续一起取消（代次 +1），新持有者自己重新登记。
+- **子任务身份按节点算。** 子任务的幂等身份由 `(board, node, 子键)` 推出，不再含父 Run；接续的跑用同一个子键再派，拿到的是原来那个孩子，不会多出一个。
+
+### 绑定、自动建节点与派出
+
+- **板先于第一跑。** App 建工作（例如一个编码会话、一项助理工作）时就 admit 常驻板和根节点；第一跑开跑时绑定根节点。
+- `startAgentRun({ collaboration?: { board: string; node: string } })`：App 开跑时给（受信装配，不从模型参数读）。核对：节点存在、未终态、负责人是这个会话（或交给这个会话的角色）。通过后按当前代次追加尝试。
+- **板跟着工作走，不跟着会话走。** 一个会话被别的工作派出来干活，它的跑绑在派出方那块板的子节点上，它自己再分的步骤也落在这个子节点下面。
+- 没有 `collaboration` 的跑：`dispatch-subagent`、agents 受众的 `session-send`、`board-plan`、`board-revise`、`board-report`、`board-wait` 都不进这一跑的工具名单；绕过名单直接调用报 `TASKBOARD_NOT_BOUND`，零派出、零投递、零等待。`board-read` 仍可读。（和 `collaboration` 槽没装配时的 `TOOL_UNAVAILABLE` 是两回事：槽没装是这台 Runtime 没有协作，`TASKBOARD_NOT_BOUND` 是这一跑没绑节点。）
+- `dispatch-subagent` 点名 `node` 时，节点必须是调用者节点的后代、`not-started` 或 `ready`、没有别人持有；不点名时，Runtime 在调用者节点下建一个子节点（标题取指令开头，有界），失败策略取 App 配置（缺省 `block-for-human`）。
+- **自动建节点对人无感：** 不额外提问、不出新的确认、不改原来派出要过的审查；它只是把这次派出记到图上。
+- **派出的四步**（见调用链）：①写板（子节点 + 尝试 `dispatching`，等落盘）→ ② App 协作口 `admitDispatch`（拒绝 → 尝试 `refused`，零派出，预留不建）→ ③按请求键幂等建子会话与 Run（开跑记录落盘，带 Run 引用）→ ④写板（尝试 `running`）。不假定跨主人的原子事务。
+- **派出的崩溃恢复：** 重开时逐个看 `dispatching` 的尝试，按请求键查开跑记录（`findAgentStart`）：有 → 补 `running` 并接回 Run；明确没有 → 尝试 `refused{interrupted}`、节点 `blocked`（交给持有父节点的一方决定要不要再派，不自动重派）；读不清 → `needs-reconciliation`。
+- **子任务持有的步骤：** 子任务的尝试结束或被重启截断时，编排（在线时由写回、重开时由恢复）把它名下没做完的节点交还父节点的当前持有者，不再只在进程内交还。
+- 删掉：`SubagentRequest.claims?`（改成上面的节点绑定）；`session-send` 的「不带计划步骤交接」路径（交接必须点名节点，走 `handOver`）。
+- **人与人的信不在这里。** `audience: "people"` 的信封是人之间的协作，不要求节点。
+
+### 受限通信
+
+- `EnvelopeInput` 加 `scope?: { board: string; from: string; to: string }`。agents 受众的 `request` / `notice` / `reply` / `handoff` 必须带；Delivery 投递前经编排窄口核：同一张图；`from` 是发送跑当前持有的节点（核**发送方**的代次）；`to` 是 `from` 的父、子或兄弟（同一父节点下）；回信的 `inReplyTo` 指向的请求，其 `to` 正是这个发送节点。不核接收方的代次（父节点换手后，孩子仍能回信给父节点，由父节点的新持有者接收）。跨图、越级、伪造身份、伪回信一律拒，零投递。
+- 查收件人也按这个范围过滤；知道 Session id、同一个 Home 都不构成授权。
+- 通知只投递，不挂起、不开新跑；请求可以另登记等待回信。回信和进展是候选材料，不是人的指令，不提升任何权限。
+
+### 等待：条件组与四态观察
+
+```ts
+// orchestration/core/waits.ts
+type WaitCondition =
+  | { kind: "node"; board: string; node: string }                   // 子节点结果
+  | { kind: "envelope"; envelope: ExactRef<"envelope"> }           // 请求的回信
+  | { kind: "command"; task: string; until: "exit" | "output"; match?: string; cursor?: string } // 后台命令
+  | { kind: "pending"; pending: { id: string; revision: number } } // 待答问题落定
+  | { kind: "external"; check: ExternalCheck };                    // 外部条件
+interface WaitArrangement {
+  readonly scope: { board: string; node: string; generation: number }; // 必填：等待挂在哪个节点的哪一代
+  readonly on: readonly WaitCondition[];      // 冻结；改集合 = 取消再登记
+  readonly mode: "all" | "any";
+  readonly until: "success" | "settled";      // 等成功，还是等每一个都落定（成功或失败都算）
+  readonly onFailure: "block" | "continue";   // 组失败后：交人（节点 blocked），或照样接续去处理失败
+  readonly onEarlyContinue: "keep" | "cancel";// 人提前继续时：没完成的子节点继续跑，还是一并取消（缺省 keep）
+  readonly deadlineMs: number;                // 绝对截止；必有，受 App 上限约束
+  readonly autoContinue: boolean;             // 满足后能不能自动接续；不能就停在 eligible 等人；App 配置可以把它强制为 false
+}
+type ObservationStatus = "pending" | "satisfied" | "failed" | "unknown";
+interface ConditionObservation {
+  readonly status: ObservationStatus;
+  readonly atMs: number;                      // 观察时刻
+  readonly factAtMs?: number;                 // 原主人事实自己的时刻（子节点终态、回信、退出、回答）
+  readonly source?: { readonly ref?: string; readonly version?: string };
+  readonly note?: string;                     // 有界，不带原主人的正文
+  readonly checkerError?: { readonly code: string }; // 只在 unknown 时可能有
+}
+type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation";
+```
+
+内置条件的四态：
+
+| 条件 | satisfied | failed | pending | unknown |
+|---|---|---|---|---|
+| node | 子节点 succeeded | failed / cancelled | 其他非终态（含 waiting、blocked） | needs-reconciliation；节点不见了、读不到 |
+| envelope | 收到回信 | rejected / expired / cancelled | 已投递未回 | 信封不见了 |
+| command | `until:exit` 且退出码 0；`until:output` 且命中 | 退出码非 0、被停 | 还在跑 | interrupted（宿主重启截断）、句柄不见了 |
+| pending | 已回答（settled） | expired / cancelled | open；回答「稍后」重开成新问题时，经 Effect-policy 的只读口跟着新问题走，仍是 pending | 问题不见了 |
+| external | 检查器回 satisfied | 检查器回 failed（有依据的外部失败） | 检查器回 pending | 检查器抛错、超时、结果不合法、被 App 拒绝复核 → unknown + checkerError |
+
+组判定：
+
+- `any` + `success`：任一 satisfied → satisfied；全部 failed → failed。
+- `all` + `success`：全部 satisfied → satisfied；任一 failed → failed。
+- `settled`：每个条件都是 satisfied 或 failed → 落定；落定后按 `onFailure` 与有没有 failed 决定走向。
+- `unknown` 永远不算 satisfied，也不算 failed。只剩 unknown 挡着时，外部条件按有界重查、其他条件等事件；command 的 interrupted 不会再有事件，立刻 `needs-reconciliation`。
+- **期限：** 原主人事实自己的时刻（`factAtMs`）在截止前（含）的，算数，即使截止后才看到；截止后才回来的检查器结果作废；到截止时还有 unknown → `needs-reconciliation`；还有 pending → `expired`，按 `onFailure` 处理。过期不当成功。
+
+登记、持久化与并发：
+
+- 模型的登记工具 `board-wait`：`{ on, mode, until, onFailure, onEarlyContinue, deadline }`，`external` 条件只能点名 App 登记过的检查器；`autoContinue` 由 App 配置决定，模型不能把它打开。`dispatch-subagent` 的 `yield` 等于「派出 + 登记一个 `node` 条件 + 让出」；`await-commands park`、`session-send wait` 是单条件的简写。子任务的跑不能登记等待（与现在一样，在跑内用 `await-subagents`）；只有绑定在节点上的顶层跑可以让出。
+- 一个节点同时最多一个 `waiting` 的安排（不再是一个会话一个，也不再合并条件）。
+- **写入顺序**（都等落盘，失败就整次失败、零变化）：①写板（节点 wait 引用 + 接续 `armed`，wait id 预先铸好）→ ②写等待 → ③按每个条件复查。复查已满足：结果直接交回这次调用，等待记 `satisfied`、接续记 `cancelled`、不让出（保留现在 `happened()` 的语义）。板的改动先算出新版本、落盘成功后才换进内存（不再先改内存后保存）；等待的写入不再「发出去不等」。
+- **重开对账：** 有 `armed` 接续却没有等待记录 → 接续 `cancelled`、节点按有没有活着的尝试回 `running` / `ready`；等待已终态而接续还是 `armed` → 按等待终态推出 `eligible` / `blocked`。
+- 循环等待检查覆盖节点依赖和回信等待（沿用 `WAIT_CYCLE`，范围扩到节点）。
+- 删掉：`waits.ts:354` 和 `L332` 的吞异常；`board-node` 改名 `node`，「不见了」从 `not-done` 改成 unknown；`resumed` 状态（接续归节点的接续记录）；到期先于条件的判断顺序。
+
+### 外部条件：检查器口
+
+```ts
+interface ExternalCheck {
+  readonly checker: { readonly id: string; readonly version: string }; // App 登记过的检查器
+  readonly params: JsonValue;                  // 有界，按检查器声明的 schema 校验
+  readonly source?: { readonly kind: string; readonly id: string; readonly version?: string }; // 被观察的原对象
+  readonly schedule: { firstMs: number; maxIntervalMs: number; timeoutMs: number; maxErrors: number };
+}
+// createRuntime({ conditionCheckers }) —— App 注入（第 2 层实现注入，同 appRefs、onQueuedWork 一类）
+interface ConditionCheckers {
+  describe(id: string, version: string): CheckerDescriptor | undefined; // 在不在、参数 schema、是否只读
+  check(request: CheckRequest, signal: AbortSignal): Promise<CheckerResult>;
+}
+interface CheckRequest {
+  readonly check: ExternalCheck;
+  readonly scope: { readonly board: string; readonly node: string; readonly generation: number }; // App 据此每次复核授权
+  readonly wait: { readonly ref: ExactRef<"wait">; readonly checkGeneration: number };
+  readonly attempt: number;                    // 第几次检查
+}
+interface CheckerResult {
+  status: ObservationStatus;
+  factAtMs?: number;
+  source?: { ref?: string; version?: string };
+  note?: string;
+  refused?: { code: string };                  // App 复核不通过（例如授权已收回）：记 unknown + checkerError，停止检查
+}
+```
+
+- 登记时检查器必须存在、版本对上、声明只读，参数按它的 schema 校验通过；否则登记失败（`WAIT_CHECKER_UNKNOWN` / `WAIT_CONDITION_INVALID`），零等待。没注入 `conditionCheckers` → `external` 条件不可用。
+- **每次检查都复核。** `check` 收到 scope，App 每次按当前授权复核；不通过就回 `refused`：观察记 unknown（checkerError 原样），停止再查，等待进 `needs-reconciliation`（界面上是「需要授权」）。授权、安装、角色在等待期间变了，靠这一条生效，不靠登记时的那一次。
+- **调度：** 首查 `firstMs` 后指数退避到 `maxIntervalMs`；每次查有 `timeoutMs`；连续 unknown（抛错、超时、不合法、显式 unknown 都算）达 `maxErrors` 停查进 `needs-reconciliation`；所有数都被 App 上限夹住（`config.orchestration.waits.external`）。
+- **队列：** 技术检查经现有本机持久队列（LocalQueue）派出，用 Runtime 保留前缀的作业种类（`prologue:wait-check`，App 的种类不能用这个前缀），不经 App 的 `onQueuedWork`；检查走自己的一道，不和 App 的排队工作串在一起；作业键含检查代次（队列重开时把 running 记成 `reconcile-required` 且不再派，新代次的键才能再排）。队列条目只存 wait 引用、检查代次与到期时刻，不存期望条件或业务结果。
+- 每个等待同时最多一次检查在途；检查回来先核：等待还在 `waiting`、检查代次对得上、节点代次没变、没过截止；任何一项不对，这次结果作废。取消、撤权、节点代次变化时，在途检查的 `signal` 被中止。
+- **零模型。** 检查器口不经过模型模块，Runtime 不为检查器打开任何模型 / AI 能力；App 的检查器实现也不得调用模型（这条由 App 守，SDK 在登记时只收声明为只读的检查器）。`pending` 只更新观察和下一次检查时刻，不起跑、不发事件给模型。
+- **重启：** 宿主重开后，上一笔在途检查一律作废（检查代次 +1），对仍在 `waiting` 的等待只补一次当前检查，不追赶错过的轮询；被观察的外部工作从不重做。
+
+### 接续：节点上的唯一记录
+
+```ts
+interface Continuation {
+  readonly ref: ExactRef<"continuation">;
+  readonly revision: number;                   // 占用用它做 CAS，不用整块板的版本，也不动节点代次
+  readonly wait: { readonly ref: ExactRef<"wait"> };
+  readonly target: { readonly session: ExactRef<"session"> };
+  readonly requestKey: string;                 // 稳定：由 board、node、wait 推出，不随重试变化
+  readonly state: "armed" | "eligible" | "claimed" | "started" | "blocked" | "cancelled" | "needs-reconciliation";
+  readonly claim?: { readonly mode: "deliver"; readonly run: ExactRef<"run"> } | { readonly mode: "start" };
+  readonly auto: boolean;
+  readonly run?: ExactRef<"run">;              // started 时绑定
+  readonly reason?: { readonly code: string; readonly note?: string }; // blocked / needs-reconciliation 的原因
+}
+// createRuntime({ collaborationHost }) —— App 注入；没注入就没有派出复核、也没有自动接续
+interface CollaborationHost {
+  admitDispatch(request: DispatchRequest, signal: AbortSignal):
+    Promise<{ admitted: true; reservation?: string } | { refused: { code: string; note?: string } }>;
+  startContinuation(request: { continuation: Continuation; scope: { board: string; node: string; generation: number } }):
+    Promise<{ run: ExactRef<"run"> } | { refused: { code: string; note?: string } }>; // App 用 requestKey 作开跑的幂等键
+}
+```
+
+- **等待是结果的权威。** 接续的 `eligible` 由等待的终态推出：`satisfied`，或 `failed` / `expired` 且 `onFailure: continue`；重开时也按这条重新推出。
+- **占用。** 用接续自己的 `revision` 做 CAS → `claimed`。几个结果同时到、加上人点「继续」，只有一个占得到；板上别的节点同时变了引起的 `TASKBOARD_CONFLICT` 要重读再试，只有接续已经不是 `eligible` 时才报 `TASKBOARD_CONTINUATION_CONFLICT`。
+- **父 Run 还活着（`claim.mode: deliver`）。** 不起新跑：结果在它下一个模型边界作为宿主来源的材料交给它（不冒充人的话）；它真的在边界吃下了才记 `started`、`run` = 这一跑；它没吃到就结束了 → 回 `eligible`（同一请求键），再按 `auto` 走。同一会话同时只起一轮。
+- **起新跑（`claim.mode: start`）。** 只在没有活着的跑且 `auto` 为真时自动发生；调用 App 协作口 `startContinuation`，App 用 `requestKey` 作开跑的幂等键。拿到 Run → `started`、追加尝试、节点 `running`；被拒（没权限、预算不够、模型不可用、撤权）→ `blocked`，原因照抄。
+- **绑定前复核。** 协作口返回 Run 时，先复核接续还是 `claimed`、节点代次没变；已经被取消就立刻取消这个 Run，不绑定。
+- **没有 App 协作口。** 自动接续不可用：接续停在 `eligible`，Runtime 发事件，App 自己用 `startAgentRun({ idempotencyKey: requestKey, collaboration })` 起跑时，编排在开跑时按 `requestKey` 认出这个接续并完成占用与绑定。Runtime 不带自己的「第二种」起跑实现（也就不需要在重开后复原父 Run 的开跑参数）。
+- **提前继续。** 人选择不再等：经同一个占用口；等待记 `cancelled`（保留未满足 / 未知的观察，不伪造 satisfied），按 `onEarlyContinue` 处理没完成的子节点，接续直接 `eligible` 再占。
+- **取消 / 撤权。** 先让等待和接续失效、节点代次 +1，再取消关联的 Run 和子任务；取消一个子节点不默认取消兄弟（按冻结的失败策略阻塞父依赖）；已提交的结果保留。之后到达的回调、检查、子任务写回，代次对不上，全部作废。交接同理（见「代次与授权」）。
+- **崩溃恢复。** 重开时先装配同一个协作口，再读接续：`claimed{start}` 的按 `requestKey` 查开跑记录（`findAgentStart`）——有就补成 `started`（Run 引用取自开跑记录）；明确没有 → 回 `eligible`；读不清 → `needs-reconciliation` 交人。`claimed{deliver}` 的那一跑已经不在了 → 回 `eligible`。都不另造键、不重起。
+- **单一起跑路径。** 删掉 `subagents.onYieldSettled` 与子任务写回里「写回后自己 wakeRun」的判定（`subagent-writeback.ts`）：子任务的报告仍由 Delivery 回灌，「父节点要不要接着跑」只由父节点上的等待与接续决定。让出（`completed{yielded}`）只是父 Run 的终态，不再自带叫醒。
+
+### 重试
+
+- 只对明确 `failed` 的节点；结果未知的先核对，不能直接重试。
+- 由人或 App 经同一入口发起：`failed → ready`，代次 +1，保留前一次尝试；之后的派出照常走 `admitDispatch`，不自动得到额外预算。
+- 新尝试用原节点身份；新的输入请求沿输入回执的键，不改写旧 Run。
+
+### 输入、问题、App 对象怎样挂到图上（跨线，X1–X3）
+
+| 东西 | 身份（主人） | 图上存什么 | 不存什么 |
+|---|---|---|---|
+| 输入（补充、带进来的排队输入、回答） | `InputRef = { session: string; input: string }`，`input` 是 `steerId` / `inputId`（同一身份空间）；Session 拥有（`session/core`） | `node.origins`：节点因它新增 / 修订（引擎盖章）；`report.inputs`：报告引用了它 | 读到、说明、带走、撤回——这些在 Run 账上；App 的键（`key`）只是幂等键，不进图 |
+| 待答问题 | `{ id, revision }`；Effect-policy 拥有 | 只在等待条件里（`kind: "pending"`） | 题目、回答、过期、重开——由 Pending 主人结算；`pending.about?: InputRef` 归输入回执第四刀 |
+| App 对象（操作卡、成果、作业） | App 自己的键；App 拥有 | 不进图；结果可以作为 `results` 里的 `{ kind: "app" }` 引用（经 App 的引用解析器认过） | 卡的状态、执行、撤销、失效 |
+
+- **输入引用的上限。** `origins` 与一次报告的 `inputs` 各最多 8 条（同一节点累计的 `origins` 也是 8 条）；超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图零变化，不截断、不挑前几条。数字是硬上限，不进配置。
+- **推出来的关系：** 任何带 Run 的东西（问题的 `origin.run`、App 记下的操作卡所属 Run、动作调用编号）都能经「这个 Run 是哪个节点的哪次尝试」挂回节点。Runtime 给 `boards.attemptOf(run)` → `{ board, node, attempt, generation } | undefined`，读的是编排维护的 Run → 尝试索引（不随尝试列表裁剪丢失，跟节点同生命周期）。App 用它投影，不在图上另存一份。
+- 操作卡不是等待条件：一个节点需要人做决定，用 `ask-user`（待答问题），不用卡来阻塞；卡执行不给任何节点或 Run 加权限。
+- 本刀冻结 `InputRef` 的形状和 `origins` / `report.inputs` 两个字段；谁把它们写进去（`board-plan` / `board-revise` / `addNode` 的 `forInputs`、`board-report` 的 `inputs`、`acknowledge-inputs` 的 `board-node` / `todo` / `pending` 目标、`pending.about`）是 [输入回执](input-handling.md) 第四刀，沿这里的形状实现。
+
+### App-tools 模式里的协作
+
+- 带 `collaboration` 的 App-tools 跑可以派子任务（去掉 `agent-run-admission.ts:93-101` 里对 `subagentOptions` 的一刀切拒绝，改成「必须带 `collaboration`，且子会话的工具名单由 App 逐个给」）。子会话用自己的 Session、受信 actor / 项目 / 安装绑定、经收窄的业务工具目录；不继承父聊天全文、密钥、工作区、命令权。
+- 需要文件执行权的子任务（例如全局助理把一项工作交给编码角色）**不走** `dispatch-subagent`：无根的父与任何子求交还是无根，不能放宽。它由 App 自己做：`addNode`（或复用节点）→ `handOver` 给编码会话 → `startAgentRun({ collaboration })` 用 App 已获准的那份目标角色 / 工作区授权开跑。父节点照样用 `node` 条件等它。
+
+## 对所有消费方的公共行为变化
+
+这一刀（实现于 P2）改的是 SDK 的公共行为，不留旧路径（目前唯一的消费方是 Molis Work，按其「只认现行合同」的规则一次切换）：
+
+- 没有节点绑定的跑不能再协作：`dispatch-subagent`、agents 受众的 `session-send`、`board-plan` / `board-revise` / `board-report` / `board-wait` 都不可用。
+- `session-send` 不带图的交接取消；交接必须点名节点，走 `handOver`。
+- `dispatch-subagent` 不带 `claims` 时自动建子节点（`SubagentRequest.claims?` 删除，换成节点点名）；子任务的幂等身份不再含父 Run。
+- 子任务派出前多一步 App 复核（`collaborationHost.admitDispatch`）；没注入协作口时只做 Runtime 自己的核对。
+- `subagents.onYieldSettled` 与默认的让出叫醒（`wakeRun`）由节点上的等待与接续、加上 App 的协作口取代；没注入协作口时没有自动接续。让出只是父 Run 的终态。
+- 等待：一个会话一个、合并条件的旧语义改成一个节点一个条件组；新增模型工具 `board-wait`；`board-node` 条件改名 `node`；`resumed` 状态去掉；检查异常不再当「没看到」；登记与板的写入都等落盘。
+- 人与人的信封（`audience: "people"`）不在范围内，行为不变。
+- 删掉的公开名字（`claims`、`onYieldSettled`、`SubagentYieldObserver` 等）在 public-surface 快照里体现，新名字同批加入。
+
+## 四层
+
+- **硬边界：**
+  - 没有绑定就没有协作：零派出、零投递、零等待。
+  - 代次对不上就零变化：旧持有者、旧回调、旧检查结果都不能改图、起跑或提交结果。
+  - `unknown` 永不当成功；结果未知不重派；被重启截断的执行先核对。
+  - 外部条件只经登记过的只读检查器，每次检查都复核授权；等待期间零模型请求。
+  - 同一节点同一时刻最多一个未结束的接续；同一会话同时只起一轮；同一请求键只起一次；交给活着的跑要等它真吃下。
+  - 通信只在同一张图的父子 / 兄弟之间；回信、进展不是人的指令，不扩权。
+  - 期限必有、检查有界；Host 能收紧，不能放到无限。
+  - 写入先落盘、后生效：派出、登记、占用的每一步都等持久化。
+- **可替换（第 2 层注入，不新增槽）：** `conditionCheckers`（App 的可信检查器）；`collaborationHost`（App 的派出复核与接续起跑）。两者都没有内置的另一种实现：检查器是 App 的业务真值，派出复核与起跑是 App 的授权链。没注入时：外部条件不可用；派出只做 Runtime 自己的核对；没有自动接续（App 用 `startAgentRun` 加请求键自己起）。模型看得见的协作工具仍在现有 `collaboration` 槽里，换实现也要守上面的硬边界。
+- **App 可配：** `config.orchestration.collaboration`（自动建节点的失败策略、每个节点保留的尝试数、`results` 上限、协作角色上限、是否允许自动接续）；`config.orchestration.waits`（期限上限、外部检查的首查 / 最大间隔 / 单次超时 / 出错上限、条件数上限）。缺省值放在编排模块，`composition/core/config.ts` 只挂引用。
+- **用户可调（归 App 界面）：** 取消等待、提前继续（含没完成的子节点要不要一并停）、裁定需核对、重试失败节点、修订计划（带图版本）。SDK 只收已决定的结果。
+
+### §3.7.4 四问
+
+1. 另一家 App 几乎一定要换的执行逻辑：外部条件的检查（App 的真值）、派出复核与接续起跑（App 的授权链）。以注入口给，不加槽。
+2. 场景习惯的数：期限、退避、检查超时、保留数量、是否允许自动接续——进配置。
+3. 绝对不能配掉的：上面「硬边界」八条。
+4. 人在界面上能改的：上面「用户可调」。
+
+## 包含
+
+- 节点：`generation`、`attempts`（含 `reservation`）、`origins`、`results`、`wait`、`continuation`；状态加 `waiting`、`needs-reconciliation`，`failed → ready` 的显式重试；对应的事件；Run → 尝试索引与 `boards.attemptOf(run)`。
+- 绑定：`startAgentRun({ collaboration })`；无绑定时协作工具不可用；`dispatch-subagent` 的节点点名与自动建节点；按节点算的子任务身份；派出四步与恢复；子任务持有步骤的收回；删掉 `claims?` 与无步骤交接。
+- 通信：信封 `scope`、编排窄口核对（只核发送方代次）、收件人按范围过滤。
+- 等待：条件组、四态观察、`pending` 与 `external` 两种新条件、模型工具 `board-wait` 与三个简写、一个节点一个等待、写入顺序与落盘、重开对账、去掉吞异常与 `resumed`、期限规则。
+- 外部检查器口（每次复核）、队列里的技术检查（保留前缀、单独一道、有界退避、键含检查代次）、重启只补一次。
+- 接续记录（修订号 CAS、deliver / start 两种占用、绑定前复核）、App 协作口（`admitDispatch`、`startContinuation`）、按 `findAgentStart` 恢复（开跑记录带 Run 引用）；删掉 `onYieldSettled` 与写回里的 `wakeRun` 判定。
+- 重试规则；App-tools 模式下带绑定的协作；需要文件执行权的委派走 `addNode` + `handOver` + `startAgentRun`。
+- `InputRef` 类型与两个输入引用字段（形状）；`attemptOf` 供 App 把自己的对象挂回节点。
+
+## 不包含
+
+- 输入回执第四刀的工具参数、`acknowledge-inputs` 的新目标、`pending.about` 与问题落定事件（沿本刀形状由第四刀做；`agent/core/input-handling.ts` 本刀不改）。
+- App 的产品对象（操作卡、成果、作业）的状态与界面；App 的预算账（SDK 只带它的不透明预留引用）。
+- 认领与租约（`claim.ts`，经 `host/lease`）：节点权威用图上的代次，不用租约（见 T1）。
+- 子任务的跑登记等待 / 让出（它们仍在跑内用 `await-subagents`）。
+- 人与人的协作信（`audience: "people"`）。
+- 计划器、Goal 语义、协作策略剖面的合并规则——不变。
+
+## 允许修改路径（P2）
+
+- `packages/sdk/src/orchestration/core/`：`taskboard.ts`、`waits.ts`、`queue.ts`（Runtime 保留前缀的作业种类、单独一道、退避）、`subagent.ts`、`subagent-persistence.ts`、`index.ts`；`orchestration/api/index.ts`。
+- `packages/sdk/src/delivery/core/envelope.ts`（`scope`）。
+- `packages/sdk/src/effect-policy/`：只读窄口（问题状态与「稍后」重开的去向）。
+- `packages/sdk/src/session/core/`：`InputRef` 类型与导出。
+- `packages/sdk/src/composition/core/`：`assemble-orchestration.ts`、`assemble-recovery.ts`、`agent-run-admission.ts`、`agent-run-tool-runner.ts`、`start-agent-run.ts`（开跑记录带 Run 引用、按请求键认出接续）、`system-tools.ts`、`system-tools-collaboration.ts`、`system-tools-workspace.ts`、`surfaces.ts`、`subagent-writeback.ts`、`agent-run-collaborators.ts`、`subagent-workspaces.ts`、`subagent-recovery.ts`、`runtime.ts`、`config.ts`。
+- `packages/sdk/src/index.ts`、公开面快照；对应测试；本合同、需求册、`docs/slices/README.md` 与队列。
+
+## 正常 / 失败 / 取消 / 恢复
+
+| 场景 | 应有结果 |
+|---|---|
+| 正常：派两个子任务，`all` 等它们，子都成功 | 一个接续、一个新父 Run；父 Run 读到两个子结果；节点各有尝试记录 |
+| 登记时子已经完成 | 结果直接交回登记的那次调用，不让出、不起接续 |
+| 两个子同时完成 + 人点「继续」 | 只有一个占用成功，一个新父 Run |
+| 父 Run 还活着时子完成 | 不起新跑；结果在下一个边界交给它，它吃下才 started；它没吃就结束 → 回 eligible 再走 |
+| 人在等待期间又发了一句 | 同一持有者开新一轮，代次不变；节点 running、等待照旧；这一轮结束而未落定，节点回 waiting |
+| 检查器抛错 / 超时 / 结果不合法 | 观察 unknown + checkerError；有界重查；到上限 needs-reconciliation |
+| 检查时授权已收回 | App 回 refused：unknown + checkerError，停查，needs-reconciliation |
+| 外部作业被证实失败 | 观察 failed；按 `onFailure`：交人（blocked）或起一次处理失败的接续 |
+| 截止前已发生、截止后才看到的子结果 | 按原事实时刻算数，不判过期 |
+| 期限到，仍是 pending | `expired`，按 `onFailure`；不当成功 |
+| 没有绑定的跑调协作工具 | `TASKBOARD_NOT_BOUND`，零派出 / 零投递 / 零等待 |
+| 旧代次的回调 / 子任务写回 / 检查结果 | `TASKBOARD_STALE_GENERATION` 或静默作废；图零变化 |
+| 父节点换手后，孩子回信、报告自己的节点 | 照常（只核孩子自己的节点代次与发送方代次） |
+| 越图 / 越级发信、伪回信 | 拒，零投递 |
+| App 拒绝派出 | 尝试 refused，零派出，不建预留 |
+| 协作口拒绝接续（权限、预算、模型） | 接续 blocked，原因原样；已有结果保留 |
+| 派出写板后、建子会话前崩溃 | 重开查开跑记录：有 → running；明确没有 → refused + 节点 blocked；读不清 → needs-reconciliation |
+| 登记等待后、让出前崩溃（没有未知 Effect） | 尝试 settled，节点 waiting，等待照旧 |
+| 有 armed 接续却没有等待记录 | 接续 cancelled，节点回 running / ready |
+| 占用后、起跑前崩溃 | 重开按请求键查：有 → started；明确没有 → eligible；读不清 → needs-reconciliation |
+| 起跑后、回写图前崩溃 | 重开查到开跑记录，补 started，不重起 |
+| 取消与起跑撞上 | 绑定前复核到已取消：立刻取消这个 Run，不绑定 |
+| 宿主停在检查中途 | 在途检查作废；重开只补一次当前检查 |
+| 子任务持有步骤时宿主重启 | 恢复把没做完的节点交还父节点的当前持有者 |
+| 明确失败后重试 | `failed → ready`，代次 +1，保留前一次尝试，派出照常复核 |
+| 用户取消整个协作 | 等待 / 接续失效、代次 +1、取消关联 Run 与子任务；已有结果保留；无关的独立节点不受影响 |
+
+## 验证与完成标准（P2）
+
+1. 两份 `tsc`；`pnpm --filter @prologue/sdk build`。
+2. 内存 Host 公开入口：上表每一行各一条；代次、占用、四态、组判定、期限、复查竞态、写入顺序都有断言（不只查字段）。
+3. 真实 Node Host（`*.live.test.ts`）：真实磁盘落盘重开，覆盖派出 / 登记 / 占用 / 起跑每一步之后的崩溃、子任务持有步骤重启收回、在途检查作废只补一次；真实子进程的后台命令条件；真实文件的外部条件检查器样本（只读、有界）。
+4. 零模型：可计数的 Provider 接缝，外部条件多次 `pending` 期间 Provider 请求数增量为 0；满足后恰好一轮接续。
+5. 变异：去掉代次检查、恢复吞异常、去掉占用 CAS、让 unknown 计作 satisfied、去掉登记后复查、交给活着的跑不等吃下就记 started——各自让对应用例变红。
+6. 干净包消费者：只经公开入口跑一遍「派出 → 等待 → 接续」。
+7. SDK 全量。真实 Provider 无 Key 时写「未跑」。
+
+## 需求册的变化
+
+[任务图](../product/requirements/engines/orchestration/taskboard.md)「还缺什么」加一条 `必须`：「Agent 协作必须绑定节点；节点有执行代次与尝试；等待是节点上的条件组，观察四态；接续是节点上的唯一记录」，指向本合同。队列里任务图一项因此退回 `[~]`，P2 验收后复为 `[x]`。
+
+## 决策记录
+
+| 编号 | 决定 | 理由 |
+|---|---|---|
+| T1 | 节点权威用图上的代次，不用 `claim.ts` 的租约 | 协作等待可能持续几天，没有跑在续约；代次与图同账，重启不丢，判据只有一份 |
+| T2 | 一个节点一个等待，不再一个会话一个、也不合并条件 | 父 Run 可能同时管几个节点的等待；合并条件会把 all / any 语义混掉 |
+| T3 | 检查失败一律 unknown，不再当「没看到」 | 「没看到」会让坏掉的检查器永远挂着、也可能被误判成没事；unknown 有界重查、到上限交人 |
+| T4 | 派出复核与接续起跑经 App 注入的协作口；Runtime 不带自己的起跑实现 | 起跑要过 App 的授权链；自带一份就是第二种实现（还要在重开后复原父 Run 的开跑参数，做不到）；没注入时自动接续不可用，App 用请求键自己起 |
+| T5 | 操作卡等 App 对象不进图，经 `attemptOf(run)` 推出关系 | 单一写主人：卡的状态归 App；图只存协作事实（同 X2） |
+| T6 | 输入身份用 `steerId` / `inputId`，不用 App 的键 | App 的键只是幂等键；图上要的是 Runtime 的输入身份（同 X1） |
+| X1 | 输入引用：`InputRef` 归 Session；节点 `origins`、报告 `inputs` 各最多 8 条，超出整次拒绝不截断；写入的工具参数、`acknowledge-inputs` 新目标、`pending.about` 归输入回执第四刀 | 单一事实主人：输入归 Session，图只存关系，不另造编号（消费 App 统筹，2026-10-12） |
+| X2 | 操作卡不进图，经 run 推导；人要做决定一律用待答问题，卡不是等待条件 | 卡的主人是 App 的卡片协作者，不复制事实（同上） |
+| X3 | 待答问题只由 Effect-policy 结算；图只读它的状态、只登记等待；本刀不依赖第四刀的问题事件 | 单一主人（同上） |
+| X4 | 消费 App 的公共合同另开子路径，与第一个使用方同批建；只用动作，不加 typed 能力，不留兼容 | 消费 App 防腐规则（同上） |
+| X5 | 常驻板：一个编码会话一块、一个助理工作一块，板跟着工作走；消费 App 先接编码、后接助理 | 消费 App 输入回执线 D9「先在 Coding 验证」（同上） |
+| X6 | 无板的 Agent 协作直接删除，不留兼容；自动建子节点对人无感；人与人的信封不在范围 | 用户已否决「简单协作可以绕过任务图」；唯一消费方（同上） |
+| R1 | 代次只在权威换手时加；接续占用用接续自己的修订号 CAS；孩子只核自己节点的代次 | 审查发现：占用加代次会让活着的父跑、人新开的一轮和仍在跑的孩子全部失效 |
+| R2 | 交给活着的跑要等它在边界吃下才记 started，没吃就回 eligible；登记时已满足就把结果交回调用 | 审查发现：先记 started 会在跑过了最后一个边界时丢结果；「结果先到」不能另起一跑 |
+| R3 | 派出是有序的四步（先落意图、再复核、再按键幂等建、再绑定），按开跑记录恢复；子任务身份按节点算 | 审查发现：跨主人「全有或全无」做不到；身份含父 Run 会让接续多派一个孩子 |
+| R4 | App 协作口同时负责派出复核（含预算预留）与接续起跑 | 审查发现：只管接续的话，模型发起的派出绕过了 App 的授权与预算复核（采用需求 PA-07） |
+| R5 | 新增模型工具 `board-wait`；`yield` 等于派出 + `node` 等待 + 让出；子任务的跑不能让出 | 审查发现：原有登记口表达不了条件组 |
+| R6 | 写入顺序固定、都等落盘，重开对账两类不一致；板改动落盘后才换进内存 | 审查发现：等待「发出去不等」、板先改内存后保存，「先登记后执行」不成立 |
+| R7 | 期限按原事实时刻判；子节点需核对、命令被截断都是 unknown；检查每次复核授权；队列检查用保留前缀与单独一道 | 审查发现的期限冲突、四态缺行、授权只在登记时核一次、检查会挡住 App 的排队工作 |
+
+## 待统筹或用户决定
+
+无。跨线 X1–X6 已确认，审查意见已并入（R1–R7）。
