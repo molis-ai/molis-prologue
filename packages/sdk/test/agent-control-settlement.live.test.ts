@@ -118,7 +118,7 @@ describe("打断：同 Run 继续，取消优先", () => {
     const probe: MemoryHostPrepareProbe = {};
     const inner = createMemoryHost({ script: { turns: [says("first response"), says("after both instructions")] } }, probe);
     const { runtime, session, run, control, seen, ended } = await boot({ host: inner, probe });
-    const receipts: Promise<void>[] = [];
+    const receipts: Promise<unknown>[] = [];
     run.subscribe(event => {
       if (event.type === "text-delta" && event.text === "first response") {
         receipts.push(control.steer({ text: "first: read current files" }), control.steer({ text: "second: leave tests unchanged" }));
@@ -133,8 +133,11 @@ describe("打断：同 Run 继续，取消优先", () => {
       const texts = messages.map(message => message.content);
       expect(texts.indexOf("first response")).toBeLessThan(texts.indexOf("first: read current files"));
       expect(texts.indexOf("first: read current files")).toBeLessThan(texts.indexOf("second: leave tests unchanged"));
+      // 编号由 Runtime 铸（跨 Run 不重复），按收下的顺序放进上下文。
+      const ids = (await Promise.all(receipts) as { steerId: string }[]).map(receipt => receipt.steerId);
+      expect(new Set(ids).size).toBe(2);
       expect(seen.filter(event => event.type === "steer-applied")).toEqual([
-        { type: "steer-applied", steerId: "steer-1" }, { type: "steer-applied", steerId: "steer-2" },
+        { type: "steer-applied", steerId: ids[0] }, { type: "steer-applied", steerId: ids[1] },
       ]);
       const replay = await session.replay(run.ref);
       expect(replay).toEqual(seen);

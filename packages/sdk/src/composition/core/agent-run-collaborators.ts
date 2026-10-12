@@ -28,6 +28,7 @@ export function wireRunCollaborators(
   scope: Pick<
     RuntimeScope,
     | "runtime"
+    | "domainId"
     | "runtimeConfig"
     | "ledgerFailures"
     | "live"
@@ -98,10 +99,29 @@ export function wireRunCollaborators(
       if (control.shouldStop() || isTerminalRunState(launch.run.state) || !runCells.emitToRun || !runCells.flushRunProgress) {
         throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this steer could be accepted; keep the input for a new run.");
       }
-      runCells.emitToRun({ type: "prompt", role: "user", text: input.text, atMs, steerId });
+      runCells.emitToRun({
+        type: "prompt", role: "user", text: input.text, atMs, steerId,
+        // 缺省是人：账上只在不是人说的时候写来源，人的那一条和以前一样。
+        ...(input.source === undefined || input.source === "person" ? {} : { source: input.source }),
+        ...(input.about === undefined ? {} : { about: input.about }),
+        ...(input.key === undefined ? {} : { key: input.key }),
+      });
       await runCells.flushRunProgress();
     },
     onSteerApplied: (steerId) => { runCells.emitToRun?.({ type: "steer-applied", steerId }); },
+    /*
+     * 编号跨 Run 不重复：和 Run 的编号同一个来源。后面要拿它指回旧输入（纠正）、
+     * 要让没读到的那一条带着同一个身份进下一跑——每一跑都从 steer-1 数起的话，两件事都做不成。
+     */
+    newSteerId: () => `steer-${scope.domainId()}`,
+    onSteerWithdrawn: async (steerId) => {
+      if (control.shouldStop() || isTerminalRunState(launch.run.state) || !runCells.emitToRun || !runCells.flushRunProgress) {
+        throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this withdrawal could be recorded.");
+      }
+      runCells.emitToRun({ type: "steer-withdrawn", steerId });
+      await runCells.flushRunProgress();
+    },
+    onSteerRead: (steerIds, callId) => { runCells.emitToRun?.({ type: "steer-read", steerIds, callId }); },
     /*
      * 换模型先核两样：协议装了没有、这一跑冻住的 params 新协议支不支持。
      * 和一次调用同一条判据——发出前失败，不删字段、不降级。

@@ -7,6 +7,7 @@ export type {
   NativeContentBlock,
   ResourceBinding,
   StartRunInput,
+  SteerSource,
   StreamParser,
   TodoItem,
   TodoState,

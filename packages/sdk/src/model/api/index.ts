@@ -6,6 +6,7 @@ export type {
   NativeContentBlock,
   ResourceBinding,
   StartRunInput,
+  SteerSource,
   ToolCall,
   ToolSpec,
   WireMessage,

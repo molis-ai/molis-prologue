@@ -268,6 +268,7 @@ export async function runtimeStartAgentRun(
   scope: Pick<
     RuntimeScope,
     | "runtime"
+    | "domainId"
     | "input"
     | "assembled"
     | "posture"

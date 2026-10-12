@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { ModelTarget } from "../../model/core/index.js";
+import type { ModelTarget, SteerSource } from "../../model/core/index.js";
 import type { FrozenStart } from "./start-input.js";
 
 /**
@@ -30,6 +30,30 @@ export interface SteerInput {
    * 打断的选项。**打断不是取消**：这一跑接着走，只是当轮的话不要了。
    */
   readonly interrupt?: boolean;
+  /**
+   * App 的幂等键。同键同内容（文本、来源、指向）再来一次，回的是原来那一条——
+   * 不再落账，也不再打断一次；同键换了内容是冲突。键要当得了寻址片段。
+   * 键表只在这一跑里。
+   */
+  readonly key?: string;
+  /** 谁说的。缺省是人；`app`、`peer` 以数据入模，不冒充人说的话。 */
+  readonly source?: SteerSource;
+  /** 这一条针对的那条旧输入（例如纠正）。只记在账上。 */
+  readonly about?: string;
+}
+
+/** 一条补充要求被收下的回执。 */
+export interface SteerReceipt {
+  readonly steerId: string;
+  /** 同键同内容的重复提交：回的是原来那一条，账上没有多一笔。 */
+  readonly replayed: boolean;
+}
+
+/** 模型边界取走的一条补充。 */
+export interface TakenSteer {
+  readonly steerId: string;
+  readonly text: string;
+  readonly source: SteerSource;
 }
 
 export interface AgentControl {
@@ -87,7 +111,14 @@ export interface AgentControl {
    * **排队，不覆盖。** 人连说两句话，第二句不该把第一句吃掉——那两句
    * 往往是一件事的两半（「换个方向」＋「顺便看下那个文件」）。
    */
-  steer(input: SteerInput): Promise<void>;
+  steer(input: SteerInput): Promise<SteerReceipt>;
+  /**
+   * 撤回一条还没放进上下文的补充。它不会入模，账上留一笔撤回。
+   *
+   * **放进上下文之后撤不回来**（`AGENT_STEER_ALREADY_APPLIED`）：已经进了模型视野的话，
+   * 账上抹掉只会让账和模型看到的东西对不上——要改口就再发一条。
+   */
+  withdrawSteer(steerId: string): Promise<void>;
   /**
    * 中途换模型：从**下一个模型边界**起发往新目标，这一跑不结束、不新开。
    *
@@ -100,8 +131,17 @@ export interface AgentControl {
   takeModelSwitch(): ModelTarget | undefined;
   /** 等待已接收要求的持久回执，模型边界不得抢先消费。 */
   waitForSteers(): Promise<void>;
-  /** 下一轮消费**一条**转向。队列空时是 `undefined`。 */
+  /** 下一轮消费**一条**转向。队列空时是 `undefined`。只给文字，留给自定义循环。 */
   takeSteer(): string | undefined;
+  /** 同 `takeSteer`，但带着编号和来源——内置循环用它决定怎么入模。 */
+  takeSteerInput(): TakenSteer | undefined;
+  /**
+   * 循环把一段回复**留进了历史**：已放进上下文、还没读到的那几条，记成被这一次调用读到。
+   *
+   * 只在回复被留下时调——被打断、失败、重采样、被打回的都不调。不调的循环，
+   * 它的补充一律算「没读到」，这是如实，不是猜。
+   */
+  noteReplyKept(callId: string | undefined): void;
   /** 排着几条还没轮到的转向。 */
   readonly queuedSteers: number;
   /**
@@ -138,6 +178,11 @@ export interface AgentControl {
   assertRetryable(): void;
 }
 
+const STEER_SOURCES: readonly SteerSource[] = ["person", "app", "peer"];
+
+/** 和开始输入的幂等键同一条规则：一个寻址片段。 */
+const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
+
 const TERMINAL: readonly AgentControlState[] = [
   "stopped",
   "cancelled",
@@ -152,6 +197,12 @@ export function createAgentControl(
     readonly onStop?: (reason: "stopped" | "cancelled") => void;
     readonly onSteer?: (id: string, input: SteerInput) => Promise<void>;
     readonly onSteerApplied?: (id: string) => void;
+    /** 铸补充的编号。装配根给的是跨 Run 不重复的；不给就是本 Run 内的 `steer-N`。 */
+    readonly newSteerId?: () => string;
+    /** 撤回落账。和接收同一条顺序链：撤回那一笔一定在它的接收之后。 */
+    readonly onSteerWithdrawn?: (id: string) => Promise<void>;
+    /** 读到落账。同步：它跟着回复入历史的那一刻走，不等任何东西。 */
+    readonly onSteerRead?: (ids: readonly string[], callId: string) => void;
     /**
      * 换模型的校验。**装配根给**：控制面自己不认识协议，也不知道这一跑
      * 冻住了哪些 params。抛了就是拒绝，零变化。
@@ -168,8 +219,16 @@ export function createAgentControl(
   },
 ): AgentControl {
   let state: AgentControlState = "running";
-  const steers: { id: string; text: string; ready: boolean }[] = [];
+  const steers: { id: string; text: string; source: SteerSource; ready: boolean }[] = [];
   let steerSequence = 0;
+  /** 键 → 那一条的指纹和回执。只在这一跑里。 */
+  const keyed = new Map<string, { readonly fingerprint: string; readonly receipt: Promise<SteerReceipt> }>();
+  /** 已放进上下文的（撤不回来了）。 */
+  const applied = new Set<string>();
+  /** 已放进上下文、还没被一次留下的回复读到的，按取走的顺序。 */
+  const appliedUnread: string[] = [];
+  /** 已撤回的：同一条再撤一次回原来那一笔。 */
+  const withdrawals = new Map<string, Promise<void>>();
   const receiving = new Set<Promise<void>>();
   let receivingTail = Promise.resolve();
   let steerFailure: unknown;
@@ -208,6 +267,21 @@ export function createAgentControl(
     for (const waiter of pending) {
       waiter(continued);
     }
+  };
+
+  const takeSteerInput = (): TakenSteer | undefined => {
+    if (steers[0]?.ready === false) {
+      throw createPrologueError("AGENT_CONTROL_INVALID", "Wait for the steer receipt before applying it.");
+    }
+    const next = steers.shift();
+    if (next === undefined) {
+      return undefined;
+    }
+    applied.add(next.id);
+    appliedUnread.push(next.id);
+    hooks?.onSteerApplied?.(next.id);
+    notify();
+    return { steerId: next.id, text: next.text, source: next.source };
   };
 
   return {
@@ -328,20 +402,59 @@ export function createAgentControl(
       return TERMINAL.includes(state);
     },
 
-    steer(input): Promise<void> {
+    steer(submitted): Promise<SteerReceipt> {
+      // 队列与异步落账共用提交时的值，不保留调用方可变对象。
+      const input: SteerInput = { ...submitted };
       const { text } = input;
       assertLive("steered");
       if (typeof text !== "string" || text.trim() === "") {
         throw createPrologueError("AGENT_CONTROL_INVALID", "A steer needs something to say.");
       }
+      const source = input.source ?? "person";
+      if (!STEER_SOURCES.includes(source)) {
+        throw createPrologueError("AGENT_CONTROL_INVALID", `A steer comes from a person, an app or a peer; "${String(source)}" is none of them.`);
+      }
+      // 键与指向都要当得了寻址片段：它们会落进账，也会被 App 拿来对回自己的记录。
+      for (const [field, value] of [["key", input.key], ["about", input.about]] as const) {
+        if (value !== undefined && (typeof value !== "string" || !SEGMENT.test(value))) {
+          throw createPrologueError(
+            "AGENT_CONTROL_INVALID",
+            `A steer ${field} must be one addressable segment (letters, digits, and ".", "_", "~", "-").`,
+          );
+        }
+      }
+      const fingerprint = JSON.stringify([text, source, input.about ?? null]);
+      if (input.key !== undefined) {
+        const earlier = keyed.get(input.key);
+        if (earlier !== undefined) {
+          /*
+           * **同键同内容是同一条，同键换了内容是冲突。** 冲突在这里就拒，零变化：
+           * 不排队、不打断、不碰接收链——一次拿错了键的调用，不该让这一跑后面的补充都失败。
+           */
+          if (earlier.fingerprint !== fingerprint) {
+            throw createPrologueError(
+              "RUNTIME_IDEMPOTENCY_CONFLICT",
+              `The steer key "${input.key}" was already used for a different input in this run.`,
+            );
+          }
+          const replay = earlier.receipt.then((receipt) => ({ steerId: receipt.steerId, replayed: true }));
+          void replay.catch(() => undefined);
+          return replay;
+        }
+      }
       // 只排队，不立刻插进当前轮——当前轮已经冻住了。
-      const entry = { id: `steer-${++steerSequence}`, text, ready: hooks?.onSteer === undefined };
+      const id = hooks?.newSteerId?.() ?? `steer-${++steerSequence}`;
+      const entry = { id, text, source, ready: hooks?.onSteer === undefined };
       steers.push(entry);
       if (input.interrupt === true) {
         interrupt = true;
       }
       notify();
-      if (!hooks?.onSteer) return Promise.resolve();
+      if (!hooks?.onSteer) {
+        const receipt = Promise.resolve({ steerId: id, replayed: false });
+        if (input.key !== undefined) keyed.set(input.key, { fingerprint, receipt });
+        return receipt;
+      }
       // 接收时刻和持久写入也按提交顺序，不能由两个异步 Host 调用抢排。
       const received = receivingTail.then(() => hooks.onSteer!(entry.id, input)).then(() => {
         entry.ready = true;
@@ -356,7 +469,47 @@ export function createAgentControl(
       receivingTail = received;
       // Older callers may ignore the receipt; the model boundary still sees failure.
       void received.catch(() => undefined);
-      return received;
+      const receipt = received.then(() => ({ steerId: id, replayed: false }));
+      // 不看回执的老调用方不该引出一次没人接的拒绝；失败照样在模型边界被看见。
+      void receipt.catch(() => undefined);
+      if (input.key !== undefined) keyed.set(input.key, { fingerprint, receipt });
+      return receipt;
+    },
+
+    withdrawSteer(steerId): Promise<void> {
+      assertLive("withdrawn from");
+      const earlier = withdrawals.get(steerId);
+      if (earlier !== undefined) {
+        return earlier;
+      }
+      const index = steers.findIndex((entry) => entry.id === steerId);
+      if (index < 0) {
+        if (applied.has(steerId)) {
+          throw createPrologueError(
+            "AGENT_STEER_ALREADY_APPLIED",
+            "This input is already in the model's context; send a correction instead of withdrawing it.",
+          );
+        }
+        throw createPrologueError("AGENT_STEER_NOT_FOUND", "This run has no queued input with that id.");
+      }
+      // **同步移出**：撤回和边界取走之间不能留缝，否则一条「撤回了」的话照样进了下一次请求。
+      steers.splice(index, 1);
+      notify();
+      if (!hooks?.onSteerWithdrawn) {
+        const done = Promise.resolve();
+        withdrawals.set(steerId, done);
+        return done;
+      }
+      // 排在它自己的接收之后落账；落不下去就和接收失败同一条规则：账不可信，下一边界不往下走。
+      const done = receivingTail.then(() => hooks.onSteerWithdrawn!(steerId)).then(() => undefined, (error: unknown) => {
+        steerFailure = error;
+        throw error;
+      }).finally(() => { receiving.delete(done); });
+      receiving.add(done);
+      receivingTail = done;
+      void done.catch(() => undefined);
+      withdrawals.set(steerId, done);
+      return done;
     },
 
     async switchModel(target: ModelTarget): Promise<void> {
@@ -388,15 +541,17 @@ export function createAgentControl(
     },
 
     takeSteer(): string | undefined {
-      if (steers[0]?.ready === false) {
-        throw createPrologueError("AGENT_CONTROL_INVALID", "Wait for the steer receipt before applying it.");
+      return takeSteerInput()?.text;
+    },
+
+    takeSteerInput,
+
+    noteReplyKept(callId): void {
+      // 没有调用身份就说不清是哪一次读到的：不报，宁可落成「没读到」。
+      if (callId === undefined || appliedUnread.length < 1) {
+        return;
       }
-      const next = steers.shift();
-      if (next !== undefined) {
-        hooks?.onSteerApplied?.(next.id);
-        notify();
-      }
-      return next?.text;
+      hooks?.onSteerRead?.(appliedUnread.splice(0, appliedUnread.length), callId);
     },
 
     get queuedSteers() {

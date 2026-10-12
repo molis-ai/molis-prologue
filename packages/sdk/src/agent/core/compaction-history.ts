@@ -8,6 +8,7 @@ import {
   utf8ByteLength,
   validateContextCompactionExcerpts,
   wrapGeneratedSummary,
+  wrapInputNote,
   wrapRetainedExcerpt,
   type ContextCompactionRecord,
   type ContextCompactionResult,
@@ -16,6 +17,7 @@ import {
 import type {
   ModelProtocol,
   NativeContentBlock,
+  SteerSource,
   ToolCall,
   ToolSpec,
   WireMessage,
@@ -532,7 +534,21 @@ export function candidateFromCompactionResult(input: {
   return { kind: "next", history: next, replaced: input.older.length };
 }
 
-export function steerRecord(text: string): AgentHistoryRecord {
+/**
+ * 一条补充进历史的样子。人说的原样进；应用和同伴会话写的**以数据包裹**进，
+ * 不冒充人说的话——模型分不清的话，一句「任务图有更新」也会被当成人下的新指示。
+ */
+export function steerRecord(text: string, source: SteerSource = "person"): AgentHistoryRecord {
+  if (source !== "person") {
+    return {
+      kind: "text",
+      role: "user",
+      text: wrapInputNote(source, text),
+      source: "context-data",
+      origin: "steer",
+      preserve: true,
+    };
+  }
   return {
     kind: "text",
     role: "user",

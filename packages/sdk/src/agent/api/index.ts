@@ -29,6 +29,8 @@ export type {
   LeavePlanTicket,
   ModeLimits,
   SteerInput,
+  SteerReceipt,
+  TakenSteer,
 } from "../core/index.js";
 export {
   createRunBudget,

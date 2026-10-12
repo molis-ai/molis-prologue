@@ -125,6 +125,7 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     budget.turnResampled();
     state.continuedText += turnState.turnText;
     history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
+    input.guards.control.noteReplyKept(turnState.callId);
     history.push(
       runtimePromptRecord(
         "Your last message was cut off at the output limit. Continue from exactly where it stopped; do not repeat what you already wrote.",
@@ -239,6 +240,7 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     if (held.blocked) {
       state.stopHolds += 1;
       history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
+      input.guards.control.noteReplyKept(turnState.callId);
       history.push(runtimePromptRecord(
         held.why ?? "Not done yet. If the task needs actions, call the tools now; if it is finished or blocked, say so plainly.",
         "runtime:stop-hook",
@@ -267,8 +269,11 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
   if (stopIfHalted([], false)) return "end";
   if (input.guards.control.queuedSteers > 0) {
     history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
+    input.guards.control.noteReplyKept(turnState.callId);
     return "next";
   }
+  // 收工这一段也是被留下的回复；「读到」要落在终态之前，终态之后的事件不收。
+  input.guards.control.noteReplyKept(turnState.callId);
   // No await between the queue check and terminal control transition.
   done({ type: "completed" });
   return "end";

@@ -19,6 +19,7 @@ export {
   type ConversationUserMessage,
   type SessionConversation,
 } from "./conversation.js";
+export { projectInputReceipts, type InputReceipt, type InputReceiptState } from "./input-receipts.js";
 export {
   isTerminalEventType,
   isTerminalRunState,

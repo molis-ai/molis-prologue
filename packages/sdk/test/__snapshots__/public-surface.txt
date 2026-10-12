@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1095 个) ==
+== .  (src/index.ts, 1101 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -269,6 +269,8 @@ type IngestReceipt
 type Injection
 type InjectionReceipt
 type InputQuestion
+type InputReceipt
+type InputReceiptState
 type InspectLimits
 type InstallDeps
 type InstallLimits
@@ -621,6 +623,8 @@ type SqlDialect
 type StartRunInput
 type StdioServerSpec
 type SteerInput
+type SteerReceipt
+type SteerSource
 type StepOutcome
 type StepRunner
 type StoredArtifact
@@ -649,6 +653,7 @@ type SurfaceKind
 type SystemToolAvailability
 type SystemToolName
 type TableShape
+type TakenSteer
 type TaskBoard
 type TaskBoardStore
 type TaskNode
@@ -1042,6 +1047,7 @@ value prepareMcpCall  [experimental]
 value prepareMutation  [experimental]
 value prepareSkillIntent
 value prepareWire
+value projectInputReceipts
 value promptHook  [experimental]
 value proposeRepair  [experimental]
 value readCallback

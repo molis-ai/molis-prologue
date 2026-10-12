@@ -45,6 +45,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     const kind = input.work.invoker.registrationOf?.(name)?.effectKind;
     return kind === undefined ? undefined : kind === "safe-read";
   };
+  // 带工具调用的这一段回复留进了历史：它读到了此前放进上下文的补充。
+  input.guards.control.noteReplyKept(turnState.callId);
   for (const [index, call] of turnState.pending.entries()) {
     await input.run.flushProgress?.();
     if (stopIfHalted(turnState.pending.slice(index), true)) {

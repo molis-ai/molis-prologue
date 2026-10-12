@@ -57,6 +57,8 @@ export {
   type AgentControl,
   type AgentControlState,
   type SteerInput,
+  type SteerReceipt,
+  type TakenSteer,
 } from "./control.js";
 export {
   filterHistory,

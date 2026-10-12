@@ -155,6 +155,7 @@ export type {
   WorkspaceGrant,
 } from "./host/api/index.js";
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
+export { projectInputReceipts, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
 export type {
   Injection,
   InjectionReceipt,
@@ -192,6 +193,7 @@ export type {
   ResourceBinding,
   SelectAdapter,
   StartRunInput,
+  SteerSource,
   ToolCall,
   ToolSpec,
   WireMessage,
@@ -420,6 +422,8 @@ export type {
   LeavePlanTicket,
   ModeLimits,
   SteerInput,
+  SteerReceipt,
+  TakenSteer,
 } from "./agent/api/index.js";
 export {
   createFunctionEngine,

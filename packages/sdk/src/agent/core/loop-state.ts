@@ -128,6 +128,11 @@ export interface TurnState {
   wired: WireRequest | undefined;
   /** 真正发成功的那个目标；没发成功就是 `undefined`。 */
   usedTarget: ModelTarget | undefined;
+  /**
+   * 真正发成功的那一次调用（Host 句柄 id），和账上它的 `usage-recorded.callId` 相同。
+   * 这一轮的回复被留下时，「读到」点名的就是它。
+   */
+  callId: string | undefined;
 }
 
 /**
@@ -195,6 +200,7 @@ export function openTurnState(): TurnState {
     reportedUsage: undefined,
     wired: undefined,
     usedTarget: undefined,
+    callId: undefined,
   };
 }
 

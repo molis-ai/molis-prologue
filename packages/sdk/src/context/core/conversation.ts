@@ -45,7 +45,13 @@ type HistoryTurn = {
 
 type HistoryFact =
   | { readonly kind: "recovery"; readonly text: string }
-  | { readonly kind: "user"; readonly text: string; readonly steerId?: string }
+  | {
+      readonly kind: "user";
+      readonly text: string;
+      readonly steerId?: string;
+      /** 不是人说的：应用通知或同伴会话交来的话。缺省是人。 */
+      readonly source?: "app" | "peer";
+    }
   | { readonly kind: "steer-applied"; readonly steerId: string }
   | { readonly kind: "assistant"; readonly text: string }
   | {
@@ -71,6 +77,14 @@ export function wrapHistoricalData(input: {
   readonly fact: unknown;
 }): string {
   return `[historical ${input.source} ${input.origin}]\n${JSON.stringify(input.fact)}`;
+}
+
+/**
+ * 应用或同伴会话交来的一条补充入模时的包裹。来源在第一行，正文是 JSON——正文里写什么都改不了来源，
+ * 一句「任务图有更新」不会被模型当成人下的新指示。
+ */
+export function wrapInputNote(source: "app" | "peer", text: string): string {
+  return `[${source} note, not the person's words]\n${JSON.stringify({ text })}`;
 }
 
 function dataMessage(
@@ -109,7 +123,9 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
         continue;
       }
       if (entry.kind === "user") {
-        out.push({ role: "user", text: entry.text, origin, source: "user" });
+        out.push(entry.source === undefined
+          ? { role: "user", text: entry.text, origin, source: "user" }
+          : dataMessage(origin, "context-data", { kind: "input-note", source: entry.source, text: entry.text }));
         if (entry.steerId !== undefined) {
           awaitingSteers.add(entry.steerId);
           out.push(dataMessage(origin, "runtime", { kind: "steer-received", steerId: entry.steerId,
