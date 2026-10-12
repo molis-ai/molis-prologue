@@ -93,10 +93,12 @@ describe("✅ 输入引用：真实 HTTP 流与真实磁盘", () => {
     const storageRoot = join(home, "store");
     let boardId = "";
     let pendingId = "";
+    // 绑定的跑开跑时板上已记了这一次尝试：版本在请求那一刻现取。
+    let currentVersion = (): number => 1;
     const model = await modelServer(({ n, ids }) => {
       const a = ids[0]!;
       if (n === 1) {
-        return toolFrame("revise-live", "board-revise", { board: boardId, version: 1, node: "b", change: "add", title: "cover signup", dependsOn: ["a"], onFailure: "block-for-human", forInputs: [a] });
+        return toolFrame("revise-live", "board-revise", { board: boardId, version: currentVersion(), node: "b", change: "add", title: "cover signup", dependsOn: ["a"], onFailure: "block-for-human", forInputs: [a] });
       }
       if (n === 2) return toolFrame("todo-live", "update-todo", { items: [{ id: "t1", text: "write the signup test" }] });
       if (n === 3) return toolFrame("ask-live", "ask-user", { why: "Which signup route?", about: a });
@@ -109,13 +111,19 @@ describe("✅ 输入引用：真实 HTTP 流与真实磁盘", () => {
     });
     const runtime = await openRuntime(storageRoot);
     const root = (await runtime.workspace.authorize({ path: join(home, "project") })).ref;
-    const board = await runtime.boards.admit({ nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" }] });
-    boardId = board.ref.id;
     const credentialRef = (await runtime.credentials.write({ label: "scripted", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     const session = await runtime.sessions.create();
+    // 板工具只给绑定了节点的跑用：根节点归这条会话，再加节点 a。
+    const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      { id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
+      { id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" },
+    ] });
+    boardId = board.ref.id;
+    currentVersion = () => runtime.boards.get(board.ref).version;
     const { run, control } = await runtime.startAgentRun({
       session,
       rootRef: root,
+      collaboration: { board: boardId, node: "root" },
       start: { protocol: "openai-compatible", endpoint: model.endpoint, credentialRef, model: "scripted", messages: [{ role: "user", text: "go" }] },
       agent: { mode: "build", idempotencyKey: "board-refs-live-1" },
     });

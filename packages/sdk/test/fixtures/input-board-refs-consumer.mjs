@@ -43,18 +43,22 @@ try {
   const session = await runtime.sessions.create();
   const credential = await runtime.credentials.write({ label: "local-test", secret: { plaintext: new TextEncoder().encode("synthetic") } });
   const root = (await runtime.workspace.authorize({ path: join(process.cwd(), "board-refs-project") })).ref;
-  const board = await runtime.boards.admit({ nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" }] });
+  // Board tools need a run bound to a node: the root belongs to this session, plus a step "a".
+  const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    { id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
+    { id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" },
+  ] });
   let pendingId;
   script = ({ n, ids }) =>
-    n === 1 ? tool("revise", "board-revise", { board: board.ref.id, version: 1, node: "b", change: "add", title: "cover signup", dependsOn: ["a"], onFailure: "block-for-human", forInputs: [ids[0]] })
+    n === 1 ? tool("revise", "board-revise", { board: board.ref.id, version: runtime.boards.get(board.ref).version, node: "b", change: "add", title: "cover signup", dependsOn: ["a"], onFailure: "block-for-human", forInputs: [ids[0]] })
     : n === 2 ? tool("todo", "update-todo", { items: [{ id: "t1", text: "write the signup test" }] })
     : n === 3 ? tool("ask", "ask-user", { why: "Which signup route?", about: ids[0] })
     : n === 4 ? tool("ack", "acknowledge-inputs", { items: [{ input: ids[0], treatment: "later-step", targets: [
         { kind: "board-node", board: board.ref.id, id: "b" }, { kind: "todo", id: "t1" }, { kind: "pending", id: pendingId }] }] })
-    : n === 5 ? tool("bad", "board-revise", { board: board.ref.id, version: 2, node: "c", change: "add", title: "c", dependsOn: [], onFailure: "block-for-human", forInputs: ["steer-nope"] })
+    : n === 5 ? tool("bad", "board-revise", { board: board.ref.id, version: runtime.boards.get(board.ref).version, node: "c", change: "add", title: "c", dependsOn: [], onFailure: "block-for-human", forInputs: ["steer-nope"] })
     : frame("finished");
   const started = await runtime.startAgentRun({
-    session, rootRef: root,
+    session, rootRef: root, collaboration: { board: board.ref.id, node: "root" },
     start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${server.address().port}/chat`,
       credentialRef: credential.ref, model: "scripted", messages: [{ role: "user", text: "go" }] },
     agent: { mode: "build", idempotencyKey: "board-refs-consumer-1" },

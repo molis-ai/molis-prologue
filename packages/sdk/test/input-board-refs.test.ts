@@ -138,24 +138,45 @@ function steerAfterFirst(
   return asked;
 }
 
+/**
+ * 板工具只给绑定了节点的跑用（P2d）：备一块常驻板，一个归这条会话的根节点 `root`，再加几个别的节点；
+ * 回来的 `collaboration` 铺进 `start` 的第三个参数。
+ */
+async function boardFor(runtime: Awaited<ReturnType<typeof boot>>["runtime"], session: Awaited<ReturnType<typeof boot>>["session"], more: readonly ReturnType<typeof node>[]) {
+  const held = await runtime.boards.admit({
+    standing: { keepFinished: 5 },
+    nodes: [{ ...node("root"), assignee: session.ref }, ...more],
+  });
+  return { held, collaboration: { board: held.ref.id, node: "root" } };
+}
+
 const node = (id: string) => ({ id, title: id, dependsOn: [] as string[], onFailure: "block-for-human" as const });
 
 describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
   it("revise(add) 的 forInputs 成为新节点的 origins，会话取这一跑自己的；report 的 inputs 进那条报告；节点 origins 不因报告而变", async () => {
     let boardId = "";
+    // 绑定的跑开跑时板上已经记了这一次尝试，版本不是 1：脚本在请求那一刻现取。
+    let version = (): number => 1;
     const host = scripted(({ n, ids }) =>
       n === 0 ? says("first")
         : n === 1 ? calls(
-          use("add", "board-revise", { board: boardId, version: 1, node: "b", change: "add", title: "b", dependsOn: ["a"], onFailure: "block-for-human", forInputs: [ids[0], ids[0]] }),
-          use("rep", "board-report", { board: boardId, version: 2, node: "a", note: "looked at it", inputs: [ids[0]] }),
+          use("add", "board-revise", { board: boardId, version: version(), node: "b", change: "add", title: "b", dependsOn: ["a"], onFailure: "block-for-human", forInputs: [ids[0], ids[0]] }),
+          use("rep", "board-report", { board: boardId, version: version() + 1, node: "a", note: "looked at it", inputs: [ids[0]] }),
         )
         : says("done"));
     const { runtime, session, start } = await boot(host);
     try {
-      const held = await runtime.boards.admit({ nodes: [node("a")] });
+      const { held, collaboration } = await boardFor(runtime, session, [node("a")]);
       boardId = held.ref.id;
-      const one = await start("go");
+      version = () => runtime.boards.get(held.ref).version;
+      const one = await start("go", undefined, collaboration);
       const asked = steerAfterFirst(one, ["also cover the signup route"]);
+      // 每笔写完后板的版本：add、report 各 +1（跑结束时还会记一笔尝试收尾，不在这两笔之间）。
+      const versions: Record<string, number> = {};
+      one.run.subscribe((event) => {
+        if (event.type === "text-delta" && event.text === "first") versions.first = version();
+        if (event.type === "tool-result") versions[event.callId] = version();
+      });
       expect((await one.ended).type).toBe("completed");
       const { steerId } = (await Promise.all(asked))[0]!;
       expect(outcomeOf(one.seen, "add")).toBe("returned:");
@@ -165,7 +186,9 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
       expect(after.nodes.find((one_) => one_.id === "b")?.origins).toEqual([stamp]);
       expect(after.nodes.find((one_) => one_.id === "a")?.origins).toBeUndefined();
       expect(after.nodes.find((one_) => one_.id === "a")?.reports[0]?.inputs).toEqual([stamp]);
-      expect(after.version).toBe(3);
+      expect(versions.add).toBe(versions.first! + 1);
+      expect(versions.rep).toBe(versions.add! + 1);
+      expect(after.version).toBeGreaterThanOrEqual(versions.rep!);
     } finally {
       await runtime.shutdown();
     }
@@ -187,9 +210,10 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
         : says("done"));
     const { runtime, session, start } = await boot(host);
     try {
+      const { collaboration } = await boardFor(runtime, session, []);
       const one = await start("go", (event) => {
         if (event.type === "tool-result" && event.callId === "plan") boardId = /board (\S+) at version/.exec((event as { text: string }).text)?.[1] ?? "";
-      });
+      }, collaboration);
       const asked = steerAfterFirst(one, ["first extra", "second extra"]);
       expect((await one.ended).type).toBe("completed");
       const [a, b] = (await Promise.all(asked)).map((one_) => one_.steerId);
@@ -204,10 +228,13 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
 
   it("没读到的 / 形状不对的 / 想自己填会话的 / 超过 8 条的：整次拒绝，图一个字节不动", async () => {
     let boardId = "";
+    let version = (): number => 1;
+    const seen = { version: 0 };
     const host = scripted(({ n, ids }) => {
       if (n === 0) return says("first");
       if (n > 1) return says("done");
-      const base = { board: boardId, version: 1, node: "z", change: "add", title: "z", dependsOn: [], onFailure: "block-for-human" };
+      seen.version = version();
+      const base = { board: boardId, version: seen.version, node: "z", change: "add", title: "z", dependsOn: [], onFailure: "block-for-human" };
       return calls(
         use("unread", "board-revise", { ...base, forInputs: ["steer-nope"] }),
         use("shape-number", "board-revise", { ...base, forInputs: [7] }),
@@ -215,15 +242,18 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
         use("shape-obj", "board-revise", { ...base, forInputs: [{ session: "someone-else", input: ids[0] }] }),
         use("shape-str", "board-revise", { ...base, forInputs: ids[0] }),
         use("nine", "board-revise", { ...base, forInputs: ids.slice(0, 9) }),
-        use("report-unread", "board-report", { board: boardId, version: 1, node: "a", note: "n", inputs: ["steer-nope"] }),
+        use("report-unread", "board-report", { board: boardId, version: seen.version, node: "a", note: "n", inputs: ["steer-nope"] }),
         use("plan-unread", "board-plan", { nodes: [{ id: "p", title: "p", onFailure: "block-for-human", forInputs: ["steer-nope"] }] }),
       );
     });
-    const { runtime, start } = await boot(host);
+    const { runtime, session, start } = await boot(host);
     try {
-      const held = await runtime.boards.admit({ nodes: [node("a")] });
+      const { held, collaboration } = await boardFor(runtime, session, [node("a")]);
       boardId = held.ref.id;
-      const one = await start("go");
+      version = () => runtime.boards.get(held.ref).version;
+      const one = await start("go", undefined, collaboration);
+      const lastResult = { version: -1 };
+      one.run.subscribe((event) => { if (event.type === "tool-result" && event.callId === "plan-unread") lastResult.version = version(); });
       const asked = steerAfterFirst(one, Array.from({ length: 9 }, (_, index) => `extra ${String(index)}`));
       expect((await one.ended).type).toBe("completed");
       await Promise.all(asked);
@@ -231,10 +261,12 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
       expect(["shape-number", "shape-empty", "shape-obj", "shape-str"].map((id) => outcomeOf(one.seen, id))).toEqual(Array(4).fill("failed:TOOL_ARGUMENTS_INVALID"));
       // 第 9 条：九条都是读到的，形状也对，超上限归图的存储拒。
       expect(outcomeOf(one.seen, "nine")).toBe("failed:TASKBOARD_PROPOSAL_INVALID");
+      // 八笔被拒的调用没有让板动一个字节：版本还是它们开始时的版本，没有新节点、没有 origins、没有报告。
       const after = runtime.boards.get(held.ref);
-      expect(after.version).toBe(1);
-      expect(after.nodes).toHaveLength(1);
-      expect(after.nodes[0]?.reports).toHaveLength(0);
+      expect(lastResult.version).toBe(seen.version);
+      expect(after.nodes.map((one_) => one_.id)).toEqual(["root", "a"]);
+      expect(after.nodes.some((one_) => one_.origins !== undefined)).toBe(false);
+      expect(after.nodes.find((one_) => one_.id === "a")?.reports).toHaveLength(0);
     } finally {
       await runtime.shutdown();
     }
@@ -514,7 +546,7 @@ describe("待办：模型给的编号", () => {
 });
 
 describe("不在一跑里的执行器（公开的 createSystemToolRunner）没有输入可指", () => {
-  it("带非空 forInputs / inputs / about 一律 AGENT_INPUT_NOT_READ，板零变化、零问题；不带照常可用", async () => {
+  it("板工具没有绑定就不可用（TASKBOARD_NOT_BOUND）、板零变化；带 about 的 ask-user 没有输入可指（AGENT_INPUT_NOT_READ）、零问题", async () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost({ files: { "a.ts": "export const a = 1;\n" } }),
@@ -536,16 +568,15 @@ describe("不在一跑里的执行器（公开的 createSystemToolRunner）没�
           return `thrown:${(error as { code?: string }).code ?? ""}`;
         }
       };
-      const outside = "failed:AGENT_INPUT_NOT_READ";
-      const errors = [
+      // 跑外的板工具：P2d 起没有绑定就不协作，连引用都轮不到核——先是 TASKBOARD_NOT_BOUND，板零变化。
+      const board = [
         await invoke("board-revise", { board: held.ref.id, version: 1, node: "b", change: "add", title: "b", dependsOn: [], onFailure: "block-for-human", forInputs: ["steer-1"] }),
         await invoke("board-report", { board: held.ref.id, version: 1, node: "a", note: "n", inputs: ["steer-1"] }),
-        await invoke("ask-user", { why: "q", about: "steer-1" }),
       ];
-      expect(errors.map((one) => one.replace(/^thrown:/, "failed:"))).toEqual(Array(3).fill(outside));
+      expect(board.map((one) => one.replace(/^thrown:/, "failed:"))).toEqual(Array(2).fill("failed:TASKBOARD_NOT_BOUND"));
       expect(runtime.boards.get(held.ref).version).toBe(1);
-      // 不带引用：板工具照常可用（空数组也算没给）。
-      expect(await invoke("board-report", { board: held.ref.id, version: 1, node: "a", note: "fine", inputs: [] })).toMatch(/^ok:board at version 2/);
+      // ask-user 不是协作工具，跑外照样能问；带 about 却没有这一跑的输入可指：整次拒绝，零问题。
+      expect((await invoke("ask-user", { why: "q", about: "steer-1" })).replace(/^thrown:/, "failed:")).toBe("failed:AGENT_INPUT_NOT_READ");
       expect(runtime.boards.get(held.ref).nodes[0]?.reports[0]?.inputs).toBeUndefined();
     } finally {
       await runtime.shutdown();
