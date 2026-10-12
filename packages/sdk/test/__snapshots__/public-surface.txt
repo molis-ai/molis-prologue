@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1125 个) ==
+== .  (src/index.ts, 1129 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -27,6 +27,7 @@ type ArtifactType
 type AssembleAgentContext
 type AssembledModules
 type AssemblyReceipt
+type AttemptState
 type AudioPayload
 type AuditEntry
 type AuditExporter
@@ -47,6 +48,7 @@ type BoardAssignee
 type BoardEvent
 type BoardLimits
 type BoardProposal
+type BoardScope
 type BoundAcceptance
 type BoundPlugin
 type BranchSummarizer
@@ -387,6 +389,7 @@ type NestedResolution
 type NestedRule
 type NetworkAllowance
 type NetworkChannel
+type NodeAttempt
 type NodeDispatcher
 type NodeProposal
 type NodeReport
@@ -551,6 +554,7 @@ type Run
 type RunBudget
 type RunCompletion
 type RunDriver
+type RunEntry
 type RunLimits
 type RunRecoveryOperation
 type RunRecoveryView

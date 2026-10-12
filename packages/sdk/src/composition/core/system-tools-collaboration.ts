@@ -52,7 +52,7 @@ function nodeState(value: string, reporting: boolean): NodeState {
     "blocked",
     "cancelled",
   ];
-  const askable: readonly NodeState[] = [...movable, "not-started", "ready"];
+  const askable: readonly NodeState[] = [...movable, "not-started", "ready", "waiting", "needs-reconciliation"];
   const allowed = reporting ? movable : askable;
   if ((allowed as readonly string[]).includes(value)) {
     return value as NodeState;
