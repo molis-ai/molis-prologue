@@ -12,6 +12,8 @@ export interface ConversationUserMessage {
   readonly text: string;
   readonly atMs: number;
   readonly steerId?: string;
+  /** 不是人说的：应用通知或同伴会话交来的话。缺省是人。 */
+  readonly source?: "app" | "peer";
 }
 
 /**
@@ -22,7 +24,13 @@ export interface ConversationUserMessage {
  */
 export type ConversationFact =
   | { readonly kind: "recovery"; readonly text: string }
-  | { readonly kind: "user"; readonly text: string; readonly atMs: number; readonly steerId?: string }
+  | {
+      readonly kind: "user";
+      readonly text: string;
+      readonly atMs: number;
+      readonly steerId?: string;
+      readonly source?: "app" | "peer";
+    }
   | { readonly kind: "steer-applied"; readonly steerId: string }
   | { readonly kind: "assistant"; readonly text: string }
   | {
@@ -112,11 +120,20 @@ export function projectConversationTurn(
     pendingAssistant = "";
   };
 
+  // 撤回的那一条没进过模型视野：投影里也不出现，下一跑的历史里就不会冒出来。
+  const withdrawn = new Set<string>();
+  for (const event of events) {
+    if (event.type === "steer-withdrawn") withdrawn.add(event.steerId);
+  }
   for (const event of events) {
     if (event.type === "prompt" && event.role === "user") {
+      if (event.steerId !== undefined && withdrawn.has(event.steerId)) {
+        continue;
+      }
       flushAssistant();
       const message = Object.freeze({ text: event.text, atMs: event.atMs,
-        ...(event.steerId === undefined ? {} : { steerId: event.steerId }) });
+        ...(event.steerId === undefined ? {} : { steerId: event.steerId }),
+        ...(event.source === "app" || event.source === "peer" ? { source: event.source } : {}) });
       user.push(message);
       entries.push(Object.freeze({ kind: "user", ...message }));
       continue;

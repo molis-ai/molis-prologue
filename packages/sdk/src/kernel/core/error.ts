@@ -70,6 +70,14 @@ export type PrologueErrorCode =
    */
   | "GUARDRAIL_FAILED"
   | "AGENT_CONTROL_INVALID"
+  /** 要撤回的那条补充，这一跑里没有。 */
+  | "AGENT_STEER_NOT_FOUND"
+  /**
+   * 那条补充已经放进了模型上下文，撤不回来了。
+   *
+   * 和「没有这一条」分开报：前者该发一条更正，后者多半是 App 拿错了编号。
+   */
+  | "AGENT_STEER_ALREADY_APPLIED"
   | "AGENT_TOOL_NOT_ALLOWED"
   | "AGENT_START_WIDENS_ACCESS"
   | "AGENT_START_INVALID"
@@ -463,6 +471,8 @@ const CODES: ReadonlySet<string> = new Set([
   "AGENT_BUDGET_EXCEEDED",
   "GUARDRAIL_FAILED",
   "AGENT_CONTROL_INVALID",
+  "AGENT_STEER_NOT_FOUND",
+  "AGENT_STEER_ALREADY_APPLIED",
   "AGENT_TOOL_NOT_ALLOWED",
   "AGENT_START_WIDENS_ACCESS",
   "AGENT_START_INVALID",

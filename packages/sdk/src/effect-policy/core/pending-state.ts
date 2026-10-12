@@ -5,6 +5,32 @@ import {
   type ExactRef,
 } from "../../kernel/core/index.js";
 import type { RuleMatcher, RuleScope } from "./rules.js";
+import {
+  assertQuestionsAreBounded,
+  freezeQuestions,
+  pickAnswers,
+  type PendingOption,
+  type PendingQuestion,
+  type QuestionnaireAnswer,
+  type QuestionnairePick,
+} from "./questionnaire.js";
+
+export {
+  freezeQuestions,
+  isPendingQuestionType,
+  PENDING_QUESTION_TYPES,
+  QUESTIONNAIRE_LIMITS,
+  validateQuestionnaireAnswer,
+  type PendingOption,
+  type PendingQuestion,
+  type PendingQuestionType,
+  type PendingReference,
+  type QuestionnaireAnswer,
+  type QuestionnairePick,
+  type QuestionnaireProblem,
+  type QuestionnaireProblemReason,
+  type QuestionnaireValue,
+} from "./questionnaire.js";
 
 /**
  * 这一笔是谁提的。
@@ -51,38 +77,6 @@ export type PendingState = "open" | "settled" | "expired" | "cancelled";
 
 /** 副作用审批的四种答复。**`later` 不是放行。** */
 export type ApprovalAnswer = "allow" | "adjust" | "deny" | "later";
-
-export interface PendingOption {
-  /** 选项编号。系统按编号从**准备时冻住的**选项里精确取值。 */
-  readonly index: number;
-  readonly label: string;
-}
-
-/**
- * 一道题。选项**在准备时就冻住**：回答只给编号，值由系统从冻住的
- * 那份里精确取出——否则调用方可以送来一个从没出现过的答案。
- */
-export interface PendingQuestion {
-  readonly index: number;
-  readonly prompt: string;
-  readonly options: readonly PendingOption[];
-  /** 可以多选吗。**默认单选。** */
-  readonly multiple?: boolean;
-  /** 允许填「其他」。**默认不允许**——开放输入要显式开。 */
-  readonly allowOther?: boolean;
-}
-
-/**
- * 一组题的上界。
- *
- * **这不是旋钮。** 它挡的是「模型一次甩出五百道题」——那不是在问人，
- * 那是把人当成一个填表机器。有界是这一册的要求，不是某个场景的偏好。
- */
-export const QUESTIONNAIRE_LIMITS = Object.freeze({
-  maxQuestions: 10,
-  maxOptionsPerQuestion: 20,
-  maxOtherChars: 500,
-});
 
 export interface PendingRequest {
   readonly kind: PendingKind;
@@ -133,25 +127,6 @@ export interface ConfirmationAnswer {
   readonly yes: boolean;
 }
 
-/** 一组题的答复。**每题恰好答一次**，不接受漏答或重复。 */
-export interface QuestionnaireAnswer {
-  readonly kind: "questionnaire";
-  readonly answers: readonly Readonly<{
-    /** 答的是哪一道。必须是准备时那组题里的编号。 */
-    question: number;
-    /** 选了哪几项。**只给编号**，值由系统从冻住的选项里取。 */
-    indexes: readonly number[];
-    /** 「其他」那一栏。**只有开了 `allowOther` 的题才接。** */
-    other?: string;
-  }>[];
-}
-
-/** 一道题取出来的答案。值来自**冻住的**选项，不是调用方送的。 */
-export interface QuestionnairePick {
-  readonly question: number;
-  readonly labels: readonly string[];
-  readonly other: string | undefined;
-}
 export interface ApprovalReply {
   readonly kind: "effect-approval";
   readonly answer: ApprovalAnswer;
@@ -263,54 +238,6 @@ export function freezeOrigin(origin: EffectOrigin | undefined): EffectOrigin | u
   });
 }
 
-export function freezeQuestions(
-  questions: readonly PendingQuestion[] | undefined,
-): readonly PendingQuestion[] {
-  return Object.freeze(
-    (questions ?? []).map((one) =>
-      Object.freeze({
-        index: one.index,
-        prompt: one.prompt,
-        options: Object.freeze([...one.options]),
-        ...(one.multiple === undefined ? {} : { multiple: one.multiple }),
-        ...(one.allowOther === undefined ? {} : { allowOther: one.allowOther }),
-      }),
-    ),
-  );
-}
-
-/** 一组题必须有界，而且题号和选项号都要自洽。 */
-function assertQuestionsAreBounded(questions: readonly PendingQuestion[] | undefined): void {
-  if (questions === undefined || questions.length < 1) {
-    throw createPrologueError("PENDING_KIND_MISMATCH", "A questionnaire pending needs questions.");
-  }
-  if (questions.length > QUESTIONNAIRE_LIMITS.maxQuestions) {
-    throw createPrologueError(
-      "PENDING_KIND_MISMATCH",
-      `A questionnaire may ask at most ${QUESTIONNAIRE_LIMITS.maxQuestions} questions.`,
-    );
-  }
-  const seen = new Set<number>();
-  for (const one of questions) {
-    if (seen.has(one.index)) {
-      throw createPrologueError("PENDING_KIND_MISMATCH", `Question ${one.index} appears twice.`);
-    }
-    seen.add(one.index);
-    if (one.options.length < 1) {
-      throw createPrologueError(
-        "PENDING_KIND_MISMATCH",
-        `Question ${one.index} needs at least one option.`,
-      );
-    }
-    if (one.options.length > QUESTIONNAIRE_LIMITS.maxOptionsPerQuestion) {
-      throw createPrologueError(
-        "PENDING_KIND_MISMATCH",
-        `Question ${one.index} may offer at most ${QUESTIONNAIRE_LIMITS.maxOptionsPerQuestion} options.`,
-      );
-    }
-  }
-}
-
 function assertOpenRequest(request: PendingRequest): void {
   if (request.kind === "single-choice") {
     if (request.options === undefined || request.options.length < 1) {
@@ -384,95 +311,6 @@ export function cancelHeldPending(entry: HeldPending): HeldPending {
     throw createPrologueError("PENDING_ALREADY_SETTLED", `This pending is already ${entry.state}.`);
   }
   return { ...entry, state: "cancelled" };
-}
-
-/**
- * 按编号从**冻住的**那组题里取值。
- *
- * 值一律从冻住的选项里取，不用调用方送来的字符串——否则界面上从没
- * 出现过的选项也能被「选中」。
- */
-function pickAnswers(
-  questions: readonly PendingQuestion[],
-  answers: QuestionnaireAnswer["answers"],
-): readonly QuestionnairePick[] {
-  if (answers.length !== questions.length) {
-    throw createPrologueError(
-      "PENDING_KIND_MISMATCH",
-      `This questionnaire has ${questions.length} questions; the answer covered ${answers.length}.`,
-    );
-  }
-  const answered = new Set<number>();
-  const picks: QuestionnairePick[] = [];
-  for (const one of answers) {
-    const question = questions.find((each) => each.index === one.question);
-    if (question === undefined) {
-      throw createPrologueError(
-        "PENDING_KIND_MISMATCH",
-        `Question ${one.question} is not one of the frozen questions.`,
-      );
-    }
-    if (answered.has(one.question)) {
-      throw createPrologueError(
-        "PENDING_KIND_MISMATCH",
-        `Question ${one.question} was answered twice.`,
-      );
-    }
-    answered.add(one.question);
-    if (question.multiple !== true && one.indexes.length > 1) {
-      throw createPrologueError(
-        "PENDING_KIND_MISMATCH",
-        `Question ${one.question} is single-select; it got ${one.indexes.length} choices.`,
-      );
-    }
-    const seen = new Set<number>();
-    const labels: string[] = [];
-    for (const index of one.indexes) {
-      if (seen.has(index)) {
-        throw createPrologueError(
-          "PENDING_KIND_MISMATCH",
-          `Question ${one.question} picked option ${index} twice.`,
-        );
-      }
-      seen.add(index);
-      const option = question.options.find((each) => each.index === index);
-      if (option === undefined) {
-        throw createPrologueError(
-          "PENDING_KIND_MISMATCH",
-          `Option ${index} is not one of question ${one.question}'s frozen options.`,
-        );
-      }
-      labels.push(option.label);
-    }
-    if (one.other !== undefined) {
-      if (question.allowOther !== true) {
-        throw createPrologueError(
-          "PENDING_KIND_MISMATCH",
-          `Question ${one.question} does not accept an "other" answer.`,
-        );
-      }
-      if (one.other.length > QUESTIONNAIRE_LIMITS.maxOtherChars) {
-        throw createPrologueError(
-          "PENDING_KIND_MISMATCH",
-          `An "other" answer may not exceed ${QUESTIONNAIRE_LIMITS.maxOtherChars} characters.`,
-        );
-      }
-    }
-    if (labels.length < 1 && one.other === undefined) {
-      throw createPrologueError(
-        "PENDING_KIND_MISMATCH",
-        `Question ${one.question} was left blank.`,
-      );
-    }
-    picks.push(
-      Object.freeze({
-        question: one.question,
-        labels: Object.freeze(labels),
-        other: one.other,
-      }),
-    );
-  }
-  return Object.freeze(picks);
 }
 
 function settle(

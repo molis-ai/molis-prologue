@@ -8,6 +8,7 @@ import {
   utf8ByteLength,
   validateContextCompactionExcerpts,
   wrapGeneratedSummary,
+  wrapInputNote,
   wrapRetainedExcerpt,
   type ContextCompactionRecord,
   type ContextCompactionResult,
@@ -16,6 +17,7 @@ import {
 import type {
   ModelProtocol,
   NativeContentBlock,
+  SteerSource,
   ToolCall,
   ToolSpec,
   WireMessage,
@@ -47,6 +49,8 @@ export type AgentHistoryRecord = WireMessage & {
   readonly origin?: string;
   readonly preserve?: boolean;
   readonly retained?: boolean;
+  /** 工具观察：`false` 表示它是改世界那一笔的回执（或结果未知），微压缩不收。见 `MicroCompactible.rereadable`。 */
+  readonly rereadable?: boolean;
   /**
    * 产出这组原生块的目标。换协议/地址/模型时不能把旧思考当新目标原生内容。
    */
@@ -530,7 +534,21 @@ export function candidateFromCompactionResult(input: {
   return { kind: "next", history: next, replaced: input.older.length };
 }
 
-export function steerRecord(text: string): AgentHistoryRecord {
+/**
+ * 一条补充进历史的样子。人说的原样进；应用和同伴会话写的**以数据包裹**进，
+ * 不冒充人说的话——模型分不清的话，一句「任务图有更新」也会被当成人下的新指示。
+ */
+export function steerRecord(text: string, source: SteerSource = "person"): AgentHistoryRecord {
+  if (source !== "person") {
+    return {
+      kind: "text",
+      role: "user",
+      text: wrapInputNote(source, text),
+      source: "context-data",
+      origin: "steer",
+      preserve: true,
+    };
+  }
   return {
     kind: "text",
     role: "user",
@@ -576,6 +594,8 @@ export function toolResultRecord(input: {
   readonly callId: string;
   readonly name: string;
   readonly text: string;
+  /** 只读工具的观察可以再调一次拿回来；改世界的回执不行。不说就是不知道。 */
+  readonly rereadable?: boolean;
 }): AgentHistoryRecord {
   const origin = toolOrigin(input.name, input.callId);
   return {
@@ -585,5 +605,6 @@ export function toolResultRecord(input: {
     text: input.text,
     source: "tool-result",
     ...(origin === undefined ? {} : { origin }),
+    ...(input.rereadable === undefined ? {} : { rereadable: input.rereadable }),
   };
 }

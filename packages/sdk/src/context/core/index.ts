@@ -53,6 +53,7 @@ export {
   historyFromTurns,
   historyToOpening,
   wrapHistoricalData,
+  wrapInputNote,
   NO_RECORDED_TOOL_RESULT,
   type ConversationHistoryMessage,
   type ConversationHistorySource,

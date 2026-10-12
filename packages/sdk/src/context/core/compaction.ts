@@ -455,6 +455,12 @@ export interface MicroCompactible {
   /** 明说要留的（当前用户原话、纠正、保留摘录）**不碰**。 */
   readonly preserve?: boolean;
   readonly retained?: boolean;
+  /**
+   * 这条观察能不能「再调一次」拿回来。`false`：它是一次改世界的调用（写、派出、对外投递）留下的回执，
+   * 或者结果未知——再调一次就是再做一次，标记上那句「需要就再调」正是不能给的提示，所以**不碰**。
+   * 不说就按原来的判据（只看大小与轮次）。
+   */
+  readonly rereadable?: boolean;
 }
 
 function kilobytes(bytes: number): string {
@@ -467,6 +473,7 @@ function kilobytes(bytes: number): string {
  * 轮次从末尾往前数：每条 `assistant-tools` 记录开一轮，它后面的 `tool-result`
  * 归这一轮。最后 `keepRecentTurns` 轮的观察原样；再往前的、正文超过
  * `minBytes` 的换成标记——标记里只有工具名、调用 id 和原大小，**没有原文**。
+ * 说了 `rereadable: false` 的回执不收：它拿不回来，再调就是再做一次。
  */
 export function microCompactObservations<T extends MicroCompactible>(
   records: readonly T[],
@@ -491,7 +498,8 @@ export function microCompactObservations<T extends MicroCompactible>(
   }
   let changed = false;
   const out = records.map((record, index) => {
-    if (index >= cutoff || record.kind !== "tool-result" || record.preserve === true || record.retained === true) {
+    if (index >= cutoff || record.kind !== "tool-result" || record.preserve === true || record.retained === true
+      || record.rereadable === false) {
       return record;
     }
     const text = record.text ?? "";

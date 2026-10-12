@@ -115,6 +115,9 @@ export interface TodoItem {
   readonly nodeRef?: string;
 }
 
+/** 一条补充要求是谁说的。缺省是人。 */
+export type SteerSource = "person" | "app" | "peer";
+
 export type ModelEvent =
   | Readonly<{ type: "model-reported"; model: string }>
   /**
@@ -131,8 +134,17 @@ export type ModelEvent =
       type: "prompt";
       role: "system" | "user";
       text: string;
-      /** 本 Run 内补充要求编号；普通开场没有此字段。 */
+      /** 补充要求的编号；普通开场没有此字段。装配根铸的跨 Run 不重复，直接建控制面时只在本 Run 内唯一。 */
       steerId?: string;
+      /**
+       * 谁说的。缺省是人。`app` 是应用自己写的通知，`peer` 是同伴会话交来的话——
+       * 这两样以数据入模，**不冒充人说的话**。
+       */
+      source?: SteerSource;
+      /** 这一条针对的那条旧输入（例如纠正）。只记在账上，引擎不替 App 解释。 */
+      about?: string;
+      /** App 交来的幂等键。同键同内容只算一次。 */
+      key?: string;
       /**
        * 这一轮**什么时候**说的，按 Host 的钟。
        *
@@ -146,6 +158,16 @@ export type ModelEvent =
   | Readonly<{ type: "text-delta"; text: string }>
   /** 已加入后续模型上下文，不等于模型已遵循或任务已完成。 */
   | Readonly<{ type: "steer-applied"; steerId: string }>
+  /**
+   * **读到了**：模型带着这几条产出的一段回复被留进了循环历史。
+   *
+   * `callId` 是那一次模型调用，和同一个 Run 里那次调用的 `usage-recorded.callId` 相同。
+   * 被打断、失败、重采样、目标未达成被打回的回复都不算——它们没被留下。
+   * 读到不等于遵循：模型怎么处理它，看它自己的说明和执行回执。
+   */
+  | Readonly<{ type: "steer-read"; steerIds: readonly string[]; callId: string }>
+  /** 人在放进上下文之前撤回了这一条。它不会入模。 */
+  | Readonly<{ type: "steer-withdrawn"; steerId: string }>
   /**
    * 对方回的推理过程。**和正文分开**——把推理拼进 `text-delta` 等于
    * 让「模型说了什么」和「模型想了什么」再也分不开。

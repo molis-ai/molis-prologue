@@ -404,6 +404,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           return "end";
         }
         turnState.usedTarget = target;
+        turnState.callId = handle.id;
         break targets;
       } catch (error) {
         const signal = await readRetrySignal(input.wire.host, handle, frameBytes);

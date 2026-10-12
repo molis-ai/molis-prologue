@@ -68,7 +68,11 @@ export interface SubagentRequest {
  * 也就没有可以叫醒的父亲；重启后靠的是写进 Session 下一轮的报告。
  */
 export interface SubagentWake {
-  readonly state: "pending" | "started" | "skipped" | "failed";
+  /**
+   * `handed`：父跑的 App 说过续跑归它（`onYieldSettled`）——Runtime 不自己起那一跑，报告已写进父 Session
+   * 下一轮的上下文，把「谁回来了」交给了 App。
+   */
+  readonly state: "pending" | "started" | "skipped" | "failed" | "handed";
   /** 被叫醒的那一跑。`started` 才有。 */
   readonly run?: ExactRef<"run">;
   /** 为什么没叫成。`failed` 才有。 */

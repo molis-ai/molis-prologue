@@ -30,8 +30,11 @@
 - [`mcp-rule-allow.md`](./mcp-rule-allow.md)：done（2026-09-30，对照别家 harness 第 8 项：MCP 工具按规则放行；不改代码，补真实 Host 证据与分册）。
 - [`sandbox-grants.md`](./sandbox-grants.md)：done（2026-09-30，对照别家 harness 第 9 项：沙箱内点名扩权；OS 级放开随真隔离一起做，两台 Host 仍报 `absent`）。
 - [`subagent-writeback.md`](./subagent-writeback.md)：done（2026-09-30，对照别家 harness 第 10 项：子任务后台化与父亲让出；顺手补上「已接受的注入不进 Agent 包」的旧缺口）。
+- [`subagent-yield-app-wake.md`](./subagent-yield-app-wake.md)：done（2026-10-09，让出之后的续跑可以归 App；消费 App 升级评估第 13 项）。
 - [`agent-sleep.md`](./agent-sleep.md)：done（2026-09-30，对照别家 harness 第 11 项：Run 内自节奏休眠）。
 - [`context-micro-compaction.md`](./context-micro-compaction.md)：done（2026-09-30，对照别家 harness 第 12 项：旧工具观察微压缩）。
+- [`host-storage-exclusive-owner.md`](./host-storage-exclusive-owner.md)：done（2026-10-09，独占写主人重开时清掉死去主人的写声明；消费 App 升级评估）。
+- [`micro-compaction-receipts.md`](./micro-compaction-receipts.md)：done（2026-10-09，微压缩不收改世界那一笔的回执；消费 App 升级评估第 5 项）。
 - [`evidence-turn-changes.md`](./evidence-turn-changes.md)：done（2026-09-30，对照别家 harness 第 13 项：Turn 级变更摘要）。
 - [`memory-auto-promotion.md`](./memory-auto-promotion.md)：done（2026-09-30，对照别家 harness 第 14 项：自动记忆提炼与伪标记中和）。
 - [`workspace-copy-root.md`](./workspace-copy-root.md)：done（2026-09-30，对照别家 harness 第 15 项：隔离副本）。
@@ -43,5 +46,6 @@
 - [`data-workbench-scenario.md`](./data-workbench-scenario.md)：done（2026-09-30，队列第 17 段最后一格：数据工作台场景验收；没有新功能项，不改 SDK 代码，附一条待用户决定的读路径边界）。
 - [`headless-scenario.md`](./headless-scenario.md)：done（2026-09-30，队列第 18 段最后一格：无界面 / 后台场景验收；没有新功能项，不改 SDK 代码，用真实无窗口进程）。
 - [`architecture-hygiene.md`](./architecture-hygiene.md)：done（2026-10-01，架构防腐与存量逻辑审计：阶段 0 只读审计已完成；P1–P5 与 K1、K2 / K3、Q5–Q7、Q9、Q10 已按裁决执行，F10、F8、Q8 已按你的授权执行，守卫 G1–G4 已立，`createRuntime` 4642 → 18 行、`startAgentRun` 1800 → 370 行、`driveAgentLoop` 1393 → 125 行（拆成 `LoopState` / `TurnState` / `LoopScope` 加按阶段命名的并列文件）、`createWorkspaceMutator` 742 → 24 行、`createNodeHost` / `NodeMutation` 各拆成按职责命名的类，存储记录的 `metadata` 强转 26 处换成带形状守卫的 `decodeMetadata`（Q6），全部未提交；Q8 的阶段边界各多一个微任务回合，差分结果与退路见该文 §0.4 更正 9；执行记录见该文 §0.4）。
+- [`steer-receipts.md`](./steer-receipts.md)：done（2026-10-11，消费 App 输入回执第一刀：补充有身份、读到有回执；后三刀会话级持久排队、处理说明与提醒、任务板与待办引用输入各写一份合同）。
 
 **下一项做什么看 [`requirement-order.md`](./requirement-order.md)**：从上往下第一个不是 `[x]` 的项。产品最终结果和验证里程碑见根目录 [`GOAL.md`](../../GOAL.md)。

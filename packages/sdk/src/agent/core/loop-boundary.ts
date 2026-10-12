@@ -83,10 +83,10 @@ export function createModelBoundary(parts: {
      * 对第一句的反应——而那两句往往是一件事的两半。
      */
     let steered = false;
-    for (let steer = input.guards.control.takeSteer(); steer !== undefined; ) {
-      history.push(steerRecord(steer));
+    for (let steer = input.guards.control.takeSteerInput(); steer !== undefined; ) {
+      history.push(steerRecord(steer.text, steer.source));
       steered = true;
-      steer = input.guards.control.takeSteer();
+      steer = input.guards.control.takeSteerInput();
     }
     if (steered) {
       // 人给了新指示：三个计数一起清零。**会话留着，接着跑。**

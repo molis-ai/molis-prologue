@@ -138,7 +138,7 @@ App 那边**不必等 Run 结束就看得出谁在跑**：三个孩子派出去�
 
 **后台完成回灌**（2026-09-30 落地）：子任务丢到后台，父亲继续干别的；子任务一到终态，结果**自己回到父亲手上**，不必父亲记得去 `await-subagents`。三条路说的是同一句话（`describeSubagentReport`：`state[ code]: summary` 加 `resume: subagent … session … run …`——**失败也不回空**，那一行是可续跑引用）：父跑还在跑就附在下一次工具观察后面（[确定性提醒](../../kernel/context/reminder.md)）；父跑已收工就走投递 + 父 Session 自己的写入口，进它的**下一轮上下文**（和[跨会话注入](../../kernel/session/lifecycle.md)同一条路，不伪造一条回合）；父跑收工那一刻把还没提醒过的一次刷进去。同一个孩子只写回一次（投递幂等键 + Session 按信封去重）。写回失败进审计（`subagent-writeback-failed`），登记表上的回报不丢。
 
-**父会话让出**（2026-09-30 落地）：`dispatch-subagent { yield: true }`（隐含后台）——派完这一批工具，父跑在**下一个模型边界**以 `completed` 收工，事件上带 `yielded`，不一边等一边空转。孩子一到终态，**Runtime 叫醒父亲**：在同一条父 Session 上以同一份配方起一次续跑（`history: "session"`，另一个幂等键），孩子的回报就是那一轮的用户任务；App 经 `startAgentRun({ subagents: { onWake } })` 拿到被叫醒的那一跑，登记表把手上的 `wake` 写着 `started` 和那一跑的引用。**叫不醒不丢**：Session 没了、需对账、父跑不是让出收的工（被取消 / 失败）→ `wake` 记 `skipped` / `failed`，回报照进下一轮上下文。叫醒复用同一个 `startAgentRun`，不另开第二条循环；不跨重启（新进程里没有在跑的孩子），重启后靠的是写进 Session 的回报。
+**父会话让出**（2026-09-30 落地）：`dispatch-subagent { yield: true }`（隐含后台）——派完这一批工具，父跑在**下一个模型边界**以 `completed` 收工，事件上带 `yielded`，不一边等一边空转。孩子一到终态，**Runtime 叫醒父亲**：在同一条父 Session 上以同一份配方起一次续跑（`history: "session"`，另一个幂等键），孩子的回报就是那一轮的用户任务；App 经 `startAgentRun({ subagents: { onWake } })` 拿到被叫醒的那一跑，登记表把手上的 `wake` 写着 `started` 和那一跑的引用。**叫不醒不丢**：Session 没了、需对账、父跑不是让出收的工（被取消 / 失败）→ `wake` 记 `skipped` / `failed`，回报照进下一轮上下文。叫醒复用同一个 `startAgentRun`，不另开第二条循环；不跨重启（新进程里没有在跑的孩子），重启后靠的是写进 Session 的回报。**续跑可以归 App**（2026-10-09，[`subagent-yield-app-wake.md`](../../../../slices/subagent-yield-app-wake.md)）：给了 `subagents.onYieldSettled`，Runtime 不自己起续跑——报告照常写进父 Session 下一轮（落盘），把手 `wake` 记 `handed`，再告诉 App 谁回来了；App 经自己的开跑（授权、记录、预算、审查）起那一跑。写回失败不告诉它。
 
 
 ## 消费方独立目录接入

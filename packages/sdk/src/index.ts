@@ -97,7 +97,7 @@ export type {
   SubagentWorkspaceGrant,
 } from "./composition/api/index.js";
 export type { RandomSource } from "./kernel/api/index.js";
-export { QUESTIONNAIRE_LIMITS } from "./effect-policy/api/index.js";
+export { PENDING_QUESTION_TYPES, QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer } from "./effect-policy/api/index.js";
 export {
   DEFAULT_MODULE_CONFIG,
   resolveModuleConfig,
@@ -155,6 +155,7 @@ export type {
   WorkspaceGrant,
 } from "./host/api/index.js";
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
+export { projectInputReceipts, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
 export type {
   Injection,
   InjectionReceipt,
@@ -192,6 +193,7 @@ export type {
   ResourceBinding,
   SelectAdapter,
   StartRunInput,
+  SteerSource,
   ToolCall,
   ToolSpec,
   WireMessage,
@@ -306,9 +308,14 @@ export type {
   PendingAnswer,
   PendingKind,
   PendingQuestion,
+  PendingQuestionType,
+  PendingReference,
   PendingState,
   QuestionnaireAnswer,
   QuestionnairePick,
+  QuestionnaireProblem,
+  QuestionnaireProblemReason,
+  QuestionnaireValue,
   PendingSettlement,
   PolicyDecision,
   PolicyOutcome,
@@ -420,6 +427,8 @@ export type {
   LeavePlanTicket,
   ModeLimits,
   SteerInput,
+  SteerReceipt,
+  TakenSteer,
 } from "./agent/api/index.js";
 export {
   createFunctionEngine,
