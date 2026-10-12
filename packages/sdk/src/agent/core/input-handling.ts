@@ -71,8 +71,11 @@ export interface InputHandlingLedger {
   noteRead(steerIds: readonly string[], callId: string): void;
   /** 一段回复被留进了历史（不论这一次有没有读到谁）。 */
   noteReplyKept(callId: string | undefined): void;
-  /** 核一次调用里的说明；全部通过才落账，任一不过整次失败、零落账。回给模型的话。 */
-  acknowledge(rawItems: unknown, at: { readonly toolCallId?: string }): Promise<string>;
+  /**
+   * 核一次调用里的说明；全部通过才落账，任一不过整次失败、零落账。回给模型的话。
+   * `at.binding` 是这一跑绑定的任务图位置（每次调用现取，没绑定就没有）：绑定了的跑只能指它自己那块板上的节点。
+   */
+  acknowledge(rawItems: unknown, at: { readonly toolCallId?: string; readonly binding?: { readonly board: string } }): Promise<string>;
   /** 一批工具跑完、最后一条观察交回模型之前：该不该附提醒。有界。 */
   reminder(): string | undefined;
   /** 模型要自然收工时：挡不挡。要挡就回那句提醒（已计入次数）。受同一个上限约束。 */
@@ -190,8 +193,6 @@ export function createInputHandling(deps: {
   readonly todoIds?: () => readonly string[];
   /** 那块板上有没有这个节点。读不到、抛错都按「没有」算。 */
   readonly nodeExists?: (board: string, node: string) => Promise<boolean>;
-  /** 这一跑绑定的是哪块板（任务图统一协作落地后才有；没绑定就没有）。绑定了的跑只能指它自己那块板的节点。 */
-  readonly boundBoard?: () => string | undefined;
   /** 这个会话里有没有这个待答问题。读不到、抛错都按「没有」算。 */
   readonly pendingExists?: (id: string) => Promise<boolean>;
 }): InputHandlingLedger {
@@ -238,7 +239,7 @@ export function createInputHandling(deps: {
     if (!found) reject(what);
   };
   /** todo / board-node / pending：各自的主人认不认。 */
-  const checkOwnTargets = async (targets: readonly InputTarget[]): Promise<void> => {
+  const checkOwnTargets = async (targets: readonly InputTarget[], bound: string | undefined): Promise<void> => {
     for (const target of targets) {
       if (target.kind === "todo") {
         const ids = deps.todoIds?.();
@@ -248,7 +249,6 @@ export function createInputHandling(deps: {
     }
     for (const target of targets) {
       if (target.kind === "board-node") {
-        const bound = deps.boundBoard?.();
         if (bound !== undefined && bound !== target.board) {
           reject(`This run works on board ${bound}; a step on board ${target.board} cannot be pointed at from here.`);
         }
@@ -322,7 +322,7 @@ export function createInputHandling(deps: {
         }
       }
       // 任务图节点、待办、问题：都是这个 SDK 自己的事实，先于问 App 核。每个不同的目标只读一次，不跨调用缓存。
-      await checkOwnTargets(items.flatMap((one) => one.targets));
+      await checkOwnTargets(items.flatMap((one) => one.targets), at.binding?.board);
       // app-ref 最后问：前面任何一项不过，就不白叫 App 一次。每个不同的引用只问一次，不跨调用缓存。
       const refs = [...new Set(items.flatMap((one) => one.targets.filter((t) => t.kind === "app-ref").map((t) => t.id)))];
       if (refs.length > 0) {

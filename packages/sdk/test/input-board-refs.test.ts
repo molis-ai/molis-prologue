@@ -9,7 +9,7 @@ import {
   type Run,
   type SteerReceipt,
 } from "../src/index.js";
-import { createTodoList } from "../src/agent/core/index.js";
+import { createInputHandling, createTodoList } from "../src/agent/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -137,7 +137,7 @@ function steerAfterFirst(
   return asked;
 }
 
-const node = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: id, dependsOn: [], onFailure: "block-for-human", ...extra });
+const node = (id: string) => ({ id, title: id, dependsOn: [] as string[], onFailure: "block-for-human" as const });
 
 describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
   it("revise(add) 的 forInputs 成为新节点的 origins，会话取这一跑自己的；report 的 inputs 进那条报告；节点 origins 不因报告而变", async () => {
@@ -285,8 +285,8 @@ describe("acknowledge-inputs 的新目标：节点、待办、问题", () => {
         [expect.objectContaining({ steerId, targets: [{ kind: "board-node", board: boardId, id: "a" }] })],
       ]);
       // 待办：换批后编号沿用、状态保留、结果里回了编号。
-      const lists = one.seen.filter((event) => event.type === "todo-changed") as { items: { id: string; text: string; state: string }[] }[];
-      const last = lists.at(-1)!.items;
+      const lists = one.seen.flatMap((event) => (event.type === "todo-changed" ? [event.items] : []));
+      const last = lists.at(-1)!;
       expect(last.map((item) => [item.id, item.state])).toEqual([["t2", "pending"], ["t1", "done"], [expect.stringMatching(/^todo-/), "pending"]]);
       expect(textOf(one.seen, "todo-2")).toContain("t1: write the test (renamed)");
       expect(projectInputReceipts(one.seen)[0]?.handling?.targets).toEqual([{ kind: "board-node", board: boardId, id: "a" }]);
@@ -438,7 +438,7 @@ describe("问题：about、落定事件与回执投影", () => {
       const one = await start("go", (event) => {
         if (event.type === "awaiting-input") stop?.();
       });
-      stop = () => void one.control.stop();
+      stop = () => one.control.stop("stopped");
       const asked = steerAfterFirst(one, ["something"]);
       const ended = await one.ended;
       await Promise.all(asked);
@@ -546,6 +546,78 @@ describe("不在一跑里的执行器（公开的 createSystemToolRunner）没�
       // 不带引用：板工具照常可用（空数组也算没给）。
       expect(await invoke("board-report", { board: held.ref.id, version: 1, node: "a", note: "fine", inputs: [] })).toMatch(/^ok:board at version 2/);
       expect(runtime.boards.get(held.ref).nodes[0]?.reports[0]?.inputs).toBeUndefined();
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("board-node 目标与绑定的板（绑定由调用方在 at.binding 里给，每次调用现取）", () => {
+  const ledger = () => {
+    const emitted: ModelEvent[] = [];
+    const nodes = new Set(["b1:a", "b2:a"]);
+    const one = createInputHandling({
+      emit: (event) => emitted.push(event),
+      limits: { max: 2, holdFinish: false },
+      session: "s-1",
+      nodeExists: async (board, node) => nodes.has(`${board}:${node}`),
+    });
+    one.noteApplied("steer-1");
+    one.noteRead(["steer-1"], "call-1");
+    return { one, emitted };
+  };
+  const target = (board: string) => [{ input: "steer-1", treatment: "later-step", targets: [{ kind: "board-node", board, id: "a" }] }];
+
+  it("没绑定：只核存在；绑定了：只能指绑定的那块板，别的板上的节点即使存在也拒绝，零落账", async () => {
+    const free = ledger();
+    await expect(free.one.acknowledge(target("b2"), {})).resolves.toContain("Recorded");
+    expect(free.emitted).toHaveLength(1);
+
+    const bound = ledger();
+    const at = { binding: { board: "b1" } };
+    await expect(bound.one.acknowledge(target("b2"), at)).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
+    expect(bound.emitted).toEqual([]);
+    await expect(bound.one.acknowledge(target("b1"), at)).resolves.toContain("Recorded");
+    expect(bound.emitted).toHaveLength(1);
+  });
+
+  it("读口抛错按「没有」算，错误文字里没有读口的异常正文；没有注入读口的账一律拒", async () => {
+    const throwing = createInputHandling({
+      emit: () => undefined, limits: { max: 2, holdFinish: false }, session: "s-1",
+      nodeExists: async () => { throw new Error("SECRET-INTERNAL-DETAIL"); },
+    });
+    throwing.noteApplied("steer-1");
+    throwing.noteRead(["steer-1"], "call-1");
+    let caught: { code: string; message: string } | undefined;
+    try {
+      await throwing.acknowledge(target("b1"), {});
+    } catch (error) {
+      caught = error as { code: string; message: string };
+    }
+    expect(caught).toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
+    expect(caught?.message).not.toContain("SECRET-INTERNAL-DETAIL");
+    const bare = createInputHandling({ emit: () => undefined, limits: { max: 2, holdFinish: false } });
+    bare.noteApplied("steer-1");
+    bare.noteRead(["steer-1"], "call-1");
+    await expect(bare.acknowledge(target("b1"), {})).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
+    await expect(bare.acknowledge([{ input: "steer-1", treatment: "later-step", targets: [{ kind: "todo", id: "t" }] }], {})).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
+    expect(() => bare.inputRefs(["steer-1"])).toThrowError(expect.objectContaining({ code: "AGENT_INPUT_NOT_READ" }));
+  });
+});
+
+describe("App 自己开的问题可以带 about，只核形状", () => {
+  it("形状对：Pending 上有 about，多余的键丢掉；形状不对：PENDING_KIND_MISMATCH，没有开出问题", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost({ network: { model: true } }), preset: "local-agent", network: { model: true } });
+    try {
+      const now = await runtime.readClock();
+      const opened = await runtime.effects.pendings.open({ kind: "text", why: "q", ttlMs: 60_000, about: { session: "s-1", input: "steer-1", extra: "dropped" } as never }, now);
+      expect(runtime.effects.pendings.get(opened.ref)?.about).toEqual({ session: "s-1", input: "steer-1" });
+      const before = runtime.effects.pendings.get(opened.ref);
+      for (const about of [{ session: "", input: "x" }, { session: "s", input: 3 }, { session: "x".repeat(201), input: "i" }, "steer-1", null]) {
+        await expect(runtime.effects.pendings.open({ kind: "text", why: "q", ttlMs: 60_000, about: about as never }, now))
+          .rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+      }
+      expect(runtime.effects.pendings.get(opened.ref)).toEqual(before);
     } finally {
       await runtime.shutdown();
     }

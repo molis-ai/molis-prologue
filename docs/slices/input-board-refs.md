@@ -1,6 +1,6 @@
 # 输入回执（四）：任务图、待办与问题引用输入
 
-> 状态：合同（2026-10-12，草稿，未实现）。队列项：[控制：停止、转向、排队](../product/requirements/engines/agent/control.md)「输入回执」第 5 条（任务引用输入）。前三刀 [补充有身份、读到有回执](steer-receipts.md)（S1）、[会话级持久排队](input-queue.md)（S2）、[处理说明与有界提醒](input-handling.md)（S3）是本刀的基础，不重复。字段形状来自 [任务图统一协作](taskboard-collaboration.md)（P1 冻结）的跨线决定 X1、X3 与 P2a；本刀只写**谁把输入引用写进去、怎么核**，不改那几个字段的形状。来源：消费 App Molis Work 输入回执需求书 §3.4、§6.1 第 7、8 项，统筹 2026-10-12 的分工（S4 负责写入路径、`acknowledge-inputs` 的新目标、`pending.about` 与问题落定事件；Molis 投影等 D7）。
+> 状态：工程通过（2026-10-13；内存 Host 公开入口 18 条、真实 Node Host（含 SIGKILL）2 条、干净包消费者与变异验证通过；真实 Provider、消费 App 生产入口、用户实操未跑；SDK 全量见验收记录）。合同写于 2026-10-12。队列项：[控制：停止、转向、排队](../product/requirements/engines/agent/control.md)「输入回执」第 5 条（任务引用输入）。前三刀 [补充有身份、读到有回执](steer-receipts.md)（S1）、[会话级持久排队](input-queue.md)（S2）、[处理说明与有界提醒](input-handling.md)（S3）是本刀的基础，不重复。字段形状来自 [任务图统一协作](taskboard-collaboration.md)（P1 冻结）的跨线决定 X1、X3 与 P2a；本刀只写**谁把输入引用写进去、怎么核**，不改那几个字段的形状。来源：消费 App Molis Work 输入回执需求书 §3.4、§6.1 第 7、8 项，统筹 2026-10-12 的分工（S4 负责写入路径、`acknowledge-inputs` 的新目标、`pending.about` 与问题落定事件；Molis 投影等 D7）。
 
 > 基点（2026-10-12，统筹定）：`feature/input-receipts-s4` 从 P2a `b160a162`（父 = main `82488fa0`，含 S1–S3 与 P1 合同）切出；P2a 合入 main 后再合一次 main。P2 的其余部分并行做，交界见「与 P2 的交界」。
 
@@ -128,8 +128,8 @@ type InputTarget =
 // effect-policy/core/pending-state.ts
 type InputPointer = Readonly<{ session: string; input: string }>; // 与 InputRef 同形，不 import session
 interface PendingRequest { /* 现有 */ readonly about?: InputPointer }
-interface Pending        { /* 现有 */ readonly about: InputPointer | undefined }
-interface HeldPending    { /* 现有 */ readonly about: InputPointer | undefined } // 随记录落盘
+interface Pending        { /* 现有 */ readonly about?: InputPointer }  // 可选字段：没有就没有这一栏，不改旧记录的形状
+interface HeldPending    { /* 现有 */ readonly about?: InputPointer }  // 随记录落盘
 // ask-user 的参数（蓝图与按问题类型生成的那份 typedAskUserParameters 两处都加，tool/core/system.ts:363、1534-1539）
 { why, questions?, about?: string } // 这一跑读到的输入编号
 ```
@@ -180,6 +180,7 @@ interface InputReceipt {
 - `effect-policy/core/`：本刀加 `about`；P2 加「问题现在什么状态、稍后重开成了哪个」的只读口。不同字段、不同函数。
 - `model/core/types.ts`：本刀加三条事件与 `awaiting-input.about`；P2 加协作事件。各加各的成员。
 - `agent/core/input-handling.ts`、`agent/core/todo.ts`、`session/core/input-receipts.ts`：归本刀，P2 不碰。
+- **绑定上下文：** 说明账的 `acknowledge(items, at)` 的 `at` 多一个可选的 `binding: { board }`（P2c 把 `{ board, node, generation }` 每次调用现取、经 `agent-run-tool-runner.ts` 原样透传；代次 P2c 在写板处已核，S4 不再核）。绑定了的跑，`board-node` 目标的 `board` 必须等于 `binding.board`，没绑定只核存在。P2c 合入 main 之前，用例直接给 `at.binding` 测；合入之后合一次 main，类型换成根入口导出的 `RunBinding`。
 - **P2 落地之后**：没有绑定的跑里板工具不进名单（P1），于是 `forInputs` / `inputs` 自然只在绑定的跑里出现；本刀的板工具用例到时要给跑绑上节点（合 main 时一并改夹具）。`board-node` 目标「必须是绑定的那块板」从 P2 合入那一刻起生效（同一条核法，不另开路径）。
 - P1 合同第 188 行「回答『稍后』重开成新问题时……仍是 pending」假定文本 / 问卷问题能被「稍后」重开；代码里只有审批能（见上）。不影响本刀，提给采用线核一下。
 
@@ -272,6 +273,28 @@ interface InputReceipt {
 5. 依赖方向：`test/live-tree.test.ts` 照常通过（model / effect-policy 不 import session）。
 6. 干净包消费者：本轮构建后打包，独立目录离线安装，只 import 公开包，真实 Node Host + 回环 HTTP：`forInputs` → `origins`、`board-node` / `todo` / `pending` 目标、`ask-user{ about }` → 落定事件与投影、重开读回。
 7. SDK 全量与干净包消费者检查由本线自己跑（`--maxWorkers=2`，统筹批量跑的是 Molis 的全量回归），写进 PR 证据；真实 Provider 无 Key 写「未跑」。
+
+## 验收记录（2026-10-13）
+
+**做了什么。** 按本合同实现：板工具 `forInputs` / `inputs` 经说明账的 `inputRefs` 盖章后透传到 P2a 的写入路径；`acknowledge-inputs` 多 `board-node`（带 `board`）/ `todo` / `pending` 三种目标；`update-todo` 收模型给的 `id`；`ask-user` 的 `about`、结果与错误里的问题编号；`pending-settled` / `pending-expired` / `pending-cancelled` 三条事件；`InputReceipt.questions`（含 `unresolved`）。
+
+**与草稿的差异（实现时定，已回写正文）。**
+- 没有新增 `PendingLedger.find`：读用现有的 `pendings.read(mintRef("pending", id))`（revision 恒为 1，盘上记录也读得到）。
+- `Pending` / `HeldPending` 的 `about` 是可选字段（没有就没有这一栏），不是 `… | undefined`，旧记录与旧构造点不用改。
+- 绑定的板不走 `boundBoard` 注入，改成 `acknowledge(items, at)` 的 `at.binding?.board`（统筹转 adoption 的 P2c 约定：每次调用现取、原样透传；代次 P2c 已核）。P2c 合入 main 后合一次 main，把 `{ board }` 结构类型换成根入口导出的 `RunBinding`。
+- 形状不对的 `forInputs` / `inputs` / `about`（不是字符串数组、有空串、给了对象）是 `TOOL_ARGUMENTS_INVALID`，不复用会悄悄滤掉非字符串的 `ids()`。
+- 板接口透传的两处（`TaskBoardSurface`、`surfaces.ts`）只加字段、不加规则；`createSystemToolRunner` 在跑外带非空引用一律 `AGENT_INPUT_NOT_READ`。
+
+**验证。**
+- 内存 Host 公开入口（`input-board-refs.test.ts` 18 条）：`forInputs` / `inputs` 盖章与透传、`rewire` / `reassign` 合并去重、没读到 / 形状 / 想自己填会话 / 超 8 条整次拒绝且板版本不变、`todo` / `board-node` / `pending` 目标的认与拒、待办换批保状态与铸号避让、`ask-user` 的 `about` / 取消 / 过期 / 这一跑被停下、投影 `questions` 与 `unresolved`、跑外执行器、绑定板的替身（`at.binding`）、App 开问题带 `about` 只核形状。
+- 真实 Node Host（`input-board-refs-node.live.test.ts` 2 条）：真实回环 HTTP 的 `tool_use` 帧走完「revise 带 `forInputs` → 待办 → 带 `about` 的提问被回答 → 说明指向节点 / 待办 / 问题」，同盘重开读回 `origins`、`about` 与回放投影；真实子进程在问题等回答时被 SIGKILL，同盘重开问题上的 `about` 还在、账上没有落定事件、`recoverRun` 后投影是 `unresolved`、零模型调用。
+- 干净包：本轮构建后 `pnpm pack`，仓库外空目录离线安装，`input-board-refs-consumer.mjs` 通过，同包上 S3、S2、S1 三份消费者也通过。
+- 变异（各自复原后确认源码无残留，各让对应用例变红）：去掉「读到」核对（2 条）、待办换批不保状态（2）、铸号不避让（1）、`rewire` 丢 `origins`（1）、`report` 丢 `inputs`（1）、不发落定事件（3）、节点存在核对恒真（1）、问题归属不核会话（1）、`unresolved` 不标（1）、`ask-user` 不盖 `about`（3）、绑定板不核（1）、App 开问题不核 `about` 形状（1）。
+- 已有用例按新合同改了三处期望（`ask-user` 的结果多带 `pending` 编号：`ask-user.test.ts` 四条、`ask-user-fields.test.ts` 一条）；S3 的 `e-board` 用例注释改成「缺 `board` 是形状错」，断言不变。公开面快照多 `InputPointer`、`InputQuestionClosed`、`InputQuestionReceipt` 三个类型。
+- 定向回归 30 个文件 305 条通过（S1–S4 各两份、`ask-user*`、待办、板工具、`taskboard*`、闭集、依赖方向、公开面、effect / pending）。
+- **SDK 全量**（9 批、每批 40 个文件、`nice -n 19`、两个 worker；整机负载 130 的时段）：338 个文件、3 748 条通过；3 条失败：`ask-user-fields.test.ts` 一条是本刀改结果形状没改期望，已修；`app-mode-surfaces.live.test.ts` 与 `mcp-lifecycle.live.test.ts` 各一条是整机高负载下的计时用例，单独重跑与修后一起 3 个文件 39 条全部通过，不碰本刀改动的代码。**修完这几处之后没有再整体重跑一遍全量**：之后只重跑了上面的定向回归与三份消费者。
+
+**没跑 / 没覆盖。** 真实 Provider（无 Key）；消费 App 的生产入口；用户实操；盘上 `about` 形状损坏时「整笔记录算损坏」的解析分支只有实现、没有直接用例（需要手造坏的盘上记录）。
 
 ## 决策记录
 

@@ -273,7 +273,6 @@ export function freezeAbout(about: unknown, where = "about"): PendingAbout | und
 }
 
 function assertOpenRequest(request: PendingRequest): void {
-  freezeAbout(request.about);
   if (request.kind === "single-choice") {
     if (request.options === undefined || request.options.length < 1) {
       throw createPrologueError("PENDING_KIND_MISMATCH", "A single-choice pending needs options.");
