@@ -8,6 +8,7 @@ import {
   type SubagentHandle,
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -270,7 +271,7 @@ async function startParent(input: {
   >["onStarted"];
 }): Promise<Awaited<ReturnType<Runtime["startAgentRun"]>>> {
   return input.runtime.startAgentRun({
-    session: await input.runtime.sessions.create(),
+    ...(await bound(input.runtime)),
     rootRef: input.rootRef,
     start: {
       protocol: "anthropic-compatible",

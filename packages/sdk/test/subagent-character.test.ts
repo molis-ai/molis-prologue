@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ExactRef, type ModelEvent } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -110,7 +111,7 @@ async function dispatch(input: {
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const { run } = await runtime.startAgentRun({
-    session: await runtime.sessions.create(),
+    ...(await bound(runtime)),
     rootRef: grant.ref,
     start: {
       protocol: "anthropic-compatible",
@@ -309,7 +310,7 @@ describe("登记表上认得出谁在干活", () => {
      * 而回报里那个名字就是登记表上带着的那一份（`handle.character`）。
      */
     const { run } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",

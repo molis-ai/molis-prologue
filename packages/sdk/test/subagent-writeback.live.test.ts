@@ -12,6 +12,7 @@ import {
   type Runtime,
 } from "../src/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const dirs: string[] = [];
@@ -189,7 +190,7 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
     const { runtime, rootRef, session, start } = await boot(host);
     const woke: Run[] = [];
     const { run } = await runtime.startAgentRun({
-      session,
+      ...(await bound(runtime, session)),
       rootRef,
       start,
       agent: { idempotencyKey: "live-yield", mode: "build" },
@@ -225,7 +226,7 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
       (who) => (who === "child" ? parentDone.promise : undefined),
     );
     const { runtime, rootRef, session, start } = await boot(host);
-    const { run } = await runtime.startAgentRun({ session, rootRef, start, agent: { idempotencyKey: "live-bg", mode: "build" } });
+    const { run } = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start, agent: { idempotencyKey: "live-bg", mode: "build" } });
     let child: ExactRef<"subagent"> | undefined;
     run.subscribe((event) => {
       if (event.type === "subagent-started") child = event.ref;
@@ -278,7 +279,7 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
       woken: [says("report received")],
     }, (who) => who === "child" ? childGate.promise : undefined);
     const { runtime, rootRef, session, start } = await boot(host);
-    const first = await runtime.startAgentRun({ session, rootRef, start, agent: { idempotencyKey: "recovery-first", mode: "build" } });
+    const first = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start, agent: { idempotencyKey: "recovery-first", mode: "build" } });
     expect((await terminal(first.run)).type).toBe("completed");
     const commit = host.storage.commit.bind(host.storage);
     let fail = true;
@@ -296,7 +297,7 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
     expect(await session.pendingInjections()).toEqual([]);
 
     const next = await runtime.startAgentRun({
-      session, rootRef,
+      ...(await bound(runtime, session)), rootRef,
       start: { ...start, messages: [{ role: "user", text: "resume: subagent recovery" }] },
       agent: { idempotencyKey: "recovery-next", mode: "build" },
     });

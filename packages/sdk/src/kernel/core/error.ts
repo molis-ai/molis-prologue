@@ -274,6 +274,10 @@ export type PrologueErrorCode =
   | "TASKBOARD_NOT_FOUND"
   | "TASKBOARD_PROPOSAL_INVALID"
   | "TASKBOARD_STALE_GENERATION"
+  /** 没有绑定任务图节点的跑直接调了协作工具（`dispatch-subagent`、`board-plan` / `board-revise` / `board-report`）：零派出、零改图。 */
+  | "TASKBOARD_NOT_BOUND"
+  /** 派出前 App 的协作口没有同意（含它抛错或答复不合规矩）：零派出，步骤原样退回，那次尝试记 `refused`。 */
+  | "TASKBOARD_DISPATCH_REFUSED"
   | "TASKBOARD_CONFLICT"
   /** 图已经到终态。**终态图拒绝一切新的改图。** */
   | "TASKBOARD_TERMINAL"
@@ -618,6 +622,8 @@ const CODES: ReadonlySet<string> = new Set([
   "TASKBOARD_NOT_FOUND",
   "TASKBOARD_PROPOSAL_INVALID",
   "TASKBOARD_STALE_GENERATION",
+  "TASKBOARD_NOT_BOUND",
+  "TASKBOARD_DISPATCH_REFUSED",
   "TASKBOARD_CONFLICT",
   "TASKBOARD_TERMINAL",
   "TASKBOARD_NOT_ASSIGNED",

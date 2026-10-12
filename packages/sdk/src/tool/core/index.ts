@@ -10,6 +10,7 @@ export {
 export {
   resolveSystemTools,
   OWNER_GATED_TOOLS,
+  BOUND_ONLY_TOOL_NAMES,
   SYSTEM_TOOL_NAMES,
   type SystemToolAvailability,
   type SystemToolName,

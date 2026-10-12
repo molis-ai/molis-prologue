@@ -92,6 +92,7 @@ type CodeScript
 type CodeStep
 type CodeToolRunner
 type CodeValue
+type CollaborationHost
 type CollaborationStrategy
 type CollectReceipt
 type Collection
@@ -142,11 +143,13 @@ type DeliveryLimits
 type DerivationKind
 type DirectoryReader
 type DiscoveryIndex
+type DispatchAdmission
 type DispatchAuthority
 type DispatchPermit
 type DispatchProof
 type DispatchReceipt
 type DispatchState
+type DispatchVerdict
 type DocumentParser
 type DomainRegistrar
 type DriverCapabilities

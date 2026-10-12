@@ -14,6 +14,7 @@ import {
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { createResourceStore } from "../src/resource/core/index.js";
 import { readFrozenTextMaterials } from "../src/composition/core/agent-materials.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const BODY = "FIXED-NOTE\r\n你好 🌍";
@@ -505,7 +506,7 @@ describe("Agent 固定文本资料", () => {
     });
     const parentRef = publish(ctx.runtime, BODY);
     const { run } = await ctx.runtime.startAgentRun({
-      session: await ctx.runtime.sessions.create(),
+      ...(await bound(ctx.runtime)),
       rootRef: ctx.rootRef,
       start: {
         protocol: "anthropic-compatible",

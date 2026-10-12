@@ -17,6 +17,7 @@ import {
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.subagent-workspaces", appVersion: "0.1.0" };
 const CHILD = fileURLToPath(new URL("./fixtures/subagent-workspace-child.mjs", import.meta.url));
@@ -282,7 +283,7 @@ describe("startAgentRun 冻结子目录集合", () => {
       messages: [{ role: "user" as const, text: "go" }],
     };
     await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef,
       start,
       agent: { idempotencyKey: "same-start", mode: "build" },
@@ -290,7 +291,7 @@ describe("startAgentRun 冻结子目录集合", () => {
     });
     const clash = await failure(async () =>
       runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef,
         start,
         agent: { idempotencyKey: "same-start", mode: "build" },
@@ -312,7 +313,7 @@ describe("startAgentRun 冻结子目录集合", () => {
       messages: [{ role: "user" as const, text: "go" }],
     };
     await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef,
       start,
       agent: { idempotencyKey: "same-posture", mode: "build" },
@@ -321,7 +322,7 @@ describe("startAgentRun 冻结子目录集合", () => {
     await runtime.workspace.adopt({ ref: rootRef, displayName: "alpha" }, { posture: "read-only" });
     const clash = await failure(async () =>
       runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef,
         start,
         agent: { idempotencyKey: "same-posture", mode: "build" },
@@ -374,7 +375,7 @@ describe("dispatch-subagent 只选冻结 id", () => {
     // workspaces cannot include the parent. Use requireWorkspace false +
     // explicit missing id via a second run below.
     const missing = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: parent.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -432,7 +433,7 @@ describe("dispatch-subagent 只选冻结 id", () => {
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const started = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -486,7 +487,7 @@ describe("dispatch-subagent 只选冻结 id", () => {
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const workspaces = [{ id: "writer-a", rootRef: grant.ref }];
     const started = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -572,7 +573,7 @@ describe("父只读不扩权，onStarted 在首个 Provider 前", () => {
     let writeApprovals = 0;
     try {
     const startedP = runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -660,7 +661,7 @@ describe("父只读不扩权，onStarted 在首个 Provider 前", () => {
       posture: "workspace-write",
     });
     const started = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -736,7 +737,7 @@ describe("父只读不扩权，onStarted 在首个 Provider 前", () => {
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const seen: number[] = [];
     const started = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -806,7 +807,7 @@ describe("父只读不扩权，onStarted 在首个 Provider 前", () => {
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const started = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -873,7 +874,7 @@ describe("父只读不扩权，onStarted 在首个 Provider 前", () => {
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const startedP = runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -946,7 +947,7 @@ describe("父只读不扩权，onStarted 在首个 Provider 前", () => {
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const started = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -1010,7 +1011,7 @@ describe("父只读不扩权，onStarted 在首个 Provider 前", () => {
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const seen: number[] = [];
     const started = await runtime.startAgentRun({
-      session: await runtime.sessions.create({ ephemeral: true }),
+      ...(await bound(runtime, { ephemeral: true })),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -1192,7 +1193,7 @@ describe("真实 Node Host 上的两个子根、占用和恢复", () => {
       });
       expect(writerA.ref.id).not.toBe(writerB.ref.id);
       const started = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: parent.ref,
         start: {
           protocol: "anthropic-compatible",
@@ -1269,7 +1270,7 @@ describe("真实 Node Host 上的两个子根、占用和恢复", () => {
       const parent = await denied.workspace.authorize({ path: parentDir });
       const writerA = await denied.workspace.authorize({ path: aDir, posture: "read-only" });
       const started = await denied.startAgentRun({
-        session: await denied.sessions.create(),
+        ...(await bound(denied)),
         rootRef: parent.ref,
         start: {
           protocol: "anthropic-compatible",
@@ -1354,7 +1355,7 @@ describe("真实 Node Host 上的两个子根、占用和恢复", () => {
       expect(alpha.posture).toBe("read-only");
       let writeApprovals = 0;
       const startedP = runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: parent.ref,
         start: {
           protocol: "anthropic-compatible",
@@ -1492,7 +1493,7 @@ describe("真实 Node Host 上的两个子根、占用和恢复", () => {
         credentialRef: cred.ref,
       };
       const heldParent = runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: parent.ref,
         start: { ...start, messages: [{ role: "user", text: "parent-hold" }] },
         agent: { idempotencyKey: "occ-hold", mode: "build" },
@@ -1513,7 +1514,7 @@ describe("真实 Node Host 上的两个子根、占用和恢复", () => {
       await firstEntered;
       expect(mixed.prepares.get("held-child") ?? 0).toBe(0);
       const racer = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: parent.ref,
         start: { ...start, messages: [{ role: "user", text: "parent-race" }] },
         agent: { idempotencyKey: "occ-race", mode: "build" },
@@ -1530,7 +1531,7 @@ describe("真实 Node Host 上的两个子根、占用和恢复", () => {
       expect(mixed.prepares.get("racer-child") ?? 0).toBe(0);
 
       const other = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: parent.ref,
         start: { ...start, messages: [{ role: "user", text: "parent-b" }] },
         agent: { idempotencyKey: "occ-other", mode: "build" },
@@ -1607,7 +1608,7 @@ describe("真实 Node Host 上的两个子根、占用和恢复", () => {
       const parent = await runtime.workspace.authorize({ path: join(temp, "parent") });
       const writerA = await runtime.workspace.authorize({ path: join(temp, "writer-a") });
       const started = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: parent.ref,
         start: {
           protocol: "anthropic-compatible",
@@ -1833,7 +1834,7 @@ describe("父任务只读子目录（parentReads）", () => {
       const writerA = await runtime.workspace.authorize({ path: aDir, posture: "workspace-write" });
       const childResults: string[] = [];
       const started = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: parent.ref,
         start: {
           protocol: "anthropic-compatible",
@@ -1896,7 +1897,7 @@ describe("父任务只读子目录（parentReads）", () => {
       const parent = await plain.workspace.authorize({ path: parentDir });
       const writerA = await plain.workspace.authorize({ path: aDir, posture: "workspace-write" });
       const started = await plain.startAgentRun({
-        session: await plain.sessions.create(),
+        ...(await bound(plain)),
         rootRef: parent.ref,
         start: {
           protocol: "anthropic-compatible",

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { createRuntime, type ModelEvent, type ExactRef } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const tool = (name: string, input: unknown) => ({ frames: [
   `data: ${JSON.stringify({ type: "content_block_start", content_block: { type: "tool_use", id: name, name, input } })}\n`,
@@ -30,7 +31,7 @@ for (const decision of ["allow", "deny", "cancel"] as const) it(`synchronous chi
   try {
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("test-only") } });
     const root = await runtime.workspace.authorize({ path: "/project" });
-    const started = await runtime.startAgentRun({ session: await runtime.sessions.create(), rootRef: root.ref,
+    const started = await runtime.startAgentRun({ ...(await bound(runtime)), rootRef: root.ref,
       start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "fixture", credentialRef: credential.ref,
         messages: [{ role: "user", text: "delegate" }] }, agent: { mode: "build", idempotencyKey: decision },
       subagents: { onStarted: async ({ run }) => { run.subscribe(event => { if (event.type === "awaiting-approval") waiting(event.pendingRef); }); } },

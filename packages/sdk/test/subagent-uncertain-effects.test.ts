@@ -3,6 +3,7 @@ import { createRuntime, createPrologueError, isTerminalEventType, type ModelEven
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createSubagentRegistry } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
+import { bound } from "./support/bound.js";
 
 const tool = (id: string, name: string, args: object) => ({ index: 0, id, function: { name, arguments: JSON.stringify(args) } });
 const turn = (delta: object) => ({ frames: [`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n`, "data: [DONE]\n"] });
@@ -34,7 +35,7 @@ describe("uncertain child effects", () => {
       const root = await runtime.workspace.authorize({ path: "/project" });
       const session = await runtime.sessions.create();
       const start = { protocol: "openai-compatible" as const, endpoint: "https://example.com/v1/chat/completions", model: "fixture", credentialRef: credential.ref, messages: [{ role: "user" as const, text: "Do once" }] };
-      const started = await runtime.startAgentRun({ session, rootRef: root.ref, start, agent: { idempotencyKey: "parent", mode: "build" } });
+      const started = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef: root.ref, start, agent: { idempotencyKey: "parent", mode: "build" } });
       requestStop = () => { stopObserved = true; started.control.stop("stopped"); };
       const events: ModelEvent[] = [];
       await new Promise<void>(resolve => started.run.subscribe(event => { events.push(event); if (isTerminalEventType(event.type)) resolve(); }));
@@ -49,7 +50,7 @@ describe("uncertain child effects", () => {
       const recovery = await runtime.effects.readRecovery();
       expect(recovery.effects.filter(effect => effect.state === "reconcile-required")).toHaveLength(1);
       expect(recovery.effects.some(effect => effect.proposal.origin?.session === session.ref.id && effect.state === "completed")).toBe(true);
-      await expect(runtime.startAgentRun({ session, rootRef: root.ref, start, agent: { idempotencyKey: "new-key", mode: "build" } })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      await expect(runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef: root.ref, start, agent: { idempotencyKey: "new-key", mode: "build" } })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
       expect(commands).toBe(1);
     } finally { await runtime.shutdown(); }
   });

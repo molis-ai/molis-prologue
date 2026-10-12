@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -102,7 +103,7 @@ async function running(input: {
   const seen: ModelEvent[] = [];
   const asked: Awaiting[] = [];
   const { run } = await runtime.startAgentRun({
-    session: await runtime.sessions.create(),
+    ...(await bound(runtime)),
     rootRef: grant.ref,
     start: {
       protocol: "anthropic-compatible",
@@ -273,7 +274,7 @@ describe("父 Run 的事件流之外，那笔待批也说得出是谁在要", ()
     const seen: ModelEvent[] = [];
     // 父亲**不绑档案**：这样「reviewer@1」只可能是孩子那边写上去的。
     const { run } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -336,7 +337,7 @@ describe("父 Run 的事件流之外，那笔待批也说得出是谁在要", ()
     });
     const first = await stand(host);
     const { run } = await first.runtime.startAgentRun({
-      session: await first.runtime.sessions.create(),
+      ...(await bound(first.runtime)),
       rootRef: first.grant.ref,
       start: {
         protocol: "anthropic-compatible",
