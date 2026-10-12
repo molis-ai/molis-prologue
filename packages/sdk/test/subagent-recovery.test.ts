@@ -16,6 +16,7 @@ import {
 import { createPrologueError } from "../src/kernel/core/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.subagent-recovery.live", appVersion: "0.1.0" };
 const CHILD = fileURLToPath(new URL("./fixtures/subagent-recovery-child.mjs", import.meta.url));
@@ -438,7 +439,7 @@ describe("真实 Node Host 上派出前落盘", () => {
       });
       const grant = await runtime.workspace.authorize({ path: join(temp, "project") });
       const started = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: grant.ref,
         start: {
           protocol: "anthropic-compatible",
@@ -522,7 +523,7 @@ describe("真实 Node Host 上派出前落盘", () => {
       });
       const grant = await runtime.workspace.authorize({ path: join(temp, "project") });
       const started = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: grant.ref,
         start: {
           protocol: "anthropic-compatible",
@@ -632,7 +633,7 @@ describe("真实 Node Host 上派出前落盘", () => {
       });
       const grant = await runtime.workspace.authorize({ path: join(temp, "project") });
       const started = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: grant.ref,
         start: {
           protocol: "anthropic-compatible",
@@ -659,7 +660,7 @@ describe("真实 Node Host 上派出前落盘", () => {
       expect(mixed.executes.get("cancelled-child-must-not-run") ?? 0).toBe(0);
 
       const follow = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: grant.ref,
         start: {
           protocol: "anthropic-compatible",

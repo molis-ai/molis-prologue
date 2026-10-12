@@ -17,6 +17,7 @@ import {
 } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createPrologueError } from "../src/kernel/core/index.js";
+import { bound } from "./support/bound.js";
 
 /**
  * 输入回执第二刀：会话级持久排队（[合同](../../../docs/slices/input-queue.md)）的真实 Host 证据：
@@ -332,7 +333,7 @@ describe("✅ 会话排队：子任务完成不等于获准消费", () => {
     await session.setQueuedInputCarry("auto");
     const woke: Run[] = [];
     const { run } = await runtime.startAgentRun({
-      session,
+      ...(await bound(runtime, session)),
       rootRef,
       start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef,
         messages: [{ role: "user", text: "派活" }] },

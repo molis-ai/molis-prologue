@@ -55,6 +55,7 @@
 - plan-ingest 把某次 run/turn 的计划图灌进板，带哈希和幂等，避免同一份计划灌两次。
 - 节点有执行代次 `generation` 与有界的 `attempts`（P2b）：代次只在权威换手时加（交接 / 改派 / 取消 / 重试），来自执行的改图带 `scope: { node, generation }`，对不上报 `TASKBOARD_STALE_GENERATION`；`attemptOf(run)` 从 Run 找回节点与尝试；`waiting` / `needs-reconciliation` 两个新状态；明确失败的节点可 `retry`。
 - 一跑可以绑在一个节点上（P2c，`startAgentRun({ collaboration })`）：开跑前核节点与负责人，开尝试、Run 绑上、终态收场由 `composition/core/agent-run-collaboration.ts` 编排，板只提供 `beginAttempt` / `bindAttempt` / `settleAttempt` / `assertScope`；绑定的跑每次改图都带它那一代（`RunBinding`）。
+- 没绑的跑里 `dispatch-subagent` 与 `board-plan` / `board-revise` / `board-report` 不进名单、直调报 `TASKBOARD_NOT_BOUND`（P2d）；派子任务给孩子一个步骤（`node` 点名，或在自己的步骤底下新建），孩子绑它，没做完的在孩子结束时回到父亲。
 - 节点的 `origins` 与进展的 `inputs`（P2a，[统一协作合同](../../../../docs/slices/taskboard-collaboration.md)）：只指向输入（`InputRef`，归 Session），各最多 `MAX_BOARD_INPUT_REFS`（8）条，修订时累计、重复的不占数，超出整次拒绝、不截断；不存输入的状态。
 
 **后台调度**
