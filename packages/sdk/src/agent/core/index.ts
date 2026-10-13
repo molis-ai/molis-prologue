@@ -14,6 +14,7 @@ export {
   MAX_HANDLING_ITEMS,
   MAX_HANDLING_NOTE_CHARS,
   MAX_HANDLING_TARGETS,
+  offersAcknowledgement,
   type AppRefResolver,
   type InputHandlingLedger,
   type InputRemindersConfig,

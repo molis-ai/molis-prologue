@@ -35,6 +35,15 @@ export const MAX_HANDLING_NOTE_CHARS = 500;
 export const MAX_HANDLING_TARGETS = 8;
 /** 一次调用最多说明几条输入。 */
 export const MAX_HANDLING_ITEMS = 32;
+
+/**
+ * 这一轮给模型的名单里有没有 `acknowledge-inputs`。没有就**和说明有关的话一句都不说**：编号说明、
+ * 提醒、挡收工都不做——App 列了名单而没列它，等于这一跑不要说明；对模型提一个它看不见的工具，
+ * 只会把它推向调用未声明的工具。
+ */
+export function offersAcknowledgement(toolSpecs: readonly { readonly name: string }[]): boolean {
+  return toolSpecs.some((one) => one.name === "acknowledge-inputs");
+}
 /** `app-ref` 的长度范围。其余由 App 的解析器判。 */
 const MAX_APP_REF_CHARS = 256;
 /** 提醒里最多点名几个编号，其余说「还有几条」。 */

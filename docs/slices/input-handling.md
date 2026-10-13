@@ -90,7 +90,7 @@ App → projectInputReceipts(events) → 每条输入的 handling / handlingRevi
 - **常驻，和别的系统工具同一条求交：** 这台 Runtime 装了 Agent 模块 ∩ 这一跑的工具名单 ∩ 这一次的 Character ∩ 模式。没有输入的跑里它也在。理由见 H6（提示缓存）。
 - **plan / ask 模式里可用。** 它是 `safe-read`，不改世界；人在计划阶段最常插话，那时正需要 AI 说清怎么理解。
 - **App-tools 模式（`workspace: "app"`）里可用**：加进 `APP_MODE_SYSTEM_TOOLS`——它不读不写任何工作区，而全局助理这类场景正跑在这个模式里。
-- **名单上没有它就不提醒、不挡。** 不绕过 Character 或开跑名单——App 自己列了工具名单而没列它，等于这一跑不要说明；提醒一个看不见的工具只会把模型推向「调用未声明的工具」。
+- **名单上没有它就不写编号说明、不提醒、不挡。** 不绕过 Character 或开跑名单——App 自己列了工具名单而没列它，等于这一跑不要说明；提醒一个看不见的工具只会把模型推向「调用未声明的工具」。编号说明的正文点名了 `acknowledge-inputs`，同一条理由（H16）。
 - **工作区为零的 Agent（不带任何工具）**：没有它，同上。
 
 ## 包含
@@ -349,6 +349,11 @@ App → projectInputReceipts(events) → 每条输入的 handling / handlingRevi
 - 决定：`agent/core/input-handling.ts` 一份，持有这一跑的说明状态、核对规则、提醒与挡的判据；工具执行体只解析参数，循环只拿两个方法的窄口。
 - 理由：三样共用同一份「谁读到、谁说明了、提醒过几次」的状态，拆开就得来回传整份上下文（§3.6 的「不该拆」）；放进 `control.ts` 会让控制面又当写主人又当策略（它已有 600 行）。
 - 放弃：塞进控制面；拆成校验器 / 状态 / 提醒三个文件。
+
+**H16 名单上没有 `acknowledge-inputs` 的那一轮，不写编号说明。**
+- 决定：补充在模型边界放进上下文、排队输入开场带进来时，只有这一轮给模型的名单里有 `acknowledge-inputs` 才紧跟编号说明；判据与提醒、挡收工共用 `offersAcknowledgement(toolSpecs)`（`agent/core/input-handling.ts`）。原文照样进上下文，「读到」照样记。
+- 理由：编号说明的正文是「Use it to refer to that input in acknowledge-inputs」。提醒早已按名单关掉（同一节「谁看得见」），说明却没关，模型在看不见那个工具的一跑里被指向它。2026-10-13 换包进 Molis 时发现：Molis 的角色还没有列这个工具，每一条补充都会带一句指向不存在工具的话。
+- 放弃：改措辞不提工具名（编号对模型就没有用途，仍是一句无用的话）；在 App 侧过滤（App 看不见引擎写进历史的东西，也不该看）。
 
 ## 待统筹或用户决定
 

@@ -622,16 +622,36 @@ describe("有界提醒", () => {
     }
   });
 
-  it("这一轮名单里没有 acknowledge-inputs：不提醒、不挡，照常收工；直接调它是名单之外", async () => {
+  it("这一轮名单里没有 acknowledge-inputs：不写编号说明、不提醒、不挡，照常收工；直接调它是名单之外", async () => {
     const { host, bodies } = scripted(({ n }) => (n === 0 ? says("first") : n <= 2 ? calls(look(`look-${String(n)}`)) : says("done")));
     const { runtime, start } = await boot(host, { config: { agent: { inputReminders: { holdFinish: true } } } });
     try {
       const one = await start("go", { toolNames: ["context-remaining"] });
       steerAfterFirst(one, { text: "heads up" });
       expect((await one.ended).type).toBe("completed");
+      // 补充照样进上下文，后面不跟编号说明：说明里点名的工具这一跑看不见。
+      expect(bodies.some((body) => contentsOf(body).includes("heads up"))).toBe(true);
+      expect(bodies.join("\n")).not.toContain("[input id]");
       expect(bodies.join("\n")).not.toContain("[unacknowledged-input]");
       expect(one.seen.some((event) => event.type === "model-response-repair")).toBe(false);
       expect(bodies.every((body) => !toolNamesOf(body).includes("acknowledge-inputs"))).toBe(true);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("带进来的排队输入，名单里没有 acknowledge-inputs", () => {
+  it("原文照样放在本轮任务之后，后面不跟编号说明", async () => {
+    const { host, bodies } = scripted(() => says("done"));
+    const { runtime, session, start } = await boot(host);
+    try {
+      const queued = await session.queueInput({ text: "queued by the app" });
+      const one = await start("go", { queued: [queued.inputId], toolNames: ["context-remaining"] });
+      expect((await one.ended).type).toBe("completed");
+      expect(contentsOf(bodies[0]).some((content) => content.includes("queued by the app"))).toBe(true);
+      expect(bodies[0]).not.toContain("[input id]");
+      expect(bodies[0]).not.toContain(`has the id ${queued.inputId}`);
     } finally {
       await runtime.shutdown();
     }

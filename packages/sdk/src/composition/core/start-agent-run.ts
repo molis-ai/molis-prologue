@@ -23,7 +23,7 @@ import { boundedCompactionOrigin, historyFromTurns, historyToOpening, wrapInputN
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
-import { freezeStart, inputIdText } from "../../agent/core/index.js";
+import { freezeStart, inputIdText, offersAcknowledgement } from "../../agent/core/index.js";
 import { assembleAgentContext, packToRecipeAndOpening } from "./agent-context.js";
 import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "./agent-materials.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
@@ -599,6 +599,7 @@ export async function runtimeStartAgentRun(
    */
   const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one);
   const opened = splitPack(assembledContext.pack);
+  const acknowledging = offersAcknowledgement(tools.toolSpecs());
   const opening = [
     ...historyToOpening(assembledContext.pack.conversation).map((message) => {
       const origin = boundedCompactionOrigin(message.origin);
@@ -619,8 +620,10 @@ export async function runtimeStartAgentRun(
       one.source === "person"
         ? { role: "user" as const, text: one.text, source: "user" as const, origin: "steer", preserve: true }
         : { role: "user" as const, text: wrapInputNote(one.source, one.text), source: "context-data" as const, origin: "steer", preserve: true },
-      // 紧跟一条只有编号的说明：模型凭它在 `acknowledge-inputs` 里点名这一条（不带正文，压缩后仍在）。
-      { role: "user" as const, text: inputIdText(one.inputId), source: "runtime" as const, origin: "runtime:input-id", preserve: true },
+      // 紧跟一条只有编号的说明：模型凭它在 `acknowledge-inputs` 里点名这一条（不带正文，压缩后仍在）。名单里没有它就不写。
+      ...(acknowledging
+        ? [{ role: "user" as const, text: inputIdText(one.inputId), source: "runtime" as const, origin: "runtime:input-id", preserve: true }]
+        : []),
     ]),
   ];
 
