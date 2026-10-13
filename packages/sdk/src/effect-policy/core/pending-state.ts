@@ -42,6 +42,14 @@ export {
  * 单独发起的 Workspace 操作可以只有 Session；引擎与绑定 Workspace
  * 设置真实来源，不从 Review 正文猜测。
  */
+/**
+ * 一个问题是为哪条输入问的：与 Session 的 `InputRef` 同形。结构类型，不 import session（session 依赖 model，
+ * 经 model 到这里；反过来引用会成环）。
+ */
+export type PendingAbout = Readonly<{ session: string; input: string }>;
+/** 引用的两段各自的长度上限，与任务图的输入引用一致（`taskboard.ts` 的 `INPUT_REF_FIELD_CHARS`）。 */
+const ABOUT_FIELD_CHARS = 200;
+
 export interface EffectOrigin {
   /** 确知的 Session。单独发起的工作区操作可以只有这一项。 */
   readonly session?: string;
@@ -92,6 +100,11 @@ export interface PendingRequest {
   readonly effectRef?: ExactRef<"effect">;
   /** 谁在要。见 `EffectOrigin`——**引擎记的，不是调用方说的**。 */
   readonly origin?: EffectOrigin;
+  /**
+   * 这个问题是为哪条输入问的。只是指向：不改那条输入，也不改这个问题的任何规则。
+   * 没有就没有。Run 里的 `ask-user` 由引擎盖章（只会是这一跑读到的输入）；App 自己开问题时只核形状。
+   */
+  readonly about?: PendingAbout;
 }
 
 export interface Pending {
@@ -109,6 +122,8 @@ export interface Pending {
    * 跟着落盘：重启读回来还在，不然那几笔待批就又变成谁都不是的了。
    */
   readonly origin: EffectOrigin | undefined;
+  /** 为哪条输入问的；没有就没有这一栏。 */
+  readonly about?: PendingAbout;
   readonly expiresAtMs: number;
   /** 实际准备时刻。墙钟，不从 TTL 反推。 */
   readonly preparedAtMs: number;
@@ -185,6 +200,7 @@ export interface HeldPending {
   readonly questions: readonly PendingQuestion[];
   readonly effectRef: ExactRef<"effect"> | undefined;
   readonly origin: EffectOrigin | undefined;
+  readonly about?: PendingAbout;
   readonly expiresAtMs: number;
   readonly deadlineWallMs: number;
   readonly preparedAtMs: number;
@@ -238,6 +254,24 @@ export function freezeOrigin(origin: EffectOrigin | undefined): EffectOrigin | u
   });
 }
 
+/** 引用的形状：两段都是非空、有界的字符串。多余的键丢掉。 */
+export function freezeAbout(about: unknown, where = "about"): PendingAbout | undefined {
+  if (about === undefined) {
+    return undefined;
+  }
+  const one = about as { session?: unknown; input?: unknown } | null;
+  const session = one?.session;
+  const input = one?.input;
+  if (typeof session !== "string" || typeof input !== "string" || session.length < 1 || input.length < 1
+      || session.length > ABOUT_FIELD_CHARS || input.length > ABOUT_FIELD_CHARS) {
+    throw createPrologueError(
+      "PENDING_KIND_MISMATCH",
+      `A pending's ${where} is a { session, input } pair of short, non-empty strings.`,
+    );
+  }
+  return Object.freeze({ session, input });
+}
+
 function assertOpenRequest(request: PendingRequest): void {
   if (request.kind === "single-choice") {
     if (request.options === undefined || request.options.length < 1) {
@@ -276,6 +310,7 @@ export function createHeldPending(request: PendingRequest, now: ClockReading): H
     questions: freezeQuestions(request.questions),
     effectRef: request.effectRef,
     origin: freezeOrigin(request.origin),
+    ...(request.about === undefined ? {} : { about: freezeAbout(request.about) as PendingAbout }),
     expiresAtMs: now.monotonicMs + ttlMs,
     deadlineWallMs: now.wallTimeMs + ttlMs,
     preparedAtMs: now.wallTimeMs,
@@ -293,6 +328,7 @@ export function viewPending(id: string, entry: HeldPending): Pending {
     questions: entry.questions,
     effectRef: entry.effectRef,
     origin: entry.origin,
+    ...(entry.about === undefined ? {} : { about: entry.about }),
     expiresAtMs: entry.expiresAtMs,
     preparedAtMs: entry.preparedAtMs,
   };

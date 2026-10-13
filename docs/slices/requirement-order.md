@@ -4,7 +4,7 @@
 
 当前 Coding 消费前置修复：[命令回执与工具结果状态](command-receipt-consumption.md)。Molis Work 需从原 SDK 账读取持久命令结果，修复此缺口后回到消费 App；不推进其余场景。实现与验证进行中。
 
-2026-10-09 用户决定的消费 App 前置（Molis Work「输入回执」）：[控制](../product/requirements/engines/agent/control.md) 新增「输入回执」必须项，持久排队由应有升为必须，控制项退回 `[~]`。分四刀串行，第一刀 [补充有身份、读到有回执](steer-receipts.md) 已完成（2026-10-11，SDK 侧）；第二刀 [会话级持久排队](input-queue.md) 进行中（分支 `feature/input-receipts-s2`，2026-10-12）；第三刀 [处理说明与有界提醒](input-handling.md) 进行中（分支 `feature/input-receipts-s3`，2026-10-12）；最后一刀（任务板与待办引用输入）另写一份合同再做。它与上一条命令回执修复不改同一批文件。不推进其余场景。
+2026-10-09 用户决定的消费 App 前置（Molis Work「输入回执」）：[控制](../product/requirements/engines/agent/control.md) 新增「输入回执」必须项，持久排队由应有升为必须，控制项退回 `[~]`。分四刀串行，第一刀 [补充有身份、读到有回执](steer-receipts.md) 已完成（2026-10-11，SDK 侧）；第二刀 [会话级持久排队](input-queue.md) 进行中（分支 `feature/input-receipts-s2`，2026-10-12）；第三刀 [处理说明与有界提醒](input-handling.md) 进行中（分支 `feature/input-receipts-s3`，2026-10-12）；第四刀 [任务图、待办与问题引用输入](input-board-refs.md) 工程通过（分支 `feature/input-receipts-s4`，基于 P2a，2026-10-13）。它与上一条命令回执修复不改同一批文件。不推进其余场景。
 
 2026-09-20 文件工具的消费前置修复见 [model-facing-gaps.md 的复验合同](model-facing-gaps.md#消费-app-复验文件工具返回的是执行结果)：目录说明与实际写入语义统一，成功观察携带本次等待期间收到的批准事实，策略放行不冒充逐次批准。真实 MiniMax 首次复测仍误读缺失的批准信息，反例保留；最终同条件指定任务已完成一次批准后的写入、读回、回退续聊及重启保留，详见原复验合同。不将该路径通过当整体 Coding 质量完成。
 

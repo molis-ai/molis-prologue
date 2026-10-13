@@ -49,6 +49,7 @@
 - [`steer-receipts.md`](./steer-receipts.md)：done（2026-10-11，消费 App 输入回执第一刀：补充有身份、读到有回执；后三刀会话级持久排队、处理说明与提醒、任务板与待办引用输入各写一份合同）。
 - [`input-queue.md`](./input-queue.md)：进行中（2026-10-12，输入回执第二刀：会话级持久排队；获准才带、历史可见不等于获准消费、子任务唤醒不带）。
 - [`input-handling.md`](./input-handling.md)：进行中（2026-10-12，输入回执第三刀：处理说明与有界提醒；模型自称怎么处理读到的输入，说明没有权威、不改状态，提醒有界、不带正文、不挡死收工）。
+- [`input-board-refs.md`](./input-board-refs.md)：工程通过（2026-10-13，输入回执第四刀：任务图、待办与问题引用输入；板工具的 `forInputs` / `inputs` 经引擎盖章写进 P2a 的字段，说明可指节点 / 待办 / 问题，问题带 `about` 与落定事件）。
 - [`taskboard-collaboration.md`](./taskboard-collaboration.md)：合同（2026-10-12，P1 冻结稿：任务图统一协作——协作绑定节点、执行代次与尝试、等待条件组与四态观察、外部条件检查器口、唯一接续记录与启动口；实现是 P2）。
 
 **下一项做什么看 [`requirement-order.md`](./requirement-order.md)**：从上往下第一个不是 `[x]` 的项。产品最终结果和验证里程碑见根目录 [`GOAL.md`](../../GOAL.md)。

@@ -337,6 +337,7 @@ export function taskBoardSurface(deps: {
         expectedVersion: input.version,
         nodeId: input.node,
         dependsOn: input.dependsOn,
+        ...(input.origins === undefined ? {} : { origins: input.origins }),
         ...placed(input.board),
       }),
     name: (assignee) => {
@@ -370,6 +371,7 @@ export function taskBoardSurface(deps: {
         expectedVersion: input.version,
         nodeId: input.node,
         assignee: input.assignee,
+        ...(input.origins === undefined ? {} : { origins: input.origins }),
         ...placed(input.board),
       });
     },
@@ -389,6 +391,7 @@ export function taskBoardSurface(deps: {
         note: input.note,
         atMs,
         ...(input.state === undefined ? {} : { to: input.state }),
+        ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
         limits,
         ...placed(input.board),
       });
