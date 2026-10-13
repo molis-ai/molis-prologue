@@ -5,6 +5,7 @@ export {
   type DeliveryLimits,
   type Envelope,
   type EnvelopeInput,
+  type EnvelopeScope,
   type EnvelopeKind,
   type EnvelopeState,
   type EnvelopeEvent,

@@ -289,6 +289,10 @@ export type PrologueErrorCode =
    */
   | "TASKBOARD_NOT_ASSIGNED"
   | "DELIVERY_NOT_FOUND"
+  /** 位置缺失：agents 受众的 request / notice / reply / handoff 必须带它所在的任务图位置。 */
+  | "DELIVERY_SCOPE_REQUIRED"
+  /** 位置不合规矩：跨图、越级、收件人不是那一步的负责人、伪造身份或伪回信；信不入队。 */
+  | "DELIVERY_SCOPE_REFUSED"
   | "DELIVERY_RECIPIENT_INVALID"
   | "DELIVERY_CONFLICT"
   | "DELIVERY_LIMIT_EXCEEDED"
@@ -628,6 +632,8 @@ const CODES: ReadonlySet<string> = new Set([
   "TASKBOARD_TERMINAL",
   "TASKBOARD_NOT_ASSIGNED",
   "DELIVERY_NOT_FOUND",
+  "DELIVERY_SCOPE_REQUIRED",
+  "DELIVERY_SCOPE_REFUSED",
   "DELIVERY_RECIPIENT_INVALID",
   "DELIVERY_CONFLICT",
   "DELIVERY_LIMIT_EXCEEDED",

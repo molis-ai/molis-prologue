@@ -17,3 +17,22 @@ export async function bound(
   });
   return { session, collaboration: { board: board.ref.id, node: "root" } };
 }
+
+/**
+ * 两个会话在任务图上相邻：`parent` 持有一个步骤，`child` 持有它底下的一个步骤。回来的位置可以直接放进信封
+ * （`parent` 发给 `child`）；要反过来发就把 `from` 与 `to` 对调。
+ */
+export async function neighbours(
+  runtime: Runtime,
+  parent: Session,
+  child: Session,
+): Promise<{ readonly board: string; readonly from: string; readonly to: string }> {
+  const board = await runtime.boards.admit({
+    standing: { keepFinished: 5 },
+    nodes: [
+      { id: "p", title: "parent", dependsOn: [], onFailure: "block-for-human", assignee: parent.ref },
+      { id: "c", title: "child", dependsOn: [], onFailure: "block-for-human", parent: "p", assignee: child.ref },
+    ],
+  });
+  return { board: board.ref.id, from: "p", to: "c" };
+}

@@ -374,7 +374,7 @@ function toolNamesIn(body: string): readonly string[] {
   return ((JSON.parse(body) as { readonly tools?: readonly { readonly name: string }[] }).tools ?? []).map((tool) => tool.name);
 }
 
-const BOUND_ONLY = ["dispatch-subagent", "board-plan", "board-revise", "board-report"];
+const BOUND_ONLY = ["dispatch-subagent", "board-plan", "board-revise", "board-report", "session-send", "session-inject"];
 
 describe("COLLAB-06 没绑节点的跑里协作工具不进名单；绑了的都在", () => {
   it("没绑：board-read 在、四个协作工具不在；绑了：全在。点名这些工具的角色在没绑的跑里照样冻得出来（只是模型看不见）", async () => {
@@ -410,8 +410,8 @@ describe("COLLAB-06 没绑节点的跑里协作工具不进名单；绑了的都
   });
 });
 
-describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOUND，零派出、零改图", () => {
-  it("dispatch-subagent、board-plan、board-revise、board-report 都被挡在执行体里；board-read 不挡；绑了就放行", async () => {
+describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOUND，零派出、零改图、零发信", () => {
+  it("dispatch-subagent、board-plan、board-revise、board-report、session-send、session-inject 都被挡在执行体里；board-read 不挡；绑了就放行", async () => {
     const { runtime } = await harness([]);
     try {
       const calls: string[] = [];
@@ -432,6 +432,10 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
         now: () => runtime.readClock(),
         board: surface as never,
         dispatchSubagent: (async () => { calls.push("dispatch"); throw new Error("not reached"); }) as never,
+        orchestration: {
+          send: async () => { calls.push("send"); throw new Error("not reached"); },
+          inject: async () => { calls.push("inject"); throw new Error("not reached"); },
+        } as never,
         collaboration: () => binding,
       });
       const abort = { requested: () => false, subscribe: () => () => undefined };
@@ -445,6 +449,8 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
       await refuse("board-plan", { nodes: [{ id: "n", title: "n", dependsOn: [], onFailure: "block-for-human" }] });
       await refuse("board-revise", { board: "b", version: 1, add: { id: "n", title: "n", dependsOn: [], onFailure: "block-for-human" } });
       await refuse("board-report", { board: "b", version: 1, node: "n", note: "x" });
+      await refuse("session-send", { to: "s", kind: "notice", body: "hi", idempotencyKey: "k" });
+      await refuse("session-inject", { session: "s", text: "hi", idempotencyKey: "k" });
       expect(calls).toEqual([]);
       await call("board-read", { board: "b" });
       expect(calls).toEqual(["read"]);
@@ -610,6 +616,197 @@ describe("COLLAB-09 派出的四步：意图先上板，再问 App，再起孩�
       } finally {
         await d.runtime.shutdown();
       }
+    }
+  });
+});
+
+describe("COLLAB-10 受限通信：agents 的信只在任务图上相邻的步骤之间走，位置不合规矩的信不入队", () => {
+  async function pair() {
+    const h = await harness([]);
+    const a = await h.runtime.sessions.create();
+    const b = await h.runtime.sessions.create();
+    const c = await h.runtime.sessions.create();
+    // p (a) ─┬─ k1 (b) ─ g (c)      p 的孩子 k1、k2；g 是 k1 的孩子
+    //        └─ k2 (c)
+    const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      { id: "p", title: "p", ...NODE, assignee: a.ref },
+      { id: "k1", title: "k1", ...NODE, parent: "p", assignee: b.ref },
+      { id: "k2", title: "k2", ...NODE, parent: "p", assignee: c.ref },
+      { id: "g", title: "g", ...NODE, parent: "k1", assignee: c.ref },
+    ] });
+    const other = await h.runtime.boards.admit({ nodes: [{ id: "x", title: "x", ...NODE, assignee: c.ref }] });
+    return { ...h, a, b, c, board: board.ref.id, otherBoard: other.ref.id };
+  }
+  const mail = (h: Awaited<ReturnType<typeof pair>>, key: string, extra: Record<string, unknown>) => {
+    const who = { to: h.b.ref, from: h.a.ref, kind: "request" as const, body: "go", idempotencyKey: key };
+    return failure(async () => { h.runtime.delivery.send({ ...who, ...extra } as never, 0); });
+  };
+
+  it("agents 的 request / notice / reply / handoff 必须带位置；inject / status / cancel-request 和 people 受众的信不要求", async () => {
+    const h = await pair();
+    try {
+      for (const kind of ["request", "notice", "reply", "handoff"]) {
+        const error = await mail(h, `k-${kind}`, { kind });
+        expect(error.code, kind).toBe("DELIVERY_SCOPE_REQUIRED");
+      }
+      for (const kind of ["inject", "status", "cancel-request"]) {
+        h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind, body: "x", idempotencyKey: `free-${kind}` } as never, 0);
+      }
+      h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "request", body: "x", idempotencyKey: "people", audience: "people" }, 0);
+      // 被拒的一封都没有入队：只有上面放行的那几封。
+      expect(h.runtime.delivery.list({ to: h.b.ref }).map((one) => one.kind).sort()).toEqual(["cancel-request", "inject", "request", "status"]);
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+
+  it("父→子、子→父、同父兄弟放行；跨图、越级（祖孙 / 叔侄）、发给自己、不存在的步骤、收件人不是那一步的负责人，各自被拒", async () => {
+    const h = await pair();
+    try {
+      const ok = (key: string, scope: Record<string, string>, to: "b" | "c" | "a", from: "a" | "b" | "c" = "a") =>
+        h.runtime.delivery.send({ to: h[to].ref, from: h[from].ref, kind: "request", body: "go", idempotencyKey: key, scope: { board: h.board, ...scope } } as never, 0);
+      ok("down", { from: "p", to: "k1" }, "b");
+      ok("up", { from: "k1", to: "p" }, "a", "b");
+      ok("across", { from: "k1", to: "k2" }, "c", "b");
+      const refuses = async (key: string, scope: Record<string, string>, to: "a" | "b" | "c") => {
+        const error = await mail(h, key, { to: h[to].ref, scope: { board: h.board, ...scope } });
+        expect(error.code, key).toBe("DELIVERY_SCOPE_REFUSED");
+      };
+      await refuses("grand", { from: "p", to: "g" }, "c");          // 祖→孙
+      await refuses("uncle", { from: "g", to: "k2" }, "c");        // 孙→叔
+      await refuses("self", { from: "p", to: "p" }, "a");
+      await refuses("ghost", { from: "p", to: "nope" }, "b");
+      await refuses("wrong-holder", { from: "p", to: "k1" }, "c"); // k1 的负责人是 b，不是 c
+      const crossBoard = await mail(h, "cross", { to: h.c.ref, scope: { board: h.otherBoard, from: "x", to: "x" } });
+      expect(crossBoard.code).toBe("DELIVERY_SCOPE_REFUSED");
+      const noBoard = await mail(h, "noboard", { scope: { board: "no-such-board", from: "p", to: "k1" } });
+      expect(noBoard.code).toBe("DELIVERY_SCOPE_REFUSED");
+      expect(h.runtime.delivery.list({ to: h.c.ref })).toHaveLength(1); // 只有放行的 across
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+
+  it("回信的位置必须是原信的反向，且要点名它回的那封；伪回信、无头回信、答一封没有位置的信都被拒；撤回请求是请求方自己、同向", async () => {
+    const h = await pair();
+    try {
+      const asked = h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "request", body: "go", idempotencyKey: "ask", scope: { board: h.board, from: "p", to: "k1" } }, 0);
+      const reply = (key: string, extra: Record<string, unknown>) => failure(async () => {
+        h.runtime.delivery.send({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: key, inReplyTo: asked.ref, ...extra } as never, 0);
+      });
+      h.runtime.delivery.send({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: "good", inReplyTo: asked.ref, scope: { board: h.board, from: "k1", to: "p" } }, 0);
+      expect((await reply("same-way", { scope: { board: h.board, from: "p", to: "k1" } })).code).toBe("DELIVERY_SCOPE_REFUSED");
+      expect((await reply("other-step", { scope: { board: h.board, from: "k2", to: "p" } })).code).toBe("DELIVERY_SCOPE_REFUSED");
+      expect((await failure(async () => {
+        h.runtime.delivery.send({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: "headless", scope: { board: h.board, from: "k1", to: "p" } }, 0);
+      })).code).toBe("DELIVERY_SCOPE_REFUSED");
+      const bare = h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "inject", body: "x", idempotencyKey: "bare" }, 0);
+      expect((await failure(async () => {
+        h.runtime.delivery.send({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: "to-bare", inReplyTo: bare.ref, scope: { board: h.board, from: "k1", to: "p" } }, 0);
+      })).code).toBe("DELIVERY_SCOPE_REFUSED");
+      // 撤回：请求方自己，位置与原信同向。
+      h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "cancel-request", body: "never mind", idempotencyKey: "withdraw", inReplyTo: asked.ref, scope: { board: h.board, from: "p", to: "k1" } }, 0);
+      expect((await failure(async () => {
+        h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "cancel-request", body: "never mind", idempotencyKey: "withdraw-back", inReplyTo: asked.ref, scope: { board: h.board, from: "k1", to: "p" } }, 0);
+      })).code).toBe("DELIVERY_SCOPE_REFUSED");
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+
+  it("同一个幂等键换了位置是冲突，不是复用", async () => {
+    const h = await pair();
+    try {
+      const first = h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "request", body: "go", idempotencyKey: "same", scope: { board: h.board, from: "p", to: "k1" } }, 0);
+      const again = h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "request", body: "go", idempotencyKey: "same", scope: { board: h.board, from: "p", to: "k1" } }, 0);
+      expect(again.ref.id).toBe(first.ref.id);
+      expect((await mail(h, "same", { scope: { board: h.board, from: "k2", to: "k1" } })).code).toBe("DELIVERY_CONFLICT");
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+});
+
+describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模型给的；发送方代次不对就发不出去；交接必须点名步骤", () => {
+  async function drive(script: (ctx: { other: string; board: string }) => Frames[], options: { bumpAfterFirst?: boolean } = {}) {
+    const turns: Frames[] = [];
+    const h = await harness(turns);
+    const session = await h.runtime.sessions.create();
+    const other = await h.runtime.sessions.create();
+    const stranger = await h.runtime.sessions.create();
+    const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      { id: "root", title: "root", ...NODE, assignee: session.ref },
+      { id: "kid", title: "kid", ...NODE, parent: "root", assignee: other.ref },
+      { id: "mine", title: "mine", ...NODE, parent: "root", assignee: session.ref },
+    ] });
+    turns.push(...script({ other: other.ref.id, board: board.ref.id }));
+    const results: string[] = [];
+    let bumped = false;
+    const { run } = await h.start(session, "k-letters", { board: board.ref.id, node: "root" });
+    const events = await finished(run, (event) => {
+      if (event.type !== "tool-result") return;
+      results.push(event.text);
+      if (options.bumpAfterFirst === true && !bumped) {
+        bumped = true;
+        void h.runtime.boards.handOver({ ref: board.ref, expectedVersion: h.runtime.boards.get(board.ref).version, nodeId: "root",
+          from: session.ref, to: mintRef("session", "someone-else"), note: "taken over", atMs: 5 });
+      }
+    });
+    return { ...h, session, other, stranger, board, results, events };
+  }
+
+  it("发给相邻步骤的负责人：信带着 { 板, 自己的步骤, 对方的步骤 }；发给不相邻的会话被拒，信不入队", async () => {
+    const d = await drive(({ other }) => [
+      call("s1", "session-send", { to: other, kind: "request", body: "please look", idempotencyKey: "m1" }),
+      call("s2", "session-send", { to: "someone-unrelated", kind: "notice", body: "psst", idempotencyKey: "m2" }),
+      say("done"),
+    ]);
+    try {
+      expect(d.events.at(-1)?.type, JSON.stringify(d.results)).toBe("completed");
+      expect(d.results[0]).toMatch(/envelope .* is queued/);
+      expect(d.results[1]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      const sent = d.runtime.delivery.list({ to: d.other.ref });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ kind: "request", scope: { board: d.board.ref.id, from: "root", to: "kid" } });
+      expect(d.runtime.delivery.list({ to: d.stranger.ref })).toHaveLength(0);
+    } finally {
+      await d.runtime.shutdown();
+    }
+  });
+
+  it("发送方的步骤换手（代次变了）之后，同一个跑再发就报 TASKBOARD_STALE_GENERATION，信不入队", async () => {
+    const d = await drive(({ other }) => [
+      call("s1", "session-send", { to: other, kind: "notice", body: "first", idempotencyKey: "n1" }),
+      call("s2", "session-send", { to: other, kind: "notice", body: "second", idempotencyKey: "n2" }),
+      say("done"),
+    ], { bumpAfterFirst: true });
+    try {
+      expect(d.results[0]).toMatch(/envelope .* is queued/);
+      expect(d.results[1]).toMatch(/TASKBOARD_STALE_GENERATION/);
+      expect(d.runtime.delivery.list({ to: d.other.ref })).toHaveLength(1);
+    } finally {
+      await d.runtime.shutdown();
+    }
+  });
+
+  it("交接必须点名自己的未完成步骤（没有步骤的交接被拒）；点名的步骤随信换手；板只能是这一跑绑的那块", async () => {
+    const d = await drive(({ other, board }) => [
+      call("h1", "session-send", { to: other, kind: "handoff", body: "take it", idempotencyKey: "h-nosteps" }),
+      call("h2", "session-send", { to: other, kind: "handoff", body: "take it", idempotencyKey: "h-board", board: "elsewhere", steps: ["mine"] }),
+      call("h3", "session-send", { to: other, kind: "handoff", body: "take it", idempotencyKey: "h-ok", board, steps: ["mine"] }),
+      say("done"),
+    ]);
+    try {
+      expect(d.events.at(-1)?.type, JSON.stringify(d.results)).toBe("completed");
+      expect(d.results[0]).toMatch(/TOOL_ARGUMENTS_INVALID/);
+      expect(d.results[0]).toContain("names, in steps");
+      expect(d.results[1]).toMatch(/TOOL_ARGUMENTS_INVALID/);
+      expect(d.results[2]).toMatch(/steps mine are now held by session/);
+      const mine = d.runtime.boards.get(d.board.ref).nodes.find((node) => node.id === "mine")!;
+      expect(mine.assignee).toEqual(d.other.ref);
+      expect(d.runtime.delivery.list({ to: d.other.ref }).map((one) => one.kind)).toEqual(["handoff"]);
+    } finally {
+      await d.runtime.shutdown();
     }
   });
 });

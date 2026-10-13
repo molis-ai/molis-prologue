@@ -43,6 +43,7 @@ export function wireToolRunner(
     | "subagentRegistry"
     | "knownSessions"
     | "delivery"
+    | "boards"
     | "clockMs"
     | "background"
     | "waits"
@@ -348,6 +349,8 @@ export function wireToolRunner(
                 runtime: scope.runtime,
                 delivery,
                 session,
+                collaboration: () => runCells.collaboration?.binding,
+                boards: scope.boards,
               }),
           }
         : {}),
