@@ -250,6 +250,7 @@ export function wireToolRunner(
       // 自节奏休眠落到这一跑的控制面；上限和形状在那儿核。
       sleep: (ms) => control.sleep(ms),
       acknowledgeInputs: (items, at) => inputHandling.acknowledge(items, at),
+      inputRefs: (ids) => inputHandling.inputRefs(ids),
       findTools: (query) => {
         const { all, split } = splitSpecs();
         if (split.deferred.length === 0) {

@@ -156,7 +156,7 @@ export type {
   WorkspaceGrant,
 } from "./host/api/index.js";
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
-export { projectInputReceipts, type InputHandling, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
+export { projectInputReceipts, type InputHandling, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
 export type { InputRef } from "./session/api/index.js";
 export type {
   InputQueueView,
@@ -203,6 +203,7 @@ export type {
   InputHandlingItem,
   InputImpact,
   InputKind,
+  InputPointer,
   InputTarget,
   InputTreatment,
   ResourceBinding,
@@ -355,6 +356,7 @@ export {
 } from "./tool/api/index.js";
 export type {
   InputQuestion,
+  InputQuestionClosed,
   SystemToolAvailability,
   SystemToolName,
   ToolAbort,
@@ -665,15 +667,22 @@ export type {
 } from "./plugin/api/index.js";
 export {
   assertScope,
+  createSurfaceRefusal,
   createUiControl,
   DEFAULT_UI_LIMITS,
+  DESKTOP_NO_APP_SCOPE,
   redactSurfaceError,
+  surfaceRefusalOf,
 } from "./ui-control/api/index.js";
 export type {
   Observation,
   ObservationKind,
   ScreenshotPolicy,
   SurfaceKind,
+  SurfaceRefusal,
+  SurfaceRefusalReason,
+  UiAssessment,
+  UiReadiness,
   UiAction,
   UiControl,
   UiControlDeps,

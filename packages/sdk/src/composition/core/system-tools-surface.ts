@@ -5,7 +5,12 @@
  */
 
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { ObservationKind, UiAction } from "../../ui-control/core/index.js";
+import {
+  surfaceRefusalOf,
+  type ObservationKind,
+  type SurfaceRefusalReason,
+  type UiAction,
+} from "../../ui-control/core/index.js";
 import type { ToolCall, ToolContext } from "./system-tools-context.js";
 
 /** 模型给的那个观察种类。**闭集**——认不出来就失败，不挑一个替它。 */
@@ -24,6 +29,39 @@ const MAX_SURFACE_PATH_CHARS = 1024;
 
 /** 一次打字最多这么多。长文不该从工具参数里走。 */
 const MAX_SURFACE_TEXT_CHARS = 8192;
+
+/** 应用身份最多这么长——和策略那一侧 scope 的上限同一个数。 */
+const MAX_SURFACE_APP_CHARS = 200;
+
+/** 菜单路径最多几层、每层最多多长。和 `ui-control` 那一侧同一组数，模型这一侧先收一道。 */
+const MAX_SURFACE_MENU_DEPTH = 8;
+const MAX_SURFACE_MENU_TITLE_CHARS = 200;
+
+/**
+ * 驱动说「现在不行」时给模型的那一句。**按理由各说一句该怎么办**——四种拒绝要的反应完全
+ * 不一样，混成一句「操作失败」，模型只会换个办法再试一次，而人在用的时候那正是最不该做的。
+ */
+const REFUSAL_GUIDANCE: Readonly<Record<SurfaceRefusalReason, string>> = {
+  "driver-unavailable":
+    "The app's computer-use driver is not running or lacks a permission it needs. Do not retry; tell the person what is missing and stop using this surface.",
+  "person-present":
+    "The person is using the computer right now. Stop and wait for them to hand it back; do not retry and do not try another way.",
+  "screen-locked":
+    "The screen is locked or nobody is at the computer. Do not act; wait until the person is back and asks you to continue.",
+  "outside-target":
+    "That would land outside the application this surface works in (a covering window, or a drag leaving the app). Observe again and act only inside its own windows, or switch with do=app.",
+};
+
+/**
+ * 一次拒绝说给模型听的样子。**是一次失败，不是一次成功**：抛出去，工具结果带
+ * `UI_SURFACE_REFUSED`，熔断照样记一次没成——同一下被拒了还一遍遍再试，熔断会停住它。
+ */
+function refusedForModel(reason: SurfaceRefusalReason, lines: readonly string[] = []): Error {
+  return createPrologueError(
+    "UI_SURFACE_REFUSED",
+    [`refused: ${reason}`, ...lines, REFUSAL_GUIDANCE[reason]].join("\n"),
+  );
+}
 
 /**
  * 把模型给的那一组扁平参数还原成**一个有类型的动作**。
@@ -53,6 +91,7 @@ async function surfaceAction(
     }
     return value;
   };
+  const optionalNum = (name: string): number => (args[name] === undefined || args[name] === null ? 0 : num(name));
   const path = (): readonly string[] => {
     const raw = need("path");
     if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SURFACE_PATH_CHARS) {
@@ -71,7 +110,49 @@ async function surfaceAction(
         throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"button" must be left, right or middle.');
       }
       const clicks = args.clicks === undefined ? 1 : num("clicks");
+      // 单击、双击、三击。**不收 0、负数、小数**——那几样落到驱动那儿是一次说不清的动作。
+      if (!Number.isInteger(clicks) || clicks < 1 || clicks > 3) {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"clicks" must be 1, 2 or 3.');
+      }
       return { what: "pointer", x: num("x"), y: num("y"), button, clicks };
+    }
+    case "scroll": {
+      const dx = optionalNum("dx");
+      const dy = optionalNum("dy");
+      if (dx === 0 && dy === 0) {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'A "scroll" action needs a nonzero "dx" or "dy".');
+      }
+      return { what: "scroll", x: num("x"), y: num("y"), dx, dy };
+    }
+    case "drag":
+      return { what: "drag", x: num("x"), y: num("y"), toX: num("toX"), toY: num("toY") };
+    case "hover":
+      return { what: "hover", x: num("x"), y: num("y") };
+    case "app": {
+      const app = need("app");
+      if (typeof app !== "string" || app.length === 0 || app.length > MAX_SURFACE_APP_CHARS) {
+        throw createPrologueError(
+          "TOOL_ARGUMENTS_INVALID",
+          `"app" must be an application identity of 1 to ${String(MAX_SURFACE_APP_CHARS)} characters, such as a bundle id.`,
+        );
+      }
+      // **形状在 `ui-control` 那一侧照桌面 scope 再核一遍**——它就是切过去之后的 scope。
+      return { what: "app", app };
+    }
+    case "menu": {
+      const menu = need("menu");
+      if (
+        !Array.isArray(menu) ||
+        menu.length === 0 ||
+        menu.length > MAX_SURFACE_MENU_DEPTH ||
+        menu.some((one) => typeof one !== "string" || one.trim().length === 0 || one.length > MAX_SURFACE_MENU_TITLE_CHARS)
+      ) {
+        throw createPrologueError(
+          "TOOL_ARGUMENTS_INVALID",
+          `"menu" must be a path of 1 to ${String(MAX_SURFACE_MENU_DEPTH)} menu titles, each 1 to ${String(MAX_SURFACE_MENU_TITLE_CHARS)} characters.`,
+        );
+      }
+      return { what: "menu", path: Object.freeze([...(menu as string[])]) };
     }
     case "key": {
       const keys = need("keys");
@@ -160,11 +241,16 @@ export function surfaceTools(tool: ToolContext) {
         if (!mine(surfaces.control.get(targetRef))) {
           throw createPrologueError("UI_TARGET_UNAVAILABLE", "That interface target is not attached.");
         }
-        const seen = await surfaces.control.observe({
-          targetRef,
-          kind: observationKind(args.kind),
-          nowMs: (await input.now()).wallTimeMs,
-        });
+        const kind = observationKind(args.kind);
+        let seen;
+        try {
+          seen = await surfaces.control.observe({ targetRef, kind, nowMs: (await input.now()).wallTimeMs });
+        } catch (error) {
+          // **拒绝按理由说清楚，一个字节都没拿。** 别的错误照原样。
+          const refusal = surfaceRefusalOf(error);
+          if (refusal !== undefined) throw refusedForModel(refusal.reason, ["Nothing was captured."]);
+          throw error;
+        }
         /*
          * **正文只回引用。** 整棵 DOM 不进这一轮的消息；它进模型那条
          * 路时才有出处和信任级。时效也报出来——模型得知道这一眼还能
@@ -215,6 +301,18 @@ export function surfaceTools(tool: ToolContext) {
         nowMs: (await input.now()).wallTimeMs,
         ...(abort === undefined ? {} : { cancelled: () => abort.requested() }),
       });
+      /*
+       * **驱动说「现在不行」是一次失败，而且说得出为什么、该怎么办。** 回执的状态照实带上：
+       * 可能已落了一部分的那一笔是 `reconcile-required`，模型得先看一眼再说。
+       */
+      if (receipt.refused !== undefined) {
+        throw refusedForModel(receipt.refused, [
+          `${receipt.state}; ${String(receipt.actions)} action(s) performed`,
+          ...(receipt.state === "reconcile-required"
+            ? ["Part of that action may already have happened; observe before doing anything else."]
+            : []),
+        ]);
+      }
       /*
        * **动作次数照实报。** 过期、被拒、取消、关掉之后都是零，而
        * 「零次」和「失败」是模型要分开对待的两件事。
