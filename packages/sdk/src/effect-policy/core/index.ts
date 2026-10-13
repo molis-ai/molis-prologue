@@ -13,6 +13,7 @@ export {
 export {
   alwaysDenies,
   assertScope,
+  DESKTOP_NO_APP_SCOPE,
   dryRun,
   evaluate,
   DESTRUCTIVE_DATA_SOURCE_LABEL,

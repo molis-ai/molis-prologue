@@ -225,6 +225,21 @@ const ALWAYS_DENIED: readonly RuleMatcher[] = Object.freeze([
 /** 还没打开任何网站的浏览器页面报的 scope。 */
 const BLANK_BROWSER_SCOPE = "about:blank";
 
+/**
+ * 还没有目标应用的桌面界面报的 scope。
+ *
+ * 桌面界面**一次只对一个应用**——scope 就是那个应用的身份。目标还没选
+ * 的时候它得报点什么，才看得了「现在没有目标」、再从这里切进某个应用。
+ *
+ * **不借浏览器的 `about:blank`**：那是一个 URL，摆在「在这台桌面上……」
+ * 的回执里让人读不懂；而且一条只写了 `scope: "about:blank"` 的规则会同时
+ * 认下两种界面，写规则的人未必是这个意思。带冒号是刻意的：bundle id 只
+ * 有字母、数字、连字符和点，AUMID 总带 `!`，撞不上它。没有哪条按应用写
+ * 的规则会匹配它，所以从这里出发的每一步照常过门——而「切进某个应用」
+ * 那一步本来就按要切过去的那个应用判，不按它判。
+ */
+export const DESKTOP_NO_APP_SCOPE = "desktop:no-app";
+
 /** scope 最多这么长。进回执和规则的东西不该是一整页。 */
 const MAX_SCOPE_CHARS = 200;
 
@@ -281,10 +296,38 @@ export function assertScope(kind: SurfaceKind, raw: string): string {
    * 按二进制文件在哪儿认应用是可伪造的——把一份可执行文件放到那个
    * 位置上，规则就认了它。要的是 bundle id / AUMID / 签名主体。
    */
+  if (raw === DESKTOP_NO_APP_SCOPE) return raw;
   if (raw.startsWith("/") || raw.startsWith("~") || raw.includes("\\") || /^[A-Za-z]:/.test(raw)) {
     throw createPrologueError(
       "UI_SCOPE_INVALID",
       "A desktop scope must be a stable application identity (bundle id, AUMID, or signed publisher and product), not a filesystem path.",
+    );
+  }
+  /*
+   * **比「不是路径」再严一档，但不收成一条白名单正则。**
+   *
+   * 白名单收得住 bundle id（字母、数字、连字符、点），可签名主体加产品
+   * 名里有空格、逗号、等号——Codex 的 Windows 一支正是按它认应用的，一
+   * 条只认 bundle id 的正则会把那一整类驱动关在门外。所以只挡三样真的
+   * 会出事的：
+   *
+   * - **首尾空白、控制字符。** 规则按精确值比：驱动报一个
+   *   `com.apple.keychainaccess `，写给 `com.apple.keychainaccess` 的
+   *   拒绝就悄悄认不上了。控制字符还会跟着 scope 进摘要和回执，把一行拆
+   *   成两行。
+   * - **URL。** 一个带 `://` 的「应用身份」多半是驱动把某个网址报了上来
+   *   ——查询串里的令牌会跟着策略主体进副作用账。
+   */
+  if (raw.trim() !== raw || /\p{Cc}/u.test(raw)) {
+    throw createPrologueError(
+      "UI_SCOPE_INVALID",
+      "A desktop scope must not carry leading or trailing whitespace or control characters; rules match it exactly.",
+    );
+  }
+  if (raw.includes("://")) {
+    throw createPrologueError(
+      "UI_SCOPE_INVALID",
+      "A desktop scope must be an application identity, not a URL.",
     );
   }
   return raw;
