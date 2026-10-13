@@ -8,6 +8,7 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { assertClockAdvanced } from "../../kernel/core/index.js";
 import { openSession, listUnfinishedRuns } from "../../session/core/index.js";
 import { recoverSubagents } from "./subagent-recovery.js";
+import { recoverAttempts } from "./attempt-recovery.js";
 
 /**
  * 把落盘的东西读回来：血缘、尝试账、Goal、资产、板、投递、后台命令、等待、队列、
@@ -16,10 +17,10 @@ import { recoverSubagents } from "./subagent-recovery.js";
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "waits">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "waits">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
-    boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps,
+    boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures,
   } = scope;
 
   // 把已发布的血缘和保留窗口读回来。**不读就等于每次重启血缘都是空的**
@@ -49,22 +50,25 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
    * 子任务关系从 Host 读回来。Runtime 创建完成后，同步 list/get 就能
    * 查到；终态以原子 Run 的已提交事实为准，未知的标对账，不自动重派。
    */
+  /*
+   * 那本账读不出来**不拦住建 Runtime**。
+   *
+   * 拦住的话，「查不到和没有打开的分得开」这句话就没机会说了——连
+   * `listOpenWork()` 都问不出来。读不出来时每一笔子任务按 `unknown`
+   * 处理，也就是全部落到对账上；当成空集才是错的那一种。
+   */
+  const unfinishedRunIds = await listUnfinishedRuns(store).then(
+    (rows) => new Set(rows.map((one) => one.runId)),
+    () => "unknown" as const,
+  );
   await recoverSubagents({
     rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
     restore: (entry) => subagentRegistry.restore(entry),
     openSession: (ref) => openSession(sessionDeps(), ref),
-    /*
-     * 那本账读不出来**不拦住建 Runtime**。
-     *
-     * 拦住的话，「查不到和没有打开的分得开」这句话就没机会说了——连
-     * `listOpenWork()` 都问不出来。读不出来时每一笔子任务按 `unknown`
-     * 处理，也就是全部落到对账上；当成空集才是错的那一种。
-     */
-    unfinishedRunIds: await listUnfinishedRuns(store).then(
-      (rows) => new Set(rows.map((one) => one.runId)),
-      () => "unknown" as const,
-    ),
+    unfinishedRunIds,
     maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars,
   });
   subagentRegistry.refreshCurrentProjection();
+  // 板上没收场的尝试在这里关账：Run 不会复活，所以不留永远 `running` 的尝试（节点怎么走由人或 App 裁定）。
+  await recoverAttempts({ boards, unfinishedRunIds, nowMs: await clockMs(), ledgerFailures });
 }
