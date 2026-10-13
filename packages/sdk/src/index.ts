@@ -664,15 +664,22 @@ export type {
 } from "./plugin/api/index.js";
 export {
   assertScope,
+  createSurfaceRefusal,
   createUiControl,
   DEFAULT_UI_LIMITS,
+  DESKTOP_NO_APP_SCOPE,
   redactSurfaceError,
+  surfaceRefusalOf,
 } from "./ui-control/api/index.js";
 export type {
   Observation,
   ObservationKind,
   ScreenshotPolicy,
   SurfaceKind,
+  SurfaceRefusal,
+  SurfaceRefusalReason,
+  UiAssessment,
+  UiReadiness,
   UiAction,
   UiControl,
   UiControlDeps,
