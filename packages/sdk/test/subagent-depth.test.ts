@@ -6,6 +6,7 @@ import {
   type Runtime,
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -288,7 +289,7 @@ async function runParent(input: {
   });
   const grant = await input.runtime.workspace.authorize({ path: "/project" });
   const started = await input.runtime.startAgentRun({
-    session: await input.runtime.sessions.create(),
+    ...(await bound(input.runtime)),
     rootRef: grant.ref,
     start: {
       protocol: "anthropic-compatible",

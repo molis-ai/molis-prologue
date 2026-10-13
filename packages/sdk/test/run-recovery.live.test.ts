@@ -659,12 +659,20 @@ describe("公开核对与中断收口", () => {
       const recovery = JSON.parse(facts.find(fact => fact.kind === "run-recovery")!.text!) as { unansweredQuestions: unknown[]; note: string };
       expect(recovery.unansweredQuestions).toEqual([{ ...interrupted.questions[0], state: "closed-without-answer" }]);
       expect(recovery.note).toContain("Listed questions were already asked");
+      // 会话级持久排队（input-queue.md）：没读到的两条补充在续跑里不以任何身份入模，只留不带正文的说明；
+      // 它们留在会话排队里，等 App 决定带不带（这一跑没说带）。
       expect(messages.filter(message => message.role === "user" && !message.content.startsWith("[historical ")).map(message => message.content))
-        .toEqual(["Keep this synthetic task open.", ...(mode === "steer" ? ["Keep the existing tests unchanged.", "This supplement is not my answer to the question."] : []), "Explain the interruption without taking action."]);
+        .toEqual(["Keep this synthetic task open.", "Explain the interruption without taking action."]);
       if (mode === "steer") {
-        expect(facts.filter(fact => fact.kind === "steer-received")).toHaveLength(2);
-        expect(facts.filter(fact => fact.kind === "steer-application-unconfirmed")).toHaveLength(2);
-        expect(facts.some(fact => fact.kind === "steer-applied")).toBe(false);
+        expect(probe.bodies![0]).not.toContain("Keep the existing tests unchanged.");
+        expect(probe.bodies![0]).not.toContain("This supplement is not my answer to the question.");
+        expect(facts.filter(fact => fact.kind === "input-unread")).toHaveLength(2);
+        expect(facts.some(fact => ["steer-received", "steer-applied", "steer-application-unconfirmed"].includes(fact.kind))).toBe(false);
+        const queue = await session.inputQueue();
+        expect(queue.queued.map(one => one.text)).toEqual(["Keep the existing tests unchanged.", "This supplement is not my answer to the question."]);
+        expect(queue.queued.map(one => one.from)).toEqual(queue.queued.map(() => ({
+          run: interrupted.ref.id, applied: false, endedBy: { state: "failed", code: "RUN_INTERRUPTED" },
+        })));
       }
       expect(await runtime.effects.pendings.read(interrupted.questions[0]!.ref)).toMatchObject({ state: "cancelled" });
     } finally { await runtime.shutdown(); }

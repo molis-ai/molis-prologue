@@ -1,10 +1,12 @@
 import { DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
 import {
   DEFAULT_BREAKER_LIMITS,
+  DEFAULT_INPUT_REMINDERS,
+  type InputRemindersConfig,
   DEFAULT_DIAGNOSTIC_COMMANDS,
   type BreakerLimits,
 } from "../../agent/core/index.js";
-import { DEFAULT_MICRO_COMPACTION, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
+import { DEFAULT_MICRO_COMPACTION, DEFAULT_REMINDER_LIMITS, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
 import { DEFAULT_DELIVERY_LIMITS, type DeliveryLimits } from "../../delivery/core/index.js";
 import {
   DEFAULT_BACKGROUND_LIMITS,
@@ -25,8 +27,11 @@ import {
   type ResourceLimits,
 } from "../../resource/core/index.js";
 import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
+import { DEFAULT_INPUT_QUEUE_LIMITS } from "../../session/core/index.js";
 import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
 import type { ReasoningEffort } from "../../model/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
+import { isPendingQuestionType, PENDING_QUESTION_TYPES, type PendingQuestionType } from "../../effect-policy/core/index.js";
 
 /**
  * 按模块分组的配置。
@@ -57,6 +62,11 @@ export interface ModuleConfig {
     breaker?: Partial<BreakerLimits>;
     /** 一次自节奏休眠最长多久（毫秒）。默认 10 分钟。 */
     sleep?: Readonly<{ maxMs?: number }>;
+    /**
+     * 读到了却没说明的输入怎么提醒（[第三刀](../../../../../docs/slices/input-handling.md)）。
+     * `max`：每条最多提醒几次（0 = 不提醒也不挡）；`holdFinish`：模型要收工时先挡一次，受同一上限约束。
+     */
+    inputReminders?: Readonly<{ max?: number; holdFinish?: boolean }>;
   }>;
   readonly context?: Readonly<{
     /**
@@ -85,6 +95,12 @@ export interface ModuleConfig {
      * 模型参数不能改这个数。
      */
     inputWaitTtlMs?: number;
+    /**
+     * `ask-user` 能问哪几种题：App 的界面渲染得了哪些，就列哪些（至少含 `choice`）。
+     * **不配时 `ask-user` 与原来逐字相同**：只有纯文字选项的选择题。配了，模型拿到
+     * 带类型的那份参数，名单外的题型当场失败。开跑冻结；模型参数改不了它。
+     */
+    askUserQuestionTypes?: readonly PendingQuestionType[];
   }>;
   readonly skill?: Readonly<{
     autoSelect?: boolean;
@@ -98,6 +114,10 @@ export interface ModuleConfig {
     maxEntries?: number;
     /** App 自有条目：一条的数据最大多少字节。 */
     maxEntryBytes?: number;
+    /** 会话排队：App 直接交来、还排着的最多几条。一跑结束时没读到而留下的不受它挡。 */
+    maxQueuedInputs?: number;
+    /** 会话排队：已离开队列的记录与键表一共留多少条（键的去重窗口）。 */
+    maxInputRecords?: number;
   }>;
   readonly orchestration?: Readonly<{
     /** 子任务报告留多长。 */
@@ -174,6 +194,8 @@ export interface ResolvedConfig {
     breaker: BreakerLimits;
     /** 一次自节奏休眠最长多久。睡着也算这一跑的墙钟。 */
     sleep: Readonly<{ maxMs: number }>;
+    /** 读到了却没说明的输入怎么提醒。默认值归 Agent 模块。 */
+    inputReminders: InputRemindersConfig;
   }>;
   readonly context: Readonly<{
     instructionNames: readonly string[];
@@ -195,6 +217,8 @@ export interface ResolvedConfig {
     observation: Readonly<{ maxLines: number; maxBytes: number }>;
     /** 普通提问的存活时间。开跑冻结。 */
     inputWaitTtlMs: number;
+    /** `ask-user` 能问的题型。`undefined` = App 没声明，用原来的参数。 */
+    askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
     /**
      * 这一轮工具总数超过这个数时，**闭集外的只报名字和一句话**，参数
      * 形状等模型用 `find-tools` 来取。
@@ -216,7 +240,13 @@ export interface ResolvedConfig {
      */
     autoSelect: boolean;
   }>;
-  readonly session: Readonly<{ branchSummaryChars: number; maxEntries: number; maxEntryBytes: number }>;
+  readonly session: Readonly<{
+    branchSummaryChars: number;
+    maxEntries: number;
+    maxEntryBytes: number;
+    maxQueuedInputs: number;
+    maxInputRecords: number;
+  }>;
   readonly orchestration: Readonly<{
     maxReportSummaryChars: number;
     subagent: SubagentLimits;
@@ -263,6 +293,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     maxWallClockMs: 15 * 60 * 1000,
     breaker: DEFAULT_BREAKER_LIMITS,
     sleep: Object.freeze({ maxMs: 10 * 60 * 1000 }),
+    inputReminders: DEFAULT_INPUT_REMINDERS,
   }),
   context: Object.freeze({
     instructionNames: Object.freeze(["AGENTS.md", "CLAUDE.md", ".prologue/instructions.md"]),
@@ -288,10 +319,18 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     // 默认不延后。见上面那段。
     deferToolSchemasBeyond: undefined,
     inputWaitTtlMs: 10 * 60 * 1000,
+    askUserQuestionTypes: undefined,
   }),
   // **`autoSelect` 默认关**：开着等于替 App 决定「模型可以自己找活干」。
   skill: Object.freeze({ maxSummaryChars: 200, autoSelect: false }),
-  session: Object.freeze({ branchSummaryChars: 2000, maxEntries: 2000, maxEntryBytes: 4096 }),
+  session: Object.freeze({
+    branchSummaryChars: 2000,
+    maxEntries: 2000,
+    maxEntryBytes: 4096,
+    // 会话排队的默认归 Session 模块，这里只挂引用。
+    maxQueuedInputs: DEFAULT_INPUT_QUEUE_LIMITS.maxQueued,
+    maxInputRecords: DEFAULT_INPUT_QUEUE_LIMITS.maxRecords,
+  }),
   orchestration: Object.freeze({
     maxReportSummaryChars: 2000,
     /*
@@ -355,6 +394,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...strip(layer.agent),
         breaker: Object.freeze({ ...resolved.agent.breaker, ...strip(layer.agent?.breaker) }),
         sleep: Object.freeze({ ...resolved.agent.sleep, ...strip(layer.agent?.sleep) }),
+        inputReminders: inputReminders(resolved.agent.inputReminders, layer.agent?.inputReminders),
       }),
       context: Object.freeze({
         ...resolved.context,
@@ -366,6 +406,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         maxTimeoutMs: toolTimeout(layer.tool?.maxTimeoutMs) ?? resolved.tool.maxTimeoutMs,
         ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
         inputWaitTtlMs: finiteTtl(layer.tool?.inputWaitTtlMs) ?? resolved.tool.inputWaitTtlMs,
+        askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,
         observation: Object.freeze({
           ...resolved.tool.observation,
           ...strip(layer.tool?.observation),
@@ -409,6 +450,36 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
  * 不去的话，`{ maxTurns: undefined }` 展开之后会把下层那个真值**盖成
  * `undefined`**——一个「我没意见」的写法变成了「我要求这里没有值」。
  */
+/** 题型名单必须是闭集里的、不重复、含 `choice`——问卷至少要能问选择题。 */
+function questionTypes(value: readonly PendingQuestionType[] | undefined): readonly PendingQuestionType[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value) || !value.every(isPendingQuestionType) || new Set(value).size !== value.length || !value.includes("choice")) {
+    throw createPrologueError(
+      "RUNTIME_OPTIONS_INVALID",
+      `tool.askUserQuestionTypes must list distinct types from ${PENDING_QUESTION_TYPES.join(", ")} and include "choice".`,
+    );
+  }
+  return Object.freeze([...value]);
+}
+
+/** `max` 是 0 到提醒条数上限的整数；`holdFinish` 是布尔。不合法就当场失败，不悄悄夹到范围里。 */
+function inputReminders(base: InputRemindersConfig, layer: { readonly max?: number; readonly holdFinish?: boolean } | undefined): InputRemindersConfig {
+  if (layer === undefined) {
+    return base;
+  }
+  const max = layer.max ?? base.max;
+  const holdFinish = layer.holdFinish ?? base.holdFinish;
+  if (!Number.isInteger(max) || max < 0 || max > DEFAULT_REMINDER_LIMITS.maxCount || typeof holdFinish !== "boolean") {
+    throw createPrologueError(
+      "RUNTIME_OPTIONS_INVALID",
+      `agent.inputReminders.max is a whole number from 0 to ${String(DEFAULT_REMINDER_LIMITS.maxCount)} and holdFinish is a boolean.`,
+    );
+  }
+  return Object.freeze({ max, holdFinish });
+}
+
 function finiteTtl(value: number | undefined): number | undefined {
   if (value === undefined || !Number.isFinite(value)) {
     return undefined;

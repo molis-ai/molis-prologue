@@ -42,6 +42,14 @@ export {
   type ApprovalAnswer,
   type ApprovalReply,
   QUESTIONNAIRE_LIMITS,
+  isPendingQuestionType,
+  PENDING_QUESTION_TYPES,
+  validateQuestionnaireAnswer,
+  type PendingQuestionType,
+  type PendingReference,
+  type QuestionnaireProblem,
+  type QuestionnaireProblemReason,
+  type QuestionnaireValue,
   type ChoiceAnswer,
   type ConfirmationAnswer,
   type Pending,
@@ -58,6 +66,8 @@ export {
   type PendingState,
   type TextAnswer,
 } from "./pending.js";
+// 问卷的冻结与上界：模型参数的解析（composition）要按同一份规则核。
+export { assertQuestionsAreBounded, freezeQuestions } from "./questionnaire.js";
 export {
   createEffectChain,
   type Effect,

@@ -1,0 +1,343 @@
+import { describe, expect, it } from "vitest";
+import {
+  createRuntime,
+  validateQuestionnaireAnswer,
+  type ModelEvent,
+  type PendingQuestion,
+  type PrologueError,
+} from "../src/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const ALL_TYPES = ["choice", "text", "number", "date", "datetime", "reference"] as const;
+
+/** 一份把六种题型都用上的问卷：约一个复盘会。 */
+const MEETING: readonly PendingQuestion[] = [
+  {
+    index: 0,
+    id: "format",
+    prompt: "开会的方式？",
+    options: [
+      { index: 0, label: "线上", description: "省路程，适合三人以下", recommended: true },
+      { index: 1, label: "线下" },
+    ],
+    default: [0],
+  },
+  { index: 1, id: "agenda", type: "text", prompt: "要讨论什么？", options: [], multiline: true, maxLength: 200 },
+  { index: 2, id: "minutes", type: "number", prompt: "开多久（分钟）？", options: [], integer: true, min: 15, max: 120, default: 30 },
+  { index: 3, id: "day", type: "date", prompt: "哪一天？", options: [], min: "2026-10-12", max: "2026-10-16" },
+  { index: 4, id: "starts", type: "datetime", prompt: "几点开始？", options: [], required: false },
+  { index: 5, id: "goals", type: "reference", prompt: "关联哪些 Goal？", options: [], refKinds: ["goal"], multiple: true, maxCount: 2 },
+];
+
+const GOOD = [
+  { question: 0, indexes: [0] },
+  { question: 1, value: "  回顾上周发布  " },
+  { question: 2, value: 45 },
+  { question: 3, value: "2026-10-14" },
+  { question: 4, value: null },
+  { question: 5, value: [{ kind: "goal", id: "g-1", label: "十月发布" }] },
+];
+
+async function ledger(host = createMemoryHost()) {
+  const runtime = await createRuntime({ app: APP, host });
+  return { runtime, pendings: runtime.effects.pendings, now: await runtime.readClock() };
+}
+
+async function failure(run: () => unknown): Promise<PrologueError> {
+  try {
+    await run();
+  } catch (caught) {
+    return caught as PrologueError;
+  }
+  throw new Error("这一步本该失败");
+}
+
+describe("带类型的题：一份问卷里问到完成一件事所需的信息", () => {
+  it("六种题型一次答完，值按题型取出，预填不进答案", async () => {
+    const { pendings, now } = await ledger();
+    const opened = await pendings.open({ kind: "questionnaire", why: "约复盘会", questions: MEETING, ttlMs: 60_000 }, now);
+    expect(opened.questions[0]?.options[0]).toEqual({ index: 0, label: "线上", description: "省路程，适合三人以下", recommended: true });
+    expect(opened.questions[2]?.default).toBe(30);
+
+    const outcome = await pendings.answer(opened.ref, { kind: "questionnaire", answers: GOOD }, now);
+    expect(outcome.authorized).toBe(false);
+    expect(outcome.picked).toEqual([
+      { question: 0, labels: ["线上"], other: undefined, id: "format" },
+      { question: 1, labels: [], other: undefined, id: "agenda", type: "text", value: "回顾上周发布" },
+      { question: 2, labels: [], other: undefined, id: "minutes", type: "number", value: 45 },
+      { question: 3, labels: [], other: undefined, id: "day", type: "date", value: "2026-10-14" },
+      { question: 4, labels: [], other: undefined, id: "starts", type: "datetime", value: null },
+      { question: 5, labels: [], other: undefined, id: "goals", type: "reference", value: [{ kind: "goal", id: "g-1", label: "十月发布" }] },
+    ]);
+  });
+
+  it("逐题报出全部问题，原因是闭集；answer 用同一把尺，交不上时零变化", async () => {
+    const { pendings, now } = await ledger();
+    const opened = await pendings.open({ kind: "questionnaire", why: "约复盘会", questions: MEETING, ttlMs: 60_000 }, now);
+    const bad = [
+      { question: 0, indexes: [0, 1] },
+      { question: 1, value: "   " },
+      { question: 2, value: 44.5 },
+      { question: 3, value: "2026-10-20" },
+      { question: 4, value: "2026-10-14 10:00" },
+      { question: 5, value: [{ kind: "todo", id: "t-1", label: "x" }] },
+    ];
+    const problems = validateQuestionnaireAnswer(opened.questions, bad);
+    expect(problems.map((one) => [one.question, one.id, one.reason])).toEqual([
+      [0, "format", "single-select"],
+      [1, "agenda", "required"],
+      [2, "minutes", "not-an-integer"],
+      [3, "day", "too-late"],
+      [4, "starts", "bad-date"],
+      [5, "goals", "kind-not-allowed"],
+    ]);
+    const error = await failure(() => pendings.answer(opened.ref, { kind: "questionnaire", answers: bad }, now));
+    expect(error.code).toBe("PENDING_KIND_MISMATCH");
+    expect(error.message).toBe(problems[0]?.message);
+    expect(pendings.get(opened.ref)?.state).toBe("open");
+
+    // 改对了就交得上——同一笔等待。
+    expect(validateQuestionnaireAnswer(opened.questions, GOOD)).toEqual([]);
+    await pendings.answer(opened.ref, { kind: "questionnaire", answers: GOOD }, now);
+    expect(pendings.get(opened.ref)?.state).toBe("settled");
+  });
+
+  it("每种题型的边界各报各的原因", () => {
+    const one = (question: PendingQuestion, value: unknown) =>
+      validateQuestionnaireAnswer([question], [{ question: question.index, value: value as never }]).map((p) => p.reason);
+    const number: PendingQuestion = { index: 0, type: "number", prompt: "n", options: [], min: 1, max: 3 };
+    expect(one(number, 0)).toEqual(["too-small"]);
+    expect(one(number, 4)).toEqual(["too-large"]);
+    expect(one(number, "2")).toEqual(["not-a-number"]);
+    const text: PendingQuestion = { index: 0, type: "text", prompt: "t", options: [], maxLength: 3 };
+    expect(one(text, "abcd")).toEqual(["too-long"]);
+    expect(one(text, 5)).toEqual(["wrong-shape"]);
+    const date: PendingQuestion = { index: 0, type: "date", prompt: "d", options: [], min: "2026-01-02" };
+    expect(one(date, "2026-02-30")).toEqual(["bad-date"]);
+    expect(one(date, "2026-01-01")).toEqual(["too-early"]);
+    const at: PendingQuestion = { index: 0, type: "datetime", prompt: "a", options: [], max: "2026-01-01T10:00:00+08:00" };
+    expect(one(at, "2026-01-01T02:00:00Z")).toEqual([]);
+    expect(one(at, "2026-01-01T02:00:01Z")).toEqual(["too-late"]);
+    const refs: PendingQuestion = { index: 0, type: "reference", prompt: "r", options: [], refKinds: ["goal", "file"] };
+    const goal = { kind: "goal", id: "g", label: "G" };
+    expect(one(refs, [goal, { kind: "file", id: "f", label: "F" }])).toEqual(["too-many"]);
+    expect(one({ ...refs, multiple: true }, [goal, goal])).toEqual(["duplicate"]);
+    expect(one(refs, [{ kind: "goal", id: "", label: "G" }])).toEqual(["wrong-shape"]);
+    expect(one(refs, [])).toEqual(["required"]);
+    expect(one({ ...refs, required: false }, [])).toEqual([]);
+    // 题型与答法不对：选择题给值、非选择题给编号或「其他」。
+    const choice: PendingQuestion = { index: 0, prompt: "c", options: [{ index: 0, label: "a" }] };
+    expect(validateQuestionnaireAnswer([choice], [{ question: 0, value: "a" }]).map((p) => p.reason)).toEqual(["wrong-shape"]);
+    expect(validateQuestionnaireAnswer([text], [{ question: 0, indexes: [0] }]).map((p) => p.reason)).toEqual(["wrong-shape"]);
+    expect(validateQuestionnaireAnswer([text], [{ question: 0, value: "a", other: "b" }]).map((p) => p.reason)).toEqual(["other-not-allowed"]);
+    // 漏答、重答、答了不存在的题。
+    expect(validateQuestionnaireAnswer([choice, { ...text, index: 1 }], [{ question: 0, indexes: [0] }, { question: 0, indexes: [0] }, { question: 7, indexes: [] }])
+      .map((p) => [p.question, p.reason])).toEqual([[0, "answered-twice"], [7, "unknown-question"], [1, "unanswered"]]);
+  });
+
+  it("写坏的题在打开前就被拒：不属于该题型的字段、坏预填、对象题预填、重复 id", async () => {
+    const { pendings, now } = await ledger();
+    const open = (questions: readonly PendingQuestion[]) =>
+      failure(() => pendings.open({ kind: "questionnaire", why: "?", questions, ttlMs: 1_000 }, now));
+    const text = { index: 0, type: "text", prompt: "t", options: [] } as const;
+    expect((await open([{ ...text, integer: true }])).message).toContain('"integer" does not apply');
+    expect((await open([{ ...text, options: [{ index: 0, label: "x" }] }])).message).toContain("only choice questions carry options");
+    expect((await open([{ ...text, maxLength: 5, default: "too long" }])).message).toContain("default does not fit");
+    expect((await open([{ index: 0, type: "number", prompt: "n", options: [], min: 5, max: 1 }])).message).toContain("min is above its max");
+    expect((await open([{ index: 0, type: "reference", prompt: "r", options: [], refKinds: ["goal"], default: "g-1" }])).message)
+      .toContain("nothing is prefilled");
+    expect((await open([{ index: 0, type: "reference", prompt: "r", options: [] }])).message).toContain("distinct kinds");
+    expect((await open([{ ...text, id: "a" }, { ...text, index: 1, id: "a" }])).message).toContain("must be unique");
+    expect((await open([{ index: 0, prompt: "c", options: [{ index: 0, label: "a" }], default: [3] }])).message).toContain("valid option numbers");
+  });
+
+  it("带类型的问卷跨重启：题目与答案原样读回，读回的那一笔答得动", async () => {
+    const host = createMemoryHost();
+    const first = await ledger(host);
+    const opened = await first.pendings.open({ kind: "questionnaire", why: "约复盘会", questions: MEETING, ttlMs: 60_000 }, first.now);
+    await first.runtime.shutdown();
+
+    const second = await ledger(host);
+    await second.runtime.restorePendings();
+    const back = second.pendings.get(opened.ref);
+    expect(back?.questions).toEqual(opened.questions);
+    await second.pendings.answer(opened.ref, { kind: "questionnaire", answers: GOOD }, await second.runtime.readClock());
+    await second.runtime.shutdown();
+
+    const third = await ledger(host);
+    const settled = await third.pendings.read(opened.ref);
+    expect(settled?.state).toBe("settled");
+    expect(settled?.questions[5]?.refKinds).toEqual(["goal"]);
+    await third.runtime.shutdown();
+  });
+});
+
+describe("能力感知：App 声明能渲染的题型", () => {
+  function askUser(runtime: Awaited<ReturnType<typeof createRuntime>>) {
+    return runtime.systemTools.find((one) => one.name === "ask-user")!.registration;
+  }
+
+  it("不声明时 ask-user 与原来逐字相同；声明了只列声明过的题型", async () => {
+    const plain = await createRuntime({ app: APP, host: createMemoryHost() });
+    const legacy = askUser(plain).parameters as { properties: { questions: { items: { properties: Record<string, unknown>; required: string[] } } } };
+    expect(legacy.properties.questions.items.required).toEqual(["prompt", "options"]);
+    expect(Object.keys(legacy.properties.questions.items.properties)).toEqual(["prompt", "options", "multiple", "allowOther"]);
+    expect(askUser(plain).description).toBe("Ask the person a bounded question and wait for the answer.");
+    await plain.shutdown();
+
+    const typed = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "date"] } } });
+    const items = (askUser(typed).parameters as { properties: { questions: { items: { properties: Record<string, { enum?: string[] }> } } } })
+      .properties.questions.items.properties;
+    expect(items.type?.enum).toEqual(["choice", "date"]);
+    expect(Object.keys(items)).toContain("min");
+    expect(Object.keys(items)).not.toContain("refKinds");
+    expect(Object.keys(items)).not.toContain("integer");
+    await typed.shutdown();
+  });
+
+  it("名单要含 choice、不重复、在闭集里", async () => {
+    for (const bad of [["text"], ["choice", "choice"], ["choice", "color"]]) {
+      const error = await failure(() =>
+        createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: bad as never } } }),
+      );
+      expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
+    }
+  });
+});
+
+function openaiTool(id: string, name: string, args: Record<string, unknown>) {
+  return {
+    frames: [
+      `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":${JSON.stringify(id)},"function":{"name":${JSON.stringify(name)},"arguments":${JSON.stringify(JSON.stringify(args))}}}]}}]}\n`,
+      "data: [DONE]\n",
+    ],
+  };
+}
+
+function openaiSays(text: string) {
+  return { frames: [`data: {"choices":[{"delta":{"content":${JSON.stringify(text)}}}]}\n`, "data: [DONE]\n"] };
+}
+
+function waitUntil(check: () => boolean, ms = 8_000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const timer = setInterval(() => {
+      if (check()) {
+        clearInterval(timer);
+        resolve();
+      } else if (Date.now() - start > ms) {
+        clearInterval(timer);
+        reject(new Error("timed out waiting"));
+      }
+    }, 5);
+  });
+}
+
+/** 真实的 Agent 循环：模型调 ask-user，等人，答案作为工具结果回到同一个 Run。 */
+async function run(args: Record<string, unknown>, types: readonly (typeof ALL_TYPES)[number][] | undefined) {
+  const host = createMemoryHost({
+    network: { model: true },
+    script: { turns: [openaiTool("c1", "ask-user", args), openaiSays("done")] },
+    files: { "a.ts": "export const a = 1;\n" },
+  });
+  const runtime = await createRuntime({
+    app: APP,
+    host,
+    preset: "local-agent",
+    network: { model: true },
+    posture: { sandbox: "workspace-write" },
+    rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+    ...(types === undefined ? {} : { config: { tool: { askUserQuestionTypes: types } } }),
+  });
+  const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+  const grant = await runtime.workspace.authorize({ path: "/project" });
+  const session = await runtime.sessions.create();
+  const seen: ModelEvent[] = [];
+  const { run: started } = await runtime.startAgentRun({
+    session,
+    rootRef: grant.ref,
+    start: {
+      protocol: "openai-compatible",
+      endpoint: "https://api.example.com/v1/chat/completions",
+      model: "m",
+      credentialRef: cred.ref,
+      messages: [{ role: "user", text: "约个会" }],
+    },
+    agent: { idempotencyKey: `fields-${Math.random()}`, mode: "build", toolNames: ["ask-user"] },
+  });
+  started.subscribe((event) => seen.push(event));
+  const result = () => {
+    const one = seen.find((event) => event.type === "tool-result");
+    return one && "text" in one ? one.text : undefined;
+  };
+  return { runtime, seen, result };
+}
+
+describe("Agent 循环里的带类型的题", () => {
+  it("问、校验、改正、交回原 Run：工具结果带着题的 id 和值", async () => {
+    const { runtime, seen, result } = await run(
+      {
+        why: "约复盘会还差两样",
+        questions: [
+          { id: "day", type: "date", prompt: "哪一天？", min: "2026-10-12" },
+          { id: "format", prompt: "方式？", options: [{ label: "线上", recommended: true, description: "人少" }, { label: "线下", default: true }] },
+        ],
+      },
+      ["choice", "date"],
+    );
+    await waitUntil(() => seen.some((event) => event.type === "awaiting-input"));
+    const event = seen.find((one) => one.type === "awaiting-input") as Extract<ModelEvent, { type: "awaiting-input" }>;
+    const pending = runtime.effects.pendings.get(event.pendingRef)!;
+    expect(pending.questions[0]).toMatchObject({ id: "day", type: "date", min: "2026-10-12" });
+    expect(pending.questions[1]).toMatchObject({ id: "format", default: [1] });
+    expect(pending.questions[1]?.options[0]).toEqual({ index: 0, label: "线上", description: "人少", recommended: true });
+
+    const clock = await runtime.readClock();
+    const early = [{ question: 0, value: "2026-10-01" }, { question: 1, indexes: [0] }];
+    expect(validateQuestionnaireAnswer(pending.questions, early).map((p) => p.reason)).toEqual(["too-early"]);
+    await failure(() => runtime.effects.pendings.answer(event.pendingRef, { kind: "questionnaire", answers: early }, clock));
+    expect(seen.some((one) => one.type === "tool-result")).toBe(false);
+
+    await runtime.effects.pendings.answer(event.pendingRef, { kind: "questionnaire", answers: [{ question: 0, value: "2026-10-13" }, { question: 1, indexes: [0] }] }, clock);
+    await waitUntil(() => seen.some((one) => one.type === "completed"));
+    expect(JSON.parse(result() ?? "{}")).toEqual({
+      kind: "questionnaire",
+      picked: [
+        { question: 0, labels: [], id: "day", type: "date", value: "2026-10-13" },
+        { question: 1, labels: ["线上"], id: "format" },
+      ],
+    });
+    await runtime.shutdown();
+  });
+
+  it("模型用了 App 没声明的题型：当场失败并说明能用哪几种，不建等待", async () => {
+    const { runtime, seen, result } = await run(
+      { why: "?", questions: [{ prompt: "选 Goal", type: "reference", refKinds: ["goal"] }] },
+      ["choice", "date"],
+    );
+    await waitUntil(() => seen.some((one) => one.type === "tool-result"));
+    expect(result()).toContain("This app can show these question types: choice, date.");
+    expect(seen.some((one) => one.type === "awaiting-input")).toBe(false);
+    await runtime.shutdown();
+  });
+
+  it("模型写了 App 不读的字段：当场失败并点名，不静默丢", async () => {
+    const { runtime, seen, result } = await run(
+      { why: "?", questions: [{ prompt: "哪天", type: "date", placeholder: "下周一" }] },
+      ["choice", "date"],
+    );
+    await waitUntil(() => seen.some((one) => one.type === "tool-result"));
+    expect(result()).toContain("fields this app does not read: placeholder");
+    await runtime.shutdown();
+  });
+
+  it("App 没声明题型时保持原来的解析：题仍是选择题，旧 App 的行为不变", async () => {
+    const { runtime, seen } = await run({ why: "?", questions: [{ prompt: "哪天", type: "date", options: ["今天"] }] }, undefined);
+    await waitUntil(() => seen.some((one) => one.type === "awaiting-input" || one.type === "tool-result"));
+    // 原来的解析只认 prompt/options/multiple/allowOther：type 被忽略，仍是一道选择题。
+    const event = seen.find((one) => one.type === "awaiting-input") as Extract<ModelEvent, { type: "awaiting-input" }> | undefined;
+    expect(event === undefined ? undefined : runtime.effects.pendings.get(event.pendingRef)?.questions[0]?.type).toBeUndefined();
+    await runtime.shutdown();
+  });
+});

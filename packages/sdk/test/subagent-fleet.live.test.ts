@@ -13,6 +13,7 @@ import {
 } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -64,7 +65,7 @@ async function parent(
   });
   const seen: ModelEvent[] = [];
   const started = await runtime.startAgentRun({
-    session: await runtime.sessions.create(),
+    ...(await bound(runtime)),
     rootRef,
     start: {
       protocol: "openai-compatible",

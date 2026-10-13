@@ -30,6 +30,12 @@ import {
   type PendingQuestion,
   type QuestionnairePick,
 } from "./pending-state.js";
+import {
+  assertQuestionsAreBounded,
+  isPendingQuestionType,
+  type PendingReference,
+  type QuestionnaireValue,
+} from "./questionnaire.js";
 
 /**
  * 有界 Effect 快照。存储层只认这一份已经校验的形状，不接受任意对象。
@@ -388,7 +394,17 @@ function parseOptions(value: unknown): readonly PendingOption[] | undefined {
     if (row === undefined || index === undefined || label === undefined) {
       return undefined;
     }
-    options.push({ index, label });
+    const description = row.description === undefined ? undefined : asString(row.description);
+    const recommended = row.recommended === undefined ? undefined : asBoolean(row.recommended);
+    if ((row.description !== undefined && description === undefined) || (row.recommended !== undefined && recommended === undefined)) {
+      return undefined;
+    }
+    options.push({
+      index,
+      label,
+      ...(description === undefined ? {} : { description }),
+      ...(recommended === undefined ? {} : { recommended }),
+    });
   }
   return Object.freeze(options);
 }
@@ -414,15 +430,67 @@ function parseQuestions(value: unknown): readonly PendingQuestion[] | undefined 
     ) {
       return undefined;
     }
+    const typed = parseQuestionFields(row);
+    if (typed === undefined) {
+      return undefined;
+    }
     questions.push({
       index,
       prompt,
       options,
       ...(multiple === undefined ? {} : { multiple }),
       ...(allowOther === undefined ? {} : { allowOther }),
+      ...typed,
     });
   }
+  try {
+    // 题目落盘前按同一份规则核过；读回来再核一次，核不过就是整条记录不可用。
+    // 只有问卷带题，别的形态这里是空的。
+    if (questions.length > 0) {
+      assertQuestionsAreBounded(questions);
+    }
+  } catch {
+    return undefined;
+  }
   return freezeQuestions(questions);
+}
+
+/** 带类型的题多出来的那几项。每一项要么没有，要么形状对；不对就整条不可用。 */
+function parseQuestionFields(row: Record<string, unknown>): Partial<PendingQuestion> | undefined {
+  const fields: Record<string, unknown> = {};
+  const checks: ReadonlyArray<readonly [string, (value: unknown) => unknown]> = [
+    ["id", asString],
+    ["type", (value) => (isPendingQuestionType(value) ? value : undefined)],
+    ["required", asBoolean],
+    ["help", asString],
+    ["default", (value) => (typeof value === "string" || asFinite(value) !== undefined ? value : parseIndexes(value))],
+    ["multiline", asBoolean],
+    ["maxLength", asNatural],
+    ["min", (value) => asFinite(value) ?? asString(value)],
+    ["max", (value) => asFinite(value) ?? asString(value)],
+    ["integer", asBoolean],
+    ["refKinds", asStringArray],
+    ["maxCount", asNatural],
+  ];
+  for (const [name, read] of checks) {
+    if (row[name] === undefined) {
+      continue;
+    }
+    const value = read(row[name]);
+    if (value === undefined) {
+      return undefined;
+    }
+    fields[name] = value;
+  }
+  return fields as Partial<PendingQuestion>;
+}
+
+function parseIndexes(value: unknown): readonly number[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const indexes = value.map(asNatural);
+  return indexes.every((one): one is number => one !== undefined) ? Object.freeze(indexes) : undefined;
 }
 
 function parseAdjusted(value: unknown): Readonly<Record<string, unknown>> | undefined {
@@ -500,6 +568,28 @@ function parseAnswerValue(value: unknown): string | boolean | undefined {
   return typeof value === "string" || typeof value === "boolean" ? value : undefined;
 }
 
+/** 包一层，好把合法的 `null` 和「读不成」分开。 */
+function parsePickedValue(value: unknown): { readonly value: QuestionnaireValue } | undefined {
+  if (value === null || typeof value === "string" || asFinite(value) !== undefined) {
+    return { value: value as string | number | null };
+  }
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const references: PendingReference[] = [];
+  for (const one of value) {
+    const row = asRecord(one);
+    const kind = asString(row?.kind);
+    const id = asString(row?.id);
+    const label = asString(row?.label);
+    if (kind === undefined || id === undefined || label === undefined) {
+      return undefined;
+    }
+    references.push(Object.freeze({ kind, id, label }));
+  }
+  return { value: Object.freeze(references) };
+}
+
 function parsePicked(value: unknown): readonly QuestionnairePick[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
@@ -516,11 +606,21 @@ function parsePicked(value: unknown): readonly QuestionnairePick[] | undefined {
     if (row.other !== undefined && other === undefined) {
       return undefined;
     }
+    const id = row.id === undefined ? undefined : asString(row.id);
+    const type = row.type === undefined ? undefined : isPendingQuestionType(row.type) ? row.type : undefined;
+    const value = row.value === undefined ? undefined : parsePickedValue(row.value);
+    if ((row.id !== undefined && id === undefined) || (row.type !== undefined && type === undefined)
+      || (row.value !== undefined && value === undefined)) {
+      return undefined;
+    }
     picked.push(
       Object.freeze({
         question,
         labels,
         other,
+        ...(id === undefined ? {} : { id }),
+        ...(type === undefined ? {} : { type }),
+        ...(value === undefined ? {} : { value: value.value }),
       }),
     );
   }

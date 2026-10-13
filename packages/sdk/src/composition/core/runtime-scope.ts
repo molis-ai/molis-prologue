@@ -20,6 +20,7 @@ import type { MemoryStore, ExtractionInbox, CandidateBox } from "../../memory/co
 import type {
   BoardAssignee,
   BoardLimits,
+  RunBinding,
   StoredSubagent,
   GoalRegistry,
   TaskBoardStore,
@@ -109,6 +110,11 @@ export interface SharedToolScope {
   readonly session?: () => ExactRef<"session"> | undefined;
   /** How other sessions read on the board from this run. */
   readonly name?: (assignee: BoardAssignee) => string | undefined;
+  /**
+   * 这一跑绑在哪块板的哪个节点、哪一代（受信上下文，不是模型参数）。**每次现取**。没绑就没有：
+   * 板上的改动不带位置，也不查代次。
+   */
+  readonly collaboration?: () => RunBinding | undefined;
   /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
   readonly boardLimits?: BoardLimits;
   /** Omitted keeps the Runtime scope; explicit lists freeze the Agent selection. */

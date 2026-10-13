@@ -13,6 +13,8 @@ import { freezeSessionPackBinding } from "./session-pack-bindings.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
 import type { AgentLaunch } from "./agent-run-launch.js";
+import { freezeQueuedChoice } from "./agent-run-inputs.js";
+import { checkCollaboration, freezeCollaboration } from "./agent-run-collaboration.js";
 
 /**
  * **零、准入：这一次 Agent 运行能不能开始。**
@@ -35,6 +37,7 @@ export function admitAgentStart(
     | "subagentRegistry"
     | "recoveringSessions"
     | "surfaces"
+    | "boards"
   >,
   launch: Pick<AgentLaunch, "startInput">,
 ): Pick<
@@ -47,7 +50,9 @@ export function admitAgentStart(
   | "runCompactor"
   | "input_context"
   | "history"
+  | "queuedChoice"
   | "subagentOptions"
+  | "collaboration"
   | "noWorkspace"
   | "appMode"
   | "rootless"
@@ -57,7 +62,7 @@ export function admitAgentStart(
 > {
   const {
     assembled, assembly, cells, effects, workspace, sessionPacks, subagentRegistry,
-    recoveringSessions, surfaces,
+    recoveringSessions, surfaces, boards,
   } = scope;
   const { startInput } = launch;
 
@@ -77,6 +82,13 @@ export function admitAgentStart(
   } = startInput;
   assertReady(cells.state);
   assertAssembled(assembled, "agent", "Running an Agent");
+  // 会话排队里的输入带不带：形状在这里核、在这里冻（见 `agent-run-inputs.ts`）。
+  const queuedChoice = freezeQueuedChoice(startInput.queued);
+  // 绑任务图节点：形状在这里核、在这里冻；板与节点此刻的样子也核（核不过这一次起不来、不消耗开始键）。
+  const collaboration = freezeCollaboration(startInput.collaboration);
+  if (collaboration !== undefined) {
+    checkCollaboration(boards, collaboration, { session: session.ref, character: agent.characterRef });
+  }
   const noWorkspace = workspaceMode === "none";
   // No root, but the App's own tools. Everything that needs a root stays out, exactly as for "none".
   const appMode = workspaceMode === "app";
@@ -191,6 +203,6 @@ export function admitAgentStart(
     }
   }
 
-  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, subagentOptions, noWorkspace, appMode, rootless, grants, installed, appModeAllowed };
+  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, queuedChoice, subagentOptions, collaboration, noWorkspace, appMode, rootless, grants, installed, appModeAllowed };
 }
 

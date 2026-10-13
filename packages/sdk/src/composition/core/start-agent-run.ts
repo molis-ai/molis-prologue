@@ -19,11 +19,11 @@ import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
 import type { MemoryEntry, MemoryStore } from "../../memory/core/index.js";
 import type { SourceRegistry } from "../../source/core/index.js";
-import { boundedCompactionOrigin, historyFromTurns, historyToOpening } from "../../context/core/index.js";
+import { boundedCompactionOrigin, historyFromTurns, historyToOpening, wrapInputNote } from "../../context/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
-import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { type ExactRef, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
-import { freezeStart } from "../../agent/core/index.js";
+import { freezeStart, inputIdText } from "../../agent/core/index.js";
 import { assembleAgentContext, packToRecipeAndOpening } from "./agent-context.js";
 import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "./agent-materials.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
@@ -33,6 +33,8 @@ import { bindAgentTools, freezeAgentRecipe } from "./agent-run-recipe.js";
 import { wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
 import { driveAgentRun, watchAgentRun } from "./agent-run-drive.js";
+import { resolveQueuedInputs } from "./agent-run-inputs.js";
+import { openCollaborationAttempt, settleCollaborationAttempt } from "./agent-run-collaboration.js";
 
 /** 把根上的工作目录和这一次运行给的那一段接起来。两段都在根内。 */
 function joinInsideRoot(base: string, rest: string): string {
@@ -268,6 +270,7 @@ export async function runtimeStartAgentRun(
   scope: Pick<
     RuntimeScope,
     | "runtime"
+    | "domainId"
     | "input"
     | "assembled"
     | "posture"
@@ -362,6 +365,7 @@ export async function runtimeStartAgentRun(
     flushRunProgress: undefined,
     emitToRun: undefined,
     remindedChecks: 0,
+    collaboration: undefined,
   };
   const admitted = Object.assign(pending, admitAgentStart(scope, pending));
   const recipe = Object.assign(admitted, freezeAgentRecipe(scope, admitted));
@@ -375,6 +379,11 @@ export async function runtimeStartAgentRun(
       await acceptSessionInjection({ delivery: scope.delivery, session, envelope: envelope.ref, nowMs: (await scope.runtime.readClock()).wallTimeMs });
     }
   }
+  /*
+   * 会话排队里的输入带不带：App 说的算，没说按会话设置。点名的不在队列里，这一次起不来、
+   * 不消耗幂等键、零出网。真正带走在 Session 开跑那一笔里再核一次。
+   */
+  const { carried, knownKeys } = await resolveQueuedInputs(session, recipe.queuedChoice);
   // freezeStart 已在第一次 await 前复制并冻结引用；历史读取失败仍不消耗幂等键。
   const historyMessages =
     history === "session" ? historyFromTurns((await session.conversation()).turns) : undefined;
@@ -416,7 +425,7 @@ export async function runtimeStartAgentRun(
     async () => resolved,
   );
   const frozen = resolved;
-  const frozenRecipe = Object.assign(recipe, { historyMessages, textMounted, frozen });
+  const frozenRecipe = Object.assign(recipe, { historyMessages, textMounted, frozen, carried, knownKeys });
 
   // 二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。
   const tools = Object.assign(frozenRecipe, bindAgentTools(scope, frozenRecipe, runCells));
@@ -604,6 +613,17 @@ export async function runtimeStartAgentRun(
       };
     }),
     ...opened.opening,
+    /*
+     * 从会话排队里带进来的那几条，排在本轮任务之后，和这一跑里收下的补充同一个样子：人的原样，
+     * 应用 / 同伴的以数据包裹。保留到压缩之后——它们是人交代的话。
+     */
+    ...carried.flatMap((one) => [
+      one.source === "person"
+        ? { role: "user" as const, text: one.text, source: "user" as const, origin: "steer", preserve: true }
+        : { role: "user" as const, text: wrapInputNote(one.source, one.text), source: "context-data" as const, origin: "steer", preserve: true },
+      // 紧跟一条只有编号的说明：模型凭它在 `acknowledge-inputs` 里点名这一条（不带正文，压缩后仍在）。
+      { role: "user" as const, text: inputIdText(one.inputId), source: "runtime" as const, origin: "runtime:input-id", preserve: true },
+    ]),
   ];
 
   /*
@@ -645,7 +665,46 @@ export async function runtimeStartAgentRun(
   const { packed: _packed, ...executor } = execution;
   const launch = Object.assign(collaborators, executor);
   const packed = packedStart;
-  const run = await session.startRun(packed, (ctx) => driveAgentRun(scope, launch, runCells, ctx));
+  /*
+   * 绑了任务图节点的跑，**到了要开跑的这一步才开尝试**：前面任何一步失败（钩子拦下、打包失败）都不在图上留
+   * 一次没人收场的尝试。Run 绑到尝试上是驱动器开跑后的第一件事，早于首个 Provider 请求。
+   */
+  const boundTo = launch.collaboration;
+  if (boundTo !== undefined) {
+    runCells.collaboration = await openCollaborationAttempt(
+      scope.boards,
+      boundTo,
+      { session: session.ref, character: launch.agent.characterRef },
+      frozen.idempotencyKey,
+      (await scope.runtime.readClock()).wallTimeMs,
+    );
+  }
+  let run: Awaited<ReturnType<typeof session.startRun>>;
+  try {
+    run = await session.startRun(
+      packed,
+      (ctx) => driveAgentRun(scope, launch, runCells, ctx),
+      carried.length < 1 ? undefined : { carry: carried.map((one) => one.inputId) },
+    );
+  } catch (error) {
+    // Run 没起来：这次尝试明确是被拒了，不留一条永远 `dispatching` 的。
+    if (runCells.collaboration !== undefined) {
+      await settleCollaborationAttempt(
+        scope.boards,
+        runCells.collaboration,
+        { refused: isPrologueError(error) ? error.code : "RUN_START_FAILED" },
+        (await scope.runtime.readClock()).wallTimeMs,
+      ).catch((failure: unknown) => {
+        scope.ledgerFailures.push({
+          seq: scope.ledgerFailures.length + 1,
+          kind: "collaboration-attempt-failed",
+          detail: `attempt ${runCells.collaboration?.attempt ?? ""}: ${(failure as Error | undefined)?.message ?? "unknown reason"}`,
+          ...(isPrologueError(failure) ? { code: failure.code } : {}),
+        });
+      });
+    }
+    throw error;
+  }
   launchedRun = run;
 
   // 开跑之后的订阅：脱敏时间线、终态收尾、父亲取消时孩子一起停。

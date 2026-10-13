@@ -128,7 +128,8 @@ export function runtimeSessions(scope: Pick<
     recovery: (() => {
       const recovery = sessionRecovery({ store, effects, assertReady: () => assertReady(cells.state),
         liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
-        pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions });
+        pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions,
+        inputLimits: { maxQueued: runtimeConfig.session.maxQueuedInputs, maxRecords: runtimeConfig.session.maxInputRecords } });
       return {
         ...recovery,
         // A closed run may be a subtask's: its parent learns the outcome now, not at the next restart.
@@ -308,6 +309,7 @@ export function runtimeCreateSystemToolRunner(
       ignore: workspace.ignoreFor(rootRef),
     }),
     inputWaitTtlMs: runtimeConfig.tool.inputWaitTtlMs,
+    ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),
     // MCP 带进来的工具在这条路上也要发得出去。
     callMcpTool,
   });

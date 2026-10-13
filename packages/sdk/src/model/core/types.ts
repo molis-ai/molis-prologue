@@ -115,6 +115,32 @@ export interface TodoItem {
   readonly nodeRef?: string;
 }
 
+/** 一条补充要求是谁说的。缺省是人。 */
+export type SteerSource = "person" | "app" | "peer";
+
+/** 模型怎么处理一条输入。闭集；每一种该带什么见第三刀合同。 */
+export type InputTreatment =
+  | "apply-now" | "later-step" | "new-task" | "needs-clarification"
+  | "not-adopted" | "answered" | "noted" | "merged";
+/** 模型认为这是哪一类输入。闭集。 */
+export type InputKind = "supplement" | "correction" | "constraint" | "request" | "question";
+/** 模型认为它影响了什么。闭集；是自称，不是观察到的变化。 */
+export type InputImpact = "objective" | "scope" | "priority" | "approach" | "acceptance" | "outputs" | "constraint";
+/** 说明指向的目标：另一条输入，或 App 认可的引用。任务板 / 待办 / 问题的引用留给第四刀。 */
+export interface InputTarget {
+  readonly kind: "input" | "app-ref";
+  readonly id: string;
+}
+/** 对一条输入的一次说明（账上的形状）。 */
+export interface InputHandlingItem {
+  readonly steerId: string;
+  readonly treatment: InputTreatment;
+  readonly kind?: InputKind;
+  readonly targets: readonly InputTarget[];
+  readonly impacts: readonly InputImpact[];
+  readonly note?: string;
+}
+
 export type ModelEvent =
   | Readonly<{ type: "model-reported"; model: string }>
   /**
@@ -131,8 +157,22 @@ export type ModelEvent =
       type: "prompt";
       role: "system" | "user";
       text: string;
-      /** 本 Run 内补充要求编号；普通开场没有此字段。 */
+      /** 补充要求的编号；普通开场没有此字段。装配根铸的跨 Run 不重复，直接建控制面时只在本 Run 内唯一。 */
       steerId?: string;
+      /**
+       * 谁说的。缺省是人。`app` 是应用自己写的通知，`peer` 是同伴会话交来的话——
+       * 这两样以数据入模，**不冒充人说的话**。
+       */
+      source?: SteerSource;
+      /** 这一条针对的那条旧输入（例如纠正）。只记在账上，引擎不替 App 解释。 */
+      about?: string;
+      /** App 交来的幂等键。同键同内容只算一次。 */
+      key?: string;
+      /**
+       * 这一条是**开跑时从会话排队里带进来的**，不是这一跑里新说的。`from` 是没读到它、
+       * 把它留进队列的那一跑；App 直接排进来的没有 `from`。编号沿用原来那一个。
+       */
+      carried?: { readonly from?: string };
       /**
        * 这一轮**什么时候**说的，按 Host 的钟。
        *
@@ -146,6 +186,30 @@ export type ModelEvent =
   | Readonly<{ type: "text-delta"; text: string }>
   /** 已加入后续模型上下文，不等于模型已遵循或任务已完成。 */
   | Readonly<{ type: "steer-applied"; steerId: string }>
+  /**
+   * **读到了**：模型带着这几条产出的一段回复被留进了循环历史。
+   *
+   * `callId` 是那一次模型调用，和同一个 Run 里那次调用的 `usage-recorded.callId` 相同。
+   * 被打断、失败、重采样、目标未达成被打回的回复都不算——它们没被留下。
+   * 读到不等于遵循：模型怎么处理它，看它自己的说明和执行回执。
+   */
+  | Readonly<{ type: "steer-read"; steerIds: readonly string[]; callId: string }>
+  /** 人在放进上下文之前撤回了这一条。它不会入模。 */
+  | Readonly<{ type: "steer-withdrawn"; steerId: string }>
+  /**
+   * **模型自称**怎么理解、打算怎么处理它读到的输入（[第三刀](../../../../../docs/slices/input-handling.md)）。
+   *
+   * 引擎核过才落账（输入属于这一跑且已读到、按处理方式该带的都带了、目标合法），一次调用一条、
+   * 整次原子。**没有权威**：不改任何输入的状态，不是「已生效」，没有东西从它调度。
+   * `callId` 与说这句话的那段回复的 `usage-recorded.callId` 相同（回复没有调用身份时不写），
+   * `toolCallId` 与同一笔 `tool-call` 事件的 `call.id` 相同。
+   */
+  | Readonly<{
+      type: "inputs-acknowledged";
+      callId?: string;
+      toolCallId?: string;
+      items: readonly InputHandlingItem[];
+    }>
   /**
    * 对方回的推理过程。**和正文分开**——把推理拼进 `text-delta` 等于
    * 让「模型说了什么」和「模型想了什么」再也分不开。
@@ -410,7 +474,7 @@ export type ModelEvent =
       untilMs?: number;
     }>
   /** 整批工具未执行，已请求模型纠正；不代表纠正成功，不含原始工具名或参数。 */
-  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" | "stop-held" }>
+  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" | "stop-held" | "input-unacknowledged" }>
   /** Explicit recovery of an interrupted Run, never a reconstructed tool transcript. */
   | Readonly<{ type: "run-recovered"; atMs: number; transcript: "opening-only" | "durable-prefix";
       questions?: readonly { ref: ExactRef<"pending">; kind: string; prompt: string }[];

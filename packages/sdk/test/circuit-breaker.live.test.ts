@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type PolicyRule, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { bound } from "./support/bound.js";
 
 /**
  * 熔断在真实 Node Host 上的终态。
@@ -215,7 +216,7 @@ describe("✅ 熔断：子任务里熔断，槽也放得开", () => {
     );
     const session = await f.runtime.sessions.create();
     const started = await f.runtime.startAgentRun({
-      session,
+      ...(await bound(f.runtime, session)),
       rootRef: f.grant.ref,
       start: f.start("PARENT: run two children one after the other."),
       agent: { idempotencyKey: "parent-1", mode: "build", toolNames: ["dispatch-subagent", "read"] },

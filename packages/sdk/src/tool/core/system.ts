@@ -1,5 +1,6 @@
 import type { AssembledModules } from "../../runtime/core/index.js";
 import type { ToolRegistration } from "./catalog.js";
+import type { PendingQuestionType } from "../../effect-policy/core/index.js";
 
 /**
  * 系统工具闭集。**插件不能移除，压缩之后仍在。**
@@ -143,9 +144,22 @@ export const SYSTEM_TOOL_NAMES = [
    * 这是**这一跑自己睡一会儿**，不是停靠等待（那是结束这一跑、等条件叫）。
    */
   "sleep",
+  /*
+   * 输入的处理说明。模型读到人中途说的话之后，**自称**怎么理解、打算怎么处理——和 `update-todo`
+   * 同一档：没有权威，不改任何输入的状态，没有东西从它调度。引擎核「输入是这一跑已读到的」才落账。
+   * 见 [输入回执第三刀](../../../../../docs/slices/input-handling.md)。
+   */
+  "acknowledge-inputs",
 ] as const;
 
 export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
+
+/**
+ * 只有绑定了任务图节点的跑才用得上的协作工具：没绑的跑里它们**不进这一跑的工具名单**，绕过名单直接调用报
+ * `TASKBOARD_NOT_BOUND`，零派出、零改图（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「绑定」）。
+ * `board-read` 不在内，谁都能读；`session-send` 的无板交接另随信封 `scope` 一刀处理。
+ */
+export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["dispatch-subagent", "board-plan", "board-revise", "board-report"];
 
 export interface SystemToolAvailability {
   readonly name: SystemToolName;
@@ -166,6 +180,8 @@ interface Blueprint {
   readonly lockOn?: readonly string[];
   /** 谁把这一笔送进链。见 `ToolRegistration.gate`。不给 = 经纪人送。 */
   readonly gate?: "owner";
+  /** `false` = 不在流里提前开跑。见 `ToolRegistration.startsEarly`。 */
+  readonly startsEarly?: false;
 }
 
 const relativePath = (required: boolean, description: string): Record<string, unknown> => ({
@@ -435,18 +451,12 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "Optional id of a workspace this run was granted. Choose only from those ids; " +
             "do not pass a path, root reference, or authorization data.",
         },
-        claims: {
-          type: "object",
+        node: {
+          type: "string",
           description:
-            "Optional steps on a task board this subagent takes on. They become its own: only it reports on them " +
-            "until it ends, and whatever it leaves unfinished comes back to you. Only unfinished steps that are " +
-            "yours or no one's can be handed over.",
-          properties: {
-            board: { type: "string", description: "The board id." },
-            nodes: { type: "array", items: { type: "string" }, description: "The step ids." },
-          },
-          required: ["board", "nodes"],
-          additionalProperties: false,
+            "Optional id of a ready step under the step this run is bound to. The subagent takes it on: only it " +
+            "reports on it until it ends, and whatever it leaves unfinished comes back to you. Omit it and a new " +
+            "step is added under yours for this subagent.",
         },
       },
       required: ["instruction", "tools", "idempotencyKey"],
@@ -825,6 +835,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "failed",
             "cancelled",
             "blocked",
+            "waiting",
+            "needs-reconciliation",
           ],
         },
         limit: { type: "number", description: "How many steps on this page." },
@@ -1387,6 +1399,64 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "safe-read",
     needs: undefined,
   },
+  {
+    name: "acknowledge-inputs",
+    description:
+      "Say how you understand and will handle inputs the person gave you while you were working. " +
+      "It is your own statement: it records nothing about what actually happened and changes nothing. " +
+      "Refer to an input by the id given right after it. Only inputs you have already read can be acknowledged.",
+    parameters: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          minItems: 1,
+          description: "One entry per input; an input appears at most once per call. One invalid entry rejects the whole call.",
+          items: {
+            type: "object",
+            properties: {
+              input: { type: "string", description: "The id of the input, as given right after it." },
+              treatment: {
+                type: "string",
+                enum: ["apply-now", "later-step", "new-task", "needs-clarification", "not-adopted", "answered", "noted", "merged"],
+                description:
+                  "apply-now: changes what you are doing now; later-step: handle at a later step (give an app-ref target or say which step in note); " +
+                  "new-task: a separate task (note says what); needs-clarification: you need the person to clarify (note says what); " +
+                  "not-adopted: you will not act on it (note says why); answered: it was a question and you answered; " +
+                  "noted: recorded, changes nothing; merged: handled together with another input (input target).",
+              },
+              kind: { type: "string", enum: ["supplement", "correction", "constraint", "request", "question"] },
+              targets: {
+                type: "array",
+                description: "input: another input of this run; app-ref: a reference the app recognises. At most 8.",
+                items: {
+                  type: "object",
+                  properties: { kind: { type: "string", enum: ["input", "app-ref"] }, id: { type: "string" } },
+                  required: ["kind", "id"],
+                  additionalProperties: false,
+                },
+              },
+              impacts: {
+                type: "array",
+                description: "What you think it affects. Your claim, not an observed change.",
+                items: { type: "string", enum: ["objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint"] },
+              },
+              note: { type: "string", description: "One short sentence, at most 500 characters." },
+            },
+            required: ["input", "treatment"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["items"],
+      additionalProperties: false,
+    },
+    // **只改这一跑内存里的一份说明账**，不落盘、不出网（事件由 Session 照常落账）。
+    effectKind: "safe-read",
+    needs: "agent",
+    // 它核的是「这段回复已经被留下、读到已记」，所以不能在流里提前开跑。
+    startsEarly: false,
+  },
 ];
 
 /**
@@ -1399,6 +1469,83 @@ export const OWNER_GATED_TOOLS: readonly string[] = Object.freeze(
   BLUEPRINTS.filter((one) => one.gate === "owner").map((one) => one.name),
 );
 
+const TYPED_ASK_USER_DESCRIPTION =
+  "Ask the person a bounded question and wait for the answer. To collect what one task needs, " +
+  "ask the questions together in one call; ask only what changes the result.";
+
+/** 每种题型一句话：只把 App 渲染得了的那几种告诉模型。 */
+const QUESTION_TYPE_HINTS: Readonly<Record<PendingQuestionType, string>> = Object.freeze({
+  choice: "choice (default): pick from options",
+  text: "text: a short or multiline answer",
+  number: "number: a number within min/max",
+  date: "date: YYYY-MM-DD",
+  datetime: "datetime: ISO 8601 with a time zone offset",
+  reference: "reference: the person picks objects of the kinds in refKinds from the app; never list candidates or ids yourself",
+});
+
+/**
+ * 带类型的 `ask-user` 参数。只列 App 声明过的题型和它们用得上的约束——
+ * 模型看不见的题型它就不会用，用了也会当场失败（见 `parseAskUserQuestions`）。
+ */
+function typedAskUserParameters(types: readonly PendingQuestionType[]): Record<string, unknown> {
+  const has = (type: PendingQuestionType): boolean => types.includes(type);
+  const properties: Record<string, unknown> = {
+    prompt: { type: "string", description: "The question to show." },
+    id: { type: "string", description: 'A short stable name to read the answer by, like "deadline".' },
+    type: { type: "string", enum: [...types], description: types.map((type) => QUESTION_TYPE_HINTS[type]).join("; ") + "." },
+    required: { type: "boolean", description: "Default true. Set false when the person may leave it empty." },
+    help: { type: "string", description: "One line on what to fill in and why." },
+    options: {
+      type: "array",
+      description: "choice only. Frozen choices; the answer is taken from these labels.",
+      items: {
+        type: "object",
+        properties: {
+          label: { type: "string" },
+          description: { type: "string", description: "How this choice differs. For the recommended one, say why." },
+          recommended: { type: "boolean", description: "Your recommendation. It is not a choice: the person still picks." },
+          default: { type: "boolean", description: "Prefill this choice in the form. Not an answer." },
+        },
+        required: ["label"],
+        additionalProperties: false,
+      },
+    },
+    multiple: { type: "boolean", description: "Allow more than one choice" + (has("reference") ? " or object" : "") + ". Default false." },
+    allowOther: { type: "boolean", description: "choice only. Allow a free-text other. Default false." },
+  };
+  if (has("text") || has("number") || has("date") || has("datetime")) {
+    properties.default = { type: "string", description: "Prefill for text, number, date or datetime questions. Not an answer." };
+  }
+  if (has("text")) {
+    properties.multiline = { type: "boolean", description: "text only. Allow line breaks." };
+    properties.maxLength = { type: "integer", description: "text only. At most 2000." };
+  }
+  if (has("number") || has("date") || has("datetime")) {
+    properties.min = { type: "string", description: "Lowest allowed answer, written like an answer." };
+    properties.max = { type: "string", description: "Highest allowed answer, written like an answer." };
+  }
+  if (has("number")) {
+    properties.integer = { type: "boolean", description: "number only. Whole numbers only." };
+  }
+  if (has("reference")) {
+    properties.refKinds = { type: "array", items: { type: "string" }, description: "reference only. Which kinds of object, in the app's words." };
+    properties.maxCount = { type: "integer", description: "reference with multiple only. At most this many objects." };
+  }
+  return {
+    type: "object",
+    properties: {
+      why: { type: "string", description: "What is being asked and why." },
+      questions: {
+        type: "array",
+        description: "Optional bounded questionnaire. Omit to ask free text.",
+        items: { type: "object", properties, required: ["prompt"], additionalProperties: false },
+      },
+    },
+    required: ["why"],
+    additionalProperties: false,
+  };
+}
+
 /**
  * 闭集永远全员在场，只是各自标可用与否。
  *
@@ -1409,13 +1556,16 @@ export function resolveSystemTools(input: {
   readonly assembled: AssembledModules;
   /** Host 缺的能力，会让相应工具不可用。 */
   readonly missingCapabilities?: readonly string[];
+  /** App 声明能渲染的题型。不给 = `ask-user` 用原来的参数。 */
+  readonly askUserQuestionTypes?: readonly PendingQuestionType[];
 }): readonly SystemToolAvailability[] {
   return BLUEPRINTS.map((blueprint) => {
+    const typed = blueprint.name === "ask-user" && input.askUserQuestionTypes !== undefined;
     const registration: ToolRegistration = Object.freeze({
       name: blueprint.name,
       version: "1",
-      description: blueprint.description,
-      parameters: Object.freeze(blueprint.parameters),
+      description: typed ? TYPED_ASK_USER_DESCRIPTION : blueprint.description,
+      parameters: Object.freeze(typed ? typedAskUserParameters(input.askUserQuestionTypes ?? ["choice"]) : blueprint.parameters),
       effectKind: blueprint.effectKind,
       timeoutMs: 30_000,
       idempotency: blueprint.effectKind === "safe-read" ? "pure" : "none",
@@ -1423,6 +1573,7 @@ export function resolveSystemTools(input: {
       ...(blueprint.lockOn === undefined ? {} : { lockOn: Object.freeze([...blueprint.lockOn]) }),
       // 有主人的那几样由主人送进链。见 `ToolRegistration.gate`。
       ...(blueprint.gate === undefined ? {} : { gate: blueprint.gate }),
+      ...(blueprint.startsEarly === undefined ? {} : { startsEarly: blueprint.startsEarly }),
     });
     const needs = blueprint.needs;
     const missingModule = needs !== undefined && !input.assembled[needs];

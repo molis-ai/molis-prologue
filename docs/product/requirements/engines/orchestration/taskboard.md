@@ -150,4 +150,4 @@
 
 按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
 
-当前没有未补的 `必须`。
+- `必须`（2026-10-12，消费 App 的统一协作）：Agent 之间的派发、交接、通信、等待与接续都绑定图上的节点，没有绑定的跑零派出、零投递、零等待；节点有执行代次与有界的执行尝试，旧代次零变化；等待是节点上的条件组（`all` / `any`，等成功或等落定，必有期限），每个条件的观察是 `pending` / `satisfied` / `failed` / `unknown` 四态，检查失败只能是 `unknown`；接续是节点上的唯一记录，同一请求键只起一次。合同见 [`taskboard-collaboration.md`](../../../../slices/taskboard-collaboration.md)。

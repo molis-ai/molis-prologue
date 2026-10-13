@@ -5,6 +5,58 @@ import {
   stableStringify,
   type ExactRef,
 } from "../../kernel/core/index.js";
+import type { InputRef } from "../../session/core/index.js";
+
+/**
+ * 一个节点的 `origins`、一条报告的 `inputs` 各自最多能指向几条输入。
+ *
+ * **硬上限，不进配置**；超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图一个字节不动，不截断、不挑前几条。
+ */
+export const MAX_BOARD_INPUT_REFS = 8;
+const INPUT_REF_FIELD_CHARS = 200;
+const ATTEMPT_KEY_CHARS = 200;
+
+/**
+ * 外面给的输入引用，收成规整的一份：形状对（两个非空、有界的字符串）、去重、不超上限。
+ * 多余的键丢掉，只留 `session` 和 `input`。`already` 是节点上已有的，合并后的总数才与上限比。
+ */
+function inputRefs(
+  given: readonly InputRef[] | undefined,
+  where: string,
+  already: readonly InputRef[] = [],
+): readonly InputRef[] {
+  const kept: InputRef[] = [...already];
+  const known = new Set(kept.map((one) => `${one.session}\u0000${one.input}`));
+  for (const one of given ?? []) {
+    const ref = one as { session?: unknown; input?: unknown } | null;
+    const session = ref?.session;
+    const input = ref?.input;
+    if (typeof session !== "string" || typeof input !== "string" || session.length < 1 || input.length < 1
+        || session.length > INPUT_REF_FIELD_CHARS || input.length > INPUT_REF_FIELD_CHARS) {
+      throw createPrologueError(
+        "TASKBOARD_PROPOSAL_INVALID",
+        `${where} has an input reference that is not a { session, input } pair of short, non-empty strings; nothing changed.`,
+      );
+    }
+    const key = `${session}\u0000${input}`;
+    if (known.has(key)) continue;
+    known.add(key);
+    kept.push({ session, input });
+  }
+  if (kept.length > MAX_BOARD_INPUT_REFS) {
+    throw createPrologueError(
+      "TASKBOARD_PROPOSAL_INVALID",
+      `${where} would point at ${String(kept.length)} inputs, over the limit of ${String(MAX_BOARD_INPUT_REFS)}; nothing changed.`,
+    );
+  }
+  return kept;
+}
+
+/** 节点上 `origins` 这一栏：有才带，没有就不带这一栏（盘上的形状不变）。 */
+function originsField(given: readonly InputRef[] | undefined, where: string): { readonly origins?: readonly InputRef[] } {
+  const refs = inputRefs(given, where);
+  return refs.length === 0 ? {} : { origins: refs };
+}
 
 /**
  * 一个节点没跑成时，后面怎么办。
@@ -22,7 +74,69 @@ export type NodeState =
   | "failed"
   | "cancelled"
   /** 按 `block-for-human` 卡住。**这不是失败，也不是成功。** */
-  | "blocked";
+  | "blocked"
+  /**
+   * 挂着等待、此刻没有活着的尝试（父 Run 让出了）。**不是完成。**
+   * 等待由等待模块拥有；节点只记它此刻在等。
+   */
+  | "waiting"
+  /**
+   * 一次尝试的结果说不清（工具 / Effect 结果未知、开跑应答丢了且查不到）。**不自动重做**，只由人裁定。
+   */
+  | "needs-reconciliation";
+
+/** 一次执行尝试走到了哪一步。 */
+export type AttemptState = "dispatching" | "running" | "settled" | "refused" | "needs-reconciliation";
+
+/**
+ * 节点上的一次执行尝试：哪个 Session / Run 在干这个节点、开在第几代。
+ *
+ * **只存引用，不抄 Run 的终态**——Run 的真实状态、用量、回执归 Session / Agent / Effect。
+ * `origin` 只说明是谁派出的，不是授权。
+ */
+export interface NodeAttempt {
+  readonly id: string;
+  /** 这次尝试开在节点的第几代。 */
+  readonly generation: number;
+  readonly session: ExactRef<"session">;
+  /** 首个 Provider 请求前绑定。 */
+  readonly run?: ExactRef<"run">;
+  readonly origin?: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> };
+  /** 稳定的派出 / 开跑 / 接续请求键：同一个键同一个会话再来一次，回原来那次。 */
+  readonly requestKey: string;
+  /** App 协作口给的不透明预算预留引用；SDK 不解释它。 */
+  readonly reservation?: string;
+  readonly state: AttemptState;
+  readonly reason?: { readonly code: string; readonly note?: string };
+  readonly startedAtMs: number;
+  readonly settledAtMs?: number;
+}
+
+/**
+ * 一次来自执行的改图所在的位置：它绑定的节点，和它持有的代次。
+ * 代次对不上就是 `TASKBOARD_STALE_GENERATION`，图一个字节不动。
+ */
+export interface BoardScope {
+  readonly node: string;
+  readonly generation: number;
+}
+
+/**
+ * App 开跑时说的：这一跑绑在哪块板的哪个节点上（`startAgentRun({ collaboration })`）。
+ * 受信装配给的，不从模型参数读。
+ */
+export interface AgentCollaboration {
+  readonly board: string;
+  readonly node: string;
+}
+
+/**
+ * 一跑**实际**绑着的位置：板、节点，和开跑那一刻节点的代次。板工具、`acknowledge-inputs` 的执行体都从
+ * 这一处取；代次是这一跑的，节点后来换手它也不变（所以才会被 `TASKBOARD_STALE_GENERATION` 拦下）。
+ */
+export interface RunBinding extends BoardScope {
+  readonly board: string;
+}
 
 /**
  * A person, as a task's assignee. People are not Runtime objects, so this is a plain App-given identity.
@@ -74,6 +188,11 @@ export interface NodeProposal {
    * 可以先把步骤和依赖写下来，负责人稍后再定。
    */
   readonly assignee?: BoardAssignee;
+  /**
+   * 这个节点因哪几条输入而新增（至多 `MAX_BOARD_INPUT_REFS` 条）。只是指向：输入归 Session，图不存它的状态。
+   * 不给就是没有。
+   */
+  readonly origins?: readonly InputRef[];
 }
 
 export interface BoardProposal {
@@ -112,6 +231,8 @@ export interface NodeReport {
   /** 一句有界的说明。**正文不进图**，大正文走资源引用。 */
   readonly note: string;
   readonly atMs: number;
+  /** 这条进展引用了哪几条输入（至多 `MAX_BOARD_INPUT_REFS` 条）；只是指向。 */
+  readonly inputs?: readonly InputRef[];
 }
 
 export interface TaskNode {
@@ -125,6 +246,18 @@ export interface TaskNode {
   readonly assignee: BoardAssignee | undefined;
   /** 报上来的那几条，早的在前。条数满了丢最早的。 */
   readonly reports: readonly NodeReport[];
+  /**
+   * 执行代次，从 1 开始。**只在权威换手时加一**：交接 / 改派、取消、重试。旧代次的回调、迟到的工具调用、
+   * 旧持有者的报告都靠它被拒。同一个持有者接着开下一轮不加。
+   */
+  readonly generation: number;
+  /** 执行尝试，早的在前。有界：保留第一次和最近的几次（`BoardLimits.maxAttemptsPerNode`）。 */
+  readonly attempts: readonly NodeAttempt[];
+  /**
+   * 这个节点因哪几条输入而新增或修订，早的在前（至多 `MAX_BOARD_INPUT_REFS` 条，修订时累计）。
+   * 只是指向：输入的读到、说明、带走都在 Session 的账上。没有就不带这一栏。
+   */
+  readonly origins?: readonly InputRef[];
 }
 
 export interface TaskBoard {
@@ -151,12 +284,15 @@ export interface BoardLimits {
    * 读的人不知道后面还有。
    */
   readonly maxReportChars: number;
+  /** 一个节点上保留几次执行尝试：第一次加最近的。 */
+  readonly maxAttemptsPerNode: number;
 }
 
 export const DEFAULT_BOARD_LIMITS: BoardLimits = {
   maxNodes: 200,
   maxReportsPerNode: 20,
   maxReportChars: 500,
+  maxAttemptsPerNode: 10,
 };
 
 /**
@@ -194,6 +330,16 @@ export interface StoredBoard {
   readonly intake?: { readonly key: string; readonly fingerprint: string };
   /** Set for a standing board; see `BoardProposal.standing`. */
   readonly standing?: { readonly keepFinished: number };
+  /** Run → 尝试索引：不随尝试列表的裁剪丢，跟节点同生命周期。 */
+  readonly runs?: readonly RunEntry[];
+}
+
+/** 一个 Run 是哪个节点的哪次尝试（`TaskBoardStore.attemptOf` 读的就是它）。 */
+export interface RunEntry {
+  readonly run: string;
+  readonly node: string;
+  readonly attempt: string;
+  readonly generation: number;
 }
 
 export interface TaskBoardStore {
@@ -221,6 +367,8 @@ export interface TaskBoardStore {
     readonly expectedVersion: number;
     readonly nodeId: string;
     readonly to: NodeState;
+    /** 来自执行的改图带着它所在跑的位置；代次不符报 `TASKBOARD_STALE_GENERATION`。 */
+    readonly scope?: BoardScope;
   }): Promise<TaskBoard>;
   /**
    * 加一个节点。
@@ -233,6 +381,7 @@ export interface TaskBoardStore {
     readonly ref: ExactRef<"task-board">;
     readonly expectedVersion: number;
     readonly node: NodeProposal;
+    readonly scope?: BoardScope;
   }): Promise<TaskBoard>;
   /** 换依赖。**成环、悬空、自依赖一律拒**，而且图一个字节不动。 */
   rewire(input: {
@@ -240,6 +389,9 @@ export interface TaskBoardStore {
     readonly expectedVersion: number;
     readonly nodeId: string;
     readonly dependsOn: readonly string[];
+    /** 这次修订是因哪几条输入；并进节点的 `origins`（合并去重后总数仍不得超上限）。 */
+    readonly origins?: readonly InputRef[];
+    readonly scope?: BoardScope;
   }): Promise<TaskBoard>;
   /**
    * 换负责人。**只在它还没开工时。**
@@ -254,6 +406,9 @@ export interface TaskBoardStore {
     readonly expectedVersion: number;
     readonly nodeId: string;
     readonly assignee: BoardAssignee | undefined;
+    /** 这次修订是因哪几条输入；并进节点的 `origins`（合并去重后总数仍不得超上限）。 */
+    readonly origins?: readonly InputRef[];
+    readonly scope?: BoardScope;
   }): Promise<TaskBoard>;
   /**
    * Pass an unfinished task from its assignee to another: to a subagent that takes it on, or back from one that
@@ -271,6 +426,7 @@ export interface TaskBoardStore {
     readonly atMs: number;
     /** The person who handed it over, when a person did (through the App); recorded on the handover entry. */
     readonly human?: HumanPrincipal;
+    readonly scope?: BoardScope;
     /** 不给就用默认上界：说明同样受字数上限、进展条数同样只留最近那些。 */
     readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
@@ -302,13 +458,93 @@ export interface TaskBoardStore {
     readonly atMs: number;
     /** 顺带改状态。不给就只留一条进展。 */
     readonly to?: NodeState;
+    /** 这条进展引用了哪几条输入（至多 `MAX_BOARD_INPUT_REFS` 条）。 */
+    readonly inputs?: readonly InputRef[];
+    readonly scope?: BoardScope;
     readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
-  /** 取消整张图。**已经发生的外部动作不假装撤销。** */
+  /** 取消整张图。**已经发生的外部动作不假装撤销。** 每个被取消的节点代次加一。 */
   cancelBoard(input: {
     readonly ref: ExactRef<"task-board">;
     readonly expectedVersion: number;
   }): Promise<TaskBoard>;
+  /**
+   * 给节点开一次执行尝试（状态 `dispatching`），带稳定的请求键。
+   *
+   * 同一个节点、同一个请求键、同一个会话再来一次，回原来那次，版本不动；同一个键换了会话是冲突。
+   * 节点写着别的会话负责、或另一个会话还有活着的尝试，也是明确失败。终态节点不收。
+   */
+  beginAttempt(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly scope?: BoardScope;
+    readonly attempt: {
+      readonly session: ExactRef<"session">;
+      readonly run?: ExactRef<"run">;
+      readonly origin?: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> };
+      readonly requestKey: string;
+      readonly reservation?: string;
+    };
+    readonly atMs: number;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
+  /** 把 Run 绑到 `dispatching` 的尝试上，尝试转 `running`。同一个 Run 再绑一次回原样。 */
+  bindAttempt(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly attemptId: string;
+    readonly run: ExactRef<"run">;
+  }): Promise<TaskBoard>;
+  /**
+   * 一次尝试收场：`settled`（正常）、`refused`（没派出去）、`needs-reconciliation`（结果说不清）。
+   * 只能从 `dispatching` / `running` 来；已经收场的再收同一个状态回原样。
+   */
+  settleAttempt(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly attemptId: string;
+    readonly state: "settled" | "refused" | "needs-reconciliation";
+    readonly reason?: { readonly code: string; readonly note?: string };
+    readonly atMs: number;
+  }): Promise<TaskBoard>;
+  /**
+   * 记下 App 协作口给的不透明预算预留引用：只在还是 `dispatching` 的那次尝试上、且还没有预留时。
+   * 同一个引用再记一次回原样；换一个引用或尝试已不在 `dispatching` 是冲突。
+   */
+  reserveAttempt(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly attemptId: string;
+    readonly reservation: string;
+  }): Promise<TaskBoard>;
+  /**
+   * 重试一个明确失败的节点：回到「没开工」（依赖满足就 `ready`），代次加一，前一次尝试保留，留一条进展说明。
+   * 结果未知的先核对，不走这里。只在不会到终态的板（常驻板）上有意义：终态板不收任何改图。
+   */
+  retry(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly note: string;
+    readonly atMs: number;
+    readonly human?: HumanPrincipal;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
+  /**
+   * 这个位置还认不认：`ref` 板上的 `scope.node` 还在、代次没变，否则报 `TASKBOARD_STALE_GENERATION`。只读、同步。
+   *
+   * 改的不是这个节点所在的那块板时（例如一跑绑在项目板的节点上，却要写它自己新开的计划板），
+   * 写入方在**同一个同步段里**先问这一句再写，两步之间没有别的调用能插进来。
+   */
+  assertScope(ref: ExactRef<"task-board">, scope: BoardScope): void;
+  /** 这个 Runtime 上读得到的所有板（引用）。重启对账要逐块看，App 也用它列板。 */
+  refs(): readonly ExactRef<"task-board">[];
+  /** 一个 Run 是哪个节点的哪次尝试；没有就是 `undefined`。跨板查。 */
+  attemptOf(run: ExactRef<"run">): { readonly board: ExactRef<"task-board">; readonly node: string; readonly attempt: string; readonly generation: number } | undefined;
   /**
    * 按状态分页列节点。
    *
@@ -340,7 +576,11 @@ type BoardChange =
   | { readonly type: "handed-over"; readonly nodeId: string }
   /** 有人报了一条。**不带那句说明**——事件里只有身份和状态。 */
   | { readonly type: "node-reported"; readonly nodeId: string }
-  | { readonly type: "board-cancelled" };
+  | { readonly type: "board-cancelled" }
+  /** 一次执行尝试开了、绑了 Run 或收场了。**不带原因的正文。** */
+  | { readonly type: "attempt"; readonly nodeId: string; readonly attempt: string; readonly state: AttemptState }
+  /** 一个失败的节点被重试。 */
+  | { readonly type: "retried"; readonly nodeId: string };
 
 /** 一页最多几个。 */
 export const MAX_BOARD_PAGE = 50;
@@ -353,14 +593,18 @@ interface Held {
   /** 吸入时那个键与提案指纹。**没给键就是没有**，那时它不参与去重。 */
   readonly intake: { readonly key: string; readonly fingerprint: string } | undefined;
   readonly standing?: { readonly keepFinished: number };
+  /** Run id → 它是哪个节点的哪次尝试。 */
+  runs: Map<string, RunEntry>;
 }
 
 /** 允许的状态转换。**终态不可改写。** */
 const ALLOWED: Readonly<Record<NodeState, readonly NodeState[]>> = {
   "not-started": ["ready", "cancelled"],
   ready: ["running", "cancelled"],
-  running: ["succeeded", "failed", "cancelled", "blocked"],
+  running: ["succeeded", "failed", "cancelled", "blocked", "waiting", "needs-reconciliation"],
   blocked: ["ready", "cancelled", "failed"],
+  waiting: ["running", "blocked", "cancelled", "needs-reconciliation"],
+  "needs-reconciliation": ["ready", "failed", "cancelled"],
   succeeded: [],
   failed: [],
   cancelled: [],
@@ -385,6 +629,8 @@ export function createTaskBoardStore(
    */
   const admitted = new Map<string, string>();
   const scope = { kind: "global" } as const;
+  /** Run id → 它所在板的 id。 */
+  const runOwner = new Map<string, string>();
   /** 这一版代码认的行形状。 */
   const SHAPE = 1;
   /**
@@ -415,6 +661,12 @@ export function createTaskBoardStore(
     if (drop.size < 1) return;
     held.order = held.order.filter((id) => !drop.has(id));
     for (const id of drop) held.nodes.delete(id);
+    for (const [run, entry] of held.runs) {
+      if (drop.has(entry.node)) {
+        held.runs.delete(run);
+        runOwner.delete(run);
+      }
+    }
     for (const id of held.order) {
       const node = held.nodes.get(id) as TaskNode;
       if (node.dependsOn.some((dep) => drop.has(dep))) {
@@ -439,6 +691,7 @@ export function createTaskBoardStore(
         nodes: held.order.map((id) => held.nodes.get(id) as TaskNode),
         ...(held.intake === undefined ? {} : { intake: held.intake }),
         ...(held.standing === undefined ? {} : { standing: held.standing }),
+        ...(held.runs.size === 0 ? {} : { runs: [...held.runs.values()] }),
       },
     });
   };
@@ -497,6 +750,30 @@ export function createTaskBoardStore(
     }
     return held;
   };
+
+  /**
+   * 来自执行的改图所在的位置还认不认：它绑定的节点还在、代次没变。
+   * **代次对不上就一个字节不动。** 位置不是模型给的参数，是跑的受信上下文。
+   */
+  const checkScope = (held: Held, at: BoardScope | undefined): void => {
+    if (at === undefined) return;
+    const node = held.nodes.get(at.node);
+    if (node === undefined || node.generation !== at.generation) {
+      throw createPrologueError(
+        "TASKBOARD_STALE_GENERATION",
+        `That run no longer holds "${at.node}" (generation ${String(at.generation)}); nothing changed.`,
+      );
+    }
+  };
+
+  /** 记下「这个 Run 是哪个节点的哪次尝试」。 */
+  const indexRun = (held: Held, run: ExactRef<"run">, nodeId: string, attempt: NodeAttempt): void => {
+    held.runs.set(run.id, { run: run.id, node: nodeId, attempt: attempt.id, generation: attempt.generation });
+    runOwner.set(run.id, held.ref.id);
+  };
+
+  /** 权威换手：代次加一。 */
+  const handedOff = (node: TaskNode): TaskNode => ({ ...node, generation: node.generation + 1 });
 
   /**
    * 这张图还是无环的吗。
@@ -563,7 +840,7 @@ export function createTaskBoardStore(
           // 已经到终态的不改写。
           continue;
         }
-        held.nodes.set(id, { ...node, state: next });
+        held.nodes.set(id, next === "cancelled" ? { ...handedOff(node), state: next } : { ...node, state: next });
         queue.push(id);
       }
     }
@@ -599,7 +876,7 @@ export function createTaskBoardStore(
         `A ${node.state} node cannot become ${to}; nothing changed.`,
       );
     }
-    held.nodes.set(node.id, { ...node, state: to });
+    held.nodes.set(node.id, to === "cancelled" ? { ...handedOff(node), state: to } : { ...node, state: to });
     if (to === "failed") {
       cascade(held, node.id);
     }
@@ -624,10 +901,12 @@ export function createTaskBoardStore(
             (node) =>
               [
                 node.id,
-                { ...node, assignee: node.assignee, reports: node.reports ?? [] },
+                { ...node, assignee: node.assignee, reports: node.reports ?? [], generation: node.generation ?? 1, attempts: node.attempts ?? [] },
               ] as const,
           ),
         );
+        const runs = new Map((row.value.runs ?? []).map((entry) => [entry.run, entry] as const));
+        for (const run of runs.keys()) runOwner.set(run, row.value.id);
         boards.set(row.value.id, {
           // 引用**重新铸**：存下去的那个是上一个进程铸的。
           ref: mintRef("task-board", row.value.id),
@@ -635,6 +914,7 @@ export function createTaskBoardStore(
           nodes,
           order: row.value.nodes.map((node) => node.id),
           intake: row.value.intake,
+          runs,
           ...(row.value.standing === undefined ? {} : { standing: row.value.standing }),
         });
         if (row.value.intake !== undefined) {
@@ -704,6 +984,8 @@ export function createTaskBoardStore(
             `Node "${node.id}" has no failure policy; no node was written.`,
           );
         }
+        // 三之二、输入引用：形状和上限。**不对整张拒绝。**
+        inputRefs(node.origins, `Node "${node.id}"`);
         // 四、悬空依赖与重复边。
         const seen = new Set<string>();
         for (const dep of node.dependsOn) {
@@ -767,6 +1049,7 @@ export function createTaskBoardStore(
           proposal.idempotencyKey === undefined
             ? undefined
             : { key: proposal.idempotencyKey, fingerprint },
+        runs: new Map(),
         ...(proposal.standing === undefined ? {} : { standing: { keepFinished: proposal.standing.keepFinished } }),
       };
       for (const node of proposal.nodes) {
@@ -780,6 +1063,9 @@ export function createTaskBoardStore(
           state: "not-started",
           assignee: node.assignee,
           reports: [],
+          generation: 1,
+          attempts: [],
+          ...originsField(node.origins, `Node "${node.id}"`),
         });
         held.order.push(node.id);
       }
@@ -811,8 +1097,9 @@ export function createTaskBoardStore(
       return out;
     },
 
-    async addNode({ ref, expectedVersion, node }): Promise<TaskBoard> {
+    async addNode({ ref, expectedVersion, node, scope: at }): Promise<TaskBoard> {
       const held = guard(ref, expectedVersion);
+      checkScope(held, at);
       if (held.nodes.has(node.id)) {
         throw createPrologueError(
           "TASKBOARD_PROPOSAL_INVALID",
@@ -832,6 +1119,7 @@ export function createTaskBoardStore(
           `"${node.id}" depends on itself; nothing changed.`,
         );
       }
+      const origins = inputRefs(node.origins, `"${node.id}"`);
       const missing = node.dependsOn.filter((dep) => !held.nodes.has(dep));
       if (missing.length > 0) {
         // 悬空依赖：指向一个不存在的节点，那条边永远满足不了。
@@ -860,6 +1148,9 @@ export function createTaskBoardStore(
         state: "not-started",
         assignee: node.assignee,
         reports: [],
+        generation: 1,
+        attempts: [],
+        ...(origins.length === 0 ? {} : { origins }),
       });
       held.order.push(node.id);
       normalize(held);
@@ -869,8 +1160,9 @@ export function createTaskBoardStore(
       return view(held);
     },
 
-    async rewire({ ref, expectedVersion, nodeId, dependsOn }): Promise<TaskBoard> {
+    async rewire({ ref, expectedVersion, nodeId, dependsOn, origins, scope: at }): Promise<TaskBoard> {
       const held = guard(ref, expectedVersion);
+      checkScope(held, at);
       const node = held.nodes.get(nodeId);
       if (node === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${nodeId}".`);
@@ -916,7 +1208,8 @@ export function createTaskBoardStore(
        * 换完依赖之后它可能又不满足了；留在 `ready` 上的话，一个依赖
        * 没满足的节点会被派出去——那正是这张图的第一条规矩。
        */
-      held.nodes.set(nodeId, { ...node, dependsOn: [...dependsOn], state: "not-started" });
+      const merged = inputRefs(origins, `"${nodeId}"`, node.origins);
+      held.nodes.set(nodeId, { ...node, dependsOn: [...dependsOn], state: "not-started", ...(merged.length === 0 ? {} : { origins: merged }) });
       normalize(held);
       held.version += 1;
       await save(held);
@@ -924,8 +1217,9 @@ export function createTaskBoardStore(
       return view(held);
     },
 
-    async reassign({ ref, expectedVersion, nodeId, assignee }): Promise<TaskBoard> {
+    async reassign({ ref, expectedVersion, nodeId, assignee, origins, scope: at }): Promise<TaskBoard> {
       const held = guard(ref, expectedVersion);
+      checkScope(held, at);
       const node = held.nodes.get(nodeId);
       if (node === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${nodeId}".`);
@@ -942,7 +1236,8 @@ export function createTaskBoardStore(
           `"${nodeId}" is ${node.state}; who did it was settled when it started.`,
         );
       }
-      held.nodes.set(nodeId, { ...node, assignee });
+      const merged = inputRefs(origins, `"${nodeId}"`, node.origins);
+      held.nodes.set(nodeId, { ...handedOff(node), assignee, ...(merged.length === 0 ? {} : { origins: merged }) });
       held.version += 1;
       await save(held);
       announce(held, { type: "reassigned", nodeId });
@@ -951,6 +1246,7 @@ export function createTaskBoardStore(
 
     async handOver(input): Promise<TaskBoard> {
       const held = guard(input.ref, input.expectedVersion);
+      checkScope(held, input.scope);
       const node = held.nodes.get(input.nodeId);
       if (node === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
@@ -971,7 +1267,7 @@ export function createTaskBoardStore(
       }
       const report: NodeReport = { by: undefined, ...(input.human === undefined ? {} : { human: input.human }),
         handover: { from: input.from, to: input.to }, note: input.note, atMs: input.atMs };
-      held.nodes.set(node.id, { ...node, assignee: input.to, reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
+      held.nodes.set(node.id, { ...handedOff(node), assignee: input.to, reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
       held.version += 1;
       await save(held);
       announce(held, { type: "handed-over", nodeId: node.id });
@@ -981,6 +1277,7 @@ export function createTaskBoardStore(
     async report(input): Promise<TaskBoard> {
       const limits = input.limits ?? DEFAULT_BOARD_LIMITS;
       const held = guard(input.ref, input.expectedVersion);
+      checkScope(held, input.scope);
       const node = held.nodes.get(input.nodeId);
       if (node === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
@@ -1018,8 +1315,10 @@ export function createTaskBoardStore(
             "shorten it, or put the long form behind a resource reference.",
         );
       }
+      const inputs = inputRefs(input.inputs, `A report on "${node.id}"`);
       const report: NodeReport = { by: input.by, ...(input.session === undefined ? {} : { session: input.session }),
-        ...(input.human === undefined ? {} : { human: input.human }), note: input.note, atMs: input.atMs };
+        ...(input.human === undefined ? {} : { human: input.human }), note: input.note, atMs: input.atMs,
+        ...(inputs.length === 0 ? {} : { inputs }) };
       // 满了丢最早的那条。**不是拒绝**——正在干活的那个不该因为
       // 「说过太多次」就再也报不上来。
       const kept = [...node.reports, report].slice(-limits.maxReportsPerNode);
@@ -1048,6 +1347,179 @@ export function createTaskBoardStore(
       return view(held);
     },
 
+    async beginAttempt(input): Promise<TaskBoard> {
+      const held = guard(input.ref, input.expectedVersion);
+      checkScope(held, input.scope);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      const { session, run, origin, requestKey, reservation } = input.attempt;
+      if (requestKey.length < 1 || requestKey.length > ATTEMPT_KEY_CHARS) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `An attempt needs a request key of 1 to ${String(ATTEMPT_KEY_CHARS)} characters; nothing changed.`);
+      }
+      const replay = node.attempts.find((one) => one.requestKey === requestKey);
+      if (replay !== undefined) {
+        // **同一个键同一个会话再来一次，回原来那次**；换了会话是冲突，不是「照新的开一次」。
+        if (replay.session.id !== session.id) {
+          throw createPrologueError("TASKBOARD_CONFLICT", `The request key "${requestKey}" was already used on "${node.id}" by another session; nothing changed.`);
+        }
+        return view(held);
+      }
+      if (isTerminal(node.state)) {
+        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is already ${node.state}; it takes no further attempts.`);
+      }
+      if (node.assignee?.kind === "session" && node.assignee.id !== session.id) {
+        throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${node.id}" is assigned to ${describeAssignee(node.assignee)}; only its assignee runs it.`);
+      }
+      const other = node.attempts.find((one) => (one.state === "dispatching" || one.state === "running") && one.session.id !== session.id);
+      if (other !== undefined) {
+        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is held by session ${other.session.id}; nothing changed.`);
+      }
+      if (run !== undefined && runOwner.has(run.id)) {
+        throw createPrologueError("TASKBOARD_CONFLICT", `Run ${run.id} is already an attempt on a board; nothing changed.`);
+      }
+      const limits = input.limits ?? DEFAULT_BOARD_LIMITS;
+      const attempt: NodeAttempt = {
+        id: newId(),
+        generation: node.generation,
+        session,
+        ...(run === undefined ? {} : { run }),
+        ...(origin === undefined ? {} : { origin }),
+        requestKey,
+        ...(reservation === undefined ? {} : { reservation }),
+        state: run === undefined ? "dispatching" : "running",
+        startedAtMs: input.atMs,
+      };
+      const all = [...node.attempts, attempt];
+      // 有界：保留第一次和最近的几次。被裁掉的尝试，Run 索引仍留着。
+      const kept = all.length > limits.maxAttemptsPerNode ? [all[0] as NodeAttempt, ...all.slice(-(limits.maxAttemptsPerNode - 1))] : all;
+      held.nodes.set(node.id, { ...node, attempts: kept });
+      if (run !== undefined) indexRun(held, run, node.id, attempt);
+      held.version += 1;
+      await save(held);
+      announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: attempt.state });
+      return view(held);
+    },
+
+    async bindAttempt(input): Promise<TaskBoard> {
+      const held = guard(input.ref, input.expectedVersion);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      const attempt = node.attempts.find((one) => one.id === input.attemptId);
+      if (attempt === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `"${node.id}" has no attempt "${input.attemptId}".`);
+      }
+      if (attempt.state === "running" && attempt.run?.id === input.run.id) {
+        return view(held);
+      }
+      if (attempt.state !== "dispatching") {
+        throw createPrologueError("TASKBOARD_CONFLICT", `That attempt is ${attempt.state}; a run can only be bound to a dispatching one.`);
+      }
+      if (runOwner.has(input.run.id)) {
+        throw createPrologueError("TASKBOARD_CONFLICT", `Run ${input.run.id} is already an attempt on a board; nothing changed.`);
+      }
+      const bound: NodeAttempt = { ...attempt, run: input.run, state: "running" };
+      held.nodes.set(node.id, { ...node, attempts: node.attempts.map((one) => (one.id === attempt.id ? bound : one)) });
+      indexRun(held, input.run, node.id, bound);
+      held.version += 1;
+      await save(held);
+      announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: "running" });
+      return view(held);
+    },
+
+    async settleAttempt(input): Promise<TaskBoard> {
+      const held = guard(input.ref, input.expectedVersion);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      const attempt = node.attempts.find((one) => one.id === input.attemptId);
+      if (attempt === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `"${node.id}" has no attempt "${input.attemptId}".`);
+      }
+      if (attempt.state === input.state) {
+        return view(held);
+      }
+      if (attempt.state !== "dispatching" && attempt.state !== "running") {
+        throw createPrologueError("TASKBOARD_CONFLICT", `That attempt already ended as ${attempt.state}; nothing changed.`);
+      }
+      const settled: NodeAttempt = { ...attempt, state: input.state, settledAtMs: input.atMs,
+        ...(input.reason === undefined ? {} : { reason: input.reason }) };
+      held.nodes.set(node.id, { ...node, attempts: node.attempts.map((one) => (one.id === attempt.id ? settled : one)) });
+      held.version += 1;
+      await save(held);
+      announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: input.state });
+      return view(held);
+    },
+
+    async reserveAttempt(input): Promise<TaskBoard> {
+      const held = guard(input.ref, input.expectedVersion);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      const attempt = node.attempts.find((one) => one.id === input.attemptId);
+      if (attempt === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `"${node.id}" has no attempt "${input.attemptId}".`);
+      }
+      if (input.reservation.length < 1 || input.reservation.length > ATTEMPT_KEY_CHARS) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `A reservation is 1 to ${String(ATTEMPT_KEY_CHARS)} characters; nothing changed.`);
+      }
+      if (attempt.reservation === input.reservation) {
+        return view(held);
+      }
+      if (attempt.state !== "dispatching" || attempt.reservation !== undefined) {
+        throw createPrologueError("TASKBOARD_CONFLICT", `That attempt is ${attempt.state}${attempt.reservation === undefined ? "" : " and already holds a reservation"}; nothing changed.`);
+      }
+      held.nodes.set(node.id, { ...node, attempts: node.attempts.map((one) => (one.id === attempt.id ? { ...attempt, reservation: input.reservation } : one)) });
+      held.version += 1;
+      await save(held);
+      announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: attempt.state });
+      return view(held);
+    },
+
+    async retry(input): Promise<TaskBoard> {
+      const held = guard(input.ref, input.expectedVersion);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      if (node.state !== "failed") {
+        // 只对明确失败的节点；结果未知的先核对，成功和取消的不重来。
+        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is ${node.state}; only a failed node is retried.`);
+      }
+      const limits = input.limits ?? DEFAULT_BOARD_LIMITS;
+      if (input.note.length < 1 || input.note.length > limits.maxReportChars) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID",
+          `Retrying a task needs a note saying why, at most ${String(limits.maxReportChars)} characters.`);
+      }
+      const report: NodeReport = { by: undefined, ...(input.human === undefined ? {} : { human: input.human }), note: input.note, atMs: input.atMs };
+      held.nodes.set(node.id, { ...handedOff(node), state: "not-started", reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
+      normalize(held);
+      held.version += 1;
+      await save(held);
+      announce(held, { type: "retried", nodeId: node.id });
+      return view(held);
+    },
+
+    assertScope(ref, scope) {
+      checkScope(heldOf(ref), scope);
+    },
+
+    refs() {
+      return [...boards.values()].map((held) => held.ref);
+    },
+
+    attemptOf(run) {
+      const owner = runOwner.get(run.id);
+      const held = owner === undefined ? undefined : boards.get(owner);
+      const entry = held?.runs.get(run.id);
+      return held === undefined || entry === undefined ? undefined : { board: held.ref, node: entry.node, attempt: entry.attempt, generation: entry.generation };
+    },
+
     async cancelBoard({ ref, expectedVersion }): Promise<TaskBoard> {
       const held = guard(ref, expectedVersion);
       for (const id of held.order) {
@@ -1061,7 +1533,7 @@ export function createTaskBoardStore(
            */
           continue;
         }
-        held.nodes.set(id, { ...node, state: "cancelled" });
+        held.nodes.set(id, { ...handedOff(node), state: "cancelled" });
       }
       held.version += 1;
       await save(held);
@@ -1111,6 +1583,7 @@ export function createTaskBoardStore(
           "That board already reached a terminal state; it cannot be changed.",
         );
       }
+      checkScope(held, input.scope);
       const node = held.nodes.get(input.nodeId);
       if (node === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `There is no node "${input.nodeId}".`);

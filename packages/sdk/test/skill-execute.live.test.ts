@@ -9,6 +9,7 @@ import {
   type SkillManifest,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -74,7 +75,8 @@ async function run(runtime: Runtime): Promise<readonly ModelEvent[]> {
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const seen: ModelEvent[] = [];
   const { run: started } = await runtime.startAgentRun({
-    session: await runtime.sessions.create(),
+    // A fork skill dispatches a subagent, and a dispatch happens under the step the run is bound to.
+    ...(await bound(runtime)),
     rootRef: grant.ref,
     start: {
       protocol: "openai-compatible",

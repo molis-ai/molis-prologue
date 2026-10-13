@@ -125,6 +125,7 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     budget.turnResampled();
     state.continuedText += turnState.turnText;
     history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
+    input.guards.control.noteReplyKept(turnState.callId);
     history.push(
       runtimePromptRecord(
         "Your last message was cut off at the output limit. Continue from exactly where it stopped; do not repeat what you already wrote.",
@@ -239,6 +240,7 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     if (held.blocked) {
       state.stopHolds += 1;
       history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
+      input.guards.control.noteReplyKept(turnState.callId);
       history.push(runtimePromptRecord(
         held.why ?? "Not done yet. If the task needs actions, call the tools now; if it is finished or blocked, say so plainly.",
         "runtime:stop-hook",
@@ -246,6 +248,20 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
       input.run.emit({ type: "model-response-repair", reason: "stop-held" });
       return "next";
     }
+  }
+  /*
+   * **读到了却没说明的输入，收工前挡一次**（`holdFinish` 打开时）。放在收工钩子之后：钩子管 App 自己的
+   * 收工条件，这一条管「人中途说的话被说明了没有」。受提醒上限约束，到上限必须放行；只在还剩轮次时挡——
+   * 挡掉最后一轮会把一次本来完成的跑变成轮次耗尽，等于用一句声明改写了结局。挡了也不是失败，
+   * 模型说明了（或挡满了）照常 `completed`。
+   */
+  const unacknowledged = state.turn + 1 < input.recipe.frozen.maxTurns ? input.guards.inputHandling?.holdFinish() : undefined;
+  if (unacknowledged !== undefined) {
+    history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
+    input.guards.control.noteReplyKept(turnState.callId);
+    history.push(runtimePromptRecord(unacknowledged, "runtime:input-unacknowledged"));
+    input.run.emit({ type: "model-response-repair", reason: "input-unacknowledged" });
+    return "next";
   }
   /*
    * **收工那一刻提一次候选。**
@@ -267,8 +283,11 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
   if (stopIfHalted([], false)) return "end";
   if (input.guards.control.queuedSteers > 0) {
     history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
+    input.guards.control.noteReplyKept(turnState.callId);
     return "next";
   }
+  // 收工这一段也是被留下的回复；「读到」要落在终态之前，终态之后的事件不收。
+  input.guards.control.noteReplyKept(turnState.callId);
   // No await between the queue check and terminal control transition.
   done({ type: "completed" });
   return "end";

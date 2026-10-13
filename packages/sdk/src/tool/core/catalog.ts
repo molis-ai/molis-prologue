@@ -47,6 +47,14 @@ export interface ToolRegistration {
    * execute」那一条也管这里。
    */
   readonly lockOn?: readonly string[];
+  /**
+   * `false` = 不在流里提前开跑。
+   *
+   * 只读（`safe-read`）的调用默认在流还没结束时就提前开跑。有的只读工具依赖「这段回复已经被留下」
+   * ——例如处理说明要核「读到」，而读到要等回复被留进历史才记——它们提前开跑会核到一个还没成立的事实，
+   * 回复被打断后又留下一笔来自作废回复的账。不给 = 照默认。
+   */
+  readonly startsEarly?: false;
 }
 
 export interface ToolCatalogLimits {

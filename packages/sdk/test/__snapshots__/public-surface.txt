@@ -1,10 +1,11 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1102 个) ==
+== .  (src/index.ts, 1141 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
+type AgentCollaboration
 type AgentContextOptions
 type AgentControl
 type AgentControlState
@@ -16,6 +17,7 @@ type AgentStartInput
 type Anchor
 type AppDataCollection
 type AppIdentity
+type AppRefResolver
 type ApprovalAnswer
 type ApprovalPosture
 type Artifact
@@ -26,6 +28,7 @@ type ArtifactType
 type AssembleAgentContext
 type AssembledModules
 type AssemblyReceipt
+type AttemptState
 type AudioPayload
 type AuditEntry
 type AuditExporter
@@ -46,6 +49,7 @@ type BoardAssignee
 type BoardEvent
 type BoardLimits
 type BoardProposal
+type BoardScope
 type BoundAcceptance
 type BoundPlugin
 type BranchSummarizer
@@ -88,6 +92,7 @@ type CodeScript
 type CodeStep
 type CodeToolRunner
 type CodeValue
+type CollaborationHost
 type CollaborationStrategy
 type CollectReceipt
 type Collection
@@ -138,11 +143,13 @@ type DeliveryLimits
 type DerivationKind
 type DirectoryReader
 type DiscoveryIndex
+type DispatchAdmission
 type DispatchAuthority
 type DispatchPermit
 type DispatchProof
 type DispatchReceipt
 type DispatchState
+type DispatchVerdict
 type DocumentParser
 type DomainRegistrar
 type DriverCapabilities
@@ -268,7 +275,18 @@ type IngestProgress
 type IngestReceipt
 type Injection
 type InjectionReceipt
+type InputHandling
+type InputHandlingItem
+type InputImpact
+type InputKind
 type InputQuestion
+type InputQueueView
+type InputReceipt
+type InputReceiptState
+type InputRef
+type InputRemindersConfig
+type InputTarget
+type InputTreatment
 type InspectLimits
 type InstallDeps
 type InstallLimits
@@ -375,6 +393,7 @@ type NestedResolution
 type NestedRule
 type NetworkAllowance
 type NetworkChannel
+type NodeAttempt
 type NodeDispatcher
 type NodeProposal
 type NodeReport
@@ -413,6 +432,8 @@ type Pending
 type PendingAnswer
 type PendingKind
 type PendingQuestion
+type PendingQuestionType
+type PendingReference
 type PendingSettlement
 type PendingState
 type PermissionMode
@@ -456,9 +477,16 @@ type QueryRequest
 type QueryValue
 type QuestionnaireAnswer
 type QuestionnairePick
+type QuestionnaireProblem
+type QuestionnaireProblemReason
+type QuestionnaireValue
 type QueueDeps
 type QueueInput
 type QueueReceipt
+type QueuedInput
+type QueuedInputCarry
+type QueuedInputReceipt
+type QueuedInputRequest
 type QueuedState
 type QueuedTask
 type QueuedWork
@@ -527,9 +555,11 @@ type RuleMatcher
 type RuleScope
 type RuleSource
 type Run
+type RunBinding
 type RunBudget
 type RunCompletion
 type RunDriver
+type RunEntry
 type RunLimits
 type RunRecoveryOperation
 type RunRecoveryView
@@ -580,6 +610,7 @@ type SessionSearchReport
 type SessionSearchRole
 type SessionState
 type SessionSummary
+type SettledInput
 type ShutdownReceipt
 type Skill
 type SkillBodyReader
@@ -621,6 +652,8 @@ type SqlDialect
 type StartRunInput
 type StdioServerSpec
 type SteerInput
+type SteerReceipt
+type SteerSource
 type StepOutcome
 type StepRunner
 type StoredArtifact
@@ -651,6 +684,7 @@ type SurfaceRefusalReason
 type SystemToolAvailability
 type SystemToolName
 type TableShape
+type TakenSteer
 type TaskBoard
 type TaskBoardStore
 type TaskNode
@@ -767,6 +801,7 @@ value DEFAULT_EXTRACT_LIMITS
 value DEFAULT_GUARDRAIL_TIMEOUT_MS  [experimental]
 value DEFAULT_HOOK_TIMEOUT_MS  [experimental]
 value DEFAULT_INGEST_LIMITS
+value DEFAULT_INPUT_REMINDERS
 value DEFAULT_INSPECT_LIMITS
 value DEFAULT_INSTALL_LIMITS
 value DEFAULT_INTAKE_LIMITS
@@ -803,6 +838,7 @@ value HISTORY_FILTER_KINDS
 value HOST_CAPABILITIES
 value HUNK_CONTEXT  [experimental]
 value KNOWN_MODE_NAMES
+value MAX_BOARD_INPUT_REFS
 value MAX_BOARD_PAGE
 value MAX_CARD_ITEMS
 value MAX_CARD_PAYLOAD_CHARS  [experimental]
@@ -841,6 +877,7 @@ value OFFICIAL_RESEARCH_PACK  [experimental]
 value OPENAI_IMAGES
 value OPENAI_SPEECH
 value OPENAI_TRANSCRIPTIONS
+value PENDING_QUESTION_TYPES
 value PROBE_MAX_TOKENS
 value PROBE_PROMPT
 value QUESTIONNAIRE_LIMITS
@@ -1048,6 +1085,7 @@ value prepareMcpCall  [experimental]
 value prepareMutation  [experimental]
 value prepareSkillIntent
 value prepareWire
+value projectInputReceipts
 value promptHook  [experimental]
 value proposeRepair  [experimental]
 value readCallback
@@ -1098,6 +1136,7 @@ value validateAgainst
 value validateContextCompactionExcerpts
 value validateManifest
 value validatePack
+value validateQuestionnaireAnswer
 value verifyAcceptance  [experimental]
 value weave  [experimental]
 value withReminders

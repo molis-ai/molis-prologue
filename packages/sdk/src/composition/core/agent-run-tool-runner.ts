@@ -77,6 +77,7 @@ export function wireToolRunner(
     | "assembledContext"
     | "splitPack"
     | "control"
+    | "inputHandling"
     | "evidence"
     | "todo"
     | "invoker"
@@ -92,7 +93,7 @@ export function wireToolRunner(
   const {
     rootRef, session, start, runTool, history, noWorkspace, appMode, rootless, installed, config,
     skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, visibleCatalog, ceilingTools,
-    splitSpecs, toolSpecs, promptMessages, packFor, assembledContext, splitPack, control,
+    splitSpecs, toolSpecs, promptMessages, packFor, assembledContext, splitPack, control, inputHandling,
     evidence, todo, invoker, dispatchChild,
   } = launch;
 
@@ -117,6 +118,7 @@ export function wireToolRunner(
          */
         by: () => (isDefaultExecutor(runCells.character) ? undefined : runCells.character.ref),
         session: () => session.ref,
+        collaboration: () => runCells.collaboration?.binding,
         // A subagent reads by the reference the model got when dispatching it; a subagent's dispatcher, as such.
         name: (assignee) => {
           if (assignee.kind !== "session") return undefined;
@@ -161,6 +163,7 @@ export function wireToolRunner(
       todo,
       evidence,
       session: () => session.ref,
+      collaboration: () => runCells.collaboration?.binding,
       background: {
         outlive: runtimeConfig.background.outliveRun,
         admit: () => { background.admit(session.ref); },
@@ -209,6 +212,7 @@ export function wireToolRunner(
       mutator,
       pendings: effects.pendings,
       inputWaitTtlMs: config.tool.inputWaitTtlMs,
+      ...(config.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: config.tool.askUserQuestionTypes }),
       now: () => scope.runtime.readClock(),
       /**
        * 派子 Agent。**同一个 Runtime、同一条副作用链、同一本事件账**
@@ -244,6 +248,7 @@ export function wireToolRunner(
       }),
       // 自节奏休眠落到这一跑的控制面；上限和形状在那儿核。
       sleep: (ms) => control.sleep(ms),
+      acknowledgeInputs: (items, at) => inputHandling.acknowledge(items, at),
       findTools: (query) => {
         const { all, split } = splitSpecs();
         if (split.deferred.length === 0) {

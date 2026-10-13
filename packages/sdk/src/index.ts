@@ -28,6 +28,7 @@ export type {
   GuardrailVerdict,
 } from "./agent/api/index.js";
 export { DEFAULT_GUARDRAIL_TIMEOUT_MS, runGuardrails } from "./agent/api/index.js";
+export { DEFAULT_INPUT_REMINDERS, type AppRefResolver, type InputRemindersConfig } from "./agent/api/index.js";
 export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
 export type { PackRoster } from "./composition/api/index.js";
 export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./composition/api/index.js";
@@ -97,7 +98,7 @@ export type {
   SubagentWorkspaceGrant,
 } from "./composition/api/index.js";
 export type { RandomSource } from "./kernel/api/index.js";
-export { QUESTIONNAIRE_LIMITS } from "./effect-policy/api/index.js";
+export { PENDING_QUESTION_TYPES, QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer } from "./effect-policy/api/index.js";
 export {
   DEFAULT_MODULE_CONFIG,
   resolveModuleConfig,
@@ -155,6 +156,16 @@ export type {
   WorkspaceGrant,
 } from "./host/api/index.js";
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
+export { projectInputReceipts, type InputHandling, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
+export type { InputRef } from "./session/api/index.js";
+export type {
+  InputQueueView,
+  QueuedInputRequest,
+  QueuedInput,
+  QueuedInputCarry,
+  QueuedInputReceipt,
+  SettledInput,
+} from "./session/api/index.js";
 export type {
   Injection,
   InjectionReceipt,
@@ -189,9 +200,15 @@ export type {
   NativeContentBlock,
   ProtocolAdapter,
   ReasoningEffort,
+  InputHandlingItem,
+  InputImpact,
+  InputKind,
+  InputTarget,
+  InputTreatment,
   ResourceBinding,
   SelectAdapter,
   StartRunInput,
+  SteerSource,
   ToolCall,
   ToolSpec,
   WireMessage,
@@ -306,9 +323,14 @@ export type {
   PendingAnswer,
   PendingKind,
   PendingQuestion,
+  PendingQuestionType,
+  PendingReference,
   PendingState,
   QuestionnaireAnswer,
   QuestionnairePick,
+  QuestionnaireProblem,
+  QuestionnaireProblemReason,
+  QuestionnaireValue,
   PendingSettlement,
   PolicyDecision,
   PolicyOutcome,
@@ -420,6 +442,8 @@ export type {
   LeavePlanTicket,
   ModeLimits,
   SteerInput,
+  SteerReceipt,
+  TakenSteer,
 } from "./agent/api/index.js";
 export {
   createFunctionEngine,
@@ -756,6 +780,15 @@ export type {
   TaskBoardStore,
   TaskNode,
   NodeReport,
+  NodeAttempt,
+  AttemptState,
+  BoardScope,
+  AgentCollaboration,
+  RunBinding,
+  RunEntry,
+  CollaborationHost,
+  DispatchAdmission,
+  DispatchVerdict,
 } from "./orchestration/api/index.js";
 export { createDeliveryBox, DEFAULT_DELIVERY_LIMITS } from "./delivery/api/index.js";
 export type {
@@ -1098,6 +1131,7 @@ export {
 export {
   DEFAULT_SCHEDULE_LIMITS,
   driveBoard,
+  MAX_BOARD_INPUT_REFS,
   MAX_BOARD_PAGE,
   readyNodes,
   type BoardEvent,

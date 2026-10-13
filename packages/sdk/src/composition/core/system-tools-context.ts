@@ -11,7 +11,7 @@ import { createPrologueError, mintRef, type ClockReading, type ExactRef } from "
 import type { UiControl } from "../../ui-control/core/index.js";
 import type { CodeRun, CodeScript, ToolAbort, ToolRunner } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator, WorkspaceReader } from "../../workspace/core/index.js";
-import type { PendingLedger } from "../../effect-policy/core/index.js";
+import type { PendingLedger, PendingQuestionType } from "../../effect-policy/core/index.js";
 import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.js";
 import type {
   BackgroundTask,
@@ -20,6 +20,7 @@ import type {
   WaitCondition,
   WaitFiring,
   BoardAssignee,
+  RunBinding,
   NodeProposal,
   NodeState,
   SubagentHandle,
@@ -151,6 +152,8 @@ export interface SystemToolInput {
    * 模型参数不能改这个数。
    */
   readonly inputWaitTtlMs?: number;
+  /** `ask-user` 能问的题型；不给就是原来的纯选择题。见 `config.tool.askUserQuestionTypes`。 */
+  readonly askUserQuestionTypes?: readonly PendingQuestionType[];
   /** 忽略规则。**默认搜索和列举打不中被忽略的路径**——规则不生效等于没做。 */
   readonly ignore: IgnoreRules;
   readonly now: () => Promise<ClockReading>;
@@ -449,6 +452,19 @@ export interface SystemToolInput {
    * 让这一跑睡一会儿：落到 Agent 控制面的 `sleep`。没接就是这一次不在一条 Run 里跑。
    */
   readonly sleep?: (ms: number) => Promise<{ readonly untilMs: number }>;
+  /**
+   * 这一跑的输入处理说明：落到 Agent 的说明账（核「输入已读到」、目标合法，通过才落账）。
+   * 没接就是这一次不在一条 Run 里跑。`toolCallId` 是模型的这一笔工具调用。
+   */
+  readonly acknowledgeInputs?: (
+    items: unknown,
+    at: { readonly toolCallId?: string; readonly binding?: RunBinding },
+  ) => Promise<string>;
+  /**
+   * 这一跑绑在哪块板的哪个节点、哪一代。**板工具和 `acknowledge-inputs` 从这一处取同一份**，每次现取；
+   * 没绑（或不在一条 Run 里）就是 `undefined`。是受信上下文，不是模型参数。
+   */
+  readonly collaboration?: () => RunBinding | undefined;
   /**
    * 写后诊断：`write` / `edit` 落盘之后、这次工具执行还没返回时调一次，回来的
    * 字拼进这次写入的观察。**不给就不调**（默认关）；它自己不能让写入失败。

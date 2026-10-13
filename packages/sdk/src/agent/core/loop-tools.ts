@@ -3,7 +3,7 @@
  */
 
 import { createPrologueError, errorFromUnknown } from "../../kernel/core/index.js";
-import { screenInbound, withReminders } from "../../context/core/index.js";
+import { screenInbound, withReminders, withReminderTexts } from "../../context/core/index.js";
 import { isToolAllowed } from "./start-input.js";
 import { assistantToolsRecord, toolResultRecord } from "./compaction-history.js";
 import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
@@ -45,6 +45,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     const kind = input.work.invoker.registrationOf?.(name)?.effectKind;
     return kind === undefined ? undefined : kind === "safe-read";
   };
+  // 带工具调用的这一段回复留进了历史：它读到了此前放进上下文的补充。
+  input.guards.control.noteReplyKept(turnState.callId);
   for (const [index, call] of turnState.pending.entries()) {
     await input.run.flushProgress?.();
     if (stopIfHalted(turnState.pending.slice(index), true)) {
@@ -132,8 +134,14 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       ...(errorCode === undefined ? {} : { errorCode }),
       ...(offloaded === undefined ? {} : { resourceRef: offloaded }),
     });
-    const shown =
+    const reminded =
       input.work.reminders === undefined ? text : withReminders(text, input.work.reminders);
+    /*
+     * 读到了却还没说明的输入，**只在一批工具的最后一条观察上**提醒一次：批里先后跑的说明工具
+     * 先算进去，做对了的不被冤枉。提醒只写编号、不带输入正文，也不进事件账正文。
+     */
+    const remindedInputs = index === turnState.pending.length - 1 ? input.guards.inputHandling?.reminder() : undefined;
+    const shown = remindedInputs === undefined ? reminded : withReminderTexts(reminded, "unacknowledged-input", [remindedInputs]);
     // **下一轮的模型前缀里只留有界的那一截。** 整份在资源里，事件账
     // 指得过去；把它整份灌回去，两三次工具调用就能把窗口吃光。
     const again = rereadable(call.name);

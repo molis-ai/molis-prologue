@@ -179,6 +179,11 @@ export function startRun(input: {
   previousFingerprint?: string;
   /** 只核血缘的那一半。创建时用——那一刻还没有 Host 的钟。 */
   assertBindable: (binding: ResourceBinding) => void;
+  /**
+   * 账的开场。不给就是 `openingEvents(start.messages)`。Session 带着会话排队里的输入开跑时，
+   * 开场后面接着那几条（同一个编号、标着带进来）——和落盘的开始记录是同一份。
+   */
+  opening?: readonly ModelEvent[];
 }): Run {
   const adapter = assertRunStartable(input);
 
@@ -193,7 +198,9 @@ export function startRun(input: {
    * `assistant` 的那些是调用方带过来的上一轮，已经在上一本账里了
    * ——再记一遍就成了两份。
    */
-  const buffer: ModelEvent[] = openingEvents(input.start.messages, input.startedAtMs);
+  const buffer: ModelEvent[] = input.opening === undefined
+    ? openingEvents(input.start.messages, input.startedAtMs)
+    : [...input.opening];
   /**
    * 已经对外发布的前缀。开场 prompt 一开始就能给订阅者；终态事件要等
    * 账提交成功——提交中把 `completed` 发出去，等于告诉人「已完成且已保存」。

@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { basename, join, relative, resolve, sep } from "node:path";
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { isSkippedDir, normalizeRelativePath } from "../core/workspace-path.js";
 import type { WorkspaceEntry, WorkspaceGrant, WorkspaceMatch } from "../core/contract.js";
 
@@ -294,6 +294,29 @@ export class NodeWorkspace {
       return root;
     }
     const joined = resolve(root, ...normalized.split("/"));
+
+    // `joined` 本身已存在（文件、目录或符号链接）时直接核它本身——
+    // 只核最近已存在祖先的话，最后一段是链向根外的符号链接目录会被放过，
+    // 再拿它当命令 `cwd`，进程就跑到根外去了。读路径（`resolvePath`）一直
+    // 是 `realpath(joined)` 全核，写/命令这条与它看齐。
+    let canonical: string | undefined;
+    try {
+      canonical = realpathSync(joined);
+    } catch (error) {
+      if (isPrologueError(error)) {
+        throw error;
+      }
+      if ((error as { code?: string } | undefined)?.code !== "ENOENT") {
+        // 不是“不存在”，而是解不开（权限、死循环链接等）：朝关着的方向错。
+        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+      }
+    }
+    if (canonical !== undefined) {
+      if (canonical !== root && !inside(root, canonical)) {
+        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+      }
+      return joined;
+    }
 
     // 目标和它的父目录都可能还不存在（新建深路径），所以向上找到
     // **最近的已存在祖先**再核。只核直接父目录的话，`src/new.ts`

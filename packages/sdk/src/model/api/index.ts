@@ -1,4 +1,9 @@
 export type {
+  InputHandlingItem,
+  InputImpact,
+  InputKind,
+  InputTarget,
+  InputTreatment,
   ModelEvent,
   ModelMessage,
   ModelProtocol,
@@ -6,6 +11,7 @@ export type {
   NativeContentBlock,
   ResourceBinding,
   StartRunInput,
+  SteerSource,
   ToolCall,
   ToolSpec,
   WireMessage,

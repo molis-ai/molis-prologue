@@ -24,13 +24,16 @@ export type ReminderKind =
   /** 后台命令或子任务走到终态。 */
   | "background"
   /** 被打断的工具占位：那一次没跑完。 */
-  | "interrupted";
+  | "interrupted"
+  /** 读到了的输入还没被说明（只附在一批工具的最后一条观察上，只写编号，不带正文）。 */
+  | "unacknowledged-input";
 
 export const REMINDER_KINDS: readonly ReminderKind[] = Object.freeze([
   "diagnostic",
   "skill",
   "background",
   "interrupted",
+  "unacknowledged-input",
 ]);
 
 export interface Reminder {
@@ -195,6 +198,24 @@ export function withReminders(
     return block === undefined ? observation : `${observation}\n${block.text}`;
   } catch {
     // 提醒是附加物，不是主体。
+    return observation;
+  }
+}
+
+/**
+ * 把已经拼好的几条提醒附在观察后面（不经 `ReminderSources` 的每条观察各算一次那条路）。
+ * 同样有界、同样吞掉失败：附不上，回的就是原样那份观察。
+ */
+export function withReminderTexts(
+  observation: string,
+  kind: ReminderKind,
+  texts: readonly string[],
+  limits: ReminderLimits = DEFAULT_REMINDER_LIMITS,
+): string {
+  try {
+    const block = buildReminders(texts.map((text) => ({ kind, text })), limits);
+    return block === undefined ? observation : `${observation}\n${block.text}`;
+  } catch {
     return observation;
   }
 }
