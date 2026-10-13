@@ -1,5 +1,14 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import type { ObservationKind, SurfaceKind, UiAction, UiSurface } from "../../ui-control/core/index.js";
+import {
+  createSurfaceRefusal,
+  DESKTOP_NO_APP_SCOPE,
+  type ObservationKind,
+  type SurfaceKind,
+  type UiAction,
+  type UiAssessment,
+  type UiReadiness,
+  type UiSurface,
+} from "../../ui-control/core/index.js";
 
 /**
  * 一台内存里的界面。**认同一份合同**，不具备任何真实能力。
@@ -32,8 +41,34 @@ export interface MemorySurfaceScript {
   readonly bytes?: Partial<Record<ObservationKind, Uint8Array>>;
   /** 让 `observe` 抛。用来测「看不了的时候动作次数为零」。 */
   readonly observeThrows?: unknown;
-  /** 让 `perform` 抛。抛的东西带 `code: "EFFECT_RECONCILE_REQUIRED"` 就是「结果未知」。 */
+  /**
+   * 让 `perform` 抛。抛的东西带 `code: "EFFECT_RECONCILE_REQUIRED"` 就是「结果未知」；抛
+   * `createSurfaceRefusal(reason, { partial: true })` 就是「动手中途人接手了」。
+   */
   readonly performThrows?: unknown;
+  /**
+   * 一开始能不能用（之后用 `setReadiness` 改）。不给就是能用。
+   *
+   * **不能用的时候它自己也不看、不动**——真驱动在注入事件之前也会再问一遍，假驱动比它宽的
+   * 话，消费者会写出在真机上过不了的测试。
+   */
+  readonly readiness?: UiReadiness;
+  /**
+   * 目标应用的窗口占着屏幕上哪一块（浏览器就是视口）。落点不在里面的点击、滚动、悬停，任一端
+   * 不在里面的拖动，**按 `outside-target` 拒、不算一次动作**。不给就是 1920×1080 一整块。
+   */
+  readonly bounds?: Readonly<{ x: number; y: number; width: number; height: number }>;
+  /**
+   * 桌面：这台机器上**有哪些应用**（精确的身份）。给了就照它判 `app`：名单里没有、大小写对不
+   * 上的都拒——真驱动的义务是「激活的那个应用的身份正好等于动作里写的」。不给就谁都切得过去。
+   */
+  readonly apps?: readonly string[];
+  /** 桌面：目标应用有哪几条菜单路径。给了就照它判 `menu`，不在里面的拒。 */
+  readonly menus?: readonly (readonly string[])[];
+  /** 这一下做了收不回吗：回一句理由就是收不回。不给就是都收得回。 */
+  readonly irreversible?: (action: UiAction) => string | undefined;
+  /** 让 `assess` 抛。用来测「判不出来按收不回办」。 */
+  readonly assessThrows?: unknown;
 }
 
 export interface MemorySurface extends UiSurface {
@@ -56,6 +91,10 @@ export interface MemorySurface extends UiSurface {
    *   而按坐标的点击在翻页之后点到的是另一行。
    */
   readonly goTo: (scope?: string) => void;
+  /** 改「现在能不能用」：人拿回了鼠标、锁了屏、驱动掉了。 */
+  readonly setReadiness: (next: UiReadiness) => void;
+  /** `assess` 被叫了几次。 */
+  readonly assessments: () => number;
 }
 
 const PLACEHOLDER: Readonly<Record<ObservationKind, string>> = {
@@ -65,6 +104,8 @@ const PLACEHOLDER: Readonly<Record<ObservationKind, string>> = {
   "window-metadata": '{"title":"memory surface"}',
 };
 
+const DEFAULT_BOUNDS = { x: 0, y: 0, width: 1920, height: 1080 } as const;
+
 export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySurface {
   const kind = script.kind ?? "browser";
   let scope = script.scope ?? (kind === "browser" ? "https://example.test" : "com.example.Memory");
@@ -72,8 +113,68 @@ export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySur
   let acts = 0;
   let looks = 0;
   let closes = 0;
+  let assessments = 0;
   let open = true;
+  let readiness: UiReadiness = script.readiness ?? "ready";
   const done: UiAction[] = [];
+  const bounds = script.bounds ?? DEFAULT_BOUNDS;
+
+  /**
+   * 这一点在不在目标应用的窗口里。**桌面上还没有目标应用时，哪儿都不在**——这时只有切应用
+   * 和等一会儿做得了。
+   */
+  const inside = (x: number, y: number): boolean =>
+    !(kind === "desktop" && scope === DESKTOP_NO_APP_SCOPE) &&
+    x >= bounds.x &&
+    y >= bounds.y &&
+    x < bounds.x + bounds.width &&
+    y < bounds.y + bounds.height;
+
+  /** 动手之前驱动这一侧自己核的那几样。**任何一样不过就不算一次动作。** */
+  const refuseBeforeActing = (action: UiAction): void => {
+    switch (action.what) {
+      case "pointer":
+      case "hover":
+      case "scroll":
+        if (!inside(action.x, action.y)) throw createSurfaceRefusal("outside-target");
+        return;
+      case "drag":
+        // **两端都核。** 一次拖出目标应用的拖动是把东西交给了另一个应用。
+        if (!inside(action.x, action.y) || !inside(action.toX, action.toY)) {
+          throw createSurfaceRefusal("outside-target");
+        }
+        return;
+      case "navigate":
+        if (kind === "desktop") throw createPrologueError("UI_ACTION_INVALID", "A desktop surface does not navigate.");
+        return;
+      case "app":
+        if (kind !== "desktop") throw createPrologueError("UI_ACTION_INVALID", "A browser surface has no applications to switch to.");
+        // **身份正好相等才切。** 大小写对不上不替它猜——规则是精确比的。
+        if (script.apps !== undefined && !script.apps.includes(action.app)) {
+          throw createPrologueError("UI_ACTION_INVALID", "No application has exactly that identity.");
+        }
+        return;
+      case "menu":
+        if (kind !== "desktop") throw createPrologueError("UI_ACTION_INVALID", "A browser surface has no application menus.");
+        if (scope === DESKTOP_NO_APP_SCOPE) throw createSurfaceRefusal("outside-target");
+        if (
+          script.menus !== undefined &&
+          !script.menus.some((one) => one.length === action.path.length && one.every((title, at) => title === action.path[at]))
+        ) {
+          throw createPrologueError("UI_ACTION_INVALID", "The target application has no such menu item.");
+        }
+        return;
+      case "key":
+      case "text":
+        // 按键和打字落在前台那个应用上——**没有目标应用时就落在目标之外**。
+        if (kind === "desktop" && scope === DESKTOP_NO_APP_SCOPE) throw createSurfaceRefusal("outside-target");
+        return;
+      case "wait":
+      case "upload":
+      case "download":
+        return;
+    }
+  };
 
   return {
     kind,
@@ -91,9 +192,24 @@ export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySur
     async scope(): Promise<string> {
       return scope;
     },
+    async readiness(): Promise<UiReadiness> {
+      return readiness;
+    },
+    async assess(action: UiAction): Promise<UiAssessment> {
+      assessments += 1;
+      if (script.assessThrows !== undefined) {
+        throw script.assessThrows;
+      }
+      const why = script.irreversible?.(action);
+      return why === undefined ? { irreversible: false } : { irreversible: true, why };
+    },
     async observe(what: ObservationKind): Promise<Uint8Array> {
       if (!open) {
         throw createPrologueError("UI_TARGET_UNAVAILABLE", "This memory surface is closed.");
+      }
+      // **不能用的时候不看**——拒在门上的不算一次。
+      if (readiness !== "ready") {
+        throw createSurfaceRefusal(readiness);
       }
       looks += 1;
       if (script.observeThrows !== undefined) {
@@ -111,8 +227,21 @@ export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySur
          */
         throw createPrologueError("UI_TARGET_UNAVAILABLE", "This memory surface is closed.");
       }
+      /*
+       * **真驱动在注入之前自己还会再问一遍**：Prologue 那一问和这一下之间人可能已经拿回了鼠标。
+       * 不能用、落在目标之外、认不出的应用和菜单——都拒在这里，不算一次动作。
+       */
+      if (readiness !== "ready") {
+        throw createSurfaceRefusal(readiness);
+      }
+      refuseBeforeActing(action);
       acts += 1;
       done.push(action);
+      if (action.what === "app") {
+        // 切过去之后 scope 就是那个应用，身份也跟着换。
+        scope = action.app;
+        moves += 1;
+      }
       if (script.performThrows !== undefined) {
         throw script.performThrows;
       }
@@ -125,6 +254,10 @@ export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySur
     looks: () => looks,
     closes: () => closes,
     done: () => Object.freeze([...done]),
+    setReadiness(next): void {
+      readiness = next;
+    },
+    assessments: () => assessments,
     goTo(next): void {
       // **身份一定变**，哪怕还在同一家——翻一页也是另一个画面。
       moves += 1;

@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1137 个) ==
+== .  (src/index.ts, 1144 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -682,6 +682,8 @@ type SubagentTracker
 type SubagentWorkspaceBinding
 type SubagentWorkspaceGrant
 type SurfaceKind
+type SurfaceRefusal
+type SurfaceRefusalReason
 type SystemToolAvailability
 type SystemToolName
 type TableShape
@@ -721,10 +723,12 @@ type TripReason
 type TypeSafeInput
 type TypeSafeSurface
 type UiAction
+type UiAssessment
 type UiControl
 type UiControlDeps
 type UiLimits
 type UiProposal
+type UiReadiness
 type UiReceipt
 type UiSurface
 type UiTarget
@@ -825,6 +829,7 @@ value DEFAULT_SUBAGENT_LIMITS
 value DEFAULT_TOOL_LIMITS
 value DEFAULT_UI_LIMITS  [experimental]
 value DEFAULT_WAIT_LIMITS
+value DESKTOP_NO_APP_SCOPE
 value DESTRUCTIVE_DATA_SOURCE_LABEL
 value ELICIT_LIMITS
 value EXPORT_FORMAT_VERSION  [experimental]
@@ -994,6 +999,7 @@ value createSourceRegistry
 value createSpeechAdapterRegistry
 value createSubagentRegistry
 value createSubagentTracker
+value createSurfaceRefusal
 value createSystemRandom
 value createSystemToolRunner
 value createTaskBoardStore
@@ -1123,6 +1129,7 @@ value sliceLines
 value splitDeferredTools
 value startAuthorization  [experimental]
 value stdioHandshake  [experimental]
+value surfaceRefusalOf
 value toolsNamedIn
 value trustFor
 value unifiedDiff

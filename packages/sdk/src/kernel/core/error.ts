@@ -359,6 +359,12 @@ export type PrologueErrorCode =
   | "UI_SCOPE_INVALID"
   /** 这一笔界面动作撞在任何姿态都拒的那张表上。**零传输。** */
   | "UI_ACTION_DENIED"
+  /**
+   * 驱动说「现在不行」：驱动不可用、人在用、锁屏、落在目标应用之外。理由在 `reason` 上，机器可读。
+   *
+   * **不是失败的一种，也不是成功**：不自动重试；中途拒、可能已落了一部分的那一笔进对账。
+   */
+  | "UI_SURFACE_REFUSED"
   /** 清单不合法：形状不对、声明和贡献不符、想关硬边界、占系统工具的名字。 */
   | "PLUGIN_MANIFEST_INVALID"
   /** 装不上：来源不固定、摘要对不上、扫描器拦住、启用时整包回滚。**不留半包。** */
@@ -670,6 +676,7 @@ const CODES: ReadonlySet<string> = new Set([
   "UI_ACTION_INVALID",
   "UI_SCOPE_INVALID",
   "UI_ACTION_DENIED",
+  "UI_SURFACE_REFUSED",
   "PLUGIN_MANIFEST_INVALID",
   "PLUGIN_INSTALL_FAILED",
   "PLUGIN_CATALOG_INVALID",

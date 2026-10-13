@@ -183,15 +183,33 @@ export interface EffectChain {
   cancel(ref: ExactRef<"effect">): Promise<Effect>;
   inspectDispatch(ref: ExactRef<"effect">): Promise<DispatchReceipt>;
   reconcile(ref: ExactRef<"effect">, proof: DispatchProof): Promise<Effect>;
-  remember(rule: PolicyRule): void;
+  /**
+   * 记下一条人批过的规则（只收 `approved` 那一档）。
+   *
+   * 给了 `run` 就**只活这一轮**：只认 `origin.run` 正好是这一次的提案；不落盘，不进
+   * `remembered()`；这一轮走到终态时由装配根 `releaseRun` 扔掉。已经结束的那一轮绑不上
+   * （`RUN_NOT_RUNNING`）——留一条永远不会生效的规则，等于让 App 以为人那一下点成了。
+   *
+   * **按来源认是安全的，因为它只会更窄**：同一条规则不绑，就是给所有提案的；绑了，伪造来源
+   * 的人拿到的也不会多于不绑时本来就给出去的。没有来源的提案一律不认。
+   */
+  remember(rule: PolicyRule, options?: { readonly run?: ExactRef<"run"> }): void;
+  /** 记住的、**活到 Runtime 关掉**的那几条——App 拿去落盘到 user / project 的。只活一轮的不在这里。 */
   remembered(): readonly PolicyRule[];
   /**
    * 收回记住的批准：匹配条件**完全相同**的那几条从此不再算数。回来的是收回了几条。
    *
    * 只碰人记住的那一档——App 装配时给的规则、组织和项目的地板都不在这里；人「以后别再问我」
-   * 说过的，人也得说得回来，而不是只能重启。
+   * 说过的，人也得说得回来，而不是只能重启。只活一轮的那几条也一样收得回。
    */
   forget(match: RuleMatcher): number;
+  /**
+   * 这一轮结束了：绑在它上面的批准全部扔掉，之后也绑不上。回来的是扔了几条。
+   *
+   * 装配根在每次 Run 走到终态时叫一次。**不靠这一下也安全**——那几条本来就只认这一轮的提案；
+   * 这一下管的是「说扔就真扔了」，以及别留一条永远用不上的规则在内存里。
+   */
+  releaseRun(run: ExactRef<"run">): number;
   /** 可选取消信号结束原未派出提案；持久成功后才唤醒等待。 */
   whenSettled(ref: ExactRef<"effect">, now: ClockReading, signal?: AbortSignal): Promise<Effect>;
   /**
@@ -368,6 +386,17 @@ export function createEffectChain(input: {
   readonly reviewAvailable?: (ref: ExactRef<"resource">) => boolean | Promise<boolean>;
 }): EffectChain {
   const learned: PolicyRule[] = [];
+  /*
+   * 只活一轮的批准，按 Run 分开放。**只在内存里**：重启之后那一轮已经不在了，落了盘的
+   * 「这一轮都准」就是一张永久通行证。
+   */
+  const boundToRun = new Map<string, PolicyRule[]>();
+  /*
+   * 已经走到终态、扔过一次的那几轮。**为的是让「绑到一轮已经结束的 Run 上」当场失败**，而
+   * 不是悄悄留下一条永远不会生效的规则——App 会以为人点的那一下起作用了。每轮一个 id，
+   * 随 Runtime 一起没。
+   */
+  const releasedRuns = new Set<string>();
   const effectScopes = new Map<string, EffectScopeAuthority>();
   const scopeOf = (request: object): EffectScopeAuthority | undefined => {
     const scope = input.scopeAuthority?.get(request);
@@ -418,7 +447,15 @@ export function createEffectChain(input: {
 
   const inForce = (proposal: EffectProposal): readonly PolicyRule[] => {
     const scoped = scopeOf(proposal)?.rules ?? [];
-    return learned.length < 1 && scoped.length < 1 ? input.rules : [...input.rules, ...learned, ...scoped];
+    /*
+     * **只认这一轮的提案。** 来源是引擎在过门那一刻记的；没有来源的提案（App 直接准备的那
+     * 一笔）一条都认不上——朝关着的方向错。
+     */
+    const run = proposal.origin?.run;
+    const thisRun = run === undefined ? [] : (boundToRun.get(run) ?? []);
+    return learned.length < 1 && scoped.length < 1 && thisRun.length < 1
+      ? input.rules
+      : [...input.rules, ...learned, ...thisRun, ...scoped];
   };
   const assertScope = (id: string, request: object): void => {
     const expected = effectScopes.get(id);
@@ -572,6 +609,13 @@ export function createEffectChain(input: {
     learned.push({
       source: remember.scope === "session" ? "runtime" : remember.scope,
       effect: "approved",
+      /*
+       * **最窄那一条也带上这一笔的类别。** 同一个应用里批过一次能撤回的点击（改本机），
+       * 不等于批过一次收不回的「发送」（改外部）——两笔的目标一模一样，差的正是类别；不
+       * 带的话，一次「以后这样的点击别问我」就顺手把「发送」也放了过去。人点名给了匹配器
+       * 的，那是他自己说的范围，这里不替他再收。
+       */
+      ...(remember.match === undefined ? { kinds: Object.freeze([entry.proposal.kind]) } : {}),
       match: remember.match ?? narrowestMatch(entry.proposal.subject),
       why: "A person allowed this and asked to be remembered.",
     });
@@ -1315,14 +1359,36 @@ export function createEffectChain(input: {
       });
     },
 
-    remember(rule: PolicyRule): void {
+    remember(rule: PolicyRule, options?: { readonly run?: ExactRef<"run"> }): void {
       if (rule.effect !== "approved") {
         throw createPrologueError(
           "POLICY_RULE_INVALID",
           "Only a standing approval can be remembered from an approval.",
         );
       }
-      learned.push(rule);
+      const run = options?.run;
+      if (run === undefined) {
+        learned.push(rule);
+        return;
+      }
+      if (run.kind !== "run" || typeof run.id !== "string" || run.id.length === 0) {
+        throw createPrologueError("POLICY_RULE_INVALID", "An approval bound to a run needs that run's reference.");
+      }
+      if (releasedRuns.has(run.id)) {
+        throw createPrologueError(
+          "RUN_NOT_RUNNING",
+          "That run has already ended; an approval bound to it would never apply.",
+        );
+      }
+      // 冻一份：App 手里那个对象之后再改，改不到这一轮已经认下的东西。
+      const frozen: PolicyRule = Object.freeze({
+        ...rule,
+        ...(rule.kinds === undefined ? {} : { kinds: Object.freeze([...rule.kinds]) }),
+        ...(rule.match === undefined ? {} : { match: Object.freeze(structuredClone(rule.match)) }),
+      });
+      const list = boundToRun.get(run.id) ?? [];
+      list.push(frozen);
+      boundToRun.set(run.id, list);
     },
 
     remembered(): readonly PolicyRule[] {
@@ -1332,14 +1398,28 @@ export function createEffectChain(input: {
     forget(match: RuleMatcher): number {
       const wanted = JSON.stringify(canonicalMatcher(match));
       let removed = 0;
-      for (let index = learned.length - 1; index >= 0; index -= 1) {
-        const held = learned[index]!.match;
-        if (held !== undefined && JSON.stringify(canonicalMatcher(held)) === wanted) {
-          learned.splice(index, 1);
-          removed += 1;
+      const sweep = (list: PolicyRule[]): void => {
+        for (let index = list.length - 1; index >= 0; index -= 1) {
+          const held = list[index]!.match;
+          if (held !== undefined && JSON.stringify(canonicalMatcher(held)) === wanted) {
+            list.splice(index, 1);
+            removed += 1;
+          }
         }
+      };
+      sweep(learned);
+      for (const [run, list] of boundToRun) {
+        sweep(list);
+        if (list.length === 0) boundToRun.delete(run);
       }
       return removed;
+    },
+
+    releaseRun(run: ExactRef<"run">): number {
+      releasedRuns.add(run.id);
+      const dropped = boundToRun.get(run.id)?.length ?? 0;
+      boundToRun.delete(run.id);
+      return dropped;
     },
 
     cancel(ref: ExactRef<"effect">): Promise<Effect> {
