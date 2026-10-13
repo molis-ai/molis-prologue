@@ -35,6 +35,8 @@ export interface TodoEvent {
 export const MAX_TODO_ITEMS = 20;
 /** 一条最多多长。 */
 export const MAX_TODO_CHARS = 200;
+/** 模型自己给的编号：简短、不含空白与控制字符。 */
+const TODO_ID = /^[A-Za-z0-9._-]{1,40}$/;
 
 /**
  * 合法的状态转换。
@@ -51,8 +53,12 @@ const NEXT: Readonly<Record<TodoState, readonly TodoState[]>> = {
 
 export interface TodoList {
   readonly items: readonly TodoItem[];
-  /** 登记一批。**整批换掉**——模型重排步骤时是给一份新清单，不是打补丁。 */
-  replace(entries: readonly { readonly text: string; readonly nodeRef?: string }[]): void;
+  /**
+   * 登记一批。**整批换掉**——模型重排步骤时是给一份新清单，不是打补丁。
+   * 条目可以带模型自己给的 `id`：新清单里同一个 `id` 就是同一条，**保留它原来的状态**（文字可以改），
+   * 处理说明里指向它的目标不会因为重排而失效；不带 `id` 就由引擎铸，铸的编号避开这一批和旧清单里已有的。
+   */
+  replace(entries: readonly { readonly text: string; readonly nodeRef?: string; readonly id?: string }[]): void;
   /** 改一条的状态。非法转换直接拒。 */
   setState(id: string, state: TodoState): void;
   /** Run 结束。**未完成的不改写成完成。** */
@@ -109,15 +115,41 @@ export function createTodoList(input: {
           );
         }
       }
+      const given = new Set<string>();
+      for (const entry of entries) {
+        if (entry.id === undefined) continue;
+        if (typeof entry.id !== "string" || !TODO_ID.test(entry.id)) {
+          throw createPrologueError(
+            "AGENT_CONTROL_INVALID",
+            "A todo id is 1-40 characters of letters, digits, '.', '_' or '-'.",
+          );
+        }
+        if (given.has(entry.id)) {
+          throw createPrologueError("AGENT_CONTROL_INVALID", `The todo id "${entry.id}" appears twice in one list.`);
+        }
+        given.add(entry.id);
+      }
+      const before = new Map(items.map((one) => [one.id, one]));
+      // 铸的编号不能撞上模型给的，也不能撞上旧清单里还在的。
+      const taken = new Set<string>([...given, ...before.keys()]);
+      const mint = (): string => {
+        let id = input.newId();
+        while (taken.has(id)) id = input.newId();
+        taken.add(id);
+        return id;
+      };
       items = Object.freeze(
-        entries.map((entry) =>
-          Object.freeze({
-            id: input.newId(),
+        entries.map((entry) => {
+          const id = entry.id ?? mint();
+          // 同一个编号是同一条：状态跟着走（做完的不会因为重排倒回去）。
+          const state = before.get(id)?.state ?? "pending";
+          return Object.freeze({
+            id,
             text: entry.text,
-            state: "pending" as const,
+            state,
             ...(entry.nodeRef === undefined ? {} : { nodeRef: entry.nodeRef }),
-          }),
-        ),
+          });
+        }),
       );
       changed();
     },

@@ -373,6 +373,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       type: "object",
       properties: {
         why: { type: "string", description: "What is being asked and why." },
+        about: { type: "string", description: "Optional: the id of an input you have read that this question is about. An input you have not read is an error and nothing is asked." },
         questions: {
           type: "array",
           description:
@@ -725,7 +726,16 @@ const BLUEPRINTS: readonly Blueprint[] = [
           description: "Replace the whole list. Each item needs text; state defaults to pending.",
           items: {
             type: "object",
-            properties: { text: { type: "string" }, nodeRef: { type: "string" } },
+            properties: {
+              text: { type: "string" },
+              nodeRef: { type: "string" },
+              id: {
+                type: "string",
+                description:
+                  "Your own id for this item (1-40 characters of letters, digits, '.', '_', '-'). Giving the same id in a " +
+                  "later list keeps that item and its state; omit it and one is assigned and returned.",
+              },
+            },
             required: ["text"],
             additionalProperties: false,
           },
@@ -787,6 +797,13 @@ const BLUEPRINTS: readonly Blueprint[] = [
                   "undecided. Only the owner reports progress on it.",
               },
               parent: { type: "string", description: "Optional parent step id." },
+              forInputs: {
+                type: "array",
+                description:
+                  "Ids of inputs you have read (steer-… or input-…) that this step exists because of. At most 8; " +
+                  "an input you have not read is an error. It only points: it changes nothing about the input.",
+                items: { type: "string" },
+              },
             },
             required: ["id", "title", "onFailure"],
             additionalProperties: false,
@@ -889,6 +906,13 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "back to nobody in particular.",
         },
         parent: { type: "string" },
+        forInputs: {
+        type: "array",
+        description:
+          "Ids of inputs you have read (steer-… or input-…) that this change is for. At most 8; " +
+          "an input you have not read is an error. It only points: it changes nothing about the input.",
+        items: { type: "string" },
+              },
       },
       required: ["board", "version", "node", "change"],
       additionalProperties: false,
@@ -921,6 +945,12 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "Move the step as you report. Use ready only to resolve a blocked step before running it again. Omit to only leave the note. A finished step takes no " +
             "further reports.",
           enum: ["ready", "running", "succeeded", "failed", "blocked", "cancelled"],
+        },
+        inputs: {
+          type: "array",
+          description:
+            "Ids of inputs you have read that this report refers to. At most 8; an input you have not read is an error.",
+          items: { type: "string" },
         },
       },
       required: ["board", "version", "node", "note"],
@@ -1420,18 +1450,24 @@ const BLUEPRINTS: readonly Blueprint[] = [
                 type: "string",
                 enum: ["apply-now", "later-step", "new-task", "needs-clarification", "not-adopted", "answered", "noted", "merged"],
                 description:
-                  "apply-now: changes what you are doing now; later-step: handle at a later step (give an app-ref target or say which step in note); " +
-                  "new-task: a separate task (note says what); needs-clarification: you need the person to clarify (note says what); " +
+                  "apply-now: changes what you are doing now; later-step: handle at a later step (point at a board-node, todo or app-ref target, or say which step in note); " +
+                  "new-task: a separate task (note says what, or point at the board-node / app-ref already created); needs-clarification: you need the person to clarify (note says what, or point at the pending question you asked); " +
                   "not-adopted: you will not act on it (note says why); answered: it was a question and you answered; " +
                   "noted: recorded, changes nothing; merged: handled together with another input (input target).",
               },
               kind: { type: "string", enum: ["supplement", "correction", "constraint", "request", "question"] },
               targets: {
                 type: "array",
-                description: "input: another input of this run; app-ref: a reference the app recognises. At most 8.",
+                description:
+                  "input: another input of this run; app-ref: a reference the app recognises; board-node: a step on a task board (give board); " +
+                  "todo: an item of this run's todo list; pending: a question in this session (the id ask-user returned). At most 8.",
                 items: {
                   type: "object",
-                  properties: { kind: { type: "string", enum: ["input", "app-ref"] }, id: { type: "string" } },
+                  properties: {
+                    kind: { type: "string", enum: ["input", "app-ref", "board-node", "todo", "pending"] },
+                    id: { type: "string" },
+                    board: { type: "string", description: "board-node only: the id of the board the step is on." },
+                  },
                   required: ["kind", "id"],
                   additionalProperties: false,
                 },
@@ -1535,6 +1571,7 @@ function typedAskUserParameters(types: readonly PendingQuestionType[]): Record<s
     type: "object",
     properties: {
       why: { type: "string", description: "What is being asked and why." },
+      about: { type: "string", description: "Optional: the id of an input you have read that this question is about. An input you have not read is an error and nothing is asked." },
       questions: {
         type: "array",
         description: "Optional bounded questionnaire. Omit to ask free text.",
