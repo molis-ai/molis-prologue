@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type Runtime } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -68,7 +69,7 @@ async function run(turns: readonly { frames: readonly string[] }[]): Promise<Ran
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const parent = `visible-${Math.random()}`;
   const { run: started } = await runtime.startAgentRun({
-    session: await runtime.sessions.create(),
+    ...(await bound(runtime)),
     rootRef: grant.ref,
     start: {
       protocol: "anthropic-compatible",

@@ -84,8 +84,13 @@ describe("任务的负责人可以是角色、会话或人", () => {
   });
 });
 
-describe("派子任务时交给它几步（claims）", () => {
-  it("子任务开跑前接过这几步、只有它报得了；它没做完的在它结束时回到父会话；别人的步骤派不出去", async () => {
+/** 每次请求模型时才排这一轮：板的版本这时才知道。 */
+function lazy(make: () => { readonly frames: readonly string[] }): { readonly frames: readonly string[] } {
+  return { get frames() { return make().frames; } };
+}
+
+describe("派子任务时给它一个步骤（node）", () => {
+  it("点名的步骤要在自己的步骤底下、就绪、归自己或没人；孩子绑自己的步骤，只有它报得了；没做完的在它结束时回到父会话；不点名就在自己底下新建一步", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const turns: { readonly frames: readonly string[] }[] = [];
     const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } }, probe);
@@ -98,30 +103,44 @@ describe("派子任务时交给它几步（claims）", () => {
       rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
     });
     try {
-      // The role reads only; the board tools come with the steps it holds.
+      // The role reads only; the board tools come with the step it holds.
       const reviewer = runtime.characters.create({ id: "reviewer", version: 1, name: "Reviewer", role: "reads", tools: ["read"] });
       runtime.characters.publish(reviewer.ref);
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ nodes: [
-        { id: "a", title: "fix a", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
-        { id: "b", title: "fix b", dependsOn: [], onFailure: "block-for-human" },
-        { id: "c", title: "someone else's", dependsOn: [], onFailure: "block-for-human", assignee: mintRef("session", "elsewhere") },
-        { id: "d", title: "the parent's own", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
+      const elsewhere = mintRef("session", "elsewhere");
+      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+        { id: "root", title: "the parent's own step", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
+        { id: "a", title: "fix a", dependsOn: [], onFailure: "block-for-human", parent: "root", assignee: session.ref },
+        { id: "b", title: "fix b", dependsOn: [], onFailure: "block-for-human", parent: "root" },
+        { id: "c", title: "someone else's", dependsOn: [], onFailure: "block-for-human", parent: "root", assignee: elsewhere },
+        { id: "d", title: "not under root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
+        { id: "e", title: "waits on a", dependsOn: ["a"], onFailure: "block-for-human", parent: "root" },
       ] });
       const id = board.ref.id;
+      const version = () => runtime.boards.get(board.ref).version;
+      const report = (key: string, node: string, state: string) =>
+        lazy(() => call(key, "board-report", { board: id, version: version(), node, note: `${node} ${state}`, state }));
       turns.push(
-        // Someone else's step: refused whole, and no child exists.
-        call("p1", "dispatch-subagent", { instruction: "take c", tools: ["read"], idempotencyKey: "c", claims: { board: id, nodes: ["c"] } }),
-        call("p2", "dispatch-subagent", { instruction: "fix a and b", tools: ["read"], idempotencyKey: "ab", character: "reviewer@1", claims: { board: id, nodes: ["a", "b"] } }),
+        // Refused whole, and no child exists: someone else's, outside the parent's step, not ready.
+        call("p1", "dispatch-subagent", { instruction: "take c", tools: ["read"], idempotencyKey: "c", node: "c" }),
+        call("p2", "dispatch-subagent", { instruction: "take d", tools: ["read"], idempotencyKey: "d", node: "d" }),
+        call("p3", "dispatch-subagent", { instruction: "take e", tools: ["read"], idempotencyKey: "e", node: "e" }),
+        call("p4", "dispatch-subagent", { instruction: "fix a", tools: ["read"], idempotencyKey: "ab", character: "reviewer@1", node: "a" }),
         // The child's turns: the parent waits on it, so these land on the child.
         call("c1", "board-read", { board: id }),
-        call("c2", "board-report", { board: id, version: 3, node: "a", note: "fixing a", state: "running" }),
-        call("c3", "board-report", { board: id, version: 4, node: "a", note: "a fixed", state: "succeeded" }),
-        call("c4", "board-report", { board: id, version: 5, node: "b", note: "b half done", state: "running" }),
-        say("a done, b half done"),
-        // Back with the parent: b is its own again.
-        call("p3", "board-read", { board: id, node: "b" }),
-        call("p4", "board-report", { board: id, version: 7, node: "b", note: "finished b myself", state: "succeeded" }),
+        report("c2", "a", "running"),
+        report("c3", "a", "succeeded"),
+        say("a done"),
+        // A step the child leaves unfinished comes back to the parent.
+        call("p5", "dispatch-subagent", { instruction: "fix b", tools: ["read"], idempotencyKey: "b1", node: "b" }),
+        say("did nothing about b"),
+        call("p6", "board-read", { board: id, node: "b" }),
+        lazy(() => call("p7", "board-report", { board: id, version: version(), node: "b", note: "finished b myself", state: "running" })),
+        report("p8", "b", "succeeded"),
+        // No node named: a new step under the parent's own, for this child.
+        call("p9", "dispatch-subagent", { instruction: "look around\nand tell me", tools: ["read"], idempotencyKey: "free" }),
+        say("looked"),
+        call("p10", "board-read", { board: id, node: "root.free" }),
         say("all done"),
       );
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
@@ -129,9 +148,10 @@ describe("派子任务时交给它几步（claims）", () => {
       const { run } = await runtime.startAgentRun({
         session,
         rootRef: grant.ref,
+        collaboration: { board: id, node: "root" },
         start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref,
           messages: [{ role: "user", text: "split the work" }] },
-        agent: { idempotencyKey: `claims-${Math.random()}`, mode: "build" },
+        agent: { idempotencyKey: `node-${Math.random()}`, mode: "build", budget: { maxTurns: 30 } },
       });
       const results: string[] = [];
       const seen: ModelEvent[] = [];
@@ -145,41 +165,54 @@ describe("派子任务时交给它几步（claims）", () => {
       expect(seen.at(-1)?.type, JSON.stringify(results)).toBe("completed");
       expect(results[0]).toMatch(/TASKBOARD_NOT_ASSIGNED/);
       expect(results[0]).toContain("belongs to session elsewhere");
-      expect(runtime.subagents.list().map((one) => one.key)).toEqual([expect.stringMatching(/\.ab$/)]);
+      expect(results[1]).toMatch(/TASKBOARD_NOT_ASSIGNED/);
+      expect(results[1]).toContain("not under the step this run is bound to");
+      expect(results[2]).toMatch(/TASKBOARD_CONFLICT/);
+      expect(results[2]).toContain("takes on a ready step");
+      expect(runtime.subagents.list().map((one) => one.key)).toEqual([
+        expect.stringMatching(/\.ab$/), expect.stringMatching(/\.b1$/), expect.stringMatching(/\.free$/),
+      ]);
 
       const bodies = probe.bodies ?? [];
-      const child = bodies.filter((body) => body.includes("You hold these steps on task board"));
+      const child = bodies.filter((body) => body.includes("Your task is step a on task board"));
       expect(child.length).toBeGreaterThan(0);
-      expect(child[0]).toContain("- a: fix a");
       expect(toolNamesIn(child[0]!)).toEqual(expect.arrayContaining(["read", "board-read", "board-report"]));
       expect(toolNamesIn(child[0]!)).not.toContain("write");
 
-      const childSession = runtime.subagents.list()[0]!.session;
+      const [childA, childB, childFree] = runtime.subagents.list().map((one) => one.session);
       // The child's own board read, as its next request carried it back to the model.
-      const childRead = child.at(-1)!;
-      expect(childRead).toMatch(/a \[ready\] — fix a — owner you \(this session\)/);
+      const childRead = child.find((body) => body.includes("— fix a —"))!;
+      // Binding a run to its step takes the step to running; it reads as the child's own.
+      expect(childRead).toMatch(/a \[running\] — fix a — owner you \(this session\)/);
       expect(childRead).toMatch(/c \[ready\] — someone else's — owner session elsewhere/);
-      // A step its dispatcher still holds reads as such, not as a bare session id.
-      expect(childRead).toMatch(/d \[ready\] — the parent's own — owner the session that dispatched you/);
-      expect(results[1]).toContain("subagent reviewer@1 completed");
+      expect(childRead).toMatch(/root \[running\] — the parent's own step — owner the session that dispatched you/);
 
       const final = runtime.boards.get(board.ref);
-      const [a, b, c] = ["a", "b", "c"].map((one) => final.nodes.find((node) => node.id === one)!);
-      expect(a!.state).toBe("succeeded");
-      expect(a!.assignee).toEqual(childSession);
-      expect(a!.reports.at(-1)).toMatchObject({ note: "a fixed", session: childSession, by: { id: "reviewer@1" } });
-      expect(b!.state).toBe("succeeded");
-      expect(b!.assignee).toEqual(session.ref);
-      expect(b!.reports.map((one) => one.handover === undefined ? one.note : "handover")).toEqual(["handover", "b half done", "handover", "finished b myself"]);
-      expect(b!.reports[2]?.note).toMatch(/ended \(completed\) without finishing/);
-      expect(c!.assignee).toEqual(mintRef("session", "elsewhere"));
-
-      // The parent reads the subagent by the reference it got when dispatching it.
-      const parentRead = results.at(-2)!;
-      const subagent = runtime.subagents.list()[0]!.ref.id;
-      expect(parentRead).toContain("owner you (this session)");
-      expect(parentRead).toContain(`handed from subagent ${subagent} to you (this session)`);
-      expect(results.at(-1)).toContain("b is succeeded");
+      const byId = new Map(final.nodes.map((node) => [node.id, node]));
+      const a = byId.get("a")!;
+      expect(a.state).toBe("succeeded");
+      expect(a.assignee).toEqual(childA);
+      expect(a.reports.at(-1)).toMatchObject({ note: "a succeeded", session: childA, by: { id: "reviewer@1" } });
+      // The child's attempt is on its own step, bound to its run, and settled when it ended.
+      expect(a.attempts).toHaveLength(1);
+      // Handing the step over moved authority (generation 2); the child's attempt is opened on that generation.
+      expect(a.attempts[0]).toMatchObject({ state: "settled", session: childA, generation: 2 });
+      expect(a.attempts[0]?.run).toBeDefined();
+      const b = byId.get("b")!;
+      expect(b.state).toBe("succeeded");
+      expect(b.assignee).toEqual(session.ref);
+      expect(b.reports.map((one) => one.handover === undefined ? one.note : "handover")).toEqual(["handover", "handover", "finished b myself", "b succeeded"]);
+      expect(b.reports[1]?.note).toMatch(/ended \(completed\) without finishing/);
+      expect(b.attempts[0]).toMatchObject({ state: "settled", session: childB });
+      expect(byId.get("c")!.assignee).toEqual(elsewhere);
+      // The unnamed dispatch added a step under the parent's own; the child ended without finishing it, so it is back.
+      const free = byId.get("root.free")!;
+      expect(free).toMatchObject({ parent: "root", state: "running", title: "look around" });
+      expect(free.assignee).toEqual(session.ref);
+      expect(free.attempts[0]).toMatchObject({ state: "settled", session: childFree });
+      // The parent reads the new step back as its own.
+      expect(results.at(-1)).toContain("root.free [running] — look around — owner you (this session)");
+      expect(results.at(-1)).toContain("ended (completed) without finishing this step");
     } finally {
       await runtime.shutdown();
     }

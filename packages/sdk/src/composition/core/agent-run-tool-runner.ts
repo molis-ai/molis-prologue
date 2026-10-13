@@ -43,6 +43,7 @@ export function wireToolRunner(
     | "subagentRegistry"
     | "knownSessions"
     | "delivery"
+    | "boards"
     | "clockMs"
     | "background"
     | "waits"
@@ -118,6 +119,7 @@ export function wireToolRunner(
          */
         by: () => (isDefaultExecutor(runCells.character) ? undefined : runCells.character.ref),
         session: () => session.ref,
+        collaboration: () => runCells.collaboration?.binding,
         // A subagent reads by the reference the model got when dispatching it; a subagent's dispatcher, as such.
         name: (assignee) => {
           if (assignee.kind !== "session") return undefined;
@@ -162,6 +164,7 @@ export function wireToolRunner(
       todo,
       evidence,
       session: () => session.ref,
+      collaboration: () => runCells.collaboration?.binding,
       background: {
         outlive: runtimeConfig.background.outliveRun,
         admit: () => { background.admit(session.ref); },
@@ -247,6 +250,7 @@ export function wireToolRunner(
       // 自节奏休眠落到这一跑的控制面；上限和形状在那儿核。
       sleep: (ms) => control.sleep(ms),
       acknowledgeInputs: (items, at) => inputHandling.acknowledge(items, at),
+      inputRefs: (ids) => inputHandling.inputRefs(ids),
       findTools: (query) => {
         const { all, split } = splitSpecs();
         if (split.deferred.length === 0) {
@@ -346,6 +350,8 @@ export function wireToolRunner(
                 runtime: scope.runtime,
                 delivery,
                 session,
+                collaboration: () => runCells.collaboration?.binding,
+                boards: scope.boards,
               }),
           }
         : {}),

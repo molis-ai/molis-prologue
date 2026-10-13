@@ -12,6 +12,7 @@ import { isTerminalEventType, type RunDriver } from "../../session/core/index.js
 import { offersAcknowledgement, runAgentLoop } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "./agent-materials.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
+import { bindCollaborationRun, settleCollaborationAttempt } from "./agent-run-collaboration.js";
 
 /**
  * **Run 的函数体：开跑之后的那一段。**
@@ -42,6 +43,7 @@ export async function driveAgentRun(
     | "toldTasks"
     | "memory"
     | "memoryInbox"
+    | "boards"
   >,
   launch: Pick<
     AgentLaunch,
@@ -77,7 +79,7 @@ export async function driveAgentRun(
   const {
     input, guardrails, assembly, defaults, ledgerFailures, random, resources, selectAdapter,
     bindAttachmentsHere, usage, fireObserved, childStartBarrier, subagentRegistry, harnesses,
-    background, toldTasks, memory, memoryInbox,
+    background, toldTasks, memory, memoryInbox, boards,
   } = scope;
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
@@ -95,6 +97,11 @@ export async function driveAgentRun(
   runCells.currentRunId = ctx.runRef.id;
   runCells.emitToRun = ctx.emit;
   runCells.flushRunProgress = ctx.flushProgress;
+  /*
+   * 绑了任务图节点的跑：**首个 Provider 请求之前**把 Run 绑到那次尝试上。绑不上（节点已经换手、尝试被收走）
+   * 就在这里抛——Run 以失败收场，一个请求都没发。
+   */
+  if (runCells.collaboration !== undefined) await bindCollaborationRun(boards, runCells.collaboration, ctx.runRef);
   // 开跑第一件事：说清这一跑带着哪几条记忆（只有引用和版本）。
   if (memoryUsed !== undefined) ctx.emit({ type: "memory-recalled", ...memoryUsed });
   parentIntent.isCancelled = () => ctx.isCancelled();
@@ -444,7 +451,7 @@ export async function driveAgentRun(
  * 父亲被取消时孩子一起停。**挂在事件上而不是包一层 `cancel`**：取消也可能从别处来。
  */
 export function watchAgentRun(
-  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns">,
+  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime">,
   launch: Pick<
     AgentLaunch,
     | "session"
@@ -458,7 +465,7 @@ export function watchAgentRun(
   >,
   runCells: RunCells,
 ): void {
-  const { exporter, exportAudit, subagentRegistry, liveRuns } = scope;
+  const { exporter, exportAudit, subagentRegistry, liveRuns, boards, ledgerFailures } = scope;
   const { session, scoped, mutator, todo, invoker, remindedSubagents, writeback, run } = launch;
 
   runCells.requestRunCancel = () => run.cancel();
@@ -513,6 +520,25 @@ export function watchAgentRun(
        * 就把所有子进程一起收了。
        */
       void mutator?.reapBackground().catch(() => undefined);
+      /*
+       * **绑了节点的跑，尝试跟着收场。** 节点自己的状态不动：Run 结束不等于节点成功。收场没记上不改变这一跑的结果，
+       * 但要让人看得见（附加物没做成，不是这一跑没做成）。
+       */
+      const cell = runCells.collaboration;
+      if (cell !== undefined) {
+        void (async () => {
+          try {
+            await settleCollaborationAttempt(boards, cell, event.type === "completed" ? "completed" : event.type === "cancelled" ? "cancelled" : "failed", (await scope.runtime.readClock()).wallTimeMs);
+          } catch (failure) {
+            ledgerFailures.push({
+              seq: ledgerFailures.length + 1,
+              kind: "collaboration-attempt-failed",
+              detail: `attempt ${cell.attempt}: ${(failure as Error | undefined)?.message ?? "unknown reason"}`,
+              ...(isPrologueError(failure) ? { code: failure.code } : {}),
+            });
+          }
+        })();
+      }
     }
   });
   /*

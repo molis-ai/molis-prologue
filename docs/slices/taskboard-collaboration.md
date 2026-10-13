@@ -59,11 +59,11 @@ App 开跑：startAgentRun({ collaboration: { board, node } })
 | 等待条件组、每个条件的最近观察、期限、检查代次、下一次检查时刻、等待的终态（结果的权威） | 编排（`waits.ts`），按节点的 wait 引用工作 | 节点只存 wait 引用；接续的 eligible 由等待终态推出 |
 | Session / Run 生命周期、真实终态、用量、工具 / Effect 回执、输入的读到与说明、开跑记录 | Session / Agent / Effect | 尝试只存 Run 引用与请求键，不抄终态 |
 | 信封正文、投递、接受、回信关系 | Delivery | 等待只存信封引用 |
-| 待答问题的冻结、回答、过期、取消、「稍后」重开的去向 | Effect-policy（Pending） | 等待只存问题引用 |
+| 待答问题的冻结、回答、过期、取消 | Effect-policy（Pending） | 等待只存问题引用 |
 | 外部条件的真值（作业状态、文件、进程） | App / Host 的原主人 | 检查器只回一次观察；等待只存最近一次 |
 | 谁有权、预算与预留、模型、审批 | App（Host） | 尝试只存 App 给的不透明预留引用；SDK 只收协作口的结果 |
 
-窄口（都在装配根接线）：Effect-policy 提供「问题现在什么状态、稍后重开成了哪个」的只读口，编排使用；编排提供「这个 scope 能不能发给那个节点」的只读口，Delivery 使用；等待读后台命令、信封、节点都走各主人的公开读口，不读别人的存储。
+窄口（都在装配根接线）：Effect-policy 提供「问题现在什么状态」的只读口，编排使用；编排提供「这个 scope 能不能发给那个节点」的只读口，Delivery 使用；等待读后台命令、信封、节点都走各主人的公开读口，不读别人的存储。
 
 ## 合同
 
@@ -185,8 +185,10 @@ type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | 
 | node | 子节点 succeeded | failed / cancelled | 其他非终态（含 waiting、blocked） | needs-reconciliation；节点不见了、读不到 |
 | envelope | 收到回信 | rejected / expired / cancelled | 已投递未回 | 信封不见了 |
 | command | `until:exit` 且退出码 0；`until:output` 且命中 | 退出码非 0、被停 | 还在跑 | interrupted（宿主重启截断）、句柄不见了 |
-| pending | 已回答（settled） | expired / cancelled | open；回答「稍后」重开成新问题时，经 Effect-policy 的只读口跟着新问题走，仍是 pending | 问题不见了 |
+| pending | 已回答（settled） | expired / cancelled | open | 问题不见了 |
 | external | 检查器回 satisfied | 检查器回 failed（有依据的外部失败） | 检查器回 pending | 检查器抛错、超时、结果不合法、被 App 拒绝复核 → unknown + checkerError |
+
+- **`pending` 条件只接待答问题**（`text` / `single-choice` / `confirmation` / `questionnaire`）：这些问题回答即落定，没有「稍后」重开。`effect-approval` 是某一笔副作用自己的审批——回答 `later` 会落定旧的、另开一笔新的（`pending-state.ts` 的 `later`，只有审批有），旧引用上没有指向新问题的链接——所以审批不是等待条件，登记 `pending` 条件时点名审批类的引用被拒。（P1 初稿曾假定问题能「稍后」重开并由只读口跟着新问题走；代码里只有审批能，且没有重开去向，采用线核对后改成本条，见 T7。）
 
 组判定：
 
@@ -360,7 +362,7 @@ interface CollaborationHost {
 
 - `packages/sdk/src/orchestration/core/`：`taskboard.ts`、`waits.ts`、`queue.ts`（Runtime 保留前缀的作业种类、单独一道、退避）、`subagent.ts`、`subagent-persistence.ts`、`index.ts`；`orchestration/api/index.ts`。
 - `packages/sdk/src/delivery/core/envelope.ts`（`scope`）。
-- `packages/sdk/src/effect-policy/`：只读窄口（问题状态与「稍后」重开的去向）。
+- `packages/sdk/src/effect-policy/`：只读窄口（问题的当前状态与种类）。
 - `packages/sdk/src/session/core/`：`InputRef` 类型与导出。
 - `packages/sdk/src/composition/core/`：`assemble-orchestration.ts`、`assemble-recovery.ts`、`agent-run-admission.ts`、`agent-run-tool-runner.ts`、`start-agent-run.ts`（开跑记录带 Run 引用、按请求键认出接续）、`system-tools.ts`、`system-tools-collaboration.ts`、`system-tools-workspace.ts`、`surfaces.ts`、`subagent-writeback.ts`、`agent-run-collaborators.ts`、`subagent-workspaces.ts`、`subagent-recovery.ts`、`runtime.ts`、`config.ts`。
 - `packages/sdk/src/index.ts`、公开面快照；对应测试；本合同、需求册、`docs/slices/README.md` 与队列。
@@ -406,6 +408,22 @@ interface CollaborationHost {
 6. 干净包消费者：只经公开入口跑一遍「派出 → 等待 → 接续」。
 7. SDK 全量。真实 Provider 无 Key 时写「未跑」。
 
+## P2 进度
+
+- **P2a（2026-10-12，分支 `feature/p2a-input-refs`）：输入引用字段。** Session 模块的 `InputRef = { session, input }`（只导出类型）；任务图 `NodeProposal.origins`、`TaskNode.origins`、`NodeReport.inputs`，上限 `MAX_BOARD_INPUT_REFS = 8`；写入路径 `admit` / `addNode`（提案里的 `origins`）、`rewire` / `reassign`（可选 `origins`，并进节点、合并去重后仍不得超 8）、`report`（可选 `inputs`）；形状不对（缺字段、空串、非字符串、过长）或超上限整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图一个字节不动；多余的键丢掉、重复的并掉，调用方事后改自己的数组不影响图；字段随板落盘，重开读回；同一个幂等键换了 `origins` 是冲突。不做：工具参数（`forInputs`、`inputs`）、`acknowledge-inputs` 的新目标、`pending.about`、Molis 投影——都是输入回执第四刀沿这些字段做。证据：`taskboard-input-refs.test.ts` 9 条、`taskboard-input-refs.live.test.ts`（真实 Node Host 重开）1 条；五个变异（上限改 9、去重去掉、修订不累计、报告丢 inputs、不查形状）各让用例变红；`board-claims`、`board-tools`、`board-shared.live`、`taskboard-schedule`、`registry-store.live`、`reachability` 83 条通过；public-surface 只多 `InputRef`、`MAX_BOARD_INPUT_REFS`。
+- **P2b（2026-10-12，分支 `feature/p2b-generation`，叠在 P2a 上）：代次、尝试、新状态、重试（存储层，不动工具）。** 节点多了 `generation`（从 1 开始，只在权威换手时加：`handOver`、`reassign`、取消——含 `transition` 到 `cancelled`、`cancel-dependents` 的连带取消、`cancelBoard`——和 `retry`）与有界的 `attempts`；`NodeState` 加 `waiting`、`needs-reconciliation`（转换：`running → waiting | needs-reconciliation`，`waiting → running | blocked | cancelled | needs-reconciliation`，`needs-reconciliation → ready | failed | cancelled`；二者都不是终态）；`TaskBoardStore` 多 `beginAttempt` / `bindAttempt` / `settleAttempt`（请求键幂等、别人持有或不是负责人明确失败）、`retry`（只对 `failed`，说明必填且有界，回到没开工、依赖满足就 `ready`，代次加一）、`attemptOf(run)`（跨板查，Run → 尝试索引随板落盘、不随尝试裁剪丢，节点被常驻板裁掉时一起清）；`report` / `addNode` / `rewire` / `reassign` / `handOver` / `transition` / `beginAttempt` 可带 `scope: { node, generation }`，代次对不上报 `TASKBOARD_STALE_GENERATION`、图一个字节不动；`BoardLimits.maxAttemptsPerNode`（缺省 10，保留第一次加最近 9 次）；事件多 `attempt`、`retried`；`board-read` 的状态筛选能看到新状态（模型仍不能把节点报成这两个状态）；P2b 之前存下的行读回来是第 1 代、没有尝试。合同的一处细化：重试后节点是 `not-started`（依赖满足即规范成 `ready`），不是无条件 `ready`。不做：工具层的绑定与门禁、`TASKBOARD_NOT_BOUND`、派出四步、等待——后面几刀。证据：`taskboard-generation.test.ts` 15 条、`taskboard-generation.live.test.ts`（真实 Node Host 重开、含旧行）2 条；八个变异（交接不加代次、不查位置、取消不加代次、裁剪丢掉第一次、裁剪不清 Run 索引、不查别的会话的活着的尝试、读回不补默认、重试不加代次）各让用例变红；neighbouring 121 条通过；public-surface 只多 `AttemptState`、`BoardScope`、`NodeAttempt`、`RunEntry`。
+- **P2c（2026-10-13，分支 `feature/p2c-binding`，叠在 P2b 上）：运行绑定（只加不改：没绑的跑一字不变）。** `startAgentRun({ collaboration: { board, node } })`（类型 `AgentCollaboration`，只收这两个字符串，多一个键整次拒绝——代次不是 App 能给的）。**开跑前同步核**（在第一次 `await` 之前，核不过这一次起不来、不消耗开始键、零出网、图不动）：板在且没终态（`TASKBOARD_TERMINAL`）、节点在（`TASKBOARD_NOT_FOUND`）、节点此刻是 `ready` / `running` / `waiting`（`TASKBOARD_CONFLICT`）、负责人是这个会话或这一跑的角色，没有负责人也拒绝（`TASKBOARD_NOT_ASSIGNED`，T8）。绑定进 `FrozenStart.collaboration`，所以进开始指纹：同一个键换了节点是 `RUNTIME_IDEMPOTENCY_CONFLICT`。**尝试在要开跑的前一刻才开**（前面任何一步失败都不在图上留东西）：请求键 `start:<开始键>`，状态 `dispatching`；同一个键只能开一次，回来的必须还是 `dispatching` 且在节点现在这一代（T9）；`session.startRun` 失败就收成 `refused{code}`。**Run 在驱动器开跑的第一件事绑上去**（早于首个 Provider 请求），节点从 `ready` / `waiting` 带到 `running`；绑不上（节点已换手）这一跑以失败收场、一个请求都没发。**终态事件之后尝试紧跟着异步收成 `settled`**（失败 `RUN_FAILED`、取消 `RUN_CANCELLED`，成功不带原因），节点自己的状态不动；收场没记上不改变这一跑的结果，记进 `ledgerFailures`（`collaboration-attempt-failed`）。**绑定的跑每一次改图都带着它那一代**：`board-report`、`board-revise`（`addNode` / `rewire` / `reassign`）、`handOver` 改的就是绑定的那块板时，位置交给存储、和写入同一步核；改的是别的板（例如这一跑自己新开的计划板）、以及 `board-plan`，先在同一个同步段里问绑定的那块板认不认这一代（新方法 `TaskBoardStore.assertScope`）。绑定位置（`RunBinding`：板、节点、开尝试那一刻的代次）经 `SystemToolInput.collaboration()` 每次现取，板工具和 `acknowledge-inputs` 的执行体读同一处；后者把它放在 `at.binding` 交给说明账的执行体。同时核对了回执线的疑问（T7）：「稍后」重开只有审批有，已把合同里 `pending` 条件的重开假定改掉。不做：没绑的跑里这些工具不进名单、直调报 `TASKBOARD_NOT_BOUND`（下一刀同批翻开，因为翻开要同时改 `dispatch-subagent` 与所有走旧路径的用例）；子任务的节点点名与自动建节点；`claims` 的删除；派出四步与恢复；重启截断的尝试收场；信封 `scope`。证据：`agent-collaboration.test.ts` 10 条（内存）、`agent-collaboration.live.test.ts` 1 条（真实 Node Host 重开）；九个变异（改图不带位置、`board-plan` 不核位置、驱动器不绑 Run、终态不收场、准入不核、指纹不含绑定、`acknowledge-inputs` 丢绑定、已用过的键被接受、旧一代的尝试被接受）各让用例变红。
+
+- **P2d（2026-10-13，分支 `feature/p2d-gating`，叠在 P2c 上）：翻开门禁，重做派出。** 没绑任务图节点的跑里，`dispatch-subagent`、`board-plan`、`board-revise`、`board-report` **不进这一跑的工具名单**（`board-read` 仍在；新名单 `BOUND_ONLY_TOOL_NAMES`，只收窄列出来的，不动天花板——点名这些工具的角色在没绑的跑里照样冻得出来，只是模型看不见），绕过名单直接调用报 **`TASKBOARD_NOT_BOUND`**（新错误码），零派出、零改图（执行体第一道核，所以 `runTool` / 脚本 / 公开执行器的路径也挡）；绑了的跑全在。**派出**：`claims` 整个删掉（工具参数、`SubagentRequest.claims`、`boardClaims`、派出里认领与归还的整段），换成 `node?`：点名的步骤必须在这一跑绑定的步骤底下、`ready`（T10）、归这一跑或没人（交给孩子会话，代次 +1，孩子的尝试开在新一代上）；不点名就在自己的步骤底下新建一步 `<自己的步骤>.<子键>`（标题取指令第一行，失败策略 `block-for-human`，建时负责人就是孩子会话，代次 1）。**孩子绑自己的步骤**（`startAgentRun({ collaboration })`，P2c 的机制），所以它的尝试记在自己的步骤上；它的开始键由板和步骤点名（`<板>.<步骤>`，过长时缩短），不再是父的开始键拼子键——拼接相撞的两个父不再共用一个孩子开始键（T11）。孩子拿到 `board-read` / `board-report` 当且仅当父亲自己有这两个工具（不扩权；父亲没有时不再拒绝派出，T12）。**起不来就退回**：孩子在开跑前失败（钩子拦下等），点名的步骤交回原来的负责人、新建的步骤取消，都不留尝试。**结束时没做完的步骤回到父亲**（交给父亲这一步现在的持有者，没人就是派出的会话），这一步在孩子的摘要回到父亲之前完成。派出改步骤都带父亲这一跑的位置（代次不对就报 `TASKBOARD_STALE_GENERATION`）。不做：子任务身份按节点算（同一个子键换一个父 Run 再派仍会撞上已有的步骤，报清楚；随接续一刀）、`admitDispatch` 与派出四步及恢复、信封 `scope` 与 `session-send` 的无板交接（`session-send` 本刀不进名单门禁）。证据：`agent-collaboration.test.ts` 新增 3 条（名单、绕过直调、起不来退回）；`board-claims.test.ts` 的认领用例重写成点名步骤与新建步骤；走旧路径的约 30 个文件、约 70 处 `startAgentRun` 加上绑定（`test/support/bound.ts`）；九个变异（没绑也进名单、派出不要求绑定、改图不要求绑定、不退回步骤、任意步骤可认领、非就绪步骤可认领、不归还、孩子不绑步骤、旧开始键）各让用例变红。
+
+- **P2e（2026-10-13，分支 `feature/p2e-dispatch-steps`，叠在 P2d 上）：派出的四步与 App 协作口 `admitDispatch`。** `createRuntime({ collaborationHost })`（类型 `CollaborationHost`：`admitDispatch(DispatchAdmission) → DispatchVerdict`；不给就没有这一道 App 复核，只做 Runtime 自己的核对）。派出现在是有序的四步，每一步等上一步落盘：**①** 意图先上板——孩子的步骤（点名的交给孩子会话，或新建）加一次 `dispatching` 的尝试，请求键就是孩子的开始键，`origin` 记派出的会话与 Run；**②** 问 App：`admitDispatch` 收到孩子的板与步骤、父的位置与会话 / Run、孩子的会话、子键、角色、求交后的工具名单、工作区编号、模型（全是引用与名字，没有正文），答 `{ admit: true, reservation? }` 或 `{ admit: false, code, note? }`；同意带预留就记在那次尝试上（新方法 `TaskBoardStore.reserveAttempt`，只在还是 `dispatching` 的尝试上记一次，预留引用 ≤200 字符，SDK 不解释）；**③** 起孩子的 Run，开始键相同，所以接过①开的那次尝试；**④** Run 在驱动器开跑的第一件事绑到尝试上（P2c）。**拒绝**（含抛错、答复不合规矩——预留超长、缺码、不是对象）：模型读到 `TASKBOARD_DISPATCH_REFUSED`（带 App 的码与说明），那次尝试记 `refused`（带码），点名的步骤交回原来的负责人、新建的步骤取消，零孩子、孩子那边零请求。孩子起不来（钩子拦下等）同样走退回，并留下一次 `refused` 的尝试（意图上过板，没有 Run）。不做：重启后对 `dispatching` / `running` 的尝试的恢复与子任务持有步骤的收回（P2f）。证据：`agent-collaboration.test.ts` 新增 3 条（同意——问它的当口步骤已是孩子的、尝试 `dispatching`、还没有 Run，预留与来源记在尝试上；拒绝——模型读到码、孩子零请求、步骤取消、尝试 `refused`；点名步骤被拒与四种不合规矩的答复一律 `HOST_FAILED`）、`taskboard-generation.test.ts` 新增 1 条（`reserveAttempt`）；七个变异（从不问 App、问之前不上板、任何答复都当同意、丢掉预留、拒绝不记尝试、不退回步骤、不记来源）各让用例变红。
+
+- **P2f（2026-10-13，分支 `feature/p2f-recovery`，叠在 P2e 与夹具修复上）：重启恢复，把板上没收场的尝试关账。** 重启读回板与会话账之后（子任务恢复之后），逐块非终态的板、逐个节点的 `dispatching` / `running` 尝试对账（新方法 `TaskBoardStore.refs()` 列板）；**只关账，不替节点做决定**（T14）：`running`、Run 还在「没有终态」的集合里（被重启截断，和 Session 自己把这个 Run 标成待对账是同一件事）→ 尝试记 `needs-reconciliation`（`RUN_INTERRUPTED`），节点若在 `running` 也进 `needs-reconciliation`，由人裁定（`needs-reconciliation → ready / failed / cancelled`）；`running`、Run 其实已有终态（终态落盘了、收场那一笔没来得及写）→ 尝试记 `settled`，孩子没做完的步骤交还派出方；`dispatching`、没有 Run（意图上了板、绑定之前进程就没了——绑定早于首个 Provider 请求，所以一个请求都没发过）→ 尝试记 `refused`（`DISPATCH_INTERRUPTED`），孩子没做完的步骤交还派出方，不自动重派；查不清哪些 Run 没有终态 → 什么都不动，记一条 `collaboration-attempt-failed`（`RECOVERY_UNKNOWN`）。交还派出方的规则和在线时一样（节点没结束、负责人是那次尝试的会话、有父步骤且父步骤的负责人是另一个会话），已终态节点上的尝试只收场不换手，顶层步骤没有可交还的人。一条对账失败不挡后面的（记 `collaboration-attempt-failed`，继续）。再重开一次什么都不会再动。不做：`waiting` 节点的对账（随等待一刀）、按开跑记录补 `running`（开跑记录带 Run 引用——本合同原写的做法——不需要：Run 在绑定那一刻就写进了尝试，没写进去就说明没有请求发出）。证据：`attempt-recovery.live.test.ts` 2 条（真实 Node Host：种好五种尝试后重开——孩子被丢的绑定、Run 已有终态、终态节点、顶层步骤、再重开不动；真的 SIGKILL 一个带着活着孩子的父进程后重开——孩子的尝试与步骤待对账、Run 索引还在、人裁定回 ready 照常生效）、`attempt-recovery.test.ts` 2 条（内存：读不出来的集合什么都不动并留痕；集合内 / 外两种）；七个变异（不对账、丢弃的绑定不交还步骤、被截断的当作已结束、已结束的当作被截断、已终态节点被交还、节点不进待对账、读不出来也动手）各让用例变红。
+
+- **P2g（2026-10-13，分支 `feature/p2g-scope`，叠在 P2f 上）：受限通信。** `EnvelopeInput.scope?: { board, from, to }`（类型 `EnvelopeScope`，`Envelope.scope` 读回）：agents 受众的信在任务图上相邻的两步之间走。**投递箱接窄口** `admitScope`（装配根接到任务图上，投递前同步核，不合就抛、信不入队）：agents 受众的 `request` / `notice` / `reply` / `handoff` 必须带位置（`DELIVERY_SCOPE_REQUIRED`）；位置必须合规矩（`DELIVERY_SCOPE_REFUSED`）——板在、两步都在、`to` 是 `from` 的父 / 子 / 同父的兄弟（不是自己、不跨图、不越级）、收件会话正是 `to` 那一步的负责人；回信（以及 `status`）的位置是原信的**反向**且必须点名它回的那封，撤回（`cancel-request`）是请求方自己、与原信**同向**，答一封没有位置的信被拒；`inject` 是 Runtime 自己写回用的，`status` / `cancel-request` 跟着已有的请求走，`people` 受众的信都不要求位置（带了也要合规矩）；同一个幂等键换了位置是冲突。**发送一侧的位置是派生的，不是模型给的**：`session-send` / `session-inject` 现在要求这一跑绑了节点（没绑不进名单、直调 `TASKBOARD_NOT_BOUND`），位置由这一跑的绑定和收件会话派生（在自己的步骤旁边找唯一一个由收件会话负责的步骤；找不到或不唯一就拒），发送前先在同一个同步段里核发送方当前的代次（步骤换手之后旧的跑发不出去，`TASKBOARD_STALE_GENERATION`），不核收件方的代次。`notice` 发给多个会话时每个收件人各是一封，不相邻的单独被拒并说明，其余照发。**交接**：`handoff` 必须用 `steps` 点名自己的未完成步骤，板只能是这一跑绑的那块（默认就是它，点别的被拒）；无板交接那条路删掉（`withoutSteps` 说明也删了）；点名的步骤在信发出后经 `handOver` 换手（带这一跑的位置）。证据：`agent-collaboration.test.ts` 新增 7 条（必带位置的四种信与不要求的几种、相邻 / 不相邻 / 跨图 / 收件人不是负责人、回信反向与撤回同向与伪回信、幂等键换位置、模型寄信派生位置并拒绝不相邻者、发送方代次、交接点名步骤）、绕过测试加上 `session-send` / `session-inject`；八个变异（从不要求位置、不核相邻、不核收件人、不核回信方向、不核发送方代次、`session-send` 不要求绑定、无步骤的交接放行、名单里还留着 `session-send`）各让用例变红；走旧路径的 3 条用例改成带位置（`test/support/bound.ts` 的 `neighbours`）。
+
+**后面的刀（P2h 起）：** P2h 等待（条件组、四态观察、`board-wait`、`pending` 条件只接问题类、`waiting` 节点的重启对账）；P2i 外部检查器、接续记录与子任务身份按节点算。每一刀单独一个 PR，Molis 的包只在 P2 全部合入后换一次。
+
 ## 需求册的变化
 
 [任务图](../product/requirements/engines/orchestration/taskboard.md)「还缺什么」加一条 `必须`：「Agent 协作必须绑定节点；节点有执行代次与尝试；等待是节点上的条件组，观察四态；接续是节点上的唯一记录」，指向本合同。队列里任务图一项因此退回 `[~]`，P2 验收后复为 `[x]`。
@@ -420,6 +438,15 @@ interface CollaborationHost {
 | T4 | 派出复核与接续起跑经 App 注入的协作口；Runtime 不带自己的起跑实现 | 起跑要过 App 的授权链；自带一份就是第二种实现（还要在重开后复原父 Run 的开跑参数，做不到）；没注入时自动接续不可用，App 用请求键自己起 |
 | T5 | 操作卡等 App 对象不进图，经 `attemptOf(run)` 推出关系 | 单一写主人：卡的状态归 App；图只存协作事实（同 X2） |
 | T6 | 输入身份用 `steerId` / `inputId`，不用 App 的键 | App 的键只是幂等键；图上要的是 Runtime 的输入身份（同 X1） |
+| T7 | 等待的 `pending` 条件只接待答问题；审批（`effect-approval`）不是等待条件；不为「稍后」重开加去向链接 | 「稍后」只有审批有，且旧引用上没有指向新问题的链接；审批挡的是自己那一笔副作用，不需要别人再等它；少一个口就少一份要维护的事实（回执线 S4 的 I15 提出，采用线核对） |
+| T8 | 绑定要求节点此刻是 `ready` / `running` / `waiting`、负责人是这个会话（或交给这个会话的角色，需有同一角色），没有负责人也拒绝；绑定后 Runtime 把节点带到 `running` | 合同只写了「负责人是这个会话」；没有负责人的节点任何人都能报，绑定不应靠运气；`blocked` / `needs-reconciliation` 要先由人或 App 处理，`not-started` 依赖没满足，都不该起跑 |
+| T9 | 开始键即尝试的请求键（`start:<键>`），一个键只开一次尝试；回来的尝试必须还是 `dispatching` 且在节点现在这一代，否则拒绝 | 同一个键开两跑是重放不是新工作；断在「开了尝试、没绑上 Run」之后重试同一个键，能接着用那次 `dispatching` 的尝试（重启恢复的前提），但不能接旧一代的 |
+| T10 | 点名派出的步骤必须是 `ready`（合同原写「`not-started` 或 `ready`」） | 一跑只绑得上可开跑的节点（T8）；`not-started` 是依赖没满足，绑不上，孩子起不来 |
+| T11 | 孩子的开始键由「板 + 孩子的步骤」点名，不再是「父开始键.子键」 | 步骤在板上唯一，所以不会撞；拼接串在两个父的键文本凑巧相同时共用一个开始键，而开始指纹现在含绑定，共用就成了幂等冲突 |
+| T12 | 孩子得到 `board-read` / `board-report` 当且仅当父亲自己有；父亲没有时派出照常，不拒绝 | 不扩权，也不让一个收窄了工具名单的父亲因此派不出去；孩子没有板工具时由父亲替它报 |
+| T13 | 派出时先 fork 出孩子的会话，再把意图（步骤 + `dispatching` 的尝试）上板，再问 App | 尝试要记孩子的会话，所以会话在先；一个没有任何板上记录的空会话无害（恢复时按孤儿处理），而「先问 App 后上板」会让 App 复核通过之后、记录落盘之前的崩溃留下没人知道的预留 |
+| T14 | 重启对账只关账、不替节点做决定：被截断的 Run → 尝试与节点进待对账，交给人；其余按事实收场并把孩子的步骤交还派出方 | Run 的终态归 Session，节点怎么走归持有者或人（Run 结束不等于节点成功）；对账若替节点定成败，就是第二处写主人；读不清的时候动手只会写错，所以留痕不动 |
+| T15 | 受限通信：位置由发送一侧从绑定派生，投递箱接窄口核；模型发的 `session-send` / `session-inject` 一律带位置（含 `inject` / `status` / `cancel-request`），箱子只强制 `request` / `notice` / `reply` / `handoff` | 合同只列了四种必带，但模型发的任何一封信都不该绕过「只在相邻步骤之间」；Runtime 自己写回的 `inject` 和 App 的 `people` 信不是模型的发信路径，不强求 |
 | X1 | 输入引用：`InputRef` 归 Session；节点 `origins`、报告 `inputs` 各最多 8 条，超出整次拒绝不截断；写入的工具参数、`acknowledge-inputs` 新目标、`pending.about` 归输入回执第四刀 | 单一事实主人：输入归 Session，图只存关系，不另造编号（消费 App 统筹，2026-10-12） |
 | X2 | 操作卡不进图，经 run 推导；人要做决定一律用待答问题，卡不是等待条件 | 卡的主人是 App 的卡片协作者，不复制事实（同上） |
 | X3 | 待答问题只由 Effect-policy 结算；图只读它的状态、只登记等待；本刀不依赖第四刀的问题事件 | 单一主人（同上） |

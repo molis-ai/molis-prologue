@@ -279,7 +279,8 @@ describe("公开 Runner：真等且能取消", () => {
       await runtime.readClock(),
     );
     const observed = await result;
-    expect(JSON.parse(observed.text)).toEqual({ kind: "text", value: "blue" });
+    // 第四刀：结果多带问题编号，模型才能在处理说明里指向它。
+    expect(JSON.parse(observed.text)).toEqual({ kind: "text", value: "blue", pending: question!.pendingRef.id });
     await runtime.shutdown();
   });
 
@@ -350,6 +351,7 @@ describe("公开 Runner：真等且能取消", () => {
     expect(JSON.parse((await result).text)).toEqual({
       kind: "questionnaire",
       picked: outcome.picked,
+      pending: outcome.pending.ref.id,
     });
     await runtime.shutdown();
   });
@@ -605,7 +607,7 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
       { kind: "text", text: "from-rewrite" },
       await runtime.readClock(),
     );
-    expect(JSON.parse((await result).text)).toEqual({ kind: "text", value: "from-rewrite" });
+    expect(JSON.parse((await result).text)).toEqual({ kind: "text", value: "from-rewrite", pending: expect.any(String) });
     await runtime.shutdown();
   });
 
@@ -737,7 +739,7 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
       { kind: "text", text: "keep-asking" },
       await runtime.readClock(),
     );
-    expect(JSON.parse((await result).text)).toEqual({ kind: "text", value: "keep-asking" });
+    expect(JSON.parse((await result).text)).toEqual({ kind: "text", value: "keep-asking", pending: expect.any(String) });
     await runtime.shutdown();
   });
 

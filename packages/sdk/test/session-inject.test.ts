@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createRuntime } from "../src/index.js";
+import { neighbours } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -76,7 +77,7 @@ describe("注入要被接受才算进去", () => {
     const from = await runtime.sessions.create();
     const to = await runtime.sessions.create();
     const envelope = runtime.delivery.send(
-      { to: to.ref, from: from.ref, kind: "notice", body: "fyi", idempotencyKey: `k-${Math.random()}` },
+      { to: to.ref, from: from.ref, kind: "notice", body: "fyi", idempotencyKey: `k-${Math.random()}`, scope: await neighbours(runtime, from, to) },
       (await runtime.readClock()).wallTimeMs,
     );
     runtime.delivery.markDelivered(envelope.ref, (await runtime.readClock()).wallTimeMs);

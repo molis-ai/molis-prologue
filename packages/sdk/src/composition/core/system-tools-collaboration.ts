@@ -14,9 +14,11 @@ import {
   type NodeProposal,
   type NodeReport,
   type NodeState,
+  type RunBinding,
   type SubagentReport,
   type TaskNode,
 } from "../../orchestration/core/index.js";
+import type { InputPointer } from "../../model/core/index.js";
 import type { ToolCall, ToolContext } from "./system-tools-context.js";
 
 /**
@@ -52,7 +54,7 @@ function nodeState(value: string, reporting: boolean): NodeState {
     "blocked",
     "cancelled",
   ];
-  const askable: readonly NodeState[] = [...movable, "not-started", "ready"];
+  const askable: readonly NodeState[] = [...movable, "not-started", "ready", "waiting", "needs-reconciliation"];
   const allowed = reporting ? movable : askable;
   if ((allowed as readonly string[]).includes(value)) {
     return value as NodeState;
@@ -63,18 +65,27 @@ function nodeState(value: string, reporting: boolean): NodeState {
   );
 }
 
-/** The steps a subagent is asked to take on, as the model wrote them. Shape only; the board checks the rest. */
-function boardClaims(value: unknown): { readonly board: string; readonly nodes: readonly string[] } {
-  const held = (value ?? {}) as Record<string, unknown>;
-  const nodes = Array.isArray(held.nodes) ? held.nodes : [];
-  if (typeof held.board !== "string" || held.board.length < 1 || nodes.length < 1 ||
-      nodes.some((one) => typeof one !== "string" || one.length < 1) || new Set(nodes).size !== nodes.length) {
+/** The step id a subagent is asked to take on, as the model wrote it. Shape only; the board checks the rest. */
+function subagentNode(value: unknown): string {
+  if (typeof value !== "string" || value.length < 1) {
+    throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"node" is the id of a ready step under yours.');
+  }
+  return value;
+}
+
+/**
+ * 这一跑绑了节点才往下走。没绑就是 `TASKBOARD_NOT_BOUND`：零派出、零改图。
+ * （和协作口没装配的 `TOOL_UNAVAILABLE` 是两回事：那是这台 Runtime 没有协作，这是这一跑没绑节点。）
+ */
+function requireBound(tool: ToolContext, what: string): RunBinding {
+  const bound = tool.input.collaboration?.();
+  if (bound === undefined) {
     throw createPrologueError(
-      "TOOL_ARGUMENTS_INVALID",
-      '"claims" needs a board id and a list of distinct step ids on it.',
+      "TASKBOARD_NOT_BOUND",
+      `${what} needs a run bound to a task-graph node; this run is not bound to one, so nothing was done.`,
     );
   }
-  return { board: held.board, nodes: nodes as string[] };
+  return bound;
 }
 
 /**
@@ -136,6 +147,7 @@ export function collaborationTools(tool: ToolContext) {
           'The "dispatch-subagent" tool has no executor wired on this Runtime.',
         );
       }
+      requireBound(tool, "Dispatching a subagent");
       // **名单必须显式给。** 省略不等于继承父亲已经批准过的集合。
       if (!Array.isArray(args.tools)) {
         throw createPrologueError(
@@ -163,7 +175,7 @@ export function collaborationTools(tool: ToolContext) {
         ...(typeof args.maxToolCalls === "number" ? { maxToolCalls: args.maxToolCalls } : {}),
         ...(typeof args.maxTurns === "number" ? { maxTurns: args.maxTurns } : {}),
         ...(typeof args.workspace === "string" ? { workspace: args.workspace } : {}),
-        ...(args.claims === undefined ? {} : { claims: boardClaims(args.claims) }),
+        ...(args.node === undefined ? {} : { node: subagentNode(args.node) }),
       }, afterDispatch !== undefined);
       /*
        * 说得出这活是谁干的。**派了三个角色出去就得分得清**——只说
@@ -286,16 +298,23 @@ export function collaborationTools(tool: ToolContext) {
           return `session ${id}`;
         }
         case "session-send": {
-          // A handover may name steps of a plan this session holds: they are checked before anything is sent.
+          // Between agents, a letter travels between steps of the task graph the run is bound to.
+          const bound = requireBound(tool, "Sending to another session");
+          // A handover names the unfinished steps of the run's plan it hands over, on the board the run is bound to: they
+          // are checked before anything is sent. Work that is not a step on the graph is not handed over.
           const handing = args.kind === "handoff" && Array.isArray(args.steps) ? (args.steps as unknown[]).map(String) : [];
-          const withoutSteps = "To hand work over without plan steps, leave out board and steps and say in the body what the recipient takes over.";
-          if (args.kind === "handoff" && (args.board !== undefined) !== (handing.length > 0)) {
-            throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Plan steps are handed over with both board and steps. ${withoutSteps} Nothing was sent.`);
+          if (args.kind === "handoff") {
+            if (handing.length < 1) {
+              throw createPrologueError("TOOL_ARGUMENTS_INVALID", "A handoff names, in steps, the unfinished steps of yours it hands over; work that is not a step on the task graph is not handed over. Nothing was sent.");
+            }
+            if (args.board !== undefined && text(args.board, "board") !== bound.board) {
+              throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Steps are handed over on the board this run is bound to (${bound.board}). Nothing was sent.`);
+            }
           }
-          const handBoard = handing.length > 0 ? text(args.board, "board") : undefined;
+          const handBoard = args.kind === "handoff" ? bound.board : undefined;
           if (handBoard !== undefined) {
             const surface = input.board;
-            if (surface?.handOver === undefined) throw createPrologueError("TOOL_UNAVAILABLE", `This run has no task board to hand steps from. ${withoutSteps} Nothing was sent.`);
+            if (surface?.handOver === undefined) throw createPrologueError("TOOL_UNAVAILABLE", "This run has no task board to hand steps from. Nothing was sent.");
             const me = input.session?.();
             for (const step of handing) {
               let node: Awaited<ReturnType<typeof surface.read>>["nodes"][number] | undefined;
@@ -304,10 +323,10 @@ export function collaborationTools(tool: ToolContext) {
               } catch (error) {
                 // A board that is not an id, or one this run cannot read, is the model's mistake to correct, told how.
                 if (!["RUNTIME_OPTIONS_INVALID", "TASKBOARD_NOT_FOUND", "TOOL_DENIED"].includes(String((error as { code?: unknown }).code))) throw error;
-                throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${handBoard}" is not a task board of your plan. ${withoutSteps} Nothing was sent.`);
+                throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${handBoard}" is not a task board of your plan. Nothing was sent.`);
               }
               if (node === undefined || node.assignee?.kind !== "session" || node.assignee.id !== me?.id || ["succeeded", "failed", "cancelled"].includes(node.state)) {
-                throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Step "${step}" is not an unfinished step of yours on board ${handBoard}; only those can be handed over. ${withoutSteps} Nothing was sent.`);
+                throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Step "${step}" is not an unfinished step of yours on board ${handBoard}; only those can be handed over. Nothing was sent.`);
               }
             }
           }
@@ -319,10 +338,19 @@ export function collaborationTools(tool: ToolContext) {
             const recipients = [...new Set((args.recipients as unknown[]).map(String))];
             if (recipients.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"recipients" names at least one session.');
             const sent: string[] = [];
+            let reached = 0;
             for (const [index, one] of recipients.entries()) {
-              const each = await orchestration.send({ to: one, kind: "notice", body: text(args.body, "body"), idempotencyKey: `${text(args.idempotencyKey, "idempotencyKey")}.${String(index)}` });
-              sent.push(`envelope ${each.id} to ${one} is ${each.state}`);
+              try {
+                const each = await orchestration.send({ to: one, kind: "notice", body: text(args.body, "body"), idempotencyKey: `${text(args.idempotencyKey, "idempotencyKey")}.${String(index)}` });
+                sent.push(`envelope ${each.id} to ${one} is ${each.state}`);
+                reached += 1;
+              } catch (error) {
+                // Each recipient is its own envelope: one that is not next to your step is refused alone, and said so.
+                if ((error as { code?: unknown }).code !== "DELIVERY_SCOPE_REFUSED") throw error;
+                sent.push(`not sent to ${one}: ${(error as { message?: string }).message ?? "refused"}`);
+              }
             }
+            if (reached < 1) throw createPrologueError("DELIVERY_SCOPE_REFUSED", sent.join("\n"));
             return sent.join("\n");
           }
           const receipt = await orchestration.send({
@@ -369,6 +397,7 @@ export function collaborationTools(tool: ToolContext) {
           return "archived";
         }
         default: {
+          requireBound(tool, "Injecting into another session");
           const receipt = await orchestration.inject({
             session: text(args.session, "session"),
             text: text(args.text, "text"),
@@ -397,8 +426,18 @@ export function collaborationTools(tool: ToolContext) {
         }
         return args.version;
       };
+      const origins = (value: unknown, field: string): { readonly origins?: readonly InputPointer[] } => {
+        const refs = tool.inputPointers(value, field);
+        return refs.length === 0 ? {} : { origins: refs };
+      };
+      const reported = (value: unknown, field: string): { readonly inputs?: readonly InputPointer[] } => {
+        const refs = tool.inputPointers(value, field);
+        return refs.length === 0 ? {} : { inputs: refs };
+      };
       const ids = (value: unknown): readonly string[] =>
         Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
+      // 读谁都能读；改图（计划、修订、报进展）要这一跑绑了节点。
+      if (registration.name !== "board-read") requireBound(tool, `The "${registration.name}" tool`);
       switch (registration.name) {
         case "board-plan": {
           const nodes = Array.isArray(args.nodes) ? args.nodes : [];
@@ -417,6 +456,7 @@ export function collaborationTools(tool: ToolContext) {
                 ...(typeof node.assignee === "string"
                   ? { assignee: exactCharacter(node.assignee) }
                   : {}),
+                ...origins(node.forInputs, "nodes[].forInputs"),
               };
             }),
             idempotencyKey:
@@ -475,10 +515,11 @@ export function collaborationTools(tool: ToolContext) {
                     ...(typeof args.assignee === "string"
                       ? { assignee: exactCharacter(args.assignee) }
                       : {}),
+                    ...origins(args.forInputs, "forInputs"),
                   },
                 })
               : change === "depends-on"
-                ? await board.rewire({ ...at, node: nodeId, dependsOn: ids(args.dependsOn) })
+                ? await board.rewire({ ...at, node: nodeId, dependsOn: ids(args.dependsOn), ...origins(args.forInputs, "forInputs") })
                 : change === "assignee"
                   ? await board.reassign({
                       ...at,
@@ -488,6 +529,7 @@ export function collaborationTools(tool: ToolContext) {
                         typeof args.assignee === "string"
                           ? exactCharacter(args.assignee)
                           : undefined,
+                      ...origins(args.forInputs, "forInputs"),
                     })
                   : (() => {
                       throw createPrologueError(
@@ -510,6 +552,7 @@ export function collaborationTools(tool: ToolContext) {
             node: text(args.node, "node"),
             note: text(args.note, "note"),
             state: typeof args.state === "string" ? nodeState(args.state, true) : undefined,
+            ...reported(args.inputs, "inputs"),
           });
           const node = held.nodes.find((one) => one.id === args.node);
           return `board at version ${String(held.version)}; ${String(args.node)} is ${

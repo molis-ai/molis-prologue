@@ -1,10 +1,11 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1123 个) ==
+== .  (src/index.ts, 1145 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
+type AgentCollaboration
 type AgentContextOptions
 type AgentControl
 type AgentControlState
@@ -27,6 +28,7 @@ type ArtifactType
 type AssembleAgentContext
 type AssembledModules
 type AssemblyReceipt
+type AttemptState
 type AudioPayload
 type AuditEntry
 type AuditExporter
@@ -47,6 +49,7 @@ type BoardAssignee
 type BoardEvent
 type BoardLimits
 type BoardProposal
+type BoardScope
 type BoundAcceptance
 type BoundPlugin
 type BranchSummarizer
@@ -89,6 +92,7 @@ type CodeScript
 type CodeStep
 type CodeToolRunner
 type CodeValue
+type CollaborationHost
 type CollaborationStrategy
 type CollectReceipt
 type Collection
@@ -139,11 +143,13 @@ type DeliveryLimits
 type DerivationKind
 type DirectoryReader
 type DiscoveryIndex
+type DispatchAdmission
 type DispatchAuthority
 type DispatchPermit
 type DispatchProof
 type DispatchReceipt
 type DispatchState
+type DispatchVerdict
 type DocumentParser
 type DomainRegistrar
 type DriverCapabilities
@@ -166,6 +172,7 @@ type EnvelopeEvent
 type EnvelopeInput
 type EnvelopeKind
 type EnvelopeReceipt
+type EnvelopeScope
 type EnvelopeState
 type EventGap
 type EventLog
@@ -273,10 +280,14 @@ type InputHandling
 type InputHandlingItem
 type InputImpact
 type InputKind
+type InputPointer
 type InputQuestion
+type InputQuestionClosed
+type InputQuestionReceipt
 type InputQueueView
 type InputReceipt
 type InputReceiptState
+type InputRef
 type InputRemindersConfig
 type InputTarget
 type InputTreatment
@@ -386,6 +397,7 @@ type NestedResolution
 type NestedRule
 type NetworkAllowance
 type NetworkChannel
+type NodeAttempt
 type NodeDispatcher
 type NodeProposal
 type NodeReport
@@ -547,9 +559,11 @@ type RuleMatcher
 type RuleScope
 type RuleSource
 type Run
+type RunBinding
 type RunBudget
 type RunCompletion
 type RunDriver
+type RunEntry
 type RunLimits
 type RunRecoveryOperation
 type RunRecoveryView
@@ -669,6 +683,8 @@ type SubagentTracker
 type SubagentWorkspaceBinding
 type SubagentWorkspaceGrant
 type SurfaceKind
+type SurfaceRefusal
+type SurfaceRefusalReason
 type SystemToolAvailability
 type SystemToolName
 type TableShape
@@ -708,10 +724,12 @@ type TripReason
 type TypeSafeInput
 type TypeSafeSurface
 type UiAction
+type UiAssessment
 type UiControl
 type UiControlDeps
 type UiLimits
 type UiProposal
+type UiReadiness
 type UiReceipt
 type UiSurface
 type UiTarget
@@ -812,6 +830,7 @@ value DEFAULT_SUBAGENT_LIMITS
 value DEFAULT_TOOL_LIMITS
 value DEFAULT_UI_LIMITS  [experimental]
 value DEFAULT_WAIT_LIMITS
+value DESKTOP_NO_APP_SCOPE
 value DESTRUCTIVE_DATA_SOURCE_LABEL
 value ELICIT_LIMITS
 value EXPORT_FORMAT_VERSION  [experimental]
@@ -823,6 +842,7 @@ value HISTORY_FILTER_KINDS
 value HOST_CAPABILITIES
 value HUNK_CONTEXT  [experimental]
 value KNOWN_MODE_NAMES
+value MAX_BOARD_INPUT_REFS
 value MAX_BOARD_PAGE
 value MAX_CARD_ITEMS
 value MAX_CARD_PAYLOAD_CHARS  [experimental]
@@ -980,6 +1000,7 @@ value createSourceRegistry
 value createSpeechAdapterRegistry
 value createSubagentRegistry
 value createSubagentTracker
+value createSurfaceRefusal
 value createSystemRandom
 value createSystemToolRunner
 value createTaskBoardStore
@@ -1109,6 +1130,7 @@ value sliceLines
 value splitDeferredTools
 value startAuthorization  [experimental]
 value stdioHandshake  [experimental]
+value surfaceRefusalOf
 value toolsNamedIn
 value trustFor
 value unifiedDiff

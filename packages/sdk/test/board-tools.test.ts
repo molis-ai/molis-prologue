@@ -12,6 +12,7 @@ import {
  */
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -98,7 +99,7 @@ async function bench(rules: readonly PolicyRule[] = [ALLOW_TOOLS]): Promise<Benc
     async run(characterRef) {
       seq += 1;
       const { run } = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        ...(await bound(runtime)),
         rootRef: grant.ref,
         start: {
           protocol: "anthropic-compatible",

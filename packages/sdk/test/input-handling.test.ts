@@ -364,6 +364,7 @@ describe("失败整次零落账", () => {
         ack("e-note-missing", [{ input: a, treatment: "not-adopted" }]),
         ack("e-merged-target", [{ input: a, treatment: "merged" }]),
         ack("e-later-nothing", [{ input: a, treatment: "later-step" }]),
+        // 第四刀起 board-node 是合法目标，但必须带 board：缺了是形状错（目标本身的存在核对在 input-board-refs.test.ts）。
         ack("e-board", [{ input: a, treatment: "noted", targets: [{ kind: "board-node", id: "n1" }] }]),
         ack("e-dup", [{ input: a, treatment: "noted" }, { input: a, treatment: "noted" }]),
         ack("e-target-outside", [{ input: a, treatment: "merged", targets: [{ kind: "input", id: "steer-nope" }] }]),

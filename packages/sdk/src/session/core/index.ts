@@ -19,7 +19,8 @@ export {
   type ConversationUserMessage,
   type SessionConversation,
 } from "./conversation.js";
-export { projectInputReceipts, type InputHandling, type InputReceipt, type InputReceiptState } from "./input-receipts.js";
+export { projectInputReceipts, type InputHandling, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./input-receipts.js";
+export type { InputRef } from "./input-ref.js";
 export {
   DEFAULT_INPUT_QUEUE_LIMITS,
   type InputQueueLimits,

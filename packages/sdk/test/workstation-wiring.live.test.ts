@@ -9,6 +9,7 @@ import {
   type Runtime,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { bound, neighbours } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -150,6 +151,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
         kind: "request",
         body: "look at the login tests",
         idempotencyKey: "d1",
+        scope: await neighbours(runtime, parent, child),
       },
       now,
     );
@@ -180,7 +182,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
     const root = await runtime.workspace.authorize({ path: project });
     // **不给 characterRef。** 走默认执行者。
     const { run, pack } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: root.ref,
       start: {
         protocol: "openai-compatible",
@@ -218,7 +220,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
     }
 
     const { pack } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: root.ref,
       start: {
         protocol: "openai-compatible",
@@ -328,7 +330,7 @@ describe("工作台：记忆注入", () => {
     };
 
     const withMemory = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: root.ref,
       start,
       agent: { idempotencyKey: "mem-1", mode: "plan", characterRef: reader.ref },
@@ -344,7 +346,7 @@ describe("工作台：记忆注入", () => {
 
     // 不绑档案时**一条也不召回**——默认不读。
     const without = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: root.ref,
       start,
       agent: { idempotencyKey: "mem-2", mode: "plan" },
@@ -465,7 +467,7 @@ describe("工作台：模型可见的编排入口", () => {
     });
     const root = await runtime.workspace.authorize({ path: project });
     const { run } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: root.ref,
       start: {
         protocol: "openai-compatible",
@@ -550,8 +552,8 @@ describe("工作台：模型可见的编排入口", () => {
         idempotencyKey: "e1",
       }),
     );
-    // 收件人没见过 → **发出前拒绝**。
-    expect(blob).toContain("DELIVERY_RECIPIENT_INVALID");
+    // 收件人不是这一步旁边任何一步的负责人 → **发出前拒绝**（位置派生不出来，信不入队）。
+    expect(blob).toContain("DELIVERY_SCOPE_REFUSED");
     await driven.shutdown();
   });
 
@@ -724,7 +726,7 @@ describe("接线：子循环真的跑起来", () => {
     });
     const root = await runtime.workspace.authorize({ path: project });
     const { run } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: root.ref,
       start: {
         protocol: "openai-compatible",
@@ -788,7 +790,7 @@ describe("接线：子循环真的跑起来", () => {
     });
     const root = await runtime.workspace.authorize({ path: project });
     const { run } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: root.ref,
       start: {
         protocol: "openai-compatible",

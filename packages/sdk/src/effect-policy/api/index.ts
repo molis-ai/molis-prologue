@@ -46,6 +46,7 @@ export {
   type ConfirmationAnswer,
   type Pending,
   type PendingAnswer,
+  type PendingAbout,
   type PendingKind,
   type PendingLedger,
   type PendingOption,

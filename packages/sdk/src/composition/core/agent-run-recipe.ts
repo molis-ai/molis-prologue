@@ -19,6 +19,7 @@ import {
   deferredRoster,
   splitDeferredTools,
   SYSTEM_TOOL_NAMES,
+  BOUND_ONLY_TOOL_NAMES,
   type DeferredSplit,
 } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
@@ -58,8 +59,12 @@ function visibleToolSpecs(input: {
     const connection = name.slice(MCP_TOOL_PREFIX.length).split("/")[0] ?? "";
     return input.frozen.mcpConnections.includes(connection);
   };
-  // 两份过**同样三道**：这一轮的名单、这一次的 Character、点了的连接。
+  // 没绑任务图节点的跑里，协作工具不进名单（直调报 `TASKBOARD_NOT_BOUND`）。只收窄列出来的，不动天花板：
+  // 点了这些名字的 Character 在没绑的跑里照样冻得出来，只是模型看不见它们。
+  const bound = input.frozen.collaboration !== undefined;
+  // 两份过**同样四道**：绑没绑、这一轮的名单、这一次的 Character、点了的连接。
   const passes = (name: string): boolean =>
+    (bound || !BOUND_ONLY_TOOL_NAMES.includes(name)) &&
     isToolAllowed(input.frozen, name) && characterTools.has(name) && fromAllowedConnection(name);
   return [
     ...input.systemTools
@@ -111,6 +116,7 @@ export function freezeAgentRecipe(
     | "runCompactor"
     | "input_context"
     | "subagentOptions"
+    | "collaboration"
     | "noWorkspace"
     | "appMode"
     | "rootless"
@@ -136,7 +142,7 @@ export function freezeAgentRecipe(
     skills, mcp, characters, artifacts, sources, configWith,
   } = scope;
   const {
-    rootRef, session, agent, runCompactor, input_context, subagentOptions, noWorkspace, appMode,
+    rootRef, session, agent, runCompactor, input_context, subagentOptions, collaboration, noWorkspace, appMode,
     rootless, grants, installed, appModeAllowed,
   } = launch;
 
@@ -264,6 +270,7 @@ export function freezeAgentRecipe(
     ...(frozenWorkspaces === undefined
       ? {}
       : { subagentWorkspaces: subagentWorkspaceFact(frozenWorkspaces) }),
+    ...(collaboration === undefined ? {} : { collaboration }),
   });
 
   if (grants !== undefined && grants.toolNames.some((name) => !isToolAllowed(startSnapshot, name) ||

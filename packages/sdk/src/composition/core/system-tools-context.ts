@@ -20,6 +20,7 @@ import type {
   WaitCondition,
   WaitFiring,
   BoardAssignee,
+  RunBinding,
   NodeProposal,
   NodeState,
   SubagentHandle,
@@ -30,6 +31,7 @@ import type {
 } from "../../orchestration/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 import type { ModeLimits, TodoList } from "../../agent/core/index.js";
+import type { InputPointer } from "../../model/core/index.js";
 import { parseCharacterRef } from "../../character/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
 
@@ -110,12 +112,15 @@ export interface TaskBoardSurface {
     readonly version: number;
     readonly node: string;
     readonly dependsOn: readonly string[];
+    /** 这次修订是因哪几条输入（并进节点的 `origins`）。 */
+    readonly origins?: readonly InputPointer[];
   }): Promise<TaskBoard>;
   reassign(input: {
     readonly board: string;
     readonly version: number;
     readonly node: string;
     readonly assignee: BoardAssignee | undefined;
+    readonly origins?: readonly InputPointer[];
   }): Promise<TaskBoard>;
   /**
    * How an assignee reads to this run: "you (this session)", "subagent …". Not given: the bare kind and id.
@@ -128,6 +133,8 @@ export interface TaskBoardSurface {
     readonly node: string;
     readonly note: string;
     readonly state: NodeState | undefined;
+    /** 这条进展引用了哪几条输入。 */
+    readonly inputs?: readonly InputPointer[];
   }): Promise<TaskBoard>;
   /**
    * Hand a step this session holds to another session: it takes the step on as it is (state and reports stay), and
@@ -455,7 +462,20 @@ export interface SystemToolInput {
    * 这一跑的输入处理说明：落到 Agent 的说明账（核「输入已读到」、目标合法，通过才落账）。
    * 没接就是这一次不在一条 Run 里跑。`toolCallId` 是模型的这一笔工具调用。
    */
-  readonly acknowledgeInputs?: (items: unknown, at: { readonly toolCallId?: string }) => Promise<string>;
+  readonly acknowledgeInputs?: (
+    items: unknown,
+    at: { readonly toolCallId?: string; readonly binding?: RunBinding },
+  ) => Promise<string>;
+  /**
+   * 这一跑绑在哪块板的哪个节点、哪一代。**板工具和 `acknowledge-inputs` 从这一处取同一份**，每次现取；
+   * 没绑（或不在一条 Run 里）就是 `undefined`。是受信上下文，不是模型参数。
+   */
+  readonly collaboration?: () => RunBinding | undefined;
+  /**
+   * 这一跑读到的输入编号 → 引用（`{ session: 这一跑的会话, input }`）。编号没读到就抛 `AGENT_INPUT_NOT_READ`。
+   * 没接就是这一次不在一条 Run 里跑。
+   */
+  readonly inputRefs?: (ids: readonly string[]) => readonly InputPointer[];
   /**
    * 写后诊断：`write` / `edit` 落盘之后、这次工具执行还没返回时调一次，回来的
    * 字拼进这次写入的观察。**不给就不调**（默认关）；它自己不能让写入失败。
@@ -482,6 +502,11 @@ export interface ToolContext {
   readonly text: (value: unknown, field: string) => string;
   readonly exactCharacter: (value: string) => ExactRef<"character">;
   readonly exactRef: <K extends string>(kind: K, value: string) => ExactRef<K>;
+  /**
+   * 模型给的输入编号（`forInputs`、`inputs`、`about`）换成引用。形状不对（不是字符串数组、元素为空）→ 参数无效；
+   * 编号是不是这一跑读到的由说明账核，不在跑里的执行器没有说明账，带非空编号一律拒。空 / 不给就是没有。
+   */
+  readonly inputPointers: (value: unknown, field: string) => readonly InputPointer[];
 }
 
 /** 一次工具调用的入参，就是 `ToolRunner` 收的那一份。 */
@@ -549,7 +574,19 @@ export function createToolContext(input: SystemToolInput): ToolContext {
     }
   };
 
-  return { input, ownReader, mutatorOf, readerFor, text, exactCharacter, exactRef };
+  const inputPointers = (value: unknown, field: string): readonly InputPointer[] => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.some((one) => typeof one !== "string" || one.length < 1)) {
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${field}" is a list of input ids (non-empty strings).`);
+    }
+    if (value.length < 1) return [];
+    if (input.inputRefs === undefined) {
+      throw createPrologueError("AGENT_INPUT_NOT_READ", `"${field}" names inputs of a run, and this tool runs outside any run; leave it out.`);
+    }
+    return input.inputRefs(value as readonly string[]);
+  };
+
+  return { input, ownReader, mutatorOf, readerFor, text, exactCharacter, exactRef, inputPointers };
 }
 
 /**

@@ -56,11 +56,11 @@ export interface SubagentRequest {
    */
   readonly yield?: boolean;
   /**
-   * Steps on a task board the subagent takes on. They pass to the subagent's session before it starts, so only it
-   * reports on them while it runs; whatever it leaves unfinished passes back to the dispatching session when it
-   * ends. Only steps that are unfinished and belong to the dispatching session (or to no one) can be handed over.
+   * The step the subagent takes on: a ready step under the step the dispatching run is bound to. It passes to the
+   * subagent's session before it starts, so only it reports on it while it runs; whatever it leaves unfinished passes
+   * back to the dispatching session when it ends. Omitted: a new step under the dispatching run's own is added for it.
    */
-  readonly claims?: { readonly board: string; readonly nodes: readonly string[] };
+  readonly node?: string;
 }
 
 /**

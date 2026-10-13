@@ -21,11 +21,13 @@ import type {
 } from "./rules.js";
 import type { EffectOrigin } from "./pending-state.js";
 import {
+  freezeAbout,
   freezeOrigin,
   freezeQuestions,
   isPendingKind,
   isPendingState,
   type HeldPending,
+  type PendingAbout,
   type PendingOption,
   type PendingQuestion,
   type QuestionnairePick,
@@ -168,6 +170,15 @@ function asStringArray(value: unknown): readonly string[] | undefined {
     return undefined;
   }
   return Object.freeze([...value]);
+}
+
+function parseAbout(value: unknown): PendingAbout | undefined {
+  try {
+    return freezeAbout(value);
+  } catch {
+    // 读不成就是读不成：由调用方按损坏记录处理。
+    return undefined;
+  }
 }
 
 function parseOrigin(value: unknown): EffectOrigin | undefined {
@@ -538,6 +549,11 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
   if (row.origin !== undefined && origin === undefined) {
     return undefined;
   }
+  // 有 about 却读不成：和 origin 坏了同一处理，整笔记录算损坏，不悄悄丢掉这一栏。
+  const about = row.about === undefined ? undefined : parseAbout(row.about);
+  if (row.about !== undefined && about === undefined) {
+    return undefined;
+  }
   const adjusted = row.adjusted === undefined ? undefined : parseAdjusted(row.adjusted);
   if (row.adjusted !== undefined && adjusted === undefined) {
     return undefined;
@@ -555,6 +571,7 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
     questions,
     effectRef,
     origin,
+    ...(about === undefined ? {} : { about }),
     expiresAtMs,
     deadlineWallMs,
     preparedAtMs,
@@ -718,6 +735,7 @@ function pendingBody(held: HeldPending): unknown {
     questions: held.questions,
     effectRef: held.effectRef,
     origin: held.origin,
+    ...(held.about === undefined ? {} : { about: held.about }),
     expiresAtMs: held.expiresAtMs,
     deadlineWallMs: held.deadlineWallMs,
     preparedAtMs: held.preparedAtMs,

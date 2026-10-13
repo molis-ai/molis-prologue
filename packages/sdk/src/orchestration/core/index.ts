@@ -83,7 +83,14 @@ export {
   type FailurePolicy,
   type NodeProposal,
   type NodeReport,
+  type NodeAttempt,
+  type AttemptState,
+  type BoardScope,
+  type AgentCollaboration,
+  type RunBinding,
+  type RunEntry,
   type BoardEvent,
+  MAX_BOARD_INPUT_REFS,
   MAX_BOARD_PAGE,
   type NodeState,
   type StoredBoard,
@@ -180,3 +187,11 @@ export {
   type ReviewVerdict,
   type Reviewer,
 } from "./refine.js";
+export {
+  MAX_DISPATCH_REFUSAL_CODE_CHARS,
+  MAX_DISPATCH_REFUSAL_NOTE_CHARS,
+  MAX_DISPATCH_RESERVATION_CHARS,
+  type CollaborationHost,
+  type DispatchAdmission,
+  type DispatchVerdict,
+} from "./collaboration-host.js";

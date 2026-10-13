@@ -273,6 +273,11 @@ export type PrologueErrorCode =
   | "GOAL_NOT_EXECUTABLE"
   | "TASKBOARD_NOT_FOUND"
   | "TASKBOARD_PROPOSAL_INVALID"
+  | "TASKBOARD_STALE_GENERATION"
+  /** 没有绑定任务图节点的跑直接调了协作工具（`dispatch-subagent`、`board-plan` / `board-revise` / `board-report`）：零派出、零改图。 */
+  | "TASKBOARD_NOT_BOUND"
+  /** 派出前 App 的协作口没有同意（含它抛错或答复不合规矩）：零派出，步骤原样退回，那次尝试记 `refused`。 */
+  | "TASKBOARD_DISPATCH_REFUSED"
   | "TASKBOARD_CONFLICT"
   /** 图已经到终态。**终态图拒绝一切新的改图。** */
   | "TASKBOARD_TERMINAL"
@@ -284,6 +289,10 @@ export type PrologueErrorCode =
    */
   | "TASKBOARD_NOT_ASSIGNED"
   | "DELIVERY_NOT_FOUND"
+  /** 位置缺失：agents 受众的 request / notice / reply / handoff 必须带它所在的任务图位置。 */
+  | "DELIVERY_SCOPE_REQUIRED"
+  /** 位置不合规矩：跨图、越级、收件人不是那一步的负责人、伪造身份或伪回信；信不入队。 */
+  | "DELIVERY_SCOPE_REFUSED"
   | "DELIVERY_RECIPIENT_INVALID"
   | "DELIVERY_CONFLICT"
   | "DELIVERY_LIMIT_EXCEEDED"
@@ -354,6 +363,12 @@ export type PrologueErrorCode =
   | "UI_SCOPE_INVALID"
   /** 这一笔界面动作撞在任何姿态都拒的那张表上。**零传输。** */
   | "UI_ACTION_DENIED"
+  /**
+   * 驱动说「现在不行」：驱动不可用、人在用、锁屏、落在目标应用之外。理由在 `reason` 上，机器可读。
+   *
+   * **不是失败的一种，也不是成功**：不自动重试；中途拒、可能已落了一部分的那一笔进对账。
+   */
+  | "UI_SURFACE_REFUSED"
   /** 清单不合法：形状不对、声明和贡献不符、想关硬边界、占系统工具的名字。 */
   | "PLUGIN_MANIFEST_INVALID"
   /** 装不上：来源不固定、摘要对不上、扫描器拦住、启用时整包回滚。**不留半包。** */
@@ -616,10 +631,15 @@ const CODES: ReadonlySet<string> = new Set([
   "GOAL_NOT_EXECUTABLE",
   "TASKBOARD_NOT_FOUND",
   "TASKBOARD_PROPOSAL_INVALID",
+  "TASKBOARD_STALE_GENERATION",
+  "TASKBOARD_NOT_BOUND",
+  "TASKBOARD_DISPATCH_REFUSED",
   "TASKBOARD_CONFLICT",
   "TASKBOARD_TERMINAL",
   "TASKBOARD_NOT_ASSIGNED",
   "DELIVERY_NOT_FOUND",
+  "DELIVERY_SCOPE_REQUIRED",
+  "DELIVERY_SCOPE_REFUSED",
   "DELIVERY_RECIPIENT_INVALID",
   "DELIVERY_CONFLICT",
   "DELIVERY_LIMIT_EXCEEDED",
@@ -662,6 +682,7 @@ const CODES: ReadonlySet<string> = new Set([
   "UI_ACTION_INVALID",
   "UI_SCOPE_INVALID",
   "UI_ACTION_DENIED",
+  "UI_SURFACE_REFUSED",
   "PLUGIN_MANIFEST_INVALID",
   "PLUGIN_INSTALL_FAILED",
   "PLUGIN_CATALOG_INVALID",

@@ -89,6 +89,15 @@ export interface InputQuestion {
   readonly kind: import("../../effect-policy/core/index.js").PendingKind;
   readonly why: string;
   readonly origin?: EffectOrigin;
+  /** 这个问题是为哪条输入问的（引擎盖章）。没有就没有。 */
+  readonly about?: import("../../effect-policy/core/index.js").PendingAbout;
+}
+
+/** 一个问出去的问题落定了：回答了、过期了、或被取消了。只带引用，不带题目与回答。 */
+export interface InputQuestionClosed {
+  readonly pendingRef: ExactRef<"pending">;
+  readonly state: "settled" | "expired" | "cancelled";
+  readonly about?: import("../../effect-policy/core/index.js").PendingAbout;
 }
 
 export interface ToolRunner {
@@ -117,6 +126,8 @@ export interface ToolRunner {
     readonly afterDispatch?: (collect: () => Promise<string>) => void;
     /** 问题打开后、开始等之前。同步处理器里立刻回答也不会丢。 */
     readonly onQuestion?: (question: InputQuestion) => void;
+    /** 问题落定后、把结果交回模型之前（回答、过期、取消都算）。 */
+    readonly onQuestionClosed?: (closed: InputQuestionClosed) => void;
     /** Run / 公开调用的取消。等人时结束这笔等待。 */
     readonly signal?: AbortSignal;
   }): Promise<string>;
@@ -166,6 +177,8 @@ export interface ToolInvoker {
      * 普通提问打开后。**不是 awaiting-approval**，也不为此造一笔 Effect。
      */
     readonly onAwaitingInput?: (question: InputQuestion) => void;
+    /** 普通提问落定后（回答 / 过期 / 取消），把结果交回模型之前。 */
+    readonly onAwaitingInputClosed?: (closed: InputQuestionClosed) => void;
     /** 这一次 Run 的取消信号。等人时停住原链。 */
     readonly signal?: AbortSignal;
   }): Promise<ToolObservation>;
@@ -406,6 +419,7 @@ export function createToolInvoker(input: {
     onAwaitingInput?: (question: InputQuestion) => void,
     signal?: AbortSignal,
     recheckInput?: () => boolean | Promise<boolean>,
+    onAwaitingInputClosed?: (closed: InputQuestionClosed) => void,
   ): Promise<ToolObservation> => {
     if (closed) {
       // 迟到的观察不写进已经结束的 Run。
@@ -665,6 +679,7 @@ export function createToolInvoker(input: {
             afterDispatch,
             ...(origin === undefined ? {} : { origin }),
             ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
+            ...(onAwaitingInputClosed === undefined ? {} : { onQuestionClosed: onAwaitingInputClosed }),
             ...(signal === undefined ? {} : { signal }),
           }),
         );
@@ -728,8 +743,8 @@ export function createToolInvoker(input: {
   };
 
   return {
-    async invoke({ request, run, recheck, recheckInput, now, onAwaiting, onAwaitingInput, signal }): Promise<ToolObservation> {
-      return one(request, run, recheck, now, onAwaiting, onAwaitingInput, signal, recheckInput);
+    async invoke({ request, run, recheck, recheckInput, now, onAwaiting, onAwaitingInput, onAwaitingInputClosed, signal }): Promise<ToolObservation> {
+      return one(request, run, recheck, now, onAwaiting, onAwaitingInput, signal, recheckInput, onAwaitingInputClosed);
     },
 
     registrationOf(name: string): ToolRegistration | undefined {

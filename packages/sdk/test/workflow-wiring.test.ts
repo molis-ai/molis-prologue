@@ -11,6 +11,7 @@ import {
   type Runtime,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -51,7 +52,7 @@ describe("接线：钩子挂在工具那道门上", () => {
   async function startRun() {
     const root = await runtime.workspace.authorize({ path: project });
     const { control, pack } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: root.ref,
       start: {
         protocol: "openai-compatible",
@@ -227,7 +228,7 @@ describe("接线：Run 里模型真的调得到这两件工具", () => {
     });
     const root = await runtime.workspace.authorize({ path: project });
     const { run } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      ...(await bound(runtime)),
       rootRef: root.ref,
       start: {
         protocol: "openai-compatible",

@@ -41,6 +41,7 @@ export function wireRunCollaborators(
     | "childStartBarrier"
     | "subagentRegistry"
     | "boards"
+    | "effects"
     | "delivery"
     | "buildInvoker"
   >,
@@ -83,7 +84,7 @@ export function wireRunCollaborators(
 > {
   const {
     runtimeConfig, ledgerFailures, live, systemTools, selectAdapter, fireObserved,
-    subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, delivery,
+    subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, effects, delivery,
     buildInvoker,
   } = scope;
   const {
@@ -102,6 +103,11 @@ export function wireRunCollaborators(
     emit: (event) => runCells.emitToRun?.(event),
     limits: config.agent.inputReminders,
     isCancelled: () => control.shouldStop(),
+    // 第四刀：任务图节点、待办、问题是这个 SDK 自己的事实，说明账经这几个窄口读，不 import 它们的实现。
+    session: session.ref.id,
+    todoIds: () => todo.items.map((one) => one.id),
+    nodeExists: async (board, node) => boards.get(mintRef("task-board", board)).nodes.some((one) => one.id === node),
+    pendingExists: async (id) => (await effects.pendings.read(mintRef("pending", id)))?.origin?.session === session.ref.id,
     ...(scope.input.appRefs === undefined
       ? {}
       : {
@@ -391,6 +397,9 @@ export function wireRunCollaborators(
       compactAboveTokens,
       ...(continueWhenCompactionFails ? { continueWhenCompactionFails } : {}),
       windowTokens,
+      // 派出在这一跑绑的节点底下：孩子的步骤是它的后代。
+      collaboration: () => runCells.collaboration?.binding,
+      ...(scope.input.collaborationHost === undefined ? {} : { collaborationHost: scope.input.collaborationHost }),
       boards: {
         store: boards,
         limits: config.orchestration.board,

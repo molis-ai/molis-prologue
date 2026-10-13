@@ -53,6 +53,13 @@
 - 节点种类 agent / tool / approval / checkpoint / synthesis，可开始/完成/失败/取消，整板也可取消。
 - 依赖是 DAG，dag-reduce 算出谁能跑。失败策略：连带失败、连带取消、或堵住依赖者。
 - plan-ingest 把某次 run/turn 的计划图灌进板，带哈希和幂等，避免同一份计划灌两次。
+- 节点有执行代次 `generation` 与有界的 `attempts`（P2b）：代次只在权威换手时加（交接 / 改派 / 取消 / 重试），来自执行的改图带 `scope: { node, generation }`，对不上报 `TASKBOARD_STALE_GENERATION`；`attemptOf(run)` 从 Run 找回节点与尝试；`waiting` / `needs-reconciliation` 两个新状态；明确失败的节点可 `retry`。
+- 一跑可以绑在一个节点上（P2c，`startAgentRun({ collaboration })`）：开跑前核节点与负责人，开尝试、Run 绑上、终态收场由 `composition/core/agent-run-collaboration.ts` 编排，板只提供 `beginAttempt` / `bindAttempt` / `settleAttempt` / `assertScope`；绑定的跑每次改图都带它那一代（`RunBinding`）。
+- 没绑的跑里 `dispatch-subagent` 与 `board-plan` / `board-revise` / `board-report` 不进名单、直调报 `TASKBOARD_NOT_BOUND`（P2d）；派子任务给孩子一个步骤（`node` 点名，或在自己的步骤底下新建），孩子绑它，没做完的在孩子结束时回到父亲。
+- 派出是有序的四步（P2e）：意图（孩子的步骤 + `dispatching` 的尝试）先上板，再问 App 协作口 `admitDispatch`，再起孩子的 Run（同一个开始键，接过那次尝试），Run 绑上去之后才有首个请求；App 拒绝（或抛错、答复不合规矩）就把步骤原样退回、尝试记 `refused`、零派出。
+- 重启后（P2f）板上没收场的尝试对账：被截断的 Run → 尝试与节点进 `needs-reconciliation` 等人裁定；Run 其实已结束 → `settled`；绑定之前就断了的 `dispatching` → `refused` 并把孩子的步骤交还派出方；读不清就不动、留一条痕。只关账，不替节点定成败。
+- agents 之间的信只在任务图上相邻的步骤之间走（P2g）：`session-send` / `session-inject` 要求绑定，位置从绑定和收件会话派生并由投递箱的 `admitScope` 核；回信反向、撤回同向；交接必须点名自己的未完成步骤。
+- 节点的 `origins` 与进展的 `inputs`（P2a，[统一协作合同](../../../../docs/slices/taskboard-collaboration.md)）：只指向输入（`InputRef`，归 Session），各最多 `MAX_BOARD_INPUT_REFS`（8）条，修订时累计、重复的不占数，超出整次拒绝、不截断；不存输入的状态。
 
 **后台调度**
 - missed-run-policy：skip / run_latest / catch_up_bounded。

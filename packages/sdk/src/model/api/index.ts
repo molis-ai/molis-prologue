@@ -2,6 +2,7 @@ export type {
   InputHandlingItem,
   InputImpact,
   InputKind,
+  InputPointer,
   InputTarget,
   InputTreatment,
   ModelEvent,

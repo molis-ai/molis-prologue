@@ -214,26 +214,28 @@ function typedDefault(value: unknown, type: PendingQuestionType, index: number):
   return { default: value };
 }
 
+/** 模型能拿这个编号在处理说明里指向问题（`pending` 目标）。 */
 function formatAskUserAnswer(settled: PendingSettlement): string {
+  const id = settled.pending.ref.id;
   if (settled.unavailable === true) {
     throw createPrologueError(
       "PENDING_ALREADY_SETTLED",
-      "This question has no recoverable answer.",
+      `This question (pending ${id}) has no recoverable answer.`,
     );
   }
   if (settled.pending.state === "cancelled") {
-    throw createPrologueError("CANCELLED", "This question was cancelled before it was answered.");
+    throw createPrologueError("CANCELLED", `This question (pending ${id}) was cancelled before it was answered.`);
   }
   if (settled.pending.state === "expired") {
-    throw createPrologueError("PENDING_EXPIRED", "This question expired before it was answered.");
+    throw createPrologueError("PENDING_EXPIRED", `This question (pending ${id}) expired before it was answered.`);
   }
   if (settled.picked !== undefined) {
-    return JSON.stringify({ kind: "questionnaire", picked: settled.picked });
+    return JSON.stringify({ kind: "questionnaire", picked: settled.picked, pending: id });
   }
   if (settled.value !== undefined) {
-    return JSON.stringify({ kind: "text", value: settled.value });
+    return JSON.stringify({ kind: "text", value: settled.value, pending: id });
   }
-  throw createPrologueError("PENDING_ALREADY_SETTLED", "This question has no recoverable answer.");
+  throw createPrologueError("PENDING_ALREADY_SETTLED", `This question (pending ${id}) has no recoverable answer.`);
 }
 
 /** 这一族的执行体。 */
@@ -241,9 +243,11 @@ export function agentTools(tool: ToolContext) {
   const { input, text } = tool;
 
   return {
-    async askUser({ args, gate, abort, origin, waitForInput, onQuestion, signal }: ToolCall): Promise<string> {
+    async askUser({ args, gate, abort, origin, waitForInput, onQuestion, onQuestionClosed, signal }: ToolCall): Promise<string> {
       // 问人走同一个等待实体，不给 Agent 另开一条「问」的路。
       const questions = parseAskUserQuestions(args.questions, input.askUserQuestionTypes);
+      // 为哪条输入问的：必须是这一跑读到的；没读到就**零问题**（下面还没开 Pending）。
+      const about = args.about === undefined ? undefined : tool.inputPointers([args.about], "about")[0];
       const source = origin ?? gate?.origin;
       const now = await input.now();
       const pending = await input.pendings.open(
@@ -253,6 +257,7 @@ export function agentTools(tool: ToolContext) {
           ttlMs: input.inputWaitTtlMs ?? 10 * 60 * 1000,
           ...(questions === undefined ? {} : { questions }),
           ...(source === undefined ? {} : { origin: source }),
+          ...(about === undefined ? {} : { about }),
         },
         now,
       );
@@ -261,11 +266,17 @@ export function agentTools(tool: ToolContext) {
         kind: pending.kind,
         why: pending.why,
         ...(pending.origin === undefined ? {} : { origin: pending.origin }),
+        ...(pending.about === undefined ? {} : { about: pending.about }),
       });
       const waitSignal = mergeAbort(abort, signal);
       try {
         const waiting = input.pendings.whenSettled(pending.ref, now, waitSignal.signal);
         const settled = waitForInput === undefined ? await waiting : await waitForInput(waiting);
+        // 落定了就在账上记一笔（只带引用），再把结果交回模型。
+        const state = settled.pending.state;
+        if (state === "settled" || state === "expired" || state === "cancelled") {
+          onQuestionClosed?.({ pendingRef: settled.pending.ref, state, ...(pending.about === undefined ? {} : { about: pending.about }) });
+        }
         return formatAskUserAnswer(settled);
       } finally {
         waitSignal.dispose();
@@ -284,9 +295,11 @@ export function agentTools(tool: ToolContext) {
         const entries = (args["items"] as readonly Record<string, unknown>[]).map((one) => ({
           text: text(one["text"], "text"),
           ...(typeof one["nodeRef"] === "string" ? { nodeRef: one["nodeRef"] } : {}),
+          ...(one["id"] === undefined ? {} : { id: one["id"] as string }),
         }));
         input.todo.replace(entries);
-        return `todo: ${entries.length} item(s) recorded`;
+        // 回编号：模型才能在处理说明里指向其中一条，也才能按编号改状态。
+        return [`todo: ${entries.length} item(s) recorded`, ...input.todo.items.map((one) => `${one.id}: ${one.text}`)].join("\n");
       }
       input.todo.setState(text(args["id"], "id"), text(args["state"], "state") as TodoState);
       const one = input.todo.items.find((item) => item.id === args["id"]);
@@ -300,7 +313,11 @@ export function agentTools(tool: ToolContext) {
         );
       }
       // 形状与按处理方式的必填、「读到」与目标的核对都在说明账里；这里只转交。
-      return input.acknowledgeInputs(args["items"], callId === undefined ? {} : { toolCallId: callId });
+      const binding = input.collaboration?.();
+      return input.acknowledgeInputs(args["items"], {
+        ...(callId === undefined ? {} : { toolCallId: callId }),
+        ...(binding === undefined ? {} : { binding }),
+      });
     },
     async leavePlan({ gate }: ToolCall): Promise<string> {
       // 没有出口的模式不给出口。ask 只读且**没有出口**——这正是它和

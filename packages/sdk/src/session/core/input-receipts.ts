@@ -44,6 +44,20 @@ export interface InputReceipt {
   readonly handling?: InputHandling;
   /** 说明过几次（改口会再说一次）。没说明过就不给。 */
   readonly handlingRevisions?: number;
+  /**
+   * 为这条输入问出去的问题（`ask-user` 的 `about` 指着它），按问的顺序。没有就不给这一栏。
+   * 只从这本账推：问题的真实状态归 Pending，App 以它为准——账上说不清的记 `unresolved`。
+   */
+  readonly questions?: readonly InputQuestionReceipt[];
+}
+
+/**
+ * 一个为某条输入问的问题在这本账上的样子（[第四刀](../../../../../docs/slices/input-board-refs.md)）。
+ * `unresolved`：这一跑已经结束，账上却没有它的落定（例如宿主在等回答时崩了）。不猜成取消，以 Pending 为准。
+ */
+export interface InputQuestionReceipt {
+  readonly pending: string;
+  readonly state: "open" | "settled" | "expired" | "cancelled" | "unresolved";
 }
 
 /**
@@ -70,6 +84,8 @@ type Draft = {
  */
 export function projectInputReceipts(events: readonly ModelEvent[]): readonly InputReceipt[] {
   const receipts = new Map<string, Draft>();
+  /** 问题编号 → 它是为哪条输入问的、现在什么样；按问的顺序。 */
+  const asked = new Map<string, { input: string; state: InputQuestionReceipt["state"] }>();
   let ended: InputReceipt["endedBy"];
   for (const event of events) {
     if (event.type === "prompt") {
@@ -122,6 +138,19 @@ export function projectInputReceipts(events: readonly ModelEvent[]): readonly In
       }
       continue;
     }
+    if (event.type === "awaiting-input") {
+      if (event.about !== undefined && !asked.has(event.pendingRef.id)) {
+        asked.set(event.pendingRef.id, { input: event.about.input, state: "open" });
+      }
+      continue;
+    }
+    if (event.type === "pending-settled" || event.type === "pending-expired" || event.type === "pending-cancelled") {
+      const question = asked.get(event.pendingRef.id);
+      if (question !== undefined && question.state === "open") {
+        question.state = event.type === "pending-settled" ? "settled" : event.type === "pending-expired" ? "expired" : "cancelled";
+      }
+      continue;
+    }
     if (event.type === "steer-withdrawn") {
       const receipt = receipts.get(event.steerId);
       if (receipt !== undefined && receipt.state === "accepted") {
@@ -140,6 +169,11 @@ export function projectInputReceipts(events: readonly ModelEvent[]): readonly In
       receipt.state = "unread";
       receipt.endedBy = ended;
     }
+    const questions = [...asked.entries()]
+      .filter(([, question]) => question.input === receipt.steerId)
+      .map(([pending, question]) =>
+        Object.freeze({ pending, state: ended !== undefined && question.state === "open" ? "unresolved" as const : question.state }));
+    if (questions.length > 0) receipt.questions = Object.freeze(questions);
     return Object.freeze(receipt as InputReceipt);
   }));
 }

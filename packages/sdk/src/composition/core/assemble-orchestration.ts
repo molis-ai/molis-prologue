@@ -4,6 +4,7 @@
  * 这几张表只记这台 Runtime 的进程内事实，互相之间有依赖，所以顺序固定。
  */
 
+import { admitEnvelopeScope } from "./envelope-scope.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { createModelResponses } from "./model-response.js";
 import { createDeliveryBox, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
@@ -336,6 +337,8 @@ export function assembleDeliveryAndWaits(
     // 这台 Runtime 上建过或打开过的 Session 才收得到信。
     // **一个从没见过的引用不该收信**——那要么是打错了，要么是别的应用的。
     canReceive: (session) => knownSessions.has(session.id),
+    // agents 受众的信只在任务图上相邻的步骤之间走；位置不合规矩的信不入队。
+    admitScope: (request, original) => admitEnvelopeScope(boards, request, original),
     limits: runtimeConfig.delivery,
   });
   const clockMs = async (): Promise<number> => (await input.host.readClock()).wallTimeMs;
