@@ -541,6 +541,8 @@ export interface TaskBoardStore {
    * 写入方在**同一个同步段里**先问这一句再写，两步之间没有别的调用能插进来。
    */
   assertScope(ref: ExactRef<"task-board">, scope: BoardScope): void;
+  /** 这个 Runtime 上读得到的所有板（引用）。重启对账要逐块看，App 也用它列板。 */
+  refs(): readonly ExactRef<"task-board">[];
   /** 一个 Run 是哪个节点的哪次尝试；没有就是 `undefined`。跨板查。 */
   attemptOf(run: ExactRef<"run">): { readonly board: ExactRef<"task-board">; readonly node: string; readonly attempt: string; readonly generation: number } | undefined;
   /**
@@ -1505,6 +1507,10 @@ export function createTaskBoardStore(
 
     assertScope(ref, scope) {
       checkScope(heldOf(ref), scope);
+    },
+
+    refs() {
+      return [...boards.values()].map((held) => held.ref);
     },
 
     attemptOf(run) {
