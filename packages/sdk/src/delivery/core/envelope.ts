@@ -27,6 +27,16 @@ export type EnvelopeState =
   | "expired"
   | "cancelled";
 
+/**
+ * 一封 agents 受众的信在任务图上的位置：同一张图里，发送的步骤（`from`）和收件的步骤（`to`）。
+ * 由发送一侧从受信的跑上下文派生，不是模型给的；投递前经装配根接的窄口核（`admitScope`）。
+ */
+export interface EnvelopeScope {
+  readonly board: string;
+  readonly from: string;
+  readonly to: string;
+}
+
 export interface EnvelopeInput {
   readonly to: ExactRef<"session">;
   readonly from: ExactRef<"session">;
@@ -53,6 +63,8 @@ export interface EnvelopeInput {
   readonly audience?: "agents" | "people";
   /** Who sent it, for its history (a person, when the App sends for one). */
   readonly by?: string;
+  /** Where on the task graph it travels between: required for an agents envelope of the kinds the graph rules over. */
+  readonly scope?: EnvelopeScope;
 }
 
 /** An App's own reference, carried by an envelope as it is. */
@@ -103,6 +115,7 @@ export interface Envelope {
   readonly inReplyTo?: ExactRef<"envelope">;
   readonly awaitReply?: boolean;
   readonly sentAtMs: number;
+  readonly scope?: EnvelopeScope;
 }
 
 /** What happened to an envelope, for whoever delivers it. */
@@ -231,6 +244,11 @@ export function createDeliveryBox(input: {
   readonly newId: () => string;
   /** 收件人存在且有权。**不存在、已关、越权，发出前拒绝。** */
   readonly canReceive: (session: ExactRef<"session">) => boolean;
+  /**
+   * 投递前问一句这封信的位置合不合规矩（任务图那一侧的窄口，装配根接线）。不合就抛，信不入队、零投递。
+   * `original` 按引用读一封已有的信，核回信用。不给就不核位置（单独用投递箱的场合）。
+   */
+  readonly admitScope?: (request: EnvelopeInput, original: (ref: ExactRef<"envelope">) => Envelope | undefined) => void;
   readonly limits?: DeliveryLimits;
   /** Where envelopes are kept. Not given: they live only as long as the process, as before. */
   readonly store?: EnvelopeRowStore;
@@ -300,6 +318,7 @@ export function createDeliveryBox(input: {
       ...(entry.input.inReplyTo === undefined ? {} : { inReplyTo: entry.input.inReplyTo }),
       ...(entry.input.awaitReply === true ? { awaitReply: true } : {}),
       sentAtMs: entry.sentAtMs,
+      ...(entry.input.scope === undefined ? {} : { scope: { ...entry.input.scope } }),
     };
   };
 
@@ -324,7 +343,8 @@ export function createDeliveryBox(input: {
       const existing = byKey.get(request.idempotencyKey);
       if (existing !== undefined) {
         const previous = held.get(existing) as Held;
-        if (previous.input.body !== request.body || previous.input.to.id !== request.to.id) {
+        if (previous.input.body !== request.body || previous.input.to.id !== request.to.id ||
+            JSON.stringify(previous.input.scope ?? null) !== JSON.stringify(request.scope ?? null)) {
           throw createPrologueError(
             "DELIVERY_CONFLICT",
             "That idempotency key was already used for different content.",
@@ -332,6 +352,11 @@ export function createDeliveryBox(input: {
         }
         return view(previous, nowMs);
       }
+      // 位置。**不合规矩的信不入队**：跨图、越级、伪造身份、伪回信都在这里停，零投递。
+      input.admitScope?.(request, (ref) => {
+        const found = held.get(ref.id);
+        return found === undefined ? undefined : view(found, nowMs);
+      });
       // 三、体积与跳数。
       const forPeople = request.audience === "people";
       const maxBody = forPeople ? Math.max(limits.maxBodyChars, limits.maxPeopleBodyChars ?? 20_000) : limits.maxBodyChars;

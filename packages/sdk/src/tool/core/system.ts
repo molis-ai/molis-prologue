@@ -157,9 +157,9 @@ export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
 /**
  * 只有绑定了任务图节点的跑才用得上的协作工具：没绑的跑里它们**不进这一跑的工具名单**，绕过名单直接调用报
  * `TASKBOARD_NOT_BOUND`，零派出、零改图（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「绑定」）。
- * `board-read` 不在内，谁都能读；`session-send` 的无板交接另随信封 `scope` 一刀处理。
+ * `board-read` 不在内，谁都能读。`session-send` / `session-inject` 在内：agents 之间的信只在任务图相邻的步骤之间走。
  */
-export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["dispatch-subagent", "board-plan", "board-revise", "board-report"];
+export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["dispatch-subagent", "board-plan", "board-revise", "board-report", "session-send", "session-inject"];
 
 export interface SystemToolAvailability {
   readonly name: SystemToolName;
@@ -633,10 +633,11 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "session-send",
     description:
-      "Send one envelope to another session in this app. Delivered is not accepted, and accepted is " +
-      "not completed. A handoff gives the recipient part of your work: say in the body what it takes over and how far " +
-      "you got; if your run has a plan with steps assigned to you, also name those steps with board and steps, " +
-      "otherwise leave board and steps out. A notice can go to several sessions at once with recipients.",
+      "Send one envelope to another session in this app. It travels between steps of the task graph your run is bound " +
+      "to: the recipient must hold a step next to yours (its parent, a child, or a sibling under the same parent). " +
+      "Delivered is not accepted, and accepted is not completed. A handoff gives the recipient part of your work: name " +
+      "in steps the unfinished steps assigned to you that it takes over, and say in the body how far you got. A notice " +
+      "can go to several sessions at once with recipients.",
     parameters: {
       type: "object",
       properties: {
@@ -657,11 +658,11 @@ const BLUEPRINTS: readonly Blueprint[] = [
           type: "boolean",
           description: "Optional: you will wait for the answer before doing what depends on it. End your turn after sending; you are resumed when it is answered or the other work is done.",
         },
-        board: { type: "string", description: "Only with a handoff of plan steps: the id of the task board of your plan that holds them. Leave out when you have no plan." },
+        board: { type: "string", description: "Only with a handoff: the task board of your plan that holds the steps. It defaults to the board your run is bound to; naming another one is refused." },
         steps: {
           type: "array",
           items: { type: "string" },
-          description: "Only with board: node ids of unfinished steps assigned to you that the recipient takes over; they change hands when it is sent.",
+          description: "Required with a handoff: node ids of unfinished steps assigned to you that the recipient takes over; they change hands when it is sent.",
         },
       },
       required: ["kind", "body", "idempotencyKey"],

@@ -798,6 +798,7 @@ export type {
   DeliveryLimits,
   Envelope,
   EnvelopeInput,
+  EnvelopeScope,
   EnvelopeKind,
   EnvelopeState,
   EnvelopeEvent,

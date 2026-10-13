@@ -11,7 +11,7 @@
  */
 
 import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
-import { createDeliveryBox } from "../../delivery/core/index.js";
+import { createDeliveryBox, type EnvelopeScope } from "../../delivery/core/index.js";
 import { createPrologueError, fingerprintText, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { openCollaborationAttempt, settleCollaborationAttempt, type CollaborationCell } from "./agent-run-collaboration.js";
 import {
@@ -61,6 +61,7 @@ import {
   type SubagentStartedObserver,
 } from "./subagent-workspaces.js";
 import { createSystemToolRunner } from "./system-tools.js";
+import { deriveEnvelopeScope } from "./envelope-scope.js";
 import type { SessionControlSurface, TaskBoardSurface } from "./system-tools-context.js";
 
 export function sessionControlSurface(deps: {
@@ -69,8 +70,22 @@ export function sessionControlSurface(deps: {
   readonly runtime: Runtime;
   readonly delivery: ReturnType<typeof createDeliveryBox>;
   readonly session: Session;
+  /**
+   * 这一跑绑的位置（每次现取）和板：给了，这一跑发出的每封信都带上它在任务图上的位置——从绑定和收件会话派生，
+   * 不是模型给的——并先核发送方当前的代次（节点换手之后旧的跑发不出去）。
+   */
+  readonly collaboration?: () => RunBinding | undefined;
+  readonly boards?: TaskBoardStore;
 }): SessionControlSurface {
   const { knownSessions, sessionDeps, runtime, delivery, session } = deps;
+  /** 同一个同步段里：核发送方的代次，再派生位置。紧挨着 `delivery.send` 调。 */
+  const placed = (to: string, kind: string, inReplyTo?: string): { readonly scope?: EnvelopeScope } => {
+    const bound = deps.collaboration?.();
+    if (bound === undefined || deps.boards === undefined) return {};
+    deps.boards.assertScope(mintRef("task-board", bound.board), bound);
+    const replyTo = inReplyTo === undefined ? undefined : delivery.get(mintRef("envelope", inReplyTo));
+    return { scope: deriveEnvelopeScope(deps.boards, bound, to, replyTo, kind) };
+  };
   return {
     async listSessions() {
       // 只给引用。**读回来的是数据**，不带标题正文。
@@ -102,6 +117,7 @@ export function sessionControlSurface(deps: {
       return child.ref.id;
     },
     async send(request) {
+      const nowMs = (await runtime.readClock()).wallTimeMs;
       const envelope = delivery.send(
         {
           to: mintRef("session", request.to),
@@ -111,8 +127,9 @@ export function sessionControlSurface(deps: {
           idempotencyKey: request.idempotencyKey,
           ...(request.inReplyTo === undefined ? {} : { inReplyTo: mintRef("envelope", request.inReplyTo) }),
           ...(request.awaitReply === true ? { awaitReply: true } : {}),
+          ...placed(request.to, request.kind, request.inReplyTo),
         },
-        (await runtime.readClock()).wallTimeMs,
+        nowMs,
       );
       // Kept before the model is told it was sent.
       await delivery.flush();
@@ -135,6 +152,7 @@ export function sessionControlSurface(deps: {
     async inject(request) {
       // 注入**走投递**，由收件 Session 自己的写入口接进去——
       // 不直写它的事件账本。
+      const nowMs = (await runtime.readClock()).wallTimeMs;
       const envelope = delivery.send(
         {
           to: mintRef("session", request.session),
@@ -142,8 +160,9 @@ export function sessionControlSurface(deps: {
           kind: "inject",
           body: request.text,
           idempotencyKey: request.idempotencyKey,
+          ...placed(request.session, "inject"),
         },
-        (await runtime.readClock()).wallTimeMs,
+        nowMs,
       );
       return { id: envelope.ref.id, state: envelope.state };
     },
