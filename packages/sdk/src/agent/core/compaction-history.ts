@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import {
   createConservativeCounter,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
@@ -55,6 +55,8 @@ export type AgentHistoryRecord = WireMessage & {
    * 产出这组原生块的目标。换协议/地址/模型时不能把旧思考当新目标原生内容。
    */
   readonly nativeTarget?: NativeContinuationTarget;
+  /** 这一步的窗口图。送上线时换成当次占位串，不把字节留在历史里。 */
+  readonly imageRef?: ExactRef<"resource">;
 };
 
 export type AgentOpeningMessage = {
@@ -108,6 +110,7 @@ export function openingToHistory(
 function toWireMessage(
   record: AgentHistoryRecord,
   target?: NativeContinuationTarget,
+  images?: ReadonlyMap<string, string>,
 ): WireMessage {
   if (record.kind === "assistant-tools") {
     const native =
@@ -126,7 +129,23 @@ function toWireMessage(
     };
   }
   if (record.kind === "tool-result") {
-    return { kind: "tool-result", callId: record.callId, name: record.name, text: record.text };
+    if (record.imageRef === undefined) {
+      return { kind: "tool-result", callId: record.callId, name: record.name, text: record.text };
+    }
+    const placeholder = images?.get(record.callId);
+    if (placeholder === undefined) {
+      throw createPrologueError(
+        "RESOURCE_NOT_PUBLISHED",
+        "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
+      );
+    }
+    return {
+      kind: "tool-result",
+      callId: record.callId,
+      name: record.name,
+      text: record.text,
+      image: { placeholder, mediaType: "image/png" },
+    };
   }
   if (record.retained === true) {
     return {
@@ -145,8 +164,9 @@ function toWireMessage(
 export function historyToWire(
   history: readonly AgentHistoryRecord[],
   target?: NativeContinuationTarget,
+  images?: ReadonlyMap<string, string>,
 ): readonly WireMessage[] {
-  return history.map((record) => toWireMessage(record, target));
+  return history.map((record) => toWireMessage(record, target, images));
 }
 
 function sameNativeTarget(left: NativeContinuationTarget, right: NativeContinuationTarget): boolean {
@@ -618,6 +638,7 @@ export function toolResultRecord(input: {
   readonly text: string;
   /** 只读工具的观察可以再调一次拿回来；改世界的回执不行。不说就是不知道。 */
   readonly rereadable?: boolean;
+  readonly imageRef?: ExactRef<"resource">;
 }): AgentHistoryRecord {
   const origin = toolOrigin(input.name, input.callId);
   return {
@@ -628,5 +649,6 @@ export function toolResultRecord(input: {
     source: "tool-result",
     ...(origin === undefined ? {} : { origin }),
     ...(input.rereadable === undefined ? {} : { rereadable: input.rereadable }),
+    ...(input.imageRef === undefined ? {} : { imageRef: input.imageRef }),
   };
 }

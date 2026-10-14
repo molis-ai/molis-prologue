@@ -347,7 +347,21 @@ function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
     pendingResults.push({
       type: "tool_result",
       tool_use_id: message.callId,
-      content: message.text,
+      // 没有图时仍是纯文本。有图时图只在这一条工具结果里，不挂到开头的用户消息上。
+      content:
+        message.image === undefined
+          ? message.text
+          : [
+              { type: "text", text: message.text },
+              {
+                type: "image",
+                source: {
+                  type: "base64",
+                  media_type: message.image.mediaType,
+                  data: message.image.placeholder,
+                },
+              },
+            ],
     });
   }
   flushResults();

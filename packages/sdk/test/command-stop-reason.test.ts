@@ -246,6 +246,7 @@ describe("命令停止原因：执行层区分期限与人工取消", () => {
     await waitUntil(join(project, "started.txt"));
     fire?.();
     const text = await observed;
+    if (typeof text !== "string") throw new Error("a command result is text");
     expect(text.startsWith("exit timed-out")).toBe(true);
     const check = evidence.checksSoFar()[0];
     expect(check?.stopReason).toBe("timed-out");

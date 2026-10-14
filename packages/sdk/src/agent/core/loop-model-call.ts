@@ -259,16 +259,53 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
     concludeHalt, stopIfHalted, prefix, applyModelBoundary, compactOnce,
   } = scope;
   const parserEmit = createParserEmit(scope, turnState);
+  // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
+  const sentHistory =
+    input.guards.microCompaction === undefined
+      ? history
+      : microCompactObservations(history, input.guards.microCompaction);
+  /** 这一步窗口图的占位串。只服务这一次模型调用，不写进历史。 */
+  const windowPlaceholders = new Map<string, string>();
+  let windowSubstitutions: BoundAttachments["substitutions"] = [];
+  try {
+    const pictured: { callId: string; ref: NonNullable<(typeof sentHistory)[number]["imageRef"]> }[] = [];
+    for (const record of sentHistory) {
+      if (record.kind === "tool-result" && record.imageRef !== undefined) {
+        pictured.push({ callId: record.callId, ref: record.imageRef });
+      }
+    }
+    if (pictured.length > 0) {
+      // 和开头的附件分开绑：两次随机段不同，占位串不会撞车。
+      const embedded = input.work.bindAttachments(
+        pictured.map((one) => ({ ref: one.ref, as: "original" as const })),
+        (await input.run.now()).wallTimeMs,
+      );
+      if (embedded.wire.length !== pictured.length) {
+        throw createPrologueError(
+          "RESOURCE_NOT_PUBLISHED",
+          "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
+        );
+      }
+      for (const [index, one] of pictured.entries()) {
+        const placeholder = embedded.wire[index]?.placeholder;
+        if (placeholder === undefined || windowPlaceholders.has(one.callId)) {
+          throw createPrologueError(
+            "RESOURCE_NOT_PUBLISHED",
+            "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
+          );
+        }
+        windowPlaceholders.set(one.callId, placeholder);
+      }
+      windowSubstitutions = embedded.substitutions;
+    }
+  } catch (error) {
+    done({ type: "failed", error: errorFromUnknown(error) });
+    return "end";
+  }
   /** 这一轮真正送上线的那一份：配方在前，发生过的事在后。元数据在这里剥掉。 */
   const wire = (target?: NativeContinuationTarget): readonly WireMessage[] => [
     ...prefix(),
-    // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
-    ...historyToWire(
-      input.guards.microCompaction === undefined
-        ? history
-        : microCompactObservations(history, input.guards.microCompaction),
-      target,
-    ),
+    ...historyToWire(sentHistory, target, windowPlaceholders),
   ];
   /*
    * 主目标排头，备选跟在后面。**没配备选就只有一个目标**，这条链
@@ -367,7 +404,10 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           endpoint: target.endpoint,
           credentialRef: target.credentialRef ?? input.recipe.start.credentialRef,
           body: ready.body,
-          attachments: bound.substitutions,
+          attachments:
+            windowSubstitutions.length === 0
+              ? bound.substitutions
+              : [...bound.substitutions, ...windowSubstitutions],
           timeoutMs: callTimeoutMs,
           authScheme: ready.authScheme,
           extraHeaders: ready.extraHeaders,

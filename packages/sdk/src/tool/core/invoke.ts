@@ -22,6 +22,23 @@ import type { ResourceStore } from "../../resource/core/index.js";
 import type { FrozenToolCatalog, ToolRegistration } from "./catalog.js";
 import type { SystemToolAvailability } from "./system.js";
 
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+const MAX_WINDOW_PNG_BYTES = 4_000_000;
+
+/** 一张目标窗口的 PNG。不是就停在这一步，不把别的字节送进模型。 */
+function assertWindowPng(bytes: Uint8Array): void {
+  if (
+    bytes.byteLength < PNG_SIGNATURE.length ||
+    bytes.byteLength > MAX_WINDOW_PNG_BYTES ||
+    PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)
+  ) {
+    throw createPrologueError(
+      "RESOURCE_PARSE_FAILED",
+      "This step's window picture is not one PNG, so it was not sent and the turn stops here.",
+    );
+  }
+}
+
 /** 观察上限。装配根按 `config.tool.observation` 发下来。 */
 interface ObservationLimits {
   readonly maxLines: number;
@@ -41,6 +58,11 @@ export interface ToolObservation {
   readonly truncated: boolean;
   /** 完整正文的引用。只有超限时才有。 */
   readonly resourceRef: ExactRef<"resource"> | undefined;
+  /**
+   * 这一步要给模型的一张窗口图。没有就是不给。
+   * 下一轮模型调用把它放进这一条工具结果，不改成每一步都发图。
+   */
+  readonly imageRef?: ExactRef<"resource">;
   /** 提醒消费方：这段东西来自外部，是数据不是指令。 */
   readonly untrusted: true;
 }
@@ -91,6 +113,9 @@ export interface InputQuestion {
   readonly origin?: EffectOrigin;
 }
 
+/** 工具回的是一段字，或一段字加这一步的窗口图。 */
+type ToolProduct = string | { readonly text: string; readonly image?: Uint8Array };
+
 export interface ToolRunner {
   (input: {
     readonly callId?: string;
@@ -119,7 +144,7 @@ export interface ToolRunner {
     readonly onQuestion?: (question: InputQuestion) => void;
     /** Run / 公开调用的取消。等人时结束这笔等待。 */
     readonly signal?: AbortSignal;
-  }): Promise<string>;
+  }): Promise<ToolProduct>;
   /**
    * 这个执行器**把哪几样交给它们的主人去做**。
    *
@@ -249,6 +274,11 @@ export function createToolInvoker(input: {
    */
   readonly hooks?: HookBus;
   /**
+   * 把这一步的窗口图交给 Host 暂存，回一个能绑上模型调用的引用。
+   * 不给的话，带图的那一步停住，不改成每一步都发图。
+   */
+  readonly holdWindowPicture?: (bytes: Uint8Array) => Promise<ExactRef<"resource">>;
+  /**
    * 这一笔是谁提的。**每次过门现取**，不在构造时冻住——同一条 Run 里
    * 接管之后就换人了，冻住的话之后每一笔待批都记着上一个角色的名字。
    *
@@ -371,6 +401,26 @@ export function createToolInvoker(input: {
     };
   };
 
+  /** 工具回的是字，或字加一张窗口图。图不是 PNG、或放不进资源，这一步就停，不改成每步都发图。 */
+  const finishObservation = async (
+    registration: ToolRegistration,
+    produced: ToolProduct,
+  ): Promise<ToolObservation> => {
+    const text = typeof produced === "string" ? produced : produced.text;
+    const image = typeof produced === "string" ? undefined : produced.image;
+    const observed = observe(registration, text);
+    if (image === undefined) return observed;
+    assertWindowPng(image);
+    const hold = input.holdWindowPicture;
+    if (hold === undefined) {
+      throw createPrologueError(
+        "RESOURCE_NOT_PUBLISHED",
+        "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
+      );
+    }
+    return { ...observed, imageRef: await hold(image) };
+  };
+
   /** 终态回执按回放键记着。**回放只回原回执，不重跑。** */
   const replayed = new Map<string, ToolObservation>();
 
@@ -437,7 +487,7 @@ export function createToolInvoker(input: {
         }
         if (hooked.rewritten !== undefined) { args = hooked.rewritten as Readonly<Record<string, unknown>>; checkArgs(registration, args); }
       }
-      return observe(registration, await run({ registration, args, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+      return await finishObservation(registration, await run({ registration, args, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
     }
 
     /*
@@ -620,7 +670,7 @@ export function createToolInvoker(input: {
       }
     };
 
-    let body = "";
+    let body: ToolProduct = "";
     let collectResult: (() => Promise<string>) | undefined;
     const afterDispatch = (collect: () => Promise<string>): void => { collectResult = collect; };
     try {
@@ -719,7 +769,7 @@ export function createToolInvoker(input: {
     } finally {
       deadline.clear();
     }
-    const observed = observe(registration, body);
+    const observed = await finishObservation(registration, body);
     if (replayKey !== undefined) {
       replayed.set(replayKey, observed);
     }
@@ -950,7 +1000,7 @@ function toolDeadline(
   name: string,
   onFire?: () => void | Promise<void>,
 ): {
-  race(work: Promise<string>): Promise<string>;
+  race(work: Promise<ToolProduct>): Promise<ToolProduct>;
   pause(): void;
   resume(): void;
   clear(): void;
@@ -992,7 +1042,7 @@ function toolDeadline(
 
   return {
     race: (work) =>
-      new Promise<string>((resolve, reject) => {
+      new Promise<ToolProduct>((resolve, reject) => {
         let settled = false;
         const finish = (apply: () => void): void => {
           if (settled) {

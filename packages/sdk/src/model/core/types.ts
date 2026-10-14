@@ -77,7 +77,17 @@ export type WireMessage =
        */
       native?: readonly NativeContentBlock[];
     }>
-  | Readonly<{ kind: "tool-result"; callId: string; name: string; text: string }>;
+  | Readonly<{
+      kind: "tool-result";
+      callId: string;
+      name: string;
+      text: string;
+      /**
+       * 树不够时这一步的窗口图。占位串只出现在协议的图片字段里，
+       * 由 Host 在派出时换成字节。没有就是这一步不带图。
+       */
+      image?: { readonly placeholder: string; readonly mediaType: "image/png" };
+    }>;
 
 /**
  * 这一轮为什么停下来。
