@@ -335,6 +335,78 @@ export class NodeIntake {
       closeSync(handle);
     }
   }
+
+  /**
+   * 收下驱动已经交上来的一张窗口图。
+   *
+   * 文件吸入那条路不经过这里：那条路的字节从磁盘进暂存。这一张图是驱动
+   * 的回执，字节已经在运行时里。收下之后和文件暂存同一份读法，模型请求
+   * 里仍然只有占位串。
+   */
+  async holdBytes(input: {
+    readonly stageId: string;
+    readonly bytes: Uint8Array;
+  }): Promise<IntakeReceipt> {
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(input.stageId)) {
+      throw createPrologueError(
+        "RESOURCE_INTAKE_DENIED",
+        "This step's window picture could not be held, so nothing was sent.",
+      );
+    }
+    if (this.published.has(input.stageId) || this.staged.has(input.stageId) || this.keys.has(input.stageId)) {
+      throw createPrologueError(
+        "RESOURCE_INTAKE_DENIED",
+        "This step's window picture could not be held, so nothing was sent.",
+      );
+    }
+    const mediaType = sniffMediaType(input.bytes.subarray(0, 16));
+    if (mediaType !== "image/png") {
+      throw createPrologueError(
+        "RESOURCE_PARSE_FAILED",
+        "This step's window picture is not one PNG, so it was not sent and the turn stops here.",
+      );
+    }
+    const hash = createHash("sha256");
+    const key = randomBytes(32);
+    const target = this.file("published", input.stageId);
+    const temp = `${target}.partial`;
+    let sink: number | undefined;
+    try {
+      sink = openSync(temp, "w", 0o600);
+      let written = 0;
+      while (written < input.bytes.byteLength) {
+        const end = Math.min(input.bytes.byteLength, written + COPY_CHUNK);
+        const plain = Buffer.from(input.bytes.subarray(written, end));
+        hash.update(plain);
+        const sealed = this.seal(key, plain);
+        writeSync(sink, sealed, 0, sealed.byteLength);
+        written = end;
+      }
+      fsyncSync(sink);
+    } catch {
+      rmSync(temp, { force: true });
+      throw createPrologueError(
+        "RESOURCE_INTAKE_DENIED",
+        "This step's window picture could not be held, so nothing was sent.",
+      );
+    } finally {
+      if (sink !== undefined) {
+        closeSync(sink);
+      }
+    }
+    try {
+      renameSync(temp, target);
+    } catch {
+      rmSync(temp, { force: true });
+      throw createPrologueError(
+        "RESOURCE_INTAKE_DENIED",
+        "This step's window picture could not be held, so nothing was sent.",
+      );
+    }
+    this.keys.set(input.stageId, key);
+    this.published.add(input.stageId);
+    return { byteLength: input.bytes.byteLength, digest: hash.digest("hex"), mediaType };
+  }
 }
 
 /**

@@ -41,6 +41,7 @@ describe("读工作区图片给模型", () => {
   it("回的是引用和形状，**不是字节**", async () => {
     const { call } = await ready();
     const said = await call("shot.png");
+    if (typeof said !== "string") throw new Error("an image read is a reference, not a window picture");
     expect(said).toContain("image/png");
     expect(said).toMatch(/\d+ bytes/);
     // 整份 base64 不在里面。
@@ -51,6 +52,7 @@ describe("读工作区图片给模型", () => {
   it("磁盘路径不进观察——那是本机布局", async () => {
     const { call } = await ready();
     const said = await call("shot.png");
+    if (typeof said !== "string") throw new Error("an image read is a reference, not a window picture");
     expect(said).not.toContain(tmpdir());
     expect(said).not.toContain("/img-");
   });
@@ -58,6 +60,7 @@ describe("读工作区图片给模型", () => {
   it("引用真的取得到那份字节", async () => {
     const { runtime, call } = await ready();
     const said = await call("shot.png");
+    if (typeof said !== "string") throw new Error("an image read is a reference, not a window picture");
     const id = said.split(" ")[1] as string;
     const chunk = await runtime.resources.readChunk({ kind: "resource", id, revision: 1 }, 0, 8);
     // 头八个字节就是 PNG 的签名。
@@ -92,6 +95,7 @@ describe("读工作区图片给模型", () => {
   it("`digest` 是**整份**的身份，不随读的那一块变", async () => {
     const { runtime, call } = await ready();
     const said = await call("shot.png");
+    if (typeof said !== "string") throw new Error("an image read is a reference, not a window picture");
     const id = said.split(" ")[1] as string;
     const ref = { kind: "resource" as const, id, revision: 1 };
     const head = await runtime.resources.readChunk(ref, 0, 4);

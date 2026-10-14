@@ -403,6 +403,51 @@ export function assembleToolDeps(
         cells.nextId += 1;
         return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
       },
+      holdWindowPicture: async (bytes) => {
+        cells.nextId += 1;
+        const stageId = `window-${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+        const intake = input.host.intake;
+        if (intake !== undefined) {
+          const receipt = await intake.holdBytes({ stageId, bytes });
+          try {
+            const ref = resources.adoptHostBytes(
+              {
+                stageId,
+                byteLength: receipt.byteLength,
+                digest: receipt.digest,
+                label: "target window",
+                mediaType: receipt.mediaType,
+              },
+              (offset, length) => intake.read({ stageId, offset, length }),
+              async () => {
+                await intake.destroy({ stageIds: [stageId] });
+              },
+            );
+            resources.publishHostBytes(ref);
+            return ref;
+          } catch (error) {
+            await intake.destroy({ stageIds: [stageId] });
+            throw error;
+          }
+        }
+        // 内存 Host 没有吸入区。字节留在读回调里，请求体里仍是占位串。
+        const ref = resources.adoptHostBytes(
+          {
+            stageId,
+            byteLength: bytes.byteLength,
+            digest: "window",
+            label: "target window",
+            mediaType: "image/png",
+          },
+          async (offset, length) => {
+            const slice = bytes.subarray(offset, Math.min(bytes.byteLength, offset + length));
+            return { bytes: slice, done: offset + slice.byteLength >= bytes.byteLength };
+          },
+          async () => undefined,
+        );
+        resources.publishHostBytes(ref);
+        return ref;
+      },
     });
   return {
     sharedSystemToolDeps,

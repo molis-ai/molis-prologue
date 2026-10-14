@@ -879,6 +879,7 @@ describe("模型这条路", () => {
     const observeTool = tool("surface-observe");
     const actTool = tool("surface-act");
     const seen = await runner({ registration: observeTool, args: { target: target.ref.id, kind: "window-metadata" } });
+    if (typeof seen !== "string") throw new Error("an observation is text");
     const observationId = /observation (\S+)/u.exec(seen)?.[1] ?? "";
 
     // 动作那一路：看过之后人接手了——准备不问，执行前那一问拦住。

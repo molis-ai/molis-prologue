@@ -2,7 +2,7 @@
  * **跑工具**：这一轮模型要调的那一批。
  */
 
-import { createPrologueError, errorFromUnknown } from "../../kernel/core/index.js";
+import { createPrologueError, errorFromUnknown, type ExactRef } from "../../kernel/core/index.js";
 import { screenInbound, withReminders, withReminderTexts } from "../../context/core/index.js";
 import { isToolAllowed } from "./start-input.js";
 import { assistantToolsRecord, toolResultRecord } from "./compaction-history.js";
@@ -55,7 +55,9 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     let text: string;
     let errorCode: string | undefined;
     /** 整份被卸到哪。没卸就是 `undefined`。 */
-    let offloaded: import("../../kernel/core/index.js").ExactRef<"resource"> | undefined;
+    let offloaded: ExactRef<"resource"> | undefined;
+    /** 这一步的窗口图。失败的调用不带。 */
+    let windowImage: ExactRef<"resource"> | undefined;
     try {
       const early = earlyStarts.get(call.id);
       if (early === undefined) {
@@ -81,6 +83,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       // 整份太大时被卸到资源里。**引用单独带出去**，让事件账能直接
       // 跳过去——从正文里刮一个 id 出来不算「查得到」。
       offloaded = observed.resourceRef;
+      windowImage = observed.imageRef;
     } catch (error) {
       const mapped = errorFromUnknown(error);
       errorCode = mapped.code;
@@ -145,7 +148,13 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     // **下一轮的模型前缀里只留有界的那一截。** 整份在资源里，事件账
     // 指得过去；把它整份灌回去，两三次工具调用就能把窗口吃光。
     const again = rereadable(call.name);
-    history.push(toolResultRecord({ callId: call.id, name: call.name, text: shown, ...(again === undefined ? {} : { rereadable: again }) }));
+    history.push(toolResultRecord({
+      callId: call.id,
+      name: call.name,
+      text: shown,
+      ...(again === undefined ? {} : { rereadable: again }),
+      ...(windowImage === undefined ? {} : { imageRef: windowImage }),
+    }));
     if (stopIfHalted(turnState.pending.slice(index + 1), true)) {
       return "end";
     }

@@ -683,6 +683,7 @@ export type {
   SurfaceRefusalReason,
   UiAssessment,
   UiReadiness,
+  UiActPicture,
   UiAction,
   UiControl,
   UiControlDeps,

@@ -14,6 +14,7 @@ export {
   type SurfaceRefusalReason,
   type UiAssessment,
   type UiReadiness,
+  type UiActPicture,
   type UiAction,
   type UiControl,
   type UiControlDeps,
