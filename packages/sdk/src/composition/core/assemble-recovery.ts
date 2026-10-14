@@ -17,10 +17,10 @@ import { recoverAttempts } from "./attempt-recovery.js";
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "waits" | "continuations">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "waits" | "continuations" | "checkLane">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
-    boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations,
+    boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane,
   } = scope;
 
   // 把已发布的血缘和保留窗口读回来。**不读就等于每次重启血缘都是空的**
@@ -36,6 +36,8 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   // Commands recorded running by the process that is gone are cut off; waits are read back here and looked at once the
   // questions they may rest on are back too (below).
   await background.hydrate(await clockMs());
+  // The check lane first: a look it had in flight is void once the waits read back move their looks to a new generation.
+  await checkLane.hydrate();
   await waits.hydrate();
   /*
    * **队列也读回来。** 不读的话，「重启恢复队列」就只是一句注释——

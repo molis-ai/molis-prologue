@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type CollaborationHost, type Continuation, type ModelEvent, type PrologueHost, type Run, type Runtime } from "../src/index.js";
-import { createTaskBoardStore, createWaitRegistry, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
+import { createTaskBoardStore, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -92,7 +92,7 @@ describe("登记表这一侧：提前继续、步骤不再持有的等待、交�
     const board: string[] = [];
     const waits = createWaitRegistry({
       newId: (() => { let n = 0; return () => `w${String(++n)}`; })(), now,
-      limits: { maxDeadlineMs: 10_000, maxConditions: 3, maxReasonChars: 200, autoContinue: true },
+      limits: { maxDeadlineMs: 10_000, maxConditions: 3, maxReasonChars: 200, autoContinue: true, external: DEFAULT_EXTERNAL_LIMITS },
       board: {
         arm: async ({ scope, wait }) => { board.push(`arm ${scope.node} ${wait.id}`); },
         settle: async ({ node, wait, outcome }) => { board.push(`settle ${node} ${wait.id} ${outcome}`); },

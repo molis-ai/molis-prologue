@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBackgroundRegistry, createWaitRegistry, describeWait, judgeWait, type BackgroundTask, type WaitArrangement, type WaitCondition } from "../src/orchestration/core/index.js";
+import { createBackgroundRegistry, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, judgeWait, type BackgroundTask, type WaitArrangement, type WaitCondition } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 /** A Host whose background commands the test drives: what they print, and when and how they end. */
@@ -101,7 +101,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     let n = 0;
     const make = (store = kept.store) => createWaitRegistry({
       newId: () => `w${String(++n)}`, now, store,
-      limits: { maxDeadlineMs: 10_000, maxConditions: 3, maxReasonChars: 200, autoContinue: true },
+      limits: { maxDeadlineMs: 10_000, maxConditions: 3, maxReasonChars: 200, autoContinue: true, external: DEFAULT_EXTERNAL_LIMITS },
       board: {
         arm: async ({ scope, wait }) => {
           if (failBoardArm) throw Object.assign(new Error("already armed"), { code: "WAIT_ALREADY_ARMED" });

@@ -282,6 +282,8 @@ export interface RuntimeScope {
   readonly lineageOf: (sessionId: string) => Set<string>;
   readonly toldTasks: Set<string>;
   readonly continuations: ContinuationDriver;
+  /** The local queue's lane for the wait checks; apart from the App's queue. */
+  readonly checkLane: LocalQueue;
 
   // ── assembleDomains
   readonly characters: CharacterRegistry;

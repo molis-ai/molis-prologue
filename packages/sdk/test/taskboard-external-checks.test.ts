@@ -1,0 +1,335 @@
+import { describe, expect, it } from "vitest";
+import { createRuntime, type ModelEvent, type PrologueHost, type Run, type Runtime } from "../src/index.js";
+import {
+  createWaitRegistry,
+  DEFAULT_EXTERNAL_LIMITS,
+  type CheckerResult,
+  type CheckRequest,
+  type CheckSchedule,
+  type ConditionCheckers,
+  type JsonValue,
+  type WaitArrangement,
+  type WaitCondition,
+} from "../src/orchestration/core/index.js";
+import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+
+/**
+ * External conditions (docs/slices/taskboard-collaboration.md, 外部条件：检查器口): a wait may rest on something the App
+ * owns, looked at by the App's read-only checker on a bounded schedule, in the Runtime's own queue lane, never by a model.
+ */
+const me = mintRef("session", "s-1");
+const LIMITS = { maxDeadlineMs: 600_000, maxConditions: 3, maxReasonChars: 200, autoContinue: true,
+  external: { ...DEFAULT_EXTERNAL_LIMITS, minFirstMs: 100, maxIntervalMs: 1_000, maxTimeoutMs: 50, maxErrors: 3 } };
+
+/** A checker the test drives: what each look answers, and the requests it was asked. */
+function checkerWorld(options: { readOnly?: boolean; takes?: (params: JsonValue) => string | undefined } = {}) {
+  const answers: (CheckerResult | "throw" | "hang")[] = [];
+  const asked: CheckRequest[] = [];
+  const signals: AbortSignal[] = [];
+  const checkers: ConditionCheckers = {
+    describe: (id, version) => (id === "file" && version === "1"
+      ? { readOnly: options.readOnly ?? true, checkParams: options.takes ?? ((params) => (typeof (params as { path?: unknown } | null)?.path === "string" ? undefined : "needs a path")) }
+      : undefined),
+    check: async (request, signal) => {
+      asked.push(request);
+      signals.push(signal);
+      const next = answers.shift() ?? { status: "pending" };
+      if (next === "throw") throw new Error("disk unreadable");
+      if (next === "hang") return new Promise<CheckerResult>(() => undefined);
+      return next;
+    },
+  };
+  return { checkers, answers, asked, signals };
+}
+
+function registryWorld(checkers?: ConditionCheckers) {
+  let clock = 1_000;
+  const board: string[] = [];
+  const jobs: { key: string; dueAtMs: number; wait: string; generation: number }[] = [];
+  const rows = new Map<string, unknown>();
+  let holds = true;
+  let n = 0;
+  const make = () => createWaitRegistry({
+    newId: () => `w${String(++n)}`, now: async () => clock, limits: LIMITS,
+    store: { put: async (row: { id: string; value: unknown }) => { rows.set(row.id, row.value); }, list: async () => [...rows.values()].map((value) => ({ value })) } as never,
+    ...(checkers === undefined ? {} : { checkers }),
+    checkLane: { enqueue: async (job) => { jobs.push({ key: job.key, dueAtMs: job.dueAtMs, wait: job.wait, generation: job.generation }); } },
+    board: {
+      arm: async ({ wait }) => { board.push(`arm ${wait.id}`); },
+      settle: async ({ wait, outcome }) => { board.push(`settle ${wait.id} ${outcome}`); },
+      cancelStep: async () => undefined,
+    },
+    sources: {
+      command: () => undefined, commandOutput: async () => undefined, envelope: () => undefined, replyTo: () => undefined,
+      node: () => undefined, pending: () => undefined, holds: () => holds,
+    },
+  });
+  const external = (params: JsonValue = { path: "/tmp/ready" }, schedule?: Partial<CheckSchedule>): WaitCondition =>
+    ({ kind: "external", check: { checker: { id: "file", version: "1" }, params, source: { kind: "file", id: "ready" }, ...(schedule === undefined ? {} : { schedule }) } });
+  const arrangement = (on: WaitCondition[], extra: Partial<WaitArrangement> = {}): WaitArrangement => ({
+    scope: { board: "p", node: "step", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
+    deadlineMs: clock + 60_000, autoContinue: true, ...extra,
+  });
+  return {
+    make, board, jobs, rows, external, arrangement,
+    tick: (ms: number) => { clock += ms; return clock; },
+    at: () => clock,
+    drop: () => { holds = false; },
+  };
+}
+
+describe("登记外部条件：检查器在、版本对、只读、参数合规矩，否则零等待", () => {
+  it("没有检查器口、没登记的检查器、版本不对、不是只读、参数不合、参数太长，各自被拒，板上不留一步", async () => {
+    const cases: [ConditionCheckers | undefined, WaitCondition, string][] = [];
+    const plain = checkerWorld();
+    const base = registryWorld();
+    cases.push([undefined, base.external(), "WAIT_CONDITION_INVALID"]);
+    cases.push([plain.checkers, { kind: "external", check: { checker: { id: "nope", version: "1" }, params: { path: "x" } } }, "WAIT_CHECKER_UNKNOWN"]);
+    cases.push([plain.checkers, { kind: "external", check: { checker: { id: "file", version: "2" }, params: { path: "x" } } }, "WAIT_CHECKER_UNKNOWN"]);
+    cases.push([checkerWorld({ readOnly: false }).checkers, base.external(), "WAIT_CONDITION_INVALID"]);
+    cases.push([plain.checkers, base.external({ nopath: true }), "WAIT_CONDITION_INVALID"]);
+    cases.push([plain.checkers, base.external({ path: "x".repeat(5_000) }), "WAIT_CONDITION_INVALID"]);
+    for (const [checkers, condition, code] of cases) {
+      const world = registryWorld(checkers);
+      const waits = world.make();
+      await expect(waits.arm({ session: me, reason: "等文件", arrangement: world.arrangement([condition]) }, world.at())).rejects.toMatchObject({ code });
+      expect([world.board, waits.list(), world.jobs]).toEqual([[], [], []]);
+      waits.close();
+    }
+  });
+});
+
+describe("检查的节奏：首查、退避、上限都由 App 夹住；一个等待一次只查一回", () => {
+  it("首查在 firstMs 之后（低于下限按下限）；每次 pending 之后加倍，到 maxIntervalMs 为止；请求带位置、等待与代次、第几次", async () => {
+    const checker = checkerWorld();
+    const world = registryWorld(checker.checkers);
+    const waits = world.make();
+    const armed = await waits.arm({ session: me, reason: "等文件", arrangement: world.arrangement([world.external(undefined, { firstMs: 1, maxIntervalMs: 999_999, timeoutMs: 999_999, maxErrors: 99 })]) }, world.at());
+    expect(world.jobs).toEqual([{ key: `${armed.wait.ref.id}.1.1`, dueAtMs: 1_100, wait: armed.wait.ref.id, generation: 1 }]);
+    const due: number[] = [];
+    for (let look = 1; look <= 5; look += 1) {
+      world.tick(world.jobs.at(-1)!.dueAtMs - world.at());
+      await waits.runCheck({ wait: armed.wait.ref.id, generation: 1 });
+      due.push(world.jobs.at(-1)!.dueAtMs - world.at());
+    }
+    expect(due).toEqual([200, 400, 800, 1_000, 1_000]);
+    expect(checker.asked.map((one) => one.attempt)).toEqual([1, 2, 3, 4, 5]);
+    expect(checker.asked[0]).toMatchObject({ scope: { board: "p", node: "step", generation: 1 }, wait: { ref: armed.wait.ref, checkGeneration: 1 } });
+    expect(waits.get(armed.wait.ref.id)?.state).toBe("waiting");
+    waits.close();
+  });
+
+  it("一回还在路上时又到点：不另起一回", async () => {
+    const checker = checkerWorld();
+    checker.answers.push("hang");
+    const world = registryWorld(checker.checkers);
+    const waits = world.make();
+    const armed = await waits.arm({ session: me, reason: "等文件", arrangement: world.arrangement([world.external()]) }, world.at());
+    world.tick(100);
+    const first = waits.runCheck({ wait: armed.wait.ref.id, generation: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await waits.runCheck({ wait: armed.wait.ref.id, generation: 1 });
+    expect(checker.asked).toHaveLength(1);
+    await first;
+    waits.close();
+  });
+});
+
+describe("四态：检查器说了算，出错是 unknown 并写明；被 App 拒绝或一连串 unknown 就停查交人", () => {
+  const lookOnce = async (answers: (CheckerResult | "throw" | "hang")[], extra: Partial<WaitArrangement> = {}) => {
+    const checker = checkerWorld();
+    checker.answers.push(...answers);
+    const world = registryWorld(checker.checkers);
+    const waits = world.make();
+    const armed = await waits.arm({ session: me, reason: "等文件", arrangement: world.arrangement([world.external()], extra) }, world.at());
+    for (let i = 0; i < answers.length && waits.get(armed.wait.ref.id)?.state === "waiting"; i += 1) {
+      world.tick(Math.max(0, world.jobs.at(-1)!.dueAtMs - world.at()));
+      await waits.runCheck({ wait: armed.wait.ref.id, generation: 1 });
+    }
+    const wait = waits.get(armed.wait.ref.id)!;
+    waits.close();
+    return { wait, board: world.board };
+  };
+
+  it("satisfied → 等待满足；failed → 失败按 onFailure 走；pending → 还在等", async () => {
+    expect((await lookOnce([{ status: "satisfied", factAtMs: 1_050, source: { ref: "ready", version: "7" } }])).wait).toMatchObject({ state: "satisfied",
+      observations: [{ status: "satisfied", factAtMs: 1_050, source: { ref: "ready", version: "7" } }] });
+    const failed = await lookOnce([{ status: "failed", note: "the build broke" }], { onFailure: "continue" });
+    expect([failed.wait.state, failed.board.at(-1)]).toEqual(["failed", `settle ${failed.wait.ref.id} failed`]);
+    expect((await lookOnce([{ status: "pending" }])).wait.state).toBe("waiting");
+  });
+
+  it("抛错、超时、答非所问、明说 unknown 都是 unknown + checkerError；连着 maxErrors 次就停查、要对账", async () => {
+    const { wait } = await lookOnce(["throw", "hang", { status: "maybe" } as never]);
+    expect(wait.state).toBe("needs-reconciliation");
+    expect(wait.observations[0]).toMatchObject({ status: "unknown", checkerError: { code: "CHECKER_INVALID" } });
+    expect(wait.checks?.progress[0]).toMatchObject({ errors: 3, stopped: { code: "CHECKER_TOO_MANY_UNKNOWNS" } });
+    const one = await lookOnce(["throw", { status: "pending" }]);
+    expect([one.wait.state, one.wait.checks?.progress[0]?.errors]).toEqual(["waiting", 0]);
+    const timedOut = await lookOnce(["hang"]);
+    expect(timedOut.wait.observations[0]).toMatchObject({ status: "unknown", checkerError: { code: "CHECKER_TIMEOUT" } });
+  });
+
+  it("App 复核不通过（refused）：unknown + 原样的码，停查，立刻要对账", async () => {
+    const { wait } = await lookOnce([{ status: "pending", refused: { code: "GRANT_REVOKED" } }]);
+    expect([wait.state, wait.observations[0]?.checkerError?.code, wait.checks?.progress[0]?.stopped?.code]).toEqual(["needs-reconciliation", "GRANT_REVOKED", "GRANT_REVOKED"]);
+  });
+});
+
+describe("作废的结果：代次过了、等待已结束（在途的被中止）、步骤不再持有、过了截止", () => {
+  it("每一种都不改观察；取消时在途的那一回收到中止", async () => {
+    const checker = checkerWorld();
+    const world = registryWorld(checker.checkers);
+    const waits = world.make();
+    const armed = await waits.arm({ session: me, reason: "等文件", arrangement: world.arrangement([world.external()]) }, world.at());
+    world.tick(100);
+    // A job of another generation does nothing.
+    await waits.runCheck({ wait: armed.wait.ref.id, generation: 9 });
+    expect(checker.asked).toHaveLength(0);
+    // Cancelled while a look is out: the look is aborted and its answer counts for nothing.
+    checker.answers.push("hang");
+    const out = waits.runCheck({ wait: armed.wait.ref.id, generation: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await waits.cancel(armed.wait.ref.id, world.at(), "enough");
+    expect(checker.signals[0]?.aborted).toBe(true);
+    await out;
+    expect(waits.get(armed.wait.ref.id)?.observations[0]?.status).toBe("pending");
+    waits.close();
+
+    // The step no longer holds the wait, or the deadline passed: the answer is dropped.
+    for (const spoil of ["drop", "deadline"] as const) {
+      const again = checkerWorld();
+      again.answers.push({ status: "satisfied" });
+      const w2 = registryWorld(again.checkers);
+      const r2 = w2.make();
+      const a2 = await r2.arm({ session: me, reason: "等文件", arrangement: w2.arrangement([w2.external()], { deadlineMs: w2.at() + 150 }) }, w2.at());
+      if (spoil === "drop") { w2.tick(100); w2.drop(); } else w2.tick(200);
+      await r2.runCheck({ wait: a2.wait.ref.id, generation: 1 });
+      expect([spoil, r2.get(a2.wait.ref.id)?.state, r2.get(a2.wait.ref.id)?.observations[0]?.status]).toEqual([spoil, "waiting", "pending"]);
+      r2.close();
+    }
+  });
+});
+
+describe("重开：在途的一律作废（代次加一），还在等的只补一次当前检查", () => {
+  it("读回之后代次 +1、当下就排一次；旧代次的作业来了什么都不做", async () => {
+    const checker = checkerWorld();
+    const world = registryWorld(checker.checkers);
+    const first = world.make();
+    const armed = await first.arm({ session: me, reason: "等文件", arrangement: world.arrangement([world.external()]) }, world.at());
+    first.close();
+    world.tick(5_000);
+    const again = world.make();
+    await again.hydrate();
+    const back = again.get(armed.wait.ref.id)!;
+    expect(back.checks?.generation).toBe(2);
+    expect(world.jobs.at(-1)).toEqual({ key: `${armed.wait.ref.id}.2.1`, dueAtMs: world.at(), wait: armed.wait.ref.id, generation: 2 });
+    await again.runCheck({ wait: armed.wait.ref.id, generation: 1 });
+    expect(checker.asked).toHaveLength(0);
+    checker.answers.push({ status: "satisfied" });
+    await again.runCheck({ wait: armed.wait.ref.id, generation: 2 });
+    expect([checker.asked.length, again.get(armed.wait.ref.id)?.state]).toEqual([1, "satisfied"]);
+    again.close();
+  });
+});
+
+// ── Runtime: the lane, the App's queue, and no model spent while it waits.
+
+const says = (text: string) => [`data: {"choices":[{"index":0,"delta":{"content":${JSON.stringify(text)}}}]}\n`, "data: [DONE]\n"];
+const calls = (id: string, name: string, args: unknown) => [
+  `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"${id}","function":{"name":"${name}","arguments":${JSON.stringify(JSON.stringify(args))}}}]}}]}\n`,
+  "data: [DONE]\n",
+];
+function countedHost(turnAt: (nth: number) => readonly string[] | undefined) {
+  const inner = createMemoryHost({ network: { model: true }, files: { "a.ts": "a\n" } });
+  const bodyOf = new Map<string, string>();
+  const bodies: string[] = [];
+  let next = 0;
+  const host: PrologueHost = {
+    ...inner,
+    async prepareModelNetwork(input) { const id = `c-${(next += 1)}`; bodyOf.set(id, new TextDecoder().decode(input.body)); return { id }; },
+    async executeModelNetwork(exec) {
+      const nth = bodies.length;
+      bodies.push(bodyOf.get(exec.handle.id) ?? "");
+      const frames = turnAt(nth);
+      if (frames === undefined) throw createPrologueError("MODEL_NETWORK_FAILED", `no scripted turn ${String(nth)}`);
+      for (const frame of frames) exec.onFrame(frame);
+      return "completed";
+    },
+    async cancelModelNetwork() { return; },
+  };
+  return { host, bodies };
+}
+const terminal = (run: Run): Promise<ModelEvent> => new Promise((resolve) => {
+  run.subscribe((event) => { if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event); });
+});
+async function until(what: () => boolean, label: string, ms = 5_000): Promise<void> {
+  for (const deadline = Date.now() + ms; !what();) {
+    if (Date.now() > deadline) throw new Error(`${label} never happened`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+describe("Runtime：检查走自己的一道，等的时候一次模型都不调；App 的队列不收 Runtime 的种类", () => {
+  it("模型用 board-wait 等外部条件、让出；检查器几次 pending 期间模型请求增量为 0；满足后恰好一轮接续", async () => {
+    const { host, bodies } = countedHost((nth) => [
+      calls("t1", "board-wait", { on: [{ kind: "external", checker: "file@1", params: { path: "/build/ready" } }], reason: "构建产物出来" }),
+      says("waiting for the build"),
+      says("the build is ready; going on"),
+    ][nth]);
+    const looks: string[] = [];
+    let ready = false;
+    let runtime!: Runtime;
+    runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" }, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+      config: { waits: { external: { minFirstMs: 20, maxIntervalMs: 40 } } },
+      conditionCheckers: {
+        describe: (id, version) => (id === "file" && version === "1" ? { readOnly: true, checkParams: () => undefined } : undefined),
+        check: async () => { looks.push(ready ? "ready" : "not yet"); return ready ? { status: "satisfied" } : { status: "pending" }; },
+      },
+      collaborationHost: {
+        admitDispatch: async () => ({ admit: true }),
+        startContinuation: async ({ continuation, scope }) => {
+          const target = await runtime.sessions.open(continuation.target.session);
+          const next = await runtime.startAgentRun({ session: target!, rootRef: (await runtime.workspace.authorize({ path: "/project" })).ref, history: "session",
+            collaboration: { board: scope.board, node: scope.node }, agent: { idempotencyKey: continuation.requestKey, mode: "build" },
+            start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
+              credentialRef: (await runtime.credentials.write({ label: "k2", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref, messages: [{ role: "user", text: "go on" }] } });
+          return { run: next.run.ref };
+        },
+      },
+    });
+    try {
+      const session = await runtime.sessions.create();
+      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
+      const { run } = await runtime.startAgentRun({ session, rootRef: (await runtime.workspace.authorize({ path: "/project" })).ref, collaboration: { board: board.ref.id, node: "root" },
+        start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
+          credentialRef: (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref, messages: [{ role: "user", text: "do the step" }] },
+        agent: { idempotencyKey: "k-ext", mode: "build" } });
+      expect((await terminal(run)).type).toBe("completed");
+      const before = bodies.length;
+      expect(before).toBe(2);
+      await until(() => looks.length >= 3, "three looks");
+      expect(bodies.length).toBe(before);
+      // Paced by the schedule even on this host's clock, which stands still: never more than a look per interval.
+      const paced = looks.length;
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(looks.length - paced).toBeLessThanOrEqual(4);
+      ready = true;
+      const step = () => runtime.boards.get(board.ref).nodes.find((one) => one.id === "root")!;
+      await until(() => step().continuation?.state === "started", "the continuation starting");
+      await until(() => bodies.length === before + 1, "one continuation round");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(bodies.length).toBe(before + 1);
+      expect(bodies.at(-1)).toContain("the wait on your step is over");
+      expect(runtime.ledgerFailures).toEqual([]);
+      // The App's queue keeps to the App's kinds.
+      await expect(runtime.queue.enqueue({ key: "mine", sessionRef: session.ref, work: { kind: "prologue:wait-check", payload: {} }, dueAtMs: Date.now() }))
+        .rejects.toMatchObject({ code: "QUEUE_KIND_RESERVED" });
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});

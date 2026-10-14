@@ -714,6 +714,7 @@ export {
   DEFAULT_BACKGROUND_LIMITS,
   createWaitRegistry,
   DEFAULT_WAIT_LIMITS,
+  DEFAULT_EXTERNAL_LIMITS,
 } from "./orchestration/api/index.js";
 export type {
   BackgroundEvent,
@@ -722,7 +723,14 @@ export type {
   BackgroundTask,
   BackgroundTaskState,
   BackgroundWaitOutcome,
+  CheckerDescriptor,
+  CheckerResult,
+  CheckRequest,
+  CheckSchedule,
+  ConditionCheckers,
   ConditionObservation,
+  ExternalCheck,
+  ExternalLimits,
   HeldWait,
   ObservationStatus,
   WaitArrangement,

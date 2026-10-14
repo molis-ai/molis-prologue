@@ -27,6 +27,7 @@ import type {
   TaskBoardStore,
   AgentCollaboration,
   CollaborationHost,
+  ConditionCheckers,
 } from "../../orchestration/core/index.js";
 import type {
   Extraction,
@@ -1183,6 +1184,13 @@ export interface CreateRuntimeInput {
    * 步骤原样退回，零派出。它是第 2 层的实现注入，不是插件槽——SDK 没有内置实现可换。
    */
   readonly collaborationHost?: CollaborationHost;
+  /**
+   * App 的检查器：等待可以挂在 App 管的外部事情上（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「外部条件」）。
+   *
+   * **不给就没有外部条件。** 检查器只读、有界、每次按当前授权复核；Runtime 按有界的节奏去问，从不经过模型。它是第 2 层的
+   * 实现注入，不是插件槽——检查的真值在 App 一处。
+   */
+  readonly conditionCheckers?: ConditionCheckers;
   /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。

@@ -31,11 +31,12 @@ export async function runtimeShutdown(
     | "clockMs"
     | "background"
     | "waits"
+    | "checkLane"
   >,
 ): Promise<ShutdownReceipt> {
   const {
     input, cells, live, resources, effects, mcpLifecycle, mcpShutdown, mcp, subagentRegistry,
-    heartbeats, queue, modelResponses, surfaces, clockMs, background, waits,
+    heartbeats, queue, checkLane, modelResponses, surfaces, clockMs, background, waits,
   } = scope;
 
   // Commands still running are cut off, not left behind: they do not outlive the Runtime that watches them.
@@ -72,6 +73,7 @@ export async function runtimeShutdown(
    * 来的就是一份被这次关机改过的账。关机只是这个进程不再管它们。
    */
   queue.detachTimers();
+  checkLane.detachTimers();
   /*
    * 挂着的界面都关掉。
    *

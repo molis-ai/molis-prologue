@@ -102,6 +102,8 @@ export type PrologueErrorCode =
   | "SESSION_INPUT_NOT_QUEUED"
   /** App 直接交来、还排着的已经到上限。一跑结束时留下的不受它挡。**零写入。** */
   | "SESSION_INPUT_QUEUE_FULL"
+  /** Queued work of a kind the Runtime keeps for itself (`prologue:`); the App's queue does not take it. */
+  | "QUEUE_KIND_RESERVED"
   | "SESSION_OBJECTIVE_INVALID"
   | "SESSION_OBJECTIVE_STALLED"
   | "SESSION_REWIND_TARGET_INVALID"
@@ -446,6 +448,8 @@ export type PrologueErrorCode =
   | "WAIT_ALREADY_ARMED"
   /** A wait names a condition that does not exist, is not one a wait may rest on, or is malformed. */
   | "WAIT_CONDITION_INVALID"
+  /** A wait names a checker the App did not register, or not at that version. */
+  | "WAIT_CHECKER_UNKNOWN"
   | "TOOL_ARGUMENTS_INVALID"
   | "TOOL_TIMEOUT"
   | "TOOL_UNAVAILABLE"
@@ -522,6 +526,7 @@ const CODES: ReadonlySet<string> = new Set([
   "SESSION_INPUT_INVALID",
   "SESSION_INPUT_NOT_QUEUED",
   "SESSION_INPUT_QUEUE_FULL",
+  "QUEUE_KIND_RESERVED",
   "SESSION_OBJECTIVE_INVALID",
   "SESSION_OBJECTIVE_STALLED",
   "SESSION_REWIND_TARGET_INVALID",
@@ -728,6 +733,7 @@ const CODES: ReadonlySet<string> = new Set([
   "BACKGROUND_LIMIT",
   "WAIT_CYCLE",
   "WAIT_ALREADY_ARMED",
+  "WAIT_CHECKER_UNKNOWN",
   "WAIT_CONDITION_INVALID",
   "TOOL_ARGUMENTS_INVALID",
   "TOOL_TIMEOUT",

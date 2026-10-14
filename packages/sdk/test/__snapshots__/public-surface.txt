@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1154 个) ==
+== .  (src/index.ts, 1162 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -78,6 +78,10 @@ type CharacterInput
 type CharacterRegistry
 type CharacterState
 type CheckEvidence
+type CheckRequest
+type CheckSchedule
+type CheckerDescriptor
+type CheckerResult
 type Chunk
 type CircuitBreaker
 type Claim
@@ -109,6 +113,7 @@ type CompactionInput
 type CompactionInvariants
 type CompactionReceipt
 type CompletionEvidence
+type ConditionCheckers
 type ConditionObservation
 type ContextCompactionExcerpt
 type ContextCompactionRecord
@@ -191,6 +196,8 @@ type ExecutionBinding
 type ExportLimits
 type ExportedMemory
 type ExportedRow
+type ExternalCheck
+type ExternalLimits
 type ExtractLimits
 type Extraction
 type ExtractionInbox
@@ -810,6 +817,7 @@ value DEFAULT_DANGER_PATTERNS  [experimental]
 value DEFAULT_DELIVERY_LIMITS
 value DEFAULT_DIAGNOSTIC_COMMANDS
 value DEFAULT_EXPORT_LIMITS
+value DEFAULT_EXTERNAL_LIMITS
 value DEFAULT_EXTRACT_LIMITS
 value DEFAULT_GUARDRAIL_TIMEOUT_MS  [experimental]
 value DEFAULT_HOOK_TIMEOUT_MS  [experimental]
