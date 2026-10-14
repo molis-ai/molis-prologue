@@ -467,7 +467,23 @@ interface CollaborationHost {
     - 变异 13 个，各自单独打上、跑对应用例、还原，全部变红：占用不核 revision、换手不作废、提前继续当取消、交出去不记 `started`、没吃到不放回、拒绝不记、等待中用请求键起跑放行、重开不补 `started`、不取消步骤已不持有的等待、交回的步骤仍算 pending、回报不先放进去、用请求键起跑不等等待的结果放进去、让出不登记等待。
   - 验证：（构建、类型、全量与消费者检查，跑完补）。
 
-**后面的刀（P2j）：** 外部检查器（`external` 条件、检查器口、本机队列的检查作业与零模型计数）。每一刀单独一个 PR，Molis 的包只在 P2 全部合入后换一次。
+- **P2j（2026-10-14，分支 `feature/p2j-checkers`，叠在 P2i 上）：外部条件——App 的只读检查器、Runtime 自己的队列道、零模型。**
+  - **条件与登记**：`WaitCondition` 加 `{ kind: "external", check: ExternalCheck }`（`checker: { id, version }`、`params`、可选 `source`、可选 `schedule`）。`createRuntime({ conditionCheckers })` 注入 App 的检查器：`describe(id, version)` 回 `{ readOnly, checkParams(params) }`，`check(request, signal)` 回 `CheckerResult`。登记时：没注入检查器、不是只读、参数被检查器拒绝或超过 `maxParamsChars` → `WAIT_CONDITION_INVALID`；没登记、版本不对 → 新码 `WAIT_CHECKER_UNKNOWN`。都是零等待、板上不留一步。
+  - **节奏**：首查在 `firstMs` 之后，每查一次间隔加倍，到 `maxIntervalMs` 为止；每次查有 `timeoutMs`；所有数都被 App 的上限（`config.waits.external`：`minFirstMs`、`maxIntervalMs`、`maxTimeoutMs`、`maxErrors`、`maxParamsChars`）夹住，没给的取上限。下一次总是排在「现在」与这一回到期时刻中较晚的那个之后，所以钟停着（测试替身）也不会原地打转。
+  - **四态与停查**：检查器回 `satisfied` / `failed` / `pending` 照记，带回的 `factAtMs`、`source`、`note`（有界）一起记；抛错、超时、答非所问、明说 `unknown` 都记 `unknown` 并带 `checkerError`（`CHECKER_FAILED` / `CHECKER_TIMEOUT` / `CHECKER_INVALID` / `CHECKER_UNKNOWN`）。App 复核不通过（`refused`）：`unknown` + 它给的码，停查，等待立刻 `needs-reconciliation`；连着 `maxErrors` 次 `unknown` 同样停查（`CHECKER_TOO_MANY_UNKNOWNS`）。
+  - **作废与中止**：每个等待同时最多一回在途。回来先核：等待还在 `waiting`、检查代次对得上、步骤还持有这个等待（换手即不持有）、没过截止；任何一项不对，这一回作废、观察不动。等待结束（满足、取消、提前继续、对账）时在途那一回的 `signal` 被中止。
+  - **队列道**：检查走本机持久队列的另一道（存储种类 `wait-checks`，作业种类 `prologue:wait-check`），不经 App 的 `onQueuedWork`，也不和 App 的排队工作串在一起；条目只存等待、检查代次与到期时刻。App 的队列拒收 `prologue:` 开头的种类（新码 `QUEUE_KIND_RESERVED`）。关机时这一道的定时器也拆掉。
+  - **重开**：先读回队列道，再读回等待；还在等的、带外部条件的等待检查代次 +1（上一笔在途的作废），当下排一回，不追赶错过的；停查了的不再排。
+  - **模型**：`board-wait` 的条件多一种 `external`：模型只给 `checker`（`id@version`，只能是 App 登记过的）与 `params`，节奏由 App 定。检查从不经过模型；等的时候不起跑、不发事件给模型。
+  - **与合同的出入**：参数校验由检查器自己声明的 `checkParams` 做（SDK 没有通用的 JSON schema 校验器，不为这一处造一个），SDK 只管大小上限；配置在 `config.waits.external`（等待的配置从 P2h 起就在顶层 `waits`）；`schedule` 在登记输入里可省、存下的是夹过的；所有等待的检查共用一道，依次跑、每回受 `timeoutMs` 约束。
+  - 证据：
+    - `test/taskboard-external-checks.test.ts`（新，9 条）：登记被拒的六种；节奏（首查下限、加倍、上限，请求带位置、等待、代次、第几次）；一回在途时不另起；四态、抛错 / 超时 / 答非所问、连续 `unknown` 停查、`refused` 停查；作废（另一代、取消时中止、步骤不再持有、过了截止）；重开代次 +1 只补一回；Runtime 里模型用 `board-wait` 等外部条件，检查器几回 `pending` 期间模型请求增量为 0、满足后恰好一轮接续，钟停着时检查仍按节奏，App 的队列拒收 `prologue:` 种类。
+    - `test/taskboard-external-checks.live.test.ts`（新，真实 Node Host）：App 的文件检查器（只读、限在一个目录、读 4 KB 以内）；重启前几回 `pending`，写入文件后重开，代次 2、只补一回，满足，接续 `eligible`。
+    - 消费者脚本 `test/fixtures/taskboard-checks-consumer.mjs`（新）。
+    - 变异 14 个，各自单独打上、跑对应用例、还原，全部变红：接受会改东西的检查器、不核参数、检查不限时、`refused` 不停查、不数连续 `unknown`、另一代的作业照查、结束时不中止在途的、截止后的结果照算、步骤不再持有时的结果照算、重开不升代次、不退避、下一回只按宿主钟排（钟停着时原地打转，用例卡住被杀）、App 的队列收 `prologue:` 种类、外部条件被当成重新 pending。
+  - 验证：（构建、类型、全量与消费者检查，跑完补）。
+
+**P2 到此全部合入后**，Molis 换一次包（采用线 P3）。
 
 ## 需求册的变化
 
