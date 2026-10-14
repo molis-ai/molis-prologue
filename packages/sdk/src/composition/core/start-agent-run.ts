@@ -321,6 +321,7 @@ export async function runtimeStartAgentRun(
     | "waits"
     | "lineageOf"
     | "toldTasks"
+    | "continuations"
     | "characters"
     | "memory"
     | "memoryInbox"
@@ -673,14 +674,23 @@ export async function runtimeStartAgentRun(
    * 一次没人收场的尝试。Run 绑到尝试上是驱动器开跑后的第一件事，早于首个 Provider 请求。
    */
   const boundTo = launch.collaboration;
+  /** When this run is its step's continuation (started under the continuation's request key): the claim's revision. */
+  let continuing: number | undefined;
   if (boundTo !== undefined) {
-    runCells.collaboration = await openCollaborationAttempt(
-      scope.boards,
-      boundTo,
-      { session: session.ref, character: launch.agent.characterRef },
-      frozen.idempotencyKey,
-      (await scope.runtime.readClock()).wallTimeMs,
-    );
+    // Under its step's continuation key, the run takes the continuation up first: refused, it opens no attempt under that key.
+    continuing = await scope.continuations.claimAtStart({ binding: boundTo, key: frozen.idempotencyKey });
+    try {
+      runCells.collaboration = await openCollaborationAttempt(
+        scope.boards,
+        boundTo,
+        { session: session.ref, character: launch.agent.characterRef },
+        frozen.idempotencyKey,
+        (await scope.runtime.readClock()).wallTimeMs,
+      );
+    } catch (error) {
+      if (continuing !== undefined) await scope.continuations.abandonAtStart({ binding: boundTo, revision: continuing }).catch(() => undefined);
+      throw error;
+    }
   }
   let run: Awaited<ReturnType<typeof session.startRun>>;
   try {
@@ -690,6 +700,9 @@ export async function runtimeStartAgentRun(
       carried.length < 1 ? undefined : { carry: carried.map((one) => one.inputId) },
     );
   } catch (error) {
+    if (continuing !== undefined && boundTo !== undefined) {
+      await scope.continuations.abandonAtStart({ binding: boundTo, revision: continuing }).catch(() => undefined);
+    }
     // Run 没起来：这次尝试明确是被拒了，不留一条永远 `dispatching` 的。
     if (runCells.collaboration !== undefined) {
       await settleCollaborationAttempt(
@@ -709,6 +722,14 @@ export async function runtimeStartAgentRun(
     throw error;
   }
   launchedRun = run;
+  if (runCells.collaboration !== undefined) {
+    const binding = runCells.collaboration.binding;
+    const started = run;
+    scope.continuations.enter({ run: started.ref, session: session.ref, binding, cancel: () => started.cancel() });
+    if (continuing !== undefined) {
+      await scope.continuations.beginAtStart({ binding, revision: continuing, run: started.ref, cancel: () => started.cancel() });
+    }
+  }
 
   // 开跑之后的订阅：脱敏时间线、终态收尾、父亲取消时孩子一起停。
   watchAgentRun(scope, launch, runCells);

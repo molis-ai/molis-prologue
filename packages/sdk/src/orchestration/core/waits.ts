@@ -68,6 +68,8 @@ export interface HeldWait extends WaitArrangement {
   readonly createdAtMs: number;
   readonly settledAtMs?: number;
   readonly note?: string;
+  /** Cancelled because the person went on before it was over: the step's continuation is eligible, not cancelled. */
+  readonly continued?: true;
 }
 
 export type WaitEvent = { readonly type: "armed" | "observed" | "settled"; readonly wait: HeldWait };
@@ -83,11 +85,15 @@ export interface WaitSources {
   node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly endedAtMs?: number } | undefined;
   /** A question's state; its kind decides whether a wait may rest on it. */
   pending(id: string): { readonly kind: string; readonly state: "open" | "settled" | "expired" | "cancelled" } | undefined;
+  /** Whether the step still holds this wait. A step that changed hands, or arms another, no longer does. */
+  holds(board: string, node: string, wait: string): boolean;
 }
 
 /** The board's side of a wait: arming the step's continuation, and settling it once the wait is over. */
 export interface WaitBoard {
   arm(input: { readonly scope: WaitArrangement["scope"]; readonly wait: ExactRef<"wait">; readonly target: ExactRef<"session">; readonly auto: boolean }): Promise<unknown>;
+  /** A step the wait was waiting on, cancelled because the person went on early with `onEarlyContinue: "cancel"`. */
+  cancelStep(input: { readonly board: string; readonly node: string; readonly note: string }): Promise<unknown>;
   settle(input: { readonly board: string; readonly node: string; readonly wait: ExactRef<"wait">; readonly outcome: WaitSettlement;
     readonly onFailure: "block" | "continue"; readonly reason?: { readonly code: string; readonly note?: string } }): Promise<unknown>;
 }
@@ -136,6 +142,12 @@ export interface WaitRegistry {
   check(nowMs: number): Promise<void>;
   /** The person (or the App) stops waiting; observations are kept as they were, nothing is counted as satisfied. */
   cancel(id: string, nowMs: number, note?: string): Promise<HeldWait>;
+  /**
+   * The person goes on before it is over: the wait is cancelled the same way (observations as they were, nothing counted
+   * as satisfied), and the step's continuation becomes eligible at once. With `onEarlyContinue: "cancel"` the steps it
+   * waited on that have not ended are cancelled too.
+   */
+  continueEarly(id: string, nowMs: number, note?: string): Promise<HeldWait>;
   subscribe(listener: (event: WaitEvent) => void): () => void;
   hydrate(): Promise<void>;
   /** Close the timer. */
@@ -260,7 +272,7 @@ export function createWaitRegistry(input: {
   };
 
   /** One condition, in four states. A failure to look is unknown, said so, never swallowed into "not yet". */
-  const observe = async (condition: WaitCondition, nowMs: number): Promise<ConditionObservation> => {
+  const observe = async (condition: WaitCondition, nowMs: number, waiter: string): Promise<ConditionObservation> => {
     try {
       if (condition.kind === "node") {
         const node = input.sources.node(condition.board, condition.node);
@@ -269,6 +281,8 @@ export function createWaitRegistry(input: {
         if (node.state === "succeeded") return { status: "satisfied", atMs: nowMs, ...fact };
         if (node.state === "failed" || node.state === "cancelled") return { status: "failed", atMs: nowMs, ...fact, note: node.state };
         if (node.state === "needs-reconciliation") return { status: "unknown", atMs: nowMs, note: "the step needs reconciliation" };
+        // Back with the one waiting on it, unfinished (a subagent ended without finishing it): nobody else will end it.
+        if (node.holder === waiter) return { status: "failed", atMs: nowMs, note: "back with you unfinished" };
         return { status: "pending", atMs: nowMs };
       }
       if (condition.kind === "envelope") {
@@ -311,7 +325,7 @@ export function createWaitRegistry(input: {
    * still pending has expired. An interrupted command will not say anything again, so it needs reconciliation at once.
    */
   const assess = async (wait: HeldWait, nowMs: number): Promise<{ readonly observations: ConditionObservation[]; readonly end?: Exclude<WaitState, "waiting" | "cancelled"> }> => {
-    const looked = await Promise.all(wait.on.map((condition) => observe(condition, nowMs)));
+    const looked = await Promise.all(wait.on.map((condition) => observe(condition, nowMs, wait.session.id)));
     const past = nowMs > wait.deadlineMs;
     // After the deadline a fact counts only when it happened by it (when the owner says when it happened).
     const observations = looked.map((one) => past && (one.status === "satisfied" || one.status === "failed") && one.factAtMs !== undefined && one.factAtMs > wait.deadlineMs
@@ -328,9 +342,11 @@ export function createWaitRegistry(input: {
     satisfied: "satisfied", failed: "failed", expired: "expired", cancelled: "cancelled", "needs-reconciliation": "needs-reconciliation",
   };
   /** The wait ended: written, then the step's continuation follows from it. */
-  const settle = async (wait: HeldWait, state: Exclude<WaitState, "waiting">, observations: readonly ConditionObservation[], nowMs: number, note?: string): Promise<HeldWait> => {
-    const ended = await keep({ ...wait, state, observations, settledAtMs: nowMs, ...(note === undefined ? {} : { note }) }, "settled");
-    await input.board.settle({ board: wait.scope.board, node: wait.scope.node, wait: wait.ref, outcome: OUTCOME[state], onFailure: wait.onFailure,
+  const settle = async (wait: HeldWait, state: Exclude<WaitState, "waiting">, observations: readonly ConditionObservation[], nowMs: number, note?: string,
+    outcome: WaitSettlement = OUTCOME[state]): Promise<HeldWait> => {
+    const ended = await keep({ ...wait, state, observations, settledAtMs: nowMs, ...(note === undefined ? {} : { note }),
+      ...(outcome === "continued" ? { continued: true as const } : {}) }, "settled");
+    await input.board.settle({ board: wait.scope.board, node: wait.scope.node, wait: wait.ref, outcome, onFailure: wait.onFailure,
       ...(state === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
     return ended;
   };
@@ -346,6 +362,20 @@ export function createWaitRegistry(input: {
     const delay = Math.max(0, Math.min(output ? OUTPUT_LOOK_MS : Number.POSITIVE_INFINITY, nextDeadline, 60 * 60 * 1000));
     timer = setTimeout(() => { timer = undefined; void input.now().then((at) => registry.check(at)).catch(() => undefined); }, delay);
     (timer as { unref?: () => void }).unref?.();
+  };
+
+  /** An open wait, or the reason it is not one. */
+  const open = (id: string): HeldWait => {
+    const wait = held.get(id);
+    if (wait === undefined) return invalid(`There is no wait ${id}.`);
+    if (wait.state !== "waiting") throw createPrologueError("TASKBOARD_CONFLICT", `Wait ${id} is already ${wait.state}.`);
+    return wait;
+  };
+  /** After the look in progress, never beside it. */
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = checking.then(work);
+    checking = run.then(() => undefined, () => undefined);
+    return run;
   };
 
   const registry: WaitRegistry = {
@@ -413,6 +443,10 @@ export function createWaitRegistry(input: {
       const run = checking.then(async () => {
         for (const wait of [...held.values()]) {
           if (wait.state !== "waiting") continue;
+          if (!input.sources.holds(wait.scope.board, wait.scope.node, wait.ref.id)) {
+            await settle(wait, "cancelled", wait.observations, nowMs, "the step no longer waits on it");
+            continue;
+          }
           const now = await assess(wait, nowMs);
           if (held.get(wait.ref.id)?.state !== "waiting") continue;
           if (now.end !== undefined) await settle(wait, now.end, now.observations, nowMs);
@@ -426,12 +460,23 @@ export function createWaitRegistry(input: {
       return run;
     },
 
-    async cancel(id, nowMs, note) {
-      const wait = held.get(id);
-      if (wait === undefined) return invalid(`There is no wait ${id}.`);
-      if (wait.state !== "waiting") throw createPrologueError("TASKBOARD_CONFLICT", `Wait ${id} is already ${wait.state}.`);
-      // Observations stay as they were: going on early is never counted as satisfied.
-      return settle(wait, "cancelled", wait.observations, nowMs, note);
+    cancel(id, nowMs, note) {
+      // Observations stay as they were: stopping is never counted as satisfied.
+      return inTurn(() => settle(open(id), "cancelled", open(id).observations, nowMs, note));
+    },
+
+    continueEarly(id, nowMs, note) {
+      return inTurn(async () => {
+        const wait = open(id);
+        const ended = await settle(wait, "cancelled", wait.observations, nowMs, note ?? "went on before it was over", "continued");
+        if (wait.onEarlyContinue === "cancel") {
+          for (const [index, condition] of wait.on.entries()) {
+            if (condition.kind !== "node" || wait.observations[index]?.status !== "pending") continue;
+            await input.board.cancelStep({ board: condition.board, node: condition.node, note: `cancelled: the step waiting on it went on (${wait.reason})` });
+          }
+        }
+        return ended;
+      });
     },
 
     subscribe(listener) {

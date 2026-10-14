@@ -150,6 +150,11 @@ export function collaborationTools(tool: ToolContext) {
         );
       }
       requireBound(tool, "Dispatching a subagent");
+      // Yielding hangs a wait on this run's step: only a top-level run bound to a step has one to hang it on.
+      if (args.yield === true && (input.waits === undefined || !input.waits.canPark)) {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID",
+          'Only a top-level run bound to a step yields; dispatch with "background" and collect the result with await-subagents.');
+      }
       // **名单必须显式给。** 省略不等于继承父亲已经批准过的集合。
       if (!Array.isArray(args.tools)) {
         throw createPrologueError(
@@ -163,7 +168,6 @@ export function collaborationTools(tool: ToolContext) {
         tools: (args.tools as unknown[]).map((name) => String(name)),
         // 让出隐含后台：让出的父亲不站着等。
         background: args.background === true || args.yield === true,
-        yield: args.yield === true,
         /*
          * 点名的角色在这儿从字符串变成引用。**模型给的字符串只在
          * 这一层校验一次**，往里就只有已验证的引用。
@@ -207,9 +211,22 @@ export function collaborationTools(tool: ToolContext) {
          * 丢到后台了。**回的是把手，不是结果**——把一个还没发生的
          * 结果说成「已完成」，父亲会照着它往下干。
          */
-        return args.yield === true
-          ? `${who} ${dispatched.handle.ref.id}${where} is running; this run yields now and this session will be woken with its result`
-          : `${who} ${dispatched.handle.ref.id}${where} is running; its result will come back on its own, or await-subagents collects it sooner`;
+        if (args.yield === true && input.waits !== undefined && dispatched.step !== undefined) {
+          /*
+           * Yield: this step waits on the child's step (ended either way: a failure is this step's to deal with), and the
+           * run ends after this batch. Once that step ends, this step's continuation goes on with it — the Runtime starts
+           * nothing itself (docs/slices/taskboard-collaboration.md, 接续).
+           */
+          const instruction = text(args.instruction, "instruction");
+          const waited = await input.waits.arm({
+            on: [{ kind: "node", board: dispatched.step.board, node: dispatched.step.node }],
+            mode: "all", until: "settled", onFailure: "continue", onEarlyContinue: "keep",
+          }, `${who} ${dispatched.handle.ref.id}: ${instruction.length > 300 ? `${instruction.slice(0, 300)}…` : instruction}`);
+          if ("already" in waited) return `${who} ${dispatched.handle.ref.id}${where} already ended; go on:\n${describeWait(waited.already)}`;
+          input.waits.yieldTo(dispatched.handle.ref);
+          return `${who} ${dispatched.handle.ref.id}${where} is running; this run yields now, and this step goes on with its result once its step ends (wait ${waited.parked.ref.id})`;
+        }
+        return `${who} ${dispatched.handle.ref.id}${where} is running; its result will come back on its own, or await-subagents collects it sooner`;
       }
       return summarize(dispatched.report);
     },

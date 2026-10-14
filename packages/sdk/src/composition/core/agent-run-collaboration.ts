@@ -108,7 +108,6 @@ export async function openCollaborationAttempt(
   const requestKey = `start:${idempotencyKey}`;
   const after = await boards.beginAttempt({
     ref,
-    expectedVersion: boards.get(ref).version,
     nodeId: collaboration.node,
     attempt: { session: who.session, requestKey, ...(origin === undefined ? {} : { origin }) },
     atMs: nowMs,
@@ -151,7 +150,6 @@ export async function bindCollaborationRun(
   boards.assertScope(ref, binding);
   const bound = await boards.bindAttempt({
     ref,
-    expectedVersion: boards.get(ref).version,
     nodeId: binding.node,
     attemptId: cell.attempt,
     run,
@@ -160,8 +158,7 @@ export async function bindCollaborationRun(
   if (node !== undefined && node.state !== "running") {
     await boards.transition({
       ref,
-      expectedVersion: boards.get(ref).version,
-      nodeId: binding.node,
+        nodeId: binding.node,
       to: "running",
       scope: binding,
     });
@@ -190,17 +187,18 @@ export async function settleCollaborationAttempt(
   const code = refused ? outcome.refused : outcome === "failed" ? "RUN_FAILED" : outcome === "cancelled" ? "RUN_CANCELLED" : undefined;
   await boards.settleAttempt({
     ref,
-    expectedVersion: held.version,
     nodeId: binding.node,
     attemptId: cell.attempt,
     state: refused ? "refused" : "settled",
     ...(code === undefined ? {} : { reason: { code } }),
     atMs: nowMs,
   });
-  // A run that ends while its step holds an open wait leaves the step waiting (no live attempt), not done: the wait
-  // decides what comes next (docs/slices/taskboard-collaboration.md, 等待).
+  // A run that ends while its step has a continuation on its way (an open wait, or one over and not yet taken up) leaves the
+  // step waiting (no live attempt), not done: the wait and its continuation decide what comes next
+  // (docs/slices/taskboard-collaboration.md, 等待 and 接续).
   const after = boards.get(ref).nodes.find((one) => one.id === binding.node);
-  if (after?.state === "running" && after.continuation?.state === "armed" && !after.attempts.some((one) => one.state === "running" || one.state === "dispatching")) {
-    await boards.transition({ ref, expectedVersion: boards.get(ref).version, nodeId: binding.node, to: "waiting" });
+  const onItsWay = after?.continuation?.state === "armed" || after?.continuation?.state === "eligible" || after?.continuation?.state === "claimed";
+  if (after?.state === "running" && onItsWay && !after.attempts.some((one) => one.state === "running" || one.state === "dispatching")) {
+    await boards.transition({ ref, nodeId: binding.node, to: "waiting" });
   }
 }

@@ -44,6 +44,7 @@ export async function driveAgentRun(
     | "memory"
     | "memoryInbox"
     | "boards"
+    | "continuations"
   >,
   launch: Pick<
     AgentLaunch,
@@ -341,6 +342,8 @@ export async function driveAgentRun(
               const ended = background.list({ session: session.ref.id, running: false }).filter((one) => !toldTasks.has(one.id));
               for (const one of ended) toldTasks.add(one.id);
               return [
+                // The wait on this run's step is over while it still runs: what it brought, taken now.
+                ...(runCells.currentRunId === undefined ? [] : scope.continuations.take(runCells.currentRunId)),
                 // 带完整回报：终态、摘要、可续跑引用——不只是一句「结束了」。
                 ...fresh.map((one) => {
                   const report = subagentRegistry.reportOf(one.ref);
@@ -451,7 +454,7 @@ export async function driveAgentRun(
  * 父亲被取消时孩子一起停。**挂在事件上而不是包一层 `cancel`**：取消也可能从别处来。
  */
 export function watchAgentRun(
-  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime">,
+  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "continuations">,
   launch: Pick<
     AgentLaunch,
     | "session"
@@ -537,6 +540,8 @@ export function watchAgentRun(
               ...(isPrologueError(failure) ? { code: failure.code } : {}),
             });
           }
+          // What this run did not take from its step's continuation goes on without it (its step waits by now).
+          await scope.continuations.leave(run.ref.id);
         })();
       }
     }

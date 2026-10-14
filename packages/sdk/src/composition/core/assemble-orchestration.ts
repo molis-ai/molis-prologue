@@ -23,12 +23,14 @@ import {
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
+  describeSubagentReport,
 } from "../../orchestration/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { createRegistryStore } from "../../runtime/core/index.js";
 import { runAgentLoop } from "../../agent/core/index.js";
 import { createChildStartBarrier } from "./subagent-recovery.js";
+import { createContinuationDriver } from "./continuations.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
 
 /**
@@ -283,6 +285,8 @@ export function assembleDeliveryAndWaits(
     | "runtimeConfig"
     | "store"
     | "subagentRegistry"
+    | "ledgerFailures"
+    | "runtime"
   >,
 ): Pick<
   RuntimeScope,
@@ -293,9 +297,10 @@ export function assembleDeliveryAndWaits(
   | "waits"
   | "lineageOf"
   | "toldTasks"
+  | "continuations"
 > {
   const {
-    input, runtimeConfig, store, recordAudit, subagentRegistry, knownSessions, domainId, boards, effects,
+    input, runtimeConfig, store, recordAudit, subagentRegistry, knownSessions, domainId, boards, effects, ledgerFailures,
   } = scope;
 
   /**
@@ -368,6 +373,17 @@ export function assembleDeliveryAndWaits(
       arm: ({ scope: at, wait, target, auto }) => boards.armWait({ ref: mintRef("task-board", at.board), scope: { node: at.node, generation: at.generation }, wait, target, auto }),
       settle: ({ board, node, wait, outcome, onFailure, reason }) => boards.settleWait({ ref: mintRef("task-board", board), nodeId: node, wait, outcome, onFailure,
         ...(reason === undefined ? {} : { reason }) }),
+      // Going on early with onEarlyContinue "cancel": the step ends cancelled, and a subagent still working on it is stopped.
+      // The wait's own note says why; the step only records that it ended cancelled.
+      cancelStep: async ({ board, node }) => {
+        const ref = mintRef("task-board", board);
+        const step = boards.get(ref).nodes.find((one) => one.id === node);
+        if (step === undefined || ["succeeded", "failed", "cancelled"].includes(step.state)) return;
+        const holder = step.assignee?.kind === "session" ? step.assignee.id : undefined;
+        await boards.transition({ ref, nodeId: node, to: "cancelled" });
+        const child = holder === undefined ? undefined : subagentRegistry.list().find((one) => one.session.id === holder && one.state === "running");
+        if (child !== undefined) await subagentRegistry.cancel(child.ref).catch(() => undefined);
+      },
     },
     sources: {
       command: (id) => background.get(id),
@@ -387,6 +403,13 @@ export function assembleDeliveryAndWaits(
         return reply === undefined ? undefined : { id: reply.ref.id };
       },
       // A question's state, read from the ledger that owns it; an approval is refused as a condition by the registry.
+      holds: (board, node, wait) => {
+        try {
+          return boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node)?.wait?.ref.id === wait;
+        } catch {
+          return false;
+        }
+      },
       pending: (id) => {
         let question;
         try { question = effects.pendings.get(mintRef("pending", id)); } catch { return undefined; }
@@ -427,6 +450,51 @@ export function assembleDeliveryAndWaits(
       if (condition.kind === "command" && (seen === "satisfied" || seen === "failed")) toldTasks.add(condition.task);
     });
   });
+  /** Once a step's wait is over, who goes on with it and how (docs/slices/taskboard-collaboration.md, 接续). */
+  const continuations = createContinuationDriver({
+    boards,
+    waits,
+    // The wait's word goes into the session's next turn the way a subagent's report does: delivered, then taken in by
+    // the session's own write entry (once per key).
+    material: async (session, key, text, from) => {
+      if ((await scope.runtime.sessions.open(session)) === undefined) {
+        throw createPrologueError("SESSION_NOT_ACTIVE", "The session that goes on from the wait is gone.");
+      }
+      const now = await clockMs();
+      const sent = delivery.send({ to: session, from: from ?? session, kind: "inject", body: text, idempotencyKey: key }, now);
+      const delivered = sent.state === "queued" ? delivery.markDelivered(sent.ref, now) : sent;
+      if (delivered.state === "delivered") await scope.runtime.acceptInjection({ envelope: delivered.ref, accepted: true });
+    },
+    // The subagents whose runs worked on a step, once they ended: their reports as the writeback words them, under its key.
+    reportsOf: async (board, node) => {
+      const step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
+      const runs = new Set((step?.attempts ?? []).flatMap((one) => (one.run === undefined ? [] : [one.run.id])));
+      const out: { key: string; text: string; from: ExactRef<"session"> }[] = [];
+      for (const child of subagentRegistry.list().filter((one) => runs.has(one.run.id))) {
+        const report = await (subagentRegistry.settledOf(child.ref) ?? Promise.resolve(subagentRegistry.reportOf(child.ref)));
+        if (report !== undefined) out.push({ key: `subagent-report:${child.ref.id}`, text: describeSubagentReport(child, report), from: child.session });
+      }
+      return out;
+    },
+    ...(input.collaborationHost === undefined ? {} : { host: input.collaborationHost }),
+    onFailure: (what, error) => {
+      ledgerFailures.push({
+        seq: ledgerFailures.length + 1,
+        kind: "continuation-failed",
+        detail: `${what}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+        ...(isPrologueError(error) ? { code: error.code } : {}),
+      });
+    },
+  });
+  // A continuation that became eligible goes on.
+  boards.subscribe((event) => {
+    if (event.type === "wait" && event.state === "eligible") {
+      void continuations.push(event.board, event.nodeId).catch((error: unknown) => {
+        ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "continuation-failed", detail: `continuation-push: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+          ...(isPrologueError(error) ? { code: error.code } : {}) });
+      });
+    }
+  });
   return {
     notifier,
     delivery,
@@ -435,5 +503,6 @@ export function assembleDeliveryAndWaits(
     waits,
     lineageOf,
     toldTasks,
+    continuations,
   };
 }

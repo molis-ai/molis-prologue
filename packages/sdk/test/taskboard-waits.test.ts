@@ -27,7 +27,7 @@ describe("步骤上的等待与接续：登记时 armed，等待落定后由它�
     const wait = mintRef("wait", "w1");
     await boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait, target: me, auto: true });
     const a = step(boards, board.ref);
-    expect([a.wait?.ref.id, a.continuation?.state, a.continuation?.revision, a.continuation?.auto, a.continuation?.requestKey]).toEqual(["w1", "armed", 1, true, `${board.ref.id}:a:w1`]);
+    expect([a.wait?.ref.id, a.continuation?.state, a.continuation?.revision, a.continuation?.auto, a.continuation?.requestKey]).toEqual(["w1", "armed", 1, true, `${board.ref.id}.a.w1`]);
     await expect(boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait: mintRef("wait", "w2"), target: me, auto: true })).rejects.toMatchObject({ code: "WAIT_ALREADY_ARMED" });
     await expect(boards.armWait({ ref: board.ref, scope: { node: "a", generation: 9 }, wait: mintRef("wait", "w3"), target: me, auto: true })).rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
   });

@@ -273,9 +273,16 @@ export interface TaskNode {
 
 /**
  * 接续走到哪一步。**等待是结果的权威**：`eligible` / `blocked` / `needs-reconciliation` 都由等待的终态推出，
- * `cancelled` 是等待取消、被交接作废、或登记时结果先到。占用与起跑（`claimed` / `started`）由后面的接续一刀接上。
+ * `cancelled` 是等待取消、步骤换了代次（交接、取消、重试）、或登记时结果先到。`eligible` 之后经占用（`claimed`）
+ * 走到 `started`：交给还活着的那一跑并被它吃下，或起了一个新跑。
  */
-export type ContinuationState = "armed" | "eligible" | "blocked" | "cancelled" | "needs-reconciliation";
+export type ContinuationState = "armed" | "eligible" | "claimed" | "started" | "blocked" | "cancelled" | "needs-reconciliation";
+
+/** 接续被谁占着：交给还活着的那一跑（它在下一个模型边界吃下），或起一个新跑。 */
+export type ContinuationClaim = { readonly mode: "deliver"; readonly run: ExactRef<"run"> } | { readonly mode: "start" };
+
+/** 还在路上、步骤换了代次就作废的那几档；`started` 已经交出去了，不再改写。 */
+const LIVE_CONTINUATION: readonly ContinuationState[] = ["armed", "eligible", "claimed"];
 
 /**
  * 节点上等待之后「接着干」的唯一记录。登记等待时与节点的 `wait` 引用同一次写入，`armed`。
@@ -287,11 +294,15 @@ export interface Continuation {
   readonly wait: { readonly ref: ExactRef<"wait"> };
   /** 接着干的是哪个会话。 */
   readonly target: { readonly session: ExactRef<"session"> };
-  /** 稳定：由板、节点、等待推出，不随重试变化。 */
+  /** 稳定：由板、节点、等待推出（`板.节点.等待`，能直接当开跑的幂等键），不随重试变化。 */
   readonly requestKey: string;
   readonly state: ContinuationState;
   /** 满足后能不能自动接续；不能就停在 `eligible` 等人。 */
   readonly auto: boolean;
+  /** `claimed` 时谁占着。 */
+  readonly claim?: ContinuationClaim;
+  /** `started` 时接着干的那一跑。 */
+  readonly run?: ExactRef<"run">;
   /** `blocked` / `needs-reconciliation` / `cancelled` 的原因。 */
   readonly reason?: { readonly code: string; readonly note?: string };
 }
@@ -400,7 +411,8 @@ export interface TaskBoardStore {
    */
   transition(input: {
     readonly ref: ExactRef<"task-board">;
-    readonly expectedVersion: number;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
     readonly nodeId: string;
     readonly to: NodeState;
     /** 来自执行的改图带着它所在跑的位置；代次不符报 `TASKBOARD_STALE_GENERATION`。 */
@@ -455,7 +467,8 @@ export interface TaskBoardStore {
    */
   handOver(input: {
     readonly ref: ExactRef<"task-board">;
-    readonly expectedVersion: number;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
     readonly nodeId: string;
     /** It must still belong to this assignee (`undefined`: to no one); otherwise someone else changed it and nothing happens. */
     readonly from: BoardAssignee | undefined;
@@ -514,7 +527,8 @@ export interface TaskBoardStore {
    */
   beginAttempt(input: {
     readonly ref: ExactRef<"task-board">;
-    readonly expectedVersion: number;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
     readonly nodeId: string;
     readonly scope?: BoardScope;
     readonly attempt: {
@@ -530,7 +544,8 @@ export interface TaskBoardStore {
   /** 把 Run 绑到 `dispatching` 的尝试上，尝试转 `running`。同一个 Run 再绑一次回原样。 */
   bindAttempt(input: {
     readonly ref: ExactRef<"task-board">;
-    readonly expectedVersion: number;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
     readonly nodeId: string;
     readonly attemptId: string;
     readonly run: ExactRef<"run">;
@@ -541,7 +556,8 @@ export interface TaskBoardStore {
    */
   settleAttempt(input: {
     readonly ref: ExactRef<"task-board">;
-    readonly expectedVersion: number;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
     readonly nodeId: string;
     readonly attemptId: string;
     readonly state: "settled" | "refused" | "needs-reconciliation";
@@ -554,7 +570,8 @@ export interface TaskBoardStore {
    */
   reserveAttempt(input: {
     readonly ref: ExactRef<"task-board">;
-    readonly expectedVersion: number;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
     readonly nodeId: string;
     readonly attemptId: string;
     readonly reservation: string;
@@ -594,6 +611,34 @@ export interface TaskBoardStore {
     readonly outcome: WaitSettlement;
     readonly onFailure: "block" | "continue";
     readonly reason?: { readonly code: string; readonly note?: string };
+  }): Promise<TaskBoard>;
+  /**
+   * 占用一条 `eligible` 的接续：用接续自己的 `revision` 做 CAS，不比整张板的版本、不动节点代次。几个结果同时到、
+   * 加上人点「继续」，只有一个占得到；接续已经不是 `eligible`、或 revision 对不上，报 `TASKBOARD_CONTINUATION_CONFLICT`。
+   */
+  claimContinuation(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly nodeId: string;
+    readonly revision: number;
+    readonly claim: ContinuationClaim;
+  }): Promise<TaskBoard>;
+  /**
+   * 占用没走到起跑：交给的那一跑没吃到就结束、重开时没有开跑记录 → 回 `eligible`；起跑被拒 → `blocked`；
+   * 读不清 → `needs-reconciliation`。CAS 同上，只从 `claimed` 走。
+   */
+  releaseContinuation(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly nodeId: string;
+    readonly revision: number;
+    readonly to: "eligible" | "blocked" | "needs-reconciliation";
+    readonly reason?: { readonly code: string; readonly note?: string };
+  }): Promise<TaskBoard>;
+  /** 接续起来了：`claimed` → `started`，记下接着干的那一跑。CAS 同上。 */
+  beginContinuation(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly nodeId: string;
+    readonly revision: number;
+    readonly run: ExactRef<"run">;
   }): Promise<TaskBoard>;
   /**
    * 重试一个明确失败的节点：回到「没开工」（依赖满足就 `ready`），代次加一，前一次尝试保留，留一条进展说明。
@@ -658,8 +703,11 @@ type BoardChange =
   /** 节点上的接续变了：登记等待（`armed`）、落定、取消。 */
   | { readonly type: "wait"; readonly nodeId: string; readonly state: ContinuationState };
 
-/** 一个等待怎么收的场，节点这边按它写接续（`TaskBoardStore.settleWait`）。 */
-export type WaitSettlement = "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation" | "result-first";
+/**
+ * 一个等待怎么收的场，节点这边按它写接续（`TaskBoardStore.settleWait`）。`continued`：人（或 App）不再等、提前继续——
+ * 等待记取消，接续直接 `eligible`。
+ */
+export type WaitSettlement = "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation" | "result-first" | "continued";
 
 /** 一页最多几个。 */
 export const MAX_BOARD_PAGE = 50;
@@ -828,7 +876,7 @@ export function createTaskBoardStore(
    * **终态图拒绝一切新的改图**，而且**必须带当前版本**——不带就是
    * 后写赢，而两个工人同时改同一张图时，后写赢会静默丢掉一次改动。
    */
-  const guard = (ref: ExactRef<"task-board">, expectedVersion: number): Held => {
+  const guard = (ref: ExactRef<"task-board">, expectedVersion: number | undefined): Held => {
     const held = heldOf(ref);
     if (view(held).terminal) {
       throw createPrologueError(
@@ -836,7 +884,7 @@ export function createTaskBoardStore(
         "That board reached a terminal state; it does not take further changes.",
       );
     }
-    if (held.version !== expectedVersion) {
+    if (expectedVersion !== undefined && held.version !== expectedVersion) {
       throw createPrologueError(
         "TASKBOARD_CONFLICT",
         `That board is at version ${held.version}; nothing changed.`,
@@ -881,8 +929,31 @@ export function createTaskBoardStore(
     held.runs.set(run.id, { run: run.id, node: nodeId, attempt: attempt.id, generation: attempt.generation });
   };
 
-  /** 权威换手：代次加一。 */
-  const handedOff = (node: TaskNode): TaskNode => ({ ...node, generation: node.generation + 1 });
+  /** 接续的 CAS：节点在、接续在给定的那一档、revision 对得上；否则 `TASKBOARD_CONTINUATION_CONFLICT`，什么都不动。 */
+  const continuationAt = (held: Held, nodeId: string, revision: number, state: ContinuationState): TaskNode => {
+    const node = held.nodes.get(nodeId);
+    if (node === undefined) throw createPrologueError("TASKBOARD_NOT_FOUND", `That board has no node "${nodeId}".`);
+    const continuation = node.continuation;
+    if (continuation === undefined || continuation.state !== state || continuation.revision !== revision) {
+      throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT",
+        continuation === undefined ? `"${nodeId}" has no continuation.`
+          : `"${nodeId}"'s continuation is ${continuation.state} at revision ${String(continuation.revision)}, not ${state} at ${String(revision)}; nothing changed.`);
+    }
+    return node;
+  };
+
+  /**
+   * 权威换手：代次加一。还在路上的接续（`armed` / `eligible` / `claimed`）跟着作废、等待引用清掉——
+   * 等它的是旧权威；登记表下次看时见步骤不再持有那个等待，就把它取消。
+   */
+  const handedOff = (node: TaskNode): TaskNode => {
+    const { wait: _dropped, ...rest } = node;
+    const live = node.continuation !== undefined && LIVE_CONTINUATION.includes(node.continuation.state);
+    if (!live) return { ...node, generation: node.generation + 1 };
+    const { claim: _claim, ...continuation } = node.continuation as Continuation;
+    return { ...rest, generation: node.generation + 1,
+      continuation: { ...continuation, revision: continuation.revision + 1, state: "cancelled", reason: { code: "STEP_GENERATION_CHANGED" } } };
+  };
 
   /**
    * 这张图还是无环的吗。
@@ -1620,9 +1691,12 @@ export function createTaskBoardStore(
         if (node.continuation?.state === "armed") {
           throw createPrologueError("WAIT_ALREADY_ARMED", `"${node.id}" already waits (${node.continuation.wait.ref.id}); cancel it before arming another.`);
         }
+        if (node.continuation?.state === "claimed") {
+          throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT", `"${node.id}" is going on from its last wait right now; arm the next one after that.`);
+        }
         const continuation: Continuation = {
           ref: mintRef("continuation", newId()), revision: 1, wait: { ref: input.wait }, target: { session: input.target },
-          requestKey: `${held.ref.id}:${node.id}:${input.wait.id}`, state: "armed", auto: input.auto,
+          requestKey: `${held.ref.id}.${node.id}.${input.wait.id}`, state: "armed", auto: input.auto,
         };
         held.nodes.set(node.id, { ...node, wait: { ref: input.wait }, continuation });
         held.version += 1;
@@ -1640,7 +1714,7 @@ export function createTaskBoardStore(
         if (node === undefined || node.wait?.ref.id !== input.wait.id || node.continuation?.state !== "armed") return view(live);
         const held = draftOf(live);
         const failed = input.outcome === "failed" || input.outcome === "expired";
-        const state: ContinuationState = input.outcome === "satisfied" || (failed && input.onFailure === "continue") ? "eligible"
+        const state: ContinuationState = input.outcome === "satisfied" || input.outcome === "continued" || (failed && input.onFailure === "continue") ? "eligible"
           : failed ? "blocked"
           : input.outcome === "needs-reconciliation" ? "needs-reconciliation"
           : "cancelled";
@@ -1657,6 +1731,52 @@ export function createTaskBoardStore(
         await save(held);
         announce(held, { type: "wait", nodeId: node.id, state });
         if (to !== undefined) announce(held, { type: "node-state", nodeId: node.id, to });
+        return view(held);
+      });
+    },
+
+    async claimContinuation(input): Promise<TaskBoard> {
+      return serially(input.ref.id, async () => {
+        const held = draftOf(heldOf(input.ref));
+        const node = continuationAt(held, input.nodeId, input.revision, "eligible");
+        const { reason: _reason, ...rest } = node.continuation as Continuation;
+        const continuation: Continuation = { ...rest, revision: rest.revision + 1, state: "claimed", claim: input.claim };
+        held.nodes.set(node.id, { ...node, continuation });
+        held.version += 1;
+        await save(held);
+        announce(held, { type: "wait", nodeId: node.id, state: "claimed" });
+        return view(held);
+      });
+    },
+
+    async releaseContinuation(input): Promise<TaskBoard> {
+      return serially(input.ref.id, async () => {
+        const held = draftOf(heldOf(input.ref));
+        const node = continuationAt(held, input.nodeId, input.revision, "claimed");
+        const { claim: _claim, reason: _reason, ...rest } = node.continuation as Continuation;
+        const continuation: Continuation = { ...rest, revision: rest.revision + 1, state: input.to, ...(input.reason === undefined ? {} : { reason: input.reason }) };
+        held.nodes.set(node.id, { ...node, continuation });
+        // A step that waits for its continuation follows it to a person when it cannot go on.
+        const to: NodeState | undefined = node.state !== "waiting" ? undefined : input.to === "blocked" ? "blocked" : input.to === "needs-reconciliation" ? "needs-reconciliation" : undefined;
+        if (to !== undefined) moveTo(held, node.id, to);
+        held.version += 1;
+        await save(held);
+        announce(held, { type: "wait", nodeId: node.id, state: input.to });
+        if (to !== undefined) announce(held, { type: "node-state", nodeId: node.id, to });
+        return view(held);
+      });
+    },
+
+    async beginContinuation(input): Promise<TaskBoard> {
+      return serially(input.ref.id, async () => {
+        const held = draftOf(heldOf(input.ref));
+        const node = continuationAt(held, input.nodeId, input.revision, "claimed");
+        const { claim: _claim, ...rest } = node.continuation as Continuation;
+        const continuation: Continuation = { ...rest, revision: rest.revision + 1, state: "started", run: input.run };
+        held.nodes.set(node.id, { ...node, continuation });
+        held.version += 1;
+        await save(held);
+        announce(held, { type: "wait", nodeId: node.id, state: "started" });
         return view(held);
       });
     },
@@ -1754,7 +1874,7 @@ export function createTaskBoardStore(
     async transition(input): Promise<TaskBoard> {
       return serially(input.ref.id, async () => {
         const held = draftOf(heldOf(input.ref));
-        if (held.version !== input.expectedVersion) {
+        if (input.expectedVersion !== undefined && held.version !== input.expectedVersion) {
           // **带当前版本才能改。** 后写赢会静默丢掉一次转换。
           throw createPrologueError(
             "TASKBOARD_CONFLICT",

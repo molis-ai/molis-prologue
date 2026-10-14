@@ -50,33 +50,11 @@ export interface SubagentRequest {
    */
   readonly workspace?: string;
   /**
-   * 让出：派完这一批工具，父跑在下一个模型边界收工，把唤醒权交给这个
-   * 孩子的终态——它一结束，Runtime 在同一条父 Session 上起一次续跑，
-   * 结果就是那一轮的用户任务。**隐含后台**：让出的父亲不站着等。
-   */
-  readonly yield?: boolean;
-  /**
    * The step the subagent takes on: a ready step under the step the dispatching run is bound to. It passes to the
    * subagent's session before it starts, so only it reports on it while it runs; whatever it leaves unfinished passes
    * back to the dispatching session when it ends. Omitted: a new step under the dispatching run's own is added for it.
    */
   readonly node?: string;
-}
-
-/**
- * 让出之后叫醒到哪一步了。**不落盘**——新进程里没有「在跑」的孩子，
- * 也就没有可以叫醒的父亲；重启后靠的是写进 Session 下一轮的报告。
- */
-export interface SubagentWake {
-  /**
-   * `handed`：父跑的 App 说过续跑归它（`onYieldSettled`）——Runtime 不自己起那一跑，报告已写进父 Session
-   * 下一轮的上下文，把「谁回来了」交给了 App。
-   */
-  readonly state: "pending" | "started" | "skipped" | "failed" | "handed";
-  /** 被叫醒的那一跑。`started` 才有。 */
-  readonly run?: ExactRef<"run">;
-  /** 为什么没叫成。`failed` 才有。 */
-  readonly code?: PrologueErrorCode;
 }
 
 /** 受信 App 回收来源用的那一份：展示 id 加真实根引用。 */
@@ -295,8 +273,6 @@ export interface SubagentHandle {
   readonly workspace?: SubagentWorkspaceBinding;
   readonly state: SubagentState;
   readonly startedAtMs: number;
-  /** 父亲让给了它就有；见 `SubagentWake`。 */
-  readonly wake?: SubagentWake;
 }
 
 /**
@@ -438,8 +414,6 @@ export interface SubagentRegistry {
        * 用来沿原始关系通知还没终态的祖先；不另建关系账。
        */
       readonly onParentUncertain?: () => void;
-      /** 父亲让给了它。把手上记 `wake: pending`，叫醒那一步再改。 */
-      readonly wake?: boolean;
     },
     make: () => Promise<{
       readonly session: ExactRef<"session">;
@@ -485,8 +459,6 @@ export interface SubagentRegistry {
   settledOf(ref: ExactRef<"subagent">): Promise<SubagentReport> | undefined;
   /** 已经到手的回报。还没到终态就是 `undefined`——**不编一个**。 */
   reportOf(ref: ExactRef<"subagent">): SubagentReport | undefined;
-  /** 叫醒到哪一步了。只改把手，不落盘。 */
-  noteWake(ref: ExactRef<"subagent">, wake: SubagentWake): void;
   cancel(ref: ExactRef<"subagent">): Promise<void>;
   /**
    * 父亲取消了，**传给还没走到终态的孩子**。
@@ -863,7 +835,7 @@ export function createSubagentRegistry(input: {
     },
 
     async claim(
-      { key, parent, parentSession, parentRun, childKey, durable, workspace, onParentUncertain, wake },
+      { key, parent, parentSession, parentRun, childKey, durable, workspace, onParentUncertain },
       make,
     ): Promise<SubagentHandle> {
       const scoped = identityKey(
@@ -943,7 +915,6 @@ export function createSubagentRegistry(input: {
             ...(boundWorkspace === undefined ? {} : { workspace: boundWorkspace }),
             state: "running" as const,
             startedAtMs: startedAtMs,
-            ...(wake === true ? { wake: { state: "pending" as const } } : {}),
           }),
           controls: made.controls,
           report: undefined,
@@ -1028,14 +999,6 @@ export function createSubagentRegistry(input: {
 
     reportOf(ref): SubagentReport | undefined {
       return byRef.get(ref.id)?.report;
-    },
-
-    noteWake(ref, wake): void {
-      const held = byRef.get(ref.id);
-      if (held === undefined) {
-        return;
-      }
-      held.handle = Object.freeze({ ...held.handle, wake });
     },
 
     async cancel(ref): Promise<void> {

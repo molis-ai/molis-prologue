@@ -243,8 +243,8 @@ export function wireRunCollaborators(
   const remindedSubagents = new Set<string>();
   /*
    * 孩子的结果自己回到父亲手上。父跑还在跑就靠上面那份提醒；父跑
-   * 收工了就进 Session 下一轮；让出的孩子叫醒父亲。它只组合已有
-   * 主人，见 `subagent-writeback.ts`。
+   * 收工了就进 Session 下一轮。父亲那一步要不要接着干只由它的等待与
+   * 接续决定。它只组合已有主人，见 `subagent-writeback.ts`。
    */
   const writeback = createSubagentWriteback({
     registry: subagentRegistry,
@@ -256,35 +256,8 @@ export function wireRunCollaborators(
       // 不走 `sessions.open` 另开一份，那会和 Run 收工那笔落盘抢版本。
       return acceptSessionInjection({ delivery, session, envelope, nowMs: (await scope.runtime.readClock()).wallTimeMs });
     },
-    parentOutcome: () =>
-      control.state === "completed" ? "completed" : control.shouldStop() ? "other" : "running",
-    wakeRun: async (child, text) => {
-      // **每次都重新打开原来那条会话**，不攥着开跑时那个对象；没了就是叫不醒。
-      const again = await scope.runtime.sessions.open(session.ref);
-      if (again === undefined) {
-        throw createPrologueError(
-          "SESSION_NOT_ACTIVE",
-          "That session is gone, so its subagent could not wake it.",
-        );
-      }
-      // **同一份开始输入**（工作区模式、授权、执行器、上下文选项……都原样），只换三样：
-      // 会话对象、这一轮的用户任务、另一个幂等键——这是一次新的续跑，不是重放。
-      const woken = await scope.runtime.startAgentRun({
-        ...startInput,
-        session: again,
-        start: { ...start, messages: [{ role: "user", text }] },
-        agent: { ...agent, idempotencyKey: `${agent.idempotencyKey}.wake.${child.ref.id}` },
-        history: "session",
-        /*
-         * **子任务完成不等于获准消费人的输入。** 叫醒父亲是 SDK 自己发起的，不是 App 开的；
-         * 会话排队里的那几条留给 App 决定，会话设成 `auto` 也一样。父跑当初的 `queued` 也不跟过来。
-         */
-        queued: "leave",
-      });
-      return { run: woken.run, control: woken.control };
-    },
-    onWake: subagentOptions?.onWake,
-    onYieldSettled: subagentOptions?.onYieldSettled,
+    // 让出的跑收工时 control 是 completed；取消、失败同样不再在跑。
+    parentRunning: () => control.state !== "completed" && !control.shouldStop(),
     onFailure: (what, error) => {
       ledgerFailures.push({
         seq: ledgerFailures.length + 1,
@@ -378,7 +351,6 @@ export function wireRunCollaborators(
           ...(runCells.currentRunId === undefined ? {} : { run: runCells.currentRunId }),
         }),
       emitToRun: (event) => runCells.emitToRun?.(event),
-      requestYield: (child) => control.requestYield(child),
       onChildSettled: (handle, report) => {
         void writeback.onChildSettled(handle, report);
       },

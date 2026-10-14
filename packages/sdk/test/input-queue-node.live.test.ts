@@ -16,7 +16,7 @@ import {
   type Runtime,
 } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
-import { createPrologueError } from "../src/kernel/core/index.js";
+import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { bound } from "./support/bound.js";
 
 /**
@@ -306,7 +306,7 @@ function scriptedNodeHost(storageRoot: string, script: Readonly<Record<Who, read
 }
 
 describe("✅ 会话排队：子任务完成不等于获准消费", () => {
-  it("**父跑让出、孩子完成后 SDK 叫醒父亲：会话设成 auto、父跑当初说 carry，唤醒那一跑仍不带排队的输入；队列原样**", async () => {
+  it("**父跑让出、孩子完成后：SDK 不起任何一跑，排队的输入原样；会话设成 auto、父跑当初说 carry 也一样；App 用接续的请求键起的那一跑看得见孩子的回报，看不见排队的输入**", async () => {
     const home = mkdtempSync(join(tmpdir(), "prologue-input-queue-wake-"));
     dirs.push(home);
     let parentDone!: () => void;
@@ -331,23 +331,29 @@ describe("✅ 会话排队：子任务完成不等于获准消费", () => {
     const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref;
     const session = await runtime.sessions.create();
     await session.setQueuedInputCarry("auto");
-    const woke: Run[] = [];
+    const at = await bound(runtime, session);
+    const start = { protocol: "openai-compatible" as const, endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef };
     const { run } = await runtime.startAgentRun({
-      ...(await bound(runtime, session)),
+      ...at,
       rootRef,
-      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef,
-        messages: [{ role: "user", text: "派活" }] },
+      start: { ...start, messages: [{ role: "user", text: "派活" }] },
       agent: { idempotencyKey: "queue-wake", mode: "build" },
       queued: "carry",
-      subagents: { onWake: (input) => void woke.push(input.run) },
     });
     const parentEvents = await ended(run);
     expect(parentEvents.at(-1)?.type).toBe("completed");
     // 父跑收工之后、孩子交回之前，App 交给会话一句话（等 App 决定）。
     const held = await session.queueInput({ text: "QUEUED-USER-NOTE rename the module", key: "wake-1" });
     parentDone();
-    await waitFor(() => woke[0], "the parent to be woken", 20_000);
-    expect((await ended(woke[0]!)).at(-1)?.type).toBe("completed");
+    const stepOf = () => runtime.boards.get(mintRef("task-board", at.collaboration.board)).nodes.find((one) => one.id === at.collaboration.node);
+    await waitFor(() => (stepOf()?.continuation?.state === "eligible" ? true : undefined), "the parent's step to be ready to go on", 20_000);
+    // Nothing starts by itself: no App start port, so the step waits for the App.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(bodies.filter((one) => one.who === "woken")).toHaveLength(0);
+    expect((await session.inputQueue()).queued.map((one) => one.inputId)).toEqual([held.inputId]);
+    const next = await runtime.startAgentRun({ session, collaboration: at.collaboration, rootRef, start: { ...start, messages: [{ role: "user", text: "resume: go on" }] },
+      agent: { idempotencyKey: stepOf()!.continuation!.requestKey, mode: "build" }, history: "session", queued: "leave" });
+    expect((await ended(next.run)).at(-1)?.type).toBe("completed");
     const wokenBody = bodies.find((one) => one.who === "woken")?.body ?? "";
     expect(wokenBody).toContain("subagent completed: CHILD result: found two callers");
     expect(wokenBody).not.toContain("QUEUED-USER-NOTE");
