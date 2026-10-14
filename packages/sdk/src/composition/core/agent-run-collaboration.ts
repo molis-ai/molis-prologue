@@ -197,4 +197,10 @@ export async function settleCollaborationAttempt(
     ...(code === undefined ? {} : { reason: { code } }),
     atMs: nowMs,
   });
+  // A run that ends while its step holds an open wait leaves the step waiting (no live attempt), not done: the wait
+  // decides what comes next (docs/slices/taskboard-collaboration.md, 等待).
+  const after = boards.get(ref).nodes.find((one) => one.id === binding.node);
+  if (after?.state === "running" && after.continuation?.state === "armed" && !after.attempts.some((one) => one.state === "running" || one.state === "dispatching")) {
+    await boards.transition({ ref, expectedVersion: boards.get(ref).version, nodeId: binding.node, to: "waiting" });
+  }
 }

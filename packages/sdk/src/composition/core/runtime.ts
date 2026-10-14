@@ -358,7 +358,8 @@ export interface Runtime {
      *
      * 和取消父亲同级：App 本来就能取消一次 Run，掐掉其中一个孩子不比
      * 那个更危险。**已经结束的再掐一次不是错误**，取消也不把已经发生
-     * 的外部动作假装撤销。
+     * 的外部动作假装撤销。返回时它已走到终态、回报已记下，`get` 读到的
+     * 是终态。
      */
     cancel(ref: ExactRef<"subagent">): Promise<void>;
   };

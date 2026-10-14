@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1145 个) ==
+== .  (src/index.ts, 1151 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -109,6 +109,7 @@ type CompactionInput
 type CompactionInvariants
 type CompactionReceipt
 type CompletionEvidence
+type ConditionObservation
 type ContextCompactionExcerpt
 type ContextCompactionRecord
 type ContextCompactionResult
@@ -119,6 +120,8 @@ type ContextItem
 type ContextPack
 type ContextSource
 type ContextTrust
+type Continuation
+type ContinuationState
 type ConversationFact
 type ConversationHistoryMessage
 type ConversationHistorySource
@@ -233,6 +236,7 @@ type HeartbeatInput
 type HeartbeatReceipt
 type HeartbeatRegistry
 type HeartbeatState
+type HeldWait
 type HistoryEntry
 type HistoryFilter
 type HistoryFilterKind
@@ -413,6 +417,7 @@ type ObjectiveState
 type Observation
 type ObservationKind
 type ObservationLog
+type ObservationStatus
 type OpenWorkItem
 type OpenWorkKind
 type OpenWorkReport
@@ -427,7 +432,6 @@ type PackRoster
 type PackSource
 type PackState
 type PackTool
-type ParkedWait
 type ParseLimits
 type ParsedDocument
 type PatchPlan
@@ -723,6 +727,7 @@ type Trip
 type TripReason
 type TypeSafeInput
 type TypeSafeSurface
+type UiActPicture
 type UiAction
 type UiAssessment
 type UiControl
@@ -743,13 +748,14 @@ type ValidatedCompactionExcerpt
 type ValidatedManifest
 type ValidationResult
 type VectorBackend
+type WaitArrangement
 type WaitCondition
 type WaitEvent
-type WaitFiring
 type WaitLimits
 type WaitMode
 type WaitOutcome
 type WaitRegistry
+type WaitSettlement
 type WaitState
 type WebSearchAdapter
 type WebSearchBody

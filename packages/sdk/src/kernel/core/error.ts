@@ -438,8 +438,12 @@ export type PrologueErrorCode =
   | "TOOL_PARALLEL_LIMIT"
   /** A session already runs as many background commands as it may. */
   | "BACKGROUND_LIMIT"
-  /** Parking would make sessions wait on each other in a circle. */
+  /** Registering this wait would make steps wait on each other in a circle. */
   | "WAIT_CYCLE"
+  /** The step already has a wait that is still open; cancel it before arming another. */
+  | "WAIT_ALREADY_ARMED"
+  /** A wait names a condition that does not exist, is not one a wait may rest on, or is malformed. */
+  | "WAIT_CONDITION_INVALID"
   | "TOOL_ARGUMENTS_INVALID"
   | "TOOL_TIMEOUT"
   | "TOOL_UNAVAILABLE"
@@ -720,6 +724,8 @@ const CODES: ReadonlySet<string> = new Set([
   "TOOL_PARALLEL_LIMIT",
   "BACKGROUND_LIMIT",
   "WAIT_CYCLE",
+  "WAIT_ALREADY_ARMED",
+  "WAIT_CONDITION_INVALID",
   "TOOL_ARGUMENTS_INVALID",
   "TOOL_TIMEOUT",
   "TOOL_UNAVAILABLE",

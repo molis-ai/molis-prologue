@@ -62,6 +62,8 @@ export const SYSTEM_TOOL_NAMES = [
   "board-read",
   "board-revise",
   "board-report",
+  // 等一组东西、让出这一跑：挂在自己的步骤上，同一时刻一步只有一个（统一协作合同「等待」）。
+  "board-wait",
   // 第 19 段那一册的入口。分册写着「系统工具入口在 Tool」——**接线在
   // 装配根，名字在这本闭集里**，两处都得有，缺哪一半模型都够不着。
   //
@@ -159,7 +161,7 @@ export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
  * `TASKBOARD_NOT_BOUND`，零派出、零改图（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「绑定」）。
  * `board-read` 不在内，谁都能读。`session-send` / `session-inject` 在内：agents 之间的信只在任务图相邻的步骤之间走。
  */
-export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["dispatch-subagent", "board-plan", "board-revise", "board-report", "session-send", "session-inject"];
+export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["dispatch-subagent", "board-plan", "board-revise", "board-report", "board-wait", "session-send", "session-inject"];
 
 export interface SystemToolAvailability {
   readonly name: SystemToolName;
@@ -656,7 +658,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         inReplyTo: { type: "string", description: "Optional: the envelope this answers." },
         wait: {
           type: "boolean",
-          description: "Optional: you will wait for the answer before doing what depends on it. End your turn after sending; you are resumed when it is answered or the other work is done.",
+          description: "Optional: your step waits for the answer before doing what depends on it. End your turn after sending; the step goes on when it is answered.",
         },
         board: { type: "string", description: "Only with a handoff: the task board of your plan that holds the steps. It defaults to the board your run is bound to; naming another one is refused." },
         steps: {
@@ -955,6 +957,49 @@ const BLUEPRINTS: readonly Blueprint[] = [
         },
       },
       required: ["board", "version", "node", "note"],
+      additionalProperties: false,
+    },
+    effectKind: "mutate-local",
+    needs: "agent",
+  },
+  {
+    name: "board-wait",
+    description:
+      "Wait, with your run over, for what your step cannot go on without: other steps, the answers to envelopes you " +
+      "sent, background commands, questions you asked the person. Name them and how they count together, then say in " +
+      "a sentence what you wait for and end your turn. Your step goes on once the wait is over; when it fails it goes " +
+      "on to deal with the failure, or is held for a person (onFailure). A step has one wait at a time. If what you name " +
+      "is already decided you are told at once and go on.",
+    parameters: {
+      type: "object",
+      properties: {
+        on: {
+          type: "array",
+          description: "What the step waits for; at most 8.",
+          items: {
+            type: "object",
+            properties: {
+              kind: { type: "string", enum: ["node", "envelope", "command", "pending"] },
+              board: { type: "string", description: "node: the board of the step." },
+              node: { type: "string", description: "node: the step id." },
+              envelope: { type: "string", description: "envelope: the id of the envelope whose answer you wait for." },
+              task: { type: "string", description: "command: the background command's handle." },
+              until: { type: "string", enum: ["exit", "output"], description: "command: its exit (default), or a line of its output." },
+              match: { type: "string", description: "command with output: a regular expression the line must match." },
+              pending: { type: "string", description: "pending: the id of a question you asked the person." },
+            },
+            required: ["kind"],
+            additionalProperties: false,
+          },
+        },
+        mode: { type: "string", enum: ["all", "any"], description: "all (default): every one of them; any: the first that comes through." },
+        until: { type: "string", enum: ["success", "settled"], description: "success (default): wait for them to succeed; settled: for each to end, succeeded or failed." },
+        onFailure: { type: "string", enum: ["block", "continue"], description: "When the group fails: block (default) holds the step for a person; continue goes on to deal with it." },
+        onEarlyContinue: { type: "string", enum: ["keep", "cancel"], description: "If a person goes on before it is over: keep (default) the steps it waits on running, or cancel them." },
+        deadlineMinutes: { type: "number", description: "The longest to wait, in minutes; the app sets the most it allows, and that is the default." },
+        reason: { type: "string", description: "What the step waits for and why, in a sentence." },
+      },
+      required: ["on", "reason"],
       additionalProperties: false,
     },
     effectKind: "mutate-local",
@@ -1341,9 +1386,10 @@ const BLUEPRINTS: readonly Blueprint[] = [
     description:
       "Wait for background commands from `start-command` instead of reading their output again and again. " +
       "Returns when one of them ends (until \"exit\"), or prints a new line — one matching `match` when given " +
-      "(until \"output\"); nothing is spent while it waits. With `park`, do not wait here: you are suspended " +
-      "instead — say what you are waiting for and end your turn, and you are resumed with what happened once it " +
-      "does. Use `park` when the wait may be long and you have nothing else to do meanwhile. A subagent cannot park.",
+      "(until \"output\"); nothing is spent while it waits. With `park`, do not wait here: your step waits for it " +
+      "instead — say what you are waiting for and end your turn, and the step goes on with what happened once it " +
+      "does. Use `park` when the wait may be long and you have nothing else to do meanwhile. Only a run bound to a " +
+      "step of a task board can park; a subagent, or a run bound to no step, waits here.",
     parameters: {
       type: "object",
       properties: {
@@ -1352,7 +1398,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         match: { type: "string", description: "With until \"output\": a regular expression a new line must match." },
         cursor: { type: "number", description: "With until \"output\": only output after this cursor (from command-output or an earlier wait) counts; omit to count what it printed so far." },
         timeoutMs: { type: "number", description: "How long to wait here (default 600000). Ignored with park." },
-        park: { type: "boolean", description: "Suspend instead of waiting here; resumed when it happens." },
+        park: { type: "boolean", description: "Let your step wait for it, your run over, instead of waiting here; the step goes on when it happens." },
         reason: { type: "string", description: "With park: what you are waiting for and why, in a sentence." },
       },
       required: ["handles"],

@@ -112,7 +112,6 @@ export async function runtimeShutdown(
   await Promise.resolve();
   await subagentRegistry.flush();
   await background.flush().catch(() => undefined);
-  await waits.flush().catch(() => undefined);
   return { cancelled, reconcileRequired };
 }
 

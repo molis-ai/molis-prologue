@@ -314,9 +314,12 @@ describe("COLLAB-03 绑定的跑每次改图都带着它那一代：节点换手
         },
         () => {
           // root 交给了别的会话：权威换手，代次 +1。run 里 step 的负责人没变，所以挡下它的只可能是代次。
-          void runtime.boards.handOver({ ref: board.ref, expectedVersion: runtime.boards.get(board.ref).version, nodeId: "root",
+          // 改图落盘之后才换进内存，换手此刻还没生效；但同一张板的改动排成一列，下一次报告排在它后面，
+          // 那时板正好比现在高一版——模型拿的是换手之后的版本，版本对得上。
+          const before = runtime.boards.get(board.ref).version;
+          void runtime.boards.handOver({ ref: board.ref, expectedVersion: before, nodeId: "root",
             from: session.ref, to: mintRef("session", "someone-else"), note: "taken over", atMs: 5 });
-          turns.push(call("t3", "board-report", { board: id, version: runtime.boards.get(board.ref).version, node: "step", note: "after the hand-over", state: "succeeded" }), say("done"));
+          turns.push(call("t3", "board-report", { board: id, version: before + 1, node: "step", note: "after the hand-over", state: "succeeded" }), say("done"));
         },
       ]);
       const { run } = await start(session, "k-scope", { board: id, node: "root" });
@@ -374,7 +377,7 @@ function toolNamesIn(body: string): readonly string[] {
   return ((JSON.parse(body) as { readonly tools?: readonly { readonly name: string }[] }).tools ?? []).map((tool) => tool.name);
 }
 
-const BOUND_ONLY = ["dispatch-subagent", "board-plan", "board-revise", "board-report", "session-send", "session-inject"];
+const BOUND_ONLY = ["dispatch-subagent", "board-plan", "board-revise", "board-report", "board-wait", "session-send", "session-inject"];
 
 describe("COLLAB-06 没绑节点的跑里协作工具不进名单；绑了的都在", () => {
   it("没绑：board-read 在、四个协作工具不在；绑了：全在。点名这些工具的角色在没绑的跑里照样冻得出来（只是模型看不见）", async () => {
@@ -411,7 +414,7 @@ describe("COLLAB-06 没绑节点的跑里协作工具不进名单；绑了的都
 });
 
 describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOUND，零派出、零改图、零发信", () => {
-  it("dispatch-subagent、board-plan、board-revise、board-report、session-send、session-inject 都被挡在执行体里；board-read 不挡；绑了就放行", async () => {
+  it("dispatch-subagent、board-plan、board-revise、board-report、board-wait、session-send、session-inject 都被挡在执行体里；board-read 不挡；绑了就放行", async () => {
     const { runtime } = await harness([]);
     try {
       const calls: string[] = [];
@@ -449,6 +452,7 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
       await refuse("board-plan", { nodes: [{ id: "n", title: "n", dependsOn: [], onFailure: "block-for-human" }] });
       await refuse("board-revise", { board: "b", version: 1, add: { id: "n", title: "n", dependsOn: [], onFailure: "block-for-human" } });
       await refuse("board-report", { board: "b", version: 1, node: "n", note: "x" });
+      await refuse("board-wait", { on: [{ kind: "node", board: "b", node: "n" }], reason: "x" });
       await refuse("session-send", { to: "s", kind: "notice", body: "hi", idempotencyKey: "k" });
       await refuse("session-inject", { session: "s", text: "hi", idempotencyKey: "k" });
       expect(calls).toEqual([]);

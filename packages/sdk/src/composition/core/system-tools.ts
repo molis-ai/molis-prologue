@@ -87,6 +87,8 @@ export function createSystemToolRunner(input: SystemToolInput): ToolRunner {
       case "board-revise":
       case "board-report":
         return collaboration.board(call);
+      case "board-wait":
+        return collaboration.boardWait(call);
       case "bounded-script":
         return agent.boundedScript();
       case "generate-image":

@@ -33,11 +33,10 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   await artifacts.hydrate();
   await boards.hydrate();
   await delivery.hydrate();
-  // Commands recorded running by the process that is gone are cut off; waits on them, or on what changed while
-  // nobody was running, fire now.
+  // Commands recorded running by the process that is gone are cut off; waits are read back here and looked at once the
+  // questions they may rest on are back too (below).
   await background.hydrate(await clockMs());
   await waits.hydrate();
-  await waits.check(await clockMs());
   /*
    * **队列也读回来。** 不读的话，「重启恢复队列」就只是一句注释——
    * 排在盘上的那几条会安静地永远不跑，而 App 那边显示它们还排着。
@@ -46,6 +45,20 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   await effects.hydrate(
     assertClockAdvanced(cells.lastClock, (cells.lastClock = await input.host.readClock())),
   );
+  /*
+   * 重开对账（统一协作合同「等待」）：节点挂着 armed 的接续、盘上却没有那个等待——接续作废、节点按有没有活着的尝试回
+   * running / ready；等待已经落定而接续还 armed——按等待的终态推出去。然后对还在等的只补一次当前检查，不追赶错过的。
+   */
+  for (const ref of boards.refs()) {
+    for (const node of boards.get(ref).nodes) {
+      if (node.continuation?.state !== "armed" || node.wait === undefined) continue;
+      const wait = waits.get(node.wait.ref.id);
+      if (wait?.state === "waiting") continue;
+      await boards.settleWait({ ref, nodeId: node.id, wait: node.wait.ref, outcome: wait === undefined ? "cancelled" : wait.state, onFailure: wait?.onFailure ?? "block",
+        ...(wait === undefined ? { reason: { code: "WAIT_MISSING_ON_REOPEN" } } : {}) });
+    }
+  }
+  await waits.check(await clockMs());
   /*
    * 子任务关系从 Host 读回来。Runtime 创建完成后，同步 list/get 就能
    * 查到；终态以原子 Run 的已提交事实为准，未知的标对账，不自动重派。
