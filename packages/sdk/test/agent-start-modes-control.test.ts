@@ -459,3 +459,30 @@ describe("控制：停止、暂停、转向、重试", () => {
     expect(c.state).toBe("reconcile-required");
   });
 });
+
+it("W2-18-MODEL-SWITCH-SDK-01: rejection after asynchronous validation leaves no accepted model", async () => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const c = createAgentControl(frozen({ idempotencyKey: "switch-current", mode: "build" }), { onModelSwitch: async () => { entered.resolve(); await release.promise; } });
+  let current = true, notified = 0; c.subscribe(() => { notified++; }); const baseline = notified;
+  const switched = c.switchModel({ protocol: "openai-compatible", endpoint: "https://b.example/v1", model: "B" }, { beforeAccept: () => { if (!current) throw new Error("original caller revoked"); } });
+  await entered.promise; current = false; release.resolve();
+  await expect(switched).rejects.toThrow("original caller revoked");
+  expect(c.takeModelSwitch()).toBeUndefined(); expect(notified).toBe(baseline);
+});
+
+it("W2-18-MODEL-SWITCH-SDK-02: a rejected switch preserves the independently accepted target", async () => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const c = createAgentControl(frozen({ idempotencyKey: "switch-peer", mode: "build" }), { onModelSwitch: async target => { if (target.model === "C") { entered.resolve(); await release.promise; } } });
+  const accepted = { protocol: "openai-compatible", endpoint: "https://b.example/v1", model: "B" };
+  await c.switchModel(accepted, { beforeAccept: () => {} });
+  const refused = c.switchModel({ ...accepted, model: "C" }, { beforeAccept: () => { throw new Error("original caller cancelled"); } });
+  await entered.promise; release.resolve(); await expect(refused).rejects.toThrow("original caller cancelled");
+  expect(c.takeModelSwitch()).toEqual(accepted);
+});
+
+it("W2-18-MODEL-SWITCH-SDK-01: asynchronous acceptance checks cannot accept a switch", async () => {
+  const c = createAgentControl(frozen({ idempotencyKey: "switch-async", mode: "build" }));
+  await expect(c.switchModel({ protocol: "openai-compatible", endpoint: "https://b.example/v1", model: "B" }, { beforeAccept: async () => {} }))
+    .rejects.toMatchObject({ code: "AGENT_CONTROL_INVALID" });
+  expect(c.takeModelSwitch()).toBeUndefined();
+});

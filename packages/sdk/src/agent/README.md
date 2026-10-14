@@ -104,3 +104,5 @@ Agent 通过 Model 窄口保留当前 Run 完整原生响应，并仅向原协�
 `Runtime.startAgentRun` accepts `workspace: "none"` with explicit `agent.toolNames: []`. It preserves the same Character, text resources, history, loop, control, budget and Session ledger while rejecting workspace access and tools. Rooted runs keep their required-root behavior. See [bounded Agent scopes](../../../../docs/slices/bounded-inference.md).
 
 墙钟在 Agent 执行入口冻结截止时间，覆盖在途请求、退避和控制等待，替换循环也不能绕过；费用未知且设置 maxCost 时禁止继续模型派出，未设置费用上限仍如实记未知。
+
+Model switches accept a transient synchronous `beforeAccept` callback after asynchronous validation and before queuing the target. Rejection preserves an earlier accepted switch. See [the acceptance contract](../../../../docs/slices/model-switch-acceptance.md).
