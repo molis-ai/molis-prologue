@@ -435,7 +435,7 @@ interface CollaborationHost {
   - 证据：`test/taskboard-waits.test.ts`（新，6 条：登记、六种落定、迟到的落定、写不下去时板不动、并发改图排队、结束时刻）；`test/taskboard-waits-run.test.ts`（新，3 条：真的跑里 `board-wait` 让出、步骤 `waiting`、等的那步做完后接续 `eligible`；已落定的当场交回、接续记 `RESULT_FIRST`；重开对账的三种情形）；`test/background-waits.test.ts` 的登记表部分按新合同重写（含读不到的来源记 `unknown` 并写明）；`agent-collaboration` 的「没绑看不见」与绕过名单两条加上 `board-wait`；消费者脚本 `test/fixtures/taskboard-waits-consumer.mjs`（新：经公开入口登记、重启后仍在、满足后接续 `eligible`、已落定的当场交回；在 P2g 的包上失败）。公开类型：加 `WaitArrangement`、`HeldWait`、`ConditionObservation`、`ObservationStatus`、`WaitSettlement`、`Continuation`、`ContinuationState`，删 `ParkedWait`、`WaitFiring`（`public-surface.txt` 已更新）。
   - **跑里能不能让出，在调用时读绑定**：跑在工具执行器建好之后、第一次请求之前才绑到步骤上；`canPark` 原先在建执行器时算一次，于是绑了的跑也被拒（`TASKBOARD_NOT_BOUND`）——`board-wait`、`await-commands park`、`session-send wait` 一起受影响。新加的跑级用例抓到这一处，改为每次调用时读。
   - 变异（各自单独打上、跑对应用例、还原）：unknown 计作满足、登记后不看一眼、登记不核代次、先换内存后落盘、同一张板不排队、迟到的落定照改、重开不对账、审批当等待条件、截止后的事实也算数、读不到的来源记成 pending、绑定在建执行器时读、没绑的跑也给 `board-wait`——12 个各让用例变红。
-  - 验证：（构建、类型、全量与消费者检查，跑完补）。
+  - 验证（合 main 之后的 `4416fc09`）：build dist、`tsc` 无错；SDK 全量 348 个文件，3880 条通过、21 条跳过、1 条失败——公开面快照，main 上 #18 新增的 `UiActPicture` 没进快照（main 上这条本来就红），`2048deaf` 一起更新后通过；未跑 `desktop-computer-use.live`（会操作这台真实桌面）。干净包（`git archive` → 离线安装 → build → pack）上 10 个消费者脚本全过；同一套脚本在 P2g 的包上只有 `taskboard-waits-consumer.mjs` 失败。未跑真实 Provider。
 
 **后面的刀（P2h 起）：** P2h 等待（条件组、四态观察、`board-wait`、`pending` 条件只接问题类、`waiting` 节点的重启对账）；P2i 外部检查器、接续记录与子任务身份按节点算。每一刀单独一个 PR，Molis 的包只在 P2 全部合入后换一次。
 
