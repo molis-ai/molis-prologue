@@ -18,7 +18,6 @@ export {
   MAX_STEER_CHARS,
   type SubagentControls,
   type SubagentHandle,
-  type SubagentWake,
   type SubagentParentIdentity,
   type SubagentRegistry,
   type WaitMode,
@@ -103,6 +102,7 @@ export {
   type TaskBoardStore,
   type TaskNode,
   type Continuation,
+  type ContinuationClaim,
   type ContinuationState,
   type WaitSettlement,
 } from "./taskboard.js";
@@ -200,6 +200,8 @@ export {
   MAX_DISPATCH_REFUSAL_NOTE_CHARS,
   MAX_DISPATCH_RESERVATION_CHARS,
   type CollaborationHost,
+  type ContinuationStartAnswer,
+  type ContinuationStartRequest,
   type DispatchAdmission,
   type DispatchVerdict,
 } from "./collaboration-host.js";

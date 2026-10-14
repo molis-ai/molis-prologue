@@ -251,6 +251,8 @@ export interface SystemToolInput {
     readonly handle: SubagentHandle;
     readonly report: SubagentReport | undefined;
     readonly collect?: () => Promise<SubagentReport>;
+    /** The child's step on the board, where it has one. */
+    readonly step?: { readonly board: string; readonly node: string };
   }>;
   /**
    * 把一次 `tools/call` 真的经传输发出去。
@@ -294,6 +296,8 @@ export interface SystemToolInput {
     /** `board-wait`: the whole arrangement, the deadline as a number of milliseconds from now. */
     arm(arrangement: Pick<WaitArrangement, "on" | "mode" | "until" | "onFailure" | "onEarlyContinue"> & { readonly deadlineInMs?: number }, reason: string):
       Promise<{ readonly parked: HeldWait } | { readonly already: HeldWait }>;
+    /** End this run after the current tool batch (`dispatch-subagent` with `yield`, once its wait is registered). */
+    yieldTo(child: ExactRef<"subagent">): void;
   };
   /** 等已经派出去的那几个，或者跟其中一个说话。 */
   readonly subagents?: {

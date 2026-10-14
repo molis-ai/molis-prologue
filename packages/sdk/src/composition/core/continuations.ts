@@ -1,0 +1,294 @@
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import {
+  describeWait,
+  type CollaborationHost,
+  type Continuation,
+  type ContinuationStartAnswer,
+  type RunBinding,
+  type TaskBoardStore,
+  type TaskNode,
+  type WaitRegistry,
+} from "../../orchestration/core/index.js";
+
+/**
+ * 接续：等待结束之后，这一步由谁、怎样接着干（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「接续」）。
+ *
+ * 一条 `eligible` 的接续只有一条路往前走，占用用接续自己的 revision 做 CAS：
+ *
+ * - **这一步还有活着的跑**（登记等待的那一跑还没结束）：占成 `deliver`，等待的结果在它下一个模型边界作为宿主来源的
+ *   材料交给它；它吃下了才记 `started`。它没吃到就结束了，回 `eligible`，按下一条走。
+ * - **没有活着的跑**：等待的结果先进那个会话的下一轮（投递 + 会话自己的写入口，同子任务的写回），然后——
+ *   `auto` 且 App 给了 `startContinuation`：占成 `start`，请 App 起跑；App 用请求键起跑时由开跑那一步认出来、记 `started`。
+ *   拒绝记 `blocked`。没有那一口：停在 `eligible`，App 看图事件自己用同一个键起。
+ *
+ * Runtime 不带自己的「第二种」起跑实现：新跑只由 App 起。
+ */
+export interface ContinuationDriver {
+  /** 一跑绑到步骤上开起来了：它能在下一个模型边界接住这一步等待的结果。 */
+  enter(input: { readonly run: ExactRef<"run">; readonly session: ExactRef<"session">; readonly binding: RunBinding; readonly cancel: () => Promise<void> }): void;
+  /** 这一跑此刻接住的（确定性提醒那一栏，同步）。接住的接续在后台记 `started`。 */
+  take(run: string): readonly string[];
+  /** 这一跑结束了：交给它而它没吃到的回 `eligible`，这一步的接续接着往前走。 */
+  leave(run: string): Promise<void>;
+  /** 让一条 `eligible` 的接续往前走（见上）。不是 `eligible` 就什么都不做。 */
+  push(board: string, node: string): Promise<void>;
+  /**
+   * 开跑之前：这一跑的开始键就是这一步接续的请求键，它就是那条接续的跑。`eligible` 的先占成 `start`（`own`）；已经为它占着的照用。
+   * 回来之前，等待的结果已经在会话的下一轮里（同一份只放一次，推进那边正放着就等它），开跑打的包里就有。回占用之后的
+   * revision；不是接续的跑回 `undefined`。接续已经不在这两档、或接着干的不是这个会话，`TASKBOARD_CONTINUATION_CONFLICT`，不开跑。
+   */
+  claimAtStart(input: { readonly binding: Pick<RunBinding, "board" | "node">; readonly key: string; readonly session: ExactRef<"session"> }):
+    Promise<{ readonly revision: number; readonly own: boolean } | undefined>;
+  /** 开跑成功：记 `started`。接续在这期间作废了（交接、取消），这一跑立刻取消，不绑定。 */
+  beginAtStart(input: { readonly binding: RunBinding; readonly revision: number; readonly run: ExactRef<"run">; readonly cancel: () => Promise<void> }): Promise<void>;
+  /** 开跑没成：回 `eligible`。 */
+  abandonAtStart(input: { readonly binding: Pick<RunBinding, "board" | "node">; readonly revision: number }): Promise<void>;
+  /**
+   * 重开时（只动图）：`claimed{start}` 按开跑记录（这一步上请求键开的那次尝试）——绑了 Run 就补成 `started`，没有就回
+   * `eligible`；`claimed{deliver}` 的那一跑已经不在了，回 `eligible`。不另造键、不重起。
+   */
+  recover(): Promise<void>;
+  /** 句柄交出去之后：每条 `eligible` 的接续往前走一次（重开之后，或没有人在的时候满足的）。 */
+  resume(): Promise<void>;
+}
+
+interface Live {
+  readonly run: ExactRef<"run">;
+  readonly session: ExactRef<"session">;
+  readonly binding: RunBinding;
+  readonly cancel: () => Promise<void>;
+  /** 占成 `deliver`、还没被它吃下的：占用之后那条接续的 revision 与要交的话。 */
+  readonly queue: { readonly board: string; readonly node: string; readonly revision: number; readonly text: string }[];
+}
+
+export function createContinuationDriver(deps: {
+  readonly boards: TaskBoardStore;
+  readonly waits: Pick<WaitRegistry, "get">;
+  /** 把一段话放进会话的下一轮（同一个键只放一次）；`from` 是谁说的，不给就是那个会话自己。 */
+  readonly material: (session: ExactRef<"session">, key: string, text: string, from?: ExactRef<"session">) => Promise<void>;
+  /**
+   * 在这一步上做过的子任务的回报，等它们结束（键与写回那一份相同：先到的写，后到的是同一封）。等待的结果之前先放进去，
+   * 接着干的那一跑一定看得见孩子说了什么。
+   */
+  readonly reportsOf: (board: string, node: string) => Promise<readonly { readonly key: string; readonly text: string; readonly from: ExactRef<"session"> }[]>;
+  readonly host?: CollaborationHost;
+  /** 记一笔没做成的附加物；不改变谁的结果。 */
+  readonly onFailure: (what: string, error: unknown) => void;
+}): ContinuationDriver {
+  const { boards } = deps;
+  const live = new Map<string, Live>();
+  /** Until the handle is out (`resume`), nothing goes on: what became eligible meanwhile is pushed then. */
+  let ready = false;
+
+  const stepOf = (board: string, node: string): TaskNode | undefined => {
+    try {
+      return boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
+    } catch {
+      return undefined;
+    }
+  };
+  const conflict = (error: unknown): boolean => isPrologueError(error) && error.code === "TASKBOARD_CONTINUATION_CONFLICT";
+
+  /** 等待的结果，作为宿主来源的材料：等的是什么、每一项怎样了。 */
+  const materialOf = (continuation: Continuation): string => {
+    const wait = deps.waits.get(continuation.wait.ref.id);
+    const head = "Host note: the wait on your step is over; go on from here.";
+    return wait === undefined ? `${head}\nwait ${continuation.wait.ref.id}` : `${head}\nYou were waiting for: ${wait.reason}\n${describeWait(wait)}`;
+  };
+
+  /** App 的答复按规矩读；不合规矩按拒绝算。 */
+  const readAnswer = (answer: unknown): ContinuationStartAnswer => {
+    const one = answer as { run?: { kind?: unknown; id?: unknown }; refused?: { code?: unknown; note?: unknown } } | undefined;
+    if (one?.run?.kind === "run" && typeof one.run.id === "string") return { run: mintRef("run", one.run.id) };
+    const code = one?.refused?.code;
+    if (typeof code === "string" && code.length > 0 && code.length <= 64) {
+      const note = one?.refused?.note;
+      return { refused: { code, ...(typeof note === "string" && note.length <= 200 ? { note } : {}) } };
+    }
+    return { refused: { code: "HOST_FAILED" } };
+  };
+
+  const startWithHost = async (board: string, node: string, step: TaskNode, continuation: Continuation): Promise<void> => {
+    const ref = mintRef("task-board", board);
+    const host = deps.host;
+    if (host?.startContinuation === undefined) return;
+    let claimed: Continuation;
+    try {
+      const after = await boards.claimContinuation({ ref, nodeId: node, revision: continuation.revision, claim: { mode: "start" } });
+      claimed = after.nodes.find((one) => one.id === node)?.continuation as Continuation;
+    } catch (error) {
+      if (conflict(error)) return;
+      throw error;
+    }
+    const answer = await host.startContinuation({ continuation: claimed, scope: { board, node, generation: step.generation } })
+      .then(readAnswer, (): ContinuationStartAnswer => ({ refused: { code: "HOST_FAILED" } }));
+    const now = stepOf(board, node);
+    const current = now?.continuation;
+    if ("refused" in answer) {
+      if (current?.state === "claimed" && current.revision === claimed.revision) {
+        await boards.releaseContinuation({ ref, nodeId: node, revision: claimed.revision, to: "blocked", reason: answer.refused })
+          .catch((error: unknown) => { if (!conflict(error)) throw error; });
+      }
+      return;
+    }
+    // The App started it under the request key: the start already took the continuation up. Otherwise bind it here, while
+    // it is still this claim and the step's authority has not changed; a continuation gone meanwhile cancels the run.
+    if (current?.state === "started" && current.run?.id === answer.run.id) return;
+    if (current?.state === "claimed" && current.revision === claimed.revision && now?.generation === step.generation) {
+      await boards.beginContinuation({ ref, nodeId: node, revision: claimed.revision, run: answer.run });
+      return;
+    }
+    const running = live.get(answer.run.id);
+    if (running !== undefined) await running.cancel().catch(() => undefined);
+    else deps.onFailure("continuation-start", createPrologueError("TASKBOARD_CONTINUATION_CONFLICT",
+      `The App started run ${answer.run.id} for a continuation that is no longer waiting for it, and the run is not one this Runtime can stop.`));
+  };
+
+  /**
+   * What the wait brought, into the session's next turn: the reports of the subagents that worked on the waited-on steps
+   * (once they ended), then the wait's word. Once per continuation: the push and a start under the request key share it.
+   */
+  const materials = new Map<string, Promise<void>>();
+  const materialOnce = (continuation: Continuation): Promise<void> => {
+    const known = materials.get(continuation.requestKey);
+    if (known !== undefined) return known;
+    const work = (async () => {
+      const wait = deps.waits.get(continuation.wait.ref.id);
+      for (const condition of wait?.on ?? []) {
+        if (condition.kind !== "node") continue;
+        for (const one of await deps.reportsOf(condition.board, condition.node)) {
+          await deps.material(continuation.target.session, one.key, one.text, one.from).catch((error: unknown) => deps.onFailure("continuation-material", error));
+        }
+      }
+      await deps.material(continuation.target.session, `continuation:${continuation.requestKey}`, materialOf(continuation))
+        .catch((error: unknown) => deps.onFailure("continuation-material", error));
+    })();
+    materials.set(continuation.requestKey, work);
+    return work;
+  };
+
+  const pushOnce = async (board: string, node: string): Promise<void> => {
+    const step = stepOf(board, node);
+    const continuation = step?.continuation;
+    if (step === undefined || continuation === undefined || continuation.state !== "eligible") return;
+    const ref = mintRef("task-board", board);
+    const text = materialOf(continuation);
+    const running = [...live.values()].find((one) => one.binding.board === board && one.binding.node === node &&
+      one.binding.generation === step.generation && one.session.id === continuation.target.session.id);
+    if (running !== undefined) {
+      try {
+        await boards.claimContinuation({ ref, nodeId: node, revision: continuation.revision, claim: { mode: "deliver", run: running.run } });
+      } catch (error) {
+        if (conflict(error)) return;
+        throw error;
+      }
+      // Ended meanwhile: it will not take it; back to eligible, and on without it.
+      if (!live.has(running.run.id)) {
+        await boards.releaseContinuation({ ref, nodeId: node, revision: continuation.revision + 1, to: "eligible" });
+        await pushOnce(board, node);
+        return;
+      }
+      running.queue.push({ board, node, revision: continuation.revision + 1, text });
+      return;
+    }
+    // No run of the step is alive: what the waited-on steps' subagents reported, then the wait's word, go into the session's
+    // next turn first, whoever starts that turn.
+    await materialOnce(continuation);
+    if (!continuation.auto) return;
+    await startWithHost(board, node, step, continuation);
+  };
+
+  const driver: ContinuationDriver = {
+    enter({ run, session, binding, cancel }) {
+      live.set(run.id, { run, session, binding, cancel, queue: [] });
+    },
+
+    take(run) {
+      const held = live.get(run);
+      if (held === undefined || held.queue.length < 1) return [];
+      const taken = held.queue.splice(0, held.queue.length);
+      for (const one of taken) {
+        void boards.beginContinuation({ ref: mintRef("task-board", one.board), nodeId: one.node, revision: one.revision, run: held.run })
+          .catch((error: unknown) => deps.onFailure("continuation-begin", error));
+      }
+      return taken.map((one) => one.text);
+    },
+
+    async leave(run) {
+      const held = live.get(run);
+      live.delete(run);
+      if (held === undefined) return;
+      for (const one of held.queue) {
+        await boards.releaseContinuation({ ref: mintRef("task-board", one.board), nodeId: one.node, revision: one.revision, to: "eligible" })
+          .catch((error: unknown) => { if (!conflict(error)) deps.onFailure("continuation-release", error); });
+      }
+      await driver.push(held.binding.board, held.binding.node).catch((error: unknown) => deps.onFailure("continuation-push", error));
+    },
+
+    // A run ending and the board's event may both push a step: the claim's revision lets one through, and what the wait
+    // brought is put in once.
+    push(board, node) {
+      return ready ? pushOnce(board, node) : Promise.resolve();
+    },
+
+    async claimAtStart({ binding, key, session }) {
+      const step = stepOf(binding.board, binding.node);
+      const continuation = step?.continuation;
+      if (continuation === undefined || continuation.requestKey !== key) return undefined;
+      if (continuation.target.session.id !== session.id && (continuation.state === "claimed" || continuation.state === "eligible")) {
+        throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT", `"${binding.node}"'s continuation goes on in session ${continuation.target.session.id}, not this one.`);
+      }
+      if (continuation.state === "claimed" && continuation.claim?.mode === "start") {
+        await materialOnce(continuation);
+        return { revision: continuation.revision, own: false };
+      }
+      if (continuation.state === "eligible") {
+        await boards.claimContinuation({ ref: mintRef("task-board", binding.board), nodeId: binding.node, revision: continuation.revision, claim: { mode: "start" } });
+        await materialOnce(continuation);
+        return { revision: continuation.revision + 1, own: true };
+      }
+      throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT",
+        `"${binding.node}"'s continuation is ${continuation.state}; a run under its request key starts only while it is eligible or claimed to start.`);
+    },
+
+    async beginAtStart({ binding, revision, run, cancel }) {
+      try {
+        await boards.beginContinuation({ ref: mintRef("task-board", binding.board), nodeId: binding.node, revision, run });
+      } catch (error) {
+        if (!conflict(error)) throw error;
+        // Handed over or cancelled while the run was starting: this run is not the step's continuation any more.
+        await cancel().catch(() => undefined);
+      }
+    },
+
+    async abandonAtStart({ binding, revision }) {
+      await boards.releaseContinuation({ ref: mintRef("task-board", binding.board), nodeId: binding.node, revision, to: "eligible" })
+        .catch((error: unknown) => { if (!conflict(error)) throw error; });
+    },
+
+    async recover() {
+      for (const ref of boards.refs()) {
+        for (const node of boards.get(ref).nodes) {
+          const continuation = node.continuation;
+          if (continuation?.state !== "claimed") continue;
+          const started = continuation.claim?.mode === "start"
+            ? node.attempts.find((one) => one.requestKey === `start:${continuation.requestKey}` && one.run !== undefined)?.run
+            : undefined;
+          if (started !== undefined) await boards.beginContinuation({ ref, nodeId: node.id, revision: continuation.revision, run: started });
+          else await boards.releaseContinuation({ ref, nodeId: node.id, revision: continuation.revision, to: "eligible" });
+        }
+      }
+    },
+
+    async resume() {
+      ready = true;
+      for (const ref of boards.refs()) {
+        for (const node of boards.get(ref).nodes) {
+          if (node.continuation?.state !== "eligible") continue;
+          await driver.push(ref.id, node.id).catch((error: unknown) => deps.onFailure("continuation-push", error));
+        }
+      }
+    },
+  };
+  return driver;
+}

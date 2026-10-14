@@ -1,0 +1,468 @@
+import { describe, expect, it } from "vitest";
+import { createRuntime, type CollaborationHost, type Continuation, type ModelEvent, type PrologueHost, type Run, type Runtime } from "../src/index.js";
+import { createTaskBoardStore, createWaitRegistry, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
+import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+
+/**
+ * 接续（docs/slices/taskboard-collaboration.md「接续」）：等待结束之后这一步由谁、怎样接着干——
+ * 占用（接续自己的 revision 做 CAS）、交给还活着的那一跑、请 App 起跑、App 用请求键起跑、提前继续、换手作废、重开收回。
+ */
+const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
+const me = mintRef("session", "s-1");
+
+function store() {
+  let n = 0;
+  return createTaskBoardStore(() => `id${String(++n)}`);
+}
+async function eligibleOn(boards: ReturnType<typeof store>, nodes: readonly NodeProposal[] = [{ id: "a", title: "a", ...NODE, assignee: me }]) {
+  const board = await boards.admit({ standing: { keepFinished: 10 }, nodes });
+  await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+  const wait = mintRef("wait", "w1");
+  await boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait, target: me, auto: true });
+  await boards.transition({ ref: board.ref, nodeId: "a", to: "waiting" });
+  await boards.settleWait({ ref: board.ref, nodeId: "a", wait, outcome: "satisfied", onFailure: "block" });
+  return board.ref;
+}
+const continuationOf = (boards: ReturnType<typeof store>, ref: ReturnType<typeof mintRef<"task-board">>) =>
+  boards.get(ref).nodes.find((one) => one.id === "a")!.continuation as Continuation;
+
+describe("板上的接续：占用、放回、起来，都用接续自己的 revision 做 CAS", () => {
+  it("只有一个占得到：同一个 revision 第二次占报 TASKBOARD_CONTINUATION_CONFLICT；放回 eligible 再占；交给活着的跑、吃下记 started", async () => {
+    const boards = store();
+    const ref = await eligibleOn(boards);
+    const at = continuationOf(boards, ref).revision;
+    await boards.claimContinuation({ ref, nodeId: "a", revision: at, claim: { mode: "start" } });
+    await expect(boards.claimContinuation({ ref, nodeId: "a", revision: at, claim: { mode: "start" } })).rejects.toMatchObject({ code: "TASKBOARD_CONTINUATION_CONFLICT" });
+    expect([continuationOf(boards, ref).state, continuationOf(boards, ref).claim]).toEqual(["claimed", { mode: "start" }]);
+    await boards.releaseContinuation({ ref, nodeId: "a", revision: at + 1, to: "eligible" });
+    // Eligible again, but at a later revision: a claim made from the earlier read loses.
+    await expect(boards.claimContinuation({ ref, nodeId: "a", revision: at, claim: { mode: "start" } })).rejects.toMatchObject({ code: "TASKBOARD_CONTINUATION_CONFLICT" });
+    const run = mintRef("run", "r-1");
+    await boards.claimContinuation({ ref, nodeId: "a", revision: at + 2, claim: { mode: "deliver", run } });
+    await boards.beginContinuation({ ref, nodeId: "a", revision: at + 3, run });
+    const started = continuationOf(boards, ref);
+    expect([started.state, started.run?.id, started.claim, started.revision]).toEqual(["started", "r-1", undefined, at + 4]);
+    await expect(boards.beginContinuation({ ref, nodeId: "a", revision: at + 4, run })).rejects.toMatchObject({ code: "TASKBOARD_CONTINUATION_CONFLICT" });
+  });
+
+  it("起跑被拒：接续 blocked、原因照抄，等着的步骤跟着 blocked；占着的时候不登记新的等待", async () => {
+    const boards = store();
+    const ref = await eligibleOn(boards);
+    const at = continuationOf(boards, ref).revision;
+    await boards.claimContinuation({ ref, nodeId: "a", revision: at, claim: { mode: "start" } });
+    await boards.transition({ ref, nodeId: "a", to: "running" });
+    await expect(boards.armWait({ ref, scope: { node: "a", generation: 1 }, wait: mintRef("wait", "w2"), target: me, auto: true }))
+      .rejects.toMatchObject({ code: "TASKBOARD_CONTINUATION_CONFLICT" });
+    await boards.transition({ ref, nodeId: "a", to: "waiting" });
+    await boards.releaseContinuation({ ref, nodeId: "a", revision: at + 1, to: "blocked", reason: { code: "NO_BUDGET" } });
+    const a = boards.get(ref).nodes.find((one) => one.id === "a")!;
+    expect([a.state, a.continuation?.state, a.continuation?.reason?.code]).toEqual(["blocked", "blocked", "NO_BUDGET"]);
+  });
+
+  it("提前继续（continued）：接续直接 eligible，等着的步骤仍在等；换手（代次 +1）作废还在路上的接续、清掉等待引用，已经起来的不改写", async () => {
+    const boards = store();
+    const board = await boards.admit({ standing: { keepFinished: 10 }, nodes: [{ id: "a", title: "a", ...NODE, assignee: me }] });
+    await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+    const wait = mintRef("wait", "w1");
+    await boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait, target: me, auto: true });
+    await boards.transition({ ref: board.ref, nodeId: "a", to: "waiting" });
+    await boards.settleWait({ ref: board.ref, nodeId: "a", wait, outcome: "continued", onFailure: "block" });
+    let a = boards.get(board.ref).nodes.find((one) => one.id === "a")!;
+    expect([a.state, a.continuation?.state, a.wait]).toEqual(["waiting", "eligible", undefined]);
+
+    const other = mintRef("session", "s-2");
+    await boards.handOver({ ref: board.ref, nodeId: "a", from: me, to: other, note: "taken over", atMs: 1 });
+    a = boards.get(board.ref).nodes.find((one) => one.id === "a")!;
+    expect([a.generation, a.continuation?.state, a.continuation?.reason?.code]).toEqual([2, "cancelled", "STEP_GENERATION_CHANGED"]);
+
+    const boards2 = store();
+    const ref2 = await eligibleOn(boards2);
+    const at = continuationOf(boards2, ref2).revision;
+    await boards2.claimContinuation({ ref: ref2, nodeId: "a", revision: at, claim: { mode: "start" } });
+    await boards2.beginContinuation({ ref: ref2, nodeId: "a", revision: at + 1, run: mintRef("run", "r-9") });
+    await boards2.handOver({ ref: ref2, nodeId: "a", from: me, to: other, note: "taken over", atMs: 1 });
+    expect(continuationOf(boards2, ref2).state).toBe("started");
+  });
+});
+
+describe("登记表这一侧：提前继续、步骤不再持有的等待、交回给等它的人", () => {
+  const now = async () => 1_000;
+  const setup = (nodes: Map<string, { state: "running" | "succeeded" | "waiting"; holder?: string }>, holds = (_wait: string) => true) => {
+    const board: string[] = [];
+    const waits = createWaitRegistry({
+      newId: (() => { let n = 0; return () => `w${String(++n)}`; })(), now,
+      limits: { maxDeadlineMs: 10_000, maxConditions: 3, maxReasonChars: 200, autoContinue: true },
+      board: {
+        arm: async ({ scope, wait }) => { board.push(`arm ${scope.node} ${wait.id}`); },
+        settle: async ({ node, wait, outcome }) => { board.push(`settle ${node} ${wait.id} ${outcome}`); },
+        cancelStep: async ({ node }) => { board.push(`cancel ${node}`); },
+      },
+      sources: {
+        command: (): BackgroundTask | undefined => undefined,
+        commandOutput: async () => undefined,
+        envelope: () => undefined,
+        replyTo: () => undefined,
+        node: (_b, id) => nodes.get(id),
+        pending: () => undefined,
+        holds: (_b, _n, wait) => holds(wait),
+      },
+    });
+    const arrangement = (on: string[], extra: Partial<WaitArrangement> = {}): WaitArrangement => ({
+      scope: { board: "p", node: "step", generation: 1 }, on: on.map((node) => ({ kind: "node" as const, board: "p", node })), mode: "all", until: "success",
+      onFailure: "block", onEarlyContinue: "keep", deadlineMs: 6_000, autoContinue: true, ...extra,
+    });
+    return { waits, board, arrangement };
+  };
+
+  it("提前继续：等待记取消（观察原样、标 continued），板这边记 continued；onEarlyContinue: cancel 只取消还没结束的那几步", async () => {
+    const nodes = new Map<string, { state: "running" | "succeeded" | "waiting"; holder?: string }>([["x", { state: "running", holder: "b" }], ["y", { state: "succeeded", holder: "b" }]]);
+    const world = setup(nodes);
+    const armed = await world.waits.arm({ session: me, reason: "x 和 y", arrangement: world.arrangement(["x", "y"], { onEarlyContinue: "cancel" }) }, 1_000);
+    const went = await world.waits.continueEarly(armed.wait.ref.id, 1_001, "the person went on");
+    expect([went.state, went.continued, went.note, went.observations.map((one) => one.status)]).toEqual(["cancelled", true, "the person went on", ["pending", "satisfied"]]);
+    expect(world.board.slice(1)).toEqual(["settle step w1 continued", "cancel x"]);
+    await expect(world.waits.continueEarly(armed.wait.ref.id, 1_002)).rejects.toThrow(/already cancelled/);
+    world.waits.close();
+  });
+
+  it("步骤不再持有这个等待（换了手、登记了别的）：下一次看时取消它，不再等", async () => {
+    const dropped = new Set<string>();
+    const world = setup(new Map([["x", { state: "running", holder: "b" }]]), (wait) => !dropped.has(wait));
+    const armed = await world.waits.arm({ session: me, reason: "x", arrangement: world.arrangement(["x"]) }, 1_000);
+    dropped.add(armed.wait.ref.id);
+    await world.waits.check(1_001);
+    expect([world.waits.get(armed.wait.ref.id)?.state, world.waits.get(armed.wait.ref.id)?.note]).toEqual(["cancelled", "the step no longer waits on it"]);
+    world.waits.close();
+  });
+
+  it("等的那一步没做完就回到了等它的人手上（子任务没做完就结束了）：算失败，不再等到期限", async () => {
+    const nodes = new Map<string, { state: "running" | "succeeded" | "waiting"; holder?: string }>([["x", { state: "running", holder: "child" }]]);
+    const world = setup(nodes);
+    const armed = await world.waits.arm({ session: me, reason: "孩子那一步", arrangement: world.arrangement(["x"], { until: "settled", onFailure: "continue" }) }, 1_000);
+    nodes.set("x", { state: "running", holder: me.id });
+    await world.waits.check(1_001);
+    const ended = world.waits.get(armed.wait.ref.id)!;
+    expect([ended.state, ended.observations[0]?.status, ended.observations[0]?.note]).toEqual(["failed", "failed", "back with you unfinished"]);
+    expect(world.board.at(-1)).toBe("settle step w1 failed");
+    world.waits.close();
+  });
+});
+
+// ── Runtime: a scripted model whose turns are made when asked for (they may name a board made after the host), and can be
+// held, so a test decides what happens between two of them.
+
+const says = (text: string) => [`data: {"choices":[{"index":0,"delta":{"content":${JSON.stringify(text)}}}]}\n`, "data: [DONE]\n"];
+const calls = (id: string, name: string, args: unknown) => [
+  `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"${id}","function":{"name":"${name}","arguments":${JSON.stringify(JSON.stringify(args))}}}]}}]}\n`,
+  "data: [DONE]\n",
+];
+
+function gatedHost(turnAt: (nth: number) => readonly string[] | undefined, gate: (nth: number) => Promise<void> | undefined = () => undefined) {
+  const inner = createMemoryHost({ network: { model: true }, files: { "a.ts": "a\n" } });
+  const bodyOf = new Map<string, string>();
+  const bodies: string[] = [];
+  let next = 0;
+  let served = 0;
+  const host: PrologueHost = {
+    ...inner,
+    async prepareModelNetwork(input) {
+      const id = `gated-${(next += 1)}`;
+      bodyOf.set(id, new TextDecoder().decode(input.body));
+      return { id };
+    },
+    async executeModelNetwork(exec) {
+      const nth = served;
+      served += 1;
+      bodies.push(bodyOf.get(exec.handle.id) ?? "");
+      await gate(nth);
+      const frames = turnAt(nth);
+      if (frames === undefined) throw createPrologueError("MODEL_NETWORK_FAILED", `no scripted turn ${String(nth)}`);
+      for (const frame of frames) exec.onFrame(frame);
+      return "completed";
+    },
+    async cancelModelNetwork() {
+      return;
+    },
+  };
+  return { host, bodies };
+}
+
+function terminal(run: Run): Promise<ModelEvent> {
+  return new Promise((resolve) => {
+    run.subscribe((event) => {
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+    });
+  });
+}
+async function until(what: () => boolean, label: string): Promise<void> {
+  for (const deadline = Date.now() + 4_000; !what();) {
+    if (Date.now() > deadline) throw new Error(`${label} never happened`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+type Port = (runtime: () => Runtime) => CollaborationHost;
+
+async function world(host: PrologueHost, port?: Port) {
+  let runtime!: Runtime;
+  runtime = await createRuntime({
+    app: { appId: "prologue.harness", appVersion: "0.1.0" }, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" },
+    rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+    ...(port === undefined ? {} : { collaborationHost: port(() => runtime) }),
+  });
+  const rootRef = (await runtime.workspace.authorize({ path: "/project" })).ref;
+  const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref;
+  const start = (text: string) => ({ protocol: "openai-compatible" as const, endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef,
+    messages: [{ role: "user" as const, text }] });
+  const session = await runtime.sessions.create();
+  const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    { id: "root", title: "root", ...NODE, assignee: session.ref },
+    { id: "c", title: "c", ...NODE, parent: "root", assignee: mintRef("session", "other") },
+  ] });
+  await runtime.boards.transition({ ref: board.ref, nodeId: "c", to: "running" });
+  const at = { board: board.ref.id, node: "root" };
+  const step = (id = "root") => runtime.boards.get(board.ref).nodes.find((one) => one.id === id)!;
+  const startOn = (key: string, text = "do the step") =>
+    runtime.startAgentRun({ session, rootRef, collaboration: at, start: start(text), agent: { idempotencyKey: key, mode: "build" }, history: "session" });
+  return { runtime, session, board, at, step, startOn };
+}
+
+/** The App's start port: starts the continuation under its request key, through its own start, and says which run. */
+const appStarts = (started: Run[], text = "go on"): Port => (runtime) => ({
+  admitDispatch: async () => ({ admit: true }),
+  startContinuation: async ({ continuation, scope }) => {
+    const target = await runtime().sessions.open(continuation.target.session);
+    const rootRef = (await runtime().workspace.authorize({ path: "/project" })).ref;
+    const credentialRef = (await runtime().credentials.write({ label: "app", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref;
+    const next = await runtime().startAgentRun({ session: target!, rootRef, collaboration: { board: scope.board, node: scope.node }, history: "session",
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef, messages: [{ role: "user", text }] },
+      agent: { idempotencyKey: continuation.requestKey, mode: "build" } });
+    started.push(next.run);
+    return { run: next.run.ref };
+  },
+});
+
+describe("接续在 Runtime 里：交给活着的跑，或请 App 起跑", () => {
+  it("跑还活着：等待一结束就占成 deliver，下一个模型边界作为宿主材料交给它，吃下记 started（同一跑）", async () => {
+    let boardId = "";
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { host, bodies } = gatedHost((nth) => [
+      calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+      calls("t2", "board-read", { board: boardId }),
+      says("done"),
+    ][nth], (nth) => (nth === 1 ? held : undefined));
+    const w = await world(host);
+    boardId = w.board.ref.id;
+    const { run } = await w.startOn("k-deliver");
+    const end = terminal(run);
+    await until(() => w.step().continuation?.state === "armed", "the wait being armed");
+    await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+    await until(() => w.step().continuation?.state === "claimed", "the continuation being claimed for the live run");
+    expect(w.step().continuation?.claim).toEqual({ mode: "deliver", run: run.ref });
+    release();
+    expect((await end).type).toBe("completed");
+    expect(bodies[2]).toContain("the wait on your step is over");
+    await until(() => w.step().continuation?.state === "started", "the continuation being taken");
+    expect(w.step().continuation?.run?.id).toBe(run.ref.id);
+    expect(w.runtime.ledgerFailures).toEqual([]);
+    await w.runtime.shutdown();
+  });
+
+  it("交给它而它没吃到就结束了：放回 eligible，等待的结果进会话下一轮，请 App 用请求键起跑，那一跑看得见、记 started", async () => {
+    let boardId = "";
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const started: Run[] = [];
+    const { host, bodies } = gatedHost((nth) => [
+      calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+      says("ending without another tool"),
+      says("going on from the wait"),
+    ][nth], (nth) => (nth === 1 ? held : undefined));
+    const w = await world(host, appStarts(started));
+    boardId = w.board.ref.id;
+    const { run } = await w.startOn("k-untaken");
+    await until(() => w.step().continuation?.state === "armed", "the wait being armed");
+    await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+    await until(() => w.step().continuation?.state === "claimed", "the continuation being claimed for the live run");
+    release();
+    expect((await terminal(run)).type).toBe("completed");
+    await until(() => started.length === 1, "the App being asked to start");
+    expect((await terminal(started[0]!)).type).toBe("completed");
+    expect(bodies[2]).toContain("the wait on your step is over");
+    expect(bodies[2]).toContain("c 的结果");
+    const continuation = w.step().continuation;
+    expect([continuation?.state, continuation?.run?.id]).toEqual(["started", started[0]!.ref.id]);
+    expect(await w.session.pendingInjections()).toHaveLength(0);
+    expect(w.runtime.ledgerFailures).toEqual([]);
+    await w.runtime.shutdown();
+  });
+
+  it("App 不起（预算不够）：接续 blocked、原因照抄，步骤交给人（blocked）；抛错或答复不合规矩按拒绝算（HOST_FAILED）", async () => {
+    for (const [answer, code] of [[{ refused: { code: "NO_BUDGET" } }, "NO_BUDGET"], ["nonsense", "HOST_FAILED"]] as const) {
+      let boardId = "";
+      const { host } = gatedHost((nth) => [
+        calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+        says("waiting"),
+      ][nth]);
+      const w = await world(host, () => ({ admitDispatch: async () => ({ admit: true }), startContinuation: async () => answer as never }));
+      boardId = w.board.ref.id;
+      const { run } = await w.startOn("k-refused");
+      expect((await terminal(run)).type).toBe("completed");
+      await until(() => w.step().state === "waiting", "the step waiting");
+      await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+      await until(() => w.step().continuation?.state === "blocked", "the continuation being blocked");
+      expect([w.step().state, w.step().continuation?.reason?.code]).toEqual(["blocked", code]);
+      await w.runtime.shutdown();
+    }
+  });
+
+  it("没有 App 起跑口：停在 eligible；App 用请求键起跑就是那条接续（started）；接续还在等时用请求键起跑被拒，不开跑", async () => {
+    let boardId = "";
+    const { host, bodies } = gatedHost((nth) => [
+      calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+      says("waiting"),
+      says("going on"),
+    ][nth]);
+    const w = await world(host);
+    boardId = w.board.ref.id;
+    const { run } = await w.startOn("k-app");
+    expect((await terminal(run)).type).toBe("completed");
+    await until(() => w.step().state === "waiting", "the step waiting");
+    const key = w.step().continuation!.requestKey;
+    await expect(w.startOn(key, "too early")).rejects.toMatchObject({ code: "TASKBOARD_CONTINUATION_CONFLICT" });
+    expect(bodies).toHaveLength(2);
+    await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+    await until(() => w.step().continuation?.state === "eligible", "the continuation being eligible");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(bodies).toHaveLength(2);
+    const next = await w.startOn(key, "the App goes on");
+    expect((await terminal(next.run)).type).toBe("completed");
+    expect(bodies[2]).toContain("the wait on your step is over");
+    const continuation = w.step().continuation;
+    expect([continuation?.state, continuation?.run?.id, w.step().state]).toEqual(["started", next.run.ref.id, "running"]);
+    await w.runtime.shutdown();
+  });
+
+  it("App 一看到 eligible 就用请求键起跑：那一跑第一次请求里就有等待的结果（放进会话与开跑打包不交错）", async () => {
+    let boardId = "";
+    const { host, bodies } = gatedHost((nth) => [
+      calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+      says("waiting"),
+      says("going on"),
+    ][nth]);
+    const w = await world(host);
+    boardId = w.board.ref.id;
+    const { run } = await w.startOn("k-eager");
+    expect((await terminal(run)).type).toBe("completed");
+    await until(() => w.step().state === "waiting", "the step waiting");
+    const runs: Promise<Awaited<ReturnType<typeof w.startOn>>>[] = [];
+    const stop = w.runtime.boards.subscribe((event) => {
+      if (event.type === "wait" && event.state === "eligible" && event.nodeId === "root") runs.push(w.startOn(w.step().continuation!.requestKey, "the App goes on at once"));
+    });
+    await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+    await until(() => runs.length === 1, "the App's start");
+    const next = await runs[0]!;
+    stop();
+    expect((await terminal(next.run)).type).toBe("completed");
+    expect(bodies[2]).toContain("the wait on your step is over");
+    expect(bodies[2]).toContain("the App goes on at once");
+    expect([w.step().continuation?.state, w.step().continuation?.run?.id]).toEqual(["started", next.run.ref.id]);
+    expect(await w.session.pendingInjections()).toHaveLength(0);
+    expect(w.runtime.ledgerFailures).toEqual([]);
+    await w.runtime.shutdown();
+  });
+
+  it("步骤编号是谁都能起的名字（带空格、中文）：请求键照样能当开跑的键", async () => {
+    const { host, bodies } = gatedHost((nth) => [says("going on")][nth]);
+    const w = await world(host);
+    const ref = w.board.ref;
+    await w.runtime.boards.addNode({ ref, expectedVersion: w.runtime.boards.get(ref).version, node: { id: "写 测试", title: "写测试", ...NODE, assignee: w.session.ref } });
+    await w.runtime.boards.transition({ ref, nodeId: "写 测试", to: "running" });
+    const armed = await w.runtime.waits.arm({ session: w.session.ref, by: "app", reason: "c 做完", arrangement: {
+      scope: { board: ref.id, node: "写 测试", generation: 1 }, on: [{ kind: "node", board: ref.id, node: "c" }], mode: "all", until: "success",
+      onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true } }, Date.now());
+    await w.runtime.boards.transition({ ref, nodeId: "写 测试", to: "waiting" });
+    await w.runtime.waits.continueEarly(armed.wait.ref.id, Date.now());
+    const key = w.step("写 测试").continuation!.requestKey;
+    expect(key).toMatch(/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/);
+    const next = await w.runtime.startAgentRun({ session: w.session, rootRef: (await w.runtime.workspace.authorize({ path: "/project" })).ref,
+      collaboration: { board: ref.id, node: "写 测试" }, history: "session",
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
+        credentialRef: (await w.runtime.credentials.write({ label: "k2", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref, messages: [{ role: "user", text: "go on" }] },
+      agent: { idempotencyKey: key, mode: "build" } });
+    expect((await terminal(next.run)).type).toBe("completed");
+    expect(bodies).toHaveLength(1);
+    expect([w.step("写 测试").continuation?.state, w.step("写 测试").continuation?.run?.id]).toEqual(["started", next.run.ref.id]);
+    await w.runtime.shutdown();
+  });
+
+  it("人提前继续：等待取消（标 continued）、接续 eligible；onEarlyContinue: cancel 把还没结束的那一步取消", async () => {
+    const { host } = gatedHost(() => undefined);
+    const w = await world(host);
+    await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "root", to: "running" });
+    const armed = await w.runtime.waits.arm({ session: w.session.ref, by: "app", reason: "c 做完", arrangement: {
+      scope: { board: w.board.ref.id, node: "root", generation: 1 }, on: [{ kind: "node", board: w.board.ref.id, node: "c" }], mode: "all", until: "success",
+      onFailure: "block", onEarlyContinue: "cancel", deadlineMs: Date.now() + 60_000, autoContinue: true } }, Date.now());
+    await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "root", to: "waiting" });
+    const went = await w.runtime.waits.continueEarly(armed.wait.ref.id, Date.now(), "enough");
+    expect([went.state, went.continued]).toEqual(["cancelled", true]);
+    expect([w.step().continuation?.state, w.step().state, w.step("c").state]).toEqual(["eligible", "waiting", "cancelled"]);
+    await w.runtime.shutdown();
+  });
+
+  it("等着的步骤换了手：接续作废（STEP_GENERATION_CHANGED），登记表下一次看时把那个等待取消", async () => {
+    const { host } = gatedHost(() => undefined);
+    const w = await world(host);
+    await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "root", to: "running" });
+    const armed = await w.runtime.waits.arm({ session: w.session.ref, by: "app", reason: "c 做完", arrangement: {
+      scope: { board: w.board.ref.id, node: "root", generation: 1 }, on: [{ kind: "node", board: w.board.ref.id, node: "c" }], mode: "all", until: "success",
+      onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true } }, Date.now());
+    await w.runtime.boards.handOver({ ref: w.board.ref, nodeId: "root", from: w.session.ref, to: mintRef("session", "someone-else"), note: "taken over", atMs: 1 });
+    expect([w.step().continuation?.state, w.step().continuation?.reason?.code, w.step().wait]).toEqual(["cancelled", "STEP_GENERATION_CHANGED", undefined]);
+    await w.runtime.waits.check(Date.now());
+    expect([w.runtime.waits.get(armed.wait.ref.id)?.state, w.runtime.waits.get(armed.wait.ref.id)?.note]).toEqual(["cancelled", "the step no longer waits on it"]);
+    await w.runtime.shutdown();
+  });
+});
+
+describe("重开：占着的接续按开跑记录收回，eligible 的接着往前走", () => {
+  it("claimed{start} 而那一步上有这个请求键开的、绑了 Run 的尝试 → started；没有 → eligible，句柄交出后请 App 起跑；claimed{deliver} → eligible", async () => {
+    const memory = createMemoryHost({ network: { model: true } });
+    const open = (host: PrologueHost, port?: CollaborationHost) => createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host, network: { model: true },
+      preset: "local-agent", ...(port === undefined ? {} : { collaborationHost: port }) });
+    const me2 = mintRef("session", "me");
+    let first = await open(memory);
+    const board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: ["bound", "unbound", "delivering"].map((id) => ({ id, title: id, ...NODE, assignee: me2 })) });
+    const ref = board.ref;
+    const eligibleAt = async (runtime: Runtime, node: string): Promise<Continuation> => {
+      await runtime.boards.transition({ ref, nodeId: node, to: "running" });
+      const wait = mintRef("wait", `w-${node}`);
+      await runtime.boards.armWait({ ref, scope: { node, generation: 1 }, wait, target: me2, auto: true });
+      await runtime.boards.transition({ ref, nodeId: node, to: "waiting" });
+      await runtime.boards.settleWait({ ref, nodeId: node, wait, outcome: "satisfied", onFailure: "block" });
+      return runtime.boards.get(ref).nodes.find((one) => one.id === node)!.continuation!;
+    };
+    const bound = await eligibleAt(first, "bound");
+    await first.boards.claimContinuation({ ref, nodeId: "bound", revision: bound.revision, claim: { mode: "start" } });
+    await first.boards.beginAttempt({ ref, nodeId: "bound", attempt: { session: me2, requestKey: `start:${bound.requestKey}`, run: mintRef("run", "r-bound") }, atMs: 1 });
+    const unbound = await eligibleAt(first, "unbound");
+    await first.boards.claimContinuation({ ref, nodeId: "unbound", revision: unbound.revision, claim: { mode: "start" } });
+    const delivering = await eligibleAt(first, "delivering");
+    await first.boards.claimContinuation({ ref, nodeId: "delivering", revision: delivering.revision, claim: { mode: "deliver", run: mintRef("run", "r-gone") } });
+    await first.shutdown();
+
+    const asked: string[] = [];
+    first = await open(memory, { admitDispatch: async () => ({ admit: true }), startContinuation: async ({ scope }) => {
+      asked.push(scope.node);
+      return { refused: { code: "NOT_NOW" } };
+    } });
+    const by = () => new Map(first.boards.get(ref).nodes.map((node) => [node.id, node.continuation]));
+    expect([by().get("bound")?.state, by().get("bound")?.run?.id]).toEqual(["started", "r-bound"]);
+    // Handed back to eligible on reopen, then pushed on once the handle is out: the App is asked to start each.
+    await until(() => asked.length === 2, "the App being asked for both");
+    expect([...asked].sort()).toEqual(["delivering", "unbound"]);
+    await first.shutdown();
+  });
+});

@@ -439,8 +439,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
         yield: {
           type: "boolean",
           description:
-            "Dispatch in the background, then end this run after the current tool batch. " +
-            "When the subagent finishes, this session is woken as a new run with its result. " +
+            "Dispatch in the background, wait on the subagent's step, and end this run after the current tool batch. " +
+            "Your step goes on with its result once that step ends, finished or not. " +
             "Use it when nothing useful can happen until it is done.",
         },
         maxToolCalls: {

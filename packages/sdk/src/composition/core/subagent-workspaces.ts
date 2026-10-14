@@ -46,36 +46,7 @@ export interface SubagentRunOptions {
    */
   readonly parentReads?: boolean;
   readonly onStarted?: SubagentStartedObserver;
-  /**
-   * 父亲让出之后被孩子叫醒的那一跑。**观察口，不是开关**：不给也叫醒，
-   * 只是没人拿到把手（登记表把手上的 `wake.run` 仍查得到）。
-   */
-  readonly onWake?: SubagentWakeObserver;
-  /**
-   * 让出之后的续跑**归 App**：App 的开跑有它自己的授权复核、启动记录、预算和审查桥，Runtime 替它起的那一跑
-   * 绕过了这些。给了这一项，让给的孩子到终态时 Runtime **不在父 Session 上自己起续跑**：报告照常写进父
-   * Session 下一轮的上下文（投递 + Session 写入口，落盘），把手上记 `wake: handed`，然后把「谁回来了」交给它。
-   * 起不起、什么时候起（比如等让给的几个都回来），归 App。写回失败时不调它（失败进 `ledgerFailures`）；
-   * 它自己炸了只记一条，不影响写回。给了它，`onWake` 不会被调。
-   */
-  readonly onYieldSettled?: SubagentYieldObserver;
 }
-
-/** 让出的那个孩子回来了，报告已在父 Session 下一轮的上下文里；续跑由 App 起。 */
-export type SubagentYieldObserver = (input: {
-  readonly child: SubagentHandle;
-  readonly report: SubagentReport;
-  readonly parentSession: ExactRef<"session">;
-}) => void | Promise<void>;
-
-/** 让出之后被叫醒的那一跑到手了：同一条父 Session 上的续跑，报告是它的用户任务。 */
-export type SubagentWakeObserver = (input: {
-  readonly child: SubagentHandle;
-  readonly report: SubagentReport;
-  readonly parentSession: ExactRef<"session">;
-  readonly run: Run;
-  readonly control: AgentControl;
-}) => void | Promise<void>;
 
 /**
  * 开跑时冻住的一项子目录授权：精确根引用加上当时的档位。

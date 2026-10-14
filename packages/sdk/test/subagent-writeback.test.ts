@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
+  type CollaborationHost,
+  type Continuation,
   type ExactRef,
   type ModelEvent,
   type PrologueHost,
@@ -111,10 +113,11 @@ async function waitUntil(check: () => boolean, ms = 4_000): Promise<void> {
   }
 }
 
-async function boot(host: PrologueHost) {
+async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost } = {}) {
   const runtime = await createRuntime({
     app: APP,
     host,
+    ...extra,
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -238,7 +241,11 @@ describe("子任务的结果自己回到父亲手上", () => {
     await runtime.shutdown();
   });
 
-  it("让出：父跑在模型边界收工并标着让给了谁；孩子一结束就叫醒父亲，回报是那一轮的任务", async () => {
+  /** The parent's step on its board, read now. */
+  const stepOf = (runtime: Runtime, at: { readonly board: string; readonly node: string }) =>
+    runtime.boards.get(mintRef("task-board", at.board)).nodes.find((one) => one.id === at.node)!;
+
+  it("让出：父跑在模型边界收工，它那一步等孩子那一步结束；孩子一结束，App 的起跑口用请求键起跑，那一跑看得见孩子的回报与等待结束；Runtime 自己不起跑", async () => {
     const parentDone = deferred();
     const { host, bodies } = routedHost({
       script: {
@@ -248,15 +255,23 @@ describe("子任务的结果自己回到父亲手上", () => {
       },
       hold: (who) => (who === "child" ? parentDone.promise : undefined),
     });
-    const { runtime, rootRef, session, start } = await boot(host);
-    const woke: { child: SubagentHandle; run: Run }[] = [];
-    const { run } = await runtime.startAgentRun({
-      ...(await bound(runtime, session)),
-      rootRef,
-      start,
-      agent: { idempotencyKey: "p3", mode: "build" },
-      subagents: { onWake: (input) => void woke.push({ child: input.child, run: input.run }) },
-    });
+    const started: { continuation: Continuation; run: Run }[] = [];
+    let app!: { runtime: Runtime; rootRef: ExactRef<"authorized-root">; start: Awaited<ReturnType<typeof boot>>["start"] };
+    const collaborationHost: CollaborationHost = {
+      admitDispatch: async () => ({ admit: true }),
+      // The App starts the continuation through its own start, under the continuation's request key.
+      startContinuation: async ({ continuation, scope }) => {
+        const target = await app.runtime.sessions.open(continuation.target.session);
+        const next = await app.runtime.startAgentRun({ session: target!, collaboration: { board: scope.board, node: scope.node }, rootRef: app.rootRef,
+          start: { ...app.start, messages: [{ role: "user", text: "go on" }] }, agent: { idempotencyKey: continuation.requestKey, mode: "build" }, history: "session" });
+        started.push({ continuation, run: next.run });
+        return { run: next.run.ref };
+      },
+    };
+    const { runtime, rootRef, session, start } = await boot(host, { collaborationHost });
+    app = { runtime, rootRef, start };
+    const at = await bound(runtime, session);
+    const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p3", mode: "build" } });
     const seen: ModelEvent[] = [];
     run.subscribe((event) => seen.push(event));
     const end = await terminal(run);
@@ -267,30 +282,76 @@ describe("子任务的结果自己回到父亲手上", () => {
     expect(bodies.filter((one) => one.who === "parent")).toHaveLength(1);
     const dispatchText = (seen.find((one) => one.type === "tool-result") as { text: string }).text;
     expect(dispatchText).toContain("this run yields now");
-    expect(runtime.subagents.get(yielded[0]!)?.wake?.state).toBe("pending");
+    // The run is over; its step waits on the child's step, with an armed continuation.
+    await waitUntil(() => stepOf(runtime, at.collaboration).state === "waiting");
+    expect(stepOf(runtime, at.collaboration).continuation?.state).toBe("armed");
 
     parentDone.resolve();
-    await waitUntil(() => runtime.subagents.get(yielded[0]!)?.state === "completed");
-    await settleTick();
-    expect(runtime.ledgerFailures).toEqual([]);
-    expect(runtime.subagents.get(yielded[0]!)?.wake?.state).toBe("started");
-    await waitUntil(() => woke.length === 1);
-    const wokenEnd = await terminal(woke[0]!.run);
-    if (wokenEnd.type === "failed") throw new Error(`woken failed: ${wokenEnd.error.code} ${wokenEnd.error.message}`);
+    await waitUntil(() => started.length === 1);
+    const wokenEnd = await terminal(started[0]!.run);
+    if (wokenEnd.type === "failed") throw new Error(`continuation failed: ${wokenEnd.error.code} ${wokenEnd.error.message}`);
     expect(wokenEnd.type).toBe("completed");
+    expect(started[0]!.continuation.state).toBe("claimed");
     const wokenBody = bodies.find((one) => one.who === "woken")?.body ?? "";
     expect(wokenBody).toContain("subagent completed: CHILD result: three files touched");
-    expect(wokenBody).toContain(`resume: subagent ${yielded[0]!.id}`);
+    expect(wokenBody).toContain("the wait on your step is over");
     // 续跑：父亲第一轮的话在历史里，不是从零起跑。
     expect(wokenBody).toContain("派活");
-    const handle = runtime.subagents.get(yielded[0]!);
-    expect(handle?.wake).toEqual({ state: "started", run: woke[0]!.run.ref });
-    // 叫醒了就不再往下一轮塞第二份。
+    const continuation = stepOf(runtime, at.collaboration).continuation;
+    expect([continuation?.state, continuation?.run?.id]).toEqual(["started", started[0]!.run.ref.id]);
+    // The report reached that round once, and nothing waits in the next one.
+    expect(wokenBody.split("subagent completed: CHILD result").length - 1).toBe(1);
     expect(await session.pendingInjections()).toHaveLength(0);
+    expect(bodies.filter((one) => one.who === "woken")).toHaveLength(1);
+    expect(runtime.ledgerFailures).toEqual([]);
     await runtime.shutdown();
   });
 
-  it("续跑归 App：让给的孩子回来时 Runtime 不自己起那一跑，报告进下一轮，把手上记 handed，App 起的下一跑看得见", async () => {
+  it("孩子那一步先做完、孩子的跑还没说完：接续等孩子说完、回报进了会话才请 App 起跑", async () => {
+    const childTalks = deferred();
+    const { host, bodies } = routedHost({
+      script: {
+        parent: [dispatchChild({ yield: true, node: "kid" })],
+        child: [says("CHILD result: the last word")],
+        woken: [says("continuing")],
+      },
+      hold: (who) => (who === "child" ? childTalks.promise : undefined),
+    });
+    const started: Run[] = [];
+    let app!: { runtime: Runtime; rootRef: ExactRef<"authorized-root">; start: Awaited<ReturnType<typeof boot>>["start"] };
+    const collaborationHost: CollaborationHost = {
+      admitDispatch: async () => ({ admit: true }),
+      startContinuation: async ({ continuation, scope }) => {
+        const target = await app.runtime.sessions.open(continuation.target.session);
+        const next = await app.runtime.startAgentRun({ session: target!, collaboration: { board: scope.board, node: scope.node }, rootRef: app.rootRef,
+          start: { ...app.start, messages: [{ role: "user", text: "go on" }] }, agent: { idempotencyKey: continuation.requestKey, mode: "build" }, history: "session" });
+        started.push(next.run);
+        return { run: next.run.ref };
+      },
+    };
+    const { runtime, rootRef, session, start } = await boot(host, { collaborationHost });
+    app = { runtime, rootRef, start };
+    const at = await bound(runtime, session);
+    const ref = mintRef("task-board", at.collaboration.board);
+    await runtime.boards.addNode({ ref, expectedVersion: runtime.boards.get(ref).version, node: { id: "kid", title: "kid", dependsOn: [], onFailure: "block-for-human", parent: "root", assignee: session.ref } });
+    const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p-early", mode: "build" } });
+    expect((await terminal(run)).type).toBe("completed");
+    await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed" && stepOf(runtime, { board: at.collaboration.board, node: "kid" }).state === "running");
+    // The child's step is done (the App says so) while the child is still talking.
+    await runtime.boards.transition({ ref, nodeId: "kid", to: "succeeded" });
+    await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "eligible");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(started).toHaveLength(0);
+    childTalks.resolve();
+    await waitUntil(() => started.length === 1);
+    expect((await terminal(started[0]!)).type).toBe("completed");
+    const wokenBody = bodies.find((one) => one.who === "woken")?.body ?? "";
+    expect(wokenBody).toContain("CHILD result: the last word");
+    expect(runtime.ledgerFailures).toEqual([]);
+    await runtime.shutdown();
+  });
+
+  it("没有 App 的起跑口：接续停在 eligible，Runtime 不起跑；孩子的回报与等待结束进下一轮，App 用请求键起的那一跑看得见，接续记 started", async () => {
     const parentDone = deferred();
     const { host, bodies } = routedHost({
       script: {
@@ -302,40 +363,33 @@ describe("子任务的结果自己回到父亲手上", () => {
       hold: (who) => (who === "child" ? parentDone.promise : undefined),
     });
     const { runtime, rootRef, session, start } = await boot(host);
-    const handed: { child: SubagentHandle; text: string }[] = [];
-    const woke: unknown[] = [];
-    const { run } = await runtime.startAgentRun({
-      ...(await bound(runtime, session)),
-      rootRef,
-      start,
-      agent: { idempotencyKey: "p-app", mode: "build" },
-      subagents: {
-        onWake: (input) => void woke.push(input),
-        onYieldSettled: (input) => void handed.push({ child: input.child, text: input.report.summary }),
-      },
-    });
+    const at = await bound(runtime, session);
+    const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p-app", mode: "build" } });
     const end = await terminal(run);
     const yielded = (end as { yielded?: readonly ExactRef<"subagent">[] }).yielded ?? [];
     expect(yielded).toHaveLength(1);
     parentDone.resolve();
-    await waitUntil(() => handed.length === 1);
+    await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "eligible");
+    await waitUntil(() => runtime.subagents.get(yielded[0]!)?.state === "completed");
     await settleTick();
     expect(runtime.ledgerFailures).toEqual([]);
-    expect(woke).toEqual([]);
     expect(bodies.filter((one) => one.who === "woken")).toHaveLength(0);
-    expect(runtime.subagents.get(yielded[0]!)?.wake).toEqual({ state: "handed" });
-    expect(handed[0]!.child.ref.id).toBe(yielded[0]!.id);
-    expect(handed[0]!.text).toContain("CHILD result: two checks passed");
-    expect(await session.pendingInjections()).toHaveLength(1);
-    // The App starts the continuation itself, through its own start; the report reaches that round once.
-    const next = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start: { ...start, messages: [{ role: "user", text: "children are back" }] },
-      agent: { idempotencyKey: "p-app-next", mode: "build" }, history: "session" });
+    // The child's report and the wait's word, each once (they land off the run's path).
+    for (let tries = 0; tries < 80 && (await session.pendingInjections()).length < 2; tries += 1) await settleTick();
+    expect(await session.pendingInjections()).toHaveLength(2);
+    const continuation = stepOf(runtime, at.collaboration).continuation!;
+    // The App starts the continuation itself, under its request key; the report reaches that round once.
+    const next = await runtime.startAgentRun({ session, collaboration: at.collaboration, rootRef, start: { ...start, messages: [{ role: "user", text: "children are back" }] },
+      agent: { idempotencyKey: continuation.requestKey, mode: "build" }, history: "session" });
     expect((await terminal(next.run)).type).toBe("completed");
     const carried = bodies.filter((one) => one.who === "woken");
     expect(carried).toHaveLength(1);
     expect(carried[0]!.body).toContain("CHILD result: two checks passed");
+    expect(carried[0]!.body).toContain("the wait on your step is over");
     expect(carried[0]!.body).toContain("children are back");
     expect(await session.pendingInjections()).toHaveLength(0);
+    const after = stepOf(runtime, at.collaboration).continuation;
+    expect([after?.state, after?.run?.id]).toEqual(["started", next.run.ref.id]);
     await runtime.shutdown();
   });
 
@@ -357,7 +411,7 @@ describe("子任务的结果自己回到父亲手上", () => {
 });
 
 describe("写回本身（窄口直测）", () => {
-  const handleOf = (wake?: SubagentHandle["wake"]): SubagentHandle => ({
+  const handleOf = (): SubagentHandle => ({
     ref: mintRef("subagent", "s1"),
     key: "p.k",
     parent: "p",
@@ -367,7 +421,6 @@ describe("写回本身（窄口直测）", () => {
     run: mintRef("run", "r2"),
     state: "completed",
     startedAtMs: 0,
-    ...(wake === undefined ? {} : { wake }),
   });
   const report: SubagentReport = {
     sessionRef: mintRef("session", "child"),
@@ -376,16 +429,14 @@ describe("写回本身（窄口直测）", () => {
     refs: [],
     terminal: true,
   };
-  function harness(input: { outcome: "running" | "completed" | "other"; wakeFails?: boolean; failFirstWrite?: boolean }) {
+  function harness(input: { running: boolean; failFirstWrite?: boolean }) {
     const sent: string[] = [];
     const accepted: string[] = [];
-    const notes: SubagentHandle["wake"][] = [];
     const failures: string[] = [];
     const wb = createSubagentWriteback({
       registry: {
         list: () => [],
         reportOf: () => report,
-        noteWake: (_ref, wake) => void notes.push(wake),
       },
       delivery: {
         send: (env) => {
@@ -400,83 +451,35 @@ describe("写回本身（窄口直测）", () => {
         if (input.failFirstWrite && failures.length === 0) throw new Error("temporary write failure");
         accepted.push(envelope.id);
       },
-      parentOutcome: () => input.outcome,
-      wakeRun: async () => {
-        if (input.wakeFails === true) throw new Error("no session");
-        return { run: { ref: mintRef("run", "woken") } as Run, control: {} as never };
-      },
+      parentRunning: () => input.running,
       onFailure: (what) => void failures.push(what),
     });
-    return { wb, sent, accepted, notes, failures };
+    return { wb, sent, accepted, failures };
   }
 
   it("父跑还在跑：什么都不做，留给提醒", async () => {
-    const h = harness({ outcome: "running" });
+    const h = harness({ running: true });
     await h.wb.onChildSettled(handleOf(), report);
     expect(h.sent).toHaveLength(0);
   });
 
-  it("父跑不是让出收的工：不叫，报告照进下一轮，把手上记 skipped", async () => {
-    const h = harness({ outcome: "other" });
-    await h.wb.onChildSettled(handleOf({ state: "pending" }), report);
-    expect(h.notes).toEqual([{ state: "skipped" }]);
+  it("父跑已经收工（让出、取消、失败都一样）：报告进下一轮，不起任何一跑", async () => {
+    const h = harness({ running: false });
+    await h.wb.onChildSettled(handleOf(), report);
     expect(h.sent).toHaveLength(1);
     expect(h.accepted).toHaveLength(1);
-  });
-
-  it("叫不醒：记 failed，报告不丢，失败有人知道", async () => {
-    const h = harness({ outcome: "completed", wakeFails: true });
-    await h.wb.onChildSettled(handleOf({ state: "pending" }), report);
-    expect(h.notes[0]?.state).toBe("failed");
-    expect(h.sent).toHaveLength(1);
-    expect(h.failures).toEqual(["subagent-wake"]);
-  });
-
-  it("续跑归 App：先写回再交给它；写回失败不交，它炸了只记一条", async () => {
-    const told: string[] = [];
-    const build = (fail: { write?: boolean; observer?: boolean }) => {
-      const failures: string[] = [];
-      const notes: SubagentHandle["wake"][] = [];
-      const order: string[] = [];
-      const wb = createSubagentWriteback({
-        registry: { list: () => [], reportOf: () => report, noteWake: (_ref, wake) => void notes.push(wake) },
-        delivery: {
-          send: () => ({ ref: mintRef("envelope", "e1"), state: "queued" }) as never,
-          markDelivered: (ref) => ({ ref, state: "delivered" }) as never,
-        },
-        parentSession: mintRef("session", "parent"),
-        readClock: async () => ({ wallTimeMs: 1 }),
-        acceptInjection: async () => { if (fail.write) throw new Error("disk"); order.push("written"); },
-        parentOutcome: () => "completed",
-        wakeRun: async () => { throw new Error("must not wake"); },
-        onYieldSettled: async ({ child }) => { order.push("told"); told.push(child.ref.id); if (fail.observer) throw new Error("observer"); },
-        onFailure: (what) => void failures.push(what),
-      });
-      return { wb, failures, notes, order };
-    };
-    const ok = build({});
-    await ok.wb.onChildSettled(handleOf({ state: "pending" }), report);
-    expect(ok.order).toEqual(["written", "told"]);
-    expect(ok.notes).toEqual([{ state: "handed" }]);
-    const broken = build({ write: true });
-    await broken.wb.onChildSettled(handleOf({ state: "pending" }), report);
-    expect(broken.order).toEqual([]);
-    expect(broken.failures).toEqual(["subagent-writeback"]);
-    const loud = build({ observer: true });
-    await loud.wb.onChildSettled(handleOf({ state: "pending" }), report);
-    expect(loud.failures).toEqual(["subagent-yield-observer"]);
-    expect(told).toHaveLength(2);
+    expect(h.failures).toEqual([]);
   });
 
   it("同一个孩子只写回一次", async () => {
-    const h = harness({ outcome: "completed" });
+    const h = harness({ running: false });
     await h.wb.onChildSettled(handleOf(), report);
     await h.wb.onChildSettled(handleOf(), report);
     expect(h.sent).toHaveLength(1);
   });
 
   it("同一个写回器失败后可补投，成功后再次通知不重复写", async () => {
-    const h = harness({ outcome: "completed", failFirstWrite: true });
+    const h = harness({ running: false, failFirstWrite: true });
     await h.wb.onChildSettled(handleOf(), report);
     expect(h.failures).toEqual(["subagent-writeback"]);
     expect(h.accepted).toEqual([]);

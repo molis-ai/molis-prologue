@@ -266,7 +266,27 @@ function settleMemoryChoice(choice: MemoryChoice, packOmitted: readonly { readon
   };
 }
 
+/**
+ * Start an agent run. A run started under its step's continuation key takes the continuation up first and finds what the
+ * wait brought already in its session, so the context it packs has it; should the start fail after that, the continuation
+ * it claimed goes back to eligible (docs/slices/taskboard-collaboration.md, 接续).
+ */
 export async function runtimeStartAgentRun(
+  scope: Parameters<typeof startAgentRunHere>[0],
+  startInput: Parameters<Runtime["startAgentRun"]>[0],
+) {
+  const at = startInput.collaboration;
+  const claimed = at === undefined ? undefined
+    : await scope.continuations.claimAtStart({ binding: at, key: startInput.agent.idempotencyKey, session: startInput.session.ref });
+  try {
+    return await startAgentRunHere(scope, startInput, claimed?.revision);
+  } catch (error) {
+    if (claimed?.own === true && at !== undefined) await scope.continuations.abandonAtStart({ binding: at, revision: claimed.revision }).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function startAgentRunHere(
   scope: Pick<
     RuntimeScope,
     | "runtime"
@@ -321,6 +341,7 @@ export async function runtimeStartAgentRun(
     | "waits"
     | "lineageOf"
     | "toldTasks"
+    | "continuations"
     | "characters"
     | "memory"
     | "memoryInbox"
@@ -333,6 +354,8 @@ export async function runtimeStartAgentRun(
     | "makeMutator"
   >,
   startInput: Parameters<Runtime["startAgentRun"]>[0],
+  /** When this run is its step's continuation: the revision of the claim it starts under. */
+  continuing: number | undefined,
 ) {
   let launchedRun: AgentLaunch["run"] | undefined;
   let packedStart: AgentLaunch["packed"] | undefined;
@@ -709,6 +732,14 @@ export async function runtimeStartAgentRun(
     throw error;
   }
   launchedRun = run;
+  if (runCells.collaboration !== undefined) {
+    const binding = runCells.collaboration.binding;
+    const started = run;
+    scope.continuations.enter({ run: started.ref, session: session.ref, binding, cancel: () => started.cancel() });
+    if (continuing !== undefined) {
+      await scope.continuations.beginAtStart({ binding, revision: continuing, run: started.ref, cancel: () => started.cancel() });
+    }
+  }
 
   // 开跑之后的订阅：脱敏时间线、终态收尾、父亲取消时孩子一起停。
   watchAgentRun(scope, launch, runCells);

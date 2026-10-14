@@ -52,6 +52,8 @@ export type AuditKind =
    * 同一类：**附加物没做成，不是这一跑没做成**。吞了就是图上留着一次永远 `running` 的尝试。
    */
   | "collaboration-attempt-failed"
+  /** 接续没走成的一步（把等待的结果放进会话、占用、记起跑、请 App 起跑）：附加物没做成，等待与步骤的结果不变。 */
+  | "continuation-failed"
   /** 自动晋升的门闩炸了或入库失败。候选还在等人，这一跑不受影响。 */
   | "memory-promotion-failed"
   /** exporter 自己炸了。只记，不再导出这一条——不然一条坏出口会把自己的失败无限送出去。 */

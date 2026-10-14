@@ -370,10 +370,8 @@ export function taskBoardSurface(deps: {
       }
       const ref = at(input.board);
       const atMs = await deps.now();
-      const held = boards.get(ref);
       return boards.handOver({
         ref,
-        expectedVersion: held.version,
         nodeId: input.node,
         from: session,
         to: mintRef("session", input.to),
@@ -533,9 +531,7 @@ export function subagentDispatcher(deps: {
    */
   readonly workspaces?: FrozenSubagentWorkspaces;
   readonly onStarted?: SubagentStartedObserver;
-  /** 让出：父跑在下一个模型边界收工。归控制面，这里只转告。 */
-  readonly requestYield?: (child: ExactRef<"subagent">) => void;
-  /** 孩子到终态了。写回 / 叫醒归装配根那份 `subagent-writeback`。 */
+  /** 孩子到终态了。写回归装配根那份 `subagent-writeback`。 */
   readonly onChildSettled?: (handle: SubagentHandle, report: SubagentReport) => void;
   /**
    * 父亲这一跑冻住的摘要实现。不给就是这次没装，孩子也不另编一个。
@@ -598,11 +594,9 @@ export function subagentDispatcher(deps: {
         const node = input.boards.store.get(input.ref).nodes.find((one) => one.id === id);
         if (node === undefined || !input.mayPass(node)) break;
         const atMs = await input.boards.now();
-        const version = input.boards.store.get(input.ref).version;
         try {
           await input.boards.store.handOver({
             ref: input.ref,
-            expectedVersion: version,
             nodeId: id,
             from: node.assignee,
             to: input.to(node.assignee),
@@ -740,7 +734,6 @@ export function subagentDispatcher(deps: {
           undo: async () => {
             await plan.boards.store.transition({
               ref: plan.ref,
-              expectedVersion: plan.boards.store.get(plan.ref).version,
               nodeId: id,
               to: "cancelled",
               scope: plan.scope,
@@ -880,7 +873,6 @@ export function subagentDispatcher(deps: {
         ...(deps.notifyParentUncertain === undefined
           ? {}
           : { onParentUncertain: deps.notifyParentUncertain }),
-        ...(request.yield === true ? { wake: true } : {}),
       },
       async () => {
         // 派出去之前叫一声。**确定性触发**，不靠模型记得说。
@@ -956,7 +948,6 @@ export function subagentDispatcher(deps: {
             if (verdict.reservation !== undefined) {
               await plan.boards.store.reserveAttempt({
                 ref: plan.ref,
-                expectedVersion: plan.boards.store.get(plan.ref).version,
                 nodeId: step.node,
                 attemptId: cell.attempt,
                 reservation: verdict.reservation,
@@ -1283,17 +1274,16 @@ export function subagentDispatcher(deps: {
      *
      * 头一次派出时两者是同一个对象，所以这不是绕路。
      */
-    if (request.yield === true) {
-      // 让出：这一批工具之后父跑收工，孩子一到终态就叫醒它。
-      deps.requestYield?.(handle.ref);
-      return { handle, report: undefined };
-    }
+    // The child's step, read by its run (a dispatch repeated under the same key gets the same one): what the parent may
+    // wait on when it yields.
+    const held = deps.boards?.store.attemptOf(handle.run);
+    const step = held === undefined ? {} : { step: { board: held.board.id, node: held.node } };
     if (request.background === true) {
-      return { handle, report: undefined };
+      return { handle, report: undefined, ...step };
     }
     const result = registry.settledOf(handle.ref) ?? settled;
-    if (deferResult) return { handle, report: undefined, collect: () => result };
-    return { handle, report: await result };
+    if (deferResult) return { handle, report: undefined, collect: () => result, ...step };
+    return { handle, report: await result, ...step };
   };
 }
 

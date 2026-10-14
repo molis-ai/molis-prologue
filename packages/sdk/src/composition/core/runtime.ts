@@ -1232,6 +1232,9 @@ export async function createRuntime(
   const tools = Object.assign(domains, assembleToolDeps(domains));
   const mutation = Object.assign(tools, assembleMutation(tools));
   published = buildRuntimeHandle(mutation);
+  // Continuations that became eligible while nobody was here (or were handed back on reopen) go on now that the handle is
+  // out: putting the wait's word into a session goes through the handle's own entries.
+  void mutation.continuations.resume().catch(() => undefined);
   return published;
 }
 

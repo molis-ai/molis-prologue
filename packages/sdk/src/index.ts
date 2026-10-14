@@ -785,6 +785,7 @@ export type {
   TaskBoardStore,
   TaskNode,
   Continuation,
+  ContinuationClaim,
   ContinuationState,
   WaitSettlement,
   NodeReport,
@@ -795,6 +796,8 @@ export type {
   RunBinding,
   RunEntry,
   CollaborationHost,
+  ContinuationStartAnswer,
+  ContinuationStartRequest,
   DispatchAdmission,
   DispatchVerdict,
 } from "./orchestration/api/index.js";

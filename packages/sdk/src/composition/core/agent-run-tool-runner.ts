@@ -204,6 +204,7 @@ export function wireToolRunner(
         // await-commands park and session-send wait: any of these, until it succeeds; a failure is the step's to handle.
         park: (on, reason) => armStepWait({ on, mode: "any", until: "success", onFailure: "continue", onEarlyContinue: "keep" }, reason),
         arm: (arrangement, reason) => armStepWait(arrangement, reason),
+        yieldTo: (child) => control.requestYield(child),
       },
       // Read-only views of the children's workspaces, when the parent was granted them.
       ...(frozenWorkspaces?.parentReads

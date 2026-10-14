@@ -17,10 +17,10 @@ import { recoverAttempts } from "./attempt-recovery.js";
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "waits">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "waits" | "continuations">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
-    boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures,
+    boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations,
   } = scope;
 
   // 把已发布的血缘和保留窗口读回来。**不读就等于每次重启血缘都是空的**
@@ -54,7 +54,7 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
       if (node.continuation?.state !== "armed" || node.wait === undefined) continue;
       const wait = waits.get(node.wait.ref.id);
       if (wait?.state === "waiting") continue;
-      await boards.settleWait({ ref, nodeId: node.id, wait: node.wait.ref, outcome: wait === undefined ? "cancelled" : wait.state, onFailure: wait?.onFailure ?? "block",
+      await boards.settleWait({ ref, nodeId: node.id, wait: node.wait.ref, outcome: wait === undefined ? "cancelled" : wait.continued === true ? "continued" : wait.state, onFailure: wait?.onFailure ?? "block",
         ...(wait === undefined ? { reason: { code: "WAIT_MISSING_ON_REOPEN" } } : {}) });
     }
   }
@@ -84,4 +84,7 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   subagentRegistry.refreshCurrentProjection();
   // 板上没收场的尝试在这里关账：Run 不会复活，所以不留永远 `running` 的尝试（节点怎么走由人或 App 裁定）。
   await recoverAttempts({ boards, unfinishedRunIds, nowMs: await clockMs(), ledgerFailures });
+  // Continuations claimed when the process went: one whose run was bound is started, the rest go back to eligible (only the
+  // board moves here; they go on once the handle is out, see createRuntime).
+  await continuations.recover();
 }

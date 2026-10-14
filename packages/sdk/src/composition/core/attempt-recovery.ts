@@ -38,7 +38,6 @@ async function handBack(boards: TaskBoardStore, ref: ExactRef<"task-board">, nod
   if (holder?.kind !== "session" || holder.id === attempt.session.id) return;
   await boards.handOver({
     ref,
-    expectedVersion: board.version,
     nodeId,
     from: node.assignee,
     to: holder,
@@ -57,8 +56,7 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
         const board = boards.get(ref);
         await boards.settleAttempt({
           ref,
-          expectedVersion: board.version,
-          nodeId: start.id,
+                nodeId: start.id,
           attemptId: seen.id,
           state,
           ...(reason === undefined ? {} : { reason: { code: reason } }),
@@ -82,7 +80,7 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
           await settle("needs-reconciliation", "RUN_INTERRUPTED");
           const board = boards.get(ref);
           if (board.nodes.find((one) => one.id === start.id)?.state === "running") {
-            await boards.transition({ ref, expectedVersion: board.version, nodeId: start.id, to: "needs-reconciliation" });
+            await boards.transition({ ref, nodeId: start.id, to: "needs-reconciliation" });
           }
         } else {
           await settle("settled");

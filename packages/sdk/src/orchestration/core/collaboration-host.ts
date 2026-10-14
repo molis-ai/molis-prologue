@@ -7,6 +7,7 @@
  */
 
 import type { ExactRef } from "../../kernel/core/index.js";
+import type { Continuation } from "./taskboard.js";
 
 /** 一次派出送给 App 复核的事实：谁、在哪个步骤底下、要派给谁、带什么。全是引用与名字，没有正文。 */
 export interface DispatchAdmission {
@@ -48,4 +49,22 @@ export interface CollaborationHost {
    * （码 `HOST_FAILED`），不当成同意。
    */
   admitDispatch(request: DispatchAdmission): Promise<DispatchVerdict>;
+  /**
+   * 一条接续可以自动起跑了：等待满足（或失败而 `onFailure: continue`）、`auto` 为真、这一步没有活着的跑。App 起一个跑——
+   * `startAgentRun({ agent: { idempotencyKey: continuation.requestKey }, collaboration: { board, node } })`，等待的结果已经进了
+   * 那个会话的下一轮——回 Run；不起（没权限、预算不够、模型不可用、撤权）就回拒绝和原因码，接续记 `blocked`。
+   * 抛错或答复不合规矩按拒绝算（码 `HOST_FAILED`）。不给这一口，接续停在 `eligible`，App 看图事件自己起同一个键。
+   */
+  startContinuation?(request: ContinuationStartRequest): Promise<ContinuationStartAnswer>;
 }
+
+/** 起一条接续：哪条接续、挂在哪个位置（板、步骤、此刻的代次）。 */
+export interface ContinuationStartRequest {
+  readonly continuation: Continuation;
+  readonly scope: { readonly board: string; readonly node: string; readonly generation: number };
+}
+
+/** App 的答复：起了的那一跑，或拒绝（原因码有界，同派出的拒绝）。 */
+export type ContinuationStartAnswer =
+  | { readonly run: ExactRef<"run"> }
+  | { readonly refused: { readonly code: string; readonly note?: string } };

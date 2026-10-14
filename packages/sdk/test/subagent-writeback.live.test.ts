@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
   createRuntime,
+  type CollaborationHost,
   type ExactRef,
   type ModelEvent,
   type PrologueHost,
@@ -113,10 +114,11 @@ async function waitUntil(check: () => boolean, ms = 15_000): Promise<void> {
   }
 }
 
-async function boot(host: PrologueHost) {
+async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost } = {}) {
   const runtime = await createRuntime({
     app: APP,
     host,
+    ...extra,
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -176,7 +178,7 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
     expect((await runtime.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
   });
 
-  it("让出：父跑收工，孩子一结束就在同一条 Session 上叫醒父亲，回报是那一轮的任务", async () => {
+  it("让出：父跑收工，孩子一结束，App 用接续的请求键在同一条 Session 上起下一跑，孩子的回报与等待结束都在那一轮里", async () => {
     const parentDone = deferred();
     const { host, bodies } = scriptedNodeHost(
       temp("wb-store-"),
@@ -187,27 +189,36 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
       },
       (who) => (who === "child" ? parentDone.promise : undefined),
     );
-    const { runtime, rootRef, session, start } = await boot(host);
-    const woke: Run[] = [];
-    const { run } = await runtime.startAgentRun({
-      ...(await bound(runtime, session)),
-      rootRef,
-      start,
-      agent: { idempotencyKey: "live-yield", mode: "build" },
-      subagents: { onWake: (input) => void woke.push(input.run) },
-    });
+    const started: Run[] = [];
+    let app!: { runtime: Runtime; rootRef: ExactRef<"authorized-root">; start: Awaited<ReturnType<typeof boot>>["start"] };
+    const collaborationHost: CollaborationHost = {
+      admitDispatch: async () => ({ admit: true }),
+      startContinuation: async ({ continuation, scope }) => {
+        const target = await app.runtime.sessions.open(continuation.target.session);
+        const next = await app.runtime.startAgentRun({ session: target!, collaboration: { board: scope.board, node: scope.node }, rootRef: app.rootRef,
+          start: { ...app.start, messages: [{ role: "user", text: "go on" }] }, agent: { idempotencyKey: continuation.requestKey, mode: "build" }, history: "session" });
+        started.push(next.run);
+        return { run: next.run.ref };
+      },
+    };
+    const { runtime, rootRef, session, start } = await boot(host, { collaborationHost });
+    app = { runtime, rootRef, start };
+    const at = await bound(runtime, session);
+    const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "live-yield", mode: "build" } });
     const end = await terminal(run);
     expect(end.type).toBe("completed");
     const yielded = (end as { yielded?: readonly ExactRef<"subagent">[] }).yielded ?? [];
     expect(yielded).toHaveLength(1);
     parentDone.resolve();
-    await waitUntil(() => woke.length === 1);
-    expect((await terminal(woke[0]!)).type).toBe("completed");
+    await waitUntil(() => started.length === 1);
+    expect((await terminal(started[0]!)).type).toBe("completed");
     expect(runtime.ledgerFailures).toEqual([]);
     const wokenBody = bodies.find((one) => one.who === "woken")?.body ?? "";
     expect(wokenBody).toContain("subagent completed: CHILD result: found two callers");
     expect(wokenBody).toContain(`resume: subagent ${yielded[0]!.id}`);
-    expect(runtime.subagents.get(yielded[0]!)?.wake).toEqual({ state: "started", run: woke[0]!.ref });
+    expect(wokenBody).toContain("the wait on your step is over");
+    const step = runtime.boards.get(mintRef("task-board", at.collaboration.board)).nodes.find((one) => one.id === at.collaboration.node);
+    expect([step?.continuation?.state, step?.continuation?.run?.id]).toEqual(["started", started[0]!.ref.id]);
     // 真磁盘上同一条 Session 现在有两跑——目录里数得出来。
     const listed = (await runtime.sessions.list()).sessions.find((one) => one.ref.id === session.ref.id);
     expect(listed?.runs).toBe(2);

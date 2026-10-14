@@ -6,6 +6,7 @@
  */
 
 import type { CreateRuntimeInput, Runtime, RuntimeState } from "./runtime.js";
+import type { ContinuationDriver } from "./continuations.js";
 import type { SystemToolInput } from "./system-tools-context.js";
 import type { createModelResponses } from "./model-response.js";
 import type { TypeSafeSurface } from "./typesafe.js";
@@ -280,6 +281,7 @@ export interface RuntimeScope {
   readonly waits: WaitRegistry;
   readonly lineageOf: (sessionId: string) => Set<string>;
   readonly toldTasks: Set<string>;
+  readonly continuations: ContinuationDriver;
 
   // ── assembleDomains
   readonly characters: CharacterRegistry;

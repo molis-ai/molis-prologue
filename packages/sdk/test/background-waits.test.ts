@@ -96,6 +96,8 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     /** What the registry asked of the board, in order. */
     const board: string[] = [];
     let failBoardArm = false;
+    /** Waits whose step no longer holds them (handed over, or arming another). */
+    const dropped = new Set<string>();
     let n = 0;
     const make = (store = kept.store) => createWaitRegistry({
       newId: () => `w${String(++n)}`, now, store,
@@ -106,6 +108,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
           board.push(`arm ${scope.board}/${scope.node} ${wait.id}`);
         },
         settle: async ({ board: id, node, wait, outcome, onFailure }) => { board.push(`settle ${id}/${node} ${wait.id} ${outcome} ${onFailure}`); },
+        cancelStep: async ({ board: id, node }) => { board.push(`cancel ${id}/${node}`); },
       },
       sources: {
         command: (id) => tasks.get(id),
@@ -118,6 +121,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
         replyTo: (id) => replies.get(id),
         node: (b, id) => nodes.get(`${b}/${id}`),
         pending: (id) => questions.get(id),
+        holds: (_board, _node, wait) => !dropped.has(wait),
       },
     });
     const task = (id: string, state: BackgroundTask["state"], exitCode?: number, endedAtMs?: number): void => {
@@ -128,7 +132,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
       scope: { board: "p", node: "step", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
       deadlineMs: clock + 5_000, autoContinue: true, ...extra,
     });
-    return { tasks, envelopes, replies, nodes, questions, output, kept, board, make, task, arrangement, failArm: (on: boolean) => { failBoardArm = on; } };
+    return { tasks, envelopes, replies, nodes, questions, output, kept, board, make, task, arrangement, dropped, failArm: (on: boolean) => { failBoardArm = on; } };
   };
 
   it("组判定：all/any 等成功，settled 等每一个落定；unknown 永远不算成功也不算失败", () => {
