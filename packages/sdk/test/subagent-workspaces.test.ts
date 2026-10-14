@@ -1548,9 +1548,9 @@ describe("真实 Node Host 上的两个子根、占用和恢复", () => {
       const otherChild = runtime.subagents.list().find((one) => one.workspace?.id === "writer-b");
       expect(otherChild).toBeDefined();
       await runtime.subagents.cancel(otherChild!.ref);
-      expect(runtime.subagents.get(otherChild!.ref)?.state === "cancelled" || otherChild?.state === "completed").toBe(
-        true,
-      );
+      // 脚本里的孩子一起来就做完，可能赶在掐之前；掐不把做完的改写成取消。要紧的是掐完返回时它已不在跑。
+      // （先前比的是掐之前拍下的那一份，那时它的回报还在路上：没做完的步骤先交回、落盘之后才记回报。）
+      expect(["cancelled", "completed"]).toContain(runtime.subagents.get(otherChild!.ref)?.state);
 
       holdFirst();
       const heldSeen = await terminalOf((await heldParent).run);

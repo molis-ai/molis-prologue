@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBackgroundRegistry, createWaitRegistry, type BackgroundTask } from "../src/orchestration/core/index.js";
+import { createBackgroundRegistry, createWaitRegistry, describeWait, judgeWait, type BackgroundTask, type WaitArrangement, type WaitCondition } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 /** A Host whose background commands the test drives: what they print, and when and how they end. */
@@ -84,15 +84,29 @@ describe("后台命令属于会话：有上限、能等、能停、跨重启", (
   }, 20_000);
 });
 
-describe("挂起：等后台命令、答复或另一项工作，事后唤醒", () => {
+describe("等待（统一协作合同）：步骤上的一组条件、四态观察、按组判定，等待是结果的权威", () => {
+  type Seen = { state: "open" | "settled" | "expired" | "cancelled"; kind: string };
   const setup = () => {
     const tasks = new Map<string, BackgroundTask>(), envelopes = new Map<string, { state: string; from: string; to: string }>();
-    const replies = new Map<string, { id: string; body: string }>(), nodes = new Map<string, { state: "running" | "succeeded" | "failed"; title: string; holder?: string }>();
+    const replies = new Map<string, { id: string; atMs?: number }>();
+    const nodes = new Map<string, { state: "running" | "succeeded" | "failed" | "cancelled" | "needs-reconciliation" | "waiting"; holder?: string; endedAtMs?: number }>();
+    const questions = new Map<string, Seen>();
     const output = new Map<string, string>();
     const kept = memoryStore<unknown>();
+    /** What the registry asked of the board, in order. */
+    const board: string[] = [];
+    let failBoardArm = false;
     let n = 0;
-    const make = () => createWaitRegistry({
-      newId: () => `w${String(++n)}`, now, store: kept.store, limits: { defaultTtlMs: 10_000, maxConditions: 3, maxReasonChars: 200, maxDataBytes: 100 },
+    const make = (store = kept.store) => createWaitRegistry({
+      newId: () => `w${String(++n)}`, now, store,
+      limits: { maxDeadlineMs: 10_000, maxConditions: 3, maxReasonChars: 200, autoContinue: true },
+      board: {
+        arm: async ({ scope, wait }) => {
+          if (failBoardArm) throw Object.assign(new Error("already armed"), { code: "WAIT_ALREADY_ARMED" });
+          board.push(`arm ${scope.board}/${scope.node} ${wait.id}`);
+        },
+        settle: async ({ board: id, node, wait, outcome, onFailure }) => { board.push(`settle ${id}/${node} ${wait.id} ${outcome} ${onFailure}`); },
+      },
       sources: {
         command: (id) => tasks.get(id),
         commandOutput: async (id, cursor, match) => {
@@ -102,110 +116,184 @@ describe("挂起：等后台命令、答复或另一项工作，事后唤醒", (
         },
         envelope: (id) => envelopes.get(id),
         replyTo: (id) => replies.get(id),
-        node: (board, node) => nodes.get(`${board}/${node}`),
+        node: (b, id) => nodes.get(`${b}/${id}`),
+        pending: (id) => questions.get(id),
       },
     });
-    const task = (id: string, state: BackgroundTask["state"], exitCode?: number): void => {
-      tasks.set(id, { id, session: mintRef("session", "a"), summary: `npm ${id}`, state, ...(exitCode === undefined ? {} : { exitCode }), startedAtMs: 1 });
+    const task = (id: string, state: BackgroundTask["state"], exitCode?: number, endedAtMs?: number): void => {
+      tasks.set(id, { id, session: mintRef("session", "a"), summary: `npm ${id}`, state, ...(exitCode === undefined ? {} : { exitCode }), startedAtMs: 1,
+        ...(endedAtMs === undefined ? {} : { endedAtMs }) });
     };
-    return { tasks, envelopes, replies, nodes, output, kept, make, task };
+    const arrangement = (on: WaitCondition[], extra: Partial<WaitArrangement> = {}): WaitArrangement => ({
+      scope: { board: "p", node: "step", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
+      deadlineMs: clock + 5_000, autoContinue: true, ...extra,
+    });
+    return { tasks, envelopes, replies, nodes, questions, output, kept, board, make, task, arrangement, failArm: (on: boolean) => { failBoardArm = on; } };
   };
 
-  it("命令结束才唤醒；同一会话再挂起是合并；已发生的立刻唤醒；恢复、取消、到期各有去处", async () => {
+  it("组判定：all/any 等成功，settled 等每一个落定；unknown 永远不算成功也不算失败", () => {
+    expect(judgeWait("all", "success", ["satisfied", "satisfied"])).toBe("satisfied");
+    expect(judgeWait("all", "success", ["satisfied", "failed"])).toBe("failed");
+    expect(judgeWait("all", "success", ["satisfied", "pending"])).toBe("waiting");
+    expect(judgeWait("any", "success", ["pending", "satisfied"])).toBe("satisfied");
+    expect(judgeWait("any", "success", ["failed", "failed"])).toBe("failed");
+    expect(judgeWait("any", "success", ["failed", "unknown"])).toBe("waiting");
+    expect(judgeWait("all", "settled", ["satisfied", "failed"])).toBe("failed");
+    expect(judgeWait("all", "settled", ["satisfied", "satisfied"])).toBe("satisfied");
+    expect(judgeWait("any", "settled", ["satisfied", "unknown"])).toBe("waiting");
+  });
+
+  it("登记按序写、每步等落盘：先板后等待再看一眼；写不下去就撤回板上的那一步，整次失败", async () => {
     const world = setup(), waits = world.make();
-    const a = mintRef("session", "a"), b = mintRef("session", "b");
-    const events: string[] = [];
-    waits.subscribe((event) => events.push(`${event.type}:${event.wait.ref.id}`));
+    const a = mintRef("session", "a");
     world.task("test", "running");
-    world.envelopes.set("e1", { state: "delivered", from: "a", to: "b" });
-    const parked = await waits.park({ session: a, on: [{ kind: "command", task: "test", until: "exit" }], reason: "等测试跑完" }, clock);
-    expect(parked.state).toBe("waiting");
-    // Parking again while it waits adds to what it waits for.
-    const merged = await waits.park({ session: a, on: [{ kind: "envelope", envelope: "e1" }], reason: "也等 B 答复" }, clock);
-    expect(merged.ref.id).toBe(parked.ref.id);
-    expect(merged.on.map((one) => one.kind)).toEqual(["command", "envelope"]);
-    await waits.check(clock);
-    expect(waits.get(parked.ref.id)!.state).toBe("waiting");
-    world.output.set("test", "82 passed\n");
-    world.task("test", "failed", 1);
+    const events: string[] = [];
+    waits.subscribe((event) => events.push(`${event.type}:${event.wait.ref.id}:${event.wait.state}`));
+    const { wait, already } = await waits.arm({ session: a, arrangement: world.arrangement([{ kind: "command", task: "test", until: "exit" }]), reason: "等测试跑完" }, clock);
+    expect([wait.state, already, world.board]).toEqual(["waiting", false, ["arm p/step w1"]]);
+    expect(world.kept.rows.has("w1")).toBe(true);
+    // The board refuses (the step already waits): nothing is written.
+    world.failArm(true);
+    await expect(waits.arm({ session: a, arrangement: world.arrangement([{ kind: "command", task: "test", until: "exit" }]), reason: "再等一次" }, clock)).rejects.toThrow(/already armed/);
+    expect(world.kept.rows.has("w2")).toBe(false);
+    world.failArm(false);
+    // The wait cannot be written: the board's step is undone (cancelled), and the call fails.
+    const broken = { put: async () => { throw new Error("disk full"); }, list: async () => [] } as never;
+    const onBroken = world.make(broken);
+    await expect(onBroken.arm({ session: a, arrangement: world.arrangement([{ kind: "command", task: "test", until: "exit" }]), reason: "x" }, clock)).rejects.toThrow(/disk full/);
+    expect(world.board.at(-1)).toMatch(/^settle p\/step w\d+ cancelled block$/);
+    expect(events).toEqual(["armed:w1:waiting", "observed:w1:waiting"]);
+    waits.close(); onBroken.close();
+  });
+
+  it("已经落定的当场交回、不让出，接续记 result-first；命令非零退出是 failed，按 onFailure 走", async () => {
+    const world = setup(), waits = world.make();
+    const a = mintRef("session", "a");
+    world.task("lint", "succeeded", 0, 900);
+    const done = await waits.arm({ session: a, arrangement: world.arrangement([{ kind: "command", task: "lint", until: "exit" }]), reason: "等 lint" }, clock);
+    expect([done.already, done.wait.state, done.wait.observations[0]?.status, done.wait.observations[0]?.factAtMs]).toEqual([true, "satisfied", "satisfied", 900]);
+    expect(world.board.at(-1)).toBe("settle p/step w1 result-first block");
+    world.task("test", "running");
+    const later = await waits.arm({ session: a, arrangement: world.arrangement([{ kind: "command", task: "test", until: "exit" }], { onFailure: "continue" }), reason: "等测试" }, clock);
+    world.task("test", "failed", 1, clock + 1);
     await waits.check(clock + 1);
-    const fired = waits.get(parked.ref.id)!;
-    expect(fired.state).toBe("fired");
-    expect(fired.fired?.outcome).toBe("failed");
-    expect(fired.fired?.text).toContain("npm test: failed (exit 1)");
-    expect(fired.fired?.text).toContain("82 passed");
-    waits.resume(fired.ref.id, clock + 2);
-    expect(() => waits.resume(fired.ref.id, clock + 3)).toThrow(/already resumed/);
-    // Already happened: fires at once. An answer beats a settled envelope.
-    world.replies.set("e1", { id: "e2", body: "改好了" });
-    const answered = await waits.park({ session: b, on: [{ kind: "envelope", envelope: "e1" }], reason: "等答复" }, clock);
-    expect([answered.state, answered.fired?.outcome, answered.fired?.text, answered.fired?.reply]).toEqual(["fired", "answered", "改好了", "e2"]);
-    waits.cancel(answered.ref.id, clock, "person started it");
-    // Another session's work: done wakes, failed wakes as not done.
-    world.nodes.set("p/n1", { state: "running", title: "改接口" });
-    const work = await waits.park({ session: b, on: [{ kind: "board-node", board: "p", node: "n1" }], reason: "等改接口", by: "app", data: { body: { task: "x" } } }, clock);
-    world.nodes.set("p/n1", { state: "failed", title: "改接口" });
-    await waits.check(clock);
-    expect([waits.get(work.ref.id)!.fired?.outcome, waits.get(work.ref.id)!.by, waits.get(work.ref.id)!.data]).toEqual(["not-done", "app", { body: { task: "x" } }]);
-    waits.cancel(work.ref.id, clock);
-    // Expiry.
-    world.task("dev", "running");
-    const long = await waits.park({ session: b, on: [{ kind: "command", task: "dev", until: "exit" }], reason: "等 dev" }, clock);
-    await waits.check(clock + 10_001);
-    expect(waits.get(long.ref.id)!.state).toBe("expired");
-    // Bad input is refused, not kept.
-    await expect(waits.park({ session: a, on: [{ kind: "command", task: "nope", until: "exit" }], reason: "x" }, clock)).rejects.toThrow(/no background command nope/);
-    await expect(waits.park({ session: a, on: [{ kind: "command", task: "dev", until: "output", match: "(" }], reason: "x" }, clock)).rejects.toThrow(/not a valid regular expression/);
-    await expect(waits.park({ session: a, on: [{ kind: "command", task: "dev", until: "exit" }], reason: "x", data: "y".repeat(200) }, clock)).rejects.toThrow(/at most 100 bytes/);
-    expect(events).toEqual(["parked:w1", "parked:w1", "fired:w1", "resumed:w1", "parked:w2", "fired:w2", "cancelled:w2", "parked:w3", "fired:w3", "cancelled:w3", "parked:w4", "expired:w4"]);
+    const ended = waits.get(later.wait.ref.id)!;
+    expect([ended.state, ended.observations[0]?.note]).toEqual(["failed", "failed (exit 1)"]);
+    expect(world.board.at(-1)).toBe("settle p/step w2 failed continue");
+    expect(describeWait(ended)).toContain("background command test (exit): failed (failed (exit 1))");
     waits.close();
   });
 
-  it("互相等会拒绝：沿着「谁在等谁」查到自己，就说清是哪个圈", async () => {
+  it("四态：步骤、答复、问题各有 satisfied/failed/pending/unknown；审批不是等待条件", async () => {
+    const world = setup(), waits = world.make();
+    const a = mintRef("session", "a");
+    world.nodes.set("p/other", { state: "running", holder: "b" });
+    world.envelopes.set("e1", { state: "delivered", from: "a", to: "c" });
+    world.questions.set("q1", { kind: "questionnaire", state: "open" });
+    const all = await waits.arm({ session: a, reason: "等三样", arrangement: world.arrangement([
+      { kind: "node", board: "p", node: "other" }, { kind: "envelope", envelope: mintRef("envelope", "e1") }, { kind: "pending", pending: { id: "q1", revision: 1 } },
+    ]) }, clock);
+    expect(all.wait.observations.map((one) => one.status)).toEqual(["pending", "pending", "pending"]);
+    world.nodes.set("p/other", { state: "succeeded", holder: "b", endedAtMs: clock });
+    world.replies.set("e1", { id: "e2" });
+    world.questions.set("q1", { kind: "questionnaire", state: "settled" });
+    await waits.check(clock);
+    expect(waits.get(all.wait.ref.id)!.state).toBe("satisfied");
+    expect(world.board.at(-1)).toBe("settle p/step w1 satisfied block");
+    // An answered-later approval opens a new one with no link back: it is refused as something to wait on.
+    world.questions.set("ap", { kind: "effect-approval", state: "open" });
+    await expect(waits.arm({ session: a, reason: "等批准", arrangement: world.arrangement([{ kind: "pending", pending: { id: "ap", revision: 1 } }]) }, clock))
+      .rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+    // Gone, or needing reconciliation, is unknown: never satisfied, never failed.
+    world.nodes.set("p/vanishing", { state: "running" });
+    const gone = await waits.arm({ session: a, reason: "等它", arrangement: world.arrangement([{ kind: "node", board: "p", node: "vanishing" }]) }, clock);
+    world.nodes.delete("p/vanishing");
+    await waits.check(clock + 1);
+    expect([waits.get(gone.wait.ref.id)!.state, waits.get(gone.wait.ref.id)!.observations[0]?.status]).toEqual(["waiting", "unknown"]);
+    waits.close();
+  });
+
+  it("期限：截止前发生的算数；到期还 pending 是 expired，还 unknown 要对账；被截断的命令立刻要对账", async () => {
+    const world = setup(), waits = world.make();
+    const a = mintRef("session", "a");
+    world.task("slow", "running");
+    const pendingAtDeadline = await waits.arm({ session: a, reason: "等慢的", arrangement: world.arrangement([{ kind: "command", task: "slow", until: "exit" }], { deadlineMs: clock + 100 }) }, clock);
+    await waits.check(clock + 101);
+    expect(waits.get(pendingAtDeadline.wait.ref.id)!.state).toBe("expired");
+    expect(world.board.at(-1)).toBe("settle p/step w1 expired block");
+    // It happened before the deadline but is seen after it: it counts.
+    world.task("quick", "running");
+    const seenLate = await waits.arm({ session: a, reason: "等快的", arrangement: world.arrangement([{ kind: "command", task: "quick", until: "exit" }], { deadlineMs: clock + 100 }) }, clock);
+    world.task("quick", "succeeded", 0, clock + 50);
+    await waits.check(clock + 200);
+    expect(waits.get(seenLate.wait.ref.id)!.state).toBe("satisfied");
+    // After the deadline it does not.
+    world.task("tardy", "running");
+    const tooLate = await waits.arm({ session: a, reason: "等迟到的", arrangement: world.arrangement([{ kind: "command", task: "tardy", until: "exit" }], { deadlineMs: clock + 100 }) }, clock);
+    world.task("tardy", "succeeded", 0, clock + 150);
+    await waits.check(clock + 200);
+    expect(waits.get(tooLate.wait.ref.id)!.state).toBe("expired");
+    // Interrupted (a restart cut it off) will say nothing again: reconcile now, not at the deadline.
+    world.task("cut", "running");
+    const cut = await waits.arm({ session: a, reason: "等被截断的", arrangement: world.arrangement([{ kind: "command", task: "cut", until: "exit" }]) }, clock);
+    world.task("cut", "interrupted");
+    await waits.check(clock + 1);
+    expect(waits.get(cut.wait.ref.id)!.state).toBe("needs-reconciliation");
+    expect(world.board.at(-1)).toBe("settle p/step w4 needs-reconciliation block");
+    waits.close();
+  });
+
+  it("人提前继续：等待记 cancelled，观察保持原样，不当成满足", async () => {
+    const world = setup(), waits = world.make();
+    world.task("long", "running");
+    const armed = await waits.arm({ session: mintRef("session", "a"), reason: "等很久的", arrangement: world.arrangement([{ kind: "command", task: "long", until: "exit" }]) }, clock);
+    const cancelled = await waits.cancel(armed.wait.ref.id, clock + 1, "person went on");
+    expect([cancelled.state, cancelled.note, cancelled.observations[0]?.status]).toEqual(["cancelled", "person went on", "pending"]);
+    expect(world.board.at(-1)).toBe("settle p/step w1 cancelled block");
+    await expect(waits.cancel(armed.wait.ref.id, clock + 2)).rejects.toThrow(/already cancelled/);
+    waits.close();
+  });
+
+  it("互相等会拒绝：沿着「谁在等谁」查到自己，就说清是哪个圈（答复与步骤的持有者都算）", async () => {
     const world = setup(), waits = world.make();
     const [a, b, c] = ["a", "b", "c"].map((id) => mintRef("session", id));
-    // a waits for b's answer.
     world.envelopes.set("ab", { state: "delivered", from: "a", to: "b" });
-    await waits.park({ session: a!, on: [{ kind: "envelope", envelope: "ab" }], reason: "等 b 答复" }, clock);
-    // b waiting for a's answer would close the circle.
+    await waits.arm({ session: a!, reason: "等 b 答复", arrangement: world.arrangement([{ kind: "envelope", envelope: mintRef("envelope", "ab") }], { scope: { board: "p", node: "sa", generation: 1 } }) }, clock);
     world.envelopes.set("ba", { state: "delivered", from: "b", to: "a" });
-    const refused = await waits.park({ session: b!, on: [{ kind: "envelope", envelope: "ba" }], reason: "等 a 答复" }, clock).then(() => undefined, (error: { code: string; message: string }) => error);
+    const refused = await waits.arm({ session: b!, reason: "等 a 答复", arrangement: world.arrangement([{ kind: "envelope", envelope: mintRef("envelope", "ba") }], { scope: { board: "p", node: "sb", generation: 1 } }) }, clock)
+      .then(() => undefined, (error: { code: string; message: string }) => error);
     expect(refused?.code).toBe("WAIT_CYCLE");
     expect(refused?.message).toMatch(/b → a → b/);
-    expect(waits.list({ session: "b" })).toEqual([]);
-    // Through a work item: c holds the node b waits on, and c would wait on a (who waits on b): refused too.
-    world.nodes.set("p/nc", { state: "running", title: "c 的工作", holder: "c" });
-    await waits.park({ session: b!, on: [{ kind: "board-node", board: "p", node: "nc" }], reason: "等 c 做完", by: "app" }, clock);
+    world.nodes.set("p/nc", { state: "running", holder: "c" });
+    await waits.arm({ session: b!, reason: "等 c 做完", by: "app", arrangement: world.arrangement([{ kind: "node", board: "p", node: "nc" }], { scope: { board: "p", node: "sb", generation: 1 } }) }, clock);
     world.envelopes.set("ca", { state: "delivered", from: "c", to: "a" });
-    await expect(waits.park({ session: c!, on: [{ kind: "envelope", envelope: "ca" }], reason: "等 a" }, clock)).rejects.toThrow(/c → a → b → c/);
-    // Waiting on someone who waits on nobody is fine.
-    world.envelopes.set("cx", { state: "delivered", from: "c", to: "x" });
-    expect((await waits.park({ session: c!, on: [{ kind: "envelope", envelope: "cx" }], reason: "等 x" }, clock)).state).toBe("waiting");
+    await expect(waits.arm({ session: c!, reason: "等 a", arrangement: world.arrangement([{ kind: "envelope", envelope: mintRef("envelope", "ca") }], { scope: { board: "p", node: "sc", generation: 1 } }) }, clock))
+      .rejects.toThrow(/c → a → b → c/);
     waits.close();
   });
 
-  it("等输出里的字样由计时器去看；落盘后重开，挂起期间发生的事照样唤醒", async () => {
+  it("等输出里的字样由计时器去看；落盘后重开读回，补看一次，期间被截断的要对账", async () => {
     const world = setup(), waits = world.make();
     world.task("dev", "running");
     world.task("build", "running");
-    const onDev = await waits.park({ session: mintRef("session", "a"), on: [{ kind: "command", task: "dev", until: "output", match: "READY" }], reason: "等服务起来" }, clock);
-    const onBuild = await waits.park({ session: mintRef("session", "c"), on: [{ kind: "command", task: "build", until: "exit" }], reason: "等构建" }, clock);
+    const onDev = await waits.arm({ session: mintRef("session", "a"), reason: "等服务起来",
+      arrangement: world.arrangement([{ kind: "command", task: "dev", until: "output", match: "READY" }], { scope: { board: "p", node: "sa", generation: 1 } }) }, clock);
+    const onBuild = await waits.arm({ session: mintRef("session", "c"), reason: "等构建",
+      arrangement: world.arrangement([{ kind: "command", task: "build", until: "exit" }], { scope: { board: "p", node: "sc", generation: 1 } }) }, clock);
     world.output.set("dev", "starting\nREADY on 3000\n");
-    for (const deadline = Date.now() + 3_000; waits.get(onDev.ref.id)!.state === "waiting";) {
-      if (Date.now() > deadline) throw new Error("the output wait never fired");
+    for (const deadline = Date.now() + 3_000; waits.get(onDev.wait.ref.id)!.state === "waiting";) {
+      if (Date.now() > deadline) throw new Error("the output wait never settled");
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    expect(waits.get(onDev.ref.id)!.fired?.text).toContain("matched: READY on 3000");
-    await waits.flush();
+    expect(waits.get(onDev.wait.ref.id)!.observations[0]?.note).toBe("matched: READY on 3000");
     waits.close();
-    // The process goes; the build is cut off while nobody runs. The next process wakes whoever waited on it.
     world.task("build", "interrupted");
     const again = world.make();
     await again.hydrate();
-    expect(again.get(onBuild.ref.id)!.state).toBe("waiting");
+    expect(again.get(onBuild.wait.ref.id)!.state).toBe("waiting");
     await again.check(clock);
-    expect([again.get(onBuild.ref.id)!.state, again.get(onBuild.ref.id)!.fired?.outcome]).toEqual(["fired", "interrupted"]);
-    expect(again.list({ states: ["fired"] }).map((wait) => wait.reason)).toEqual(["等服务起来", "等构建"]);
+    expect(again.get(onBuild.wait.ref.id)!.state).toBe("needs-reconciliation");
+    expect(again.list({ states: ["satisfied", "needs-reconciliation"] }).map((wait) => wait.reason)).toEqual(["等服务起来", "等构建"]);
     again.close();
   }, 20_000);
 });

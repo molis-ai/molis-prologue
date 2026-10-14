@@ -6,6 +6,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
+import type { WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { withParamDefaults } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, mintRef, isPrologueError } from "../../kernel/core/index.js";
@@ -98,6 +99,21 @@ export function wireToolRunner(
     evidence, todo, invoker, dispatchChild,
   } = launch;
 
+  /** A wait on this run's own step, written on the board and in the registry before the run is told it may yield. */
+  const armStepWait = async (arrangement: { readonly on: readonly WaitCondition[]; readonly mode: "all" | "any"; readonly until: "success" | "settled";
+    readonly onFailure: "block" | "continue"; readonly onEarlyContinue: "keep" | "cancel"; readonly deadlineInMs?: number }, reason: string) => {
+    const binding = runCells.collaboration?.binding;
+    if (binding === undefined || lineageDepth >= 1) {
+      throw createPrologueError("TASKBOARD_NOT_BOUND", "Only a top-level run bound to a step of a task board waits with its run over; wait inside this run instead.");
+    }
+    const at = await clockMs();
+    const { deadlineInMs, ...rest } = arrangement;
+    const result = await waits.arm({ session: session.ref, ...(runCells.currentRunId === undefined ? {} : { run: mintRef("run", runCells.currentRunId) }), reason, by: "agent",
+      arrangement: { ...rest, scope: { board: binding.board, node: binding.node, generation: binding.generation },
+        deadlineMs: at + Math.min(deadlineInMs ?? runtimeConfig.waits.maxDeadlineMs, runtimeConfig.waits.maxDeadlineMs), autoContinue: runtimeConfig.waits.autoContinue } }, at);
+    return result.already ? { already: result.wait } : { parked: result.wait };
+  };
+
   /**
    * 内置那份：系统工具闭集里那些，各归各的主人。
    *
@@ -181,14 +197,12 @@ export function wireToolRunner(
         stop: (handle) => background.stop(handle),
       },
       waits: {
-        // A subagent's run is what its parent waits for; it does not end early to be woken later.
-        canPark: lineageDepth < 1,
-        park: async (on, reason) => {
-          const at = await clockMs();
-          const already = await waits.happened(on, at);
-          if (already !== undefined) return { already };
-          return { parked: await waits.park({ session: session.ref, ...(runCells.currentRunId === undefined ? {} : { run: mintRef("run", runCells.currentRunId) }), on, reason, by: "agent" }, at) };
-        },
+        // Only a top-level run bound to a step yields: a subagent's run is what its parent waits for, and a run bound to no
+        // step has no step to wait on (docs/slices/taskboard-collaboration.md, 等待). Both wait inside their runs.
+        canPark: lineageDepth < 1 && runCells.collaboration !== undefined,
+        // await-commands park and session-send wait: any of these, until it succeeds; a failure is the step's to handle.
+        park: (on, reason) => armStepWait({ on, mode: "any", until: "success", onFailure: "continue", onEarlyContinue: "keep" }, reason),
+        arm: (arrangement, reason) => armStepWait(arrangement, reason),
       },
       // Read-only views of the children's workspaces, when the parent was granted them.
       ...(frozenWorkspaces?.parentReads

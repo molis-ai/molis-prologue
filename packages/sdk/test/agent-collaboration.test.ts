@@ -314,9 +314,12 @@ describe("COLLAB-03 绑定的跑每次改图都带着它那一代：节点换手
         },
         () => {
           // root 交给了别的会话：权威换手，代次 +1。run 里 step 的负责人没变，所以挡下它的只可能是代次。
-          void runtime.boards.handOver({ ref: board.ref, expectedVersion: runtime.boards.get(board.ref).version, nodeId: "root",
+          // 改图落盘之后才换进内存，换手此刻还没生效；但同一张板的改动排成一列，下一次报告排在它后面，
+          // 那时板正好比现在高一版——模型拿的是换手之后的版本，版本对得上。
+          const before = runtime.boards.get(board.ref).version;
+          void runtime.boards.handOver({ ref: board.ref, expectedVersion: before, nodeId: "root",
             from: session.ref, to: mintRef("session", "someone-else"), note: "taken over", atMs: 5 });
-          turns.push(call("t3", "board-report", { board: id, version: runtime.boards.get(board.ref).version, node: "step", note: "after the hand-over", state: "succeeded" }), say("done"));
+          turns.push(call("t3", "board-report", { board: id, version: before + 1, node: "step", note: "after the hand-over", state: "succeeded" }), say("done"));
         },
       ]);
       const { run } = await start(session, "k-scope", { board: id, node: "root" });

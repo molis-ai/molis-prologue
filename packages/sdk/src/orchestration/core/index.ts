@@ -59,11 +59,16 @@ export {
 export {
   createWaitRegistry,
   DEFAULT_WAIT_LIMITS,
-  type ParkedWait,
+  describeWait,
+  judgeWait,
+  type ConditionObservation,
+  type HeldWait,
+  type ObservationStatus,
   type StoredWait,
+  type WaitArrangement,
+  type WaitBoard,
   type WaitCondition,
   type WaitEvent,
-  type WaitFiring,
   type WaitLimits,
   type WaitRegistry,
   type WaitRowStore,
@@ -97,6 +102,9 @@ export {
   type TaskBoard,
   type TaskBoardStore,
   type TaskNode,
+  type Continuation,
+  type ContinuationState,
+  type WaitSettlement,
 } from "./taskboard.js";
 export {
   proposeRepair,

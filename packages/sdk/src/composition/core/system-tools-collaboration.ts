@@ -5,8 +5,10 @@
  * 从 `createSystemToolRunner` 的分派里拆出来，函数体原样搬过来，没有改行为。
  */
 
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import {
+  describeWait,
+  type WaitCondition,
   describeAssignee,
   describeSubagentReport,
   type BoardAssignee,
@@ -366,7 +368,7 @@ export function collaborationTools(tool: ToolContext) {
           let circle: string | undefined;
           if (args.wait === true && input.waits?.canPark === true) {
             try {
-              await input.waits.park([{ kind: "envelope", envelope: receipt.id }], `the answer to envelope ${receipt.id}: ${text(args.body, "body").slice(0, 300)}`);
+              await input.waits.park([{ kind: "envelope", envelope: mintRef("envelope", receipt.id) }], `the answer to envelope ${receipt.id}: ${text(args.body, "body").slice(0, 300)}`);
             } catch (error) {
               if ((error as { code?: unknown }).code !== "WAIT_CYCLE") throw error;
               circle = (error as { message?: string }).message ?? "it is already waiting on this session";
@@ -560,6 +562,48 @@ export function collaborationTools(tool: ToolContext) {
             }`;
         }
       }
+    },
+
+    /** `board-wait`: the step's wait on a group of things, the run over once it is registered (统一协作合同「等待」). */
+    async boardWait({ args }: ToolCall): Promise<string> {
+      if (input.waits === undefined || !input.waits.canPark) {
+        throw createPrologueError("TASKBOARD_NOT_BOUND", "Only a top-level run bound to a step of a task board waits with its run over; wait inside this run instead.");
+      }
+      const choice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T, name: string): T => {
+        if (value === undefined) return fallback;
+        if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${name}" is one of ${allowed.join(", ")}.`);
+        return value as T;
+      };
+      if (!Array.isArray(args.on) || args.on.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"on" names at least one thing to wait for.');
+      const on = args.on.map((raw, index): WaitCondition => {
+        const one = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+        const field = (name: string): string => {
+          if (typeof one[name] !== "string" || (one[name] as string).length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", `on[${String(index)}] of kind ${String(one.kind)} needs "${name}".`);
+          return one[name] as string;
+        };
+        if (one.kind === "node") return { kind: "node", board: field("board"), node: field("node") };
+        if (one.kind === "envelope") return { kind: "envelope", envelope: mintRef("envelope", field("envelope")) };
+        if (one.kind === "command") {
+          return { kind: "command", task: field("task"), until: choice(one.until, ["exit", "output"] as const, "exit", `on[${String(index)}].until`),
+            ...(typeof one.match === "string" ? { match: one.match } : {}) };
+        }
+        if (one.kind === "pending") return { kind: "pending", pending: { id: field("pending"), revision: 1 } };
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", `on[${String(index)}] is a node, an envelope, a command or a pending question.`);
+      });
+      const minutes = args.deadlineMinutes;
+      if (minutes !== undefined && (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0)) {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"deadlineMinutes" is a positive number of minutes.');
+      }
+      const reason = typeof args.reason === "string" ? args.reason : "";
+      const result = await input.waits.arm({
+        on, mode: choice(args.mode, ["all", "any"] as const, "all", "mode"), until: choice(args.until, ["success", "settled"] as const, "success", "until"),
+        onFailure: choice(args.onFailure, ["block", "continue"] as const, "block", "onFailure"),
+        onEarlyContinue: choice(args.onEarlyContinue, ["keep", "cancel"] as const, "keep", "onEarlyContinue"),
+        ...(typeof minutes === "number" ? { deadlineInMs: minutes * 60_000 } : {}),
+      }, reason);
+      if ("already" in result) return `already decided, nothing to wait for; go on:\n${describeWait(result.already)}`;
+      return `the step waits (wait ${result.parked.ref.id}): say in a sentence what you are waiting for, then end your turn without doing what depends on it. ` +
+        `The step goes on once the wait is over.\n${describeWait(result.parked)}`;
     },
   };
 }

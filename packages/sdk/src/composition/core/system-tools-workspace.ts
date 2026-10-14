@@ -10,7 +10,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import type { WorkspaceMutator } from "../../workspace/core/index.js";
 import type { SandboxGrants } from "../../host/core/index.js";
 import type { EffectGate } from "../../effect-policy/core/index.js";
-import type { BackgroundTask, WaitCondition } from "../../orchestration/core/index.js";
+import { describeWait, type BackgroundTask, type WaitCondition } from "../../orchestration/core/index.js";
 import { isCommandAllowed } from "../../agent/core/index.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
 
@@ -355,16 +355,16 @@ export function workspaceTools(tool: ToolContext) {
       }
       if (args.park === true) {
         if (input.waits === undefined || !input.waits.canPark) {
-          throw createPrologueError("TOOL_ARGUMENTS_INVALID", "This run cannot park (a subagent waits inside its run): leave out park and wait here.");
+          throw createPrologueError("TOOL_ARGUMENTS_INVALID", "This run cannot wait with its run over (a subagent, or a run bound to no step of a task board): leave out park and wait here.");
         }
         const reason = typeof args.reason === "string" && args.reason.trim().length > 0 ? args.reason.trim() : `background commands ${handles.join(", ")}`;
         const parked = await input.waits.park(handles.map((handle): WaitCondition => ({ kind: "command", task: handle, until,
           ...(typeof args.match === "string" ? { match: args.match } : {}), ...(typeof args.cursor === "number" && args.cursor >= 0 ? { cursor: args.cursor } : {}) })), reason);
         if ("already" in parked) {
-          return `already happened, nothing to wait for; go on:\n${parked.already.text}`;
+          return `already decided, nothing to wait for; go on:\n${describeWait(parked.already)}`;
         }
-        return `parked (wait ${parked.parked.ref.id}): say in a sentence what you are waiting for, then end your turn without doing what depends on it. ` +
-          "You are resumed with what happened once it does; the commands keep running meanwhile.";
+        return `the step waits (wait ${parked.parked.ref.id}): say in a sentence what you are waiting for, then end your turn without doing what depends on it. ` +
+          "The step goes on with what happened once it does; the commands keep running meanwhile.";
       }
       const timeoutMs = typeof args.timeoutMs === "number" && args.timeoutMs >= 0 ? Math.min(args.timeoutMs, 60 * 60 * 1000) : 600_000;
       const waitSignal = mergeAbort(abort, signal);

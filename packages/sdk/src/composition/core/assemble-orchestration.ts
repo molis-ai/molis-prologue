@@ -276,6 +276,7 @@ export function assembleDeliveryAndWaits(
     RuntimeScope,
     | "boards"
     | "domainId"
+    | "effects"
     | "input"
     | "knownSessions"
     | "recordAudit"
@@ -294,7 +295,7 @@ export function assembleDeliveryAndWaits(
   | "toldTasks"
 > {
   const {
-    input, runtimeConfig, store, recordAudit, subagentRegistry, knownSessions, domainId, boards,
+    input, runtimeConfig, store, recordAudit, subagentRegistry, knownSessions, domainId, boards, effects,
   } = scope;
 
   /**
@@ -356,12 +357,18 @@ export function assembleDeliveryAndWaits(
     limits: runtimeConfig.background,
     store: createRegistryStore<StoredBackgroundTask>({ store, kind: "background-tasks" }),
   });
-  /** Sessions parked until a command, an answer or another session's work comes through. */
+  /** Steps waiting for a group of things — commands, answers, other steps, questions — with their runs over. */
   const waits = createWaitRegistry({
     newId: domainId,
     now: clockMs,
     limits: runtimeConfig.waits,
     store: createRegistryStore<StoredWait>({ store, kind: "waits" }),
+    // The step's side: its wait reference and continuation, written on the board before the wait and settled after it.
+    board: {
+      arm: ({ scope: at, wait, target, auto }) => boards.armWait({ ref: mintRef("task-board", at.board), scope: { node: at.node, generation: at.generation }, wait, target, auto }),
+      settle: ({ board, node, wait, outcome, onFailure, reason }) => boards.settleWait({ ref: mintRef("task-board", board), nodeId: node, wait, outcome, onFailure,
+        ...(reason === undefined ? {} : { reason }) }),
+    },
     sources: {
       command: (id) => background.get(id),
       commandOutput: (id, cursor, match) => background.peek(id, cursor, match),
@@ -377,12 +384,18 @@ export function assembleDeliveryAndWaits(
         let asked;
         try { asked = delivery.get(mintRef("envelope", id)); } catch { return undefined; }
         const reply = delivery.list({ to: asked.from }).find((one) => one.inReplyTo?.id === id);
-        return reply === undefined ? undefined : { id: reply.ref.id, body: reply.body };
+        return reply === undefined ? undefined : { id: reply.ref.id };
+      },
+      // A question's state, read from the ledger that owns it; an approval is refused as a condition by the registry.
+      pending: (id) => {
+        let question;
+        try { question = effects.pendings.get(mintRef("pending", id)); } catch { return undefined; }
+        return question === undefined ? undefined : { kind: question.kind, state: question.state };
       },
       node: (board, node) => {
         try {
           const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
-          return found === undefined ? undefined : { state: found.state, title: found.title,
+          return found === undefined ? undefined : { state: found.state, ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
             ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
         } catch {
           return undefined;
@@ -408,7 +421,11 @@ export function assembleDeliveryAndWaits(
   /** Commands already told of (a wait fired on them, or a reminder named them). */
   const toldTasks = new Set<string>();
   waits.subscribe((event) => {
-    if (event.type === "fired" && event.wait.fired?.condition.kind === "command") toldTasks.add(event.wait.fired.condition.task);
+    if (event.type !== "settled") return;
+    event.wait.on.forEach((condition, index) => {
+      const seen = event.wait.observations[index]?.status;
+      if (condition.kind === "command" && (seen === "satisfied" || seen === "failed")) toldTasks.add(condition.task);
+    });
   });
   return {
     notifier,

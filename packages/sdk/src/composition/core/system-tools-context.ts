@@ -16,9 +16,9 @@ import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.j
 import type {
   BackgroundTask,
   BackgroundWaitOutcome,
-  ParkedWait,
+  HeldWait,
+  WaitArrangement,
   WaitCondition,
-  WaitFiring,
   BoardAssignee,
   RunBinding,
   NodeProposal,
@@ -282,12 +282,18 @@ export interface SystemToolInput {
     wait(input: { readonly handles: readonly string[]; readonly until: "exit" | "output"; readonly match?: RegExp; readonly cursor?: number; readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<BackgroundWaitOutcome>;
     stop(handle: string): Promise<boolean>;
   };
-  /** Parking this session until something happens, its run over. Not given: nothing can park. */
+  /** A wait on the run's own step, its run over (docs/slices/taskboard-collaboration.md, 等待). Not given: nothing can wait. */
   readonly waits?: {
-    /** A subagent waits inside its run; only a session of its own parks. */
+    /** Only a top-level run bound to a step yields; a subagent, or a run bound to no step, waits inside its run. */
     readonly canPark: boolean;
-    /** Parks the session, unless what it would wait for has already happened: then that is told instead. */
-    park(on: readonly WaitCondition[], reason: string): Promise<{ readonly parked: ParkedWait } | { readonly already: WaitFiring }>;
+    /**
+     * Registers the step's wait on these (any of them, until it succeeds; a failure is the step's to deal with), unless the
+     * group is already decided: then that comes back and the run goes on.
+     */
+    park(on: readonly WaitCondition[], reason: string): Promise<{ readonly parked: HeldWait } | { readonly already: HeldWait }>;
+    /** `board-wait`: the whole arrangement, the deadline as a number of milliseconds from now. */
+    arm(arrangement: Pick<WaitArrangement, "on" | "mode" | "until" | "onFailure" | "onEarlyContinue"> & { readonly deadlineInMs?: number }, reason: string):
+      Promise<{ readonly parked: HeldWait } | { readonly already: HeldWait }>;
   };
   /** 等已经派出去的那几个，或者跟其中一个说话。 */
   readonly subagents?: {
