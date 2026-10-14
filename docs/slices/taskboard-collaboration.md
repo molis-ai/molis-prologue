@@ -451,20 +451,20 @@ interface CollaborationHost {
   - **接续往前走**（`composition/core/continuations.ts`）。接续一到 `eligible`：
     - 这一步还有活着的跑：占成 `deliver`，在它下一个工具观察之后的确定性提醒里作为宿主来源的材料交给它，交出去时记 `started`。它没吃到就结束了，放回 `eligible` 接着走。
     - 没有活着的跑：先把等的那几步上做过的子任务的回报放进会话的下一轮（等它们结束；键与写回那一份相同，先到的写、后到的是同一封），再放等待的结果（键 `continuation:<请求键>`）。然后，`auto` 且 App 给了 `collaborationHost.startContinuation`：占成 `start`，请 App 起跑。拒绝（含抛错、答复不合规矩，码 `HOST_FAILED`）记 `blocked`；回了 Run 就核对——开跑那一步已认出来（`started`）就完，还占着、代次没变就记 `started`，接续已经作废就取消那一跑。没有这一口，停在 `eligible`，App 看图事件自己起。
-    - **App 用请求键起跑**（`startAgentRun({ agent: { idempotencyKey: requestKey }, collaboration })`）：开尝试之前先认。`eligible` 的占成 `start`，已为它占着的照用，其余报 `TASKBOARD_CONTINUATION_CONFLICT`，不开尝试也不开跑；开跑成功记 `started`，没起来放回 `eligible`。
-    - 同一步的推进排成一列（跑结束和图事件可能同时推）。Runtime 不再自己起任何一跑。
+    - **App 用请求键起跑**（`startAgentRun({ agent: { idempotencyKey: requestKey }, collaboration })`）：开跑的第一步就认（早于读历史和打包）。`eligible` 的占成 `start`，已为它占着的照用，其余（或接着干的不是这个会话）报 `TASKBOARD_CONTINUATION_CONFLICT`，不开尝试也不开跑；开跑成功记 `started`，之后任何一步没起来，自己占的那一次放回 `eligible`。
+    - 等待的结果放进会话这一步每条接续只做一次，推进与开跑共用（跑结束和图事件可能同时推，App 也可能一看到 `eligible` 就起跑）：开跑在打包之前等它放完，打的包里就有；占用靠 revision 只放过一个。Runtime 不再自己起任何一跑。
   - **重开**：尝试收场之后，`claimed{start}` 按那一步上用 `start:<请求键>` 开的、绑了 Run 的尝试补成 `started`，没有就回 `eligible`；`claimed{deliver}` 的那一跑已经不在了，回 `eligible`。句柄交出去之后，每条 `eligible` 的接续往前走一次（之前推不了：放进会话要经句柄）。
   - **让出**：`dispatch-subagent` 带 `yield` 只在绑定在步骤上的顶层跑里可用，否则 `TOOL_ARGUMENTS_INVALID`（说明用 `background` 加 `await-subagents`）。后台派出，这一步登记等孩子那一步（`all`、`settled`、失败交给这一步处理、提前继续时孩子照做），本批工具之后收工；孩子那一步结束，这一步的接续照上面走。删掉 Runtime 自己的叫醒：`SubagentHandle.wake`、`noteWake`、`SubagentWake`、`SubagentRunOptions.onWake` / `onYieldSettled` 与两个观察口类型、`SubagentRequest.yield`。子任务写回只剩两条路：父跑在跑留给提醒，收工了进下一轮。
   - **Runtime 自己记账的改图不比整张板的版本**：`transition`、`handOver`、`beginAttempt`、`bindAttempt`、`settleAttempt`、`reserveAttempt` 的 `expectedVersion` 改为可省，省了就只靠这一步自己的检查（尝试、代次、状态）。Runtime 内部（开尝试、绑定、收场、交回、预留、恢复）都不再带「刚读到的版本」。原因：P2h 起同一张板的改动排队，读版本和真正核版本之间隔着别人的改动，接续起跑时绑定被 `TASKBOARD_CONFLICT` 挡下（新用例里复现过）。模型和人的改图仍然带版本。
-  - **两处更正**：接续的请求键改成 `板.节点.等待`（P2h 用了冒号，不能当开跑的幂等键）；`collaborationHost.startContinuation?` 是可选的，新类型 `ContinuationStartRequest`、`ContinuationStartAnswer`、`ContinuationClaim`。
+  - **两处更正**：接续的请求键改成 `板.等待`（P2h 用了冒号，不能当开跑的幂等键；也不带步骤编号——步骤编号是谁都能起的名字，带空格或中文就当不了键，而一个等待只挂在一个步骤上）；`collaborationHost.startContinuation?` 是可选的，新类型 `ContinuationStartRequest`、`ContinuationStartAnswer`、`ContinuationClaim`。
   - **与合同的出入**：「交给活着的跑」在它下一个工具观察之后交（确定性提醒那一栏），交出去即记 `started`；起新跑时等待的结果经投递进会话的下一轮，不由 Runtime 拼进开始消息；「取消 / 撤权」这一刀只做到接续与等待失效（代次加一时），取消关联的 Run 仍是原有行为。
   - **留给 P2j**：外部检查器（`external` 条件、`conditionCheckers` 口、本机队列的检查作业、零模型计数）。
   - 证据：
-    - `test/taskboard-continuations.test.ts`（新，13 条）：板上的 CAS、拒绝与 `blocked`、提前继续与换手作废；登记表的提前继续、步骤不再持有、交回给等它的人；Runtime 里交给活着的跑、没吃到再请 App、App 拒绝、没有起跑口时用请求键起跑与过早被拒、提前继续取消孩子那一步、换手后等待被取消；重开收回。
+    - `test/taskboard-continuations.test.ts`（新，15 条，含「App 一看到 eligible 就起跑」与「步骤编号带空格和中文」）：板上的 CAS、拒绝与 `blocked`、提前继续与换手作废；登记表的提前继续、步骤不再持有、交回给等它的人；Runtime 里交给活着的跑、没吃到再请 App、App 拒绝、没有起跑口时用请求键起跑与过早被拒、提前继续取消孩子那一步、换手后等待被取消；重开收回。
     - `subagent-writeback.test.ts`：两条让出用例按新流程重写，新增「孩子那一步先做完、孩子的跑还没说完：接续等孩子说完」；窄口写回用例去掉叫醒。
     - `subagent-writeback.live.test.ts`、`input-queue-node.live.test.ts`：让出用例改成 App 起接续（SDK 不起跑、排队的输入原样）。
     - 消费者脚本 `test/fixtures/taskboard-continuations-consumer.mjs`（新）。
-    - 变异 13 个，各自单独打上、跑对应用例、还原，全部变红：占用不核 revision、换手不作废、提前继续当取消、交出去不记 `started`、没吃到不放回、拒绝不记、等待中用请求键起跑放行、重开不补 `started`、同一步并推、不取消步骤已不持有的等待、交回的步骤仍算 pending、回报不先放进去、让出不登记等待。
+    - 变异 13 个，各自单独打上、跑对应用例、还原，全部变红：占用不核 revision、换手不作废、提前继续当取消、交出去不记 `started`、没吃到不放回、拒绝不记、等待中用请求键起跑放行、重开不补 `started`、不取消步骤已不持有的等待、交回的步骤仍算 pending、回报不先放进去、用请求键起跑不等等待的结果放进去、让出不登记等待。
   - 验证：（构建、类型、全量与消费者检查，跑完补）。
 
 **后面的刀（P2j）：** 外部检查器（`external` 条件、检查器口、本机队列的检查作业与零模型计数）。每一刀单独一个 PR，Molis 的包只在 P2 全部合入后换一次。

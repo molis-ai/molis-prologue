@@ -345,6 +345,59 @@ describe("接续在 Runtime 里：交给活着的跑，或请 App 起跑", () =>
     await w.runtime.shutdown();
   });
 
+  it("App 一看到 eligible 就用请求键起跑：那一跑第一次请求里就有等待的结果（放进会话与开跑打包不交错）", async () => {
+    let boardId = "";
+    const { host, bodies } = gatedHost((nth) => [
+      calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+      says("waiting"),
+      says("going on"),
+    ][nth]);
+    const w = await world(host);
+    boardId = w.board.ref.id;
+    const { run } = await w.startOn("k-eager");
+    expect((await terminal(run)).type).toBe("completed");
+    await until(() => w.step().state === "waiting", "the step waiting");
+    const runs: Promise<Awaited<ReturnType<typeof w.startOn>>>[] = [];
+    const stop = w.runtime.boards.subscribe((event) => {
+      if (event.type === "wait" && event.state === "eligible" && event.nodeId === "root") runs.push(w.startOn(w.step().continuation!.requestKey, "the App goes on at once"));
+    });
+    await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+    await until(() => runs.length === 1, "the App's start");
+    const next = await runs[0]!;
+    stop();
+    expect((await terminal(next.run)).type).toBe("completed");
+    expect(bodies[2]).toContain("the wait on your step is over");
+    expect(bodies[2]).toContain("the App goes on at once");
+    expect([w.step().continuation?.state, w.step().continuation?.run?.id]).toEqual(["started", next.run.ref.id]);
+    expect(await w.session.pendingInjections()).toHaveLength(0);
+    expect(w.runtime.ledgerFailures).toEqual([]);
+    await w.runtime.shutdown();
+  });
+
+  it("步骤编号是谁都能起的名字（带空格、中文）：请求键照样能当开跑的键", async () => {
+    const { host, bodies } = gatedHost((nth) => [says("going on")][nth]);
+    const w = await world(host);
+    const ref = w.board.ref;
+    await w.runtime.boards.addNode({ ref, expectedVersion: w.runtime.boards.get(ref).version, node: { id: "写 测试", title: "写测试", ...NODE, assignee: w.session.ref } });
+    await w.runtime.boards.transition({ ref, nodeId: "写 测试", to: "running" });
+    const armed = await w.runtime.waits.arm({ session: w.session.ref, by: "app", reason: "c 做完", arrangement: {
+      scope: { board: ref.id, node: "写 测试", generation: 1 }, on: [{ kind: "node", board: ref.id, node: "c" }], mode: "all", until: "success",
+      onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true } }, Date.now());
+    await w.runtime.boards.transition({ ref, nodeId: "写 测试", to: "waiting" });
+    await w.runtime.waits.continueEarly(armed.wait.ref.id, Date.now());
+    const key = w.step("写 测试").continuation!.requestKey;
+    expect(key).toMatch(/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/);
+    const next = await w.runtime.startAgentRun({ session: w.session, rootRef: (await w.runtime.workspace.authorize({ path: "/project" })).ref,
+      collaboration: { board: ref.id, node: "写 测试" }, history: "session",
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
+        credentialRef: (await w.runtime.credentials.write({ label: "k2", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref, messages: [{ role: "user", text: "go on" }] },
+      agent: { idempotencyKey: key, mode: "build" } });
+    expect((await terminal(next.run)).type).toBe("completed");
+    expect(bodies).toHaveLength(1);
+    expect([w.step("写 测试").continuation?.state, w.step("写 测试").continuation?.run?.id]).toEqual(["started", next.run.ref.id]);
+    await w.runtime.shutdown();
+  });
+
   it("人提前继续：等待取消（标 continued）、接续 eligible；onEarlyContinue: cancel 把还没结束的那一步取消", async () => {
     const { host } = gatedHost(() => undefined);
     const w = await world(host);

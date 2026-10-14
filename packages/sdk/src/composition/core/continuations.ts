@@ -33,10 +33,12 @@ export interface ContinuationDriver {
   /** 让一条 `eligible` 的接续往前走（见上）。不是 `eligible` 就什么都不做。 */
   push(board: string, node: string): Promise<void>;
   /**
-   * 开跑时：这一跑的开始键就是这一步接续的请求键，它就是那条接续的跑。`eligible` 的先占成 `start`；已经为它占着的照用。
-   * 回占用之后的 revision；不是接续的跑回 `undefined`。接续已经不在这两档，`TASKBOARD_CONTINUATION_CONFLICT`，不开跑。
+   * 开跑之前：这一跑的开始键就是这一步接续的请求键，它就是那条接续的跑。`eligible` 的先占成 `start`（`own`）；已经为它占着的照用。
+   * 回来之前，等待的结果已经在会话的下一轮里（同一份只放一次，推进那边正放着就等它），开跑打的包里就有。回占用之后的
+   * revision；不是接续的跑回 `undefined`。接续已经不在这两档、或接着干的不是这个会话，`TASKBOARD_CONTINUATION_CONFLICT`，不开跑。
    */
-  claimAtStart(input: { readonly binding: Pick<RunBinding, "board" | "node">; readonly key: string }): Promise<number | undefined>;
+  claimAtStart(input: { readonly binding: Pick<RunBinding, "board" | "node">; readonly key: string; readonly session: ExactRef<"session"> }):
+    Promise<{ readonly revision: number; readonly own: boolean } | undefined>;
   /** 开跑成功：记 `started`。接续在这期间作废了（交接、取消），这一跑立刻取消，不绑定。 */
   beginAtStart(input: { readonly binding: RunBinding; readonly revision: number; readonly run: ExactRef<"run">; readonly cancel: () => Promise<void> }): Promise<void>;
   /** 开跑没成：回 `eligible`。 */
@@ -77,8 +79,6 @@ export function createContinuationDriver(deps: {
   const live = new Map<string, Live>();
   /** Until the handle is out (`resume`), nothing goes on: what became eligible meanwhile is pushed then. */
   let ready = false;
-  /** One push of a step at a time: a run ending and the board's event can both push the same step. */
-  const pushing = new Map<string, Promise<void>>();
 
   const stepOf = (board: string, node: string): TaskNode | undefined => {
     try {
@@ -144,6 +144,29 @@ export function createContinuationDriver(deps: {
       `The App started run ${answer.run.id} for a continuation that is no longer waiting for it, and the run is not one this Runtime can stop.`));
   };
 
+  /**
+   * What the wait brought, into the session's next turn: the reports of the subagents that worked on the waited-on steps
+   * (once they ended), then the wait's word. Once per continuation: the push and a start under the request key share it.
+   */
+  const materials = new Map<string, Promise<void>>();
+  const materialOnce = (continuation: Continuation): Promise<void> => {
+    const known = materials.get(continuation.requestKey);
+    if (known !== undefined) return known;
+    const work = (async () => {
+      const wait = deps.waits.get(continuation.wait.ref.id);
+      for (const condition of wait?.on ?? []) {
+        if (condition.kind !== "node") continue;
+        for (const one of await deps.reportsOf(condition.board, condition.node)) {
+          await deps.material(continuation.target.session, one.key, one.text, one.from).catch((error: unknown) => deps.onFailure("continuation-material", error));
+        }
+      }
+      await deps.material(continuation.target.session, `continuation:${continuation.requestKey}`, materialOf(continuation))
+        .catch((error: unknown) => deps.onFailure("continuation-material", error));
+    })();
+    materials.set(continuation.requestKey, work);
+    return work;
+  };
+
   const pushOnce = async (board: string, node: string): Promise<void> => {
     const step = stepOf(board, node);
     const continuation = step?.continuation;
@@ -170,15 +193,7 @@ export function createContinuationDriver(deps: {
     }
     // No run of the step is alive: what the waited-on steps' subagents reported, then the wait's word, go into the session's
     // next turn first, whoever starts that turn.
-    const wait = deps.waits.get(continuation.wait.ref.id);
-    for (const condition of wait?.on ?? []) {
-      if (condition.kind !== "node") continue;
-      for (const one of await deps.reportsOf(condition.board, condition.node)) {
-        await deps.material(continuation.target.session, one.key, one.text, one.from).catch((error: unknown) => deps.onFailure("continuation-material", error));
-      }
-    }
-    await deps.material(continuation.target.session, `continuation:${continuation.requestKey}`, text)
-      .catch((error: unknown) => deps.onFailure("continuation-material", error));
+    await materialOnce(continuation);
     if (!continuation.auto) return;
     await startWithHost(board, node, step, continuation);
   };
@@ -210,24 +225,27 @@ export function createContinuationDriver(deps: {
       await driver.push(held.binding.board, held.binding.node).catch((error: unknown) => deps.onFailure("continuation-push", error));
     },
 
+    // A run ending and the board's event may both push a step: the claim's revision lets one through, and what the wait
+    // brought is put in once.
     push(board, node) {
-      if (!ready) return Promise.resolve();
-      const key = `${board}\u0000${node}`;
-      const turn = (pushing.get(key) ?? Promise.resolve()).then(() => pushOnce(board, node));
-      const settled = turn.then(() => undefined, () => undefined);
-      pushing.set(key, settled);
-      void settled.then(() => { if (pushing.get(key) === settled) pushing.delete(key); });
-      return turn;
+      return ready ? pushOnce(board, node) : Promise.resolve();
     },
 
-    async claimAtStart({ binding, key }) {
+    async claimAtStart({ binding, key, session }) {
       const step = stepOf(binding.board, binding.node);
       const continuation = step?.continuation;
       if (continuation === undefined || continuation.requestKey !== key) return undefined;
-      if (continuation.state === "claimed" && continuation.claim?.mode === "start") return continuation.revision;
+      if (continuation.target.session.id !== session.id && (continuation.state === "claimed" || continuation.state === "eligible")) {
+        throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT", `"${binding.node}"'s continuation goes on in session ${continuation.target.session.id}, not this one.`);
+      }
+      if (continuation.state === "claimed" && continuation.claim?.mode === "start") {
+        await materialOnce(continuation);
+        return { revision: continuation.revision, own: false };
+      }
       if (continuation.state === "eligible") {
         await boards.claimContinuation({ ref: mintRef("task-board", binding.board), nodeId: binding.node, revision: continuation.revision, claim: { mode: "start" } });
-        return continuation.revision + 1;
+        await materialOnce(continuation);
+        return { revision: continuation.revision + 1, own: true };
       }
       throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT",
         `"${binding.node}"'s continuation is ${continuation.state}; a run under its request key starts only while it is eligible or claimed to start.`);

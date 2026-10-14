@@ -266,7 +266,27 @@ function settleMemoryChoice(choice: MemoryChoice, packOmitted: readonly { readon
   };
 }
 
+/**
+ * Start an agent run. A run started under its step's continuation key takes the continuation up first and finds what the
+ * wait brought already in its session, so the context it packs has it; should the start fail after that, the continuation
+ * it claimed goes back to eligible (docs/slices/taskboard-collaboration.md, 接续).
+ */
 export async function runtimeStartAgentRun(
+  scope: Parameters<typeof startAgentRunHere>[0],
+  startInput: Parameters<Runtime["startAgentRun"]>[0],
+) {
+  const at = startInput.collaboration;
+  const claimed = at === undefined ? undefined
+    : await scope.continuations.claimAtStart({ binding: at, key: startInput.agent.idempotencyKey, session: startInput.session.ref });
+  try {
+    return await startAgentRunHere(scope, startInput, claimed?.revision);
+  } catch (error) {
+    if (claimed?.own === true && at !== undefined) await scope.continuations.abandonAtStart({ binding: at, revision: claimed.revision }).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function startAgentRunHere(
   scope: Pick<
     RuntimeScope,
     | "runtime"
@@ -334,6 +354,8 @@ export async function runtimeStartAgentRun(
     | "makeMutator"
   >,
   startInput: Parameters<Runtime["startAgentRun"]>[0],
+  /** When this run is its step's continuation: the revision of the claim it starts under. */
+  continuing: number | undefined,
 ) {
   let launchedRun: AgentLaunch["run"] | undefined;
   let packedStart: AgentLaunch["packed"] | undefined;
@@ -674,23 +696,14 @@ export async function runtimeStartAgentRun(
    * 一次没人收场的尝试。Run 绑到尝试上是驱动器开跑后的第一件事，早于首个 Provider 请求。
    */
   const boundTo = launch.collaboration;
-  /** When this run is its step's continuation (started under the continuation's request key): the claim's revision. */
-  let continuing: number | undefined;
   if (boundTo !== undefined) {
-    // Under its step's continuation key, the run takes the continuation up first: refused, it opens no attempt under that key.
-    continuing = await scope.continuations.claimAtStart({ binding: boundTo, key: frozen.idempotencyKey });
-    try {
-      runCells.collaboration = await openCollaborationAttempt(
-        scope.boards,
-        boundTo,
-        { session: session.ref, character: launch.agent.characterRef },
-        frozen.idempotencyKey,
-        (await scope.runtime.readClock()).wallTimeMs,
-      );
-    } catch (error) {
-      if (continuing !== undefined) await scope.continuations.abandonAtStart({ binding: boundTo, revision: continuing }).catch(() => undefined);
-      throw error;
-    }
+    runCells.collaboration = await openCollaborationAttempt(
+      scope.boards,
+      boundTo,
+      { session: session.ref, character: launch.agent.characterRef },
+      frozen.idempotencyKey,
+      (await scope.runtime.readClock()).wallTimeMs,
+    );
   }
   let run: Awaited<ReturnType<typeof session.startRun>>;
   try {
@@ -700,9 +713,6 @@ export async function runtimeStartAgentRun(
       carried.length < 1 ? undefined : { carry: carried.map((one) => one.inputId) },
     );
   } catch (error) {
-    if (continuing !== undefined && boundTo !== undefined) {
-      await scope.continuations.abandonAtStart({ binding: boundTo, revision: continuing }).catch(() => undefined);
-    }
     // Run 没起来：这次尝试明确是被拒了，不留一条永远 `dispatching` 的。
     if (runCells.collaboration !== undefined) {
       await settleCollaborationAttempt(

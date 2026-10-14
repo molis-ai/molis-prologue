@@ -294,7 +294,10 @@ export interface Continuation {
   readonly wait: { readonly ref: ExactRef<"wait"> };
   /** 接着干的是哪个会话。 */
   readonly target: { readonly session: ExactRef<"session"> };
-  /** 稳定：由板、节点、等待推出（`板.节点.等待`，能直接当开跑的幂等键），不随重试变化。 */
+  /**
+   * 稳定：由板与等待推出（`板.等待`；一个等待只挂在一个步骤上），不随重试变化，能直接当开跑的幂等键。不带步骤编号：步骤编号
+   * 是谁都能起的名字，不一定能当键。
+   */
   readonly requestKey: string;
   readonly state: ContinuationState;
   /** 满足后能不能自动接续；不能就停在 `eligible` 等人。 */
@@ -1696,7 +1699,7 @@ export function createTaskBoardStore(
         }
         const continuation: Continuation = {
           ref: mintRef("continuation", newId()), revision: 1, wait: { ref: input.wait }, target: { session: input.target },
-          requestKey: `${held.ref.id}.${node.id}.${input.wait.id}`, state: "armed", auto: input.auto,
+          requestKey: `${held.ref.id}.${input.wait.id}`, state: "armed", auto: input.auto,
         };
         held.nodes.set(node.id, { ...node, wait: { ref: input.wait }, continuation });
         held.version += 1;
