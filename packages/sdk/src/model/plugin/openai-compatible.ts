@@ -406,7 +406,20 @@ function openaiMessages(transcript: readonly WireMessage[]): unknown[] {
       });
       continue;
     }
-    out.push({ role: "tool", tool_call_id: message.callId, content: message.text });
+    out.push({
+      role: "tool",
+      tool_call_id: message.callId,
+      content:
+        message.image === undefined
+          ? message.text
+          : [
+              { type: "text", text: message.text },
+              {
+                type: "image_url",
+                image_url: { url: `data:${message.image.mediaType};base64,${message.image.placeholder}` },
+              },
+            ],
+    });
   }
   return out;
 }

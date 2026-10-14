@@ -652,6 +652,16 @@ export interface HostIntake {
     readonly offset: number;
     readonly length: number;
   }): Promise<{ readonly bytes: Uint8Array; readonly done: boolean }>;
+  /**
+   * 收下驱动已经交上来的一张窗口图，写成和文件吸入同一份暂存。
+   *
+   * 驱动的回执里本来就有这几个字节。收下之后，模型请求里仍只有占位串，
+   * 派出那一刻才换成图。不是一条把任意文件读进进程的新入口。
+   */
+  holdBytes(input: {
+    readonly stageId: string;
+    readonly bytes: Uint8Array;
+  }): Promise<IntakeReceipt>;
 }
 
 /**

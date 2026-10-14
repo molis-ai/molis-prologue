@@ -68,7 +68,18 @@ export type ObservationKind = "dom" | "accessibility-tree" | "screenshot" | "win
  */
 export type UiAction =
   /** 单击、双击、右键都是它：`button` 加 `clicks`。 */
-  | Readonly<{ what: "pointer"; x: number; y: number; button: "left" | "right" | "middle"; clicks: number }>
+  | Readonly<{
+      what: "pointer";
+      x: number;
+      y: number;
+      button: "left" | "right" | "middle";
+      clicks: number;
+      /**
+       * 辅助功能树上的节点标识。有它时，落点由驱动在注入前按当时的树重算；
+       * `x` / `y` 不是落点。没有它时仍按坐标点。
+       */
+      node?: string;
+    }>
   /**
    * 在 (x, y) 处滚 `dx` / `dy` 个点。**正的 `dy` 是「往下看更多」**，正的 `dx` 是「往右看更多」——
    * 说的是人想看到什么，不是滚轮往哪边转（那在各平台上相反，而且跟着「自然滚动」设置变）。
@@ -267,8 +278,13 @@ export interface UiSurface {
   scope(): Promise<string>;
   /** 看一眼。回的是字节，**这一册不解释它的含义**。 */
   observe(kind: ObservationKind): Promise<Uint8Array>;
-  /** 真的动一下。**只在过完那条门之后被叫到。** */
-  perform(action: UiAction): Promise<void>;
+  /**
+   * 真的动一下。**只在过完那条门之后被叫到。**
+   *
+   * 回 `{ image }` 表示这一步的树不够，附上目标窗口的一张 PNG，下一轮模型调用只在这一步的工具结果里看见它。
+   * 不回、或回 `void`，就是没有图。不是每一步都给图。
+   */
+  perform(action: UiAction): Promise<void | UiActPicture>;
   /** 关掉。**关掉之后动作次数必须为零。** */
   close(): Promise<void>;
   /**
@@ -351,6 +367,11 @@ export interface UiProposal {
   readonly observationRef: ExactRef<"observation">;
 }
 
+/** 这一步要给模型的一张窗口图。只有树不够时驱动才回它。 */
+export interface UiActPicture {
+  readonly image: Uint8Array;
+}
+
 export interface UiReceipt {
   readonly effectRef: ExactRef<"effect">;
   readonly state: EffectState;
@@ -364,6 +385,11 @@ export interface UiReceipt {
    * **不自动重试**——人在用、锁着屏，再试一次也只是再跟人抢一次。
    */
   readonly refused?: SurfaceRefusalReason;
+  /**
+   * 这一步之后要给模型的一张 PNG。没有就是这一步不给图。
+   * 字节只活到工具结果把它放进资源；不进事件账正文。
+   */
+  readonly modelImage?: Uint8Array;
 }
 
 export interface UiControl {
@@ -506,10 +532,22 @@ function kindOf(action: UiAction): EffectKind {
   }
 }
 
+/** `void` 是没有图。有图就必须是一张字节，别的形状停在这一步，不改成每步都发图。 */
+function actPicture(acted: void | UiActPicture): Uint8Array | undefined {
+  if (acted === undefined) return undefined;
+  if (typeof acted === "object" && acted.image instanceof Uint8Array) return acted.image;
+  throw createPrologueError(
+    "RESOURCE_PARSE_FAILED",
+    "This step returned a picture that is not one window image, so nothing was sent on.",
+  );
+}
+
 function labelOf(action: UiAction): string {
   switch (action.what) {
     case "pointer":
-      return `click (${String(action.clicks)}×${action.button}) at ${String(action.x)},${String(action.y)}`;
+      return action.node === undefined
+        ? `click (${String(action.clicks)}×${action.button}) at ${String(action.x)},${String(action.y)}`
+        : `click node ${action.node} (${String(action.clicks)}×${action.button}); the point is read from the tree at injection`;
     case "key":
       return `press ${action.keys.join("+")}`;
     case "text":
@@ -1009,6 +1047,7 @@ export function createUiControl(deps: UiControlDeps): UiControl {
         throw createPrologueError("UI_ACTION_INVALID", "That effect was not prepared as an interface action.");
       }
       let actions = 0;
+      let modelImage: Uint8Array | undefined;
       /*
        * 驱动说「现在不行」的理由。**执行前那一问和中途抛出来的都记在这儿**，回执上照实报——
        * 「人在用」和「失败了」是模型要分开对待的两件事。
@@ -1083,7 +1122,8 @@ export function createUiControl(deps: UiControlDeps): UiControl {
               held.seen.target.epoch += 1;
             }
             try {
-              await held.seen.target.surface.perform(held.action);
+              const acted = await held.seen.target.surface.perform(held.action);
+              modelImage = actPicture(acted);
             } catch (error) {
               const refusal = surfaceRefusalOf(error);
               if (refusal === undefined) throw error;
@@ -1102,7 +1142,7 @@ export function createUiControl(deps: UiControlDeps): UiControl {
             actions += 1;
           },
         });
-        return { effectRef, state: receipt.state, actions, why: undefined };
+        return { effectRef, state: receipt.state, actions, why: undefined, ...(modelImage === undefined ? {} : { modelImage }) };
       } catch (error) {
         /*
          * 状态**从链上读**。
