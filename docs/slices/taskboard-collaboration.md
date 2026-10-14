@@ -465,7 +465,7 @@ interface CollaborationHost {
     - `subagent-writeback.live.test.ts`、`input-queue-node.live.test.ts`：让出用例改成 App 起接续（SDK 不起跑、排队的输入原样）。
     - 消费者脚本 `test/fixtures/taskboard-continuations-consumer.mjs`（新）。
     - 变异 13 个，各自单独打上、跑对应用例、还原，全部变红：占用不核 revision、换手不作废、提前继续当取消、交出去不记 `started`、没吃到不放回、拒绝不记、等待中用请求键起跑放行、重开不补 `started`、不取消步骤已不持有的等待、交回的步骤仍算 pending、回报不先放进去、用请求键起跑不等等待的结果放进去、让出不登记等待。
-  - 验证：（构建、类型、全量与消费者检查，跑完补）。
+  - 验证（`5cad14e6`）：`tsc` 无错；相关用例 32 个文件 302 条全过（`taskboard*`、`background-waits`、`subagent*`（含两条 live）、`agent-collaboration`、`input-*`、`steer-receipts*`、`public-surface`）；变异 13 个全红。较早的一次 SDK 全量（`e772c0f6` 之后、未提交的工作树）348 个文件只差公开面快照（之后已更新）。合并时**没有**在最终 head 上重跑全量与干净包消费者检查（整机构建时段被占，用户 10-14 让 Prologue 改动直接进 main）；合入后在 main 上补跑。
 
 - **P2j（2026-10-14，分支 `feature/p2j-checkers`，叠在 P2i 上）：外部条件——App 的只读检查器、Runtime 自己的队列道、零模型。**
   - **条件与登记**：`WaitCondition` 加 `{ kind: "external", check: ExternalCheck }`（`checker: { id, version }`、`params`、可选 `source`、可选 `schedule`）。`createRuntime({ conditionCheckers })` 注入 App 的检查器：`describe(id, version)` 回 `{ readOnly, checkParams(params) }`，`check(request, signal)` 回 `CheckerResult`。登记时：没注入检查器、不是只读、参数被检查器拒绝或超过 `maxParamsChars` → `WAIT_CONDITION_INVALID`；没登记、版本不对 → 新码 `WAIT_CHECKER_UNKNOWN`。都是零等待、板上不留一步。
