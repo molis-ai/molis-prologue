@@ -198,8 +198,9 @@ export function wireToolRunner(
       },
       waits: {
         // Only a top-level run bound to a step yields: a subagent's run is what its parent waits for, and a run bound to no
-        // step has no step to wait on (docs/slices/taskboard-collaboration.md, 等待). Both wait inside their runs.
-        canPark: lineageDepth < 1 && runCells.collaboration !== undefined,
+        // step has no step to wait on (docs/slices/taskboard-collaboration.md, 等待). Both wait inside their runs. Read at the
+        // call: the run is bound to its step after this runner is made, before its first request.
+        get canPark() { return lineageDepth < 1 && runCells.collaboration?.binding !== undefined; },
         // await-commands park and session-send wait: any of these, until it succeeds; a failure is the step's to handle.
         park: (on, reason) => armStepWait({ on, mode: "any", until: "success", onFailure: "continue", onEarlyContinue: "keep" }, reason),
         arm: (arrangement, reason) => armStepWait(arrangement, reason),

@@ -210,6 +210,13 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     world.nodes.delete("p/vanishing");
     await waits.check(clock + 1);
     expect([waits.get(gone.wait.ref.id)!.state, waits.get(gone.wait.ref.id)!.observations[0]?.status]).toEqual(["waiting", "unknown"]);
+    // A source that cannot be read is unknown too, and says so; the failure is not swallowed into "still pending".
+    world.nodes.set("p/broken", { state: "running" });
+    const broken = await waits.arm({ session: a, reason: "等它", arrangement: world.arrangement([{ kind: "node", board: "p", node: "broken" }], { scope: { board: "p", node: "s2", generation: 1 } }) }, clock);
+    world.nodes.set("p/broken", { get state(): "running" { throw new Error("disk read failed"); } });
+    await waits.check(clock + 1);
+    const seen = waits.get(broken.wait.ref.id)!.observations[0];
+    expect([seen?.status, seen?.note]).toEqual(["unknown", "could not look: disk read failed"]);
     waits.close();
   });
 
