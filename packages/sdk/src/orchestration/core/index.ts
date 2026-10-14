@@ -73,7 +73,22 @@ export {
   type WaitRowStore,
   type WaitSources,
   type WaitState,
+  type CheckLane,
 } from "./waits.js";
+export {
+  clampSchedule,
+  DEFAULT_EXTERNAL_LIMITS,
+  nextDelay,
+  type CheckerDescriptor,
+  type CheckerResult,
+  type CheckProgress,
+  type CheckRequest,
+  type CheckSchedule,
+  type ConditionCheckers,
+  type ExternalCheck,
+  type ExternalLimits,
+  type JsonValue,
+} from "./external-checks.js";
 export {
   createTaskBoardStore,
   DEFAULT_BOARD_LIMITS,

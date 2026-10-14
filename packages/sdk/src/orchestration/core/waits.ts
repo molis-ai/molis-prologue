@@ -1,6 +1,10 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { BackgroundTask } from "./background.js";
 import type { BoardScope, NodeState, WaitSettlement } from "./taskboard.js";
+import {
+  clampSchedule, DEFAULT_EXTERNAL_LIMITS, lookOnce, nextDelay, validateExternal,
+  type CheckProgress, type ConditionCheckers, type ExternalCheck, type ExternalLimits,
+} from "./external-checks.js";
 
 /**
  * A step of a task board waiting for a group of things, with its run over (docs/slices/taskboard-collaboration.md, 等待).
@@ -19,7 +23,9 @@ export type WaitCondition =
   /** A background command exits (`exit`), or prints a line matching `match` when given (`output`). */
   | { readonly kind: "command"; readonly task: string; readonly until: "exit" | "output"; readonly match?: string; readonly cursor?: number }
   /** A question asked of the person is answered. Questions only: an approval is the decision of its own effect. */
-  | { readonly kind: "pending"; readonly pending: { readonly id: string; readonly revision: number } };
+  | { readonly kind: "pending"; readonly pending: { readonly id: string; readonly revision: number } }
+  /** Something outside the Runtime, looked at by a checker the App registered, on a bounded schedule and never by a model. */
+  | { readonly kind: "external"; readonly check: ExternalCheck };
 
 /** What a step waits for, as registered. Frozen: changing it is cancelling and registering again. */
 export interface WaitArrangement {
@@ -49,6 +55,8 @@ export interface ConditionObservation {
   readonly source?: { readonly ref?: string; readonly version?: string };
   /** Bounded; never the owner's own content. */
   readonly note?: string;
+  /** Why a checker's look came back unknown (it failed, timed out, answered out of turn, or the App refused it). */
+  readonly checkerError?: { readonly code: string };
 }
 
 export type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation";
@@ -70,6 +78,11 @@ export interface HeldWait extends WaitArrangement {
   readonly note?: string;
   /** Cancelled because the person went on before it was over: the step's continuation is eligible, not cancelled. */
   readonly continued?: true;
+  /**
+   * The external conditions' looking: a generation (raised on every reopen, so a look that was in flight is void) and, per
+   * condition in the order of `on`, where its looking stands (`null` for a condition that is not external).
+   */
+  readonly checks?: { readonly generation: number; readonly planned: number; readonly progress: readonly (CheckProgress | null)[] };
 }
 
 export type WaitEvent = { readonly type: "armed" | "observed" | "settled"; readonly wait: HeldWait };
@@ -105,6 +118,8 @@ export interface WaitLimits {
   readonly maxReasonChars: number;
   /** Whether a satisfied wait may let its step go on by itself. False holds every continuation at eligible for a person. */
   readonly autoContinue: boolean;
+  /** The bounds on every external condition's schedule and parameters. */
+  readonly external: ExternalLimits;
 }
 
 export const DEFAULT_WAIT_LIMITS: WaitLimits = Object.freeze({
@@ -112,7 +127,16 @@ export const DEFAULT_WAIT_LIMITS: WaitLimits = Object.freeze({
   maxConditions: 8,
   maxReasonChars: 2_000,
   autoContinue: true,
+  external: DEFAULT_EXTERNAL_LIMITS,
 });
+
+/**
+ * The lane the external looks run in: the Runtime's own kind of the local queue, apart from the App's queued work. An entry
+ * holds only the wait, the looks' generation and when it is due; nothing of the thing looked at.
+ */
+export interface CheckLane {
+  enqueue(job: { readonly key: string; readonly session: ExactRef<"session">; readonly dueAtMs: number; readonly wait: string; readonly generation: number }): Promise<void>;
+}
 
 export interface StoredWait extends Omit<HeldWait, "ref"> {
   readonly id: string;
@@ -148,6 +172,12 @@ export interface WaitRegistry {
    * waited on that have not ended are cancelled too.
    */
   continueEarly(id: string, nowMs: number, note?: string): Promise<HeldWait>;
+  /**
+   * One round of looks at a wait's external conditions that are due (the check lane runs it). A look whose wait is no
+   * longer waiting, whose generation is past, whose step no longer holds it, or that came back after the deadline, counts
+   * for nothing.
+   */
+  runCheck(job: { readonly wait: string; readonly generation: number; readonly dueAtMs?: number }): Promise<void>;
   subscribe(listener: (event: WaitEvent) => void): () => void;
   hydrate(): Promise<void>;
   /** Close the timer. */
@@ -166,6 +196,7 @@ export function describeWait(wait: HeldWait): string {
   const name = (condition: WaitCondition): string => condition.kind === "node" ? `step ${condition.node} of board ${condition.board}`
     : condition.kind === "envelope" ? `the answer to envelope ${condition.envelope.id}`
     : condition.kind === "command" ? `background command ${condition.task} (${condition.until === "exit" ? "exit" : "output"})`
+    : condition.kind === "external" ? `${condition.check.source === undefined ? "external check" : `${condition.check.source.kind} ${condition.check.source.id}`} (${condition.check.checker.id}@${condition.check.checker.version})`
     : `question ${condition.pending.id}`;
   return [`wait ${wait.ref.id}: ${wait.state}`, ...wait.on.map((condition, index) => {
     const seen = wait.observations[index];
@@ -194,6 +225,9 @@ export function createWaitRegistry(input: {
   readonly now: () => Promise<number>;
   readonly limits?: WaitLimits;
   readonly store?: WaitRowStore;
+  /** The App's checkers; without them no wait rests on anything external. */
+  readonly checkers?: ConditionCheckers;
+  readonly checkLane?: CheckLane;
 }): WaitRegistry {
   const limits = input.limits ?? DEFAULT_WAIT_LIMITS;
   const held = new Map<string, HeldWait>();
@@ -240,6 +274,8 @@ export function createWaitRegistry(input: {
       if (question === undefined) invalid(`There is no question ${condition.pending.id}.`);
       // An approval answered "later" settles itself and opens a new one with no link back: it is not something to wait on.
       if (question?.kind === "effect-approval") invalid(`${condition.pending.id} is an approval of an effect, not a question; a wait rests on questions only.`);
+    } else if (condition.kind === "external") {
+      validateExternal(condition.check, input.checkers, limits.external);
     } else {
       invalid("Unknown wait condition.");
     }
@@ -272,8 +308,10 @@ export function createWaitRegistry(input: {
   };
 
   /** One condition, in four states. A failure to look is unknown, said so, never swallowed into "not yet". */
-  const observe = async (condition: WaitCondition, nowMs: number, waiter: string): Promise<ConditionObservation> => {
+  const observe = async (condition: WaitCondition, nowMs: number, waiter: string, last: ConditionObservation | undefined): Promise<ConditionObservation> => {
     try {
+      // Looked at by its checker on its own schedule, never here: what the last look saw stands.
+      if (condition.kind === "external") return last ?? { status: "pending", atMs: nowMs };
       if (condition.kind === "node") {
         const node = input.sources.node(condition.board, condition.node);
         if (node === undefined) return { status: "unknown", atMs: nowMs, note: "the step is gone" };
@@ -325,7 +363,7 @@ export function createWaitRegistry(input: {
    * still pending has expired. An interrupted command will not say anything again, so it needs reconciliation at once.
    */
   const assess = async (wait: HeldWait, nowMs: number): Promise<{ readonly observations: ConditionObservation[]; readonly end?: Exclude<WaitState, "waiting" | "cancelled"> }> => {
-    const looked = await Promise.all(wait.on.map((condition) => observe(condition, nowMs, wait.session.id)));
+    const looked = await Promise.all(wait.on.map((condition, index) => observe(condition, nowMs, wait.session.id, wait.observations[index])));
     const past = nowMs > wait.deadlineMs;
     // After the deadline a fact counts only when it happened by it (when the owner says when it happened).
     const observations = looked.map((one) => past && (one.status === "satisfied" || one.status === "failed") && one.factAtMs !== undefined && one.factAtMs > wait.deadlineMs
@@ -333,7 +371,9 @@ export function createWaitRegistry(input: {
     const verdict = judgeWait(wait.mode, wait.until, observations.map((one) => one.status));
     if (verdict !== "waiting") return { observations, end: verdict };
     const interrupted = wait.on.some((condition, index) => condition.kind === "command" && observations[index]?.status === "unknown" && observations[index]?.note === "interrupted");
-    if (interrupted) return { observations, end: "needs-reconciliation" };
+    // A checker that stopped looking (refused, or unknown too many times in a row) will not say anything again either.
+    const stopped = wait.checks?.progress.some((one) => one?.stopped !== undefined) === true;
+    if (interrupted || stopped) return { observations, end: "needs-reconciliation" };
     if (past) return { observations, end: observations.some((one) => one.status === "unknown") ? "needs-reconciliation" : "expired" };
     return { observations };
   };
@@ -344,6 +384,8 @@ export function createWaitRegistry(input: {
   /** The wait ended: written, then the step's continuation follows from it. */
   const settle = async (wait: HeldWait, state: Exclude<WaitState, "waiting">, observations: readonly ConditionObservation[], nowMs: number, note?: string,
     outcome: WaitSettlement = OUTCOME[state]): Promise<HeldWait> => {
+    inFlight.get(wait.ref.id)?.abort();
+    inFlight.delete(wait.ref.id);
     const ended = await keep({ ...wait, state, observations, settledAtMs: nowMs, ...(note === undefined ? {} : { note }),
       ...(outcome === "continued" ? { continued: true as const } : {}) }, "settled");
     await input.board.settle({ board: wait.scope.board, node: wait.scope.node, wait: wait.ref, outcome, onFailure: wait.onFailure,
@@ -362,6 +404,21 @@ export function createWaitRegistry(input: {
     const delay = Math.max(0, Math.min(output ? OUTPUT_LOOK_MS : Number.POSITIVE_INFINITY, nextDeadline, 60 * 60 * 1000));
     timer = setTimeout(() => { timer = undefined; void input.now().then((at) => registry.check(at)).catch(() => undefined); }, delay);
     (timer as { unref?: () => void }).unref?.();
+  };
+
+  /** Looks in flight, by wait: aborted when the wait ends. At most one round per wait at a time. */
+  const inFlight = new Map<string, AbortController>();
+  /** The next round of looks at a wait's external conditions, in the check lane, when the first of them is due. */
+  const plan = async (wait: HeldWait): Promise<HeldWait> => {
+    const checks = wait.checks;
+    if (checks === undefined || input.checkLane === undefined) return wait;
+    const due = checks.progress.flatMap((one) => (one === null || one.stopped !== undefined || one.nextAtMs === undefined ? [] : [one.nextAtMs]));
+    if (due.length < 1) return wait;
+    const planned = checks.planned + 1;
+    const kept = await keep({ ...wait, checks: { ...checks, planned } }, "observed");
+    await input.checkLane.enqueue({ key: `${wait.ref.id}.${String(checks.generation)}.${String(planned)}`, session: wait.session, dueAtMs: Math.min(...due),
+      wait: wait.ref.id, generation: checks.generation });
+    return kept;
   };
 
   /** An open wait, or the reason it is not one. */
@@ -400,8 +457,13 @@ export function createWaitRegistry(input: {
             `Waiting on session ${target} would wait in a circle (${[request.session.id, ...circle].join(" → ")}): it is already waiting on this session. Answer what it waits for first, or go on another way.`);
         }
       }
+      const on = arrangement.on.map((condition) => condition.kind === "external"
+        ? { ...condition, check: { ...condition.check, schedule: clampSchedule(condition.check.schedule, limits.external) } } : condition);
+      const external = on.some((condition) => condition.kind === "external");
       const wait: HeldWait = {
-        ...arrangement, on: [...arrangement.on], ref: mintRef("wait", input.newId()), session: request.session,
+        ...arrangement, on, ref: mintRef("wait", input.newId()), session: request.session,
+        ...(external ? { checks: { generation: 1, planned: 0, progress: on.map((condition) => condition.kind === "external"
+          ? { attempt: 0, errors: 0, nextAtMs: nowMs + clampSchedule(condition.check.schedule, limits.external).firstMs } : null) } } : {}),
         ...(request.run === undefined ? {} : { run: request.run }), reason, by: request.by ?? "agent", state: "waiting",
         observations: arrangement.on.map(() => ({ status: "pending" as const, atMs: nowMs })), createdAtMs: nowMs,
       };
@@ -419,7 +481,7 @@ export function createWaitRegistry(input: {
       // ③ a first look: what is already decided comes back now, and the run does not yield.
       const first = await assess(armed, nowMs);
       if (first.end === undefined) {
-        const observed = await keep({ ...armed, observations: first.observations }, "observed");
+        const observed = await plan(await keep({ ...armed, observations: first.observations }, "observed"));
         schedule(nowMs);
         return { wait: observed, already: false };
       }
@@ -479,6 +541,56 @@ export function createWaitRegistry(input: {
       });
     },
 
+    async runCheck(job) {
+      const wait = held.get(job.wait);
+      const checks = wait?.checks;
+      if (wait === undefined || checks === undefined || wait.state !== "waiting" || checks.generation !== job.generation || input.checkers === undefined) return;
+      if (inFlight.has(wait.ref.id)) return;
+      // Due as of the job's own time at least: the lane fires a job once its time has come by the lane's clock.
+      const startedAt = Math.max(await input.now(), job.dueAtMs ?? -Infinity);
+      const due = wait.on.flatMap((condition, index) => {
+        const progress = checks.progress[index];
+        return condition.kind === "external" && progress !== null && progress !== undefined && progress.stopped === undefined && (progress.nextAtMs ?? Infinity) <= startedAt
+          ? [{ index, check: condition.check, attempt: progress.attempt + 1 }] : [];
+      });
+      if (due.length < 1) return;
+      const controller = new AbortController();
+      inFlight.set(wait.ref.id, controller);
+      const looks = await Promise.all(due.map(({ index, check, attempt }) => lookOnce({
+        checkers: input.checkers as ConditionCheckers, signal: controller.signal, nowMs: input.now, timeoutMs: clampSchedule(check.schedule, limits.external).timeoutMs,
+        request: { check, scope: { board: wait.scope.board, node: wait.scope.node, generation: wait.scope.generation }, wait: { ref: wait.ref, checkGeneration: checks.generation }, attempt },
+      }).then((look) => ({ index, attempt, look }))));
+      if (inFlight.get(wait.ref.id) === controller) inFlight.delete(wait.ref.id);
+      await inTurn(async () => {
+        const current = held.get(job.wait);
+        const now = await input.now();
+        // Counts for nothing: the wait ended or moved on to another generation, the step no longer holds it, or past the deadline.
+        if (current === undefined || current.state !== "waiting" || current.checks?.generation !== job.generation || controller.signal.aborted) return;
+        if (!input.sources.holds(current.scope.board, current.scope.node, current.ref.id) || now > current.deadlineMs) return;
+        const observations = [...current.observations];
+        const progress = [...(current.checks?.progress ?? [])];
+        for (const { index, attempt, look } of looks) {
+          const condition = current.on[index];
+          if (condition?.kind !== "external") continue;
+          const { stop, ...seen } = look;
+          observations[index] = seen;
+          const errors = seen.status === "unknown" ? (progress[index]?.errors ?? 0) + 1 : 0;
+          const schedule = clampSchedule(condition.check.schedule, limits.external);
+          const tooMany = errors >= schedule.maxErrors ? { code: "CHECKER_TOO_MANY_UNKNOWNS" } : undefined;
+          const stopped = stop ?? tooMany;
+          // From the later of now and when this round was due: the next round is always later than this one, whatever the clock does.
+          progress[index] = { attempt, errors, ...(stopped === undefined ? { nextAtMs: Math.max(now, startedAt) + nextDelay(schedule, attempt) } : { stopped }) };
+        }
+        const looked: HeldWait = { ...current, observations, checks: { ...current.checks!, progress } };
+        const verdict = await assess(looked, now);
+        if (verdict.end !== undefined) {
+          await settle(looked, verdict.end, verdict.observations, now);
+          return;
+        }
+        await plan(await keep({ ...looked, observations: verdict.observations }, "observed"));
+      });
+    },
+
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -489,6 +601,14 @@ export function createWaitRegistry(input: {
       for (const row of await input.store.list(scope)) {
         const { id, ...rest } = row.value;
         held.set(id, Object.freeze({ ref: mintRef("wait", id), ...rest }));
+      }
+      // A look that was in flight when the process went is void (the generation moves on); a waiting wait gets one look now,
+      // not the ones it missed.
+      const nowMs = await input.now();
+      for (const wait of [...held.values()]) {
+        if (wait.state !== "waiting" || wait.checks === undefined) continue;
+        const progress = wait.checks.progress.map((one) => (one === null || one.stopped !== undefined ? one : { ...one, nextAtMs: nowMs }));
+        await plan(await keep({ ...wait, checks: { generation: wait.checks.generation + 1, planned: 0, progress } }, "observed"));
       }
     },
 

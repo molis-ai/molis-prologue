@@ -24,7 +24,12 @@ import {
   createLocalQueue,
   createTaskBoardStore,
   describeSubagentReport,
+  type LocalQueue,
 } from "../../orchestration/core/index.js";
+
+/** Queued work kinds the Runtime keeps for itself: the App's queue refuses them. */
+const RUNTIME_QUEUE_PREFIX = "prologue:";
+const WAIT_CHECK_KIND = `${RUNTIME_QUEUE_PREFIX}wait-check`;
 import type { AuditEntry } from "../../observability/core/index.js";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { createRegistryStore } from "../../runtime/core/index.js";
@@ -217,7 +222,7 @@ export function assembleSessionState(
    * 本机后台队列。**跨重启还在**，所以它落盘，而且用**墙钟**——
    * 单调钟一重启就从头开始，「今晚三点」会变成「开机三小时后」。
    */
-  const queue = createLocalQueue({
+  const localQueue = createLocalQueue({
     newId: () => {
       cells.nextId += 1;
       return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
@@ -244,6 +249,16 @@ export function assembleSessionState(
     // **跨重启还在**是这一册的完成门，所以它落盘，理由同任务图。
     store: createRegistryStore<StoredTask>({ store, kind: "queued-tasks" }),
   });
+  // The App's queue takes the App's kinds; the prefix "prologue:" is the Runtime's own (the wait checks run in their own lane).
+  const appQueue: LocalQueue = {
+    ...localQueue,
+    enqueue: (task) => {
+      if (task.work.kind.startsWith(RUNTIME_QUEUE_PREFIX)) {
+        return Promise.reject(createPrologueError("QUEUE_KIND_RESERVED", `Queued work kinds starting with "${RUNTIME_QUEUE_PREFIX}" are the Runtime's own.`));
+      }
+      return localQueue.enqueue(task);
+    },
+  };
   /**
    * 浏览器与桌面控制。**不落盘**：一台开着的浏览器跨不过重启，把它的
    * 引用写下来，下一个进程读回来的会是一个指向不存在窗口的目标。
@@ -262,7 +277,7 @@ export function assembleSessionState(
     boards,
     heartbeats,
     harnesses,
-    queue,
+    queue: appQueue,
     modelResponses,
   };
 }
@@ -287,9 +302,13 @@ export function assembleDeliveryAndWaits(
     | "subagentRegistry"
     | "ledgerFailures"
     | "runtime"
+    | "receipt"
+    | "cells"
+    | "random"
   >,
 ): Pick<
   RuntimeScope,
+  | "checkLane"
   | "notifier"
   | "delivery"
   | "clockMs"
@@ -300,7 +319,7 @@ export function assembleDeliveryAndWaits(
   | "continuations"
 > {
   const {
-    input, runtimeConfig, store, recordAudit, subagentRegistry, knownSessions, domainId, boards, effects, ledgerFailures,
+    input, runtimeConfig, store, recordAudit, subagentRegistry, knownSessions, domainId, boards, effects, ledgerFailures, receipt, cells, random,
   } = scope;
 
   /**
@@ -362,8 +381,38 @@ export function assembleDeliveryAndWaits(
     limits: runtimeConfig.background,
     store: createRegistryStore<StoredBackgroundTask>({ store, kind: "background-tasks" }),
   });
+  /**
+   * The external conditions' looks: the local queue, in a lane of the Runtime's own (`prologue:wait-check`), apart from the
+   * App's queued work so a slow checker never holds that up. An entry holds the wait, the looks' generation and when it is due.
+   */
+  const checkLane = createLocalQueue({
+    newId: () => {
+      cells.nextId += 1;
+      return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+    },
+    now: clockMs,
+    detached: () => receipt.manifest.detached,
+    runner: async (task) => {
+      const { wait, generation } = task.work.payload as { wait?: unknown; generation?: unknown };
+      if (typeof wait === "string" && typeof generation === "number") await waits.runCheck({ wait, generation, dueAtMs: task.dueAtMs });
+    },
+    arm: (delayMs, fire) => {
+      const timer = setTimeout(fire, delayMs);
+      timer.unref?.();
+      return () => {
+        clearTimeout(timer);
+      };
+    },
+    store: createRegistryStore<StoredTask>({ store, kind: "wait-checks" }),
+  });
   /** Steps waiting for a group of things — commands, answers, other steps, questions — with their runs over. */
   const waits = createWaitRegistry({
+    ...(input.conditionCheckers === undefined ? {} : { checkers: input.conditionCheckers }),
+    checkLane: {
+      enqueue: async ({ key, session, dueAtMs, wait, generation }) => {
+        await checkLane.enqueue({ key, sessionRef: session, work: { kind: WAIT_CHECK_KIND, payload: { wait, generation } }, dueAtMs, maxAttempts: 1 });
+      },
+    },
     newId: domainId,
     now: clockMs,
     limits: runtimeConfig.waits,
@@ -496,6 +545,7 @@ export function assembleDeliveryAndWaits(
     }
   });
   return {
+    checkLane,
     notifier,
     delivery,
     clockMs,

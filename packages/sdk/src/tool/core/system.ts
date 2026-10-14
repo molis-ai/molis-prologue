@@ -966,7 +966,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
     name: "board-wait",
     description:
       "Wait, with your run over, for what your step cannot go on without: other steps, the answers to envelopes you " +
-      "sent, background commands, questions you asked the person. Name them and how they count together, then say in " +
+      "sent, background commands, questions you asked the person, or something outside that one of the app's checkers " +
+      "looks at for you (external). Name them and how they count together, then say in " +
       "a sentence what you wait for and end your turn. Your step goes on once the wait is over; when it fails it goes " +
       "on to deal with the failure, or is held for a person (onFailure). A step has one wait at a time. If what you name " +
       "is already decided you are told at once and go on.",
@@ -979,7 +980,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
           items: {
             type: "object",
             properties: {
-              kind: { type: "string", enum: ["node", "envelope", "command", "pending"] },
+              kind: { type: "string", enum: ["node", "envelope", "command", "pending", "external"] },
               board: { type: "string", description: "node: the board of the step." },
               node: { type: "string", description: "node: the step id." },
               envelope: { type: "string", description: "envelope: the id of the envelope whose answer you wait for." },
@@ -987,6 +988,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
               until: { type: "string", enum: ["exit", "output"], description: "command: its exit (default), or a line of its output." },
               match: { type: "string", description: "command with output: a regular expression the line must match." },
               pending: { type: "string", description: "pending: the id of a question you asked the person." },
+              checker: { type: "string", description: "external: the app's checker, as id@version. Only checkers the app registered." },
+              params: { description: "external: what the checker should look at, in the shape that checker takes." },
             },
             required: ["kind"],
             additionalProperties: false,

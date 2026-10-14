@@ -16,6 +16,7 @@ import {
   type BackgroundLimits,
   type BoardLimits,
   type SubagentLimits,
+  type ExternalLimits,
   type WaitLimits,
 } from "../../orchestration/core/index.js";
 import {
@@ -139,8 +140,8 @@ export interface ModuleConfig {
   readonly delivery?: Partial<DeliveryLimits>;
   /** Background commands: whether they outlive the run that started them, and how many a session may run. */
   readonly background?: Partial<BackgroundLimits>;
-  /** Sessions parked until something happens. */
-  readonly waits?: Partial<WaitLimits>;
+  /** Steps waiting for a group of things; `external` bounds the checkers' schedules and parameters. */
+  readonly waits?: Partial<Omit<WaitLimits, "external">> & { readonly external?: Partial<ExternalLimits> };
   /** 资料源切块的上界。 */
   readonly source?: Partial<SourceLimits>;
   readonly character?: Readonly<{
@@ -433,7 +434,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       }),
       delivery: Object.freeze({ ...resolved.delivery, ...strip(layer.delivery) }),
       background: Object.freeze({ ...resolved.background, ...strip(layer.background) }),
-      waits: Object.freeze({ ...resolved.waits, ...strip(layer.waits) }),
+      waits: Object.freeze({ ...resolved.waits, ...strip(layer.waits), external: Object.freeze({ ...resolved.waits.external, ...strip(layer.waits?.external) }) }),
       source: Object.freeze({ ...resolved.source, ...strip(layer.source) }),
       character: Object.freeze({ ...resolved.character, ...strip(layer.character) }),
       memory: Object.freeze({ ...resolved.memory, ...strip(layer.memory) }),
