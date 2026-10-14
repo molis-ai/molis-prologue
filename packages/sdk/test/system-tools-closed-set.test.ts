@@ -171,6 +171,7 @@ describe("网页只读抓取", () => {
     const runner = runtime.createSystemToolRunner(grant.ref);
     const registration = runtime.systemTools.find((one) => one.name === "fetch-page");
     const text = await runner({ registration: registration!.registration, args: { url: "https://example.com/big" } });
+    if (typeof text !== "string") throw new Error("a page is text");
     // 正文本身被截到上界。
     expect(text.split("\n")[0]?.length).toBe(100);
     // **截过就明说**——不说的话模型会把半页当整页读。
@@ -194,6 +195,7 @@ describe("网页只读抓取", () => {
       registration: registration!.registration,
       args: { url: "https://example.com/big" },
     });
+    if (typeof text !== "string") throw new Error("a page is text");
     // 攒的时候就有上界，返回时再截一次——两道都要在。
     // 攒的时候就有界：只在返回时截的话，两 GB 的页面会先整个进内存。
     expect(text.split("\n")[0]?.length).toBe(64);

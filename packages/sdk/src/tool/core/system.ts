@@ -1045,7 +1045,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
     name: "surface-act",
     description:
       "Do one typed thing to the page or window you just observed: click (pointer; clicks:2 double-clicks, " +
-      "button:right right-clicks), scroll, drag, hover, press keys, type, navigate a browser, wait, transfer " +
+      "button:right right-clicks; node is an accessibility-tree id and the point is read at injection), scroll, drag, hover, press keys, type, navigate a browser, wait, transfer " +
       "a file, or on a desktop switch to an application (app) or choose a menu item (menu). Bound to that " +
       "observation — if the page moved on or the desktop switched applications, nothing happens; observe " +
       "again. A desktop surface works inside one application at a time. Not a script: there is no way to " +
@@ -1063,6 +1063,11 @@ const BLUEPRINTS: readonly Blueprint[] = [
         y: { type: "number", description: "pointer, scroll, hover, drag start: y in the observed frame." },
         button: { type: "string", description: "pointer: which button.", enum: ["left", "right", "middle"] },
         clicks: { type: "number", description: "pointer: how many clicks, 1 to 3. Defaults to 1." },
+        node: {
+          type: "string",
+          description:
+            "pointer: an id from the accessibility tree just observed. When set, the driver resolves the landing point from the tree at injection time. x and y are not that point.",
+        },
         dx: {
           type: "number",
           description: "scroll: points to scroll sideways; positive shows what is further right. Defaults to 0.",

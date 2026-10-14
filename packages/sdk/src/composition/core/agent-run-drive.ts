@@ -9,7 +9,7 @@ import { mintRef, isPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "./agent-network-boundary.js";
 import { isTerminalEventType, type RunDriver } from "../../session/core/index.js";
-import { runAgentLoop } from "../../agent/core/index.js";
+import { offersAcknowledgement, runAgentLoop } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "./agent-materials.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { bindCollaborationRun, settleCollaborationAttempt } from "./agent-run-collaboration.js";
@@ -395,8 +395,8 @@ export async function driveAgentRun(
            * App 列了名单而没列它，等于这一跑不要说明；提醒一个看不见的工具只会把模型推向调用未声明的工具。
            */
           inputHandling: {
-            reminder: () => (toolSpecs().some((one) => one.name === "acknowledge-inputs") ? inputHandling.reminder() : undefined),
-            holdFinish: () => (toolSpecs().some((one) => one.name === "acknowledge-inputs") ? inputHandling.holdFinish() : undefined),
+            reminder: () => (offersAcknowledgement(toolSpecs()) ? inputHandling.reminder() : undefined),
+            holdFinish: () => (offersAcknowledgement(toolSpecs()) ? inputHandling.holdFinish() : undefined),
           },
           fireCompaction: async (when) => {
             const held = await fireObserved(

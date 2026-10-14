@@ -7,6 +7,7 @@
 import type { ModelTarget } from "../../model/core/index.js";
 import type { CircuitBreaker } from "./circuit-breaker.js";
 import { inputIdRecord, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
+import { offersAcknowledgement } from "./input-handling.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 
 /** 造出模型边界那一步：回 `false` 表示该收尾了（已取消、已停止，或暂停期间被取消）。 */
@@ -83,8 +84,11 @@ export function createModelBoundary(parts: {
      * 对第一句的反应——而那两句往往是一件事的两半。
      */
     let steered = false;
+    // 编号说明只给名单里有 `acknowledge-inputs` 的这一轮（见 `offersAcknowledgement`）。
+    const acknowledging = offersAcknowledgement(input.recipe.toolSpecs());
     for (let steer = input.guards.control.takeSteerInput(); steer !== undefined; ) {
-      history.push(steerRecord(steer.text, steer.source), inputIdRecord(steer.steerId));
+      history.push(steerRecord(steer.text, steer.source));
+      if (acknowledging) history.push(inputIdRecord(steer.steerId));
       steered = true;
       steer = input.guards.control.takeSteerInput();
     }
