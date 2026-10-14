@@ -432,6 +432,7 @@ interface CollaborationHost {
   - **留给 P2i**：外部检查器（`external` 条件）；接续的占用与起跑（`claimed` / `started`）与 `dispatch-subagent` 的 `yield` 改为「派出 + 登记 `node` 条件 + 让出」（删 `onYieldSettled` 与写回里的自己叫醒）。P2h 里等待满足后由订阅 `runtime.waits` 的 App 起下一跑（`settled` 事件），P2i 换成节点上的占用口。
   - **对消费方**：`runtime.waits` 不再有 `park`、`resume`、`flush`，没有 `fired` 状态，条件 `board-node` 改名 `node`；App 登记等待改为 `arm`（必须挂在一个步骤上），等待满足后接着做由 `settled` 事件与步骤上的接续表达。Molis 的 `horizontal/agent-host/src/adapters/prologue-waits.ts`（助理「等某一步做完」）随 P2 收尾后的那一次换包改写。
   - **随写入顺序变的两处**：改图落盘之后才在内存里看得见，所以（1）`runtime.subagents.cancel` 返回前等这个孩子的回报记下（回报要等它没做完的步骤先交回、落盘），返回时 `get` 读到的是终态；（2）两条用例按新顺序改：`agent-collaboration` 的「root 换手后旧代次报告」里，没等的换手此刻还没生效，模型拿换手之后的版本（同一张板的改动排队，报告排在换手后面，板正好高一版），断言不变；`subagent-workspaces` 的「不同根可取消」原来拿掐之前拍下的状态当「已经做完」的依据，改为读掐完之后的状态（取消或已完成，仍在跑就失败）。
+  - 证据：`test/taskboard-waits.test.ts`（新，6 条：登记、六种落定、迟到的落定、写不下去时板不动、并发改图排队、结束时刻）；`test/background-waits.test.ts` 的登记表部分按新合同重写；消费者脚本 `test/fixtures/taskboard-waits-consumer.mjs`（新：经公开入口登记、重启后仍在、满足后接续 `eligible`、已落定的当场交回）。
   - 验证：（构建、类型、全量与消费者检查，跑完补）。
 
 **后面的刀（P2h 起）：** P2h 等待（条件组、四态观察、`board-wait`、`pending` 条件只接问题类、`waiting` 节点的重启对账）；P2i 外部检查器、接续记录与子任务身份按节点算。每一刀单独一个 PR，Molis 的包只在 P2 全部合入后换一次。
