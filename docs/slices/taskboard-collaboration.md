@@ -481,7 +481,7 @@ interface CollaborationHost {
     - `test/taskboard-external-checks.live.test.ts`（新，真实 Node Host）：App 的文件检查器（只读、限在一个目录、读 4 KB 以内）；重启前几回 `pending`，写入文件后重开，代次 2、只补一回，满足，接续 `eligible`。
     - 消费者脚本 `test/fixtures/taskboard-checks-consumer.mjs`（新）。
     - 变异 14 个，各自单独打上、跑对应用例、还原，全部变红：接受会改东西的检查器、不核参数、检查不限时、`refused` 不停查、不数连续 `unknown`、另一代的作业照查、结束时不中止在途的、截止后的结果照算、步骤不再持有时的结果照算、重开不升代次、不退避、下一回只按宿主钟排（钟停着时原地打转，用例卡住被杀）、App 的队列收 `prologue:` 种类、外部条件被当成重新 pending。
-  - 验证：（构建、类型、全量与消费者检查，跑完补）。
+  - 验证（并入 main `71a06a94` 之后）：`tsc` 无错；相关用例 39 个文件 364 条通过，9 条失败——全是起真实子进程、读 `packages/sdk/dist` 的 live 用例，这个工作树没构建过 dist（整机构建时段被占）；同一批用例在构建过 dist 的 P2i 工作树上全过。新用例与变异见上。合并时**没有**跑 SDK 全量与干净包消费者检查（用户 10-14 让 Prologue 改动直接进 main）；合入后在 main 上补跑。
 
 **P2 到此全部合入后**，Molis 换一次包（采用线 P3）。
 
