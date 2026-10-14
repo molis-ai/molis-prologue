@@ -127,7 +127,7 @@ export interface AgentControl {
    * 就做（协议装了没有、冻住的 params 新协议支不支持），不通过零变化。
    * 边界到来之前再换一次，**后一次盖前一次**。凭据不给就沿用开始时那把。
    */
-  switchModel(target: ModelTarget): Promise<void>;
+  switchModel(target: ModelTarget, acceptance?: { readonly beforeAccept: () => void }): Promise<void>;
   /** 循环在边界取走排着的换模型。没有就是 `undefined`。 */
   takeModelSwitch(): ModelTarget | undefined;
   /** 等待已接收要求的持久回执，模型边界不得抢先消费。 */
@@ -529,7 +529,7 @@ export function createAgentControl(
       return done;
     },
 
-    async switchModel(target: ModelTarget): Promise<void> {
+    async switchModel(target: ModelTarget, acceptance?: { readonly beforeAccept: () => void }): Promise<void> {
       assertLive("re-targeted");
       if (
         typeof target?.protocol !== "string" ||
@@ -542,6 +542,11 @@ export function createAgentControl(
       // 校验先于排队：不通过就零变化，原目标照跑。
       await hooks?.onModelSwitch?.(target);
       assertLive("re-targeted");
+      const checked: unknown = acceptance?.beforeAccept();
+      if (checked && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
+        void Promise.resolve(checked).catch(() => undefined);
+        throw createPrologueError("AGENT_CONTROL_INVALID", "A model switch acceptance check must be synchronous.");
+      }
       pendingSwitch = { ...target };
       notify();
     },

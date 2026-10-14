@@ -1,0 +1,11 @@
+# Model switch acceptance
+
+Status: implementation on the current CU-image interim line, including its public-surface snapshot correction. SDK build, package and 11-file regression passed on 2026-10-14 (206 tests, no type errors). Upstream review and Molis consumer validation remain pending; GitHub Actions is not configured in this repository.
+
+Consumer requirement: Molis Work repository anti-corruption, W2-18-MODEL-SWITCH. The SDK owns the pending model target; the App owns its caller's current authority. Keep protocol, frozen-parameter and live-run validation. `AgentControl.switchModel(target, { beforeAccept })` invokes the App's synchronous check after asynchronous validation and immediately before changing `pendingSwitch`. Rejection preserves an already accepted target and emits no notification. The callback is transient control, never model configuration or persisted data. A thenable returned from this check is invalid and cannot accept the target.
+
+Scope: agent control, its public control tests and module README. No new slot, policy, threshold, persistent state or user setting. The acceptance boundary is fixed; the App supplies its check and keeps its authorization rules and UI. W2-18-MODEL-SWITCH-SDK-01 covers revocation during asynchronous validation and rejection of asynchronous acceptance; SDK-02 covers rejection preserving an independently accepted target.
+
+Validation: `pnpm --filter @prologue/sdk build`; `pnpm exec vitest run packages/sdk/test/agent-start-modes-control.test.ts packages/sdk/test/agent-model-switch.test.ts packages/sdk/test/control-terminal.test.ts packages/sdk/test/agent-control-public.test.ts packages/sdk/test/steer-receipts.test.ts packages/sdk/test/input-queue.test.ts packages/sdk/test/input-handling.test.ts packages/sdk/test/questionnaire.test.ts packages/sdk/test/desktop-act-image.test.ts packages/sdk/test/desktop-computer-use.test.ts packages/sdk/test/system-tools-closed-set.test.ts`; `pnpm --filter @prologue/sdk pack`.
+
+The acceptance tests inject real asynchronous validation interleavings into the production control implementation. They do not claim real provider inference or UI quality. Next, exercise the exact package through Molis's Node Host and its model-switch effect-control tests. Historical tests on earlier interim sources do not replace current consumer validation.
