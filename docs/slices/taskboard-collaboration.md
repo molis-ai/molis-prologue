@@ -485,6 +485,7 @@ interface CollaborationHost {
       合入后核对（2026-10-15，main `b01067b4` 的干净包）：脚本用伪造的会话引用，P2j 合入后接续的材料从会话里取，假会话被记成 `continuation-failed SESSION_NOT_ACTIVE`，`ledgerFailures` 不空；改成 `runtime.sessions.create()` 的真实会话后全部断言通过。产品行为不变，只改脚本。
     - 变异 13 个，各自单独打上、跑对应用例、还原，全部变红：占用不核 revision、换手不作废、提前继续当取消、交出去不记 `started`、没吃到不放回、拒绝不记、等待中用请求键起跑放行、重开不补 `started`、不取消步骤已不持有的等待、交回的步骤仍算 pending、回报不先放进去、用请求键起跑不等等待的结果放进去、让出不登记等待。
   - 验证（`5cad14e6`）：`tsc` 无错；相关用例 32 个文件 302 条全过（`taskboard*`、`background-waits`、`subagent*`（含两条 live）、`agent-collaboration`、`input-*`、`steer-receipts*`、`public-surface`）；变异 13 个全红。较早的一次 SDK 全量（`e772c0f6` 之后、未提交的工作树）348 个文件只差公开面快照（之后已更新）。合并时**没有**在最终 head 上重跑全量与干净包消费者检查（整机构建时段被占，用户 10-14 让 Prologue 改动直接进 main）；合入后在 main 上补跑。
+  - 合入后补跑（防腐线 2026-10-14，main `b01067b4`，P2i 与 P2j 一起）：build dist、`tsc` 无错；SDK 全量 352 个文件，3912 条通过、22 条跳过、2 条失败——两条都在 `desktop-computer-use.live`（那次没有排除它，桌面被占），其余全过。干净包消费者：`taskboard-continuations-consumer.mjs` 与 P2h 的 `taskboard-waits-consumer.mjs` 用伪造的会话引用而失败；#26（`f1c64492`）改成真实会话后，12 个消费者脚本在同一干净包上都过（见上面两处「合入后核对」）。产品没有改。
 
 - **P2j（2026-10-14，分支 `feature/p2j-checkers`，叠在 P2i 上）：外部条件——App 的只读检查器、Runtime 自己的队列道、零模型。**
   - **条件与登记**：`WaitCondition` 加 `{ kind: "external", check: ExternalCheck }`（`checker: { id, version }`、`params`、可选 `source`、可选 `schedule`）。`createRuntime({ conditionCheckers })` 注入 App 的检查器：`describe(id, version)` 回 `{ readOnly, checkParams(params) }`，`check(request, signal)` 回 `CheckerResult`。登记时：没注入检查器、不是只读、参数被检查器拒绝或超过 `maxParamsChars` → `WAIT_CONDITION_INVALID`；没登记、版本不对 → 新码 `WAIT_CHECKER_UNKNOWN`。都是零等待、板上不留一步。
@@ -501,6 +502,7 @@ interface CollaborationHost {
     - 消费者脚本 `test/fixtures/taskboard-checks-consumer.mjs`（新）。
     - 变异 14 个，各自单独打上、跑对应用例、还原，全部变红：接受会改东西的检查器、不核参数、检查不限时、`refused` 不停查、不数连续 `unknown`、另一代的作业照查、结束时不中止在途的、截止后的结果照算、步骤不再持有时的结果照算、重开不升代次、不退避、下一回只按宿主钟排（钟停着时原地打转，用例卡住被杀）、App 的队列收 `prologue:` 种类、外部条件被当成重新 pending。
   - 验证（并入 main `71a06a94` 之后）：`tsc` 无错；相关用例 39 个文件 364 条通过，9 条失败——全是起真实子进程、读 `packages/sdk/dist` 的 live 用例，这个工作树没构建过 dist（整机构建时段被占）；同一批用例在构建过 dist 的 P2i 工作树上全过。新用例与变异见上。合并时**没有**跑 SDK 全量与干净包消费者检查（用户 10-14 让 Prologue 改动直接进 main）；合入后在 main 上补跑。
+  - 合入后补跑：与 P2i 是同一次（防腐线 2026-10-14，main `b01067b4`），结果见 P2i 的「合入后补跑」；那次构建过 `dist`，全量里失败的只有那两条桌面用例；本刀的 `taskboard-checks-consumer.mjs` 在干净包上通过。
 
 - **P2k（2026-10-14，分支 `feature/p2k-node-conflicts`，叠在 main `b01067b4` 上）：按节点判冲突。** 规则见上面「板的写法：按节点判冲突（P2k）」。
   - **为什么**：消费 App 的用户 2026-10-14 选了 X5 的 B（一个项目的编码会话共用项目工作板，见决策记录）；整张板的版本一动就冲突，几个会话同写一张板时模型的报告几乎都会落空。只开一个会话也一样：孩子派出、登记等待会顶掉父亲手上的版本。

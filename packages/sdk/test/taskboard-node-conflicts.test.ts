@@ -105,7 +105,7 @@ describe("P2k 按节点判冲突：带版本的改图只看碰到的那几步", 
     const board = await project(boards);
     const seen = board.version;
     await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
-    await boards.beginAttempt({ ref: board.ref, nodeId: "a", scope: { node: "a", generation: 1 }, attempt: { session: one, requestKey: "start:k" } });
+    await boards.beginAttempt({ ref: board.ref, nodeId: "a", scope: { node: "a", generation: 1 }, attempt: { session: one, requestKey: "start:k" }, atMs: 1 });
     expect((await refused(() => boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "a", by: undefined, session: one, note: "旧", atMs: 1 }))).code).toBe("TASKBOARD_CONFLICT");
     await boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "b", by: undefined, session: two, note: "b", atMs: 1 });
   });
