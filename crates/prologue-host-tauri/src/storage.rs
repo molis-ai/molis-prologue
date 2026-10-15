@@ -500,6 +500,33 @@ impl Storage {
         Ok(())
     }
 
+    /// 索引已经作废的记录文件。不读、不写墓碑、不占写声明。
+    ///
+    /// 文件不在也成功。`sync_directory` 把该 kind 的目录 fsync 一次，
+    /// 让这一批 unlink 在断电后还在。不走 `remove`：会话和 Effect 仍要先墓碑。
+    pub fn discard(&self, kind: &str, id: &str, sync_directory: bool) -> Result<(), HostError> {
+        let path = self.file(kind, id)?;
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(write_error(error)),
+        }
+        if sync_directory {
+            self.sync_dir(kind)?;
+        }
+        Ok(())
+    }
+
+    fn sync_dir(&self, kind: &str) -> Result<(), HostError> {
+        let dir = self.dir(kind)?;
+        if !dir.exists() {
+            return Ok(());
+        }
+        let handle = fs::File::open(&dir).map_err(write_error)?;
+        handle.sync_all().map_err(write_error)?;
+        Ok(())
+    }
+
     pub fn read_secure(&self, kind: &str, id: &str) -> Result<Vec<u8>, HostError> {
         let envelope = self.read(kind, id)?.ok_or_else(|| {
             HostError::new("STORAGE_NOT_FOUND", "This record has no encrypted body.")

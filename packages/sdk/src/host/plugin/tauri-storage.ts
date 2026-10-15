@@ -117,6 +117,14 @@ export class TauriStorage implements HostStorage {
     });
   }
 
+  async discard(input: { kind: string; id: string; syncDirectory?: boolean }): Promise<void> {
+    await this.call("storage_discard", {
+      kind: assertStorageSegment(input.kind, "kind"),
+      id: assertStorageSegment(input.id, "id"),
+      syncDirectory: input.syncDirectory === true,
+    });
+  }
+
   async readSecure(input: { kind: string; id: string }): Promise<Uint8Array> {
     const raw = await this.call("storage_read_secure", {
       kind: assertStorageSegment(input.kind, "kind"),

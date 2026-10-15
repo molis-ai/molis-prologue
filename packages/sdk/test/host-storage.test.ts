@@ -116,6 +116,24 @@ describe("存储：先墓碑后清除", () => {
     expect(await store.get({ kind: "notes", id: "a" })).toBeUndefined();
   });
 
+  it("discard 直接抹掉，不要求先墓碑，缺了也成功", async () => {
+    const store = new MemoryStorage();
+    await store.commit({
+      kind: "notes",
+      id: "a",
+      expectedVersion: 0,
+      metadata: { n: 1 },
+      secureBody: new Uint8Array([1, 2, 3]),
+    });
+    await store.discard({ kind: "notes", id: "a" });
+    expect(await store.get({ kind: "notes", id: "a" })).toBeUndefined();
+    await store.discard({ kind: "notes", id: "a", syncDirectory: true });
+    await store.discard({ kind: "notes", id: "missing" });
+    // remove 仍是墓碑。discard 没有把它换成直接删除。
+    const made = await store.commit({ kind: "notes", id: "b", expectedVersion: 0, metadata: {} });
+    expect((await store.remove({ kind: "notes", id: "b", expectedVersion: made.version })).tombstoned).toBe(true);
+  });
+
   it("remove 也要带对版本", async () => {
     const store = new MemoryStorage();
     await store.commit({ kind: "notes", id: "a", expectedVersion: 0, metadata: {} });

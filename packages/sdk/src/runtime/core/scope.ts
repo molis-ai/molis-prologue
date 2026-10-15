@@ -88,6 +88,14 @@ export class ScopedStorage {
     await this.host.purge({ kind: this.scoped(input.kind), id: this.own(input.id, "id") });
   }
 
+  async discard(input: { kind: StorageKind; id: string; syncDirectory?: boolean }): Promise<void> {
+    await this.host.discard({
+      kind: this.scoped(input.kind),
+      id: this.own(input.id, "id"),
+      ...(input.syncDirectory === undefined ? {} : { syncDirectory: input.syncDirectory }),
+    });
+  }
+
   async readSecure(input: { kind: StorageKind; id: string }): Promise<Uint8Array> {
     return this.host.readSecure({ kind: this.scoped(input.kind), id: this.own(input.id, "id") });
   }

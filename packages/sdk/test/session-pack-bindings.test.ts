@@ -219,6 +219,7 @@ function withFailingSessionCreate(host: PrologueHost, failOn: number): PrologueH
       commitBatch: (inputs) => storage.commitBatch(inputs),
       remove: (input) => storage.remove(input),
       purge: (input) => storage.purge(input),
+      discard: (input) => storage.discard(input),
       readSecure: (input) => storage.readSecure(input),
     },
   };

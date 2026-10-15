@@ -217,6 +217,7 @@ pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
             storage_commit_batch,
             storage_remove,
             storage_purge,
+            storage_discard,
             storage_read_secure,
             credential_write,
             dispatch_open,
@@ -451,6 +452,16 @@ fn storage_remove(
 #[tauri::command]
 fn storage_purge(kind: String, id: String, state: State<'_, HostState>) -> Result<(), HostError> {
     with_store(&state, |store| store.purge(&kind, &id))
+}
+
+#[tauri::command]
+fn storage_discard(
+    kind: String,
+    id: String,
+    sync_directory: bool,
+    state: State<'_, HostState>,
+) -> Result<(), HostError> {
+    with_store(&state, |store| store.discard(&kind, &id, sync_directory))
 }
 
 #[tauri::command]

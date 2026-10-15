@@ -22,6 +22,7 @@ Handshake, clock, declared egress, write-only credentials, encrypted local stora
 - `allow-storage-commit-batch`
 - `allow-storage-remove`
 - `allow-storage-purge`
+- `allow-storage-discard`
 - `allow-storage-read-secure`
 - `allow-model-network-prepare`
 - `allow-model-network-execute`
@@ -662,6 +663,32 @@ Enables the storage_commit_batch command without any pre-configured scope.
 <td>
 
 Denies the storage_commit_batch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-storage-discard`
+
+</td>
+<td>
+
+Enables the storage_discard command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-storage-discard`
+
+</td>
+<td>
+
+Denies the storage_discard command without any pre-configured scope.
 
 </td>
 </tr>

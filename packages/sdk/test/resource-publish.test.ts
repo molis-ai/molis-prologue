@@ -186,6 +186,7 @@ function wrapStorage(
       return inner.remove(input);
     },
     purge: (input: { kind: string; id: string }) => inner.purge(input),
+    discard: (input: { kind: string; id: string; syncDirectory?: boolean }) => inner.discard(input),
     readSecure: (input: { kind: string; id: string }) => inner.readSecure(input),
   };
 }

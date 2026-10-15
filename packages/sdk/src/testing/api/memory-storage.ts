@@ -139,6 +139,12 @@ export class MemoryStorage implements HostStorage {
     bucket.delete(id);
   }
 
+  async discard(input: { kind: string; id: string; syncDirectory?: boolean }): Promise<void> {
+    // 内存没有目录可 fsync。缺记录也是成功：和磁盘上「文件不在」是同一句话。
+    void input.syncDirectory;
+    this.bucket(input.kind).delete(assertStorageSegment(input.id, "id"));
+  }
+
   async readSecure(input: { kind: string; id: string }): Promise<Uint8Array> {
     const held = this.bucket(input.kind).get(assertStorageSegment(input.id, "id"));
     if (held?.secureBody === undefined) {

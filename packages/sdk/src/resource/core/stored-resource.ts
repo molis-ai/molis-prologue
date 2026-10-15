@@ -125,7 +125,7 @@ async function destroyRecord(
  * 读只取当前这一块，不把整份装回 Runtime。
  */
 export function createStoredPublishedResources(
-  storage: Pick<HostStorage, "get" | "list" | "commitBatch" | "remove" | "purge" | "readSecure">,
+  storage: Pick<HostStorage, "get" | "list" | "commitBatch" | "remove" | "purge" | "readSecure" | "discard">,
   chunkSize: number,
 ): PublishedResourceStore {
   const size = Math.max(1, chunkSize);
@@ -241,18 +241,35 @@ export function createStoredPublishedResources(
     async destroy(id): Promise<void> {
       const held = await storage.get({ kind: INDEX_KIND, id });
       const meta = held === undefined || held.tombstoned ? undefined : parseMeta(held.metadata);
+      // 先作废索引。这一条走原来的墓碑：一次 fsync 之后，重启就装不回这份资源。
+      // 块不再逐条墓碑——那是按块数次的 fsync，删密文用不上提交路径。
+      await destroyRecord(storage, INDEX_KIND, id);
+      const chunkIds: string[] = [];
       if (meta !== undefined) {
         for (let index = 0; index < meta.chunkCount; index += 1) {
-          await destroyRecord(storage, CHUNK_KIND, chunkId(id, index));
+          chunkIds.push(chunkId(id, index));
         }
       } else {
+        // 索引已经不在：按文件名把残留块找出来。崩溃在 unlink 之前会走到这里。
         for (const record of await listAllOfKind(storage, CHUNK_KIND)) {
           if (isChunkOf(id, record.id)) {
-            await destroyRecord(storage, CHUNK_KIND, record.id);
+            chunkIds.push(record.id);
           }
         }
       }
-      await destroyRecord(storage, INDEX_KIND, id);
+      if (chunkIds.length === 0) {
+        // 没有块可删也要把目录 fsync 一次：上一次可能已经 unlink，死在目录落稳之前。
+        // 约定的第 0 块此时不在（扫过，或这份资源本来就没有块），缺文件算成功。
+        await storage.discard({ kind: CHUNK_KIND, id: chunkId(id, 0), syncDirectory: true });
+        return;
+      }
+      for (const [index, chunk] of chunkIds.entries()) {
+        await storage.discard({
+          kind: CHUNK_KIND,
+          id: chunk,
+          syncDirectory: index === chunkIds.length - 1,
+        });
+      }
     },
   };
 }

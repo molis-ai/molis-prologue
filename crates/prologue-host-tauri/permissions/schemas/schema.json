@@ -583,6 +583,18 @@
           "markdownDescription": "Denies the storage_commit_batch command without any pre-configured scope."
         },
         {
+          "description": "Enables the storage_discard command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-discard",
+          "markdownDescription": "Enables the storage_discard command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_discard command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-discard",
+          "markdownDescription": "Denies the storage_discard command without any pre-configured scope."
+        },
+        {
           "description": "Enables the storage_get command without any pre-configured scope.",
           "type": "string",
           "const": "allow-storage-get",
@@ -871,10 +883,10 @@
           "markdownDescription": "Denies the workspace_write_interactive command without any pre-configured scope."
         },
         {
-          "description": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-search`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`",
+          "description": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-discard`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-search`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-search`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`"
+          "markdownDescription": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-discard`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-search`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`"
         },
         {
           "description": "Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take, wait for, or release the matching workspace lease.\n#### This permission set includes:\n\n- `allow-workspace-apply-patch`\n- `allow-workspace-change-path`\n- `allow-workspace-list-checkpoints`\n- `allow-workspace-preview-rewind`\n- `allow-workspace-rewind`\n- `allow-lease-acquire`\n- `allow-lease-wait`\n- `allow-lease-wait-cancel`\n- `allow-lease-release`",

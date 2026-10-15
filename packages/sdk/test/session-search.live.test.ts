@@ -296,6 +296,7 @@ describe("会话检索", () => {
           commitBatch: (i: never) => base.storage.commitBatch(i),
           remove: (i: never) => base.storage.remove(i),
           purge: (i: never) => base.storage.purge(i),
+          discard: (i: never) => base.storage.discard(i),
           readSecure: async (input: { kind: string; id: string }) => {
             if (breakReads && input.kind.endsWith("runs")) {
               throw new Error("this ledger cannot be decrypted");
