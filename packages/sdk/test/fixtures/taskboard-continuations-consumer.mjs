@@ -21,9 +21,10 @@ const runtime = await createRuntime({
     },
   },
 });
-const session = (id) => ({ kind: "session", id, revision: 1 });
 const NODE = { dependsOn: [], onFailure: "block-for-human" };
-const me = session("me");
+// The steps belong to sessions the Runtime holds: a continuation's material is resolved from its session (P2j).
+const me = (await runtime.sessions.create()).ref;
+const other = (await runtime.sessions.create()).ref;
 const until = async (what, label) => {
   for (const deadline = Date.now() + 5_000; !what();) {
     if (Date.now() > deadline) throw new Error(`${label} never happened`);
@@ -34,8 +35,8 @@ try {
   const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
     { id: "p", title: "waits on c", ...NODE, assignee: me },
     { id: "q", title: "waits on d", ...NODE, assignee: me },
-    { id: "c", title: "c", ...NODE, assignee: session("other") },
-    { id: "d", title: "d", ...NODE, assignee: session("other") },
+    { id: "c", title: "c", ...NODE, assignee: other },
+    { id: "d", title: "d", ...NODE, assignee: other },
   ] });
   const ref = board.ref;
   const step = (id) => runtime.boards.get(ref).nodes.find((node) => node.id === id);
