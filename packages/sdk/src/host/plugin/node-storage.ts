@@ -386,6 +386,46 @@ export class NodeStorage implements HostStorage {
     });
   }
 
+  /**
+   * 索引已经作废的密文块。不读、不写墓碑、不占写声明。
+   *
+   * 写声明在这里会帮倒忙：进程死在声明还在的时候，重试会报 `STORAGE_CONFLICT`，
+   * 残留密文就删不掉。索引已经作废，这条记录不在会话 / Effect 的条件提交上。
+   */
+  async discard(input: { kind: string; id: string; syncDirectory?: boolean }): Promise<void> {
+    try {
+      rmSync(this.file(input.kind, input.id), { force: true });
+    } catch (error) {
+      rethrowWrite(error);
+    }
+    if (input.syncDirectory === true) {
+      this.fsyncDirectory(input.kind);
+    }
+  }
+
+  /** 让这一批 unlink 在断电后还在。目录不存在就是没有需要落稳的删除。 */
+  private fsyncDirectory(kind: string): void {
+    const dir = this.dir(kind);
+    if (!existsSync(dir)) {
+      return;
+    }
+    let handle: number | undefined;
+    try {
+      handle = openSync(dir, "r");
+      fsyncSync(handle);
+    } catch (error) {
+      rethrowWrite(error);
+    } finally {
+      if (handle !== undefined) {
+        try {
+          closeSync(handle);
+        } catch {
+          // 关掉句柄失败不改变 fsync 已经给出的结果。
+        }
+      }
+    }
+  }
+
   async readSecure(input: { kind: string; id: string }): Promise<Uint8Array> {
     const held = this.read(input.kind, input.id);
     if (held?.secure === undefined) {

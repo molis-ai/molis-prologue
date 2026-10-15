@@ -267,3 +267,50 @@ fn a_whole_batch_commits_together() {
     assert!(store.get("notes", "b").expect("get").is_some());
     fs::remove_dir_all(&dir).ok();
 }
+
+/// 索引已经作废的记录：unlink，不写墓碑，缺了也成功。
+///
+/// 不走 `remove`。另一条记录的 remove 仍然留下墓碑文件；活记录的 purge 仍然冲突。
+#[test]
+fn discard_unlinks_without_a_tombstone_and_is_idempotent() {
+    let dir = temp_dir("discard");
+    let store = test_storage(&dir);
+
+    store
+        .commit("notes", "a", 0, serde_json::json!({ "n": 1 }), None)
+        .expect("commit");
+    let path = dir.join("records").join("notes").join("a.json");
+    assert!(path.is_file());
+
+    store.discard("notes", "a", false).expect("discard");
+    assert!(!path.exists());
+    assert!(store.get("notes", "a").expect("get").is_none());
+    store.discard("notes", "a", false).expect("again");
+    store
+        .discard("notes", "missing", true)
+        .expect("missing file still succeeds and can fsync the directory");
+
+    let removed = store
+        .remove(
+            "notes",
+            "b",
+            store
+                .commit("notes", "b", 0, serde_json::json!({ "n": 2 }), None)
+                .expect("commit b")
+                .version,
+        )
+        .expect("remove");
+    assert!(removed.tombstoned);
+    assert!(dir.join("records").join("notes").join("b.json").is_file());
+
+    store
+        .commit("notes", "c", 0, serde_json::json!({}), None)
+        .expect("commit c");
+    let live = store.purge("notes", "c").expect_err("a live record is not purged");
+    assert_eq!(live.code(), "STORAGE_CONFLICT");
+
+    let invalid = store.discard("..", "a", false).expect_err("path segment");
+    assert_eq!(invalid.code(), "STORAGE_KEY_INVALID");
+
+    fs::remove_dir_all(&dir).ok();
+}

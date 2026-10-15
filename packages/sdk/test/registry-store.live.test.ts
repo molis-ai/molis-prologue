@@ -336,6 +336,7 @@ describe("Goal 跨进程还在", () => {
         commitBatch: (i: never) => host.storage.commitBatch(i),
         remove: (i: never) => host.storage.remove(i),
         purge: (i: never) => host.storage.purge(i),
+        discard: (i: never) => host.storage.discard(i),
         readSecure: (i: never) => host.storage.readSecure(i),
         commit: async (i: { kind: string }) => {
           if (i.kind.endsWith("goals")) {

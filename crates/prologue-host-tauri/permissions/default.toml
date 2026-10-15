@@ -32,6 +32,7 @@ permissions = [
   "allow-storage-commit-batch",
   "allow-storage-remove",
   "allow-storage-purge",
+  "allow-storage-discard",
   "allow-storage-read-secure",
   "allow-model-network-prepare",
   "allow-model-network-execute",

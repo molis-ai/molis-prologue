@@ -267,6 +267,7 @@ describe("持久发布提交失败时待审和目标写入为零", () => {
         },
         remove: (input: Parameters<typeof actual.storage.remove>[0]) => actual.storage.remove(input),
         purge: (input: { kind: string; id: string }) => actual.storage.purge(input),
+        discard: (input: { kind: string; id: string; syncDirectory?: boolean }) => actual.storage.discard(input),
         readSecure: (input: { kind: string; id: string }) => actual.storage.readSecure(input),
       },
     };
@@ -332,6 +333,7 @@ describe("持久发布提交失败时待审和目标写入为零", () => {
         },
         remove: (input: Parameters<typeof actual.storage.remove>[0]) => actual.storage.remove(input),
         purge: (input: { kind: string; id: string }) => actual.storage.purge(input),
+        discard: (input: { kind: string; id: string; syncDirectory?: boolean }) => actual.storage.discard(input),
         readSecure: (input: { kind: string; id: string }) => actual.storage.readSecure(input),
       },
     };
@@ -424,6 +426,7 @@ describe("公开入口上的持久读取与撤销收口", () => {
         },
         remove: (input: Parameters<typeof actual.storage.remove>[0]) => actual.storage.remove(input),
         purge: (input: { kind: string; id: string }) => actual.storage.purge(input),
+        discard: (input: { kind: string; id: string; syncDirectory?: boolean }) => actual.storage.discard(input),
         readSecure: (input: { kind: string; id: string }) => actual.storage.readSecure(input),
       },
     };
@@ -514,6 +517,7 @@ describe("公开入口上的持久读取与撤销收口", () => {
           },
           remove: (input: Parameters<typeof actual.storage.remove>[0]) => actual.storage.remove(input),
           purge: (input: { kind: string; id: string }) => actual.storage.purge(input),
+          discard: (input: { kind: string; id: string; syncDirectory?: boolean }) => actual.storage.discard(input),
           readSecure: (input: { kind: string; id: string }) => actual.storage.readSecure(input),
         },
       };

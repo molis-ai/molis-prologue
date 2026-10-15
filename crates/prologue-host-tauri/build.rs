@@ -27,6 +27,7 @@ const COMMANDS: &[&str] = &[
     "storage_commit_batch",
     "storage_remove",
     "storage_purge",
+    "storage_discard",
     "storage_read_secure",
     "model_network_prepare",
     "model_network_execute",
