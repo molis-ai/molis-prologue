@@ -15,10 +15,7 @@ const open = () => createRuntime({
   preset: "local-agent",
   network: { model: true },
 });
-const session = (id) => ({ kind: "session", id, revision: 1 });
 const NODE = { dependsOn: [], onFailure: "block-for-human" };
-const parent = session("parent-s");
-const child = session("child-s");
 const HOUR = 60 * 60 * 1000;
 const step = (runtime, ref, id) => runtime.boards.get(ref).nodes.find((node) => node.id === id);
 const move = (runtime, ref, nodeId, to) => runtime.boards.transition({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, to });
@@ -30,6 +27,9 @@ const arrangement = (ref, on) => ({
 let ref;
 let waitId;
 let runtime = await open();
+// The steps belong to sessions the Runtime holds, kept across the restart: a continuation's material is resolved from its session.
+const parent = (await runtime.sessions.create()).ref;
+const child = (await runtime.sessions.create()).ref;
 try {
   const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
     { id: "p", title: "parent step", ...NODE, assignee: parent },

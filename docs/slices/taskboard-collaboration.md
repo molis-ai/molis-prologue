@@ -436,6 +436,7 @@ interface CollaborationHost {
   - **跑里能不能让出，在调用时读绑定**：跑在工具执行器建好之后、第一次请求之前才绑到步骤上；`canPark` 原先在建执行器时算一次，于是绑了的跑也被拒（`TASKBOARD_NOT_BOUND`）——`board-wait`、`await-commands park`、`session-send wait` 一起受影响。新加的跑级用例抓到这一处，改为每次调用时读。
   - 变异（各自单独打上、跑对应用例、还原）：unknown 计作满足、登记后不看一眼、登记不核代次、先换内存后落盘、同一张板不排队、迟到的落定照改、重开不对账、审批当等待条件、截止后的事实也算数、读不到的来源记成 pending、绑定在建执行器时读、没绑的跑也给 `board-wait`——12 个各让用例变红。
   - 验证（合 main 之后的 `4416fc09`）：build dist、`tsc` 无错；SDK 全量 348 个文件，3880 条通过、21 条跳过、1 条失败——公开面快照，main 上 #18 新增的 `UiActPicture` 没进快照（main 上这条本来就红），`2048deaf` 一起更新后通过；未跑 `desktop-computer-use.live`（会操作这台真实桌面）。干净包（`git archive` → 离线安装 → build → pack）上 10 个消费者脚本全过；同一套脚本在 P2g 的包上只有 `taskboard-waits-consumer.mjs` 失败。未跑真实 Provider。
+  - 合入后核对（2026-10-15，main `b01067b4` 的干净包）：`taskboard-waits-consumer.mjs` 用伪造的会话引用，P2j 合入后接续的材料从会话里取，假会话被记成 `continuation-failed SESSION_NOT_ACTIVE`；改成首个 Runtime 里 `sessions.create()` 的真实会话（重开后仍在），全部断言通过。产品行为不变，只改脚本。其余 10 个消费者脚本在同一干净包上原样通过。
 
 - **P2i（2026-10-14，分支 `feature/p2i-continuation`，叠在 P2h 上）：接续——占用、交给活着的跑或请 App 起跑、提前继续、换手作废、重开收回；让出改为等孩子那一步。**
   - **板的一侧**：接续多了 `claimed`（`claim: { mode: "deliver", run } | { mode: "start" }`）与 `started`（`run`）。
@@ -464,6 +465,7 @@ interface CollaborationHost {
     - `subagent-writeback.test.ts`：两条让出用例按新流程重写，新增「孩子那一步先做完、孩子的跑还没说完：接续等孩子说完」；窄口写回用例去掉叫醒。
     - `subagent-writeback.live.test.ts`、`input-queue-node.live.test.ts`：让出用例改成 App 起接续（SDK 不起跑、排队的输入原样）。
     - 消费者脚本 `test/fixtures/taskboard-continuations-consumer.mjs`（新）。
+      合入后核对（2026-10-15，main `b01067b4` 的干净包）：脚本用伪造的会话引用，P2j 合入后接续的材料从会话里取，假会话被记成 `continuation-failed SESSION_NOT_ACTIVE`，`ledgerFailures` 不空；改成 `runtime.sessions.create()` 的真实会话后全部断言通过。产品行为不变，只改脚本。
     - 变异 13 个，各自单独打上、跑对应用例、还原，全部变红：占用不核 revision、换手不作废、提前继续当取消、交出去不记 `started`、没吃到不放回、拒绝不记、等待中用请求键起跑放行、重开不补 `started`、不取消步骤已不持有的等待、交回的步骤仍算 pending、回报不先放进去、用请求键起跑不等等待的结果放进去、让出不登记等待。
   - 验证（`5cad14e6`）：`tsc` 无错；相关用例 32 个文件 302 条全过（`taskboard*`、`background-waits`、`subagent*`（含两条 live）、`agent-collaboration`、`input-*`、`steer-receipts*`、`public-surface`）；变异 13 个全红。较早的一次 SDK 全量（`e772c0f6` 之后、未提交的工作树）348 个文件只差公开面快照（之后已更新）。合并时**没有**在最终 head 上重跑全量与干净包消费者检查（整机构建时段被占，用户 10-14 让 Prologue 改动直接进 main）；合入后在 main 上补跑。
 
