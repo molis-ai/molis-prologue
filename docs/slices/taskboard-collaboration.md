@@ -126,6 +126,22 @@ type NodeResultRef = ExactRef<"resource"> | { readonly kind: "app"; readonly typ
 - **交接会让等待失效。** 挂着等待的节点被交接或改派时，等待与接续一起取消（代次 +1），新持有者自己重新登记。
 - **子任务身份按节点算。** 子任务的幂等身份由 `(board, node, 子键)` 推出，不再含父 Run；接续的跑用同一个子键再派，拿到的是原来那个孩子，不会多出一个。
 
+### 板的写法：按节点判冲突（P2k）
+
+一张板常被几方同时写：几个会话各在自己那一块干活（消费 App 把一个项目的会话放在同一张板上，见决策记录 X5），Runtime 自己的记账（开尝试、绑定、收场、登记与落定等待）也不停地写。P2h 起写入在每块板上排队、落盘后才换进内存；但带版本的改图原来拿整张板的版本比，别处一次写入就让手上的版本作废，模型几乎每次报告都撞 `TASKBOARD_CONFLICT`，而且只开一个会话时，孩子派出、登记等待也会顶掉父亲手上的版本。
+
+- **每一步记它最后被改时的版本**（`TaskNode.changedAt`）。节点不可变，改了就是换一个对象；每次落盘时，这一版里换了的节点都记成这一版。新建的板，每一步都是第 1 版。P2k 之前落盘的节点读回时没有这一栏，按「在落盘那一版刚被改过」算。
+- **带版本的改图只看它碰到的那几步**：给的版本之后，碰到的步骤里有一步被改过（`changedAt` 大于给的版本），才是冲突，报 `TASKBOARD_CONFLICT` 并说出是哪一步，图零变化；碰到的步骤都没动，别处怎么动都照样落下。给的版本比现在还新，也是冲突。
+- **碰到的步骤，逐个操作**：
+  - `report`（模型的 `board-report`、人的修订）、`reassign`（`board-revise` 的 assignee）、`handOver`、`retry`、`transition`：那一步。
+  - `addNode`（`board-revise` 的 add）：它的父步骤和它依赖的步骤；不挂在谁下面、不依赖谁的新步骤不比版本（只核编号不重复）。
+  - `rewire`（`board-revise` 的 depends-on）：这一步和它的新依赖。
+  - 开尝试、绑定、收场、预留（Runtime 内部记账）：那一步；Runtime 自己调时不带版本（P2i），只靠代次与状态检查。
+  - `cancelBoard`（改整张板）：照旧比整张板的版本。
+  - `board-report` 把受阻的一步报回 `ready`：那一步此刻是 `blocked`，且在给的版本之后没被改过。
+- **工具的形状不变**：模型照旧带它上次读到（或上次改图回来）的版本；一次改图回来的版本仍是整张板的新版本。
+- **代次照旧**：代次检查（`TASKBOARD_STALE_GENERATION`）与版本检查各管各的；换手仍然让代次加一。
+
 ### 绑定、自动建节点与派出
 
 - **板先于第一跑。** App 建工作（例如一个编码会话、一项助理工作）时就 admit 常驻板和根节点；第一跑开跑时绑定根节点。
@@ -314,6 +330,7 @@ interface CollaborationHost {
 - `subagents.onYieldSettled` 与默认的让出叫醒（`wakeRun`）由节点上的等待与接续、加上 App 的协作口取代；没注入协作口时没有自动接续。让出只是父 Run 的终态。
 - 等待：一个会话一个、合并条件的旧语义改成一个节点一个条件组；新增模型工具 `board-wait`；`board-node` 条件改名 `node`；`resumed` 状态去掉；检查异常不再当「没看到」；登记与板的写入都等落盘。
 - 人与人的信封（`audience: "people"`）不在范围内，行为不变。
+- 带版本的改图按节点判冲突（P2k）：只有碰到的步骤在给的版本之后被改过才是 `TASKBOARD_CONFLICT`；`TaskNode` 多一栏 `changedAt`。原来「整张板的版本一变就冲突」的用例改成按节点断言。
 - 删掉的公开名字（`claims`、`onYieldSettled`、`SubagentYieldObserver` 等）在 public-surface 快照里体现，新名字同批加入。
 
 ## 四层
@@ -468,6 +485,7 @@ interface CollaborationHost {
       合入后核对（2026-10-15，main `b01067b4` 的干净包）：脚本用伪造的会话引用，P2j 合入后接续的材料从会话里取，假会话被记成 `continuation-failed SESSION_NOT_ACTIVE`，`ledgerFailures` 不空；改成 `runtime.sessions.create()` 的真实会话后全部断言通过。产品行为不变，只改脚本。
     - 变异 13 个，各自单独打上、跑对应用例、还原，全部变红：占用不核 revision、换手不作废、提前继续当取消、交出去不记 `started`、没吃到不放回、拒绝不记、等待中用请求键起跑放行、重开不补 `started`、不取消步骤已不持有的等待、交回的步骤仍算 pending、回报不先放进去、用请求键起跑不等等待的结果放进去、让出不登记等待。
   - 验证（`5cad14e6`）：`tsc` 无错；相关用例 32 个文件 302 条全过（`taskboard*`、`background-waits`、`subagent*`（含两条 live）、`agent-collaboration`、`input-*`、`steer-receipts*`、`public-surface`）；变异 13 个全红。较早的一次 SDK 全量（`e772c0f6` 之后、未提交的工作树）348 个文件只差公开面快照（之后已更新）。合并时**没有**在最终 head 上重跑全量与干净包消费者检查（整机构建时段被占，用户 10-14 让 Prologue 改动直接进 main）；合入后在 main 上补跑。
+  - 合入后补跑（防腐线 2026-10-14，main `b01067b4`，P2i 与 P2j 一起）：build dist、`tsc` 无错；SDK 全量 352 个文件，3912 条通过、22 条跳过、2 条失败——两条都在 `desktop-computer-use.live`（那次没有排除它，桌面被占），其余全过。干净包消费者：`taskboard-continuations-consumer.mjs` 与 P2h 的 `taskboard-waits-consumer.mjs` 用伪造的会话引用而失败；#26（`f1c64492`）改成真实会话后，12 个消费者脚本在同一干净包上都过（见上面两处「合入后核对」）。产品没有改。
 
 - **P2j（2026-10-14，分支 `feature/p2j-checkers`，叠在 P2i 上）：外部条件——App 的只读检查器、Runtime 自己的队列道、零模型。**
   - **条件与登记**：`WaitCondition` 加 `{ kind: "external", check: ExternalCheck }`（`checker: { id, version }`、`params`、可选 `source`、可选 `schedule`）。`createRuntime({ conditionCheckers })` 注入 App 的检查器：`describe(id, version)` 回 `{ readOnly, checkParams(params) }`，`check(request, signal)` 回 `CheckerResult`。登记时：没注入检查器、不是只读、参数被检查器拒绝或超过 `maxParamsChars` → `WAIT_CONDITION_INVALID`；没登记、版本不对 → 新码 `WAIT_CHECKER_UNKNOWN`。都是零等待、板上不留一步。
@@ -484,8 +502,24 @@ interface CollaborationHost {
     - 消费者脚本 `test/fixtures/taskboard-checks-consumer.mjs`（新）。
     - 变异 14 个，各自单独打上、跑对应用例、还原，全部变红：接受会改东西的检查器、不核参数、检查不限时、`refused` 不停查、不数连续 `unknown`、另一代的作业照查、结束时不中止在途的、截止后的结果照算、步骤不再持有时的结果照算、重开不升代次、不退避、下一回只按宿主钟排（钟停着时原地打转，用例卡住被杀）、App 的队列收 `prologue:` 种类、外部条件被当成重新 pending。
   - 验证（并入 main `71a06a94` 之后）：`tsc` 无错；相关用例 39 个文件 364 条通过，9 条失败——全是起真实子进程、读 `packages/sdk/dist` 的 live 用例，这个工作树没构建过 dist（整机构建时段被占）；同一批用例在构建过 dist 的 P2i 工作树上全过。新用例与变异见上。合并时**没有**跑 SDK 全量与干净包消费者检查（用户 10-14 让 Prologue 改动直接进 main）；合入后在 main 上补跑。
+  - 合入后补跑：与 P2i 是同一次（防腐线 2026-10-14，main `b01067b4`），结果见 P2i 的「合入后补跑」；那次构建过 `dist`，全量里失败的只有那两条桌面用例；本刀的 `taskboard-checks-consumer.mjs` 在干净包上通过。
 
-**P2 到此全部合入后**，Molis 换一次包（采用线 P3）。
+- **P2k（2026-10-14，分支 `feature/p2k-node-conflicts`，叠在 main `b01067b4` 上）：按节点判冲突。** 规则见上面「板的写法：按节点判冲突（P2k）」。
+  - **为什么**：消费 App 的用户 2026-10-14 选了 X5 的 B（一个项目的编码会话共用项目工作板，见决策记录）；整张板的版本一动就冲突，几个会话同写一张板时模型的报告几乎都会落空。只开一个会话也一样：孩子派出、登记等待会顶掉父亲手上的版本。
+  - **实现**：
+    - `TaskNode.changedAt`：落盘前给这一版里换了的节点记上这一版（`stamp`）。读回 P2k 之前的节点时，按落盘那一版算。
+    - `guard` 收这次碰到的步骤（`staleness`）；`transition` 的版本检查走同一处。
+    - `board-report` 报回 `ready` 的预检查改成看那一步自己。
+    - `cancelBoard` 照旧比整张板。
+  - **证据**：
+    - `test/taskboard-node-conflicts.test.ts`（新，9 条）：两块各改各的；同一步被人改过时冲突、说出那一步、图不动；比现在新的版本与改整张板；加一步看父与依赖；改依赖看新依赖、改派看那一步；Runtime 开尝试改的是那一步；读回 P2k 之前的节点；模型那条路（两个会话共用一张板，别的会话动过、这一跑自己的绑定动过，它报的那一步没变就落下，被人改过才把冲突交给模型）；受阻的一步报回 `ready`。
+    - `test/taskboard-node-conflicts.live.test.ts`（新，真实 Node Host）：`changedAt` 落盘，重开后照样按节点判。
+    - `test/taskboard-waits.test.ts`：「同一张板一次只改一处」按新规则改了断言——同一版本改两个不同的步骤，现在两次都落下（原来后一次被拒）；同一步改两次，后一次被拒、不丢东西。这是预期的行为变化，不是放宽。
+    - 消费者脚本 `test/fixtures/taskboard-node-conflicts-consumer.mjs`（新）。
+    - 变异 5 个，各自单独打上、跑对应用例、还原，全部变红：不记 `changedAt`；改依赖少算新依赖；加一步少算依赖；退回整张板比较；读回时不补 `changedAt`。
+  - **验证**（并入 main `f1c64492` 之后的 `0107d9b0`，2026-10-15）：build dist、`tsc` 无错；SDK 全量 353 个文件，3918 条通过、21 条跳过、0 条失败；未跑 `desktop-computer-use.live`（会操作这台真实桌面）。公开面快照不用更新就通过（它只记导出的名字与种类，P2k 没有新名字；`TaskNode.changedAt` 是唯一的公开类型变化）。干净包（`git archive` → 离线安装 → build → pack）上 13 个消费者脚本全过；同一套脚本在 `b01067b4` 的包上只有新加的 `taskboard-node-conflicts-consumer.mjs` 失败（`changedAt` 读回是 `undefined`）。前一次在 `9a2113cf` 上的同样一轮，用例全过，但 `tsc` 查出新用例里 `beginAttempt` 少了 `atMs`（vitest 只对 `*.typecheck.ts` 做类型检查，于是记成一条未处理的源码错误、退出码 1），`0107d9b0` 补上后重跑。未跑真实 Provider。
+
+**P2 到此全部合入后**，Molis 换一次包（采用线 P3）。P2k 是 P2 合入之后为 X5 的 B 加的一刀，P3 的包从 P2k 合入后的 main 打。
 
 ## 需求册的变化
 
@@ -514,7 +548,7 @@ interface CollaborationHost {
 | X2 | 操作卡不进图，经 run 推导；人要做决定一律用待答问题，卡不是等待条件 | 卡的主人是 App 的卡片协作者，不复制事实（同上） |
 | X3 | 待答问题只由 Effect-policy 结算；图只读它的状态、只登记等待；本刀不依赖第四刀的问题事件 | 单一主人（同上） |
 | X4 | 消费 App 的公共合同另开子路径，与第一个使用方同批建；只用动作，不加 typed 能力，不留兼容 | 消费 App 防腐规则（同上） |
-| X5 | 常驻板：一个编码会话一块、一个助理工作一块，板跟着工作走；消费 App 先接编码、后接助理 | 消费 App 输入回执线 D9「先在 Coding 验证」（同上） |
+| X5 | 常驻板，板跟着工作走；消费 App 先接编码、后接助理。**2026-10-14 改（用户在弹窗里选 B）**：同一项目的编码会话共用项目工作板，每个会话在板上占自己的一块（项目根下的一个子树），它的跑绑在自己那块上，会话之间因此相邻，模型的互相交接与问答保留；助理仍是一个工作一块，到助理那一半再看。原题：换包后同一项目两个独立编码会话之间模型的信与交接会被受限通信拒绝，怎么办；选项 A 接受拒绝、B 共用项目板、C 先保留并在之后补授权路径 | 消费 App 输入回执线 D9「先在 Coding 验证」（同上）；改动的代价（几个会话同写一张板）由 P2k 按节点判冲突解决 |
 | X6 | 无板的 Agent 协作直接删除，不留兼容；自动建子节点对人无感；人与人的信封不在范围 | 用户已否决「简单协作可以绕过任务图」；唯一消费方（同上） |
 | R1 | 代次只在权威换手时加；接续占用用接续自己的修订号 CAS；孩子只核自己节点的代次 | 审查发现：占用加代次会让活着的父跑、人新开的一轮和仍在跑的孩子全部失效 |
 | R2 | 交给活着的跑要等它在边界吃下才记 started，没吃就回 eligible；登记时已满足就把结果交回调用 | 审查发现：先记 started 会在跑过了最后一个边界时丢结果；「结果先到」不能另起一跑 |

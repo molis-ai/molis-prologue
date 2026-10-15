@@ -562,8 +562,10 @@ export function collaborationTools(tool: ToolContext) {
         default: {
           if (args.state === "ready") {
             const original = await board.read({ board: text(args.board, "board"), node: text(args.node, "node"), state: undefined, limit: undefined, cursor: undefined });
-            if (original.version !== version() || original.nodes[0]?.state !== "blocked") {
-              throw createPrologueError("TASKBOARD_CONFLICT", "Only an originally blocked step at the current board version can report ready.");
+            // The step itself, unchanged since the version given (P2k): what moved elsewhere on the board does not matter.
+            const step = original.nodes[0];
+            if (step?.state !== "blocked" || (step.changedAt ?? original.version) > version() || version() > original.version) {
+              throw createPrologueError("TASKBOARD_CONFLICT", "Only a step that is blocked, and unchanged since the version you read, can report ready.");
             }
           }
           const held = await board.report({

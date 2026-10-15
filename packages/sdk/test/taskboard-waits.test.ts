@@ -84,14 +84,23 @@ describe("步骤上的等待与接续：登记时 armed，等待落定后由它�
   it("同一张板一次只改一处：两次改动同时来，后来的那次在先来的换进去之后核版本，谁也不盖掉谁", async () => {
     const boards = store();
     const board = await boards.admit({ standing: { keepFinished: 10 }, nodes: [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }] });
+    // Two changes from the same version on different steps both land: only the steps a change touches count (P2k).
     const [first, second] = await Promise.allSettled([
       boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "running" }),
       boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "b", to: "running" }),
     ]);
-    expect(first.status).toBe("fulfilled");
-    expect(second).toMatchObject({ status: "rejected", reason: { code: "TASKBOARD_CONFLICT" } });
+    expect([first.status, second.status]).toEqual(["fulfilled", "fulfilled"]);
+    expect([step(boards, board.ref, "a").state, step(boards, board.ref, "b").state]).toEqual(["running", "running"]);
+    // Two on the same step from the same version: the later one finds the step changed and is refused, nothing lost.
+    const at = boards.get(board.ref).version;
+    const [one, two] = await Promise.allSettled([
+      boards.report({ ref: board.ref, expectedVersion: at, nodeId: "a", by: undefined, session: me, note: "一", atMs: 1 }),
+      boards.report({ ref: board.ref, expectedVersion: at, nodeId: "a", by: undefined, session: me, note: "二", atMs: 2 }),
+    ]);
+    expect(one.status).toBe("fulfilled");
+    expect(two).toMatchObject({ status: "rejected", reason: { code: "TASKBOARD_CONFLICT" } });
+    expect(step(boards, board.ref, "a").reports.map((report) => report.note)).toEqual(["一"]);
     // Changes that do not compare the board's version both land.
-    await boards.transition({ ref: board.ref, expectedVersion: boards.get(board.ref).version, nodeId: "b", to: "running" });
     await Promise.all([
       boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait: mintRef("wait", "wa"), target: me, auto: true }),
       boards.armWait({ ref: board.ref, scope: { node: "b", generation: 1 }, wait: mintRef("wait", "wb"), target: me, auto: true }),

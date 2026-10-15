@@ -254,6 +254,12 @@ export interface TaskNode {
   /** 执行尝试，早的在前。有界：保留第一次和最近的几次（`BoardLimits.maxAttemptsPerNode`）。 */
   readonly attempts: readonly NodeAttempt[];
   /**
+   * 这一步最后一次被改时整张板的版本（P2k，按节点判冲突）。带版本的改图只看这次碰到的那几步：它们没有在给的版本之后
+   * 被改过，别处怎么动都不冲突。每次落盘时，凡这一版里换了的节点都记成新的版本；P2k 之前落盘的节点读回时没有这一栏，
+   * 按「在落盘那一版刚被改过」算。
+   */
+  readonly changedAt?: number;
+  /**
    * 这个节点因哪几条输入而新增或修订，早的在前（至多 `MAX_BOARD_INPUT_REFS` 条，修订时累计）。
    * 只是指向：输入的读到、说明、带走都在 Session 的账上。没有就不带这一栏。
    */
@@ -810,6 +816,7 @@ export function createTaskBoardStore(
    */
   const save = async (held: Held): Promise<void> => {
     prune(held);
+    stamp(held);
     await persist(held);
     const live = held.source;
     if (live === undefined) return;
@@ -819,6 +826,18 @@ export function createTaskBoardStore(
     live.runs = held.runs;
     for (const [run, board] of runOwner) if (board === live.ref.id && !live.runs.has(run)) runOwner.delete(run);
     for (const run of live.runs.keys()) runOwner.set(run, live.ref.id);
+  };
+
+  /**
+   * 这一版里换了的节点记下这一版（节点不可变，改了就是换了一个对象）。新建的板，每个节点都是这一版。
+   */
+  const stamp = (held: Held): void => {
+    const before = held.source?.nodes;
+    for (const id of held.order) {
+      const node = held.nodes.get(id) as TaskNode;
+      if (before?.get(id) === node || node.changedAt === held.version) continue;
+      held.nodes.set(id, { ...node, changedAt: held.version });
+    }
   };
 
   const persist = async (held: Held): Promise<void> => {
@@ -879,7 +898,7 @@ export function createTaskBoardStore(
    * **终态图拒绝一切新的改图**，而且**必须带当前版本**——不带就是
    * 后写赢，而两个工人同时改同一张图时，后写赢会静默丢掉一次改动。
    */
-  const guard = (ref: ExactRef<"task-board">, expectedVersion: number | undefined): Held => {
+  const guard = (ref: ExactRef<"task-board">, expectedVersion: number | undefined, touched?: readonly string[]): Held => {
     const held = heldOf(ref);
     if (view(held).terminal) {
       throw createPrologueError(
@@ -887,13 +906,25 @@ export function createTaskBoardStore(
         "That board reached a terminal state; it does not take further changes.",
       );
     }
-    if (expectedVersion !== undefined && held.version !== expectedVersion) {
-      throw createPrologueError(
-        "TASKBOARD_CONFLICT",
-        `That board is at version ${held.version}; nothing changed.`,
-      );
-    }
+    staleness(held, expectedVersion, touched);
     return draftOf(held);
+  };
+
+  /**
+   * 按节点判冲突（P2k）：给的版本之后，这次碰到的那几步有没有被改过。没给碰到的节点（改整张板）就比整张板的版本；
+   * 给了，只有其中某一步在那之后换过，才是冲突。别的步骤、别的会话那一块怎么动，都不让这一次落空。
+   */
+  const staleness = (held: Held, expectedVersion: number | undefined, touched: readonly string[] | undefined): void => {
+    if (expectedVersion === undefined || held.version === expectedVersion) return;
+    const moved = touched === undefined || expectedVersion > held.version ? undefined
+      : touched.find((id) => held.nodes.has(id) && ((held.nodes.get(id) as TaskNode).changedAt ?? held.version) > expectedVersion);
+    if (touched !== undefined && expectedVersion < held.version && moved === undefined) return;
+    throw createPrologueError(
+      "TASKBOARD_CONFLICT",
+      moved === undefined
+        ? `That board is at version ${held.version}; nothing changed.`
+        : `Step "${moved}" changed after version ${expectedVersion} (the board is at version ${held.version}); read it again. Nothing changed.`,
+    );
   };
 
   /** 改图用的副本：节点、顺序与跑的索引各自一份（节点本身不可变，换而不改）。 */
@@ -1085,7 +1116,8 @@ export function createTaskBoardStore(
             (node) =>
               [
                 node.id,
-                { ...node, assignee: node.assignee, reports: node.reports ?? [], generation: node.generation ?? 1, attempts: node.attempts ?? [] },
+                // A step stored before P2k does not say when it changed: it counts as changed at the board's version.
+                { ...node, assignee: node.assignee, reports: node.reports ?? [], generation: node.generation ?? 1, attempts: node.attempts ?? [], changedAt: node.changedAt ?? row.value.version },
               ] as const,
           ),
         );
@@ -1283,7 +1315,7 @@ export function createTaskBoardStore(
 
     async addNode({ ref, expectedVersion, node, scope: at }): Promise<TaskBoard> {
       return serially(ref.id, async () => {
-        const held = guard(ref, expectedVersion);
+        const held = guard(ref, expectedVersion, [...(node.parent === undefined ? [] : [node.parent]), ...node.dependsOn]);
         checkScope(held, at);
         if (held.nodes.has(node.id)) {
           throw createPrologueError(
@@ -1348,7 +1380,7 @@ export function createTaskBoardStore(
 
     async rewire({ ref, expectedVersion, nodeId, dependsOn, origins, scope: at }): Promise<TaskBoard> {
       return serially(ref.id, async () => {
-        const held = guard(ref, expectedVersion);
+        const held = guard(ref, expectedVersion, [nodeId, ...dependsOn]);
         checkScope(held, at);
         const node = held.nodes.get(nodeId);
         if (node === undefined) {
@@ -1407,7 +1439,7 @@ export function createTaskBoardStore(
 
     async reassign({ ref, expectedVersion, nodeId, assignee, origins, scope: at }): Promise<TaskBoard> {
       return serially(ref.id, async () => {
-        const held = guard(ref, expectedVersion);
+        const held = guard(ref, expectedVersion, [nodeId]);
         checkScope(held, at);
         const node = held.nodes.get(nodeId);
         if (node === undefined) {
@@ -1436,7 +1468,7 @@ export function createTaskBoardStore(
 
     async handOver(input): Promise<TaskBoard> {
       return serially(input.ref.id, async () => {
-        const held = guard(input.ref, input.expectedVersion);
+        const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
         checkScope(held, input.scope);
         const node = held.nodes.get(input.nodeId);
         if (node === undefined) {
@@ -1469,7 +1501,7 @@ export function createTaskBoardStore(
     async report(input): Promise<TaskBoard> {
       return serially(input.ref.id, async () => {
         const limits = input.limits ?? DEFAULT_BOARD_LIMITS;
-        const held = guard(input.ref, input.expectedVersion);
+        const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
         checkScope(held, input.scope);
         const node = held.nodes.get(input.nodeId);
         if (node === undefined) {
@@ -1543,7 +1575,7 @@ export function createTaskBoardStore(
 
     async beginAttempt(input): Promise<TaskBoard> {
       return serially(input.ref.id, async () => {
-        const held = guard(input.ref, input.expectedVersion);
+        const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
         checkScope(held, input.scope);
         const node = held.nodes.get(input.nodeId);
         if (node === undefined) {
@@ -1600,7 +1632,7 @@ export function createTaskBoardStore(
 
     async bindAttempt(input): Promise<TaskBoard> {
       return serially(input.ref.id, async () => {
-        const held = guard(input.ref, input.expectedVersion);
+        const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
         const node = held.nodes.get(input.nodeId);
         if (node === undefined) {
           throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
@@ -1630,7 +1662,7 @@ export function createTaskBoardStore(
 
     async settleAttempt(input): Promise<TaskBoard> {
       return serially(input.ref.id, async () => {
-        const held = guard(input.ref, input.expectedVersion);
+        const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
         const node = held.nodes.get(input.nodeId);
         if (node === undefined) {
           throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
@@ -1657,7 +1689,7 @@ export function createTaskBoardStore(
 
     async reserveAttempt(input): Promise<TaskBoard> {
       return serially(input.ref.id, async () => {
-        const held = guard(input.ref, input.expectedVersion);
+        const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
         const node = held.nodes.get(input.nodeId);
         if (node === undefined) {
           throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
@@ -1786,7 +1818,7 @@ export function createTaskBoardStore(
 
     async retry(input): Promise<TaskBoard> {
       return serially(input.ref.id, async () => {
-        const held = guard(input.ref, input.expectedVersion);
+        const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
         const node = held.nodes.get(input.nodeId);
         if (node === undefined) {
           throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
@@ -1877,13 +1909,8 @@ export function createTaskBoardStore(
     async transition(input): Promise<TaskBoard> {
       return serially(input.ref.id, async () => {
         const held = draftOf(heldOf(input.ref));
-        if (input.expectedVersion !== undefined && held.version !== input.expectedVersion) {
-          // **带当前版本才能改。** 后写赢会静默丢掉一次转换。
-          throw createPrologueError(
-            "TASKBOARD_CONFLICT",
-            `That board is at version ${held.version}, not ${input.expectedVersion}; nothing changed.`,
-          );
-        }
+        // **带版本就核这一步在那之后有没有被改过**（P2k）：后写赢会静默丢掉一次转换。
+        staleness(held, input.expectedVersion, [input.nodeId]);
         if (view(held).terminal) {
           // **终态图拒绝新的改图。**
           throw createPrologueError(
