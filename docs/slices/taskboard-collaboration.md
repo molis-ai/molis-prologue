@@ -517,7 +517,7 @@ interface CollaborationHost {
     - `test/taskboard-waits.test.ts`：「同一张板一次只改一处」按新规则改了断言——同一版本改两个不同的步骤，现在两次都落下（原来后一次被拒）；同一步改两次，后一次被拒、不丢东西。这是预期的行为变化，不是放宽。
     - 消费者脚本 `test/fixtures/taskboard-node-conflicts-consumer.mjs`（新）。
     - 变异 5 个，各自单独打上、跑对应用例、还原，全部变红：不记 `changedAt`；改依赖少算新依赖；加一步少算依赖；退回整张板比较；读回时不补 `changedAt`。
-  - **验证**：待补（合并前在最终 head 上跑 build dist、`tsc`、SDK 全量、干净包消费者，并对 `b01067b4` 的包再跑一遍消费者脚本）。
+  - **验证**（并入 main `f1c64492` 之后的 `0107d9b0`，2026-10-15）：build dist、`tsc` 无错；SDK 全量 353 个文件，3918 条通过、21 条跳过、0 条失败；未跑 `desktop-computer-use.live`（会操作这台真实桌面）。公开面快照不用更新就通过（它只记导出的名字与种类，P2k 没有新名字；`TaskNode.changedAt` 是唯一的公开类型变化）。干净包（`git archive` → 离线安装 → build → pack）上 13 个消费者脚本全过；同一套脚本在 `b01067b4` 的包上只有新加的 `taskboard-node-conflicts-consumer.mjs` 失败（`changedAt` 读回是 `undefined`）。前一次在 `9a2113cf` 上的同样一轮，用例全过，但 `tsc` 查出新用例里 `beginAttempt` 少了 `atMs`（vitest 只对 `*.typecheck.ts` 做类型检查，于是记成一条未处理的源码错误、退出码 1），`0107d9b0` 补上后重跑。未跑真实 Provider。
 
 **P2 到此全部合入后**，Molis 换一次包（采用线 P3）。P2k 是 P2 合入之后为 X5 的 B 加的一刀，P3 的包从 P2k 合入后的 main 打。
 
