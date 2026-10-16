@@ -480,6 +480,7 @@ function parseQuestionFields(row: Record<string, unknown>): Partial<PendingQuest
     ["min", (value) => asFinite(value) ?? asString(value)],
     ["max", (value) => asFinite(value) ?? asString(value)],
     ["integer", asBoolean],
+    ["unit", asString],
     ["refKinds", asStringArray],
     ["maxCount", asNatural],
   ];

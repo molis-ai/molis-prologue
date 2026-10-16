@@ -67,7 +67,7 @@ function parseAskUserQuestions(
 
 const TYPED_KEYS: ReadonlySet<string> = new Set([
   "prompt", "id", "type", "required", "help", "options", "multiple", "allowOther", "default",
-  "multiline", "maxLength", "min", "max", "integer", "refKinds", "maxCount",
+  "multiline", "maxLength", "min", "max", "integer", "unit", "refKinds", "maxCount",
 ]);
 
 function invalid(message: string): never {
@@ -111,6 +111,7 @@ function parseTypedQuestions(raw: readonly unknown[], types: readonly PendingQue
       ...booleanField(row, "integer", index),
       ...textField(row, "id", index),
       ...textField(row, "help", index),
+      ...textField(row, "unit", index),
       ...(type === "choice" ? {} : { type }),
       ...(type === "choice" ? (picked.length > 0 ? { default: picked } : {}) : typedDefault(row.default, type, index)),
       ...(row.maxLength === undefined ? {} : { maxLength: numberOf(row.maxLength, "maxLength", index) }),

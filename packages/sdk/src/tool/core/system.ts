@@ -1617,6 +1617,7 @@ function typedAskUserParameters(types: readonly PendingQuestionType[]): Record<s
   }
   if (has("number")) {
     properties.integer = { type: "boolean", description: "number only. Whole numbers only." };
+    properties.unit = { type: "string", description: "number only. The unit the answer is in, as you would say it (e.g. minutes). Shown beside the field; the answer is still a plain number." };
   }
   if (has("reference")) {
     properties.refKinds = { type: "array", items: { type: "string" }, description: "reference only. Which kinds of object, in the app's words." };
