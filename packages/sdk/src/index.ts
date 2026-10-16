@@ -30,7 +30,7 @@ export type {
 export { DEFAULT_GUARDRAIL_TIMEOUT_MS, runGuardrails } from "./agent/api/index.js";
 export { DEFAULT_INPUT_REMINDERS, type AppRefResolver, type InputRemindersConfig } from "./agent/api/index.js";
 export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
-export type { PackRoster } from "./composition/api/index.js";
+export type { PackParameterBranches, PackRoster } from "./composition/api/index.js";
 export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./composition/api/index.js";
 export type {
   WebSearchDefaults,

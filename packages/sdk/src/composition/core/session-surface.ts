@@ -47,6 +47,7 @@ import type { ToolRunner } from "../../tool/core/index.js";
 import type { Runtime } from "./runtime.js";
 import {
   bindSessionPack,
+  type PackParameterBranches,
   type PackRoster,
   type SessionPackBinding,
 } from "./session-pack-bindings.js";
@@ -233,6 +234,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
         readonly ephemeral?: boolean;
         readonly pack?: ScenarioPack;
         readonly executors?: Readonly<Record<string, ToolRunner>>;
+        readonly parameterBranches?: PackParameterBranches;
       } = {},
     ): Promise<Session> {
       deps.assertReady();
@@ -259,6 +261,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
               providedExecutorNames: deps.providedExecutorNames,
               pack: wanted,
               executors: options.executors,
+              parameterBranches: options.parameterBranches,
             });
       const session = await createSession(deps.sessionDeps(), options);
       deps.knownSessions.add(session.ref.id);
@@ -273,6 +276,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       options?: {
         readonly pack?: ScenarioPack;
         readonly executors?: Readonly<Record<string, ToolRunner>>;
+        readonly parameterBranches?: PackParameterBranches;
       },
     ): Promise<Session | undefined> {
       deps.assertReady();
@@ -300,6 +304,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
           providedExecutorNames: deps.providedExecutorNames,
           pack: options.pack,
           executors: options.executors,
+          parameterBranches: options.parameterBranches,
         });
         deps.sessionPacks.set(session.ref.id, binding);
       }
