@@ -272,7 +272,7 @@ export function wireToolRunner(
         if (split.deferred.length === 0) {
           return [];
         }
-        return findDeferredTools({
+        const hits = findDeferredTools({
           deferred: split.deferred,
           // **在没分堆之前那一份里找**，而且是**同一次算出来的那一份**
           // ——`present` 里没有它们，正是因为它们被延后了。
@@ -280,6 +280,11 @@ export function wireToolRunner(
           query,
           limit: FIND_TOOLS_MAX,
         });
+        // 交出去的形状记进这一跑：之后的请求声明它们（见 `toolSpecs`）。只记头一回交出的，账上不重复。
+        const fresh = hits.map((one) => one.name).filter((name) => !runCells.foundTools.has(name));
+        for (const name of fresh) runCells.foundTools.add(name);
+        if (fresh.length > 0) runCells.emitToRun?.({ type: "tools-found", names: Object.freeze(fresh) });
+        return hits;
       },
       subagents: {
         readReport: async (ref, offset) => {

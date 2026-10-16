@@ -217,6 +217,96 @@ describe("那个搜索入口", () => {
   }, 30_000);
 });
 
+describe("找到过的工具", () => {
+  it("**`find-tools` 交出形状之后，下一次请求照常声明它**，调得动，还没找的仍只在名册上", async () => {
+    /*
+     * 只把形状写进一条工具结果不够：模型不调这次请求没声明的工具，调了也会在 Model 那道门上被整批拒掉。
+     */
+    const kit = await bench(10);
+    kit.turns.push(call("t1", "find-tools", { query: "calendar list" }), call("t2", "calendar-list-events", { who: "me" }), done);
+    const { events, results, requests } = await runCapturingEvery(kit, await kit.runtime.sessions.create());
+    expect(requests).toHaveLength(3);
+    expect(requests[0]!.find((one) => one.name === "calendar-list-events")).toBeUndefined();
+    const after = requests[1]!.find((one) => one.name === "calendar-list-events");
+    expect(after?.hasParameters, "找到之后带着形状").toBe(true);
+    const roster = requests[1]!.find((one) => one.name === "find-tools")?.description ?? "";
+    expect(roster).not.toContain("calendar-list-events");
+    expect(roster, "没找的仍在名册上").toContain("invoice-send");
+    expect(requests[1]!.find((one) => one.name === "invoice-send")).toBeUndefined();
+    // 过了 Model 那道门：没有「没声明」的纠正，调用进了工具链（没有执行器，所以结果是一条「没有实现」）。
+    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toEqual([]);
+    expect(results).toHaveLength(2);
+    expect(events.filter((event) => event.startsWith("tools-found:"))).toEqual([expect.stringContaining('"names":["calendar-list-events"]')]);
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**接着这段历史的下一跑照样声明**：账在 Run 的事件上，不在这一跑的内存里", async () => {
+    const kit = await bench(10);
+    const session = await kit.runtime.sessions.create();
+    kit.turns.push(call("t1", "find-tools", { query: "calendar list" }), done);
+    await runCapturingEvery(kit, session);
+    kit.turns.push(done);
+    const { requests } = await runCapturingEvery(kit, session, "session");
+    expect(requests[0]!.find((one) => one.name === "calendar-list-events")?.hasParameters).toBe(true);
+    // 不接历史的一跑是独立起跑，模型没见过那次搜索，就不带。
+    kit.turns.push(done);
+    const fresh = await runCapturingEvery(kit, session);
+    expect(fresh.requests[0]!.find((one) => one.name === "calendar-list-events")).toBeUndefined();
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**这一轮看不见了就不再带**：找到过不等于一直可用", async () => {
+    const kit = await bench(10);
+    const session = await kit.runtime.sessions.create();
+    kit.turns.push(call("t1", "find-tools", { query: "calendar list" }), done);
+    await runCapturingEvery(kit, session);
+    kit.runtime.tools.setDisabled("calendar-list-events", true);
+    kit.turns.push(done);
+    const { requests } = await runCapturingEvery(kit, session, "session");
+    expect(requests[0]!.find((one) => one.name === "calendar-list-events")).toBeUndefined();
+    expect(requests[0]!.find((one) => one.name === "find-tools")?.description ?? "").not.toContain("calendar-list-events");
+    await kit.runtime.shutdown();
+  }, 30_000);
+});
+
+/** 在给定的会话上跑一轮，取回这一轮**每一次**真的发出去的请求里的工具。 */
+async function runCapturingEvery(kit: Awaited<ReturnType<typeof bench>>, session: Awaited<ReturnType<Runtime["sessions"]["create"]>>, history?: "session"): Promise<{
+  results: string[];
+  events: string[];
+  requests: { name: string; description: string; hasParameters: boolean }[][];
+}> {
+  const before = kit.probe.bodies?.length ?? 0;
+  const { run } = await kit.runtime.startAgentRun({
+    session,
+    rootRef: kit.grant.ref,
+    start: {
+      protocol: "anthropic-compatible",
+      endpoint: "https://api.anthropic.com/v1/messages",
+      model: "primary",
+      credentialRef: kit.cred.ref,
+      messages: [{ role: "user", text: "do the thing" }],
+    },
+    agent: { idempotencyKey: `found-${Math.random()}`, mode: "build" },
+    ...(history === undefined ? {} : { history }),
+  });
+  const results: string[] = [];
+  const events: string[] = [];
+  await new Promise<void>((resolve) => {
+    run.subscribe((event) => {
+      events.push(`${event.type}:${JSON.stringify(event).slice(0, 300)}`);
+      if (event.type === "tool-result") results.push(event.text);
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
+    });
+  });
+  const requests = (kit.probe.bodies ?? []).slice(before).map((raw) =>
+    ((JSON.parse(raw) as { tools?: { name: string; description: string; input_schema?: unknown }[] }).tools ?? []).map((one) => ({
+      name: one.name,
+      description: one.description,
+      hasParameters: Object.keys((one.input_schema ?? {}) as object).length > 0,
+    })));
+  return { results, events, requests };
+}
+
 /** 跑一轮并且把**线上真的发出去**的那份请求体取回来。 */
 async function runOnceCapturing(kit: Awaited<ReturnType<typeof bench>>, mcpConnections?: readonly string[]): Promise<{
   results: string[];

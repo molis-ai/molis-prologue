@@ -72,6 +72,8 @@ export interface ConversationTurn {
   readonly entries: readonly ConversationFact[];
   /** 仅失败终态：已有的安全机器码。没有失败事件就没有这一项。 */
   readonly errorCode?: string;
+  /** 这一轮 `find-tools` 交出过形状的延后工具。接着这段历史的 Run 照样声明它们；一个都没有就没有这一项。 */
+  readonly toolsFound?: readonly string[];
 }
 
 /** 一条会话上已提交的对话投影。**不是第二本聊天账。** */
@@ -132,9 +134,11 @@ export function projectConversationTurn(
   // 撤回的那一条没进过模型视野：投影里也不出现，下一跑的历史里就不会冒出来。
   const withdrawn = new Set<string>();
   const read = new Set<string>();
+  const found = new Set<string>();
   for (const event of events) {
     if (event.type === "steer-withdrawn") withdrawn.add(event.steerId);
     if (event.type === "steer-read") for (const id of event.steerIds) read.add(id);
+    if (event.type === "tools-found") for (const name of event.names) found.add(name);
   }
   for (const event of events) {
     if (event.type === "prompt" && event.role === "user") {
@@ -213,6 +217,7 @@ export function projectConversationTurn(
     assistant: assistant.length > 0 ? assistant : undefined,
     entries: Object.freeze(entries),
     ...(errorCode === undefined ? {} : { errorCode }),
+    ...(found.size === 0 ? {} : { toolsFound: Object.freeze([...found]) }),
   });
 }
 

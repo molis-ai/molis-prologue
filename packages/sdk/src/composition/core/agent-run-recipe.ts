@@ -470,7 +470,19 @@ export function bindAgentTools(
     };
   };
   const toolSpecs = (): ReturnType<typeof visibleToolSpecs> => {
-    const { split } = splitSpecs();
+    const { all, split: whole } = splitSpecs();
+    /*
+     * **`find-tools` 交出过形状的，从下一次请求起照常声明。**
+     *
+     * 只把名字和形状写进一条工具结果不够：模型不调这次请求没声明的工具，调了也会在 Model 那道门上被整批拒掉。
+     * 记账的是 Run 自己的 `tools-found`（`runCells.foundTools`），重启、回放、接着这段历史的下一跑都是同一份；
+     * 每一轮仍在这一轮可见的里面取，授权收回、换了角色之后就不再带。
+     */
+    const found = all.filter((one) => runCells.foundTools.has(one.name) && whole.deferred.some((note) => note.name === one.name));
+    const split = found.length === 0 ? whole : {
+      present: [...whole.present, ...found],
+      deferred: whole.deferred.filter((note) => !runCells.foundTools.has(note.name)),
+    };
     if (split.deferred.length === 0) {
       /*
        * 一条都没延后的时候，**把那个搜索入口也摘掉**。
