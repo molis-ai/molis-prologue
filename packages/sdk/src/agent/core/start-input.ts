@@ -538,3 +538,16 @@ export function freezeStart(input: {
 export function isToolAllowed(frozen: FrozenStart, name: string): boolean {
   return frozen.toolNames === undefined || frozen.toolNames.includes(name);
 }
+
+/**
+ * 这一轮调得动这个名字吗：开始输入的名单，**加上延后了东西时的 `find-tools`**。
+ *
+ * 延后的工具只在 `find-tools` 的名册上有名字，名单没点它就拦它，延后的那几个等于看不见。所以这一轮还有
+ * 只列了名字的，它就照收，不看名单；一条都没有时照旧只认名单。和装配根摆不摆出它（`toolSpecs`）同一个判据。
+ */
+export function isToolCallable(
+  round: { readonly frozen: FrozenStart; readonly listedToolNames?: () => readonly string[] },
+  name: string,
+): boolean {
+  return isToolAllowed(round.frozen, name) || (name === "find-tools" && (round.listedToolNames?.().length ?? 0) > 0);
+}

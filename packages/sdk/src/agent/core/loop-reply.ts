@@ -6,7 +6,7 @@
 import { runGuardrails } from "./guardrail.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { liftToolCalls } from "./repair.js";
-import { isToolAllowed } from "./start-input.js";
+import { isToolCallable } from "./start-input.js";
 import { runtimePromptRecord } from "./compaction-history.js";
 import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
 
@@ -33,7 +33,7 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
     input.recipe
       .toolSpecs()
       .map((spec) => spec.name)
-      .filter((name) => isToolAllowed(input.recipe.frozen, name));
+      .filter((name) => isToolCallable(input.recipe, name));
   if (turnState.failure !== undefined) {
     if (stopIfHalted(turnState.pending, false)) return "end";
     if (turnState.failure.error.code === "MODEL_TOOL_NOT_DECLARED") {

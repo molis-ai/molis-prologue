@@ -440,6 +440,25 @@ export function bindAgentTools(
    * 六次，而六次之间只要有一次忘了，模型那一轮看到的工具面就和
    * 别的轮不一样。
    */
+  /*
+   * **延后了东西，`find-tools` 就在场**，不看这一轮的名单和角色点没点它。
+   *
+   * 名册只在它的说明里：少了它，延后的那几个名字跟着没了，模型手上的工具少了一截而它不知道。角色只点
+   * 自己要用的那十几样是常事，延后却是工具多到超了界限才有的，两件事不该连在一起。调用那一边是同一个
+   * 判据（`isToolCallable`）；一条都没延后时照旧摘掉（`toolSpecs`）。
+   */
+  const search = systemTools.find((tool) => tool.name === "find-tools" && tool.available);
+  const withSearch = (split: DeferredSplit): DeferredSplit =>
+    split.deferred.length === 0 || search === undefined || split.present.some((one) => one.name === search.name)
+      ? split
+      : Object.freeze({
+          present: Object.freeze([...split.present, {
+            name: search.registration.name,
+            description: search.registration.description,
+            parameters: search.registration.parameters,
+          }]),
+          deferred: split.deferred,
+        });
   const splitSpecs = (): {
     readonly all: ReturnType<typeof visibleToolSpecs>;
     readonly split: DeferredSplit;
@@ -460,14 +479,14 @@ export function bindAgentTools(
     });
     return {
       all,
-      split: splitDeferredTools({
+      split: withSearch(splitDeferredTools({
         specs: all,
         // 闭集永远带 schema。**硬边界，不看配置怎么说。**
         alwaysPresent: SYSTEM_TOOL_NAMES,
         ...(config.tool.deferToolSchemasBeyond === undefined
           ? {}
           : { deferBeyond: config.tool.deferToolSchemasBeyond }),
-      }),
+      })),
     };
   };
   /**

@@ -4,7 +4,7 @@
 
 import { createPrologueError, errorFromUnknown, type ExactRef } from "../../kernel/core/index.js";
 import { screenInbound, withReminders, withReminderTexts } from "../../context/core/index.js";
-import { isToolAllowed } from "./start-input.js";
+import { isToolCallable } from "./start-input.js";
 import { assistantToolsRecord, toolResultRecord } from "./compaction-history.js";
 import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
 
@@ -62,8 +62,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       const early = earlyStarts.get(call.id);
       if (early === undefined) {
         // 开始输入给了名单就只有名单里的能调。**名单之外调用为零**——
-        // 在这里就拦住，连 invoker 都不进。
-        if (!isToolAllowed(input.recipe.frozen, call.name)) {
+        // 在这里就拦住，连 invoker 都不进。延后了东西时的 `find-tools` 除外（见 `isToolCallable`）。
+        if (!isToolCallable(input.recipe, call.name)) {
           throw createPrologueError(
             "AGENT_TOOL_NOT_ALLOWED",
             `"${call.name}" is not in this run's tool list.`,
