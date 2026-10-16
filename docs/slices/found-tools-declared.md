@@ -1,6 +1,6 @@
 # 延后的工具调得动；检查器说出参数形状
 
-> 状态：in review（2026-10-16）。消费侧（Molis）发现的缺陷修复，不是队列上的新项，不改 [`requirement-order.md`](./requirement-order.md) 的勾选。需求见 [工具按需带形状](../product/requirements/modules/tool/deferral.md)；检查器口见 [`taskboard-collaboration.md`](./taskboard-collaboration.md)「外部条件：检查器口」。
+> 状态：done（2026-10-16，#28 合入 `e4afd1a7`；消费侧换包与重跑见下面第 6 项）。消费侧（Molis）发现的缺陷修复，不是队列上的新项，不改 [`requirement-order.md`](./requirement-order.md) 的勾选。需求见 [工具按需带形状](../product/requirements/modules/tool/deferral.md)；检查器口见 [`taskboard-collaboration.md`](./taskboard-collaboration.md)「外部条件：检查器口」。
 
 ## 完成后能做什么
 
@@ -74,4 +74,8 @@ createRuntime({ conditionCheckers }) → checkerParamsOf（list + describe().par
 - `tsc --noEmit -p tsconfig.typecheck.json` 与 SDK build 退出码 0。
 - 全库 `vitest run`，除去 `desktop-computer-use.live`（它会操作真实桌面，按用户的规矩不跑）：354 个文件里 348 通过、6 跳过；3931 条通过、21 跳过、0 失败。
 - 1～5 的新用例与改紧的那条，在旧实现（e5123369 的 `src`）上 7 条失败。「停用之后不再带」那条在旧实现上也过：旧实现本来就不声明延后的工具，它守的是新行为不越界。
-- 6 等换包后回填。
+- 6，Molis 换包（molis-ai/molis-work#581，这份 main 打的包）后重跑，同一模型 MiniMax-M3、同样的四个任务与措辞，每个任务 3 次（Molis 第 12～14 轮；对照第 9～11 轮，只换了包）：
+  - `params` 里的 `{"item": …}` 与字符串布尔值：12 次里 0 次（第 9～11 轮 T2 3 次、T3 2 次）。登记等待 12 次都一次写对，没有被退回的参数。预测对上。
+  - 延后的动作工具：没有改用 `run-command` 去调。第一轮先 `find-tools` 取形状的有 5 次；接着历史的下一跑，找过的直接调（`tools-found` 接上了）。预测对上。
+  - 通过：T1 3/3、T2 3/3、T3 1/3、T4 3/3（第 9～11 轮 2/3、0/3、0/3、3/3）。T3 剩下的 2 次是等完以后说要调「Judge job」、却没调任何工具就结束：没有拒绝，也不是调不到（第 13 轮先 `find-tools` 再调过）；Molis 记为拿不准，不在这里修。
+  - 记录在 Molis 的 `specs/prologue-adoption/spec.md` §6.0e。
