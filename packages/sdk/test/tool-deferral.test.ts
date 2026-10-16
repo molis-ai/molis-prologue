@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, type PrologueError, type Runtime } from "../src/index.js";
+import { createRuntime, type ExactRef, type PrologueError, type Runtime } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -273,8 +274,143 @@ describe("找到过的工具", () => {
   }, 30_000);
 });
 
+describe("没点 find-tools 的角色和名单", () => {
+  /*
+   * 延后的工具只在 `find-tools` 的名册上有名字。角色或这一轮的名单没点它，名册跟着它一起没了——模型手上的
+   * 工具一下少了一截，而它不知道还有别的。所以这一轮只要延后了东西，`find-tools` 就带名册在场、调得动，
+   * 不看角色和名单点没点它；一条都没延后时照旧摘掉。
+   */
+  const NAMES = EXTRA.map((one) => one.name);
+  const lister = (kit: Awaited<ReturnType<typeof bench>>, id = "lister") => {
+    const made = kit.runtime.characters.create({ id, version: 1, name: "Lister", role: "looks things up", tools: ["read", ...NAMES] });
+    kit.runtime.characters.publish(made.ref);
+    return made.ref;
+  };
+  const notAllowed = (results: readonly string[]) => results.filter((text) => text.includes("is not in this run's tool list"));
+
+  it("**角色没点它，超过界限时请求照样带它和名册**；先找再调都调得动", async () => {
+    const kit = await bench(3);
+    kit.turns.push(call("t1", "find-tools", { query: "calendar list" }), call("t2", "calendar-list-events", { who: "me" }), done);
+    const { events, results, requests } = await runCapturingEvery(kit, await kit.runtime.sessions.create(), undefined, { characterRef: lister(kit) });
+    expect(requests).toHaveLength(3);
+    const roster = requests[0]!.find((one) => one.name === "find-tools")?.description;
+    expect(roster, "延后了就带 find-tools").toBeDefined();
+    for (const name of NAMES) expect(roster, `${name} 在名册上`).toContain(name);
+    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toEqual([]);
+    expect(notAllowed(results)).toEqual([]);
+    expect(results[0], "find-tools 跑了，交出形状").toContain('"who"');
+    expect(requests[1]!.find((one) => one.name === "calendar-list-events")?.hasParameters, "找到之后带着形状").toBe(true);
+    expect(events.some((event) => event.startsWith("tool-call:") && event.includes('"calendar-list-events"'))).toBe(true);
+    expect(results).toHaveLength(2);
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**这一轮的名单没点它也一样**：先找再调都调得动", async () => {
+    const kit = await bench(3);
+    kit.turns.push(call("t1", "find-tools", { query: "invoice" }), call("t2", "invoice-send", { who: "acme" }), done);
+    const { events, results, requests } = await runCapturingEvery(kit, await kit.runtime.sessions.create(), undefined, { toolNames: ["read", ...NAMES] });
+    expect(requests[0]!.find((one) => one.name === "find-tools")?.description ?? "").toContain("invoice-send");
+    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toEqual([]);
+    expect(notAllowed(results)).toEqual([]);
+    expect(results[0], "find-tools 跑了，交出形状").toContain('"who"');
+    expect(requests[1]!.find((one) => one.name === "invoice-send")?.hasParameters).toBe(true);
+    expect(results).toHaveLength(2);
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**按名册上的名字直接调**也调得动，不用先找", async () => {
+    const kit = await bench(3);
+    kit.turns.push(call("t1", "warehouse-stock-check", { who: "north" }), done);
+    const { events, results, requests } = await runCapturingEvery(kit, await kit.runtime.sessions.create(), undefined, { characterRef: lister(kit) });
+    expect(requests[0]!.find((one) => one.name === "find-tools")?.description ?? "", "名字在名册上").toContain("warehouse-stock-check");
+    expect(requests[0]!.find((one) => one.name === "warehouse-stock-check"), "没带形状").toBeUndefined();
+    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toEqual([]);
+    expect(events.some((event) => event.startsWith("tool-call:") && event.includes('"warehouse-stock-check"'))).toBe(true);
+    expect(notAllowed(results)).toEqual([]);
+    expect(results).toHaveLength(1);
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**一条都没延后时仍看不到它**，硬点整批被拦", async () => {
+    const kit = await bench(10);
+    kit.turns.push(call("t1", "find-tools", { query: "anything" }), done);
+    const { events, results, requests } = await runCapturingEvery(kit, await kit.runtime.sessions.create(), undefined, { characterRef: lister(kit) });
+    expect(requests[0]!.map((one) => one.name)).not.toContain("find-tools");
+    for (const name of NAMES) expect(requests[0]!.find((one) => one.name === name)?.hasParameters, `${name} 带着形状`).toBe(true);
+    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toHaveLength(1);
+    expect(results).toEqual([]);
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**延后的都找过了就摘掉**：名册空了，没点它的角色也不再收它", async () => {
+    const kit = await bench(3);
+    kit.turns.push(call("t1", "find-tools", { query: "" }), call("t2", "find-tools", { query: "calendar" }), done);
+    const { events, results, requests } = await runCapturingEvery(kit, await kit.runtime.sessions.create(), undefined, { characterRef: lister(kit) });
+    expect(results).toHaveLength(1);
+    for (const name of NAMES) expect(requests[1]!.find((one) => one.name === name)?.hasParameters, `${name} 找过了，照常声明`).toBe(true);
+    expect(requests[1]!.map((one) => one.name)).not.toContain("find-tools");
+    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toHaveLength(1);
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**接管换上的角色没点它也一样**：同一个 Run 的下一轮照样带名册，先找再调都调得动", async () => {
+    const kit = await bench(3);
+    const general = kit.runtime.characters.create({ id: "general", version: 1, name: "General", role: "does what it is asked", tools: ["read", "hand-off", ...NAMES] });
+    kit.runtime.characters.publish(general.ref);
+    lister(kit);
+    kit.turns.push(call("t0", "hand-off", { character: "lister@1" }), call("t1", "find-tools", { query: "calendar list" }), call("t2", "calendar-list-events", { who: "me" }), done);
+    const { events, results, requests } = await runCapturingEvery(kit, await kit.runtime.sessions.create(), undefined, { characterRef: general.ref });
+    expect(events.filter((event) => event.startsWith("handed-off:"))).toHaveLength(1);
+    expect(requests).toHaveLength(4);
+    expect(requests[1]!.map((one) => one.name), "接管之后是 Lister 的名单").not.toContain("hand-off");
+    expect(requests[1]!.find((one) => one.name === "find-tools")?.description ?? "", "接管之后的名册").toContain("calendar-list-events");
+    expect(requests[2]!.find((one) => one.name === "calendar-list-events")?.hasParameters, "找到之后带着形状").toBe(true);
+    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toEqual([]);
+    expect(notAllowed(results)).toEqual([]);
+    expect(results).toHaveLength(3);
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**子运行同一个判据**：派出去的孩子只拿闭集里的工具，闭集从不延后，所以它的请求里也没有 find-tools", async () => {
+    /*
+     * 派子 Agent 的天花板是闭集（`dispatch-subagent` 的 `tools` 只认系统工具）：孩子拿不到目录里的工具，
+     * 它那一轮也就没有可延后的。父亲那一轮延后了，孩子照旧不带搜索入口。
+     */
+    const kit = await bench(3);
+    const reader = kit.runtime.characters.create({ id: "reader", version: 1, name: "Reader", role: "reads", tools: ["read"] });
+    kit.runtime.characters.publish(reader.ref);
+    kit.turns.push(call("c1", "dispatch-subagent", { instruction: "read the notes", idempotencyKey: "k1", tools: ["read"], character: "reader@1" }), done, done);
+    const { run } = await kit.runtime.startAgentRun({
+      ...(await bound(kit.runtime)),
+      rootRef: kit.grant.ref,
+      start: {
+        protocol: "anthropic-compatible",
+        endpoint: "https://api.anthropic.com/v1/messages",
+        model: "primary",
+        credentialRef: kit.cred.ref,
+        messages: [{ role: "user", text: "have someone read the notes" }],
+      },
+      agent: { idempotencyKey: `child-${Math.random()}`, mode: "build", toolNames: ["read", "dispatch-subagent", ...NAMES] },
+    });
+    const terminal = await new Promise<string>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event.type);
+      });
+    });
+    expect(terminal).toBe("completed");
+    const names = (raw: string) => ((JSON.parse(raw) as { tools?: { name: string }[] }).tools ?? []).map((one) => one.name);
+    const bodies = kit.probe.bodies ?? [];
+    expect(bodies).toHaveLength(3);
+    expect(names(bodies[0]!), "父亲那一轮延后了").toContain("find-tools");
+    expect(names(bodies[1]!), "孩子只有它点的闭集工具").toEqual(["read"]);
+    expect(bodies[2]).toContain("subagent reader@1 completed");
+    await kit.runtime.shutdown();
+  }, 30_000);
+});
+
 /** 在给定的会话上跑一轮，取回这一轮**每一次**真的发出去的请求里的工具。 */
-async function runCapturingEvery(kit: Awaited<ReturnType<typeof bench>>, session: Awaited<ReturnType<Runtime["sessions"]["create"]>>, history?: "session"): Promise<{
+async function runCapturingEvery(kit: Awaited<ReturnType<typeof bench>>, session: Awaited<ReturnType<Runtime["sessions"]["create"]>>, history?: "session",
+  agent?: { readonly characterRef?: ExactRef<"character">; readonly toolNames?: readonly string[] }): Promise<{
   results: string[];
   events: string[];
   requests: { name: string; description: string; hasParameters: boolean }[][];
@@ -290,7 +426,7 @@ async function runCapturingEvery(kit: Awaited<ReturnType<typeof bench>>, session
       credentialRef: kit.cred.ref,
       messages: [{ role: "user", text: "do the thing" }],
     },
-    agent: { idempotencyKey: `found-${Math.random()}`, mode: "build" },
+    agent: { idempotencyKey: `found-${Math.random()}`, mode: "build", ...agent },
     ...(history === undefined ? {} : { history }),
   });
   const results: string[] = [];
