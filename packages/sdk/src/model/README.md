@@ -66,7 +66,7 @@
 
 ## Tool identity on the model wire
 
-Canonical tool names belong to the SDK tool catalog and remain in permission checks, effects and session events. A protocol adapter may supply a per-request `mapToolNames` mapping. `prepareWire` uses that same mapping for declarations, canonical history and decoded model calls; only tools advertised in the current request may be returned as calls. Built-in adapters opt into their Provider's portable naming format; replacing an adapter under the same protocol name does not opt the replacement in. Name maps are transient protocol data, never another catalog or persisted identity.
+Canonical tool names belong to the SDK tool catalog and remain in permission checks, effects and session events. A protocol adapter may supply a per-request `mapToolNames` mapping. `prepareWire` uses that same mapping for declarations, canonical history and decoded model calls; only tools advertised in the current request may be returned as calls: the ones it declares, and the deferred ones it lists by name without their shape (`listedTools`, the names in `find-tools`' description), which are accepted under their canonical name as well. Built-in adapters opt into their Provider's portable naming format; replacing an adapter under the same protocol name does not opt the replacement in. Name maps are transient protocol data, never another catalog or persisted identity.
 
 This extends the existing model-protocol slot, without a new slot or App naming setting. Tool identity, permission intersection and the existing execution chain remain hard boundaries. Exact scope, validation and current implementation status are in [the wire-name contract](../../../../docs/slices/mcp-model-wire.md).
 

@@ -293,6 +293,11 @@ export function prepareWire(
     readonly messages: readonly ModelMessage[];
     readonly params: ModelParams;
     readonly tools?: readonly ToolSpec[];
+    /**
+     * 这次请求只列了名字、不带形状的工具（延后的那几个，名字在 `find-tools` 的说明里）。不进线上的 `tools`，
+     * 但模型照名字调用照收：名字映射和核对都算上它们。
+     */
+    readonly listedTools?: readonly string[];
     readonly transcript?: readonly WireMessage[];
     readonly attachments?: readonly WireAttachment[];
     readonly cache?: WireCache;
@@ -300,7 +305,7 @@ export function prepareWire(
   emit: (event: ModelEvent) => void,
 ): WireRequest {
   assertParamsSupported(adapter, input.params);
-  const names = collectToolNames(input.tools, input.transcript);
+  const names = collectToolNames(input.tools, input.transcript, input.listedTools);
   const mapping = adapter.mapToolNames?.(names);
   const wired =
     mapping === undefined
@@ -327,7 +332,8 @@ export function prepareWire(
       `This request serializes to ${body.byteLength} bytes, over the ${MAX_REQUEST_BYTES} byte limit.`,
     );
   }
-  const declared = new Set((input.tools ?? []).map((tool) => tool.name));
+  // 声明过的，加上只列了名字的：后者在 `find-tools` 的说明里，模型照名字调用照收，参数仍在 Tool 那道门按真 schema 核。
+  const declared = new Set([...(input.tools ?? []).map((tool) => tool.name), ...(input.listedTools ?? [])]);
   return {
     body,
     authScheme: adapter.authScheme,
@@ -350,7 +356,7 @@ export function prepareWire(
        */
       mapping === undefined || mapping.size === 0
         ? emit
-        : restoreToolNames(emit, names, mapping, declared),
+        : restoreToolNames(emit, names, mapping, declared, input.listedTools ?? []),
     ),
   };
 }
@@ -358,6 +364,7 @@ export function prepareWire(
 function collectToolNames(
   tools: readonly ToolSpec[] | undefined,
   transcript: readonly WireMessage[] | undefined,
+  listed: readonly string[] | undefined,
 ): readonly string[] {
   const seen = new Set<string>();
   const names: string[] = [];
@@ -370,6 +377,9 @@ function collectToolNames(
   };
   for (const tool of tools ?? []) {
     add(tool.name);
+  }
+  for (const name of listed ?? []) {
+    add(name);
   }
   for (const message of transcript ?? []) {
     if (message.kind === "assistant-tools") {
@@ -520,10 +530,18 @@ function restoreToolNames(
   names: readonly string[],
   mapping: ReadonlyMap<string, string>,
   declared: ReadonlySet<string>,
+  listed: readonly string[],
 ): (event: ModelEvent) => void {
   const reverse = new Map<string, string>();
   for (const canonical of names) {
     reverse.set(wireNameOf(mapping, canonical), canonical);
+  }
+  /*
+   * 只列了名字的，模型看到的是 `find-tools` 说明里的**原名**，不是线上名：原名也认。原名本来合法的就是线上名；
+   * 不合法的不会和任何线上名撞（线上名都合法）。
+   */
+  for (const canonical of listed) {
+    if (!reverse.has(canonical)) reverse.set(canonical, canonical);
   }
   let stopped = false;
 

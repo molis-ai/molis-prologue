@@ -60,6 +60,7 @@ export async function driveAgentRun(
     | "lineageDepth"
     | "mutator"
     | "toolSpecs"
+    | "listedToolNames"
     | "memoryUsed"
     | "opening"
     | "control"
@@ -84,7 +85,7 @@ export async function driveAgentRun(
   } = scope;
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
-    continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs,
+    continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, listedToolNames,
     memoryUsed, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
     remindedSubagents, parentIntent, runSignal, executor, packed,
   } = launch;
@@ -197,6 +198,7 @@ export async function driveAgentRun(
           start: packed,
           frozen,
           toolSpecs,
+          listedToolNames,
           /*
            * 前缀每一轮现取，和上面那份工具名单同一个道理：接管换了
            * 角色之后，下一轮拿到的是新角色那一包。

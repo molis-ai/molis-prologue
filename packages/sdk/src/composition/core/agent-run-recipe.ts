@@ -328,6 +328,7 @@ export function bindAgentTools(
   | "ceilingTools"
   | "splitSpecs"
   | "toolSpecs"
+  | "listedToolNames"
 > {
   const {
     posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
@@ -469,8 +470,25 @@ export function bindAgentTools(
       }),
     };
   };
+  /**
+   * 这一轮**声明**哪些、**只列名字**哪些：延后的里面，`find-tools` 交出过形状的算声明的。
+   *
+   * 只把形状写进一条工具结果不够：大多数模型不调 `tools` 里没有的名字。记账的是 Run 自己的 `tools-found`
+   * （`runCells.foundTools`），重启、回放、接着这段历史的下一跑都是同一份；每一轮仍在这一轮可见的里面取，
+   * 授权收回、换了角色之后就不再带。
+   */
+  const declaredSplit = (): DeferredSplit => {
+    const { all, split } = splitSpecs();
+    const found = all.filter((one) => runCells.foundTools.has(one.name) && split.deferred.some((note) => note.name === one.name));
+    return found.length === 0 ? split : {
+      present: [...split.present, ...found],
+      deferred: split.deferred.filter((note) => !runCells.foundTools.has(note.name)),
+    };
+  };
+  /** 这一轮只列了名字、没带形状的工具。模型照名字直接调，Model 那道门照收（参数仍按真 schema 核）。 */
+  const listedToolNames = (): readonly string[] => declaredSplit().deferred.map((note) => note.name);
   const toolSpecs = (): ReturnType<typeof visibleToolSpecs> => {
-    const { split } = splitSpecs();
+    const split = declaredSplit();
     if (split.deferred.length === 0) {
       /*
        * 一条都没延后的时候，**把那个搜索入口也摘掉**。
@@ -496,6 +514,6 @@ export function bindAgentTools(
     );
   };
 
-  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs };
+  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs, listedToolNames };
 }
 

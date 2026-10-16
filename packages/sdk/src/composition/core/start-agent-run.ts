@@ -8,7 +8,7 @@
  *    读 `scope`（Runtime 的）和 `launch`（这一次的，见 `agent-run-launch.ts`），把自己算出来的放回 `launch`；
  *  · **所有 `await` 都留在这里**——历史、固定文本资料、幂等提交、召回的材料、钩子、打包、策略快照落盘、`startRun`。
  *    拆开之后每一步的先后和微任务次数都和原来一样；要是把带 `await` 的段也搬出去，每个函数边界都会多出一拍；
- *  · 会变的七样（当前 Run 的 id、角色、提示、取消 / 进度 / 事件出口、已提醒的检查数）收在 `runCells` 里，
+ *  · 会变的八样（当前 Run 的 id、角色、提示、取消 / 进度 / 事件出口、已提醒的检查数、找到过的工具）收在 `runCells` 里，
  *    不再是被闭包共享的局部变量。
  */
 
@@ -388,6 +388,7 @@ async function startAgentRunHere(
     flushRunProgress: undefined,
     emitToRun: undefined,
     remindedChecks: 0,
+    foundTools: new Set(),
     collaboration: undefined,
   };
   const admitted = Object.assign(pending, admitAgentStart(scope, pending));
@@ -408,8 +409,10 @@ async function startAgentRunHere(
    */
   const { carried, knownKeys } = await resolveQueuedInputs(session, recipe.queuedChoice);
   // freezeStart 已在第一次 await 前复制并冻结引用；历史读取失败仍不消耗幂等键。
-  const historyMessages =
-    history === "session" ? historyFromTurns((await session.conversation()).turns) : undefined;
+  const conversation = history === "session" ? await session.conversation() : undefined;
+  const historyMessages = conversation === undefined ? undefined : historyFromTurns(conversation.turns);
+  // 接着的这段历史里 `find-tools` 交出过形状的，这一跑照样声明：模型在历史里见过、用过它们。
+  for (const turn of conversation?.turns ?? []) for (const name of turn.toolsFound ?? []) runCells.foundTools.add(name);
 
   /*
    * 固定文本资料在幂等提交前读完。引用已经冻在配方里；正文不进

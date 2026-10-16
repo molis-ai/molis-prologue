@@ -136,6 +136,8 @@ export interface AgentLaunch {
     readonly split: DeferredSplit;
   };
   readonly toolSpecs: () => ToolSpecs;
+  /** 这一轮只列了名字的延后工具：请求不带它们的形状，模型照名字调用照收。 */
+  readonly listedToolNames: () => readonly string[];
 
   // ── 上下文与策略快照
   readonly promptMessages: readonly ModelMessage[];
@@ -221,13 +223,14 @@ export interface AgentLaunch {
 }
 
 /**
- * 一次 Run 运行期间会变的八格。读写都走它，不再是局部变量。
+ * 一次 Run 运行期间会变的九格。读写都走它，不再是局部变量。
  *
  *  · `currentRunId`：驱动器一开跑就填；工具在循环里跑，所以写盘那一刻必然已填；
  *  · `character`：这一次由哪个角色干活，同 Run 接管换的就是它；
  *  · `currentPrompt`：循环每一轮现取的那份配方（接管后重打一包放到这里，指纹跟着换）；
  *  · `requestRunCancel` / `flushRunProgress` / `emitToRun`：Run 一开跑才有的出口；
  *  · `remindedChecks`：已经报过的检查数，只报新的；
+ *  · `foundTools`：`find-tools` 交出过形状的延后工具，之后的请求声明它们；
  *  · `collaboration`：开了尝试之后的绑定位置（见 `agent-run-collaboration.ts`），没绑的跑一直是 `undefined`。
  */
 export interface RunCells {
@@ -238,6 +241,11 @@ export interface RunCells {
   flushRunProgress: (() => Promise<void>) | undefined;
   emitToRun: ((event: ModelEvent) => void) | undefined;
   remindedChecks: number;
+  /**
+   * `find-tools` 交出过形状的延后工具：这一跑之后的请求带上它们的 schema。开跑时从接着的那段历史里的
+   * `tools-found` 接上，所以重启、回放之后还是同一份。
+   */
+  foundTools: Set<string>;
   /** 开了尝试之后才有：这一跑绑定的位置和那次尝试。板工具、`acknowledge-inputs` 都从这里取，不从模型参数读。 */
   collaboration: CollaborationCell | undefined;
 }

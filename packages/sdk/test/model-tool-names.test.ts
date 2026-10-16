@@ -31,6 +31,7 @@ function bodyOf(
   adapter: ProtocolAdapter,
   input: {
     readonly tools?: readonly ToolSpec[];
+    readonly listedTools?: readonly string[];
     readonly transcript?: readonly WireMessage[];
   },
   events: ModelEvent[] = [],
@@ -243,6 +244,33 @@ describe("parser 拼完再还原", () => {
     expect(events.filter((one) => one.type === "tool-call")).toMatchObject([
       { call: { name: "mcp:wire/wait", input: { text: "go" } } },
     ]);
+  });
+
+  it("只列了名字的延后工具不上线，但模型照名字调用照收：原名、线上名都认；别的名字照旧整批拒", () => {
+    const tools = [spec("read")];
+    const listedTools = ["mcp:wire/wait", "calendar-list-events"];
+    const sent = advertised(bodyOf(openai, { tools, listedTools }).parsed).map((one) => one.name);
+    expect(sent).toEqual(["read"]);
+    for (const name of ["mcp:wire/wait", "calendar-list-events"]) {
+      const events: ModelEvent[] = [];
+      const { wire } = bodyOf(openai, { tools, listedTools }, events);
+      wire.parser.push(openaiCall(name, '{"x":1}'));
+      wire.parser.finish("completed");
+      expect(events.filter((event) => event.type === "tool-call"), name).toMatchObject([{ call: { name } }]);
+      expect(events.some((event) => event.type === "failed"), name).toBe(false);
+    }
+    const wireName = mappingOf(openai, ["read", ...listedTools]).get("mcp:wire/wait");
+    expect(wireName).toMatch(WIRE_NAME);
+    const viaWire: ModelEvent[] = [];
+    const listed = bodyOf(openai, { tools, listedTools }, viaWire);
+    listed.wire.parser.push(openaiCall(wireName ?? "", '{"x":1}'));
+    listed.wire.parser.finish("completed");
+    expect(viaWire.filter((event) => event.type === "tool-call")).toMatchObject([{ call: { name: "mcp:wire/wait" } }]);
+    const stranger: ModelEvent[] = [];
+    const other = bodyOf(openai, { tools, listedTools }, stranger);
+    other.wire.parser.push(openaiCall("not_listed_tool", '{"x":1}'));
+    other.wire.parser.finish("completed");
+    expect(stranger.filter((event) => event.type === "failed")).toMatchObject([{ error: { code: "MODEL_TOOL_NOT_DECLARED" } }]);
   });
 
   it("未知、仅历史、原内部非法名都只失败一次，不发 tool-call 也不发 completed", () => {
