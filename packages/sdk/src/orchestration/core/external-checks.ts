@@ -31,6 +31,11 @@ export interface ExternalCheck {
 export interface CheckerDescriptor {
   /** It only looks. A checker that may change anything is not one a wait rests on. */
   readonly readOnly: boolean;
+  /**
+   * The parameters' JSON Schema, in the subset structured output checks. The model sees it on `board-wait`, and parameters
+   * that do not match it are refused before `checkParams` looks. Without it they stay untyped there.
+   */
+  readonly params?: Readonly<Record<string, unknown>>;
   /** Why these parameters are not acceptable; `undefined` when they are. */
   checkParams(params: JsonValue): string | undefined;
 }
@@ -56,6 +61,8 @@ export interface CheckerResult {
 /** The App's checkers: given to `createRuntime`. Without them a wait cannot rest on anything external. */
 export interface ConditionCheckers {
   describe(id: string, version: string): CheckerDescriptor | undefined;
+  /** The checkers a model may name, at their versions, so `board-wait` can show each one's parameters. Without it it shows none. */
+  list?(): readonly { readonly id: string; readonly version: string }[];
   check(request: CheckRequest, signal: AbortSignal): Promise<CheckerResult>;
 }
 

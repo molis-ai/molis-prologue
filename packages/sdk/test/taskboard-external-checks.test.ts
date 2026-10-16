@@ -333,3 +333,82 @@ describe("Runtime：检查走自己的一道，等的时候一次模型都不调
     }
   });
 });
+
+describe("检查器说出参数形状：board-wait 照它写类型，登记时先按它核", () => {
+  /** Two checkers that each say what they take, as an App lists them. */
+  const shaped = (looked: string[]): ConditionCheckers => ({
+    list: () => [{ id: "file", version: "1" }, { id: "job", version: "2" }],
+    describe: (id, version) => id === "file" && version === "1"
+      ? { readOnly: true, params: { type: "object", properties: { path: { type: "string" }, non_empty: { type: "boolean" } }, required: ["path"], additionalProperties: false },
+        checkParams: () => { looked.push("file"); return undefined; } }
+      : id === "job" && version === "2"
+        ? { readOnly: true, params: { type: "object", properties: { status: { type: "array", items: { type: "string" } } }, required: ["status"], additionalProperties: false },
+          checkParams: () => { looked.push("job"); return undefined; } }
+        : undefined,
+    check: async () => ({ status: "pending" }),
+  });
+  const open = (host: PrologueHost, conditionCheckers: ConditionCheckers) => createRuntime({
+    app: { appId: "prologue.harness", appVersion: "0.1.0" }, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" },
+    rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }], conditionCheckers,
+    collaborationHost: { admitDispatch: async () => ({ admit: true }), startContinuation: async () => { throw new Error("nothing goes on in these cases"); } },
+  });
+  const step = async (runtime: Runtime) => {
+    const session = await runtime.sessions.create();
+    const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
+    const { run } = await runtime.startAgentRun({ session, rootRef: (await runtime.workspace.authorize({ path: "/project" })).ref, collaboration: { board: board.ref.id, node: "root" },
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
+        credentialRef: (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref, messages: [{ role: "user", text: "do the step" }] },
+      agent: { idempotencyKey: `k-${Math.random()}`, mode: "build" } });
+    return terminal(run);
+  };
+  const paramsOf = (body: string) => (JSON.parse(body) as { tools: { function: { name: string; parameters: { properties: { on: { items: { properties: { params: Record<string, unknown> } } } } } } }[] })
+    .tools.find((one) => one.function.name === "board-wait")?.function.parameters.properties.on.items.properties.params;
+
+  it("board-wait 的 params 是各检查器的 schema，一项一个、标题写 id@version；都是对象时外层也写 object", async () => {
+    const { host, bodies } = countedHost((nth) => [says("nothing to wait for")][nth]);
+    const runtime = await open(host, shaped([]));
+    try {
+      expect((await step(runtime)).type).toBe("completed");
+      const params = paramsOf(bodies[0]!);
+      expect(params?.["type"]).toBe("object");
+      expect((params?.["anyOf"] as { title: string }[]).map((one) => one.title)).toEqual(["file@1", "job@2"]);
+      expect(JSON.stringify(params)).toContain('"status":{"type":"array","items":{"type":"string"}}');
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("不合 schema 的参数在登记时就被拒、说出哪一项，检查器自己的规则不看，也不等；合了才轮到它", async () => {
+    const looked: string[] = [];
+    const { host, bodies } = countedHost((nth) => [
+      calls("t1", "board-wait", { on: [{ kind: "external", checker: "job@2", params: { status: { item: "done" } } }], reason: "等作业" }),
+      says("refused; stopping"),
+    ][nth]);
+    const runtime = await open(host, shaped(looked));
+    try {
+      expect((await step(runtime)).type).toBe("completed");
+      expect(bodies[1]).toContain("does not take these parameters");
+      expect(bodies[1]).toContain("$.status");
+      expect(looked).toEqual([]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("没列出检查器的 App：params 和原来一样不带类型；列出的 schema 核不了就开不起 Runtime", async () => {
+    const { host, bodies } = countedHost((nth) => [says("nothing to wait for")][nth]);
+    const listed = shaped([]);
+    const runtime = await open(host, { describe: listed.describe, check: listed.check });
+    try {
+      expect((await step(runtime)).type).toBe("completed");
+      expect(paramsOf(bodies[0]!)).toEqual({ description: "external: what the checker should look at, in the shape that checker takes." });
+    } finally {
+      await runtime.shutdown();
+    }
+    const odd = shaped([]);
+    await expect(open(countedHost(() => undefined).host, { ...odd, describe: (id, version) => {
+      const one = odd.describe(id, version);
+      return one && { ...one, params: { type: "string", pattern: "^/" } };
+    } })).rejects.toMatchObject({ code: "MODEL_STRUCTURED_UNSUPPORTED" });
+  });
+});

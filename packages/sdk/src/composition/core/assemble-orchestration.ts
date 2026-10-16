@@ -36,6 +36,7 @@ import { createRegistryStore } from "../../runtime/core/index.js";
 import { runAgentLoop } from "../../agent/core/index.js";
 import { createChildStartBarrier } from "./subagent-recovery.js";
 import { createContinuationDriver } from "./continuations.js";
+import { checkedAgainstParams } from "./checker-params.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
 
 /**
@@ -407,7 +408,8 @@ export function assembleDeliveryAndWaits(
   });
   /** Steps waiting for a group of things — commands, answers, other steps, questions — with their runs over. */
   const waits = createWaitRegistry({
-    ...(input.conditionCheckers === undefined ? {} : { checkers: input.conditionCheckers }),
+    // 登记时先按检查器自己给的 schema 核参数，再轮到它自己的规则。
+    ...(input.conditionCheckers === undefined ? {} : { checkers: checkedAgainstParams(input.conditionCheckers) }),
     checkLane: {
       enqueue: async ({ key, session, dueAtMs, wait, generation }) => {
         await checkLane.enqueue({ key, sessionRef: session, work: { kind: WAIT_CHECK_KIND, payload: { wait, generation } }, dueAtMs, maxAttempts: 1 });

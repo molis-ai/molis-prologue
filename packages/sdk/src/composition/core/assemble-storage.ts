@@ -53,6 +53,7 @@ import {
   type PolicySnapshotStore,
 } from "../../effect-policy/core/index.js";
 import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
+import { checkerParamsOf } from "./checker-params.js";
 
 /**
  * 原 Review 是否仍能经 Resource 公开分块读口完整读出。
@@ -339,6 +340,8 @@ export function assembleCatalogs(
   const systemTools = resolveSystemTools({
     assembled,
     ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),
+    // 检查器各收什么参数：`board-wait` 的 `params` 照它们写类型。
+    checkerParams: checkerParamsOf(input.conditionCheckers),
   });
   const protocols = assembleProtocols(
     slotImpl<Parameters<typeof assembleProtocols>[0]>(assembly, input.slots, "model-protocol"),

@@ -1644,20 +1644,58 @@ function typedAskUserParameters(types: readonly PendingQuestionType[]): Record<s
  * 装配缺什么、Host 缺什么，都体现成 `available: false` + 一句原因，
  * 而不是把这一项从清单里摘掉。
  */
+/** 一个检查器收的参数：它的 id@version 和 schema。 */
+export interface CheckerParams {
+  readonly id: string;
+  readonly version: string;
+  readonly params: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * `board-wait` 的 `params` 换成各检查器自己的 schema，一项一个，标题写 id@version。
+ *
+ * 没有类型的 `params`，供应商按 schema 转换工具调用时只能猜：数组、布尔值会被写成别的形状。各项都是同一种类型时
+ * 外层也写上它，不读 `anyOf` 的供应商至少知道这是什么。真正的核对仍在登记时：先按名字对应的 schema，再按检查器自己的规则。
+ */
+function boardWaitParameters(base: Readonly<Record<string, unknown>>, checkers: readonly CheckerParams[]): Readonly<Record<string, unknown>> {
+  const record = (value: unknown): Readonly<Record<string, unknown>> =>
+    value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const properties = record(base["properties"]), on = record(properties["on"]), items = record(on["items"]);
+  const branches: Readonly<Record<string, unknown>>[] = checkers.map((one) => ({
+    ...one.params,
+    title: `${one.id}@${one.version}`,
+    description: `For checker ${one.id}@${one.version}.${typeof one.params["description"] === "string" ? ` ${one.params["description"]}` : ""}`,
+  }));
+  const types = new Set(branches.map((one) => one["type"]));
+  const shared = types.size === 1 && typeof branches[0]?.["type"] === "string" ? { type: branches[0]["type"] } : {};
+  return {
+    ...base,
+    properties: {
+      ...properties,
+      on: { ...on, items: { ...items, properties: { ...record(items["properties"]),
+        params: { description: "external: what the checker should look at, in the shape of the checker you name (titled with its id@version).", ...shared, anyOf: branches } } } },
+    },
+  };
+}
+
 export function resolveSystemTools(input: {
   readonly assembled: AssembledModules;
   /** Host 缺的能力，会让相应工具不可用。 */
   readonly missingCapabilities?: readonly string[];
   /** App 声明能渲染的题型。不给 = `ask-user` 用原来的参数。 */
   readonly askUserQuestionTypes?: readonly PendingQuestionType[];
+  /** App 登记的检查器各收什么参数（已核过是能用的 schema）。不给或为空 = `board-wait` 的 `params` 不带类型。 */
+  readonly checkerParams?: readonly CheckerParams[];
 }): readonly SystemToolAvailability[] {
   return BLUEPRINTS.map((blueprint) => {
     const typed = blueprint.name === "ask-user" && input.askUserQuestionTypes !== undefined;
+    const checkers = blueprint.name === "board-wait" && input.checkerParams !== undefined && input.checkerParams.length > 0 ? input.checkerParams : undefined;
     const registration: ToolRegistration = Object.freeze({
       name: blueprint.name,
       version: "1",
       description: typed ? TYPED_ASK_USER_DESCRIPTION : blueprint.description,
-      parameters: Object.freeze(typed ? typedAskUserParameters(input.askUserQuestionTypes ?? ["choice"]) : blueprint.parameters),
+      parameters: Object.freeze(typed ? typedAskUserParameters(input.askUserQuestionTypes ?? ["choice"])
+        : checkers !== undefined ? boardWaitParameters(blueprint.parameters, checkers) : blueprint.parameters),
       effectKind: blueprint.effectKind,
       timeoutMs: 30_000,
       idempotency: blueprint.effectKind === "safe-read" ? "pure" : "none",

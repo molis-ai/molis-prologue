@@ -13,6 +13,7 @@ export {
   BOUND_ONLY_TOOL_NAMES,
   SYSTEM_TOOL_NAMES,
   type SystemToolAvailability,
+  type CheckerParams,
   type SystemToolName,
 } from "./system.js";
 export {
