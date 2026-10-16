@@ -35,6 +35,7 @@
 - [`context-micro-compaction.md`](./context-micro-compaction.md)：done（2026-09-30，对照别家 harness 第 12 项：旧工具观察微压缩）。
 - [`host-storage-exclusive-owner.md`](./host-storage-exclusive-owner.md)：done（2026-10-09，独占写主人重开时清掉死去主人的写声明；消费 App 升级评估）。
 - [`resource-revoke-discard.md`](./resource-revoke-discard.md)：done（2026-10-15，撤销和回收先作废资源索引，再用 `discard` unlink 密文块；不进队列，不改 `NodeStorage.write`）。
+- [`found-tools-declared.md`](./found-tools-declared.md)：in review（2026-10-16，延后的工具不搜也调得动、搜过的之后照常声明；检查器说出参数形状，`board-wait` 照它写类型；不进队列）。
 - [`micro-compaction-receipts.md`](./micro-compaction-receipts.md)：done（2026-10-09，微压缩不收改世界那一笔的回执；消费 App 升级评估第 5 项）。
 - [`evidence-turn-changes.md`](./evidence-turn-changes.md)：done（2026-09-30，对照别家 harness 第 13 项：Turn 级变更摘要）。
 - [`memory-auto-promotion.md`](./memory-auto-promotion.md)：done（2026-09-30，对照别家 harness 第 14 项：自动记忆提炼与伪标记中和）。

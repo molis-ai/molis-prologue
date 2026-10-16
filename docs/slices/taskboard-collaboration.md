@@ -495,7 +495,7 @@ interface CollaborationHost {
   - **队列道**：检查走本机持久队列的另一道（存储种类 `wait-checks`，作业种类 `prologue:wait-check`），不经 App 的 `onQueuedWork`，也不和 App 的排队工作串在一起；条目只存等待、检查代次与到期时刻。App 的队列拒收 `prologue:` 开头的种类（新码 `QUEUE_KIND_RESERVED`）。关机时这一道的定时器也拆掉。
   - **重开**：先读回队列道，再读回等待；还在等的、带外部条件的等待检查代次 +1（上一笔在途的作废），当下排一回，不追赶错过的；停查了的不再排。
   - **模型**：`board-wait` 的条件多一种 `external`：模型只给 `checker`（`id@version`，只能是 App 登记过的）与 `params`，节奏由 App 定。检查从不经过模型；等的时候不起跑、不发事件给模型。
-  - **与合同的出入**：参数校验由检查器自己声明的 `checkParams` 做（SDK 没有通用的 JSON schema 校验器，不为这一处造一个），SDK 只管大小上限；配置在 `config.waits.external`（等待的配置从 P2h 起就在顶层 `waits`）；`schedule` 在登记输入里可省、存下的是夹过的；所有等待的检查共用一道，依次跑、每回受 `timeoutMs` 约束。
+  - **与合同的出入**：参数校验由检查器自己声明的 `checkParams` 做，SDK 只管大小上限（2026-10-16 起检查器还可以给参数 schema，见 [`found-tools-declared.md`](./found-tools-declared.md)：`board-wait` 照它写类型，登记时先按它核）；配置在 `config.waits.external`（等待的配置从 P2h 起就在顶层 `waits`）；`schedule` 在登记输入里可省、存下的是夹过的；所有等待的检查共用一道，依次跑、每回受 `timeoutMs` 约束。
   - 证据：
     - `test/taskboard-external-checks.test.ts`（新，9 条）：登记被拒的六种；节奏（首查下限、加倍、上限，请求带位置、等待、代次、第几次）；一回在途时不另起；四态、抛错 / 超时 / 答非所问、连续 `unknown` 停查、`refused` 停查；作废（另一代、取消时中止、步骤不再持有、过了截止）；重开代次 +1 只补一回；Runtime 里模型用 `board-wait` 等外部条件，检查器几回 `pending` 期间模型请求增量为 0、满足后恰好一轮接续，钟停着时检查仍按节奏，App 的队列拒收 `prologue:` 种类。
     - `test/taskboard-external-checks.live.test.ts`（新，真实 Node Host）：App 的文件检查器（只读、限在一个目录、读 4 KB 以内）；重启前几回 `pending`，写入文件后重开，代次 2、只补一回，满足，接续 `eligible`。
