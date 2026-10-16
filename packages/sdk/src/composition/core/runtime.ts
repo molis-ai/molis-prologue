@@ -303,6 +303,11 @@ export interface Runtime {
     /** 连接 / 握手过程中取消。迟到的握手不得把连接改回 connected。 */
     readonly signal?: AbortSignal;
   }): Promise<McpSnapshot>;
+  /** Re-read declared capabilities on the same live session. Does not reconnect or adopt tools into a Run. */
+  refreshMcp(input: {
+    readonly ref: ExactRef<"mcp-connection">;
+    readonly signal?: AbortSignal;
+  }): Promise<McpSnapshot>;
   /**
    * 断开并等到本次 Runtime 拥有的传输收回。
    *

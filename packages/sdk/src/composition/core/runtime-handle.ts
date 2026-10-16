@@ -5,7 +5,7 @@
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { runtimeStartAgentRun } from "./start-agent-run.js";
-import { runtimeConnectMcp, runtimeReadMcpResource, runtimeReadMcpPrompt, runtimeAdoptMcpTools } from "./runtime-mcp.js";
+import { runtimeRefreshMcp, runtimeConnectMcp, runtimeReadMcpResource, runtimeReadMcpPrompt, runtimeAdoptMcpTools } from "./runtime-mcp.js";
 import { runtimeParseResource, runtimeParseDocument, runtimeExtractFromSource, runtimeIngestSourceFrom, runtimeDiscoverSkillsIn } from "./runtime-resources.js";
 import { runtimeShutdown, runtimeListOpenWork, runtimeAcceptInjection } from "./runtime-lifecycle.js";
 import { runtimeHeartbeats, runtimeSessions, runtimeCredentials, runtimeProbeModel, runtimeCreateSystemToolRunner } from "./runtime-facades.js";
@@ -333,6 +333,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     createSystemToolRunner: (rootRef) => runtimeCreateSystemToolRunner(scope, rootRef),
     createMutator(request): WorkspaceMutator { return makeMutator(request); },
     connectMcp: (input) => runtimeConnectMcp(scope, input),
+    refreshMcp: (input) => runtimeRefreshMcp(scope, input),
 
     async disconnectMcp(ref): Promise<void> {
       assertReady(cells.state);

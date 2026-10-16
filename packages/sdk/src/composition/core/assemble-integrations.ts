@@ -28,7 +28,7 @@ import {
 import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/core/index.js";
 import { createUsageLedger } from "../../model/core/index.js";
 import { redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
-import { isPrologueError, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
+import { mintRef, isPrologueError, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import type { EffectOrigin } from "../../effect-policy/core/index.js";
 
@@ -151,7 +151,7 @@ export function assembleHooksAndMcp(
       ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus())
       : unavailableHookBus(assembly.slots["hook-transport"].state);
   const skills = createSkillRegistry();
-  const mcpLifecycle = createMcpLifecycle();
+  const mcpLifecycle = createMcpLifecycle((connectionId) => mcp.snapshotOf(mintRef("mcp-connection", connectionId)).tools);
   const mcpShutdown = new AbortController();
   const mcp = createMcpRegistry({
     onInvalidate: (ref) => mcpLifecycle.revoke(ref.id),
