@@ -210,8 +210,12 @@ describe("那个搜索入口", () => {
      */
     const kit = await bench(10);
     kit.turns.push(call("t1", "calendar-list-events", { who: "me" }), done);
-    const { results } = await runOnceCapturing(kit);
+    const { events, results } = await runOnceCapturing(kit);
+    // 两道门都过了：Model 那道门没有整批拒（没有「没声明」的纠正），调用进了工具链。
+    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toEqual([]);
+    expect(events.some((event) => event.startsWith("tool-call:") && event.includes('"calendar-list-events"'))).toBe(true);
     // 没有执行器,所以它会报「这个工具没有实现」——**不是**「你没取过形状」。
+    expect(results).toHaveLength(1);
     expect(results.join("\n")).not.toContain("find-tools");
     await kit.runtime.shutdown();
   }, 30_000);

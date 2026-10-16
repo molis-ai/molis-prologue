@@ -69,6 +69,11 @@ export interface AgentLoopInput {
      */
     readonly toolSpecs: () => readonly ToolSpec[];
     /**
+     * 这一轮**只列了名字**的延后工具（名字在 `find-tools` 的说明里）。请求不带它们的形状，模型照名字直接调照收，
+     * 参数仍按真 schema 核。同样每一轮现取。不给就是没有。
+     */
+    readonly listedToolNames?: () => readonly string[];
+    /**
      * 这一轮的**前缀**：打好的包和它的指纹。
      *
      * **每一轮现取**，和上面那份工具名单同一个道理：同 Run 接管之后

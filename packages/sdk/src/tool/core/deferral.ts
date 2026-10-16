@@ -34,6 +34,14 @@ import { createPrologueError } from "../../kernel/core/index.js";
  * 加那道闩要多记一本「这一轮它看过哪几份 schema」的账，而那本账**跨不过
  * 重启、也跨不过分支**：一条恢复出来的 Run 会突然「没看过」它上一轮刚用
  * 过的工具。一本会说谎的账比没有这本账坏。
+ *
+ * 放行要 Model 那道门也认：只列了名字的随请求一起给它（`listedTools`）。
+ *
+ * ## 取过的从下一次请求起照常声明
+ *
+ * 大多数模型不调 `tools` 里没有的名字。所以 `find-tools` 交出过形状的，
+ * 之后的请求照常带上它——这只多一份声明，不拦没取过的。账记在 Run 的
+ * `tools-found` 事件上，重启、分支、回放都照事件来（装配根的 `toolSpecs`）。
  */
 
 export interface ToolSpec {

@@ -136,6 +136,8 @@ export interface AgentLaunch {
     readonly split: DeferredSplit;
   };
   readonly toolSpecs: () => ToolSpecs;
+  /** 这一轮只列了名字的延后工具：请求不带它们的形状，模型照名字调用照收。 */
+  readonly listedToolNames: () => readonly string[];
 
   // ── 上下文与策略快照
   readonly promptMessages: readonly ModelMessage[];
