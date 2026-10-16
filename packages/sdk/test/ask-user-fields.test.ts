@@ -24,7 +24,7 @@ const MEETING: readonly PendingQuestion[] = [
     default: [0],
   },
   { index: 1, id: "agenda", type: "text", prompt: "要讨论什么？", options: [], multiline: true, maxLength: 200 },
-  { index: 2, id: "minutes", type: "number", prompt: "开多久（分钟）？", options: [], integer: true, min: 15, max: 120, default: 30 },
+  { index: 2, id: "minutes", type: "number", prompt: "开多久？", options: [], integer: true, min: 15, max: 120, default: 30, unit: "分钟" },
   { index: 3, id: "day", type: "date", prompt: "哪一天？", options: [], min: "2026-10-12", max: "2026-10-16" },
   { index: 4, id: "starts", type: "datetime", prompt: "几点开始？", options: [], required: false },
   { index: 5, id: "goals", type: "reference", prompt: "关联哪些 Goal？", options: [], refKinds: ["goal"], multiple: true, maxCount: 2 },
@@ -152,6 +152,22 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
     expect((await open([{ index: 0, prompt: "c", options: [{ index: 0, label: "a" }], default: [3] }])).message).toContain("valid option numbers");
   });
 
+  it("数字题的单位只用来显示：只有数字题收，一行、有界；答案仍是不带单位的数", async () => {
+    const { pendings, now } = await ledger();
+    const open = (questions: readonly PendingQuestion[]) =>
+      failure(() => pendings.open({ kind: "questionnaire", why: "?", questions, ttlMs: 1_000 }, now));
+    const number = { index: 0, type: "number", prompt: "多久？", options: [], max: 240 } as const;
+    expect((await open([{ index: 0, type: "text", prompt: "t", options: [], unit: "分钟" }])).message).toContain('"unit" does not apply');
+    for (const unit of ["", "  ", "分\n钟", "x".repeat(25)]) {
+      expect((await open([{ ...number, unit }])).message).toContain("unit must be one line");
+    }
+    const opened = await pendings.open({ kind: "questionnaire", why: "?", questions: [{ ...number, unit: "分钟" }], ttlMs: 60_000 }, now);
+    expect(opened.questions[0]?.unit).toBe("分钟");
+    expect(validateQuestionnaireAnswer(opened.questions, [{ question: 0, value: "30 分钟" }]).map((p) => p.reason)).toEqual(["not-a-number"]);
+    expect(validateQuestionnaireAnswer(opened.questions, [{ question: 0, value: 241 }]).map((p) => p.reason)).toEqual(["too-large"]);
+    expect(validateQuestionnaireAnswer(opened.questions, [{ question: 0, value: 30 }])).toEqual([]);
+  });
+
   it("带类型的问卷跨重启：题目与答案原样读回，读回的那一笔答得动", async () => {
     const host = createMemoryHost();
     const first = await ledger(host);
@@ -193,7 +209,14 @@ describe("能力感知：App 声明能渲染的题型", () => {
     expect(Object.keys(items)).toContain("min");
     expect(Object.keys(items)).not.toContain("refKinds");
     expect(Object.keys(items)).not.toContain("integer");
+    expect(Object.keys(items)).not.toContain("unit");
     await typed.shutdown();
+
+    const numbers = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "number"] } } });
+    const withNumber = (askUser(numbers).parameters as { properties: { questions: { items: { properties: Record<string, { type?: string }> } } } })
+      .properties.questions.items.properties;
+    expect(withNumber.unit?.type).toBe("string");
+    await numbers.shutdown();
   });
 
   it("名单要含 choice、不重复、在闭集里", async () => {
@@ -310,6 +333,22 @@ describe("Agent 循环里的带类型的题", () => {
       // 第四刀：结果带问题编号，模型才能在处理说明里指向它。
       pending: event.pendingRef.id,
     });
+    await runtime.shutdown();
+  });
+
+  it("数字题带单位：等待里的题写着单位，答案作为数交回", async () => {
+    const { runtime, seen, result } = await run(
+      { why: "番茄钟要多久", questions: [{ id: "length", type: "number", prompt: "多久？", integer: true, max: 240, unit: "分钟" }] },
+      ["choice", "number"],
+    );
+    await waitUntil(() => seen.some((event) => event.type === "awaiting-input" || event.type === "tool-result"));
+    const event = seen.find((one) => one.type === "awaiting-input") as Extract<ModelEvent, { type: "awaiting-input" }> | undefined;
+    expect(event, result()).toBeDefined();
+    const pending = runtime.effects.pendings.get(event!.pendingRef)!;
+    expect(pending.questions[0]).toMatchObject({ id: "length", type: "number", max: 240, unit: "分钟" });
+    await runtime.effects.pendings.answer(event!.pendingRef, { kind: "questionnaire", answers: [{ question: 0, value: 25 }] }, await runtime.readClock());
+    await waitUntil(() => seen.some((one) => one.type === "completed"));
+    expect(JSON.parse(result() ?? "{}").picked).toEqual([{ question: 0, labels: [], id: "length", type: "number", value: 25 }]);
     await runtime.shutdown();
   });
 

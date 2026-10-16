@@ -81,6 +81,11 @@ export interface PendingQuestion {
   readonly max?: number | string;
   /** 数字题：只收整数。 */
   readonly integer?: boolean;
+  /**
+   * 数字题：答案的单位，提问的一方的写法（如「分钟」）。**只用来显示**，挨着输入框写出来；答案仍是一个
+   * 不带单位的数，不换算。不写就是没有单位。
+   */
+  readonly unit?: string;
   /** 对象引用题：要哪几类对象。种类的词汇归 App。 */
   readonly refKinds?: readonly string[];
   /** 对象引用题多选时最多几个。 */
@@ -103,6 +108,7 @@ export const QUESTIONNAIRE_LIMITS = Object.freeze({
   maxRefKinds: 10,
   maxRefKindChars: 64,
   maxReferences: 20,
+  maxUnitChars: 24,
   maxReferenceChars: 200,
 });
 
@@ -468,6 +474,7 @@ export function freezeQuestions(
         ...(one.min === undefined ? {} : { min: one.min }),
         ...(one.max === undefined ? {} : { max: one.max }),
         ...(one.integer === undefined ? {} : { integer: one.integer }),
+        ...(one.unit === undefined ? {} : { unit: one.unit }),
         ...(one.refKinds === undefined ? {} : { refKinds: Object.freeze([...one.refKinds]) }),
         ...(one.maxCount === undefined ? {} : { maxCount: one.maxCount }),
       }),
@@ -486,6 +493,7 @@ const OWN_FIELDS: Readonly<Record<string, readonly PendingQuestionType[]>> = Obj
   multiline: ["text"],
   maxLength: ["text"],
   integer: ["number"],
+  unit: ["number"],
   min: ["number", "date", "datetime"],
   max: ["number", "date", "datetime"],
   refKinds: ["reference"],
@@ -523,6 +531,10 @@ function assertConstraints(question: PendingQuestion, type: PendingQuestionType)
         malformed(`Question ${question.index}'s bounds must be numbers.`);
       }
     }
+  }
+  if (type === "number" && question.unit !== undefined && (typeof question.unit !== "string"
+    || question.unit.trim().length < 1 || question.unit.length > QUESTIONNAIRE_LIMITS.maxUnitChars || /[\r\n]/.test(question.unit))) {
+    malformed(`Question ${question.index}'s unit must be one line of 1 to ${QUESTIONNAIRE_LIMITS.maxUnitChars} characters.`);
   }
   if (type === "date" || type === "datetime") {
     for (const bound of [question.min, question.max]) {
@@ -602,7 +614,7 @@ export function assertQuestionsAreBounded(questions: readonly PendingQuestion[] 
     }
     const present: Readonly<Record<string, unknown>> = {
       allowOther: one.allowOther, multiple: one.multiple, multiline: one.multiline, maxLength: one.maxLength,
-      integer: one.integer, min: one.min, max: one.max, refKinds: one.refKinds, maxCount: one.maxCount,
+      integer: one.integer, unit: one.unit, min: one.min, max: one.max, refKinds: one.refKinds, maxCount: one.maxCount,
     };
     for (const [field, owners] of Object.entries(OWN_FIELDS)) {
       if (present[field] !== undefined && !owners.includes(type)) {
