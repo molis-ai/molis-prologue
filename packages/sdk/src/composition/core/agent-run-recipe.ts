@@ -23,6 +23,36 @@ import {
   type DeferredSplit,
 } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
+import type { PackParameterBranches } from "./session-pack-bindings.js";
+
+/**
+ * 登记时那一份参数，加上这条会话给的分支。
+ *
+ * 只换点了名的属性，换成 `anyOf: [...分支, 登记时那一份]`。顶层的参数名和必填项一个不变：Tool 那道门按登记
+ * 核的正是这两样，所以声明和核对说的是同一件事，分支只多告诉模型几种写法长什么样。点了登记里没有的属性
+ * 就是 App 写错了，这次请求整体失败，不悄悄丢掉。
+ */
+function withBranches(
+  one: ToolRegistration,
+  branches: ReturnType<PackParameterBranches>,
+): Readonly<Record<string, unknown>> {
+  if (branches === undefined) return one.parameters;
+  const properties = ((one.parameters as { properties?: Record<string, unknown> }).properties ?? {});
+  const changed: Record<string, unknown> = {};
+  for (const [name, list] of Object.entries(branches)) {
+    const base = properties[name];
+    if (base === undefined || typeof base !== "object" || base === null) {
+      throw createPrologueError("SCENARIO_PACK_INVALID", `This session added branches to "${name}", which "${one.name}" does not declare.`);
+    }
+    if (!Array.isArray(list) || list.some((each) => typeof each !== "object" || each === null || Array.isArray(each))) {
+      throw createPrologueError("SCENARIO_PACK_INVALID", `The branches for "${name}" of "${one.name}" must be JSON Schema objects.`);
+    }
+    if (list.length === 0) continue;
+    const said = (base as { description?: unknown }).description;
+    changed[name] = { ...(typeof said === "string" ? { description: said } : {}), anyOf: [...list, base] };
+  }
+  return Object.keys(changed).length === 0 ? one.parameters : { ...one.parameters, properties: { ...properties, ...changed } };
+}
 
 /**
  * 这一轮**告诉模型有哪些工具**。
@@ -43,6 +73,8 @@ function visibleToolSpecs(input: {
   readonly catalogTools: readonly ToolRegistration[];
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly character: { readonly tools: readonly string[] };
+  /** 这条会话自己包里的工具加的分支（见 `withBranches`）。别的登记不问。 */
+  readonly branchesFor?: (name: string) => ReturnType<PackParameterBranches>;
 }): readonly { name: string; description: string; parameters: Readonly<Record<string, unknown>> }[] {
   const characterTools = new Set(input.character.tools);
   /*
@@ -77,7 +109,7 @@ function visibleToolSpecs(input: {
     ...input.catalogTools.filter((one) => passes(one.name)).map((one) => ({
       name: one.name,
       description: one.description,
-      parameters: one.parameters,
+      parameters: input.branchesFor === undefined ? one.parameters : withBranches(one, input.branchesFor(one.name)),
     })),
   ];
 }
@@ -316,6 +348,7 @@ export function bindAgentTools(
     | "visibleHere"
     | "skillSnapshot"
     | "frozen"
+    | "installed"
   >,
   runCells: RunCells,
 ): Pick<
@@ -334,7 +367,7 @@ export function bindAgentTools(
     posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
     characters, makeMutator,
   } = scope;
-  const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen } = launch;
+  const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen, installed } = launch;
 
   // 二、模式限制 ∩ 这一份根的档位。
   /**
@@ -459,6 +492,13 @@ export function bindAgentTools(
           }]),
           deferred: split.deferred,
         });
+  /*
+   * 这条会话给自己包里的工具加的分支，每次组请求时现问：该加哪几份常常取决于这一跑走到了哪。只问自己包里的，
+   * MCP、App 直接登记的和别的包的都不问。
+   */
+  const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+  const branches = installed?.parameterBranches;
+  const branchesFor = branches === undefined ? undefined : (name: string) => (own.has(name) ? branches(name) : undefined);
   const splitSpecs = (): {
     readonly all: ReturnType<typeof visibleToolSpecs>;
     readonly split: DeferredSplit;
@@ -476,6 +516,7 @@ export function bindAgentTools(
       catalogTools: visibleCatalog(),
       frozen,
       character: grantedTools.length < 1 ? runCells.character : { tools: [...runCells.character.tools, ...grantedTools] },
+      ...(branchesFor === undefined ? {} : { branchesFor }),
     });
     return {
       all,

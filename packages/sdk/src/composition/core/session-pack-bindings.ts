@@ -45,12 +45,25 @@ export interface PackRoster {
   readonly missingSkills: ReadonlyMap<string, readonly string[]>;
 }
 
+/**
+ * 这条会话给自己包里某个工具的某个参数**加的分支**：属性名 → 几份 JSON Schema。
+ *
+ * 每一次组请求时现问一次，因为该加哪几份常常取决于这一跑走到了哪（比如找过了哪几样东西）。
+ * 声明出去的是 `anyOf: [...分支, 登记时那一份]`：登记时那一份永远在，顶层的参数名和必填项一个不变，
+ * 所以 Tool 那道门照旧按登记核，分支只多告诉模型「这几种写法长什么样」。
+ */
+export type PackParameterBranches = (
+  tool: string,
+) => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
+
 /** 一条会话当前对下一次 Run 生效的包与执行器。 */
 export interface SessionPackBinding {
   readonly installed: InstalledPack;
   readonly pack: ScenarioPack;
   readonly executors: ReadonlyMap<string, ToolRunner>;
   readonly roster: PackRoster;
+  /** 和执行器一样是这条会话的活对象，开跑时冻的是这个引用。 */
+  readonly parameterBranches?: PackParameterBranches;
 }
 
 /**
@@ -138,6 +151,7 @@ interface SessionPackBindInput {
   readonly pack: ScenarioPack;
   /** 省略和显式 `undefined` 都是「这条会话没给执行器」。 */
   readonly executors?: Readonly<Record<string, ToolRunner>> | undefined;
+  readonly parameterBranches?: PackParameterBranches | undefined;
 }
 
 /** 调用方随后改原对象碰不到这份。 */
@@ -212,7 +226,10 @@ export function bindSessionPack(input: SessionPackBindInput): SessionPackBinding
       characters: input.characters,
       skillRefOf: input.skillRefOf,
     });
-    return { installed, pack, executors, roster };
+    return {
+      installed, pack, executors, roster,
+      ...(input.parameterBranches === undefined ? {} : { parameterBranches: input.parameterBranches }),
+    };
   } catch (error) {
     revertNames();
     throw error;
@@ -237,5 +254,6 @@ export function freezeSessionPackBinding(
       planFirst: binding.roster.planFirst,
       missingSkills: new Map(binding.roster.missingSkills),
     },
+    ...(binding.parameterBranches === undefined ? {} : { parameterBranches: binding.parameterBranches }),
   };
 }

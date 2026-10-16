@@ -55,7 +55,7 @@ import type { StdioServerSpec } from "../../mcp/plugin/stdio.js";
 import type { HttpServerSpec } from "../../mcp/plugin/http.js";
 import type { HookBus } from "../../hooks/core/index.js";
 import type { ScenarioPack } from "../../scenario-pack/core/index.js";
-import type { PackRoster } from "./session-pack-bindings.js";
+import type { PackParameterBranches, PackRoster } from "./session-pack-bindings.js";
 import type {
   UsageBudget,
   UsageEntry,
@@ -858,6 +858,12 @@ export interface Runtime {
        * 只属于这一条会话。缺了当前这条所需的，create 整体失败。
        */
       readonly executors?: Readonly<Record<string, ToolRunner>>;
+      /**
+       * 给包里某个工具的某个参数加分支，每次组请求时现问。只改模型看到的声明：
+       * 登记时那一份留在分支里，顶层参数名与必填项不变，调用照旧按登记核。
+       * 只问这一条会话自己包里的工具；点了登记里没有的参数，那次请求整体失败。
+       */
+      readonly parameterBranches?: PackParameterBranches;
     }): Promise<Session>;
     /**
      * 按精确引用打开。异应用和已清除的都返回 `undefined`。
@@ -872,6 +878,8 @@ export interface Runtime {
       options?: {
         readonly pack?: ScenarioPack;
         readonly executors?: Readonly<Record<string, ToolRunner>>;
+        /** 同 `create` 的那一项；跟着 `pack` 一起换，没给 `pack` 时不看它。 */
+        readonly parameterBranches?: PackParameterBranches;
       },
     ): Promise<Session | undefined>;
     /**

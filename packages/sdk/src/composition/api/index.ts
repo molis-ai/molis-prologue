@@ -19,7 +19,7 @@ export {
   type ShutdownReceipt,
 } from "../core/index.js";
 export type { AgentContextOptions } from "../core/index.js";
-export type { PackRoster } from "../core/index.js";
+export type { PackParameterBranches, PackRoster } from "../core/index.js";
 export type {
   FrozenSubagentGrant,
   FrozenSubagentWorkspaces,
