@@ -43,6 +43,13 @@ export interface WaitArrangement {
   readonly deadlineMs: number;
   /** May the step go on by itself once satisfied; when not, it stops at eligible for a person. The App can force it off. */
   readonly autoContinue: boolean;
+  /**
+   * What follows the wait. `continue` (the default): the step's continuation, as above. `end-step`: the App's wait on a step
+   * nobody runs (a job the App watches): no continuation is written, and the wait's end is the step's (satisfied → succeeded,
+   * failed or expired → failed, or blocked with `onFailure: "block"`, needs-reconciliation → needs-reconciliation); a
+   * cancelled one leaves the step as it was. `autoContinue` and `onEarlyContinue` mean nothing to it.
+   */
+  readonly afterwards?: "continue" | "end-step";
 }
 
 export type ObservationStatus = "pending" | "satisfied" | "failed" | "unknown";
@@ -102,13 +109,13 @@ export interface WaitSources {
   holds(board: string, node: string, wait: string): boolean;
 }
 
-/** The board's side of a wait: arming the step's continuation, and settling it once the wait is over. */
+/** The board's side of a wait: arming the step's continuation (or, for a wait that ends its step, only its reference), and settling it once the wait is over. */
 export interface WaitBoard {
-  arm(input: { readonly scope: WaitArrangement["scope"]; readonly wait: ExactRef<"wait">; readonly target: ExactRef<"session">; readonly auto: boolean }): Promise<unknown>;
+  arm(input: { readonly scope: WaitArrangement["scope"]; readonly wait: ExactRef<"wait">; readonly target: ExactRef<"session">; readonly auto: boolean; readonly ends?: true }): Promise<unknown>;
   /** A step the wait was waiting on, cancelled because the person went on early with `onEarlyContinue: "cancel"`. */
   cancelStep(input: { readonly board: string; readonly node: string; readonly note: string }): Promise<unknown>;
   settle(input: { readonly board: string; readonly node: string; readonly wait: ExactRef<"wait">; readonly outcome: WaitSettlement;
-    readonly onFailure: "block" | "continue"; readonly reason?: { readonly code: string; readonly note?: string } }): Promise<unknown>;
+    readonly onFailure: "block" | "continue"; readonly reason?: { readonly code: string; readonly note?: string }; readonly atMs?: number }): Promise<unknown>;
 }
 
 export interface WaitLimits {
@@ -151,7 +158,8 @@ export interface WaitRegistry {
   /**
    * Register a step's wait. Written in order, each awaited, all or nothing: the board (the step's wait reference and an
    * armed continuation), the wait, then a first look at every condition. When the group is already decided the result
-   * comes back at once (`already`), the continuation is cancelled and the run does not yield.
+   * comes back at once (`already`), the continuation is cancelled and the run does not yield. A wait that ends its step
+   * (`afterwards: "end-step"`, the App's only) writes no continuation; already decided, it ends the step at once.
    */
   arm(input: {
     readonly session: ExactRef<"session">;
@@ -169,7 +177,7 @@ export interface WaitRegistry {
   /**
    * The person goes on before it is over: the wait is cancelled the same way (observations as they were, nothing counted
    * as satisfied), and the step's continuation becomes eligible at once. With `onEarlyContinue: "cancel"` the steps it
-   * waited on that have not ended are cancelled too.
+   * waited on that have not ended are cancelled too. A wait that ends its step has nothing to go on with: refused.
    */
   continueEarly(id: string, nowMs: number, note?: string): Promise<HeldWait>;
   /**
@@ -388,7 +396,7 @@ export function createWaitRegistry(input: {
     inFlight.delete(wait.ref.id);
     const ended = await keep({ ...wait, state, observations, settledAtMs: nowMs, ...(note === undefined ? {} : { note }),
       ...(outcome === "continued" ? { continued: true as const } : {}) }, "settled");
-    await input.board.settle({ board: wait.scope.board, node: wait.scope.node, wait: wait.ref, outcome, onFailure: wait.onFailure,
+    await input.board.settle({ board: wait.scope.board, node: wait.scope.node, wait: wait.ref, outcome, onFailure: wait.onFailure, atMs: nowMs,
       ...(state === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
     return ended;
   };
@@ -444,6 +452,10 @@ export function createWaitRegistry(input: {
       if (!Number.isFinite(arrangement.deadlineMs) || arrangement.deadlineMs <= nowMs || arrangement.deadlineMs - nowMs > limits.maxDeadlineMs) {
         invalid(`A wait's deadline is in the future and at most ${String(limits.maxDeadlineMs)} ms away.`);
       }
+      const ends = arrangement.afterwards === "end-step";
+      if (arrangement.afterwards !== undefined && !ends && arrangement.afterwards !== "continue") invalid('What follows a wait is "continue" or "end-step".');
+      // A run's own wait is for going on from: only the App ends a step with one.
+      if (ends && request.by !== "app") invalid("Only the App's wait ends its step; a run's wait goes on from it.");
       const reason = request.reason.trim();
       if (reason.length < 1) invalid("Say what the step waits for.");
       if (reason.length > limits.maxReasonChars) invalid(`A wait's reason is at most ${String(limits.maxReasonChars)} characters.`);
@@ -467,8 +479,9 @@ export function createWaitRegistry(input: {
         ...(request.run === undefined ? {} : { run: request.run }), reason, by: request.by ?? "agent", state: "waiting",
         observations: arrangement.on.map(() => ({ status: "pending" as const, atMs: nowMs })), createdAtMs: nowMs,
       };
-      // ① the board: the step's wait reference and an armed continuation (refused when the step already waits).
-      await input.board.arm({ scope: arrangement.scope, wait: wait.ref, target: request.session, auto: arrangement.autoContinue });
+      // ① the board: the step's wait reference and an armed continuation (refused when the step already waits); for a wait
+      // that ends its step, the reference only.
+      await input.board.arm({ scope: arrangement.scope, wait: wait.ref, target: request.session, auto: arrangement.autoContinue, ...(ends ? { ends: true as const } : {}) });
       // ② the wait itself. A write that does not land undoes ①, so nothing is left armed on a wait that does not exist.
       let armed: HeldWait;
       try {
@@ -486,7 +499,9 @@ export function createWaitRegistry(input: {
         return { wait: observed, already: false };
       }
       const ended = await keep({ ...armed, state: first.end, observations: first.observations, settledAtMs: nowMs }, "settled");
-      await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: "result-first", onFailure: arrangement.onFailure });
+      // Nobody runs a step its wait ends, so there is no run to hand the result to: the step ends with it now.
+      await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: ends ? OUTCOME[first.end] : "result-first",
+        onFailure: arrangement.onFailure, atMs: nowMs, ...(ends && first.end === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
       return { wait: ended, already: true };
     },
 
@@ -530,6 +545,9 @@ export function createWaitRegistry(input: {
     continueEarly(id, nowMs, note) {
       return inTurn(async () => {
         const wait = open(id);
+        if (wait.afterwards === "end-step") {
+          throw createPrologueError("TASKBOARD_CONFLICT", `Wait ${id} ends its step; nothing goes on from it early. Cancel it instead.`);
+        }
         const ended = await settle(wait, "cancelled", wait.observations, nowMs, note ?? "went on before it was over", "continued");
         if (wait.onEarlyContinue === "cancel") {
           for (const [index, condition] of wait.on.entries()) {

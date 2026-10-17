@@ -115,3 +115,61 @@ describe("步骤上的等待与接续：登记时 armed，等待落定后由它�
     expect(step(boards, board.ref).endedAtMs).toBe(1_234);
   });
 });
+
+describe("了结步骤的等待（docs/slices/app-wait-ends-step.md）：只有引用、没有接续，等待的终态就是步骤的终态", () => {
+  const ends = { ends: true as const };
+  it("登记：只写带 ends 的引用；已有等待、有活着的尝试、接续还要接着干的步骤都拒绝", async () => {
+    const boards = store();
+    const board = await running(boards, [{ id: "a", title: "a", ...NODE, assignee: me }, { id: "b", title: "b", ...NODE, assignee: me }, { id: "c", title: "c", ...NODE, assignee: me }]);
+    for (const id of ["b", "c"]) await boards.transition({ ref: board.ref, nodeId: id, to: "running" });
+    await boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait: mintRef("wait", "w1"), target: me, auto: true, ...ends });
+    expect([step(boards, board.ref).wait, step(boards, board.ref).continuation]).toEqual([{ ref: mintRef("wait", "w1"), ends: true }, undefined]);
+    await expect(boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait: mintRef("wait", "w2"), target: me, auto: true })).rejects.toMatchObject({ code: "WAIT_ALREADY_ARMED" });
+    await expect(boards.beginAttempt({ ref: board.ref, expectedVersion: boards.get(board.ref).version, nodeId: "a", attempt: { session: me, requestKey: "k" }, atMs: 1 }))
+      .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    await boards.beginAttempt({ ref: board.ref, expectedVersion: boards.get(board.ref).version, nodeId: "b", attempt: { session: me, requestKey: "k" }, atMs: 1 });
+    await expect(boards.armWait({ ref: board.ref, scope: { node: "b", generation: 1 }, wait: mintRef("wait", "w3"), target: me, auto: true, ...ends })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    await boards.armWait({ ref: board.ref, scope: { node: "c", generation: 1 }, wait: mintRef("wait", "w4"), target: me, auto: true });
+    await boards.settleWait({ ref: board.ref, nodeId: "c", wait: mintRef("wait", "w4"), outcome: "satisfied", onFailure: "block" });
+    await expect(boards.armWait({ ref: board.ref, scope: { node: "c", generation: 1 }, wait: mintRef("wait", "w5"), target: me, auto: true, ...ends })).rejects.toMatchObject({ code: "TASKBOARD_CONTINUATION_CONFLICT" });
+    expect([step(boards, board.ref, "b").wait, step(boards, board.ref, "c").continuation?.state]).toEqual([undefined, "eligible"]);
+  });
+
+  it("落定：running 的步骤跟着等待结束，结束的时刻是 atMs；取消不动步骤；不在 running 的只清引用", async () => {
+    const outcomes = [
+      ["satisfied", "block", "succeeded", 7],
+      ["failed", "continue", "failed", 7],
+      ["failed", "block", "blocked", undefined],
+      ["expired", "continue", "failed", 7],
+      ["needs-reconciliation", "block", "needs-reconciliation", undefined],
+      ["cancelled", "block", "running", undefined],
+    ] as const;
+    for (const [outcome, onFailure, node, endedAtMs] of outcomes) {
+      const boards = store();
+      const board = await running(boards);
+      const wait = mintRef("wait", "w1");
+      await boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait, target: me, auto: true, ...ends });
+      await boards.settleWait({ ref: board.ref, nodeId: "a", wait, outcome, onFailure, atMs: 7 });
+      const a = step(boards, board.ref);
+      expect([outcome, onFailure, a.state, a.wait, a.continuation, a.endedAtMs]).toEqual([outcome, onFailure, node, undefined, undefined, endedAtMs]);
+    }
+    const boards = store();
+    const board = await running(boards);
+    await boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait: mintRef("wait", "w1"), target: me, auto: true, ...ends });
+    await boards.transition({ ref: board.ref, nodeId: "a", to: "blocked" });
+    await boards.settleWait({ ref: board.ref, nodeId: "a", wait: mintRef("wait", "w1"), outcome: "satisfied", onFailure: "block", atMs: 7 });
+    expect([step(boards, board.ref).state, step(boards, board.ref).wait]).toEqual(["blocked", undefined]);
+  });
+
+  it("步骤被别人结束时引用跟着清掉；迟到的落定不改图", async () => {
+    const boards = store();
+    const board = await running(boards);
+    const wait = mintRef("wait", "w1");
+    await boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait, target: me, auto: true, ...ends });
+    await boards.report({ ref: board.ref, expectedVersion: boards.get(board.ref).version, nodeId: "a", by: undefined, session: me, note: "作业自己报完了", atMs: 3, to: "succeeded" });
+    expect([step(boards, board.ref).state, step(boards, board.ref).wait, step(boards, board.ref).endedAtMs]).toEqual(["succeeded", undefined, 3]);
+    const version = boards.get(board.ref).version;
+    await boards.settleWait({ ref: board.ref, nodeId: "a", wait, outcome: "failed", onFailure: "continue", atMs: 9 });
+    expect([boards.get(board.ref).version, step(boards, board.ref).state]).toEqual([version, "succeeded"]);
+  });
+});

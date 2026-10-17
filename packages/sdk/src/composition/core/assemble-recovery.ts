@@ -49,15 +49,16 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   );
   /*
    * 重开对账（统一协作合同「等待」）：节点挂着 armed 的接续、盘上却没有那个等待——接续作废、节点按有没有活着的尝试回
-   * running / ready；等待已经落定而接续还 armed——按等待的终态推出去。然后对还在等的只补一次当前检查，不追赶错过的。
+   * running / ready；等待已经落定而接续还 armed——按等待的终态推出去。了结步骤的等待（`wait.ends`，没有接续）同样：
+   * 落定了的按终态结束这一步，没有了的只清引用。然后对还在等的只补一次当前检查，不追赶错过的。
    */
   for (const ref of boards.refs()) {
     for (const node of boards.get(ref).nodes) {
-      if (node.continuation?.state !== "armed" || node.wait === undefined) continue;
+      if (node.wait === undefined || (node.continuation?.state !== "armed" && node.wait.ends !== true)) continue;
       const wait = waits.get(node.wait.ref.id);
       if (wait?.state === "waiting") continue;
       await boards.settleWait({ ref, nodeId: node.id, wait: node.wait.ref, outcome: wait === undefined ? "cancelled" : wait.continued === true ? "continued" : wait.state, onFailure: wait?.onFailure ?? "block",
-        ...(wait === undefined ? { reason: { code: "WAIT_MISSING_ON_REOPEN" } } : {}) });
+        ...(wait === undefined ? { reason: { code: "WAIT_MISSING_ON_REOPEN" } } : {}), ...(wait?.settledAtMs === undefined ? {} : { atMs: wait.settledAtMs }) });
     }
   }
   await waits.check(await clockMs());
