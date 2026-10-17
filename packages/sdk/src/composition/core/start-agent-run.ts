@@ -277,9 +277,8 @@ export async function runtimeStartAgentRun(
   startInput: Parameters<Runtime["startAgentRun"]>[0],
 ) {
   // A session whose run is parked on a question starts nothing until that question is answered: refused before any write.
-  const sessionId = (startInput.session as { readonly ref?: { readonly id?: unknown } } | undefined)?.ref?.id;
-  const parked = typeof sessionId === "string"
-    ? parkedRunCheck({ parked: scope.parkedRuns, effects: scope.effects, readClock: () => scope.runtime.readClock() }, sessionId) : undefined;
+  const parked = parkedRunCheck({ parked: scope.parkedRuns, effects: scope.effects, boards: scope.boards, readClock: () => scope.runtime.readClock() },
+    startInput.session.ref.id);
   if (parked !== undefined) await parked;
   const at = startInput.collaboration;
   const claimed = at === undefined ? undefined

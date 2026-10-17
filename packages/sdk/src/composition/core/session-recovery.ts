@@ -4,7 +4,7 @@ import type { AuditEntry } from "../../observability/core/index.js";
 import type { TaskBoardStore } from "../../orchestration/core/index.js";
 import { closeInterruptedRun, interruptedRuns, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport, type SessionState } from "../../session/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
-import type { ParkedRuns } from "./run-parking.js";
+import { releaseParkedRun, runningAttemptOf, type ParkedRuns } from "./run-parking.js";
 import { formatAskUserAnswer } from "./system-tools-agent.js";
 
 /** What the next run reads: the question as the model wrote it and the answer as `ask-user` would have returned it, as data. */
@@ -71,10 +71,6 @@ export function sessionRecovery(input: {
     })) };
   };
 
-  /** The attempts on a board step this run still holds as `running`. */
-  const heldAttempts = (run: ExactRef<"run">) => input.boards.refs().flatMap(ref => input.boards.get(ref).nodes.flatMap(node =>
-    node.attempts.filter(attempt => attempt.run?.id === run.id && attempt.state === "running").map(attempt => ({ ref, node, attempt }))));
-
   /**
    * 第 2 步，也是补做：已回答的停放题交给下一跑。这一跑在同一笔里收场（`RUN_INTERRUPTED`，题记成已回答），答案以题号为键进
    * 会话排队，所以同一道题做几次都只有一条。然后收掉它绑着的那次尝试；App 的下一跑照常在那一步上开新的尝试。
@@ -87,18 +83,26 @@ export function sessionRecovery(input: {
       ...(input.inputLimits === undefined ? {} : { inputLimits: input.inputLimits }),
       atMs, operations: view.operations, questions: view.questions,
       answered: { pending: settled.pending.ref.id, text: answerInput(question, settled) } });
-    for (const one of heldAttempts(view.ref)) {
-      await input.boards.settleAttempt({ ref: one.ref, nodeId: one.node.id, attemptId: one.attempt.id, state: "settled", atMs });
-    }
+    const held = runningAttemptOf(input.boards, view.ref);
+    if (held !== undefined) await input.boards.settleAttempt({ ref: held.ref, nodeId: held.node.id, attemptId: held.attempt.id, state: "settled", atMs });
     input.parked.byRun.delete(view.ref.id);
   };
 
-  /** 这条会话里已回答、还没交出的停放题，交出去。查看（重开时宿主也查看一次）、回答、关掉时都走这里；没有可交的答案就不动。 */
+  /**
+   * 这条会话里的停放跑，按题此刻的样子收尾：已回答、还没交出的交出去；题过期或被取消的，板上按崩溃那样收账、不再挡着
+   * （`releaseParkedRun`）。查看（重开时宿主也查看一次）、回答时都走这里；题还开着的不动。
+   */
   const repair = async (session: ExactRef<"session">): Promise<void> => {
+    const now = await input.readClock();
+    await input.effects.pendings.sweep(now);
     for (const view of (await report(session)).runs) {
-      if (view.parked === undefined || view.blockers.length > 0) continue;
+      if (view.parked === undefined) continue;
       const settled = await input.effects.pendings.readSettlement(view.parked.pending);
-      if (settled?.pending.state !== "settled" || settled.unavailable === true) continue;
+      if (settled?.pending.state !== "open" && settled?.pending.state !== "settled") {
+        await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs: now.wallTimeMs }, view.ref);
+        continue;
+      }
+      if (view.blockers.length > 0 || settled.pending.state !== "settled" || settled.unavailable === true) continue;
       try {
         await deliver(session, view, settled);
       } catch (error) {
@@ -187,17 +191,8 @@ export function sessionRecovery(input: {
         await closeInterruptedRun({ store: input.store, session, run, expectedVersion,
           ...(input.inputLimits === undefined ? {} : { inputLimits: input.inputLimits }),
           atMs: (await input.readClock()).wallTimeMs, operations: checked?.operations ?? [], questions: before?.questions ?? [] });
-        if (before?.parked !== undefined) {
-          // Closed without its answer, a parked run ends as a crash orphan does: the step it held waits for a person.
-          const atMs = (await input.readClock()).wallTimeMs;
-          for (const one of heldAttempts(run)) {
-            await input.boards.settleAttempt({ ref: one.ref, nodeId: one.node.id, attemptId: one.attempt.id, state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, atMs });
-            if (input.boards.get(one.ref).nodes.find(node => node.id === one.node.id)?.state === "running") {
-              await input.boards.transition({ ref: one.ref, nodeId: one.node.id, to: "needs-reconciliation" });
-            }
-          }
-          input.parked.byRun.delete(run.id);
-        }
+        // Closed without its answer, a parked run ends as a crash orphan does: the step it held waits for a person.
+        if (before?.parked !== undefined) await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs: (await input.readClock()).wallTimeMs }, run);
         return report(session);
       });
     },

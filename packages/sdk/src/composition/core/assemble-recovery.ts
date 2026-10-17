@@ -5,7 +5,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { assertClockAdvanced } from "../../kernel/core/index.js";
+import { assertClockAdvanced, mintRef } from "../../kernel/core/index.js";
 import { openSession, listUnfinishedRuns } from "../../session/core/index.js";
 import { recoverSubagents } from "./subagent-recovery.js";
 import { recoverAttempts } from "./attempt-recovery.js";
@@ -79,6 +79,16 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   // or closed, and the steps they hold stay `running` (below). Not knowing which are parked refuses every start instead.
   if (unfinished === "unknown") parkedRuns.unknown = true;
   else for (const one of unfinished) if (one.parkedOn !== undefined) parkedRuns.byRun.set(one.runId, { session: one.sessionId, pending: one.parkedOn });
+  // A parked run whose question expired or was cancelled while nobody was here waits on nothing: it is let go here, so the
+  // attempt recovery below closes its step as it does a crash orphan's. Only a question still open, or answered and not yet
+  // handed over (the handle's first inspect hands it over and settles the attempt), keeps its run parked.
+  if (parkedRuns.byRun.size > 0) {
+    await effects.pendings.sweep(assertClockAdvanced(cells.lastClock, (cells.lastClock = await input.host.readClock())));
+    for (const [runId, one] of [...parkedRuns.byRun]) {
+      const state = (await effects.pendings.readSettlement(mintRef("pending", one.pending)))?.pending.state;
+      if (state !== "open" && state !== "settled") parkedRuns.byRun.delete(runId);
+    }
+  }
   await recoverSubagents({
     rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
     restore: (entry) => subagentRegistry.restore(entry),

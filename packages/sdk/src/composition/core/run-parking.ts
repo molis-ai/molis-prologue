@@ -26,31 +26,64 @@ export function createParkedRuns(): ParkedRuns {
   return { unknown: false, byRun: new Map() };
 }
 
+/** 一跑在板上绑着、还在 `running` 的那次尝试（停放时记下的就是它）。没有就是 `undefined`。 */
+export function runningAttemptOf(boards: TaskBoardStore, run: ExactRef<"run">) {
+  const at = boards.attemptOf(run);
+  if (at === undefined) return undefined;
+  const node = boards.get(at.board).nodes.find((one) => one.id === at.node);
+  const attempt = node?.attempts.find((one) => one.id === at.attempt && one.state === "running");
+  return node === undefined || attempt === undefined ? undefined : { ref: at.board, node, attempt };
+}
+
+/**
+ * 停放的跑不再等它的题（题过期或被取消，或不带答案关掉）：和崩溃留下的一样收板上的账——它绑着的那次尝试记
+ * `needs-reconciliation`（`RUN_INTERRUPTED`），节点还在 `running` 也进 `needs-reconciliation`，等人裁定；不再挡这条会话。
+ * 这一跑的记录照旧留着，可以 `recoverRun` 关掉。同一跑再来一次不再动任何东西。
+ */
+export async function releaseParkedRun(
+  input: { readonly boards: TaskBoardStore; readonly parked: ParkedRuns; readonly atMs: number },
+  run: ExactRef<"run">,
+): Promise<void> {
+  const held = runningAttemptOf(input.boards, run);
+  if (held !== undefined) {
+    await input.boards.settleAttempt({ ref: held.ref, nodeId: held.node.id, attemptId: held.attempt.id, state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, atMs: input.atMs });
+    if (input.boards.get(held.ref).nodes.find((node) => node.id === held.node.id)?.state === "running") {
+      await input.boards.transition({ ref: held.ref, nodeId: held.node.id, to: "needs-reconciliation" });
+    }
+  }
+  input.parked.byRun.delete(run.id);
+}
+
 /**
  * 这条会话能不能开新的一跑。没有停放的跑时同步返回 `undefined`（不多一次等待）；有就先按 Host 的钟把过期的题定死，再看：
- * 题还开着是 `SESSION_RUN_PARKED`；已回答、还没交出（补做还没跑完）是 `SESSION_RECOVERY_BUSY`；题已经过期或取消了，
- * 这一跑就和崩溃留下的一样，不再挡着。拒绝时什么都没写。
+ * 题还开着是 `SESSION_RUN_PARKED`；已回答、还没交出（补做还没跑完）是 `SESSION_RECOVERY_BUSY`。拒绝时什么都没写。
+ * 题已经过期或取消了，这一跑就不再等它：板上按崩溃那样收账（`releaseParkedRun`），不再挡着。
  */
 export function parkedRunCheck(
-  input: { readonly parked: ParkedRuns; readonly effects: EffectChain; readonly readClock: () => Promise<ClockReading> },
+  input: { readonly parked: ParkedRuns; readonly effects: EffectChain; readonly boards: TaskBoardStore; readonly readClock: () => Promise<ClockReading> },
   sessionId: string,
 ): Promise<void> | undefined {
   if (input.parked.unknown) {
     throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "Which runs of this runtime are parked on a question could not be read; nothing was started.");
   }
-  const mine = [...input.parked.byRun.values()].filter((one) => one.session === sessionId);
+  const mine = [...input.parked.byRun.entries()].filter(([, one]) => one.session === sessionId);
   if (mine.length === 0) return undefined;
   return (async () => {
-    await input.effects.pendings.sweep(await input.readClock());
-    for (const one of mine) {
-      const state = input.effects.pendings.get(mintRef("pending", one.pending))?.state;
+    const now = await input.readClock();
+    await input.effects.pendings.sweep(now);
+    const ended: string[] = [];
+    for (const [runId, one] of mine) {
+      // From disk as well as memory: an answer taken before a restart is not back in memory.
+      const state = (await input.effects.pendings.readSettlement(mintRef("pending", one.pending)))?.pending.state;
       if (state === "open") {
         throw createPrologueError("SESSION_RUN_PARKED", "This session has a run parked on an unanswered question; answer it or close that run before starting another.");
       }
       if (state === "settled") {
         throw createPrologueError("SESSION_RECOVERY_BUSY", "This session's parked question was answered and is still being handed over; try again shortly.");
       }
+      ended.push(runId);
     }
+    for (const runId of ended) await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs: now.wallTimeMs }, mintRef("run", runId));
   })();
 }
 

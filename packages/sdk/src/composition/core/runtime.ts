@@ -832,7 +832,13 @@ export interface Runtime {
     ): Promise<CredentialSnapshot>;
   };
   readonly sessions: {
-    /** Inspect interrupted work without replaying it. The App owns exclusive use of its runtime storage. */
+    /**
+     * Inspect interrupted work without replaying it. The App owns exclusive use of its runtime storage.
+     *
+     * It never replays anything, but it may write: when the session is not busy it first finishes its parked runs, by the
+     * Host clock (questions past their expiry are ended; an answer taken but not handed over is handed over; a parked run whose
+     * question expired or was cancelled has its board step closed as a crash orphan's is). See `answerInterrupted`.
+     */
     inspectRecovery(session: ExactRef<"session">): Promise<SessionRecoveryReport>;
     /** Cancel orphan waits and close a verified interruption; never executes a new task. Reopen Session before continuing. */
     recoverRun(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number): Promise<SessionRecoveryReport>;

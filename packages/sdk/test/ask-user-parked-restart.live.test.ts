@@ -396,6 +396,32 @@ describe("✅ 停放的跑绑着板上一步", () => {
     expect(await queuedOf(next.runtime, parked.session)).toHaveLength(1);
   }, 30_000);
 
+  it("**停机期间题过期：重开时那一步和强杀留下的一样进 needs-reconciliation，会话不再被挡**", async () => {
+    const parked = await askThenShutDown({ onBoard: true, ttlMs: 1_500 });
+    await sleep(1_700);
+    const next = await openRuntime(parked.storageRoot, { ttlMs: 1_500 });
+    const step = releaseStep(next.runtime, parked.board!);
+    expect(step.state).toBe("needs-reconciliation");
+    expect(step.attempts[0]).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, run: { id: parked.run.id } });
+    const { run } = await start(next.runtime, parked.model.endpoint, parked.project, parked.session, "after-expiry-down");
+    await until(run, "completed");
+  }, 30_000);
+
+  it("**运行中题过期：下一次开跑前那一步进 needs-reconciliation，会话不再被挡**", async () => {
+    const parked = await askThenShutDown({ onBoard: true, ttlMs: 2_500 });
+    const next = await openRuntime(parked.storageRoot, { ttlMs: 2_500 });
+    // Still open right after the restart: the step is held, and the session is held up.
+    expect(releaseStep(next.runtime, parked.board!)).toMatchObject({ state: "running", attempts: [{ state: "running" }] });
+    await prepare(next.runtime, parked.project);
+    await expect(start(next.runtime, parked.model.endpoint, parked.project, parked.session, "before-expiry")).rejects.toMatchObject({ code: "SESSION_RUN_PARKED" });
+    await sleep(2_700);
+    const { run } = await start(next.runtime, parked.model.endpoint, parked.project, parked.session, "after-expiry-running");
+    await until(run, "completed");
+    const step = releaseStep(next.runtime, parked.board!);
+    expect(step.state).toBe("needs-reconciliation");
+    expect(step.attempts[0]).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, run: { id: parked.run.id } });
+  }, 30_000);
+
   it("**那一步已经换手（代次变了）：`TASKBOARD_STALE_GENERATION`，题没结、没排队，什么都没写**", async () => {
     const parked = await askThenShutDown({ onBoard: true });
     const next = await openRuntime(parked.storageRoot);

@@ -60,6 +60,7 @@ export function assembleDomains(
     | "recordAudit"
     | "recoveringSessions"
     | "parkedRuns"
+    | "boards"
     | "runSeals"
     | "resources"
     | "runtime"
@@ -212,7 +213,7 @@ export function assembleDomains(
       : resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, input.config);
 
   const sessionDeps = () => ({
-    parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, readClock: () => input.host.readClock() }, sessionId),
+    parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock() }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },
     acquireRunStart: (sessionId: string) => {
       if (recoveringSessions.has(sessionId)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is being recovered.");

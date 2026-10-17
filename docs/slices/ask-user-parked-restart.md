@@ -7,7 +7,7 @@
 1. 正常关机时，一跑若只在等人回答一道题（`ask-user` 的文字或问卷题），不结束：执行者封口，题在盘上仍开着，Run 记录多一个停放标记（题号，和这一跑当时绑着的板上一步：板、节点、代次）。
 2. 重开后 `inspectRecovery` 列出它：`parked` 指着那道题，`canAnswer` 说现在能不能回答。
 3. `sessions.answerInterrupted(session, run, expectedVersion, pending, answer, { assertBeforeAnswer })` 回答它：这一跑以 `RUN_INTERRUPTED` 收场，那道题在 `run-recovered` 里记成 `answered: true`，答案以人的身份、以 `answer.<题号>` 为键排进这条会话。SDK 不开跑；App 用 `queued: "carry"` 开下一跑，模型看到「你问了什么、人答了什么」，作为数据，不是工具结果。
-4. 停放期间这条会话不开新的一跑（`SESSION_RUN_PARKED`）；答案已收下、还没交出时也不开（`SESSION_RECOVERY_BUSY`）。题过期或被取消后不再挡着。
+4. 停放期间这条会话不开新的一跑（`SESSION_RUN_PARKED`）；答案已收下、还没交出时也不开（`SESSION_RECOVERY_BUSY`）。题过期或被取消后不再挡着，它绑着的板上那一步和强杀留下的一样进 `needs-reconciliation`（`RUN_INTERRUPTED`），等人裁定。
 5. 没有停放标记的崩溃孤儿与原来逐字相同。
 
 ## 当前问题与证据
@@ -61,7 +61,7 @@
 
 - 包含：关机停放与封口、`endLiveWaits({ park })`、`PendingLedger.readSettlement`、停放标记、启动扫描与开跑拦截、`answerInterrupted`、补做、`recoverRun` 对停放跑的处理（已答则交出，未答则同孤儿关掉、尝试进 `needs-reconciliation`）、两个错误码、恢复事实里的 `answeredQuestions`、审计种类 `run-park-failed` / `run-park-delivery-failed`。
 - 不包含：替 App 开下一跑；接着原来那次工具调用往下跑（跑已经结束，下一跑是新的一跑）；停放命令、审批或别的等待；强杀时的停放（没有关机这一步，照旧是孤儿）；子任务的跑（照旧取消）。
-- 公开错误码的一处改变：会话正在被恢复时，`recoverRun`、开跑与 Agent 准入原来报 `EFFECT_RECONCILE_REQUIRED`，现在报 `SESSION_RECOVERY_BUSY`。有未知操作、版本过期等真要对账的情形仍是 `EFFECT_RECONCILE_REQUIRED`。
+- 调用方看得见的变化：会话正在被恢复时，`recoverRun`、开跑与 Agent 准入（`admitAgentStart`）原来报 `EFFECT_RECONCILE_REQUIRED`，现在报 `SESSION_RECOVERY_BUSY`；`startAgentRun` 与会话开跑新增两种拒绝：`SESSION_RUN_PARKED`，以及重开时读不出哪些跑停放着时的 `SESSION_HISTORY_UNAVAILABLE`；`inspectRecovery` 现在会写盘（按 Host 的钟定死过期的题、交出已回答的答案、收过期停放跑的板上账）。有未知操作、版本过期等真要对账的情形仍是 `EFFECT_RECONCILE_REQUIRED`。
 
 ## 允许修改路径
 
@@ -71,7 +71,7 @@
 
 - 正常：关机 → 重开 → `inspectRecovery` 见 `canAnswer` → `answerInterrupted` → App 带着排队开下一跑。
 - 失败：停放标记写不下 → 照原规则取消，记 `run-park-failed`；第 2 笔写不下 → 答案已收下，`answerInterrupted` 照常返回（报告里这道题 `answered`、跑仍停放），记 `run-park-delivery-failed`，由补做接着做完，其间开跑得 `SESSION_RECOVERY_BUSY`。
-- 取消：封口之后旧执行者的 `cancel` 不写任何东西；题过期或被取消后，这一跑与孤儿相同，可 `recoverRun` 关掉，不再挡开跑。
+- 取消：封口之后旧执行者的 `cancel` 不写任何东西；题过期或被取消后，这一跑与孤儿相同，可 `recoverRun` 关掉，不再挡开跑。板上的账由 `releaseParkedRun` 收（尝试与节点进 `needs-reconciliation`，从停放里去掉），一处写、三处调：停机期间过期的在重开时（等待账读回并按 Host 的钟 sweep 之后，只把题还开着或已回答、还没交出的留作停放，其余落到尝试对账，与强杀相同）；运行中过期的在下一次开跑前的检查里或下一次查看里；不带答案关掉的在 `recoverRun` 里。
 - 恢复：补做见上。重开时读不出哪些跑停放着，所有开跑 `SESSION_HISTORY_UNAVAILABLE`，不当成没有。
 
 ## 验证与完成标准
@@ -82,7 +82,7 @@
 2. 两次写之间崩溃（第 2 笔的 `commitBatch` 注入失败）：题已结算、排队为空，开跑 `SESSION_RECOVERY_BUSY` 且零写入；分别由重开、`inspectRecovery`、再答补做，排队里只有一条，再查看不增加，下一跑带着答案。第 2 笔写到一半（排队那一条已落、Run 终态没落）：开跑仍 `SESSION_RECOVERY_BUSY`，重开时收场，排队里仍只有一条。
 3. `assertBeforeAnswer` 抛错：原样拒绝，零写入，题仍开着、没排队，之后同一道题照常答得了。返回 Promise：`RUN_NOT_REPLAYABLE`，零写入。它和第一笔写之间不让出事件循环：在它里面用 `setImmediate` 排下的撤权落地时，结算那一笔已经发出（在两者之间加一次计时器等待就变红）。会话已归档：`SESSION_NOT_ACTIVE`，`assertBeforeAnswer` 没被调用，零写入。
 4. `SESSION_RUN_PARKED`：题开着时这条会话开跑被拒、零写入、零模型请求；别的会话不受影响。`SESSION_RECOVERY_BUSY`：两处同时回答，一处收下、一处 `SESSION_RECOVERY_BUSY`，排队里只有收下的那一条。
-5. 过期：停放的题过期后回答得 `PENDING_EXPIRED`，不排队，这条会话能开新的一跑。
+5. 过期：停放的题过期后回答得 `PENDING_EXPIRED`，不排队，这条会话能开新的一跑。绑着板上一步时：停机期间过期，重开后那一步与尝试进 `needs-reconciliation`（`RUN_INTERRUPTED`，与强杀那条同样的断言）；运行中过期，过期前开跑得 `SESSION_RUN_PARKED`，过期后能开跑、那一步同样进 `needs-reconciliation`。
 6. 绑着板上一步：重开后那次尝试仍 `running`（去掉跳过就变红），交出后收成 `settled`；标记里记着停放时的板、节点与代次；那一步换手后回答得 `TASKBOARD_STALE_GENERATION`，`assertBeforeAnswer` 没被调用，零写入。
 7. 崩溃孤儿（强杀时在等题）：`parked` 为空、`canAnswer` 为假，回答得 `RUN_NOT_REPLAYABLE` 且零写入，`recoverRun` 照旧关掉、题取消、不排队。
 
