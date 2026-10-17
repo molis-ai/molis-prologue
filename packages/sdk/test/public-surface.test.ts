@@ -150,7 +150,7 @@ describe("公开面：入口导出的名字与种类", () => {
 
 const TIER_A = words(`
   identity state ledgerFailures capabilityReport assembly store resources hooks skills mcp
-  connectMcp disconnectMcp boards delivery background waits characters subagents memory
+  connectMcp refreshMcp disconnectMcp boards delivery background waits characters subagents memory
   memoryCandidates adoptMcpTools discoverSkillsIn beginIntake effects queue images typesafe
   listOpenWork parseResource tools createToolInvoker createSystemToolRunner createMutator
   startAgentRun readClock credentials sessions workspace shutdown

@@ -42,6 +42,8 @@ OAuth 授权在 Node 上的落地——开授权、等回调、把令牌经 Host
 
 调用在派出前核对当前同一会话与已冻结的工具形状。Run 取消和 Tool deadline 到达实际请求，stdio 按请求 id 取消，不能取消另一个 Run 的请求；已发送但没有最终结果的操作沿同一 Effect 链进入需对账，不自动重试。shutdown 收回已连接和在途连接。App 可配置现有 endpoint/root/env/timeout 并传取消 signal；Host/传输仍可替换，身份、审批、撤权和未知语义不可配掉。用户在消费 App 决定连接、启用、批准与取消。
 
+`Runtime.refreshMcp` 在当前活动会话重读已声明的三个控制面，成功后原子替换 registry 快照；不重启传输、不执行工具、不扩大既有 Run 的工具范围。失败/取消保留最后成功快照并返回失败；撤权或换会话后迟到结果不得提交。工具派出前使用 registry 的当前形状，不使用传输初始化时的列表。范围和验收见 [mcp-discovery-refresh.md](../../../../docs/slices/mcp-discovery-refresh.md)。
+
 具体消费修复和验收边界见 [mcp-lifecycle.md](../../../../docs/slices/mcp-lifecycle.md)。HTTP 使用 Streamable HTTP 2025-11-25 的 POST JSON/SSE 往返与会话管理；stdio 保持 2024-11-05，初始化核精确支持版本。客户端只声明实际能力。HTTP 会话 id 留在传输内，过期后撤销旧能力，需显式重新初始化；通知取消与 Host 流关闭分别执行，未知请求不重放。HTTP 合同与完成状态见 [mcp-http-standard.md](../../../../docs/slices/mcp-http-standard.md)。该 HTTP 合同已在 Node 与原生命令层验收；真实 WebView / Provider 由消费方完成门验证。
 
 ## 旧实现做过什么（行为参考）

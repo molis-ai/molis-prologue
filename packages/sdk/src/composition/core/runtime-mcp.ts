@@ -11,6 +11,8 @@ import {
   type McpSnapshot,
   combineMcpSignals,
   listDeclared,
+  listToolsRequest,
+  readToolList,
   readMcpPrompt,
   readMcpResource,
   toolRegistrationsFrom,
@@ -150,6 +152,37 @@ export async function runtimeConnectMcp(
   } finally {
     attempt.settle();
   }
+}
+
+/** Discover over the current transport; registry commits only a complete, still-current snapshot. */
+export async function runtimeRefreshMcp(
+  scope: Pick<RuntimeScope, "cells" | "mcp" | "mcpShutdown" | "liveMcp" | "registeredMcp">,
+  { ref, signal }: Parameters<Runtime["refreshMcp"]>[0],
+): Promise<McpSnapshot> {
+  const { cells, mcp, mcpShutdown, liveMcp, registeredMcp } = scope;
+  assertReady(cells.state);
+  const session = liveMcp(ref.id);
+  const combined = combineMcpSignals(signal, mcpShutdown.signal);
+  const control = combined ? { signal: combined } : undefined;
+  const current = (): void => {
+    if (combined?.aborted) throw createPrologueError("CANCELLED", "That MCP discovery was cancelled; no snapshot was kept.");
+    if (registeredMcp(ref).health !== "connected" || liveMcp(ref.id) !== session) {
+      throw createPrologueError("MCP_NOT_CONNECTED", "The MCP session changed during discovery; no snapshot was kept.");
+    }
+  };
+  current();
+  return mcp.connect(ref, async (connection) => {
+    const tools = session.capabilities.tools
+      ? readToolList(await session.request((id) => listToolsRequest(id), control)).tools
+      : [];
+    current();
+    const declared = await listDeclared({
+      session: { request: (build) => { current(); return session.request(build, control); } },
+      capabilities: session.capabilities,
+    });
+    current();
+    return { protocolMajor: connection.protocolMajor, tools, ...declared };
+  });
 }
 
 export async function runtimeReadMcpResource(

@@ -110,7 +110,7 @@ interface Connecting {
  *
  * 登记表管元数据和快照；这里管实际会话。composition 不再另握一份 Map。
  */
-export function createMcpLifecycle(): McpLifecycle {
+export function createMcpLifecycle(currentTools: (connectionId: string) => readonly McpToolSpec[]): McpLifecycle {
   const sessions = new Map<string, Bound>();
   const connecting = new Map<string, Connecting>();
   let epochSeq = 0;
@@ -312,7 +312,7 @@ export function createMcpLifecycle(): McpLifecycle {
           arguments: input.args,
           shapeFingerprint: input.shapeFingerprint,
         },
-        session.tools,
+        currentTools(input.connection),
       );
       const held = readToolResult(
         await session.request(
