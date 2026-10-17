@@ -102,6 +102,7 @@ export { PENDING_QUESTION_TYPES, QUESTIONNAIRE_LIMITS, validateQuestionnaireAnsw
 export {
   DEFAULT_MODULE_CONFIG,
   resolveModuleConfig,
+  type AskUserReferenceKind,
   type ModuleConfig,
   type ResolvedConfig,
 } from "./composition/api/index.js";

@@ -310,6 +310,7 @@ export function runtimeCreateSystemToolRunner(
     }),
     inputWaitTtlMs: runtimeConfig.tool.inputWaitTtlMs,
     ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),
+    ...(runtimeConfig.tool.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: runtimeConfig.tool.askUserReferenceKinds }),
     // MCP 带进来的工具在这条路上也要发得出去。
     callMcpTool,
   });

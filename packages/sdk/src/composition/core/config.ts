@@ -32,7 +32,7 @@ import { DEFAULT_INPUT_QUEUE_LIMITS } from "../../session/core/index.js";
 import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
 import type { ReasoningEffort } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
-import { isPendingQuestionType, PENDING_QUESTION_TYPES, type PendingQuestionType } from "../../effect-policy/core/index.js";
+import { isPendingQuestionType, PENDING_QUESTION_TYPES, QUESTIONNAIRE_LIMITS, type PendingQuestionType } from "../../effect-policy/core/index.js";
 
 /**
  * 按模块分组的配置。
@@ -102,6 +102,13 @@ export interface ModuleConfig {
      * 带类型的那份参数，名单外的题型当场失败。开跑冻结；模型参数改不了它。
      */
     askUserQuestionTypes?: readonly PendingQuestionType[];
+    /**
+     * 对象引用题能要哪几类对象：App 的种类名（`kind`）和给人看的名字（`title`）。配了，`ask-user` 参数里的
+     * `refKinds` 只能取这几个名字，说明里写着每类是什么；名单外的种类当场失败，模型照着改了再问。
+     * **不配时与原来逐字相同**：`refKinds` 是任意字符串。要和含 `reference` 的 `askUserQuestionTypes` 一起配。
+     * 开跑冻结；模型参数改不了它。
+     */
+    askUserReferenceKinds?: readonly AskUserReferenceKind[];
   }>;
   readonly skill?: Readonly<{
     autoSelect?: boolean;
@@ -220,6 +227,8 @@ export interface ResolvedConfig {
     inputWaitTtlMs: number;
     /** `ask-user` 能问的题型。`undefined` = App 没声明，用原来的参数。 */
     askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
+    /** 对象引用题能要的种类。`undefined` = App 没列，`refKinds` 是任意字符串。 */
+    askUserReferenceKinds: readonly AskUserReferenceKind[] | undefined;
     /**
      * 这一轮工具总数超过这个数时，**闭集外的只报名字和一句话**，参数
      * 形状等模型用 `find-tools` 来取。
@@ -321,6 +330,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     deferToolSchemasBeyond: undefined,
     inputWaitTtlMs: 10 * 60 * 1000,
     askUserQuestionTypes: undefined,
+    askUserReferenceKinds: undefined,
   }),
   // **`autoSelect` 默认关**：开着等于替 App 决定「模型可以自己找活干」。
   skill: Object.freeze({ maxSummaryChars: 200, autoSelect: false }),
@@ -408,6 +418,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
         inputWaitTtlMs: finiteTtl(layer.tool?.inputWaitTtlMs) ?? resolved.tool.inputWaitTtlMs,
         askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,
+        askUserReferenceKinds: referenceKinds(layer.tool?.askUserReferenceKinds) ?? resolved.tool.askUserReferenceKinds,
         observation: Object.freeze({
           ...resolved.tool.observation,
           ...strip(layer.tool?.observation),
@@ -442,6 +453,9 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       model: Object.freeze({ ...resolved.model, ...strip(layer.model), images: Object.freeze({ ...resolved.model.images, ...strip(layer.model?.images) }) }),
     });
   }
+  if (resolved.tool.askUserReferenceKinds !== undefined && !(resolved.tool.askUserQuestionTypes ?? []).includes("reference")) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", 'tool.askUserReferenceKinds needs tool.askUserQuestionTypes to include "reference".');
+  }
   return resolved;
 }
 
@@ -463,6 +477,30 @@ function questionTypes(value: readonly PendingQuestionType[] | undefined): reado
     );
   }
   return Object.freeze([...value]);
+}
+
+/** 对象引用题能要的一类对象：App 的种类名，和给人看的名字。 */
+export interface AskUserReferenceKind {
+  readonly kind: string;
+  readonly title: string;
+}
+
+/** 种类名单：1 到上限个、种类名不重复；种类名和显示名都是一行、有界。 */
+function referenceKinds(value: readonly AskUserReferenceKind[] | undefined): readonly AskUserReferenceKind[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const line = (text: unknown, max: number) => typeof text === "string" && text.trim().length > 0 && text.length <= max && !/[\r\n]/.test(text);
+  if (!Array.isArray(value) || value.length < 1 || value.length > QUESTIONNAIRE_LIMITS.maxAppRefKinds
+    || !value.every((one) => one !== null && typeof one === "object" && line(one.kind, QUESTIONNAIRE_LIMITS.maxRefKindChars) && line(one.title, QUESTIONNAIRE_LIMITS.maxRefKindTitleChars))
+    || new Set(value.map((one) => one.kind)).size !== value.length) {
+    throw createPrologueError(
+      "RUNTIME_OPTIONS_INVALID",
+      `tool.askUserReferenceKinds must list 1 to ${QUESTIONNAIRE_LIMITS.maxAppRefKinds} distinct kinds, each { kind, title } of one line ` +
+        `(kind at most ${QUESTIONNAIRE_LIMITS.maxRefKindChars} characters, title at most ${QUESTIONNAIRE_LIMITS.maxRefKindTitleChars}).`,
+    );
+  }
+  return Object.freeze(value.map((one) => Object.freeze({ kind: one.kind, title: one.title })));
 }
 
 /** `max` 是 0 到提醒条数上限的整数；`holdFinish` 是布尔。不合法就当场失败，不悄悄夹到范围里。 */
