@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 
 const [temp, mode] = process.argv.slice(2);
-const withProgress = mode === "progress" || mode === "steer";
+// "park": the run asks, then a normal shutdown parks it. No keep-alive here: the process must end on its own.
+const withProgress = mode === "progress" || mode === "steer" || mode === "park";
 const app = { appId: "prologue.run-recovery.live", appVersion: "0.1.0" };
 const actual = createNodeHost({ storageRoot: join(temp, "store") });
 if (withProgress) writeFileSync(join(temp, "project", "value.txt"), "durable fixture content\n");
@@ -48,7 +49,7 @@ for (const name of [
 ]) {
   host[name] = memory[name];
 }
-setInterval(() => {}, 1000);
+if (mode !== "park") setInterval(() => {}, 1000);
 const runtime = await createRuntime({
   app,
   host,
@@ -80,10 +81,15 @@ let observed;
 if (withProgress) {
   observed = [];
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Progress was not published")), 10000);
+    // Reaching the question depends on machine load; the parent times what happens after it separately.
+    const timer = setTimeout(() => reject(new Error("Progress was not published")), 30000);
     run.subscribe(event => {
       observed.push(event);
-      if (event.type === "awaiting-input") { clearTimeout(timer); resolve(); }
+      if (event.type === "awaiting-input") {
+        clearTimeout(timer);
+        if (mode === "park") process.stdout.write("asked\n");
+        resolve();
+      }
       if (event.type === "failed") { clearTimeout(timer); reject(new Error(event.error.safeMessage + " " + JSON.stringify(observed.filter(item => item.type === "tool-result")))); }
     });
   });
@@ -115,7 +121,9 @@ if (mode === "question") {
     origin: { session: session.ref.id, run: run.ref.id } }, await runtime.readClock());
 }
 let startedAtMs;
-if (mode === "completed") {
+if (mode === "park") {
+  await runtime.shutdown();
+} else if (mode === "completed") {
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("fixture run did not complete")), 10_000);
     run.subscribe((event) => {

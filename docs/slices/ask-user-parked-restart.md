@@ -20,7 +20,8 @@
 ```text
 关机 runtimeShutdown
 → parkWaitingRuns（run-parking.ts）：逐个活的跑判定够不够格（见「四层」的硬边界），够格的
-  → 封口（Run 的 onSealable：之后 emit / cancel / 进展写入都不做）
+  → 封口（Run 的 onSealable：之后 emit / cancel / 进展写入都不做；驱动器经 onSeal 收到通知后立刻返回，
+    finally 清掉这一跑在本进程里的墙钟定时器、网络边界与订阅，进程不再被它拖住）
   → parkRunRecord：Run 记录同一份正文、元数据多 parked: { pending, step?: { board, node, generation } }（step 取自 boards.attemptOf）
   → 从 live / liveRuns 拿掉，记进 ParkedRuns
 → endLiveWaits({ park })：park 里的题摘下等待者（不唤醒、清期限定时器与取消监听），其余照旧取消
@@ -65,7 +66,7 @@
 
 ## 允许修改路径
 
-`packages/sdk/src/composition/core/{run-parking,session-recovery,runtime-lifecycle,runtime-facades,runtime-scope,runtime,session-surface,assemble-orchestration,assemble-domains,assemble-recovery,attempt-recovery,start-agent-run,agent-run-admission,system-tools-agent}.ts`、`packages/sdk/src/session/core/{records,run-journal,run,session,recovery,input-queue,conversation,index}.ts`、`packages/sdk/src/effect-policy/core/{pending,pending-wait,chain,index}.ts`、`packages/sdk/src/effect-policy/api/index.ts`、`packages/sdk/src/index.ts`、`packages/sdk/src/kernel/core/error.ts`、`packages/sdk/src/model/core/types.ts`、`packages/sdk/src/observability/core/audit.ts`、`packages/sdk/src/session/README.md`、`packages/sdk/src/effect-policy/README.md`、`packages/sdk/test/ask-user-parked-restart.live.test.ts`、`packages/sdk/test/run-recovery.live.test.ts`（忙时的码）、本文件与切片 README。
+`packages/sdk/src/composition/core/{agent-run-drive,run-parking,session-recovery,runtime-lifecycle,runtime-facades,runtime-scope,runtime,session-surface,assemble-orchestration,assemble-domains,assemble-recovery,attempt-recovery,start-agent-run,agent-run-admission,system-tools-agent}.ts`、`packages/sdk/src/session/core/{records,run-journal,run,session,recovery,input-queue,conversation,index}.ts`、`packages/sdk/src/effect-policy/core/{pending,pending-wait,chain,index}.ts`、`packages/sdk/src/effect-policy/api/index.ts`、`packages/sdk/src/index.ts`、`packages/sdk/src/kernel/core/error.ts`、`packages/sdk/src/model/core/types.ts`、`packages/sdk/src/observability/core/audit.ts`、`packages/sdk/src/session/README.md`、`packages/sdk/src/effect-policy/README.md`、`packages/sdk/test/ask-user-parked-restart.live.test.ts`、`packages/sdk/test/fixtures/run-recovery-child.mjs`（`park` 模式）、`packages/sdk/test/run-recovery.live.test.ts`（忙时的码）、本文件与切片 README。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -85,5 +86,6 @@
 5. 过期：停放的题过期后回答得 `PENDING_EXPIRED`，不排队，这条会话能开新的一跑。绑着板上一步时：停机期间过期，重开后那一步与尝试进 `needs-reconciliation`（`RUN_INTERRUPTED`，与强杀那条同样的断言）；运行中过期，过期前开跑得 `SESSION_RUN_PARKED`，过期后能开跑、那一步同样进 `needs-reconciliation`。
 6. 绑着板上一步：重开后那次尝试仍 `running`（去掉跳过就变红），交出后收成 `settled`；标记里记着停放时的板、节点与代次；那一步换手后回答得 `TASKBOARD_STALE_GENERATION`，`assertBeforeAnswer` 没被调用，零写入。
 7. 崩溃孤儿（强杀时在等题）：`parked` 为空、`canAnswer` 为假，回答得 `RUN_NOT_REPLAYABLE` 且零写入，`recoverRun` 照旧关掉、题取消、不排队。
+8. 停放之后进程自己退出：子进程里一跑问了题（走到题时写一行 `asked`，限时 30 秒，由机器负载决定）、正常关机停放，子进程不靠强杀、关机后 5 秒内以 0 退出（墙钟预算是默认的 15 分钟），重开后这一跑确实停放在题上、`canAnswer`。去掉驱动器里的封口返回，子进程走到题 20 秒后仍活着、变红。子进程不带 `NODE_USE_SYSTEM_CA`：带着它，Node 退出时要等载入系统证书的线程，负载下要几秒，那是 Node 自己的退出，不是这一跑的句柄。
 
 另跑了相关的既有用例（`run-recovery.live`、`attempt-recovery*`、`pending*`、`ask-user*`、`input-queue*`、`session-*`、`taskboard-waits*`、`effect-*`、`subagent-recovery*`，以及所有用到 `shutdown()`、`recoverRun`、`inspectRecovery`、`ask-user` 的文件）。唯一的预期变化是 `run-recovery.live` 里会话正在开跑时的 `recoverRun`：`EFFECT_RECONCILE_REQUIRED` → `SESSION_RECOVERY_BUSY`。

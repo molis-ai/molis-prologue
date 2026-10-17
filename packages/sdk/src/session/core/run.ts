@@ -118,6 +118,13 @@ export type RunDriver = (input: {
    * 已经点过取消再订阅的，回调马上跑一次。
    */
   readonly onCancelRequest: (listener: () => void) => () => void;
+  /**
+   * 正常关机把这一跑停放、封了口时立刻通知。这一跑在本进程里不会再往下走：驱动器收到后放下它挂着的一切
+   * （墙钟定时器、网络边界、订阅）就返回，不收场、不记事件——封了口的 Run 本来也不再记。
+   *
+   * 已经封过口再订阅的，回调马上跑一次。
+   */
+  readonly onSeal: (listener: () => void) => () => void;
 }) => Promise<void>;
 
 export interface Run {
@@ -228,6 +235,7 @@ export function startRun(input: {
   let savedPrefix = buffer.length;
   let progressFailure: PrologueError | undefined;
   let sealed = false;
+  const sealListeners = new Set<() => void>();
   const cancelListeners = new Set<() => void>();
   const onCancelRequest = (listener: () => void): (() => void) => {
     cancelListeners.add(listener);
@@ -363,6 +371,13 @@ export function startRun(input: {
             handleId = id;
           },
           onCancelRequest,
+          onSeal: (listener) => {
+            sealListeners.add(listener);
+            if (sealed) listener();
+            return () => {
+              sealListeners.delete(listener);
+            };
+          },
         });
       } catch (error) {
         if (!isTerminalRunState(state)) {
@@ -497,6 +512,7 @@ export function startRun(input: {
 
   input.onSealable?.(async () => {
     sealed = true;
+    for (const listener of [...sealListeners]) listener();
     await progressTail.catch(() => undefined);
   });
 

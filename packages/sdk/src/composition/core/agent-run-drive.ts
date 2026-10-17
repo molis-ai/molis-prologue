@@ -131,6 +131,18 @@ export async function driveAgentRun(
       resolve();
     }, Math.max(0, Math.ceil(deadlineMs - schedulingClock.monotonicMs)));
   });
+  /*
+   * 停放：关机时这一跑停在一道题上、被封了口。它在本进程里不会再往下走，所以 drive 就此返回，
+   * 下面 finally 把挂在这一跑上的定时器、网络边界和订阅都收掉——不然墙钟定时器会把进程多拖到预算用完。
+   */
+  let parked = false;
+  let stopSealed = (): void => undefined;
+  const sealed = new Promise<void>((resolve) => {
+    stopSealed = ctx.onSeal(() => {
+      parked = true;
+      resolve();
+    });
+  });
   try {
     if (lineageDepth > 0) {
       const stopHeld = ctx.onCancelRequest(() => childStartBarrier.abort(session.ref.id));
@@ -425,14 +437,14 @@ export async function driveAgentRun(
           signal: runAbort.signal,
         },
       });
-      if (wallExpired === undefined) await work;
-      else await Promise.race([work, wallExpired]);
+      await Promise.race(wallExpired === undefined ? [work, sealed] : [work, wallExpired, sealed]);
     } catch (error) {
       if (!control.shouldStop()) {
         control.settle("failed");
       }
       throw error;
     }
+    if (parked) return;
     if (!control.shouldStop()) {
       if (ctx.isCancelled()) {
         control.settle("cancelled");
@@ -446,6 +458,7 @@ export async function driveAgentRun(
     stopListening();
     stopControl();
     stopParentChildren();
+    stopSealed();
   }
 }
 

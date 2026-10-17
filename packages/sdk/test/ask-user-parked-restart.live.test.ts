@@ -486,3 +486,62 @@ describe("✅ 没带停放标记的崩溃孤儿照旧", () => {
     expect(await queuedOf(next.runtime, before.session)).toHaveLength(0);
   }, 30_000);
 });
+
+describe("✅ 停放之后进程自己退出", () => {
+  it("**关机停放了等题的那一跑：子进程不靠强杀几秒内退出，这一跑确实停放在题上**", async () => {
+    const where = home();
+    // NODE_USE_SYSTEM_CA makes Node load the system certificate store on a thread that its exit then waits for (seconds
+    // under load, seen in a sample of a lingering child: CleanupCachedRootCertificates → uv_thread_join). That is Node's
+    // own exit, not a handle of the run; this test is about the latter, so the child runs without it.
+    const { NODE_USE_SYSTEM_CA: _systemCa, ...env } = process.env;
+    const child = spawn(process.execPath, [CHILD, where.dir, "park"], { stdio: ["ignore", "pipe", "pipe"], env });
+    let exit: { code: number | null; afterMs: number };
+    const lines: string[] = [];
+    let err = "";
+    try {
+      // Two phases, timed apart. Reaching the question is up to machine load (up to 30 s). After it the child shuts
+      // down, which parks the run, and has to end on its own; the run's wall-clock budget is the default 15 minutes,
+      // so a timer left armed would keep it alive that long.
+      let askedAt: number | undefined;
+      let shutDownAt: number | undefined;
+      let pending = "";
+      child.stdout?.on("data", (chunk) => {
+        pending += chunk;
+        for (let end = pending.indexOf("\n"); end >= 0; end = pending.indexOf("\n")) {
+          const line = pending.slice(0, end);
+          pending = pending.slice(end + 1);
+          lines.push(line);
+          if (line === "asked") askedAt = Date.now();
+          else if (askedAt !== undefined && shutDownAt === undefined) shutDownAt = Date.now();
+        }
+      });
+      child.stderr?.on("data", (chunk) => { err += chunk; });
+      exit = await new Promise((resolve, reject) => {
+        const toAsk = setTimeout(() => reject(new Error(`The child did not reach its question within 30 s: ${err.slice(-600)}`)), 30_000);
+        let toExit: ReturnType<typeof setTimeout> | undefined;
+        const asked = setInterval(() => {
+          if (askedAt === undefined) return;
+          clearInterval(asked);
+          clearTimeout(toAsk);
+          toExit = setTimeout(() => reject(new Error(`The child reached its question but was still alive 20 s later (${shutDownAt === undefined ? "it had not finished shutting down" : "after it parked and shut down"}): ${err.slice(-600)}`)), 20_000);
+        }, 10);
+        child.once("exit", (code) => {
+          clearInterval(asked);
+          clearTimeout(toAsk);
+          clearTimeout(toExit);
+          resolve({ code, afterMs: shutDownAt === undefined ? Number.POSITIVE_INFINITY : Date.now() - shutDownAt });
+        });
+      });
+    } finally {
+      await stop(child);
+    }
+    expect(lines[0], `the child ended before it reached its question: ${err.slice(-600)}`).toBe("asked");
+    expect(exit.code, `the child did not shut down cleanly: ${err.slice(-600)}`).toBe(0);
+    expect(exit.afterMs, "the child lingered after it parked and shut down").toBeLessThan(5_000);
+    const before: { session: ExactRef<"session">; run: ExactRef<"run"> } = JSON.parse(lines[1]!);
+    const next = await openRuntime(where.storageRoot, { app: { appId: "prologue.run-recovery.live", appVersion: "0.1.0" } });
+    const view = await parkedView(next.runtime, before.session, before.run);
+    expect(view?.parked).toBeDefined();
+    expect(view?.canAnswer).toBe(true);
+  }, 60_000);
+});
