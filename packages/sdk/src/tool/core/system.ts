@@ -210,7 +210,9 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "search",
-    description: "Search file contents for a query string. Returns matching lines.",
+    description:
+      "Search file contents for a query string. Returns matching lines. It does not match file names, " +
+      "so \"(no matches)\" does not mean a file is absent; to find a file by name, list the directories that may hold it.",
     parameters: {
       type: "object",
       properties: {

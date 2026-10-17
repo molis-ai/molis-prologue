@@ -156,6 +156,25 @@ describe("s2 readonly agent", () => {
     });
   });
 
+  it("search matches file contents, never file names: a name only list shows finds nothing", async () => {
+    // The `search` tool's description says so; this holds it on a real disk.
+    const root = mkdtempSync(join(tmpdir(), "prologue-s2-names-"));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "login-form.ts"), "export const fields = 2;\n");
+    writeFileSync(join(root, "src", "routes.ts"), "import { fields } from './login-form';\n");
+    const host = createNodeHost();
+    const runtime = await createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent" });
+    const grant = await runtime.workspace.authorize({ path: root });
+    const listed = await host.listDir({ rootRef: grant.ref, path: "src" });
+    expect(listed.entries.map((entry) => entry.path)).toContain("src/login-form.ts");
+    // The name appears only as text in another file: that file's line is the one match.
+    const found = await host.searchFiles({ rootRef: grant.ref, query: "login-form", path: "." });
+    expect(found.matches.map((match) => match.path)).toEqual(["src/routes.ts"]);
+    // A name in no file's text matches nothing, though the file is there.
+    const byName = await host.searchFiles({ rootRef: grant.ref, query: "login-form.ts", path: "." });
+    expect(byName.matches).toEqual([]);
+  });
+
   it("does not follow a symlink out of the authorized root", async () => {
     const root = mkdtempSync(join(tmpdir(), "prologue-s2-"));
     const outside = mkdtempSync(join(tmpdir(), "prologue-s2-out-"));
