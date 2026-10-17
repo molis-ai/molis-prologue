@@ -417,7 +417,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
           items: { type: "string" },
           description:
             "Which tools the subagent may use; it never gets one this run does not have. " +
-            "Without a character it gets these, so an empty list gives it none. " +
+            "Without a character it gets these, so an empty list gives it none of its own. " +
             "A character that declares its tools gets exactly those whatever this list says, so [] is fine; " +
             "if this run lacks one of them, the dispatch fails. " +
             "Either way it also gets board-read and board-report for its step, if this run has them. " +
