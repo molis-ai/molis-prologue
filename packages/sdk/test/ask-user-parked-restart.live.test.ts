@@ -486,3 +486,40 @@ describe("✅ 没带停放标记的崩溃孤儿照旧", () => {
     expect(await queuedOf(next.runtime, before.session)).toHaveLength(0);
   }, 30_000);
 });
+
+describe("✅ 停放之后进程自己退出", () => {
+  it("**关机停放了等题的那一跑：子进程不靠强杀几秒内退出，这一跑确实停放在题上**", async () => {
+    const where = home();
+    const child = spawn(process.execPath, [CHILD, where.dir, "park"], { stdio: ["ignore", "pipe", "pipe"] });
+    let exit: { code: number | null; afterMs: number };
+    let out = "";
+    let err = "";
+    try {
+      let shutDownAt: number | undefined;
+      child.stdout?.on("data", (chunk) => {
+        out += chunk;
+        if (shutDownAt === undefined && out.includes("\n")) shutDownAt = Date.now();
+      });
+      child.stderr?.on("data", (chunk) => { err += chunk; });
+      // The run's wall-clock budget is the default 15 minutes: a timer left armed would keep this child alive that long.
+      exit = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(new Error(`The child was still alive after 20 s, ${shutDownAt === undefined ? "before it shut down" : "after it parked and shut down"}: ${err.slice(-600)}`));
+        }, 20_000);
+        child.once("exit", (code) => {
+          clearTimeout(timer);
+          resolve({ code, afterMs: shutDownAt === undefined ? Number.POSITIVE_INFINITY : Date.now() - shutDownAt });
+        });
+      });
+    } finally {
+      await stop(child);
+    }
+    expect(exit.code, `the child did not reach its question and shut down: ${err.slice(-600)}`).toBe(0);
+    expect(exit.afterMs, "the child lingered after it parked and shut down").toBeLessThan(5_000);
+    const before: { session: ExactRef<"session">; run: ExactRef<"run"> } = JSON.parse(out.slice(0, out.indexOf("\n")));
+    const next = await openRuntime(where.storageRoot, { app: { appId: "prologue.run-recovery.live", appVersion: "0.1.0" } });
+    const view = await parkedView(next.runtime, before.session, before.run);
+    expect(view?.parked).toBeDefined();
+    expect(view?.canAnswer).toBe(true);
+  }, 30_000);
+});

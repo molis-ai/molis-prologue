@@ -123,6 +123,7 @@ export async function parkWaitingRuns(input: {
     const only = waits.length === 1 ? waits[0]! : undefined;
     if (only === undefined || (only.kind !== "text" && only.kind !== "questionnaire")) continue;
     await seal();
+    input.runSeals.delete(run.ref.id);
     // The step this run holds, as it stands now: answering later checks the step is still there at this generation.
     const held = input.boards.attemptOf(run.ref);
     const step = held === undefined ? undefined : { board: held.board.id, node: held.node, generation: held.generation };
