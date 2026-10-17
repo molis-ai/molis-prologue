@@ -119,7 +119,7 @@ export function admitAgentStart(
   } else if (rootRef === undefined || workspace.get(rootRef) === undefined) {
     throw createPrologueError("ROOT_NOT_FOUND", "An Agent needs an available authorized workspace root.");
   }
-  if (recoveringSessions.has(session.ref.id)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "This session is being recovered; start a new run only after recovery finishes.");
+  if (recoveringSessions.has(session.ref.id)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is being recovered; start a new run only after recovery finishes.");
   if (history !== undefined && history !== "session") {
     throw createPrologueError(
       "AGENT_START_INVALID",

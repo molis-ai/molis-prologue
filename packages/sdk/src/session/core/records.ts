@@ -37,6 +37,19 @@ export interface PersistedRun {
   readonly state?: string;
   /** V1: published events were persisted before delivery; absence is a legacy opening-only record. */
   readonly progressVersion?: 1;
+  /**
+   * 正常关机时这一跑只在等人回答这一道题，就停放在它上面：进程走了，题还开着，回答后经恢复交给下一跑。
+   * 记题号，和这一跑当时绑着的板上一步（板、节点、代次）。谁能回答、这一步还归不归它，都在回答那一刻按当时的事实现查；
+   * 这里只说当时是哪一步、哪一代，不说谁有权。
+   */
+  readonly parked?: { readonly pending: string; readonly step?: ParkedStep };
+}
+
+/** 停放时这一跑绑着的板上一步。 */
+export interface ParkedStep {
+  readonly board: string;
+  readonly node: string;
+  readonly generation: number;
 }
 
 /** 落盘的那部分。正文在加密体里，这里只有状态。 */

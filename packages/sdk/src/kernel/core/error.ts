@@ -123,6 +123,10 @@ export type PrologueErrorCode =
    * 两者在排查时是两件事。
    */
   | "SESSION_HISTORY_UNAVAILABLE"
+  /** 这条会话有一跑停放在一道没回答的题上：先回答它（`answerInterrupted`）或关掉那一跑，才能开新的一跑。 */
+  | "SESSION_RUN_PARKED"
+  /** 这条会话正在恢复（另一处正在回答或关掉中断的一跑）：稍后再试，什么都没写。 */
+  | "SESSION_RECOVERY_BUSY"
   | "RUN_INTERRUPTED"
   | "RUN_NOT_REPLAYABLE"
   | "RESOURCE_DECLARATION_INVALID"
@@ -534,6 +538,8 @@ const CODES: ReadonlySet<string> = new Set([
   "SESSION_PURGE_PREVIEW_STALE",
   "SESSION_LEDGER_COMMIT_FAILED",
   "SESSION_HISTORY_UNAVAILABLE",
+  "SESSION_RUN_PARKED",
+  "SESSION_RECOVERY_BUSY",
   "RUN_INTERRUPTED",
   "RUN_NOT_REPLAYABLE",
   "RESOURCE_DECLARATION_INVALID",

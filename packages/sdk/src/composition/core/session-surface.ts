@@ -90,6 +90,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
   return {
     inspectRecovery: deps.recovery.inspect,
     recoverRun: deps.recovery.close,
+    answerInterrupted: deps.recovery.answerInterrupted,
     async list(
       listInput: {
         readonly limit?: number;

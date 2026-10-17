@@ -40,7 +40,7 @@ export {
   type RunState,
   type TerminalRunState,
 } from "./run.js";
-export { listUnfinishedRuns, type UnfinishedRunRecord } from "./run-journal.js";
+export { listUnfinishedRuns, parkRunRecord, type UnfinishedRunRecord } from "./run-journal.js";
 export {
   assertSummaryIsBounded,
   selectInheritedRuns,

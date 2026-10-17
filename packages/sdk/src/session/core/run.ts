@@ -180,6 +180,11 @@ export function startRun(input: {
   /** 只核血缘的那一半。创建时用——那一刻还没有 Host 的钟。 */
   assertBindable: (binding: ResourceBinding) => void;
   /**
+   * 正常关机要停放这一跑时，装配根拿到的封口。封了口这一跑不再记任何事件、不再写进度、不再收场，取消也不再动它：
+   * 它落盘的前缀就停在封口那一刻，和崩溃后一样。返回的 Promise 在正在写的那一次进度落定后才兑现。
+   */
+  onSealable?: (seal: () => Promise<void>) => void;
+  /**
    * 账的开场。不给就是 `openingEvents(start.messages)`。Session 带着会话排队里的输入开跑时，
    * 开场后面接着那几条（同一个编号、标着带进来）——和落盘的开始记录是同一份。
    */
@@ -222,6 +227,7 @@ export function startRun(input: {
   let requestedPrefix = buffer.length;
   let savedPrefix = buffer.length;
   let progressFailure: PrologueError | undefined;
+  let sealed = false;
   const cancelListeners = new Set<() => void>();
   const onCancelRequest = (listener: () => void): (() => void) => {
     cancelListeners.add(listener);
@@ -274,7 +280,7 @@ export function startRun(input: {
       // Synchronous bursts and events arriving during I/O share a snapshot.
       await Promise.resolve();
       try {
-        while (savedPrefix < requestedPrefix) {
+        while (!sealed && savedPrefix < requestedPrefix) {
           const end = requestedPrefix;
           try {
             await input.onProgress!(input.runRef.id, buffer.slice(0, end));
@@ -296,7 +302,7 @@ export function startRun(input: {
   };
 
   const emit = (event: ModelEvent): void => {
-    if (isTerminalRunState(state)) {
+    if (sealed || isTerminalRunState(state)) {
       return;
     }
     let terminal = false;
@@ -489,6 +495,11 @@ export function startRun(input: {
     }
   })();
 
+  input.onSealable?.(async () => {
+    sealed = true;
+    await progressTail.catch(() => undefined);
+  });
+
   const run: Run = {
     ref: input.runRef,
     get state() {
@@ -522,6 +533,9 @@ export function startRun(input: {
       return stop;
     },
     async cancel(): Promise<void> {
+      if (sealed) {
+        return;
+      }
       if (isTerminalRunState(state)) {
         await terminalPublished?.catch(() => undefined);
         return;

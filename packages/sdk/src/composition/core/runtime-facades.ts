@@ -117,6 +117,9 @@ export function runtimeSessions(scope: Pick<
     | "rewindMutator"
     | "ledgersOf"
     | "runtime"
+    | "parkedRuns"
+    | "boards"
+    | "ledgerFailures"
   >): Runtime["sessions"] {
   const {
     input, assembled, runtimeConfig, cells, report, store, effects, systemTools, sessionPacks,
@@ -129,6 +132,8 @@ export function runtimeSessions(scope: Pick<
       const recovery = sessionRecovery({ store, effects, assertReady: () => assertReady(cells.state),
         liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
         pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions,
+        sessionState: async (ref) => (await openSession(sessionDeps(), ref))?.state,
+        parked: scope.parkedRuns, boards: scope.boards, ledgerFailures: scope.ledgerFailures,
         inputLimits: { maxQueued: runtimeConfig.session.maxQueuedInputs, maxRecords: runtimeConfig.session.maxInputRecords } });
       return {
         ...recovery,

@@ -34,6 +34,7 @@ import {
   isFunctionAttempt,
 } from "../../function/core/index.js";
 import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
+import { parkedRunCheck } from "./run-parking.js";
 
 /**
  * 角色、记忆、资产、资料来源、函数引擎，以及 Session 层要的那一包依赖（`sessionDeps`）。
@@ -58,6 +59,9 @@ export function assembleDomains(
     | "random"
     | "recordAudit"
     | "recoveringSessions"
+    | "parkedRuns"
+    | "boards"
+    | "runSeals"
     | "resources"
     | "runtime"
     | "runtimeConfig"
@@ -84,7 +88,7 @@ export function assembleDomains(
   const {
     input, assembled, runtimeConfig, cells, ledgerFailures, store, random, live, resources,
     compactorImpl, selectAdapter, sessionPacks, bindAttachmentsHere, recordAudit, usage, liveRuns,
-    recoveringSessions, startingSessions, domainId, notifier, effects,
+    recoveringSessions, startingSessions, domainId, notifier, effects, parkedRuns, runSeals,
   } = scope;
 
   const characters = createCharacterRegistry({
@@ -209,8 +213,10 @@ export function assembleDomains(
       : resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, input.config);
 
   const sessionDeps = () => ({
+    parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock() }, sessionId),
+    sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },
     acquireRunStart: (sessionId: string) => {
-      if (recoveringSessions.has(sessionId)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "This session is being recovered.");
+      if (recoveringSessions.has(sessionId)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is being recovered.");
       startingSessions.set(sessionId, (startingSessions.get(sessionId) ?? 0) + 1);
       return () => {
         const count = (startingSessions.get(sessionId) ?? 1) - 1;
@@ -329,10 +335,11 @@ export function assembleDomains(
        * 这一下管的是「说扔就真扔了」，以及之后再也绑不上。
        */
       detach = run.subscribe(event => {
-        if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); effects.releaseRun(run.ref); detach?.(); }
+        if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); runSeals.delete(run.ref.id); effects.releaseRun(run.ref); detach?.(); }
       });
       if (terminal) detach();
       if (isTerminalRunState(run.state)) {
+        runSeals.delete(run.ref.id);
         effects.releaseRun(run.ref);
         return;
       }

@@ -29,6 +29,7 @@ import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "./ag
 import { freezePolicy } from "../../effect-policy/core/index.js";
 import type { AgentLaunch, MemoryChoice, RunCells } from "./agent-run-launch.js";
 import { admitAgentStart } from "./agent-run-admission.js";
+import { parkedRunCheck } from "./run-parking.js";
 import { bindAgentTools, freezeAgentRecipe } from "./agent-run-recipe.js";
 import { wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
@@ -275,6 +276,10 @@ export async function runtimeStartAgentRun(
   scope: Parameters<typeof startAgentRunHere>[0],
   startInput: Parameters<Runtime["startAgentRun"]>[0],
 ) {
+  // A session whose run is parked on a question starts nothing until that question is answered: refused before any write.
+  const parked = parkedRunCheck({ parked: scope.parkedRuns, effects: scope.effects, boards: scope.boards, readClock: () => scope.runtime.readClock() },
+    startInput.session.ref.id);
+  if (parked !== undefined) await parked;
   const at = startInput.collaboration;
   const claimed = at === undefined ? undefined
     : await scope.continuations.claimAtStart({ binding: at, key: startInput.agent.idempotencyKey, session: startInput.session.ref });
@@ -332,6 +337,7 @@ async function startAgentRunHere(
     | "knownSessions"
     | "liveRuns"
     | "recoveringSessions"
+    | "parkedRuns"
     | "boards"
     | "harnesses"
     | "surfaces"

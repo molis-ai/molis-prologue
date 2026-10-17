@@ -228,7 +228,7 @@ function typedDefault(value: unknown, type: PendingQuestionType, index: number):
 }
 
 /** 模型能拿这个编号在处理说明里指向问题（`pending` 目标）。 */
-function formatAskUserAnswer(settled: PendingSettlement): string {
+export function formatAskUserAnswer(settled: PendingSettlement): string {
   const id = settled.pending.ref.id;
   if (settled.unavailable === true) {
     throw createPrologueError(

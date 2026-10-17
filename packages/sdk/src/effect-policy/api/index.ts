@@ -56,6 +56,7 @@ export {
   type PendingOutcome,
   type PendingRequest,
   type PendingSettlement,
+  type PendingAnswerOptions,
   type PendingState,
   type TextAnswer,
 } from "../core/index.js";

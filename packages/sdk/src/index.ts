@@ -334,6 +334,7 @@ export type {
   QuestionnaireProblemReason,
   QuestionnaireValue,
   PendingSettlement,
+  PendingAnswerOptions,
   PolicyDecision,
   PolicyOutcome,
   PolicyRule,

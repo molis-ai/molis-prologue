@@ -56,6 +56,10 @@ export type AuditKind =
   | "continuation-failed"
   /** 自动晋升的门闩炸了或入库失败。候选还在等人，这一跑不受影响。 */
   | "memory-promotion-failed"
+  /** 关机时没能把只在等人回答的那一跑停放下来（标记写不下去）。那道题照没有停放时的规则结束，这一跑留成崩溃那样的孤儿。 */
+  | "run-park-failed"
+  /** 停放的那道题已回答，交给下一跑的那一笔（终态、目录、排队）没写成。题号还在，下一次查看、回答或重开时补上。 */
+  | "run-park-delivery-failed"
   /** exporter 自己炸了。只记，不再导出这一条——不然一条坏出口会把自己的失败无限送出去。 */
   | "exporter-failed"
   | "unknown";

@@ -22,6 +22,8 @@
 
 `PendingLedger.readByOrigin({ session, run })` 按同一来源读取全部问题记录，包含已取消和过期项；读取失败明确报错，不当作没有问题。它不恢复等待、不重新判断期限，也不产生回答资格。消费 App 可用原引用展示已结束问题与自己的未提交草稿；草稿不能变成已收到的回答。
 
+`PendingLedger.answer(ref, answer, now, { assertBeforeAnswer })` 的 `assertBeforeAnswer` 是写入前的最后一道同步核对：在临界区里、落盘正前方调用，抛错或返回 Promise 都什么都不写。`PendingLedger.readSettlement(ref)` 精确读取一笔等待和它落定时交给执行者的那份结果（含重启前落定的），不装回、不写盘。`endLiveWaits({ park })` 关机时结束本进程里有活等待者的题，`park` 点名的那几道不结束：等待者被摘下（不唤醒、清掉期限定时器与取消监听），题在盘上仍开着，留给停放的跑（[停放的跑](../../../../docs/slices/ask-user-parked-restart.md)）。
+
 原 Effect 的 `whenSettled(ref, now, signal?)` 消费 Run 取消信号，在未派出时由本模块持久取消并唤醒等待；结论、期限和监听仍归原等待主人。关闭及批准/停止交错见 [待审关闭合同](../../../../docs/slices/effect-wait-shutdown.md)。
 
 ## 可配与可换

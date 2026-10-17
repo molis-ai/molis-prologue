@@ -73,7 +73,7 @@ import type {
   AuditExporter,
   AuditSink,
 } from "../../observability/core/index.js";
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import type {
   RuntimeIdentity,
   RandomSource,
@@ -143,6 +143,8 @@ import type { AgentContextOptions, AssembleAgentContext } from "./agent-context.
 import type { ToolCatalog, SystemToolAvailability, ToolInvoker, ToolRunner } from "../../tool/core/index.js";
 import type {
   Pending,
+  PendingAnswer,
+  PendingAnswerOptions,
   EffectChain,
   PermissionMode,
   PolicyRule,
@@ -830,10 +832,40 @@ export interface Runtime {
     ): Promise<CredentialSnapshot>;
   };
   readonly sessions: {
-    /** Inspect interrupted work without replaying it. The App owns exclusive use of its runtime storage. */
+    /**
+     * Inspect interrupted work without replaying it. The App owns exclusive use of its runtime storage.
+     *
+     * It never replays anything, but it may write: when the session is not busy it first finishes its parked runs, by the
+     * Host clock (questions past their expiry are ended; an answer taken but not handed over is handed over; a parked run whose
+     * question expired or was cancelled has its board step closed as a crash orphan's is). See `answerInterrupted`.
+     */
     inspectRecovery(session: ExactRef<"session">): Promise<SessionRecoveryReport>;
     /** Cancel orphan waits and close a verified interruption; never executes a new task. Reopen Session before continuing. */
     recoverRun(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number): Promise<SessionRecoveryReport>;
+    /**
+     * Answer the question a run was parked on at a normal shutdown (`RunRecoveryView.canAnswer`), and hand the answer to the
+     * session's next run: the run ends `RUN_INTERRUPTED` with the question marked answered, and the answer is queued as the
+     * person's next input, keyed by the question so it is queued once. It never starts a run; the App opens the next round.
+     *
+     * Who may answer is decided by the facts at this moment, never read from the parked run: the session must be active, and
+     * last, synchronously, in the pending ledger's critical section right before the question is settled, the step the run
+     * held when it was parked must still be there at the same generation, then `assertBeforeAnswer` (the App's own final
+     * check: do the waiting checks before calling, and re-check only a version or token here) must not throw. Any refusal
+     * writes nothing; an `assertBeforeAnswer` that returns a Promise is refused too. A crash between settling the question
+     * and handing it over is finished by the next inspect, answer or restart. Refusals: `SESSION_RECOVERY_BUSY` (another
+     * recovery or a live run), `SESSION_NOT_ACTIVE`, `RUN_NOT_REPLAYABLE` (not this run's question, not parked on it, or an
+     * asynchronous `assertBeforeAnswer`), `PENDING_ALREADY_SETTLED`, `PENDING_EXPIRED`, `SESSION_HISTORY_UNAVAILABLE` (stale
+     * version), `EFFECT_RECONCILE_REQUIRED`, `TASKBOARD_CONFLICT`, `TASKBOARD_STALE_GENERATION`, and whatever
+     * `assertBeforeAnswer` throws.
+     */
+    answerInterrupted(
+      session: ExactRef<"session">,
+      run: ExactRef<"run">,
+      expectedVersion: number,
+      pending: ExactRef<"pending">,
+      answer: PendingAnswer,
+      options?: PendingAnswerOptions,
+    ): Promise<SessionRecoveryReport>;
 
     /**
      * 默认落盘且加密。临时 Session 要显式声明，不承诺跨进程。
@@ -1253,6 +1285,15 @@ export async function createRuntime(
   const tools = Object.assign(domains, assembleToolDeps(domains));
   const mutation = Object.assign(tools, assembleMutation(tools));
   published = buildRuntimeHandle(mutation);
+  // A parked question answered just before a crash (settled, not yet handed over) is handed over before the handle is out;
+  // a failure there is recorded and tried again by the next inspect or answer, and the session refuses new runs meanwhile.
+  for (const session of new Set([...mutation.parkedRuns.byRun.values()].map((one) => one.session))) {
+    await published.sessions.inspectRecovery(mintRef("session", session)).catch((error: unknown) => {
+      mutation.ledgerFailures.push({ seq: mutation.ledgerFailures.length + 1, kind: "run-park-delivery-failed",
+        detail: `session ${session}: its parked runs could not be looked at on reopen; the next inspect or answer tries again`,
+        ...(isPrologueError(error) ? { code: error.code } : {}) });
+    });
+  }
   // Continuations that became eligible while nobody was here (or were handed back on reopen) go on now that the handle is
   // out: putting the wait's word into a session goes through the handle's own entries.
   void mutation.continuations.resume().catch(() => undefined);

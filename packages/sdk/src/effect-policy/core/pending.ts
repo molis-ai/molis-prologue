@@ -29,6 +29,7 @@ import type { StoredPolicy } from "./stored-policy.js";
 import {
   bindWhenSettled,
   createPendingWaiters,
+  settlementFromHeld,
   type PendingSettlement,
 } from "./pending-wait.js";
 
@@ -65,6 +66,24 @@ export {
   type QuestionnaireValue,
 } from "./pending-state.js";
 
+/** `answer` 的选项。 */
+export interface PendingAnswerOptions {
+  /**
+   * 写入前的最后一道核对，同步：在等待账的临界区里、这一笔落盘的正前方调用，和写入之间不让出事件循环。抛错就什么都不写；
+   * 返回 Promise 算违约，同样什么都不写。要等的检查（读库、问网关）在调 `answer` 之前做完，这里只按版本或令牌再核一次。
+   */
+  readonly assertBeforeAnswer?: () => void;
+}
+
+/** 调 `assertBeforeAnswer`：抛错原样抛出；返回 Promise 的拒绝（它的结果不等）。 */
+export function assertBeforeAnswer(options: PendingAnswerOptions | undefined): void {
+  const checked: unknown = options?.assertBeforeAnswer?.();
+  if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
+    void Promise.resolve(checked).catch(() => undefined);
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "assertBeforeAnswer must be synchronous; nothing was answered.");
+  }
+}
+
 export interface PendingLedger {
   open(request: PendingRequest, now: ClockReading): Promise<Pending>;
   get(ref: ExactRef<"pending">): Pending | undefined;
@@ -73,10 +92,15 @@ export interface PendingLedger {
    * 不装回现役集合，不授予回答资格，不写盘，不按当前时钟重判期限。
    */
   read(ref: ExactRef<"pending">): Promise<Pending | undefined>;
+  /**
+   * 精确读取一笔等待和它落定时交给执行者的那份结果（答案在这里），含已结束记录、含重启前的。和 `read` 一样不装回、不写盘、
+   * 不授予回答资格。等待那一跑没了以后（重启、停放），把已回答的答案交给下一跑靠它。
+   */
+  readSettlement(ref: ExactRef<"pending">): Promise<PendingSettlement | undefined>;
   /** Read original questions for one exact origin, including ended waits, without reopening them. */
   readByOrigin(origin: { readonly session: string; readonly run: string }): Promise<readonly Pending[]>;
   /** 回答。种类对不上、编号越界、已结束再答——**等待和动作零变化**。 */
-  answer(ref: ExactRef<"pending">, answer: PendingAnswer, now: ClockReading): Promise<PendingOutcome>;
+  answer(ref: ExactRef<"pending">, answer: PendingAnswer, now: ClockReading, options?: PendingAnswerOptions): Promise<PendingOutcome>;
   cancel(ref: ExactRef<"pending">): Promise<Pending>;
   /**
    * 等到原问题落定，返回持久答案。已提交的立刻返回；仍开放的注册等待。
@@ -92,8 +116,10 @@ export interface PendingLedger {
   /**
    * 结束当前进程里还在等的那些。Runtime 关闭走这里。
    * 没有活等待者的 open 问题不动——那是要显式恢复/结束的孤儿题。
+   *
+   * `park` 里的不结束：只撤掉本进程的等待者，题在盘上仍开着，期限照旧。关机停放一跑时由装配根给。
    */
-  endLiveWaits(): Promise<void>;
+  endLiveWaits(options?: { readonly park?: readonly ExactRef<"pending">[] }): Promise<void>;
   /** 按当前时钟把过期的定死。过期就是过期，不能往后推。 */
   sweep(now: ClockReading): Promise<readonly Pending[]>;
   /**
@@ -250,7 +276,24 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
       });
     },
 
-    answer(ref: ExactRef<"pending">, answer: PendingAnswer, now: ClockReading): Promise<PendingOutcome> {
+    async readSettlement(ref: ExactRef<"pending">): Promise<PendingSettlement | undefined> {
+      const exact = validateExactRef(ref, "pending");
+      return enqueue(async () => {
+        if (exact.revision !== 1) {
+          return undefined;
+        }
+        const live = held.get(exact.id);
+        if (live !== undefined || store === undefined) {
+          return live === undefined ? undefined : settlementFromHeld(exact.id, live);
+        }
+        const stored = await store.readPending(exact.id);
+        // As in `read`: the chain may have committed this record while storage was read.
+        const committed = held.get(exact.id) ?? stored;
+        return committed === undefined ? undefined : settlementFromHeld(exact.id, committed);
+      });
+    },
+
+    answer(ref: ExactRef<"pending">, answer: PendingAnswer, now: ClockReading, options?: PendingAnswerOptions): Promise<PendingOutcome> {
       return enqueue(async () => {
         const entry = held.get(ref.id);
         if (entry === undefined) {
@@ -262,6 +305,7 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
           throw createPrologueError("PENDING_EXPIRED", "This pending is expired; answering it changes nothing.");
         }
         const answered = answerHeldPending(entry, answer, now, newId);
+        assertBeforeAnswer(options);
         const upsert = [{ id: ref.id, held: answered.held }];
         if (answered.reopened !== undefined) {
           upsert.push({ id: answered.reopened.id, held: answered.reopened.held });
@@ -306,8 +350,10 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
       return waits.hasLiveWaiter(ref.id);
     },
 
-    endLiveWaits(): Promise<void> {
+    endLiveWaits(options): Promise<void> {
       return enqueue(async () => {
+        const parked = new Set(options?.park?.map((ref) => ref.id));
+        for (const id of parked) waits.detach(id);
         for (const id of waits.liveIds()) {
           const entry = held.get(id);
           if (entry === undefined) {
