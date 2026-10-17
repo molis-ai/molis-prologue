@@ -81,10 +81,15 @@ let observed;
 if (withProgress) {
   observed = [];
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Progress was not published")), 10000);
+    // Reaching the question depends on machine load; the parent times what happens after it separately.
+    const timer = setTimeout(() => reject(new Error("Progress was not published")), 30000);
     run.subscribe(event => {
       observed.push(event);
-      if (event.type === "awaiting-input") { clearTimeout(timer); resolve(); }
+      if (event.type === "awaiting-input") {
+        clearTimeout(timer);
+        if (mode === "park") process.stdout.write("asked\n");
+        resolve();
+      }
       if (event.type === "failed") { clearTimeout(timer); reject(new Error(event.error.safeMessage + " " + JSON.stringify(observed.filter(item => item.type === "tool-result")))); }
     });
   });

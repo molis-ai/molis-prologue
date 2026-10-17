@@ -86,6 +86,6 @@
 5. 过期：停放的题过期后回答得 `PENDING_EXPIRED`，不排队，这条会话能开新的一跑。绑着板上一步时：停机期间过期，重开后那一步与尝试进 `needs-reconciliation`（`RUN_INTERRUPTED`，与强杀那条同样的断言）；运行中过期，过期前开跑得 `SESSION_RUN_PARKED`，过期后能开跑、那一步同样进 `needs-reconciliation`。
 6. 绑着板上一步：重开后那次尝试仍 `running`（去掉跳过就变红），交出后收成 `settled`；标记里记着停放时的板、节点与代次；那一步换手后回答得 `TASKBOARD_STALE_GENERATION`，`assertBeforeAnswer` 没被调用，零写入。
 7. 崩溃孤儿（强杀时在等题）：`parked` 为空、`canAnswer` 为假，回答得 `RUN_NOT_REPLAYABLE` 且零写入，`recoverRun` 照旧关掉、题取消、不排队。
-8. 停放之后进程自己退出：子进程里一跑问了题、正常关机停放，子进程不靠强杀几秒内退出（墙钟预算是默认的 15 分钟），重开后这一跑确实停放在题上、`canAnswer`。去掉驱动器里的封口返回，子进程 20 秒后仍活着、变红。
+8. 停放之后进程自己退出：子进程里一跑问了题（走到题时写一行 `asked`，限时 30 秒，由机器负载决定）、正常关机停放，子进程不靠强杀、关机后 5 秒内以 0 退出（墙钟预算是默认的 15 分钟），重开后这一跑确实停放在题上、`canAnswer`。去掉驱动器里的封口返回，子进程走到题 20 秒后仍活着、变红。子进程不带 `NODE_USE_SYSTEM_CA`：带着它，Node 退出时要等载入系统证书的线程，负载下要几秒，那是 Node 自己的退出，不是这一跑的句柄。
 
 另跑了相关的既有用例（`run-recovery.live`、`attempt-recovery*`、`pending*`、`ask-user*`、`input-queue*`、`session-*`、`taskboard-waits*`、`effect-*`、`subagent-recovery*`，以及所有用到 `shutdown()`、`recoverRun`、`inspectRecovery`、`ask-user` 的文件）。唯一的预期变化是 `run-recovery.live` 里会话正在开跑时的 `recoverRun`：`EFFECT_RECONCILE_REQUIRED` → `SESSION_RECOVERY_BUSY`。
