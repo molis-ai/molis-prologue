@@ -417,6 +417,30 @@ export function settleRunInputs(
   return changed ? trim(next, limits.maxRecords) : undefined;
 }
 
+/**
+ * 停放在一道题上的那一跑，回答交进会话排队：人说的，带着那一跑的身份（`from`），像一跑留下没读到的那几条一样不占
+ * App 直排的名额。以题号为键：同一道题交几次都只有这一条（补做、重复交都靠它），已经离开队列的也不再进来。
+ */
+export function queueParkedAnswer(
+  records: readonly InputRecord[],
+  answer: { readonly inputId: string; readonly pendingId: string; readonly runId: string; readonly text: string; readonly atMs: number },
+  limits: InputQueueLimits,
+): readonly InputRecord[] | undefined {
+  const key = `answer.${answer.pendingId}`;
+  if (firstByKey(records).has(key)) return undefined;
+  const record: Queued = {
+    id: answer.inputId,
+    state: "queued",
+    text: answer.text,
+    source: "person",
+    key,
+    fingerprint: inputFingerprint(answer.text, "person", undefined),
+    atMs: answer.atMs,
+    from: { run: answer.runId, applied: false, endedBy: { state: "failed", code: "RUN_INTERRUPTED" } },
+  };
+  return trim([...records, record], limits.maxRecords);
+}
+
 /** 带进这一跑的那几条在账上的样子：同一个编号、标着带进来、开场即放进上下文。 */
 export function carriedOpening(taken: readonly Queued[], startedAtMs: number): readonly ModelEvent[] {
   const prompts: ModelEvent[] = taken.map((one) => ({

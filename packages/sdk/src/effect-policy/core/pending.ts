@@ -29,6 +29,7 @@ import type { StoredPolicy } from "./stored-policy.js";
 import {
   bindWhenSettled,
   createPendingWaiters,
+  settlementFromHeld,
   type PendingSettlement,
 } from "./pending-wait.js";
 
@@ -73,6 +74,11 @@ export interface PendingLedger {
    * 不装回现役集合，不授予回答资格，不写盘，不按当前时钟重判期限。
    */
   read(ref: ExactRef<"pending">): Promise<Pending | undefined>;
+  /**
+   * 精确读取一笔等待和它落定时交给执行者的那份结果（答案在这里），含已结束记录、含重启前的。和 `read` 一样不装回、不写盘、
+   * 不授予回答资格。等待那一跑没了以后（重启、停放），把已回答的答案交给下一跑靠它。
+   */
+  readSettlement(ref: ExactRef<"pending">): Promise<PendingSettlement | undefined>;
   /** Read original questions for one exact origin, including ended waits, without reopening them. */
   readByOrigin(origin: { readonly session: string; readonly run: string }): Promise<readonly Pending[]>;
   /** 回答。种类对不上、编号越界、已结束再答——**等待和动作零变化**。 */
@@ -92,8 +98,10 @@ export interface PendingLedger {
   /**
    * 结束当前进程里还在等的那些。Runtime 关闭走这里。
    * 没有活等待者的 open 问题不动——那是要显式恢复/结束的孤儿题。
+   *
+   * `park` 里的不结束：只撤掉本进程的等待者，题在盘上仍开着，期限照旧。关机停放一跑时由装配根给。
    */
-  endLiveWaits(): Promise<void>;
+  endLiveWaits(options?: { readonly park?: readonly ExactRef<"pending">[] }): Promise<void>;
   /** 按当前时钟把过期的定死。过期就是过期，不能往后推。 */
   sweep(now: ClockReading): Promise<readonly Pending[]>;
   /**
@@ -250,6 +258,23 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
       });
     },
 
+    async readSettlement(ref: ExactRef<"pending">): Promise<PendingSettlement | undefined> {
+      const exact = validateExactRef(ref, "pending");
+      return enqueue(async () => {
+        if (exact.revision !== 1) {
+          return undefined;
+        }
+        const live = held.get(exact.id);
+        if (live !== undefined || store === undefined) {
+          return live === undefined ? undefined : settlementFromHeld(exact.id, live);
+        }
+        const stored = await store.readPending(exact.id);
+        // As in `read`: the chain may have committed this record while storage was read.
+        const committed = held.get(exact.id) ?? stored;
+        return committed === undefined ? undefined : settlementFromHeld(exact.id, committed);
+      });
+    },
+
     answer(ref: ExactRef<"pending">, answer: PendingAnswer, now: ClockReading): Promise<PendingOutcome> {
       return enqueue(async () => {
         const entry = held.get(ref.id);
@@ -306,8 +331,10 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
       return waits.hasLiveWaiter(ref.id);
     },
 
-    endLiveWaits(): Promise<void> {
+    endLiveWaits(options): Promise<void> {
       return enqueue(async () => {
+        const parked = new Set(options?.park?.map((ref) => ref.id));
+        for (const id of parked) waits.detach(id);
         for (const id of waits.liveIds()) {
           const entry = held.get(id);
           if (entry === undefined) {

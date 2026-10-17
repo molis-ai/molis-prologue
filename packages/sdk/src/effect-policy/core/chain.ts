@@ -844,6 +844,9 @@ export function createEffectChain(input: {
     read(ref) {
       return book.public.read(ref);
     },
+    readSettlement(ref) {
+      return book.public.readSettlement(ref);
+    },
     readByOrigin(origin) {
       return book.public.readByOrigin(origin);
     },
@@ -884,8 +887,9 @@ export function createEffectChain(input: {
     hasLiveWaiter(ref) {
       return book.hasLiveWaiter(ref.id);
     },
-    endLiveWaits() {
+    endLiveWaits(options) {
       return enqueue(async () => {
+        for (const ref of options?.park ?? []) book.waits.detach(ref.id);
         for (const id of book.liveWaitIds()) {
           const entry = book.peek(id);
           if (entry === undefined) {

@@ -8,6 +8,7 @@
  * - `running`、Run 其实已经有终态（终态落盘了、收场那一笔没来得及写）：尝试记 `settled`；孩子没做完的步骤交还派出方。
  * - `dispatching`、没有 Run（意图上了板，进程在绑定之前就没了；绑定早于首个 Provider 请求，所以一个请求都没发过）：
  *   尝试记 `refused`（`DISPATCH_INTERRUPTED`），孩子没做完的步骤交还派出方，不自动重派。
+ * - `running`、Run 停放在一道题上（正常关机时只在等人回答）：不动。回答交出时收成 `settled`，不带答案关掉时同上面第一条。
  * - 查不清哪些 Run 没有终态：什么都不动，记一条 `collaboration-attempt-failed`，让人看得见。
  *
  * 交还派出方的规则和在线时一样：节点没结束、负责人是那次尝试的会话、它有父步骤且父步骤的负责人是另一个会话。
@@ -22,6 +23,8 @@ export interface AttemptRecoveryInput {
   readonly boards: TaskBoardStore;
   /** 还没有终态的 Run 编号；读不出来是 `"unknown"`。 */
   readonly unfinishedRunIds: ReadonlySet<string> | "unknown";
+  /** 停放在一道题上的 Run（`run-parking.ts`）：它们的尝试不动，回答交出时收成 `settled`，不带答案关掉时同崩溃。 */
+  readonly parkedRunIds?: ReadonlySet<string>;
   readonly nowMs: number;
   readonly ledgerFailures: AuditEntry[];
 }
@@ -67,7 +70,7 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
         if (seen.state === "dispatching") {
           await settle("refused", "DISPATCH_INTERRUPTED");
           await handBack(boards, ref, start.id, seen, nowMs);
-        } else if (seen.run === undefined) {
+        } else if (seen.run === undefined || input.parkedRunIds?.has(seen.run.id) === true) {
           continue;
         } else if (unfinishedRunIds === "unknown") {
           input.ledgerFailures.push({

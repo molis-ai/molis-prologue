@@ -37,6 +37,7 @@ import { runAgentLoop } from "../../agent/core/index.js";
 import { createChildStartBarrier } from "./subagent-recovery.js";
 import { createContinuationDriver } from "./continuations.js";
 import { checkedAgainstParams } from "./checker-params.js";
+import { createParkedRuns } from "./run-parking.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
 
 /**
@@ -146,6 +147,8 @@ export function assembleSessionState(
   | "knownSessions"
   | "liveRuns"
   | "recoveringSessions"
+  | "parkedRuns"
+  | "runSeals"
   | "startingSessions"
   | "domainId"
   | "goals"
@@ -172,6 +175,8 @@ export function assembleSessionState(
    */
   const liveRuns = new Map<string, { session: string; startedAtMs: number }>();
   const recoveringSessions = new Set<string>();
+  const parkedRuns = createParkedRuns();
+  const runSeals = new Map<string, () => Promise<void>>();
   const startingSessions = new Map<string, number>();
   const domainId = (): string => {
     cells.nextId += 1;
@@ -272,6 +277,8 @@ export function assembleSessionState(
     knownSessions,
     liveRuns,
     recoveringSessions,
+    parkedRuns,
+    runSeals,
     startingSessions,
     domainId,
     goals,

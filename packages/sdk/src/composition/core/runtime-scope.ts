@@ -7,6 +7,7 @@
 
 import type { CreateRuntimeInput, Runtime, RuntimeState } from "./runtime.js";
 import type { ContinuationDriver } from "./continuations.js";
+import type { ParkedRuns } from "./run-parking.js";
 import type { SystemToolInput } from "./system-tools-context.js";
 import type { createModelResponses } from "./model-response.js";
 import type { TypeSafeSurface } from "./typesafe.js";
@@ -257,6 +258,10 @@ export interface RuntimeScope {
     startedAtMs: number;
   }>;
   readonly recoveringSessions: Set<string>;
+  /** 停放在一道题上的那几跑（`run-parking.ts`）：启动时从盘上读出，回答交出或关掉后去掉。 */
+  readonly parkedRuns: ParkedRuns;
+  /** 本进程里落盘的每一跑的封口，终态时去掉。关机停放用。 */
+  readonly runSeals: Map<string, () => Promise<void>>;
   readonly startingSessions: Map<string, number>;
   readonly domainId: () => string;
   readonly goals: GoalRegistry;

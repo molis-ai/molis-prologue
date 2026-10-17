@@ -536,7 +536,7 @@ describe("真实 Host 存储闸口", () => {
         );
       await atStartCommit;
       await expect(runtime.sessions.recoverRun(session.ref, { kind: "run", id: "older-run", revision: 1 }, 1))
-        .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+        .rejects.toMatchObject({ code: "SESSION_RECOVERY_BUSY" });
       const purging = session.purge(await session.previewPurge());
       const purgedWhileHeld = await Promise.race([
         purging.then(() => true),

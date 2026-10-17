@@ -12,7 +12,13 @@ export interface UnfinishedRunRecord {
   readonly sessionId: string;
   readonly runId: string;
   readonly startedAtMs: number | undefined;
+  /** 停放在哪道题上。没有就是崩溃或别的中断留下的。 */
+  readonly parkedOn?: string;
 }
+
+const parkedOf = (value: unknown): PersistedRun["parked"] =>
+  value !== null && typeof value === "object" && typeof (value as { pending?: unknown }).pending === "string"
+    ? { pending: (value as { pending: string }).pending } : undefined;
 
 export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
   if (metadata === null || typeof metadata !== "object") {
@@ -28,6 +34,7 @@ export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
     ...(typeof held.startedAtMs === "number" ? { startedAtMs: held.startedAtMs } : {}),
     ...(typeof held.state === "string" ? { state: held.state } : {}),
     ...(held.progressVersion === 1 ? { progressVersion: 1 as const } : {}),
+    ...(parkedOf(held.parked) === undefined ? {} : { parked: parkedOf(held.parked)! }),
   };
 }
 
@@ -43,6 +50,7 @@ function asMetadata(held: PersistedRun): Record<string, unknown> {
     ...(held.startedAtMs === undefined ? {} : { startedAtMs: held.startedAtMs }),
     ...(held.state === undefined ? {} : { state: held.state }),
     ...(held.progressVersion === undefined ? {} : { progressVersion: held.progressVersion }),
+    ...(held.parked === undefined ? {} : { parked: { pending: held.parked.pending } }),
   };
 }
 
@@ -120,6 +128,27 @@ export async function persistRunProgress(input: {
     metadata: asMetadata({ ...held, state: "running", progressVersion: 1 }),
     secureBody: new TextEncoder().encode(serializeEvents(input.events)),
   });
+}
+
+/**
+ * 正常关机时把这一跑停放在一道题上：同一条记录、同一份正文，只多一个标记。执行者此前已封口，不会再有进度写入。
+ * 记录已不是未结束的就什么都不写：那一跑在封口前已经收场了。
+ */
+export async function parkRunRecord(store: ScopedStorage, sessionId: string, runId: string, pending: string): Promise<boolean> {
+  const id = runRecordId(sessionId, runId);
+  const current = await store.get({ kind: RUN_KIND, id });
+  const held = current && readPersistedRun(current.metadata);
+  if (!current || current.tombstoned || !held || held.sessionId !== sessionId || held.runId !== runId || !isUnfinishedRun(held)) {
+    return false;
+  }
+  const bytes = await store.readSecure({ kind: RUN_KIND, id });
+  try {
+    await store.commit({ kind: RUN_KIND, id, expectedVersion: current.version,
+      metadata: asMetadata({ ...held, parked: { pending } }), secureBody: bytes });
+  } finally {
+    bytes.fill(0);
+  }
+  return true;
 }
 
 /** Incomplete stored prefix, never a terminal replay or a restarted executor. */
@@ -211,6 +240,7 @@ export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly
       sessionId: held.sessionId,
       runId: held.runId,
       startedAtMs: held.startedAtMs,
+      ...(held.parked === undefined ? {} : { parkedOn: held.parked.pending }),
     });
   });
   return out;

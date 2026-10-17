@@ -17,10 +17,10 @@ import { recoverAttempts } from "./attempt-recovery.js";
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "waits" | "continuations" | "checkLane">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "waits" | "continuations" | "checkLane" | "parkedRuns">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
-    boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane,
+    boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
   } = scope;
 
   // 把已发布的血缘和保留窗口读回来。**不读就等于每次重启血缘都是空的**
@@ -73,10 +73,12 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
    * `listOpenWork()` 都问不出来。读不出来时每一笔子任务按 `unknown`
    * 处理，也就是全部落到对账上；当成空集才是错的那一种。
    */
-  const unfinishedRunIds = await listUnfinishedRuns(store).then(
-    (rows) => new Set(rows.map((one) => one.runId)),
-    () => "unknown" as const,
-  );
+  const unfinished = await listUnfinishedRuns(store).then((rows) => rows, () => "unknown" as const);
+  const unfinishedRunIds = unfinished === "unknown" ? unfinished : new Set(unfinished.map((one) => one.runId));
+  // Runs parked on a question at the last shutdown (`run-parking.ts`): they block new runs in their session until answered
+  // or closed, and the steps they hold stay `running` (below). Not knowing which are parked refuses every start instead.
+  if (unfinished === "unknown") parkedRuns.unknown = true;
+  else for (const one of unfinished) if (one.parkedOn !== undefined) parkedRuns.byRun.set(one.runId, { session: one.sessionId, pending: one.parkedOn });
   await recoverSubagents({
     rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
     restore: (entry) => subagentRegistry.restore(entry),
@@ -86,7 +88,7 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   });
   subagentRegistry.refreshCurrentProjection();
   // 板上没收场的尝试在这里关账：Run 不会复活，所以不留永远 `running` 的尝试（节点怎么走由人或 App 裁定）。
-  await recoverAttempts({ boards, unfinishedRunIds, nowMs: await clockMs(), ledgerFailures });
+  await recoverAttempts({ boards, unfinishedRunIds, parkedRunIds: new Set(parkedRuns.byRun.keys()), nowMs: await clockMs(), ledgerFailures });
   // Continuations claimed when the process went: one whose run was bound is started, the rest go back to eligible (only the
   // board moves here; they go on once the handle is out, see createRuntime).
   await continuations.recover();

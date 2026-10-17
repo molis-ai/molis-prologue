@@ -49,13 +49,16 @@ export function settlementFromHeld(id: string, entry: HeldPending): PendingSettl
 export function createPendingWaiters(): {
   hasLiveWaiter(id: string): boolean;
   liveIds(): readonly string[];
-  register(id: string, resolve: (settlement: PendingSettlement) => void): void;
+  register(id: string, resolve: (settlement: PendingSettlement) => void, detach?: () => void): void;
   unregister(id: string, resolve: (settlement: PendingSettlement) => void): void;
+  /** 撤掉这一笔上本进程的等待者：不结算、不唤醒、不写盘，期限定时器一并拆掉。 */
+  detach(id: string): void;
   notify(id: string, entry: HeldPending): void;
   armExpiry(id: string, leftMs: number, onFire: () => void): void;
   clearTimer(id: string): void;
 } {
   const waiters = new Map<string, Set<(settlement: PendingSettlement) => void>>();
+  const detachers = new Map<(settlement: PendingSettlement) => void, () => void>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const clearTimer = (id: string): void => {
@@ -73,18 +76,29 @@ export function createPendingWaiters(): {
     liveIds() {
       return [...waiters.entries()].filter(([, set]) => set.size > 0).map(([id]) => id);
     },
-    register(id, resolve) {
+    register(id, resolve, detach) {
       const list = waiters.get(id) ?? new Set<(settlement: PendingSettlement) => void>();
       list.add(resolve);
       waiters.set(id, list);
+      if (detach !== undefined) detachers.set(resolve, detach);
     },
     unregister(id, resolve) {
       const list = waiters.get(id);
       list?.delete(resolve);
+      detachers.delete(resolve);
       if (list?.size === 0) {
         waiters.delete(id);
         clearTimer(id);
       }
+    },
+    detach(id) {
+      clearTimer(id);
+      for (const resolve of [...(waiters.get(id) ?? [])]) {
+        const detach = detachers.get(resolve);
+        detachers.delete(resolve);
+        detach?.();
+      }
+      waiters.delete(id);
     },
     notify(id, entry) {
       clearTimer(id);
@@ -181,7 +195,8 @@ export function bindWhenSettled(input: {
           await input.persistTerminal(id, cancelHeldPending(live));
         }).catch(fail);
       };
-      input.waits.register(id, finish);
+      // 停放时只撤掉这一位：它的取消监听也摘掉，之后谁取消这一跑都不会替这道题写下「取消」。
+      input.waits.register(id, finish, cleanup);
       if (signal !== undefined) {
         signal.addEventListener("abort", onAbort);
       }

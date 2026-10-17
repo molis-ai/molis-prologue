@@ -11,6 +11,7 @@ import { type OpenWorkReport, listOpenWork } from "../../observability/core/inde
 import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { type InjectionReceipt, listUnfinishedRuns } from "../../session/core/index.js";
 import { acceptSessionInjection } from "./session-injection.js";
+import { parkWaitingRuns } from "./run-parking.js";
 
 export async function runtimeShutdown(
   scope: Pick<
@@ -32,6 +33,11 @@ export async function runtimeShutdown(
     | "background"
     | "waits"
     | "checkLane"
+    | "liveRuns"
+    | "runSeals"
+    | "store"
+    | "parkedRuns"
+    | "ledgerFailures"
   >,
 ): Promise<ShutdownReceipt> {
   const {
@@ -39,11 +45,19 @@ export async function runtimeShutdown(
     heartbeats, queue, checkLane, modelResponses, surfaces, clockMs, background, waits,
   } = scope;
 
+  /*
+   * **先停放只在等人回答的那几跑**（`run-parking.ts`）：在任何东西被切断之前判定，它们的题不在下面结束，它们也不在最后被取消。
+   * 判定要看后台命令还在不在跑，所以排在切断命令之前。
+   */
+  const parked = await parkWaitingRuns({
+    live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry, background,
+    store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
+  });
   // Commands still running are cut off, not left behind: they do not outlive the Runtime that watches them.
   waits.close();
   for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
   await modelResponses.close();
-  await effects.pendings.endLiveWaits();
+  await effects.pendings.endLiveWaits({ park: parked });
   /*
    * **心跳第一个停。**
    *

@@ -322,6 +322,12 @@ interface SessionDeps {
     run: Run,
     origin: { readonly session: string; readonly startedAtMs: number },
   ) => void;
+  /**
+   * 这条会话有一跑停放在没回答的题上就拒绝开新的一跑（`SESSION_RUN_PARKED`）。没有停放的跑时同步回 `undefined`，不多一次等待。
+   */
+  readonly parkedCheck?: (sessionId: string) => Promise<void> | undefined;
+  /** 每一跑的封口交给装配根：正常关机停放这一跑时用（见 `startRun` 的 `onSealable`）。 */
+  readonly sealable?: (runId: string, seal: () => Promise<void>) => void;
   /** 分支摘要留多长。装配根按 `config.session.branchSummaryChars` 发下来。 */
   readonly branchSummaryChars: number;
   /** App 自有条目的上限。装配根按 `config.session` 发下来。 */
@@ -760,6 +766,8 @@ function makeSession(
     },
 
     async startRun(start: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[] }): Promise<Run> {
+      const parked = deps.parkedCheck?.(seed.id);
+      if (parked !== undefined) await parked;
       const releaseStart = deps.acquireRunStart?.(seed.id);
       try {
         return await serialize(async () => {
@@ -899,6 +907,7 @@ function makeSession(
             // 逐条事件现读，所以给的是取值的方法，不是开跑时的那个值。
             privacy: () => meta.privacy,
             onTerminalPending: (settlement) => { pendingCommits.set(runRef.id, settlement); },
+            ...(seed.ephemeral || deps.sealable === undefined ? {} : { onSealable: (seal: () => Promise<void>) => deps.sealable!(runRef.id, seal) }),
             ...(seed.ephemeral ? {} : { onProgress: (runId: string, events: readonly ModelEvent[]) => {
               const commit = (async () => {
                 if (state === "purged" || purging) throw createPrologueError("SESSION_NOT_ACTIVE", "A purged session cannot publish more progress.");
