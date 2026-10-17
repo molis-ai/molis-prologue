@@ -605,10 +605,26 @@ fn configured_command(
     }
     for name in env_allowlist {
         if let Ok(value) = std::env::var(name) {
-            command.env(name, value);
+            if name != "PATH" {
+                command.env(name, value);
+            } else if let Some(path) = absolute_path_entries(&value) {
+                command.env(name, path);
+            }
         }
     }
     command
+}
+/// **`PATH` 只留绝对项。** 裸名按子进程环境里的 `PATH` 找，而 `.`、空项、相对项都相对子进程的目录，也就是
+/// 授权根。不丢的话，人批的是 `node --check x`，跑的却可能是根里模型改过的 `node`：只跑裸名这一条就被绕开了。
+/// 一个绝对项都不剩时不给 `PATH`：给空串等于给一个空项，照样在根里找。
+fn absolute_path_entries(value: &str) -> Option<std::ffi::OsString> {
+    let kept: Vec<std::path::PathBuf> = std::env::split_paths(value)
+        .filter(|entry| entry.is_absolute())
+        .collect();
+    if kept.is_empty() {
+        return None;
+    }
+    std::env::join_paths(kept).ok()
 }
 fn append_bounded(held: &mut BoundedStream, bytes: &[u8]) {
     let take = bytes.len().min(MAX_OUTPUT_BYTES - held.bytes.len());

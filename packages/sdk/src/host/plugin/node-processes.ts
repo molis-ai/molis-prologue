@@ -9,6 +9,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { delimiter, isAbsolute } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
 import {
   normalizeSandboxGrants,
@@ -85,6 +86,32 @@ function createBoundedOutput(): {
 
 /** 在所有姿态下都拒的可执行文件。危险档也关不掉。 */
 const NEVER_RUN = ["rm", "rmdir", "mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown", "chmod"];
+
+/**
+ * 子进程的环境。名单之外一律不给——继承整个 env 等于把密钥和路径全交出去。
+ *
+ * **`PATH` 只留绝对项。** 起进程不经 shell，裸名按子进程环境里的 `PATH` 找，而 `.`、空项、相对项都相对子进程的
+ * 目录，也就是授权根。不丢的话，人批的是 `node --check x`，跑的却可能是根里模型改过的 `node`：只跑裸名这一条
+ * 就被绕开了。一个绝对项都不剩时不给 `PATH`：给空串等于给一个空项，照样在根里找。
+ */
+function commandEnv(allowlist: readonly string[]): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of allowlist) {
+    const value = process.env[name];
+    if (value === undefined) {
+      continue;
+    }
+    if (name !== "PATH") {
+      env[name] = value;
+      continue;
+    }
+    const absolute = value.split(delimiter).filter((entry) => isAbsolute(entry));
+    if (absolute.length > 0) {
+      env[name] = absolute.join(delimiter);
+    }
+  }
+  return env;
+}
 
 interface Background {
   /** Interactive stdout is retained from this absolute cursor onward. */
@@ -163,13 +190,7 @@ export class NodeProcesses {
     },
   ): number | undefined {
     const cwd = this.resolve(request.rootRef.id, request.cwd);
-    const env: Record<string, string> = {};
-    for (const name of request.envAllowlist) {
-      const value = process.env[name];
-      if (value !== undefined) {
-        env[name] = value;
-      }
-    }
+    const env = commandEnv(request.envAllowlist);
     let child;
     try {
       child = spawn(request.executable, [...request.argv], {
@@ -441,16 +462,7 @@ export class NodeProcesses {
       normalizeSandboxGrants(request.grants);
     }
     const cwd = this.resolve(request.rootRef.id, request.cwd);
-
-    // 环境变量白名单。名单之外一律不给——继承整个 env 等于把
-    // 密钥和路径全交出去。
-    const env: Record<string, string> = {};
-    for (const name of request.envAllowlist) {
-      const value = process.env[name];
-      if (value !== undefined) {
-        env[name] = value;
-      }
-    }
+    const env = commandEnv(request.envAllowlist);
 
     const commandId = request.commandId;
     const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };
