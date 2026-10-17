@@ -139,17 +139,20 @@ it("AWE-05: already decided when it is armed, the step ends at once", async () =
   } finally { await f.close(); }
 });
 
-it("AWE-06: a step ended another way drops the wait; the registry cancels it and a late result changes nothing", async () => {
+it("AWE-06: a step ended or handed on another way drops the wait; the registry cancels it and a late result changes nothing", async () => {
   const f = await fixture();
   try {
-    const { wait } = await f.arm();
+    const ended = await f.arm("job-1");
+    const handed = await f.arm("job-2");
     await f.runtime.boards.transition({ ref: f.board.ref, nodeId: "job-1", to: "failed" });
-    expect([f.step().state, f.step().wait]).toEqual(["failed", undefined]);
-    await until(() => f.runtime.waits.get(wait.ref.id)?.state === "cancelled", "the dropped wait was not cancelled");
+    // A handover moves the step's generation on: the wait registered at the old one no longer holds it.
+    await f.runtime.boards.handOver({ ref: f.board.ref, nodeId: "job-2", from: undefined, to: f.session.ref, note: "换人看", atMs: Date.now() });
+    expect([f.step("job-1").state, f.step("job-1").wait, f.step("job-2").generation, f.step("job-2").wait]).toEqual(["failed", undefined, 2, undefined]);
+    await until(() => [ended, handed].every(one => f.runtime.waits.get(one.wait.ref.id)?.state === "cancelled"), "the dropped waits were not cancelled");
     const version = f.runtime.boards.get(f.board.ref).version;
     f.state.result = { status: "satisfied" };
     await new Promise(resolve => setTimeout(resolve, 200));
-    expect([f.runtime.waits.get(wait.ref.id)?.state, f.step().state, f.runtime.boards.get(f.board.ref).version]).toEqual(["cancelled", "failed", version]);
+    expect([f.step("job-1").state, f.step("job-2").state, f.runtime.boards.get(f.board.ref).version]).toEqual(["failed", "running", version]);
   } finally { await f.close(); }
 }, 20_000);
 

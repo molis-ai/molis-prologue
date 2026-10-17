@@ -998,7 +998,7 @@ export function createTaskBoardStore(
   const handedOff = (node: TaskNode): TaskNode => {
     const { wait: _dropped, ...rest } = node;
     const live = node.continuation !== undefined && LIVE_CONTINUATION.includes(node.continuation.state);
-    if (!live) return { ...node, generation: node.generation + 1 };
+    if (!live) return { ...rest, generation: node.generation + 1 };
     const { claim: _claim, ...continuation } = node.continuation as Continuation;
     return { ...rest, generation: node.generation + 1,
       continuation: { ...continuation, revision: continuation.revision + 1, state: "cancelled", reason: { code: "STEP_GENERATION_CHANGED" } } };
