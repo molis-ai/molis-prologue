@@ -102,7 +102,8 @@ struct HostState {
     /// 派出许可与回执的发号器。单调，不复用。
     next_dispatch: Mutex<u64>,
     calls: Mutex<HashMap<String, PreparedCall>>,
-    roots: Mutex<HashMap<String, PathBuf>>,
+    /// 授权根的表，和进程主人共用一份（命令的 `PATH` 要躲开这些根）。
+    roots: Arc<Mutex<HashMap<String, PathBuf>>>,
     /// 这一次的沙箱档。**默认最严**——不声明就是只读。
     sandbox: Mutex<String>,
     /// 跨进程租约。落在 App 私有数据目录，锁在原生这一侧。
@@ -258,17 +259,18 @@ pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
             lease_list,
         ])
         .setup(move |app, _api| {
+            let roots = Arc::new(Mutex::new(HashMap::new()));
             app.manage(HostState {
                 grants,
                 host_instance_id: Uuid::new_v4().to_string(),
                 calls: Mutex::new(HashMap::new()),
-                roots: Mutex::new(HashMap::new()),
+                roots: Arc::clone(&roots),
                 started_at: Instant::now(),
                 use_tokens: Mutex::new(HashMap::new()),
                 network: Mutex::new(NetworkAllowance::default()),
                 store: Mutex::new(Storage::new(store_root(app))),
                 mutation: Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?)),
-                processes: Arc::new(Processes::new()),
+                processes: Arc::new(Processes::with_roots(roots)),
                 credential_write: Mutex::new(()),
                 next_dispatch: Mutex::new(1),
                 sandbox: Mutex::new("read-only".to_string()),

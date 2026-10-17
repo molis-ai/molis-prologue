@@ -9,8 +9,8 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { delimiter, isAbsolute } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
+import { commandEnv } from "./node-command-env.js";
 import {
   normalizeSandboxGrants,
   type BackgroundOutput,
@@ -87,32 +87,6 @@ function createBoundedOutput(): {
 /** 在所有姿态下都拒的可执行文件。危险档也关不掉。 */
 const NEVER_RUN = ["rm", "rmdir", "mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown", "chmod"];
 
-/**
- * 子进程的环境。名单之外一律不给——继承整个 env 等于把密钥和路径全交出去。
- *
- * **`PATH` 只留绝对项。** 起进程不经 shell，裸名按子进程环境里的 `PATH` 找，而 `.`、空项、相对项都相对子进程的
- * 目录，也就是授权根。不丢的话，人批的是 `node --check x`，跑的却可能是根里模型改过的 `node`：只跑裸名这一条
- * 就被绕开了。一个绝对项都不剩时不给 `PATH`：给空串等于给一个空项，照样在根里找。
- */
-function commandEnv(allowlist: readonly string[]): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const name of allowlist) {
-    const value = process.env[name];
-    if (value === undefined) {
-      continue;
-    }
-    if (name !== "PATH") {
-      env[name] = value;
-      continue;
-    }
-    const absolute = value.split(delimiter).filter((entry) => isAbsolute(entry));
-    if (absolute.length > 0) {
-      env[name] = absolute.join(delimiter);
-    }
-  }
-  return env;
-}
-
 interface Background {
   /** Interactive stdout is retained from this absolute cursor onward. */
   stdoutBase?: number;
@@ -155,7 +129,11 @@ export class NodeProcesses {
   /** 交互进程的 stdin。**开着才写得进去**。 */
   private readonly interactive = new Map<string, { stdin: ChildProcess["stdin"]; stdout: ChildProcess["stdout"] }>();
 
-  constructor(private readonly resolve: (rootId: string, relativePath: string) => string) {
+  constructor(
+    private readonly resolve: (rootId: string, relativePath: string) => string,
+    /** 已授权的所有根（真实路径）。`PATH` 里指进其中任何一个的项都丢掉：模型写得进每一个。 */
+    private readonly roots: () => readonly string[],
+  ) {
     LIVE_PROCESSES.add(this);
     if (!stopsOnExit) {
       stopsOnExit = true;
@@ -190,7 +168,7 @@ export class NodeProcesses {
     },
   ): number | undefined {
     const cwd = this.resolve(request.rootRef.id, request.cwd);
-    const env = commandEnv(request.envAllowlist);
+    const env = commandEnv(request.envAllowlist, this.roots());
     let child;
     try {
       child = spawn(request.executable, [...request.argv], {
@@ -462,7 +440,7 @@ export class NodeProcesses {
       normalizeSandboxGrants(request.grants);
     }
     const cwd = this.resolve(request.rootRef.id, request.cwd);
-    const env = commandEnv(request.envAllowlist);
+    const env = commandEnv(request.envAllowlist, this.roots());
 
     const commandId = request.commandId;
     const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };

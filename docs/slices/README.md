@@ -18,7 +18,7 @@
 内存假 Host 只能证明状态机和拒绝路径，**不算完成证据**。缺 Key 或缺环境时真实证据没跑，切片里必须写「未跑」，不得用跳过或 Mock 顶替。
 
 ## 现状
-- [`host-command-path.md`](./host-command-path.md)：工程通过（2026-10-18，两台 Host 起命令时 `PATH` 只留绝对项，裸名不再解析到授权根里模型改过的文件；不进队列）。
+- [`host-command-path.md`](./host-command-path.md)：工程通过（2026-10-18，两台 Host 起命令时 `PATH` 只留授权根之外的绝对项，裸名不再解析到授权根里模型改过的文件；不进队列）。
 
 - [`s1-openai-compatible.md`](./s1-openai-compatible.md)、[`s1-anthropic-compatible.md`](./s1-anthropic-compatible.md)、[`s2-readonly-agent.md`](./s2-readonly-agent.md)：done。这三刀是 V1 / V2 的验证记录，不是队列上某一项的完整落地。
 - [`model-reasoning-effort.md`](./model-reasoning-effort.md)：done（2026-09-30，对照别家 harness 补缺第 1 项：推理力度旋钮；Provider 侧接受与否未跑）。
