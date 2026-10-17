@@ -1005,6 +1005,8 @@ export function subagentDispatcher(deps: {
             idempotencyKey: startKey,
             mode: frozen.limits.mode,
             toolNames: effective.tools,
+            // 子任务问对象引用题时，能要的种类和父亲这一跑是同一份。
+            ...(frozen.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: frozen.askUserReferenceKinds }),
             ...(childBoardTools.length < 1 ? {} : { grantedTools: childBoardTools }),
             /*
              * 点名了角色就让它按那份档案干活：角色说明进**它自己**的

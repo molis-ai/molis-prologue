@@ -16,6 +16,7 @@ import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "./subagent-work
 import {
   type SystemToolAvailability,
   type ToolRegistration,
+  askUserParametersForKinds,
   deferredRoster,
   splitDeferredTools,
   SYSTEM_TOOL_NAMES,
@@ -104,7 +105,10 @@ function visibleToolSpecs(input: {
       .map((tool) => ({
         name: tool.registration.name,
         description: tool.registration.description,
-        parameters: tool.registration.parameters,
+        // 这一跑带了自己的种类名单，模型看到的 `refKinds` 就是这一份（见 `agent.askUserReferenceKinds`）。
+        parameters: tool.name === "ask-user" && input.frozen.askUserReferenceKinds !== undefined
+          ? askUserParametersForKinds(tool.registration.parameters, input.frozen.askUserReferenceKinds)
+          : tool.registration.parameters,
       })),
     ...input.catalogTools.filter((one) => passes(one.name)).map((one) => ({
       name: one.name,
@@ -264,6 +268,7 @@ export function freezeAgentRecipe(
     assembled,
     defaultMaxTurns: config.agent.maxTurns,
     diagnosticCommands: config.agent.diagnosticCommands,
+    referenceQuestions: (config.tool.askUserQuestionTypes ?? []).includes("reference"),
     /*
      * 这条会话装的那个包说的「默认先不先计划」。
      *

@@ -629,3 +629,23 @@ export function assertQuestionsAreBounded(questions: readonly PendingQuestion[] 
     assertDefault(one, type);
   }
 }
+
+/**
+ * 对象引用题能要的种类名单：1 到上限个、种类名不重复；种类名和显示名都是一行、有界。
+ * App 在 Runtime 配置里给一份，开跑时也可以给这一跑自己的一份——两处同一个核法，写坏就当场失败。
+ */
+export function freezeReferenceKinds(
+  value: readonly Readonly<{ kind: string; title: string }>[],
+  fail: (detail: string) => Error,
+): readonly Readonly<{ kind: string; title: string }>[] {
+  const line = (text: unknown, max: number) => typeof text === "string" && text.trim().length > 0 && text.length <= max && !/[\r\n]/.test(text);
+  if (!Array.isArray(value) || value.length < 1 || value.length > QUESTIONNAIRE_LIMITS.maxAppRefKinds
+    || !value.every((one) => one !== null && typeof one === "object" && line(one.kind, QUESTIONNAIRE_LIMITS.maxRefKindChars) && line(one.title, QUESTIONNAIRE_LIMITS.maxRefKindTitleChars))
+    || new Set(value.map((one) => one.kind)).size !== value.length) {
+    throw fail(
+      `must list 1 to ${QUESTIONNAIRE_LIMITS.maxAppRefKinds} distinct kinds, each { kind, title } of one line ` +
+        `(kind at most ${QUESTIONNAIRE_LIMITS.maxRefKindChars} characters, title at most ${QUESTIONNAIRE_LIMITS.maxRefKindTitleChars}).`,
+    );
+  }
+  return Object.freeze(value.map((one) => Object.freeze({ kind: one.kind, title: one.title })));
+}

@@ -9,6 +9,7 @@ export {
 } from "./catalog.js";
 export {
   resolveSystemTools,
+  askUserParametersForKinds,
   OWNER_GATED_TOOLS,
   BOUND_ONLY_TOOL_NAMES,
   SYSTEM_TOOL_NAMES,

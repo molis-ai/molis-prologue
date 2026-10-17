@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import { createRuntime, type ModelEvent, type PrologueError } from "../src/index.js";
+import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { bound } from "./support/bound.js";
+
+/*
+ * 对象引用题的种类名单可以跟着这一跑走（`agent.askUserReferenceKinds`）：同一台 Runtime 上，不同项目装的东西不同，
+ * 名单由开跑那一刻给，换掉 Runtime 那一份。见 `docs/slices/ask-user-run-reference-kinds.md`。
+ */
+
+const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const RUNTIME_KINDS = [{ kind: "goal", title: "目标" }];
+const RUN_KINDS = [{ kind: "note", title: "笔记" }, { kind: "ext_card", title: "外部卡片" }];
+
+function openaiTool(id: string, name: string, args: Record<string, unknown>) {
+  return { frames: [
+    `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":${JSON.stringify(id)},"function":{"name":${JSON.stringify(name)},"arguments":${JSON.stringify(JSON.stringify(args))}}}]}}]}\n`,
+    "data: [DONE]\n",
+  ] };
+}
+const openaiSays = (text: string) => ({ frames: [`data: {"choices":[{"delta":{"content":${JSON.stringify(text)}}}]}\n`, "data: [DONE]\n"] });
+
+function waitUntil(check: () => boolean, ms = 8_000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const timer = setInterval(() => {
+      if (check()) { clearInterval(timer); resolve(); } else if (Date.now() - start > ms) { clearInterval(timer); reject(new Error("timed out")); }
+    }, 5);
+  });
+}
+
+type RefKinds = { items?: { enum?: string[] }; description?: string };
+/** What the provider was told `refKinds` takes, in one request body. */
+function refKindsIn(body: string): RefKinds | undefined {
+  const tools = (JSON.parse(body) as { tools?: { function: { name: string; parameters: { properties: { questions: { items: { properties: { refKinds?: RefKinds } } } } } } }[] }).tools ?? [];
+  return tools.find((one) => one.function.name === "ask-user")?.function.parameters.properties.questions.items.properties.refKinds;
+}
+
+async function open(turns: readonly { frames: readonly string[] }[], tool: Record<string, unknown>) {
+  const probe: MemoryHostPrepareProbe = {};
+  const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "a.ts": "export const a = 1;\n" } }, probe);
+  const runtime = await createRuntime({
+    app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" },
+    rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+    config: { tool },
+  });
+  const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref;
+  const rootRef = (await runtime.workspace.authorize({ path: "/project" })).ref;
+  const start = async (agent: Record<string, unknown>, session?: Awaited<ReturnType<typeof bound>>) => {
+    const seen: ModelEvent[] = [];
+    const { run } = await runtime.startAgentRun({
+      ...(session ?? { session: await runtime.sessions.create() }),
+      rootRef,
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef, messages: [{ role: "user", text: "约个会" }] },
+      agent: { idempotencyKey: `kinds-${Math.random()}`, mode: "build", ...agent },
+    });
+    run.subscribe((event) => seen.push(event));
+    const result = () => { const one = seen.find((event) => event.type === "tool-result"); return one && "text" in one ? one.text : undefined; };
+    return { run, seen, result };
+  };
+  return { runtime, probe, start };
+}
+
+const failure = async (task: () => Promise<unknown>): Promise<PrologueError> => {
+  try { await task(); } catch (error) { return error as PrologueError; }
+  throw new Error("expected a failure");
+};
+
+describe("ask-user：这一跑自己的对象种类名单", () => {
+  const TYPES = ["choice", "reference"];
+
+  it("给了就换掉 Runtime 那一份：模型看到的 refKinds 是这一份，名单外的（包括 Runtime 名单里的）当场失败，不开等待", async () => {
+    const { runtime, probe, start } = await open(
+      [openaiTool("c1", "ask-user", { why: "?", questions: [{ prompt: "哪个目标", type: "reference", refKinds: ["goal"] }] }), openaiSays("换个问法")],
+      { askUserQuestionTypes: TYPES, askUserReferenceKinds: RUNTIME_KINDS },
+    );
+    try {
+      const asked = await start({ toolNames: ["ask-user"], askUserReferenceKinds: RUN_KINDS });
+      await waitUntil(() => asked.seen.some((one) => one.type === "tool-result"));
+      const told = refKindsIn(probe.bodies![0]!);
+      expect(told?.items?.enum).toEqual(["note", "ext_card"]);
+      expect(told?.description).toContain("note (笔记), ext_card (外部卡片)");
+      expect(told?.description).not.toContain("goal");
+      expect(asked.result()).toContain("Question 0 asks for kinds of object this app does not have: goal.");
+      expect(asked.result()).toContain("This app has: note (笔记), ext_card (外部卡片).");
+      expect(asked.seen.some((one) => one.type === "awaiting-input")).toBe(false);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("这一跑名单里的照常问，等待里的题写着它", async () => {
+    const { runtime, start } = await open(
+      [openaiTool("c1", "ask-user", { why: "?", questions: [{ prompt: "哪张卡片", type: "reference", refKinds: ["ext_card"] }] }), openaiSays("done")],
+      { askUserQuestionTypes: TYPES, askUserReferenceKinds: RUNTIME_KINDS },
+    );
+    try {
+      const asked = await start({ toolNames: ["ask-user"], askUserReferenceKinds: RUN_KINDS });
+      await waitUntil(() => asked.seen.some((one) => one.type === "awaiting-input" || one.type === "tool-result"));
+      const event = asked.seen.find((one) => one.type === "awaiting-input") as Extract<ModelEvent, { type: "awaiting-input" }> | undefined;
+      expect(event, asked.result()).toBeDefined();
+      expect(runtime.effects.pendings.get(event!.pendingRef)!.questions[0]).toMatchObject({ type: "reference", refKinds: ["ext_card"] });
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("不给就照旧：Runtime 有名单用 Runtime 的，没名单就是任意字符串", async () => {
+    const listed = await open([openaiSays("ok")], { askUserQuestionTypes: TYPES, askUserReferenceKinds: RUNTIME_KINDS });
+    try {
+      const plain = await listed.start({ toolNames: ["ask-user"] });
+      await waitUntil(() => plain.seen.some((one) => one.type === "completed"));
+      expect(refKindsIn(listed.probe.bodies![0]!)?.items?.enum).toEqual(["goal"]);
+    } finally {
+      await listed.runtime.shutdown();
+    }
+    const free = await open([openaiSays("ok")], { askUserQuestionTypes: TYPES });
+    try {
+      const plain = await free.start({ toolNames: ["ask-user"] });
+      await waitUntil(() => plain.seen.some((one) => one.type === "completed"));
+      expect(refKindsIn(free.probe.bodies![0]!)?.items).toEqual({ type: "string" });
+    } finally {
+      await free.runtime.shutdown();
+    }
+  });
+
+  it("名单写坏、或 Runtime 没开对象引用题：开跑当场 AGENT_START_INVALID，一次都不调模型", async () => {
+    const { runtime, probe, start } = await open([openaiSays("never")], { askUserQuestionTypes: TYPES });
+    try {
+      const many = Array.from({ length: 101 }, (_, index) => ({ kind: `k${String(index)}`, title: "x" }));
+      for (const kinds of [[], [{ kind: "note", title: "笔记" }, { kind: "note", title: "又一个" }], [{ kind: "no\nte", title: "笔记" }],
+        [{ kind: "note", title: "第一行\n第二行" }], [{ kind: "note", title: " " }], [{ kind: "x".repeat(65), title: "x" }], [{ kind: "note" }], many]) {
+        const error = await failure(() => start({ toolNames: ["ask-user"], askUserReferenceKinds: kinds }));
+        expect(error.code, JSON.stringify(kinds).slice(0, 80)).toBe("AGENT_START_INVALID");
+      }
+      expect(probe.bodies ?? []).toEqual([]);
+    } finally {
+      await runtime.shutdown();
+    }
+    const choiceOnly = await open([openaiSays("never")], { askUserQuestionTypes: ["choice"] });
+    try {
+      const error = await failure(() => choiceOnly.start({ toolNames: ["ask-user"], askUserReferenceKinds: RUN_KINDS }));
+      expect(error.code).toBe("AGENT_START_INVALID");
+      expect(error.message).toContain('"reference"');
+      expect(choiceOnly.probe.bodies ?? []).toEqual([]);
+    } finally {
+      await choiceOnly.runtime.shutdown();
+    }
+  });
+
+  it("派出去的子任务沿用父亲这一跑的名单", async () => {
+    const { runtime, probe, start } = await open([
+      openaiTool("c1", "dispatch-subagent", { instruction: "问一下用哪张卡片", idempotencyKey: "child1", tools: ["ask-user"] }),
+      openaiSays("child done"),
+      openaiSays("parent done"),
+    ], { askUserQuestionTypes: TYPES, askUserReferenceKinds: RUNTIME_KINDS });
+    try {
+      const parent = await start({ askUserReferenceKinds: RUN_KINDS }, await bound(runtime));
+      await waitUntil(() => parent.seen.some((one) => one.type === "completed" || one.type === "failed"));
+      const bodies = probe.bodies ?? [];
+      expect(bodies.length).toBeGreaterThanOrEqual(2);
+      expect(refKindsIn(bodies[1]!)?.items?.enum, "the child's first request").toEqual(["note", "ext_card"]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});

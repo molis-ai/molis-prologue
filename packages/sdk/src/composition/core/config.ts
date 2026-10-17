@@ -32,7 +32,7 @@ import { DEFAULT_INPUT_QUEUE_LIMITS } from "../../session/core/index.js";
 import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
 import type { ReasoningEffort } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
-import { isPendingQuestionType, PENDING_QUESTION_TYPES, QUESTIONNAIRE_LIMITS, type PendingQuestionType } from "../../effect-policy/core/index.js";
+import { freezeReferenceKinds, isPendingQuestionType, PENDING_QUESTION_TYPES, type PendingQuestionType } from "../../effect-policy/core/index.js";
 
 /**
  * 按模块分组的配置。
@@ -485,22 +485,10 @@ export interface AskUserReferenceKind {
   readonly title: string;
 }
 
-/** 种类名单：1 到上限个、种类名不重复；种类名和显示名都是一行、有界。 */
+/** Runtime 那一份种类名单，核法与开跑时的同一个（`freezeReferenceKinds`）。 */
 function referenceKinds(value: readonly AskUserReferenceKind[] | undefined): readonly AskUserReferenceKind[] | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  const line = (text: unknown, max: number) => typeof text === "string" && text.trim().length > 0 && text.length <= max && !/[\r\n]/.test(text);
-  if (!Array.isArray(value) || value.length < 1 || value.length > QUESTIONNAIRE_LIMITS.maxAppRefKinds
-    || !value.every((one) => one !== null && typeof one === "object" && line(one.kind, QUESTIONNAIRE_LIMITS.maxRefKindChars) && line(one.title, QUESTIONNAIRE_LIMITS.maxRefKindTitleChars))
-    || new Set(value.map((one) => one.kind)).size !== value.length) {
-    throw createPrologueError(
-      "RUNTIME_OPTIONS_INVALID",
-      `tool.askUserReferenceKinds must list 1 to ${QUESTIONNAIRE_LIMITS.maxAppRefKinds} distinct kinds, each { kind, title } of one line ` +
-        `(kind at most ${QUESTIONNAIRE_LIMITS.maxRefKindChars} characters, title at most ${QUESTIONNAIRE_LIMITS.maxRefKindTitleChars}).`,
-    );
-  }
-  return Object.freeze(value.map((one) => Object.freeze({ kind: one.kind, title: one.title })));
+  return value === undefined ? undefined
+    : freezeReferenceKinds(value, (detail) => createPrologueError("RUNTIME_OPTIONS_INVALID", `tool.askUserReferenceKinds ${detail}`));
 }
 
 /** `max` 是 0 到提醒条数上限的整数；`holdFinish` 是布尔。不合法就当场失败，不悄悄夹到范围里。 */
