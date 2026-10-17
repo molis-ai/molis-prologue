@@ -270,9 +270,13 @@ export interface TaskNode {
    */
   readonly endedAtMs?: number;
   /**
-   * 此刻挂着的等待：只存引用，条件、观察、期限在等待登记表里。**挂着等待 ⇔ 接续是 `armed`**；等待落定、取消、被交接作废时一起清掉。
+   * 此刻挂着的等待：只存引用，条件、观察、期限在等待登记表里。**挂着等待 ⇔ 接续是 `armed`**，只有 `ends` 的例外；等待落定、取消、
+   * 被交接作废时一起清掉。
+   *
+   * `ends`：App 的等待了结这一步（没有人跑的步骤，比如 App 看着的一项作业）：不写接续，等待的终态就是这一步的终态；
+   * 这一步上不再开跑，这一步被别人结束时引用也清掉。
    */
-  readonly wait?: { readonly ref: ExactRef<"wait"> };
+  readonly wait?: { readonly ref: ExactRef<"wait">; readonly ends?: true };
   /** 当前的接续记录（最多一个）；见 `Continuation`。 */
   readonly continuation?: Continuation;
 }
@@ -591,6 +595,9 @@ export interface TaskBoardStore {
    * 节点必须是 `running`、位置的代次对得上（`TASKBOARD_STALE_GENERATION`）；节点上已经有 `armed` 的接续就是
    * `WAIT_ALREADY_ARMED`（要换先取消）。写下去才返回；写不下去图一个字节不动。`eligible` 等已落定的旧接续被新的换掉。
    * 不比整张板的版本：别的节点随时在动，位置的代次就是这一步的检查。
+   *
+   * `ends`：只写 `wait` 引用（带 `ends`），不写接续。这一步上有活着的尝试、或接续还在路上（`eligible` / `claimed`）时拒绝
+   * （`TASKBOARD_CONFLICT` / `TASKBOARD_CONTINUATION_CONFLICT`）：了结步骤的等待只挂在没有人跑、也没有人要接着干的步骤上。
    */
   armWait(input: {
     readonly ref: ExactRef<"task-board">;
@@ -600,6 +607,8 @@ export interface TaskBoardStore {
     /** 等待满足之后接着干的会话。 */
     readonly target: ExactRef<"session">;
     readonly auto: boolean;
+    /** 等待了结这一步，没有接续。 */
+    readonly ends?: true;
   }): Promise<TaskBoard>;
   /**
    * 等待落定（或取消）之后，节点这边跟着的一步：接续从 `armed` 走到下一个状态，`wait` 引用清掉。
@@ -609,6 +618,10 @@ export interface TaskBoardStore {
    * - `needs-reconciliation` → 接续与（`waiting` 的）节点都进 `needs-reconciliation`；
    * - `cancelled` → 接续 `cancelled`，`waiting` 的节点回 `ready`（没有活着的尝试，等人或 App 再开一跑）；
    * - `result-first`：登记时结果已经先到、直接交回了调用 → 接续 `cancelled`（原因 `RESULT_FIRST`），节点不动。
+   *
+   * 了结步骤的等待（`wait.ends`）没有接续，`running` 的节点跟着它走：`satisfied` → `succeeded`；`failed` / `expired` →
+   * `failed`（`onFailure: "block"` 时 `blocked`）；`needs-reconciliation` → `needs-reconciliation`；`cancelled` 节点不动。
+   * 结束的时刻是 `atMs`。节点已经不是 `running`（人挡下了、改了）就只清掉引用。
    *
    * 节点不再持有这个等待（已换新引用、已被交接作废）就什么都不动，回原样——迟到的落定不改图。等待的引用就是它的检查，
    * 不比整张板的版本。
@@ -620,6 +633,8 @@ export interface TaskBoardStore {
     readonly outcome: WaitSettlement;
     readonly onFailure: "block" | "continue";
     readonly reason?: { readonly code: string; readonly note?: string };
+    /** 等待落定的时刻：了结步骤的等待用它记节点结束的时刻。 */
+    readonly atMs?: number;
   }): Promise<TaskBoard>;
   /**
    * 占用一条 `eligible` 的接续：用接续自己的 `revision` 做 CAS，不比整张板的版本、不动节点代次。几个结果同时到、
@@ -1091,11 +1106,35 @@ export function createTaskBoardStore(
       );
     }
     const ended = isTerminal(to) && atMs !== undefined ? { endedAtMs: atMs } : {};
-    held.nodes.set(node.id, to === "cancelled" ? { ...handedOff(node), state: to, ...ended } : { ...node, state: to, ...ended });
+    // A step that ends while a wait would end it no longer holds that wait: the registry cancels it at its next look.
+    const { wait: _ending, ...unwaited } = node;
+    const kept = isTerminal(to) && node.wait?.ends === true ? unwaited : node;
+    held.nodes.set(node.id, to === "cancelled" ? { ...handedOff(node), state: to, ...ended } : { ...kept, state: to, ...ended });
     if (to === "failed") {
       cascade(held, node.id);
     }
     normalize(held);
+  };
+
+  /**
+   * A wait that ends its step is over (`settleWait`): its reference goes, and a step still running ends the way the wait
+   * did. One that is no longer running (a person stopped it, or moved it on) keeps the state it has.
+   */
+  const settleEnding = async (live: Held, node: TaskNode, input: { readonly outcome: WaitSettlement; readonly onFailure: "block" | "continue"; readonly atMs?: number }): Promise<TaskBoard> => {
+    const held = draftOf(live);
+    const { wait: _settled, ...rest } = node;
+    held.nodes.set(node.id, rest);
+    const failed = input.outcome === "failed" || input.outcome === "expired";
+    const to: NodeState | undefined = node.state !== "running" ? undefined
+      : input.outcome === "satisfied" ? "succeeded"
+      : failed ? (input.onFailure === "block" ? "blocked" : "failed")
+      : input.outcome === "needs-reconciliation" ? "needs-reconciliation"
+      : undefined;
+    if (to !== undefined) moveTo(held, node.id, to, input.atMs);
+    held.version += 1;
+    await save(held);
+    if (to !== undefined) announce(held, { type: "node-state", nodeId: node.id, to });
+    return view(held);
   };
 
   return {
@@ -1599,6 +1638,9 @@ export function createTaskBoardStore(
         if (node.assignee?.kind === "session" && node.assignee.id !== session.id) {
           throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${node.id}" is assigned to ${describeAssignee(node.assignee)}; only its assignee runs it.`);
         }
+        if (node.wait?.ends === true) {
+          throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" ends with its wait (${node.wait.ref.id}); no run takes it on.`);
+        }
         const other = node.attempts.find((one) => (one.state === "dispatching" || one.state === "running") && one.session.id !== session.id);
         if (other !== undefined) {
           throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is held by session ${other.session.id}; nothing changed.`);
@@ -1723,11 +1765,25 @@ export function createTaskBoardStore(
         if (node.state !== "running") {
           throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is ${node.state}; only a running step arms a wait.`);
         }
-        if (node.continuation?.state === "armed") {
-          throw createPrologueError("WAIT_ALREADY_ARMED", `"${node.id}" already waits (${node.continuation.wait.ref.id}); cancel it before arming another.`);
+        // A wait that ends its step holds the step with no continuation: either way the step already waits.
+        const holding = node.wait?.ref ?? (node.continuation?.state === "armed" ? node.continuation.wait.ref : undefined);
+        if (holding !== undefined) {
+          throw createPrologueError("WAIT_ALREADY_ARMED", `"${node.id}" already waits (${holding.id}); cancel it before arming another.`);
         }
         if (node.continuation?.state === "claimed") {
           throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT", `"${node.id}" is going on from its last wait right now; arm the next one after that.`);
+        }
+        if (input.ends === true) {
+          if (node.continuation?.state === "eligible") {
+            throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT", `"${node.id}" is to go on from its last wait; take that up or let it go before a wait ends the step.`);
+          }
+          if (node.attempts.some((one) => one.state === "dispatching" || one.state === "running")) {
+            throw createPrologueError("TASKBOARD_CONFLICT", `A run works on "${node.id}"; a wait that ends a step is for a step nobody runs.`);
+          }
+          held.nodes.set(node.id, { ...node, wait: { ref: input.wait, ends: true } });
+          held.version += 1;
+          await save(held);
+          return view(held);
         }
         const continuation: Continuation = {
           ref: mintRef("continuation", newId()), revision: 1, wait: { ref: input.wait }, target: { session: input.target },
@@ -1746,7 +1802,9 @@ export function createTaskBoardStore(
         const live = heldOf(input.ref);
         const node = live.nodes.get(input.nodeId);
         // A late settlement (the step holds another wait now, or was handed over) changes nothing.
-        if (node === undefined || node.wait?.ref.id !== input.wait.id || node.continuation?.state !== "armed") return view(live);
+        if (node === undefined || node.wait?.ref.id !== input.wait.id) return view(live);
+        if (node.wait.ends === true) return settleEnding(live, node, input);
+        if (node.continuation?.state !== "armed") return view(live);
         const held = draftOf(live);
         const failed = input.outcome === "failed" || input.outcome === "expired";
         const state: ContinuationState = input.outcome === "satisfied" || input.outcome === "continued" || (failed && input.onFailure === "continue") ? "eligible"

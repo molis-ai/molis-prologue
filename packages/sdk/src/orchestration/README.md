@@ -16,6 +16,8 @@
 
 同步子任务在关系提交后先收口原派出 Effect，再由执行器 afterDispatch 收取原结果；Host 许可不跨越子任务执行与人工等待。子 Run 仍拥有预算、审批和取消，无新阈值或权限。见[同步子任务等待合同](../../../../docs/slices/model-facing-gaps.md)。
 
+App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）：不写接续，等待的终态就是步骤的终态，挂着时步骤上不开跑；用于没有人跑、只由 App 看着的作业。见[了结步骤的等待](../../../../docs/slices/app-wait-ends-step.md)。
+
 子报告默认回有界摘要；`await-subagents` 的 `reportOffset` 从原终态 Run 分页读取最后一段助手结果正文。页长沿用 `config.orchestration.maxReportSummaryChars`；精确父 Session/Run 归属不可放宽，无额外结果存储或执行循环，终端验收仍归消费 App。见[消费 App 分页合同](../../../../docs/slices/model-facing-gaps.md)。
 
 - **槽（可换执行逻辑）：** `collaboration`——多单元怎么协作、怎么派活。

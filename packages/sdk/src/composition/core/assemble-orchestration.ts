@@ -421,9 +421,10 @@ export function assembleDeliveryAndWaits(
     store: createRegistryStore<StoredWait>({ store, kind: "waits" }),
     // The step's side: its wait reference and continuation, written on the board before the wait and settled after it.
     board: {
-      arm: ({ scope: at, wait, target, auto }) => boards.armWait({ ref: mintRef("task-board", at.board), scope: { node: at.node, generation: at.generation }, wait, target, auto }),
-      settle: ({ board, node, wait, outcome, onFailure, reason }) => boards.settleWait({ ref: mintRef("task-board", board), nodeId: node, wait, outcome, onFailure,
-        ...(reason === undefined ? {} : { reason }) }),
+      arm: ({ scope: at, wait, target, auto, ends }) => boards.armWait({ ref: mintRef("task-board", at.board), scope: { node: at.node, generation: at.generation }, wait, target, auto,
+        ...(ends === undefined ? {} : { ends }) }),
+      settle: ({ board, node, wait, outcome, onFailure, reason, atMs }) => boards.settleWait({ ref: mintRef("task-board", board), nodeId: node, wait, outcome, onFailure,
+        ...(reason === undefined ? {} : { reason }), ...(atMs === undefined ? {} : { atMs }) }),
       // Going on early with onEarlyContinue "cancel": the step ends cancelled, and a subagent still working on it is stopped.
       // The wait's own note says why; the step only records that it ended cancelled.
       cancelStep: async ({ board, node }) => {
