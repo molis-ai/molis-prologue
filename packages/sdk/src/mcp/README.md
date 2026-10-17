@@ -38,6 +38,10 @@ OAuth 授权在 Node 上的落地——开授权、等回调、把令牌经 Host
 
 ## 连接与请求生命周期 Contract
 
+工具发现快照保留服务器的原始参数 schema，并以它判断漂移。Tool 校验副本只去掉 schema 节点上的 `default` 与一级基本类型参数上有效、大小写不重复的 `x-mcp-header` 注解，不补参数值、不改约束、不改变协商协议或实现新头映射。未知约束、嵌套或畸形 header 注解仍拒绝；同名数据属性不移除。模型结构输出校验器不因此放宽。范围和验收见 [mcp-schema-annotations.md](../../../../docs/slices/mcp-schema-annotations.md)。
+
+MCP 实际调用在核对当前形状指纹后，用同一校验副本检查输入的类型、enum、required、界限与嵌套约束，失败为 `TOOL_ARGUMENTS_INVALID` 且不发出业务请求。错误只报字段路径，不回显参数值。
+
 连接撤销由同一个 MCP 主人同时影响公开状态与实际会话。`disconnect`、停用、删除立即拒绝新外发；`disconnectMcp` 的 await 还等待关闭完成。重连先关闭旧会话，在途握手取消或 Runtime shutdown 后不能重新变成 connected。
 
 调用在派出前核对当前同一会话与已冻结的工具形状。Run 取消和 Tool deadline 到达实际请求，stdio 按请求 id 取消，不能取消另一个 Run 的请求；已发送但没有最终结果的操作沿同一 Effect 链进入需对账，不自动重试。shutdown 收回已连接和在途连接。App 可配置现有 endpoint/root/env/timeout 并传取消 signal；Host/传输仍可替换，身份、审批、撤权和未知语义不可配掉。用户在消费 App 决定连接、启用、批准与取消。

@@ -1,5 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertSchemaSupported, type JsonSchema } from "../../model/core/index.js";
+import { mcpToolInputSchema } from "./input-schema.js";
 import { fingerprintShape } from "./invoke.js";
 import type { McpToolSpec } from "./connection.js";
 
@@ -387,7 +388,7 @@ export function readToolList(result: Readonly<Record<string, unknown>>): {
      * 工具是少一个能力，给错形状是一次错误的派出。
      */
     try {
-      assertSchemaSupported(inputShape as unknown as JsonSchema);
+      assertSchemaSupported(mcpToolInputSchema(inputShape) as JsonSchema);
     } catch {
       dropped += 1;
       continue;

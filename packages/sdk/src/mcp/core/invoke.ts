@@ -5,6 +5,7 @@ import {
   type ExactRef,
 } from "../../kernel/core/index.js";
 import type { McpSnapshot, McpToolSpec } from "./connection.js";
+import { mcpToolInputSchema } from "./input-schema.js";
 
 /**
  * 一次 MCP 调用的提案。
@@ -137,9 +138,8 @@ export function toolRegistrationsFrom(
     // 取的调用方会立刻看出来，而不是拿旧理解去操作新接口。
     version: tool.shapeFingerprint,
     description: tool.description,
-    // **对方声明的那一份形状**，不是一个「随便什么对象」的占位：
-    // 占位会让模型照自己的猜想填参数，而填错的那一次是真副作用。
-    parameters: tool.inputShape,
+    // Keep every value constraint; transport/default annotations stay in the raw snapshot and fingerprint.
+    parameters: mcpToolInputSchema(tool.inputShape),
     effectKind: "mutate-external" as const,
     timeoutMs: limits.timeoutMs,
     // 对方幂等不幂等我们不知道，所以声明「没有保证」。

@@ -1,6 +1,8 @@
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import type { McpToolSpec } from "./connection.js";
 import { assertShapeUnchanged } from "./invoke.js";
+import { validateAgainst, type JsonSchema } from "../../model/core/index.js";
+import { mcpToolInputSchema } from "./input-schema.js";
 import {
   callToolRequest,
   readToolResult,
@@ -305,6 +307,7 @@ export function createMcpLifecycle(currentTools: (connectionId: string) => reado
 
     async callTool(input): Promise<string> {
       const session = this.sessionOf(input.connection);
+      const tools = currentTools(input.connection);
       assertShapeUnchanged(
         {
           connectionRef: mintRef("mcp-connection", input.connection),
@@ -312,8 +315,13 @@ export function createMcpLifecycle(currentTools: (connectionId: string) => reado
           arguments: input.args,
           shapeFingerprint: input.shapeFingerprint,
         },
-        currentTools(input.connection),
+        tools,
       );
+      const schema = mcpToolInputSchema(tools.find(tool => tool.name === input.tool)!.inputShape) as JsonSchema;
+      const violations = validateAgainst(input.args, schema);
+      if (violations.length) {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", `The MCP tool input does not match its schema at ${violations[0]!.path}.`);
+      }
       const held = readToolResult(
         await session.request(
           (id) => callToolRequest(id, input.tool, input.args),
