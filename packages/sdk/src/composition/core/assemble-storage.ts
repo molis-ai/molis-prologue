@@ -340,6 +340,7 @@ export function assembleCatalogs(
   const systemTools = resolveSystemTools({
     assembled,
     ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),
+    ...(runtimeConfig.tool.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: runtimeConfig.tool.askUserReferenceKinds }),
     // 检查器各收什么参数：`board-wait` 的 `params` 照它们写类型。
     checkerParams: checkerParamsOf(input.conditionCheckers),
   });

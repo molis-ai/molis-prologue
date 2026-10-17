@@ -160,6 +160,8 @@ export interface SystemToolInput {
   readonly inputWaitTtlMs?: number;
   /** `ask-user` 能问的题型；不给就是原来的纯选择题。见 `config.tool.askUserQuestionTypes`。 */
   readonly askUserQuestionTypes?: readonly PendingQuestionType[];
+  /** 对象引用题能要的种类；不给就是任意字符串。见 `config.tool.askUserReferenceKinds`。 */
+  readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
   /** 忽略规则。**默认搜索和列举打不中被忽略的路径**——规则不生效等于没做。 */
   readonly ignore: IgnoreRules;
   readonly now: () => Promise<ClockReading>;

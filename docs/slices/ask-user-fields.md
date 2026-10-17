@@ -28,7 +28,7 @@
 | `multiline`、`maxLength` | 文本题 | `maxLength` ≤ 2000，缺省 2000 |
 | `min`、`max`、`integer` | 数字题是数；日期与日期时间题是 ISO 8601 字符串 | `min` ≤ `max` |
 | `unit` | 数字题答案的单位，模型的写法（如「分钟」），只用来显示（2026-10-16 加，见 [`ask-user-number-unit.md`](./ask-user-number-unit.md)） | 只在数字题；一行、1–24 字 |
-| `refKinds`、`maxCount` | 对象引用题要哪几类对象、最多几个（`multiple` 时） | `refKinds` 1–10 个、每个 ≤ 64 字；`maxCount` ≤ 20 |
+| `refKinds`、`maxCount` | 对象引用题要哪几类对象、最多几个（`multiple` 时） | `refKinds` 1–10 个、每个 ≤ 64 字；`maxCount` ≤ 20；App 配了 `askUserReferenceKinds` 时只能取名单里的种类（2026-10-17 加，见 [`ask-user-reference-kinds.md`](./ask-user-reference-kinds.md)） |
 
 `options` 只属于选择题；非选择题的 `options` 为空、不带 `allowOther`。上界沿用 `QUESTIONNAIRE_LIMITS`，新增的上界加进同一个冻结对象。
 

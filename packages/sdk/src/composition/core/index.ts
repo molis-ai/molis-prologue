@@ -1,6 +1,7 @@
 export {
   DEFAULT_MODULE_CONFIG,
   resolveModuleConfig,
+  type AskUserReferenceKind,
   type ModuleConfig,
   type ResolvedConfig,
 } from "./config.js";

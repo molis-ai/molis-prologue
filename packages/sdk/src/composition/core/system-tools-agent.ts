@@ -22,6 +22,7 @@ import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-cont
 function parseAskUserQuestions(
   raw: unknown,
   types: readonly PendingQuestionType[] | undefined,
+  kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined,
 ): readonly PendingQuestion[] | undefined {
   if (raw === undefined) {
     return undefined;
@@ -30,7 +31,7 @@ function parseAskUserQuestions(
     throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"questions" must be a nonempty list.');
   }
   if (types !== undefined) {
-    return parseTypedQuestions(raw, types);
+    return parseTypedQuestions(raw, types, kinds);
   }
   return raw.map((one, index) => {
     if (typeof one !== "object" || one === null || Array.isArray(one)) {
@@ -78,7 +79,11 @@ function invalid(message: string): never {
  * App 声明了题型时的解析。**写错了就说清楚，不静默丢**：名单外的题型、
  * 不认识的字段、写坏的约束都当场失败，模型照着消息改了再问。
  */
-function parseTypedQuestions(raw: readonly unknown[], types: readonly PendingQuestionType[]): readonly PendingQuestion[] {
+function parseTypedQuestions(
+  raw: readonly unknown[],
+  types: readonly PendingQuestionType[],
+  kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined,
+): readonly PendingQuestion[] {
   const questions = raw.map((one, index): PendingQuestion => {
     if (typeof one !== "object" || one === null || Array.isArray(one)) {
       invalid("Each question must be an object.");
@@ -100,6 +105,13 @@ function parseTypedQuestions(raw: readonly unknown[], types: readonly PendingQue
       invalid(`Question ${index} is a ${type} question; only choice questions take options.`);
     }
     const picked = options.filter((option) => option.prefilled).map((option) => option.option.index);
+    const refKinds = row.refKinds === undefined ? undefined : textList(row.refKinds, index);
+    // App 列了种类：名单外的当场失败，并告诉模型有哪几类，改了再问。
+    const outside = kinds === undefined ? [] : (refKinds ?? []).filter((kind) => !kinds.some((one) => one.kind === kind));
+    if (outside.length > 0) {
+      invalid(`Question ${index} asks for kinds of object this app does not have: ${outside.join(", ")}. `
+        + `This app has: ${kinds!.map((one) => `${one.kind} (${one.title})`).join(", ")}.`);
+    }
     return {
       index,
       prompt: row.prompt,
@@ -118,7 +130,7 @@ function parseTypedQuestions(raw: readonly unknown[], types: readonly PendingQue
       ...(row.maxCount === undefined ? {} : { maxCount: numberOf(row.maxCount, "maxCount", index) }),
       ...(row.min === undefined ? {} : { min: bound(row.min, type, index) }),
       ...(row.max === undefined ? {} : { max: bound(row.max, type, index) }),
-      ...(row.refKinds === undefined ? {} : { refKinds: textList(row.refKinds, index) }),
+      ...(refKinds === undefined ? {} : { refKinds }),
     };
   });
   try {
@@ -246,7 +258,7 @@ export function agentTools(tool: ToolContext) {
   return {
     async askUser({ args, gate, abort, origin, waitForInput, onQuestion, onQuestionClosed, signal }: ToolCall): Promise<string> {
       // 问人走同一个等待实体，不给 Agent 另开一条「问」的路。
-      const questions = parseAskUserQuestions(args.questions, input.askUserQuestionTypes);
+      const questions = parseAskUserQuestions(args.questions, input.askUserQuestionTypes, input.askUserReferenceKinds);
       // 为哪条输入问的：必须是这一跑读到的；没读到就**零问题**（下面还没开 Pending）。
       const about = args.about === undefined ? undefined : tool.inputPointers([args.about], "about")[0];
       const source = origin ?? gate?.origin;

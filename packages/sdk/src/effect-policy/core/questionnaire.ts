@@ -109,6 +109,9 @@ export const QUESTIONNAIRE_LIMITS = Object.freeze({
   maxRefKindChars: 64,
   maxReferences: 20,
   maxUnitChars: 24,
+  /** App 在 `config.tool.askUserReferenceKinds` 里最多列几类对象，每类的中文名（或别的显示名）最长几个字。 */
+  maxAppRefKinds: 100,
+  maxRefKindTitleChars: 64,
   maxReferenceChars: 200,
 });
 

@@ -37,6 +37,7 @@
 - [`resource-revoke-discard.md`](./resource-revoke-discard.md)：done（2026-10-15，撤销和回收先作废资源索引，再用 `discard` unlink 密文块；不进队列，不改 `NodeStorage.write`）。
 - [`found-tools-declared.md`](./found-tools-declared.md)：done（2026-10-16，延后的工具不搜也调得动、搜过的之后照常声明；检查器说出参数形状，`board-wait` 照它写类型；不进队列）。
 - [`ask-user-number-unit.md`](./ask-user-number-unit.md)：done（2026-10-16，数字题可选 `unit`，只用来显示，落盘读回都带着；不进队列）。
+- [`ask-user-reference-kinds.md`](./ask-user-reference-kinds.md)：done（2026-10-17，App 列出对象引用题的种类，`refKinds` 成了 `enum`，名单外的当场失败；不进队列）。
 - [`pack-parameter-branches.md`](./pack-parameter-branches.md)：done（2026-10-16，会话给自己包里的工具参数加分支，每次组请求时现问；登记那一份永远在、调用照旧按登记核；不进队列）。
 - [`find-tools-with-deferral.md`](./find-tools-with-deferral.md)：done（2026-10-16，延后了工具，`find-tools` 就带名册在场、调得动，不看名单和角色点没点它；不进队列）。
 - [`micro-compaction-receipts.md`](./micro-compaction-receipts.md)：done（2026-10-09，微压缩不收改世界那一笔的回执；消费 App 升级评估第 5 项）。

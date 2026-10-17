@@ -219,6 +219,39 @@ describe("能力感知：App 声明能渲染的题型", () => {
     await numbers.shutdown();
   });
 
+  it("App 列了对象种类：refKinds 只能取这几个名字，说明里写着每类是什么；不列时照旧是任意字符串", async () => {
+    const kinds = [{ kind: "goal", title: "目标" }, { kind: "cognia_material", title: "资料" }];
+    const listed = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: kinds } } });
+    const refKinds = (askUser(listed).parameters as { properties: { questions: { items: { properties: Record<string, { items?: { enum?: string[] }; description?: string }> } } } })
+      .properties.questions.items.properties.refKinds!;
+    expect(refKinds.items?.enum).toEqual(["goal", "cognia_material"]);
+    expect(refKinds.description).toContain("goal (目标), cognia_material (资料)");
+    await listed.shutdown();
+
+    const open = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "reference"] } } });
+    const free = (askUser(open).parameters as { properties: { questions: { items: { properties: Record<string, { items?: { enum?: string[] } }> } } } })
+      .properties.questions.items.properties.refKinds!;
+    expect(free.items).toEqual({ type: "string" });
+    await open.shutdown();
+  });
+
+  it("种类名单要配在有对象引用题的 App 上，种类不重复、一行、有界", async () => {
+    const one = { kind: "goal", title: "目标" };
+    for (const tool of [
+      { askUserReferenceKinds: [one] },
+      { askUserQuestionTypes: ["choice", "date"], askUserReferenceKinds: [one] },
+      { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [] },
+      { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [one, { kind: "goal", title: "又一个" }] },
+      { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [{ kind: "goal", title: " " }] },
+      { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [{ kind: "go\nal", title: "目标" }] },
+      { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [{ kind: "x".repeat(65), title: "目标" }] },
+      { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [{ kind: "goal" }] },
+    ]) {
+      const error = await failure(() => createRuntime({ app: APP, host: createMemoryHost(), config: { tool: tool as never } }));
+      expect(error.code, JSON.stringify(tool)).toBe("RUNTIME_OPTIONS_INVALID");
+    }
+  });
+
   it("名单要含 choice、不重复、在闭集里", async () => {
     for (const bad of [["text"], ["choice", "choice"], ["choice", "color"]]) {
       const error = await failure(() =>
@@ -258,7 +291,11 @@ function waitUntil(check: () => boolean, ms = 8_000): Promise<void> {
 }
 
 /** 真实的 Agent 循环：模型调 ask-user，等人，答案作为工具结果回到同一个 Run。 */
-async function run(args: Record<string, unknown>, types: readonly (typeof ALL_TYPES)[number][] | undefined) {
+async function run(
+  args: Record<string, unknown>,
+  types: readonly (typeof ALL_TYPES)[number][] | undefined,
+  kinds?: readonly { kind: string; title: string }[],
+) {
   const host = createMemoryHost({
     network: { model: true },
     script: { turns: [openaiTool("c1", "ask-user", args), openaiSays("done")] },
@@ -271,7 +308,7 @@ async function run(args: Record<string, unknown>, types: readonly (typeof ALL_TY
     network: { model: true },
     posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
-    ...(types === undefined ? {} : { config: { tool: { askUserQuestionTypes: types } } }),
+    ...(types === undefined ? {} : { config: { tool: { askUserQuestionTypes: types, ...(kinds === undefined ? {} : { askUserReferenceKinds: kinds }) } } }),
   });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
   const grant = await runtime.workspace.authorize({ path: "/project" });
@@ -361,6 +398,23 @@ describe("Agent 循环里的带类型的题", () => {
     expect(result()).toContain("This app can show these question types: choice, date.");
     expect(seen.some((one) => one.type === "awaiting-input")).toBe(false);
     await runtime.shutdown();
+  });
+
+  it("App 列了对象种类：名单外的种类当场失败，并说出有哪几类；名单里的照常问", async () => {
+    const kinds = [{ kind: "goal", title: "目标" }, { kind: "cognia_material", title: "资料" }];
+    const outside = await run({ why: "?", questions: [{ prompt: "哪张图", type: "reference", refKinds: ["goal", "image_job"] }] }, ["choice", "reference"], kinds);
+    await waitUntil(() => outside.seen.some((one) => one.type === "tool-result"));
+    expect(outside.result()).toContain("Question 0 asks for kinds of object this app does not have: image_job.");
+    expect(outside.result()).toContain("This app has: goal (目标), cognia_material (资料).");
+    expect(outside.seen.some((one) => one.type === "awaiting-input")).toBe(false);
+    await outside.runtime.shutdown();
+
+    const inside = await run({ why: "?", questions: [{ prompt: "哪份资料", type: "reference", refKinds: ["cognia_material"] }] }, ["choice", "reference"], kinds);
+    await waitUntil(() => inside.seen.some((one) => one.type === "awaiting-input" || one.type === "tool-result"));
+    const event = inside.seen.find((one) => one.type === "awaiting-input") as Extract<ModelEvent, { type: "awaiting-input" }> | undefined;
+    expect(event, inside.result()).toBeDefined();
+    expect(inside.runtime.effects.pendings.get(event!.pendingRef)!.questions[0]).toMatchObject({ type: "reference", refKinds: ["cognia_material"] });
+    await inside.runtime.shutdown();
   });
 
   it("模型写了 App 不读的字段：当场失败并点名，不静默丢", async () => {

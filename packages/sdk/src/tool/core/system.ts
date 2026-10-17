@@ -1578,7 +1578,7 @@ const QUESTION_TYPE_HINTS: Readonly<Record<PendingQuestionType, string>> = Objec
  * 带类型的 `ask-user` 参数。只列 App 声明过的题型和它们用得上的约束——
  * 模型看不见的题型它就不会用，用了也会当场失败（见 `parseAskUserQuestions`）。
  */
-function typedAskUserParameters(types: readonly PendingQuestionType[]): Record<string, unknown> {
+function typedAskUserParameters(types: readonly PendingQuestionType[], kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined): Record<string, unknown> {
   const has = (type: PendingQuestionType): boolean => types.includes(type);
   const properties: Record<string, unknown> = {
     prompt: { type: "string", description: "The question to show." },
@@ -1620,7 +1620,11 @@ function typedAskUserParameters(types: readonly PendingQuestionType[]): Record<s
     properties.unit = { type: "string", description: "number only. The unit the answer is in, as you would say it (e.g. minutes). Shown beside the field; the answer is still a plain number." };
   }
   if (has("reference")) {
-    properties.refKinds = { type: "array", items: { type: "string" }, description: "reference only. Which kinds of object, in the app's words." };
+    // App 列了种类就只许这几个名字，说明里写着每类是什么；没列就是 App 的说法，模型自己写。
+    properties.refKinds = kinds === undefined
+      ? { type: "array", items: { type: "string" }, description: "reference only. Which kinds of object, in the app's words." }
+      : { type: "array", items: { type: "string", enum: kinds.map((one) => one.kind) },
+        description: `reference only. Which kinds of object: ${kinds.map((one) => `${one.kind} (${one.title})`).join(", ")}.` };
     properties.maxCount = { type: "integer", description: "reference with multiple only. At most this many objects." };
   }
   return {
@@ -1685,6 +1689,8 @@ export function resolveSystemTools(input: {
   readonly missingCapabilities?: readonly string[];
   /** App 声明能渲染的题型。不给 = `ask-user` 用原来的参数。 */
   readonly askUserQuestionTypes?: readonly PendingQuestionType[];
+  /** App 列出的对象种类。不给 = `refKinds` 是任意字符串。见 `config.tool.askUserReferenceKinds`。 */
+  readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
   /** App 登记的检查器各收什么参数（已核过是能用的 schema）。不给或为空 = `board-wait` 的 `params` 不带类型。 */
   readonly checkerParams?: readonly CheckerParams[];
 }): readonly SystemToolAvailability[] {
@@ -1695,7 +1701,7 @@ export function resolveSystemTools(input: {
       name: blueprint.name,
       version: "1",
       description: typed ? TYPED_ASK_USER_DESCRIPTION : blueprint.description,
-      parameters: Object.freeze(typed ? typedAskUserParameters(input.askUserQuestionTypes ?? ["choice"])
+      parameters: Object.freeze(typed ? typedAskUserParameters(input.askUserQuestionTypes ?? ["choice"], input.askUserReferenceKinds)
         : checkers !== undefined ? boardWaitParameters(blueprint.parameters, checkers) : blueprint.parameters),
       effectKind: blueprint.effectKind,
       timeoutMs: 30_000,
