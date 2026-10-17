@@ -156,6 +156,29 @@ describe("s2 readonly agent", () => {
     });
   });
 
+  it("the search tool matches file contents, never file names: a name that only `list` shows gets \"(no matches)\"", async () => {
+    // The `search` tool's description says both halves; this holds them through the tools themselves, on a real disk.
+    const root = mkdtempSync(join(tmpdir(), "prologue-s2-names-"));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "login-form.ts"), "export const fields = 2;\n");
+    writeFileSync(join(root, "src", "routes.ts"), "import { fields } from './login-form';\n");
+    const runtime = await createRuntime({ app: APP, host: createNodeHost(), network: { model: true }, preset: "local-agent" });
+    try {
+      const grant = await runtime.workspace.authorize({ path: root });
+      const runner = runtime.createSystemToolRunner(grant.ref);
+      const abort = { requested: () => false, subscribe: () => () => undefined };
+      const call = (name: string, args: Record<string, unknown>) =>
+        runner({ registration: runtime.systemTools.find((one) => one.name === name)!.registration, args, abort });
+      expect(await call("list", { path: "src" })).toContain("src/login-form.ts");
+      // The name as text in another file: that file's line is the one match.
+      expect(await call("search", { query: "login-form" })).toBe("src/routes.ts:1:import { fields } from './login-form';");
+      // The name only as a file name: nothing matches, though the file is there.
+      expect(await call("search", { query: "login-form.ts" })).toBe("(no matches)");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("does not follow a symlink out of the authorized root", async () => {
     const root = mkdtempSync(join(tmpdir(), "prologue-s2-"));
     const outside = mkdtempSync(join(tmpdir(), "prologue-s2-out-"));
