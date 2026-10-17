@@ -1574,6 +1574,34 @@ const QUESTION_TYPE_HINTS: Readonly<Record<PendingQuestionType, string>> = Objec
   reference: "reference: the person picks objects of the kinds in refKinds from the app; never list candidates or ids yourself",
 });
 
+function refKindsParameter(kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined): Record<string, unknown> {
+  return kinds === undefined
+    ? { type: "array", items: { type: "string" }, description: "reference only. Which kinds of object, in the app's words." }
+    : { type: "array", items: { type: "string", enum: kinds.map((one) => one.kind) },
+      description: `reference only. Which kinds of object: ${kinds.map((one) => `${one.kind} (${one.title})`).join(", ")}.` };
+}
+
+/**
+ * 这一跑自己的种类名单写进 `ask-user` 的参数：只换 `refKinds` 那一项，别的原样。
+ * 参数里没有 `refKinds`（App 没开对象引用题）就原样返回——名单不会凭空加出题型。
+ */
+export function askUserParametersForKinds(
+  parameters: Readonly<Record<string, unknown>>,
+  kinds: readonly Readonly<{ kind: string; title: string }>[],
+): Readonly<Record<string, unknown>> {
+  const questions = (parameters["properties"] as Record<string, unknown> | undefined)?.["questions"] as Record<string, unknown> | undefined;
+  const items = questions?.["items"] as Record<string, unknown> | undefined;
+  const properties = items?.["properties"] as Record<string, unknown> | undefined;
+  if (questions === undefined || items === undefined || properties === undefined || properties["refKinds"] === undefined) {
+    return parameters;
+  }
+  return Object.freeze({
+    ...parameters,
+    properties: { ...(parameters["properties"] as Record<string, unknown>),
+      questions: { ...questions, items: { ...items, properties: { ...properties, refKinds: refKindsParameter(kinds) } } } },
+  });
+}
+
 /**
  * 带类型的 `ask-user` 参数。只列 App 声明过的题型和它们用得上的约束——
  * 模型看不见的题型它就不会用，用了也会当场失败（见 `parseAskUserQuestions`）。
@@ -1621,10 +1649,7 @@ function typedAskUserParameters(types: readonly PendingQuestionType[], kinds: re
   }
   if (has("reference")) {
     // App 列了种类就只许这几个名字，说明里写着每类是什么；没列就是 App 的说法，模型自己写。
-    properties.refKinds = kinds === undefined
-      ? { type: "array", items: { type: "string" }, description: "reference only. Which kinds of object, in the app's words." }
-      : { type: "array", items: { type: "string", enum: kinds.map((one) => one.kind) },
-        description: `reference only. Which kinds of object: ${kinds.map((one) => `${one.kind} (${one.title})`).join(", ")}.` };
+    properties.refKinds = refKindsParameter(kinds);
     properties.maxCount = { type: "integer", description: "reference with multiple only. At most this many objects." };
   }
   return {

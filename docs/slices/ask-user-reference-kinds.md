@@ -37,7 +37,7 @@ App 的 config.tool.askUserReferenceKinds
 ## 包含 / 不包含
 
 - 包含：`config.tool.askUserReferenceKinds` 与类型 `AskUserReferenceKind`、`QUESTIONNAIRE_LIMITS.maxAppRefKinds` 与 `maxRefKindTitleChars`、`ask-user` 参数里的 `enum` 与说明、解析时的名单核对。
-- 不包含：候选对象从哪来、权限（都归 App）；按 Run 换名单（名单跟着 Runtime 的配置走，App 装了新的种类要重建 Runtime）；读回落盘时按名单再核（名单可能变，落盘的题按打开时的写法读回）。
+- 不包含：候选对象从哪来、权限（都归 App）；按 Run 换名单（后来由 [名单跟着这一跑走](./ask-user-run-reference-kinds.md) 做掉，开跑时的 `agent.askUserReferenceKinds` 换掉 Runtime 那一份）；读回落盘时按名单再核（名单可能变，落盘的题按打开时的写法读回）。
 
 ## 允许修改路径
 

@@ -1,7 +1,7 @@
 import { fingerprintJson, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
-import type { Posture, SandboxPosture } from "../../effect-policy/core/index.js";
+import { freezeReferenceKinds, type Posture, type SandboxPosture } from "../../effect-policy/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
 import type { MemoryScope } from "../../memory/core/index.js";
 import {
@@ -68,6 +68,13 @@ export interface AgentStartInput {
   readonly skillNames?: readonly string[];
   /** 本轮认哪几个 MCP 连接。不给表示不额外收窄。 */
   readonly mcpConnections?: readonly string[];
+  /**
+   * 这一跑的对象引用题能要哪几类对象。**给了就换掉 Runtime 那一份**（`config.tool.askUserReferenceKinds`）：
+   * 模型在这一跑看到的 `refKinds` 只能取这几个名字，名单外的当场失败。同一台 Runtime 上不同项目装的东西不同，
+   * 名单跟着项目走，不必为装了一个新插件重建 Runtime。核法与 Runtime 那一份相同；Runtime 没开 `reference`
+   * 题型时给了就是 `AGENT_START_INVALID`。派出去的子任务沿用这一份。
+   */
+  readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
   /**
    * 挂上资料源和资产。**挂了才看得见**——没挂的资料源这一轮搜不到，
    * 也不会有命中进包。
@@ -185,6 +192,8 @@ export interface FrozenStart {
   readonly skillNames: readonly string[] | undefined;
   /** 有效 MCP 连接名单。`undefined` 表示不额外收窄。 */
   readonly mcpConnections: readonly string[] | undefined;
+  /** 这一跑自己的对象种类名单。**只有给了才出现**，没给时开始指纹与原来相同。 */
+  readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
   /** 挂上的资料源和资产。**没挂的这一轮看不见。** */
   readonly mount: {
     readonly sources: readonly string[];
@@ -327,6 +336,8 @@ export function freezeStart(input: {
   readonly defaultMaxTurns: number;
   /** `debug` 认哪几条诊断命令。装配根按 `config.agent.diagnosticCommands` 发下来。 */
   readonly diagnosticCommands?: readonly string[];
+  /** 这台 Runtime 开没开对象引用题（`config.tool.askUserQuestionTypes` 含 `reference`）。 */
+  readonly referenceQuestions?: boolean;
   /**
    * 没点名模式时用哪一档。**这条会话装的那个包说了算**
    * （`planning.planFirst` 为假时是 `build`）。不给就是 `plan`。
@@ -486,6 +497,10 @@ export function freezeStart(input: {
   }
 
   const textResources = freezeTextResourceBindings(start.mount?.textResources);
+  const referenceKinds = start.askUserReferenceKinds === undefined ? undefined
+    : input.referenceQuestions !== true
+      ? (() => { throw createPrologueError("AGENT_START_INVALID", 'askUserReferenceKinds needs this Runtime to ask "reference" questions (config.tool.askUserQuestionTypes).'); })()
+      : freezeReferenceKinds(start.askUserReferenceKinds, (detail) => createPrologueError("AGENT_START_INVALID", `askUserReferenceKinds ${detail}`));
   const mount = Object.freeze({
     sources: narrowNames(start.mount?.sources, available.sources ?? [], "sources") ?? [],
     artifacts: narrowNames(start.mount?.artifacts, available.artifacts ?? [], "artifacts") ?? [],
@@ -502,6 +517,7 @@ export function freezeStart(input: {
       "MCP connections",
     ),
     mount,
+    ...(referenceKinds === undefined ? {} : { askUserReferenceKinds: referenceKinds }),
     memory: Object.freeze({
       recall: narrowMemory(start.memory?.recall, memoryCeiling.recall, "recall"),
       write: narrowMemory(start.memory?.write, memoryCeiling.write, "write"),

@@ -27,7 +27,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** **不设槽。** 副作用单链是笼子本身，换掉就没有门了。
-- **可配（`config.<模块>`）：** `rules`、`permissionMode`、`posture`——规则可配，门不可换。问卷能问的题型由 App 在 `config.tool.askUserQuestionTypes` 声明（它渲染得了哪些），对象引用题能要的种类由 App 在 `config.tool.askUserReferenceKinds` 列出；题型闭集与上界不可配。
+- **可配（`config.<模块>`）：** `rules`、`permissionMode`、`posture`——规则可配，门不可换。问卷能问的题型由 App 在 `config.tool.askUserQuestionTypes` 声明（它渲染得了哪些），对象引用题能要的种类由 App 在 `config.tool.askUserReferenceKinds` 列出，开跑时的 `agent.askUserReferenceKinds` 可以换掉这一跑的那一份；题型闭集与上界不可配。
 - **不可配（硬边界）：** 求值顺序、硬拒绝分类表、默认拒绝、`never` 只把询问变拒绝、逃出沙箱与沙箱内点名多要（档位里没有的）必再问一次。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**

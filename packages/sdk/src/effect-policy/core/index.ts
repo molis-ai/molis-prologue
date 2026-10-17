@@ -68,7 +68,7 @@ export {
   type TextAnswer,
 } from "./pending.js";
 // 问卷的冻结与上界：模型参数的解析（composition）要按同一份规则核。
-export { assertQuestionsAreBounded, freezeQuestions } from "./questionnaire.js";
+export { assertQuestionsAreBounded, freezeQuestions, freezeReferenceKinds } from "./questionnaire.js";
 export {
   createEffectChain,
   type Effect,

@@ -233,7 +233,9 @@ export function wireToolRunner(
       pendings: effects.pendings,
       inputWaitTtlMs: config.tool.inputWaitTtlMs,
       ...(config.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: config.tool.askUserQuestionTypes }),
-      ...(config.tool.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: config.tool.askUserReferenceKinds }),
+      // 这一跑带了自己的名单就核这一份，和模型看到的 `refKinds` 是同一份。
+      ...(frozen.askUserReferenceKinds !== undefined ? { askUserReferenceKinds: frozen.askUserReferenceKinds }
+        : config.tool.askUserReferenceKinds !== undefined ? { askUserReferenceKinds: config.tool.askUserReferenceKinds } : {}),
       now: () => scope.runtime.readClock(),
       /**
        * 派子 Agent。**同一个 Runtime、同一条副作用链、同一本事件账**
