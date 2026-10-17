@@ -416,8 +416,12 @@ const BLUEPRINTS: readonly Blueprint[] = [
           type: "array",
           items: { type: "string" },
           description:
-            "Exactly which tools the subagent may use. An empty list means none; " +
-            "omitting it does not inherit this run's tools.",
+            "Which tools the subagent may use; it never gets one this run does not have. " +
+            "Without a character it gets these, so an empty list gives it none of its own. " +
+            "A character that declares its tools gets exactly those whatever this list says, so [] is fine; " +
+            "if this run lacks one of them, the dispatch fails. " +
+            "Either way it also gets board-read and board-report for its step, if this run has them. " +
+            "Omitting the list is an error: it does not inherit this run's tools.",
         },
         idempotencyKey: {
           type: "string",
@@ -426,9 +430,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
         character: {
           type: "string",
           description:
-            "Optional registered character to do this work, as id@version. It acts as that role. " +
-            "A character only narrows what the subagent may do; it never widens it. " +
-            "Omit to use the default executor.",
+            "Optional registered character to do this work, as id@version. It acts as that role " +
+            "and brings the tools it declares (see tools). Omit to use the default executor.",
         },
         background: {
           type: "boolean",
