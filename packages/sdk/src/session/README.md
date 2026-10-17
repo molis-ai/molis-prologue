@@ -66,7 +66,7 @@ Session 从自己已提交的 Run 事件账提供只读、有来源的会话历�
 
 `Runtime.sessions.inspectRecovery(session)` 组合原 Run、Effect、Host 派出回执与 Pending；有活执行、未知结果或不可读记录时明确阻塞。消费 App 可按查询到的精确 Run/版本调用 `recoverRun(session, run, expectedVersion)`，只结束已核实的中断轮次。它取消遗留等待、原子写入中断失败和会话目录，不自动重试或补造流式正文；原任务、已知操作与已关闭未回答问题作为运行时事实进入后续历史。具体交互与未提交草稿仍归 App。
 
-正常关机时只在等人回答一道题的那一跑不结束，停放在题上：执行者封口，Run 记录多一个停放标记（只记题号），题在盘上仍开着；停放期间这条会话开新的一跑得 `SESSION_RUN_PARKED`。`sessions.answerInterrupted(session, run, expectedVersion, pending, answer, { authorize })` 在回答那一刻现查身份与授权，先结算题、再一笔写下这一跑的中断终态（题记成已回答）和以题号为键、以人的身份排进会话的答案；两步之间崩了，下一次查看、回答或重开补做，只排一次。答案交出前开新的一跑得 `SESSION_RECOVERY_BUSY`。没有标记的崩溃孤儿不变。见 [停放的跑](../../../../docs/slices/ask-user-parked-restart.md)。
+正常关机时只在等人回答一道题的那一跑不结束，停放在题上：执行者封口，Run 记录多一个停放标记（题号和当时绑着的板上一步），题在盘上仍开着；停放期间这条会话开新的一跑得 `SESSION_RUN_PARKED`。`sessions.answerInterrupted(session, run, expectedVersion, pending, answer, { assertBeforeAnswer })` 按回答那一刻的事实判断身份与授权（最后一道是 App 的同步核对，紧挨着第一笔写），先结算题、再一笔写下这一跑的中断终态（题记成已回答）和以题号为键、以人的身份排进会话的答案；两步之间崩了，下一次查看、回答或重开补做，只排一次。答案交出前开新的一跑得 `SESSION_RECOVERY_BUSY`。没有标记的崩溃孤儿不变。见 [停放的跑](../../../../docs/slices/ask-user-parked-restart.md)。
 
 ## 执行事实续聊合同
 

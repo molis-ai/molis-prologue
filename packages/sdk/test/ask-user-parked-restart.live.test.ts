@@ -62,7 +62,7 @@ function home() {
 
 async function openRuntime(storageRoot: string, options: { readonly ttlMs?: number; readonly app?: typeof APP } = {}) {
   const actual = createNodeHost({ storageRoot });
-  const probe = { writes: 0, failBatch: false as false | "before" | "partway" };
+  const probe = { writes: 0, log: [] as string[][], failBatch: false as false | "before" | "partway" };
   const storage = actual.storage;
   const writes = new Set<PropertyKey>(["commit", "commitBatch", "remove", "purge", "discard"]);
   const counted = new Proxy(storage, {
@@ -73,6 +73,8 @@ async function openRuntime(storageRoot: string, options: { readonly ttlMs?: numb
       if (!writes.has(name)) return bound;
       return async (...args: unknown[]) => {
         probe.writes += 1;
+        const batch = name === "commitBatch" ? (args[0] as readonly { kind: string }[]) : [args[0] as { kind: string }];
+        probe.log.push(batch.map((one) => one.kind));
         if (name === "commitBatch" && probe.failBatch !== false && (args[0] as readonly unknown[]).length > 1) {
           const mode = probe.failBatch;
           probe.failBatch = false;
@@ -269,22 +271,58 @@ describe("✅ 交出那一笔写到一半崩溃", () => {
   }, 30_000);
 });
 
-describe("✅ 身份与授权在回答那一刻现查", () => {
-  it("**App 的授权已撤销：回答被拒，题没结、没排队、什么都没写**", async () => {
+describe("✅ 身份与授权在回答那一刻现查；App 的最后一道核对同步、紧挨着第一笔写", () => {
+  it("**`assertBeforeAnswer` 抛错：原样拒绝，题没结、没排队、什么都没写；同一道题之后照常答得了**", async () => {
     const parked = await askThenShutDown();
     const next = await openRuntime(parked.storageRoot);
     const view = await parkedView(next.runtime, parked.session, parked.run);
     const before = next.probe.writes;
     const revoked = Object.assign(new Error("this person may no longer answer here"), { code: "APP_AUTHORITY_REVOKED" });
     await expect(next.runtime.sessions.answerInterrupted(parked.session, parked.run, view!.version, parked.pending, { kind: "text", text: ANSWER },
-      { authorize: async () => { throw revoked; } })).rejects.toBe(revoked);
+      { assertBeforeAnswer: () => { throw revoked; } })).rejects.toBe(revoked);
     expect(next.probe.writes).toBe(before);
     expect(next.runtime.effects.pendings.get(parked.pending)?.state).toBe("open");
     expect(await queuedOf(next.runtime, parked.session)).toHaveLength(0);
-    expect(await parkedView(next.runtime, parked.session, parked.run)).toMatchObject({ canAnswer: true });
+    const still = await parkedView(next.runtime, parked.session, parked.run);
+    expect(still).toMatchObject({ canAnswer: true, version: view!.version });
+    await next.runtime.sessions.answerInterrupted(parked.session, parked.run, still!.version, parked.pending, { kind: "text", text: ANSWER },
+      { assertBeforeAnswer: () => undefined });
+    expect(await queuedOf(next.runtime, parked.session)).toHaveLength(1);
   }, 30_000);
 
-  it("**会话已归档：`SESSION_NOT_ACTIVE`，什么都没写**", async () => {
+  it("**`assertBeforeAnswer` 与第一笔写之间不让出事件循环：在它里面排下的撤权，落地时那一笔已经发出**", async () => {
+    const parked = await askThenShutDown();
+    const next = await openRuntime(parked.storageRoot);
+    const view = await parkedView(next.runtime, parked.session, parked.run);
+    let checkedAt: number | undefined;
+    let revokedAt: number | undefined;
+    await next.runtime.sessions.answerInterrupted(parked.session, parked.run, view!.version, parked.pending, { kind: "text", text: ANSWER }, {
+      assertBeforeAnswer: () => {
+        checkedAt = next.probe.log.length;
+        // A revocation arriving from outside (an HTTP request, an IPC message) lands on a later turn of the event loop.
+        setImmediate(() => { revokedAt = next.probe.log.length; });
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(checkedAt).toBeDefined();
+    expect(revokedAt).toBeDefined();
+    // Between the check and that later turn, the first write (the question settled in the pending ledger) was already issued.
+    expect(next.probe.log.slice(checkedAt, revokedAt).some((kinds) => kinds.some((kind) => kind.includes("pending")))).toBe(true);
+  }, 30_000);
+
+  it("**`assertBeforeAnswer` 返回 Promise 算违约：`RUN_NOT_REPLAYABLE`，什么都没写**", async () => {
+    const parked = await askThenShutDown();
+    const next = await openRuntime(parked.storageRoot);
+    const view = await parkedView(next.runtime, parked.session, parked.run);
+    const before = next.probe.writes;
+    await expect(next.runtime.sessions.answerInterrupted(parked.session, parked.run, view!.version, parked.pending, { kind: "text", text: ANSWER },
+      { assertBeforeAnswer: (async () => undefined) as unknown as () => void })).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+    expect(next.probe.writes).toBe(before);
+    expect(next.runtime.effects.pendings.get(parked.pending)?.state).toBe("open");
+    expect(await queuedOf(next.runtime, parked.session)).toHaveLength(0);
+  }, 30_000);
+
+  it("**会话已归档：`SESSION_NOT_ACTIVE`，`assertBeforeAnswer` 没被调用，什么都没写**", async () => {
     const parked = await askThenShutDown();
     const next = await openRuntime(parked.storageRoot);
     const view = await parkedView(next.runtime, parked.session, parked.run);
@@ -292,7 +330,7 @@ describe("✅ 身份与授权在回答那一刻现查", () => {
     const before = next.probe.writes;
     let asked = false;
     await expect(next.runtime.sessions.answerInterrupted(parked.session, parked.run, view!.version, parked.pending, { kind: "text", text: ANSWER },
-      { authorize: async () => { asked = true; } })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+      { assertBeforeAnswer: () => { asked = true; } })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
     expect(asked).toBe(false);
     expect(next.probe.writes).toBe(before);
     expect(next.runtime.effects.pendings.get(parked.pending)?.state).toBe("open");
@@ -351,6 +389,8 @@ describe("✅ 停放的跑绑着板上一步", () => {
     const next = await openRuntime(parked.storageRoot);
     expect(releaseStep(next.runtime, parked.board!)).toMatchObject({ state: "running", attempts: [{ state: "running", run: { id: parked.run.id } }] });
     const view = await parkedView(next.runtime, parked.session, parked.run);
+    // The marker names the step as it stood when the run was parked.
+    expect(view!.parked).toMatchObject({ step: { board: { id: parked.board!.id }, node: "release", generation: releaseStep(next.runtime, parked.board!).generation } });
     await next.runtime.sessions.answerInterrupted(parked.session, parked.run, view!.version, parked.pending, { kind: "text", text: ANSWER });
     expect(releaseStep(next.runtime, parked.board!)).toMatchObject({ state: "running", attempts: [{ state: "settled" }] });
     expect(await queuedOf(next.runtime, parked.session)).toHaveLength(1);
@@ -365,7 +405,7 @@ describe("✅ 停放的跑绑着板上一步", () => {
     const before = next.probe.writes;
     let asked = false;
     await expect(next.runtime.sessions.answerInterrupted(parked.session, parked.run, view!.version, parked.pending, { kind: "text", text: ANSWER },
-      { authorize: async () => { asked = true; } })).rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
+      { assertBeforeAnswer: () => { asked = true; } })).rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
     expect(asked).toBe(false);
     expect(next.probe.writes).toBe(before);
     expect(next.runtime.effects.pendings.get(parked.pending)?.state).toBe("open");

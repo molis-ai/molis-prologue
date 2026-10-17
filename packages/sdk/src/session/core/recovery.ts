@@ -13,8 +13,14 @@ export interface InterruptedRun {
   readonly ref: ExactRef<"run">;
   readonly version: number;
   readonly startedAtMs: number | undefined;
-  /** 正常关机时停放在这道题上（崩溃留下的没有）。回答它走 `answerInterrupted`。 */
-  readonly parked?: { readonly pending: ExactRef<"pending"> };
+  /**
+   * 正常关机时停放在这道题上（崩溃留下的没有）。回答它走 `answerInterrupted`。`step` 是停放时这一跑绑着的板上一步：
+   * 回答时这一步须还在、没结束、代次没变。
+   */
+  readonly parked?: {
+    readonly pending: ExactRef<"pending">;
+    readonly step?: { readonly board: ExactRef<"task-board">; readonly node: string; readonly generation: number };
+  };
 }
 export interface RunRecoveryView extends InterruptedRun {
   readonly live: boolean;
@@ -52,7 +58,8 @@ export async function interruptedRuns(store: ScopedStorage, session: ExactRef<"s
     }
     if (isUnfinishedRun(held)) {
       result.push({ ref: mintRef("run", held.runId), version: record.version, startedAtMs: held.startedAtMs,
-        ...(held.parked === undefined ? {} : { parked: { pending: mintRef("pending", held.parked.pending) } }) });
+        ...(held.parked === undefined ? {} : { parked: { pending: mintRef("pending", held.parked.pending),
+          ...(held.parked.step === undefined ? {} : { step: { ...held.parked.step, board: mintRef("task-board", held.parked.step.board) } }) } }) });
     }
   }
   return result;

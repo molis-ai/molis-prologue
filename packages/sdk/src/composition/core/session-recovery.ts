@@ -1,5 +1,5 @@
 import { createPrologueError, isPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
-import type { EffectChain, Pending, PendingAnswer, PendingSettlement } from "../../effect-policy/core/index.js";
+import { assertBeforeAnswer, type EffectChain, type Pending, type PendingAnswer, type PendingAnswerOptions, type PendingSettlement } from "../../effect-policy/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import type { TaskBoardStore } from "../../orchestration/core/index.js";
 import { closeInterruptedRun, interruptedRuns, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport, type SessionState } from "../../session/core/index.js";
@@ -124,15 +124,18 @@ export function sessionRecovery(input: {
     }
   };
 
-  /** 停放的跑绑着的步骤还归这一跑：步骤没结束，代次没变（交接、改派、取消、重试都会加一）。 */
-  const assertStepsHeld = (run: ExactRef<"run">): void => {
-    for (const one of heldAttempts(run)) {
-      if (finished(one.node.state)) {
-        throw createPrologueError("TASKBOARD_CONFLICT", "The step this run held has ended; the answer was not taken.");
-      }
-      if (one.node.generation !== one.attempt.generation) {
-        throw createPrologueError("TASKBOARD_STALE_GENERATION", "The step this run held has changed hands; the answer was not taken.");
-      }
+  /**
+   * 停放时这一跑绑着的那一步还归它：还在、没结束、代次没变（交接、改派、取消、重试都会加一）。同步，读的是板此刻的样子。
+   */
+  const assertStepHeld = (step: NonNullable<RunRecoveryView["parked"]>["step"]): void => {
+    if (step === undefined) return;
+    const node = input.boards.refs().some(ref => ref.id === step.board.id)
+      ? input.boards.get(step.board).nodes.find(one => one.id === step.node) : undefined;
+    if (node === undefined || finished(node.state)) {
+      throw createPrologueError("TASKBOARD_CONFLICT", "The step this run held is gone or has ended; the answer was not taken.");
+    }
+    if (node.generation !== step.generation) {
+      throw createPrologueError("TASKBOARD_STALE_GENERATION", "The step this run held has changed hands; the answer was not taken.");
     }
   };
 
@@ -199,10 +202,10 @@ export function sessionRecovery(input: {
       });
     },
     /**
-     * 回答停放在一道题上的那一跑，答案交给下一跑（只排队，不替 App 开跑）。身份与授权都在这一刻现查，不读停放标记：
-     * 会话还在且是活的，题是这一跑问的、还开着，这一跑停放在它上面、版本没变、没有拦截，它绑着的步骤还归它，最后是 App
-     * 自己的 `authorize`。任何一项不过，什么都不写。过了，先在等待账里结算这道题，再一笔交出；两步之间崩了，补做从存着的
-     * 答案接着做完。
+     * 回答停放在一道题上的那一跑，答案交给下一跑（只排队，不替 App 开跑）。身份与授权都按这一刻的事实判断：会话还在且是
+     * 活的，题是这一跑问的、还开着，这一跑停放在它上面、版本没变、没有拦截。最后两项在等待账的临界区里、结算这道题那一笔的
+     * 正前方同步核：停放时绑着的那一步还在、代次没变，然后是 App 的 `assertBeforeAnswer`。任何一项不过，什么都不写。过了，
+     * 先在等待账里结算这道题，再一笔交出；两步之间崩了，补做从存着的答案接着做完。
      */
     async answerInterrupted(
       session: ExactRef<"session">,
@@ -210,7 +213,7 @@ export function sessionRecovery(input: {
       expectedVersion: number,
       pendingRef: ExactRef<"pending">,
       answer: PendingAnswer,
-      options?: { readonly authorize?: () => Promise<void> },
+      options?: PendingAnswerOptions,
     ): Promise<SessionRecoveryReport> {
       input.assertReady();
       if (session.kind !== "session" || run.kind !== "run" || run.revision !== 1 || pendingRef.kind !== "pending"
@@ -236,9 +239,13 @@ export function sessionRecovery(input: {
         if (view?.parked?.pending.id !== pendingRef.id) throw createPrologueError("RUN_NOT_REPLAYABLE", "This run is not parked on that question.");
         if (view.version !== expectedVersion) throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");
         if (!view.canAnswer) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "This run has unresolved work; answering it is blocked until that is reconciled.");
-        assertStepsHeld(run);
-        await options?.authorize?.();
-        const outcome = await input.effects.pendings.answer(pendingRef, answer, await input.readClock());
+        const parked = view.parked;
+        const outcome = await input.effects.pendings.answer(pendingRef, answer, await input.readClock(), {
+          assertBeforeAnswer: () => {
+            assertStepHeld(parked.step);
+            assertBeforeAnswer(options);
+          },
+        });
         try {
           await deliver(session, view, {
             pending: outcome.pending, authorized: false,

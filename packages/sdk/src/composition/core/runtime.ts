@@ -144,6 +144,7 @@ import type { ToolCatalog, SystemToolAvailability, ToolInvoker, ToolRunner } fro
 import type {
   Pending,
   PendingAnswer,
+  PendingAnswerOptions,
   EffectChain,
   PermissionMode,
   PolicyRule,
@@ -840,13 +841,16 @@ export interface Runtime {
      * session's next run: the run ends `RUN_INTERRUPTED` with the question marked answered, and the answer is queued as the
      * person's next input, keyed by the question so it is queued once. It never starts a run; the App opens the next round.
      *
-     * Who may answer is checked now, not read from the parked run: the session must be active, the step the run held must
-     * still be its own at the same generation, and `authorize` (the App's own check, run last) must not throw. Any refusal
-     * writes nothing. A crash between settling the question and handing it over is finished by the next inspect, answer or
-     * restart. Refusals: `SESSION_RECOVERY_BUSY` (another recovery or a live run), `SESSION_NOT_ACTIVE`,
-     * `RUN_NOT_REPLAYABLE` (not this run's question, or not parked on it), `PENDING_ALREADY_SETTLED`, `PENDING_EXPIRED`,
-     * `SESSION_HISTORY_UNAVAILABLE` (stale version), `EFFECT_RECONCILE_REQUIRED`, `TASKBOARD_CONFLICT`,
-     * `TASKBOARD_STALE_GENERATION`, and whatever `authorize` throws.
+     * Who may answer is decided by the facts at this moment, never read from the parked run: the session must be active, and
+     * last, synchronously, in the pending ledger's critical section right before the question is settled, the step the run
+     * held when it was parked must still be there at the same generation, then `assertBeforeAnswer` (the App's own final
+     * check: do the waiting checks before calling, and re-check only a version or token here) must not throw. Any refusal
+     * writes nothing; an `assertBeforeAnswer` that returns a Promise is refused too. A crash between settling the question
+     * and handing it over is finished by the next inspect, answer or restart. Refusals: `SESSION_RECOVERY_BUSY` (another
+     * recovery or a live run), `SESSION_NOT_ACTIVE`, `RUN_NOT_REPLAYABLE` (not this run's question, not parked on it, or an
+     * asynchronous `assertBeforeAnswer`), `PENDING_ALREADY_SETTLED`, `PENDING_EXPIRED`, `SESSION_HISTORY_UNAVAILABLE` (stale
+     * version), `EFFECT_RECONCILE_REQUIRED`, `TASKBOARD_CONFLICT`, `TASKBOARD_STALE_GENERATION`, and whatever
+     * `assertBeforeAnswer` throws.
      */
     answerInterrupted(
       session: ExactRef<"session">,
@@ -854,7 +858,7 @@ export interface Runtime {
       expectedVersion: number,
       pending: ExactRef<"pending">,
       answer: PendingAnswer,
-      options?: { readonly authorize?: () => Promise<void> },
+      options?: PendingAnswerOptions,
     ): Promise<SessionRecoveryReport>;
 
     /**

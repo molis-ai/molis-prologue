@@ -4,7 +4,7 @@ import type { ScopedStorage } from "../../runtime/core/index.js";
 import type { StorageRecord } from "../../host/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
 import { isTerminalRunState, type TerminalRunState } from "./run.js";
-import { RUN_KIND, runRecordId, type PersistedRun } from "./records.js";
+import { RUN_KIND, runRecordId, type ParkedStep, type PersistedRun } from "./records.js";
 
 const PAGE = 100;
 
@@ -16,9 +16,18 @@ export interface UnfinishedRunRecord {
   readonly parkedOn?: string;
 }
 
-const parkedOf = (value: unknown): PersistedRun["parked"] =>
-  value !== null && typeof value === "object" && typeof (value as { pending?: unknown }).pending === "string"
-    ? { pending: (value as { pending: string }).pending } : undefined;
+const stepOf = (value: unknown): ParkedStep | undefined => {
+  if (value === null || typeof value !== "object") return undefined;
+  const { board, node, generation } = value as { board?: unknown; node?: unknown; generation?: unknown };
+  return typeof board === "string" && typeof node === "string" && Number.isSafeInteger(generation)
+    ? { board, node, generation: generation as number } : undefined;
+};
+
+const parkedOf = (value: unknown): PersistedRun["parked"] => {
+  if (value === null || typeof value !== "object" || typeof (value as { pending?: unknown }).pending !== "string") return undefined;
+  const step = stepOf((value as { step?: unknown }).step);
+  return { pending: (value as { pending: string }).pending, ...(step === undefined ? {} : { step }) };
+};
 
 export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
   if (metadata === null || typeof metadata !== "object") {
@@ -50,7 +59,7 @@ function asMetadata(held: PersistedRun): Record<string, unknown> {
     ...(held.startedAtMs === undefined ? {} : { startedAtMs: held.startedAtMs }),
     ...(held.state === undefined ? {} : { state: held.state }),
     ...(held.progressVersion === undefined ? {} : { progressVersion: held.progressVersion }),
-    ...(held.parked === undefined ? {} : { parked: { pending: held.parked.pending } }),
+    ...(held.parked === undefined ? {} : { parked: { pending: held.parked.pending, ...(held.parked.step === undefined ? {} : { step: { ...held.parked.step } }) } }),
   };
 }
 
@@ -134,7 +143,7 @@ export async function persistRunProgress(input: {
  * 正常关机时把这一跑停放在一道题上：同一条记录、同一份正文，只多一个标记。执行者此前已封口，不会再有进度写入。
  * 记录已不是未结束的就什么都不写：那一跑在封口前已经收场了。
  */
-export async function parkRunRecord(store: ScopedStorage, sessionId: string, runId: string, pending: string): Promise<boolean> {
+export async function parkRunRecord(store: ScopedStorage, sessionId: string, runId: string, pending: string, step?: ParkedStep): Promise<boolean> {
   const id = runRecordId(sessionId, runId);
   const current = await store.get({ kind: RUN_KIND, id });
   const held = current && readPersistedRun(current.metadata);
@@ -144,7 +153,7 @@ export async function parkRunRecord(store: ScopedStorage, sessionId: string, run
   const bytes = await store.readSecure({ kind: RUN_KIND, id });
   try {
     await store.commit({ kind: RUN_KIND, id, expectedVersion: current.version,
-      metadata: asMetadata({ ...held, parked: { pending } }), secureBody: bytes });
+      metadata: asMetadata({ ...held, parked: { pending, ...(step === undefined ? {} : { step }) } }), secureBody: bytes });
   } finally {
     bytes.fill(0);
   }

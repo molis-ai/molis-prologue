@@ -66,6 +66,24 @@ export {
   type QuestionnaireValue,
 } from "./pending-state.js";
 
+/** `answer` 的选项。 */
+export interface PendingAnswerOptions {
+  /**
+   * 写入前的最后一道核对，同步：在等待账的临界区里、这一笔落盘的正前方调用，和写入之间不让出事件循环。抛错就什么都不写；
+   * 返回 Promise 算违约，同样什么都不写。要等的检查（读库、问网关）在调 `answer` 之前做完，这里只按版本或令牌再核一次。
+   */
+  readonly assertBeforeAnswer?: () => void;
+}
+
+/** 调 `assertBeforeAnswer`：抛错原样抛出；返回 Promise 的拒绝（它的结果不等）。 */
+export function assertBeforeAnswer(options: PendingAnswerOptions | undefined): void {
+  const checked: unknown = options?.assertBeforeAnswer?.();
+  if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
+    void Promise.resolve(checked).catch(() => undefined);
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "assertBeforeAnswer must be synchronous; nothing was answered.");
+  }
+}
+
 export interface PendingLedger {
   open(request: PendingRequest, now: ClockReading): Promise<Pending>;
   get(ref: ExactRef<"pending">): Pending | undefined;
@@ -82,7 +100,7 @@ export interface PendingLedger {
   /** Read original questions for one exact origin, including ended waits, without reopening them. */
   readByOrigin(origin: { readonly session: string; readonly run: string }): Promise<readonly Pending[]>;
   /** 回答。种类对不上、编号越界、已结束再答——**等待和动作零变化**。 */
-  answer(ref: ExactRef<"pending">, answer: PendingAnswer, now: ClockReading): Promise<PendingOutcome>;
+  answer(ref: ExactRef<"pending">, answer: PendingAnswer, now: ClockReading, options?: PendingAnswerOptions): Promise<PendingOutcome>;
   cancel(ref: ExactRef<"pending">): Promise<Pending>;
   /**
    * 等到原问题落定，返回持久答案。已提交的立刻返回；仍开放的注册等待。
@@ -275,7 +293,7 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
       });
     },
 
-    answer(ref: ExactRef<"pending">, answer: PendingAnswer, now: ClockReading): Promise<PendingOutcome> {
+    answer(ref: ExactRef<"pending">, answer: PendingAnswer, now: ClockReading, options?: PendingAnswerOptions): Promise<PendingOutcome> {
       return enqueue(async () => {
         const entry = held.get(ref.id);
         if (entry === undefined) {
@@ -287,6 +305,7 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
           throw createPrologueError("PENDING_EXPIRED", "This pending is expired; answering it changes nothing.");
         }
         const answered = answerHeldPending(entry, answer, now, newId);
+        assertBeforeAnswer(options);
         const upsert = [{ id: ref.id, held: answered.held }];
         if (answered.reopened !== undefined) {
           upsert.push({ id: answered.reopened.id, held: answered.reopened.held });

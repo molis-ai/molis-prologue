@@ -10,7 +10,7 @@
 import { createPrologueError, isPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
-import type { BackgroundRegistry, SubagentRegistry } from "../../orchestration/core/index.js";
+import type { BackgroundRegistry, SubagentRegistry, TaskBoardStore } from "../../orchestration/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { parkRunRecord, type Run } from "../../session/core/index.js";
 
@@ -71,6 +71,7 @@ export async function parkWaitingRuns(input: {
   readonly effects: EffectChain;
   readonly subagents: SubagentRegistry;
   readonly background: BackgroundRegistry;
+  readonly boards: TaskBoardStore;
   readonly store: ScopedStorage;
   readonly parked: ParkedRuns;
   readonly ledgerFailures: AuditEntry[];
@@ -89,8 +90,11 @@ export async function parkWaitingRuns(input: {
     const only = waits.length === 1 ? waits[0]! : undefined;
     if (only === undefined || (only.kind !== "text" && only.kind !== "questionnaire")) continue;
     await seal();
+    // The step this run holds, as it stands now: answering later checks the step is still there at this generation.
+    const held = input.boards.attemptOf(run.ref);
+    const step = held === undefined ? undefined : { board: held.board.id, node: held.node, generation: held.generation };
     try {
-      if (!(await parkRunRecord(input.store, origin.session, run.ref.id, only.ref.id))) continue;
+      if (!(await parkRunRecord(input.store, origin.session, run.ref.id, only.ref.id, step))) continue;
     } catch (error) {
       input.ledgerFailures.push({
         seq: input.ledgerFailures.length + 1,

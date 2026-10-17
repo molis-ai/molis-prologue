@@ -4,9 +4,9 @@
 
 ## 完成后能做什么
 
-1. 正常关机时，一跑若只在等人回答一道题（`ask-user` 的文字或问卷题），不结束：执行者封口，题在盘上仍开着，Run 记录多一个停放标记（只记题号）。
+1. 正常关机时，一跑若只在等人回答一道题（`ask-user` 的文字或问卷题），不结束：执行者封口，题在盘上仍开着，Run 记录多一个停放标记（题号，和这一跑当时绑着的板上一步：板、节点、代次）。
 2. 重开后 `inspectRecovery` 列出它：`parked` 指着那道题，`canAnswer` 说现在能不能回答。
-3. `sessions.answerInterrupted(session, run, expectedVersion, pending, answer, { authorize })` 回答它：这一跑以 `RUN_INTERRUPTED` 收场，那道题在 `run-recovered` 里记成 `answered: true`，答案以人的身份、以 `answer.<题号>` 为键排进这条会话。SDK 不开跑；App 用 `queued: "carry"` 开下一跑，模型看到「你问了什么、人答了什么」，作为数据，不是工具结果。
+3. `sessions.answerInterrupted(session, run, expectedVersion, pending, answer, { assertBeforeAnswer })` 回答它：这一跑以 `RUN_INTERRUPTED` 收场，那道题在 `run-recovered` 里记成 `answered: true`，答案以人的身份、以 `answer.<题号>` 为键排进这条会话。SDK 不开跑；App 用 `queued: "carry"` 开下一跑，模型看到「你问了什么、人答了什么」，作为数据，不是工具结果。
 4. 停放期间这条会话不开新的一跑（`SESSION_RUN_PARKED`）；答案已收下、还没交出时也不开（`SESSION_RECOVERY_BUSY`）。题过期或被取消后不再挡着。
 5. 没有停放标记的崩溃孤儿与原来逐字相同。
 
@@ -21,7 +21,7 @@
 关机 runtimeShutdown
 → parkWaitingRuns（run-parking.ts）：逐个活的跑判定够不够格（见「四层」的硬边界），够格的
   → 封口（Run 的 onSealable：之后 emit / cancel / 进展写入都不做）
-  → parkRunRecord：Run 记录同一份正文、元数据多 parked: { pending }
+  → parkRunRecord：Run 记录同一份正文、元数据多 parked: { pending, step?: { board, node, generation } }（step 取自 boards.attemptOf）
   → 从 live / liveRuns 拿掉，记进 ParkedRuns
 → endLiveWaits({ park })：park 里的题摘下等待者（不唤醒、清期限定时器与取消监听），其余照旧取消
 
@@ -37,9 +37,10 @@
 → 会话现在是 active（SESSION_NOT_ACTIVE）
 → 题是这一跑问的（RUN_NOT_REPLAYABLE）；已结算 → 先补做再 PENDING_ALREADY_SETTLED；过期 PENDING_EXPIRED
 → 这一跑停放在这道题上（RUN_NOT_REPLAYABLE）、版本没变（SESSION_HISTORY_UNAVAILABLE）、没有拦截（EFFECT_RECONCILE_REQUIRED）
-→ 它绑着的步骤没结束（TASKBOARD_CONFLICT）、代次没变（TASKBOARD_STALE_GENERATION）
-→ App 的 authorize()（抛什么就是什么）
-→ 第 1 笔 pendings.answer：题结算，答案在等待账里
+→ 第 1 笔 pendings.answer(…, { assertBeforeAnswer })：在等待账的临界区里、落盘的正前方同步核，和写入之间不让出事件循环：
+    标记里的那一步还在、没结束（TASKBOARD_CONFLICT）、代次没变（TASKBOARD_STALE_GENERATION）
+    App 的 assertBeforeAnswer()（抛什么就是什么；返回 Promise 是 RUN_NOT_REPLAYABLE）
+  → 都过了才写：题结算，答案在等待账里
 → 第 2 笔 closeInterruptedRun({ answered })：Run 终态、会话目录、排队的答案同一个 commitBatch；然后那次尝试收成 settled
 ```
 
@@ -51,9 +52,9 @@
 
 ## 四层
 
-- **硬边界：** 只停放唯一在飞的是这一道题的跑：本进程里这一跑只有这一个活的等待，是文字或问卷题；没有结果未知的操作；没有还在跑的子任务或后台命令；它自己不是子任务；落盘（非临时会话）。`ask-user` 不提前开跑、同一批工具顺序执行，所以等它时其余都已结束。标记写不下去，这道题照原规则取消，这一跑留成崩溃那样的孤儿，记 `run-park-failed`。停放标记只记题号，谁能回答在回答那一刻从当时的事实现查，不从标记读。拒绝时（`SESSION_RUN_PARKED`、`SESSION_RECOVERY_BUSY` 及回答前的每一项核对）什么都不写。
+- **硬边界：** 只停放唯一在飞的是这一道题的跑：本进程里这一跑只有这一个活的等待，是文字或问卷题；没有结果未知的操作；没有还在跑的子任务或后台命令；它自己不是子任务；落盘（非临时会话）。`ask-user` 不提前开跑、同一批工具顺序执行，所以等它时其余都已结束。标记写不下去，这道题照原规则取消，这一跑留成崩溃那样的孤儿，记 `run-park-failed`。停放标记只记题号和当时是哪一步、哪一代；谁能回答在回答那一刻按当时的事实判断，标记不授予任何权。App 要等的检查（项目、插件、网关）在调 `answerInterrupted` 之前做完，`assertBeforeAnswer` 只按版本或令牌同步再核一次，和写入在同一个临界区里，撤权落不进检查与写入之间。拒绝时（`SESSION_RUN_PARKED`、`SESSION_RECOVERY_BUSY` 及回答前的每一项核对）什么都不写。
 - **可替换：** 无。
-- **App 可配：** `answerInterrupted` 的 `authorize`：App 自己的授权核对（谁在答、还有没有权），放在 SDK 的核对之后、写入之前；它抛错就什么都不写。
+- **App 可配：** `answerInterrupted` 的 `assertBeforeAnswer`：App 的最后一道同步核对（同 `switchModel` 的 `beforeAccept`：返回 Promise 算违约），在 SDK 的核对之后、第一笔写的正前方；它抛错就什么都不写。
 - **用户可调：** 无。
 
 ## 包含 / 不包含
@@ -64,7 +65,7 @@
 
 ## 允许修改路径
 
-`packages/sdk/src/composition/core/{run-parking,session-recovery,runtime-lifecycle,runtime-facades,runtime-scope,runtime,session-surface,assemble-orchestration,assemble-domains,assemble-recovery,attempt-recovery,start-agent-run,agent-run-admission,system-tools-agent}.ts`、`packages/sdk/src/session/core/{records,run-journal,run,session,recovery,input-queue,conversation,index}.ts`、`packages/sdk/src/effect-policy/core/{pending,pending-wait,chain}.ts`、`packages/sdk/src/kernel/core/error.ts`、`packages/sdk/src/model/core/types.ts`、`packages/sdk/src/observability/core/audit.ts`、`packages/sdk/src/session/README.md`、`packages/sdk/src/effect-policy/README.md`、`packages/sdk/test/ask-user-parked-restart.live.test.ts`、`packages/sdk/test/run-recovery.live.test.ts`（忙时的码）、本文件与切片 README。
+`packages/sdk/src/composition/core/{run-parking,session-recovery,runtime-lifecycle,runtime-facades,runtime-scope,runtime,session-surface,assemble-orchestration,assemble-domains,assemble-recovery,attempt-recovery,start-agent-run,agent-run-admission,system-tools-agent}.ts`、`packages/sdk/src/session/core/{records,run-journal,run,session,recovery,input-queue,conversation,index}.ts`、`packages/sdk/src/effect-policy/core/{pending,pending-wait,chain,index}.ts`、`packages/sdk/src/effect-policy/api/index.ts`、`packages/sdk/src/index.ts`、`packages/sdk/src/kernel/core/error.ts`、`packages/sdk/src/model/core/types.ts`、`packages/sdk/src/observability/core/audit.ts`、`packages/sdk/src/session/README.md`、`packages/sdk/src/effect-policy/README.md`、`packages/sdk/test/ask-user-parked-restart.live.test.ts`、`packages/sdk/test/run-recovery.live.test.ts`（忙时的码）、本文件与切片 README。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -79,10 +80,10 @@
 
 1. 正常关机后旧执行者再 `cancel` 一次也不写盘、不发终态；重开后题仍开着、`canAnswer`；回答一次只排一条（键 `answer.<题号>`、人的身份、来自那一跑）；再答 `PENDING_ALREADY_SETTLED` 且仍是一条；下一跑的真实请求体里有题、答案和 `answered-after-interruption`。
 2. 两次写之间崩溃（第 2 笔的 `commitBatch` 注入失败）：题已结算、排队为空，开跑 `SESSION_RECOVERY_BUSY` 且零写入；分别由重开、`inspectRecovery`、再答补做，排队里只有一条，再查看不增加，下一跑带着答案。第 2 笔写到一半（排队那一条已落、Run 终态没落）：开跑仍 `SESSION_RECOVERY_BUSY`，重开时收场，排队里仍只有一条。
-3. App 的 `authorize` 抛错：原样拒绝，零写入，题仍开着、没排队、仍可回答。会话已归档：`SESSION_NOT_ACTIVE`，`authorize` 没被调用，零写入。
+3. `assertBeforeAnswer` 抛错：原样拒绝，零写入，题仍开着、没排队，之后同一道题照常答得了。返回 Promise：`RUN_NOT_REPLAYABLE`，零写入。它和第一笔写之间不让出事件循环：在它里面用 `setImmediate` 排下的撤权落地时，结算那一笔已经发出（在两者之间加一次计时器等待就变红）。会话已归档：`SESSION_NOT_ACTIVE`，`assertBeforeAnswer` 没被调用，零写入。
 4. `SESSION_RUN_PARKED`：题开着时这条会话开跑被拒、零写入、零模型请求；别的会话不受影响。`SESSION_RECOVERY_BUSY`：两处同时回答，一处收下、一处 `SESSION_RECOVERY_BUSY`，排队里只有收下的那一条。
 5. 过期：停放的题过期后回答得 `PENDING_EXPIRED`，不排队，这条会话能开新的一跑。
-6. 绑着板上一步：重开后那次尝试仍 `running`（去掉跳过就变红），交出后收成 `settled`；那一步换手后回答得 `TASKBOARD_STALE_GENERATION`，`authorize` 没被调用，零写入。
+6. 绑着板上一步：重开后那次尝试仍 `running`（去掉跳过就变红），交出后收成 `settled`；标记里记着停放时的板、节点与代次；那一步换手后回答得 `TASKBOARD_STALE_GENERATION`，`assertBeforeAnswer` 没被调用，零写入。
 7. 崩溃孤儿（强杀时在等题）：`parked` 为空、`canAnswer` 为假，回答得 `RUN_NOT_REPLAYABLE` 且零写入，`recoverRun` 照旧关掉、题取消、不排队。
 
 另跑了相关的既有用例（`run-recovery.live`、`attempt-recovery*`、`pending*`、`ask-user*`、`input-queue*`、`session-*`、`taskboard-waits*`、`effect-*`、`subagent-recovery*`，以及所有用到 `shutdown()`、`recoverRun`、`inspectRecovery`、`ask-user` 的文件）。唯一的预期变化是 `run-recovery.live` 里会话正在开跑时的 `recoverRun`：`EFFECT_RECONCILE_REQUIRED` → `SESSION_RECOVERY_BUSY`。

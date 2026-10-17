@@ -38,6 +38,7 @@ export async function runtimeShutdown(
     | "store"
     | "parkedRuns"
     | "ledgerFailures"
+    | "boards"
   >,
 ): Promise<ShutdownReceipt> {
   const {
@@ -51,7 +52,7 @@ export async function runtimeShutdown(
    */
   const parked = await parkWaitingRuns({
     live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry, background,
-    store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
+    boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
   });
   // Commands still running are cut off, not left behind: they do not outlive the Runtime that watches them.
   waits.close();

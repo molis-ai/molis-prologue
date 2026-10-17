@@ -20,9 +20,11 @@ import {
   type RuleScope,
 } from "./rules.js";
 import {
+  assertBeforeAnswer,
   createPendingBook,
   type Pending,
   type PendingAnswer,
+  type PendingAnswerOptions,
   type PendingLedger,
   type PendingOutcome,
 } from "./pending.js";
@@ -637,6 +639,7 @@ export function createEffectChain(input: {
     ref: ExactRef<"pending">,
     answer: PendingAnswer,
     now: ClockReading,
+    options?: PendingAnswerOptions,
   ): Promise<PendingOutcome> => {
     const entry = book.peek(ref.id);
     if (entry === undefined) {
@@ -687,6 +690,8 @@ export function createEffectChain(input: {
     if (answered.reopened !== undefined) {
       pendings.push({ id: answered.reopened.id, held: answered.reopened.held });
     }
+    // The last check, in this critical section with no await before the write it guards.
+    assertBeforeAnswer(options);
     await persist({
       pendings,
       effects: nextEffect === undefined || linked === undefined ? [] : [{ id: linked.id, entry: nextEffect }],
@@ -850,8 +855,8 @@ export function createEffectChain(input: {
     readByOrigin(origin) {
       return book.public.readByOrigin(origin);
     },
-    answer(ref, answer, now) {
-      return enqueue(() => answerOne(ref, answer, now));
+    answer(ref, answer, now, options) {
+      return enqueue(() => answerOne(ref, answer, now, options));
     },
     cancel(ref) {
       return enqueue(() => cancelPendingOne(ref));
