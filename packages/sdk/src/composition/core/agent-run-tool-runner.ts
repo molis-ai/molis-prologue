@@ -106,6 +106,9 @@ export function wireToolRunner(
     if (binding === undefined || lineageDepth >= 1) {
       throw createPrologueError("TASKBOARD_NOT_BOUND", "Only a top-level run bound to a step of a task board waits with its run over; wait inside this run instead.");
     }
+    if (appMode && arrangement.on.some(condition => condition.kind !== "external")) {
+      throw createPrologueError("WAIT_CONDITION_INVALID", "App-tools waits use only the App's read-only external checkers, which recheck the current Session's authority.");
+    }
     const at = await clockMs();
     const { deadlineInMs, ...rest } = arrangement;
     const result = await waits.arm({ session: session.ref, ...(runCells.currentRunId === undefined ? {} : { run: mintRef("run", runCells.currentRunId) }), reason, by: "agent",
