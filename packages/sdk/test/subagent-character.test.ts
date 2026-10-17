@@ -240,6 +240,36 @@ describe("派出去的子 Agent 能点名一个角色", () => {
     expect(bodies).toHaveLength(2);
   });
 
+  it("**点名角色、tools 写 []：孩子拿到的是档案声明的工具，名单写什么都一样**", async () => {
+    /*
+     * `dispatch-subagent` 的说明告诉模型「点名声明了工具的角色时可以写 []」。这一条钉住那句话：
+     * 名单是空的，孩子照样拿到档案里、父亲也有的 `read` 和 `write`。
+     */
+    const { bodies, terminal, toolResults } = await dispatch({
+      character: "reviewer@1",
+      characterTools: ["read", "write"],
+      tools: [],
+      parentTools: ["read", "write", "dispatch-subagent"],
+    });
+    expect(terminal?.type).toBe("completed");
+    expect(toolResults).toContain("subagent reviewer@1 completed");
+    expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read", "write"]);
+  });
+
+  it("**不点名、tools 写 []：孩子没有自己的工具，只有它那一步的 board-read 和 board-report**", async () => {
+    /*
+     * 和上一条对照：没有角色，空名单就是什么都不要。每次派出都给孩子一步，
+     * 所以父亲有的 `board-read`、`board-report` 随那一步给上，父亲的 `read` 不跟着去。
+     */
+    const { bodies, terminal, toolResults } = await dispatch({
+      tools: [],
+      parentTools: ["read", "board-read", "board-report", "dispatch-subagent"],
+    });
+    expect(terminal?.type).toBe("completed");
+    expect(toolResults).toContain("subagent completed");
+    expect([...toolNamesIn(bodies[1] ?? "")].sort()).toEqual(["board-read", "board-report"]);
+  });
+
   it("**只给名字不给版本：失败，且说得出没有「同名最新」**", async () => {
     /*
      * 按名字取最新会让同一句派出在档案改版之后悄悄换一份人格，而人
