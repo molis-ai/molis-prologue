@@ -94,7 +94,7 @@ it("workspace:app holds a writing pack tool for approval like any other effect",
   } finally { await f.close(); }
 });
 
-it("workspace:app refuses file tools, roots, runners, subagents, skills and workspace context before the network", async () => {
+it("ATW-05: workspace:app refuses file tools, roots, runners, subagents, skills and workspace context before the network", async () => {
   const f = await fixture((_body, response) => say(response));
   try {
     const { pack, executors } = businessPack({ lookup: async () => "", save: async () => "" });
@@ -115,7 +115,7 @@ it("workspace:app refuses file tools, roots, runners, subagents, skills and work
     await expect(f.runtime.startAgentRun({ ...base, session: bare })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     expect(f.requests).toEqual([]);
     expect(f.workspaceCalls).toEqual([]);
-    expect(APP_MODE_SYSTEM_TOOLS).toEqual(["ask-user", "update-todo", "find-tools", "context-remaining", "acknowledge-inputs"]);
+    expect(APP_MODE_SYSTEM_TOOLS).toEqual(["ask-user", "update-todo", "find-tools", "context-remaining", "acknowledge-inputs", "board-wait"]);
   } finally { await f.close(); }
 });
 
