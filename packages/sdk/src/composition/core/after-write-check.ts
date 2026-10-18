@@ -156,8 +156,14 @@ export async function checkAfterWrite(
   let plan: ReturnType<ReturnType<typeof mutatorOf>["prepareCommand"]>;
   let receipt: Awaited<ReturnType<ReturnType<typeof mutatorOf>["runCommand"]>>;
   try {
+    const at = await input.now();
+    /*
+     * 执行器答完之后这一跑才停下：在这里看最后一次。钟要先读——这里到 `runCommand` 把命令记进在途之间不能再有
+     * `await`，之后再停下，由 `abortForeground` 掐在途的那一条。
+     */
+    if (check.runSignal()?.aborted === true) return notChecked(STOPPED);
     plan = mutatorOf().prepareCommand({ executable, argv, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }), operationKey });
-    receipt = await mutatorOf().runCommand(plan, await input.now(), gate);
+    receipt = await mutatorOf().runCommand(plan, at, gate);
   } catch (error) {
     return notChecked(isPrologueError(error) ? `${error.code}: ${error.safeMessage}` : "the command failed");
   }

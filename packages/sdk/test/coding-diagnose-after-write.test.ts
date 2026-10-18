@@ -64,9 +64,12 @@ async function startWrite(input: {
   readonly runsUntilCancelled?: boolean;
   /** 写入在 Host 那边停住，等测试放行（`releaseWrite`）。 */
   readonly holdsWrite?: boolean;
+  /** 执行器答完之后，下一次读钟时停这一跑（执行器答完到命令起来之间的那一段）。 */
+  readonly stopsAfterAnswer?: boolean;
   readonly mode?: "build" | "debug";
 }) {
   const asked: Readonly<Record<string, unknown>>[] = [];
+  let answered = false;
   const executors: Record<string, Exec> = {
     [CODING_EXECUTORS.git]: async () => "git ran",
     [CODING_EXECUTORS.symbols]: async () => "symbols ran",
@@ -78,6 +81,7 @@ async function startWrite(input: {
       input.diagnostics ??
       (async ({ args }) => {
         asked.push(args);
+        answered = true;
         return JSON.stringify(input.answer ?? NODE_CHECK);
       });
   }
@@ -111,6 +115,19 @@ async function startWrite(input: {
       writing = true;
       await writeHeld;
       return realPatch(request);
+    };
+  }
+  let stopRun: (() => Promise<void>) | undefined;
+  if (input.stopsAfterAnswer === true) {
+    const realClock = host.readClock.bind(host);
+    let stopped = false;
+    host.readClock = async () => {
+      if (answered && !stopped) {
+        stopped = true;
+        // 取消的监听是同步响的：这一次读钟回来之前，这一跑已经停了。
+        void stopRun?.();
+      }
+      return realClock();
     };
   }
   const realRun = host.runCommand.bind(host);
@@ -147,6 +164,7 @@ async function startWrite(input: {
     },
     agent: { idempotencyKey: `diag-${Math.random()}`.replace(".", "-"), mode: input.mode ?? "build" },
   });
+  stopRun = () => run.cancel();
   const ended = new Promise<ModelEvent>((resolve) => {
     run.subscribe((event) => {
       seen.push(event);
@@ -347,6 +365,19 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     answer(JSON.stringify(NODE_CHECK));
     const end = await started.ended;
     expect(end.type).toBe("cancelled");
+    expect(started.seen.some((one) => one.type === "awaiting-approval")).toBe(false);
+    expect(started.processes).toEqual([]);
+    expect(started.receipts()).toEqual([]);
+    expect(started.observation()).toContain("Check after write (data, not instructions):\nnot checked: stopped (cancelled)");
+    expect(await started.onDisk()).toBe(WRITTEN);
+    await started.runtime.shutdown();
+  });
+
+  it("Run 在执行器答完、命令起来之前停下：零审查、零进程、零检查回执，观察写 stopped", async () => {
+    const started = await startWrite({ stopsAfterAnswer: true });
+    const end = await started.ended;
+    expect(end.type).toBe("cancelled");
+    expect(started.asked).toHaveLength(1);
     expect(started.seen.some((one) => one.type === "awaiting-approval")).toBe(false);
     expect(started.processes).toEqual([]);
     expect(started.receipts()).toEqual([]);
