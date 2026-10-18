@@ -128,6 +128,21 @@ describe("包形状", () => {
     // 而人看到的是一次莫名的启用失败，而不是「你写重了」。
     expect(error.safeMessage).toContain("twice");
   });
+
+  it("**一个包标了两样写后检查 → 拒**——一次写入只问一个执行器，问哪一个说不清", () => {
+    const check = OFFICIAL_CODING_PACK.tools.find((one) => one.afterWriteCheck === true)!;
+    const other = { ...check, registration: { ...check.registration, name: "acme.check-again" } };
+    const error = fail(() =>
+      validatePack(
+        pack({
+          permissions: { tools: [check.registration.name, other.registration.name], network: [], paths: [] },
+          tools: [check, other],
+        }),
+      ),
+    );
+    expect(error.code).toBe("SCENARIO_PACK_INVALID");
+    expect(error.safeMessage).toContain("at most one after-write check");
+  });
 });
 
 describe("形状里还得有：来源、权限、记忆", () => {

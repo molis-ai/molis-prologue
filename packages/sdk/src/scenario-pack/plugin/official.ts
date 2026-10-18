@@ -30,9 +30,11 @@ function tool(input: {
   readonly executor: string;
   readonly lockOn?: readonly string[];
   readonly optional?: boolean;
+  readonly afterWriteCheck?: true;
 }): PackTool {
   return {
     ...(input.optional === true ? { optional: true } : {}),
+    ...(input.afterWriteCheck === true ? { afterWriteCheck: true } : {}),
     registration: {
       name: input.name,
       version: "1",
@@ -194,6 +196,7 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
       effectKind: "safe-read",
       executor: CODING_EXECUTORS.diagnostics,
       optional: true,
+      afterWriteCheck: true,
     }),
   ],
   skills: ["decompose", "edit-code", "run-tests", "read-code"],

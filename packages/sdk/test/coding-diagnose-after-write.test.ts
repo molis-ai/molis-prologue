@@ -572,11 +572,80 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     await runtime.shutdown();
   });
 
-  it("这一样在包里是可选缝、只读分析", () => {
+  it("这一样在包里是可选缝、只读分析，标了写后检查", () => {
     const tool = OFFICIAL_CODING_PACK.tools.find((one) => one.registration.name === "coding.diagnose-after-write");
     expect(tool?.optional).toBe(true);
+    expect(tool?.afterWriteCheck).toBe(true);
     expect(tool?.registration.effectKind).toBe("safe-read");
     expect(OFFICIAL_CODING_PACK.needs.executors).not.toContain(CODING_EXECUTORS.diagnostics);
+  });
+
+  it("按标记认，不按名字认：包里叫 coding.diagnose-after-write、没标写后检查的那一样，零调用、观察不变", async () => {
+    const unmarked: ScenarioPack = {
+      ...OFFICIAL_CODING_PACK,
+      id: "test.coding-unmarked-check",
+      tools: OFFICIAL_CODING_PACK.tools.map(({ afterWriteCheck: _marked, ...one }) => one),
+    };
+    const { runtime, end, inputs, processes, observation } = await runWrite({ pack: unmarked });
+    expect(end.type).toBe("completed");
+    expect(inputs).toEqual([]);
+    expect(processes).toEqual([]);
+    expect(observation()).not.toContain("Check after write");
+    await runtime.shutdown();
+  });
+
+  it("同一台 Runtime 里两个包各带一样写后检查（名字不同）：两条会话都装得上，各问各的执行器", async () => {
+    // 目录里一个名字只有一个包占得住：两个包要各带一样，名字就得不同，SDK 按标记认出它们。
+    const check = OFFICIAL_CODING_PACK.tools.find((one) => one.afterWriteCheck === true)!;
+    const packWith = (id: string, name: string): ScenarioPack => ({
+      ...OFFICIAL_CODING_PACK,
+      id,
+      needs: { hostCapabilities: [], executors: [] },
+      permissions: { tools: [name], network: [], paths: [] },
+      tools: [{ ...check, registration: { ...check.registration, name }, executor: `${id}.check` }],
+    });
+    const host = createMemoryHost({
+      capabilities: { "workspace.write": "present", "workspace.command": "present" },
+      files: {},
+      script: { turns: [writeCall, say("done"), toolCall("c2", "write", { path: "src/two.ts", text: WRITTEN }), say("done")] },
+      commands: { [NODE]: { exitCode: 0 } },
+    });
+    const processes: CommandRequest[] = [];
+    const realRun = host.runCommand.bind(host);
+    host.runCommand = async (request) => {
+      processes.push(request);
+      return realRun(request);
+    };
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [...ALLOW_ALL] });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const asked: Record<string, unknown[]> = { a: [], b: [] };
+    const sessionOf = (id: "a" | "b") => runtime.sessions.create({ pack: packWith(`test.pack-${id}`, `test.check-${id}`), executors: {
+      [`test.pack-${id}.check`]: async (one: ExecInput) => {
+        asked[id]!.push(one.args);
+        return JSON.stringify({ command: { executable: NODE, argv: ["--check", String(one.args.path)] } });
+      },
+    } });
+    const observations: string[] = [];
+    for (const id of ["a", "b"] as const) {
+      const { run } = await runtime.startAgentRun({
+        session: await sessionOf(id),
+        rootRef: grant.ref,
+        start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "add a file" }] },
+        agent: { idempotencyKey: `diag-two-packs-${id}`, mode: "build" },
+      });
+      const end = await new Promise<ModelEvent>((resolve) => run.subscribe((event) => {
+        if (event.type === "tool-result") observations.push(event.text);
+        if (isTerminalEventType(event.type)) resolve(event);
+      }));
+      expect(end.type).toBe("completed");
+    }
+    expect(asked).toEqual({ a: [{ path: "src/new.ts" }], b: [{ path: "src/two.ts" }] });
+    expect(processes.map((one) => one.argv)).toEqual([["--check", "src/new.ts"], ["--check", "src/two.ts"]]);
+    expect(observations).toHaveLength(2);
+    expect(observations[0]).toContain(`command: ${NODE} --check src/new.ts\nexit 0`);
+    expect(observations[1]).toContain(`command: ${NODE} --check src/two.ts\nexit 0`);
+    await runtime.shutdown();
   });
 });
 

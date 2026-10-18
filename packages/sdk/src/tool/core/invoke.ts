@@ -156,7 +156,7 @@ export interface ToolRunner {
     /** Run / 公开调用的取消。等人时结束这笔等待。 */
     readonly signal?: AbortSignal;
     /**
-     * **只在 SDK 为一次写后检查问执行器时才有**（`coding.diagnose-after-write`）：这一次检查是谁。由 SDK 填，不来自
+     * **只在 SDK 为一次写后检查问执行器时才有**（包里标了 `afterWriteCheck` 的那一样）：这一次检查是谁。由 SDK 填，不来自
      * 模型的参数；模型直接调这个工具时没有它。
      */
     readonly afterWriteCheck?: {

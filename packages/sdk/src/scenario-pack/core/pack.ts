@@ -71,6 +71,12 @@ export interface PackTool {
    * ——绑到会话上照样成立。不标就是必需：缺了整包绑不上。
    */
   readonly optional?: boolean;
+  /**
+   * **这一样是写后检查**（`composition/core/after-write-check.ts`）：会话装了这个包、这条会话也给了它的执行器，
+   * `write` / `edit` 每次落盘后 SDK 就问它要一条检查命令。按这个标记认，不按名字认：目录里一个名字只有一个包占得住，
+   * 按名字认的话，一台 Runtime 里只有一个包带得了写后检查，而 App 给不同会话装的往往是不同的包。一个包至多一样。
+   */
+  readonly afterWriteCheck?: true;
 }
 
 /**
@@ -226,6 +232,10 @@ export function validatePack(pack: ScenarioPack): void {
       "SCENARIO_PACK_INVALID",
       `This pack plans with "${pack.planning.plannedBy}", which is not one of its roles.`,
     );
+  }
+  if (pack.tools.filter((tool) => tool.afterWriteCheck === true).length > 1) {
+    // 写后检查一次写入只问一个执行器：两样都标的话，问哪一个说不清。
+    throw createPrologueError("SCENARIO_PACK_INVALID", "A pack contributes at most one after-write check.");
   }
   const names = new Set<string>();
   for (const tool of pack.tools) {
