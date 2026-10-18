@@ -14,6 +14,7 @@ import { slotImpl } from "../../runtime/core/index.js";
 import { isToolAllowed, prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
 import { createSystemToolRunner } from "./system-tools.js";
+import type { AfterWriteCheckAbout } from "./system-tools-context.js";
 import { packToMessages } from "./agent-context.js";
 import { type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
@@ -173,8 +174,8 @@ export function wireToolRunner(
               maxTimeoutMs: config.tool.maxTimeoutMs,
               answerWithinMs: checker.registration.timeoutMs,
               runSignal: () => runSignal.current,
-              resolve: async (path: string, signal: AbortSignal): Promise<string> => {
-                const answer = await executor({ registration: checker.registration, args: { path }, signal });
+              resolve: async (path: string, signal: AbortSignal, afterWriteCheck: AfterWriteCheckAbout): Promise<string> => {
+                const answer = await executor({ registration: checker.registration, args: { path }, signal, afterWriteCheck });
                 return typeof answer === "string" ? answer : answer.text;
               },
             },

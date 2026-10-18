@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1165 个) ==
+== .  (src/index.ts, 1170 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -919,8 +919,12 @@ value SLOT_NAMES
 value SYSTEM_TOOL_NAMES
 value TAVILY
 value UNKNOWN_COUNT
+value WORKSPACE_COMMAND_KIND
+value WORKSPACE_COMMAND_RECEIPT_KIND
+value WORKSPACE_REWIND_KIND
 value acceptAction  [experimental]
 value addCounts  [experimental]
+value afterWriteCheckReceiptKey
 value applyRewind
 value asContextCompactionResult
 value assembleAgentContext
@@ -1071,6 +1075,7 @@ value installSkill
 value instructionLayers
 value intersectPermissions
 value intoWaves
+value isAfterWriteCheckOperationKey
 value isCommandAllowed
 value isContextCompactionExcerptResult  [experimental]
 value isContextOverflow

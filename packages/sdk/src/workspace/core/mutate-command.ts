@@ -13,6 +13,7 @@ import {
 import type { EffectGate } from "../../effect-policy/core/index.js";
 import type { MutatorContext } from "./mutate-context.js";
 import type { CommandPlan, WorkspaceCommandReceipt, WorkspaceMutator } from "./mutate-contract.js";
+import { WORKSPACE_COMMAND_KIND } from "./resource-kinds.js";
 
 /** 提案摘要里那一句「外加什么」。没点名就什么都不加。 */
 function grantsSuffix(grants: SandboxGrants | undefined): string {
@@ -195,7 +196,7 @@ export function attachCommandMutations(
        */
       const reviewRef = await input.publishReview(
         Object.freeze({
-          kind: "workspace-command",
+          kind: WORKSPACE_COMMAND_KIND,
           version: 1,
           rootRef,
           executable: plan.executable,
@@ -346,7 +347,7 @@ export function attachCommandMutations(
         }
         const reviewRef = await input.publishReview(
           Object.freeze({
-            kind: "workspace-command",
+            kind: WORKSPACE_COMMAND_KIND,
             version: 1,
             rootRef,
             executable: plan.executable,

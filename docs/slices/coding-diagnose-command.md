@@ -2,6 +2,8 @@
 
 > 状态：工程通过（2026-10-18）。不进队列：消费 App（Molis Work）写后检查的前置一刀，接着 [`coding-diagnose-after-write.md`](./coding-diagnose-after-write.md)。
 
+后续：执行器拿到这一次检查的身份、认键的函数与资源种类常量，见 [`after-write-check-key.md`](./after-write-check-key.md)。
+
 ## 完成后能做什么
 
 会话的包声明了 `coding.diagnose-after-write`、这条会话也给了它的执行器（缝 `coding.diagnostics`），`write` / `edit` 每次落盘之后就跑一次 App 的检查命令，事实拼进这次写入的观察。执行器**只解析不执行**：拿到写入的路径，回一条命令或一句「不查」的原因。命令由 SDK 再核一遍，然后和 `run-command` 走同一份 `workspace-command` 审查、同一条副作用链、同一个回执口。等人点头不计入写入的时限。检查没跑成，写入照样成功，观察写「not checked: <原因>」。

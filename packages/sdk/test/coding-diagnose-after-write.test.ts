@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  afterWriteCheckReceiptKey,
   CODING_EXECUTORS,
   createIgnoreRules,
   createRuntime,
   createSystemToolRunner,
+  isAfterWriteCheckOperationKey,
   isTerminalEventType,
   OFFICIAL_CODING_PACK,
   resolveModeLimits,
   type CommandReceipt,
+  type CommandReview,
   type ExactRef,
   type ModelEvent,
   type PolicyRule,
@@ -15,20 +18,26 @@ import {
   type ScenarioPack,
   type Runtime,
   type ToolRegistration,
+  type ToolRunner,
+  WORKSPACE_COMMAND_KIND,
+  WORKSPACE_COMMAND_RECEIPT_KIND,
+  WORKSPACE_REWIND_KIND,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const WRITTEN = "export const n: number = 'oops';\n";
 const say = (text: string) => ({ frames: [`data: {"choices":[{"delta":{"content":${JSON.stringify(text)}}}]}\n`, "data: [DONE]\n"] });
-const writeCall = {
+/** 模型这一轮调一次工具：OpenAI 兼容的流。 */
+const toolCall = (id: string, name: string, args: Readonly<Record<string, unknown>>) => ({
   frames: [
-    `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"write","arguments":${JSON.stringify(
-      JSON.stringify({ path: "src/new.ts", text: WRITTEN }),
+    `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":${JSON.stringify(id)},"function":{"name":${JSON.stringify(name)},"arguments":${JSON.stringify(
+      JSON.stringify(args),
     )}}}]}}]}\n`,
     "data: [DONE]\n",
   ],
-};
+});
+const writeCall = toolCall("c1", "write", { path: "src/new.ts", text: WRITTEN });
 const ALLOW_ALL: readonly PolicyRule[] = [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }];
 const ASK_COMMANDS: readonly PolicyRule[] = [
   { source: "user", effect: "allow", kinds: ["mutate-local"] },
@@ -38,7 +47,8 @@ const NODE = "node";
 const NODE_CHECK = { command: { executable: NODE, argv: ["--check", "src/new.ts"] } };
 
 type CommandRequest = Parameters<PrologueHost["runCommand"]>[0];
-type Exec = (input: { readonly registration: ToolRegistration; readonly args: Readonly<Record<string, unknown>> }) => Promise<string>;
+type ExecInput = Parameters<ToolRunner>[0];
+type Exec = (input: ExecInput) => Promise<string>;
 
 /** 编码包去掉写后检查那一样：会话的包没声明它。 */
 const PACK_WITHOUT_CHECK: ScenarioPack = {
@@ -67,8 +77,12 @@ async function startWrite(input: {
   /** 执行器答完之后，下一次读钟时停这一跑（执行器答完到命令起来之间的那一段）。 */
   readonly stopsAfterAnswer?: boolean;
   readonly mode?: "build" | "debug";
+  /** 模型的几轮；不给就是写一次、再说一句完。 */
+  readonly turns?: readonly { readonly frames: readonly string[] }[];
 }) {
   const asked: Readonly<Record<string, unknown>>[] = [];
+  // 执行器每次被问时拿到的整份入参。
+  const inputs: ExecInput[] = [];
   let answered = false;
   const executors: Record<string, Exec> = {
     [CODING_EXECUTORS.git]: async () => "git ran",
@@ -79,8 +93,9 @@ async function startWrite(input: {
   if (input.diagnostics !== "missing") {
     executors[CODING_EXECUTORS.diagnostics] =
       input.diagnostics ??
-      (async ({ args }) => {
-        asked.push(args);
+      (async (one) => {
+        inputs.push(one);
+        asked.push(one.args);
         answered = true;
         return JSON.stringify(input.answer ?? NODE_CHECK);
       });
@@ -88,7 +103,7 @@ async function startWrite(input: {
   const host = createMemoryHost({
     capabilities: { "workspace.write": "present", "workspace.command": "present" },
     files: { "a.ts": "export const a = 1;\n" },
-    script: { turns: [writeCall, say("done")] },
+    script: { turns: [...(input.turns ?? [writeCall, say("done")])] },
     commands: input.commands ?? { [NODE]: { exitCode: 1, stderr: "src/new.ts:1:14 error TS2322: Type 'string' is not assignable to type 'number'." } },
   });
   // 进程那一层收到了什么：拒绝的那几条必须一条都没到这里。
@@ -182,11 +197,11 @@ async function startWrite(input: {
   const observation = () => (seen.find((one) => one.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }>).text;
   const receipts = () => seen.filter((one): one is Extract<ModelEvent, { type: "command-receipt" }> => one.type === "command-receipt");
   const onDisk = async () => (await host.readFile({ rootRef: grant.ref, path: "src/new.ts" })).text;
-  return { runtime, run, seen, ended, until, asked, processes, cancels, observation, receipts, onDisk, evidence, releaseWrite, writing: () => writing };
+  return { runtime, run, seen, ended, until, asked, inputs, processes, cancels, observation, receipts, onDisk, evidence, releaseWrite, writing: () => writing };
 }
 
-/** 存下来的那张检查回执。 */
-async function storedReceipt(runtime: Runtime, ref: ExactRef<"resource">): Promise<{ readonly receipt: Readonly<Record<string, unknown>> }> {
+/** 一份 JSON 资源。 */
+async function readJson<T>(runtime: Runtime, ref: ExactRef<"resource">): Promise<T> {
   const parts: Uint8Array[] = [];
   for (let offset = 0; ;) {
     const chunk = await runtime.resources.readChunk(ref, offset);
@@ -194,7 +209,18 @@ async function storedReceipt(runtime: Runtime, ref: ExactRef<"resource">): Promi
     offset += chunk.bytes.byteLength;
     if (chunk.done) break;
   }
-  return JSON.parse(new TextDecoder().decode(Buffer.concat(parts))) as { readonly receipt: Readonly<Record<string, unknown>> };
+  return JSON.parse(new TextDecoder().decode(Buffer.concat(parts))) as T;
+}
+
+/** 存下来的那张检查回执。 */
+const storedReceipt = (runtime: Runtime, ref: ExactRef<"resource">) =>
+  readJson<{ readonly kind: string; readonly receipt: Readonly<Record<string, unknown>> }>(runtime, ref);
+
+/** 一笔命令的审查资源。 */
+async function commandReview(runtime: Runtime, ref: ExactRef<"effect">): Promise<CommandReview> {
+  const reviewRef = runtime.effects.get(ref)?.proposal.reviewRef;
+  if (reviewRef === undefined) throw new Error("the command has no review resource");
+  return readJson<CommandReview>(runtime, reviewRef);
 }
 
 async function runWrite(input: Parameters<typeof startWrite>[0]) {
@@ -551,5 +577,120 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     expect(tool?.optional).toBe(true);
     expect(tool?.registration.effectKind).toBe("safe-read");
     expect(OFFICIAL_CODING_PACK.needs.executors).not.toContain(CODING_EXECUTORS.diagnostics);
+  });
+});
+
+describe("写后检查的身份：执行器拿到的、审查卡上的、回执挂的，是同一次检查", () => {
+  it("一份键三处一样：执行器拿到的 operationKey 就是审查资源上的那一份，认得出是写后检查；回执挂在写入的 callId 上", async () => {
+    const started = await startWrite({ rules: ASK_COMMANDS });
+    const awaiting = (await started.until("awaiting-approval")) as Extract<ModelEvent, { type: "awaiting-approval" }>;
+    const review = await commandReview(started.runtime, awaiting.effectRef);
+    expect(review.kind).toBe(WORKSPACE_COMMAND_KIND);
+    expect(started.inputs).toHaveLength(1);
+    const given = started.inputs[0]!.afterWriteCheck;
+    expect(given).toEqual({ operationKey: review.operationKey, writeCallId: "c1" });
+    expect(isAfterWriteCheckOperationKey(given?.operationKey)).toBe(true);
+    await started.runtime.effects.pendings.answer(awaiting.pendingRef, { kind: "effect-approval", answer: "allow" }, await started.runtime.readClock());
+    expect((await started.ended).type).toBe("completed");
+    expect(started.receipts().map((one) => one.callId)).toEqual([afterWriteCheckReceiptKey(given!.writeCallId!)]);
+    expect(started.receipts()[0]!.effectRef.id).toBe(awaiting.effectRef.id);
+    expect((await storedReceipt(started.runtime, started.receipts()[0]!.receiptRef)).kind).toBe(WORKSPACE_COMMAND_RECEIPT_KIND);
+    // 执行器的身份不在模型给的参数里：参数只有路径。
+    expect(started.inputs[0]!.args).toEqual({ path: "src/new.ts" });
+    await started.runtime.shutdown();
+  });
+
+  it("同一跑里两次写入用了同一个 callId（服务商的 id 会重）：还是两次检查、两份键，同一条命令两次都到 Host", async () => {
+    // 执行器两次回的是同一条命令：键要是一样，第二次就成了同一笔，不会再跑。
+    const { runtime, end, inputs, processes, seen } = await runWrite({
+      turns: [writeCall, toolCall("c1", "write", { path: "src/two.ts", text: "export const n: number = 1;\n" }), say("done")],
+    });
+    expect(end.type).toBe("completed");
+    const keys = inputs.map((one) => one.afterWriteCheck?.operationKey);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+    expect(keys.every((key) => isAfterWriteCheckOperationKey(key))).toBe(true);
+    expect(inputs.map((one) => one.afterWriteCheck?.writeCallId)).toEqual(["c1", "c1"]);
+    expect(processes.map((one) => [one.executable, ...one.argv])).toEqual([[NODE, "--check", "src/new.ts"], [NODE, "--check", "src/new.ts"]]);
+    const observations = seen.filter((one): one is Extract<ModelEvent, { type: "tool-result" }> => one.type === "tool-result").map((one) => one.text);
+    expect(observations).toHaveLength(2);
+    for (const text of observations) expect(text).toContain(`command: ${NODE} --check src/new.ts\nexit 1`);
+    await runtime.shutdown();
+  });
+
+  it("写入没有 callId（脚本、配方里的那种）：执行器照样拿到这一次的键、没有 writeCallId；检查照跑，不存回执", async () => {
+    const host = createMemoryHost({ capabilities: { "workspace.write": "present", "workspace.command": "present" }, files: {} });
+    const processes: CommandRequest[] = [];
+    const realRun = host.runCommand.bind(host);
+    host.runCommand = async (request) => {
+      processes.push(request);
+      return realRun(request);
+    };
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [...ALLOW_ALL] });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const abouts: unknown[] = [];
+    const stored: string[] = [];
+    const runner = createSystemToolRunner({
+      workspace: runtime.workspace,
+      rootRef: grant.ref,
+      mutator: runtime.createMutator({ rootRef: grant.ref, mode: "build" }),
+      pendings: runtime.effects.pendings,
+      ignore: createIgnoreRules(),
+      now: () => runtime.readClock(),
+      onCommandReceipt: async (key) => {
+        stored.push(key);
+      },
+      afterWrite: {
+        resolve: async (_path, _signal, about) => {
+          abouts.push(about);
+          return JSON.stringify(NODE_CHECK);
+        },
+        answerWithinMs: 30_000,
+        runSignal: () => undefined,
+        maxTimeoutMs: 60_000,
+      },
+    });
+    const write = runtime.systemTools.find((one) => one.name === "write")?.registration;
+    const first = await runner({ registration: write!, args: { path: "src/new.ts", text: WRITTEN } });
+    const second = await runner({ callId: "w2", registration: write!, args: { path: "src/new.ts", text: "export const n: number = 1;\n" } });
+    for (const text of [first, second]) expect(typeof text === "string" ? text : text.text).toContain(`command: ${NODE} --check src/new.ts`);
+    expect(processes).toHaveLength(2);
+    expect(abouts).toHaveLength(2);
+    const [without, withCall] = abouts as { readonly operationKey: string; readonly writeCallId?: string }[];
+    expect(Object.keys(without!)).toEqual(["operationKey"]);
+    expect(withCall!.writeCallId).toBe("w2");
+    expect(isAfterWriteCheckOperationKey(without!.operationKey)).toBe(true);
+    expect(isAfterWriteCheckOperationKey(withCall!.operationKey)).toBe(true);
+    expect(without!.operationKey).not.toBe(withCall!.operationKey);
+    // 只有带 callId 的那次存了回执，挂在它的键上。
+    expect(stored).toEqual([afterWriteCheckReceiptKey("w2")]);
+    await runtime.shutdown();
+  });
+
+  it("模型直接调 coding.diagnose-after-write：执行器拿不到写后检查的身份，那不是 SDK 在问", async () => {
+    const { runtime, end, inputs, processes } = await runWrite({
+      // 模型看到的名字里点换成下划线。
+      turns: [toolCall("d1", "coding_diagnose-after-write", { path: "a.ts" }), say("done")],
+    });
+    expect(end.type).toBe("completed");
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]!.callId).toBe("d1");
+    expect(inputs[0]!.afterWriteCheck).toBeUndefined();
+    // 它回的只是一段字给模型看，SDK 不拿它去跑命令。
+    expect(processes).toEqual([]);
+    await runtime.shutdown();
+  });
+
+  it("认键只认写后检查那一种：别的命令、空次序、callId 形状的都不算", () => {
+    for (const key of ["after-write-check:1", "after-write-check:12"]) expect(isAfterWriteCheckOperationKey(key)).toBe(true);
+    for (const key of [undefined, "", "run-command:1", "start-command:1", "after-write-check:", "after-write-check:0", "after-write-check:c1",
+      "after-write-check:1x", "xafter-write-check:1", "after-write-check:1:diagnostics"]) {
+      expect(isAfterWriteCheckOperationKey(key)).toBe(false);
+    }
+    expect(afterWriteCheckReceiptKey("c1")).toBe("c1:diagnostics");
+  });
+
+  it("资源种类的常量就是存下来的那几个字：App 读的是已经存了的数据，值不能跟着改名变", () => {
+    expect([WORKSPACE_COMMAND_KIND, WORKSPACE_COMMAND_RECEIPT_KIND, WORKSPACE_REWIND_KIND]).toEqual(["workspace-command", "workspace-command-receipt", "workspace-rewind"]);
   });
 });

@@ -6,6 +6,7 @@ export {
   type ResolvedConfig,
 } from "./config.js";
 export { assembleAgentContext } from "./agent-context.js";
+export { afterWriteCheckReceiptKey, isAfterWriteCheckOperationKey } from "./after-write-check.js";
 export type { AssembleAgentContext } from "./agent-context.js";
 export type { SlotImplementations, SlotInput } from "./runtime.js";
 export {

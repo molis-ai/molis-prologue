@@ -2,6 +2,7 @@ export { assertPatternIsSafe, MAX_FIND } from "./workspace/api/index.js";
 export { MAX_READ_LINES, sliceLines } from "./workspace/api/index.js";
 export type { LineWindow, WorkspaceRead } from "./workspace/api/index.js";
 export { createSystemToolRunner } from "./composition/api/index.js";
+export { afterWriteCheckReceiptKey, isAfterWriteCheckOperationKey } from "./composition/api/index.js";
 export { intoWaves } from "./tool/api/index.js";
 export {
   findDeferredTools,
@@ -371,6 +372,7 @@ export type {
 } from "./tool/api/index.js";
 export { isReadOnlyMetadata, READ_ONLY_METADATA } from "./workspace/api/index.js";
 export { HARD_SECRET_PATTERNS, type SecretFinding, type SecretPattern } from "./workspace/api/index.js";
+export { WORKSPACE_COMMAND_KIND, WORKSPACE_COMMAND_RECEIPT_KIND, WORKSPACE_REWIND_KIND } from "./workspace/api/index.js";
 export type {
   AuthorizedRoot,
   CommandPlan,

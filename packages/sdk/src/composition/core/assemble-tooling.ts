@@ -15,6 +15,7 @@ import { assertAssembled } from "../../runtime/core/index.js";
 import type { RewindWorkspacePort, Session, LedgerSlice } from "../../session/core/index.js";
 import {
   createWorkspaceMutator,
+  WORKSPACE_COMMAND_KIND,
   type CommandReview,
   type PatchReview,
   type RewindReview,
@@ -557,7 +558,7 @@ export function assembleMutation(
             label:
               review.kind === "workspace-patch"
                 ? `workspace-patch:${review.path}`
-                : review.kind === "workspace-command"
+                : review.kind === WORKSPACE_COMMAND_KIND
                   ? `workspace-command:${review.executable}`
                   : `workspace-rewind:${review.checkpointId}`,
           });

@@ -14,6 +14,7 @@ export type {
   WorkspaceMutator,
   WorkspaceRewindReceipt,
 } from "../core/index.js";
+export { WORKSPACE_COMMAND_KIND, WORKSPACE_COMMAND_RECEIPT_KIND, WORKSPACE_REWIND_KIND } from "../core/index.js";
 export {
   createObservationLog,
   unifiedDiff,

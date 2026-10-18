@@ -155,6 +155,22 @@ export interface ToolRunner {
     readonly onQuestionClosed?: (closed: InputQuestionClosed) => void;
     /** Run / 公开调用的取消。等人时结束这笔等待。 */
     readonly signal?: AbortSignal;
+    /**
+     * **只在 SDK 为一次写后检查问执行器时才有**（`coding.diagnose-after-write`）：这一次检查是谁。由 SDK 填，不来自
+     * 模型的参数；模型直接调这个工具时没有它。
+     */
+    readonly afterWriteCheck?: {
+      /**
+       * 这一次检查那条命令的 `operationKey`，和它的审查资源（`workspace-command`）上的一字不差；
+       * `isAfterWriteCheckOperationKey` 认它。执行器回 `unchecked` 时没有那张审查卡。
+       */
+      readonly operationKey: string;
+      /**
+       * 触发它的那次写入的 callId；检查回执存在 `afterWriteCheckReceiptKey(writeCallId)`。脚本和配方里的写入没有
+       * callId，也就没有这一栏和那张回执。
+       */
+      readonly writeCallId?: string;
+    };
   }): Promise<ToolProduct>;
   /**
    * 这个执行器**把哪几样交给它们的主人去做**。

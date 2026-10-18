@@ -22,6 +22,7 @@ export {
   type WorkspaceMutator,
   type WorkspaceRewindReceipt,
 } from "./mutate.js";
+export { WORKSPACE_COMMAND_KIND, WORKSPACE_COMMAND_RECEIPT_KIND, WORKSPACE_REWIND_KIND } from "./resource-kinds.js";
 export {
   createObservationLog,
   createPathQueue,

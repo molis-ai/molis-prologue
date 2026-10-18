@@ -15,6 +15,7 @@ import {
   type PolicyOutcome,
 } from "../../effect-policy/core/index.js";
 import { isReadOnlyMetadata } from "./root.js";
+import { WORKSPACE_REWIND_KIND } from "./resource-kinds.js";
 
 /**
  * 一次待审回退的不可变载荷。经资源引用公开读取，不进 Effect 本身。
@@ -24,7 +25,7 @@ import { isReadOnlyMetadata } from "./root.js";
  * operationKey，以及每条路径 current/restored 的存在性与完整正文。
  */
 export interface RewindReview {
-  readonly kind: "workspace-rewind";
+  readonly kind: typeof WORKSPACE_REWIND_KIND;
   readonly version: 1;
   readonly rootRef: ExactRef<"authorized-root">;
   readonly checkpointId: string;
@@ -183,7 +184,7 @@ export function attachCheckpointMutations(input: {
       }
       const runNow = input.runId?.();
       const review: RewindReview = Object.freeze({
-        kind: "workspace-rewind",
+        kind: WORKSPACE_REWIND_KIND,
         version: 1,
         rootRef,
         checkpointId,

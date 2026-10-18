@@ -8,6 +8,7 @@
 import type { ObservationLog, UnifiedDiff } from "./patch.js";
 import type { SecretScanner } from "./secrets.js";
 import type { RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";
+import type { WORKSPACE_COMMAND_KIND, WORKSPACE_COMMAND_RECEIPT_KIND } from "./resource-kinds.js";
 import type { ClockReading, ExactRef } from "../../kernel/core/index.js";
 import type {
   BackgroundOutput,
@@ -117,7 +118,7 @@ export interface CommandPlan {
  * grants，以及可关联实际操作的身份。环境值、绝对根和凭据不进入预览。
  */
 export interface CommandReview {
-  readonly kind: "workspace-command";
+  readonly kind: typeof WORKSPACE_COMMAND_KIND;
   readonly version: 1;
   readonly rootRef: ExactRef<"authorized-root">;
   readonly executable: string;
@@ -151,7 +152,7 @@ export interface WorkspaceCommandReceipt extends CommandReceipt {
 
 /** Durable, versioned command facts for Run consumers. */
 export interface WorkspaceCommandRecord {
-  readonly kind: "workspace-command-receipt";
+  readonly kind: typeof WORKSPACE_COMMAND_RECEIPT_KIND;
   readonly version: 1;
   readonly rootRef: ExactRef<"authorized-root">;
   readonly executable: string;
