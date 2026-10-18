@@ -59,7 +59,7 @@
 - **按符号检索。** 按符号找定义和引用,或列出一个文件的顶层定义。要认语言,所以是插件而不是通用检索。
 - **格式感知的文件改法。** 至少 `.ipynb` 按单元格寻址：保住 JSON 结构,**输出不能被改到别的单元格名下**。通用补丁那一册只负责「认不出格式就拒绝改」。
 - **写后格式化。** 补丁落盘之后按文件类型再跑一次本机格式化,**格式化本身算这次写入的一部分**（同一条副作用链,不是链外的补一刀）。
-- **写后诊断**（2026-09-30 加，**可选缝**：不在 `needs.executors` 里，缺了只是这一样标不可用）。`coding.diagnose-after-write`：App 打开 `config.workspace.diagnoseAfterWrite`（默认关）并给执行器后，每次 `write` / `edit` 落盘就在同一次工具执行里经同一道门调它，诊断正文拼进这次写入的观察回给模型——不靠模型记得去查。**SDK 不内置语言服务器**：跑 tsc、eslint 还是 LSP 是执行器的事；执行器缺了、炸了都只是观察里多一句，写入本身不受影响。
+- **写后检查**（2026-09-30 加，2026-10-18 改成交回命令；**可选缝**：不在 `needs.executors` 里，缺了就是不查）。`coding.diagnose-after-write`：会话的包声明了它、这条会话给了执行器，每次 `write` / `edit` 落盘之后就跑一次 App 的检查命令，事实（命令、退出码、输出）拼进这次写入的观察回给模型——不靠模型记得去查。**执行器只解析不执行**：拿到写入的路径，回 JSON 的 `{ "command": { executable, argv, cwd?, timeoutMs? } }` 或 `{ "unchecked": "<原因>" }`；SDK 核过（不许 `grants` / `escalate`，可执行文件是裸名，目录在授权根里，时限不超过 `config.tool.maxTimeoutMs`），再和 `run-command` 走同一份命令审查、同一条副作用链，回执挂在写入那次调用上（`<callId>:diagnostics`，一次写入一张）。**SDK 不内置语言服务器**：跑 tsc、eslint 还是 LSP 由执行器定。检查没跑成（回答被拒、审查被拒、超时、执行器炸了）只是观察里写「not checked: <原因>」，写入本身不受影响。没有全局开关（见 [`coding-diagnose-command`](../../../../slices/coding-diagnose-command.md)）。
 
 **官方研究包**至少贡献：网页按提示抽取的默认配置（机制在 [`source/extract`](../source/extract.md)）、探索者角色的搜索技能集、默认先计划。
 

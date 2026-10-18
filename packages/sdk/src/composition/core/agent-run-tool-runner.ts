@@ -9,7 +9,7 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import type { WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { withParamDefaults } from "../../model/core/index.js";
-import { type ExactRef, createPrologueError, mintRef, isPrologueError } from "../../kernel/core/index.js";
+import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { isToolAllowed, prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
@@ -125,6 +125,15 @@ export function wireToolRunner(
    * 没法被引用。
    */
   const runSignal: { current: AbortSignal | undefined } = { current: undefined };
+  /*
+   * 写后检查由谁答：和下面 `handOff` 同一条让位顺序。这一次或 Runtime 给了整份执行器，就由它答；否则要这条
+   * 会话的包声明了这一样，而且这条会话给了它的执行器（可选缝，缺了就是不查）。
+   */
+  const declaredChecker = installed?.pack.tools.find((one) => one.registration.name === "coding.diagnose-after-write");
+  const checker = declaredChecker !== undefined && !noWorkspace &&
+    (!appMode && (runTool !== undefined || runtimeToolRunner !== undefined) || installed?.executors.has(declaredChecker.executor) === true)
+    ? declaredChecker
+    : undefined;
   const builtinRunner: ToolRunner = noWorkspace || !appMode && (rootRef === undefined || mutator === undefined)
     ? async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent has no tools."); }
     : createSystemToolRunner({
@@ -154,31 +163,22 @@ export function wireToolRunner(
         observation: config.tool.observation,
       }),
       /*
-       * 写后诊断。开关关着就不给这个字段（零调用）。开着时经**同一个
-       * 调用器、同一道门**调编码包声明的那一样；执行器缺了、炸了都只是
-       * 观察里多一句，写入本身不受影响——盘上已经改了。
+       * 写后检查。会话的包声明了这一样、这条会话也有人答它，才给这个字段；否则零调用、观察里一个字不加。
+       * 执行器只回一条命令：核和跑都在系统工具那边，走命令审查（`after-write-check.ts`）。
        */
-      ...(config.workspace.diagnoseAfterWrite
-        ? {
-            afterWrite: async (path: string): Promise<string | undefined> => {
-              const declared = installed?.pack.tools.some((one) => one.registration.name === "coding.diagnose-after-write") === true;
-              if (!declared) return "diagnostics unavailable: this session's pack does not declare coding.diagnose-after-write";
-              try {
-                const result = await invoker.invoke({
-                  request: { name: "coding.diagnose-after-write", args: { path } },
-                  run: executor,
-                  recheck: () => true,
-                  recheckInput: () => !control.shouldStop() && runSignal.current?.aborted === false,
-                  ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
-                  now: await scope.runtime.readClock(),
-                });
-                return typeof result === "string" ? result : JSON.stringify(result);
-              } catch (error) {
-                return `diagnostics unavailable: ${isPrologueError(error) ? error.code : "unknown"}`;
-              }
+      ...(checker === undefined
+        ? {}
+        : {
+            afterWrite: {
+              maxTimeoutMs: config.tool.maxTimeoutMs,
+              answerWithinMs: checker.registration.timeoutMs,
+              runSignal: () => runSignal.current,
+              resolve: async (path: string, signal: AbortSignal): Promise<string> => {
+                const answer = await executor({ registration: checker.registration, args: { path }, signal });
+                return typeof answer === "string" ? answer : answer.text;
+              },
             },
-          }
-        : {}),
+          }),
       limits: frozen.limits,
       todo,
       evidence,
