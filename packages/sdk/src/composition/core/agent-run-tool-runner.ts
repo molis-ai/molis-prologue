@@ -272,7 +272,8 @@ export function wireToolRunner(
       }),
       // 自节奏休眠落到这一跑的控制面；上限和形状在那儿核。
       sleep: (ms) => control.sleep(ms),
-      acknowledgeInputs: (items, at) => inputHandling.acknowledge(items, at),
+      // 收哪几种目标，按这一轮给模型的那一份名单算（和说明同一份）。
+      acknowledgeInputs: (items, at) => inputHandling.acknowledge(items, { ...at, targets: splitSpecs().targets }),
       inputRefs: (ids) => inputHandling.inputRefs(ids),
       findTools: (query) => {
         const { all, split } = splitSpecs();

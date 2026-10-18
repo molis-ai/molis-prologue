@@ -30,6 +30,7 @@ import type { EvidenceLedger } from "../../observability/core/index.js";
 import type { QueuedInput, Run, Session } from "../../session/core/index.js";
 import type { SkillRegistry } from "../../skill/core/index.js";
 import type {
+  AcknowledgementTargets,
   DeferredSplit,
   SystemToolName,
   ToolInvoker,
@@ -134,6 +135,8 @@ export interface AgentLaunch {
   readonly splitSpecs: () => {
     readonly all: ToolSpecs;
     readonly split: DeferredSplit;
+    /** 这一轮 `acknowledge-inputs` 收哪几种有条件的目标。说明和校验认同一份。 */
+    readonly targets: AcknowledgementTargets;
   };
   readonly toolSpecs: () => ToolSpecs;
   /** 这一轮只列了名字的延后工具：请求不带它们的形状，模型照名字调用照收。 */

@@ -16,6 +16,9 @@ import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "./subagent-work
 import {
   type SystemToolAvailability,
   type ToolRegistration,
+  type AcknowledgementTargets,
+  acknowledgeInputsParameters,
+  acknowledgementTargets,
   askUserParametersForKinds,
   deferredRoster,
   splitDeferredTools,
@@ -331,6 +334,7 @@ export function freezeAgentRecipe(
 export function bindAgentTools(
   scope: Pick<
     RuntimeScope,
+    | "input"
     | "posture"
     | "resources"
     | "effectScopes"
@@ -369,7 +373,7 @@ export function bindAgentTools(
   | "listedToolNames"
 > {
   const {
-    posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
+    input, posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
     characters, makeMutator,
   } = scope;
   const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen, installed } = launch;
@@ -507,6 +511,7 @@ export function bindAgentTools(
   const splitSpecs = (): {
     readonly all: ReturnType<typeof visibleToolSpecs>;
     readonly split: DeferredSplit;
+    readonly targets: AcknowledgementTargets;
   } => {
     /*
      * **算一次，两个人用。**
@@ -516,15 +521,23 @@ export function bindAgentTools(
      * 会报「名单上有这个名字、规格表里没有」，而那句话指的是一个
      * 根本不存在的毛病。
      */
-    const all = visibleToolSpecs({
+    const visible = visibleToolSpecs({
       systemTools,
       catalogTools: visibleCatalog(),
       frozen,
       character: grantedTools.length < 1 ? runCells.character : { tools: [...runCells.character.tools, ...grantedTools] },
       ...(branchesFor === undefined ? {} : { branchesFor }),
     });
+    /*
+     * `acknowledge-inputs` 只提这一轮收的目标：注入了 `appRefs` 解析器才有 app-ref，名单里有任务图工具才有
+     * board-node。登记的那一份照旧全；校验拿同一份 `targets` 拒（见 `acknowledgeInputs`）。
+     */
+    const targets = acknowledgementTargets({ toolNames: visible.map((one) => one.name), appRefs: input.appRefs !== undefined });
+    const all = targets.appRef && targets.boardNode ? visible : visible.map((one) =>
+      one.name === "acknowledge-inputs" ? { ...one, parameters: acknowledgeInputsParameters(targets) } : one);
     return {
       all,
+      targets,
       split: withSearch(splitDeferredTools({
         specs: all,
         // 闭集永远带 schema。**硬边界，不看配置怎么说。**

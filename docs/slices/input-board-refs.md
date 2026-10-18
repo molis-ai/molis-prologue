@@ -108,7 +108,9 @@ type InputTarget =
   | `needs-clarification` | `note` | 一个 `pending` 目标，或 `note`（还没问） |
   | 其余 | 不变 | 不变 |
 
-- 校验顺序：形状与闭集 → 输入已读到 → `input` 目标 → `todo` → `board-node` → `pending` → `app-ref`（问 App 的放最后，前面任何一项不过就不白叫）。每个不同的节点 / 问题只读一次，不跨调用缓存。
+- 校验顺序：形状与闭集 → 输入已读到 → `input` 目标 → 这一轮不收的种类 → `todo` → `board-node` → `pending` → `app-ref`（问 App 的放最后，前面任何一项不过就不白叫）。每个不同的节点 / 问题只读一次，不跨调用缓存。
+- **这一轮只提收的目标（I16，2026-10-18 补）：** `app-ref` 只在 App 注入了 `appRefs` 解析器时收，`board-node` 只在这一轮给模型的名单里有任务图工具（`board-read` / `board-plan` / `board-revise` / `board-report` / `board-wait`，只列名字的延后工具也算）时收；`input` / `todo` / `pending` 照旧总是收。不收的那一种不出现在目标的 enum、`later-step` / `new-task` / `targets` 的说明和 `board` 字段里，按处理方式必填的报错与「目标种类写错」的报错也只点收的那几种。硬写进来照旧 `AGENT_INPUT_REF_REJECTED`，整次零落账，不问解析器、不读板。两种都收时参数就是登记的那一份，一个字节不差。
+  - 判据只有一处：`acknowledgementTargets({ toolNames, appRefs })`（`tool/core/system.ts`），只看这一轮实际注入了什么、列了哪些工具，不看角色或宿主是谁。这一轮的参数由 `acknowledgeInputsParameters(targets)` 现算（`bindAgentTools` 的 `splitSpecs`，`composition/core/agent-run-recipe.ts`），校验拿同一次算出的 `targets`（`agent-run-tool-runner.ts` 交给说明账的 `acknowledge`）。登记的那一份照旧全列，`runtime.systemTools` 上看到的不变。
 
 ### 待办的编号
 
@@ -317,6 +319,7 @@ interface InputReceipt {
 | I13 | 账上说不清的问题记 `unresolved`，不猜 | 宿主崩溃时执行体没拿到结果，账上没有落定事件；记成 open 会永远挂着，记成 cancelled 是猜。`unresolved` 如实说「这本账不知道，以 Pending 为准」 | 投影里读 Pending（投影是纯函数，只读账） |
 | I14 | `about` 在 model 与 effect-policy 里写成结构类型 | `InputRef` 在 session，session 已依赖 model；类型引用也算依赖方向，成环会被现行结构测试拒 | 把 `InputRef` 挪到 kernel（改 P2a 的形状，归采用线） |
 | I15 | 「稍后」重开不在本刀 | 代码里只有审批能被「稍后」重开，`ask-user` 的问题不能；审批不带 `about` | 为对称预先在重开路径上抄 `about`（没有能走到的用例） |
+| I16 | `acknowledge-inputs` 只写这一轮收的目标种类：注入了解析器才有 `app-ref`，名单里有任务图工具才有 `board-node`；不收的硬写进来 `AGENT_INPUT_REF_REJECTED`（2026-10-18 补） | 说明只写校验收的（统筹 2026-10-18 定，与 prologue#46 同一条原则）。Molis 没有注入解析器，业务角色的名单里也没有板工具，原来的参数却照样教模型「指一个 app-ref / board-node」，一指就整次被拒，模型只能从报错里才知道；条件只看这一轮实际有什么，同一份名单就是同一份参数，不额外让提示缓存失效 | 照旧全列、只靠报错纠正（模型先付一次失败）；按角色名或宿主名分支；由 App 注入一个什么都认的解析器（说明会指向不存在的对象） |
 
 ## 待统筹或用户决定
 
@@ -324,3 +327,4 @@ interface InputReceipt {
 - **请统筹确认范围：** `InputReceipt.questions`（含 `unresolved`）比分工单里列的多一项。理由：没有它，`pending-*` 事件对回执没有消费方，「需要你澄清 → 答了没有」画不出来；它只读账、不改 `state`。不同意就从本刀拿掉，事件照留。
 - **提给采用线核一下（不阻塞本刀）：** P1 合同第 188 行假定文本 / 问卷问题能被「稍后」重开（I15）。
 - **本线自定、记在这里：** I4–I7、I12–I15。I7 同批改本线的 Molis 需求书 §6.1 第 8 项。
+- **同一类、没在 I16 里改（请统筹定）：** `todo` 目标在名单里没有 `update-todo` 的一轮照样提。那时清单只有 App 或之前的轮次写过才有条目，多数时候是空的，指过去也是 `AGENT_INPUT_REF_REJECTED`。要照 I16 的做法收，判据是「名单里有 `update-todo`」，还是「清单上已有条目」，留给统筹。

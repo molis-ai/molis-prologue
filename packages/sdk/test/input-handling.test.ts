@@ -503,6 +503,63 @@ describe("app-ref 只经 App 注入的解析器", () => {
   });
 });
 
+describe("只提这一轮收的目标：注入了解析器才有 app-ref，名单里有任务图工具才有 board-node", () => {
+  const node = (id: string) => ({ id, title: id, dependsOn: [] as string[], onFailure: "block-for-human" as const });
+  const ackSpecOf = (body: string | undefined): unknown =>
+    ((JSON.parse(body ?? "{}") as { tools?: { function?: { name?: string; parameters?: unknown } }[] }).tools ?? [])
+      .find((one) => one.function?.name === "acknowledge-inputs")?.function?.parameters;
+  const cases = [
+    { appRefs: false, boardTool: false, kinds: ["input", "todo", "pending"] },
+    { appRefs: true, boardTool: false, kinds: ["input", "app-ref", "todo", "pending"] },
+    { appRefs: false, boardTool: true, kinds: ["input", "board-node", "todo", "pending"] },
+    { appRefs: true, boardTool: true, kinds: ["input", "app-ref", "board-node", "todo", "pending"] },
+  ];
+  for (const { appRefs: injected, boardTool, kinds } of cases) {
+    it(`解析器${injected ? "注入了" : "没注入"}、任务图工具${boardTool ? "列了" : "没列"}：说明和 schema 只写收的那几种；不收的硬写进来 AGENT_INPUT_REF_REJECTED，收的照常收`, async () => {
+      let board = "";
+      const asked: string[] = [];
+      const appRefs: AppRefResolver = { async resolve(ref) { asked.push(ref); return ref.startsWith("goal:"); } };
+      const { host, bodies } = scripted(({ n, ids }) =>
+        n === 0 ? says("first")
+          : n === 1 ? calls(
+            ack("ref", [{ input: ids[0], treatment: "later-step", targets: [{ kind: "app-ref", id: "goal:7" }] }]),
+            ack("node", [{ input: ids[0], treatment: "later-step", targets: [{ kind: "board-node", board, id: "a" }] }]),
+          )
+          : says("done"));
+      const { runtime, start } = await boot(host, injected ? { appRefs } : {});
+      try {
+        board = (await runtime.boards.admit({ nodes: [node("a")] })).ref.id;
+        const toolNames = boardTool ? ["acknowledge-inputs", "board-read"] : ["acknowledge-inputs"];
+        const one = await start("go", { toolNames });
+        steerAfterFirst(one, { text: "leave it for step a" });
+        expect((await one.ended).type).toBe("completed");
+        expect(toolNamesOf(bodies[1]).sort()).toEqual(toolNames);
+
+        const spec = ackSpecOf(bodies[1]);
+        const text = JSON.stringify(spec);
+        expect(text).toContain(`"enum":${JSON.stringify(kinds)}`);
+        expect(text.includes("app-ref"), "app-ref 出现在说明或 schema 里").toBe(injected);
+        expect(text.includes("board"), "board-node、board 字段出现在说明或 schema 里").toBe(boardTool);
+        if (injected && boardTool) {
+          // 两种都收：就是登记的那一份。
+          expect(spec).toEqual(runtime.systemTools.find((one_) => one_.name === "acknowledge-inputs")?.registration.parameters);
+        }
+        if (!injected && !boardTool) {
+          expect(text).toContain("later-step: handle at a later step (point at a todo target, or say which step in note); new-task: a separate task (note says what); ");
+        }
+
+        expect(toolResult(one.seen, "ref")).toMatchObject(injected ? { outcome: "returned" } : { outcome: "failed", errorCode: "AGENT_INPUT_REF_REJECTED" });
+        expect(toolResult(one.seen, "node")).toMatchObject(boardTool ? { outcome: "returned" } : { outcome: "failed", errorCode: "AGENT_INPUT_REF_REJECTED" });
+        expect(asked).toEqual(injected ? ["goal:7"] : []);
+        const recorded = one.seen.flatMap((event) => (event.type === "inputs-acknowledged" ? event.items.flatMap((item) => item.targets.map((t) => t.kind)) : []));
+        expect(recorded).toEqual([...(injected ? ["app-ref"] : []), ...(boardTool ? ["board-node"] : [])]);
+      } finally {
+        await runtime.shutdown();
+      }
+    });
+  }
+});
+
 describe("不在流里提前开跑", () => {
   it("说明工具的调用在流里拼完整了，也要等这一段回复被留下之后才执行：流结束前账上没有说明；打断后作废的回复里一笔都不落", async () => {
     const stage: { id?: string | undefined } = {};
@@ -762,6 +819,8 @@ describe("工具在各模式里都在", () => {
  * 账只是这一跑内存里的一份状态；对外行为都在上面经公开入口验过了。
  */
 describe("说明账：还没读到的几种", () => {
+  // 直接造账：这一轮两种有条件的目标都提了。
+  const OFFERED = { appRef: true, boardNode: true };
   const make = (limits = { max: 2, holdFinish: false }) => {
     const events: ModelEvent[] = [];
     const ledger = createInputHandling({ emit: (event) => events.push(event), limits });
@@ -785,14 +844,37 @@ describe("说明账：还没读到的几种", () => {
     ledger.noteWithdrawn("dropped");
     const item = (input: string) => [{ input, treatment: "noted" }];
     for (const id of ["queued", "applied", "dropped", "made-up"]) {
-      expect(await code(() => ledger.acknowledge(item(id), {})), id).toBe("AGENT_INPUT_NOT_READ");
+      expect(await code(() => ledger.acknowledge(item(id), { targets: OFFERED })), id).toBe("AGENT_INPUT_NOT_READ");
     }
     expect(events).toEqual([]);
     ledger.noteReplyKept("call-1");
     ledger.noteRead(["applied"], "call-1");
-    await expect(ledger.acknowledge(item("applied"), { toolCallId: "t1" })).resolves.toContain("declaration");
+    await expect(ledger.acknowledge(item("applied"), { toolCallId: "t1", targets: OFFERED })).resolves.toContain("declaration");
     expect(events).toEqual([{ type: "inputs-acknowledged", callId: "call-1", toolCallId: "t1",
       items: [{ steerId: "applied", treatment: "noted", targets: [], impacts: [] }] }]);
+  });
+
+  it("报错只点这一轮收的目标种类", async () => {
+    const { ledger } = make();
+    ledger.noteApplied("a");
+    ledger.noteReplyKept("c");
+    ledger.noteRead(["a"], "c");
+    const none = { targets: { appRef: false, boardNode: false } };
+    const message = async (item: unknown, at = none) => {
+      try {
+        await ledger.acknowledge([item], at);
+        return "";
+      } catch (error) {
+        return (error as PrologueError).message;
+      }
+    };
+    expect(await message({ input: "a", treatment: "later-step" })).toContain('"later-step" needs a todo target, or a note saying which step.');
+    expect(await message({ input: "a", treatment: "new-task" })).toContain('"new-task" needs a note saying what.');
+    expect(await message({ input: "a", treatment: "noted", targets: [{ kind: "goal", id: "g" }] })).toContain("target kind must be one of: input, todo, pending.");
+    expect(await message({ input: "a", treatment: "new-task" }, { targets: { appRef: true, boardNode: false } }))
+      .toContain('"new-task" needs a note saying what, or an app-ref target for the task already created.');
+    expect(await message({ input: "a", treatment: "later-step" }, { targets: OFFERED }))
+      .toContain('"later-step" needs a board-node, todo or app-ref target, or a note saying which step.');
   });
 
   it("解析器等待中这一跑被取消：不落账", async () => {
@@ -807,7 +889,7 @@ describe("说明账：还没读到的几种", () => {
     ledger.noteApplied("a");
     ledger.noteReplyKept("c");
     ledger.noteRead(["a"], "c");
-    expect(await code(() => ledger.acknowledge([{ input: "a", treatment: "later-step", targets: [{ kind: "app-ref", id: "x" }] }], {}))).toBe("CANCELLED");
+    expect(await code(() => ledger.acknowledge([{ input: "a", treatment: "later-step", targets: [{ kind: "app-ref", id: "x" }] }], { targets: OFFERED }))).toBe("CANCELLED");
     expect(events).toEqual([]);
   });
 
