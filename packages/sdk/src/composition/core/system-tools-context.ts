@@ -495,9 +495,9 @@ export interface SystemToolInput {
   readonly afterWrite?: Readonly<{
     /**
      * 执行器的原话：JSON 的 `{ command }` 或 `{ unchecked }`。核在跑之前，不在这里。`signal` 在这一跑停下、或
-     * 过了 `answerWithinMs` 还没答时响；之后它的回答不再有人用。
+     * 过了 `answerWithinMs` 还没答时响；之后它的回答不再有人用。`about` 是这一次检查的身份，原样递给执行器。
      */
-    resolve(path: string, signal: AbortSignal): Promise<string>;
+    resolve(path: string, signal: AbortSignal, about: AfterWriteCheckAbout): Promise<string>;
     /** 执行器最多答多久：这一样登记的 `timeoutMs`。检查在写入的期限之外跑，这一段要自己的上界。 */
     answerWithinMs: number;
     /** 这一跑的取消信号。没有就是这一次不在一条 Run 里。 */
@@ -535,6 +535,9 @@ export interface ToolContext {
 
 /** 一次工具调用的入参，就是 `ToolRunner` 收的那一份。 */
 export type ToolCall = Parameters<ToolRunner>[0];
+
+/** 一次写后检查的身份：SDK 问执行器时递给它的那一份（`ToolRunner` 入参的 `afterWriteCheck`）。 */
+export type AfterWriteCheckAbout = NonNullable<ToolCall["afterWriteCheck"]>;
 
 export function createToolContext(input: SystemToolInput): ToolContext {
   // 忽略规则跟着这一次的装配走——**读也要拦**，不只是列表过滤。

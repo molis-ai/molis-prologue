@@ -12,6 +12,8 @@ import {
   resolvePosture,
   type PolicyRule,
   type PrologueError,
+  type RewindReview,
+  WORKSPACE_REWIND_KIND,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -169,6 +171,14 @@ describe("检查点：回到中间那一拍", () => {
     const rewound = await mutator.rewind(first.checkpointId, now);
     expect(rewound.restored).toEqual(["a.ts"]);
     expect(readFileSync(join(project, "a.ts"), "utf8")).toBe("v1\n");
+    // 这一笔的审查资源：种类就是公开的那个常量。
+    const reviewRef = runtime.effects.get(rewound.effectRef)?.proposal.reviewRef;
+    expect(reviewRef).toBeDefined();
+    const chunk = await runtime.resources.readChunk(reviewRef!, 0);
+    expect(chunk.done).toBe(true);
+    const review = JSON.parse(new TextDecoder().decode(chunk.bytes)) as RewindReview;
+    expect(review.kind).toBe(WORKSPACE_REWIND_KIND);
+    expect(review.checkpointId).toBe(first.checkpointId);
     await runtime.shutdown();
   });
 

@@ -12,7 +12,37 @@ import { isPrologueError } from "../../kernel/core/index.js";
 import { normalizeRelativePath } from "../../host/core/index.js";
 import { isCommandAllowed } from "../../agent/core/index.js";
 import type { EffectGate } from "../../effect-policy/core/index.js";
-import type { SystemToolInput, ToolCall, ToolContext } from "./system-tools-context.js";
+import { WORKSPACE_COMMAND_RECEIPT_KIND } from "../../workspace/core/index.js";
+import type { AfterWriteCheckAbout, SystemToolInput, ToolCall, ToolContext } from "./system-tools-context.js";
+
+/** 写后检查的 `operationKey` 都是它后面跟一个次序。 */
+const OPERATION_KEY_PREFIX = "after-write-check:";
+const OPERATION_KEY = /^after-write-check:[1-9][0-9]*$/;
+
+/**
+ * 一次写后检查的 `operationKey`：这一份执行器里的第几次写后检查。它进命令的指纹，也在审查资源（`workspace-command`）上；
+ * 问执行器时原样递给它（`afterWriteCheck.operationKey`）。
+ *
+ * **按次序数，不用写入的 callId。** 指纹要它在同一跑里每次都不同（同一条命令修完再查是新的一笔），callId 做不到：
+ * 脚本（`run-script`）和配方（`invoke-skill`）里的写入没有 callId；模型那一路的 callId 是服务商给的，服务商没给时
+ * OpenAI 兼容那一路用工具名、Anthropic 兼容那一路按这一条回复里的次序编，同一跑里会重。
+ */
+export function afterWriteCheckOperationKey(order: number): string {
+  return `${OPERATION_KEY_PREFIX}${order}`;
+}
+
+/** 这个 `operationKey` 是不是一次写后检查的。App 认审查卡用它，不自己拼前缀。 */
+export function isAfterWriteCheckOperationKey(operationKey: string | undefined): boolean {
+  return operationKey !== undefined && OPERATION_KEY.test(operationKey);
+}
+
+/**
+ * 一次写入的检查回执挂在哪：写入那次调用的 callId 后面加 `:diagnostics`，一次写入一张。写入没有 callId（脚本、配方里的）
+ * 就不存回执，检查照样跑、事实照样进观察。
+ */
+export function afterWriteCheckReceiptKey(writeCallId: string): string {
+  return `${writeCallId}:diagnostics`;
+}
 
 /** 这一跑停下了，检查没跑完。 */
 const STOPPED = "stopped (cancelled)";
@@ -86,6 +116,7 @@ function readCheckAnswer(text: string, maxTimeoutMs: number): { readonly command
 async function askChecker(
   check: NonNullable<SystemToolInput["afterWrite"]>,
   path: string,
+  about: AfterWriteCheckAbout,
 ): Promise<{ readonly answer: string } | { readonly unchecked: string }> {
   const run = check.runSignal();
   if (run?.aborted === true) return { unchecked: STOPPED };
@@ -105,7 +136,7 @@ async function askChecker(
   run?.addEventListener("abort", onRunStop, { once: true });
   const timer = setTimeout(() => giveUp(`the checker did not answer within ${check.answerWithinMs} ms`), check.answerWithinMs);
   try {
-    const answering = check.resolve(path, asking.signal);
+    const answering = check.resolve(path, asking.signal, about);
     // 放弃之后它才失败，也不算没人接的拒绝。
     answering.catch(() => undefined);
     const answer = await Promise.race([answering, givenUp]);
@@ -125,7 +156,8 @@ async function askChecker(
  * 跑着时这一跑停下：Run 的取消经 `mutator.abortForeground` 掐掉在途的命令（和 `run-command` 同一条），回执照实
  * 记下它被停了。
  *
- * `operationKey` 让「同一条命令在同一跑里修完再查」成为新的一笔，审查卡上也看得出是写后检查。
+ * `operationKey`（`afterWriteCheckOperationKey`）让「同一条命令在同一跑里修完再查」成为新的一笔，审查卡上也看得出是
+ * 写后检查。执行器拿到的、审查资源上的、指纹里的是同一份。
  */
 export async function checkAfterWrite(
   tool: ToolContext,
@@ -136,7 +168,8 @@ export async function checkAfterWrite(
 ): Promise<string> {
   const { input, mutatorOf } = tool;
   const notChecked = (why: string) => `not checked: ${why}`;
-  const asked = await askChecker(check, path);
+  const about: AfterWriteCheckAbout = { operationKey, ...(call.callId === undefined ? {} : { writeCallId: call.callId }) };
+  const asked = await askChecker(check, path, about);
   if ("unchecked" in asked) return notChecked(asked.unchecked);
   const read = readCheckAnswer(asked.answer, check.maxTimeoutMs);
   if ("unchecked" in read) return notChecked(read.unchecked);
@@ -171,7 +204,7 @@ export async function checkAfterWrite(
   let unsaved = "";
   if (call.callId !== undefined && input.onCommandReceipt !== undefined) {
     try {
-      await input.onCommandReceipt(`${call.callId}:diagnostics`, { kind: "workspace-command-receipt", version: 1,
+      await input.onCommandReceipt(afterWriteCheckReceiptKey(call.callId), { kind: WORKSPACE_COMMAND_RECEIPT_KIND, version: 1,
         rootRef: input.rootRef!, executable, argv, receipt });
     } catch {
       unsaved = "\nreceipt: not saved (the check ran; its receipt could not be stored)";
