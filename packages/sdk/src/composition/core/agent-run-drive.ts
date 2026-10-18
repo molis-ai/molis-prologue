@@ -60,6 +60,7 @@ export async function driveAgentRun(
     | "lineageDepth"
     | "mutator"
     | "toolSpecs"
+    | "requestTools"
     | "listedToolNames"
     | "memoryUsed"
     | "opening"
@@ -85,7 +86,7 @@ export async function driveAgentRun(
   } = scope;
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
-    continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, listedToolNames,
+    continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, requestTools, listedToolNames,
     memoryUsed, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
     remindedSubagents, parentIntent, runSignal, executor, packed,
   } = launch;
@@ -210,6 +211,7 @@ export async function driveAgentRun(
           start: packed,
           frozen,
           toolSpecs,
+          requestTools,
           listedToolNames,
           /*
            * 前缀每一轮现取，和上面那份工具名单同一个道理：接管换了

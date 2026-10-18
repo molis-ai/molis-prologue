@@ -96,7 +96,10 @@ export interface InputHandlingLedger {
     at: {
       readonly toolCallId?: string;
       readonly binding?: { readonly board: string };
-      /** 这一轮收哪几种有条件的目标，和给模型的说明同一份。不收的那一种硬写进来按 `AGENT_INPUT_REF_REJECTED` 拒。 */
+      /**
+       * 这一轮收哪几种有条件的目标：组这一次请求时算出、和给模型的说明同一份，不在调用时另算。
+       * 不收的那一种硬写进来按 `AGENT_INPUT_REF_REJECTED` 拒。
+       */
       readonly targets: AcknowledgementTargets;
     },
   ): Promise<string>;
@@ -185,7 +188,8 @@ function parseItem(raw: unknown, offered: AcknowledgementTargets): Omit<InputHan
     invalid('"needs-clarification" needs a note saying what to ask, or a pending target for the question already asked.');
   }
   if (treatment === "later-step" && note === undefined && !has("board-node", "todo", "app-ref")) {
-    invalid(`"later-step" needs a ${laterStepTargets(offered)} target, or a note saying which step.`);
+    const later = laterStepTargets(offered);
+    invalid(`"later-step" needs ${later === undefined ? "" : `a ${later} target, or `}a note saying which step.`);
   }
   if (treatment === "merged" && !targets.some((one) => one.kind === "input")) {
     invalid('"merged" needs an input target: the other input it is merged with.');
@@ -348,11 +352,17 @@ export function createInputHandling(deps: {
           if (!applied.includes(target.id)) invalid(`input target ${target.id} is not an input of this run that is in your context.`);
         }
       }
-      // 这一轮没提的那一种（没注入解析器的 app-ref、名单里没有任务图工具的 board-node）：不去问谁，整笔拒。
+      /*
+       * 这一轮没提的那一种（没注入解析器的 app-ref、名单里没有任务图工具的 board-node、名单里没有 `update-todo`
+       * 而清单又是空的 todo）：不去问谁、不读清单，整笔拒。
+       */
       const kinds = new Set(items.flatMap((one) => one.targets.map((t) => t.kind)));
       if (kinds.has("app-ref") && !at.targets.appRef) reject(NO_APP_REFS);
       if (kinds.has("board-node") && !at.targets.boardNode) {
         reject("This run lists no task-board tool, so it has no step to point at; remove the board-node targets.");
+      }
+      if (kinds.has("todo") && !at.targets.todo) {
+        reject("This turn lists no update-todo tool and this run's todo list was empty, so it has no item to point at; remove the todo targets.");
       }
       // 任务图节点、待办、问题：都是这个 SDK 自己的事实，先于问 App 核。每个不同的目标只读一次，不跨调用缓存。
       await checkOwnTargets(items.flatMap((one) => one.targets), at.binding?.board);

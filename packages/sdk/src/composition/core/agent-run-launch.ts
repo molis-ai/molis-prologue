@@ -135,10 +135,12 @@ export interface AgentLaunch {
   readonly splitSpecs: () => {
     readonly all: ToolSpecs;
     readonly split: DeferredSplit;
-    /** 这一轮 `acknowledge-inputs` 收哪几种有条件的目标。说明和校验认同一份。 */
+    /** 这一轮 `acknowledge-inputs` 收哪几种有条件的目标。说明和校验认同一份（见 `requestTools`）。 */
     readonly targets: AcknowledgementTargets;
   };
   readonly toolSpecs: () => ToolSpecs;
+  /** 组请求时取的那一份：和 `toolSpecs` 同一份名单，顺手把同一次算出的目标冻进 `runCells.acknowledgementTargets`。 */
+  readonly requestTools: () => ToolSpecs;
   /** 这一轮只列了名字的延后工具：请求不带它们的形状，模型照名字调用照收。 */
   readonly listedToolNames: () => readonly string[];
 
@@ -226,7 +228,7 @@ export interface AgentLaunch {
 }
 
 /**
- * 一次 Run 运行期间会变的九格。读写都走它，不再是局部变量。
+ * 一次 Run 运行期间会变的十一格。读写都走它，不再是局部变量。
  *
  *  · `currentRunId`：驱动器一开跑就填；工具在循环里跑，所以写盘那一刻必然已填；
  *  · `character`：这一次由哪个角色干活，同 Run 接管换的就是它；
@@ -234,7 +236,8 @@ export interface AgentLaunch {
  *  · `requestRunCancel` / `flushRunProgress` / `emitToRun`：Run 一开跑才有的出口；
  *  · `remindedChecks`：已经报过的检查数，只报新的；
  *  · `foundTools`：`find-tools` 交出过形状的延后工具，之后的请求声明它们；
- *  · `collaboration`：开了尝试之后的绑定位置（见 `agent-run-collaboration.ts`），没绑的跑一直是 `undefined`。
+ *  · `collaboration`：开了尝试之后的绑定位置（见 `agent-run-collaboration.ts`），没绑的跑一直是 `undefined`；
+ *  · `hasTodos` / `acknowledgementTargets`：待办清单有没有项，和这一轮请求带出去的 `acknowledge-inputs` 目标种类。
  */
 export interface RunCells {
   currentRunId: string | undefined;
@@ -251,4 +254,10 @@ export interface RunCells {
   foundTools: Set<string>;
   /** 开了尝试之后才有：这一跑绑定的位置和那次尝试。板工具、`acknowledge-inputs` 都从这里取，不从模型参数读。 */
   collaboration: CollaborationCell | undefined;
+  /** 这一跑的待办清单此刻有没有项。清单在协作者那一段才造（`agent-run-collaborators.ts`），造好之前一直是空的。 */
+  hasTodos: () => boolean;
+  /**
+   * 这一轮请求带出去的 `acknowledge-inputs` 目标种类：组请求时冻住（`requestTools`），校验认它。还没组过请求时没有。
+   */
+  acknowledgementTargets: AcknowledgementTargets | undefined;
 }

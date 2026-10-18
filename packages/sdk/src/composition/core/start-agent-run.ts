@@ -396,6 +396,8 @@ async function startAgentRunHere(
     remindedChecks: 0,
     foundTools: new Set(),
     collaboration: undefined,
+    hasTodos: () => false,
+    acknowledgementTargets: undefined,
   };
   const admitted = Object.assign(pending, admitAgentStart(scope, pending));
   const recipe = Object.assign(admitted, freezeAgentRecipe(scope, admitted));

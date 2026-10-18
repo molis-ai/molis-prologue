@@ -356,7 +356,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           model: target.model,
           messages: input.recipe.prompt().messages,
           params: input.recipe.start.params ?? {},
-          tools: input.recipe.toolSpecs(),
+          tools: input.recipe.requestTools?.() ?? input.recipe.toolSpecs(),
           listedTools: input.recipe.listedToolNames?.() ?? [],
           transcript: wire({
             protocol: target.protocol,

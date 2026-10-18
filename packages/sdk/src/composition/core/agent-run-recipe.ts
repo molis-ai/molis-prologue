@@ -370,6 +370,7 @@ export function bindAgentTools(
   | "ceilingTools"
   | "splitSpecs"
   | "toolSpecs"
+  | "requestTools"
   | "listedToolNames"
 > {
   const {
@@ -530,10 +531,15 @@ export function bindAgentTools(
     });
     /*
      * `acknowledge-inputs` 只提这一轮收的目标：注入了 `appRefs` 解析器才有 app-ref，名单里有任务图工具才有
-     * board-node。登记的那一份照旧全；校验拿同一份 `targets` 拒（见 `acknowledgeInputs`）。
+     * board-node，名单里有 `update-todo` 或清单此刻有项才有 todo。登记的那一份照旧全；校验拿组请求时冻住的
+     * 那一份 `targets` 拒（见 `requestTools`）。
      */
-    const targets = acknowledgementTargets({ toolNames: visible.map((one) => one.name), appRefs: input.appRefs !== undefined });
-    const all = targets.appRef && targets.boardNode ? visible : visible.map((one) =>
+    const targets = acknowledgementTargets({
+      toolNames: visible.map((one) => one.name),
+      appRefs: input.appRefs !== undefined,
+      todos: runCells.hasTodos(),
+    });
+    const all = targets.appRef && targets.boardNode && targets.todo ? visible : visible.map((one) =>
       one.name === "acknowledge-inputs" ? { ...one, parameters: acknowledgeInputsParameters(targets) } : one);
     return {
       all,
@@ -555,18 +561,20 @@ export function bindAgentTools(
    * （`runCells.foundTools`），重启、回放、接着这段历史的下一跑都是同一份；每一轮仍在这一轮可见的里面取，
    * 授权收回、换了角色之后就不再带。
    */
-  const declaredSplit = (): DeferredSplit => {
-    const { all, split } = splitSpecs();
+  const declaredSplit = (): { readonly split: DeferredSplit; readonly targets: AcknowledgementTargets } => {
+    const { all, split, targets } = splitSpecs();
     const found = all.filter((one) => runCells.foundTools.has(one.name) && split.deferred.some((note) => note.name === one.name));
-    return found.length === 0 ? split : {
-      present: [...split.present, ...found],
-      deferred: split.deferred.filter((note) => !runCells.foundTools.has(note.name)),
+    return {
+      targets,
+      split: found.length === 0 ? split : {
+        present: [...split.present, ...found],
+        deferred: split.deferred.filter((note) => !runCells.foundTools.has(note.name)),
+      },
     };
   };
   /** 这一轮只列了名字、没带形状的工具。模型照名字直接调，Model 那道门照收（参数仍按真 schema 核）。 */
-  const listedToolNames = (): readonly string[] => declaredSplit().deferred.map((note) => note.name);
-  const toolSpecs = (): ReturnType<typeof visibleToolSpecs> => {
-    const split = declaredSplit();
+  const listedToolNames = (): readonly string[] => declaredSplit().split.deferred.map((note) => note.name);
+  const shownSpecs = (split: DeferredSplit): ReturnType<typeof visibleToolSpecs> => {
     if (split.deferred.length === 0) {
       /*
        * 一条都没延后的时候，**把那个搜索入口也摘掉**。
@@ -591,7 +599,17 @@ export function bindAgentTools(
         : one,
     );
   };
+  const toolSpecs = (): ReturnType<typeof visibleToolSpecs> => shownSpecs(declaredSplit().split);
+  /**
+   * 组这一次请求时调的那一份（循环的 `recipe.requestTools`）：和 `toolSpecs` 同一份名单，顺手把同一次算出的
+   * `acknowledge-inputs` 目标冻成这一轮的（`runCells.acknowledgementTargets`）。这一轮的说明和校验因此认同一份请求。
+   */
+  const requestTools = (): ReturnType<typeof visibleToolSpecs> => {
+    const { split, targets } = declaredSplit();
+    runCells.acknowledgementTargets = targets;
+    return shownSpecs(split);
+  };
 
-  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs, listedToolNames };
+  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs, requestTools, listedToolNames };
 }
 

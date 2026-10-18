@@ -272,8 +272,12 @@ export function wireToolRunner(
       }),
       // 自节奏休眠落到这一跑的控制面；上限和形状在那儿核。
       sleep: (ms) => control.sleep(ms),
-      // 收哪几种目标，按这一轮给模型的那一份名单算（和说明同一份）。
-      acknowledgeInputs: (items, at) => inputHandling.acknowledge(items, { ...at, targets: splitSpecs().targets }),
+      /*
+       * 收哪几种目标：认这一轮请求带出去的那一份（`requestTools` 冻住的），不在调用时另算：一轮中途 App 才写进清单的、
+       * 同一批里接管或授权换了名单的，这一轮照样按请求里那一份。换掉了循环、又从不调 `requestTools` 的，才退回现算。
+       */
+      acknowledgeInputs: (items, at) =>
+        inputHandling.acknowledge(items, { ...at, targets: runCells.acknowledgementTargets ?? splitSpecs().targets }),
       inputRefs: (ids) => inputHandling.inputRefs(ids),
       findTools: (query) => {
         const { all, split } = splitSpecs();
