@@ -46,6 +46,11 @@ export function afterWriteCheckReceiptKey(writeCallId: string): string {
 
 /** 这一跑停下了，检查没跑完。 */
 const STOPPED = "stopped (cancelled)";
+/**
+ * 一条命令结束了却没有退出码：Host 起不来它（可执行文件不在 PATH 上、没有执行权限），或者一个信号结束了它。
+ * 回执分不出是哪一种，就两种都说；**不写成 `exit undefined`**——那像一个退出码，模型会当成结论去读。
+ */
+export const NO_EXIT_CODE = "no exit code: the command could not start, or a signal ended it";
 
 /** 命令那一半只认这几个键。`grants`、`escalate`、`envAllowlist` 都不是一次检查能要的。 */
 const COMMAND_KEYS: readonly string[] = ["executable", "argv", "cwd", "timeoutMs"];
@@ -214,6 +219,8 @@ export async function checkAfterWrite(
     const stopped = receipt.stopReason ?? (receipt.timedOut ? "timed-out" : "cancelled");
     return notChecked(stopped === "timed-out" ? `timed out after ${plan.timeoutMs} ms` : `stopped (${stopped})`) + unsaved;
   }
+  // 没有退出码就没有检查的事实：照实写「没查成」，输出在回执里。
+  if (receipt.exitCode === undefined) return notChecked(NO_EXIT_CODE) + unsaved;
   return [
     `command: ${line}${cwd === "." ? "" : ` (in ${cwd})`}`,
     `exit ${receipt.exitCode}`,

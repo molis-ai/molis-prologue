@@ -12,7 +12,7 @@ import type { SandboxGrants } from "../../host/core/index.js";
 import { describeWait, type BackgroundTask, type WaitCondition } from "../../orchestration/core/index.js";
 import { isCommandAllowed } from "../../agent/core/index.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
-import { afterWriteCheckOperationKey, checkAfterWrite } from "./after-write-check.js";
+import { afterWriteCheckOperationKey, checkAfterWrite, NO_EXIT_CODE } from "./after-write-check.js";
 
 /**
  * 这个句柄是哪一种。**认不出就明确失败。**
@@ -243,7 +243,7 @@ export function workspaceTools(tool: ToolContext) {
         await record(receipt);
         const outcome =
           receipt.stopReason ??
-          (receipt.cancelled ? "cancelled" : receipt.timedOut ? "timed-out" : String(receipt.exitCode));
+          (receipt.cancelled ? "cancelled" : receipt.timedOut ? "timed-out" : receipt.exitCode === undefined ? `none (${NO_EXIT_CODE})` : String(receipt.exitCode));
         return [
           `exit ${outcome}`,
           receipt.stdout && `stdout:\n${receipt.stdout}`,

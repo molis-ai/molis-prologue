@@ -19,6 +19,7 @@
 
 ## 现状
 - [`host-command-path.md`](./host-command-path.md)：工程通过（2026-10-18，两台 Host 起命令时 `PATH` 只留授权根之外的绝对项，裸名不再解析到授权根里模型改过的文件；不进队列）。
+- [`command-no-exit-code.md`](./command-no-exit-code.md)：工程通过（2026-10-19，命令起不来或被信号结束时不再写 `exit undefined`：写后检查写 `not checked: no exit code: …`，`run-command` 写 `exit none (…)`；不进队列）。
 - [`coding-diagnose-command.md`](./coding-diagnose-command.md)：工程通过（2026-10-18，写后检查改成执行器交回一条命令，SDK 核过再经命令审查去跑，回执挂在写入的调用上；删 `config.workspace.diagnoseAfterWrite`；不进队列）。
 - [`after-write-check-key.md`](./after-write-check-key.md)：工程通过（2026-10-18，执行器拿到写后检查的身份，和审查卡上的 `operationKey` 一字不差；导出 `isAfterWriteCheckOperationKey`、`afterWriteCheckReceiptKey` 与三种工作区资源的种类常量；不进队列）。
 

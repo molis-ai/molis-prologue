@@ -116,6 +116,14 @@ describe("起一条不等它做完的命令", () => {
     await kit.runtime.shutdown();
   }, 30_000);
 
+  it("**前台那条起不来（PATH 上没有它）：说没有退出码和为什么**，不写 `exit undefined`", async () => {
+    const kit = await bench();
+    const said = await press(kit, "run-command", { executable: "prologue-no-such-command", argv: [] });
+    expect(said).toMatch(/^exit none \(no exit code: the command could not start, or a signal ended it\)/);
+    expect(said).not.toContain("undefined");
+    await kit.runtime.shutdown();
+  });
+
   it("**掐得掉**", async () => {
     const kit = await bench();
     const said = await press(kit, "start-command", {
