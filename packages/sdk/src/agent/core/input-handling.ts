@@ -1,4 +1,10 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import {
+  type AcknowledgementTargets,
+  laterStepTargets,
+  newTaskTargets,
+  offeredTargetKinds,
+} from "../../tool/core/index.js";
 import type {
   InputHandlingItem,
   InputImpact,
@@ -58,6 +64,7 @@ const IMPACTS: readonly InputImpact[] = [
   "objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint",
 ];
 const TARGET_KINDS: readonly InputTarget["kind"][] = ["input", "app-ref", "todo", "pending", "board-node"];
+const NO_APP_REFS = "This runtime has no resolver for app references; remove the app-ref targets.";
 
 /** App 认不认一个引用。SDK 只问「认不认」，不解释引用指什么。 */
 export interface AppRefResolver {
@@ -84,7 +91,15 @@ export interface InputHandlingLedger {
    * 核一次调用里的说明；全部通过才落账，任一不过整次失败、零落账。回给模型的话。
    * `at.binding` 是这一跑绑定的任务图位置（每次调用现取，没绑定就没有）：绑定了的跑只能指它自己那块板上的节点。
    */
-  acknowledge(rawItems: unknown, at: { readonly toolCallId?: string; readonly binding?: { readonly board: string } }): Promise<string>;
+  acknowledge(
+    rawItems: unknown,
+    at: {
+      readonly toolCallId?: string;
+      readonly binding?: { readonly board: string };
+      /** 这一轮收哪几种有条件的目标，和给模型的说明同一份。不收的那一种硬写进来按 `AGENT_INPUT_REF_REJECTED` 拒。 */
+      readonly targets: AcknowledgementTargets;
+    },
+  ): Promise<string>;
   /** 一批工具跑完、最后一条观察交回模型之前：该不该附提醒。有界。 */
   reminder(): string | undefined;
   /** 模型要自然收工时：挡不挡。要挡就回那句提醒（已计入次数）。受同一个上限约束。 */
@@ -98,9 +113,10 @@ function invalid(message: string): never {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
+/** `named`：报错时列哪几样（默认就是 `allowed`）。 */
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string, named: readonly string[] = allowed): T {
   if (typeof value !== "string" || !allowed.includes(value as T)) {
-    invalid(`${what} must be one of: ${allowed.join(", ")}.`);
+    invalid(`${what} must be one of: ${named.join(", ")}.`);
   }
   return value as T;
 }
@@ -117,14 +133,15 @@ function closedList<T extends string>(value: unknown, allowed: readonly T[], wha
 const shortText = (value: unknown): value is string =>
   typeof value === "string" && value.length >= 1 && value.length <= MAX_APP_REF_CHARS && !/[\u0000-\u001f\u007f]/.test(value);
 
-function parseTargets(value: unknown): readonly InputTarget[] {
+function parseTargets(value: unknown, offered: AcknowledgementTargets): readonly InputTarget[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) invalid("targets must be a list.");
   if (value.length > MAX_HANDLING_TARGETS) invalid(`targets takes at most ${String(MAX_HANDLING_TARGETS)} entries.`);
   const out: InputTarget[] = [];
   for (const one of value) {
     if (!isRecord(one) || typeof one["kind"] !== "string") invalid("each target needs a kind and an id.");
-    const kind = oneOf(one["kind"], TARGET_KINDS, "target kind");
+    // 五种都读得出来，这一轮不收的那一种到核目标时再拒；种类写错了，只报这一轮收的。
+    const kind = oneOf(one["kind"], TARGET_KINDS, "target kind", offeredTargetKinds(offered));
     const id = one["id"];
     if (!shortText(id)) invalid(`a target id is 1-${String(MAX_APP_REF_CHARS)} characters without control characters.`);
     const board = one["board"];
@@ -144,14 +161,14 @@ function parseTargets(value: unknown): readonly InputTarget[] {
 }
 
 /** 形状与按处理方式的必填。不碰这一跑的状态。 */
-function parseItem(raw: unknown): Omit<InputHandlingItem, "targets"> & { readonly targets: readonly InputTarget[] } {
+function parseItem(raw: unknown, offered: AcknowledgementTargets): Omit<InputHandlingItem, "targets"> & { readonly targets: readonly InputTarget[] } {
   if (!isRecord(raw)) invalid("each item is an object.");
   const input = raw["input"];
   if (typeof input !== "string" || input.length < 1) invalid("each item needs the id of the input it is about.");
   const treatment = oneOf(raw["treatment"], TREATMENTS, "treatment");
   const kind = raw["kind"] === undefined ? undefined : oneOf(raw["kind"], KINDS, "kind");
   const impacts = closedList(raw["impacts"], IMPACTS, "impacts");
-  const targets = parseTargets(raw["targets"]);
+  const targets = parseTargets(raw["targets"], offered);
   const note = raw["note"];
   if (note !== undefined) {
     if (typeof note !== "string" || note.trim().length < 1) invalid("note must say something.");
@@ -161,13 +178,14 @@ function parseItem(raw: unknown): Omit<InputHandlingItem, "targets"> & { readonl
   if (treatment === "not-adopted" && note === undefined) invalid('"not-adopted" needs a note saying why.');
   // 有真的东西可指时指它就行，没有时用 note 说清（模型不必为了凑必填而选错处理方式）。
   if (treatment === "new-task" && note === undefined && !has("board-node", "app-ref")) {
-    invalid('"new-task" needs a note saying what, or a board-node / app-ref target for the task already created.');
+    const created = newTaskTargets(offered);
+    invalid(`"new-task" needs a note saying what${created === undefined ? "" : `, or ${created.startsWith("a") ? "an" : "a"} ${created} target for the task already created`}.`);
   }
   if (treatment === "needs-clarification" && note === undefined && !has("pending")) {
     invalid('"needs-clarification" needs a note saying what to ask, or a pending target for the question already asked.');
   }
   if (treatment === "later-step" && note === undefined && !has("board-node", "todo", "app-ref")) {
-    invalid('"later-step" needs a board-node, todo or app-ref target, or a note saying which step.');
+    invalid(`"later-step" needs a ${laterStepTargets(offered)} target, or a note saying which step.`);
   }
   if (treatment === "merged" && !targets.some((one) => one.kind === "input")) {
     invalid('"merged" needs an input target: the other input it is merged with.');
@@ -318,7 +336,7 @@ export function createInputHandling(deps: {
     async acknowledge(rawItems, at): Promise<string> {
       if (!Array.isArray(rawItems) || rawItems.length < 1) invalid("items must list at least one input.");
       if (rawItems.length > MAX_HANDLING_ITEMS) invalid(`items takes at most ${String(MAX_HANDLING_ITEMS)} inputs per call.`);
-      const items = rawItems.map(parseItem);
+      const items = rawItems.map((one) => parseItem(one, at.targets));
       const named = items.map((one) => one.steerId);
       if (new Set(named).size !== named.length) invalid("an input may appear only once per call.");
       // 先核「读到没有」，再核目标——错误码因此分得开：点名的输入不对是一回事，目标不对是另一回事。
@@ -330,13 +348,19 @@ export function createInputHandling(deps: {
           if (!applied.includes(target.id)) invalid(`input target ${target.id} is not an input of this run that is in your context.`);
         }
       }
+      // 这一轮没提的那一种（没注入解析器的 app-ref、名单里没有任务图工具的 board-node）：不去问谁，整笔拒。
+      const kinds = new Set(items.flatMap((one) => one.targets.map((t) => t.kind)));
+      if (kinds.has("app-ref") && !at.targets.appRef) reject(NO_APP_REFS);
+      if (kinds.has("board-node") && !at.targets.boardNode) {
+        reject("This run lists no task-board tool, so it has no step to point at; remove the board-node targets.");
+      }
       // 任务图节点、待办、问题：都是这个 SDK 自己的事实，先于问 App 核。每个不同的目标只读一次，不跨调用缓存。
       await checkOwnTargets(items.flatMap((one) => one.targets), at.binding?.board);
       // app-ref 最后问：前面任何一项不过，就不白叫 App 一次。每个不同的引用只问一次，不跨调用缓存。
       const refs = [...new Set(items.flatMap((one) => one.targets.filter((t) => t.kind === "app-ref").map((t) => t.id)))];
       if (refs.length > 0) {
         if (deps.resolveAppRef === undefined) {
-          throw createPrologueError("AGENT_INPUT_REF_REJECTED", "This runtime has no resolver for app references; remove the app-ref targets.");
+          throw createPrologueError("AGENT_INPUT_REF_REJECTED", NO_APP_REFS);
         }
         for (const ref of refs) {
           let known = false;

@@ -599,14 +599,16 @@ describe("board-node 目标与绑定的板（绑定由调用方在 at.binding �
     return { one, emitted };
   };
   const target = (board: string) => [{ input: "steer-1", treatment: "later-step", targets: [{ kind: "board-node", board, id: "a" }] }];
+  // 这一轮两种有条件的目标都提了（列了任务图工具、注入了解析器）：这里核的是绑定与读口。
+  const offered = { targets: { appRef: true, boardNode: true } };
 
   it("没绑定：只核存在；绑定了：只能指绑定的那块板，别的板上的节点即使存在也拒绝，零落账", async () => {
     const free = ledger();
-    await expect(free.one.acknowledge(target("b2"), {})).resolves.toContain("Recorded");
+    await expect(free.one.acknowledge(target("b2"), offered)).resolves.toContain("Recorded");
     expect(free.emitted).toHaveLength(1);
 
     const bound = ledger();
-    const at = { binding: { board: "b1" } };
+    const at = { ...offered, binding: { board: "b1" } };
     await expect(bound.one.acknowledge(target("b2"), at)).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
     expect(bound.emitted).toEqual([]);
     await expect(bound.one.acknowledge(target("b1"), at)).resolves.toContain("Recorded");
@@ -622,7 +624,7 @@ describe("board-node 目标与绑定的板（绑定由调用方在 at.binding �
     throwing.noteRead(["steer-1"], "call-1");
     let caught: { code: string; message: string } | undefined;
     try {
-      await throwing.acknowledge(target("b1"), {});
+      await throwing.acknowledge(target("b1"), offered);
     } catch (error) {
       caught = error as { code: string; message: string };
     }
@@ -631,8 +633,8 @@ describe("board-node 目标与绑定的板（绑定由调用方在 at.binding �
     const bare = createInputHandling({ emit: () => undefined, limits: { max: 2, holdFinish: false } });
     bare.noteApplied("steer-1");
     bare.noteRead(["steer-1"], "call-1");
-    await expect(bare.acknowledge(target("b1"), {})).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
-    await expect(bare.acknowledge([{ input: "steer-1", treatment: "later-step", targets: [{ kind: "todo", id: "t" }] }], {})).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
+    await expect(bare.acknowledge(target("b1"), offered)).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
+    await expect(bare.acknowledge([{ input: "steer-1", treatment: "later-step", targets: [{ kind: "todo", id: "t" }] }], offered)).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
     expect(() => bare.inputRefs(["steer-1"])).toThrowError(expect.objectContaining({ code: "AGENT_INPUT_NOT_READ" }));
   });
 });

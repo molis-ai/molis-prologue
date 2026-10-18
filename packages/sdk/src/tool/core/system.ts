@@ -193,6 +193,115 @@ const relativePath = (required: boolean, description: string): Record<string, un
   additionalProperties: false,
 });
 
+/**
+ * 任务图的那几样工具：每一样都按编号读或写步骤。这一轮的名单里一样都没有，模型就无从知道哪一步叫什么。
+ */
+export const BOARD_TOOL_NAMES: readonly string[] = ["board-read", "board-plan", "board-revise", "board-report", "board-wait"];
+
+/**
+ * `acknowledge-inputs` 这一轮收哪几种**有条件的**目标。input、todo、pending 总是收。
+ * 说明与 schema 只写这一轮收的（`acknowledgeInputsParameters`），校验也照这一份拒（`AGENT_INPUT_REF_REJECTED`）。
+ */
+export interface AcknowledgementTargets {
+  /** App 注入了 `appRefs` 解析器。没注入就无从认，app-ref 一律拒。 */
+  readonly appRef: boolean;
+  /** 这一轮的名单里有任务图工具（`BOARD_TOOL_NAMES`）。 */
+  readonly boardNode: boolean;
+}
+
+/** 只看这一轮实际注入了什么、列了哪些工具（含只列名字的延后工具），不看角色或宿主是谁。 */
+export function acknowledgementTargets(turn: { readonly toolNames: readonly string[]; readonly appRefs: boolean }): AcknowledgementTargets {
+  return Object.freeze({ appRef: turn.appRefs, boardNode: turn.toolNames.some((name) => BOARD_TOOL_NAMES.includes(name)) });
+}
+
+/** 目标种类，按 schema 里的顺序；`offered` 是要条件的那几种。 */
+const ACK_TARGET_KINDS: readonly { readonly kind: string; readonly says: string; readonly offered?: keyof AcknowledgementTargets }[] = [
+  { kind: "input", says: "another input of this run" },
+  { kind: "app-ref", says: "a reference the app recognises", offered: "appRef" },
+  { kind: "board-node", says: "a step on a task board (give board)", offered: "boardNode" },
+  { kind: "todo", says: "an item of this run's todo list" },
+  { kind: "pending", says: "a question in this session (the id ask-user returned)" },
+];
+
+const offeredEntries = (targets: AcknowledgementTargets) =>
+  ACK_TARGET_KINDS.filter((one) => one.offered === undefined || targets[one.offered]);
+
+/** 这一轮收的目标种类，按 schema 里的顺序。 */
+export function offeredTargetKinds(targets: AcknowledgementTargets): readonly string[] {
+  return offeredEntries(targets).map((one) => one.kind);
+}
+
+/** `later-step` 可指的目标，只列这一轮收的：`board-node, todo or app-ref` 到只剩 `todo`。 */
+export function laterStepTargets(targets: AcknowledgementTargets): string {
+  const kinds = [...(targets.boardNode ? ["board-node"] : []), "todo", ...(targets.appRef ? ["app-ref"] : [])];
+  return kinds.length < 2 ? kinds.join("") : `${kinds.slice(0, -1).join(", ")} or ${kinds[kinds.length - 1]!}`;
+}
+
+/** `new-task` 可指的「已经建好的那件」，只列这一轮收的：`board-node / app-ref`；一种都不收时没有。 */
+export function newTaskTargets(targets: AcknowledgementTargets): string | undefined {
+  const kinds = [...(targets.boardNode ? ["board-node"] : []), ...(targets.appRef ? ["app-ref"] : [])];
+  return kinds.length < 1 ? undefined : kinds.join(" / ");
+}
+
+/**
+ * `acknowledge-inputs` 的参数：只写这一轮收的目标种类。两种都收时就是登记的那一份。
+ * 不收的那一种不出现在 enum、各处说明和 `board` 字段里；硬写进来，校验照旧拒。
+ */
+export function acknowledgeInputsParameters(targets: AcknowledgementTargets): Record<string, unknown> {
+  const created = newTaskTargets(targets);
+  return {
+    type: "object",
+    properties: {
+      items: {
+        type: "array",
+        minItems: 1,
+        description: "One entry per input; an input appears at most once per call. One invalid entry rejects the whole call.",
+        items: {
+          type: "object",
+          properties: {
+            input: { type: "string", description: "The id of the input, as given right after it." },
+            treatment: {
+              type: "string",
+              enum: ["apply-now", "later-step", "new-task", "needs-clarification", "not-adopted", "answered", "noted", "merged"],
+              description:
+                `apply-now: changes what you are doing now; later-step: handle at a later step (point at a ${laterStepTargets(targets)} target, or say which step in note); ` +
+                `new-task: a separate task (note says what${created === undefined ? "" : `, or point at the ${created} already created`}); ` +
+                "needs-clarification: you need the person to clarify (note says what, or point at the pending question you asked); " +
+                "not-adopted: you will not act on it (note says why); answered: it was a question and you answered; " +
+                "noted: recorded, changes nothing; merged: handled together with another input (input target).",
+            },
+            kind: { type: "string", enum: ["supplement", "correction", "constraint", "request", "question"] },
+            targets: {
+              type: "array",
+              description: `${offeredEntries(targets).map((one) => `${one.kind}: ${one.says}`).join("; ")}. At most 8.`,
+              items: {
+                type: "object",
+                properties: {
+                  kind: { type: "string", enum: [...offeredTargetKinds(targets)] },
+                  id: { type: "string" },
+                  ...(targets.boardNode ? { board: { type: "string", description: "board-node only: the id of the board the step is on." } } : {}),
+                },
+                required: ["kind", "id"],
+                additionalProperties: false,
+              },
+            },
+            impacts: {
+              type: "array",
+              description: "What you think it affects. Your claim, not an observed change.",
+              items: { type: "string", enum: ["objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint"] },
+            },
+            note: { type: "string", description: "One short sentence, at most 500 characters." },
+          },
+          required: ["input", "treatment"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["items"],
+    additionalProperties: false,
+  };
+}
+
 const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "list",
@@ -1495,58 +1604,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       "Say how you understand and will handle inputs the person gave you while you were working. " +
       "It is your own statement: it records nothing about what actually happened and changes nothing. " +
       "Refer to an input by the id given right after it. Only inputs you have already read can be acknowledged.",
-    parameters: {
-      type: "object",
-      properties: {
-        items: {
-          type: "array",
-          minItems: 1,
-          description: "One entry per input; an input appears at most once per call. One invalid entry rejects the whole call.",
-          items: {
-            type: "object",
-            properties: {
-              input: { type: "string", description: "The id of the input, as given right after it." },
-              treatment: {
-                type: "string",
-                enum: ["apply-now", "later-step", "new-task", "needs-clarification", "not-adopted", "answered", "noted", "merged"],
-                description:
-                  "apply-now: changes what you are doing now; later-step: handle at a later step (point at a board-node, todo or app-ref target, or say which step in note); " +
-                  "new-task: a separate task (note says what, or point at the board-node / app-ref already created); needs-clarification: you need the person to clarify (note says what, or point at the pending question you asked); " +
-                  "not-adopted: you will not act on it (note says why); answered: it was a question and you answered; " +
-                  "noted: recorded, changes nothing; merged: handled together with another input (input target).",
-              },
-              kind: { type: "string", enum: ["supplement", "correction", "constraint", "request", "question"] },
-              targets: {
-                type: "array",
-                description:
-                  "input: another input of this run; app-ref: a reference the app recognises; board-node: a step on a task board (give board); " +
-                  "todo: an item of this run's todo list; pending: a question in this session (the id ask-user returned). At most 8.",
-                items: {
-                  type: "object",
-                  properties: {
-                    kind: { type: "string", enum: ["input", "app-ref", "board-node", "todo", "pending"] },
-                    id: { type: "string" },
-                    board: { type: "string", description: "board-node only: the id of the board the step is on." },
-                  },
-                  required: ["kind", "id"],
-                  additionalProperties: false,
-                },
-              },
-              impacts: {
-                type: "array",
-                description: "What you think it affects. Your claim, not an observed change.",
-                items: { type: "string", enum: ["objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint"] },
-              },
-              note: { type: "string", description: "One short sentence, at most 500 characters." },
-            },
-            required: ["input", "treatment"],
-            additionalProperties: false,
-          },
-        },
-      },
-      required: ["items"],
-      additionalProperties: false,
-    },
+    parameters: acknowledgeInputsParameters({ appRef: true, boardNode: true }),
     // **只改这一跑内存里的一份说明账**，不落盘、不出网（事件由 Session 照常落账）。
     effectKind: "safe-read",
     needs: "agent",
