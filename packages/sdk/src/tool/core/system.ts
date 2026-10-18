@@ -1,6 +1,6 @@
 import type { AssembledModules } from "../../runtime/core/index.js";
 import type { ToolRegistration } from "./catalog.js";
-import type { PendingQuestionType } from "../../effect-policy/core/index.js";
+import { QUESTION_ID_PATTERN, type PendingQuestionType } from "../../effect-policy/core/index.js";
 
 /**
  * 系统工具闭集。**插件不能移除，压缩之后仍在。**
@@ -1615,7 +1615,11 @@ function typedAskUserParameters(types: readonly PendingQuestionType[], kinds: re
   const has = (type: PendingQuestionType): boolean => types.includes(type);
   const properties: Record<string, unknown> = {
     prompt: { type: "string", description: "The question to show." },
-    id: { type: "string", description: 'A short stable name to read the answer by, like "deadline".' },
+    // The pattern is the one the questionnaire check uses, so what the model is told is what is accepted.
+    id: {
+      type: "string",
+      description: `A short stable name to read the answer by, like "deadline" or "repeat_count". It must match ${QUESTION_ID_PATTERN.source}, and no two questions may share one.`,
+    },
     type: { type: "string", enum: [...types], description: types.map((type) => QUESTION_TYPE_HINTS[type]).join("; ") + "." },
     required: { type: "boolean", description: "Default true. Set false when the person may leave it empty." },
     help: { type: "string", description: "One line on what to fill in and why." },
