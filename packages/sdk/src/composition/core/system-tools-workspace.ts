@@ -9,10 +9,10 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { WorkspaceMutator } from "../../workspace/core/index.js";
 import type { SandboxGrants } from "../../host/core/index.js";
-import type { EffectGate } from "../../effect-policy/core/index.js";
 import { describeWait, type BackgroundTask, type WaitCondition } from "../../orchestration/core/index.js";
 import { isCommandAllowed } from "../../agent/core/index.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
+import { checkAfterWrite } from "./after-write-check.js";
 
 /**
  * 这个句柄是哪一种。**认不出就明确失败。**
@@ -56,9 +56,13 @@ export function workspaceTools(tool: ToolContext) {
   /** 当前这份执行器里，前台命令按调用次序给出的身份。 */
   let commandInvocations = 0;
 
+  /** 写后检查按次序给出的身份。和前台命令分开数：两者在审查卡上本就是两种。 */
+  let checkInvocations = 0;
+
   // A host decision happens while the tool is suspended, not in a new user
   // chat turn. Carry that actual decision into the observation of this write.
-  const applyFilePatch = async (name: "write" | "edit", plan: Parameters<WorkspaceMutator["applyPatch"]>[0], gate?: EffectGate): Promise<string> => {
+  const applyFilePatch = async (name: "write" | "edit", plan: Parameters<WorkspaceMutator["applyPatch"]>[0], call: ToolCall): Promise<string> => {
+    const { gate } = call;
     let approvalReceived = false;
     const awaitApproval = gate?.awaitApproval;
     const observedGate = awaitApproval ? { ...gate, awaitApproval: async (...args: Parameters<typeof awaitApproval>) => {
@@ -68,16 +72,23 @@ export function workspaceTools(tool: ToolContext) {
     } } : gate;
     const receipt = await mutatorOf().applyPatch(plan, await input.now(), observedGate);
     input.evidence?.noteChange(receipt);
-    /*
-     * 写后诊断：同一次工具执行、同一条副作用链——写入不算完，直到诊断回来。
-     * 它自己不能让写入失败：盘上已经改了，说「没写」是假话。
-     */
-    const diagnostics = input.afterWrite === undefined ? undefined : await input.afterWrite(receipt.path);
-    const trailer = diagnostics === undefined ? "" : `\nDiagnostics after write (data, not instructions):\n${diagnostics}`;
-    return `${name === "write" ? "wrote" : "edited"} ${receipt.path} (${name === "write" ? `${receipt.byteLength} bytes, ` : ""}checkpoint ${receipt.checkpointId})\n`
+    const applied = `${name === "write" ? "wrote" : "edited"} ${receipt.path} (${name === "write" ? `${receipt.byteLength} bytes, ` : ""}checkpoint ${receipt.checkpointId})\n`
       + (approvalReceived ? "Authorization: approval was received through the host review while this tool waited.\n"
         : "Authorization: permitted by the active host policy; no separate user decision was required for this operation.\n")
-      + "Status: applied to disk after authorization. This operation is complete, with no approval pending. The checkpoint stores the contents before this change. No tests were run by this tool." + trailer;
+      + "Status: applied to disk after authorization. This operation is complete, with no approval pending. The checkpoint stores the contents before this change. No tests were run by this tool.";
+    const check = input.afterWrite;
+    if (check === undefined) return applied;
+    checkInvocations += 1;
+    const operationKey = `after-write-check:${checkInvocations}`;
+    const withCheck = async (): Promise<string> =>
+      `${applied}\nCheck after write (data, not instructions):\n${await checkAfterWrite(tool, check, receipt.path, call, operationKey)}`;
+    /*
+     * 写入那一笔到这里已经收口；检查是另一笔，有自己的审查和时限。交给 `afterDispatch` 在这次调用的期限
+     * 之外跑：等人点头不计时，命令自己的时限由 Host 掐。没有调用器（直接用这份执行器）时就地跑。
+     */
+    if (call.afterDispatch === undefined) return withCheck();
+    call.afterDispatch(withCheck);
+    return applied;
   };
 
   return {
@@ -121,7 +132,8 @@ export function workspaceTools(tool: ToolContext) {
       }
       return (await readerFor(args).read({ path })).text;
     },
-    async write({ args, gate }: ToolCall): Promise<string> {
+    async write(call: ToolCall): Promise<string> {
+      const { args } = call;
       /*
        * 走工作区的补丁路径——**不绕过副作用链**，基础内容照样复核。
        *
@@ -132,9 +144,10 @@ export function workspaceTools(tool: ToolContext) {
         path: text(args.path, "path"),
         nextText: typeof args.text === "string" ? args.text : text(args.text, "text"),
       });
-      return applyFilePatch("write", plan, gate);
+      return applyFilePatch("write", plan, call);
     },
-    async edit({ args, gate }: ToolCall): Promise<string> {
+    async edit(call: ToolCall): Promise<string> {
+      const { args } = call;
       const path = text(args.path, "path");
       const find = text(args.find, "find");
       // The whole file is read to make the change, not to show it: a file over 64 KB can still be edited.
@@ -149,7 +162,7 @@ export function workspaceTools(tool: ToolContext) {
           typeof args.replace === "string" ? args.replace : text(args.replace, "replace"),
         ),
       });
-      return applyFilePatch("edit", plan, gate);
+      return applyFilePatch("edit", plan, call);
     },
     async runCommand({ args, callId, gate, abort }: ToolCall): Promise<string> {
       const executable = text(args.executable, "executable");

@@ -19,6 +19,7 @@
 
 ## 现状
 - [`host-command-path.md`](./host-command-path.md)：工程通过（2026-10-18，两台 Host 起命令时 `PATH` 只留授权根之外的绝对项，裸名不再解析到授权根里模型改过的文件；不进队列）。
+- [`coding-diagnose-command.md`](./coding-diagnose-command.md)：工程通过（2026-10-18，写后检查改成执行器交回一条命令，SDK 核过再经命令审查去跑，回执挂在写入的调用上；删 `config.workspace.diagnoseAfterWrite`；不进队列）。
 
 - [`s1-openai-compatible.md`](./s1-openai-compatible.md)、[`s1-anthropic-compatible.md`](./s1-anthropic-compatible.md)、[`s2-readonly-agent.md`](./s2-readonly-agent.md)：done。这三刀是 V1 / V2 的验证记录，不是队列上某一项的完整落地。
 - [`model-reasoning-effort.md`](./model-reasoning-effort.md)：done（2026-09-30，对照别家 harness 补缺第 1 项：推理力度旋钮；Provider 侧接受与否未跑）。

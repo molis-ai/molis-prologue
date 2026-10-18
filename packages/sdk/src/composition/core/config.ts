@@ -165,8 +165,6 @@ export interface ModuleConfig {
      * 几条形状配不掉。不合法或会灾难性回溯的模式让 `createRuntime` 失败。
      */
     secretPatterns?: readonly string[];
-    /** 写后诊断：每次 write / edit 落盘后调编码包的 `coding.diagnose-after-write`。**默认关。** */
-    diagnoseAfterWrite?: boolean;
     /**
      * 补丁租约被别的窗口占着时最多等多久（毫秒）。**默认 `0`：不等，立刻报 `LEASE_HELD`。**
      * 大于零时登记排队、轮到再写；等到头报 `LEASE_WAIT_TIMEOUT`。等到之后 Host 仍核基础内容，不覆盖。
@@ -274,7 +272,7 @@ export interface ResolvedConfig {
   readonly source: SourceLimits;
   readonly character: Readonly<{ includeBuiltIns: boolean }>;
   readonly memory: Readonly<{ extraction: boolean }>;
-  readonly workspace: Readonly<{ secretPatterns: readonly string[]; diagnoseAfterWrite: boolean; leaseWaitMs: number }>;
+  readonly workspace: Readonly<{ secretPatterns: readonly string[]; leaseWaitMs: number }>;
   readonly model: Readonly<{
     tokenBudget: number | undefined;
     reasoningEffort: ReasoningEffort | undefined;
@@ -371,7 +369,6 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   // 额外密钥模式默认一条都没有；内置名单不在这里，它不是配置。
   workspace: Object.freeze({
     secretPatterns: Object.freeze([]) as readonly string[],
-    diagnoseAfterWrite: false,
     // 默认不等：排队是「多窗口同时改」那个场景的习惯，不是每个 App 的。
     leaseWaitMs: 0,
   }),

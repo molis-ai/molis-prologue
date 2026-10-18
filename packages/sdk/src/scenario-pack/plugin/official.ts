@@ -179,16 +179,17 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
       lockOn: ["path"],
     }),
     /*
-     * 写后诊断。**SDK 不内置语言服务器**——跑 tsc、eslint 还是 LSP 是执行器的事。
-     * 开关 `config.workspace.diagnoseAfterWrite`（默认关）打开后，每次 write / edit
-     * 落盘就在同一次工具执行里经同一道门调它，结果拼进这次写入的观察。
-     * **可选缝**：不在 `needs.executors` 里，缺了只是这一样标不可用。
+     * 写后检查。**SDK 不内置语言服务器**——跑 tsc、eslint 还是 LSP 由执行器定，但执行器**只解析不执行**：
+     * 拿到写入的路径，回 JSON 的 `{ "command": { executable, argv, cwd?, timeoutMs? } }`（`executable` 是裸名，Host 按 PATH 找）或
+     * `{ "unchecked": "<原因>" }`。包声明了它、会话给了执行器，每次 write / edit 落盘后 SDK 核过这条命令，
+     * 再经命令审查去跑，事实拼进这次写入的观察（`composition/core/after-write-check.ts`）。
+     * **可选缝**：不在 `needs.executors` 里，缺了就是不查。
      */
     tool({
       name: "coding.diagnose-after-write",
       description:
-        "Report diagnostics (type errors, lint findings) for a file that was just written. Read-only analysis; " +
-        "runs after each write on the same effect chain when the App turns it on.",
+        "Resolve the App's check command for a file that was just written. The SDK reviews and runs that command after " +
+        "each write or edit; calling this directly only returns the command, and nothing runs.",
       parameters: OBJECT({ path: { type: "string" } }, ["path"]),
       effectKind: "safe-read",
       executor: CODING_EXECUTORS.diagnostics,

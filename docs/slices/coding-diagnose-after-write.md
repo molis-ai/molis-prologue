@@ -1,6 +1,6 @@
 # 写后诊断回灌：编码包声明、插件出执行器，SDK 不内置语言服务器；默认关；和写后格式化同一条副作用链
 
-> 状态：done（2026-09-30）。队列项：[场景包](../product/requirements/modules/scenario-pack/pack.md)「官方编码包必须贡献什么」加第五样；来源是 2026-09-30 对照别家 harness 的第 16 项。
+> 状态：done（2026-09-30）；2026-10-18 由 [`coding-diagnose-command.md`](./coding-diagnose-command.md) 改成执行器交回命令、删全局开关，下面写的是当时的做法。队列项：[场景包](../product/requirements/modules/scenario-pack/pack.md)「官方编码包必须贡献什么」加第五样；来源是 2026-09-30 对照别家 harness 的第 16 项。
 
 ## 完成后能做什么
 

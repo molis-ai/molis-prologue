@@ -489,10 +489,15 @@ export interface SystemToolInput {
    */
   readonly inputRefs?: (ids: readonly string[]) => readonly InputPointer[];
   /**
-   * 写后诊断：`write` / `edit` 落盘之后、这次工具执行还没返回时调一次，回来的
-   * 字拼进这次写入的观察。**不给就不调**（默认关）；它自己不能让写入失败。
+   * 写后检查：`write` / `edit` 落盘之后问一次「这一份该跑哪条命令」，核过再经命令审查去跑，事实拼进这次写入的
+   * 观察（`after-write-check.ts`）。**不给就不问**：会话的包没声明那一样，或这条会话没给它的执行器。
    */
-  readonly afterWrite?: (path: string) => Promise<string | undefined>;
+  readonly afterWrite?: Readonly<{
+    /** 执行器的原话：JSON 的 `{ command }` 或 `{ unchecked }`。核在跑之前，不在这里。 */
+    resolve(path: string): Promise<string>;
+    /** 检查自带时限的上界（`config.tool.maxTimeoutMs`）。 */
+    maxTimeoutMs: number;
+  }>;
   readonly readImage?: (path: string) => Promise<{
     readonly ref: string;
     readonly mediaType: string;
