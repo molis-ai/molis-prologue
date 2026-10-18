@@ -174,7 +174,8 @@ export interface QuestionnaireProblem {
 type Answer = QuestionnaireAnswer["answers"][number];
 type Flaw = Readonly<{ reason: QuestionnaireProblemReason; message: string }>;
 
-const ID_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+/** What a question's id must look like. The ask-user tool states this same pattern to the model, so the two cannot drift. */
+export const QUESTION_ID_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -607,7 +608,7 @@ export function assertQuestionsAreBounded(questions: readonly PendingQuestion[] 
     }
     const type = questionType(one);
     if (one.id !== undefined) {
-      if (!ID_PATTERN.test(one.id) || ids.has(one.id)) {
+      if (!QUESTION_ID_PATTERN.test(one.id) || ids.has(one.id)) {
         malformed(`Question ${one.index}'s id must be unique and look like "deadline" or "repeat_count".`);
       }
       ids.add(one.id);

@@ -427,6 +427,40 @@ describe("Agent 循环里的带类型的题", () => {
     await runtime.shutdown();
   });
 
+  it("题的 id 照说明写就能问出来，不照说明写就当场失败：说明里写的格式就是校验用的那一个", async () => {
+    // What the model is told, read from the tool as the run hands it over.
+    const told = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice"] } } });
+    const id = (told.systemTools.find((one) => one.name === "ask-user")!.registration.parameters as {
+      properties: { questions: { items: { properties: { id: { description: string } } } } };
+    }).properties.questions.items.properties.id.description;
+    await told.shutdown();
+    const stated = /must match (\^\S+\$)/.exec(id)?.[1];
+    expect(stated, id).toBeDefined();
+    const pattern = new RegExp(stated!);
+    // The description's own examples, and ids either side of each part of the pattern.
+    const examples = [...id.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
+    expect(examples).toEqual(["deadline", "repeat_count"]);
+    const ids = [...examples, "a", "x".repeat(32), "yaml-lib", "Deadline", "1st", "x".repeat(33), "repeat count", ""];
+    expect(ids.some((one) => pattern.test(one)) && ids.some((one) => !pattern.test(one))).toBe(true);
+
+    for (const one of ids) {
+      const options = [{ label: "是" }, { label: "否" }];
+      const asked = await run({ why: "?", questions: [{ id: one, prompt: "要吗？", options }] }, ["choice"]);
+      await waitUntil(() => asked.seen.some((event) => event.type === "awaiting-input" || event.type === "tool-result"));
+      const waiting = asked.seen.some((event) => event.type === "awaiting-input");
+      expect(waiting, `${JSON.stringify(one)}: ${asked.result()}`).toBe(pattern.test(one));
+      if (!waiting) expect(asked.result()).toMatch(/^TOOL_ARGUMENTS_INVALID: Question 0's id /);
+      await asked.runtime.shutdown();
+    }
+
+    // "no two questions may share one": the same good id twice is refused.
+    const twice = await run({ why: "?", questions: [{ id: "deadline", prompt: "哪天？", options: [{ label: "今天" }] }, { id: "deadline", prompt: "几点？", options: [{ label: "上午" }] }] }, ["choice"]);
+    await waitUntil(() => twice.seen.some((event) => event.type === "tool-result"));
+    expect(twice.result()).toMatch(/^TOOL_ARGUMENTS_INVALID: Question 1's id /);
+    expect(twice.seen.some((event) => event.type === "awaiting-input")).toBe(false);
+    await twice.runtime.shutdown();
+  });
+
   it("App 没声明题型时保持原来的解析：题仍是选择题，旧 App 的行为不变", async () => {
     const { runtime, seen } = await run({ why: "?", questions: [{ prompt: "哪天", type: "date", options: ["今天"] }] }, undefined);
     await waitUntil(() => seen.some((one) => one.type === "awaiting-input" || one.type === "tool-result"));
