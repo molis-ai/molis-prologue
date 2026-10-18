@@ -30,7 +30,7 @@ loop-model-call（提前开跑）/ loop-tools（Tool 那道门）/ loop-reply（
 → invoker → toolRunner.findTools（只在这一轮延后的那几个里找）
 ```
 
-- 摆不摆出它、收不收它的调用，是同一个判据：这一轮还有只列了名字的（`listedToolNames`，即 `declaredSplit().deferred`）。
+- 摆不摆出它、收不收它的调用，是同一个判据：这一轮还有只列了名字的（`listedToolNames`，即 `declaredSplit().split.deferred`）。
 - 写主人不变：`tools-found` 仍由这一跑的工具执行器写。
 
 ## 四层

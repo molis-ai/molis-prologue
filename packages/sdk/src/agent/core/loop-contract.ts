@@ -69,6 +69,11 @@ export interface AgentLoopInput {
      */
     readonly toolSpecs: () => readonly ToolSpec[];
     /**
+     * 组这一次请求时取的那份工具名单：和 `toolSpecs` 同一份，只在组请求（`prepareWire`）那一刻调，重试、换备选各一次。
+     * 装配根借这一刻把同一次算出的东西冻成这一轮的：`acknowledge-inputs` 的说明和校验认同一份请求。不给就用 `toolSpecs`。
+     */
+    readonly requestTools?: () => readonly ToolSpec[];
+    /**
      * 这一轮**只列了名字**的延后工具（名字在 `find-tools` 的说明里）。请求不带它们的形状，模型照名字直接调照收，
      * 参数仍按真 schema 核。同样每一轮现取。不给就是没有。
      */

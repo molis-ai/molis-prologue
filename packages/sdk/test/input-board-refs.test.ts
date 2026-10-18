@@ -600,7 +600,7 @@ describe("board-node 目标与绑定的板（绑定由调用方在 at.binding �
   };
   const target = (board: string) => [{ input: "steer-1", treatment: "later-step", targets: [{ kind: "board-node", board, id: "a" }] }];
   // 这一轮两种有条件的目标都提了（列了任务图工具、注入了解析器）：这里核的是绑定与读口。
-  const offered = { targets: { appRef: true, boardNode: true } };
+  const offered = { targets: { appRef: true, boardNode: true, todo: true } };
 
   it("没绑定：只核存在；绑定了：只能指绑定的那块板，别的板上的节点即使存在也拒绝，零落账", async () => {
     const free = ledger();

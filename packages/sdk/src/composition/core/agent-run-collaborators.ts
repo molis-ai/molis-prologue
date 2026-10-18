@@ -215,6 +215,8 @@ export function wireRunCollaborators(
     emit: (event) => runCells.emitToRun?.(event),
     newId: () => `todo-${(todoSeq += 1)}`,
   });
+  // `acknowledge-inputs` 这一轮提不提 todo，看名单之外还看它（见 `acknowledgementTargets`）。
+  runCells.hasTodos = () => todo.items.length > 0;
   /*
    * 观察上限用**这一次**那份：包配得动它。
    *

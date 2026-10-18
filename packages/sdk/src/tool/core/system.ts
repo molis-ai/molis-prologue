@@ -199,7 +199,7 @@ const relativePath = (required: boolean, description: string): Record<string, un
 export const BOARD_TOOL_NAMES: readonly string[] = ["board-read", "board-plan", "board-revise", "board-report", "board-wait"];
 
 /**
- * `acknowledge-inputs` 这一轮收哪几种**有条件的**目标。input、todo、pending 总是收。
+ * `acknowledge-inputs` 这一轮收哪几种**有条件的**目标。input、pending 总是收。
  * 说明与 schema 只写这一轮收的（`acknowledgeInputsParameters`），校验也照这一份拒（`AGENT_INPUT_REF_REJECTED`）。
  */
 export interface AcknowledgementTargets {
@@ -207,11 +207,21 @@ export interface AcknowledgementTargets {
   readonly appRef: boolean;
   /** 这一轮的名单里有任务图工具（`BOARD_TOOL_NAMES`）。 */
   readonly boardNode: boolean;
+  /** 这一轮的名单里有 `update-todo`，或者算这一份时这一跑的待办清单不是空的。两样都没有，就没有哪一项可指。 */
+  readonly todo: boolean;
 }
 
-/** 只看这一轮实际注入了什么、列了哪些工具（含只列名字的延后工具），不看角色或宿主是谁。 */
-export function acknowledgementTargets(turn: { readonly toolNames: readonly string[]; readonly appRefs: boolean }): AcknowledgementTargets {
-  return Object.freeze({ appRef: turn.appRefs, boardNode: turn.toolNames.some((name) => BOARD_TOOL_NAMES.includes(name)) });
+/** 只看这一轮实际注入了什么、列了哪些工具（含只列名字的延后工具）、清单里有没有项，不看角色或宿主是谁。 */
+export function acknowledgementTargets(turn: {
+  readonly toolNames: readonly string[];
+  readonly appRefs: boolean;
+  readonly todos: boolean;
+}): AcknowledgementTargets {
+  return Object.freeze({
+    appRef: turn.appRefs,
+    boardNode: turn.toolNames.some((name) => BOARD_TOOL_NAMES.includes(name)),
+    todo: turn.todos || turn.toolNames.includes("update-todo"),
+  });
 }
 
 /** 目标种类，按 schema 里的顺序；`offered` 是要条件的那几种。 */
@@ -219,7 +229,7 @@ const ACK_TARGET_KINDS: readonly { readonly kind: string; readonly says: string;
   { kind: "input", says: "another input of this run" },
   { kind: "app-ref", says: "a reference the app recognises", offered: "appRef" },
   { kind: "board-node", says: "a step on a task board (give board)", offered: "boardNode" },
-  { kind: "todo", says: "an item of this run's todo list" },
+  { kind: "todo", says: "an item of this run's todo list", offered: "todo" },
   { kind: "pending", says: "a question in this session (the id ask-user returned)" },
 ];
 
@@ -231,10 +241,11 @@ export function offeredTargetKinds(targets: AcknowledgementTargets): readonly st
   return offeredEntries(targets).map((one) => one.kind);
 }
 
-/** `later-step` 可指的目标，只列这一轮收的：`board-node, todo or app-ref` 到只剩 `todo`。 */
-export function laterStepTargets(targets: AcknowledgementTargets): string {
-  const kinds = [...(targets.boardNode ? ["board-node"] : []), "todo", ...(targets.appRef ? ["app-ref"] : [])];
-  return kinds.length < 2 ? kinds.join("") : `${kinds.slice(0, -1).join(", ")} or ${kinds[kinds.length - 1]!}`;
+/** `later-step` 可指的目标，只列这一轮收的：`board-node, todo or app-ref` 到只剩一种；一种都不收时没有，只能在 note 里说哪一步。 */
+export function laterStepTargets(targets: AcknowledgementTargets): string | undefined {
+  const kinds = [...(targets.boardNode ? ["board-node"] : []), ...(targets.todo ? ["todo"] : []), ...(targets.appRef ? ["app-ref"] : [])];
+  if (kinds.length < 1) return undefined;
+  return kinds.length < 2 ? kinds[0]! : `${kinds.slice(0, -1).join(", ")} or ${kinds[kinds.length - 1]!}`;
 }
 
 /** `new-task` 可指的「已经建好的那件」，只列这一轮收的：`board-node / app-ref`；一种都不收时没有。 */
@@ -244,11 +255,12 @@ export function newTaskTargets(targets: AcknowledgementTargets): string | undefi
 }
 
 /**
- * `acknowledge-inputs` 的参数：只写这一轮收的目标种类。两种都收时就是登记的那一份。
+ * `acknowledge-inputs` 的参数：只写这一轮收的目标种类。三种都收时就是登记的那一份。
  * 不收的那一种不出现在 enum、各处说明和 `board` 字段里；硬写进来，校验照旧拒。
  */
 export function acknowledgeInputsParameters(targets: AcknowledgementTargets): Record<string, unknown> {
   const created = newTaskTargets(targets);
+  const later = laterStepTargets(targets);
   return {
     type: "object",
     properties: {
@@ -264,7 +276,7 @@ export function acknowledgeInputsParameters(targets: AcknowledgementTargets): Re
               type: "string",
               enum: ["apply-now", "later-step", "new-task", "needs-clarification", "not-adopted", "answered", "noted", "merged"],
               description:
-                `apply-now: changes what you are doing now; later-step: handle at a later step (point at a ${laterStepTargets(targets)} target, or say which step in note); ` +
+                `apply-now: changes what you are doing now; later-step: handle at a later step (${later === undefined ? "" : `point at a ${later} target, or `}say which step in note); ` +
                 `new-task: a separate task (note says what${created === undefined ? "" : `, or point at the ${created} already created`}); ` +
                 "needs-clarification: you need the person to clarify (note says what, or point at the pending question you asked); " +
                 "not-adopted: you will not act on it (note says why); answered: it was a question and you answered; " +
@@ -1604,7 +1616,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       "Say how you understand and will handle inputs the person gave you while you were working. " +
       "It is your own statement: it records nothing about what actually happened and changes nothing. " +
       "Refer to an input by the id given right after it. Only inputs you have already read can be acknowledged.",
-    parameters: acknowledgeInputsParameters({ appRef: true, boardNode: true }),
+    parameters: acknowledgeInputsParameters({ appRef: true, boardNode: true, todo: true }),
     // **只改这一跑内存里的一份说明账**，不落盘、不出网（事件由 Session 照常落账）。
     effectKind: "safe-read",
     needs: "agent",

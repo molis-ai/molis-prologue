@@ -109,8 +109,10 @@ type InputTarget =
   | 其余 | 不变 | 不变 |
 
 - 校验顺序：形状与闭集 → 输入已读到 → `input` 目标 → 这一轮不收的种类 → `todo` → `board-node` → `pending` → `app-ref`（问 App 的放最后，前面任何一项不过就不白叫）。每个不同的节点 / 问题只读一次，不跨调用缓存。
-- **这一轮只提收的目标（I16，2026-10-18 补）：** `app-ref` 只在 App 注入了 `appRefs` 解析器时收，`board-node` 只在这一轮给模型的名单里有任务图工具（`board-read` / `board-plan` / `board-revise` / `board-report` / `board-wait`，只列名字的延后工具也算）时收；`input` / `todo` / `pending` 照旧总是收。不收的那一种不出现在目标的 enum、`later-step` / `new-task` / `targets` 的说明和 `board` 字段里，按处理方式必填的报错与「目标种类写错」的报错也只点收的那几种。硬写进来照旧 `AGENT_INPUT_REF_REJECTED`，整次零落账，不问解析器、不读板。两种都收时参数就是登记的那一份，一个字节不差。
-  - 判据只有一处：`acknowledgementTargets({ toolNames, appRefs })`（`tool/core/system.ts`），只看这一轮实际注入了什么、列了哪些工具，不看角色或宿主是谁。这一轮的参数由 `acknowledgeInputsParameters(targets)` 现算（`bindAgentTools` 的 `splitSpecs`，`composition/core/agent-run-recipe.ts`），校验拿同一次算出的 `targets`（`agent-run-tool-runner.ts` 交给说明账的 `acknowledge`）。登记的那一份照旧全列，`runtime.systemTools` 上看到的不变。
+- **这一轮只提收的目标（I16，2026-10-18 补）：** `app-ref` 只在 App 注入了 `appRefs` 解析器时收，`board-node` 只在这一轮给模型的名单里有任务图工具（`board-read` / `board-plan` / `board-revise` / `board-report` / `board-wait`，只列名字的延后工具也算）时收，`todo` 只在这一轮的名单里有 `update-todo`、或者组这一次请求时这一跑的清单不是空的时收（统筹 2026-10-18 改定）；`input` / `pending` 照旧总是收。不收的那一种不出现在目标的 enum、`later-step` / `new-task` / `targets` 的说明和 `board` 字段里，按处理方式必填的报错与「目标种类写错」的报错也只点收的那几种。硬写进来照旧 `AGENT_INPUT_REF_REJECTED`，整次零落账，不问解析器、不读板、不读清单。三种都收时参数就是登记的那一份，一个字节不差。
+  - 判据只有一处：`acknowledgementTargets({ toolNames, appRefs, todos })`（`tool/core/system.ts`），只看这一轮实际注入了什么、列了哪些工具、清单里有没有项，不看角色或宿主是谁。这一轮的参数由 `acknowledgeInputsParameters(targets)` 现算（`bindAgentTools` 的 `splitSpecs`，`composition/core/agent-run-recipe.ts`）。登记的那一份照旧全列，`runtime.systemTools` 上看到的不变。
+  - **说明和校验认同一次请求。** 循环组请求（`prepareWire`）时取工具名单走 `recipe.requestTools`（重试、换备选各一次），它和 `toolSpecs` 是同一份名单，顺手把同一次算出的 `targets` 冻进 `runCells.acknowledgementTargets`；`agent-run-tool-runner.ts` 交给说明账 `acknowledge` 的就是这一份，不在调用时另算。所以一轮中途 App 才写进清单的、同一批里接管或授权换了名单的，这一轮照样按请求里那一份：说明里没有 `todo`，硬写就拒；下一次请求才提、才收。这是保守的做法：宁可拒一次说明里没提的，也不收说明之外的。换掉了 `agent-loop`、又从不调 `requestTools` 的循环，校验才退回调用时现算。
+  - **三种都不收时 `later-step` 只剩 `note`：** 说明写「say which step in note」，不带目标也不带 `note` 的报错写「needs a note saying which step」。处理方式本身照旧提（I6 的理由不变：没有可指的步骤时 `note` 仍是对的写法）。
 
 ### 待办的编号
 
@@ -319,7 +321,7 @@ interface InputReceipt {
 | I13 | 账上说不清的问题记 `unresolved`，不猜 | 宿主崩溃时执行体没拿到结果，账上没有落定事件；记成 open 会永远挂着，记成 cancelled 是猜。`unresolved` 如实说「这本账不知道，以 Pending 为准」 | 投影里读 Pending（投影是纯函数，只读账） |
 | I14 | `about` 在 model 与 effect-policy 里写成结构类型 | `InputRef` 在 session，session 已依赖 model；类型引用也算依赖方向，成环会被现行结构测试拒 | 把 `InputRef` 挪到 kernel（改 P2a 的形状，归采用线） |
 | I15 | 「稍后」重开不在本刀 | 代码里只有审批能被「稍后」重开，`ask-user` 的问题不能；审批不带 `about` | 为对称预先在重开路径上抄 `about`（没有能走到的用例） |
-| I16 | `acknowledge-inputs` 只写这一轮收的目标种类：注入了解析器才有 `app-ref`，名单里有任务图工具才有 `board-node`；不收的硬写进来 `AGENT_INPUT_REF_REJECTED`（2026-10-18 补） | 说明只写校验收的（统筹 2026-10-18 定，与 prologue#46 同一条原则）。Molis 没有注入解析器，业务角色的名单里也没有板工具，原来的参数却照样教模型「指一个 app-ref / board-node」，一指就整次被拒，模型只能从报错里才知道；条件只看这一轮实际有什么，同一份名单就是同一份参数，不额外让提示缓存失效 | 照旧全列、只靠报错纠正（模型先付一次失败）；按角色名或宿主名分支；由 App 注入一个什么都认的解析器（说明会指向不存在的对象） |
+| I16 | `acknowledge-inputs` 只写这一轮收的目标种类：注入了解析器才有 `app-ref`，名单里有任务图工具才有 `board-node`，名单里有 `update-todo` 或组这一次请求时清单不是空的才有 `todo`；不收的硬写进来 `AGENT_INPUT_REF_REJECTED`；校验认组请求时冻住的那一份（2026-10-18 补，`todo` 同日改定） | 说明只写校验收的（统筹 2026-10-18 定，与 prologue#46 同一条原则）。Molis 没有注入解析器，业务角色的名单里也没有板工具，原来的参数却照样教模型「指一个 app-ref / board-node」，一指就整次被拒，模型只能从报错里才知道；条件只看这一轮实际有什么，同一份名单就是同一份参数，不额外让提示缓存失效。`todo` 先定照旧提（prologue#49），统筹同日改成只在这一轮收得下时才提：不列 `update-todo` 的一轮自己写不了清单，清单又空着时，提了就是教模型去指一个不存在的东西（molis-work#723 的计数里，两个不列 `update-todo` 的角色硬写的 `todo` 目标 9 次全拒，编号都是模型编的） | 照旧全列、只靠报错纠正（模型先付一次失败）；按角色名或宿主名分支；由 App 注入一个什么都认的解析器（说明会指向不存在的对象）；`todo` 只看 `update-todo` 列没列（App 写的清单就指不到了）；校验在调用时现算（一轮中途写进清单的会被收下，而模型这一轮的说明里没有它） |
 
 ## 待统筹或用户决定
 
@@ -327,4 +329,4 @@ interface InputReceipt {
 - **请统筹确认范围：** `InputReceipt.questions`（含 `unresolved`）比分工单里列的多一项。理由：没有它，`pending-*` 事件对回执没有消费方，「需要你澄清 → 答了没有」画不出来；它只读账、不改 `state`。不同意就从本刀拿掉，事件照留。
 - **提给采用线核一下（不阻塞本刀）：** P1 合同第 188 行假定文本 / 问卷问题能被「稍后」重开（I15）。
 - **本线自定、记在这里：** I4–I7、I12–I15。I7 同批改本线的 Molis 需求书 §6.1 第 8 项。
-- **`todo` 照旧提（统筹 2026-10-18 定）：** 名单里没有 `update-todo` 的一轮照样提 `todo` 目标。清单上有这一条，校验就收，不管是谁写的，所以说明是真的；I16 只管每次都拒的种类。清单空着时模型仍去指，算模型能力，不是说明的毛病。
+- **`todo` 改为只在这一轮收得下时才提（统筹 2026-10-18 改定，取代 prologue#49 记的「照旧提」）：** 判据按每一轮算，「这一轮列了 `update-todo`，或者清单此刻不是空的」，写进 I16。一轮中途 App 才写进清单的这一轮照样不提，是有意的保守做法。
