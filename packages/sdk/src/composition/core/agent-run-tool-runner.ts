@@ -171,8 +171,10 @@ export function wireToolRunner(
         : {
             afterWrite: {
               maxTimeoutMs: config.tool.maxTimeoutMs,
-              resolve: async (path: string): Promise<string> => {
-                const answer = await executor({ registration: checker.registration, args: { path } });
+              answerWithinMs: checker.registration.timeoutMs,
+              runSignal: () => runSignal.current,
+              resolve: async (path: string, signal: AbortSignal): Promise<string> => {
+                const answer = await executor({ registration: checker.registration, args: { path }, signal });
                 return typeof answer === "string" ? answer : answer.text;
               },
             },

@@ -14,6 +14,9 @@ import { isCommandAllowed } from "../../agent/core/index.js";
 import type { EffectGate } from "../../effect-policy/core/index.js";
 import type { SystemToolInput, ToolCall, ToolContext } from "./system-tools-context.js";
 
+/** 这一跑停下了，检查没跑完。 */
+const STOPPED = "stopped (cancelled)";
+
 /** 命令那一半只认这几个键。`grants`、`escalate`、`envAllowlist` 都不是一次检查能要的。 */
 const COMMAND_KEYS: readonly string[] = ["executable", "argv", "cwd", "timeoutMs"];
 
@@ -77,7 +80,50 @@ function readCheckAnswer(text: string, maxTimeoutMs: number): { readonly command
 }
 
 /**
+ * 问执行器，等到它答、这一跑停下、或过了它登记的时限，先到的算。后两种把信号递给执行器，它迟到的回答丢掉，
+ * 不起进程；这一跑已经停了就不问。
+ */
+async function askChecker(
+  check: NonNullable<SystemToolInput["afterWrite"]>,
+  path: string,
+): Promise<{ readonly answer: string } | { readonly unchecked: string }> {
+  const run = check.runSignal();
+  if (run?.aborted === true) return { unchecked: STOPPED };
+  const asking = new AbortController();
+  let why: string | undefined;
+  let gaveUp!: () => void;
+  const givenUp = new Promise<undefined>((resolve) => {
+    gaveUp = () => resolve(undefined);
+  });
+  const giveUp = (reason: string) => {
+    if (why !== undefined) return;
+    why = reason;
+    gaveUp();
+    asking.abort();
+  };
+  const onRunStop = () => giveUp(STOPPED);
+  run?.addEventListener("abort", onRunStop, { once: true });
+  const timer = setTimeout(() => giveUp(`the checker did not answer within ${check.answerWithinMs} ms`), check.answerWithinMs);
+  try {
+    const answering = check.resolve(path, asking.signal);
+    // 放弃之后它才失败，也不算没人接的拒绝。
+    answering.catch(() => undefined);
+    const answer = await Promise.race([answering, givenUp]);
+    return answer === undefined ? { unchecked: why! } : { answer };
+  } catch (error) {
+    // 执行器的原话可能带路径或正文，只回码。
+    return { unchecked: isPrologueError(error) ? `${error.code}: ${error.safeMessage}` : "the checker's executor failed" };
+  } finally {
+    clearTimeout(timer);
+    run?.removeEventListener("abort", onRunStop);
+  }
+}
+
+/**
  * 问、核、跑、记，回这一次检查的事实（不带标题）。
+ *
+ * 跑着时这一跑停下：Run 的取消经 `mutator.abortForeground` 掐掉在途的命令（和 `run-command` 同一条），回执照实
+ * 记下它被停了。
  *
  * `operationKey` 让「同一条命令在同一跑里修完再查」成为新的一笔，审查卡上也看得出是写后检查。
  */
@@ -90,14 +136,9 @@ export async function checkAfterWrite(
 ): Promise<string> {
   const { input, mutatorOf } = tool;
   const notChecked = (why: string) => `not checked: ${why}`;
-  let answer: string;
-  try {
-    answer = await check.resolve(path);
-  } catch (error) {
-    // 执行器的原话可能带路径或正文，只回码。
-    return notChecked(isPrologueError(error) ? `${error.code}: ${error.safeMessage}` : "the checker's executor failed");
-  }
-  const read = readCheckAnswer(answer, check.maxTimeoutMs);
+  const asked = await askChecker(check, path);
+  if ("unchecked" in asked) return notChecked(asked.unchecked);
+  const read = readCheckAnswer(asked.answer, check.maxTimeoutMs);
   if ("unchecked" in read) return notChecked(read.unchecked);
   const { executable, argv, cwd, timeoutMs } = read.command;
   const line = [executable, ...argv].join(" ");

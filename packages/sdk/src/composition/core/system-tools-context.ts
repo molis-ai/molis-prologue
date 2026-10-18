@@ -493,8 +493,15 @@ export interface SystemToolInput {
    * 观察（`after-write-check.ts`）。**不给就不问**：会话的包没声明那一样，或这条会话没给它的执行器。
    */
   readonly afterWrite?: Readonly<{
-    /** 执行器的原话：JSON 的 `{ command }` 或 `{ unchecked }`。核在跑之前，不在这里。 */
-    resolve(path: string): Promise<string>;
+    /**
+     * 执行器的原话：JSON 的 `{ command }` 或 `{ unchecked }`。核在跑之前，不在这里。`signal` 在这一跑停下、或
+     * 过了 `answerWithinMs` 还没答时响；之后它的回答不再有人用。
+     */
+    resolve(path: string, signal: AbortSignal): Promise<string>;
+    /** 执行器最多答多久：这一样登记的 `timeoutMs`。检查在写入的期限之外跑，这一段要自己的上界。 */
+    answerWithinMs: number;
+    /** 这一跑的取消信号。没有就是这一次不在一条 Run 里。 */
+    runSignal(): AbortSignal | undefined;
     /** 检查自带时限的上界（`config.tool.maxTimeoutMs`）。 */
     maxTimeoutMs: number;
   }>;

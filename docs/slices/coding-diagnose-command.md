@@ -18,7 +18,8 @@
 write / edit 落盘 → evidence.noteChange → 写入的观察
   → 有 afterWrite（包声明 + 执行器在）才往下；没有就到此为止，一个字不加
   → 交给 afterDispatch：在这次调用的期限之外跑（没有调用器时就地跑）
-  → resolve(写入的路径) → 执行器回 JSON：{ "command": { executable, argv, cwd?, timeoutMs? } } 或 { "unchecked": "<原因>" }
+  → 这一跑已经停了就不问；否则 resolve(写入的路径, 信号) → 执行器回 JSON：{ "command": { executable, argv, cwd?, timeoutMs? } } 或 { "unchecked": "<原因>" }
+     // 最多等它登记的时限（30 秒）；这一跑停下或过了时限，信号响，不再等它，它迟到的回答丢掉
   → readCheckAnswer 核形状（拒在任何审查和进程之前）
   → prepareCommand（shell 字符串在这里拦，和 run-command 同一条）→ runCommand（workspace-command 审查、Effect、Host）
   → onCommandReceipt("<写入的 callId>:diagnostics", 回执)  // 一次写入只有这一张
@@ -72,19 +73,25 @@ write / edit 落盘 → evidence.noteChange → 写入的观察
 ## 正常 / 失败 / 取消 / 恢复
 
 - 正常：命令跑完 → `command: …`、`exit <码>`、`stdout:` / `stderr:` 原文，拼在写入观察后面；整份观察照常过 `config.tool.observation` 的截断，全文在资源里。
-- 失败：回答被拒、审查被拒或过期、超时、执行器炸了 → 写入照样成功，观察写「not checked: <原因>」；没进程就没回执，跑过的（含超时）有一张回执。回执存不下 → 观察照说，不把写入说成失败。
-- 取消：Run 停下时走现有的 `abortForeground`：等审查的撤回审查，在跑的停掉；停下之后派不出新命令（`prepareCommand` / `runCommand` 原有的那一道）。
+- 失败：回答被拒、审查被拒或过期、超时、执行器炸了、执行器过了登记的时限不答 → 写入照样成功，观察写「not checked: <原因>」；没进程就没回执，跑过的（含超时）有一张回执。回执存不下 → 观察照说，不把写入说成失败。
+- 取消：Run 停下时，按检查走到哪一步：
+  - 还没开始（写入落盘的那一刻停下）：不问执行器，观察写「not checked: stopped (cancelled)」。
+  - 执行器在解析：递给它的信号响，不再等它；它迟到的回答丢掉，零审查、零进程、零回执，观察照上一条写。
+  - 在等审查：审查撤回。现有两条路都会撤回：`abortForeground` 撤回等着的那一笔；写入调用等人那一步带着 Run 的信号，醒来后由 mutator 的那道门撤回。两条只在这一段重合。
+  - 命令在跑：`abortForeground` 掐掉在途的命令（和 `run-command` 同一条），观察写「not checked: stopped (cancelled)」，回执照实记下它被停了（`stopReason: "cancelled"`）。
+  - 不订阅写入调用的 `abort`：那是这一次调用的工具期限，`invoke.ts` 在 `collectResult` 之前就 `deadline.clear()` 了，检查跑的时候它不会再响。
 - 恢复：无新增状态。
 
 ## 验证与完成标准
 
 1. `pnpm exec tsc -p tsconfig.typecheck.json --noEmit`。
-2. `vitest run` 全部非 live 用例；`coding-diagnose-after-write.test.ts` 覆盖：没声明 / 缺执行器零调用零文字、跑通且回执一张、四类拒绝零进程零审查、审查被拒写入与回执都在、超时、截断、执行器的三种坏回答、取消时撤回审查。
+2. `vitest run` 全部非 live 用例；`coding-diagnose-after-write.test.ts` 覆盖：没声明 / 缺执行器零调用零文字、跑通且回执一张、四类拒绝零进程零审查、审查被拒写入与回执都在、超时、截断、执行器的三种坏回答、执行器过时不答；取消分四段（检查开始前、解析时、等审查时、命令在跑时）。
 3. 变异：每条用例各对应一处改动，记红绿。
 4. 真实 Host：`coding-diagnose-after-write.live.test.ts`（执行器回裸名 `node --check <path>`，SDK 经 Node Host 真跑）。
 
 ## 落地记录
 
-- 代码：`composition/core/after-write-check.ts`（读回答、核、跑、写事实）；`SystemToolInput.afterWrite` 改成 `{ resolve(path), maxTimeoutMs }`；`applyFilePatch` 写好观察后把检查交给 `afterDispatch`；装配根按「包声明 + 有人答」给这个字段，执行器走和 `handOff` 同一条让位顺序；删 `config.workspace.diagnoseAfterWrite`；`host-call-sites` 的表里登记新文件（它调的是 `mutatorOf().runCommand`）。
-- 证据：`coding-diagnose-after-write.test.ts` 26 条。23 条时在 main 上 19 红（另 3 条在 main 上因开关默认关而绿，靠变异证明敏感；包形状 1 条两边都绿），之后补的模式检查（2 条）与绝对路径拒绝（1 条）各有变异证明。23 处变异 22 处有红；`abortForeground` 不撤回审查那一处活下来：Run 的取消信号绑在等人那一步上，也会撤回审查，两条都去掉才红（两条都是原有代码）。全部非 live 用例 208 个文件、2843 条全过、无类型错误；两份 `tsc` 过。
+- 代码：`composition/core/after-write-check.ts`（读回答、核、跑、写事实）；`SystemToolInput.afterWrite` 改成 `{ resolve(path, signal), answerWithinMs, runSignal(), maxTimeoutMs }`；`applyFilePatch` 写好观察后把检查交给 `afterDispatch`；装配根按「包声明 + 有人答」给这个字段，执行器走和 `handOff` 同一条让位顺序；删 `config.workspace.diagnoseAfterWrite`；`host-call-sites` 的表里登记新文件（它调的是 `mutatorOf().runCommand`）。
+- 证据：`coding-diagnose-after-write.test.ts` 30 条。23 条时在 main 上 19 红（另 3 条在 main 上因开关默认关而绿，靠变异证明敏感；包形状 1 条两边都绿），之后补的模式检查（2 条）、绝对路径拒绝（1 条）、取消三段与执行器过时（4 条）各有变异证明。30 处变异 28 处有红，活下来的两处都是原有代码、都在重合的那一段：`abortForeground` 不撤回等着的审查（等人那一步带着 Run 的信号，醒来后照样撤回）；`abortForeground` 不记「这一跑停了」（在途命令各自记下的停止原因照样挡住派出，检查开始前那一道由这一刀自己看信号）。全部非 live 用例 208 个文件、2847 条全过、无类型错误；两份 `tsc` 过。
+- 统筹审查（d918e294）指出取消没接到解析那一段。查实：执行器拿不到信号；检查不带时限地等它，Run 停下要等执行器答完（实测挂住），不停也会一直等——原先经调用器时有工具期限兜着，这一刀改成直接调执行器时丢了。补上：信号递给执行器，等它最多它登记的时限，这一跑停下就不再等，检查开始前已停就不问。命令在跑时取消，d918e294 上已经由 `abortForeground` 掐掉（新用例在补代码之前就绿；去掉在途那一下就红），所以不另订阅。
 - 真实 Host：`coding-diagnose-after-write.live.test.ts` 在本机单独跑过（真实 Node Host；只用本机 node，不出网、不要密钥）：1 条过。别的 live 和整个 test 目录没跑。先试过「可执行文件只认绝对路径」：这个用例在 Node Host 上报 `COMMAND_DENIED: A command must be a bare executable name, not a path.`，所以改成审查之前拒掉带路径的。

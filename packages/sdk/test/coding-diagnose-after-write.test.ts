@@ -8,10 +8,12 @@ import {
   OFFICIAL_CODING_PACK,
   resolveModeLimits,
   type CommandReceipt,
+  type ExactRef,
   type ModelEvent,
   type PolicyRule,
   type PrologueHost,
   type ScenarioPack,
+  type Runtime,
   type ToolRegistration,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -58,6 +60,10 @@ async function startWrite(input: {
   readonly commands?: Readonly<Record<string, Partial<CommandReceipt>>>;
   /** 进程在 Host 那边跑多久（假钟上的毫秒）。 */
   readonly runsForMs?: number;
+  /** 进程一直跑，直到 Host 收到取消它的那一下。 */
+  readonly runsUntilCancelled?: boolean;
+  /** 写入在 Host 那边停住，等测试放行（`releaseWrite`）。 */
+  readonly holdsWrite?: boolean;
   readonly mode?: "build" | "debug";
 }) {
   const asked: Readonly<Record<string, unknown>>[] = [];
@@ -83,9 +89,37 @@ async function startWrite(input: {
   });
   // 进程那一层收到了什么：拒绝的那几条必须一条都没到这里。
   const processes: CommandRequest[] = [];
+  // Host 收到的取消：哪一条命令被掐了。
+  const cancels: string[] = [];
+  const running = new Map<string, () => void>();
+  const realCancel = host.cancelCommand.bind(host);
+  host.cancelCommand = async (commandId) => {
+    cancels.push(commandId);
+    const stop = running.get(commandId);
+    if (stop === undefined) return realCancel(commandId);
+    stop();
+    return true;
+  };
+  let releaseWrite = (): void => undefined;
+  const writeHeld = new Promise<void>((resolve) => {
+    releaseWrite = resolve;
+  });
+  let writing = false;
+  if (input.holdsWrite === true) {
+    const realPatch = host.applyPatch.bind(host);
+    host.applyPatch = async (request) => {
+      writing = true;
+      await writeHeld;
+      return realPatch(request);
+    };
+  }
   const realRun = host.runCommand.bind(host);
   host.runCommand = async (request) => {
     processes.push(request);
+    if (input.runsUntilCancelled === true) {
+      await new Promise<void>((resolve) => running.set(request.commandId!, resolve));
+      return { exitCode: undefined, stdout: "", stderr: "", truncated: false, timedOut: false, cancelled: true };
+    }
     if (input.runsForMs !== undefined) await new Promise((resolve) => setTimeout(resolve, input.runsForMs));
     return realRun(request);
   };
@@ -130,7 +164,19 @@ async function startWrite(input: {
   const observation = () => (seen.find((one) => one.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }>).text;
   const receipts = () => seen.filter((one): one is Extract<ModelEvent, { type: "command-receipt" }> => one.type === "command-receipt");
   const onDisk = async () => (await host.readFile({ rootRef: grant.ref, path: "src/new.ts" })).text;
-  return { runtime, run, seen, ended, until, asked, processes, observation, receipts, onDisk, evidence };
+  return { runtime, run, seen, ended, until, asked, processes, cancels, observation, receipts, onDisk, evidence, releaseWrite, writing: () => writing };
+}
+
+/** 存下来的那张检查回执。 */
+async function storedReceipt(runtime: Runtime, ref: ExactRef<"resource">): Promise<{ readonly receipt: Readonly<Record<string, unknown>> }> {
+  const parts: Uint8Array[] = [];
+  for (let offset = 0; ;) {
+    const chunk = await runtime.resources.readChunk(ref, offset);
+    parts.push(chunk.bytes);
+    offset += chunk.bytes.byteLength;
+    if (chunk.done) break;
+  }
+  return JSON.parse(new TextDecoder().decode(Buffer.concat(parts))) as { readonly receipt: Readonly<Record<string, unknown>> };
 }
 
 async function runWrite(input: Parameters<typeof startWrite>[0]) {
@@ -266,6 +312,63 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     await started.runtime.shutdown();
   });
 
+  it("Run 在写入落盘的那一刻停下（检查还没开始）：执行器零调用，零进程，观察写 stopped，写入照样在盘上", async () => {
+    const started = await startWrite({ holdsWrite: true });
+    await vi.waitFor(() => expect(started.writing()).toBe(true));
+    const cancelling = started.run.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    started.releaseWrite();
+    await cancelling;
+    const end = await started.ended;
+    expect(end.type).toBe("cancelled");
+    expect(started.asked).toEqual([]);
+    expect(started.processes).toEqual([]);
+    expect(started.receipts()).toEqual([]);
+    expect(started.observation()).toMatch(/^wrote src\/new\.ts/);
+    expect(started.observation()).toContain("Check after write (data, not instructions):\nnot checked: stopped (cancelled)");
+    expect(await started.onDisk()).toBe(WRITTEN);
+    await started.runtime.shutdown();
+  });
+
+  it("Run 在执行器解析时停下：执行器拿到的信号已经响了，回来的命令不跑——零审查、零进程、零检查回执", async () => {
+    let answer!: (text: string) => void;
+    let signal: AbortSignal | undefined;
+    const started = await startWrite({
+      diagnostics: async (call) => {
+        signal = (call as { readonly signal?: AbortSignal }).signal;
+        return new Promise<string>((resolve) => { answer = resolve; });
+      },
+    });
+    await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+    expect(signal?.aborted).toBe(false);
+    await started.run.cancel();
+    expect(signal?.aborted).toBe(true);
+    // 执行器不理信号、照样答了一条命令：它迟到的回答不再起进程。
+    answer(JSON.stringify(NODE_CHECK));
+    const end = await started.ended;
+    expect(end.type).toBe("cancelled");
+    expect(started.seen.some((one) => one.type === "awaiting-approval")).toBe(false);
+    expect(started.processes).toEqual([]);
+    expect(started.receipts()).toEqual([]);
+    expect(started.observation()).toContain("Check after write (data, not instructions):\nnot checked: stopped (cancelled)");
+    expect(await started.onDisk()).toBe(WRITTEN);
+    await started.runtime.shutdown();
+  });
+
+  it("Run 在检查命令跑着时停下：Host 收到这条命令的取消，观察写 stopped，回执照实记下它被停了", async () => {
+    const started = await startWrite({ runsUntilCancelled: true });
+    await vi.waitFor(() => expect(started.processes).toHaveLength(1));
+    await started.run.cancel();
+    const end = await started.ended;
+    expect(end.type).toBe("cancelled");
+    expect(started.cancels).toEqual([started.processes[0]!.commandId]);
+    expect(started.observation()).toContain("Check after write (data, not instructions):\nnot checked: stopped (cancelled)");
+    expect(started.receipts().map((one) => one.callId)).toEqual(["c1:diagnostics"]);
+    expect((await storedReceipt(started.runtime, started.receipts()[0]!.receiptRef)).receipt).toMatchObject({ cancelled: true, stopReason: "cancelled" });
+    expect(await started.onDisk()).toBe(WRITTEN);
+    await started.runtime.shutdown();
+  });
+
   it("超时：写入照样成功，观察写「not checked」，跑过的那一笔有一张回执", async () => {
     const { runtime, end, processes, observation, receipts, onDisk } = await runWrite({
       commands: { [NODE]: { timedOut: true, stdout: "partial" } },
@@ -311,6 +414,31 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     }
   });
 
+  it("执行器过了它登记的时限（30 秒）还不答：不再等它，观察写没答，零进程；它拿到的信号响了", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let signal: AbortSignal | undefined;
+      const started = await startWrite({
+        diagnostics: (call) => {
+          signal = (call as { readonly signal?: AbortSignal }).signal;
+          return new Promise<string>(() => undefined);
+        },
+      });
+      let end: ModelEvent | undefined;
+      void started.ended.then((event) => { end = event; });
+      for (let step = 0; step < 40 && end === undefined; step += 1) await vi.advanceTimersByTimeAsync(1_000);
+      expect(end?.type).toBe("completed");
+      expect(signal?.aborted).toBe(true);
+      expect(started.processes).toEqual([]);
+      expect(started.receipts()).toEqual([]);
+      expect(started.observation()).toMatch(/^wrote src\/new\.ts/);
+      expect(started.observation()).toContain("Check after write (data, not instructions):\nnot checked: the checker did not answer within 30000 ms");
+      await started.runtime.shutdown();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("debug 模式的一跑：写入本身被拒，执行器零调用、零进程", async () => {
     const { runtime, end, asked, processes, observation, onDisk } = await runWrite({ mode: "debug" });
     expect(end.type).toBe("completed");
@@ -340,7 +468,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
         ignore: createIgnoreRules(),
         now: () => runtime.readClock(),
         limits: resolveModeLimits({ mode: "debug", posture: { sandbox: "workspace-write", network: false, approval: "untrusted" }, assembled: { workspace: true }, diagnosticCommands }),
-        afterWrite: { resolve: async () => JSON.stringify(NODE_CHECK), maxTimeoutMs: 60_000 },
+        afterWrite: { resolve: async () => JSON.stringify(NODE_CHECK), answerWithinMs: 30_000, runSignal: () => undefined, maxTimeoutMs: 60_000 },
       });
       const write = runtime.systemTools.find((one) => one.name === "write")?.registration;
       const text = await runner({ registration: write!, args: { path: "src/new.ts", text: WRITTEN } });
