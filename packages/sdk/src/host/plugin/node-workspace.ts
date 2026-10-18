@@ -32,6 +32,11 @@ const EXCERPT = 200;
 export class NodeWorkspace {
   private readonly roots = new Map<string, string>();
 
+  /** 已授权的所有根，真实路径。命令的 `PATH` 要躲开它们（`node-command-env.ts`）。 */
+  rootPaths(): readonly string[] {
+    return [...this.roots.values()];
+  }
+
   authorize(path: string): WorkspaceGrant {
     if (typeof path !== "string" || path.trim().length < 1) {
       throw createPrologueError("RUNTIME_OPTIONS_INVALID", "path is required.");

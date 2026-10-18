@@ -10,6 +10,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createPrologueError } from "../../kernel/core/index.js";
+import { commandEnv } from "./node-command-env.js";
 import {
   normalizeSandboxGrants,
   type BackgroundOutput,
@@ -128,7 +129,11 @@ export class NodeProcesses {
   /** 交互进程的 stdin。**开着才写得进去**。 */
   private readonly interactive = new Map<string, { stdin: ChildProcess["stdin"]; stdout: ChildProcess["stdout"] }>();
 
-  constructor(private readonly resolve: (rootId: string, relativePath: string) => string) {
+  constructor(
+    private readonly resolve: (rootId: string, relativePath: string) => string,
+    /** 已授权的所有根（真实路径）。`PATH` 里指进其中任何一个的项都丢掉：模型写得进每一个。 */
+    private readonly roots: () => readonly string[],
+  ) {
     LIVE_PROCESSES.add(this);
     if (!stopsOnExit) {
       stopsOnExit = true;
@@ -163,13 +168,7 @@ export class NodeProcesses {
     },
   ): number | undefined {
     const cwd = this.resolve(request.rootRef.id, request.cwd);
-    const env: Record<string, string> = {};
-    for (const name of request.envAllowlist) {
-      const value = process.env[name];
-      if (value !== undefined) {
-        env[name] = value;
-      }
-    }
+    const env = commandEnv(request.envAllowlist, this.roots());
     let child;
     try {
       child = spawn(request.executable, [...request.argv], {
@@ -441,16 +440,7 @@ export class NodeProcesses {
       normalizeSandboxGrants(request.grants);
     }
     const cwd = this.resolve(request.rootRef.id, request.cwd);
-
-    // 环境变量白名单。名单之外一律不给——继承整个 env 等于把
-    // 密钥和路径全交出去。
-    const env: Record<string, string> = {};
-    for (const name of request.envAllowlist) {
-      const value = process.env[name];
-      if (value !== undefined) {
-        env[name] = value;
-      }
-    }
+    const env = commandEnv(request.envAllowlist, this.roots());
 
     const commandId = request.commandId;
     const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };

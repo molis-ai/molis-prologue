@@ -128,7 +128,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
     workspace.resolveForWrite(rootId, relativePath);
   // 检查点索引和别的落盘放一起。**重启之后还在**。
   const checkpoints = new NodeCheckpoints(resolveForWrite, join(storageRoot, "checkpoints"));
-  const processes = new NodeProcesses(resolveForWrite);
+  const processes = new NodeProcesses(resolveForWrite, () => workspace.rootPaths());
   const mutation = new NodeMutation(resolveForWrite, checkpoints);
   const dispatch = new NodeDispatchFence(storage, readNodeClock);
 

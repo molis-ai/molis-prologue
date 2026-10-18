@@ -3,7 +3,7 @@ use prologue_host_contract::HostError;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -91,6 +91,8 @@ pub struct Processes {
     interactive: Arc<Mutex<HashMap<String, std::process::ChildStdin>>>,
     running: Arc<Mutex<HashMap<String, Option<u32>>>>,
     cancelled: Arc<Mutex<HashSet<String>>>,
+    /// 已授权的所有根（和工作区共用一份）。`PATH` 里指进其中任何一个的项都丢掉：模型写得进每一个。
+    roots: Arc<Mutex<HashMap<String, PathBuf>>>,
 }
 fn process_failed() -> HostError {
     HostError::new("COMMAND_FAILED", "The process state could not be updated.")
@@ -98,6 +100,20 @@ fn process_failed() -> HostError {
 impl Processes {
     pub fn new() -> Self {
         Self::default()
+    }
+    /// 和工作区共用授权根的表：起命令时 `PATH` 要躲开这些根。
+    pub fn with_roots(roots: Arc<Mutex<HashMap<String, PathBuf>>>) -> Self {
+        Self {
+            roots,
+            ..Self::default()
+        }
+    }
+    /// 已授权的根。授权时记下的就是 `fs::canonicalize` 的结果，盘上的大小写，不用再取一次。
+    fn root_paths(&self) -> Vec<PathBuf> {
+        match self.roots.lock() {
+            Ok(roots) => roots.values().cloned().collect(),
+            Err(poisoned) => poisoned.into_inner().values().cloned().collect(),
+        }
     }
     /// 后台和交互只差 stdin 的装配，输出与结束由同一个生命周期管理。
     pub fn start_background(
@@ -152,7 +168,14 @@ impl Processes {
             }
             running.insert(command_id.to_owned(), None);
         }
-        let mut command = configured_command(executable, argv, cwd, env_allowlist, interactive);
+        let mut command = configured_command(
+            executable,
+            argv,
+            cwd,
+            env_allowlist,
+            interactive,
+            &self.root_paths(),
+        );
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(_) => {
@@ -431,7 +454,14 @@ impl Processes {
             Self::assert_grants(named)?;
         }
 
-        let mut command = configured_command(executable, argv, cwd, env_allowlist, false);
+        let mut command = configured_command(
+            executable,
+            argv,
+            cwd,
+            env_allowlist,
+            false,
+            &self.root_paths(),
+        );
 
         if let Some(id) = command_id {
             if self.was_cancelled(id) {
@@ -585,6 +615,7 @@ fn configured_command(
     cwd: &Path,
     env_allowlist: &[String],
     interactive: bool,
+    roots: &[PathBuf],
 ) -> std::process::Command {
     let mut command = std::process::Command::new(executable);
     command
@@ -605,10 +636,54 @@ fn configured_command(
     }
     for name in env_allowlist {
         if let Ok(value) = std::env::var(name) {
-            command.env(name, value);
+            if name != "PATH" {
+                command.env(name, value);
+            } else if let Some(path) = path_outside_roots(&value, roots) {
+                command.env(name, path);
+            }
         }
     }
     command
+}
+/// **`PATH` 只留授权根之外的绝对项。** 裸名按子进程环境里的 `PATH` 找。`.`、空项、相对项相对子进程的
+/// 目录，也就是授权根；指进任何一个授权根的绝对项（根本身、`<根>/node_modules/.bin`，经符号链接指进去的
+/// 也算）是模型写得进的地方。不丢的话，人批的是 `node --check x`，跑的却可能是根里模型改过的 `node`：
+/// 只跑裸名这一条就被绕开了。一个都不剩时不给 `PATH`：给空串等于给一个空项，照样在根里找。
+fn path_outside_roots(value: &str, roots: &[PathBuf]) -> Option<std::ffi::OsString> {
+    let kept: Vec<PathBuf> = std::env::split_paths(value)
+        .filter(|entry| entry.is_absolute())
+        .filter(|entry| {
+            let real = physical(entry);
+            !roots.iter().any(|root| real.starts_with(root))
+        })
+        .collect();
+    if kept.is_empty() {
+        return None;
+    }
+    std::env::join_paths(kept).ok()
+}
+/// 照写法取真实路径：找最长的那段存在的前缀，取它的真实路径，再接上没走到的那几段。
+///
+/// 必须照写法取，不能先按字面消掉 `..`：`<根外>/指向根里的链接/../bin` 字面上在根外，内核却先跟链接、
+/// 再退一级，落在根里。还不存在的目录也照算：模型之后可能建它。
+fn physical(path: &Path) -> PathBuf {
+    let parts: Vec<Component<'_>> = path.components().collect();
+    for split in (1..=parts.len()).rev() {
+        let head: PathBuf = parts[..split].iter().collect();
+        if let Ok(mut real) = std::fs::canonicalize(&head) {
+            for part in &parts[split..] {
+                match part {
+                    Component::ParentDir => {
+                        real.pop();
+                    }
+                    Component::CurDir => {}
+                    other => real.push(other.as_os_str()),
+                }
+            }
+            return real;
+        }
+    }
+    path.to_path_buf()
 }
 fn append_bounded(held: &mut BoundedStream, bytes: &[u8]) {
     let take = bytes.len().min(MAX_OUTPUT_BYTES - held.bytes.len());
