@@ -38,7 +38,7 @@ command-output → BackgroundOutput → finished with exit <exitOutcome>
 exitOutcome(receipt) = stopReason | cancelled | timed-out | none (NO_EXIT_CODE) | N
 ```
 
-- 起不来的判定归 Host：`NodeProcesses.runCommand` 照后台那样看 `child.pid`，是 `undefined` 就把 `running` 里的表项清掉，以 `COMMAND_FAILED` 拒绝；`error` 监听留着，免得它成了没人接的错误。
+- 起不来的判定归 Host：`NodeProcesses.runCommand` 照后台那样看 `child.pid`，是 `undefined`、或 `spawn` 当场抛错（和后台的 `spawnFor` 一样接住），就把 `running` 里的表项清掉，以 `COMMAND_FAILED` 拒绝；`error` 监听留着，免得它成了没人接的错误。
 - 说法归 `composition/core/command-outcome.ts`：`NO_EXIT_CODE` 只放原因（`a signal ended it`），`exit none (…)`、`not checked: no exit code (…)` 由各处自己加；`exitOutcome` 和它放在一起。两者都不进公开入口，`run-command` 不从写后检查的模块 import。
 
 ## 四层
@@ -48,7 +48,7 @@ exitOutcome(receipt) = stopReason | cancelled | timed-out | none (NO_EXIT_CODE) 
 
 ## 包含
 
-- Node Host 前台起不来报 `COMMAND_FAILED`；`CommandReceipt.exitCode`、`PrologueHost.runCommand` 的说明写明这一条。
+- Node Host 前台起不来报 `COMMAND_FAILED`，`spawn` 同步抛错（argv 里有 NUL 字节，`ERR_INVALID_ARG_VALUE`）也算起不来；`CommandReceipt.exitCode`、`PrologueHost.runCommand` 的说明写明这一条。
 - 共用的 `exitOutcome` 与 `NO_EXIT_CODE`，四处观察文字。
 - 跟着变旧的说明：
   - `observability/core/evidence.ts` 的 `exitCode` 说明，和「全部检查没有可用结果」那句 `why`（`never started` 改成 `was ended by a signal`）；
@@ -57,7 +57,7 @@ exitOutcome(receipt) = stopReason | cancelled | timed-out | none (NO_EXIT_CODE) 
   - `run-command` 跑 `sh -c 'kill -KILL $$'`，跑一个不存在的可执行文件；
   - 写后检查的检查器被信号结束（stderr 先写一行 `FATAL ERROR`），检查器起不来；
   - 诊断提醒和工具结果说同一句话；
-  - 前台起不来不占着命令 id。
+  - 前台起不来不占着命令 id，argv 里带 NUL 的也一样。
 - 文档：本文件、[`host-command-path.md`](./host-command-path.md) 的「对调用方的影响」、切片索引。
 
 ## 不包含
@@ -68,7 +68,6 @@ exitOutcome(receipt) = stopReason | cancelled | timed-out | none (NO_EXIT_CODE) 
   - `skill/plugin/git.ts:62` 写 `exit none`。
 - 早就有的问题，记下不修：
   - 内存 Host 遇到没脚本的可执行文件回退出码 `127`，不报 `COMMAND_FAILED`（`testing/api/memory-host.ts`）。它的脚本也写不出 `exitCode` 为空的回执（`exitCode ?? 0`），所以信号那一条只在真实 Node Host 上有证据。
-  - Node 前台 `spawn` 同步抛错（例如 argv 里有 NUL 字节，`ERR_INVALID_ARG_VALUE`）时，以原生 Error 拒绝，`running` 里的表项不清。
   - Tauri 前台 `run_command` 先把命令 id 登记进 `running` 再 `spawn`；`spawn` 失败时直接返回 `COMMAND_FAILED`，表项不清（`processes.rs` 的 `command.spawn().map_err(…)?`）。之后对这个 id 的取消会回 `true`，同一个 id 再跑一次会回一张「已取消」的回执。
   - Tauri 前台等子进程时 `try_wait` 出错就跳出等待，回执的退出码为空。这时会被说成 `a signal ended it`，其实是没等到它的结局。
 - 后台命令的输出（`BackgroundOutput`）只有退出码，没有停下的原因：被 `command-stop` 掐掉的那条照样说成 `none (a signal ended it)`。

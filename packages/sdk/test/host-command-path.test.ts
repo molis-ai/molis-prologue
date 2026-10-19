@@ -113,6 +113,13 @@ describe("Node Host：起命令时 PATH 只留授权根之外的绝对项", () =
     expect(await host.cancelCommand("never-started")).toBe(false);
   });
 
+  it("前台命令：argv 里带 NUL，spawn 当场抛错，也报 COMMAND_FAILED，命令 id 不留在登记里", async () => {
+    const { host, rootRef } = await ready();
+    process.env.PATH = outside;
+    await expect(host.runCommand({ ...request(rootRef), argv: ["a\u0000b"], commandId: "nul-argv" })).rejects.toMatchObject(NOT_STARTED);
+    expect(await host.cancelCommand("nul-argv")).toBe(false);
+  });
+
   it("拼出来的 PATH：根里还不存在的目录也丢掉（模型之后可能建它，含经链接进根的），根外的绝对项照常留下", async () => {
     const { host, rootRef } = await ready();
     process.env.PATH = [
