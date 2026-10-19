@@ -6,11 +6,12 @@
  */
 
 import type { ClockReading, ExactRef } from "../../kernel/core/index.js";
-import type {
-  Effect,
-  EffectGate,
-  EffectOrigin,
-  EffectProposal,
+import {
+  freezeOrigin,
+  type Effect,
+  type EffectGate,
+  type EffectOrigin,
+  type EffectProposal,
 } from "../../effect-policy/core/index.js";
 import type { WorkspaceMutatorInput } from "./mutate-contract.js";
 
@@ -37,6 +38,17 @@ export function createMutatorContext(input: WorkspaceMutatorInput): MutatorConte
   const runIdNow = (): string | undefined => input.runId?.();
 
   /**
+   * 这一笔的归属：门给的那份原样带过来（哪次工具调用、哪次模型调用、板上哪一步，只有经手那一层的门知道），
+   * Session 与 Run 门没给时用这里的兜底。**不逐栏列举**：归属多一栏，这里不用跟着改；形状由 `freezeOrigin` 核，
+   * 不合规就 `EFFECT_ORIGIN_INVALID`。没过门的调用（`changePath`、交互进程）只有兜底那两栏；一栏都没有就是没有。
+   */
+  const boundOrigin = (gate?: EffectGate): EffectOrigin | undefined =>
+    freezeOrigin({
+      ...gate?.origin,
+      session: gate?.origin?.session ?? input.sessionId,
+      run: gate?.origin?.run ?? runIdNow(),
+    });
+  /**
    * 送一笔进链，该等人就停在那儿等。
    *
    * `gate` 是经手那一层递下来的。**这一笔只有这里准备一次**——过门的是
@@ -45,19 +57,6 @@ export function createMutatorContext(input: WorkspaceMutatorInput): MutatorConte
    * 等人**排在租约和排队之前**：租约的存活时长是按「一次写要多久」定
    * 的，不是按「一个人要想多久」定的，占着它等人会把别的进程堵到过期。
    */
-  const boundOrigin = (gate?: EffectGate): EffectOrigin | undefined => {
-    const session = gate?.origin?.session ?? input.sessionId;
-    const run = gate?.origin?.run ?? runIdNow();
-    const character = gate?.origin?.character;
-    if (session === undefined && run === undefined && character === undefined) {
-      return undefined;
-    }
-    return {
-      ...(session === undefined ? {} : { session }),
-      ...(run === undefined ? {} : { run }),
-      ...(character === undefined ? {} : { character }),
-    };
-  };
   const gated = async (
     proposal: EffectProposal,
     now: ClockReading,

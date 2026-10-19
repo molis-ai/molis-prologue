@@ -16,6 +16,7 @@ import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
 import { createSubagentWriteback } from "./subagent-writeback.js";
 import { acceptSessionInjection } from "./session-injection.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
+import { runningStepOf } from "./agent-run-collaboration.js";
 
 /**
  * **接线一：这一次 Run 的协作者。**
@@ -223,18 +224,20 @@ export function wireRunCollaborators(
    * 归属**每次过门现取**：这一条 Run 里接管过的话，之后那几笔待批
    * 记的是新角色——冻在这里的话，人看到的永远是开跑时那个人。
    */
-  const invoker = buildInvoker(config.tool.observation, () =>
-    runCells.currentRunId === undefined
-      ? undefined
-      : {
-          session: session.ref.id,
-          run: runCells.currentRunId,
-          // 没绑档案就是没有人。**不编一个**——默认执行者不是一份
-          // 隐形档案，凭空写个名字等于替 App 认了一个角色。
-          ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref.id }),
-        },
-    runEffects,
-  );
+  const invoker = buildInvoker(config.tool.observation, () => {
+    if (runCells.currentRunId === undefined) return undefined;
+    // 绑了板的跑，每次过门现看板：绑定节点在跑、代次还是这一跑的才盖，否则不盖（`runningStepOf`）。
+    const binding = runCells.collaboration?.binding;
+    const step = binding === undefined ? undefined : runningStepOf(boards, binding);
+    return {
+      session: session.ref.id,
+      run: runCells.currentRunId,
+      // 没绑档案就是没有人。**不编一个**——默认执行者不是一份
+      // 隐形档案，凭空写个名字等于替 App 认了一个角色。
+      ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref.id }),
+      ...(step === undefined ? {} : { step }),
+    };
+  }, runEffects);
   /*
    * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
    * 当前有哪些 Skill，而不是继承上一次的「已经说过了」。

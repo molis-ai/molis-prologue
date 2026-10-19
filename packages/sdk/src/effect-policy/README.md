@@ -62,3 +62,7 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 它**按来源认**，和上面那条「从不拿调用方给的来源当授权」看起来相反，理由是方向：上面那份是**加出来的**授权（这一轮多给了哪些工具、哪个根），拿来源当凭据就能被伪造来源的人借走；这一份只会比一条不绑的 `remember(rule)` **窄**——就算有谁伪造了来源，拿到的也不会多于不绑的那条本来就给所有人的东西。没有来源的提案一律不认。工具那条路上的来源是引擎在过门那一刻记的。
 
 默认那条最窄的写回规则（回答审批时 `remember` 不给 `match`）现在也带上**那一笔的类别**：同一个应用里批过一次能撤回的点击，不等于批过一次收不回的「发送」——两笔目标一样，差的正是类别。
+
+### 归属上的三项关联（BL-162）
+
+`EffectOrigin` 在 `session / run / character` 之外有三项**可选的**：`toolCall`（模型回复里的 tool call id）、`modelCall`（产生这次调用的那一次模型调用，值就是同一跑里的 `usage-recorded.callId`）、`step`（`{ board, node, generation }`：准备那一刻这一跑绑着的那一步——**只认绑定节点**，它在 `running`、代次还是这一跑开尝试时的那一代才有；后代不看，子任务那一步由子 Run 自己盖）。引擎那几条路由引擎盖：来自循环手里的事实（请求上的 `callId`、这一轮的模型调用编号、任务图此刻的状态），不读工具参数、不按时间先后推；App 经 `effects.prepare` 和 `gate.origin` 给的原样收（在 `freezeOrigin` 的判据之内）。**三项只作关联，不作授权**，也都**不进指纹**，所以同一指纹的第二次提案拿到已有的那笔、归属仍是第一个提案人的。收和读同一个判据（`freezeOrigin`）：在却不合规的栏进门就拒（`EFFECT_ORIGIN_INVALID`，零写入）；落盘跟着等待和效果走，读回来这一栏在、却读不成，整条记录算损坏，不在才是没有。子 Run 的写带子 Run 自己的编号，不映射回父亲；脚本、配方里的步骤没有 `callId`，也就没有这三项。详见 [`docs/slices/call-attribution.md`](../../../../docs/slices/call-attribution.md)。

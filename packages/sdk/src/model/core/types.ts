@@ -327,6 +327,12 @@ export type ModelEvent =
         session?: string;
         run?: string;
         character?: string;
+        /** 是哪次工具调用里问的（模型给的 tool call id）。引擎盖的，没有就没有。 */
+        toolCall?: string;
+        /** 是哪一次模型调用的回复里问的：就是那次调用的 `usage-recorded.callId`。 */
+        modelCall?: string;
+        /** 问的时候这一跑绑着的那一步：绑定节点在 `running`、代次还是这一跑的才有，不是就没有。 */
+        step?: Readonly<{ board: string; node: string; generation: number }>;
       }>;
       /** 这个问题是为哪条输入问的（引擎盖章：只会是这一跑读到的输入）。没有就没有。 */
       about?: InputPointer;

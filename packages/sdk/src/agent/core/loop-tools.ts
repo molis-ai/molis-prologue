@@ -78,7 +78,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
         budget.toolCallStarted();
       }
       // 提前开跑过的取现成结果；没跑过的现在跑。名单和预算提前那一步已经核过。
-      const observed = await (early ?? invokeCall(call, await input.run.now()));
+      const observed = await (early ?? invokeCall(call, await input.run.now(), turnState.callId));
       text = observed.text;
       // 整份太大时被卸到资源里。**引用单独带出去**，让事件账能直接
       // 跳过去——从正文里刮一个 id 出来不算「查得到」。

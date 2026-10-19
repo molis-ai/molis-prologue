@@ -378,3 +378,35 @@ describe("真实 Host 上的命令", () => {
     await runtime.shutdown();
   });
 });
+
+describe("调用归属落到真磁盘上（BL-162）", () => {
+  const STAMPED = {
+    session: "s-live",
+    run: "r-live",
+    toolCall: "tc-1",
+    modelCall: "mc-1",
+    step: { board: "b-1", node: "n-1", generation: 3 },
+  };
+
+  it("BL162-50 **写的待批记着门给的 toolCall、modelCall、step，读回来一项不少；没给的一项也不编**", async () => {
+    const { runtime, root } = await ready({ rules: [{ source: "user", effect: "ask", match: { what: "path", under: [] } }] });
+    try {
+      const runner = runtime.createSystemToolRunner(root.ref);
+      const registration = runtime.systemTools.find(tool => tool.name === "write")!.registration;
+      const kept: { pending?: unknown; effect?: unknown; restored?: unknown }[] = [];
+      for (const [name, origin] of [["n1.md", STAMPED], ["n2.md", { session: "s-live", run: "r-live" }]] as const) {
+        await runner({ registration, args: { path: name, text: "hello\n" }, gate: { origin, awaitApproval: async effect => {
+          // `restorePendings` 读的是 Host 存储上的那份账：归属要真的序列化过一遍才出现在这里。
+          const back = (await runtime.restorePendings()).find(one => one.ref.id === effect.pending!.ref.id);
+          kept.push({ pending: effect.pending!.origin, effect: effect.proposal.origin, restored: back?.origin });
+          await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock());
+          return runtime.effects.get(effect.ref)!;
+        } } });
+      }
+      expect(kept[0]).toStrictEqual({ pending: STAMPED, effect: STAMPED, restored: STAMPED });
+      const plain = { session: "s-live", run: "r-live" };
+      expect(kept[1]).toStrictEqual({ pending: plain, effect: plain, restored: plain });
+      expect(onDisk("n1.md")).toBe("hello\n");
+    } finally { await runtime.shutdown(); }
+  });
+});

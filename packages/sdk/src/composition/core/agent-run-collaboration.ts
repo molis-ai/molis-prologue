@@ -165,6 +165,34 @@ export async function bindCollaborationRun(
   }
 }
 
+/**
+ * 准备一笔副作用的这一刻，这一跑在板上做的是哪一步：**只认它的绑定节点**——这个节点此刻在 `running`、代次还是
+ * 这一跑开尝试时的那一代，就是它；否则回 `undefined`，不猜。
+ *
+ * 后代不看：子任务那一步由子 Run 自己绑、自己盖（`surfaces.ts` 派子任务时给子 Run 的 `collaboration`），这一跑的
+ * 写经过的是这一跑自己的门，能是的只有绑定节点。后代在跑也不挡绑定节点。绑定节点不在跑（例如这一跑已经把它报成
+ * `blocked` 或 `succeeded`）或代次变了（节点换了手，这一跑不再是它的执行者），这一跑此刻就不是哪一步的执行者，不盖。
+ *
+ * 板读不到（已不在）同样回 `undefined`：归属是附带的，不能因为它让过门失败。同步，板在内存里。
+ */
+export function runningStepOf(
+  boards: TaskBoardStore,
+  binding: RunBinding,
+): { readonly board: string; readonly node: string; readonly generation: number } | undefined {
+  let nodes: readonly TaskNode[];
+  try {
+    nodes = boards.get(mintRef("task-board", binding.board)).nodes;
+  } catch {
+    // 板已经不在：没有可说的步骤，过门照常。
+    return undefined;
+  }
+  const node = nodes.find((one) => one.id === binding.node);
+  if (node === undefined || node.state !== "running" || node.generation !== binding.generation) {
+    return undefined;
+  }
+  return { board: binding.board, node: node.id, generation: node.generation };
+}
+
 /** Run 的终态，原样落成尝试的收场原因。`completed` 不带原因。 */
 export type CollaborationOutcome = "completed" | "failed" | "cancelled" | { readonly refused: string };
 

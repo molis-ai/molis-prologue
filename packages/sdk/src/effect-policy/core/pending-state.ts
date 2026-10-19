@@ -61,6 +61,26 @@ export interface EffectOrigin {
    * **没点名就是没有**，不编一个：默认执行者不是一份隐形档案。
    */
   readonly character?: string;
+  /**
+   * 这一笔是在哪次工具调用里准备的：模型给的那个 tool call id（`ToolCallRequest.callId`）。
+   *
+   * 这一栏和下面两栏：**引擎那几条路由引擎盖**（不从工具参数读）；App 经 `effects.prepare` 和 `gate.origin` 给的
+   * 原样收（在 `freezeOrigin` 的判据之内）；**三项只作关联，不作授权。** 脚本和配方里的步骤没有 callId，这一栏就没有；
+   * 服务商没给 id 时它是适配器补的名字或次序号，**同一跑里可能重**——只作「这笔来自哪次调用」的关联，不当唯一键。
+   */
+  readonly toolCall?: string;
+  /**
+   * 这一笔是在哪一次模型调用的回复里准备的：就是那次调用的 `usage-recorded.callId`（也是 `steer-read`、
+   * `inputs-acknowledged` 的 `callId`）。来路同 `toolCall`。没有模型这一路（脚本、配方、单独发起的工作区操作）就没有。
+   */
+  readonly modelCall?: string;
+  /**
+   * 准备这一笔时这一跑绑着的那一步：绑定节点此刻在 `running`、代次还是这一跑开尝试时的那一代，就是它（板、节点、代次）。
+   *
+   * 这是一条板上的事实，不是推断：绑定节点不在跑、或换了手（代次变了）就不盖，不猜；后代不看——子任务那一步由子 Run
+   * 自己盖。没绑板的跑没有。来路同 `toolCall`。
+   */
+  readonly step?: Readonly<{ board: string; node: string; generation: number }>;
 }
 
 /**
@@ -243,15 +263,70 @@ export function isPendingState(value: unknown): value is PendingState {
   return typeof value === "string" && (STATES as readonly string[]).includes(value);
 }
 
-export function freezeOrigin(origin: EffectOrigin | undefined): EffectOrigin | undefined {
+const ORIGIN_TEXT_FIELDS = ["session", "run", "character"] as const;
+const ORIGIN_STAMP_FIELDS = ["toolCall", "modelCall"] as const;
+
+/** 归属里有一栏在、却不合规：只报是哪一栏，不回显值。 */
+function originInvalid(field: string): never {
+  throw createPrologueError("EFFECT_ORIGIN_INVALID", `An effect origin's ${field} is present but cannot be read back.`);
+}
+
+/** 编号（tool call、model call、板、节点）：非空字符串。 */
+function isStamp(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function freezeStep(value: unknown): NonNullable<EffectOrigin["step"]> {
+  const step = typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+  const board = step?.board;
+  const node = step?.node;
+  const generation = step?.generation;
+  // 任务图的代次从 1 起。
+  if (!isStamp(board) || !isStamp(node) || typeof generation !== "number" || !Number.isInteger(generation)
+      || generation < 1) {
+    return originInvalid("step");
+  }
+  return Object.freeze({ board, node, generation });
+}
+
+/**
+ * 归属的形状，**收和读同一个判据**：进链（`effects.prepare`、`pendings.open`、工作区的 `gate.origin`）时用它收，
+ * 从存储读回来（`stored-policy.ts` 的 `parseOrigin`）也用它。所以 SDK 收下的归属，重启后一定读得回来。
+ *
+ * - `session` / `run` / `character`：在就得是字符串（空串也收，这三栏一直这样读）；
+ * - `toolCall` / `modelCall`：在就得是非空字符串；
+ * - `step`：在就得是 `{ board, node, generation }`，板与节点非空，代次是不小于 1 的整数。
+ *
+ * 在却不合规的栏当场拒绝（`EFFECT_ORIGIN_INVALID`，零写入），不收一个自己读不回来的值。值为 `undefined` 的栏
+ * 当不在；不认识的键丢掉；一栏都没有就是没有归属（`undefined`），不留一个空对象。结果连同 `step` 都冻住。
+ */
+export function freezeOrigin(origin: unknown): EffectOrigin | undefined {
   if (origin === undefined) {
     return undefined;
   }
-  return Object.freeze({
-    ...(origin.session === undefined ? {} : { session: origin.session }),
-    ...(origin.run === undefined ? {} : { run: origin.run }),
-    ...(origin.character === undefined ? {} : { character: origin.character }),
-  });
+  if (typeof origin !== "object" || origin === null || Array.isArray(origin)) {
+    return originInvalid("shape");
+  }
+  const row = origin as Record<string, unknown>;
+  const out: { -readonly [K in keyof EffectOrigin]: EffectOrigin[K] } = {};
+  for (const field of ORIGIN_TEXT_FIELDS) {
+    const value = row[field];
+    if (value === undefined) continue;
+    if (typeof value !== "string") originInvalid(field);
+    out[field] = value;
+  }
+  for (const field of ORIGIN_STAMP_FIELDS) {
+    const value = row[field];
+    if (value === undefined) continue;
+    if (!isStamp(value)) originInvalid(field);
+    out[field] = value;
+  }
+  if (row.step !== undefined) {
+    out.step = freezeStep(row.step);
+  }
+  return Object.keys(out).length === 0 ? undefined : Object.freeze(out);
 }
 
 /** 引用的形状：两段都是非空、有界的字符串。多余的键丢掉。 */

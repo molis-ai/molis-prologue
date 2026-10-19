@@ -181,32 +181,17 @@ function parseAbout(value: unknown): PendingAbout | undefined {
   }
 }
 
+/**
+ * 读回归属。**严格**，和收的时候是同一个判据（`freezeOrigin`）：有一栏在、却读不成，整个归属算读不成（调用方
+ * 据此把这笔记录当损坏）；一栏都不在才是「没有归属」。后加的三栏不在 = 没有那条归属，不补、不猜。
+ */
 function parseOrigin(value: unknown): EffectOrigin | undefined {
-  if (value === undefined) {
+  try {
+    return freezeOrigin(value);
+  } catch {
+    // 读不成就是读不成：由调用方按损坏记录处理。
     return undefined;
   }
-  const row = asRecord(value);
-  if (row === undefined) {
-    return undefined;
-  }
-  const session = asString(row.session);
-  const run = asString(row.run);
-  const character = asString(row.character);
-  if (
-    (row.session !== undefined && session === undefined) ||
-    (row.run !== undefined && run === undefined) ||
-    (row.character !== undefined && character === undefined)
-  ) {
-    return undefined;
-  }
-  if (session === undefined && run === undefined && character === undefined) {
-    return undefined;
-  }
-  return freezeOrigin({
-    ...(session === undefined ? {} : { session }),
-    ...(run === undefined ? {} : { run }),
-    ...(character === undefined ? {} : { character }),
-  });
 }
 
 function parseSubject(value: unknown): PolicySubject | undefined {

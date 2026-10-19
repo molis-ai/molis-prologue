@@ -273,3 +273,36 @@ describe("等人：跨进程期限", () => {
     expect(recovered.status).toBe("unrecoverable");
   });
 });
+
+describe("等人：归属里引擎盖的几项（BL-162）", () => {
+  const ORIGIN = {
+    session: "s1",
+    run: "r1",
+    character: "writer@1",
+    toolCall: "toolu_01abc",
+    modelCall: "model-call-7",
+    step: { board: "board-1", node: "n-2", generation: 3 },
+  };
+
+  it("BL162-04 开等待时三项连同原有的一起冻住：调用方事后改自己的对象，改不了账上的", async () => {
+    const l = ledger();
+    const given = { ...ORIGIN, step: { ...ORIGIN.step } };
+    const opened = await l.open({ kind: "text", why: "name it", ttlMs: 1000, origin: given }, NOW);
+    given.toolCall = "forged";
+    given.step.node = "n-9";
+    expect(opened.origin).toEqual(ORIGIN);
+    expect(l.get(opened.ref)?.origin).toEqual(ORIGIN);
+    expect(Object.isFrozen(opened.origin)).toBe(true);
+    expect(Object.isFrozen(opened.origin?.step)).toBe(true);
+  });
+
+  it("BL162-05 按 session + run 找等待不受三项影响；没盖三项的等待上没有那三个键", async () => {
+    const l = ledger();
+    const stamped = await l.open({ kind: "text", why: "a", ttlMs: 1000, origin: ORIGIN }, NOW);
+    const plain = await l.open({ kind: "text", why: "b", ttlMs: 1000, origin: { session: "s1", run: "r1" } }, NOW);
+    expect((await l.readByOrigin({ session: "s1", run: "r1" })).map((one) => one.ref.id).sort()).toEqual(
+      [stamped.ref.id, plain.ref.id].sort(),
+    );
+    expect(plain.origin).toStrictEqual({ session: "s1", run: "r1" });
+  });
+});

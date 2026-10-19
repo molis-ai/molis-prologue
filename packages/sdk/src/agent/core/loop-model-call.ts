@@ -141,7 +141,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
  * 回调绑在**这一轮**的 `turnState` 上——迟到的帧只会写到它所属那一轮。
  */
 function createParserEmit(scope: LoopScope, turnState: TurnState): (event: ModelEvent) => void {
-  const { input, budget, earlyStarts, needsReconcile, runCancelled, invokeCall } = scope;
+  const { input, state, budget, earlyStarts, needsReconcile, runCancelled, invokeCall } = scope;
   /**
    * 流里刚拼完整的一条调用，能不能现在就开跑。
    *
@@ -164,7 +164,15 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
     } catch {
       return;
     }
-    const started = input.run.now().then((now) => invokeCall(call, now));
+    /*
+     * 这条调用是哪一次模型调用的回复里长出来的：此刻在飞的那次请求。
+     *
+     * 能提前开跑说明这次请求已经收到过字节（解析器是在 `onFrame` 里喂的，先记了 `frameBytes`），而收到过字节就
+     * 不许重发、不许换目标（`readRetrySignal` 的第一道闸），所以这个句柄就是之后记 `usage-recorded.callId` 的那一个。
+     * 不能等 `turnState.callId`：那一格要到这次调用整个成功之后才写，提前开跑的这一刻还是空的。
+     */
+    const modelCallId = state.liveHandle?.id;
+    const started = input.run.now().then((now) => invokeCall(call, now, modelCallId));
     // 失败留到流后按原路处理；这里只是不让它变成没人接的拒绝。
     started.catch(() => undefined);
     earlyStarts.set(call.id, started);
