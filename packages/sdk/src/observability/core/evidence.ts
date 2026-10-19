@@ -21,7 +21,7 @@ export interface ChangeEvidence {
 export interface CheckEvidence {
   readonly executable: string;
   readonly argv: readonly string[];
-  /** `undefined` 表示没跑完（超时、取消或起不来）。 */
+  /** `undefined` 表示没有退出码（超时、取消，或一个信号结束了它）。起不来的命令没有回执，也就不记。 */
   readonly exitCode: number | undefined;
   readonly timedOut: boolean;
   readonly cancelled: boolean;
@@ -161,7 +161,7 @@ export function createEvidenceLedger(): EvidenceLedger {
           // 跑了但一次都没跑完，也算没有可核对的结果。
           gaps.push({
             claim: "ran-checks",
-            why: "every check timed out, was cancelled, or never started, so there is no usable result",
+            why: "every check timed out, was cancelled, or was ended by a signal, so there is no usable result",
           });
         }
       }

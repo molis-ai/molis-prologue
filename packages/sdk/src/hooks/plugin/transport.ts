@@ -81,7 +81,7 @@ export interface CommandHookSpec {
    * 默认那份只留一个。`PATH` 留着不是图方便：Host 那道门只收**裸的
    * 可执行名**，而没有 `PATH` 就解析不出裸名——系统自带的二进制还
    * 能碰上，装在用户目录里的（nvm 的 node、项目里的 formatter）一律
-   * 起不来，而且报出来的是「没有退出码」，看着像那条命令自己崩了。
+   * 起不来（`COMMAND_FAILED`）。
    */
   readonly envAllowlist?: readonly string[];
   readonly timeoutMs?: number;

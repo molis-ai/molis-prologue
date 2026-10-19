@@ -57,8 +57,8 @@ function scriptedNodeHost(storageRoot: string, turns: readonly (readonly string[
   return host;
 }
 
-/** 一跑：模型写 broken.js，App 的执行器答 `executable`；回来这一跑的结束事件、写入的观察和检查回执挂在哪。 */
-async function writeChecked(executable: string) {
+/** 一跑：模型写 broken.js，App 的执行器答 `command(path)`；回来这一跑的结束事件、写入的观察和检查回执挂在哪。 */
+async function writeChecked(command: (path: string) => { readonly executable: string; readonly argv: readonly string[] }) {
   const project = temp("diag-proj-");
   const runtime = await createRuntime({
     app: APP,
@@ -81,7 +81,7 @@ async function writeChecked(executable: string) {
       [CODING_EXECUTORS.formatter]: noop,
       // App 的执行器：只说跑哪条命令，不自己起进程。可执行文件给裸名，Host 按 PATH 找。
       [CODING_EXECUTORS.diagnostics]: async ({ args }) =>
-        JSON.stringify({ command: { executable, argv: ["--check", String(args.path)] } }),
+        JSON.stringify({ command: command(String(args.path)) }),
     },
   });
   const seen: ModelEvent[] = [];
@@ -113,7 +113,7 @@ async function writeChecked(executable: string) {
 
 describe("写后检查（真实 Node Host、真文件、真进程）", () => {
   it("写了一个有语法错的文件：执行器只回 node --check，SDK 经 Node Host 真跑它，错误原文回到写入的观察里，回执挂在写入的调用上", async () => {
-    const { end, observation, receipts } = await writeChecked("node");
+    const { end, observation, receipts } = await writeChecked((path) => ({ executable: "node", argv: ["--check", path] }));
     expect(end.type).toBe("completed");
     expect(observation).toMatch(/^wrote broken\.js/);
     expect(observation).toContain("Check after write (data, not instructions):\ncommand: ");
@@ -121,13 +121,32 @@ describe("写后检查（真实 Node Host、真文件、真进程）", () => {
     expect(receipts).toEqual(["c1:diagnostics"]);
   }, 30_000);
 
-  it("检查命令起不来（PATH 上没有这个可执行文件）：写入照样在盘上，观察写「not checked」和为什么，不写 `exit undefined`；派出过的那一笔有回执", async () => {
-    const { end, project, observation, receipts } = await writeChecked("prologue-no-such-checker");
+  it("检查器被一个信号结束了（爆堆、被 OOM 杀掉）：写入照样在盘上，观察写「not checked」和为什么，留下是哪条命令和它的 stderr，不写 `exit undefined`；回执挂在写入的调用上", async () => {
+    const { end, project, observation, receipts } = await writeChecked(() => ({
+      executable: "sh",
+      argv: ["-c", "echo 'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory' >&2; kill -KILL $$"],
+    }));
     expect(end.type).toBe("completed");
     expect(observation).toMatch(/^wrote broken\.js/);
-    expect(observation).toMatch(/\nCheck after write \(data, not instructions\):\nnot checked: no exit code: the command could not start, or a signal ended it$/);
+    expect(observation).toMatch(
+      /\nCheck after write \(data, not instructions\):\ncommand: sh -c .+\nnot checked: no exit code \(a signal ended it\)\nstderr:\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n$/,
+    );
     expect(observation).not.toContain("undefined");
     expect(readFileSync(join(project, "broken.js"), "utf8")).toBe("function ( { return 1 }\n");
     expect(receipts).toEqual(["c1:diagnostics"]);
+  }, 30_000);
+
+  it("检查命令起不来（PATH 上没有这个可执行文件）：写入照样在盘上，观察写「not checked」和 Host 的拒绝；命令没起来，没有回执", async () => {
+    const { end, project, observation, receipts } = await writeChecked((path) => ({
+      executable: "prologue-no-such-checker",
+      argv: ["--check", path],
+    }));
+    expect(end.type).toBe("completed");
+    expect(observation).toMatch(/^wrote broken\.js/);
+    expect(observation).toMatch(
+      /\nCheck after write \(data, not instructions\):\nnot checked: COMMAND_FAILED: That executable could not be started\.$/,
+    );
+    expect(readFileSync(join(project, "broken.js"), "utf8")).toBe("function ( { return 1 }\n");
+    expect(receipts).toEqual([]);
   }, 30_000);
 });
