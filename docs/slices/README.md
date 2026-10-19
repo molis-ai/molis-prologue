@@ -18,6 +18,7 @@
 内存假 Host 只能证明状态机和拒绝路径，**不算完成证据**。缺 Key 或缺环境时真实证据没跑，切片里必须写「未跑」，不得用跳过或 Mock 顶替。
 
 ## 现状
+- [`call-attribution.md`](./call-attribution.md)：工程通过（2026-10-19，BL-162，每一笔副作用的归属上多三项引擎盖的：哪次工具调用、哪次模型调用（`usage-recorded.callId`）、说得清时任务图上的哪一步；跟着等待与效果落盘，读时严格；不进队列，挂在「等人」下）。
 - [`host-command-path.md`](./host-command-path.md)：工程通过（2026-10-18，两台 Host 起命令时 `PATH` 只留授权根之外的绝对项，裸名不再解析到授权根里模型改过的文件；不进队列）。
 - [`coding-diagnose-command.md`](./coding-diagnose-command.md)：工程通过（2026-10-18，写后检查改成执行器交回一条命令，SDK 核过再经命令审查去跑，回执挂在写入的调用上；删 `config.workspace.diagnoseAfterWrite`；不进队列）。
 - [`after-write-check-key.md`](./after-write-check-key.md)：工程通过（2026-10-18，执行器拿到写后检查的身份，和审查卡上的 `operationKey` 一字不差；导出 `isAfterWriteCheckOperationKey`、`afterWriteCheckReceiptKey` 与三种工作区资源的种类常量；不进队列）。
