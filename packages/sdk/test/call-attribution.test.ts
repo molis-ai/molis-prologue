@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createPrologueError,
   createRuntime,
   createTaskBoardStore,
   isTerminalEventType,
@@ -83,10 +84,13 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     readonly bind: boolean;
     /** 给了就是 App 自己的执行器：门留在经纪人那一层（`proposalFor` 那条路），不是工作区那一层。 */
     readonly runTool?: ToolRunner;
+    /** 给了就把 Host 包一层再交给 Runtime（例如让它给出超长的模型调用编号）。 */
+    readonly wrapHost?: (host: PrologueHost) => PrologueHost;
     /** 每见一笔待批，在点允许之前做的事（第几笔从 0 数）。 */
     readonly beforeAnswer?: (at: number, runtime: Runtime, board: Awaited<ReturnType<typeof boardOf>>["board"] | undefined) => Promise<void>;
   }) {
-    const host = createMemoryHost({ network: { model: true }, script: { turns: [...input.turns] } });
+    const memory = createMemoryHost({ network: { model: true }, script: { turns: [...input.turns] } });
+    const host = input.wrapHost === undefined ? memory : input.wrapHost(memory);
     const runtime = await createRuntime({
       app: APP,
       host,
@@ -351,6 +355,88 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     );
     await Promise.all([ended(a.seen), ended(b.seen)]);
     expect(ran).toEqual([]);
+    await runtime.shutdown();
+  }, 20_000);
+
+  /** 归属里编号（toolCall、modelCall）最长 256 个字符（`ORIGIN_STAMP_CHARS`，K2）。 */
+  const AT_LIMIT = 256;
+
+  it("BL162-16 **服务商给的 tool call id 超长（K2）**：这一项不盖，其余照盖，调用照常完成；正好等于上限的照盖", async () => {
+    const tooLong = "x".repeat(AT_LIMIT + 1);
+    const atLimit = "y".repeat(AT_LIMIT);
+    const { runtime, session, seen, origins, end } = await approving({
+      bind: false,
+      turns: [
+        turn(aTool(0, tooLong, "write", { path: "n1.md", text: "one\n" }), A_STOP),
+        turn(aTool(0, atLimit, "write", { path: "n2.md", text: "two\n" }), A_STOP),
+        turn(aText(0, "done"), A_STOP),
+      ],
+    });
+    // 引擎自己不会盖出归属收不下的值：这一次工具调用没有因此失败，两笔写都过了门、被人点头、跑完了。
+    expect(end.type).toBe("completed");
+    const results = seen.filter((event) => event.type === "tool-result");
+    expect(results.map((event) => event.outcome)).toEqual(["returned", "returned"]);
+    const calls = usageCalls(seen);
+    expect(origins).toHaveLength(2);
+    const first = origins[0]?.pending as Record<string, unknown>;
+    // 超长的那一项没有（不是被截断），别的照记。
+    expect("toolCall" in first).toBe(false);
+    expect(first).toStrictEqual({ session: session.ref.id, run: expect.any(String), modelCall: calls[0] });
+    expect(origins[0]?.effect).toStrictEqual(origins[0]?.pending);
+    // 等于上限的整个原样记下。
+    expect(origins[1]?.pending).toStrictEqual({
+      session: session.ref.id,
+      run: expect.any(String),
+      toolCall: atLimit,
+      modelCall: calls[1],
+    });
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("BL162-17 **Host 给的模型调用编号超长（K2）**：modelCall 不盖，toolCall 照盖，调用照常完成；正好等于上限的照盖", async () => {
+    // 模型调用的编号是 Host 句柄的 id，Host 想给多长就多长。包一层 Host，让第 1 次调用的句柄 id 长一个字符、第 2 次正好等于上限。
+    let issued = 0;
+    // 对外给的是补长了的 id；回到 Host 手里的仍是它自己发的那一个。
+    const realOf = new Map<string, string>();
+    const real = (handle: { readonly id: string }) => ({ id: realOf.get(handle.id) ?? handle.id });
+    const lengthened = (inner: PrologueHost): PrologueHost => ({
+      ...inner,
+      async prepareModelNetwork(input) {
+        const handle = await inner.prepareModelNetwork(input);
+        issued += 1;
+        const padded = handle.id + "h".repeat((issued === 1 ? AT_LIMIT + 1 : AT_LIMIT) - handle.id.length);
+        realOf.set(padded, handle.id);
+        return { id: padded };
+      },
+      executeModelNetwork: (input) => inner.executeModelNetwork({ ...input, handle: real(input.handle) }),
+      cancelModelNetwork: (handle) => inner.cancelModelNetwork(real(handle)),
+      inspectModelNetwork: (handle) => inner.inspectModelNetwork(real(handle)),
+    });
+    const { runtime, session, seen, origins, end } = await approving({
+      bind: false,
+      wrapHost: lengthened,
+      turns: [
+        turn(aTool(0, "w1", "write", { path: "n1.md", text: "one\n" }), A_STOP),
+        turn(aTool(0, "w2", "write", { path: "n2.md", text: "two\n" }), A_STOP),
+        turn(aText(0, "done"), A_STOP),
+      ],
+    });
+    expect(end.type).toBe("completed");
+    const results = seen.filter((event) => event.type === "tool-result");
+    expect(results.map((event) => event.outcome)).toEqual(["returned", "returned"]);
+    const calls = usageCalls(seen);
+    // 句柄 id 是真的那么长（事件上的 `usage-recorded.callId` 不受影响），归属上第一笔没有 modelCall。
+    expect(calls.map((id) => id.length).slice(0, 2)).toEqual([AT_LIMIT + 1, AT_LIMIT]);
+    expect(origins).toHaveLength(2);
+    const first = origins[0]?.pending as Record<string, unknown>;
+    expect("modelCall" in first).toBe(false);
+    expect(first).toStrictEqual({ session: session.ref.id, run: expect.any(String), toolCall: "w1" });
+    expect(origins[1]?.pending).toStrictEqual({
+      session: session.ref.id,
+      run: expect.any(String),
+      toolCall: "w2",
+      modelCall: calls[1],
+    });
     await runtime.shutdown();
   }, 20_000);
 });
@@ -647,5 +733,34 @@ describe("调用归属：任务图上的哪一步（BL-162）", () => {
     await done.boards.transition({ ref: done.board.ref, nodeId: "root", to: "succeeded" });
     expect(runningStepOf(done.boards, done.binding)).toBeUndefined();
     expect(runningStepOf(done.boards, { board: "no-such-board", node: "root", generation: 1 })).toBeUndefined();
+  });
+
+  it("BL162-47 **只认「板不在」（K5）**：读板时别的错误照常抛出，不当成「没有步骤」吞掉", async () => {
+    const { boards, run, binding } = await treeOf();
+    await run("root");
+    // 板读不出来，但原因不是「板不在」：存储坏了、实现有缺陷。吞掉的话，归属悄悄缺一栏，没有人知道板出了问题。
+    const failing = (error: unknown): typeof boards => ({
+      ...boards,
+      get: () => {
+        throw error;
+      },
+    });
+    const caught = (error: unknown): unknown => {
+      try {
+        runningStepOf(failing(error), binding);
+      } catch (thrown) {
+        return thrown;
+      }
+      return undefined;
+    };
+    const unavailable = createPrologueError("STORAGE_UNAVAILABLE", "the board store is down");
+    expect(caught(unavailable)).toBe(unavailable);
+    const boom = new Error("boom");
+    expect(caught(boom)).toBe(boom);
+    expect(caught("not even an error")).toBe("not even an error");
+    // 「板不在」的错误码才是不抛、不盖：和真的没有这块板（BL162-46）一个结果。
+    expect(runningStepOf(failing(createPrologueError("TASKBOARD_NOT_FOUND", "That task board does not exist.")), binding)).toBeUndefined();
+    // 同一块板读得出来就照常盖：上面的结果不是因为 binding 或树本身。
+    expect(runningStepOf(boards, binding)).toStrictEqual({ board: binding.board, node: "root", generation: 1 });
   });
 });

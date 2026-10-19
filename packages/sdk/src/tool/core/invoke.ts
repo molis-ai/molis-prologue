@@ -13,6 +13,7 @@ import {
   type EffectGate,
   type EffectOrigin,
   type EffectProposal,
+  isOriginStamp,
   type HostRecheck,
   type PolicyDecision,
   type PolicyOutcome,
@@ -73,11 +74,16 @@ export interface ToolCallRequest {
    *
    * 它会被盖到这一笔副作用的归属上（`EffectOrigin.toolCall`），所以只能是模型回复里的 tool call id，
    * 不能从工具参数里读。
+   *
+   * 叫法：这是**工具调用**的编号，同一个值在 `EffectOrigin.toolCall`、`awaiting-input.origin.toolCall`、
+   * `inputs-acknowledged.toolCallId`、`tool-result.callId` 上叫法各不相同；统一留给以后的命名清理，不改字段名。
    */
   readonly callId?: string;
   /**
    * 产生这次工具调用的那一次模型调用的编号：就是 `usage-recorded.callId`。**调用方（循环）填，不来自参数。**
    * 盖到归属上（`EffectOrigin.modelCall`）；脚本和配方里的步骤不是某次模型回复里的调用，没有它。
+   * （事件上同一个值叫 `callId`，如 `usage-recorded.callId`、`inputs-acknowledged.callId`；这里加了 `model` 前缀，
+   * 因为同一个请求上的 `callId` 已经是工具调用。）
    */
   readonly modelCallId?: string;
   readonly name: string;
@@ -510,15 +516,20 @@ export function createToolInvoker(input: {
      *
      * 两个编号从请求上来，请求是循环按自己手里的事实填的，不读工具参数。没有归属底座（`input.origin` 没接线
      * 或此刻没有 Run）就整个不记：只有两个编号、没有 Run 的归属认不出是谁的。
-     * 钩子、策略求值、提问和副作用链用的都是这一份——人点头时看到的和钩子看到的是同一句话。
+     * 编号不合 `isOriginStamp`（空串，或长过 `ORIGIN_STAMP_CHARS`：服务商给的 id 不归我们管）就不盖那一项，调用照常往下走。
+     * 链收归属用的是同一个判据，所以引擎自己盖出来的归属不会被自己拒绝，也不会让一次工具调用因此失败。
+     *
+     * 钩子、策略求值、提问和副作用链各自调一次 `originNow()`：**用的是同一个取法，不是同一份快照**。每次现取——
+     * `step` 是现看板的，板在这几次之间变了（例如这一跑刚把自己的那一步报成 `blocked`），几处看到的 `step` 可能不同；
+     * `character` 以前就是这样（接管发生在中途）。每一处记下的都是它自己那一刻的事实。
      */
     const originNow = (): EffectOrigin | undefined => {
       const base = input.origin?.();
       if (base === undefined) {
         return undefined;
       }
-      const toolCall = request.callId === undefined || request.callId.length === 0 ? undefined : request.callId;
-      const modelCall = request.modelCallId === undefined || request.modelCallId.length === 0 ? undefined : request.modelCallId;
+      const toolCall = isOriginStamp(request.callId) ? request.callId : undefined;
+      const modelCall = isOriginStamp(request.modelCallId) ? request.modelCallId : undefined;
       return toolCall === undefined && modelCall === undefined
         ? base
         : {

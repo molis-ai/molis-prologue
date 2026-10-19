@@ -248,6 +248,11 @@ describe("等待跨重启：调用归属（BL-162）", () => {
     ["step 的代次是零", { step: { board: "board-1", node: "n-2", generation: 0 } }],
     ["step 的代次是小数", { step: { board: "board-1", node: "n-2", generation: 1.5 } }],
     ["step 的代次是字符串", { step: { board: "board-1", node: "n-2", generation: "3" } }],
+    // 编号有上限（`ORIGIN_STAMP_CHARS` = 256，K2）：多一个字符就是读不回来的值。正好 256 的见 BL162-07。
+    ["toolCall 超长一个字符", { toolCall: "t".repeat(257) }],
+    ["modelCall 超长一个字符", { modelCall: "m".repeat(257) }],
+    ["step 的板超长一个字符", { step: { board: "b".repeat(257), node: "n-2", generation: 3 } }],
+    ["step 的节点超长一个字符", { step: { board: "board-1", node: "n".repeat(257), generation: 3 } }],
   ];
 
   it("BL162-01 盖了三项的归属，等待和副作用都原样读回来", async () => {
@@ -359,6 +364,63 @@ describe("等待跨重启：调用归属（BL-162）", () => {
       const work = await second.listOpenWork();
       expect(work.unavailable).toEqual([]);
       expect(work.items.map((one) => one.id)).toContain(good.pending!.ref.id);
+    } finally {
+      await second.shutdown();
+    }
+  });
+
+  it("BL162-07 **编号有长度上限（K2）**：正好 256 个字符的 toolCall、modelCall、step.board、step.node 照收、重启后读得回来；多一个字符进门就拒，错误码稳定、不回显值、零写入", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const now = await first.readClock();
+    const stored = async () => {
+      let records = 0;
+      for (const kind of [`${APP.appId}~pendings`, `${APP.appId}~effects`]) {
+        records += (await host.storage.list({ kind })).records.length;
+      }
+      return records;
+    };
+    const AT_LIMIT = {
+      ...STAMPED,
+      toolCall: "t".repeat(256),
+      modelCall: "m".repeat(256),
+      step: { board: "b".repeat(256), node: "n".repeat(256), generation: 1 },
+    };
+    // 等于上限：收，而且是原样的。
+    const accepted = await first.effects.prepare({ ...propose("fp-at-limit"), origin: AT_LIMIT }, now);
+    expect(accepted.pending?.origin).toEqual(AT_LIMIT);
+    const pendingRef = accepted.pending!.ref;
+    const before = await stored();
+    expect(before).toBeGreaterThan(0);
+
+    // 多一个字符：四栏各自拒，用同一个稳定的错误码；消息里只说哪一栏，不带那一长串。
+    const over: readonly (readonly [string, Record<string, unknown>, string])[] = [
+      ["toolCall", { toolCall: "t".repeat(257) }, "t".repeat(20)],
+      ["modelCall", { modelCall: "m".repeat(257) }, "m".repeat(20)],
+      ["step", { step: { board: "b".repeat(257), node: "n-2", generation: 1 } }, "b".repeat(20)],
+      ["step", { step: { board: "board-1", node: "n".repeat(257), generation: 1 } }, "n".repeat(20)],
+    ];
+    for (const [index, [field, change, echo]] of over.entries()) {
+      const origin = { ...STAMPED, ...change } as never;
+      const refused = await first.effects.prepare({ ...propose(`fp-over-${String(index)}`), origin }, now).then(
+        () => undefined,
+        (error: unknown) => error as PrologueError,
+      );
+      expect(refused?.code, field).toBe("EFFECT_ORIGIN_INVALID");
+      expect(refused?.safeMessage, field).toContain(field);
+      expect(refused?.safeMessage, field).not.toContain(echo);
+      await expect(first.effects.pendings.open({ kind: "text", why: "name it", ttlMs: 60_000, origin }, now), field).rejects.toMatchObject({
+        code: "EFFECT_ORIGIN_INVALID",
+      });
+    }
+    expect(await stored()).toBe(before);
+    await first.shutdown();
+
+    const second = await boot(host);
+    try {
+      const back = await second.restorePendings();
+      expect(back.find((one) => one.ref.id === pendingRef.id)?.origin).toEqual(AT_LIMIT);
+      expect((await second.effects.readRecovery()).unavailable).toEqual([]);
     } finally {
       await second.shutdown();
     }
