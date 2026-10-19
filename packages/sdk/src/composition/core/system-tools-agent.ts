@@ -236,14 +236,14 @@ export function formatAskUserAnswer(settled: PendingSettlement): string {
   if (settled.unavailable === true) {
     throw createPrologueError(
       "PENDING_ALREADY_SETTLED",
-      `This question (pending ${id}) has no recoverable answer.`,
+      `Question ${id} has no recoverable answer.`,
     );
   }
   if (settled.pending.state === "cancelled") {
-    throw createPrologueError("CANCELLED", `This question (pending ${id}) was cancelled before it was answered.`);
+    throw createPrologueError("CANCELLED", `Question ${id} was cancelled before it was answered.`);
   }
   if (settled.pending.state === "expired") {
-    throw createPrologueError("PENDING_EXPIRED", `This question (pending ${id}) expired before it was answered.`);
+    throw createPrologueError("PENDING_EXPIRED", `Question ${id} expired before it was answered.`);
   }
   if (settled.picked !== undefined) {
     return JSON.stringify({ kind: "questionnaire", picked: settled.picked, answered: id });
@@ -251,7 +251,7 @@ export function formatAskUserAnswer(settled: PendingSettlement): string {
   if (settled.value !== undefined) {
     return JSON.stringify({ kind: "text", value: settled.value, answered: id });
   }
-  throw createPrologueError("PENDING_ALREADY_SETTLED", `This question (pending ${id}) has no recoverable answer.`);
+  throw createPrologueError("PENDING_ALREADY_SETTLED", `Question ${id} has no recoverable answer.`);
 }
 
 /** 这一族的执行体。 */

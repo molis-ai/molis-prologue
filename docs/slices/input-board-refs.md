@@ -228,6 +228,7 @@ interface InputReceipt {
 - 回答作为一条输入的身份（D13：Molis `services/agent-inputs` 定义）。
 - Molis 侧 `services/agent-inputs` 的投影与界面（D7 之后，另一份 Molis 合同）。
 - 审批等待的 `about`。
+- 停放后恢复记录里的实体引用：`session/core/conversation.ts` 拼给下一跑的 `run-recovered` 记录里，答上了的题仍带 `"ref":{"kind":"pending",…}`（旁边有 `state: "answered-after-interruption"` 和说明句）。本刀只改结果、错误文字和交接句，落盘事件不动；要改只在拼给模型的这段文字里改。
 
 ## 允许修改路径
 
@@ -322,7 +323,7 @@ interface InputReceipt {
 | I14 | `about` 在 model 与 effect-policy 里写成结构类型 | `InputRef` 在 session，session 已依赖 model；类型引用也算依赖方向，成环会被现行结构测试拒 | 把 `InputRef` 挪到 kernel（改 P2a 的形状，归采用线） |
 | I15 | 「稍后」重开不在本刀 | 代码里只有审批能被「稍后」重开，`ask-user` 的问题不能；审批不带 `about` | 为对称预先在重开路径上抄 `about`（没有能走到的用例） |
 | I16 | `acknowledge-inputs` 只写这一轮收的目标种类：注入了解析器才有 `app-ref`，名单里有任务图工具才有 `board-node`，名单里有 `update-todo` 或组这一次请求时清单不是空的才有 `todo`；不收的硬写进来 `AGENT_INPUT_REF_REJECTED`；校验认组请求时冻住的那一份（2026-10-18 补，`todo` 同日改定） | 说明只写校验收的（统筹 2026-10-18 定，与 prologue#46 同一条原则）。Molis 没有注入解析器，业务角色的名单里也没有板工具，原来的参数却照样教模型「指一个 app-ref / board-node」，一指就整次被拒，模型只能从报错里才知道；条件只看这一轮实际有什么，同一份名单就是同一份参数，不额外让提示缓存失效。`todo` 先定照旧提（prologue#49），统筹同日改成只在这一轮收得下时才提：不列 `update-todo` 的一轮自己写不了清单，清单又空着时，提了就是教模型去指一个不存在的东西（molis-work#723 的计数里，两个不列 `update-todo` 的角色硬写的 `todo` 目标 9 次全拒，编号都是模型编的） | 照旧全列、只靠报错纠正（模型先付一次失败）；按角色名或宿主名分支；由 App 注入一个什么都认的解析器（说明会指向不存在的对象）；`todo` 只看 `update-todo` 列没列（App 写的清单就指不到了）；校验在调用时现算（一轮中途写进清单的会被收下，而模型这一轮的说明里没有它） |
-| I17 | 答上了的题，结果里编号的键叫 `answered`，不叫 `pending`（2026-10-19 改，取代 I12 写的 `pending: <id>`）；停放的跑交出答案时开头那句也写 `question <id>`。错误文字（过期、取消、无可恢复答案）照旧写 `(pending <id>)`：那几道题没答上，句子本身说了它已经结束；`acknowledge-inputs` 的目标种类仍叫 `pending`（它收的是这个会话里的任一道题，答上了的也收） | 模型把 `"pending": <id>` 照字面读成「还在等」：Molis Work T5 评测（Coding builder，MiniMax-M3）8 跑有 3 跑拿到回答后没往下写，回复里引用这个编号说还在等（molis-work BL-176）。SDK 自己给模型的话里 `pending` 本来就是「还没到」：`board-wait` 的观察状态、待办状态都这么用。改的是名字不是提示词，答案本身在 `picked` / `value` 里本来就对。`answered` 和恢复记录里的 `answeredQuestions` 同一个说法；只认现行形状，没有读回旧键的路：代码里读这份结果的只有 `answerInput`，它读的是刚生成的那一份；旧跑的账与排队里留下的旧形状只作为文字回放给模型，不被代码解析 | `question`（问卷每一项的 `picked[].question` 已经是题在问卷里的序号）；`questionId`（带类型的题自己有 `id`，`picked[].id` 已经叫这个）；`inReplyTo`（Prologue 里它指信封，`session-send` 的参数也叫它，同一个名字会指两种对象）；`pendingId`（仍带「还在等」）；在 App 的提示词里补一句「pending 不是还在等」（每家 App 各补一遍，SDK 的形状仍会误导） |
+| I17 | 答上了的题，结果里编号的键叫 `answered`，不叫 `pending`（2026-10-19 改，取代 I12 写的 `pending: <id>`）；停放的跑交出答案时开头那句也写 `question <id>`。错误文字（过期、取消、无可恢复答案）也不带 `pending`，写成 `Question <id> …`：「无可恢复答案」那一支的题其实已经结算，只是盘上没有答案，带 `pending` 会读成还在等；`acknowledge-inputs` 的目标种类仍叫 `pending`（它收的是这个会话里的任一道题，答上了的也收） | 模型把 `"pending": <id>` 照字面读成「还在等」：Molis Work T5 评测（Coding builder，MiniMax-M3）8 跑有 3 跑拿到回答后没往下写，回复里引用这个编号说还在等（molis-work BL-176）。SDK 自己给模型的话里 `pending` 本来就是「还没到」：`board-wait` 的观察状态、待办状态都这么用。改的是名字不是提示词，答案本身在 `picked` / `value` 里本来就对。`answered` 和恢复记录里的 `answeredQuestions` 同一个说法；只认现行形状，没有读回旧键的路：代码里读这份结果的只有 `answerInput`，它读的是刚生成的那一份；旧跑的账与排队里留下的旧形状只作为文字回放给模型，不被代码解析 | `question`（问卷每一项的 `picked[].question` 已经是题在问卷里的序号）；`questionId`（带类型的题自己有 `id`，`picked[].id` 已经叫这个）；`inReplyTo`（Prologue 里它指信封，`session-send` 的参数也叫它，同一个名字会指两种对象）；`pendingId`（仍带「还在等」）；在 App 的提示词里补一句「pending 不是还在等」（每家 App 各补一遍，SDK 的形状仍会误导） |
 
 ## 待统筹或用户决定
 

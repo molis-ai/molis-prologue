@@ -143,7 +143,7 @@ export type InputImpact = "objective" | "scope" | "priority" | "approach" | "acc
 export type InputPointer = Readonly<{ session: string; input: string }>;
 /**
  * 说明指向的目标：另一条输入、App 认可的引用、任务图上的一个节点（要带是哪块板）、这一跑待办清单上的一条、
- * 或这个会话里的一个待答问题。指向而已：不改被指的东西，也不授权任何事。
+ * 或这个会话里问过的一道题（答上了的也算）。指向而已：不改被指的东西，也不授权任何事。
  */
 export type InputTarget =
   | Readonly<{ kind: "input" | "app-ref" | "todo" | "pending"; id: string }>

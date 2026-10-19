@@ -435,7 +435,8 @@ describe("问题：about、落定事件与回执投影", () => {
       const cancelled = one.seen.filter((event) => event.type === "pending-cancelled");
       expect(cancelled).toHaveLength(2);
       expect(outcomeOf(one.seen, "ask")).toBe("failed:CANCELLED");
-      expect(textOf(one.seen, "ask")).toMatch(/pending \S+/);
+      // 带着题号，模型才能在说明里指向它；写成 Question <id>，不写 pending，免得读成还在等（I17）。
+      expect(textOf(one.seen, "ask")).toMatch(/Question \S+ was cancelled before it was answered/);
       const [receipt] = projectInputReceipts(one.seen);
       expect(receipt).toMatchObject({ steerId, questions: [{ state: "cancelled" }] });
       expect(receipt?.questions).toHaveLength(1);
@@ -455,7 +456,7 @@ describe("问题：about、落定事件与回执投影", () => {
       await Promise.all(asked);
       expect(one.seen.filter((event) => event.type === "pending-expired")).toHaveLength(1);
       expect(outcomeOf(one.seen, "ask")).toBe("failed:PENDING_EXPIRED");
-      expect(textOf(one.seen, "ask")).toMatch(/pending \S+/);
+      expect(textOf(one.seen, "ask")).toMatch(/Question \S+ expired before it was answered/);
       expect(projectInputReceipts(one.seen)[0]?.questions).toEqual([{ pending: expect.any(String), state: "expired" }]);
     } finally {
       await runtime.shutdown();
