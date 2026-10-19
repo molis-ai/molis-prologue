@@ -128,7 +128,8 @@ export function wireToolRunner(
   const runSignal: { current: AbortSignal | undefined } = { current: undefined };
   /*
    * 写后检查由谁答：和下面 `handOff` 同一条让位顺序。这一次或 Runtime 给了整份执行器，就由它答；否则要这条
-   * 会话的包里有一样标了写后检查，而且这条会话给了它的执行器（可选缝，缺了就是不查）。按标记认，不按名字认。
+   * 会话的包里有一样标了写后检查，而且这条会话给了它的执行器（可选缝，缺了就是不查）。App 模式下只认后一种：
+   * 整份执行器不算，只有这条会话自己给的执行器才答。按标记认，不按名字认。
    */
   const declaredChecker = installed?.pack.tools.find((one) => one.afterWriteCheck === true);
   const checker = declaredChecker !== undefined && !noWorkspace &&

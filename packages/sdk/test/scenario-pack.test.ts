@@ -158,7 +158,9 @@ describe("包形状", () => {
       );
       expect(error.code).toBe("SCENARIO_PACK_INVALID");
       expect(error.safeMessage).toContain(`"${check.registration.name}"`);
-      expect(error.safeMessage).toContain("other than true");
+      // 和记忆写策略那一条一样，把写错的值原样点出来，作者才看得出错在哪。
+      expect(error.safeMessage).toContain(`sets afterWriteCheck to ${JSON.stringify(value)}, which is not a marker`);
+      expect(error.safeMessage).toContain("mark the after-write check with true");
     },
   );
 });
