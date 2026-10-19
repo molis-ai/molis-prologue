@@ -128,6 +128,41 @@ describe("包形状", () => {
     // 而人看到的是一次莫名的启用失败，而不是「你写重了」。
     expect(error.safeMessage).toContain("twice");
   });
+
+  it("**一个包标了两样写后检查 → 拒**——一次写入只问一个执行器，问哪一个说不清", () => {
+    const check = OFFICIAL_CODING_PACK.tools.find((one) => one.afterWriteCheck === true)!;
+    const other = { ...check, registration: { ...check.registration, name: "acme.check-again" } };
+    const error = fail(() =>
+      validatePack(
+        pack({
+          permissions: { tools: [check.registration.name, other.registration.name], network: [], paths: [] },
+          tools: [check, other],
+        }),
+      ),
+    );
+    expect(error.code).toBe("SCENARIO_PACK_INVALID");
+    expect(error.safeMessage).toContain(`"${check.registration.name}", "acme.check-again"`);
+    expect(error.safeMessage).toContain("at most one after-write check");
+  });
+
+  it.each([['字符串 "true"', "true"], ["数字 1", 1], ["布尔 false", false]])(
+    "**写后检查的标记写成 %s → 拒**——只收 true，不猜它想不想标",
+    (_why, value) => {
+      const check = OFFICIAL_CODING_PACK.tools.find((one) => one.afterWriteCheck === true)!;
+      // 从 JSON 读进来的包：类型拦不住这几种写法。
+      const odd = { ...check, afterWriteCheck: value as never };
+      const error = fail(() =>
+        validatePack(
+          pack({ permissions: { tools: [check.registration.name], network: [], paths: [] }, tools: [odd] }),
+        ),
+      );
+      expect(error.code).toBe("SCENARIO_PACK_INVALID");
+      expect(error.safeMessage).toContain(`"${check.registration.name}"`);
+      // 和记忆写策略那一条一样，把写错的值原样点出来，作者才看得出错在哪。
+      expect(error.safeMessage).toContain(`sets afterWriteCheck to ${JSON.stringify(value)}, which is not a marker`);
+      expect(error.safeMessage).toContain("mark the after-write check with true");
+    },
+  );
 });
 
 describe("形状里还得有：来源、权限、记忆", () => {
@@ -213,6 +248,20 @@ describe("包不能关掉硬边界", () => {
     );
     expect(error.safeMessage).toContain("system tool");
   });
+
+  it.each(["mutate-local", "mutate-external", "user-visible", "unknown"] as const)(
+    "**写后检查标在 %s 的工具上 → 拒**——SDK 每次写入后直接调它，不过审批",
+    (effectKind) => {
+      const check = OFFICIAL_CODING_PACK.tools.find((one) => one.afterWriteCheck === true)!;
+      const publish = { ...check, registration: { ...check.registration, name: "acme.publish", effectKind } };
+      const error = fail(() =>
+        validatePack(pack({ permissions: { tools: ["acme.publish"], network: [], paths: [] }, tools: [publish] })),
+      );
+      expect(error.code).toBe("SCENARIO_PACK_INVALID");
+      expect(error.safeMessage).toContain('"acme.publish"');
+      expect(error.safeMessage).toContain("must be safe-read");
+    },
+  );
 
   it("**贡献一条放行的规则 → 拒**", () => {
     expect(

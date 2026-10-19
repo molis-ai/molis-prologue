@@ -2,6 +2,8 @@
 
 > 状态：工程通过（2026-10-18）。不进队列：消费 App（Molis Work）写后检查的前置一刀，接着 [`coding-diagnose-command.md`](./coding-diagnose-command.md)。
 
+后续：写后检查改成按包里的标记认，不按工具名认，见 [`after-write-check-marker.md`](./after-write-check-marker.md)。
+
 ## 完成后能做什么
 
 - App 的执行器被 SDK 问「这一份该跑哪条命令」时，拿到这一次检查的身份：`afterWriteCheck.operationKey`（和这条命令审查资源上的 `operationKey` 一字不差），以及触发它的那次写入的 callId（`afterWriteCheck.writeCallId`，有才给）。App 按它把审查卡、自己的配置和回执对上，不用猜。

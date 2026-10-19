@@ -71,6 +71,22 @@ export interface PackTool {
    * ——绑到会话上照样成立。不标就是必需：缺了整包绑不上。
    */
   readonly optional?: boolean;
+  /**
+   * **这一样是这个包的写后检查**（`composition/core/after-write-check.ts`）。会话装了这个包、也有人答它（这条会话给了
+   * 它的执行器，或这一次 / Runtime 给了整份执行器；App 模式下只认这条会话自己给的执行器），每次 `write` / `edit`
+   * 落盘后，SDK 就直接调它的执行器，问这一次该跑哪条检查命令。给执行器的合同：
+   *
+   * - 参数总是 `{ path }`：刚写的那个文件，相对授权根。
+   * - 入参里带着 `afterWriteCheck`（这一次检查的身份，见 `ToolRunner`），就是 SDK 在问；模型直接调这一样时没有它。
+   * - 回 JSON：`{ "command": { executable, argv, cwd?, timeoutMs? } }`（`executable` 是裸名，`cwd` 在授权根里，
+   *   `timeoutMs` 不超过 `config.tool.maxTimeoutMs`，不许带 `grants` / `escalate`），或 `{ "unchecked": "<原因>" }`。
+   *   只解析，不执行：命令由 SDK 核过，再经命令审查去跑；在登记的 `timeoutMs` 里没答，就记成没查。
+   * - 只能是 `effectKind: "safe-read"`：SDK 这一问不过工具那道门（没有策略、审批、Effect、钩子），过审查的只有回来的命令。
+   * - `optional` 照常决定执行器缺了挡不挡绑包：标了，缺了就是不查；不标，缺了整包绑不上。
+   *
+   * 名字由包定。一个包至多标一样；值只有 `true`，别的工具不写这一栏。
+   */
+  readonly afterWriteCheck?: true;
 }
 
 /**
@@ -227,6 +243,14 @@ export function validatePack(pack: ScenarioPack): void {
       `This pack plans with "${pack.planning.plannedBy}", which is not one of its roles.`,
     );
   }
+  const marked = pack.tools.filter((tool) => tool.afterWriteCheck === true).map((tool) => `"${tool.registration.name}"`);
+  if (marked.length > 1) {
+    // 写后检查一次写入只问一个执行器：标了几样的话，问哪一个说不清。
+    throw createPrologueError(
+      "SCENARIO_PACK_INVALID",
+      `This pack marks ${marked.join(", ")} as after-write checks; a pack contributes at most one after-write check.`,
+    );
+  }
   const names = new Set<string>();
   for (const tool of pack.tools) {
     if (tool.executor.length === 0) {
@@ -251,6 +275,29 @@ export function validatePack(pack: ScenarioPack): void {
       throw createPrologueError(
         "SCENARIO_PACK_INVALID",
         `This pack contributes the tool "${tool.registration.name}" twice.`,
+      );
+    }
+    if (tool.afterWriteCheck !== undefined && tool.afterWriteCheck !== true) {
+      /*
+       * 标记只收 `true`，和上面记忆写策略那一条一样按值核。从 JSON 读进来的包可能写 `"true"`、`1`：
+       * 当成没标，这个包的写入就悄悄不查了。`false` 也拒——它和不写说的是同一件事，留两种写法的话，
+       * 同一份声明在 `packsAreCompatible` 那里就成了两份。
+       */
+      throw createPrologueError(
+        "SCENARIO_PACK_INVALID",
+        `The tool "${tool.registration.name}" sets afterWriteCheck to ${JSON.stringify(tool.afterWriteCheck)}, which is not a marker; mark the after-write check with true and leave the field out on every other tool.`,
+      );
+    }
+    if (tool.afterWriteCheck === true && tool.registration.effectKind !== "safe-read") {
+      /*
+       * **写后检查只能是只读的那一样。**
+       *
+       * 每次写入之后，装配根直接调它的执行器（`agent-run-tool-runner.ts`），不经工具那道门：没有策略、审批、
+       * Effect、钩子，过审查的只有它回来的那条命令。标在一样会动东西的工具上，它就在每次写入之后没人批地动一次。
+       */
+      throw createPrologueError(
+        "SCENARIO_PACK_INVALID",
+        `The tool "${tool.registration.name}" is marked as the after-write check but is ${tool.registration.effectKind}; the after-write check must be safe-read.`,
       );
     }
     if (!pack.permissions.tools.includes(tool.registration.name)) {
