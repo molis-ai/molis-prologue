@@ -67,18 +67,23 @@ export interface EffectOrigin {
    * 这一栏和下面两栏：**引擎那几条路由引擎盖**（不从工具参数读）；App 经 `effects.prepare` 和 `gate.origin` 给的
    * 原样收（在 `freezeOrigin` 的判据之内）；**三项只作关联，不作授权。** 脚本和配方里的步骤没有 callId，这一栏就没有；
    * 服务商没给 id 时它是适配器补的名字或次序号，**同一跑里可能重**——只作「这笔来自哪次调用」的关联，不当唯一键。
+   * 长度不超 `ORIGIN_STAMP_CHARS`：服务商给的 id 更长时引擎不盖这一栏（调用照常），App 自己给更长的在门口被拒。
+   *
+   * 叫法：和 `ToolCallRequest.callId`、`tool-result.callId`、`inputs-acknowledged.toolCallId`、
+   * `awaiting-input.origin.toolCall` 是同一个值；统一留给以后的命名清理，不改字段名。
    */
   readonly toolCall?: string;
   /**
    * 这一笔是在哪一次模型调用的回复里准备的：就是那次调用的 `usage-recorded.callId`（也是 `steer-read`、
-   * `inputs-acknowledged` 的 `callId`）。来路同 `toolCall`。没有模型这一路（脚本、配方、单独发起的工作区操作）就没有。
+   * `inputs-acknowledged` 的 `callId`）。来路同 `toolCall`，长度上限同 `toolCall`。没有模型这一路（脚本、配方、单独发起的
+   * 工作区操作）就没有。`ToolCallRequest.modelCallId` 是同一个值。
    */
   readonly modelCall?: string;
   /**
    * 准备这一笔时这一跑绑着的那一步：绑定节点此刻在 `running`、代次还是这一跑开尝试时的那一代，就是它（板、节点、代次）。
    *
    * 这是一条板上的事实，不是推断：绑定节点不在跑、或换了手（代次变了）就不盖，不猜；后代不看——子任务那一步由子 Run
-   * 自己盖。没绑板的跑没有。来路同 `toolCall`。
+   * 自己盖。没绑板的跑没有。来路同 `toolCall`；板与节点的编号各自非空、不超 `ORIGIN_STAMP_CHARS`。
    */
   readonly step?: Readonly<{ board: string; node: string; generation: number }>;
 }
@@ -266,14 +271,33 @@ export function isPendingState(value: unknown): value is PendingState {
 const ORIGIN_TEXT_FIELDS = ["session", "run", "character"] as const;
 const ORIGIN_STAMP_FIELDS = ["toolCall", "modelCall"] as const;
 
-/** 归属里有一栏在、却不合规：只报是哪一栏，不回显值。 */
-function originInvalid(field: string): never {
-  throw createPrologueError("EFFECT_ORIGIN_INVALID", `An effect origin's ${field} is present but cannot be read back.`);
+/**
+ * 归属里编号（`toolCall`、`modelCall`、`step.board`、`step.node`）最长多少字符。
+ *
+ * 这几个编号是服务商或 Host 给的，会原样写进等待、效果和 `awaiting-input` 事件，Host 存储又不限一条记录的大小：
+ * 一个会吐超长 id 的服务商，每笔副作用的账都跟着变大，所以进门和读回都有上限，超了就是不合规（`EFFECT_ORIGIN_INVALID`）。
+ * 取 256，和 SDK 里引用 id 的上限一致（`kernel/core/identity.ts` 的 `ID`）；比任务图绑定时板与节点编号的上限
+ * （`composition/core/agent-run-collaboration.ts` 的 `COLLABORATION_ID_CHARS`，200）宽，所以绑定过的步骤一定收得下。
+ * 真实服务商的 tool call id 在几十个字符之内。`session` / `run` / `character` 是 SDK 自己造的引用 id，不在此列。
+ */
+export const ORIGIN_STAMP_CHARS = 256;
+
+/**
+ * 编号（tool call、model call、板、节点）：非空、不超 `ORIGIN_STAMP_CHARS` 的字符串。
+ * **收、读和引擎盖章（`tool/core/invoke.ts` 的 `originNow`）用的是同一个判据**：引擎不会盖出这里自己要拒的值。
+ */
+export function isOriginStamp(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= ORIGIN_STAMP_CHARS;
 }
 
-/** 编号（tool call、model call、板、节点）：非空字符串。 */
-function isStamp(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
+const STAMP_EXPECTED = `a non-empty string of at most ${String(ORIGIN_STAMP_CHARS)} characters`;
+
+/** 归属里有一栏在、却不合规：只报是哪一栏（和它该是什么样），不回显值。 */
+function originInvalid(field: string, expected?: string): never {
+  throw createPrologueError(
+    "EFFECT_ORIGIN_INVALID",
+    `An effect origin's ${field} is present but cannot be read back${expected === undefined ? "" : ` (${expected})`}.`,
+  );
 }
 
 function freezeStep(value: unknown): NonNullable<EffectOrigin["step"]> {
@@ -284,9 +308,9 @@ function freezeStep(value: unknown): NonNullable<EffectOrigin["step"]> {
   const node = step?.node;
   const generation = step?.generation;
   // 任务图的代次从 1 起。
-  if (!isStamp(board) || !isStamp(node) || typeof generation !== "number" || !Number.isInteger(generation)
+  if (!isOriginStamp(board) || !isOriginStamp(node) || typeof generation !== "number" || !Number.isInteger(generation)
       || generation < 1) {
-    return originInvalid("step");
+    return originInvalid("step", `board and node: ${STAMP_EXPECTED}; generation: an integer from 1`);
   }
   return Object.freeze({ board, node, generation });
 }
@@ -296,8 +320,8 @@ function freezeStep(value: unknown): NonNullable<EffectOrigin["step"]> {
  * 从存储读回来（`stored-policy.ts` 的 `parseOrigin`）也用它。所以 SDK 收下的归属，重启后一定读得回来。
  *
  * - `session` / `run` / `character`：在就得是字符串（空串也收，这三栏一直这样读）；
- * - `toolCall` / `modelCall`：在就得是非空字符串；
- * - `step`：在就得是 `{ board, node, generation }`，板与节点非空，代次是不小于 1 的整数。
+ * - `toolCall` / `modelCall`：在就得是非空、不超 `ORIGIN_STAMP_CHARS` 的字符串；
+ * - `step`：在就得是 `{ board, node, generation }`，板与节点非空、不超 `ORIGIN_STAMP_CHARS`，代次是不小于 1 的整数。
  *
  * 在却不合规的栏当场拒绝（`EFFECT_ORIGIN_INVALID`，零写入），不收一个自己读不回来的值。值为 `undefined` 的栏
  * 当不在；不认识的键丢掉；一栏都没有就是没有归属（`undefined`），不留一个空对象。结果连同 `step` 都冻住。
@@ -320,7 +344,7 @@ export function freezeOrigin(origin: unknown): EffectOrigin | undefined {
   for (const field of ORIGIN_STAMP_FIELDS) {
     const value = row[field];
     if (value === undefined) continue;
-    if (!isStamp(value)) originInvalid(field);
+    if (!isOriginStamp(value)) originInvalid(field, STAMP_EXPECTED);
     out[field] = value;
   }
   if (row.step !== undefined) {

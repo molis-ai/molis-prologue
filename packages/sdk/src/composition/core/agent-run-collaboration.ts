@@ -6,11 +6,16 @@
  * 「读版本 → 调用」都在同一个同步段里（`guard` 在调用时同步核版本），所以中间插不进别的改图。
  */
 
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { AgentCollaboration, RunBinding, TaskBoardStore, TaskNode } from "../../orchestration/core/index.js";
 
-/** 板与节点编号的长度上限，和图自己的节点编号上限同一量级。 */
-const COLLABORATION_ID_CHARS = 200;
+/**
+ * 板与节点编号的长度上限，和图自己的节点编号上限同一量级。
+ *
+ * 比归属里编号的上限（`effect-policy/core/pending-state.ts` 的 `ORIGIN_STAMP_CHARS`，256）窄：绑定过的步骤盖到归属
+ * 的 `step` 上一定收得下，引擎不会盖出归属自己要拒的值。
+ */
+export const COLLABORATION_ID_CHARS = 200;
 /** 一个节点此刻是这几个状态之一，才接得住一次新的开跑。 */
 const BINDABLE: readonly TaskNode["state"][] = ["ready", "running", "waiting"];
 
@@ -173,18 +178,24 @@ export async function bindCollaborationRun(
  * 写经过的是这一跑自己的门，能是的只有绑定节点。后代在跑也不挡绑定节点。绑定节点不在跑（例如这一跑已经把它报成
  * `blocked` 或 `succeeded`）或代次变了（节点换了手，这一跑不再是它的执行者），这一跑此刻就不是哪一步的执行者，不盖。
  *
- * 板读不到（已不在）同样回 `undefined`：归属是附带的，不能因为它让过门失败。同步，板在内存里。
+ * 板已经不在（`TASKBOARD_NOT_FOUND`）同样回 `undefined`：归属是附带的，不能因为它让过门失败。**只认这一个**——
+ * 读板时别的错误（存储不可用、实现的缺陷）照常抛出：吞掉它们，归属就会悄悄缺一栏，没有人知道板出了问题。
+ * 同步，板在内存里。
  */
 export function runningStepOf(
   boards: TaskBoardStore,
   binding: RunBinding,
 ): { readonly board: string; readonly node: string; readonly generation: number } | undefined {
+  const ref = mintRef("task-board", binding.board);
   let nodes: readonly TaskNode[];
   try {
-    nodes = boards.get(mintRef("task-board", binding.board)).nodes;
-  } catch {
-    // 板已经不在：没有可说的步骤，过门照常。
-    return undefined;
+    nodes = boards.get(ref).nodes;
+  } catch (error) {
+    // 板已经不在：没有可说的步骤，过门照常。其余错误不是「板不在」，不吞。
+    if (isPrologueError(error) && error.code === "TASKBOARD_NOT_FOUND") {
+      return undefined;
+    }
+    throw error;
   }
   const node = nodes.find((one) => one.id === binding.node);
   if (node === undefined || node.state !== "running" || node.generation !== binding.generation) {

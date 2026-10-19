@@ -220,6 +220,10 @@ export type ModelEvent =
    * 整次原子。**没有权威**：不改任何输入的状态，不是「已生效」，没有东西从它调度。
    * `callId` 与说这句话的那段回复的 `usage-recorded.callId` 相同（回复没有调用身份时不写），
    * `toolCallId` 与同一笔 `tool-call` 事件的 `call.id` 相同。
+   *
+   * **叫法**：这里的 `callId` 是**模型调用**（归属上叫 `modelCall`），`toolCallId` 是**工具调用**（归属上叫 `toolCall`，
+   * `tool-result.callId` 和 `ToolCallRequest.callId` 说的也是它）。同一个值各处的叫法不一样，统一留给以后的命名清理，
+   * 不改字段名（见 [调用归属](../../../../../docs/slices/call-attribution.md)「已知限度」第 6 条）。
    */
   | Readonly<{
       type: "inputs-acknowledged";
@@ -327,9 +331,16 @@ export type ModelEvent =
         session?: string;
         run?: string;
         character?: string;
-        /** 是哪次工具调用里问的（模型给的 tool call id）。引擎盖的，没有就没有。 */
+        /**
+         * 是哪次工具调用里问的（模型给的 tool call id）。引擎盖的，没有就没有。
+         * 和 `inputs-acknowledged.toolCallId`、`tool-result.callId`、`ToolCallRequest.callId` 是同一个值，叫法不同
+         * （统一留给以后的命名清理，不改字段名）。
+         */
         toolCall?: string;
-        /** 是哪一次模型调用的回复里问的：就是那次调用的 `usage-recorded.callId`。 */
+        /**
+         * 是哪一次模型调用的回复里问的：就是那次调用的 `usage-recorded.callId`。
+         * 和 `inputs-acknowledged.callId`、`ToolCallRequest.modelCallId` 是同一个值，叫法不同。
+         */
         modelCall?: string;
         /** 问的时候这一跑绑着的那一步：绑定节点在 `running`、代次还是这一跑的才有，不是就没有。 */
         step?: Readonly<{ board: string; node: string; generation: number }>;
