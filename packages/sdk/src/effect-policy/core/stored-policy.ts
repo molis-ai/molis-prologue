@@ -181,6 +181,27 @@ function parseAbout(value: unknown): PendingAbout | undefined {
   }
 }
 
+/** 引擎盖的编号（tool call / model call）：非空字符串。 */
+function asStamp(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/** `step` 的形状：板与节点是非空字符串，代次是正整数（任务图的代次从 1 起）。多余的键丢掉。 */
+function parseStep(value: unknown): NonNullable<EffectOrigin["step"]> | undefined {
+  const row = asRecord(value);
+  const board = asStamp(row?.board);
+  const node = asStamp(row?.node);
+  const generation = asNatural(row?.generation);
+  if (board === undefined || node === undefined || generation === undefined || generation < 1) {
+    return undefined;
+  }
+  return { board, node, generation };
+}
+
+/**
+ * 读回归属。**严格**：session / run / character / toolCall / modelCall / step 里只要有一栏在、却读不成，整个归属
+ * 算读不成（调用方据此把这笔记录当损坏）；一栏都不在才是「没有归属」。后加的三栏不在 = 没有那条归属，不补、不猜。
+ */
 function parseOrigin(value: unknown): EffectOrigin | undefined {
   if (value === undefined) {
     return undefined;
@@ -192,21 +213,65 @@ function parseOrigin(value: unknown): EffectOrigin | undefined {
   const session = asString(row.session);
   const run = asString(row.run);
   const character = asString(row.character);
+  const toolCall = asStamp(row.toolCall);
+  const modelCall = asStamp(row.modelCall);
+  const step = row.step === undefined ? undefined : parseStep(row.step);
   if (
     (row.session !== undefined && session === undefined) ||
     (row.run !== undefined && run === undefined) ||
-    (row.character !== undefined && character === undefined)
+    (row.character !== undefined && character === undefined) ||
+    (row.toolCall !== undefined && toolCall === undefined) ||
+    (row.modelCall !== undefined && modelCall === undefined) ||
+    (row.step !== undefined && step === undefined)
   ) {
     return undefined;
   }
-  if (session === undefined && run === undefined && character === undefined) {
+  if (
+    session === undefined &&
+    run === undefined &&
+    character === undefined &&
+    toolCall === undefined &&
+    modelCall === undefined &&
+    step === undefined
+  ) {
     return undefined;
   }
   return freezeOrigin({
     ...(session === undefined ? {} : { session }),
     ...(run === undefined ? {} : { run }),
     ...(character === undefined ? {} : { character }),
+    ...(toolCall === undefined ? {} : { toolCall }),
+    ...(modelCall === undefined ? {} : { modelCall }),
+    ...(step === undefined ? {} : { step }),
   });
+}
+
+/** 元数据里的归属：平的标量列（元数据不放嵌套对象）。`step` 拆成三列。 */
+function originMeta(origin: EffectOrigin | undefined): Record<string, unknown> {
+  return {
+    session: origin?.session,
+    run: origin?.run,
+    character: origin?.character,
+    toolCall: origin?.toolCall,
+    modelCall: origin?.modelCall,
+    stepBoard: origin?.step?.board,
+    stepNode: origin?.step?.node,
+    stepGeneration: origin?.step?.generation,
+  };
+}
+
+/** `originMeta` 的反向：拼回 `parseOrigin` 认的形状。三列里有任何一列在，就按 `step` 交给它严格地读。 */
+function originFromMeta(meta: Record<string, unknown>): Record<string, unknown> {
+  const stepPresent =
+    meta.stepBoard !== undefined || meta.stepNode !== undefined || meta.stepGeneration !== undefined;
+  return {
+    session: meta.session,
+    run: meta.run,
+    character: meta.character,
+    toolCall: meta.toolCall,
+    modelCall: meta.modelCall,
+    ...(stepPresent ? { step: { board: meta.stepBoard, node: meta.stepNode, generation: meta.stepGeneration } } : {}),
+  };
 }
 
 function parseSubject(value: unknown): PolicySubject | undefined {
@@ -546,7 +611,7 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
   if (row.effectRef !== undefined && effectRef === undefined) {
     return undefined;
   }
-  const origin = parseOrigin(row.origin ?? { session: meta.session, run: meta.run, character: meta.character });
+  const origin = parseOrigin(row.origin ?? originFromMeta(meta));
   if (row.origin !== undefined && origin === undefined) {
     return undefined;
   }
@@ -703,9 +768,7 @@ function pendingMeta(_id: string, held: HeldPending): Record<string, unknown> {
     state: held.state,
     kind: held.kind,
     effectId: held.effectRef?.id,
-    session: held.origin?.session,
-    run: held.origin?.run,
-    character: held.origin?.character,
+    ...originMeta(held.origin),
     preparedAtMs: held.preparedAtMs,
     deadlineWallMs: held.deadlineWallMs,
   };
@@ -754,9 +817,7 @@ function effectMeta(record: StoredEffectRecord): Record<string, unknown> {
     kind: record.proposal.kind,
     fingerprint: record.proposal.inputFingerprint,
     pendingId: record.pendingId,
-    session: record.proposal.origin?.session,
-    run: record.proposal.origin?.run,
-    character: record.proposal.origin?.character,
+    ...originMeta(record.proposal.origin),
     preparedAtMs: record.preparedAtMs,
     dispatches: record.dispatches,
     ...(review === undefined ? {} : { reviewId: review.id, reviewRevision: review.revision }),

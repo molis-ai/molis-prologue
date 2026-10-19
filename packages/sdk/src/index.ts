@@ -318,6 +318,7 @@ export type {
   DispatchAuthority,
   EffectChain,
   EffectKind,
+  EffectOrigin,
   EffectProposal,
   EffectReceipt,
   EffectRecoveryReport,

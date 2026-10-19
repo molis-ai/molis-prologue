@@ -185,8 +185,11 @@ export interface LoopScope {
   readonly applyModelBoundary: () => Promise<boolean>;
   /** 把旧段压成摘要，原子换上。 */
   readonly compactOnce: () => Promise<CompactOnceResult>;
-  /** 把一条工具调用交给调用器。流里提前开跑和流后补跑走同一份。 */
-  readonly invokeCall: (call: ToolCall, now: ClockReading) => Promise<ToolObservation>;
+  /**
+   * 把一条工具调用交给调用器。流里提前开跑和流后补跑走同一份。
+   * `modelCallId` 是产生这条调用的那次模型调用的编号（`usage-recorded.callId`），盖到副作用的归属上。
+   */
+  readonly invokeCall: (call: ToolCall, now: ClockReading, modelCallId?: string) => Promise<ToolObservation>;
 }
 
 /** 开一轮：每一格取它的初值。 */
@@ -353,9 +356,14 @@ export function createLoopScope(
     return true;
   };
   /** 同一份调用参数：提前开跑和流后补跑都走它——两条路一份判据。 */
-  const invokeCall = (call: ToolCall, now: ClockReading): Promise<ToolObservation> =>
+  const invokeCall = (call: ToolCall, now: ClockReading, modelCallId?: string): Promise<ToolObservation> =>
     input.work.invoker.invoke({
-      request: { name: call.name, args: call.input, callId: call.id },
+      request: {
+        name: call.name,
+        args: call.input,
+        callId: call.id,
+        ...(modelCallId === undefined ? {} : { modelCallId }),
+      },
       run: input.work.runTool,
       // 派出前再确认这一轮的模式限制没变。
       recheck: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),

@@ -68,8 +68,18 @@ export interface ToolObservation {
 }
 
 export interface ToolCallRequest {
-  /** Correlation only; never permission or an idempotency key. */
+  /**
+   * Correlation only; never permission or an idempotency key.
+   *
+   * 它会被盖到这一笔副作用的归属上（`EffectOrigin.toolCall`），所以只能是模型回复里的 tool call id，
+   * 不能从工具参数里读。
+   */
   readonly callId?: string;
+  /**
+   * 产生这次工具调用的那一次模型调用的编号：就是 `usage-recorded.callId`。**调用方（循环）填，不来自参数。**
+   * 盖到归属上（`EffectOrigin.modelCall`）；脚本和配方里的步骤不是某次模型回复里的调用，没有它。
+   */
+  readonly modelCallId?: string;
   readonly name: string;
   readonly version?: string;
   readonly args: Readonly<Record<string, unknown>>;
@@ -495,10 +505,33 @@ export function createToolInvoker(input: {
     checkArgs(registration, request.args);
     input.precheck?.(registration.name, request.args);
 
+    /*
+     * 谁在要，加上**这一次**是哪次调用、哪次模型调用。
+     *
+     * 两个编号从请求上来，请求是循环按自己手里的事实填的，不读工具参数。没有归属底座（`input.origin` 没接线
+     * 或此刻没有 Run）就整个不记：只有两个编号、没有 Run 的归属认不出是谁的。
+     * 钩子、策略求值、提问和副作用链用的都是这一份——人点头时看到的和钩子看到的是同一句话。
+     */
+    const originNow = (): EffectOrigin | undefined => {
+      const base = input.origin?.();
+      if (base === undefined) {
+        return undefined;
+      }
+      const toolCall = request.callId === undefined || request.callId.length === 0 ? undefined : request.callId;
+      const modelCall = request.modelCallId === undefined || request.modelCallId.length === 0 ? undefined : request.modelCallId;
+      return toolCall === undefined && modelCall === undefined
+        ? base
+        : {
+            ...base,
+            ...(toolCall === undefined ? {} : { toolCall }),
+            ...(modelCall === undefined ? {} : { modelCall }),
+          };
+    };
+
     // Read effects need no mutation approval, but App data-scope hooks still
     // apply. Skipping these leaks another session's board through board-read.
     if (registration.effectKind === "safe-read") {
-      const origin = input.origin?.();
+      const origin = originNow();
       const decision = input.effects.evaluate({ kind: "safe-read", subject: { what: "tool", name: registration.name, input: JSON.stringify(request.args) },
         summary: registration.name, inputFingerprint: registration.name,
         ...(origin === undefined ? {} : { origin }) });
@@ -507,7 +540,7 @@ export function createToolInvoker(input: {
       }
       let args = request.args;
       if (input.hooks !== undefined) {
-        const origin = input.origin?.();
+        const origin = originNow();
         const hooked = await input.hooks.fire({ event: "tool-before", toolName: registration.name, input: args,
           ...(origin === undefined ? {} : { origin }) }, { outcome: "allow", reason: "rule-allow" });
         if (hooked.outcome === "later") throw createPrologueError("HOOK_DEFERRED", `A hook deferred "${registration.name}"; nothing was read.`);
@@ -543,7 +576,7 @@ export function createToolInvoker(input: {
 
     const proposalFor = (args: Readonly<Record<string, unknown>>): EffectProposal => {
       // 谁在要。**每次现取**：这一轮之前接管过的话，要的是新那个人。
-      const origin = input.origin?.();
+      const origin = originNow();
       return {
         kind: registration.effectKind,
         // 输入一起带上，`Tool(内容模式)` 那类规则要拿它来匹配。
@@ -613,7 +646,7 @@ export function createToolInvoker(input: {
        * 两处各算各的话，钩子看到的「谁在要」会和人点头时看到的那个
        * 对不上——而这两句话必须是同一句。
        */
-      const hookOrigin = input.origin?.();
+      const hookOrigin = originNow();
       const hooked = await input.hooks.fire(
         {
           event: "tool-before",
@@ -717,7 +750,7 @@ export function createToolInvoker(input: {
         registration.name === "ask-user" &&
         registration.effectKind === "user-visible";
       if (builtinQuestion) {
-        const origin = input.origin?.();
+        const origin = originNow();
         const decided = input.effects.evaluate(proposalFor(args));
         if (decided.outcome === "deny") {
           throw createPrologueError(
@@ -758,7 +791,7 @@ export function createToolInvoker(input: {
          * 登记的超时是「这一下要跑多久」，不是审批期限。不塞进 gate；
          * 链用自己的默认，主人仍可显式写 `approvalTtlMs`。
          */
-        const origin = input.origin?.();
+        const origin = originNow();
         const gate: EffectGate = {
           ...(restrict === undefined ? {} : { restrict }),
           ...(origin === undefined ? {} : { origin }),

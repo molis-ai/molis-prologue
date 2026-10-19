@@ -61,6 +61,24 @@ export interface EffectOrigin {
    * **没点名就是没有**，不编一个：默认执行者不是一份隐形档案。
    */
   readonly character?: string;
+  /**
+   * 这一笔是在哪次工具调用里准备的：模型给的那个 tool call id（`ToolCallRequest.callId`）。
+   *
+   * **引擎盖的，不从工具参数读。** 脚本和配方里的步骤没有 callId，这一栏就没有；服务商没给 id 时它是适配器
+   * 补的名字或次序号，**同一跑里可能重**——只作「这笔来自哪次调用」的关联，不当唯一键。
+   */
+  readonly toolCall?: string;
+  /**
+   * 这一笔是在哪一次模型调用的回复里准备的：就是那次调用的 `usage-recorded.callId`（也是 `steer-read`、
+   * `inputs-acknowledged` 的 `callId`）。**引擎盖的。** 没有模型这一路（脚本、配方、单独发起的工作区操作）就没有。
+   */
+  readonly modelCall?: string;
+  /**
+   * 准备这一笔时，这一跑绑着的任务图子树里**恰好只有一个**节点在 `running`，就是它：板、节点、它当时的代次。
+   *
+   * 这是一条板上的事实（「准备时它是唯一在跑的一步」），不是推断：零个或多个在跑就不盖，不猜。没绑板的跑没有。
+   */
+  readonly step?: Readonly<{ board: string; node: string; generation: number }>;
 }
 
 /**
@@ -251,6 +269,11 @@ export function freezeOrigin(origin: EffectOrigin | undefined): EffectOrigin | u
     ...(origin.session === undefined ? {} : { session: origin.session }),
     ...(origin.run === undefined ? {} : { run: origin.run }),
     ...(origin.character === undefined ? {} : { character: origin.character }),
+    ...(origin.toolCall === undefined ? {} : { toolCall: origin.toolCall }),
+    ...(origin.modelCall === undefined ? {} : { modelCall: origin.modelCall }),
+    ...(origin.step === undefined
+      ? {}
+      : { step: Object.freeze({ board: origin.step.board, node: origin.step.node, generation: origin.step.generation }) }),
   });
 }
 

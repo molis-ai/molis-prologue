@@ -49,13 +49,28 @@ export function createMutatorContext(input: WorkspaceMutatorInput): MutatorConte
     const session = gate?.origin?.session ?? input.sessionId;
     const run = gate?.origin?.run ?? runIdNow();
     const character = gate?.origin?.character;
-    if (session === undefined && run === undefined && character === undefined) {
+    // 这一笔是哪次工具调用、哪次模型调用、板上哪一步：只有经手那一层的门知道（引擎盖的，见 `EffectOrigin`），
+    // 原样带过来，这里不补、不猜。没过门的调用（`changePath`、交互进程）没有这几项。
+    const toolCall = gate?.origin?.toolCall;
+    const modelCall = gate?.origin?.modelCall;
+    const step = gate?.origin?.step;
+    if (
+      session === undefined &&
+      run === undefined &&
+      character === undefined &&
+      toolCall === undefined &&
+      modelCall === undefined &&
+      step === undefined
+    ) {
       return undefined;
     }
     return {
       ...(session === undefined ? {} : { session }),
       ...(run === undefined ? {} : { run }),
       ...(character === undefined ? {} : { character }),
+      ...(toolCall === undefined ? {} : { toolCall }),
+      ...(modelCall === undefined ? {} : { modelCall }),
+      ...(step === undefined ? {} : { step }),
     };
   };
   const gated = async (

@@ -165,6 +165,46 @@ export async function bindCollaborationRun(
   }
 }
 
+/**
+ * 准备一笔副作用的这一刻，这一跑在板上做的是哪一步：**绑定节点和它的后代**（按 `parent` 往下）里恰好只有一个
+ * 节点在 `running`，就是它；零个或多个都回 `undefined`——不猜。
+ *
+ * 这是一条板上的事实（「准备时它是子树里唯一在跑的一步」），不看时间先后、不看工具参数，也不替模型挑一步：
+ * 绑定节点自己在跑、后代里还有别的在跑（例如它派出的子任务）时，这一笔到底算哪一步说不清，就不盖。
+ * 在跑的恰好是绑定节点自己、但它的代次已经不是这一跑开尝试时的（节点换了手，这一跑不再是它的执行者）也不盖。
+ *
+ * 板读不到（已不在）同样回 `undefined`：归属是附带的，不能因为它让过门失败。同步，板在内存里。
+ */
+export function runningStepOf(
+  boards: TaskBoardStore,
+  binding: RunBinding,
+): { readonly board: string; readonly node: string; readonly generation: number } | undefined {
+  let nodes: readonly TaskNode[];
+  try {
+    nodes = boards.get(mintRef("task-board", binding.board)).nodes;
+  } catch {
+    // 板已经不在：没有可说的步骤，过门照常。
+    return undefined;
+  }
+  const inSubtree = new Set<string>([binding.node]);
+  // 节点按 `parent` 成树（无环，进图时已校验）；按层往下扩，直到没有新增。
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const node of nodes) {
+      if (!inSubtree.has(node.id) && node.parent !== undefined && inSubtree.has(node.parent)) {
+        inSubtree.add(node.id);
+        grew = true;
+      }
+    }
+  }
+  const running = nodes.filter((node) => inSubtree.has(node.id) && node.state === "running");
+  const only = running.length === 1 ? running[0] : undefined;
+  if (only === undefined || (only.id === binding.node && only.generation !== binding.generation)) {
+    return undefined;
+  }
+  return { board: binding.board, node: only.id, generation: only.generation };
+}
+
 /** Run 的终态，原样落成尝试的收场原因。`completed` 不带原因。 */
 export type CollaborationOutcome = "completed" | "failed" | "cancelled" | { readonly refused: string };
 

@@ -80,6 +80,9 @@ export interface EffectProposal {
   /**
    * 从哪来。**不进指纹**——同一笔动作换个角色提仍是同一笔，而指纹
    * 是「这是不是同一笔」的判据。
+   *
+   * 归属里引擎盖的几项（`toolCall`、`modelCall`、`step`）同理不进指纹：同一个指纹第二次来，回的是已有的那一笔，
+   * **它身上留的是第一次提的那份归属**——后来者的调用编号、模型调用、板上步骤都不会补上去，也不会改写。
    */
   readonly origin?: EffectOrigin;
   /** 这一笔要逃出沙箱。见 `PolicyTarget.escalation`。 */

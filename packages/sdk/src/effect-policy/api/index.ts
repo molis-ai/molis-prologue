@@ -65,6 +65,7 @@ export {
   type Effect,
   type DispatchAuthority,
   type EffectChain,
+  type EffectOrigin,
   type EffectProposal,
   type EffectReceipt,
   type EffectRecoveryReport,

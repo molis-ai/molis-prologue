@@ -218,3 +218,115 @@ describe("等待跨重启：界面动作", () => {
     await second.shutdown();
   });
 });
+
+/**
+ * **归属里引擎盖的几项（BL-162）也要活过重启。**
+ *
+ * `toolCall`、`modelCall`、`step` 是工具调用那一层在准备这一笔时盖的；等待账和副作用账落盘再读回来，
+ * 一项都不能丢、不能变形。读的一侧是严格的：在、却读不成，整笔记录算损坏；不在，就是没有这条归属，不补不猜。
+ */
+describe("等待跨重启：调用归属（BL-162）", () => {
+  const STAMPED = {
+    session: "session-a",
+    run: "run-a",
+    character: "writer@1",
+    toolCall: "toolu_01abc",
+    modelCall: "model-call-7",
+    step: { board: "board-1", node: "n-2", generation: 3 },
+  };
+
+  it("BL162-01 盖了三项的归属，等待和副作用都原样读回来，meta 里也有", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const opened = await first.effects.prepare({ ...propose("fp-stamped"), origin: STAMPED }, await first.readClock());
+    expect(opened.pending?.origin).toEqual(STAMPED);
+    expect(opened.proposal.origin).toEqual(STAMPED);
+    const pendingRef = opened.pending!.ref;
+    await first.shutdown();
+
+    // 元数据是平的标量列：`step` 拆成三列，查询侧不用解 JSON。
+    for (const kind of [`${APP.appId}~pendings`, `${APP.appId}~effects`]) {
+      const metas = (await host.storage.list({ kind })).records.map((one) => one.metadata);
+      expect(metas, kind).toContainEqual(
+        expect.objectContaining({
+          session: "session-a",
+          run: "run-a",
+          toolCall: "toolu_01abc",
+          modelCall: "model-call-7",
+          stepBoard: "board-1",
+          stepNode: "n-2",
+          stepGeneration: 3,
+        }),
+      );
+    }
+
+    const second = await boot(host);
+    const back = await second.restorePendings();
+    expect(back.find((one) => one.ref.id === pendingRef.id)?.origin).toEqual(STAMPED);
+    expect(second.effects.get(opened.ref)?.proposal.origin).toEqual(STAMPED);
+    expect(second.effects.pendings.get(pendingRef)?.origin).toEqual(STAMPED);
+    // 读回来的 `step` 和内存里的一样是冻住的：拿到它的人改不了账上的归属。
+    expect(Object.isFrozen(second.effects.pendings.get(pendingRef)?.origin?.step)).toBe(true);
+    await second.shutdown();
+  });
+
+  it("BL162-02 没盖那三项的归属照旧读回来，读出来的对象上也没有那三个键", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const plain = { session: "session-a", run: "run-a" };
+    const opened = await first.effects.prepare({ ...propose("fp-plain"), origin: plain }, await first.readClock());
+    const pendingRef = opened.pending!.ref;
+    await first.shutdown();
+
+    const second = await boot(host);
+    await second.restorePendings();
+    const origin = second.effects.pendings.get(pendingRef)?.origin;
+    expect(origin).toStrictEqual(plain);
+    expect(second.effects.get(opened.ref)?.proposal.origin).toStrictEqual(plain);
+    await second.shutdown();
+  });
+
+  it("BL162-03 在、却读不成的那几项，整笔等待算损坏，不悄悄丢掉那一栏", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const opened = await first.effects.prepare({ ...propose("fp-damaged"), origin: STAMPED }, await first.readClock());
+    const pendingRef = opened.pending!.ref;
+    // 答掉它：已结束的等待不在内存里，`read` 要从 Host 存储上读（打开中的那几笔读的是内存里的）。
+    await first.effects.pendings.answer(pendingRef, { kind: "effect-approval", answer: "allow" }, await first.readClock());
+    await first.shutdown();
+
+    const second = await boot(host);
+    const actualRead = host.storage.readSecure.bind(host.storage);
+    let tamper: Record<string, unknown> | undefined;
+    host.storage.readSecure = async (input) => {
+      const bytes = await actualRead(input);
+      if (tamper === undefined) return bytes;
+      const body = JSON.parse(new TextDecoder().decode(bytes)) as { origin?: Record<string, unknown> };
+      return new TextEncoder().encode(JSON.stringify({ ...body, origin: { ...STAMPED, ...tamper } }));
+    };
+    const damaged: readonly (readonly [string, Record<string, unknown>])[] = [
+      ["toolCall 不是字符串", { toolCall: 7 }],
+      ["toolCall 是空串", { toolCall: "" }],
+      ["modelCall 不是字符串", { modelCall: ["model-call-7"] }],
+      ["step 不是对象", { step: "n-2" }],
+      ["step 缺节点", { step: { board: "board-1", generation: 3 } }],
+      ["step 的板是空串", { step: { board: "", node: "n-2", generation: 3 } }],
+      ["step 的代次是零", { step: { board: "board-1", node: "n-2", generation: 0 } }],
+      ["step 的代次是小数", { step: { board: "board-1", node: "n-2", generation: 1.5 } }],
+      ["step 的代次是字符串", { step: { board: "board-1", node: "n-2", generation: "3" } }],
+    ];
+    try {
+      for (const [label, change] of damaged) {
+        tamper = change;
+        await expect(second.effects.pendings.read(pendingRef), label).rejects.toMatchObject({
+          code: "STORAGE_RECONCILE_REQUIRED",
+        });
+      }
+      // 没改坏的同一笔照样读得回来：上面的拒绝是因为那一栏，不是因为读法本身。
+      tamper = {};
+      expect((await second.effects.pendings.read(pendingRef))?.origin).toEqual(STAMPED);
+    } finally {
+      await second.shutdown();
+    }
+  });
+});
