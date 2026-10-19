@@ -11,7 +11,8 @@ import {
   type ToolRegistration,
   type ToolRunner,
 } from "../src/index.js";
-import { runningStepOf } from "../src/composition/core/agent-run-collaboration.js";
+import { COLLABORATION_ID_CHARS, runningStepOf } from "../src/composition/core/agent-run-collaboration.js";
+import { ORIGIN_STAMP_CHARS } from "../src/effect-policy/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 /**
@@ -439,6 +440,13 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     });
     await runtime.shutdown();
   }, 20_000);
+
+  it("BL162-18 **绑定过的步骤一定收得下（K2）**：板与节点编号的绑定上限不超过归属编号的上限，上面写死的 256 就是那个上限", () => {
+    // `step` 由 `runningStepOf` 直接盖上，不经 `isOriginStamp`：绑定上限一旦比归属上限宽，绑在长编号节点上的跑每次过门都会被
+    // `freezeOrigin` 拒成 `EFFECT_ORIGIN_INVALID`，一笔写也过不了门。
+    expect(COLLABORATION_ID_CHARS).toBeLessThanOrEqual(ORIGIN_STAMP_CHARS);
+    expect(ORIGIN_STAMP_CHARS).toBe(AT_LIMIT);
+  });
 });
 
 /* ---- 流式边收边跑：提前开跑的读，modelCall 也是它自己那一次 ---- */
