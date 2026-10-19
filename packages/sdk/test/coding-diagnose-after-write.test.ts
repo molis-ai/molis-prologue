@@ -594,7 +594,26 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     await runtime.shutdown();
   });
 
-  it("同一台 Runtime 里两个包各带一样写后检查（名字不同）：两条会话都装得上，各问各的执行器", async () => {
+  it("一个包标了两样写后检查：执行器给齐了，建会话照样失败，两样都没登记、会话没建出来", async () => {
+    const check = OFFICIAL_CODING_PACK.tools.find((one) => one.afterWriteCheck === true)!;
+    const names = ["test.check-a", "test.check-b"];
+    const twice: ScenarioPack = {
+      ...OFFICIAL_CODING_PACK,
+      id: "test.coding-two-checks",
+      needs: { hostCapabilities: [], executors: [] },
+      permissions: { tools: names, network: [], paths: [] },
+      tools: names.map((name) => ({ ...check, registration: { ...check.registration, name }, executor: name })),
+    };
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
+    const answer = async () => JSON.stringify(NODE_CHECK);
+    const creating = runtime.sessions.create({ pack: twice, executors: { "test.check-a": answer, "test.check-b": answer } });
+    await expect(creating).rejects.toMatchObject({ code: "SCENARIO_PACK_INVALID", safeMessage: expect.stringContaining('"test.check-a", "test.check-b"') });
+    expect(runtime.tools.listWithState().map((one) => one.registration.name)).toEqual([]);
+    expect((await runtime.sessions.list()).sessions).toEqual([]);
+    await runtime.shutdown();
+  });
+
+  it("同一台 Runtime 里两个包各带一样写后检查（名字不同）：两条会话先都装上再依次跑，各问各的执行器", async () => {
     // 目录里一个名字只有一个包占得住：两个包要各带一样，名字就得不同，SDK 按标记认出它们。
     const check = OFFICIAL_CODING_PACK.tools.find((one) => one.afterWriteCheck === true)!;
     const packWith = (id: string, name: string): ScenarioPack => ({
@@ -626,10 +645,12 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
         return JSON.stringify({ command: { executable: NODE, argv: ["--check", String(one.args.path)] } });
       },
     } });
+    // 两条会话都建好了才开跑：a 跑的时候 b 已经绑上，a 问的仍是它自己那一份。
+    const sessions = { a: await sessionOf("a"), b: await sessionOf("b") };
     const observations: string[] = [];
     for (const id of ["a", "b"] as const) {
       const { run } = await runtime.startAgentRun({
-        session: await sessionOf(id),
+        session: sessions[id],
         rootRef: grant.ref,
         start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "add a file" }] },
         agent: { idempotencyKey: `diag-two-packs-${id}`, mode: "build" },

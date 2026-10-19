@@ -183,7 +183,7 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
     /*
      * 写后检查。**SDK 不内置语言服务器**——跑 tsc、eslint 还是 LSP 由执行器定，但执行器**只解析不执行**：
      * 拿到写入的路径，回 JSON 的 `{ "command": { executable, argv, cwd?, timeoutMs? } }`（`executable` 是裸名，Host 按 PATH 找）或
-     * `{ "unchecked": "<原因>" }`。包声明了它、会话给了执行器，每次 write / edit 落盘后 SDK 核过这条命令，
+     * `{ "unchecked": "<原因>" }`。它是标了 `afterWriteCheck` 的那一样：会话给了执行器，每次 write / edit 落盘后 SDK 核过这条命令，
      * 再经命令审查去跑，事实拼进这次写入的观察（`composition/core/after-write-check.ts`）。
      * **可选缝**：不在 `needs.executors` 里，缺了就是不查。
      */
