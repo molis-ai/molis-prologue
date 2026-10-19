@@ -13,6 +13,7 @@ import { describeWait, type BackgroundTask, type WaitCondition } from "../../orc
 import { isCommandAllowed } from "../../agent/core/index.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
 import { afterWriteCheckOperationKey, checkAfterWrite } from "./after-write-check.js";
+import { exitOutcome } from "./command-outcome.js";
 
 /**
  * 这个句柄是哪一种。**认不出就明确失败。**
@@ -241,11 +242,8 @@ export function workspaceTools(tool: ToolContext) {
         opened();
         const receipt = await running;
         await record(receipt);
-        const outcome =
-          receipt.stopReason ??
-          (receipt.cancelled ? "cancelled" : receipt.timedOut ? "timed-out" : String(receipt.exitCode));
         return [
-          `exit ${outcome}`,
+          `exit ${exitOutcome(receipt)}`,
           receipt.stdout && `stdout:\n${receipt.stdout}`,
           receipt.stderr && `stderr:\n${receipt.stderr}`,
         ]
@@ -302,7 +300,7 @@ export function workspaceTools(tool: ToolContext) {
         // 游标先给：模型下一次要用它，而它在长输出末尾就找不着了。
         `cursor ${String(out.cursor)}`,
         out.done
-          ? `finished with exit ${out.exitCode === undefined ? "unknown" : String(out.exitCode)}`
+          ? `finished with exit ${exitOutcome(out)}`
           : "still running",
         // 截过就**明说**。不说的话模型会把半份当整份读。
         ...(out.truncated ? ["[truncated: there was more than this read could carry]"] : []),

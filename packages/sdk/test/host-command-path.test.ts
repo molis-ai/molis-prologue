@@ -79,7 +79,8 @@ const request = (rootRef: RootRef, executable = "fakecheck") => ({
   timeoutMs: 5_000,
 });
 
-const NOT_RUN = { exitCode: undefined, stdout: "", cancelled: false, timedOut: false };
+/** 找不到就是起不来：和后台、交互进程一样报 `COMMAND_FAILED`，不交回执。 */
+const NOT_STARTED = { code: "COMMAND_FAILED" };
 
 describe("Node Host：起命令时 PATH 只留授权根之外的绝对项", () => {
   for (const [why, path] of [
@@ -95,14 +96,28 @@ describe("Node Host：起命令时 PATH 只留授权根之外的绝对项", () =
     it(`前台命令：${why}时，根里同名的可执行文件不会被找到`, async () => {
       const { host, rootRef } = await ready();
       process.env.PATH = path();
-      expect(await host.runCommand(request(rootRef))).toMatchObject(NOT_RUN);
+      await expect(host.runCommand(request(rootRef))).rejects.toMatchObject(NOT_STARTED);
     });
   }
 
   it("前台命令：另一个已授权的根也一样躲开（模型写得进每一个根）", async () => {
     const { host, rootRef } = await ready({ others: [other] });
     process.env.PATH = other;
-    expect(await host.runCommand(request(rootRef))).toMatchObject(NOT_RUN);
+    await expect(host.runCommand(request(rootRef))).rejects.toMatchObject(NOT_STARTED);
+  });
+
+  it("前台命令起不来：命令 id 不留在登记里，取消它是取消一条不存在的命令", async () => {
+    const { host, rootRef } = await ready();
+    process.env.PATH = ".";
+    await expect(host.runCommand({ ...request(rootRef), commandId: "never-started" })).rejects.toMatchObject(NOT_STARTED);
+    expect(await host.cancelCommand("never-started")).toBe(false);
+  });
+
+  it("前台命令：argv 里带 NUL，spawn 当场抛错，也报 COMMAND_FAILED，命令 id 不留在登记里", async () => {
+    const { host, rootRef } = await ready();
+    process.env.PATH = outside;
+    await expect(host.runCommand({ ...request(rootRef), argv: ["a\u0000b"], commandId: "nul-argv" })).rejects.toMatchObject(NOT_STARTED);
+    expect(await host.cancelCommand("nul-argv")).toBe(false);
   });
 
   it("拼出来的 PATH：根里还不存在的目录也丢掉（模型之后可能建它，含经链接进根的），根外的绝对项照常留下", async () => {
@@ -121,13 +136,13 @@ describe("Node Host：起命令时 PATH 只留授权根之外的绝对项", () =
   it.runIf(caseInsensitive)("不分大小写的盘上：换一种大小写写根里的 bin，照样丢掉", async () => {
     const { host, rootRef } = await ready();
     process.env.PATH = join(otherCase(project), "bin");
-    expect(await host.runCommand(request(rootRef))).toMatchObject(NOT_RUN);
+    await expect(host.runCommand(request(rootRef))).rejects.toMatchObject(NOT_STARTED);
   });
 
   it.runIf(caseInsensitive)("不分大小写的盘上：根是换了大小写授权的，PATH 按盘上的写法给，照样丢掉", async () => {
     const { host, rootRef } = await ready({ projectAs: otherCase(project) });
     process.env.PATH = join(project, "bin");
-    expect(await host.runCommand(request(rootRef))).toMatchObject(NOT_RUN);
+    await expect(host.runCommand(request(rootRef))).rejects.toMatchObject(NOT_STARTED);
   });
 
   it("前台命令：根外的绝对项照常找，排在它前面的 . 被丢掉", async () => {
@@ -140,7 +155,7 @@ describe("Node Host：起命令时 PATH 只留授权根之外的绝对项", () =
     const { host, rootRef } = await ready();
     process.env.PATH = `.:${join(project, "bin")}`;
     // 起不来就不发句柄（node-processes.ts 的 startBackground）。
-    await expect(host.startBackgroundCommand(request(rootRef))).rejects.toMatchObject({ code: "COMMAND_FAILED" });
+    await expect(host.startBackgroundCommand(request(rootRef))).rejects.toMatchObject(NOT_STARTED);
     process.env.PATH = `.:${join(project, "bin")}:${outside}`;
     const kept = await host.startBackgroundCommand(request(rootRef));
     expect(await host.waitBackgroundCommand(kept.commandId)).toMatchObject({ exitCode: 0, stdout: "OUTSIDE\n" });

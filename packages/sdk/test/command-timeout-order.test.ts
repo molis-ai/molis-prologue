@@ -324,7 +324,7 @@ writeFileSync('late.txt', '1');
       .filter((part: { type: string }) => part.type === "tool_result")
       .map((part: { content: string }) => part.content).join("\n");
     expect(feedback).toContain("TOOL_TIMEOUT");
-    expect(feedback).toContain('"status":"timed out"');
+    expect(feedback).toContain('"status":"exit timed-out"');
     expect(feedback).toContain('"exitCode":null');
     expect(feedback).toContain("OUT-STREAM");
     expect(feedback).toContain("ERR-STREAM");

@@ -128,6 +128,23 @@ describe("起一条不等它做完的命令", () => {
   }, 30_000);
 });
 
+describe("等它做完的那一条（`run-command`）没有退出码", () => {
+  it("**一个信号结束了它：说没有退出码和为什么**，不写 `exit undefined`", async () => {
+    const kit = await bench();
+    const said = await press(kit, "run-command", { executable: "sh", argv: ["-c", "kill -KILL $$"] });
+    expect(said).toBe("exit none (a signal ended it)");
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("**起不来（PATH 上没有它）：这一步失败，`COMMAND_FAILED`**，不交一张没有退出码的回执", async () => {
+    const kit = await bench();
+    await expect(
+      press(kit, "run-command", { executable: "prologue-no-such-command", argv: [] }),
+    ).rejects.toMatchObject({ code: "COMMAND_FAILED" });
+    await kit.runtime.shutdown();
+  }, 30_000);
+});
+
 describe("同一个进程来回说话", () => {
   it("**`cd` 之后下一条还在那个目录**——这就是它和后台的区别", async () => {
     /*

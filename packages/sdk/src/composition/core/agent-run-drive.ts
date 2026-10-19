@@ -13,6 +13,7 @@ import { offersAcknowledgement, runAgentLoop } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "./agent-materials.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { bindCollaborationRun, settleCollaborationAttempt } from "./agent-run-collaboration.js";
+import { exitOutcome } from "./command-outcome.js";
 
 /**
  * **Run 的函数体：开跑之后的那一段。**
@@ -311,9 +312,8 @@ export async function driveAgentRun(
                 );
               runCells.remindedChecks = evidence.checksSoFar().length;
               return fresh.map(({ check }) => {
-                const status = check.stopReason === "timed-out" || check.timedOut ? "timed out"
-                  : check.stopReason === "cancelled" || check.cancelled ? "cancelled"
-                  : `exited ${check.exitCode ?? "unknown"}`;
+                // `run-command`'s words for a receipt: the reminder never tells the same receipt another way.
+                const status = `exit ${exitOutcome(check)}`;
                 // This is the same Host receipt, not a guess from a timeout
                 // exception. Output stays data inside the bounded tool reminder.
                 const facts = JSON.stringify({ commandId: check.commandId, executable: check.executable,

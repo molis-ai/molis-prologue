@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent } from "../src/index.js";
+import { createNodeHost } from "../src/node.js";
+import { createRuntime, type ModelEvent, type PrologueHost } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -301,7 +305,7 @@ describe("写完文件之后，检查器报的那几条", () => {
     expect(sent).toHaveLength(2);
     expect(sent[1]).toContain("system-reminder");
     expect(sent[1]).toContain("[diagnostic]");
-    expect(sent[1]).toContain("exited 2");
+    expect(sent[1]).toContain(String.raw`\"status\":\"exit 2\"`);
   }, 40_000);
 
   it("**同一条不跟着每次调用重复**", async () => {
@@ -322,12 +326,87 @@ describe("写完文件之后，检查器报的那几条", () => {
     // 「跑了但没跑完」和「跑完了但失败」对模型是同一件事：那条检查
     // 没有可用的结果，而它多半以为有。
     const sent = await checked(0, { timedOut: true });
-    expect(sent[sent.length - 1]).toContain("timed out");
+    expect(sent[sent.length - 1]).toContain(String.raw`\"status\":\"exit timed-out\"`);
   }, 40_000);
 
   it("**通过的那次不打扰**", async () => {
     // 通过是好消息，但它不需要模型做什么。
     const sent = await checked(0);
     expect(sent[1]).not.toContain("[diagnostic]");
+  }, 40_000);
+});
+
+describe("真进程被一个信号结束了（真实 Node Host）", () => {
+  it("**提醒和工具结果说同一句话**：`exit none (a signal ended it)`，不写 `exited unknown`", async () => {
+    const project = mkdtempSync(join(tmpdir(), "rm-signal-"));
+    const store = mkdtempSync(join(tmpdir(), "rm-signal-store-"));
+    const node = createNodeHost({ storageRoot: store });
+    const turns = [
+      [
+        `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"run-command","arguments":${JSON.stringify(
+          JSON.stringify({ executable: "sh", argv: ["-c", "kill -KILL $$"] }),
+        )}}}]}}]}\n`,
+        "data: [DONE]\n",
+      ],
+      says("收工").frames,
+    ];
+    const sent: string[] = [];
+    let turn = 0;
+    const host: PrologueHost = {
+      ...node,
+      async prepareModelNetwork(input) {
+        sent.push(new TextDecoder().decode(input.body));
+        return { id: `scripted-${sent.length}` };
+      },
+      async executeModelNetwork(exec) {
+        for (const frame of turns[turn] ?? []) exec.onFrame(frame);
+        turn += 1;
+        return "completed";
+      },
+      async cancelModelNetwork() {
+        return;
+      },
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }],
+    });
+    try {
+      const grant = await runtime.workspace.authorize({ path: project });
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const seen: ModelEvent[] = [];
+      const { run: started } = await runtime.startAgentRun({
+        session: await runtime.sessions.create(),
+        rootRef: grant.ref,
+        start: {
+          protocol: "openai-compatible",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "跑一下检查" }],
+        },
+        agent: { idempotencyKey: `rm-signal-${Math.random()}`.replace(".", "-"), mode: "build" },
+      });
+      await new Promise<void>((resolve) => {
+        started.subscribe((event) => {
+          seen.push(event);
+          if (["completed", "failed", "cancelled"].includes(event.type)) resolve();
+        });
+      });
+      const result = seen.find((one) => one.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }>;
+      expect(result.text).toBe("exit none (a signal ended it)");
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toContain("[diagnostic]");
+      expect(sent[1]).toContain(String.raw`\"status\":\"exit none (a signal ended it)\",\"exitCode\":null`);
+      expect(sent[1]).not.toContain("exited");
+      expect(sent[1]).not.toContain("unknown");
+    } finally {
+      await runtime.shutdown();
+      for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
+    }
   }, 40_000);
 });

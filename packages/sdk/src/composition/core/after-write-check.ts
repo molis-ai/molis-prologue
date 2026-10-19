@@ -14,6 +14,7 @@ import { isCommandAllowed } from "../../agent/core/index.js";
 import type { EffectGate } from "../../effect-policy/core/index.js";
 import { WORKSPACE_COMMAND_RECEIPT_KIND } from "../../workspace/core/index.js";
 import type { AfterWriteCheckAbout, SystemToolInput, ToolCall, ToolContext } from "./system-tools-context.js";
+import { exitOutcome, NO_EXIT_CODE } from "./command-outcome.js";
 
 /** 写后检查的 `operationKey` 都是它后面跟一个次序。 */
 const OPERATION_KEY_PREFIX = "after-write-check:";
@@ -214,10 +215,16 @@ export async function checkAfterWrite(
     const stopped = receipt.stopReason ?? (receipt.timedOut ? "timed-out" : "cancelled");
     return notChecked(stopped === "timed-out" ? `timed out after ${plan.timeoutMs} ms` : `stopped (${stopped})`) + unsaved;
   }
+  /*
+   * 一个信号结束了它（检查器爆堆、被 OOM 杀掉）：没有退出码就没有检查的结论，照实写「没查成」，不写成一个退出码。
+   * 是哪条命令、它的 stderr 照样留下（和有退出码时一样，是 Host 封过顶的那一份）：为什么死往往就写在那里
+   * （`FATAL ERROR: … heap out of memory`）。stdout 不留：没跑完的那一半不是检查的结论。
+   */
+  const noExitCode = receipt.exitCode === undefined;
   return [
     `command: ${line}${cwd === "." ? "" : ` (in ${cwd})`}`,
-    `exit ${receipt.exitCode}`,
-    receipt.stdout && `stdout:\n${receipt.stdout}`,
+    noExitCode ? notChecked(`no exit code (${NO_EXIT_CODE})`) : `exit ${exitOutcome(receipt)}`,
+    !noExitCode && receipt.stdout && `stdout:\n${receipt.stdout}`,
     receipt.stderr && `stderr:\n${receipt.stderr}`,
   ].filter(Boolean).join("\n") + unsaved;
 }

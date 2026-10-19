@@ -67,7 +67,7 @@ run-command / prepareCommand / 钩子 / MCP stdio → PrologueHost（runCommand�
 - 相对项（`.`、`node_modules/.bin`、空项）；
 - 指进授权根的绝对项（根本身、`<根>/node_modules/.bin`、指进根的符号链接）。用 pnpm / npm 脚本起 Host 时自动加的那一项就属于这一种。
 
-找不到时，前台命令回 `exitCode` 为空的回执，后台和交互进程报 `COMMAND_FAILED`。要让 Host 找到这些工具，把它们装在授权根之外，再把那个绝对目录放进 Host 进程的 `PATH`。
+找不到时，前台、后台和交互进程都报 `COMMAND_FAILED`，两台 Host 一样（前台原来在 Node Host 上回一张 `exitCode` 为空的回执，[`command-no-exit-code.md`](./command-no-exit-code.md) 改掉）。要让 Host 找到这些工具，把它们装在授权根之外，再把那个绝对目录放进 Host 进程的 `PATH`。
 
 ## 正常 / 失败 / 取消 / 恢复
 

@@ -573,7 +573,11 @@ export interface CommandRequest {
 }
 
 export interface CommandReceipt {
-  /** 退出码。**这不是「测试通过」的产品结论**，只是执行事实。 */
+  /**
+   * 退出码。**这不是「测试通过」的产品结论**，只是执行事实。
+   *
+   * 没有退出码（`undefined`）：被取消、超时，或一个信号结束了它。起不来的命令没有回执（见 `runCommand`）。
+   */
   readonly exitCode: number | undefined;
   readonly stdout: string;
   readonly stderr: string;
@@ -970,7 +974,11 @@ export interface PrologueHost {
     /** 确认时核验检查点仍属于这个 Session。 */
     readonly sessionId?: string;
   }): Promise<{ readonly restored: readonly string[] }>;
-  /** 跑一条命令。`executable + argv`，Host 不调 shell 解释字符串。 */
+  /**
+   * 跑一条命令。`executable + argv`，Host 不调 shell 解释字符串。
+   *
+   * 起不来（不在 PATH 上、没有执行权限）报 `COMMAND_FAILED`，**不交回执**：和后台、交互进程同一句。
+   */
   runCommand(request: CommandRequest): Promise<CommandReceipt>;
   /**
    * 掐掉一条还在跑的命令。**整棵子进程树一起**。

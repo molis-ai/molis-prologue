@@ -21,10 +21,7 @@ import {
 /** 命令输出上限。超了截断并标明，不把整份日志塞回内存。按**字节**计。 */
 const MAX_OUTPUT_BYTES = 64 * 1024;
 
-function groupAlive(pid: number | undefined): boolean {
-  if (pid === undefined) {
-    return false;
-  }
+function groupAlive(pid: number): boolean {
   try {
     process.kill(-pid, 0);
     return true;
@@ -461,7 +458,7 @@ export class NodeProcesses {
       this.running.set(commandId, entry);
     }
 
-    return new Promise<CommandReceipt>((resolve) => {
+    return new Promise<CommandReceipt>((resolve, reject) => {
       let settled = false;
       let childExited = false;
       let exitCode: number | undefined;
@@ -490,30 +487,46 @@ export class NodeProcesses {
       };
 
       // 不经 shell：argv 直接交给内核，没有字符串再被解释一次的机会。
-      const child = spawn(request.executable, [...request.argv], {
-        cwd,
-        env,
-        shell: false,
-        stdio: ["ignore", "pipe", "pipe"],
+      const child = (() => {
+        try {
+          return spawn(request.executable, [...request.argv], {
+            cwd,
+            env,
+            shell: false,
+            stdio: ["ignore", "pipe", "pipe"],
+            /*
+             * **自己一个进程组。**
+             *
+             * 不这样的话只杀得掉直接子进程：`npm test` 被杀了，它拉起来的
+             * vitest 还在跑、还在占端口、还在写文件。超时和取消都得能把
+             * **整棵树**清干净，否则「已经停了」是句假话。
+             */
+            detached: true,
+          });
+        } catch {
+          // `spawn` 同步抛错（argv 或可执行名里带 NUL，`prepareCommand` 不拦）：和后台的 `spawnFor` 一样，算起不来。
+          return undefined;
+        }
+      })();
+      const pid = child?.pid;
+      if (child === undefined || pid === undefined) {
         /*
-         * **自己一个进程组。**
-         *
-         * 不这样的话只杀得掉直接子进程：`npm test` 被杀了，它拉起来的
-         * vitest 还在跑、还在占端口、还在写文件。超时和取消都得能把
-         * **整棵树**清干净，否则「已经停了」是句假话。
+         * **起不来就是起不来**（不在 PATH 上、没有执行权限、`spawn` 当场抛错）：和后台、交互、Tauri Host 一样报
+         * `COMMAND_FAILED`，不交回执。一张没有退出码的回执，和「一个信号结束了它」分不开。`error` 随后照样会来：
+         * 接住它，免得成了没人接的错误。
          */
-        detached: true,
-      });
-      const pid = child.pid;
+        child?.on("error", () => undefined);
+        if (commandId !== undefined) {
+          this.running.delete(commandId);
+        }
+        reject(createPrologueError("COMMAND_FAILED", "That executable could not be started."));
+        return;
+      }
       entry.pid = pid;
       const pgid = pid;
 
       /** 杀整棵树：负 pid 指的是整个进程组。 */
       const killTree = (): void => {
-        if (pgid === undefined) {
-          child.kill("SIGKILL");
-          return;
-        }
         try {
           process.kill(-pgid, "SIGKILL");
         } catch {
