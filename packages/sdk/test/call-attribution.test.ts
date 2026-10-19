@@ -7,6 +7,7 @@ import {
   type ModelEvent,
   type PrologueHost,
   type Runtime,
+  type ToolRegistration,
   type ToolRunner,
 } from "../src/index.js";
 import { runningStepOf } from "../src/composition/core/agent-run-collaboration.js";
@@ -16,7 +17,8 @@ import { createMemoryHost } from "../src/testing/api/index.js";
  * BL-162「调用归属」：一笔副作用准备时，它的归属（`EffectOrigin`）上记着是哪次工具调用（`toolCall`）、
  * 哪一次模型调用（`modelCall`，就是那次调用的 `usage-recorded.callId`），和——说得清时——任务图上的哪一步（`step`）。
  *
- * 这三项是引擎盖的：来自循环手里的事实，不读工具参数，不按时间先后推断。
+ * 这三项在引擎那几条路上由引擎盖：来自循环手里的事实，不读工具参数，不按时间先后推断。它们只作关联，不作授权，
+ * 也不进指纹（BL162-15）。
  */
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -62,7 +64,7 @@ function ended(seen: readonly ModelEvent[]): Promise<ModelEvent> {
   });
 }
 
-/** 一块任务图：`root` 归这条会话，`c1` 是它底下的一步（没有人认领，只用来在子树里多一个「在跑」）。 */
+/** 一块任务图：`root` 归这条会话，`c1` 是它底下的一步（没有人认领，只用来让一个后代也在跑）。 */
 async function boardOf(runtime: Runtime) {
   const session = await runtime.sessions.create();
   const board = await runtime.boards.admit({
@@ -142,7 +144,7 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
         turn(aTool(0, "w2", "write", { path: "n2.md", text: "two\n" }), A_STOP),
         turn(aText(0, "done"), A_STOP),
       ],
-      // 第一笔点允许之前，让 `c1` 也跑起来：第二笔准备时子树里就有两个在跑。
+      // 第一笔点允许之前，让后代 `c1` 也跑起来：第二笔准备时它也在 `running`。
       beforeAnswer: async (at, rt, placed) => {
         if (at === 0 && placed !== undefined) {
           await rt.boards.transition({ ref: placed.ref, nodeId: "c1", to: "running" });
@@ -155,7 +157,7 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     expect(new Set(calls).size).toBe(3);
 
     expect(origins).toHaveLength(2);
-    // 第一笔：模型第 1 次回复里的 w1；这时子树里只有 root 在跑。
+    // 第一笔：模型第 1 次回复里的 w1；这时只有 root 在跑。
     expect(origins[0]?.pending).toStrictEqual({
       session: session.ref.id,
       run: expect.any(String),
@@ -163,15 +165,15 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
       modelCall: calls[0],
       step: { board: board!.ref.id, node: "root", generation: 1 },
     });
-    // 第二笔：模型第 2 次回复里的 w2——另一个调用、另一次模型调用；`c1` 也在跑，说不清是哪一步，就不盖。
-    const second = origins[1]?.pending as Record<string, unknown>;
-    expect(second).toStrictEqual({
+    // 第二笔：模型第 2 次回复里的 w2——另一个调用、另一次模型调用。后代 `c1` 也在跑，但这一笔经的是这一跑自己的门，
+    // 它的步骤仍是绑定节点 root：后代不盖，也不挡（`c1` 若有自己的执行者，那一跑的写盖它自己的步骤）。
+    expect(origins[1]?.pending).toStrictEqual({
       session: session.ref.id,
       run: expect.any(String),
       toolCall: "w2",
       modelCall: calls[1],
+      step: { board: board!.ref.id, node: "root", generation: 1 },
     });
-    expect("step" in second).toBe(false);
     // 过门时的归属和待批、和效果上记的是同一份。
     expect(origins[0]?.effect).toStrictEqual(origins[0]?.pending);
     expect(origins[1]?.effect).toStrictEqual(origins[1]?.pending);
@@ -256,6 +258,99 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
       step: { board: expect.any(String), node: "root", generation: 1 },
     });
     expect(origins[0]?.effect).toStrictEqual(origins[0]?.pending);
+    await runtime.shutdown();
+  }, 20_000);
+
+  it("BL162-15 **三项不进指纹**：同一个 pure 工具、同样的参数在两次模型回复里各发一次，第二次拿到的是第一次那笔效果和那条等待，归属仍是第一次的", async () => {
+    // 这条路是 BL162-14 那条（App 自己的执行器，门在经纪人那一层，指纹由工具名、版本、参数定）。第一次停在等批准上：
+    // 回放缓存只在有了回执以后才存，所以第二次一定走到链上按指纹找的那一步——测的是指纹，不是回放。
+    // 一跑在等人时不会再去调模型，所以第二次回复来自同一个 Runtime 上另一条会话的另一跑（脚本的回复按次序发给来要的那一跑）。
+    const host = createMemoryHost({
+      network: { model: true },
+      script: {
+        turns: [
+          turn(aTool(0, "first", "t", { x: 1 }), A_STOP),
+          turn(aTool(0, "second", "t", { x: 1 }), A_STOP),
+          turn(aText(0, "done"), A_STOP),
+          turn(aText(0, "done"), A_STOP),
+        ],
+      },
+    });
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "ask", match: { what: "tool" as const } }],
+    });
+    const pure: ToolRegistration = {
+      name: "t",
+      version: "1",
+      description: "does a thing",
+      parameters: { type: "object", properties: {}, additionalProperties: true },
+      effectKind: "mutate-local",
+      timeoutMs: 1000,
+      idempotency: "pure",
+    };
+    runtime.tools.register(pure);
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const ran: string[] = [];
+    const runTool: ToolRunner = async ({ registration }) => {
+      ran.push(registration.name);
+      return "did";
+    };
+    const start = async (label: string) => {
+      const session = await runtime.sessions.create();
+      const seen: ModelEvent[] = [];
+      const { run } = await runtime.startAgentRun({
+        session,
+        rootRef: grant.ref,
+        start: { ...START, credentialRef: cred.ref, messages: [{ role: "user", text: label }] },
+        agent: { idempotencyKey: `call-attr-fp-${label}-${Math.random()}`, mode: "build" },
+        runTool,
+      });
+      const awaiting = await new Promise<Extract<ModelEvent, { type: "awaiting-approval" }>>((resolve) => {
+        run.subscribe((event) => {
+          seen.push(event);
+          if (event.type === "awaiting-approval") resolve(event);
+        });
+      });
+      return { session, run, seen, awaiting };
+    };
+    const a = await start("a");
+    const b = await start("b");
+
+    const aCalls = usageCalls(a.seen);
+    const bCalls = usageCalls(b.seen);
+    expect(aCalls).toHaveLength(1);
+    expect(bCalls).toHaveLength(1);
+    expect(bCalls[0]).not.toBe(aCalls[0]);
+    // 同一笔效果、同一条等待：人只答一次。
+    expect(b.awaiting.effectRef).toStrictEqual(a.awaiting.effectRef);
+    expect(b.awaiting.pendingRef).toStrictEqual(a.awaiting.pendingRef);
+    const pending = await runtime.effects.pendings.read(a.awaiting.pendingRef);
+    const effect = runtime.effects.get(a.awaiting.effectRef);
+    // 归属留第一个提案人的：第一跑、它那次模型调用、它那个调用。
+    expect(pending?.origin).toStrictEqual({
+      session: a.session.ref.id,
+      run: a.run.ref.id,
+      toolCall: "first",
+      modelCall: aCalls[0],
+    });
+    expect(effect?.proposal.origin).toStrictEqual(pending?.origin);
+
+    await runtime.effects.pendings.answer(
+      a.awaiting.pendingRef,
+      { kind: "effect-approval", answer: "deny" },
+      await runtime.readClock(),
+    );
+    await Promise.all([ended(a.seen), ended(b.seen)]);
+    expect(ran).toEqual([]);
     await runtime.shutdown();
   }, 20_000);
 });
@@ -454,7 +549,7 @@ describe("调用归属：提问的事件上带着同样几项（BL-162）", () =
   }, 20_000);
 });
 
-/* ---- step：子树里恰好一个在跑才盖 ---- */
+/* ---- step：只认绑定节点，后代不看 ---- */
 
 describe("调用归属：任务图上的哪一步（BL-162）", () => {
   const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
@@ -490,19 +585,29 @@ describe("调用归属：任务图上的哪一步（BL-162）", () => {
     expect(runningStepOf(boards, binding)).toStrictEqual({ board: binding.board, node: "root", generation: 1 });
   });
 
-  it("BL162-42 只有一个后代在跑（孩子或孙子）：就是那个后代", async () => {
+  it("BL162-42 绑定节点不在跑、只有后代在跑（孩子或孙子）：不盖后代——后代那一步由它自己的执行者盖", async () => {
     const one = await treeOf();
     await one.run("c1");
-    expect(runningStepOf(one.boards, one.binding)).toStrictEqual({ board: one.binding.board, node: "c1", generation: 1 });
+    expect(runningStepOf(one.boards, one.binding)).toBeUndefined();
     const two = await treeOf();
     await two.run("g1");
-    expect(runningStepOf(two.boards, two.binding)).toStrictEqual({ board: two.binding.board, node: "g1", generation: 1 });
+    expect(runningStepOf(two.boards, two.binding)).toBeUndefined();
+    // 这一跑把自己那一步报成 blocked（在等子任务）或 succeeded 之后接着写：子任务还在跑，也不记到它头上。
+    for (const to of ["blocked", "succeeded"] as const) {
+      const reported = await treeOf();
+      await reported.run("root", "c1");
+      await reported.boards.transition({ ref: reported.board.ref, nodeId: "root", to });
+      expect(runningStepOf(reported.boards, reported.binding)).toBeUndefined();
+    }
   });
 
-  it("BL162-43 绑定节点和后代同时在跑，或两个后代在跑：说不清，不盖", async () => {
+  it("BL162-43 后代在跑不挡绑定节点：绑定节点在跑就是它；只有后代在跑（一个或几个）就不盖", async () => {
     const both = await treeOf();
     await both.run("root", "c1");
-    expect(runningStepOf(both.boards, both.binding)).toBeUndefined();
+    expect(runningStepOf(both.boards, both.binding)).toStrictEqual({ board: both.binding.board, node: "root", generation: 1 });
+    const all = await treeOf();
+    await all.run("root", "c1", "g1", "c2");
+    expect(runningStepOf(all.boards, all.binding)).toStrictEqual({ board: all.binding.board, node: "root", generation: 1 });
     const siblings = await treeOf();
     await siblings.run("c1", "c2");
     expect(runningStepOf(siblings.boards, siblings.binding)).toBeUndefined();
@@ -524,17 +629,16 @@ describe("调用归属：任务图上的哪一步（BL-162）", () => {
     expect(runningStepOf(alone.boards, alone.binding)).toBeUndefined();
   });
 
-  it("BL162-45 绑定节点在跑但代次已不是这一跑的：不盖；后代的代次是它自己的，不拿绑定的比", async () => {
+  it("BL162-45 绑定节点在跑但代次已不是这一跑的（换了手）：不盖；这时有后代在跑也不改去盖后代", async () => {
     const stale = await treeOf();
     await stale.run("root");
     expect(runningStepOf(stale.boards, { ...stale.binding, generation: 2 })).toBeUndefined();
     const child = await treeOf();
     await child.run("c1");
-    expect(runningStepOf(child.boards, { ...child.binding, generation: 5 })).toStrictEqual({
-      board: child.binding.board,
-      node: "c1",
-      generation: 1,
-    });
+    expect(runningStepOf(child.boards, { ...child.binding, generation: 5 })).toBeUndefined();
+    const both = await treeOf();
+    await both.run("root", "c1");
+    expect(runningStepOf(both.boards, { ...both.binding, generation: 5 })).toBeUndefined();
   });
 
   it("BL162-46 收场了的不算在跑；板已经不在也不抛，只是不盖", async () => {

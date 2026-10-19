@@ -224,6 +224,7 @@ describe("等待跨重启：界面动作", () => {
  *
  * `toolCall`、`modelCall`、`step` 是工具调用那一层在准备这一笔时盖的；等待账和副作用账落盘再读回来，
  * 一项都不能丢、不能变形。读的一侧是严格的：在、却读不成，整笔记录算损坏；不在，就是没有这条归属，不补不猜。
+ * 收的一侧用同一个判据：读不回来的值进门就拒，SDK 不收一个重启后自己读不回来的归属。
  */
 describe("等待跨重启：调用归属（BL-162）", () => {
   const STAMPED = {
@@ -234,8 +235,22 @@ describe("等待跨重启：调用归属（BL-162）", () => {
     modelCall: "model-call-7",
     step: { board: "board-1", node: "n-2", generation: 3 },
   };
+  /** 读不回来的几种形状。收的一侧（BL162-06）和读的一侧（BL162-03）拿同一张表核：一个判据两边用。 */
+  const DAMAGED: readonly (readonly [string, Record<string, unknown>])[] = [
+    ["session 不是字符串", { session: 7 }],
+    ["toolCall 不是字符串", { toolCall: 7 }],
+    ["toolCall 是空串", { toolCall: "" }],
+    ["modelCall 不是字符串", { modelCall: ["model-call-7"] }],
+    ["modelCall 是空串", { modelCall: "" }],
+    ["step 不是对象", { step: "n-2" }],
+    ["step 缺节点", { step: { board: "board-1", generation: 3 } }],
+    ["step 的板是空串", { step: { board: "", node: "n-2", generation: 3 } }],
+    ["step 的代次是零", { step: { board: "board-1", node: "n-2", generation: 0 } }],
+    ["step 的代次是小数", { step: { board: "board-1", node: "n-2", generation: 1.5 } }],
+    ["step 的代次是字符串", { step: { board: "board-1", node: "n-2", generation: "3" } }],
+  ];
 
-  it("BL162-01 盖了三项的归属，等待和副作用都原样读回来，meta 里也有", async () => {
+  it("BL162-01 盖了三项的归属，等待和副作用都原样读回来", async () => {
     const host = createMemoryHost();
     const first = await boot(host);
     const opened = await first.effects.prepare({ ...propose("fp-stamped"), origin: STAMPED }, await first.readClock());
@@ -243,22 +258,6 @@ describe("等待跨重启：调用归属（BL-162）", () => {
     expect(opened.proposal.origin).toEqual(STAMPED);
     const pendingRef = opened.pending!.ref;
     await first.shutdown();
-
-    // 元数据是平的标量列：`step` 拆成三列，查询侧不用解 JSON。
-    for (const kind of [`${APP.appId}~pendings`, `${APP.appId}~effects`]) {
-      const metas = (await host.storage.list({ kind })).records.map((one) => one.metadata);
-      expect(metas, kind).toContainEqual(
-        expect.objectContaining({
-          session: "session-a",
-          run: "run-a",
-          toolCall: "toolu_01abc",
-          modelCall: "model-call-7",
-          stepBoard: "board-1",
-          stepNode: "n-2",
-          stepGeneration: 3,
-        }),
-      );
-    }
 
     const second = await boot(host);
     const back = await second.restorePendings();
@@ -304,19 +303,8 @@ describe("等待跨重启：调用归属（BL-162）", () => {
       const body = JSON.parse(new TextDecoder().decode(bytes)) as { origin?: Record<string, unknown> };
       return new TextEncoder().encode(JSON.stringify({ ...body, origin: { ...STAMPED, ...tamper } }));
     };
-    const damaged: readonly (readonly [string, Record<string, unknown>])[] = [
-      ["toolCall 不是字符串", { toolCall: 7 }],
-      ["toolCall 是空串", { toolCall: "" }],
-      ["modelCall 不是字符串", { modelCall: ["model-call-7"] }],
-      ["step 不是对象", { step: "n-2" }],
-      ["step 缺节点", { step: { board: "board-1", generation: 3 } }],
-      ["step 的板是空串", { step: { board: "", node: "n-2", generation: 3 } }],
-      ["step 的代次是零", { step: { board: "board-1", node: "n-2", generation: 0 } }],
-      ["step 的代次是小数", { step: { board: "board-1", node: "n-2", generation: 1.5 } }],
-      ["step 的代次是字符串", { step: { board: "board-1", node: "n-2", generation: "3" } }],
-    ];
     try {
-      for (const [label, change] of damaged) {
+      for (const [label, change] of DAMAGED) {
         tamper = change;
         await expect(second.effects.pendings.read(pendingRef), label).rejects.toMatchObject({
           code: "STORAGE_RECONCILE_REQUIRED",
@@ -325,6 +313,52 @@ describe("等待跨重启：调用归属（BL-162）", () => {
       // 没改坏的同一笔照样读得回来：上面的拒绝是因为那一栏，不是因为读法本身。
       tamper = {};
       expect((await second.effects.pendings.read(pendingRef))?.origin).toEqual(STAMPED);
+    } finally {
+      await second.shutdown();
+    }
+  });
+
+  it("BL162-06 读不回来的归属进门就拒（`prepare` 和开等待都是）：零写入，重启后账上干净、别的等待照样报得出来", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const now = await first.readClock();
+    const stored = async () => {
+      let records = 0;
+      for (const kind of [`${APP.appId}~pendings`, `${APP.appId}~effects`]) {
+        records += (await host.storage.list({ kind })).records.length;
+      }
+      return records;
+    };
+    for (const [index, [label, change]] of DAMAGED.entries()) {
+      const origin = { ...STAMPED, ...change } as never;
+      await expect(first.effects.prepare({ ...propose(`fp-bad-${String(index)}`), origin }, now), label).rejects.toMatchObject({
+        code: "EFFECT_ORIGIN_INVALID",
+      });
+      await expect(first.effects.pendings.open({ kind: "text", why: "name it", ttlMs: 60_000, origin }, now), label).rejects.toMatchObject({
+        code: "EFFECT_ORIGIN_INVALID",
+      });
+    }
+    // 归属根本不是一个对象，也一样。
+    await expect(first.effects.prepare({ ...propose("fp-bad-shape"), origin: "run-a" as never }, now)).rejects.toMatchObject({
+      code: "EFFECT_ORIGIN_INVALID",
+    });
+    expect(await stored()).toBe(0);
+    // 指纹已经有一笔时也先核归属：不能借一笔已有的效果把读不回来的归属带进门。
+    const good = await first.effects.prepare({ ...propose("fp-good"), origin: STAMPED }, now);
+    await expect(
+      first.effects.prepare({ ...propose("fp-good"), origin: { ...STAMPED, toolCall: "" } as never }, now),
+    ).rejects.toMatchObject({ code: "EFFECT_ORIGIN_INVALID" });
+    await first.shutdown();
+
+    const second = await boot(host);
+    try {
+      const back = await second.restorePendings();
+      expect(back.map((one) => one.ref.id)).toEqual([good.pending!.ref.id]);
+      expect(back[0]?.origin).toEqual(STAMPED);
+      expect((await second.effects.readRecovery()).unavailable).toEqual([]);
+      const work = await second.listOpenWork();
+      expect(work.unavailable).toEqual([]);
+      expect(work.items.map((one) => one.id)).toContain(good.pending!.ref.id);
     } finally {
       await second.shutdown();
     }

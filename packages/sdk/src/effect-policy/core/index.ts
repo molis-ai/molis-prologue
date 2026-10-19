@@ -71,6 +71,8 @@ export {
 } from "./pending.js";
 // 问卷的冻结与上界：模型参数的解析（composition）要按同一份规则核。
 export { assertQuestionsAreBounded, freezeQuestions, freezeReferenceKinds, QUESTION_ID_PATTERN } from "./questionnaire.js";
+// 归属的判据：工作区把门给的归属与它自己的兜底合起来时，按同一把尺收（`workspace/core/mutate-context.ts`）。
+export { freezeOrigin } from "./pending-state.js";
 export {
   createEffectChain,
   type Effect,

@@ -133,6 +133,11 @@ export type PrologueErrorCode =
   | "EFFECT_RECONCILE_REQUIRED"
   | "EFFECT_ALREADY_DISPATCHED"
   | "EFFECT_NOT_AUTHORIZED"
+  /**
+   * 一笔副作用或一个等待的归属里，有一栏在、却不合规（例如空的 `toolCall`、代次小于 1 的 `step`）。
+   * 收的时候和从存储读回来用同一个判据，所以**当场拒绝，零写入**——不收一个重启后自己读不回来的值。
+   */
+  | "EFFECT_ORIGIN_INVALID"
   | "PENDING_EXPIRED"
   | "PENDING_ALREADY_SETTLED"
   | "PENDING_KIND_MISMATCH"
@@ -546,6 +551,7 @@ const CODES: ReadonlySet<string> = new Set([
   "EFFECT_RECONCILE_REQUIRED",
   "EFFECT_ALREADY_DISPATCHED",
   "EFFECT_NOT_AUTHORIZED",
+  "EFFECT_ORIGIN_INVALID",
   "PENDING_EXPIRED",
   "PENDING_ALREADY_SETTLED",
   "PENDING_KIND_MISMATCH",

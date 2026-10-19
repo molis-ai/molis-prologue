@@ -265,11 +265,13 @@ interface Held {
   preparedAtMs: number;
 }
 
+/** 收下一份提案：归属过 `freezeOrigin` 的判据（不合规就 `EFFECT_ORIGIN_INVALID`），空归属不留。 */
 function isolateProposal(proposal: EffectProposal): EffectProposal {
+  const { origin: given, ...rest } = proposal;
   const reviewRef = proposal.reviewRef;
-  const origin = freezeOrigin(proposal.origin);
+  const origin = freezeOrigin(given);
   return {
-    ...proposal,
+    ...rest,
     ...(origin === undefined ? {} : { origin }),
     ...(reviewRef === undefined
       ? {}
@@ -1097,6 +1099,8 @@ export function createEffectChain(input: {
 
     prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Promise<Effect> {
       return enqueue(async () => {
+        // 先收下：归属读不回来的提案进门就拒，指纹相同也一样——不让它借一笔已有的效果过关。
+        const isolated = isolateProposal(proposal);
         const existing = byFingerprint.get(proposal.inputFingerprint);
         if (existing !== undefined) {
           assertScope(existing, proposal);
@@ -1114,7 +1118,6 @@ export function createEffectChain(input: {
 
         const id = input.newId();
         const scoped = scopeOf(proposal);
-        const isolated = isolateProposal(proposal);
         const entry: Held = {
           state:
             decision.outcome === "deny"
@@ -1140,7 +1143,7 @@ export function createEffectChain(input: {
                 why: decision.why ?? proposal.summary,
                 ttlMs: proposal.approvalTtlMs ?? DEFAULT_APPROVAL_TTL_MS,
                 effectRef: mintRef("effect", id),
-                ...(proposal.origin === undefined ? {} : { origin: proposal.origin }),
+                ...(isolated.origin === undefined ? {} : { origin: isolated.origin }),
               },
               now,
             ),

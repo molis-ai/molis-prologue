@@ -226,7 +226,7 @@ export function wireRunCollaborators(
    */
   const invoker = buildInvoker(config.tool.observation, () => {
     if (runCells.currentRunId === undefined) return undefined;
-    // 绑了板的跑，每次过门现看板：子树里恰好一步在跑才盖，否则不盖（`runningStepOf`）。
+    // 绑了板的跑，每次过门现看板：绑定节点在跑、代次还是这一跑的才盖，否则不盖（`runningStepOf`）。
     const binding = runCells.collaboration?.binding;
     const step = binding === undefined ? undefined : runningStepOf(boards, binding);
     return {
