@@ -365,8 +365,8 @@ describe("acknowledge-inputs 的新目标：节点、待办、问题", () => {
       expect(["no-pending", "foreign-pending"].map((id) => outcomeOf(one.seen, id))).toEqual(Array(2).fill("failed:AGENT_INPUT_REF_REJECTED"));
       expect(outcomeOf(one.seen, "by-note")).toBe("returned:");
       expect(outcomeOf(one.seen, "clarify-nothing")).toBe("failed:TOOL_ARGUMENTS_INVALID");
-      // 模型能拿到问题编号：结果里带着。
-      expect(JSON.parse(textOf(one.seen, "ask"))).toEqual({ kind: "text", value: "the signup route", pending: state.pending });
+      // 模型能拿到问题编号：结果里带着；答上了的题，键叫 answered（BL-176），pending 目标照样指得到它。
+      expect(JSON.parse(textOf(one.seen, "ask"))).toEqual({ kind: "text", value: "the signup route", answered: state.pending });
     } finally {
       await runtime.shutdown();
     }

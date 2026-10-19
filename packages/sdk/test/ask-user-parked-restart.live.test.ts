@@ -193,6 +193,10 @@ describe("✅ 正常关机：等人回答的那一跑停放在题上，答案交
     const queued = await queuedOf(next.runtime, parked.session);
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({ key: `answer.${parked.pending.id}`, source: "person", from: { run: parked.run.id, endedBy: { code: "RUN_INTERRUPTED" } } });
+    // The answer goes over as ask-user would have returned it: the question's id under `answered`, no `pending` (BL-176).
+    const [said, , data] = queued[0]!.text.split("\n");
+    expect(said).toContain(`(question ${parked.pending.id})`);
+    expect(JSON.parse(data!).answer).toEqual({ kind: "text", value: ANSWER, answered: parked.pending.id });
 
     // Answering again changes nothing.
     await expect(next.runtime.sessions.answerInterrupted(parked.session, parked.run, view!.version, parked.pending, { kind: "text", text: "Something else." }))

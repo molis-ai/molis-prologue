@@ -367,8 +367,8 @@ describe("Agent 循环里的带类型的题", () => {
         { question: 0, labels: [], id: "day", type: "date", value: "2026-10-13" },
         { question: 1, labels: ["线上"], id: "format" },
       ],
-      // 第四刀：结果带问题编号，模型才能在处理说明里指向它。
-      pending: event.pendingRef.id,
+      // 第四刀：结果带问题编号，模型才能在处理说明里指向它；答上了的题，键叫 answered（BL-176）。
+      answered: event.pendingRef.id,
     });
     await runtime.shutdown();
   });
