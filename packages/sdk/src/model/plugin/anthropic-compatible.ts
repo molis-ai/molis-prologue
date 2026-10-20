@@ -74,12 +74,13 @@ export function buildAnthropicCompatibleBody(input: {
       typeof last.content === "string"
         ? [{ type: "text", text: last.content }]
         : [...(last.content as unknown[])];
-    for (const attachment of input.attachments) {
-      blocks.unshift({
+    // 图按给定的顺序排在正文前面，一次插进去；逐张插到最前会把顺序整个倒过来。
+    blocks.unshift(
+      ...input.attachments.map((attachment) => ({
         type: "image",
         source: { type: "base64", media_type: attachment.mediaType, data: attachment.placeholder },
-      } as never);
-    }
+      }) as never),
+    );
     last.content = blocks;
   }
   if (input.cache?.useCache === true && system.length < 1) {

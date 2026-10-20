@@ -39,12 +39,13 @@ export function buildOpenAICompatibleBody(input: {
     // 这个协议的 content 平时是字符串；带图时必须升成分块数组。
     const blocks =
       typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...(last.content as unknown[])];
-    for (const attachment of input.attachments) {
-      blocks.unshift({
+    // 图按给定的顺序排在正文前面，一次插进去；逐张插到最前会把顺序整个倒过来。
+    blocks.unshift(
+      ...input.attachments.map((attachment) => ({
         type: "image_url",
         image_url: { url: `data:${attachment.mediaType};base64,${attachment.placeholder}` },
-      });
-    }
+      })),
+    );
     last.content = blocks;
   }
   if (params.maxOutputTokens !== undefined) {

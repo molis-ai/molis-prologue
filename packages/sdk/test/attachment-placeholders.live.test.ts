@@ -91,7 +91,7 @@ async function fixture(n: number) {
 
 describe("一次调用带很多张原图：真实 Host 上每张恰好送出一份", () => {
   for (const n of [11, 21, 50]) {
-    it(`${String(n)} 张原图：请求到了本机模型，每张图恰好一份，没有残留占位串`, async () => {
+    it(`${String(n)} 张原图：请求到了本机模型，每张图恰好一份、顺序不变，没有残留占位串`, async () => {
       const { run, bodies } = await fixture(n);
       const end = await ended(run);
       expect(end.type === "failed" ? end.error.code : end.type).toBe("completed");
@@ -101,8 +101,21 @@ describe("一次调用带很多张原图：真实 Host 上每张恰好送出一�
       for (let index = 0; index < n; index += 1) {
         expect(occurrences(body, `data:image/png;base64,${Buffer.from(picture(index)).toString("base64")}"`)).toBe(1);
       }
-      const sent = JSON.parse(body) as { messages: { role: string; content: { type: string }[] }[] };
-      expect(sent.messages.at(-1)?.content.filter((block) => block.type === "image_url")).toHaveLength(n);
+      const sent = JSON.parse(body) as {
+        messages: { role: string; content: { type: string; image_url?: { url: string } }[] }[];
+      };
+      // 模型收到的图按给定的顺序排：第 1 张在最前面。
+      expect(
+        sent.messages
+          .at(-1)
+          ?.content.filter((block) => block.type === "image_url")
+          .map((block) => block.image_url?.url),
+      ).toEqual(
+        Array.from(
+          { length: n },
+          (_, index) => `data:image/png;base64,${Buffer.from(picture(index)).toString("base64")}`,
+        ),
+      );
     }, 20_000);
   }
 });
