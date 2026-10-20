@@ -236,7 +236,7 @@ describe("树不够时的一张窗口图", () => {
   });
 
   it("占位串只出现在这一条工具结果的图片字段里", () => {
-    const image = { placeholder: "PROLOGUE-ATTACHMENT-nonce-0", mediaType: "image/png" as const };
+    const image = { placeholder: "PROLOGUE-ATTACHMENT-nonce-0-END", mediaType: "image/png" as const };
     const transcript: readonly WireMessage[] = [
       { kind: "text", role: "user", text: "work in TextEdit" },
       {
@@ -309,7 +309,7 @@ describe("树不够时的一张窗口图", () => {
     try {
       const intake = new NodeIntake(new NodeWorkspace(), root);
       await intake.holdBytes({ stageId: "window-1", bytes: PNG });
-      const placeholder = "PROLOGUE-ATTACHMENT-nonce-0";
+      const placeholder = "PROLOGUE-ATTACHMENT-nonce-0-END";
       const body = new TextEncoder().encode(JSON.stringify({
         messages: [{
           role: "user",

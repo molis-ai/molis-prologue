@@ -5,7 +5,7 @@
 ## 完成后能做什么
 
 - 一次模型调用带多少张原图，每张的占位串在请求体里都恰好出现一次，Host 每张换一次，整次照常派出。11、21、50 张都实测过（真实 Node Host、真实 HTTP）。
-- Agent 循环里每一步的窗口图走同一个解析器，历史里窗口图超过 10 张时也一样不再撞车。
+- Agent 循环里每一步的窗口图走同一个绑定函数（`bindAttachments`），占位串同样带 `-END`；历史里超过 10 张窗口图的 Agent 循环未单独实测。
 - 真的重复（正文里抄了一遍占位串）或缺了一个时，照旧整次不发，一个字节都不出网。
 
 ## 当前问题与证据
@@ -38,7 +38,7 @@ startRun / Agent 一轮 → bindAttachments(bindings, nonce)            ← 占�
 - 测试：
   - `packages/sdk/test/attachment-placeholders.test.ts`：真的绑定、两种请求体、真的 Host 替换（`NodeIntake`）。11、21、50 张各两种协议：占位串两两不互含、体里每个恰好一处、换完没有残留、每张图的 base64 恰好一份。另两条拒绝：同一个占位串在体里出现两次照旧以 `MODEL_NETWORK_FAILED`（`appeared more than once`）拒发；少一个以 `was not found` 拒发。
   - `packages/sdk/test/attachment-placeholders.live.test.ts`：公开入口、真实 Node Host、本机 HTTP 模型。11、21、50 张原图一次调用：调用完成，模型收到一个请求，体里每张图恰好一份 `data:image/png;base64,…`，没有残留的占位串。
-  - `packages/sdk/test/desktop-act-image.test.ts`：取占位串的正则跟着加 `-END`（写法变了，不是放宽）。
+  - `packages/sdk/test/desktop-act-image.test.ts`：取占位串的正则跟着加 `-END`（写法变了，不是放宽）；两处手写的占位串夹具也改成现行写法 `…-nonce-0-END`。
 - 文档：本文件、[`resource-lineage.md`](./resource-lineage.md) 讲占位串那一段补一句、切片索引。
 
 ## 不包含
@@ -49,7 +49,7 @@ startRun / Agent 一轮 → bindAttachments(bindings, nonce)            ← 占�
 ## 对调用方的影响
 
 - 请求体里的占位串多了 `-END` 结尾，只活在一次派出之前，Host 换掉后不出网，也不进回执、事件或历史。按旧写法去匹配占位串的调用方（只有测试）要跟着改。
-- 以前带 11 张以上原图（或 Agent 历史里窗口图超过 10 张）的调用以 `MODEL_NETWORK_FAILED` 失败，现在照常派出。
+- 以前带 11 张以上原图的调用以 `MODEL_NETWORK_FAILED` 失败，现在照常派出（11、21、50 张实测）。Agent 历史里窗口图超过 10 张的一轮走同一个绑定函数，未单独实测。
 
 ## 允许修改路径
 
