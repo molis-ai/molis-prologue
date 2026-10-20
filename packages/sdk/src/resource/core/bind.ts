@@ -52,7 +52,9 @@ export function bindAttachments(input: {
       );
     }
 
-    const placeholder = `PROLOGUE-ATTACHMENT-${input.nonce}-${index}`;
+    // 结尾的 `-END` 让任何一个占位串都不是另一个的一段。序号不定宽，没有结尾时
+    // `…-1` 是 `…-10` 到 `…-19` 的开头，Host 要求每个恰好出现一次，从第 11 张图起整次拒发。
+    const placeholder = `PROLOGUE-ATTACHMENT-${input.nonce}-${index}-END`;
     wire.push({ placeholder, mediaType: host.mediaType });
     substitutions.push({ placeholder, stageId: host.stageId });
   }

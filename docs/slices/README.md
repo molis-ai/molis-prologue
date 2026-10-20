@@ -18,6 +18,7 @@
 内存假 Host 只能证明状态机和拒绝路径，**不算完成证据**。缺 Key 或缺环境时真实证据没跑，切片里必须写「未跑」，不得用跳过或 Mock 顶替。
 
 ## 现状
+- [`attachment-placeholder-prefix.md`](./attachment-placeholder-prefix.md)：工程通过（2026-10-20，附件占位串加 `-END` 结尾，互不为开头；一次调用带 11 张以上原图不再被「恰好一处」误判整次拒发，11、21、50 张在真实 Node Host 上实测；不进队列）。
 - [`call-attribution.md`](./call-attribution.md)：工程通过（2026-10-19，BL-162；#54 已合并，评审记下的 K1 至 K5 已补：编号有长度上限、`runningStepOf` 只认「板不在」、内联镜像有类型断言；每一笔副作用的归属上多三项可选的关联：哪次工具调用、哪次模型调用（`usage-recorded.callId`）、绑定节点在跑时任务图上的那一步；只作关联、不作授权，不进指纹；跟着等待与效果落盘，收和读同一个判据；不进队列，挂在「等人」下）。
 - [`host-command-path.md`](./host-command-path.md)：工程通过（2026-10-18，两台 Host 起命令时 `PATH` 只留授权根之外的绝对项，裸名不再解析到授权根里模型改过的文件；不进队列）。
 - [`command-no-exit-code.md`](./command-no-exit-code.md)：工程通过（2026-10-19，Node 前台命令起不来和别的路一样报 `COMMAND_FAILED`、不交回执；被信号结束时不再写 `exit undefined`：`run-command` 与诊断提醒写 `exit none (a signal ended it)`，写后检查写 `not checked: no exit code (a signal ended it)` 并留 stderr，说法收进 `exitOutcome`；不进队列）。
