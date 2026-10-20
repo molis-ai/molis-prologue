@@ -288,7 +288,7 @@ describe("树不够时的一张窗口图", () => {
     expect(pictured.events.at(-1)?.type).toBe("completed");
     expect(pictured.done[0]).toMatchObject({ what: "pointer", node: "ax-7" });
     const second = pictured.probe.bodies?.[1] ?? "";
-    const placeholders = second.match(/PROLOGUE-ATTACHMENT-[A-Za-z0-9]+-\d+/g) ?? [];
+    const placeholders = second.match(/PROLOGUE-ATTACHMENT-[A-Za-z0-9]+-\d+-END/g) ?? [];
     expect(placeholders).toHaveLength(1);
     const body = JSON.parse(second) as { messages: { role: string; content: unknown }[] };
     expect(body.messages[0]?.content).toBe("work in TextEdit");
