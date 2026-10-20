@@ -23,7 +23,7 @@ startRun / Agent 一轮 → bindAttachments(bindings, nonce)     ← 顺序由 b
 ```
 
 - 顺序只在适配器这一步定。改法：先按 `input.attachments` 的顺序把所有图块映射好，一次插到正文前面（`blocks.unshift(...images)`），不再逐张插。
-- Agent 循环里每一步的窗口图走同一个绑定函数、同一个适配器，顺序跟着改对；历史里多张窗口图的 Agent 循环未单独实测。
+- Agent 循环开头带的附件（`agent/core/loop-model-call.ts` 交给适配器的 `bound.wire`）走同一个适配器，顺序跟着改对；Agent 循环带多张附件未单独实测。每一步的窗口图不走这里：它们挂在各自的工具结果上（`historyToWire`），原来就不倒，这一刀不碰。
 - 运行时里没有别处为了抵消倒序而先把附件倒一遍（查过 `agent/core/loop-model-call.ts`、`composition/core/*` 与 Host 的替换），所以只改适配器。
 
 ## 四层
