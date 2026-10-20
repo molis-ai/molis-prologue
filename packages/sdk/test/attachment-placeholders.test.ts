@@ -15,6 +15,7 @@ import type { PrologueError } from "../src/index.js";
  * Host 替换前要求每个占位串**恰好一处**，多一处就整次拒发。序号不定宽又没有结尾时，
  * `…-1` 是 `…-10` 到 `…-19` 的开头——带第 11 张起，第 2 张的占位串就数出不止一处，
  * 一张都发不出去。这里用真的绑定、真的两种请求体和真的 Host 替换走一遍。
+ * 两种请求体还要按绑定时的顺序排图：逐张插到正文最前面会把整组倒过来。
  */
 
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -69,7 +70,7 @@ const BUILDERS = [
 describe("一次调用带多张图，占位串互不为开头", () => {
   for (const n of COUNTS) {
     for (const [protocol, build] of BUILDERS) {
-      it(`${String(n)} 张图走 ${protocol}：每个占位串恰好一处，Host 每张换一次`, async () => {
+      it(`${String(n)} 张图走 ${protocol}：每个占位串恰好一处，Host 每张换一次，顺序不变`, async () => {
         const { intake, bound } = await held(n);
         expect(bound.wire).toHaveLength(n);
         expect(new Set(bound.wire.map((one) => one.placeholder)).size).toBe(n);
@@ -92,6 +93,11 @@ describe("一次调用带多张图，占位串互不为开头", () => {
         for (let index = 0; index < n; index += 1) {
           expect(occurrences(spliced, Buffer.from(picture(index)).toString("base64"))).toBe(1);
         }
+        // 顺序也不变：第 i 张排在第 i+1 张前面，模型看到的就是绑定时给的顺序。
+        const positions = Array.from({ length: n }, (_, index) =>
+          spliced.indexOf(Buffer.from(picture(index)).toString("base64")),
+        );
+        expect(positions).toEqual([...positions].sort((a, b) => a - b));
         // 换完还是一份合法 JSON，正文还在。
         expect(JSON.stringify(JSON.parse(spliced))).toContain("what are these?");
       });
