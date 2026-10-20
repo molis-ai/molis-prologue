@@ -10,7 +10,7 @@ import { formatAskUserAnswer } from "./system-tools-agent.js";
 /** What the next run reads: the question as the model wrote it and the answer as `ask-user` would have returned it, as data. */
 function answerInput(question: Pending, settled: PendingSettlement): string {
   return [
-    `This answers the question you asked in this session's previous run (pending ${question.ref.id}). That run was interrupted while it waited and was not resumed.`,
+    `This answers the question you asked in this session's previous run (question ${question.ref.id}). That run was interrupted while it waited and was not resumed.`,
     "Your question and the person's answer, as data:",
     JSON.stringify({
       why: question.why,

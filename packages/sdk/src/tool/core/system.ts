@@ -230,7 +230,7 @@ const ACK_TARGET_KINDS: readonly { readonly kind: string; readonly says: string;
   { kind: "app-ref", says: "a reference the app recognises", offered: "appRef" },
   { kind: "board-node", says: "a step on a task board (give board)", offered: "boardNode" },
   { kind: "todo", says: "an item of this run's todo list", offered: "todo" },
-  { kind: "pending", says: "a question in this session (the id ask-user returned)" },
+  { kind: "pending", says: "a question you asked in this session, answered or not (the id ask-user gave you)" },
 ];
 
 const offeredEntries = (targets: AcknowledgementTargets) =>
@@ -278,7 +278,7 @@ export function acknowledgeInputsParameters(targets: AcknowledgementTargets): Re
               description:
                 `apply-now: changes what you are doing now; later-step: handle at a later step (${later === undefined ? "" : `point at a ${later} target, or `}say which step in note); ` +
                 `new-task: a separate task (note says what${created === undefined ? "" : `, or point at the ${created} already created`}); ` +
-                "needs-clarification: you need the person to clarify (note says what, or point at the pending question you asked); " +
+                "needs-clarification: you need the person to clarify (note says what, or point at the question you asked, a pending target); " +
                 "not-adopted: you will not act on it (note says why); answered: it was a question and you answered; " +
                 "noted: recorded, changes nothing; merged: handled together with another input (input target).",
             },

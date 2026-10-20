@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type PrologueError, type Run } from "../src/index.js";
+import { createRuntime, type ModelEvent, type PendingAnswer, type PrologueError, type Run } from "../src/index.js";
 import {
   createMemoryHost,
   type MemoryHostPrepareProbe,
@@ -197,6 +197,34 @@ describe("AskUser：同一 Run 真停真续", () => {
     const result = refused.seen.find((one) => one.type === "tool-result");
     expect(result && "text" in result ? result.text : "").toContain('like "options": [');
     await refused.runtime.shutdown();
+  });
+
+  // 模型把 `"pending": <id>` 照字面读成「还在等」，拿到答案也不往下做（Molis 评测 8 跑有 3 跑）。
+  const ANSWERED: Readonly<Record<"text" | "questionnaire", {
+    readonly args: Record<string, unknown>;
+    readonly answer: PendingAnswer;
+    readonly result: Record<string, unknown>;
+  }>> = {
+    text: { args: { why: "What color?" }, answer: { kind: "text", text: "blue" }, result: { kind: "text", value: "blue" } },
+    questionnaire: {
+      args: { why: "Rename?", questions: [{ prompt: "Rename now?", options: ["Now", "Later"] }] },
+      answer: { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] },
+      result: { kind: "questionnaire", picked: [{ question: 0, labels: ["Later"] }] },
+    },
+  };
+  it.each(["text", "questionnaire"] as const)("答上了的 %s 题：模型下一请求里的结果用 answered 带题号，没有 pending 这个键", async (kind) => {
+    const { args, answer, result } = ANSWERED[kind];
+    const { runtime, probe, seen, awaiting } = await boot({ turns: [openaiTool("c1", "ask-user", args), openaiSays("ok")] });
+    const event = await awaiting;
+    await runtime.effects.pendings.answer(event.pendingRef, answer, await runtime.readClock());
+    await waitUntil(() => terminalOf(seen) !== undefined);
+    expect(terminalOf(seen)?.type).toBe("completed");
+    const body = JSON.parse(probe.bodyText ?? "{}") as { messages: { role: string; tool_call_id?: string; content?: unknown }[] };
+    const content = body.messages.find((message) => message.role === "tool" && message.tool_call_id === "c1")?.content;
+    const read = JSON.parse(typeof content === "string" ? content : "{}") as Record<string, unknown>;
+    expect(read).toEqual({ ...result, answered: event.pendingRef.id });
+    expect(read).not.toHaveProperty("pending");
+    await runtime.shutdown();
   });
 
   it("事件内立即回答不丢失，普通答案不授权 Effect", async () => {

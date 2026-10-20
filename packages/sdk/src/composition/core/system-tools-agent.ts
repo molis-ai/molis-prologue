@@ -227,28 +227,31 @@ function typedDefault(value: unknown, type: PendingQuestionType, index: number):
   return { default: value };
 }
 
-/** 模型能拿这个编号在处理说明里指向问题（`pending` 目标）。 */
+/**
+ * 模型能拿这个编号在处理说明里指向问题（`pending` 目标）。答上了的题，编号的键叫 `answered`（这份答案答的是哪道题），
+ * 不叫 `pending`：模型把 `"pending": <id>` 照字面读成「还在等」，拿到答案也不往下做。
+ */
 export function formatAskUserAnswer(settled: PendingSettlement): string {
   const id = settled.pending.ref.id;
   if (settled.unavailable === true) {
     throw createPrologueError(
       "PENDING_ALREADY_SETTLED",
-      `This question (pending ${id}) has no recoverable answer.`,
+      `Question ${id} has no recoverable answer.`,
     );
   }
   if (settled.pending.state === "cancelled") {
-    throw createPrologueError("CANCELLED", `This question (pending ${id}) was cancelled before it was answered.`);
+    throw createPrologueError("CANCELLED", `Question ${id} was cancelled before it was answered.`);
   }
   if (settled.pending.state === "expired") {
-    throw createPrologueError("PENDING_EXPIRED", `This question (pending ${id}) expired before it was answered.`);
+    throw createPrologueError("PENDING_EXPIRED", `Question ${id} expired before it was answered.`);
   }
   if (settled.picked !== undefined) {
-    return JSON.stringify({ kind: "questionnaire", picked: settled.picked, pending: id });
+    return JSON.stringify({ kind: "questionnaire", picked: settled.picked, answered: id });
   }
   if (settled.value !== undefined) {
-    return JSON.stringify({ kind: "text", value: settled.value, pending: id });
+    return JSON.stringify({ kind: "text", value: settled.value, answered: id });
   }
-  throw createPrologueError("PENDING_ALREADY_SETTLED", `This question (pending ${id}) has no recoverable answer.`);
+  throw createPrologueError("PENDING_ALREADY_SETTLED", `Question ${id} has no recoverable answer.`);
 }
 
 /** 这一族的执行体。 */

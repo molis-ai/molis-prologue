@@ -43,7 +43,7 @@
 - `reference`：`[{ kind, id, label }]`，`kind` 在 `refKinds` 里、不重复，个数 ≥ 1（必填）且 ≤ `multiple ? maxCount : 1`；
 - 选填题可答 `value: null`。
 
-`QuestionnairePick` 加 `id?`、`type?`、`value?`；选择题的 `labels` 照旧从冻结选项取。工具结果仍是 `{"kind":"questionnaire","picked":[…]}`。
+`QuestionnairePick` 加 `id?`、`type?`、`value?`；选择题的 `labels` 照旧从冻结选项取。工具结果仍是 `{"kind":"questionnaire","picked":[…]}`（输入回执第四刀起多带问题编号，2026-10-19 起键叫 `answered`：见 [输入回执（四）](./input-board-refs.md) I12、I17）。
 
 **对象引用的信任**：对象目录与权限归 App。SDK 只核形状、种类与个数；「对象存在、这个人有权限」由 App 在调 `pendings.answer` 之前核（Host 最终强制，和副作用链同一原则）。模型不给候选、不给预填，SDK 结构上也不收。
 

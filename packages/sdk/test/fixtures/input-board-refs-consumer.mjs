@@ -84,7 +84,7 @@ try {
   for (const id of ["revise", "todo", "ask", "ack"]) assert.equal(result(id).outcome, "returned", id);
   assert.equal(result("bad").errorCode, "AGENT_INPUT_NOT_READ");
   assert.match(result("todo").text, /t1: write the signup test/);
-  assert.equal(JSON.parse(result("ask").text).pending, pendingId);
+  assert.equal(JSON.parse(result("ask").text).answered, pendingId);
 
   const stamp = { session: session.ref.id, input: steer.steerId };
   const after = runtime.boards.get(board.ref);
