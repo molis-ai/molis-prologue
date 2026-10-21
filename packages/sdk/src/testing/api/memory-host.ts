@@ -216,7 +216,6 @@ export function createMemoryHost(
 ): PrologueHost & { readonly clock: VirtualClock; readonly commandCount: () => number } {
   const credentials = new Map<string, { label: string; version: number }>();
   /** 这一次的沙箱档。默认最严——不声明就是只读。 */
-  let posture: HostSandboxPosture = "read-only";
   /** 发号器单调——用 size 的话删一把之后新 id 会撞上活着的那把。 */
   let nextCredential = 1;
   const calls = new Map<string, CallRecord>();
@@ -384,10 +383,9 @@ export function createMemoryHost(
        */
       return clock.read();
     },
-    async declareSandbox(input: { posture: HostSandboxPosture }): Promise<void> {
+    async declareSandbox(_input: { posture: HostSandboxPosture }): Promise<void> {
       // 和真实 Host 同一条语义。测试 Host **不能冒充本机安全**，
       // 但它得让同一套状态机跑得起来。
-      posture = input.posture;
     },
     async allowNetwork(next: NetworkAllowance): Promise<void> {
       allowance = { ...next };

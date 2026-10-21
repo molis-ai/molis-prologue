@@ -5,9 +5,26 @@ import {
   type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
+import { EffectDispatch } from "./dispatch.js";
+import { PendingEffects } from "./pending-effects.js";
+import {
+  createHeldPending,
+  freezeOrigin,
+  reviveHeldPending,
+  viewPending,
+  type EffectOrigin,
+  type HeldPending
+} from "./pending-state.js";
+import { bindWhenSettled } from "./pending-wait.js";
+import {
+  createPendingBook,
+  type Pending,
+  type PendingLedger
+} from "./pending.js";
+import type { Posture } from "./posture.js";
+import { RememberedRules } from "./remembered-rules.js";
 import {
   evaluate,
-  narrowestMatch,
   stricter,
   tightening,
   type EffectKind,
@@ -16,31 +33,8 @@ import {
   type PolicyRule,
   type PolicySubject,
   type PolicyTarget,
-  type RuleMatcher,
-  type RuleScope,
+  type RuleMatcher
 } from "./rules.js";
-import {
-  assertBeforeAnswer,
-  createPendingBook,
-  type Pending,
-  type PendingAnswer,
-  type PendingAnswerOptions,
-  type PendingLedger,
-  type PendingOutcome,
-} from "./pending.js";
-import { bindWhenSettled } from "./pending-wait.js";
-import {
-  answerHeldPending,
-  cancelHeldPending,
-  createHeldPending,
-  expireHeldIfDue,
-  freezeOrigin,
-  reviveHeldPending,
-  viewPending,
-  type EffectOrigin,
-  type HeldPending,
-} from "./pending-state.js";
-import type { Posture } from "./posture.js";
 import type { StoredEffectRecord, StoredPolicy } from "./stored-policy.js";
 
 export type { EffectOrigin };
@@ -119,10 +113,6 @@ export interface Effect {
  * 「一次动作一笔」）。经手的中间层——Tool 那道经纪人就是——不另起一笔，
  * 只把这几件**只有它知道**的事递下来。
  */
-/** Key order does not make two matchers different. */
-function canonicalMatcher(match: RuleMatcher): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(match as Record<string, unknown>).filter(([, value]) => value !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
-}
 
 export interface EffectGate {
   /**
@@ -253,10 +243,9 @@ export interface DispatchAuthority {
   }): Promise<DispatchReceipt>;
 }
 
-const DISPATCH_TTL_MS = 60_000;
 const DEFAULT_APPROVAL_TTL_MS = 10 * 60 * 1000;
 
-interface Held {
+export interface Held {
   state: EffectState;
   proposal: EffectProposal;
   decision: PolicyDecision;
@@ -392,18 +381,19 @@ export function createEffectChain(input: {
    */
   readonly reviewAvailable?: (ref: ExactRef<"resource">) => boolean | Promise<boolean>;
 }): EffectChain {
-  const learned: PolicyRule[] = [];
+
   /*
    * 只活一轮的批准，按 Run 分开放。**只在内存里**：重启之后那一轮已经不在了，落了盘的
    * 「这一轮都准」就是一张永久通行证。
    */
-  const boundToRun = new Map<string, PolicyRule[]>();
+
   /*
    * 已经走到终态、扔过一次的那几轮。**为的是让「绑到一轮已经结束的 Run 上」当场失败**，而
    * 不是悄悄留下一条永远不会生效的规则——App 会以为人点的那一下起作用了。每轮一个 id，
    * 随 Runtime 一起没。
    */
-  const releasedRuns = new Set<string>();
+
+  const remembered = new RememberedRules(input.rules);
   const effectScopes = new Map<string, EffectScopeAuthority>();
   const scopeOf = (request: object): EffectScopeAuthority | undefined => {
     const scope = input.scopeAuthority?.get(request);
@@ -452,18 +442,6 @@ export function createEffectChain(input: {
     }
   };
 
-  const inForce = (proposal: EffectProposal): readonly PolicyRule[] => {
-    const scoped = scopeOf(proposal)?.rules ?? [];
-    /*
-     * **只认这一轮的提案。** 来源是引擎在过门那一刻记的；没有来源的提案（App 直接准备的那
-     * 一笔）一条都认不上——朝关着的方向错。
-     */
-    const run = proposal.origin?.run;
-    const thisRun = run === undefined ? [] : (boundToRun.get(run) ?? []);
-    return learned.length < 1 && scoped.length < 1 && thisRun.length < 1
-      ? input.rules
-      : [...input.rules, ...learned, ...thisRun, ...scoped];
-  };
   const assertScope = (id: string, request: object): void => {
     const expected = effectScopes.get(id);
     const actual = scopeOf(request);
@@ -550,294 +528,8 @@ export function createEffectChain(input: {
     return { id: ref.id, entry };
   };
 
-  const rejectUnlessDispatchable = (entry: Held): void => {
-    if (entry.state === "dispatching" || entry.dispatches > 0) {
-      throw createPrologueError(
-        "EFFECT_ALREADY_DISPATCHED",
-        "This effect already claimed its single dispatch slot.",
-      );
-    }
-    if (entry.state !== "authorized") {
-      throw createPrologueError(
-        "EFFECT_NOT_AUTHORIZED",
-        `This effect is ${entry.state}; only an authorized effect may be dispatched.` +
-          (entry.state === "denied"
-            ? ` Policy blocked it: ${entry.decision.why ?? `the decision was "${entry.decision.reason}"`}`
-            : ""),
-      );
-    }
-  };
-
-  const hostKnowsNotDispatched = async (entry: Held): Promise<boolean> => {
-    if (input.authority === undefined) {
-      return false;
-    }
-    try {
-      const receipt = await input.authority.inspectDispatch({
-        fingerprint: entry.proposal.inputFingerprint,
-      });
-      return receipt.state === "not-dispatched";
-    } catch {
-      return false;
-    }
-  };
-
-  const classifyDispatched = async (entry: Held): Promise<Held> => {
-    if (input.authority === undefined) {
-      return { ...entry, state: "reconcile-required" };
-    }
-    let receipt: DispatchReceipt;
-    try {
-      receipt = await input.authority.inspectDispatch({
-        fingerprint: entry.proposal.inputFingerprint,
-      });
-    } catch {
-      return { ...entry, state: "reconcile-required" };
-    }
-    if (receipt.state === "not-dispatched") {
-      return { ...entry, state: "failed" };
-    }
-    if (receipt.state === "unknown") {
-      return { ...entry, state: "reconcile-required" };
-    }
-    return {
-      ...entry,
-      state: receipt.ok === true ? "completed" : "failed",
-    };
-  };
-
-  const applyRemember = (
-    entry: Held,
-    remember: Readonly<{ scope: RuleScope; match?: RuleMatcher }> | undefined,
-  ): void => {
-    if (remember === undefined) {
-      return;
-    }
-    learned.push({
-      source: remember.scope === "session" ? "runtime" : remember.scope,
-      effect: "approved",
-      /*
-       * **最窄那一条也带上这一笔的类别。** 同一个应用里批过一次能撤回的点击（改本机），
-       * 不等于批过一次收不回的「发送」（改外部）——两笔的目标一模一样，差的正是类别；不
-       * 带的话，一次「以后这样的点击别问我」就顺手把「发送」也放了过去。人点名给了匹配器
-       * 的，那是他自己说的范围，这里不替他再收。
-       */
-      ...(remember.match === undefined ? { kinds: Object.freeze([entry.proposal.kind]) } : {}),
-      match: remember.match ?? narrowestMatch(entry.proposal.subject),
-      why: "A person allowed this and asked to be remembered.",
-    });
-  };
-
-  const linkedEffect = (pending: HeldPending): { id: string; entry: Held } | undefined => {
-    const effectId = pending.effectRef?.id;
-    if (effectId === undefined) {
-      return undefined;
-    }
-    const entry = held.get(effectId);
-    if (entry === undefined) {
-      return undefined;
-    }
-    return { id: effectId, entry };
-  };
-
-  const answerOne = async (
-    ref: ExactRef<"pending">,
-    answer: PendingAnswer,
-    now: ClockReading,
-    options?: PendingAnswerOptions,
-  ): Promise<PendingOutcome> => {
-    const entry = book.peek(ref.id);
-    if (entry === undefined) {
-      throw createPrologueError("PENDING_ALREADY_SETTLED", "There is no such pending.");
-    }
-    const due = expireHeldIfDue(entry, now);
-    if (due.state === "expired" && entry.state === "open") {
-      await expireLinked(now);
-      throw createPrologueError("PENDING_EXPIRED", "This pending is expired; answering it changes nothing.");
-    }
-    const answered = answerHeldPending(entry, answer, now, input.newId);
-    const linked = entry.kind === "effect-approval" ? linkedEffect(entry) : undefined;
-    if (entry.kind === "effect-approval") {
-      if (linked === undefined || linked.entry.pendingRef?.id !== ref.id) {
-        throw createPrologueError(
-          "PENDING_KIND_MISMATCH",
-          "This approval is not the unique pending currently linked to its effect.",
-        );
-      }
-      if (linked.entry.state !== "awaiting-approval") {
-        throw createPrologueError(
-          "EFFECT_NOT_AUTHORIZED",
-          `This effect is ${linked.entry.state}; it is not waiting on a person.`,
-        );
-      }
-      if (answered.outcome.authorized) {
-        await rejectIfReviewUnavailable(linked.entry);
-      }
-    }
-
-    const nextEffect: Held | undefined =
-      linked === undefined
-        ? undefined
-        : {
-            ...linked.entry,
-            state: answered.outcome.authorized
-              ? "authorized"
-              : answered.reopened !== undefined
-                ? "awaiting-approval"
-                : "denied",
-            pendingRef:
-              answered.reopened === undefined
-                ? linked.entry.pendingRef
-                : mintRef("pending", answered.reopened.id),
-          };
-
-    const pendings = [{ id: ref.id, held: answered.held }];
-    if (answered.reopened !== undefined) {
-      pendings.push({ id: answered.reopened.id, held: answered.reopened.held });
-    }
-    // The last check, in this critical section with no await before the write it guards.
-    assertBeforeAnswer(options);
-    await persist({
-      pendings,
-      effects: nextEffect === undefined || linked === undefined ? [] : [{ id: linked.id, entry: nextEffect }],
-    });
-    book.install(ref.id, answered.held);
-    book.notifyCommitted(ref.id);
-    if (answered.reopened !== undefined) {
-      book.install(answered.reopened.id, answered.reopened.held);
-    }
-    if (linked !== undefined && nextEffect !== undefined) {
-      held.set(linked.id, nextEffect);
-      if (answered.outcome.authorized) {
-        applyRemember(nextEffect, answered.outcome.remember);
-      }
-      if (answered.reopened === undefined) {
-        wake(linked.id, view(linked.id, nextEffect));
-      }
-    }
-    return {
-      pending: viewPending(ref.id, answered.held),
-      ...answered.outcome,
-      ...(answered.reopened === undefined
-        ? {}
-        : { reopened: viewPending(answered.reopened.id, answered.reopened.held) }),
-    };
-  };
-
-  const cancelPendingOne = async (ref: ExactRef<"pending">): Promise<Pending> => {
-    const entry = book.peek(ref.id);
-    if (entry === undefined) {
-      throw createPrologueError("PENDING_ALREADY_SETTLED", "There is no such pending.");
-    }
-    const next = cancelHeldPending(entry);
-    const linked = entry.kind === "effect-approval" ? linkedEffect(entry) : undefined;
-    const nextEffect =
-      linked !== undefined &&
-      linked.entry.pendingRef?.id === ref.id &&
-      linked.entry.state === "awaiting-approval" &&
-      linked.entry.dispatches === 0
-        ? { ...linked.entry, state: "cancelled" as const }
-        : undefined;
-    await persist({
-      pendings: [{ id: ref.id, held: next }],
-      effects: nextEffect === undefined || linked === undefined ? [] : [{ id: linked.id, entry: nextEffect }],
-    });
-    book.install(ref.id, next);
-    book.notifyCommitted(ref.id);
-    if (linked !== undefined && nextEffect !== undefined) {
-      held.set(linked.id, nextEffect);
-      wake(linked.id, view(linked.id, nextEffect));
-    }
-    return viewPending(ref.id, next);
-  };
-
-  const expireLinked = async (now: ClockReading): Promise<readonly Pending[]> => {
-    const expired: Pending[] = [];
-    const pendings: { id: string; held: HeldPending }[] = [];
-    const effects: { id: string; entry: Held }[] = [];
-    const wakes: string[] = [];
-    for (const id of book.ids()) {
-      const entry = book.peek(id);
-      if (entry === undefined) {
-        continue;
-      }
-      const next = expireHeldIfDue(entry, now);
-      if (entry.state !== "open" || next.state !== "expired") {
-        continue;
-      }
-      pendings.push({ id, held: next });
-      expired.push(viewPending(id, next));
-      const linked = next.kind === "effect-approval" ? linkedEffect(next) : undefined;
-      if (
-        linked !== undefined &&
-        linked.entry.pendingRef?.id === id &&
-        linked.entry.state === "awaiting-approval" &&
-        linked.entry.dispatches === 0
-      ) {
-        const denied = { ...linked.entry, state: "denied" as const };
-        effects.push({ id: linked.id, entry: denied });
-        wakes.push(linked.id);
-      }
-    }
-    if (pendings.length === 0 && effects.length === 0) {
-      return expired;
-    }
-    await persist({ pendings, effects });
-    for (const one of pendings) {
-      book.install(one.id, one.held);
-      book.notifyCommitted(one.id);
-    }
-    for (const one of effects) {
-      held.set(one.id, one.entry);
-    }
-    for (const id of wakes) {
-      const entry = held.get(id);
-      if (entry !== undefined) {
-        wake(id, view(id, entry));
-      }
-    }
-    return expired;
-  };
-
-  const cancelEffectOne = async (ref: ExactRef<"effect">): Promise<Effect> => {
-    const { id, entry } = load(ref);
-    if (entry.dispatches > 0 || entry.state === "dispatching") {
-      throw createPrologueError(
-        "EFFECT_ALREADY_DISPATCHED",
-        "This effect was already dispatched; cancelling cannot pretend it did not happen.",
-      );
-    }
-    if (
-      entry.state === "completed" ||
-      entry.state === "denied" ||
-      entry.state === "cancelled" ||
-      entry.state === "failed" ||
-      entry.state === "reconcile-required"
-    ) {
-      return view(id, entry);
-    }
-    let pendingHeld: { id: string; held: HeldPending } | undefined;
-    if (entry.pendingRef !== undefined) {
-      const pending = book.peek(entry.pendingRef.id);
-      if (pending?.state === "open") {
-        pendingHeld = { id: entry.pendingRef.id, held: cancelHeldPending(pending) };
-      }
-    }
-    const next: Held = { ...entry, state: "cancelled" };
-    await persist({
-      effects: [{ id, entry: next }],
-      pendings: pendingHeld === undefined ? [] : [pendingHeld],
-    });
-    if (pendingHeld !== undefined) {
-      book.install(pendingHeld.id, pendingHeld.held);
-      book.notifyCommitted(pendingHeld.id);
-    }
-    held.set(id, next);
-    const cancelled = view(id, next);
-    wake(id, cancelled);
-    return cancelled;
-  };
-
+  const pendingEffects = new PendingEffects({ held, book, persist, load, view, wake, rejectIfReviewUnavailable, remembered }, input.newId);
+  const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope }, input.authority);
   const pendings: PendingLedger = {
     open(request, now) {
       return enqueue(async () => {
@@ -861,10 +553,10 @@ export function createEffectChain(input: {
       return book.public.readByOrigin(origin);
     },
     answer(ref, answer, now, options) {
-      return enqueue(() => answerOne(ref, answer, now, options));
+      return enqueue(() => pendingEffects.answerOne(ref, answer, now, options));
     },
     cancel(ref) {
-      return enqueue(() => cancelPendingOne(ref));
+      return enqueue(() => pendingEffects.cancelPendingOne(ref));
     },
     whenSettled: bindWhenSettled({
       enqueue,
@@ -872,14 +564,14 @@ export function createEffectChain(input: {
       persistTerminal: async (id, next) => {
         if (next.state === "cancelled") {
           if (book.peek(id)?.state === "open") {
-            await cancelPendingOne(mintRef("pending", id));
+            await pendingEffects.cancelPendingOne(mintRef("pending", id));
             return;
           }
           book.notifyCommitted(id);
           return;
         }
         if (next.state === "expired") {
-          await expireLinked({
+          await pendingEffects.expireLinked({
             wallTimeMs: next.deadlineWallMs,
             monotonicMs: next.expiresAtMs,
           });
@@ -890,7 +582,7 @@ export function createEffectChain(input: {
         book.notifyCommitted(id);
       },
       expireDue: async (at) => {
-        await expireLinked(at);
+        await pendingEffects.expireLinked(at);
       },
       waits: book.waits,
     }),
@@ -906,7 +598,7 @@ export function createEffectChain(input: {
             continue;
           }
           if (entry.state === "open") {
-            await cancelPendingOne(mintRef("pending", id));
+            await pendingEffects.cancelPendingOne(mintRef("pending", id));
           } else {
             book.notifyCommitted(id);
           }
@@ -918,7 +610,7 @@ export function createEffectChain(input: {
         if (!hydrated && input.store !== undefined) {
           await hydrateOne(now);
         } else {
-          await expireLinked(now);
+          await pendingEffects.expireLinked(now);
         }
         const back: Pending[] = [];
         for (const id of book.ids()) {
@@ -937,7 +629,7 @@ export function createEffectChain(input: {
       book.public.onStoreFailure(sink);
     },
     sweep(now) {
-      return enqueue(() => expireLinked(now));
+      return enqueue(() => pendingEffects.expireLinked(now));
     },
   };
 
@@ -997,7 +689,7 @@ export function createEffectChain(input: {
         preparedAtMs: record.preparedAtMs,
       };
       if (record.state === "dispatching" || record.state === "reconcile-required") {
-        entry = await classifyDispatched(entry);
+        entry = await dispatching.classifyDispatched(entry);
         if (entry.state !== record.state) {
           dirtyEffects.push({ id: record.id, entry });
         }
@@ -1052,7 +744,7 @@ export function createEffectChain(input: {
       if (pending === undefined || pending.state !== "expired" || pending.kind !== "effect-approval") {
         continue;
       }
-      const linked = linkedEffect(pending);
+      const linked = pendingEffects.linkedEffect(pending);
       if (
         linked !== undefined &&
         linked.entry.state === "awaiting-approval" &&
@@ -1064,7 +756,7 @@ export function createEffectChain(input: {
       }
     }
 
-    await expireLinked(now);
+    await pendingEffects.expireLinked(now);
 
     if (dirtyEffects.length > 0 || dirtyPendings.length > 0) {
       try {
@@ -1090,11 +782,11 @@ export function createEffectChain(input: {
     },
 
     evaluate(proposal: EffectProposal): PolicyDecision {
-      return evaluate(inForce(proposal), targetOf(proposal), input.posture);
+      return evaluate(remembered.inForce(proposal, scopeOf(proposal)?.rules ?? []), targetOf(proposal), input.posture);
     },
 
     restriction(proposal: EffectProposal): PolicyOutcome | undefined {
-      return tightening(evaluate(inForce(proposal), targetOf(proposal), input.posture));
+      return tightening(evaluate(remembered.inForce(proposal, scopeOf(proposal)?.rules ?? []), targetOf(proposal), input.posture));
     },
 
     prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Promise<Effect> {
@@ -1108,7 +800,7 @@ export function createEffectChain(input: {
         }
 
         const target: PolicyTarget = targetOf(proposal);
-        const ruled = evaluate(inForce(proposal), target, input.posture);
+        const ruled = evaluate(remembered.inForce(proposal, scopeOf(proposal)?.rules ?? []), target, input.posture);
         const said = restrict === "allow" ? undefined : restrict;
         const merged = stricter(tightening(ruled), said);
         const decision: PolicyDecision =
@@ -1193,7 +885,7 @@ export function createEffectChain(input: {
 
     async whenSettled(ref: ExactRef<"effect">, now: ClockReading, signal?: AbortSignal): Promise<Effect> {
       if (signal?.aborted) {
-        return enqueue(() => cancelEffectOne(ref));
+        return enqueue(() => pendingEffects.cancelEffectOne(ref));
       }
       const { id, entry } = load(ref);
       if (entry.state !== "awaiting-approval") {
@@ -1222,14 +914,14 @@ export function createEffectChain(input: {
           reject(error);
         };
         const cancel = (): void => {
-          void enqueue(() => cancelEffectOne(ref)).then(finish, fail);
+          void enqueue(() => pendingEffects.cancelEffectOne(ref)).then(finish, fail);
         };
         const list = waiters.get(id) ?? [];
         list.push(finish);
         waiters.set(id, list);
         const timer = setTimeout(() => {
           void enqueue(async () => {
-            await expireLinked(nowPlus(now, leftMs));
+            await pendingEffects.expireLinked(nowPlus(now, leftMs));
             const list2 = waiters.get(id);
             if (list2 !== undefined) {
               waiters.delete(id);
@@ -1246,199 +938,22 @@ export function createEffectChain(input: {
       });
     },
 
-    async dispatch(ref, request): Promise<EffectReceipt> {
-      const { recheck, run } = request;
-      const loaded = load(ref);
-      assertScope(loaded.id, request);
-      rejectUnlessDispatchable(loaded.entry);
-      const stillGood = await recheck(view(loaded.id, loaded.entry));
-      await enqueue(async () => {
-        const { id, entry } = load(ref);
-        rejectUnlessDispatchable(entry);
-        assertScope(id, request);
-        if (!stillGood) {
-          const failed: Held = { ...entry, state: "failed" };
-          await persist({ effects: [{ id, entry: failed }] });
-          held.set(id, failed);
-          throw createPrologueError(
-            "POLICY_DENIED",
-            "The Host rechecked current facts before dispatch and refused; nothing was executed.",
-          );
-        }
-        const next: Held = { ...entry, state: "dispatching", dispatches: entry.dispatches + 1 };
-        await persist({ effects: [{ id, entry: next }] });
-        held.set(id, next);
-      });
+    dispatch: dispatching.dispatch,
 
-      const { id, entry } = load(ref);
-      const rememberResult = async (next: Held, required: boolean): Promise<void> => {
-        await enqueue(async () => {
-          const live = load(ref).entry;
-          const written: Held = { ...live, state: next.state };
-          try {
-            await persist({ effects: [{ id, entry: written }] });
-            held.set(id, written);
-          } catch (error) {
-            held.set(id, { ...live, state: "reconcile-required" });
-            if (required) {
-              throw error;
-            }
-          }
-        });
-      };
+    inspectDispatch: dispatching.inspectDispatch,
 
-      let permit: DispatchPermit | undefined;
-      try {
-        permit = await input.authority?.openDispatch({
-          fingerprint: entry.proposal.inputFingerprint,
-          policyReceipt: id,
-          ttlMs: DISPATCH_TTL_MS,
-        });
-      } catch (error) {
-        const knownClear = await hostKnowsNotDispatched(load(ref).entry);
-        await rememberResult({ ...load(ref).entry, state: knownClear ? "failed" : "reconcile-required" }, false);
-        throw error;
-      }
-      try {
-        assertScope(id, request);
-        await run(view(id, load(ref).entry));
-      } catch (error) {
-        const code = (error as { code?: unknown } | undefined)?.code;
-        const unknown = code === "EFFECT_RECONCILE_REQUIRED";
-        await rememberResult(
-          { ...load(ref).entry, state: unknown ? "reconcile-required" : "failed" },
-          true,
-        );
-        if (permit !== undefined && !unknown) {
-          await input.authority?.closeDispatch({ permit, ok: false }).catch(() => undefined);
-        }
-        throw error;
-      }
-      try {
-        if (permit !== undefined) {
-          await input.authority?.closeDispatch({ permit, ok: true });
-        }
-      } catch (error) {
-        await rememberResult({ ...load(ref).entry, state: "reconcile-required" }, false);
-        throw error;
-      }
-      try {
-        await rememberResult({ ...load(ref).entry, state: "completed" }, true);
-      } catch (error) {
-        await rememberResult({ ...load(ref).entry, state: "reconcile-required" }, false);
-        throw error;
-      }
-      const done = load(ref).entry;
-      return { ref, state: done.state, dispatches: done.dispatches };
-    },
+    reconcile: dispatching.reconcile,
 
-    async inspectDispatch(ref: ExactRef<"effect">): Promise<DispatchReceipt> {
-      const { entry } = load(ref);
-      if (input.authority === undefined) {
-        return {
-          fingerprint: entry.proposal.inputFingerprint,
-          state: "unknown",
-          receiptId: undefined,
-          ok: undefined,
-        };
-      }
-      return input.authority.inspectDispatch({ fingerprint: entry.proposal.inputFingerprint });
-    },
+    remember: remembered.remember,
 
-    async reconcile(ref: ExactRef<"effect">, proof: DispatchProof): Promise<Effect> {
-      const { id, entry } = load(ref);
-      if (entry.state !== "reconcile-required") {
-        throw createPrologueError(
-          "EFFECT_RECONCILE_REQUIRED",
-          `This effect is ${entry.state}; only a reconciling effect can be settled with a proof.`,
-        );
-      }
-      if (input.authority === undefined) {
-        return view(id, entry);
-      }
-      const settled = await input.authority.settleDispatch({
-        fingerprint: entry.proposal.inputFingerprint,
-        proof,
-      });
-      if (settled.state === "unknown") {
-        return view(id, entry);
-      }
-      return enqueue(async () => {
-        const current = held.get(id);
-        if (current === undefined || current.state !== "reconcile-required") {
-          return view(id, current ?? entry);
-        }
-        current.state = settled.state === "dispatched" && settled.ok === true ? "completed" : "failed";
-        await persist({ effects: [{ id, entry: current }] });
-        return view(id, current);
-      });
-    },
+    remembered: remembered.remembered,
 
-    remember(rule: PolicyRule, options?: { readonly run?: ExactRef<"run"> }): void {
-      if (rule.effect !== "approved") {
-        throw createPrologueError(
-          "POLICY_RULE_INVALID",
-          "Only a standing approval can be remembered from an approval.",
-        );
-      }
-      const run = options?.run;
-      if (run === undefined) {
-        learned.push(rule);
-        return;
-      }
-      if (run.kind !== "run" || typeof run.id !== "string" || run.id.length === 0) {
-        throw createPrologueError("POLICY_RULE_INVALID", "An approval bound to a run needs that run's reference.");
-      }
-      if (releasedRuns.has(run.id)) {
-        throw createPrologueError(
-          "RUN_NOT_RUNNING",
-          "That run has already ended; an approval bound to it would never apply.",
-        );
-      }
-      // 冻一份：App 手里那个对象之后再改，改不到这一轮已经认下的东西。
-      const frozen: PolicyRule = Object.freeze({
-        ...rule,
-        ...(rule.kinds === undefined ? {} : { kinds: Object.freeze([...rule.kinds]) }),
-        ...(rule.match === undefined ? {} : { match: Object.freeze(structuredClone(rule.match)) }),
-      });
-      const list = boundToRun.get(run.id) ?? [];
-      list.push(frozen);
-      boundToRun.set(run.id, list);
-    },
+    forget: remembered.forget,
 
-    remembered(): readonly PolicyRule[] {
-      return Object.freeze([...learned]);
-    },
-
-    forget(match: RuleMatcher): number {
-      const wanted = JSON.stringify(canonicalMatcher(match));
-      let removed = 0;
-      const sweep = (list: PolicyRule[]): void => {
-        for (let index = list.length - 1; index >= 0; index -= 1) {
-          const held = list[index]!.match;
-          if (held !== undefined && JSON.stringify(canonicalMatcher(held)) === wanted) {
-            list.splice(index, 1);
-            removed += 1;
-          }
-        }
-      };
-      sweep(learned);
-      for (const [run, list] of boundToRun) {
-        sweep(list);
-        if (list.length === 0) boundToRun.delete(run);
-      }
-      return removed;
-    },
-
-    releaseRun(run: ExactRef<"run">): number {
-      releasedRuns.add(run.id);
-      const dropped = boundToRun.get(run.id)?.length ?? 0;
-      boundToRun.delete(run.id);
-      return dropped;
-    },
+    releaseRun: remembered.releaseRun,
 
     cancel(ref: ExactRef<"effect">): Promise<Effect> {
-      return enqueue(() => cancelEffectOne(ref));
+      return enqueue(() => pendingEffects.cancelEffectOne(ref));
     },
 
     hydrate(now: ClockReading): Promise<void> {

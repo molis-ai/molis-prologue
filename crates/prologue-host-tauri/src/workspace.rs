@@ -131,16 +131,20 @@ pub struct WorkspaceBytes {
     pub media_type: Option<String>,
 }
 
-
 /// 签发一份授权根。IPC `workspace_authorize` 和公开 `authorize_workspace`
 /// 都走这里，共用调用方给的那张根表。
-pub fn authorize(path: String, roots: &Mutex<HashMap<String, PathBuf>>) -> Result<WorkspaceGrant, HostError> {
+pub fn authorize(
+    path: String,
+    roots: &Mutex<HashMap<String, PathBuf>>,
+) -> Result<WorkspaceGrant, HostError> {
     if path.trim().is_empty() {
-        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "path is required."));
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "path is required.",
+        ));
     }
-    let canonical = fs::canonicalize(path.trim()).map_err(|_| {
-        HostError::new("ROOT_NOT_FOUND", "The folder does not exist.")
-    })?;
+    let canonical = fs::canonicalize(path.trim())
+        .map_err(|_| HostError::new("ROOT_NOT_FOUND", "The folder does not exist."))?;
     if !canonical.is_dir() {
         return Err(HostError::new(
             "RUNTIME_OPTIONS_INVALID",
@@ -206,7 +210,10 @@ pub fn search(
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<WorkspaceSearch, HostError> {
     if query.is_empty() {
-        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "query is required."));
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "query is required.",
+        ));
     }
     let root = root_path(&root_ref, roots)?;
     let start = resolve_path(&root, &path)?;
@@ -222,7 +229,10 @@ pub fn search(
         if matches.len() >= MAX_SEARCH {
             return false;
         }
-        if fs::metadata(file).map(|meta| meta.len() as usize > MAX_SEARCH_FILE).unwrap_or(false) {
+        if fs::metadata(file)
+            .map(|meta| meta.len() as usize > MAX_SEARCH_FILE)
+            .unwrap_or(false)
+        {
             skipped_large += 1;
             return true;
         }
@@ -383,7 +393,10 @@ fn root_path(
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<PathBuf, HostError> {
     if root_ref.kind != "authorized-root" {
-        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "rootRef is invalid."));
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "rootRef is invalid.",
+        ));
     }
     let map = roots
         .lock()
@@ -483,15 +496,14 @@ fn resolve_path(root: &Path, relative: &str) -> Result<PathBuf, HostError> {
             Ok(canonical)
         }
         Err(_) => {
-            if let Some(parent) = joined.parent() {
-                if let Ok(parent_canon) = fs::canonicalize(parent) {
-                    if !inside(root, &parent_canon) {
-                        return Err(HostError::new(
-                            "ROOT_PATH_DENIED",
-                            "Path is outside the authorized root.",
-                        ));
-                    }
-                }
+            if let Some(parent) = joined.parent()
+                && let Ok(parent_canon) = fs::canonicalize(parent)
+                && !inside(root, &parent_canon)
+            {
+                return Err(HostError::new(
+                    "ROOT_PATH_DENIED",
+                    "Path is outside the authorized root.",
+                ));
             }
             Err(HostError::new("ROOT_NOT_FOUND", "Path was not found."))
         }
@@ -501,7 +513,9 @@ fn resolve_path(root: &Path, relative: &str) -> Result<PathBuf, HostError> {
 fn normalize_relative(relative: &str) -> Result<String, HostError> {
     let raw = relative.trim();
     let raw = if raw.is_empty() { "." } else { raw };
-    if raw.starts_with('/') || raw.starts_with('\\') || (raw.len() >= 2 && raw.as_bytes()[1] == b':')
+    if raw.starts_with('/')
+        || raw.starts_with('\\')
+        || (raw.len() >= 2 && raw.as_bytes()[1] == b':')
     {
         return Err(HostError::new(
             "ROOT_PATH_DENIED",
@@ -589,10 +603,10 @@ fn walk(root: &Path, dir: &Path, mut seen: usize, visit: &mut dyn FnMut(&Path) -
             Err(_) => continue,
         };
         if meta.is_dir() {
-            if let Ok(canonical) = fs::canonicalize(&path) {
-                if inside(root, &canonical) {
-                    seen = walk(root, &canonical, seen, visit);
-                }
+            if let Ok(canonical) = fs::canonicalize(&path)
+                && inside(root, &canonical)
+            {
+                seen = walk(root, &canonical, seen, visit);
             }
             continue;
         }

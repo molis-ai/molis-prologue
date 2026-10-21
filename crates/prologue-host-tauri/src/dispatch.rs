@@ -9,8 +9,8 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::storage::Storage;
 use crate::HostError;
+use crate::storage::Storage;
 
 /// 存这一笔用的种类名。和别的记录分开，生命周期也不一样。
 const KIND: &str = "dispatch";
@@ -76,15 +76,24 @@ fn read(store: &Storage, fingerprint: &str) -> Result<Option<Row>, HostError> {
         None => Ok(None),
         Some(record) => serde_json::from_value(record.metadata)
             .map(Some)
-            .map_err(|_| HostError::new("HOST_RESPONSE_INVALID", "Stored dispatch row was malformed.")),
+            .map_err(|_| {
+                HostError::new(
+                    "HOST_RESPONSE_INVALID",
+                    "Stored dispatch row was malformed.",
+                )
+            }),
     }
 }
 
 fn write(store: &Storage, fingerprint: &str, row: &Row) -> Result<(), HostError> {
     let id = dispatch_id(fingerprint);
     let version = store.get(KIND, &id)?.map(|held| held.version).unwrap_or(0);
-    let metadata = serde_json::to_value(row)
-        .map_err(|_| HostError::new("HOST_RESPONSE_INVALID", "Could not serialize the dispatch row."))?;
+    let metadata = serde_json::to_value(row).map_err(|_| {
+        HostError::new(
+            "HOST_RESPONSE_INVALID",
+            "Could not serialize the dispatch row.",
+        )
+    })?;
     store.commit(KIND, &id, version, metadata, None)?;
     Ok(())
 }
@@ -138,7 +147,10 @@ pub fn close(
     next_id: u64,
 ) -> Result<DispatchReceipt, HostError> {
     let held = read(store, &permit.fingerprint)?.ok_or_else(|| {
-        HostError::new("CREDENTIAL_USE_TOKEN_SPENT", "That dispatch permit is not open.")
+        HostError::new(
+            "CREDENTIAL_USE_TOKEN_SPENT",
+            "That dispatch permit is not open.",
+        )
     })?;
     // **一次性：用掉就没了。** 收过口的不许再被同一张许可改写。
     if held.permit_id != permit.id || held.state != "unknown" {
@@ -219,7 +231,14 @@ pub fn settle(
             }
             let ok = held.ok;
             let id = held.receipt_id.clone();
-            write(store, fingerprint, &Row { state: "dispatched".to_string(), ..held })?;
+            write(
+                store,
+                fingerprint,
+                &Row {
+                    state: "dispatched".to_string(),
+                    ..held
+                },
+            )?;
             Ok(DispatchReceipt {
                 fingerprint: fingerprint.to_string(),
                 state: "dispatched".to_string(),

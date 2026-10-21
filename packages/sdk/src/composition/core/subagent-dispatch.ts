@@ -1,0 +1,634 @@
+import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
+import type { ContextCompactor } from "../../context/core/index.js";
+import { createPrologueError, fingerprintText, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { ModelEvent } from "../../model/core/index.js";
+import {
+  MAX_DISPATCH_REFUSAL_CODE_CHARS,
+  MAX_DISPATCH_REFUSAL_NOTE_CHARS,
+  MAX_DISPATCH_RESERVATION_CHARS, SubagentPlacement, assertNoImplicitInheritance,
+  createSubagentTracker,
+  intersectPermissions,
+  type BoardLimits, type CollaborationHost,
+  type DispatchVerdict, type RunBinding,
+  type SubagentHandle,
+  type SubagentRegistry,
+  type SubagentReport,
+  type TaskBoardStore
+} from "../../orchestration/core/index.js";
+import { type Session } from "../../session/core/index.js";
+import type { SystemToolAvailability } from "../../tool/core/index.js";
+import { openCollaborationAttempt, settleCollaborationAttempt, type CollaborationCell } from "./agent-run-collaboration.js";
+import type { ResolvedConfig } from "./config.js";
+import type { Runtime } from "./runtime.js";
+import { announceChild, attachChildReport } from "./subagent-completion.js";
+import {
+  narrowerSandbox,
+  publicWorkspaceBinding,
+  selectSubagentWorkspace,
+  type FrozenSubagentWorkspaces,
+  type SubagentStartedObserver,
+} from "./subagent-workspaces.js";
+import { createSystemToolRunner } from "./system-tools.js";
+const BOARD_TOOLS = ["board-read", "board-report"] as const;
+function childStartKey(board: string, step: string): string {
+  const plain = `${board}.${step}`;
+  return plain.length <= 120 ? plain : `${board}.~${fingerprintText(step)}${step.length.toString(16)}`;
+}
+function readVerdict(answer: unknown): DispatchVerdict {
+  const refused = (code: string): DispatchVerdict => ({ admit: false, code });
+  if (typeof answer !== "object" || answer === null) return refused("HOST_FAILED");
+  const held = answer as { readonly admit?: unknown; readonly reservation?: unknown; readonly code?: unknown; readonly note?: unknown };
+  if (held.admit === true) {
+    if (held.reservation === undefined) return { admit: true };
+    return typeof held.reservation === "string" && held.reservation.length >= 1 && held.reservation.length <= MAX_DISPATCH_RESERVATION_CHARS
+      ? { admit: true, reservation: held.reservation }
+      : refused("HOST_FAILED");
+  }
+  if (held.admit !== false) return refused("HOST_FAILED");
+  if (typeof held.code !== "string" || held.code.length < 1 || held.code.length > MAX_DISPATCH_REFUSAL_CODE_CHARS) return refused("HOST_FAILED");
+  if (held.note !== undefined && (typeof held.note !== "string" || held.note.length > MAX_DISPATCH_REFUSAL_NOTE_CHARS)) return refused("HOST_FAILED");
+  return { admit: false, code: held.code, ...(held.note === undefined ? {} : { note: held.note }) };
+}
+function heldStepNote(board: string, node: string, title: string): string {
+  return [
+    `Your task is step ${node} on task board ${board}: ${title}.`,
+    "It is yours while you run: only you report on it. Read it with board-read and report progress with " +
+    "board-report, ending it as succeeded or failed. If you end without finishing it, it goes back to the " +
+    "one who dispatched you.",
+  ].join("\n");
+}
+export function subagentDispatcher(deps: {
+  readonly subagents: ReturnType<typeof createSubagentTracker>;
+  readonly registry: SubagentRegistry;
+  /** 这一次父 Run。深度和归属都由引擎写，模型填不进来。 */
+  readonly parentRun: () => ExactRef<"run">;
+  /**
+   * 孩子当前仍需对账时同步标父 control。只在父 Run 尚未真正终态时调用。
+   */
+  readonly notifyParentUncertain?: () => void;
+  /** 不得新派出时抛明确「未派出」的普通错误，不向父 Effect 扔 uncertain。 */
+  readonly assertParentMayDispatch?: () => void;
+  /** 这个孩子 Session 及其后代当前是否仍有未知写。 */
+  readonly descendantNeedsReconcile?: (sessionId: string) => boolean;
+  /** 子 Session 开跑前记下它的深度，下一层不能从键里的点号猜。 */
+  readonly noteChildDepth: (sessionId: string) => void;
+  /**
+   * 持久孩子在关系落盘前把驱动器拦住。不给就是临时 Session，
+   * 没有可恢复身份，不必等。
+   */
+  readonly holdChildStart?: (sessionId: string) => void;
+  readonly releaseChildStart?: (sessionId: string) => void;
+  readonly abortChildStart?: (sessionId: string) => void;
+  /**
+   * 父亲这一跑的取消意图。**不能只听终态 cancelled 事件**——派出
+   * 还卡在起始提交时，父亲已经点了取消，孩子不能在放开闸之后接着跑。
+   */
+  readonly parentCancelled?: () => boolean;
+  readonly onParentCancel?: (listener: () => void) => () => void;
+  /** 持久 Session 才把登记落下。 */
+  readonly durable: boolean;
+  /** 起停各叫一声。**不给就是没装钩子。** */
+  readonly fireSubagent?: (when: "start" | "end", key: string) => Promise<unknown>;
+  /**
+   * 起停各发一条事件，给外面看。
+   *
+   * 和上面那个钩子是两件事：钩子是**拦截点**（它能拦住这次派出），
+   * 这一条是**给 App 的账**。事件出口在 Run 开跑那一刻才有，所以是
+   * 一个函数而不是一个值。
+   */
+  readonly emitToRun?: (event: ModelEvent) => void;
+  readonly systemTools: readonly SystemToolAvailability[];
+  readonly frozen: ReturnType<typeof freezeStart>;
+  readonly config: ResolvedConfig;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly runtime: Runtime;
+  readonly session: Session;
+  readonly start: Parameters<Runtime["startAgentRun"]>[0]["start"];
+  /**
+   * 这一跑冻住的子目录上限。不给就是未配置，沿用父根；也不隐式传给孙子。
+   */
+  readonly workspaces?: FrozenSubagentWorkspaces;
+  readonly onStarted?: SubagentStartedObserver;
+  /** 孩子到终态了。写回归装配根那份 `subagent-writeback`。 */
+  readonly onChildSettled?: (handle: SubagentHandle, report: SubagentReport) => void;
+  /**
+   * 父亲这一跑冻住的摘要实现。不给就是这次没装，孩子也不另编一个。
+   */
+  readonly compactor?: ContextCompactor;
+  /** 父亲这一跑冻住的触发阈值。 */
+  readonly compactAboveTokens: number;
+  /** 父亲这一跑是否在提前压失败、窗口还放得下时接着跑。孩子照同一条。 */
+  readonly continueWhenCompactionFails?: boolean;
+  /** 父亲这一跑冻住的窗口。 */
+  readonly windowTokens: number;
+  /** The step this run is bound to, read each time. A dispatch happens under it: the child's step is its descendant. */
+  readonly collaboration?: () => RunBinding | undefined;
+  /** The App's say on a dispatch, asked after the intent is on the board and before anything is started. */
+  readonly collaborationHost?: CollaborationHost;
+  /** The task boards, when this Runtime has them: a dispatch gives the child a step on the dispatching run's board. */
+  readonly boards?: {
+    readonly store: TaskBoardStore;
+    readonly limits: BoardLimits;
+    readonly now: () => Promise<number>;
+  };
+  /** The parent's character, when it has one: steps assigned to it are the parent's to hand over too. */
+  readonly parentCharacter?: () => ExactRef<"character"> | undefined;
+}): NonNullable<
+  Parameters<typeof createSystemToolRunner>[0]["dispatchSubagent"]
+> {
+  const {
+    subagents,
+    registry,
+    systemTools,
+    frozen,
+    config,
+    rootRef,
+    runtime,
+    session,
+    start,
+  } = deps;
+  /** Whether a step is the parent's to hand over: its session's, its character's, or no one's yet. */
+
+  /**
+   * Pass steps to another assignee, one at a time, each against the board as it is now: another run may be writing
+   * the same board, so a version conflict is read again and retried. A step `mayPass` refuses is left alone.
+   */
+
+  const placementOwner = new SubagentPlacement({
+    session: session.ref,
+    ...(deps.parentCharacter === undefined ? {} : { parentCharacter: deps.parentCharacter }),
+    ...(deps.collaboration === undefined ? {} : { collaboration: deps.collaboration }),
+    ...(deps.boards === undefined ? {} : { boards: deps.boards }),
+  });
+  return async (request, deferResult) => {
+    assertNoImplicitInheritance(request);
+    const childKey = request.idempotencyKey;
+    const key = `${frozen.idempotencyKey}.${childKey}`;
+    const parentRun = deps.parentRun();
+    const selected = selectSubagentWorkspace({
+      frozen: deps.workspaces,
+      requested: request.workspace,
+      parentRootRef: rootRef,
+    });
+    const childRootRef = selected?.rootRef ?? rootRef;
+    const selectedRoot = runtime.workspace.get(childRootRef);
+    const claimedWorkspace = selected === undefined ? undefined : publicWorkspaceBinding(selected);
+    const childSandbox =
+      selected === undefined
+        ? undefined
+        : narrowerSandbox(
+          narrowerSandbox(frozen.sandbox, selected.posture),
+          selectedRoot?.posture ?? selected.posture,
+        );
+    /*
+     * 同键重试在已经顶到深度 / 并发上限时仍应拿回同一个孩子。
+     * **不得为查已存在对象占新名额。** 查找按精确父身份 + 子键，
+     * 不把展示用的点号拼接串当成全局身份。
+     */
+    const existing = deps.registry.known({
+      key: childKey,
+      parentSession: session.ref,
+      parentRun,
+    });
+    if (!existing) {
+      deps.assertParentMayDispatch?.();
+      subagents.assertCanDispatch();
+    }
+    /*
+     * The step the child takes on, on the board this run is bound to. Checked in full before anything is created: a
+     * named step must be ready, under this run's own step, and held by this run or no one; an unnamed one is a new
+     * step under this run's own. A repeated dispatch (same key) took its step the first time.
+     */
+
+    const placement = existing ? undefined : placementOwner.planStep(request);
+
+    /**
+     * Give the child its step: a new one under this run's (the child is its assignee from the start), or the named one
+     * handed over. Each change is against the board as it is now — another run may be writing it, so a version conflict is
+     * read again and retried — and carries this run's position, so a run that has since lost its step gives nothing.
+     */
+
+    /*
+     * A named role brings the tools it declares, as far as this parent itself holds them. A parent that leaves one
+     * out of its list (a read-only "list", say) no longer makes the whole dispatch fail on the role's ceiling, and the
+     * child still never gets a tool its parent does not have.
+     */
+    const parentTools = systemTools
+      .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
+      .map((tool) => tool.name);
+    // A child holding a step reads and reports on it, as far as this run itself holds those tools (never wider).
+    const childBoardTools = BOARD_TOOLS.filter((name) => (parentTools as readonly string[]).includes(name));
+    if (placement !== undefined && childBoardTools.length > 0) {
+      request = { ...request, tools: [...new Set([...request.tools, ...childBoardTools])] as typeof request.tools };
+    }
+    const roleTools = (() => {
+      if (request.characterRef === undefined) return [];
+      try {
+        return runtime.characters.resolve(request.characterRef).input.tools ?? [];
+      } catch {
+        return [];
+      }
+    })().filter((name) => (parentTools as readonly string[]).includes(name));
+    if (roleTools.some((name) => !(request.tools as readonly string[]).includes(name))) {
+      request = { ...request, tools: [...new Set([...request.tools, ...roleTools])] as typeof request.tools };
+    }
+    const effective = intersectPermissions({
+      parent: {
+        // 父亲的有效名单 = 本 Run **真正开着**的那些：装配了、
+        // 而且没被开始输入收窄掉。不是闭集全体。
+        tools: parentTools,
+        network: {
+          model: frozen.network.model === true,
+          web: frozen.network.web === true,
+        },
+      },
+      requested: request,
+      host: systemTools
+        .filter((tool) => tool.available)
+        .map((tool) => tool.name),
+      policyAllowed: systemTools.map((tool) => tool.name),
+    });
+    if (!existing) {
+      subagents.enter();
+    }
+    /**
+     * 派完就登记。**登记表是「谁还开着」的唯一真相**——没有它，
+     * 「派出去」和「等它做完」只能是同一次调用，父亲永远同时
+     * 只有一个孩子在跑。
+     */
+    let settleReport: (report: SubagentReport) => void = () => undefined;
+    const settled = new Promise<SubagentReport>((resolve) => {
+      settleReport = resolve;
+    });
+    /*
+     * **只在这一次真的派出去时才登记。** 同一个键第二次进来，
+     * `claim` 直接回上一个把手，下面这段一个字节都不跑——幂等
+     * 键说的正是这件事。
+     */
+    /*
+     * 这一次是不是真的派出去了。
+     *
+     * **幂等键第二次进来时 `make` 一个字节都不跑**，拿回的是同一个
+     * 把手——那时再发一条「起来了」，外面就会多出一个并不存在的孩子。
+     * `make` 只在头一次跑，所以这个标记是准的。
+     */
+    let dispatchedHere = false;
+    let handle!: SubagentHandle;
+    let childSessionId: string | undefined;
+    let childCancel: (() => Promise<void>) | undefined;
+    let observedChild:
+      | {
+        readonly session: typeof session;
+        readonly started: Awaited<ReturnType<Runtime["startAgentRun"]>>;
+      }
+      | undefined;
+    const abortHeldStart = (): void => {
+      if (childSessionId !== undefined) {
+        deps.abortChildStart?.(childSessionId);
+      }
+    };
+    const stopParentCancel = deps.onParentCancel?.(() => {
+      abortHeldStart();
+      void childCancel?.();
+    });
+    try {
+      handle = await registry.claim(
+        {
+          // 展示键仍带父亲那一段，外面看起来还是 `父.子`。
+          // 查找按精确父 Session/Run + 子键，不靠这段拼接授权。
+          key,
+          childKey,
+          parent: frozen.idempotencyKey,
+          parentSession: session.ref,
+          parentRun,
+          durable: deps.durable,
+          ...(claimedWorkspace === undefined ? {} : { workspace: claimedWorkspace }),
+          ...(deps.notifyParentUncertain === undefined
+            ? {}
+            : { onParentUncertain: deps.notifyParentUncertain }),
+        },
+        async () => {
+          // 派出去之前叫一声。**确定性触发**，不靠模型记得说。
+          await deps.fireSubagent?.("start", request.idempotencyKey);
+          // 子线从父线的**已提交历史**分出去，所以打开中的批准、
+          // 密钥和授权根能力都不跟着走——分叉搬的是已终态事件账。
+          const { session: child } = await session.fork({
+            inheritance: request.inheritance ?? "none",
+            ...(request.anchor === undefined ? {} : { anchor: request.anchor }),
+          });
+          childSessionId = child.ref.id;
+          deps.noteChildDepth(child.ref.id);
+          if (deps.durable || deps.onStarted !== undefined) {
+            deps.holdChildStart?.(child.ref.id);
+          }
+          /*
+           * The child's step is on the board before its first turn, and from its first report on it is the child's own.
+           * Should anything fail from here until the child is running, the step goes back as it was.
+           */
+          const plan = placement ?? placementOwner.planStep(request);
+          const step = await placementOwner.giveStep(plan, child.ref, request.idempotencyKey, request.instruction);
+          /*
+           * The four steps, in order, each waiting for the one before: (1) the intent is on the board — the step and an
+           * attempt that is `dispatching`; (2) the App says whether it admits this dispatch; (3) the child run is started
+           * under the same request key, which takes over that attempt; (4) the run is bound to it before its first
+           * request (the driver does that). A refusal or a failure on the way marks the attempt `refused` and gives the
+           * step back, so nothing is left half-dispatched on the board.
+           */
+          const startKey = childStartKey(plan.ref.id, step.node);
+          let cell: CollaborationCell | undefined;
+          const abandon = async (error: unknown): Promise<void> => {
+            if (cell !== undefined) {
+              await settleCollaborationAttempt(
+                plan.boards.store,
+                cell,
+                { refused: isPrologueError(error) ? error.code : "DISPATCH_FAILED" },
+                await plan.boards.now(),
+              ).catch(() => undefined);
+            }
+            await step.undo();
+          };
+          try {
+            // (1)
+            cell = await openCollaborationAttempt(
+              plan.boards.store,
+              { board: plan.ref.id, node: step.node },
+              { session: child.ref, character: request.characterRef },
+              startKey,
+              await plan.boards.now(),
+              { session: session.ref, run: parentRun },
+            );
+            // (2)
+            if (deps.collaborationHost !== undefined) {
+              const verdict = await deps.collaborationHost
+                .admitDispatch({
+                  board: plan.ref.id,
+                  node: step.node,
+                  parent: { board: plan.ref.id, node: plan.scope.node, session: session.ref, run: parentRun },
+                  child: { session: child.ref },
+                  key: request.idempotencyKey,
+                  ...(request.characterRef === undefined ? {} : { character: request.characterRef }),
+                  tools: effective.tools,
+                  ...(request.workspace === undefined ? {} : { workspace: request.workspace }),
+                  model: start.model,
+                })
+                .then(readVerdict, (): DispatchVerdict => ({ admit: false, code: "HOST_FAILED" }));
+              if (!verdict.admit) {
+                throw createPrologueError(
+                  "TASKBOARD_DISPATCH_REFUSED",
+                  `The host did not admit this dispatch (${verdict.code}${verdict.note === undefined ? "" : `: ${verdict.note}`}); nothing was dispatched.`,
+                );
+              }
+              if (verdict.reservation !== undefined) {
+                await plan.boards.store.reserveAttempt({
+                  ref: plan.ref,
+                  nodeId: step.node,
+                  attemptId: cell.attempt,
+                  reservation: verdict.reservation,
+                });
+              }
+            }
+          } catch (error) {
+            await abandon(error);
+            throw error;
+          }
+          /**
+           * 子循环。**同一个 `startAgentRun`**——同一套 Session / Run /
+           * Effect / 事件账。它是调度，不是第二套执行核。
+           *
+           * 权限用求交之后那份：`toolNames` 就是 `effective.tools`，
+           * 所以子 Agent 只可能和父亲一样窄。
+           *
+           * 压缩只接这次冻住的实现和两个标量。孩子自己组装指令和历史，
+           * 自己的取消信号、事件和用量；不把父亲的包、信任或权限借过来。
+           */
+          const childRun = await runtime.startAgentRun({
+            session: child,
+            rootRef: childRootRef,
+            // The child is bound to its own step: it holds it, reports on it, and its attempt is recorded there.
+            collaboration: { board: plan.ref.id, node: step.node },
+            start: {
+              ...start,
+              messages: [{
+                role: "user",
+                text: childBoardTools.length < 1
+                  ? request.instruction
+                  : `${request.instruction}\n\n${heldStepNote(plan.ref.id, step.node, step.title)}`,
+              }],
+              /*
+               * **子任务有自己的预算。** 不给的话它花的是父亲那一
+               * 本，于是「一个跑飞的孩子」和「父亲自己跑飞」在账上
+               * 分不开，而该被掐掉的只有前者。
+               */
+              ...(request.maxToolCalls === undefined &&
+                request.maxTurns === undefined
+                ? {}
+                : {
+                  budget: {
+                    ...(request.maxToolCalls === undefined
+                      ? {}
+                      : { maxToolCalls: request.maxToolCalls }),
+                    ...(request.maxTurns === undefined
+                      ? {}
+                      : { maxTurns: request.maxTurns }),
+                  },
+                }),
+            },
+            agent: {
+              // 板和孩子的步骤合起来点名这个孩子；用 `.` 而不是 `/`：这个键要当寻址片段用，斜杠在那里不是合法字符。
+              idempotencyKey: startKey,
+              mode: frozen.limits.mode,
+              toolNames: effective.tools,
+              // 子任务问对象引用题时，能要的种类和父亲这一跑是同一份。
+              ...(frozen.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: frozen.askUserReferenceKinds }),
+              ...(childBoardTools.length < 1 ? {} : { grantedTools: childBoardTools }),
+              /*
+               * 点名了角色就让它按那份档案干活：角色说明进**它自己**的
+               * 提示，工具在下面这份求交结果之内再收一次。
+               *
+               * **不扩权**：`toolNames` 就是天花板，档案只能在它之内收窄
+               * ——所以一份在别处配着更多工具的档案，在这里只是被收紧，
+               * 而不是拿到了父亲没有的东西。
+               */
+              ...(request.characterRef === undefined
+                ? {}
+                : { characterRef: request.characterRef }),
+              network: {
+                model: effective.network.model,
+                web: effective.network.web,
+              },
+              ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
+            },
+            ...(deps.compactor === undefined ? {} : { compactor: deps.compactor }),
+            context: {
+              compactAboveTokens: deps.compactAboveTokens,
+              windowTokens: deps.windowTokens,
+              ...(deps.continueWhenCompactionFails === true ? { continueWhenCompactionFails: true } : {}),
+            },
+          }).catch(async (error: unknown) => {
+            await abandon(error);
+            throw error;
+          });
+          observedChild = { session: child, started: childRun };
+          childCancel = () => childRun.run.cancel();
+          dispatchedHere = true;
+
+          /*
+           * 攒它说的话，走到终态时收成一份回报。
+           *
+           * **订阅一次就够。** 前台等待和后台回灌读的是同一个
+           * `settled`，各订一次的话两边攒出来的摘要会不一样。
+           */
+          attachChildReport({ child, childRun, parentSession: session.ref, plan, step, summaryChars: config.orchestration.maxReportSummaryChars, childKey: request.idempotencyKey, settleReport, deps });
+
+          if (deps.parentCancelled?.() === true) {
+            await childRun.run.cancel();
+            abortHeldStart();
+          }
+
+          return {
+            session: child.ref,
+            run: childRun.run.ref,
+            // 走到这儿说明档案真的冻进去了——绑定不上时上面那句就抛了。
+            ...(request.characterRef === undefined
+              ? {}
+              : { character: request.characterRef }),
+            controls: {
+              settled,
+              cancel: () => childRun.run.cancel(),
+              steer: (text: string, interrupt: boolean) =>
+                childRun.control.steer({ text, interrupt }),
+            },
+          };
+        },
+      );
+      const stopHeldChild = async (): Promise<void> => {
+        if (childCancel !== undefined) {
+          await childCancel().catch(() => undefined);
+        } else {
+          await registry.cancel(handle.ref).catch(() => undefined);
+        }
+        abortHeldStart();
+      };
+
+      /*
+       * 起始提交回来之后，父亲若已经取消，先掐同一条子 Run，再动闸。
+       * onStarted 必须在首个 Provider / 工具前跑完，且能被父取消打断，
+       * 不能把派出卡在一个永不返回的观察回调里。
+       */
+      if (deps.parentCancelled?.() === true) {
+        await stopHeldChild();
+      } else if (dispatchedHere && deps.onStarted !== undefined && observedChild !== undefined) {
+        let stopObserveCancel: (() => void) | undefined;
+        try {
+          await Promise.race([
+            Promise.resolve(
+              deps.onStarted({
+                parentSession: session.ref,
+                parentRun,
+                childSession: observedChild.session,
+                ...(claimedWorkspace === undefined ? {} : { workspace: claimedWorkspace }),
+                run: observedChild.started.run,
+                control: observedChild.started.control,
+                pack: observedChild.started.pack,
+                evidence: observedChild.started.evidence,
+                policy: observedChild.started.policy,
+              }),
+            ),
+            new Promise<never>((_, reject) => {
+              if (deps.parentCancelled?.() === true) {
+                reject(
+                  createPrologueError(
+                    "CANCELLED",
+                    "The parent run was cancelled before the child started.",
+                  ),
+                );
+                return;
+              }
+              stopObserveCancel = deps.onParentCancel?.(() => {
+                reject(
+                  createPrologueError(
+                    "CANCELLED",
+                    "The parent run was cancelled before the child started.",
+                  ),
+                );
+              });
+            }),
+          ]);
+        } catch (error) {
+          await stopHeldChild();
+          throw error;
+        } finally {
+          stopObserveCancel?.();
+        }
+        if (deps.parentCancelled?.() === true) {
+          await stopHeldChild();
+        } else if (childSessionId !== undefined) {
+          deps.releaseChildStart?.(childSessionId);
+        }
+      } else if (childSessionId !== undefined) {
+        deps.releaseChildStart?.(childSessionId);
+      }
+    } catch (error) {
+      /*
+       * 真的 claim 失败必须把这次名额还回去，否则派出一次失败之后
+       * 永远不能继续。孩子已经跑起来时，名额跟它的终态走。
+       */
+      abortHeldStart();
+      if (childCancel !== undefined) {
+        await childCancel().catch(() => undefined);
+      }
+      if (!existing && !dispatchedHere) {
+        subagents.leave();
+      }
+      throw error;
+    } finally {
+      stopParentCancel?.();
+    }
+
+    if (dispatchedHere) {
+      /*
+       * 起停各发一条，**外面于是不必轮询登记表**也知道谁起来了、谁
+       * 结束成了什么样。
+       *
+       * 先登记再发事件：外面拿事件里的 ref 去查，必须已经查得到。
+       * 终态那条等登记表把状态写下之后再发，不能先报结束再还能
+       * 列出 running。
+       */
+      announceChild({ handle, settled, characterRef: request.characterRef, deps });
+    } else if (!existing) {
+      /*
+       * 这次没有真的派出去，**把并发那个位子还回去**。
+       *
+       * `enter()` 紧跟上限检查、在 `claim` 之前占位（中间不留空档是
+       * 对的），而 `leave()` 只挂在真正跑起来的那条路上——于是重复
+       * 派出会占一个不存在的孩子的位子。攒够上限之后，**所有**派出
+       * 都开始失败，而登记表上明明没那么多孩子。
+       */
+      subagents.leave();
+    }
+
+    /*
+     * 前台就在这儿等它；后台立刻回把手。
+     *
+     * **后台那条不编结果**：那时它才刚开始跑，把一个还没发生的
+     * 结果说成「已完成」，父亲会照着它往下干。
+     *
+     * 等的是**登记表上那一个**，不是上面新建的那个。同一个键第二次
+     * 进来时 `make` 没跑，上面那个 promise 永远不会给结果——那样这次
+     * 工具调用不返回，Run 停在一个既不是完成也不是失败的地方，不超时
+     * 也不报错。而模型重试一次同样的派出就会踩到。
+     *
+     * 头一次派出时两者是同一个对象，所以这不是绕路。
+     */
+    // The child's step, read by its run (a dispatch repeated under the same key gets the same one): what the parent may
+    // wait on when it yields.
+    const held = deps.boards?.store.attemptOf(handle.run);
+    const step = held === undefined ? {} : { step: { board: held.board.id, node: held.node } };
+    if (request.background === true) {
+      return { handle, report: undefined, ...step };
+    }
+    const result = registry.settledOf(handle.ref) ?? settled;
+    if (deferResult) return { handle, report: undefined, collect: () => result, ...step };
+    return { handle, report: await result, ...step };
+  };
+}

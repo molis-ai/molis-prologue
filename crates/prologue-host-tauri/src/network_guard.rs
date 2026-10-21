@@ -69,14 +69,14 @@ fn is_private_host(host: &str) -> bool {
         return true;
     }
     let octets: Vec<&str> = host.split('.').collect();
-    if octets.len() == 4 {
-        if let (Ok(first), Ok(second)) = (octets[0].parse::<u8>(), octets[1].parse::<u8>()) {
-            if first == 172 && (16..=31).contains(&second) {
-                return true;
-            }
-            if first == 100 && (64..=127).contains(&second) {
-                return true;
-            }
+    if octets.len() == 4
+        && let (Ok(first), Ok(second)) = (octets[0].parse::<u8>(), octets[1].parse::<u8>())
+    {
+        if first == 172 && (16..=31).contains(&second) {
+            return true;
+        }
+        if first == 100 && (64..=127).contains(&second) {
+            return true;
         }
     }
     // IPv6 唯一本地地址（fc00::/7）与链路本地（fe80::/10）。

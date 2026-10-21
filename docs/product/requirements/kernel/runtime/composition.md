@@ -29,12 +29,9 @@
 1. **选预设。** 例如只调模型、有限函数、本地 Agent。默认预设零配置可用。
 2. **解析槽位。** 每个槽有六要素。冻住用的是哪一个实现、哪个版本。**槽收的是真实现，不是一个名字**——只报名字而换不掉执行逻辑的话，这份回执说的就不是「现在装了什么」。
 
-   槽名决定实现的类型，传错槽在装配前失败。**窄口还没定形的槽不收实现**：没定形的口先开着收东西，等于让人往一个还会变的形状里塞实现。现在收得了实现的六槽：`host`、`model-protocol`（一串 adapter，自带的盖掉同名内置）、`tool-executor`（Runtime 级默认，发起一次 Run 时还能按次覆盖）、`guardrail`（一串护栏，SDK 不内置任何一条规则）、`hook-transport`（一份钩子总线）、`context-pack`（一份打包）。
+   槽名决定实现类型，传错槽在装配前失败。当前十一槽均有窄口与装配调用：`host`、`model-protocol`、`tool-executor`、`guardrail`、`hook-transport`、`context-pack`、`agent-loop`、`context-compaction`、`collaboration`、`document-parser`、`exporter`。
 
-还收不了的三槽，各有各的理由——**不是「还没排到」**：
-- `agent-loop`：**没有窄口**。它要二十来个字段（Host、调用器、协议选择、用量账、发事件、取消…），开出去等于把整套内部接线变成公开合同，循环一改就崩掉每一份第三方实现。
-- `context-compaction`：窄口是现成的（一个三参数纯函数），但**装配根还没调它**——「接到循环」是压缩那册自己的缺口。给一个没人调的东西开槽就是空缝。
-- `collaboration`：**逻辑还内联在装配根里**，只有一个深度与并发计数器抽出来了。
+   `agent-loop` 按五组依赖接入同一执行链；`context-compaction` 在循环与分支摘要中共用；`collaboration` 通过 SessionControlSurface 接入。文档解析器与审计导出器由 App 提供。没有安装的能力报 unavailable，不用空声明冒充可用。具体窄口以模块合同与 `SlotImplementations` 为准。
 
 **回执报的是「真的换了没有」**：没换报内置那份的名字，换了报 App 声明的名字。永远报内置的话，这份回执说的就不是「现在装了什么」。
 

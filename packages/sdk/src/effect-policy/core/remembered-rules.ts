@@ -1,0 +1,112 @@
+import {
+  createPrologueError,
+  type ExactRef
+} from "../../kernel/core/index.js";
+import type { EffectChain, EffectProposal, Held } from './chain.js';
+import {
+  narrowestMatch,
+  type PolicyRule,
+  type RuleMatcher,
+  type RuleScope
+} from "./rules.js";
+function canonicalMatcher(match: RuleMatcher): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(match as Record<string, unknown>).filter(([, value]) => value !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+}
+/** Owns remembered approvals and their Run lifetime; no effect dispatch or storage. */
+export class RememberedRules {
+  private readonly learned: PolicyRule[] = [];
+  private readonly boundToRun = new Map<string, PolicyRule[]>();
+  private readonly releasedRuns = new Set<string>();
+  constructor(private readonly base: readonly PolicyRule[]) { }
+  inForce = (proposal: EffectProposal, scoped: readonly PolicyRule[]): readonly PolicyRule[] => {
+    /*
+     * **只认这一轮的提案。** 来源是引擎在过门那一刻记的；没有来源的提案（App 直接准备的那
+     * 一笔）一条都认不上——朝关着的方向错。
+     */
+    const run = proposal.origin?.run;
+    const thisRun = run === undefined ? [] : (this.boundToRun.get(run) ?? []);
+    return this.learned.length < 1 && scoped.length < 1 && thisRun.length < 1
+      ? this.base
+      : [...this.base, ...this.learned, ...thisRun, ...scoped];
+  };
+  applyRemember = (
+    entry: Held,
+    remember: Readonly<{ scope: RuleScope; match?: RuleMatcher }> | undefined,
+  ): void => {
+    if (remember === undefined) {
+      return;
+    }
+    this.learned.push({
+      source: remember.scope === "session" ? "runtime" : remember.scope,
+      effect: "approved",
+      /*
+       * **最窄那一条也带上这一笔的类别。** 同一个应用里批过一次能撤回的点击（改本机），
+       * 不等于批过一次收不回的「发送」（改外部）——两笔的目标一模一样，差的正是类别；不
+       * 带的话，一次「以后这样的点击别问我」就顺手把「发送」也放了过去。人点名给了匹配器
+       * 的，那是他自己说的范围，这里不替他再收。
+       */
+      ...(remember.match === undefined ? { kinds: Object.freeze([entry.proposal.kind]) } : {}),
+      match: remember.match ?? narrowestMatch(entry.proposal.subject),
+      why: "A person allowed this and asked to be remembered.",
+    });
+  };
+  remember: EffectChain['remember'] = (rule: PolicyRule, options?: { readonly run?: ExactRef<"run"> }) => {
+    if (rule.effect !== "approved") {
+      throw createPrologueError(
+        "POLICY_RULE_INVALID",
+        "Only a standing approval can be remembered from an approval.",
+      );
+    }
+    const run = options?.run;
+    if (run === undefined) {
+      this.learned.push(rule);
+      return;
+    }
+    if (run.kind !== "run" || typeof run.id !== "string" || run.id.length === 0) {
+      throw createPrologueError("POLICY_RULE_INVALID", "An approval bound to a run needs that run's reference.");
+    }
+    if (this.releasedRuns.has(run.id)) {
+      throw createPrologueError(
+        "RUN_NOT_RUNNING",
+        "That run has already ended; an approval bound to it would never apply.",
+      );
+    }
+    // 冻一份：App 手里那个对象之后再改，改不到这一轮已经认下的东西。
+    const frozen: PolicyRule = Object.freeze({
+      ...rule,
+      ...(rule.kinds === undefined ? {} : { kinds: Object.freeze([...rule.kinds]) }),
+      ...(rule.match === undefined ? {} : { match: Object.freeze(structuredClone(rule.match)) }),
+    });
+    const list = this.boundToRun.get(run.id) ?? [];
+    list.push(frozen);
+    this.boundToRun.set(run.id, list);
+  };
+  remembered: EffectChain['remembered'] = () => {
+    return Object.freeze([...this.learned]);
+  };
+  forget: EffectChain['forget'] = (match: RuleMatcher) => {
+    const wanted = JSON.stringify(canonicalMatcher(match));
+    let removed = 0;
+    const sweep = (list: PolicyRule[]): void => {
+      for (let index = list.length - 1;index >= 0;index -= 1) {
+        const held = list[index]!.match;
+        if (held !== undefined && JSON.stringify(canonicalMatcher(held)) === wanted) {
+          list.splice(index, 1);
+          removed += 1;
+        }
+      }
+    };
+    sweep(this.learned);
+    for (const [run, list] of this.boundToRun) {
+      sweep(list);
+      if (list.length === 0) this.boundToRun.delete(run);
+    }
+    return removed;
+  };
+  releaseRun: EffectChain['releaseRun'] = (run: ExactRef<"run">) => {
+    this.releasedRuns.add(run.id);
+    const dropped = this.boundToRun.get(run.id)?.length ?? 0;
+    this.boundToRun.delete(run.id);
+    return dropped;
+  };
+}

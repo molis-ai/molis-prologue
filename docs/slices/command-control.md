@@ -2,7 +2,7 @@
 
 ## 消费者、依据与目标
 
-消费者是消费 App 的[当前 Work Item](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/run-controls/spec.md) 的 Coding Agent 修改—验证循环。依据 Prologue 工作区 command、Agent control、副作用 chain 和 Host 分册；本项为已宣称完成能力的真实消费回归，不推进后台命令、PTY 或新的场景。
+消费者是消费 App 的当前 Work Item（历史消费方文档，已不在本仓维护） 的 Coding Agent 修改—验证循环。依据 Prologue 工作区 command、Agent control、副作用 chain 和 Host 分册；本项为已宣称完成能力的真实消费回归，不推进后台命令、PTY 或新的场景。
 
 运行规则由 Prologue 的 docs/slices/requirement-order.md 和本补充合同承载。主会话维护文档、独立验收；Grok CLI / grok-4.6 / xhigh 是唯一生产 writer。
 

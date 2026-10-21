@@ -1,9 +1,9 @@
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
-import { decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
+import { assertStorageSegment, decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type {
-  ModelParamDefaults,
   ModelEvent,
+  ModelParamDefaults,
   ResourceBinding,
   SelectAdapter,
   StartRunInput,
@@ -12,8 +12,62 @@ import type {
 import { withParamDefaults } from "../../model/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import { assertAssembled, type AssembledModules, type ScopedStorage } from "../../runtime/core/index.js";
-import { forkSession, type ForkInput, type ForkReceipt } from "./fork.js";
+import { metadataFrom, SessionAnnotations } from "./annotations.js";
+import {
+  conversationRunRef,
+  projectConversationTurn,
+  type SessionConversation,
+} from "./conversation.js";
+import {
+  type EntryLimits,
+  type SessionEntry,
+  type SessionEntryInput
+} from "./entries.js";
 import { buildExport, readExport, type SessionExport } from "./export.js";
+import { forkSession, type ForkInput, type ForkReceipt } from "./fork.js";
+import {
+  carriedOpening,
+  inputBookCommit,
+  INPUTS_KIND,
+  settleRunInputs,
+  takeQueued,
+  type InputQueueLimits,
+  type InputQueueView,
+  type QueuedInputCarry,
+  type QueuedInputReceipt,
+  type QueuedInputRequest
+} from "./input-queue.js";
+import { SessionIntent } from "./intent.js";
+import {
+  EMPTY_METADATA,
+  type SessionMetadata,
+  type SessionMetadataPatch
+} from "./metadata.js";
+import {
+  type ObjectiveInput,
+  type SessionObjective
+} from "./objective.js";
+import { SessionInputQueue } from "./queued-inputs.js";
+import {
+  ENTRIES_KIND,
+  isPersisted,
+  readLedger,
+  readPersisted,
+  RUN_KIND,
+  runRecordId,
+  secureBodyFor,
+  SESSION_KIND,
+  type Persisted
+} from "./records.js";
+import { sessionRunJournal } from "./run-journal-callbacks.js";
+import {
+  abandonRunStart,
+  listSessionRunRecords,
+  persistRunStart,
+  persistRunTerminal,
+  purgeSessionRunRecords,
+  readRunProgress
+} from "./run-journal.js";
 import {
   assertRunStartable,
   isTerminalEventType,
@@ -23,75 +77,9 @@ import {
   type RunDriver,
   type TerminalRunState,
 } from "./run.js";
-import {
-  conversationRunRef,
-  projectConversationTurn,
-  type SessionConversation,
-} from "./conversation.js";
 
 // 终态那几个值也从这一册转出去：接终态回调的人要拿它做全表。
 export type { TerminalRunState };
-import {
-  assertObjective,
-  type ObjectiveInput,
-  type SessionObjective,
-} from "./objective.js";
-import {
-  applyMetadataPatch,
-  EMPTY_METADATA,
-  type SessionMetadata,
-  type SessionMetadataPatch,
-} from "./metadata.js";
-import {
-  ENTRIES_KIND,
-  isPersisted,
-  readEntries,
-  readLedger,
-  readPersisted,
-  runRecordId,
-  RUN_KIND,
-  secureBodyFor,
-  SESSION_KIND,
-  writeEntries,
-  type Persisted,
-} from "./records.js";
-import {
-  assertEntryInput,
-  type EntryLimits,
-  type SessionEntry,
-  type SessionEntryInput,
-} from "./entries.js";
-import {
-  listSessionRunRecords,
-  abandonRunStart,
-  persistRunProgress,
-  readRunProgress,
-  persistRunStart,
-  persistRunTerminal,
-  purgeSessionRunRecords,
-} from "./run-journal.js";
-import {
-  assertQueueInput,
-  carriedOpening,
-  DEFAULT_INPUT_QUEUE_LIMITS,
-  EMPTY_INPUT_BOOK,
-  inputBookCommit,
-  inputQueueView,
-  INPUTS_KIND,
-  knownKeys,
-  queueDirect,
-  readInputBook,
-  settleRunInputs,
-  takeQueued,
-  withdrawQueued,
-  type InputBook,
-  type InputQueueLimits,
-  type InputQueueView,
-  type InputRecord,
-  type QueuedInputRequest,
-  type QueuedInputCarry,
-  type QueuedInputReceipt,
-} from "./input-queue.js";
 
 /** 一次回退发生过的事实。 */
 export interface SessionRewind {
@@ -312,7 +300,9 @@ export interface Session {
   purge(preview: PurgePreview): Promise<void>;
 }
 
-interface SessionDeps {
+export interface SessionDeps {
+  /** Runtime lifecycle fence for caller-initiated mutations. Settlement has its own drain. */
+  readonly assertMutable?: () => void;
   /** Runtime excludes recovery while the initial record is being committed. */
   readonly acquireRunStart?: (sessionId: string) => () => void;
   readonly host: PrologueHost;
@@ -381,23 +371,10 @@ interface SessionDeps {
   readonly usage: UsageLedger;
 }
 
-
 /**
  * 唯一的 Session 工厂。新建和重开走同一条路，区别只在起始版本与状态——
  * 持久化逻辑因此只有一份。
  */
-/** 盘上那份变成内存里那份。缺字段就是**默认值**，不是「坏了」。 */
-function metadataFrom(held: Persisted["meta"]): SessionMetadata {
-  if (held === undefined) {
-    return EMPTY_METADATA;
-  }
-  return Object.freeze({
-    tags: Object.freeze([...(held.tags ?? [])]),
-    favorite: held.favorite ?? false,
-    title: held.title,
-    privacy: held.privacy ?? false,
-  });
-}
 
 function makeSession(
   deps: SessionDeps,
@@ -413,12 +390,6 @@ function makeSession(
   const ref = mintRef("session", seed.id);
   // 进程内的一份快取。**真值在盘上**——这里只是省一次读。
   const terminal = new Map<string, readonly ModelEvent[]>();
-  /**
-   * 已被接受、还没进下一轮的注入条目。
-   *
-   * 放在这里而不是直接写进事件账：**注入要进的是「下一轮模型看见什么」**，
-   * 那是上下文，不是历史。写进账里等于伪造一条从没发生过的回合。
-   */
   let runCount = seed.runs.length;
   // 已终态 Run 的落盘顺序。分叉锚点和导出都按它走。
   const order: string[] = [...seed.runs];
@@ -484,13 +455,14 @@ function makeSession(
     );
     return run;
   };
-  const commitPersisted = (patch: Partial<Persisted>): Promise<void> =>
-    serialize(() => commitPersistedNow(patch));
-  const commitPersistedNow = async (change: Partial<Persisted> | ((current: Persisted | undefined) => Partial<Persisted> | undefined)): Promise<void> => {
+  const commitPersisted = (patch: Partial<Persisted>, settling = false): Promise<void> =>
+    serialize(() => commitPersistedNow(patch, settling));
+  const commitPersistedNow = async (change: Partial<Persisted> | ((current: Persisted | undefined) => Partial<Persisted> | undefined), settling = false): Promise<void> => {
     const current = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
     const held = readPersisted(current);
     const patch = typeof change === "function" ? change(held) : change;
     if (patch === undefined) return;
+    if (!settling) deps.assertMutable?.();
     const record = await deps.store.commit({
       kind: SESSION_KIND,
       id: seed.id,
@@ -516,45 +488,17 @@ function makeSession(
   };
 
   /** 更新会话状态；持久实例经唯一写链提交。 */
-  const persist = async (next: SessionState): Promise<void> => {
+  const persist = async (next: SessionState, settling = false): Promise<void> => {
+    if (!settling) deps.assertMutable?.();
     if (!seed.ephemeral) {
       // Run 目录也一起写回：终态那一笔正是靠它记下去的。
-      await commitPersisted({ state: next, runs: [...order] });
+      await commitPersisted({ state: next, runs: [...order] }, settling);
     }
     state = next;
   };
 
-  /**
-   * 元数据的进程内一份。
-   *
-   * 隐私开关要**逐条事件同步读**——每条事件回盘上问一次是不可能的。
-   * 所以它的作用域是「本进程这一次」：别的进程改了开关，这一份要等
-   * 下次 `open` 才看得见。写这一侧仍然以盘上那份为准。
-   */
-  let meta: SessionMetadata = seed.meta;
-
-  /** 临时 Session 的回退记录。它本来就不落盘。 */
-  const ephemeralRewinds: SessionRewind[] = [];
-  const ephemeralEntries: SessionEntry[] = [];
   /** 这条会话认不认得这次 Run：已终态的在目录里，还在跑的在开跑名单里。 */
   const knowsRun = (runId: string): boolean => order.includes(runId) || startedRunIds.has(runId);
-  /** 临时 Session 的目标。同上。 */
-  let ephemeralObjective: SessionObjective | undefined;
-  /** 临时 Session 的输入记录。它本来就不落盘。 */
-  let ephemeralInputs: InputBook = EMPTY_INPUT_BOOK;
-  const inputLimits = deps.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS;
-  /** 输入记录：落盘的从盘上读（别的实例写过的要看得见），临时的在内存。 */
-  const readInputs = (): Promise<InputBook> =>
-    seed.ephemeral ? Promise.resolve(ephemeralInputs) : readInputBook(deps.store, seed.id);
-  /** 单独改输入记录的那几样（排队、撤回、设置）。和终态、开跑同改的走它们自己那一批。 */
-  const writeInputs = async (book: InputBook, next: { readonly carry: QueuedInputCarry; readonly records: readonly InputRecord[] }): Promise<void> => {
-    if (seed.ephemeral) {
-      ephemeralInputs = { ...next, version: undefined };
-      return;
-    }
-    await deps.store.commit(inputBookCommit(seed.id, next, book.version));
-  };
-
   /**
    * 一条 Run 走到终态：**先把事件账落盘，再记进目录**。
    *
@@ -577,8 +521,8 @@ function makeSession(
         order.push(runId);
       }
       if (mode === "update") {
-        const settled = settleRunInputs(ephemeralInputs.records, runId, events, inputLimits);
-        if (settled !== undefined) ephemeralInputs = { ...ephemeralInputs, records: settled };
+        const settled = settleRunInputs(queued.ephemeral.records, runId, events, queued.inputLimits);
+        if (settled !== undefined) queued.replaceEphemeral(settled);
       }
       return;
     }
@@ -594,11 +538,12 @@ function makeSession(
        * 同一条规则：账不可信，有人知道（`onLedgerFailure`）。
        */
       await serialize(async () => {
-        const book = await readInputs();
-        const settled = settleRunInputs(book.records, runId, events, inputLimits);
-        if (settled !== undefined) await writeInputs(book, { carry: book.carry, records: settled });
+        const book = await queued.readInputs();
+        const settled = settleRunInputs(book.records, runId, events, queued.inputLimits);
+        if (settled !== undefined) await queued.writeInputs(book, { carry: book.carry, records: settled }, true);
       });
     }
+    if (mode === "adopt") deps.assertMutable?.();
     await persistRunTerminal({
       store: deps.store,
       sessionId: seed.id,
@@ -619,7 +564,7 @@ function makeSession(
     if (still === undefined || still.tombstoned) {
       return;
     }
-    await persist(state);
+    await persist(state, mode === "update");
   };
 
   /**
@@ -651,6 +596,7 @@ function makeSession(
   };
 
   const assertActive = (): void => {
+    deps.assertMutable?.();
     if (state !== "active") {
       throw createPrologueError(
         "SESSION_NOT_ACTIVE",
@@ -660,12 +606,16 @@ function makeSession(
   };
 
   const assertNotPurged = (what: string): void => {
+    if (what !== "read" && what !== "previewed") deps.assertMutable?.();
     if (state === "purged") {
       // 清除是按密钥作废，回不来。不能假装成功。
       throw createPrologueError("SESSION_NOT_ACTIVE", `A purged session cannot be ${what}.`);
     }
   };
 
+  const queued = new SessionInputQueue(seed, deps, serialize, () => Promise.allSettled(pendingCommits.values()), assertActive, assertNotPurged);
+  const intent = new SessionIntent(seed, deps, assertActive, commitPersisted);
+  const annotations = new SessionAnnotations(seed, deps, assertNotPurged, knowsRun, commitPersisted);
   return {
     ref,
     get state() {
@@ -712,58 +662,15 @@ function makeSession(
       }));
     },
 
-    async queueInput(submitted: QueuedInputRequest): Promise<QueuedInputReceipt> {
-      assertActive();
-      // 第一次 await 之前复制并校验：调用方事后改自己的对象，改不了这一条。
-      const input = assertQueueInput(submitted);
-      // 这个实例上已经走到终态的那几跑先落定：它们没读到的补充要先进键表，同一个键才认得出来。
-      await Promise.allSettled(pendingCommits.values());
-      const atMs = (await deps.host.readClock()).wallTimeMs;
-      const inputId = `input-${deps.newId()}`;
-      return serialize(async () => {
-        assertActive();
-        const book = await readInputs();
-        const { next, receipt } = queueDirect(book.records, input, inputId, atMs, inputLimits);
-        if (next !== undefined) await writeInputs(book, { carry: book.carry, records: next });
-        return Object.freeze(receipt);
-      });
-    },
+    queueInput: queued.queueInput,
 
-    async inputQueue(): Promise<InputQueueView> {
-      assertNotPurged("read");
-      await Promise.allSettled(pendingCommits.values());
-      return inputQueueView(await readInputs());
-    },
+    inputQueue: queued.inputQueue,
 
-    async withdrawQueuedInput(inputId: string): Promise<void> {
-      assertActive();
-      if (typeof inputId !== "string" || inputId.length < 1) {
-        throw createPrologueError("SESSION_INPUT_NOT_QUEUED", "This session has no queued input with that id.");
-      }
-      const atMs = (await deps.host.readClock()).wallTimeMs;
-      await serialize(async () => {
-        const book = await readInputs();
-        const next = withdrawQueued(book.records, inputId, atMs, inputLimits);
-        if (next !== undefined) await writeInputs(book, { carry: book.carry, records: next });
-      });
-    },
+    withdrawQueuedInput: queued.withdrawQueuedInput,
 
-    async setQueuedInputCarry(carry: QueuedInputCarry): Promise<void> {
-      assertActive();
-      if (carry !== "ask" && carry !== "auto") {
-        throw createPrologueError("SESSION_INPUT_INVALID", `Queued inputs are carried on "ask" or "auto"; "${String(carry)}" is neither.`);
-      }
-      await serialize(async () => {
-        const book = await readInputs();
-        if (book.carry !== carry) await writeInputs(book, { carry, records: book.records });
-      });
-    },
+    setQueuedInputCarry: queued.setQueuedInputCarry,
 
-    async knownInputKeys() {
-      assertActive();
-      await Promise.allSettled(pendingCommits.values());
-      return knownKeys((await readInputs()).records);
-    },
+    knownInputKeys: queued.knownInputKeys,
 
     async startRun(start: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[] }): Promise<Run> {
       const parked = deps.parkedCheck?.(seed.id);
@@ -797,15 +704,15 @@ function makeSession(
             carried.length === 0
               ? withDefaults
               : {
-                  ...withDefaults,
-                  messages: [
-                    ...carried.map((one) => ({
-                      role: "user" as const,
-                      text: `<injected from="${one.from}">\n${one.text}\n</injected>`,
-                    })),
-                    ...withDefaults.messages,
-                  ],
-                };
+                ...withDefaults,
+                messages: [
+                  ...carried.map((one) => ({
+                    role: "user" as const,
+                    text: `<injected from="${one.from}">\n${one.text}\n</injected>`,
+                  })),
+                  ...withDefaults.messages,
+                ],
+              };
           // **时刻由 Host 的钟说了算。** 回退要拿这一刻去对检查点，
           // 而 JS 自己那个钟在别的进程眼里不算数。
           const startedAtMs = (await deps.host.readClock()).wallTimeMs;
@@ -821,14 +728,15 @@ function makeSession(
            * 另一跑带走，整次 `STORAGE_CONFLICT`，开始记录也没有。
            */
           const carryIds = options?.carry ?? [];
-          const inputs = carryIds.length > 0 ? await readInputs() : undefined;
-          const took = inputs === undefined ? undefined : takeQueued(inputs.records, carryIds, runRef.id, startedAtMs, inputLimits);
+          const inputs = carryIds.length > 0 ? await queued.readInputs() : undefined;
+          const took = inputs === undefined ? undefined : takeQueued(inputs.records, carryIds, runRef.id, startedAtMs, queued.inputLimits);
           const opening = [
             ...openingEvents(withInjections.messages, startedAtMs),
             ...carriedOpening(took?.taken ?? [], startedAtMs),
           ];
           if (!seed.ephemeral) {
             try {
+              deps.assertMutable?.();
               await persistRunStart({
                 store: deps.store,
                 sessionId: seed.id,
@@ -870,7 +778,7 @@ function makeSession(
             const consumed = new Set(carried.map((one) => one.envelope));
             const remaining = ephemeralInjected.filter((one) => !consumed.has(one.envelope));
             ephemeralInjected.splice(0, ephemeralInjected.length, ...remaining);
-            if (took !== undefined) ephemeralInputs = { ...ephemeralInputs, records: took.next };
+            if (took !== undefined) queued.replaceEphemeral(took.next);
           } else if (carried.length > 0 || took !== undefined) {
             /*
              * **开始记录落下之后再带走**，带走时再核一次都还在：注入在会话记录里、排着的输入在输入记录里，
@@ -879,12 +787,13 @@ function makeSession(
              */
             try {
               const consume = carried.length > 0 ? await injectionConsumption(carried) : undefined;
-              const book = took === undefined ? undefined : await readInputs();
-              const retaken = book === undefined ? undefined : takeQueued(book.records, carryIds, runRef.id, startedAtMs, inputLimits);
+              const book = took === undefined ? undefined : await queued.readInputs();
+              const retaken = book === undefined ? undefined : takeQueued(book.records, carryIds, runRef.id, startedAtMs, queued.inputLimits);
               const commits: StorageCommitInput[] = [
                 ...(consume === undefined ? [] : [consume]),
                 ...(book === undefined || retaken === undefined ? [] : [inputBookCommit(seed.id, { carry: book.carry, records: retaken.next }, book.version)]),
               ];
+              deps.assertMutable?.();
               const written = commits.length === 1 ? [await deps.store.commit(commits[0]!)] : await deps.store.commitBatch(commits);
               if (consume !== undefined) version = written[0]?.version ?? version;
             } catch (error) {
@@ -905,52 +814,8 @@ function makeSession(
             assertBindable: deps.assertBindable,
             usage: deps.usage,
             // 逐条事件现读，所以给的是取值的方法，不是开跑时的那个值。
-            privacy: () => meta.privacy,
-            onTerminalPending: (settlement) => { pendingCommits.set(runRef.id, settlement); },
-            ...(seed.ephemeral || deps.sealable === undefined ? {} : { onSealable: (seal: () => Promise<void>) => deps.sealable!(runRef.id, seal) }),
-            ...(seed.ephemeral ? {} : { onProgress: (runId: string, events: readonly ModelEvent[]) => {
-              const commit = (async () => {
-                if (state === "purged" || purging) throw createPrologueError("SESSION_NOT_ACTIVE", "A purged session cannot publish more progress.");
-                await persistRunProgress({ store: deps.store, sessionId: seed.id, runId, events });
-              })();
-              progressCommits.add(commit);
-              void commit.then(() => progressCommits.delete(commit), () => progressCommits.delete(commit));
-              return commit;
-            } }),
-            onTerminal: (runId, events, runState) => {
-              // 落盘是异步的，而事件是同步发出来的。失败要看得见——
-              // 悄悄吞掉就等于「回放不了但没人知道」。
-              //
-              // **先记下这份提交再发终态给订阅者**：下一轮若立刻读历史，
-              // 必须能等到这一份，而不是看见终态就当已经落盘。
-              const commit = recordTerminal(runId, events, runState, "update");
-              void commit.then(
-                () => {
-                  /*
-                   * **终态告诉 App。**
-                   *
-                   * 接在这里而不是在循环里：这一处每次终态**恰好走一遍**——
-                   * 取消那条路不经过循环的正常出口，接在循环上会漏掉它。
-                   *
-                   * 通知发不出去不改 Run 的终态，那一条在通知器自己那侧兜着；
-                   * 这里连 `await` 都不用等——等它的话，一个慢落点会把「这一
-                   * 跑结束了」这件事拖住。
-                   */
-                  void deps.onRunSettled?.({
-                    // **会话身份从这儿带过去**：装配根那一份 deps 是所有会话
-                    // 共用的，它自己认不出这一条是哪一个。
-                    sessionRef: mintRef("session", seed.id),
-                    runRef: mintRef("run", runId),
-                    state: runState,
-                    events,
-                  });
-                },
-                (error: unknown) => {
-                  deps.onLedgerFailure?.(mintRef("run", runId), error);
-                },
-              );
-              return commit;
-            },
+            privacy: () => annotations.privacy,
+            ...sessionRunJournal({ seed, runRef, deps, pendingCommits, progressCommits, recordTerminal, isPurged: () => state === "purged" || purging }),
             ...(drive === undefined ? {} : { drive }),
           });
           deps.track(run, { session: seed.id, startedAtMs });
@@ -1014,6 +879,7 @@ function makeSession(
 
     /** 把一本已终态事件账接过来。**只在分叉和导入时用。** */
     async adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void> {
+      deps.assertMutable?.();
       startedRunIds.add(runRef.id);
       const commit = recordTerminal(runRef.id, events, terminalStateOf(events), "adopt");
       pendingCommits.set(runRef.id, commit);
@@ -1071,164 +937,27 @@ function makeSession(
       await persist("active");
     },
 
-    async entries(query): Promise<readonly SessionEntry[]> {
-      assertNotPurged("read");
-      const held = seed.ephemeral ? ephemeralEntries : (await readEntries(deps.store, seed.id)).entries;
-      return Object.freeze(
-        held
-          .filter(
-            (one) =>
-              (query?.key === undefined || one.key === query.key) &&
-              (query?.run === undefined || one.about?.run.id === query.run.id),
-          )
-          .map((one) => Object.freeze({ ...one })),
-      );
-    },
+    entries: annotations.entries,
 
-    async appendEntry(input: SessionEntryInput): Promise<SessionEntry> {
-      assertNotPurged("annotated");
-      const current = seed.ephemeral
-        ? { entries: ephemeralEntries, version: undefined }
-        : await readEntries(deps.store, seed.id);
-      assertEntryInput(input, deps.entryLimits, current.entries.length);
-      if (input.about !== undefined && !knowsRun(input.about.run.id)) {
-        throw createPrologueError(
-          "SESSION_ENTRY_INVALID",
-          "That entry points at a run this session does not have; nothing was recorded.",
-        );
-      }
-      // **时刻由 Host 的钟说了算**，和账上别的时刻同一口钟。
-      const atMs = (await deps.host.readClock()).wallTimeMs;
-      const entry: SessionEntry = Object.freeze({
-        seq: current.entries.length + 1,
-        atMs,
-        key: input.key,
-        data: input.data,
-        ...(input.about === undefined ? {} : { about: Object.freeze({ ...input.about }) }),
-      });
-      if (seed.ephemeral) {
-        ephemeralEntries.push(entry);
-      } else {
-        await writeEntries(deps.store, seed.id, [...current.entries, entry], current.version);
-      }
-      return entry;
-    },
+    appendEntry: annotations.appendEntry,
 
-    async adoptEntries(entries: readonly SessionEntry[]): Promise<void> {
-      assertNotPurged("annotated");
-      if (entries.length === 0) return;
-      const current = seed.ephemeral
-        ? { entries: ephemeralEntries, version: undefined }
-        : await readEntries(deps.store, seed.id);
-      const next = [...current.entries];
-      for (const one of entries) {
-        assertEntryInput(one, deps.entryLimits, next.length);
-        if (one.about !== undefined && !knowsRun(one.about.run.id)) {
-          throw createPrologueError(
-            "SESSION_ENTRY_INVALID",
-            "That entry points at a run this session does not have; nothing was adopted.",
-          );
-        }
-        next.push(Object.freeze({ ...one, seq: next.length + 1 }));
-      }
-      if (seed.ephemeral) {
-        ephemeralEntries.splice(0, ephemeralEntries.length, ...next);
-      } else {
-        await writeEntries(deps.store, seed.id, next, current.version);
-      }
-    },
+    adoptEntries: annotations.adoptEntries,
 
-    async rewinds(): Promise<readonly SessionRewind[]> {
-      if (seed.ephemeral) {
-        return Object.freeze([...ephemeralRewinds]);
-      }
-      const record = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
-      const held = readPersisted(record);
-      return Object.freeze((held?.rewinds ?? []).map((one) => Object.freeze({ ...one })));
-    },
+    rewinds: intent.rewinds,
 
-    async noteRewound(one: SessionRewind): Promise<void> {
-      assertActive();
-      const held = await this.rewinds();
-      if (seed.ephemeral) {
-        ephemeralRewinds.push({ ...one });
-        return;
-      }
-      await commitPersisted({ rewinds: [...held, { ...one }] });
-    },
+    noteRewound: intent.noteRewound,
 
-    async objective(): Promise<SessionObjective | undefined> {
-      if (seed.ephemeral) {
-        return ephemeralObjective;
-      }
-      const record = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
-      const held = readPersisted(record);
-      return held?.objective === undefined
-        ? undefined
-        : (Object.freeze({ ...held.objective }) as unknown as SessionObjective);
-    },
+    objective: intent.objective,
 
-    async setObjective(objectiveInput: ObjectiveInput): Promise<SessionObjective> {
-      assertActive();
-      const next = assertObjective(objectiveInput);
-      await this.noteObjective(next);
-      return next;
-    },
+    setObjective: intent.setObjective,
 
-    async noteObjective(next: SessionObjective): Promise<void> {
-      if (seed.ephemeral) {
-        ephemeralObjective = next;
-        return;
-      }
-      await commitPersisted({
-        objective: {
-          description: next.description,
-          conditions: [...next.conditions],
-          state: next.state,
-          stalledTurns: next.stalledTurns,
-          maxStalledTurns: next.maxStalledTurns,
-        },
-      });
-    },
+    noteObjective: intent.noteObjective,
 
-    async closeObjective(): Promise<void> {
-      const held = await this.objective();
-      if (held === undefined) {
-        // 没登记过就没什么可关。**不是错误。**
-        return;
-      }
-      await this.noteObjective(Object.freeze({ ...held, state: "closed" as const }));
-    },
+    closeObjective: intent.closeObjective,
 
-    async metadata(): Promise<SessionMetadata> {
-      if (seed.ephemeral) {
-        return meta;
-      }
-      // 落盘的那种**从盘上读**，不吃闭包里的旧值——别的实例改过的，
-      // 这里要看得见。
-      const record = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
-      const held = readPersisted(record);
-      meta = metadataFrom(held?.meta);
-      return meta;
-    },
+    metadata: annotations.metadata,
 
-    async updateMetadata(patch: SessionMetadataPatch): Promise<SessionMetadata> {
-      // 已清除的会话没有元数据可改——记录本身已经作废了。
-      assertNotPurged("relabelled");
-      const next = applyMetadataPatch(await this.metadata(), patch);
-      if (!seed.ephemeral) {
-        await commitPersisted({
-          meta: {
-            tags: [...next.tags],
-            favorite: next.favorite,
-            ...(next.title === undefined ? {} : { title: next.title }),
-            privacy: next.privacy,
-          },
-        });
-      }
-      meta = next;
-      return next;
-    },
+    updateMetadata: annotations.updateMetadata,
 
     async previewPurge(): Promise<PurgePreview> {
       assertNotPurged("previewed");
@@ -1264,6 +993,7 @@ function makeSession(
     },
 
     async purge(preview: PurgePreview): Promise<void> {
+      deps.assertMutable?.();
       if (preview.sessionRef.id !== seed.id) {
         throw createPrologueError("SESSION_NOT_ACTIVE", "That purge preview is for another session.");
       }
@@ -1277,6 +1007,7 @@ function makeSession(
       purging = true;
       try {
         await Promise.allSettled([...progressCommits, ...pendingCommits.values()]);
+        deps.assertMutable?.();
         if (!seed.ephemeral) {
           // **先清事件账再清 Session**。反过来的话，Session 那条没了而
           // 各个 Run 的账还躺在盘上——那里面有模型说过的每一句话，
@@ -1311,8 +1042,8 @@ function makeSession(
         }
         terminal.clear();
         order.length = 0;
-        ephemeralEntries.length = 0;
-        ephemeralInputs = EMPTY_INPUT_BOOK;
+        annotations.clear();
+        queued.clear();
         startedRunIds.clear();
         state = "purged";
       } finally {
@@ -1340,8 +1071,9 @@ function terminalStateOf(events: readonly ModelEvent[]): TerminalRunState {
 export async function createSession(
   deps: SessionDeps,
   options: { readonly ephemeral?: boolean } = {},
+  id = deps.newId(),
 ): Promise<Session> {
-  const id = deps.newId();
+  deps.assertMutable?.();
   const ephemeral = options.ephemeral === true;
   if (ephemeral) {
     return makeSession(deps, {
@@ -1386,8 +1118,14 @@ export async function createSession(
  * **不迁移密钥和授权根。**
  */
 export async function importSession(deps: SessionDeps, value: unknown): Promise<Session> {
-  const held = readExport(value);
-  const session = await createSession(deps);
+  const held = readExport(value, deps.entryLimits);
+  const id = deps.newId();
+  try {
+    for (const run of held.runs) assertStorageSegment(runRecordId(id, run.runId), "id");
+  } catch {
+    throw createPrologueError("SESSION_EXPORT_INVALID", "A run identity cannot be stored; nothing was imported.");
+  }
+  const session = await createSession(deps, {}, id);
   for (const run of held.runs) {
     await session.adoptRun(mintRef("run", run.runId), run.events);
   }

@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use prologue_host_tauri::testing::{authorize, Mutation, WorkspaceGrant};
+use prologue_host_tauri::testing::{Mutation, WorkspaceGrant, authorize};
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("prologue-own-{name}-{}", uuid::Uuid::new_v4()));
@@ -50,7 +50,9 @@ fn reauthorize_in_the_other_order_keeps_the_original_checkpoint() {
             Some("run-a"),
         )
         .expect("apply");
-    let listed = first.list_checkpoints(&root_a, Some("ses-a")).expect("list");
+    let listed = first
+        .list_checkpoints(&root_a, Some("ses-a"))
+        .expect("list");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].checkpoint_id, receipt.checkpoint_id);
     assert_eq!(listed[0].session_id.as_deref(), Some("ses-a"));
@@ -63,22 +65,38 @@ fn reauthorize_in_the_other_order_keeps_the_original_checkpoint() {
     let second_roots: Mutex<HashMap<String, PathBuf>> = Mutex::new(HashMap::new());
     let second = Mutation::with_checkpoint_dir(Some(checkpoints.clone()));
     let (_grant_b, root_b) = grant_root(&second_roots, &project_b);
-    assert!(second.list_checkpoints(&root_b, None).expect("list b").is_empty());
-    let preview_b = second.preview_rewind(&root_b, &receipt.checkpoint_id, |path| Ok(root_b.join(path)));
+    assert!(
+        second
+            .list_checkpoints(&root_b, None)
+            .expect("list b")
+            .is_empty()
+    );
+    let preview_b =
+        second.preview_rewind(
+            &root_b,
+            &receipt.checkpoint_id,
+            |path| Ok(root_b.join(path)),
+        );
     assert_eq!(preview_b.unwrap_err().code(), "CHECKPOINT_NOT_FOUND");
-    let rewind_b = second.rewind(&root_b, &receipt.checkpoint_id, None, |path| Ok(root_b.join(path)));
+    let rewind_b = second.rewind(&root_b, &receipt.checkpoint_id, None, |path| {
+        Ok(root_b.join(path))
+    });
     assert_eq!(rewind_b.unwrap_err().code(), "CHECKPOINT_NOT_FOUND");
     assert_eq!(fs::read_to_string(project_a.join("a.ts")).unwrap(), "two\n");
     assert_eq!(fs::read_to_string(project_b.join("b.ts")).unwrap(), "bee\n");
 
-    assert!(second_roots
-        .lock()
-        .expect("roots")
-        .get(&grant_a.root_ref.id)
-        .is_none());
+    assert!(
+        second_roots
+            .lock()
+            .expect("roots")
+            .get(&grant_a.root_ref.id)
+            .is_none()
+    );
 
     let (_grant_a2, root_a2) = grant_root(&second_roots, &project_a);
-    let restored_list = second.list_checkpoints(&root_a2, Some("ses-a")).expect("list a");
+    let restored_list = second
+        .list_checkpoints(&root_a2, Some("ses-a"))
+        .expect("list a");
     assert_eq!(
         restored_list
             .iter()
@@ -89,11 +107,15 @@ fn reauthorize_in_the_other_order_keeps_the_original_checkpoint() {
     assert_eq!(restored_list[0].session_id.as_deref(), Some("ses-a"));
     assert_eq!(restored_list[0].run_id.as_deref(), Some("run-a"));
     let preview = second
-        .preview_rewind(&root_a2, &receipt.checkpoint_id, |path| Ok(root_a2.join(path)))
+        .preview_rewind(&root_a2, &receipt.checkpoint_id, |path| {
+            Ok(root_a2.join(path))
+        })
         .expect("preview");
     assert_eq!(preview.files[0].path, "a.ts");
     second
-        .rewind(&root_a2, &receipt.checkpoint_id, None, |path| Ok(root_a2.join(path)))
+        .rewind(&root_a2, &receipt.checkpoint_id, None, |path| {
+            Ok(root_a2.join(path))
+        })
         .expect("rewind");
     assert_eq!(fs::read_to_string(project_a.join("a.ts")).unwrap(), "one\n");
     assert_eq!(fs::read_to_string(project_b.join("b.ts")).unwrap(), "bee\n");
@@ -114,7 +136,16 @@ fn replaced_directory_at_the_same_path_does_not_inherit_checkpoints() {
     let first = Mutation::with_checkpoint_dir(Some(checkpoints.clone()));
     let (_grant, root) = grant_root(&roots, &location);
     let receipt = first
-        .apply_patch(&root, &location.join("a.ts"), "a.ts", true, "one\n", "two\n", None, None)
+        .apply_patch(
+            &root,
+            &location.join("a.ts"),
+            "a.ts",
+            true,
+            "one\n",
+            "two\n",
+            None,
+            None,
+        )
         .expect("apply");
     drop(first);
     drop(roots);
@@ -127,7 +158,12 @@ fn replaced_directory_at_the_same_path_does_not_inherit_checkpoints() {
     let roots2: Mutex<HashMap<String, PathBuf>> = Mutex::new(HashMap::new());
     let second = Mutation::with_checkpoint_dir(Some(checkpoints.clone()));
     let (_grant2, root2) = grant_root(&roots2, &location);
-    assert!(second.list_checkpoints(&root2, None).expect("list").is_empty());
+    assert!(
+        second
+            .list_checkpoints(&root2, None)
+            .expect("list")
+            .is_empty()
+    );
     assert_eq!(
         second
             .preview_rewind(&root2, &receipt.checkpoint_id, |path| Ok(root2.join(path)))
@@ -137,12 +173,17 @@ fn replaced_directory_at_the_same_path_does_not_inherit_checkpoints() {
     );
     assert_eq!(
         second
-            .rewind(&root2, &receipt.checkpoint_id, None, |path| Ok(root2.join(path)))
+            .rewind(&root2, &receipt.checkpoint_id, None, |path| Ok(
+                root2.join(path)
+            ))
             .unwrap_err()
             .code(),
         "CHECKPOINT_NOT_FOUND"
     );
-    assert_eq!(fs::read_to_string(location.join("a.ts")).unwrap(), "replacement\n");
+    assert_eq!(
+        fs::read_to_string(location.join("a.ts")).unwrap(),
+        "replacement\n"
+    );
     assert_eq!(fs::read_to_string(aside.join("a.ts")).unwrap(), "two\n");
 
     fs::remove_dir_all(&store).ok();
@@ -175,7 +216,12 @@ fn legacy_records_without_identity_stay_on_disk_but_are_unavailable() {
     let roots: Mutex<HashMap<String, PathBuf>> = Mutex::new(HashMap::new());
     let mutation = Mutation::with_checkpoint_dir(Some(checkpoints.clone()));
     let (_grant, root) = grant_root(&roots, &project);
-    assert!(mutation.list_checkpoints(&root, None).expect("list").is_empty());
+    assert!(
+        mutation
+            .list_checkpoints(&root, None)
+            .expect("list")
+            .is_empty()
+    );
     assert_eq!(
         mutation
             .preview_rewind(&root, "cp-legacy", |path| Ok(root.join(path)))
@@ -196,7 +242,16 @@ fn legacy_records_without_identity_stay_on_disk_but_are_unavailable() {
     assert!(checkpoints.join("cp-suffix.json").exists());
 
     let receipt = mutation
-        .apply_patch(&root, &project.join("a.ts"), "a.ts", true, "one\n", "two\n", Some("ses-new"), None)
+        .apply_patch(
+            &root,
+            &project.join("a.ts"),
+            "a.ts",
+            true,
+            "one\n",
+            "two\n",
+            Some("ses-new"),
+            None,
+        )
         .expect("apply");
     let listed = mutation.list_checkpoints(&root, None).expect("list after");
     assert_eq!(listed.len(), 1);
@@ -221,10 +276,28 @@ fn order_and_empty_file_semantics_survive_reauthorization() {
     let first = Mutation::with_checkpoint_dir(Some(checkpoints.clone()));
     let (_grant, root) = grant_root(&roots, &project);
     first
-        .apply_patch(&root, &project.join("empty.txt"), "empty.txt", true, "", "filled\n", None, None)
+        .apply_patch(
+            &root,
+            &project.join("empty.txt"),
+            "empty.txt",
+            true,
+            "",
+            "filled\n",
+            None,
+            None,
+        )
         .expect("empty exists");
     first
-        .apply_patch(&root, &project.join("a.ts"), "a.ts", true, "one\n", "two\n", None, None)
+        .apply_patch(
+            &root,
+            &project.join("a.ts"),
+            "a.ts",
+            true,
+            "one\n",
+            "two\n",
+            None,
+            None,
+        )
         .expect("second");
     let listed = first.list_checkpoints(&root, None).expect("list");
     assert_eq!(listed.len(), 2);
@@ -238,14 +311,20 @@ fn order_and_empty_file_semantics_survive_reauthorization() {
     let (_grant2, root2) = grant_root(&roots2, &project);
     let after = second.list_checkpoints(&root2, None).expect("list again");
     assert_eq!(
-        after.iter().map(|one| one.checkpoint_id.clone()).collect::<Vec<_>>(),
+        after
+            .iter()
+            .map(|one| one.checkpoint_id.clone())
+            .collect::<Vec<_>>(),
         ids
     );
     second
         .rewind(&root2, &ids[1], None, |path| Ok(root2.join(path)))
         .expect("rewind later");
     assert_eq!(fs::read_to_string(project.join("a.ts")).unwrap(), "one\n");
-    assert_eq!(fs::read_to_string(project.join("empty.txt")).unwrap(), "filled\n");
+    assert_eq!(
+        fs::read_to_string(project.join("empty.txt")).unwrap(),
+        "filled\n"
+    );
 
     fs::remove_dir_all(&store).ok();
     fs::remove_dir_all(&project).ok();
@@ -275,7 +354,16 @@ fn malformed_baseline_row_rejects_the_whole_record_and_does_not_partial_restore(
         )
         .expect("draft");
     let other = first
-        .apply_patch(&root, &project.join("a.ts"), "a.ts", true, "one\n", "two\n", None, None)
+        .apply_patch(
+            &root,
+            &project.join("a.ts"),
+            "a.ts",
+            true,
+            "one\n",
+            "two\n",
+            None,
+            None,
+        )
         .expect("other");
     let corrupt_path = checkpoints.join(format!("{}.json", draft.checkpoint_id));
     let mut held: serde_json::Value =
@@ -308,7 +396,9 @@ fn malformed_baseline_row_rejects_the_whole_record_and_does_not_partial_restore(
     );
     assert_eq!(
         second
-            .rewind(&root2, &draft.checkpoint_id, None, |path| Ok(root2.join(path)))
+            .rewind(&root2, &draft.checkpoint_id, None, |path| Ok(
+                root2.join(path)
+            ))
             .unwrap_err()
             .code(),
         "CHECKPOINT_NOT_FOUND"
@@ -320,7 +410,9 @@ fn malformed_baseline_row_rejects_the_whole_record_and_does_not_partial_restore(
     assert!(!project.join("kept.ts").exists());
     assert!(corrupt_path.exists());
     second
-        .rewind(&root2, &other.checkpoint_id, None, |path| Ok(root2.join(path)))
+        .rewind(&root2, &other.checkpoint_id, None, |path| {
+            Ok(root2.join(path))
+        })
         .expect("valid still restores");
     assert_eq!(fs::read_to_string(project.join("a.ts")).unwrap(), "one\n");
     assert_eq!(

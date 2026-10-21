@@ -4,7 +4,7 @@
 
 ## 目标与依据
 
-消费 [父项](../../../flyleaf/specs/flyleaf-v01/work-items/run-controls/spec.md) 中同 Run 的暂停、继续、转向及长任务压缩。依据 Prologue Agent control、Context compaction 与 Session/Run 合同。继续使用现役循环、模型执行和会话账，不在 消费 App 重造暂停或压缩机制。
+消费 父项（历史消费方文档，已不在本仓维护） 中同 Run 的暂停、继续、转向及长任务压缩。依据 Prologue Agent control、Context compaction 与 Session/Run 合同。继续使用现役循环、模型执行和会话账，不在 消费 App 重造暂停或压缩机制。
 
 ## 已复现问题
 

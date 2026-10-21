@@ -141,6 +141,12 @@ fn apply_failed() -> HostError {
     )
 }
 
+impl Default for Mutation {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Mutation {
     pub fn new() -> Self {
         Self::with_checkpoint_dir(None)
@@ -150,18 +156,18 @@ impl Mutation {
         let mut held = HashMap::new();
         // 重启后把索引读回来。**读不动的那一份跳过**——不因为一份坏了
         // 就把别的也丢掉。
-        if let Some(dir) = checkpoint_dir.as_ref() {
-            if let Ok(entries) = fs::read_dir(dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.extension().and_then(|one| one.to_str()) != Some("json") {
-                        continue;
-                    }
-                    if let Ok(text) = fs::read_to_string(&path) {
-                        if let Ok(checkpoint) = serde_json::from_str::<Checkpoint>(&text) {
-                            held.insert(checkpoint.id.clone(), checkpoint);
-                        }
-                    }
+        if let Some(dir) = checkpoint_dir.as_ref()
+            && let Ok(entries) = fs::read_dir(dir)
+        {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|one| one.to_str()) != Some("json") {
+                    continue;
+                }
+                if let Ok(text) = fs::read_to_string(&path)
+                    && let Ok(checkpoint) = serde_json::from_str::<Checkpoint>(&text)
+                {
+                    held.insert(checkpoint.id.clone(), checkpoint);
                 }
             }
         }
@@ -208,7 +214,7 @@ impl Mutation {
             .collect();
         // **早的在前**，见合同。倒着排的话，一次要回好几个检查点的
         // 回退会按相反的顺序落盘，最后停在中间某一版上。
-        out.sort_by(|left, right| left.taken_at_ms.cmp(&right.taken_at_ms));
+        out.sort_by_key(|left| left.taken_at_ms);
         Ok(out)
     }
 
@@ -246,13 +252,13 @@ impl Mutation {
                 )
             })?;
         drop(held);
-        if let Some(wanted) = options.session_id.as_deref() {
-            if checkpoint.session_id.as_deref() != Some(wanted) {
-                return Err(HostError::new(
-                    "CHECKPOINT_NOT_FOUND",
-                    "That checkpoint is not available for this session.",
-                ));
-            }
+        if let Some(wanted) = options.session_id.as_deref()
+            && checkpoint.session_id.as_deref() != Some(wanted)
+        {
+            return Err(HostError::new(
+                "CHECKPOINT_NOT_FOUND",
+                "That checkpoint is not available for this session.",
+            ));
         }
         Self::preview_from_checkpoint(&checkpoint, &options, resolve)
     }
@@ -357,7 +363,7 @@ impl Mutation {
             let _ = fs::remove_file(&temp);
             return Err(apply_failed());
         }
-        Ok(text.as_bytes().len() as u64)
+        Ok(text.len() as u64)
     }
 
     /// 补丁复核用的当前内容。找不到才是缺失；其余读错误原样失败。
@@ -372,6 +378,10 @@ impl Mutation {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors the existing Host wire operation; grouping would change its contract"
+    )]
     pub fn apply_patch(
         &self,
         root: &Path,
@@ -522,13 +532,13 @@ impl Mutation {
                 "That checkpoint is not available for this authorized root.",
             ));
         };
-        if let Some(wanted) = session_id {
-            if checkpoint.session_id.as_deref() != Some(wanted) {
-                return Err(HostError::new(
-                    "CHECKPOINT_NOT_FOUND",
-                    "That checkpoint is not available for this session.",
-                ));
-            }
+        if let Some(wanted) = session_id
+            && checkpoint.session_id.as_deref() != Some(wanted)
+        {
+            return Err(HostError::new(
+                "CHECKPOINT_NOT_FOUND",
+                "That checkpoint is not available for this session.",
+            ));
         }
 
         let mut planned: Vec<(String, PathBuf, Option<String>)> = Vec::new();

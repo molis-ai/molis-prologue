@@ -1,0 +1,791 @@
+import {
+  createPrologueError,
+  type ExactRef
+} from "../../kernel/core/index.js";
+import type { InputRef } from "../../session/core/index.js";
+
+
+/**
+ * 一个节点的 `origins`、一条报告的 `inputs` 各自最多能指向几条输入。
+ *
+ * **硬上限，不进配置**；超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图一个字节不动，不截断、不挑前几条。
+ */
+export const MAX_BOARD_INPUT_REFS = 8;
+export const INPUT_REF_FIELD_CHARS = 200;
+export const ATTEMPT_KEY_CHARS = 200;
+/**
+ * 外面给的输入引用，收成规整的一份：形状对（两个非空、有界的字符串）、去重、不超上限。
+ * 多余的键丢掉，只留 `session` 和 `input`。`already` 是节点上已有的，合并后的总数才与上限比。
+ */
+export function inputRefs(
+  given: readonly InputRef[] | undefined,
+  where: string,
+  already: readonly InputRef[] = [],
+): readonly InputRef[] {
+  const kept: InputRef[] = [...already];
+  const known = new Set(kept.map((one) => `${one.session}\u0000${one.input}`));
+  for (const one of given ?? []) {
+    const ref = one as { session?: unknown; input?: unknown } | null;
+    const session = ref?.session;
+    const input = ref?.input;
+    if (typeof session !== "string" || typeof input !== "string" || session.length < 1 || input.length < 1
+      || session.length > INPUT_REF_FIELD_CHARS || input.length > INPUT_REF_FIELD_CHARS) {
+      throw createPrologueError(
+        "TASKBOARD_PROPOSAL_INVALID",
+        `${where} has an input reference that is not a { session, input } pair of short, non-empty strings; nothing changed.`,
+      );
+    }
+    const key = `${session}\u0000${input}`;
+    if (known.has(key)) continue;
+    known.add(key);
+    kept.push({ session, input });
+  }
+  if (kept.length > MAX_BOARD_INPUT_REFS) {
+    throw createPrologueError(
+      "TASKBOARD_PROPOSAL_INVALID",
+      `${where} would point at ${String(kept.length)} inputs, over the limit of ${String(MAX_BOARD_INPUT_REFS)}; nothing changed.`,
+    );
+  }
+  return kept;
+}
+/** 节点上 `origins` 这一栏：有才带，没有就不带这一栏（盘上的形状不变）。 */
+export function originsField(given: readonly InputRef[] | undefined, where: string): { readonly origins?: readonly InputRef[] } {
+  const refs = inputRefs(given, where);
+  return refs.length === 0 ? {} : { origins: refs };
+}
+
+
+/**
+ * 一个节点没跑成时，后面怎么办。
+ *
+ * **进图时就冻住。** 跑到一半再改失败策略，等于让「这张图会怎么收场」
+ * 变成事后决定的事。
+ */
+export type FailurePolicy = "fail-dependents" | "cancel-dependents" | "block-for-human";
+
+
+export type NodeState =
+  | "not-started"
+  | "ready"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+  /** 按 `block-for-human` 卡住。**这不是失败，也不是成功。** */
+  | "blocked"
+  /**
+   * 挂着等待、此刻没有活着的尝试（父 Run 让出了）。**不是完成。**
+   * 等待由等待模块拥有；节点只记它此刻在等。
+   */
+  | "waiting"
+  /**
+   * 一次尝试的结果说不清（工具 / Effect 结果未知、开跑应答丢了且查不到）。**不自动重做**，只由人裁定。
+   */
+  | "needs-reconciliation";
+
+
+/** 一次执行尝试走到了哪一步。 */
+export type AttemptState = "dispatching" | "running" | "settled" | "refused" | "needs-reconciliation";
+
+
+/**
+ * 节点上的一次执行尝试：哪个 Session / Run 在干这个节点、开在第几代。
+ *
+ * **只存引用，不抄 Run 的终态**——Run 的真实状态、用量、回执归 Session / Agent / Effect。
+ * `origin` 只说明是谁派出的，不是授权。
+ */
+export interface NodeAttempt {
+  readonly id: string;
+  /** 这次尝试开在节点的第几代。 */
+  readonly generation: number;
+  readonly session: ExactRef<"session">;
+  /** 首个 Provider 请求前绑定。 */
+  readonly run?: ExactRef<"run">;
+  readonly origin?: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> };
+  /** 稳定的派出 / 开跑 / 接续请求键：同一个键同一个会话再来一次，回原来那次。 */
+  readonly requestKey: string;
+  /** App 协作口给的不透明预算预留引用；SDK 不解释它。 */
+  readonly reservation?: string;
+  readonly state: AttemptState;
+  readonly reason?: { readonly code: string; readonly note?: string };
+  readonly startedAtMs: number;
+  readonly settledAtMs?: number;
+}
+
+
+/**
+ * 一次来自执行的改图所在的位置：它绑定的节点，和它持有的代次。
+ * 代次对不上就是 `TASKBOARD_STALE_GENERATION`，图一个字节不动。
+ */
+export interface BoardScope {
+  readonly node: string;
+  readonly generation: number;
+}
+
+
+/**
+ * App 开跑时说的：这一跑绑在哪块板的哪个节点上（`startAgentRun({ collaboration })`）。
+ * 受信装配给的，不从模型参数读。
+ */
+export interface AgentCollaboration {
+  readonly board: string;
+  readonly node: string;
+}
+
+
+/**
+ * 一跑**实际**绑着的位置：板、节点，和开跑那一刻节点的代次。板工具、`acknowledge-inputs` 的执行体都从
+ * 这一处取；代次是这一跑的，节点后来换手它也不变（所以才会被 `TASKBOARD_STALE_GENERATION` 拦下）。
+ */
+export interface RunBinding extends BoardScope {
+  readonly board: string;
+}
+
+
+/**
+ * A person, as a task's assignee. People are not Runtime objects, so this is a plain App-given identity.
+ */
+export interface HumanPrincipal {
+  readonly kind: "human";
+  readonly id: string;
+}
+
+
+/**
+ * Who a task belongs to: a role (character), a whole session (including a subagent's own session), or a person.
+ * Only that assignee reports on the task; an unassigned task takes reports from anyone.
+ */
+export type BoardAssignee = ExactRef<"character"> | ExactRef<"session"> | HumanPrincipal;
+
+
+/** The identity a report is made under. Filled by the layer that knows it, never by the model. */
+export interface BoardReporter {
+  readonly by: ExactRef<"character"> | undefined;
+  readonly session?: ExactRef<"session">;
+  readonly human?: HumanPrincipal;
+}
+
+
+/** An assignee in a few words, for messages and for reading the board. */
+export function describeAssignee(assignee: BoardAssignee | undefined): string {
+  if (assignee === undefined) return "no one";
+  return `${assignee.kind === "human" ? "person" : assignee.kind} ${assignee.id}`;
+}
+
+
+/** Whether this reporter is the node's assignee (or the node has none). */
+export function reportsFor(assignee: BoardAssignee | undefined, reporter: BoardReporter): boolean {
+  if (assignee === undefined) return true;
+  if (assignee.kind === "character") return reporter.by?.id === assignee.id;
+  if (assignee.kind === "session") return reporter.session?.id === assignee.id;
+  return reporter.human?.id === assignee.id;
+}
+
+
+export interface NodeProposal {
+  readonly id: string;
+  readonly title: string;
+  /** 依赖的节点 id。**没满足不得调度。** */
+  readonly dependsOn: readonly string[];
+  readonly parent?: string;
+  /** 缺它整张提案被拒。 */
+  readonly onFailure: FailurePolicy;
+  /**
+   * 这活归谁。
+   *
+   * **不给是合法的**——那是「还没定」，不是「谁都不管」。拆图的人
+   * 可以先把步骤和依赖写下来，负责人稍后再定。
+   */
+  readonly assignee?: BoardAssignee;
+  /**
+   * 这个节点因哪几条输入而新增（至多 `MAX_BOARD_INPUT_REFS` 条）。只是指向：输入归 Session，图不存它的状态。
+   * 不给就是没有。
+   */
+  readonly origins?: readonly InputRef[];
+}
+
+
+export interface BoardProposal {
+  readonly nodes: readonly NodeProposal[];
+  /**
+   * 同一个键同一份内容再来一次，**回原来那一张**，不长第二张。
+   *
+   * 不给就是每次一张新板。这一栏是给**模型那条路**的：它会重试，而
+   * 「重试一次多一张板」意味着它接着干活的那张不是别人在看的那张。
+   * App 自己调的时候手上就有引用，用不着这一栏。
+   */
+  readonly idempotencyKey?: string;
+  /**
+   * A board that stays open: it does not end when its nodes do, may start empty, and keeps only the `keepFinished`
+   * finished nodes added most recently (plus any an unfinished node still waits on). For a long-lived shared board,
+   * such as a project's list of work under way.
+   */
+  readonly standing?: { readonly keepFinished: number };
+}
+
+
+/**
+ * 节点上的一条进展。**有界。**
+ *
+ * 它是「另一个角色读得到别人干到哪」的唯一来源——只有终态的话，一个
+ * 正在跑的节点在别人眼里和没开工没有区别。
+ */
+export interface NodeReport {
+  /** 谁报的。**没绑档案就是没有人**，不编一个。 */
+  readonly by: ExactRef<"character"> | undefined;
+  /** The session the report came from, when the reporter runs in one. */
+  readonly session?: ExactRef<"session">;
+  /** The person who reported, when a person did. */
+  readonly human?: HumanPrincipal;
+  /** Set when this entry records the task passing from one assignee to another. */
+  readonly handover?: { readonly from: BoardAssignee | undefined; readonly to: BoardAssignee | undefined };
+  /** 一句有界的说明。**正文不进图**，大正文走资源引用。 */
+  readonly note: string;
+  readonly atMs: number;
+  /** 这条进展引用了哪几条输入（至多 `MAX_BOARD_INPUT_REFS` 条）；只是指向。 */
+  readonly inputs?: readonly InputRef[];
+}
+
+
+export interface TaskNode {
+  readonly id: string;
+  readonly title: string;
+  readonly dependsOn: readonly string[];
+  readonly parent: string | undefined;
+  readonly onFailure: FailurePolicy;
+  readonly state: NodeState;
+  /** 这活归谁。**没定就是 `undefined`**，那时谁都报得了。 */
+  readonly assignee: BoardAssignee | undefined;
+  /** 报上来的那几条，早的在前。条数满了丢最早的。 */
+  readonly reports: readonly NodeReport[];
+  /**
+   * 执行代次，从 1 开始。**只在权威换手时加一**：交接 / 改派、取消、重试。旧代次的回调、迟到的工具调用、
+   * 旧持有者的报告都靠它被拒。同一个持有者接着开下一轮不加。
+   */
+  readonly generation: number;
+  /** 执行尝试，早的在前。有界：保留第一次和最近的几次（`BoardLimits.maxAttemptsPerNode`）。 */
+  readonly attempts: readonly NodeAttempt[];
+  /**
+   * 这一步最后一次被改时整张板的版本（P2k，按节点判冲突）。带版本的改图只看这次碰到的那几步：它们没有在给的版本之后
+   * 被改过，别处怎么动都不冲突。每次落盘时，凡这一版里换了的节点都记成新的版本；P2k 之前落盘的节点读回时没有这一栏，
+   * 按「在落盘那一版刚被改过」算。
+   */
+  readonly changedAt?: number;
+  /**
+   * 这个节点因哪几条输入而新增或修订，早的在前（至多 `MAX_BOARD_INPUT_REFS` 条，修订时累计）。
+   * 只是指向：输入的读到、说明、带走都在 Session 的账上。没有就不带这一栏。
+   */
+  readonly origins?: readonly InputRef[];
+  /**
+   * 节点到终态那一刻，调用方说的时刻（`report` 的 `atMs`，`transition` 可选的 `atMs`）。给不出就没有这一栏。
+   * 等待按它判「截止前已经发生」。
+   */
+  readonly endedAtMs?: number;
+  /**
+   * 此刻挂着的等待：只存引用，条件、观察、期限在等待登记表里。**挂着等待 ⇔ 接续是 `armed`**，只有 `ends` 的例外；等待落定、取消、
+   * 被交接作废时一起清掉。
+   *
+   * `ends`：App 的等待了结这一步（没有人跑的步骤，比如 App 看着的一项作业）：不写接续，等待的终态就是这一步的终态；
+   * 这一步上不再开跑，这一步被别人结束时引用也清掉。
+   */
+  readonly wait?: { readonly ref: ExactRef<"wait">; readonly ends?: true };
+  /** 当前的接续记录（最多一个）；见 `Continuation`。 */
+  readonly continuation?: Continuation;
+}
+
+
+/**
+ * 接续走到哪一步。**等待是结果的权威**：`eligible` / `blocked` / `needs-reconciliation` 都由等待的终态推出，
+ * `cancelled` 是等待取消、步骤换了代次（交接、取消、重试）、或登记时结果先到。`eligible` 之后经占用（`claimed`）
+ * 走到 `started`：交给还活着的那一跑并被它吃下，或起了一个新跑。
+ */
+export type ContinuationState = "armed" | "eligible" | "claimed" | "started" | "blocked" | "cancelled" | "needs-reconciliation";
+
+
+/** 接续被谁占着：交给还活着的那一跑（它在下一个模型边界吃下），或起一个新跑。 */
+export type ContinuationClaim = { readonly mode: "deliver"; readonly run: ExactRef<"run"> } | { readonly mode: "start" };
+/** 还在路上、步骤换了代次就作废的那几档；`started` 已经交出去了，不再改写。 */
+export const LIVE_CONTINUATION: readonly ContinuationState[] = ["armed", "eligible", "claimed"];
+
+
+/**
+ * 节点上等待之后「接着干」的唯一记录。登记等待时与节点的 `wait` 引用同一次写入，`armed`。
+ */
+export interface Continuation {
+  readonly ref: ExactRef<"continuation">;
+  /** 每次状态变化加一；占用要用它做 CAS，不用整块板的版本，也不动节点代次。 */
+  readonly revision: number;
+  readonly wait: { readonly ref: ExactRef<"wait"> };
+  /** 接着干的是哪个会话。 */
+  readonly target: { readonly session: ExactRef<"session"> };
+  /**
+   * 稳定：由板与等待推出（`板.等待`；一个等待只挂在一个步骤上），不随重试变化，能直接当开跑的幂等键。不带步骤编号：步骤编号
+   * 是谁都能起的名字，不一定能当键。
+   */
+  readonly requestKey: string;
+  readonly state: ContinuationState;
+  /** 满足后能不能自动接续；不能就停在 `eligible` 等人。 */
+  readonly auto: boolean;
+  /** `claimed` 时谁占着。 */
+  readonly claim?: ContinuationClaim;
+  /** `started` 时接着干的那一跑。 */
+  readonly run?: ExactRef<"run">;
+  /** `blocked` / `needs-reconciliation` / `cancelled` 的原因。 */
+  readonly reason?: { readonly code: string; readonly note?: string };
+}
+
+
+export interface TaskBoard {
+  readonly ref: ExactRef<"task-board">;
+  /** 图的版本。**改节点要带它。** */
+  readonly version: number;
+  readonly nodes: readonly TaskNode[];
+  /** 整张图到终态之后**拒绝新的改图**。 */
+  readonly terminal: boolean;
+}
+
+
+export interface BoardLimits {
+  /** 一张图最多几个节点。**超预算整张拒绝。** */
+  readonly maxNodes: number;
+  /**
+   * 一个节点上留多少条进展。**满了丢最早的那条。**
+   *
+   * 不设上限的话，一个跑了两百轮的节点会把整段过程堆在执行真相上，
+   * 而这张图是要被读、被落盘、被别的角色翻页看的。
+   */
+  readonly maxReportsPerNode: number;
+  /**
+   * 一条进展多长。**超了是明确失败，不是悄悄截断**——图上留半句话，
+   * 读的人不知道后面还有。
+   */
+  readonly maxReportChars: number;
+  /** 一个节点上保留几次执行尝试：第一次加最近的。 */
+  readonly maxAttemptsPerNode: number;
+}
+
+
+export const DEFAULT_BOARD_LIMITS: BoardLimits = {
+  maxNodes: 200,
+  maxReportsPerNode: 20,
+  maxReportChars: 500,
+  maxAttemptsPerNode: 10,
+};
+/**
+ * 这张表落盘要用到的那两件事。**只要这两样**——完整合同在 `runtime/`，
+ * 从这里 import 回去会成环（§3.6）。装配根把真的那一份传进来。
+ */
+export interface BoardRowStore {
+  put(input: {
+    readonly scope: { readonly kind: "global" };
+    readonly id: string;
+    readonly version: number;
+    readonly shape: number;
+    readonly value: StoredBoard;
+  }): Promise<unknown>;
+  list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredBoard }[]>;
+}
+
+
+/**
+ * 落盘的那一份。
+ *
+ * **引用和 Map 都不直接存**：引用是这个进程铸的，Map 序列化不出来。
+ * 存 id 和一份有序的节点数组，读回来时重新铸、重新建表。
+ */
+export interface StoredBoard {
+  readonly id: string;
+  readonly version: number;
+  readonly nodes: readonly TaskNode[];
+  /**
+   * 吸入时那个键，和当时那份提案的指纹。
+   *
+   * **两样一起落盘**：重启后凭键去重（否则「不双份」只在本进程成立），
+   * 凭指纹认出「同一个键换了内容」。指纹不能事后从节点算——节点会随
+   * 干活变，而要比的是当初提的那一份。
+   */
+  readonly intake?: { readonly key: string; readonly fingerprint: string };
+  /** Set for a standing board; see `BoardProposal.standing`. */
+  readonly standing?: { readonly keepFinished: number };
+  /** Run → 尝试索引：不随尝试列表的裁剪丢，跟节点同生命周期。 */
+  readonly runs?: readonly RunEntry[];
+}
+
+
+/** 一个 Run 是哪个节点的哪次尝试（`TaskBoardStore.attemptOf` 读的就是它）。 */
+export interface RunEntry {
+  readonly run: string;
+  readonly node: string;
+  readonly attempt: string;
+  readonly generation: number;
+}
+
+
+export interface TaskBoardStore {
+  /** 把落盘的那份读回来。**重启后先调它。** */
+  hydrate(): Promise<void>;
+  /**
+   * 进图。
+   *
+   * **整张成功或整张为零。** 环、悬空依赖、重复边、超预算、缺失败策略，
+   * 一个节点都不写，版本号不变。
+   */
+  admit(proposal: BoardProposal, limits?: BoardLimits): Promise<TaskBoard>;
+  get(ref: ExactRef<"task-board">): TaskBoard;
+  /**
+   * The unfinished tasks a session holds, board by board: its own plan's, and those another session handed to it.
+   * Read-only; a board with none is left out.
+   */
+  assignedTo(session: ExactRef<"session">): readonly { readonly ref: ExactRef<"task-board">; readonly standing: boolean; readonly nodes: readonly TaskNode[] }[];
+  /**
+   * 改一个节点的状态。**必须带当前图版本**——不带就是后写赢，
+   * 而两个调度者同时改同一张图时，后写赢会静默丢掉一次转换。
+   */
+  transition(input: {
+    readonly ref: ExactRef<"task-board">;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
+    readonly nodeId: string;
+    readonly to: NodeState;
+    /** 来自执行的改图带着它所在跑的位置；代次不符报 `TASKBOARD_STALE_GENERATION`。 */
+    readonly scope?: BoardScope;
+    /** 到终态时记下的时刻（`endedAtMs`）；不给就不记。 */
+    readonly atMs?: number;
+  }): Promise<TaskBoard>;
+  /**
+   * 加一个节点。
+   *
+   * 单开一个入口而不是「再 admit 一次」：`admit` 是整张成功或整张为
+   * 零，而这里改的是一张**已经在跑的图**——两件事的失败方式不一样。
+   * **终态图拒绝一切新的改图。**
+   */
+  addNode(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly node: NodeProposal;
+    readonly scope?: BoardScope;
+  }): Promise<TaskBoard>;
+  /** 换依赖。**成环、悬空、自依赖一律拒**，而且图一个字节不动。 */
+  rewire(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly dependsOn: readonly string[];
+    /** 这次修订是因哪几条输入；并进节点的 `origins`（合并去重后总数仍不得超上限）。 */
+    readonly origins?: readonly InputRef[];
+    readonly scope?: BoardScope;
+  }): Promise<TaskBoard>;
+  /**
+   * 换负责人。**只在它还没开工时。**
+   *
+   * 已经在跑、或者已经到终态的节点换个名字，等于说这活是另一个人干
+   * 的——而干活的那个已经在外面留下副作用了。同「已经开工的不换依赖」。
+   *
+   * `assignee` 给 `undefined` 就是退回「还没定」。
+   */
+  reassign(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly assignee: BoardAssignee | undefined;
+    /** 这次修订是因哪几条输入；并进节点的 `origins`（合并去重后总数仍不得超上限）。 */
+    readonly origins?: readonly InputRef[];
+    readonly scope?: BoardScope;
+  }): Promise<TaskBoard>;
+  /**
+   * Pass an unfinished task from its assignee to another: to a subagent that takes it on, or back from one that
+   * ended. Unlike `reassign` this works on a task already under way: its state and reports stay as they are, and a
+   * report says who handed it to whom and why, so who did what remains on the record.
+   */
+  handOver(input: {
+    readonly ref: ExactRef<"task-board">;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
+    readonly nodeId: string;
+    /** It must still belong to this assignee (`undefined`: to no one); otherwise someone else changed it and nothing happens. */
+    readonly from: BoardAssignee | undefined;
+    readonly to: BoardAssignee | undefined;
+    readonly note: string;
+    readonly atMs: number;
+    /** The person who handed it over, when a person did (through the App); recorded on the handover entry. */
+    readonly human?: HumanPrincipal;
+    readonly scope?: BoardScope;
+    /** 不给就用默认上界：说明同样受字数上限、进展条数同样只留最近那些。 */
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
+  /**
+   * 在一个节点上报一条进展，可以顺带把状态改掉。
+   *
+   * **只报得了自己名下的**：节点写着别人的名字时这一次是明确失败。
+   * 没写名字的谁都报得了。
+   *
+   * 进展和状态是**同一次改动**：分两次的话，那条说明落下去之后版本
+   * 就变了，紧跟着的状态转换会撞上自己刚造成的冲突。
+   */
+  report(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    /** 谁报的。**没绑档案就是 `undefined`**，那时报不了别人名下的活。 */
+    readonly by: ExactRef<"character"> | undefined;
+    /** The reporter's session, when it runs in one: it can report on tasks assigned to that session. */
+    readonly session?: ExactRef<"session">;
+    /** The reporting person, when a person reports: it can report on tasks assigned to them. */
+    readonly human?: HumanPrincipal;
+    /**
+     * A person's decision on a task someone else holds, recorded by the App: it passes the assignee check and is
+     * recorded under `human`. Only the App's own calls set it; the model's board tools never do.
+     */
+    readonly override?: boolean;
+    readonly note: string;
+    readonly atMs: number;
+    /** 顺带改状态。不给就只留一条进展。 */
+    readonly to?: NodeState;
+    /** 这条进展引用了哪几条输入（至多 `MAX_BOARD_INPUT_REFS` 条）。 */
+    readonly inputs?: readonly InputRef[];
+    readonly scope?: BoardScope;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
+  /** 取消整张图。**已经发生的外部动作不假装撤销。** 每个被取消的节点代次加一。 */
+  cancelBoard(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+  }): Promise<TaskBoard>;
+  /**
+   * 给节点开一次执行尝试（状态 `dispatching`），带稳定的请求键。
+   *
+   * 同一个节点、同一个请求键、同一个会话再来一次，回原来那次，版本不动；同一个键换了会话是冲突。
+   * 节点写着别的会话负责、或另一个会话还有活着的尝试，也是明确失败。终态节点不收。
+   */
+  beginAttempt(input: {
+    readonly ref: ExactRef<"task-board">;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
+    readonly nodeId: string;
+    readonly scope?: BoardScope;
+    readonly attempt: {
+      readonly session: ExactRef<"session">;
+      readonly run?: ExactRef<"run">;
+      readonly origin?: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> };
+      readonly requestKey: string;
+      readonly reservation?: string;
+    };
+    readonly atMs: number;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
+  /** 把 Run 绑到 `dispatching` 的尝试上，尝试转 `running`。同一个 Run 再绑一次回原样。 */
+  bindAttempt(input: {
+    readonly ref: ExactRef<"task-board">;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
+    readonly nodeId: string;
+    readonly attemptId: string;
+    readonly run: ExactRef<"run">;
+  }): Promise<TaskBoard>;
+  /**
+   * 一次尝试收场：`settled`（正常）、`refused`（没派出去）、`needs-reconciliation`（结果说不清）。
+   * 只能从 `dispatching` / `running` 来；已经收场的再收同一个状态回原样。
+   */
+  settleAttempt(input: {
+    readonly ref: ExactRef<"task-board">;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
+    readonly nodeId: string;
+    readonly attemptId: string;
+    readonly state: "settled" | "refused" | "needs-reconciliation";
+    readonly reason?: { readonly code: string; readonly note?: string };
+    readonly atMs: number;
+  }): Promise<TaskBoard>;
+  /**
+   * 记下 App 协作口给的不透明预算预留引用：只在还是 `dispatching` 的那次尝试上、且还没有预留时。
+   * 同一个引用再记一次回原样；换一个引用或尝试已不在 `dispatching` 是冲突。
+   */
+  reserveAttempt(input: {
+    readonly ref: ExactRef<"task-board">;
+    /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
+    readonly expectedVersion?: number;
+    readonly nodeId: string;
+    readonly attemptId: string;
+    readonly reservation: string;
+  }): Promise<TaskBoard>;
+  /**
+   * 登记等待的第一步：在跑着的节点上写下 `wait` 引用和一条 `armed` 的接续（**同一次写入**）。
+   *
+   * 节点必须是 `running`、位置的代次对得上（`TASKBOARD_STALE_GENERATION`）；节点上已经有 `armed` 的接续就是
+   * `WAIT_ALREADY_ARMED`（要换先取消）。写下去才返回；写不下去图一个字节不动。`eligible` 等已落定的旧接续被新的换掉。
+   * 不比整张板的版本：别的节点随时在动，位置的代次就是这一步的检查。
+   *
+   * `ends`：只写 `wait` 引用（带 `ends`），不写接续。这一步上有活着的尝试、或接续还在路上（`eligible` / `claimed`）时拒绝
+   * （`TASKBOARD_CONFLICT` / `TASKBOARD_CONTINUATION_CONFLICT`）：了结步骤的等待只挂在没有人跑、也没有人要接着干的步骤上。
+   */
+  armWait(input: {
+    readonly ref: ExactRef<"task-board">;
+    /** 挂在哪个节点的哪一代：就是登记等待的那一跑绑定的位置。 */
+    readonly scope: BoardScope;
+    readonly wait: ExactRef<"wait">;
+    /** 等待满足之后接着干的会话。 */
+    readonly target: ExactRef<"session">;
+    readonly auto: boolean;
+    /** 等待了结这一步，没有接续。 */
+    readonly ends?: true;
+  }): Promise<TaskBoard>;
+  /**
+   * 等待落定（或取消）之后，节点这边跟着的一步：接续从 `armed` 走到下一个状态，`wait` 引用清掉。
+   *
+   * - `satisfied`、或 `failed` / `expired` 且 `onFailure: "continue"` → `eligible`；
+   * - `failed` / `expired` 且 `onFailure: "block"` → `blocked`，挂着等待的（`waiting`）节点跟着 `blocked`；
+   * - `needs-reconciliation` → 接续与（`waiting` 的）节点都进 `needs-reconciliation`；
+   * - `cancelled` → 接续 `cancelled`，`waiting` 的节点回 `ready`（没有活着的尝试，等人或 App 再开一跑）；
+   * - `result-first`：登记时结果已经先到、直接交回了调用 → 接续 `cancelled`（原因 `RESULT_FIRST`），节点不动。
+   *
+   * 了结步骤的等待（`wait.ends`）没有接续，`running` 的节点跟着它走：`satisfied` → `succeeded`；`failed` / `expired` →
+   * `failed`（`onFailure: "block"` 时 `blocked`）；`needs-reconciliation` → `needs-reconciliation`；`cancelled` 节点不动。
+   * 结束的时刻是 `atMs`。节点已经不是 `running`（人挡下了、改了）就只清掉引用。
+   *
+   * 节点不再持有这个等待（已换新引用、已被交接作废）就什么都不动，回原样——迟到的落定不改图。等待的引用就是它的检查，
+   * 不比整张板的版本。
+   */
+  settleWait(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly nodeId: string;
+    readonly wait: ExactRef<"wait">;
+    readonly outcome: WaitSettlement;
+    readonly onFailure: "block" | "continue";
+    readonly reason?: { readonly code: string; readonly note?: string };
+    /** 等待落定的时刻：了结步骤的等待用它记节点结束的时刻。 */
+    readonly atMs?: number;
+  }): Promise<TaskBoard>;
+  /**
+   * 占用一条 `eligible` 的接续：用接续自己的 `revision` 做 CAS，不比整张板的版本、不动节点代次。几个结果同时到、
+   * 加上人点「继续」，只有一个占得到；接续已经不是 `eligible`、或 revision 对不上，报 `TASKBOARD_CONTINUATION_CONFLICT`。
+   */
+  claimContinuation(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly nodeId: string;
+    readonly revision: number;
+    readonly claim: ContinuationClaim;
+  }): Promise<TaskBoard>;
+  /**
+   * 占用没走到起跑：交给的那一跑没吃到就结束、重开时没有开跑记录 → 回 `eligible`；起跑被拒 → `blocked`；
+   * 读不清 → `needs-reconciliation`。CAS 同上，只从 `claimed` 走。
+   */
+  releaseContinuation(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly nodeId: string;
+    readonly revision: number;
+    readonly to: "eligible" | "blocked" | "needs-reconciliation";
+    readonly reason?: { readonly code: string; readonly note?: string };
+  }): Promise<TaskBoard>;
+  /** 接续起来了：`claimed` → `started`，记下接着干的那一跑。CAS 同上。 */
+  beginContinuation(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly nodeId: string;
+    readonly revision: number;
+    readonly run: ExactRef<"run">;
+  }): Promise<TaskBoard>;
+  /**
+   * 重试一个明确失败的节点：回到「没开工」（依赖满足就 `ready`），代次加一，前一次尝试保留，留一条进展说明。
+   * 结果未知的先核对，不走这里。只在不会到终态的板（常驻板）上有意义：终态板不收任何改图。
+   */
+  retry(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly note: string;
+    readonly atMs: number;
+    readonly human?: HumanPrincipal;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
+  /**
+   * 这个位置还认不认：`ref` 板上的 `scope.node` 还在、代次没变，否则报 `TASKBOARD_STALE_GENERATION`。只读、同步。
+   *
+   * 改的不是这个节点所在的那块板时（例如一跑绑在项目板的节点上，却要写它自己新开的计划板），
+   * 写入方在**同一个同步段里**先问这一句再写，两步之间没有别的调用能插进来。
+   */
+  assertScope(ref: ExactRef<"task-board">, scope: BoardScope): void;
+  /** 这个 Runtime 上读得到的所有板（引用）。重启对账要逐块看，App 也用它列板。 */
+  refs(): readonly ExactRef<"task-board">[];
+  /** 一个 Run 是哪个节点的哪次尝试；没有就是 `undefined`。跨板查。 */
+  attemptOf(run: ExactRef<"run">): { readonly board: ExactRef<"task-board">; readonly node: string; readonly attempt: string; readonly generation: number } | undefined;
+  /**
+   * 按状态分页列节点。
+   *
+   * 一张两百个节点的图整份塞进一次回答里，读的人和模型都用不上。
+   */
+  page(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly state?: NodeState;
+    readonly limit?: number;
+    readonly cursor?: string;
+  }): { readonly nodes: readonly TaskNode[]; readonly cursor: string | undefined };
+  /**
+   * 订阅图事件。
+   *
+   * **只发「发生了什么」，不发图正文**：源码、提示、路径、密钥不得
+   * 进图正文，事件里同样不得有。回一个退订。
+   */
+  subscribe(listener: (event: BoardEvent) => void): () => void;
+}
+
+
+/** 图上发生了什么。**订阅拿到的就是这个**，有界。`board` is the id of the board it happened on. */
+export type BoardEvent = BoardChange & { readonly board: string };
+export
+
+  type BoardChange =
+  | { readonly type: "node-state"; readonly nodeId: string; readonly to: NodeState }
+  | { readonly type: "node-added"; readonly nodeId: string }
+  | { readonly type: "rewired"; readonly nodeId: string }
+  | { readonly type: "reassigned"; readonly nodeId: string }
+  | { readonly type: "handed-over"; readonly nodeId: string }
+  /** 有人报了一条。**不带那句说明**——事件里只有身份和状态。 */
+  | { readonly type: "node-reported"; readonly nodeId: string }
+  | { readonly type: "board-cancelled" }
+  /** 一次执行尝试开了、绑了 Run 或收场了。**不带原因的正文。** */
+  | { readonly type: "attempt"; readonly nodeId: string; readonly attempt: string; readonly state: AttemptState }
+  /** 一个失败的节点被重试。 */
+  | { readonly type: "retried"; readonly nodeId: string }
+  /** 节点上的接续变了：登记等待（`armed`）、落定、取消。 */
+  | { readonly type: "wait"; readonly nodeId: string; readonly state: ContinuationState };
+
+
+/**
+ * 一个等待怎么收的场，节点这边按它写接续（`TaskBoardStore.settleWait`）。`continued`：人（或 App）不再等、提前继续——
+ * 等待记取消，接续直接 `eligible`。
+ */
+export type WaitSettlement = "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation" | "result-first" | "continued";
+
+
+/** 一页最多几个。 */
+export const MAX_BOARD_PAGE = 50;
+export
+
+  interface Held {
+  readonly ref: ExactRef<"task-board">;
+  version: number;
+  nodes: Map<string, TaskNode>;
+  order: string[];
+  /** 吸入时那个键与提案指纹。**没给键就是没有**，那时它不参与去重。 */
+  readonly intake: { readonly key: string; readonly fingerprint: string } | undefined;
+  readonly standing?: { readonly keepFinished: number };
+  /** Run id → 它是哪个节点的哪次尝试。 */
+  runs: Map<string, RunEntry>;
+  /** 一次改图的草稿：它是哪一张在用的板的副本。落盘成功才换进那一张。 */
+  readonly source?: Held;
+}
+/** 允许的状态转换。**终态不可改写。** */
+export const ALLOWED: Readonly<Record<NodeState, readonly NodeState[]>> = {
+  "not-started": ["ready", "cancelled"],
+  ready: ["running", "cancelled"],
+  running: ["succeeded", "failed", "cancelled", "blocked", "waiting", "needs-reconciliation"],
+  blocked: ["ready", "cancelled", "failed"],
+  waiting: ["running", "ready", "blocked", "cancelled", "needs-reconciliation"],
+  "needs-reconciliation": ["ready", "failed", "cancelled"],
+  succeeded: [],
+  failed: [],
+  cancelled: [],
+};
+
+export function isTerminal(state: NodeState): boolean {
+  return state === "succeeded" || state === "failed" || state === "cancelled";
+}

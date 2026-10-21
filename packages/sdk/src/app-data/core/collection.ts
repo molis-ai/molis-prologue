@@ -96,23 +96,37 @@ const SECRET_HINTS = ["password", "secret", "token", "apikey", "api_key", "crede
  * 需求把「头夹带正文或密钥」直接算成**合同失败**——因为头是要进列表的，
  * 夹带一次就等于泄一次，而且泄在最显眼的地方。
  */
-function assertHeaderIsSafe(header: Readonly<Record<string, unknown>>): void {
-  for (const [key, value] of Object.entries(header)) {
-    const lowered = key.toLowerCase().replace(/[^a-z_]/g, "");
-    if (SECRET_HINTS.some((hint) => lowered.includes(hint.replace(/[^a-z_]/g, "")))) {
-      throw createPrologueError(
-        "APPDATA_HEADER_UNSAFE",
-        `A record header may not carry "${key}"; secrets belong in the encrypted body.`,
-      );
+export function assertHeaderIsSafe(header: Readonly<Record<string, unknown>>): void {
+  const reject = (): never => {
+    throw createPrologueError(
+      "APPDATA_HEADER_UNSAFE",
+      "A header must contain only JSON metadata without secret fields or raw bytes.",
+    );
+  };
+  const ancestors = new Set<object>();
+  const visit = (value: unknown): void => {
+    if (value === null || typeof value === "string" || typeof value === "boolean") return;
+    if (typeof value === "number" && Number.isFinite(value)) return;
+    if (typeof value !== "object" || value === null) return reject();
+    if (ancestors.has(value)) return reject();
+    const array = Array.isArray(value);
+    if (!array && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
+      return reject();
     }
-    if (value instanceof Uint8Array) {
-      // 头里出现字节串，几乎一定是正文被塞进来了。
-      throw createPrologueError(
-        "APPDATA_HEADER_UNSAFE",
-        `A record header may not carry raw bytes ("${key}"); that belongs in the encrypted body.`,
-      );
+    ancestors.add(value);
+    for (const key of Reflect.ownKeys(value)) {
+      if (array && key === "length") continue;
+      if (typeof key !== "string") return reject();
+      const lowered = key.toLowerCase().replace(/[^a-z_]/g, "");
+      if (SECRET_HINTS.some((hint) => lowered.includes(hint))) return reject();
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable) return reject();
+      visit(descriptor.value);
     }
-  }
+    ancestors.delete(value);
+  };
+  if (header === null || typeof header !== "object" || Array.isArray(header)) return reject();
+  visit(header);
 }
 
 /**
@@ -130,6 +144,18 @@ interface Registered {
   readonly ref: ExactRef<"collection">;
   /** 每次写都 +1。游标绑着它——中间有人写过，翻页就作废。 */
   epoch: number;
+}
+
+/** One admission path for single and batch writes; snapshot validated metadata before awaiting I/O. */
+function checkedWrite(entry: Registered, input: WriteInput): WriteInput {
+  assertHeaderIsSafe(input.header);
+  if (entry.input.sensitivity === "header-only" && input.body !== undefined) {
+    throw createPrologueError(
+      "APPDATA_HEADER_UNSAFE",
+      `Collection "${entry.input.id}" is header-only; it has no place to put an encrypted body.`,
+    );
+  }
+  return { ...input, header: structuredClone(input.header) };
 }
 
 export interface CollectionRegistry {
@@ -216,7 +242,7 @@ export function createCollectionRegistry(deps: {
     ]);
 
   const write = async (entry: Registered, input: WriteInput): Promise<RecordHeader> => {
-    assertHeaderIsSafe(input.header);
+    input = checkedWrite(entry, input);
     if (input.operationId !== undefined) {
       const held = operations.get(input.operationId);
       if (held !== undefined) {
@@ -231,12 +257,7 @@ export function createCollectionRegistry(deps: {
         return held.result;
       }
     }
-    if (entry.input.sensitivity === "header-only" && input.body !== undefined) {
-      throw createPrologueError(
-        "APPDATA_HEADER_UNSAFE",
-        `Collection "${entry.input.id}" is header-only; it has no place to put an encrypted body.`,
-      );
-    }
+
     /*
      * **落后形状拦住改写。**
      *
@@ -404,15 +425,7 @@ export function createCollectionRegistry(deps: {
         },
 
         async writeBatch(inputs): Promise<readonly RecordHeader[]> {
-          for (const input of inputs) {
-            assertHeaderIsSafe(input.header);
-            if (entry.input.sensitivity === "header-only" && input.body !== undefined) {
-              throw createPrologueError(
-                "APPDATA_HEADER_UNSAFE",
-                `Collection "${entry.input.id}" is header-only; it has no place to put an encrypted body.`,
-              );
-            }
-          }
+          inputs = inputs.map(input => checkedWrite(entry, input));
           // 校验全过之后才提交。**一条不合格就零变化。**
           const records = await deps.store.commitBatch(
             inputs.map((input) => ({

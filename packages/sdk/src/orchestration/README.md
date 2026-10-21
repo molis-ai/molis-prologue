@@ -78,3 +78,5 @@ App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）�
 ## 子任务独立目录接入合同
 
 本 Run 显式冻结可分配的已授权子目录，模型只能选择标识；同一根不并发交给两个孩子。受信应用在子执行前接上真实 Run 的观察与审批，不能替换执行链。目录来源随原父子关系恢复，未知副作用不重放。详见 [消费合同](../../../../docs/slices/subagent-workspaces.md)。
+
+任务板实现按职责组织：`taskboard-repository.ts` 独占图状态、CAS 和串行持久化；`taskboard-graph.ts` 提供纯图规则，编辑、所有权、进展、尝试、等待、接续和查询经窄仓库口操作；`taskboard.ts` 只连接公开门面。子任务节点放置在 `subagent-placement.ts`，只依赖任务板与会话引用，不依赖装配根。

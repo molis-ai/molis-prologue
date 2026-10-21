@@ -4,6 +4,8 @@
     "outDir": "dist",
     "rootDir": "src",
     "types": ["node"],
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     // 发出去的包只带 .js 和 .d.ts。source map 指回 ../src/，而 src 不在包里，
     // 装到别人项目里就是一堆解析不到的路径——留着只有坏处。
     "sourceMap": false,

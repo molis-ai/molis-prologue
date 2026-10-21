@@ -71,3 +71,9 @@ Session 从自己已提交的 Run 事件账提供只读、有来源的会话历�
 ## 执行事实续聊合同
 
 Session 的事实投影按已提交事件顺序保留用户、助手、工具请求与有界结果，并保留资源引用及 Run 终态。旧聚合文字仍供既有消费者查看，新有序投影是续聊唯一输入；不重放工具、不从模型自述推断执行。隐藏推理不进入事实投影。见 [消费修复合同](../../../../docs/slices/session-tool-history.md)。
+
+## 接纳边界与内部职责
+
+导入在首次写入前校验整个包的 Run 身份、完整事件载荷、唯一末尾终态及 App 条目；无效包返回 `SESSION_EXPORT_INVALID`，不创建 Session。合法包仍按原账回放。
+
+`core/session.ts` 保留 Session 生命周期、唯一记录写链与 Run 账提交；`annotations.ts` 管 App 条目和元数据，`intent.ts` 管目标与回退，`queued-inputs.ts` 管输入队列，`run-journal-callbacks.ts` 连接 Run 过程与终态提交。子职责通过原写入口提交，不另建账本。旧变更句柄在 Runtime 关闭时拒绝操作，异步准备后在提交前再次检查。

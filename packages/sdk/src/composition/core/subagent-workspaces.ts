@@ -10,7 +10,7 @@ import type { AgentControl } from "../../agent/core/index.js";
 import type { ContextPack } from "../../context/core/index.js";
 import type { PolicySnapshot, SandboxPosture } from "../../effect-policy/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
-import type { SubagentHandle, SubagentReport, SubagentWorkspaceBinding } from "../../orchestration/core/index.js";
+import type { SubagentWorkspaceBinding } from "../../orchestration/core/index.js";
 import type { Session, Run } from "../../session/core/index.js";
 import type { AuthorizedRoot } from "../../workspace/core/index.js";
 

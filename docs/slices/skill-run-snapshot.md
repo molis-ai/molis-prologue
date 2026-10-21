@@ -1,6 +1,6 @@
 # Skill 在一次 Run 内保持启动时的精确定义
 
-日期：2026-09-11。状态：SDK 功能可用，已验收集成。类型：已完成 Skill 定义/发现能力的真实消费缺陷修复，不开启其他排期。消费者：[消费 App Skill/MCP 本项合同](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。完成等级：本项 SDK 功能可用；产品内部完整由 消费 App 真实任务验收。
+日期：2026-09-11。状态：SDK 功能可用，已验收集成。类型：已完成 Skill 定义/发现能力的真实消费缺陷修复，不开启其他排期。消费者：消费 App Skill/MCP 本项合同（历史消费方文档，已不在本仓维护）。完成等级：本项 SDK 功能可用；产品内部完整由 消费 App 真实任务验收。
 
 ## 目标、证据和主人
 

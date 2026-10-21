@@ -75,6 +75,32 @@ describe("集合读写", () => {
     expect(await trips.get("t2")).toBeUndefined();
   });
 
+  it("嵌套 JSON 可往返；任意层敏感字段和非 JSON 值拒绝且零写入", async () => {
+    const trips = runtime.collections.open("trips");
+    const header = { profile: { title: "Kyoto", tags: ["trip", { days: 5 }, null] } };
+    await trips.create({ id: "valid", header });
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    for (const bad of [
+      { profile: { apiKey: "synthetic" } },
+      { profiles: [{ token: "synthetic" }] },
+      { nested: { bytes: new Uint8Array([1]) } },
+      { date: new Date() }, { value: undefined }, { value: Infinity }, cycle,
+    ]) {
+      await expect(trips.create({ id: "bad", header: bad })).rejects.toMatchObject({ code: "APPDATA_HEADER_UNSAFE" });
+      await expect(trips.update({ id: "valid", expectedVersion: 1, header: bad })).rejects.toMatchObject({ code: "APPDATA_HEADER_UNSAFE" });
+      await expect(trips.writeBatch([
+        { id: "batch", expectedVersion: 0, header },
+        { id: "bad", expectedVersion: 0, header: bad },
+      ])).rejects.toMatchObject({ code: "APPDATA_HEADER_UNSAFE" });
+    }
+    expect((await trips.list()).rows.map(row => row.header)).toEqual([header]);
+    await runtime.shutdown();
+    runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
+    runtime.collections.register({ id: "trips", shapeVersion: 1, sensitivity: "secure-body" });
+    expect((await runtime.collections.open("trips").list()).rows.map(row => row.header)).toEqual([header]);
+  });
+
   it("头与加密体一次提交，清除后正文不可读", async () => {
     const trips = runtime.collections.open("trips");
     const body = new TextEncoder().encode("the private journal entry");
@@ -194,6 +220,18 @@ describe("集合升级", () => {
     to: 2,
     migrate: (header: Readonly<Record<string, unknown>>) => ({ ...header, archived: false }),
   };
+
+  it("迁移生成嵌套敏感字段时隔离，磁盘保留原版本", async () => {
+    const runtime = await seedV1();
+    const receipt = await runtime.migrate({
+      collectionId: "projects", targetVersion: 2,
+      migrators: [{ from: 1, to: 2, migrate: h => ({ ...h, profile: [{ apiKey: "synthetic" }] }) }],
+    });
+    expect(receipt.migrated).toEqual([]);
+    expect(receipt.quarantined.map(row => row.id).sort()).toEqual(["p0", "p1", "p2"]);
+    expect((await runtime.collections.open("projects").list()).rows.map(row => row.shapeVersion)).toEqual([1, 1, 1]);
+    await runtime.shutdown();
+  });
 
   it("升级可重复执行——再跑一次什么也不搬", async () => {
     const seeded = await seedV1();

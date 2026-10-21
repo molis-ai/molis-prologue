@@ -1,0 +1,125 @@
+import { mintRef, type ExactRef } from "../../kernel/core/index.js";
+import {
+  SubagentPlacement,
+  assertReportIsBounded,
+  finishedStep,
+  passSteps,
+  type SubagentHandle,
+  type SubagentReport
+} from "../../orchestration/core/index.js";
+import { type Session } from "../../session/core/index.js";
+import type { Runtime } from "./runtime.js";
+import type { subagentDispatcher } from './subagent-dispatch.js';
+import { subagentReportStateFromEvent } from "./subagent-recovery.js";
+type DispatchDeps = Parameters<typeof subagentDispatcher>[0];
+/** Single terminal subscription: bounded report, uncertainty, step handback and settlement. */
+export function attachChildReport(input: {
+  readonly child: Session; readonly childRun: Awaited<ReturnType<Runtime['startAgentRun']>>; readonly parentSession: ExactRef<'session'>;
+  readonly plan: ReturnType<SubagentPlacement['planStep']>; readonly step: { node: string };
+  readonly summaryChars: number; readonly childKey: string; readonly settleReport: (report: SubagentReport) => void;
+  readonly deps: Pick<DispatchDeps, 'subagents' | 'registry' | 'fireSubagent' | 'descendantNeedsReconcile' | 'notifyParentUncertain'>;
+}): void {
+  const { child, childRun, parentSession, plan, step, summaryChars, childKey, settleReport, deps } = input;
+  const { subagents } = deps;
+  let text = "";
+  childRun.run.subscribe((event) => {
+    if (event.type === "text-delta") {
+      text += event.text;
+    }
+    const state = subagentReportStateFromEvent(event.type);
+    if (state === undefined) {
+      return;
+    }
+    subagents.leave();
+    /*
+     * 走到终态就叫一声。**完成、失败、被取消都算一次**——只在
+     * 成功那一支叫的话，一个挂掉的子任务在钩子看来等于从没结束。
+     */
+    void deps.fireSubagent?.("end", childKey);
+    const error =
+      event.type === "failed" ? { code: event.error.code } : undefined;
+    /**
+     * **只回摘要。** 子对话原文、推理过程、大工具输出都不进
+     * 父亲的消息——父亲的窗口不是子任务的日志。这里截断，
+     * 而 `assertReportIsBounded` 是第二道。
+     */
+    if (deps.descendantNeedsReconcile?.(child.ref.id) === true) {
+      deps.notifyParentUncertain?.();
+      deps.registry.notifyUncertainAncestors(parentSession.id);
+    }
+    const report = assertReportIsBounded(
+      {
+        sessionRef: child.ref,
+        state,
+        summary:
+          text.trim().length > 0
+            ? text
+              .trim()
+              .slice(0, summaryChars)
+            : `the subagent ended as ${event.type} without saying anything`,
+        // 已终态 Run 的事件账在 Session 那边，要细节按引用去读。
+        refs: [],
+        terminal: true,
+        ...(error === undefined ? {} : { error }),
+      },
+      summaryChars,
+    );
+    /*
+     * What the child leaves unfinished comes back before the parent hears it ended, so the parent reads its step
+     * back as its own. A step the child finished stays as it reported it. It goes to whoever holds the
+     * parent's step now (the dispatching session, unless that step has since changed hands).
+     */
+    const owner = (() => {
+      const holder = plan.boards.store.get(plan.ref).nodes.find((one) => one.id === plan.scope.node)?.assignee;
+      return holder?.kind === "session" ? mintRef("session", holder.id) : parentSession;
+    })();
+    void passSteps({
+      boards: plan.boards,
+      ref: plan.ref,
+      ids: [step.node],
+      to: () => owner,
+      note: `subagent "${childKey}" ended (${state}) without finishing this step; it is back with the one that dispatched it`,
+      mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.ref.id,
+    }).catch(() => undefined).then(() => settleReport(report));
+  });
+
+}
+
+/** Announce only after durable registration; terminal notification reads the same registry settlement. */
+export function announceChild(input: {
+  readonly handle: SubagentHandle; readonly settled: Promise<SubagentReport>; readonly characterRef: ExactRef<'character'> | undefined;
+  readonly deps: Pick<DispatchDeps, 'registry' | 'emitToRun' | 'onChildSettled'>;
+}): void {
+  const { handle, settled, characterRef, deps } = input;
+  const { registry } = deps;
+  deps.emitToRun?.({
+    type: "subagent-started",
+    ref: handle.ref,
+    key: handle.key,
+    session: handle.session,
+    run: handle.run,
+    parentSession: handle.parentSession,
+    parentRun: handle.parentRun,
+    ...(characterRef === undefined
+      ? {}
+      : { character: characterRef.id }),
+    ...(handle.workspace === undefined ? {} : { workspace: handle.workspace.id }),
+  });
+  void (registry.settledOf(handle.ref) ?? settled).then(
+    (report) => {
+      deps.emitToRun?.({
+        type: "subagent-ended",
+        ref: handle.ref,
+        state: report.state,
+        session: handle.session,
+        run: handle.run,
+        parentSession: handle.parentSession,
+        parentRun: handle.parentRun,
+        ...(handle.workspace === undefined ? {} : { workspace: handle.workspace.id }),
+      });
+      // 结果自己回到父亲手上。**读登记表上那一份把手**——让出的标记在它上面。
+      deps.onChildSettled?.(registry.get(handle.ref) ?? handle, report);
+    },
+    () => undefined,
+  );
+}

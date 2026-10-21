@@ -3,7 +3,6 @@ import {
   listAllOfKind,
   type HostStorage,
   type StorageCommitInput,
-  type StorageRecord,
 } from "../../host/core/index.js";
 import type { ResourceChunk, ResourceHandle, ResourceMediaKind } from "./publish.js";
 

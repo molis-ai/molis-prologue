@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type ModelEvent, type PrologueError } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const ENV_PATH = fileURLToPath(new URL("../../../.env.local", import.meta.url));
@@ -183,7 +184,8 @@ describe.skipIf(KEY === undefined)("真实模型自己往板上拆图、报进�
     /** 起一条 Run，说一句话，回工具结果那几行。 */
     const ask = async (text: string, characterRef: typeof planner.ref): Promise<readonly string[]> => {
       const { run } = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        // A8：协作工具仅向绑定节点的 Run 开放，仍由真实模型选择并执行。
+        ...(await bound(runtime)),
         rootRef: grant.ref,
         start: { ...MINIMAX, credentialRef: cred.ref, messages: [{ role: "user", text }] },
         agent: { idempotencyKey: `board-live-${Math.random()}`, mode: "build", characterRef },

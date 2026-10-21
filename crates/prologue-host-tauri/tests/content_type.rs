@@ -16,8 +16,8 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
-use tauri::test::{mock_builder, mock_context, noop_assets};
 use tauri::WebviewWindowBuilder;
+use tauri::test::{mock_builder, mock_context, noop_assets};
 
 fn harness() -> tauri::App<tauri::test::MockRuntime> {
     let commands = [

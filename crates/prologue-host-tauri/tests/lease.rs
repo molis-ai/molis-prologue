@@ -33,11 +33,15 @@ fn lease_worker() {
 fn run_worker(op: &str) -> Result<(), i32> {
     let dir = PathBuf::from(std::env::var(DIR).map_err(|_| 3)?);
     let out = PathBuf::from(std::env::var(OUT).map_err(|_| 3)?);
-    let store = LeaseStore::open(dir).map_err(|err| write_fail(&out, err.code(), err.to_string()))?;
+    let store =
+        LeaseStore::open(dir).map_err(|err| write_fail(&out, err.code(), err.to_string()))?;
     match op {
         "acquire" => {
             let resource = std::env::var(RESOURCE).map_err(|_| 3)?;
-            let ttl: f64 = std::env::var(TTL).ok().and_then(|v| v.parse().ok()).unwrap_or(60_000.0);
+            let ttl: f64 = std::env::var(TTL)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(60_000.0);
             if let Ok(ready) = std::env::var(READY) {
                 let _ = fs::write(ready, b"ready");
             }
@@ -48,7 +52,10 @@ fn run_worker(op: &str) -> Result<(), i32> {
         }
         "renew" => {
             let id = std::env::var(ID).map_err(|_| 3)?;
-            let ttl: f64 = std::env::var(TTL).ok().and_then(|v| v.parse().ok()).unwrap_or(60_000.0);
+            let ttl: f64 = std::env::var(TTL)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(60_000.0);
             match store.renew(&id, ttl) {
                 Ok(lease) => write_ok(&out, serde_json::to_value(lease).unwrap()),
                 Err(err) => Err(write_fail(&out, err.code(), err.to_string())),
@@ -68,8 +75,14 @@ fn run_worker(op: &str) -> Result<(), i32> {
         "wait" => {
             // 真实的另一个进程在排队：票落盘、按间隔复核、拿到才返回。
             let resource = std::env::var(RESOURCE).map_err(|_| 3)?;
-            let ttl: f64 = std::env::var(TTL).ok().and_then(|v| v.parse().ok()).unwrap_or(60_000.0);
-            let timeout: f64 = std::env::var(TIMEOUT).ok().and_then(|v| v.parse().ok()).unwrap_or(5_000.0);
+            let ttl: f64 = std::env::var(TTL)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(60_000.0);
+            let timeout: f64 = std::env::var(TIMEOUT)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(5_000.0);
             if let Ok(ready) = std::env::var(READY) {
                 let _ = fs::write(ready, b"ready");
             }
@@ -85,7 +98,10 @@ fn run_worker(op: &str) -> Result<(), i32> {
 
 fn run_session(store: &LeaseStore, out: &Path) -> Result<(), i32> {
     let resource = std::env::var(RESOURCE).map_err(|_| 3)?;
-    let ttl: f64 = std::env::var(TTL).ok().and_then(|v| v.parse().ok()).unwrap_or(60_000.0);
+    let ttl: f64 = std::env::var(TTL)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(60_000.0);
     let cmd_path = PathBuf::from(std::env::var(CMD).map_err(|_| 3)?);
     let lease = store
         .acquire(&resource, ttl)
@@ -164,13 +180,13 @@ fn read_out(path: &Path) -> serde_json::Value {
 
 fn wait_out(path: &Path) -> serde_json::Value {
     for _ in 0..200 {
-        if path.exists() {
-            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&fs::read_to_string(path).unwrap_or_default())
-            {
-                if value.get("ok").is_some() {
-                    return value;
-                }
-            }
+        if path.exists()
+            && let Ok(value) = serde_json::from_str::<serde_json::Value>(
+                &fs::read_to_string(path).unwrap_or_default(),
+            )
+            && value.get("ok").is_some()
+        {
+            return value;
         }
         thread::sleep(Duration::from_millis(10));
     }
@@ -192,12 +208,19 @@ fn two_processes_one_wins() {
     let b = b.wait_with_output().expect("b wait");
     let first = read_out(&a_out);
     let second = read_out(&b_out);
-    let wins = [&first, &second].iter().filter(|row| row["ok"] == true).count();
+    let wins = [&first, &second]
+        .iter()
+        .filter(|row| row["ok"] == true)
+        .count();
     let held = [&first, &second]
         .iter()
         .filter(|row| row["ok"] == false && row["code"] == "LEASE_HELD")
         .count();
-    assert_eq!(wins, 1, "a={first} b={second} status={:?} {:?}", a.status, b.status);
+    assert_eq!(
+        wins, 1,
+        "a={first} b={second} status={:?} {:?}",
+        a.status, b.status
+    );
     assert_eq!(held, 1, "a={first} b={second}");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -214,7 +237,10 @@ fn expiry_allows_reacquire() {
     thread::sleep(Duration::from_millis(30));
     let parent = LeaseStore::open(dir.clone()).expect("parent");
     let listed = parent.list().expect("list");
-    let one = listed.iter().find(|row| row.resource == "patch:/a.ts").expect("crash record");
+    let one = listed
+        .iter()
+        .find(|row| row.resource == "patch:/a.ts")
+        .expect("crash record");
     assert!(one.expired);
     let second_out = dir.join("second.json");
     let mut second = spawn(&dir, "acquire", &second_out);
@@ -262,8 +288,14 @@ fn stale_renew_and_release_cannot_affect_successor() {
     let released = wait_out(&a_out);
     assert_eq!(released["ok"], true);
 
-    let listed = LeaseStore::open(dir.clone()).expect("list store").list().expect("list");
-    let current = listed.iter().find(|row| row.resource == "patch:/a.ts").expect("still held");
+    let listed = LeaseStore::open(dir.clone())
+        .expect("list store")
+        .list()
+        .expect("list");
+    let current = listed
+        .iter()
+        .find(|row| row.resource == "patch:/a.ts")
+        .expect("still held");
     assert_eq!(current.id, successor_id);
     assert!(!current.expired);
 
@@ -452,8 +484,14 @@ fn expiry_reacquire_waits_on_the_existing_guard() {
     let mut a_child = Reap(Some(a.spawn().expect("a")));
     let mut b_child = Reap(Some(b.spawn().expect("b")));
 
-    assert!(wait_exists(&a_ready), "a did not signal ready before acquire");
-    assert!(wait_exists(&b_ready), "b did not signal ready before acquire");
+    assert!(
+        wait_exists(&a_ready),
+        "a did not signal ready before acquire"
+    );
+    assert!(
+        wait_exists(&b_ready),
+        "b did not signal ready before acquire"
+    );
     for _ in 0..20 {
         assert!(
             !a_out.exists() && !b_out.exists(),
@@ -465,7 +503,10 @@ fn expiry_reacquire_waits_on_the_existing_guard() {
     drop(held);
     let first = wait_out(&a_out);
     let second = wait_out(&b_out);
-    let wins = [&first, &second].iter().filter(|row| row["ok"] == true).count();
+    let wins = [&first, &second]
+        .iter()
+        .filter(|row| row["ok"] == true)
+        .count();
     let blocked = [&first, &second]
         .iter()
         .filter(|row| row["ok"] == false && row["code"] == "LEASE_HELD")
@@ -536,7 +577,9 @@ fn acquire_does_not_jump_a_queued_waiter() {
     holder.release(&held.id).expect("release");
     // 刚放开、队首还没复核到——后来者直接申请也拿不到，说的是「有人在等」。
     let barger = LeaseStore::open(dir.clone()).expect("barger");
-    let err = barger.acquire("patch:/b.ts", 60_000.0).expect_err("queued ahead");
+    let err = barger
+        .acquire("patch:/b.ts", 60_000.0)
+        .expect_err("queued ahead");
     assert_eq!(err.code(), "LEASE_HELD");
     assert!(err.to_string().contains("queued ahead"), "{err}");
     let got = waiter.join().expect("join").expect("waiter wins");
@@ -554,7 +597,9 @@ fn cancel_withdraws_the_ticket() {
     let waiter_dir = dir.clone();
     let waiter = thread::spawn(move || {
         let store = LeaseStore::open(waiter_dir).expect("waiter");
-        store.wait("patch:/c.ts", 60_000.0, 5_000.0, &|| check.load(std::sync::atomic::Ordering::SeqCst))
+        store.wait("patch:/c.ts", 60_000.0, 5_000.0, &|| {
+            check.load(std::sync::atomic::Ordering::SeqCst)
+        })
     });
     thread::sleep(Duration::from_millis(120));
     flag.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -584,12 +629,18 @@ fn another_process_waits_its_turn() {
     let child = child.spawn().expect("child");
     assert!(wait_exists(&ready), "child never started waiting");
     thread::sleep(Duration::from_millis(250));
-    assert!(!out.exists(), "the child must not get the lease while it is held");
+    assert!(
+        !out.exists(),
+        "the child must not get the lease while it is held"
+    );
     holder.release(&held.id).expect("release");
     let child = child.wait_with_output().expect("child wait");
     let got = wait_out(&out);
     assert_eq!(got["ok"], true, "child={got} status={:?}", child.status);
     assert_eq!(got["value"]["resource"], "patch:/p.ts");
-    assert_ne!(got["value"]["id"], serde_json::Value::String(held.id.clone()));
+    assert_ne!(
+        got["value"]["id"],
+        serde_json::Value::String(held.id.clone())
+    );
     let _ = fs::remove_dir_all(&dir);
 }

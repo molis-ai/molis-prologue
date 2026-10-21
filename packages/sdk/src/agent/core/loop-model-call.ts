@@ -8,7 +8,6 @@
 import {
   createPrologueError,
   errorFromUnknown,
-  type PrologueError,
   type RandomSource,
 } from "../../kernel/core/index.js";
 import type { ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";

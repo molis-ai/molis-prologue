@@ -129,6 +129,7 @@ export async function runtimeShutdown(
   await Promise.resolve();
   await subagentRegistry.flush();
   await background.flush().catch(() => undefined);
+  scope.store.close();
   return { cancelled, reconcileRequired };
 }
 

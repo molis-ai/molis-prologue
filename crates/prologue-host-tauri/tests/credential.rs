@@ -56,12 +56,22 @@ fn replacing_bumps_the_version_and_refuses_a_stale_expectation() {
         return;
     }
 
-    let second = credential_replace(first.credential_ref.clone(), ingress("sk-second"), Some(1), &guard)
-        .expect("按对版本换钥匙应当成功");
+    let second = credential_replace(
+        first.credential_ref.clone(),
+        ingress("sk-second"),
+        Some(1),
+        &guard,
+    )
+    .expect("按对版本换钥匙应当成功");
     assert_eq!(second.version, 2);
 
     // 拿过期的版本号再换一次：**不能覆盖**，否则两个写者会互相踩。
-    let stale = credential_replace(first.credential_ref.clone(), ingress("sk-third"), Some(1), &guard);
+    let stale = credential_replace(
+        first.credential_ref.clone(),
+        ingress("sk-third"),
+        Some(1),
+        &guard,
+    );
     assert!(stale.is_err(), "过期版本号竟然换成功了");
 
     credential_delete(first.credential_ref, &guard).expect("清除应当成功");
@@ -86,8 +96,13 @@ fn empty_bytes_never_create_a_key_and_never_silently_clear_one() {
     let empty = credential_write("kept".to_string(), Vec::new(), &guard);
     assert!(empty.is_err(), "空字节竟然建出了一把钥匙");
 
-    let still = credential_replace(live.credential_ref.clone(), ingress("sk-kept-2"), Some(1), &guard)
-        .expect("原来那把应当还在，还能按版本换");
+    let still = credential_replace(
+        live.credential_ref.clone(),
+        ingress("sk-kept-2"),
+        Some(1),
+        &guard,
+    )
+    .expect("原来那把应当还在，还能按版本换");
     assert_eq!(still.version, 2);
 
     credential_delete(live.credential_ref, &guard).expect("清除应当成功");
@@ -102,7 +117,8 @@ fn deleting_destroys_the_key_material_and_says_so() {
         return;
     }
 
-    let destroyed = credential_delete(written.credential_ref.clone(), &guard).expect("清除应当成功");
+    let destroyed =
+        credential_delete(written.credential_ref.clone(), &guard).expect("清除应当成功");
     assert!(destroyed.destroyed, "清除回执没说真的删了");
 
     // 删过之后按版本换要失败——**那把钥匙真的不在了**，不是「看起来不在」。

@@ -1,6 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
-import { HEADER_KEY, SHAPE_KEY, type Migrator } from "./collection.js";
+import { assertHeaderIsSafe, HEADER_KEY, SHAPE_KEY, type Migrator } from "./collection.js";
 
 /** 一次升级跑完之后说得清发生了什么。 */
 export interface MigrateReceipt {
@@ -111,6 +111,7 @@ export async function migrateCollection(input: {
         }
         try {
           shape = step.migrate(shape);
+          assertHeaderIsSafe(shape);
         } catch (error) {
           // 迁移器自己抛了。**这一行隔离，别的行照常升。**
           broke = `migrator ${at} to ${at + 1} failed: ${(error as { message?: string }).message ?? "unknown"}`;

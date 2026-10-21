@@ -37,3 +37,5 @@ Runtime 自己的事实：状态、能力表、应用身份与幂等键。回答
 - **生命周期。** runtime-lifecycle：starting → ready → stopping → stopped / failed。失败就 starting → failed，不假装 ready。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+关闭先执行既有 Run/Pending 结算，再封闭作用域存储的新写派出。旧句柄不能在关闭后新增提交；已交给 Host 的 I/O 不能撤回，也不因一个挂起的 Host 调用无限拖住 shutdown。

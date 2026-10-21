@@ -12,9 +12,7 @@ use uuid::Uuid;
 
 use zeroize::Zeroize;
 
-use crate::{
-    CredentialDestruction, CredentialSnapshot, ExactRef, HostError, KEYRING_SERVICE,
-};
+use crate::{CredentialDestruction, CredentialSnapshot, ExactRef, HostError, KEYRING_SERVICE};
 
 pub fn credential_write(
     label: String,
@@ -29,7 +27,8 @@ pub fn credential_write(
     }
     // 同一密钥的刷新串行。轮换中正在飞的请求已经拿着自己的许可，
     // 不会串用新旧两把钥匙。
-    let _serial = lock.lock()
+    let _serial = lock
+        .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
 
     let mut secret = secret;
@@ -54,9 +53,9 @@ pub fn credential_write(
             ));
         }
 
-        entry
-            .set_password(&encode_secret(1, key))
-            .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential."))?;
+        entry.set_password(&encode_secret(1, key)).map_err(|_| {
+            HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential.")
+        })?;
         Ok(CredentialSnapshot {
             credential_ref: ExactRef {
                 kind: "credential".to_string(),
@@ -71,7 +70,6 @@ pub fn credential_write(
     secret.zeroize();
     result
 }
-
 
 /// 钥匙串里存的是 `<版本>\n<明文>`。
 ///
@@ -125,11 +123,15 @@ pub fn credential_replace(
     lock: &Mutex<()>,
 ) -> Result<CredentialSnapshot, HostError> {
     if credential_ref.kind != "credential" {
-        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "credentialRef is invalid."));
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "credentialRef is invalid.",
+        ));
     }
     // 单飞：同一把钥匙的替换串行。轮换中正在飞的请求握着自己那张许可，
     // 不会串用新旧两把。
-    let _serial = lock.lock()
+    let _serial = lock
+        .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
 
     let mut secret = secret;
@@ -140,14 +142,14 @@ pub fn credential_replace(
             .get_password()
             .map_err(|_| HostError::new("RUNTIME_OPTIONS_INVALID", "Unknown credential."))?;
         let (version, _) = decode_secret(&stored);
-        if let Some(expected) = expected_version {
-            if expected != version {
-                // CAS 对不上：**一个字节都不换**。
-                return Err(HostError::new(
-                    "STORAGE_CONFLICT",
-                    format!("That credential moved on: expected version {expected}, found {version}."),
-                ));
-            }
+        if let Some(expected) = expected_version
+            && expected != version
+        {
+            // CAS 对不上：**一个字节都不换**。
+            return Err(HostError::new(
+                "STORAGE_CONFLICT",
+                format!("That credential moved on: expected version {expected}, found {version}."),
+            ));
         }
         let key = std::str::from_utf8(&secret)
             .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8."))?;
@@ -164,9 +166,9 @@ pub fn credential_replace(
                 version: next,
             });
         }
-        entry
-            .set_password(&encode_secret(next, key))
-            .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential."))?;
+        entry.set_password(&encode_secret(next, key)).map_err(|_| {
+            HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential.")
+        })?;
         Ok(CredentialSnapshot {
             credential_ref: credential_ref.clone(),
             label: String::new(),
@@ -183,9 +185,13 @@ pub fn credential_delete(
     lock: &Mutex<()>,
 ) -> Result<CredentialDestruction, HostError> {
     if credential_ref.kind != "credential" {
-        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "credentialRef is invalid."));
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "credentialRef is invalid.",
+        ));
     }
-    let _serial = lock.lock()
+    let _serial = lock
+        .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
     let entry = keyring::Entry::new(KEYRING_SERVICE, &credential_ref.id)
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
@@ -201,4 +207,3 @@ pub fn credential_delete(
         )),
     }
 }
-

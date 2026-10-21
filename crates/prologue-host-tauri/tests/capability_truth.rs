@@ -10,13 +10,15 @@
 
 use prologue_host_tauri::HostGrants;
 use serde_json::json;
-use tauri::test::{mock_builder, mock_context, noop_assets};
 use tauri::WebviewWindowBuilder;
+use tauri::test::{mock_builder, mock_context, noop_assets};
 
 fn app_with(grants: HostGrants) -> tauri::App<tauri::test::MockRuntime> {
     let mut context = mock_context(noop_assets());
-    context.config_mut().identifier =
-        format!("prologue.capability.test.{}", uuid::Uuid::new_v4().as_u128());
+    context.config_mut().identifier = format!(
+        "prologue.capability.test.{}",
+        uuid::Uuid::new_v4().as_u128()
+    );
     let mut allowed = std::collections::BTreeMap::new();
     allowed.insert(
         "plugin:prologue-host-tauri|handshake".to_string(),
@@ -105,8 +107,10 @@ fn declared_command_grant_is_reported() {
 fn plain_init_is_the_default_set() {
     // `init()` 就是默认那一档。**换成它不会静默变宽。**
     let mut context = mock_context(noop_assets());
-    context.config_mut().identifier =
-        format!("prologue.capability.plain.{}", uuid::Uuid::new_v4().as_u128());
+    context.config_mut().identifier = format!(
+        "prologue.capability.plain.{}",
+        uuid::Uuid::new_v4().as_u128()
+    );
     let mut allowed = std::collections::BTreeMap::new();
     allowed.insert(
         "plugin:prologue-host-tauri|handshake".to_string(),
@@ -135,7 +139,11 @@ fn plain_init_is_the_default_set() {
 #[test]
 fn things_this_host_does_not_do_stay_absent() {
     // 声明能力表这件事**不给 App 一个把没实现的东西说成有的口**。
-    let app = app_with(HostGrants::default_set().with_workspace_write().with_workspace_command());
+    let app = app_with(
+        HostGrants::default_set()
+            .with_workspace_write()
+            .with_workspace_command(),
+    );
     let receipt = shake(&app);
     assert_eq!(capability(&receipt, "sandbox"), "absent");
     assert_eq!(capability(&receipt, "resource.intake"), "absent");

@@ -49,7 +49,7 @@ function readRustCommands(): Map<string, Set<string>> {
   const source = readFileSync(RUST, "utf8");
   const commands = new Map<string, Set<string>>();
   const pattern =
-    /#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)(?:<[^>]*>)?\s*\(([^)]*)\)/g;
+    /#\[tauri::command\]\s*(?:#\[[\s\S]*?\]\s*)*(?:pub\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)(?:<[^>]*>)?\s*\(([^)]*)\)/g;
   for (const match of source.matchAll(pattern)) {
     const name = match[1] as string;
     const params = new Set<string>();

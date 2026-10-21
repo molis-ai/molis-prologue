@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { type ExactRef } from "../../kernel/core/index.js";
 import type { TaskBoard, TaskBoardStore, TaskNode } from "./taskboard.js";
 
 /**

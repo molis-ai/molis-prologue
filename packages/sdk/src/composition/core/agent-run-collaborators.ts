@@ -89,7 +89,7 @@ export function wireRunCollaborators(
     buildInvoker,
   } = scope;
   const {
-    startInput, rootRef, session, start, agent, subagentOptions, config, heldCompactor,
+    rootRef, session, start, subagentOptions, config, heldCompactor,
     compactAboveTokens, windowTokens, continueWhenCompactionFails, frozenWorkspaces, frozen,
     lineageDepth, runEffects, carried, knownKeys,
   } = launch;

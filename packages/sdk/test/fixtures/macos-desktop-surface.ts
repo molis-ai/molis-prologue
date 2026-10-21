@@ -36,6 +36,7 @@ import {
 const DRIVER_JS = String.raw`
 ObjC.import('CoreGraphics');
 ObjC.import('Foundation');
+ObjC.import('ApplicationServices');
 
 function sessionState() {
   const raw = $.CGSessionCopyCurrentDictionary();
@@ -74,14 +75,13 @@ function frontmost() {
   return found.length > 0 ? found[0].bundleIdentifier() : null;
 }
 
-/** 落点最上面那个窗口是谁的。窗口表按从前到后排。 */
+/** A9：用系统命中测试判断实际落点；Dock 的透明全屏窗口矩形不代表它接收点击。 */
 function ownerAt(x, y) {
-  for (const w of windows()) {
-    const b = w.kCGWindowBounds;
-    if (!b || w.kCGWindowAlpha === 0) continue;
-    if (x >= b.X && y >= b.Y && x < b.X + b.Width && y < b.Y + b.Height) return w.kCGWindowOwnerPID;
-  }
-  return null;
+  const element = Ref();
+  const result = $.AXUIElementCopyElementAtPosition($.AXUIElementCreateSystemWide(), x, y, element);
+  if (result !== 0) return null;
+  const pid = Ref();
+  return $.AXUIElementGetPid(element[0], pid) === 0 ? pid[0] : null;
 }
 
 function frontWindowOf(pid) {
@@ -207,8 +207,18 @@ function run(argv) {
       const app = Application(req.app);
       const wasRunning = app.running();
       // launch 不发「打开」事件——TextEdit 不会因此弹出打开面板，也不会自己新开一份文档。
-      if (!wasRunning) app.launch();
+      if (!wasRunning) { app.launch(); posted1(); }
+      // A9: launch/activate can return while a cold app is still starting; activate may leave Finder in front.
+      // Wait for the actual process, then ask System Events to foreground that exact process once.
+      for (let i = 0; i < 40 && processOf(req.app) === null; i += 1) delay(0.1);
+      const launched = processOf(req.app);
+      if (launched === null) return JSON.stringify({ error: 'the application process did not start' });
+      const ready = sessionState();
+      if (!ready.trusted) return refuse('driver-unavailable');
+      if (ready.locked || ready.saver || !ready.onConsole) return refuse('screen-locked');
+      if (ready.idleMs < req.quietMs && ready.idleMs + 150 < Date.now() - lastPost) return refuse('person-present');
       app.activate();
+      launched.frontmost = true;
       posted1();
       for (let i = 0; i < 40 && frontmost() !== req.app; i += 1) delay(0.1);
       if (frontmost() !== req.app) {
@@ -216,7 +226,14 @@ function run(argv) {
         const after = sessionState();
         if (after.idleMs < req.quietMs) return refuse('person-present');
       }
-      return JSON.stringify({ ok: frontmost() === req.app, launched: !wasRunning, lastPostMs: lastPost });
+      const foreground = frontmost();
+      const process = processOf(req.app);
+      return JSON.stringify({ ok: foreground === req.app, launched: !wasRunning, lastPostMs: lastPost,
+        ...(foreground === req.app ? {} : { error: 'activation did not reach foreground: ' + JSON.stringify({
+          target: req.app, foreground, running: app.running(), pid: process === null ? null : process.unixId(),
+          windows: process === null ? 0 : process.windows.length,
+        }) }),
+      });
     }
     case 'pointer': {
       const m = MOUSE[req.button];
@@ -435,9 +452,9 @@ function driver(): Driver {
           "/usr/bin/osascript",
           ["-l", "JavaScript", script, JSON.stringify({ op, ...args })],
           { timeout: 30_000, encoding: "utf8", cwd: dir },
-          (error, stdout) => {
+          (error, stdout, stderr) => {
             if (error !== null) {
-              reject(new Error(`the desktop driver failed: ${error.message.split("\n")[0] ?? ""}`));
+              reject(new Error(`the desktop driver failed during ${op}: ${stderr.trim() || error.message.split("\n")[0] || "unknown failure"}`));
               return;
             }
             try {
