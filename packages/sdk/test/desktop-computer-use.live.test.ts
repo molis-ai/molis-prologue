@@ -10,6 +10,7 @@ import {
   type Runtime,
   type UiReadiness,
   type ExactRef,
+  type ObservationKind,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import {
@@ -111,12 +112,12 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
   }
 
   // A9：就绪检查与观察之间，人可能重新操作。只重试尚未产生动作的观察，保留有界等待。
-  async function observeWhenReady(ctx: TestContext, runtime: Runtime, desk: MacDesktopSurface, targetRef: ExactRef<"ui-target">) {
+  async function observeWhenReady(ctx: TestContext, runtime: Runtime, desk: MacDesktopSurface, targetRef: ExactRef<"ui-target">, kind: ObservationKind = "window-metadata") {
     const deadline = Date.now() + 120_000;
     for (;;) {
       await untilReady(ctx, desk, Math.max(0, deadline - Date.now()));
       try {
-        return await runtime.surfaces.observe({ targetRef, kind: "window-metadata", nowMs: (await runtime.readClock()).wallTimeMs });
+        return await runtime.surfaces.observe({ targetRef, kind, nowMs: (await runtime.readClock()).wallTimeMs });
       } catch (error) {
         if (surfaceRefusalOf(error)?.reason !== "person-present") throw error;
         if (Date.now() >= deadline) ctx.skip("not run: the person is using the desktop");
@@ -253,7 +254,14 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
     // **去系统那一侧核**：前台真的是计算器，scope 就是它的 bundle id，身份带着进程和窗口。
     expect((await desk.state()).frontmost).toBe(CALCULATOR);
     expect(await desk.scope()).toBe(CALCULATOR);
-    expect(await desk.identity()).toMatch(/^com\.apple\.calculator#\d+#\d+$/u);
+    // 冷启动先到前台，再出现可见窗口；等待真实窗口编号，不重放切换动作。
+    await expect.poll(() => desk.identity(), { timeout: 5000 }).toMatch(/^com\.apple\.calculator#\d+#\d+$/u);
+
+    // A9：真实非目标落点仍拒绝，不能为了绕过透明 Dock 矩形而取消落点保护。
+    const beforeOutside = desk.acts();
+    const outside = await failure(() => desk.perform({ what: "pointer", x: 10, y: 100, button: "left", clicks: 1 }));
+    expect(surfaceRefusalOf(outside)?.reason).toBe("outside-target");
+    expect(desk.acts()).toBe(beforeOutside);
 
     const actsAfterSwitch = desk.acts();
     const stale = await runtime.surfaces.perform({ effectRef: early.effect.ref, nowMs: await clock() });
@@ -265,7 +273,7 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
     expect(refusedPrepare.code).toBe("UI_OBSERVATION_STALE");
 
     // 看一眼计算器自己的窗口，找到「7」那个键。
-    const tree = await runtime.surfaces.observe({ targetRef: target.ref, kind: "accessibility-tree", nowMs: await clock() });
+    const tree = await observeWhenReady(ctx, runtime, desk, target.ref, "accessibility-tree");
     const handle = runtime.resources.inspect(tree.body);
     interface Node { role?: string; id?: string; x?: number; y?: number; width?: number; height?: number; children?: Node[] }
     const parsed = JSON.parse(new TextDecoder().decode((await runtime.resources.readChunk(tree.body, 0, handle?.byteLength ?? 0)).bytes)) as { window: Node | null };
@@ -283,29 +291,29 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
     const x = Math.round(seven!.x! + (seven!.width ?? 0) / 2);
     const y = Math.round(seven!.y! + (seven!.height ?? 0) / 2);
 
-    const pressSeen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs: await clock() });
+    const pressSeen = await observeWhenReady(ctx, runtime, desk, target.ref);
     const press = await runtime.surfaces.prepare({ observationRef: pressSeen.ref, action: { what: "pointer", x, y, button: "left", clicks: 1 }, now: await runtime.readClock(), nowMs: await clock() });
     const pressed = await runtime.surfaces.perform({ effectRef: press.effect.ref, nowMs: await clock() });
     if (pressed.refused === "person-present" || pressed.refused === "screen-locked") ctx.skip(`not run: the person came back (${pressed.refused})`);
-    expect(pressed.state).toBe("completed");
+    expect(pressed.state, driverError instanceof Error ? driverError.message : JSON.stringify(pressed)).toBe("completed");
     await new Promise((resolve) => setTimeout(resolve, 300));
     // **去计算器里读回来，不看回执。**
     const afterClick = await calc.calculatorDisplay();
     expect(afterClick).toBe("7");
 
-    const typeSeen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs: await clock() });
+    const typeSeen = await observeWhenReady(ctx, runtime, desk, target.ref);
     const typedBody = new TextEncoder().encode("+2=");
     const stage = runtime.resources.stage({ mediaKind: "text", byteLength: typedBody.byteLength, label: "keys to type" });
     stage.write(typedBody);
     const typing = await runtime.surfaces.prepare({ observationRef: typeSeen.ref, action: { what: "text", body: stage.publish().ref }, now: await runtime.readClock(), nowMs: await clock() });
     const typed = await runtime.surfaces.perform({ effectRef: typing.effect.ref, nowMs: await clock() });
     if (typed.refused === "person-present" || typed.refused === "screen-locked") ctx.skip(`not run: the person came back (${typed.refused})`);
-    expect(typed.state).toBe("completed");
+    expect(typed.state, driverError instanceof Error ? driverError.message : JSON.stringify(typed)).toBe("completed");
     await new Promise((resolve) => setTimeout(resolve, 300));
     const afterTyping = await calc.calculatorDisplay();
     expect(afterTyping).toBe("9");
 
-    const keySeen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs: await clock() });
+    const keySeen = await observeWhenReady(ctx, runtime, desk, target.ref);
     const clearing = await runtime.surfaces.prepare({ observationRef: keySeen.ref, action: { what: "key", keys: ["escape"] }, now: await runtime.readClock(), nowMs: await clock() });
     const cleared = await runtime.surfaces.perform({ effectRef: clearing.effect.ref, nowMs: await clock() });
     if (cleared.refused === "person-present" || cleared.refused === "screen-locked") ctx.skip(`not run: the person came back (${cleared.refused})`);
@@ -314,7 +322,7 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
     expect(afterKey).toBe("0");
 
     // 截图：只拍计算器最前面那一个窗口，真的是 PNG。
-    const shot = await runtime.surfaces.observe({ targetRef: target.ref, kind: "screenshot", nowMs: await clock() });
+    const shot = await observeWhenReady(ctx, runtime, desk, target.ref, "screenshot");
     const shotBytes = runtime.resources.inspect(shot.body)?.byteLength ?? 0;
     const head = (await runtime.resources.readChunk(shot.body, 0, 8)).bytes;
     expect([...head.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
