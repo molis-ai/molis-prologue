@@ -1,6 +1,6 @@
 # 工具身份与模型协议名称往返
 
-日期：2026-09-12。状态：Accepted；Main 已完成独立验收、范围审查、集成与原 SDK 构建。消费方是 消费 App 当前 [Skill/MCP 本项](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。本刀达到 SDK 协议边界功能可用，真实 Provider / WebView 由消费方完成门验证，不把受控模型当成真实模型。
+日期：2026-09-12。状态：Accepted；Main 已完成独立验收、范围审查、集成与原 SDK 构建。消费方是 消费 App 当前 Skill/MCP 本项（历史消费方文档，已不在本仓维护）。本刀达到 SDK 协议边界功能可用，真实 Provider / WebView 由消费方完成门验证，不把受控模型当成真实模型。
 
 ## 目标与证据
 

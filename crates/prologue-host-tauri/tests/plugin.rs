@@ -31,20 +31,38 @@ fn app() -> tauri::App<tauri::test::MockRuntime> {
         COMMANDS
             .iter()
             .copied()
-            .chain(["workspace_list", "workspace_search", "workspace_rewind", "workspace_run_command"])
-            .chain(["model_network_prepare", "model_network_execute", "model_network_cancel", "model_network_inspect"])
-            .chain(["lease_acquire", "lease_renew", "lease_release", "lease_list"]),
+            .chain([
+                "workspace_list",
+                "workspace_search",
+                "workspace_rewind",
+                "workspace_run_command",
+            ])
+            .chain([
+                "model_network_prepare",
+                "model_network_execute",
+                "model_network_cancel",
+                "model_network_inspect",
+            ])
+            .chain([
+                "lease_acquire",
+                "lease_renew",
+                "lease_release",
+                "lease_list",
+            ]),
     )
 }
 
-fn app_allowing(commands: impl IntoIterator<Item = &'static str>) -> tauri::App<tauri::test::MockRuntime> {
+fn app_allowing(
+    commands: impl IntoIterator<Item = &'static str>,
+) -> tauri::App<tauri::test::MockRuntime> {
     // mock app 没有 capabilities/ 目录，Tauri 的 ACL 会挡住插件命令。
     // 这里手搓一份**只给测试用**的放行表——线上的那份仍由消费 App
     // 自己在 `capabilities/` 里写，这里不替它决定。
     //
     // 每次一个新的 identifier，避免落到用户默认的 Application Support。
     let mut context = mock_context(noop_assets());
-    context.config_mut().identifier = format!("prologue.lease.test.{}", uuid::Uuid::new_v4().as_u128());
+    context.config_mut().identifier =
+        format!("prologue.lease.test.{}", uuid::Uuid::new_v4().as_u128());
     let mut allowed = std::collections::BTreeMap::new();
     for command in commands {
         allowed.insert(
@@ -96,7 +114,9 @@ fn invoke(
     })
 }
 
-fn window(app: &tauri::App<tauri::test::MockRuntime>) -> tauri::WebviewWindow<tauri::test::MockRuntime> {
+fn window(
+    app: &tauri::App<tauri::test::MockRuntime>,
+) -> tauri::WebviewWindow<tauri::test::MockRuntime> {
     WebviewWindowBuilder::new(app, "main", Default::default())
         .build()
         .expect("window")
@@ -115,8 +135,16 @@ fn handshake_reports_an_honest_capability_table() {
     .expect("handshake");
 
     // 身份由握手派生，App 传不进来。
-    assert!(receipt["ownerSubjectId"].as_str().is_some_and(|s| !s.is_empty()));
-    assert!(receipt["runtimeInstanceId"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(
+        receipt["ownerSubjectId"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
+    assert!(
+        receipt["runtimeInstanceId"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
 
     let caps = &receipt["manifest"]["capabilities"];
     // 有的报 present。
@@ -127,9 +155,10 @@ fn handshake_reports_an_honest_capability_table() {
     assert_eq!(caps["sandbox"], "absent");
 
     // 单调钟真的在走，不是硬编码 0。
-    let baseline = receipt["clockBaseline"]["monotonicMs"].as_f64().expect("monotonic");
-    let later = invoke(&window, "read_clock", json!({}))
-        .expect("clock")["monotonicMs"]
+    let baseline = receipt["clockBaseline"]["monotonicMs"]
+        .as_f64()
+        .expect("monotonic");
+    let later = invoke(&window, "read_clock", json!({})).expect("clock")["monotonicMs"]
         .as_f64()
         .expect("monotonic");
     assert!(later >= baseline);
@@ -169,7 +198,11 @@ fn egress_is_denied_until_it_is_allowed() {
         return;
     };
     // 回执里没有明文。
-    assert!(!serde_json::to_string(&credential).unwrap().contains("sk-probe"));
+    assert!(
+        !serde_json::to_string(&credential)
+            .unwrap()
+            .contains("sk-probe")
+    );
 
     // 还没放行：出网准备必须被拒。
     let denied = invoke(
@@ -189,8 +222,12 @@ fn egress_is_denied_until_it_is_allowed() {
     assert_eq!(denied["code"], "NETWORK_CHANNEL_DENIED");
 
     // 放行之后，私网地址仍然被地址闸挡住。
-    invoke(&window, "network_allow", json!({ "model": true, "web": false, "mcp": false, "loopback": false }))
-        .expect("allow");
+    invoke(
+        &window,
+        "network_allow",
+        json!({ "model": true, "web": false, "mcp": false, "loopback": false }),
+    )
+    .expect("allow");
     let blocked = invoke(
         &window,
         "model_network_prepare",
@@ -223,13 +260,26 @@ fn workspace_reads_stay_inside_the_authorized_root() {
     )
     .expect("handshake");
 
-    let grant = invoke(&window, "workspace_authorize", json!({ "path": dir.to_string_lossy() }))
-        .expect("authorize");
+    let grant = invoke(
+        &window,
+        "workspace_authorize",
+        json!({ "path": dir.to_string_lossy() }),
+    )
+    .expect("authorize");
     let root_ref = grant["ref"].clone();
 
-    let file = invoke(&window, "workspace_read", json!({ "rootRef": root_ref, "path": "a.ts" }))
-        .expect("read");
-    assert!(file["text"].as_str().unwrap().contains("export const a = 1;"));
+    let file = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "a.ts" }),
+    )
+    .expect("read");
+    assert!(
+        file["text"]
+            .as_str()
+            .unwrap()
+            .contains("export const a = 1;")
+    );
 
     // 越根失败。
     let denied = invoke(
@@ -266,8 +316,12 @@ fn patches_and_commands_round_trip_through_the_command_layer() {
         json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
     )
     .expect("handshake");
-    let grant = invoke(&window, "workspace_authorize", json!({ "path": dir.to_string_lossy() }))
-        .expect("authorize");
+    let grant = invoke(
+        &window,
+        "workspace_authorize",
+        json!({ "path": dir.to_string_lossy() }),
+    )
+    .expect("authorize");
     let root_ref = grant["ref"].clone();
 
     // 基础内容对得上：真的改到磁盘。
@@ -358,7 +412,11 @@ fn leases_round_trip_through_the_command_layer() {
     .expect("acquire");
     assert_eq!(held["resource"], "patch:/a.ts");
     assert!(held["id"].as_str().is_some_and(|s| s.starts_with("lease-")));
-    assert!(held["holder"].as_str().is_some_and(|s| s.starts_with("pid-")));
+    assert!(
+        held["holder"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("pid-"))
+    );
     assert!(held["expiresAtMs"].as_u64().is_some());
 
     let blocked = invoke(
@@ -391,8 +449,12 @@ fn leases_round_trip_through_the_command_layer() {
     )
     .expect("reacquire");
 
-    let invalid = invoke(&window, "lease_acquire", json!({ "resource": "", "ttlMs": 1000 }))
-        .expect_err("empty resource");
+    let invalid = invoke(
+        &window,
+        "lease_acquire",
+        json!({ "resource": "", "ttlMs": 1000 }),
+    )
+    .expect_err("empty resource");
     assert_eq!(invalid["code"], "RUNTIME_OPTIONS_INVALID");
 
     cleanup_app_data(&app);

@@ -1,4 +1,3 @@
-import type { ExactRef } from "../../kernel/core/index.js";
 
 /**
  * 崩溃或重启之后，**列出还开着的东西**。

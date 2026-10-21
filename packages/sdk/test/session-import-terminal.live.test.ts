@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type PrologueError } from "../src/index.js";
-import { mintRef } from "../src/kernel/core/index.js";
+import { fingerprintText, mintRef } from "../src/kernel/core/index.js";
 import { buildExport } from "../src/session/core/export.js";
 import type { ModelEvent } from "../src/model/core/index.js";
 
@@ -57,6 +57,39 @@ describe("非终态事件账不可按完成导入", () => {
     const error = await failure(() => runtime.sessions.import(empty));
     expect(error.code).toBe("SESSION_EXPORT_INVALID");
     await runtime.shutdown();
+  });
+
+  it("摘要正确的坏事件、Run 与条目在首次写入前拒绝", async () => {
+    const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
+    const invalidRuns: unknown[] = [
+      [{ runId: "r1", events: [{ type: "tool-call", call: null }, DONE] }],
+      [{ runId: "r1", events: [{ type: "tool-call", call: { id: "c", name: "tool", input: [] } }, DONE] }],
+      [{ runId: "r1", events: [{ type: "todo-changed", items: [null] }, DONE] }],
+      [{ runId: "r1", events: [{ type: "usage", receipt: {} }, DONE] }],
+      [{ runId: "r1", events: [DONE, PROMPT, DONE] }],
+      [{ runId: "r1", events: [null, DONE] }],
+      [{ runId: "r1", events: [PROMPT, null] }],
+      [{ runId: "r1", events: [DONE] }, { runId: "r1", events: [DONE] }],
+      [{ runId: "../bad", events: [DONE] }], [null],
+    ];
+    const validRuns = [{ runId: "r1", events: [PROMPT, DONE] }];
+    const bodies = [
+      ...invalidRuns.map(runs => ({ formatVersion: 1, sessionId: "source", runs })),
+      ...[null, { seq: 1, atMs: 2, key: "entry", data: {}, about: { run: mintRef("run", "missing") } },
+        { seq: 1, atMs: "bad", key: "entry", data: {} },
+        { seq: 1, atMs: 2, key: "", data: {} },
+      ].map(entry => ({ formatVersion: 1, sessionId: "source", runs: validRuns, entries: [entry] })),
+    ];
+    const before = await runtime.sessions.list();
+    for (const body of bodies) {
+      const pack = { ...body, digest: fingerprintText(JSON.stringify(body)) };
+      await expect(runtime.sessions.import(pack)).rejects.toMatchObject({ code: "SESSION_EXPORT_INVALID" });
+      expect(await runtime.sessions.list()).toEqual(before);
+    }
+    await runtime.shutdown();
+    const reopened = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
+    expect(await reopened.sessions.list()).toEqual(before);
+    await reopened.shutdown();
   });
 
   it("直接 adopt 非终态账：第二道门同样拦下，不编完成", async () => {

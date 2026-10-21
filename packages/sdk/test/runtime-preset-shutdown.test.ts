@@ -176,8 +176,9 @@ describe("创建与关闭", () => {
     const error = await failure(() => runtime.sessions.create());
     expect(error.code).toBe("RUNTIME_NOT_READY");
     // 已有的 Session 也不能再开 Run——封口之后不许再派出。
-    void credentialRef;
-    void session;
+    expect((await failure(() => session.startRun(start(credentialRef)))).code).toBe("RUNTIME_NOT_READY");
+    expect((await failure(() => session.appendEntry({ key: "note", data: {} }))).code).toBe("RUNTIME_NOT_READY");
+    expect((await failure(() => session.archive())).code).toBe("RUNTIME_NOT_READY");
   });
 
   it("关闭回执不把半拆说成成功", async () => {

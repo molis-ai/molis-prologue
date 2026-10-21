@@ -184,7 +184,10 @@ impl LeaseStore {
                 if free {
                     // 轮到我了吗？队首不是我就继续等——空着也不抢。
                     let head = live_tickets(&waiters, resource, now)?.into_iter().next();
-                    if head.map(|one| one.ticket_id == ticket.ticket_id).unwrap_or(false) {
+                    if head
+                        .map(|one| one.ticket_id == ticket.ticket_id)
+                        .unwrap_or(false)
+                    {
                         let lease = OnDisk {
                             resource: resource.to_string(),
                             holder: self.holder.clone(),
@@ -209,9 +212,7 @@ impl LeaseStore {
         }
         parse_lease_id(lease_id)?;
         let ttl = parse_ttl(ttl_ms)?;
-        let resource = self
-            .find_resource(lease_id)?
-            .ok_or_else(lost)?;
+        let resource = self.find_resource(lease_id)?.ok_or_else(lost)?;
         let stem = encode_stem(&resource)?;
         let record_path = self.record_path(&stem)?;
         let _guard = FileLock::exclusive(&self.guard_path(&stem)?)?;
@@ -342,7 +343,7 @@ fn encode_stem(resource: &str) -> Result<String, HostError> {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::new();
     for byte in resource.as_bytes() {
-        if (b'a'..=b'z').contains(byte) {
+        if byte.is_ascii_lowercase() {
             out.push(char::from(*byte));
         } else {
             out.push('~');
@@ -360,15 +361,21 @@ fn encode_stem(resource: &str) -> Result<String, HostError> {
 }
 
 fn parse_ttl(ttl_ms: f64) -> Result<u64, HostError> {
-    if !ttl_ms.is_finite() || ttl_ms < MIN_TTL_MS || ttl_ms > MAX_TTL_MS {
-        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "Lease ttlMs is invalid."));
+    if !ttl_ms.is_finite() || !(MIN_TTL_MS..=MAX_TTL_MS).contains(&ttl_ms) {
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "Lease ttlMs is invalid.",
+        ));
     }
     Ok(ttl_ms.floor() as u64)
 }
 
 fn parse_timeout(timeout_ms: f64) -> Result<u64, HostError> {
-    if !timeout_ms.is_finite() || timeout_ms < MIN_TTL_MS || timeout_ms > MAX_TTL_MS {
-        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "Lease timeoutMs is invalid."));
+    if !timeout_ms.is_finite() || !(MIN_TTL_MS..=MAX_TTL_MS).contains(&timeout_ms) {
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "Lease timeoutMs is invalid.",
+        ));
     }
     Ok(timeout_ms.floor() as u64)
 }
@@ -430,7 +437,10 @@ fn write_ticket(path: &Path, ticket: &Ticket) -> Result<(), HostError> {
 
 fn parse_lease_id(lease_id: &str) -> Result<(), HostError> {
     if lease_id.is_empty() || lease_id.len() > MAX_LEASE_ID_BYTES || lease_id.contains('\0') {
-        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "Lease id is invalid."));
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "Lease id is invalid.",
+        ));
     }
     Ok(())
 }
@@ -441,7 +451,10 @@ fn wall_ms() -> Result<u64, HostError> {
         .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "Host clock is unavailable."))?
         .as_millis();
     if ms > u64::MAX as u128 {
-        return Err(HostError::new("STORAGE_UNAVAILABLE", "Host clock is unavailable."));
+        return Err(HostError::new(
+            "STORAGE_UNAVAILABLE",
+            "Host clock is unavailable.",
+        ));
     }
     Ok(ms as u64)
 }
@@ -584,10 +597,7 @@ fn invalid_resource() -> HostError {
 }
 
 fn held_error(resource: &str, holder: &str) -> HostError {
-    HostError::new(
-        "LEASE_HELD",
-        format!("\"{resource}\" is held by {holder}."),
-    )
+    HostError::new("LEASE_HELD", format!("\"{resource}\" is held by {holder}."))
 }
 
 fn queued_error(resource: &str, ahead: usize) -> HostError {
@@ -595,7 +605,11 @@ fn queued_error(resource: &str, ahead: usize) -> HostError {
         "LEASE_HELD",
         format!(
             "\"{resource}\" is free but {ahead} {} queued ahead; wait your turn.",
-            if ahead == 1 { "waiter is" } else { "waiters are" }
+            if ahead == 1 {
+                "waiter is"
+            } else {
+                "waiters are"
+            }
         ),
     )
 }
@@ -608,7 +622,10 @@ fn timeout_error(resource: &str) -> HostError {
 }
 
 fn cancelled_error(resource: &str) -> HostError {
-    HostError::new("CANCELLED", format!("Waiting for \"{resource}\" was cancelled."))
+    HostError::new(
+        "CANCELLED",
+        format!("Waiting for \"{resource}\" was cancelled."),
+    )
 }
 
 fn lost() -> HostError {

@@ -38,6 +38,10 @@ Consumer App
 
 ## 验证
 
+固定工程门禁为 `pnpm quality`：严格类型与构建、公开 API 形状、相对 merge-base 的复杂度/静态欠账、活文档链接、关键合同与恢复回归、离线安装消费者，以及 Rust fmt/clippy。CI 使用同一入口。公开合同确需变化时，先评审差异，再运行 `pnpm quality:api:update`；增长比较基线可用 `QUALITY_BASE` 指定。
+
+全量测试另外运行（包括需要凭据或桌面环境的测试）：
+
 ```bash
 pnpm exec tsc -p tsconfig.typecheck.json --noEmit && pnpm exec vitest run packages/sdk/test && cd crates && cargo check
 ```

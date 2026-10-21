@@ -1,3 +1,4 @@
+import { assertReady } from "./runtime-support.js";
 /**
  * **领域注册表：角色、记忆、资产、资料来源、函数引擎，以及 Session 层的依赖包。**
  */
@@ -213,16 +214,10 @@ export function assembleDomains(
       : resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, input.config);
 
   const sessionDeps = () => ({
+    assertMutable: () => assertReady(cells.state),
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock() }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },
-    acquireRunStart: (sessionId: string) => {
-      if (recoveringSessions.has(sessionId)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is being recovered.");
-      startingSessions.set(sessionId, (startingSessions.get(sessionId) ?? 0) + 1);
-      return () => {
-        const count = (startingSessions.get(sessionId) ?? 1) - 1;
-        if (count) startingSessions.set(sessionId, count); else startingSessions.delete(sessionId);
-      };
-    },
+    acquireRunStart: (sessionId: string) => acquireSessionStart(recoveringSessions, startingSessions, sessionId),
     branchSummaryChars: runtimeConfig.session.branchSummaryChars,
     entryLimits: {
       maxEntries: runtimeConfig.session.maxEntries,
@@ -370,5 +365,15 @@ export function assembleDomains(
     functionEngine,
     configWith,
     sessionDeps,
+  };
+}
+
+/** Admission and release of the Session start reservation; recovery cannot take the same owner concurrently. */
+function acquireSessionStart(recoveringSessions: ReadonlySet<string>, startingSessions: Map<string, number>, sessionId: string): () => void {
+  if (recoveringSessions.has(sessionId)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is being recovered.");
+  startingSessions.set(sessionId, (startingSessions.get(sessionId) ?? 0) + 1);
+  return () => {
+    const count = (startingSessions.get(sessionId) ?? 1) - 1;
+    if (count) startingSessions.set(sessionId, count); else startingSessions.delete(sessionId);
   };
 }

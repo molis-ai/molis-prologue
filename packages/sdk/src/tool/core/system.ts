@@ -186,13 +186,6 @@ interface Blueprint {
   readonly startsEarly?: false;
 }
 
-const relativePath = (required: boolean, description: string): Record<string, unknown> => ({
-  type: "object",
-  properties: { path: { type: "string", description } },
-  ...(required ? { required: ["path"] } : {}),
-  additionalProperties: false,
-});
-
 /**
  * 任务图的那几样工具：每一样都按编号读或写步骤。这一轮的名单里一样都没有，模型就无从知道哪一步叫什么。
  */

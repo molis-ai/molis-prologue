@@ -57,7 +57,6 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
     for (const seen of start.attempts) {
       if (seen.state !== "dispatching" && seen.state !== "running") continue;
       const settle = async (state: "settled" | "refused" | "needs-reconciliation", reason?: string): Promise<void> => {
-        const board = boards.get(ref);
         await boards.settleAttempt({
           ref,
                 nodeId: start.id,

@@ -1,6 +1,6 @@
 # MCP Streamable HTTP 的真实往返
 
-日期：2026-09-12。状态：已验收并集成（SDK / Node / 原生命令层），依赖已集成的 [MCP 生命周期](./mcp-lifecycle.md)；执行时由 Main 在独立候选开始。消费方为 消费 App 当前 [Skill/MCP 本项](/Users/yijunwang/code/flyleaf/specs/flyleaf-v01/work-items/skill-mcp/spec.md)。目标完成等级：SDK + Node/原生命令层功能可用；真实 WebView/Provider 和产品设置由 消费 App 本项验收。本刀不修模型工具命名，那个缺口已有独立失败证据，随后在 model 协议层处理。
+日期：2026-09-12。状态：已验收并集成（SDK / Node / 原生命令层），依赖已集成的 [MCP 生命周期](./mcp-lifecycle.md)；执行时由 Main 在独立候选开始。消费方为 消费 App 当前 Skill/MCP 本项（历史消费方文档，已不在本仓维护）。目标完成等级：SDK + Node/原生命令层功能可用；真实 WebView/Provider 和产品设置由 消费 App 本项验收。本刀不修模型工具命名，那个缺口已有独立失败证据，随后在 model 协议层处理。
 
 ## 目标、证据与决定
 

@@ -21,6 +21,16 @@ import {
  */
 export class ScopedStorage {
   private readonly prefix: string;
+  private closed = false;
+  /** Fence new dispatches after Runtime settlement; an already dispatched Host call cannot be revoked here. */
+  close(): void {
+    this.closed = true;
+  }
+
+  private write<T>(dispatch: () => Promise<T>): Promise<T> {
+    if (this.closed) throw createPrologueError("RUNTIME_NOT_READY", "This Runtime storage is closed.");
+    return dispatch();
+  }
 
   constructor(
     private readonly host: HostStorage,
@@ -68,7 +78,7 @@ export class ScopedStorage {
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {
-    return this.strip(await this.host.commit({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") }));
+    return this.strip(await this.write(() => this.host.commit({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") })));
   }
 
   async commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]> {
@@ -77,23 +87,23 @@ export class ScopedStorage {
       kind: this.scoped(input.kind),
       id: this.own(input.id, "id"),
     }));
-    return (await this.host.commitBatch(scoped)).map((record) => this.strip(record));
+    return (await this.write(() => this.host.commitBatch(scoped))).map((record) => this.strip(record));
   }
 
   async remove(input: { kind: StorageKind; id: string; expectedVersion: number }): Promise<StorageRecord> {
-    return this.strip(await this.host.remove({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") }));
+    return this.strip(await this.write(() => this.host.remove({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") })));
   }
 
   async purge(input: { kind: StorageKind; id: string }): Promise<void> {
-    await this.host.purge({ kind: this.scoped(input.kind), id: this.own(input.id, "id") });
+    await this.write(() => this.host.purge({ kind: this.scoped(input.kind), id: this.own(input.id, "id") }));
   }
 
   async discard(input: { kind: StorageKind; id: string; syncDirectory?: boolean }): Promise<void> {
-    await this.host.discard({
+    await this.write(() => this.host.discard({
       kind: this.scoped(input.kind),
       id: this.own(input.id, "id"),
       ...(input.syncDirectory === undefined ? {} : { syncDirectory: input.syncDirectory }),
-    });
+    }));
   }
 
   async readSecure(input: { kind: StorageKind; id: string }): Promise<Uint8Array> {

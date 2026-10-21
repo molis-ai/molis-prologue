@@ -83,3 +83,5 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 ## 业务 Agent 等待
 
 App-tools 模式允许 `board-wait`，仅接 App 登记的只读外部检查器，仍须绑定当前持有节点的顶层 Run；未绑定时隐藏并拒绝执行。命令、信封、节点与待答问题条件在此模式拒绝，不能由新等待入口旁读其他执行内容。只读检查、持久化、取消与接续归现有编排主人，不授予工作目录或 shell 能力。见[业务等待合同](../../../../docs/slices/app-tools-waits.md)。
+
+子任务装配在 `core/subagent-dispatch.ts` 连接原登记、启动屏障和取消；终态订阅、回报和交还在 `subagent-completion.ts`。任务图放置规则通过 orchestration 的窄口调用，装配不持有第二份任务图。

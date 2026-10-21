@@ -30,7 +30,7 @@ interface Gate {
 const GATES: readonly Gate[] = [
   {
     methods: ["openDispatch", "closeDispatch", "settleDispatch"],
-    files: ["effect-policy/core/chain.ts"],
+    files: ["effect-policy/core/dispatch.ts"],
     why: "派出栅栏就是副作用链自己：只有链能开、关、结算。",
   },
   {

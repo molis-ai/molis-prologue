@@ -1315,4 +1315,4 @@ type Assembled = Awaited<ReturnType<typeof assembleOpening>> &
   ReturnType<typeof assembleMutation>;
 type NotAssembled = Exclude<keyof RuntimeScope, keyof Assembled | "input" | "runtime">;
 type AssertTrue<T extends true> = T;
-type EveryNameAssembled = AssertTrue<[NotAssembled] extends [never] ? true : false>;
+export type EveryNameAssembled = AssertTrue<[NotAssembled] extends [never] ? true : false>;

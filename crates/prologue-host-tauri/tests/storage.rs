@@ -34,11 +34,10 @@ fn all_bytes(dir: &PathBuf) -> String {
     text
 }
 
-
 /// 每次跑用一个新的钥匙串条目名。**条目由本进程亲手建、亲手读**，
 /// macOS 就不弹访问授权框——否则每个重新编译出来的测试二进制都会卡在
 /// 一个没人点的对话框上。
-fn test_storage(dir: &std::path::PathBuf) -> Storage {
+fn test_storage(dir: &std::path::Path) -> Storage {
     let unique = format!(
         "test-{}-{:?}",
         std::process::id(),
@@ -47,7 +46,7 @@ fn test_storage(dir: &std::path::PathBuf) -> Storage {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     );
-    Storage::with_key_id(dir.clone(), unique)
+    Storage::with_key_id(dir.to_path_buf(), unique)
 }
 
 #[test]
@@ -62,7 +61,13 @@ fn commits_with_cas_and_refuses_to_overwrite_on_conflict() {
 
     // 版本不符：冲突，且不覆盖。
     let error = store
-        .commit("notes", "a", 9, serde_json::json!({ "who": "second" }), None)
+        .commit(
+            "notes",
+            "a",
+            9,
+            serde_json::json!({ "who": "second" }),
+            None,
+        )
         .expect_err("should conflict");
     assert_eq!(error.code(), "STORAGE_CONFLICT");
 
@@ -105,7 +110,13 @@ fn accepts_the_owner_scoped_kind_that_the_runtime_composes() {
 
     // 真实形状：appId 里有点，分隔符是 `~`。
     let record = store
-        .commit("notes.desktop~session", "s-1", 0, serde_json::json!({"a": 1}), None)
+        .commit(
+            "notes.desktop~session",
+            "s-1",
+            0,
+            serde_json::json!({"a": 1}),
+            None,
+        )
         .expect("owner-scoped kind must be accepted");
     assert_eq!(record.kind, "notes.desktop~session");
 
@@ -207,7 +218,6 @@ fn a_receipt_never_carries_a_path() {
     fs::remove_dir_all(&dir).ok();
 }
 
-
 /// 批量提交：**要么全成要么全不成**。
 ///
 /// 逐条提交会留下半张表。这里让第二条撞 CAS 冲突（版本对不上），
@@ -218,7 +228,13 @@ fn a_failed_batch_leaves_nothing_behind() {
     let store = test_storage(&dir);
 
     store
-        .commit("notes", "existing", 0, serde_json::json!({"text": "original"}), None)
+        .commit(
+            "notes",
+            "existing",
+            0,
+            serde_json::json!({"text": "original"}),
+            None,
+        )
         .expect("seed");
 
     let error = store
@@ -244,7 +260,10 @@ fn a_failed_batch_leaves_nothing_behind() {
     assert_eq!(error.code(), "STORAGE_CONFLICT");
 
     // **第一条回到原样**——没有回滚的话这里会是 CHANGED。
-    let back = store.get("notes", "existing").expect("get").expect("still there");
+    let back = store
+        .get("notes", "existing")
+        .expect("get")
+        .expect("still there");
     assert_eq!(back.version, 1);
     // 第二条从来没落盘。
     assert!(store.get("notes", "other").expect("get").is_none());
@@ -258,8 +277,20 @@ fn a_whole_batch_commits_together() {
     let store = test_storage(&dir);
     let written = store
         .commit_batch(vec![
-            ("notes".into(), "a".into(), 0, serde_json::json!({"n": 1}), None),
-            ("notes".into(), "b".into(), 0, serde_json::json!({"n": 2}), None),
+            (
+                "notes".into(),
+                "a".into(),
+                0,
+                serde_json::json!({"n": 1}),
+                None,
+            ),
+            (
+                "notes".into(),
+                "b".into(),
+                0,
+                serde_json::json!({"n": 2}),
+                None,
+            ),
         ])
         .expect("batch");
     assert_eq!(written.len(), 2);
@@ -306,7 +337,9 @@ fn discard_unlinks_without_a_tombstone_and_is_idempotent() {
     store
         .commit("notes", "c", 0, serde_json::json!({}), None)
         .expect("commit c");
-    let live = store.purge("notes", "c").expect_err("a live record is not purged");
+    let live = store
+        .purge("notes", "c")
+        .expect_err("a live record is not purged");
     assert_eq!(live.code(), "STORAGE_CONFLICT");
 
     let invalid = store.discard("..", "a", false).expect_err("path segment");

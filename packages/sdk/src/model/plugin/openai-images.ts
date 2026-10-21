@@ -1,6 +1,6 @@
 import { DEFAULT_IMAGE_LIMITS } from "../core/image.js";
 import { imageBytes } from "./image-bytes.js";
-import { createPrologueError, decodeBase64 as decode } from "../../kernel/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
 import { buildMultipart, type MultipartFile } from "./multipart.js";
 import type {
   ImageAdapter,
@@ -33,18 +33,6 @@ interface ImagesResponse {
     readonly input_tokens?: unknown;
     readonly output_tokens?: unknown;
   };
-}
-
-function decodeBase64(value: string): Uint8Array {
-  const text = value.trim();
-  if (text.length === 0) {
-    throw createPrologueError("MODEL_RESPONSE_INVALID", "This image came back empty.");
-  }
-  try {
-    return decode(text);
-  } catch {
-    throw createPrologueError("MODEL_RESPONSE_INVALID", "This image was not valid base64.");
-  }
 }
 
 const numberOr = (value: unknown): number | undefined =>

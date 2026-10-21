@@ -220,3 +220,5 @@ export {
   type DispatchAdmission,
   type DispatchVerdict,
 } from "./collaboration-host.js";
+
+export { SubagentPlacement, finishedStep, passSteps } from "./subagent-placement.js";

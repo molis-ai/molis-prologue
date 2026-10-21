@@ -130,3 +130,5 @@ export { DEFAULT_IMAGE_LIMITS, type ImageLimits } from "./image.js";
 
 export type { TypeSafeRequest, TypeSafeOutcome, TypeSafeAdapter } from "./typesafe.js";
 export { inputFingerprint } from "./input-identity.js";
+
+export { isModelEvent } from "./event-validation.js";

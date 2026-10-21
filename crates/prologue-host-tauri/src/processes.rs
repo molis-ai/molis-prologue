@@ -195,13 +195,11 @@ impl Processes {
             .lock()
             .map_err(|_| process_failed())?
             .insert(command_id.to_owned(), Arc::clone(&held));
-        if interactive {
-            if let Some(stdin) = child.stdin.take() {
-                self.interactive
-                    .lock()
-                    .map_err(|_| process_failed())?
-                    .insert(command_id.to_owned(), stdin);
-            }
+        if interactive && let Some(stdin) = child.stdin.take() {
+            self.interactive
+                .lock()
+                .map_err(|_| process_failed())?
+                .insert(command_id.to_owned(), stdin);
         }
         {
             let mut running = self.running.lock().map_err(|_| process_failed())?;
@@ -374,10 +372,9 @@ impl Processes {
                     .lock()
                     .ok()
                     .and_then(|one| one.get(command_id).cloned())
+                    && let Ok(mut one) = held.lock()
                 {
-                    if let Ok(mut one) = held.lock() {
-                        one.cancelled = true;
-                    }
+                    one.cancelled = true;
                 }
                 if let Some(pid) = pid {
                     kill_group(pid);
@@ -431,6 +428,10 @@ impl Processes {
         Ok(())
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors the existing Host wire operation; grouping would change its contract"
+    )]
     pub fn run_command(
         &self,
         executable: &str,

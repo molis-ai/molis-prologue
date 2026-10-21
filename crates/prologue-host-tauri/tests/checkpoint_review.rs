@@ -67,7 +67,16 @@ fn other_session_cannot_preview_or_rewind() {
     fs::write(dir.join("a.ts"), "one\n").unwrap();
     let mutation = Mutation::new();
     let receipt = mutation
-        .apply_patch(&dir, &dir.join("a.ts"), "a.ts", true, "one\n", "two\n", Some("ses-a"), None)
+        .apply_patch(
+            &dir,
+            &dir.join("a.ts"),
+            "a.ts",
+            true,
+            "one\n",
+            "two\n",
+            Some("ses-a"),
+            None,
+        )
         .expect("apply");
     let preview_b = mutation.preview_rewind_with(
         &dir,
@@ -80,13 +89,10 @@ fn other_session_cannot_preview_or_rewind() {
         |path| Ok(dir.join(path)),
     );
     assert_eq!(preview_b.unwrap_err().code(), "CHECKPOINT_NOT_FOUND");
-    let rewind_b = mutation.rewind_with(
-        &dir,
-        &receipt.checkpoint_id,
-        None,
-        Some("ses-b"),
-        |path| Ok(dir.join(path)),
-    );
+    let rewind_b =
+        mutation.rewind_with(&dir, &receipt.checkpoint_id, None, Some("ses-b"), |path| {
+            Ok(dir.join(path))
+        });
     assert_eq!(rewind_b.unwrap_err().code(), "CHECKPOINT_NOT_FOUND");
     assert_eq!(fs::read_to_string(dir.join("a.ts")).unwrap(), "two\n");
 
@@ -99,7 +105,16 @@ fn directory_current_is_not_missing() {
     fs::write(dir.join("a.ts"), "one\n").unwrap();
     let mutation = Mutation::new();
     let receipt = mutation
-        .apply_patch(&dir, &dir.join("a.ts"), "a.ts", true, "one\n", "two\n", None, None)
+        .apply_patch(
+            &dir,
+            &dir.join("a.ts"),
+            "a.ts",
+            true,
+            "one\n",
+            "two\n",
+            None,
+            None,
+        )
         .expect("apply");
     fs::remove_file(dir.join("a.ts")).unwrap();
     fs::create_dir(dir.join("a.ts")).unwrap();
@@ -182,7 +197,16 @@ fn include_contents_without_max_bytes_is_not_reviewable() {
     fs::write(dir.join("a.ts"), "one\n").unwrap();
     let mutation = Mutation::new();
     let receipt = mutation
-        .apply_patch(&dir, &dir.join("a.ts"), "a.ts", true, "one\n", "two\n", None, None)
+        .apply_patch(
+            &dir,
+            &dir.join("a.ts"),
+            "a.ts",
+            true,
+            "one\n",
+            "two\n",
+            None,
+            None,
+        )
         .expect("apply");
     let error = mutation
         .preview_rewind_with(

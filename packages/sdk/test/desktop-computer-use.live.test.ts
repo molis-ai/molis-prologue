@@ -9,6 +9,7 @@ import {
   type PrologueError,
   type Runtime,
   type UiReadiness,
+  type ExactRef,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import {
@@ -109,6 +110,20 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
     }
   }
 
+  // A9：就绪检查与观察之间，人可能重新操作。只重试尚未产生动作的观察，保留有界等待。
+  async function observeWhenReady(ctx: TestContext, runtime: Runtime, desk: MacDesktopSurface, targetRef: ExactRef<"ui-target">) {
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+      await untilReady(ctx, desk, Math.max(0, deadline - Date.now()));
+      try {
+        return await runtime.surfaces.observe({ targetRef, kind: "window-metadata", nowMs: (await runtime.readClock()).wallTimeMs });
+      } catch (error) {
+        if (surfaceRefusalOf(error)?.reason !== "person-present") throw error;
+        if (Date.now() >= deadline) ctx.skip("not run: the person is using the desktop");
+      }
+    }
+  }
+
   it("**scope 就是系统自己报的 bundle id**：形状核过得去，大小写变体解析出来不相等（驱动于是拒），而且问一声不启动应用", async () => {
     const plist = execFileSync("/usr/bin/defaults", ["read", "/System/Applications/TextEdit.app/Contents/Info", "CFBundleIdentifier"], {
       encoding: "utf8",
@@ -167,12 +182,11 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
       undefined,
       [],
     );
-    await untilReady(ctx, desk);
     const runningBefore = await probe.running();
     const frontBefore = (await desk.state()).frontmost;
     const target = runtime.surfaces.attach(desk);
+    const seen = await observeWhenReady(ctx, runtime, desk, target.ref);
     const nowMs = (await runtime.readClock()).wallTimeMs;
-    const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
     const proposal = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "app", app: TEXTEDIT }, now: await runtime.readClock(), nowMs });
     expect(proposal.effect.proposal.subject).toEqual({ what: "surface", surface: "desktop", scope: TEXTEDIT, action: "app" });
     expect(proposal.decision.outcome).toBe("deny");
@@ -188,10 +202,9 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
 
   it("**对 TextEdit 的批准不盖「切到 Notes」**", async (ctx) => {
     const { runtime, desk } = await bench([ASK_ACTIONS]);
-    await untilReady(ctx, desk);
     const target = runtime.surfaces.attach(desk);
+    const seen = await observeWhenReady(ctx, runtime, desk, target.ref);
     const nowMs = (await runtime.readClock()).wallTimeMs;
-    const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
     runtime.effects.remember({ source: "user", effect: "approved", match: { what: "surface", surface: "desktop", scope: TEXTEDIT } });
     const toTextEdit = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "app", app: TEXTEDIT }, now: await runtime.readClock(), nowMs });
     const toNotes = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "app", app: NOTES }, now: await runtime.readClock(), nowMs });
@@ -209,11 +222,15 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
     cleanups.push(() => calc.cleanUp());
     if (await calc.running()) ctx.skip("not run: Calculator is already open; this test never touches what the person has open");
     const { runtime, desk } = await bench(ALLOW, undefined, [CALCULATOR]);
-    await untilReady(ctx, desk);
+    const perform = desk.perform.bind(desk);
+    let driverError: unknown;
+    desk.perform = async action => {
+      try { await perform(action); } catch (error) { driverError = error; throw error; }
+    };
     const started = Date.now();
     const target = runtime.surfaces.attach(desk);
     const clock = async () => (await runtime.readClock()).wallTimeMs;
-    const beforeSwitch = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs: await clock() });
+    const beforeSwitch = await observeWhenReady(ctx, runtime, desk, target.ref);
     expect(await desk.scope()).toBe(DESKTOP_NO_APP_SCOPE);
 
     // 切之前就从这一眼准备好一下点击——**切过之后它不该作数**。
@@ -232,7 +249,7 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
     expect(switching.effect.proposal.subject).toEqual({ what: "surface", surface: "desktop", scope: CALCULATOR, action: "app" });
     const switched = await runtime.surfaces.perform({ effectRef: switching.effect.ref, nowMs: await clock() });
     if (switched.refused !== undefined) ctx.skip(`not run: the desktop refused the switch (${switched.refused})`);
-    expect(switched.state).toBe("completed");
+    expect(switched.state, driverError instanceof Error ? driverError.message : undefined).toBe("completed");
     // **去系统那一侧核**：前台真的是计算器，scope 就是它的 bundle id，身份带着进程和窗口。
     expect((await desk.state()).frontmost).toBe(CALCULATOR);
     expect(await desk.scope()).toBe(CALCULATOR);

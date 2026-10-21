@@ -39,6 +39,9 @@ struct StoredEnvelope {
     secure: Option<SecureBody>,
 }
 
+/// One atomic batch item: kind, id, expected version, metadata and encrypted body input.
+pub type StorageBatchCommit = (String, String, u64, serde_json::Value, Option<Vec<u8>>);
+
 /// 交给 JS 的回执。**没有任何路径。**
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -301,7 +304,7 @@ impl Storage {
         let mut claims = WriteClaims(Vec::new());
         for path in paths {
             if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(|error| write_error(error))?;
+                fs::create_dir_all(parent).map_err(write_error)?;
             }
             match fs::OpenOptions::new()
                 .write(true)
@@ -391,7 +394,7 @@ impl Storage {
     /// 崩溃时的原子性**不在这一层**——那要日志。这里保证的是**失败可回滚**。
     pub fn commit_batch(
         &self,
-        items: Vec<(String, String, u64, serde_json::Value, Option<Vec<u8>>)>,
+        items: Vec<StorageBatchCommit>,
     ) -> Result<Vec<StorageRecord>, HostError> {
         let records = items
             .iter()

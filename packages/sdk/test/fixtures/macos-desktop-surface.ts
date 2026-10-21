@@ -435,9 +435,9 @@ function driver(): Driver {
           "/usr/bin/osascript",
           ["-l", "JavaScript", script, JSON.stringify({ op, ...args })],
           { timeout: 30_000, encoding: "utf8", cwd: dir },
-          (error, stdout) => {
+          (error, stdout, stderr) => {
             if (error !== null) {
-              reject(new Error(`the desktop driver failed: ${error.message.split("\n")[0] ?? ""}`));
+              reject(new Error(`the desktop driver failed during ${op}: ${stderr.trim() || error.message.split("\n")[0] || "unknown failure"}`));
               return;
             }
             try {

@@ -1,20 +1,27 @@
 //! 桌面 Host：握手、钥匙串写密钥、OpenAI-compatible HTTP 流。
 
+mod lease;
 mod mutation;
 mod processes;
-mod lease;
 
 /// 只给同 crate 的集成测试用的窄入口。**不是公开 API**——
 /// JS 侧永远经 Tauri 命令，不碰这些类型。
 pub mod testing {
-    pub use crate::mutation::{Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, PreviewRewindOptions, RewindPreview, RewindReceipt};
-    pub use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, GrantAccess, PathGrant, Processes};
     pub use crate::credential::{credential_delete, credential_replace, credential_write};
-    pub use crate::dispatch::{close, inspect, open, settle, DispatchPermit, DispatchProof};
+    pub use crate::dispatch::{DispatchPermit, DispatchProof, close, inspect, open, settle};
+    pub use crate::lease::{Lease, LeaseRecord, LeaseStore};
+    pub use crate::mutation::{
+        CheckpointSummary, Mutation, PatchReceipt, PathChangeReceipt, PreviewRewindOptions,
+        RewindPreview, RewindReceipt,
+    };
+    pub use crate::processes::{
+        BackgroundOutput, CommandGrants, CommandReceipt, GrantAccess, PathGrant, Processes,
+    };
     pub use crate::storage::Storage;
     /// 读取侧也要有行为证据：**摘要是这里算的**，命令层只是转发。
-    pub use crate::workspace::{authorize, read_text, read_text_up_to, search, WorkspaceFile, WorkspaceGrant};
-    pub use crate::lease::{Lease, LeaseRecord, LeaseStore};
+    pub use crate::workspace::{
+        WorkspaceFile, WorkspaceGrant, authorize, read_text, read_text_up_to, search,
+    };
 }
 
 mod credential;
@@ -28,30 +35,32 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use prologue_host_contract::{
-    AppIdentity, ClockReading, CredentialSnapshot, ExactRef, HandshakeReceipt,
-    HostCapabilityManifest, HostCapabilityState, HostCapabilityTable, HostError,
-    CredentialDestruction, ModelNetworkHandle, ModelNetworkInspect, ModelNetworkResponseInfo,
-    ProtocolVersion, StorageBatchItem,
+    AppIdentity, ClockReading, CredentialDestruction, CredentialSnapshot, ExactRef,
+    HandshakeReceipt, HostCapabilityManifest, HostCapabilityState, HostCapabilityTable, HostError,
+    ModelNetworkHandle, ModelNetworkInspect, ModelNetworkResponseInfo, ProtocolVersion,
+    StorageBatchItem,
 };
 
 mod workspace;
-pub use workspace::WorkspaceGrant;
-use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, Processes};
-use crate::mutation::{Mutation, CheckpointSummary, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt};
-use crate::storage::{Storage, StorageRecord};
-use crate::network_guard::{
-    check_redirect, check_target, CheckedTarget, NetworkAllowance, MAX_REDIRECTS,
+use crate::mutation::{
+    CheckpointSummary, Mutation, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt,
 };
-use base64::engine::general_purpose::STANDARD as BASE64;
+use crate::network_guard::{
+    CheckedTarget, MAX_REDIRECTS, NetworkAllowance, check_redirect, check_target,
+};
+use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, Processes};
+use crate::storage::{Storage, StorageRecord};
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::StreamExt;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::Method;
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use tauri::ipc::Channel;
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{AppHandle, Manager, Runtime, State};
 use tokio::sync::watch;
 use uuid::Uuid;
+pub use workspace::WorkspaceGrant;
 use zeroize::Zeroize;
 
 const KEYRING_SERVICE: &str = "prologue.credential";
@@ -355,7 +364,12 @@ fn network_allow(
         .network
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    *allowance = NetworkAllowance { model, web, mcp, loopback };
+    *allowance = NetworkAllowance {
+        model,
+        web,
+        mcp,
+        loopback,
+    };
     Ok(())
 }
 
@@ -371,12 +385,20 @@ fn with_store<T>(
 }
 
 #[tauri::command]
-fn storage_get(kind: String, id: String, state: State<'_, HostState>) -> Result<Option<StorageRecord>, HostError> {
+fn storage_get(
+    kind: String,
+    id: String,
+    state: State<'_, HostState>,
+) -> Result<Option<StorageRecord>, HostError> {
     with_store(&state, |store| store.get(&kind, &id))
 }
 
 #[tauri::command]
-fn storage_list(kind: String, limit: usize, state: State<'_, HostState>) -> Result<Vec<StorageRecord>, HostError> {
+fn storage_list(
+    kind: String,
+    limit: usize,
+    state: State<'_, HostState>,
+) -> Result<Vec<StorageRecord>, HostError> {
     with_store(&state, |store| store.list(&kind, limit))
 }
 
@@ -467,11 +489,19 @@ fn storage_discard(
 }
 
 #[tauri::command]
-fn storage_read_secure(kind: String, id: String, state: State<'_, HostState>) -> Result<Vec<u8>, HostError> {
+fn storage_read_secure(
+    kind: String,
+    id: String,
+    state: State<'_, HostState>,
+) -> Result<Vec<u8>, HostError> {
     with_store(&state, |store| store.read_secure(&kind, &id))
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Mirrors the existing Host wire operation; grouping would change its contract"
+)]
 fn workspace_apply_patch(
     root_ref: ExactRef,
     path: String,
@@ -523,9 +553,11 @@ fn workspace_preview_rewind(
         include_contents: include_contents == Some(true),
         max_bytes,
     };
-    state.mutation.preview_rewind_with(&root, &checkpoint_id, options, |path| {
-        crate::workspace::resolve_for_write(&root_ref, path, &state.roots)
-    })
+    state
+        .mutation
+        .preview_rewind_with(&root, &checkpoint_id, options, |path| {
+            crate::workspace::resolve_for_write(&root_ref, path, &state.roots)
+        })
 }
 
 #[tauri::command]
@@ -552,7 +584,9 @@ fn workspace_change_path(
         &root,
         &absolute,
         &path,
-        target.as_ref().map(|(absolute, path)| (absolute.as_path(), *path)),
+        target
+            .as_ref()
+            .map(|(absolute, path)| (absolute.as_path(), *path)),
         session_id.as_deref(),
         run_id.as_deref(),
     )
@@ -578,6 +612,10 @@ fn workspace_rewind(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Mirrors the existing Host wire operation; grouping would change its contract"
+)]
 fn workspace_start_background(
     root_ref: ExactRef,
     executable: String,
@@ -682,7 +720,10 @@ async fn lease_wait(
 ) -> Result<crate::lease::Lease, HostError> {
     use std::sync::atomic::{AtomicBool, Ordering};
     if wait_id.is_empty() || wait_id.len() > 128 {
-        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "Lease waitId is invalid."));
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "Lease waitId is invalid.",
+        ));
     }
     let flag = Arc::new(AtomicBool::new(false));
     {
@@ -691,14 +732,19 @@ async fn lease_wait(
             .lock()
             .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "Host state is poisoned."))?;
         if waits.contains_key(&wait_id) {
-            return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "That lease waitId is already waiting."));
+            return Err(HostError::new(
+                "RUNTIME_OPTIONS_INVALID",
+                "That lease waitId is already waiting.",
+            ));
         }
         waits.insert(wait_id.clone(), Arc::clone(&flag));
     }
     let leases = Arc::clone(&state.leases);
     let check = Arc::clone(&flag);
     let result = tauri::async_runtime::spawn_blocking(move || {
-        leases.wait(&resource, ttl_ms, timeout_ms, &|| check.load(Ordering::SeqCst))
+        leases.wait(&resource, ttl_ms, timeout_ms, &|| {
+            check.load(Ordering::SeqCst)
+        })
     })
     .await
     .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "The lease wait task did not finish."));
@@ -750,6 +796,10 @@ fn workspace_cancel_command(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Mirrors the existing Host wire operation; grouping would change its contract"
+)]
 async fn workspace_run_command(
     root_ref: ExactRef,
     executable: String,
@@ -787,7 +837,6 @@ fn read_clock(state: State<'_, HostState>) -> Result<ClockReading, HostError> {
 /// 给足余量即可；久到能被捡起来重放就失去意义了。
 const USE_TOKEN_TTL_MS: f64 = 60_000.0;
 
-
 /// 单调取号。**不复用**——复用的号码会让两笔回执撞成一个。
 fn next_dispatch(state: &State<'_, HostState>) -> Result<u64, HostError> {
     let mut held = state
@@ -816,7 +865,14 @@ fn dispatch_open(
 ) -> Result<dispatch::DispatchPermit, HostError> {
     let id = next_dispatch(&state)?;
     let now = state.started_at.elapsed().as_secs_f64() * 1000.0;
-    dispatch::open(&*store_of(&state)?, &fingerprint, &policy_receipt, ttl_ms, now, id)
+    dispatch::open(
+        &*store_of(&state)?,
+        &fingerprint,
+        &policy_receipt,
+        ttl_ms,
+        now,
+        id,
+    )
 }
 
 #[tauri::command]
@@ -863,7 +919,12 @@ fn credential_replace(
     expected_version: Option<u64>,
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
-    credential::credential_replace(credential_ref, secret, expected_version, &state.credential_write)
+    credential::credential_replace(
+        credential_ref,
+        secret,
+        expected_version,
+        &state.credential_write,
+    )
 }
 
 #[tauri::command]
@@ -875,7 +936,10 @@ fn credential_delete(
 }
 
 #[tauri::command]
-fn credential_inspect(credential_ref: ExactRef, label: String) -> Result<CredentialSnapshot, HostError> {
+fn credential_inspect(
+    credential_ref: ExactRef,
+    label: String,
+) -> Result<CredentialSnapshot, HostError> {
     if credential_ref.kind != "credential" {
         return Err(HostError::new(
             "RUNTIME_OPTIONS_INVALID",
@@ -902,6 +966,10 @@ fn credential_inspect(credential_ref: ExactRef, label: String) -> Result<Credent
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Mirrors the existing Host wire operation; grouping would change its contract"
+)]
 fn model_network_prepare(
     channel: String,
     endpoint: String,
@@ -1026,9 +1094,9 @@ fn send_network_event(
     on_frame: &Channel<ModelNetworkTransportEvent>,
     event: ModelNetworkTransportEvent,
 ) -> Result<(), HostError> {
-    on_frame.send(event).map_err(|_| {
-        HostError::new("MODEL_NETWORK_FAILED", "Could not deliver stream frames.")
-    })
+    on_frame
+        .send(event)
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Could not deliver stream frames."))
 }
 
 fn finish_network(
@@ -1072,9 +1140,9 @@ async fn model_network_execute(
             .calls
             .lock()
             .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-        let call = calls
-            .get(&handle.id)
-            .ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "Unknown model network handle."))?;
+        let call = calls.get(&handle.id).ok_or_else(|| {
+            HostError::new("MODEL_NETWORK_FAILED", "Unknown model network handle.")
+        })?;
         (
             call.endpoint.clone(),
             call.credential_origin.clone(),
@@ -1232,7 +1300,10 @@ async fn model_network_execute(
             on_frame
                 .send(ModelNetworkTransportEvent::Response { info })
                 .map_err(|_| {
-                    HostError::new("MODEL_NETWORK_FAILED", "Could not deliver response metadata.")
+                    HostError::new(
+                        "MODEL_NETWORK_FAILED",
+                        "Could not deliver response metadata.",
+                    )
                 })?;
         }
         if !response.status().is_success() && !with_response {
@@ -1369,16 +1440,18 @@ fn apply_auth_header(headers: &mut HeaderMap, scheme: &str, secret: &str) -> Res
     if scheme == "x-api-key" {
         headers.insert(
             HeaderName::from_static("x-api-key"),
-            HeaderValue::from_str(secret)
-                .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "x-api-key header was invalid."))?,
+            HeaderValue::from_str(secret).map_err(|_| {
+                HostError::new("MODEL_NETWORK_FAILED", "x-api-key header was invalid.")
+            })?,
         );
         return Ok(());
     }
     let mut auth = format!("Bearer {secret}");
     headers.insert(
         AUTHORIZATION,
-        HeaderValue::from_str(&auth)
-            .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Authorization header was invalid."))?,
+        HeaderValue::from_str(&auth).map_err(|_| {
+            HostError::new("MODEL_NETWORK_FAILED", "Authorization header was invalid.")
+        })?,
     );
     auth.zeroize();
     Ok(())
@@ -1393,10 +1466,18 @@ fn apply_extra_headers(
         if lower == "authorization" || lower == "x-api-key" || lower == "cookie" {
             continue;
         }
-        let header_name = HeaderName::from_bytes(name.as_bytes())
-            .map_err(|_| HostError::new("RUNTIME_OPTIONS_INVALID", "An extra header name was invalid."))?;
-        let header_value = HeaderValue::from_str(value)
-            .map_err(|_| HostError::new("RUNTIME_OPTIONS_INVALID", "An extra header value was invalid."))?;
+        let header_name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| {
+            HostError::new(
+                "RUNTIME_OPTIONS_INVALID",
+                "An extra header name was invalid.",
+            )
+        })?;
+        let header_value = HeaderValue::from_str(value).map_err(|_| {
+            HostError::new(
+                "RUNTIME_OPTIONS_INVALID",
+                "An extra header value was invalid.",
+            )
+        })?;
         headers.insert(header_name, header_value);
     }
     Ok(())
@@ -1407,10 +1488,10 @@ fn set_status(state: &HostState, id: &str, status: &str) -> Result<(), HostError
         .calls
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    if let Some(call) = calls.get_mut(id) {
-        if call.status != "cancelled" || status == "cancelled" {
-            call.status = status.to_string();
-        }
+    if let Some(call) = calls.get_mut(id)
+        && (call.status != "cancelled" || status == "cancelled")
+    {
+        call.status = status.to_string();
     }
     Ok(())
 }
@@ -1481,7 +1562,9 @@ struct Utf8Stream {
 
 impl Utf8Stream {
     fn new() -> Self {
-        Self { leftover: Vec::new() }
+        Self {
+            leftover: Vec::new(),
+        }
     }
 
     fn push(&mut self, bytes: &[u8]) -> String {
@@ -1517,11 +1600,9 @@ fn decode_utf8_prefix(buf: &mut Vec<u8>, finish: bool) -> String {
                         buf.drain(..skip);
                     }
                     None => {
-                        if finish {
-                            if !buf.is_empty() {
-                                out.push('\u{FFFD}');
-                                buf.clear();
-                            }
+                        if finish && !buf.is_empty() {
+                            out.push('\u{FFFD}');
+                            buf.clear();
                         }
                         return out;
                     }
@@ -1559,7 +1640,10 @@ pub fn authorize_workspace<R: Runtime>(
         )
     })?;
     let Some(text) = path.to_str() else {
-        return Err(HostError::new("RUNTIME_OPTIONS_INVALID", "path is required."));
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "path is required.",
+        ));
     };
     workspace::authorize(text.to_string(), &state.roots)
 }
@@ -1627,8 +1711,7 @@ fn current_platform() -> &'static str {
 #[cfg(test)]
 mod credential_to_network {
     use super::{
-        apply_auth_header, credential, ExactRef, HeaderMap, HeaderName, Mutex, Uuid,
-        AUTHORIZATION,
+        AUTHORIZATION, ExactRef, HeaderMap, HeaderName, Mutex, Uuid, apply_auth_header, credential,
     };
     use zeroize::Zeroize;
 
@@ -1668,8 +1751,8 @@ mod credential_to_network {
         }
 
         fn network_headers(&self, scheme: &str) -> HeaderMap {
-            let mut secret = credential::read_secret(&self.credential_ref.id)
-                .expect("production read_secret");
+            let mut secret =
+                credential::read_secret(&self.credential_ref.id).expect("production read_secret");
             let mut headers = HeaderMap::new();
             let applied = apply_auth_header(&mut headers, scheme, &secret);
             secret.zeroize();
@@ -1711,11 +1794,7 @@ mod credential_to_network {
         let held = SyntheticCredential::write(&secret);
 
         let api_headers = held.network_headers("x-api-key");
-        assert_header_matches(
-            &api_headers,
-            HeaderName::from_static("x-api-key"),
-            &secret,
-        );
+        assert_header_matches(&api_headers, HeaderName::from_static("x-api-key"), &secret);
 
         let bearer_headers = held.network_headers("bearer");
         let mut bearer_expected = format!("Bearer {secret}");

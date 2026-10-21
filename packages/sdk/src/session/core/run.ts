@@ -5,7 +5,6 @@ import {
   type ExactRef,
   type PrologueError,
 } from "../../kernel/core/index.js";
-import type { ModelAuthScheme, PrologueHost } from "../../host/core/index.js";
 import { visibleUnderPrivacy } from "./metadata.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import {
@@ -23,7 +22,7 @@ import {
   type UsageReceipt,
   type WireRequest,
 } from "../../model/core/index.js";
-import type { ModelEvent, StartRunInput, StreamParser } from "../../model/core/index.js";
+import type { ModelEvent, StartRunInput } from "../../model/core/index.js";
 
 /**
  * `tripped` 是**跑成了但不许放行**。

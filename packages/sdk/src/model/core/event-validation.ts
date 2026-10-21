@@ -1,0 +1,100 @@
+import { isPrologueError } from "../../kernel/core/index.js";
+import type { ModelEvent } from "./types.js";
+
+type Check = (value: unknown) => boolean;
+const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const text: Check = v => typeof v === "string";
+const number: Check = v => typeof v === "number" && Number.isFinite(v);
+const natural: Check = v => number(v) && Number.isInteger(v) && (v as number) >= 0;
+const boolean: Check = v => typeof v === "boolean";
+const oneOf = (...values: readonly unknown[]): Check => v => values.includes(v);
+const list = (check: Check): Check => v => Array.isArray(v) && v.every(check);
+const fields = (required: Readonly<Record<string, Check>>, optional: Readonly<Record<string, Check>> = {}): Check => v =>
+  object(v) && Object.entries(required).every(([key, check]) => check(v[key])) &&
+  Object.entries(optional).every(([key, check]) => v[key] === undefined || check(v[key]));
+const ref = (kind: string): Check => fields({ kind: oneOf(kind), id: text, revision: natural });
+const strings = list(text);
+const pointer = fields({ session: text, input: text });
+const source = oneOf("reported", "estimated", "unknown");
+const count = fields({ source }, { tokens: natural });
+const usage = fields({ input: count, output: count, cacheRead: count, cacheWrite: count,
+  cost: fields({ source }, { amount: number, currency: text }) });
+const target = fields({ protocol: text, model: text });
+const subagent = { ref: ref("subagent"), session: ref("session"), run: ref("run"), parentSession: ref("session"), parentRun: ref("run") };
+const about = { about: pointer };
+const error: Check = v => isPrologueError(v) && object(v) && text(v.safeMessage) &&
+  (v.status === undefined || (natural(v.status) && (v.status as number) >= 400 && (v.status as number) <= 599));
+const inputTarget: Check = v => object(v) && text(v.id) &&
+  (v.kind === "board-node" ? text(v.board) : oneOf("input", "app-ref", "todo", "pending")(v.kind));
+const handling = fields({
+  steerId: text,
+  treatment: oneOf("apply-now", "later-step", "new-task", "needs-clarification", "not-adopted", "answered", "noted", "merged"),
+  targets: list(inputTarget),
+  impacts: list(oneOf("objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint")),
+}, { kind: oneOf("supplement", "correction", "constraint", "request", "question"), note: text });
+
+/** Validate the payload vocabulary at external ledger admission, before trusting a projection.
+ * The exhaustive key map makes new event variants require an explicit admission rule.
+ */
+const payloads = {
+  "model-reported": fields({ model: text }),
+  prompt: fields({ role: oneOf("system", "user"), text, atMs: number }, {
+    steerId: text, source: oneOf("person", "app", "peer"), about: text, key: text,
+    carried: fields({}, { from: text }),
+  }),
+  "text-delta": fields({ text }),
+  "reasoning-delta": fields({ text }),
+  "steer-applied": fields({ steerId: text }),
+  "steer-read": fields({ steerIds: strings, callId: text }),
+  "steer-withdrawn": fields({ steerId: text }),
+  "inputs-acknowledged": fields({ items: list(handling) }, { callId: text, toolCallId: text }),
+  "tool-call": fields({ call: fields({ id: text, name: text, input: object }) }),
+  "tool-result": fields({ callId: text, name: text, text }, {
+    outcome: oneOf("returned", "failed"), errorCode: text, resourceRef: ref("resource"),
+  }),
+  unknown: fields({ frame: text }),
+  "command-receipt": fields({ callId: text, commandId: text, effectRef: ref("effect"), receiptRef: ref("resource") }),
+  fallback: fields({ from: text, to: text, why: text }),
+  "model-switched": fields({ from: target, to: target }),
+  "awaiting-approval": fields({ effectRef: ref("effect"), pendingRef: ref("pending"), why: text }, { character: text }),
+  "awaiting-input": fields({ pendingRef: ref("pending"), kind: oneOf("text", "single-choice", "confirmation", "questionnaire", "effect-approval"), why: text }, {
+    ...about,
+    origin: fields({}, { session: text, run: text, character: text, toolCall: text, modelCall: text,
+      step: fields({ board: text, node: text, generation: natural }) }),
+  }),
+  "pending-settled": fields({ pendingRef: ref("pending") }, about),
+  "pending-expired": fields({ pendingRef: ref("pending") }, about),
+  "pending-cancelled": fields({ pendingRef: ref("pending") }, about),
+  tripped: fields({ stage: oneOf("input", "output"), rail: text, why: text, railFailed: boolean }),
+  "inbound-flagged": fields({ kind: text, origin: text, rules: strings }),
+  "todo-changed": fields({ items: list(fields({ id: text, text, state: oneOf("pending", "in-progress", "done", "abandoned") }, { nodeRef: text })) }),
+  "memory-recalled": fields({ method: oneOf("pinned", "recall"), segmentation: oneOf("given", "cjk-bigram"),
+    injected: list(fields({ id: text, version: natural })), omitted: list(fields({ id: text, version: natural })), unavailable: strings }),
+  "circuit-tripped": fields({ reason: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural, why: text }),
+  usage: fields({ receipt: usage }),
+  "usage-recorded": fields({ callId: text, receipt: usage }),
+  "turn-changes": fields({ turn: natural, changes: list(fields({ path: text, byteLength: natural, digest: text, checkpointId: text })) }),
+  "handed-off": fields({ from: text, to: text, dropped: strings }, { why: text }),
+  "subagent-started": fields({ ...subagent, key: text }, { character: text, workspace: text }),
+  "subagent-ended": fields({ ...subagent, state: oneOf("completed", "failed", "cancelled") }, { workspace: text }),
+  "agent-control": fields({ state: oneOf("running", "pausing", "paused", "sleeping") }, { untilMs: number }),
+  "model-response-repair": fields({ reason: oneOf("tool-not-declared", "output-truncated", "stop-held", "input-unacknowledged") }),
+  "tools-found": fields({ names: strings }),
+  "run-recovered": fields({ atMs: number, transcript: oneOf("opening-only", "durable-prefix"),
+    operations: list(fields({ effect_id: text, kind: text, summary: text, outcome: oneOf("completed", "failed", "not-dispatched", "unknown") })),
+  }, { questions: list(fields({ ref: ref("pending"), kind: text, prompt: text }, { answered: oneOf(true) })) }),
+  "compaction-started": fields({}),
+  "compaction-usage-recorded": fields({ callId: text, receipt: usage }),
+  "compaction-skipped": fields({}, { usageRecorded: boolean }),
+  "compaction-failed": fields({ error }),
+  "compaction-cancelled": fields({}),
+  compacted: fields({ replaced: natural }, { usageRecorded: boolean }),
+  completed: fields({}, { stopReason: oneOf("end", "max-tokens", "tool-use", "refusal", "content-filter", "unknown"), yielded: list(ref("subagent")) }),
+  failed: fields({ error }),
+  cancelled: fields({}),
+} satisfies Record<ModelEvent["type"], Check>;
+
+export function isModelEvent(value: unknown): value is ModelEvent {
+  if (!object(value) || typeof value.type !== "string" || !Object.hasOwn(payloads, value.type)) return false;
+  return payloads[value.type as ModelEvent["type"]](value);
+}

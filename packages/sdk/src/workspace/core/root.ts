@@ -10,7 +10,7 @@ import type {
   WorkspaceWatch,
 } from "../../host/core/index.js";
 import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import type { PrologueHost, WorkspaceEntry, WorkspaceMatch } from "../../host/core/index.js";
+import type { WorkspaceEntry, WorkspaceMatch } from "../../host/core/index.js";
 import type { SandboxPosture } from "../../effect-policy/core/index.js";
 
 /**

@@ -4,8 +4,8 @@
 
 use serde_json::json;
 use std::path::PathBuf;
-use tauri::test::{mock_builder, mock_context, noop_assets};
 use tauri::WebviewWindowBuilder;
+use tauri::test::{mock_builder, mock_context, noop_assets};
 
 const COMMANDS: [&str; 4] = [
     "handshake",
@@ -72,7 +72,9 @@ fn invoke(
     })
 }
 
-fn window(app: &tauri::App<tauri::test::MockRuntime>) -> tauri::WebviewWindow<tauri::test::MockRuntime> {
+fn window(
+    app: &tauri::App<tauri::test::MockRuntime>,
+) -> tauri::WebviewWindow<tauri::test::MockRuntime> {
     WebviewWindowBuilder::new(app, "main", Default::default())
         .build()
         .expect("window")
@@ -170,14 +172,22 @@ fn public_authorize_fails_clearly_without_leaking_paths() {
     let handle = app.handle().clone();
     let error = prologue_host_tauri::authorize_workspace(&handle, missing.clone()).unwrap_err();
     assert_eq!(error.code(), "ROOT_NOT_FOUND");
-    assert!(!serde_json::to_string(&error).unwrap().contains(&missing.to_string_lossy().to_string()));
+    assert!(
+        !serde_json::to_string(&error)
+            .unwrap()
+            .contains(&missing.to_string_lossy().to_string())
+    );
 
     let file = temp_dir("file");
     let not_dir = file.join("note.txt");
     std::fs::write(&not_dir, "not a directory\n").unwrap();
     let error = prologue_host_tauri::authorize_workspace(&handle, not_dir.clone()).unwrap_err();
     assert_eq!(error.code(), "RUNTIME_OPTIONS_INVALID");
-    assert!(!serde_json::to_string(&error).unwrap().contains(&not_dir.to_string_lossy().to_string()));
+    assert!(
+        !serde_json::to_string(&error)
+            .unwrap()
+            .contains(&not_dir.to_string_lossy().to_string())
+    );
 
     std::fs::remove_dir_all(&file).ok();
 }
@@ -189,7 +199,11 @@ fn public_authorize_fails_when_the_plugin_is_missing() {
     let handle = app.handle().clone();
     let error = prologue_host_tauri::authorize_workspace(&handle, dir.clone()).unwrap_err();
     assert_eq!(error.code(), "HOST_TRANSPORT_UNAVAILABLE");
-    assert!(!serde_json::to_string(&error).unwrap().contains(&dir.to_string_lossy().to_string()));
+    assert!(
+        !serde_json::to_string(&error)
+            .unwrap()
+            .contains(&dir.to_string_lossy().to_string())
+    );
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -200,7 +214,8 @@ fn a_new_app_does_not_accept_another_apps_root_ref() {
 
     let first = app();
     let first_handle = first.handle().clone();
-    let grant = prologue_host_tauri::authorize_workspace(&first_handle, dir.clone()).expect("authorize");
+    let grant =
+        prologue_host_tauri::authorize_workspace(&first_handle, dir.clone()).expect("authorize");
 
     let second = app();
     let window = window(&second);

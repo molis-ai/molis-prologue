@@ -16,6 +16,10 @@
     "vitest": "4.1.10"
   },
   "scripts": {
-    "build": "pnpm --filter @prologue/sdk build"
+    "build": "pnpm --filter @prologue/sdk build",
+    "quality": "node scripts/quality.mjs",
+    "quality:api:update": "node scripts/public-api.mjs --update",
+    "quality:ratchet": "node scripts/quality-ratchet.mjs",
+    "quality:consumer": "node scripts/clean-consumer.mjs"
   }
 }

@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use prologue_host_contract::ModelNetworkResponseInfo;
 use serde_json::json;
-use tauri::test::{mock_builder, mock_context, noop_assets};
 use tauri::WebviewWindowBuilder;
+use tauri::test::{mock_builder, mock_context, noop_assets};
 
 const FRAME_CHANNEL: u32 = 1;
 
@@ -28,7 +28,8 @@ fn harness() -> (tauri::App<tauri::test::MockRuntime>, ChannelLog) {
         "model_network_inspect",
     ];
     let mut context = mock_context(noop_assets());
-    context.config_mut().identifier = format!("prologue.mcp.http.test.{}", uuid::Uuid::new_v4().as_u128());
+    context.config_mut().identifier =
+        format!("prologue.mcp.http.test.{}", uuid::Uuid::new_v4().as_u128());
     let mut allowed = std::collections::BTreeMap::new();
     for command in commands {
         allowed.insert(
@@ -91,7 +92,9 @@ fn invoke(
     })
 }
 
-fn window(app: &tauri::App<tauri::test::MockRuntime>) -> tauri::WebviewWindow<tauri::test::MockRuntime> {
+fn window(
+    app: &tauri::App<tauri::test::MockRuntime>,
+) -> tauri::WebviewWindow<tauri::test::MockRuntime> {
     WebviewWindowBuilder::new(app, "main", Default::default())
         .build()
         .expect("window")
@@ -115,7 +118,7 @@ fn ready(window: &tauri::WebviewWindow<tauri::test::MockRuntime>) {
 #[derive(Clone, Debug)]
 struct SeenRequest {
     method: String,
-    path: String,
+    _path: String,
     authorization: Option<String>,
 }
 
@@ -164,7 +167,7 @@ fn read_request(stream: &mut TcpStream) -> Option<(SeenRequest, Vec<u8>)> {
             return Some((
                 SeenRequest {
                     method,
-                    path,
+                    _path: path,
                     authorization: headers.get("authorization").cloned(),
                 },
                 body,
@@ -178,7 +181,9 @@ fn read_request(stream: &mut TcpStream) -> Option<(SeenRequest, Vec<u8>)> {
 }
 
 fn find_header_end(buf: &[u8]) -> Option<usize> {
-    buf.windows(4).position(|window| window == b"\r\n\r\n").map(|at| at + 4)
+    buf.windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .map(|at| at + 4)
 }
 
 fn start_loopback(
@@ -214,7 +219,10 @@ fn start_loopback(
 
 fn write_http(stream: &mut TcpStream, status: u16, headers: &[(&str, &str)], body: &[u8]) {
     let reason = if status == 200 { "OK" } else { "ERR" };
-    let mut head = format!("HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\n", body.len());
+    let mut head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\n",
+        body.len()
+    );
     for (name, value) in headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
@@ -313,7 +321,12 @@ fn execute_mcp(
 #[test]
 fn unauthenticated_mcp_roundtrip_does_not_read_keychain() {
     let (port, seen, stop) = start_loopback(|_request, stream| {
-        write_http(stream, 200, &[("Content-Type", "application/json")], b"{\"ok\":true}");
+        write_http(
+            stream,
+            200,
+            &[("Content-Type", "application/json")],
+            b"{\"ok\":true}",
+        );
     });
     let (app, events) = harness();
     let window = window(&app);
@@ -405,7 +418,12 @@ fn duplicate_execute_dispatches_once() {
     let error = second.expect_err("spent");
     assert_eq!(error["code"], "CREDENTIAL_USE_TOKEN_SPENT");
     assert_eq!(seen.lock().expect("s").len(), 1);
-    let inspected = invoke(&window, "model_network_inspect", json!({ "handle": { "id": id } })).expect("inspect");
+    let inspected = invoke(
+        &window,
+        "model_network_inspect",
+        json!({ "handle": { "id": id } }),
+    )
+    .expect("inspect");
     assert_eq!(inspected["status"], "completed");
 }
 
@@ -418,14 +436,24 @@ fn cancel_before_execute_is_zero_outbound() {
     let window = window(&app);
     ready(&window);
     let id = prepare_mcp(&window, port, "POST");
-    invoke(&window, "model_network_cancel", json!({ "handle": { "id": id } })).expect("cancel");
+    invoke(
+        &window,
+        "model_network_cancel",
+        json!({ "handle": { "id": id } }),
+    )
+    .expect("cancel");
     let outcome = execute_mcp(&window, &id).expect("execute");
     stop.store(true, Ordering::SeqCst);
     assert_eq!(outcome, "cancelled");
     assert_eq!(seen.lock().expect("s").len(), 0);
     assert_eq!(frames_of(&events), "");
     assert_eq!(finished_of(&events), vec!["cancelled".to_string()]);
-    let inspected = invoke(&window, "model_network_inspect", json!({ "handle": { "id": id } })).expect("inspect");
+    let inspected = invoke(
+        &window,
+        "model_network_inspect",
+        json!({ "handle": { "id": id } }),
+    )
+    .expect("inspect");
     assert_eq!(inspected["status"], "cancelled");
     assert_eq!(inspected["dispatched"], false);
 }
@@ -461,7 +489,11 @@ fn cancel_during_execute_drops_late_frames() {
             }
             thread::sleep(Duration::from_millis(10));
         }
-        let _ = invoke(&window2, "model_network_cancel", json!({ "handle": { "id": id2 } }));
+        let _ = invoke(
+            &window2,
+            "model_network_cancel",
+            json!({ "handle": { "id": id2 } }),
+        );
     });
     let outcome = execute_mcp(&window, &id).expect("execute");
     thread::sleep(Duration::from_millis(250));
@@ -470,7 +502,12 @@ fn cancel_during_execute_drops_late_frames() {
     assert!(!frames_of(&events).contains("LATE"));
     assert_eq!(finished_of(&events), vec!["cancelled".to_string()]);
     assert_ne!(finished_of(&events), vec!["completed".to_string()]);
-    let inspected = invoke(&window, "model_network_inspect", json!({ "handle": { "id": id } })).expect("inspect");
+    let inspected = invoke(
+        &window,
+        "model_network_inspect",
+        json!({ "handle": { "id": id } }),
+    )
+    .expect("inspect");
     assert_eq!(inspected["status"], "cancelled");
 }
 
@@ -540,7 +577,12 @@ fn delete_is_mcp_only() {
     assert_eq!(outcome, "completed");
     assert_eq!(meta_of(&events).last().map(|one| one.status), Some(405));
     assert_eq!(finished_of(&events), vec!["completed".to_string()]);
-    assert!(seen.lock().expect("s").iter().any(|one| one.method == "DELETE"));
+    assert!(
+        seen.lock()
+            .expect("s")
+            .iter()
+            .any(|one| one.method == "DELETE")
+    );
 }
 
 #[test]
@@ -567,7 +609,12 @@ fn oversized_mcp_session_header_finishes_inspect_not_running() {
     assert_eq!(error["code"], "MODEL_NETWORK_FAILED");
     assert!(!error.to_string().contains(&session));
     assert!(finished_of(&events).is_empty());
-    let inspected = invoke(&window, "model_network_inspect", json!({ "handle": { "id": id } })).expect("inspect");
+    let inspected = invoke(
+        &window,
+        "model_network_inspect",
+        json!({ "handle": { "id": id } }),
+    )
+    .expect("inspect");
     assert_eq!(inspected["status"], "failed");
     assert_ne!(inspected["status"], "running");
     assert_eq!(inspected["dispatched"], true);
@@ -596,7 +643,10 @@ fn unrequested_metadata_is_not_emitted() {
     assert!(meta_of(&events).is_empty());
     assert_eq!(frames_of(&events), "plain-body");
     assert_eq!(finished_of(&events), vec!["completed".to_string()]);
-    assert_eq!(event_types(&events).first().map(String::as_str), Some("chunk"));
+    assert_eq!(
+        event_types(&events).first().map(String::as_str),
+        Some("chunk")
+    );
 }
 
 #[test]

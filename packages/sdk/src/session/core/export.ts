@@ -1,7 +1,8 @@
-import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
-import type { ModelEvent } from "../../model/core/index.js";
+import { createPrologueError, fingerprintText, isPrologueError, mintRef } from "../../kernel/core/index.js";
+import { assertStorageSegment } from "../../host/core/index.js";
+import { isModelEvent, type ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType } from "./run.js";
-import type { SessionEntry } from "./entries.js";
+import { assertEntryInput, type EntryLimits, type SessionEntry } from "./entries.js";
 
 /** 包的格式版本。**认不出来就失败**，不猜着读。 */
 export const EXPORT_FORMAT_VERSION = 1;
@@ -152,7 +153,16 @@ export function buildExport(input: {
  * 认不出的版本、对不上的摘要都是**失败**——半懂不懂地导进去，会让人
  * 以为拿回了一份完整的会话。
  */
-export function readExport(value: unknown): SessionExport {
+export function readExport(value: unknown, limits: EntryLimits = { maxEntries: Number.MAX_SAFE_INTEGER, maxEntryBytes: Number.MAX_SAFE_INTEGER }): SessionExport {
+  try {
+    return validateExport(structuredClone(value), limits);
+  } catch (error) {
+    if (isPrologueError(error) && error.code === "SESSION_EXPORT_INVALID") throw error;
+    throw createPrologueError("SESSION_EXPORT_INVALID", "That session export has invalid contents; nothing was imported.");
+  }
+}
+
+function validateExport(value: unknown, limits: EntryLimits): SessionExport {
   const held = value as Partial<SessionExport> | null;
   if (held === null || typeof held !== "object") {
     throw createPrologueError("SESSION_EXPORT_INVALID", "That is not a session export package.");
@@ -183,15 +193,27 @@ export function readExport(value: unknown): SessionExport {
       "That export package's digest does not match its contents; it was not imported.",
     );
   }
+  const ids = new Set<string>();
+  mintRef("session", held.sessionId);
   // 逐账校验：包自称完整会话，每一本账都必须以终态结尾——
   // 没跑完的账落成 `completed` 就是编造（见 `adoptRun`）。
   for (const run of held.runs) {
+    if (run === null || typeof run !== "object" || typeof run.runId !== "string" || ids.has(run.runId)) {
+      throw createPrologueError("SESSION_EXPORT_INVALID", "Run identities must be present and unique.");
+    }
+    mintRef("run", run.runId);
+    assertStorageSegment(run.runId, "id");
+    if (run.runId.includes("~")) throw createPrologueError("SESSION_EXPORT_INVALID", "Invalid run identity.");
+    ids.add(run.runId);
     const events = (run as { events?: unknown } | undefined)?.events;
     if (!Array.isArray(events) || events.length === 0) {
       throw createPrologueError(
         "SESSION_EXPORT_INVALID",
         "That export package holds a run without a terminal event; it was not imported.",
       );
+    }
+    if (!events.every(isModelEvent) || events.slice(0, -1).some(event => isTerminalEventType(event.type))) {
+      throw createPrologueError("SESSION_EXPORT_INVALID", "A run contains an invalid event or events after its terminal.");
     }
     const last = events[events.length - 1] as { type?: unknown } | undefined;
     if (last === undefined || typeof last.type !== "string" || !isTerminalEventType(last.type)) {
@@ -201,5 +223,14 @@ export function readExport(value: unknown): SessionExport {
       );
     }
   }
-  return held as SessionExport;
+  for (const [index, entry] of (held.entries ?? []).entries()) {
+    if (entry === null || typeof entry !== "object" || !Number.isInteger(entry.seq) || entry.seq < 1 ||
+      !Number.isFinite(entry.atMs)) throw createPrologueError("SESSION_EXPORT_INVALID", "Invalid entry identity or time.");
+    assertEntryInput(entry, limits, index);
+    if (entry.about !== undefined && !ids.has(entry.about.run.id)) {
+      throw createPrologueError("SESSION_EXPORT_INVALID", "An entry refers to a run outside this package.");
+    }
+  }
+  // Own the accepted package across asynchronous writes; caller mutation cannot change it after validation.
+  return JSON.parse(JSON.stringify(held)) as SessionExport;
 }
