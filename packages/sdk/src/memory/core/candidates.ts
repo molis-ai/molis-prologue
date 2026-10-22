@@ -1,4 +1,4 @@
-import { createPrologueError, stableStringify, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import {
   assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation,
   type MemoryApproval, type MemoryChange, type MemoryEntry, type MemoryMeta,
@@ -372,7 +372,10 @@ class CandidateView implements CandidateBox {
       assertMemoryMutation(options);
       assertMemoryMutation({ ...options, expectedVersion: target.expectedVersion });
       assertMemoryChange(target.change);
-      options = { ...options }; by = { ...by }; target = { ...target, change: JSON.parse(stableStringify(target.change)) as MemoryChange };
+      ref = validateExactRef(ref, "memory-candidate");
+      const targetRef = validateExactRef(target.ref, "memory");
+      if (targetRef.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory mutation needs its canonical reference.");
+      options = { ...options }; by = { ...by }; target = { ...target, ref: targetRef, change: JSON.parse(stableStringify(target.change)) as MemoryChange };
       return this.records.enqueue(async () => {
         let row = await this.records.load(ref);
         assertMemoryMeta({ approvedBy: by });

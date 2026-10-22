@@ -1,5 +1,5 @@
 import { createPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
-import type { MemoryApproval, MemoryMeta, MemoryScope } from "./memory-record.js";
+import type { MemoryApproval, MemoryBusinessKey, MemoryMeta, MemoryScope } from "./memory-record.js";
 import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, ResolvedMemoryPolicy } from "./policy.js";
 
 /** Runtime binds these facts; query and model arguments cannot replace them. */
@@ -17,6 +17,7 @@ export interface MemoryAccessTarget {
   readonly scope: MemoryScope;
   readonly owner: string;
   readonly namespace?: string;
+  readonly key?: MemoryBusinessKey;
   readonly kind?: string;
   readonly classification?: MemoryClassification;
   readonly sessionRef?: ExactRef<"session">;
@@ -36,6 +37,7 @@ export interface MemoryAccessRequest {
   readonly target: MemoryAccessTarget;
   readonly before?: MemoryAccessTarget;
   readonly readMode?: "explicit" | "task";
+  readonly writeMode?: "append" | "reject" | "replace";
 }
 export interface MemoryAuthorizationRequest extends MemoryAccessRequest {
   readonly appId: string;
@@ -103,6 +105,8 @@ export function createMemoryAccess(input: {
     if (!policy.actions.includes(request.action) && !(reclassify && policy.actions.includes("manage-read"))) denied();
     if (request.action === "read" && !policy.read.modes.includes(request.readMode ?? "task")) denied();
     if (["save", "propose", "accept", "promote"].includes(request.action) && !before) {
+      if (target.key !== undefined && !policy.write.keyDomains.includes(target.key.domain)) denied();
+      if (request.writeMode !== undefined && !policy.write.modes.includes(request.writeMode)) denied();
       if (policy.write.sources !== undefined && (target.source === undefined || !policy.write.sources.includes(target.source))) denied();
       if (request.action === "promote" && (target.approvedBy?.by !== "policy" || policy.write.approval !== "person-or-policy")) denied();
       if (request.action === "accept" && target.approvedBy?.by !== "person") denied();
@@ -130,7 +134,8 @@ export function createMemoryAccess(input: {
       if (context!.purpose === "task" && request.action !== "read" && request.action !== "propose") denied();
       if (request.target.ref.kind === "memory-candidate" && request.action === "read") denied();
       if (request.before !== undefined && (request.before.scope !== request.target.scope || request.before.owner !== request.target.owner
-        || request.before.namespace !== request.target.namespace)) denied();
+        || request.before.namespace !== request.target.namespace
+        || stableStringify(request.before.key) !== stableStringify(request.target.key))) denied();
       const policy = checkPolicy(request, request.target, false);
       if (request.before !== undefined) checkPolicy(request, request.before, true);
       return policy;
@@ -171,9 +176,11 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
 export function memoryAccessTarget(entry: {
   readonly ref: MemoryAccessTarget["ref"]; readonly version: number; readonly scope: MemoryScope; readonly owner: string;
   readonly meta: MemoryMeta; readonly createdAtMs: number; readonly tombstoned?: boolean; readonly paused?: unknown;
+  readonly key?: MemoryBusinessKey;
 }, deletedIdentity?: Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">): MemoryAccessTarget {
   const meta: MemoryMeta = entry.tombstoned ? deletedIdentity ?? {} : entry.meta;
   return copy({ ref: entry.ref, version: entry.version, scope: entry.scope, owner: entry.owner,
+    key: entry.key,
     namespace: meta.namespace, kind: meta.kind, classification: meta.classification, sessionRef: meta.sessionRef,
     source: meta.source, basis: meta.basis, approvedBy: meta.approvedBy, createdAtMs: entry.createdAtMs,
     expiresAtMs: meta.expiresAtMs, paused: entry.paused !== undefined, tombstoned: entry.tombstoned ?? false,

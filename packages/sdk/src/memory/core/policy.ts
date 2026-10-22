@@ -77,6 +77,7 @@ export interface MemoryPolicyRecipe {
     approval?: MemoryApprovalRequirement;
     sources?: readonly string[];
     keyDomains?: readonly string[];
+    modes?: readonly ("append" | "reject" | "replace")[];
   }>;
   readonly budgets?: Partial<MemoryPolicyBudgets>;
   readonly retention?: Readonly<{ mode?: MemoryRetentionMode; maxTtlMs?: number }>;
@@ -93,6 +94,7 @@ export interface MemoryPolicyLimits {
 }
 export interface MemoryPolicyConfig {
   readonly version: number;
+  readonly keyDomains?: readonly string[];
   readonly taxonomy: MemoryTaxonomy;
   readonly preset?: MemoryPreset;
   readonly matrix: Readonly<{ default?: MemoryPolicyRecipe; rows?: readonly MemoryPolicyRow[] }>;
@@ -123,7 +125,7 @@ export interface ResolvedMemoryPolicy {
   readonly actions: readonly MemoryPolicyAction[];
   readonly formation: readonly MemoryFormationTrigger[];
   readonly read: Readonly<{ modes: readonly MemoryReadMode[]; algorithm?: string; visible: MemoryClassFilter }>;
-  readonly write: Readonly<{ classes: MemoryClassFilter; approval: MemoryApprovalRequirement; sources?: readonly string[]; keyDomains?: readonly string[] }>;
+  readonly write: Readonly<{ classes: MemoryClassFilter; approval: MemoryApprovalRequirement; sources?: readonly string[]; keyDomains: readonly string[]; modes: readonly ("append" | "reject" | "replace")[] }>;
   readonly budgets: Partial<MemoryPolicyBudgets>;
   readonly retention: Readonly<{ mode: MemoryRetentionMode; maxTtlMs?: number }>;
 }
@@ -265,6 +267,7 @@ function intersect(left: MemoryPolicyRecipe, right: MemoryPolicyRecipe): MemoryP
       approval: left.write?.approval === "person" || right.write?.approval === "person" ? "person" : left.write?.approval ?? right.write?.approval,
       sources: intersection(left.write?.sources, right.write?.sources),
       keyDomains: intersection(left.write?.keyDomains, right.write?.keyDomains),
+      modes: intersection(left.write?.modes, right.write?.modes),
     }),
     budgets,
     retention: clean({ mode: left.retention?.mode ?? right.retention?.mode, ...(Number.isFinite(ttl) ? { maxTtlMs: ttl } : {}) }),
@@ -319,12 +322,13 @@ function checkPromotion(assembly: MemoryPolicyAssembly): void {
 
 /** Validate the App vocabulary and every declared recipe before freezing their shared definition. */
 function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly): PolicyDefinition {
-  object(input, ["version", "taxonomy", "preset", "matrix", "budgets", "limits"], "config");
+  object(input, ["version", "taxonomy", "preset", "matrix", "budgets", "limits", "keyDomains"], "config");
   integer(input.version, "version", 1);
   if (input.preset !== undefined && !Object.hasOwn(PRESETS, input.preset)) invalid("preset");
   const limits: MemoryPolicyLimits = { ...DEFAULT_MEMORY_POLICY_LIMITS, ...clean(input.limits ?? {}) };
   if (input.limits !== undefined) object(input.limits, Object.keys(DEFAULT_MEMORY_POLICY_LIMITS), "limits");
   for (const [key, value] of Object.entries(limits)) integer(value, `limits.${key}`, key === "maxExtraDimensions" ? 0 : 1);
+  if (input.keyDomains !== undefined) list(input.keyDomains, "keyDomains", limits.maxValuesPerDimension);
   const taxonomy = input.taxonomy;
   object(taxonomy, ["version", "scenes", "kinds", "lifecycles", "extra"], "taxonomy");
   integer(taxonomy.version, "taxonomy.version", 1);
@@ -404,10 +408,12 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
       if (recipe.read.visible !== undefined) checkFilter(recipe.read.visible);
     }
     if (recipe.write !== undefined) {
-      object(recipe.write, ["classes", "approval", "sources", "keyDomains"], "write");
+      object(recipe.write, ["classes", "approval", "sources", "keyDomains", "modes"], "write");
       if (recipe.write.classes !== undefined) checkFilter(recipe.write.classes);
       if (recipe.write.approval !== undefined && recipe.write.approval !== "person" && recipe.write.approval !== "person-or-policy") invalid("write.approval");
-      for (const key of ["sources", "keyDomains"] as const) if (recipe.write[key] !== undefined) list(recipe.write[key], `write.${key}`, limits.maxValuesPerDimension);
+      if (recipe.write.sources !== undefined) list(recipe.write.sources, "write.sources", limits.maxValuesPerDimension);
+      if (recipe.write.keyDomains !== undefined) list(recipe.write.keyDomains, "write.keyDomains", limits.maxValuesPerDimension, input.keyDomains ?? []);
+      if (recipe.write.modes !== undefined) list(recipe.write.modes, "write.modes", 3, ["append", "reject", "replace"]);
     }
     if (recipe.budgets !== undefined) checkBudgets(recipe.budgets);
     if (recipe.retention !== undefined) {
@@ -562,7 +568,7 @@ function resolvePolicy(matrix: CompiledMatrix, context: MemoryPolicyContext, res
     matchedRows: matches.map(({ row }) => row.id).sort(), usedDefault: matches.length === 0 && config.matrix.default !== undefined,
     actions, formation: actions.includes("propose") ? result.formation ?? [] : [],
     read: { modes, ...(result.read?.algorithm === undefined ? {} : { algorithm: result.read.algorithm }), visible: result.read?.visible ?? {} },
-    write: { classes: result.write?.classes ?? {}, approval: result.write?.approval ?? "person", ...(result.write?.sources === undefined ? {} : { sources: result.write.sources }), ...(result.write?.keyDomains === undefined ? {} : { keyDomains: result.write.keyDomains }) },
+    write: { classes: result.write?.classes ?? {}, approval: result.write?.approval ?? "person", ...(result.write?.sources === undefined ? {} : { sources: result.write.sources }), keyDomains: result.write?.keyDomains ?? [], modes: result.write?.modes ?? ["append"] },
     budgets: result.budgets ?? {},
     retention: { mode: retentionMode, ...(result.retention?.maxTtlMs === undefined ? {} : { maxTtlMs: result.retention.maxTtlMs }) },
   });

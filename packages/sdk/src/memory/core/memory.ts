@@ -14,7 +14,8 @@ type MemoryRowStore,type MemoryScope
 export {
 assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,
 type MemoryApproval,type MemoryChange,type MemoryEntry,type MemoryInput,type MemoryMeta,
-type MemoryMutationOptions,type MemoryRowStore,type MemoryScope,type MemoryStoredRow,type StoredMemory
+type MemoryMutationOptions,type MemoryRowStore,type MemoryScope,type MemoryStoredRow,type StoredMemory,
+type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type MemoryKeyReplaceInput
 } from "./memory-record.js";
 
 import { CLOSED_MEMORY_ACCESS,createMemoryAccess,type MemoryAccess,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";

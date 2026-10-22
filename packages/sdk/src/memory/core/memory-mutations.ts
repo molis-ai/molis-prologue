@@ -1,4 +1,4 @@
-import { createPrologueError,isPrologueError,mintRef,stableStringify,type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError,isPrologueError,mintRef,stableStringify,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget,type MemoryAccess } from "./access.js";
 import {
 assertMemoryChange,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
@@ -8,13 +8,21 @@ type MemoryDeletedIdentity,
 type MemoryEntry,type MemoryInput,type MemoryMeta,type MemoryMutationOptions
 } from "./memory-record.js";
 import { MemoryRecords,type Held } from "./memory-storage.js";
+import { assertMemoryWriteMode, businessMemoryId } from "./business-key.js";
+import type { MemoryAppendInput, MemoryKeyCreateInput, MemoryKeyReplaceInput, StoredMemory } from "./memory-record.js";
 
 export type MemoryCommand =
     | { readonly kind: "update"; readonly change: MemoryChange }
+    | { readonly kind: "replace"; readonly change: MemoryChange; readonly tags: readonly string[] }
     | { readonly kind: "setMeta"; readonly meta: MemoryMeta }
     | { readonly kind: "pause"; readonly reason: string }
     | { readonly kind: "resume" | "remove" | "purge" };
 
+function fixedMemoryRef(ref: ExactRef<"memory">): ExactRef<"memory"> {
+  const exact = validateExactRef(ref, "memory");
+  if (exact.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory mutation needs its canonical reference.");
+  return exact;
+}
 
 /** Conditional mutations share the record owner queue and commit guard. */
 export class MemoryMutations {
@@ -22,15 +30,15 @@ export class MemoryMutations {
   prepareMemoryChange = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions) => {
     this.access.assertAvailable();
     assertMemoryMutation(options);
-    if (command.kind === "update") assertMemoryChange(command.change);
+    if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
     if (command.kind === "pause" && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "A pause needs a reason of at most 200 characters.");
     }
-    const suppliedMeta = command.kind === "update" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
+    const suppliedMeta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
     if (suppliedMeta !== undefined) assertMemoryMeta(suppliedMeta);
     const normalized = stableStringify(command);
     command = JSON.parse(normalized) as MemoryCommand;
-    const meta = command.kind === "update" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
+    const meta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
     const matches = (found: Held): boolean => {
       const last = found.lastOperation;
       if (last?.id !== options.operationId) return false;
@@ -43,7 +51,8 @@ export class MemoryMutations {
     if (found === undefined) throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
     const action = command.kind === "remove" || command.kind === "purge" ? "delete" : this.action;
     const before = memoryAccessTarget(found.entry, found.deletedIdentity);
-    if (matches(found)) { await this.access.check({ action, target: before }); return { replayed: found.entry } as const; }
+    const writeMode = found.entry.key !== undefined && ["update", "replace", "setMeta"].includes(command.kind) ? "replace" as const : undefined;
+    if (matches(found)) { await this.access.check({ action, target: before, ...(writeMode === undefined ? {} : { writeMode }) }); return { replayed: found.entry } as const; }
     await this.access.check({ action: action === "delete" ? "delete" : "manage-read", target: before });
     if (found.entry.version !== options.expectedVersion) {
       throw memoryMutationConflict(found.entry, found.lastOperation, options);
@@ -57,18 +66,20 @@ export class MemoryMutations {
     checkMemoryCancellation(options.signal);
     const at = await this.records.clock();
     let next: MemoryEntry = { ...found.entry, version: found.entry.version + 1, updatedAtMs: at };
-    if (command.kind === "update") next = { ...next, text: command.change.text,
+    if (command.kind === "update" || command.kind === "replace") next = { ...next, text: command.change.text,
       ...(command.change.origin === undefined ? {} : { origin: command.change.origin }),
+      ...(command.kind === "replace" ? { tags: [...command.tags] } : {}),
       ...(meta === undefined ? {} : { meta: Object.freeze({ ...meta }) }) };
     else if (command.kind === "setMeta") next = { ...next, meta: Object.freeze({ ...command.meta }) };
     else if (command.kind === "pause") next = { ...next, paused: { reason: command.reason, atMs: at } };
     else if (command.kind === "resume") { const { paused: _ignored, ...rest } = next; next = rest; }
     else {
-      const { paused: _ignored, ...rest } = next;
+      const { paused: _ignored, supersedes: _supersedes, ...rest } = next;
       next = { ...rest, tombstoned: true, text: "", origin: "", tags: [], meta: {} };
     }
+    if (writeMode === "replace") next = { ...next, supersedes: { ref: found.entry.ref, version: found.entry.version } };
     const deletedIdentity = next.tombstoned ? found.deletedIdentity ?? Object.fromEntries(Object.entries(found.entry.meta).filter(([key]) => ["namespace", "kind", "classification", "sessionRef"].includes(key))) as MemoryDeletedIdentity : undefined;
-    const guard = async (): Promise<void> => { await this.access.check({ action, target: memoryAccessTarget(next, deletedIdentity), before }); };
+    const guard = async (): Promise<void> => { await this.access.check({ action, target: memoryAccessTarget(next, deletedIdentity), before, ...(writeMode === undefined ? {} : { writeMode }) }); };
     await guard();
     const lastOperation = { id: options.operationId, expectedVersion: options.expectedVersion, kind: command.kind, input: normalized };
     checkMemoryCancellation(options.signal);
@@ -78,7 +89,7 @@ export class MemoryMutations {
   mutate = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions): Promise<MemoryEntry> => {
     const prepared = await this.prepareMemoryChange(ref, command, options);
     if ("replayed" in prepared) return prepared.replayed;
-    const { found, matches, guard, lastOperation, deletedIdentity, action } = prepared;
+    const { found, matches, guard, lastOperation, deletedIdentity } = prepared;
     let next = prepared.next;
     let storageAt: number | undefined;
     try {
@@ -89,7 +100,9 @@ export class MemoryMutations {
     } catch (error) {
       // 回执丢失或同操作并发：只重读确认，不重发目标写入。
       const current = await this.records.reread(ref);
-      if (current !== undefined && matches(current)) { await this.access.check({ action, target: memoryAccessTarget(current.entry, current.deletedIdentity) }); return current.entry; }
+      if (current !== undefined && matches(current)) {
+        await guard(); return current.entry;
+      }
       if (current !== undefined) {
         const conflict = memoryMutationConflict(current.entry, current.lastOperation, options);
         if (isUncommittedMemoryMutation(conflict)) throw conflict;
@@ -105,8 +118,9 @@ export class MemoryMutations {
   };
 
   enqueue = (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions): Promise<MemoryEntry> => {
+    ref = fixedMemoryRef(ref);
     assertMemoryMutation(options);
-    const meta = command.kind === "update" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
+    const meta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
     if (meta !== undefined) assertMemoryMeta(meta);
     const fixed = JSON.parse(stableStringify(command)) as MemoryCommand;
     const condition = { ...options };
@@ -115,13 +129,14 @@ export class MemoryMutations {
 
   normalizeCreation(request: MemoryInput): MemoryInput {
     this.access.assertAvailable();
+    assertMemoryWriteMode(request);
     const meta = this.access.prepareNew(request.meta ?? {});
     assertMemoryMeta(meta);
     return { ...JSON.parse(stableStringify({ ...request, meta, signal: undefined })) as MemoryInput,
       ...(request.signal === undefined ? {} : { signal: request.signal }) };
   }
 
-  prepareCreation = async (request: MemoryInput) => {
+  prepareCreation = async (request: MemoryAppendInput | MemoryKeyCreateInput) => {
         if (request.text.trim().length < 1) {
           throw createPrologueError("MEMORY_NOT_FOUND", "A memory entry needs text.");
         }
@@ -138,11 +153,14 @@ export class MemoryMutations {
           throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory creation key must be nonempty text.");
         }
         const owner = encodeMemoryOwner(request.owner);
-        const id = key === undefined ? this.records.input.newId() : `once.${request.scope}.${owner.length}.${owner}.${encodeMemoryOwner(key)}`;
+        const id = request.mode === "reject" ? await businessMemoryId({ ...request, namespace: request.meta?.namespace })
+          : key === undefined ? this.records.input.newId() : `once.${request.scope}.${owner.length}.${owner}.${encodeMemoryOwner(key)}`;
+        const lastOperation: StoredMemory["lastOperation"] = request.mode === "reject"
+          ? { id: request.operationId, expectedVersion: 0, kind: "create", input: stableStringify({ ...request, signal: undefined }) } : undefined;
         const creationInput = key === undefined ? undefined : stableStringify({ scope: request.scope, owner: request.owner, text: request.text, origin: request.origin, tags: request.tags ?? [], meta: request.meta ?? {} });
         if (creationInput !== undefined) {
           const existing = await this.records.existingCreation(id, request, creationInput);
-          if (existing !== undefined) { await this.access.check({ action: this.action, target: memoryAccessTarget(existing) }); return { entry: existing, existing: true, id, creationInput, guard: async (): Promise<void> => { await this.access.check({ action: this.action, target: memoryAccessTarget(existing) }); } }; }
+          if (existing !== undefined) { await this.access.check({ action: this.action, writeMode: "append", target: memoryAccessTarget(existing) }); return { entry: existing, existing: true, id, creationInput, lastOperation, guard: async (): Promise<void> => { await this.access.check({ action: this.action, writeMode: "append", target: memoryAccessTarget(existing) }); } }; }
         }
         checkMemoryCancellation(request.signal);
         const at = await this.records.clock();
@@ -151,6 +169,7 @@ export class MemoryMutations {
           ref: mintRef("memory", id),
           scope: request.scope,
           owner: request.owner,
+          ...(request.key === undefined ? {} : { key: request.key }),
           text: request.text,
           origin: request.origin,
           tags: [...(request.tags ?? [])],
@@ -160,17 +179,47 @@ export class MemoryMutations {
           createdAtMs: at,
           updatedAtMs: at,
         });
-        const guard = async (): Promise<void> => { await this.access.check({ action: this.action, target: memoryAccessTarget(entry) }); };
+        const guard = async (): Promise<void> => { await this.access.check({ action: this.action, target: memoryAccessTarget(entry), writeMode: request.mode ?? "append" }); };
         await guard();
-    return { entry, existing: false, id, creationInput, guard };
+        if (lastOperation !== undefined) {
+          const existing = await this.keyCreationResult(id, request, lastOperation);
+          if (existing !== undefined) return { entry: existing, existing: true, id, creationInput, lastOperation, guard };
+        }
+    return { entry, existing: false, id, creationInput, lastOperation, guard };
   };
+
+  private async keyCreationResult(id: string, request: MemoryInput, operation: NonNullable<StoredMemory["lastOperation"]>): Promise<MemoryEntry | undefined> {
+    if (request.mode !== "reject") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Only keyed creation has a creation operation.");
+    const found = await this.records.readIdentity(id, { ...request, namespace: request.meta?.namespace });
+    if (found === undefined) return undefined;
+    await this.access.check({ action: "manage-read", target: memoryAccessTarget(found.entry, found.deletedIdentity) });
+    if (stableStringify(found.entry.key) !== stableStringify(request.key)) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That row belongs to a different business identity.");
+    }
+    const last = found.lastOperation;
+    if (found.entry.tombstoned || last?.id !== operation.id) throw memoryMutationConflict(found.entry, last, { operationId: operation.id, expectedVersion: 0 });
+    if (stableStringify(last) !== stableStringify(operation)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That operation ID already belongs to different input.");
+    await this.access.check({ action: this.action, target: memoryAccessTarget(found.entry), writeMode: "reject" });
+    return found.entry;
+  }
+
+  private async prepareReplacement(request: MemoryKeyReplaceInput): Promise<MemoryCommand & { readonly kind: "replace" }> {
+    const id = await businessMemoryId({ ...request, namespace: request.meta.namespace });
+    if (id !== request.ref.id) throw createPrologueError("MEMORY_SCOPE_DENIED", "A replacement cannot change its business identity.");
+    await this.records.readIdentity(id, { ...request, namespace: request.meta.namespace });
+    return { kind: "replace", change: { text: request.text, origin: request.origin, meta: request.meta }, tags: [...request.tags] };
+  }
 
   async checkWrite(request: MemoryInput): Promise<void> {
     request = this.normalizeCreation(request);
-    await this.records.enqueueCreation(async () => { await this.prepareCreation(request); });
+    await this.records.enqueueCreation(async () => {
+      if (request.mode === "replace") await this.prepareMemoryChange(request.ref, await this.prepareReplacement(request), request);
+      else await this.prepareCreation(request);
+    });
   }
 
   async checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<void> {
+    ref = fixedMemoryRef(ref);
     const fixed = JSON.parse(stableStringify(change)) as MemoryChange;
     const condition = { ...options };
     await this.records.enqueueCreation(async () => { await this.prepareMemoryChange(ref, { kind: "update", change: fixed }, condition); });
@@ -180,14 +229,21 @@ export class MemoryMutations {
     request = this.normalizeCreation(request);
     const signal = request.signal;
     return this.records.enqueueCreation(async () => {
-      const { entry, existing, id, creationInput, guard } = await this.prepareCreation(request);
+      if (request.mode === "replace") return this.mutate(request.ref, await this.prepareReplacement(request), request);
+      const { entry, existing, id, creationInput, lastOperation, guard } = await this.prepareCreation(request);
       if (existing) return entry;
         // **先落盘，再进表。** 反过来一次写不下去会留下「内存里有、盘上没有」。
         let storageAt: number | undefined;
         try {
           storageAt = await this.records.save(entry, { expectedAt: 0, beforeCommit: guard, ...(creationInput === undefined ? {} : { creationInput }),
+            ...(lastOperation === undefined ? {} : { lastOperation }),
             ...(signal === undefined ? {} : { signal }) });
         } catch (error) {
+          if (lastOperation !== undefined) {
+            const recovered = await this.keyCreationResult(id, request, lastOperation);
+            if (recovered !== undefined) return recovered;
+            throw error;
+          }
           if (creationInput === undefined || !isPrologueError(error) || error.code !== "STORAGE_CONFLICT") throw error;
           const winner = await this.records.existingCreation(id, request, creationInput);
           if (winner === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory creation key was removed or cannot be recovered.");
@@ -196,12 +252,13 @@ export class MemoryMutations {
         }
         this.records.assertRestorable({ id, version: entry.version }, storageAt ?? 0);
         if (creationInput !== undefined) this.records.creations.set(id, creationInput);
-        this.records.held.set(entry.ref.id, { entry, ...(storageAt === undefined ? {} : { at: storageAt }) });
+        this.records.held.set(entry.ref.id, { entry, ...(storageAt === undefined ? {} : { at: storageAt }), ...(lastOperation === undefined ? {} : { lastOperation }) });
         return entry;
     });
   }
     async purge(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<void> {
       this.access.assertManagement();
+      ref = fixedMemoryRef(ref);
       assertMemoryMutation(options);
       options = { ...options };
       return this.records.enqueueCreation(async () => {

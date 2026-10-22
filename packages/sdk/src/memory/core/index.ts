@@ -8,6 +8,7 @@ export {
   type MemoryEntry,
   type MemoryContextItem,
   type MemoryInput,
+  type MemoryBusinessKey, type MemoryAppendInput, type MemoryKeyCreateInput, type MemoryKeyReplaceInput,
   type MemoryChange,
   type MemoryMutationOptions,
   type MemoryStoredRow,

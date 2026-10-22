@@ -20,13 +20,13 @@ const memoryAuthority = {
       : request.context.consumer === 'reader' && request.action === 'read')),
 };
 const memoryPolicy = {
-  version: 1, preset: 'manual',
+  version: 1, preset: 'manual', keyDomains: ['preference'],
   taxonomy: { version: 1,
     scenes: { values: [{ id: 'review', label: 'Review' }], default: ['review'] },
     kinds: { values: [{ id: 'note', label: 'Note' }], default: 'note' },
     lifecycles: { values: [{ id: 'durable', label: 'Durable', retention: 'persistent' }], default: 'durable' },
   },
-  matrix: { default: { actions: ['save', 'propose', 'accept', 'read', 'manage-read', 'delete'], formation: [] } },
+  matrix: { default: { actions: ['save', 'propose', 'accept', 'read', 'manage-read', 'delete'], formation: [], write: { keyDomains: ['preference'], modes: ['append', 'reject', 'replace'] } } },
   budgets: { maxItems: 1, maxChars: 8 },
 };
 const open = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
@@ -85,5 +85,20 @@ try {
   await runtime.memory.hydrate([owner]);
   assert.equal(await runtime.memory.get(memory.ref), undefined);
   assert.deepEqual((await runtime.memory.recall({ ...owner, readMode: 'explicit' })).hits, []);
-  console.log('Installed SDK: boundary rejection, loopback HTTP, import replay, classified memory, revoked reads, CAS and disk reopen passed.');
+  const keyInput = { ...owner, mode: 'reject', key: { domain: 'preference', key: 'language' },
+    expectedVersion: 0, operationId: 'installed-key-create', text: 'English', origin: 'person' };
+  const keyed = await runtime.memory.write(keyInput);
+  const replacement = { ...keyInput, mode: 'replace', ref: keyed.ref, expectedVersion: keyed.version,
+    operationId: 'installed-key-replace', text: 'Chinese', meta: keyed.meta, tags: [] };
+  const replaced = await runtime.memory.write(replacement);
+  assert.deepEqual(replaced.ref, keyed.ref);
+  assert.deepEqual(replaced.supersedes, { ref: keyed.ref, version: 1 });
+  await runtime.shutdown();
+  runtime = await open();
+  assert.equal((await runtime.memory.write(replacement)).version, 2);
+  await assert.rejects(runtime.memory.write({ ...replacement, operationId: 'installed-key-stale', text: 'stale' }), { code: 'STORAGE_CONFLICT' });
+  const values = await runtime.memory.list(owner);
+  assert.equal(values.length, 1);
+  assert.equal(values[0].text, 'Chinese');
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement and disk reopen passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }

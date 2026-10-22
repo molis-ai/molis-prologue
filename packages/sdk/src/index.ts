@@ -1193,6 +1193,7 @@ export {
 export { type BindingChecks } from "./character/api/index.js";
 export {
   type MemoryRowStore,
+  type MemoryBusinessKey, type MemoryAppendInput, type MemoryKeyCreateInput, type MemoryKeyReplaceInput,
   type ScopePreview,
   type StoredMemory,
 } from "./memory/api/index.js";

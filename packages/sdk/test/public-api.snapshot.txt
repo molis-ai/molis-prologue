@@ -632,10 +632,12 @@ McpTransport
 MEMORY_EXPORT_VERSION
 MEMORY_META_LIMITS
 MemoryAccessTarget
+MemoryAppendInput
 MemoryApproval
 MemoryApprovalRequirement
 MemoryAuthority
 MemoryAuthorizationRequest
+MemoryBusinessKey
 MemoryCallerContext
 MemoryCategory
 MemoryCategoryValue
@@ -647,6 +649,8 @@ MemoryEntry
 MemoryFormationTrigger
 MemoryImportReceipt
 MemoryInput
+MemoryKeyCreateInput
+MemoryKeyReplaceInput
 memoryKeywords
 MemoryMeta
 MemoryMutationOptions
@@ -6411,6 +6415,7 @@ export interface MemoryAccessRequest {
     readonly target: MemoryAccessTarget;
     readonly before?: MemoryAccessTarget;
     readonly readMode?: "explicit" | "task";
+    readonly writeMode?: "append" | "reject" | "replace";
 }
 
 memory/core/access.d.ts :: MemoryAccessTarget
@@ -6420,6 +6425,7 @@ export interface MemoryAccessTarget {
     readonly scope: MemoryScope;
     readonly owner: string;
     readonly namespace?: string;
+    readonly key?: MemoryBusinessKey;
     readonly kind?: string;
     readonly classification?: MemoryClassification;
     readonly sessionRef?: ExactRef<"session">;
@@ -6649,6 +6655,13 @@ MEMORY_META_LIMITS: Readonly<{
     maxShortText: 200;
 }>
 
+memory/core/memory-record.d.ts :: MemoryAppendInput
+export interface MemoryAppendInput extends MemoryContent {
+    readonly mode?: "append";
+    readonly idempotencyKey?: string;
+    readonly key?: never;
+}
+
 memory/core/memory-record.d.ts :: MemoryApproval
 export type MemoryApproval = {
     readonly by: "person";
@@ -6658,10 +6671,27 @@ export type MemoryApproval = {
     readonly version: number;
 };
 
+memory/core/memory-record.d.ts :: MemoryBusinessKey
+export interface MemoryBusinessKey {
+    readonly domain: string;
+    readonly key: string;
+}
+
 memory/core/memory-record.d.ts :: MemoryChange
 export interface MemoryChange {
     readonly text: string;
     readonly origin?: string;
+    readonly meta?: MemoryMeta;
+}
+
+memory/core/memory-record.d.ts :: MemoryContent
+interface MemoryContent {
+    readonly signal?: AbortSignal;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly text: string;
+    readonly origin: string;
+    readonly tags?: readonly string[];
     readonly meta?: MemoryMeta;
 }
 
@@ -6673,6 +6703,11 @@ export interface MemoryEntry {
     readonly ref: ExactRef<"memory">;
     readonly scope: MemoryScope;
     readonly owner: string;
+    readonly key?: MemoryBusinessKey;
+    readonly supersedes?: {
+        readonly ref: ExactRef<"memory">;
+        readonly version: number;
+    };
     readonly text: string;
     readonly origin: string;
     readonly tags: readonly string[];
@@ -6688,15 +6723,27 @@ export interface MemoryEntry {
 }
 
 memory/core/memory-record.d.ts :: MemoryInput
-export interface MemoryInput {
-    readonly signal?: AbortSignal;
-    readonly idempotencyKey?: string;
-    readonly scope: MemoryScope;
-    readonly owner: string;
-    readonly text: string;
-    readonly origin: string;
-    readonly tags?: readonly string[];
-    readonly meta?: MemoryMeta;
+export type MemoryInput = MemoryAppendInput | MemoryKeyCreateInput | MemoryKeyReplaceInput;
+
+memory/core/memory-record.d.ts :: MemoryKeyCreateInput
+export interface MemoryKeyCreateInput extends MemoryContent {
+    readonly mode: "reject";
+    readonly key: MemoryBusinessKey;
+    readonly expectedVersion: 0;
+    readonly operationId: string;
+    readonly idempotencyKey?: never;
+}
+
+memory/core/memory-record.d.ts :: MemoryKeyReplaceInput
+export interface MemoryKeyReplaceInput extends MemoryContent {
+    readonly mode: "replace";
+    readonly key: MemoryBusinessKey;
+    readonly ref: ExactRef<"memory">;
+    readonly expectedVersion: number;
+    readonly operationId: string;
+    readonly idempotencyKey?: never;
+    readonly tags: readonly string[];
+    readonly meta: MemoryMeta;
 }
 
 memory/core/memory-record.d.ts :: MemoryMeta
@@ -6784,6 +6831,8 @@ export interface StoredMemory {
     readonly id: string;
     readonly scope: MemoryScope;
     readonly owner: string;
+    readonly key?: MemoryBusinessKey;
+    readonly supersedes?: MemoryEntry["supersedes"];
     readonly text: string;
     readonly origin: string;
     readonly tags: readonly string[];
@@ -6801,7 +6850,7 @@ export interface StoredMemory {
     readonly lastOperation?: {
         readonly id: string;
         readonly expectedVersion: number;
-        readonly kind: "update" | "setMeta" | "pause" | "resume" | "remove" | "purge";
+        readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "resume" | "remove" | "purge";
         readonly input: string;
     };
 }
@@ -6984,6 +7033,7 @@ export interface MemoryPolicyBudgets {
 memory/core/policy.d.ts :: MemoryPolicyConfig
 export interface MemoryPolicyConfig {
     readonly version: number;
+    readonly keyDomains?: readonly string[];
     readonly taxonomy: MemoryTaxonomy;
     readonly preset?: MemoryPreset;
     readonly matrix: Readonly<{
@@ -7017,6 +7067,7 @@ export interface MemoryPolicyRecipe {
         approval?: MemoryApprovalRequirement;
         sources?: readonly string[];
         keyDomains?: readonly string[];
+        modes?: readonly ("append" | "reject" | "replace")[];
     }>;
     readonly budgets?: Partial<MemoryPolicyBudgets>;
     readonly retention?: Readonly<{
