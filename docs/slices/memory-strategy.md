@@ -200,6 +200,7 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 - 业务 key 是 `MemoryEntry.key` 的不可变创建身份。App 分区由握手隔离；scope/owner/namespace/domain/key 共同确定条目，namespace 缺失与空串不同，不 trim、折叠大小写或 Unicode 归一化。旧无 key 记录不采用 key，update/setMeta 不得偷偷绑定或迁移身份。
 - 现役 Host storage id 上限为 128，Registry 还拼 scope/owner 与行版本。使用 `key1.` 加版本化身份元组 SHA-256 的 base64url 摘要作短寻址，完整身份仍在加密记录内，每次持久读取核对。摘要只解决真实寻址长度，不证明授权、完整性或原子性；身份不一致拒绝，不合并。仍受现役 Host 长度约束，常见 UUID owner 必须真实 Node 验证，不扩大存储协议。
 - replace 保持 ref、创建时间、paused 状态，以领域旧 version 和对应 storage at 单记录 CAS 更新内容及 `supersedes:{ref:同一ref,version:旧version}`。既有 update/setMeta/settleInto 修改 keyed 正文或元数据也需要 replace 许可；pause/resume 重核域及状态许可，不暗自换 key 或复活墓碑。删除清空内容、证据、原操作输入及 supersedes；逻辑墓碑只留授权必要身份，purge 后保留原 Host 墓碑，不复用该 key。
+- 候选 settleInto 在首个异步边界前固定候选引用及目标 canonical memory ref；预检、决定占用、正式写入和补交关联使用同一组固定身份，调用方随后修改引用不能换目标。
 - key 创建 lastOperation 固定规范化输入与 expectedVersion 0；同一最后操作的完全相同重试返回已提交事实，改变正文/meta/批准/来源拒绝。另一个操作或旧版本冲突。提交前取消零写；回执失联只重读确认，不重复派发；未知结果保留需对账。重启直接按 key 身份读取，无需全库 hydrate。
 - 正式行 shape 升到 5；旧 1–4 保持无 key 语义，未知未来 shape 拒绝；旧 writer 对新行拒写。存量生产采用仍须消费 App 受支持 writer 门，本片不写真实 Home。
 

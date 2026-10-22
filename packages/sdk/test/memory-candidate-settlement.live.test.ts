@@ -142,6 +142,41 @@ describe("候选决定与正式记忆的持久关联", () => {
     expect((await second.runtime.memory.list(OWNER))).toHaveLength(1);
   });
 
+  it.each(["candidate-before-queue", "target-after-reservation"] as const)("settleInto 在异步边界前固定引用：%s", async (mutation) => {
+    const first = await ready();
+    const original = await first.runtime.memory.write({ ...OWNER, text: "Original target", origin: "conversation" });
+    const other = await first.runtime.memory.write({ ...OWNER, text: "Other target", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Correct target", origin: "user correction" });
+    const otherCandidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Other candidate", origin: "user correction" });
+    const candidateRef = { ...candidate.ref };
+    const targetRef = { ...original.ref };
+    const commit = first.host.storage.commit.bind(first.host.storage);
+    let reserved = false;
+    first.host.storage.commit = async (input) => {
+      const result = await commit(input);
+      if (!reserved && input.kind.endsWith("~memory-candidates")) {
+        reserved = true;
+        if (mutation === "target-after-reservation") targetRef.id = other.ref.id;
+      }
+      return result;
+    };
+    const settling = first.runtime.memoryCandidates.settleInto(candidateRef,
+      { ref: targetRef, expectedVersion: original.version, change: { text: "Correct target" } },
+      { by: "person" }, { expectedVersion: candidate.version, operationId: "fixed-settlement" });
+    if (mutation === "candidate-before-queue") candidateRef.id = otherCandidate.ref.id;
+    const settled = await settling;
+    expect(reserved).toBe(true);
+    expect(settled).toMatchObject({ ref: original.ref, version: 2, text: "Correct target" });
+    const reopened = await ready(first.dir);
+    await reopened.runtime.memory.hydrate([OWNER]);
+    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    expect(await reopened.runtime.memory.get(original.ref)).toMatchObject({ version: 2, text: "Correct target" });
+    expect(await reopened.runtime.memory.get(other.ref)).toMatchObject({ version: 1, text: "Other target" });
+    expect(await reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "accepted", entry: original.ref });
+    expect(await reopened.runtime.memoryCandidates.get(otherCandidate.ref)).toMatchObject({ state: "pending" });
+    expect(await first.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "accepted", entry: original.ref });
+  });
+
   it("合并的正文与批准一次提交；候选补交失败后重开重试不再改版本", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "before", origin: "conversation", meta: { source: "said" } });
