@@ -60,7 +60,7 @@ function assembleMemory(scope: Pick<RuntimeScope, "input" | "identity" | "runtim
     const { extraction, ...policyConfig } = config;
     if (extraction) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy memory extraction is unavailable.");
     if (policyConfig.taxonomy === undefined && (policyConfig.version !== undefined || policyConfig.matrix !== undefined
-      || policyConfig.budgets !== undefined || policyConfig.limits !== undefined
+      || policyConfig.budgets !== undefined || policyConfig.limits !== undefined || policyConfig.keyDomains !== undefined
       || (policyConfig.preset !== undefined && !["manual", "off"].includes(policyConfig.preset)))) {
       throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory policy needs an App taxonomy and versioned matrix.");
     }

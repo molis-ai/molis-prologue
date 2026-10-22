@@ -190,3 +190,19 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 当前仓库命令：定向 `pnpm exec vitest run <相关测试文件>`、`pnpm exec tsc -p tsconfig.typecheck.json --noEmit`、`pnpm build`、`pnpm quality:consumer`；集成后按原要求执行 `pnpm quality`。`quality` 稳定子集不直接选择全部 memory 测试，不能省略专项。S1 首片的构建、公开 API 快照和 11 个文件 182 项专项回归已通过，含最终构建包的真实双进程冲突与逻辑删除后的候选恢复；完整质量门及外部 CI 的最终结果随本片 PR 记录。未操作真实 Home、未调用模型，Molis 尚未采用本片 SDK。
 
 完成记录分别写工程结果、Molis 最终 App 实操和用户验收。C0/Q0 已完成；本次 C0 交付只包含合同。S1/M1 及后续分类实现分别交付，审查中发现的恢复问题解决并完成最终验证后再交付对应片。具体任务状态与证据只回填消费 spec §13。没有真实模型/Host 的 B0/B1/B2 成对任务序列与全部成本，不宣称更精准或更省 token；MEM-37/39 的人工判断不能以自动测试替代。
+
+## S1 第三片：业务 key 的单值创建与条件替换
+
+本片对应 MEM-03/04 及写入分册的单值纠正：App 声明单值域，创建与纠正始终更新同一 canonical 条目。只新增现役写主人的命令和身份校验，不新增控制表、历史链、槽、队列或自动形成。
+
+- `MemoryInput` 为判别联合：缺省/append 保留无业务 key 的现役创建与 idempotencyKey；reject 必填 `{domain,key}`、expectedVersion 0、operationId；replace 还必填旧 ref、旧 expectedVersion，以及完整新 tags/meta。两个 keyed 模式不能同时带 idempotencyKey。operationId 只保留在该条目的最后操作，不是全库操作索引或事实身份；后续编辑后旧命令重试冲突。
+- `config.memory.keyDomains` 声明单值域；矩阵 write.keyDomains 许可子集，write.modes 为 append/reject/replace 子集并求交，缺省只有 append。域不含分类，跨场景需要不同值时由 App 声明不同域。未知/未许可域、模式、分类或当前 grant 拒绝；管理读删仍沿自己的许可，不因域停用无法遗忘。
+- 业务 key 是 `MemoryEntry.key` 的不可变创建身份。App 分区由握手隔离；scope/owner/namespace/domain/key 共同确定条目，namespace 缺失与空串不同，不 trim、折叠大小写或 Unicode 归一化。旧无 key 记录不采用 key，update/setMeta 不得偷偷绑定或迁移身份。
+- 现役 Host storage id 上限为 128，Registry 还拼 scope/owner 与行版本。使用 `key1.` 加版本化身份元组 SHA-256 的 base64url 摘要作短寻址，完整身份仍在加密记录内，每次持久读取核对。摘要只解决真实寻址长度，不证明授权、完整性或原子性；身份不一致拒绝，不合并。仍受现役 Host 长度约束，常见 UUID owner 必须真实 Node 验证，不扩大存储协议。
+- replace 保持 ref、创建时间、paused 状态，以领域旧 version 和对应 storage at 单记录 CAS 更新内容及 `supersedes:{ref:同一ref,version:旧version}`。既有 update/setMeta/settleInto 修改 keyed 正文或元数据也需要 replace 许可；pause/resume 重核域及状态许可，不暗自换 key 或复活墓碑。删除清空内容、证据、原操作输入及 supersedes；逻辑墓碑只留授权必要身份，purge 后保留原 Host 墓碑，不复用该 key。
+- key 创建 lastOperation 固定规范化输入与 expectedVersion 0；同一最后操作的完全相同重试返回已提交事实，改变正文/meta/批准/来源拒绝。另一个操作或旧版本冲突。提交前取消零写；回执失联只重读确认，不重复派发；未知结果保留需对账。重启直接按 key 身份读取，无需全库 hydrate。
+- 正式行 shape 升到 5；旧 1–4 保持无 key 语义，未知未来 shape 拒绝；旧 writer 对新行拒写。存量生产采用仍须消费 App 受支持 writer 门，本片不写真实 Home。
+
+允许路径：memory/core 的 record/mutations/storage/access/policy、完整业务 key 职责文件、必要 candidates 接线和专项 tests；装配根、公开导出和 API 快照由统筹集成。本片不实现 S2 秘密/来源提炼门、候选 key 草稿、page/count/batch、SDK 历史或 token 召回。配置/域由 App 定义，用户在 App 决定保存/纠正/停用/遗忘；身份不变、CAS、当前授权和删除不复活是不可配置边界。
+
+验收通过公开 Runtime 与真实 Node Host：同 key reject 冲突；并发同版本 replace 仅一个提交且 ref 不变；同操作重试不增版、改变输入拒绝、旧重试不覆盖后续编辑；namespace/域/旧 API 不能绕覆盖授权；回执丢失、重启、提交准备期取消与删除后重放；完整身份碰撞/格式伪装拒绝；真实 UUID owner 存储 ID 合法。定向测试最多两 worker，完整 build/API/干净消费者由统筹完成。工程证据不等于 Molis 已采用或产品验收。

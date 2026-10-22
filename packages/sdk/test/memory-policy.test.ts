@@ -43,6 +43,12 @@ const expectInvalid = (run: () => unknown, message?: RegExp) => {
 };
 
 describe("memory classification is App-defined data", () => {
+  it("requires declared business domains and intersects explicit write modes", () => {
+    expectInvalid(() => compile(config({ matrix: { default: { write: { keyDomains: ["undeclared"] } } } })));
+    expect(compile().resolve(context()).write).toMatchObject({ keyDomains: [], modes: ["append"] });
+    const keyed = compile(config({ keyDomains: ["toolchain"], matrix: { default: { write: { keyDomains: ["toolchain"], modes: ["reject", "replace"] } } } }));
+    expect(keyed.resolve(context(), [{ write: { modes: ["reject"] } }]).write).toMatchObject({ keyDomains: ["toolchain"], modes: ["reject"] });
+  });
   it("keeps one kind, accepts multiple scenes and bounded declared dimensions", () => {
     const policy = compile();
     const value = { kind: "fact", classification: { scenes: ["build", "desk"], lifecycle: "durable", extra: { channels: ["mail", "chat"], region: "east" } } };
@@ -313,7 +319,7 @@ describe("matrix resolution and conflict detection", () => {
   });
 
   it("intersects source/key allowlists and every allowed write value without granting source authenticity", () => {
-    const policy = compile(config({ matrix: { default: { write: { sources: ["user", "document"], keyDomains: ["a", "b"], classes: { extra: { channels: ["mail"] } } } } } }));
+    const policy = compile(config({ keyDomains: ["a", "b"], matrix: { default: { write: { sources: ["user", "document"], keyDomains: ["a", "b"], classes: { extra: { channels: ["mail"] } } } } } }));
     const value = context({ classification: { scenes: ["build"], lifecycle: "durable", extra: { channels: ["mail", "chat"] } } });
     const result = policy.resolve(value, [{ write: { sources: ["user"], keyDomains: [] } }]);
     expect(result.write.sources).toEqual(["user"]);

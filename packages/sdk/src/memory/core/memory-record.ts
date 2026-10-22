@@ -1,8 +1,9 @@
 import { createPrologueError, mintRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type { MemoryClassification } from "./policy.js";
+import { assertStoredBusinessIdentity } from "./business-key.js";
 
 /** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
-export const MEMORY_ROW_SHAPE = 4;
+export const MEMORY_ROW_SHAPE = 5;
 
 /**
  * 一条记忆能被谁看见。
@@ -70,10 +71,8 @@ export const MEMORY_META_LIMITS = Object.freeze({
   maxShortText: 200,
 });
 
-export interface MemoryInput {
+interface MemoryContent {
   readonly signal?: AbortSignal;
-  /** 同一 scope/owner/key 只创建一次；内容不同拒绝，已删除的记录不复活。 */
-  readonly idempotencyKey?: string;
   readonly scope: MemoryScope;
   /** 作用域内的归属者。`app` 范围下是应用身份，`session` 下是那条 Session。 */
   readonly owner: string;
@@ -83,6 +82,24 @@ export interface MemoryInput {
   readonly tags?: readonly string[];
   readonly meta?: MemoryMeta;
 }
+
+export interface MemoryBusinessKey { readonly domain: string; readonly key: string }
+export interface MemoryAppendInput extends MemoryContent {
+  readonly mode?: "append";
+  /** One creation retry identity, distinct from a business fact key. */
+  readonly idempotencyKey?: string;
+  readonly key?: never;
+}
+export interface MemoryKeyCreateInput extends MemoryContent {
+  readonly mode: "reject"; readonly key: MemoryBusinessKey;
+  readonly expectedVersion: 0; readonly operationId: string; readonly idempotencyKey?: never;
+}
+export interface MemoryKeyReplaceInput extends MemoryContent {
+  readonly mode: "replace"; readonly key: MemoryBusinessKey; readonly ref: ExactRef<"memory">;
+  readonly expectedVersion: number; readonly operationId: string; readonly idempotencyKey?: never;
+  readonly tags: readonly string[]; readonly meta: MemoryMeta;
+}
+export type MemoryInput = MemoryAppendInput | MemoryKeyCreateInput | MemoryKeyReplaceInput;
 
 /** 修改必须点名看到的领域版本和本次操作；重试沿用两者。 */
 export interface MemoryMutationOptions {
@@ -109,6 +126,8 @@ export interface MemoryEntry {
   readonly ref: ExactRef<"memory">;
   readonly scope: MemoryScope;
   readonly owner: string;
+  readonly key?: MemoryBusinessKey;
+  readonly supersedes?: { readonly ref: ExactRef<"memory">; readonly version: number };
   readonly text: string;
   readonly origin: string;
   readonly tags: readonly string[];
@@ -164,6 +183,8 @@ export interface StoredMemory {
   readonly id: string;
   readonly scope: MemoryScope;
   readonly owner: string;
+  readonly key?: MemoryBusinessKey;
+  readonly supersedes?: MemoryEntry["supersedes"];
   readonly text: string;
   readonly origin: string;
   readonly tags: readonly string[];
@@ -181,7 +202,7 @@ export interface StoredMemory {
   readonly lastOperation?: {
     readonly id: string;
     readonly expectedVersion: number;
-    readonly kind: "update" | "setMeta" | "pause" | "resume" | "remove" | "purge";
+    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "resume" | "remove" | "purge";
     readonly input: string;
   };
 }
@@ -320,7 +341,7 @@ export function encodeMemoryOwner(text: string): string {
   return out;
 }
 
-export function decodeMemoryRow(stored: MemoryStoredRow, expected: { readonly scope: MemoryScope; readonly owner: string; readonly id?: string }): StoredMemory {
+export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { readonly scope: MemoryScope; readonly owner: string; readonly id?: string }): Promise<StoredMemory> {
   if (!Number.isSafeInteger(stored.shape) || stored.shape < 1 || stored.shape > MEMORY_ROW_SHAPE) {
     throw createPrologueError("REGISTRY_SHAPE_AHEAD", "That memory shape is not supported by this writer.");
   }
@@ -346,16 +367,20 @@ export function decodeMemoryRow(stored: MemoryStoredRow, expected: { readonly sc
   }
   const op = row.lastOperation;
   if (op !== undefined && (typeof op?.id !== "string" || !op.id.trim() || !Number.isSafeInteger(op.expectedVersion)
-    || op.expectedVersion < 1 || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
-    || !["update", "setMeta", "pause", "resume", "remove", "purge"].includes(op.kind))) {
+    || op.expectedVersion < (op.kind === "create" ? 0 : 1) || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
+    || !["create", "replace", "update", "setMeta", "pause", "resume", "remove", "purge"].includes(op.kind)
+    || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined || stored.shape < 5)))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid last operation.");
   }
+  await assertStoredBusinessIdentity(row, stored.shape);
   return row;
 }
 
 export function restoreMemoryEntry(row: StoredMemory): MemoryEntry {
   return freezeMemoryValue({
     ref: mintRef("memory", row.id), scope: row.scope, owner: row.owner,
+    ...(row.key === undefined ? {} : { key: row.key }),
+    ...(row.supersedes === undefined ? {} : { supersedes: row.supersedes }),
     text: row.text, origin: row.origin, tags: Object.freeze([...row.tags]),
     version: row.version, tombstoned: row.tombstoned,
     meta: Object.freeze({ ...(row.meta ?? {}) }),
@@ -376,6 +401,8 @@ export interface MemoryRecordCondition {
 export function serializeMemoryEntry(entry: MemoryEntry, condition: MemoryRecordCondition): StoredMemory {
   return {
     id: entry.ref.id, scope: entry.scope, owner: entry.owner, text: entry.text, origin: entry.origin,
+    ...(entry.key === undefined ? {} : { key: entry.key }),
+    ...(entry.supersedes === undefined ? {} : { supersedes: entry.supersedes }),
     tags: [...entry.tags], version: entry.version, tombstoned: entry.tombstoned, meta: entry.meta,
     ...(entry.paused === undefined ? {} : { paused: entry.paused }),
     createdAtMs: entry.createdAtMs, updatedAtMs: entry.updatedAtMs,
@@ -386,6 +413,9 @@ export function serializeMemoryEntry(entry: MemoryEntry, condition: MemoryRecord
 }
 
 export function assertMemoryChange(change: MemoryChange, previousMeta?: MemoryMeta): void {
+  if (Object.keys(change).some((field) => !["text", "origin", "meta"].includes(field))) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory change cannot change its identity.");
+  }
   if (typeof change.text !== "string" || !change.text.trim()
     || (change.origin !== undefined && (typeof change.origin !== "string" || !change.origin.trim()))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory change needs usable text and origin.");

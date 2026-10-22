@@ -26,7 +26,11 @@
 
 ## 模块 Contract
 
-稳定语义由 [写入与召回](../../../../docs/product/requirements/modules/memory/write-recall.md) 和 [提炼](../../../../docs/product/requirements/modules/memory/extract.md) 拥有。命令/事件、状态、窄口、失败/取消/恢复与采用边界冻结在 [首期短合同](../../../../docs/slices/memory-strategy.md)。修改与候选决定必填 operationId / expectedVersion；Registry 保留持久 shape / at 并校验索引与正文同版。`bindMemory` 绑定可信调用上下文，共用写主人和队列；查询、候选、导入导出与提交重查同一授权。查询与上下文打包为异步；getMany 供跨范围导出与 Run 使用前复核同一集合，最终判断后检查已观察版本，不把跨主人观察宣称为原子事务。Run 配置冻结而撤权、删除、期限和 Session 状态在当前使用前检查。槽、业务 key、完整形成、token/最终回执仍依后续切片，不因此宣称首期完成。
+稳定语义由 [写入与召回](../../../../docs/product/requirements/modules/memory/write-recall.md) 和 [提炼](../../../../docs/product/requirements/modules/memory/extract.md) 拥有。命令/事件、状态、窄口、失败/取消/恢复与采用边界冻结在 [首期短合同](../../../../docs/slices/memory-strategy.md)。修改与候选决定必填 operationId / expectedVersion；Registry 保留持久 shape / at 并校验索引与正文同版。`bindMemory` 绑定可信调用上下文，共用写主人和队列；查询、候选、导入导出与提交重查同一授权。查询与上下文打包为异步；getMany 供跨范围导出与 Run 使用前复核同一集合，最终判断后检查已观察版本，不把跨主人观察宣称为原子事务。Run 配置冻结而撤权、删除、期限和 Session 状态在当前使用前检查。槽、完整形成、token/最终回执仍依后续切片，不因此宣称首期完成。
+
+## 业务 key
+
+App 声明单值域并通过矩阵分别许可创建与覆盖。write 的 append 保留操作幂等键，reject/replace 使用独立业务 key；同 key 绑定稳定 ref，替换以旧 version/operationId 沿现役唯一写主人和 Host CAS 生效。scope/owner/namespace/domain/key 不可迁移，分类不改变身份；update/setMeta/候选 settleInto 不能绕覆盖门。短摘要只用于满足 Host 寻址长度，完整身份持久核对；删除不复用 key，不新增历史或控制表。具体接口、形状和工程验收见 [业务 key 短合同](../../../../docs/slices/memory-strategy.md#s1-第三片业务-key-的单值创建与条件替换)。
 
 ## 落点
 

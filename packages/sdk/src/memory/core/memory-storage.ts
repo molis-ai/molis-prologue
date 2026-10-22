@@ -1,11 +1,11 @@
-import { createPrologueError,type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError,stableStringify,type ExactRef } from "../../kernel/core/index.js";
 import {
 MEMORY_ROW_SHAPE,
 checkMemoryCancellation,
 decodeMemoryRow,encodeMemoryOwner,
 restoreMemoryEntry,serializeMemoryEntry,
 type MemoryDeletedIdentity,
-type MemoryEntry,type MemoryInput,
+type MemoryBusinessKey,type MemoryEntry,type MemoryInput,
 type MemoryRecordCondition,
 type MemoryScope,type StoredMemory
 } from "./memory-record.js";
@@ -95,7 +95,7 @@ export class MemoryRecords {
     }
     const persisted = await this.input.store?.get(this.scopeOf(request.scope, request.owner), id, this.ROW_VERSION);
     const entry = this.input.store === undefined ? this.held.get(id)?.entry : persisted === undefined ? undefined
-      : this.restore(decodeMemoryRow(persisted, { ...request, id }), persisted.at);
+      : this.restore(await decodeMemoryRow(persisted, { ...request, id }), persisted.at);
     if (entry === undefined) return undefined;
     if (entry.tombstoned || this.creations.get(id) !== creationInput) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "This memory creation key belongs to different input or a removed record.");
@@ -114,7 +114,7 @@ export class MemoryRecords {
       this.creations.set(ref.id, undefined);
       return undefined;
     }
-    this.restore(decodeMemoryRow(row, { ...known.entry, id: ref.id }), row.at);
+    this.restore(await decodeMemoryRow(row, { ...known.entry, id: ref.id }), row.at);
     return this.held.get(ref.id);
   };
 
@@ -132,7 +132,7 @@ export class MemoryRecords {
       const rows: { value: StoredMemory; at: number }[] = [];
       for (const one of scopes) {
         for (const row of await this.input.store.list(this.scopeOf(one.scope, one.owner))) {
-          rows.push({ value: decodeMemoryRow(row, one), at: row.at });
+          rows.push({ value: await decodeMemoryRow(row, one), at: row.at });
         }
       }
       // Validate the whole snapshot before installing it; a late list cannot
@@ -151,5 +151,28 @@ export class MemoryRecords {
     [...this.held.values()]
       .map((entry) => entry.entry)
       .filter((entry) => entry.scope === scope && entry.owner === owner && !entry.tombstoned);
+
+  /** A key supplies its scope before hydration; the canonical row remains authoritative. */
+  readIdentity = async (id: string, identity: { readonly scope: MemoryScope; readonly owner: string; readonly namespace?: string | undefined; readonly key: MemoryBusinessKey }): Promise<Held | undefined> => {
+    const check = (entry: Pick<StoredMemory, "scope" | "owner" | "key" | "meta" | "tombstoned" | "deletedIdentity">): void => {
+      const namespace = entry.tombstoned ? entry.deletedIdentity?.namespace : entry.meta?.namespace;
+      if (entry.scope !== identity.scope || entry.owner !== identity.owner || namespace !== identity.namespace
+        || stableStringify(entry.key) !== stableStringify(identity.key)) {
+        throw createPrologueError("MEMORY_NOT_ACCEPTED", "That row belongs to a different complete business identity.");
+      }
+    };
+    if (this.held.has(id)) {
+      const found = await this.reread(this.held.get(id)!.entry.ref);
+      if (found !== undefined) check({ ...found.entry, ...(found.deletedIdentity === undefined ? {} : { deletedIdentity: found.deletedIdentity }) });
+      return found;
+    }
+    if (this.input.store === undefined) return undefined;
+    const row = await this.input.store.get(this.scopeOf(identity.scope, identity.owner), id, this.ROW_VERSION);
+    if (row === undefined) return undefined;
+    const decoded = await decodeMemoryRow(row, { ...identity, id });
+    check(decoded);
+    this.restore(decoded, row.at);
+    return this.held.get(id);
+  };
 
 }
