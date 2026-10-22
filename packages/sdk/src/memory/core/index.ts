@@ -48,3 +48,6 @@ export { createCandidateBoxOwner, type CandidateBoxOwner } from "./candidates.js
 export { createMemoryAccess, type MemoryAccess, type MemoryCallerContext, type MemoryAuthority,
   type MemoryAuthorizationRequest, type MemoryAccessTarget, type MemorySessionState } from "./access.js";
 export * from "./policy.js";
+export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,
+  type MemoryBatchMutation, type MemoryBatchItem, type MemoryPreviewInput, type MemoryBatchPreview,
+  type MemoryBatchItemResult, type MemoryBatchResult } from "./management.js";

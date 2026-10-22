@@ -153,6 +153,16 @@ export interface MemoryEntry {
  * 的那几件。
  */
 export interface MemoryRowStore {
+  /** Optional bounded read capability; management must not emulate it with full list. */
+  scan?(scope: { readonly kind: "owner"; readonly id: string }, query: {
+    readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal;
+  }): Promise<{
+    readonly rows: readonly MemoryStoredRow[]; readonly cursor?: string; readonly exhausted: boolean; readonly scanned: number;
+    readonly cost: {
+      readonly directoryEntries: number | "unknown"; readonly directoryEnumerations: number | "unknown";
+      readonly directoryTraversal: "full" | "bounded" | "unknown"; readonly metadataReads: number | "unknown"; readonly bodyReads: number;
+    };
+  }>;
   put(input: {
     readonly scope: { readonly kind: "owner"; readonly id: string };
     readonly id: string;
@@ -163,6 +173,12 @@ export interface MemoryRowStore {
     readonly signal?: AbortSignal;
     readonly beforeCommit?: () => Promise<void>;
   }): Promise<{ readonly at: number }>;
+  /** Optional measured single-row read; required with scan for truthful management costs. */
+  read?(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number,
+    options?: { readonly signal?: AbortSignal }): Promise<{
+      readonly row: MemoryStoredRow | undefined;
+      readonly cost: { readonly metadataReads: number | "unknown"; readonly bodyReads: number };
+    }>;
   /** 修改必须重读同一条的领域版本、形状和存储版本。 */
   get(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<MemoryStoredRow | undefined>;
   list(scope: {

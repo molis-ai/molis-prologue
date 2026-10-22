@@ -93,8 +93,15 @@ export interface RegistryStore<T> {
     readonly beforeCommit?: () => Promise<void>;
   }): Promise<RegistryWriteReceipt>;
   get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
+  /** The same canonical single-row read with actual Host read costs. */
+  read(scope: RegistryScope, id: string, version: number, options?: { readonly signal?: AbortSignal }): Promise<{
+    readonly row: RegistryRow<T> | undefined;
+    readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
+  }>;
   /** 这个作用域里的全部。**墓碑的不列。** */
   list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
+  /** One bounded Host page; empty scoped results can still have a continuation. */
+  scan(scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<RegistryScanPage<T>>;
   /** 停用。**还在，但不能再拿来用**，而且这个版本号从此不可复用。 */
   retire(scope: RegistryScope, id: string, version: number): Promise<void>;
   /** 立墓碑再按密钥作废；retainIdentity 只保留无正文的墓碑，供领域拒绝复用首次创建键。 */
@@ -111,6 +118,23 @@ export interface RegistryStore<T> {
     readonly to: number;
     readonly step: (from: number, value: T) => T;
   }): Promise<{ readonly migrated: number; readonly steps: readonly number[] }>;
+}
+
+export interface RegistryScanCost {
+  readonly directoryEntries: number | "unknown";
+  readonly directoryEnumerations: number | "unknown";
+  readonly directoryTraversal: "full" | "bounded" | "unknown";
+  readonly metadataReads: number | "unknown";
+  readonly bodyReads: number;
+}
+
+export interface RegistryScanPage<T> {
+  readonly rows: readonly RegistryRow<T>[];
+  readonly cursor?: string;
+  readonly exhausted: boolean;
+  /** Actual consumed record slots, or the requested bound for a legacy Host with unknown cost. */
+  readonly scanned: number;
+  readonly cost: RegistryScanCost;
 }
 
 /** 落盘的那部分。正文进加密体，这里只有索引得着的事实。 */
@@ -142,13 +166,14 @@ function recordId(scope: RegistryScope, id: string, version: number): string {
 }
 
 /** 一次持久读取：校验索引形状，并保证正文来自同一存储版本。 */
-async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure">, kind: string, id: string): Promise<RegistryRow<T> | undefined> {
+async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure">, kind: string, id: string, expectedScope?: string): Promise<RegistryRow<T> | undefined> {
   const record = await store.get({ kind, id });
   if (record === undefined || record.tombstoned) {
     // 墓碑的**当成没有**。它的正文已经按密钥作废了。
     return undefined;
   }
   const held = decodeMetadata(record, isPersistedRow, "registry row");
+  if (expectedScope !== undefined && held.scope !== expectedScope) return undefined;
   let bytes: Uint8Array;
   try {
     bytes = await store.readSecure({ kind, id });
@@ -180,6 +205,107 @@ async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure
     shape: held.shape,
     value,
   };
+}
+
+/** Consume one bounded Host page without decrypting foreign scopes. */
+async function scanRegistryRows<T>(input: { readonly store: ScopedStorage; readonly kind: string },
+  scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<RegistryScanPage<T>> {
+  const { limit, cursor, signal } = query;
+  const want = scopeKey(scope);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
+    throw createPrologueError("STORAGE_KEY_INVALID", "A registry scan needs a limit from 1 to 1000.");
+  }
+  const check = (): void => {
+    if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry scan was cancelled.");
+  };
+  check();
+  const page = await input.store.list({ kind: input.kind, limit,
+    ...(cursor === undefined ? {} : { cursor }) });
+  check();
+  if (page.records.length > limit || (page.cursor !== undefined && page.cursor === cursor)
+    || (page.cost !== undefined && (!Number.isSafeInteger(page.cost.scanned) || page.cost.scanned < page.records.length || page.cost.scanned > limit))) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "The storage list did not respect its bounded continuation contract.");
+  }
+  let metadataReads = 0;
+  let bodyReads = 0;
+  const reader = {
+    async get(request: { kind: string; id: string }) { check(); metadataReads += 1; return input.store.get(request); },
+    async readSecure(request: { kind: string; id: string }) { check(); bodyReads += 1; return input.store.readSecure(request); },
+  };
+  const rows: RegistryRow<T>[] = [];
+  for (const record of page.records) {
+    check();
+    if (record.tombstoned || !isPlainRecord(record.metadata) || record.metadata.scope !== want) continue;
+    const row = await readRegistryRow<T>(reader, input.kind, record.id, want);
+    check();
+    if (row !== undefined) rows.push(row);
+  }
+  return Object.freeze({ rows: Object.freeze(rows), exhausted: page.cursor === undefined,
+    ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
+    scanned: page.cost?.scanned ?? limit,
+    cost: Object.freeze({ directoryEntries: page.cost?.directoryEntries ?? "unknown",
+      directoryEnumerations: page.cost?.directoryEnumerations ?? "unknown",
+      directoryTraversal: page.cost?.directoryTraversal ?? "unknown",
+      metadataReads: page.cost === undefined ? "unknown" : page.cost.metadataReads + metadataReads,
+      bodyReads }),
+  });
+}
+
+/** Measure the existing canonical read, including absence and cancellation. */
+async function readRegistryRowWithCost<T>(input: { readonly store: ScopedStorage; readonly kind: string },
+  scope: RegistryScope, id: string, version: number, options?: { readonly signal?: AbortSignal }) {
+  const key = recordId(scope, id, version), want = scopeKey(scope), signal = options?.signal;
+  const check = (): void => { if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry read was cancelled."); };
+  const cost = { metadataReads: 0, bodyReads: 0 };
+  const reader = {
+    async get(request: { kind: string; id: string }) { check(); cost.metadataReads += 1; return input.store.get(request); },
+    async readSecure(request: { kind: string; id: string }) { check(); cost.bodyReads += 1; return input.store.readSecure(request); },
+  };
+  const row = await readRegistryRow<T>(reader, input.kind, key, want);
+  check();
+  return Object.freeze({ row, cost: Object.freeze(cost) });
+}
+
+/** Existing unbounded enumeration retained for non-management consumers. */
+async function listRegistryRows<T>(input: { readonly store: ScopedStorage; readonly kind: string },
+  scope: RegistryScope): Promise<readonly RegistryRow<T>[]> {
+  const want = scopeKey(scope);
+  const out: RegistryRow<T>[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await input.store.list(
+      cursor === undefined
+        ? { kind: input.kind, limit: 200 }
+        : { kind: input.kind, limit: 200, cursor },
+    );
+    for (const record of page.records) {
+      /*
+       * 墓碑的不列。
+       *
+       * **守住它的其实是下面 `readRegistryRow`**：那一句同样认 `tombstoned`，
+       * 会把这一行读成「没有」。这一句省的是「为一条已经死掉的记录
+       * 去解一次密」——是笔开销，不是一道门。删掉它测试照样全绿，
+       * 写明白免得下一个人以为它在守什么。
+       */
+      if (record.tombstoned) {
+        continue;
+      }
+      // **作用域隔离在这里。** 别的作用域看起来像不存在——连自己说不清属于哪个作用域的记录也是：
+      // 它不在任何人的视野里。真属于这个作用域而形状坏了的，下面 `readRegistryRow` 会明确失败。
+      if (!isPlainRecord(record.metadata) || record.metadata.scope !== want) {
+        continue;
+      }
+      const row = await readRegistryRow<T>(input.store, input.kind, record.id);
+      if (row !== undefined) {
+        out.push(row);
+      }
+    }
+    if (page.cursor === undefined) {
+      break;
+    }
+    cursor = page.cursor;
+  }
+  return Object.freeze(out);
 }
 
 export function createRegistryStore<T>(input: {
@@ -236,45 +362,11 @@ export function createRegistryStore<T>(input: {
       return readRegistryRow<T>(input.store, input.kind, recordId(scope, id, version));
     },
 
-    async list(scope): Promise<readonly RegistryRow<T>[]> {
-      const want = scopeKey(scope);
-      const out: RegistryRow<T>[] = [];
-      let cursor: string | undefined;
-      for (;;) {
-        const page = await input.store.list(
-          cursor === undefined
-            ? { kind: input.kind, limit: 200 }
-            : { kind: input.kind, limit: 200, cursor },
-        );
-        for (const record of page.records) {
-          /*
-           * 墓碑的不列。
-           *
-           * **守住它的其实是下面 `readRegistryRow`**：那一句同样认 `tombstoned`，
-           * 会把这一行读成「没有」。这一句省的是「为一条已经死掉的记录
-           * 去解一次密」——是笔开销，不是一道门。删掉它测试照样全绿，
-           * 写明白免得下一个人以为它在守什么。
-           */
-          if (record.tombstoned) {
-            continue;
-          }
-          // **作用域隔离在这里。** 别的作用域看起来像不存在——连自己说不清属于哪个作用域的记录也是：
-          // 它不在任何人的视野里。真属于这个作用域而形状坏了的，下面 `readRegistryRow` 会明确失败。
-          if (!isPlainRecord(record.metadata) || record.metadata.scope !== want) {
-            continue;
-          }
-          const row = await readRegistryRow<T>(input.store, input.kind, record.id);
-          if (row !== undefined) {
-            out.push(row);
-          }
-        }
-        if (page.cursor === undefined) {
-          break;
-        }
-        cursor = page.cursor;
-      }
-      return Object.freeze(out);
-    },
+    read: (scope, id, version, options) => readRegistryRowWithCost<T>(input, scope, id, version, options),
+
+    scan: (scope, query) => scanRegistryRows<T>(input, scope, query),
+
+    list: (scope) => listRegistryRows<T>(input, scope),
 
     async retire(scope, id, version): Promise<void> {
       const recordKey = recordId(scope, id, version);

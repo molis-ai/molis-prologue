@@ -37,4 +37,6 @@ export {
   type RegistryScope,
   type RegistryStore,
   type RegistryWriteReceipt,
+  type RegistryScanPage,
+  type RegistryScanCost,
 } from "./registry-store.js";

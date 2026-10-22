@@ -4,10 +4,31 @@ import {
   type HostStorage,
   type StorageCommitInput,
   type StorageListPage,
+  type StorageListCost,
   type StorageRecord,
 } from "../core/storage-contract.js";
 
 type Invoke = (command: string, args: Record<string, unknown>) => Promise<unknown>;
+
+function listCost(raw: unknown): StorageListCost {
+  if (raw === null || typeof raw !== "object") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Storage list cost was invalid.");
+  }
+  const value = raw as Record<string, unknown>;
+  const count = (key: string): number => {
+    const n = value[key];
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Storage list cost was invalid.");
+    }
+    return n;
+  };
+  if (value.directoryTraversal !== "full" && value.directoryTraversal !== "bounded") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Storage list traversal was invalid.");
+  }
+  return { scanned: count("scanned"), directoryEntries: count("directoryEntries"),
+    directoryEnumerations: count("directoryEnumerations"), directoryTraversal: value.directoryTraversal,
+    metadataReads: count("metadataReads") };
+}
 
 /**
  * 桌面 Host 的存储窄桥。只编解码，不在 JS 里做落盘、加密或版本判定——
@@ -60,11 +81,20 @@ export class TauriStorage implements HostStorage {
     const raw = await this.call("storage_list", {
       kind: assertStorageSegment(input.kind, "kind"),
       limit: Math.min(Math.max(input.limit ?? 100, 1), 1000),
+      cursor: input.cursor ?? null,
     });
-    if (!Array.isArray(raw)) {
-      throw createPrologueError("HOST_RESPONSE_INVALID", "Storage list was not an array.");
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Storage list was not a page.");
     }
-    return { records: raw.map((entry) => this.record(entry)) };
+    const page = raw as Record<string, unknown>;
+    if (!Array.isArray(page.records) ||
+      (page.cursor !== undefined && (typeof page.cursor !== "string" || page.cursor.length === 0 || page.cursor.length > 1024)) ||
+      "path" in page || "file" in page || "root" in page) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Storage list page was invalid.");
+    }
+    const records = page.records.map((entry) => this.record(entry));
+    const cost = listCost(page.cost);
+    return typeof page.cursor === "string" ? { records, cost, cursor: page.cursor } : { records, cost };
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {

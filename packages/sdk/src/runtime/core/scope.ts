@@ -74,7 +74,7 @@ export class ScopedStorage {
         : { kind: this.scoped(input.kind), limit: input.limit ?? 100, cursor: input.cursor },
     );
     const records = page.records.map((record) => this.strip(record));
-    return page.cursor === undefined ? { records } : { records, cursor: page.cursor };
+    return { ...page, records };
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {

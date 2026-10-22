@@ -1090,6 +1090,8 @@ export type {
   RegistryScope,
   RegistryStore,
   RegistryWriteReceipt,
+  RegistryScanPage,
+  RegistryScanCost,
 } from "./runtime/api/index.js";
 export { MAX_VERDICT_CHARS, readVerdict } from "./hooks/api/index.js";
 export {
@@ -1194,6 +1196,9 @@ export { type BindingChecks } from "./character/api/index.js";
 export {
   type MemoryRowStore,
   type MemoryBusinessKey, type MemoryAppendInput, type MemoryKeyCreateInput, type MemoryKeyReplaceInput,
+  type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,
+  type MemoryBatchMutation, type MemoryBatchItem, type MemoryPreviewInput, type MemoryBatchPreview,
+  type MemoryBatchItemResult, type MemoryBatchResult,
   type ScopePreview,
   type StoredMemory,
 } from "./memory/api/index.js";

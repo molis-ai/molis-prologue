@@ -5,6 +5,8 @@ type ExactRef
 import { MemoryMutations } from "./memory-mutations.js";
 import { MemoryReads } from "./memory-read.js";
 import { MemoryRecords } from "./memory-storage.js";
+import { MemoryManagement, type MemoryPageQuery, type MemoryPage, type MemoryPreviewInput,
+  type MemoryBatchPreview, type MemoryBatchResult } from "./management.js";
 
 import {
 checkMemoryCancellation,
@@ -107,6 +109,9 @@ export interface ScopePreview {
 }
 
 export interface MemoryStore {
+  page(query: MemoryPageQuery): Promise<MemoryPage>;
+  preview(input: MemoryPreviewInput): Promise<MemoryBatchPreview>;
+  mutateBatch(input: { readonly preview: MemoryBatchPreview; readonly signal?: AbortSignal }): Promise<MemoryBatchResult>;
   /**
    * 把落盘的那份读回来。**重启后先调它**，否则这张表只剩这个进程里
    * 发生过的。不给存储就是不落盘——那时它是个纯内存表。
@@ -195,7 +200,11 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
     bind(access = CLOSED_MEMORY_ACCESS, action): MemoryStore {
     const reads = new MemoryReads(records, access);
     const writes = new MemoryMutations(records, access, action ?? "save");
+    const management = new MemoryManagement(records, access, writes);
     const store: MemoryStore = {
+      page: async (query) => management.page(query),
+      preview: async (request) => management.preview(request),
+      mutateBatch: async (request) => management.mutateBatch(request),
       async hydrate(scopes) { access.assertAvailable(); await records.hydrate(scopes); },
       write: async (request) => writes.write(request),
       get: async (ref, options) => reads.get(ref, options),

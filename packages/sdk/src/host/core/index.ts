@@ -90,6 +90,7 @@ export type {
   HostStorage,
   StorageCommitInput,
   StorageKind,
+  StorageListCost,
   StorageListPage,
   StorageRecord,
 } from "./storage-contract.js";

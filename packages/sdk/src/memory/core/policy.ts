@@ -91,6 +91,9 @@ export interface MemoryPolicyLimits {
   readonly maxValuesPerDimension: number;
   readonly maxValuesPerMemory: number;
   readonly maxRows: number;
+  readonly maxPageItems: number;
+  readonly maxScanRecords: number;
+  readonly maxBatchItems: number;
 }
 export interface MemoryPolicyConfig {
   readonly version: number;
@@ -133,6 +136,7 @@ export interface CompiledMemoryPolicy {
   readonly appId: string;
   readonly version: number;
   readonly taxonomy: MemoryTaxonomy;
+  readonly managementLimits: Pick<MemoryPolicyLimits, "maxPageItems" | "maxScanRecords" | "maxBatchItems">;
   /** Defaults apply to new writes only. Existing unknown/unclassified data is not silently adopted. */
   validateClassification(input: MemoryClassificationInput, purpose?: "write" | "existing"): ClassifiedMemory;
   /** Caller binds consumer/currentScene and rechecks live grants before use/commit. This is not authentication. */
@@ -146,6 +150,7 @@ export const DEFAULT_MEMORY_POLICY_BUDGETS: MemoryPolicyBudgets = Object.freeze(
 });
 export const DEFAULT_MEMORY_POLICY_LIMITS: MemoryPolicyLimits = Object.freeze({
   maxExtraDimensions: 8, maxValuesPerDimension: 128, maxValuesPerMemory: 20, maxRows: 128,
+  maxPageItems: 100, maxScanRecords: 1000, maxBatchItems: 100,
 });
 export const DEFAULT_MEMORY_PRESET: MemoryPreset = "manual";
 /** An App must still supply its own taxonomy and explicit matrix grants. */
@@ -582,6 +587,8 @@ export function compileMemoryPolicy(input: MemoryPolicyConfig, requestedAssembly
     appId: assembly.appId,
     version: definition.config.version,
     taxonomy: definition.config.taxonomy,
+    managementLimits: Object.freeze({ maxPageItems: definition.limits.maxPageItems,
+      maxScanRecords: definition.limits.maxScanRecords, maxBatchItems: definition.limits.maxBatchItems }),
     validateClassification: (value: MemoryClassificationInput, purpose?: "write" | "existing") => validateClassification(definition, value, purpose),
     managementActions(context: MemoryClassificationInput & { readonly consumer: string; readonly currentScene: string }, restrictions: readonly MemoryPolicyRecipe[] = []): readonly MemoryPolicyAction[] {
       id(context.consumer, "trusted consumer"); id(context.currentScene, "trusted currentScene");

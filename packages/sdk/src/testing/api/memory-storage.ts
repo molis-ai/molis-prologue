@@ -25,6 +25,8 @@ interface Held {
  */
 export class MemoryStorage implements HostStorage {
   private readonly kinds = new Map<string, Map<string, Held>>();
+  /** Local opaque tokens only: this test double makes no encryption/restart claim. */
+  private readonly cursors = new Map<string, { kind: string; after: string }>();
 
   private bucket(kind: string): Map<string, Held> {
     const key = assertStorageSegment(kind, "kind");
@@ -75,13 +77,22 @@ export class MemoryStorage implements HostStorage {
 
   async list(input: { kind: string; limit?: number; cursor?: string }): Promise<StorageListPage> {
     const bucket = this.bucket(input.kind);
-    const ids = [...bucket.keys()].sort();
+    const continuation = input.cursor === undefined ? undefined : this.cursors.get(input.cursor);
+    if (input.cursor !== undefined && continuation?.kind !== input.kind) {
+      throw createPrologueError("STORAGE_KEY_INVALID", "The storage list cursor is invalid for this store and kind.");
+    }
+    const all = [...bucket.keys()].sort();
+    const ids = all.filter((id) => continuation === undefined || id > continuation.after);
     const limit = Math.min(Math.max(input.limit ?? 100, 1), 1000);
-    const from = input.cursor === undefined ? 0 : Math.max(ids.indexOf(input.cursor), 0);
-    const slice = ids.slice(from, from + limit);
+    const slice = ids.slice(0, limit);
     const records = slice.map((id) => this.toRecord(input.kind, id, bucket.get(id) as Held));
-    const next = ids[from + limit];
-    return next === undefined ? { records } : { records, cursor: next };
+    const cost = { scanned: slice.length, directoryEntries: 0, directoryEnumerations: 0,
+      directoryTraversal: "full" as const, metadataReads: 0 };
+    const last = slice.at(-1);
+    if (ids.length <= slice.length || last === undefined) return { records, cost };
+    const cursor = crypto.randomUUID();
+    this.cursors.set(cursor, { kind: input.kind, after: last });
+    return { records, cost, cursor };
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {

@@ -9,10 +9,10 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 
-use aes_gcm::aead::{Aead, KeyInit, OsRng};
+use aes_gcm::aead::{Aead, KeyInit, OsRng, Payload};
 use aes_gcm::{AeadCore, Aes256Gcm, Key, Nonce};
 use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD};
 use prologue_host_contract::HostError;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
@@ -53,6 +53,38 @@ pub struct StorageRecord {
     pub metadata: serde_json::Value,
     pub has_secure_body: bool,
     pub tombstoned: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageListCost {
+    pub scanned: usize,
+    pub directory_entries: usize,
+    pub directory_enumerations: usize,
+    pub directory_traversal: &'static str,
+    pub metadata_reads: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageListPage {
+    pub records: Vec<StorageRecord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    pub cost: StorageListCost,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ListCursor {
+    kind: String,
+    id: String,
+}
+
+fn invalid_cursor() -> HostError {
+    HostError::new(
+        "STORAGE_KEY_INVALID",
+        "The storage list cursor is invalid for this store and kind.",
+    )
 }
 
 fn invalid(field: &str) -> HostError {
@@ -201,10 +233,11 @@ impl Storage {
 
     fn read(&self, kind: &str, id: &str) -> Result<Option<StoredEnvelope>, HostError> {
         let path = self.file(kind, id)?;
-        if !path.exists() {
-            return Ok(None);
-        }
-        let text = fs::read_to_string(&path).map_err(write_error)?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(write_error(error)),
+        };
         serde_json::from_str(&text).map(Some).map_err(|_| {
             HostError::new(
                 "STORAGE_RECONCILE_REQUIRED",
@@ -263,27 +296,129 @@ impl Storage {
             .map(|envelope| Self::record(kind, id, &envelope)))
     }
 
-    pub fn list(&self, kind: &str, limit: usize) -> Result<Vec<StorageRecord>, HostError> {
-        let dir = self.dir(kind)?;
-        if !dir.exists() {
-            return Ok(Vec::new());
+    /// The machine keyring key can be shared by stores; AAD binds the canonical root as well.
+    fn cursor_aad(&self, kind: &str) -> Result<Vec<u8>, HostError> {
+        let root = fs::canonicalize(&self.root).map_err(|_| invalid_cursor())?;
+        let mut aad = b"prologue.storage.list.v1\0".to_vec();
+        aad.extend_from_slice(root.as_os_str().as_encoded_bytes());
+        aad.push(0);
+        aad.extend_from_slice(kind.as_bytes());
+        Ok(aad)
+    }
+
+    fn encode_cursor(&self, kind: &str, id: &str) -> Result<String, HostError> {
+        let cipher = self.cipher()?;
+        let iv = Aes256Gcm::generate_nonce(&mut OsRng);
+        let body = serde_json::to_vec(&ListCursor {
+            kind: kind.into(),
+            id: id.into(),
+        })
+        .map_err(|_| invalid_cursor())?;
+        let encrypted = cipher
+            .encrypt(
+                &iv,
+                Payload {
+                    msg: &body,
+                    aad: &self.cursor_aad(kind)?,
+                },
+            )
+            .map_err(|_| {
+                HostError::new(
+                    "STORAGE_ENCRYPTION_UNAVAILABLE",
+                    "The Host could not protect a storage list cursor.",
+                )
+            })?;
+        let mut bytes = iv.to_vec();
+        bytes.extend(encrypted);
+        Ok(URL_SAFE_NO_PAD.encode(bytes))
+    }
+
+    fn decode_cursor(&self, kind: &str, token: &str) -> Result<String, HostError> {
+        if token.len() > 1024 {
+            return Err(invalid_cursor());
         }
-        let mut ids: Vec<String> = fs::read_dir(&dir)
-            .map_err(write_error)?
-            .filter_map(|entry| entry.ok())
-            .filter_map(|entry| {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                name.strip_suffix(".json").map(|stem| stem.to_string())
-            })
-            .collect();
-        ids.sort();
-        let mut records = Vec::new();
-        for id in ids.into_iter().take(limit.clamp(1, 1000)) {
-            if let Some(envelope) = self.read(kind, &id)? {
-                records.push(Self::record(kind, &id, &envelope));
+        let bytes = URL_SAFE_NO_PAD
+            .decode(token)
+            .map_err(|_| invalid_cursor())?;
+        if bytes.len() <= 28 {
+            return Err(invalid_cursor());
+        }
+        let cipher = self.cipher()?;
+        let body = cipher
+            .decrypt(
+                Nonce::from_slice(&bytes[..12]),
+                Payload {
+                    msg: &bytes[12..],
+                    aad: &self.cursor_aad(kind)?,
+                },
+            )
+            .map_err(|_| invalid_cursor())?;
+        let cursor: ListCursor = serde_json::from_slice(&body).map_err(|_| invalid_cursor())?;
+        if cursor.kind != kind {
+            return Err(invalid_cursor());
+        }
+        safe_segment(&cursor.id, "id").map_err(|_| invalid_cursor())
+    }
+
+    pub fn list(
+        &self,
+        kind: &str,
+        limit: usize,
+        cursor: Option<&str>,
+    ) -> Result<StorageListPage, HostError> {
+        let dir = self.dir(kind)?;
+        let after = cursor
+            .map(|value| self.decode_cursor(kind, value))
+            .transpose()?;
+        let mut cost = StorageListCost {
+            scanned: 0,
+            directory_entries: 0,
+            directory_enumerations: 0,
+            directory_traversal: "full",
+            metadata_reads: 0,
+        };
+        if !dir.exists() {
+            return Ok(StorageListPage {
+                records: Vec::new(),
+                cursor: None,
+                cost,
+            });
+        }
+        let mut ids = Vec::new();
+        cost.directory_enumerations = 1;
+        for entry in fs::read_dir(&dir).map_err(write_error)? {
+            let entry = entry.map_err(write_error)?;
+            cost.directory_entries += 1;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some(id) = name.strip_suffix(".json")
+                && after.as_ref().is_none_or(|last| id > last.as_str())
+            {
+                ids.push(id.to_string());
             }
         }
-        Ok(records)
+        ids.sort();
+        let mut records = Vec::new();
+        let consumed = &ids[..ids.len().min(limit.clamp(1, 1000))];
+        for id in consumed {
+            cost.scanned += 1;
+            cost.metadata_reads += 1;
+            if let Some(envelope) = self.read(kind, id)? {
+                records.push(Self::record(kind, id, &envelope));
+            }
+        }
+        let cursor = if consumed.len() < ids.len() {
+            consumed
+                .last()
+                .map(|id| self.encode_cursor(kind, id))
+                .transpose()?
+        } else {
+            None
+        };
+        Ok(StorageListPage {
+            records,
+            cursor,
+            cost,
+        })
     }
 
     fn write_claims(&self, records: &[(&str, &str)]) -> Result<WriteClaims, HostError> {

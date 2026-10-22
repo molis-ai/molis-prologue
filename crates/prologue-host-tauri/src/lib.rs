@@ -50,7 +50,7 @@ use crate::network_guard::{
     CheckedTarget, MAX_REDIRECTS, NetworkAllowance, check_redirect, check_target,
 };
 use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, Processes};
-use crate::storage::{Storage, StorageRecord};
+use crate::storage::{Storage, StorageListPage, StorageRecord};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::StreamExt;
@@ -401,9 +401,10 @@ fn storage_get(
 fn storage_list(
     kind: String,
     limit: usize,
+    cursor: Option<String>,
     state: State<'_, HostState>,
-) -> Result<Vec<StorageRecord>, HostError> {
-    with_store(&state, |store| store.list(&kind, limit))
+) -> Result<StorageListPage, HostError> {
+    with_store(&state, |store| store.list(&kind, limit, cursor.as_deref()))
 }
 
 #[tauri::command]
