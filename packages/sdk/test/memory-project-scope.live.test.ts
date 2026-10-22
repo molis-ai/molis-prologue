@@ -34,7 +34,7 @@ describe("project 作用域的记忆", () => {
       await second.memory.hydrate([a, b]);
       expect(second.memory.list(a).map((entry) => entry.scope)).toEqual(["project"]);
       const preview = second.memory.previewScope(a);
-      await second.memory.removeScope({ ...a, fingerprint: preview.fingerprint });
+      await second.memory.removeScope({ operationId: "remove-scope", ...a, fingerprint: preview.fingerprint });
       expect(second.memory.list(a)).toEqual([]);
       expect(second.memory.list(b).map((entry) => entry.text)).toEqual(["B 项目的术语：北极星指标叫 KPI-1"]);
     } finally {

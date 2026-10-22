@@ -39,7 +39,7 @@ afterEach(() => {
  */
 async function ready(
   app: typeof APP = APP,
-): Promise<{ readonly runtime: Runtime; readonly rows: RegistryStore<Row> }> {
+): Promise<{ readonly runtime: Runtime; readonly rows: RegistryStore<Row>; readonly host: ReturnType<typeof createNodeHost> }> {
   const host = createNodeHost({ storageRoot: root });
   const runtime = await createRuntime({ app, host });
   const rows = createRegistryStore<Row>({
@@ -48,7 +48,7 @@ async function ready(
     // 而这里写的行根本不是一份 Goal。
     kind: "testrows",
   });
-  return { runtime, rows };
+  return { runtime, rows, host };
 }
 
 const GLOBAL: RegistryScope = { kind: "global" };
@@ -593,4 +593,56 @@ describe("Run 跑到一半改登记表,不影响这一次", () => {
       await runtime.shutdown();
     }
   }, 30_000);
+});
+
+
+describe("登记形状与一致读取屏障", () => {
+  it("较新 shape 不能由旧 writer 降版覆盖", async () => {
+    const { runtime, rows } = await ready();
+    try {
+      const original = await rows.put({ scope: GLOBAL, id: "ahead", version: 1, shape: 7, value: { title: "future" }, expectedAt: 0 });
+      await expect(rows.put({ scope: GLOBAL, id: "ahead", version: 1, shape: 6, value: { title: "old writer" }, expectedAt: original.at }))
+        .rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
+      expect(await rows.get(GLOBAL, "ahead", 1)).toMatchObject({ shape: 7, at: original.at, value: { title: "future" } });
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("读索引和正文之间有另一 Host 提交时失败，不拼接两个版本", async () => {
+    const first = await ready();
+    const second = await ready();
+    try {
+      await first.rows.put({ scope: GLOBAL, id: "changing", version: 1, shape: 1, value: { title: "before" }, expectedAt: 0 });
+      const read = first.host.storage.readSecure.bind(first.host.storage);
+      let change = true;
+      first.host.storage.readSecure = async (request) => {
+        if (change && request.kind.endsWith("~testrows")) {
+          change = false;
+          await second.rows.put({ scope: GLOBAL, id: "changing", version: 1, shape: 2, value: { title: "after" }, expectedAt: 1 });
+        }
+        return read(request);
+      };
+      await expect(first.rows.get(GLOBAL, "changing", 1)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      expect(await first.rows.get(GLOBAL, "changing", 1)).toMatchObject({ shape: 2, at: 2, value: { title: "after" } });
+    } finally { await first.runtime.shutdown(); await second.runtime.shutdown(); }
+  });
+
+  it("迁移读取后另一写主人更新，迁移保留原 at 而不能覆盖对方的新内容", async () => {
+    const first = await ready();
+    const second = await ready();
+    try {
+      await first.rows.put({ scope: GLOBAL, id: "migrating", version: 1, shape: 1, value: { title: "original" }, expectedAt: 0 });
+      let afterStep = false;
+      const get = first.host.storage.get.bind(first.host.storage);
+      first.host.storage.get = async (request) => {
+        if (afterStep && request.kind.endsWith("~testrows")) {
+          afterStep = false;
+          await second.rows.put({ scope: GLOBAL, id: "migrating", version: 1, shape: 2, value: { title: "human edit" }, expectedAt: 1 });
+        }
+        return get(request);
+      };
+      await expect(first.rows.migrate({ scope: GLOBAL, to: 2, step: () => { afterStep = true; return { title: "stale migration" }; } }))
+        .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      expect(await second.rows.get(GLOBAL, "migrating", 1)).toMatchObject({ shape: 2, at: 2, value: { title: "human edit" } });
+    } finally { await first.runtime.shutdown(); await second.runtime.shutdown(); }
+  });
 });

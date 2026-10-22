@@ -26,7 +26,7 @@
 
 ## 模块 Contract
 
-稳定语义由 [写入与召回](../../../../docs/product/requirements/modules/memory/write-recall.md) 和 [提炼](../../../../docs/product/requirements/modules/memory/extract.md) 拥有。2026-10-22 的命令/事件、状态、窄口、失败/取消/恢复与采用边界冻结在 [首期短合同](../../../../docs/slices/memory-strategy.md)。当前仍是旧公开类型与旧接线；文档确认不表示槽、矩阵、异步 recall 或版本保护已经可用。
+稳定语义由 [写入与召回](../../../../docs/product/requirements/modules/memory/write-recall.md) 和 [提炼](../../../../docs/product/requirements/modules/memory/extract.md) 拥有。2026-10-22 的命令/事件、状态、窄口、失败/取消/恢复与采用边界冻结在 [首期短合同](../../../../docs/slices/memory-strategy.md)。S1 第一片给现役修改与候选决定增加必填 operationId / expectedVersion，正文、meta、启停和删除按领域版本提交；Registry 保留持久 shape / at 并校验索引与正文同版。候选合并明确未提交时可恢复，未知历史仍保留待对账。槽、分类矩阵、业务 key、异步 recall 和最终回执尚未接通，不能把第一片当作首期完成。
 
 ## 落点
 

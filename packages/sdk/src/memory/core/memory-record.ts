@@ -1,0 +1,367 @@
+import { createPrologueError, mintRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
+
+/** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
+export const MEMORY_ROW_SHAPE = 3;
+
+/**
+ * 一条记忆能被谁看见。
+ *
+ * **彼此隔离。** 会话范围的记忆不该在另一条会话里冒出来。
+ *
+ * `project`：App 自己的一个项目（归属者是项目标识）。同一个人在两个项目里记下的东西各在各的格子里，
+ * 不因为是同一个人、同一个角色就互相召回——不是给个人记忆贴一张项目标签。
+ */
+export type MemoryScope = "user" | "app" | "character" | "session" | "project";
+
+/**
+ * App 记在条目上的**有界**结构化信息：是什么、什么时候用、凭什么、谁批准的、什么时候到期。
+ *
+ * **它不是第二份正文**：只放短字段，整份 JSON 有上限，超了就拒绝写，不静默截断。
+ * 召回只认其中两件事——`expiresAtMs`（到期不召回）和 `kind`（按类别过滤）；
+ * 其余是 App 自己的解释，这一册原样保存、原样交还。
+ */
+export interface MemoryMeta {
+  /** App 的类别，例如 preference / convention / fact / experience。 */
+  readonly kind?: string;
+  /** App 的来源，例如 said / accepted / auto / imported / manual。 */
+  readonly source?: string;
+  readonly basis?: "explicit" | "repeated" | "inferred";
+  /** 什么时候适用。字符串数组各不超过 20 项。 */
+  readonly appliesWhen?: {
+    readonly plugins?: readonly string[];
+    readonly objectKinds?: readonly string[];
+    readonly goals?: readonly string[];
+    readonly task?: string;
+    readonly fromMs?: number;
+    readonly untilMs?: number;
+  };
+  /** 依据：原话摘录或对象引用。最多 6 条，原话不超过 200 字。 */
+  readonly evidence?: readonly {
+    readonly kind: string;
+    readonly text?: string;
+    readonly ref?: string;
+    readonly atMs?: number;
+  }[];
+  /** 到期时刻。**过了就不召回**，条目还在，由 App 决定停用还是删。 */
+  readonly expiresAtMs?: number;
+  /**
+   * 谁批准它进库的。**模型不能自己批准自己**：要么是人，要么是 App 登记过的确定性策略（带版本）。
+   * 经候选箱 `accept` / `promote` 进库的条目由候选箱写上，不从调用方读。
+   */
+  readonly approvedBy?: MemoryApproval;
+  /** 插件自己的命名空间：只有它自己能读写。 */
+  readonly namespace?: string;
+}
+
+export type MemoryApproval =
+  | { readonly by: "person" }
+  | { readonly by: "policy"; readonly policy: string; readonly version: number };
+
+/** 结构化信息的上限。**超了拒绝**——一个塞进几万字的 meta 就是第二份正文。 */
+export const MEMORY_META_LIMITS = Object.freeze({
+  maxJsonChars: 4096,
+  maxEvidence: 6,
+  maxEvidenceText: 200,
+  maxListItems: 20,
+  maxShortText: 200,
+});
+
+export interface MemoryInput {
+  readonly signal?: AbortSignal;
+  /** 同一 scope/owner/key 只创建一次；内容不同拒绝，已删除的记录不复活。 */
+  readonly idempotencyKey?: string;
+  readonly scope: MemoryScope;
+  /** 作用域内的归属者。`app` 范围下是应用身份，`session` 下是那条 Session。 */
+  readonly owner: string;
+  readonly text: string;
+  /** 出处。**召回时要带着**——注入的东西必须说得出从哪来。 */
+  readonly origin: string;
+  readonly tags?: readonly string[];
+  readonly meta?: MemoryMeta;
+}
+
+/** 修改必须点名看到的领域版本和本次操作；重试沿用两者。 */
+export interface MemoryMutationOptions {
+  readonly expectedVersion: number;
+  readonly operationId: string;
+  readonly signal?: AbortSignal;
+}
+
+/** 正文、出处与批准信息在同一行提交；不改变条目身份。 */
+export interface MemoryChange {
+  readonly text: string;
+  readonly origin?: string;
+  readonly meta?: MemoryMeta;
+}
+
+export interface MemoryStoredRow {
+  readonly id: string;
+  readonly value: unknown;
+  readonly shape: number;
+  readonly at: number;
+}
+
+export interface MemoryEntry {
+  readonly ref: ExactRef<"memory">;
+  readonly scope: MemoryScope;
+  readonly owner: string;
+  readonly text: string;
+  readonly origin: string;
+  readonly tags: readonly string[];
+  readonly version: number;
+  /** 墓碑。**默认召回不见**，过保留窗口再物理清除。 */
+  readonly tombstoned: boolean;
+  /** 结构化信息。没有就是空对象。 */
+  readonly meta: MemoryMeta;
+  /**
+   * 暂停：条目还在、列得出来，但**不召回**。用在“人停用了”或“依据已经不在了”。
+   * 和墓碑不同：暂停能恢复，墓碑不能。
+   */
+  readonly paused?: { readonly reason: string; readonly atMs: number };
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+/**
+ * 记忆怎么落盘。**装配根接上**——这一册不认识存储。
+ *
+ * 形状和 Goal / 任务图那两份一样：作用域进 key、墓碑不算删、真删按
+ * 密钥作废。存法的合同在 `runtime/registry-store`，这里只声明用得着
+ * 的那几件。
+ */
+export interface MemoryRowStore {
+  put(input: {
+    readonly scope: { readonly kind: "owner"; readonly id: string };
+    readonly id: string;
+    readonly version: number;
+    readonly shape: number;
+    readonly value: StoredMemory;
+    readonly expectedAt: number;
+    readonly signal?: AbortSignal;
+  }): Promise<{ readonly at: number }>;
+  /** 修改必须重读同一条的领域版本、形状和存储版本。 */
+  get(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<MemoryStoredRow | undefined>;
+  list(scope: {
+    readonly kind: "owner";
+    readonly id: string;
+  }): Promise<readonly MemoryStoredRow[]>;
+  /** 真删正文；有幂等键时只保留墓碑身份，避免清除后重试复活。 */
+  purge(
+    scope: { readonly kind: "owner"; readonly id: string },
+    id: string,
+    version: number,
+    options: { readonly retainIdentity: true; readonly expectedAt: number },
+  ): Promise<void>;
+}
+
+/** 落盘那一行长什么样。第 1 版的行没有后面四项，读回来按空值补。 */
+export interface StoredMemory {
+  readonly id: string;
+  readonly scope: MemoryScope;
+  readonly owner: string;
+  readonly text: string;
+  readonly origin: string;
+  readonly tags: readonly string[];
+  readonly version: number;
+  readonly tombstoned: boolean;
+  readonly meta?: MemoryMeta;
+  readonly paused?: { readonly reason: string; readonly atMs: number };
+  readonly createdAtMs?: number;
+  readonly updatedAtMs?: number;
+  /** 首次创建的输入，后续更新仍保留；只在加密正文里，不进入公开条目。 */
+  readonly creationInput?: string;
+  /** 只保留最后操作；删除时换成无正文的删除命令。 */
+  readonly lastOperation?: {
+    readonly id: string;
+    readonly expectedVersion: number;
+    readonly kind: "update" | "setMeta" | "pause" | "resume" | "remove" | "purge";
+    readonly input: string;
+  };
+}
+
+/** 一次按范围删除的预览。**先看见再确认。** */
+export function assertMemoryMutation(options: MemoryMutationOptions): void {
+  if (options === undefined || !Number.isSafeInteger(options.expectedVersion) || options.expectedVersion < 1
+    || typeof options.operationId !== "string" || options.operationId.trim().length === 0) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory mutation needs its observed version and a nonempty operation ID.");
+  }
+}
+
+export function checkMemoryCancellation(signal?: AbortSignal): void {
+  if (signal?.aborted) throw createPrologueError("CANCELLED", "That memory mutation was cancelled before commit.");
+}
+
+/** 结构化信息合不合形状、超没超界。**不合就拒绝写**，不修剪。 */
+export function assertMemoryMeta(meta: MemoryMeta): void {
+  const fail = (why: string): never => {
+    throw createPrologueError("MEMORY_META_INVALID", `Memory metadata is not usable: ${why}`);
+  };
+  if (meta === null || typeof meta !== "object" || Array.isArray(meta)) fail("it must be an object.");
+  const known = ["kind", "source", "basis", "appliesWhen", "evidence", "expiresAtMs", "approvedBy", "namespace"];
+  for (const key of Object.keys(meta)) if (!known.includes(key)) fail(`"${key}" is not a metadata field.`);
+  const short = (value: unknown, what: string): void => {
+    if (value !== undefined && (typeof value !== "string" || value.length > MEMORY_META_LIMITS.maxShortText)) {
+      fail(`${what} must be text of at most ${MEMORY_META_LIMITS.maxShortText} characters.`);
+    }
+  };
+  const time = (value: unknown, what: string): void => {
+    if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) fail(`${what} must be a time in milliseconds.`);
+  };
+  const list = (value: unknown, what: string): void => {
+    if (value === undefined) return;
+    if (!Array.isArray(value) || value.length > MEMORY_META_LIMITS.maxListItems
+      || value.some((one) => typeof one !== "string" || one.length > MEMORY_META_LIMITS.maxShortText)) {
+      fail(`${what} must be at most ${MEMORY_META_LIMITS.maxListItems} short texts.`);
+    }
+  };
+  short(meta.kind, "kind");
+  short(meta.source, "source");
+  short(meta.namespace, "namespace");
+  if (meta.basis !== undefined && !["explicit", "repeated", "inferred"].includes(meta.basis)) fail("basis must be explicit, repeated or inferred.");
+  time(meta.expiresAtMs, "expiresAtMs");
+  if (meta.appliesWhen !== undefined) {
+    const when = meta.appliesWhen;
+    if (when === null || typeof when !== "object" || Array.isArray(when)) fail("appliesWhen must be an object.");
+    for (const key of Object.keys(when)) {
+      if (!["plugins", "objectKinds", "goals", "task", "fromMs", "untilMs"].includes(key)) fail(`appliesWhen.${key} is not a field.`);
+    }
+    list(when.plugins, "appliesWhen.plugins");
+    list(when.objectKinds, "appliesWhen.objectKinds");
+    list(when.goals, "appliesWhen.goals");
+    short(when.task, "appliesWhen.task");
+    time(when.fromMs, "appliesWhen.fromMs");
+    time(when.untilMs, "appliesWhen.untilMs");
+  }
+  if (meta.evidence !== undefined) {
+    if (!Array.isArray(meta.evidence) || meta.evidence.length > MEMORY_META_LIMITS.maxEvidence) fail(`evidence must be at most ${MEMORY_META_LIMITS.maxEvidence} items.`);
+    for (const one of meta.evidence) {
+      if (one === null || typeof one !== "object" || typeof one.kind !== "string" || one.kind.length > 32) fail("each evidence item needs a short kind.");
+      if (one.text !== undefined && (typeof one.text !== "string" || one.text.length > MEMORY_META_LIMITS.maxEvidenceText)) {
+        fail(`evidence text is at most ${MEMORY_META_LIMITS.maxEvidenceText} characters.`);
+      }
+      short(one.ref, "evidence ref");
+      time(one.atMs, "evidence atMs");
+    }
+  }
+  if (meta.approvedBy !== undefined) {
+    const by = meta.approvedBy as { by?: unknown; policy?: unknown; version?: unknown };
+    if (by.by === "person") {
+      if (Object.keys(by).length !== 1) fail("approvedBy person takes no other fields.");
+    } else if (by.by === "policy") {
+      if (typeof by.policy !== "string" || !by.policy || by.policy.length > 120 || !Number.isSafeInteger(by.version) || (by.version as number) < 1) {
+        fail("approvedBy policy needs a policy name and a version.");
+      }
+    } else fail("approvedBy is a person or a policy.");
+  }
+  if (JSON.stringify(meta).length > MEMORY_META_LIMITS.maxJsonChars) fail(`it is longer than ${MEMORY_META_LIMITS.maxJsonChars} characters.`);
+}
+
+/**
+ * 把归属者编成一个**存储放得下的段**。
+ *
+ * 归属者是 App 给的：一个 `user` 范围的归属者很可能是邮箱，里面有
+ * `@`——而存储的段只收字母、数字、点、横杠、下划线。
+ *
+ * 编码必须**一一对应**：把不安全的字符一律换成同一个符号，两个不同
+ * 的人就会挤进同一格记忆里。所以 `_` 自己先转义成 `__`，其余不安全
+ * 的按码位转成 `_xx`——原样解得回去，也就撞不了。
+ */
+export function encodeMemoryOwner(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    if (ch === "_") {
+      out += "__";
+    } else if (/[A-Za-z0-9.-]/.test(ch)) {
+      out += ch;
+    } else {
+      for (const byte of new TextEncoder().encode(ch)) {
+        out += `_${byte.toString(16).padStart(2, "0")}`;
+      }
+    }
+  }
+  return out;
+}
+
+export function decodeMemoryRow(stored: MemoryStoredRow, expected: { readonly scope: MemoryScope; readonly owner: string; readonly id?: string }): StoredMemory {
+  if (!Number.isSafeInteger(stored.shape) || stored.shape < 1 || stored.shape > MEMORY_ROW_SHAPE) {
+    throw createPrologueError("REGISTRY_SHAPE_AHEAD", "That memory shape is not supported by this writer.");
+  }
+  const row = stored.value as StoredMemory | null;
+  if (!Number.isSafeInteger(stored.at) || stored.at < 1 || row === null || typeof row !== "object"
+    || typeof row.id !== "string" || row.id !== stored.id || row.scope !== expected.scope || row.owner !== expected.owner
+    || (expected.id !== undefined && row.id !== expected.id)
+    || typeof row.text !== "string" || typeof row.origin !== "string" || !Array.isArray(row.tags)
+    || row.tags.some((tag) => typeof tag !== "string") || !Number.isSafeInteger(row.version) || row.version < 1
+    || typeof row.tombstoned !== "boolean"
+    || (row.creationInput !== undefined && typeof row.creationInput !== "string")
+    || (row.createdAtMs !== undefined && !Number.isFinite(row.createdAtMs))
+    || (row.updatedAtMs !== undefined && !Number.isFinite(row.updatedAtMs))
+    || (row.paused !== undefined && (typeof row.paused?.reason !== "string" || !Number.isFinite(row.paused.atMs)))) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory does not match its identity or shape.");
+  }
+  if (row.meta !== undefined) assertMemoryMeta(row.meta);
+  const op = row.lastOperation;
+  if (op !== undefined && (typeof op?.id !== "string" || !op.id.trim() || !Number.isSafeInteger(op.expectedVersion)
+    || op.expectedVersion < 1 || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
+    || !["update", "setMeta", "pause", "resume", "remove", "purge"].includes(op.kind))) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid last operation.");
+  }
+  return row;
+}
+
+export function restoreMemoryEntry(row: StoredMemory): MemoryEntry {
+  return Object.freeze({
+    ref: mintRef("memory", row.id), scope: row.scope, owner: row.owner,
+    text: row.text, origin: row.origin, tags: Object.freeze([...row.tags]),
+    version: row.version, tombstoned: row.tombstoned,
+    meta: Object.freeze({ ...(row.meta ?? {}) }),
+    ...(row.paused === undefined ? {} : { paused: row.paused }),
+    createdAtMs: row.createdAtMs ?? 0, updatedAtMs: row.updatedAtMs ?? 0,
+  });
+}
+
+export interface MemoryRecordCondition {
+  readonly expectedAt: number;
+  readonly signal?: AbortSignal;
+  readonly creationInput?: string;
+  readonly lastOperation?: StoredMemory["lastOperation"];
+}
+
+export function serializeMemoryEntry(entry: MemoryEntry, condition: MemoryRecordCondition): StoredMemory {
+  return {
+    id: entry.ref.id, scope: entry.scope, owner: entry.owner, text: entry.text, origin: entry.origin,
+    tags: [...entry.tags], version: entry.version, tombstoned: entry.tombstoned, meta: entry.meta,
+    ...(entry.paused === undefined ? {} : { paused: entry.paused }),
+    createdAtMs: entry.createdAtMs, updatedAtMs: entry.updatedAtMs,
+    ...(condition.creationInput === undefined ? {} : { creationInput: condition.creationInput }),
+    ...(condition.lastOperation === undefined ? {} : { lastOperation: condition.lastOperation }),
+  };
+}
+
+export function assertMemoryChange(change: MemoryChange, previousMeta?: MemoryMeta): void {
+  if (typeof change.text !== "string" || !change.text.trim()
+    || (change.origin !== undefined && (typeof change.origin !== "string" || !change.origin.trim()))) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory change needs usable text and origin.");
+  }
+  if (change.meta !== undefined) {
+    assertMemoryMeta(change.meta);
+    if (previousMeta !== undefined && change.meta.namespace !== previousMeta.namespace) {
+      throw createPrologueError("MEMORY_SCOPE_DENIED", "A memory mutation cannot change its namespace.");
+    }
+  }
+}
+
+const confirmedUncommitted = new WeakSet<PrologueError>();
+
+/** 只有下一版明确属于另一操作，旧版本的所有在途 CAS 才已不可能提交。 */
+export function memoryMutationConflict(current: MemoryEntry, last: StoredMemory["lastOperation"], options: MemoryMutationOptions): PrologueError {
+  const error = createPrologueError("STORAGE_CONFLICT", "That memory changed since it was observed.");
+  if (current.version === options.expectedVersion + 1 && last?.expectedVersion === options.expectedVersion
+    && last.id !== options.operationId) confirmedUncommitted.add(error);
+  return error;
+}
+
+/** 内部恢复证明不暴露在公开 options 或可伪造的错误字符串里。 */
+export function isUncommittedMemoryMutation(error: unknown): boolean {
+  return error instanceof Error && confirmedUncommitted.has(error as PrologueError);
+}

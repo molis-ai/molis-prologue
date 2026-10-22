@@ -88,7 +88,7 @@ describe("记忆跨进程还在", () => {
   it("**改过的那一份回来的是改过的**", async () => {
     const first = await ready();
     const one = await first.memory.write({ ...MINE, text: "旧", origin: "chat" });
-    await first.memory.update(one.ref, "新");
+    await first.memory.update(one.ref, { text: "新" }, { expectedVersion: 1, operationId: "update-91" });
     await first.shutdown();
 
     const second = await ready();
@@ -107,7 +107,7 @@ describe("记忆跨进程还在", () => {
      */
     const first = await ready();
     const one = await first.memory.write({ ...MINE, text: "别再提这件事", origin: "chat" });
-    await first.memory.remove(one.ref);
+    await first.memory.remove(one.ref, { expectedVersion: 1, operationId: "remove-110" });
     await first.shutdown();
 
     const second = await ready();
@@ -170,17 +170,17 @@ describe("记忆跨进程还在", () => {
 
   it("**真删之后盘上那份也没了**", async () => {
     /*
-     * 墓碑不算删：正文还在盘上。**真删只有按密钥作废这一条路**，而
+     * 墓碑立即撤销可读性并清空正文；**物理清除仍按密钥作废**，而
      * 那一步在存储那一侧——所以这一条直接去看盘上还剩几行。
      */
     const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
     try {
       const one = await runtime.memory.write({ ...MINE, text: "彻底忘掉", origin: "chat" });
-      await runtime.memory.remove(one.ref);
-      // 墓碑之后行还在（正文还在盘上）。
+      await runtime.memory.remove(one.ref, { expectedVersion: 1, operationId: "remove-180" });
+      // 墓碑之后只有清空后的领域行；物理清除继续作废其加密体。
       expect(await rowsOn(runtime, host, "user", "alice")).toHaveLength(1);
-      await runtime.memory.purge(one.ref);
+      await runtime.memory.purge(one.ref, { expectedVersion: 2, operationId: "purge-183" });
       // **真删之后一行不剩。**
       expect(await rowsOn(runtime, host, "user", "alice")).toEqual([]);
     } finally {
@@ -198,13 +198,13 @@ describe("记忆跨进程还在", () => {
     const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
     try {
       const one = await runtime.memory.write({ ...MINE, text: "第一版", origin: "chat" });
-      await runtime.memory.update(one.ref, "第二版");
-      await runtime.memory.update(one.ref, "第三版");
+      await runtime.memory.update(one.ref, { text: "第二版" }, { expectedVersion: 1, operationId: "update-201" });
+      await runtime.memory.update(one.ref, { text: "第三版" }, { expectedVersion: 2, operationId: "update-202" });
       const rows = await rowsOn(runtime, host, "user", "alice");
       expect(rows).toHaveLength(1);
       expect(rows[0]?.text).toBe("第三版");
       // 真删一次就干净。
-      await runtime.memory.purge(one.ref);
+      await runtime.memory.purge(one.ref, { expectedVersion: 3, operationId: "purge-207" });
       expect(await rowsOn(runtime, host, "user", "alice")).toEqual([]);
     } finally {
       await runtime.shutdown();
@@ -308,7 +308,7 @@ describe("按范围删除：先预览，再确认", () => {
     try {
       await three(runtime);
       const preview = runtime.memory.previewScope(MINE);
-      const removed = await runtime.memory.removeScope({
+      const removed = await runtime.memory.removeScope({ operationId: "remove-scope",
         ...MINE,
         fingerprint: preview.fingerprint,
       });
@@ -332,7 +332,7 @@ describe("按范围删除：先预览，再确认", () => {
       const preview = runtime.memory.previewScope(MINE);
       await runtime.memory.write({ ...MINE, text: "四", origin: "chat-四" });
       const error = await failure(() =>
-        runtime.memory.removeScope({ ...MINE, fingerprint: preview.fingerprint }),
+        runtime.memory.removeScope({ operationId: "remove-scope", ...MINE, fingerprint: preview.fingerprint }),
       );
       expect(error.code).toBe("MEMORY_SCOPE_CHANGED");
       expect(error.message).toContain("nothing was removed");
@@ -350,7 +350,7 @@ describe("按范围删除：先预览，再确认", () => {
       await three(runtime);
       const preview = runtime.memory.previewScope(MINE);
       const one = runtime.memory.list(MINE)[0];
-      await runtime.memory.remove(one!.ref);
+      await runtime.memory.remove(one!.ref, { expectedVersion: 1, operationId: "remove-353" });
       await runtime.memory.write({ ...MINE, text: "换的", origin: "chat-换" });
       expect(runtime.memory.previewScope(MINE).count).toBe(3);
       expect(runtime.memory.previewScope(MINE).fingerprint).not.toBe(preview.fingerprint);
@@ -365,7 +365,7 @@ describe("按范围删除：先预览，再确认", () => {
       await three(runtime);
       await runtime.memory.write({ scope: "user", owner: "bob", text: "bob 的", origin: "chat" });
       const preview = runtime.memory.previewScope(MINE);
-      await runtime.memory.removeScope({ ...MINE, fingerprint: preview.fingerprint });
+      await runtime.memory.removeScope({ operationId: "remove-scope", ...MINE, fingerprint: preview.fingerprint });
       expect(runtime.memory.list({ scope: "user", owner: "bob" })).toHaveLength(1);
     } finally {
       await runtime.shutdown();
@@ -376,7 +376,7 @@ describe("按范围删除：先预览，再确认", () => {
     const first = await ready();
     await three(first);
     const preview = first.memory.previewScope(MINE);
-    await first.memory.removeScope({ ...MINE, fingerprint: preview.fingerprint });
+    await first.memory.removeScope({ operationId: "remove-scope", ...MINE, fingerprint: preview.fingerprint });
     await first.shutdown();
 
     const second = await ready();

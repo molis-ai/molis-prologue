@@ -81,9 +81,9 @@ export async function driveAgentRun(
   ctx: Parameters<RunDriver>[0],
 ): Promise<void> {
   const {
-    input, guardrails, assembly, defaults, ledgerFailures, random, resources, selectAdapter,
+    input, guardrails, assembly, defaults, random, resources, selectAdapter,
     bindAttachmentsHere, usage, fireObserved, childStartBarrier, subagentRegistry, harnesses,
-    background, toldTasks, memory, memoryInbox, boards,
+    background, toldTasks, memoryInbox, boards,
   } = scope;
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
@@ -252,45 +252,7 @@ export async function driveAgentRun(
            */
           ...(memoryInbox.enabled
             ? {
-                extractMemory: ({ text }: { readonly text: string }) => {
-                  const candidate = memoryInbox.propose({
-                    text,
-                    // 出处说得出「这句话从哪来」——注入的东西必须能溯源。
-                    origin: `run ${frozen.idempotencyKey}`,
-                    // 建议范围只是建议：接受那一刻由人决定归到谁名下。
-                    suggestedScope: "session",
-                  });
-                  /*
-                   * 门闩：App 给了才问。**模型不在这条路上**——它没有工具
-                   * 能接受候选，这里跑的是 App 的代码。炸了不影响这一跑。
-                   */
-                  const latch = input.memoryPromotion;
-                  if (candidate === undefined || latch === undefined) return;
-                  void (async () => {
-                    try {
-                      const verdict = await latch.decide(candidate);
-                      if (verdict === "discard") {
-                        memoryInbox.discard(candidate.ref);
-                        return;
-                      }
-                      if (verdict !== "promote") return;
-                      // 同一个写入口；归属：会话范围归这条会话，其余归这个 App。
-                      const owner = candidate.suggestedScope === "session" ? session.ref.id : input.app.appId;
-                      const entry = await memoryInbox.accept(candidate.ref, owner);
-                      await memory.setMeta(entry.ref, {
-                        ...entry.meta,
-                        approvedBy: { by: "policy", policy: latch.policy, version: latch.version },
-                      });
-                    } catch (error) {
-                      ledgerFailures.push({
-                        seq: ledgerFailures.length + 1,
-                        kind: "memory-promotion-failed",
-                        detail: `candidate ${candidate.ref.id}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
-                        ...(isPrologueError(error) ? { code: error.code } : {}),
-                      });
-                    }
-                  })();
-                },
+                extractMemory: ({ text }: { readonly text: string }) => proposeRunMemory(scope, launch, text),
               }
             : {}),
           reminders: {
@@ -462,6 +424,56 @@ export async function driveAgentRun(
     stopParentChildren();
     stopSealed();
   }
+}
+
+/** 现役 inbox 的 Run 来源提议与策略批准；保持同一正式写门和失败审计。 */
+function proposeRunMemory(
+  scope: Pick<RuntimeScope, "memory" | "memoryInbox" | "input" | "ledgerFailures">,
+  launch: Pick<AgentLaunch, "session" | "frozen">,
+  text: string,
+): void {
+  const { memory, memoryInbox, input, ledgerFailures } = scope;
+  const { session, frozen } = launch;
+  const candidate = memoryInbox.propose({
+    text,
+    // 出处说得出「这句话从哪来」——注入的东西必须能溯源。
+    origin: `run ${frozen.idempotencyKey}`,
+    // 建议范围只是建议：接受那一刻由人决定归到谁名下。
+    suggestedScope: "session",
+  });
+  /*
+   * 门闩：App 给了才问。**模型不在这条路上**——它没有工具
+   * 能接受候选，这里跑的是 App 的代码。炸了不影响这一跑。
+   */
+  const latch = input.memoryPromotion;
+  if (candidate === undefined || latch === undefined) return;
+  void (async () => {
+    try {
+      const verdict = await latch.decide(candidate);
+      if (verdict === "discard") {
+        memoryInbox.discard(candidate.ref);
+        return;
+      }
+      if (verdict !== "promote") return;
+      // 同一个写入口；归属：会话范围归这条会话，其余归这个 App。
+      const owner = candidate.suggestedScope === "session" ? session.ref.id : input.app.appId;
+      const entry = await memoryInbox.accept(candidate.ref, owner);
+      await memory.setMeta(entry.ref, {
+        ...entry.meta,
+        approvedBy: { by: "policy", policy: latch.policy, version: latch.version },
+      }, {
+        expectedVersion: entry.version,
+        operationId: `promotion:${frozen.idempotencyKey}:${candidate.ref.id}`,
+      });
+    } catch (error) {
+      ledgerFailures.push({
+        seq: ledgerFailures.length + 1,
+        kind: "memory-promotion-failed",
+        detail: `candidate ${candidate.ref.id}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+        ...(isPrologueError(error) ? { code: error.code } : {}),
+      });
+    }
+  })();
 }
 
 /**

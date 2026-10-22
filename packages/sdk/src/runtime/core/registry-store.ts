@@ -44,7 +44,7 @@ export type RegistryRowState = "active" | "retired";
 export interface RegistryRow<T> {
   readonly id: string;
   /** 实际存储版本；现役存储始终返回，用于读后提交同一行的 CAS。 */
-  readonly at?: number;
+  readonly at: number;
   /**
    * 版本。**它是形状指纹**，不是一个递增计数。
    *
@@ -88,6 +88,7 @@ export interface RegistryStore<T> {
     readonly value: T;
     /** 点名所期望的存储版本；0 表示只允许创建，不覆盖已有记录。 */
     readonly expectedAt?: number;
+    readonly signal?: AbortSignal;
   }): Promise<RegistryWriteReceipt>;
   get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
   /** 这个作用域里的全部。**墓碑的不列。** */
@@ -95,7 +96,7 @@ export interface RegistryStore<T> {
   /** 停用。**还在，但不能再拿来用**，而且这个版本号从此不可复用。 */
   retire(scope: RegistryScope, id: string, version: number): Promise<void>;
   /** 立墓碑再按密钥作废；retainIdentity 只保留无正文的墓碑，供领域拒绝复用首次创建键。 */
-  purge(scope: RegistryScope, id: string, version: number, options?: { readonly retainIdentity?: boolean }): Promise<void>;
+  purge(scope: RegistryScope, id: string, version: number, options?: { readonly retainIdentity?: boolean; readonly expectedAt?: number; readonly signal?: AbortSignal }): Promise<void>;
   /**
    * 形状升级。
    *
@@ -138,34 +139,56 @@ function recordId(scope: RegistryScope, id: string, version: number): string {
   return `${scopeKey(scope)}.${id}.v${version}`;
 }
 
+/** 一次持久读取：校验索引形状，并保证正文来自同一存储版本。 */
+async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure">, kind: string, id: string): Promise<RegistryRow<T> | undefined> {
+  const record = await store.get({ kind, id });
+  if (record === undefined || record.tombstoned) {
+    // 墓碑的**当成没有**。它的正文已经按密钥作废了。
+    return undefined;
+  }
+  const held = decodeMetadata(record, isPersistedRow, "registry row");
+  let bytes: Uint8Array;
+  try {
+    bytes = await store.readSecure({ kind, id });
+  } catch (error) {
+    const after = await store.get({ kind, id });
+    if (after?.version !== record.version || after.tombstoned) {
+      throw createPrologueError("STORAGE_CONFLICT", "That registry row changed while its body was being read.");
+    }
+    throw error;
+  }
+  // 索引与加密正文是两个 Host 读取；同一版本前后夹住正文才可交给领域。
+  const after = await store.get({ kind, id });
+  if (after?.version !== record.version || after.tombstoned) {
+    throw createPrologueError("STORAGE_CONFLICT", "That registry row changed while its body was being read.");
+  }
+  const checked = decodeMetadata(after, isPersistedRow, "registry row");
+  if (checked.shape !== held.shape || checked.state !== held.state || checked.scope !== held.scope
+    || checked.rowId !== held.rowId || checked.version !== held.version) {
+    throw createPrologueError("STORAGE_CONFLICT", "That registry row's shape changed while its body was being read.");
+  }
+  let value: T;
+  try { value = JSON.parse(new TextDecoder().decode(bytes)) as T; }
+  catch { throw createPrologueError("STORAGE_UNAVAILABLE", "That registry body is not readable JSON."); }
+  return {
+    id: held.rowId,
+    at: record.version,
+    version: held.version,
+    state: held.state,
+    shape: held.shape,
+    value,
+  };
+}
+
 export function createRegistryStore<T>(input: {
   readonly store: ScopedStorage;
   /** 存储里的种类名。**一张表一个**，不共用。 */
   readonly kind: string;
 }): RegistryStore<T> {
   const encode = (value: T): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
-  const decode = (bytes: Uint8Array): T => JSON.parse(new TextDecoder().decode(bytes)) as T;
-
-  const readRow = async (id: string): Promise<RegistryRow<T> | undefined> => {
-    const record = await input.store.get({ kind: input.kind, id });
-    if (record === undefined || record.tombstoned) {
-      // 墓碑的**当成没有**。它的正文已经按密钥作废了。
-      return undefined;
-    }
-    const held = decodeMetadata(record, isPersistedRow, "registry row");
-    const bytes = await input.store.readSecure({ kind: input.kind, id });
-    return {
-      id: held.rowId,
-      at: record.version,
-      version: held.version,
-      state: held.state,
-      shape: held.shape,
-      value: decode(bytes),
-    };
-  };
 
   return {
-    async put({ scope, id, version, shape, value, expectedAt }): Promise<RegistryWriteReceipt> {
+    async put({ scope, id, version, shape, value, expectedAt, signal }): Promise<RegistryWriteReceipt> {
       const recordKey = recordId(scope, id, version);
       const current = await input.store.get({ kind: input.kind, id: recordKey });
       if (current?.tombstoned) {
@@ -179,12 +202,16 @@ export function createRegistryStore<T>(input: {
        * 东西，而冻住的那一方完全看不出来。
        */
       const held = current === undefined ? undefined : decodeMetadata(current, isPersistedRow, "registry row");
+      if (held !== undefined && held.shape > shape) {
+        throw createPrologueError("REGISTRY_SHAPE_AHEAD", "A newer registry shape cannot be overwritten by an older writer.");
+      }
       if (held?.state === "retired") {
         throw createPrologueError(
           "REGISTRY_VERSION_RETIRED",
           `Version ${version} of "${id}" was retired; publish a new version instead of reusing that number.`,
         );
       }
+      if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry write was cancelled before commit dispatch.");
       const committed = await input.store.commit({
         kind: input.kind,
         id: recordKey,
@@ -203,7 +230,7 @@ export function createRegistryStore<T>(input: {
     },
 
     async get(scope, id, version): Promise<RegistryRow<T> | undefined> {
-      return readRow(recordId(scope, id, version));
+      return readRegistryRow<T>(input.store, input.kind, recordId(scope, id, version));
     },
 
     async list(scope): Promise<readonly RegistryRow<T>[]> {
@@ -220,7 +247,7 @@ export function createRegistryStore<T>(input: {
           /*
            * 墓碑的不列。
            *
-           * **守住它的其实是下面 `readRow`**：那一句同样认 `tombstoned`，
+           * **守住它的其实是下面 `readRegistryRow`**：那一句同样认 `tombstoned`，
            * 会把这一行读成「没有」。这一句省的是「为一条已经死掉的记录
            * 去解一次密」——是笔开销，不是一道门。删掉它测试照样全绿，
            * 写明白免得下一个人以为它在守什么。
@@ -229,11 +256,11 @@ export function createRegistryStore<T>(input: {
             continue;
           }
           // **作用域隔离在这里。** 别的作用域看起来像不存在——连自己说不清属于哪个作用域的记录也是：
-          // 它不在任何人的视野里。真属于这个作用域而形状坏了的，下面 `readRow` 会明确失败。
+          // 它不在任何人的视野里。真属于这个作用域而形状坏了的，下面 `readRegistryRow` 会明确失败。
           if (!isPlainRecord(record.metadata) || record.metadata.scope !== want) {
             continue;
           }
-          const row = await readRow(record.id);
+          const row = await readRegistryRow<T>(input.store, input.kind, record.id);
           if (row !== undefined) {
             out.push(row);
           }
@@ -270,8 +297,12 @@ export function createRegistryStore<T>(input: {
       if (current === undefined) {
         return;
       }
+      if (options?.expectedAt !== undefined && current.version !== options.expectedAt) {
+        throw createPrologueError("STORAGE_CONFLICT", "That registry row changed before it could be purged.");
+      }
       // **先墓碑，再按密钥作废。** 反过来会留下一条指向已作废正文的记录。
       if (!current.tombstoned) {
+        if (options?.signal?.aborted) throw createPrologueError("CANCELLED", "That registry purge was cancelled before commit dispatch.");
         await input.store.remove({
           kind: input.kind,
           id: recordKey,
@@ -309,7 +340,7 @@ export function createRegistryStore<T>(input: {
           steps.push(at + 1);
         }
         if (row.shape !== to) {
-          await this.put({ scope, id: row.id, version: row.version, shape: to, value });
+          await this.put({ scope, id: row.id, version: row.version, shape: to, value, expectedAt: row.at });
           migrated += 1;
         }
       }

@@ -552,7 +552,7 @@ describe("Memory", () => {
     memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] });
     expect(memory.cacheSize).toBe(1);
 
-    await memory.remove(entry.ref);
+    await memory.remove(entry.ref, { expectedVersion: 1, operationId: "remove-555" });
     // **缓存里那条没了**——否则用户会看到自己删掉的东西被再次注入。
     expect(memory.cacheSize).toBe(0);
     expect(memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] }).hits).toEqual([]);
@@ -564,7 +564,7 @@ describe("Memory", () => {
     const memory = store();
     const entry = await memory.write({ scope: "app", owner: "a1", text: "uses npm", origin: "o" });
     memory.recall({ scope: "app", owner: "a1", keywords: ["npm"] });
-    await memory.update(entry.ref, "uses pnpm");
+    await memory.update(entry.ref, { text: "uses pnpm" }, { expectedVersion: 1, operationId: "update-567" });
     expect(memory.cacheSize).toBe(0);
     expect(memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] }).hits[0]?.entry.text).toBe(
       "uses pnpm",
