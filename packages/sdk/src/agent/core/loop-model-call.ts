@@ -479,8 +479,8 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
                 signal,
                 remainingMs: callTimeoutMs - ((await input.run.now()).monotonicMs - callStartedMs),
               });
-        if (waitMs !== undefined) {
-          await sleepUnlessCancelled(waitMs, runCancelled);
+        if (waitMs !== undefined && signal !== undefined) {
+          await waitAnnounced(input.run, { model: target.model, attempt, waitMs, signal, error }, runCancelled);
           if (stopIfHalted(turnState.pending, false)) {
             return "end";
           }
@@ -565,6 +565,29 @@ function mapNetworkError(error: unknown): import("../../kernel/core/index.js").P
     return mapped;
   }
   return createPrologueError("MODEL_NETWORK_FAILED", mapped.safeMessage);
+}
+
+/**
+ * 先说在等，再等：哪个模型、第几次、等多久、墙钟上几点再试、为什么（见 `retry-waiting`）。
+ * 对方给的 `Retry-After` 可能是几分钟，不说的话人只看到一轮停在原地。
+ */
+async function waitAnnounced(
+  run: LoopScope["input"]["run"],
+  wait: { readonly model: string; readonly attempt: number; readonly waitMs: number; readonly signal: RetrySignal; readonly error: unknown },
+  isCancelled: () => boolean,
+): Promise<void> {
+  const failure = errorFromUnknown(wait.error);
+  run.emit({
+    type: "retry-waiting",
+    model: wait.model,
+    attempt: wait.attempt,
+    waitMs: wait.waitMs,
+    retryAtMs: (await run.now()).wallTimeMs + wait.waitMs,
+    reason: failure.status === 429 ? "rate-limited" : wait.signal.dispatched ? "unavailable" : "not-sent",
+    why: failure.safeMessage,
+    ...(failure.status === undefined ? {} : { status: failure.status }),
+  });
+  await sleepUnlessCancelled(wait.waitMs, isCancelled);
 }
 
 /** 退避中每隔这么久回头看一眼有没有被取消。 */

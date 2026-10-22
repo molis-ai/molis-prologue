@@ -279,6 +279,23 @@ export type ModelEvent =
    */
   | Readonly<{ type: "fallback"; from: string; to: string; why: string }>
   /**
+   * 这次调用先等一会儿再发同一个目标：对方限流、暂时不可用，或者还没派出就挂了。
+   *
+   * 等待**不许静默**：对方给的 `Retry-After` 可能是几分钟，人看到的必须是「在等、什么时候再试」，
+   * 而不是一轮停在原地。`retryAtMs` 是墙钟上的重试时刻，App 按它倒数；`attempt` 是刚失败的第几次；
+   * `status` 只是安全的 HTTP 状态码，`why` 是那次失败的稳定说法。等待中取消照旧立刻醒。
+   */
+  | Readonly<{
+      type: "retry-waiting";
+      model: string;
+      attempt: number;
+      waitMs: number;
+      retryAtMs: number;
+      reason: "rate-limited" | "unavailable" | "not-sent";
+      why: string;
+      status?: number;
+    }>
+  /**
    * 人在这一跑中途换了模型，从下一个模型边界起生效。
    *
    * 和 `fallback` 分开：那是引擎因为失败自己换的，这是人要的。只带协议名

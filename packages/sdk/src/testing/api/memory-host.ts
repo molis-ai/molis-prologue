@@ -51,7 +51,7 @@ export type MemoryHostFrame = string | Uint8Array;
 export interface MemoryHostScript {
   readonly frames?: readonly MemoryHostFrame[];
   readonly turns?: readonly { readonly frames: readonly MemoryHostFrame[] }[];
-  readonly fail?: Readonly<{ code: "MODEL_HTTP_ERROR" | "MODEL_NETWORK_FAILED"; message: string }>;
+  readonly fail?: Readonly<{ code: "MODEL_HTTP_ERROR" | "MODEL_NETWORK_FAILED"; message: string; status?: number }>;
   /**
    * 前几次照 `fail` 挂，之后照常吐字。用来测「限流一次、退避、第二次成功」。
    * 不给就是每次都挂。
@@ -569,7 +569,7 @@ export function createMemoryHost(
         record.dispatched = signal?.dispatched !== false;
         record.retryable = signal?.retryable === true;
         record.retryAfterMs = signal?.retryAfterMs;
-        throw createPrologueError(script.fail.code, script.fail.message);
+        throw createPrologueError(script.fail.code, script.fail.message, script.fail.status === undefined ? undefined : { status: script.fail.status });
       }
       record.dispatched = true;
       if (script.hang) {
