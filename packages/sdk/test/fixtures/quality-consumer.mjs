@@ -100,5 +100,35 @@ try {
   const values = await runtime.memory.list(owner);
   assert.equal(values.length, 1);
   assert.equal(values[0].text, 'Chinese');
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement and disk reopen passed.');
+  const first = await runtime.memory.write({ ...owner, idempotencyKey: 'manage-first', text: 'first', origin: 'person' });
+  const second = await runtime.memory.write({ ...owner, idempotencyKey: 'manage-second', text: 'second', origin: 'person' });
+  const page = await runtime.memory.page({ ...owner, limit: 1, scanLimit: 10 });
+  assert.equal(page.items.length, 1);
+  assert.equal(page.total.kind, 'unknown');
+  assert.ok(page.cursor);
+  assert.ok(page.cost.bodyReads > 0);
+  const seen = page.items.map(entry => entry.ref.id);
+  let cursor = JSON.parse(JSON.stringify(page.cursor));
+  await runtime.shutdown();
+  runtime = await open();
+  while (cursor !== undefined) {
+    const next = await runtime.memory.page({ ...owner, limit: 1, scanLimit: 10, cursor });
+    seen.push(...next.items.map(entry => entry.ref.id));
+    cursor = next.cursor;
+  }
+  assert.deepEqual(seen.sort(), [keyed.ref.id, first.ref.id, second.ref.id].sort());
+  const preview = await runtime.memory.preview({ ...owner, items: [
+    { ref: first.ref, expectedVersion: first.version, operationId: 'pause-first', mutation: { kind: 'pause', reason: 'person paused' } },
+    { ref: second.ref, expectedVersion: second.version, operationId: 'remove-second', mutation: { kind: 'remove' } },
+  ] });
+  await runtime.shutdown();
+  runtime = await open();
+  const batch = await runtime.memory.mutateBatch({ preview: JSON.parse(JSON.stringify(preview)) });
+  assert.deepEqual(batch.results.map(item => item.status), ['completed', 'completed']);
+  const paused = await runtime.memory.page({ ...owner, filter: { states: ['paused'] }, limit: 10, scanLimit: 10 });
+  assert.deepEqual(paused.items.map(entry => entry.ref.id), [first.ref.id]);
+  assert.deepEqual(paused.total, { kind: 'exact', value: 1 });
+  const remaining = await runtime.memory.page({ ...owner, limit: 10, scanLimit: 10 });
+  assert.deepEqual(remaining.total, { kind: 'exact', value: 2 });
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination and fixed batch reopen passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }

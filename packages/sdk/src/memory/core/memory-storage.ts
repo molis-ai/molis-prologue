@@ -103,19 +103,36 @@ export class MemoryRecords {
     return entry;
   };
 
+  /** Explicit scoped reads share the same canonical cache and known-absence projection. */
+  readScoped = async (ref: ExactRef<"memory">, identity: { readonly scope: MemoryScope; readonly owner: string },
+    options: { readonly signal?: AbortSignal } = {}) => {
+    const { id } = ref, { scope, owner } = identity, { signal } = options;
+    const known = this.held.get(id), store = this.input.store;
+    if (known !== undefined && (known.entry.scope !== scope || known.entry.owner !== owner)) {
+      throw createPrologueError("MEMORY_SCOPE_DENIED", "That memory is outside this scope.");
+    }
+    if (store === undefined) return { held: known, cost: undefined };
+    checkMemoryCancellation(signal);
+    const read = store.read === undefined
+      ? { row: await store.get(this.scopeOf(scope, owner), id, this.ROW_VERSION), cost: undefined }
+      : await store.read(this.scopeOf(scope, owner), id, this.ROW_VERSION, signal === undefined ? {} : { signal });
+    checkMemoryCancellation(signal);
+    if (read.row === undefined) {
+      const current = this.held.get(id);
+      if (current !== undefined && current !== known) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
+      // Only a previously observed identity establishes a cleared record. A
+      // partial page or an arbitrary missing reference must not create one.
+      if (known !== undefined) { this.held.delete(id); this.creations.set(id, undefined); }
+      return { held: undefined, cost: read.cost };
+    }
+    this.restore(await decodeMemoryRow(read.row, { scope, owner, id }), read.row.at);
+    return { held: this.held.get(id), cost: read.cost };
+  };
+
   reread = async (ref: ExactRef<"memory">): Promise<Held | undefined> => {
     const known = this.held.get(ref.id);
-    if (known === undefined || this.input.store === undefined) return known;
-    const row = await this.input.store.get(this.scopeOf(known.entry.scope, known.entry.owner), ref.id, this.ROW_VERSION);
-    if (row === undefined) {
-      const current = this.held.get(ref.id);
-      if (current !== undefined && current !== known) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
-      this.held.delete(ref.id);
-      this.creations.set(ref.id, undefined);
-      return undefined;
-    }
-    this.restore(await decodeMemoryRow(row, { ...known.entry, id: ref.id }), row.at);
-    return this.held.get(ref.id);
+    if (known === undefined) return undefined;
+    return (await this.readScoped(ref, known.entry)).held;
   };
 
     async hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): Promise<void> {

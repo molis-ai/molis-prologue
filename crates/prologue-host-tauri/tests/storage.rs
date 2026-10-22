@@ -347,3 +347,122 @@ fn discard_unlinks_without_a_tombstone_and_is_idempotent() {
 
     fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn list_cursor_is_keyset_encrypted_and_bound_to_kind_root_and_purpose() {
+    use base64::Engine;
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+    let dir = temp_dir("page");
+    let other_dir = temp_dir("other-page");
+    let key_id = format!("page-{}", uuid::Uuid::new_v4());
+    let store = Storage::with_key_id(dir.clone(), &key_id);
+    for id in ["private-c", "private-a", "private-b"] {
+        store
+            .commit("notes", id, 0, serde_json::json!({}), None)
+            .expect("seed");
+    }
+    fs::write(dir.join("records/notes/in-flight.tmp"), "").unwrap();
+    fs::create_dir(dir.join("records/notes/extra-directory")).unwrap();
+    let first = store
+        .list("notes", 1, None)
+        .expect("real keyring cursor encryption");
+    assert_eq!(first.records[0].id, "private-a");
+    assert_eq!(first.cost.scanned, 1);
+    assert_eq!(first.cost.metadata_reads, 1);
+    assert_eq!(first.cost.directory_entries, 5);
+    assert_eq!(first.cost.directory_enumerations, 1);
+    assert_eq!(first.cost.directory_traversal, "full");
+    let token = first.cursor.expect("next page");
+    assert!(!token.contains("private-a"));
+    assert!(!token.contains(dir.to_str().unwrap()));
+    let bytes = URL_SAFE_NO_PAD.decode(&token).expect("opaque bytes");
+    assert!(!String::from_utf8_lossy(&bytes).contains("private-a"));
+    store
+        .remove("notes", "private-a", 1)
+        .expect("remove last consumed");
+    store
+        .purge("notes", "private-a")
+        .expect("purge last consumed");
+    // A new storage instance has no page-local state; continuation is entirely in the token.
+    let reopened = Storage::with_key_id(dir.clone(), &key_id);
+    let transported: String =
+        serde_json::from_str(&serde_json::to_string(&token).unwrap()).unwrap();
+    let second = reopened
+        .list("notes", 1, Some(&transported))
+        .expect("continue after deletion/restart");
+    assert_eq!(second.records[0].id, "private-b");
+    let final_page = reopened
+        .list("notes", 1, second.cursor.as_deref())
+        .expect("last page");
+    assert_eq!(final_page.records[0].id, "private-c");
+    assert!(final_page.cursor.is_none());
+    assert_eq!(
+        reopened
+            .list("other-kind", 1, Some(&token))
+            .expect_err("cross kind")
+            .code(),
+        "STORAGE_KEY_INVALID"
+    );
+    let other = Storage::with_key_id(other_dir.clone(), &key_id);
+    assert_eq!(
+        other
+            .list("notes", 1, Some(&token))
+            .expect_err("same key, other root")
+            .code(),
+        "STORAGE_KEY_INVALID"
+    );
+    let mut tampered = bytes.clone();
+    tampered[0] ^= 1;
+    assert_eq!(
+        reopened
+            .list("notes", 1, Some(&URL_SAFE_NO_PAD.encode(tampered)))
+            .expect_err("tampered")
+            .code(),
+        "STORAGE_KEY_INVALID"
+    );
+    // Same AES key cannot turn a list cursor into a record body: the purpose AAD differs.
+    let path = dir.join("records/notes/private-b.json");
+    let mut envelope: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    envelope["secure"] = serde_json::json!({"iv": STANDARD.encode(&bytes[..12]), "body": STANDARD.encode(&bytes[12..])});
+    fs::write(path, serde_json::to_vec(&envelope).unwrap()).unwrap();
+    assert_eq!(
+        reopened
+            .read_secure("notes", "private-b")
+            .expect_err("cursor is not a body")
+            .code(),
+        "STORAGE_ENCRYPTION_UNAVAILABLE"
+    );
+    let missing = reopened
+        .list("missing", 1, None)
+        .expect("missing directory");
+    assert_eq!(missing.cost.directory_entries, 0);
+    assert_eq!(missing.cost.directory_enumerations, 0);
+    assert_eq!(missing.cost.metadata_reads, 0);
+    store.forget_key();
+    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(other_dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn list_consumes_a_vanished_record_and_returns_an_empty_page_with_continuation() {
+    let dir = temp_dir("missing-page-record");
+    let store = test_storage(&dir);
+    store
+        .commit("notes", "b", 0, serde_json::json!({}), None)
+        .expect("seed");
+    std::os::unix::fs::symlink(dir.join("gone"), dir.join("records/notes/a.json")).unwrap();
+    let first = store.list("notes", 1, None).expect("read missing target");
+    assert!(first.records.is_empty());
+    assert_eq!(first.cost.scanned, 1);
+    assert_eq!(first.cost.metadata_reads, 1);
+    assert_eq!(first.cost.directory_entries, 2);
+    let second = store
+        .list("notes", 1, first.cursor.as_deref())
+        .expect("advance");
+    assert_eq!(second.records[0].id, "b");
+    assert!(second.cursor.is_none());
+    store.forget_key();
+    fs::remove_dir_all(dir).unwrap();
+}

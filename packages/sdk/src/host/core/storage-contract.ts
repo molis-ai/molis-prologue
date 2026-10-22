@@ -35,6 +35,16 @@ export interface StorageListPage {
   readonly records: readonly StorageRecord[];
   /** 继续翻页用。游标由 Host 给，调用方不自己发明。 */
   readonly cursor?: string;
+  /** Actual work reported by this Host; omission means unknown, never zero. */
+  readonly cost?: StorageListCost;
+}
+
+export interface StorageListCost {
+  readonly scanned: number;
+  readonly directoryEntries: number;
+  readonly directoryEnumerations: number;
+  readonly directoryTraversal: "full" | "bounded";
+  readonly metadataReads: number;
 }
 
 export interface HostStorage {
@@ -91,9 +101,10 @@ export async function listAllOfKind(
       cursor === undefined ? { kind, limit: 100 } : { kind, limit: 100, cursor },
     );
     records.push(...page.records);
-    if (page.cursor === undefined || page.records.length === 0) {
+    if (page.cursor === undefined) {
       return records;
     }
+    if (page.cursor === cursor) throw createPrologueError("HOST_RESPONSE_INVALID", "Storage returned a non-progressing continuation.");
     cursor = page.cursor;
   }
 }

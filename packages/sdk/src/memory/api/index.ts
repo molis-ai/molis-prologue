@@ -47,3 +47,6 @@ export { type MemoryCallerContext, type MemoryAuthority, type MemoryAuthorizatio
   type MemoryCategoryValue, type MemoryCategory, type MemoryTaxonomy, type MemoryClassification,
   type MemoryClassFilter, type MemoryPolicySelector, type MemoryPolicyBudgets, type MemoryPolicyRecipe,
   type MemoryPolicyRow, type MemoryPolicyLimits, type MemoryPolicyConfig } from "../core/index.js";
+export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,
+  type MemoryBatchMutation, type MemoryBatchItem, type MemoryPreviewInput, type MemoryBatchPreview,
+  type MemoryBatchItemResult, type MemoryBatchResult } from "../core/index.js";

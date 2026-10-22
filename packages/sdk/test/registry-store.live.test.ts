@@ -65,6 +65,73 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   );
 
 describe("登记表落盘", () => {
+  it("reports measured single-row reads and stops before decryption on cancellation", async () => {
+    const { rows, host } = await ready();
+    await rows.put({ scope: S1, id: "measured", version: 1, shape: 1, value: { title: "Measured" } });
+    const get = host.storage.get.bind(host.storage), secure = host.storage.readSecure.bind(host.storage);
+    let metadataReads = 0, bodyReads = 0;
+    host.storage.get = async (request) => { metadataReads += 1; return get(request); };
+    host.storage.readSecure = async (request) => { bodyReads += 1; return secure(request); };
+    const present = await rows.read(S1, "measured", 1);
+    expect(present.row?.value.title).toBe("Measured");
+    expect(present.cost).toEqual({ metadataReads, bodyReads });
+    expect(bodyReads).toBe(1);
+    metadataReads = 0; bodyReads = 0;
+    const missing = await rows.read(S2, "measured", 1);
+    expect(missing.row).toBeUndefined();
+    expect(missing.cost).toEqual({ metadataReads, bodyReads });
+    expect(bodyReads).toBe(0);
+    const controller = new AbortController();
+    metadataReads = 0; bodyReads = 0;
+    host.storage.get = async (request) => { const row = await get(request); metadataReads += 1; controller.abort(); return row; };
+    await expect(rows.read(S1, "measured", 1, { signal: controller.signal })).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(metadataReads).toBe(1);
+    expect(bodyReads).toBe(0);
+  });
+
+  it("bounded scan consumes foreign headers without decrypting them and continues through empty scoped pages", async () => {
+    const { rows, host, runtime } = await ready();
+    await rows.put({ scope: S1, id: "a", version: 1, shape: 1, value: { title: "foreign" } });
+    await rows.put({ scope: S2, id: "b", version: 1, shape: 1, value: { title: "wanted" } });
+    const first = await rows.scan(S2, { limit: 1 });
+    expect(first.rows).toEqual([]);
+    expect(first.scanned).toBe(1);
+    expect(first.exhausted).toBe(false);
+    expect(first.cost.bodyReads).toBe(0);
+    expect(first.cost.metadataReads).toBe(1);
+    expect(first.cost.directoryEntries).toBe(2);
+    const second = await rows.scan(S2, { limit: 1, cursor: first.cursor! });
+    expect(second.rows.map((row) => row.value.title)).toEqual(["wanted"]);
+    expect(second.cost.bodyReads).toBe(1);
+    expect(second.cost.metadataReads).toBe(3);
+    expect(second.exhausted).toBe(true);
+    expect(second.cost.directoryTraversal).toBe("full");
+    void host; void runtime;
+  });
+
+  it("scan stops subsequent metadata and body reads when cancelled during decryption", async () => {
+    const { rows, host } = await ready();
+    for (const id of ["a", "b"]) await rows.put({ scope: S1, id, version: 1, shape: 1, value: { title: id } });
+    const controller = new AbortController();
+    const read = host.storage.readSecure.bind(host.storage);
+    let reads = 0;
+    host.storage.readSecure = async (input) => { reads += 1; const value = await read(input); controller.abort(); return value; };
+    await expect(rows.scan(S1, { limit: 2, signal: controller.signal })).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(reads).toBe(1);
+    expect((await rows.get(S1, "b", 1))?.value.title).toBe("b");
+  });
+
+  it("scan does not invent directory or metadata costs for a Host which does not report them", async () => {
+    const { rows, host } = await ready();
+    await rows.put({ scope: S1, id: "a", version: 1, shape: 1, value: { title: "wanted" } });
+    const list = host.storage.list.bind(host.storage);
+    host.storage.list = async (input) => { const { cost: _unknown, ...page } = await list(input); return page; };
+    const page = await rows.scan(S1, { limit: 2 });
+    expect(page.rows).toHaveLength(1);
+    expect(page.scanned).toBe(2);
+    expect(page.cost).toEqual({ directoryEntries: "unknown", directoryEnumerations: "unknown", directoryTraversal: "unknown", metadataReads: "unknown", bodyReads: 1 });
+  });
+
   it("**换一个 Runtime 指向同一存储根,内容还在而且一致**", async () => {
     const first = await ready();
     await first.rows.put({

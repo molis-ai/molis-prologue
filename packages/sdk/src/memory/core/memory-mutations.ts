@@ -257,6 +257,12 @@ export class MemoryMutations {
     });
   }
     async purge(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<void> {
+      await this.purgeResult(ref, options);
+    }
+
+    async purgeResult(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<
+      { readonly status: "completed"; readonly version: number } | { readonly status: "already-absent" }
+    > {
       this.access.assertManagement();
       ref = fixedMemoryRef(ref);
       assertMemoryMutation(options);
@@ -265,7 +271,7 @@ export class MemoryMutations {
         assertMemoryMutation(options);
         // 物理清除后的重试没有目标正文可再删除；不据此声称旧写入成功。
         const current = await this.records.reread(ref);
-        if (current === undefined) return;
+        if (current === undefined) return { status: "already-absent" } as const;
         const entry = await this.mutate(ref, { kind: "purge" }, options);
         const committed = this.records.held.get(ref.id)!;
         if (this.records.input.store !== undefined) {
@@ -275,6 +281,7 @@ export class MemoryMutations {
         }
         this.records.creations.set(ref.id, undefined);
         this.records.held.delete(ref.id);
+        return { status: "completed", version: entry.version } as const;
       });
     }
 }

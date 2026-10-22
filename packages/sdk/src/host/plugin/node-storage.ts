@@ -8,6 +8,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeSync,
@@ -34,6 +35,46 @@ interface StoredEnvelope {
 
 const KEY_FILE = "storage.key";
 const KEY_BYTES = 32;
+
+/** A list cursor is a purpose-bound capability-free continuation, not a record id. */
+function cursorAad(root: string, kind: string): Buffer {
+  return Buffer.from(JSON.stringify(["prologue.storage.list.v1", realpathSync(root), kind]));
+}
+
+function invalidCursor(): never {
+  throw createPrologueError("STORAGE_KEY_INVALID", "The storage list cursor is invalid for this store and kind.");
+}
+
+function encodeCursor(root: string, kind: string, id: string, key: Buffer): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(cursorAad(root, kind));
+  const body = Buffer.concat([cipher.update(JSON.stringify({ kind, id })), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
+}
+
+function decodeCursor(root: string, kind: string, token: string, key: () => Buffer): string {
+  if (token.length > 1024 || !/^[A-Za-z0-9_-]+$/.test(token)) invalidCursor();
+  const bytes = Buffer.from(token, "base64url");
+  if (bytes.length <= 28 || bytes.toString("base64url") !== token || !existsSync(join(root, KEY_FILE))) invalidCursor();
+  const held = key();
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", held, bytes.subarray(0, 12));
+    decipher.setAAD(cursorAad(root, kind));
+    decipher.setAuthTag(bytes.subarray(12, 28));
+    const value: unknown = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
+    if (value === null || typeof value !== "object" || !("kind" in value) || value.kind !== kind || !("id" in value) || typeof value.id !== "string") invalidCursor();
+    return assertStorageSegment(value.id, "id");
+  } catch {
+    return invalidCursor();
+  }
+}
+
+function storageRecord(kind: string, id: string, envelope: StoredEnvelope): StorageRecord {
+  return { kind, id, version: envelope.version, updatedAtMs: envelope.updatedAtMs,
+    metadata: envelope.metadata, hasSecureBody: envelope.secure !== undefined,
+    tombstoned: envelope.tombstoned };
+}
 
 function isQuotaError(error: unknown): boolean {
   const code = (error as { code?: unknown } | undefined)?.code;
@@ -146,12 +187,10 @@ export class NodeStorage implements HostStorage {
 
   private read(kind: string, id: string): StoredEnvelope | undefined {
     const path = this.file(kind, id);
-    if (!existsSync(path)) {
-      return undefined;
-    }
     try {
       return JSON.parse(readFileSync(path, "utf8")) as StoredEnvelope;
-    } catch {
+    } catch (error) {
+      if ((error as { code?: string }).code === "ENOENT") return undefined;
       throw createPrologueError(
         "STORAGE_RECONCILE_REQUIRED",
         "A stored record could not be decoded; it needs to be reconciled by hand.",
@@ -211,18 +250,6 @@ export class NodeStorage implements HostStorage {
     }
   }
 
-  private toRecord(kind: string, id: string, envelope: StoredEnvelope): StorageRecord {
-    return {
-      kind,
-      id,
-      version: envelope.version,
-      updatedAtMs: envelope.updatedAtMs,
-      metadata: envelope.metadata,
-      hasSecureBody: envelope.secure !== undefined,
-      tombstoned: envelope.tombstoned,
-    };
-  }
-
   private envelopeFor(input: StorageCommitInput, current: StoredEnvelope | undefined): StoredEnvelope {
     if ((current?.version ?? 0) !== input.expectedVersion) {
       throw createPrologueError(
@@ -255,37 +282,45 @@ export class NodeStorage implements HostStorage {
 
   async get(input: { kind: string; id: string }): Promise<StorageRecord | undefined> {
     const held = this.read(input.kind, input.id);
-    return held === undefined ? undefined : this.toRecord(input.kind, input.id, held);
+    return held === undefined ? undefined : storageRecord(input.kind, input.id, held);
   }
 
   async list(input: { kind: string; limit?: number; cursor?: string }): Promise<StorageListPage> {
     const dir = this.dir(input.kind);
+    const after = input.cursor === undefined ? undefined : decodeCursor(this.root, input.kind, input.cursor, () => this.secretKey());
+    const cost = { scanned: 0, directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "full" as const, metadataReads: 0 };
     if (!existsSync(dir)) {
-      return { records: [] };
+      return { records: [], cost };
     }
-    const ids = readdirSync(dir)
+    const names = readdirSync(dir);
+    cost.directoryEntries = names.length;
+    cost.directoryEnumerations = 1;
+    const ids = names
       .filter((name) => name.endsWith(".json"))
       .map((name) => name.slice(0, -".json".length))
-      .sort();
+      .sort()
+      .filter((id) => after === undefined || id > after);
     const limit = Math.min(Math.max(input.limit ?? 100, 1), 1000);
-    const start = input.cursor === undefined ? 0 : ids.indexOf(input.cursor);
-    const slice = ids.slice(start < 0 ? 0 : start, (start < 0 ? 0 : start) + limit);
+    const slice = ids.slice(0, limit);
     const records: StorageRecord[] = [];
     for (const id of slice) {
+      cost.scanned += 1;
+      cost.metadataReads += 1;
       const held = this.read(input.kind, id);
       if (held !== undefined) {
-        records.push(this.toRecord(input.kind, id, held));
+        records.push(storageRecord(input.kind, id, held));
       }
     }
-    const next = ids[(start < 0 ? 0 : start) + limit];
-    return next === undefined ? { records } : { records, cursor: next };
+    const last = slice.at(-1);
+    return ids.length <= slice.length || last === undefined ? { records, cost }
+      : { records, cost, cursor: encodeCursor(this.root, input.kind, last, this.secretKey()) };
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {
     return this.withWriteClaims([input], () => {
       const envelope = this.envelopeFor(input, this.read(input.kind, input.id));
       this.write(input.kind, input.id, envelope);
-      return this.toRecord(input.kind, input.id, envelope);
+      return storageRecord(input.kind, input.id, envelope);
 
     });
   }
@@ -322,7 +357,7 @@ export class NodeStorage implements HostStorage {
         for (const step of planned) {
           this.write(step.input.kind, step.input.id, step.envelope);
           done.push(step);
-          written.push(this.toRecord(step.input.kind, step.input.id, step.envelope));
+          written.push(storageRecord(step.input.kind, step.input.id, step.envelope));
         }
       } catch (error) {
         for (const step of done.reverse()) {
@@ -364,7 +399,7 @@ export class NodeStorage implements HostStorage {
         tombstoned: true,
       };
       this.write(input.kind, input.id, envelope);
-      return this.toRecord(input.kind, input.id, envelope);
+      return storageRecord(input.kind, input.id, envelope);
 
     });
   }

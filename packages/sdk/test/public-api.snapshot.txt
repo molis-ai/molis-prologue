@@ -637,6 +637,11 @@ MemoryApproval
 MemoryApprovalRequirement
 MemoryAuthority
 MemoryAuthorizationRequest
+MemoryBatchItem
+MemoryBatchItemResult
+MemoryBatchMutation
+MemoryBatchPreview
+MemoryBatchResult
 MemoryBusinessKey
 MemoryCallerContext
 MemoryCategory
@@ -652,9 +657,12 @@ MemoryInput
 MemoryKeyCreateInput
 MemoryKeyReplaceInput
 memoryKeywords
+MemoryManagementFilter
 MemoryMeta
 MemoryMutationOptions
 MemoryPackage
+MemoryPage
+MemoryPageQuery
 MemoryPolicyAction
 MemoryPolicyBudgets
 MemoryPolicyConfig
@@ -663,11 +671,13 @@ MemoryPolicyRecipe
 MemoryPolicyRow
 MemoryPolicySelector
 MemoryPreset
+MemoryPreviewInput
 MemoryPromotionLatch
 MemoryReadMode
 MemoryReadOptions
 MemoryRetentionMode
 MemoryRowStore
+MemoryScanCost
 MemoryScope
 MemorySessionState
 MemoryStandaloneBinding
@@ -886,6 +896,8 @@ RefineSession
 RefineState
 RegistryRow
 RegistryRowState
+RegistryScanCost
+RegistryScanPage
 RegistryScope
 RegistryStore
 RegistryWriteReceipt
@@ -5715,10 +5727,20 @@ export interface StorageCommitInput {
 host/core/storage-contract.d.ts :: StorageKind
 export type StorageKind = string;
 
+host/core/storage-contract.d.ts :: StorageListCost
+export interface StorageListCost {
+    readonly scanned: number;
+    readonly directoryEntries: number;
+    readonly directoryEnumerations: number;
+    readonly directoryTraversal: "full" | "bounded";
+    readonly metadataReads: number;
+}
+
 host/core/storage-contract.d.ts :: StorageListPage
 export interface StorageListPage {
     readonly records: readonly StorageRecord[];
     readonly cursor?: string;
+    readonly cost?: StorageListCost;
 }
 
 host/core/storage-contract.d.ts :: StorageRecord
@@ -6643,6 +6665,124 @@ export interface RedactionNote {
     readonly count: number;
 }
 
+memory/core/management.d.ts :: MemoryBatchItem
+export interface MemoryBatchItem {
+    readonly ref: ExactRef<"memory">;
+    readonly expectedVersion: number;
+    readonly operationId: string;
+    readonly mutation: MemoryBatchMutation;
+}
+
+memory/core/management.d.ts :: MemoryBatchItemResult
+export type MemoryBatchItemResult = {
+    readonly ref: ExactRef<"memory">;
+    readonly operationId: string;
+} & ({
+    readonly status: "completed";
+    readonly version: number;
+} | {
+    readonly status: "already-absent";
+} | {
+    readonly status: "conflict";
+    readonly code: string;
+} | {
+    readonly status: "not-executed";
+    readonly reason: "cancelled" | "stopped";
+} | {
+    readonly status: "unknown";
+    readonly code: string;
+});
+
+memory/core/management.d.ts :: MemoryBatchMutation
+export type MemoryBatchMutation = Exclude<MemoryCommand, {
+    readonly kind: "replace";
+}>;
+
+memory/core/management.d.ts :: MemoryBatchPreview
+export interface MemoryBatchPreview {
+    readonly version: 1;
+    readonly binding: string;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly items: readonly MemoryBatchItem[];
+}
+
+memory/core/management.d.ts :: MemoryBatchResult
+export interface MemoryBatchResult {
+    readonly results: readonly MemoryBatchItemResult[];
+}
+
+memory/core/management.d.ts :: MemoryManagementFilter
+export interface MemoryManagementFilter extends MemoryClassFilter {
+    readonly namespace?: string | null;
+    readonly sources?: readonly string[];
+    readonly states?: readonly ("active" | "paused")[];
+    readonly expired?: boolean;
+    readonly tombstone?: boolean;
+}
+
+memory/core/management.d.ts :: MemoryPage
+export interface MemoryPage {
+    readonly items: readonly MemoryEntry[];
+    readonly cursor?: string;
+    readonly exhausted: boolean;
+    readonly stopped: "end" | "limit" | "scan-limit";
+    readonly total: {
+        readonly kind: "exact";
+        readonly value: number;
+    } | {
+        readonly kind: "unknown";
+    };
+    readonly scanned: number;
+    readonly cost: MemoryScanCost;
+}
+
+memory/core/management.d.ts :: MemoryPageQuery
+export interface MemoryPageQuery {
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly filter?: MemoryManagementFilter;
+    readonly limit?: number;
+    readonly scanLimit?: number;
+    readonly cursor?: string;
+    readonly signal?: AbortSignal;
+}
+
+memory/core/management.d.ts :: MemoryPreviewInput
+export interface MemoryPreviewInput {
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly items: readonly MemoryBatchItem[];
+    readonly signal?: AbortSignal;
+}
+
+memory/core/management.d.ts :: MemoryScanCost
+export interface MemoryScanCost {
+    readonly directoryEntries: number | "unknown";
+    readonly directoryEnumerations: number | "unknown";
+    readonly directoryTraversal: "full" | "bounded" | "unknown";
+    readonly metadataReads: number | "unknown";
+    readonly bodyReads: number;
+}
+
+memory/core/memory-mutations.d.ts :: MemoryCommand
+export type MemoryCommand = {
+    readonly kind: "update";
+    readonly change: MemoryChange;
+} | {
+    readonly kind: "replace";
+    readonly change: MemoryChange;
+    readonly tags: readonly string[];
+} | {
+    readonly kind: "setMeta";
+    readonly meta: MemoryMeta;
+} | {
+    readonly kind: "pause";
+    readonly reason: string;
+} | {
+    readonly kind: "resume" | "remove" | "purge";
+};
+
 memory/core/memory-record.d.ts :: assertMemoryMeta
 export declare function assertMemoryMeta(meta: MemoryMeta): void;
 
@@ -6781,6 +6921,26 @@ export interface MemoryMutationOptions {
 
 memory/core/memory-record.d.ts :: MemoryRowStore
 export interface MemoryRowStore {
+    scan?(scope: {
+        readonly kind: "owner";
+        readonly id: string;
+    }, query: {
+        readonly limit: number;
+        readonly cursor?: string;
+        readonly signal?: AbortSignal;
+    }): Promise<{
+        readonly rows: readonly MemoryStoredRow[];
+        readonly cursor?: string;
+        readonly exhausted: boolean;
+        readonly scanned: number;
+        readonly cost: {
+            readonly directoryEntries: number | "unknown";
+            readonly directoryEnumerations: number | "unknown";
+            readonly directoryTraversal: "full" | "bounded" | "unknown";
+            readonly metadataReads: number | "unknown";
+            readonly bodyReads: number;
+        };
+    }>;
     put(input: {
         readonly scope: {
             readonly kind: "owner";
@@ -6795,6 +6955,18 @@ export interface MemoryRowStore {
         readonly beforeCommit?: () => Promise<void>;
     }): Promise<{
         readonly at: number;
+    }>;
+    read?(scope: {
+        readonly kind: "owner";
+        readonly id: string;
+    }, id: string, version: number, options?: {
+        readonly signal?: AbortSignal;
+    }): Promise<{
+        readonly row: MemoryStoredRow | undefined;
+        readonly cost: {
+            readonly metadataReads: number | "unknown";
+            readonly bodyReads: number;
+        };
     }>;
     get(scope: {
         readonly kind: "owner";
@@ -6900,6 +7072,12 @@ export interface MemoryStandaloneBinding {
 
 memory/core/memory.d.ts :: MemoryStore
 export interface MemoryStore {
+    page(query: MemoryPageQuery): Promise<MemoryPage>;
+    preview(input: MemoryPreviewInput): Promise<MemoryBatchPreview>;
+    mutateBatch(input: {
+        readonly preview: MemoryBatchPreview;
+        readonly signal?: AbortSignal;
+    }): Promise<MemoryBatchResult>;
     hydrate(scopes: readonly {
         readonly scope: MemoryScope;
         readonly owner: string;
@@ -7050,6 +7228,9 @@ export interface MemoryPolicyLimits {
     readonly maxValuesPerDimension: number;
     readonly maxValuesPerMemory: number;
     readonly maxRows: number;
+    readonly maxPageItems: number;
+    readonly maxScanRecords: number;
+    readonly maxBatchItems: number;
 }
 
 memory/core/policy.d.ts :: MemoryPolicyRecipe
@@ -10772,6 +10953,24 @@ export interface RegistryRow<T> {
 runtime/core/registry-store.d.ts :: RegistryRowState
 export type RegistryRowState = "active" | "retired";
 
+runtime/core/registry-store.d.ts :: RegistryScanCost
+export interface RegistryScanCost {
+    readonly directoryEntries: number | "unknown";
+    readonly directoryEnumerations: number | "unknown";
+    readonly directoryTraversal: "full" | "bounded" | "unknown";
+    readonly metadataReads: number | "unknown";
+    readonly bodyReads: number;
+}
+
+runtime/core/registry-store.d.ts :: RegistryScanPage
+export interface RegistryScanPage<T> {
+    readonly rows: readonly RegistryRow<T>[];
+    readonly cursor?: string;
+    readonly exhausted: boolean;
+    readonly scanned: number;
+    readonly cost: RegistryScanCost;
+}
+
 runtime/core/registry-store.d.ts :: RegistryScope
 export type RegistryScope = {
     readonly kind: "global";
@@ -10799,7 +10998,18 @@ export interface RegistryStore<T> {
         readonly beforeCommit?: () => Promise<void>;
     }): Promise<RegistryWriteReceipt>;
     get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
+    read(scope: RegistryScope, id: string, version: number, options?: {
+        readonly signal?: AbortSignal;
+    }): Promise<{
+        readonly row: RegistryRow<T> | undefined;
+        readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
+    }>;
     list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
+    scan(scope: RegistryScope, query: {
+        readonly limit: number;
+        readonly cursor?: string;
+        readonly signal?: AbortSignal;
+    }): Promise<RegistryScanPage<T>>;
     retire(scope: RegistryScope, id: string, version: number): Promise<void>;
     purge(scope: RegistryScope, id: string, version: number, options?: {
         readonly retainIdentity?: boolean;
@@ -12373,6 +12583,7 @@ export interface VirtualClock {
 testing/api/memory-storage.d.ts :: MemoryStorage
 export declare class MemoryStorage implements HostStorage {
     private readonly kinds;
+    private readonly cursors;
     private bucket;
     private toRecord;
     private plan;

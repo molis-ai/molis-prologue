@@ -185,6 +185,33 @@ fn handshake_refuses_an_empty_app_identity() {
 }
 
 #[test]
+fn storage_list_command_returns_a_page_and_consumes_the_cursor_argument() {
+    let app = app();
+    let window = window(&app);
+    invoke(&window, "storage_commit", json!({ "kind": "page-notes", "id": "a", "expectedVersion": 0, "metadata": {}, "secureBody": null })).expect("seed");
+    let page = invoke(
+        &window,
+        "storage_list",
+        json!({ "kind": "page-notes", "limit": 1, "cursor": null }),
+    )
+    .expect("list page");
+    assert_eq!(page["records"][0]["id"], "a");
+    assert_eq!(page["cost"]["scanned"], 1);
+    assert_eq!(page["cost"]["directoryEntries"], 1);
+    assert_eq!(page["cost"]["metadataReads"], 1);
+    assert_eq!(page["cost"]["directoryTraversal"], "full");
+    assert!(page.get("cursor").is_none());
+    let error = invoke(
+        &window,
+        "storage_list",
+        json!({ "kind": "page-notes", "limit": 1, "cursor": "invalid" }),
+    )
+    .expect_err("cursor is validated, not ignored");
+    assert_eq!(error["code"], "STORAGE_KEY_INVALID");
+    std::fs::remove_dir_all(app.path().app_data_dir().expect("isolated app directory")).unwrap();
+}
+
+#[test]
 fn egress_is_denied_until_it_is_allowed() {
     let app = app();
     let window = window(&app);
