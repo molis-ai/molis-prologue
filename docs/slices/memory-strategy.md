@@ -173,13 +173,13 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 ### S1 管理分页与固定批量（独立交付）
 
-本片给真实 App 提供分类查询、可继续翻页的结果，以及确认后只修改预览集合的批量入口。复用唯一 Memory 写主人和 Registry，不新增索引数据库、游标表、批次账或 disabled 字段；暂停沿用 paused，改类沿用 setMeta，删除沿用 tombstone。业务 key 在独立分支交付，管理实现不得复制其写规则。
+本片给真实 App 提供分类查询、可继续翻页的结果，以及确认后只修改预览集合的批量入口。复用唯一 Memory 写主人和 Registry，不新增索引数据库、游标表、批次账或 disabled 字段；暂停沿用 paused，改类沿用 setMeta，删除沿用 tombstone。管理实现复用已交付的业务 key 写门，不复制其写规则。
 
 **Host 前置。** Node 和 Tauri 的 storage.list 同义：按记录身份字典序，从上一页最后消费的身份之后继续，删除上一页末条也不能回到第一页。游标由 Host 使用现有存储加密能力封装 kind 与最后身份，并作独立用途绑定；不把原始身份、路径或密钥交给 SDK/App。游标可经 JSON 传递并跨同一存储重启，不是授权凭据；篡改、其他 kind/存储的游标明确失败。测试 Host 遵循同一语义，但不冒充原生密钥边界。每次返回实际枚举的目录名数量及读取的记录头数量；当前文件目录仍会全量枚举排序，不能宣称已经满足 S3 全部检索计算的硬上限。未提供成本的第三方 Host 必须标为 unknown，不能用页长冒充底层成本。
 
 **Registry 窄口。** scan(scope,{limit,cursor,signal}) 一次最多消费一页 Host 记录头，仅解密该 scope 的正文，并维持 metadata/body/metadata 同版本复核。返回 rows、continuation 与实际目录枚举/记录头读取/正文读取成本；允许空 rows 但仍有下一页。limit 约束消费的记录头数量，不是授权后的结果条数。取消停止后续读取，不改持久数据。既有 list 保留，page 不调用全量 list/hydrate，也不因本页缺席清共享缓存。
 
-**管理 page。** 查询有界过滤 scope/owner、namespace、场景、类型、生命周期、附加维度、来源以及现役 active/paused/expired/tombstone 状态。分页正文经 canonical 恢复、逐条过滤和最终整批授权/已观察版本检查；无权条目不返回，也不在 cursor 暴露其身份。可序列化 cursor 绑定规范查询、可信 App/consumer/scene/purpose 与 policy/taxonomy 版本，续页重新授权；跨页不是 MVCC，期间插入/删除不会被包装成一致快照。page 的结果条数和记录消费预算分开约束，耗尽明确 truncated；总量仅在从头到尾完成一次授权枚举时 exact，否则 unknown。所有底层枚举成本如实交还。
+**管理 page。** 查询有界过滤 scope/owner、namespace、场景、类型、生命周期、附加维度、来源以及现役 active/paused/expired/tombstone 状态。分页正文经 canonical 恢复、逐条过滤和最终整批授权/已观察版本检查；无权条目不返回，也不在 cursor 暴露其身份。可序列化 cursor 绑定规范查询、可信 App/consumer/scene/purpose 与 policy/taxonomy 版本，续页重新授权；跨页不是 MVCC，期间插入/删除不会被包装成一致快照。page 的结果条数和记录消费预算分开约束，耗尽返回 exhausted:false、stopped:limit 或 scan-limit 及 cursor；总量仅在本次调用未传 cursor 且本次穷尽授权枚举时 exact，续页到终点仍为 unknown，不提供跨页累计 count。所有底层枚举成本如实交还。
 
 **管理读一致性补充。** namespace 精确筛选保留现役身份语义：空串与缺省不同，null 仅选缺省；长度沿用记忆元数据校验。expired 筛选以本次 page 查询开始时的一次 Host 时钟快照为准，所有内部扫描页共用该时点；续页是新的查询时点，管理读取本身不因到期而失权。初筛授权后、最终整批授权前，对本页拟返回的有限集合再作一次 canonical 单条重读；已经缺失的条目不返回，版本变化整页拒绝。重读成本由同一 Registry 读链计数，不能按返回条数推断解密次数；最终授权后不再插入持久读取。App 的总页大小及扫描预算可以大于底层单页上限，管理层按每次至多 1000 个记录槽继续扫描，仍受原总预算限制。按明确 scope/ref 确认的单条缺失由唯一记录主人更新已有的缺失标记与单调性投影，阻止迟到回执返回已经观察到被清除的正文；不因不完整页缺席而清缓存。
 
