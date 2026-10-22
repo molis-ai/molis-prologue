@@ -40,7 +40,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     ledgerFailures, store, random, resources, policySnapshots, effects, workspace, tools,
     systemTools, models, fetchPageHere, usage, hooks, skills, mcpLifecycle, mcp, subagentRegistry,
     goals, boards, harnesses, queue, typesafe, images, webSearch, speech, surfaces, delivery,
-    background, waits, characters, memory, memoryInbox, memoryCandidates, artifacts, sources,
+    background, waits, characters, memory, bindMemory, memoryCandidates, artifacts, sources,
     collections, functions, functionEngine, buildInvoker, makeMutator,
   } = scope;
 
@@ -160,9 +160,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     get memoryCandidates() {
       return memoryCandidates;
     },
-    get memoryInbox() {
-      return memoryInbox;
-    },
+    bindMemory,
 
     get artifacts() {
       return artifacts;

@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1174 个) ==
+== .  (src/index.ts, 1195 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -202,7 +202,6 @@ type ExternalCheck
 type ExternalLimits
 type ExtractLimits
 type Extraction
-type ExtractionInbox
 type Extractor
 type FailurePolicy
 type FetchedPackage
@@ -367,20 +366,44 @@ type McpSnapshot
 type McpStdioSession
 type McpToolSpec
 type McpTransport
+type MemoryAccessTarget
 type MemoryApproval
-type MemoryCandidate
+type MemoryApprovalRequirement
+type MemoryAuthority
+type MemoryAuthorizationRequest
+type MemoryCallerContext
+type MemoryCategory
+type MemoryCategoryValue
 type MemoryChange
+type MemoryClassFilter
+type MemoryClassification
+type MemoryContextItem
 type MemoryEntry
+type MemoryFormationTrigger
 type MemoryImportReceipt
 type MemoryInput
 type MemoryMeta
 type MemoryMutationOptions
 type MemoryPackage
+type MemoryPolicyAction
+type MemoryPolicyBudgets
+type MemoryPolicyConfig
+type MemoryPolicyLimits
+type MemoryPolicyRecipe
+type MemoryPolicyRow
+type MemoryPolicySelector
+type MemoryPreset
 type MemoryPromotionLatch
+type MemoryReadMode
+type MemoryReadOptions
+type MemoryRetentionMode
 type MemoryRowStore
 type MemoryScope
+type MemorySessionState
+type MemoryStandaloneBinding
 type MemoryStore
 type MemoryStoredRow
+type MemoryTaxonomy
 type MergeReceipt
 type MicroCompactionLimits
 type MigrateReceipt
@@ -982,7 +1005,6 @@ value createArtifactRegistry
 value createAuditProjection
 value createBackgroundRegistry
 value createBudgetLedger
-value createCandidateBox
 value createCharacterRegistry
 value createCircuitBreaker
 value createClaimRegistry  [experimental]
@@ -992,7 +1014,6 @@ value createDataSourceRegistry  [experimental]
 value createDeliveryBox
 value createEventLog  [experimental]
 value createEvidenceLedger
-value createExtractionInbox
 value createFunctionEngine
 value createFunctionRegistry
 value createGitSkillFetcher

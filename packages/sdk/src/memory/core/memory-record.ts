@@ -1,7 +1,8 @@
 import { createPrologueError, mintRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
+import type { MemoryClassification } from "./policy.js";
 
 /** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
-export const MEMORY_ROW_SHAPE = 3;
+export const MEMORY_ROW_SHAPE = 4;
 
 /**
  * 一条记忆能被谁看见。
@@ -23,6 +24,9 @@ export type MemoryScope = "user" | "app" | "character" | "session" | "project";
 export interface MemoryMeta {
   /** App 的类别，例如 preference / convention / fact / experience。 */
   readonly kind?: string;
+  readonly classification?: MemoryClassification;
+  /** Bound by the trusted caller and checked through the Session owner's port. */
+  readonly sessionRef?: ExactRef<"session">;
   /** App 的来源，例如 said / accepted / auto / imported / manual。 */
   readonly source?: string;
   readonly basis?: "explicit" | "repeated" | "inferred";
@@ -138,6 +142,7 @@ export interface MemoryRowStore {
     readonly value: StoredMemory;
     readonly expectedAt: number;
     readonly signal?: AbortSignal;
+    readonly beforeCommit?: () => Promise<void>;
   }): Promise<{ readonly at: number }>;
   /** 修改必须重读同一条的领域版本、形状和存储版本。 */
   get(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<MemoryStoredRow | undefined>;
@@ -150,7 +155,7 @@ export interface MemoryRowStore {
     scope: { readonly kind: "owner"; readonly id: string },
     id: string,
     version: number,
-    options: { readonly retainIdentity: true; readonly expectedAt: number },
+    options: { readonly retainIdentity: true; readonly expectedAt: number; readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void> },
   ): Promise<void>;
 }
 
@@ -165,6 +170,8 @@ export interface StoredMemory {
   readonly version: number;
   readonly tombstoned: boolean;
   readonly meta?: MemoryMeta;
+  /** Only tombstones retain this minimal authorization identity; live metadata is the sole truth. */
+  readonly deletedIdentity?: MemoryDeletedIdentity;
   readonly paused?: { readonly reason: string; readonly atMs: number };
   readonly createdAtMs?: number;
   readonly updatedAtMs?: number;
@@ -177,6 +184,20 @@ export interface StoredMemory {
     readonly kind: "update" | "setMeta" | "pause" | "resume" | "remove" | "purge";
     readonly input: string;
   };
+}
+
+export type MemoryDeletedIdentity = Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">;
+
+/** Public record snapshots cannot mutate the owner's nested metadata or references. */
+export function freezeMemoryValue<T>(value: T): T {
+  const cloned = JSON.parse(JSON.stringify(value)) as T;
+  const freeze = (item: unknown): void => {
+    if (item === null || typeof item !== "object") return;
+    for (const child of Object.values(item)) freeze(child);
+    Object.freeze(item);
+  };
+  freeze(cloned);
+  return cloned;
 }
 
 /** 一次按范围删除的预览。**先看见再确认。** */
@@ -197,7 +218,7 @@ export function assertMemoryMeta(meta: MemoryMeta): void {
     throw createPrologueError("MEMORY_META_INVALID", `Memory metadata is not usable: ${why}`);
   };
   if (meta === null || typeof meta !== "object" || Array.isArray(meta)) fail("it must be an object.");
-  const known = ["kind", "source", "basis", "appliesWhen", "evidence", "expiresAtMs", "approvedBy", "namespace"];
+  const known = ["kind", "classification", "sessionRef", "source", "basis", "appliesWhen", "evidence", "expiresAtMs", "approvedBy", "namespace"];
   for (const key of Object.keys(meta)) if (!known.includes(key)) fail(`"${key}" is not a metadata field.`);
   const short = (value: unknown, what: string): void => {
     if (value !== undefined && (typeof value !== "string" || value.length > MEMORY_META_LIMITS.maxShortText)) {
@@ -217,6 +238,23 @@ export function assertMemoryMeta(meta: MemoryMeta): void {
   short(meta.kind, "kind");
   short(meta.source, "source");
   short(meta.namespace, "namespace");
+  if (meta.sessionRef !== undefined && (meta.sessionRef.kind !== "session" || typeof meta.sessionRef.id !== "string" || !meta.sessionRef.id)) fail("sessionRef must identify a Session.");
+  if (meta.classification !== undefined) {
+    const classification = meta.classification;
+    if (classification === null || typeof classification !== "object" || Array.isArray(classification)) fail("classification must be an object.");
+    for (const key of Object.keys(classification)) if (!["scenes", "lifecycle", "extra"].includes(key)) fail("unknown classification field.");
+    list(classification.scenes, "classification.scenes");
+    if (classification.scenes === undefined || classification.scenes.length === 0) fail("classification.scenes is required.");
+    short(classification.lifecycle, "classification.lifecycle");
+    if (!classification.lifecycle) fail("classification.lifecycle is required.");
+    if (classification.extra !== undefined) {
+      if (classification.extra === null || typeof classification.extra !== "object" || Array.isArray(classification.extra)) fail("classification.extra must be an object.");
+      for (const [key, value] of Object.entries(classification.extra)) {
+        short(key, "classification dimension");
+        if (typeof value === "string") short(value, "classification value"); else list(value, "classification values");
+      }
+    }
+  }
   if (meta.basis !== undefined && !["explicit", "repeated", "inferred"].includes(meta.basis)) fail("basis must be explicit, repeated or inferred.");
   time(meta.expiresAtMs, "expiresAtMs");
   if (meta.appliesWhen !== undefined) {
@@ -300,6 +338,12 @@ export function decodeMemoryRow(stored: MemoryStoredRow, expected: { readonly sc
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory does not match its identity or shape.");
   }
   if (row.meta !== undefined) assertMemoryMeta(row.meta);
+  if (row.deletedIdentity !== undefined) {
+    if (!row.tombstoned || Object.keys(row.deletedIdentity).some((key) => !["namespace", "kind", "classification", "sessionRef"].includes(key))) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory has an invalid deleted identity.");
+    }
+    assertMemoryMeta(row.deletedIdentity);
+  }
   const op = row.lastOperation;
   if (op !== undefined && (typeof op?.id !== "string" || !op.id.trim() || !Number.isSafeInteger(op.expectedVersion)
     || op.expectedVersion < 1 || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
@@ -310,7 +354,7 @@ export function decodeMemoryRow(stored: MemoryStoredRow, expected: { readonly sc
 }
 
 export function restoreMemoryEntry(row: StoredMemory): MemoryEntry {
-  return Object.freeze({
+  return freezeMemoryValue({
     ref: mintRef("memory", row.id), scope: row.scope, owner: row.owner,
     text: row.text, origin: row.origin, tags: Object.freeze([...row.tags]),
     version: row.version, tombstoned: row.tombstoned,
@@ -325,6 +369,8 @@ export interface MemoryRecordCondition {
   readonly signal?: AbortSignal;
   readonly creationInput?: string;
   readonly lastOperation?: StoredMemory["lastOperation"];
+  readonly deletedIdentity?: MemoryDeletedIdentity;
+  readonly beforeCommit?: () => Promise<void>;
 }
 
 export function serializeMemoryEntry(entry: MemoryEntry, condition: MemoryRecordCondition): StoredMemory {
@@ -335,6 +381,7 @@ export function serializeMemoryEntry(entry: MemoryEntry, condition: MemoryRecord
     createdAtMs: entry.createdAtMs, updatedAtMs: entry.updatedAtMs,
     ...(condition.creationInput === undefined ? {} : { creationInput: condition.creationInput }),
     ...(condition.lastOperation === undefined ? {} : { lastOperation: condition.lastOperation }),
+    ...(condition.deletedIdentity === undefined ? {} : { deletedIdentity: condition.deletedIdentity }),
   };
 }
 

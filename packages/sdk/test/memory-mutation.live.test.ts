@@ -1,3 +1,4 @@
+import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +19,8 @@ afterEach(async () => {
 async function ready(root = mkdtempSync(join(tmpdir(), "prologue-memory-mutation-"))) {
   if (!roots.includes(root)) roots.push(root);
   const host = createNodeHost({ storageRoot: root });
-  const runtime = await createRuntime({ app: APP, host });
+  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]);
+  const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: fixture.memoryAuthority });
   runtimes.push(runtime);
   return { root, host, runtime };
 }
@@ -51,21 +53,21 @@ describe("记忆条件修改与最后操作恢复", () => {
     await rejected;
     const reopened = await ready(first.root);
     await reopened.runtime.memory.hydrate([OWNER]);
-    expect(reopened.runtime.memory.get(original.ref)).toMatchObject({ text: "winner", version: 2 });
+    expect((await reopened.runtime.memory.get(original.ref))).toMatchObject({ text: "winner", version: 2 });
   });
 
   it("正文、meta、暂停、恢复和删除分别推进版本；删除不保留正文、证据或旧操作副本", async () => {
     const { runtime } = await ready();
     const original = await runtime.memory.write({ ...OWNER, idempotencyKey: "opaque-key", text: "private original", origin: "private origin",
       meta: { evidence: [{ kind: "user", text: "private evidence" }] } });
-    const changed = await runtime.memory.update(original.ref, { text: "private replacement", meta: { source: "manual" } }, condition(1, "edit"));
-    const meta = await runtime.memory.setMeta(original.ref, { source: "accepted", approvedBy: { by: "person" } }, condition(2, "meta"));
+    const changed = await runtime.memory.update(original.ref, { text: "private replacement", meta: { ...original.meta, source: "manual" } }, condition(1, "edit"));
+    const meta = await runtime.memory.setMeta(original.ref, { ...original.meta, source: "accepted", approvedBy: { by: "person" } }, condition(2, "meta"));
     const paused = await runtime.memory.pause(original.ref, "user paused", condition(3, "pause"));
     const resumed = await runtime.memory.resume(original.ref, condition(4, "resume"));
     const removed = await runtime.memory.remove(original.ref, condition(5, "remove"));
     expect([changed.version, meta.version, paused.version, resumed.version, removed.version]).toEqual([2, 3, 4, 5, 6]);
-    expect(runtime.memory.get(original.ref)).toBeUndefined();
-    expect(runtime.memory.recall(OWNER).hits).toEqual([]);
+    expect((await runtime.memory.get(original.ref))).toBeUndefined();
+    expect((await runtime.memory.recall(OWNER)).hits).toEqual([]);
     const rows = await persisted(runtime);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.value).toMatchObject({ text: "", origin: "", meta: {}, tags: [], tombstoned: true, version: 6,
@@ -91,7 +93,7 @@ describe("记忆条件修改与最后操作恢复", () => {
       if (loseReceipt && request.kind.endsWith("~memories")) { loseReceipt = false; throw new Error("receipt lost"); }
       return result;
     };
-    const change = { text: "after", origin: "user correction", meta: { source: "manual", approvedBy: { by: "person" as const } } };
+    const change = { text: "after", origin: "user correction", meta: { ...entry.meta, source: "manual", approvedBy: { by: "person" as const } } };
     expect((await first.runtime.memory.update(entry.ref, change, condition(1, "edit"))).version).toBe(2);
     const reopened = await ready(first.root);
     await reopened.runtime.memory.hydrate([OWNER]);
@@ -142,7 +144,7 @@ describe("记忆条件修改与最后操作恢复", () => {
   it("异步提交前固定调用输入，不让调用方后来改正文或批准来源", async () => {
     const { runtime } = await ready();
     const entry = await runtime.memory.write({ ...OWNER, text: "before", origin: "conversation" });
-    const change = { text: "intended", meta: { source: "manual" } };
+    const change = { text: "intended", meta: { ...entry.meta, source: "manual" } };
     const options = { expectedVersion: 1, operationId: "fixed" };
     const saving = runtime.memory.update(entry.ref, change, options);
     change.text = "late replacement"; change.meta.source = "auto"; options.operationId = "late operation";
@@ -160,7 +162,7 @@ describe("记忆条件修改与最后操作恢复", () => {
       metadata: { ...record!.metadata, shape: 99 }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
     const fresh = await ready(first.root);
     await expect(fresh.runtime.memory.hydrate([OWNER])).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
-    expect(fresh.runtime.memory.list(OWNER)).toEqual([]);
+    await expect(fresh.runtime.memory.list(OWNER)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
     await expect(first.runtime.memory.update(entry.ref, { text: "old writer" }, condition(1, "edit"))).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
     await expect(first.runtime.memory.write(request)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
     await expect(first.runtime.memory.purge(entry.ref, condition(1, "purge"))).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
@@ -181,9 +183,9 @@ describe("记忆条件修改与最后操作恢复", () => {
       return readSecure(request);
     };
     await expect(reader.runtime.memory.hydrate([OWNER])).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    expect(reader.runtime.memory.list(OWNER)).toEqual([]);
+    expect((await reader.runtime.memory.list(OWNER))[0]).toMatchObject({ text: "after", version: 2 });
     await reader.runtime.memory.hydrate([OWNER]);
-    expect(reader.runtime.memory.get(entry.ref)).toMatchObject({ text: "after", version: 2 });
+    expect((await reader.runtime.memory.get(entry.ref))).toMatchObject({ text: "after", version: 2 });
   });
 
   it("导入按作业和条目幂等；取消保留已提交项，重开只补剩余项且不覆盖", async () => {
@@ -208,7 +210,7 @@ describe("记忆条件修改与最后操作恢复", () => {
     expect((await importMemories({ store: reopened.runtime.memory, pack, operationId: "job" })).written).toBe(0);
     const changed = { ...pack, entries: [{ ...pack.entries[0]!, text: "replacement" }, pack.entries[1]!] };
     await expect(importMemories({ store: reopened.runtime.memory, pack: changed, operationId: "job" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    expect(reopened.runtime.memory.list(OWNER).map((entry) => entry.text).sort()).toEqual(["first", "second"]);
+    expect((await reopened.runtime.memory.list(OWNER)).map((entry) => entry.text).sort()).toEqual(["first", "second"]);
   });
 
   // 子进程必须消费当前 build；不能以测试进程内的同步队列冒充跨进程证据。
@@ -220,9 +222,11 @@ describe("记忆条件修改与最后操作恢复", () => {
     const script = `
       import {createRuntime} from ${JSON.stringify(sdk)};
       import {createNodeHost} from ${JSON.stringify(nodeSdk)};
-      const runtime=await createRuntime({app:${JSON.stringify(APP)},host:createNodeHost({storageRoot:process.argv[1]})});
+      const runtime=await createRuntime({app:${JSON.stringify(APP)},host:createNodeHost({storageRoot:process.argv[1]}),
+        config:${JSON.stringify(memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]).config)},
+        memoryAuthority:{defaultContext:{consumer:'test-person',currentScene:'coding',purpose:'management'},authorize:async rows=>rows.every(r=>r.appId===${JSON.stringify(APP.appId)}&&r.target.scope==='user'&&r.target.owner==='alice'&&r.target.namespace===undefined&&['save','read','manage-read','delete'].includes(r.action))}});
       await runtime.memory.hydrate([${JSON.stringify(OWNER)}]);
-      const entry=runtime.memory.list(${JSON.stringify(OWNER)})[0];
+      const entry=(await runtime.memory.list(${JSON.stringify(OWNER)}))[0];
       process.send({kind:'ready',version:entry.version});
       process.once('message',async()=>{
         try { const result=await runtime.memory.update(entry.ref,{text:process.argv[2]},{expectedVersion:entry.version,operationId:process.argv[2]});
@@ -261,7 +265,7 @@ describe("记忆条件修改与最后操作恢复", () => {
       await Promise.all([a.exited, b.exited]);
       const reopened = await ready(first.root);
       await reopened.runtime.memory.hydrate([OWNER]);
-      expect(reopened.runtime.memory.get(original.ref)).toMatchObject({ text: "winner", version: 2 });
+      expect((await reopened.runtime.memory.get(original.ref))).toMatchObject({ text: "winner", version: 2 });
     } finally {
       await Promise.all(children.map(async (child) => {
         if (child.exitCode === null && child.signalCode === null) {

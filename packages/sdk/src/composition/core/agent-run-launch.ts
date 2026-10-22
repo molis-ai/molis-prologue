@@ -1,3 +1,4 @@
+import type { MemoryStore } from "../../memory/core/index.js";
 /**
  * **一次 Agent 运行的事实与可变格子。**
  *
@@ -154,7 +155,9 @@ export interface AgentLaunch {
     readonly pack: ContextPack;
     readonly ignore: IgnoreRules;
   };
+  readonly runMemory: MemoryStore | undefined;
   readonly memoryUsed: MemoryChoice | undefined;
+  readonly assertMemoryCurrent: () => Promise<() => void>;
   readonly splitPack: (one: ContextPack) => {
     readonly recipe: readonly ModelMessage[];
     readonly opening: readonly {

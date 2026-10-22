@@ -101,47 +101,36 @@ function scrub(text: string): {
 }
 
 /**
- * 导出。**只读**——这个函数拿到的是 `MemoryStore`，但只调 `list`。
+ * 导出。**只读**——这个函数拿到的是 `MemoryStore`，收集引用后整批经 `getMany` 复核。
  */
-export function exportMemories(input: {
+export async function exportMemories(input: {
   readonly store: MemoryStore;
   readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
   /** 归属重映射。**必填**——不给就等于让导入端自己猜。 */
   readonly ownerMapping: Readonly<Record<string, string>>;
   readonly limits?: ExportLimits;
-}): MemoryPackage {
+}): Promise<MemoryPackage> {
   const limits = input.limits ?? DEFAULT_EXPORT_LIMITS;
   const entries: ExportedMemory[] = [];
   let credentials = 0;
   let paths = 0;
 
+  const refs = new Map<string, MemoryEntry["ref"]>();
   for (const one of input.scopes) {
-    for (const entry of input.store.list(one)) {
-      if (entries.length >= limits.maxEntries) {
-        /*
-         * **超了就是超了。**
-         *
-         * 静默截断的话，导出来的包看起来是完整的一份记忆——而导入端
-         * 那边会少掉一截，谁也不知道少了什么。
-         */
-        throw createPrologueError(
-          "MEMORY_EXPORT_TOO_LARGE",
-          `That export would carry more than ${limits.maxEntries} entries; nothing was written.`,
-        );
-      }
-      const clean = scrub(entry.text);
-      const cleanOrigin = scrub(entry.origin);
-      credentials += clean.credentials + cleanOrigin.credentials;
-      paths += clean.paths + cleanOrigin.paths;
-      entries.push({
-        scope: entry.scope,
-        owner: entry.owner,
-        text: clean.text,
-        // 出处也要脱：它常常就是一个路径。
-        origin: cleanOrigin.text,
-        tags: Object.freeze([...entry.tags]),
-      });
+    for (const entry of await input.store.list(one)) refs.set(entry.ref.id, entry.ref);
+    if (refs.size > limits.maxEntries) {
+      throw createPrologueError("MEMORY_EXPORT_TOO_LARGE",
+        `That export would carry more than ${limits.maxEntries} entries; nothing was written.`);
     }
+  }
+  // Reauthorize the cross-scope result as one grant snapshot before serialization.
+  for (const entry of await input.store.getMany([...refs.values()])) {
+    const clean = scrub(entry.text);
+    const cleanOrigin = scrub(entry.origin);
+    credentials += clean.credentials + cleanOrigin.credentials;
+    paths += clean.paths + cleanOrigin.paths;
+    entries.push({ scope: entry.scope, owner: entry.owner, text: clean.text,
+      origin: cleanOrigin.text, tags: Object.freeze([...entry.tags]) });
   }
 
   return {
@@ -247,8 +236,7 @@ export async function importMemories(input: {
      * 判据是「同一作用域下同一段正文」——包里没有 id（id 是这台机器
      * 铸的，搬过去毫无意义），所以只能按内容认。
      */
-    const already = input.store
-      .list({ scope: one.scope, owner })
+    const already = (await input.store.list({ scope: one.scope, owner }))
       .some((each: MemoryEntry) => each.text === one.text);
     if (already) {
       skipped += 1;

@@ -1,3 +1,4 @@
+import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { describe, expect, it } from "vitest";
 import {
   assertPackageUsable,
@@ -12,7 +13,7 @@ import {
 } from "../src/index.js";
 
 let seq = 0;
-const store = (): MemoryStore => createMemoryStore({ newId: () => `m-${(seq += 1)}` });
+const store = (): MemoryStore => createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: memoryFixture("prologue.export", ["alice", "bob", "u-7731"].map((owner) => ({ scope: "user" as const, owner })), ["save", "read", "manage-read", "delete"]).binding });
 
 const MINE = { scope: "user" as const, owner: "alice" };
 
@@ -44,7 +45,7 @@ async function seeded(texts: readonly string[]): Promise<MemoryStore> {
 describe("导出：脱敏", () => {
   it("**包里没有密钥**", async () => {
     const from = await seeded([`她的 key 是 sk-${"9".repeat(20)}，别忘了`]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     expect(JSON.stringify(pack)).not.toContain("sk-999");
     expect(pack.entries[0]?.text).toContain("[redacted credential]");
     // **拿掉了什么要说出来**，但不写原文——那正是要脱掉的东西。
@@ -58,7 +59,7 @@ describe("导出：脱敏", () => {
      * 有什么。
      */
     const from = await seeded(["配置在 /Users/alice/work/client-x/config.json 里"]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     expect(JSON.stringify(pack)).not.toContain("/Users/alice");
     expect(JSON.stringify(pack)).not.toContain("client-x");
     expect(pack.redactions).toContainEqual({ kind: "absolute-path", count: 1 });
@@ -66,7 +67,7 @@ describe("导出：脱敏", () => {
 
   it("**Windows 路径也脱**", async () => {
     const from = await seeded(["装在 C:\\Users\\alice\\AppData\\thing 下"]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     expect(JSON.stringify(pack)).not.toContain("Users");
   });
 
@@ -74,19 +75,19 @@ describe("导出：脱敏", () => {
     // 它常常就是一个路径。
     const one = store();
     await one.write({ ...MINE, text: "一件事", origin: "/Users/alice/notes/2026.md" });
-    const pack = exportMemories({ store: one, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: one, scopes: [MINE], ownerMapping: {} }));
     expect(JSON.stringify(pack)).not.toContain("/Users/alice");
   });
 
   it("**没什么可脱的时候不谎报**", async () => {
     const from = await seeded(["她用 pnpm"]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     expect(pack.redactions).toEqual([]);
   });
 
   it("**脱掉的部分之外一个字不动**", async () => {
     const from = await seeded([`前面 sk-${"9".repeat(20)} 后面`]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     expect(pack.entries[0]?.text).toBe("前面 [redacted credential] 后面");
   });
 });
@@ -94,7 +95,7 @@ describe("导出：脱敏", () => {
 describe("导出：有界、只读、带版本", () => {
   it("**带 schema 版本**", async () => {
     const from = await seeded(["x"]);
-    expect(exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }).version).toBe(
+    expect((await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} })).version).toBe(
       MEMORY_EXPORT_VERSION,
     );
   });
@@ -105,13 +106,13 @@ describe("导出：有界、只读、带版本", () => {
      * 会少掉一截，谁也不知道少了什么。
      */
     const from = await seeded(Array.from({ length: 12 }, (_, at) => `第 ${at} 条`));
-    const error = fail(() =>
-      exportMemories({
+    const error = await failure(async () =>
+      (await exportMemories({
         store: from,
         scopes: [MINE],
         ownerMapping: {},
         limits: { maxEntries: 5 },
-      }),
+      })),
     );
     expect(error.code).toBe("MEMORY_EXPORT_TOO_LARGE");
     expect(error.message).toContain("nothing was written");
@@ -119,24 +120,24 @@ describe("导出：有界、只读、带版本", () => {
 
   it("**导出是只读的**", async () => {
     const from = await seeded(["一", "二"]);
-    const before = from.list(MINE).length;
-    exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
-    exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
-    expect(from.list(MINE)).toHaveLength(before);
+    const before = (await from.list(MINE)).length;
+    (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
+    (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
+    expect((await from.list(MINE))).toHaveLength(before);
   });
 
   it("**只导点名的那几个作用域**", async () => {
     const one = store();
     await one.write({ ...MINE, text: "alice 的", origin: "chat" });
     await one.write({ scope: "user", owner: "bob", text: "bob 的", origin: "chat" });
-    const pack = exportMemories({ store: one, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: one, scopes: [MINE], ownerMapping: {} }));
     expect(pack.entries.map((each) => each.text)).toEqual(["alice 的"]);
   });
 
   it("**包里没有 id,也没有授权根引用**", async () => {
     // id 是这台机器铸的，搬过去毫无意义；授权根引用更不该跟着走。
     const from = await seeded(["一件事"]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     const keys = new Set(pack.entries.flatMap((each) => Object.keys(each)));
     expect([...keys].sort()).toEqual(["origin", "owner", "scope", "tags", "text"]);
   });
@@ -163,7 +164,7 @@ describe("导入：版本不认识就拒绝", () => {
     );
     expect(error.code).toBe("MEMORY_PACKAGE_UNREADABLE");
     expect(error.message).toContain("will not partially read");
-    expect(into.list(MINE)).toEqual([]);
+    expect((await into.list(MINE))).toEqual([]);
   });
 
   it("**包坏了也拒,而且不半导入**", async () => {
@@ -181,7 +182,7 @@ describe("导入：版本不认识就拒绝", () => {
     );
     expect(error.code).toBe("MEMORY_PACKAGE_UNREADABLE");
     // **第一条也没写进去**——校验在写之前全做完。
-    expect(into.list(MINE)).toEqual([]);
+    expect((await into.list(MINE))).toEqual([]);
   });
 
   it("校验单独用得上", () => {
@@ -195,11 +196,11 @@ describe("导入：版本不认识就拒绝", () => {
 describe("导入：走唯一写入口", () => {
   it("**导出再导入,条目和作用域对得上**", async () => {
     const from = await seeded(["她用 pnpm", "别在周五部署"]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     const into = store();
     const receipt = await importMemories({ operationId: "import-job", store: into, pack });
     expect(receipt.written).toBe(2);
-    expect(into.list(MINE).map((one) => one.text)).toEqual(["她用 pnpm", "别在周五部署"]);
+    expect((await into.list(MINE)).map((one) => one.text)).toEqual(["她用 pnpm", "别在周五部署"]);
   });
 
   it("**写入口那几道校验绕不过去**", async () => {
@@ -227,13 +228,13 @@ describe("导入：走唯一写入口", () => {
   it("**导两次不产生重复条目**", async () => {
     // 冲突不覆盖：判据是同一作用域下同一段正文。
     const from = await seeded(["她用 pnpm"]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     const into = store();
     expect((await importMemories({ operationId: "import-job", store: into, pack })).written).toBe(1);
     const second = await importMemories({ operationId: "import-job", store: into, pack });
     expect(second.written).toBe(0);
     expect(second.skipped).toBe(1);
-    expect(into.list(MINE)).toHaveLength(1);
+    expect((await into.list(MINE))).toHaveLength(1);
   });
 
   it("**归属按包里那份规则重映射**", async () => {
@@ -242,33 +243,33 @@ describe("导入：走唯一写入口", () => {
      * 机器的 `alice` ——而那可能是另一个人。
      */
     const from = await seeded(["她用 pnpm"]);
-    const pack = exportMemories({
+    const pack = (await exportMemories({
       store: from,
       scopes: [MINE],
       ownerMapping: { alice: "u-7731" },
-    });
+    }));
     const into = store();
     await importMemories({ operationId: "import-job", store: into, pack });
-    expect(into.list({ scope: "user", owner: "u-7731" })).toHaveLength(1);
+    expect((await into.list({ scope: "user", owner: "u-7731" }))).toHaveLength(1);
     // 原来那个名字下**什么都没有**。
-    expect(into.list(MINE)).toEqual([]);
+    expect((await into.list(MINE))).toEqual([]);
   });
 
   it("**没写规则的那个原样落,不猜一个**", async () => {
     const from = await seeded(["x"]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: { bob: "u-1" } });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: { bob: "u-1" } }));
     const into = store();
     await importMemories({ operationId: "import-job", store: into, pack });
-    expect(into.list(MINE)).toHaveLength(1);
+    expect((await into.list(MINE))).toHaveLength(1);
   });
 
   it("**重映射之后的重复也认得出来**", async () => {
     const from = await seeded(["她用 pnpm"]);
-    const pack = exportMemories({
+    const pack = (await exportMemories({
       store: from,
       scopes: [MINE],
       ownerMapping: { alice: "u-7731" },
-    });
+    }));
     const into = store();
     await importMemories({ operationId: "import-job", store: into, pack });
     expect((await importMemories({ operationId: "import-job", store: into, pack })).skipped).toBe(1);
@@ -282,7 +283,7 @@ describe("导入可取消", () => {
      * 而那是人的决定。
      */
     const from = await seeded(["一", "二", "三", "四"]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     const into = store();
     let at = 0;
     const receipt = await importMemories({ operationId: "import-job",
@@ -297,12 +298,12 @@ describe("导入可取消", () => {
     expect(receipt.written).toBe(2);
     expect(receipt.stoppedAt).toBe(2);
     // 写进去的那两条还在。
-    expect(into.list(MINE)).toHaveLength(2);
+    expect((await into.list(MINE))).toHaveLength(2);
   });
 
   it("**一条写到一半不切断**", async () => {
     const from = await seeded(["一"]);
-    const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     const into = store();
     const receipt = await importMemories({ operationId: "import-job", store: into, pack, cancelled: () => false });
     expect(receipt.cancelled).toBe(false);

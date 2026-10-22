@@ -8,9 +8,12 @@ import { createArtifactRegistry, type StoredArtifact } from "../../artifact/core
 import { createCharacterRegistry } from "../../character/core/index.js";
 import type { TerminalOutcome } from "../../delivery/core/index.js";
 import {
-  createCandidateBox,
-  createExtractionInbox,
-  createMemoryStore,
+  createCandidateBoxOwner,
+  createMemoryAccess,
+  createMemoryStoreOwner,
+  compileMemoryPolicy,
+  type MemoryCallerContext,
+  type MemoryPolicyConfig,
   type StoredCandidate,
   type StoredMemory,
 } from "../../memory/core/index.js";
@@ -37,6 +40,50 @@ import {
 import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
 import { parkedRunCheck } from "./run-parking.js";
 
+/** Bind all Memory views to the same owners; identity and Session state remain Runtime-owned. */
+function assembleMemory(scope: Pick<RuntimeScope, "input" | "identity" | "runtimeConfig" | "domainId" | "store" | "runtime">) {
+  const { input, identity, runtimeConfig, domainId, store } = scope;
+  if (runtimeConfig.memory.extraction || input.memoryPromotion !== undefined) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy assistant-reply extraction and promotion are unavailable; use persistent candidates until an extractor is installed.");
+  }
+  const now = async () => (await input.host.readClock()).wallTimeMs;
+  const memoryOwner = createMemoryStoreOwner({
+    newId: domainId, now,
+    ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
+    store: createRegistryStore<StoredMemory>({ store, kind: "memories" }),
+  });
+  const candidateOwner = createCandidateBoxOwner({
+    memory: memoryOwner, newId: domainId, now,
+    store: createRegistryStore<StoredCandidate>({ store, kind: "memory-candidates" }),
+  });
+  const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory) => {
+    const { extraction, ...policyConfig } = config;
+    if (extraction) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy memory extraction is unavailable.");
+    if (policyConfig.taxonomy === undefined && (policyConfig.version !== undefined || policyConfig.matrix !== undefined
+      || policyConfig.budgets !== undefined || policyConfig.limits !== undefined
+      || (policyConfig.preset !== undefined && !["manual", "off"].includes(policyConfig.preset)))) {
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory policy needs an App taxonomy and versioned matrix.");
+    }
+    const policy = policyConfig.taxonomy === undefined ? undefined : compileMemoryPolicy(policyConfig as MemoryPolicyConfig, {
+      appId: identity.app.appId,
+      recallAlgorithms: input.vectorRecall === undefined ? ["keyword"] : ["keyword", "vector"],
+      enforcedBudgets: ["maxItems", "maxChars"],
+    });
+    const access = createMemoryAccess({
+      appId: identity.app.appId, now,
+      ...(context === undefined ? {} : { context }),
+      ...(input.memoryAuthority === undefined ? {} : { authority: input.memoryAuthority }),
+      ...(policy === undefined ? {} : { policy }),
+      sessionState: async (ref) => (await scope.runtime.sessions.open(ref))?.state,
+    });
+    return Object.freeze({ memory: memoryOwner.bind(access), candidates: candidateOwner.bind(access) });
+  };
+  const { memory, candidates: memoryCandidates } = bind(input.memoryAuthority?.defaultContext, runtimeConfig.memory);
+  const bindMemory = (context: MemoryCallerContext) => bind(context, runtimeConfig.memory);
+  const bindRunMemory = (context: MemoryCallerContext, config: typeof runtimeConfig.memory) => bind(context, config).memory;
+  return { memory, memoryCandidates, bindMemory, bindRunMemory, assertMemoryVersions: memoryOwner.assertCurrent };
+}
+
 /**
  * 角色、记忆、资产、资料来源、函数引擎，以及 Session 层要的那一包依赖（`sessionDeps`）。
  *
@@ -53,6 +100,7 @@ export function assembleDomains(
     | "domainId"
     | "effects"
     | "input"
+    | "identity"
     | "ledgerFailures"
     | "live"
     | "liveRuns"
@@ -76,7 +124,9 @@ export function assembleDomains(
   RuntimeScope,
   | "characters"
   | "memory"
-  | "memoryInbox"
+  | "bindMemory"
+  | "bindRunMemory"
+  | "assertMemoryVersions"
   | "memoryCandidates"
   | "artifacts"
   | "sources"
@@ -96,30 +146,7 @@ export function assembleDomains(
     // **内置目录 App 可以整份关掉**——不强制产品人格。
     includeBuiltIns: runtimeConfig.character.includeBuiltIns,
   });
-  const memory = createMemoryStore({
-    newId: domainId,
-    // 时刻走 Host 的时钟 Port：到期判断和时间戳都能在测试里拨。
-    now: async () => (await input.host.readClock()).wallTimeMs,
-    ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
-    /*
-     * 记忆落盘。**存法和 Goal / 任务图同一份合同**——作用域进 key、
-     * 墓碑不算删、真删按密钥作废，那几样在 `registry-store` 里只有一份。
-     */
-    store: createRegistryStore<StoredMemory>({ store, kind: "memories" }),
-  });
-  const memoryInbox = createExtractionInbox({
-    store: memory,
-    newId: domainId,
-    // **默认关。** 悄悄记是这一块点名要挡的事。
-    enabled: runtimeConfig.memory.extraction,
-  });
-  const memoryCandidates = createCandidateBox({
-    memory,
-    newId: domainId,
-    now: async () => (await input.host.readClock()).wallTimeMs,
-    // 候选落盘：**另一张表**，存法同记忆那一张。
-    store: createRegistryStore<StoredCandidate>({ store, kind: "memory-candidates" }),
-  });
+  const { memory, memoryCandidates, bindMemory, bindRunMemory, assertMemoryVersions } = assembleMemory(scope);
   const artifacts = createArtifactRegistry({
     newId: domainId,
     // 资产登记表落盘。**存法和上面几张表同一份合同。**
@@ -356,7 +383,9 @@ export function assembleDomains(
   return {
     characters,
     memory,
-    memoryInbox,
+    bindMemory,
+    bindRunMemory,
+    assertMemoryVersions,
     memoryCandidates,
     artifacts,
     sources,

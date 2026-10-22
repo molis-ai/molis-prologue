@@ -129,20 +129,19 @@ async function gatherPersona(input: {
   return out;
 }
 
-function gatherMaterial(input: {
+async function gatherMaterial(input: {
   readonly frozen: ReturnType<typeof freezeStart>;
-  readonly nowMs: number;
-  readonly memory: MemoryStore;
+  readonly memory: MemoryStore | undefined;
   readonly sources: SourceRegistry;
   readonly artifacts: ArtifactRegistry;
   readonly appId: string;
   readonly messages: readonly ModelMessage[];
-}): {
+}): Promise<{
   readonly recalled: readonly { readonly text: string; readonly origin: string }[];
   readonly mounted: readonly { readonly text: string; readonly origin: string }[];
-  /** App 点名或按格子召回时：注入了哪几条、哪几条没放下、哪几条不可用。旧的 `app` 默认召回没有这一项。 */
+  /** 注入、预算裁剪及已知引用缺失的结果；所有范围使用同一读取门。 */
   readonly memoryChoice?: MemoryChoice;
-} {
+}> {
   /*
    * **只有档案说要读才读。** 默认不读——一个默认就把过去的东西塞进
    * 每次对话的 SDK，等于替 App 决定了「记得住」这件事。
@@ -150,21 +149,9 @@ function gatherMaterial(input: {
    * **冻住的那个说了算**：档案说读、这一次说不读，就不读；反过来
    * （档案不读、这一次要读）在冻的时候就已经失败了。
    */
-  const chosen = input.frozen.memory.recall && (input.frozen.memory.pinned !== undefined || input.frozen.memory.scopes !== undefined)
-    ? chooseMemory(input)
-    : undefined;
-  const recalled = chosen !== undefined
-    ? chosen.items
-    : input.frozen.memory.recall
-    ? input.memory.toContextItems(
-        input.memory.recall({
-          scope: "app",
-          owner: input.appId,
-          keywords: input.messages.flatMap((message) => message.text.split(/\s+/).slice(0, 12)),
-        }),
-        2000,
-      )
-    : [];
+  const chosen = input.frozen.memory.recall && input.memory !== undefined
+    ? await chooseMemory({ ...input, memory: input.memory }) : undefined;
+  const recalled = chosen?.items ?? [];
 
   /*
    * **挂了才看得见**：没挂的资料源这一轮搜不到，也不会有命中进包。
@@ -204,45 +191,40 @@ const MEMORY_ORIGIN_TAG = /\s\[memory:([^@\]\s]+)@v(\d+)\]$/;
  * **点名的也要重读**：App 挑的那一刻和开跑这一刻之间，那条可能刚被删、被暂停或到期了——
  * 这时它不进包，记在 `unavailable` 里，而不是照着 App 手里的旧副本注入。
  */
-function chooseMemory(input: {
+async function chooseMemory(input: {
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly memory: MemoryStore;
   readonly appId: string;
   readonly messages: readonly ModelMessage[];
-  /** 开跑这一刻（走时钟 Port 读的）：到期的不注入。 */
-  readonly nowMs: number;
-}): { readonly items: readonly { readonly text: string; readonly origin: string }[]; readonly choice: MemoryChoice } {
+}): Promise<{ readonly items: readonly { readonly text: string; readonly origin: string }[]; readonly choice: MemoryChoice }> {
   const budget = input.frozen.memory.budgetChars ?? 2000;
-  const now = input.nowMs;
   const unavailable: string[] = [];
   let entries: MemoryEntry[] = [];
   let segmentation: MemoryChoice["segmentation"] = "given";
   if (input.frozen.memory.pinned !== undefined) {
     for (const ref of input.frozen.memory.pinned) {
-      const entry = input.memory.get(ref);
-      if (entry === undefined || entry.paused !== undefined || (entry.meta.expiresAtMs !== undefined && entry.meta.expiresAtMs <= now)) unavailable.push(ref.id);
+      const entry = await input.memory.get(ref, { readMode: input.frozen.memory.readMode ?? "task" });
+      if (entry === undefined) unavailable.push(ref.id);
       else entries.push(entry);
     }
   } else {
     const text = input.messages.map((message) => message.text).join(" ");
-    const hits = (input.frozen.memory.scopes ?? []).flatMap((one) => input.memory.recall({ scope: one.scope, owner: one.owner, text, limit: 12, atMs: input.nowMs }).hits);
+    const hits = (await Promise.all((input.frozen.memory.scopes ?? [{ scope: "app" as const, owner: input.appId }])
+      .map((one) => input.memory.recall({ scope: one.scope, owner: one.owner, text, limit: 12,
+        readMode: input.frozen.memory.readMode ?? "task" })))).flatMap((result) => result.hits);
     entries = [...hits].sort((a, b) => b.score - a.score).map((hit) => hit.entry);
     segmentation = "cjk-bigram";
   }
-  const items: { text: string; origin: string }[] = [];
-  const injected: { id: string; version: number }[] = [];
-  const omitted: { id: string; version: number }[] = [];
-  let used = 0;
-  for (const entry of entries) {
-    // 预算不够就裁。**裁掉 ≠ 删持久**，而且如实记下裁了哪几条。
-    if (used + entry.text.length > budget) {
-      omitted.push({ id: entry.ref.id, version: entry.version });
-      continue;
-    }
-    used += entry.text.length;
-    injected.push({ id: entry.ref.id, version: entry.version });
-    items.push({ text: entry.text, origin: `${entry.origin} [memory:${entry.ref.id}@v${entry.version}]` });
-  }
+  // pinned 与跨范围合并也经过 Memory 的 canonical 重读、去重和整批预算求交。
+  const packed = await input.memory.toContextItems({
+    hits: entries.map((entry) => ({ entry, score: 1, by: "keyword" as const })),
+    readMode: input.frozen.memory.readMode ?? "task", vectorised: false, segmentation,
+  }, budget);
+  const injected = packed.map((entry) => ({ id: entry.ref.id, version: entry.version }));
+  const selected = new Set(injected.map((entry) => entry.id));
+  const omitted = [...new Map(entries.filter((entry) => !selected.has(entry.ref.id))
+    .map((entry) => [entry.ref.id, { id: entry.ref.id, version: entry.version }])).values()];
+  const items = packed.map((entry) => ({ text: entry.text, origin: `${entry.origin} [memory:${entry.ref.id}@v${entry.version}]` }));
   return {
     items,
     choice: {
@@ -252,6 +234,21 @@ function chooseMemory(input: {
       omitted: Object.freeze(omitted),
       unavailable: Object.freeze(unavailable),
     },
+  };
+}
+
+/** Recheck every carried reference immediately before each real model dispatch. */
+function currentMemoryGuard(memory: MemoryStore | undefined, choice: MemoryChoice | undefined, readMode: "explicit" | "task", assertVersions: RuntimeScope["assertMemoryVersions"]) {
+  return async (): Promise<() => void> => {
+    const injected = choice?.injected ?? [];
+    const entries = injected.length === 0 ? [] : await memory?.getMany(injected.map((used) => mintRef("memory", used.id)), { readMode });
+    for (const used of injected) {
+      const current = entries?.find((entry) => entry.ref.id === used.id);
+      if (current === undefined || current.version !== used.version) {
+        throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory carried by this Run is no longer current or authorized.");
+      }
+    }
+    return () => assertVersions(choice?.injected ?? []);
   };
 }
 
@@ -349,11 +346,11 @@ async function startAgentRunHere(
     | "toldTasks"
     | "continuations"
     | "characters"
-    | "memory"
-    | "memoryInbox"
     | "artifacts"
     | "sources"
     | "configWith"
+    | "bindRunMemory"
+    | "assertMemoryVersions"
     | "sessionDeps"
     | "sharedSystemToolDeps"
     | "buildInvoker"
@@ -467,7 +464,7 @@ async function startAgentRunHere(
   // 装上下文：召回的材料、已接受的注入、人的那段话（钩子可改可拦）、按预算打包、冻这一次的策略快照。
   // 这一段一半是 await、一半是同步，也留在编排里。
   const {
-    input, posture, assembly, identity, policySnapshots, workspace, fireObserved, memory,
+    input, posture, assembly, identity, policySnapshots, workspace, fireObserved,
     artifacts, sources,
   } = scope;
   const { rootRef, start, input_context, rootless, available, skillSnapshot } = tools;
@@ -478,10 +475,9 @@ async function startAgentRunHere(
    * 两样都**按数据进包**，一视同仁——一段召回的记忆和一段检索出来
    * 的文档都改不了指令，也改不了权限。
    */
-  const { recalled, mounted: searched, memoryChoice } = gatherMaterial({
-    nowMs: (await scope.runtime.readClock()).wallTimeMs,
+  const { recalled, mounted: searched, memoryChoice } = await gatherMaterial({
     frozen,
-    memory,
+    memory: tools.runMemory,
     sources,
     artifacts,
     appId: identity.app.appId,
@@ -621,6 +617,7 @@ async function startAgentRunHere(
   const assembledContext = await packFor(runCells.character);
   // 记下这一跑实际用了哪几条记忆：窗口放不下而被丢掉的，算“没放下”。
   const memoryUsed = memoryChoice === undefined ? undefined : settleMemoryChoice(memoryChoice, assembledContext.pack.omitted);
+  const assertMemoryCurrent = currentMemoryGuard(tools.runMemory, memoryUsed, frozen.memory.readMode ?? "task", scope.assertMemoryVersions);
 
   /*
    * 打好的包分两段。
@@ -691,7 +688,7 @@ async function startAgentRunHere(
     mintRef: (id) => mintRef("policy-snapshot", id),
   });
   await policySnapshots.save(policySnapshot);
-  const context = Object.assign(tools, { promptMessages, packFor, assembledContext, memoryUsed, splitPack, opening, policySnapshot });
+  const context = Object.assign(tools, { promptMessages, packFor, assembledContext, memoryUsed, assertMemoryCurrent, splitPack, opening, policySnapshot });
 
   // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
   const collaborators = Object.assign(context, wireRunCollaborators(scope, context, runCells));

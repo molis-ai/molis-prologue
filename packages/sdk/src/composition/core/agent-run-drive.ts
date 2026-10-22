@@ -42,8 +42,6 @@ export async function driveAgentRun(
     | "harnesses"
     | "background"
     | "toldTasks"
-    | "memory"
-    | "memoryInbox"
     | "boards"
     | "continuations"
   >,
@@ -64,6 +62,7 @@ export async function driveAgentRun(
     | "requestTools"
     | "listedToolNames"
     | "memoryUsed"
+    | "assertMemoryCurrent"
     | "opening"
     | "control"
     | "inputHandling"
@@ -83,19 +82,19 @@ export async function driveAgentRun(
   const {
     input, guardrails, assembly, defaults, random, resources, selectAdapter,
     bindAttachmentsHere, usage, fireObserved, childStartBarrier, subagentRegistry, harnesses,
-    background, toldTasks, memoryInbox, boards,
+    background, toldTasks, boards,
   } = scope;
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
     continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, requestTools, listedToolNames,
-    memoryUsed, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
+    memoryUsed, assertMemoryCurrent, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
     remindedSubagents, parentIntent, runSignal, executor, packed,
   } = launch;
   const began = await scope.runtime.readClock();
   const deadlineMs = frozen.maxWallClockMs === undefined ? undefined : began.monotonicMs + frozen.maxWallClockMs;
   // 读钟有 Host/IPC 回执延迟；定时器按最新读数算剩余，不能再给一整份预算。
   const schedulingClock = deadlineMs === undefined ? began : await scope.runtime.readClock();
-  const network = createAgentNetworkBoundary({ host: input.host, now: () => scope.runtime.readClock(), deadlineMs });
+  const network = createAgentNetworkBoundary({ host: input.host, now: () => scope.runtime.readClock(), deadlineMs, beforeDispatch: assertMemoryCurrent });
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
   runCells.currentRunId = ctx.runRef.id;
@@ -243,18 +242,6 @@ export async function driveAgentRun(
            * 诊断会跟着每一次工具调用重复出现，几轮之后模型看到的
            * 大半是它已经知道的事。
            */
-          /*
-           * 提炼。**关着的时候连这个字段都不给**——那样「调用次数
-           * 为零」是结构上的事实，不是运行期一个布尔值管着的事。
-           *
-           * 打开时它只**提候选**：进不进库要人在 `memoryInbox` 上
-           * 明确接受，而接受走的是同一个写入口。
-           */
-          ...(memoryInbox.enabled
-            ? {
-                extractMemory: ({ text }: { readonly text: string }) => proposeRunMemory(scope, launch, text),
-              }
-            : {}),
           reminders: {
             /*
              * **刚跑过的检查里失败的那几条。**
@@ -427,55 +414,6 @@ export async function driveAgentRun(
 }
 
 /** 现役 inbox 的 Run 来源提议与策略批准；保持同一正式写门和失败审计。 */
-function proposeRunMemory(
-  scope: Pick<RuntimeScope, "memory" | "memoryInbox" | "input" | "ledgerFailures">,
-  launch: Pick<AgentLaunch, "session" | "frozen">,
-  text: string,
-): void {
-  const { memory, memoryInbox, input, ledgerFailures } = scope;
-  const { session, frozen } = launch;
-  const candidate = memoryInbox.propose({
-    text,
-    // 出处说得出「这句话从哪来」——注入的东西必须能溯源。
-    origin: `run ${frozen.idempotencyKey}`,
-    // 建议范围只是建议：接受那一刻由人决定归到谁名下。
-    suggestedScope: "session",
-  });
-  /*
-   * 门闩：App 给了才问。**模型不在这条路上**——它没有工具
-   * 能接受候选，这里跑的是 App 的代码。炸了不影响这一跑。
-   */
-  const latch = input.memoryPromotion;
-  if (candidate === undefined || latch === undefined) return;
-  void (async () => {
-    try {
-      const verdict = await latch.decide(candidate);
-      if (verdict === "discard") {
-        memoryInbox.discard(candidate.ref);
-        return;
-      }
-      if (verdict !== "promote") return;
-      // 同一个写入口；归属：会话范围归这条会话，其余归这个 App。
-      const owner = candidate.suggestedScope === "session" ? session.ref.id : input.app.appId;
-      const entry = await memoryInbox.accept(candidate.ref, owner);
-      await memory.setMeta(entry.ref, {
-        ...entry.meta,
-        approvedBy: { by: "policy", policy: latch.policy, version: latch.version },
-      }, {
-        expectedVersion: entry.version,
-        operationId: `promotion:${frozen.idempotencyKey}:${candidate.ref.id}`,
-      });
-    } catch (error) {
-      ledgerFailures.push({
-        seq: ledgerFailures.length + 1,
-        kind: "memory-promotion-failed",
-        detail: `candidate ${candidate.ref.id}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
-        ...(isPrologueError(error) ? { code: error.code } : {}),
-      });
-    }
-  })();
-}
-
 /**
  * **Run 开跑之后的订阅。**
  *

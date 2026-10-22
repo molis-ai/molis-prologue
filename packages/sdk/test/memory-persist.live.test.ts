@@ -1,3 +1,4 @@
+import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,8 +24,11 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+const grants = (appId: string) => memoryFixture(appId,
+  [...["alice", "bob", "x", "alice@example.com", "a_2fb", "a/b", "王小明", "a_b", "team/alice"].map((owner) => ({ scope: "user" as const, owner })), { scope: "app", owner: "x" }],
+  ["save", "read", "manage-read", "delete"]);
 const ready = (app = APP): Promise<Runtime> =>
-  createRuntime({ app, host: createNodeHost({ storageRoot: root }), preset: "local-agent" });
+  createRuntime({ app, config: grants(app.appId).config, memoryAuthority: grants(app.appId).memoryAuthority, host: createNodeHost({ storageRoot: root }), preset: "local-agent" });
 
 /**
  * **直接看盘上那几行。**
@@ -76,7 +80,7 @@ describe("记忆跨进程还在", () => {
     const second = await ready();
     try {
       await second.memory.hydrate([MINE]);
-      const back = second.memory.list(MINE);
+      const back = (await second.memory.list(MINE));
       expect(back.map((one) => one.text)).toEqual(["她用 pnpm，不用 npm"]);
       // 出处一起回来了——**注入的东西必须说得出从哪来**。
       expect(back[0]?.origin).toBe("chat 2026-09-01");
@@ -94,7 +98,7 @@ describe("记忆跨进程还在", () => {
     const second = await ready();
     try {
       await second.memory.hydrate([MINE]);
-      expect(second.memory.list(MINE).map((each) => each.text)).toEqual(["新"]);
+      expect((await second.memory.list(MINE)).map((each) => each.text)).toEqual(["新"]);
     } finally {
       await second.shutdown();
     }
@@ -113,9 +117,9 @@ describe("记忆跨进程还在", () => {
     const second = await ready();
     try {
       await second.memory.hydrate([MINE]);
-      expect(second.memory.list(MINE)).toEqual([]);
+      expect((await second.memory.list(MINE))).toEqual([]);
       // 召回也不命中。
-      expect(second.memory.recall({ ...MINE, keywords: ["这件事"] }).hits).toEqual([]);
+      expect((await second.memory.recall({ ...MINE, keywords: ["这件事"] })).hits).toEqual([]);
     } finally {
       await second.shutdown();
     }
@@ -130,9 +134,9 @@ describe("记忆跨进程还在", () => {
     const second = await ready();
     try {
       await second.memory.hydrate([MINE]);
-      // 只读了 alice 那一格，bob 那条根本没进内存。
-      expect(second.memory.list(MINE).map((one) => one.text)).toEqual(["alice 的"]);
-      expect(second.memory.list({ scope: "user", owner: "bob" })).toEqual([]);
+      // 每次 list 从点名范围读盘并重新授权，不依赖之前的 hydrate。
+      expect((await second.memory.list(MINE)).map((one) => one.text)).toEqual(["alice 的"]);
+      expect((await second.memory.list({ scope: "user", owner: "bob" })).map((entry) => entry.text)).toEqual(["bob 的"]);
     } finally {
       await second.shutdown();
     }
@@ -153,14 +157,13 @@ describe("记忆跨进程还在", () => {
     const second = await ready();
     try {
       await second.memory.hydrate([{ scope: "user", owner: "x" }]);
-      expect(second.memory.list({ scope: "user", owner: "x" }).map((one) => one.text)).toEqual([
+      expect((await second.memory.list({ scope: "user", owner: "x" })).map((one) => one.text)).toEqual([
         "user 的",
       ]);
-      // 没读那一格，所以它不在。
-      expect(second.memory.list({ scope: "app", owner: "x" })).toEqual([]);
-      // 读了才有。
+      // 点名另一个范围时独立读盘，不混入 user 范围。
+      expect((await second.memory.list({ scope: "app", owner: "x" })).map((entry) => entry.text)).toEqual(["app 的"]);
       await second.memory.hydrate([{ scope: "app", owner: "x" }]);
-      expect(second.memory.list({ scope: "app", owner: "x" }).map((one) => one.text)).toEqual([
+      expect((await second.memory.list({ scope: "app", owner: "x" })).map((one) => one.text)).toEqual([
         "app 的",
       ]);
     } finally {
@@ -174,7 +177,7 @@ describe("记忆跨进程还在", () => {
      * 那一步在存储那一侧——所以这一条直接去看盘上还剩几行。
      */
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const runtime = await createRuntime({ app: APP, config: grants(APP.appId).config, memoryAuthority: grants(APP.appId).memoryAuthority, host, preset: "local-agent" });
     try {
       const one = await runtime.memory.write({ ...MINE, text: "彻底忘掉", origin: "chat" });
       await runtime.memory.remove(one.ref, { expectedVersion: 1, operationId: "remove-180" });
@@ -195,7 +198,7 @@ describe("记忆跨进程还在", () => {
      * 最后那一条——前面几版的正文全留在盘上，人以为自己删干净了。
      */
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const runtime = await createRuntime({ app: APP, config: grants(APP.appId).config, memoryAuthority: grants(APP.appId).memoryAuthority, host, preset: "local-agent" });
     try {
       const one = await runtime.memory.write({ ...MINE, text: "第一版", origin: "chat" });
       await runtime.memory.update(one.ref, { text: "第二版" }, { expectedVersion: 1, operationId: "update-201" });
@@ -220,7 +223,7 @@ describe("记忆跨进程还在", () => {
     try {
       await theirs.memory.hydrate([MINE]);
       // 越权看起来像**没有**。
-      expect(theirs.memory.list(MINE)).toEqual([]);
+      expect((await theirs.memory.list(MINE))).toEqual([]);
     } finally {
       await theirs.shutdown();
     }
@@ -241,7 +244,7 @@ describe("归属者的名字什么样都存得下", () => {
     const second = await ready();
     try {
       await second.memory.hydrate([{ scope: "user", owner }]);
-      expect(second.memory.list({ scope: "user", owner }).map((one) => one.text)).toEqual([
+      expect((await second.memory.list({ scope: "user", owner })).map((one) => one.text)).toEqual([
         "记住了",
       ]);
     } finally {
@@ -256,7 +259,7 @@ describe("归属者的名字什么样都存得下", () => {
      * 专门挑出来撞的。
      */
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const runtime = await createRuntime({ app: APP, config: grants(APP.appId).config, memoryAuthority: grants(APP.appId).memoryAuthority, host, preset: "local-agent" });
     try {
       await runtime.memory.write({
         scope: "user",
@@ -294,7 +297,7 @@ describe("按范围删除：先预览，再确认", () => {
     const runtime = await ready();
     try {
       await three(runtime);
-      const preview = runtime.memory.previewScope(MINE);
+      const preview = (await runtime.memory.previewScope(MINE));
       expect(preview.count).toBe(3);
       expect(preview.entries.map((one) => one.origin)).toEqual(["chat-一", "chat-二", "chat-三"]);
       expect(JSON.stringify(preview)).not.toContain('"一"');
@@ -307,15 +310,15 @@ describe("按范围删除：先预览，再确认", () => {
     const runtime = await ready();
     try {
       await three(runtime);
-      const preview = runtime.memory.previewScope(MINE);
+      const preview = (await runtime.memory.previewScope(MINE));
       const removed = await runtime.memory.removeScope({ operationId: "remove-scope",
         ...MINE,
         fingerprint: preview.fingerprint,
       });
       expect(removed).toHaveLength(3);
-      expect(runtime.memory.list(MINE)).toEqual([]);
+      expect((await runtime.memory.list(MINE))).toEqual([]);
       // 召回也不再命中。
-      expect(runtime.memory.recall({ ...MINE, keywords: ["一"] }).hits).toEqual([]);
+      expect((await runtime.memory.recall({ ...MINE, keywords: ["一"] })).hits).toEqual([]);
     } finally {
       await runtime.shutdown();
     }
@@ -329,7 +332,7 @@ describe("按范围删除：先预览，再确认", () => {
     const runtime = await ready();
     try {
       await three(runtime);
-      const preview = runtime.memory.previewScope(MINE);
+      const preview = (await runtime.memory.previewScope(MINE));
       await runtime.memory.write({ ...MINE, text: "四", origin: "chat-四" });
       const error = await failure(() =>
         runtime.memory.removeScope({ operationId: "remove-scope", ...MINE, fingerprint: preview.fingerprint }),
@@ -337,7 +340,7 @@ describe("按范围删除：先预览，再确认", () => {
       expect(error.code).toBe("MEMORY_SCOPE_CHANGED");
       expect(error.message).toContain("nothing was removed");
       // **一条都没删。**
-      expect(runtime.memory.list(MINE)).toHaveLength(4);
+      expect((await runtime.memory.list(MINE))).toHaveLength(4);
     } finally {
       await runtime.shutdown();
     }
@@ -348,12 +351,12 @@ describe("按范围删除：先预览，再确认", () => {
     const runtime = await ready();
     try {
       await three(runtime);
-      const preview = runtime.memory.previewScope(MINE);
-      const one = runtime.memory.list(MINE)[0];
+      const preview = (await runtime.memory.previewScope(MINE));
+      const one = (await runtime.memory.list(MINE))[0];
       await runtime.memory.remove(one!.ref, { expectedVersion: 1, operationId: "remove-353" });
       await runtime.memory.write({ ...MINE, text: "换的", origin: "chat-换" });
-      expect(runtime.memory.previewScope(MINE).count).toBe(3);
-      expect(runtime.memory.previewScope(MINE).fingerprint).not.toBe(preview.fingerprint);
+      expect((await runtime.memory.previewScope(MINE)).count).toBe(3);
+      expect((await runtime.memory.previewScope(MINE)).fingerprint).not.toBe(preview.fingerprint);
     } finally {
       await runtime.shutdown();
     }
@@ -364,9 +367,9 @@ describe("按范围删除：先预览，再确认", () => {
     try {
       await three(runtime);
       await runtime.memory.write({ scope: "user", owner: "bob", text: "bob 的", origin: "chat" });
-      const preview = runtime.memory.previewScope(MINE);
+      const preview = (await runtime.memory.previewScope(MINE));
       await runtime.memory.removeScope({ operationId: "remove-scope", ...MINE, fingerprint: preview.fingerprint });
-      expect(runtime.memory.list({ scope: "user", owner: "bob" })).toHaveLength(1);
+      expect((await runtime.memory.list({ scope: "user", owner: "bob" }))).toHaveLength(1);
     } finally {
       await runtime.shutdown();
     }
@@ -375,14 +378,14 @@ describe("按范围删除：先预览，再确认", () => {
   it("**整批删掉的重启之后也不回来**", async () => {
     const first = await ready();
     await three(first);
-    const preview = first.memory.previewScope(MINE);
+    const preview = (await first.memory.previewScope(MINE));
     await first.memory.removeScope({ operationId: "remove-scope", ...MINE, fingerprint: preview.fingerprint });
     await first.shutdown();
 
     const second = await ready();
     try {
       await second.memory.hydrate([MINE]);
-      expect(second.memory.list(MINE)).toEqual([]);
+      expect((await second.memory.list(MINE))).toEqual([]);
     } finally {
       await second.shutdown();
     }

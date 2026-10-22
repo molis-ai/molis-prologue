@@ -121,6 +121,35 @@ function visibleToolSpecs(input: {
   ];
 }
 
+/** Freeze the memory recipe and bind its trusted identity before any asynchronous Run preparation. */
+function freezeAgentMemory(
+  scope: Pick<RuntimeScope, "bindRunMemory">,
+  launch: Pick<AgentLaunch, "session" | "rootRef" | "grants">,
+  startSnapshot: ReturnType<typeof freezeStart>,
+  config: AgentLaunch["config"],
+): Pick<AgentLaunch, "resolved" | "runMemory"> {
+  const { session, rootRef, grants } = launch;
+  const { bindRunMemory } = scope;
+  const memoryFact = Object.freeze({ ...startSnapshot.memory,
+    ...(config.memory.version === undefined ? {} : { policyVersion: config.memory.version }),
+    ...(config.memory.taxonomy === undefined ? {} : { taxonomyVersion: config.memory.taxonomy.version }),
+  });
+  if (memoryFact.recall && (memoryFact.consumer === undefined || memoryFact.currentScene === undefined)) {
+    throw createPrologueError("AGENT_START_INVALID", "Memory recall requires the App's consumer and current scene.");
+  }
+  const resolved = memoryFact.recall
+    ? Object.freeze({ ...startSnapshot, memory: memoryFact,
+        fingerprint: fingerprintText(JSON.stringify([startSnapshot.fingerprint, session.ref, rootRef, grants, memoryFact, config.memory])),
+      })
+    : grants === undefined ? startSnapshot : Object.freeze({ ...startSnapshot,
+        fingerprint: fingerprintText(JSON.stringify([startSnapshot.fingerprint, session.ref, rootRef, grants])),
+      });
+  const runMemory = memoryFact.recall ? bindRunMemory({
+    consumer: memoryFact.consumer!, currentScene: memoryFact.currentScene!, purpose: "task", sessionRef: session.ref,
+  }, config.memory) : undefined;
+  return { resolved, runMemory };
+}
+
 /**
  * **一、冻住这一轮的配方。**
  *
@@ -146,6 +175,7 @@ export function freezeAgentRecipe(
     | "artifacts"
     | "sources"
     | "configWith"
+    | "bindRunMemory"
   >,
   launch: Pick<
     AgentLaunch,
@@ -175,13 +205,14 @@ export function freezeAgentRecipe(
   | "skillSnapshot"
   | "frozenWorkspaces"
   | "resolved"
+  | "runMemory"
 > {
   const {
     input, assembled, posture, guardrails, compactorImpl, workspace, tools, systemTools, packs,
     skills, mcp, characters, artifacts, sources, configWith,
   } = scope;
   const {
-    rootRef, session, agent, runCompactor, input_context, subagentOptions, collaboration, noWorkspace, appMode,
+    rootRef, agent, runCompactor, input_context, subagentOptions, collaboration, noWorkspace, appMode,
     rootless, grants, installed, appModeAllowed,
   } = launch;
 
@@ -317,11 +348,8 @@ export function freezeAgentRecipe(
       ![...available, ...tools.list().filter((entry) => visibleHere(entry.name)).map((entry) => entry.name)].includes(name))) {
     throw createPrologueError("AGENT_START_INVALID", "Run grants may name only tools available to this Run.");
   }
-  const resolved = grants === undefined ? startSnapshot : Object.freeze({ ...startSnapshot,
-    fingerprint: fingerprintText(JSON.stringify([startSnapshot.fingerprint, session.ref, rootRef, grants])),
-  });
-
-  return { config, heldCompactor, compactAboveTokens, windowTokens, continueWhenCompactionFails, visibleHere, available, skillSnapshot, frozenWorkspaces, resolved };
+  const { resolved, runMemory } = freezeAgentMemory(scope, launch, startSnapshot, config);
+  return { config, heldCompactor, compactAboveTokens, windowTokens, continueWhenCompactionFails, visibleHere, available, skillSnapshot, frozenWorkspaces, resolved, runMemory };
 }
 
 /**
