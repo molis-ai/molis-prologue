@@ -6,21 +6,27 @@
 
 ## 唯一职责
 
-长期记忆的写入、召回、热缓存和提炼。
+可复用记忆的唯一写入、召回、热缓存和候选决定。短期/长期由 App 的保留策略决定，不把临时上下文自动变成记忆。
 
 正式写入口可带 `idempotencyKey`，按 scope/owner/key 固定首次记录与输入；重试回放，内容或批准来源不同拒绝，已删除的不复活。候选接受/晋升使用候选 id，因此正式写入后候选状态保存失败可补交，且不会重复创建记忆。候选决定由同一箱串行处理。见 [修复合同](../../../../docs/slices/runtime-quality-repair.md)。
 
 ## 不拥有
 
-不是模型 Prompt cache，不是上下文摘要，不是大结果分块。默认不悄悄记。
+不是模型 Prompt cache，不是上下文摘要，不是大结果分块。不拥有 App 分类文案、场景判断、后台定时器、设置页或产品历史账。默认不悄悄记。
 
 ## 可配与可换
 
-- **槽（可换执行逻辑）：** 记忆后端走 `vectorRecall`（半个槽，只覆盖向量那一半）。
-- **可配（`config.<模块>`）：** `config.memory.extraction`（默认关——「默认自动记」这一档本来就不该有）。自动晋升的门闩是**第 2 层的实现注入**（`createRuntime({ memoryPromotion })`），不给就是关；晋升仍走同一写入口且记为策略批准。条数上限、提炼频率、召回条数**还没有**，等本模块推进时一起定，别先加空字段。
-- **不可配（硬边界）：** 记忆写入范围与写策略由场景包声明，没有「默认自动记」这一档。
+- **现役可换执行逻辑：** `vectorRecall` 只覆盖向量部分；`createRuntime({ memoryPromotion })` 由 App 提供版本化批准策略，默认不晋升。现役配置只有 `config.memory.extraction`。
+- **首期已确认、尚未实现的槽：** Runtime 级 `memory-extractor` 只返回有来源的候选草稿，`memory-recaller` 只查询/排序授权内 canonical 引用。槽不拥有写库/批准/权限/预算；场景包只声明配置和策略标识，不持久化活对象。
+- **首期 App 配置：** `config.memory` 的分类字典、读写分离矩阵、off/manual/reviewed/assisted 配方、触发、来源、key 域、TTL、候选/查询/载荷/token/期限上限。默认值归本模块，SDK 默认 manual；具体场景词典归 App，不能写死 Coding/助理枚举。
+- **不可配（硬边界）：** Host 授权、唯一写口、模型不自批、数据的信任等级、删除与到期即时不可用、来源校验、秘密检查及硬预算。场景包/角色/使用方只能收紧。
+- **用户在 App 调：** 使用范围、分类读/形成开关、接受/编辑/改类/停用/遗忘、来源和撤销。SDK 只收已授权决定并返回真实结果。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+
+## 模块 Contract
+
+稳定语义由 [写入与召回](../../../../docs/product/requirements/modules/memory/write-recall.md) 和 [提炼](../../../../docs/product/requirements/modules/memory/extract.md) 拥有。2026-10-22 的命令/事件、状态、窄口、失败/取消/恢复与采用边界冻结在 [首期短合同](../../../../docs/slices/memory-strategy.md)。当前仍是旧公开类型与旧接线；文档确认不表示槽、矩阵、异步 recall 或版本保护已经可用。
 
 ## 落点
 
