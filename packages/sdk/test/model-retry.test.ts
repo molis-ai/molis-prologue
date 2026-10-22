@@ -155,7 +155,7 @@ async function agentRun(
       }
     });
   });
-  return { seen, probe };
+  return { seen, probe, host };
 }
 
 const ANSWER = [
@@ -181,6 +181,73 @@ describe("限流与重试：Agent 循环这条路", () => {
     expect(seen.filter((one) => one.type === "text-delta")).toHaveLength(1);
     // 真的准备了两次出网——不是第一次就悄悄成功了。
     expect(probe.prepareCount).toBe(2);
+  });
+
+  it("要等时先说在等、因为什么、什么时候再试，App 才能倒数而不是看一轮停在原地", async () => {
+    const { seen, host } = await agentRun({
+      script: {
+        frames: ANSWER,
+        fail: { code: "MODEL_HTTP_ERROR", message: "429", status: 429 },
+        failTimes: 1,
+        failSignal: { dispatched: true, retryable: true, retryAfterMs: 40 },
+      },
+    });
+    const waits = seen.filter((one) => one.type === "retry-waiting");
+    expect(waits).toHaveLength(1);
+    const wait = waits[0] as Extract<ModelEvent, { type: "retry-waiting" }>;
+    expect(wait).toMatchObject({ model: "m", attempt: 1, waitMs: 40, reason: "rate-limited", status: 429 });
+    // 重试时刻在 Runtime 的墙钟上：等的那一刻加上要等的时长（测试里这口钟不自己走）。
+    expect(wait.retryAtMs).toBe(host.clock.read().wallTimeMs + 40);
+    // 先说在等，再来第二次的正文。
+    expect(seen.indexOf(wait)).toBeLessThan(seen.findIndex((one) => one.type === "text-delta"));
+    expect(seen.at(-1)?.type).toBe("completed");
+  });
+
+  it("没派出就挂的那次也说在等，原因是没发出去；不重试的失败不说", async () => {
+    const notSent = await agentRun({
+      script: {
+        frames: ANSWER,
+        fail: { code: "MODEL_NETWORK_FAILED", message: "offline" },
+        failTimes: 1,
+        failSignal: { dispatched: false },
+      },
+    });
+    const wait = notSent.seen.find((one) => one.type === "retry-waiting");
+    expect(wait).toMatchObject({ reason: "not-sent", attempt: 1 });
+    expect(wait && "status" in wait).toBe(false);
+
+    const unavailable = await agentRun({
+      script: {
+        frames: ANSWER,
+        fail: { code: "MODEL_HTTP_ERROR", message: "503", status: 503 },
+        failTimes: 1,
+        failSignal: { dispatched: true, retryable: true, retryAfterMs: 1 },
+      },
+    });
+    expect(unavailable.seen.find((one) => one.type === "retry-waiting")).toMatchObject({ reason: "unavailable", status: 503 });
+
+    const refused = await agentRun({
+      script: {
+        frames: ANSWER,
+        fail: { code: "MODEL_HTTP_ERROR", message: "500", status: 500 },
+        failTimes: 1,
+        failSignal: { dispatched: true, retryable: false },
+      },
+    });
+    expect(refused.seen.some((one) => one.type === "retry-waiting")).toBe(false);
+  });
+
+  it("次数用完时，每一次真要等的都说过，最后一次不再说", async () => {
+    const { seen } = await agentRun({
+      script: {
+        frames: ANSWER,
+        fail: { code: "MODEL_HTTP_ERROR", message: "429", status: 429 },
+        failTimes: 99,
+        failSignal: { dispatched: true, retryable: true, retryAfterMs: 1 },
+      },
+    });
+    expect(seen.filter((one) => one.type === "retry-waiting").map((one) => (one as { attempt: number }).attempt)).toEqual([1, 2]);
+    expect(seen.at(-1)?.type).toBe("failed");
   });
 
   it("对方没说安全就不补发，一次失败就是一次失败", async () => {

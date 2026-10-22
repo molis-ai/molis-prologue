@@ -55,6 +55,8 @@ const payloads = {
   unknown: fields({ frame: text }),
   "command-receipt": fields({ callId: text, commandId: text, effectRef: ref("effect"), receiptRef: ref("resource") }),
   fallback: fields({ from: text, to: text, why: text }),
+  "retry-waiting": fields({ model: text, attempt: natural, waitMs: number, retryAtMs: number,
+    reason: oneOf("rate-limited", "unavailable", "not-sent"), why: text }, { status: natural }),
   "model-switched": fields({ from: target, to: target }),
   "awaiting-approval": fields({ effectRef: ref("effect"), pendingRef: ref("pending"), why: text }, { character: text }),
   "awaiting-input": fields({ pendingRef: ref("pending"), kind: oneOf("text", "single-choice", "confirmation", "questionnaire", "effect-approval"), why: text }, {
