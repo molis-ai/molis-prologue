@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1171 个) ==
+== .  (src/index.ts, 1174 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -369,15 +369,18 @@ type McpToolSpec
 type McpTransport
 type MemoryApproval
 type MemoryCandidate
+type MemoryChange
 type MemoryEntry
 type MemoryImportReceipt
 type MemoryInput
 type MemoryMeta
+type MemoryMutationOptions
 type MemoryPackage
 type MemoryPromotionLatch
 type MemoryRowStore
 type MemoryScope
 type MemoryStore
+type MemoryStoredRow
 type MergeReceipt
 type MicroCompactionLimits
 type MigrateReceipt

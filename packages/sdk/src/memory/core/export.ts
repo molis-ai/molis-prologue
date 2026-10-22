@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import type { MemoryEntry, MemoryScope, MemoryStore } from "./memory.js";
 
 /**
@@ -210,15 +210,22 @@ export function assertPackageUsable(pack: MemoryPackage): void {
 export async function importMemories(input: {
   readonly store: MemoryStore;
   readonly pack: MemoryPackage;
+  /** 同一导入重试沿用；每条只允许创建，不能借导入覆盖已有条目。 */
+  readonly operationId: string;
+  readonly signal?: AbortSignal;
   /** 每条之间问一次。**一条写到一半不切断。** */
   readonly cancelled?: () => boolean;
 }): Promise<MemoryImportReceipt> {
   assertPackageUsable(input.pack);
+  if (typeof input.operationId !== "string" || !input.operationId.trim()) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory import needs a nonempty operation ID.");
+  }
+  const pack = JSON.parse(JSON.stringify(input.pack)) as MemoryPackage;
 
   let written = 0;
   let skipped = 0;
-  for (const [at, one] of input.pack.entries.entries()) {
-    if (input.cancelled?.() === true) {
+  for (const [at, one] of pack.entries.entries()) {
+    if (input.signal?.aborted || input.cancelled?.() === true) {
       /*
        * 取消之后**已写入的那些留着**。
        *
@@ -233,7 +240,7 @@ export async function importMemories(input: {
      * 没写规则的那个 owner 原样落——不是猜一个：猜的话，一台机器上
      * 的 `alice` 会落进另一台机器的 `alice`，而那可能是另一个人。
      */
-    const owner = input.pack.ownerMapping[one.owner] ?? one.owner;
+    const owner = pack.ownerMapping[one.owner] ?? one.owner;
     /*
      * **冲突不覆盖，而且导两次不产生重复。**
      *
@@ -247,14 +254,21 @@ export async function importMemories(input: {
       skipped += 1;
       continue;
     }
-    await input.store.write({
-      scope: one.scope,
-      owner,
-      text: one.text,
-      origin: one.origin,
-      tags: one.tags,
-    });
+    try {
+      await input.store.write({
+        idempotencyKey: `import.${input.operationId}.${at}`,
+        scope: one.scope,
+        owner,
+        text: one.text,
+        origin: one.origin,
+        tags: one.tags,
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
+      });
+    } catch (error) {
+      if (isPrologueError(error) && error.code === "CANCELLED") return { written, skipped, cancelled: true, stoppedAt: at };
+      throw error;
+    }
     written += 1;
   }
-  return { written, skipped, cancelled: false, stoppedAt: input.pack.entries.length };
+  return { written, skipped, cancelled: false, stoppedAt: pack.entries.length };
 }

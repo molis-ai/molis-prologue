@@ -31,6 +31,12 @@ try {
   const exported = await session.exportPackage();
   const imported = await runtime.sessions.import(exported);
   assert.ok(JSON.stringify(await imported.conversation()).includes('packaged answer'));
+  const owner = { scope: 'user', owner: 'installed-consumer' };
+  const memory = await runtime.memory.write({ ...owner, text: 'before', origin: 'person' });
+  const candidate = await runtime.memoryCandidates.propose({ ...owner, text: 'after', origin: 'correction' });
+  const target = { ref: memory.ref, expectedVersion: 1, change: { text: 'after' } };
+  const decision = { operationId: 'installed-correction', expectedVersion: candidate.version };
+  assert.equal((await runtime.memoryCandidates.settleInto(candidate.ref, target, { by: 'person' }, decision)).version, 2);
   await runtime.shutdown();
   await assert.rejects(session.appendEntry({ key: 'late', data: null }), { code: 'RUNTIME_NOT_READY' });
   await assert.rejects(session.archive(), { code: 'RUNTIME_NOT_READY' });
@@ -39,5 +45,17 @@ try {
   assert.equal(restored.state, 'active');
   assert.deepEqual(await restored.entries(), []);
   assert.ok(JSON.stringify(await restored.conversation()).includes('packaged answer'));
-  console.log('Installed SDK: boundary rejection, loopback HTTP, import replay and disk reopen passed.');
+  await runtime.memory.hydrate([owner]);
+  await runtime.memoryCandidates.hydrate([owner]);
+  assert.equal((await runtime.memoryCandidates.settleInto(candidate.ref, target, { by: 'person' }, decision)).version, 2);
+  assert.equal(runtime.memory.get(memory.ref).text, 'after');
+  await assert.rejects(runtime.memory.update(memory.ref, { text: 'stale' },
+    { operationId: 'stale-edit', expectedVersion: 1 }), { code: 'STORAGE_CONFLICT' });
+  await runtime.memory.remove(memory.ref, { operationId: 'forget', expectedVersion: 2 });
+  await runtime.shutdown();
+  runtime = await open();
+  await runtime.memory.hydrate([owner]);
+  assert.equal(runtime.memory.get(memory.ref), undefined);
+  assert.deepEqual(runtime.memory.recall(owner).hits, []);
+  console.log('Installed SDK: boundary rejection, loopback HTTP, import replay, memory CAS and disk reopen passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }

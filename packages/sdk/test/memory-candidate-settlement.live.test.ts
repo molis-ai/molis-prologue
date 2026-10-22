@@ -28,11 +28,11 @@ describe("候选决定与正式记忆的持久关联", () => {
     const entry = await runtime.memory.write(original);
     const reordered = await runtime.memory.write({ ...original, meta: { source: "manual", kind: "preference" } });
     expect(reordered.ref).toEqual(entry.ref);
-    await runtime.memory.update(entry.ref, "Updated preference");
+    await runtime.memory.update(entry.ref, { text: "Updated preference" }, { expectedVersion: 1, operationId: "update-31" });
     expect((await runtime.memory.write(original)).text).toBe("Updated preference");
-    await runtime.memory.remove(entry.ref);
+    await runtime.memory.remove(entry.ref, { expectedVersion: 2, operationId: "remove-33" });
     await expect(runtime.memory.write(original)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    await runtime.memory.purge(entry.ref);
+    await runtime.memory.purge(entry.ref, { expectedVersion: 3, operationId: "purge-35" });
     const reopened = await ready(dir);
     await expect(reopened.runtime.memory.write(original)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     await reopened.runtime.memory.hydrate([OWNER]);
@@ -44,7 +44,7 @@ describe("候选决定与正式记忆的持久关联", () => {
     const request = { ...OWNER, text: "Use pnpm", origin: "conversation" };
     const proposed = await Promise.all([runtime.memoryCandidates.propose(request), runtime.memoryCandidates.propose(request)]);
     expect(proposed[0]!.ref).toEqual(proposed[1]!.ref);
-    const accepted = await Promise.allSettled(proposed.map((one) => runtime.memoryCandidates.accept(one.ref)));
+    const accepted = await Promise.allSettled(proposed.map((one, at) => runtime.memoryCandidates.accept(one.ref, { expectedVersion: 1, operationId: `accept-${at}` })));
     expect(accepted.filter((one) => one.status === "fulfilled")).toHaveLength(1);
     expect(runtime.memory.list(OWNER)).toHaveLength(1);
     expect(runtime.memoryCandidates.get(proposed[0]!.ref)?.state).toBe("accepted");
@@ -59,14 +59,14 @@ describe("候选决定与正式记忆的持久关联", () => {
       if (fail && input.kind.endsWith("~memory-candidates") && JSON.parse(new TextDecoder().decode(input.secureBody)).state === "accepted") { fail = false; throw new Error("candidate commit failed"); }
       return commit(input);
     };
-    await expect(first.runtime.memoryCandidates.accept(candidate.ref)).rejects.toThrow("candidate commit failed");
+    await expect(first.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("candidate commit failed");
     const original = first.runtime.memory.list(OWNER);
     expect(original).toHaveLength(1);
     expect(first.runtime.memoryCandidates.get(candidate.ref)?.state).toBe("pending");
     const reopened = await ready(first.dir);
     await reopened.runtime.memory.hydrate([OWNER]);
     await reopened.runtime.memoryCandidates.hydrate([OWNER]);
-    const accepted = await reopened.runtime.memoryCandidates.accept(candidate.ref);
+    const accepted = await reopened.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" });
     expect(accepted.ref).toEqual(original[0]!.ref);
     expect(accepted.meta.approvedBy).toEqual({ by: "person" });
     expect(reopened.runtime.memory.list(OWNER)).toHaveLength(1);
@@ -87,18 +87,18 @@ describe("候选决定与正式记忆的持久关联", () => {
       if (fail && input.kind.endsWith("~memory-candidates") && JSON.parse(new TextDecoder().decode(input.secureBody)).state === "accepted") { fail = false; throw new Error("candidate commit failed"); }
       return commit(input);
     };
-    await expect(runtime.memoryCandidates.accept(candidate.ref)).rejects.toThrow("candidate commit failed");
-    await expect(runtime.memoryCandidates.accept(candidate.ref, { text: "Use npm" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    await expect(runtime.memoryCandidates.promote(candidate.ref, { policy: "auto", version: 1 })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    await expect(runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("candidate commit failed");
+    await expect(runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" }, { text: "Use npm" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    await expect(runtime.memoryCandidates.promote(candidate.ref, { policy: "auto", version: 1 }, { expectedVersion: 1, operationId: "promote" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     expect(runtime.memory.list(OWNER).map((one) => [one.text, one.meta.approvedBy])).toEqual([["Use pnpm", { by: "person" }]]);
-    await runtime.memoryCandidates.accept(candidate.ref);
+    await runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" });
     expect(runtime.memory.list(OWNER)).toHaveLength(1);
   });
 
   it("同一候选并发接受只有一个提交，其他决定明确失败", async () => {
     const { runtime } = await ready();
     const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" });
-    const results = await Promise.allSettled([runtime.memoryCandidates.accept(candidate.ref), runtime.memoryCandidates.accept(candidate.ref)]);
+    const results = await Promise.allSettled([runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "first" }), runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "second" })]);
     expect(results.filter((one) => one.status === "fulfilled")).toHaveLength(1);
     expect(runtime.memory.list(OWNER)).toHaveLength(1);
     expect(runtime.memoryCandidates.get(candidate.ref)?.state).toBe("accepted");
@@ -118,11 +118,11 @@ describe("候选决定与正式记忆的持久关联", () => {
       if (input.kind.endsWith("~memories")) { reached(); await barrier; }
       return commit(input);
     };
-    const accepting = first.runtime.memoryCandidates.accept(candidate.ref);
+    const accepting = first.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" });
     try {
       await writing;
-      await expect(second.runtime.memoryCandidates.discard(candidate.ref)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-      await expect(second.runtime.memoryCandidates.expire(candidate.ref)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      await expect(second.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      await expect(second.runtime.memoryCandidates.expire(candidate.ref, { expectedVersion: 1, operationId: "expire" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     } finally {
       release();
       await accepting;
@@ -132,4 +132,326 @@ describe("候选决定与正式记忆的持久关联", () => {
     expect(second.runtime.memoryCandidates.get(candidate.ref)?.state).toBe("accepted");
     expect(second.runtime.memory.list(OWNER)).toHaveLength(1);
   });
+
+  it("合并的正文与批准一次提交；候选补交失败后重开重试不再改版本", async () => {
+    const first = await ready();
+    const entry = await first.runtime.memory.write({ ...OWNER, text: "before", origin: "conversation", meta: { source: "said" } });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "user correction" });
+    const target = { ref: entry.ref, expectedVersion: 1, change: { text: "after", origin: "correction", meta: { source: "accepted" } } };
+    const options = { expectedVersion: candidate.version, operationId: "correct" };
+    const commit = first.host.storage.commit.bind(first.host.storage);
+    let fail = true;
+    first.host.storage.commit = async (request) => {
+      if (fail && request.kind.endsWith("~memory-candidates") && JSON.parse(new TextDecoder().decode(request.secureBody)).state === "accepted") {
+        fail = false; throw new Error("candidate settlement failed");
+      }
+      return commit(request);
+    };
+    await expect(first.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options)).rejects.toThrow("candidate settlement failed");
+    expect(first.runtime.memory.get(entry.ref)).toMatchObject({ text: "after", version: 2, meta: { source: "accepted", approvedBy: { by: "person" } } });
+    const reopened = await ready(first.dir);
+    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    const settled = await reopened.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options);
+    expect(settled.version).toBe(2);
+    expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "accepted", version: 2 });
+    expect((await reopened.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options)).version).toBe(2);
+    await reopened.runtime.memory.update(entry.ref, { text: "later human edit" }, { expectedVersion: 2, operationId: "later" });
+    await expect(reopened.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    expect(reopened.runtime.memory.get(entry.ref)?.text).toBe("later human edit");
+  });
+
+  it("目标版本已过期时不占用候选；重开后可用当前版本作新决定", async () => {
+    const first = await ready();
+    const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "user correction" });
+    await first.runtime.memory.update(entry.ref, { text: "newer edit" }, { expectedVersion: 1, operationId: "edit" });
+    const commit = first.host.storage.commit.bind(first.host.storage);
+    let candidateWrites = 0;
+    first.host.storage.commit = async (request) => {
+      if (request.kind.endsWith("~memory-candidates")) candidateWrites += 1;
+      return commit(request);
+    };
+    await expect(first.runtime.memoryCandidates.settleInto(candidate.ref,
+      { ref: entry.ref, expectedVersion: 1, change: { text: "stale correction" } },
+      { by: "person" }, { expectedVersion: 1, operationId: "stale-decision" }))
+      .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    expect(candidateWrites).toBe(0);
+    expect(first.runtime.memory.get(entry.ref)).toMatchObject({ text: "newer edit", version: 2 });
+    const reopened = await ready(first.dir);
+    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "pending", version: 1 });
+    const accepted = await reopened.runtime.memoryCandidates.settleInto(candidate.ref,
+      { ref: entry.ref, expectedVersion: 2, change: { text: "current correction" } },
+      { by: "person" }, { expectedVersion: 1, operationId: "current-decision" });
+    expect(accepted).toMatchObject({ text: "current correction", version: 3 });
+    expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "accepted", version: 2 });
+  });
+
+  it.each([
+    { text: " " },
+    { text: "correction", origin: " " },
+    { text: "correction", meta: { namespace: "other" } },
+  ])("确定性非法变更在占用前拒绝：%j", async (change) => {
+    const { runtime, host } = await ready();
+    const entry = await runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
+    const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const commit = host.storage.commit.bind(host.storage);
+    let writes = 0;
+    host.storage.commit = async (request) => { writes += 1; return commit(request); };
+    await expect(runtime.memoryCandidates.settleInto(candidate.ref, { ref: entry.ref, expectedVersion: 1, change },
+      { by: "person" }, { expectedVersion: 1, operationId: "invalid" })).rejects.toMatchObject({ name: "PrologueError" });
+    expect(writes).toBe(0);
+    expect(runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "pending", version: 1 });
+    await runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" });
+    expect(runtime.memoryCandidates.get(candidate.ref)?.state).toBe("discarded");
+  });
+
+  it("另一操作赢得下一版后释放占用；旧同操作在途提交不能覆盖新决定", async () => {
+    const first = await ready();
+    const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const target = { ref: entry.ref, expectedVersion: 1, change: { text: "original correction" } };
+    const options = { expectedVersion: 1, operationId: "merge" };
+    let release!: () => void;
+    let reached!: () => void;
+    const barrier = new Promise<void>((resolve) => { release = resolve; });
+    const writing = new Promise<void>((resolve) => { reached = resolve; });
+    const commit = first.host.storage.commit.bind(first.host.storage);
+    first.host.storage.commit = async (request) => {
+      if (request.kind.endsWith("~memories")) { reached(); await barrier; }
+      return commit(request);
+    };
+    const late = first.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options)
+      .then(() => undefined, (error: unknown) => error);
+    try {
+      await writing;
+      const second = await ready(first.dir);
+      await second.runtime.memory.hydrate([OWNER]);
+      await second.runtime.memoryCandidates.hydrate([OWNER]);
+      await second.runtime.memory.update(entry.ref, { text: "winner" }, { expectedVersion: 1, operationId: "winner" });
+      await expect(second.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options))
+        .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      expect(second.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "pending", version: 2 });
+      const reopened = await ready(first.dir);
+      await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+      await expect(reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "old-version" }))
+        .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      await reopened.runtime.memoryCandidates.settleInto(candidate.ref,
+        { ref: entry.ref, expectedVersion: 2, change: { text: "current correction" } },
+        { by: "person" }, { expectedVersion: 2, operationId: "new-decision" });
+      release();
+      expect(await late).toMatchObject({ code: "STORAGE_CONFLICT" });
+      await reopened.runtime.memory.hydrate([OWNER]);
+      await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+      expect(reopened.runtime.memory.get(entry.ref)).toMatchObject({ text: "current correction", version: 3 });
+      expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "accepted", version: 3 });
+      await reopened.runtime.memoryCandidates.purge(candidate.ref, { expectedVersion: 3, operationId: "purge" });
+      expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toBeUndefined();
+    } finally {
+      release();
+      await late;
+    }
+  });
+
+  it("释放只用原占用的存储版本，不能擦掉另一进程已完成的新决定", async () => {
+    const first = await ready();
+    const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const second = await ready(first.dir);
+    await second.runtime.memory.hydrate([OWNER]);
+    await second.runtime.memoryCandidates.hydrate([OWNER]);
+    let release!: () => void;
+    let reached!: () => void;
+    const barrier = new Promise<void>((resolve) => { release = resolve; });
+    const releasing = new Promise<void>((resolve) => { reached = resolve; });
+    const commit = first.host.storage.commit.bind(first.host.storage);
+    let reserved = false;
+    first.host.storage.commit = async (request) => {
+      if (request.kind.endsWith("~memory-candidates")) {
+        const body = JSON.parse(new TextDecoder().decode(request.secureBody));
+        if (!reserved && body.decision !== undefined) {
+          reserved = true;
+          const receipt = await commit(request);
+          await second.runtime.memory.update(entry.ref, { text: "winner" }, { expectedVersion: 1, operationId: "winner" });
+          return receipt;
+        }
+        if (body.decision === undefined) { reached(); await barrier; }
+      }
+      return commit(request);
+    };
+    const target = { ref: entry.ref, expectedVersion: 1, change: { text: "original correction" } };
+    const options = { expectedVersion: 1, operationId: "merge" };
+    const late = first.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options)
+      .then(() => undefined, (error: unknown) => error);
+    try {
+      await releasing;
+      await expect(second.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options))
+        .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      await second.runtime.memoryCandidates.settleInto(candidate.ref,
+        { ref: entry.ref, expectedVersion: 2, change: { text: "new decision" } },
+        { by: "person" }, { expectedVersion: 2, operationId: "new-decision" });
+      release();
+      expect(await late).toMatchObject({ code: "STORAGE_CONFLICT" });
+      expect(first.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "accepted", version: 3 });
+      const reopened = await ready(first.dir);
+      await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+      expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "accepted", version: 3 });
+    } finally {
+      release();
+      await late;
+    }
+  });
+
+  it("同一操作由另一 Runtime 先完成时，迟到者不能释放已完成的候选", async () => {
+    const first = await ready();
+    const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const target = { ref: entry.ref, expectedVersion: 1, change: { text: "correction" } };
+    const options = { expectedVersion: 1, operationId: "same-decision" };
+    let release!: () => void;
+    let reached!: () => void;
+    const barrier = new Promise<void>((resolve) => { release = resolve; });
+    const writing = new Promise<void>((resolve) => { reached = resolve; });
+    const commit = first.host.storage.commit.bind(first.host.storage);
+    first.host.storage.commit = async (request) => {
+      if (request.kind.endsWith("~memories")) { reached(); await barrier; }
+      return commit(request);
+    };
+    const late = first.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options)
+      .then((result) => ({ result }), (error: unknown) => ({ error }));
+    try {
+      await writing;
+      const second = await ready(first.dir);
+      await second.runtime.memoryCandidates.hydrate([OWNER]);
+      const accepted = await second.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options);
+      expect(accepted.version).toBe(2);
+      release();
+      const outcome = await late;
+      if ("result" in outcome) expect(outcome.result.version).toBe(2);
+      else expect(outcome.error).toMatchObject({ code: "STORAGE_CONFLICT" });
+      await first.runtime.memoryCandidates.hydrate([OWNER]);
+      expect(first.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "accepted", version: 2 });
+      expect((await first.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options)).version).toBe(2);
+    } finally {
+      release();
+      await late;
+    }
+  });
+
+  it("占用后重启且目标 meta 已改变，省略 meta 的原请求仍按首次决定对账", async () => {
+    const first = await ready();
+    const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation", meta: { source: "manual" } });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const target = { ref: entry.ref, expectedVersion: 1, change: { text: "correction" } };
+    const options = { expectedVersion: 1, operationId: "merge" };
+    const commit = first.host.storage.commit.bind(first.host.storage);
+    first.host.storage.commit = async (request) => {
+      const receipt = await commit(request);
+      if (request.kind.endsWith("~memory-candidates")) throw new Error("reservation receipt unavailable");
+      return receipt;
+    };
+    await expect(first.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options))
+      .rejects.toThrow("reservation receipt unavailable");
+    const reopened = await ready(first.dir);
+    await reopened.runtime.memory.hydrate([OWNER]);
+    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    await reopened.runtime.memory.setMeta(entry.ref, { source: "new-source" }, { expectedVersion: 1, operationId: "meta-winner" });
+    await expect(reopened.runtime.memoryCandidates.settleInto(candidate.ref,
+      { ...target, change: { text: "correction", meta: { source: "new-source" } } }, { by: "person" }, options))
+      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "pending", version: 1 });
+    await expect(reopened.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options))
+      .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "pending", version: 2 });
+    expect(reopened.runtime.memory.get(entry.ref)).toMatchObject({ text: "original", meta: { source: "new-source" }, version: 2 });
+    await reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 2, operationId: "discard" });
+  });
+
+  it.each([false, true])("占用后目标被删除：逻辑墓碑可证明未提交，物理清除保留未知（purge=%s）", async (purge) => {
+    const first = await ready();
+    const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation", meta: { namespace: "private" } });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const target = { ref: entry.ref, expectedVersion: 1, change: { text: "correction" } };
+    const options = { expectedVersion: 1, operationId: "merge" };
+    const commit = first.host.storage.commit.bind(first.host.storage);
+    first.host.storage.commit = async (request) => {
+      const receipt = await commit(request);
+      if (request.kind.endsWith("~memory-candidates")) throw new Error("reservation receipt unavailable");
+      return receipt;
+    };
+    await expect(first.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options))
+      .rejects.toThrow("reservation receipt unavailable");
+    const second = await ready(first.dir);
+    await second.runtime.memory.hydrate([OWNER]);
+    await second.runtime.memory.remove(entry.ref, { expectedVersion: 1, operationId: "delete-winner" });
+    if (purge) await second.runtime.memory.purge(entry.ref, { expectedVersion: 2, operationId: "purge-target" });
+    const reopened = await ready(first.dir);
+    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    await expect(reopened.runtime.memoryCandidates.settleInto(candidate.ref,
+      { ...target, change: { text: "different correction" } }, { by: "person" }, options))
+      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    await expect(reopened.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options))
+      .rejects.toMatchObject({ code: purge ? "MEMORY_NOT_FOUND" : "STORAGE_CONFLICT" });
+    expect(reopened.runtime.memory.get(entry.ref)).toBeUndefined();
+    expect(reopened.runtime.memory.list(OWNER)).toEqual([]);
+    if (purge) {
+      expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "pending", version: 1 });
+      await expect(reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" }))
+        .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    } else {
+      expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "pending", version: 2 });
+      await reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 2, operationId: "discard" });
+      await reopened.runtime.memoryCandidates.purge(candidate.ref, { expectedVersion: 3, operationId: "purge-candidate" });
+      const final = await ready(first.dir);
+      await final.runtime.memoryCandidates.hydrate([OWNER]);
+      expect(final.runtime.memoryCandidates.list(OWNER)).toEqual([]);
+    }
+  });
+
+  it("正式提交后又被后续修改且回执丢失，不能把历史未知误判为未提交", async () => {
+    const first = await ready();
+    const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const second = await ready(first.dir);
+    const commit = first.host.storage.commit.bind(first.host.storage);
+    first.host.storage.commit = async (request) => {
+      const receipt = await commit(request);
+      if (request.kind.endsWith("~memories")) {
+        await second.runtime.memory.hydrate([OWNER]);
+        await second.runtime.memory.update(entry.ref, { text: "later edit" }, { expectedVersion: 2, operationId: "later" });
+        throw new Error("target receipt unavailable");
+      }
+      return receipt;
+    };
+    const target = { ref: entry.ref, expectedVersion: 1, change: { text: "correction" } };
+    const options = { expectedVersion: 1, operationId: "merge" };
+    await expect(first.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options))
+      .rejects.toThrow("target receipt unavailable");
+    const reopened = await ready(first.dir);
+    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    await reopened.runtime.memory.hydrate([OWNER]);
+    expect(reopened.runtime.memory.get(entry.ref)).toMatchObject({ text: "later edit", version: 3 });
+    expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "pending", version: 1 });
+    await expect(reopened.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options))
+      .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    await expect(reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" }))
+      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "pending", version: 1 });
+  });
+
+  it("未知候选 shape 不得读取或批准，也不产生正式记忆", async () => {
+    const first = await ready();
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "candidate", origin: "conversation" });
+    const record = (await first.runtime.store.list({ kind: "memory-candidates" })).records[0]!;
+    const secureBody = await first.runtime.store.readSecure({ kind: "memory-candidates", id: record.id });
+    await first.runtime.store.commit({ kind: "memory-candidates", id: record.id, expectedVersion: record.version,
+      metadata: { ...record.metadata, shape: 99 }, secureBody });
+    await expect(first.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" }))
+      .rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
+    const fresh = await ready(first.dir);
+    await expect(fresh.runtime.memoryCandidates.hydrate([OWNER])).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
+    expect(fresh.runtime.memoryCandidates.list(OWNER)).toEqual([]);
+    expect((await first.runtime.store.list({ kind: "memories" })).records).toEqual([]);
+  });
+
 });

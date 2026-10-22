@@ -4,13 +4,15 @@ export {
   createMemoryStore,
   assertMemoryMeta,
   memoryKeywords,
-  MEMORY_META_LIMITS,
   type MemoryApproval,
   type MemoryMeta,
   type ExtractionInbox,
   type MemoryCandidate,
   type MemoryEntry,
   type MemoryInput,
+  type MemoryChange,
+  type MemoryMutationOptions,
+  type MemoryStoredRow,
   type MemoryScope,
   type MemoryRowStore,
   type ScopePreview,
@@ -21,6 +23,7 @@ export {
   type RecallResult,
   type VectorBackend,
 } from "./memory.js";
+export { MEMORY_META_LIMITS } from "./memory-record.js";
 export {
   assertPackageUsable,
   DEFAULT_EXPORT_LIMITS,

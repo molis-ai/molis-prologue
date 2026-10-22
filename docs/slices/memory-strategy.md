@@ -1,6 +1,6 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
-> 2026-10-22，C0 合同冻结；**尚未实现、未验收**。本项已进入 [唯一执行队列](requirement-order.md)，不是第二份 roadmap。
+> 2026-10-22，C0 合同已冻结；S1 版本与恢复第一片正在独立交付，**首期尚未验收**。本项已进入 [唯一执行队列](requirement-order.md)，不是第二份 roadmap。
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
@@ -139,9 +139,9 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 `MemoryMutationOptions = { operationId, expectedVersion, signal? }` 为已有条目的必填条件，不保留无条件 overload。`update(ref, { text, origin?, meta? }, options)` 将正文及来源/批准信息一次 CAS 提交；`setMeta`、`pause`、`resume`、`remove`、`purge` 同样带条件。创建仍经 `write` 的 CAS 0 与既有 `idempotencyKey`，不把创建重试变成更新。持久窄口必须交付 `{ id, value, shape, at }`，校验正文与行身份一致；正文与索引版本不一致时有界失败，不盲重试或装入缓存。
 
-每条记录只保留最后操作的 ID、原领域版本、命令种类和规范输入。输入比较包含正文、origin、meta 与批准来源，不包含 signal 或 SDK 生成的时间。相同操作/原版本/输入返回已提交结果；相同 ID 改输入拒绝；后续修改替换最后操作后，旧重试因版本不符冲突。删除命令仅比较删除参数，墓碑不保留已删正文、meta 或含正文的旧操作输入。signal 贯穿 Registry 异步准备，最终 Host commit 派发前取消为零目标写；commit 已派发则按结果返回已提交事实或待确认失败，取消不伪装回滚。
+每条记录只保留最后操作的 ID、原领域版本、命令种类和规范输入。候选决定占用时固化继承的 meta；同操作省略 meta 的重试沿首次固化值，不因目标后来编辑而重算输入，显式更改请求仍拒绝。输入比较包含正文、origin、meta 与批准来源，不包含 signal 或 SDK 生成的时间。相同操作/原版本/输入返回已提交结果；相同 ID 改输入拒绝；后续修改替换最后操作后，旧重试因版本不符冲突。删除命令仅比较删除参数，墓碑不保留已删正文、meta 或含正文的旧操作输入。signal 贯穿 Registry 异步准备，最终 Host commit 派发前取消为零目标写；commit 已派发则按结果返回已提交事实或待确认失败，取消不伪装回滚。
 
-候选决定携候选领域版本；合并另携目标版本及完整变更，经同一正式写门一次更新，再补交候选关联。决定占用不额外推进公开版本，完成决定推进一次。导入仍只创建，不覆盖现有条目，逐条走 CAS 0；批量删除逐条传入预览版本，不宣称跨记录原子性。候选的完整形成协议与批次管理在后续片接入。
+候选决定携候选领域版本；合并另携目标版本及完整变更，经同一正式写门一次更新，再补交候选关联。决定占用不额外推进公开版本，完成决定推进一次。首次占用前复用正式写门的确定性内容/元数据/身份校验并核对目标版本；校验失败候选零写入。占用后的正式写若失败，不凭错误文案或单独 version+1 释放决定：仅 Memory 写主人重读后确认目标的紧邻下一领域版本及持久 lastOperation 都指向另一个基于原版本的 CAS 获胜操作，才证明本操作未生效且在途同操作再不能生效。候选用占用时固定的存储 at 做条件清除，仍为 pending、公开 version 推进一次，然后返回冲突，供调用方重读后重新决定；清除 CAS 失败不得覆盖别人的完成状态。原操作已提交按既有最后操作确认补交；版本已跨多次、读取失败或无确定证据时保留原决定待对账，不猜测历史。内部证明由写主人生成，不成为 App 可填的参数或新增公共恢复框架。导入仍只创建，不覆盖现有条目，逐条走 CAS 0；批量删除逐条传入预览版本，不宣称跨记录原子性。候选的完整形成协议与批次管理在后续片接入。
 
 允许文件为 `memory/core/memory.ts`、该目录下按完整职责确有必要的内部文件、`candidates.ts` / `export.ts` 的现役调用适配、`runtime/core/registry-store.ts` 的形状及一致读取窄口，以及对应现有/新增行为测试。装配、公开 barrel、API 快照由统筹单独接线。本片定向测试以 `--maxWorkers=2` 运行，包含真实 Node Host 的双进程观察屏障、提交前后取消、重启补交和 Registry 读写屏障；不调用模型、不操作真实 Home。统筹负责完整构建、独立复核和本片提交/PR；执行位不自行提交，避免混入其他切片。
 
@@ -161,6 +161,6 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 工程验证按改动选择既有 memory/候选/Host 并发与故障测试，新增断言走生产入口；不能只检源码字符串。必须覆盖真实 Node Host 的重启、跨进程冲突、替换生效点中断、删除与迟到形成、包外两种 App 分类装配和所有同步消费者的异步采用。最终干净包走公开入口；涉及 Tauri 的查询/存储需真实 Host 证据，Mock 不代替。
 
-当前仓库命令：定向 `pnpm exec vitest run <相关测试文件>`、`pnpm exec tsc -p tsconfig.typecheck.json --noEmit`、`pnpm build`、`pnpm quality:consumer`；集成后按原要求执行 `pnpm quality`。`quality` 稳定子集不直接选择全部 memory 测试，不能省略专项。本轮 C0 仅校验文档 diff/链接，未运行上述实现验证。
+当前仓库命令：定向 `pnpm exec vitest run <相关测试文件>`、`pnpm exec tsc -p tsconfig.typecheck.json --noEmit`、`pnpm build`、`pnpm quality:consumer`；集成后按原要求执行 `pnpm quality`。`quality` 稳定子集不直接选择全部 memory 测试，不能省略专项。S1 首片的构建、公开 API 快照和 11 个文件 182 项专项回归已通过，含最终构建包的真实双进程冲突与逻辑删除后的候选恢复；完整质量门及外部 CI 的最终结果随本片 PR 记录。未操作真实 Home、未调用模型，Molis 尚未采用本片 SDK。
 
 完成记录分别写工程结果、Molis 最终 App 实操和用户验收。C0/Q0 已完成；本次 C0 交付只包含合同。S1/M1 及后续分类实现分别交付，审查中发现的恢复问题解决并完成最终验证后再交付对应片。具体任务状态与证据只回填消费 spec §13。没有真实模型/Host 的 B0/B1/B2 成对任务序列与全部成本，不宣称更精准或更省 token；MEM-37/39 的人工判断不能以自动测试替代。

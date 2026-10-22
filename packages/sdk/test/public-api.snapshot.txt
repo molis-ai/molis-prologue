@@ -636,16 +636,19 @@ MEMORY_EXPORT_VERSION
 MEMORY_META_LIMITS
 MemoryApproval
 MemoryCandidate
+MemoryChange
 MemoryEntry
 MemoryImportReceipt
 MemoryInput
 memoryKeywords
 MemoryMeta
+MemoryMutationOptions
 MemoryPackage
 MemoryPromotionLatch
 MemoryRowStore
 MemoryScope
 MemoryStore
+MemoryStoredRow
 merge
 MergeReceipt
 MicroCompactionLimits
@@ -6388,7 +6391,7 @@ export interface CandidateBox {
         readonly scope: MemoryScope;
         readonly owner: string;
     }): readonly ScopedCandidate[];
-    accept(ref: ExactRef<"memory-candidate">, change?: {
+    accept(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions, change?: {
         readonly text?: string;
         readonly origin?: string;
         readonly meta?: MemoryMeta;
@@ -6396,20 +6399,18 @@ export interface CandidateBox {
     promote(ref: ExactRef<"memory-candidate">, by: {
         readonly policy: string;
         readonly version: number;
-    }, change?: {
+    }, options: MemoryMutationOptions, change?: {
         readonly origin?: string;
         readonly meta?: MemoryMeta;
     }): Promise<MemoryEntry>;
-    settleInto(ref: ExactRef<"memory-candidate">, entry: ExactRef<"memory">, by: {
-        readonly by: "person";
-    } | {
-        readonly by: "policy";
-        readonly policy: string;
-        readonly version: number;
-    }): Promise<MemoryEntry>;
-    discard(ref: ExactRef<"memory-candidate">): Promise<ScopedCandidate>;
-    expire(ref: ExactRef<"memory-candidate">): Promise<ScopedCandidate>;
-    purge(ref: ExactRef<"memory-candidate">): Promise<void>;
+    settleInto(ref: ExactRef<"memory-candidate">, target: {
+        readonly ref: ExactRef<"memory">;
+        readonly expectedVersion: number;
+        readonly change: MemoryChange;
+    }, by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryEntry>;
+    discard(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
+    expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
+    purge(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<void>;
 }
 
 memory/core/candidates.d.ts :: CandidateRowStore
@@ -6423,28 +6424,27 @@ export interface CandidateRowStore {
         readonly version: number;
         readonly shape: number;
         readonly value: StoredCandidate;
-        readonly expectedAt?: number;
+        readonly expectedAt: number;
+        readonly signal?: AbortSignal;
     }): Promise<{
         readonly at: number;
     }>;
-    get?(scope: {
+    get(scope: {
         readonly kind: "owner";
         readonly id: string;
-    }, id: string, version: number): Promise<{
-        readonly value: StoredCandidate;
-        readonly at?: number;
-    } | undefined>;
+    }, id: string, version: number): Promise<MemoryStoredRow | undefined>;
     list(scope: {
         readonly kind: "owner";
         readonly id: string;
-    }): Promise<readonly {
-        readonly value: StoredCandidate;
-        readonly at?: number;
-    }[]>;
+    }): Promise<readonly MemoryStoredRow[]>;
     purge(scope: {
         readonly kind: "owner";
         readonly id: string;
-    }, id: string, version: number): Promise<void>;
+    }, id: string, version: number, options: {
+        readonly expectedAt: number;
+        readonly retainIdentity: true;
+        readonly signal?: AbortSignal;
+    }): Promise<void>;
 }
 
 memory/core/candidates.d.ts :: createCandidateBox
@@ -6458,6 +6458,7 @@ export declare function createCandidateBox(input: {
 memory/core/candidates.d.ts :: ScopedCandidate
 export interface ScopedCandidate {
     readonly ref: ExactRef<"memory-candidate">;
+    readonly version: number;
     readonly scope: MemoryScope;
     readonly owner: string;
     readonly text: string;
@@ -6473,6 +6474,7 @@ export interface ScopedCandidate {
 memory/core/candidates.d.ts :: StoredCandidate
 export interface StoredCandidate {
     readonly id: string;
+    readonly version: number;
     readonly scope: MemoryScope;
     readonly owner: string;
     readonly text: string;
@@ -6483,8 +6485,11 @@ export interface StoredCandidate {
     readonly createdAtMs: number;
     readonly settledAtMs?: number;
     readonly entryId?: string;
+    readonly entryVersion?: number;
     readonly decision?: {
         readonly input: string;
+        readonly operationId: string;
+        readonly expectedVersion: number;
     };
 }
 
@@ -6523,6 +6528,8 @@ memory/core/export.d.ts :: importMemories
 export declare function importMemories(input: {
     readonly store: MemoryStore;
     readonly pack: MemoryPackage;
+    readonly operationId: string;
+    readonly signal?: AbortSignal;
     readonly cancelled?: () => boolean;
 }): Promise<MemoryImportReceipt>;
 
@@ -6552,8 +6559,165 @@ export interface RedactionNote {
     readonly count: number;
 }
 
-memory/core/memory.d.ts :: assertMemoryMeta
+memory/core/memory-record.d.ts :: assertMemoryMeta
 export declare function assertMemoryMeta(meta: MemoryMeta): void;
+
+memory/core/memory-record.d.ts :: MEMORY_META_LIMITS
+MEMORY_META_LIMITS: Readonly<{
+    maxJsonChars: 4096;
+    maxEvidence: 6;
+    maxEvidenceText: 200;
+    maxListItems: 20;
+    maxShortText: 200;
+}>
+
+memory/core/memory-record.d.ts :: MemoryApproval
+export type MemoryApproval = {
+    readonly by: "person";
+} | {
+    readonly by: "policy";
+    readonly policy: string;
+    readonly version: number;
+};
+
+memory/core/memory-record.d.ts :: MemoryChange
+export interface MemoryChange {
+    readonly text: string;
+    readonly origin?: string;
+    readonly meta?: MemoryMeta;
+}
+
+memory/core/memory-record.d.ts :: MemoryEntry
+export interface MemoryEntry {
+    readonly ref: ExactRef<"memory">;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly text: string;
+    readonly origin: string;
+    readonly tags: readonly string[];
+    readonly version: number;
+    readonly tombstoned: boolean;
+    readonly meta: MemoryMeta;
+    readonly paused?: {
+        readonly reason: string;
+        readonly atMs: number;
+    };
+    readonly createdAtMs: number;
+    readonly updatedAtMs: number;
+}
+
+memory/core/memory-record.d.ts :: MemoryInput
+export interface MemoryInput {
+    readonly signal?: AbortSignal;
+    readonly idempotencyKey?: string;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly text: string;
+    readonly origin: string;
+    readonly tags?: readonly string[];
+    readonly meta?: MemoryMeta;
+}
+
+memory/core/memory-record.d.ts :: MemoryMeta
+export interface MemoryMeta {
+    readonly kind?: string;
+    readonly source?: string;
+    readonly basis?: "explicit" | "repeated" | "inferred";
+    readonly appliesWhen?: {
+        readonly plugins?: readonly string[];
+        readonly objectKinds?: readonly string[];
+        readonly goals?: readonly string[];
+        readonly task?: string;
+        readonly fromMs?: number;
+        readonly untilMs?: number;
+    };
+    readonly evidence?: readonly {
+        readonly kind: string;
+        readonly text?: string;
+        readonly ref?: string;
+        readonly atMs?: number;
+    }[];
+    readonly expiresAtMs?: number;
+    readonly approvedBy?: MemoryApproval;
+    readonly namespace?: string;
+}
+
+memory/core/memory-record.d.ts :: MemoryMutationOptions
+export interface MemoryMutationOptions {
+    readonly expectedVersion: number;
+    readonly operationId: string;
+    readonly signal?: AbortSignal;
+}
+
+memory/core/memory-record.d.ts :: MemoryRowStore
+export interface MemoryRowStore {
+    put(input: {
+        readonly scope: {
+            readonly kind: "owner";
+            readonly id: string;
+        };
+        readonly id: string;
+        readonly version: number;
+        readonly shape: number;
+        readonly value: StoredMemory;
+        readonly expectedAt: number;
+        readonly signal?: AbortSignal;
+    }): Promise<{
+        readonly at: number;
+    }>;
+    get(scope: {
+        readonly kind: "owner";
+        readonly id: string;
+    }, id: string, version: number): Promise<MemoryStoredRow | undefined>;
+    list(scope: {
+        readonly kind: "owner";
+        readonly id: string;
+    }): Promise<readonly MemoryStoredRow[]>;
+    purge(scope: {
+        readonly kind: "owner";
+        readonly id: string;
+    }, id: string, version: number, options: {
+        readonly retainIdentity: true;
+        readonly expectedAt: number;
+    }): Promise<void>;
+}
+
+memory/core/memory-record.d.ts :: MemoryScope
+export type MemoryScope = "user" | "app" | "character" | "session" | "project";
+
+memory/core/memory-record.d.ts :: MemoryStoredRow
+export interface MemoryStoredRow {
+    readonly id: string;
+    readonly value: unknown;
+    readonly shape: number;
+    readonly at: number;
+}
+
+memory/core/memory-record.d.ts :: StoredMemory
+export interface StoredMemory {
+    readonly id: string;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly text: string;
+    readonly origin: string;
+    readonly tags: readonly string[];
+    readonly version: number;
+    readonly tombstoned: boolean;
+    readonly meta?: MemoryMeta;
+    readonly paused?: {
+        readonly reason: string;
+        readonly atMs: number;
+    };
+    readonly createdAtMs?: number;
+    readonly updatedAtMs?: number;
+    readonly creationInput?: string;
+    readonly lastOperation?: {
+        readonly id: string;
+        readonly expectedVersion: number;
+        readonly kind: "update" | "setMeta" | "pause" | "resume" | "remove" | "purge";
+        readonly input: string;
+    };
+}
 
 memory/core/memory.d.ts :: createExtractionInbox
 export declare function createExtractionInbox(input: {
@@ -6583,24 +6747,6 @@ export interface ExtractionInbox {
     discard(ref: ExactRef<"memory-candidate">): void;
 }
 
-memory/core/memory.d.ts :: MEMORY_META_LIMITS
-MEMORY_META_LIMITS: Readonly<{
-    maxJsonChars: 4096;
-    maxEvidence: 6;
-    maxEvidenceText: 200;
-    maxListItems: 20;
-    maxShortText: 200;
-}>
-
-memory/core/memory.d.ts :: MemoryApproval
-export type MemoryApproval = {
-    readonly by: "person";
-} | {
-    readonly by: "policy";
-    readonly policy: string;
-    readonly version: number;
-};
-
 memory/core/memory.d.ts :: MemoryCandidate
 export interface MemoryCandidate {
     readonly ref: ExactRef<"memory-candidate">;
@@ -6610,62 +6756,8 @@ export interface MemoryCandidate {
     readonly accepted: boolean;
 }
 
-memory/core/memory.d.ts :: MemoryEntry
-export interface MemoryEntry {
-    readonly ref: ExactRef<"memory">;
-    readonly scope: MemoryScope;
-    readonly owner: string;
-    readonly text: string;
-    readonly origin: string;
-    readonly tags: readonly string[];
-    readonly version: number;
-    readonly tombstoned: boolean;
-    readonly meta: MemoryMeta;
-    readonly paused?: {
-        readonly reason: string;
-        readonly atMs: number;
-    };
-    readonly createdAtMs: number;
-    readonly updatedAtMs: number;
-}
-
-memory/core/memory.d.ts :: MemoryInput
-export interface MemoryInput {
-    readonly idempotencyKey?: string;
-    readonly scope: MemoryScope;
-    readonly owner: string;
-    readonly text: string;
-    readonly origin: string;
-    readonly tags?: readonly string[];
-    readonly meta?: MemoryMeta;
-}
-
 memory/core/memory.d.ts :: memoryKeywords
 export declare function memoryKeywords(text: string): readonly string[];
-
-memory/core/memory.d.ts :: MemoryMeta
-export interface MemoryMeta {
-    readonly kind?: string;
-    readonly source?: string;
-    readonly basis?: "explicit" | "repeated" | "inferred";
-    readonly appliesWhen?: {
-        readonly plugins?: readonly string[];
-        readonly objectKinds?: readonly string[];
-        readonly goals?: readonly string[];
-        readonly task?: string;
-        readonly fromMs?: number;
-        readonly untilMs?: number;
-    };
-    readonly evidence?: readonly {
-        readonly kind: string;
-        readonly text?: string;
-        readonly ref?: string;
-        readonly atMs?: number;
-    }[];
-    readonly expiresAtMs?: number;
-    readonly approvedBy?: MemoryApproval;
-    readonly namespace?: string;
-}
 
 memory/core/memory.d.ts :: MemoryPromotionLatch
 export interface MemoryPromotionLatch {
@@ -6673,42 +6765,6 @@ export interface MemoryPromotionLatch {
     readonly version: number;
     decide(candidate: MemoryCandidate): "promote" | "hold" | "discard" | Promise<"promote" | "hold" | "discard">;
 }
-
-memory/core/memory.d.ts :: MemoryRowStore
-export interface MemoryRowStore {
-    put(input: {
-        readonly scope: {
-            readonly kind: "owner";
-            readonly id: string;
-        };
-        readonly id: string;
-        readonly version: number;
-        readonly shape: number;
-        readonly value: StoredMemory;
-        readonly expectedAt?: number;
-    }): Promise<unknown>;
-    get?(scope: {
-        readonly kind: "owner";
-        readonly id: string;
-    }, id: string, version: number): Promise<{
-        readonly value: StoredMemory;
-    } | undefined>;
-    list(scope: {
-        readonly kind: "owner";
-        readonly id: string;
-    }): Promise<readonly {
-        readonly value: StoredMemory;
-    }[]>;
-    purge(scope: {
-        readonly kind: "owner";
-        readonly id: string;
-    }, id: string, version: number, options?: {
-        readonly retainIdentity?: boolean;
-    }): Promise<void>;
-}
-
-memory/core/memory.d.ts :: MemoryScope
-export type MemoryScope = "user" | "app" | "character" | "session" | "project";
 
 memory/core/memory.d.ts :: MemoryStore
 export interface MemoryStore {
@@ -6722,12 +6778,12 @@ export interface MemoryStore {
         readonly scope: MemoryScope;
         readonly owner: string;
     }): readonly MemoryEntry[];
-    update(ref: ExactRef<"memory">, text: string): Promise<MemoryEntry>;
-    setMeta(ref: ExactRef<"memory">, meta: MemoryMeta): Promise<MemoryEntry>;
-    pause(ref: ExactRef<"memory">, reason: string): Promise<MemoryEntry>;
-    resume(ref: ExactRef<"memory">): Promise<MemoryEntry>;
-    remove(ref: ExactRef<"memory">): Promise<MemoryEntry>;
-    purge(ref: ExactRef<"memory">): Promise<void>;
+    update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryEntry>;
+    setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryEntry>;
+    pause(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
+    resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
+    remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
+    purge(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<void>;
     recall(query: RecallQuery): RecallResult;
     toContextItems(result: RecallResult, budgetChars: number): readonly {
         readonly text: string;
@@ -6741,6 +6797,8 @@ export interface MemoryStore {
         readonly scope: MemoryScope;
         readonly owner: string;
         readonly fingerprint: string;
+        readonly operationId: string;
+        readonly signal?: AbortSignal;
     }): Promise<readonly ExactRef<"memory">[]>;
     readonly cacheSize: number;
 }
@@ -6778,28 +6836,9 @@ export interface ScopePreview {
     readonly entries: readonly {
         readonly ref: ExactRef<"memory">;
         readonly origin: string;
+        readonly version: number;
     }[];
     readonly fingerprint: string;
-}
-
-memory/core/memory.d.ts :: StoredMemory
-export interface StoredMemory {
-    readonly id: string;
-    readonly scope: MemoryScope;
-    readonly owner: string;
-    readonly text: string;
-    readonly origin: string;
-    readonly tags: readonly string[];
-    readonly version: number;
-    readonly tombstoned: boolean;
-    readonly meta?: MemoryMeta;
-    readonly paused?: {
-        readonly reason: string;
-        readonly atMs: number;
-    };
-    readonly createdAtMs?: number;
-    readonly updatedAtMs?: number;
-    readonly creationInput?: string;
 }
 
 memory/core/memory.d.ts :: VectorBackend
@@ -10439,7 +10478,7 @@ export declare function createRegistryStore<T>(input: {
 runtime/core/registry-store.d.ts :: RegistryRow
 export interface RegistryRow<T> {
     readonly id: string;
-    readonly at?: number;
+    readonly at: number;
     readonly version: number;
     readonly state: RegistryRowState;
     readonly shape: number;
@@ -10472,12 +10511,15 @@ export interface RegistryStore<T> {
         readonly shape: number;
         readonly value: T;
         readonly expectedAt?: number;
+        readonly signal?: AbortSignal;
     }): Promise<RegistryWriteReceipt>;
     get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
     list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
     retire(scope: RegistryScope, id: string, version: number): Promise<void>;
     purge(scope: RegistryScope, id: string, version: number, options?: {
         readonly retainIdentity?: boolean;
+        readonly expectedAt?: number;
+        readonly signal?: AbortSignal;
     }): Promise<void>;
     migrate(input: {
         readonly scope: RegistryScope;

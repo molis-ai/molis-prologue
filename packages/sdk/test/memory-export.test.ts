@@ -159,7 +159,7 @@ describe("导入：版本不认识就拒绝", () => {
      */
     const into = store();
     const error = await failure(() =>
-      importMemories({ store: into, pack: packOf({ version: 99 }) }),
+      importMemories({ operationId: "import-job", store: into, pack: packOf({ version: 99 }) }),
     );
     expect(error.code).toBe("MEMORY_PACKAGE_UNREADABLE");
     expect(error.message).toContain("will not partially read");
@@ -169,7 +169,7 @@ describe("导入：版本不认识就拒绝", () => {
   it("**包坏了也拒,而且不半导入**", async () => {
     const into = store();
     const error = await failure(() =>
-      importMemories({
+      importMemories({ operationId: "import-job",
         store: into,
         pack: packOf({
           entries: [
@@ -197,7 +197,7 @@ describe("导入：走唯一写入口", () => {
     const from = await seeded(["她用 pnpm", "别在周五部署"]);
     const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
     const into = store();
-    const receipt = await importMemories({ store: into, pack });
+    const receipt = await importMemories({ operationId: "import-job", store: into, pack });
     expect(receipt.written).toBe(2);
     expect(into.list(MINE).map((one) => one.text)).toEqual(["她用 pnpm", "别在周五部署"]);
   });
@@ -209,7 +209,7 @@ describe("导入：走唯一写入口", () => {
      */
     const into = store();
     const error = await failure(() =>
-      importMemories({
+      importMemories({ operationId: "import-job",
         store: into,
         pack: {
           version: MEMORY_EXPORT_VERSION,
@@ -229,8 +229,8 @@ describe("导入：走唯一写入口", () => {
     const from = await seeded(["她用 pnpm"]);
     const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
     const into = store();
-    expect((await importMemories({ store: into, pack })).written).toBe(1);
-    const second = await importMemories({ store: into, pack });
+    expect((await importMemories({ operationId: "import-job", store: into, pack })).written).toBe(1);
+    const second = await importMemories({ operationId: "import-job", store: into, pack });
     expect(second.written).toBe(0);
     expect(second.skipped).toBe(1);
     expect(into.list(MINE)).toHaveLength(1);
@@ -248,7 +248,7 @@ describe("导入：走唯一写入口", () => {
       ownerMapping: { alice: "u-7731" },
     });
     const into = store();
-    await importMemories({ store: into, pack });
+    await importMemories({ operationId: "import-job", store: into, pack });
     expect(into.list({ scope: "user", owner: "u-7731" })).toHaveLength(1);
     // 原来那个名字下**什么都没有**。
     expect(into.list(MINE)).toEqual([]);
@@ -258,7 +258,7 @@ describe("导入：走唯一写入口", () => {
     const from = await seeded(["x"]);
     const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: { bob: "u-1" } });
     const into = store();
-    await importMemories({ store: into, pack });
+    await importMemories({ operationId: "import-job", store: into, pack });
     expect(into.list(MINE)).toHaveLength(1);
   });
 
@@ -270,8 +270,8 @@ describe("导入：走唯一写入口", () => {
       ownerMapping: { alice: "u-7731" },
     });
     const into = store();
-    await importMemories({ store: into, pack });
-    expect((await importMemories({ store: into, pack })).skipped).toBe(1);
+    await importMemories({ operationId: "import-job", store: into, pack });
+    expect((await importMemories({ operationId: "import-job", store: into, pack })).skipped).toBe(1);
   });
 });
 
@@ -285,7 +285,7 @@ describe("导入可取消", () => {
     const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
     const into = store();
     let at = 0;
-    const receipt = await importMemories({
+    const receipt = await importMemories({ operationId: "import-job",
       store: into,
       pack,
       cancelled: () => {
@@ -304,7 +304,7 @@ describe("导入可取消", () => {
     const from = await seeded(["一"]);
     const pack = exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
     const into = store();
-    const receipt = await importMemories({ store: into, pack, cancelled: () => false });
+    const receipt = await importMemories({ operationId: "import-job", store: into, pack, cancelled: () => false });
     expect(receipt.cancelled).toBe(false);
     expect(receipt.stoppedAt).toBe(1);
   });
