@@ -14,7 +14,7 @@ import {
   type EffectProposal,
   type PolicyOutcome,
 } from "../../effect-policy/core/index.js";
-import { isReadOnlyMetadata } from "./root.js";
+import { assertWorkspaceWritable, isReadOnlyMetadata } from "./root.js";
 import { WORKSPACE_REWIND_KIND } from "./resource-kinds.js";
 
 /**
@@ -120,20 +120,6 @@ export function attachCheckpointMutations(input: {
   const rootRef = input.rootRef;
   const boundSession = input.sessionId;
 
-  const assertWritable = (path: string): void => {
-    if (!input.limits.mayMutateFiles) {
-      throw createPrologueError(
-        "COMMAND_DENIED",
-        `The "${input.limits.mode}" mode may not change files.`,
-      );
-    }
-    if (!input.canWrite(path) || isReadOnlyMetadata(path)) {
-      throw createPrologueError(
-        "ROOT_PATH_PROTECTED",
-        "That path is read-only on this authorized root.",
-      );
-    }
-  };
 
   return {
     async checkpoints(sessionId) {
@@ -180,7 +166,7 @@ export function attachCheckpointMutations(input: {
       }
       const files = reviewableFiles(preview);
       for (const file of files) {
-        assertWritable(file.path);
+        assertWorkspaceWritable(input, file.path);
       }
       const runNow = input.runId?.();
       const review: RewindReview = Object.freeze({

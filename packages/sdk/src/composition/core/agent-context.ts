@@ -63,7 +63,6 @@ export interface AgentContextOptions {
   readonly continueWhenCompactionFails?: boolean;
 }
 
-export { DEFAULT_CONTEXT_WINDOW_TOKENS };
 
 /**
  * 把这一轮的上下文装好。

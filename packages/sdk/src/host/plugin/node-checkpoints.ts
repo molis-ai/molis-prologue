@@ -30,7 +30,7 @@ import type { CheckpointSummary, RewindPreview } from "../core/index.js";
  * 一份检查点。**只记路径和原文**，不整树拷贝——
  * 只有被这次补丁碰过的文件才需要能回退。
  */
-export interface Checkpoint {
+interface Checkpoint {
   readonly id: string;
   /**
    * Host 私有目录身份。由当前规范路径和设备 / inode 得出，

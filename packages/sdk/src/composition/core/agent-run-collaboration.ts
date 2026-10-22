@@ -49,7 +49,7 @@ export function freezeCollaboration(given: unknown): AgentCollaboration | undefi
 }
 
 /** 这一跑是谁：核「负责人是不是这个会话（或交给这个会话的角色）」用。 */
-export interface CollaborationWho {
+interface CollaborationWho {
   readonly session: ExactRef<"session">;
   readonly character?: ExactRef<"character"> | undefined;
 }
@@ -205,7 +205,7 @@ export function runningStepOf(
 }
 
 /** Run 的终态，原样落成尝试的收场原因。`completed` 不带原因。 */
-export type CollaborationOutcome = "completed" | "failed" | "cancelled" | { readonly refused: string };
+type CollaborationOutcome = "completed" | "failed" | "cancelled" | { readonly refused: string };
 
 /**
  * Run 结束：收掉这次尝试。节点自己的状态不动——Run 结束不等于节点成功，节点怎么走由 `board-report` 或人说了算。

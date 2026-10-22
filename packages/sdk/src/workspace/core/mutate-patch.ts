@@ -7,7 +7,7 @@ import { createSecretScanner } from "./secrets.js";
 import { createPrologueError, fingerprintJson } from "../../kernel/core/index.js";
 import type { PatchReceipt, PathChangeReceipt } from "../../host/core/index.js";
 import { pathSegments } from "../../effect-policy/core/index.js";
-import { isReadOnlyMetadata, MAX_LARGE_READ } from "./root.js";
+import { assertWorkspaceWritable, MAX_LARGE_READ } from "./root.js";
 import type { MutatorContext } from "./mutate-context.js";
 import type { PatchPlan, WorkspaceMutator } from "./mutate-contract.js";
 
@@ -33,25 +33,10 @@ export function attachPatchMutations(
   const secrets = input.secrets ?? createSecretScanner();
   /** 同一路径上的写按顺序排队。**进程内那一半**，跨进程要租约。 */
   const queue = createPathQueue();
-  const assertMayMutate = (path: string): void => {
-    if (!input.limits.mayMutateFiles) {
-      // plan 态：写文件次数必须为零。在这里就拦住，连提案都不准备。
-      throw createPrologueError(
-        "COMMAND_DENIED",
-        `The "${input.limits.mode}" mode may not change files.`,
-      );
-    }
-    if (!input.canWrite(path) || isReadOnlyMetadata(path)) {
-      throw createPrologueError(
-        "ROOT_PATH_PROTECTED",
-        "That path is read-only on this authorized root.",
-      );
-    }
-  };
 
   return {
     async preparePatch({ path, nextText }): Promise<PatchPlan> {
-      assertMayMutate(path);
+      assertWorkspaceWritable(input, path);
       // 读当前内容当基础。准备阶段**只读**。
       let baseText = "";
       let baseExists = false;
@@ -136,7 +121,7 @@ export function attachPatchMutations(
     },
 
     async applyPatch(plan, now, gate): Promise<PatchReceipt> {
-      assertMayMutate(plan.path);
+      assertWorkspaceWritable(input, plan.path);
       const reviewRef = await input.publishReview(
         Object.freeze({
           kind: "workspace-patch",
@@ -221,11 +206,11 @@ export function attachPatchMutations(
     },
 
     async changePath({ path, to }, now): Promise<PathChangeReceipt> {
-      assertMayMutate(path);
+      assertWorkspaceWritable(input, path);
       if (to !== undefined) {
         // 挪过去那一头**也要能写**。只核来源的话，一次移动就成了往
         // 只读区域写东西的办法。
-        assertMayMutate(to);
+        assertWorkspaceWritable(input, to);
       }
       const origin = boundOrigin();
       const effect = await input.effects.prepare(
