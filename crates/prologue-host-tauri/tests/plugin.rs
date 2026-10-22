@@ -36,6 +36,13 @@ fn app() -> tauri::App<tauri::test::MockRuntime> {
                 "workspace_search",
                 "workspace_rewind",
                 "workspace_run_command",
+                "sandbox_declare",
+                "workspace_change_path",
+                "workspace_start_background",
+                "workspace_open_interactive",
+                "workspace_write_interactive",
+                "workspace_close_interactive",
+                "workspace_cancel_command",
             ])
             .chain([
                 "model_network_prepare",
@@ -312,6 +319,12 @@ fn patches_and_commands_round_trip_through_the_command_layer() {
     let window = window(&app);
     invoke(
         &window,
+        "sandbox_declare",
+        json!({"posture":"workspace-write"}),
+    )
+    .expect("declare writes");
+    invoke(
+        &window,
         "handshake",
         json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
     )
@@ -476,5 +489,103 @@ fn lease_commands_are_denied_without_acl() {
         json!({ "resource": "patch:/a.ts", "ttlMs": 60_000 }),
     )
     .expect_err("acl");
+    cleanup_app_data(&app);
+}
+
+#[test]
+fn sys17_read_only_refuses_files_processes_and_interactive_input_without_effects() {
+    let dir = std::env::temp_dir().join(format!("prologue-sys17-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.txt"), "before").unwrap();
+    let app = app();
+    let window = window(&app);
+    let grant = invoke(
+        &window,
+        "workspace_authorize",
+        json!({"path":dir.to_string_lossy()}),
+    )
+    .unwrap();
+    let root = &grant["ref"];
+    let patch = json!({"rootRef":root,"path":"a.txt","baseExists":true,"baseText":"before","nextText":"after"});
+    let command = json!({"rootRef":root,"executable":"touch","argv":["spawned"],"cwd":".","envAllowlist":["PATH"],"timeoutMs":3000,"commandId":"blocked"});
+    for (name, payload) in [
+        ("workspace_apply_patch", patch.clone()),
+        (
+            "workspace_change_path",
+            json!({"rootRef":root,"path":"a.txt","to":"moved.txt"}),
+        ),
+        ("workspace_run_command", command.clone()),
+        ("workspace_start_background", command.clone()),
+        ("workspace_open_interactive", command.clone()),
+    ] {
+        assert_eq!(
+            invoke(&window, name, payload).unwrap_err()["code"],
+            "COMMAND_DENIED",
+            "{name}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+            "before"
+        );
+        assert!(!dir.join("moved.txt").exists());
+        assert!(!dir.join("spawned").exists());
+    }
+    invoke(
+        &window,
+        "sandbox_declare",
+        json!({"posture":"workspace-write"}),
+    )
+    .unwrap();
+    let receipt = invoke(&window, "workspace_apply_patch", patch).unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "after");
+    let interactive = json!({"rootRef":root,"executable":"python3","argv":["-c","import sys; from pathlib import Path; line=sys.stdin.readline(); Path('input').write_text(line)"],"cwd":".","envAllowlist":["PATH"],"commandId":"interactive"});
+    invoke(&window, "workspace_open_interactive", interactive).unwrap();
+    // A process waiting for input must not hold the posture lock for its lifetime.
+    invoke(&window, "sandbox_declare", json!({"posture":"read-only"})).unwrap();
+    assert_eq!(
+        invoke(
+            &window,
+            "workspace_write_interactive",
+            json!({"sessionId":"interactive","text":"must not arrive\n"})
+        )
+        .unwrap_err()["code"],
+        "COMMAND_DENIED"
+    );
+    assert!(!dir.join("input").exists());
+    assert_eq!(
+        invoke(
+            &window,
+            "workspace_rewind",
+            json!({"rootRef":root,"checkpointId":receipt["checkpointId"]})
+        )
+        .unwrap_err()["code"],
+        "COMMAND_DENIED"
+    );
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "after");
+    invoke(
+        &window,
+        "workspace_close_interactive",
+        json!({"sessionId":"interactive"}),
+    )
+    .unwrap();
+    invoke(
+        &window,
+        "sandbox_declare",
+        json!({"posture":"danger-full-access"}),
+    )
+    .unwrap();
+    invoke(&window, "workspace_run_command", command).unwrap();
+    assert!(dir.join("spawned").exists());
+    invoke(
+        &window,
+        "workspace_rewind",
+        json!({"rootRef":root,"checkpointId":receipt["checkpointId"]}),
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "before"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
     cleanup_app_data(&app);
 }

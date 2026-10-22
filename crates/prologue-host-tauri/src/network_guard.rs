@@ -2,7 +2,8 @@
 //! 两边都挡，不是一边挡一边信另一边。
 
 use prologue_host_contract::HostError;
-use url::Url;
+use std::net::{IpAddr, SocketAddr};
+use url::{Host, Url};
 
 /// App 声明的放行。默认全拒——不声明就一次也出不去。
 #[derive(Debug, Clone, Copy, Default)]
@@ -45,65 +46,106 @@ fn denied(message: &'static str) -> HostError {
     HostError::new("NETWORK_TARGET_DENIED", message)
 }
 
-fn is_loopback_host(host: &str) -> bool {
-    host == "localhost"
-        || host == "::1"
-        || host == "[::1]"
-        || host.ends_with(".localhost")
-        || host
-            .parse::<std::net::Ipv4Addr>()
-            .is_ok_and(|ip| ip.is_loopback())
+fn normalized(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip),
+        _ => ip,
+    }
 }
 
-/// 不该让请求打到的地址段。挡的是「用一个能过闸的名字把流量引到内网」，
-/// 所以每一跳都要重新过——第一跳干净不代表重定向之后还干净。
-fn is_private_host(host: &str) -> bool {
-    if is_loopback_host(host) {
-        return true;
+fn check_ip(ip: IpAddr, allowance: &NetworkAllowance) -> Result<(), HostError> {
+    let ip = normalized(ip);
+    if ip.is_loopback() {
+        return if allowance.loopback {
+            Ok(())
+        } else {
+            Err(denied("Loopback egress is off by default."))
+        };
     }
-    if host == "0.0.0.0" {
-        return true;
-    }
-    // IPv4 私网、链路本地（含云元数据地址）、CGNAT。
-    if host.starts_with("10.") || host.starts_with("192.168.") || host.starts_with("169.254.") {
-        return true;
-    }
-    let octets: Vec<&str> = host.split('.').collect();
-    if octets.len() == 4
-        && let (Ok(first), Ok(second)) = (octets[0].parse::<u8>(), octets[1].parse::<u8>())
-    {
-        if first == 172 && (16..=31).contains(&second) {
-            return true;
+    let private = match ip {
+        IpAddr::V4(ip) => {
+            ip.is_private()
+                || ip.is_link_local()
+                || (ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]))
         }
-        if first == 100 && (64..=127).contains(&second) {
-            return true;
-        }
-    }
-    // IPv6 唯一本地地址（fc00::/7）与链路本地（fe80::/10）。
-    let lower = host.to_ascii_lowercase();
-    if lower.starts_with("fc") || lower.starts_with("fd") {
-        return true;
-    }
-    if lower.starts_with("fe8")
-        || lower.starts_with("fe9")
-        || lower.starts_with("fea")
-        || lower.starts_with("feb")
+        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local(),
+    };
+    // 198.18/15 remains usable for VPN fake-IP routing, as in the Node Host.
+    if private
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || ip == IpAddr::V4(std::net::Ipv4Addr::BROADCAST)
     {
-        return true;
+        return Err(denied(
+            "The request target resolves into a private or link-local range.",
+        ));
     }
-    false
+    Ok(())
+}
+
+fn loopback_name(host: &str) -> bool {
+    host == "localhost" || host.ends_with(".localhost")
+}
+
+fn checked_addresses(
+    addresses: Vec<SocketAddr>,
+    allowance: &NetworkAllowance,
+) -> Result<Vec<SocketAddr>, HostError> {
+    if addresses.is_empty() {
+        return Err(denied("The request target did not resolve to any address."));
+    }
+    for address in &addresses {
+        check_ip(address.ip(), allowance)?;
+    }
+    Ok(addresses)
+}
+
+/// Resolve once per hop; the HTTP client must use these exact addresses.
+/// Cancellation and the call's remaining deadline wrap this future at dispatch.
+pub async fn resolve_target(
+    target: &CheckedTarget,
+    allowance: &NetworkAllowance,
+) -> Result<Vec<SocketAddr>, HostError> {
+    let port = target
+        .url
+        .port_or_known_default()
+        .ok_or_else(|| denied("The request target has no port."))?;
+    let addresses = match target
+        .url
+        .host()
+        .ok_or_else(|| denied("The request target had no host."))?
+    {
+        Host::Ipv4(ip) => vec![SocketAddr::new(ip.into(), port)],
+        Host::Ipv6(ip) => vec![SocketAddr::new(ip.into(), port)],
+        Host::Domain(host) => tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|_| denied("The request target could not be resolved."))?
+            .collect(),
+    };
+    checked_addresses(addresses, allowance)
 }
 
 /// 一跳的地址闸。默认拒绝：明文、私网、回环都过不去，
 /// 除非调用方显式打开了回环。
 pub fn check_target(raw: &str, allowance: &NetworkAllowance) -> Result<CheckedTarget, HostError> {
     let url = Url::parse(raw).map_err(|_| denied("The request target was not a usable URL."))?;
-    let host = url
-        .host_str()
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(denied("Credentials cannot be embedded in a request URL."));
+    }
+    let loopback = match url
+        .host()
         .ok_or_else(|| denied("The request target had no host."))?
-        .to_string();
-
-    let loopback = is_loopback_host(&host);
+    {
+        Host::Ipv4(ip) => {
+            check_ip(ip.into(), allowance)?;
+            ip.is_loopback()
+        }
+        Host::Ipv6(ip) => {
+            check_ip(ip.into(), allowance)?;
+            normalized(ip.into()).is_loopback()
+        }
+        Host::Domain(host) => loopback_name(host),
+    };
 
     if url.scheme() != "https" {
         // 带着凭证的明文 HTTP 一律不行。唯一例外是显式放行的本机回环：
@@ -118,12 +160,6 @@ pub fn check_target(raw: &str, allowance: &NetworkAllowance) -> Result<CheckedTa
     if loopback && !allowance.loopback {
         return Err(denied(
             "Loopback egress is off by default; turn it on explicitly to reach a local service.",
-        ));
-    }
-
-    if !loopback && is_private_host(&host) {
-        return Err(denied(
-            "The request target resolves into a private or link-local range.",
         ));
     }
 
@@ -156,6 +192,51 @@ pub fn check_redirect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sys16_parses_ips_and_checks_every_resolved_address() {
+        let allowance = NetworkAllowance::default();
+        for raw in [
+            "https://[fd00::1]",
+            "https://[fe80::1]",
+            "https://[::ffff:10.0.0.1]",
+            "https://[::ffff:127.0.0.1]",
+            "https://[::]",
+            "https://100.64.0.1",
+            "https://169.254.169.254",
+        ] {
+            assert!(check_target(raw, &allowance).is_err(), "{raw}");
+        }
+        for raw in [
+            "https://fc.example.com",
+            "https://fe80.example.com",
+            "https://[2606:4700:4700::1111]",
+            "https://198.18.0.58",
+        ] {
+            assert!(check_target(raw, &allowance).is_ok(), "{raw}");
+        }
+        assert!(checked_addresses(vec![], &allowance).is_err());
+        assert!(
+            checked_addresses(
+                vec![
+                    "1.1.1.1:443".parse().unwrap(),
+                    "[::ffff:192.168.1.2]:443".parse().unwrap()
+                ],
+                &allowance
+            )
+            .is_err()
+        );
+        assert!(
+            checked_addresses(
+                vec!["[::ffff:127.0.0.1]:80".parse().unwrap()],
+                &NetworkAllowance {
+                    loopback: true,
+                    ..allowance
+                }
+            )
+            .is_ok()
+        );
+    }
 
     #[test]
     fn explicit_loopback_does_not_allow_hostname_lookalikes() {

@@ -92,6 +92,8 @@ pub struct Processes {
     running: Arc<Mutex<HashMap<String, Option<u32>>>>,
     cancelled: Arc<Mutex<HashSet<String>>>,
     /// 已授权的所有根（和工作区共用一份）。`PATH` 里指进其中任何一个的项都丢掉：模型写得进每一个。
+    /// Set by the native Host. Direct Rust test fixtures have no JS posture declaration.
+    sandbox: Option<Arc<Mutex<String>>>,
     roots: Arc<Mutex<HashMap<String, PathBuf>>>,
 }
 fn process_failed() -> HostError {
@@ -107,6 +109,16 @@ impl Processes {
             roots,
             ..Self::default()
         }
+    }
+    pub(crate) fn with_sandbox(mut self, sandbox: Arc<Mutex<String>>) -> Self {
+        self.sandbox = Some(sandbox);
+        self
+    }
+    fn write_access(&self) -> Result<Option<std::sync::MutexGuard<'_, String>>, HostError> {
+        self.sandbox
+            .as_ref()
+            .map(|posture| crate::sandbox::write_access(posture))
+            .transpose()
     }
     /// 已授权的根。授权时记下的就是 `fs::canonicalize` 的结果，盘上的大小写，不用再取一次。
     fn root_paths(&self) -> Vec<PathBuf> {
@@ -145,6 +157,7 @@ impl Processes {
         command_id: &str,
         interactive: bool,
     ) -> Result<String, HostError> {
+        let access = self.write_access()?;
         Self::assert_runnable(executable)?;
         {
             let mut running = self.running.lock().map_err(|_| process_failed())?;
@@ -189,6 +202,7 @@ impl Processes {
                 ));
             }
         };
+        drop(access);
         let pid = child.id();
         let held = Arc::new(Mutex::new(Background::default()));
         self.background
@@ -258,6 +272,7 @@ impl Processes {
 
     /// 往 stdin 写一段。**进程死了就是死了，不自动重开。**
     pub fn write_interactive(&self, session_id: &str, text: &str) -> Result<(), HostError> {
+        let _access = self.write_access()?;
         let mut held = self.interactive.lock().map_err(|_| process_failed())?;
         let stdin = held.get_mut(session_id).ok_or_else(|| {
             HostError::new(
@@ -442,6 +457,7 @@ impl Processes {
         command_id: Option<&str>,
         grants: Option<&CommandGrants>,
     ) -> Result<CommandReceipt, HostError> {
+        let access = self.write_access()?;
         Self::assert_runnable(executable)?;
         if NEVER_RUN.contains(&executable) {
             // 硬拒绝：危险档也关不掉。
@@ -483,6 +499,7 @@ impl Processes {
         let mut child = command.spawn().map_err(|_| {
             HostError::new("COMMAND_FAILED", "That executable could not be started.")
         })?;
+        drop(access);
         let pid = child.id();
         if let Some(id) = command_id {
             if self.was_cancelled(id) {
