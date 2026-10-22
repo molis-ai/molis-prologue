@@ -3,6 +3,7 @@
 mod lease;
 mod mutation;
 mod processes;
+mod sandbox;
 
 /// 只给同 crate 的集成测试用的窄入口。**不是公开 API**——
 /// JS 侧永远经 Tauri 命令，不碰这些类型。
@@ -114,7 +115,7 @@ struct HostState {
     /// 授权根的表，和进程主人共用一份（命令的 `PATH` 要躲开这些根）。
     roots: Arc<Mutex<HashMap<String, PathBuf>>>,
     /// 这一次的沙箱档。**默认最严**——不声明就是只读。
-    sandbox: Mutex<String>,
+    sandbox: Arc<Mutex<String>>,
     /// 跨进程租约。落在 App 私有数据目录，锁在原生这一侧。
     ///
     /// `Arc`：排队等租约要丢到阻塞线程里等，取消 IPC 才能同时进来。
@@ -269,6 +270,7 @@ pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
         ])
         .setup(move |app, _api| {
             let roots = Arc::new(Mutex::new(HashMap::new()));
+            let sandbox = Arc::new(Mutex::new("read-only".to_string()));
             app.manage(HostState {
                 grants,
                 host_instance_id: Uuid::new_v4().to_string(),
@@ -279,10 +281,12 @@ pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
                 network: Mutex::new(NetworkAllowance::default()),
                 store: Mutex::new(Storage::new(store_root(app))),
                 mutation: Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?)),
-                processes: Arc::new(Processes::with_roots(roots)),
+                processes: Arc::new(
+                    Processes::with_roots(roots).with_sandbox(Arc::clone(&sandbox)),
+                ),
                 credential_write: Mutex::new(()),
                 next_dispatch: Mutex::new(1),
-                sandbox: Mutex::new("read-only".to_string()),
+                sandbox,
                 leases: Arc::new(crate::lease::LeaseStore::open(lease_root(app)?)?),
                 lease_waits: Mutex::new(HashMap::new()),
             });
@@ -512,6 +516,7 @@ fn workspace_apply_patch(
     run_id: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<PatchReceipt, HostError> {
+    let _access = crate::sandbox::write_access(&state.sandbox)?;
     let root = crate::workspace::resolve_for_write(&root_ref, ".", &state.roots)?;
     let absolute = crate::workspace::resolve_for_write(&root_ref, &path, &state.roots)?;
     state.mutation.apply_patch(
@@ -579,6 +584,7 @@ fn workspace_change_path(
         )),
         None => None,
     };
+    let _access = crate::sandbox::write_access(&state.sandbox)?;
     let root = crate::workspace::resolve_for_write(&root_ref, ".", &state.roots)?;
     state.mutation.change_path(
         &root,
@@ -600,6 +606,7 @@ fn workspace_rewind(
     session_id: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<RewindReceipt, HostError> {
+    let _access = crate::sandbox::write_access(&state.sandbox)?;
     let root = crate::workspace::resolve_for_write(&root_ref, ".", &state.roots)?;
     let root_ref_for_resolve = root_ref.clone();
     state.mutation.rewind_with(
@@ -1222,12 +1229,6 @@ async fn model_network_execute(
         // 关掉自动重定向。自动跟随会把认证头一路带过去——一个 302 就能
         // 把密钥送到别的主机，或把请求引到元数据地址。所以手动跟：每一跳
         // 重新过地址闸并核来源，第一跳干净不代表后面还干净。
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(timeout_ms))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Could not start HTTP client."))?;
-
         let allowance = *state
             .network
             .lock()
@@ -1237,6 +1238,31 @@ async fn model_network_execute(
         let mut target: CheckedTarget = check_target(&endpoint, &allowance)?;
         let mut hop = 0usize;
         let response = loop {
+            if *cancel_rx.borrow() {
+                set_status(&state, &handle.id, "cancelled")?;
+                return finish_network(&on_frame, "cancelled");
+            }
+            let remaining = Duration::from_millis(timeout_ms).checked_sub(started.elapsed())
+                .filter(|remaining| !remaining.is_zero())
+                .ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "The model request timed out."))?;
+            let addresses = tokio::select! {
+                _ = wait_cancel(&mut cancel_rx) => {
+                    set_status(&state, &handle.id, "cancelled")?;
+                    return finish_network(&on_frame, "cancelled");
+                }
+                resolved = tokio::time::timeout(remaining, crate::network_guard::resolve_target(&target, &allowance)) =>
+                    resolved.map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "The model request timed out."))??,
+            };
+            let remaining = Duration::from_millis(timeout_ms).checked_sub(started.elapsed())
+                .filter(|remaining| !remaining.is_zero())
+                .ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "The model request timed out."))?;
+            let client = reqwest::Client::builder()
+                .no_proxy()
+                .resolve_to_addrs(target.url.host_str().expect("checked host"), &addresses)
+                .timeout(remaining)
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Could not start HTTP client."))?;
             if *cancel_rx.borrow() {
                 set_status(&state, &handle.id, "cancelled")?;
                 return finish_network(&on_frame, "cancelled");

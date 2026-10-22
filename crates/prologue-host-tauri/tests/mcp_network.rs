@@ -664,3 +664,54 @@ fn non_2xx_without_response_callback_is_http_error() {
     assert!(finished_of(&events).is_empty());
     assert_eq!(frames_of(&events), "");
 }
+
+#[test]
+fn sys16_native_dispatch_refuses_private_dns_and_redirects() {
+    let (port, seen, stop) = start_loopback(|_, stream| {
+        write_http(
+            stream,
+            302,
+            &[("Location", "https://[::ffff:169.254.169.254]/")],
+            b"",
+        );
+    });
+    let (app, _) = harness();
+    let window = window(&app);
+    ready(&window);
+    invoke(
+        &window,
+        "network_allow",
+        json!({"model":false,"web":false,"mcp":true,"loopback":false}),
+    )
+    .unwrap();
+    for endpoint in [
+        "https://[fd00::1]",
+        "https://[fe80::1]",
+        "https://[::ffff:10.0.0.1]",
+        "https://[::ffff:127.0.0.1]",
+    ] {
+        assert_eq!(invoke(&window, "model_network_prepare", json!({"channel":"mcp","endpoint":endpoint,"body":[],"timeoutMs":3000,"authScheme":"none","extraHeaders":{}})).unwrap_err()["code"], "NETWORK_TARGET_DENIED");
+    }
+    // The trailing dot is a DNS name, not an IP or a localhost-name shortcut.
+    let handle = invoke(&window, "model_network_prepare", json!({"channel":"mcp","endpoint":format!("https://localhost.:{port}/"),"body":[],"timeoutMs":3000,"authScheme":"none","extraHeaders":{}})).unwrap();
+    assert_eq!(
+        execute_mcp(&window, handle["id"].as_str().unwrap()).unwrap_err()["code"],
+        "NETWORK_TARGET_DENIED"
+    );
+    let inspected = invoke(&window, "model_network_inspect", json!({"handle":handle})).unwrap();
+    assert_eq!(inspected["dispatched"], false);
+    assert_eq!(seen.lock().unwrap().len(), 0);
+    invoke(
+        &window,
+        "network_allow",
+        json!({"model":false,"web":false,"mcp":true,"loopback":true}),
+    )
+    .unwrap();
+    let id = prepare_mcp(&window, port, "POST");
+    assert_eq!(
+        execute_mcp(&window, &id).unwrap_err()["code"],
+        "NETWORK_TARGET_DENIED"
+    );
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    stop.store(true, Ordering::SeqCst);
+}
