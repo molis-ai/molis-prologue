@@ -205,7 +205,6 @@ createArtifactRegistry
 createAuditProjection
 createBackgroundRegistry
 createBudgetLedger
-createCandidateBox
 createCharacterRegistry
 createCircuitBreaker
 createClaimRegistry
@@ -215,7 +214,6 @@ createDataSourceRegistry
 createDeliveryBox
 createEventLog
 createEvidenceLedger
-createExtractionInbox
 createFunctionEngine
 createFunctionRegistry
 createGitSkillFetcher
@@ -390,7 +388,6 @@ ExternalCheck
 ExternalLimits
 extractFromSource
 Extraction
-ExtractionInbox
 ExtractLimits
 Extractor
 FailurePolicy
@@ -634,21 +631,45 @@ McpToolSpec
 McpTransport
 MEMORY_EXPORT_VERSION
 MEMORY_META_LIMITS
+MemoryAccessTarget
 MemoryApproval
-MemoryCandidate
+MemoryApprovalRequirement
+MemoryAuthority
+MemoryAuthorizationRequest
+MemoryCallerContext
+MemoryCategory
+MemoryCategoryValue
 MemoryChange
+MemoryClassFilter
+MemoryClassification
+MemoryContextItem
 MemoryEntry
+MemoryFormationTrigger
 MemoryImportReceipt
 MemoryInput
 memoryKeywords
 MemoryMeta
 MemoryMutationOptions
 MemoryPackage
+MemoryPolicyAction
+MemoryPolicyBudgets
+MemoryPolicyConfig
+MemoryPolicyLimits
+MemoryPolicyRecipe
+MemoryPolicyRow
+MemoryPolicySelector
+MemoryPreset
 MemoryPromotionLatch
+MemoryReadMode
+MemoryReadOptions
+MemoryRetentionMode
 MemoryRowStore
 MemoryScope
+MemorySessionState
+MemoryStandaloneBinding
 MemoryStore
 MemoryStoredRow
+MemoryTaxonomy
 merge
 MergeReceipt
 MicroCompactionLimits
@@ -1669,6 +1690,9 @@ export interface AgentStartInput {
         readonly textResources?: readonly ResourceBinding[];
     };
     readonly memory?: {
+        readonly consumer?: string;
+        readonly currentScene?: string;
+        readonly readMode?: "explicit" | "task";
         readonly recall?: boolean;
         readonly write?: boolean;
         readonly pinned?: readonly ExactRef<"memory">[];
@@ -1754,6 +1778,11 @@ export interface FrozenStart {
         readonly textResources?: readonly ResourceBinding[];
     };
     readonly memory: {
+        readonly consumer?: string;
+        readonly currentScene?: string;
+        readonly readMode?: "explicit" | "task";
+        readonly policyVersion?: number;
+        readonly taxonomyVersion?: number;
         readonly recall: boolean;
         readonly write: boolean;
         readonly pinned?: readonly ExactRef<"memory">[];
@@ -2328,7 +2357,7 @@ export interface ModuleConfig {
     readonly character?: Readonly<{
         includeBuiltIns?: boolean;
     }>;
-    readonly memory?: Readonly<{
+    readonly memory?: Readonly<Partial<MemoryPolicyConfig> & {
         extraction?: boolean;
     }>;
     readonly workspace?: Readonly<{
@@ -2402,7 +2431,7 @@ export interface ResolvedConfig {
     readonly character: Readonly<{
         includeBuiltIns: boolean;
     }>;
-    readonly memory: Readonly<{
+    readonly memory: Readonly<Partial<MemoryPolicyConfig> & {
         extraction: boolean;
     }>;
     readonly workspace: Readonly<{
@@ -2503,6 +2532,7 @@ export interface CreateRuntimeInput {
     readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
     readonly vectorRecall?: VectorBackend;
     readonly memoryPromotion?: MemoryPromotionLatch;
+    readonly memoryAuthority?: MemoryAuthority;
     readonly appRefs?: AppRefResolver;
     readonly collaborationHost?: CollaborationHost;
     readonly conditionCheckers?: ConditionCheckers;
@@ -2569,7 +2599,10 @@ export interface Runtime {
         cancel(ref: ExactRef<"subagent">): Promise<void>;
     };
     readonly memory: MemoryStore;
-    readonly memoryInbox: ExtractionInbox;
+    bindMemory(context: MemoryCallerContext): {
+        readonly memory: MemoryStore;
+        readonly candidates: CandidateBox;
+    };
     readonly memoryCandidates: CandidateBox;
     readonly artifacts: ArtifactRegistry;
     readonly sources: SourceRegistry;
@@ -6372,6 +6405,57 @@ export interface StdioServerSpec {
     readonly requestTimeoutMs?: number;
 }
 
+memory/core/access.d.ts :: MemoryAccessRequest
+export interface MemoryAccessRequest {
+    readonly action: MemoryPolicyAction;
+    readonly target: MemoryAccessTarget;
+    readonly before?: MemoryAccessTarget;
+    readonly readMode?: "explicit" | "task";
+}
+
+memory/core/access.d.ts :: MemoryAccessTarget
+export interface MemoryAccessTarget {
+    readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
+    readonly version: number;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly namespace?: string;
+    readonly kind?: string;
+    readonly classification?: MemoryClassification;
+    readonly sessionRef?: ExactRef<"session">;
+    readonly source?: string;
+    readonly basis?: MemoryMeta["basis"];
+    readonly approvedBy?: MemoryApproval;
+    readonly createdAtMs: number;
+    readonly expiresAtMs?: number;
+    readonly paused?: boolean;
+    readonly tombstoned?: boolean;
+    readonly identityKnown: boolean;
+}
+
+memory/core/access.d.ts :: MemoryAuthority
+export interface MemoryAuthority {
+    readonly defaultContext?: MemoryCallerContext;
+    authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
+}
+
+memory/core/access.d.ts :: MemoryAuthorizationRequest
+export interface MemoryAuthorizationRequest extends MemoryAccessRequest {
+    readonly appId: string;
+    readonly context: MemoryCallerContext;
+}
+
+memory/core/access.d.ts :: MemoryCallerContext
+export interface MemoryCallerContext {
+    readonly consumer: string;
+    readonly currentScene: string;
+    readonly purpose: "management" | "task";
+    readonly sessionRef?: ExactRef<"session">;
+}
+
+memory/core/access.d.ts :: MemorySessionState
+export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
+
 memory/core/candidates.d.ts :: CandidateBox
 export interface CandidateBox {
     hydrate(scopes: readonly {
@@ -6386,11 +6470,11 @@ export interface CandidateBox {
         readonly tags?: readonly string[];
         readonly meta?: MemoryMeta;
     }): Promise<ScopedCandidate>;
-    get(ref: ExactRef<"memory-candidate">): ScopedCandidate | undefined;
+    get(ref: ExactRef<"memory-candidate">): Promise<ScopedCandidate | undefined>;
     list(query: {
         readonly scope: MemoryScope;
         readonly owner: string;
-    }): readonly ScopedCandidate[];
+    }): Promise<readonly ScopedCandidate[]>;
     accept(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions, change?: {
         readonly text?: string;
         readonly origin?: string;
@@ -6426,6 +6510,7 @@ export interface CandidateRowStore {
         readonly value: StoredCandidate;
         readonly expectedAt: number;
         readonly signal?: AbortSignal;
+        readonly beforeCommit?: () => Promise<void>;
     }): Promise<{
         readonly at: number;
     }>;
@@ -6444,16 +6529,9 @@ export interface CandidateRowStore {
         readonly expectedAt: number;
         readonly retainIdentity: true;
         readonly signal?: AbortSignal;
+        readonly beforeCommit?: () => Promise<void>;
     }): Promise<void>;
 }
-
-memory/core/candidates.d.ts :: createCandidateBox
-export declare function createCandidateBox(input: {
-    readonly memory: MemoryStore;
-    readonly newId: () => string;
-    readonly now?: () => Promise<number>;
-    readonly store?: CandidateRowStore;
-}): CandidateBox;
 
 memory/core/candidates.d.ts :: ScopedCandidate
 export interface ScopedCandidate {
@@ -6522,7 +6600,7 @@ export declare function exportMemories(input: {
     }[];
     readonly ownerMapping: Readonly<Record<string, string>>;
     readonly limits?: ExportLimits;
-}): MemoryPackage;
+}): Promise<MemoryPackage>;
 
 memory/core/export.d.ts :: importMemories
 export declare function importMemories(input: {
@@ -6587,6 +6665,9 @@ export interface MemoryChange {
     readonly meta?: MemoryMeta;
 }
 
+memory/core/memory-record.d.ts :: MemoryDeletedIdentity
+export type MemoryDeletedIdentity = Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">;
+
 memory/core/memory-record.d.ts :: MemoryEntry
 export interface MemoryEntry {
     readonly ref: ExactRef<"memory">;
@@ -6621,6 +6702,8 @@ export interface MemoryInput {
 memory/core/memory-record.d.ts :: MemoryMeta
 export interface MemoryMeta {
     readonly kind?: string;
+    readonly classification?: MemoryClassification;
+    readonly sessionRef?: ExactRef<"session">;
     readonly source?: string;
     readonly basis?: "explicit" | "repeated" | "inferred";
     readonly appliesWhen?: {
@@ -6662,6 +6745,7 @@ export interface MemoryRowStore {
         readonly value: StoredMemory;
         readonly expectedAt: number;
         readonly signal?: AbortSignal;
+        readonly beforeCommit?: () => Promise<void>;
     }): Promise<{
         readonly at: number;
     }>;
@@ -6679,6 +6763,8 @@ export interface MemoryRowStore {
     }, id: string, version: number, options: {
         readonly retainIdentity: true;
         readonly expectedAt: number;
+        readonly signal?: AbortSignal;
+        readonly beforeCommit?: () => Promise<void>;
     }): Promise<void>;
 }
 
@@ -6704,6 +6790,7 @@ export interface StoredMemory {
     readonly version: number;
     readonly tombstoned: boolean;
     readonly meta?: MemoryMeta;
+    readonly deletedIdentity?: MemoryDeletedIdentity;
     readonly paused?: {
         readonly reason: string;
         readonly atMs: number;
@@ -6719,41 +6806,17 @@ export interface StoredMemory {
     };
 }
 
-memory/core/memory.d.ts :: createExtractionInbox
-export declare function createExtractionInbox(input: {
-    readonly store: MemoryStore;
-    readonly newId: () => string;
-    readonly enabled?: boolean;
-}): ExtractionInbox;
-
 memory/core/memory.d.ts :: createMemoryStore
-export declare function createMemoryStore(input: {
-    readonly newId: () => string;
-    readonly now?: () => Promise<number>;
-    readonly vector?: VectorBackend;
-    readonly store?: MemoryRowStore;
+export declare function createMemoryStore(input: MemoryStoreInput & {
+    readonly binding?: MemoryStandaloneBinding;
 }): MemoryStore;
 
-memory/core/memory.d.ts :: ExtractionInbox
-export interface ExtractionInbox {
-    readonly enabled: boolean;
-    propose(input: {
-        readonly text: string;
-        readonly origin: string;
-        readonly suggestedScope: MemoryScope;
-    }): MemoryCandidate | undefined;
-    list(): readonly MemoryCandidate[];
-    accept(ref: ExactRef<"memory-candidate">, owner: string): Promise<MemoryEntry>;
-    discard(ref: ExactRef<"memory-candidate">): void;
-}
-
-memory/core/memory.d.ts :: MemoryCandidate
-export interface MemoryCandidate {
-    readonly ref: ExactRef<"memory-candidate">;
+memory/core/memory.d.ts :: MemoryContextItem
+export interface MemoryContextItem {
+    readonly ref: ExactRef<"memory">;
+    readonly version: number;
     readonly text: string;
     readonly origin: string;
-    readonly suggestedScope: MemoryScope;
-    readonly accepted: boolean;
 }
 
 memory/core/memory.d.ts :: memoryKeywords
@@ -6763,7 +6826,27 @@ memory/core/memory.d.ts :: MemoryPromotionLatch
 export interface MemoryPromotionLatch {
     readonly policy: string;
     readonly version: number;
-    decide(candidate: MemoryCandidate): "promote" | "hold" | "discard" | Promise<"promote" | "hold" | "discard">;
+    decide(candidate: {
+        readonly ref: ExactRef<"memory-candidate">;
+        readonly text: string;
+        readonly origin: string;
+        readonly suggestedScope: MemoryScope;
+        readonly accepted: boolean;
+    }): "promote" | "hold" | "discard" | Promise<"promote" | "hold" | "discard">;
+}
+
+memory/core/memory.d.ts :: MemoryReadOptions
+export interface MemoryReadOptions {
+    readonly readMode?: "explicit" | "task";
+}
+
+memory/core/memory.d.ts :: MemoryStandaloneBinding
+export interface MemoryStandaloneBinding {
+    readonly appId: string;
+    readonly context?: MemoryCallerContext;
+    readonly authority?: MemoryAuthority;
+    readonly policy?: MemoryPolicyConfig;
+    readonly sessionState?: MemorySessionState;
 }
 
 memory/core/memory.d.ts :: MemoryStore
@@ -6773,26 +6856,24 @@ export interface MemoryStore {
         readonly owner: string;
     }[]): Promise<void>;
     write(input: MemoryInput): Promise<MemoryEntry>;
-    get(ref: ExactRef<"memory">): MemoryEntry | undefined;
+    get(ref: ExactRef<"memory">, options?: MemoryReadOptions): Promise<MemoryEntry | undefined>;
+    getMany(refs: readonly ExactRef<"memory">[], options?: MemoryReadOptions): Promise<readonly MemoryEntry[]>;
     list(query: {
         readonly scope: MemoryScope;
         readonly owner: string;
-    }): readonly MemoryEntry[];
+    } & MemoryReadOptions): Promise<readonly MemoryEntry[]>;
     update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryEntry>;
     setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryEntry>;
     pause(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
     resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
     remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
     purge(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<void>;
-    recall(query: RecallQuery): RecallResult;
-    toContextItems(result: RecallResult, budgetChars: number): readonly {
-        readonly text: string;
-        readonly origin: string;
-    }[];
+    recall(query: RecallQuery): Promise<RecallResult>;
+    toContextItems(result: RecallResult, budgetChars: number): Promise<readonly MemoryContextItem[]>;
     previewScope(query: {
         readonly scope: MemoryScope;
         readonly owner: string;
-    }): ScopePreview;
+    }): Promise<ScopePreview>;
     removeScope(input: {
         readonly scope: MemoryScope;
         readonly owner: string;
@@ -6800,7 +6881,14 @@ export interface MemoryStore {
         readonly operationId: string;
         readonly signal?: AbortSignal;
     }): Promise<readonly ExactRef<"memory">[]>;
-    readonly cacheSize: number;
+}
+
+memory/core/memory.d.ts :: MemoryStoreInput
+export interface MemoryStoreInput {
+    readonly newId: () => string;
+    readonly now?: () => Promise<number>;
+    readonly vector?: VectorBackend;
+    readonly store?: MemoryRowStore;
 }
 
 memory/core/memory.d.ts :: RecallHit
@@ -6811,7 +6899,7 @@ export interface RecallHit {
 }
 
 memory/core/memory.d.ts :: RecallQuery
-export interface RecallQuery {
+export interface RecallQuery extends MemoryReadOptions {
     readonly scope: MemoryScope;
     readonly owner: string;
     readonly keywords?: readonly string[];
@@ -6823,6 +6911,7 @@ export interface RecallQuery {
 
 memory/core/memory.d.ts :: RecallResult
 export interface RecallResult {
+    readonly readMode?: "explicit" | "task";
     readonly hits: readonly RecallHit[];
     readonly vectorised: boolean;
     readonly segmentation: "given" | "cjk-bigram";
@@ -6843,6 +6932,141 @@ export interface ScopePreview {
 
 memory/core/memory.d.ts :: VectorBackend
 export type VectorBackend = (query: RecallQuery, entries: readonly MemoryEntry[]) => readonly RecallHit[];
+
+memory/core/policy.d.ts :: MemoryApprovalRequirement
+export type MemoryApprovalRequirement = "person" | "person-or-policy";
+
+memory/core/policy.d.ts :: MemoryCategory
+export interface MemoryCategory {
+    readonly label?: string;
+    readonly values: readonly MemoryCategoryValue[];
+    readonly default?: string;
+}
+
+memory/core/policy.d.ts :: MemoryCategoryValue
+export interface MemoryCategoryValue {
+    readonly id: string;
+    readonly label: string;
+    readonly enabled?: boolean;
+}
+
+memory/core/policy.d.ts :: MemoryClassFilter
+export interface MemoryClassFilter {
+    readonly scenes?: readonly string[];
+    readonly kinds?: readonly string[];
+    readonly lifecycles?: readonly string[];
+    readonly extra?: Readonly<Record<string, readonly string[]>>;
+}
+
+memory/core/policy.d.ts :: MemoryClassification
+export interface MemoryClassification {
+    readonly scenes: readonly string[];
+    readonly lifecycle: string;
+    readonly extra?: Readonly<Record<string, string | readonly string[]>>;
+}
+
+memory/core/policy.d.ts :: MemoryFormationTrigger
+export type MemoryFormationTrigger = "explicit" | "run-end" | "session-end" | "app-scheduled";
+
+memory/core/policy.d.ts :: MemoryPolicyAction
+export type MemoryPolicyAction = "save" | "propose" | "accept" | "promote" | "read" | "manage-read" | "delete";
+
+memory/core/policy.d.ts :: MemoryPolicyBudgets
+export interface MemoryPolicyBudgets {
+    readonly maxCandidates: number;
+    readonly maxScanned: number;
+    readonly maxItems: number;
+    readonly budgetTokens: number;
+    readonly maxChars: number;
+    readonly timeoutMs: number;
+}
+
+memory/core/policy.d.ts :: MemoryPolicyConfig
+export interface MemoryPolicyConfig {
+    readonly version: number;
+    readonly taxonomy: MemoryTaxonomy;
+    readonly preset?: MemoryPreset;
+    readonly matrix: Readonly<{
+        default?: MemoryPolicyRecipe;
+        rows?: readonly MemoryPolicyRow[];
+    }>;
+    readonly budgets?: Partial<MemoryPolicyBudgets>;
+    readonly limits?: Partial<MemoryPolicyLimits>;
+}
+
+memory/core/policy.d.ts :: MemoryPolicyLimits
+export interface MemoryPolicyLimits {
+    readonly maxExtraDimensions: number;
+    readonly maxValuesPerDimension: number;
+    readonly maxValuesPerMemory: number;
+    readonly maxRows: number;
+}
+
+memory/core/policy.d.ts :: MemoryPolicyRecipe
+export interface MemoryPolicyRecipe {
+    readonly actions?: readonly MemoryPolicyAction[];
+    readonly deniedActions?: readonly MemoryPolicyAction[];
+    readonly formation?: readonly MemoryFormationTrigger[];
+    readonly read?: Readonly<{
+        modes?: readonly MemoryReadMode[];
+        algorithm?: string;
+        visible?: MemoryClassFilter;
+    }>;
+    readonly write?: Readonly<{
+        classes?: MemoryClassFilter;
+        approval?: MemoryApprovalRequirement;
+        sources?: readonly string[];
+        keyDomains?: readonly string[];
+    }>;
+    readonly budgets?: Partial<MemoryPolicyBudgets>;
+    readonly retention?: Readonly<{
+        mode?: MemoryRetentionMode;
+        maxTtlMs?: number;
+    }>;
+}
+
+memory/core/policy.d.ts :: MemoryPolicyRow
+export interface MemoryPolicyRow extends MemoryPolicyRecipe {
+    readonly id: string;
+    readonly selector: MemoryPolicySelector;
+}
+
+memory/core/policy.d.ts :: MemoryPolicySelector
+export interface MemoryPolicySelector {
+    readonly consumers?: readonly string[];
+    readonly scenes?: readonly string[];
+    readonly kinds?: readonly string[];
+    readonly lifecycles?: readonly string[];
+    readonly extra?: Readonly<Record<string, readonly string[]>>;
+}
+
+memory/core/policy.d.ts :: MemoryPreset
+export type MemoryPreset = "off" | "manual" | "reviewed" | "assisted";
+
+memory/core/policy.d.ts :: MemoryReadMode
+export type MemoryReadMode = "explicit" | "task" | "resident";
+
+memory/core/policy.d.ts :: MemoryRetentionMode
+export type MemoryRetentionMode = "session" | "expiry" | "persistent";
+
+memory/core/policy.d.ts :: MemoryTaxonomy
+export interface MemoryTaxonomy {
+    readonly version: number;
+    readonly scenes: Omit<MemoryCategory, "default"> & {
+        readonly default?: readonly string[];
+    };
+    readonly kinds: MemoryCategory;
+    readonly lifecycles: Omit<MemoryCategory, "values"> & {
+        readonly values: readonly (MemoryCategoryValue & {
+            readonly retention: MemoryRetentionMode;
+        })[];
+    };
+    readonly extra?: readonly (Omit<MemoryCategory, "default"> & {
+        readonly id: string;
+        readonly cardinality: "one" | "many";
+        readonly default?: string | readonly string[];
+    })[];
+}
 
 model/core/adapter.d.ts :: ALL_KNOBS
 ALL_KNOBS: readonly ModelKnob[]
@@ -10521,6 +10745,7 @@ export interface RegistryStore<T> {
         readonly value: T;
         readonly expectedAt?: number;
         readonly signal?: AbortSignal;
+        readonly beforeCommit?: () => Promise<void>;
     }): Promise<RegistryWriteReceipt>;
     get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
     list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
@@ -10529,6 +10754,7 @@ export interface RegistryStore<T> {
         readonly retainIdentity?: boolean;
         readonly expectedAt?: number;
         readonly signal?: AbortSignal;
+        readonly beforeCommit?: () => Promise<void>;
     }): Promise<void>;
     migrate(input: {
         readonly scope: RegistryScope;

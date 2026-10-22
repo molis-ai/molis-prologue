@@ -9,7 +9,8 @@ import type { CharacterRegistry } from "../../character/core/index.js";
 import type { NotifySink, DeliveryBox } from "../../delivery/core/index.js";
 import type {
   CandidateBox,
-  ExtractionInbox,
+  MemoryCallerContext,
+  MemoryAuthority,
   MemoryStore,
   VectorBackend,
   MemoryPromotionLatch,
@@ -373,11 +374,9 @@ export interface Runtime {
   };
   /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */
   readonly memory: MemoryStore;
-  readonly memoryInbox: ExtractionInbox;
-  /**
-   * 待认可的记忆候选：落盘、分作用域。进库只有两条路：人接受，或 App 登记的确定性策略晋升（带版本）。
-   * **模型不能自己批准自己**——它只能经 App 提候选。
-   */
+  /** 可信 App 绑定场景与用途；所有视图共享同一写主人。 */
+  bindMemory(context: MemoryCallerContext): { readonly memory: MemoryStore; readonly candidates: CandidateBox };
+  /** 已授权的持久候选与决定；缺晋升能力时拒绝，模型不能自行批准。 */
   readonly memoryCandidates: CandidateBox;
   /** 通用资产。未登记的类型 fail-closed。 */
   readonly artifacts: ArtifactRegistry;
@@ -1209,11 +1208,10 @@ export interface CreateRuntimeInput {
   readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
   /** 可选的向量召回后端。**不装就退关键词，而且回执如实说没向量化。** */
   readonly vectorRecall?: VectorBackend;
-  /**
-   * 自动晋升的门闩。**不给就是关**：候选等人。给了，提炼每提一条就问一次；
-   * 晋升仍走同一个写入口，入库那条记的是策略批准。模型没有工具能接受候选。
-   */
+  /** @deprecated 旧自动晋升入口已停用；显式提供时装配失败。 */
   readonly memoryPromotion?: MemoryPromotionLatch;
+  /** 当前使用方、分类和 scope grant；查询不能自行构造这些许可。 */
+  readonly memoryAuthority?: MemoryAuthority;
   /**
    * App 认不认 `acknowledge-inputs` 说明里的 `app-ref` 引用（[第三刀](../../../../../docs/slices/input-handling.md)）。
    *

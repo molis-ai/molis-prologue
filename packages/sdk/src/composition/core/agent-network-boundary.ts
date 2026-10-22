@@ -6,6 +6,8 @@ export function createAgentNetworkBoundary(input: {
   readonly host: ModelNetworkPort;
   readonly now: () => Promise<ClockReading>;
   readonly deadlineMs: number | undefined;
+  /** 检查已经装入请求的引用仍可用；循环插件不能越过实际网络派发口。 */
+  readonly beforeDispatch?: () => Promise<void | (() => void)>;
 }) {
   const handles = new Map<string, ModelNetworkHandle>();
   let closed = false;
@@ -39,6 +41,9 @@ export function createAgentNetworkBoundary(input: {
     },
     async executeModelNetwork(request) {
       await assertOpen();
+      const assertCurrent = await input.beforeDispatch?.();
+      // No await between the owner's final synchronous version check and Host dispatch.
+      assertCurrent?.();
       assertActive();
       assertOwned(request.handle);
       return input.host.executeModelNetwork({

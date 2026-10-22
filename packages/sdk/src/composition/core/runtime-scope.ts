@@ -18,7 +18,7 @@ import type { UiControl } from "../../ui-control/core/index.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
 import type { DeliveryBox, Notifier } from "../../delivery/core/index.js";
-import type { MemoryStore, ExtractionInbox, CandidateBox } from "../../memory/core/index.js";
+import type { MemoryStore, MemoryCallerContext, CandidateBox } from "../../memory/core/index.js";
 import type {
   BoardAssignee,
   BoardLimits,
@@ -293,7 +293,9 @@ export interface RuntimeScope {
   // ── assembleDomains
   readonly characters: CharacterRegistry;
   readonly memory: MemoryStore;
-  readonly memoryInbox: ExtractionInbox;
+  readonly bindMemory: Runtime["bindMemory"];
+  readonly bindRunMemory: (context: MemoryCallerContext, config: ResolvedConfig["memory"]) => MemoryStore;
+  readonly assertMemoryVersions: (entries: readonly { readonly id: string; readonly version: number }[]) => void;
   readonly memoryCandidates: CandidateBox;
   readonly artifacts: ArtifactRegistry;
   readonly sources: SourceRegistry;

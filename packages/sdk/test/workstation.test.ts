@@ -4,7 +4,7 @@ import {
   createArtifactRegistry,
   createCharacterRegistry,
   createDeliveryBox,
-  createExtractionInbox,
+  createRuntime,
   createGoalRegistry,
   createMemoryStore,
   createSourceRegistry,
@@ -14,6 +14,8 @@ import {
   type PrologueError,
 } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 function sync(run: () => unknown): PrologueError {
   try {
@@ -499,8 +501,11 @@ describe("Character", () => {
 
 // ── Memory ──
 describe("Memory", () => {
+  const fixture = () => memoryFixture("workstation.test", [
+    { scope: "app", owner: "a1" }, { scope: "app", owner: "a" }, { scope: "session", owner: "s1" },
+  ], ["save", "read", "manage-read", "delete"]);
   function store() {
-    return createMemoryStore({ newId });
+    return createMemoryStore({ newId, binding: fixture().binding });
   }
 
   it("写入、按作用域召回、带出处", async () => {
@@ -508,17 +513,17 @@ describe("Memory", () => {
     await memory.write({ scope: "app", owner: "a1", text: "this project uses pnpm", origin: "user said so" });
     await memory.write({ scope: "session", owner: "s1", text: "unrelated", origin: "elsewhere" });
 
-    const recalled = memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] });
+    const recalled = await memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] });
     expect(recalled.hits).toHaveLength(1);
     expect(recalled.hits[0]?.entry.origin).toBe("user said so");
     // 作用域彼此隔离。
-    expect(memory.recall({ scope: "session", owner: "s1", keywords: ["pnpm"] }).hits).toEqual([]);
+    expect((await memory.recall({ scope: "session", owner: "s1", keywords: ["pnpm"] })).hits).toEqual([]);
   });
 
   it("没有向量后端时关键词仍可用，而且回执如实说没向量化", async () => {
     const memory = store();
     await memory.write({ scope: "app", owner: "a1", text: "uses pnpm", origin: "o" });
-    const recalled = memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] });
+    const recalled = await memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] });
     expect(recalled.hits).toHaveLength(1);
     expect(recalled.hits[0]?.by).toBe("keyword");
     // **不假装已经向量化。**
@@ -535,7 +540,7 @@ describe("Memory", () => {
       (await asyncFail(() => memory.write({ scope: "app", owner: "a", text: "   ", origin: "chat" })))
         .code,
     ).toBe("MEMORY_NOT_FOUND");
-    expect(memory.list({ scope: "app", owner: "a" })).toEqual([]);
+    expect(await memory.list({ scope: "app", owner: "a" })).toEqual([]);
   });
 
   it("缺出处的条目写不进去", async () => {
@@ -549,24 +554,21 @@ describe("Memory", () => {
     const memory = store();
     const entry = await memory.write({ scope: "app", owner: "a1", text: "uses pnpm", origin: "o" });
     // 召回一次，进工作集。
-    memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] });
-    expect(memory.cacheSize).toBe(1);
+    await memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] });
 
     await memory.remove(entry.ref, { expectedVersion: 1, operationId: "remove-555" });
     // **缓存里那条没了**——否则用户会看到自己删掉的东西被再次注入。
-    expect(memory.cacheSize).toBe(0);
-    expect(memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] }).hits).toEqual([]);
+    expect((await memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] })).hits).toEqual([]);
     // 墓碑对读者就是「没有」。
-    expect(memory.get(entry.ref)).toBeUndefined();
+    expect(await memory.get(entry.ref)).toBeUndefined();
   });
 
   it("改了持久条目，缓存不得继续返回旧正文", async () => {
     const memory = store();
     const entry = await memory.write({ scope: "app", owner: "a1", text: "uses npm", origin: "o" });
-    memory.recall({ scope: "app", owner: "a1", keywords: ["npm"] });
+    await memory.recall({ scope: "app", owner: "a1", keywords: ["npm"] });
     await memory.update(entry.ref, { text: "uses pnpm" }, { expectedVersion: 1, operationId: "update-567" });
-    expect(memory.cacheSize).toBe(0);
-    expect(memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] }).hits[0]?.entry.text).toBe(
+    expect((await memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] })).hits[0]?.entry.text).toBe(
       "uses pnpm",
     );
   });
@@ -575,84 +577,45 @@ describe("Memory", () => {
     const memory = store();
     await memory.write({ scope: "app", owner: "a1", text: "a".repeat(50), origin: "o" });
     await memory.write({ scope: "app", owner: "a1", text: "b".repeat(50), origin: "o" });
-    const recalled = memory.recall({ scope: "app", owner: "a1" });
-    const items = memory.toContextItems(recalled, 60);
+    const recalled = await memory.recall({ scope: "app", owner: "a1" });
+    const items = await memory.toContextItems(recalled, 60);
     // 只放得下一条。
     expect(items).toHaveLength(1);
     // **持久库里还是两条。**
-    expect(memory.list({ scope: "app", owner: "a1" })).toHaveLength(2);
+    expect(await memory.list({ scope: "app", owner: "a1" })).toHaveLength(2);
   });
 
   it("有向量后端时回执说向量化了", async () => {
     const memory = createMemoryStore({
-      newId,
+      newId, binding: fixture().binding,
       vector: (_query, entries) => entries.map((entry) => ({ entry, score: 0.9, by: "vector" as const })),
     });
     await memory.write({ scope: "app", owner: "a1", text: "x", origin: "o" });
-    const recalled = memory.recall({ scope: "app", owner: "a1" });
+    const recalled = await memory.recall({ scope: "app", owner: "a1" });
     expect(recalled.vectorised).toBe(true);
     expect(recalled.hits[0]?.by).toBe("vector");
   });
 });
 
-describe("提炼", () => {
-  /** 候选一定在（`enabled` 打开时），所以这里断言而不是可选链下去。 */
-  function must<T>(value: T | undefined): T {
-    if (value === undefined) {
-      throw new Error("Expected a candidate.");
+describe("旧提炼入口不再装配", () => {
+  it("公开 Runtime 拒绝旧自动提炼请求", async () => {
+    await expect(createRuntime({
+      app: { appId: "workstation.test", appVersion: "1.0.0" },
+      host: createMemoryHost(), config: { memory: { extraction: true } },
+    })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+  });
+
+  it("默认 Runtime 不再暴露内存 inbox；无 authority 的持久候选也不能读", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "workstation.test", appVersion: "1.0.0" }, host: createMemoryHost(),
+    });
+    try {
+      expect(runtime).not.toHaveProperty("memoryInbox");
+      await expect(runtime.memoryCandidates.list({ scope: "app", owner: "workstation.test" }))
+        .rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+    } finally {
+      await runtime.shutdown();
     }
-    return value;
-  }
-
-  it("默认关：调用次数为零", async () => {
-    const memory = createMemoryStore({ newId });
-    const inbox = createExtractionInbox({ store: memory, newId });
-    expect(inbox.enabled).toBe(false);
-    // 关着就是什么也不做，不是「记下来不写」。
-    expect(inbox.propose({ text: "uses pnpm", origin: "chat", suggestedScope: "app" })).toBeUndefined();
-    expect(inbox.list()).toEqual([]);
-  });
-
-  it("打开后出候选，但入库次数仍为零——要人明确接受", async () => {
-    const memory = createMemoryStore({ newId });
-    const inbox = createExtractionInbox({ store: memory, newId, enabled: true });
-    const candidate = inbox.propose({ text: "uses pnpm", origin: "chat", suggestedScope: "app" });
-    expect(candidate).toBeDefined();
-    expect(candidate?.accepted).toBe(false);
-    // **没点接受，库里一条都没有。**
-    expect(memory.list({ scope: "app", owner: "a1" })).toEqual([]);
-
-    const entry = await inbox.accept(must(candidate).ref, "a1");
-    // 接受走的是**同一个写入口**——所以召回得到。
-    expect(memory.get(entry.ref)?.text).toBe("uses pnpm");
-    expect(memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] }).hits).toHaveLength(1);
-  });
-
-  it("同一句话不会变成一堆候选", async () => {
-    const memory = createMemoryStore({ newId });
-    const inbox = createExtractionInbox({ store: memory, newId, enabled: true });
-    inbox.propose({ text: "uses pnpm", origin: "chat", suggestedScope: "app" });
-    expect(inbox.propose({ text: "uses pnpm", origin: "chat", suggestedScope: "app" })).toBeUndefined();
-    expect(inbox.list()).toHaveLength(1);
-  });
-
-  it("同一个候选不能被接受两次", async () => {
-    const memory = createMemoryStore({ newId });
-    const inbox = createExtractionInbox({ store: memory, newId, enabled: true });
-    const candidate = inbox.propose({ text: "x", origin: "chat", suggestedScope: "app" });
-    await inbox.accept(must(candidate).ref, "a1");
-    expect((await asyncFail(() => inbox.accept(must(candidate).ref, "a1"))).code).toBe(
-      "MEMORY_NOT_ACCEPTED",
-    );
-  });
-
-  it("丢弃的候选不入库", async () => {
-    const memory = createMemoryStore({ newId });
-    const inbox = createExtractionInbox({ store: memory, newId, enabled: true });
-    const candidate = inbox.propose({ text: "x", origin: "chat", suggestedScope: "app" });
-    inbox.discard(must(candidate).ref);
-    expect(inbox.list()).toEqual([]);
-    expect(memory.list({ scope: "app", owner: "a1" })).toEqual([]);
   });
 });
 

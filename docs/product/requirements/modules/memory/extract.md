@@ -68,4 +68,4 @@
 按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。**只要这里有一条 `必须`，本册就不算可用**——队列项已退回 `[~]`。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
 2026-10-22 新增上方首期合同扩展为 `必须`，当前未实现/未验收，队列退回 `[~]`。下方自动管道记录仅证明此前 inbox 接线，不证明新持久候选形成已完成。
 
-**自动提炼管道**（2026-09-30 落地）：`createRuntime({ memoryPromotion: { policy, version, decide } })` 是硬门闩——不给就是关（零调用）；给了，提炼每提一条候选就问一次，`promote` 走**同一个写入口**入库且入库那条 `meta.approvedBy` 记 `{ by: "policy", policy, version }`，`hold` 留给人，`discard` 丢掉。**仍不得 self-accept**：模型没有任何工具能接受候选，门闩是 App 的代码；门闩炸了不影响这一跑（审计 `memory-promotion-failed`）。批量由 App 在门闩里攒。证据 `memory-auto-promotion.test.ts` / `.live.test.ts`。
+**旧自动提炼管道已收束。** S1 第二片移除 Runtime 的 `memoryInbox` 与最终 assistant 回复自动写入路径；显式旧 `extraction` 或 `memoryPromotion` 装配失败，决定函数调用及自动业务写入为零。现役 `memory-auto-promotion.test.ts` / `.live.test.ts` 验证这一拒绝及重启后的手动记忆保留。后续可信 extractor 与受控晋升仍须完成上方首期合同，不能把移除旧入口视为新形成已经可用。

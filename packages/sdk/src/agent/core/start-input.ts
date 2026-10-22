@@ -98,6 +98,10 @@ export interface AgentStartInput {
    * `scopes`：内置召回查哪几个格子（不给就是原来的 `app` 那一格），按这一轮的话中文两字切词。
    */
   readonly memory?: {
+    /** 可信 App 的调用场景；不是模型可写的授权参数。 */
+    readonly consumer?: string;
+    readonly currentScene?: string;
+    readonly readMode?: "explicit" | "task";
     readonly recall?: boolean;
     readonly write?: boolean;
     readonly pinned?: readonly ExactRef<"memory">[];
@@ -112,12 +116,27 @@ export interface AgentStartInput {
 
 /** 记忆怎么挑，冻进这一次的事实（和指纹）。形状不对直接失败，不静默丢。 */
 function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
+  readonly consumer?: string;
+  readonly currentScene?: string;
+  readonly readMode?: "explicit" | "task";
   readonly pinned?: readonly ExactRef<"memory">[];
   readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
   readonly budgetChars?: number;
 } {
   if (memory === undefined) return {};
-  const out: { pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number } = {};
+  const out: { consumer?: string; currentScene?: string; readMode?: "explicit" | "task"; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number } = {};
+  if (memory.consumer !== undefined || memory.currentScene !== undefined) {
+    if (typeof memory.consumer !== "string" || !memory.consumer.trim() || memory.consumer.length > 128
+      || typeof memory.currentScene !== "string" || !memory.currentScene.trim() || memory.currentScene.length > 128) {
+      throw createPrologueError("AGENT_START_INVALID", "Memory reads need a bounded consumer and current scene from the App.");
+    }
+    out.consumer = memory.consumer;
+    out.currentScene = memory.currentScene;
+  }
+  if (memory.readMode !== undefined) {
+    if (!["explicit", "task"].includes(memory.readMode)) throw createPrologueError("AGENT_START_INVALID", "Unknown memory read intent.");
+    out.readMode = memory.readMode;
+  }
   if (memory.pinned !== undefined) {
     if (!Array.isArray(memory.pinned) || memory.pinned.length > 50 || memory.pinned.some((ref) => ref?.kind !== "memory" || typeof ref.id !== "string" || !ref.id)) {
       throw createPrologueError("AGENT_START_INVALID", "memory.pinned takes at most 50 exact memory references.");
@@ -206,6 +225,11 @@ export interface FrozenStart {
   };
   /** 记忆注不注。已经和档案求过交。怎么挑（`pinned` / `scopes` / `budgetChars`）只有给了才出现，旧开始指纹不变。 */
   readonly memory: {
+    readonly consumer?: string;
+    readonly currentScene?: string;
+    readonly readMode?: "explicit" | "task";
+    readonly policyVersion?: number;
+    readonly taxonomyVersion?: number;
     readonly recall: boolean;
     readonly write: boolean;
     readonly pinned?: readonly ExactRef<"memory">[];

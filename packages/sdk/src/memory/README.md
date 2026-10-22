@@ -16,9 +16,9 @@
 
 ## 可配与可换
 
-- **现役可换执行逻辑：** `vectorRecall` 只覆盖向量部分；`createRuntime({ memoryPromotion })` 由 App 提供版本化批准策略，默认不晋升。现役配置只有 `config.memory.extraction`。
+- **可换执行逻辑：** `vectorRecall` 只覆盖已授权候选的向量排序；`memoryAuthority.authorize(requests)` 由 App 对整批身份投影查询同一份当前许可快照，不能绕过分类、状态、期限和唯一写口。旧 assistant 回复提取及 `memoryPromotion` 自动装配已移除，显式请求失败；持久候选由获准的 App 决定。
 - **首期已确认、尚未实现的槽：** Runtime 级 `memory-extractor` 只返回有来源的候选草稿，`memory-recaller` 只查询/排序授权内 canonical 引用。槽不拥有写库/批准/权限/预算；场景包只声明配置和策略标识，不持久化活对象。
-- **首期 App 配置：** `config.memory` 的分类字典、读写分离矩阵、off/manual/reviewed/assisted 配方、触发、来源、key 域、TTL、候选/查询/载荷/token/期限上限。默认值归本模块，SDK 默认 manual；具体场景词典归 App，不能写死 Coding/助理枚举。
+- **App 配置：** `config.memory` 的分类字典、读写分离矩阵、配方及保留语义，SDK 默认 manual，具体场景词典归 App。当前执行 maxItems/maxChars；显式配置尚未接通的形成、晋升、扫描/token 预算、撤销或 recaller 时装配失败。后续能力与验收仍见短合同，不能用接受配置冒充执行。
 - **不可配（硬边界）：** Host 授权、唯一写口、模型不自批、数据的信任等级、删除与到期即时不可用、来源校验、秘密检查及硬预算。场景包/角色/使用方只能收紧。
 - **用户在 App 调：** 使用范围、分类读/形成开关、接受/编辑/改类/停用/遗忘、来源和撤销。SDK 只收已授权决定并返回真实结果。
 
@@ -26,7 +26,7 @@
 
 ## 模块 Contract
 
-稳定语义由 [写入与召回](../../../../docs/product/requirements/modules/memory/write-recall.md) 和 [提炼](../../../../docs/product/requirements/modules/memory/extract.md) 拥有。2026-10-22 的命令/事件、状态、窄口、失败/取消/恢复与采用边界冻结在 [首期短合同](../../../../docs/slices/memory-strategy.md)。S1 第一片给现役修改与候选决定增加必填 operationId / expectedVersion，正文、meta、启停和删除按领域版本提交；Registry 保留持久 shape / at 并校验索引与正文同版。候选合并明确未提交时可恢复，未知历史仍保留待对账。槽、分类矩阵、业务 key、异步 recall 和最终回执尚未接通，不能把第一片当作首期完成。
+稳定语义由 [写入与召回](../../../../docs/product/requirements/modules/memory/write-recall.md) 和 [提炼](../../../../docs/product/requirements/modules/memory/extract.md) 拥有。命令/事件、状态、窄口、失败/取消/恢复与采用边界冻结在 [首期短合同](../../../../docs/slices/memory-strategy.md)。修改与候选决定必填 operationId / expectedVersion；Registry 保留持久 shape / at 并校验索引与正文同版。`bindMemory` 绑定可信调用上下文，共用写主人和队列；查询、候选、导入导出与提交重查同一授权。查询与上下文打包为异步；getMany 供跨范围导出与 Run 使用前复核同一集合，最终判断后检查已观察版本，不把跨主人观察宣称为原子事务。Run 配置冻结而撤权、删除、期限和 Session 状态在当前使用前检查。槽、业务 key、完整形成、token/最终回执仍依后续切片，不因此宣称首期完成。
 
 ## 落点
 
@@ -34,7 +34,9 @@
 
 **已开工。** 现役文件按真实职责落在下面的落点里。
 
-- `core/memory.ts` — 写入、召回、热缓存、提炼。**没有向量后端就退关键词，而且回执如实说是哪一种**——报成向量等于假装已经向量化。删除先墓碑，**而且每一次写改删都显式清掉热缓存里那一条**：删了持久条目缓存还能命中，用户会看到自己删掉的东西被再次注入。预算不够先裁缓存，**裁掉 ≠ 删持久**。提炼**默认关**，关着时调用次数为零；接受**只委托同一个写入口**，模型不能自己批准自己。
+- `core/memory.ts` — 正式记忆合同和共享主人装配；`memory-storage.ts` 管持久读取、缓存与队列，`memory-mutations.ts` 管状态转换，`memory-read.ts` 管授权读取和上下文条目。
+- `core/access.ts` / `policy.ts` — 可信调用门与纯配置求解；分类标签不能授予权限。
+- `core/candidates.ts` — 持久候选及决定补交，接受只委托正式记忆写口，模型不能自行批准。删除清除正文、证据和旧操作输入，只在墓碑保留后续授权需要的最小身份。
 
 ## 旧实现做过什么（行为参考）
 

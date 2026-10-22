@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
   createRegistryStore,
+  createPrologueError,
   createRuntime,
   type PrologueError,
   type RegistryScope,
@@ -226,6 +227,52 @@ describe("登记表落盘", () => {
     } finally {
       await runtime.shutdown();
     }
+  });
+
+  it("异步准备后重新检查授权，拒绝不改变真实持久记录", async () => {
+    const { runtime, rows, host } = await ready();
+    const seeded = await rows.put({ scope: GLOBAL, id: "gated", version: 1, shape: 1, value: { title: "保留" } });
+    const scoped = new ScopedStorage(host.storage, runtime.identity);
+    const originalGet = scoped.get.bind(scoped);
+    let arrived!: () => void;
+    let release!: () => void;
+    const prepared = new Promise<void>((resolve) => { arrived = resolve; });
+    const barrier = new Promise<void>((resolve) => { release = resolve; });
+    scoped.get = async (query) => {
+      const record = await originalGet(query);
+      arrived();
+      await barrier;
+      return record;
+    };
+    const gated = createRegistryStore<Row>({ store: scoped, kind: "testrows" });
+    let allowed = true;
+    const beforeCommit = async () => {
+      if (!allowed) throw createPrologueError("MEMORY_NOT_ACCEPTED", "The caller grant was revoked.");
+    };
+    const pending = failure(() => gated.put({ scope: GLOBAL, id: "gated", version: 1, shape: 1,
+      value: { title: "不应写入" }, expectedAt: seeded.at, beforeCommit }));
+    try {
+      await prepared;
+      allowed = false;
+      release();
+      expect((await pending).code).toBe("MEMORY_NOT_ACCEPTED");
+      expect(await rows.get(GLOBAL, "gated", 1)).toMatchObject({ at: seeded.at, value: { title: "保留" } });
+      await expect(rows.purge(GLOBAL, "gated", 1, { expectedAt: seeded.at, beforeCommit })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      expect(await rows.get(GLOBAL, "gated", 1)).toMatchObject({ at: seeded.at, value: { title: "保留" } });
+      const controller = new AbortController();
+      await expect(rows.put({ scope: GLOBAL, id: "gated", version: 1, shape: 1,
+        value: { title: "不应写入" }, expectedAt: seeded.at, signal: controller.signal,
+        beforeCommit: async () => { controller.abort(); },
+      })).rejects.toMatchObject({ code: "CANCELLED" });
+      expect(await rows.get(GLOBAL, "gated", 1)).toMatchObject({ at: seeded.at, value: { title: "保留" } });
+    } finally {
+      release();
+      await runtime.shutdown();
+    }
+    const reopened = await ready();
+    try {
+      expect(await reopened.rows.get(GLOBAL, "gated", 1)).toMatchObject({ at: seeded.at, value: { title: "保留" } });
+    } finally { await reopened.runtime.shutdown(); }
   });
 
   it("写回执带得出「落在哪一版记录上」", async () => {

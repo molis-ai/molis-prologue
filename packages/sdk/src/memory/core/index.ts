@@ -1,14 +1,12 @@
 export {
-  createExtractionInbox,
   type MemoryPromotionLatch,
   createMemoryStore,
   assertMemoryMeta,
   memoryKeywords,
   type MemoryApproval,
   type MemoryMeta,
-  type ExtractionInbox,
-  type MemoryCandidate,
   type MemoryEntry,
+  type MemoryContextItem,
   type MemoryInput,
   type MemoryChange,
   type MemoryMutationOptions,
@@ -18,6 +16,8 @@ export {
   type ScopePreview,
   type StoredMemory,
   type MemoryStore,
+  type MemoryReadOptions,
+  type MemoryStandaloneBinding,
   type RecallHit,
   type RecallQuery,
   type RecallResult,
@@ -37,9 +37,13 @@ export {
   type RedactionNote,
 } from "./export.js";
 export {
-  createCandidateBox,
   type CandidateBox,
   type CandidateRowStore,
   type ScopedCandidate,
   type StoredCandidate,
 } from "./candidates.js";
+export { createMemoryStoreOwner, type MemoryStoreOwner } from "./memory.js";
+export { createCandidateBoxOwner, type CandidateBoxOwner } from "./candidates.js";
+export { createMemoryAccess, type MemoryAccess, type MemoryCallerContext, type MemoryAuthority,
+  type MemoryAuthorizationRequest, type MemoryAccessTarget, type MemorySessionState } from "./access.js";
+export * from "./policy.js";

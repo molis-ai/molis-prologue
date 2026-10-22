@@ -157,7 +157,7 @@ const TIER_A = words(`
 `);
 
 const TIER_B = words(`
-  capabilities usage usageEntries models probeModel goals memoryInbox artifacts sources
+  capabilities usage usageEntries models probeModel goals bindMemory artifacts sources
   extractFromSource ingestWebPage ingestSourceFrom readMcpResource readMcpPrompt collections
   migrate functions runFunction replayFunction inspectFunction heartbeats webSearch speech
   surfaces parseDocument collectResources acceptInjection restorePendings posture systemTools

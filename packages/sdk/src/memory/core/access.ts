@@ -1,0 +1,181 @@
+import { createPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
+import type { MemoryApproval, MemoryMeta, MemoryScope } from "./memory-record.js";
+import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, ResolvedMemoryPolicy } from "./policy.js";
+
+/** Runtime binds these facts; query and model arguments cannot replace them. */
+export interface MemoryCallerContext {
+  readonly consumer: string;
+  readonly currentScene: string;
+  readonly purpose: "management" | "task";
+  readonly sessionRef?: ExactRef<"session">;
+}
+
+/** Canonical identity and policy facts only. Never carries memory text or evidence. */
+export interface MemoryAccessTarget {
+  readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
+  readonly version: number;
+  readonly scope: MemoryScope;
+  readonly owner: string;
+  readonly namespace?: string;
+  readonly kind?: string;
+  readonly classification?: MemoryClassification;
+  readonly sessionRef?: ExactRef<"session">;
+  readonly source?: string;
+  readonly basis?: MemoryMeta["basis"];
+  readonly approvedBy?: MemoryApproval;
+  readonly createdAtMs: number;
+  readonly expiresAtMs?: number;
+  readonly paused?: boolean;
+  readonly tombstoned?: boolean;
+  /** False only for old tombstones which erased their authorization identity. */
+  readonly identityKnown: boolean;
+}
+
+export interface MemoryAccessRequest {
+  readonly action: MemoryPolicyAction;
+  readonly target: MemoryAccessTarget;
+  readonly before?: MemoryAccessTarget;
+  readonly readMode?: "explicit" | "task";
+}
+export interface MemoryAuthorizationRequest extends MemoryAccessRequest {
+  readonly appId: string;
+  readonly context: MemoryCallerContext;
+}
+export interface MemoryAuthority {
+  readonly defaultContext?: MemoryCallerContext;
+  /** Rechecks current grants, source approval and immediately disabled categories. */
+  authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
+}
+export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
+
+/** Internal execution capability: captured by a bound view, never accepted in mutation options. */
+export interface MemoryAccess {
+  readonly context: MemoryCallerContext | undefined;
+  readonly readAction: "read" | "manage-read";
+  assertAvailable(): void;
+  assertManagement(): void;
+  prepareNew(meta: MemoryMeta): MemoryMeta;
+  check(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
+  checkMany(requests: readonly MemoryAccessRequest[]): Promise<readonly (ResolvedMemoryPolicy | undefined)[]>;
+}
+
+const denied = (): never => { throw createPrologueError("MEMORY_SCOPE_DENIED", "That memory operation is not authorized in this context."); };
+const unavailable = (): never => { throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Memory requires an explicit authority and caller context."); };
+const copy = <T>(value: T): T => JSON.parse(stableStringify(value)) as T;
+
+export function createMemoryAccess(input: {
+  readonly appId: string;
+  readonly context?: MemoryCallerContext;
+  readonly authority?: MemoryAuthority;
+  readonly policy?: CompiledMemoryPolicy;
+  readonly now: () => Promise<number>;
+  readonly sessionState?: MemorySessionState;
+}): MemoryAccess {
+  const context = input.context === undefined ? undefined : Object.freeze(copy(input.context));
+  const authorize = input.authority?.authorize.bind(input.authority);
+  const assertAvailable = (): void => {
+    if (authorize === undefined || context === undefined) unavailable();
+    if (!input.appId || !context!.consumer?.trim() || !context!.currentScene?.trim()
+      || !["management", "task"].includes(context!.purpose)) denied();
+    if (input.policy !== undefined && (input.policy.appId !== input.appId
+      || !input.policy.taxonomy.scenes.values.some((scene) => scene.id === context!.currentScene))) denied();
+  };
+  const assertManagement = (): void => { assertAvailable(); if (context!.purpose !== "management") denied(); };
+  const policyFor = (target: MemoryAccessTarget): ResolvedMemoryPolicy | undefined => {
+    if (input.policy === undefined) return undefined;
+    try {
+      const classified = input.policy.validateClassification({ ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }, "existing");
+      return input.policy.resolve({ ...classified, consumer: context!.consumer, currentScene: context!.currentScene });
+    } catch { return undefined; }
+  };
+  const checkPolicy = (request: MemoryAccessRequest, target: MemoryAccessTarget, before: boolean): ResolvedMemoryPolicy | undefined => {
+    if (!target.identityKnown) denied();
+    const policy = policyFor(target);
+    const management = request.action === "manage-read" || request.action === "delete";
+    // Reclassification can recover old or disabled metadata, but only a management caller
+    // with a current grant for the old identity and a valid destination may do so.
+    const reclassify = before && request.action === "save" && context!.purpose === "management";
+    if (policy === undefined) {
+      if (!management && !reclassify) denied();
+      if (input.policy !== undefined && !input.policy.managementActions({ ...context!, ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }).includes(management ? request.action : "manage-read")) denied();
+      return undefined;
+    }
+    if (!policy.actions.includes(request.action) && !(reclassify && policy.actions.includes("manage-read"))) denied();
+    if (request.action === "read" && !policy.read.modes.includes(request.readMode ?? "task")) denied();
+    if (["save", "propose", "accept", "promote"].includes(request.action) && !before) {
+      if (policy.write.sources !== undefined && (target.source === undefined || !policy.write.sources.includes(target.source))) denied();
+      if (request.action === "promote" && (target.approvedBy?.by !== "policy" || policy.write.approval !== "person-or-policy")) denied();
+      if (request.action === "accept" && target.approvedBy?.by !== "person") denied();
+    }
+    return policy;
+  };
+  const checkLifecycle = async (request: MemoryAccessRequest, target: MemoryAccessTarget, policy: ResolvedMemoryPolicy | undefined): Promise<void> => {
+    if (request.action === "manage-read" || request.action === "delete") return;
+    if (policy?.retention.mode === "session" && target.sessionRef === undefined) denied();
+    if (target.sessionRef !== undefined) {
+      if (context!.sessionRef?.id !== target.sessionRef.id || await input.sessionState?.(target.sessionRef) !== "active") denied();
+    }
+    // Session lookup can itself wait: read the clock after it, never carry a pre-await time.
+    const now = await input.now();
+    if (target.tombstoned || (request.action === "read" && target.paused)
+      || (target.expiresAtMs !== undefined && target.expiresAtMs <= now)) denied();
+    if (policy?.retention.mode === "expiry" && target.expiresAtMs === undefined) denied();
+    if (policy?.retention.maxTtlMs !== undefined && target.expiresAtMs !== undefined
+      && target.expiresAtMs - target.createdAtMs > policy.retention.maxTtlMs) denied();
+  };
+  const checkMany = async (requests: readonly MemoryAccessRequest[]): Promise<readonly (ResolvedMemoryPolicy | undefined)[]> => {
+    assertAvailable();
+    const fixed = copy(requests);
+    const policies = fixed.map((request) => {
+      if (context!.purpose === "task" && request.action !== "read" && request.action !== "propose") denied();
+      if (request.target.ref.kind === "memory-candidate" && request.action === "read") denied();
+      if (request.before !== undefined && (request.before.scope !== request.target.scope || request.before.owner !== request.target.owner
+        || request.before.namespace !== request.target.namespace)) denied();
+      const policy = checkPolicy(request, request.target, false);
+      if (request.before !== undefined) checkPolicy(request, request.before, true);
+      return policy;
+    });
+    for (const [at, request] of fixed.entries()) await checkLifecycle(request, request.target, policies[at]);
+    if (fixed.length > 0 && await authorize!(copy(fixed.map((request) => ({ appId: input.appId, context: context!, ...request })))) !== true) denied();
+    // The grant snapshot is the authority's decision point. These required
+    // lifecycle checks catch expiry/archive during that wait, without re-grant loops.
+    for (const [at, request] of fixed.entries()) await checkLifecycle(request, request.target, policies[at]);
+    return Object.freeze(policies);
+  };
+  return Object.freeze({
+    context,
+    readAction: context?.purpose === "management" ? "manage-read" : "read",
+    assertAvailable,
+    assertManagement,
+    prepareNew(meta: MemoryMeta): MemoryMeta {
+      assertAvailable();
+      if (input.policy === undefined) unavailable();
+      const classified = input.policy!.validateClassification({ ...(meta.kind === undefined ? {} : { kind: meta.kind }), ...(meta.classification === undefined ? {} : { classification: meta.classification }) }, "write");
+      const retention = input.policy!.taxonomy.lifecycles.values.find((one) => one.id === classified.classification.lifecycle)!.retention;
+      if (meta.sessionRef !== undefined && meta.sessionRef.id !== context!.sessionRef?.id) denied();
+      if (retention === "session" && context!.sessionRef === undefined) denied();
+      return Object.freeze(copy({ ...meta, ...classified,
+        ...(retention === "session" ? { sessionRef: context!.sessionRef } : {}) }));
+    },
+    check: async (request: MemoryAccessRequest) => (await checkMany([request]))[0],
+    checkMany,
+  });
+}
+
+/** Undefined access is deliberately closed, including empty reads and replay receipts. */
+export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
+  context: undefined, readAction: "read", assertAvailable: unavailable, assertManagement: unavailable,
+  prepareNew: unavailable, check: async () => unavailable(), checkMany: async () => unavailable(),
+});
+
+export function memoryAccessTarget(entry: {
+  readonly ref: MemoryAccessTarget["ref"]; readonly version: number; readonly scope: MemoryScope; readonly owner: string;
+  readonly meta: MemoryMeta; readonly createdAtMs: number; readonly tombstoned?: boolean; readonly paused?: unknown;
+}, deletedIdentity?: Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">): MemoryAccessTarget {
+  const meta: MemoryMeta = entry.tombstoned ? deletedIdentity ?? {} : entry.meta;
+  return copy({ ref: entry.ref, version: entry.version, scope: entry.scope, owner: entry.owner,
+    namespace: meta.namespace, kind: meta.kind, classification: meta.classification, sessionRef: meta.sessionRef,
+    source: meta.source, basis: meta.basis, approvedBy: meta.approvedBy, createdAtMs: entry.createdAtMs,
+    expiresAtMs: meta.expiresAtMs, paused: entry.paused !== undefined, tombstoned: entry.tombstoned ?? false,
+    identityKnown: !entry.tombstoned || deletedIdentity !== undefined }) as MemoryAccessTarget;
+}

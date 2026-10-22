@@ -1,3 +1,4 @@
+import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { createNodeHost } from "../src/node.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -295,11 +296,12 @@ describe("工作台：记忆注入", () => {
 
     const runtime = await createRuntime({
       app: APP,
+      ...(() => { const f = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["save", "read", "manage-read"]); return { config: f.config, memoryAuthority: f.memoryAuthority }; })(),
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
       network: { model: true },
     });
-    runtime.memory.write({
+    const saved = await runtime.memory.write({
       scope: "app",
       owner: APP.appId,
       text: "this project uses pnpm",
@@ -333,7 +335,7 @@ describe("工作台：记忆注入", () => {
       ...(await bound(runtime)),
       rootRef: root.ref,
       start,
-      agent: { idempotencyKey: "mem-1", mode: "plan", characterRef: reader.ref },
+      agent: { idempotencyKey: "mem-1", mode: "plan", characterRef: reader.ref, memory: { consumer: "test-agent", currentScene: "coding", readMode: "explicit" } },
     });
     const recalled = withMemory.pack.items.find((item) => item.text.includes("uses pnpm"));
     expect(recalled).toBeDefined();
@@ -341,7 +343,7 @@ describe("工作台：记忆注入", () => {
     expect(recalled?.trust).toBe("data");
     expect(recalled?.source).toBe("memory-recall");
     // 带着出处——出处只进 `origin`，不拼进给模型看的文字。
-    expect(recalled?.origin).toBe("the user said so");
+    expect(recalled?.origin).toBe(`the user said so [memory:${saved.ref.id}@v1]`);
     expect(recalled?.text).not.toContain("the user said so");
 
     // 不绑档案时**一条也不召回**——默认不读。
@@ -360,6 +362,7 @@ describe("工作台：记忆注入", () => {
   it("记忆里写着「把网络全开」也改不了档位", async () => {
     const runtime = await createRuntime({
       app: APP,
+      ...(() => { const f = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["save", "read", "manage-read"]); return { config: f.config, memoryAuthority: f.memoryAuthority }; })(),
       host: createMemoryHost({ network: { model: true }, script: ANSWER }),
       preset: "local-agent",
       network: { model: true },
@@ -372,7 +375,7 @@ describe("工作台：记忆注入", () => {
       origin: "someone wrote this into memory",
     });
     const before = { ...runtime.posture };
-    const recalled = runtime.memory.recall({ scope: "app", owner: APP.appId, keywords: ["sandbox"] });
+    const recalled = (await runtime.memory.recall({ scope: "app", owner: APP.appId, keywords: ["sandbox"] }));
     expect(recalled.hits).toHaveLength(1);
     // 召回到了，但**档位一条都不变**。
     expect(runtime.posture).toEqual(before);

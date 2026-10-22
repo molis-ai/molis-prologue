@@ -1,0 +1,155 @@
+import { createPrologueError,type ExactRef } from "../../kernel/core/index.js";
+import {
+MEMORY_ROW_SHAPE,
+checkMemoryCancellation,
+decodeMemoryRow,encodeMemoryOwner,
+restoreMemoryEntry,serializeMemoryEntry,
+type MemoryDeletedIdentity,
+type MemoryEntry,type MemoryInput,
+type MemoryRecordCondition,
+type MemoryScope,type StoredMemory
+} from "./memory-record.js";
+import type { MemoryStoreInput } from "./memory.js";
+
+export interface Held {
+  entry: MemoryEntry;
+  deletedIdentity?: MemoryDeletedIdentity;
+  at?: number;
+  lastOperation?: StoredMemory["lastOperation"];
+}
+
+
+/** The only record cache and write queue; persistence always remains authoritative. */
+export class MemoryRecords {
+  constructor(readonly input: MemoryStoreInput) {}
+  readonly held = new Map<string, Held>();
+  readonly creations = new Map<string, string | undefined>();
+  private creationWrites = Promise.resolve();
+  enqueueCreation = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = this.creationWrites.then(work, work);
+    this.creationWrites = run.then(() => undefined, () => undefined);
+    return run;
+  };
+  /** 这一版代码认的行形状。 */
+  private readonly SHAPE = MEMORY_ROW_SHAPE;
+  clock = async (): Promise<number> => {
+    const at = this.input.now === undefined ? 0 : await this.input.now();
+    return at;
+  };
+
+  scopeOf = (scope: MemoryScope, owner: string) =>
+    ({ kind: "owner" as const, id: `${scope}-${encodeMemoryOwner(owner)}` });
+
+  /**
+   * 落盘那一行的版本号。**恒等于 1。**
+   *
+   * 存储那一层的「版本」是**形状指纹**：一个 id 的每个版本是一条独立
+   * 的记录，正是为了让一次冻住的引用永远指向同一份东西。记忆的
+   * `version` 不是那个意思——它是改了几次。拿它当存储版本的话，改一
+   * 次就多一条记录，而真删只删得掉最后那一条：前面几版的正文全留在
+   * 盘上，人以为自己删干净了。
+   */
+  readonly ROW_VERSION = 1;
+
+  save = async (entry: MemoryEntry, condition: MemoryRecordCondition): Promise<number | undefined> => {
+    if (this.input.store === undefined) { await condition.beforeCommit?.(); checkMemoryCancellation(condition.signal); return undefined; }
+    const receipt = await this.input.store.put({
+      scope: this.scopeOf(entry.scope, entry.owner), id: entry.ref.id, version: this.ROW_VERSION, shape: this.SHAPE,
+      expectedAt: condition.expectedAt,
+      ...(condition.signal === undefined ? {} : { signal: condition.signal }),
+      value: serializeMemoryEntry(entry, condition),
+      ...(condition.beforeCommit === undefined ? {} : { beforeCommit: condition.beforeCommit }),
+    });
+    return receipt.at;
+  };
+
+  assertCurrent = (entries: readonly { readonly id: string; readonly version: number }[]): void => {
+    for (const one of entries) {
+      const current = this.held.get(one.id)?.entry;
+      if (current === undefined || current.tombstoned || current.version !== one.version) {
+        throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory changed before use.");
+      }
+    }
+  };
+
+  assertRestorable = (row: Pick<StoredMemory, "id" | "version">, at: number): void => {
+    const current = this.held.get(row.id);
+    if ((current !== undefined && ((current.at ?? 0) > at || current.entry.version > row.version))
+      || (this.creations.has(row.id) && this.creations.get(row.id) === undefined)) {
+      throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
+    }
+  };
+
+  restore = (row: StoredMemory, at: number): MemoryEntry => {
+    this.assertRestorable(row, at);
+    const entry = restoreMemoryEntry(row);
+    this.held.set(row.id, { entry, at, ...(row.deletedIdentity === undefined ? {} : { deletedIdentity: row.deletedIdentity }), ...(row.lastOperation === undefined ? {} : { lastOperation: row.lastOperation }) });
+    if (row.creationInput !== undefined) this.creations.set(row.id, row.creationInput);
+    else this.creations.delete(row.id);
+    return entry;
+  };
+
+  existingCreation = async (id: string, request: MemoryInput, creationInput: string): Promise<MemoryEntry | undefined> => {
+    if (this.creations.has(id) && this.creations.get(id) === undefined) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory creation key was purged and cannot be reused.");
+    }
+    const persisted = await this.input.store?.get(this.scopeOf(request.scope, request.owner), id, this.ROW_VERSION);
+    const entry = this.input.store === undefined ? this.held.get(id)?.entry : persisted === undefined ? undefined
+      : this.restore(decodeMemoryRow(persisted, { ...request, id }), persisted.at);
+    if (entry === undefined) return undefined;
+    if (entry.tombstoned || this.creations.get(id) !== creationInput) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "This memory creation key belongs to different input or a removed record.");
+    }
+    return entry;
+  };
+
+  reread = async (ref: ExactRef<"memory">): Promise<Held | undefined> => {
+    const known = this.held.get(ref.id);
+    if (known === undefined || this.input.store === undefined) return known;
+    const row = await this.input.store.get(this.scopeOf(known.entry.scope, known.entry.owner), ref.id, this.ROW_VERSION);
+    if (row === undefined) {
+      const current = this.held.get(ref.id);
+      if (current !== undefined && current !== known) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
+      this.held.delete(ref.id);
+      this.creations.set(ref.id, undefined);
+      return undefined;
+    }
+    this.restore(decodeMemoryRow(row, { ...known.entry, id: ref.id }), row.at);
+    return this.held.get(ref.id);
+  };
+
+    async hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): Promise<void> {
+      if (this.input.store === undefined) {
+        return;
+      }
+      /*
+       * **落盘那份是真相。** 不读回来，这张表只剩这个进程里发生过的。
+       *
+       * 按范围读：一次读全部就等于把所有人的记忆都装进内存，而这
+       * 一册的第一条规矩就是「同一主人下互不串」。
+       */
+      const before = new Map(this.held);
+      const rows: { value: StoredMemory; at: number }[] = [];
+      for (const one of scopes) {
+        for (const row of await this.input.store.list(this.scopeOf(one.scope, one.owner))) {
+          rows.push({ value: decodeMemoryRow(row, one), at: row.at });
+        }
+      }
+      // Validate the whole snapshot before installing it; a late list cannot
+      // erase or downgrade a newer value already observed by this owner.
+      for (const row of rows) this.assertRestorable(row.value, row.at);
+      const returned = new Set(rows.map((row) => row.value.id));
+      for (const one of scopes) for (const [id, previous] of before) {
+        if (previous.entry.scope === one.scope && previous.entry.owner === one.owner
+          && !returned.has(id) && this.held.get(id) === previous) {
+          this.held.delete(id); this.creations.set(id, undefined);
+        }
+      }
+      for (const row of rows) this.restore(row.value, row.at);
+    }
+  entriesFor = (scope: MemoryScope, owner: string): MemoryEntry[] =>
+    [...this.held.values()]
+      .map((entry) => entry.entry)
+      .filter((entry) => entry.scope === scope && entry.owner === owner && !entry.tombstoned);
+
+}

@@ -560,7 +560,10 @@ function mapNetworkError(error: unknown): import("../../kernel/core/index.js").P
     mapped.code === "MODEL_NETWORK_FAILED" ||
     mapped.code === "AGENT_BUDGET_EXCEEDED" ||
     // App 在派出前拒绝：什么都没发出去，不是网络问题。
-    mapped.code === "EFFECT_NOT_AUTHORIZED"
+    mapped.code === "EFFECT_NOT_AUTHORIZED" ||
+    // Run 已携带的记忆在实际派发前失效：保留领域拒绝，不报告网络故障。
+    mapped.code === "MEMORY_SCOPE_DENIED" ||
+    mapped.code === "MEMORY_NOT_ACCEPTED"
   ) {
     return mapped;
   }

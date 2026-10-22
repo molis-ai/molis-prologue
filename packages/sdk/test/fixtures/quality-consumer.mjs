@@ -9,8 +9,29 @@ const server = createServer(async (request, response) => {
   response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'packaged answer' } }] })}\n\ndata: [DONE]\n\n`);
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+let memoryAllowed = true;
+const owner = { scope: 'user', owner: 'installed-consumer' };
+const memoryAuthority = {
+  defaultContext: { consumer: 'person', currentScene: 'review', purpose: 'management' },
+  authorize: async requests => memoryAllowed && requests.every(request => request.appId === 'quality.consumer'
+    && request.target.scope === owner.scope && request.target.owner === owner.owner
+    && request.target.namespace === undefined && request.context.currentScene === 'review'
+    && (request.context.purpose === 'management' ? request.context.consumer === 'person'
+      : request.context.consumer === 'reader' && request.action === 'read')),
+};
+const memoryPolicy = {
+  version: 1, preset: 'manual',
+  taxonomy: { version: 1,
+    scenes: { values: [{ id: 'review', label: 'Review' }], default: ['review'] },
+    kinds: { values: [{ id: 'note', label: 'Note' }], default: 'note' },
+    lifecycles: { values: [{ id: 'durable', label: 'Durable', retention: 'persistent' }], default: 'durable' },
+  },
+  matrix: { default: { actions: ['save', 'propose', 'accept', 'read', 'manage-read', 'delete'], formation: [] } },
+  budgets: { maxItems: 1, maxChars: 8 },
+};
 const open = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
-  host: createNodeHost({ storageRoot: join(process.cwd(), 'store') }), network: { model: true, loopback: true } });
+  host: createNodeHost({ storageRoot: join(process.cwd(), 'store') }), network: { model: true, loopback: true },
+  memoryAuthority, config: { memory: memoryPolicy } });
 let runtime;
 try {
   runtime = await open();
@@ -31,7 +52,6 @@ try {
   const exported = await session.exportPackage();
   const imported = await runtime.sessions.import(exported);
   assert.ok(JSON.stringify(await imported.conversation()).includes('packaged answer'));
-  const owner = { scope: 'user', owner: 'installed-consumer' };
   const memory = await runtime.memory.write({ ...owner, text: 'before', origin: 'person' });
   const candidate = await runtime.memoryCandidates.propose({ ...owner, text: 'after', origin: 'correction' });
   const target = { ref: memory.ref, expectedVersion: 1, change: { text: 'after' } };
@@ -48,14 +68,22 @@ try {
   await runtime.memory.hydrate([owner]);
   await runtime.memoryCandidates.hydrate([owner]);
   assert.equal((await runtime.memoryCandidates.settleInto(candidate.ref, target, { by: 'person' }, decision)).version, 2);
-  assert.equal(runtime.memory.get(memory.ref).text, 'after');
+  assert.equal((await runtime.memory.get(memory.ref)).text, 'after');
+  assert.deepEqual((await runtime.memory.get(memory.ref)).meta.classification, { scenes: ['review'], lifecycle: 'durable' });
+  const task = runtime.bindMemory({ consumer: 'reader', currentScene: 'review', purpose: 'task' }).memory;
+  await assert.rejects(task.get(memory.ref), { code: 'MEMORY_SCOPE_DENIED' });
+  const recalled = await task.recall({ ...owner, readMode: 'explicit' });
+  assert.deepEqual(await task.toContextItems(recalled, 100), [{ ref: memory.ref, version: 2, text: 'after', origin: 'person' }]);
+  memoryAllowed = false;
+  await assert.rejects(task.toContextItems(recalled, 100), { code: 'MEMORY_SCOPE_DENIED' });
+  memoryAllowed = true;
   await assert.rejects(runtime.memory.update(memory.ref, { text: 'stale' },
     { operationId: 'stale-edit', expectedVersion: 1 }), { code: 'STORAGE_CONFLICT' });
   await runtime.memory.remove(memory.ref, { operationId: 'forget', expectedVersion: 2 });
   await runtime.shutdown();
   runtime = await open();
   await runtime.memory.hydrate([owner]);
-  assert.equal(runtime.memory.get(memory.ref), undefined);
-  assert.deepEqual(runtime.memory.recall(owner).hits, []);
-  console.log('Installed SDK: boundary rejection, loopback HTTP, import replay, memory CAS and disk reopen passed.');
+  assert.equal(await runtime.memory.get(memory.ref), undefined);
+  assert.deepEqual((await runtime.memory.recall({ ...owner, readMode: 'explicit' })).hits, []);
+  console.log('Installed SDK: boundary rejection, loopback HTTP, import replay, classified memory, revoked reads, CAS and disk reopen passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
