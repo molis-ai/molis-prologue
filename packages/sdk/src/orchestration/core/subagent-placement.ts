@@ -2,11 +2,11 @@ import { createPrologueError, isPrologueError, mintRef, type ExactRef } from '..
 import type { RunBinding } from "./taskboard.js";
 import type { SubagentRequest } from './subagent.js';
 import { describeAssignee, type BoardAssignee, type BoardLimits, type BoardScope, type TaskBoardStore, type TaskNode } from './taskboard.js';
-export interface PlacementBoards { readonly store: TaskBoardStore; readonly limits: BoardLimits; readonly now: () => Promise<number> }
+interface PlacementBoards { readonly store: TaskBoardStore; readonly limits: BoardLimits; readonly now: () => Promise<number> }
 export function finishedStep(state: TaskNode["state"]): boolean {
   return state === "succeeded" || state === "failed" || state === "cancelled";
 }
-export function stepTitle(instruction: string): string {
+function stepTitle(instruction: string): string {
   const first = instruction.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "subagent task";
   return first.length > 80 ? `${first.slice(0, 77)}...` : first;
 }

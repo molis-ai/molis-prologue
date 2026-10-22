@@ -180,7 +180,7 @@ const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /** 不写 `type` 就是选择题。 */
-export function questionType(question: PendingQuestion): PendingQuestionType {
+function questionType(question: PendingQuestion): PendingQuestionType {
   return question.type ?? "choice";
 }
 

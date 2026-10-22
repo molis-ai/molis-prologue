@@ -457,7 +457,7 @@ export function carriedOpening(taken: readonly Queued[], startedAtMs: number): r
   return [...prompts, ...taken.map((one): ModelEvent => ({ type: "steer-applied", steerId: one.id }))];
 }
 
-export function queuedView(record: Queued): QueuedInput {
+function queuedView(record: Queued): QueuedInput {
   return Object.freeze({
     inputId: record.id,
     text: record.text,

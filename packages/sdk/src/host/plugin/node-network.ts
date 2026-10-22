@@ -103,7 +103,7 @@ export interface NetworkDispatchOptions {
 }
 
 /** 出网这一段要的外部件。全部由 `createNodeHost` 在建 Host 时交进来。 */
-export interface NodeNetworkDeps {
+interface NodeNetworkDeps {
   readonly outbound: OutboundTransport;
   /** 主机名怎么解析成地址。 */
   readonly resolveHost: (hostname: string) => Promise<readonly string[]>;

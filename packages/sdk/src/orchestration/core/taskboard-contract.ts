@@ -11,7 +11,7 @@ import type { InputRef } from "../../session/core/index.js";
  * **硬上限，不进配置**；超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图一个字节不动，不截断、不挑前几条。
  */
 export const MAX_BOARD_INPUT_REFS = 8;
-export const INPUT_REF_FIELD_CHARS = 200;
+const INPUT_REF_FIELD_CHARS = 200;
 export const ATTEMPT_KEY_CHARS = 200;
 /**
  * 外面给的输入引用，收成规整的一份：形状对（两个非空、有界的字符串）、去重、不超上限。

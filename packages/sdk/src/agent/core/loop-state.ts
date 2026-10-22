@@ -49,7 +49,7 @@ export type TurnStep = "proceed" | "next" | "end";
  * 每一格都被不止一个阶段读写（压缩、模型边界、一次模型调用、读回复各碰其中几格），所以收在这一处：
  * 有名字、有类型、有说明。
  */
-export interface LoopState {
+interface LoopState {
   /**
    * 上一次真的准备好、要送上线的那份前缀指纹。**跨轮往前传**——
    * 只在开始时读一次外面给的值，之后由循环自己接着记。

@@ -117,7 +117,7 @@ export function assertSummaryIsBounded(summary: string, maxChars: number): strin
  * 都是父线自己递过来的**取值的方法**，不是父线的内部状态——分叉的规则（继承什么、摘要怎么生成怎么设界、
  * 条目怎么带）在这里，Session 只负责「它有哪些已提交的账」。
  */
-export interface ForkSource<Child extends ForkChild> {
+interface ForkSource<Child extends ForkChild> {
   readonly ref: ExactRef<"session">;
   /** 父线现在能不能开新线。不能就在这里失败（`SESSION_NOT_ACTIVE`）。 */
   assertActive(): void;
@@ -132,7 +132,7 @@ export interface ForkSource<Child extends ForkChild> {
 }
 
 /** 新线要被接账和接条目的那两口。 */
-export interface ForkChild {
+interface ForkChild {
   readonly ref: ExactRef<"session">;
   adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void>;
   adoptEntries(entries: readonly SessionEntry[]): Promise<void>;

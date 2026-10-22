@@ -73,6 +73,25 @@ export function isReadOnlyMetadata(relativePath: string): boolean {
   return (READ_ONLY_METADATA as readonly string[]).includes(head);
 }
 
+/** Shared preflight for patch/path changes and checkpoint rewind; Host enforcement still runs at dispatch. */
+export function assertWorkspaceWritable(input: {
+  readonly limits: { readonly mode: string; readonly mayMutateFiles: boolean };
+  readonly canWrite: (relativePath: string) => boolean;
+}, path: string): void {
+  if (!input.limits.mayMutateFiles) {
+    throw createPrologueError(
+      "COMMAND_DENIED",
+      `The "${input.limits.mode}" mode may not change files.`,
+    );
+  }
+  if (!input.canWrite(path) || isReadOnlyMetadata(path)) {
+    throw createPrologueError(
+      "ROOT_PATH_PROTECTED",
+      "That path is read-only on this authorized root.",
+    );
+  }
+}
+
 export interface WorkspaceReader {
   list(input: { readonly path?: string }): Promise<{ readonly entries: readonly WorkspaceEntry[] }>;
   search(input: {

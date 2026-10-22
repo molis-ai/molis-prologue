@@ -124,7 +124,7 @@ export const normalize = (held: Held): void => {
     }
   }
 };
-export const cascade = (held: Held, from: string): void => {
+const cascade = (held: Held, from: string): void => {
   const policy = (held.nodes.get(from) as TaskNode).onFailure;
   if (policy === "block-for-human") {
     // 卡住等人。**不连带**——它既没成功也没失败，等人决定。

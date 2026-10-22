@@ -21,7 +21,7 @@ import {
   type PendingOutcome
 } from "./pending.js";
 import { RememberedRules } from "./remembered-rules.js";
-export interface PendingEffectPort {
+interface PendingEffectPort {
   readonly held: Map<string, Held>; readonly book: ReturnType<typeof createPendingBook>;
   persist(batch: { readonly effects?: readonly { readonly id: string; readonly entry: Held }[]; readonly pendings?: readonly { readonly id: string; readonly held: HeldPending }[] }): Promise<void>;
   load(ref: ExactRef<'effect'>): { id: string; entry: Held };

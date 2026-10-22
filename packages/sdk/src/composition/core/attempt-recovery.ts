@@ -20,7 +20,7 @@ import { isPrologueError } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
 import type { NodeAttempt, TaskBoardStore, TaskNode } from "../../orchestration/core/index.js";
 
-export interface AttemptRecoveryInput {
+interface AttemptRecoveryInput {
   readonly boards: TaskBoardStore;
   /** 还没有终态的 Run 编号；读不出来是 `"unknown"`。 */
   readonly unfinishedRunIds: ReadonlySet<string> | "unknown";
