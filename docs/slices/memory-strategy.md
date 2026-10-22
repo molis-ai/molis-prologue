@@ -1,0 +1,166 @@
+# 记忆策略首期：分类矩阵、持久候选与有界召回
+
+> 2026-10-22，C0 合同冻结；**尚未实现、未验收**。本项已进入 [唯一执行队列](requirement-order.md)，不是第二份 roadmap。
+> 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
+> 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
+
+## 结果、边界与复杂度判断
+
+Coding 的项目约定与助理的个人偏好按各自场景形成、查询和管理。纠正后只用新值，遗忘后不因重试学回；简单任务可零记忆调用，需要记忆时在预算内给出可解释的最终注入结果。首期完成是消费 spec 的 P0-A + P0-B 联合闭环，不是只交付两个槽。
+
+- **复用：** `runtime.memory` 单一正式写主人、`memoryCandidates` 的持久决定和幂等补交、RegistryStore/Host CAS、Context TokenCounter/数据包装、Run 冻结、现有队列/用量/删除收据，以及 Molis 现有历史与撤销。
+- **必须补：** 通用分类与动作矩阵、全部写入口的同一门、可恢复单值替换、来源核验、真实异步有界读取、最终回执、分类管理和受支持旧 writer 的格式拒绝。这些分别对应明确的分类隔离、陈旧覆盖、迟到写回和 token 成本问题。
+- **首期不做：** 新数据库、通用事务平台、记忆专用 Agent 循环、任意策略 DSL、Session 活对象注册、自动分类本体、向量/图依赖、模型重排、周期性反思、历史正文搬迁、SDK history/restore 或导出 v2。已有 Molis history/undo/import/export 继续工作并过新门，不因 SDK 功能在 P1 而删除。
+
+Prologue 核对基线为 `f481d53726b3a896a525386d8e93225f6091e947`；Molis 消费基线为 `f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10`。现役 `MemoryStore.recall` 同步、按字符裁剪；Agent 最终回复仍进内存 `memoryInbox`。这些不是新合同的实现证据。
+
+## 写主人、调用链与四层
+
+```text
+可信 App / Run 上下文 → 有效分类与动作策略
+  → 形成：有界来源 → extractor 草稿 → SDK 校验 → 持久候选 → 人 / 版本化 promotion
+  → 修改：统一修改门 → Memory 领域版本与 canonical 条目 → RegistryStore / Host
+  → 读取：授权候选窄口 → recaller → SDK 当前条目复核 → TokenCounter → Context → 最终回执
+```
+
+Memory 拥有正式条目、候选决定、key 的唯一有效值及领域变更结果；Context 拥有最终模型资料包；Host 拥有磁盘/密钥与原子单记录 CAS。Molis 拥有形成触发、可信业务来源、产品开关/分类、既有队列、历史/撤销账、使用投影和界面。跨存储通过操作身份与结果对账，不共享可变对象或宣称跨库原子事务。
+
+| 层 | 本刀合同 |
+| --- | --- |
+| 不可配置 | Host 授权、单一写主人、模型不自批、正文为 data、秘密/来源检查、删除/到期即时不可用、版本条件和硬预算 |
+| 可替换 | Runtime 级 `memory-extractor`、`memory-recaller`；已有 `memoryPromotion`；Host 实现。两个新槽尚未落入公开类型，禁止空声明冒充可用 |
+| App 配置 | `config.memory` 的 taxonomy、matrix、preset、允许来源/key 域、触发、期限、保留和载荷/查询/token 上限；默认值归 memory 模块 |
+| 人在 App 调 | 读取/形成/自动批准开关、使用范围、候选决定、编辑/改类/停用/遗忘、查看依据与撤销 |
+
+SDK 默认 manual；四预设是动作配方，不按名字排序权限。Molis 新用户 reviewed 及旧有效开关采用归消费合同。启用形成必须有 extractor，启用策略晋升必须有 promotion，启用自动修改必须有可验证的撤销接线；缺少时装配失败。off 拒绝任务召回、新写、形成和接受/晋升，仍允许管理读取与删除。关闭形成不妨碍单独获准的人工保存。
+
+## C0 冻结的跨仓窄口
+
+下表冻结语义与沿用的入口名；TypeScript 公开导出在 S1/S2/S3 随实现落地。本合同没有发布新 API，也不要求为未实现能力增加占位函数。
+
+| 入口 | 入参和出参的必要约束 |
+| --- | --- |
+| `config.memory` | `taxonomy`、`matrix`、`preset` 与所属上限；每份定义有版本。taxonomy 有稳定分类/值 ID、显示名、单/多值限制和生命周期映射；`kind` 沿用 `meta.kind` |
+| `memory.write` | 保留 `idempotencyKey`；模式 append / reject / replace。业务 key 为已声明 `keyDomain + key`，replace 必须带旧 ref/expectedVersion。operationId 用于整个变更及消费账关联，不把它当事实 key |
+| `update / setMeta / reclassify / pause / disable / resume / remove` | 现有入口沿用，补齐统一命令上下文、operationId、expectedVersion 和取消边界；只接受允许变更字段，不能换 owner/namespace。所有可观察修改推进领域 version，未变更的幂等重放不重复推进 |
+| `memoryCandidates.propose / accept / promote / settleInto` | propose 接来源与分类草稿；其余决定携候选当前版本。accept/promote 仍调用唯一正式写用例，settleInto 不再依赖 App 先自行改正文再补批准的两段旁路 |
+| `memory.page / preview / mutateBatch` | 管理查询按分类/状态/来源过滤，有界 limit/cursor；total 为 exact 或 unknown，不能把页长当总量。预览固定授权内 ref/version；批量逐项返回 completed/conflict/not-executed，失败保留已完成/剩余 |
+| `memory.recall` | **Promise**；query 含 receiptId、任务/显式回忆意图、分类/pinned、授权 scope 收窄、预算窗口、signal/deadline。结果区分选中引用与最终注入；不能返回一个“先成功、后台再补”的同步壳 |
+| `memory-extractor` | 有界材料、独立来源身份、说话者/版本/时间、允许分类和目标 scope、有界相关记忆/候选；返回草稿与实际用量/诊断，不取得存储或批准能力 |
+| `memory-recaller` | 只访问本次授权候选窄口及 query；返回 ref/version、score/reason、method、扫描/调用成本。不可返回正式正文替身或取得任意 Host callback |
+| 最终注入回执 | 同一 receiptId、Run 与策略/分类定义版本，candidate/selected/injected/omitted 分开；只含可见引用、版本、安全原因及 token 口径。Molis 使用账以最终结果幂等结算 |
+
+可信 appId 来自 Host 握手；consumer/scene、来源说话者和使用方 grant 由可信 App adapter / Runtime 绑定，不能从模型工具参数、recaller 或候选正文取得。模型能请求查询的收窄条件，不能构造授权上下文。Run 外的管理调用也由 App 权限入口绑定；分类名称不是权限凭据。
+
+新增稳定失败码随公开错误闭集一并实现，至少区分配置冲突、无权限、未知分类/格式、版本冲突、候选过期、策略不可用和提交待对账；沿用已适用的 `STORAGE_CONFLICT` / `STORAGE_RECONCILE_REQUIRED`，不靠解析错误文案分支。
+
+## 分类矩阵与时间
+
+1. 一条正文可适用多场景，类型与生命周期各有一个有效值，附加维度有界。新分类不需改 SDK 枚举；改显示名不换稳定 ID。未知新值拒绝或进入明确待分类候选，不映射为 common。
+2. 优先级沿现有配置链。Host/角色/场景包/总开关/矩阵授权共同求交；同级多个精确规则取动作与可见集合交集、禁止优先、审批较严、预算较小，同保留方式 TTL 较短。不能合并的算法/保留方式冲突在装配时失败。
+3. 没有匹配行只能用该 App 的显式默认行；没有默认行则关闭操作。read/write/retention 独立，不因一次写入开启读取，不因读取延长保存。
+4. Run 冻结配置版本，普通配置变化影响下一 Run；删除、撤权、项目关闭、来源失效仍在查询、注入和提交前重查。配置快照不是过期授权凭据。
+5. lifecycle 映射到 session 结束、明确 expiresAt 或持续保留。短期跨会话必须有可信决定的到期时刻；SDK 不猜保留天数。读取方只能收窄使用时间，不能改共享原件 TTL；短期转长期重新过批准门。
+6. session 生命周期绑定一个可信 Session ref；仅该逻辑会话 active 时可用于任务。现役 archive 是可恢复暂停，不改成永久结束：unarchive 在原期限未到时可继续，purge 为不可逆结束并进入清理。Run 成功/停止或进程退出都不等于 Session 结束。App 若有更早的可信 session-end 决定，沿同一修改门持久化到期时刻；该决定不因重启/unarchive 被清除或续期。
+
+## 版本、业务 key 与故障恢复
+
+先重读当前领域记录并比较 expectedVersion，再以对应存储版本 CAS；不能用临提交才读到的存储版本覆盖一份陈旧正文。创建使用已有 CAS 0 与 `idempotencyKey`；更新的 operationId 也固定首次输入和结果，重试改变输入/批准来源拒绝。候选接受沿用决定占用＋正式条目幂等创建＋补交关联。
+
+有 key 的唯一性范围为授权 App 分区、scope/owner、namespace、声明 key 域和 key。首期使用该 key 唯一确定的**稳定 canonical 条目**：replace 保持 ref，以同一条目的 version 条件更新正文、状态和必要 meta，Host 单记录 CAS 为生效点，`supersedes` 指向同一 ref 的前一 version。不默认新建 ref 或额外 key 控制记录，避免把现役按 memory_id 关联的 ledger/使用/撤销变成两套身份。
+
+创建一个有 key 的单值事实须将该授权 key 绑定到确定的存储身份并 CAS 0，不能由每个竞争者随机新建一条。存量采用如发现同域同 key 多条 active，明确返回冲突供合法决定，不任意保留一条或静默丢弃。Molis 的旧正文可追溯性继续由已有 history/undo 记录承担，SDK P0 不另建历史链。异步查询/注入/提交用持久窄口重读当前条目与版本，缓存不替代该复核。
+
+首期业务 key 是**创建时的不可变身份**。现役随机 ref 的无 key 条目保留原 ref 和无 key 状态；分类采用不自动附 key，纠错继续按其 ref/version 更新。`setMeta` / reclassify 不新增、迁移或改写业务 key；可选 key 不等于必须给全部存量建立二级映射。将来有明确存量绑定需求时另作显式采用，不在本刀偷偷改身份。
+
+Memory 的持久窄口必须交还 `value + shape + at`，写入回执必须带实际 `at`；不能在类型里丢掉形状或存储观察版本。Registry 读 metadata 与加密正文是两个 Host 调用，须有界复核它们属于同一存储版本：读取前后的 version/shape 不一致即返回冲突，不装入可写缓存、不盲重试。只有识别 shape 后才能按该版解码领域内容，未来/未知 shape 不能降格保存。
+
+replace 的必要可恢复输入是 operationId、canonical ref/旧 version、已验证的新内容/批准/来源及提交结果。失败前后通过同一操作重读确定未提交、已生效需补交消费账或需对账；不能自动当作新操作重放。并发替换只有一个旧 version 的 CAS 获胜；取消在提交生效前阻止修改，生效后返回已提交事实，不伪装零副作用。
+
+现役 Node `commitBatch` 只保证捕获失败时尝试回滚，**不保证进程崩溃原子**。本刀复用单记录 CAS 和原子文件替换，不把多行批次当上述不变量的证明；真实中断/重启必须核对同一 canonical 条目的版本与读取。若现役单记录 Host 证据发现缺口，只补该边界，不扩大为通用事务平台。
+
+assisted 的消费侧变更/撤销信息在正式自动修改生效前可恢复地准备，SDK 结果以同一 operationId 补交；账未就绪则不执行自动修改，已经生效但结算失败则明确待对账，不报告可完整撤销的成功。Molis 继续拥有这份账，P0 不搬历史正文。人工后续编辑推进版本，旧自动变更的 undo 因版本不符拒绝。
+
+## 形成与持久候选
+
+触发为 explicit / run-end / session-end / app-scheduled，none 表示无自动形成。产品先判是否有学习信号，无信号 extractor/模型调用为零；有信号也允许零草稿。输入长度不够容纳来源的否定/条件/说话者语境时，跳过该材料或拒绝，不截成更确定的事实。
+
+来源至少区分事件 ID、来源版本、主体/说话者、发生/观察时间与支持片段/引用。explicit 必须回指可核对的本人表达或可信显式保存；extractor 给出的 explicit 标签不是批准，也不自动成为 Molis 的 `source=said`。repeated 只数不同独立事件；重试、重放、切块、摘要/记忆派生不增加支持数。inferred 不策略晋升；缺 basis 不补 explicit。未知来源草稿不能直接正式保存，尚可核查时可待审并标原因。
+
+形成作业沿用 App 既有队列，持有稳定作业/来源身份、signal 与 deadline；SDK 不自带定时器。正常业务 Run 成功后允许 run-end 作业继续，但提交前须再次确认 Run 没有被取消、授权/形成开关仍允许、项目/来源未遗忘。关闭或删除后的迟到结果不能写候选/正式库。
+
+新管线仅进 `memoryCandidates`。候选有 expiresAt、版本与稳定独立来源集合；App 默认期限/每次条数不写死进 SDK。accept/promote 时重新读期限、来源与有效策略。老 `memoryInbox` 的现役消费者逐一迁移或明确移除，同批更新公开合同和 tests；不长期保留两个自动入口。
+
+## 读取窗口、token 与最终回执
+
+查询窗口把**检索计算**和**注入**分开：maxCandidates/maxScanned、超时/deadline、可用检索方式约束前者，条数、分类份额及 budgetTokens 约束后者。全部上限有界，来自模块默认与 App/Run 收窄；常驻、任务相关与按需展开共享一次 Run 的总预算，不能按分类重复领取。
+
+recaller 的候选 reader 仅提供授权范围内的分页候选和指定 ref 重读；不暴露全库 entries、裸 SQL 或 Host。实际底层全扫描仍须报告，扫描上限到达时停止并明确 truncated/预算原因，不能编造完整 total。现役 Tauri cursor/RegistryStore 全量扫描缺口由管理/读取实现按真实路径补齐，不用前端分页掩盖。
+
+自然语言 `appliesWhen.task` 仅作相关性提示；项目、namespace、类型、状态、到期等结构化条件可硬过滤。skip 由可信任务策略决定，显式回忆/点名不能被简单任务规则误挡。常驻集合须 App 明确选择，SDK 不把所有 preference/convention 默认常驻。
+
+| outcome | 行为 |
+| --- | --- |
+| selected / none / skip | 选中、无相关结果、无需自动记忆是不同有效结果；selected 尚不是已注入 |
+| unavailable / failed / timeout | 不注入未完成结果；按 App 已配置的主任务继续/失败行为处理；显式 fallback 才能继续另一策略，并标实际 method |
+| cancelled | 后续检索/注入停止；异步晚到结果丢弃，不改终态或替换后的 Run |
+
+SDK 将 ref/version 重新解析为当前正式条目；不存在/过期/停用/替换/撤权的一律不注入。TokenCounter 计数以真正送往 Context 的正文、来源/标题和数据包装为准，硬上限不能被第一条结果突破。字符上限仍限制单条与总载荷，不能作为 token 成本替身；计数的 basis 与 Provider 实际 usage 分列。
+
+同一 receiptId 先记录候选和选中，再在 Context 打包/复核后结算 injected、omitted、unavailable 及原因。Context 二次裁剪或前置取消都产生最终空/部分结果，不能把 earlier selected 写入“最近参考”。重复最终事件以 receiptId/Run 幂等；receipt 不保存正文或无权引用，不声称证明模型在推理中采用了某条。
+
+按需展开走原 get/来源工具链，复核来源权限和剩余预算，同一 ref/version 不重复注入。后台模型成本、检索成本、展开与主任务用量沿既有用量账关联，质量对照由消费 spec §9.2/Q0 负责；不得额外建立业务事件账或把自己的相关性分数当评测真值。
+
+## 管理、遗忘与格式采用
+
+page/count/候选列表/preview/export 共享授权过滤。改类、TTL 延长、scope 使用范围扩大都是写决定；不能改 owner/namespace；批量动作固定授权 refs+expectedVersions，执行前复核，逐项结果能续做剩余项，不删除预览后的新条目。
+
+遗忘先撤销条目及派生可读性，再清 SDK 条目/候选/缓存与 Molis 历史/变更正文/使用/配对。两侧沿已有删除收据以幂等步骤清理，状态区分不可读、清理中、失败可重试、完成；未完成不冒充完成。防同来源重放只保留必要操作/来源身份，不保留被遗忘正文；后来用户明确重记是新事件。
+
+采用的两层保护与顺序冻结如下：
+
+1. SDK 读持久行先识别 shape；未知或更高 shape 不得进入可写的内存对象。合法旧行只通过明确分类/状态映射采用，不双写旧 state/paused 假装可安全降级；采用失败不推进格式或丢原件。
+2. 对 Molis **受支持产品入口**，现役 MemoryLedger 严格 schema 作为启动栅栏，采用时提升其严格版本。前置校验须发生于模型/提炼绑定、SDK 初始化和 handlers 可用之前；失败退出且无半装配。web / MCP / Home sidecar 的旧发行包必须在新版本库拒绝启动，探针证明其目标 SDK storageRoot 零写入。
+3. 先停止使用该库的所有 owner，在隔离副本完成采用、重启、旧包拒绝与失败回退演练，再由受支持的新 owner 独占启动。本合同只授权隔离数据验证，**不授权真实 Home 操作**。不新增第二 root、不复制/搬迁历史正文。
+4. Prologue 当前 Host handshake `schemaVersion=1` 只是协议形状，不是已有磁盘版本门；单加 minWriter/meta 标记挡不住已发行旧代码。MEM-40 的保证范围是受支持 App/Host 入口及实际旧包探针，不承诺阻止持有同 OS 权限/磁盘密钥的任意旧程序。
+5. 安全回退是关闭新记忆写路径、只读排障，或经过明确数据维护的相容快照；恢复同时带回后续遗忘决定，不能复活已删内容。新 gate/映射未实测前保持新格式未启用，不宣布采用完成。
+
+## 依赖、文件主人与验收
+
+C0 合同与 Q0 基线可并行。实现依赖为 S1 分类/统一写门/状态与管理基础 → S2 形成和 S3 读取并行 → SDK 包/实际消费集成；并行工作只能消费已冻结窄口。Molis UI/基线/产品配方可按合同先行，真实闭环依赖可用 SDK 包。
+
+- memory 写入/管理核心与候选决定由同一写入 owner 管理；读取/预算实现按完整职责独立，不同时改同一文件。禁止为了分工制造空模块或通用框架。
+- `composition/core/{runtime,config,assemble-domains,agent-run-drive,start-agent-run}.ts`、`runtime/core/slots.ts`、事件联合类型/校验、公开导出与 API 快照只由统筹集成人合并。存在其他任务变更时对最终 head 串行复核。
+- C0 本轮允许修改本合同、memory 需求/README、AGENTS 槽设计状态及唯一队列；**不改代码/公开 types，不调用模型**；用户随后已授权按可独立验收部分提交、推送、开 PR，并按依赖合并。实现时具体文件与责任在对应短片范围内由统筹分配；本刀不授权顺手改其他模块行为。
+
+### S1 首片：陈旧修改不得覆盖新记忆
+
+Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。可观察结果是：两个进程读到同一版本后，较迟提交的陈旧修改被拒绝；正文、meta、暂停、恢复、删除都推进领域版本；重启后同一最后操作可以确认已提交，不重复生效。分类矩阵、分页、业务 key、异步召回不在本片。
+
+`MemoryMutationOptions = { operationId, expectedVersion, signal? }` 为已有条目的必填条件，不保留无条件 overload。`update(ref, { text, origin?, meta? }, options)` 将正文及来源/批准信息一次 CAS 提交；`setMeta`、`pause`、`resume`、`remove`、`purge` 同样带条件。创建仍经 `write` 的 CAS 0 与既有 `idempotencyKey`，不把创建重试变成更新。持久窄口必须交付 `{ id, value, shape, at }`，校验正文与行身份一致；正文与索引版本不一致时有界失败，不盲重试或装入缓存。
+
+每条记录只保留最后操作的 ID、原领域版本、命令种类和规范输入。输入比较包含正文、origin、meta 与批准来源，不包含 signal 或 SDK 生成的时间。相同操作/原版本/输入返回已提交结果；相同 ID 改输入拒绝；后续修改替换最后操作后，旧重试因版本不符冲突。删除命令仅比较删除参数，墓碑不保留已删正文、meta 或含正文的旧操作输入。signal 贯穿 Registry 异步准备，最终 Host commit 派发前取消为零目标写；commit 已派发则按结果返回已提交事实或待确认失败，取消不伪装回滚。
+
+候选决定携候选领域版本；合并另携目标版本及完整变更，经同一正式写门一次更新，再补交候选关联。决定占用不额外推进公开版本，完成决定推进一次。导入仍只创建，不覆盖现有条目，逐条走 CAS 0；批量删除逐条传入预览版本，不宣称跨记录原子性。候选的完整形成协议与批次管理在后续片接入。
+
+允许文件为 `memory/core/memory.ts`、该目录下按完整职责确有必要的内部文件、`candidates.ts` / `export.ts` 的现役调用适配、`runtime/core/registry-store.ts` 的形状及一致读取窄口，以及对应现有/新增行为测试。装配、公开 barrel、API 快照由统筹单独接线。本片定向测试以 `--maxWorkers=2` 运行，包含真实 Node Host 的双进程观察屏障、提交前后取消、重启补交和 Registry 读写屏障；不调用模型、不操作真实 Home。统筹负责完整构建、独立复核和本片提交/PR；执行位不自行提交，避免混入其他切片。
+
+### S1 并行职责：分类与策略计算
+
+分类载体为 `meta.classification = { scenes: string[], lifecycle: string, extra? }`，类型继续只存 `meta.kind`。字典声明 scenes/kinds/lifecycles 与可选维度的稳定 ID、label、enabled/default，生命周期值映射 session/expiry/persistent；附加维度声明 one/many。显示名变化不换 ID。停用值退出任务读取、形成、新保存和晋升，原件仍可授权管理读取、删除或由人改类；不自动删除或映射成 common。未知存量分类不暗填默认。
+
+`core/policy.ts` 拥有完整的校验与策略求解职责；不独立建包、服务、DSL 或动态 registry。`compileMemoryPolicy` 绑定装配根提供的 appId 和已装能力，产出分类校验与 `resolve`。调用 consumer/currentScene 由可信 facade 绑定；本次 currentScene 决定匹配行，条目的多场景标签只参与可见集合过滤，不将不适用场景的规则交进来。common 没有特殊放权语义。
+
+动作区分 save/propose/accept/promote/read/manage-read/delete；编辑、恢复、改类经 save 及对应扩权批准。off 保留授权管理读/删；manual 无自动形成，矩阵可允许可信显式保存/接受和 explicit read；reviewed 可形成候选并 task/explicit read；assisted 另可策略晋升。resident 要显式选择具体条目，不能从整类推断。没有匹配行/default 则业务动作关闭；默认配方和矩阵许可仍受 Host/角色/使用方/总开关求交。
+
+精确行先覆盖默认配方中显式给出的字段，再对同时命中的精确行求交；动作/可见值取交集、deny 优先、审批更严、预算较小、同方式 TTL 较短。潜在重叠的算法或保留方式冲突在编译配置时失败，不能依赖行顺序。数值默认属于 memory，场景可变上限进配置；身份、唯一写口、来源核验、CAS、期限与撤权不能被策略计算关闭。
+
+该并行执行位只改 `memory/core/policy.ts` 及定向行为测试；统筹接 `config.memory`、公开导出和生产门。先测规则不是 SDK 公共调用完成；最终必须通过两种 App 自定义分类、无匹配拒绝、多值场景不串类、上位禁止不被放宽、缺能力装配失败及重启后的真实消费者链验证。策略函数本身无 I/O；失败返回既有稳定配置/元数据错误，取消与提交事实仍由写入用例负责。
+
+验收引用消费 spec，不重复维护编号清单：写门/生命周期对应 MEM-01～05、08/09/18/20/24～29/34/35/40；形成对应 MEM-01/02/12/13/21/24/30/31/34/35；读取/回执对应 MEM-05～07/13/14/16/20/26/27/29/32/33；合同与公开包对应 MEM-22/23，完整质量/成本/用户控制对应 MEM-36～39。MEM-10/11/19 属 P1。
+
+工程验证按改动选择既有 memory/候选/Host 并发与故障测试，新增断言走生产入口；不能只检源码字符串。必须覆盖真实 Node Host 的重启、跨进程冲突、替换生效点中断、删除与迟到形成、包外两种 App 分类装配和所有同步消费者的异步采用。最终干净包走公开入口；涉及 Tauri 的查询/存储需真实 Host 证据，Mock 不代替。
+
+当前仓库命令：定向 `pnpm exec vitest run <相关测试文件>`、`pnpm exec tsc -p tsconfig.typecheck.json --noEmit`、`pnpm build`、`pnpm quality:consumer`；集成后按原要求执行 `pnpm quality`。`quality` 稳定子集不直接选择全部 memory 测试，不能省略专项。本轮 C0 仅校验文档 diff/链接，未运行上述实现验证。
+
+完成记录分别写工程结果、Molis 最终 App 实操和用户验收。C0/Q0 已完成；本次 C0 交付只包含合同。S1/M1 及后续分类实现分别交付，审查中发现的恢复问题解决并完成最终验证后再交付对应片。具体任务状态与证据只回填消费 spec §13。没有真实模型/Host 的 B0/B1/B2 成对任务序列与全部成本，不宣称更精准或更省 token；MEM-37/39 的人工判断不能以自动测试替代。
