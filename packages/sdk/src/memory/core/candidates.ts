@@ -1,3 +1,4 @@
+import { snapshotMemoryContent } from "./content.js";
 import { createPrologueError, stableStringify, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import {
   assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation,
@@ -252,6 +253,11 @@ class CandidateRecords {
 class CandidateView implements CandidateBox {
   private readonly memory: ReturnType<MemoryStoreOwner["bind"]>;
   constructor(private readonly records: CandidateRecords, private readonly access: MemoryAccess) { this.memory = records.input.memory.bind(access); }
+  private checkSettlementContent(row: StoredCandidate): void {
+    const { decision, ...content } = row;
+    snapshotMemoryContent(content, this.access.contentLimits);
+    if (decision !== undefined) snapshotMemoryContent(decision, this.access.contentLimits);
+  }
   guardFor = (row: StoredCandidate, action: MemoryAccessRequest["action"], meta = row.meta): (() => Promise<void>) => {
     const target = memoryAccessTarget({ ...view(row), meta });
     const before = memoryAccessTarget(view(row));
@@ -259,15 +265,17 @@ class CandidateView implements CandidateBox {
   };
   settle = async (row: StoredCandidate, text: string, approvedBy: MemoryApproval,
     options: MemoryMutationOptions, change: { readonly origin?: string; readonly meta?: MemoryMeta }): Promise<MemoryEntry> => {
+    this.checkSettlementContent(row);
     const state = approvedBy.by === "person" ? "accepted" : "promoted";
     const { approvedBy: _ignored, ...meta } = change.meta ?? row.meta;
-    const content = JSON.parse(stableStringify({ text, origin: change.origin?.trim() ? change.origin : row.origin, meta: { ...meta, approvedBy } })) as MemoryChange & { origin: string; meta: MemoryMeta };
+    const content = snapshotMemoryContent({ text, origin: change.origin?.trim() ? change.origin : row.origin, meta: { ...meta, approvedBy } }, this.access.contentLimits);
     assertMemoryMeta(content.meta);
     const action = approvedBy.by === "person" ? "accept" : "promote";
     const guard = this.guardFor(row, action, content.meta);
     const write = { idempotencyKey: `candidate.${row.id}`, scope: row.scope, owner: row.owner,
       text: content.text, origin: content.origin, tags: row.tags, meta: content.meta,
       ...(options.signal === undefined ? {} : { signal: options.signal }) };
+    snapshotMemoryContent(write, this.access.contentLimits, { signal: true });
     if (row.decision === undefined) await this.records.input.memory.checkWrite(write, this.access, action);
     row = await this.records.reserve(row, { state, ...content }, options, guard);
     // An existing reservation still reconciles through the one formal writer.
@@ -278,6 +286,9 @@ class CandidateView implements CandidateBox {
     return this.records.finish(row, entry, state, guard);
   };
   close = async (ref: ExactRef<"memory-candidate">, state: "discarded" | "expired", options: MemoryMutationOptions): Promise<ScopedCandidate> => {
+    ref = snapshotMemoryContent(ref, this.access.contentLimits);
+    options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
+    assertMemoryMutation(options);
     let row = await this.records.load(ref);
     this.access.assertManagement();
     const guard = this.guardFor(row, "delete");
@@ -305,8 +316,9 @@ class CandidateView implements CandidateBox {
     async propose(...args: Parameters<CandidateBox["propose"]>): Promise<ScopedCandidate> {
       let [request] = args;
       this.access.assertAvailable();
+      request = snapshotMemoryContent(request, this.access.contentLimits);
       request = { ...request, meta: this.access.prepareNew(request.meta ?? {}) };
-      request = JSON.parse(stableStringify(request)) as typeof request;
+      request = snapshotMemoryContent(request, this.access.contentLimits);
       return this.records.enqueue(async () => {
         if (!request.text.trim() || !request.origin.trim()) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory candidate needs text and origin.");
         const { approvedBy: _ignored, ...meta } = request.meta ?? {};
@@ -350,15 +362,19 @@ class CandidateView implements CandidateBox {
     async accept(...args: Parameters<CandidateBox["accept"]>): Promise<MemoryEntry> {
       let [ref, options, change = {}] = args;
       this.access.assertManagement();
+      ref = snapshotMemoryContent(ref, this.access.contentLimits);
+      options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
       assertMemoryMutation(options);
-      options = { ...options }; change = JSON.parse(stableStringify(change)) as typeof change;
+      options = { ...options }; change = snapshotMemoryContent(change, this.access.contentLimits);
       return this.records.enqueue(async () => { const row = await this.records.load(ref); return this.settle(row, change.text?.trim() || row.text, { by: "person" }, options, change); });
     }
     async promote(...args: Parameters<CandidateBox["promote"]>): Promise<MemoryEntry> {
       let [ref, by, options, change = {}] = args;
       this.access.assertManagement();
+      ref = snapshotMemoryContent(ref, this.access.contentLimits);
+      options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
       assertMemoryMutation(options);
-      options = { ...options }; by = { ...by }; change = JSON.parse(stableStringify(change)) as typeof change;
+      options = { ...options }; by = snapshotMemoryContent(by, this.access.contentLimits); change = snapshotMemoryContent(change, this.access.contentLimits);
       return this.records.enqueue(async () => {
         const row = await this.records.load(ref);
         const approvedBy = { by: "policy" as const, policy: by.policy, version: by.version };
@@ -369,15 +385,19 @@ class CandidateView implements CandidateBox {
     async settleInto(...args: Parameters<CandidateBox["settleInto"]>): Promise<MemoryEntry> {
       let [ref, target, by, options] = args;
       this.access.assertManagement();
+      ref = snapshotMemoryContent(ref, this.access.contentLimits);
+      options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
       assertMemoryMutation(options);
+      target = snapshotMemoryContent(target, this.access.contentLimits);
       assertMemoryMutation({ ...options, expectedVersion: target.expectedVersion });
       assertMemoryChange(target.change);
       ref = validateExactRef(ref, "memory-candidate");
       const targetRef = validateExactRef(target.ref, "memory");
       if (targetRef.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory mutation needs its canonical reference.");
-      options = { ...options }; by = { ...by }; target = { ...target, ref: targetRef, change: JSON.parse(stableStringify(target.change)) as MemoryChange };
+      options = { ...options }; by = snapshotMemoryContent(by, this.access.contentLimits); target = { ...target, ref: targetRef, change: JSON.parse(stableStringify(target.change)) as MemoryChange };
       return this.records.enqueue(async () => {
         let row = await this.records.load(ref);
+        this.checkSettlementContent(row);
         assertMemoryMeta({ approvedBy: by });
         await this.memory.hydrate([{ scope: row.scope, owner: row.owner }]);
         const entry = await this.memory.get(target.ref);
@@ -395,6 +415,7 @@ class CandidateView implements CandidateBox {
         const guard = this.guardFor(row, action, change.meta);
         if (row.decision === undefined) await this.records.input.memory.checkUpdate(target.ref, change,
           { ...options, expectedVersion: target.expectedVersion }, this.access, action);
+        snapshotMemoryContent({ text: row.text, origin: row.origin, tags: row.tags, meta: row.meta, change, by }, this.access.contentLimits);
         row = await this.records.reserve(row, { state, entryId: target.ref.id, expectedVersion: target.expectedVersion, change }, options, guard);
         const reservedAt = this.records.versions.get(row.id) ?? 0;
         let updated: MemoryEntry;
@@ -422,10 +443,12 @@ class CandidateView implements CandidateBox {
     async purge(...args: Parameters<CandidateBox["purge"]>): Promise<void> {
       let [ref, options] = args;
       this.access.assertManagement();
+      ref = snapshotMemoryContent(ref, this.access.contentLimits);
+      options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
       assertMemoryMutation(options); options = { ...options };
       return this.records.enqueue(async () => {
         this.access.assertManagement();
-      assertMemoryMutation(options);
+        assertMemoryMutation(options);
         if (!this.records.held.has(ref.id)) return;
         const row = await this.records.load(ref);
         if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before purge.");

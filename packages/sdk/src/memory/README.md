@@ -58,3 +58,7 @@ App 在 `config.memory.limits` 设置 maxPageItems、maxScanRecords、maxBatchIt
 - **导出要脱敏。** 可选带不带正文；redaction-profile 是 standard 或 private。删一个 scope 要写原因，不静默清空。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+## 写前内容门
+
+所有新持久输入在序列化与候选决定占用前经过普通 JSON 快照、资源上限及共享 `HARD_SECRET_PATTERNS` 检查；模式不可关闭，不是通用秘密识别器。`config.memory.limits` 的 maxContentChars/maxContentDepth/maxContentNodes 默认由 Memory 的内容门定义，与召回预算独立；元数据原上限不变。导入先检查完整包，旧数据仍可读删。范围与真实 Host 验收见 [MEM-01 短合同](../../../../docs/slices/memory-strategy.md#mem-01-独立片写前硬秘密与有界数据检查)。

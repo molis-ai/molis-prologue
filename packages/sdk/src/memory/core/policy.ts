@@ -1,3 +1,4 @@
+import { DEFAULT_MEMORY_CONTENT_LIMITS, type MemoryContentLimits } from "./content.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 
 export type MemoryPreset = "off" | "manual" | "reviewed" | "assisted";
@@ -86,7 +87,7 @@ export interface MemoryPolicyRow extends MemoryPolicyRecipe {
   readonly id: string;
   readonly selector: MemoryPolicySelector;
 }
-export interface MemoryPolicyLimits {
+export interface MemoryPolicyLimits extends MemoryContentLimits {
   readonly maxExtraDimensions: number;
   readonly maxValuesPerDimension: number;
   readonly maxValuesPerMemory: number;
@@ -136,6 +137,7 @@ export interface CompiledMemoryPolicy {
   readonly appId: string;
   readonly version: number;
   readonly taxonomy: MemoryTaxonomy;
+  readonly contentLimits: MemoryContentLimits;
   readonly managementLimits: Pick<MemoryPolicyLimits, "maxPageItems" | "maxScanRecords" | "maxBatchItems">;
   /** Defaults apply to new writes only. Existing unknown/unclassified data is not silently adopted. */
   validateClassification(input: MemoryClassificationInput, purpose?: "write" | "existing"): ClassifiedMemory;
@@ -149,6 +151,7 @@ export const DEFAULT_MEMORY_POLICY_BUDGETS: MemoryPolicyBudgets = Object.freeze(
   maxCandidates: 100, maxScanned: 1000, maxItems: 8, budgetTokens: 2048, maxChars: 32768, timeoutMs: 10000,
 });
 export const DEFAULT_MEMORY_POLICY_LIMITS: MemoryPolicyLimits = Object.freeze({
+  ...DEFAULT_MEMORY_CONTENT_LIMITS,
   maxExtraDimensions: 8, maxValuesPerDimension: 128, maxValuesPerMemory: 20, maxRows: 128,
   maxPageItems: 100, maxScanRecords: 1000, maxBatchItems: 100,
 });
@@ -587,6 +590,8 @@ export function compileMemoryPolicy(input: MemoryPolicyConfig, requestedAssembly
     appId: assembly.appId,
     version: definition.config.version,
     taxonomy: definition.config.taxonomy,
+    contentLimits: Object.freeze({ maxContentChars: definition.limits.maxContentChars,
+      maxContentDepth: definition.limits.maxContentDepth, maxContentNodes: definition.limits.maxContentNodes }),
     managementLimits: Object.freeze({ maxPageItems: definition.limits.maxPageItems,
       maxScanRecords: definition.limits.maxScanRecords, maxBatchItems: definition.limits.maxBatchItems }),
     validateClassification: (value: MemoryClassificationInput, purpose?: "write" | "existing") => validateClassification(definition, value, purpose),

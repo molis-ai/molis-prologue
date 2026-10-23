@@ -1,3 +1,4 @@
+import { snapshotMemoryContent } from "./content.js";
 import { createPrologueError,isPrologueError,mintRef,stableStringify,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget,type MemoryAccess } from "./access.js";
 import {
@@ -29,6 +30,8 @@ export class MemoryMutations {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess, private readonly action: "save" | "accept" | "promote") {}
   prepareMemoryChange = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions) => {
     this.access.assertAvailable();
+    command = snapshotMemoryContent(command, this.access.contentLimits);
+    options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
     assertMemoryMutation(options);
     if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
     if (command.kind === "pause" && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
@@ -78,6 +81,11 @@ export class MemoryMutations {
       next = { ...rest, tombstoned: true, text: "", origin: "", tags: [], meta: {} };
     }
     if (writeMode === "replace") next = { ...next, supersedes: { ref: found.entry.ref, version: found.entry.version } };
+    if (action !== "delete") {
+      snapshotMemoryContent(next, this.access.contentLimits);
+      const creationInput = this.records.creations.get(ref.id);
+      if (creationInput !== undefined) snapshotMemoryContent(creationInput, this.access.contentLimits);
+    }
     const deletedIdentity = next.tombstoned ? found.deletedIdentity ?? Object.fromEntries(Object.entries(found.entry.meta).filter(([key]) => ["namespace", "kind", "classification", "sessionRef"].includes(key))) as MemoryDeletedIdentity : undefined;
     const guard = async (): Promise<void> => { await this.access.check({ action, target: memoryAccessTarget(next, deletedIdentity), before, ...(writeMode === undefined ? {} : { writeMode }) }); };
     await guard();
@@ -118,7 +126,9 @@ export class MemoryMutations {
   };
 
   enqueue = (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions): Promise<MemoryEntry> => {
-    ref = fixedMemoryRef(ref);
+    command = snapshotMemoryContent(command, this.access.contentLimits);
+    options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
+    ref = fixedMemoryRef(snapshotMemoryContent(ref, this.access.contentLimits));
     assertMemoryMutation(options);
     const meta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
     if (meta !== undefined) assertMemoryMeta(meta);
@@ -129,11 +139,13 @@ export class MemoryMutations {
 
   normalizeCreation(request: MemoryInput): MemoryInput {
     this.access.assertAvailable();
+    request = snapshotMemoryContent(request, this.access.contentLimits, { signal: true });
     assertMemoryWriteMode(request);
     const meta = this.access.prepareNew(request.meta ?? {});
     assertMemoryMeta(meta);
-    return { ...JSON.parse(stableStringify({ ...request, meta, signal: undefined })) as MemoryInput,
-      ...(request.signal === undefined ? {} : { signal: request.signal }) };
+    const { signal, ...content } = request;
+    return { ...snapshotMemoryContent({ ...content, meta }, this.access.contentLimits),
+      ...(signal === undefined ? {} : { signal }) };
   }
 
   prepareCreation = async (request: MemoryAppendInput | MemoryKeyCreateInput) => {
@@ -219,9 +231,9 @@ export class MemoryMutations {
   }
 
   async checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<void> {
-    ref = fixedMemoryRef(ref);
-    const fixed = JSON.parse(stableStringify(change)) as MemoryChange;
-    const condition = { ...options };
+    ref = fixedMemoryRef(snapshotMemoryContent(ref, this.access.contentLimits));
+    const fixed = snapshotMemoryContent(change, this.access.contentLimits);
+    const condition = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
     await this.records.enqueueCreation(async () => { await this.prepareMemoryChange(ref, { kind: "update", change: fixed }, condition); });
   }
 
@@ -264,7 +276,8 @@ export class MemoryMutations {
       { readonly status: "completed"; readonly version: number } | { readonly status: "already-absent" }
     > {
       this.access.assertManagement();
-      ref = fixedMemoryRef(ref);
+      ref = fixedMemoryRef(snapshotMemoryContent(ref, this.access.contentLimits));
+      options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
       assertMemoryMutation(options);
       options = { ...options };
       return this.records.enqueueCreation(async () => {
