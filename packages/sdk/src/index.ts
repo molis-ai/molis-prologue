@@ -866,6 +866,8 @@ export type {
   MemoryAuthorizationRequest,
   MemoryRecallAuthorizationRequest,
   MemoryRecallGrant,
+  MemoryManagementAuthorizationRequest,
+  MemoryManagementGrant,
   MemoryAccessTarget,
   MemorySessionState,
   MemoryPreset,

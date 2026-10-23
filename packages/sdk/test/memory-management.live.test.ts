@@ -26,6 +26,10 @@ async function ready(options: { root?: string; version?: number; limits?: Memory
   const grants = { enabled: true, hiddenNamespace: false };
   const runtime = await createRuntime({ app: { appId: "prologue.management-test", appVersion: "0.1.0" }, host, config: { memory: { ...policy(options.version), ...(options.limits === undefined ? {} : { limits: options.limits }) } }, memoryAuthority: {
     defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" },
+    authorizeManagement: async (request) => ({ allowed: grants.enabled && request.appId === "prologue.management-test"
+      && ["manager", "other-manager"].includes(request.context.consumer) && request.context.purpose === "management"
+      && request.context.currentScene === "coding" && request.scope === "user" && ["alice", "bob"].includes(request.owner),
+      storageCost: "visible" }),
     authorize: async (requests) => grants.enabled && requests.every((request) => request.appId === "prologue.management-test"
       && ["manager", "other-manager"].includes(request.context.consumer) && request.context.purpose === "management"
       && request.target.scope === "user" && ["alice", "bob"].includes(request.target.owner)
@@ -393,7 +397,11 @@ describe("bounded memory management", () => {
       } } : {}),
       put: async () => { throw new Error("No write expected"); }, purge: async () => { throw new Error("No purge expected"); },
     }, binding: { appId: "prologue.management-test", context: { consumer: "manager", currentScene: "coding", purpose: "management" },
-      policy: policy(), authority: { authorize: async (requests) => requests.every((request) => request.target.owner === "alice" && request.context.consumer === "manager") } } });
+      policy: policy(), authority: {
+        authorizeManagement: async (request) => ({ allowed: request.appId === "prologue.management-test"
+          && request.scope === "user" && request.owner === "alice" && request.context.consumer === "manager"
+          && request.context.currentScene === "coding" && request.context.purpose === "management" }),
+        authorize: async (requests) => requests.every((request) => request.target.owner === "alice" && request.context.consumer === "manager") } } });
     await expect(memory.page(scope)).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
     expect(lists).toBe(0);
     expect(scans).toBe(0);
