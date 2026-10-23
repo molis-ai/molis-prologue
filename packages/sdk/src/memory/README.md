@@ -46,11 +46,13 @@ App 声明单值域并通过矩阵分别许可创建与覆盖。write 的 append
 
 ## 分类管理
 
-精确引用召回由 [S3-C1 短合同](../../../../docs/slices/memory-strategy.md#s3-c1有界精确引用召回) 定义：`references` 按 App 指定顺序读取并去重，复用有界召回的权限、分类、生命周期、版本及成本检查，不扫描整个范围。`resident` 必须指定具体引用；空数组零存储读取，resident 许可不能用于 list 枚举。引用读取无需 keyword/vector 排序器，Run 内多策略组合仍待接线。
+精确引用召回由 [S3-C1 短合同](../../../../docs/slices/memory-strategy.md#s3-c1有界精确引用召回) 定义：`references` 按 App 指定顺序读取并去重，复用有界召回的权限、分类、生命周期、版本及成本检查，不扫描整个范围。`resident` 必须指定具体引用；空数组零存储读取，resident 许可不能用于 list 枚举。引用读取无需 keyword/vector 排序器。
+
+Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按各自读取模式重读并求有效条数、字符和 token 上限交集，再按来源顺序去重装入同一 Context 预算，不能给每个来源重复发放分类或 App 的完整额度。最终使用时由内部混合读取窄口统一核验当前 grant。App 选择来源、skip 及更紧的字符/token 上限，不能借组合扩大分类或权限。公开 `getMany` 及 `toContextItems` 返回形状不变，运行中 expand 未接通，详见 [S3-C2a 短合同](../../../../docs/slices/memory-strategy.md#s3-c2a同一-run-的开场读取组合)。
 
 可信来源候选由 [S2 首片短合同](../../../../docs/slices/memory-strategy.md#s2-首片可信来源候选与可恢复提议) 定义：propose 的必填操作身份和 CAS 负责幂等，可信 MemorySourcePort 解析稳定事件/版本并复核撤回与遗忘。来源原文不重复落入候选；候选保留必要身份及接受后的正式 entry 关联。原件与遗忘抑制仍由 App 现有主人维护，不增加 SDK 来源账；未装配的带来源操作不可用，人工管理旧候选仍可进行。extractor、生产 App 适配与正式来源全链撤销仍是后续 P0。
 
-有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 仅带 receiptId/outcome/安全错误码；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；resident/task/expand 组合及异步自定义 recaller 槽仍待后续 S3-C 接线，既有 list/hydrate 不因本片而变成有界检索。
+有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 仅带 receiptId/outcome/安全错误码；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；运行中 expand 及异步自定义 recaller 槽仍待后续 S3-C 接线，既有 list/hydrate 不因本片而变成有界检索。
 
 停用与恢复切片沿现有修改主人区分 paused（依据待复核）和 disabled（显式停用）；公开命令、shape 6、状态转换与旧 writer 拒绝以 [状态短合同](../../../../docs/slices/memory-strategy.md#s1-停用与恢复独立交付) 为准。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
 

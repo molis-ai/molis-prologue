@@ -5,6 +5,7 @@
  * 具名装配相以后，那些局部变量就收在这里：一个成员固定、有类型的环境，各相通过返回值按顺序构造，入参只接已经装配的字段。
  */
 
+import type { RunMemoryBinding } from "./agent-memory-context.js";
 import type { CreateRuntimeInput, Runtime, RuntimeState } from "./runtime.js";
 import type { ContinuationDriver } from "./continuations.js";
 import type { ParkedRuns } from "./run-parking.js";
@@ -294,7 +295,7 @@ export interface RuntimeScope {
   readonly characters: CharacterRegistry;
   readonly memory: MemoryStore;
   readonly bindMemory: Runtime["bindMemory"];
-  readonly bindRunMemory: (context: MemoryCallerContext, config: ResolvedConfig["memory"]) => MemoryStore;
+  readonly bindRunMemory: (context: MemoryCallerContext, config: ResolvedConfig["memory"]) => RunMemoryBinding;
   readonly assertMemoryVersions: (entries: readonly { readonly id: string; readonly version: number }[]) => void;
   readonly memoryCandidates: CandidateBox;
   readonly artifacts: ArtifactRegistry;

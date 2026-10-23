@@ -46,9 +46,13 @@ async function fixture() {
   const canonical = entries.map((entry) => contextItem({ source: "memory-recall", origin: entry.origin, text: entry.text,
     memory: { receiptId: "selection-1", ref: entry.ref, version: entry.version } }));
   const fences: string[][] = [];
-  const memory = createRunMemoryContext({ memory: runtime.memory, readMode: "explicit",
+  const memory = createRunMemoryContext({ checkReads: async (carried) => {
+      const current = await runtime.memory.getMany(carried.map((one) => one.ref), { readMode: "explicit" });
+      expect(current.map((one) => [one.ref.id, one.version])).toEqual(carried.map((one) => [one.ref.id, one.version]));
+    },
     selected: { items: canonical, budgetTokens: 2000,
-      choice: { method: "pinned", segmentation: "given", injected: entries.map((one) => ({ id: one.ref.id, version: one.version })), omitted: [], unavailable: [] } },
+      reads: canonical.map((one) => ({ reference: one.memory!, readMode: "explicit" })),
+      choices: [{ receiptId: "selection-1", choice: { method: "pinned", segmentation: "given", injected: entries.map((one) => ({ id: one.ref.id, version: one.version })), omitted: [], unavailable: [] } }] },
     counter: { basis: "conservative-estimate", count: (text) => ({ tokens: text.length, basis: "conservative-estimate" }) },
     assertVersions: (current) => fences.push(current.map((one) => one.id)),
   });

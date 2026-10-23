@@ -17,7 +17,6 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { acceptSessionInjection } from "./session-injection.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
-import type { MemoryStore } from "../../memory/core/index.js";
 import type { SourceRegistry } from "../../source/core/index.js";
 import { historyFromTurns, createConservativeCounter } from "../../context/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
@@ -29,7 +28,7 @@ import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "./ag
 import { freezePolicy } from "../../effect-policy/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { admitAgentStart } from "./agent-run-admission.js";
-import { chooseMemory, createRunMemoryContext, type SelectedRunMemory } from "./agent-memory-context.js";
+import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type SelectedRunMemory } from "./agent-memory-context.js";
 import { parkedRunCheck } from "./run-parking.js";
 import { bindAgentTools, freezeAgentRecipe } from "./agent-run-recipe.js";
 import { wireRunCollaborators } from "./agent-run-collaborators.js";
@@ -132,7 +131,7 @@ async function gatherPersona(input: {
 
 async function gatherMaterial(input: {
   readonly frozen: ReturnType<typeof freezeStart>;
-  readonly memory: MemoryStore | undefined;
+  readonly memory: RunMemoryBinding | undefined;
   readonly receiptId: string;
   readonly sources: SourceRegistry;
   readonly artifacts: ArtifactRegistry;
@@ -403,9 +402,9 @@ async function startAgentRunHere(
   });
   const counting = input.contextTokenCounter ?? createConservativeCounter();
   const tokenCounter = Object.freeze({ basis: counting.basis, count: counting.count.bind(counting) });
-  const memoryContext = createRunMemoryContext({ selected, memory: tools.runMemory, counter: tokenCounter,
+  const memoryContext = createRunMemoryContext({ selected, checkReads: tools.runMemory?.checkReads, counter: tokenCounter,
     ...(config.memory.budgets?.budgetTokens === undefined ? {} : { budgetTokens: config.memory.budgets.budgetTokens }),
-    readMode: frozen.memory.readMode ?? "task", assertVersions: scope.assertMemoryVersions });
+    assertVersions: scope.assertMemoryVersions });
   const mounted = [...searched, ...textMounted];
   /*
    * 已接受的注入**进这一轮的包**。Session 那一层只把它们并进 Run 记录
@@ -541,7 +540,7 @@ async function startAgentRunHere(
 
   const assembledContext = await packFor(runCells.character);
   // 记下这一跑实际用了哪几条记忆：窗口放不下而被丢掉的，算“没放下”。
-  const memoryUsed = memoryContext.choice(assembledContext.pack);
+  const memoryUsed = memoryContext.choices(assembledContext.pack);
 
   /*
    * 打好的包分两段。
