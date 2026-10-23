@@ -80,7 +80,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     host.storage.commit = async (input) => { writes++; return commit(input); };
     const input = request("memory");
     Object.defineProperty(input, field, { enumerable: true, get() { invoked++; return field === "kind" ? "memory" : field === "owner" ? "alice" : () => classification; } });
-    await expect(maintenance.adoptLegacy(input)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    await expect(maintenance.adoptStorage(input)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     expect(invoked).toBe(0); expect(writes).toBe(0);
   });
 
@@ -89,7 +89,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const old = formal("old.formal", { meta: { kind: "convention", source: "said", basis: "explicit", evidence: [{ kind: "quote", text: "private evidence" }], expiresAtMs: 1 },
       paused: { reason: "person paused", atMs: 150 }, creationInput: "original idempotent input" });
     const id = await seed(first.runtime, "memory", 2, old);
-    const result = await first.maintenance.adoptLegacy(request("memory", { classify: (record: MemoryAdoptionRecord) => {
+    const result = await first.maintenance.adoptStorage(request("memory", { classify: (record: MemoryAdoptionRecord) => {
       seen.push(record); return { scenes: ["legacy"], lifecycle: "expires" };
     } }));
     expect(result).toMatchObject({ outcome: "completed", exhausted: true, issues: [], items: [{ version: 4, fromShape: 2, toShape: 7, outcome: "adopted" }] });
@@ -104,7 +104,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const entry = await reopened.runtime.memory.get({ kind: "memory", id: old.id, revision: 1 });
     expect(entry).toMatchObject({ text: old.text, version: 4, paused: { reason: "person paused", atMs: 150 }, meta: { expiresAtMs: 1 } });
     let remapped = false;
-    const again = await reopened.maintenance.adoptLegacy(request("memory", { classify: () => { remapped = true; return classification; } }));
+    const again = await reopened.maintenance.adoptStorage(request("memory", { classify: () => { remapped = true; return classification; } }));
     expect(again.items[0]?.outcome).toBe("current"); expect(remapped).toBe(false);
     expect((await stored(reopened.runtime, "memory", id)).row?.version).toBe(adopted.row?.version);
   });
@@ -115,7 +115,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
       state, settledAtMs: 200, ...(["accepted", "promoted"].includes(state) ? { entryId: "old.formal" } : {}), decision: { input: `legacy ${state} body` },
     }));
     const ids = await Promise.all(rows.map((row) => seed(runtime, "memory-candidate", 1, row)));
-    const page = await maintenance.adoptLegacy(request("memory-candidate"));
+    const page = await maintenance.adoptStorage(request("memory-candidate"));
     expect(page.outcome).toBe("completed"); expect(page.items).toHaveLength(4);
     for (const [at, old] of rows.entries()) {
       const result = await stored(runtime, "memory-candidate", ids[at]!);
@@ -135,7 +135,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (input) => { writes += 1; return commit(input); };
     for (const kind of ["memory-candidate", "memory"] as const) {
-      const page = await maintenance.adoptLegacy(request(kind));
+      const page = await maintenance.adoptStorage(request(kind));
       expect(page).toMatchObject({ outcome: "partial", items: [{ outcome: "needs-reconcile" }] });
     }
     expect(writes).toBe(0);
@@ -146,7 +146,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const { runtime, maintenance } = await ready();
     const old = formal("unknown-kind", { text: `sk-${"a".repeat(48)}`, meta: { kind: "retired-kind", source: "manual" } });
     const id = await seed(runtime, "memory", 2, old);
-    const page = await maintenance.adoptLegacy(request("memory", { classify: () => undefined }));
+    const page = await maintenance.adoptStorage(request("memory", { classify: () => undefined }));
     expect(page.items[0]?.outcome).toBe("adopted");
     expect((await stored(runtime, "memory", id)).value).toEqual(old);
   });
@@ -155,7 +155,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const { runtime, maintenance } = await ready();
     await seed(runtime, "memory", 2, formal("a-valid"));
     const bad = await seed(runtime, "memory", 2, formal("b-bad"));
-    const page = await maintenance.adoptLegacy(request("memory", { classify: (record: MemoryAdoptionRecord) => record.ref.id === "b-bad"
+    const page = await maintenance.adoptStorage(request("memory", { classify: (record: MemoryAdoptionRecord) => record.ref.id === "b-bad"
       ? { scenes: ["unknown"], lifecycle: "lasting" } : classification }));
     expect(page.outcome).toBe("partial"); expect(page.items[0]?.outcome).toBe("adopted"); expect(page.issues).toHaveLength(1);
     expect((await stored(runtime, "memory", bad)).row?.metadata.shape).toBe(2);
@@ -167,7 +167,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const bad = await seed(runtime, "memory", 2, formal("bad", { owner: "alice", version: 0 }));
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (input) => { writes += 1; return commit(input); };
-    const page = await maintenance.adoptLegacy(request("memory"));
+    const page = await maintenance.adoptStorage(request("memory"));
     expect(page).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "MEMORY_NOT_ACCEPTED" }, { code: "REGISTRY_SHAPE_AHEAD" }] });
     expect(JSON.stringify(page)).not.toContain("Original person statement"); expect(writes).toBe(0);
     expect((await stored(runtime, "memory", bad)).row?.metadata.shape).toBe(2);
@@ -178,9 +178,9 @@ describe("explicit offline memory adoption on real Node storage", () => {
     await seed(runtime, "memory", 2, formal("lost-receipt"));
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (input) => { writes += 1; await commit(input); throw new Error("lost receipt"); };
-    const result = await maintenance.adoptLegacy(request("memory"));
+    const result = await maintenance.adoptStorage(request("memory"));
     expect(result.items[0]?.outcome).toBe("adopted"); expect(writes).toBe(1);
-    expect((await maintenance.adoptLegacy(request("memory"))).items[0]?.outcome).toBe("current"); expect(writes).toBe(1);
+    expect((await maintenance.adoptStorage(request("memory"))).items[0]?.outcome).toBe("current"); expect(writes).toBe(1);
   });
 
   it("uses the originally observed at when another Runtime commits during classification authorization", async () => {
@@ -191,9 +191,9 @@ describe("explicit offline memory adoption on real Node storage", () => {
     } } });
     const id = await seed(first.runtime, "memory", 2, formal("concurrent"));
     const other = await ready({ root: first.root }); hold = true;
-    const pending = first.maintenance.adoptLegacy(request("memory"));
+    const pending = first.maintenance.adoptStorage(request("memory"));
     await gate.entered;
-    const winner = await other.maintenance.adoptLegacy(request("memory", { classify: () => undefined }));
+    const winner = await other.maintenance.adoptStorage(request("memory", { classify: () => undefined }));
     expect(winner.items[0]?.outcome).toBe("adopted"); gate.release();
     expect((await pending).items[0]?.outcome).toBe("conflict");
     expect((await stored(other.runtime, "memory", id)).value.meta).not.toHaveProperty("classification");
@@ -204,9 +204,9 @@ describe("explicit offline memory adoption on real Node storage", () => {
     await seed(runtime, "memory", 2, formal("a")); await seed(runtime, "memory", 2, formal("b"));
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (input) => { const receipt = await commit(input); writes += 1; if (writes === 1) abort.abort(); return receipt; };
-    const partial = await maintenance.adoptLegacy(request("memory", { signal: abort.signal }));
+    const partial = await maintenance.adoptStorage(request("memory", { signal: abort.signal }));
     expect(partial).toMatchObject({ outcome: "cancelled", exhausted: false, items: [{ outcome: "adopted" }] });
-    const resumed = await maintenance.adoptLegacy(request("memory"));
+    const resumed = await maintenance.adoptStorage(request("memory"));
     expect(resumed.items.map((one) => one.outcome)).toEqual(["current", "adopted"]); expect(writes).toBe(2);
   });
 
@@ -215,7 +215,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
       const { maintenance, host } = await ready({ authority: { authorizeManagement } as Partial<MemoryAuthority> });
       let scans = 0; const list = host.storage.list.bind(host.storage);
       host.storage.list = async (input) => { scans += 1; return list(input); };
-      await expect(maintenance.adoptLegacy(request("memory"))).rejects.toMatchObject({ code: authorizeManagement ? "MEMORY_SCOPE_DENIED" : "RUNTIME_MODULE_UNAVAILABLE" });
+      await expect(maintenance.adoptStorage(request("memory"))).rejects.toMatchObject({ code: authorizeManagement ? "MEMORY_SCOPE_DENIED" : "RUNTIME_MODULE_UNAVAILABLE" });
       expect(scans).toBe(0);
     }
     let allowed = true;
@@ -223,26 +223,26 @@ describe("explicit offline memory adoption on real Node storage", () => {
     await seed(runtime, "memory", 2, formal("revoke"));
     const commit = host.storage.commit.bind(host.storage);
     host.storage.commit = async (input) => { const receipt = await commit(input); allowed = false; return receipt; };
-    await expect(maintenance.adoptLegacy(request("memory"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await expect(maintenance.adoptStorage(request("memory"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
   });
 
   it("binds opaque page continuation to the original kind, owner and management context", async () => {
     const { runtime, maintenance } = await ready();
     await seed(runtime, "memory", 2, formal("a")); await seed(runtime, "memory", 2, formal("b"));
-    const first = await maintenance.adoptLegacy(request("memory", { limit: 1 }));
+    const first = await maintenance.adoptStorage(request("memory", { limit: 1 }));
     expect(first.exhausted).toBe(false);
     for (const changed of [{ kind: "memory-candidate" }, { owner: "bob" }]) {
-      await expect(maintenance.adoptLegacy({ ...request("memory"), cursor: first.cursor!, ...changed } as Parameters<typeof maintenance.adoptLegacy>[0])).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      await expect(maintenance.adoptStorage({ ...request("memory"), cursor: first.cursor!, ...changed } as Parameters<typeof maintenance.adoptStorage>[0])).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     }
-    const last = await maintenance.adoptLegacy(request("memory", { limit: 1, cursor: first.cursor }));
+    const last = await maintenance.adoptStorage(request("memory", { limit: 1, cursor: first.cursor }));
     expect(last).toMatchObject({ exhausted: true, outcome: "completed", items: [{ outcome: "adopted" }] });
   });
 
   it("fixes the adoption scope and classification callback before entering the existing owner queue", async () => {
     const { runtime, maintenance } = await ready();
     const id = await seed(runtime, "memory", 2, formal("queued-input"));
-    const input: Parameters<typeof maintenance.adoptLegacy>[0] & { owner: string } = request("memory");
-    const pending = maintenance.adoptLegacy(input);
+    const input: Parameters<typeof maintenance.adoptStorage>[0] & { owner: string } = request("memory");
+    const pending = maintenance.adoptStorage(input);
     input.owner = "bob";
     const page = await pending;
     expect(page.items[0]?.outcome).toBe("adopted");
@@ -270,7 +270,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const before = await maintenance.verifyAdoption({ scopes: [scope] });
     expect(before.outcome).toBe("incomplete");
     expect((await maintenance.verifyAdoption({ scopes: [scope], cursor: before.cursor! })).outcome).toBe("needs-reconcile");
-    await maintenance.adoptLegacy(request("memory"));
+    await maintenance.adoptStorage(request("memory"));
     expect((await maintenance.verifyAdoption({ scopes: [scope] })).outcome).toBe("complete");
   });
 
@@ -311,7 +311,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const old = formal("domain-tombstone", { tombstoned: true });
     const id = await seed(runtime, "memory", 2, old);
     expect((await maintenance.verifyAdoption({ scopes: [scope] })).outcome).toBe("incomplete");
-    const adopted = await maintenance.adoptLegacy(request("memory"));
+    const adopted = await maintenance.adoptStorage(request("memory"));
     expect(adopted.items[0]?.outcome).toBe("adopted");
     expect((await stored(runtime, "memory", id)).value).toEqual({ ...old, deletedIdentity: { kind: "convention" } });
     await runtime.memory.hydrate([scope]);
@@ -324,7 +324,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const before = await stored(runtime, "memory", id);
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (input) => { writes += 1; return commit(input); };
-    expect(await maintenance.adoptLegacy(request("memory"))).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "MEMORY_NOT_ACCEPTED" }] });
+    expect(await maintenance.adoptStorage(request("memory"))).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "MEMORY_NOT_ACCEPTED" }] });
     expect((await maintenance.verifyAdoption({ scopes: [scope] })).outcome).toBe("needs-reconcile");
     expect(await stored(runtime, "memory", id)).toEqual(before); expect(writes).toBe(0);
   });
@@ -332,7 +332,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
   it("retains earlier receipts when the trusted classification callback fails", async () => {
     const { runtime, maintenance } = await ready();
     await seed(runtime, "memory", 2, formal("a")); const id = await seed(runtime, "memory", 2, formal("b"));
-    const result = await maintenance.adoptLegacy(request("memory", { classify: (record: MemoryAdoptionRecord) => {
+    const result = await maintenance.adoptStorage(request("memory", { classify: (record: MemoryAdoptionRecord) => {
       if (record.ref.id === "b") throw new Error("private App failure details"); return classification;
     } }));
     expect(result).toMatchObject({ outcome: "partial", items: [{ outcome: "adopted" }], issues: [{ code: "MEMORY_META_INVALID" }] });
@@ -348,7 +348,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
       host.storage.list = async (input) => { const page = await list(input); abort.abort(); return page; };
       host.storage.commit = async (input) => { writes += 1; return commit(input); };
       const result = verification ? await maintenance.verifyAdoption({ scopes: [scope], signal: abort.signal })
-        : await maintenance.adoptLegacy(request("memory", { signal: abort.signal }));
+        : await maintenance.adoptStorage(request("memory", { signal: abort.signal }));
       expect(result).toMatchObject({ outcome: "cancelled", exhausted: false }); expect(writes).toBe(0);
     }
   });

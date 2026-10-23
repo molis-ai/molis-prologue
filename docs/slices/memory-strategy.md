@@ -424,7 +424,9 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 
 ## 显式离线采用：保留旧记忆身份与已完成候选
 
-本刀落实 MEM-40 存量采用，不是在线编辑或导入。App 先停所有写主人、保留完整可回退副本并隔离旧 writer，再通过 `runtime.bindMemory(managementContext).adoptLegacy` 按 scope/owner、正式或候选类别逐页采用；完成后销毁维护 Runtime 并重开普通 Runtime。SDK 不在 hydrate 时迁移，不新增来源账、迁移状态 DB、索引或第二执行链。旧 753d 包忽略 shape 的真实行为与消费 App 启动保护分别验收；本入口不承诺阻止持有同磁盘权限的任意旧程序，兼容范围仍待消费方决定。
+公开维护命令统一命名为 `adoptStorage`，表达停写后显式采用存储；不保留旧名称别名。此命名收口只改模块命令、Runtime 绑定、公开声明及现役调用，不改变下述授权、格式、CAS、取消、逐页恢复与验证语义。消费 App 与 SDK 包须同步更新；沿现有采用专项、公开 API 快照和干净包验证，不新增兼容层或门禁例外。
+
+本刀落实 MEM-40 存量采用，不是在线编辑或导入。App 先停所有写主人、保留完整可回退副本并隔离旧 writer，再通过 `runtime.bindMemory(managementContext).adoptStorage` 按 scope/owner、正式或候选类别逐页采用；完成后销毁维护 Runtime 并重开普通 Runtime。SDK 不在 hydrate 时迁移，不新增来源账、迁移状态 DB、索引或第二执行链。旧 753d 包忽略 shape 的真实行为与消费 App 启动保护分别验收；本入口不承诺阻止持有同磁盘权限的任意旧程序，兼容范围按下文已确认的旧 Molis 入口边界执行。
 
 SDK 解析旧正式 shape 1/2 与旧候选 shape 1/2，保留 ref、领域 version、正文、出处、标签、来源、批准、原期限、状态、时间和已完成 entry 关联。旧候选没有领域 version 时沿现役读取语义取 1。App 的 classify 只收到已授权的引用、版本、状态及安全 meta 投影，不含正文、证据或旧操作输入；只可提供 classification，不能改变 kind、namespace、source 或期限，也不从正文猜场景/说话者。未分类或未知旧类别可保持未分类管理，不填 App 默认。已有采用形状只严格验证并返回 current，不能重新映射分类。
 

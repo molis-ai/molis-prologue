@@ -2712,7 +2712,7 @@ export interface Runtime {
     bindMemory(context: MemoryCallerContext): {
         readonly memory: MemoryStore;
         readonly candidates: CandidateBox;
-        adoptLegacy(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
+        adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
         verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
     };
     readonly memoryCandidates: CandidateBox;

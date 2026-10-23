@@ -370,7 +370,7 @@ export interface Runtime {
     readonly memory: MemoryStore;
     readonly candidates: CandidateBox;
     /** Explicit offline maintenance; stop all writers and reopen the Runtime afterward. */
-    adoptLegacy(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
+    adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
     /** Each page is independent; retain any earlier non-complete result. */
     verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
   };
