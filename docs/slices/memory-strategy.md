@@ -267,7 +267,7 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 **Registry 窄口。** scan(scope,{limit,cursor,signal}) 一次最多消费一页 Host 记录头，仅解密该 scope 的正文，并维持 metadata/body/metadata 同版本复核。返回 rows、continuation 与实际目录枚举/记录头读取/正文读取成本；允许空 rows 但仍有下一页。limit 约束消费的记录头数量，不是授权后的结果条数。取消停止后续读取，不改持久数据。既有 list 保留，page 不调用全量 list/hydrate，也不因本页缺席清共享缓存。
 
-**管理 page。** 查询有界过滤 scope/owner、namespace、场景、类型、生命周期、附加维度、来源以及现役 active/paused/expired/tombstone 状态。分页正文经 canonical 恢复、逐条过滤和最终整批授权/已观察版本检查；无权条目不返回，也不在 cursor 暴露其身份。可序列化 cursor 绑定规范查询、可信 App/consumer/scene/purpose 与 policy/taxonomy 版本，续页重新授权；跨页不是 MVCC，期间插入/删除不会被包装成一致快照。page 的结果条数和记录消费预算分开约束，耗尽返回 exhausted:false、stopped:limit 或 scan-limit 及 cursor；总量仅在本次调用未传 cursor 且本次穷尽授权枚举时 exact，续页到终点仍为 unknown，不提供跨页累计 count。所有底层枚举成本如实交还。
+**管理 page。** 查询有界过滤 scope/owner、namespace、场景、类型、生命周期、附加维度、来源以及现役 active/paused/expired/tombstone 状态。分页正文经 canonical 恢复、逐条过滤和最终整批授权/已观察版本检查；无权条目不返回，也不在 cursor 暴露其身份。可序列化 cursor 绑定规范查询、可信 App/consumer/scene/purpose 与 policy/taxonomy 版本，续页重新授权；跨页不是 MVCC，期间插入/删除不会被包装成一致快照。page 的结果条数和记录消费预算分开约束，耗尽返回 exhausted:false、stopped:limit 或 scan-limit 及 cursor；总量仅在本次调用未传 cursor 且本次穷尽授权枚举时 exact，续页到终点仍为 unknown，不提供跨页累计 count。底层枚举成本由同一读取链真实计数，仅在 App 明确授予存储工作量诊断权时交还；缺省隐藏，见下述查询范围门。
 
 **管理读一致性补充。** namespace 精确筛选保留现役身份语义：空串与缺省不同，null 仅选缺省；长度沿用记忆元数据校验。expired 筛选以本次 page 查询开始时的一次 Host 时钟快照为准，所有内部扫描页共用该时点；续页是新的查询时点，管理读取本身不因到期而失权。初筛授权后、最终整批授权前，对本页拟返回的有限集合再作一次 canonical 单条重读；已经缺失的条目不返回，版本变化整页拒绝。重读成本由同一 Registry 读链计数，不能按返回条数推断解密次数；最终授权后不再插入持久读取。App 的总页大小及扫描预算可以大于底层单页上限，管理层按每次至多 1000 个记录槽继续扫描，仍受原总预算限制。按明确 scope/ref 确认的单条缺失由唯一记录主人更新已有的缺失标记与单调性投影，阻止迟到回执返回已经观察到被清除的正文；不因不完整页缺席而清缓存。
 
@@ -276,6 +276,14 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 **可配与可换。** Host 的列表执行沿现有 host 槽；目录与正文不泄漏、授权、版本和取消边界不可配。管理 limit/扫描消费与批次上限属于 config.memory 的管理配置，由 App 收紧；不混用尚未实现的 S3 maxScanned/token 算法承诺。筛选、确认和重试界面归 Molis，本片提供公开 SDK 窄口。
 
 **验收与文件主人。** 覆盖多页、空匹配页、末条删除后续页、同存储重启、篡改/跨 kind 游标、跨 owner/namespace 不泄漏、真实底层成本、到期/撤权、并发版本冲突、固定预览后新增不受影响、批次中途取消及不明提交。真实 Node 磁盘、原生 Rust Storage、Tauri 适配边界和干净安装 SDK 均验证；不以 Mock 代替原生分页。Host 执行位拥有 node-storage/tauri-storage/testing memory-storage、原生 storage/command 和定向测试；管理执行位拥有 memory/core/management 与其测试；统筹拥有 Registry、scope、共享类型/装配/导出、文档及最终质量门。本片不调用外部模型，不操作真实 Home。
+
+### S1 管理查询范围与成本可见性（独立交付）
+
+`memory.page` 在任何 Host 时钟/存储读取前调用可信 `MemoryAuthority.authorizeManagement({ appId, context, scope, owner, filter })`。它是独立的管理查询许可，不能借用 task/explicit recall 的许可；off 仍允许获准管理。缺装配稳定 unavailable，拒绝稳定 scope denied，均零存储 I/O。scope、规范化 filter 和绑定 context 在首 await 前固定，交给 App 的投影与内部查询不共享可变对象。逐条及最终整批 manage-read 许可仍不可省略。
+
+该窄口复用 `{ allowed, storageCost?: "visible" | "redacted" }`，不是新策略槽。`visible` 明确授予本 App 存储工作量诊断权，可能包含其他 owner 的物理记录槽/目录量。开始与 canonical 重读完成后各检查一次查询范围；只有两次都明确 visible 才返回真实成本，否则 `scanned` 和全部 cost 字段为 unknown，end/scan-limit 的 stopped 也为 unknown。授权内条目 cap 的 limit 可保留；cursor/exhausted 继续表达能否续页，不承诺跨页事务或时序隐私。返回前最终条目 grant 后仅同步版本 fence 和组装结果，不增加异步读取。
+
+总量合同不变：只有无输入 cursor 且本次穷尽时，total 才为授权返回集合的 exact；其他情况 unknown，不累加跨页、不新增 count/index。批量 preview/mutateBatch 仍沿固定 ref/version 和唯一写主人。本片只改 memory/core 的 access/management、实际 page 消费夹具、相关真实 Node 专项及本 README；公共导出、API 快照和干净包由统筹接线。验证 alice/bob 物理计数隔离、拒绝零 I/O、off 管理、末次撤权/诊断撤回、异步等待中的固定 scope/filter；不操作真实 Home或外部模型。
 
 ### S1 停用与恢复（独立交付）
 

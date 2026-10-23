@@ -58,7 +58,9 @@ App 声明单值域并通过矩阵分别许可创建与覆盖。write 的 append
 
 停用与恢复切片沿现有修改主人区分 paused（依据待复核）和 disabled（显式停用）；公开命令、shape 6、状态转换与旧 writer 拒绝以 [状态短合同](../../../../docs/slices/memory-strategy.md#s1-停用与恢复独立交付) 为准。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
 
-`page` 按分类、来源、命名空间和状态查询当前获准条目，返回续页游标与实际读取成本；只有一次从头到尾完成的查询才报告 exact 总量。跨页不承诺一致快照，当前文件 Host 仍会枚举整个目录。`preview` 固定选择的 ref、版本、操作和 operationId；`mutateBatch` 沿同一写主人逐项检查并执行，报告冲突、未执行和需对账结果，不把部分成功伪装成原子批量。
+`page` 按分类、来源、命名空间和状态查询当前获准条目，返回续页游标；实际读取成本缺省隐藏，只有明确诊断许可时才返回；只有一次从头到尾完成的查询才报告 exact 总量。跨页不承诺一致快照，当前文件 Host 仍会枚举整个目录。`preview` 固定选择的 ref、版本、操作和 operationId；`mutateBatch` 沿同一写主人逐项检查并执行，报告冲突、未执行和需对账结果，不把部分成功伪装成原子批量。
+
+`page` 必须装配独立的 `memoryAuthority.authorizeManagement` 范围许可，缺少或拒绝时零存储查询；off 不关闭获准管理。开始和返回前都复核该许可，逐条/整批授权仍执行。只有两次都明确 `storageCost: "visible"` 才交还物理工作量；缺省或撤回时 scanned/cost 与物理停止原因返回 unknown，不把未知填 0。该诊断权可能涵盖本 App 其他 owner 的存储工作量，不能由查询参数授予。见 [管理查询范围短合同](../../../../docs/slices/memory-strategy.md#s1-管理查询范围与成本可见性独立交付)。
 
 App 在 `config.memory.limits` 设置 maxPageItems、maxScanRecords、maxBatchItems；它们约束管理分页与批量，不代表 S3 召回的扫描/token 硬预算。确认界面、筛选交互和重试选择归 App。缺少 Registry 有界扫描或计成本单条读取时，分页明确不可用。范围、取消、重启和真实 Host 验收见 [管理短合同](../../../../docs/slices/memory-strategy.md#s1-管理分页与固定批量独立交付)。
 
