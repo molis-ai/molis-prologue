@@ -65,6 +65,24 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   );
 
 describe("登记表落盘", () => {
+  it("单条身份区分缺失与保留墓碑，不读取正文或枚举", async () => {
+    const { runtime, rows, host } = await ready();
+    try {
+      expect(await rows.identity(S1, "identity", 1)).toBeUndefined();
+      const written = await rows.put({ scope: S1, id: "identity", version: 1, shape: 1, value: { title: "Private body" }, expectedAt: 0 });
+      let bodyReads = 0, enumerations = 0;
+      const read = host.storage.readSecure.bind(host.storage), list = host.storage.list.bind(host.storage);
+      host.storage.readSecure = async (request) => { bodyReads += 1; return read(request); };
+      host.storage.list = async (request) => { enumerations += 1; return list(request); };
+      expect(await rows.identity(S1, "identity", 1)).toEqual({ at: written.at, tombstoned: false });
+      expect(await rows.identity(S2, "identity", 1)).toBeUndefined();
+      await rows.purge(S1, "identity", 1, { expectedAt: written.at, retainIdentity: true });
+      expect(await rows.identity(S1, "identity", 1)).toEqual({ at: written.at + 1, tombstoned: true });
+      expect(await rows.get(S1, "identity", 1)).toBeUndefined();
+      expect([bodyReads, enumerations]).toEqual([0, 0]);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("reports measured single-row reads and stops before decryption on cancellation", async () => {
     const { rows, host } = await ready();
     await rows.put({ scope: S1, id: "measured", version: 1, shape: 1, value: { title: "Measured" } });

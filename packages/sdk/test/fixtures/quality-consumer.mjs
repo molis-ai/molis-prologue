@@ -222,9 +222,10 @@ try {
     assert.equal((await expiryRuntime.memory.list(owner)).length, 1);
   } finally { await expiryRuntime.shutdown(); }
   await checkInstalledCandidateSources();
+  await checkInstalledCandidateReconciliation();
   await checkInstalledReferenceRecall();
   await checkInstalledRecaller();
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted source reconciliation and exact reference recall passed.');
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references and custom recall passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
 
 async function checkInstalledCandidateSources() {
@@ -269,6 +270,46 @@ async function checkInstalledCandidateSources() {
     assert.deepEqual(await sourceRuntime.memory.list(owner), []);
     assert.deepEqual(await sourceRuntime.memoryCandidates.list(owner), []);
   } finally { await sourceRuntime.shutdown(); }
+}
+
+async function checkInstalledCandidateReconciliation() {
+  let current = true;
+  const ref = { eventId: 'reconciliation-input', version: '1' };
+  const source = { ...ref, speaker: { kind: 'person', id: 'installed-person' }, derivation: 'original', occurredAtMs: 1000 };
+  const memorySources = { resolve: async () => [{ ...source, text: 'Use pnpm' }], check: async () => current };
+  const reopen = async (withdrawOnReservation = false) => {
+    const host = createNodeHost({ storageRoot: join(process.cwd(), 'decision-store') });
+    if (withdrawOnReservation) {
+      const commit = host.storage.commit.bind(host.storage);
+      host.storage.commit = async input => {
+        const receipt = await commit(input);
+        if (input.kind.endsWith('~memory-candidates') && JSON.parse(new TextDecoder().decode(input.secureBody)).decision) current = false;
+        return receipt;
+      };
+    }
+    return createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' }, host,
+      memoryAuthority, memorySources, config: { memory: memoryPolicy } });
+  };
+  let one = await reopen(true);
+  try {
+    const input = { ...owner, text: 'Use pnpm', origin: 'person', sources: [ref] };
+    const creation = { expectedVersion: 0, operationId: 'installed-decision-create' };
+    const candidate = await one.memoryCandidates.propose(input, creation);
+    await assert.rejects(one.memoryCandidates.accept(candidate.ref,
+      { expectedVersion: 1, operationId: 'installed-decision-accept' }), { code: 'MEMORY_NOT_ACCEPTED' });
+    const cancel = { expectedVersion: 1, operationId: 'installed-decision-cancel' };
+    const receipt = await one.memoryCandidates.reconcileDecision(candidate.ref, cancel);
+    assert.equal(receipt.outcome, 'closed'); assert.equal(receipt.futureCommit, 'blocked');
+    assert.equal(receipt.pastCommit, 'not-committed'); assert.equal(receipt.target.state, 'cleared');
+    await one.shutdown(); one = await reopen();
+    await one.memoryCandidates.hydrate([owner]);
+    assert.deepEqual(await one.memoryCandidates.reconcileDecision(candidate.ref, cancel), receipt);
+    await one.memoryCandidates.purge(candidate.ref, { expectedVersion: receipt.candidate.version, operationId: 'installed-decision-purge' });
+    current = true;
+    await assert.rejects(one.memoryCandidates.propose(input, creation), { code: 'STORAGE_CONFLICT' });
+    assert.deepEqual(await one.memory.list(owner), []);
+    assert.equal(await one.memoryCandidates.get(candidate.ref), undefined);
+  } finally { await one.shutdown(); }
 }
 
 async function checkInstalledReferenceRecall() {

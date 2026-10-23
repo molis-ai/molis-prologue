@@ -843,6 +843,7 @@ export type {
 export { assertMemoryMeta, createMemoryStore, MEMORY_META_LIMITS, memoryKeywords } from "./memory/api/index.js";
 export type {
   CandidateBox,
+  CandidateDecisionReceipt,
   MemorySourceRef,
   MemorySourceIdentity,
   MemorySourceSnapshot,

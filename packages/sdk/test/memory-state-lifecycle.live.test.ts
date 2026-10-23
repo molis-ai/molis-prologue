@@ -82,7 +82,7 @@ describe("memory disable and explicit recovery", () => {
     const reopened = await ready({ root: first.root });
     await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(replaced);
-    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(6);
+    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(7);
     const resumed = await reopened.runtime.memory.resume(entry.ref, condition(replaced, "resume"));
     expect(resumed).toMatchObject({ version: 7, key: KEY, text: "Use bun" });
     expect(resumed.disabled).toBeUndefined();
@@ -249,7 +249,7 @@ describe("memory disable and explicit recovery", () => {
     if (variant === "both-states") value.paused = { reason: "review", atMs: value.updatedAtMs };
     if (variant === "empty-reason") value.disabled.reason = " ";
     if (variant === "long-reason") value.disabled.reason = "x".repeat(201);
-    const shape = variant.startsWith("old-shape") ? 5 : variant === "future-shape" ? 7 : 6;
+    const shape = variant.startsWith("old-shape") ? 5 : variant === "future-shape" ? 99 : 6;
     const written = await first.runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
       metadata: { ...record.metadata, shape }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
     const reopened = await ready({ root: first.root }), commit = reopened.host.storage.commit.bind(reopened.host.storage); let writes = 0;
@@ -259,7 +259,7 @@ describe("memory disable and explicit recovery", () => {
     expect((await reopened.runtime.store.get({ kind: "memories", id: record.id }))?.version).toBe(written.version);
   });
 
-  it("reads existing shape5 state and writes the first disable as shape6", async () => {
+  it("reads existing shape5 state and writes the first disable as the current shape7", async () => {
     const first = await ready(), entry = await first.runtime.memory.write(input());
     const paused = await first.runtime.memory.pause(entry.ref, "review", condition(entry, "pause"));
     const { record, value } = await persisted(first.runtime);
@@ -270,6 +270,6 @@ describe("memory disable and explicit recovery", () => {
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(paused);
     const disabled = await reopened.runtime.memory.disable(entry.ref, "decision", condition(paused, "disable"));
     expect(disabled.paused).toBeUndefined();
-    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(6);
+    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(7);
   });
 });

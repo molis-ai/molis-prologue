@@ -6,6 +6,7 @@ export {
   type MemoryApproval,
   type MemoryMeta,
   type CandidateBox,
+  type CandidateDecisionReceipt,
   type MemorySourceRef, type MemorySourceIdentity, type MemorySourceSnapshot, type MemorySourceRequest, type MemorySourcePort,
   type CandidateRowStore,
   type ScopedCandidate,

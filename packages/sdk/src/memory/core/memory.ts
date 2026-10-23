@@ -7,6 +7,7 @@ type ExactRef
 import { MemoryMutations } from "./memory-mutations.js";
 import { MemoryReads } from "./memory-read.js";
 import { MemoryRecords } from "./memory-storage.js";
+import { MemoryDecisionReconciliation, type MemoryCandidateDecision, type MemoryDecisionProof } from "./memory-reconciliation.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { MemoryManagement, type MemoryPageQuery, type MemoryPage, type MemoryPreviewInput,
   type MemoryBatchPreview, type MemoryBatchResult } from "./management.js";
@@ -134,6 +135,7 @@ export interface MemoryStore {
 }
 
 export interface MemoryStoreOwner {
+  reconcileCandidate(input: MemoryCandidateDecision, options: MemoryMutationOptions, access: MemoryAccess, candidate: MemoryAccessRequest): Promise<MemoryDecisionProof>;
   /** Synchronous final fence over this owner's already-observed canonical versions. */
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
   checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote", creationId?: string): Promise<void>;
@@ -171,6 +173,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
   const recaller = freezeMemoryRecaller(input.recaller);
   const records = new MemoryRecords({ ...input, ...(recaller === undefined ? {} : { recaller }) });
   return {
+    reconcileCandidate: (request, options, access, candidate) => new MemoryDecisionReconciliation(records, access).reconcile(request, options, candidate),
     assertCurrent: records.assertCurrent,
     checkWrite: (request, access, action, creationId) => new MemoryMutations(records, access, action, creationId === undefined ? undefined : { creationId, beforeNewCommit: async () => undefined }).checkWrite(request),
     checkUpdate: (ref, change, options, access, action) => new MemoryMutations(records, access, action).checkUpdate(ref, change, options),

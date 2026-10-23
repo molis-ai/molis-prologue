@@ -9,6 +9,9 @@ import { assertMemoryChange, isUncommittedMemoryMutation } from "./memory-record
 
 import { CandidateRecords, candidateView as view, assertCandidateDecision, decodeCandidateRow, type CandidateBoxInput, type StoredCandidate } from "./candidate-records.js";
 import { CandidateProposals } from "./candidate-proposals.js";
+import { CandidateReconciliation } from "./candidate-reconciliation.js";
+import type { CandidateDecisionReceipt } from "./candidate-records.js";
+export type { CandidateDecisionReceipt } from "./candidate-records.js";
 import { CandidateSources, type MemorySourceIdentity, type MemorySourceRef } from "./candidate-sources.js";
 export type { StoredCandidate, CandidateRowStore } from "./candidate-records.js";
 
@@ -24,7 +27,7 @@ export interface ScopedCandidate {
   readonly origin: string;
   readonly tags: readonly string[];
   readonly meta: MemoryMeta;
-  readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired";
+  readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired" | "cancelled";
   readonly createdAtMs: number;
   readonly settledAtMs?: number;
   readonly entry?: ExactRef<"memory">;
@@ -47,6 +50,8 @@ export interface CandidateBox {
     by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryEntry>;
   discard(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
   expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
+  /** Stops future writes from the reserved decision; historical submission may remain unknown. */
+  reconcileDecision(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<CandidateDecisionReceipt>;
   purge(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<void>;
 }
 
@@ -124,6 +129,7 @@ class CandidateView implements CandidateBox {
   };
   settle = async (row: StoredCandidate, text: string, approvedBy: MemoryApproval,
     options: MemoryMutationOptions, change: { readonly origin?: string; readonly meta?: MemoryMeta }): Promise<MemoryEntry> => {
+    if (row.state === "cancelled") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision was cancelled.");
     const state = approvedBy.by === "person" ? "accepted" : "promoted";
     const { approvedBy: _ignored, ...meta } = change.meta ?? row.meta;
     const action = approvedBy.by === "person" ? "accept" : "promote";
@@ -165,7 +171,7 @@ class CandidateView implements CandidateBox {
       checkMemoryCancellation(options.signal);
       const next = { ...row, state, version: row.version + 1, settledAtMs: await this.records.clock() };
       checkMemoryCancellation(options.signal);
-      await this.records.save(next, guard, options.signal);
+      await this.records.save(next, guard, options.signal, this.records.at(row));
       return view(next);
     });
   };
@@ -179,7 +185,7 @@ class CandidateView implements CandidateBox {
         const rows: { row: StoredCandidate; at: number }[] = [];
         for (const one of scopes) for (const stored of await this.records.input.store.list(this.records.scopeOf(one.scope, one.owner))) rows.push({ row: await decodeCandidateRow(stored, { ...one, appId: this.records.input.appId }), at: stored.at });
         for (const one of scopes) for (const [id, row] of this.records.held) if (row.scope === one.scope && row.owner === one.owner) { this.records.held.delete(id); this.records.versions.delete(id); }
-        for (const one of rows) { this.records.held.set(one.row.id, one.row); this.records.versions.set(one.row.id, one.at); }
+        for (const one of rows) this.records.remember(one.row, one.at);
       });
     }
     propose(...args: Parameters<CandidateBox["propose"]>): Promise<ScopedCandidate> {
@@ -249,6 +255,7 @@ class CandidateView implements CandidateBox {
       options = { ...options }; by = snapshotMemoryContent(by, this.access.contentLimits); target = { ...target, ref: targetRef, change: JSON.parse(stableStringify(target.change)) as MemoryChange };
       return this.records.enqueue(async () => {
         let row = await this.records.load(ref);
+        if (row.state === "cancelled") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision was cancelled.");
         assertMemoryMeta({ approvedBy: by });
         await this.memory.hydrate([{ scope: row.scope, owner: row.owner }]);
         const entry = await this.memory.get(target.ref);
@@ -275,7 +282,7 @@ class CandidateView implements CandidateBox {
             { ...options, expectedVersion: target.expectedVersion }, this.access, action);
         }
         row = await this.records.reserve(row, { state, entryId: target.ref.id, expectedVersion: target.expectedVersion, change }, options, guards.reserve);
-        const reservedAt = this.records.versions.get(row.id) ?? 0;
+        const reservedAt = this.records.at(row);
         let updated: MemoryEntry;
         try {
           updated = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: guards.beforeNewCommit })
@@ -299,6 +306,9 @@ class CandidateView implements CandidateBox {
       const [ref, options] = args; return this.close(ref, "discarded", options); }
     async expire(...args: Parameters<CandidateBox["expire"]>): Promise<ScopedCandidate> {
       const [ref, options] = args; return this.close(ref, "expired", options); }
+    reconcileDecision(...args: Parameters<CandidateBox["reconcileDecision"]>): Promise<CandidateDecisionReceipt> {
+      return new CandidateReconciliation(this.records, this.access).reconcile(...args);
+    }
     async purge(...args: Parameters<CandidateBox["purge"]>): Promise<void> {
       let [ref, options] = args;
       this.access.assertManagement();
@@ -312,11 +322,11 @@ class CandidateView implements CandidateBox {
         const row = await this.records.load(ref);
         if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before purge.");
         if (row.state === "pending" && row.decision !== undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That pending decision must be settled before purge.");
-        const guard = this.guardFor(row, "delete");
+        const at = this.records.at(row), guard = this.guardFor(row, "delete");
         await guard();
         checkMemoryCancellation(options.signal);
         if (this.records.input.store !== undefined) await this.records.input.store.purge(this.records.scopeOf(row.scope, row.owner), row.id, 1,
-          { expectedAt: this.records.versions.get(row.id)!, retainIdentity: true, beforeCommit: guard, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+          { expectedAt: at, retainIdentity: true, beforeCommit: guard, ...(options.signal === undefined ? {} : { signal: options.signal }) });
         this.records.held.delete(ref.id); this.records.versions.delete(ref.id);
       });
     }

@@ -353,3 +353,19 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 导入包先按现有 5000 条导出上限的有界包资源窗口完整检查结构与硬模式，再逐条进入实际绑定的唯一 writer 和其上限；后条秘密命中也必须零条导入，不能把整包套进单条字符上限。该预检不新增万能公开校验接口，不保证逐条授权或写入失败时跨条目原子回滚。
 
 允许路径为 memory/core/content.ts、record/mutations/candidates/export/policy/access/management，以及 memory.ts 的 removeScope 输入边界、模块 README 与本合同及专项测试；公开导出/API 快照/composition 最终集成由统筹处理。并行 state 的 disable 原因应与 pause 共用命令检查；候选到期的 beforeNewCommit 及已提交补交语义不得被覆盖。没有新包、槽、存储或后台执行。验收使用公开 Runtime 和真实 Node 临时存储：各入口秘密反例、后条导入、深/大/循环/访问器、可配置上限、正常写与重启、拒绝前后存储字节与版本不变、旧含秘密记录可删除。只测隔离数据，不调用外部模型，不写真实 Home。
+
+## S2 决定对账：取消待定决定并允许清除候选
+
+`memoryCandidates.reconcileDecision(ref, options)` 是管理命令：停止既有待定决定，封住它将来的正式写入，不重新执行接受或晋升。options 继续使用 expectedVersion / operationId / signal；原决定及正式目标只从持久 reservation 解析，调用方不能替换目标、正文或授权。未占用的候选继续使用 discard / purge。本片不称完整来源遗忘，不删除已提交或后来编辑的正式记忆。
+
+回执只带候选与目标引用、观察版本、原决定及本次操作身份，以及 `outcome: closed | needs-reconcile`、`futureCommit: blocked | unknown`、`pastCommit: committed | not-committed | unknown`。closed 必须已证明原决定不能再产生正式写入；它不代表历史从未提交。目标当前版本高于旧条件、最后操作已不可辨时，可以报告未来已封住、历史未知，保留当前正式条目供 App 另行明确决定。存储或取消使证明/候选收尾不完整时返回 needs-reconcile；同操作可跨重启继续。
+
+唯一正式写主人复用原记录与 Host CAS：创建目标不存在时按同一地址 CAS0 写无用户正文的领域墓碑；settleInto 目标仍为原版本时按原 storage at 推进一版，保留原正文、meta、key、停用状态和独立创建输入，只替换 lastOperation 为无正文取消命令。CAS 只能有一方获胜。精确原创建输入/最后操作可确认已提交；紧邻另一操作可确认未提交；更高版本只证明旧写不能再赢，不猜历史。Registry 的单条 identity 窄口只返回真实 Host 头的 at/tombstoned，不读取正文或扫描；该地址确有保留墓碑时，可确认未来已封住而历史未知。普通缺失、任意同码异常或读失败不能作此证明，缺该能力只报告未知。此保证限定支持的 Memory 写入口保留身份墓碑，不覆盖调用者绕过主人显式物理删除 Host 记录。
+
+正式证明之后，候选按最初读取的 storage at 条件提交 `cancelled` 终态、version + 1，并以无正文决定身份和取消回执替换旧 decision.input。cancelled 后 accept / promote / settleInto 都拒绝。正文仍按现管理合同保留到显式 purge；purge 清除 text / origin / tags / meta / creation / decision 及来源投影，仅保留 Host 身份墓碑防重提复活。正式取消 lastOperation 不复制候选正文、证据、creation.input 或 decision.input；完整身份只含 App/范围、候选引用与决定版本/操作、正式引用与原版本。取消不对旧正文执行新写内容检查，以免旧秘密阻断清除。
+
+候选 delete 与正式目标对应的当前管理/删除许可共同检查，提交派发前再核；来源撤回、到期或 formation 关闭不阻止管理清理，也不能代替当前授权。所有 reserve / finish / reconcile 写入固定读时 at，不能跨 await 从共享缓存取新 at 覆盖他人的终态。正式屏障与候选收尾不宣称跨记录原子：前者已发生、后者失败时用同操作对账；未知在途提交不能因本实例未派发而被抹掉。
+
+候选 shape 4、正式 shape 7 守住新终态和内部取消命令，旧格式按原语义管理，旧 writer 对新行零写拒绝。允许路径为 memory/core 的候选记录/决定对账、正式记录/同一写主人/存储窄口、必要 Registry 身份证明、模块 README 与定向测试；公开导出/API 快照与最终包门由统筹接线。无新槽、队列、历史表或后台重试。验收走公开 Runtime + 真 Node 临时盘：迟到创建/更新两种 CAS 胜负、重启与丢回执、后续编辑保留、来源永久撤回、授权/取消、清除后重放、旧 row 配新 at 的真实交错，以及实际旧包 shape 拒写。定向最多两 worker，不调用外部模型，不写真实 Home。
+
+2026-10-23 工程验证：整合 main `58931a5b` 后，完整 `pnpm quality` 通过（67 文件 679 项稳定回归、类型/build/API/结构、干净安装 SDK/真实 Node/本地 HTTP、Rust fmt/clippy）；Memory/Agent/Context/Registry 28 文件 457 项通过。新决定专项 18 项覆盖原 row/新 at 的真实磁盘降版反例及取消/提交两种 CAS 胜负。干净安装公开包验证占用后来源撤回、取消、重启复用回执、清除后重提拒绝。另将实际旧 shape 6/3 包与新 7/4 包离线安装到独立目录，8 个旧定向入口与 2 个冷 hydrate 均拒绝新格式、目标写入为零且 metadata 不变；新包重启清除与恢复来源后的原操作重放仍受阻。该证据限受支持入口，不替代 Molis 严格采用、完整遗忘或产品/用户验收；未调用付费模型、未操作真实 Home。

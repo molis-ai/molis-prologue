@@ -106,6 +106,7 @@ BUILTIN_HARNESS
 BuiltInStrategy
 callOverStdio
 CandidateBox
+CandidateDecisionReceipt
 CandidateRowStore
 canSendAgain
 CapabilityReport
@@ -6619,6 +6620,24 @@ export interface MemoryRecallGrant {
 memory/core/access.d.ts :: MemorySessionState
 export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
 
+memory/core/candidate-records.d.ts :: CandidateDecisionReceipt
+export interface CandidateDecisionReceipt {
+    readonly outcome: "closed" | "needs-reconcile";
+    readonly candidate: {
+        readonly ref: ExactRef<"memory-candidate">;
+        readonly version: number;
+    };
+    readonly operationId: string;
+    readonly decisionOperationId: string;
+    readonly futureCommit: "blocked" | "unknown";
+    readonly pastCommit: "committed" | "not-committed" | "unknown";
+    readonly target: {
+        readonly ref: ExactRef<"memory">;
+        readonly observedVersion?: number;
+        readonly state: "present" | "cleared" | "unknown";
+    };
+}
+
 memory/core/candidate-records.d.ts :: CandidateRowStore
 export interface CandidateRowStore {
     put(input: {
@@ -6674,6 +6693,10 @@ export interface StoredCandidate {
         readonly input: string;
         readonly operationId: string;
         readonly expectedVersion: number;
+    };
+    readonly resolution?: {
+        readonly expectedVersion: number;
+        readonly receipt: CandidateDecisionReceipt;
     };
     readonly creation?: {
         readonly operationId: string;
@@ -6761,6 +6784,7 @@ export interface CandidateBox {
     }, by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryEntry>;
     discard(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
     expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
+    reconcileDecision(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<CandidateDecisionReceipt>;
     purge(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<void>;
 }
 
@@ -6774,7 +6798,7 @@ export interface ScopedCandidate {
     readonly origin: string;
     readonly tags: readonly string[];
     readonly meta: MemoryMeta;
-    readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired";
+    readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired" | "cancelled";
     readonly createdAtMs: number;
     readonly settledAtMs?: number;
     readonly entry?: ExactRef<"memory">;
@@ -7192,6 +7216,13 @@ export interface MemoryMutationOptions {
 
 memory/core/memory-record.d.ts :: MemoryRowStore
 export interface MemoryRowStore {
+    identity?(scope: {
+        readonly kind: "owner";
+        readonly id: string;
+    }, id: string, version: number): Promise<{
+        readonly at: number;
+        readonly tombstoned: boolean;
+    } | undefined>;
     scan?(scope: {
         readonly kind: "owner";
         readonly id: string;
@@ -7294,7 +7325,7 @@ export interface StoredMemory {
     readonly lastOperation?: {
         readonly id: string;
         readonly expectedVersion: number;
-        readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "remove" | "purge";
+        readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "remove" | "purge" | "cancelCandidate";
         readonly input: string;
     };
 }
@@ -11308,6 +11339,10 @@ export interface RegistryStore<T> {
         readonly beforeCommit?: () => Promise<void>;
     }): Promise<RegistryWriteReceipt>;
     get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
+    identity(scope: RegistryScope, id: string, version: number): Promise<{
+        readonly at: number;
+        readonly tombstoned: boolean;
+    } | undefined>;
     read(scope: RegistryScope, id: string, version: number, options?: {
         readonly signal?: AbortSignal;
     }): Promise<{
