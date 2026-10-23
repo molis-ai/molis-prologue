@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type MemoryPromotionLatch, type MemoryPromotionPreparation, type MemoryPromotionApplied,
-  type MemoryPromotionReceipt, type MemoryPromotionRequest, type Runtime } from "../src/index.js";
+  type MemoryPromotionReceipt, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -17,7 +17,7 @@ const deferred = () => { let resolve!: () => void; const promise = new Promise<v
 type Journal = { prepare: MemoryPromotionPreparation; applied?: MemoryPromotionApplied; receipt?: MemoryPromotionReceipt };
 
 async function ready(input: { dir?: string; policyVersion?: number;
-  decide?: (request: MemoryPromotionRequest) => Promise<"promote" | "hold">;
+  decide?: MemoryPromotionLatch["decide"];
   prepare?: (request: MemoryPromotionPreparation) => Promise<void>;
   record?: (request: MemoryPromotionApplied) => Promise<void>;
   badReceipt?: boolean;
@@ -32,12 +32,14 @@ async function ready(input: { dir?: string; policyVersion?: number;
   const policy = { ...fixture.config.memory, preset: "assisted" as const, matrix: { default: { ...fixture.config.memory.matrix!.default,
     write: { approval: "person-or-policy" as const } } } };
   const promotion: MemoryPromotionLatch = { ...POLICY, version: input.policyVersion ?? 1,
-    async decide(request) { state.decide += 1; return input.decide?.(request) ?? "promote"; },
+    decide(request) { state.decide += 1; return input.decide?.(request) ?? "promote"; },
     undo: {
-      async prepare(request) {
-        state.prepare += 1; await input.prepare?.(request);
-        const all = read(), key = request.operationId;
-        if (all[key] === undefined) { const { signal: _signal, ...prepared } = request; all[key] = { prepare: prepared }; save(all); }
+      prepare(request) {
+        state.prepare += 1;
+        return Promise.resolve(input.prepare?.(request)).then(() => {
+          const all = read(), key = request.operationId;
+          if (all[key] === undefined) { const { signal: _signal, ...prepared } = request; all[key] = { prepare: prepared }; save(all); }
+        });
       },
       async record(request) {
         state.record += 1; await input.record?.(request);
@@ -117,7 +119,7 @@ describe("版本化 App 晋升与真实磁盘历史", () => {
     expect(b.state.record).toBe(0);
   });
   it("hold 不占用候选；来源身份和完整上下文只来自可信 Port", async () => {
-    const a = await ready({ decide: async (request) => { expect(request.sources).toEqual([SOURCE]); expect(request.proposed.sources![0]!.speaker.kind).toBe("person"); return "hold"; } });
+    const a = await ready({ decide: async (request) => { expect(request.sources).toEqual([SOURCE]); expect(request.proposed.sources![0]!.speaker.kind).toBe("person"); return "hold" as const; } });
     const candidate = await a.propose();
     await expect(a.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).rejects.toMatchObject({ code: "MEMORY_PROMOTION_HELD" });
     expect(a.state).toMatchObject({ prepare: 0, record: 0, writes: 0 });
@@ -156,7 +158,7 @@ describe("版本化 App 晋升与真实磁盘历史", () => {
   });
   it("decide 等待内撤权不向 App 写撤销准备", async () => {
     const entered = deferred(), release = deferred();
-    const a = await ready({ decide: async () => { entered.resolve(); await release.promise; return "promote"; } }), candidate = await a.propose();
+    const a = await ready({ decide: async () => { entered.resolve(); await release.promise; return "promote" as const; } }), candidate = await a.propose();
     const pending = a.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP).catch((error: unknown) => error);
     await entered.promise; a.state.grant = false; release.resolve();
     expect(await pending).toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -164,10 +166,31 @@ describe("版本化 App 晋升与真实磁盘历史", () => {
   });
   it("prepare 故障不提交正式记录；同操作可恢复", async () => {
     const a = await ready({ prepare: async () => { throw new Error("journal unavailable"); } }), candidate = await a.propose();
-    await expect(a.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).rejects.toThrow("journal unavailable");
+    await expect(a.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     expect(a.state.writes).toBe(0);
     const b = await ready({ dir: a.dir }); await b.runtime.memoryCandidates.hydrate([OWNER]);
     expect(await b.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).toMatchObject({ text: "Use pnpm", version: 1 });
+  });
+  it.each([
+    ["decide", "sync", false], ["decide", "async", false], ["prepare", "sync", false], ["prepare", "async", false],
+    ["decide", "sync", true], ["decide", "async", true], ["prepare", "sync", true], ["prepare", "async", true],
+  ] as const)("%s 的 %s 故障（signal=%s）不泄露回调错误且零正式提交", async (stage, timing, withSignal) => {
+    const privateValue = "private-callback-marker:/private/customer/home; unpublished preference";
+    const callbackError = Object.assign(new Error(privateValue, { cause: privateValue }), {
+      name: "PrologueError", code: "CANCELLED", safeMessage: privateValue, stack: privateValue,
+    });
+    const fail = () => { if (timing === "sync") throw callbackError; return Promise.reject(callbackError); };
+    const a = await ready({ [stage]: fail }), candidate = await a.propose();
+    const result = await a.runtime.memoryCandidates.promote(candidate.ref, POLICY,
+      { ...OP, ...(withSignal ? { signal: new AbortController().signal } : {}) }).catch((error: unknown) => error);
+    expect(result).toMatchObject({ name: "PrologueError", code: "MEMORY_NOT_ACCEPTED" });
+    expect(JSON.stringify(result, Object.getOwnPropertyNames(result))).not.toContain(privateValue);
+    expect(result).not.toHaveProperty("cause");
+    expect(a.state).toMatchObject({ writes: 0, record: 0 });
+    const b = await ready({ dir: a.dir });
+    await b.runtime.memoryCandidates.hydrate([OWNER]);
+    expect(await b.runtime.memory.list(OWNER)).toEqual([]);
+    expect((await b.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("pending");
   });
   it.each(["throw", "receipt", "cancel"] as const)("正式提交后 %s 明确待补，重启与来源撤回不重新批准", async (fault) => {
     const control = new AbortController();
@@ -193,7 +216,7 @@ describe("版本化 App 晋升与真实磁盘历史", () => {
   });
   it("decide 支持取消，迟到 promote 不产生占用或准备", async () => {
     const entered = deferred(), release = deferred(), control = new AbortController();
-    const a = await ready({ decide: async () => { entered.resolve(); await release.promise; return "promote"; } }), candidate = await a.propose();
+    const a = await ready({ decide: async () => { entered.resolve(); await release.promise; return "promote" as const; } }), candidate = await a.propose();
     const pending = a.runtime.memoryCandidates.promote(candidate.ref, POLICY, { ...OP, signal: control.signal });
     const observed = pending.catch((error: unknown) => error); await entered.promise; control.abort();
     expect(await observed).toMatchObject({ code: "CANCELLED" }); release.resolve();

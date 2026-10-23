@@ -575,16 +575,17 @@ async function checkInstalledPolicyPromotion() {
   const original = { eventId: 'installed-person', version: '1', speaker: { kind: 'person', id: owner.owner },
     derivation: 'original', occurredAtMs: 1, text: 'For this project I prefer pnpm.' };
   const appliedFile = join(process.cwd(), 'promotion-existing-history.json');
-  let version = 1, current = true, failRecord = true, calls = 0;
+  let version = 1, current = true, failRecord = true, calls = 0, callbackFailure;
+  const privateFailure = () => { throw Object.assign(new Error('private-promotion-callback'), { code: 'CANCELLED', safeMessage: 'private-promotion-callback' }); };
   const openPromotion = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
     host: createNodeHost({ storageRoot: join(process.cwd(), 'promotion-store') }), memoryAuthority,
     config: { memory: { ...memoryPolicy, preset: 'assisted', matrix: { default: { ...memoryPolicy.matrix.default,
       actions: [...memoryPolicy.matrix.default.actions, 'promote'], write: { approval: 'person-or-policy' } } } } },
     memorySources: { resolve: async () => current ? [original] : [], check: async () => current },
     memoryPromotion: { policy: 'installed-preference', version,
-      decide: async request => { calls += 1; assert.deepEqual(request.sources, [original]); return 'promote'; },
+      decide: request => { calls += 1; if (callbackFailure === 'decide') privateFailure(); assert.deepEqual(request.sources, [original]); return 'promote'; },
       undo: {
-        prepare: async ({ signal, ...request }) => { writeFileSync(appliedFile, JSON.stringify({ prepared: request })); },
+        prepare: async ({ signal, ...request }) => { if (callbackFailure === 'prepare') privateFailure(); writeFileSync(appliedFile, JSON.stringify({ prepared: request })); },
         record: async ({ signal, entry, ...identity }) => {
           if (failRecord) throw new Error('App history interrupted');
           const prior = JSON.parse(readFileSync(appliedFile, 'utf8'));
@@ -599,11 +600,20 @@ async function checkInstalledPolicyPromotion() {
     const candidate = await promoted.memoryCandidates.propose({ ...owner, text: 'Use pnpm', origin: 'person preference', meta: { basis: 'explicit' },
       sources: [{ eventId: original.eventId, version: original.version }] }, { expectedVersion: 0, operationId: 'installed-draft' });
     const policy = { policy: 'installed-preference', version: 1 }, condition = { expectedVersion: 1, operationId: 'installed-promote' };
+    for (const stage of ['decide', 'prepare']) {
+      callbackFailure = stage;
+      await assert.rejects(promoted.memoryCandidates.promote(candidate.ref, policy, condition), error => {
+        assert.equal(error.code, 'MEMORY_NOT_ACCEPTED');
+        assert.doesNotMatch(JSON.stringify(error, Object.getOwnPropertyNames(error)), /private-promotion-callback/); return true;
+      });
+      assert.deepEqual(await promoted.memory.list(owner), []);
+    }
+    callbackFailure = undefined;
     await assert.rejects(promoted.memoryCandidates.promote(candidate.ref, policy, condition), { code: 'MEMORY_PROMOTION_RECORD_PENDING' });
     await promoted.shutdown(); version = 2; current = false; failRecord = false; promoted = await openPromotion();
     await promoted.memoryCandidates.hydrate([owner]);
     const entry = await promoted.memoryCandidates.promote(candidate.ref, policy, condition);
-    assert.equal(calls, 1); assert.equal(entry.version, 1);
+    assert.equal(calls, 3); assert.equal(entry.version, 1);
     assert.equal((await promoted.memoryCandidates.get(candidate.ref)).state, 'promoted');
     const applied = JSON.parse(readFileSync(appliedFile, 'utf8'));
     assert.deepEqual(applied.receipt.entry, { ref: entry.ref, version: 1 });
