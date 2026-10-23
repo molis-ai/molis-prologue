@@ -1,6 +1,6 @@
 import { isPrologueError, mintRef, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget, type MemoryAccess, type MemoryAccessRequest } from "./access.js";
-import { checkMemoryCancellation, encodeMemoryOwner, type MemoryChange, type MemoryEntry, type MemoryMeta, type MemoryMutationOptions, type MemoryScope, type StoredMemory } from "./memory-record.js";
+import { checkMemoryCancellation, type MemoryChange, type MemoryEntry, type MemoryMeta, type MemoryMutationOptions, type MemoryScope, type StoredMemory } from "./memory-record.js";
 import type { CandidateDecisionReceipt } from "./candidate-records.js";
 import { MemoryRecords, type Held } from "./memory-storage.js";
 
@@ -22,10 +22,10 @@ export type MemoryDecisionProof = Pick<CandidateDecisionReceipt, "futureCommit" 
 export class MemoryDecisionReconciliation {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess) {}
 
-  private target(input: MemoryCandidateDecision): ExactRef<"memory"> {
+  private async target(input: MemoryCandidateDecision): Promise<ExactRef<"memory">> {
     if (input.original.kind === "update") return input.original.ref;
-    const owner = encodeMemoryOwner(input.owner), key = `candidate.${input.candidate.id}`;
-    return mintRef("memory", input.original.shortId ? key : `once.${input.scope}.${owner.length}.${owner}.${encodeMemoryOwner(key)}`);
+    const key = `candidate.${input.candidate.id}`;
+    return mintRef("memory", await this.records.appendCreationId(input.scope, input.owner, key, input.original.shortId ? key : undefined));
   }
 
   private async retained(input: MemoryCandidateDecision, ref: ExactRef<"memory">): Promise<boolean> {
@@ -41,6 +41,7 @@ export class MemoryDecisionReconciliation {
     let pastCommit: MemoryDecisionProof["pastCommit"] = "unknown";
     if (last?.kind === "cancelCandidate" && last.id === operation.id && last.input === operation.input && last.expectedVersion === expected) pastCommit = "not-committed";
     else if (original.kind === "create" && this.records.creations.get(ref.id) === stableStringify({ scope: input.scope, owner: input.owner,
+      ...(ref.id.startsWith("once1.") ? { idempotencyKey: `candidate.${input.candidate.id}` } : {}),
       text: original.text, origin: original.origin, tags: original.tags, meta: input.meta })) pastCommit = "committed";
     else if (original.kind === "update" && last?.id === input.decisionOperationId && last.expectedVersion === expected
       && last.kind === "update" && last.input === stableStringify({ kind: "update", change: original.change })) pastCommit = "committed";
@@ -50,7 +51,7 @@ export class MemoryDecisionReconciliation {
 
   async reconcile(input: MemoryCandidateDecision, options: MemoryMutationOptions, candidate: MemoryAccessRequest): Promise<MemoryDecisionProof> {
     return this.records.enqueueCreation(async () => {
-      const ref = this.target(input), expected = input.original.kind === "create" ? 0 : input.original.expectedVersion;
+      const ref = await this.target(input), expected = input.original.kind === "create" ? 0 : input.original.expectedVersion;
       const identity = { appId: input.appId, scope: input.scope, owner: input.owner, candidate: input.candidate,
         candidateVersion: input.candidateVersion, decisionOperationId: input.decisionOperationId,
         target: ref, targetExpectedVersion: expected };
