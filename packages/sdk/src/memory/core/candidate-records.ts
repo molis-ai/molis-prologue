@@ -1,4 +1,4 @@
-import { createPrologueError, stableStringify, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation,
   type MemoryEntry, type MemoryMeta, type MemoryMutationOptions, type MemoryScope, type MemoryStoreOwner, type MemoryStoredRow } from "./memory.js";
 import { encodeMemoryOwner, freezeMemoryValue } from "./memory-record.js";
@@ -8,7 +8,7 @@ import type { MemoryPromotionLatch } from "./promotion.js";
 import type { MemoryExtractor } from "./formation.js";
 import type { ScopedCandidate } from "./candidates.js";
 
-const SHAPE = 4;
+export const CANDIDATE_ROW_SHAPE = 5;
 const ROW_VERSION = 1;
 
 export interface CandidateDecisionReceipt {
@@ -41,6 +41,8 @@ export interface StoredCandidate {
   readonly resolution?: { readonly expectedVersion: number; readonly receipt: CandidateDecisionReceipt };
   readonly creation?: { readonly operationId: string; readonly input: string };
   readonly sources?: readonly MemorySourceIdentity[];
+  readonly replacement?: NonNullable<ScopedCandidate["replacement"]>;
+  readonly suggestedBasis?: NonNullable<ScopedCandidate["suggestedBasis"]>;
 }
 
 export interface CandidateRowStore {
@@ -69,11 +71,27 @@ export function candidateView(row: StoredCandidate): ScopedCandidate {
     ...(row.settledAtMs === undefined ? {} : { settledAtMs: row.settledAtMs }),
     ...(row.entryId === undefined ? {} : { entry: mintRef("memory", row.entryId) }),
     ...(row.sources === undefined ? {} : { sources: row.sources }),
+    ...(row.replacement === undefined ? {} : { replacement: row.replacement }),
+    ...(row.suggestedBasis === undefined ? {} : { suggestedBasis: row.suggestedBasis }),
   });
 }
 
+/** Validate candidate-only intent at the proposal and persistent-data boundaries. */
+export function assertCandidateIntent(value: Pick<ScopedCandidate, "replacement" | "suggestedBasis">): void {
+  const target = value.replacement;
+  try {
+    if (value.suggestedBasis !== undefined && !["explicit", "inferred"].includes(value.suggestedBasis)) throw new Error();
+    if (target === undefined) return;
+    if (target === null || typeof target !== "object" || Array.isArray(target)
+      || Object.keys(target).some((key) => !["ref", "expectedVersion"].includes(key))
+      || !Number.isSafeInteger(target.expectedVersion) || target.expectedVersion < 1
+      || validateExactRef(target.ref, "memory").revision !== 1
+      || Object.keys(target.ref).some((key) => !["kind", "id", "revision"].includes(key))) throw new Error();
+  } catch { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate replacement or basis suggestion is invalid."); }
+}
+
 export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { readonly appId: string; readonly scope: MemoryScope; readonly owner: string; readonly id?: string }): Promise<StoredCandidate> {
-  if (!Number.isSafeInteger(stored.shape) || stored.shape < 1 || stored.shape > SHAPE) {
+  if (!Number.isSafeInteger(stored.shape) || stored.shape < 1 || stored.shape > CANDIDATE_ROW_SHAPE) {
     throw createPrologueError("REGISTRY_SHAPE_AHEAD", "That candidate shape is not supported by this writer.");
   }
   const raw = stored.value as StoredCandidate | null;
@@ -89,6 +107,10 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored candidate does not match its identity or shape.");
   }
   assertMemoryMeta(raw.meta);
+  assertCandidateIntent(raw);
+  if ((raw.replacement !== undefined || raw.suggestedBasis !== undefined) && (stored.shape < 5 || raw.creation === undefined)) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate shape cannot carry a formation intent.");
+  }
   if (raw.resolution !== undefined || raw.state === "cancelled") assertCandidateResolution(raw, stored.shape);
   if (raw.decision !== undefined && (typeof raw.decision?.input !== "string" || typeof raw.decision.operationId !== "string"
     || !raw.decision.operationId.trim() || !Number.isSafeInteger(raw.decision.expectedVersion) || raw.decision.expectedVersion < 1)) {
@@ -108,7 +130,7 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
     assertMemorySourceIdentities(raw.sources);
   }
   if (raw.creation !== undefined) {
-    let original: { readonly sources?: readonly MemorySourceRef[] };
+    let original: Pick<ScopedCandidate, "replacement" | "suggestedBasis"> & { readonly sources?: readonly MemorySourceRef[] };
     try {
       original = JSON.parse(raw.creation.input) as typeof original;
       if (original === null || typeof original !== "object" || Array.isArray(original)) throw new Error();
@@ -116,6 +138,11 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate creation input cannot be read.");
     }
     if (original.sources !== undefined) assertMemorySourceRefs(original.sources);
+    assertCandidateIntent(original);
+    if (stableStringify(original.replacement ?? null) !== stableStringify(raw.replacement ?? null)
+      || original.suggestedBasis !== raw.suggestedBasis) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate formation intent no longer matches its creation.");
+    }
     const identities = raw.sources?.map(({ eventId, version }) => ({ eventId, version }));
     if (stableStringify(original.sources ?? null) !== stableStringify(identities ?? null)) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate source identity no longer matches its creation.");
@@ -197,7 +224,7 @@ export class CandidateRecords {
     if (this.input.store !== undefined) {
       const previous = this.held.get(row.id);
       const receipt = await this.input.store.put({ scope: this.scopeOf(row.scope, row.owner), id: row.id, version: ROW_VERSION,
-        shape: SHAPE, value: row, expectedAt, beforeCommit: guard, ...(signal === undefined ? {} : { signal }) });
+        shape: CANDIDATE_ROW_SHAPE, value: row, expectedAt, beforeCommit: guard, ...(signal === undefined ? {} : { signal }) });
       const current = this.held.get(row.id);
       if ((this.versions.get(row.id) ?? 0) > receipt.at || (current !== undefined && current.version > row.version)
         || (previous !== undefined && current === undefined)) {

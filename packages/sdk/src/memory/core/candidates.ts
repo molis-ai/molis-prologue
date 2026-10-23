@@ -37,13 +37,18 @@ export interface ScopedCandidate {
   readonly settledAtMs?: number;
   readonly entry?: ExactRef<"memory">;
   readonly sources?: readonly MemorySourceIdentity[];
+  /** Immutable replacement intent; acceptance must use settleInto with this exact target. */
+  readonly replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number };
+  /** Extractor advice is not approval; inferred forbids a new automatic promotion. */
+  readonly suggestedBasis?: "explicit" | "inferred";
 }
 
 export interface CandidateBox {
   form(input: MemoryFormationInput): Promise<MemoryFormationResult>;
   hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): Promise<void>;
   propose(input: { readonly scope: MemoryScope; readonly owner: string; readonly text: string; readonly origin: string;
-    readonly tags?: readonly string[]; readonly meta?: MemoryMeta; readonly sources?: readonly MemorySourceRef[] }, options: MemoryMutationOptions): Promise<ScopedCandidate>;
+    readonly tags?: readonly string[]; readonly meta?: MemoryMeta; readonly sources?: readonly MemorySourceRef[];
+    readonly replacement?: NonNullable<ScopedCandidate["replacement"]>; readonly suggestedBasis?: NonNullable<ScopedCandidate["suggestedBasis"]> }, options: MemoryMutationOptions): Promise<ScopedCandidate>;
   get(ref: ExactRef<"memory-candidate">): Promise<ScopedCandidate | undefined>;
   list(query: { readonly scope: MemoryScope; readonly owner: string }): Promise<readonly ScopedCandidate[]>;
   accept(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions,
@@ -160,6 +165,7 @@ class CandidateView implements CandidateBox {
     if (row.decision !== undefined) assertCandidateDecision(row, { state, text,
       origin: change.origin?.trim() ? change.origin : row.origin, meta: { ...meta, approvedBy } }, options);
     await guards.reconcile();
+    if (row.replacement !== undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate must settle into its fixed replacement target.");
     this.checkSettlementContent(row);
     const content = snapshotMemoryContent({ text, origin: change.origin?.trim() ? change.origin : row.origin, meta: { ...meta, approvedBy } }, this.access.contentLimits);
     assertMemoryMeta(content.meta);
@@ -285,6 +291,13 @@ class CandidateView implements CandidateBox {
         let row = await this.records.load(ref);
         if (row.state === "cancelled") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision was cancelled.");
         assertMemoryMeta({ approvedBy: by });
+        if (row.replacement !== undefined) {
+          await this.access.checkCommitted({ action: by.by === "person" ? "accept" : "promote",
+            target: memoryAccessTarget({ ...view(row), meta: { ...row.meta, approvedBy: by } }), before: memoryAccessTarget(view(row)) });
+          if (stableStringify(row.replacement) !== stableStringify({ ref: target.ref, expectedVersion: target.expectedVersion })) {
+            throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate cannot change its fixed replacement target or version.");
+          }
+        }
         await this.memory.hydrate([{ scope: row.scope, owner: row.owner }]);
         const entry = await this.memory.get(target.ref);
         if (entry === undefined ? row.decision === undefined : entry.scope !== row.scope || entry.owner !== row.owner) {

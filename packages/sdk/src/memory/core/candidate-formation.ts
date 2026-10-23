@@ -1,6 +1,6 @@
 import { createPrologueError, isPrologueError, stableStringify } from "../../kernel/core/index.js";
 import { memoryAccessTarget, type MemoryAccess, type MemoryAccessRequest } from "./access.js";
-import { CandidateRecords, candidateView, type StoredCandidate } from "./candidate-records.js";
+import { CandidateRecords, candidateView, assertCandidateIntent, type StoredCandidate } from "./candidate-records.js";
 import { CandidateProposals } from "./candidate-proposals.js";
 import { CandidateSources, assertMemorySourceRefs, candidateCreationId, type MemorySourceSnapshot } from "./candidate-sources.js";
 import { snapshotMemoryContent } from "./content.js";
@@ -28,11 +28,12 @@ function normalize(input: MemoryFormationInput, access: MemoryAccess): MemoryFor
     || fixed.slots.length === 0 || fixed.slots.length > access.formationLimits.maxSlots) invalid();
   const ids = new Set<string>();
   const slots = fixed.slots.map((slot) => {
-    plain(slot, ["id", "scope", "owner", "origin", "meta"]);
+    plain(slot, ["id", "scope", "owner", "origin", "meta", "replacement"]);
     if (!text(slot.id) || ids.has(slot.id) || !text(slot.owner) || !text(slot.origin)
       || !["user", "app", "project", "session", "character"].includes(slot.scope)) invalid();
     ids.add(slot.id); plain(slot.meta, META_KEYS);
     assertMemoryMeta(slot.meta);
+    assertCandidateIntent(slot);
     return slot;
   });
   return { ...fixed, slots: freezeMemoryValue(slots) };
@@ -53,11 +54,16 @@ function prepareDrafts(value: unknown, input: MemoryFormationInput, materials: r
   if (!Array.isArray(drafts) || drafts.length > access.formationLimits.maxDrafts) invalid();
   const used = new Set<string>();
   return drafts.map((draft) => {
-    plain(draft, ["slotId", "text", "evidence"]);
+    plain(draft, ["slotId", "text", "evidence", "appliesWhen", "suggestedBasis"]);
     const slot = input.slots!.find((one) => one.id === draft.slotId);
     if (slot === undefined || used.has(draft.slotId) || !text(draft.text) || draft.text.length > access.formationLimits.maxDraftChars
       || !Array.isArray(draft.evidence) || draft.evidence.length === 0 || draft.evidence.length > MEMORY_META_LIMITS.maxEvidence) invalid();
     used.add(draft.slotId);
+    assertCandidateIntent(draft);
+    if (draft.appliesWhen !== undefined) {
+      plain(draft.appliesWhen, ["task"]);
+      if (!text(draft.appliesWhen.task) || (slot.meta.appliesWhen?.task !== undefined && slot.meta.appliesWhen.task !== draft.appliesWhen.task)) invalid();
+    }
     const sources = new Map<string, MemorySourceSnapshot>();
     for (const evidence of draft.evidence) {
       plain(evidence, ["source", "quote"]); assertMemorySourceRefs([evidence.source]);
@@ -66,12 +72,15 @@ function prepareDrafts(value: unknown, input: MemoryFormationInput, materials: r
       sources.set(source.eventId, source);
     }
     const ordered = [...sources.values()];
-    const meta = { ...slot.meta, evidence: draft.evidence.map((one: MemoryExtractionDraft["evidence"][number]) => ({ kind: "source-quote", text: one.quote,
+    const meta = { ...slot.meta, ...(draft.appliesWhen === undefined ? {} : { appliesWhen: { ...slot.meta.appliesWhen, ...draft.appliesWhen } }),
+      evidence: draft.evidence.map((one: MemoryExtractionDraft["evidence"][number]) => ({ kind: "source-quote", text: one.quote,
       // The full event/version remains in this candidate's sources; this bounded ref names its position.
       ref: `source:${ordered.findIndex((source) => source.eventId === one.source.eventId)}` })) };
     assertMemoryMeta(meta);
     const prepared = { scope: slot.scope, owner: slot.owner, origin: slot.origin, text: draft.text, meta,
-      sources: ordered.map(({ eventId, version }) => ({ eventId, version })) };
+      sources: ordered.map(({ eventId, version }) => ({ eventId, version })),
+      ...(slot.replacement === undefined ? {} : { replacement: slot.replacement }),
+      ...(draft.suggestedBasis === undefined ? {} : { suggestedBasis: draft.suggestedBasis }) };
     snapshotMemoryContent(prepared, access.contentLimits);
     return { slotId: slot.id, input: prepared };
   });

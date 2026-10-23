@@ -6857,6 +6857,8 @@ export interface StoredCandidate {
         readonly input: string;
     };
     readonly sources?: readonly MemorySourceIdentity[];
+    readonly replacement?: NonNullable<ScopedCandidate["replacement"]>;
+    readonly suggestedBasis?: NonNullable<ScopedCandidate["suggestedBasis"]>;
 }
 
 memory/core/candidate-sources.d.ts :: MemorySourceIdentity
@@ -6914,6 +6916,8 @@ export interface CandidateBox {
         readonly tags?: readonly string[];
         readonly meta?: MemoryMeta;
         readonly sources?: readonly MemorySourceRef[];
+        readonly replacement?: NonNullable<ScopedCandidate["replacement"]>;
+        readonly suggestedBasis?: NonNullable<ScopedCandidate["suggestedBasis"]>;
     }, options: MemoryMutationOptions): Promise<ScopedCandidate>;
     get(ref: ExactRef<"memory-candidate">): Promise<ScopedCandidate | undefined>;
     list(query: {
@@ -6958,6 +6962,11 @@ export interface ScopedCandidate {
     readonly settledAtMs?: number;
     readonly entry?: ExactRef<"memory">;
     readonly sources?: readonly MemorySourceIdentity[];
+    readonly replacement?: {
+        readonly ref: ExactRef<"memory">;
+        readonly expectedVersion: number;
+    };
+    readonly suggestedBasis?: "explicit" | "inferred";
 }
 
 memory/core/content.d.ts :: MemoryContentLimits
@@ -7040,6 +7049,8 @@ memory/core/formation.d.ts :: MemoryExtractionDraft
 export interface MemoryExtractionDraft {
     readonly slotId: string;
     readonly text: string;
+    readonly appliesWhen?: Pick<NonNullable<MemoryMeta["appliesWhen"]>, "task">;
+    readonly suggestedBasis?: NonNullable<ScopedCandidate["suggestedBasis"]>;
     readonly evidence: readonly {
         readonly source: MemorySourceRef;
         readonly quote: string;
@@ -7116,6 +7127,7 @@ export interface MemoryFormationSlot {
     readonly scope: MemoryScope;
     readonly owner: string;
     readonly origin: string;
+    readonly replacement?: NonNullable<ScopedCandidate["replacement"]>;
     readonly meta: Pick<MemoryMeta, "kind" | "classification" | "namespace" | "sessionRef" | "expiresAtMs" | "appliesWhen" | "source">;
 }
 

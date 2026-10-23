@@ -1,6 +1,6 @@
 import { createPrologueError, stableStringify } from "../../kernel/core/index.js";
 import { memoryAccessTarget, type MemoryAccess } from "./access.js";
-import { CandidateRecords, candidateView, type StoredCandidate } from "./candidate-records.js";
+import { CandidateRecords, candidateView, assertCandidateIntent, type StoredCandidate } from "./candidate-records.js";
 import { CandidateSources, candidateCreationId, assertMemorySourceRefs } from "./candidate-sources.js";
 import type { CandidateBox, ScopedCandidate } from "./candidates.js";
 import { snapshotMemoryContent } from "./content.js";
@@ -48,7 +48,7 @@ export class CandidateProposals {
     const { approvedBy: _ignored, ...meta } = this.access.prepareNew(request.meta ?? {});
     assertMemoryMeta(meta);
     request = snapshotMemoryContent({ ...request, meta }, this.access.contentLimits);
-    if (Object.keys(request).some((key) => !["scope", "owner", "text", "origin", "tags", "meta", "sources"].includes(key))
+    if (Object.keys(request).some((key) => !["scope", "owner", "text", "origin", "tags", "meta", "sources", "replacement", "suggestedBasis"].includes(key))
       || !["user", "app", "character", "session", "project"].includes(request.scope)
       || typeof request.owner !== "string" || !request.owner.trim()
       || typeof request.text !== "string" || !request.text.trim() || typeof request.origin !== "string" || !request.origin.trim()
@@ -56,6 +56,7 @@ export class CandidateProposals {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory candidate needs its scope, owner, text, origin and string tags.");
     }
     if (request.sources !== undefined) assertMemorySourceRefs(request.sources);
+    assertCandidateIntent(request);
     const input = stableStringify({ ...request, tags: request.tags ?? [] });
     const fixed = request, operation = options;
     return this.records.enqueue(async () => {
@@ -66,7 +67,9 @@ export class CandidateProposals {
       if (existing !== undefined) return { candidate: await this.replay(existing, input, operation.operationId, operation.signal), outcome: "replayed" };
       let row: StoredCandidate = { id, version: 1, scope: fixed.scope, owner: fixed.owner, text: fixed.text,
         origin: fixed.origin, tags: [...(fixed.tags ?? [])], meta, state: "pending", createdAtMs: await this.records.clock(),
-        creation: { operationId: operation.operationId, input } };
+        creation: { operationId: operation.operationId, input },
+        ...(fixed.replacement === undefined ? {} : { replacement: fixed.replacement }),
+        ...(fixed.suggestedBasis === undefined ? {} : { suggestedBasis: fixed.suggestedBasis }) };
       await this.guard(row, operation.signal)();
       if (fixed.sources !== undefined) row = { ...row,
         sources: await this.sources.resolve(memoryAccessTarget(candidateView(row)), fixed.sources, operation.signal) };

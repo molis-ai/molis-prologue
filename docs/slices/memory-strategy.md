@@ -4,6 +4,20 @@
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
+## S2：形成候选的固定替换与保守提示
+
+消费 App 需要用同一次提取保留“修正哪条记忆”、任务适用条件与模型的保守提示。本刀沿现 `memory-extractor → form → propose → settleInto`，不新增模型循环、context 读取 API 或持久账。App 在形成 slot 声明可选 `replacement: { ref, expectedVersion }`，只能是 canonical memory revision 1 与正整数版本。SDK 在首个 await 前冻结，与来源引用、草稿和槽位操作一起进入候选创建身份；公开候选保留同一引用和版本。带 replacement 的候选只能 settleInto 此精确目标，不能改目标、追新版本，或用 accept/promote 另建正式条目。同 scope/owner、跨 kind 的现有替换能力保持；实际写入仍重读目标并核当前权限、来源、期限及唯一正式 CAS。
+
+提取草稿可返回 `appliesWhen: { task }`，仅能补入 slot 原来缺失的 task，或逐字相同；不同 task 拒绝，不推断语义等价，也不允许模型提供 plugins/objectKinds/goals/时间。合并后沿既有 metadata 长度、内容与适用条件门保存。App 负责按当前管理授权读取 learningContext 的 canonical ref/version/body，并将模型关联映射到预先固定的 slots；SDK 不接 App 裸正文作为可信来源，也不另造 context API。固定 slots 重试与额外模型调用计量沿原合同。
+
+草稿和候选增加可选 `suggestedBasis: explicit | inferred`，作为候选专属提示持久化并公开，绝不写入 `meta.basis`。inferred 硬拒新自动晋升，即使调用方另传 explicit/repeated；explicit 也不能自证批准，仍由版本化 App 策略独立核完整 canonical 本人原件与最终 basis。人工接受/替换仍走当前全部门。缺提示保持旧手工候选语义；已经提交的原操作补账不重新判定新准入。
+
+候选写入 shape 5；旧 writer 须在读改写前拒绝，不静默丢掉固定目标或保守提示。当前 decoder 对新字段形状及其与 creation.input 的一致性只校验一次，shape 1–4 不得携带新字段；真正旧行无新字段继续可管理。普通 cancelled 正文保留、显式 purge/遗忘清正文的既有合同不变；清除时 replacement/suggestedBasis、creation 和旧决定正文不能残留在保留身份中。无正文 resolution 仍只说明原决定未来已封住，不声称完整来源遗忘。
+
+允许路径为 Memory 形成类型/执行、候选创建/持久解码/决定、晋升新准入及采用格式目标，现模块 README、唯一队列、公开 API 快照、真实 Node 和干净安装测试。不可配置的是固定身份、保守提示不能提升信任、来源/授权/期限/CAS；提取实现沿现槽替换，目标、触发、资源上限和上下文由 App 提供，人工接受与撤销归 App UI。验证包括公开 Runtime + 真实 Node 的形成/重启/重放、跨 kind 固定替换、同 op 目标变化冲突、后继版本/删除/撤权/取消零错写、提示不泄入正式 metadata、人工接受与新晋升分界、旧包零降写和清除后不可复活。无付费模型或真实 Home，不以工程证据代替形成质量或用户验收。
+
+2026-10-23 工程验证：新增 23 项真实 Node 专项及 8 文件 193 项相关回归通过；新增字段缺口先红后绿。完整 `pnpm quality` 通过（68 文件 684 项稳定回归、API/类型/粒度/文档、干净安装实际形成与固定替换、Rust）。上一版 PR93 实包仍产生 shape 4，当前包可继续人工接受；新 shape 5 的 hydrate、同操作 propose 及旧实例持有引用的 accept/discard/purge 均被旧包以 REGISTRY_SHAPE_AHEAD 拒绝，相关提交为零、磁盘字节不变，新包重开保留意图并可按固定目标接受。不宣称任意旧 SDK 的无关写入也被停止。环境 Node 24.19.0 / pnpm 11.9.0，仓库声明 Node 24.14.0；Molis 接线与真实提炼质量仍由消费验收负责。
+
 ## 正式 append 的有界幂等地址
 
 消费 App 的真实角色 owner（43 字符）与操作键在旧 `once` 地址中重复展开，再加 Registry 作用域前缀会超过 Host 的寻址上限，正常保存被拒绝。本片只修正式 append 的地址选择：旧完整存储地址合法时保持逐字节不变；只有超过现役 Host 段约束才用 scope / owner / idempotencyKey 的稳定 SHA-256 短地址。摘要只寻址，原 owner 不缩短，完整输入及该键仍持久核对；不同输入或碰撞不得合并。超出缩短后仍可表示的 owner 范围，沿 Host 原错误拒绝，不放宽其限制。

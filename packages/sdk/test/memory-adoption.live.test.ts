@@ -119,7 +119,7 @@ describe("explicit offline memory adoption on real Node storage", () => {
     expect(page.outcome).toBe("completed"); expect(page.items).toHaveLength(4);
     for (const [at, old] of rows.entries()) {
       const result = await stored(runtime, "memory-candidate", ids[at]!);
-      expect(result.row?.metadata.shape).toBe(4);
+      expect(result.row?.metadata.shape).toBe(5);
       expect(result.value).toEqual({ ...old, decision: undefined, version: 1, meta: { ...old.meta, classification } });
       expect(result.value).not.toHaveProperty("entryVersion"); expect(result.value).not.toHaveProperty("sources");
     }

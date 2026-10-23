@@ -108,6 +108,8 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 离线采用还需 `verifyAdoption` 遍历当前 App 两库的元数据覆盖，不能用 App 已知 scope 清单假定没有残留记录。它要求独立的 `authorizeAdoption` 整 App 维护许可，并继续求交每个声明 scope 的管理许可；未知 owner 不解密、不披露身份。结果按页区分 complete/incomplete/needs-reconcile/cancelled，App 累计所有页，最后一页成功不能覆盖前页问题。停止旧写主人、完成后销毁维护 Runtime 再重开仍是前提；不增加索引或迁移账。
 ### 有信号的候选形成
 
+形成 slot 可冻结 replacement 的正式 ref/expectedVersion；候选持久保留它，只能沿 settleInto 修改原目标，不能改成创建或追最新版本。草稿 task 只补缺或与 slot 完全相同；candidate 专属 suggestedBasis 不写 meta.basis，inferred 阻止新自动晋升，explicit 仍须独立策略批准。shape 5 防旧 writer 丢失这些决定语义；取消管理与显式 purge 的原正文清理边界不变。字段、兼容与验收见 [形成意图短合同](../../../../docs/slices/memory-strategy.md#s2形成候选的固定替换与保守提示)。
+
 `memory-extractor` 的候选形成沿 [S2 有信号形成短合同](../../../../docs/slices/memory-strategy.md#s2-有信号形成一次提取固定槽位与持久候选)：App 决定触发、固定目标槽位和来源引用，SDK 复核权限并解析完整原件，一次提取后逐槽委托现役 propose。无信号零来源/模型读取；模型只能产草稿，不能批准或扩大分类/范围。形成上限由 `config.memory.formation` 配置，原件身份、秘密、当前授权和取消门不可配置掉。重放只保证固定槽位，额外模型调用如实计量；候选 TTL 和用户选择归 App。相关旧记忆/候选的 canonical context 接入、语义质量和 assisted 仍须后续闭环，不以本片替代。
 
 App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds / goals，复用 MemoryCallerContext 的字段与有界校验。Run 在首个 await 前深快照并计入幂等指纹；模型查询不能改写，子任务只继承父冻结范围并继续服从自身角色，当前授权仍在使用前核验。恢复只沿既有配方回执，详见 [Run 适用事实合同](../../../../docs/slices/memory-strategy.md#s3run-的可信适用事实)。
