@@ -167,7 +167,7 @@ export interface MemoryStoreOwner {
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
   checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
   checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
-  bind(access?: MemoryAccess, action?: "accept" | "promote"): MemoryStore;
+  bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: () => Promise<void> }): MemoryStore;
 }
 
 export interface MemoryStoreInput {
@@ -199,9 +199,9 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
     assertCurrent: records.assertCurrent,
     checkWrite: (request, access, action) => new MemoryMutations(records, access, action).checkWrite(request),
     checkUpdate: (ref, change, options, access, action) => new MemoryMutations(records, access, action).checkUpdate(ref, change, options),
-    bind(access = CLOSED_MEMORY_ACCESS, action): MemoryStore {
+    bind(access = CLOSED_MEMORY_ACCESS, action, candidate): MemoryStore {
     const reads = new MemoryReads(records, access);
-    const writes = new MemoryMutations(records, access, action ?? "save");
+    const writes = new MemoryMutations(records, access, action ?? "save", candidate);
     const management = new MemoryManagement(records, access, writes);
     const store: MemoryStore = {
       page: async (query) => management.page(query),

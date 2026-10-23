@@ -203,6 +203,18 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 
 2026-10-23 工程验证：完整 `pnpm quality` 通过，包含类型/build/API/结构与质量门、67 文件 679 项稳定回归、干净安装公开 SDK 的真实 Node/本地 HTTP，以及 Rust fmt/clippy；Memory 定向 15 文件 219 项通过，其中状态新增 20 项。另以保存的 shape5 SDK 包创建旧条目，再由 shape6 包停用：旧包 hydrate/update/同键 write/purge 全部 `REGISTRY_SHAPE_AHEAD`、Host commit 为零；新包重启后仍停用，显式 resume 到 version 3。首轮沙箱真实 HTTP 监听被 `EPERM` 拒绝，保留失败日志，改在获准的本机环境完成同一检查，未放宽测试。使用 Node 24.19.0/pnpm 11.9.0，Node 与声明 24.14.0 有版本差异。本片尚不证明 Molis 接入、真实模型收益或用户验收；SDK 导出 v1 的既有字段范围保持，完整分类/状态导出合同仍按 P1 处理，Molis 现有导入导出能力须在接入片保留。
 
+### S2 前置：候选自身期限（独立交付）
+
+候选是否仍可决定，和接受后正式记忆采用哪种保留期限，是两个已有事实。accept、promote、settleInto 必须先按可信 Host 当前时刻检查持久候选自身 expiresAt，不能用修改后的 meta 或目标条目的长期期限替代该检查。对应 MEM-21、MEM-29、MEM-34。候选缺省期限仍由 App 决定，SDK 不猜 14 天，也不新增第二个 TTL 字段。
+
+复用候选决定预占、正式 Memory 唯一写口、beforeCommit、版本 CAS 和同 operationId 补交。候选在首次决定或等待授权/持久准备期间到期，禁止新的正式写入；修改目标期限不能复活它。若正式写已经确定生效而候选关联补交失败，重试仍只对账已提交事实，不因后续到期重复副作用或把已提交结果伪装为零。结果无法确认时保留需对账，不以新 operation 重放。
+
+候选自身到期使用 `MEMORY_CANDIDATE_EXPIRED` 稳定码；先核当前动作/分类/范围授权，再报告该状态，不让无权调用方从期限错误获知条目事实。内部对账授权只免除已到期的时间条件，仍要求当前动作与分类、来源批准、Session 和 grant 有效；只有正式唯一写口确认同输入同操作已提交，才可返回其旧回执，所有新提交仍执行完整生命周期检查和最后的候选期限检查。
+
+本片仅改 candidates 的期限复核及必要的窄口接线、聚焦真实 Node/故障/取消测试；不改 Runtime 槽、策略晋升规则、来源模型或新提炼流程。先复现过期候选更换 meta 的公开入口反例，再证明正常接受、三个决定入口、等待期间到期及已提交补账语义。统筹维护 Contract/公开快照，执行位不更改全局时钟或放宽期限。
+
+2026-10-23 工程验证：整合状态片 main `8f67623a` 后，`pnpm quality` 通过（类型/build/API/结构与质量门、67 文件 679 项稳定回归、干净安装公开 SDK/真实 Node/本地 HTTP、Rust fmt/clippy），Memory 定向 16 文件 245 项通过。本片新增 26 项，覆盖过期时换长期 meta、授权与 Registry 等待、取消、已提交后到期、关联失败后跨 Runtime 补账、未知创建回执及撤权；普通 formal write 不获得候选补账权限。公共 Runtime 的 promotion 仍未装配，其拒绝零写已验证；promotion 期限语义仅由生产核心＋真实 Registry/Node 接缝验证，不声称完整自动晋升可用。干净包实际完成到期拒绝、候选保持 pending 和已提交原操作回放，未调用外部 Provider。Node 24.19.0/pnpm 11.9.0，真实模型收益、Molis 接入与用户验收仍待后续片。
+
 ### S1 并行职责：分类与策略计算
 
 分类载体为 `meta.classification = { scenes: string[], lifecycle: string, extra? }`，类型继续只存 `meta.kind`。字典声明 scenes/kinds/lifecycles 与可选维度的稳定 ID、label、enabled/default，生命周期值映射 session/expiry/persistent；附加维度声明 one/many。显示名变化不换 ID。停用值退出任务读取、形成、新保存和晋升，原件仍可授权管理读取、删除或由人改类；不自动删除或映射成 common。未知存量分类不暗填默认。

@@ -134,7 +134,7 @@ function assertCandidateDecision(row: StoredCandidate, decision: unknown, option
 }
 
 function settlementChange(row: StoredCandidate, requested: MemoryChange, entry: MemoryEntry | undefined,
-  by: MemoryApproval, options: MemoryMutationOptions): MemoryChange {
+  by: MemoryApproval, options: MemoryMutationOptions): MemoryChange & { readonly meta: MemoryMeta } {
   let frozenMeta: MemoryMeta | undefined;
   if (requested.meta === undefined && row.decision?.operationId === options.operationId
     && row.decision.expectedVersion === options.expectedVersion) {
@@ -257,6 +257,20 @@ class CandidateView implements CandidateBox {
     const before = memoryAccessTarget(view(row));
     return async () => { await this.access.check({ action, target, before }); };
   };
+  decisionGuards = (row: StoredCandidate, action: "accept" | "promote", meta: MemoryMeta) => {
+    const target = memoryAccessTarget({ ...view(row), meta }), before = memoryAccessTarget(view(row));
+    const beforeNewCommit = async (): Promise<void> => {
+      if (row.meta.expiresAtMs !== undefined && row.meta.expiresAtMs <= await this.records.clock()) {
+        throw createPrologueError("MEMORY_CANDIDATE_EXPIRED", "That memory candidate expired before its decision was committed.");
+      }
+    };
+    const reconcile = async (): Promise<void> => { await this.access.checkCommitted({ action, target, before }); };
+    const reserve = row.decision !== undefined ? reconcile : async (): Promise<void> => {
+      await reconcile();
+      await beforeNewCommit();
+    };
+    return { reserve, reconcile, beforeNewCommit };
+  };
   settle = async (row: StoredCandidate, text: string, approvedBy: MemoryApproval,
     options: MemoryMutationOptions, change: { readonly origin?: string; readonly meta?: MemoryMeta }): Promise<MemoryEntry> => {
     const state = approvedBy.by === "person" ? "accepted" : "promoted";
@@ -264,18 +278,22 @@ class CandidateView implements CandidateBox {
     const content = JSON.parse(stableStringify({ text, origin: change.origin?.trim() ? change.origin : row.origin, meta: { ...meta, approvedBy } })) as MemoryChange & { origin: string; meta: MemoryMeta };
     assertMemoryMeta(content.meta);
     const action = approvedBy.by === "person" ? "accept" : "promote";
-    const guard = this.guardFor(row, action, content.meta);
+    const guards = this.decisionGuards(row, action, content.meta);
     const write = { idempotencyKey: `candidate.${row.id}`, scope: row.scope, owner: row.owner,
       text: content.text, origin: content.origin, tags: row.tags, meta: content.meta,
       ...(options.signal === undefined ? {} : { signal: options.signal }) };
-    if (row.decision === undefined) await this.records.input.memory.checkWrite(write, this.access, action);
-    row = await this.records.reserve(row, { state, ...content }, options, guard);
+    if (row.decision === undefined) {
+      await guards.reconcile();
+      await guards.beforeNewCommit();
+      await this.records.input.memory.checkWrite(write, this.access, action);
+    }
+    row = await this.records.reserve(row, { state, ...content }, options, guards.reserve);
     // An existing reservation still reconciles through the one formal writer.
-    const entry = await this.records.input.memory.bind(this.access, action).write(write);
+    const entry = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: guards.beforeNewCommit }).write(write);
     if (entry.version !== 1 && row.state === "pending") {
       throw createPrologueError("STORAGE_CONFLICT", "That memory changed before its candidate could be settled.");
     }
-    return this.records.finish(row, entry, state, guard);
+    return this.records.finish(row, entry, state, guards.reconcile);
   };
   close = async (ref: ExactRef<"memory-candidate">, state: "discarded" | "expired", options: MemoryMutationOptions): Promise<ScopedCandidate> => {
     let row = await this.records.load(ref);
@@ -392,19 +410,24 @@ class CandidateView implements CandidateBox {
         const change = settlementChange(row, target.change, entry, by, options);
         const state = by.by === "person" ? "accepted" : "promoted";
         const action = by.by === "person" ? "accept" : "promote";
-        const guard = this.guardFor(row, action, change.meta);
-        if (row.decision === undefined) await this.records.input.memory.checkUpdate(target.ref, change,
-          { ...options, expectedVersion: target.expectedVersion }, this.access, action);
-        row = await this.records.reserve(row, { state, entryId: target.ref.id, expectedVersion: target.expectedVersion, change }, options, guard);
+        const guards = this.decisionGuards(row, action, change.meta);
+        if (row.decision === undefined) {
+          await guards.reconcile();
+          await guards.beforeNewCommit();
+          await this.records.input.memory.checkUpdate(target.ref, change,
+            { ...options, expectedVersion: target.expectedVersion }, this.access, action);
+        }
+        row = await this.records.reserve(row, { state, entryId: target.ref.id, expectedVersion: target.expectedVersion, change }, options, guards.reserve);
         const reservedAt = this.records.versions.get(row.id) ?? 0;
         let updated: MemoryEntry;
         try {
-          updated = await this.records.input.memory.bind(this.access, action).update(target.ref, change, { ...options, expectedVersion: target.expectedVersion });
+          updated = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: guards.beforeNewCommit })
+            .update(target.ref, change, { ...options, expectedVersion: target.expectedVersion });
         } catch (error) {
           if (row.state === "pending" && isUncommittedMemoryMutation(error)) {
             const { decision: _ignored, ...pending } = row;
             try {
-              await this.records.save({ ...pending, version: row.version + 1 }, guard, undefined, reservedAt);
+              await this.records.save({ ...pending, version: row.version + 1 }, guards.reserve, undefined, reservedAt);
             } catch {
               // 释放只准 CAS 原占用；别的进程已完成/释放时重读，不用新 at 覆盖。
               await this.records.load(ref);
@@ -412,7 +435,7 @@ class CandidateView implements CandidateBox {
           }
           throw error;
         }
-        return this.records.finish(row, updated, state, guard);
+        return this.records.finish(row, updated, state, guards.reconcile);
       });
     }
     async discard(...args: Parameters<CandidateBox["discard"]>): Promise<ScopedCandidate> {

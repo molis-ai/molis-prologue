@@ -149,5 +149,24 @@ try {
   });
   assert.equal(resumed.disabled, undefined);
   assert.equal((await reader.get(first.ref, { readMode: 'explicit' })).text, 'edited');
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch and disable/resume reopen passed.');
+  const expiryHost = createNodeHost({ storageRoot: join(process.cwd(), 'expiry-store') });
+  const readClock = expiryHost.readClock.bind(expiryHost); let expiryNow = 1000;
+  expiryHost.readClock = async () => ({ ...await readClock(), wallTimeMs: expiryNow });
+  const expiryRuntime = await createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+    host: expiryHost, memoryAuthority, config: { memory: memoryPolicy } });
+  try {
+    const late = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'late', origin: 'person', meta: { expiresAtMs: 2000 } });
+    const done = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'done', origin: 'person', meta: { expiresAtMs: 2000 } });
+    const decision = { operationId: 'installed-expiry-accepted', expectedVersion: done.version };
+    const accepted = await expiryRuntime.memoryCandidates.accept(done.ref, decision);
+    expiryNow = 2000;
+    const { expiresAtMs: _expiry, ...lasting } = late.meta;
+    await assert.rejects(expiryRuntime.memoryCandidates.accept(late.ref,
+      { operationId: 'installed-expiry-rejected', expectedVersion: late.version }, { meta: lasting }),
+      { code: 'MEMORY_CANDIDATE_EXPIRED' });
+    assert.equal((await expiryRuntime.memoryCandidates.get(late.ref)).state, 'pending');
+    assert.deepEqual(await expiryRuntime.memoryCandidates.accept(done.ref, decision), accepted);
+    assert.equal((await expiryRuntime.memory.list(owner)).length, 1);
+  } finally { await expiryRuntime.shutdown(); }
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume and candidate expiry reconciliation passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
