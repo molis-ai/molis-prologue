@@ -1,4 +1,5 @@
 import { DEFAULT_MEMORY_CONTENT_LIMITS, type MemoryContentLimits } from "./content.js";
+import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./formation.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 
 export type MemoryPreset = "off" | "manual" | "reviewed" | "assisted";
@@ -99,6 +100,7 @@ export interface MemoryPolicyLimits extends MemoryContentLimits {
 export interface MemoryPolicyConfig {
   readonly version: number;
   readonly keyDomains?: readonly string[];
+  readonly formation?: Partial<MemoryFormationLimits>;
   readonly taxonomy: MemoryTaxonomy;
   readonly preset?: MemoryPreset;
   readonly matrix: Readonly<{ default?: MemoryPolicyRecipe; rows?: readonly MemoryPolicyRow[] }>;
@@ -138,6 +140,7 @@ export interface CompiledMemoryPolicy {
   readonly version: number;
   readonly taxonomy: MemoryTaxonomy;
   readonly contentLimits: MemoryContentLimits;
+  readonly formationLimits: MemoryFormationLimits;
   readonly managementLimits: Pick<MemoryPolicyLimits, "maxPageItems" | "maxScanRecords" | "maxBatchItems">;
   /** Defaults apply to new writes only. Existing unknown/unclassified data is not silently adopted. */
   validateClassification(input: MemoryClassificationInput, purpose?: "write" | "existing"): ClassifiedMemory;
@@ -340,9 +343,14 @@ function checkPromotion(assembly: MemoryPolicyAssembly): void {
 
 /** Validate the App vocabulary and every declared recipe before freezing their shared definition. */
 function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly): PolicyDefinition {
-  object(input, ["version", "taxonomy", "preset", "matrix", "budgets", "limits", "keyDomains"], "config");
+  object(input, ["version", "taxonomy", "preset", "matrix", "budgets", "limits", "keyDomains", "formation"], "config");
   integer(input.version, "version", 1);
   if (input.preset !== undefined && !Object.hasOwn(PRESETS, input.preset)) invalid("preset");
+  if (input.formation !== undefined) {
+    object(input.formation, Object.keys(DEFAULT_MEMORY_FORMATION_LIMITS), "formation");
+    for (const [key, value] of Object.entries(input.formation)) integer(value, `formation.${key}`, 1);
+    if (assembly.extractorAvailable !== true) invalid("extractor unavailable");
+  }
   const limits: MemoryPolicyLimits = { ...DEFAULT_MEMORY_POLICY_LIMITS, ...clean(input.limits ?? {}) };
   if (input.limits !== undefined) object(input.limits, Object.keys(DEFAULT_MEMORY_POLICY_LIMITS), "limits");
   for (const [key, value] of Object.entries(limits)) integer(value, `limits.${key}`, key === "maxExtraDimensions" ? 0 : 1);
@@ -651,6 +659,7 @@ export function compileMemoryPolicy(input: MemoryPolicyConfig, requestedAssembly
     taxonomy: definition.config.taxonomy,
     contentLimits: Object.freeze({ maxContentChars: definition.limits.maxContentChars,
       maxContentDepth: definition.limits.maxContentDepth, maxContentNodes: definition.limits.maxContentNodes }),
+    formationLimits: Object.freeze({ ...DEFAULT_MEMORY_FORMATION_LIMITS, ...definition.config.formation }),
     managementLimits: Object.freeze({ maxPageItems: definition.limits.maxPageItems,
       maxScanRecords: definition.limits.maxScanRecords, maxBatchItems: definition.limits.maxBatchItems }),
     validateClassification: (value: MemoryClassificationInput, purpose?: "write" | "existing") => validateClassification(definition, value, purpose),

@@ -14,6 +14,7 @@ import {
   compileMemoryPolicy,
   freezeMemoryRecaller,
   type MemoryRecaller,
+  type MemoryExtractor,
   type MemoryCallerContext,
   type MemoryPolicyConfig,
   type StoredCandidate,
@@ -51,6 +52,11 @@ function assembleMemory(scope: MemoryDomainScope) {
   }
   const now = async () => (await input.host.readClock()).wallTimeMs;
   const recaller = freezeMemoryRecaller(slotImpl<MemoryRecaller>(scope.assembly, input.slots, "memory-recaller"));
+  const suppliedExtractor = slotImpl<MemoryExtractor>(scope.assembly, input.slots, "memory-extractor");
+  if (suppliedExtractor !== undefined && typeof suppliedExtractor.extract !== "function") {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A memory extractor needs an extraction implementation.");
+  }
+  const extractor = suppliedExtractor === undefined ? undefined : Object.freeze({ extract: suppliedExtractor.extract.bind(suppliedExtractor) });
   const memoryOwner = createMemoryStoreOwner({
     ...(recaller === undefined ? {} : { recaller }),
     newId: domainId, now, monotonicNow: async () => (await input.host.readClock()).monotonicMs,
@@ -59,6 +65,8 @@ function assembleMemory(scope: MemoryDomainScope) {
   });
   const candidateOwner = createCandidateBoxOwner({
     appId: identity.app.appId, memory: memoryOwner, now,
+    monotonicNow: async () => (await input.host.readClock()).monotonicMs,
+    ...(extractor === undefined ? {} : { extractor }),
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
     store: createRegistryStore<StoredCandidate>({ store, kind: "memory-candidates" }),
   });
@@ -66,12 +74,12 @@ function assembleMemory(scope: MemoryDomainScope) {
     const { extraction, ...policyConfig } = config;
     if (extraction) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy memory extraction is unavailable.");
     if (policyConfig.taxonomy === undefined && (policyConfig.version !== undefined || policyConfig.matrix !== undefined
-      || policyConfig.budgets !== undefined || policyConfig.limits !== undefined || policyConfig.keyDomains !== undefined
+      || policyConfig.budgets !== undefined || policyConfig.limits !== undefined || policyConfig.keyDomains !== undefined || policyConfig.formation !== undefined
       || (policyConfig.preset !== undefined && !["manual", "off"].includes(policyConfig.preset)))) {
       throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory policy needs an App taxonomy and versioned matrix.");
     }
     const policy = policyConfig.taxonomy === undefined ? undefined : compileMemoryPolicy(policyConfig as MemoryPolicyConfig, {
-      appId: identity.app.appId,
+      appId: identity.app.appId, extractorAvailable: extractor !== undefined,
       recallAlgorithms: ["keyword", ...(input.vectorRecall === undefined ? [] : ["vector"]), ...(recaller === undefined ? [] : [recaller.algorithm])],
       enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
     });

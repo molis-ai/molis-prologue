@@ -19,6 +19,7 @@ export const SLOT_NAMES = [
   "context-pack",
   "context-compaction",
   "memory-recaller",
+  "memory-extractor",
   "tool-executor",
   "collaboration",
   "guardrail",

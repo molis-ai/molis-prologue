@@ -95,7 +95,7 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
 
 /**
  * **没有工具调用时怎么收尾**：被上限截断就续写、一个字没说就重采样（都不扣轮次，且各有上界），否则依次过输出护栏、
- * 目标、收工钩子，提一次记忆候选，等已保存的转向都进来，最后写 `completed`。
+ * 目标、收工钩子，等已保存的转向都进来，最后写 `completed`。
  *
  * 永远收尾：要么写了终态（`"end"`），要么这一轮作废、回循环头再来（`"next"`）。
  */
@@ -272,7 +272,6 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
    */
   try {
     // 空话不成候选，那一条在提炼那一侧判——**这里不重复一遍**。
-    input.work.extractMemory?.({ text: answerText });
   } catch {
     // **提炼失败不影响这一次的收场。** 它是附加物，不是主体。
   }
