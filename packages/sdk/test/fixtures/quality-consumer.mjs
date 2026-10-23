@@ -216,9 +216,13 @@ try {
   const expiryHost = createNodeHost({ storageRoot: join(process.cwd(), 'expiry-store') });
   const readClock = expiryHost.readClock.bind(expiryHost); let expiryNow = 1000;
   expiryHost.readClock = async () => ({ ...await readClock(), wallTimeMs: expiryNow });
-  const expiryRuntime = await createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+  const openExpiry = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
     host: expiryHost, memoryAuthority, config: { memory: memoryPolicy } });
+  let expiryRuntime = await openExpiry();
   try {
+    const expiring = await Promise.all(['pause', 'disable'].map(action => expiryRuntime.memory.write({
+      ...owner, text: `expired ${action}`, origin: 'person', meta: { expiresAtMs: 2000 },
+    })));
     const late = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'late', origin: 'person', meta: { expiresAtMs: 2000 } },
       { expectedVersion: 0, operationId: 'installed-expiry-late-candidate' });
     const done = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'done', origin: 'person', meta: { expiresAtMs: 2000 } },
@@ -232,7 +236,26 @@ try {
       { code: 'MEMORY_CANDIDATE_EXPIRED' });
     assert.equal((await expiryRuntime.memoryCandidates.get(late.ref)).state, 'pending');
     assert.deepEqual(await expiryRuntime.memoryCandidates.accept(done.ref, decision), accepted);
-    assert.equal((await expiryRuntime.memory.list(owner)).length, 1);
+    assert.equal((await expiryRuntime.memory.list(owner)).length, 3);
+    const stopped = [];
+    for (const [at, action] of ['pause', 'disable'].entries()) stopped.push(await expiryRuntime.memory[action](
+      expiring[at].ref, 'expired', { expectedVersion: expiring[at].version, operationId: `installed-expired-${action}` }));
+    await expiryRuntime.shutdown(); expiryRuntime = await openExpiry();
+    await expiryRuntime.memory.hydrate([owner]);
+    for (const [at, action] of ['pause', 'disable'].entries()) {
+      const entry = stopped[at];
+      assert.deepEqual(await expiryRuntime.memory.get(entry.ref), entry);
+      assert.equal(entry.meta.expiresAtMs, 2000);
+      assert.deepEqual(await expiryRuntime.memory[action](entry.ref, 'expired', {
+        expectedVersion: expiring[at].version, operationId: `installed-expired-${action}`,
+      }), entry);
+      await assert.rejects(expiryRuntime.memory.resume(entry.ref, { expectedVersion: entry.version, operationId: `resume-${action}` }), { code: 'MEMORY_SCOPE_DENIED' });
+      const { expiresAtMs: _expiry, ...withoutExpiry } = entry.meta;
+      await assert.rejects(expiryRuntime.memory.setMeta(entry.ref, withoutExpiry, {
+        expectedVersion: entry.version, operationId: `renew-${action}`,
+      }), { code: 'MEMORY_SCOPE_DENIED' });
+      await assert.rejects(expiryRuntime.bindMemory({ consumer: 'reader', currentScene: 'review', purpose: 'task' }).memory.get(entry.ref), { code: 'MEMORY_SCOPE_DENIED' });
+    }
   } finally { await expiryRuntime.shutdown(); }
   await checkInstalledCandidateSources();
   await checkInstalledCandidateReconciliation();

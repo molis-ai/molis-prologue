@@ -1,5 +1,7 @@
 # 需求执行顺序
 
+2026-10-23 Memory 消费前置按[过期条目的管理停用](memory-strategy.md#过期条目的管理停用)收束：现 pause/disable 在管理用途沿原授权与 CAS 减少可用性，期限不变；恢复和普通改写不获得到期豁免。本刀不增加公开动作或格式，不推进 Memory P0 整体完成；真实 Node、完整 quality 与干净安装工程验证已通过，待合并交付。
+
 2026-10-23 Memory 来源前置沿现 [输入定位合同](input-queue.md#按输入身份定位原件) 补 `Session.locateInput`：只公开已有 InputBook 的当前定位，不加来源表或历史扫描；真实 Node/HTTP、完整 quality 与独立安装包工程验证通过，待合并交付，不改变 Memory P0 完成门。
 
 2026-10-23 Memory 来源消费前置沿现有[输入队列原身份与时间合同](input-queue.md#原输入身份与接收时间)补齐 `acceptedAtMs`：带入新 Run、取消回队、重启和输入记录裁剪不改原接收时间；模型对子任务的转向保留 peer 来源。此刀不新建来源账、不推进提炼或消费 App 验收；真实 Node/进程/独立安装包与完整 quality 工程验证通过，待合并交付。

@@ -62,9 +62,14 @@ export class MemoryMutations {
     const found = await this.records.reread(ref);
     if (found === undefined) throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
     const action = command.kind === "remove" || command.kind === "purge" ? "delete" : this.action;
+    const deactivating = command.kind === "pause" || command.kind === "disable";
     const before = memoryAccessTarget(found.entry, found.deletedIdentity);
     const writeMode = found.entry.key !== undefined && ["update", "replace", "setMeta"].includes(command.kind) ? "replace" as const : undefined;
-    if (matches(found)) { await this.checkCommitted({ action, target: before, ...(writeMode === undefined ? {} : { writeMode }) }); return { replayed: found.entry } as const; }
+    if (matches(found)) {
+      const request: MemoryAccessRequest = { action, target: before, ...(writeMode === undefined ? {} : { writeMode }) };
+      if (deactivating) await this.access.checkDeactivation(request); else await this.checkCommitted(request);
+      return { replayed: found.entry } as const;
+    }
     await this.access.check({ action: action === "delete" ? "delete" : "manage-read", target: before });
     if (found.entry.version !== options.expectedVersion) {
       throw memoryMutationConflict(found.entry, found.lastOperation, options);
@@ -101,7 +106,7 @@ export class MemoryMutations {
     }
     const deletedIdentity = next.tombstoned ? found.deletedIdentity ?? Object.fromEntries(Object.entries(found.entry.meta).filter(([key]) => ["namespace", "kind", "classification", "sessionRef"].includes(key))) as MemoryDeletedIdentity : undefined;
     const authorization: MemoryAccessRequest = { action, target: memoryAccessTarget(next, deletedIdentity), before, ...(writeMode === undefined ? {} : { writeMode }) };
-    const guard = async (): Promise<void> => { await this.access.check(authorization); };
+    const guard = async (): Promise<void> => { if (deactivating) await this.access.checkDeactivation(authorization); else await this.access.check(authorization); };
     await guard();
     const lastOperation = { id: options.operationId, expectedVersion: options.expectedVersion, kind: command.kind, input: normalized };
     checkMemoryCancellation(options.signal);
