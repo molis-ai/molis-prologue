@@ -66,13 +66,20 @@ export function freezeMemoryPromotion(input: MemoryPromotionLatch | undefined): 
 /** Abort closes this invocation; late policy replies cannot proceed to a new commit. */
 async function promotionWait<T>(work: () => T | Promise<T>, signal?: AbortSignal): Promise<T> {
   checkMemoryCancellation(signal);
-  if (signal === undefined) return work();
+  const invoke = async () => {
+    try { return await work(); }
+    catch {
+      checkMemoryCancellation(signal);
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "The App promotion callback did not complete.");
+    }
+  };
+  if (signal === undefined) return invoke();
   let abort!: () => void;
   const cancelled = new Promise<never>((_, reject) => {
     abort = () => reject(createPrologueError("CANCELLED", "That promotion was cancelled; any earlier journal preparation remains pending."));
     signal.addEventListener("abort", abort, { once: true });
   });
-  try { const result = await Promise.race([work(), cancelled]); checkMemoryCancellation(signal); return result; }
+  try { const result = await Promise.race([invoke(), cancelled]); checkMemoryCancellation(signal); return result; }
   finally { signal.removeEventListener("abort", abort); }
 }
 
