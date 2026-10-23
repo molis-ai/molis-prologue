@@ -2,22 +2,17 @@ import { checkEncodedMemoryContent, snapshotMemoryContent } from "./content.js";
 import { createPrologueError,isPrologueError,mintRef,stableStringify,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest } from "./access.js";
 import {
-assertMemoryChange,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
+assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
 isUncommittedMemoryMutation,memoryMutationConflict,
-type MemoryChange,
+type MemoryChange,type MemoryCommand,
 type MemoryDeletedIdentity,
-type MemoryEntry,type MemoryInput,type MemoryMeta,type MemoryMutationOptions
+type MemoryEntry,type MemoryInput,type MemoryMutationOptions
 } from "./memory-record.js";
 import { MemoryRecords,type Held } from "./memory-storage.js";
 import { assertMemoryWriteMode, businessMemoryId } from "./business-key.js";
 import type { MemoryAppendInput, MemoryKeyCreateInput, MemoryKeyReplaceInput, StoredMemory } from "./memory-record.js";
 
-export type MemoryCommand =
-    | { readonly kind: "update"; readonly change: MemoryChange }
-    | { readonly kind: "replace"; readonly change: MemoryChange; readonly tags: readonly string[] }
-    | { readonly kind: "setMeta"; readonly meta: MemoryMeta }
-    | { readonly kind: "pause" | "disable"; readonly reason: string }
-    | { readonly kind: "resume" | "remove" | "purge" };
+export type { MemoryCommand } from "./memory-record.js";
 
 function fixedMemoryRef(ref: ExactRef<"memory">): ExactRef<"memory"> {
   const exact = validateExactRef(ref, "memory");
@@ -42,12 +37,8 @@ export class MemoryMutations {
     command = snapshotMemoryContent(command, this.access.contentLimits);
     options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
     assertMemoryMutation(options);
-    if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
-    if ((command.kind === "pause" || command.kind === "disable") && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "A nonactive memory state needs a reason of at most 200 characters.");
-    }
-    const suppliedMeta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
-    if (suppliedMeta !== undefined) assertMemoryMeta(suppliedMeta);
+    if (command.kind === "renew") this.access.assertManagement();
+    assertMemoryCommand(command, this.action === "save" && this.candidate === undefined);
     const normalized = stableStringify(command);
     command = JSON.parse(normalized) as MemoryCommand;
     const meta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
@@ -64,7 +55,7 @@ export class MemoryMutations {
     const action = command.kind === "remove" || command.kind === "purge" ? "delete" : this.action;
     const deactivating = command.kind === "pause" || command.kind === "disable";
     const before = memoryAccessTarget(found.entry, found.deletedIdentity);
-    const writeMode = found.entry.key !== undefined && ["update", "replace", "setMeta"].includes(command.kind) ? "replace" as const : undefined;
+    const writeMode = found.entry.key !== undefined && ["update", "replace", "setMeta", "renew"].includes(command.kind) ? "replace" as const : undefined;
     if (matches(found)) {
       const request: MemoryAccessRequest = { action, target: before, ...(writeMode === undefined ? {} : { writeMode }) };
       if (deactivating) await this.access.checkDeactivation(request); else await this.checkCommitted(request);
@@ -91,6 +82,7 @@ export class MemoryMutations {
       ...(command.kind === "replace" ? { tags: [...command.tags] } : {}),
       ...(meta === undefined ? {} : { meta: Object.freeze({ ...meta }) }) };
     else if (command.kind === "setMeta") next = { ...next, meta: Object.freeze({ ...command.meta }) };
+    else if (command.kind === "renew") next = { ...next, meta: Object.freeze({ ...next.meta, expiresAtMs: command.expiresAtMs }) };
     else if (command.kind === "pause") next = { ...next, paused: { reason: command.reason, atMs: at } };
     else if (command.kind === "disable") { const { paused: _paused, ...rest } = next; next = { ...rest, disabled: { reason: command.reason, atMs: at } }; }
     else if (command.kind === "resume") { const { paused: _paused, disabled: _disabled, ...rest } = next; next = rest; }
@@ -98,7 +90,7 @@ export class MemoryMutations {
       const { paused: _paused, disabled: _disabled, supersedes: _supersedes, ...rest } = next;
       next = { ...rest, tombstoned: true, text: "", origin: "", tags: [], meta: {} };
     }
-    if (writeMode === "replace") next = { ...next, supersedes: { ref: found.entry.ref, version: found.entry.version } };
+    if (writeMode === "replace" && command.kind !== "renew") next = { ...next, supersedes: { ref: found.entry.ref, version: found.entry.version } };
     if (action !== "delete") {
       snapshotMemoryContent(next, this.access.contentLimits);
       const creationInput = this.records.creations.get(ref.id);
@@ -106,7 +98,7 @@ export class MemoryMutations {
     }
     const deletedIdentity = next.tombstoned ? found.deletedIdentity ?? Object.fromEntries(Object.entries(found.entry.meta).filter(([key]) => ["namespace", "kind", "classification", "sessionRef"].includes(key))) as MemoryDeletedIdentity : undefined;
     const authorization: MemoryAccessRequest = { action, target: memoryAccessTarget(next, deletedIdentity), before, ...(writeMode === undefined ? {} : { writeMode }) };
-    const guard = () => this.access.checkCurrent([authorization], { deactivating });
+    const guard = () => this.access.checkCurrent([authorization], { deactivating, renewing: command.kind === "renew" });
     await guard();
     const lastOperation = { id: options.operationId, expectedVersion: options.expectedVersion, kind: command.kind, input: normalized };
     checkMemoryCancellation(options.signal);

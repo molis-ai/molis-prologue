@@ -72,6 +72,8 @@ Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按
 
 过期正式条目仍可在获准 management 用途下 pause / disable，沿原 save 授权和 CAS 只减少可用性，原期限保持不变。这个内部状态转换例外不适用于 resume、正文修改、改类或替换；Session、范围、命名空间和当前许可仍须成立，不能借管理停用续期或恢复召回。
 
+`renew(ref, expiresAtMs, options)` 是管理者对已到期正式条目的明确续期，沿原版本、操作身份和提交授权只改绝对期限，不恢复 paused/disabled、不重建墓碑，不给普通编辑或候选决定续期许可。新期限及当前保留策略、Session 和 grant 仍须成立；重放不重新计算期限。正式 shape 8 保留原 lastOperation 单条恢复身份，旧 reader 拒绝新形状；不新增迁移账本。期限和本人确认归 App，SDK 不提供默认天数或可关闭的授权门；详细边界见 [明确续期短合同](../../../../docs/slices/memory-strategy.md#s1-到期正式记忆的明确续期)。
+
 `page` 按分类、来源、命名空间和状态查询当前获准条目，返回续页游标；实际读取成本缺省隐藏，只有明确诊断许可时才返回；只有一次从头到尾完成的查询才报告 exact 总量。跨页不承诺一致快照，当前文件 Host 仍会枚举整个目录。`preview` 固定选择的 ref、版本、操作和 operationId；`mutateBatch` 沿同一写主人逐项检查并执行，报告冲突、未执行和需对账结果，不把部分成功伪装成原子批量。
 
 `page` 必须装配独立的 `memoryAuthority.authorizeManagement` 范围许可，缺少或拒绝时零存储查询；off 不关闭获准管理。开始和返回前都复核该许可，逐条/整批授权仍执行。只有两次都明确 `storageCost: "visible"` 才交还物理工作量；缺省或撤回时 scanned/cost 与物理停止原因返回 unknown，不把未知填 0。该诊断权可能涵盖本 App 其他 owner 的存储工作量，不能由查询参数授予。见 [管理查询范围短合同](../../../../docs/slices/memory-strategy.md#s1-管理查询范围与成本可见性独立交付)。
@@ -120,3 +122,9 @@ App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds 
 ## 策略晋升与撤销记录
 
 `memoryPromotion` 是可信 App 装配的版本化策略和历史 Port：`decide` 只判断 SDK 解析的来源与 canonical 候选，`undo.prepare` 在正式 CAS 前准备真实逆操作，`undo.record` 在确认提交后保存历史并返回匹配引用/版本的回执。完整实例才可开启矩阵 promote；hold 不占用候选，没有来源不能新自动批准。已提交同操作重试只补记录和关联，保留当前授权及版本门；取消或补账失败不抹去已提交事实。App 沿现有 ledger 和公开 CAS 撤销，后继人工编辑不得被覆盖。它不恢复旧 assistant 回复自动写入，也不新增 SDK 历史表。可换的是产品规则与 App 历史实现；来源、内容、权限、期限、CAS 和回执检查不可配置掉，配方与用户撤销仍归 App。详见 [策略晋升短合同](../../../../docs/slices/memory-strategy.md#s2-版本化策略晋升与可恢复撤销记录)。
+
+## Session 生命周期最终检查
+
+Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，不缓存持久状态。archive/restore/purge 开始和结束（包括失败）都使既有 proof 失效；所有句柄共用，转换中不发可用 proof。Memory 在持久 active 读取前捕获同一 proof，跨授权/时钟等待保留到最终同步 fence，即使 App 未提供 assertCurrent 也检查；管理读和删除保留例外。重启和另一 Runtime 读取已完成的持久状态，不承诺跨进程全时线性化。该失效规则不可配置，不增加槽、Host 协议、表或公开状态查询参数。详见[短合同](../../../../docs/slices/memory-strategy.md#session-最终失效边界)。
+
+公开独立 `createMemoryStore` 的 `MemoryStandaloneBinding.sessionState` 继续只提供 App 的异步状态观察，签名与既有行为保持；它不经过 Runtime 的 Session 主人，也不承诺上述同 Runtime 的最终失效 fence。只有 Runtime 装配路径注入内部 proof，且该路径必须统一注入，不能静默退回 standalone 观察语义。

@@ -32,6 +32,7 @@ import { createRegistryStore, slotImpl } from "../../runtime/core/index.js";
 import { resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
 import {
   createSession,
+  createSessionLifecycle,
   type TerminalRunState,
   type Run,
   isTerminalEventType,
@@ -49,7 +50,7 @@ import { parkedRunCheck } from "./run-parking.js";
 
 /** Bind all Memory views to the same owners; identity and Session state remain Runtime-owned. */
 type MemoryDomainScope = Pick<RuntimeScope, "input" | "identity" | "runtimeConfig" | "domainId" | "store" | "runtime" | "assembly">;
-function assembleMemory(scope: MemoryDomainScope) {
+function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof createSessionLifecycle>) {
   const { input, identity, runtimeConfig, domainId, store } = scope;
   if (runtimeConfig.memory.extraction) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Assistant-reply extraction is unavailable; use source-bound persistent candidates.");
@@ -98,6 +99,7 @@ function assembleMemory(scope: MemoryDomainScope) {
       ...(context === undefined ? {} : { context }),
       ...(input.memoryAuthority === undefined ? {} : { authority: input.memoryAuthority }),
       ...(policy === undefined ? {} : { policy }),
+      captureSession: lifecycle.capture,
       sessionState: async (ref) => (await scope.runtime.sessions.open(ref))?.state,
     });
     return Object.freeze({ memory: memoryOwner.bind(access), candidates: candidateOwner.bind(access), access });
@@ -180,7 +182,8 @@ export function assembleDomains(
     // **内置目录 App 可以整份关掉**——不强制产品人格。
     includeBuiltIns: runtimeConfig.character.includeBuiltIns,
   });
-  const { memory, memoryCandidates, bindMemory, bindRunMemory, assertMemoryVersions } = assembleMemory(scope);
+  const lifecycle = createSessionLifecycle();
+  const memoryDomain = assembleMemory(scope, lifecycle);
   const artifacts = createArtifactRegistry({
     newId: domainId,
     // 资产登记表落盘。**存法和上面几张表同一份合同。**
@@ -275,6 +278,7 @@ export function assembleDomains(
       : resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, input.config);
 
   const sessionDeps = () => ({
+    lifecycle,
     assertMutable: () => assertReady(cells.state),
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock() }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },
@@ -408,11 +412,7 @@ export function assembleDomains(
   });
   return {
     characters,
-    memory,
-    bindMemory,
-    bindRunMemory,
-    assertMemoryVersions,
-    memoryCandidates,
+    ...memoryDomain,
     artifacts,
     sources,
     collections,

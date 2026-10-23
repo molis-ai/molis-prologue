@@ -1,3 +1,4 @@
+import { createSessionStateChanges, type createSessionLifecycle } from "./lifecycle.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { assertStorageSegment, decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
@@ -279,6 +280,7 @@ export interface Session extends SessionInputs {
 }
 
 export interface SessionDeps {
+  readonly lifecycle: ReturnType<typeof createSessionLifecycle>;
   /** Runtime lifecycle fence for caller-initiated mutations. Settlement has its own drain. */
   readonly assertMutable?: () => void;
   /** Runtime excludes recovery while the initial record is being committed. */
@@ -897,15 +899,7 @@ function makeSession(
       return readRunProgress(deps.store, seed.id, runRef.id);
     },
 
-    async archive(): Promise<void> {
-      assertNotPurged("archived");
-      await persist("archived");
-    },
-
-    async restore(): Promise<void> {
-      assertNotPurged("restored");
-      await persist("active");
-    },
+    ...createSessionStateChanges(deps.lifecycle, seed.id, { assertNotPurged, persist }),
 
     entries: annotations.entries,
 
@@ -963,19 +957,22 @@ function makeSession(
     },
 
     async purge(preview: PurgePreview): Promise<void> {
-      deps.assertMutable?.();
-      if (preview.sessionRef.id !== seed.id) {
-        throw createPrologueError("SESSION_NOT_ACTIVE", "That purge preview is for another session.");
-      }
-      // 过期预览不能拿来真删：中间状态变过就作废，让调用方重新看一遍。
-      if (preview.atVersion !== version) {
-        throw createPrologueError(
-          "SESSION_PURGE_PREVIEW_STALE",
-          "This session changed after the purge preview; look at it again before purging.",
-        );
-      }
-      purging = true;
+      const finish = deps.lifecycle.begin(seed.id);
+      let entered = false;
       try {
+        deps.assertMutable?.();
+        if (preview.sessionRef.id !== seed.id) {
+          throw createPrologueError("SESSION_NOT_ACTIVE", "That purge preview is for another session.");
+        }
+        // 过期预览不能拿来真删：中间状态变过就作废，让调用方重新看一遍。
+        if (preview.atVersion !== version) {
+          throw createPrologueError(
+            "SESSION_PURGE_PREVIEW_STALE",
+            "This session changed after the purge preview; look at it again before purging.",
+          );
+        }
+        purging = true;
+        entered = true;
         await Promise.allSettled([...progressCommits, ...pendingCommits.values()]);
         deps.assertMutable?.();
         if (!seed.ephemeral) {
@@ -1017,7 +1014,8 @@ function makeSession(
         startedRunIds.clear();
         state = "purged";
       } finally {
-        if (state !== "purged") {
+        finish();
+        if (entered && state !== "purged") {
           purging = false;
         }
       }

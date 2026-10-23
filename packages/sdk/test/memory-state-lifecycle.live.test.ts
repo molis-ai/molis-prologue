@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type MemoryAuthorizationRequest, type MemoryEntry, type Runtime } from "../src/index.js";
+import { createMemoryStore, createRuntime, type MemoryAuthorizationRequest, type MemoryEntry, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -15,17 +15,21 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-async function ready(options: { root?: string; atMs?: number; authorize?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<boolean> } = {}) {
+async function ready(options: { root?: string; atMs?: number; now?: () => number; maxTtlMs?: number; assertCurrent?: (requests: readonly MemoryAuthorizationRequest[]) => void; authorize?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<boolean> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-state-"));
   if (!roots.includes(root)) roots.push(root);
   const host = createNodeHost({ storageRoot: root });
-  if (options.atMs !== undefined) { const clock = host.readClock.bind(host); host.readClock = async () => ({ ...await clock(), wallTimeMs: options.atMs! }); }
+  if (options.atMs !== undefined || options.now !== undefined) { const clock = host.readClock.bind(host); host.readClock = async () => ({ ...await clock(), wallTimeMs: options.now?.() ?? options.atMs! }); }
   const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]);
-  const policy = { ...fixture.config.memory, keyDomains: [KEY.domain], matrix: { default: {
-    ...fixture.config.memory.matrix.default, write: { keyDomains: [KEY.domain], modes: ["append", "reject", "replace"] as const },
+  const policy = { ...fixture.config.memory,
+    ...(options.maxTtlMs === undefined ? {} : { taxonomy: { ...fixture.config.memory.taxonomy,
+      lifecycles: { values: [{ id: "short-term", label: "Short term", retention: "expiry" as const }], default: "short-term" },
+    } }), keyDomains: [KEY.domain], matrix: { default: {
+    ...fixture.config.memory.matrix.default, ...(options.maxTtlMs === undefined ? {} : { retention: { mode: "expiry" as const, maxTtlMs: options.maxTtlMs } }), write: { keyDomains: [KEY.domain], modes: ["append", "reject", "replace"] as const },
   } } };
   const runtime = await createRuntime({ app: APP, host, config: { memory: policy }, memoryAuthority: {
     defaultContext: fixture.memoryAuthority.defaultContext!,
+    ...(options.assertCurrent === undefined ? {} : { assertCurrent: options.assertCurrent }),
     authorizeManagement: (request) => fixture.memoryAuthority.authorizeManagement!(request),
     authorizeRecall: (request) => fixture.memoryAuthority.authorizeRecall!(request),
     authorize: async (requests) => await fixture.memoryAuthority.authorize(requests) && (await options.authorize?.(requests) ?? true),
@@ -183,7 +187,7 @@ describe("memory disable and explicit recovery", () => {
     const reopened = await ready({ root: first.root });
     await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(replaced);
-    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(7);
+    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(8);
     const resumed = await reopened.runtime.memory.resume(entry.ref, condition(replaced, "resume"));
     expect(resumed).toMatchObject({ version: 7, key: KEY, text: "Use bun" });
     expect(resumed.disabled).toBeUndefined();
@@ -360,7 +364,7 @@ describe("memory disable and explicit recovery", () => {
     expect((await reopened.runtime.store.get({ kind: "memories", id: record.id }))?.version).toBe(written.version);
   });
 
-  it("reads existing shape5 state and writes the first disable as the current shape7", async () => {
+  it("reads existing shape5 state and writes the first disable as the current shape8", async () => {
     const first = await ready(), entry = await first.runtime.memory.write(input());
     const paused = await first.runtime.memory.pause(entry.ref, "review", condition(entry, "pause"));
     const { record, value } = await persisted(first.runtime);
@@ -371,6 +375,367 @@ describe("memory disable and explicit recovery", () => {
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(paused);
     const disabled = await reopened.runtime.memory.disable(entry.ref, "decision", condition(paused, "disable"));
     expect(disabled.paused).toBeUndefined();
-    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(7);
+    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(8);
+  });
+});
+
+
+describe("explicit expired memory renewal", () => {
+  it.each(["active", "paused", "disabled"] as const)("renews the original %s entry, preserves its fields and replays after restart", async (state) => {
+    let now = 1_900_000_000_000;
+    const first = await ready({ now: () => now });
+    let entry = await first.runtime.memory.write({ ...input(), mode: "reject", key: KEY, expectedVersion: 0, operationId: "create",
+      tags: ["original"], meta: { expiresAtMs: now + 1, source: "manual", basis: "explicit", approvedBy: { by: "person" } } });
+    if (state !== "active") entry = await first.runtime.memory[state === "paused" ? "pause" : "disable"](entry.ref, "person choice", condition(entry, "state"));
+    if (state === "active") {
+      const { record, value } = await persisted(first.runtime);
+      await first.runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
+        metadata: { ...record.metadata, shape: 7 }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
+    }
+    now += 2;
+    expect((await first.task.memory.recall({ receiptId: "before-renewal", scopes: [OWNER] })).hits).toEqual([]);
+    const expiresAtMs = now + 1000, options = condition(entry, "renew");
+    const renewed = await first.runtime.memory.renew(entry.ref, expiresAtMs, options);
+    expect(renewed).toEqual({ ...entry, version: entry.version + 1, updatedAtMs: now, meta: { ...entry.meta, expiresAtMs } });
+    if (state === "active") expect(await first.task.memory.get(entry.ref)).toEqual(renewed);
+    else expect((await first.task.memory.recall({ receiptId: "after-renewal", scopes: [OWNER] })).hits).toEqual([]);
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root, now: () => now });
+    await reopened.runtime.memory.hydrate([OWNER]);
+    const commit = reopened.host.storage.commit.bind(reopened.host.storage); let writes = 0;
+    reopened.host.storage.commit = async request => { writes++; return commit(request); };
+    expect(await reopened.runtime.memory.renew(entry.ref, expiresAtMs, options)).toEqual(renewed);
+    await expect(reopened.runtime.memory.renew(entry.ref, expiresAtMs + 1, options)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(writes).toBe(0);
+    expect(await reopened.runtime.memory.get(entry.ref)).toEqual(renewed);
+    const stored = await persisted(reopened.runtime);
+    expect(stored.record.metadata.shape).toBe(8);
+    expect(stored.value.lastOperation).toMatchObject({ id: "renew", kind: "renew", expectedVersion: entry.version });
+    now = expiresAtMs;
+    await expect(reopened.runtime.memory.renew(entry.ref, expiresAtMs, options)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(writes).toBe(0);
+  });
+
+  it("rejects invalid deadlines, live or timeless entries, task/foreign callers, current denial and batch renewal without writes", async () => {
+    let now = 1_900_000_000_000, allowed = true;
+    const { runtime, host, task } = await ready({ now: () => now, authorize: async () => allowed, maxTtlMs: 100 });
+    const entry = await runtime.memory.write({ ...input(), meta: { expiresAtMs: now + 1 } });
+    const timelessContext = await ready({ now: () => now });
+    const timeless = await timelessContext.runtime.memory.write(input("No expiry"));
+    const timelessCommit = timelessContext.host.storage.commit.bind(timelessContext.host.storage); let timelessWrites = 0;
+    timelessContext.host.storage.commit = async request => { timelessWrites++; return timelessCommit(request); };
+    const commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.storage.commit = async request => { writes++; return commit(request); };
+    await expect(runtime.memory.renew(entry.ref, now + 50, condition(entry, "still-live"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    now += 2;
+    for (const expiry of [NaN, Infinity, -1, 1.5, null, "later"]) {
+      await expect(runtime.memory.renew(entry.ref, expiry as number, condition(entry, "invalid"))).rejects.toBeDefined();
+    }
+    for (const expiry of [now, now - 1, now + 100]) {
+      await expect(runtime.memory.renew(entry.ref, expiry, condition(entry, "out-of-policy"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    }
+    await expect(timelessContext.runtime.memory.renew(timeless.ref, now + 50, condition(timeless, "no-original-expiry"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await expect(task.memory.renew(entry.ref, now + 50, condition(entry, "task"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    const foreign = runtime.bindMemory({ consumer: "other-person", currentScene: "coding", purpose: "management" });
+    await expect(foreign.memory.renew(entry.ref, now + 50, condition(entry, "foreign"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    allowed = false;
+    await expect(runtime.memory.renew(entry.ref, now + 50, condition(entry, "denied"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    allowed = true;
+    await expect(runtime.memory.preview({ ...OWNER, items: [{ ref: entry.ref, ...condition(entry, "batch"),
+      // @ts-expect-error Renewal is deliberately not a batch operation.
+      mutation: { kind: "renew", expiresAtMs: now + 50 } }] })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(writes).toBe(0); expect(await runtime.memory.get(entry.ref)).toEqual(entry);
+    expect(timelessWrites).toBe(0); expect(await timelessContext.runtime.memory.get(timeless.ref)).toEqual(timeless);
+    const renewed = await runtime.memory.renew(entry.ref, entry.createdAtMs + 100, condition(entry, "within-original-limit"));
+    expect(renewed.createdAtMs).toBe(entry.createdAtMs);
+    expect(renewed.meta.expiresAtMs).toBe(entry.createdAtMs + 100); expect(writes).toBe(1);
+  });
+
+  it.each(["cancel", "revoke", "expiry", "session"] as const)("rejects %s while the final renewal authorization waits", async failure => {
+    let now = 1_900_000_000_000, allowed = true, armed = false, saveChecks = 0;
+    let arrive!: () => void, release!: () => void;
+    const reached = new Promise<void>(resolve => { arrive = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
+    const { runtime, host } = await ready({ now: () => now, authorize: async requests => {
+      if (armed && requests.some(request => request.action === "save" && request.before !== undefined) && ++saveChecks === 2) { arrive(); await waiting; }
+      return allowed;
+    } });
+    const session = await runtime.sessions.create();
+    const manager = runtime.bindMemory({ consumer: "test-person", currentScene: "coding", purpose: "management", sessionRef: session.ref });
+    const entry = await manager.memory.write({ ...input(), meta: { expiresAtMs: now + 1, sessionRef: session.ref } });
+    now += 2;
+    const expiresAtMs = now + 100, controller = new AbortController(), commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.storage.commit = async request => { if (request.kind.endsWith("~memories")) writes++; return commit(request); };
+    armed = true;
+    const pending = manager.memory.renew(entry.ref, expiresAtMs, { ...condition(entry, "waiting"), signal: controller.signal });
+    const rejected = expect(pending).rejects.toMatchObject({ code: failure === "cancel" ? "CANCELLED" : "MEMORY_SCOPE_DENIED" });
+    try {
+      await reached;
+      if (failure === "cancel") controller.abort();
+      else if (failure === "revoke") allowed = false;
+      else if (failure === "expiry") now = expiresAtMs;
+      else await session.archive();
+    } finally { release(); }
+    await rejected; allowed = true;
+    expect(writes).toBe(0); expect(await manager.memory.get(entry.ref)).toEqual(entry);
+    expect((await persisted(runtime)).value.version).toBe(1);
+  });
+
+  it("keeps the final synchronous grant check after the asynchronous renewal grant", async () => {
+    let now = 1_900_000_000_000, allowed = true, armed = false, saveChecks = 0, waitClock = false;
+    let arrive!: () => void, release!: () => void;
+    const reached = new Promise<void>(resolve => { arrive = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
+    const { runtime, host } = await ready({ now: () => now, authorize: async requests => {
+      if (armed && requests.some(request => request.action === "save") && ++saveChecks === 2) waitClock = true;
+      return allowed;
+    }, assertCurrent: requests => {
+      if (!allowed && requests.some(request => request.action === "save")) throw Object.assign(new Error("Revoked"), { code: "MEMORY_SCOPE_DENIED" });
+    } });
+    const entry = await runtime.memory.write({ ...input(), meta: { expiresAtMs: now + 1 } });
+    now += 2;
+    const clock = host.readClock.bind(host), commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.readClock = async () => { const reading = await clock(); if (waitClock) { waitClock = false; arrive(); await waiting; } return reading; };
+    host.storage.commit = async request => { writes++; return commit(request); };
+    armed = true;
+    const pending = runtime.memory.renew(entry.ref, now + 100, condition(entry, "final"));
+    const rejected = expect(pending).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    try { await reached; allowed = false; } finally { release(); }
+    await rejected;
+    allowed = true; expect(writes).toBe(0);
+    expect(await runtime.memory.get(entry.ref)).toEqual(entry); expect((await persisted(runtime)).value.version).toBe(1);
+  });
+
+  it("rejects Session archival during the final renewal clock wait with zero writes", async () => {
+    let now = 1_900_000_000_000, armed = false, saveChecks = 0, waitClock = false;
+    let arrive!: () => void, release!: () => void;
+    const reached = new Promise<void>(resolve => { arrive = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
+    const { runtime, host } = await ready({ now: () => now, authorize: async requests => {
+      if (armed && requests.some(request => request.action === "save") && ++saveChecks === 2) waitClock = true;
+      return true;
+    } });
+    const session = await runtime.sessions.create();
+    const manager = runtime.bindMemory({ consumer: "test-person", currentScene: "coding", purpose: "management", sessionRef: session.ref });
+    const entry = await manager.memory.write({ ...input(), meta: { expiresAtMs: now + 1, sessionRef: session.ref } });
+    now += 2;
+    const clock = host.readClock.bind(host), commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.readClock = async () => { const reading = await clock(); if (waitClock) { waitClock = false; arrive(); await waiting; } return reading; };
+    host.storage.commit = async request => { if (request.kind.endsWith("~memories")) writes++; return commit(request); };
+    armed = true;
+    const outcome = manager.memory.renew(entry.ref, now + 100, condition(entry, "archive-after-session-check"))
+      .then(value => ({ value }), error => ({ error }));
+    try { await reached; await session.archive(); } finally { release(); }
+    expect.soft(await outcome).toMatchObject({ error: { code: "MEMORY_SCOPE_DENIED" } });
+    expect.soft(writes).toBe(0);
+    expect.soft(await manager.memory.get(entry.ref)).toEqual(entry);
+    expect((await persisted(runtime)).value.version).toBe(1);
+  });
+
+  it.each(["archive", "purge", "archive-restore", "failed-archive"] as const)("invalidates the renewal proof across another handle %s", async action => {
+    let now = 1_900_000_000_000, armed = false, saveChecks = 0, waitClock = false;
+    let arrive!: () => void, release!: () => void;
+    const reached = new Promise<void>(resolve => { arrive = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
+    const { runtime, host } = await ready({ now: () => now, authorize: async requests => {
+      if (armed && requests.some(request => request.action === "save") && ++saveChecks === 2) waitClock = true;
+      return true;
+    } });
+    const session = await runtime.sessions.create();
+    const manager = runtime.bindMemory({ consumer: "test-person", currentScene: "coding", purpose: "management", sessionRef: session.ref });
+    const entry = await manager.memory.write({ ...input(), meta: { expiresAtMs: now + 1, sessionRef: session.ref } });
+    const other = (await runtime.sessions.open(session.ref))!;
+    const preview = await other.previewPurge();
+    now += 2;
+    const clock = host.readClock.bind(host), commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.readClock = async () => { const reading = await clock(); if (waitClock) { waitClock = false; arrive(); await waiting; } return reading; };
+    host.storage.commit = async request => { if (request.kind.endsWith("~memories")) writes++; return commit(request); };
+    armed = true;
+    const outcome = manager.memory.renew(entry.ref, now + 100, condition(entry, "archive-after-session-check"))
+      .then(value => ({ value }), error => ({ error }));
+    try {
+      await reached;
+      if (action === "purge") await other.purge(preview);
+      else if (action === "failed-archive") {
+        host.storage.commit = async request => { if (request.kind.endsWith("~sessions")) throw new Error("Session commit failed"); return commit(request); };
+        await expect(other.archive()).rejects.toThrow("Session commit failed");
+        host.storage.commit = async request => { if (request.kind.endsWith("~memories")) writes++; return commit(request); };
+      } else {
+        await other.archive();
+        if (action === "archive-restore") await other.restore();
+      }
+    } finally { release(); }
+    expect.soft(await outcome).toMatchObject({ error: { code: "MEMORY_SCOPE_DENIED" } });
+    expect.soft(writes).toBe(0);
+    expect.soft(await manager.memory.get(entry.ref)).toEqual(entry);
+    expect((await persisted(runtime)).value.version).toBe(1);
+    armed = false;
+    if (action === "archive-restore" || action === "failed-archive") {
+      expect((await manager.memory.renew(entry.ref, now + 100, condition(entry, "fresh-session-proof"))).version).toBe(2);
+      expect(writes).toBe(1);
+    }
+  });
+
+  it("does not renew across a different or ended Session and never reconstructs removed entries", async () => {
+    let now = 1_900_000_000_000;
+    const { runtime, host } = await ready({ now: () => now });
+    const session = await runtime.sessions.create(), other = await runtime.sessions.create();
+    const manager = runtime.bindMemory({ consumer: "test-person", currentScene: "coding", purpose: "management", sessionRef: session.ref });
+    const foreign = runtime.bindMemory({ consumer: "test-person", currentScene: "coding", purpose: "management", sessionRef: other.ref });
+    const entry = await manager.memory.write({ ...input(), meta: { sessionRef: session.ref, expiresAtMs: now + 1 } });
+    now += 2;
+    await expect(foreign.memory.renew(entry.ref, now + 100, condition(entry, "foreign-session"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await session.archive();
+    await expect(manager.memory.renew(entry.ref, now + 100, condition(entry, "archived"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await session.restore();
+    await session.purge(await session.previewPurge());
+    await expect(manager.memory.renew(entry.ref, now + 100, condition(entry, "purged-session"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    const removed = await runtime.memory.remove(entry.ref, condition(entry, "remove"));
+    const commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.storage.commit = async request => { writes++; return commit(request); };
+    await expect(runtime.memory.renew(entry.ref, now + 100, condition(removed, "removed"))).rejects.toMatchObject({ code: "MEMORY_NOT_FOUND" });
+    expect(writes).toBe(0); expect(await runtime.memory.get(entry.ref)).toBeUndefined();
+  });
+
+  it("denies new renewal checks until every queued Session transition has settled", async () => {
+    let now = 1_900_000_000_000;
+    const { runtime, host } = await ready({ now: () => now });
+    const session = await runtime.sessions.create();
+    const manager = runtime.bindMemory({ consumer: "test-person", currentScene: "coding", purpose: "management", sessionRef: session.ref });
+    const entry = await manager.memory.write({ ...input(), meta: { expiresAtMs: now + 1, sessionRef: session.ref } });
+    now += 2;
+    let firstArrive!: () => void, firstRelease!: () => void, secondArrive!: () => void, secondRelease!: () => void;
+    const firstReached = new Promise<void>(resolve => { firstArrive = resolve; });
+    const firstWait = new Promise<void>(resolve => { firstRelease = resolve; });
+    const secondReached = new Promise<void>(resolve => { secondArrive = resolve; });
+    const secondWait = new Promise<void>(resolve => { secondRelease = resolve; });
+    const commit = host.storage.commit.bind(host.storage); let transitions = 0, writes = 0;
+    host.storage.commit = async request => {
+      if (request.kind.endsWith("~memories")) writes++;
+      if (request.kind.endsWith("~sessions")) {
+        if (++transitions === 1) { firstArrive(); await firstWait; throw new Error("First transition failed"); }
+        secondArrive(); await secondWait;
+      }
+      return commit(request);
+    };
+    const first = session.archive().then(() => undefined, error => error);
+    let second: Promise<void> | undefined;
+    try {
+      await firstReached;
+      second = session.restore();
+      await expect(manager.memory.renew(entry.ref, now + 100, condition(entry, "during-first"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      firstRelease();
+      expect(await first).toMatchObject({ message: "First transition failed" });
+      await secondReached;
+      await expect(manager.memory.renew(entry.ref, now + 100, condition(entry, "during-second"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      expect(writes).toBe(0);
+      expect((await persisted(runtime)).value.version).toBe(1);
+    } finally { firstRelease(); secondRelease(); await second; }
+    expect((await manager.memory.renew(entry.ref, now + 100, condition(entry, "after-transitions"))).version).toBe(2);
+    expect(writes).toBe(1);
+  });
+
+  it("preserves standalone Session state observation through its public binding", async () => {
+    const now = 1_900_000_000_000, { runtime } = await ready({ atMs: now });
+    const session = await runtime.sessions.create();
+    const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]);
+    // The standalone store uses its public in-memory owner; Session state is read from real Node storage.
+    const memory = createMemoryStore({ newId: () => "standalone-session-memory", now: async () => now,
+      binding: { ...fixture.binding, context: { ...fixture.binding.context, sessionRef: session.ref },
+        sessionState: async ref => (await runtime.sessions.open(ref))?.state } });
+    const entry = await memory.write({ ...input(), meta: { sessionRef: session.ref } });
+    expect(entry.version).toBe(1);
+    const other = (await runtime.sessions.open(session.ref))!;
+    await other.archive();
+    await expect(memory.update(entry.ref, { text: "Must not persist" }, condition(entry, "standalone-archived")))
+      .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(await memory.get(entry.ref)).toEqual(entry);
+    await other.restore();
+    const updated = await memory.update(entry.ref, { text: "After restore" }, condition(entry, "standalone-restored"));
+    expect(updated).toMatchObject({ ref: entry.ref, version: 2, text: "After restore" });
+    await other.purge(await other.previewPurge());
+    await expect(memory.update(entry.ref, { text: "After purge" }, condition(updated, "standalone-purged")))
+      .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(await memory.get(entry.ref)).toEqual(updated);
+  });
+
+  it("observes completed Session changes after restart and from another Runtime without caching state", async () => {
+    const now = 1_900_000_000_000, first = await ready({ atMs: now });
+    const session = await first.runtime.sessions.create();
+    const context = { consumer: "test-person", currentScene: "coding", purpose: "management" as const, sessionRef: session.ref };
+    const entry = await first.runtime.bindMemory(context).memory.write({ ...input(), meta: { expiresAtMs: now + 1, sessionRef: session.ref } });
+    await session.archive(); await first.runtime.shutdown();
+    const second = await ready({ root: first.root, atMs: now + 2 });
+    const manager = second.runtime.bindMemory(context);
+    await manager.memory.hydrate([OWNER]);
+    const commit = second.host.storage.commit.bind(second.host.storage); let writes = 0;
+    second.host.storage.commit = async request => { if (request.kind.endsWith("~memories")) writes++; return commit(request); };
+    await expect(manager.memory.renew(entry.ref, now + 100, condition(entry, "restarted-archived"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(writes).toBe(0);
+    const third = await ready({ root: first.root, atMs: now + 2 });
+    const other = (await third.runtime.sessions.open(session.ref))!;
+    await other.restore();
+    const renewed = await manager.memory.renew(entry.ref, now + 100, condition(entry, "observed-restored"));
+    expect(renewed.version).toBe(2); expect(writes).toBe(1);
+    await other.purge(await other.previewPurge());
+    const task = second.runtime.bindMemory({ ...context, consumer: "test-agent", purpose: "task" });
+    await expect(task.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(await manager.memory.get(entry.ref)).toEqual(renewed);
+    expect(writes).toBe(1);
+    await manager.memory.purge(entry.ref, condition(renewed, "management-delete-after-session"));
+    expect(await manager.memory.get(entry.ref)).toBeUndefined();
+  });
+
+  it("reconciles a lost renewal receipt after restart without overwriting a later edit", async () => {
+    let now = 1_900_000_000_000;
+    const first = await ready({ now: () => now }), entry = await first.runtime.memory.write({ ...input(), meta: { expiresAtMs: now + 1 } });
+    now += 2;
+    const options = condition(entry, "lost-renewal"), expiresAtMs = now + 1000;
+    const commit = first.host.storage.commit.bind(first.host.storage), get = first.host.storage.get.bind(first.host.storage); let lost = false;
+    first.host.storage.commit = async request => { const receipt = await commit(request); if (request.kind.endsWith("~memories")) { lost = true; throw new Error("Lost renewal receipt"); } return receipt; };
+    first.host.storage.get = async request => { if (lost && request.kind.endsWith("~memories")) throw new Error("Reconciliation unavailable"); return get(request); };
+    await expect(first.runtime.memory.renew(entry.ref, expiresAtMs, options)).rejects.toThrow("Reconciliation unavailable");
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root, now: () => now });
+    await reopened.runtime.memory.hydrate([OWNER]);
+    const retryCommit = reopened.host.storage.commit.bind(reopened.host.storage); let writes = 0;
+    reopened.host.storage.commit = async request => { writes++; return retryCommit(request); };
+    const renewed = await reopened.runtime.memory.renew(entry.ref, expiresAtMs, options);
+    expect(renewed).toMatchObject({ ref: entry.ref, version: 2, meta: { expiresAtMs } }); expect(writes).toBe(0);
+    const edited = await reopened.runtime.memory.update(entry.ref, { text: "Later personal edit" }, condition(renewed, "later-edit"));
+    await expect(reopened.runtime.memory.renew(entry.ref, expiresAtMs, options)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    expect(writes).toBe(1); expect(await reopened.runtime.memory.get(entry.ref)).toEqual(edited);
+  });
+
+  it("keeps the winning CAS when two runtimes renew the same expired version", async () => {
+    let now = 1_900_000_000_000;
+    const first = await ready({ now: () => now }), entry = await first.runtime.memory.write({ ...input(), meta: { expiresAtMs: now + 1 } });
+    now += 2;
+    const second = await ready({ root: first.root, now: () => now }); await second.runtime.memory.hydrate([OWNER]);
+    let arrive!: () => void, release!: () => void;
+    const reached = new Promise<void>(resolve => { arrive = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
+    const commit = first.host.storage.commit.bind(first.host.storage);
+    first.host.storage.commit = async request => { if (request.kind.endsWith("~memories")) { arrive(); await waiting; } return commit(request); };
+    const stale = first.runtime.memory.renew(entry.ref, now + 100, condition(entry, "first"));
+    const rejected = expect(stale).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    let winner!: MemoryEntry;
+    try { await reached; winner = await second.runtime.memory.renew(entry.ref, now + 200, condition(entry, "second")); }
+    finally { release(); }
+    await rejected;
+    expect(await second.runtime.memory.get(entry.ref)).toEqual(winner);
+  });
+
+  it.each(["old-shape", "wrong-expiry", "unknown-kind"] as const)("rejects a persisted renewal with %s before any write", async corruption => {
+    let now = 1_900_000_000_000;
+    const first = await ready({ now: () => now }), entry = await first.runtime.memory.write({ ...input(), meta: { expiresAtMs: now + 1 } });
+    now += 2;
+    await first.runtime.memory.renew(entry.ref, now + 100, condition(entry, "renew"));
+    const { record, value } = await persisted(first.runtime);
+    if (corruption === "wrong-expiry") value.lastOperation.input = JSON.stringify({ kind: "renew", expiresAtMs: now + 101 });
+    if (corruption === "unknown-kind") value.lastOperation.kind = "renew-anything";
+    await first.runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
+      metadata: { ...record.metadata, ...(corruption === "old-shape" ? { shape: 7 } : {}) }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root, now: () => now });
+    const commit = reopened.host.storage.commit.bind(reopened.host.storage); let writes = 0;
+    reopened.host.storage.commit = async request => { writes++; return commit(request); };
+    await expect(reopened.runtime.memory.hydrate([OWNER])).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(writes).toBe(0);
   });
 });

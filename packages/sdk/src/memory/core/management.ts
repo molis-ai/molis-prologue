@@ -43,7 +43,7 @@ export interface MemoryPage {
   readonly scanned: number | "unknown";
   readonly cost: Readonly<Omit<MemoryScanCost, "bodyReads"> & { bodyReads: number | "unknown" }>;
 }
-export type MemoryBatchMutation = Exclude<MemoryCommand, { readonly kind: "replace" }>;
+export type MemoryBatchMutation = Exclude<MemoryCommand, { readonly kind: "replace" | "renew" }>;
 export interface MemoryBatchItem {
   readonly ref: ExactRef<"memory">;
   readonly expectedVersion: number;

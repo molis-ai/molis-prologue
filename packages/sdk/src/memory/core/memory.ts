@@ -103,6 +103,8 @@ export interface MemoryStore {
   /** 显式停用；只有 resume 可以重新启用，编辑和改类不改变停用状态。 */
   disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
   resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
+  /** Explicitly renew an expired formal entry without changing its raw state or identity. */
+  renew(ref: ExactRef<"memory">, expiresAtMs: number, options: MemoryMutationOptions): Promise<MemoryEntry>;
   /** 先墓碑。**不是只在列表里藏起来**——召回也不再命中。 */
   remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
   /** 过保留窗口之后物理清除。**按密钥作废。** */
@@ -228,6 +230,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       pause: async (ref, reason, options) => writes.enqueue(ref, { kind: "pause", reason }, options),
       disable: async (ref, reason, options) => writes.enqueue(ref, { kind: "disable", reason }, options),
       resume: async (ref, options) => writes.enqueue(ref, { kind: "resume" }, options),
+      renew: async (ref, expiresAtMs, options) => writes.enqueue(ref, { kind: "renew", expiresAtMs }, options),
       remove: async (ref, options) => writes.enqueue(ref, { kind: "remove" }, options),
       purge: async (ref, options) => writes.purge(ref, options),
       previewScope: async (query) => reads.previewScope(query),
