@@ -690,6 +690,7 @@ MemoryRecallCost
 MemoryRecallFilter
 MemoryRecallGrant
 MemoryRecallLimits
+MemoryRecallReference
 MemoryRetentionMode
 MemoryRowStore
 MemoryScanCost
@@ -6539,7 +6540,7 @@ export interface MemoryAccessRequest {
     readonly action: MemoryPolicyAction;
     readonly target: MemoryAccessTarget;
     readonly before?: MemoryAccessTarget;
-    readonly readMode?: "explicit" | "task";
+    readonly readMode?: MemoryReadMode;
     readonly writeMode?: "append" | "reject" | "replace";
 }
 
@@ -6601,7 +6602,7 @@ export interface MemoryRecallAuthorizationRequest {
         readonly owner: string;
     }[];
     readonly filter: MemoryRecallFilter;
-    readonly readMode: "explicit" | "task";
+    readonly readMode: MemoryReadMode;
 }
 
 memory/core/access.d.ts :: MemoryRecallGrant
@@ -6990,11 +6991,19 @@ export interface MemoryRecallFilter extends MemoryClassFilter {
 memory/core/memory-recall.d.ts :: MemoryRecallLimits
 export type MemoryRecallLimits = Pick<MemoryPolicyBudgets, "maxScanned" | "maxCandidates" | "maxItems" | "maxChars" | "timeoutMs">;
 
+memory/core/memory-recall.d.ts :: MemoryRecallReference
+export interface MemoryRecallReference {
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly ref: ExactRef<"memory">;
+    readonly version?: number;
+}
+
 memory/core/memory-recall.d.ts :: RecallHit
 export interface RecallHit {
     readonly entry: MemoryEntry;
     readonly score: number;
-    readonly by: "keyword" | "vector";
+    readonly by: "keyword" | "vector" | "reference";
 }
 
 memory/core/memory-recall.d.ts :: RecallQuery
@@ -7004,7 +7013,8 @@ export interface RecallQuery {
         readonly scope: MemoryScope;
         readonly owner: string;
     }[];
-    readonly readMode?: "explicit" | "task";
+    readonly readMode?: MemoryReadMode;
+    readonly references?: readonly MemoryRecallReference[];
     readonly text?: string;
     readonly keywords?: readonly string[];
     readonly filter?: MemoryRecallFilter;
@@ -7021,7 +7031,7 @@ memory/core/memory-recall.d.ts :: RecallResult
 export interface RecallResult {
     readonly receiptId: string;
     readonly outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
-    readonly readMode: "explicit" | "task";
+    readonly readMode: MemoryReadMode;
     readonly hits: readonly RecallHit[];
     readonly vectorised: boolean;
     readonly segmentation: "given" | "cjk-bigram";
@@ -7313,7 +7323,7 @@ export interface MemoryPromotionLatch {
 
 memory/core/memory.d.ts :: MemoryReadOptions
 export interface MemoryReadOptions {
-    readonly readMode?: "explicit" | "task";
+    readonly readMode?: MemoryReadMode;
 }
 
 memory/core/memory.d.ts :: MemoryStandaloneBinding

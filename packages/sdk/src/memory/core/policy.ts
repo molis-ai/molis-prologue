@@ -146,7 +146,7 @@ export interface CompiledMemoryPolicy {
   /** Unknown/disabled legacy classifications remain manageable under the caller's independent authority. */
   managementActions(context: MemoryClassificationInput & { readonly consumer: string; readonly currentScene: string }, restrictions?: readonly MemoryPolicyRecipe[]): readonly MemoryPolicyAction[];
   /** Computes a conservative shared work ceiling before any retrieval I/O. */
-  readPlan(context: { readonly consumer: string; readonly currentScene: string; readonly filter: MemoryClassFilter; readonly mode: "explicit" | "task" }): MemoryReadPlan;
+  readPlan(context: { readonly consumer: string; readonly currentScene: string; readonly filter: MemoryClassFilter; readonly mode: MemoryReadMode }): MemoryReadPlan;
 }
 export interface MemoryReadPlan {
   readonly policyVersion: number;
@@ -468,7 +468,7 @@ function planRead(matrix: CompiledMatrix, context: Parameters<CompiledMemoryPoli
   definition.checkFilter(context.filter);
   id(context.consumer, "trusted consumer"); id(context.currentScene, "trusted currentScene");
   const scene = config.taxonomy.scenes.values.find((one) => one.id === context.currentScene);
-  if (scene === undefined || !["task", "explicit"].includes(context.mode)) invalid("read context");
+  if (scene === undefined || !MODES.includes(context.mode)) invalid("read context");
   const allowed = (name: string, wanted?: readonly string[]): readonly string[] =>
     (valuesByDimension.get(name) ?? []).filter((one) => one.enabled !== false && (wanted === undefined || wanted.includes(one.id))).map((one) => one.id);
   const filter: MemoryClassFilter = { kinds: allowed("kinds", context.filter.kinds),

@@ -1,7 +1,7 @@
 import { DEFAULT_MEMORY_CONTENT_LIMITS, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import type { MemoryApproval, MemoryBusinessKey, MemoryMeta, MemoryScope } from "./memory-record.js";
-import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadPlan, ResolvedMemoryPolicy } from "./policy.js";
+import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_LIMITS } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
 
@@ -43,7 +43,7 @@ export interface MemoryAccessRequest {
   readonly action: MemoryPolicyAction;
   readonly target: MemoryAccessTarget;
   readonly before?: MemoryAccessTarget;
-  readonly readMode?: "explicit" | "task";
+  readonly readMode?: MemoryReadMode;
   readonly writeMode?: "append" | "reject" | "replace";
 }
 export interface MemoryAuthorizationRequest extends MemoryAccessRequest {
@@ -62,7 +62,7 @@ export interface MemoryRecallAuthorizationRequest {
   readonly context: MemoryCallerContext;
   readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
   readonly filter: MemoryRecallFilter;
-  readonly readMode: "explicit" | "task";
+  readonly readMode: MemoryReadMode;
 }
 export interface MemoryRecallGrant {
   readonly allowed: boolean;
@@ -83,7 +83,7 @@ export interface MemoryAccess {
   assertAvailable(): void;
   assertManagement(): void;
   prepareNew(meta: MemoryMeta): MemoryMeta;
-  readPlan(filter: MemoryRecallFilter, mode: "explicit" | "task"): MemoryReadPlan;
+  readPlan(filter: MemoryRecallFilter, mode: MemoryReadMode): MemoryReadPlan;
   authorizeRecall(request: Pick<MemoryRecallAuthorizationRequest, "scopes" | "filter" | "readMode">): Promise<MemoryRecallGrant>;
   check(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
   /** Internal candidate-decision reconciliation; never authorizes a new formal commit. */
@@ -206,7 +206,7 @@ export function createMemoryAccess(input: {
       limits: input.policy?.managementLimits ?? DEFAULT_MEMORY_POLICY_LIMITS }),
     assertAvailable,
     assertManagement,
-    readPlan(filter: MemoryRecallFilter, mode: "explicit" | "task"): MemoryReadPlan {
+    readPlan(filter: MemoryRecallFilter, mode: MemoryReadMode): MemoryReadPlan {
       assertAvailable();
       if (input.policy === undefined) unavailable();
       const { namespace: _namespace, ...classes } = filter;

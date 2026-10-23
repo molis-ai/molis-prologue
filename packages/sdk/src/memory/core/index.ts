@@ -22,7 +22,7 @@ export {
   type RecallHit,
   type RecallQuery,
   type RecallResult,
-  type MemoryRecallLimits, type MemoryRecallFilter, type MemoryRecallCost, type MemoryContextSelection,
+  type MemoryRecallReference, type MemoryRecallLimits, type MemoryRecallFilter, type MemoryRecallCost, type MemoryContextSelection,
   type VectorBackend,
 } from "./memory.js";
 export { MEMORY_META_LIMITS } from "./memory-record.js";

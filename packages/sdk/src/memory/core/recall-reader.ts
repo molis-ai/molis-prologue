@@ -2,7 +2,7 @@ import { createPrologueError, isPrologueError, validateExactRef } from "../../ke
 import { memoryAccessTarget, type MemoryAccess } from "./access.js";
 import { assertMemoryMeta, decodeMemoryRow, freezeMemoryValue, type MemoryEntry, type MemoryRowStore } from "./memory-record.js";
 import type { MemoryRecords } from "./memory-storage.js";
-import type { MemoryRecallCost, MemoryRecallFilter, MemoryRecallLimits, RecallQuery, RecallResult } from "./memory-recall.js";
+import type { MemoryRecallCost, MemoryRecallFilter, MemoryRecallLimits, MemoryRecallReference, RecallQuery, RecallResult } from "./memory-recall.js";
 import type { ResolvedMemoryPolicy } from "./policy.js";
 
 const invalid = (message: string): never => { throw createPrologueError("MEMORY_NOT_ACCEPTED", message); };
@@ -11,18 +11,37 @@ const plain = (value: unknown, keys: readonly string[]): void => {
     || Object.keys(value).some((key) => !keys.includes(key))) invalid("That memory recall request has an unsupported shape.");
 };
 
+function normalizeReferences(input: RecallQuery): readonly MemoryRecallReference[] | undefined {
+  if (input.references === undefined) {
+    if (input.readMode === "resident") invalid("Resident recall needs explicit memory references.");
+    return undefined;
+  }
+  if (!Array.isArray(input.references) || input.text !== undefined || input.keywords !== undefined) invalid("Reference recall cannot include a text query or keywords.");
+  const references = new Map<string, MemoryRecallReference>();
+  for (const one of input.references) {
+    plain(one, ["scope", "owner", "ref", "version"]);
+    if (!input.scopes.some((scope) => scope.scope === one.scope && scope.owner === one.owner)) invalid("A memory reference must belong to a declared scope.");
+    const ref = validateExactRef(one.ref, "memory");
+    if (ref.revision !== 1 || (one.version !== undefined && (!Number.isSafeInteger(one.version) || one.version < 1))) invalid("A memory reference needs a valid domain version.");
+    const prior = references.get(ref.id);
+    if (prior !== undefined && (prior.scope !== one.scope || prior.owner !== one.owner || prior.version !== one.version)) invalid("Repeated memory references must have the same scope and version.");
+    if (prior === undefined) references.set(ref.id, { ...one, ref });
+  }
+  return [...references.values()];
+}
+
 /** Fix all public input before the first asynchronous boundary; signal alone stays live. */
 export function normalizeRecall(input: RecallQuery): RecallQuery {
-  plain(input, ["receiptId", "scopes", "readMode", "text", "keywords", "filter", "exclude", "limits", "signal", "skip"]);
+  plain(input, ["receiptId", "scopes", "readMode", "references", "text", "keywords", "filter", "exclude", "limits", "signal", "skip"]);
   if (typeof input.receiptId !== "string" || !input.receiptId.trim() || input.receiptId.length > 200) invalid("Memory recall needs a bounded receipt ID.");
   if (!Array.isArray(input.scopes) || input.scopes.length === 0) invalid("Memory recall needs explicit scopes.");
   for (const scope of input.scopes) {
     plain(scope, ["scope", "owner"]);
     if (!["user", "app", "project", "session", "character"].includes(scope.scope) || typeof scope.owner !== "string" || !scope.owner.trim()) invalid("Memory recall needs valid scope owners.");
   }
-  if (input.readMode !== undefined && !["explicit", "task"].includes(input.readMode)) invalid("That memory read mode is unsupported.");
+  if (input.readMode !== undefined && !["explicit", "task", "resident"].includes(input.readMode)) invalid("That memory read mode is unsupported.");
   if (input.skip !== undefined && typeof input.skip !== "boolean") invalid("The recall skip decision must be boolean.");
-  if (input.skip && input.readMode === "explicit") invalid("Explicit recollection cannot be skipped.");
+  if (input.skip && input.readMode !== undefined && input.readMode !== "task") invalid("Only automatic task recall can be skipped.");
   if (input.text !== undefined && typeof input.text !== "string") invalid("The recall text must be a string.");
   if (input.keywords !== undefined && (!Array.isArray(input.keywords) || input.keywords.some((one) => typeof one !== "string"))) invalid("Recall keywords must be strings.");
   if (input.filter !== undefined) {
@@ -40,8 +59,9 @@ export function normalizeRecall(input: RecallQuery): RecallQuery {
     plain(input.limits, ["maxScanned", "maxCandidates", "maxItems", "maxChars", "timeoutMs"]);
     if (Object.values(input.limits).some((one) => !Number.isSafeInteger(one) || one < 0)) invalid("Memory recall limits must be nonnegative integers.");
   }
-  const { signal, ...data } = input;
-  const fixed = freezeMemoryValue({ ...data, scopes: [...new Map(input.scopes.map((one) => [JSON.stringify([one.scope, one.owner]), one])).values()] });
+  const references = normalizeReferences(input), { signal, ...data } = input;
+  const fixed = freezeMemoryValue({ ...data, scopes: [...new Map(input.scopes.map((one) => [JSON.stringify([one.scope, one.owner]), one])).values()],
+    ...(references === undefined ? {} : { references }) });
   return Object.freeze({ ...fixed, ...(signal === undefined ? {} : { signal }) });
 }
 
@@ -138,7 +158,7 @@ function matchesFilter(entry: MemoryEntry, filter: MemoryRecallFilter): boolean 
 type ScanCost = Awaited<ReturnType<NonNullable<MemoryRowStore["scan"]>>>["cost"];
 export interface RecallCandidate { readonly entry: MemoryEntry; readonly policy: ResolvedMemoryPolicy }
 
-/** Task-only controlled reader. It never delegates to management or whole-store hydrate. */
+/** Controlled business reader. It never delegates to management or whole-store hydrate. */
 export class RecallReader {
   cost = emptyRecallCost();
   stopped: RecallResult["stopped"] = "end";
@@ -183,6 +203,7 @@ export class RecallReader {
     } catch (error) { if (isPrologueError(error) && error.code === "MEMORY_SCOPE_DENIED") return undefined; throw error; }
   }
   async collect(): Promise<readonly RecallCandidate[]> {
+    if (this.query.references !== undefined) return this.collectReferences(this.query.references);
     const store = this.records.input.store;
     if (store === undefined) return this.collectMemory();
     if (store?.scan === undefined || store.read === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Bounded scans and measured memory reads are not installed.");
@@ -209,6 +230,26 @@ export class RecallReader {
       }
       if (this.exposed >= this.limits.maxCandidates) { this.stopped = "candidate-limit"; break; }
       if (this.scanned >= this.limits.maxScanned) { this.stopped = "scan-limit"; break; }
+    }
+    return Object.freeze(out);
+  }
+  private async collectReferences(references: readonly MemoryRecallReference[]): Promise<readonly RecallCandidate[]> {
+    const store = this.records.input.store, out: RecallCandidate[] = [];
+    if (references.length > 0 && store !== undefined && store.read === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Measured memory reads are not installed.");
+    for (const reference of references) {
+      this.window.assertOpen();
+      if (this.scanned >= this.limits.maxScanned) { this.stopped = "scan-limit"; break; }
+      if (this.exposed >= this.limits.maxCandidates) { this.stopped = "candidate-limit"; break; }
+      this.scanned += 1; this.cost = { ...this.cost, recordsScanned: this.scanned };
+      const known = this.records.held.get(reference.ref.id)?.entry;
+      if (known !== undefined && (known.scope !== reference.scope || known.owner !== reference.owner)) continue;
+      const read = store === undefined ? await this.window.run(() => this.records.readScoped(reference.ref, reference))
+        : await this.measured(() => this.records.readScoped(reference.ref, reference, { signal: this.window.signal }));
+      if (read.held === undefined) continue;
+      const candidate = await this.candidate(read.held.entry);
+      if (candidate === undefined) continue;
+      if (reference.version !== undefined && candidate.entry.version !== reference.version) throw createPrologueError("STORAGE_CONFLICT", "That referenced memory has changed.");
+      out.push(candidate);
     }
     return Object.freeze(out);
   }

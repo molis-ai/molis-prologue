@@ -222,7 +222,8 @@ try {
     assert.equal((await expiryRuntime.memory.list(owner)).length, 1);
   } finally { await expiryRuntime.shutdown(); }
   await checkInstalledCandidateSources();
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry and trusted source reconciliation passed.');
+  await checkInstalledReferenceRecall();
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted source reconciliation and exact reference recall passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
 
 async function checkInstalledCandidateSources() {
@@ -267,4 +268,46 @@ async function checkInstalledCandidateSources() {
     assert.deepEqual(await sourceRuntime.memory.list(owner), []);
     assert.deepEqual(await sourceRuntime.memoryCandidates.list(owner), []);
   } finally { await sourceRuntime.shutdown(); }
+}
+
+async function checkInstalledReferenceRecall() {
+  const policy = { ...memoryPolicy,
+    matrix: { default: { ...memoryPolicy.matrix.default, read: { modes: ['explicit', 'resident'] } } },
+    budgets: { maxItems: 2, maxChars: 100 },
+  };
+  let gets = 0, lists = 0;
+  const reopen = () => {
+    const host = createNodeHost({ storageRoot: join(process.cwd(), 'reference-store') });
+    const get = host.storage.get.bind(host.storage), list = host.storage.list.bind(host.storage);
+    host.storage.get = async (...args) => { gets++; return get(...args); };
+    host.storage.list = async (...args) => { lists++; return list(...args); };
+    return createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' }, host,
+      memoryAuthority, config: { memory: policy } });
+  };
+  let referenceRuntime = await reopen();
+  try {
+    const first = await referenceRuntime.memory.write({ ...owner, text: 'one', origin: 'person' });
+    const second = await referenceRuntime.memory.write({ ...owner, text: 'two', origin: 'person' });
+    await referenceRuntime.shutdown();
+    referenceRuntime = await reopen();
+    const reader = referenceRuntime.bindMemory({ consumer: 'reader', currentScene: 'review', purpose: 'task' }).memory;
+    gets = 0; lists = 0;
+    const reference = entry => ({ ...owner, ref: entry.ref, version: entry.version });
+    const query = { receiptId: 'installed-reference-recall', scopes: [owner], readMode: 'resident',
+      references: [reference(second), reference(first), reference(second)] };
+    const result = await reader.recall(query);
+    assert.equal(result.outcome, 'ready');
+    assert.deepEqual(result.hits.map(hit => [hit.entry.text, hit.by]), [['two', 'reference'], ['one', 'reference']]);
+    assert.ok(gets > 0);
+    assert.equal(lists, 0);
+    const beforeEmpty = gets;
+    assert.deepEqual((await reader.recall({ ...query, references: [] })).hits, []);
+    assert.equal(gets, beforeEmpty);
+    assert.equal(lists, 0);
+    assert.deepEqual((await reader.toContextItems(result, 100)).map(item => item.ref), [second.ref, first.ref]);
+    await referenceRuntime.memory.update(first.ref, { text: 'new' }, { expectedVersion: first.version, operationId: 'installed-reference-edit' });
+    await assert.rejects(reader.recall(query), { code: 'STORAGE_CONFLICT' });
+    await assert.rejects(reader.list({ ...owner, readMode: 'resident' }), { code: 'MEMORY_NOT_ACCEPTED' });
+    assert.equal(lists, 0);
+  } finally { await referenceRuntime.shutdown(); }
 }

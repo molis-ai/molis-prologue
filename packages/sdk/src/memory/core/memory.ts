@@ -22,16 +22,16 @@ type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type Mem
 } from "./memory-record.js";
 
 import { CLOSED_MEMORY_ACCESS,createMemoryAccess,type MemoryAccess,type MemoryAccessRequest,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
-import { compileMemoryPolicy,type MemoryPolicyConfig } from "./policy.js";
+import { compileMemoryPolicy,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
 
-export interface MemoryReadOptions { readonly readMode?: "explicit" | "task" }
+export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
 export interface MemoryStandaloneBinding {
   readonly appId: string; readonly context?: MemoryCallerContext; readonly authority?: MemoryAuthority;
   readonly policy?: MemoryPolicyConfig; readonly sessionState?: MemorySessionState;
 }
 
 import type { RecallHit, RecallQuery, RecallResult, MemoryContextSelection } from "./memory-recall.js";
-export type { RecallHit, RecallQuery, RecallResult, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost,
+export type { RecallHit, RecallQuery, RecallResult, MemoryRecallReference, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost,
   MemoryContextSelection } from "./memory-recall.js";
 
 export interface MemoryContextItem {

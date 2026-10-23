@@ -4,6 +4,18 @@
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
+## S3-C1：有界精确引用召回
+
+本片引用 Memory 的读取合同及 S3-A/B，给可信 App 一个无需 hydrate 的精确引用入口：`recall({ receiptId, scopes, references: [{ scope, owner, ref, version? }], readMode })`。复用同一 MemoryRecords、RecallWindow、当前授权、分类过滤与成本回执，不新增索引、状态账或执行链。`resident` 必须显式给出 references；空数组零存储读取，list 不能用 resident 许可整类枚举。references 与 text/keywords 互斥，返回按请求顺序、`by: "reference"`，不调用 keyword/vector 排序。Run 的 resident/task/expand 组合与异步自定义 recaller 不在本片，不因本片增加 resident 类型而宣称已完成组合。
+
+引用不是读取许可。每项必须属于已声明 scopes，查询许可仍在任何存储 I/O 前求交，读取后和返回前保留当前条目许可、分类、生命周期与版本复核。给定 version 的当前可读条目不符时报 STORAGE_CONFLICT；缺失或当前不可读不披露正文、引用或版本差异。相同 scope/owner/ref/version 重复只读取一次，同一 ref 声明不同范围或不同 version 明确拒绝，不能按表顺序选一个。所有输入在首次 await 前固定；skip:true 只适用于 task。
+
+精确读取共用 maxScanned/maxCandidates/maxItems/maxChars/timeoutMs；缺失及拒绝引用仍消耗一个精确读取槽，跨 scope 不重置。持久 store 必须提供可计量 read，不需要 scan，也不回退全库 list/hydrate；无诊断许可仍以 unknown 脱敏物理成本。已关闭或超时的查询不接纳迟到结果，不继续下一次读取；取消、失败及未知成本沿用 S3-A 语义。SDK 不配置掉授权与版本边界；App 选择具体引用、模式、矩阵与更紧上限，终端用户选择由 App UI 提交。
+
+允许路径为 memory/core 的 memory-recall、recall-reader、policy、memory-read 及聚焦测试；统筹接 access、memory.ts 公开面、barrels、API 与 composition。验收用公开 Runtime 和真实 Node 存储覆盖全新 Runtime 精确读取、空数组零读取、顺序/去重/版本、授权前置、不可读不披露、跨范围共同预算、取消/超时迟到与当前 canonical 再校验；不调用外部模型。定向最多两 worker，完整构建、公开包消费及后续 Run 组合由统筹验收。
+
+本片工程验证：完整 `pnpm quality` 通过，包含 67 文件 679 项稳定回归、公开 API/结构/文档门、干净安装及 Rust fmt/clippy；Memory/Agent/Context 集成 32 文件 510 项通过。干净包使用公开 Runtime 和真实 Node 磁盘重启，验证无需 hydrate 的指定引用读取、顺序/去重、空数组零存储工作、版本冲突及 resident 不可枚举。尚无 Molis 生产采用、外部模型收益或用户验收证据。
+
 ## S3-A：跨范围有界召回（独立交付）
 
 本片把公开 Runtime 的 recall 从整库 hydrate 改为现役 Registry scan/read；复用唯一 MemoryRecords、分类策略和当前授权，不新增索引、存储、执行循环或自定义槽。对应 MEM-05/07/13/14/20/26/27/29 的读取边界；完整 token 总账、resident/task/expand 组合及实际模型注入回执仍属于 S3-B/C，不因本片出现 receiptId 而宣称完成。

@@ -71,6 +71,14 @@ describe("memory classification is App-defined data", () => {
     expect(() => compileMemoryPolicy(config(), currentReader).readPlan(request)).toThrowError(expect.objectContaining({ code: "RUNTIME_MODULE_UNAVAILABLE" }));
   });
 
+  it("plans resident reads only when that mode is explicitly allowed", () => {
+    const request = { consumer: "editor", currentScene: "build", mode: "resident" as const, filter: {} };
+    expect(compile().readPlan(request).available).toBe(false);
+    const resident = compile(config({ matrix: { default: { read: { modes: ["resident"] }, budgets: { maxScanned: 3 } } } }));
+    expect(resident.readPlan(request)).toMatchObject({ available: true, budgets: { maxScanned: 3 } });
+    expect(resident.readPlan({ ...request, mode: "task" }).available).toBe(false);
+  });
+
   it("requires declared business domains and intersects explicit write modes", () => {
     expectInvalid(() => compile(config({ matrix: { default: { write: { keyDomains: ["undeclared"] } } } })));
     expect(compile().resolve(context()).write).toMatchObject({ keyDomains: [], modes: ["append"] });

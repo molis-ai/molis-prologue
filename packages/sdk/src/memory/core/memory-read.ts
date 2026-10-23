@@ -51,6 +51,7 @@ export class MemoryReads {
 
     async list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryEntry[]> {
       this.access.assertAvailable();
+      if (query.readMode === "resident") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Resident reads require explicit memory references.");
       await this.records.hydrate([query]);
       const visible: MemoryEntry[] = [];
       for (const entry of this.records.entriesFor(query.scope, query.owner)) {
