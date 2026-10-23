@@ -1,3 +1,4 @@
+import type { MemoryAdoptionInput, MemoryAdoptionPage, MemoryAdoptionVerificationInput, MemoryAdoptionVerification } from "../../memory/core/index.js";
 import type { AgentRunGrants } from "./agent-permissions.js";
 import type { TypeSafeSurface } from "./typesafe.js";
 import type { ImageSurface } from "./images.js";
@@ -363,7 +364,14 @@ export interface Runtime {
   /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */
   readonly memory: MemoryStore;
   /** 可信 App 绑定场景与用途；所有视图共享同一写主人。 */
-  bindMemory(context: MemoryCallerContext): { readonly memory: MemoryStore; readonly candidates: CandidateBox };
+  bindMemory(context: MemoryCallerContext): {
+    readonly memory: MemoryStore;
+    readonly candidates: CandidateBox;
+    /** Explicit offline maintenance; stop all writers and reopen the Runtime afterward. */
+    adoptLegacy(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
+    /** Each page is independent; retain any earlier non-complete result. */
+    verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
+  };
   /** 已授权的持久候选与决定；缺晋升能力时拒绝，模型不能自行批准。 */
   readonly memoryCandidates: CandidateBox;
   /** 通用资产。未登记的类型 fail-closed。 */

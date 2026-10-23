@@ -1374,3 +1374,5 @@ export type { InterruptedRun, RunRecoveryOperation, RunRecoveryView, SessionReco
 export type { TypeSafeInput, TypeSafeSurface } from "./composition/api/index.js";
 
 export type { AgentRunGrants } from "./composition/api/index.js";
+
+export { type MemoryAdoptionInput, type MemoryAdoptionRecord, type MemoryAdoptionItem, type MemoryAdoptionPage, type MemoryAdoptionVerificationInput, type MemoryAdoptionVerification, type MemoryAdoptionAuthorizationRequest } from "./memory/api/index.js";

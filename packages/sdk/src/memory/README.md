@@ -86,3 +86,9 @@ App 在 `config.memory.limits` 设置 maxPageItems、maxScanRecords、maxBatchIt
 Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计数器，`config.memory.budgets.budgetTokens`、有效分类上限与 `agent.memory.budgetTokens` 取较小值。`toContextItems` 返回所选条目的共同策略 token 上限，正文字符裁剪不冒充最终计数。SDK 在可替换 context-pack 处理完非记忆材料后附上 canonical 引用与包装，逐次 prepared handle 绑定实际消息投影，并在 Host 派发前重核当前版本、整批授权与生命周期。摘要/摘录继承来源，完整包装计入上限。
 
 `memory-context` 事件区分 prepared、not-dispatched、dispatched-or-unknown 与 response-observed，包含引用、计数基础及消息位置，不含正文；它不证明模型在推理中采用记忆。第三方 loop/Harness 与自动携带记忆的组合目前明确不可用，不影响关闭记忆的原组合；App 摘要器内部自行出网不属于父 Run 网络门的证明范围。详见 [S3-B 短合同](../../../../docs/slices/memory-strategy.md#s3-bcontext-的记忆关联与实际包装计数)。
+
+## 显式离线采用
+
+`bindMemory(managementContext).adoptLegacy` 为停写后的旧格式采用入口：SDK 保留旧引用、领域版本、正文和已完成候选关联，App 只映射分类并提供当前管理授权。逐行原 at CAS，可从已采用行继续；旧未决 reservation 返回 needs-reconcile，不猜提交事实。已有当前格式不可借此重分类；维护结束后须销毁 Runtime 并重开。它不自动在 hydrate 执行，也不阻止忽略 shape 的任意旧 SDK；消费 App 写入口保护和回退由独立采用合同约束。范围、失败和真实旧包验收见 [离线采用短合同](../../../../docs/slices/memory-strategy.md#显式离线采用保留旧记忆身份与已完成候选)。
+
+离线采用还需 `verifyAdoption` 遍历当前 App 两库的元数据覆盖，不能用 App 已知 scope 清单假定没有残留记录。它要求独立的 `authorizeAdoption` 整 App 维护许可，并继续求交每个声明 scope 的管理许可；未知 owner 不解密、不披露身份。结果按页区分 complete/incomplete/needs-reconcile/cancelled，App 累计所有页，最后一页成功不能覆盖前页问题。停止旧写主人、完成后销毁维护 Runtime 再重开仍是前提；不增加索引或迁移账。

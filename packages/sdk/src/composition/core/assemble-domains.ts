@@ -9,6 +9,9 @@ import { createCharacterRegistry } from "../../character/core/index.js";
 import type { TerminalOutcome } from "../../delivery/core/index.js";
 import {
   createCandidateBoxOwner,
+  createMemoryAdoptionVerifier,
+  type MemoryAdoptionInput,
+  type MemoryAdoptionVerificationInput,
   createMemoryAccess,
   createMemoryStoreOwner,
   compileMemoryPolicy,
@@ -51,16 +54,19 @@ function assembleMemory(scope: MemoryDomainScope) {
   }
   const now = async () => (await input.host.readClock()).wallTimeMs;
   const recaller = freezeMemoryRecaller(slotImpl<MemoryRecaller>(scope.assembly, input.slots, "memory-recaller"));
+  const memoryRegistry = createRegistryStore<StoredMemory>({ store, kind: "memories" });
+  const candidateRegistry = createRegistryStore<StoredCandidate>({ store, kind: "memory-candidates" });
+  const verifyAdoption = createMemoryAdoptionVerifier({ memory: memoryRegistry, candidates: candidateRegistry, appId: identity.app.appId });
   const memoryOwner = createMemoryStoreOwner({
     ...(recaller === undefined ? {} : { recaller }),
     newId: domainId, now, monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
-    store: createRegistryStore<StoredMemory>({ store, kind: "memories" }),
+    store: memoryRegistry,
   });
   const candidateOwner = createCandidateBoxOwner({
     appId: identity.app.appId, memory: memoryOwner, now,
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
-    store: createRegistryStore<StoredCandidate>({ store, kind: "memory-candidates" }),
+    store: candidateRegistry,
   });
   const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory) => {
     const { extraction, ...policyConfig } = config;
@@ -86,8 +92,12 @@ function assembleMemory(scope: MemoryDomainScope) {
   };
   const { memory, candidates: memoryCandidates } = bind(input.memoryAuthority?.defaultContext, runtimeConfig.memory);
   const bindMemory = (context: MemoryCallerContext) => {
-    const { memory, candidates } = bind(context, runtimeConfig.memory);
-    return Object.freeze({ memory, candidates });
+    const { memory, candidates, access } = bind(context, runtimeConfig.memory);
+    return Object.freeze({ memory, candidates,
+      adoptLegacy: (request: MemoryAdoptionInput) => request.kind === "memory"
+        ? memoryOwner.adoptLegacy(request, access) : candidateOwner.adoptLegacy(request, access),
+      verifyAdoption: (request: MemoryAdoptionVerificationInput) => verifyAdoption(request, access),
+    });
   };
   const bindRunMemory = (context: MemoryCallerContext, config: typeof runtimeConfig.memory) => {
     const { memory, access } = bind(context, config);
