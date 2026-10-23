@@ -26,7 +26,7 @@ type MemoryMutationOptions,type MemoryRowStore,type MemoryScope,type MemoryStore
 type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type MemoryKeyReplaceInput
 } from "./memory-record.js";
 
-import { CLOSED_MEMORY_ACCESS,createMemoryAccess,type MemoryAccess,type MemoryAccessRequest,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
+import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
 import { compileMemoryPolicy,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
 
 export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
@@ -145,7 +145,8 @@ export interface MemoryStoreOwner {
   contextItems(access: MemoryAccess, entries: Parameters<MemoryStoreOwner["checkReads"]>[1], budgetChars: number): Promise<readonly MemoryContextItem[]>;
   checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote", creationId?: string): Promise<void>;
   checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
-  bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest) => Promise<void>; readonly creationId?: string }): MemoryStore;
+  checkCandidateEntry(entry: MemoryEntry, access: MemoryAccess, candidate: MemoryAccessRequest): Promise<void>;
+  bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void>; readonly creationId?: string }): MemoryStore;
 }
 
 export interface MemoryStoreInput {
@@ -183,6 +184,15 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
     assertCurrent: records.assertCurrent,
     checkReads: (access, entries) => new MemoryReads(records, access).checkReads(entries),
     contextItems: (access, entries, budgetChars) => new MemoryReads(records, access).contextItems(entries, budgetChars),
+    checkCandidateEntry: async (entry, access, candidate) => {
+      const current = await records.reread(entry.ref);
+      if (current === undefined || current.entry.version !== entry.version || current.entry.tombstoned) {
+        throw createPrologueError("STORAGE_CONFLICT", "That promoted memory changed before its history was reconciled.");
+      }
+      await access.checkCandidateCommitted({ action: "promote", target: memoryAccessTarget(current.entry),
+        ...(current.entry.key === undefined ? {} : { writeMode: "replace" }) }, candidate);
+      records.assertCurrent([{ id: current.entry.ref.id, version: current.entry.version }]);
+    },
     checkWrite: (request, access, action, creationId) => new MemoryMutations(records, access, action, creationId === undefined ? undefined : { creationId, beforeNewCommit: async () => undefined }).checkWrite(request),
     checkUpdate: (ref, change, options, access, action) => new MemoryMutations(records, access, action).checkUpdate(ref, change, options),
     bind(access = CLOSED_MEMORY_ACCESS, action, candidate): MemoryStore {
@@ -239,8 +249,4 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
   } };
 }
 
-export interface MemoryPromotionLatch {
-  readonly policy: string;
-  readonly version: number;
-  decide(candidate: { readonly ref: ExactRef<"memory-candidate">; readonly text: string; readonly origin: string; readonly suggestedScope: MemoryScope; readonly accepted: boolean }): "promote" | "hold" | "discard" | Promise<"promote" | "hold" | "discard">;
-}
+export type { MemoryPromotionLatch } from "./promotion.js";

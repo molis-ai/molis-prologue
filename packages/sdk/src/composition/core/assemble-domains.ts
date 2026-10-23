@@ -16,6 +16,7 @@ import {
   createMemoryStoreOwner,
   compileMemoryPolicy,
   freezeMemoryRecaller,
+  freezeMemoryPromotion,
   type MemoryRecaller,
   type MemoryExtractor,
   type MemoryCallerContext,
@@ -50,9 +51,10 @@ import { parkedRunCheck } from "./run-parking.js";
 type MemoryDomainScope = Pick<RuntimeScope, "input" | "identity" | "runtimeConfig" | "domainId" | "store" | "runtime" | "assembly">;
 function assembleMemory(scope: MemoryDomainScope) {
   const { input, identity, runtimeConfig, domainId, store } = scope;
-  if (runtimeConfig.memory.extraction || input.memoryPromotion !== undefined) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy assistant-reply extraction and promotion are unavailable; use persistent candidates until an extractor is installed.");
+  if (runtimeConfig.memory.extraction) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Assistant-reply extraction is unavailable; use source-bound persistent candidates.");
   }
+  const promotion = freezeMemoryPromotion(input.memoryPromotion);
   const now = async () => (await input.host.readClock()).wallTimeMs;
   const recaller = freezeMemoryRecaller(slotImpl<MemoryRecaller>(scope.assembly, input.slots, "memory-recaller"));
   const memoryRegistry = createRegistryStore<StoredMemory>({ store, kind: "memories" });
@@ -73,6 +75,7 @@ function assembleMemory(scope: MemoryDomainScope) {
     appId: identity.app.appId, memory: memoryOwner, now,
     monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(extractor === undefined ? {} : { extractor }),
+    ...(promotion === undefined ? {} : { promotion }),
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
     store: candidateRegistry,
   });
@@ -86,6 +89,7 @@ function assembleMemory(scope: MemoryDomainScope) {
     }
     const policy = policyConfig.taxonomy === undefined ? undefined : compileMemoryPolicy(policyConfig as MemoryPolicyConfig, {
       appId: identity.app.appId, extractorAvailable: extractor !== undefined,
+      promotionAvailable: promotion !== undefined, undoAvailable: promotion !== undefined,
       recallAlgorithms: ["keyword", ...(input.vectorRecall === undefined ? [] : ["vector"]), ...(recaller === undefined ? [] : [recaller.algorithm])],
       enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
     });

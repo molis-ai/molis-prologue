@@ -68,4 +68,6 @@
 按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。**只要这里有一条 `必须`，本册就不算可用**——队列项已退回 `[~]`。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
 2026-10-22 新增上方首期合同扩展为 `必须`，当前未实现/未验收，队列退回 `[~]`。下方自动管道记录仅证明此前 inbox 接线，不证明新持久候选形成已完成。
 
-**旧自动提炼管道已收束。** S1 第二片移除 Runtime 的 `memoryInbox` 与最终 assistant 回复自动写入路径；显式旧 `extraction` 或 `memoryPromotion` 装配失败，决定函数调用及自动业务写入为零。现役 `memory-auto-promotion.test.ts` / `.live.test.ts` 验证这一拒绝及重启后的手动记忆保留。后续可信 extractor 与受控晋升仍须完成上方首期合同，不能把移除旧入口视为新形成已经可用。
+**旧自动提炼管道已收束。** S1 第二片移除 Runtime 的 `memoryInbox` 与最终 assistant 回复自动写入路径；显式旧 `extraction` 或只有 decide 的旧 `memoryPromotion` 装配失败，决定函数调用及自动业务写入为零。现役 `memory-auto-promotion.test.ts` / `.live.test.ts` 验证这一拒绝及重启后的手动记忆保留。后续可信 extractor 与受控晋升仍须完成上方首期合同，不能把移除旧入口视为新形成已经可用。
+
+版本化 App 晋升策略与真实撤销准备/回执沿 [策略晋升短合同](../../../../slices/memory-strategy.md#s2-版本化策略晋升与可恢复撤销记录) 接入；不恢复旧自动回复链，完整形成/来源清理和消费方产品验收仍按本册完成门。

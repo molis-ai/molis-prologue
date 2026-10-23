@@ -1,15 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRegistryStore, createRuntime, type MemoryAuthorizationRequest, type MemoryMeta, type Runtime, type StoredCandidate, type StoredMemory } from "../src/index.js";
+import { createRuntime, type MemoryAuthorizationRequest, type MemoryMeta, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
-import { ScopedStorage } from "../src/runtime/core/index.js";
-import { createMemoryStoreOwner } from "../src/memory/core/memory.js";
-import { createCandidateBoxOwner } from "../src/memory/core/candidates.js";
-import { createMemoryAccess } from "../src/memory/core/access.js";
-import { compileMemoryPolicy } from "../src/memory/core/policy.js";
 
 const APP = { appId: "prologue.candidate-expiry", appVersion: "0.1.0" };
 const OWNER = { scope: "user" as const, owner: "alice" };
@@ -50,25 +45,28 @@ async function scenario(mode: "accept" | "settleInto", setup: Awaited<ReturnType
   return { candidate, target, decide };
 }
 
-// Promotion is not assembled in Runtime yet. This narrower core seam uses the
-// real production owners and Registry/Node storage, without claiming that the
-// public automatic-promotion capability is available.
-function promotionCore(setup: Awaited<ReturnType<typeof ready>>, onAuthorize?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<void>) {
+// The same public Runtime now supplies real policy and durable App journal ports.
+const promotionSource = { eventId: "person-expiry", version: "1", speaker: { kind: "person" as const, id: "alice" },
+  derivation: "original" as const, occurredAtMs: 500, text: "I prefer this policy candidate." };
+async function promotionCore(setup: Awaited<ReturnType<typeof ready>>, onAuthorize?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<void>) {
   const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "promote", "read", "manage-read", "delete"]);
-  const policy = compileMemoryPolicy({ ...fixture.config.memory, matrix: { default: {
-    ...fixture.config.memory.matrix!.default, write: { approval: "person-or-policy" },
-  } } }, { appId: APP.appId, promotionAvailable: true, undoAvailable: true, recallAlgorithms: ["keyword"], enforcedBudgets: ["maxItems", "maxChars"] });
-  const now = async () => (await setup.host.readClock()).wallTimeMs;
-  const access = createMemoryAccess({ appId: APP.appId, context: fixture.binding.context, now, policy, authority: {
+  const policy = { ...fixture.config.memory, matrix: { default: {
+    ...fixture.config.memory.matrix!.default, write: { approval: "person-or-policy" as const },
+  } } };
+  const prepared = join(setup.dir, "undo-prepared.json"), applied = join(setup.dir, "undo-applied.json");
+  const runtime = await createRuntime({ app: APP, host: setup.host, config: { memory: policy }, memoryAuthority: {
     ...fixture.memoryAuthority, authorize: async (requests) => { await onAuthorize?.(requests); return fixture.memoryAuthority.authorize(requests); },
+  }, memorySources: { resolve: async () => [promotionSource], check: async () => true }, memoryPromotion: {
+    policy: "reviewed-rule", version: 1, decide: () => "promote", undo: {
+      prepare: async ({ signal: _signal, ...request }) => { writeFileSync(prepared, JSON.stringify(request)); },
+      record: async ({ signal: _signal, entry, ...identity }) => {
+        expect(JSON.parse(readFileSync(prepared, "utf8")).operationId).toBe(identity.operationId);
+        const receipt = { ...identity, entry: { ref: entry.ref, version: entry.version }, changeId: "change-expiry" };
+        writeFileSync(applied, JSON.stringify({ receipt, entry })); return receipt;
+      },
+    },
   } });
-  const scoped = new ScopedStorage(setup.host.storage, setup.runtime.identity);
-  let id = 0;
-  const memory = createMemoryStoreOwner({ newId: () => `formal-${++id}`, now,
-    store: createRegistryStore<StoredMemory>({ store: scoped, kind: "memories" }) });
-  const candidates = createCandidateBoxOwner({ appId: APP.appId, now, memory,
-    store: createRegistryStore<StoredCandidate>({ store: scoped, kind: "memory-candidates" }) }).bind(access);
-  return { memory: memory.bind(access), candidates };
+  runtimes.push(runtime); return { memory: runtime.memory, candidates: runtime.memoryCandidates };
 }
 
 describe("候选自身期限与正式提交对账", () => {
@@ -280,11 +278,11 @@ describe("候选自身期限与正式提交对账", () => {
 
   it.each(["expired", "authority", "preparation"] as const)("promote 核心接缝：%s 到期不能通过替换 meta 新写正式条目", async (phase) => {
     const setup = await ready(); let armed = false, reserved = false, formalAuthorized = false, formalWrites = 0;
-    const core = promotionCore(setup, async (requests) => {
+    const core = await promotionCore(setup, async (requests) => {
       if (armed && requests.some((one) => one.action === "promote" && one.target.ref.kind === "memory-candidate") && phase === "authority") setup.time.now = 2000;
       if (reserved && requests.some((one) => one.action === "promote" && one.target.ref.kind === "memory")) formalAuthorized = true;
     });
-    const candidate = await core.candidates.propose({ ...OWNER, text: "Policy candidate", origin: "conversation", meta: { expiresAtMs: 2000 } }, { expectedVersion: 0, operationId: "propose-287" });
+    const candidate = await core.candidates.propose({ ...OWNER, text: "Policy candidate", origin: "conversation", sources: [{ eventId: promotionSource.eventId, version: "1" }], meta: { expiresAtMs: 2000, basis: "explicit" } }, { expectedVersion: 0, operationId: "propose-287" });
     const { expiresAtMs: _expiry, ...meta } = candidate.meta;
     const get = setup.host.storage.get.bind(setup.host.storage), commit = setup.host.storage.commit.bind(setup.host.storage);
     setup.host.storage.get = async (request) => {
@@ -306,8 +304,8 @@ describe("候选自身期限与正式提交对账", () => {
   });
 
   it("promote 核心接缝：已提交原期限记忆到期后只补交关联", async () => {
-    const setup = await ready(), core = promotionCore(setup);
-    const candidate = await core.candidates.propose({ ...OWNER, text: "Policy candidate", origin: "conversation", meta: { expiresAtMs: 2000 } }, { expectedVersion: 0, operationId: "propose-310" });
+    const setup = await ready(), core = await promotionCore(setup);
+    const candidate = await core.candidates.propose({ ...OWNER, text: "Policy candidate", origin: "conversation", sources: [{ eventId: promotionSource.eventId, version: "1" }], meta: { expiresAtMs: 2000, basis: "explicit" } }, { expectedVersion: 0, operationId: "propose-310" });
     const commit = setup.host.storage.commit.bind(setup.host.storage); let fail = true, formalWrites = 0;
     setup.host.storage.commit = async (request) => {
       if (request.kind.endsWith("~memory-candidates") && JSON.parse(new TextDecoder().decode(request.secureBody)).state === "promoted" && fail) {
@@ -317,7 +315,7 @@ describe("候选自身期限与正式提交对账", () => {
       return commit(request);
     };
     const decide = () => core.candidates.promote(candidate.ref, { policy: "reviewed-rule", version: 1 }, { expectedVersion: 1, operationId: "promote" });
-    await expect(decide()).rejects.toThrow("association unavailable");
+    await expect(decide()).rejects.toMatchObject({ code: "MEMORY_PROMOTION_RECORD_PENDING" });
     const entry = (await core.memory.list(OWNER))[0]!;
     setup.time.now = 2000;
     expect(await decide()).toMatchObject({ ref: entry.ref, version: 1 });
