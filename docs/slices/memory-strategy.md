@@ -484,6 +484,8 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 
 新自动决定的最终拟写 meta.basis 必须为 explicit 或 repeated；缺失/inferred 留待审，不补默认标签。App 可在 promote/settleInto 的 change.meta 提供经本次版本化 decide 核准的依据；字符串不自证，完整来源和语义判断仍执行。原已提交操作只补账，不把新准入要求追溯为新批准。decide 只读且支持 signal，不产生 App 业务副作用。
 
+回调错误是外部信任边界：decide / undo.prepare 的同步抛错或异步拒绝一律转换为既有 MEMORY_NOT_ACCEPTED 与固定安全消息，不透传其 message、safeMessage、stack、cause 或自报错误码。SDK 自身 signal 取消保留 CANCELLED；正式提交后的 record 失败仍为已提交待补，不称零写。本次安全收口仅改现 promotion 等待边界、对应真实 Runtime/Node 专项及本合同；验证无 signal / 有 signal 下的两种回调失败均零正式提交、公开错误不含私密输入，同操作重启恢复和既有取消行为保持，完整 quality 与干净安装通过后交付。
+
 2026-10-23 工程验证：新增 22 项公开 Runtime + 真 Node 晋升专项通过，Memory/Registry 34 文件 552 项通过且无 skip；完整 `pnpm quality` 通过（67 文件 679 项稳定回归、类型/build/API/结构/文档、干净安装真实 Node/本机 HTTP、Rust fmt/clippy）。干净包实际执行准备持久化、正式提交后记录失败、重启后原操作补账、新策略/来源撤回不重复批准，以及按已应用版本公开 CAS 撤销。真实交错证明 record 等待中人工编辑保持后继版本，原操作返回待对账且重启不能拿后继正文补原历史。Node 实际 24.19.0，仓库声明 24.14.0 的警告保留；未更改声明或放宽检查。App 历史用隔离文件实现，未验 Molis 真实 ledger/assisted 接线、模型语义收益或用户体验，未调用模型、未操作真实 Home。
 
 ## S1 未分类正式记忆的显式只读许可
