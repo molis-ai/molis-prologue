@@ -110,6 +110,7 @@ export function createAgentNetworkBoundary(input: {
     close() {
       if (closed) return;
       closed = true;
+      input.memory?.admission.close();
       for (const call of handles.values()) {
         settle(call);
         // Cancellation cannot hold the terminal state open. Unknown is not unused.

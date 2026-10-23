@@ -213,7 +213,7 @@ export async function driveAgentRun(
            */
           prompt: () => runCells.currentPrompt,
           // 人说的那句话、已提交的双方文本、召回的材料进历史，长了让位给摘要。
-          opening,
+          opening, takeMemory: () => memoryContext.admission.take(),
         },
         work: {
           invoker,

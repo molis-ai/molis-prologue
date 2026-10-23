@@ -442,6 +442,8 @@ export {
 } from "./agent/api/index.js";
 export type {
   AgentControl,
+  AgentMemoryControl,
+  AgentMemoryExpansionReceipt,
   AgentControlState,
   AgentMode,
   AgentStartInput,

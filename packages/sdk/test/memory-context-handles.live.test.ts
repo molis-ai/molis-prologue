@@ -56,6 +56,7 @@ async function fixture() {
     counter: { basis: "conservative-estimate", count: (text) => ({ tokens: text.length, basis: "conservative-estimate" }) },
     assertVersions: (current) => fences.push(current.map((one) => one.id)),
   });
+  memory.admission.initialize(canonical);
   const events: Extract<ModelEvent, { type: "memory-context" }>[] = [];
   const boundary = createAgentNetworkBoundary({ host, memory, deadlineMs: undefined, now: () => runtime.readClock(), emit: (event) => events.push(event) });
   const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
@@ -65,7 +66,7 @@ async function fixture() {
       credentialRef, body: new TextEncoder().encode(JSON.stringify({ messages: messages.map(({ text }) => ({ role: "user", content: text })) })),
       timeoutMs: 5000, authScheme: "bearer" as const } };
   };
-  return { boundary, host, entries, denied, events, requests, fences, arrived, response, requestFor,
+  return { boundary, memory, host, entries, denied, events, requests, fences, arrived, response, requestFor,
     async close() {
       boundary.close(); response.release(); await runtime.shutdown(); server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve())); rmSync(home, { recursive: true, force: true });
@@ -138,5 +139,20 @@ it("cancelling after HTTP dispatch without response keeps unknown instead of unu
     expect(f.events).toHaveLength(2);
     expect(f.requests).toHaveLength(1);
     expect(frames).toBe(0);
+  } finally { await f.close(); }
+}, 20_000);
+
+
+it("the compactor may reduce an over-budget memory summary while network preparation still rejects that same wrapper", async () => {
+  const f = await fixture();
+  try {
+    const original = f.requestFor(0);
+    const sources = original.messages[0]!.memory!.sources;
+    const messages = [{ text: "S".repeat(f.memory.budgetTokens + 1), memory: { sources, form: "summary" as const } }];
+    await expect(f.memory.checkBeforeCompaction(messages)).resolves.toBeUndefined();
+    await expect(f.boundary.port.prepareModelNetwork({ ...original.request,
+      body: new TextEncoder().encode(JSON.stringify({ messages: messages.map(({ text }) => ({ role: "user", content: text })) })),
+    }, { messages })).rejects.toMatchObject({ code: "CONTEXT_BUDGET_EXCEEDED" });
+    expect(f.requests).toEqual([]);
   } finally { await f.close(); }
 }, 20_000);

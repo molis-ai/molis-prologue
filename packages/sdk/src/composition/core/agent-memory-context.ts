@@ -4,13 +4,14 @@ import {
   type RecallHit, type RecallResult,
 } from "../../memory/core/index.js";
 import {
-  contextItem, fitMemoryItems, measureMemoryMessages, packContext,
+  contextItem, createConservativeCounter, fitMemoryItems, measureMemoryMessages, packContext,
   type ContextItem, type ContextPack, type ContextMemoryReference, type MemoryMessageProjection,
   type MemoryMessageMeasurement, type TokenCounter,
 } from "../../context/core/index.js";
 import type { FrozenStart } from "../../agent/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import type { MemoryChoice } from "./agent-run-launch.js";
+import { RunMemoryAdmission, memoryAssociation as association } from "./agent-memory-admission.js";
 
 /** Internal binding; the App's public MemoryStore does not acquire this use gate. */
 export interface RunMemoryBinding {
@@ -113,26 +114,23 @@ export async function chooseMemory(input: MemorySelectionInput): Promise<Selecte
     budgetTokens: Math.min(budgetTokens, items.length === 0 ? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens : Number.MAX_SAFE_INTEGER) });
 }
 
-function association(one: ContextMemoryReference): string { return JSON.stringify([one.receiptId, one.ref.id, one.version]); }
-
 /** One Run's canonical selection and final-use gate. It owns no persistent ledger. */
 export function createRunMemoryContext(input: {
   readonly selected: SelectedRunMemory | undefined;
   readonly checkReads: RunMemoryBinding["checkReads"] | undefined;
-  readonly counter: TokenCounter;
+  readonly counter?: TokenCounter;
   readonly budgetTokens?: number;
   readonly assertVersions: (entries: readonly { readonly id: string; readonly version: number }[]) => void;
 }) {
-  const canonical = input.selected?.items ?? [];
-  const modes = new Map(input.selected?.reads.map((one) => [association(one.reference), one.readMode]));
-  const budgetTokens = Math.min(input.selected?.budgetTokens ?? 0, input.budgetTokens ?? Number.MAX_SAFE_INTEGER);
-  const fitted = fitMemoryItems({ items: canonical, counter: input.counter, budgetTokens });
-  const measure = (messages: readonly MemoryMessageProjection[], budget = budgetTokens) =>
-    measureMemoryMessages({ messages, canonical, counter: input.counter, budgetTokens: budget });
-  const assertCurrent = async (measurement: MemoryMessageMeasurement): Promise<() => void> => {
+  const counting = input.counter ?? createConservativeCounter();
+  const counter = Object.freeze({ basis: counting.basis, count: counting.count.bind(counting) });
+  const admission = new RunMemoryAdmission(input.selected, counter, input.budgetTokens);
+  const fitted = fitMemoryItems({ items: input.selected?.items ?? [], counter, budgetTokens: admission.budgetTokens });
+  const measure = (messages: readonly MemoryMessageProjection[], budget = admission.budgetTokens) =>
+    measureMemoryMessages({ messages, canonical: admission.canonical, counter, budgetTokens: budget });
+  const authorizeCurrent = async (measurement: MemoryMessageMeasurement): Promise<() => void> => {
     const carried = measurement.references.map((one) => {
-      const readMode = modes.get(association(one));
-      if (readMode === undefined) throw createPrologueError("CONTEXT_SOURCE_MISSING", "This memory has no frozen Run read intent.");
+      const readMode = admission.mode(one);
       return { ref: one.ref, version: one.version, readMode };
     });
     if (carried.length > 0) {
@@ -142,17 +140,26 @@ export function createRunMemoryContext(input: {
     return () => input.assertVersions(carried.map((one) => ({ id: one.ref.id, version: one.version })));
   };
   return Object.freeze({
-    canonical, counter: input.counter, budgetTokens, measure, assertCurrent,
+    get canonical() { return admission.canonical; }, counter,
+    get budgetTokens() { return admission.budgetTokens; }, measure, admission,
+    async assertCurrent(measurement: MemoryMessageMeasurement): Promise<() => void> {
+      const fence = await authorizeCurrent(measurement);
+      return () => {
+        if (measurement.tokens > admission.budgetTokens) throw createPrologueError("CONTEXT_BUDGET_EXCEEDED", "This prepared request exceeds the current Run memory allowance.");
+        fence();
+      };
+    },
     async checkBeforeCompaction(messages: readonly MemoryMessageProjection[]): Promise<void> {
-      (await assertCurrent(measure(messages, Number.MAX_SAFE_INTEGER)))();
+      (await authorizeCurrent(measure(messages, Number.MAX_SAFE_INTEGER)))();
     },
     pack(pack: ContextPack, windowTokens: number): ContextPack {
       // A replaceable pack sees no canonical memory. Attach Runtime-owned entries afterwards.
       if (pack.items.some((item) => item.source === "memory-recall" || item.memory !== undefined)) {
         throw createPrologueError("CONTEXT_SOURCE_MISSING", "A context pack cannot create memory provenance.");
       }
-      const result = packContext({ items: [...pack.items, ...fitted.items], conversation: pack.conversation,
-        windowTokens, counter: input.counter });
+      const result = packContext({ items: [...pack.items, ...admission.opening(fitted.items)], conversation: pack.conversation,
+        windowTokens, counter });
+      admission.initialize(result.items);
       return Object.freeze({ ...result, omitted: Object.freeze([...pack.omitted, ...fitted.omitted.map((one) => one.item), ...result.omitted]) });
     },
     choices(pack: ContextPack): readonly MemoryChoice[] {
