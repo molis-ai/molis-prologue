@@ -42,9 +42,11 @@ App 声明单值域并通过矩阵分别许可创建与覆盖。write 的 append
 
 - `core/memory.ts` — 正式记忆合同和共享主人装配；`memory-storage.ts` 管持久读取、缓存与队列，`memory-mutations.ts` 管状态转换，`memory-read.ts` 管授权读取和上下文条目。
 - `core/access.ts` / `policy.ts` — 可信调用门与纯配置求解；分类标签不能授予权限。
-- `core/candidates.ts` — 持久候选及决定补交，接受只委托正式记忆写口，模型不能自行批准。删除清除正文、证据和旧操作输入，只在墓碑保留后续授权需要的最小身份。
+- `core/candidates.ts` — 候选决定和正式写口衔接；`candidate-records.ts` 拥有候选持久 CAS/关联，`candidate-proposals.ts` 拥有条件创建与重放，`candidate-sources.ts` 拥有可信来源 Port 校验。模型不能自行批准。删除清除正文、证据和旧操作输入，只在墓碑保留后续授权需要的最小身份。
 
 ## 分类管理
+
+可信来源候选由 [S2 首片短合同](../../../../docs/slices/memory-strategy.md#s2-首片可信来源候选与可恢复提议) 定义：propose 的必填操作身份和 CAS 负责幂等，可信 MemorySourcePort 解析稳定事件/版本并复核撤回与遗忘。来源原文不重复落入候选；候选保留必要身份及接受后的正式 entry 关联。原件与遗忘抑制仍由 App 现有主人维护，不增加 SDK 来源账；未装配的带来源操作不可用，人工管理旧候选仍可进行。extractor、生产 App 适配与正式来源全链撤销仍是后续 P0。
 
 有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 仅带 receiptId/outcome/安全错误码；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；resident/task/expand 组合及异步自定义 recaller 槽仍待后续 S3-C 接线，既有 list/hydrate 不因本片而变成有界检索。
 

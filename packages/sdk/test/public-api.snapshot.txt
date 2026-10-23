@@ -695,6 +695,11 @@ MemoryRowStore
 MemoryScanCost
 MemoryScope
 MemorySessionState
+MemorySourceIdentity
+MemorySourcePort
+MemorySourceRef
+MemorySourceRequest
+MemorySourceSnapshot
 MemoryStandaloneBinding
 MemoryStore
 MemoryStoredRow
@@ -2579,6 +2584,7 @@ export interface CreateRuntimeInput {
     readonly contextTokenCounter?: TokenCounter;
     readonly memoryPromotion?: MemoryPromotionLatch;
     readonly memoryAuthority?: MemoryAuthority;
+    readonly memorySources?: MemorySourcePort;
     readonly appRefs?: AppRefResolver;
     readonly collaborationHost?: CollaborationHost;
     readonly conditionCheckers?: ConditionCheckers;
@@ -6607,48 +6613,7 @@ export interface MemoryRecallGrant {
 memory/core/access.d.ts :: MemorySessionState
 export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
 
-memory/core/candidates.d.ts :: CandidateBox
-export interface CandidateBox {
-    hydrate(scopes: readonly {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    }[]): Promise<void>;
-    propose(input: {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-        readonly text: string;
-        readonly origin: string;
-        readonly tags?: readonly string[];
-        readonly meta?: MemoryMeta;
-    }): Promise<ScopedCandidate>;
-    get(ref: ExactRef<"memory-candidate">): Promise<ScopedCandidate | undefined>;
-    list(query: {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    }): Promise<readonly ScopedCandidate[]>;
-    accept(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions, change?: {
-        readonly text?: string;
-        readonly origin?: string;
-        readonly meta?: MemoryMeta;
-    }): Promise<MemoryEntry>;
-    promote(ref: ExactRef<"memory-candidate">, by: {
-        readonly policy: string;
-        readonly version: number;
-    }, options: MemoryMutationOptions, change?: {
-        readonly origin?: string;
-        readonly meta?: MemoryMeta;
-    }): Promise<MemoryEntry>;
-    settleInto(ref: ExactRef<"memory-candidate">, target: {
-        readonly ref: ExactRef<"memory">;
-        readonly expectedVersion: number;
-        readonly change: MemoryChange;
-    }, by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryEntry>;
-    discard(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
-    expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
-    purge(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<void>;
-}
-
-memory/core/candidates.d.ts :: CandidateRowStore
+memory/core/candidate-records.d.ts :: CandidateRowStore
 export interface CandidateRowStore {
     put(input: {
         readonly scope: {
@@ -6684,23 +6649,7 @@ export interface CandidateRowStore {
     }): Promise<void>;
 }
 
-memory/core/candidates.d.ts :: ScopedCandidate
-export interface ScopedCandidate {
-    readonly ref: ExactRef<"memory-candidate">;
-    readonly version: number;
-    readonly scope: MemoryScope;
-    readonly owner: string;
-    readonly text: string;
-    readonly origin: string;
-    readonly tags: readonly string[];
-    readonly meta: MemoryMeta;
-    readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired";
-    readonly createdAtMs: number;
-    readonly settledAtMs?: number;
-    readonly entry?: ExactRef<"memory">;
-}
-
-memory/core/candidates.d.ts :: StoredCandidate
+memory/core/candidate-records.d.ts :: StoredCandidate
 export interface StoredCandidate {
     readonly id: string;
     readonly version: number;
@@ -6720,6 +6669,110 @@ export interface StoredCandidate {
         readonly operationId: string;
         readonly expectedVersion: number;
     };
+    readonly creation?: {
+        readonly operationId: string;
+        readonly input: string;
+    };
+    readonly sources?: readonly MemorySourceIdentity[];
+}
+
+memory/core/candidate-sources.d.ts :: MemorySourceIdentity
+export interface MemorySourceIdentity extends MemorySourceRef {
+    readonly speaker: Readonly<{
+        kind: "person" | "app" | "model" | "tool";
+        id: string;
+    }>;
+    readonly derivation: "original" | "derived";
+    readonly occurredAtMs: number;
+    readonly about?: MemorySourceRef;
+}
+
+memory/core/candidate-sources.d.ts :: MemorySourcePort
+export interface MemorySourcePort {
+    resolve(request: MemorySourceRequest & {
+        readonly refs: readonly MemorySourceRef[];
+    }): Promise<readonly MemorySourceSnapshot[]>;
+    check(request: MemorySourceRequest & {
+        readonly identities: readonly MemorySourceIdentity[];
+    }): Promise<boolean>;
+}
+
+memory/core/candidate-sources.d.ts :: MemorySourceRef
+export interface MemorySourceRef {
+    readonly eventId: string;
+    readonly version: string;
+}
+
+memory/core/candidate-sources.d.ts :: MemorySourceRequest
+export interface MemorySourceRequest {
+    readonly appId: string;
+    readonly context: MemoryCallerContext;
+    readonly target: MemoryAccessTarget;
+    readonly signal?: AbortSignal;
+}
+
+memory/core/candidate-sources.d.ts :: MemorySourceSnapshot
+export interface MemorySourceSnapshot extends MemorySourceIdentity {
+    readonly text: string;
+}
+
+memory/core/candidates.d.ts :: CandidateBox
+export interface CandidateBox {
+    hydrate(scopes: readonly {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    }[]): Promise<void>;
+    propose(input: {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+        readonly text: string;
+        readonly origin: string;
+        readonly tags?: readonly string[];
+        readonly meta?: MemoryMeta;
+        readonly sources?: readonly MemorySourceRef[];
+    }, options: MemoryMutationOptions): Promise<ScopedCandidate>;
+    get(ref: ExactRef<"memory-candidate">): Promise<ScopedCandidate | undefined>;
+    list(query: {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    }): Promise<readonly ScopedCandidate[]>;
+    accept(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions, change?: {
+        readonly text?: string;
+        readonly origin?: string;
+        readonly meta?: MemoryMeta;
+    }): Promise<MemoryEntry>;
+    promote(ref: ExactRef<"memory-candidate">, by: {
+        readonly policy: string;
+        readonly version: number;
+    }, options: MemoryMutationOptions, change?: {
+        readonly origin?: string;
+        readonly meta?: MemoryMeta;
+    }): Promise<MemoryEntry>;
+    settleInto(ref: ExactRef<"memory-candidate">, target: {
+        readonly ref: ExactRef<"memory">;
+        readonly expectedVersion: number;
+        readonly change: MemoryChange;
+    }, by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryEntry>;
+    discard(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
+    expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
+    purge(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<void>;
+}
+
+memory/core/candidates.d.ts :: ScopedCandidate
+export interface ScopedCandidate {
+    readonly ref: ExactRef<"memory-candidate">;
+    readonly version: number;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly text: string;
+    readonly origin: string;
+    readonly tags: readonly string[];
+    readonly meta: MemoryMeta;
+    readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired";
+    readonly createdAtMs: number;
+    readonly settledAtMs?: number;
+    readonly entry?: ExactRef<"memory">;
+    readonly sources?: readonly MemorySourceIdentity[];
 }
 
 memory/core/content.d.ts :: MemoryContentLimits
