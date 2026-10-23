@@ -500,7 +500,7 @@ export function subagentDispatcher(deps: {
               settled,
               cancel: () => childRun.run.cancel(),
               steer: (text: string, interrupt: boolean) =>
-                childRun.control.steer({ text, interrupt }),
+                childRun.control.steer({ text, interrupt, source: "peer" }),
             },
           };
         },

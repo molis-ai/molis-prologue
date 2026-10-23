@@ -128,7 +128,7 @@ export function wireRunCollaborators(
         throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this steer could be accepted; keep the input for a new run.");
       }
       runCells.emitToRun({
-        type: "prompt", role: "user", text: input.text, atMs, steerId,
+        type: "prompt", role: "user", text: input.text, atMs, acceptedAtMs: atMs, steerId,
         // 缺省是人：账上只在不是人说的时候写来源，人的那一条和以前一样。
         ...(input.source === undefined || input.source === "person" ? {} : { source: input.source }),
         ...(input.about === undefined ? {} : { about: input.about }),

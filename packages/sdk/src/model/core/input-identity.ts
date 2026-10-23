@@ -1,5 +1,11 @@
 import { fingerprintJson } from "../../kernel/core/index.js";
-import type { SteerSource } from "./types.js";
+import type { ModelEvent, SteerSource } from "./types.js";
+
+/** Ordinary openings have no input identity; a pre-field carried event proves no original time. */
+export function inputAcceptedAt(prompt: Extract<ModelEvent, { type: "prompt" }>): number | undefined {
+  if (prompt.steerId === undefined) return undefined;
+  return prompt.acceptedAtMs ?? (prompt.carried === undefined ? prompt.atMs : undefined);
+}
 
 /**
  * 一条输入的内容指纹：同一个键下「是不是同一条」只看它。

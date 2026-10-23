@@ -72,6 +72,8 @@ try {
   await session.withdrawQueuedInput(dropped.inputId);
   await session.withdrawQueuedInput(dropped.inputId);
   const before = await session.inputQueue();
+  const originalTimes = new Map(before.queued.map(one => [one.inputId, one.acceptedAtMs]));
+  assert.ok([...originalTimes.values()].every(Number.isFinite));
   assert.equal(before.carry, "ask");
   assert.deepEqual(before.queued.map(one => [one.inputId, one.from?.run]), [[unread.steerId, first.run.ref.id], [direct.inputId, undefined]]);
   assert.deepEqual(before.settled.map(one => [one.inputId, one.outcome]), [[dropped.inputId, "withdrawn"]]);
@@ -102,6 +104,7 @@ try {
   assert.match(bodies.at(-1), /QUEUED write the changelog/);
   assert.doesNotMatch(bodies.at(-1), /mutated by caller|QUEUED withdraw me/);
   const receipts = projectInputReceipts(carriedEvents);
+  assert.deepEqual(receipts.map(one => one.acceptedAtMs), receipts.map(one => originalTimes.get(one.steerId)));
   const callId = carriedEvents.filter(event => event.type === "usage-recorded").at(-1).callId;
   assert.deepEqual(receipts.map(one => [one.steerId, one.state, one.readBy, one.carried]), [
     [unread.steerId, "read", callId, { from: first.run.ref.id }],

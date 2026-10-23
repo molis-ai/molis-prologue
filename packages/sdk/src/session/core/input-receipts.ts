@@ -3,6 +3,7 @@ import type {
   ModelEvent,
   SteerSource,
 } from "../../model/core/index.js";
+import { inputAcceptedAt } from "../../model/core/index.js";
 import { isTerminalEventType, type TerminalRunState } from "./run.js";
 
 /**
@@ -21,8 +22,10 @@ export interface InputReceipt {
   readonly steerId: string;
   readonly text: string;
   readonly source: SteerSource;
-  /** 收下的时刻，按 Host 的钟。 */
+  /** 该输入在本 Run 的事件时刻，按 Host 的钟。 */
   readonly atMs: number;
+  /** 原件首次接受时间；旧 carried 无法证明时省略，不能拿 atMs 当替代。 */
+  readonly acceptedAtMs?: number;
   readonly key?: string;
   readonly about?: string;
   readonly state: InputReceiptState;
@@ -92,11 +95,13 @@ export function projectInputReceipts(events: readonly ModelEvent[]): readonly In
       if (event.role !== "user" || event.steerId === undefined || receipts.has(event.steerId)) {
         continue;
       }
+      const acceptedAtMs = inputAcceptedAt(event);
       receipts.set(event.steerId, {
         steerId: event.steerId,
         text: event.text,
         source: event.source ?? "person",
         atMs: event.atMs,
+        ...(acceptedAtMs === undefined ? {} : { acceptedAtMs }),
         ...(event.key === undefined ? {} : { key: event.key }),
         ...(event.about === undefined ? {} : { about: event.about }),
         state: "accepted",

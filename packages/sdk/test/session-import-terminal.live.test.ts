@@ -62,6 +62,8 @@ describe("非终态事件账不可按完成导入", () => {
   it("摘要正确的坏事件、Run 与条目在首次写入前拒绝", async () => {
     const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
     const invalidRuns: unknown[] = [
+      [{ runId: "r1", events: [{ ...PROMPT, steerId: "input", acceptedAtMs: "not-a-time" }, DONE] }],
+      [{ runId: "r1", events: [{ ...PROMPT, steerId: "input", acceptedAtMs: null }, DONE] }],
       [{ runId: "r1", events: [{ type: "tool-call", call: null }, DONE] }],
       [{ runId: "r1", events: [{ type: "tool-call", call: { id: "c", name: "tool", input: [] } }, DONE] }],
       [{ runId: "r1", events: [{ type: "todo-changed", items: [null] }, DONE] }],

@@ -278,7 +278,7 @@ describe("获准才带", () => {
         { steerId: queued.inputId, source: "app", state: "unread", applied: true, carried: {}, endedBy: { state: "cancelled" } },
       ]);
       expect((await session.inputQueue()).queued).toEqual([{
-        inputId: queued.inputId, text: "write the changelog", source: "app", atMs,
+        inputId: queued.inputId, text: "write the changelog", source: "app", atMs, acceptedAtMs: atMs,
         from: { run: one.run.ref.id, applied: true, endedBy: { state: "cancelled" } },
       }]);
     } finally {

@@ -8425,6 +8425,7 @@ export type ModelEvent = Readonly<{
     carried?: {
         readonly from?: string;
     };
+    acceptedAtMs?: number;
     atMs: number;
 }> | Readonly<{
     type: "text-delta";
@@ -11958,6 +11959,7 @@ export type ConversationFact = {
     readonly kind: "user";
     readonly text: string;
     readonly atMs: number;
+    readonly acceptedAtMs?: number;
     readonly steerId?: string;
     readonly source?: "app" | "peer";
     readonly unread?: true;
@@ -11998,6 +12000,7 @@ session/core/conversation.d.ts :: ConversationUserMessage
 export interface ConversationUserMessage {
     readonly text: string;
     readonly atMs: number;
+    readonly acceptedAtMs?: number;
     readonly steerId?: string;
     readonly source?: "app" | "peer";
     readonly unread?: true;
@@ -12127,6 +12130,7 @@ export interface QueuedInput {
     readonly key?: string;
     readonly about?: string;
     readonly atMs: number;
+    readonly acceptedAtMs?: number;
     readonly from?: {
         readonly run: string;
         readonly applied: boolean;
@@ -12160,6 +12164,7 @@ export interface SettledInput {
     readonly outcome: "carried" | "withdrawn";
     readonly run?: string;
     readonly atMs: number;
+    readonly acceptedAtMs?: number;
 }
 
 session/core/input-receipts.d.ts :: InputHandling
@@ -12180,6 +12185,7 @@ export interface InputReceipt {
     readonly text: string;
     readonly source: SteerSource;
     readonly atMs: number;
+    readonly acceptedAtMs?: number;
     readonly key?: string;
     readonly about?: string;
     readonly state: InputReceiptState;

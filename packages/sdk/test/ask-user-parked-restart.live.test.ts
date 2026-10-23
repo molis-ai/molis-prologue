@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type ExactRef, type ModelEvent, type Run, type Runtime } from "../src/index.js";
+import { createRuntime, projectInputReceipts, type ExactRef, type ModelEvent, type Run, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 /**
@@ -192,6 +192,7 @@ describe("✅ 正常关机：等人回答的那一跑停放在题上，答案交
     expect(report.runs.find((one) => one.ref.id === parked.run.id)).toBeUndefined();
     const queued = await queuedOf(next.runtime, parked.session);
     expect(queued).toHaveLength(1);
+    expect(Number.isFinite(queued[0]!.acceptedAtMs)).toBe(true);
     expect(queued[0]).toMatchObject({ key: `answer.${parked.pending.id}`, source: "person", from: { run: parked.run.id, endedBy: { code: "RUN_INTERRUPTED" } } });
     // The answer goes over as ask-user would have returned it: the question's id under `answered`, no `pending` (BL-176).
     const [said, , data] = queued[0]!.text.split("\n");
@@ -209,6 +210,8 @@ describe("✅ 正常关机：等人回答的那一跑停放在题上，答案交
     expect(body).toContain(QUESTION);
     expect(body).toContain(ANSWER);
     expect(body).toContain("answered-after-interruption");
+    const session = (await next.runtime.sessions.open(parked.session))!;
+    expect(projectInputReceipts(await session.replay(run.ref))[0]!.acceptedAtMs).toBe(queued[0]!.acceptedAtMs);
   }, 30_000);
 });
 

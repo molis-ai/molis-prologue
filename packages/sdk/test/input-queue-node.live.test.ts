@@ -223,6 +223,9 @@ describe("✅ 会话排队：强杀之后", () => {
     expect(model.bodies).toHaveLength(0);
     const reopened = (await runtime.sessions.open(sessionRef))!;
     const queued = (await reopened.inputQueue()).queued;
+    const accepted = new Map(projectInputReceipts(await reopened.replay(runRef)).map((one) => [one.steerId, one.acceptedAtMs]));
+    expect([...accepted.values()].every(Number.isFinite)).toBe(true);
+    expect(queued.map((one) => one.acceptedAtMs)).toEqual(queued.map((one) => accepted.get(one.inputId)));
     expect(queued.map((one) => [one.text, one.from])).toEqual([
       ["Keep the existing tests unchanged.", { run: runRef.id, applied: false, endedBy: { state: "failed", code: "RUN_INTERRUPTED" } }],
       ["This supplement is not my answer to the question.", { run: runRef.id, applied: false, endedBy: { state: "failed", code: "RUN_INTERRUPTED" } }],
@@ -244,6 +247,7 @@ describe("✅ 会话排队：强杀之后", () => {
     expect(events.at(-1)?.type).toBe("completed");
     expect(model.bodies[1]).toContain("Keep the existing tests unchanged.");
     expect(model.bodies[1]).toContain("This supplement is not my answer to the question.");
+    expect(projectInputReceipts(events).map((one) => one.acceptedAtMs)).toEqual(queued.map((one) => accepted.get(one.inputId)));
     expect(projectInputReceipts(events).map((r) => [r.text, r.state, r.carried])).toEqual([
       ["Keep the existing tests unchanged.", "read", { from: runRef.id }],
       ["This supplement is not my answer to the question.", "read", { from: runRef.id }],
