@@ -1,3 +1,4 @@
+import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./formation.js";
 import { DEFAULT_MEMORY_CONTENT_LIMITS, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import type { MemoryApproval, MemoryBusinessKey, MemoryMeta, MemoryScope } from "./memory-record.js";
@@ -74,6 +75,7 @@ export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" 
 /** Internal execution capability: captured by a bound view, never accepted in mutation options. */
 export interface MemoryAccess {
   readonly contentLimits: MemoryContentLimits;
+  readonly formationLimits: MemoryFormationLimits;
   readonly context: MemoryCallerContext | undefined;
   readonly readAction: "read" | "manage-read";
   readonly management: Readonly<{
@@ -200,6 +202,7 @@ export function createMemoryAccess(input: {
   return Object.freeze({
     context,
     contentLimits: input.policy?.contentLimits ?? DEFAULT_MEMORY_CONTENT_LIMITS,
+    formationLimits: input.policy?.formationLimits ?? DEFAULT_MEMORY_FORMATION_LIMITS,
     readAction: context?.purpose === "management" ? "manage-read" : "read",
     management: Object.freeze({ binding: stableStringify({ appId: input.appId, context,
       policyVersion: input.policy?.version, taxonomyVersion: input.policy?.taxonomy.version }),
@@ -243,6 +246,7 @@ export function createMemoryAccess(input: {
 /** Undefined access is deliberately closed, including empty reads and replay receipts. */
 export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   contentLimits: DEFAULT_MEMORY_CONTENT_LIMITS,
+  formationLimits: DEFAULT_MEMORY_FORMATION_LIMITS,
   context: undefined, readAction: "read", assertAvailable: unavailable, assertManagement: unavailable,
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
   prepareNew: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(),

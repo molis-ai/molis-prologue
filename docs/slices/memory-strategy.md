@@ -94,7 +94,7 @@ Memory 拥有正式条目、候选决定、key 的唯一有效值及领域变更
 | 层 | 本刀合同 |
 | --- | --- |
 | 不可配置 | Host 授权、单一写主人、模型不自批、正文为 data、秘密/来源检查、删除/到期即时不可用、版本条件和硬预算 |
-| 可替换 | Runtime 级 `memory-extractor`、`memory-recaller`、受控晋升策略及 Host 实现。两个新槽尚未落入公开类型，旧 `memoryPromotion` 自动接线在 S1 第二片收束，禁止空声明冒充可用 |
+| 可替换 | Runtime 级 `memory-extractor`、`memory-recaller`、受控晋升策略及 Host 实现。两个槽已分别落入公开类型；旧 `memoryPromotion` 自动接线在 S1 第二片收束，禁止空声明冒充可用 |
 | App 配置 | `config.memory` 的 taxonomy、matrix、preset、允许来源/key 域、触发、期限、保留和载荷/查询/token 上限；默认值归 memory 模块 |
 | 人在 App 调 | 读取/形成/自动批准开关、使用范围、候选决定、编辑/改类/停用/遗忘、查看依据与撤销 |
 
@@ -369,3 +369,17 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 候选 shape 4、正式 shape 7 守住新终态和内部取消命令，旧格式按原语义管理，旧 writer 对新行零写拒绝。允许路径为 memory/core 的候选记录/决定对账、正式记录/同一写主人/存储窄口、必要 Registry 身份证明、模块 README 与定向测试；公开导出/API 快照与最终包门由统筹接线。无新槽、队列、历史表或后台重试。验收走公开 Runtime + 真 Node 临时盘：迟到创建/更新两种 CAS 胜负、重启与丢回执、后续编辑保留、来源永久撤回、授权/取消、清除后重放、旧 row 配新 at 的真实交错，以及实际旧包 shape 拒写。定向最多两 worker，不调用外部模型，不写真实 Home。
 
 2026-10-23 工程验证：整合 main `58931a5b` 后，完整 `pnpm quality` 通过（67 文件 679 项稳定回归、类型/build/API/结构、干净安装 SDK/真实 Node/本地 HTTP、Rust fmt/clippy）；Memory/Agent/Context/Registry 28 文件 457 项通过。新决定专项 18 项覆盖原 row/新 at 的真实磁盘降版反例及取消/提交两种 CAS 胜负。干净安装公开包验证占用后来源撤回、取消、重启复用回执、清除后重提拒绝。另将实际旧 shape 6/3 包与新 7/4 包离线安装到独立目录，8 个旧定向入口与 2 个冷 hydrate 均拒绝新格式、目标写入为零且 metadata 不变；新包重启清除与恢复来源后的原操作重放仍受阻。该证据限受支持入口，不替代 Molis 严格采用、完整遗忘或产品/用户验收；未调用付费模型、未操作真实 Home。
+
+## S2 有信号形成：一次提取、固定槽位与持久候选
+
+本片只闭合 App 明确信号 → 已授权完整来源 → 一次 `memory-extractor` → 持久候选，不开启 assisted、不新增后台循环、形成批次账或来源库。App 复用既有作业队列及 worthLearning；`trigger: none` 在原件读取和 extractor 调用前返回 skipped，调用次数为零。有信号也允许零草稿。旧 Agent 最终回复的无消费者提取回调移除，不作为可信材料。
+
+**公开入口与装配。** `bindMemory(...).candidates.form` 与默认候选视图共用 CandidateRecords、Source Port 和唯一 propose 写口。Runtime 装配 `memory-extractor` 活对象；开启非空 formation 触发必须有该槽，缺槽/来源 Port 明确 unavailable，不回落为人工无来源写。App 提供 operationId、形成触发、稳定来源引用和有限 slots。每个 slot 固定 id、scope/owner、origin、kind/classification、namespace、产品 source 标签、Session 与期限；模型只能选择 slot id 并提供正文及本次来源的支持引用，不能更改目标身份、批准、说话者或来源派生属性。所有槽位先经过 prospective propose、形成触发与当前许可，再由 Source Port 解析完整有界原文；所有类别共享一次 extractor 调用，不能按类别分次调用冒充该闭环。
+
+**逐项重放。** App 必须在同一 operation 重试时保持 slot→目标映射；SDK 对同一固定目标下的 operationId+slotId 沿现役候选 CAS 0 和完整创建输入执行。已填槽只有相同输入可 replay，异输入冲突；后续首次填写空槽明确为 created，不称整批 replay。现候选存储按 scope/owner 寻址，SDK 不宣称能从这些记录证明恶意 App 没有跨范围更换映射。App 队列可能再次调用模型，回执如实记录每次实际槽调用和已报告 token；没有形成批次恰好一次承诺。不同 slot、重试或切块仍不能把同一 source event 算成独立证据。
+
+**来源与内容。** SDK 从可信 Port 解码来源，extractor 无自报 speaker/derived/explicit 权。草稿必须指向本次已解析的来源及其中的非空支持片段；片段匹配只证明材料存在，不证明否定、引用、条件或语义明确性，因此本片不补 explicit/repeated、不自动批准。持久 evidence 的 `source:N` 只定位同一候选 sources 数组中的原件身份，完整 eventId/version 不截断。先完整验证本批结构、上限、秘密与支持引用，再开始逐条候选写入；每次提交仍复用当前来源、权限、期限和取消门。相关旧记忆/候选裸正文暂不进入此槽；后续 Molis 形成整合须通过 canonical ref/version 和当前读取权限接回既有 learningContext，本片不能据此声称 MEM-31 或完整形成质量已验收。
+
+**配置与失败。** `config.memory.formation` 提供有界 sources/slots/drafts/sourceChars/draftChars/timeoutMs，默认分别为 32/64/3/32768/1000/120000；Molis 可明确选择现役每 work 3 条及自己的候选 TTL。内容仍受既有硬秘密/整体内容门。整个调用有 signal 与有限期限，取消/超时后不消费迟到模型结果，不产生新的提交；已经派发或已持久的逐项事实不抹掉。结果区分 skipped/completed/partial/failed/cancelled/timeout/unavailable，逐槽区分 created/replayed/rejected/unknown；未知存储结果保持可按原槽操作恢复，不以异常猜测未写。用量只称实现报告的 tokens，缺失为 unknown；SDK 自己的 calls 是实际 extractor 调用数，不冒充底层 Provider 尝试数。形成失败不改已完成业务 Run 的终态。
+
+**本刀范围与验收。** memory/core 的形成完整职责、candidate-sources/proposals/records/candidates、policy/access 与专项测试；Runtime 槽闭集、composition、公开导出/快照及无消费者 Agent 回调收束由统筹接线。证明无信号/缺装配/越权零模型调用、一次调用跨分类形成且正式写为零、完整原文与独立事件保留、非法草稿整批零写、相同槽重启重放与异输入冲突、取消/撤权/撤回/遗忘的迟到结果零新写、部分提交和回执丢失真实恢复。真实 Node Host 与干净包沿公开 Runtime 入口验证；脚本 extractor 证明协议和副作用边界，Molis 生产模型/质量/成本及 assisted 另行验收。

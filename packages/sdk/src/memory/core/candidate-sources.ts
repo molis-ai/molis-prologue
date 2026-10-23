@@ -86,6 +86,10 @@ export class CandidateSources {
     return { ...freezeMemoryValue(data), ...(signal === undefined ? {} : { signal }) };
   }
   async resolve(target: MemoryAccessTarget, refs: readonly MemorySourceRef[], signal?: AbortSignal): Promise<readonly MemorySourceIdentity[]> {
+    return (await this.materials(target, refs, signal)).map(({ text: _text, ...identity }) => identity);
+  }
+  /** The same source decoder supplies ephemeral originals to extraction; only identities persist. */
+  async materials(target: MemoryAccessTarget, refs: readonly MemorySourceRef[], signal?: AbortSignal): Promise<readonly MemorySourceSnapshot[]> {
     assertMemorySourceRefs(refs);
     const request = this.request(target, signal);
     const snapshots = snapshotMemoryContent(await sourceWait(() => this.port!.resolve({ ...request,
@@ -100,7 +104,7 @@ export class CandidateSources {
     const expected = new Map(refs.map((ref) => [ref.eventId, ref.version]));
     if (identities.some((source) => expected.get(source.eventId) !== source.version)) invalid();
     // Preserve the request's order, not an adapter's incidental iteration order.
-    return freezeMemoryValue(refs.map((ref) => identities.find((source) => source.eventId === ref.eventId)!));
+    return freezeMemoryValue(refs.map((ref) => snapshots.find((source) => source.eventId === ref.eventId)!));
   }
   async check(target: MemoryAccessTarget, identities: readonly MemorySourceIdentity[] | undefined, signal?: AbortSignal): Promise<void> {
     if (identities === undefined) return;

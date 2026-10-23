@@ -13,6 +13,7 @@ import type {
   MemoryAuthority,
   MemorySourcePort,
   MemoryRecaller,
+  MemoryExtractor,
   MemoryStore,
   VectorBackend,
   MemoryPromotionLatch,
@@ -997,6 +998,8 @@ export interface Runtime {
 export interface SlotImplementations {
   /** Bounded asynchronous memory queries; the SDK owns candidate access and final checks. */
   readonly "memory-recaller": MemoryRecaller;
+  /** Bounded trusted sources to unapproved drafts; persistence and approval stay with Memory. */
+  readonly "memory-extractor": MemoryExtractor;
   /** 协议线。自带的**盖掉同名内置**；新协议名直接加一条。 */
   readonly "model-protocol": readonly ProtocolAdapter[];
   /**

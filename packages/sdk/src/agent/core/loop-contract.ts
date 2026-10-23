@@ -138,16 +138,6 @@ export interface AgentLoopInput {
       nowMs: number,
     ) => BoundAttachments;
     /**
-     * 从这一次说的话里提炼记忆候选。
-     *
-     * **不给就一次都不叫**——提炼默认关，而「关着的时候调用次数为零」
-     * 是这一册的第一条。给一个默认实现等于把那条规矩交给运行期的一个
-     * 布尔值，而它现在是结构上的事实。
-     *
-     * 它只**提候选**：进不进库要人明确接受，而那条路只有一个写入口。
-     */
-    readonly extractMemory?: (input: { readonly text: string }) => void;
-    /**
      * 这一轮该附上哪些确定性提醒。
      *
      * **不给就一条都不附**——不造一个「默认提醒源」：那样的话，
