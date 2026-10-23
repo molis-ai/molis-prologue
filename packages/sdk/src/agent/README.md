@@ -1,5 +1,7 @@
 # agent
 
+可信 App 可在 `startAgentRun` 返回后调用 `started.memory.expand({ references, signal? })`，把已授权 explicit 记忆排入下一模型边界。工具执行器只返回无正文回执，正文由 Runtime 私有待用集合进入原 history 和 compaction；工具名称不授予 explicit 许可。queued 不代表已发送，具体请求沿 memory-context 回执确认。初始与展开共用累计额度，摘要/删除不退款，终态后不再装入，详见 [按需展开短合同](../../../../docs/slices/memory-strategy.md#s3-c2b同一-run-的按需展开)。
+
 连续整理沿用 App 的 compactAboveTokens：首次按完整上下文触发，实际整理后按新增量再次触发，避免保护内容引起逐工具调用。窗口硬检查和 Provider 溢出不等待新增量；无新槽、持久状态或用户设置。见 [消费触发合同](../../../../docs/slices/model-facing-gaps.md)。
 
 > 层：引擎层 · 终态分包的一员，不可增删改名
@@ -27,7 +29,7 @@
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
-开场记忆由可信 App 在 `AgentStartInput.memory` 选择：`resident` 给具体范围、引用及可选版本，`task: true` 同时启用任务召回；出现任一字段时 task 缺省 false，不能与旧 `pinned/readMode` 混用。角色和 Run 的 `recall` 总开关仍是上限，`skip: true` 使本次自动开场零读取；显式回忆保持独立的旧入口。所有来源共用完整包装 token 预算，最终派发按每条记忆原有的读取模式一次性核验当前授权。用户选择留在 App UI，自定义 pack/loop 不能绕过上述门。见 [开场组合短合同](../../../../docs/slices/memory-strategy.md#s3-c2a同一-run-的开场读取组合)；运行中展开仍待后续切片，准备阶段取消沿既有 `startAgentRun` 合同，不以 Run 创建后的取消测试替代它。
+开场记忆由可信 App 在 `AgentStartInput.memory` 选择：`resident` 给具体范围、引用及可选版本，`task: true` 同时启用任务召回；出现任一字段时 task 缺省 false，不能与旧 `pinned/readMode` 混用。角色和 Run 的 `recall` 总开关仍是上限，`skip: true` 使本次自动开场零读取；显式回忆保持独立的旧入口。所有来源共用完整包装 token 预算，最终派发按每条记忆原有的读取模式一次性核验当前授权。用户选择留在 App UI，自定义 pack/loop 不能绕过上述门。见 [开场组合短合同](../../../../docs/slices/memory-strategy.md#s3-c2a同一-run-的开场读取组合)；运行中展开沿本页 C2b 合同，准备阶段取消沿既有 `startAgentRun` 合同，不以 Run 创建后的取消测试替代它。
 
 ## 指令归属
 

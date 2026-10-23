@@ -12,13 +12,15 @@
  *    不再是被闭包共享的局部变量。
  */
 
+import { DEFAULT_MEMORY_POLICY_BUDGETS } from "../../memory/core/index.js";
+import { createRunMemoryExpansion } from "./agent-memory-expansion.js";
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { acceptSessionInjection } from "./session-injection.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
 import type { SourceRegistry } from "../../source/core/index.js";
-import { historyFromTurns, createConservativeCounter } from "../../context/core/index.js";
+import { historyFromTurns } from "../../context/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
@@ -400,11 +402,10 @@ async function startAgentRunHere(
     appId: identity.app.appId,
     messages: start.messages,
   });
-  const counting = input.contextTokenCounter ?? createConservativeCounter();
-  const tokenCounter = Object.freeze({ basis: counting.basis, count: counting.count.bind(counting) });
-  const memoryContext = createRunMemoryContext({ selected, checkReads: tools.runMemory?.checkReads, counter: tokenCounter,
-    ...(config.memory.budgets?.budgetTokens === undefined ? {} : { budgetTokens: config.memory.budgets.budgetTokens }),
+  const memoryContext = createRunMemoryContext({ selected, checkReads: tools.runMemory?.checkReads, ...(input.contextTokenCounter === undefined ? {} : { counter: input.contextTokenCounter }),
+    budgetTokens: Math.min(frozen.memory.budgetTokens ?? Number.MAX_SAFE_INTEGER, config.memory.budgets?.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens),
     assertVersions: scope.assertMemoryVersions });
+  const tokenCounter = memoryContext.counter;
   const mounted = [...searched, ...textMounted];
   /*
    * 已接受的注入**进这一轮的包**。Session 那一层只把它们并进 Run 记录
@@ -650,13 +651,14 @@ async function startAgentRunHere(
   // 开跑之后的订阅：脱敏时间线、终态收尾、父亲取消时孩子一起停。
   watchAgentRun(scope, launch, runCells);
 
-  const { control, todo, evidence } = launch;
   return {
     run,
-    control,
+    control: launch.control,
+    memory: createRunMemoryExpansion({ binding: tools.runMemory, context: memoryContext, frozen, appId: identity.app.appId,
+      nextId: scope.domainId, isStopped: () => launch.control.shouldStop() }),
     pack: assembledContext.pack,
-    todo,
-    evidence,
+    todo: launch.todo,
+    evidence: launch.evidence,
     policy: policySnapshot,
   };
 }

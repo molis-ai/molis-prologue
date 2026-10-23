@@ -120,6 +120,8 @@ export interface AgentLoopInput {
      * 从 ContextPack 来源填充；直接旧 loop 调用缺省按真实 user 保护。
      */
     readonly opening: readonly AgentOpeningMessage[];
+    /** Runtime-owned authorized data, drained once at the next model boundary. */
+    readonly takeMemory?: () => readonly AgentOpeningMessage[];
     /**
      * 上一次真的送上线的那份前缀指纹。压缩产出的 `CompactionReceipt`
      * `.previousFingerprint` 就该喂到这里——**否则「前缀变了」这件事

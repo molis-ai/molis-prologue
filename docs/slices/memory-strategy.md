@@ -4,6 +4,18 @@
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
+## S3-C2b：同一 Run 的按需展开
+
+可信 App 在 `await startAgentRun(...)` 返回后调用 `started.memory.expand({ references, signal? })`。它只按冻结的 scopes、consumer、currentScene 与角色读取上限执行 explicit 精确引用召回；`skip` 仅关闭自动开场读取。App 的 MemoryAuthority 必须依据可信调用上下文及用户授权决定 explicit，模型调用某个工具不产生授权。未装配或角色禁止读取时零 Memory I/O 并明确 unavailable。不接受新 scope、正文或模型声称的权限。
+
+返回只有 receiptId、outcome、可选安全 errorCode、queued/omitted 的 ref/version、完整包装 tokens、basis 及 remainingTokens。queued 表示已进入 Run 私有待用集合，不表示模型已经收到；下一次实际请求的 memory-context handle 回执才说明派发。调用开始时已有请求不改变；自然终态不因待用项额外启动一轮。App 可先暂停，等待 expand 完成再恢复；工具执行器可以 await expand，再让现有循环继续。
+
+所有 expand 按进入顺序串行读取及装入；初始实际入包项与后续新增项共同使用 Memory 的混合 contextItems 条数/字符交集、同一完整包装 TokenCounter 和 Run 累计额度。相同 ref/version 不重复装入，不同版本冲突；Context 省略的初始项不收取额度。删除、摘要或重排不退款。更紧分类限额不能抹掉已收取的额度；当前授权/版本仍在每个实际模型请求前按混合读取模式统一检查。压缩前核验来源、当前授权和版本，允许 compactor 缩减超预算历史；每次实际网络请求仍须满足完整包装后的最终额度，不因允许压缩而放宽。取消、停止、终态及墙钟结束关闭待用集合，排队或异步读取的迟到结果不能再装入。请求 signal 只取消尚未装入的本次操作，已装入项不撤回或退款。
+
+正文只经 Runtime 私有 pending → 内置 Agent 模型边界 → 原 history/compaction → 同一 prepared handle 发送门。App 工具返回无正文回执，不能把 Memory 正文作为普通 tool result 绕开计量；SDK 无法识别 App 在任意普通文本里自行复制的内容，不能把协议形状校验称为内容来源识别。自定义 loop 仍不能绕过记忆投影门，自定义 pack 不获得原记忆正文。不新增 Memory 存储、来源账、全局 receipt registry 或第二执行循环。
+
+本刀修改 composition 的 Run 记忆编排、Agent 边界窄口、公开返回类型与对应模块说明及真实 Node/HTTP 测试，不修改 recall 算法或 Memory 写门。验收包含真实多轮工具、初始与展开共同预算、重复/并发、请求取消与终态迟到、当前撤权/版本、摘要继承及不退款，以及工具回执无正文而下一次 HTTP 请求含 canonical 包装。完整构建/公共包/交付由统筹完成。
+
 ## S3-C2a：同一 Run 的开场读取组合
 
 本片让可信 App 在 `AgentStartInput.memory` 声明 `resident` 精确引用及 `task` 布尔选择；出现其中任一字段即采用新配方，task 缺省 false。原 recall 仍是角色与 Run 的总读取上限，新配方不能与旧 pinned/readMode 混用；未声明新配方时保持原行为。`skip: true` 跳过本次所有自动 resident/task 读取和注入，显式回忆不能借 skip 改变语义。resident 复用 C1 references/readMode resident，随后 task 沿原任务查询；不扫描所有偏好凑常驻集合，不新增 recaller 或执行循环。
