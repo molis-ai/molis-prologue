@@ -92,18 +92,18 @@ describe("记忆条目的结构化信息、暂停与到期", () => {
 });
 
 describe("落盘的候选箱", () => {
-  it("**同一句只算一条；人接受时批准者是人，未装配的策略晋升拒绝；重启后候选还在**", async () => {
+  it("**同一操作只算一条；人接受时批准者是人，未装配的策略晋升拒绝；重启后候选还在**", async () => {
     const first = await onDisk();
     const project = { scope: "project" as const, owner: "p" };
-    const one = await first.memoryCandidates.propose({ ...project, text: "周报先写风险", origin: "工作「周报」", meta: { kind: "convention", basis: "repeated" } });
-    const again = await first.memoryCandidates.propose({ ...project, text: " 周报先写风险 ", origin: "另一处" });
+    const one = await first.memoryCandidates.propose({ ...project, text: "周报先写风险", origin: "工作「周报」", meta: { kind: "convention", basis: "repeated" } }, { expectedVersion: 0, operationId: "propose-98" });
+    const again = await first.memoryCandidates.propose({ ...project, text: "周报先写风险", origin: "工作「周报」", meta: { kind: "convention", basis: "repeated" } }, { expectedVersion: 0, operationId: "propose-98" });
     expect(again.ref.id).toBe(one.ref.id);
     // 候选不是记忆：不召回。
     expect((await first.memory.recall({ receiptId: "memory-platform-recall-7", scopes: [project], text: "写周报" })).hits).toEqual([]);
     // 候选想自己带批准者：不算数，由候选箱写。
-    const sneaky = await first.memoryCandidates.propose({ ...project, text: "发布前先跑回归", origin: "o", meta: { approvedBy: { by: "person" } } });
+    const sneaky = await first.memoryCandidates.propose({ ...project, text: "发布前先跑回归", origin: "o", meta: { approvedBy: { by: "person" } } }, { expectedVersion: 0, operationId: "propose-104" });
     expect(sneaky.meta.approvedBy).toBeUndefined();
-    const other = await first.memoryCandidates.propose({ ...project, text: "会议纪要当天发", origin: "o" });
+    const other = await first.memoryCandidates.propose({ ...project, text: "会议纪要当天发", origin: "o" }, { expectedVersion: 0, operationId: "propose-106" });
     await first.shutdown();
 
     const second = await onDisk();
@@ -240,20 +240,20 @@ describe("候选进库时 App 写上出处；纠正型候选并入已有那一�
     const runtime = await onDisk();
     try {
       const project = { scope: "project" as const, owner: "p" };
-      const first = await runtime.memoryCandidates.propose({ ...project, text: "周报先写风险", origin: "建议", meta: { kind: "convention" } });
+      const first = await runtime.memoryCandidates.propose({ ...project, text: "周报先写风险", origin: "建议", meta: { kind: "convention" } }, { expectedVersion: 0, operationId: "propose-242" });
       const kept = await runtime.memoryCandidates.accept(first.ref, { expectedVersion: 1, operationId: "accept" },
         { origin: "人工接受 · 依据：两次", meta: { ...first.meta, kind: "convention", source: "manual", basis: "repeated", approvedBy: { by: "policy", policy: "forged", version: 1 } } });
       expect(kept.origin).toBe("人工接受 · 依据：两次");
       expect(kept.meta.approvedBy).toEqual({ by: "person" });
       expect(kept.meta.source).toBe("manual");
       const old = await runtime.memory.write({ ...project, text: "周报用表格", origin: "你说的", meta: { kind: "convention", source: "said" } });
-      const fix = await runtime.memoryCandidates.propose({ ...project, text: "周报用要点列表", origin: "建议" });
+      const fix = await runtime.memoryCandidates.propose({ ...project, text: "周报用要点列表", origin: "建议" }, { expectedVersion: 0, operationId: "propose-249" });
       const settled = await runtime.memoryCandidates.settleInto(fix.ref, { ref: old.ref, expectedVersion: 1, change: { text: "周报用要点列表" } }, { by: "person" }, { expectedVersion: 1, operationId: "settle" });
       expect(settled.ref.id).toBe(old.ref.id);
       expect(settled.meta.approvedBy).toEqual({ by: "person" });
       expect((await runtime.memoryCandidates.get(fix.ref))?.state).toBe("accepted");
       expect((await runtime.memory.list(project)).length).toBe(2);
-      const other = await runtime.memoryCandidates.propose({ ...project, text: "别处的", origin: "o" });
+      const other = await runtime.memoryCandidates.propose({ ...project, text: "别处的", origin: "o" }, { expectedVersion: 0, operationId: "propose-255" });
       const elsewhere = await runtime.memory.write({ scope: "project", owner: "q", text: "别的项目", origin: "o" });
       expect((await failure(() => runtime.memoryCandidates.settleInto(other.ref, { ref: elsewhere.ref, expectedVersion: 1, change: { text: "周报用要点列表" } }, { by: "person" }, { expectedVersion: 1, operationId: "settle" }))).code).toBe("MEMORY_NOT_ACCEPTED");
     } finally {

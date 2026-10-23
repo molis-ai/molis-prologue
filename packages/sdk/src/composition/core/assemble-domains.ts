@@ -53,7 +53,8 @@ function assembleMemory(scope: Pick<RuntimeScope, "input" | "identity" | "runtim
     store: createRegistryStore<StoredMemory>({ store, kind: "memories" }),
   });
   const candidateOwner = createCandidateBoxOwner({
-    memory: memoryOwner, newId: domainId, now,
+    appId: identity.app.appId, memory: memoryOwner, now,
+    ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
     store: createRegistryStore<StoredCandidate>({ store, kind: "memory-candidates" }),
   });
   const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory) => {

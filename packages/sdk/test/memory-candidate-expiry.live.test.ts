@@ -39,7 +39,7 @@ async function ready(options: { dir?: string; now?: number; authorize?: (request
 async function scenario(mode: "accept" | "settleInto", setup: Awaited<ReturnType<typeof ready>>, keepExpiry = false) {
   const { runtime } = setup;
   const target = mode === "settleInto" ? await runtime.memory.write({ ...OWNER, text: "Old value", origin: "person" }) : undefined;
-  const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "New value", origin: "conversation", meta: { expiresAtMs: 2000 } });
+  const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "New value", origin: "conversation", meta: { expiresAtMs: 2000 } }, { expectedVersion: 0, operationId: "propose-42" });
   const { expiresAtMs: _expiry, ...lasting } = candidate.meta;
   const meta: MemoryMeta = keepExpiry ? candidate.meta : lasting;
   const options = { expectedVersion: 1, operationId: `decide-${mode}` };
@@ -66,7 +66,7 @@ function promotionCore(setup: Awaited<ReturnType<typeof ready>>, onAuthorize?: (
   let id = 0;
   const memory = createMemoryStoreOwner({ newId: () => `formal-${++id}`, now,
     store: createRegistryStore<StoredMemory>({ store: scoped, kind: "memories" }) });
-  const candidates = createCandidateBoxOwner({ newId: () => `candidate-${++id}`, now, memory,
+  const candidates = createCandidateBoxOwner({ appId: APP.appId, now, memory,
     store: createRegistryStore<StoredCandidate>({ store: scoped, kind: "memory-candidates" }) }).bind(access);
   return { memory: memory.bind(access), candidates };
 }
@@ -265,7 +265,7 @@ describe("候选自身期限与正式提交对账", () => {
 
   it("公共 Runtime 不因期限修复开放尚未装配的 promotion", async () => {
     const { runtime, host, time } = await ready();
-    const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "Candidate", origin: "conversation", meta: { expiresAtMs: 2000 } });
+    const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "Candidate", origin: "conversation", meta: { expiresAtMs: 2000 } }, { expectedVersion: 0, operationId: "propose-268" });
     const { expiresAtMs: _expiry, ...lasting } = candidate.meta;
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (request) => { writes += 1; return commit(request); };
@@ -284,7 +284,7 @@ describe("候选自身期限与正式提交对账", () => {
       if (armed && requests.some((one) => one.action === "promote" && one.target.ref.kind === "memory-candidate") && phase === "authority") setup.time.now = 2000;
       if (reserved && requests.some((one) => one.action === "promote" && one.target.ref.kind === "memory")) formalAuthorized = true;
     });
-    const candidate = await core.candidates.propose({ ...OWNER, text: "Policy candidate", origin: "conversation", meta: { expiresAtMs: 2000 } });
+    const candidate = await core.candidates.propose({ ...OWNER, text: "Policy candidate", origin: "conversation", meta: { expiresAtMs: 2000 } }, { expectedVersion: 0, operationId: "propose-287" });
     const { expiresAtMs: _expiry, ...meta } = candidate.meta;
     const get = setup.host.storage.get.bind(setup.host.storage), commit = setup.host.storage.commit.bind(setup.host.storage);
     setup.host.storage.get = async (request) => {
@@ -307,7 +307,7 @@ describe("候选自身期限与正式提交对账", () => {
 
   it("promote 核心接缝：已提交原期限记忆到期后只补交关联", async () => {
     const setup = await ready(), core = promotionCore(setup);
-    const candidate = await core.candidates.propose({ ...OWNER, text: "Policy candidate", origin: "conversation", meta: { expiresAtMs: 2000 } });
+    const candidate = await core.candidates.propose({ ...OWNER, text: "Policy candidate", origin: "conversation", meta: { expiresAtMs: 2000 } }, { expectedVersion: 0, operationId: "propose-310" });
     const commit = setup.host.storage.commit.bind(setup.host.storage); let fail = true, formalWrites = 0;
     setup.host.storage.commit = async (request) => {
       if (request.kind.endsWith("~memory-candidates") && JSON.parse(new TextDecoder().decode(request.secureBody)).state === "promoted" && fail) {

@@ -21,7 +21,7 @@ type MemoryMutationOptions,type MemoryRowStore,type MemoryScope,type MemoryStore
 type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type MemoryKeyReplaceInput
 } from "./memory-record.js";
 
-import { CLOSED_MEMORY_ACCESS,createMemoryAccess,type MemoryAccess,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
+import { CLOSED_MEMORY_ACCESS,createMemoryAccess,type MemoryAccess,type MemoryAccessRequest,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
 import { compileMemoryPolicy,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
 
 export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
@@ -134,9 +134,9 @@ export interface MemoryStore {
 export interface MemoryStoreOwner {
   /** Synchronous final fence over this owner's already-observed canonical versions. */
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
-  checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
+  checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote", creationId?: string): Promise<void>;
   checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
-  bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: () => Promise<void> }): MemoryStore;
+  bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest) => Promise<void>; readonly creationId?: string }): MemoryStore;
 }
 
 export interface MemoryStoreInput {
@@ -168,7 +168,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
   const records = new MemoryRecords(input);
   return {
     assertCurrent: records.assertCurrent,
-    checkWrite: (request, access, action) => new MemoryMutations(records, access, action).checkWrite(request),
+    checkWrite: (request, access, action, creationId) => new MemoryMutations(records, access, action, creationId === undefined ? undefined : { creationId, beforeNewCommit: async () => undefined }).checkWrite(request),
     checkUpdate: (ref, change, options, access, action) => new MemoryMutations(records, access, action).checkUpdate(ref, change, options),
     bind(access = CLOSED_MEMORY_ACCESS, action, candidate): MemoryStore {
     const reads = new MemoryReads(records, access);
