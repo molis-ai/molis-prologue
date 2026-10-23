@@ -1,5 +1,5 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { decodeCandidateRow, candidateView, type StoredCandidate } from "./candidate-records.js";
+import { decodeCandidateRow, candidateView, CANDIDATE_ROW_SHAPE, type StoredCandidate } from "./candidate-records.js";
 import { decodeMemoryRow, MEMORY_ROW_SHAPE, restoreMemoryEntry, type MemoryMeta, type MemoryScope, type MemoryStoredRow, type StoredMemory } from "./memory-record.js";
 import { memoryAccessTarget, type MemoryAccessTarget } from "./access.js";
 import type { MemoryAdoptionRecord } from "./adoption.js";
@@ -57,6 +57,6 @@ export async function legacyCandidateRow(stored: MemoryStoredRow, expected: { ap
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That legacy candidate has no complete terminal identity.");
   }
   const row = oldDecision && !terminal ? { ...value, decision: raw.decision } : value;
-  return { value: row, target: memoryAccessTarget(candidateView(value)), toShape: old ? 4 : stored.shape,
+  return { value: row, target: memoryAccessTarget(candidateView(value)), toShape: old ? CANDIDATE_ROW_SHAPE : stored.shape,
     needsReconcile: oldDecision && !terminal, record: projection(mintRef("memory-candidate", value.id), value, value.state) };
 }

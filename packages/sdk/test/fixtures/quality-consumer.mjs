@@ -282,6 +282,7 @@ async function checkInstalledFormation() {
     assert.deepEqual(input.sources, [source]);
     return { drafts: input.slots.map(slot => ({ slotId: slot.id,
       text: slot.id === 'tools' ? 'Use pnpm' : 'Keep answers concise',
+      suggestedBasis: slot.id === 'tools' ? 'explicit' : 'inferred', appliesWhen: { task: 'repository work' },
       evidence: [{ source: sourceRef, quote: source.text }] })), usage: { inputTokens: 23, outputTokens: 17 } };
   } };
   const config = { ...memoryPolicy, preset: 'reviewed', matrix: { default: {
@@ -295,13 +296,15 @@ async function checkInstalledFormation() {
       meta: { kind: 'note', classification: { scenes: ['review'], lifecycle: 'durable' } } })) };
   let formed = await openFormation();
   try {
+    const previous = await formed.memory.write({ ...owner, text: 'Use npm', origin: 'person' });
+    command.slots[0].replacement = { ref: previous.ref, expectedVersion: previous.version };
     assert.equal((await formed.memoryCandidates.form({ operationId: 'no-signal', trigger: 'none' })).outcome, 'skipped');
     assert.equal(calls, 0); assert.equal(reads, 0);
     const first = await formed.memoryCandidates.form(command);
     assert.equal(first.outcome, 'completed'); assert.equal(calls, 1);
     assert.deepEqual(first.items.map(item => item.outcome), ['created', 'created']);
     assert.deepEqual(first.extraction.usage, { inputTokens: 23, outputTokens: 17 });
-    assert.deepEqual(await formed.memory.list(owner), []);
+    assert.deepEqual((await formed.memory.list(owner)).map(entry => entry.text), ['Use npm']);
     const candidates = await formed.memoryCandidates.list(owner);
     assert.equal(candidates.length, 2);
     assert.ok(candidates.every(candidate => candidate.state === 'pending' && candidate.meta.approvedBy === undefined));
@@ -309,6 +312,14 @@ async function checkInstalledFormation() {
     const replay = await formed.memoryCandidates.form(command);
     assert.deepEqual(replay.items.map(item => item.outcome), ['replayed', 'replayed']);
     assert.deepEqual(replay.items.map(item => item.candidate), first.items.map(item => item.candidate));
+    const replacement = (await formed.memoryCandidates.list(owner)).find(candidate => candidate.text === 'Use pnpm');
+    assert.deepEqual(replacement.replacement, command.slots[0].replacement);
+    assert.equal(replacement.suggestedBasis, 'explicit'); assert.equal(replacement.meta.basis, undefined);
+    assert.equal(replacement.meta.appliesWhen.task, 'repository work');
+    await assert.rejects(formed.memoryCandidates.accept(replacement.ref, { expectedVersion: 1, operationId: 'wrong-create' }), { code: 'MEMORY_NOT_ACCEPTED' });
+    const updated = await formed.memoryCandidates.settleInto(replacement.ref, { ...replacement.replacement,
+      change: { text: replacement.text, meta: replacement.meta } }, { by: 'person' }, { expectedVersion: 1, operationId: 'apply-fixed' });
+    assert.deepEqual(updated.ref, previous.ref); assert.equal(updated.version, 2); assert.equal(updated.text, 'Use pnpm');
     current = false;
     assert.equal((await formed.memoryCandidates.form({ ...command, operationId: 'withdrawn-source' })).outcome, 'failed');
     assert.equal(calls, 2);

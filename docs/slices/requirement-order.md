@@ -1,5 +1,7 @@
 # 需求执行顺序
 
+2026-10-23 Memory 形成消费前置按[固定替换与保守提示](memory-strategy.md#s2形成候选的固定替换与保守提示)实施：沿现提取槽和候选写主人持久固定 replacement、只收窄 task 与独立 suggestedBasis；shape 5 拒旧 writer 降写，不增加循环、context API 或正文账。真实 Node 23 项、相关 193 项、旧包拒写、完整 quality 和干净安装工程验证通过，待合并；消费验收未完成，不推进 Memory P0 整体完成。
+
 2026-10-23 来源消费前置按[混合补充的本人原件](input-queue.md#混合补充的本人原件)实施：复用输入身份/时间/加密记录，外层 app 可带有界 person 原件，含原件的窄格式封套防止旧读改写丢字段；不新建来源账、不接 Memory formation；真实 Node/HTTP/进程强杀、上一版包拒绝原件降写、完整 quality 和干净安装工程验证通过，待合并交付，不代消费 App 或用户验收。
 
 2026-10-23 Memory 消费前置按[候选正式创建地址](memory-strategy.md#候选正式创建地址)修复合法长项目 owner 的接受/晋升阻塞：保留可表示的历史地址，创建与取消对账共用现正式 append 短寻址及完整身份核验，不改公开格式或 Host 上限；真实 Node、上一版包旧地址恢复、完整 quality 与干净安装工程验证通过，待合并，不推进 Memory P0 整体完成。

@@ -112,7 +112,7 @@ export class CandidatePromotion {
     if (latch.policy !== by.policy || latch.version !== by.version) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "A new promotion needs its original registered policy version.");
     }
-    if (!["explicit", "repeated"].includes(this.input.desired.change.meta?.basis ?? "")) {
+    if (row.suggestedBasis === "inferred" || !["explicit", "repeated"].includes(this.input.desired.change.meta?.basis ?? "")) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "A new promotion needs an explicitly assessed or independently repeated basis.");
     }
     if (row.sources === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A new promotion needs verified source identities.");
