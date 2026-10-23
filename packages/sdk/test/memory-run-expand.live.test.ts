@@ -179,8 +179,17 @@ it.each(["revoke", "version", "disable"] as const)("expanded memory is rechecked
       return JSON.stringify(receipt);
     });
     const result = await terminal((await f.start()).run);
-    expect(result.terminal.type).toBe("failed"); expect(f.receipts[0]!.outcome).toBe("queued"); expect(f.requests).toHaveLength(1);
-    expect(result.events.findLast((one) => one.type === "memory-context")).toMatchObject({ status: "not-dispatched" });
+    expect(f.receipts[0]!.outcome).toBe("queued");
+    if (action === "revoke") {
+      expect(result.terminal).toMatchObject({ type: "failed", error: { code: "MEMORY_SCOPE_DENIED" } });
+      expect(f.requests).toHaveLength(1);
+      // Rejected before preparing a second handle; no false not-dispatched handle.
+      expect(result.events.filter((one) => one.type === "memory-context" && one.status === "prepared")).toHaveLength(1);
+    } else {
+      expect(result.terminal.type).toBe("completed"); expect(f.requests).toHaveLength(2);
+      expect(memoryText(f.requests[1]!)).toEqual([]);
+      expect(result.events.findLast((one) => one.type === "memory-recalled")).toMatchObject({ unavailable: [f.entries[0]!.ref.id] });
+    }
   } finally { await f.close(); }
 }, 20_000);
 
@@ -242,7 +251,8 @@ it("an already admitted reference cannot silently change version and deletion ne
     const result = await terminal((await f.start()).run);
     expect(f.receipts[0]!.outcome).toBe("queued"); expect(f.receipts[1]).toMatchObject({ outcome: "failed", errorCode: "STORAGE_CONFLICT" });
     expect(f.receipts[2]!.outcome).toBe("failed"); expect(f.receipts.every((one) => one.remainingTokens === f.receipts[0]!.remainingTokens)).toBe(true);
-    expect(result.terminal.type).toBe("failed"); expect(f.requests).toHaveLength(1);
+    expect(result.terminal.type).toBe("completed"); expect(f.requests).toHaveLength(2);
+    expect(memoryText(f.requests[1]!)).toEqual([]);
   } finally { await f.close(); }
 }, 20_000);
 

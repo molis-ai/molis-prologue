@@ -35,6 +35,8 @@ import {
 } from "./compaction-history.js";
 import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
 
+import { refreshMemoryHistory } from "./loop-boundary.js";
+
 const MAX_OVERFLOW_COMPACTIONS = 2;
 
 /**
@@ -52,6 +54,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
   // 既没结束也没失败，和单次调用那边是同一个坑。
   let bound: BoundAttachments;
   try {
+    await refreshMemoryHistory(input, history);
     // 附件走和单次调用**同一道门**。循环里另开一条路就等于给自己留了
     // 个绕过核对的暗门——第一轮过了不代表后面每一轮都过，中途被撤或
     // 过期要立刻生效。
@@ -126,6 +129,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
     budget.turnStarted();
     budget.assertCanDispatch(await input.run.now());
   } catch (error) {
+    if (stopIfHalted(turnState.pending, false)) return;
     done({ type: "failed", error: errorFromUnknown(error) });
     return;
   }

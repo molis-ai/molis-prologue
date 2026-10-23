@@ -116,6 +116,8 @@ function assembleMemory(scope: MemoryDomainScope) {
     const { memory, access } = bind(context, config);
     return Object.freeze({ memory,
       checkReads: (entries: Parameters<typeof memoryOwner.checkReads>[1]) => memoryOwner.checkReads(access, entries),
+      captureReads: memoryOwner.captureReads,
+      refreshReads: (snapshots: Parameters<typeof memoryOwner.refreshReads>[1], signal?: AbortSignal) => memoryOwner.refreshReads(access, snapshots, signal),
       contextItems: (entries: Parameters<typeof memoryOwner.contextItems>[1], budgetChars: number) => memoryOwner.contextItems(access, entries, budgetChars),
     });
   };

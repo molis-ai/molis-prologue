@@ -65,3 +65,5 @@ export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryForma
 
 export { type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromotionPreparation, type MemoryPromotionApplied, type MemoryPromotionReceipt, type MemoryPromotionPendingError } from "./promotion.js";
 export { freezeMemoryPromotion } from "./promotion.js";
+
+export type { MemoryReadSnapshot } from "./memory-read.js";

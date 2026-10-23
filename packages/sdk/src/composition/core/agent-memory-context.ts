@@ -1,7 +1,7 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import {
   DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryStore, type MemoryReadMode, type MemoryContextItem,
-  type RecallHit, type RecallResult,
+  type RecallHit, type RecallResult, type MemoryReadSnapshot,
 } from "../../memory/core/index.js";
 import {
   contextItem, createConservativeCounter, fitMemoryItems, measureMemoryMessages, packContext,
@@ -17,9 +17,11 @@ import { RunMemoryAdmission, memoryAssociation as association } from "./agent-me
 export interface RunMemoryBinding {
   readonly memory: MemoryStore;
   readonly checkReads: (entries: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]) => Promise<void>;
+  readonly captureReads: (entries: Parameters<RunMemoryBinding["checkReads"]>[0]) => readonly MemoryReadSnapshot[];
+  readonly refreshReads: (snapshots: readonly MemoryReadSnapshot[], signal?: AbortSignal) => Promise<readonly MemoryReadSnapshot[]>;
   readonly contextItems: (entries: Parameters<RunMemoryBinding["checkReads"]>[0], budgetChars: number) => Promise<readonly MemoryContextItem[]>;
 }
-interface SelectedMemoryRead { readonly reference: ContextMemoryReference; readonly readMode: MemoryReadMode }
+interface SelectedMemoryRead { readonly reference: ContextMemoryReference; readonly snapshot: MemoryReadSnapshot }
 export interface SelectedRunMemory {
   readonly items: readonly ContextItem[];
   readonly reads: readonly SelectedMemoryRead[];
@@ -91,6 +93,7 @@ export async function chooseMemory(input: MemorySelectionInput): Promise<Selecte
   // The owner intersects every selected policy before allocating any source's payload.
   // An empty/skip selection must not perform canonical rereads.
   const packed = requested.length === 0 ? [] : await input.memory.contextItems(requested, input.frozen.memory.budgetChars ?? 2000);
+  const snapshots = input.memory.captureReads(requested.filter((one) => packed.some((entry) => entry.ref.id === one.ref.id)));
   const byId = new Map(packed.map((entry) => [entry.ref.id, entry]));
   let budgetTokens = input.frozen.memory.budgetTokens ?? Number.MAX_SAFE_INTEGER;
   for (const selection of selections) {
@@ -102,7 +105,8 @@ export async function chooseMemory(input: MemorySelectionInput): Promise<Selecte
       seen.add(entry.ref.id);
       const reference = { receiptId: selection.receiptId, ref: entry.ref, version: entry.version };
       items.push(contextItem({ source: "memory-recall", text: entry.text, origin: entry.origin, memory: reference }));
-      reads.push(Object.freeze({ reference: Object.freeze(reference), readMode: selection.readMode }));
+      reads.push(Object.freeze({ reference: Object.freeze(reference),
+        snapshot: snapshots.find((one) => one.target.ref.id === entry.ref.id && one.readMode === selection.readMode)! }));
       injected.push({ id: entry.ref.id, version: entry.version });
     }
     const omitted = selection.hits.filter(({ entry }) => !injected.some((one) => one.id === entry.ref.id && one.version === entry.version))
@@ -118,6 +122,7 @@ export async function chooseMemory(input: MemorySelectionInput): Promise<Selecte
 export function createRunMemoryContext(input: {
   readonly selected: SelectedRunMemory | undefined;
   readonly checkReads: RunMemoryBinding["checkReads"] | undefined;
+  readonly refreshReads: RunMemoryBinding["refreshReads"] | undefined;
   readonly counter?: TokenCounter;
   readonly budgetTokens?: number;
   readonly assertVersions: (entries: readonly { readonly id: string; readonly version: number }[]) => void;
@@ -148,6 +153,18 @@ export function createRunMemoryContext(input: {
         if (measurement.tokens > admission.budgetTokens) throw createPrologueError("CONTEXT_BUDGET_EXCEEDED", "This prepared request exceeds the current Run memory allowance.");
         fence();
       };
+    },
+    async refresh(messages: readonly MemoryMessageProjection[], signal?: AbortSignal): Promise<readonly ContextMemoryReference[]> {
+      // Validate even summaries against this Run before inspecting any current state.
+      const carried = measure(messages, Number.MAX_SAFE_INTEGER).references;
+      if (carried.length === 0) return [];
+      if (input.refreshReads === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Current memory inspection is unavailable.");
+      const snapshots = carried.map((one) => admission.snapshot(one));
+      const invalid = await input.refreshReads(snapshots, signal);
+      if (signal?.aborted) throw createPrologueError("CANCELLED", "Memory context preparation was cancelled.");
+      const retired = carried.filter((_one, index) => invalid.includes(snapshots[index]!));
+      admission.retire(retired);
+      return Object.freeze(retired);
     },
     async checkBeforeCompaction(messages: readonly MemoryMessageProjection[]): Promise<void> {
       (await authorizeCurrent(measure(messages, Number.MAX_SAFE_INTEGER)))();

@@ -1,13 +1,19 @@
 import { createPrologueError,fingerprintText,isPrologueError,type ExactRef } from "../../kernel/core/index.js";
-import { memoryAccessTarget,type MemoryAccess } from "./access.js";
+import { memoryAccessTarget,type MemoryAccess,type MemoryAccessTarget } from "./access.js";
 import {
 type MemoryEntry,
-type MemoryScope
+type MemoryScope,checkMemoryCancellation,freezeMemoryValue
 } from "./memory-record.js";
 import { MemoryRecords } from "./memory-storage.js";
 import type { MemoryContextItem,MemoryReadOptions,RecallQuery,ScopePreview } from "./memory.js";
 import type { MemoryReadMode } from "./policy.js";
 import { MemoryRecall, type MemoryContextSelection } from "./memory-recall.js";
+
+/** Internal snapshot of an already authorized canonical read; never supplied by the App. */
+export interface MemoryReadSnapshot {
+  readonly target: MemoryAccessTarget;
+  readonly readMode: MemoryReadMode;
+}
 
 /** Authorizes persisted reads and prepares data-only context items. */
 export class MemoryReads {
@@ -53,6 +59,38 @@ export class MemoryReads {
       }
       await this.access.checkMany(current.map(({ entry, readMode }) => ({ action: "read", target: memoryAccessTarget(entry), readMode })));
       this.records.assertCurrent(current.map(({ entry }) => ({ id: entry.ref.id, version: entry.version })));
+    }
+
+    /** Capture synchronously after canonical Context selection, before any further await. */
+    captureReads(requests: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]): readonly MemoryReadSnapshot[] {
+      this.records.assertCurrent(requests.map((one) => ({ id: one.ref.id, version: one.version })));
+      return Object.freeze(requests.map((one) => freezeMemoryValue({ readMode: one.readMode,
+        target: memoryAccessTarget(this.records.held.get(one.ref.id)!.entry) })));
+    }
+
+    /** Revalidate the known identity before deciding to discard its old projection. */
+    async refreshReads(snapshots: readonly MemoryReadSnapshot[], signal?: AbortSignal): Promise<readonly MemoryReadSnapshot[]> {
+      this.access.assertAvailable();
+      checkMemoryCancellation(signal);
+      const requests = snapshots.map(({ target, readMode }) => ({ action: "read" as const, target, readMode }));
+      const invalid: MemoryReadSnapshot[] = [], unchanged: { id: string; version: number }[] = [];
+      for (const snapshot of snapshots) {
+        checkMemoryCancellation(signal);
+        const { target, readMode } = snapshot;
+        const { held: found } = await this.records.readScoped(target.ref as ExactRef<"memory">, target, signal === undefined ? {} : { signal });
+        // The original identity remains available for permission checks after purge.
+        // A live successor also presents its own actual classification to the grant.
+        if (found !== undefined && !found.entry.tombstoned) {
+          requests.push({ action: "read", target: memoryAccessTarget(found.entry), readMode });
+        }
+        if (found === undefined || found.entry.tombstoned || found.entry.version !== target.version
+          || found.entry.paused !== undefined || found.entry.disabled !== undefined) invalid.push(snapshot);
+        else unchanged.push({ id: target.ref.id, version: target.version });
+      }
+      await this.access.checkRetainedReads(requests);
+      checkMemoryCancellation(signal);
+      this.records.assertCurrent(unchanged);
+      return Object.freeze(invalid);
     }
 
     async getMany(refs: readonly ExactRef<"memory">[], options: MemoryReadOptions = {}): Promise<readonly MemoryEntry[]> {

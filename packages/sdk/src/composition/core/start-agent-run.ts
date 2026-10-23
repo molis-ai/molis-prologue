@@ -402,7 +402,7 @@ async function startAgentRunHere(
     appId: identity.app.appId,
     messages: start.messages,
   });
-  const memoryContext = createRunMemoryContext({ selected, checkReads: tools.runMemory?.checkReads, ...(input.contextTokenCounter === undefined ? {} : { counter: input.contextTokenCounter }),
+  const memoryContext = createRunMemoryContext({ selected, checkReads: tools.runMemory?.checkReads, refreshReads: tools.runMemory?.refreshReads, ...(input.contextTokenCounter === undefined ? {} : { counter: input.contextTokenCounter }),
     budgetTokens: Math.min(frozen.memory.budgetTokens ?? Number.MAX_SAFE_INTEGER, config.memory.budgets?.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens),
     assertVersions: scope.assertMemoryVersions });
   const tokenCounter = memoryContext.counter;

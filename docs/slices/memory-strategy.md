@@ -20,6 +20,20 @@ App 可在 `AgentStartInput.memory.facts` 提供既有 `MemoryCallerContext["fac
 
 本片只改 Agent 开始输入与冻结、composition 的 Run / 子任务记忆接线、Memory 同一 facts 校验及内部导出、两模块 README 和专项测试；不增槽、配置 registry、持久来源账、召回算法或第二执行链。事实值归 App，用户选择与业务权限解释归 App UI；plain-data、冻结、不能扩权为硬边界。验收通过公开 Runtime + 真实 Node / 本机 HTTP 证明正确适用条目进请求、不匹配条目不进请求、外部数组在异步准备中改动不影响本 Run、查询/模型输入不能扩权、子任务不能扩大，以及重启配方与同键冲突。无真实 Home 或外部模型调用。
 
+## S3：同一 Run 移除失效记忆投影
+
+实际消费链中，工具已经停用本轮读入的记忆，下一请求仍携旧版本并被最终门拒绝，导致业务无法继续。本片在每轮模型准备及压缩分区之前，经 Memory 唯一读取主人复核本 Run 已实际装入的 canonical 身份；仅缺失、后继版本、paused / disabled / tombstone 返回无正文 invalid。原身份快照只能在已授权 Context 选择之后由 Memory 主人生成，并留在既有 Run admission 内；包含 namespace、分类与期限，不来自 App 裸 metadata 或旧索引。当前仍有正文的行也以真实当前身份参与许可判断，不用旧分类覆盖它。
+
+原消费身份及当前存在条目的 App grant、分类、Session、期限和适用条件仍须通过。内部“保留投影复核”只允许识别已停用状态以移除旧投影，不授予读取当前正文的能力，不 catch 所有 MEMORY_SCOPE_DENIED。删除后的原安全身份仍核当前许可；未知来源或不属于本 Run 已装入关联的 summary 拒绝。每次复核的最终批量 grant 后仅做必要生命周期检查及同步已观察版本 fence，不宣称跨主人原子事务。
+
+Agent 仅移除带 SDK memory.sources 的整条 history 消息；摘要或摘录只要任一来源失效，整块移除。普通消息、工具调用/结果协议及已落审计事件不改；不替换为新版本正文，不退已占用的累计额度。待用项和后续重新打包不能重新加入已失效关联。安全 unavailable 引用沿既有 memory-recalled 事件报告；每个实际 prepared handle 的 memory-context 仍报告真实发送投影，不把移除当作曾经发送的撤销。
+
+最后一次 checkReads 与发送前同步版本 fence 完全保留；准备之后再发生的修改或撤权仍明确拒绝派发。取消关闭等待，迟到复核不能改 history 或发请求。本片不改变 App 自行复制到普通文字的来源边界，不实现无关联正文识别、不新增持久账/索引/槽或公开 Memory API。需要新增的是既有 Memory owner 和内置 Agent guards 的窄口；读取策略和计数实现仍由原装配提供，硬授权/版本/来源核对不可配置，用户修改或遗忘动作仍由 App UI 决定。
+
+允许路径：memory/core 读取、访问与内部 owner 类型；composition 的 Run admission、绑定和发送前准备；agent/core 的模型准备、压缩与历史投影窄口；Memory/Context Contract、队列、API 快照、干净包消费者及聚焦测试。不改 Memory 写入、候选、持久 shape 或 Molis。公开 Runtime + 真实 Node / 本机 HTTP 验收工具停用/编辑/删除后正常继续且旧投影不再发送，混源摘要整块移除、不退款、真实撤权/取消仍拒绝及最终门交错零派发；保留既有扩展、预算、压缩和回执回归。外部模型质量和最终 App 用户验收不由本片工程测试代替。
+
+工程验收：`memory-current-projection.live.test.ts` 以真实 Node 磁盘和本机 HTTP 覆盖状态改变、混源摘要、取消、期限、原/后继授权、发送前竞争和不退款；相关读取/展开/压缩回归 14 文件 167 项通过。完整 `pnpm quality`（679 项稳定回归、API/粒度/文档门、干净安装、Rust）通过；安装包消费者实际执行工具停用后第二次请求不含旧正文且 Run 完成。运行环境 Node 24.19.0 / pnpm 11.9.0，仓库声明 Node 24.14.0；未据此声称消费 App 或外部模型已验收。
+
 ## S3-C2b：同一 Run 的按需展开
 
 可信 App 在 `await startAgentRun(...)` 返回后调用 `started.memory.expand({ references, signal? })`。它只按冻结的 scopes、consumer、currentScene 与角色读取上限执行 explicit 精确引用召回；`skip` 仅关闭自动开场读取。App 的 MemoryAuthority 必须依据可信调用上下文及用户授权决定 explicit，模型调用某个工具不产生授权。未装配或角色禁止读取时零 Memory I/O 并明确 unavailable。不接受新 scope、正文或模型声称的权限。

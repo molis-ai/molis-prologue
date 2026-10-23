@@ -5,7 +5,7 @@ createPrologueError,
 type ExactRef
 } from "../../kernel/core/index.js";
 import { MemoryMutations } from "./memory-mutations.js";
-import { MemoryReads } from "./memory-read.js";
+import { MemoryReads, type MemoryReadSnapshot } from "./memory-read.js";
 import { MemoryRecords } from "./memory-storage.js";
 import { MemoryDecisionReconciliation, type MemoryCandidateDecision, type MemoryDecisionProof } from "./memory-reconciliation.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
@@ -142,6 +142,8 @@ export interface MemoryStoreOwner {
   /** Synchronous final fence over this owner's already-observed canonical versions. */
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
   checkReads(access: MemoryAccess, entries: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]): Promise<void>;
+  captureReads(entries: Parameters<MemoryStoreOwner["checkReads"]>[1]): readonly MemoryReadSnapshot[];
+  refreshReads(access: MemoryAccess, snapshots: readonly MemoryReadSnapshot[], signal?: AbortSignal): Promise<readonly MemoryReadSnapshot[]>;
   contextItems(access: MemoryAccess, entries: Parameters<MemoryStoreOwner["checkReads"]>[1], budgetChars: number): Promise<readonly MemoryContextItem[]>;
   checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote", creationId?: string): Promise<void>;
   checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
@@ -183,6 +185,8 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
     reconcileCandidate: (request, options, access, candidate) => new MemoryDecisionReconciliation(records, access).reconcile(request, options, candidate),
     assertCurrent: records.assertCurrent,
     checkReads: (access, entries) => new MemoryReads(records, access).checkReads(entries),
+    captureReads: (entries) => new MemoryReads(records, CLOSED_MEMORY_ACCESS).captureReads(entries),
+    refreshReads: (access, snapshots, signal) => new MemoryReads(records, access).refreshReads(snapshots, signal),
     contextItems: (access, entries, budgetChars) => new MemoryReads(records, access).contextItems(entries, budgetChars),
     checkCandidateEntry: async (entry, access, candidate) => {
       const current = await records.reread(entry.ref);
