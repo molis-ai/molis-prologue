@@ -104,6 +104,13 @@ export interface RegistryStore<T> {
   list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
   /** One bounded Host page; empty scoped results can still have a continuation. */
   scan(scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<RegistryScanPage<T>>;
+  /** Internal offline coverage inspection. Never opens secure bodies or grants domain permissions. */
+  scanIdentities(query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<{
+    readonly records: readonly ({ readonly valid: false } | { readonly valid: true; readonly cleared: true } | { readonly valid: true; readonly cleared: false; readonly scope: string;
+      readonly id: string; readonly version: number; readonly shape: number; readonly at: number;
+      readonly state: RegistryRowState; readonly tombstoned: boolean })[];
+    readonly exhausted: boolean; readonly cursor?: string;
+  }>;
   /** 停用。**还在，但不能再拿来用**，而且这个版本号从此不可复用。 */
   retire(scope: RegistryScope, id: string, version: number): Promise<void>;
   /** 立墓碑再按密钥作废；retainIdentity 只保留无正文的墓碑，供领域拒绝复用首次创建键。 */
@@ -310,6 +317,31 @@ async function listRegistryRows<T>(input: { readonly store: ScopedStorage; reado
   return Object.freeze(out);
 }
 
+/** Whole-App metadata coverage. No secure content is read by this maintenance port. */
+async function scanRegistryIdentities(input: { readonly store: ScopedStorage; readonly kind: string },
+  { limit, cursor, signal }: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw createPrologueError("STORAGE_KEY_INVALID", "A registry scan needs a limit from 1 to 1000.");
+  const check = () => { if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry scan was cancelled."); };
+  check();
+  const page = await input.store.list({ kind: input.kind, limit, ...(cursor === undefined ? {} : { cursor }) });
+  check();
+  if (page.records.length > limit || (page.cursor !== undefined && page.cursor === cursor)
+    || (page.cost !== undefined && (!Number.isSafeInteger(page.cost.scanned) || page.cost.scanned < page.records.length || page.cost.scanned > limit))) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "The storage list did not respect its bounded continuation contract.");
+  }
+  const records = page.records.map((record) => {
+    if (record.tombstoned) return record.hasSecureBody === false ? { valid: true as const, cleared: true as const } : { valid: false as const };
+    const meta = record.metadata;
+    if (!isPersistedRow(meta) || !Number.isSafeInteger(meta.version) || meta.version < 1
+      || !Number.isSafeInteger(meta.shape) || meta.shape < 1 || !Number.isSafeInteger(record.version) || record.version < 1
+      || record.id !== `${meta.scope}.${meta.rowId}.v${meta.version}`) return { valid: false as const };
+    return { valid: true as const, cleared: false as const, scope: meta.scope, id: meta.rowId, version: meta.version, shape: meta.shape,
+      state: meta.state, at: record.version, tombstoned: record.tombstoned };
+  });
+  return Object.freeze({ records: Object.freeze(records), exhausted: page.cursor === undefined,
+    ...(page.cursor === undefined ? {} : { cursor: page.cursor }) });
+}
+
 export function createRegistryStore<T>(input: {
   readonly store: ScopedStorage;
   /** 存储里的种类名。**一张表一个**，不共用。 */
@@ -371,6 +403,8 @@ export function createRegistryStore<T>(input: {
     read: (scope, id, version, options) => readRegistryRowWithCost<T>(input, scope, id, version, options),
 
     scan: (scope, query) => scanRegistryRows<T>(input, scope, query),
+
+    scanIdentities: (query) => scanRegistryIdentities(input, query),
 
     list: (scope) => listRegistryRows<T>(input, scope),
 

@@ -56,4 +56,5 @@ export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, typ
 
 export type { MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage } from "../core/recaller.js";
 
+export { type MemoryAdoptionInput, type MemoryAdoptionRecord, type MemoryAdoptionItem, type MemoryAdoptionPage, type MemoryAdoptionVerificationInput, type MemoryAdoptionVerification, type MemoryAdoptionAuthorizationRequest } from "../core/index.js";
 export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "../core/formation.js";
