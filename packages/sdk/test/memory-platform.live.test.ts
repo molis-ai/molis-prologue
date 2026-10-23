@@ -163,7 +163,8 @@ describe("开跑时按引用注入记忆", () => {
     const seen = await events(run);
     const recalled = pack.items.filter((item) => item.source === "memory-recall");
     expect(recalled.map((item) => item.text)).toEqual(["回答用要点列表"]);
-    expect(recalled[0]!.origin).toBe(`你说的 [memory:${style.ref.id}@v1]`);
+    expect(recalled[0]!.origin).toBe("你说的");
+    expect(recalled[0]!.memory).toEqual({ receiptId: expect.any(String), ref: style.ref, version: style.version });
     const receipt = seen.find((event) => event.type === "memory-recalled");
     expect(receipt).toEqual({ type: "memory-recalled", method: "pinned", segmentation: "given", injected: [{ id: style.ref.id, version: 1 }],
       omitted: [{ id: long.ref.id, version: 1 }], unavailable: [gone.ref.id] });

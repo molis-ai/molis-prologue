@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1217 个) ==
+== .  (src/index.ts, 1227 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -12,6 +12,7 @@ type AgentControlState
 type AgentLoop
 type AgentLoopInput
 type AgentMode
+type AgentModelNetworkPort
 type AgentRunGrants
 type AgentStartInput
 type Anchor
@@ -123,6 +124,8 @@ type ContextCompactionSource
 type ContextCompactor
 type ContextInheritance
 type ContextItem
+type ContextMemoryProjection
+type ContextMemoryReference
 type ContextPack
 type ContextSource
 type ContextTrust
@@ -390,9 +393,12 @@ type MemoryEntry
 type MemoryFormationTrigger
 type MemoryImportReceipt
 type MemoryInput
+type MemoryItemSelection
 type MemoryKeyCreateInput
 type MemoryKeyReplaceInput
 type MemoryManagementFilter
+type MemoryMessageMeasurement
+type MemoryMessageProjection
 type MemoryMeta
 type MemoryMutationOptions
 type MemoryPackage
@@ -1020,6 +1026,7 @@ value collectRun
 value commandHook  [experimental]
 value compact  [experimental]
 value contextItem
+value contextMemoryReference
 value conversationToMessages  [experimental]
 value createAdapterRegistry
 value createAgentControl
@@ -1103,6 +1110,7 @@ value fillSkillBody
 value filterHistory  [experimental]
 value findDeferredTools
 value fingerprintShape
+value fitMemoryItems
 value freezePolicy
 value freezeRules
 value freezeStart
@@ -1138,6 +1146,7 @@ value leavePlan
 value liftToolCalls
 value listOpenWork
 value loadPolicySnapshot
+value measureMemoryMessages
 value memoryKeywords
 value merge
 value microCompactObservations
@@ -1162,6 +1171,7 @@ value prepareMutation  [experimental]
 value prepareSkillIntent
 value prepareWire
 value projectInputReceipts
+value projectMemoryItems
 value promptHook  [experimental]
 value proposeRepair  [experimental]
 value readCallback

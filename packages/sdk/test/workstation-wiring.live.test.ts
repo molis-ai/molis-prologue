@@ -342,8 +342,9 @@ describe("工作台：记忆注入", () => {
     // **是数据。** 一条记忆改不了指令，也改不了权限。
     expect(recalled?.trust).toBe("data");
     expect(recalled?.source).toBe("memory-recall");
-    // 带着出处——出处只进 `origin`，不拼进给模型看的文字。
-    expect(recalled?.origin).toBe(`the user said so [memory:${saved.ref.id}@v1]`);
+    // 出处是展示信息；实际来源用结构化引用关联，不从文字反推。
+    expect(recalled?.origin).toBe("the user said so");
+    expect(recalled?.memory).toEqual({ receiptId: expect.any(String), ref: saved.ref, version: saved.version });
     expect(recalled?.text).not.toContain("the user said so");
 
     // 不绑档案时**一条也不召回**——默认不读。

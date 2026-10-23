@@ -11,7 +11,7 @@ export {
   type DeferredSplit,
   type DeferredToolNote,
 } from "./tool/api/index.js";
-export type { AgentLoop, AgentLoopInput } from "./agent/api/index.js";
+export type { AgentLoop, AgentLoopInput, AgentModelNetworkPort } from "./agent/api/index.js";
 export type { SessionControlSurface } from "./composition/api/index.js";
 export type {
   DispatchPermit,
@@ -389,7 +389,7 @@ export type {
   WorkspaceRewindReceipt,
 } from "./workspace/api/index.js";
 export {
-  contextItem,
+  contextItem, contextMemoryReference, fitMemoryItems, projectMemoryItems, measureMemoryMessages,
   screenInbound,
   MAX_UNTRUSTED_CHARS,
   createBudgetLedger,
@@ -411,7 +411,7 @@ export {
 } from "./context/api/index.js";
 export type {
   BudgetLedger,
-  ContextItem,
+  ContextItem, ContextMemoryReference, ContextMemoryProjection, MemoryMessageProjection, MemoryItemSelection, MemoryMessageMeasurement,
   ContextPack,
   ConversationHistoryMessage,
   ConversationHistorySource,

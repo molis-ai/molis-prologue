@@ -73,6 +73,10 @@ const payloads = {
   "memory-recalled": fields({ method: oneOf("pinned", "recall"), segmentation: oneOf("given", "cjk-bigram"),
     injected: list(fields({ id: text, version: natural })), omitted: list(fields({ id: text, version: natural })), unavailable: strings }, {
     retrieval: fields({ receiptId: text, outcome: oneOf("ready", "none", "skip", "unavailable", "failed", "timeout", "cancelled") }, { errorCode: text }) }),
+  "memory-context": fields({ callId: text, status: oneOf("prepared", "not-dispatched", "dispatched-or-unknown", "response-observed"),
+    tokens: natural, budgetTokens: natural, basis: oneOf("conservative-estimate", "provider-reported"),
+    references: list(fields({ receiptId: text, id: text, version: natural })),
+    parts: list(fields({ index: natural, tokens: natural, form: oneOf("entry", "excerpt", "summary") })) }),
   "circuit-tripped": fields({ reason: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural, why: text }),
   usage: fields({ receipt: usage }),
   "usage-recorded": fields({ callId: text, receipt: usage }),

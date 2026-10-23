@@ -42,7 +42,7 @@ import type {
   SourceRegistry,
   WebSearchAdapter,
 } from "../../source/core/index.js";
-import type { ContextCompactor, ContextPack } from "../../context/core/index.js";
+import type { ContextCompactor, ContextPack, TokenCounter } from "../../context/core/index.js";
 import type { DiscoveryIndex, SkillRegistry } from "../../skill/core/index.js";
 import type {
   McpRegistry,
@@ -75,7 +75,6 @@ import type {
   AuditExporter,
   AuditSink,
 } from "../../observability/core/index.js";
-import { createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import type {
   RuntimeIdentity,
   RandomSource,
@@ -156,19 +155,6 @@ import type {
   SandboxPosture,
   PolicySnapshot,
 } from "../../effect-policy/core/index.js";
-import { assembleOpening } from "./assemble-opening.js";
-import { assembleStorage, assembleCatalogs } from "./assemble-storage.js";
-import { assembleAudit, assembleHooksAndMcp, assembleModelSurfaces } from "./assemble-integrations.js";
-import {
-  assembleSubagents,
-  assembleSessionState,
-  assembleDeliveryAndWaits,
-} from "./assemble-orchestration.js";
-import { assembleDomains } from "./assemble-domains.js";
-import { restoreDurableState } from "./assemble-recovery.js";
-import { assembleToolDeps, assembleMutation } from "./assemble-tooling.js";
-import type { RuntimeScope } from "./runtime-scope.js";
-import { buildRuntimeHandle } from "./runtime-handle.js";
 export { APP_MODE_SURFACE_TOOLS, APP_MODE_SYSTEM_TOOLS } from "./runtime-support.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
@@ -1209,6 +1195,8 @@ export interface CreateRuntimeInput {
   readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
   /** 可选的向量召回后端。**不装就退关键词，而且回执如实说没向量化。** */
   readonly vectorRecall?: VectorBackend;
+  /** One counter for actual context wrappers, compaction and per-request memory limits. */
+  readonly contextTokenCounter?: TokenCounter;
   /** @deprecated 旧自动晋升入口已停用；显式提供时装配失败。 */
   readonly memoryPromotion?: MemoryPromotionLatch;
   /** 当前使用方、分类和 scope grant；查询不能自行构造这些许可。 */
@@ -1255,65 +1243,4 @@ export interface ShutdownReceipt {
   readonly reconcileRequired: number;
 }
 
-/**
- * 装配一台 Runtime。
- *
- * 这个函数只负责**把几相按顺序接起来**：握手 → 存储与副作用链 → 各张目录 → 审计、钩子与 MCP →
- * 编排那一侧 → 领域注册表 → 读回落盘的东西 → 工具与写入口的接线 → 句柄。每一相是 `assemble-*.ts` 里
- * 的一个具名函数，读什么、产出什么写在它的签名里（`RuntimeScope` 见 `runtime-scope.ts`）。
- *
- * **顺序不能换**：第一相是整条链上唯一先碰 Host 的；后面每一相只读前面各相已经放进来的东西。
- */
-export async function createRuntime(
-  input: CreateRuntimeInput,
-): Promise<Runtime> {
-  let published: Runtime | undefined;
-  const opening = { input, ...(await assembleOpening(input)), get runtime(): Runtime {
-    if (published === undefined) throw createPrologueError("RUNTIME_NOT_READY", "The Runtime handle is not available during assembly.");
-    return published;
-  } };
-  // Object.assign 的返回交集逐相扩宽；每个阶段只能消费前面已构造的成员。
-  const storage = Object.assign(opening, assembleStorage(opening));
-  const catalogs = Object.assign(storage, assembleCatalogs(storage));
-  const audit = Object.assign(catalogs, assembleAudit(catalogs));
-  const integrations = Object.assign(audit, assembleHooksAndMcp(audit));
-  const subagents = Object.assign(integrations, assembleSubagents(integrations));
-  const sessions = Object.assign(subagents, assembleSessionState(subagents));
-  const models = Object.assign(sessions, assembleModelSurfaces(sessions));
-  const delivery = Object.assign(models, assembleDeliveryAndWaits(models));
-  const domains = Object.assign(delivery, assembleDomains(delivery));
-  await restoreDurableState(domains);
-  const tools = Object.assign(domains, assembleToolDeps(domains));
-  const mutation = Object.assign(tools, assembleMutation(tools));
-  published = buildRuntimeHandle(mutation);
-  // A parked question answered just before a crash (settled, not yet handed over) is handed over before the handle is out;
-  // a failure there is recorded and tried again by the next inspect or answer, and the session refuses new runs meanwhile.
-  for (const session of new Set([...mutation.parkedRuns.byRun.values()].map((one) => one.session))) {
-    await published.sessions.inspectRecovery(mintRef("session", session)).catch((error: unknown) => {
-      mutation.ledgerFailures.push({ seq: mutation.ledgerFailures.length + 1, kind: "run-park-delivery-failed",
-        detail: `session ${session}: its parked runs could not be looked at on reopen; the next inspect or answer tries again`,
-        ...(isPrologueError(error) ? { code: error.code } : {}) });
-    });
-  }
-  // Continuations that became eligible while nobody was here (or were handed back on reopen) go on now that the handle is
-  // out: putting the wait's word into a session goes through the handle's own entries.
-  void mutation.continuations.resume().catch(() => undefined);
-  return published;
-}
-
-/** 每个 scope 名字都由某一相导出——漏一个，下面这行就编译不过。 */
-type Assembled = Awaited<ReturnType<typeof assembleOpening>> &
-  ReturnType<typeof assembleStorage> &
-  ReturnType<typeof assembleCatalogs> &
-  ReturnType<typeof assembleAudit> &
-  ReturnType<typeof assembleHooksAndMcp> &
-  ReturnType<typeof assembleSubagents> &
-  ReturnType<typeof assembleSessionState> &
-  ReturnType<typeof assembleModelSurfaces> &
-  ReturnType<typeof assembleDeliveryAndWaits> &
-  ReturnType<typeof assembleDomains> &
-  ReturnType<typeof assembleToolDeps> &
-  ReturnType<typeof assembleMutation>;
-type NotAssembled = Exclude<keyof RuntimeScope, keyof Assembled | "input" | "runtime">;
-type AssertTrue<T extends true> = T;
-export type EveryNameAssembled = AssertTrue<[NotAssembled] extends [never] ? true : false>;
+export { createRuntime } from "./assemble-runtime.js";

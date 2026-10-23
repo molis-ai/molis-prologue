@@ -5,7 +5,7 @@
 import type { RuntimeScope } from "./runtime-scope.js";
 import { describeSubagentReport } from "../../orchestration/core/index.js";
 import { createAuditProjection } from "../../observability/core/index.js";
-import { mintRef, isPrologueError } from "../../kernel/core/index.js";
+import { mintRef, isPrologueError, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "./agent-network-boundary.js";
 import { isTerminalEventType, type RunDriver } from "../../session/core/index.js";
@@ -62,7 +62,8 @@ export async function driveAgentRun(
     | "requestTools"
     | "listedToolNames"
     | "memoryUsed"
-    | "assertMemoryCurrent"
+    | "memoryContext"
+    | "tokenCounter"
     | "opening"
     | "control"
     | "inputHandling"
@@ -80,21 +81,22 @@ export async function driveAgentRun(
   ctx: Parameters<RunDriver>[0],
 ): Promise<void> {
   const {
-    input, guardrails, assembly, defaults, random, resources, selectAdapter,
-    bindAttachmentsHere, usage, fireObserved, childStartBarrier, subagentRegistry, harnesses,
+    input, guardrails, defaults, random, resources, selectAdapter,
+    bindAttachmentsHere, usage, fireObserved, childStartBarrier, subagentRegistry,
     background, toldTasks, boards,
   } = scope;
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
     continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, requestTools, listedToolNames,
-    memoryUsed, assertMemoryCurrent, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
+    memoryUsed, memoryContext, tokenCounter, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
     remindedSubagents, parentIntent, runSignal, executor, packed,
   } = launch;
   const began = await scope.runtime.readClock();
   const deadlineMs = frozen.maxWallClockMs === undefined ? undefined : began.monotonicMs + frozen.maxWallClockMs;
   // 读钟有 Host/IPC 回执延迟；定时器按最新读数算剩余，不能再给一整份预算。
   const schedulingClock = deadlineMs === undefined ? began : await scope.runtime.readClock();
-  const network = createAgentNetworkBoundary({ host: input.host, now: () => scope.runtime.readClock(), deadlineMs, beforeDispatch: assertMemoryCurrent });
+  const network = createAgentNetworkBoundary({ host: input.host, now: () => scope.runtime.readClock(), deadlineMs,
+    ...(frozen.memory.recall ? { memory: memoryContext, emit: ctx.emit } : {}) });
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
   runCells.currentRunId = ctx.runRef.id;
@@ -187,20 +189,9 @@ export async function driveAgentRun(
       }
       void mutator?.abortForeground();
     });
-    /*
-     * 这一轮交给谁跑。**选择在这里冻住**，之后这一轮就认它。
-     *
-     * 两层：装配时那一槽换的是**这台 Runtime 的默认循环**；这里
-     * 换的是**这个 Session 选的执行后端**。后者更靠外，所以它赢。
-     * 选了一台开跑时已经不在的：**当场失败**，不悄悄回落到内置那
-     * 一份——回落之后这一轮看起来正常跑完了，而人以为它是外部那台
-     * 跑的。
-     */
     try {
-      const work = harnesses.freeze(
-        session.ref,
-        slotImpl<typeof runAgentLoop>(assembly, input.slots, "agent-loop") ?? runAgentLoop,
-      ).loop({
+      const execution = selectAgentExecution(scope, session, frozen.memory.recall);
+      const work = execution.loop({
         wire: {
           host: network.port,
           selectAdapter,
@@ -322,6 +313,7 @@ export async function driveAgentRun(
           },
         },
         guards: {
+          tokenCounter, checkMemory: memoryContext.checkBeforeCompaction,
           control,
           // 点了名单就只跑那几条。不点就是全跑。
           guardrails:
@@ -379,7 +371,7 @@ export async function driveAgentRun(
           },
         },
         run: {
-          emit: (event) => { if (!expired) ctx.emit(event); },
+          emit: (event) => { if (!expired) { if (isTerminalEventType(event.type)) network.close(); ctx.emit(event); } },
           flushProgress: ctx.flushProgress,
           isCancelled: ctx.isCancelled,
           setHandleId: ctx.setHandleId,
@@ -529,4 +521,27 @@ export function watchAgentRun(
     }
   });
 
+}
+
+/**
+ * 这一轮交给谁跑。**选择在这里冻住**，之后这一轮就认它。
+ *
+ * 两层：装配时那一槽换的是**这台 Runtime 的默认循环**；这里
+ * 换的是**这个 Session 选的执行后端**。后者更靠外，所以它赢。
+ * 选了一台开跑时已经不在的：**当场失败**，不悄悄回落到内置那
+ * 一份——回落之后这一轮看起来正常跑完了，而人以为它是外部那台
+ * 跑的。
+ */
+function selectAgentExecution(
+  scope: Pick<RuntimeScope, "harnesses" | "assembly" | "input">,
+  session: AgentLaunch["session"], memoryEnabled: boolean,
+) {
+  const execution = scope.harnesses.freeze(
+    session.ref,
+    slotImpl<typeof runAgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? runAgentLoop,
+  );
+  if (memoryEnabled && execution.loop !== runAgentLoop) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory use requires the built-in loop with a verifiable final message projection.");
+  }
+  return execution;
 }

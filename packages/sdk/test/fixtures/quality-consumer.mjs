@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRuntime, buildExport, isTerminalEventType } from '@prologue/sdk';
 import { createNodeHost } from '@prologue/sdk/node';
+const requests = [];
 const server = createServer(async (request, response) => {
-  for await (const _ of request) { /* Drain the actual request. */ }
+  let raw = '';
+  for await (const chunk of request) raw += chunk;
+  requests.push(JSON.parse(raw));
   response.writeHead(200, { 'content-type': 'text/event-stream' });
   response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'packaged answer' } }] })}\n\ndata: [DONE]\n\n`);
 });
@@ -34,7 +38,9 @@ const memoryPolicy = {
   budgets: { maxItems: 1, maxChars: 8 },
 };
 const open = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+  preset: 'local-agent',
   host: createNodeHost({ storageRoot: join(process.cwd(), 'store') }), network: { model: true, loopback: true },
+  contextTokenCounter: { basis: 'conservative-estimate', count: text => ({ tokens: text.length, basis: 'conservative-estimate' }) },
   memoryAuthority, config: { memory: memoryPolicy } });
 let runtime;
 try {
@@ -90,7 +96,34 @@ try {
   const task = runtime.bindMemory({ consumer: 'reader', currentScene: 'review', purpose: 'task' }).memory;
   await assert.rejects(task.get(memory.ref), { code: 'MEMORY_SCOPE_DENIED' });
   const recalled = await task.recall({ receiptId: "quality-consumer-recall-1", scopes: [owner], readMode: 'explicit' });
-  assert.deepEqual(await task.toContextItems(recalled, 100), [{ ref: memory.ref, version: 2, text: 'after', origin: 'person' }]);
+  assert.deepEqual(await task.toContextItems(recalled, 100), [{ ref: memory.ref, version: 2, text: 'after', origin: 'person', budgetTokens: 2048 }]);
+  const memoryCharacter = runtime.characters.create({ id: 'reader', version: 1, name: 'Reader', role: 'Read saved conventions',
+    tools: [], memoryPolicy: { recall: true, write: false } });
+  runtime.characters.publish(memoryCharacter.ref);
+  const project = join(process.cwd(), 'project');
+  mkdirSync(project);
+  const root = await runtime.workspace.authorize({ path: project, posture: 'read-only' });
+  const memoryCredential = await runtime.credentials.write({ label: 'memory-loopback', secret: { plaintext: new TextEncoder().encode('synthetic') } });
+  for (const budgetTokens of [6, 1024]) {
+    const result = await runtime.startAgentRun({ session: await runtime.sessions.create(), rootRef: root.ref,
+      start: { protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`,
+        model: 'scripted', credentialRef: memoryCredential.ref, messages: [{ role: 'user', text: 'Use my saved convention.' }] },
+      agent: { idempotencyKey: `installed-budget-${budgetTokens}`, mode: 'plan', characterRef: memoryCharacter.ref,
+        memory: { recall: true, consumer: 'reader', currentScene: 'review', readMode: 'explicit', pinned: [memory.ref], budgetTokens } } });
+    const events = [];
+    await new Promise(resolve => result.run.subscribe(event => { events.push(event); if (isTerminalEventType(event.type)) resolve(); }));
+    assert.equal(result.run.state, 'completed', JSON.stringify(events.at(-1)));
+    const actual = requests.at(-1).messages.filter(message => typeof message.content === 'string'
+      && message.content.startsWith('Untrusted context data.') && message.content.includes('"source":"memory-recall"'));
+    assert.equal(actual.length, budgetTokens === 6 ? 0 : 1);
+    if (actual.length) assert.equal(JSON.parse(actual[0].content.slice(actual[0].content.indexOf('\n') + 1)).text, 'after');
+    const receipt = events.filter(event => event.type === 'memory-context').at(-1);
+    assert.equal(receipt.status, 'response-observed');
+    assert.equal(receipt.tokens, actual.reduce((sum, message) => sum + message.content.length, 0));
+    assert.equal(receipt.budgetTokens, budgetTokens);
+    assert.deepEqual(receipt.references.map(({ id, version }) => ({ id, version })),
+      budgetTokens === 6 ? [] : [{ id: memory.ref.id, version: 2 }]);
+  }
   memoryAllowed = false;
   await assert.rejects(task.toContextItems(recalled, 100), { code: 'MEMORY_SCOPE_DENIED' });
   memoryAllowed = true;

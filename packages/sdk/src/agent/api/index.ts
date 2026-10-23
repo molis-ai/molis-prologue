@@ -1,4 +1,4 @@
-export type { AgentLoop, AgentLoopInput } from "../core/index.js";
+export type { AgentLoop, AgentLoopInput, AgentModelNetworkPort } from "../core/index.js";
 export type {
   Guardrail,
   GuardrailErrorPolicy,

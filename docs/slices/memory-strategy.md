@@ -1,6 +1,6 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
-> 2026-10-22，C0 合同已冻结；S1 版本与恢复第一片正在独立交付，**首期尚未验收**。本项已进入 [唯一执行队列](requirement-order.md)，不是第二份 roadmap。
+> 2026-10-23，C0 合同已冻结；S1 基础与 S3-A 已分批进入主线，S2 可信来源及 S3-B 最终预算分别交付，**首期尚未验收**。本项已进入 [唯一执行队列](requirement-order.md)，不是第二份 roadmap。
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
@@ -150,6 +150,28 @@ SDK 将 ref/version 重新解析为当前正式条目；不存在/过期/停用/
 同一 receiptId 先记录候选和选中，再在 Context 打包/复核后结算 injected、omitted、unavailable 及原因。Context 二次裁剪或前置取消都产生最终空/部分结果，不能把 earlier selected 写入“最近参考”。重复最终事件以 receiptId/Run 幂等；receipt 不保存正文或无权引用，不声称证明模型在推理中采用了某条。
 
 按需展开走原 get/来源工具链，复核来源权限和剩余预算，同一 ref/version 不重复注入。后台模型成本、检索成本、展开与主任务用量沿既有用量账关联，质量对照由消费 spec §9.2/Q0 负责；不得额外建立业务事件账或把自己的相关性分数当评测真值。
+
+### S3-B：Context 的记忆关联与实际包装计数
+
+本刀引用 Context 的[预算合同](../product/requirements/kernel/context/budget.md)，实现记忆进入 Context 后的结构化来源、无状态选择、最终消息计量及 Runtime/Agent 的压缩变换、按 handle 绑定和实际派发复核。Memory 仍拥有 canonical 正文、版本与当前授权。resident/task/expand 组合与按需展开共享剩余额度沿后续 S3-C 交付；本刀不报告 S3 整体完成。
+
+- `ContextItem.memory` 只允许出现在 `memory-recall` 数据上，保存 `receiptId`、memory exact ref 与独立条目 version，校验后复制冻结；receiptId 沿召回合同保留原值（非空、最多 200 字符）。它是关联，不是授权，也不从 origin 或正文推断。
+- `fitMemoryItems` 接收 canonical Context items、现役 TokenCounter、已由调用方求交并扣减的 `budgetTokens` 与已见 ref/version。按原顺序取舍，重复引用或完整包装放不下均省略；零预算和第一条不能例外。只返回本次选择与测量，不持久化状态，也不写使用回执。
+- `projectMemoryItems(items, canonical)` 从实际 pack.items 生成消息投影并核对 canonical 内容；memory-recall 丢失关联或关联被挪到其他来源时明确拒绝。不能从任意无标注文本推断记忆，custom pack 的原始记忆输入与可变换范围须由统筹装配约束，不能据本函数宣称旁路已封闭。`measureMemoryMessages` 重新计量最终实际 message text，并与调用方的 canonical items 核对来源；原文投影必须与 `contextItemMessageText` 完全一致，不信任自定义 pack 的 tokens/omitted。摘录继承真实原记录关联；摘要继承实际被替换记录的记忆依赖集合，整段包装保守计入一次，不拆算来源份额。同一引用多个摘录的每条包装都计入，不因引用去重而少算。
+- TokenCounter 的返回必须是与其 basis 一致的非负安全整数；超限或非法计数明确失败，不补零。选择数与 token 数仍不等于 Provider usage；所有结果不声称模型在推理中采用了记忆。
+- App 决定计数器与更小预算，不能配置掉来源关联、完整包装与硬上限。没有全局 registry、缓存或第二份账。Runtime/Agent 沿 actual pack → opening/history → compaction → actual messages → prepared handle 接线；当前授权、取消、版本同步门和发送事实由该路径复核，未知派发保持 unknown。
+
+纯 Context 执行位允许修改 provenance、同模块 memory-projection、模块 README 与聚焦测试。统筹集成片扩展到既有 Agent history/compaction/loop 的消息窄口、composition 的打包与网络边界、Memory 的有效 token 上限以及公开导出和事件；不新建模块、Host 协议、全局 registry 或持久使用账。
+
+**最终发送闭环。** App 可注入现役 TokenCounter，Runtime 每 Run 冻结同一实例用于初始选择、完整包装和最终消息计量；数值上限来自 config.memory 与所选分类共同求交。custom context-pack 只取得非记忆材料；SDK 随后以现役 packContext 合并 canonical memory，重新计算窗口和省略结果。origin 只供展示，结构化关联随 opening/history 传递；摘录保留原引用，摘要继承实际被替换记录的来源并集，整段包装计费。
+
+Agent 网络窄口的 prepare 增加同一次实际 wire 消息投影，不改 Host 协议。每个 prepared handle 固定自己的不可变投影和计数；execute 按该 handle 重读当前条目、整批授权与生命周期，最后同步核版本并直接交 Host，不能使用共享“最新请求”。重试/fallback 各自绑定，同一 Run 不重复登记同 ref/version，但每次携带成本分别报告。最终实际 loop 若不是受控内置实现，带记忆的组合明确不可用；同时检查 slot 和 Harness 冻结后的实现，不能只看名字。
+
+沿现有 ModelEvent 报有界、无正文的准备/尝试/响应事实，receiptId 与 ref/version/token basis 同行。Host 明确 dispatched:false 才能报未派发；dispatched:true 无响应证据仍为派发或未知，不冒充模型收到/使用。观察不能改变非 2xx 语义，不为了记录而新增 onResponse。取消、迟到 prepare/frame 和失败不更新已终态结果。摘要器仍由 App 装配，给它材料前复核当前来源；它自行调用模型的发送证据不由父 Run 网络口提供，reportUsage 仅证明归账，不能据此宣称第三方回调内部经过同一网络门。
+
+验证先用真实 contextItem/packContext/wrapper 与 Counter 覆盖完整包装、零/超限、去重、自定义 pack 裁剪、摘录/摘要、变造关联与计数失败，再用真实 Node/本机 HTTP 覆盖最终请求、撤权/到期/修改、并发 prepared handles、重试/fallback、压缩后再发送与取消。无外部模型或真实 Home 写入；纯函数通过不能代替发送闭环。resident/task/expand 配方与自定义 recaller 仍按后续 S3-C 交付，既定 P0 完成门不变。
+
+2026-10-23 工程验证：`pnpm quality` 通过（类型、构建、公开 API、结构与文档门、67 文件 679 项稳定检查、干净包及 Rust）；`pnpm exec vitest run memory workstation agent-compaction agent-wire-history model-fallback prompt-cache --maxWorkers=4` 30 文件 468 项通过。真实 Node/本机 HTTP 已覆盖按 handle 独立计量、撤权后零派发、迟到结果不复活、实际摘要包装超额零重试/回退、App 总预算不能被分类行放大。追加的 `pnpm quality:consumer` 通过：干净安装包经公开入口发送真实本机 HTTP，正文可放下但完整包装超额时零记忆注入，足额时实际包装与终态回执逐字计数一致。首轮暴露的包外 Context 字段与旧 origin 字符串预期已迁至结构化关联，原正文、授权和版本断言保留；追加探针的变量重名和重启 Host 后旧临时凭据问题修正后重跑通过。外部模型收益、Molis 最终 App 路径与用户验收仍未完成。
 
 ## 管理、遗忘与格式采用
 

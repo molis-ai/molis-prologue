@@ -1,0 +1,138 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { contextItem, createRuntime, projectMemoryItems, type ModelEvent } from "../src/index.js";
+import { createNodeHost } from "../src/node.js";
+import { createRunMemoryContext } from "../src/composition/core/agent-memory-context.js";
+import { createAgentNetworkBoundary } from "../src/composition/core/agent-network-boundary.js";
+import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
+
+const APP = { appId: "prologue.memory-handles", appVersion: "1.0.0" };
+function gate() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => { release = resolve; });
+  return { promise, release };
+}
+
+/** Exercises the production per-handle gate directly with real disk and HTTP, without a custom Agent loop. */
+async function fixture() {
+  const home = mkdtempSync(join(tmpdir(), "memory-context-handles-"));
+  const requests: string[] = [];
+  const arrived = gate(), response = gate();
+  const server = createServer(async (request, reply) => {
+    let text = "";
+    for await (const chunk of request) text += chunk;
+    requests.push(text);
+    arrived.release();
+    if (request.url === "/wait") await response.promise;
+    reply.writeHead(200, { "content-type": "text/plain" });
+    reply.end("observed local response");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("missing endpoint");
+  const configured = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["save", "read", "manage-read"]);
+  const denied = new Set<string>();
+  const host = createNodeHost({ storageRoot: join(home, "store") });
+  const runtime = await createRuntime({ app: APP, host, network: { model: true, loopback: true },
+    config: configured.config, memoryAuthority: { ...configured.memoryAuthority,
+      authorize: async (requests) => requests.every((request) => !denied.has(request.target.ref.id)) && configured.memoryAuthority.authorize(requests),
+    },
+  });
+  const entries = await Promise.all(["alpha saved convention", "bravo saved preference"].map((text) =>
+    runtime.memory.write({ scope: "app", owner: APP.appId, text, origin: "person" })));
+  const canonical = entries.map((entry) => contextItem({ source: "memory-recall", origin: entry.origin, text: entry.text,
+    memory: { receiptId: "selection-1", ref: entry.ref, version: entry.version } }));
+  const fences: string[][] = [];
+  const memory = createRunMemoryContext({ memory: runtime.memory, readMode: "explicit",
+    selected: { items: canonical, budgetTokens: 2000,
+      choice: { method: "pinned", segmentation: "given", injected: entries.map((one) => ({ id: one.ref.id, version: one.version })), omitted: [], unavailable: [] } },
+    counter: { basis: "conservative-estimate", count: (text) => ({ tokens: text.length, basis: "conservative-estimate" }) },
+    assertVersions: (current) => fences.push(current.map((one) => one.id)),
+  });
+  const events: Extract<ModelEvent, { type: "memory-context" }>[] = [];
+  const boundary = createAgentNetworkBoundary({ host, memory, deadlineMs: undefined, now: () => runtime.readClock(), emit: (event) => events.push(event) });
+  const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
+  const requestFor = (index: number, path = "/chat") => {
+    const messages = projectMemoryItems([canonical[index]!], canonical);
+    return { messages, request: { channel: "model" as const, endpoint: `http://127.0.0.1:${address.port}${path}`,
+      credentialRef, body: new TextEncoder().encode(JSON.stringify({ messages: messages.map(({ text }) => ({ role: "user", content: text })) })),
+      timeoutMs: 5000, authScheme: "bearer" as const } };
+  };
+  return { boundary, host, entries, denied, events, requests, fences, arrived, response, requestFor,
+    async close() {
+      boundary.close(); response.release(); await runtime.shutdown(); server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve())); rmSync(home, { recursive: true, force: true });
+    },
+  };
+}
+
+it("concurrently prepared handles retain separate refs: revoking the first never blocks the second or authorizes the first", async () => {
+  const f = await fixture();
+  try {
+    const a = f.requestFor(0), b = f.requestFor(1);
+    const [first, second] = await Promise.all([
+      f.boundary.port.prepareModelNetwork(a.request, { messages: a.messages }),
+      f.boundary.port.prepareModelNetwork(b.request, { messages: b.messages }),
+    ]);
+    f.denied.add(f.entries[0]!.ref.id);
+    await expect(f.boundary.port.executeModelNetwork({ handle: second, onFrame() {} })).resolves.toBe("completed");
+    await expect(f.boundary.port.executeModelNetwork({ handle: first, onFrame() {} })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(f.requests).toHaveLength(1);
+    expect(f.requests[0]).toContain("bravo saved preference");
+    expect(f.requests[0]).not.toContain("alpha saved convention");
+    expect(f.fences).toEqual([[f.entries[1]!.ref.id]]);
+    expect(f.events.filter((event) => event.callId === first.id).map((event) => event.status)).toEqual(["prepared", "not-dispatched"]);
+    expect(f.events.filter((event) => event.callId === second.id).map((event) => event.status)).toEqual(["prepared", "response-observed"]);
+    expect(f.events.filter((event) => event.callId === first.id).every((event) => event.references[0]?.id === f.entries[0]!.ref.id)).toBe(true);
+  } finally { await f.close(); }
+}, 20_000);
+
+it("closing a prepared call reports unused and late execute changes neither network nor receipt", async () => {
+  const f = await fixture();
+  try {
+    const a = f.requestFor(0);
+    const handle = await f.boundary.port.prepareModelNetwork(a.request, { messages: a.messages });
+    f.boundary.close();
+    expect(f.events.map((event) => event.status)).toEqual(["prepared", "not-dispatched"]);
+    await expect(f.boundary.port.executeModelNetwork({ handle, onFrame() {} })).rejects.toMatchObject({ code: "AGENT_CONTROL_INVALID" });
+    expect(f.events).toHaveLength(2);
+    expect(f.requests).toEqual([]);
+  } finally { await f.close(); }
+}, 20_000);
+
+it("a late prepared handle is cancelled after closure and never emits a new use receipt", async () => {
+  const f = await fixture();
+  const prepared = gate(), release = gate();
+  try {
+    const original = f.host.prepareModelNetwork.bind(f.host);
+    f.host.prepareModelNetwork = async (request) => { const handle = await original(request); prepared.release(); await release.promise; return handle; };
+    const a = f.requestFor(0);
+    const pending = f.boundary.port.prepareModelNetwork(a.request, { messages: a.messages });
+    await prepared.promise;
+    f.boundary.close(); release.release();
+    await expect(pending).rejects.toMatchObject({ code: "AGENT_CONTROL_INVALID" });
+    expect(f.events).toEqual([]);
+    expect(f.requests).toEqual([]);
+  } finally { release.release(); await f.close(); }
+}, 20_000);
+
+it("cancelling after HTTP dispatch without response keeps unknown instead of unused, and ignores late results", async () => {
+  const f = await fixture();
+  try {
+    const a = f.requestFor(0, "/wait");
+    const handle = await f.boundary.port.prepareModelNetwork(a.request, { messages: a.messages });
+    let frames = 0;
+    const executing = f.boundary.port.executeModelNetwork({ handle, onFrame() { frames++; } });
+    await f.arrived.promise;
+    f.boundary.close();
+    expect(f.events.map((event) => event.status)).toEqual(["prepared", "dispatched-or-unknown"]);
+    f.response.release();
+    await executing.catch(() => undefined);
+    expect(f.events).toHaveLength(2);
+    expect(f.requests).toHaveLength(1);
+    expect(frames).toBe(0);
+  } finally { await f.close(); }
+}, 20_000);

@@ -224,7 +224,7 @@ describe("分类与统一记忆访问门", () => {
       entry: { ...entry, text: "FORGED", origin: "forged" }, score: 1, by: "keyword" as const,
     })) };
     expect(await task(runtime, "coding").memory.toContextItems(result, 1000)).toEqual([
-      { ref: short.ref, version: 1, text: "ok", origin: "canonical" },
+      { ref: short.ref, version: 1, text: "ok", origin: "canonical", budgetTokens: 2048 },
     ]);
   });
 
