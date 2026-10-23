@@ -297,6 +297,8 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 总量合同不变：只有无输入 cursor 且本次穷尽时，total 才为授权返回集合的 exact；其他情况 unknown，不累加跨页、不新增 count/index。批量 preview/mutateBatch 仍沿固定 ref/version 和唯一写主人。本片只改 memory/core 的 access/management、实际 page 消费夹具、相关真实 Node 专项及本 README；公共导出、API 快照和干净包由统筹接线。验证 alice/bob 物理计数隔离、拒绝零 I/O、off 管理、末次撤权/诊断撤回、异步等待中的固定 scope/filter；不操作真实 Home或外部模型。
 
+2026-10-23 工程验证：整合 main `d75250719a84fdeaf3df92821a20fa5be06552b1` 后完整 `pnpm quality` 通过（67 文件 679 项、类型/API/结构、干净安装真实 Node/本地 HTTP、Rust fmt/clippy），相关 Memory/Agent/Context 32 文件 461 项通过。8 项新真实 Node 用例先复现缺查询许可仍扫描、Alice 可见条目不变但 Bob 新增使 scanned 从 1 增至 4，再验证拒绝零 I/O、默认 unknown、显式诊断、末次撤权、off 管理与异步输入隔离。公开新增两类型和管理成本 unknown 形状已刷新两份快照；首次仅因名字快照未刷新失败，原记录保留。App 接入、最终产品与用户验收尚未完成。
+
 ### S1 停用与恢复（独立交付）
 
 消费 App 必须区分「依据待复核而暂停」和「用户或策略主动停用」。本片沿用同一 Memory 写主人、领域版本、Host CAS 与管理入口，补 `disable(ref, reason, options)`；不以 paused 代替 disabled，也不新增状态表或另一条恢复写链。对应消费验收 MEM-04、MEM-15、MEM-28、MEM-29、MEM-34、MEM-40 的状态部分。
