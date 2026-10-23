@@ -1,3 +1,5 @@
+import { freezeMemoryRecaller } from "./recall-plugin.js";
+import type { MemoryRecaller } from "./recaller.js";
 import {
 createPrologueError,
 type ExactRef
@@ -151,6 +153,7 @@ export interface MemoryStoreInput {
   /** Monotonic Host clock for bounded retrieval deadlines. */
   readonly monotonicNow?: () => Promise<number>;
   readonly vector?: VectorBackend;
+  readonly recaller?: MemoryRecaller;
   /** 落盘。**不给就是不落盘**——那时它是个纯内存表，和以前一样。 */
   readonly store?: MemoryRowStore;
 }
@@ -158,7 +161,7 @@ export interface MemoryStoreInput {
 export function createMemoryStore(input: MemoryStoreInput & { readonly binding?: MemoryStandaloneBinding }): MemoryStore {
   const binding = input.binding;
   const policy = binding?.policy === undefined ? undefined : compileMemoryPolicy(binding.policy, {
-    appId: binding.appId, recallAlgorithms: input.vector === undefined ? ["keyword"] : ["keyword", "vector"], enforcedBudgets: ["maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
+    appId: binding.appId, recallAlgorithms: ["keyword", ...(input.vector === undefined ? [] : ["vector"]), ...(input.recaller === undefined ? [] : [input.recaller.algorithm])], enforcedBudgets: ["maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
   });
   const { policy: _policy, ...identity } = binding ?? {};
   const access = binding === undefined ? CLOSED_MEMORY_ACCESS : createMemoryAccess({ ...identity, appId: binding.appId,
@@ -167,7 +170,8 @@ export function createMemoryStore(input: MemoryStoreInput & { readonly binding?:
 }
 
 export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwner {
-  const records = new MemoryRecords(input);
+  const recaller = freezeMemoryRecaller(input.recaller);
+  const records = new MemoryRecords({ ...input, ...(recaller === undefined ? {} : { recaller }) });
   return {
     reconcileCandidate: (request, options, access, candidate) => new MemoryDecisionReconciliation(records, access).reconcile(request, options, candidate),
     assertCurrent: records.assertCurrent,

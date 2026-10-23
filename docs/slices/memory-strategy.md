@@ -4,6 +4,18 @@
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
+## S3-C3：异步自定义召回槽
+
+本片接通已批准的 Runtime `memory-recaller` 槽。场景可选择不同召回实现，但实现只得到本次查询及 SDK 提供的有界候选 reader，不接收全库数组、原始 Registry 游标、物理总量或任意 Host 回调。复用 MemoryRecords、RecallWindow 与当前授权，新增代码只负责查询期受控访问及结果校验，不创建持久账、索引或另一执行循环。
+
+槽实例声明一个有界算法标识及异步 `recall`；矩阵 `read.algorithm` 显式选择，未选择不调用。reader 提供按需下一页及指定 scope/owner/ref 重读；页大小由调用者给出并与共享剩余 maxScanned/maxCandidates 求交。所有分页、重读、内置排序和插件调用共用同一超时/取消窗口与工作预算。每次向插件返回正文前重新核验该批当前权限、分类/状态/期限及版本；只暴露本算法的授权条目。其他矩阵行仍走已选择的内置算法，不将不同分数当成同一量纲。
+
+插件只返回本次 reader 已发出的 canonical ref/version 和有限分数；SDK 明确拒绝变造正文、未知引用、超量或非有限结果。结果再次重读及授权后才交给 Context。槽返回、失败、取消或超时后关闭 reader；缓存的窄口和迟到调用不能继续 I/O。skip 和精确引用读取（包括空引用集合）不启动插件；不存在或关闭的算法不可在配置中启用，不静默回落 keyword。插件自身外部调用的报告只作带来源的用量事实，SDK 可证实的是调用次数、真实存储成本和最终注入，不能将未报告成本记零。
+
+硬边界是权限前置、唯一存储主人、canonical 校验和共享预算；可替换的是算法执行；App 在已有矩阵选择算法及预算，用户开关由 App UI 提交。允许路径为 memory 的读取合同/reader/召回执行、Runtime slots 与装配根、公开导出、现模块说明及真实 Node/干净包测试。验证覆盖 lazy/分批读取、不可见条目和成本不泄露、混合算法、重读/重复调用共同预算、并发 reader 调用、撤权/修改、迟到回调、缺实现与 disabled、伪造结果及包安装；不调用付费模型。Run 组合另由 S3-C2 实现。
+
+2026-10-23 工程验证：以 main `59cda085` 为基线，最终 `pnpm quality` 通过（类型、构建、API/结构门、67 文件 679 项、干净安装 SDK/真实 Node/本地 HTTP、Rust fmt/clippy）；Memory/Agent/Context 相关 26 文件 408 项通过。15 项新真实 Node 专项包含独立审查发现的算法隔离问题：指定其他算法的引用时，版本差异不会向插件披露，也不会吞掉原算法结果；本算法仍保留版本冲突。安装后的公开 SDK 实际验证分页、精确重读、重启 canonical 读取、关闭 reader 与未知模型用量。不涉及付费模型或真实 Home，App 接入和产品/人工验收未完成。
+
 ## S3-C1：有界精确引用召回
 
 本片引用 Memory 的读取合同及 S3-A/B，给可信 App 一个无需 hydrate 的精确引用入口：`recall({ receiptId, scopes, references: [{ scope, owner, ref, version? }], readMode })`。复用同一 MemoryRecords、RecallWindow、当前授权、分类过滤与成本回执，不新增索引、状态账或执行链。`resident` 必须显式给出 references；空数组零存储读取，list 不能用 resident 许可整类枚举。references 与 text/keywords 互斥，返回按请求顺序、`by: "reference"`，不调用 keyword/vector 排序。Run 的 resident/task/expand 组合与异步自定义 recaller 不在本片，不因本片增加 resident 类型而宣称已完成组合。

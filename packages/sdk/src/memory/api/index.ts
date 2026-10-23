@@ -53,3 +53,5 @@ export { type MemoryCallerContext, type MemoryAuthority, type MemoryAuthorizatio
 export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,
   type MemoryBatchMutation, type MemoryBatchItem, type MemoryPreviewInput, type MemoryBatchPreview,
   type MemoryBatchItemResult, type MemoryBatchResult } from "../core/index.js";
+
+export type { MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage } from "../core/recaller.js";

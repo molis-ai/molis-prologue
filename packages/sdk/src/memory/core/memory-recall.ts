@@ -5,7 +5,10 @@ import { DEFAULT_MEMORY_POLICY_BUDGETS } from "./policy.js";
 import { memoryAccessTarget, type MemoryAccess } from "./access.js";
 import type { MemoryRecords } from "./memory-storage.js";
 import { memoryKeywords } from "./memory.js";
-import { discloseRecallCost, emptyRecallCost, normalizeRecall, RecallReader, RecallWindow, type RecallCandidate } from "./recall-reader.js";
+import { runMemoryRecaller } from "./recall-plugin.js";
+import type { MemoryRecallerUsage } from "./recaller.js";
+import { RecallReader, type RecallCandidate } from "./recall-candidates.js";
+import { discloseRecallCost, emptyRecallCost, normalizeRecall, RecallWindow } from "./recall-reader.js";
 
 /** Retrieval work only. Context owns the later shared token and injection budget. */
 export type MemoryRecallLimits = Pick<MemoryPolicyBudgets, "maxScanned" | "maxCandidates" | "maxItems" | "maxChars" | "timeoutMs">;
@@ -35,9 +38,13 @@ export interface RecallHit {
   /** Current, authorized data. A ranking implementation cannot replace this body. */
   readonly entry: MemoryEntry;
   readonly score: number;
-  readonly by: "keyword" | "vector" | "reference";
+  readonly by: "keyword" | "vector" | "reference" | "custom";
+  readonly algorithm?: string;
 }
 export interface MemoryRecallCost {
+  readonly recallerCalls: number;
+  /** App implementation report; absent or omitted token fields are unknown. */
+  readonly recallerUsage?: MemoryRecallerUsage;
   readonly directoryEntries: number | "unknown";
   readonly directoryEnumerations: number | "unknown";
   readonly directoryTraversal: "full" | "bounded" | "unknown";
@@ -60,7 +67,7 @@ export interface RecallResult {
   readonly policyVersion?: number;
   readonly taxonomyVersion?: number;
   readonly cost: MemoryRecallCost;
-  readonly stopped: "end" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted" | "unknown";
+  readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted" | "unknown";
   readonly errorCode?: string;
 }
 
@@ -142,9 +149,26 @@ export class MemoryRecall {
       if (!plan.available) return result("none", [], "end");
       if (limits.maxItems === 0 || limits.maxChars === 0) return result("none", [], limits.maxItems === 0 ? "item-limit" : "char-limit");
       reader = new RecallReader(this.records, this.access, query, limits, window);
-      const candidates = await reader.collect();
-      const ranked: readonly RecallHit[] = query.references === undefined ? await this.rank(query, candidates, window)
-        : candidates.map(({ entry }) => ({ entry, score: 1, by: "reference" }));
+      const recaller = this.records.input.recaller;
+      let ranked: readonly RecallHit[];
+      if (query.references === undefined && recaller !== undefined && plan.algorithms.includes(recaller.algorithm)) {
+        const custom = await runMemoryRecaller({ recaller, query, reader, maxItems: limits.maxCandidates, contentLimits: this.access.contentLimits });
+        const native = [...custom.native];
+        if (plan.algorithms.some(algorithm => algorithm !== recaller.algorithm)) {
+          native.push(...(await reader.collect()).filter(candidate => candidate.policy.read.algorithm !== recaller.algorithm));
+        }
+        if (!reader.done && reader.stopped === "end") reader.stopped = "algorithm-stop";
+        const builtin = await this.rank(query, native, window), combined: RecallHit[] = [];
+        for (let index = 0; index < Math.max(custom.hits.length, builtin.length); index++) {
+          if (custom.hits[index] !== undefined) combined.push(custom.hits[index]!);
+          if (builtin[index] !== undefined) combined.push(builtin[index]!);
+        }
+        ranked = combined;
+      } else {
+        const candidates = await reader.collect();
+        ranked = query.references === undefined ? await this.rank(query, candidates, window)
+          : candidates.map(({ entry }) => ({ entry, score: 1, by: "reference" }));
+      }
       const selected: RecallHit[] = [];
       let usedChars = 0, stopped = reader.stopped;
       for (const hit of ranked) {

@@ -54,3 +54,6 @@ export * from "./policy.js";
 export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,
   type MemoryBatchMutation, type MemoryBatchItem, type MemoryPreviewInput, type MemoryBatchPreview,
   type MemoryBatchItemResult, type MemoryBatchResult } from "./management.js";
+
+export type { MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage } from "./recaller.js";
+export { freezeMemoryRecaller } from "./recall-plugin.js";
