@@ -14,6 +14,8 @@
 
 允许路径为 memory/core 的 memory-recall、recall-reader、policy、memory-read 及聚焦测试；统筹接 access、memory.ts 公开面、barrels、API 与 composition。验收用公开 Runtime 和真实 Node 存储覆盖全新 Runtime 精确读取、空数组零读取、顺序/去重/版本、授权前置、不可读不披露、跨范围共同预算、取消/超时迟到与当前 canonical 再校验；不调用外部模型。定向最多两 worker，完整构建、公开包消费及后续 Run 组合由统筹验收。
 
+本片工程验证：完整 `pnpm quality` 通过，包含 67 文件 679 项稳定回归、公开 API/结构/文档门、干净安装及 Rust fmt/clippy；Memory/Agent/Context 集成 32 文件 510 项通过。干净包使用公开 Runtime 和真实 Node 磁盘重启，验证无需 hydrate 的指定引用读取、顺序/去重、空数组零存储工作、版本冲突及 resident 不可枚举。尚无 Molis 生产采用、外部模型收益或用户验收证据。
+
 ## S3-A：跨范围有界召回（独立交付）
 
 本片把公开 Runtime 的 recall 从整库 hydrate 改为现役 Registry scan/read；复用唯一 MemoryRecords、分类策略和当前授权，不新增索引、存储、执行循环或自定义槽。对应 MEM-05/07/13/14/20/26/27/29 的读取边界；完整 token 总账、resident/task/expand 组合及实际模型注入回执仍属于 S3-B/C，不因本片出现 receiptId 而宣称完成。
