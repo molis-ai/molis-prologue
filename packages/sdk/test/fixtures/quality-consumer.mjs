@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { createRuntime, buildExport, isTerminalEventType } from '@prologue/sdk';
 import { createNodeHost } from '@prologue/sdk/node';
 const requests = [];
@@ -220,5 +221,50 @@ try {
     assert.deepEqual(await expiryRuntime.memoryCandidates.accept(done.ref, decision), accepted);
     assert.equal((await expiryRuntime.memory.list(owner)).length, 1);
   } finally { await expiryRuntime.shutdown(); }
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume and candidate expiry reconciliation passed.');
+  await checkInstalledCandidateSources();
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry and trusted source reconciliation passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
+
+async function checkInstalledCandidateSources() {
+  const marker = join(process.cwd(), 'source-forgotten.json');
+  writeFileSync(marker, 'false');
+  const sourceRef = { eventId: 'person-input-1', version: 'original-1' };
+  const identity = { ...sourceRef, speaker: { kind: 'person', id: 'installed-person' }, derivation: 'original', occurredAtMs: 1000 };
+  const current = () => readFileSync(marker, 'utf8') === 'false';
+  const memorySources = {
+    resolve: async request => current() && isDeepStrictEqual(request.refs, [sourceRef])
+      ? [{ ...identity, text: 'For this project please use pnpm.' }] : [],
+    check: async request => current() && isDeepStrictEqual(request.identities, [identity]),
+  };
+  const reopen = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+    host: createNodeHost({ storageRoot: join(process.cwd(), 'source-store') }),
+    memoryAuthority, memorySources, config: { memory: memoryPolicy } });
+  let sourceRuntime = await reopen();
+  try {
+    const input = { ...owner, text: 'Use pnpm', origin: 'person', sources: [sourceRef] };
+    const creation = { expectedVersion: 0, operationId: 'installed-source-create' };
+    const candidate = await sourceRuntime.memoryCandidates.propose(input, creation);
+    assert.deepEqual(candidate.sources, [identity]);
+    assert.equal(JSON.stringify(candidate).includes('For this project'), false);
+    await sourceRuntime.shutdown();
+    sourceRuntime = await reopen();
+    assert.deepEqual(await sourceRuntime.memoryCandidates.propose(input, creation), candidate);
+    const decision = { expectedVersion: candidate.version, operationId: 'installed-source-accept' };
+    const entry = await sourceRuntime.memoryCandidates.accept(candidate.ref, decision);
+    writeFileSync(marker, 'true');
+    await sourceRuntime.shutdown();
+    sourceRuntime = await reopen();
+    await sourceRuntime.memoryCandidates.hydrate([owner]);
+    assert.deepEqual(await sourceRuntime.memoryCandidates.accept(candidate.ref, decision), entry);
+    const accepted = await sourceRuntime.memoryCandidates.get(candidate.ref);
+    assert.deepEqual(accepted.sources, [identity]);
+    assert.deepEqual(accepted.entry, entry.ref);
+    await sourceRuntime.memory.purge(entry.ref, { expectedVersion: entry.version, operationId: 'installed-source-forget' });
+    await sourceRuntime.memoryCandidates.purge(candidate.ref, { expectedVersion: accepted.version, operationId: 'installed-source-purge' });
+    await assert.rejects(sourceRuntime.memoryCandidates.propose(input, creation), { code: 'MEMORY_NOT_ACCEPTED' });
+    await assert.rejects(sourceRuntime.memoryCandidates.propose(input, { ...creation, operationId: 'installed-source-other-job' }),
+      { code: 'MEMORY_NOT_ACCEPTED' });
+    assert.deepEqual(await sourceRuntime.memory.list(owner), []);
+    assert.deepEqual(await sourceRuntime.memoryCandidates.list(owner), []);
+  } finally { await sourceRuntime.shutdown(); }
+}

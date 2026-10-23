@@ -2,7 +2,8 @@ import { createPrologueError, stableStringify, mintRef, type ExactRef } from "..
 import { assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation,
   type MemoryEntry, type MemoryMeta, type MemoryMutationOptions, type MemoryScope, type MemoryStoreOwner, type MemoryStoredRow } from "./memory.js";
 import { encodeMemoryOwner, freezeMemoryValue } from "./memory-record.js";
-import { assertMemorySourceIdentities, candidateCreationId, type MemorySourceIdentity, type MemorySourcePort } from "./candidate-sources.js";
+import { assertMemorySourceIdentities, assertMemorySourceRefs, candidateCreationId,
+  type MemorySourceIdentity, type MemorySourcePort, type MemorySourceRef } from "./candidate-sources.js";
 import type { ScopedCandidate } from "./candidates.js";
 
 const SHAPE = 3;
@@ -89,6 +90,20 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
   if (raw.sources !== undefined) {
     if (stored.shape < 3 || raw.creation === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate shape cannot carry source identities.");
     assertMemorySourceIdentities(raw.sources);
+  }
+  if (raw.creation !== undefined) {
+    let original: { readonly sources?: readonly MemorySourceRef[] };
+    try {
+      original = JSON.parse(raw.creation.input) as typeof original;
+      if (original === null || typeof original !== "object" || Array.isArray(original)) throw new Error();
+    } catch {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate creation input cannot be read.");
+    }
+    if (original.sources !== undefined) assertMemorySourceRefs(original.sources);
+    const identities = raw.sources?.map(({ eventId, version }) => ({ eventId, version }));
+    if (stableStringify(original.sources ?? null) !== stableStringify(identities ?? null)) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate source identity no longer matches its creation.");
+    }
   }
   return { ...raw, version: version! };
 }
