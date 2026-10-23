@@ -43,6 +43,34 @@ const expectInvalid = (run: () => unknown, message?: RegExp) => {
 };
 
 describe("memory classification is App-defined data", () => {
+  it("plans work before I/O without unrelated scalar categories lowering the ceiling", () => {
+    const policy = compile(config({ matrix: { default: { budgets: { maxScanned: 0 } }, rows: [
+      { id: "facts", selector: { kinds: ["fact"] }, budgets: { maxScanned: 9 } },
+      { id: "other-consumer", selector: { consumers: ["elsewhere"] }, budgets: { maxScanned: 0 } },
+      { id: "other-kind", selector: { kinds: ["preference"] }, budgets: { maxScanned: 1 } },
+    ] } }));
+    const request = { consumer: "editor", currentScene: "build", mode: "explicit" as const };
+    expect(policy.readPlan({ ...request, filter: { kinds: ["fact"] } })).toMatchObject({ available: true, budgets: { maxScanned: 9 } });
+    // An uncovered default region remains possible in the broader request.
+    expect(policy.readPlan({ ...request, filter: {} }).budgets.maxScanned).toBe(0);
+  });
+
+  it("retains conservative many-value overlaps but excludes disjoint single-value rows", () => {
+    const policy = compile(config({ matrix: { default: {}, rows: [
+      { id: "west", selector: { extra: { region: ["west"] } }, budgets: { maxScanned: 0 } },
+      { id: "mail", selector: { extra: { channels: ["mail"] } }, budgets: { maxScanned: 3 } },
+    ] } }));
+    expect(policy.readPlan({ consumer: "editor", currentScene: "build", mode: "explicit", filter: { extra: { region: ["east"], channels: ["chat"] } } }))
+      .toMatchObject({ available: true, budgets: { maxScanned: 3 } });
+  });
+
+  it("closes unmatched or disabled plans and refuses to invent unenforced work budgets", () => {
+    const request = { consumer: "editor", currentScene: "build", mode: "explicit" as const, filter: {} };
+    expect(compile(config({ matrix: {} })).readPlan(request).available).toBe(false);
+    expect(compile().readPlan({ ...request, filter: { kinds: ["retired"] } }).available).toBe(false);
+    expect(() => compileMemoryPolicy(config(), currentReader).readPlan(request)).toThrowError(expect.objectContaining({ code: "RUNTIME_MODULE_UNAVAILABLE" }));
+  });
+
   it("requires declared business domains and intersects explicit write modes", () => {
     expectInvalid(() => compile(config({ matrix: { default: { write: { keyDomains: ["undeclared"] } } } })));
     expect(compile().resolve(context()).write).toMatchObject({ keyDomains: [], modes: ["append"] });

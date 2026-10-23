@@ -16,6 +16,12 @@ export function memoryFixture(
   const authorizations: MemoryAuthorizationRequest[] = [];
   const memoryAuthority: MemoryAuthority = {
     defaultContext: context,
+    async authorizeRecall(request) {
+      return { allowed: request.appId === appId && request.context.currentScene === "coding"
+        && (request.context.purpose === "management" ? request.context.consumer === "test-person" : request.context.consumer === "test-agent")
+        && request.filter.namespace === undefined && actions.includes("read")
+        && request.scopes.every((target) => scopes.some((scope) => scope.scope === target.scope && scope.owner === target.owner)) };
+    },
     async authorize(requests) {
       authorizations.push(...requests);
       return requests.every((request) => request.appId === appId

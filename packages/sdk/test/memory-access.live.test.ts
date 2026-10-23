@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, exportMemories, importMemories, type MemoryAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
+import { createRuntime, exportMemories, importMemories, type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const OWNER = { scope: "user" as const, owner: "alice" };
@@ -31,6 +31,11 @@ async function ready(options: { root?: string; appId?: string; policy?: MemoryPo
   const runtime = await createRuntime({ app: { appId, appVersion: "0.1.0" }, host, ...(options.vector === undefined ? {} : { vectorRecall: options.vector }), config: { memory: options.policy ?? policy() },
     ...(options.noAuthority ? {} : { memoryAuthority: {
       defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" as const },
+      authorizeRecall: async (request: MemoryRecallAuthorizationRequest) => ({ allowed: grants.enabled && request.appId === appId
+        && grants.scenes.includes(request.context.currentScene)
+        && (request.context.purpose === "management" ? request.context.consumer === "manager" : request.context.consumer === "agent")
+        && (request.filter.namespace === undefined || grants.namespaces.includes(request.filter.namespace ?? undefined))
+        && request.scopes.every((target) => [OWNER, { scope: "project", owner: "alpha" }].some((scope) => scope.scope === target.scope && scope.owner === target.owner)) }),
       authorize: async (batch: readonly MemoryAuthorizationRequest[]) => {
         requests.push(...batch);
         for (const request of batch) await options.onAuthorize?.(request);
@@ -98,7 +103,7 @@ describe("分类与统一记忆访问门", () => {
   it("Registry 异步准备期间撤权，首次检查已通过仍零目标写；已返回结果不能再注入", async () => {
     const { runtime, host, grants } = await ready();
     const entry = await runtime.memory.write(input("Before"));
-    const recalled = await task(runtime, "coding").memory.recall(OWNER);
+    const recalled = await task(runtime, "coding").memory.recall({ receiptId: "memory-access-recall-1", scopes: [OWNER] });
     const get = host.storage.get.bind(host.storage), commit = host.storage.commit.bind(host.storage);
     let reads = 0, writes = 0;
     host.storage.get = async (request) => {
@@ -143,7 +148,9 @@ describe("分类与统一记忆访问门", () => {
     const clock = await host.readClock();
     const entry = await runtime.memory.write({ ...input("Expires"), meta: { classification: { scenes: ["coding"], lifecycle: "temporary" }, expiresAtMs: clock.wallTimeMs + 10_000 } });
     host.readClock = async () => ({ ...clock, wallTimeMs: clock.wallTimeMs + 20_000 });
-    expect((await task(runtime, "coding").memory.recall({ ...OWNER, atMs: 0 })).hits).toEqual([]);
+    await expect(task(runtime, "coding").memory.recall({ receiptId: "caller-clock-rejected", scopes: [OWNER], atMs: 0 } as never))
+      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect((await task(runtime, "coding").memory.recall({ receiptId: "memory-access-recall-2", scopes: [OWNER] })).hits).toEqual([]);
     expect((await runtime.memory.get(entry.ref))?.text).toBe("Expires");
     await runtime.memory.remove(entry.ref, { expectedVersion: 1, operationId: "expired-delete" });
     expect(await runtime.memory.get(entry.ref)).toBeUndefined();
@@ -213,7 +220,7 @@ describe("分类与统一记忆访问门", () => {
     const large = await runtime.memory.write(input("12345"));
     const short = await runtime.memory.write({ scope: "project", owner: "alpha", text: "ok", origin: "canonical", meta: { kind: "brief" } });
     const extra = await runtime.memory.write({ ...input("yo"), meta: { kind: "brief" } });
-    const result = { vectorised: false, segmentation: "given" as const, hits: [large, short, short, extra].map((entry) => ({
+    const result = { readMode: "task" as const, vectorised: false, segmentation: "given" as const, hits: [large, short, short, extra].map((entry) => ({
       entry: { ...entry, text: "FORGED", origin: "forged" }, score: 1, by: "keyword" as const,
     })) };
     expect(await task(runtime, "coding").memory.toContextItems(result, 1000)).toEqual([
@@ -230,10 +237,10 @@ describe("分类与统一记忆访问门", () => {
       vector: (_query, entries) => { calls += 1; supplied.push(entries.map((entry) => entry.meta.kind!)); return entries.map((entry) => ({ entry, score: 1, by: "keyword" })); },
     });
     await runtime.memory.write(input("Use pnpm"));
-    expect((await task(runtime, "coding").memory.recall({ ...OWNER, text: "pnpm" })).vectorised).toBe(false);
+    expect((await task(runtime, "coding").memory.recall({ receiptId: "memory-access-recall-3", scopes: [OWNER], text: "pnpm" })).vectorised).toBe(false);
     expect(calls).toBe(0);
     const brief = await runtime.memory.write({ ...input("Semantic content"), meta: { kind: "brief" } });
-    const result = await task(runtime, "coding").memory.recall({ ...OWNER, text: "pnpm" });
+    const result = await task(runtime, "coding").memory.recall({ receiptId: "memory-access-recall-4", scopes: [OWNER], text: "pnpm" });
     expect(calls).toBe(1); expect(supplied).toEqual([["brief"]]);
     expect(result.hits.find((hit) => hit.entry.ref.id === brief.ref.id)?.by).toBe("vector");
     expect(result.vectorised).toBe(true);
@@ -354,10 +361,10 @@ describe("分类与统一记忆访问门", () => {
     for (const text of ["One", "Two", "Three"]) await runtime.memory.write(input(text));
     const reader = task(runtime, "coding").memory;
     for (const limit of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
-      await expect(reader.recall({ ...OWNER, limit })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      await expect(reader.recall({ receiptId: "memory-access-recall-5", scopes: [OWNER], limits: { maxItems: limit } })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     }
-    expect((await reader.recall({ ...OWNER, limit: 0 })).hits).toHaveLength(0);
-    expect((await reader.recall({ ...OWNER, limit: 20 })).hits).toHaveLength(1);
+    expect((await reader.recall({ receiptId: "memory-access-recall-6", scopes: [OWNER], limits: { maxItems: 0 } })).hits).toHaveLength(0);
+    expect((await reader.recall({ receiptId: "memory-access-recall-7", scopes: [OWNER], limits: { maxItems: 20 } })).hits).toHaveLength(1);
   });
 
   it("迟到的持久读取和hydrate不得降回本owner已提交的新版本或恢复已清除正文", async () => {
@@ -401,11 +408,11 @@ describe("分类与统一记忆访问门", () => {
       await runtime.memoryCandidates.propose(input("First candidate"));
       await runtime.memoryCandidates.propose(input("Second candidate"));
       const reader = task(runtime, "coding").memory;
-      const recalled = await reader.recall(OWNER);
+      const recalled = await reader.recall({ receiptId: "memory-access-recall-8", scopes: [OWNER] });
       armed = true;
       const reading = mode === "getMany" ? reader.getMany([first.ref, second.ref])
         : mode === "list" ? reader.list(OWNER)
-        : mode === "recall" ? reader.recall(OWNER)
+        : mode === "recall" ? reader.recall({ receiptId: "memory-access-recall-9", scopes: [OWNER] })
         : mode === "context" ? reader.toContextItems(recalled, 1000)
         : mode === "candidate-list" ? runtime.memoryCandidates.list(OWNER)
         : exportMemories({ store: runtime.memory, scopes: [OWNER, { scope: "project", owner: "alpha" }], ownerMapping: {} });

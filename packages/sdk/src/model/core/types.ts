@@ -420,6 +420,8 @@ export type ModelEvent =
    */
   | Readonly<{
       type: "memory-recalled";
+      /** Retrieval outcome only; this is not proof that a Provider received memory. */
+      retrieval?: Readonly<{ receiptId: string; outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled"; errorCode?: string }>;
       /** `pinned`：App 点名的那几条；`recall`：Runtime 按这一轮的话自己召回的。 */
       method: "pinned" | "recall";
       /** 关键词怎么来的：App 给的，还是按中文两字切出来的。 */

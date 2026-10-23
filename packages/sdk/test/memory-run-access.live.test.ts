@@ -14,7 +14,7 @@ const end = (run: Run) => new Promise<ModelEvent>((resolve) => {
 });
 
 /** Real Node disk and HTTP dispatch; the local server scripts protocol, not model quality. */
-async function fixture(stage: "allowed" | "pack" | "later" | "version" | "grant") {
+async function fixture(stage: "allowed" | "pack" | "later" | "version" | "grant" | "failed-recall") {
   const home = mkdtempSync(join(tmpdir(), "memory-run-access-"));
   mkdirSync(join(home, "project"));
   writeFileSync(join(home, "project", "a.txt"), "tool observation");
@@ -57,6 +57,11 @@ async function fixture(stage: "allowed" | "pack" | "later" | "version" | "grant"
     config: configured.config,
     memoryAuthority: {
       defaultContext: configured.memoryAuthority.defaultContext!,
+      authorizeRecall: async (request) => {
+        if (stage === "failed-recall") throw new Error("Recall authority temporarily unavailable");
+        const grant = await configured.memoryAuthority.authorizeRecall!(request);
+        return { ...grant, allowed: allowed && grant.allowed };
+      },
       authorize: async (requests) => {
         if (dispatchPhase && armed && (stage === "version" || stage === "grant")
           && requests.some((request) => request.action === "read" && request.target.ref.id === secondId)) {
@@ -119,6 +124,21 @@ it("authorized memory reaches the actual local Provider request", async () => {
     expect((await end((await f.start()).run)).type).toBe("completed");
     expect(f.requests).toHaveLength(1);
     expect(f.requests[0]).toContain(TEXT);
+  } finally { await f.close(); }
+}, 20_000);
+
+it("an optional recall failure is observable and the main task continues without memory", async () => {
+  const f = await fixture("failed-recall");
+  try {
+    const { run } = await f.start();
+    const events: ModelEvent[] = [];
+    run.subscribe((event) => events.push(event));
+    expect((await end(run)).type).toBe("completed");
+    expect(f.requests).toHaveLength(1);
+    expect(f.requests[0]).not.toContain(TEXT);
+    expect(events.find((event) => event.type === "memory-recalled")).toMatchObject({
+      injected: [], retrieval: { outcome: "failed" },
+    });
   } finally { await f.close(); }
 }, 20_000);
 

@@ -143,6 +143,14 @@ export interface CompiledMemoryPolicy {
   resolve(context: MemoryPolicyContext, restrictions?: readonly MemoryPolicyRecipe[]): ResolvedMemoryPolicy;
   /** Unknown/disabled legacy classifications remain manageable under the caller's independent authority. */
   managementActions(context: MemoryClassificationInput & { readonly consumer: string; readonly currentScene: string }, restrictions?: readonly MemoryPolicyRecipe[]): readonly MemoryPolicyAction[];
+  /** Computes a conservative shared work ceiling before any retrieval I/O. */
+  readPlan(context: { readonly consumer: string; readonly currentScene: string; readonly filter: MemoryClassFilter; readonly mode: "explicit" | "task" }): MemoryReadPlan;
+}
+export interface MemoryReadPlan {
+  readonly policyVersion: number;
+  readonly taxonomyVersion: number;
+  readonly available: boolean;
+  readonly budgets: Pick<MemoryPolicyBudgets, "maxScanned" | "maxCandidates" | "maxItems" | "maxChars" | "timeoutMs">;
 }
 
 export const DEFAULT_MEMORY_POLICY_BUDGETS: MemoryPolicyBudgets = Object.freeze({
@@ -301,6 +309,7 @@ interface PolicyDefinition {
   readonly dimensionIds: readonly string[];
   readonly valuesByDimension: ReadonlyMap<string, readonly MemoryCategoryValue[]>;
   readonly checkRecipe: (recipe: MemoryPolicyRecipe) => void;
+  readonly checkFilter: (filter: MemoryClassFilter) => void;
 }
 interface CompiledMatrix {
   readonly definition: PolicyDefinition;
@@ -446,7 +455,55 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
     ["scenes", config.taxonomy.scenes.values], ["kinds", config.taxonomy.kinds.values], ["lifecycles", config.taxonomy.lifecycles.values],
     ...(config.taxonomy.extra ?? []).map((dimension): [string, readonly MemoryCategoryValue[]] => [dimension.id, dimension.values]),
   ]);
-  return { config, limits, dimensionIds, valuesByDimension, checkRecipe };
+  return { config, limits, dimensionIds, valuesByDimension, checkRecipe, checkFilter };
+}
+
+/** Plan only over declared rows; many-valued dimensions conservatively retain possible overlaps. */
+function planRead(matrix: CompiledMatrix, context: Parameters<CompiledMemoryPolicy["readPlan"]>[0]): MemoryReadPlan {
+  const { definition, compiledRows, defaultRecipe } = matrix;
+  const { config, valuesByDimension } = definition;
+  definition.checkFilter(context.filter);
+  id(context.consumer, "trusted consumer"); id(context.currentScene, "trusted currentScene");
+  const scene = config.taxonomy.scenes.values.find((one) => one.id === context.currentScene);
+  if (scene === undefined || !["task", "explicit"].includes(context.mode)) invalid("read context");
+  const allowed = (name: string, wanted?: readonly string[]): readonly string[] =>
+    (valuesByDimension.get(name) ?? []).filter((one) => one.enabled !== false && (wanted === undefined || wanted.includes(one.id))).map((one) => one.id);
+  const filter: MemoryClassFilter = { kinds: allowed("kinds", context.filter.kinds),
+    lifecycles: allowed("lifecycles", context.filter.lifecycles), scenes: allowed("scenes", context.filter.scenes),
+    extra: Object.fromEntries(Object.entries(context.filter.extra ?? {}).map(([name, values]) => [name, allowed(name, values)])) };
+  const possible = (candidate: MemoryClassFilter | undefined): boolean => {
+    if (!overlap(candidate?.kinds, filter.kinds) || !overlap(candidate?.lifecycles, filter.lifecycles)) return false;
+    // Scene membership and many-valued extra fields may satisfy two disjoint sets.
+    if (candidate?.scenes !== undefined && allowed("scenes", candidate.scenes).length === 0) return false;
+    return Object.entries(candidate?.extra ?? {}).every(([name, values]) => {
+      if (allowed(name, values).length === 0) return false;
+      const dimension = config.taxonomy.extra?.find((one) => one.id === name);
+      return dimension?.cardinality === "many" || overlap(values, filter.extra?.[name]);
+    });
+  };
+  const rows = compiledRows.filter(({ row }) => (row.selector.consumers === undefined || row.selector.consumers.includes(context.consumer))
+    && (row.selector.scenes === undefined || row.selector.scenes.includes(context.currentScene))
+    && possible(clean({ kinds: row.selector.kinds, lifecycles: row.selector.lifecycles, extra: row.selector.extra })));
+  const covers = (selector: MemoryPolicySelector): boolean => {
+    const all = (selected: readonly string[], wanted?: readonly string[]) => wanted === undefined || selected.every((one) => wanted.includes(one));
+    return all(filter.kinds!, selector.kinds) && all(filter.lifecycles!, selector.lifecycles)
+      && Object.entries(selector.extra ?? {}).every(([name, values]) => filter.extra?.[name] !== undefined && all(filter.extra[name]!, values));
+  };
+  const recipes = rows.map((one) => one.recipe);
+  // Unless one rule covers the whole request, an uncovered default region may exist.
+  if (config.matrix.default !== undefined && !rows.some(({ row }) => covers(row.selector))) recipes.push(defaultRecipe);
+  const eligible = recipes.filter((recipe) => actionsOf(recipe).includes("read") && recipe.read?.modes?.includes(context.mode)
+    && possible({ ...recipe.read.visible, scenes: recipe.read.visible?.scenes ?? [context.currentScene] }));
+  const available = config.preset !== "off" && scene.enabled !== false && eligible.length > 0
+    && filter.scenes!.length > 0 && filter.kinds!.length > 0 && filter.lifecycles!.length > 0
+    && Object.values(filter.extra ?? {}).every((values) => values.length > 0);
+  const keys = ["maxScanned", "maxCandidates", "maxItems", "maxChars", "timeoutMs"] as const;
+  const budgets = Object.fromEntries(keys.map((key) => {
+    const value = available ? Math.min(...eligible.map((one) => one.budgets?.[key] ?? Infinity)) : 0;
+    if (!Number.isSafeInteger(value) || value < 0) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Bounded memory recall budgets are not installed.");
+    return [key, value];
+  })) as MemoryReadPlan["budgets"];
+  return copy({ policyVersion: config.version, taxonomyVersion: config.taxonomy.version, available, budgets });
 }
 
 /** Compile row interactions once; request resolution never depends on table order. */
@@ -590,6 +647,7 @@ export function compileMemoryPolicy(input: MemoryPolicyConfig, requestedAssembly
     managementLimits: Object.freeze({ maxPageItems: definition.limits.maxPageItems,
       maxScanRecords: definition.limits.maxScanRecords, maxBatchItems: definition.limits.maxBatchItems }),
     validateClassification: (value: MemoryClassificationInput, purpose?: "write" | "existing") => validateClassification(definition, value, purpose),
+    readPlan: (context: Parameters<CompiledMemoryPolicy["readPlan"]>[0]) => planRead(matrix, context),
     managementActions(context: MemoryClassificationInput & { readonly consumer: string; readonly currentScene: string }, restrictions: readonly MemoryPolicyRecipe[] = []): readonly MemoryPolicyAction[] {
       id(context.consumer, "trusted consumer"); id(context.currentScene, "trusted currentScene");
       const value: ClassifiedMemory = { kind: context.kind ?? "", classification: {

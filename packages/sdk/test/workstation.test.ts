@@ -505,7 +505,7 @@ describe("Memory", () => {
     { scope: "app", owner: "a1" }, { scope: "app", owner: "a" }, { scope: "session", owner: "s1" },
   ], ["save", "read", "manage-read", "delete"]);
   function store() {
-    return createMemoryStore({ newId, binding: fixture().binding });
+    return createMemoryStore({ newId, monotonicNow: async () => performance.now(), binding: fixture().binding });
   }
 
   it("写入、按作用域召回、带出处", async () => {
@@ -513,17 +513,17 @@ describe("Memory", () => {
     await memory.write({ scope: "app", owner: "a1", text: "this project uses pnpm", origin: "user said so" });
     await memory.write({ scope: "session", owner: "s1", text: "unrelated", origin: "elsewhere" });
 
-    const recalled = await memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] });
+    const recalled = await memory.recall({ receiptId: "workstation-recall-1", scopes: [{ scope: "app", owner: "a1" }], keywords: ["pnpm"] });
     expect(recalled.hits).toHaveLength(1);
     expect(recalled.hits[0]?.entry.origin).toBe("user said so");
     // 作用域彼此隔离。
-    expect((await memory.recall({ scope: "session", owner: "s1", keywords: ["pnpm"] })).hits).toEqual([]);
+    expect((await memory.recall({ receiptId: "workstation-recall-2", scopes: [{ scope: "session", owner: "s1" }], keywords: ["pnpm"] })).hits).toEqual([]);
   });
 
   it("没有向量后端时关键词仍可用，而且回执如实说没向量化", async () => {
     const memory = store();
     await memory.write({ scope: "app", owner: "a1", text: "uses pnpm", origin: "o" });
-    const recalled = await memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] });
+    const recalled = await memory.recall({ receiptId: "workstation-recall-3", scopes: [{ scope: "app", owner: "a1" }], keywords: ["pnpm"] });
     expect(recalled.hits).toHaveLength(1);
     expect(recalled.hits[0]?.by).toBe("keyword");
     // **不假装已经向量化。**
@@ -554,11 +554,11 @@ describe("Memory", () => {
     const memory = store();
     const entry = await memory.write({ scope: "app", owner: "a1", text: "uses pnpm", origin: "o" });
     // 召回一次，进工作集。
-    await memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] });
+    await memory.recall({ receiptId: "workstation-recall-4", scopes: [{ scope: "app", owner: "a1" }], keywords: ["pnpm"] });
 
     await memory.remove(entry.ref, { expectedVersion: 1, operationId: "remove-555" });
     // **缓存里那条没了**——否则用户会看到自己删掉的东西被再次注入。
-    expect((await memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] })).hits).toEqual([]);
+    expect((await memory.recall({ receiptId: "workstation-recall-5", scopes: [{ scope: "app", owner: "a1" }], keywords: ["pnpm"] })).hits).toEqual([]);
     // 墓碑对读者就是「没有」。
     expect(await memory.get(entry.ref)).toBeUndefined();
   });
@@ -566,9 +566,9 @@ describe("Memory", () => {
   it("改了持久条目，缓存不得继续返回旧正文", async () => {
     const memory = store();
     const entry = await memory.write({ scope: "app", owner: "a1", text: "uses npm", origin: "o" });
-    await memory.recall({ scope: "app", owner: "a1", keywords: ["npm"] });
+    await memory.recall({ receiptId: "workstation-recall-6", scopes: [{ scope: "app", owner: "a1" }], keywords: ["npm"] });
     await memory.update(entry.ref, { text: "uses pnpm" }, { expectedVersion: 1, operationId: "update-567" });
-    expect((await memory.recall({ scope: "app", owner: "a1", keywords: ["pnpm"] })).hits[0]?.entry.text).toBe(
+    expect((await memory.recall({ receiptId: "workstation-recall-7", scopes: [{ scope: "app", owner: "a1" }], keywords: ["pnpm"] })).hits[0]?.entry.text).toBe(
       "uses pnpm",
     );
   });
@@ -577,7 +577,7 @@ describe("Memory", () => {
     const memory = store();
     await memory.write({ scope: "app", owner: "a1", text: "a".repeat(50), origin: "o" });
     await memory.write({ scope: "app", owner: "a1", text: "b".repeat(50), origin: "o" });
-    const recalled = await memory.recall({ scope: "app", owner: "a1" });
+    const recalled = await memory.recall({ receiptId: "workstation-recall-8", scopes: [{ scope: "app", owner: "a1" }]});
     const items = await memory.toContextItems(recalled, 60);
     // 只放得下一条。
     expect(items).toHaveLength(1);
@@ -587,11 +587,11 @@ describe("Memory", () => {
 
   it("有向量后端时回执说向量化了", async () => {
     const memory = createMemoryStore({
-      newId, binding: fixture().binding,
+      newId, monotonicNow: async () => performance.now(), binding: fixture().binding,
       vector: (_query, entries) => entries.map((entry) => ({ entry, score: 0.9, by: "vector" as const })),
     });
     await memory.write({ scope: "app", owner: "a1", text: "x", origin: "o" });
-    const recalled = await memory.recall({ scope: "app", owner: "a1" });
+    const recalled = await memory.recall({ receiptId: "workstation-recall-9", scopes: [{ scope: "app", owner: "a1" }]});
     expect(recalled.vectorised).toBe(true);
     expect(recalled.hits[0]?.by).toBe("vector");
   });

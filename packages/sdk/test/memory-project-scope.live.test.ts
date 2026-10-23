@@ -29,7 +29,7 @@ describe("project 作用域的记忆", () => {
     await first.memory.write({ ...a, text: "A 项目的术语：北极星指标叫 NSM", origin: "chat 2026-09-28" });
     await first.memory.write({ ...b, text: "B 项目的术语：北极星指标叫 KPI-1", origin: "chat 2026-09-28" });
     await first.memory.write({ scope: "user", owner: "alice", text: "回答用要点列表", origin: "chat 2026-09-28" });
-    expect((await first.memory.recall({ ...a, keywords: ["北极星"] })).hits.map((hit) => hit.entry.text)).toEqual(["A 项目的术语：北极星指标叫 NSM"]);
+    expect((await first.memory.recall({ receiptId: "memory-project-scope-recall-1", scopes: [a], keywords: ["北极星"] })).hits.map((hit) => hit.entry.text)).toEqual(["A 项目的术语：北极星指标叫 NSM"]);
     expect((await first.memory.list(b)).map((entry) => entry.text)).toEqual(["B 项目的术语：北极星指标叫 KPI-1"]);
     await first.shutdown();
 

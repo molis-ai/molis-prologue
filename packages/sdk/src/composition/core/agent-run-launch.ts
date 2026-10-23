@@ -53,6 +53,7 @@ import type { Runtime } from "./runtime.js";
 
 /** 一次开跑挑中的记忆。只有引用和版本。 */
 export interface MemoryChoice {
+  readonly retrieval?: NonNullable<Extract<ModelEvent, { type: "memory-recalled" }>["retrieval"]>;
   readonly method: "pinned" | "recall";
   readonly segmentation: "given" | "cjk-bigram";
   readonly injected: readonly { readonly id: string; readonly version: number }[];

@@ -48,7 +48,7 @@ function assembleMemory(scope: Pick<RuntimeScope, "input" | "identity" | "runtim
   }
   const now = async () => (await input.host.readClock()).wallTimeMs;
   const memoryOwner = createMemoryStoreOwner({
-    newId: domainId, now,
+    newId: domainId, now, monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
     store: createRegistryStore<StoredMemory>({ store, kind: "memories" }),
   });
@@ -67,7 +67,7 @@ function assembleMemory(scope: Pick<RuntimeScope, "input" | "identity" | "runtim
     const policy = policyConfig.taxonomy === undefined ? undefined : compileMemoryPolicy(policyConfig as MemoryPolicyConfig, {
       appId: identity.app.appId,
       recallAlgorithms: input.vectorRecall === undefined ? ["keyword"] : ["keyword", "vector"],
-      enforcedBudgets: ["maxItems", "maxChars"],
+      enforcedBudgets: ["maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
     });
     const access = createMemoryAccess({
       appId: identity.app.appId, now,
