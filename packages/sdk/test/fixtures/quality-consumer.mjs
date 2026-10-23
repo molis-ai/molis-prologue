@@ -57,6 +57,17 @@ try {
   const imported = await runtime.sessions.import(exported);
   assert.ok(JSON.stringify(await imported.conversation()).includes('packaged answer'));
   const memory = await runtime.memory.write({ ...owner, text: 'before', origin: 'person' });
+  const blockedText = 'sk-' + 's'.repeat(24);
+  await assert.rejects(runtime.memory.write({ ...owner, text: blockedText, origin: 'person' }), { code: 'MEMORY_NOT_ACCEPTED' });
+  await assert.rejects(runtime.memoryCandidates.propose({ ...owner, text: blockedText, origin: 'person' }), { code: 'MEMORY_NOT_ACCEPTED' });
+  let accessorCalls = 0;
+  const unsafeOptions = Object.defineProperty({ expectedVersion: memory.version }, 'operationId',
+    { enumerable: true, get() { accessorCalls++; return 'unsafe'; } });
+  await assert.rejects(runtime.memory.update(memory.ref, { text: 'unsafe' }, unsafeOptions), { code: 'MEMORY_NOT_ACCEPTED' });
+  assert.equal(accessorCalls, 0);
+  assert.equal((await runtime.memory.get(memory.ref)).version, 1);
+  assert.equal((await runtime.memory.list(owner)).length, 1);
+  assert.deepEqual(await runtime.memoryCandidates.list(owner), []);
   const candidate = await runtime.memoryCandidates.propose({ ...owner, text: 'after', origin: 'correction' });
   const target = { ref: memory.ref, expectedVersion: 1, change: { text: 'after' } };
   const decision = { operationId: 'installed-correction', expectedVersion: candidate.version };
@@ -153,5 +164,24 @@ try {
   });
   assert.equal(resumed.disabled, undefined);
   assert.equal((await reader.get(first.ref, { readMode: 'explicit' })).text, 'edited');
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch and disable/resume reopen passed.');
+  const expiryHost = createNodeHost({ storageRoot: join(process.cwd(), 'expiry-store') });
+  const readClock = expiryHost.readClock.bind(expiryHost); let expiryNow = 1000;
+  expiryHost.readClock = async () => ({ ...await readClock(), wallTimeMs: expiryNow });
+  const expiryRuntime = await createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+    host: expiryHost, memoryAuthority, config: { memory: memoryPolicy } });
+  try {
+    const late = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'late', origin: 'person', meta: { expiresAtMs: 2000 } });
+    const done = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'done', origin: 'person', meta: { expiresAtMs: 2000 } });
+    const decision = { operationId: 'installed-expiry-accepted', expectedVersion: done.version };
+    const accepted = await expiryRuntime.memoryCandidates.accept(done.ref, decision);
+    expiryNow = 2000;
+    const { expiresAtMs: _expiry, ...lasting } = late.meta;
+    await assert.rejects(expiryRuntime.memoryCandidates.accept(late.ref,
+      { operationId: 'installed-expiry-rejected', expectedVersion: late.version }, { meta: lasting }),
+      { code: 'MEMORY_CANDIDATE_EXPIRED' });
+    assert.equal((await expiryRuntime.memoryCandidates.get(late.ref)).state, 'pending');
+    assert.deepEqual(await expiryRuntime.memoryCandidates.accept(done.ref, decision), accepted);
+    assert.equal((await expiryRuntime.memory.list(owner)).length, 1);
+  } finally { await expiryRuntime.shutdown(); }
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume and candidate expiry reconciliation passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }

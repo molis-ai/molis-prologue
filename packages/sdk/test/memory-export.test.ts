@@ -9,6 +9,7 @@ import {
   MEMORY_EXPORT_VERSION,
   type MemoryPackage,
   type MemoryStore,
+  type MemoryRowStore,
   type PrologueError,
 } from "../src/index.js";
 
@@ -42,9 +43,24 @@ async function seeded(texts: readonly string[]): Promise<MemoryStore> {
   return one;
 }
 
+/** Old persisted input remains exportable; new writes must reject these shapes. */
+function legacySecret(text: string): MemoryStore {
+  const row = { id: "legacy-secret", shape: 1, at: 1, value: {
+    id: "legacy-secret", ...MINE, text, origin: "chat", tags: [], version: 1, tombstoned: false,
+  } };
+  const persisted: MemoryRowStore = {
+    async list() { return [row]; },
+    async get(_scope, id) { return id === row.id ? row : undefined; },
+    async put() { throw new Error("Read-only legacy fixture"); },
+    async purge() { throw new Error("Read-only legacy fixture"); },
+  };
+  return createMemoryStore({ newId: () => "unused", store: persisted,
+    binding: memoryFixture("prologue.export", [MINE], ["manage-read"]).binding });
+}
+
 describe("导出：脱敏", () => {
   it("**包里没有密钥**", async () => {
-    const from = await seeded([`她的 key 是 sk-${"9".repeat(20)}，别忘了`]);
+    const from = legacySecret(`她的 key 是 sk-${"9".repeat(20)}，别忘了`);
     const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     expect(JSON.stringify(pack)).not.toContain("sk-999");
     expect(pack.entries[0]?.text).toContain("[redacted credential]");
@@ -86,7 +102,7 @@ describe("导出：脱敏", () => {
   });
 
   it("**脱掉的部分之外一个字不动**", async () => {
-    const from = await seeded([`前面 sk-${"9".repeat(20)} 后面`]);
+    const from = legacySecret(`前面 sk-${"9".repeat(20)} 后面`);
     const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     expect(pack.entries[0]?.text).toBe("前面 [redacted credential] 后面");
   });

@@ -10,6 +10,8 @@
 
 正式写入口可带 `idempotencyKey`，按 scope/owner/key 固定首次记录与输入；重试回放，内容或批准来源不同拒绝，已删除的不复活。候选接受/晋升使用候选 id，因此正式写入后候选状态保存失败可补交，且不会重复创建记忆。候选决定由同一箱串行处理。见 [修复合同](../../../../docs/slices/runtime-quality-repair.md)。
 
+候选自身期限独立于正式记忆的新 meta。首次决定及最终新提交均复核原 expiresAt，已到期报 `MEMORY_CANDIDATE_EXPIRED`；授权拒绝先于期限披露。正式提交已经生效时，原操作可在当前授权下补交候选关联，即使候选或正式条目后来到期，也不重发正式写；普通 write 不能使用这条内部对账权限。见 [候选期限短合同](../../../../docs/slices/memory-strategy.md#s2-前置候选自身期限独立交付)。
+
 ## 不拥有
 
 不是模型 Prompt cache，不是上下文摘要，不是大结果分块。不拥有 App 分类文案、场景判断、后台定时器、设置页或产品历史账。默认不悄悄记。
@@ -62,3 +64,7 @@ App 在 `config.memory.limits` 设置 maxPageItems、maxScanRecords、maxBatchIt
 - **导出要脱敏。** 可选带不带正文；redaction-profile 是 standard 或 private。删一个 scope 要写原因，不静默清空。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+## 写前内容门
+
+所有新持久输入在序列化与候选决定占用前经过普通 JSON 快照、资源上限及共享 `HARD_SECRET_PATTERNS` 检查；模式不可关闭，不是通用秘密识别器。`config.memory.limits` 的 maxContentChars/maxContentDepth/maxContentNodes 默认由 Memory 的内容门定义，与召回预算独立；元数据原上限不变。导入先检查完整包，旧数据仍可读删。范围与真实 Host 验收见 [MEM-01 短合同](../../../../docs/slices/memory-strategy.md#mem-01-独立片写前硬秘密与有界数据检查)。

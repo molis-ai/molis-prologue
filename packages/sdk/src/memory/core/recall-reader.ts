@@ -56,7 +56,7 @@ export function discloseRecallCost(cost: MemoryRecallCost, visible: boolean): Me
 /** A bounded read lifetime; no late callback can reopen it or start more I/O. */
 export class RecallWindow {
   readonly controller = new AbortController();
-  readonly signal = this.controller.signal;
+  readonly signal: AbortSignal = this.controller.signal;
   stopped: "timeout" | "cancelled" | undefined;
   elapsedMs = 0;
   private start = 0;

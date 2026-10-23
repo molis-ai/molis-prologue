@@ -1,3 +1,4 @@
+import { DEFAULT_MEMORY_CONTENT_LIMITS, snapshotMemoryContent } from "./content.js";
 import { createPrologueError, mintRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type { MemoryClassification } from "./policy.js";
 import { assertStoredBusinessIdentity } from "./business-key.js";
@@ -254,6 +255,8 @@ export function checkMemoryCancellation(signal?: AbortSignal): void {
 
 /** 结构化信息合不合形状、超没超界。**不合就拒绝写**，不修剪。 */
 export function assertMemoryMeta(meta: MemoryMeta): void {
+  try { meta = snapshotMemoryContent(meta, { ...DEFAULT_MEMORY_CONTENT_LIMITS, maxContentChars: MEMORY_META_LIMITS.maxJsonChars }, { scanSecrets: false }); }
+  catch { throw createPrologueError("MEMORY_META_INVALID", "Memory metadata must be bounded plain JSON."); }
   const fail = (why: string): never => {
     throw createPrologueError("MEMORY_META_INVALID", `Memory metadata is not usable: ${why}`);
   };
