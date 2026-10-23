@@ -189,6 +189,16 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 **验收与文件主人。** 覆盖多页、空匹配页、末条删除后续页、同存储重启、篡改/跨 kind 游标、跨 owner/namespace 不泄漏、真实底层成本、到期/撤权、并发版本冲突、固定预览后新增不受影响、批次中途取消及不明提交。真实 Node 磁盘、原生 Rust Storage、Tauri 适配边界和干净安装 SDK 均验证；不以 Mock 代替原生分页。Host 执行位拥有 node-storage/tauri-storage/testing memory-storage、原生 storage/command 和定向测试；管理执行位拥有 memory/core/management 与其测试；统筹拥有 Registry、scope、共享类型/装配/导出、文档及最终质量门。本片不调用外部模型，不操作真实 Home。
 
+### S2 前置：候选自身期限（独立交付）
+
+候选是否仍可决定，和接受后正式记忆采用哪种保留期限，是两个已有事实。accept、promote、settleInto 必须先按可信 Host 当前时刻检查持久候选自身 expiresAt，不能用修改后的 meta 或目标条目的长期期限替代该检查。对应 MEM-21、MEM-29、MEM-34。候选缺省期限仍由 App 决定，SDK 不猜 14 天，也不新增第二个 TTL 字段。
+
+复用候选决定预占、正式 Memory 唯一写口、beforeCommit、版本 CAS 和同 operationId 补交。候选在首次决定或等待授权/持久准备期间到期，禁止新的正式写入；修改目标期限不能复活它。若正式写已经确定生效而候选关联补交失败，重试仍只对账已提交事实，不因后续到期重复副作用或把已提交结果伪装为零。结果无法确认时保留需对账，不以新 operation 重放。
+
+候选自身到期使用 `MEMORY_CANDIDATE_EXPIRED` 稳定码；先核当前动作/分类/范围授权，再报告该状态，不让无权调用方从期限错误获知条目事实。内部对账授权只免除已到期的时间条件，仍要求当前动作与分类、来源批准、Session 和 grant 有效；只有正式唯一写口确认同输入同操作已提交，才可返回其旧回执，所有新提交仍执行完整生命周期检查和最后的候选期限检查。
+
+本片仅改 candidates 的期限复核及必要的窄口接线、聚焦真实 Node/故障/取消测试；不改 Runtime 槽、策略晋升规则、来源模型或新提炼流程。先复现过期候选更换 meta 的公开入口反例，再证明正常接受、三个决定入口、等待期间到期及已提交补账语义。统筹维护 Contract/公开快照，执行位不更改全局时钟或放宽期限。
+
 ### S1 并行职责：分类与策略计算
 
 分类载体为 `meta.classification = { scenes: string[], lifecycle: string, extra? }`，类型继续只存 `meta.kind`。字典声明 scenes/kinds/lifecycles 与可选维度的稳定 ID、label、enabled/default，生命周期值映射 session/expiry/persistent；附加维度声明 one/many。显示名变化不换 ID。停用值退出任务读取、形成、新保存和晋升，原件仍可授权管理读取、删除或由人改类；不自动删除或映射成 common。未知存量分类不暗填默认。
