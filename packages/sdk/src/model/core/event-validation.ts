@@ -39,7 +39,7 @@ const handling = fields({
 const payloads = {
   "model-reported": fields({ model: text }),
   prompt: fields({ role: oneOf("system", "user"), text, atMs: number }, {
-    steerId: text, source: oneOf("person", "app", "peer"), about: text, key: text,
+    steerId: text, source: oneOf("person", "app", "peer"), about: text, key: text, acceptedAtMs: number,
     carried: fields({}, { from: text }),
   }),
   "text-delta": fields({ text }),

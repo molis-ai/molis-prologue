@@ -190,6 +190,8 @@ export type ModelEvent =
        * 把它留进队列的那一跑；App 直接排进来的没有 `from`。编号沿用原来那一个。
        */
       carried?: { readonly from?: string };
+      /** 有编号输入首次被 Host 收下的时刻；跨 Run 不变。旧 carried 无法证明时省略。 */
+      acceptedAtMs?: number;
       /**
        * 这一轮**什么时候**说的，按 Host 的钟。
        *

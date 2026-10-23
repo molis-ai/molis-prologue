@@ -42,8 +42,10 @@ export interface QueuedInput {
   readonly source: SteerSource;
   readonly key?: string;
   readonly about?: string;
-  /** 收下它的时刻（Host 的钟）：一跑里收下的那一刻，或 App 交给会话的那一刻。带进去又回来也不变。 */
+  /** 既有队列展示时间；旧 carried 恢复可能只有搬运时间，原件时间以 acceptedAtMs 为准。 */
   readonly atMs: number;
+  /** 原件首次被 Host 收下的时刻；无法证明的旧记录省略。 */
+  readonly acceptedAtMs?: number;
   /**
    * 留下它的那一跑：它在那一跑里没被读到。`applied` 分清「一直在队里」和「进了上下文没等到回复」。
    * App 直接交来、还没进过任何一跑的没有这一项。
@@ -63,6 +65,7 @@ export interface SettledInput {
   readonly run?: string;
   /** 离开队列的时刻。 */
   readonly atMs: number;
+  readonly acceptedAtMs?: number;
 }
 
 export interface InputQueueView {
@@ -101,6 +104,7 @@ export type InputRecord =
       readonly about?: string;
       readonly fingerprint?: string;
       readonly atMs: number;
+      readonly acceptedAtMs?: number;
       readonly from?: { readonly run: string; readonly applied: boolean; readonly endedBy: EndedBy };
     }
   | {
@@ -108,6 +112,7 @@ export type InputRecord =
       readonly state: "carried" | "withdrawn";
       readonly atMs: number;
       readonly settledAtMs: number;
+      readonly acceptedAtMs?: number;
       readonly run?: string;
       readonly key?: string;
       readonly fingerprint?: string;
@@ -139,7 +144,8 @@ function isEndedBy(value: unknown): boolean {
 
 function isRecord(value: unknown): value is InputRecord {
   if (!isPlainRecord(value) || typeof value.id !== "string" || value.id.length < 1) return false;
-  const keyed = optional(value.key, isSegment) && optional(value.fingerprint, (one) => typeof one === "string");
+  const keyed = optional(value.key, isSegment) && optional(value.fingerprint, (one) => typeof one === "string")
+    && optional(value.acceptedAtMs, Number.isFinite);
   switch (value.state) {
     case "queued":
       return typeof value.text === "string" && SOURCES.includes(value.source as SteerSource) && keyed
@@ -288,6 +294,7 @@ export function queueDirect(
     ...(input.key === undefined || fingerprint === undefined ? {} : { key: input.key, fingerprint }),
     ...(input.about === undefined ? {} : { about: input.about }),
     atMs,
+    acceptedAtMs: atMs,
   };
   return { next: trim([...records, record], limits.maxRecords), receipt: { inputId, replayed: false } };
 }
@@ -317,11 +324,13 @@ export function withdrawQueued(
 }
 
 function settledFrom(held: Queued, outcome: "carried" | "withdrawn", settledAtMs: number, run?: string): InputRecord {
+  const acceptedAtMs = queuedAcceptedAt(held);
   return {
     id: held.id,
     state: outcome,
     atMs: held.atMs,
     settledAtMs,
+    ...(acceptedAtMs === undefined ? {} : { acceptedAtMs }),
     ...(run === undefined ? {} : { run }),
     ...(held.key === undefined || held.fingerprint === undefined ? {} : { key: held.key, fingerprint: held.fingerprint }),
   };
@@ -393,6 +402,7 @@ export function settleRunInputs(
       const backFromThisRun = existing?.state === "carried" && existing.run === runId;
       if (existing !== undefined && !backFromThisRun) continue;
       if (existing === undefined && sameAsAnother && keyedElsewhere.fingerprint === fingerprint) continue;
+      const acceptedAtMs = receipt.acceptedAtMs ?? (existing?.state === "carried" ? existing.acceptedAtMs : undefined);
       const queued: Queued = {
         id: receipt.steerId,
         state: "queued",
@@ -400,8 +410,9 @@ export function settleRunInputs(
         source: receipt.source,
         ...(receipt.key === undefined || fingerprint === undefined ? {} : { key: receipt.key, fingerprint }),
         ...(receipt.about === undefined ? {} : { about: receipt.about }),
-        // 带进来又没读到的那一条，时刻仍是它最初被收下的那一刻。
-        atMs: existing?.state === "carried" ? existing.atMs : receipt.atMs,
+        // 原件时间已知时即使 carried 记录被裁剪也不变；未知旧记录只保留展示时间。
+        atMs: acceptedAtMs ?? (existing?.state === "carried" ? existing.atMs : receipt.atMs),
+        ...(acceptedAtMs === undefined ? {} : { acceptedAtMs }),
         from,
       };
       if (index >= 0) next.splice(index, 1);
@@ -436,6 +447,7 @@ export function queueParkedAnswer(
     key,
     fingerprint: inputFingerprint(answer.text, "person", undefined),
     atMs: answer.atMs,
+    acceptedAtMs: answer.atMs,
     from: { run: answer.runId, applied: false, endedBy: { state: "failed", code: "RUN_INTERRUPTED" } },
   };
   return trim([...records, record], limits.maxRecords);
@@ -448,6 +460,7 @@ export function carriedOpening(taken: readonly Queued[], startedAtMs: number): r
     role: "user",
     text: one.text,
     atMs: startedAtMs,
+    ...(queuedAcceptedAt(one) === undefined ? {} : { acceptedAtMs: queuedAcceptedAt(one)! }),
     steerId: one.id,
     ...(one.source === "person" ? {} : { source: one.source }),
     ...(one.about === undefined ? {} : { about: one.about }),
@@ -457,7 +470,13 @@ export function carriedOpening(taken: readonly Queued[], startedAtMs: number): r
   return [...prompts, ...taken.map((one): ModelEvent => ({ type: "steer-applied", steerId: one.id }))];
 }
 
+/** Only an old direct queue record (never carried) can derive its origin from atMs. */
+function queuedAcceptedAt(record: Queued): number | undefined {
+  return record.acceptedAtMs ?? (record.from === undefined ? record.atMs : undefined);
+}
+
 function queuedView(record: Queued): QueuedInput {
+  const acceptedAtMs = queuedAcceptedAt(record);
   return Object.freeze({
     inputId: record.id,
     text: record.text,
@@ -465,6 +484,7 @@ function queuedView(record: Queued): QueuedInput {
     ...(record.key === undefined ? {} : { key: record.key }),
     ...(record.about === undefined ? {} : { about: record.about }),
     atMs: record.atMs,
+    ...(acceptedAtMs === undefined ? {} : { acceptedAtMs }),
     ...(record.from === undefined ? {} : { from: Object.freeze({ ...record.from }) }),
   });
 }
@@ -480,6 +500,7 @@ export function inputQueueView(book: InputBook): InputQueueView {
         outcome: one.state,
         ...(one.run === undefined ? {} : { run: one.run }),
         atMs: one.settledAtMs,
+        ...(one.acceptedAtMs === undefined ? {} : { acceptedAtMs: one.acceptedAtMs }),
       }));
     }
   }

@@ -15,6 +15,19 @@
 
 SDK **从不因为排队而自己开跑**。
 
+## 原输入身份与接收时间
+
+2026-10-23 的 Memory 来源消费前置沿本队列主人修复，不增加来源账、槽或版本状态机。真实 Node/回环反例中，原时间 1000 的输入两次 carry 后回执变为 3000；`maxInputRecords:1` 裁掉 carried 记录后，取消回队还把原时间持久改为 2000。另一个真实父模型 `steer-subagent` 调用因缺省来源把派生文字记成了 person。
+
+- **公开字段：** prompt、`InputReceipt`、`QueuedInput`、`SettledInput` 与会话 user 投影增加可选 `acceptedAtMs`，只表示首次 Host 收下原件的时间。现 `atMs` 不改为原时间：prompt 仍为本次 Run 事件时间，settled 仍为离开队列时间，queued 保留既有展示时间。
+- **单一事实：** 新 queue / steer / 停放回答在原接受主人处写入；既有 InputRecord 和 Run prompt 保存同一原值。carry、取消、重启、裁剪后的回队从原记录/事件复制，不读当前钟补造。内容在同一编号下不可变，消费者以 Session＋inputId 去重，不把新 Run 或 `carried.from` 当成独立来源。
+- **旧记录：** 非 carried 的有编号 prompt、从未入 Run 的直接 queued 可由其原 `atMs` 证明接受时间。缺新字段的旧 carried / 从 Run 返回的 queued 不能仅凭其展示时间作证明；无法证明时公开字段省略，后续搬运仍未知。既有历史不重写、来源不倒推。
+- **来源：** SDK 内部模型 `steer-subagent` 明确传 `source:"peer"`，经原数据包装入模；App 公开输入的默认 person 保持。普通 opening messages 没有输入编号，不能仅由 user 角色自证本人原件；`about` 也不自动变成已确认纠正。
+- **范围与非目标：** 仅修改 Session 的输入记录/回执/对话投影、Model prompt 类型与入账校验、Runtime steer/子任务接线，以及对应公开类型快照、测试和合同。不改模型协议、队列许可、撤回/CAS、自动唤醒、来源提炼或 Molis。
+- **四层与验收：** 原身份/来源/时间保真不可配置；无新可替换槽，仍沿现 queue/Run；保留数量由现 session config 控制，带入/撤回由 App UI 决定。真实公开 Runtime＋Node＋回环覆盖直接 steer/queue、两次 carry、取消、重启、记录裁剪、撤回、同键重试及模型 peer 转向；旧字段缺失保持可读且不伪造时间。最后运行类型、相关回归、完整 quality 与独立安装包。
+
+状态：工程验证通过（2026-10-23；Node 24.19.0 / pnpm 11.9.0，仓库声明 Node 24.14.0）。新增真实 Node 专项 10 项、相关 10 文件 102 项通过，含真实 SIGKILL、旧输入缺字段、停放回答及导入/导出；完整 `pnpm quality` 的 67 文件 679 项、API/结构/文档、通用干净包与 Rust 门通过，输入队列专用独立安装包亦通过真实 HTTP/磁盘重开。旧实现原 7 项反例失败，新字段与 peer 修复后通过。真实 Provider 与消费 App 接线不由本片代验。
+
 ## 当前问题与证据
 
 - **没读到的话只剩一句「未确认应用」。** S1 之后，终态时没读到的补充只在下一跑 `history:"session"` 的历史里，以人的原话加一条 `steer-application-unconfirmed` 出现（`context/core/conversation.ts` 的 `historyFromTurns`）。它既不在任何队列里，也没有「要不要处理」的决定点。
@@ -72,7 +85,7 @@ App → startAgentRun({ queued })
 
 - Session（公开）：
   - `queueInput(input: QueuedInputRequest): Promise<QueuedInputReceipt>`，`QueuedInputRequest = { text, key?, source?, about? }`（校验同 S1 的补充：正文非空，键与指向是一个寻址片段，来源三选一），回执 `{ inputId, replayed }`。新铸的编号是 `input-<Runtime id>`，与补充编号同一个身份空间。
-  - `inputQueue(): Promise<InputQueueView>`：`{ carry, queued, settled }`。`queued` 每条 `{ inputId, text, source, key?, about?, atMs, from? }`，`from` 是留下它的那一跑 `{ run, applied, endedBy }`；`settled` 每条 `{ inputId, outcome: "carried" | "withdrawn", run?, atMs }`。
+  - `inputQueue(): Promise<InputQueueView>`：`{ carry, queued, settled }`。`queued` 每条 `{ inputId, text, source, key?, about?, atMs, acceptedAtMs?, from? }`，`from` 是留下它的那一跑 `{ run, applied, endedBy }`；`settled` 每条 `{ inputId, outcome: "carried" | "withdrawn", run?, atMs, acceptedAtMs? }`。
   - `withdrawQueuedInput(inputId)`：排着的撤回；已撤回的再撤回原样成功；带走了的、不认识的报 `SESSION_INPUT_NOT_QUEUED`，零变化。
   - `setQueuedInputCarry("ask" | "auto")`。
   - 装配根用：`knownInputKeys()`（开跑时给控制面的键表起头）；`startRun` 第三个参数 `{ carry?: readonly string[] }`。

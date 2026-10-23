@@ -1,5 +1,5 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import type { ModelEvent } from "../../model/core/index.js";
+import { inputAcceptedAt, type ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType, type TerminalRunState } from "./run.js";
 
 /**
@@ -11,6 +11,7 @@ import { isTerminalEventType, type TerminalRunState } from "./run.js";
 export interface ConversationUserMessage {
   readonly text: string;
   readonly atMs: number;
+  readonly acceptedAtMs?: number;
   readonly steerId?: string;
   /** 不是人说的：应用通知或同伴会话交来的话。缺省是人。 */
   readonly source?: "app" | "peer";
@@ -35,6 +36,7 @@ export type ConversationFact =
       readonly kind: "user";
       readonly text: string;
       readonly atMs: number;
+      readonly acceptedAtMs?: number;
       readonly steerId?: string;
       readonly source?: "app" | "peer";
       readonly unread?: true;
@@ -146,7 +148,9 @@ export function projectConversationTurn(
         continue;
       }
       flushAssistant();
+      const acceptedAtMs = inputAcceptedAt(event);
       const message = Object.freeze({ text: event.text, atMs: event.atMs,
+        ...(acceptedAtMs === undefined ? {} : { acceptedAtMs }),
         ...(event.steerId === undefined ? {} : { steerId: event.steerId }),
         ...(event.source === "app" || event.source === "peer" ? { source: event.source } : {}),
         ...(event.steerId === undefined || read.has(event.steerId) ? {} : { unread: true as const }),
