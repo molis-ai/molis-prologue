@@ -464,3 +464,24 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 2026-10-23 工程验证：整合 main `b266fddf` 后，完整 `pnpm quality` 通过（67 文件 679 项、类型/build/API/结构、干净安装、Rust fmt/clippy）；Memory 专项 31 文件 493 项通过。安装包公开入口实际走无信号零调用、一次 extractor 产生两条未批准候选、重启原操作 replay 与来源撤回拒绝，正式记忆始终零新写。首次公开面检查识别 `MEMORY_META_LIMITS` 已有生产消费者却仍标 experimental，修正该状态与快照后通过；未放宽检查。专项覆盖原 malformed usage 反例，cachedInputTokens 不得大于已知 inputTokens，缺项保留未知。脚本 extractor 与本机 HTTP 不代表真实模型语义质量或 Molis 产品验收。
 
 2026-10-23 统筹整合与复核：合入实际 main `883b8354`，保留运行中展开与有信号提炼的装配、合同及公开入口。新增公开 kind/owner/classify getter 三个反例先红（执行访问器并写库）后绿；复用现 `memoryDataFields` 在入队前拒绝，路由不读取访问器。完整 `pnpm quality` 通过（67 文件 679 项、类型/build/API/结构、干净安装真实 Node/本机 HTTP、Rust fmt/clippy）；全部 `memory-*.test.ts` 30 文件 481 项通过，采用/Registry/Access/Management 四文件 104 项通过。新增干净安装公开包逐页采用、全 App 核验和重启回读，原引用/领域版本保留。Node 实际 24.19.0，仓库声明 24.14.0 警告保留；未修改声明或放宽检查。仍不代表全部旧 Home 自动可采用、任意旧 SDK 拒写、Molis 生产采用、模型收益或用户验收。
+
+
+## S2 版本化策略晋升与可恢复撤销记录
+
+本刀闭合可信 App 策略决定 → 撤销准备 → 原正式 CAS → App 历史回执 → 候选关联。复用 `createRuntime({memoryPromotion})` 实例，不新增槽、注册表、持久表或存储 shape。完整实例必须提供固定 policy/version、decide 与 undo.prepare/record；装配根据此推导 promotionAvailable/undoAvailable，不接受调用方 capability 布尔值。旧仅有 decide 的自动回复门闩仍拒绝，Agent 最终回复自动管道不恢复。Molis 的来源、assisted 配方和现有 ledger 接线另行验收。
+
+`decide` 只收到当前获准的 canonical 候选、预期创建/替换、原 operation 身份及由 SDK Source Port 解析的完整有界原件；新自动决定必须有可信来源。它返回 promote 或 hold，hold 抛明确拒绝且不占用候选。来源引用相等不证明语义 explicit，独立重复按 eventId 而非重试/版本计数；是否满足产品规则由版本化 App 实现决定，模型无批准入口。调用 by 必须与实际实例一致，新策略不能接管旧未提交决定。
+
+`undo.prepare` 在唯一正式写主人内收到 exact before（替换时）与 after、固定候选/原版本/operation/策略身份。它须沿 App 现有历史/撤销主人幂等持久准备，不可凭 SDK 返回一个 capability 标记。准备前复核当前候选和正式目标许可、期限与 signal；准备后再次复核来源，再经现联合候选/正式授权和同次时钟检查，最后 signal 与原 storage at CAS。异步 App 准备与 SDK 提交不是跨库原子事务：准备失败零正式提交；准备后取消/撤权可能留下 App 的未应用准备，不能宣称 App 零写或删除潜在并发提交。
+
+正式写确认后 `undo.record` 接收已提交 canonical entry 和同一决定身份，必须幂等保存实际版本、历史与逆操作，返回匹配 operation/candidate/策略/entry 引用及版本、非空 changeId 的无正文回执。SDK 校验回执后才完成候选关联。回调能力不能证明任意 App 真的持久化，真实消费者须以自己的现役 ledger/公开 undo 验证。错回执、记录失败或提交后取消明确报告 `MEMORY_PROMOTION_RECORD_PENDING`，只带已提交引用/版本和操作身份，不以取消伪称零写；同操作重启可补账。
+
+已提交原操作由正式唯一写主人识别后，只走当前权限、record 与关联恢复；不重新运行 decide/prepare，不把新策略版本或来源撤回当作新批准。尚未提交的原决定仍须原策略与当前来源、期限、权限。后来人工编辑导致版本变化时保持冲突，禁止用后继正文补原自动历史，也不自动撤销后继版本。显式撤销由 App 根据回执的 applied version 经现正式 CAS 命令完成；本刀不新增 SDK 历史或 undo API。未决决定仍用既有 reconcileDecision，不宣称完整遗忘。
+
+允许路径为 memory/core 的策略实例合同/候选衔接/正式提交窄口、composition 的装配与能力推导、公开类型出口/快照、现 Memory README/提炼需求/执行队列和对应测试。硬边界为唯一写主人、当前授权/来源/期限/取消、CAS、已提交重放与无假回执；App 可替换 decide 与现有历史 Port，配置矩阵和批准规则，用户撤销选择归 App。真实 Node 公开 Runtime 验证创建/替换、hold 零占用、缺装配、准备/记录故障、重启并发、撤权/来源撤回/到期/取消及版本保护的公开撤销；完整 quality 与干净安装验证。无模型调用，不操作真实 Home。
+
+稳定拒绝/待补码需要扩展现 kernel 错误闭集；将完整代码类型与运行时集合职责移至同目录 `error-codes.ts`，`error.ts` 保留实例和安全编解码。公开出口不变，原代码集合/顺序保持，只新增晋升 held/pending 两码；不放宽文件粒度门。
+
+新自动决定的最终拟写 meta.basis 必须为 explicit 或 repeated；缺失/inferred 留待审，不补默认标签。App 可在 promote/settleInto 的 change.meta 提供经本次版本化 decide 核准的依据；字符串不自证，完整来源和语义判断仍执行。原已提交操作只补账，不把新准入要求追溯为新批准。decide 只读且支持 signal，不产生 App 业务副作用。
+
+2026-10-23 工程验证：新增 22 项公开 Runtime + 真 Node 晋升专项通过，Memory/Registry 34 文件 552 项通过且无 skip；完整 `pnpm quality` 通过（67 文件 679 项稳定回归、类型/build/API/结构/文档、干净安装真实 Node/本机 HTTP、Rust fmt/clippy）。干净包实际执行准备持久化、正式提交后记录失败、重启后原操作补账、新策略/来源撤回不重复批准，以及按已应用版本公开 CAS 撤销。真实交错证明 record 等待中人工编辑保持后继版本，原操作返回待对账且重启不能拿后继正文补原历史。Node 实际 24.19.0，仓库声明 24.14.0 的警告保留；未更改声明或放宽检查。App 历史用隔离文件实现，未验 Molis 真实 ledger/assisted 接线、模型语义收益或用户体验，未调用模型、未操作真实 Home。

@@ -853,6 +853,7 @@ export type {
   MemorySourcePort,
   CandidateRowStore,
   MemoryPromotionLatch,
+  MemoryPromotionIdentity, MemoryPromotionRequest, MemoryPromotionPreparation, MemoryPromotionApplied, MemoryPromotionReceipt, MemoryPromotionPendingError,
   MemoryApproval,
   MemoryEntry,
   MemoryInput,

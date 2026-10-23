@@ -147,6 +147,7 @@ export interface MemoryAccess {
   checkCommitted(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
   /** One formal dispatch: source gate has finished; authorization and both lifetimes close together. */
   checkCandidateCommit(request: MemoryAccessRequest, candidate: MemoryAccessRequest, expiresAtMs?: number): Promise<void>;
+  checkCandidateCommitted(request: MemoryAccessRequest, candidate: MemoryAccessRequest): Promise<void>;
   checkMany(requests: readonly MemoryAccessRequest[]): Promise<readonly (ResolvedMemoryPolicy | undefined)[]>;
 }
 
@@ -322,6 +323,10 @@ export function createMemoryAccess(input: {
         || request.target.ref.kind !== "memory" || candidate.target.ref.kind !== "memory-candidate") denied();
       await checkMany([request, candidate], false, expiresAtMs);
     },
+    checkCandidateCommitted: async (request: MemoryAccessRequest, candidate: MemoryAccessRequest) => {
+      if (request.action !== "promote" || candidate.action !== "promote" || request.target.ref.kind !== "memory" || candidate.target.ref.kind !== "memory-candidate") denied();
+      await checkMany([request, candidate], true);
+    },
     checkMany: (requests: readonly MemoryAccessRequest[]) => checkMany(requests),
   });
 }
@@ -333,7 +338,7 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   context: undefined, readAction: "read", assertAvailable: unavailable, assertManagement: unavailable,
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
   prepareNew: unavailable, prepareAdoption: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(), authorizeManagement: async () => unavailable(), authorizeAdoption: async () => unavailable(),
-  check: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkMany: async () => unavailable(),
+  check: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkCandidateCommitted: async () => unavailable(), checkMany: async () => unavailable(),
 });
 
 export function memoryAccessTarget(entry: {

@@ -53,7 +53,7 @@ describe("移除自动晋升（真实 Node Host 和磁盘，脚本化模型协�
       app: APP, host,
       ...(legacy === "extraction"
         ? { config: { memory: { extraction: true } } }
-        : { config: { memory: { extraction: false } }, memoryPromotion: { policy: "old-policy", version: 1, decide } }),
+        : { config: { memory: { extraction: false } }, memoryPromotion: { policy: "old-policy", version: 1, decide } as unknown as import("../src/index.js").MemoryPromotionLatch }),
     })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
     expect(decide).not.toHaveBeenCalled();
     expect(probe).toEqual({ prepared: 0, executed: 0 });

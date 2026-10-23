@@ -101,3 +101,8 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 `memory-extractor` 的候选形成沿 [S2 有信号形成短合同](../../../../docs/slices/memory-strategy.md#s2-有信号形成一次提取固定槽位与持久候选)：App 决定触发、固定目标槽位和来源引用，SDK 复核权限并解析完整原件，一次提取后逐槽委托现役 propose。无信号零来源/模型读取；模型只能产草稿，不能批准或扩大分类/范围。形成上限由 `config.memory.formation` 配置，原件身份、秘密、当前授权和取消门不可配置掉。重放只保证固定槽位，额外模型调用如实计量；候选 TTL 和用户选择归 App。相关旧记忆/候选的 canonical context 接入、语义质量和 assisted 仍须后续闭环，不以本片替代。
 
 App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds / goals，复用 MemoryCallerContext 的字段与有界校验。Run 在首个 await 前深快照并计入幂等指纹；模型查询不能改写，子任务只继承父冻结范围并继续服从自身角色，当前授权仍在使用前核验。恢复只沿既有配方回执，详见 [Run 适用事实合同](../../../../docs/slices/memory-strategy.md#s3run-的可信适用事实)。
+
+
+## 策略晋升与撤销记录
+
+`memoryPromotion` 是可信 App 装配的版本化策略和历史 Port：`decide` 只判断 SDK 解析的来源与 canonical 候选，`undo.prepare` 在正式 CAS 前准备真实逆操作，`undo.record` 在确认提交后保存历史并返回匹配引用/版本的回执。完整实例才可开启矩阵 promote；hold 不占用候选，没有来源不能新自动批准。已提交同操作重试只补记录和关联，保留当前授权及版本门；取消或补账失败不抹去已提交事实。App 沿现有 ledger 和公开 CAS 撤销，后继人工编辑不得被覆盖。它不恢复旧 assistant 回复自动写入，也不新增 SDK 历史表。可换的是产品规则与 App 历史实现；来源、内容、权限、期限、CAS 和回执检查不可配置掉，配方与用户撤销仍归 App。详见 [策略晋升短合同](../../../../docs/slices/memory-strategy.md#s2-版本化策略晋升与可恢复撤销记录)。

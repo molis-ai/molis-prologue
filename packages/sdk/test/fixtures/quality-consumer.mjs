@@ -236,6 +236,7 @@ try {
   await checkInstalledRunComposition();
   await checkInstalledFormation();
   await checkInstalledAdoption();
+  await checkInstalledPolicyPromotion();
   console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall and shared opening budgets passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
 
@@ -567,4 +568,47 @@ async function checkInstalledAdoption() {
     assert.equal(restored.text, legacy.text); assert.equal(restored.version, 3);
     assert.deepEqual(restored.meta.classification, { scenes: ['review'], lifecycle: 'durable' });
   } finally { await adopted.shutdown(); }
+}
+
+
+async function checkInstalledPolicyPromotion() {
+  const original = { eventId: 'installed-person', version: '1', speaker: { kind: 'person', id: owner.owner },
+    derivation: 'original', occurredAtMs: 1, text: 'For this project I prefer pnpm.' };
+  const appliedFile = join(process.cwd(), 'promotion-existing-history.json');
+  let version = 1, current = true, failRecord = true, calls = 0;
+  const openPromotion = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+    host: createNodeHost({ storageRoot: join(process.cwd(), 'promotion-store') }), memoryAuthority,
+    config: { memory: { ...memoryPolicy, preset: 'assisted', matrix: { default: { ...memoryPolicy.matrix.default,
+      actions: [...memoryPolicy.matrix.default.actions, 'promote'], write: { approval: 'person-or-policy' } } } } },
+    memorySources: { resolve: async () => current ? [original] : [], check: async () => current },
+    memoryPromotion: { policy: 'installed-preference', version,
+      decide: async request => { calls += 1; assert.deepEqual(request.sources, [original]); return 'promote'; },
+      undo: {
+        prepare: async ({ signal, ...request }) => { writeFileSync(appliedFile, JSON.stringify({ prepared: request })); },
+        record: async ({ signal, entry, ...identity }) => {
+          if (failRecord) throw new Error('App history interrupted');
+          const prior = JSON.parse(readFileSync(appliedFile, 'utf8'));
+          assert.equal(prior.prepared.operationId, identity.operationId);
+          const receipt = { ...identity, entry: { ref: entry.ref, version: entry.version }, changeId: 'app-change-1' };
+          writeFileSync(appliedFile, JSON.stringify({ ...prior, entry, receipt })); return receipt;
+        },
+      },
+    } });
+  let promoted = await openPromotion();
+  try {
+    const candidate = await promoted.memoryCandidates.propose({ ...owner, text: 'Use pnpm', origin: 'person preference', meta: { basis: 'explicit' },
+      sources: [{ eventId: original.eventId, version: original.version }] }, { expectedVersion: 0, operationId: 'installed-draft' });
+    const policy = { policy: 'installed-preference', version: 1 }, condition = { expectedVersion: 1, operationId: 'installed-promote' };
+    await assert.rejects(promoted.memoryCandidates.promote(candidate.ref, policy, condition), { code: 'MEMORY_PROMOTION_RECORD_PENDING' });
+    await promoted.shutdown(); version = 2; current = false; failRecord = false; promoted = await openPromotion();
+    await promoted.memoryCandidates.hydrate([owner]);
+    const entry = await promoted.memoryCandidates.promote(candidate.ref, policy, condition);
+    assert.equal(calls, 1); assert.equal(entry.version, 1);
+    assert.equal((await promoted.memoryCandidates.get(candidate.ref)).state, 'promoted');
+    const applied = JSON.parse(readFileSync(appliedFile, 'utf8'));
+    assert.deepEqual(applied.receipt.entry, { ref: entry.ref, version: 1 });
+    await promoted.memory.remove(entry.ref, { expectedVersion: applied.receipt.entry.version, operationId: 'installed-undo' });
+    await promoted.shutdown(); promoted = await openPromotion(); await promoted.memory.hydrate([owner]);
+    assert.equal(await promoted.memory.get(entry.ref), undefined);
+  } finally { await promoted.shutdown(); }
 }

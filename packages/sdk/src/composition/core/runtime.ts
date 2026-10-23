@@ -1214,7 +1214,7 @@ export interface CreateRuntimeInput {
   readonly vectorRecall?: VectorBackend;
   /** One counter for actual context wrappers, compaction and per-request memory limits. */
   readonly contextTokenCounter?: TokenCounter;
-  /** @deprecated 旧自动晋升入口已停用；显式提供时装配失败。 */
+  /** Versioned App policy and durable undo journal; no assistant-reply automation. */
   readonly memoryPromotion?: MemoryPromotionLatch;
   /** 当前使用方、分类和 scope grant；查询不能自行构造这些许可。 */
   readonly memoryAuthority?: MemoryAuthority;

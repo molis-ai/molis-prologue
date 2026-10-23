@@ -52,7 +52,7 @@ describe("伪标记中和", () => {
   });
 });
 
-const latch = (verdict: "promote" | "hold" | "discard" | Error): MemoryPromotionLatch & { calls: number } => {
+const latch = (verdict: "promote" | "hold" | "discard" | Error) => {
   const held = {
     policy: "molis.auto-notes",
     version: 2,
@@ -78,7 +78,7 @@ describe("旧自动晋升配置明确拒绝", () => {
       const host = createMemoryHost({}, probe);
       const commit = vi.spyOn(host.storage, "commit");
       const commitBatch = vi.spyOn(host.storage, "commitBatch");
-      await expect(createRuntime({ app: APP, host, memoryPromotion: gate }))
+      await expect(createRuntime({ app: APP, host, memoryPromotion: gate as unknown as MemoryPromotionLatch }))
         .rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
       expect(gate.calls).toBe(0);
       expect(probe.prepareCount ?? 0).toBe(0);
@@ -90,7 +90,7 @@ describe("旧自动晋升配置明确拒绝", () => {
   it("extraction:false 不会让旧 promotion 配置悄悄生效或被忽略", async () => {
     const gate = latch("promote");
     await expect(createRuntime({
-      app: APP, host: createMemoryHost(), config: { memory: { extraction: false } }, memoryPromotion: gate,
+      app: APP, host: createMemoryHost(), config: { memory: { extraction: false } }, memoryPromotion: gate as unknown as MemoryPromotionLatch,
     })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
     expect(gate.calls).toBe(0);
   });

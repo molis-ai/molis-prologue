@@ -28,13 +28,13 @@ function fixedMemoryRef(ref: ExactRef<"memory">): ExactRef<"memory"> {
 /** Conditional mutations share the record owner queue and commit guard. */
 export class MemoryMutations {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess, private readonly action: "save" | "accept" | "promote",
-    private readonly candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest) => Promise<void>; readonly creationId?: string }) {}
+    private readonly candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void>; readonly creationId?: string }) {}
   private checkCommitted = async (request: MemoryAccessRequest): Promise<void> => {
     if (this.candidate !== undefined && (this.action === "accept" || this.action === "promote")) await this.access.checkCommitted(request);
     else await this.access.check(request);
   };
-  private beforeCommit = (guard: () => Promise<void>, request: MemoryAccessRequest): (() => Promise<void>) => async () => {
-    if (this.candidate !== undefined) await this.candidate.beforeNewCommit(request);
+  private beforeCommit = (guard: () => Promise<void>, request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }): (() => Promise<void>) => async () => {
+    if (this.candidate !== undefined) await this.candidate.beforeNewCommit(request, transition);
     else await guard();
   };
   prepareMemoryChange = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions) => {
@@ -115,7 +115,7 @@ export class MemoryMutations {
     let next = prepared.next;
     let storageAt: number | undefined;
     try {
-      storageAt = await this.records.save(next, { expectedAt: found.at ?? 0, lastOperation, beforeCommit: this.beforeCommit(guard, prepared.authorization),
+      storageAt = await this.records.save(next, { expectedAt: found.at ?? 0, lastOperation, beforeCommit: this.beforeCommit(guard, prepared.authorization, { before: found.entry, after: next }),
         ...(deletedIdentity === undefined ? {} : { deletedIdentity }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
         ...(next.tombstoned || this.records.creations.get(ref.id) === undefined ? {} : { creationInput: this.records.creations.get(ref.id)! }) });
@@ -265,7 +265,7 @@ export class MemoryMutations {
         let storageAt: number | undefined;
         try {
           storageAt = await this.records.save(entry, { expectedAt: 0, beforeCommit: this.beforeCommit(guard,
-            { action: this.action, target: memoryAccessTarget(entry), writeMode: request.mode ?? "append" }), ...(creationInput === undefined ? {} : { creationInput }),
+            { action: this.action, target: memoryAccessTarget(entry), writeMode: request.mode ?? "append" }, { after: entry }), ...(creationInput === undefined ? {} : { creationInput }),
             ...(lastOperation === undefined ? {} : { lastOperation }),
             ...(signal === undefined ? {} : { signal }) });
         } catch (error) {
