@@ -18,6 +18,8 @@
 
 公开协议缝使用的 `ToolSpec`、`WireMessage` 与 `ProtocolAdapter` 一同经模块 API 和 SDK 根入口提供类型；消费者无需深导入才能声明规范工具和消息。它们是已有协议合同的命名类型，不是原始 Provider 帧读取入口。
 
+有输入身份的 app prompt 可保留 `original:{text,source:"person"}`，仅作原件投影；普通 opening 和 peer 不可伪造原件身份。输入身份主人统一校验、固定与指纹化该字段；模型协议仍只消费外层正文，原件不另加到请求。来源声明不等于授权。持久格式与导入由 Session 负责，见[混合补充合同](../../../../docs/slices/input-queue.md#混合补充的本人原件)。
+
 ## 可配与可换
 
 `decodeJsonOutput` 只解码 JSON 语法；围栏容忍由调用方显式选择。它返回可区分的成功/失败，不能代替 schema 或领域校验。Function 和 Model 使用同一格式解码入口，外部领域校验继续由 Function validators 或消费 App 执行。

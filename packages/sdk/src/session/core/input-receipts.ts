@@ -1,9 +1,10 @@
 import type {
   InputHandlingItem,
   ModelEvent,
+  InputOriginal,
   SteerSource,
 } from "../../model/core/index.js";
-import { inputAcceptedAt } from "../../model/core/index.js";
+import { inputAcceptedAt, snapshotInputOriginal } from "../../model/core/index.js";
 import { isTerminalEventType, type TerminalRunState } from "./run.js";
 
 /**
@@ -22,6 +23,7 @@ export interface InputReceipt {
   readonly steerId: string;
   readonly text: string;
   readonly source: SteerSource;
+  readonly original?: InputOriginal;
   /** 该输入在本 Run 的事件时刻，按 Host 的钟。 */
   readonly atMs: number;
   /** 原件首次接受时间；旧 carried 无法证明时省略，不能拿 atMs 当替代。 */
@@ -100,6 +102,7 @@ export function projectInputReceipts(events: readonly ModelEvent[]): readonly In
         steerId: event.steerId,
         text: event.text,
         source: event.source ?? "person",
+        ...(event.original === undefined ? {} : { original: snapshotInputOriginal(event.original, event.source, "SESSION_INPUT_INVALID")! }),
         atMs: event.atMs,
         ...(acceptedAtMs === undefined ? {} : { acceptedAtMs }),
         ...(event.key === undefined ? {} : { key: event.key }),

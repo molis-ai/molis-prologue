@@ -94,7 +94,8 @@ if (withProgress) {
     });
   });
   if (mode === "steer") {
-    await control.steer({ text: "Keep the existing tests unchanged." });
+    await control.steer({ text: "Keep the existing tests unchanged.", source: "app",
+      original: { text: "PERSON_RAW_BEFORE_SIGKILL", source: "person" } });
     await control.steer({ text: "This supplement is not my answer to the question." });
   }
 }

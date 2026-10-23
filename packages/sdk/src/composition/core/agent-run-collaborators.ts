@@ -7,11 +7,11 @@
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isDefaultExecutor } from "../../character/core/index.js";
 import { createSubagentTracker } from "../../orchestration/core/index.js";
-import { assertParamsSupported } from "../../model/core/index.js";
+import { type ModelEvent, assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
 import { createPrologueError, mintRef, isPrologueError } from "../../kernel/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
-import { createAgentControl, createInputHandling, createTodoList } from "../../agent/core/index.js";
+import { type SteerInput, createAgentControl, createInputHandling, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
 import { createSubagentWriteback } from "./subagent-writeback.js";
 import { acceptSessionInjection } from "./session-injection.js";
@@ -118,6 +118,7 @@ export function wireRunCollaborators(
   });
   for (const one of carried) inputHandling.noteApplied(one.inputId);
   const control = createAgentControl(frozen, {
+    maxInputOriginalChars: runtimeConfig.session.maxInputOriginalChars,
     onStop: () => {
       void runCells.requestRunCancel();
     },
@@ -127,13 +128,7 @@ export function wireRunCollaborators(
       if (control.shouldStop() || isTerminalRunState(launch.run.state) || !runCells.emitToRun || !runCells.flushRunProgress) {
         throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this steer could be accepted; keep the input for a new run.");
       }
-      runCells.emitToRun({
-        type: "prompt", role: "user", text: input.text, atMs, acceptedAtMs: atMs, steerId,
-        // 缺省是人：账上只在不是人说的时候写来源，人的那一条和以前一样。
-        ...(input.source === undefined || input.source === "person" ? {} : { source: input.source }),
-        ...(input.about === undefined ? {} : { about: input.about }),
-        ...(input.key === undefined ? {} : { key: input.key }),
-      });
+      runCells.emitToRun(acceptedSteerPrompt(steerId, input, atMs));
       await runCells.flushRunProgress();
     },
     onSteerApplied: (steerId) => {
@@ -387,4 +382,15 @@ export function wireRunCollaborators(
   };
 
   return { control, inputHandling, evidence, judgeAgainstObjective, todo, invoker, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
+}
+
+/** Persist the accepted input, including its original, without adding that original to model text. */
+function acceptedSteerPrompt(steerId: string, input: SteerInput, atMs: number): Extract<ModelEvent, { type: "prompt" }> {
+  return {
+    type: "prompt", role: "user", text: input.text, atMs, acceptedAtMs: atMs, steerId,
+    ...(input.source === undefined || input.source === "person" ? {} : { source: input.source }),
+    ...(input.about === undefined ? {} : { about: input.about }),
+    ...(input.key === undefined ? {} : { key: input.key }),
+    ...(input.original === undefined ? {} : { original: input.original }),
+  };
 }

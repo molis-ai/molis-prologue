@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { inputFingerprint, type ModelTarget, type SteerSource } from "../../model/core/index.js";
+import { inputFingerprint, snapshotInput, DEFAULT_INPUT_ORIGINAL_CHARS, type InputOriginal, type ModelTarget, type SteerSource } from "../../model/core/index.js";
 import type { FrozenStart } from "./start-input.js";
 
 /**
@@ -39,6 +39,8 @@ export interface SteerInput {
   readonly key?: string;
   /** 谁说的。缺省是人；`app`、`peer` 以数据入模，不冒充人说的话。 */
   readonly source?: SteerSource;
+  /** App-attested person original; requires source:app and does not grant source access. */
+  readonly original?: InputOriginal;
   /** 这一条针对的那条旧输入（例如纠正）。只记在账上。 */
   readonly about?: string;
 }
@@ -179,11 +181,6 @@ export interface AgentControl {
   assertRetryable(): void;
 }
 
-const STEER_SOURCES: readonly SteerSource[] = ["person", "app", "peer"];
-
-/** 和开始输入的幂等键同一条规则：一个寻址片段。 */
-const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
-
 const TERMINAL: readonly AgentControlState[] = [
   "stopped",
   "cancelled",
@@ -222,6 +219,8 @@ export function createAgentControl(
     readonly onSleep?: (ms: number) => Promise<{ readonly nowMs: number }>;
     /** 一次能睡多久。不给就是不许睡。 */
     readonly maxSleepMs?: number;
+    /** Admission bound for original text; Runtime uses config.session. */
+    readonly maxInputOriginalChars?: number;
   },
   /**
    * 开跑时就有的事实。装配根给：
@@ -421,26 +420,10 @@ export function createAgentControl(
 
     steer(submitted): Promise<SteerReceipt> {
       // 队列与异步落账共用提交时的值，不保留调用方可变对象。
-      const input: SteerInput = { ...submitted };
-      const { text } = input;
       assertLive("steered");
-      if (typeof text !== "string" || text.trim() === "") {
-        throw createPrologueError("AGENT_CONTROL_INVALID", "A steer needs something to say.");
-      }
-      const source = input.source ?? "person";
-      if (!STEER_SOURCES.includes(source)) {
-        throw createPrologueError("AGENT_CONTROL_INVALID", `A steer comes from a person, an app or a peer; "${String(source)}" is none of them.`);
-      }
-      // 键与指向都要当得了寻址片段：它们会落进账，也会被 App 拿来对回自己的记录。
-      for (const [field, value] of [["key", input.key], ["about", input.about]] as const) {
-        if (value !== undefined && (typeof value !== "string" || !SEGMENT.test(value))) {
-          throw createPrologueError(
-            "AGENT_CONTROL_INVALID",
-            `A steer ${field} must be one addressable segment (letters, digits, and ".", "_", "~", "-").`,
-          );
-        }
-      }
-      const fingerprint = inputFingerprint(text, source, input.about);
+      const input = snapshotInput(submitted, "AGENT_CONTROL_INVALID", hooks?.maxInputOriginalChars ?? DEFAULT_INPUT_ORIGINAL_CHARS);
+      const { text, source } = input;
+      const fingerprint = inputFingerprint(text, source, input.about, input.original);
       if (input.key !== undefined) {
         const earlier = keyed.get(input.key);
         if (earlier !== undefined) {

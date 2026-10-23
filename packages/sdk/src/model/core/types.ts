@@ -128,6 +128,12 @@ export interface TodoItem {
 /** 一条补充要求是谁说的。缺省是人。 */
 export type SteerSource = "person" | "app" | "peer";
 
+/** App-attested person text behind an app input; a source declaration, never an authorization. */
+export interface InputOriginal {
+  readonly text: string;
+  readonly source: "person";
+}
+
 /** 模型怎么处理一条输入。闭集；每一种该带什么见第三刀合同。 */
 export type InputTreatment =
   | "apply-now" | "later-step" | "new-task" | "needs-clarification"
@@ -181,6 +187,8 @@ export type ModelEvent =
        * 这两样以数据入模，**不冒充人说的话**。
        */
       source?: SteerSource;
+      /** Preserved original for an identified app input; not additional model content. */
+      original?: InputOriginal;
       /** 这一条针对的那条旧输入（例如纠正）。只记在账上，引擎不替 App 解释。 */
       about?: string;
       /** App 交来的幂等键。同键同内容只算一次。 */

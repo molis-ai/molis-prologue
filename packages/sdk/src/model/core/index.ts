@@ -14,6 +14,7 @@ export type {
   ResourceBinding,
   StartRunInput,
   SteerSource,
+  InputOriginal,
   StreamParser,
   TodoItem,
   TodoState,
@@ -129,6 +130,6 @@ export {
 export { DEFAULT_IMAGE_LIMITS, type ImageLimits } from "./image.js";
 
 export type { TypeSafeRequest, TypeSafeOutcome, TypeSafeAdapter } from "./typesafe.js";
-export { inputAcceptedAt, inputFingerprint } from "./input-identity.js";
+export { inputAcceptedAt, inputFingerprint, snapshotInput, snapshotInputOriginal, validInputOriginal, DEFAULT_INPUT_ORIGINAL_CHARS } from "./input-identity.js";
 
 export { isModelEvent } from "./event-validation.js";

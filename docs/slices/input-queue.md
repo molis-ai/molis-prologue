@@ -28,6 +28,21 @@ SDK **从不因为排队而自己开跑**。
 
 状态：工程验证通过（2026-10-23；Node 24.19.0 / pnpm 11.9.0，仓库声明 Node 24.14.0）。新增真实 Node 专项 10 项、相关 10 文件 102 项通过，含真实 SIGKILL、旧输入缺字段、停放回答及导入/导出；完整 `pnpm quality` 的 67 文件 679 项、API/结构/文档、通用干净包与 Rust 门通过，输入队列专用独立安装包亦通过真实 HTTP/磁盘重开。旧实现原 7 项反例失败，新字段与 peer 修复后通过。真实 Provider 与消费 App 接线不由本片代验。
 
+## 混合补充的本人原件
+
+2026-10-23 Memory 来源消费前置：App 把本人补充与文件、@引用等材料合成 `source:"app"` 正文时，来源消费仍需精确读取本人原文。沿既有输入身份、InputBook 与 Run prompt 保存原件，不新增来源账、正文表、槽或形成路径。
+
+- **公开输入：** `SteerInput`、`QueuedInputRequest` 可带 `original:{text,source:"person"}`，仅允许外层显式 `source:"app"`。这是可信 App 的来源声明，不是 SDK 证明了真人或授予 Memory 权限；消费 App 仍须由其 Host 核验。纯 person 输入缺省行为不变，peer 不能附原件，模型系统工具不接此字段。
+- **身份与快照：** 原件与外层正文共用同一个 Session/inputId、首次 `acceptedAtMs`，不另铸原件版本。接收前复制并冻结普通数据，拒绝访问器；有原件时同键指纹包含原文与来源，缺省沿旧算法。同键换原件冲突，零接收/零写。原件不是语义 explicit 证明，`about` 不解释为纠正。
+- **保存与复制：** queued 记录、Run prompt、InputReceipt 和用户对话投影保留原件；carry、取消、重启及 InputBook 裁剪后由 prompt 重建 queued 都只复制。carried/withdrawn/delivered 的 InputBook 终态记录仍无正文。旧无原件数据不猜、不补，精确定位入口不变。
+- **入模边界：** 仍只发送外层 text/source，原件不额外进 TakenSteer、模型消息、摘要或工具参数；回执持有原件不等于模型另读一次。现 grant、撤回、CAS 和读取许可不变。
+- **有界配置：** 唯一 `config.session.maxInputOriginalChars` 默认 100000，沿 Session 与 Agent 控制面装配；只限制新接收的原件，不改变既有外层正文限制。超限拒绝、不截断；下调限额不损坏已接受记录的读取。默认来自当前最长消费输入，App 可调整；原身份、来源限制和不额外入模不可关闭，UI 仍归 App。
+- **格式保护：** 仅含原件的 InputBook 安全体用 `{formatVersion:2,inputRecords}`，Run 账用 `{formatVersion:2,events}`；新读者兼容旧 `{records}` / events 数组，未知版本拒绝。含原件的 Session 导出用 version 2，新读者兼容 version 1，version 1 不接受偷带原件。无原件仍沿旧格式，不迁移历史。旧包相关 carry/recovery/import 因不识别正文格式而拒绝，避免读改写丢原件；不声称所有旧 SDK 无关写都停止，不借 App ledger 保证其它 SDK 消费者。
+- **范围：** Model 类型、输入身份/校验；Agent control；Session input-queue/queued-inputs/input-receipts/conversation/export；Runtime config 与既有输入装配；必要公开导出/API 快照和测试；本文、三个模块 README、唯一队列。不改 Memory formation、Provider、Host 或消费 App。
+- **验收：** 真实公开 Runtime、Node、HTTP 覆盖 steer/queue、两次 carry、取消、裁剪 fallback、重启/进程中断、撤回、key 冲突、深快照、peer/非法/超限零写、外层模型正文与原件分离、导入导出。实际上一版包验证相关读改写/恢复/导入拒绝且持久原件不变；完整 quality 与干净安装验证后才称工程通过，不代消费 App/真实模型/真人验收。
+
+本刀工程验证通过（2026-10-23）：真实 Node/HTTP 6 项、既有输入队列与强杀恢复 13 项、完整 quality 684 项及干净安装通过。实际 PR92 包对队列读写/设置、Run 回放/导出、v2 导入拒绝，6 入口零提交；其中断恢复会先取消 1 个独立 Pending，再拒绝新事件封套，InputBook/Run 原件字节未变，新包仍能恢复。运行环境 Node 24.19.0（仓库声明 24.14.0）、pnpm 11.9.0；真实 Provider、消费 App 采用和真人验收未运行。
+
 ## 按输入身份定位原件
 
 2026-10-23 Memory 来源消费前置：Molis 以 actor/Session/inputId/version 识别独立原件，不能把 Run/job 当作来源身份。当前 `inputQueue()` 只投影 queued/carried/withdrawn，直接补充到 Run 的带键输入已由同一本 InputBook 的 delivered 记录保存归属，但未公开；消费 App 因此无法在重启后精确重读，只有遍历整条会话或另造索引。当前必须的是公开现有定位事实，不是新建存储或更改形成策略。

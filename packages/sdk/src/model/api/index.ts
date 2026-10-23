@@ -13,6 +13,7 @@ export type {
   ResourceBinding,
   StartRunInput,
   SteerSource,
+  InputOriginal,
   ToolCall,
   ToolSpec,
   WireMessage,
