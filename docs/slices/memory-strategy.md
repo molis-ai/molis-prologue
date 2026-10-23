@@ -485,3 +485,13 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 新自动决定的最终拟写 meta.basis 必须为 explicit 或 repeated；缺失/inferred 留待审，不补默认标签。App 可在 promote/settleInto 的 change.meta 提供经本次版本化 decide 核准的依据；字符串不自证，完整来源和语义判断仍执行。原已提交操作只补账，不把新准入要求追溯为新批准。decide 只读且支持 signal，不产生 App 业务副作用。
 
 2026-10-23 工程验证：新增 22 项公开 Runtime + 真 Node 晋升专项通过，Memory/Registry 34 文件 552 项通过且无 skip；完整 `pnpm quality` 通过（67 文件 679 项稳定回归、类型/build/API/结构/文档、干净安装真实 Node/本机 HTTP、Rust fmt/clippy）。干净包实际执行准备持久化、正式提交后记录失败、重启后原操作补账、新策略/来源撤回不重复批准，以及按已应用版本公开 CAS 撤销。真实交错证明 record 等待中人工编辑保持后继版本，原操作返回待对账且重启不能拿后继正文补原历史。Node 实际 24.19.0，仓库声明 24.14.0 的警告保留；未更改声明或放宽检查。App 历史用隔离文件实现，未验 Molis 真实 ledger/assisted 接线、模型语义收益或用户体验，未调用模型、未操作真实 Home。
+
+## S1 未分类正式记忆的显式只读许可
+
+本片补齐存量采用后保留原合法读取范围的 P0 合同。App 在既有矩阵 recipe.read 显式声明 `unclassifiedModes: ["explicit", "task"]` 的子集，缺省为空；只对 canonical 正式条目的 classification 完全缺失生效，不给 candidate、resident、保存、形成或晋升增加许可。已有存储没有逐条 adopted 标记，本入口不伪称证明采用来源；普通新写继续要求合法分类。scope/owner/namespace/source/kind 与当前消费方许可仍由原 authority 复核，App 只能在已确认的旧合法范围启用。
+
+未分类只读许可与同一 recipe 的 actions、read.modes、算法、预算求交，按可信 consumer/currentScene 和实际 kind 匹配；off、未知/停用 kind、停用当前 scene 和匹配 deny 仍拒绝。缺分类不能证明 lifecycle/extra/retention 约束：同一已知范围若有依赖这些未知事实的 selector、visible 或 retention 规则，则保守拒绝该未分类读取，不忽略限制而扩大权限。`read.visible.scenes` 仍只约束已分类成员；unclassifiedModes 是独立显式许可，不把未分类条目解释成当前 scene 或 common。已分类 resolve/validateClassification 路径保持原规则，包括同一 scene 下 visible 排除仍拒绝。
+
+查询 filter 的 scenes/lifecycles/extra 始终严格匹配，缺字段即不命中；namespace/kind 仍按原值匹配。只读策略投影复用现 resolved read/budgets/版本字段，不伪造 classification 或 retention.mode。真实 expiresAt/sessionRef、appliesWhen、paused/disabled/tombstone 与当前授权沿统一 access 门；无期限不补长期分类，有期限不抹除或续期。readPlan 在首次 I/O 前纳入同一显式许可和共同计算上限，最终 Context/Run 继续 canonical 重读、整批授权、版本 fence、共享字符/token 预算及现有回执。
+
+允许路径为 memory/core policy/access/read/recall 的现职责与必要只读类型投影、候选形成消费已验证策略的类型收窄、公开 API 快照、模块 README/本合同/执行队列及专项和干净包测试；不改 Molis、不新增存储形状、槽、索引或执行链。验收走真实旧 753d 生成数据→显式采用→重开、公开 task/explicit 有界 recall/Context/本机 HTTP Agent Run；正文、meta/ref/version 保留。覆盖缺 opt-in、resident、分类过滤、未知/停用 kind、classified deny、未知限制、跨 owner/namespace、applies/期限/Session/状态、撤权/并发版本变化、混合预算及零写。脚本 Provider 只证明发送边界，不冒充模型收益或用户验收。

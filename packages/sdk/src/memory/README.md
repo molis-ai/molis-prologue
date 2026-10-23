@@ -81,6 +81,10 @@ App 在 `config.memory.limits` 设置 maxPageItems、maxScanRecords、maxBatchIt
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
 
+## 未分类条目的读取
+
+App 可在现矩阵 `read.unclassifiedModes` 显式允许缺分类正式条目的 explicit/task 读取，缺省关闭、resident 不包含。该许可不补 scene/lifecycle，也不改变已分类条目的 visible 规则；查询分类筛选仍严格不匹配缺字段。原 kind/范围/namespace/来源许可、真实期限/Session、appliesWhen、状态和最终当前授权保持，无法确定的分类/retention 限制保守拒绝。使用同一有界召回、Context 预算与网络前复核链，详见[未分类只读短合同](../../../../docs/slices/memory-strategy.md#s1-未分类正式记忆的显式只读许可)。
+
 ## 写前内容门
 
 所有新持久输入在序列化与候选决定占用前经过普通 JSON 快照、资源上限及共享 `HARD_SECRET_PATTERNS` 检查；模式不可关闭，不是通用秘密识别器。`config.memory.limits` 的 maxContentChars/maxContentDepth/maxContentNodes 默认由 Memory 的内容门定义，与召回预算独立；元数据原上限不变。导入先检查完整包，旧数据仍可读删。范围与真实 Host 验收见 [MEM-01 短合同](../../../../docs/slices/memory-strategy.md#mem-01-独立片写前硬秘密与有界数据检查)。

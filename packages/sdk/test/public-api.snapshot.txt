@@ -7745,6 +7745,7 @@ export interface MemoryPolicyRecipe {
     readonly formation?: readonly MemoryFormationTrigger[];
     readonly read?: Readonly<{
         modes?: readonly MemoryReadMode[];
+        unclassifiedModes?: readonly Exclude<MemoryReadMode, "resident">[];
         algorithm?: string;
         visible?: MemoryClassFilter;
     }>;

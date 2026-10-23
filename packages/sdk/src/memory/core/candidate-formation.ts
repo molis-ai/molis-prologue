@@ -93,7 +93,7 @@ export class CandidateFormation {
   };
   private authorize = async (input: MemoryFormationInput, targets: readonly MemoryAccessRequest[]): Promise<void> => {
     const policies = await this.access.checkMany(targets);
-    if (policies.some((policy) => policy === undefined || !policy.formation.includes(input.trigger as Exclude<MemoryFormationInput["trigger"], "none">))) {
+    if (policies.some((policy) => policy === undefined || !("formation" in policy) || !policy.formation.includes(input.trigger as Exclude<MemoryFormationInput["trigger"], "none">))) {
       throw createPrologueError("MEMORY_SCOPE_DENIED", "That formation trigger is not authorized for every destination.");
     }
   };

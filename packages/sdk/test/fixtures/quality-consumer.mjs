@@ -542,18 +542,23 @@ async function checkInstalledAdoption() {
   const authority = { ...memoryAuthority, authorizeAdoption: async request => request.appId === 'quality.consumer'
     && isDeepStrictEqual(request.context, context) && request.scopes.every(scope => isDeepStrictEqual(scope, owner)) };
   const openMaintenance = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
-    host: createNodeHost({ storageRoot: join(process.cwd(), 'adoption-store') }), memoryAuthority: authority, config: { memory: memoryPolicy } });
+    host: createNodeHost({ storageRoot: join(process.cwd(), 'adoption-store') }), memoryAuthority: authority, config: { memory: {
+      ...memoryPolicy, budgets: { ...memoryPolicy.budgets, maxItems: 2, maxChars: 256 },
+      matrix: { default: { ...memoryPolicy.matrix.default, read: { modes: ['explicit', 'task'], unclassifiedModes: ['explicit', 'task'] } } },
+    } } });
   let adopted = await openMaintenance();
   try {
     const legacy = { id: 'installed-legacy', ...owner, text: 'Existing project convention', origin: 'person', tags: [], version: 3,
       tombstoned: false, meta: { kind: 'note', source: 'manual' }, createdAtMs: 100, updatedAtMs: 200 };
     const scope = `owner.${owner.scope}-${owner.owner}`;
-    await adopted.store.commit({ kind: 'memories', id: `${scope}.${legacy.id}.v1`, expectedVersion: 0,
-      metadata: { scope, rowId: legacy.id, version: 1, state: 'active', shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(legacy)) });
+    const unclassified = { ...legacy, id: 'installed-unclassified' };
+    for (const row of [legacy, unclassified]) await adopted.store.commit({ kind: 'memories', id: `${scope}.${row.id}.v1`, expectedVersion: 0,
+      metadata: { scope, rowId: row.id, version: 1, state: 'active', shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
     const maintenance = adopted.bindMemory(context);
     const before = await maintenance.verifyAdoption({ scopes: [owner] });
     assert.equal(before.outcome, 'incomplete');
-    const page = await maintenance.adoptStorage({ kind: 'memory', ...owner, classify: () => ({ scenes: ['review'], lifecycle: 'durable' }) });
+    const page = await maintenance.adoptStorage({ kind: 'memory', ...owner,
+      classify: record => record.ref.id === unclassified.id ? undefined : ({ scenes: ['review'], lifecycle: 'durable' }) });
     assert.equal(page.outcome, 'completed'); assert.deepEqual(page.issues, []);
     assert.equal(page.items[0].version, 3); assert.equal(page.items[0].outcome, 'adopted');
     let cursor;
@@ -567,6 +572,12 @@ async function checkInstalledAdoption() {
     const restored = await adopted.memory.get({ kind: 'memory', id: legacy.id, revision: 1 });
     assert.equal(restored.text, legacy.text); assert.equal(restored.version, 3);
     assert.deepEqual(restored.meta.classification, { scenes: ['review'], lifecycle: 'durable' });
+    const reader = adopted.bindMemory({ consumer: 'reader', currentScene: 'review', purpose: 'task' }).memory;
+    const oldRef = { kind: 'memory', id: unclassified.id, revision: 1 };
+    const old = await reader.get(oldRef); assert.deepEqual(old.meta, unclassified.meta); assert.equal(old.version, 3);
+    const recalled = await reader.recall({ receiptId: 'installed-old-read', scopes: [owner], readMode: 'explicit', references: [{ ...owner, ref: oldRef }] });
+    assert.equal(recalled.hits.length, 1); assert.equal((await reader.toContextItems(recalled, 256))[0].text, unclassified.text);
+    await assert.rejects(reader.get(oldRef, { readMode: 'resident' }), { code: 'MEMORY_SCOPE_DENIED' });
   } finally { await adopted.shutdown(); }
 }
 
