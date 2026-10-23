@@ -15,7 +15,7 @@ export type MemoryCommand =
     | { readonly kind: "update"; readonly change: MemoryChange }
     | { readonly kind: "replace"; readonly change: MemoryChange; readonly tags: readonly string[] }
     | { readonly kind: "setMeta"; readonly meta: MemoryMeta }
-    | { readonly kind: "pause"; readonly reason: string }
+    | { readonly kind: "pause" | "disable"; readonly reason: string }
     | { readonly kind: "resume" | "remove" | "purge" };
 
 function fixedMemoryRef(ref: ExactRef<"memory">): ExactRef<"memory"> {
@@ -31,8 +31,8 @@ export class MemoryMutations {
     this.access.assertAvailable();
     assertMemoryMutation(options);
     if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
-    if (command.kind === "pause" && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "A pause needs a reason of at most 200 characters.");
+    if ((command.kind === "pause" || command.kind === "disable") && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "A nonactive memory state needs a reason of at most 200 characters.");
     }
     const suppliedMeta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
     if (suppliedMeta !== undefined) assertMemoryMeta(suppliedMeta);
@@ -60,6 +60,9 @@ export class MemoryMutations {
     if (found.entry.tombstoned && command.kind !== "purge") {
       throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry was removed.");
     }
+    if (command.kind === "pause" && found.entry.disabled !== undefined) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "A disabled memory must be explicitly resumed before it can be paused.");
+    }
     if (meta !== undefined && meta.namespace !== found.entry.meta.namespace) {
       throw createPrologueError("MEMORY_SCOPE_DENIED", "A memory mutation cannot change its namespace.");
     }
@@ -72,9 +75,10 @@ export class MemoryMutations {
       ...(meta === undefined ? {} : { meta: Object.freeze({ ...meta }) }) };
     else if (command.kind === "setMeta") next = { ...next, meta: Object.freeze({ ...command.meta }) };
     else if (command.kind === "pause") next = { ...next, paused: { reason: command.reason, atMs: at } };
-    else if (command.kind === "resume") { const { paused: _ignored, ...rest } = next; next = rest; }
+    else if (command.kind === "disable") { const { paused: _paused, ...rest } = next; next = { ...rest, disabled: { reason: command.reason, atMs: at } }; }
+    else if (command.kind === "resume") { const { paused: _paused, disabled: _disabled, ...rest } = next; next = rest; }
     else {
-      const { paused: _ignored, supersedes: _supersedes, ...rest } = next;
+      const { paused: _paused, disabled: _disabled, supersedes: _supersedes, ...rest } = next;
       next = { ...rest, tombstoned: true, text: "", origin: "", tags: [], meta: {} };
     }
     if (writeMode === "replace") next = { ...next, supersedes: { ref: found.entry.ref, version: found.entry.version } };

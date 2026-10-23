@@ -28,6 +28,7 @@ export interface MemoryAccessTarget {
   readonly createdAtMs: number;
   readonly expiresAtMs?: number;
   readonly paused?: boolean;
+  readonly disabled?: boolean;
   readonly tombstoned?: boolean;
   /** False only for old tombstones which erased their authorization identity. */
   readonly identityKnown: boolean;
@@ -126,7 +127,7 @@ export function createMemoryAccess(input: {
     }
     // Session lookup can itself wait: read the clock after it, never carry a pre-await time.
     const now = await input.now();
-    if (target.tombstoned || (request.action === "read" && target.paused)
+    if (target.tombstoned || (request.action === "read" && (target.paused || target.disabled))
       || (target.expiresAtMs !== undefined && target.expiresAtMs <= now)) denied();
     if (policy?.retention.mode === "expiry" && target.expiresAtMs === undefined) denied();
     if (policy?.retention.maxTtlMs !== undefined && target.expiresAtMs !== undefined
@@ -184,7 +185,7 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
 
 export function memoryAccessTarget(entry: {
   readonly ref: MemoryAccessTarget["ref"]; readonly version: number; readonly scope: MemoryScope; readonly owner: string;
-  readonly meta: MemoryMeta; readonly createdAtMs: number; readonly tombstoned?: boolean; readonly paused?: unknown;
+  readonly meta: MemoryMeta; readonly createdAtMs: number; readonly tombstoned?: boolean; readonly paused?: unknown; readonly disabled?: unknown;
   readonly key?: MemoryBusinessKey;
 }, deletedIdentity?: Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">): MemoryAccessTarget {
   const meta: MemoryMeta = entry.tombstoned ? deletedIdentity ?? {} : entry.meta;
@@ -192,6 +193,6 @@ export function memoryAccessTarget(entry: {
     key: entry.key,
     namespace: meta.namespace, kind: meta.kind, classification: meta.classification, sessionRef: meta.sessionRef,
     source: meta.source, basis: meta.basis, approvedBy: meta.approvedBy, createdAtMs: entry.createdAtMs,
-    expiresAtMs: meta.expiresAtMs, paused: entry.paused !== undefined, tombstoned: entry.tombstoned ?? false,
+    expiresAtMs: meta.expiresAtMs, paused: entry.paused !== undefined, disabled: entry.disabled !== undefined, tombstoned: entry.tombstoned ?? false,
     identityKnown: !entry.tombstoned || deletedIdentity !== undefined }) as MemoryAccessTarget;
 }

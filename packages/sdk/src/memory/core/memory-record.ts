@@ -3,7 +3,7 @@ import type { MemoryClassification } from "./policy.js";
 import { assertStoredBusinessIdentity } from "./business-key.js";
 
 /** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
-export const MEMORY_ROW_SHAPE = 5;
+export const MEMORY_ROW_SHAPE = 6;
 
 /**
  * 一条记忆能被谁看见。
@@ -137,10 +137,12 @@ export interface MemoryEntry {
   /** 结构化信息。没有就是空对象。 */
   readonly meta: MemoryMeta;
   /**
-   * 暂停：条目还在、列得出来，但**不召回**。用在“人停用了”或“依据已经不在了”。
+   * 暂停：依据待复核，条目还在、列得出来，但不召回。
    * 和墓碑不同：暂停能恢复，墓碑不能。
    */
   readonly paused?: { readonly reason: string; readonly atMs: number };
+  /** 用户或策略主动停用；与 paused 互斥，只能显式恢复。 */
+  readonly disabled?: { readonly reason: string; readonly atMs: number };
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
 }
@@ -210,6 +212,7 @@ export interface StoredMemory {
   /** Only tombstones retain this minimal authorization identity; live metadata is the sole truth. */
   readonly deletedIdentity?: MemoryDeletedIdentity;
   readonly paused?: { readonly reason: string; readonly atMs: number };
+  readonly disabled?: MemoryEntry["disabled"];
   readonly createdAtMs?: number;
   readonly updatedAtMs?: number;
   /** 首次创建的输入，后续更新仍保留；只在加密正文里，不进入公开条目。 */
@@ -218,7 +221,7 @@ export interface StoredMemory {
   readonly lastOperation?: {
     readonly id: string;
     readonly expectedVersion: number;
-    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "resume" | "remove" | "purge";
+    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "remove" | "purge";
     readonly input: string;
   };
 }
@@ -371,7 +374,10 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
     || (row.creationInput !== undefined && typeof row.creationInput !== "string")
     || (row.createdAtMs !== undefined && !Number.isFinite(row.createdAtMs))
     || (row.updatedAtMs !== undefined && !Number.isFinite(row.updatedAtMs))
-    || (row.paused !== undefined && (typeof row.paused?.reason !== "string" || !Number.isFinite(row.paused.atMs)))) {
+    || (row.disabled !== undefined && (stored.shape < 6 || row.paused !== undefined))
+    || (row.tombstoned && (row.paused !== undefined || row.disabled !== undefined))
+    || [row.paused, row.disabled].some((state) => state !== undefined && (typeof state?.reason !== "string"
+      || !state.reason.trim() || state.reason.length > 200 || !Number.isFinite(state.atMs)))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory does not match its identity or shape.");
   }
   if (row.meta !== undefined) assertMemoryMeta(row.meta);
@@ -384,7 +390,8 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
   const op = row.lastOperation;
   if (op !== undefined && (typeof op?.id !== "string" || !op.id.trim() || !Number.isSafeInteger(op.expectedVersion)
     || op.expectedVersion < (op.kind === "create" ? 0 : 1) || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
-    || !["create", "replace", "update", "setMeta", "pause", "resume", "remove", "purge"].includes(op.kind)
+    || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "remove", "purge"].includes(op.kind)
+    || (op.kind === "disable" && stored.shape < 6)
     || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined || stored.shape < 5)))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid last operation.");
   }
@@ -401,6 +408,7 @@ export function restoreMemoryEntry(row: StoredMemory): MemoryEntry {
     version: row.version, tombstoned: row.tombstoned,
     meta: Object.freeze({ ...(row.meta ?? {}) }),
     ...(row.paused === undefined ? {} : { paused: row.paused }),
+    ...(row.disabled === undefined ? {} : { disabled: row.disabled }),
     createdAtMs: row.createdAtMs ?? 0, updatedAtMs: row.updatedAtMs ?? 0,
   });
 }
@@ -421,6 +429,7 @@ export function serializeMemoryEntry(entry: MemoryEntry, condition: MemoryRecord
     ...(entry.supersedes === undefined ? {} : { supersedes: entry.supersedes }),
     tags: [...entry.tags], version: entry.version, tombstoned: entry.tombstoned, meta: entry.meta,
     ...(entry.paused === undefined ? {} : { paused: entry.paused }),
+    ...(entry.disabled === undefined ? {} : { disabled: entry.disabled }),
     createdAtMs: entry.createdAtMs, updatedAtMs: entry.updatedAtMs,
     ...(condition.creationInput === undefined ? {} : { creationInput: condition.creationInput }),
     ...(condition.lastOperation === undefined ? {} : { lastOperation: condition.lastOperation }),

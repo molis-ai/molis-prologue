@@ -17,7 +17,7 @@ export interface MemoryManagementFilter extends MemoryClassFilter {
   /** null selects entries without a namespace; omission selects all authorized namespaces. */
   readonly namespace?: string | null;
   readonly sources?: readonly string[];
-  readonly states?: readonly ("active" | "paused")[];
+  readonly states?: readonly ("active" | "paused" | "disabled")[];
   /** Compared with one Host clock snapshot at this page query's start, including its internal scans. */
   readonly expired?: boolean;
   /** Omitted means live records only. Logical tombstones never return deleted content. */
@@ -99,7 +99,7 @@ function normalizeFilter(input: MemoryManagementFilter = {}): MemoryManagementFi
   for (const key of ["scenes", "kinds", "lifecycles", "sources", "states"] as const) {
     if (input[key] !== undefined) out[key] = values(input[key]);
   }
-  if (input.states?.some((state) => state !== "active" && state !== "paused")) invalid("That memory state filter is unsupported.");
+  if (input.states?.some((state) => !["active", "paused", "disabled"].includes(state))) invalid("That memory state filter is unsupported.");
   if (input.namespace !== undefined) {
     if (input.namespace !== null) assertMemoryMeta({ namespace: input.namespace });
     out.namespace = input.namespace;
@@ -122,7 +122,7 @@ function validateMutation(command: MemoryBatchMutation): void {
   switch (command.kind) {
     case "update": plain(command, ["kind", "change"]); plain(command.change, ["text", "origin", "meta"]); assertMemoryChange(command.change); break;
     case "setMeta": plain(command, ["kind", "meta"]); assertMemoryMeta(command.meta); break;
-    case "pause": plain(command, ["kind", "reason"]); if (!text(command.reason) || command.reason.length > 200) invalid("A pause needs a bounded reason."); break;
+    case "pause": case "disable": plain(command, ["kind", "reason"]); if (!text(command.reason) || command.reason.length > 200) invalid("A nonactive memory state needs a bounded reason."); break;
     case "resume": case "remove": case "purge": plain(command, ["kind"]); break;
     default: invalid("That memory batch mutation is unsupported.");
   }
@@ -147,7 +147,7 @@ export class MemoryManagement {
     if (filter.namespace !== undefined && (meta.namespace ?? null) !== filter.namespace) return false;
     if (!oneOf(filter.kinds, meta.kind === undefined ? [] : [meta.kind]) || !oneOf(filter.sources, meta.source === undefined ? [] : [meta.source])
       || !oneOf(filter.scenes, meta.classification?.scenes ?? []) || !oneOf(filter.lifecycles, meta.classification === undefined ? [] : [meta.classification.lifecycle])
-      || !oneOf(filter.states, [entry.paused === undefined ? "active" : "paused"])) return false;
+      || !oneOf(filter.states, [entry.disabled !== undefined ? "disabled" : entry.paused !== undefined ? "paused" : "active"])) return false;
     if (filter.expired !== undefined && filter.expired !== (meta.expiresAtMs !== undefined && meta.expiresAtMs <= now)) return false;
     return Object.entries(filter.extra ?? {}).every(([key, values]) => {
       const actual = meta.classification?.extra?.[key];
