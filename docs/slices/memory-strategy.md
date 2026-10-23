@@ -4,6 +4,18 @@
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
+## S3-C2a：同一 Run 的开场读取组合
+
+本片让可信 App 在 `AgentStartInput.memory` 声明 `resident` 精确引用及 `task` 布尔选择；出现其中任一字段即采用新配方，task 缺省 false。原 recall 仍是角色与 Run 的总读取上限，新配方不能与旧 pinned/readMode 混用；未声明新配方时保持原行为。`skip: true` 跳过本次所有自动 resident/task 读取和注入，显式回忆不能借 skip 改变语义。resident 复用 C1 references/readMode resident，随后 task 沿原任务查询；不扫描所有偏好凑常驻集合，不新增 recaller 或执行循环。
+
+两个来源分别保留实际查询 receipt，按 resident、task 顺序合并。相同 ref/version 只保留一次，不同版本明确冲突；引用使用时仍按首次被选中的读取模式复核，不把 task 权限当 resident 权限。Memory 的内部 checkReads 窄口重读 canonical 条目，并以一次 checkMany 对全部混合模式查询当前 grant，随后同步版本 fence；public getMany 不改变。Run 配置冻结不阻止实时撤权、到期或删除生效。
+
+所选分类上限与 App/Run 上限共同取小，所有开场来源共用同一 TokenCounter、完整包装 token 预算和 Context 窗口；不得每个来源各领取完整总额。Memory 的内部混合 contextItems 窄口对 resident/task 的全部候选先重读、去重并求有效 maxItems/maxChars/budgetTokens 交集，再按来源顺序一次装入；不能只在外层合计 Run 的 budgetChars，也不能用仅 App 默认值代替分类行限制。公开 toContextItems 复用同一规则，返回形状不变。Context 省略项不记为已注入，实际派发仍沿 S3-B 的每 handle 回执。自定义 pack 看不到原记忆正文；自定义 loop 与启用记忆的组合仍明确不可用。动态展开及其 Run 剩余额度属于后续 C2b，本片不暴露空 expand 配置或宣称完整三策略组合完成。
+
+允许路径为 Agent 开始输入、composition 开场选择/可信绑定/发送前复核、MemoryStoreOwner/MemoryReads 的混合读取窄口、上述模块说明与聚焦测试；不修改 recall reader、recaller 槽、候选或来源写入。硬授权、版本和预算不可配置掉；App 选择引用、是否检索和是否 skip，用户 UI 由 App 拥有。真实 Node 与本机 HTTP 验收：不同模式条目同时进入实际请求、跨来源重复/版本冲突、App 及分类行的共享条数/字符上限、完整包装共同预算、skip 零自动存储读取、Context 省略与真实 receipt、打包/最终授权等待中的撤权或修改零派发，以及旧 pinned/explicit 路径不回归。存储观察匹配真实 ScopedStorage 的 appId~memories kind，须有合法读取计数大于零的正对照，不能用未命中 kind 的恒零计数证明 skip。只跑定向最多两 worker，不调用外部 Provider；完整构建、公共包及 Git 交付由统筹收口。
+
+2026-10-23 工程验证：整合 main `c2a07835`（异步 recaller 与候选决定对账）后，完整 `pnpm quality` 通过，含 67 文件 679 项稳定检查、类型/公开 API/结构、干净安装 SDK/真实 Node/本机 HTTP 及 Rust fmt/clippy；Memory/Agent/Context 相关 31 文件 453 项通过。安装包公开入口实际组合不同读取模式，核对两份检索回执、完整包装的共用预算、skip 零自动存储读取和独立显式读取的正对照。审查发现的跨来源重复领取条数/字符额度已有先红后绿反例，App 及两类策略上限均统一取小；这不替代运行中 expand、Molis 生产接入或真实模型与用户验收。
+
 ## S3-C3：异步自定义召回槽
 
 本片接通已批准的 Runtime `memory-recaller` 槽。场景可选择不同召回实现，但实现只得到本次查询及 SDK 提供的有界候选 reader，不接收全库数组、原始 Registry 游标、物理总量或任意 Host 回调。复用 MemoryRecords、RecallWindow 与当前授权，新增代码只负责查询期受控访问及结果校验，不创建持久账、索引或另一执行循环。

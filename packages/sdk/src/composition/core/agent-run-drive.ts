@@ -108,7 +108,7 @@ export async function driveAgentRun(
    */
   if (runCells.collaboration !== undefined) await bindCollaborationRun(boards, runCells.collaboration, ctx.runRef);
   // 开跑第一件事：说清这一跑带着哪几条记忆（只有引用和版本）。
-  if (memoryUsed !== undefined) ctx.emit({ type: "memory-recalled", ...memoryUsed });
+  for (const choice of memoryUsed) ctx.emit({ type: "memory-recalled", ...choice });
   parentIntent.isCancelled = () => ctx.isCancelled();
   parentIntent.onCancel = (listener) => ctx.onCancelRequest(listener);
   const stopParentChildren = ctx.onCancelRequest(() => {

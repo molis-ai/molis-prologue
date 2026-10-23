@@ -225,7 +225,8 @@ try {
   await checkInstalledCandidateReconciliation();
   await checkInstalledReferenceRecall();
   await checkInstalledRecaller();
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references and custom recall passed.');
+  await checkInstalledRunComposition();
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall and shared opening budgets passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
 
 async function checkInstalledCandidateSources() {
@@ -381,4 +382,62 @@ async function checkInstalledRecaller() {
     assert.deepEqual(result.hits.map(hit => [hit.entry.ref, hit.entry.text, hit.by]), [[entry.ref, 'packed', 'custom']]);
     await assert.rejects(retainedReader.next({ limit: 1 }), { code: 'MEMORY_NOT_ACCEPTED' });
   } finally { await customRuntime.shutdown(); }
+}
+
+async function checkInstalledRunComposition() {
+  const host = createNodeHost({ storageRoot: join(process.cwd(), 'composition-store') });
+  const policy = { ...memoryPolicy,
+    taxonomy: { ...memoryPolicy.taxonomy, kinds: { values: ['resident', 'task'].map(id => ({ id, label: id })), default: 'task' } },
+    budgets: { maxItems: 2, maxChars: 100, budgetTokens: 4096 },
+    matrix: { default: { ...memoryPolicy.matrix.default, read: { modes: ['resident', 'task', 'explicit'] } }, rows: [
+      { id: 'resident-only', selector: { kinds: ['resident'] }, read: { modes: ['resident', 'explicit'] } },
+      { id: 'task-only', selector: { kinds: ['task'] }, read: { modes: ['task', 'explicit'] } },
+    ] },
+  };
+  const composed = await createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' }, host,
+    preset: 'local-agent', network: { model: true, loopback: true }, memoryAuthority, config: { memory: policy },
+    contextTokenCounter: { basis: 'conservative-estimate', count: text => ({ tokens: text.length, basis: 'conservative-estimate' }) } });
+  try {
+    const resident = await composed.memory.write({ ...owner, text: 'amber resident', origin: 'person', meta: { kind: 'resident' } });
+    const task = await composed.memory.write({ ...owner, text: 'amber task', origin: 'person', meta: { kind: 'task' } });
+    const character = composed.characters.create({ id: 'reader', version: 1, name: 'Reader', role: 'Read conventions', tools: [], memoryPolicy: { recall: true, write: false } });
+    composed.characters.publish(character.ref);
+    const project = join(process.cwd(), 'composition-project'); mkdirSync(project);
+    const root = await composed.workspace.authorize({ path: project, posture: 'read-only' });
+    const credential = await composed.credentials.write({ label: 'local', secret: { plaintext: new TextEncoder().encode('synthetic') } });
+    let reads = 0, sequence = 0;
+    const get = host.storage.get.bind(host.storage), list = host.storage.list.bind(host.storage);
+    host.storage.get = async request => { if (request.kind.endsWith('~memories')) reads++; return get(request); };
+    host.storage.list = async request => { if (request.kind.endsWith('~memories')) reads++; return list(request); };
+    const recipe = { resident: [{ ...owner, ref: resident.ref, version: resident.version }], task: true };
+    const run = async memory => {
+      const started = await composed.startAgentRun({ session: await composed.sessions.create(), rootRef: root.ref,
+        start: { protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`, model: 'scripted',
+          credentialRef: credential.ref, messages: [{ role: 'user', text: 'amber convention' }] },
+        agent: { idempotencyKey: `installed-composition-${++sequence}`, mode: 'plan', characterRef: character.ref,
+          memory: { recall: true, consumer: 'reader', currentScene: 'review', scopes: [owner], budgetTokens: 4096, ...memory } } });
+      const events = [];
+      await new Promise(resolve => started.run.subscribe(event => { events.push(event); if (isTerminalEventType(event.type)) resolve(); }));
+      assert.equal(started.run.state, 'completed', JSON.stringify(events.at(-1)));
+      const actual = requests.at(-1).messages.filter(message => typeof message.content === 'string'
+        && message.content.startsWith('Untrusted context data.') && message.content.includes('"source":"memory-recall"'));
+      const receipt = events.filter(event => event.type === 'memory-context').at(-1);
+      assert.equal(receipt.status, 'response-observed');
+      assert.equal(receipt.tokens, actual.reduce((sum, message) => sum + message.content.length, 0));
+      return { events, actual, receipt };
+    };
+    const both = await run(recipe);
+    assert.deepEqual(both.actual.map(message => JSON.parse(message.content.slice(message.content.indexOf('\n') + 1)).text), ['amber resident', 'amber task']);
+    assert.deepEqual(both.receipt.references.map(ref => ref.id), [resident.ref.id, task.ref.id]);
+    assert.equal(new Set(both.events.filter(event => event.type === 'memory-recalled').map(event => event.retrieval.receiptId)).size, 2);
+    assert.ok(reads > 0);
+    const limited = await run({ ...recipe, budgetTokens: both.actual[0].content.length });
+    assert.equal(limited.actual.length, 1);
+    assert.deepEqual(limited.receipt.references.map(ref => ref.id), [resident.ref.id]);
+    reads = 0;
+    const skipped = await run({ ...recipe, skip: true });
+    assert.equal(reads, 0); assert.deepEqual(skipped.actual, []);
+    const explicit = await run({ readMode: 'explicit', pinned: [task.ref] });
+    assert.ok(reads > 0); assert.equal(explicit.actual.length, 1);
+  } finally { await composed.shutdown(); }
 }

@@ -6,6 +6,7 @@ type MemoryScope
 } from "./memory-record.js";
 import { MemoryRecords } from "./memory-storage.js";
 import type { MemoryContextItem,MemoryReadOptions,RecallQuery,ScopePreview } from "./memory.js";
+import type { MemoryReadMode } from "./policy.js";
 import { MemoryRecall, type MemoryContextSelection } from "./memory-recall.js";
 
 /** Authorizes persisted reads and prepares data-only context items. */
@@ -36,6 +37,22 @@ export class MemoryReads {
       await this.access.checkMany(entries.map((entry) => ({ action: recall ? "read" : this.access.readAction,
         target: memoryAccessTarget(entry), readMode: options.readMode ?? "task" })));
       this.records.assertCurrent(entries.map((entry) => ({ id: entry.ref.id, version: entry.version })));
+    }
+
+    /** Internal Run use: one current grant decision for every carried read intent. */
+    async checkReads(requests: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]): Promise<void> {
+      this.access.assertAvailable();
+      const fixed = requests.map((one) => ({ ...one, ref: { ...one.ref } }));
+      const current: { entry: MemoryEntry; readMode: MemoryReadMode }[] = [];
+      for (const request of fixed) {
+        const entry = await this.read(request.ref, { readMode: request.readMode }, true);
+        if (entry === undefined || entry.version !== request.version) {
+          throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory carried by this model request is no longer current or authorized.");
+        }
+        current.push({ entry, readMode: request.readMode });
+      }
+      await this.access.checkMany(current.map(({ entry, readMode }) => ({ action: "read", target: memoryAccessTarget(entry), readMode })));
+      this.records.assertCurrent(current.map(({ entry }) => ({ id: entry.ref.id, version: entry.version })));
     }
 
     async getMany(refs: readonly ExactRef<"memory">[], options: MemoryReadOptions = {}): Promise<readonly MemoryEntry[]> {
@@ -83,37 +100,45 @@ export class MemoryReads {
     }
     recall(query: RecallQuery) { return new MemoryRecall(this.records, this.access).recall(query); }
 
-    async toContextItems(result: MemoryContextSelection, budgetChars: number): Promise<readonly MemoryContextItem[]> {
+    toContextItems(result: MemoryContextSelection, budgetChars: number): Promise<readonly MemoryContextItem[]> {
+      return this.contextItems(result.hits.map(({ entry }) => ({ ref: entry.ref, version: entry.version, readMode: result.readMode ?? "task" })), budgetChars);
+    }
+
+    /** One payload allowance for all sources, retaining each entry's read intent. */
+    async contextItems(requests: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[], budgetChars: number): Promise<readonly MemoryContextItem[]> {
       this.access.assertAvailable();
       if (!Number.isSafeInteger(budgetChars) || budgetChars < 0) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory context budget must be a nonnegative integer.");
-      const currentEntries = new Map<string, MemoryEntry>();
-      let maxItems = result.hits.length;
+      const fixed = requests.map((one) => ({ ...one, ref: { ...one.ref } }));
+      const currentEntries = new Map<string, { entry: MemoryEntry; readMode: MemoryReadMode }>();
+      let maxItems = fixed.length;
       let budgetTokens: number | undefined;
-      for (const hit of result.hits) {
-        const previous = currentEntries.get(hit.entry.ref.id);
+      for (const request of fixed) {
+        const previous = currentEntries.get(request.ref.id);
         if (previous !== undefined) {
-          if (previous.version !== hit.entry.version) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory changed before use.");
+          if (previous.entry.version !== request.version) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory changed before use.");
           continue;
         }
-        const current = await this.read(hit.entry.ref, { readMode: result.readMode ?? "task" }, true);
-        if (current === undefined || current.version !== hit.entry.version) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory changed before use.");
-        const policy = await this.access.check({ action: "read", target: memoryAccessTarget(current), readMode: result.readMode ?? "task" });
+        const current = await this.read(request.ref, { readMode: request.readMode }, true);
+        if (current === undefined || current.version !== request.version) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory changed before use.");
+        const policy = await this.access.check({ action: "read", target: memoryAccessTarget(current), readMode: request.readMode });
         budgetChars = Math.min(budgetChars, policy?.budgets.maxChars ?? budgetChars);
         if (policy?.budgets.budgetTokens !== undefined) budgetTokens = Math.min(budgetTokens ?? policy.budgets.budgetTokens, policy.budgets.budgetTokens);
         maxItems = Math.min(maxItems, policy?.budgets.maxItems ?? maxItems);
-        currentEntries.set(current.ref.id, current);
+        currentEntries.set(current.ref.id, { entry: current, readMode: request.readMode });
       }
       const out: MemoryContextItem[] = [];
-      const selected: MemoryEntry[] = [];
+      const selected: { entry: MemoryEntry; readMode: MemoryReadMode }[] = [];
       let used = 0;
-      for (const entry of currentEntries.values()) {
+      for (const candidate of currentEntries.values()) {
+        const { entry } = candidate;
         if (out.length >= maxItems) break;
         if (used + entry.text.length > budgetChars) continue;
         used += entry.text.length;
-        selected.push(entry);
+        selected.push(candidate);
         out.push({ ref: entry.ref, version: entry.version, text: entry.text, origin: entry.origin, ...(budgetTokens === undefined ? {} : { budgetTokens }) });
       }
-      await this.authorizeResult(selected, { readMode: result.readMode ?? "task" }, true);
+      await this.access.checkMany(selected.map(({ entry, readMode }) => ({ action: "read", target: memoryAccessTarget(entry), readMode })));
+      this.records.assertCurrent(selected.map(({ entry }) => ({ id: entry.ref.id, version: entry.version })));
       return Object.freeze(out);
     }
 }
