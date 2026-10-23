@@ -12,6 +12,7 @@ import type {
   MemoryCallerContext,
   MemoryAuthority,
   MemorySourcePort,
+  MemoryRecaller,
   MemoryStore,
   VectorBackend,
   MemoryPromotionLatch,
@@ -994,6 +995,8 @@ export interface Runtime {
  * 先开着收东西**，那等于让人往一个还会变的形状里塞实现。
  */
 export interface SlotImplementations {
+  /** Bounded asynchronous memory queries; the SDK owns candidate access and final checks. */
+  readonly "memory-recaller": MemoryRecaller;
   /** 协议线。自带的**盖掉同名内置**；新协议名直接加一条。 */
   readonly "model-protocol": readonly ProtocolAdapter[];
   /**

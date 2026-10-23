@@ -687,9 +687,13 @@ MemoryReadMode
 MemoryReadOptions
 MemoryRecallAuthorizationRequest
 MemoryRecallCost
+MemoryRecaller
+MemoryRecallerResult
+MemoryRecallerUsage
 MemoryRecallFilter
 MemoryRecallGrant
 MemoryRecallLimits
+MemoryRecallReader
 MemoryRecallReference
 MemoryRetentionMode
 MemoryRowStore
@@ -2850,6 +2854,7 @@ export interface ShutdownReceipt {
 
 composition/core/runtime.d.ts :: SlotImplementations
 export interface SlotImplementations {
+    readonly "memory-recaller": MemoryRecaller;
     readonly "model-protocol": readonly ProtocolAdapter[];
     readonly guardrail: readonly Guardrail[];
     readonly "hook-transport": HookBus;
@@ -6972,6 +6977,8 @@ export type MemoryContextSelection = Pick<RecallResult, "hits" | "readMode">;
 
 memory/core/memory-recall.d.ts :: MemoryRecallCost
 export interface MemoryRecallCost {
+    readonly recallerCalls: number;
+    readonly recallerUsage?: MemoryRecallerUsage;
     readonly directoryEntries: number | "unknown";
     readonly directoryEnumerations: number | "unknown";
     readonly directoryTraversal: "full" | "bounded" | "unknown";
@@ -7003,7 +7010,8 @@ memory/core/memory-recall.d.ts :: RecallHit
 export interface RecallHit {
     readonly entry: MemoryEntry;
     readonly score: number;
-    readonly by: "keyword" | "vector" | "reference";
+    readonly by: "keyword" | "vector" | "reference" | "custom";
+    readonly algorithm?: string;
 }
 
 memory/core/memory-recall.d.ts :: RecallQuery
@@ -7038,7 +7046,7 @@ export interface RecallResult {
     readonly policyVersion?: number;
     readonly taxonomyVersion?: number;
     readonly cost: MemoryRecallCost;
-    readonly stopped: "end" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted" | "unknown";
+    readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted" | "unknown";
     readonly errorCode?: string;
 }
 
@@ -7382,6 +7390,7 @@ export interface MemoryStoreInput {
     readonly now?: () => Promise<number>;
     readonly monotonicNow?: () => Promise<number>;
     readonly vector?: VectorBackend;
+    readonly recaller?: MemoryRecaller;
     readonly store?: MemoryRowStore;
 }
 
@@ -7539,6 +7548,44 @@ export interface MemoryTaxonomy {
         readonly cardinality: "one" | "many";
         readonly default?: string | readonly string[];
     })[];
+}
+
+memory/core/recaller.d.ts :: MemoryRecaller
+export interface MemoryRecaller {
+    readonly algorithm: string;
+    recall(input: {
+        readonly query: Readonly<Pick<RecallQuery, "receiptId" | "text" | "keywords" | "filter" | "readMode">>;
+        readonly reader: MemoryRecallReader;
+        readonly signal: AbortSignal;
+    }): Promise<MemoryRecallerResult>;
+}
+
+memory/core/recaller.d.ts :: MemoryRecallerResult
+export interface MemoryRecallerResult {
+    readonly hits: readonly Readonly<{
+        readonly ref: ExactRef<"memory">;
+        readonly version: number;
+        readonly score: number;
+    }>[];
+    readonly usage?: MemoryRecallerUsage;
+}
+
+memory/core/recaller.d.ts :: MemoryRecallerUsage
+export interface MemoryRecallerUsage {
+    readonly inputTokens?: number;
+    readonly outputTokens?: number;
+    readonly cachedInputTokens?: number;
+}
+
+memory/core/recaller.d.ts :: MemoryRecallReader
+export interface MemoryRecallReader {
+    next(input: {
+        readonly limit: number;
+    }): Promise<Readonly<{
+        readonly entries: readonly MemoryEntry[];
+        readonly done: boolean;
+    }>>;
+    read(reference: MemoryRecallReference): Promise<MemoryEntry | undefined>;
 }
 
 model/core/adapter.d.ts :: ALL_KNOBS
@@ -11375,6 +11422,7 @@ SLOT_NAMES: readonly [
     "agent-loop",
     "context-pack",
     "context-compaction",
+    "memory-recaller",
     "tool-executor",
     "collaboration",
     "guardrail",

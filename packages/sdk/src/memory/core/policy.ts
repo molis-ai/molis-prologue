@@ -149,6 +149,7 @@ export interface CompiledMemoryPolicy {
   readPlan(context: { readonly consumer: string; readonly currentScene: string; readonly filter: MemoryClassFilter; readonly mode: MemoryReadMode }): MemoryReadPlan;
 }
 export interface MemoryReadPlan {
+  readonly algorithms: readonly string[];
   readonly policyVersion: number;
   readonly taxonomyVersion: number;
   readonly available: boolean;
@@ -506,7 +507,8 @@ function planRead(matrix: CompiledMatrix, context: Parameters<CompiledMemoryPoli
     if (!Number.isSafeInteger(value) || value < 0) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Bounded memory recall budgets are not installed.");
     return [key, value];
   })) as MemoryReadPlan["budgets"];
-  return copy({ policyVersion: config.version, taxonomyVersion: config.taxonomy.version, available, budgets });
+  return copy({ policyVersion: config.version, taxonomyVersion: config.taxonomy.version, available, budgets,
+    algorithms: [...new Set(eligible.map(recipe => recipe.read?.algorithm ?? "keyword"))] });
 }
 
 /** Compile row interactions once; request resolution never depends on table order. */

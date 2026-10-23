@@ -892,7 +892,7 @@ export type {
   RecallQuery,
   RecallResult,
   MemoryRecallReference, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost, MemoryContextSelection,
-  VectorBackend,
+  VectorBackend, MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage,
 } from "./memory/api/index.js";
 export { BUILT_IN_ARTIFACT_TYPES, createArtifactRegistry } from "./artifact/api/index.js";
 export type {
