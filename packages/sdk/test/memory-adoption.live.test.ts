@@ -1,0 +1,355 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createRuntime, type MemoryAdoptionRecord, type MemoryAuthority, type MemoryClassification, type MemoryPolicyConfig, type Runtime } from "../src/index.js";
+import { createNodeHost } from "../src/node.js";
+
+const APP = { appId: "prologue.adoption-test", appVersion: "0.1.0" };
+const scope = { scope: "user", owner: "alice" } as const;
+const context = { consumer: "maintainer", currentScene: "legacy", purpose: "management" } as const;
+const classification: MemoryClassification = { scenes: ["legacy"], lifecycle: "lasting" };
+const roots: string[] = [], runtimes: Runtime[] = [];
+afterEach(async () => {
+  for (const runtime of runtimes.splice(0)) await runtime.shutdown();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+function policy(): MemoryPolicyConfig {
+  return { version: 1, preset: "off", taxonomy: { version: 1,
+    scenes: { values: [{ id: "legacy", label: "Unclassified legacy" }] },
+    kinds: { values: [{ id: "convention", label: "Convention" }] },
+    lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }, { id: "expires", label: "Expires", retention: "expiry" }] },
+  }, matrix: { default: { actions: ["manage-read", "delete"], formation: [] } } };
+}
+async function ready(options: { root?: string; authority?: Partial<MemoryAuthority> } = {}) {
+  const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-adoption-"));
+  if (!roots.includes(root)) roots.push(root);
+  const host = createNodeHost({ storageRoot: root });
+  const authority: MemoryAuthority = {
+    defaultContext: context,
+    authorize: async (requests) => requests.every((r) => r.appId === APP.appId && r.context.consumer === context.consumer
+      && r.context.purpose === "management" && r.target.scope === scope.scope && r.target.owner === scope.owner && r.action === "manage-read"),
+    authorizeManagement: async (r) => ({ allowed: r.appId === APP.appId && r.context.consumer === context.consumer
+      && r.context.purpose === "management" && r.scope === scope.scope && r.owner === scope.owner }),
+    authorizeAdoption: async (r) => r.appId === APP.appId && r.context.consumer === context.consumer
+      && r.scopes.every((s) => s.scope === scope.scope && s.owner === scope.owner),
+    ...options.authority,
+  };
+  const runtime = await createRuntime({ app: APP, host, config: { memory: policy() }, memoryAuthority: authority });
+  runtimes.push(runtime);
+  return { root, host, runtime, maintenance: runtime.bindMemory(context) };
+}
+type Kind = "memory" | "memory-candidate";
+const registryKind = (kind: Kind) => kind === "memory" ? "memories" : "memory-candidates";
+function formal(id: string, patch: Record<string, unknown> = {}) {
+  return { id, ...scope, text: "Original person statement", origin: "person-message", tags: ["retained"], version: 4,
+    tombstoned: false, meta: { kind: "convention", source: "said", basis: "explicit", evidence: [{ kind: "quote", text: "Original person statement" }] },
+    createdAtMs: 100, updatedAtMs: 200, ...patch };
+}
+function candidate(id: string, patch: Record<string, unknown> = {}) {
+  return { id, ...scope, text: "Candidate statement", origin: "old-extractor", tags: ["retained"],
+    meta: { kind: "convention", source: "extraction", basis: "explicit", evidence: [{ kind: "quote", text: "Candidate statement" }] },
+    state: "pending", createdAtMs: 100, ...patch };
+}
+async function seed(runtime: Runtime, kind: Kind, shape: number, value: ReturnType<typeof formal> | ReturnType<typeof candidate>) {
+  const owner = `${value.scope}-${encodeURIComponent(value.owner).replaceAll("%", "_")}`;
+  const id = `owner.${owner}.${value.id}.v1`;
+  await runtime.store.commit({ kind: registryKind(kind), id, expectedVersion: 0,
+    metadata: { scope: `owner.${owner}`, rowId: value.id, version: 1, state: "active", shape },
+    secureBody: new TextEncoder().encode(JSON.stringify(value)) });
+  return id;
+}
+async function stored(runtime: Runtime, kind: Kind, id: string) {
+  const row = await runtime.store.get({ kind: registryKind(kind), id });
+  return { row, value: JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: registryKind(kind), id }))) as Record<string, unknown> };
+}
+const request = (kind: Kind, extra = {}) => ({ ...scope, kind, classify: () => classification, ...extra });
+function barrier() {
+  let enter!: () => void, release!: () => void;
+  const entered = new Promise<void>((resolve) => { enter = resolve; });
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  return { entered, enter, held, release };
+}
+
+describe("explicit offline memory adoption on real Node storage", () => {
+  it.each(["kind", "owner", "classify"])("rejects a public %s accessor without invoking it or touching storage", async (field) => {
+    const { maintenance, runtime, host } = await ready();
+    await seed(runtime, "memory", 2, formal("accessor-safe"));
+    let invoked = 0, writes = 0;
+    const commit = host.storage.commit.bind(host.storage);
+    host.storage.commit = async (input) => { writes++; return commit(input); };
+    const input = request("memory");
+    Object.defineProperty(input, field, { enumerable: true, get() { invoked++; return field === "kind" ? "memory" : field === "owner" ? "alice" : () => classification; } });
+    await expect(maintenance.adoptLegacy(input)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(invoked).toBe(0); expect(writes).toBe(0);
+  });
+
+  it("preserves refs, versions, evidence, expiry and creation inputs across adoption and reopen", async () => {
+    const first = await ready(); const seen: MemoryAdoptionRecord[] = [];
+    const old = formal("old.formal", { meta: { kind: "convention", source: "said", basis: "explicit", evidence: [{ kind: "quote", text: "private evidence" }], expiresAtMs: 1 },
+      paused: { reason: "person paused", atMs: 150 }, creationInput: "original idempotent input" });
+    const id = await seed(first.runtime, "memory", 2, old);
+    const result = await first.maintenance.adoptLegacy(request("memory", { classify: (record: MemoryAdoptionRecord) => {
+      seen.push(record); return { scenes: ["legacy"], lifecycle: "expires" };
+    } }));
+    expect(result).toMatchObject({ outcome: "completed", exhausted: true, issues: [], items: [{ version: 4, fromShape: 2, toShape: 7, outcome: "adopted" }] });
+    expect(seen).toHaveLength(1); expect(JSON.stringify(seen)).not.toContain("private evidence");
+    expect(JSON.stringify(seen)).not.toContain(old.text); expect(JSON.stringify(seen)).not.toContain("original idempotent input");
+    const adopted = await stored(first.runtime, "memory", id);
+    expect(adopted.row?.metadata.shape).toBe(7);
+    expect(adopted.value).toEqual({ ...old, meta: { ...old.meta, classification: { scenes: ["legacy"], lifecycle: "expires" } } });
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root });
+    await reopened.runtime.memory.hydrate([scope]);
+    const entry = await reopened.runtime.memory.get({ kind: "memory", id: old.id, revision: 1 });
+    expect(entry).toMatchObject({ text: old.text, version: 4, paused: { reason: "person paused", atMs: 150 }, meta: { expiresAtMs: 1 } });
+    let remapped = false;
+    const again = await reopened.maintenance.adoptLegacy(request("memory", { classify: () => { remapped = true; return classification; } }));
+    expect(again.items[0]?.outcome).toBe("current"); expect(remapped).toBe(false);
+    expect((await stored(reopened.runtime, "memory", id)).row?.version).toBe(adopted.row?.version);
+  });
+
+  it("retires only terminal legacy reservations and preserves completed formal links", async () => {
+    const { runtime, maintenance } = await ready();
+    const rows = ["accepted", "promoted", "discarded", "expired"].map((state) => candidate(`old.${state}`, {
+      state, settledAtMs: 200, ...(["accepted", "promoted"].includes(state) ? { entryId: "old.formal" } : {}), decision: { input: `legacy ${state} body` },
+    }));
+    const ids = await Promise.all(rows.map((row) => seed(runtime, "memory-candidate", 1, row)));
+    const page = await maintenance.adoptLegacy(request("memory-candidate"));
+    expect(page.outcome).toBe("completed"); expect(page.items).toHaveLength(4);
+    for (const [at, old] of rows.entries()) {
+      const result = await stored(runtime, "memory-candidate", ids[at]!);
+      expect(result.row?.metadata.shape).toBe(4);
+      expect(result.value).toEqual({ ...old, decision: undefined, version: 1, meta: { ...old.meta, classification } });
+      expect(result.value).not.toHaveProperty("entryVersion"); expect(result.value).not.toHaveProperty("sources");
+    }
+    await runtime.memoryCandidates.hydrate([scope]);
+    expect((await runtime.memoryCandidates.list(scope)).map((one) => one.state).sort()).toEqual(["accepted", "discarded", "expired", "promoted"]);
+  });
+
+  it("leaves pending legacy decisions and paused tombstones untouched and visible as blockers", async () => {
+    const { runtime, maintenance, host } = await ready();
+    const a = await seed(runtime, "memory-candidate", 1, candidate("blocked", { decision: { input: "unknown old target" } }));
+    const b = await seed(runtime, "memory", 2, formal("removed", { tombstoned: true, paused: { reason: "earlier pause", atMs: 150 } }));
+    const before = [await stored(runtime, "memory-candidate", a), await stored(runtime, "memory", b)];
+    const commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.storage.commit = async (input) => { writes += 1; return commit(input); };
+    for (const kind of ["memory-candidate", "memory"] as const) {
+      const page = await maintenance.adoptLegacy(request(kind));
+      expect(page).toMatchObject({ outcome: "partial", items: [{ outcome: "needs-reconcile" }] });
+    }
+    expect(writes).toBe(0);
+    expect([await stored(runtime, "memory-candidate", a), await stored(runtime, "memory", b)]).toEqual(before);
+  });
+
+  it("preserves old unclassified metadata without defaults and allows cleanup of genuine old secrets", async () => {
+    const { runtime, maintenance } = await ready();
+    const old = formal("unknown-kind", { text: `sk-${"a".repeat(48)}`, meta: { kind: "retired-kind", source: "manual" } });
+    const id = await seed(runtime, "memory", 2, old);
+    const page = await maintenance.adoptLegacy(request("memory", { classify: () => undefined }));
+    expect(page.items[0]?.outcome).toBe("adopted");
+    expect((await stored(runtime, "memory", id)).value).toEqual(old);
+  });
+
+  it("rejects new invalid classification without losing successful preceding item receipts", async () => {
+    const { runtime, maintenance } = await ready();
+    await seed(runtime, "memory", 2, formal("a-valid"));
+    const bad = await seed(runtime, "memory", 2, formal("b-bad"));
+    const page = await maintenance.adoptLegacy(request("memory", { classify: (record: MemoryAdoptionRecord) => record.ref.id === "b-bad"
+      ? { scenes: ["unknown"], lifecycle: "lasting" } : classification }));
+    expect(page.outcome).toBe("partial"); expect(page.items[0]?.outcome).toBe("adopted"); expect(page.issues).toHaveLength(1);
+    expect((await stored(runtime, "memory", bad)).row?.metadata.shape).toBe(2);
+  });
+
+  it("reports future shapes and bad identities without rewriting or returning the raw malformed fields", async () => {
+    const { runtime, maintenance, host } = await ready();
+    await seed(runtime, "memory", 100, formal("future"));
+    const bad = await seed(runtime, "memory", 2, formal("bad", { owner: "alice", version: 0 }));
+    const commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.storage.commit = async (input) => { writes += 1; return commit(input); };
+    const page = await maintenance.adoptLegacy(request("memory"));
+    expect(page).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "MEMORY_NOT_ACCEPTED" }, { code: "REGISTRY_SHAPE_AHEAD" }] });
+    expect(JSON.stringify(page)).not.toContain("Original person statement"); expect(writes).toBe(0);
+    expect((await stored(runtime, "memory", bad)).row?.metadata.shape).toBe(2);
+  });
+
+  it("recovers an acknowledged-lost format commit from the canonical row without a second write", async () => {
+    const { runtime, maintenance, host } = await ready();
+    await seed(runtime, "memory", 2, formal("lost-receipt"));
+    const commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.storage.commit = async (input) => { writes += 1; await commit(input); throw new Error("lost receipt"); };
+    const result = await maintenance.adoptLegacy(request("memory"));
+    expect(result.items[0]?.outcome).toBe("adopted"); expect(writes).toBe(1);
+    expect((await maintenance.adoptLegacy(request("memory"))).items[0]?.outcome).toBe("current"); expect(writes).toBe(1);
+  });
+
+  it("uses the originally observed at when another Runtime commits during classification authorization", async () => {
+    const gate = barrier(); let hold = false;
+    const first = await ready({ authority: { authorize: async (requests) => {
+      if (hold && requests.some((r) => r.before !== undefined && r.target.classification !== undefined)) { hold = false; gate.enter(); await gate.held; }
+      return true;
+    } } });
+    const id = await seed(first.runtime, "memory", 2, formal("concurrent"));
+    const other = await ready({ root: first.root }); hold = true;
+    const pending = first.maintenance.adoptLegacy(request("memory"));
+    await gate.entered;
+    const winner = await other.maintenance.adoptLegacy(request("memory", { classify: () => undefined }));
+    expect(winner.items[0]?.outcome).toBe("adopted"); gate.release();
+    expect((await pending).items[0]?.outcome).toBe("conflict");
+    expect((await stored(other.runtime, "memory", id)).value.meta).not.toHaveProperty("classification");
+  });
+
+  it("returns completed writes on cancellation and safely resumes from the beginning of that page", async () => {
+    const { runtime, maintenance, host } = await ready(); const abort = new AbortController();
+    await seed(runtime, "memory", 2, formal("a")); await seed(runtime, "memory", 2, formal("b"));
+    const commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.storage.commit = async (input) => { const receipt = await commit(input); writes += 1; if (writes === 1) abort.abort(); return receipt; };
+    const partial = await maintenance.adoptLegacy(request("memory", { signal: abort.signal }));
+    expect(partial).toMatchObject({ outcome: "cancelled", exhausted: false, items: [{ outcome: "adopted" }] });
+    const resumed = await maintenance.adoptLegacy(request("memory"));
+    expect(resumed.items.map((one) => one.outcome)).toEqual(["current", "adopted"]); expect(writes).toBe(2);
+  });
+
+  it("rejects missing or denied management before scanning and rechecks final grants", async () => {
+    for (const authorizeManagement of [undefined, async () => ({ allowed: false })]) {
+      const { maintenance, host } = await ready({ authority: { authorizeManagement } as Partial<MemoryAuthority> });
+      let scans = 0; const list = host.storage.list.bind(host.storage);
+      host.storage.list = async (input) => { scans += 1; return list(input); };
+      await expect(maintenance.adoptLegacy(request("memory"))).rejects.toMatchObject({ code: authorizeManagement ? "MEMORY_SCOPE_DENIED" : "RUNTIME_MODULE_UNAVAILABLE" });
+      expect(scans).toBe(0);
+    }
+    let allowed = true;
+    const { runtime, maintenance, host } = await ready({ authority: { authorizeManagement: async () => ({ allowed }) } });
+    await seed(runtime, "memory", 2, formal("revoke"));
+    const commit = host.storage.commit.bind(host.storage);
+    host.storage.commit = async (input) => { const receipt = await commit(input); allowed = false; return receipt; };
+    await expect(maintenance.adoptLegacy(request("memory"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+  });
+
+  it("binds opaque page continuation to the original kind, owner and management context", async () => {
+    const { runtime, maintenance } = await ready();
+    await seed(runtime, "memory", 2, formal("a")); await seed(runtime, "memory", 2, formal("b"));
+    const first = await maintenance.adoptLegacy(request("memory", { limit: 1 }));
+    expect(first.exhausted).toBe(false);
+    for (const changed of [{ kind: "memory-candidate" }, { owner: "bob" }]) {
+      await expect(maintenance.adoptLegacy({ ...request("memory"), cursor: first.cursor!, ...changed } as Parameters<typeof maintenance.adoptLegacy>[0])).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    }
+    const last = await maintenance.adoptLegacy(request("memory", { limit: 1, cursor: first.cursor }));
+    expect(last).toMatchObject({ exhausted: true, outcome: "completed", items: [{ outcome: "adopted" }] });
+  });
+
+  it("fixes the adoption scope and classification callback before entering the existing owner queue", async () => {
+    const { runtime, maintenance } = await ready();
+    const id = await seed(runtime, "memory", 2, formal("queued-input"));
+    const input: Parameters<typeof maintenance.adoptLegacy>[0] & { owner: string } = request("memory");
+    const pending = maintenance.adoptLegacy(input);
+    input.owner = "bob";
+    const page = await pending;
+    expect(page.items[0]?.outcome).toBe("adopted");
+    expect((await stored(runtime, "memory", id)).value.owner).toBe("alice");
+  });
+
+  it("checks whole-App coverage without decrypting undeclared owners or leaking their identities", async () => {
+    const { runtime, maintenance, host } = await ready();
+    await seed(runtime, "memory", 2, formal("private", { owner: "unknown-person" }));
+    let bodies = 0; const read = host.storage.readSecure.bind(host.storage);
+    host.storage.readSecure = async (input) => { bodies += 1; return read(input); };
+    const first = await maintenance.verifyAdoption({ scopes: [scope], limit: 1 });
+    expect(first).toMatchObject({ outcome: "needs-reconcile", exhausted: false });
+    expect(bodies).toBe(0); expect(JSON.stringify(first)).not.toContain("unknown-person"); expect(JSON.stringify(first)).not.toContain("private");
+    const last = await maintenance.verifyAdoption({ scopes: [scope], cursor: first.cursor! });
+    expect(last).toEqual({ outcome: "complete", exhausted: true });
+    // The last page deliberately cannot erase the earlier needs-reconcile outcome.
+    expect([first, last].every((one) => one.outcome === "complete")).toBe(false);
+  });
+
+  it("distinguishes legacy incomplete, pending reconciliation and adopted complete pages", async () => {
+    const { runtime, maintenance } = await ready();
+    await seed(runtime, "memory", 2, formal("legacy"));
+    await seed(runtime, "memory-candidate", 1, candidate("pending", { decision: { input: "unknown" } }));
+    const before = await maintenance.verifyAdoption({ scopes: [scope] });
+    expect(before.outcome).toBe("incomplete");
+    expect((await maintenance.verifyAdoption({ scopes: [scope], cursor: before.cursor! })).outcome).toBe("needs-reconcile");
+    await maintenance.adoptLegacy(request("memory"));
+    expect((await maintenance.verifyAdoption({ scopes: [scope] })).outcome).toBe("complete");
+  });
+
+  it("requires independent whole-App authorization and denies zero-I/O without it", async () => {
+    for (const authorizeAdoption of [undefined, async () => false]) {
+      const { host, maintenance } = await ready({ authority: { authorizeAdoption } as Partial<MemoryAuthority> });
+      let scans = 0; const list = host.storage.list.bind(host.storage);
+      host.storage.list = async (input) => { scans += 1; return list(input); };
+      await expect(maintenance.verifyAdoption({ scopes: [scope] })).rejects.toMatchObject({ code: authorizeAdoption ? "MEMORY_SCOPE_DENIED" : "RUNTIME_MODULE_UNAVAILABLE" });
+      expect(scans).toBe(0);
+    }
+  });
+
+  it("rechecks whole-App permission before returning and fixes caller scope input before waits", async () => {
+    const gate = barrier(); let calls = 0;
+    const { runtime, maintenance } = await ready({ authority: { authorizeAdoption: async () => {
+      calls += 1; if (calls === 1) { gate.enter(); await gate.held; } return calls === 1;
+    } } });
+    await seed(runtime, "memory", 2, formal("source"));
+    const scopes: { scope: "user"; owner: string }[] = [{ ...scope }];
+    const pending = maintenance.verifyAdoption({ scopes }); await gate.entered; scopes[0]!.owner = "other"; gate.release();
+    await expect(pending).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" }); expect(calls).toBe(2);
+  });
+
+  it("does not decrypt malformed metadata and recognizes retained identity tombstones", async () => {
+    const { runtime, maintenance, host } = await ready();
+    const id = await seed(runtime, "memory", 2, formal("removed"));
+    await runtime.store.remove({ kind: "memories", id, expectedVersion: 1 });
+    let bodies = 0; const read = host.storage.readSecure.bind(host.storage);
+    host.storage.readSecure = async (input) => { bodies += 1; return read(input); };
+    expect((await maintenance.verifyAdoption({ scopes: [scope] })).outcome).toBe("complete");
+    await runtime.store.commit({ kind: "memories", id: "bad-identity", expectedVersion: 0, metadata: { invalid: "not an SDK identity" }, secureBody: new TextEncoder().encode("private") });
+    expect((await maintenance.verifyAdoption({ scopes: [scope] })).outcome).toBe("needs-reconcile"); expect(bodies).toBe(0);
+  });
+
+  it("does not confuse a domain tombstone retaining ciphertext with a cleared Host identity", async () => {
+    const { runtime, maintenance } = await ready();
+    const old = formal("domain-tombstone", { tombstoned: true });
+    const id = await seed(runtime, "memory", 2, old);
+    expect((await maintenance.verifyAdoption({ scopes: [scope] })).outcome).toBe("incomplete");
+    const adopted = await maintenance.adoptLegacy(request("memory"));
+    expect(adopted.items[0]?.outcome).toBe("adopted");
+    expect((await stored(runtime, "memory", id)).value).toEqual({ ...old, deletedIdentity: { kind: "convention" } });
+    await runtime.memory.hydrate([scope]);
+    expect(await runtime.memory.get({ kind: "memory", id: old.id, revision: 1 })).toBeUndefined();
+  });
+
+  it("keeps a legacy tombstone without authorization metadata unresolved without inventing an identity", async () => {
+    const { runtime, maintenance, host } = await ready();
+    const id = await seed(runtime, "memory", 1, formal("unknown-deleted", { tombstoned: true, meta: undefined }));
+    const before = await stored(runtime, "memory", id);
+    const commit = host.storage.commit.bind(host.storage); let writes = 0;
+    host.storage.commit = async (input) => { writes += 1; return commit(input); };
+    expect(await maintenance.adoptLegacy(request("memory"))).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "MEMORY_NOT_ACCEPTED" }] });
+    expect((await maintenance.verifyAdoption({ scopes: [scope] })).outcome).toBe("needs-reconcile");
+    expect(await stored(runtime, "memory", id)).toEqual(before); expect(writes).toBe(0);
+  });
+
+  it("retains earlier receipts when the trusted classification callback fails", async () => {
+    const { runtime, maintenance } = await ready();
+    await seed(runtime, "memory", 2, formal("a")); const id = await seed(runtime, "memory", 2, formal("b"));
+    const result = await maintenance.adoptLegacy(request("memory", { classify: (record: MemoryAdoptionRecord) => {
+      if (record.ref.id === "b") throw new Error("private App failure details"); return classification;
+    } }));
+    expect(result).toMatchObject({ outcome: "partial", items: [{ outcome: "adopted" }], issues: [{ code: "MEMORY_META_INVALID" }] });
+    expect(JSON.stringify(result)).not.toContain("private App failure details");
+    expect((await stored(runtime, "memory", id)).row?.metadata.shape).toBe(2);
+  });
+
+  it("returns cancelled pages with zero writes when cancellation occurs during a bounded Host scan", async () => {
+    for (const verification of [false, true]) {
+      const { runtime, maintenance, host } = await ready(); const abort = new AbortController();
+      await seed(runtime, "memory", 2, formal("cancel-scan"));
+      const list = host.storage.list.bind(host.storage), commit = host.storage.commit.bind(host.storage); let writes = 0;
+      host.storage.list = async (input) => { const page = await list(input); abort.abort(); return page; };
+      host.storage.commit = async (input) => { writes += 1; return commit(input); };
+      const result = verification ? await maintenance.verifyAdoption({ scopes: [scope], signal: abort.signal })
+        : await maintenance.adoptLegacy(request("memory", { signal: abort.signal }));
+      expect(result).toMatchObject({ outcome: "cancelled", exhausted: false }); expect(writes).toBe(0);
+    }
+  });
+});

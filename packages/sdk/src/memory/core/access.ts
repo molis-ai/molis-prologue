@@ -60,6 +60,13 @@ export interface MemoryAuthority {
   authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
   /** Independent management scope permission; missing means page queries are unavailable. */
   authorizeManagement?(request: MemoryManagementAuthorizationRequest): Promise<MemoryManagementGrant>;
+  /** Explicit whole-App offline coverage permission; it does not grant access to undeclared owners. */
+  authorizeAdoption?(request: MemoryAdoptionAuthorizationRequest): Promise<boolean>;
+}
+export interface MemoryAdoptionAuthorizationRequest {
+  readonly appId: string;
+  readonly context: MemoryCallerContext;
+  readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
 }
 export interface MemoryRecallAuthorizationRequest {
   readonly appId: string;
@@ -96,9 +103,12 @@ export interface MemoryAccess {
   assertAvailable(): void;
   assertManagement(): void;
   prepareNew(meta: MemoryMeta): MemoryMeta;
+  /** Offline adoption validates explicit classification without supplying defaults or new write privileges. */
+  prepareAdoption(meta: MemoryMeta): MemoryMeta;
   readPlan(filter: MemoryRecallFilter, mode: MemoryReadMode): MemoryReadPlan;
   authorizeRecall(request: Pick<MemoryRecallAuthorizationRequest, "scopes" | "filter" | "readMode">): Promise<MemoryRecallGrant>;
   authorizeManagement(request: Pick<MemoryManagementAuthorizationRequest, "scope" | "owner" | "filter">): Promise<MemoryManagementGrant>;
+  authorizeAdoption(request: Pick<MemoryAdoptionAuthorizationRequest, "scopes">): Promise<void>;
   check(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
   /** Internal candidate-decision reconciliation; never authorizes a new formal commit. */
   checkCommitted(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
@@ -110,6 +120,32 @@ export interface MemoryAccess {
 const denied = (): never => { throw createPrologueError("MEMORY_SCOPE_DENIED", "That memory operation is not authorized in this context."); };
 const unavailable = (): never => { throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Memory requires an explicit authority and caller context."); };
 const copy = <T>(value: T): T => JSON.parse(stableStringify(value)) as T;
+
+/** Scope-level queries carry independent grants; entry authority never implies them. */
+function queryPermissions(appId: string, context: MemoryCallerContext | undefined, authority: MemoryAuthority | undefined,
+  assertAvailable: () => void, assertManagement: () => void) {
+  return {
+    async authorizeRecall(request: Pick<MemoryRecallAuthorizationRequest, "scopes" | "filter" | "readMode">): Promise<MemoryRecallGrant> {
+      assertAvailable();
+      if (authority?.authorizeRecall === undefined) unavailable();
+      const grant = await authority!.authorizeRecall!(copy({ appId, context: context!, ...request }));
+      if (grant?.allowed !== true) denied();
+      return Object.freeze({ allowed: true, storageCost: grant.storageCost === "visible" ? "visible" : "redacted" });
+    },
+    async authorizeManagement(request: Pick<MemoryManagementAuthorizationRequest, "scope" | "owner" | "filter">): Promise<MemoryManagementGrant> {
+      assertManagement();
+      if (authority?.authorizeManagement === undefined) unavailable();
+      const grant = await authority!.authorizeManagement!(copy({ appId, context: context!, ...request }));
+      if (grant?.allowed !== true) denied();
+      return Object.freeze({ allowed: true, storageCost: grant.storageCost === "visible" ? "visible" : "redacted" });
+    },
+    async authorizeAdoption(request: Pick<MemoryAdoptionAuthorizationRequest, "scopes">): Promise<void> {
+      assertManagement();
+      if (authority?.authorizeAdoption === undefined) unavailable();
+      if (await authority!.authorizeAdoption!(copy({ appId, context: context!, ...request })) !== true) denied();
+    },
+  };
+}
 
 export function createMemoryAccess(input: {
   readonly appId: string;
@@ -227,20 +263,7 @@ export function createMemoryAccess(input: {
       const { namespace: _namespace, ...classes } = filter;
       return input.policy!.readPlan({ consumer: context!.consumer, currentScene: context!.currentScene, filter: classes, mode });
     },
-    async authorizeRecall(request: Pick<MemoryRecallAuthorizationRequest, "scopes" | "filter" | "readMode">): Promise<MemoryRecallGrant> {
-      assertAvailable();
-      if (input.authority?.authorizeRecall === undefined) unavailable();
-      const grant = await input.authority!.authorizeRecall!(copy({ appId: input.appId, context: context!, ...request }));
-      if (grant?.allowed !== true) denied();
-      return Object.freeze({ allowed: true, storageCost: grant.storageCost === "visible" ? "visible" : "redacted" });
-    },
-    async authorizeManagement(request: Pick<MemoryManagementAuthorizationRequest, "scope" | "owner" | "filter">): Promise<MemoryManagementGrant> {
-      assertManagement();
-      if (input.authority?.authorizeManagement === undefined) unavailable();
-      const grant = await input.authority!.authorizeManagement!(copy({ appId: input.appId, context: context!, ...request }));
-      if (grant?.allowed !== true) denied();
-      return Object.freeze({ allowed: true, storageCost: grant.storageCost === "visible" ? "visible" : "redacted" });
-    },
+    ...queryPermissions(input.appId, context, input.authority, assertAvailable, assertManagement),
     prepareNew(meta: MemoryMeta): MemoryMeta {
       assertAvailable();
       if (input.policy === undefined) unavailable();
@@ -250,6 +273,14 @@ export function createMemoryAccess(input: {
       if (retention === "session" && context!.sessionRef === undefined) denied();
       return Object.freeze(copy({ ...meta, ...classified,
         ...(retention === "session" ? { sessionRef: context!.sessionRef } : {}) }));
+    },
+    prepareAdoption(meta: MemoryMeta): MemoryMeta {
+      assertManagement();
+      if (input.policy === undefined) unavailable();
+      const classified = input.policy!.validateClassification({ ...(meta.kind === undefined ? {} : { kind: meta.kind }), ...(meta.classification === undefined ? {} : { classification: meta.classification }) }, "existing");
+      const retention = input.policy!.taxonomy.lifecycles.values.find((one) => one.id === classified.classification.lifecycle)!.retention;
+      if ((retention === "expiry" && meta.expiresAtMs === undefined) || (retention === "session" && meta.sessionRef === undefined)) denied();
+      return Object.freeze(copy({ ...meta, ...classified }));
     },
     check: async (request: MemoryAccessRequest) => (await checkMany([request]))[0],
     checkCommitted: async (request: MemoryAccessRequest) => (await checkMany([request], true))[0],
@@ -268,7 +299,7 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   formationLimits: DEFAULT_MEMORY_FORMATION_LIMITS,
   context: undefined, readAction: "read", assertAvailable: unavailable, assertManagement: unavailable,
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
-  prepareNew: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(), authorizeManagement: async () => unavailable(),
+  prepareNew: unavailable, prepareAdoption: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(), authorizeManagement: async () => unavailable(), authorizeAdoption: async () => unavailable(),
   check: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkMany: async () => unavailable(),
 });
 

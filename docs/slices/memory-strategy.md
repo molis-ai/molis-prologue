@@ -404,6 +404,29 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 
 2026-10-23 工程验证：整合 main `58931a5b` 后，完整 `pnpm quality` 通过（67 文件 679 项稳定回归、类型/build/API/结构、干净安装 SDK/真实 Node/本地 HTTP、Rust fmt/clippy）；Memory/Agent/Context/Registry 28 文件 457 项通过。新决定专项 18 项覆盖原 row/新 at 的真实磁盘降版反例及取消/提交两种 CAS 胜负。干净安装公开包验证占用后来源撤回、取消、重启复用回执、清除后重提拒绝。另将实际旧 shape 6/3 包与新 7/4 包离线安装到独立目录，8 个旧定向入口与 2 个冷 hydrate 均拒绝新格式、目标写入为零且 metadata 不变；新包重启清除与恢复来源后的原操作重放仍受阻。该证据限受支持入口，不替代 Molis 严格采用、完整遗忘或产品/用户验收；未调用付费模型、未操作真实 Home。
 
+## 显式离线采用：保留旧记忆身份与已完成候选
+
+本刀落实 MEM-40 存量采用，不是在线编辑或导入。App 先停所有写主人、保留完整可回退副本并隔离旧 writer，再通过 `runtime.bindMemory(managementContext).adoptLegacy` 按 scope/owner、正式或候选类别逐页采用；完成后销毁维护 Runtime 并重开普通 Runtime。SDK 不在 hydrate 时迁移，不新增来源账、迁移状态 DB、索引或第二执行链。旧 753d 包忽略 shape 的真实行为与消费 App 启动保护分别验收；本入口不承诺阻止持有同磁盘权限的任意旧程序，兼容范围仍待消费方决定。
+
+SDK 解析旧正式 shape 1/2 与旧候选 shape 1/2，保留 ref、领域 version、正文、出处、标签、来源、批准、原期限、状态、时间和已完成 entry 关联。旧候选没有领域 version 时沿现役读取语义取 1。App 的 classify 只收到已授权的引用、版本、状态及安全 meta 投影，不含正文、证据或旧操作输入；只可提供 classification，不能改变 kind、namespace、source 或期限，也不从正文猜场景/说话者。未分类或未知旧类别可保持未分类管理，不填 App 默认。已有采用形状只严格验证并返回 current，不能重新映射分类。
+
+采用保持领域 version，仅由原读 storage at CAS 推进格式；这是停写后的显式 format epoch 转换，不是普通 setMeta 不推进版本的例外。所有普通编辑仍按既有 CAS/内容/分类门执行。旧合法正文和证据无损保留，不把原有秘密或旧内容当作新生成内容拒收；新增分类单独有界校验。形状未知、坏身份或无法证实的字段拒绝，不截断、不清除。
+
+旧候选终态 accepted/promoted 且关联与时间合法时，保留终态和 entryId，仅退休不具备新版操作身份的旧 decision.input；不以当前正式版本伪造当时 entryVersion。discarded/expired 同样保留事实。pending 携不完整旧 reservation 返回 needs-reconcile，原行零修改，不能猜已经提交或为继续采用重放目标。物理身份墓碑没有正文，沿现存储语义保留，不伪造来源或已删条目的授权身份。
+
+旧正式 tombstoned 与 paused 同时存在时，本刀返回 needs-reconcile，原行零改，不能为通过采用擅自退休其状态；旧墓碑仍有 meta 时只从其真实字段投影删除授权身份，没有身份时也阻断。该限制意味着本刀不承诺所有旧 Home 都能自动完成采用。
+
+采用先检查当前管理范围许可，缺少或拒绝时零扫描；每条在分类回调之前及提交前核 before/after 管理授权，最终结果再复核当前范围和条目许可。按现管理上限分页，游标绑定调用者、类型与范围；不回传物理成本或总量。逐条结果区分 adopted/current/needs-reconcile/conflict/unknown；取消或中途故障保留实际已提交结果，未执行项不伪装完成。回执丢失后仅由同一行当前形状和完整转换结果证实提交，无法确认则 unknown；重启从已转换行继续，不宣称跨行原子或批次恰好一次。消费 App 只有完整遍历且无未决/冲突/未知项后才能完成其采用事务。
+
+可替换的是可信 App 分类映射与管理授权；上限复用 config.memory.limits，用户的采用/回退确认归 App。不可配掉身份保留、原 at CAS、当前授权、旧未决决定阻断和未知结果边界。允许路径：memory/core 的采用解析/编排、现正式及候选 owner 的窄口、access 分类验证、必要 RowStore scan、模块 README 与专项测试；Runtime bound 方法、公开导出和 API 快照由统筹接线。验收用真实 753d 包产生正式更新/暂停/删除/幂等记录与各候选状态，新包公开入口逐页采用、重开验证关联与历史版本；覆盖旧 pending reservation、取消、丢回执、跨 Runtime CAS、撤权、未知形状及旧 SDK 反向写探针。不得写真实 Home或调用模型。
+
+`verifyAdoption({scopes,limit?,cursor?,signal?})` 是整 App 离线覆盖检查。先由独立 `MemoryAuthority.authorizeAdoption({appId,context,scopes})` 授权，缺装配 unavailable、拒绝零存储读取，再对每个声明范围求当前管理许可。SDK 只通过现 Registry 的 metadata-only 有界页检查自身 App 的正式和候选库；未知 owner、坏身份或不支持形状返回 needs-reconcile，不解密未知 owner，也不向调用方返回其引用、身份或数量。已知范围的旧行返回 incomplete，未决旧决定返回 needs-reconcile；已采用行严格验证和逐条授权。返回前再复核范围与条目许可。Node 目录枚举仍可能全量，记录槽有界不等于目录枚举有界。
+
+verify 返回每页 `outcome: complete | incomplete | needs-reconcile | cancelled`、`exhausted` 和可续 cursor；cursor 绑定管理调用者与完整声明范围，并先遍历正式库再遍历候选库。单页 complete 或最后 exhausted 都不证明此前各页成功，App 必须累计所有页，仅所有页 complete 且最终 exhausted 才可结束 adopting。离线停止写主人是完整遍历的前提，本检查不伪装并发快照或全局写锁。该额外范围只增加 memory 内只读编排、现 Registry 元数据扫描窄口和真实未知 owner/分页回归，不建清单数据库。
+
+Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视为已经无正文，不推断其已清空 metadata 的 owner；仍有密文的领域 tombstone 不适用。普通行缺 metadata 或 Host 墓碑仍声称有正文均 needs-reconcile。adopt 页的坏形状/坏身份以 `issues:[{code}]` 返回，不能伪造引用，也不抹掉该页此前已发生的 adopted 项。
+
+2026-10-23 本片工程证据：新增 21 项公开 Runtime + 真 Node 采用专项及现 Registry/Access/Management 4 文件共 101 项通过；严格类型、复杂度门和 SDK build 通过。实际 Molis vendor 753d 包生成 7 条正式、6 条候选，用新公开构建逐页采用并重开，引用、领域版本、旧 metadata/期限/创建输入/终态关联均保留，独立 App 历史记录未变；旧正式提交前故障留下的 reservation 返回 needs-reconcile、目标零写且原行不变。另在副本重跑 753d，仍可一次写将正式 shape 7 降回 2：这是任意旧 SDK 不受本入口保护的反证，不是采用完成或消费 App 启动门已验收。全包质量与 Molis 真实采用组合由集成继续验证。
 ## S2 有信号形成：一次提取、固定槽位与持久候选
 
 本片只闭合 App 明确信号 → 已授权完整来源 → 一次 `memory-extractor` → 持久候选，不开启 assisted、不新增后台循环、形成批次账或来源库。App 复用既有作业队列及 worthLearning；`trigger: none` 在原件读取和 extractor 调用前返回 skipped，调用次数为零。有信号也允许零草稿。旧 Agent 最终回复的无消费者提取回调移除，不作为可信材料。
@@ -419,3 +442,5 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 **本刀范围与验收。** memory/core 的形成完整职责、candidate-sources/proposals/records/candidates、policy/access 与专项测试；Runtime 槽闭集、composition、公开导出/快照及无消费者 Agent 回调收束由统筹接线。证明无信号/缺装配/越权零模型调用、一次调用跨分类形成且正式写为零、完整原文与独立事件保留、非法草稿整批零写、相同槽重启重放与异输入冲突、取消/撤权/撤回/遗忘的迟到结果零新写、部分提交和回执丢失真实恢复。真实 Node Host 与干净包沿公开 Runtime 入口验证；脚本 extractor 证明协议和副作用边界，Molis 生产模型/质量/成本及 assisted 另行验收。
 
 2026-10-23 工程验证：整合 main `b266fddf` 后，完整 `pnpm quality` 通过（67 文件 679 项、类型/build/API/结构、干净安装、Rust fmt/clippy）；Memory 专项 31 文件 493 项通过。安装包公开入口实际走无信号零调用、一次 extractor 产生两条未批准候选、重启原操作 replay 与来源撤回拒绝，正式记忆始终零新写。首次公开面检查识别 `MEMORY_META_LIMITS` 已有生产消费者却仍标 experimental，修正该状态与快照后通过；未放宽检查。专项覆盖原 malformed usage 反例，cachedInputTokens 不得大于已知 inputTokens，缺项保留未知。脚本 extractor 与本机 HTTP 不代表真实模型语义质量或 Molis 产品验收。
+
+2026-10-23 统筹整合与复核：合入实际 main `883b8354`，保留运行中展开与有信号提炼的装配、合同及公开入口。新增公开 kind/owner/classify getter 三个反例先红（执行访问器并写库）后绿；复用现 `memoryDataFields` 在入队前拒绝，路由不读取访问器。完整 `pnpm quality` 通过（67 文件 679 项、类型/build/API/结构、干净安装真实 Node/本机 HTTP、Rust fmt/clippy）；全部 `memory-*.test.ts` 30 文件 481 项通过，采用/Registry/Access/Management 四文件 104 项通过。新增干净安装公开包逐页采用、全 App 核验和重启回读，原引用/领域版本保留。Node 实际 24.19.0，仓库声明 24.14.0 警告保留；未修改声明或放宽检查。仍不代表全部旧 Home 自动可采用、任意旧 SDK 拒写、Molis 生产采用、模型收益或用户验收。

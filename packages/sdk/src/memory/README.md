@@ -89,6 +89,11 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 
 `memory-context` 事件区分 prepared、not-dispatched、dispatched-or-unknown 与 response-observed，包含引用、计数基础及消息位置，不含正文；它不证明模型在推理中采用记忆。第三方 loop/Harness 与自动携带记忆的组合目前明确不可用，不影响关闭记忆的原组合；App 摘要器内部自行出网不属于父 Run 网络门的证明范围。详见 [S3-B 短合同](../../../../docs/slices/memory-strategy.md#s3-bcontext-的记忆关联与实际包装计数)。
 
+## 显式离线采用
+
+`bindMemory(managementContext).adoptLegacy` 为停写后的旧格式采用入口：SDK 保留旧引用、领域版本、正文和已完成候选关联，App 只映射分类并提供当前管理授权。逐行原 at CAS，可从已采用行继续；旧未决 reservation 返回 needs-reconcile，不猜提交事实。已有当前格式不可借此重分类；维护结束后须销毁 Runtime 并重开。它不自动在 hydrate 执行，也不阻止忽略 shape 的任意旧 SDK；消费 App 写入口保护和回退由独立采用合同约束。范围、失败和真实旧包验收见 [离线采用短合同](../../../../docs/slices/memory-strategy.md#显式离线采用保留旧记忆身份与已完成候选)。
+
+离线采用还需 `verifyAdoption` 遍历当前 App 两库的元数据覆盖，不能用 App 已知 scope 清单假定没有残留记录。它要求独立的 `authorizeAdoption` 整 App 维护许可，并继续求交每个声明 scope 的管理许可；未知 owner 不解密、不披露身份。结果按页区分 complete/incomplete/needs-reconcile/cancelled，App 累计所有页，最后一页成功不能覆盖前页问题。停止旧写主人、完成后销毁维护 Runtime 再重开仍是前提；不增加索引或迁移账。
 ### 有信号的候选形成
 
 `memory-extractor` 的候选形成沿 [S2 有信号形成短合同](../../../../docs/slices/memory-strategy.md#s2-有信号形成一次提取固定槽位与持久候选)：App 决定触发、固定目标槽位和来源引用，SDK 复核权限并解析完整原件，一次提取后逐槽委托现役 propose。无信号零来源/模型读取；模型只能产草稿，不能批准或扩大分类/范围。形成上限由 `config.memory.formation` 配置，原件身份、秘密、当前授权和取消门不可配置掉。重放只保证固定槽位，额外模型调用如实计量；候选 TTL 和用户选择归 App。相关旧记忆/候选的 canonical context 接入、语义质量和 assisted 仍须后续闭环，不以本片替代。

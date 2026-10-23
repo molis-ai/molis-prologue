@@ -65,6 +65,26 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   );
 
 describe("登记表落盘", () => {
+  it("scans current metadata identities without opening secure content, including cleared and malformed rows", async () => {
+    const { runtime, rows, host } = await ready();
+    await rows.put({ scope: S1, id: "a", version: 1, shape: 2, value: { title: "kept" } });
+    await rows.put({ scope: S2, id: "b", version: 1, shape: 2, value: { title: "cleared" } });
+    await rows.purge(S2, "b", 1, { retainIdentity: true });
+    await runtime.store.commit({ kind: "testrows", id: "broken", expectedVersion: 0,
+      metadata: {}, secureBody: new TextEncoder().encode("private") });
+    const secure = host.storage.readSecure.bind(host.storage); let bodyReads = 0;
+    host.storage.readSecure = async (request) => { bodyReads += 1; return secure(request); };
+    const all: Awaited<ReturnType<typeof rows.scanIdentities>>["records"][number][] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await rows.scanIdentities({ limit: 1, ...(cursor === undefined ? {} : { cursor }) });
+      all.push(...page.records); cursor = page.cursor;
+    } while (cursor !== undefined);
+    expect(all).toEqual([{ valid: false }, { valid: true, cleared: false, scope: "session.s1", id: "a", version: 1, shape: 2, at: 1, state: "active", tombstoned: false }, { valid: true, cleared: true }]);
+    expect(bodyReads).toBe(0);
+    await runtime.shutdown();
+  });
+
   it("单条身份区分缺失与保留墓碑，不读取正文或枚举", async () => {
     const { runtime, rows, host } = await ready();
     try {

@@ -12,6 +12,8 @@ import { CandidateFormation } from "./candidate-formation.js";
 import type { MemoryFormationInput, MemoryFormationResult } from "./formation.js";
 import { CandidateProposals } from "./candidate-proposals.js";
 import { CandidateReconciliation } from "./candidate-reconciliation.js";
+import { MemoryAdoption, type MemoryAdoptionInput, type MemoryAdoptionPage } from "./adoption.js";
+import { legacyCandidateRow } from "./legacy-memory.js";
 import type { CandidateDecisionReceipt } from "./candidate-records.js";
 export type { CandidateDecisionReceipt } from "./candidate-records.js";
 import { CandidateSources, type MemorySourceIdentity, type MemorySourceRef } from "./candidate-sources.js";
@@ -85,7 +87,10 @@ function settlementChange(row: StoredCandidate, requested: MemoryChange, entry: 
   return change;
 }
 
-export interface CandidateBoxOwner { bind(access?: MemoryAccess): CandidateBox }
+export interface CandidateBoxOwner {
+  bind(access?: MemoryAccess): CandidateBox;
+  adoptLegacy(input: MemoryAdoptionInput, access: MemoryAccess): Promise<MemoryAdoptionPage>;
+}
 
 class CandidateView implements CandidateBox {
   private readonly memory: ReturnType<MemoryStoreOwner["bind"]>;
@@ -341,5 +346,9 @@ class CandidateView implements CandidateBox {
 
 export function createCandidateBoxOwner(input: CandidateBoxInput): CandidateBoxOwner {
   const records = new CandidateRecords(input);
-  return { bind: (access = CLOSED_MEMORY_ACCESS) => new CandidateView(records, access) };
+  return {
+    bind: (access = CLOSED_MEMORY_ACCESS) => new CandidateView(records, access),
+    adoptLegacy: (request, access) => new MemoryAdoption(input.store, access,
+      (row, scope) => legacyCandidateRow(row, { ...scope, appId: input.appId })).run(request, records.enqueue),
+  };
 }

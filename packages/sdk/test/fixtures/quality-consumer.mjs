@@ -235,6 +235,7 @@ try {
   await checkInstalledRecaller();
   await checkInstalledRunComposition();
   await checkInstalledFormation();
+  await checkInstalledAdoption();
   console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall and shared opening budgets passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
 
@@ -532,4 +533,38 @@ async function checkInstalledRunComposition() {
     assert.equal(events.filter(event => event.type === 'memory-context').at(-1).tokens, injected[0].content.length);
     assert.equal((await expanded.memory.expand({ references: [{ ...owner, ref: task.ref }] })).outcome, 'cancelled');
   } finally { await composed.shutdown(); }
+}
+
+
+async function checkInstalledAdoption() {
+  const context = memoryAuthority.defaultContext;
+  const authority = { ...memoryAuthority, authorizeAdoption: async request => request.appId === 'quality.consumer'
+    && isDeepStrictEqual(request.context, context) && request.scopes.every(scope => isDeepStrictEqual(scope, owner)) };
+  const openMaintenance = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+    host: createNodeHost({ storageRoot: join(process.cwd(), 'adoption-store') }), memoryAuthority: authority, config: { memory: memoryPolicy } });
+  let adopted = await openMaintenance();
+  try {
+    const legacy = { id: 'installed-legacy', ...owner, text: 'Existing project convention', origin: 'person', tags: [], version: 3,
+      tombstoned: false, meta: { kind: 'note', source: 'manual' }, createdAtMs: 100, updatedAtMs: 200 };
+    const scope = `owner.${owner.scope}-${owner.owner}`;
+    await adopted.store.commit({ kind: 'memories', id: `${scope}.${legacy.id}.v1`, expectedVersion: 0,
+      metadata: { scope, rowId: legacy.id, version: 1, state: 'active', shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(legacy)) });
+    const maintenance = adopted.bindMemory(context);
+    const before = await maintenance.verifyAdoption({ scopes: [owner] });
+    assert.equal(before.outcome, 'incomplete');
+    const page = await maintenance.adoptLegacy({ kind: 'memory', ...owner, classify: () => ({ scenes: ['review'], lifecycle: 'durable' }) });
+    assert.equal(page.outcome, 'completed'); assert.deepEqual(page.issues, []);
+    assert.equal(page.items[0].version, 3); assert.equal(page.items[0].outcome, 'adopted');
+    let cursor;
+    do {
+      const verification = await maintenance.verifyAdoption({ scopes: [owner], limit: 1, ...(cursor ? { cursor } : {}) });
+      assert.equal(verification.outcome, 'complete'); cursor = verification.cursor;
+      if (!verification.exhausted) assert.ok(cursor);
+    } while (cursor);
+    await adopted.shutdown(); adopted = await openMaintenance();
+    await adopted.memory.hydrate([owner]);
+    const restored = await adopted.memory.get({ kind: 'memory', id: legacy.id, revision: 1 });
+    assert.equal(restored.text, legacy.text); assert.equal(restored.version, 3);
+    assert.deepEqual(restored.meta.classification, { scenes: ['review'], lifecycle: 'durable' });
+  } finally { await adopted.shutdown(); }
 }

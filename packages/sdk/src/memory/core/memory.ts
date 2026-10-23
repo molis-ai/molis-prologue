@@ -11,6 +11,8 @@ import { MemoryDecisionReconciliation, type MemoryCandidateDecision, type Memory
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { MemoryManagement, type MemoryPageQuery, type MemoryPage, type MemoryPreviewInput,
   type MemoryBatchPreview, type MemoryBatchResult } from "./management.js";
+import { MemoryAdoption, type MemoryAdoptionInput, type MemoryAdoptionPage } from "./adoption.js";
+import { legacyMemoryRow } from "./legacy-memory.js";
 
 import {
 checkMemoryCancellation,
@@ -135,6 +137,7 @@ export interface MemoryStore {
 }
 
 export interface MemoryStoreOwner {
+  adoptLegacy(input: MemoryAdoptionInput, access: MemoryAccess): Promise<MemoryAdoptionPage>;
   reconcileCandidate(input: MemoryCandidateDecision, options: MemoryMutationOptions, access: MemoryAccess, candidate: MemoryAccessRequest): Promise<MemoryDecisionProof>;
   /** Synchronous final fence over this owner's already-observed canonical versions. */
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
@@ -175,6 +178,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
   const recaller = freezeMemoryRecaller(input.recaller);
   const records = new MemoryRecords({ ...input, ...(recaller === undefined ? {} : { recaller }) });
   return {
+    adoptLegacy: (request, access) => new MemoryAdoption(input.store, access, legacyMemoryRow).run(request, records.enqueueCreation),
     reconcileCandidate: (request, options, access, candidate) => new MemoryDecisionReconciliation(records, access).reconcile(request, options, candidate),
     assertCurrent: records.assertCurrent,
     checkReads: (access, entries) => new MemoryReads(records, access).checkReads(entries),
