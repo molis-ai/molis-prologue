@@ -183,7 +183,7 @@ export function assembleDomains(
     includeBuiltIns: runtimeConfig.character.includeBuiltIns,
   });
   const lifecycle = createSessionLifecycle();
-  const { memory, memoryCandidates, bindMemory, bindRunMemory, assertMemoryVersions } = assembleMemory(scope, lifecycle);
+  const memoryDomain = assembleMemory(scope, lifecycle);
   const artifacts = createArtifactRegistry({
     newId: domainId,
     // 资产登记表落盘。**存法和上面几张表同一份合同。**
@@ -412,11 +412,7 @@ export function assembleDomains(
   });
   return {
     characters,
-    memory,
-    bindMemory,
-    bindRunMemory,
-    assertMemoryVersions,
-    memoryCandidates,
+    ...memoryDomain,
     artifacts,
     sources,
     collections,

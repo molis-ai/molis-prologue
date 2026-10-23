@@ -82,7 +82,7 @@ Session 的事实投影按已提交事件顺序保留用户、助手、工具请
 
 导入在首次写入前校验整个包的 Run 身份、完整事件载荷、唯一末尾终态及 App 条目；无效包返回 `SESSION_EXPORT_INVALID`，不创建 Session。合法包仍按原账回放。
 
-`core/session.ts` 保留 Session 生命周期、唯一记录写链与 Run 账提交；`annotations.ts` 管 App 条目和元数据，`intent.ts` 管目标与回退，`queued-inputs.ts` 管输入队列，`run-journal-callbacks.ts` 连接 Run 过程与终态提交。子职责通过原写入口提交，不另建账本。旧变更句柄在 Runtime 关闭时拒绝操作，异步准备后在提交前再次检查。
+`core/session.ts` 保留 Session 状态、唯一记录写链与 Run 账提交；`lifecycle.ts` 管 Runtime 内生命周期 proof 失效及归档/恢复的转换包裹，持久状态仍经原写链提交；`annotations.ts` 管 App 条目和元数据，`intent.ts` 管目标与回退，`queued-inputs.ts` 管输入队列，`run-journal-callbacks.ts` 连接 Run 过程与终态提交。子职责通过原写入口提交，不另建账本。旧变更句柄在 Runtime 关闭时拒绝操作，异步准备后在提交前再次检查。
 
 ## Session 生命周期最终检查
 

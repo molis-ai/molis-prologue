@@ -1,3 +1,4 @@
+import { createSessionStateChanges, type createSessionLifecycle } from "./lifecycle.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { assertStorageSegment, decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
@@ -276,27 +277,6 @@ export interface Session extends SessionInputs {
   updateMetadata(patch: SessionMetadataPatch): Promise<SessionMetadata>;
   previewPurge(): Promise<PurgePreview>;
   purge(preview: PurgePreview): Promise<void>;
-}
-
-/** Session-owned, Runtime-local invalidation; persisted state remains the only state authority. */
-export function createSessionLifecycle() {
-  const sessions = new Map<string, { generation: number; pending: number }>();
-  const control = (id: string) => {
-    let held = sessions.get(id);
-    if (held === undefined) { held = { generation: 0, pending: 0 }; sessions.set(id, held); }
-    return held;
-  };
-  return Object.freeze({
-    capture(ref: ExactRef<"session">): () => boolean {
-      const held = control(ref.id), generation = held.generation, available = held.pending === 0;
-      return () => available && held.pending === 0 && held.generation === generation;
-    },
-    begin(id: string): () => void {
-      const held = control(id);
-      held.generation++; held.pending++;
-      return () => { held.generation++; held.pending--; };
-    },
-  });
 }
 
 export interface SessionDeps {
@@ -919,15 +899,7 @@ function makeSession(
       return readRunProgress(deps.store, seed.id, runRef.id);
     },
 
-    async archive(): Promise<void> {
-      const finish = deps.lifecycle.begin(seed.id);
-      try { assertNotPurged("archived"); await persist("archived"); } finally { finish(); }
-    },
-
-    async restore(): Promise<void> {
-      const finish = deps.lifecycle.begin(seed.id);
-      try { assertNotPurged("restored"); await persist("active"); } finally { finish(); }
-    },
+    ...createSessionStateChanges(deps.lifecycle, seed.id, { assertNotPurged, persist }),
 
     entries: annotations.entries,
 

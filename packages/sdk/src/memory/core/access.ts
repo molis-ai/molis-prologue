@@ -229,6 +229,15 @@ function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: 
   return policy;
 }
 
+/** One batch's Session proofs span persistent observations and all authority/clock waits. */
+function captureSessionProofs(requests: readonly MemoryAccessRequest[],
+  capture: ((ref: ExactRef<"session">) => () => boolean) | undefined): () => void {
+  const sessions = requests.filter(request => request.action !== "manage-read" && request.action !== "delete")
+    .flatMap(request => request.target.sessionRef === undefined ? [] : [request.target.sessionRef]);
+  const proofs = capture === undefined ? [] : sessions.map(capture);
+  return () => { if (proofs.some(current => !current())) denied(); };
+}
+
 export function createMemoryAccess(input: {
   readonly appId: string;
   readonly context?: MemoryCallerContext;
@@ -300,11 +309,7 @@ export function createMemoryAccess(input: {
       if (request.before !== undefined) checkMemoryPolicy(input.policy, context!, request, request.before, true);
       return policy;
     });
-    // One Session proof spans both persistent observations and all authority/clock waits.
-    const sessions = fixed.filter(request => request.action !== "manage-read" && request.action !== "delete")
-      .flatMap(request => request.target.sessionRef === undefined ? [] : [request.target.sessionRef]);
-    const sessionProofs = input.captureSession === undefined ? [] : sessions.map(input.captureSession);
-    const assertSessions = (): void => { if (sessionProofs.some(current => !current())) denied(); };
+    const assertSessions = captureSessionProofs(fixed, input.captureSession);
     assertSessions();
     // Joint candidate commits disclose own expiry only after the current grant;
     // both actual expiry checks still happen together below before dispatch.

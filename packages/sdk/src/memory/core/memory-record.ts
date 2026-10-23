@@ -116,6 +116,14 @@ export interface MemoryChange {
   readonly meta?: MemoryMeta;
 }
 
+export type MemoryCommand =
+    | { readonly kind: "update"; readonly change: MemoryChange }
+    | { readonly kind: "replace"; readonly change: MemoryChange; readonly tags: readonly string[] }
+    | { readonly kind: "setMeta"; readonly meta: MemoryMeta }
+    | { readonly kind: "renew"; readonly expiresAtMs: number }
+    | { readonly kind: "pause" | "disable"; readonly reason: string }
+    | { readonly kind: "resume" | "remove" | "purge" };
+
 export interface MemoryStoredRow {
   readonly id: string;
   readonly value: unknown;
@@ -249,6 +257,19 @@ export function assertMemoryMutation(options: MemoryMutationOptions): void {
     || typeof options.operationId !== "string" || options.operationId.trim().length === 0) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory mutation needs its observed version and a nonempty operation ID.");
   }
+}
+
+/** Validate command input for the selected write channel; caller authority is checked separately. */
+export function assertMemoryCommand(command: MemoryCommand, renewalAllowed: boolean): void {
+  if (command.kind === "renew" && (!renewalAllowed || !Number.isSafeInteger(command.expiresAtMs) || command.expiresAtMs < 0)) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "Renewal needs an explicit absolute expiry and a management save.");
+  }
+  if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
+  if ((command.kind === "pause" || command.kind === "disable") && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A nonactive memory state needs a reason of at most 200 characters.");
+  }
+  const suppliedMeta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
+  if (suppliedMeta !== undefined) assertMemoryMeta(suppliedMeta);
 }
 
 export function checkMemoryCancellation(signal?: AbortSignal): void {

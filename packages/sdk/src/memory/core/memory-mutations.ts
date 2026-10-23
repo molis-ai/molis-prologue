@@ -2,23 +2,17 @@ import { checkEncodedMemoryContent, snapshotMemoryContent } from "./content.js";
 import { createPrologueError,isPrologueError,mintRef,stableStringify,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest } from "./access.js";
 import {
-assertMemoryChange,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
+assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
 isUncommittedMemoryMutation,memoryMutationConflict,
-type MemoryChange,
+type MemoryChange,type MemoryCommand,
 type MemoryDeletedIdentity,
-type MemoryEntry,type MemoryInput,type MemoryMeta,type MemoryMutationOptions
+type MemoryEntry,type MemoryInput,type MemoryMutationOptions
 } from "./memory-record.js";
 import { MemoryRecords,type Held } from "./memory-storage.js";
 import { assertMemoryWriteMode, businessMemoryId } from "./business-key.js";
 import type { MemoryAppendInput, MemoryKeyCreateInput, MemoryKeyReplaceInput, StoredMemory } from "./memory-record.js";
 
-export type MemoryCommand =
-    | { readonly kind: "update"; readonly change: MemoryChange }
-    | { readonly kind: "replace"; readonly change: MemoryChange; readonly tags: readonly string[] }
-    | { readonly kind: "setMeta"; readonly meta: MemoryMeta }
-    | { readonly kind: "renew"; readonly expiresAtMs: number }
-    | { readonly kind: "pause" | "disable"; readonly reason: string }
-    | { readonly kind: "resume" | "remove" | "purge" };
+export type { MemoryCommand } from "./memory-record.js";
 
 function fixedMemoryRef(ref: ExactRef<"memory">): ExactRef<"memory"> {
   const exact = validateExactRef(ref, "memory");
@@ -43,18 +37,8 @@ export class MemoryMutations {
     command = snapshotMemoryContent(command, this.access.contentLimits);
     options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
     assertMemoryMutation(options);
-    if (command.kind === "renew") {
-      this.access.assertManagement();
-      if (this.action !== "save" || this.candidate !== undefined || !Number.isSafeInteger(command.expiresAtMs) || command.expiresAtMs < 0) {
-        throw createPrologueError("MEMORY_NOT_ACCEPTED", "Renewal needs an explicit absolute expiry and a management save.");
-      }
-    }
-    if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
-    if ((command.kind === "pause" || command.kind === "disable") && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "A nonactive memory state needs a reason of at most 200 characters.");
-    }
-    const suppliedMeta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
-    if (suppliedMeta !== undefined) assertMemoryMeta(suppliedMeta);
+    if (command.kind === "renew") this.access.assertManagement();
+    assertMemoryCommand(command, this.action === "save" && this.candidate === undefined);
     const normalized = stableStringify(command);
     command = JSON.parse(normalized) as MemoryCommand;
     const meta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;

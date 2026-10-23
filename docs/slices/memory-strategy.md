@@ -579,8 +579,10 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 
 Memory 在异步 Session 状态读取之前取得同一 proof，仍读取持久状态确认 active；该 proof 跨越当前授权和时钟等待，最终同步 fence 必须检查，不依赖 App 是否提供 assertCurrent。manage-read/delete 保持现有例外。Session 状态、授权和 Memory 提交仍属于不同主人：本 Runtime 内失效受同步 fence 保护，重启或另一 Runtime 用持久观察确认已完成状态；不承诺跨 Runtime/进程的全时线性化。
 
-本片补充允许 session/core/session.ts、core/index.ts、Session README、composition/core/assemble-domains.ts 与现有 SessionDeps 必要接线；不新增持久表、Host 协议或公开 MemorySessionState 签名。真实 Node 回归覆盖时钟屏障中归档、另一句柄归档/清除、在途转换、新旧 proof、失败后的新读恢复，以及重启和另一 Runtime 的持久观察；未运行 build/quality/浏览器不得宣称其通过。
+本片补充允许 session/core/session.ts、core/lifecycle.ts、core/index.ts、Session README、composition/core/assemble-domains.ts 与现有 SessionDeps 必要接线；lifecycle 仅集中同 Runtime 的 proof 失效及归档/恢复包装，仍调用 Session 原唯一持久写链。不新增持久表、Host 协议或公开 MemorySessionState 签名。真实 Node 回归覆盖时钟屏障中归档、另一句柄归档/清除、在途转换、新旧 proof、失败后的新读恢复，以及重启和另一 Runtime 的持久观察；未运行 build/quality/浏览器不得宣称其通过。
 
 公开独立 `createMemoryStore` 的 `MemoryStandaloneBinding.sessionState` 继续只提供 App 的异步状态观察，签名与既有行为保持；它不经过 Runtime 的 Session 主人，也不承诺上述同 Runtime 的最终失效 fence。只有 Runtime 装配路径注入内部 proof，且该路径必须统一注入，不能静默退回 standalone 观察语义。
 
-本片当前工程证据（2026-10-24）：真实 Node 定向 `memory-state-lifecycle.live`、`session-lifecycle.live`、`session-lifecycle` 共 86/86 通过，完整 SDK 源码与测试 noEmit 通过，独立深度源码评审未发现确定阻塞。原时钟屏障中的归档反例先红后绿，失败日志保留。整体 build、公开 API 生成快照、quality、旧 shape 7 包实际拒绝和干净消费包仍待执行；本片先以 Draft 进入审查，未满足合并条件，不代表 Molis 入口或完整 P0 验收。
+本片工程证据（2026-10-24，Node 24.14.0 / pnpm 11.9.0）：原真实 Node 三文件 86/86 和归档屏障先红后绿保留。首次 quality 在五处函数/类/文件粒度门失败，未放宽基线；复用装配结果、集中命令校验和 Session 生命周期职责后，完整 quality 通过（68 文件 684 项、类型/build/API/粒度/文档、干净安装、Rust fmt/clippy），Memory 专项 41 文件 680 项通过，零跳过。独立深度源码评审和统筹差异复核未发现确定阻塞。
+
+独立离线安装的实际 tgz 再通过公开 SDK/Node 消费探针；续期产生 shape 8、原 ref/正文/创建时间保持，上一版 PR95 shape 7 实包 hydrate/update 拒绝且正式提交为零、磁盘字节不变，新包重开与续期结果相同。包 SHA-256 `bb0b6b79c3f744a2bb64c214472a53b74b0a50d5c61d5f0b026c1f02b5a086c5` 仅用于交付产物完整性，大小 1,359,578 B。本片达到 SDK 工程合并条件，Molis 产品入口另片接入；没有真实 Home、付费模型或用户验收，不标完整 P0 完成。

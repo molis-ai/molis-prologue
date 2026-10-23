@@ -7158,7 +7158,7 @@ export type MemoryBatchItemResult = {
 
 memory/core/management.d.ts :: MemoryBatchMutation
 export type MemoryBatchMutation = Exclude<MemoryCommand, {
-    readonly kind: "replace";
+    readonly kind: "replace" | "renew";
 }>;
 
 memory/core/management.d.ts :: MemoryBatchPreview
@@ -7229,24 +7229,6 @@ export interface MemoryScanCost {
     readonly metadataReads: number | "unknown";
     readonly bodyReads: number;
 }
-
-memory/core/memory-mutations.d.ts :: MemoryCommand
-export type MemoryCommand = {
-    readonly kind: "update";
-    readonly change: MemoryChange;
-} | {
-    readonly kind: "replace";
-    readonly change: MemoryChange;
-    readonly tags: readonly string[];
-} | {
-    readonly kind: "setMeta";
-    readonly meta: MemoryMeta;
-} | {
-    readonly kind: "pause" | "disable";
-    readonly reason: string;
-} | {
-    readonly kind: "resume" | "remove" | "purge";
-};
 
 memory/core/memory-recall.d.ts :: MemoryContextSelection
 export type MemoryContextSelection = Pick<RecallResult, "hits" | "readMode">;
@@ -7366,6 +7348,27 @@ export interface MemoryChange {
     readonly origin?: string;
     readonly meta?: MemoryMeta;
 }
+
+memory/core/memory-record.d.ts :: MemoryCommand
+export type MemoryCommand = {
+    readonly kind: "update";
+    readonly change: MemoryChange;
+} | {
+    readonly kind: "replace";
+    readonly change: MemoryChange;
+    readonly tags: readonly string[];
+} | {
+    readonly kind: "setMeta";
+    readonly meta: MemoryMeta;
+} | {
+    readonly kind: "renew";
+    readonly expiresAtMs: number;
+} | {
+    readonly kind: "pause" | "disable";
+    readonly reason: string;
+} | {
+    readonly kind: "resume" | "remove" | "purge";
+};
 
 memory/core/memory-record.d.ts :: MemoryContent
 interface MemoryContent {
@@ -7577,7 +7580,7 @@ export interface StoredMemory {
     readonly lastOperation?: {
         readonly id: string;
         readonly expectedVersion: number;
-        readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "remove" | "purge" | "cancelCandidate";
+        readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "renew" | "remove" | "purge" | "cancelCandidate";
         readonly input: string;
     };
 }
@@ -7637,6 +7640,7 @@ export interface MemoryStore {
     pause(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
     disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
     resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
+    renew(ref: ExactRef<"memory">, expiresAtMs: number, options: MemoryMutationOptions): Promise<MemoryEntry>;
     remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
     purge(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<void>;
     recall(query: RecallQuery): Promise<RecallResult>;

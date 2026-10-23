@@ -1,6 +1,6 @@
+export { createSessionLifecycle } from "./lifecycle.js";
 export {
   createSession,
-  createSessionLifecycle,
   importSession,
   openSession,
   type Injection,
