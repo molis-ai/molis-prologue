@@ -13,6 +13,12 @@ import {
   selectInstructions,
   type ContextCompactionSource,
   type ContextPack,
+  type ContextItem,
+  type TokenCounter,
+  type ContextMemoryProjection,
+  projectMemoryItems,
+  historyToOpening,
+  wrapInputNote,
   type ConversationHistoryMessage,
   type IgnoreRules,
   type InstructionFile,
@@ -20,6 +26,8 @@ import {
   type RelevanceJudge,
 } from "../../context/core/index.js";
 
+import { inputIdText, type AgentOpeningMessage } from "../../agent/core/index.js";
+import type { QueuedInput } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import type { WorkspaceReader } from "../../workspace/core/index.js";
 
@@ -123,6 +131,7 @@ export async function assembleAgentContext(input: ({
    */
   readonly skills?: readonly { readonly origin: string; readonly text: string }[];
   readonly now: () => Promise<ClockReading>;
+  readonly counter?: TokenCounter;
   /**
    * 召回来的记忆。
    *
@@ -206,35 +215,7 @@ export async function assembleAgentContext(input: ({
     workingDirectory: input.workingDirectory,
   });
 
-  /*
-   * **这台机器现在是什么时候。**
-   *
-   * 模型自己不知道今天几号：它的权重停在某个时间点，而一次跑可能发生
-   * 在那之后好几年。不告诉它，它会把「最近」「今年」「最新版本」全按
-   * 训练时那个时间算——而那种错看起来完全正常。
-   *
-   * 走上下文不走工具：每一轮都要知道的东西做成工具，等于每一轮先花一次
-   * 往返问一句今天几号。参照物里几家都是放进提示的。
-   *
-   * 来源是 `developer`：**这是 Runtime 自己说的**，不是从哪儿读回来的
-   * 内容——网页塞不进来，模型也改不了它。
-   *
-   * 不标必需：放不下就丢掉它。少一行日期是少一点准头，而让整包失败是
-   * 这一轮干不成活。
-   *
-   * **只给到日，不给时分秒。** 这一段进的是提示的最前面，而那一段正是
-   * prompt cache 的前缀：带上毫秒的话，**每一次调用的前缀都不一样**，
-   * 缓存一次都命不中。包指纹同理——「内容变了指纹才变」会变成「每一次
-   * 都变」，于是它证明不了任何事。
-   *
-   * 代价是跨过午夜那一刻前缀会变一次。那是对的：日期确实变了。
-   */
-  const clock = await input.now();
-  const nowLine = contextItem({
-    source: "developer",
-    origin: "runtime:clock",
-    text: `Today's date on this machine is ${new Date(clock.wallTimeMs).toISOString().slice(0, 10)}.`,
-  });
+  const nowLine = await clockContext(input.now);
 
   const pack = packContext({
     items: [
@@ -295,7 +276,7 @@ export async function assembleAgentContext(input: ({
       ),
     ],
     windowTokens: options.windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
-    counter: createConservativeCounter(),
+    counter: input.counter ?? createConservativeCounter(),
     ...(input.conversation === undefined || input.conversation.length < 1
       ? {}
       : { conversation: input.conversation }),
@@ -330,7 +311,7 @@ function compactionSourceFromPack(source: ContextPack["items"][number]["source"]
  * `preserve=true`；记忆、资料、跨 session 摘要即使线路 role 是 user
  * 也是 `context-data`，不能钉住。
  */
-export function packToRecipeAndOpening(pack: ContextPack): {
+export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly ContextItem[]): {
   readonly recipe: readonly ModelMessage[];
   readonly opening: readonly {
     readonly role: "user";
@@ -338,6 +319,7 @@ export function packToRecipeAndOpening(pack: ContextPack): {
     readonly source: ContextCompactionSource;
     readonly origin?: string;
     readonly preserve: boolean;
+    readonly memory?: ContextMemoryProjection;
   }[];
 } {
   const recipe: ModelMessage[] = [];
@@ -347,8 +329,10 @@ export function packToRecipeAndOpening(pack: ContextPack): {
     readonly source: ContextCompactionSource;
     readonly origin?: string;
     readonly preserve: boolean;
+    readonly memory?: ContextMemoryProjection;
   }[] = [];
-  for (const item of pack.items) {
+  const projection = canonical === undefined ? undefined : projectMemoryItems(pack.items, canonical);
+  for (const [index, item] of pack.items.entries()) {
     if (item.trust === "instruction" && item.source !== "user") {
       recipe.push({ role: "system", text: item.text });
       continue;
@@ -359,8 +343,73 @@ export function packToRecipeAndOpening(pack: ContextPack): {
       text: contextItemMessageText(item),
       source: compactionSourceFromPack(item.source),
       preserve: item.source === "user",
+      ...(projection?.[index]?.memory === undefined ? {} : { memory: projection[index].memory }),
       ...(origin === undefined ? {} : { origin }),
     });
   }
   return { recipe, opening };
+}
+
+/** Preserve the selected history roles and the queued input identities in the initial Agent history. */
+export function withRunOpening(
+  pack: ContextPack, opening: readonly AgentOpeningMessage[], carried: readonly QueuedInput[], acknowledging: boolean,
+): readonly AgentOpeningMessage[] {
+  return [
+    ...historyToOpening(pack.conversation).map((message) => {
+      const origin = boundedCompactionOrigin(message.origin);
+      return {
+        role: message.role,
+        text: message.text,
+        source: message.source,
+        preserve: false as const,
+        ...(origin === undefined ? {} : { origin }),
+      };
+    }),
+    ...opening,
+    /*
+     * 从会话排队里带进来的那几条，排在本轮任务之后，和这一跑里收下的补充同一个样子：人的原样，
+     * 应用 / 同伴的以数据包裹。保留到压缩之后——它们是人交代的话。
+     */
+    ...carried.flatMap((one) => [
+      one.source === "person"
+        ? { role: "user" as const, text: one.text, source: "user" as const, origin: "steer", preserve: true }
+        : { role: "user" as const, text: wrapInputNote(one.source, one.text), source: "context-data" as const, origin: "steer", preserve: true },
+      // 紧跟一条只有编号的说明：模型凭它在 `acknowledge-inputs` 里点名这一条（不带正文，压缩后仍在）。名单里没有它就不写。
+      ...(acknowledging
+        ? [{ role: "user" as const, text: inputIdText(one.inputId), source: "runtime" as const, origin: "runtime:input-id", preserve: true }]
+        : []),
+    ]),
+  ];
+}
+
+async function clockContext(now: () => Promise<ClockReading>) {
+  /*
+   * **这台机器现在是什么时候。**
+   *
+   * 模型自己不知道今天几号：它的权重停在某个时间点，而一次跑可能发生
+   * 在那之后好几年。不告诉它，它会把「最近」「今年」「最新版本」全按
+   * 训练时那个时间算——而那种错看起来完全正常。
+   *
+   * 走上下文不走工具：每一轮都要知道的东西做成工具，等于每一轮先花一次
+   * 往返问一句今天几号。参照物里几家都是放进提示的。
+   *
+   * 来源是 `developer`：**这是 Runtime 自己说的**，不是从哪儿读回来的
+   * 内容——网页塞不进来，模型也改不了它。
+   *
+   * 不标必需：放不下就丢掉它。少一行日期是少一点准头，而让整包失败是
+   * 这一轮干不成活。
+   *
+   * **只给到日，不给时分秒。** 这一段进的是提示的最前面，而那一段正是
+   * prompt cache 的前缀：带上毫秒的话，**每一次调用的前缀都不一样**，
+   * 缓存一次都命不中。包指纹同理——「内容变了指纹才变」会变成「每一次
+   * 都变」，于是它证明不了任何事。
+   *
+   * 代价是跨过午夜那一刻前缀会变一次。那是对的：日期确实变了。
+   */
+  const clock = await now();
+  return contextItem({
+    source: "developer",
+    origin: "runtime:clock",
+    text: `Today's date on this machine is ${new Date(clock.wallTimeMs).toISOString().slice(0, 10)}.`,
+  });
 }

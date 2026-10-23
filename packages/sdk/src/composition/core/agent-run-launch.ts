@@ -5,14 +5,13 @@ import type { MemoryStore } from "../../memory/core/index.js";
  * 只有类型。`startAgentRun` 的各段（见 `start-agent-run.ts`）靠它交接，不靠闭包捕获。
  */
 
-import type { AgentControl, AgentStartInput, FrozenStart, InputHandlingLedger, TodoList } from "../../agent/core/index.js";
+import type { AgentControl, AgentOpeningMessage, AgentStartInput, FrozenStart, InputHandlingLedger, TodoList } from "../../agent/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
 import type {
-  ContextCompactionSource,
   ContextCompactor,
   ContextPack,
+  TokenCounter,
   ConversationHistoryMessage,
-  ConversationHistorySource,
   IgnoreRules,
 } from "../../context/core/index.js";
 import type { EffectChain, PolicySnapshot } from "../../effect-policy/core/index.js";
@@ -50,6 +49,7 @@ import type { FrozenSubagentWorkspaces, SubagentRunOptions } from "./subagent-wo
 import type { SubagentWriteback } from "./subagent-writeback.js";
 import type { subagentDispatcher } from "./surfaces.js";
 import type { Runtime } from "./runtime.js";
+import type { RunMemoryContext } from "./agent-memory-context.js";
 
 /** 一次开跑挑中的记忆。只有引用和版本。 */
 export interface MemoryChoice {
@@ -158,33 +158,13 @@ export interface AgentLaunch {
   };
   readonly runMemory: MemoryStore | undefined;
   readonly memoryUsed: MemoryChoice | undefined;
-  readonly assertMemoryCurrent: () => Promise<() => void>;
+  readonly memoryContext: RunMemoryContext;
+  readonly tokenCounter: TokenCounter;
   readonly splitPack: (one: ContextPack) => {
     readonly recipe: readonly ModelMessage[];
-    readonly opening: readonly {
-      readonly role: "user";
-      readonly text: string;
-      readonly source: ContextCompactionSource;
-      readonly origin?: string;
-      readonly preserve: boolean;
-    }[];
+    readonly opening: readonly AgentOpeningMessage[];
   };
-  readonly opening: (
-      | {
-          readonly role: "user";
-          readonly text: string;
-          readonly source: ContextCompactionSource;
-          readonly origin?: string;
-          readonly preserve: boolean;
-        }
-      | {
-          origin?: string;
-          role: "user" | "assistant";
-          text: string;
-          source: ConversationHistorySource;
-          preserve: false;
-        }
-    )[];
+  readonly opening: readonly AgentOpeningMessage[];
   readonly policySnapshot: PolicySnapshot;
 
   // ── 协作者

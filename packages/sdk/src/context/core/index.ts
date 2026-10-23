@@ -5,15 +5,22 @@ export {
 } from "./screening.js";
 export {
   contextItem,
+  contextMemoryReference,
   contextItemMessageText,
   neutralizeFakeMarkers,
   trustFor,
   MAX_UNTRUSTED_CHARS,
   type ContextItem,
+  type ContextMemoryReference,
   type ContextItemInput,
   type ContextSource,
   type ContextTrust,
 } from "./provenance.js";
+export {
+  fitMemoryItems, projectMemoryItems, measureMemoryMessages,
+  type ContextMemoryProjection, type MemoryMessageProjection,
+  type MemoryItemSelection, type MemoryMessageMeasurement,
+} from "./memory-projection.js";
 export {
   createIgnoreRules,
   loadIgnoreFiles,

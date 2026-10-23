@@ -21,6 +21,8 @@ import type {
 } from "../../model/core/index.js";
 import type {
   ContextCompactor,
+  MemoryMessageProjection,
+  TokenCounter,
   MicroCompactionLimits,
   ReminderSources,
 } from "../../context/core/index.js";
@@ -30,6 +32,14 @@ import type { BreakerLimits } from "./circuit-breaker.js";
 import type { FrozenStart } from "./start-input.js";
 import type { AgentControl } from "./control.js";
 import type { AgentOpeningMessage } from "./compaction-history.js";
+
+/** The Agent binds its actual message projection to each prepared handle; Host stays unchanged. */
+export interface AgentModelNetworkPort extends Omit<ModelNetworkPort, "prepareModelNetwork"> {
+  prepareModelNetwork(
+    request: Parameters<ModelNetworkPort["prepareModelNetwork"]>[0],
+    context?: { readonly messages: readonly MemoryMessageProjection[] },
+  ): ReturnType<ModelNetworkPort["prepareModelNetwork"]>;
+}
 
 /**
  * 一次 Agent 运行的入参。**分成五组**，因为一份循环实现要的就是
@@ -43,7 +53,7 @@ export interface AgentLoopInput {
   /** 往哪儿发：出网口、协议线、退避、抖动源。 */
   readonly wire: {
     /** **只要出网那四个方法。** 见 `ModelNetworkPort`。 */
-    readonly host: ModelNetworkPort;
+    readonly host: AgentModelNetworkPort;
     /**
      * 协议线怎么挑。**传的是挑法不是挑好的那一条**——备选链可以跨
      * 协议，换目标时得能重新挑一次。
@@ -163,6 +173,10 @@ export interface AgentLoopInput {
      * 明确的失败，不是悄悄丢掉一半历史。
      */
     readonly compactor?: ContextCompactor;
+    /** The same counter used for this Run's Context and final memory messages. */
+    readonly tokenCounter?: TokenCounter;
+    /** Recheck current memory access before exposing older/retained text to the compactor. */
+    readonly checkMemory?: (messages: readonly MemoryMessageProjection[]) => Promise<void>;
     /** 估出来的 token 数过了这个就先压一次。 */
     readonly compactAboveTokens?: number;
     /** 提前压失败时，窗口还放得下就接着跑，再攒一个 `compactAboveTokens` 后再压；不给就失败。 */

@@ -1,21 +1,49 @@
 import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
 import type { ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
+import type { AgentModelNetworkPort } from "../../agent/core/index.js";
+import type { MemoryMessageMeasurement } from "../../context/core/index.js";
+import type { ModelEvent } from "../../model/core/index.js";
+import type { RunMemoryContext } from "./agent-memory-context.js";
+
+type MemoryUse = Extract<ModelEvent, { type: "memory-context" }>;
+interface PreparedCall {
+  readonly handle: ModelNetworkHandle;
+  readonly memory?: MemoryMessageMeasurement;
+  started: boolean;
+  observed: boolean;
+  settled: boolean;
+}
+
+/** Bounded, body-free per-handle receipts. A prepared request is not a used memory. */
+function reportMemory(call: PreparedCall, status: MemoryUse["status"], input: {
+  readonly memory?: RunMemoryContext;
+  readonly emit?: (event: MemoryUse) => void;
+}): void {
+  if (call.memory === undefined || input.memory === undefined) return;
+  input.emit?.({ type: "memory-context", callId: call.handle.id, status,
+    tokens: call.memory.tokens, basis: call.memory.basis, budgetTokens: input.memory.budgetTokens,
+    references: call.memory.references.map((one) => ({ receiptId: one.receiptId, id: one.ref.id, version: one.version })),
+    parts: call.memory.parts.map(({ index, tokens, form }) => ({ index, tokens, form })),
+  });
+}
 
 /** 一次 Run 的模型能力：只给网络窄口，关口后迟到的准备与帧不能重新派出。 */
 export function createAgentNetworkBoundary(input: {
   readonly host: ModelNetworkPort;
   readonly now: () => Promise<ClockReading>;
   readonly deadlineMs: number | undefined;
-  /** 检查已经装入请求的引用仍可用；循环插件不能越过实际网络派发口。 */
-  readonly beforeDispatch?: () => Promise<void | (() => void)>;
+  readonly memory?: RunMemoryContext;
+  readonly emit?: (event: MemoryUse) => void;
 }) {
-  const handles = new Map<string, ModelNetworkHandle>();
+  const handles = new Map<string, PreparedCall>();
   let closed = false;
   const assertActive = (): void => {
     if (closed) throw createPrologueError("AGENT_CONTROL_INVALID", "This run's model network is closed.");
   };
-  const assertOwned = (handle: ModelNetworkHandle): void => {
-    if (!handles.has(handle.id)) throw createPrologueError("AGENT_CONTROL_INVALID", "This model handle does not belong to this run.");
+  const owned = (handle: ModelNetworkHandle): PreparedCall => {
+    const call = handles.get(handle.id);
+    if (call === undefined) throw createPrologueError("AGENT_CONTROL_INVALID", "This model handle does not belong to this run.");
+    return call;
   };
   const expired = () => createPrologueError("AGENT_BUDGET_EXCEEDED", "This run reached its wall-clock budget; no further work was dispatched.");
   const assertOpen = async (): Promise<void> => {
@@ -24,46 +52,69 @@ export function createAgentNetworkBoundary(input: {
     const remaining = input.deadlineMs - (await input.now()).monotonicMs;
     if (remaining <= 0) throw expired();
   };
-  const port = Object.freeze<ModelNetworkPort>({
-    async prepareModelNetwork(request) {
+  const settle = (call: PreparedCall, dispatched?: boolean): void => {
+    if (call.settled) return;
+    call.settled = true;
+    reportMemory(call, call.observed ? "response-observed" : !call.started || dispatched === false ? "not-dispatched" : "dispatched-or-unknown", input);
+  };
+  const port = Object.freeze<AgentModelNetworkPort>({
+    async prepareModelNetwork(request, context) {
       if (request.channel !== "model") throw createPrologueError("AGENT_CONTROL_INVALID", "An Agent loop's network port only dispatches model requests.");
-      if (request.imageDownloadOf !== undefined) assertOwned(request.imageDownloadOf);
+      if (request.imageDownloadOf !== undefined) owned(request.imageDownloadOf);
+      if (input.memory !== undefined && context === undefined) {
+        throw createPrologueError("CONTEXT_SOURCE_MISSING", "A memory-enabled model request needs its final message projection.");
+      }
+      // Freeze the measurement before Host/clock awaits; each handle owns its projection.
+      const memory = context === undefined ? undefined : input.memory?.measure(context.messages);
       await assertOpen();
       assertActive();
-      // 墙钟归 Agent 统一裁决；Host 的请求超时只保留 App 自己的那一份。
       const handle = await input.host.prepareModelNetwork(request);
       if (closed) {
         await input.host.cancelModelNetwork(handle);
         throw createPrologueError("AGENT_CONTROL_INVALID", "This run ended while its model request was being prepared.");
       }
-      handles.set(handle.id, handle);
+      const call: PreparedCall = { handle, started: false, observed: false, settled: false, ...(memory === undefined ? {} : { memory }) };
+      handles.set(handle.id, call);
+      reportMemory(call, "prepared", input);
       return handle;
     },
     async executeModelNetwork(request) {
-      await assertOpen();
-      const assertCurrent = await input.beforeDispatch?.();
-      // No await between the owner's final synchronous version check and Host dispatch.
-      assertCurrent?.();
-      assertActive();
-      assertOwned(request.handle);
-      return input.host.executeModelNetwork({
-        ...request,
-        onFrame: (frame) => { if (!closed) request.onFrame(frame); },
-        ...(request.onResponse === undefined ? {} : { onResponse: (info) => { if (!closed) request.onResponse?.(info); } }),
-        ...(request.onBytes === undefined ? {} : { onBytes: (bytes) => { if (!closed) request.onBytes?.(bytes); } }),
-      });
+      const call = owned(request.handle);
+      try {
+        await assertOpen();
+        const assertCurrent = call.memory === undefined ? undefined : await input.memory?.assertCurrent(call.memory);
+        // No await after the owner's final version fence and before actual Host dispatch.
+        assertActive();
+        assertCurrent?.();
+        call.started = true;
+        const outcome = await input.host.executeModelNetwork({
+          ...request,
+          onFrame: (frame) => { if (!closed) { call.observed = true; request.onFrame(frame); } },
+          ...(request.onResponse === undefined ? {} : { onResponse: (info) => { if (!closed) { call.observed = true; request.onResponse?.(info); } } }),
+          ...(request.onBytes === undefined ? {} : { onBytes: (bytes) => { if (!closed) { call.observed = true; request.onBytes?.(bytes); } } }),
+        });
+        if (outcome === "completed") call.observed = true;
+        return outcome;
+      } finally {
+        if (!closed) {
+          const state = await input.host.inspectModelNetwork(call.handle).catch(() => undefined);
+          if (!closed) settle(call, state?.dispatched);
+        }
+      }
     },
-    async cancelModelNetwork(handle) { assertOwned(handle); return input.host.cancelModelNetwork(handle); },
-    async inspectModelNetwork(handle) { assertOwned(handle); return input.host.inspectModelNetwork(handle); },
+    async cancelModelNetwork(handle) { owned(handle); return input.host.cancelModelNetwork(handle); },
+    async inspectModelNetwork(handle) { owned(handle); return input.host.inspectModelNetwork(handle); },
   });
   return {
-    port,
-    expired,
+    port, expired,
     close() {
       if (closed) return;
       closed = true;
-      // 取消不能卡住终态；Host 仍是取消与实际网络状态的主人。
-      for (const handle of handles.values()) void input.host.cancelModelNetwork(handle).catch(() => undefined);
+      for (const call of handles.values()) {
+        settle(call);
+        // Cancellation cannot hold the terminal state open. Unknown is not unused.
+        void input.host.cancelModelNetwork(call.handle).catch(() => undefined);
+      }
     },
   };
 }

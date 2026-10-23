@@ -283,7 +283,7 @@ export function createLoopScope(
   ];
   /** 发生过的事：开场那几条，加这一跑里攒出来的。压缩只收这一段。 */
   const history: AgentHistoryRecord[] = openingToHistory(input.recipe.opening);
-  const visibleTokens = (): number => createConservativeCounter().count(
+  const visibleTokens = (): number => (input.guards.tokenCounter ?? createConservativeCounter()).count(
     modelVisibleText(prefix(), history, input.recipe.toolSpecs()),
   ).tokens;
   const runCancelled = (): boolean =>

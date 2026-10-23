@@ -1,4 +1,4 @@
-export type { AgentLoop, AgentLoopInput } from "./loop-contract.js";
+export type { AgentLoop, AgentLoopInput, AgentModelNetworkPort } from "./loop-contract.js";
 export {
   DEFAULT_GUARDRAIL_TIMEOUT_MS,
   runGuardrails,
@@ -19,6 +19,7 @@ export {
   type InputHandlingLedger,
   type InputRemindersConfig,
 } from "./input-handling.js";
+export type { AgentOpeningMessage } from "./compaction-history.js";
 export { inputIdText } from "./compaction-history.js";
 export { runAgentLoop } from "./loop.js";
 export { liftToolCalls } from "./repair.js";

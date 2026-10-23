@@ -88,3 +88,8 @@ export {
   type ReminderLimits,
   type ReminderSources,
 } from "../core/index.js";
+export {
+  contextMemoryReference, fitMemoryItems, projectMemoryItems, measureMemoryMessages,
+  type ContextMemoryReference, type ContextMemoryProjection, type MemoryMessageProjection,
+  type MemoryItemSelection, type MemoryMessageMeasurement,
+} from "../core/index.js";

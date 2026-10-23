@@ -1,6 +1,7 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import {
   createConservativeCounter,
+  contextMemoryReference,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
   MAX_COMPACTION_SUMMARY_BYTES,
   asContextCompactionResult,
@@ -13,6 +14,9 @@ import {
   type ContextCompactionRecord,
   type ContextCompactionResult,
   type ContextCompactionSource,
+  type ContextMemoryProjection,
+  type MemoryMessageProjection,
+  type TokenCounter,
 } from "../../context/core/index.js";
 import type {
   ModelProtocol,
@@ -46,6 +50,7 @@ export type NativeContinuationTarget = {
 
 export type AgentHistoryRecord = WireMessage & {
   readonly source?: ContextCompactionSource;
+  readonly memory?: ContextMemoryProjection;
   readonly origin?: string;
   readonly preserve?: boolean;
   readonly retained?: boolean;
@@ -63,6 +68,7 @@ export type AgentOpeningMessage = {
   readonly role: "system" | "user" | "assistant";
   readonly text: string;
   readonly source?: ContextCompactionSource;
+  readonly memory?: ContextMemoryProjection;
   readonly origin?: string;
   readonly preserve?: boolean;
 };
@@ -103,6 +109,7 @@ export function openingToHistory(
       source,
       ...(origin === undefined ? {} : { origin }),
       preserve,
+      ...(message.memory === undefined ? {} : { memory: copyMemoryProjection(message.memory) }),
     };
   });
 }
@@ -167,6 +174,31 @@ export function historyToWire(
   images?: ReadonlyMap<string, string>,
 ): readonly WireMessage[] {
   return history.map((record) => toWireMessage(record, target, images));
+}
+
+/** Snapshot the actual wire messages and their provenance together, after all text wrappers. */
+export function historyToRequest(
+  prefix: readonly WireMessage[],
+  history: readonly AgentHistoryRecord[],
+  target?: NativeContinuationTarget,
+  images?: ReadonlyMap<string, string>,
+): { readonly transcript: readonly WireMessage[]; readonly messages: readonly MemoryMessageProjection[] } {
+  const sent = historyToWire(history, target, images);
+  return {
+    transcript: [...prefix, ...sent],
+    messages: Object.freeze([
+      ...prefix.map((message) => Object.freeze({ text: wireMessageVisible(message) })),
+      ...sent.map((message, index) => {
+        const memory = history[index]?.memory;
+        return Object.freeze({ text: wireMessageVisible(message),
+          ...(memory === undefined ? {} : { memory: copyMemoryProjection(memory) }) });
+      }),
+    ]),
+  };
+}
+
+function copyMemoryProjection(memory: ContextMemoryProjection): ContextMemoryProjection {
+  return Object.freeze({ form: memory.form, sources: Object.freeze(memory.sources.map(contextMemoryReference)) });
 }
 
 function sameNativeTarget(left: NativeContinuationTarget, right: NativeContinuationTarget): boolean {
@@ -282,8 +314,9 @@ function windowTokensFit(input: {
   readonly history: readonly AgentHistoryRecord[];
   readonly windowTokens: number;
   readonly tools?: readonly ToolSpec[];
+  readonly counter?: TokenCounter | undefined;
 }): boolean {
-  const tokens = createConservativeCounter().count(
+  const tokens = (input.counter ?? createConservativeCounter()).count(
     modelVisibleText(input.prefix, input.history, input.tools ?? []),
   ).tokens;
   return tokens <= input.windowTokens;
@@ -298,13 +331,14 @@ export function assertWindowFits(input: {
   readonly history: readonly AgentHistoryRecord[];
   readonly windowTokens: number;
   readonly tools?: readonly ToolSpec[];
+  readonly counter?: TokenCounter | undefined;
 }): void {
   if (windowTokensFit(input)) {
     return;
   }
   throw createPrologueError(
     "CONTEXT_BUDGET_EXCEEDED",
-    `Required context does not fit in a ${input.windowTokens}-token window (conservative estimate).`,
+    `Required context does not fit in a ${input.windowTokens}-token window under this Run's counter.`,
   );
 }
 
@@ -383,15 +417,20 @@ function excerptRecord(from: AgentHistoryRecord, text: string): AgentHistoryReco
     ...(from.source === undefined ? {} : { source: from.source }),
     ...(origin === undefined ? {} : { origin }),
     retained: true,
+    ...(from.memory === undefined ? {} : { memory: copyMemoryProjection({
+      sources: from.memory.sources,
+      form: from.memory.form === "summary" ? "summary" : "excerpt",
+    }) }),
   };
 }
 
-function generatedSummaryRecord(summary: string): AgentHistoryRecord {
+function generatedSummaryRecord(summary: string, sources: ContextMemoryProjection["sources"]): AgentHistoryRecord {
   return {
     kind: "text",
     role: "user",
     text: wrapGeneratedSummary(summary),
     source: "generated-summary",
+    ...(sources.length === 0 ? {} : { memory: copyMemoryProjection({ sources, form: "summary" }) }),
     origin: "compaction",
   };
 }
@@ -419,6 +458,14 @@ function applyStringSummary(input: {
   readonly summary: string;
 }): AgentHistoryRecord[] {
   const next: AgentHistoryRecord[] = [];
+  const sources = new Map<string, ContextMemoryProjection["sources"][number]>();
+  for (const record of input.history.slice(0, input.cut)) {
+    if (isProtected(record)) continue;
+    for (const source of record.memory?.sources ?? []) {
+      sources.set(JSON.stringify([source.receiptId, source.ref.id, source.version]), source);
+    }
+  }
+  const summary = generatedSummaryRecord(input.summary, [...sources.values()]);
   let inserted = false;
   for (let index = 0; index < input.cut; index += 1) {
     const record = input.history[index];
@@ -430,12 +477,12 @@ function applyStringSummary(input: {
       continue;
     }
     if (!inserted) {
-      next.push(generatedSummaryRecord(input.summary));
+      next.push(summary);
       inserted = true;
     }
   }
   if (!inserted) {
-    next.push(generatedSummaryRecord(input.summary));
+    next.push(summary);
   }
   next.push(...input.history.slice(input.cut));
   return next;
@@ -487,6 +534,7 @@ export function candidateFromCompactionResult(input: {
   readonly tools: readonly ToolSpec[];
   readonly windowTokens: number;
   readonly raw: unknown;
+  readonly counter?: TokenCounter | undefined;
 }): CompactCandidate {
   const result: ContextCompactionResult | undefined = asContextCompactionResult(input.raw);
   if (result === undefined) {
@@ -545,11 +593,12 @@ export function candidateFromCompactionResult(input: {
       history: next,
       windowTokens: input.windowTokens,
       tools: input.tools,
+      counter: input.counter,
     })
   ) {
     throw createPrologueError(
       "CONTEXT_BUDGET_EXCEEDED",
-      `Required context does not fit in a ${input.windowTokens}-token window (conservative estimate).`,
+      `Required context does not fit in a ${input.windowTokens}-token window under this Run's counter.`,
     );
   }
   return { kind: "next", history: next, replaced: input.older.length };
