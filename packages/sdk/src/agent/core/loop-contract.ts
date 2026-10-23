@@ -120,6 +120,8 @@ export interface AgentLoopInput {
      * 从 ContextPack 来源填充；直接旧 loop 调用缺省按真实 user 保护。
      */
     readonly opening: readonly AgentOpeningMessage[];
+    /** Runtime-owned authorized data, drained once at the next model boundary. */
+    readonly takeMemory?: () => readonly AgentOpeningMessage[];
     /**
      * 上一次真的送上线的那份前缀指纹。压缩产出的 `CompactionReceipt`
      * `.previousFingerprint` 就该喂到这里——**否则「前缀变了」这件事
@@ -137,16 +139,6 @@ export interface AgentLoopInput {
       bindings: readonly ResourceBinding[],
       nowMs: number,
     ) => BoundAttachments;
-    /**
-     * 从这一次说的话里提炼记忆候选。
-     *
-     * **不给就一次都不叫**——提炼默认关，而「关着的时候调用次数为零」
-     * 是这一册的第一条。给一个默认实现等于把那条规矩交给运行期的一个
-     * 布尔值，而它现在是结构上的事实。
-     *
-     * 它只**提候选**：进不进库要人明确接受，而那条路只有一个写入口。
-     */
-    readonly extractMemory?: (input: { readonly text: string }) => void;
     /**
      * 这一轮该附上哪些确定性提醒。
      *

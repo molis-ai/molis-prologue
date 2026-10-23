@@ -4,6 +4,7 @@ import { assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation,
 import { encodeMemoryOwner, freezeMemoryValue } from "./memory-record.js";
 import { assertMemorySourceIdentities, assertMemorySourceRefs, candidateCreationId,
   type MemorySourceIdentity, type MemorySourcePort, type MemorySourceRef } from "./candidate-sources.js";
+import type { MemoryExtractor } from "./formation.js";
 import type { ScopedCandidate } from "./candidates.js";
 
 const SHAPE = 4;
@@ -161,6 +162,8 @@ function assertCandidateResolution(row: StoredCandidate, shape: number): void {
 
 export interface CandidateBoxInput {
   readonly appId: string;
+  readonly extractor?: MemoryExtractor;
+  readonly monotonicNow?: () => Promise<number>;
   readonly sources?: MemorySourcePort;
   readonly memory: MemoryStoreOwner;
   readonly now?: () => Promise<number>;

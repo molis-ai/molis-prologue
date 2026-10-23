@@ -8,6 +8,8 @@ import {
 import { assertMemoryChange, isUncommittedMemoryMutation } from "./memory-record.js";
 
 import { CandidateRecords, candidateView as view, assertCandidateDecision, decodeCandidateRow, type CandidateBoxInput, type StoredCandidate } from "./candidate-records.js";
+import { CandidateFormation } from "./candidate-formation.js";
+import type { MemoryFormationInput, MemoryFormationResult } from "./formation.js";
 import { CandidateProposals } from "./candidate-proposals.js";
 import { CandidateReconciliation } from "./candidate-reconciliation.js";
 import { MemoryAdoption, type MemoryAdoptionInput, type MemoryAdoptionPage } from "./adoption.js";
@@ -37,6 +39,7 @@ export interface ScopedCandidate {
 }
 
 export interface CandidateBox {
+  form(input: MemoryFormationInput): Promise<MemoryFormationResult>;
   hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): Promise<void>;
   propose(input: { readonly scope: MemoryScope; readonly owner: string; readonly text: string; readonly origin: string;
     readonly tags?: readonly string[]; readonly meta?: MemoryMeta; readonly sources?: readonly MemorySourceRef[] }, options: MemoryMutationOptions): Promise<ScopedCandidate>;
@@ -192,6 +195,9 @@ class CandidateView implements CandidateBox {
         for (const one of scopes) for (const [id, row] of this.records.held) if (row.scope === one.scope && row.owner === one.owner) { this.records.held.delete(id); this.records.versions.delete(id); }
         for (const one of rows) this.records.remember(one.row, one.at);
       });
+    }
+    form(input: MemoryFormationInput): Promise<MemoryFormationResult> {
+      return new CandidateFormation(this.records, this.access, this.sources).form(input);
     }
     propose(...args: Parameters<CandidateBox["propose"]>): Promise<ScopedCandidate> {
       return new CandidateProposals(this.records, this.access, this.sources).propose(...args);

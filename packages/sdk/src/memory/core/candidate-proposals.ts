@@ -6,6 +6,8 @@ import type { CandidateBox, ScopedCandidate } from "./candidates.js";
 import { snapshotMemoryContent } from "./content.js";
 import { assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation, type MemoryMutationOptions } from "./memory-record.js";
 
+export interface CandidateProposalResult { readonly candidate: ScopedCandidate; readonly outcome: "created" | "replayed" }
+
 /** Conditional creation and recovery use the same candidate record and persistence owner. */
 export class CandidateProposals {
   constructor(private readonly records: CandidateRecords, private readonly access: MemoryAccess, private readonly sources: CandidateSources) {}
@@ -34,6 +36,9 @@ export class CandidateProposals {
   };
 
   async propose(request: Parameters<CandidateBox["propose"]>[0], options: MemoryMutationOptions): Promise<ScopedCandidate> {
+    return (await this.proposeResult(request, options)).candidate;
+  }
+  async proposeResult(request: Parameters<CandidateBox["propose"]>[0], options: MemoryMutationOptions): Promise<CandidateProposalResult> {
     this.access.assertAvailable();
     request = snapshotMemoryContent(request, this.access.contentLimits);
     options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
@@ -58,7 +63,7 @@ export class CandidateProposals {
       const id = await candidateCreationId({ appId: this.records.input.appId, scope: fixed.scope, owner: fixed.owner, operationId: operation.operationId });
       checkMemoryCancellation(operation.signal);
       const existing = await this.records.readCreation(fixed.scope, fixed.owner, id);
-      if (existing !== undefined) return this.replay(existing, input, operation.operationId, operation.signal);
+      if (existing !== undefined) return { candidate: await this.replay(existing, input, operation.operationId, operation.signal), outcome: "replayed" };
       let row: StoredCandidate = { id, version: 1, scope: fixed.scope, owner: fixed.owner, text: fixed.text,
         origin: fixed.origin, tags: [...(fixed.tags ?? [])], meta, state: "pending", createdAtMs: await this.records.clock(),
         creation: { operationId: operation.operationId, input } };
@@ -73,10 +78,10 @@ export class CandidateProposals {
         // never by retrying the target write with a new id or a newer expectedAt.
         let committed: StoredCandidate | undefined;
         try { committed = await this.records.readCreation(fixed.scope, fixed.owner, id); } catch { throw error; }
-        if (committed !== undefined) return this.replay(committed, input, operation.operationId, operation.signal);
+        if (committed !== undefined) return { candidate: await this.replay(committed, input, operation.operationId, operation.signal), outcome: "replayed" };
         throw error;
       }
-      return candidateView(row);
+      return { candidate: candidateView(row), outcome: "created" };
     });
   }
 }

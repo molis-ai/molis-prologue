@@ -2,7 +2,7 @@ import { createPrologueError, isPrologueError, stableStringify, type ExactRef } 
 import { assertMemoryMeta, checkMemoryCancellation, encodeMemoryOwner, freezeMemoryValue,
   type MemoryMeta, type MemoryScope, type MemoryStoredRow, type MemoryRowStore } from "./memory-record.js";
 import type { MemoryClassification } from "./policy.js";
-import { snapshotMemoryContent } from "./content.js";
+import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import type { MemoryAccess, MemoryAccessRequest } from "./access.js";
 import type { LegacyMemoryRow } from "./legacy-memory.js";
 
@@ -61,8 +61,9 @@ export class MemoryAdoption<T extends { id: string; version: number; meta?: Memo
 
   private normalize(request: MemoryAdoptionInput) {
     this.access.assertManagement();
-    if (typeof request.classify !== "function") invalid();
-    const { classify, ...data } = request;
+    const fields = memoryDataFields(request, 7);
+    if (typeof fields.classify !== "function") invalid();
+    const { classify, ...data } = fields;
     const input = snapshotMemoryContent(data, this.access.contentLimits, { signal: true });
     if (Object.keys(input).some((key) => !["kind", "scope", "owner", "limit", "cursor", "signal"].includes(key))
       || !["memory", "memory-candidate"].includes(input.kind) || !["user", "app", "project", "session", "character"].includes(input.scope)

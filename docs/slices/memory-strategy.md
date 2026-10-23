@@ -4,6 +4,18 @@
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
+## S3-C2b：同一 Run 的按需展开
+
+可信 App 在 `await startAgentRun(...)` 返回后调用 `started.memory.expand({ references, signal? })`。它只按冻结的 scopes、consumer、currentScene 与角色读取上限执行 explicit 精确引用召回；`skip` 仅关闭自动开场读取。App 的 MemoryAuthority 必须依据可信调用上下文及用户授权决定 explicit，模型调用某个工具不产生授权。未装配或角色禁止读取时零 Memory I/O 并明确 unavailable。不接受新 scope、正文或模型声称的权限。
+
+返回只有 receiptId、outcome、可选安全 errorCode、queued/omitted 的 ref/version、完整包装 tokens、basis 及 remainingTokens。queued 表示已进入 Run 私有待用集合，不表示模型已经收到；下一次实际请求的 memory-context handle 回执才说明派发。调用开始时已有请求不改变；自然终态不因待用项额外启动一轮。App 可先暂停，等待 expand 完成再恢复；工具执行器可以 await expand，再让现有循环继续。
+
+所有 expand 按进入顺序串行读取及装入；初始实际入包项与后续新增项共同使用 Memory 的混合 contextItems 条数/字符交集、同一完整包装 TokenCounter 和 Run 累计额度。相同 ref/version 不重复装入，不同版本冲突；Context 省略的初始项不收取额度。删除、摘要或重排不退款。更紧分类限额不能抹掉已收取的额度；当前授权/版本仍在每个实际模型请求前按混合读取模式统一检查。压缩前核验来源、当前授权和版本，允许 compactor 缩减超预算历史；每次实际网络请求仍须满足完整包装后的最终额度，不因允许压缩而放宽。取消、停止、终态及墙钟结束关闭待用集合，排队或异步读取的迟到结果不能再装入。请求 signal 只取消尚未装入的本次操作，已装入项不撤回或退款。
+
+正文只经 Runtime 私有 pending → 内置 Agent 模型边界 → 原 history/compaction → 同一 prepared handle 发送门。App 工具返回无正文回执，不能把 Memory 正文作为普通 tool result 绕开计量；SDK 无法识别 App 在任意普通文本里自行复制的内容，不能把协议形状校验称为内容来源识别。自定义 loop 仍不能绕过记忆投影门，自定义 pack 不获得原记忆正文。不新增 Memory 存储、来源账、全局 receipt registry 或第二执行循环。
+
+本刀修改 composition 的 Run 记忆编排、Agent 边界窄口、公开返回类型与对应模块说明及真实 Node/HTTP 测试，不修改 recall 算法或 Memory 写门。验收包含真实多轮工具、初始与展开共同预算、重复/并发、请求取消与终态迟到、当前撤权/版本、摘要继承及不退款，以及工具回执无正文而下一次 HTTP 请求含 canonical 包装。完整构建/公共包/交付由统筹完成。
+
 ## S3-C2a：同一 Run 的开场读取组合
 
 本片让可信 App 在 `AgentStartInput.memory` 声明 `resident` 精确引用及 `task` 布尔选择；出现其中任一字段即采用新配方，task 缺省 false。原 recall 仍是角色与 Run 的总读取上限，新配方不能与旧 pinned/readMode 混用；未声明新配方时保持原行为。`skip: true` 跳过本次所有自动 resident/task 读取和注入，显式回忆不能借 skip 改变语义。resident 复用 C1 references/readMode resident，随后 task 沿原任务查询；不扫描所有偏好凑常驻集合，不新增 recaller 或执行循环。
@@ -106,7 +118,7 @@ Memory 拥有正式条目、候选决定、key 的唯一有效值及领域变更
 | 层 | 本刀合同 |
 | --- | --- |
 | 不可配置 | Host 授权、单一写主人、模型不自批、正文为 data、秘密/来源检查、删除/到期即时不可用、版本条件和硬预算 |
-| 可替换 | Runtime 级 `memory-extractor`、`memory-recaller`、受控晋升策略及 Host 实现。两个新槽尚未落入公开类型，旧 `memoryPromotion` 自动接线在 S1 第二片收束，禁止空声明冒充可用 |
+| 可替换 | Runtime 级 `memory-extractor`、`memory-recaller`、受控晋升策略及 Host 实现。两个槽已分别落入公开类型；旧 `memoryPromotion` 自动接线在 S1 第二片收束，禁止空声明冒充可用 |
 | App 配置 | `config.memory` 的 taxonomy、matrix、preset、允许来源/key 域、触发、期限、保留和载荷/查询/token 上限；默认值归 memory 模块 |
 | 人在 App 调 | 读取/形成/自动批准开关、使用范围、候选决定、编辑/改类/停用/遗忘、查看依据与撤销 |
 
@@ -415,3 +427,18 @@ verify 返回每页 `outcome: complete | incomplete | needs-reconcile | cancelle
 Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视为已经无正文，不推断其已清空 metadata 的 owner；仍有密文的领域 tombstone 不适用。普通行缺 metadata 或 Host 墓碑仍声称有正文均 needs-reconcile。adopt 页的坏形状/坏身份以 `issues:[{code}]` 返回，不能伪造引用，也不抹掉该页此前已发生的 adopted 项。
 
 2026-10-23 本片工程证据：新增 21 项公开 Runtime + 真 Node 采用专项及现 Registry/Access/Management 4 文件共 101 项通过；严格类型、复杂度门和 SDK build 通过。实际 Molis vendor 753d 包生成 7 条正式、6 条候选，用新公开构建逐页采用并重开，引用、领域版本、旧 metadata/期限/创建输入/终态关联均保留，独立 App 历史记录未变；旧正式提交前故障留下的 reservation 返回 needs-reconcile、目标零写且原行不变。另在副本重跑 753d，仍可一次写将正式 shape 7 降回 2：这是任意旧 SDK 不受本入口保护的反证，不是采用完成或消费 App 启动门已验收。全包质量与 Molis 真实采用组合由集成继续验证。
+## S2 有信号形成：一次提取、固定槽位与持久候选
+
+本片只闭合 App 明确信号 → 已授权完整来源 → 一次 `memory-extractor` → 持久候选，不开启 assisted、不新增后台循环、形成批次账或来源库。App 复用既有作业队列及 worthLearning；`trigger: none` 在原件读取和 extractor 调用前返回 skipped，调用次数为零。有信号也允许零草稿。旧 Agent 最终回复的无消费者提取回调移除，不作为可信材料。
+
+**公开入口与装配。** `bindMemory(...).candidates.form` 与默认候选视图共用 CandidateRecords、Source Port 和唯一 propose 写口。Runtime 装配 `memory-extractor` 活对象；开启非空 formation 触发必须有该槽，缺槽/来源 Port 明确 unavailable，不回落为人工无来源写。App 提供 operationId、形成触发、稳定来源引用和有限 slots。每个 slot 固定 id、scope/owner、origin、kind/classification、namespace、产品 source 标签、Session 与期限；模型只能选择 slot id 并提供正文及本次来源的支持引用，不能更改目标身份、批准、说话者或来源派生属性。所有槽位先经过 prospective propose、形成触发与当前许可，再由 Source Port 解析完整有界原文；所有类别共享一次 extractor 调用，不能按类别分次调用冒充该闭环。
+
+**逐项重放。** App 必须在同一 operation 重试时保持 slot→目标映射；SDK 对同一固定目标下的 operationId+slotId 沿现役候选 CAS 0 和完整创建输入执行。已填槽只有相同输入可 replay，异输入冲突；后续首次填写空槽明确为 created，不称整批 replay。现候选存储按 scope/owner 寻址，SDK 不宣称能从这些记录证明恶意 App 没有跨范围更换映射。App 队列可能再次调用模型，回执如实记录每次实际槽调用和已报告 token；没有形成批次恰好一次承诺。不同 slot、重试或切块仍不能把同一 source event 算成独立证据。
+
+**来源与内容。** SDK 从可信 Port 解码来源，extractor 无自报 speaker/derived/explicit 权。草稿必须指向本次已解析的来源及其中的非空支持片段；片段匹配只证明材料存在，不证明否定、引用、条件或语义明确性，因此本片不补 explicit/repeated、不自动批准。持久 evidence 的 `source:N` 只定位同一候选 sources 数组中的原件身份，完整 eventId/version 不截断。先完整验证本批结构、上限、秘密与支持引用，再开始逐条候选写入；每次提交仍复用当前来源、权限、期限和取消门。相关旧记忆/候选裸正文暂不进入此槽；后续 Molis 形成整合须通过 canonical ref/version 和当前读取权限接回既有 learningContext，本片不能据此声称 MEM-31 或完整形成质量已验收。
+
+**配置与失败。** `config.memory.formation` 提供有界 sources/slots/drafts/sourceChars/draftChars/timeoutMs，默认分别为 32/64/3/32768/1000/120000；Molis 可明确选择现役每 work 3 条及自己的候选 TTL。内容仍受既有硬秘密/整体内容门。整个调用有 signal 与有限期限，取消/超时后不消费迟到模型结果，不产生新的提交；已经派发或已持久的逐项事实不抹掉。结果区分 skipped/completed/partial/failed/cancelled/timeout/unavailable，逐槽区分 created/replayed/rejected/unknown；未知存储结果保持可按原槽操作恢复，不以异常猜测未写。用量只称实现报告的 tokens，缺失为 unknown；SDK 自己的 calls 是实际 extractor 调用数，不冒充底层 Provider 尝试数。形成失败不改已完成业务 Run 的终态。
+
+**本刀范围与验收。** memory/core 的形成完整职责、candidate-sources/proposals/records/candidates、policy/access 与专项测试；Runtime 槽闭集、composition、公开导出/快照及无消费者 Agent 回调收束由统筹接线。证明无信号/缺装配/越权零模型调用、一次调用跨分类形成且正式写为零、完整原文与独立事件保留、非法草稿整批零写、相同槽重启重放与异输入冲突、取消/撤权/撤回/遗忘的迟到结果零新写、部分提交和回执丢失真实恢复。真实 Node Host 与干净包沿公开 Runtime 入口验证；脚本 extractor 证明协议和副作用边界，Molis 生产模型/质量/成本及 assisted 另行验收。
+
+2026-10-23 工程验证：整合 main `b266fddf` 后，完整 `pnpm quality` 通过（67 文件 679 项、类型/build/API/结构、干净安装、Rust fmt/clippy）；Memory 专项 31 文件 493 项通过。安装包公开入口实际走无信号零调用、一次 extractor 产生两条未批准候选、重启原操作 replay 与来源撤回拒绝，正式记忆始终零新写。首次公开面检查识别 `MEMORY_META_LIMITS` 已有生产消费者却仍标 experimental，修正该状态与快照后通过；未放宽检查。专项覆盖原 malformed usage 反例，cachedInputTokens 不得大于已知 inputTokens，缺项保留未知。脚本 extractor 与本机 HTTP 不代表真实模型语义质量或 Molis 产品验收。

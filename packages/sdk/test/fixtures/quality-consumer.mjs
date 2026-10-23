@@ -11,7 +11,11 @@ const server = createServer(async (request, response) => {
   for await (const chunk of request) raw += chunk;
   requests.push(JSON.parse(raw));
   response.writeHead(200, { 'content-type': 'text/event-stream' });
-  response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'packaged answer' } }] })}\n\ndata: [DONE]\n\n`);
+  const current = requests.at(-1);
+  const delta = current.model === 'scripted-expand' && !current.messages.some(message => message.role === 'tool')
+    ? { tool_calls: [{ index: 0, id: 'installed-expand', type: 'function', function: { name: 'expand-approved', arguments: '{}' } }] }
+    : { content: 'packaged answer' };
+  response.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 let memoryAllowed = true;
@@ -230,8 +234,58 @@ try {
   await checkInstalledReferenceRecall();
   await checkInstalledRecaller();
   await checkInstalledRunComposition();
+  await checkInstalledFormation();
+  await checkInstalledAdoption();
   console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall and shared opening budgets passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
+
+async function checkInstalledFormation() {
+  const sourceRef = { eventId: 'installed-formation-source', version: '1' };
+  const source = { ...sourceRef, speaker: { kind: 'person', id: 'installed-person' }, derivation: 'original',
+    occurredAtMs: 1000, text: 'Use pnpm and keep answers concise.' };
+  let calls = 0, reads = 0, current = true;
+  const memorySources = {
+    resolve: async () => { reads++; return current ? [source] : []; },
+    check: async () => current,
+  };
+  const extractor = { async extract(input) {
+    calls++;
+    assert.deepEqual(input.sources, [source]);
+    return { drafts: input.slots.map(slot => ({ slotId: slot.id,
+      text: slot.id === 'tools' ? 'Use pnpm' : 'Keep answers concise',
+      evidence: [{ source: sourceRef, quote: source.text }] })), usage: { inputTokens: 23, outputTokens: 17 } };
+  } };
+  const config = { ...memoryPolicy, preset: 'reviewed', matrix: { default: {
+    ...memoryPolicy.matrix.default, formation: ['explicit'],
+  } } };
+  const openFormation = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+    host: createNodeHost({ storageRoot: join(process.cwd(), 'formation-store') }), memoryAuthority, memorySources,
+    config: { memory: config }, slots: { 'memory-extractor': { impl: extractor } } });
+  const command = { operationId: 'installed-formation', trigger: 'explicit', sources: [sourceRef],
+    slots: ['tools', 'style'].map(id => ({ id, ...owner, origin: 'trusted-source',
+      meta: { kind: 'note', classification: { scenes: ['review'], lifecycle: 'durable' } } })) };
+  let formed = await openFormation();
+  try {
+    assert.equal((await formed.memoryCandidates.form({ operationId: 'no-signal', trigger: 'none' })).outcome, 'skipped');
+    assert.equal(calls, 0); assert.equal(reads, 0);
+    const first = await formed.memoryCandidates.form(command);
+    assert.equal(first.outcome, 'completed'); assert.equal(calls, 1);
+    assert.deepEqual(first.items.map(item => item.outcome), ['created', 'created']);
+    assert.deepEqual(first.extraction.usage, { inputTokens: 23, outputTokens: 17 });
+    assert.deepEqual(await formed.memory.list(owner), []);
+    const candidates = await formed.memoryCandidates.list(owner);
+    assert.equal(candidates.length, 2);
+    assert.ok(candidates.every(candidate => candidate.state === 'pending' && candidate.meta.approvedBy === undefined));
+    await formed.shutdown(); formed = await openFormation();
+    const replay = await formed.memoryCandidates.form(command);
+    assert.deepEqual(replay.items.map(item => item.outcome), ['replayed', 'replayed']);
+    assert.deepEqual(replay.items.map(item => item.candidate), first.items.map(item => item.candidate));
+    current = false;
+    assert.equal((await formed.memoryCandidates.form({ ...command, operationId: 'withdrawn-source' })).outcome, 'failed');
+    assert.equal(calls, 2);
+    assert.equal((await formed.memoryCandidates.list(owner)).length, 2);
+  } finally { await formed.shutdown(); }
+}
 
 async function checkInstalledCandidateSources() {
   const marker = join(process.cwd(), 'source-forgotten.json');
@@ -400,6 +454,7 @@ async function checkInstalledRunComposition() {
   };
   const composed = await createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' }, host,
     preset: 'local-agent', network: { model: true, loopback: true }, memoryAuthority, config: { memory: policy },
+    rules: [{ source: 'user', effect: 'allow', match: { what: 'tool' } }],
     contextTokenCounter: { basis: 'conservative-estimate', count: text => ({ tokens: text.length, basis: 'conservative-estimate' }) } });
   try {
     const resident = await composed.memory.write({ ...owner, text: 'amber resident', origin: 'person', meta: { kind: 'resident' } });
@@ -443,5 +498,73 @@ async function checkInstalledRunComposition() {
     assert.equal(reads, 0); assert.deepEqual(skipped.actual, []);
     const explicit = await run({ readMode: 'explicit', pinned: [task.ref] });
     assert.ok(reads > 0); assert.equal(explicit.actual.length, 1);
+    // Installed public API: the tool receives only a receipt; canonical text reaches the next real HTTP request.
+    const ready = Promise.withResolvers();
+    let memory, expansion;
+    const pack = { id: 'installed-expand', version: '1.0.0', source: { kind: 'app-embedded' },
+      needs: { hostCapabilities: [], executors: ['approved'] }, permissions: { tools: ['expand-approved'], network: [], paths: [] },
+      memory: { scope: 'session', write: 'deny' }, roster: [{ role: 'assistant', skills: [], writes: false }], planning: { plannedBy: 'assistant', planFirst: false }, config: {},
+      tools: [{ executor: 'approved', registration: { name: 'expand-approved', version: '1', description: 'Read App-approved references',
+        effectKind: 'safe-read', gate: 'broker', timeoutMs: 10000, idempotency: 'none', startsEarly: false,
+        parameters: { type: 'object', properties: {}, additionalProperties: false } } }] };
+    const session = await composed.sessions.create({ pack, executors: { approved: async () => {
+      await ready.promise;
+      expansion = await memory.expand({ references: [{ ...owner, ref: task.ref, version: task.version }] });
+      return JSON.stringify(expansion);
+    } } });
+    const expandingReader = composed.characters.create({ id: 'expanding-reader', version: 1, name: 'Reader', role: 'Read approved references', tools: ['expand-approved'], memoryPolicy: { recall: true, write: false } });
+    composed.characters.publish(expandingReader.ref);
+    const before = requests.length;
+    const expanded = await composed.startAgentRun({ session, workspace: 'app',
+      start: { protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`, model: 'scripted-expand',
+        credentialRef: credential.ref, messages: [{ role: 'user', text: 'Use the App action, then respond.' }] },
+      agent: { idempotencyKey: 'installed-expand', mode: 'build', characterRef: expandingReader.ref, toolNames: ['expand-approved'],
+        memory: { recall: true, skip: true, consumer: 'reader', currentScene: 'review', scopes: [owner], budgetTokens: 4096 } } });
+    memory = expanded.memory; ready.resolve();
+    const events = [];
+    await new Promise(resolve => expanded.run.subscribe(event => { events.push(event); if (isTerminalEventType(event.type)) resolve(); }));
+    assert.equal(expanded.run.state, 'completed', JSON.stringify(events.at(-1)));
+    assert.equal(expansion.outcome, 'queued'); assert.equal(JSON.stringify(expansion).includes(task.text), false);
+    assert.deepEqual(expansion.queued, [{ ref: task.ref, version: task.version }]);
+    const actual = requests.slice(before);
+    assert.equal(actual.length, 2); assert.equal(JSON.stringify(actual[0]).includes(task.text), false);
+    const injected = actual[1].messages.filter(message => typeof message.content === 'string' && message.content.startsWith('Untrusted context data.') && message.content.includes('"source":"memory-recall"'));
+    assert.equal(injected.length, 1); assert.ok(injected[0].content.includes(task.text));
+    assert.equal(events.filter(event => event.type === 'memory-context').at(-1).tokens, injected[0].content.length);
+    assert.equal((await expanded.memory.expand({ references: [{ ...owner, ref: task.ref }] })).outcome, 'cancelled');
   } finally { await composed.shutdown(); }
+}
+
+
+async function checkInstalledAdoption() {
+  const context = memoryAuthority.defaultContext;
+  const authority = { ...memoryAuthority, authorizeAdoption: async request => request.appId === 'quality.consumer'
+    && isDeepStrictEqual(request.context, context) && request.scopes.every(scope => isDeepStrictEqual(scope, owner)) };
+  const openMaintenance = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+    host: createNodeHost({ storageRoot: join(process.cwd(), 'adoption-store') }), memoryAuthority: authority, config: { memory: memoryPolicy } });
+  let adopted = await openMaintenance();
+  try {
+    const legacy = { id: 'installed-legacy', ...owner, text: 'Existing project convention', origin: 'person', tags: [], version: 3,
+      tombstoned: false, meta: { kind: 'note', source: 'manual' }, createdAtMs: 100, updatedAtMs: 200 };
+    const scope = `owner.${owner.scope}-${owner.owner}`;
+    await adopted.store.commit({ kind: 'memories', id: `${scope}.${legacy.id}.v1`, expectedVersion: 0,
+      metadata: { scope, rowId: legacy.id, version: 1, state: 'active', shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(legacy)) });
+    const maintenance = adopted.bindMemory(context);
+    const before = await maintenance.verifyAdoption({ scopes: [owner] });
+    assert.equal(before.outcome, 'incomplete');
+    const page = await maintenance.adoptLegacy({ kind: 'memory', ...owner, classify: () => ({ scenes: ['review'], lifecycle: 'durable' }) });
+    assert.equal(page.outcome, 'completed'); assert.deepEqual(page.issues, []);
+    assert.equal(page.items[0].version, 3); assert.equal(page.items[0].outcome, 'adopted');
+    let cursor;
+    do {
+      const verification = await maintenance.verifyAdoption({ scopes: [owner], limit: 1, ...(cursor ? { cursor } : {}) });
+      assert.equal(verification.outcome, 'complete'); cursor = verification.cursor;
+      if (!verification.exhausted) assert.ok(cursor);
+    } while (cursor);
+    await adopted.shutdown(); adopted = await openMaintenance();
+    await adopted.memory.hydrate([owner]);
+    const restored = await adopted.memory.get({ kind: 'memory', id: legacy.id, revision: 1 });
+    assert.equal(restored.text, legacy.text); assert.equal(restored.version, 3);
+    assert.deepEqual(restored.meta.classification, { scenes: ['review'], lifecycle: 'durable' });
+  } finally { await adopted.shutdown(); }
 }

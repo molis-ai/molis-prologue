@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1240 个) ==
+== .  (src/index.ts, 1258 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -11,6 +11,8 @@ type AgentControl
 type AgentControlState
 type AgentLoop
 type AgentLoopInput
+type AgentMemoryControl
+type AgentMemoryExpansionReceipt
 type AgentMode
 type AgentModelNetworkPort
 type AgentRunGrants
@@ -371,6 +373,13 @@ type McpStdioSession
 type McpToolSpec
 type McpTransport
 type MemoryAccessTarget
+type MemoryAdoptionAuthorizationRequest
+type MemoryAdoptionInput
+type MemoryAdoptionItem
+type MemoryAdoptionPage
+type MemoryAdoptionRecord
+type MemoryAdoptionVerification
+type MemoryAdoptionVerificationInput
 type MemoryAppendInput
 type MemoryApproval
 type MemoryApprovalRequirement
@@ -391,6 +400,14 @@ type MemoryClassification
 type MemoryContextItem
 type MemoryContextSelection
 type MemoryEntry
+type MemoryExtractionDraft
+type MemoryExtractionUsage
+type MemoryExtractor
+type MemoryFormationInput
+type MemoryFormationItem
+type MemoryFormationLimits
+type MemoryFormationResult
+type MemoryFormationSlot
 type MemoryFormationTrigger
 type MemoryImportReceipt
 type MemoryInput
@@ -901,6 +918,7 @@ value DEFAULT_MAX_STALLED_TURNS
 value DEFAULT_MCP_ENV_ALLOWLIST
 value DEFAULT_MCP_HTTP_TIMEOUT_MS  [experimental]
 value DEFAULT_MCP_REQUEST_TIMEOUT_MS
+value DEFAULT_MEMORY_FORMATION_LIMITS
 value DEFAULT_MICRO_COMPACTION
 value DEFAULT_MODULE_CONFIG
 value DEFAULT_PARSE_LIMITS
@@ -961,7 +979,7 @@ value MAX_UNTRUSTED_CHARS
 value MAX_USAGE_ENTRIES
 value MAX_VERDICT_CHARS
 value MEMORY_EXPORT_VERSION
-value MEMORY_META_LIMITS  [experimental]
+value MEMORY_META_LIMITS
 value NO_RECORDED_TOOL_RESULT
 value OBSERVE_ONLY_EVENTS  [experimental]
 value OFFICIAL_CODING_PACK  [experimental]

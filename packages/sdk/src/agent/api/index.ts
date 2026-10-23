@@ -22,6 +22,8 @@ export {
 } from "../core/index.js";
 export type {
   AgentControl,
+  AgentMemoryControl,
+  AgentMemoryExpansionReceipt,
   AgentControlState,
   AgentMode,
   AgentStartInput,

@@ -6,7 +6,7 @@
 
 import type { ModelTarget } from "../../model/core/index.js";
 import type { CircuitBreaker } from "./circuit-breaker.js";
-import { inputIdRecord, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
+import { inputIdRecord, openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import { offersAcknowledgement } from "./input-handling.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 
@@ -76,6 +76,7 @@ export function createModelBoundary(parts: {
       // 暂停期间也能提交补充；恢复时不能消费尚未保存的条目。
       await input.guards.control.waitForSteers();
     }
+    history.push(...openingToHistory(input.recipe.takeMemory?.() ?? []));
     // 转向在**下一个模型边界**生效：当轮已经冻住的东西一律不动。
     /*
      * 排着的转向**一次全带上**，按人说的顺序。

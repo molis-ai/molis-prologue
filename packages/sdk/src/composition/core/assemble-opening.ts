@@ -86,7 +86,7 @@ function mergeSlotDeclarations(
     }
     // App 给了什么就用什么；没给的沿用算好的那一份。
     merged[name] = { ...merged[name], ...given };
-    if (name === "memory-recaller" && given.impl === undefined) {
+    if (["memory-recaller", "memory-extractor"].includes(name) && given.impl === undefined) {
       const { implementation: _name, ...declaration } = merged[name]!;
       merged[name] = declaration;
     }
@@ -253,6 +253,9 @@ function resolveAssemblyPhase(
            * 静态那份吃不到下面的逐字段盖，App 只给 `impl` 没给名字时
            * 名字会被抹成 `undefined`，整槽反而变 `unavailable`。
            */
+          ...(input.slots?.["memory-extractor"]?.impl === undefined
+            ? {}
+            : { "memory-extractor": { implementation: "app-supplied" as const } }),
           ...(input.slots?.["memory-recaller"]?.impl === undefined
             ? {}
             : { "memory-recaller": { implementation: "app-supplied" as const } }),

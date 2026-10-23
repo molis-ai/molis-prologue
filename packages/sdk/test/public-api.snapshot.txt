@@ -11,6 +11,8 @@ AgentControl
 AgentControlState
 AgentLoop
 AgentLoopInput
+AgentMemoryControl
+AgentMemoryExpansionReceipt
 AgentMode
 AgentModelNetworkPort
 AgentRunGrants
@@ -303,6 +305,7 @@ DEFAULT_MAX_STALLED_TURNS
 DEFAULT_MCP_ENV_ALLOWLIST
 DEFAULT_MCP_HTTP_TIMEOUT_MS
 DEFAULT_MCP_REQUEST_TIMEOUT_MS
+DEFAULT_MEMORY_FORMATION_LIMITS
 DEFAULT_MICRO_COMPACTION
 DEFAULT_MODULE_CONFIG
 DEFAULT_PARSE_LIMITS
@@ -639,6 +642,13 @@ measureMemoryMessages
 MEMORY_EXPORT_VERSION
 MEMORY_META_LIMITS
 MemoryAccessTarget
+MemoryAdoptionAuthorizationRequest
+MemoryAdoptionInput
+MemoryAdoptionItem
+MemoryAdoptionPage
+MemoryAdoptionRecord
+MemoryAdoptionVerification
+MemoryAdoptionVerificationInput
 MemoryAppendInput
 MemoryApproval
 MemoryApprovalRequirement
@@ -659,6 +669,14 @@ MemoryClassification
 MemoryContextItem
 MemoryContextSelection
 MemoryEntry
+MemoryExtractionDraft
+MemoryExtractionUsage
+MemoryExtractor
+MemoryFormationInput
+MemoryFormationItem
+MemoryFormationLimits
+MemoryFormationResult
+MemoryFormationSlot
 MemoryFormationTrigger
 MemoryImportReceipt
 MemoryInput
@@ -1568,15 +1586,13 @@ export interface AgentLoopInput {
             readonly fingerprint: string;
         };
         readonly opening: readonly AgentOpeningMessage[];
+        readonly takeMemory?: () => readonly AgentOpeningMessage[];
         readonly previousFingerprint?: string;
     };
     readonly work: {
         readonly invoker: ToolInvoker;
         readonly runTool: ToolRunner;
         readonly bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
-        readonly extractMemory?: (input: {
-            readonly text: string;
-        }) => void;
         readonly reminders?: ReminderSources;
     };
     readonly guards: {
@@ -1639,6 +1655,32 @@ export interface AgentModelNetworkPort extends Omit<ModelNetworkPort, "prepareMo
 
 agent/core/loop.d.ts :: runAgentLoop
 export declare function runAgentLoop(input: AgentLoopInput): Promise<void>;
+
+agent/core/memory-expansion.d.ts :: AgentMemoryControl
+export interface AgentMemoryControl {
+    expand(input: {
+        readonly references: readonly MemoryRecallReference[];
+        readonly signal?: AbortSignal;
+    }): Promise<AgentMemoryExpansionReceipt>;
+}
+
+agent/core/memory-expansion.d.ts :: AgentMemoryExpansionReceipt
+export interface AgentMemoryExpansionReceipt {
+    readonly receiptId: string;
+    readonly outcome: "queued" | "none" | "unavailable" | "failed" | "timeout" | "cancelled";
+    readonly errorCode?: string;
+    readonly queued: readonly {
+        readonly ref: ExactRef<"memory">;
+        readonly version: number;
+    }[];
+    readonly omitted: readonly {
+        readonly ref: ExactRef<"memory">;
+        readonly version: number;
+    }[];
+    readonly tokens: number;
+    readonly basis: CountBasis;
+    readonly remainingTokens: number;
+}
 
 agent/core/modes.d.ts :: AgentMode
 export type AgentMode = "plan" | "build" | "ask" | "debug";
@@ -2668,6 +2710,8 @@ export interface Runtime {
     bindMemory(context: MemoryCallerContext): {
         readonly memory: MemoryStore;
         readonly candidates: CandidateBox;
+        adoptLegacy(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
+        verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
     };
     readonly memoryCandidates: CandidateBox;
     readonly artifacts: ArtifactRegistry;
@@ -2791,6 +2835,7 @@ export interface Runtime {
     }): Promise<{
         readonly run: Run;
         readonly control: AgentControl;
+        readonly memory: AgentMemoryControl;
         readonly pack: ContextPack;
         readonly todo: TodoList;
         readonly policy: PolicySnapshot;
@@ -2864,6 +2909,7 @@ export interface ShutdownReceipt {
 composition/core/runtime.d.ts :: SlotImplementations
 export interface SlotImplementations {
     readonly "memory-recaller": MemoryRecaller;
+    readonly "memory-extractor": MemoryExtractor;
     readonly "model-protocol": readonly ProtocolAdapter[];
     readonly guardrail: readonly Guardrail[];
     readonly "hook-transport": HookBus;
@@ -6581,12 +6627,23 @@ export interface MemoryAccessTarget {
     readonly identityKnown: boolean;
 }
 
+memory/core/access.d.ts :: MemoryAdoptionAuthorizationRequest
+export interface MemoryAdoptionAuthorizationRequest {
+    readonly appId: string;
+    readonly context: MemoryCallerContext;
+    readonly scopes: readonly {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    }[];
+}
+
 memory/core/access.d.ts :: MemoryAuthority
 export interface MemoryAuthority {
     readonly defaultContext?: MemoryCallerContext;
     authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
     authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
     authorizeManagement?(request: MemoryManagementAuthorizationRequest): Promise<MemoryManagementGrant>;
+    authorizeAdoption?(request: MemoryAdoptionAuthorizationRequest): Promise<boolean>;
 }
 
 memory/core/access.d.ts :: MemoryAuthorizationRequest
@@ -6641,6 +6698,66 @@ export interface MemoryRecallGrant {
 memory/core/access.d.ts :: MemorySessionState
 export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
 
+memory/core/adoption-verification.d.ts :: MemoryAdoptionVerification
+export interface MemoryAdoptionVerification {
+    readonly outcome: "complete" | "incomplete" | "needs-reconcile" | "cancelled";
+    readonly exhausted: boolean;
+    readonly cursor?: string;
+}
+
+memory/core/adoption-verification.d.ts :: MemoryAdoptionVerificationInput
+export interface MemoryAdoptionVerificationInput {
+    readonly scopes: readonly {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    }[];
+    readonly limit?: number;
+    readonly cursor?: string;
+    readonly signal?: AbortSignal;
+}
+
+memory/core/adoption.d.ts :: MemoryAdoptionInput
+export interface MemoryAdoptionInput {
+    readonly kind: "memory" | "memory-candidate";
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly limit?: number;
+    readonly cursor?: string;
+    readonly classify: (record: MemoryAdoptionRecord) => MemoryClassification | undefined;
+    readonly signal?: AbortSignal;
+}
+
+memory/core/adoption.d.ts :: MemoryAdoptionItem
+export interface MemoryAdoptionItem {
+    readonly ref: MemoryAdoptionRecord["ref"];
+    readonly version: number;
+    readonly fromShape: number;
+    readonly toShape: number;
+    readonly outcome: "adopted" | "current" | "needs-reconcile" | "conflict" | "unknown";
+    readonly code?: string;
+}
+
+memory/core/adoption.d.ts :: MemoryAdoptionPage
+export interface MemoryAdoptionPage {
+    readonly outcome: "completed" | "partial" | "cancelled";
+    readonly items: readonly MemoryAdoptionItem[];
+    readonly issues: readonly {
+        readonly code: string;
+    }[];
+    readonly cursor?: string;
+    readonly exhausted: boolean;
+}
+
+memory/core/adoption.d.ts :: MemoryAdoptionRecord
+export interface MemoryAdoptionRecord {
+    readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
+    readonly version: number;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly meta: Omit<MemoryMeta, "evidence" | "appliesWhen">;
+    readonly state: "active" | "paused" | "disabled" | "tombstoned" | "pending" | "accepted" | "promoted" | "discarded" | "expired" | "cancelled";
+}
+
 memory/core/candidate-records.d.ts :: CandidateDecisionReceipt
 export interface CandidateDecisionReceipt {
     readonly outcome: "closed" | "needs-reconcile";
@@ -6661,6 +6778,7 @@ export interface CandidateDecisionReceipt {
 
 memory/core/candidate-records.d.ts :: CandidateRowStore
 export interface CandidateRowStore {
+    readonly scan?: import("./memory-record.js").MemoryRowStore["scan"];
     put(input: {
         readonly scope: {
             readonly kind: "owner";
@@ -6768,6 +6886,7 @@ export interface MemorySourceSnapshot extends MemorySourceIdentity {
 
 memory/core/candidates.d.ts :: CandidateBox
 export interface CandidateBox {
+    form(input: MemoryFormationInput): Promise<MemoryFormationResult>;
     hydrate(scopes: readonly {
         readonly scope: MemoryScope;
         readonly owner: string;
@@ -6897,6 +7016,92 @@ memory/core/export.d.ts :: RedactionNote
 export interface RedactionNote {
     readonly kind: "credential" | "absolute-path";
     readonly count: number;
+}
+
+memory/core/formation.d.ts :: DEFAULT_MEMORY_FORMATION_LIMITS
+DEFAULT_MEMORY_FORMATION_LIMITS: MemoryFormationLimits
+
+memory/core/formation.d.ts :: MemoryExtractionDraft
+export interface MemoryExtractionDraft {
+    readonly slotId: string;
+    readonly text: string;
+    readonly evidence: readonly {
+        readonly source: MemorySourceRef;
+        readonly quote: string;
+    }[];
+}
+
+memory/core/formation.d.ts :: MemoryExtractionUsage
+export interface MemoryExtractionUsage {
+    readonly inputTokens?: number;
+    readonly outputTokens?: number;
+    readonly cachedInputTokens?: number;
+}
+
+memory/core/formation.d.ts :: MemoryExtractor
+export interface MemoryExtractor {
+    extract(input: {
+        readonly operationId: string;
+        readonly trigger: MemoryFormationTrigger;
+        readonly sources: readonly MemorySourceSnapshot[];
+        readonly slots: readonly MemoryFormationSlot[];
+        readonly limits: MemoryFormationLimits;
+        readonly signal: AbortSignal;
+    }): Promise<{
+        readonly drafts: readonly MemoryExtractionDraft[];
+        readonly usage?: MemoryExtractionUsage;
+    }>;
+}
+
+memory/core/formation.d.ts :: MemoryFormationInput
+export interface MemoryFormationInput {
+    readonly operationId: string;
+    readonly trigger: MemoryFormationTrigger | "none";
+    readonly sources?: readonly MemorySourceRef[];
+    readonly slots?: readonly MemoryFormationSlot[];
+    readonly signal?: AbortSignal;
+}
+
+memory/core/formation.d.ts :: MemoryFormationItem
+export interface MemoryFormationItem {
+    readonly slotId: string;
+    readonly outcome: "created" | "replayed" | "rejected" | "unknown";
+    readonly candidate?: {
+        readonly ref: ExactRef<"memory-candidate">;
+        readonly version: number;
+    };
+    readonly code?: string;
+}
+
+memory/core/formation.d.ts :: MemoryFormationLimits
+export interface MemoryFormationLimits {
+    readonly maxSources: number;
+    readonly maxSlots: number;
+    readonly maxDrafts: number;
+    readonly maxSourceChars: number;
+    readonly maxDraftChars: number;
+    readonly timeoutMs: number;
+}
+
+memory/core/formation.d.ts :: MemoryFormationResult
+export interface MemoryFormationResult {
+    readonly operationId: string;
+    readonly outcome: "skipped" | "completed" | "partial" | "failed" | "cancelled" | "timeout" | "unavailable";
+    readonly items: readonly MemoryFormationItem[];
+    readonly extraction: {
+        readonly calls: number;
+        readonly usage?: MemoryExtractionUsage;
+    };
+    readonly code?: string;
+}
+
+memory/core/formation.d.ts :: MemoryFormationSlot
+export interface MemoryFormationSlot {
+    readonly id: string;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly origin: string;
+    readonly meta: Pick<MemoryMeta, "kind" | "classification" | "namespace" | "sessionRef" | "expiresAtMs" | "appliesWhen" | "source">;
 }
 
 memory/core/management.d.ts :: MemoryBatchItem
@@ -7516,6 +7721,7 @@ memory/core/policy.d.ts :: MemoryPolicyConfig
 export interface MemoryPolicyConfig {
     readonly version: number;
     readonly keyDomains?: readonly string[];
+    readonly formation?: Partial<MemoryFormationLimits>;
     readonly taxonomy: MemoryTaxonomy;
     readonly preset?: MemoryPreset;
     readonly matrix: Readonly<{
@@ -11378,6 +11584,30 @@ export interface RegistryStore<T> {
         readonly cursor?: string;
         readonly signal?: AbortSignal;
     }): Promise<RegistryScanPage<T>>;
+    scanIdentities(query: {
+        readonly limit: number;
+        readonly cursor?: string;
+        readonly signal?: AbortSignal;
+    }): Promise<{
+        readonly records: readonly ({
+            readonly valid: false;
+        } | {
+            readonly valid: true;
+            readonly cleared: true;
+        } | {
+            readonly valid: true;
+            readonly cleared: false;
+            readonly scope: string;
+            readonly id: string;
+            readonly version: number;
+            readonly shape: number;
+            readonly at: number;
+            readonly state: RegistryRowState;
+            readonly tombstoned: boolean;
+        })[];
+        readonly exhausted: boolean;
+        readonly cursor?: string;
+    }>;
     retire(scope: RegistryScope, id: string, version: number): Promise<void>;
     purge(scope: RegistryScope, id: string, version: number, options?: {
         readonly retainIdentity?: boolean;
@@ -11481,6 +11711,7 @@ SLOT_NAMES: readonly [
     "context-pack",
     "context-compaction",
     "memory-recaller",
+    "memory-extractor",
     "tool-executor",
     "collaboration",
     "guardrail",

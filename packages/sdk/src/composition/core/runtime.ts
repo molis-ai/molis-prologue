@@ -1,4 +1,5 @@
 import type { MemoryAdoptionInput, MemoryAdoptionPage, MemoryAdoptionVerificationInput, MemoryAdoptionVerification } from "../../memory/core/index.js";
+import type { AgentMemoryControl } from "../../agent/core/index.js";
 import type { AgentRunGrants } from "./agent-permissions.js";
 import type { TypeSafeSurface } from "./typesafe.js";
 import type { ImageSurface } from "./images.js";
@@ -14,6 +15,7 @@ import type {
   MemoryAuthority,
   MemorySourcePort,
   MemoryRecaller,
+  MemoryExtractor,
   MemoryStore,
   VectorBackend,
   MemoryPromotionLatch,
@@ -756,6 +758,8 @@ export interface Runtime {
   }): Promise<{
     readonly run: Run;
     readonly control: AgentControl;
+    /** Explicit, authorized references for a later model boundary; receipt never contains text. */
+    readonly memory: AgentMemoryControl;
     /** 这一轮真正进模型的那一包。指纹变了才让 Prompt cache 失效。 */
     readonly pack: ContextPack;
     /**
@@ -1005,6 +1009,8 @@ export interface Runtime {
 export interface SlotImplementations {
   /** Bounded asynchronous memory queries; the SDK owns candidate access and final checks. */
   readonly "memory-recaller": MemoryRecaller;
+  /** Bounded trusted sources to unapproved drafts; persistence and approval stay with Memory. */
+  readonly "memory-extractor": MemoryExtractor;
   /** 协议线。自带的**盖掉同名内置**；新协议名直接加一条。 */
   readonly "model-protocol": readonly ProtocolAdapter[];
   /**

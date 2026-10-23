@@ -72,6 +72,18 @@ function barrier() {
 }
 
 describe("explicit offline memory adoption on real Node storage", () => {
+  it.each(["kind", "owner", "classify"])("rejects a public %s accessor without invoking it or touching storage", async (field) => {
+    const { maintenance, runtime, host } = await ready();
+    await seed(runtime, "memory", 2, formal("accessor-safe"));
+    let invoked = 0, writes = 0;
+    const commit = host.storage.commit.bind(host.storage);
+    host.storage.commit = async (input) => { writes++; return commit(input); };
+    const input = request("memory");
+    Object.defineProperty(input, field, { enumerable: true, get() { invoked++; return field === "kind" ? "memory" : field === "owner" ? "alice" : () => classification; } });
+    await expect(maintenance.adoptLegacy(input)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(invoked).toBe(0); expect(writes).toBe(0);
+  });
+
   it("preserves refs, versions, evidence, expiry and creation inputs across adoption and reopen", async () => {
     const first = await ready(); const seen: MemoryAdoptionRecord[] = [];
     const old = formal("old.formal", { meta: { kind: "convention", source: "said", basis: "explicit", evidence: [{ kind: "quote", text: "private evidence" }], expiresAtMs: 1 },
