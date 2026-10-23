@@ -4,6 +4,8 @@
  * 轮次开头走这里；异步压缩结束之后、对方报窗口溢出压完之后也要再走一次——摘要在飞时请求的暂停或转向，不能等下一轮才看见。
  */
 
+import { createPrologueError } from "../../kernel/core/index.js";
+import type { ContextMemoryReference } from "../../context/core/index.js";
 import type { ModelTarget } from "../../model/core/index.js";
 import type { CircuitBreaker } from "./circuit-breaker.js";
 import { inputIdRecord, openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
@@ -123,4 +125,29 @@ export function createModelBoundary(parts: {
   };
 
   return applyModelBoundary;
+}
+
+/** Remove only SDK-associated history, after the Memory owner checks current permission. */
+export async function refreshMemoryHistory(input: AgentLoopInput, history: AgentHistoryRecord[]): Promise<void> {
+  if (input.guards.refreshMemory === undefined || !history.some((one) => one.memory !== undefined)) return;
+  const signal = input.run.signal;
+  if (signal?.aborted || input.run.isCancelled()) throw createPrologueError("CANCELLED", "Memory context preparation was cancelled.");
+  let cancel!: () => void;
+  const cancelled = new Promise<never>((_resolve, reject) => {
+    cancel = () => reject(createPrologueError("CANCELLED", "Memory context preparation was cancelled."));
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted || input.run.isCancelled()) cancel();
+  });
+  let invalid: readonly ContextMemoryReference[];
+  try {
+    invalid = await Promise.race([input.guards.refreshMemory(history.map((one) => ({ text: one.text,
+      ...(one.memory === undefined ? {} : { memory: one.memory }) })), signal), cancelled]);
+  } finally { signal?.removeEventListener("abort", cancel); }
+  if (signal?.aborted || input.run.isCancelled()) throw createPrologueError("CANCELLED", "Memory context preparation was cancelled.");
+  if (invalid.length === 0) return;
+  const matches = (one: ContextMemoryReference) => invalid.some((old) => old.receiptId === one.receiptId && old.ref.id === one.ref.id && old.version === one.version);
+  const kept = history.filter((one) => one.memory === undefined || !one.memory.sources.some(matches));
+  history.splice(0, history.length, ...kept);
+  input.run.emit({ type: "memory-recalled", method: "recall", segmentation: "given", injected: [], omitted: [],
+    unavailable: [...new Set(invalid.map((one) => one.ref.id))] });
 }

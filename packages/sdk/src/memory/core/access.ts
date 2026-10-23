@@ -149,6 +149,8 @@ export interface MemoryAccess {
   checkCandidateCommit(request: MemoryAccessRequest, candidate: MemoryAccessRequest, expiresAtMs?: number): Promise<void>;
   checkCandidateCommitted(request: MemoryAccessRequest, candidate: MemoryAccessRequest): Promise<void>;
   checkMany(requests: readonly MemoryAccessRequest[]): Promise<readonly (MemoryAccessPolicy | undefined)[]>;
+  /** Internal retained-projection check: no body is returned; paused/disabled may be retired. */
+  checkRetainedReads(requests: readonly MemoryAccessRequest[]): Promise<void>;
 }
 
 const denied = (): never => { throw createPrologueError("MEMORY_SCOPE_DENIED", "That memory operation is not authorized in this context."); };
@@ -239,11 +241,11 @@ export function createMemoryAccess(input: {
       || !input.policy.taxonomy.scenes.values.some((scene) => scene.id === context!.currentScene))) denied();
   };
   const assertManagement = (): void => { assertAvailable(); if (context!.purpose !== "management") denied(); };
-  const checkLifecycleAt = (request: MemoryAccessRequest, target: MemoryAccessTarget, policy: MemoryAccessPolicy | undefined, committed: boolean, now: number): void => {
+  const checkLifecycleAt = (request: MemoryAccessRequest, target: MemoryAccessTarget, policy: MemoryAccessPolicy | undefined, committed: boolean, now: number, retiring = false): void => {
     if (request.action === "manage-read" || request.action === "delete") return;
     const retention = policy !== undefined && "retention" in policy ? policy.retention : undefined;
     if (retention?.mode === "session" && target.sessionRef === undefined) denied();
-    if (target.tombstoned || (request.action === "read" && (target.paused || target.disabled))
+    if (target.tombstoned || (request.action === "read" && !retiring && (target.paused || target.disabled))
       || (!committed && target.expiresAtMs !== undefined && target.expiresAtMs <= now)) denied();
     if (request.action === "read" && target.appliesWhen !== undefined) {
       const when = target.appliesWhen;
@@ -257,7 +259,7 @@ export function createMemoryAccess(input: {
       && target.expiresAtMs - target.createdAtMs > retention.maxTtlMs) denied();
   };
   const checkLifecycles = async (requests: readonly MemoryAccessRequest[], policies: readonly (MemoryAccessPolicy | undefined)[],
-    committed: boolean, candidateExpiry?: number): Promise<void> => {
+    committed: boolean, candidateExpiry?: number, retiring = false): Promise<void> => {
     const active = requests.filter((request) => request.action !== "manage-read" && request.action !== "delete");
     if (active.length === 0) return;
     for (const { target } of active) if (target.sessionRef !== undefined
@@ -267,12 +269,13 @@ export function createMemoryAccess(input: {
     if (candidateExpiry !== undefined && candidateExpiry <= now) {
       throw createPrologueError("MEMORY_CANDIDATE_EXPIRED", "That memory candidate expired before its decision was committed.");
     }
-    for (const [at, request] of requests.entries()) checkLifecycleAt(request, request.target, policies[at], committed, now);
+    for (const [at, request] of requests.entries()) checkLifecycleAt(request, request.target, policies[at], committed, now, retiring);
   };
-  const checkMany = async (requests: readonly MemoryAccessRequest[], committed = false, candidateExpiry?: number): Promise<readonly (MemoryAccessPolicy | undefined)[]> => {
+  const checkMany = async (requests: readonly MemoryAccessRequest[], committed = false, candidateExpiry?: number, retiring = false): Promise<readonly (MemoryAccessPolicy | undefined)[]> => {
     assertAvailable();
     const fixed = copy(requests);
     const policies = fixed.map((request) => {
+      if (retiring && (request.action !== "read" || request.target.ref.kind !== "memory")) denied();
       if (committed && request.action !== "accept" && request.action !== "promote") denied();
       if (context!.purpose === "task" && request.action !== "read" && request.action !== "propose") denied();
       if (request.target.ref.kind === "memory-candidate" && request.action === "read") denied();
@@ -285,11 +288,11 @@ export function createMemoryAccess(input: {
     });
     // Joint candidate commits disclose own expiry only after the current grant;
     // both actual expiry checks still happen together below before dispatch.
-    await checkLifecycles(fixed, policies, committed || candidateExpiry !== undefined);
+    await checkLifecycles(fixed, policies, committed || candidateExpiry !== undefined, undefined, retiring);
     if (fixed.length > 0 && await authorize!(copy(fixed.map((request) => ({ appId: input.appId, context: context!, ...request })))) !== true) denied();
     // The grant snapshot is the authority's decision point. These required
     // lifecycle checks catch expiry/archive during that wait, without re-grant loops.
-    await checkLifecycles(fixed, policies, committed, candidateExpiry);
+    await checkLifecycles(fixed, policies, committed, candidateExpiry, retiring);
     return Object.freeze(policies);
   };
   return Object.freeze({
@@ -339,6 +342,7 @@ export function createMemoryAccess(input: {
       await checkMany([request, candidate], true);
     },
     checkMany: (requests: readonly MemoryAccessRequest[]) => checkMany(requests),
+    checkRetainedReads: async (requests: readonly MemoryAccessRequest[]) => { await checkMany(requests, false, undefined, true); },
   });
 }
 
@@ -349,7 +353,7 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   context: undefined, readAction: "read", assertAvailable: unavailable, assertManagement: unavailable,
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
   prepareNew: unavailable, prepareAdoption: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(), authorizeManagement: async () => unavailable(), authorizeAdoption: async () => unavailable(),
-  check: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkCandidateCommitted: async () => unavailable(), checkMany: async () => unavailable(),
+  check: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkCandidateCommitted: async () => unavailable(), checkMany: async () => unavailable(), checkRetainedReads: async () => unavailable(),
 });
 
 export function memoryAccessTarget(entry: {

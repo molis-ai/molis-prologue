@@ -20,6 +20,7 @@ import {
   type AgentHistoryRecord,
 } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
+import { refreshMemoryHistory } from "./loop-boundary.js";
 
 /** 压一次的结果：`skipped`（没装摘要器、被钩子挡住、没有旧段可压、候选没缩短）、`compacted`、`cancelled`、`failed`。 */
 export type CompactOnceResult =
@@ -54,6 +55,27 @@ function compactionUsage(
   };
 }
 
+/** Freeze the current source partition only after hooks and memory retirement. */
+async function prepareCompaction(input: AgentLoopInput, history: AgentHistoryRecord[], budget: RunBudget, needsReconcile: () => boolean) {
+  const cancelled = () => input.run.isCancelled() || input.run.signal?.aborted === true || needsReconcile();
+  const before = await input.guards.fireCompaction?.("before");
+  if (before?.blocked === true) return { status: "skipped" } as const;
+  try { await refreshMemoryHistory(input, history); }
+  catch (error) {
+    return cancelled() ? { status: "cancelled" } as const : { status: "failed", error: errorFromUnknown(error) } as const;
+  }
+  const cut = compactTailCut(history);
+  if (cut === undefined) return { status: "skipped" } as const;
+  // Preserve complete tool batches and protected records in the current partition.
+  const partitioned = partitionCompactible({ history, cut });
+  if (partitioned.older.length < 1) return { status: "skipped" } as const;
+  if (cancelled()) return { status: "cancelled" } as const;
+  input.run.usage.assertCanDispatch();
+  budget.assertCanDispatch(await input.run.now());
+  input.run.emit({ type: "compaction-started" });
+  return { status: "ready", cut, partitioned } as const;
+}
+
 /** 造出「压一次」那一步。需要的几样都显式传进来；压缩水位（`compactedContextTokens`）是它和发出前检查共用的一格。 */
 export function createCompactOnce(parts: {
   readonly input: AgentLoopInput;
@@ -83,37 +105,11 @@ export function createCompactOnce(parts: {
     if (compactor === undefined) {
       return { status: "skipped" };
     }
-    /*
-     * 压之前叫一声。**挡得住**——一个知道这一轮不能丢历史的钩子
-     * （比如正在做一件要通篇上下文的事）该有办法说不。
-     *
-     * 挡住之后**当成「这次压不成」**，不是当成压过了：后者会让循环
-     * 以为前缀短了，然后接着往一个仍然超预算的窗口里塞东西。
-     */
-    const before = await input.guards.fireCompaction?.("before");
-    if (before?.blocked === true) {
-      return { status: "skipped" };
-    }
-    /*
-     * 先按完整工具批次切，再把保护项从 older 里拿掉。保护项另留，
-     * 不能因为前缀已经有保留项就空转压缩。
-     */
-    const cut = compactTailCut(history);
-    if (cut === undefined) {
-      return { status: "skipped" };
-    }
-    const partitioned = partitionCompactible({ history, cut });
-    if (partitioned.older.length < 1) {
-      return { status: "skipped" };
-    }
-    if (input.run.isCancelled() || input.run.signal?.aborted === true || needsReconcile()) {
-      return { status: "cancelled" };
-    }
-    input.run.usage.assertCanDispatch();
-    budget.assertCanDispatch(await input.run.now());
+    const prepared = await prepareCompaction(input, history, budget, needsReconcile);
+    if (prepared.status !== "ready") return prepared;
+    const { cut, partitioned } = prepared;
     const olderView = partitioned.older.map(toCompactionRecord);
     const retainedView = partitioned.retained.map(toCompactionRecord);
-    input.run.emit({ type: "compaction-started" });
 
     const signal = input.run.signal;
     let settled: CompactOnceResult | undefined;

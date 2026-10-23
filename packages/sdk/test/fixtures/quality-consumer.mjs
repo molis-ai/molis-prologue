@@ -533,6 +533,29 @@ async function checkInstalledRunComposition() {
     assert.equal(injected.length, 1); assert.ok(injected[0].content.includes(task.text));
     assert.equal(events.filter(event => event.type === 'memory-context').at(-1).tokens, injected[0].content.length);
     assert.equal((await expanded.memory.expand({ references: [{ ...owner, ref: task.ref }] })).outcome, 'cancelled');
+    // The same installed loop can retire canonical context after a real App tool changes it.
+    const retiringSession = await composed.sessions.create({ pack, executors: { approved: async () => {
+      await composed.memory.disable(task.ref, 'person opted out', { expectedVersion: task.version, operationId: 'installed-retire-context' });
+      return 'App preference applied';
+    } } });
+    const retirementStart = requests.length;
+    const retiring = await composed.startAgentRun({ session: retiringSession, workspace: 'app',
+      start: { protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`, model: 'scripted-expand',
+        credentialRef: credential.ref, messages: [{ role: 'user', text: 'Apply the App preference, then continue.' }] },
+      agent: { idempotencyKey: 'installed-retire-context', mode: 'build', characterRef: expandingReader.ref, toolNames: ['expand-approved'],
+        memory: { recall: true, readMode: 'explicit', pinned: [task.ref], consumer: 'reader', currentScene: 'review', scopes: [owner], budgetTokens: 4096 } } });
+    const retiredEvents = [];
+    await new Promise(resolve => retiring.run.subscribe(event => { retiredEvents.push(event); if (isTerminalEventType(event.type)) resolve(); }));
+    assert.equal(retiring.run.state, 'completed', JSON.stringify(retiredEvents.at(-1)));
+    const retirementRequests = requests.slice(retirementStart);
+    assert.equal(retirementRequests.length, 2);
+    assert.ok(JSON.stringify(retirementRequests[0]).includes(task.text));
+    assert.equal(JSON.stringify(retirementRequests[1]).includes(task.text), false);
+    assert.ok(retirementRequests[1].messages.some(message => message.role === 'tool' && message.content.includes('App preference applied')));
+    assert.deepEqual(retiredEvents.filter(event => event.type === 'memory-recalled').at(-1).unavailable, [task.ref.id]);
+    assert.deepEqual(retiredEvents.filter(event => event.type === 'memory-context').at(-1).references, []);
+    assert.equal(retiredEvents.filter(event => event.type === 'memory-context').at(-1).tokens, 0);
+    assert.equal((await composed.memory.get(task.ref)).disabled.reason, 'person opted out');
   } finally { await composed.shutdown(); }
 }
 

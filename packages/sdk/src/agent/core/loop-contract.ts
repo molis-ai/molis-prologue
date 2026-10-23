@@ -21,7 +21,7 @@ import type {
 } from "../../model/core/index.js";
 import type {
   ContextCompactor,
-  MemoryMessageProjection,
+  MemoryMessageProjection, ContextMemoryReference,
   TokenCounter,
   MicroCompactionLimits,
   ReminderSources,
@@ -169,6 +169,8 @@ export interface AgentLoopInput {
     readonly tokenCounter?: TokenCounter;
     /** Recheck current memory access before exposing older/retained text to the compactor. */
     readonly checkMemory?: (messages: readonly MemoryMessageProjection[]) => Promise<void>;
+    /** Retire only known stale projections before model preparation or compaction. */
+    readonly refreshMemory?: (messages: readonly MemoryMessageProjection[], signal?: AbortSignal) => Promise<readonly ContextMemoryReference[]>;
     /** 估出来的 token 数过了这个就先压一次。 */
     readonly compactAboveTokens?: number;
     /** 提前压失败时，窗口还放得下就接着跑，再攒一个 `compactAboveTokens` 后再压；不给就失败。 */

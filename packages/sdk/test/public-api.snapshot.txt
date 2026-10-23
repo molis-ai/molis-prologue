@@ -1609,6 +1609,7 @@ export interface AgentLoopInput {
         readonly compactor?: ContextCompactor;
         readonly tokenCounter?: TokenCounter;
         readonly checkMemory?: (messages: readonly MemoryMessageProjection[]) => Promise<void>;
+        readonly refreshMemory?: (messages: readonly MemoryMessageProjection[], signal?: AbortSignal) => Promise<readonly ContextMemoryReference[]>;
         readonly compactAboveTokens?: number;
         readonly continueWhenCompactionFails?: boolean;
         readonly windowTokens?: number;

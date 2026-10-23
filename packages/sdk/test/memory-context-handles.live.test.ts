@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { contextItem, createRuntime, projectMemoryItems, type ModelEvent } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { memoryAccessTarget } from "../src/memory/core/access.js";
 import { createRunMemoryContext } from "../src/composition/core/agent-memory-context.js";
 import { createAgentNetworkBoundary } from "../src/composition/core/agent-network-boundary.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
@@ -46,12 +47,12 @@ async function fixture() {
   const canonical = entries.map((entry) => contextItem({ source: "memory-recall", origin: entry.origin, text: entry.text,
     memory: { receiptId: "selection-1", ref: entry.ref, version: entry.version } }));
   const fences: string[][] = [];
-  const memory = createRunMemoryContext({ checkReads: async (carried) => {
+  const memory = createRunMemoryContext({ refreshReads: undefined, checkReads: async (carried) => {
       const current = await runtime.memory.getMany(carried.map((one) => one.ref), { readMode: "explicit" });
       expect(current.map((one) => [one.ref.id, one.version])).toEqual(carried.map((one) => [one.ref.id, one.version]));
     },
     selected: { items: canonical, budgetTokens: 2000,
-      reads: canonical.map((one) => ({ reference: one.memory!, readMode: "explicit" })),
+      reads: canonical.map((one, index) => ({ reference: one.memory!, snapshot: { target: memoryAccessTarget(entries[index]!), readMode: "explicit" } })),
       choices: [{ receiptId: "selection-1", choice: { method: "pinned", segmentation: "given", injected: entries.map((one) => ({ id: one.ref.id, version: one.version })), omitted: [], unavailable: [] } }] },
     counter: { basis: "conservative-estimate", count: (text) => ({ tokens: text.length, basis: "conservative-estimate" }) },
     assertVersions: (current) => fences.push(current.map((one) => one.id)),
@@ -156,3 +157,13 @@ it("the compactor may reduce an over-budget memory summary while network prepara
     expect(f.requests).toEqual([]);
   } finally { await f.close(); }
 }, 20_000);
+
+it("an unknown summary association cannot be retired as if its original memory were deleted", async () => {
+  const f = await fixture();
+  try {
+    const source = f.memory.canonical[0]!.memory!;
+    await expect(f.memory.refresh([{ text: "summary", memory: { form: "summary", sources: [{ ...source, receiptId: "not-this-run" }] } }]))
+      .rejects.toMatchObject({ code: "CONTEXT_SOURCE_MISSING" });
+    expect(f.requests).toEqual([]);
+  } finally { await f.close(); }
+});

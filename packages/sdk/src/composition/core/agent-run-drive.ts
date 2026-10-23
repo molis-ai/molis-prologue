@@ -313,7 +313,7 @@ export async function driveAgentRun(
           },
         },
         guards: {
-          tokenCounter, checkMemory: memoryContext.checkBeforeCompaction,
+          tokenCounter, checkMemory: memoryContext.checkBeforeCompaction, refreshMemory: memoryContext.refresh,
           control,
           // 点了名单就只跑那几条。不点就是全跑。
           guardrails:
