@@ -213,6 +213,8 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 
 本片仅改 candidates 的期限复核及必要的窄口接线、聚焦真实 Node/故障/取消测试；不改 Runtime 槽、策略晋升规则、来源模型或新提炼流程。先复现过期候选更换 meta 的公开入口反例，再证明正常接受、三个决定入口、等待期间到期及已提交补账语义。统筹维护 Contract/公开快照，执行位不更改全局时钟或放宽期限。
 
+2026-10-23 工程验证：整合状态片 main `8f67623a` 后，`pnpm quality` 通过（类型/build/API/结构与质量门、67 文件 679 项稳定回归、干净安装公开 SDK/真实 Node/本地 HTTP、Rust fmt/clippy），Memory 定向 16 文件 245 项通过。本片新增 26 项，覆盖过期时换长期 meta、授权与 Registry 等待、取消、已提交后到期、关联失败后跨 Runtime 补账、未知创建回执及撤权；普通 formal write 不获得候选补账权限。公共 Runtime 的 promotion 仍未装配，其拒绝零写已验证；promotion 期限语义仅由生产核心＋真实 Registry/Node 接缝验证，不声称完整自动晋升可用。干净包实际完成到期拒绝、候选保持 pending 和已提交原操作回放，未调用外部 Provider。Node 24.19.0/pnpm 11.9.0，真实模型收益、Molis 接入与用户验收仍待后续片。
+
 ### S1 并行职责：分类与策略计算
 
 分类载体为 `meta.classification = { scenes: string[], lifecycle: string, extra? }`，类型继续只存 `meta.kind`。字典声明 scenes/kinds/lifecycles 与可选维度的稳定 ID、label、enabled/default，生命周期值映射 session/expiry/persistent；附加维度声明 one/many。显示名变化不换 ID。停用值退出任务读取、形成、新保存和晋升，原件仍可授权管理读取、删除或由人改类；不自动删除或映射成 common。未知存量分类不暗填默认。

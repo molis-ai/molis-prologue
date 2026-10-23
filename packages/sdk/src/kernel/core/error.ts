@@ -323,10 +323,7 @@ export type PrologueErrorCode =
   | "MEMORY_EXPORT_TOO_LARGE"
   /** 包的版本不认识，或包坏了。**拒绝，不半导入。** */
   | "MEMORY_PACKAGE_UNREADABLE"
-  /**
-   * **声明早于实现。** 留给场景包声明的记忆写入范围（第 20 段）。
-   * 现在没有任何地方抛它。
-   */
+  /** 当前作用域、分类、许可或生命周期不允许这次记忆操作。 */
   | "MEMORY_SCOPE_DENIED"
   | "MEMORY_NOT_ACCEPTED"
   /** 候选自身期限已到，不能发起新的正式写入。已提交事实仍可依法对账。 */
