@@ -29,6 +29,7 @@ export interface MemoryAccessTarget {
   readonly createdAtMs: number;
   readonly expiresAtMs?: number;
   readonly paused?: boolean;
+  readonly disabled?: boolean;
   readonly tombstoned?: boolean;
   /** False only for old tombstones which erased their authorization identity. */
   readonly identityKnown: boolean;
@@ -65,6 +66,8 @@ export interface MemoryAccess {
   assertManagement(): void;
   prepareNew(meta: MemoryMeta): MemoryMeta;
   check(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
+  /** Internal candidate-decision reconciliation; never authorizes a new formal commit. */
+  checkCommitted(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
   checkMany(requests: readonly MemoryAccessRequest[]): Promise<readonly (ResolvedMemoryPolicy | undefined)[]>;
 }
 
@@ -120,7 +123,7 @@ export function createMemoryAccess(input: {
     }
     return policy;
   };
-  const checkLifecycle = async (request: MemoryAccessRequest, target: MemoryAccessTarget, policy: ResolvedMemoryPolicy | undefined): Promise<void> => {
+  const checkLifecycle = async (request: MemoryAccessRequest, target: MemoryAccessTarget, policy: ResolvedMemoryPolicy | undefined, committed: boolean): Promise<void> => {
     if (request.action === "manage-read" || request.action === "delete") return;
     if (policy?.retention.mode === "session" && target.sessionRef === undefined) denied();
     if (target.sessionRef !== undefined) {
@@ -128,16 +131,17 @@ export function createMemoryAccess(input: {
     }
     // Session lookup can itself wait: read the clock after it, never carry a pre-await time.
     const now = await input.now();
-    if (target.tombstoned || (request.action === "read" && target.paused)
-      || (target.expiresAtMs !== undefined && target.expiresAtMs <= now)) denied();
+    if (target.tombstoned || (request.action === "read" && (target.paused || target.disabled))
+      || (!committed && target.expiresAtMs !== undefined && target.expiresAtMs <= now)) denied();
     if (policy?.retention.mode === "expiry" && target.expiresAtMs === undefined) denied();
     if (policy?.retention.maxTtlMs !== undefined && target.expiresAtMs !== undefined
       && target.expiresAtMs - target.createdAtMs > policy.retention.maxTtlMs) denied();
   };
-  const checkMany = async (requests: readonly MemoryAccessRequest[]): Promise<readonly (ResolvedMemoryPolicy | undefined)[]> => {
+  const checkMany = async (requests: readonly MemoryAccessRequest[], committed = false): Promise<readonly (ResolvedMemoryPolicy | undefined)[]> => {
     assertAvailable();
     const fixed = copy(requests);
     const policies = fixed.map((request) => {
+      if (committed && request.action !== "accept" && request.action !== "promote") denied();
       if (context!.purpose === "task" && request.action !== "read" && request.action !== "propose") denied();
       if (request.target.ref.kind === "memory-candidate" && request.action === "read") denied();
       if (request.before !== undefined && (request.before.scope !== request.target.scope || request.before.owner !== request.target.owner
@@ -147,11 +151,11 @@ export function createMemoryAccess(input: {
       if (request.before !== undefined) checkPolicy(request, request.before, true);
       return policy;
     });
-    for (const [at, request] of fixed.entries()) await checkLifecycle(request, request.target, policies[at]);
+    for (const [at, request] of fixed.entries()) await checkLifecycle(request, request.target, policies[at], committed);
     if (fixed.length > 0 && await authorize!(copy(fixed.map((request) => ({ appId: input.appId, context: context!, ...request })))) !== true) denied();
     // The grant snapshot is the authority's decision point. These required
     // lifecycle checks catch expiry/archive during that wait, without re-grant loops.
-    for (const [at, request] of fixed.entries()) await checkLifecycle(request, request.target, policies[at]);
+    for (const [at, request] of fixed.entries()) await checkLifecycle(request, request.target, policies[at], committed);
     return Object.freeze(policies);
   };
   return Object.freeze({
@@ -174,7 +178,8 @@ export function createMemoryAccess(input: {
         ...(retention === "session" ? { sessionRef: context!.sessionRef } : {}) }));
     },
     check: async (request: MemoryAccessRequest) => (await checkMany([request]))[0],
-    checkMany,
+    checkCommitted: async (request: MemoryAccessRequest) => (await checkMany([request], true))[0],
+    checkMany: (requests: readonly MemoryAccessRequest[]) => checkMany(requests),
   });
 }
 
@@ -183,12 +188,12 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   contentLimits: DEFAULT_MEMORY_CONTENT_LIMITS,
   context: undefined, readAction: "read", assertAvailable: unavailable, assertManagement: unavailable,
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
-  prepareNew: unavailable, check: async () => unavailable(), checkMany: async () => unavailable(),
+  prepareNew: unavailable, check: async () => unavailable(), checkCommitted: async () => unavailable(), checkMany: async () => unavailable(),
 });
 
 export function memoryAccessTarget(entry: {
   readonly ref: MemoryAccessTarget["ref"]; readonly version: number; readonly scope: MemoryScope; readonly owner: string;
-  readonly meta: MemoryMeta; readonly createdAtMs: number; readonly tombstoned?: boolean; readonly paused?: unknown;
+  readonly meta: MemoryMeta; readonly createdAtMs: number; readonly tombstoned?: boolean; readonly paused?: unknown; readonly disabled?: unknown;
   readonly key?: MemoryBusinessKey;
 }, deletedIdentity?: Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">): MemoryAccessTarget {
   const meta: MemoryMeta = entry.tombstoned ? deletedIdentity ?? {} : entry.meta;
@@ -196,6 +201,6 @@ export function memoryAccessTarget(entry: {
     key: entry.key,
     namespace: meta.namespace, kind: meta.kind, classification: meta.classification, sessionRef: meta.sessionRef,
     source: meta.source, basis: meta.basis, approvedBy: meta.approvedBy, createdAtMs: entry.createdAtMs,
-    expiresAtMs: meta.expiresAtMs, paused: entry.paused !== undefined, tombstoned: entry.tombstoned ?? false,
+    expiresAtMs: meta.expiresAtMs, paused: entry.paused !== undefined, disabled: entry.disabled !== undefined, tombstoned: entry.tombstoned ?? false,
     identityKnown: !entry.tombstoned || deletedIdentity !== undefined }) as MemoryAccessTarget;
 }

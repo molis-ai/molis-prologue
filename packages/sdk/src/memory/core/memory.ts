@@ -127,6 +127,8 @@ export interface MemoryStore {
   setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryEntry>;
   /** 暂停：还在，不召回。 */
   pause(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
+  /** 显式停用；只有 resume 可以重新启用，编辑和改类不改变停用状态。 */
+  disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
   resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
   /** 先墓碑。**不是只在列表里藏起来**——召回也不再命中。 */
   remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
@@ -166,7 +168,7 @@ export interface MemoryStoreOwner {
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
   checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
   checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
-  bind(access?: MemoryAccess, action?: "accept" | "promote"): MemoryStore;
+  bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: () => Promise<void> }): MemoryStore;
 }
 
 export interface MemoryStoreInput {
@@ -198,9 +200,9 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
     assertCurrent: records.assertCurrent,
     checkWrite: (request, access, action) => new MemoryMutations(records, access, action).checkWrite(request),
     checkUpdate: (ref, change, options, access, action) => new MemoryMutations(records, access, action).checkUpdate(ref, change, options),
-    bind(access = CLOSED_MEMORY_ACCESS, action): MemoryStore {
+    bind(access = CLOSED_MEMORY_ACCESS, action, candidate): MemoryStore {
     const reads = new MemoryReads(records, access);
-    const writes = new MemoryMutations(records, access, action ?? "save");
+    const writes = new MemoryMutations(records, access, action ?? "save", candidate);
     const management = new MemoryManagement(records, access, writes);
     const store: MemoryStore = {
       page: async (query) => management.page(query),
@@ -214,6 +216,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       update: async (ref, change, options) => writes.enqueue(ref, { kind: "update", change }, options),
       setMeta: async (ref, meta, options) => writes.enqueue(ref, { kind: "setMeta", meta }, options),
       pause: async (ref, reason, options) => writes.enqueue(ref, { kind: "pause", reason }, options),
+      disable: async (ref, reason, options) => writes.enqueue(ref, { kind: "disable", reason }, options),
       resume: async (ref, options) => writes.enqueue(ref, { kind: "resume" }, options),
       remove: async (ref, options) => writes.enqueue(ref, { kind: "remove" }, options),
       purge: async (ref, options) => writes.purge(ref, options),

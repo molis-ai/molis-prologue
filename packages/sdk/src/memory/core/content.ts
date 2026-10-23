@@ -30,6 +30,17 @@ export function memoryDataFields<T extends object>(value: T, maxKeys: number): T
   return result;
 }
 
+/** Stored operation JSON keeps the original command's budget, not a second string encoding. */
+export function checkEncodedMemoryContent(encoded: string, limits: MemoryContentLimits): void {
+  if (typeof encoded !== "string" || encoded.length > limits.maxContentChars) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "Stored memory input exceeds its content budget.");
+  }
+  let decoded: unknown;
+  try { decoded = JSON.parse(encoded); }
+  catch { throw createPrologueError("MEMORY_NOT_ACCEPTED", "Stored memory input must be valid JSON data."); }
+  snapshotMemoryContent(memoryDataFields(decoded as object, limits.maxContentNodes), limits);
+}
+
 /**
  * Snapshot plain JSON before serialization or any asynchronous work. Descriptors
  * reject accessors without invoking them; toJSON and non-JSON objects never run.

@@ -189,6 +189,32 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 **验收与文件主人。** 覆盖多页、空匹配页、末条删除后续页、同存储重启、篡改/跨 kind 游标、跨 owner/namespace 不泄漏、真实底层成本、到期/撤权、并发版本冲突、固定预览后新增不受影响、批次中途取消及不明提交。真实 Node 磁盘、原生 Rust Storage、Tauri 适配边界和干净安装 SDK 均验证；不以 Mock 代替原生分页。Host 执行位拥有 node-storage/tauri-storage/testing memory-storage、原生 storage/command 和定向测试；管理执行位拥有 memory/core/management 与其测试；统筹拥有 Registry、scope、共享类型/装配/导出、文档及最终质量门。本片不调用外部模型，不操作真实 Home。
 
+### S1 停用与恢复（独立交付）
+
+消费 App 必须区分「依据待复核而暂停」和「用户或策略主动停用」。本片沿用同一 Memory 写主人、领域版本、Host CAS 与管理入口，补 `disable(ref, reason, options)`；不以 paused 代替 disabled，也不新增状态表或另一条恢复写链。对应消费验收 MEM-04、MEM-15、MEM-28、MEM-29、MEM-34、MEM-40 的状态部分。
+
+持久条目以现有 paused 和新增 disabled 的互斥记录表示非 active 状态，二者都含有界原因及可信时刻；没有非 active 记录时为 active，墓碑仍优先。disable 可以从 active 或 paused 进入 disabled；pause 不得把 disabled 降成 paused；只有显式 resume 能从 disabled 恢复。正文修改、改类和 key 替换保留当前停用状态，不能借这些写入恢复任务读取。resume 重新检查当前分类、期限、授权和不可变 key，使用调用方的 expectedVersion 和 operationId；过期、撤权或陈旧观察失败时不推进持久版本。删除清除两种状态的说明，避免保留已遗忘内容。
+
+Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不能写成旧 shape，也不能同时保留 paused/disabled。真实旧 shape5 writer 读取 shape6 必须拒绝，不用双写字段声称安全降级。现有 Molis 停用状态的采用与 ledger 严格版本升级由后续接入片负责，本片不操作存量 Home。
+
+管理 page 的状态过滤、固定 preview/mutateBatch 同步支持 disabled/disable；任务 get/list/recall、pinned 和 Context 重读不能返回 disabled 正文，管理读取仍能查看与删除。沿用现有 reason 大小界，不另加产品阈值。暂停与停用的意义是硬合同，App 决定何时发命令，用户界面归 Molis。
+
+验证覆盖公开入口状态转换、状态保持、陈旧版本/并发、取消、到期与实时撤权、固定批量、真实 Node 持久化重启和旧 writer 拒绝。允许路径为 memory/core 的记录/修改/读取/授权/管理与定向测试；统筹负责 memory.ts 公开入口、API 快照、模块 Contract、唯一队列和最终质量门。不实现 SDK 历史恢复、候选 TTL/来源屏障、提炼槽或召回预算；这些仍是后续 P0 的必要项，不因本片交付而省略。
+
+2026-10-23 工程验证：完整 `pnpm quality` 通过，包含类型/build/API/结构与质量门、67 文件 679 项稳定回归、干净安装公开 SDK 的真实 Node/本地 HTTP，以及 Rust fmt/clippy；Memory 定向 15 文件 219 项通过，其中状态新增 20 项。另以保存的 shape5 SDK 包创建旧条目，再由 shape6 包停用：旧包 hydrate/update/同键 write/purge 全部 `REGISTRY_SHAPE_AHEAD`、Host commit 为零；新包重启后仍停用，显式 resume 到 version 3。首轮沙箱真实 HTTP 监听被 `EPERM` 拒绝，保留失败日志，改在获准的本机环境完成同一检查，未放宽测试。使用 Node 24.19.0/pnpm 11.9.0，Node 与声明 24.14.0 有版本差异。本片尚不证明 Molis 接入、真实模型收益或用户验收；SDK 导出 v1 的既有字段范围保持，完整分类/状态导出合同仍按 P1 处理，Molis 现有导入导出能力须在接入片保留。
+
+### S2 前置：候选自身期限（独立交付）
+
+候选是否仍可决定，和接受后正式记忆采用哪种保留期限，是两个已有事实。accept、promote、settleInto 必须先按可信 Host 当前时刻检查持久候选自身 expiresAt，不能用修改后的 meta 或目标条目的长期期限替代该检查。对应 MEM-21、MEM-29、MEM-34。候选缺省期限仍由 App 决定，SDK 不猜 14 天，也不新增第二个 TTL 字段。
+
+复用候选决定预占、正式 Memory 唯一写口、beforeCommit、版本 CAS 和同 operationId 补交。候选在首次决定或等待授权/持久准备期间到期，禁止新的正式写入；修改目标期限不能复活它。若正式写已经确定生效而候选关联补交失败，重试仍只对账已提交事实，不因后续到期重复副作用或把已提交结果伪装为零。结果无法确认时保留需对账，不以新 operation 重放。
+
+候选自身到期使用 `MEMORY_CANDIDATE_EXPIRED` 稳定码；先核当前动作/分类/范围授权，再报告该状态，不让无权调用方从期限错误获知条目事实。内部对账授权只免除已到期的时间条件，仍要求当前动作与分类、来源批准、Session 和 grant 有效；只有正式唯一写口确认同输入同操作已提交，才可返回其旧回执，所有新提交仍执行完整生命周期检查和最后的候选期限检查。
+
+本片仅改 candidates 的期限复核及必要的窄口接线、聚焦真实 Node/故障/取消测试；不改 Runtime 槽、策略晋升规则、来源模型或新提炼流程。先复现过期候选更换 meta 的公开入口反例，再证明正常接受、三个决定入口、等待期间到期及已提交补账语义。统筹维护 Contract/公开快照，执行位不更改全局时钟或放宽期限。
+
+2026-10-23 工程验证：整合状态片 main `8f67623a` 后，`pnpm quality` 通过（类型/build/API/结构与质量门、67 文件 679 项稳定回归、干净安装公开 SDK/真实 Node/本地 HTTP、Rust fmt/clippy），Memory 定向 16 文件 245 项通过。本片新增 26 项，覆盖过期时换长期 meta、授权与 Registry 等待、取消、已提交后到期、关联失败后跨 Runtime 补账、未知创建回执及撤权；普通 formal write 不获得候选补账权限。公共 Runtime 的 promotion 仍未装配，其拒绝零写已验证；promotion 期限语义仅由生产核心＋真实 Registry/Node 接缝验证，不声称完整自动晋升可用。干净包实际完成到期拒绝、候选保持 pending 和已提交原操作回放，未调用外部 Provider。Node 24.19.0/pnpm 11.9.0，真实模型收益、Molis 接入与用户验收仍待后续片。
+
 ### S1 并行职责：分类与策略计算
 
 分类载体为 `meta.classification = { scenes: string[], lifecycle: string, extra? }`，类型继续只存 `meta.kind`。字典声明 scenes/kinds/lifecycles 与可选维度的稳定 ID、label、enabled/default，生命周期值映射 session/expiry/persistent；附加维度声明 one/many。显示名变化不换 ID。停用值退出任务读取、形成、新保存和晋升，原件仍可授权管理读取、删除或由人改类；不自动删除或映射成 common。未知存量分类不暗填默认。
@@ -233,6 +259,8 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 输入必须是普通 JSON 数据：先以属性描述符核查和快照，再序列化；拒绝访问器、toJSON、循环、非 JSON 实例及超限结构，不执行 getter/toJSON。JavaScript Proxy 的反射陷阱不是本 plain-data 合同可隔离的 OS 边界。可选字段的 undefined 沿用省略语义；AbortSignal 是根层非持久控制对象，不参与序列化。元数据仍受原 4096 JSON 字符及字段限制。新 `config.memory.limits.maxContentChars/maxContentDepth/maxContentNodes` 默认 32768/16/4096，由 Memory 自己拥有，用于每条命令的序列化与遍历资源防护，App 可调整；不复用召回 budget、不截断内容，硬秘密规则不能配置关闭。
 
 非清除写还检查最终复制的旧正文、元数据、创建输入和候选决定，不能以安全新正文夹带旧秘密再次落盘；有 key 条目的 creationInput 按现有重试合同保留，命中时拒绝编辑，不静默篡改。正式 remove/purge 与候选关闭/purge 仍可处理旧数据；discard/expire 现役语义只是关闭候选，正文清除需 purge，本片不把状态关闭宣称为遗忘完成。
+
+已编码的 creationInput 与候选 decision.input 先按原始编码长度限界，再解析成原命令数据检查；不将整个 JSON 字符串再次转义计费，避免合法首写在重试或后续编辑时被同一上限误拒绝。非法编码、编码中的转义秘密和超限仍拒绝；当前授权检查先于旧候选内容检查。
 
 导入包先按现有 5000 条导出上限的有界包资源窗口完整检查结构与硬模式，再逐条进入实际绑定的唯一 writer 和其上限；后条秘密命中也必须零条导入，不能把整包套进单条字符上限。该预检不新增万能公开校验接口，不保证逐条授权或写入失败时跨条目原子回滚。
 

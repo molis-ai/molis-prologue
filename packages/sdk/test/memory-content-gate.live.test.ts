@@ -80,6 +80,7 @@ describe("Memory pre-serialization content gate", () => {
       () => runtime.memory.write({ ...clean(), mode: "replace" as const, key: KEY, ref: entry.ref, meta: entry.meta,
         expectedVersion: 1, operationId: "replace", tags: [SECRET] }),
       () => runtime.memory.pause(entry.ref, SECRET, condition()),
+      () => runtime.memory.disable(entry.ref, SECRET, condition()),
       () => runtime.memory.resume(entry.ref, condition(SECRET)),
       () => runtime.memory.remove(entry.ref, condition(SECRET)),
       () => runtime.memory.purge(entry.ref, condition(SECRET)),
@@ -144,7 +145,11 @@ describe("Memory pre-serialization content gate", () => {
     const hook = { source: "manual", toJSON() { invoked++; return {}; } } as MemoryMeta;
     const importInput = Object.defineProperty({ store: runtime.memory, operationId: "import" }, "pack",
       { enumerable: true, get() { invoked++; return pack([]); } });
+    const closingOptions = Object.defineProperty({ expectedVersion: candidate.version }, "operationId",
+      { enumerable: true, get() { invoked++; return "close"; } }) as ReturnType<typeof condition>;
     const actions = [
+      () => runtime.memoryCandidates.discard(candidate.ref, closingOptions),
+      () => runtime.memoryCandidates.expire(candidate.ref, closingOptions),
       () => runtime.memory.write({ ...clean(), meta: trap }),
       () => runtime.memory.setMeta(entry.ref, hook, condition()),
       () => runtime.memory.update(entry.ref, { text: "safe", meta: trap }, condition()),
@@ -191,6 +196,53 @@ describe("Memory pre-serialization content gate", () => {
       evidence: Array.from({ length: 6 }, () => ({ kind: "quote", text: "a".repeat(200), ref: "b".repeat(200) })),
       appliesWhen: { goals: Array(20).fill("c".repeat(200)) } }, condition())).rejects.toMatchObject({ code: "MEMORY_META_INVALID" });
     expect(disk(roomy.root)).toEqual(before);
+  });
+
+  it("replays an accepted candidate without charging its encoded decision a second time", async () => {
+    const { runtime, root } = await ready();
+    const text = '"'.repeat(9000);
+    const candidate = await runtime.memoryCandidates.propose({ ...clean(), text });
+    const options = condition("quoted-accept");
+    const accepted = await runtime.memoryCandidates.accept(candidate.ref, options);
+    const before = disk(root);
+    expect(await runtime.memoryCandidates.accept(candidate.ref, options)).toEqual(accepted);
+    expect(disk(root)).toEqual(before);
+    const fresh = await ready({}, root);
+    await fresh.runtime.memoryCandidates.hydrate([OWNER]);
+    expect(await fresh.runtime.memoryCandidates.accept(candidate.ref, options)).toEqual(accepted);
+    expect(await fresh.runtime.memory.list(OWNER)).toEqual([accepted]);
+    expect((await fresh.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("accepted");
+  });
+
+  it("edits an idempotent creation without charging its encoded input a second time", async () => {
+    const { runtime, root } = await ready();
+    const entry = await runtime.memory.write({ ...clean(), text: '"'.repeat(9000), idempotencyKey: "quoted-create" });
+    const edited = await runtime.memory.update(entry.ref, { text: "A safe correction" }, condition("quoted-edit"));
+    expect(edited).toMatchObject({ ref: entry.ref, version: 2, text: "A safe correction" });
+    const before = disk(root);
+    expect(await runtime.memory.update(entry.ref, { text: "A safe correction" }, condition("quoted-edit"))).toEqual(edited);
+    expect(disk(root)).toEqual(before);
+    const fresh = await ready({}, root);
+    expect(await fresh.runtime.memory.list(OWNER)).toEqual([edited]);
+  });
+
+  it.each([
+    ["invalid JSON", "{\"text\":"],
+    ["escaped secret", JSON.stringify({ ...clean(), text: SECRET }).replace("sk-", "\\u0073k-")],
+    ["oversized encoding", JSON.stringify({ text: "a".repeat(32768) })],
+  ])("rejects stored %s before copying creation input into another write", async (_label, encoded) => {
+    const { runtime, root } = await ready();
+    const entry = await runtime.memory.write({ ...clean(), idempotencyKey: "encoded-fixture" });
+    const record = (await runtime.store.list({ kind: "memories" })).records[0]!;
+    const body = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memories", id: record.id })));
+    body.creationInput = encoded;
+    await runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
+      metadata: record.metadata, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
+    const fresh = await ready({}, root);
+    expect(await fresh.runtime.memory.list(OWNER)).toEqual([entry]);
+    await zeroWrite(root, () => fresh.runtime.memory.update(entry.ref, { text: "A safe correction" }, condition()));
+    await fresh.runtime.memory.remove(entry.ref, condition("forget"));
+    expect(await fresh.runtime.memory.list(OWNER)).toEqual([]);
   });
 
   it("keeps legacy secret-bearing data readable and deletable without copying it into a new operation", async () => {
