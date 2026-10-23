@@ -3,7 +3,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
 import { freezeReferenceKinds, type Posture, type SandboxPosture } from "../../effect-policy/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
-import type { MemoryScope } from "../../memory/core/index.js";
+import type { MemoryScope, MemoryRecallReference } from "../../memory/core/index.js";
 import {
   assertModeAvailable,
   resolveModeLimits,
@@ -102,6 +102,11 @@ export interface AgentStartInput {
     readonly consumer?: string;
     readonly currentScene?: string;
     readonly readMode?: "explicit" | "task";
+    /** New opening recipe: exact resident references, then optional task retrieval. */
+    readonly resident?: readonly MemoryRecallReference[];
+    readonly task?: boolean;
+    /** Skip all automatic opening memory, without changing explicit recollection. */
+    readonly skip?: boolean;
     readonly recall?: boolean;
     readonly write?: boolean;
     readonly pinned?: readonly ExactRef<"memory">[];
@@ -120,13 +125,30 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   readonly consumer?: string;
   readonly currentScene?: string;
   readonly readMode?: "explicit" | "task";
+  readonly resident?: readonly MemoryRecallReference[];
+  readonly task?: boolean;
+  readonly skip?: boolean;
   readonly pinned?: readonly ExactRef<"memory">[];
   readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
   readonly budgetChars?: number;
     readonly budgetTokens?: number;
 } {
   if (memory === undefined) return {};
-  const out: { consumer?: string; currentScene?: string; readMode?: "explicit" | "task"; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number; budgetTokens?: number } = {};
+  const out: { consumer?: string; currentScene?: string; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; skip?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number; budgetTokens?: number } = {};
+  const composed = memory.resident !== undefined || memory.task !== undefined;
+  if (composed && (memory.pinned !== undefined || memory.readMode !== undefined)) {
+    throw createPrologueError("AGENT_START_INVALID", "A composed memory recipe cannot also use pinned or readMode.");
+  }
+  for (const flag of ["task", "skip"] as const) {
+    if (memory[flag] !== undefined) {
+      if (typeof memory[flag] !== "boolean") throw createPrologueError("AGENT_START_INVALID", `memory.${flag} must be boolean.`);
+      out[flag] = memory[flag];
+    }
+  }
+  if (memory.skip === true && memory.readMode === "explicit") {
+    throw createPrologueError("AGENT_START_INVALID", "Explicit recollection cannot be skipped.");
+  }
+  if (memory.resident !== undefined) out.resident = freezeResidentReferences(memory.resident);
   if (memory.consumer !== undefined || memory.currentScene !== undefined) {
     if (typeof memory.consumer !== "string" || !memory.consumer.trim() || memory.consumer.length > 128
       || typeof memory.currentScene !== "string" || !memory.currentScene.trim() || memory.currentScene.length > 128) {
@@ -172,6 +194,31 @@ const SANDBOX_RANK: Readonly<Record<SandboxPosture, number>> = {
   "workspace-write": 1,
   "danger-full-access": 2,
 };
+
+/** Freeze the exact resident identities before asynchronous Run preparation. */
+function freezeResidentReferences(references: readonly MemoryRecallReference[]): readonly MemoryRecallReference[] {
+  if (!Array.isArray(references)) throw createPrologueError("AGENT_START_INVALID", "memory.resident requires exact memory references.");
+  const scopes: readonly MemoryScope[] = ["user", "app", "character", "session", "project"];
+  const seen = new Map<string, MemoryRecallReference>();
+  return Object.freeze(references.flatMap((one) => {
+    if (one === null || typeof one !== "object" || !scopes.includes(one.scope) || typeof one.owner !== "string" || !one.owner.trim()
+      || one.ref?.kind !== "memory" || one.ref.revision !== 1
+      || (one.version !== undefined && (!Number.isSafeInteger(one.version) || one.version < 1))) {
+      throw createPrologueError("AGENT_START_INVALID", "A resident reference needs a valid scope, owner and canonical version.");
+    }
+    const ref = Object.freeze(validateExactRef(one.ref, "memory"));
+    const fixed = Object.freeze({ scope: one.scope, owner: one.owner, ref, ...(one.version === undefined ? {} : { version: one.version }) });
+    const previous = seen.get(ref.id);
+    if (previous !== undefined) {
+      if (previous.scope !== fixed.scope || previous.owner !== fixed.owner || previous.version !== fixed.version) {
+        throw createPrologueError("AGENT_START_INVALID", "One resident reference cannot declare different identities or versions.");
+      }
+      return [];
+    }
+    seen.set(ref.id, fixed);
+    return [fixed];
+  }));
+}
 
 /**
  * 名单只能收窄。点了天花板里没有的名字**直接失败**——静默忽略会让人
@@ -236,6 +283,11 @@ export interface FrozenStart {
     readonly consumer?: string;
     readonly currentScene?: string;
     readonly readMode?: "explicit" | "task";
+    /** New opening recipe: exact resident references, then optional task retrieval. */
+    readonly resident?: readonly MemoryRecallReference[];
+    readonly task?: boolean;
+    /** Skip all automatic opening memory, without changing explicit recollection. */
+    readonly skip?: boolean;
     readonly policyVersion?: number;
     readonly taxonomyVersion?: number;
     readonly recall: boolean;
@@ -525,7 +577,7 @@ export function freezeStart(input: {
 
   // 点名要哪几条、查哪几格，也是“读记忆”：档案不读的执行者，点名同样是扩权。
   const memoryChoice = freezeMemoryChoice(start.memory);
-  if ((memoryChoice.pinned !== undefined || memoryChoice.scopes !== undefined) && !memoryCeiling.recall) {
+  if ((memoryChoice.pinned !== undefined || memoryChoice.scopes !== undefined || memoryChoice.resident !== undefined || memoryChoice.task === true) && !memoryCeiling.recall) {
     throw createPrologueError("AGENT_START_WIDENS_ACCESS", "Start input named memories to recall, which this executor never does.");
   }
 
