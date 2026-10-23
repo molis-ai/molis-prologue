@@ -28,14 +28,14 @@ function fixedMemoryRef(ref: ExactRef<"memory">): ExactRef<"memory"> {
 /** Conditional mutations share the record owner queue and commit guard. */
 export class MemoryMutations {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess, private readonly action: "save" | "accept" | "promote",
-    private readonly candidate?: { readonly beforeNewCommit: () => Promise<void> }) {}
+    private readonly candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest) => Promise<void>; readonly creationId?: string }) {}
   private checkCommitted = async (request: MemoryAccessRequest): Promise<void> => {
     if (this.candidate !== undefined && (this.action === "accept" || this.action === "promote")) await this.access.checkCommitted(request);
     else await this.access.check(request);
   };
-  private beforeCommit = (guard: () => Promise<void>): (() => Promise<void>) => async () => {
-    await guard();
-    await this.candidate?.beforeNewCommit();
+  private beforeCommit = (guard: () => Promise<void>, request: MemoryAccessRequest): (() => Promise<void>) => async () => {
+    if (this.candidate !== undefined) await this.candidate.beforeNewCommit(request);
+    else await guard();
   };
   prepareMemoryChange = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions) => {
     this.access.assertAvailable();
@@ -100,11 +100,12 @@ export class MemoryMutations {
       if (creationInput !== undefined) checkEncodedMemoryContent(creationInput, this.access.contentLimits);
     }
     const deletedIdentity = next.tombstoned ? found.deletedIdentity ?? Object.fromEntries(Object.entries(found.entry.meta).filter(([key]) => ["namespace", "kind", "classification", "sessionRef"].includes(key))) as MemoryDeletedIdentity : undefined;
-    const guard = async (): Promise<void> => { await this.access.check({ action, target: memoryAccessTarget(next, deletedIdentity), before, ...(writeMode === undefined ? {} : { writeMode }) }); };
+    const authorization: MemoryAccessRequest = { action, target: memoryAccessTarget(next, deletedIdentity), before, ...(writeMode === undefined ? {} : { writeMode }) };
+    const guard = async (): Promise<void> => { await this.access.check(authorization); };
     await guard();
     const lastOperation = { id: options.operationId, expectedVersion: options.expectedVersion, kind: command.kind, input: normalized };
     checkMemoryCancellation(options.signal);
-    return { found, next, matches, guard, lastOperation, deletedIdentity, action } as const;
+    return { found, next, matches, guard, lastOperation, deletedIdentity, action, authorization } as const;
   };
 
   mutate = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions): Promise<MemoryEntry> => {
@@ -114,7 +115,7 @@ export class MemoryMutations {
     let next = prepared.next;
     let storageAt: number | undefined;
     try {
-      storageAt = await this.records.save(next, { expectedAt: found.at ?? 0, lastOperation, beforeCommit: this.beforeCommit(guard),
+      storageAt = await this.records.save(next, { expectedAt: found.at ?? 0, lastOperation, beforeCommit: this.beforeCommit(guard, prepared.authorization),
         ...(deletedIdentity === undefined ? {} : { deletedIdentity }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
         ...(next.tombstoned || this.records.creations.get(ref.id) === undefined ? {} : { creationInput: this.records.creations.get(ref.id)! }) });
@@ -183,7 +184,7 @@ export class MemoryMutations {
         }
         const owner = encodeMemoryOwner(request.owner);
         const id = request.mode === "reject" ? await businessMemoryId({ ...request, namespace: request.meta?.namespace })
-          : key === undefined ? this.records.input.newId() : `once.${request.scope}.${owner.length}.${owner}.${encodeMemoryOwner(key)}`;
+          : key === undefined ? this.records.input.newId() : this.candidate?.creationId ?? `once.${request.scope}.${owner.length}.${owner}.${encodeMemoryOwner(key)}`;
         const lastOperation: StoredMemory["lastOperation"] = request.mode === "reject"
           ? { id: request.operationId, expectedVersion: 0, kind: "create", input: stableStringify({ ...request, signal: undefined }) } : undefined;
         const creationInput = key === undefined ? undefined : stableStringify({ scope: request.scope, owner: request.owner, text: request.text, origin: request.origin, tags: request.tags ?? [], meta: request.meta ?? {} });
@@ -264,7 +265,8 @@ export class MemoryMutations {
         // **先落盘，再进表。** 反过来一次写不下去会留下「内存里有、盘上没有」。
         let storageAt: number | undefined;
         try {
-          storageAt = await this.records.save(entry, { expectedAt: 0, beforeCommit: this.beforeCommit(guard), ...(creationInput === undefined ? {} : { creationInput }),
+          storageAt = await this.records.save(entry, { expectedAt: 0, beforeCommit: this.beforeCommit(guard,
+            { action: this.action, target: memoryAccessTarget(entry), writeMode: request.mode ?? "append" }), ...(creationInput === undefined ? {} : { creationInput }),
             ...(lastOperation === undefined ? {} : { lastOperation }),
             ...(signal === undefined ? {} : { signal }) });
         } catch (error) {

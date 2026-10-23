@@ -59,7 +59,8 @@ try {
   const memory = await runtime.memory.write({ ...owner, text: 'before', origin: 'person' });
   const blockedText = 'sk-' + 's'.repeat(24);
   await assert.rejects(runtime.memory.write({ ...owner, text: blockedText, origin: 'person' }), { code: 'MEMORY_NOT_ACCEPTED' });
-  await assert.rejects(runtime.memoryCandidates.propose({ ...owner, text: blockedText, origin: 'person' }), { code: 'MEMORY_NOT_ACCEPTED' });
+  await assert.rejects(runtime.memoryCandidates.propose({ ...owner, text: blockedText, origin: 'person' },
+    { expectedVersion: 0, operationId: 'installed-secret-candidate' }), { code: 'MEMORY_NOT_ACCEPTED' });
   let accessorCalls = 0;
   const unsafeOptions = Object.defineProperty({ expectedVersion: memory.version }, 'operationId',
     { enumerable: true, get() { accessorCalls++; return 'unsafe'; } });
@@ -68,7 +69,8 @@ try {
   assert.equal((await runtime.memory.get(memory.ref)).version, 1);
   assert.equal((await runtime.memory.list(owner)).length, 1);
   assert.deepEqual(await runtime.memoryCandidates.list(owner), []);
-  const candidate = await runtime.memoryCandidates.propose({ ...owner, text: 'after', origin: 'correction' });
+  const candidate = await runtime.memoryCandidates.propose({ ...owner, text: 'after', origin: 'correction' },
+    { expectedVersion: 0, operationId: 'installed-correction-candidate' });
   const target = { ref: memory.ref, expectedVersion: 1, change: { text: 'after' } };
   const decision = { operationId: 'installed-correction', expectedVersion: candidate.version };
   assert.equal((await runtime.memoryCandidates.settleInto(candidate.ref, target, { by: 'person' }, decision)).version, 2);
@@ -170,8 +172,10 @@ try {
   const expiryRuntime = await createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
     host: expiryHost, memoryAuthority, config: { memory: memoryPolicy } });
   try {
-    const late = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'late', origin: 'person', meta: { expiresAtMs: 2000 } });
-    const done = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'done', origin: 'person', meta: { expiresAtMs: 2000 } });
+    const late = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'late', origin: 'person', meta: { expiresAtMs: 2000 } },
+      { expectedVersion: 0, operationId: 'installed-expiry-late-candidate' });
+    const done = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'done', origin: 'person', meta: { expiresAtMs: 2000 } },
+      { expectedVersion: 0, operationId: 'installed-expiry-done-candidate' });
     const decision = { operationId: 'installed-expiry-accepted', expectedVersion: done.version };
     const accepted = await expiryRuntime.memoryCandidates.accept(done.ref, decision);
     expiryNow = 2000;

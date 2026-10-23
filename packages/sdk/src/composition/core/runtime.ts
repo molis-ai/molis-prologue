@@ -11,6 +11,7 @@ import type {
   CandidateBox,
   MemoryCallerContext,
   MemoryAuthority,
+  MemorySourcePort,
   MemoryStore,
   VectorBackend,
   MemoryPromotionLatch,
@@ -1212,6 +1213,8 @@ export interface CreateRuntimeInput {
   readonly memoryPromotion?: MemoryPromotionLatch;
   /** 当前使用方、分类和 scope grant；查询不能自行构造这些许可。 */
   readonly memoryAuthority?: MemoryAuthority;
+  /** App-owned source originals and their current validity; never supplied by a model or candidate payload. */
+  readonly memorySources?: MemorySourcePort;
   /**
    * App 认不认 `acknowledge-inputs` 说明里的 `app-ref` 引用（[第三刀](../../../../../docs/slices/input-handling.md)）。
    *

@@ -76,10 +76,10 @@ describe("分类与统一记忆访问门", () => {
     closed.host.storage.commit = async (request) => { writes += 1; return commit(request); };
     await expect(closed.runtime.memory.list(OWNER)).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
     await expect(closed.runtime.memory.write(input("blocked"))).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
-    await expect(closed.runtime.memoryCandidates.propose(input("blocked"))).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+    await expect(closed.runtime.memoryCandidates.propose(input("blocked"), { expectedVersion: 0, operationId: "propose-79" })).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
     expect(writes).toBe(0);
     const open = await ready();
-    const candidate = await open.runtime.memoryCandidates.propose(input("Candidate"));
+    const candidate = await open.runtime.memoryCandidates.propose(input("Candidate"), { expectedVersion: 0, operationId: "propose-82" });
     const view = task(open.runtime, "coding");
     await expect(view.memory.write(input("blocked"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     await expect(view.candidates.get(candidate.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -95,7 +95,7 @@ describe("分类与统一记忆访问门", () => {
     grants.scenes = ["coding"];
     await expect(runtime.memory.write({ ...input("Both"), meta: { classification: { scenes: ["coding", "assistant"], lifecycle: "lasting" } } }))
       .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    await expect(runtime.memoryCandidates.propose({ ...input("Unknown"), meta: { classification: { scenes: ["unknown"], lifecycle: "lasting" } } }))
+    await expect(runtime.memoryCandidates.propose({ ...input("Unknown"), meta: { classification: { scenes: ["unknown"], lifecycle: "lasting" } } }, { expectedVersion: 0, operationId: "propose-98" }))
       .rejects.toMatchObject({ code: "MEMORY_META_INVALID" });
     expect(writes).toBe(0);
   });
@@ -177,7 +177,7 @@ describe("分类与统一记忆访问门", () => {
 
   it("候选批准两侧动作均为accept，重试撤权不会漏出已提交正文；导入导出走相同门", async () => {
     const { runtime, requests, grants } = await ready();
-    const candidate = await runtime.memoryCandidates.propose(input("Approved habit"));
+    const candidate = await runtime.memoryCandidates.propose(input("Approved habit"), { expectedVersion: 0, operationId: "propose-180" });
     requests.length = 0;
     const accepted = await runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" });
     expect(requests.filter((request) => request.action === "accept").map((request) => request.target.ref.kind)).toContain("memory");
@@ -250,8 +250,8 @@ describe("分类与统一记忆访问门", () => {
     const { runtime } = await ready();
     const entry = await runtime.memory.write(input("Immutable"));
     expect(() => (entry.meta.classification!.scenes as string[]).push("assistant")).toThrow();
-    const coding = await runtime.memoryCandidates.propose(input("Same words"));
-    const assistant = await runtime.memoryCandidates.propose({ ...input("Same words"), meta: { classification: { scenes: ["assistant"], lifecycle: "lasting" } } });
+    const coding = await runtime.memoryCandidates.propose(input("Same words"), { expectedVersion: 0, operationId: "propose-253" });
+    const assistant = await runtime.memoryCandidates.propose({ ...input("Same words"), meta: { classification: { scenes: ["assistant"], lifecycle: "lasting" } } }, { expectedVersion: 0, operationId: "propose-254" });
     expect(assistant.ref).not.toEqual(coding.ref);
     expect(() => (coding.meta.classification!.scenes as string[]).push("assistant")).toThrow();
     expect((await runtime.memoryCandidates.get(coding.ref))?.meta.classification?.scenes).toEqual(["coding"]);
@@ -298,8 +298,8 @@ describe("分类与统一记忆访问门", () => {
       grants.enabled = !(denyFormal && request.action === "accept" && request.target.ref.kind === "memory");
     } });
     const target = await runtime.memory.write(input("Target"));
-    const create = await runtime.memoryCandidates.propose(input("Candidate create"));
-    const merge = await runtime.memoryCandidates.propose(input("Candidate merge"));
+    const create = await runtime.memoryCandidates.propose(input("Candidate create"), { expectedVersion: 0, operationId: "propose-301" });
+    const merge = await runtime.memoryCandidates.propose(input("Candidate merge"), { expectedVersion: 0, operationId: "propose-302" });
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (request) => { writes += 1; return commit(request); };
     denyFormal = true;
@@ -337,7 +337,7 @@ describe("分类与统一记忆访问门", () => {
           armed = false; entered(); await blocked;
         }
       } });
-      const candidate = await runtime.memoryCandidates.propose(input("Deleted candidate body"));
+      const candidate = await runtime.memoryCandidates.propose(input("Deleted candidate body"), { expectedVersion: 0, operationId: "propose-340" });
       armed = true;
       const reading = runtime.memoryCandidates.get(candidate.ref);
       const observed = reading.then((value) => ({ value }), (error: unknown) => ({ error }));
@@ -405,8 +405,8 @@ describe("分类与统一记忆访问门", () => {
       } });
       const first = await runtime.memory.write(input("First body"));
       const second = await runtime.memory.write({ ...input("Second body"), ...(mode === "export" ? { scope: "project", owner: "alpha" } : {}) });
-      await runtime.memoryCandidates.propose(input("First candidate"));
-      await runtime.memoryCandidates.propose(input("Second candidate"));
+      await runtime.memoryCandidates.propose(input("First candidate"), { expectedVersion: 0, operationId: "propose-408" });
+      await runtime.memoryCandidates.propose(input("Second candidate"), { expectedVersion: 0, operationId: "propose-409" });
       const reader = task(runtime, "coding").memory;
       const recalled = await reader.recall({ receiptId: "memory-access-recall-8", scopes: [OWNER] });
       armed = true;

@@ -1,0 +1,82 @@
+import { createPrologueError, stableStringify } from "../../kernel/core/index.js";
+import { memoryAccessTarget, type MemoryAccess } from "./access.js";
+import { CandidateRecords, candidateView, type StoredCandidate } from "./candidate-records.js";
+import { CandidateSources, candidateCreationId, assertMemorySourceRefs } from "./candidate-sources.js";
+import type { CandidateBox, ScopedCandidate } from "./candidates.js";
+import { snapshotMemoryContent } from "./content.js";
+import { assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation, type MemoryMutationOptions } from "./memory-record.js";
+
+/** Conditional creation and recovery use the same candidate record and persistence owner. */
+export class CandidateProposals {
+  constructor(private readonly records: CandidateRecords, private readonly access: MemoryAccess, private readonly sources: CandidateSources) {}
+
+  private guard = (row: StoredCandidate, signal?: AbortSignal) => async (): Promise<void> => {
+    const target = memoryAccessTarget(candidateView(row));
+    await this.access.check({ action: "propose", target });
+    await this.sources.check(target, row.sources, signal);
+    if (row.sources !== undefined) await this.access.check({ action: "propose", target });
+    checkMemoryCancellation(signal);
+  };
+
+  private replay = async (row: StoredCandidate, input: string, operationId: string, signal?: AbortSignal): Promise<ScopedCandidate> => {
+    // Permission precedes comparison so another caller cannot probe the original command.
+    await this.guard(row, signal)();
+    if (row.creation?.operationId !== operationId || row.creation.input !== input) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That proposal operation was already used with different content.");
+    }
+    const current = await this.records.readCreation(row.scope, row.owner, row.id);
+    if (current === undefined || current.version !== row.version) {
+      throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before its creation could be returned.");
+    }
+    await this.guard(current, signal)();
+    this.records.assertCurrent([current]);
+    return candidateView(current);
+  };
+
+  async propose(request: Parameters<CandidateBox["propose"]>[0], options: MemoryMutationOptions): Promise<ScopedCandidate> {
+    this.access.assertAvailable();
+    request = snapshotMemoryContent(request, this.access.contentLimits);
+    options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
+    if (options?.expectedVersion !== 0) throw createPrologueError("MEMORY_NOT_ACCEPTED", "Creating a candidate requires expectedVersion zero.");
+    // Creation uses the same command identity, with the unobserved version zero.
+    assertMemoryMutation({ ...options, expectedVersion: 1 });
+    const { approvedBy: _ignored, ...meta } = this.access.prepareNew(request.meta ?? {});
+    assertMemoryMeta(meta);
+    request = snapshotMemoryContent({ ...request, meta }, this.access.contentLimits);
+    if (Object.keys(request).some((key) => !["scope", "owner", "text", "origin", "tags", "meta", "sources"].includes(key))
+      || !["user", "app", "character", "session", "project"].includes(request.scope)
+      || typeof request.owner !== "string" || !request.owner.trim()
+      || typeof request.text !== "string" || !request.text.trim() || typeof request.origin !== "string" || !request.origin.trim()
+      || (request.tags !== undefined && (!Array.isArray(request.tags) || request.tags.some((tag) => typeof tag !== "string")))) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory candidate needs its scope, owner, text, origin and string tags.");
+    }
+    if (request.sources !== undefined) assertMemorySourceRefs(request.sources);
+    const input = stableStringify({ ...request, tags: request.tags ?? [] });
+    const fixed = request, operation = options;
+    return this.records.enqueue(async () => {
+      checkMemoryCancellation(operation.signal);
+      const id = await candidateCreationId({ appId: this.records.input.appId, scope: fixed.scope, owner: fixed.owner, operationId: operation.operationId });
+      checkMemoryCancellation(operation.signal);
+      const existing = await this.records.readCreation(fixed.scope, fixed.owner, id);
+      if (existing !== undefined) return this.replay(existing, input, operation.operationId, operation.signal);
+      let row: StoredCandidate = { id, version: 1, scope: fixed.scope, owner: fixed.owner, text: fixed.text,
+        origin: fixed.origin, tags: [...(fixed.tags ?? [])], meta, state: "pending", createdAtMs: await this.records.clock(),
+        creation: { operationId: operation.operationId, input } };
+      await this.guard(row, operation.signal)();
+      if (fixed.sources !== undefined) row = { ...row,
+        sources: await this.sources.resolve(memoryAccessTarget(candidateView(row)), fixed.sources, operation.signal) };
+      const guard = this.guard(row, operation.signal);
+      await guard();
+      try { await this.records.save(row, guard, operation.signal, 0); }
+      catch (error) {
+        // A lost receipt or a same-operation competitor is resolved by the persisted fact,
+        // never by retrying the target write with a new id or a newer expectedAt.
+        let committed: StoredCandidate | undefined;
+        try { committed = await this.records.readCreation(fixed.scope, fixed.owner, id); } catch { throw error; }
+        if (committed !== undefined) return this.replay(committed, input, operation.operationId, operation.signal);
+        throw error;
+      }
+      return candidateView(row);
+    });
+  }
+}

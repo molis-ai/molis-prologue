@@ -66,7 +66,7 @@ describe("Memory pre-serialization content gate", () => {
   ])("rejects %s before formal or candidate persistence", async (_label, poison) => {
     const { runtime, root } = await ready();
     await zeroWrite(root, () => runtime.memory.write({ ...clean(), ...poison } as MemoryInput));
-    await zeroWrite(root, () => runtime.memoryCandidates.propose({ ...clean(), ...poison }));
+    await zeroWrite(root, () => runtime.memoryCandidates.propose({ ...clean(), ...poison }, { expectedVersion: 0, operationId: "propose-69" }));
     expect(await runtime.memory.list(OWNER)).toEqual([]);
     expect(await runtime.memoryCandidates.list(OWNER)).toEqual([]);
   });
@@ -93,7 +93,7 @@ describe("Memory pre-serialization content gate", () => {
 
   it("rejects candidate acceptance, policy approval and settleInto before reserving the decision", async () => {
     const { runtime, root } = await ready();
-    const candidate = await runtime.memoryCandidates.propose(clean());
+    const candidate = await runtime.memoryCandidates.propose(clean(), { expectedVersion: 0, operationId: "propose-96" });
     const entry = await runtime.memory.write({ ...clean(), text: "Use npm" });
     for (const action of [
       () => runtime.memoryCandidates.accept(candidate.ref, condition(), { text: SECRET }),
@@ -139,7 +139,7 @@ describe("Memory pre-serialization content gate", () => {
   it("does not invoke getters or toJSON at create, edit, candidate, import or batch envelopes", async () => {
     const { runtime, root } = await ready();
     const entry = await runtime.memory.write(clean());
-    const candidate = await runtime.memoryCandidates.propose(clean());
+    const candidate = await runtime.memoryCandidates.propose(clean(), { expectedVersion: 0, operationId: "propose-142" });
     let invoked = 0;
     const trap = Object.defineProperty({}, "source", { enumerable: true, get() { invoked++; return "unsafe"; } }) as MemoryMeta;
     const hook = { source: "manual", toJSON() { invoked++; return {}; } } as MemoryMeta;
@@ -153,7 +153,7 @@ describe("Memory pre-serialization content gate", () => {
       () => runtime.memory.write({ ...clean(), meta: trap }),
       () => runtime.memory.setMeta(entry.ref, hook, condition()),
       () => runtime.memory.update(entry.ref, { text: "safe", meta: trap }, condition()),
-      () => runtime.memoryCandidates.propose({ ...clean(), meta: hook }),
+      () => runtime.memoryCandidates.propose({ ...clean(), meta: hook }, { expectedVersion: 0, operationId: "propose-156" }),
       () => runtime.memoryCandidates.accept(candidate.ref, condition(), { meta: trap }),
       () => runtime.memoryCandidates.promote(candidate.ref, { policy: "safe", version: 1 }, condition(), { meta: trap }),
       () => runtime.memoryCandidates.settleInto(candidate.ref, { ref: entry.ref, expectedVersion: 1,
@@ -201,7 +201,7 @@ describe("Memory pre-serialization content gate", () => {
   it("replays an accepted candidate without charging its encoded decision a second time", async () => {
     const { runtime, root } = await ready();
     const text = '"'.repeat(9000);
-    const candidate = await runtime.memoryCandidates.propose({ ...clean(), text });
+    const candidate = await runtime.memoryCandidates.propose({ ...clean(), text }, { expectedVersion: 0, operationId: "propose-204" });
     const options = condition("quoted-accept");
     const accepted = await runtime.memoryCandidates.accept(candidate.ref, options);
     const before = disk(root);
@@ -266,7 +266,7 @@ describe("Memory pre-serialization content gate", () => {
   it("does not copy legacy creation input or candidate content into a new non-clearing write", async () => {
     const { runtime, root } = await ready();
     const entry = await runtime.memory.write({ ...clean(), mode: "reject", key: KEY, expectedVersion: 0, operationId: "create" });
-    const candidate = await runtime.memoryCandidates.propose(clean());
+    const candidate = await runtime.memoryCandidates.propose(clean(), { expectedVersion: 0, operationId: "propose-269" });
     for (const kind of ["memories", "memory-candidates"] as const) {
       const record = (await runtime.store.list({ kind })).records[0]!;
       const body = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind, id: record.id })));

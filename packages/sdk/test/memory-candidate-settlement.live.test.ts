@@ -51,7 +51,7 @@ describe("候选决定与正式记忆的持久关联", () => {
   it("相同候选并发提议只产生一个候选，并发接受只生成一条正式记忆", async () => {
     const { runtime } = await ready();
     const request = { ...OWNER, text: "Use pnpm", origin: "conversation" };
-    const proposed = await Promise.all([runtime.memoryCandidates.propose(request), runtime.memoryCandidates.propose(request)]);
+    const proposed = await Promise.all([runtime.memoryCandidates.propose(request, { expectedVersion: 0, operationId: "propose-54" }), runtime.memoryCandidates.propose(request, { expectedVersion: 0, operationId: "propose-54" })]);
     expect(proposed[0]!.ref).toEqual(proposed[1]!.ref);
     const accepted = await Promise.allSettled(proposed.map((one, at) => runtime.memoryCandidates.accept(one.ref, { expectedVersion: 1, operationId: `accept-${at}` })));
     expect(accepted.filter((one) => one.status === "fulfilled")).toHaveLength(1);
@@ -61,7 +61,7 @@ describe("候选决定与正式记忆的持久关联", () => {
 
   it("正式记录已写而候选保存失败，重开补交原关联且不重复创建", async () => {
     const first = await ready();
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-64" });
     const commit = first.host.storage.commit.bind(first.host.storage);
     let fail = true;
     first.host.storage.commit = async (input) => {
@@ -89,7 +89,7 @@ describe("候选决定与正式记忆的持久关联", () => {
 
   it("部分提交后改正文或批准来源重试明确拒绝，保留原正式记录", async () => {
     const { host, runtime } = await ready();
-    const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" });
+    const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-92" });
     const commit = host.storage.commit.bind(host.storage);
     let fail = true;
     host.storage.commit = async (input) => {
@@ -106,7 +106,7 @@ describe("候选决定与正式记忆的持久关联", () => {
 
   it("同一候选并发接受只有一个提交，其他决定明确失败", async () => {
     const { runtime } = await ready();
-    const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" });
+    const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-109" });
     const results = await Promise.allSettled([runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "first" }), runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "second" })]);
     expect(results.filter((one) => one.status === "fulfilled")).toHaveLength(1);
     expect((await runtime.memory.list(OWNER))).toHaveLength(1);
@@ -115,7 +115,7 @@ describe("候选决定与正式记忆的持久关联", () => {
 
   it("跨 Runtime：接受已开始但正式记录还在提交，丢弃/过期不能插入覆盖", async () => {
     const first = await ready();
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-118" });
     const second = await ready(first.dir);
     await second.runtime.memoryCandidates.hydrate([OWNER]);
     let release!: () => void;
@@ -146,8 +146,8 @@ describe("候选决定与正式记忆的持久关联", () => {
     const first = await ready();
     const original = await first.runtime.memory.write({ ...OWNER, text: "Original target", origin: "conversation" });
     const other = await first.runtime.memory.write({ ...OWNER, text: "Other target", origin: "conversation" });
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Correct target", origin: "user correction" });
-    const otherCandidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Other candidate", origin: "user correction" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Correct target", origin: "user correction" }, { expectedVersion: 0, operationId: "propose-149" });
+    const otherCandidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Other candidate", origin: "user correction" }, { expectedVersion: 0, operationId: "propose-150" });
     const candidateRef = { ...candidate.ref };
     const targetRef = { ...original.ref };
     const commit = first.host.storage.commit.bind(first.host.storage);
@@ -180,7 +180,7 @@ describe("候选决定与正式记忆的持久关联", () => {
   it("合并的正文与批准一次提交；候选补交失败后重开重试不再改版本", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "before", origin: "conversation", meta: { source: "said" } });
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "user correction" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "user correction" }, { expectedVersion: 0, operationId: "propose-183" });
     const target = { ref: entry.ref, expectedVersion: 1, change: { text: "after", origin: "correction", meta: { ...entry.meta, source: "accepted" } } };
     const options = { expectedVersion: candidate.version, operationId: "correct" };
     const commit = first.host.storage.commit.bind(first.host.storage);
@@ -207,7 +207,7 @@ describe("候选决定与正式记忆的持久关联", () => {
   it("目标版本已过期时不占用候选；重开后可用当前版本作新决定", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "user correction" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "user correction" }, { expectedVersion: 0, operationId: "propose-210" });
     await first.runtime.memory.update(entry.ref, { text: "newer edit" }, { expectedVersion: 1, operationId: "edit" });
     const commit = first.host.storage.commit.bind(first.host.storage);
     let candidateWrites = 0;
@@ -238,7 +238,7 @@ describe("候选决定与正式记忆的持久关联", () => {
   ])("确定性非法变更在占用前拒绝：%j", async (change) => {
     const { runtime, host } = await ready();
     const entry = await runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
-    const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const candidate = await runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-241" });
     const commit = host.storage.commit.bind(host.storage);
     let writes = 0;
     host.storage.commit = async (request) => { writes += 1; return commit(request); };
@@ -253,7 +253,7 @@ describe("候选决定与正式记忆的持久关联", () => {
   it("另一操作赢得下一版后释放占用；旧同操作在途提交不能覆盖新决定", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-256" });
     const target = { ref: entry.ref, expectedVersion: 1, change: { text: "original correction" } };
     const options = { expectedVersion: 1, operationId: "merge" };
     let release!: () => void;
@@ -300,7 +300,7 @@ describe("候选决定与正式记忆的持久关联", () => {
   it("释放只用原占用的存储版本，不能擦掉另一进程已完成的新决定", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-303" });
     const second = await ready(first.dir);
     await second.runtime.memory.hydrate([OWNER]);
     await second.runtime.memoryCandidates.hydrate([OWNER]);
@@ -349,7 +349,7 @@ describe("候选决定与正式记忆的持久关联", () => {
   it("同一操作由另一 Runtime 先完成时，迟到者不能释放已完成的候选", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-352" });
     const target = { ref: entry.ref, expectedVersion: 1, change: { text: "correction" } };
     const options = { expectedVersion: 1, operationId: "same-decision" };
     let release!: () => void;
@@ -385,7 +385,7 @@ describe("候选决定与正式记忆的持久关联", () => {
   it("占用后重启且目标 meta 已改变，省略 meta 的原请求仍按首次决定对账", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation", meta: { source: "manual" } });
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-388" });
     const target = { ref: entry.ref, expectedVersion: 1, change: { text: "correction" } };
     const options = { expectedVersion: 1, operationId: "merge" };
     const commit = first.host.storage.commit.bind(first.host.storage);
@@ -414,7 +414,7 @@ describe("候选决定与正式记忆的持久关联", () => {
   it.each([false, true])("占用后目标被删除：逻辑墓碑可证明未提交，物理清除保留未知（purge=%s）", async (purge) => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation", meta: { namespace: "private" } });
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation", meta: { namespace: "private" } });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation", meta: { namespace: "private" } }, { expectedVersion: 0, operationId: "propose-417" });
     const target = { ref: entry.ref, expectedVersion: 1, change: { text: "correction" } };
     const options = { expectedVersion: 1, operationId: "merge" };
     const commit = first.host.storage.commit.bind(first.host.storage);
@@ -455,7 +455,7 @@ describe("候选决定与正式记忆的持久关联", () => {
   it("正式提交后又被后续修改且回执丢失，不能把历史未知误判为未提交", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-458" });
     const second = await ready(first.dir);
     const commit = first.host.storage.commit.bind(first.host.storage);
     first.host.storage.commit = async (request) => {
@@ -485,7 +485,7 @@ describe("候选决定与正式记忆的持久关联", () => {
 
   it("未知候选 shape 不得读取或批准，也不产生正式记忆", async () => {
     const first = await ready();
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "candidate", origin: "conversation" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "candidate", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-488" });
     const record = (await first.runtime.store.list({ kind: "memory-candidates" })).records[0]!;
     const secureBody = await first.runtime.store.readSecure({ kind: "memory-candidates", id: record.id });
     await first.runtime.store.commit({ kind: "memory-candidates", id: record.id, expectedVersion: record.version,
@@ -500,7 +500,7 @@ describe("候选决定与正式记忆的持久关联", () => {
 
   it("候选占用回执迟到，不能把本owner已读取的完成决定降回pending", async () => {
     const first = await ready();
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Candidate", origin: "person" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Candidate", origin: "person" }, { expectedVersion: 0, operationId: "propose-503" });
     let entered!: () => void, release!: () => void, armed = true;
     const started = new Promise<void>((resolve) => { entered = resolve; });
     const blocked = new Promise<void>((resolve) => { release = resolve; });

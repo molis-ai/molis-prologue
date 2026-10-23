@@ -119,7 +119,7 @@ describe("business-key conditional writes", () => {
     const one = await first.runtime.memory.write(create());
     const restricted = await ready({ root: first.root, modes: ["append", "reject"] });
     await restricted.runtime.memory.hydrate([OWNER]);
-    const candidate = await restricted.runtime.memoryCandidates.propose({ ...OWNER, text: "Use yarn", origin: "person" });
+    const candidate = await restricted.runtime.memoryCandidates.propose({ ...OWNER, text: "Use yarn", origin: "person" }, { expectedVersion: 0, operationId: "propose-122" });
     const commit = restricted.host.storage.commit.bind(restricted.host.storage); let writes = 0;
     restricted.host.storage.commit = async (request) => { writes += 1; return commit(request); };
     await expect(restricted.runtime.memory.write(replace(one))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -134,7 +134,7 @@ describe("business-key conditional writes", () => {
 
   it.each(["update", "setMeta", "settleInto"] as const)("rejects a noncanonical ref before %s can commit or reserve", async (action) => {
     const first = await ready(), one = await first.runtime.memory.write(create());
-    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Use yarn", origin: "person" });
+    const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Use yarn", origin: "person" }, { expectedVersion: 0, operationId: "propose-137" });
     const commit = first.host.storage.commit.bind(first.host.storage); let writes = 0;
     first.host.storage.commit = async (request) => { writes += 1; return commit(request); };
     for (const [ref, code] of [
