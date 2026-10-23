@@ -634,13 +634,18 @@ async function checkInstalledAdoption() {
 
 
 async function checkInstalledPolicyPromotion() {
+  const owner = { scope: 'project', owner: 'project-onboarding-9bf55a12-a25f-4ba7-ad25-8cda541f178b' };
+  const promotionAuthority = { ...memoryAuthority, authorize: async requests => memoryAllowed && requests.every(request =>
+    request.appId === 'quality.consumer' && request.target.scope === owner.scope && request.target.owner === owner.owner
+    && request.target.namespace === undefined && request.context.currentScene === 'review'
+    && request.context.purpose === 'management' && request.context.consumer === 'person') };
   const original = { eventId: 'installed-person', version: '1', speaker: { kind: 'person', id: owner.owner },
     derivation: 'original', occurredAtMs: 1, text: 'For this project I prefer pnpm.' };
   const appliedFile = join(process.cwd(), 'promotion-existing-history.json');
   let version = 1, current = true, failRecord = true, calls = 0, callbackFailure;
   const privateFailure = () => { throw Object.assign(new Error('private-promotion-callback'), { code: 'CANCELLED', safeMessage: 'private-promotion-callback' }); };
   const openPromotion = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
-    host: createNodeHost({ storageRoot: join(process.cwd(), 'promotion-store') }), memoryAuthority,
+    host: createNodeHost({ storageRoot: join(process.cwd(), 'promotion-store') }), memoryAuthority: promotionAuthority,
     config: { memory: { ...memoryPolicy, preset: 'assisted', matrix: { default: { ...memoryPolicy.matrix.default,
       actions: [...memoryPolicy.matrix.default.actions, 'promote'], write: { approval: 'person-or-policy' } } } } },
     memorySources: { resolve: async () => current ? [original] : [], check: async () => current },
@@ -676,6 +681,9 @@ async function checkInstalledPolicyPromotion() {
     await promoted.memoryCandidates.hydrate([owner]);
     const entry = await promoted.memoryCandidates.promote(candidate.ref, policy, condition);
     assert.equal(calls, 3); assert.equal(entry.version, 1);
+    assert.equal(entry.owner, owner.owner);
+    const rows = (await promoted.store.list({ kind: 'memories' })).records;
+    assert.equal(rows.length, 1); assert.ok(rows[0].id.length <= 128);
     assert.equal((await promoted.memoryCandidates.get(candidate.ref)).state, 'promoted');
     const applied = JSON.parse(readFileSync(appliedFile, 'utf8'));
     assert.deepEqual(applied.receipt.entry, { ref: entry.ref, version: 1 });

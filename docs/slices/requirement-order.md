@@ -1,5 +1,7 @@
 # 需求执行顺序
 
+2026-10-23 Memory 消费前置按[候选正式创建地址](memory-strategy.md#候选正式创建地址)修复合法长项目 owner 的接受/晋升阻塞：保留可表示的历史地址，创建与取消对账共用现正式 append 短寻址及完整身份核验，不改公开格式或 Host 上限；真实 Node、上一版包旧地址恢复、完整 quality 与干净安装工程验证通过，待合并，不推进 Memory P0 整体完成。
+
 2026-10-23 Memory 消费前置按[过期条目的管理停用](memory-strategy.md#过期条目的管理停用)收束：现 pause/disable 在管理用途沿原授权与 CAS 减少可用性，期限不变；恢复和普通改写不获得到期豁免。本刀不增加公开动作或格式，不推进 Memory P0 整体完成；真实 Node、完整 quality 与干净安装工程验证已通过，待合并交付。
 
 2026-10-23 Memory 来源前置沿现 [输入定位合同](input-queue.md#按输入身份定位原件) 补 `Session.locateInput`：只公开已有 InputBook 的当前定位，不加来源表或历史扫描；真实 Node/HTTP、完整 quality 与独立安装包工程验证通过，待合并交付，不改变 Memory P0 完成门。

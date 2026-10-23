@@ -54,8 +54,8 @@ export class MemoryRecords {
   readonly ROW_VERSION = 1;
 
   /** Preserve valid legacy addresses; shorten only the repeated operation identity. */
-  appendCreationId = async (scope: MemoryScope, owner: string, key: string): Promise<string> => {
-    const encoded = encodeMemoryOwner(owner), legacy = `once.${scope}.${encoded.length}.${encoded}.${encodeMemoryOwner(key)}`;
+  appendCreationId = async (scope: MemoryScope, owner: string, key: string, candidateId?: string): Promise<string> => {
+    const encoded = encodeMemoryOwner(owner), legacy = candidateId ?? `once.${scope}.${encoded.length}.${encoded}.${encodeMemoryOwner(key)}`;
     const storageId = (id: string): string => registryRecordId(this.scopeOf(scope, owner), id, this.ROW_VERSION);
     try { assertStorageSegment(storageId(legacy), "id"); return legacy; }
     catch (error) { if (!isPrologueError(error) || error.code !== "STORAGE_KEY_INVALID") throw error; }

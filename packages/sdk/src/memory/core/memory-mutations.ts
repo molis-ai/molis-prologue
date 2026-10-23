@@ -188,7 +188,7 @@ export class MemoryMutations {
           throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory creation key must be nonempty text.");
         }
         const id = request.mode === "reject" ? await businessMemoryId({ ...request, namespace: request.meta?.namespace })
-          : key === undefined ? this.records.input.newId() : this.candidate?.creationId ?? await this.records.appendCreationId(request.scope, request.owner, key);
+          : key === undefined ? this.records.input.newId() : await this.records.appendCreationId(request.scope, request.owner, key, this.candidate?.creationId);
         const lastOperation: StoredMemory["lastOperation"] = request.mode === "reject"
           ? { id: request.operationId, expectedVersion: 0, kind: "create", input: stableStringify({ ...request, signal: undefined }) } : undefined;
         const creationInput = key === undefined ? undefined : stableStringify({ scope: request.scope, owner: request.owner, ...(id.startsWith("once1.") ? { idempotencyKey: key } : {}), text: request.text, origin: request.origin, tags: request.tags ?? [], meta: request.meta ?? {} });
