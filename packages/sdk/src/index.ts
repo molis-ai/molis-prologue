@@ -843,6 +843,7 @@ export type {
 export { assertMemoryMeta, createMemoryStore, MEMORY_META_LIMITS, memoryKeywords } from "./memory/api/index.js";
 export type {
   CandidateBox,
+  CandidateDecisionReceipt,
   MemorySourceRef,
   MemorySourceIdentity,
   MemorySourceSnapshot,
@@ -892,7 +893,7 @@ export type {
   RecallQuery,
   RecallResult,
   MemoryRecallReference, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost, MemoryContextSelection,
-  VectorBackend,
+  VectorBackend, MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage,
 } from "./memory/api/index.js";
 export { BUILT_IN_ARTIFACT_TYPES, createArtifactRegistry } from "./artifact/api/index.js";
 export type {

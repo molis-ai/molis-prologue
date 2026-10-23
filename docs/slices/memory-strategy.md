@@ -14,6 +14,18 @@
 
 允许路径为 Agent 开始输入、composition 开场选择/可信绑定/发送前复核、MemoryStoreOwner/MemoryReads 的混合读取窄口、上述模块说明与聚焦测试；不修改 recall reader、recaller 槽、候选或来源写入。硬授权、版本和预算不可配置掉；App 选择引用、是否检索和是否 skip，用户 UI 由 App 拥有。真实 Node 与本机 HTTP 验收：不同模式条目同时进入实际请求、跨来源重复/版本冲突、App 及分类行的共享条数/字符上限、完整包装共同预算、skip 零自动存储读取、Context 省略与真实 receipt、打包/最终授权等待中的撤权或修改零派发，以及旧 pinned/explicit 路径不回归。存储观察匹配真实 ScopedStorage 的 appId~memories kind，须有合法读取计数大于零的正对照，不能用未命中 kind 的恒零计数证明 skip。只跑定向最多两 worker，不调用外部 Provider；完整构建、公共包及 Git 交付由统筹收口。
 
+## S3-C3：异步自定义召回槽
+
+本片接通已批准的 Runtime `memory-recaller` 槽。场景可选择不同召回实现，但实现只得到本次查询及 SDK 提供的有界候选 reader，不接收全库数组、原始 Registry 游标、物理总量或任意 Host 回调。复用 MemoryRecords、RecallWindow 与当前授权，新增代码只负责查询期受控访问及结果校验，不创建持久账、索引或另一执行循环。
+
+槽实例声明一个有界算法标识及异步 `recall`；矩阵 `read.algorithm` 显式选择，未选择不调用。reader 提供按需下一页及指定 scope/owner/ref 重读；页大小由调用者给出并与共享剩余 maxScanned/maxCandidates 求交。所有分页、重读、内置排序和插件调用共用同一超时/取消窗口与工作预算。每次向插件返回正文前重新核验该批当前权限、分类/状态/期限及版本；只暴露本算法的授权条目。其他矩阵行仍走已选择的内置算法，不将不同分数当成同一量纲。
+
+插件只返回本次 reader 已发出的 canonical ref/version 和有限分数；SDK 明确拒绝变造正文、未知引用、超量或非有限结果。结果再次重读及授权后才交给 Context。槽返回、失败、取消或超时后关闭 reader；缓存的窄口和迟到调用不能继续 I/O。skip 和精确引用读取（包括空引用集合）不启动插件；不存在或关闭的算法不可在配置中启用，不静默回落 keyword。插件自身外部调用的报告只作带来源的用量事实，SDK 可证实的是调用次数、真实存储成本和最终注入，不能将未报告成本记零。
+
+硬边界是权限前置、唯一存储主人、canonical 校验和共享预算；可替换的是算法执行；App 在已有矩阵选择算法及预算，用户开关由 App UI 提交。允许路径为 memory 的读取合同/reader/召回执行、Runtime slots 与装配根、公开导出、现模块说明及真实 Node/干净包测试。验证覆盖 lazy/分批读取、不可见条目和成本不泄露、混合算法、重读/重复调用共同预算、并发 reader 调用、撤权/修改、迟到回调、缺实现与 disabled、伪造结果及包安装；不调用付费模型。Run 组合另由 S3-C2 实现。
+
+2026-10-23 工程验证：以 main `59cda085` 为基线，最终 `pnpm quality` 通过（类型、构建、API/结构门、67 文件 679 项、干净安装 SDK/真实 Node/本地 HTTP、Rust fmt/clippy）；Memory/Agent/Context 相关 26 文件 408 项通过。15 项新真实 Node 专项包含独立审查发现的算法隔离问题：指定其他算法的引用时，版本差异不会向插件披露，也不会吞掉原算法结果；本算法仍保留版本冲突。安装后的公开 SDK 实际验证分页、精确重读、重启 canonical 读取、关闭 reader 与未知模型用量。不涉及付费模型或真实 Home，App 接入和产品/人工验收未完成。
+
 ## S3-C1：有界精确引用召回
 
 本片引用 Memory 的读取合同及 S3-A/B，给可信 App 一个无需 hydrate 的精确引用入口：`recall({ receiptId, scopes, references: [{ scope, owner, ref, version? }], readMode })`。复用同一 MemoryRecords、RecallWindow、当前授权、分类过滤与成本回执，不新增索引、状态账或执行链。`resident` 必须显式给出 references；空数组零存储读取，list 不能用 resident 许可整类枚举。references 与 text/keywords 互斥，返回按请求顺序、`by: "reference"`，不调用 keyword/vector 排序。Run 的 resident/task/expand 组合与异步自定义 recaller 不在本片，不因本片增加 resident 类型而宣称已完成组合。
@@ -351,3 +363,19 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 导入包先按现有 5000 条导出上限的有界包资源窗口完整检查结构与硬模式，再逐条进入实际绑定的唯一 writer 和其上限；后条秘密命中也必须零条导入，不能把整包套进单条字符上限。该预检不新增万能公开校验接口，不保证逐条授权或写入失败时跨条目原子回滚。
 
 允许路径为 memory/core/content.ts、record/mutations/candidates/export/policy/access/management，以及 memory.ts 的 removeScope 输入边界、模块 README 与本合同及专项测试；公开导出/API 快照/composition 最终集成由统筹处理。并行 state 的 disable 原因应与 pause 共用命令检查；候选到期的 beforeNewCommit 及已提交补交语义不得被覆盖。没有新包、槽、存储或后台执行。验收使用公开 Runtime 和真实 Node 临时存储：各入口秘密反例、后条导入、深/大/循环/访问器、可配置上限、正常写与重启、拒绝前后存储字节与版本不变、旧含秘密记录可删除。只测隔离数据，不调用外部模型，不写真实 Home。
+
+## S2 决定对账：取消待定决定并允许清除候选
+
+`memoryCandidates.reconcileDecision(ref, options)` 是管理命令：停止既有待定决定，封住它将来的正式写入，不重新执行接受或晋升。options 继续使用 expectedVersion / operationId / signal；原决定及正式目标只从持久 reservation 解析，调用方不能替换目标、正文或授权。未占用的候选继续使用 discard / purge。本片不称完整来源遗忘，不删除已提交或后来编辑的正式记忆。
+
+回执只带候选与目标引用、观察版本、原决定及本次操作身份，以及 `outcome: closed | needs-reconcile`、`futureCommit: blocked | unknown`、`pastCommit: committed | not-committed | unknown`。closed 必须已证明原决定不能再产生正式写入；它不代表历史从未提交。目标当前版本高于旧条件、最后操作已不可辨时，可以报告未来已封住、历史未知，保留当前正式条目供 App 另行明确决定。存储或取消使证明/候选收尾不完整时返回 needs-reconcile；同操作可跨重启继续。
+
+唯一正式写主人复用原记录与 Host CAS：创建目标不存在时按同一地址 CAS0 写无用户正文的领域墓碑；settleInto 目标仍为原版本时按原 storage at 推进一版，保留原正文、meta、key、停用状态和独立创建输入，只替换 lastOperation 为无正文取消命令。CAS 只能有一方获胜。精确原创建输入/最后操作可确认已提交；紧邻另一操作可确认未提交；更高版本只证明旧写不能再赢，不猜历史。Registry 的单条 identity 窄口只返回真实 Host 头的 at/tombstoned，不读取正文或扫描；该地址确有保留墓碑时，可确认未来已封住而历史未知。普通缺失、任意同码异常或读失败不能作此证明，缺该能力只报告未知。此保证限定支持的 Memory 写入口保留身份墓碑，不覆盖调用者绕过主人显式物理删除 Host 记录。
+
+正式证明之后，候选按最初读取的 storage at 条件提交 `cancelled` 终态、version + 1，并以无正文决定身份和取消回执替换旧 decision.input。cancelled 后 accept / promote / settleInto 都拒绝。正文仍按现管理合同保留到显式 purge；purge 清除 text / origin / tags / meta / creation / decision 及来源投影，仅保留 Host 身份墓碑防重提复活。正式取消 lastOperation 不复制候选正文、证据、creation.input 或 decision.input；完整身份只含 App/范围、候选引用与决定版本/操作、正式引用与原版本。取消不对旧正文执行新写内容检查，以免旧秘密阻断清除。
+
+候选 delete 与正式目标对应的当前管理/删除许可共同检查，提交派发前再核；来源撤回、到期或 formation 关闭不阻止管理清理，也不能代替当前授权。所有 reserve / finish / reconcile 写入固定读时 at，不能跨 await 从共享缓存取新 at 覆盖他人的终态。正式屏障与候选收尾不宣称跨记录原子：前者已发生、后者失败时用同操作对账；未知在途提交不能因本实例未派发而被抹掉。
+
+候选 shape 4、正式 shape 7 守住新终态和内部取消命令，旧格式按原语义管理，旧 writer 对新行零写拒绝。允许路径为 memory/core 的候选记录/决定对账、正式记录/同一写主人/存储窄口、必要 Registry 身份证明、模块 README 与定向测试；公开导出/API 快照与最终包门由统筹接线。无新槽、队列、历史表或后台重试。验收走公开 Runtime + 真 Node 临时盘：迟到创建/更新两种 CAS 胜负、重启与丢回执、后续编辑保留、来源永久撤回、授权/取消、清除后重放、旧 row 配新 at 的真实交错，以及实际旧包 shape 拒写。定向最多两 worker，不调用外部模型，不写真实 Home。
+
+2026-10-23 工程验证：整合 main `58931a5b` 后，完整 `pnpm quality` 通过（67 文件 679 项稳定回归、类型/build/API/结构、干净安装 SDK/真实 Node/本地 HTTP、Rust fmt/clippy）；Memory/Agent/Context/Registry 28 文件 457 项通过。新决定专项 18 项覆盖原 row/新 at 的真实磁盘降版反例及取消/提交两种 CAS 胜负。干净安装公开包验证占用后来源撤回、取消、重启复用回执、清除后重提拒绝。另将实际旧 shape 6/3 包与新 7/4 包离线安装到独立目录，8 个旧定向入口与 2 个冷 hydrate 均拒绝新格式、目标写入为零且 metadata 不变；新包重启清除与恢复来源后的原操作重放仍受阻。该证据限受支持入口，不替代 Molis 严格采用、完整遗忘或产品/用户验收；未调用付费模型、未操作真实 Home。

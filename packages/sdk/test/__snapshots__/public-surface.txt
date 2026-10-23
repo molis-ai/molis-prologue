@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1233 个) ==
+== .  (src/index.ts, 1238 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -59,6 +59,7 @@ type BreakerLimits
 type BudgetLedger
 type BuiltInStrategy
 type CandidateBox
+type CandidateDecisionReceipt
 type CandidateRowStore
 type CapabilityReport
 type CapabilityTruth
@@ -421,7 +422,11 @@ type MemoryRecallCost
 type MemoryRecallFilter
 type MemoryRecallGrant
 type MemoryRecallLimits
+type MemoryRecallReader
 type MemoryRecallReference
+type MemoryRecaller
+type MemoryRecallerResult
+type MemoryRecallerUsage
 type MemoryRetentionMode
 type MemoryRowStore
 type MemoryScanCost

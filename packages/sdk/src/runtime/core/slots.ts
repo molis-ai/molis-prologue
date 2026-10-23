@@ -18,6 +18,7 @@ export const SLOT_NAMES = [
   "agent-loop",
   "context-pack",
   "context-compaction",
+  "memory-recaller",
   "tool-executor",
   "collaboration",
   "guardrail",

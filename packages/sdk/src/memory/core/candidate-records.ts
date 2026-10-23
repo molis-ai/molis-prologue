@@ -6,8 +6,18 @@ import { assertMemorySourceIdentities, assertMemorySourceRefs, candidateCreation
   type MemorySourceIdentity, type MemorySourcePort, type MemorySourceRef } from "./candidate-sources.js";
 import type { ScopedCandidate } from "./candidates.js";
 
-const SHAPE = 3;
+const SHAPE = 4;
 const ROW_VERSION = 1;
+
+export interface CandidateDecisionReceipt {
+  readonly outcome: "closed" | "needs-reconcile";
+  readonly candidate: { readonly ref: ExactRef<"memory-candidate">; readonly version: number };
+  readonly operationId: string;
+  readonly decisionOperationId: string;
+  readonly futureCommit: "blocked" | "unknown";
+  readonly pastCommit: "committed" | "not-committed" | "unknown";
+  readonly target: { readonly ref: ExactRef<"memory">; readonly observedVersion?: number; readonly state: "present" | "cleared" | "unknown" };
+}
 
 export interface StoredCandidate {
   readonly id: string;
@@ -25,6 +35,8 @@ export interface StoredCandidate {
   readonly entryVersion?: number;
   /** 同一次决定的原始条件；占用不会改变公开版本。 */
   readonly decision?: { readonly input: string; readonly operationId: string; readonly expectedVersion: number };
+  /** Terminal cancellation has no copy of the original decision body. */
+  readonly resolution?: { readonly expectedVersion: number; readonly receipt: CandidateDecisionReceipt };
   readonly creation?: { readonly operationId: string; readonly input: string };
   readonly sources?: readonly MemorySourceIdentity[];
 }
@@ -67,13 +79,14 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
     || typeof raw.id !== "string" || raw.id !== stored.id || raw.scope !== expected.scope || raw.owner !== expected.owner
     || (expected.id !== undefined && raw.id !== expected.id) || typeof raw.text !== "string" || typeof raw.origin !== "string"
     || !Array.isArray(raw.tags) || raw.tags.some((tag) => typeof tag !== "string") || !Number.isSafeInteger(version) || version! < 1
-    || !["pending", "accepted", "promoted", "discarded", "expired"].includes(raw.state)
+    || !["pending", "accepted", "promoted", "discarded", "expired", "cancelled"].includes(raw.state)
     || !Number.isFinite(raw.createdAtMs) || (raw.settledAtMs !== undefined && !Number.isFinite(raw.settledAtMs))
     || (raw.entryId !== undefined && typeof raw.entryId !== "string")
     || (raw.entryVersion !== undefined && (!Number.isSafeInteger(raw.entryVersion) || raw.entryVersion < 1))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored candidate does not match its identity or shape.");
   }
   assertMemoryMeta(raw.meta);
+  if (raw.resolution !== undefined || raw.state === "cancelled") assertCandidateResolution(raw, stored.shape);
   if (raw.decision !== undefined && (typeof raw.decision?.input !== "string" || typeof raw.decision.operationId !== "string"
     || !raw.decision.operationId.trim() || !Number.isSafeInteger(raw.decision.expectedVersion) || raw.decision.expectedVersion < 1)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision cannot be resumed by this writer.");
@@ -123,6 +136,28 @@ export function assertCandidateDecision(row: StoredCandidate, decision: unknown,
   return canonical;
 }
 
+function assertCandidateResolution(row: StoredCandidate, shape: number): void {
+  const resolution = row.resolution, receipt = resolution?.receipt;
+  const keys = (value: unknown, allowed: readonly string[]): boolean => value !== null && typeof value === "object" && !Array.isArray(value)
+    && Object.keys(value).every((key) => allowed.includes(key));
+  if (shape < 4 || row.state !== "cancelled" || row.decision !== undefined || resolution === undefined || receipt === undefined
+    || !keys(resolution, ["expectedVersion", "receipt"]) || !keys(receipt, ["outcome", "candidate", "operationId", "decisionOperationId", "futureCommit", "pastCommit", "target"])
+    || !keys(receipt.candidate, ["ref", "version"]) || !keys(receipt.target, ["ref", "observedVersion", "state"])
+    || !keys(receipt.candidate.ref, ["kind", "id", "revision"]) || !keys(receipt.target.ref, ["kind", "id", "revision"])
+    || !Number.isSafeInteger(resolution.expectedVersion) || resolution.expectedVersion < 1 || resolution.expectedVersion + 1 !== row.version
+    || receipt.outcome !== "closed" || receipt.futureCommit !== "blocked"
+    || !["committed", "not-committed", "unknown"].includes(receipt.pastCommit)
+    || typeof receipt.operationId !== "string" || !receipt.operationId.trim()
+    || typeof receipt.decisionOperationId !== "string" || !receipt.decisionOperationId.trim()
+    || receipt.candidate?.ref?.kind !== "memory-candidate" || receipt.candidate.ref.id !== row.id
+    || receipt.candidate.ref.revision !== 1 || receipt.candidate.version !== row.version
+    || receipt.target?.ref?.kind !== "memory" || typeof receipt.target.ref.id !== "string" || receipt.target.ref.revision !== 1
+    || !["present", "cleared", "unknown"].includes(receipt.target.state)
+    || (receipt.target.observedVersion !== undefined && (!Number.isSafeInteger(receipt.target.observedVersion) || receipt.target.observedVersion < 1))) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate cancellation receipt does not match its identity.");
+  }
+}
+
 export interface CandidateBoxInput {
   readonly appId: string;
   readonly sources?: MemorySourcePort;
@@ -135,6 +170,15 @@ export class CandidateRecords {
   constructor(readonly input: CandidateBoxInput) {}
   readonly held = new Map<string, StoredCandidate>();
   readonly versions = new Map<string, number>();
+  private readonly observations = new WeakMap<StoredCandidate, number>();
+  remember = (row: StoredCandidate, at: number): void => {
+    this.held.set(row.id, row); this.versions.set(row.id, at); this.observations.set(row, at);
+  };
+  at = (row: StoredCandidate): number => {
+    const at = this.observations.get(row);
+    if (this.input.store !== undefined && at === undefined) throw createPrologueError("STORAGE_CONFLICT", "That candidate has no observed storage version.");
+    return at ?? 0;
+  };
   private writes = Promise.resolve();
   enqueue = <T>(work: () => Promise<T>): Promise<T> => {
     const run = this.writes.then(work, work);
@@ -143,7 +187,7 @@ export class CandidateRecords {
   };
   clock = async (): Promise<number> => this.input.now === undefined ? 0 : await this.input.now();
   scopeOf = (scope: MemoryScope, owner: string) => ({ kind: "owner" as const, id: `${scope}-${encodeMemoryOwner(owner)}` });
-  save = async (row: StoredCandidate, guard: () => Promise<void>, signal?: AbortSignal, expectedAt = this.versions.get(row.id) ?? 0): Promise<void> => {
+  save = async (row: StoredCandidate, guard: () => Promise<void>, signal: AbortSignal | undefined, expectedAt: number): Promise<void> => {
     if (this.input.store !== undefined) {
       const previous = this.held.get(row.id);
       const receipt = await this.input.store.put({ scope: this.scopeOf(row.scope, row.owner), id: row.id, version: ROW_VERSION,
@@ -153,7 +197,7 @@ export class CandidateRecords {
         || (previous !== undefined && current === undefined)) {
         throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before its write receipt arrived.");
       }
-      this.versions.set(row.id, receipt.at);
+      this.remember(row, receipt.at);
     }
     else { await guard(); checkMemoryCancellation(signal); }
     this.held.set(row.id, row);
@@ -172,7 +216,7 @@ export class CandidateRecords {
         if ((this.versions.get(ref.id) ?? 0) > current.at || known.version > decoded.version) {
           throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
         }
-        row = decoded; this.held.set(row.id, row); this.versions.set(row.id, current.at);
+        row = decoded; this.remember(row, current.at);
       }
     }
     return row;
@@ -190,7 +234,7 @@ export class CandidateRecords {
     if ((this.versions.get(id) ?? 0) > stored.at || (this.held.get(id)?.version ?? 0) > row.version) {
       throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while it was read.");
     }
-    this.held.set(id, row); this.versions.set(id, stored.at); return row;
+    this.remember(row, stored.at); return row;
   };
   load = async (ref: ExactRef<"memory-candidate">): Promise<StoredCandidate> => {
     const row = await this.reread(ref);
@@ -205,15 +249,17 @@ export class CandidateRecords {
     }
   };
   reserve = async (row: StoredCandidate, decision: unknown, options: MemoryMutationOptions, guard: () => Promise<void>): Promise<StoredCandidate> => {
+    const at = this.at(row);
     const canonical = assertCandidateDecision(row, decision, options);
     await guard();
     if (row.decision !== undefined) return row;
     checkMemoryCancellation(options.signal);
     const reserved = { ...row, decision: { input: canonical, operationId: options.operationId, expectedVersion: options.expectedVersion } };
-    await this.save(reserved, guard, options.signal);
+    await this.save(reserved, guard, options.signal, at);
     return reserved;
   };
   finish = async (row: StoredCandidate, entry: MemoryEntry, state: "accepted" | "promoted", guard: () => Promise<void>): Promise<MemoryEntry> => {
+    const at = this.at(row);
     await guard();
     if (row.state !== "pending") {
       if (row.entryId !== entry.ref.id || row.entryVersion !== entry.version) {
@@ -221,7 +267,7 @@ export class CandidateRecords {
       }
       return entry;
     }
-    await this.save({ ...row, version: row.version + 1, state, settledAtMs: await this.clock(), entryId: entry.ref.id, entryVersion: entry.version }, guard);
+    await this.save({ ...row, version: row.version + 1, state, settledAtMs: await this.clock(), entryId: entry.ref.id, entryVersion: entry.version }, guard, undefined, at);
     return entry;
   };
 }

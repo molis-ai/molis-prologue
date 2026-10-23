@@ -4,7 +4,7 @@ import type { MemoryClassification } from "./policy.js";
 import { assertStoredBusinessIdentity } from "./business-key.js";
 
 /** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
-export const MEMORY_ROW_SHAPE = 6;
+export const MEMORY_ROW_SHAPE = 7;
 
 /**
  * 一条记忆能被谁看见。
@@ -156,6 +156,8 @@ export interface MemoryEntry {
  * 的那几件。
  */
 export interface MemoryRowStore {
+  /** Optional retained-identity proof for resolving a cancelled creation. */
+  identity?(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
   /** Optional bounded read capability; management must not emulate it with full list. */
   scan?(scope: { readonly kind: "owner"; readonly id: string }, query: {
     readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal;
@@ -222,7 +224,7 @@ export interface StoredMemory {
   readonly lastOperation?: {
     readonly id: string;
     readonly expectedVersion: number;
-    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "remove" | "purge";
+    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "remove" | "purge" | "cancelCandidate";
     readonly input: string;
   };
 }
@@ -392,14 +394,32 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
   }
   const op = row.lastOperation;
   if (op !== undefined && (typeof op?.id !== "string" || !op.id.trim() || !Number.isSafeInteger(op.expectedVersion)
-    || op.expectedVersion < (op.kind === "create" ? 0 : 1) || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
-    || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "remove", "purge"].includes(op.kind)
+    || op.expectedVersion < (["create", "cancelCandidate"].includes(op.kind) ? 0 : 1) || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
+    || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "remove", "purge", "cancelCandidate"].includes(op.kind)
     || (op.kind === "disable" && stored.shape < 6)
+    || (op.kind === "cancelCandidate" && (stored.shape < 7 || (op.expectedVersion === 0 && !row.tombstoned)))
     || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined || stored.shape < 5)))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid last operation.");
   }
+  if (op?.kind === "cancelCandidate") assertCancellationIdentity(row, op);
   await assertStoredBusinessIdentity(row, stored.shape);
   return row;
+}
+
+function assertCancellationIdentity(row: StoredMemory, operation: NonNullable<StoredMemory["lastOperation"]>): void {
+  const invalid = (): never => { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory cancellation identity is invalid."); };
+  let value: Record<string, unknown>;
+  try { value = JSON.parse(operation.input) as typeof value; } catch { invalid(); }
+  if (value! === null || typeof value! !== "object" || Array.isArray(value!)
+    || Object.keys(value!).some((key) => !["appId", "scope", "owner", "candidate", "candidateVersion", "decisionOperationId", "target", "targetExpectedVersion"].includes(key))) invalid();
+  const candidate = value!.candidate as ExactRef<"memory-candidate">, target = value!.target as ExactRef<"memory">;
+  if (typeof value!.appId !== "string" || !value!.appId || value!.scope !== row.scope || value!.owner !== row.owner
+    || typeof value!.decisionOperationId !== "string" || !value!.decisionOperationId
+    || !Number.isSafeInteger(value!.candidateVersion) || (value!.candidateVersion as number) < 1
+    || value!.targetExpectedVersion !== operation.expectedVersion
+    || candidate?.kind !== "memory-candidate" || typeof candidate.id !== "string" || candidate.revision !== 1
+    || target?.kind !== "memory" || target.id !== row.id || target.revision !== 1
+    || [candidate, target].some((ref) => Object.keys(ref).some((key) => !["kind", "id", "revision"].includes(key)))) invalid();
 }
 
 export function restoreMemoryEntry(row: StoredMemory): MemoryEntry {

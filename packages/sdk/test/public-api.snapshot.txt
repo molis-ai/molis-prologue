@@ -106,6 +106,7 @@ BUILTIN_HARNESS
 BuiltInStrategy
 callOverStdio
 CandidateBox
+CandidateDecisionReceipt
 CandidateRowStore
 canSendAgain
 CapabilityReport
@@ -687,9 +688,13 @@ MemoryReadMode
 MemoryReadOptions
 MemoryRecallAuthorizationRequest
 MemoryRecallCost
+MemoryRecaller
+MemoryRecallerResult
+MemoryRecallerUsage
 MemoryRecallFilter
 MemoryRecallGrant
 MemoryRecallLimits
+MemoryRecallReader
 MemoryRecallReference
 MemoryRetentionMode
 MemoryRowStore
@@ -2850,6 +2855,7 @@ export interface ShutdownReceipt {
 
 composition/core/runtime.d.ts :: SlotImplementations
 export interface SlotImplementations {
+    readonly "memory-recaller": MemoryRecaller;
     readonly "model-protocol": readonly ProtocolAdapter[];
     readonly guardrail: readonly Guardrail[];
     readonly "hook-transport": HookBus;
@@ -6614,6 +6620,24 @@ export interface MemoryRecallGrant {
 memory/core/access.d.ts :: MemorySessionState
 export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
 
+memory/core/candidate-records.d.ts :: CandidateDecisionReceipt
+export interface CandidateDecisionReceipt {
+    readonly outcome: "closed" | "needs-reconcile";
+    readonly candidate: {
+        readonly ref: ExactRef<"memory-candidate">;
+        readonly version: number;
+    };
+    readonly operationId: string;
+    readonly decisionOperationId: string;
+    readonly futureCommit: "blocked" | "unknown";
+    readonly pastCommit: "committed" | "not-committed" | "unknown";
+    readonly target: {
+        readonly ref: ExactRef<"memory">;
+        readonly observedVersion?: number;
+        readonly state: "present" | "cleared" | "unknown";
+    };
+}
+
 memory/core/candidate-records.d.ts :: CandidateRowStore
 export interface CandidateRowStore {
     put(input: {
@@ -6669,6 +6693,10 @@ export interface StoredCandidate {
         readonly input: string;
         readonly operationId: string;
         readonly expectedVersion: number;
+    };
+    readonly resolution?: {
+        readonly expectedVersion: number;
+        readonly receipt: CandidateDecisionReceipt;
     };
     readonly creation?: {
         readonly operationId: string;
@@ -6756,6 +6784,7 @@ export interface CandidateBox {
     }, by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryEntry>;
     discard(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
     expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
+    reconcileDecision(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<CandidateDecisionReceipt>;
     purge(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<void>;
 }
 
@@ -6769,7 +6798,7 @@ export interface ScopedCandidate {
     readonly origin: string;
     readonly tags: readonly string[];
     readonly meta: MemoryMeta;
-    readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired";
+    readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired" | "cancelled";
     readonly createdAtMs: number;
     readonly settledAtMs?: number;
     readonly entry?: ExactRef<"memory">;
@@ -6972,6 +7001,8 @@ export type MemoryContextSelection = Pick<RecallResult, "hits" | "readMode">;
 
 memory/core/memory-recall.d.ts :: MemoryRecallCost
 export interface MemoryRecallCost {
+    readonly recallerCalls: number;
+    readonly recallerUsage?: MemoryRecallerUsage;
     readonly directoryEntries: number | "unknown";
     readonly directoryEnumerations: number | "unknown";
     readonly directoryTraversal: "full" | "bounded" | "unknown";
@@ -7003,7 +7034,8 @@ memory/core/memory-recall.d.ts :: RecallHit
 export interface RecallHit {
     readonly entry: MemoryEntry;
     readonly score: number;
-    readonly by: "keyword" | "vector" | "reference";
+    readonly by: "keyword" | "vector" | "reference" | "custom";
+    readonly algorithm?: string;
 }
 
 memory/core/memory-recall.d.ts :: RecallQuery
@@ -7038,7 +7070,7 @@ export interface RecallResult {
     readonly policyVersion?: number;
     readonly taxonomyVersion?: number;
     readonly cost: MemoryRecallCost;
-    readonly stopped: "end" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted" | "unknown";
+    readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted" | "unknown";
     readonly errorCode?: string;
 }
 
@@ -7184,6 +7216,13 @@ export interface MemoryMutationOptions {
 
 memory/core/memory-record.d.ts :: MemoryRowStore
 export interface MemoryRowStore {
+    identity?(scope: {
+        readonly kind: "owner";
+        readonly id: string;
+    }, id: string, version: number): Promise<{
+        readonly at: number;
+        readonly tombstoned: boolean;
+    } | undefined>;
     scan?(scope: {
         readonly kind: "owner";
         readonly id: string;
@@ -7286,7 +7325,7 @@ export interface StoredMemory {
     readonly lastOperation?: {
         readonly id: string;
         readonly expectedVersion: number;
-        readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "remove" | "purge";
+        readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "remove" | "purge" | "cancelCandidate";
         readonly input: string;
     };
 }
@@ -7382,6 +7421,7 @@ export interface MemoryStoreInput {
     readonly now?: () => Promise<number>;
     readonly monotonicNow?: () => Promise<number>;
     readonly vector?: VectorBackend;
+    readonly recaller?: MemoryRecaller;
     readonly store?: MemoryRowStore;
 }
 
@@ -7539,6 +7579,44 @@ export interface MemoryTaxonomy {
         readonly cardinality: "one" | "many";
         readonly default?: string | readonly string[];
     })[];
+}
+
+memory/core/recaller.d.ts :: MemoryRecaller
+export interface MemoryRecaller {
+    readonly algorithm: string;
+    recall(input: {
+        readonly query: Readonly<Pick<RecallQuery, "receiptId" | "text" | "keywords" | "filter" | "readMode">>;
+        readonly reader: MemoryRecallReader;
+        readonly signal: AbortSignal;
+    }): Promise<MemoryRecallerResult>;
+}
+
+memory/core/recaller.d.ts :: MemoryRecallerResult
+export interface MemoryRecallerResult {
+    readonly hits: readonly Readonly<{
+        readonly ref: ExactRef<"memory">;
+        readonly version: number;
+        readonly score: number;
+    }>[];
+    readonly usage?: MemoryRecallerUsage;
+}
+
+memory/core/recaller.d.ts :: MemoryRecallerUsage
+export interface MemoryRecallerUsage {
+    readonly inputTokens?: number;
+    readonly outputTokens?: number;
+    readonly cachedInputTokens?: number;
+}
+
+memory/core/recaller.d.ts :: MemoryRecallReader
+export interface MemoryRecallReader {
+    next(input: {
+        readonly limit: number;
+    }): Promise<Readonly<{
+        readonly entries: readonly MemoryEntry[];
+        readonly done: boolean;
+    }>>;
+    read(reference: MemoryRecallReference): Promise<MemoryEntry | undefined>;
 }
 
 model/core/adapter.d.ts :: ALL_KNOBS
@@ -11261,6 +11339,10 @@ export interface RegistryStore<T> {
         readonly beforeCommit?: () => Promise<void>;
     }): Promise<RegistryWriteReceipt>;
     get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
+    identity(scope: RegistryScope, id: string, version: number): Promise<{
+        readonly at: number;
+        readonly tombstoned: boolean;
+    } | undefined>;
     read(scope: RegistryScope, id: string, version: number, options?: {
         readonly signal?: AbortSignal;
     }): Promise<{
@@ -11375,6 +11457,7 @@ SLOT_NAMES: readonly [
     "agent-loop",
     "context-pack",
     "context-compaction",
+    "memory-recaller",
     "tool-executor",
     "collaboration",
     "guardrail",
