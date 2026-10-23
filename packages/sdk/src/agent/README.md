@@ -88,6 +88,8 @@ startAgentRun 显式选择会话历史时，由装配层从 Session 公开投影
 
 Runtime 返回的 `control.steer(input)` 是异步接收回执：持久 Session 在原 Run 保存用户 prompt 后才成功，调用方应 await 后确认收到。下一模型边界依提交顺序消费，并发出 `steer-applied`；只表示加入上下文，不表示模型已遵循。收工前检查排队要求，失败和停止不复活旧 Run。独立 `createAgentControl` 未装接收 hook 时仍同步排队并返回已完成 Promise；使用异步 hook 时，直接消费方先 `waitForSteers()`。见 [恢复与补充要求合同](../../../../docs/slices/run-recovery.md)。
 
+混合补充的 `original` 只允许可信 App 在 `source:"app"` 下声明 person 原文；控制面在接收前深快照并纳入同键身份，受装配的原件字符限额约束。它随持久回执保留，不加入 TakenSteer 或第二份模型消息；模型 `steer-subagent` 仍固定 peer 且不能附该字段。来源声明不替代当前权限，见[混合补充合同](../../../../docs/slices/input-queue.md#混合补充的本人原件)。
+
 输入回执（第一刀）：`steer` 收 App 的键、来源（人 / 应用 / 同伴）与针对的旧输入，返回 `{ steerId, replayed }`；编号由装配根铸、跨 Run 不重复，同键同内容只算一次、同键异内容冲突且不污染接收链。`withdrawSteer` 只在放进上下文之前有效（同步移出、账上一笔 `steer-withdrawn`），之后报 `AGENT_STEER_ALREADY_APPLIED`。「读到」由循环在回复被留进历史的五处调 `noteReplyKept(callId)` 报（`steer-read`，`callId` 与那次调用的 `usage-recorded.callId` 相同）；打断、失败、重采样、目标打回、让出收工都不报——自定义循环不调它，补充就如实算「没读到」。应用与同伴的话以数据入模。没有新配置。见 [输入回执合同](../../../../docs/slices/steer-receipts.md)。
 
 输入回执（第三刀）：系统工具 `acknowledge-inputs` 让模型在读到人中途说的话之后**自称**怎么理解、打算怎么处理（处理方式 8 种、类型 5 种、影响维度 7 种、目标收 `input` 与 App 认可的 `app-ref`；第四刀起还有 `board-node`、`todo`、`pending`，由说明账经三个注入的窄口核存在）。说明账 `core/input-handling.ts` 是这一跑内存里的一份状态：核「点名的输入是这一跑已读到的」、按处理方式该带的都带了才落账，一项不过整次零落账；落账成 `inputs-acknowledged`，投影给每条输入 `handling` / `handlingRevisions`，**不改 `state`**。读到了却没说明，一批工具最后一条观察后面附 `unacknowledged-input` 提醒（只写编号，每条最多 `max` 次）；`holdFinish` 打开时模型要收工先挡一次，受同一上限约束、只在还剩轮次时挡。说明工具登记 `startsEarly: false`，不在流里提前开跑；常驻，不按有没有输入切换。每条输入放进上下文后紧跟一条只有编号的说明。

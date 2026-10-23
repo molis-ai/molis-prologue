@@ -6,6 +6,7 @@ import { createRuntime, isTerminalEventType, projectInputReceipts } from "@prolo
 import { createNodeHost } from "@prologue/sdk/node";
 
 const bodies = [];
+const original = { text: "RAW_PERSON_NOT_A_SECOND_MODEL_MESSAGE", source: "person" };
 let held;
 const frame = text => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\n`;
 const server = createServer(async (request, response) => {
@@ -56,7 +57,7 @@ try {
     if (isTerminalEventType(event.type)) { began(); resolve(event); }
   }));
   await streaming;
-  const unread = await first.control.steer({ text: "QUEUED keep the fixtures", key: "c-1" });
+  const unread = await first.control.steer({ text: "QUEUED keep the fixtures", key: "c-1", source: "app", original });
   first.control.stop("cancelled");
   assert.equal((await firstEnded).type, "cancelled");
   held.destroy();
@@ -75,6 +76,7 @@ try {
   const originalTimes = new Map(before.queued.map(one => [one.inputId, one.acceptedAtMs]));
   assert.ok([...originalTimes.values()].every(Number.isFinite));
   assert.equal(before.carry, "ask");
+  assert.deepEqual(before.queued[0].original, original);
   assert.deepEqual(before.queued.map(one => [one.inputId, one.from?.run]), [[unread.steerId, first.run.ref.id], [direct.inputId, undefined]]);
   assert.deepEqual(before.settled.map(one => [one.inputId, one.outcome]), [[dropped.inputId, "withdrawn"]]);
 
@@ -88,7 +90,7 @@ try {
   assert.deepEqual(await reopened.locateInput(direct.inputId), { state: "queued", input: before.queued[1] });
   assert.deepEqual(await reopened.locateInput(dropped.inputId), { state: "withdrawn", inputId: dropped.inputId });
   assert.equal(await reopened.locateInput("missing"), undefined);
-  assert.deepEqual(await reopened.queueInput({ text: "QUEUED keep the fixtures", key: "c-1" }), { inputId: unread.steerId, replayed: true });
+  assert.deepEqual(await reopened.queueInput({ text: "QUEUED keep the fixtures", key: "c-1", source: "app", original }), { inputId: unread.steerId, replayed: true });
 
   // Not asked to carry: the continuation does not see the queued text, and the queue is unchanged.
   const plain = await runtime.startAgentRun({ session: reopened, workspace: "none", start: startOf(endpoint, credential.ref, "what next?"),
@@ -107,6 +109,12 @@ try {
   assert.match(bodies.at(-1), /QUEUED write the changelog/);
   assert.doesNotMatch(bodies.at(-1), /mutated by caller|QUEUED withdraw me/);
   const receipts = projectInputReceipts(carriedEvents);
+  assert.deepEqual(receipts[0].original, original);
+  assert.ok(bodies.every(body => !body.includes(original.text)));
+  const exported = await reopened.exportPackage();
+  assert.equal(exported.formatVersion, 2);
+  const imported = await runtime.sessions.import(exported);
+  assert.deepEqual(projectInputReceipts(await imported.replay(carried.run.ref))[0].original, original);
   assert.deepEqual(receipts.map(one => one.acceptedAtMs), receipts.map(one => originalTimes.get(one.steerId)));
   const callId = carriedEvents.filter(event => event.type === "usage-recorded").at(-1).callId;
   assert.deepEqual(receipts.map(one => [one.steerId, one.state, one.readBy, one.carried]), [

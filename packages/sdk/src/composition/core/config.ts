@@ -1,5 +1,5 @@
 import { DEFAULT_MEMORY_PRESET, type MemoryPolicyConfig } from "../../memory/core/index.js";
-import { DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
+import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
 import {
   DEFAULT_BREAKER_LIMITS,
   DEFAULT_INPUT_REMINDERS,
@@ -127,6 +127,8 @@ export interface ModuleConfig {
     maxQueuedInputs?: number;
     /** 会话排队：已离开队列的记录与键表一共留多少条（键的去重窗口）。 */
     maxInputRecords?: number;
+    /** New app-provided person originals; already accepted records remain readable. */
+    maxInputOriginalChars?: number;
   }>;
   readonly orchestration?: Readonly<{
     /** 子任务报告留多长。 */
@@ -255,6 +257,7 @@ export interface ResolvedConfig {
     maxEntryBytes: number;
     maxQueuedInputs: number;
     maxInputRecords: number;
+    maxInputOriginalChars: number;
   }>;
   readonly orchestration: Readonly<{
     maxReportSummaryChars: number;
@@ -340,6 +343,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     // 会话排队的默认归 Session 模块，这里只挂引用。
     maxQueuedInputs: DEFAULT_INPUT_QUEUE_LIMITS.maxQueued,
     maxInputRecords: DEFAULT_INPUT_QUEUE_LIMITS.maxRecords,
+    maxInputOriginalChars: DEFAULT_INPUT_ORIGINAL_CHARS,
   }),
   orchestration: Object.freeze({
     maxReportSummaryChars: 2000,
@@ -423,7 +427,8 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         }),
       }),
       skill: Object.freeze({ ...resolved.skill, ...strip(layer.skill) }),
-      session: Object.freeze({ ...resolved.session, ...strip(layer.session) }),
+      session: Object.freeze({ ...resolved.session, ...strip(layer.session),
+        maxInputOriginalChars: inputOriginalLimit(layer.session?.maxInputOriginalChars ?? resolved.session.maxInputOriginalChars) }),
       orchestration: Object.freeze({
         ...resolved.orchestration,
         ...strip(layer.orchestration),
@@ -526,5 +531,10 @@ function strip<T extends object>(layer: T | undefined): Partial<T> {
 
 function toolTimeout(value: number | undefined): number | undefined {
   if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) throw new RangeError("tool.maxTimeoutMs must be a positive integer");
+  return value;
+}
+
+function inputOriginalLimit(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 1) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "session.maxInputOriginalChars must be a positive safe integer.");
   return value;
 }

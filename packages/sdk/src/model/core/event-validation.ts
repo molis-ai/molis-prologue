@@ -1,4 +1,5 @@
 import { isPrologueError } from "../../kernel/core/index.js";
+import { validInputOriginal } from "./input-identity.js";
 import type { ModelEvent } from "./types.js";
 
 type Check = (value: unknown) => boolean;
@@ -103,5 +104,7 @@ const payloads = {
 
 export function isModelEvent(value: unknown): value is ModelEvent {
   if (!object(value) || typeof value.type !== "string" || !Object.hasOwn(payloads, value.type)) return false;
+  if (value.type === "prompt" && value.original !== undefined &&
+    (value.role !== "user" || typeof value.steerId !== "string" || value.steerId.length === 0 || !validInputOriginal(value.original, value.source))) return false;
   return payloads[value.type as ModelEvent["type"]](value);
 }

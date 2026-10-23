@@ -55,6 +55,8 @@ Session 从自己已提交的 Run 事件账提供只读、有来源的会话历�
 
 ## 会话级持久排队合同
 
+混合补充可在外层 `source:"app"` 下携带 `original:{text,source:"person"}`，沿原输入身份和加密记录保留本人原文；来源声明不授予权限。`config.session.maxInputOriginalChars` 限制新接收原件（默认 100000），不截断或损坏已有记录。含原件的 InputBook / Run 账使用格式 2 封套，导出使用 version 2，旧读改写路径明确拒绝；无原件旧格式继续可读。carry、取消、裁剪恢复与重启保真，终态 InputBook 仍不留正文。见[混合补充合同](../../../../docs/slices/input-queue.md#混合补充的本人原件)。
+
 输入原件以本 Session 的 `inputId` / `steerId` 识别，跨 Run 搬运不产生新原件。公开 prompt、输入回执和队列投影的可选 `acceptedAtMs` 是首次 Host 接受时间；`atMs` 保持原事件/队列展示语义。首次接受写入，带入、取消回队、重启和输入记录裁剪后恢复只复制原值。旧直接接受记录能证明其首次时间时可投影，旧 carried 缺少可证明时间则保持未知，不用新 Run 时间补齐。模型对子任务转向固定为 `peer`，App 输入缺省 `person` 不变；普通开场 `role:user` 不是有身份的本人原件。完整范围见 [输入队列合同](../../../../docs/slices/input-queue.md#原输入身份与接收时间)。
 
 一跑结束时没读到的补充、App 用 `queueInput` 直接交来的输入，进这条会话的输入记录（种类 `inputs`，正文只在加密体），重启还在；`inputQueue()` 看排着的、离开队列的去哪了、下一跑默认带不带。没读到的先入队、再写终态（崩在中间，收口时再走一遍、不重复），重启收口那一笔里同样入队。带进一跑在开始记录落下之后、与注入消费同一批提交，带走前再核一次都还排着，另一处先带走或撤回就 `STORAGE_CONFLICT` 并撤掉开始记录。键整条会话去重。**Session 从不因为排队开跑**；带不带由 App 在开跑时说，或由 App 设成 `auto`（子任务唤醒的续跑一律不带，见装配根）。对话投影给 App 标出 `unread`、`carried`；没读到的那一句不进后续入模历史（Context 只留说明）。见 [会话级持久排队合同](../../../../docs/slices/input-queue.md)。

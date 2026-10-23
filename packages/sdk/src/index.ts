@@ -213,6 +213,7 @@ export type {
   SelectAdapter,
   StartRunInput,
   SteerSource,
+  InputOriginal,
   ToolCall,
   ToolSpec,
   WireMessage,

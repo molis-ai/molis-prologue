@@ -1,6 +1,6 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { decodeMetadata, isPlainRecord, type StorageCommitInput } from "../../host/core/index.js";
-import { inputFingerprint, type ModelEvent, type SteerSource } from "../../model/core/index.js";
+import { inputFingerprint, snapshotInput, snapshotInputOriginal, validInputOriginal, DEFAULT_INPUT_ORIGINAL_CHARS, type InputOriginal, type ModelEvent, type SteerSource } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { projectInputReceipts } from "./input-receipts.js";
 import { isTerminalRunState, type TerminalRunState } from "./run.js";
@@ -24,6 +24,8 @@ export interface QueuedInputRequest {
   readonly key?: string;
   /** 谁说的。缺省是人；`app`、`peer` 带进一跑时以数据入模。 */
   readonly source?: SteerSource;
+  /** App-attested person original; requires source:app, not an authorization. */
+  readonly original?: InputOriginal;
   /** 它针对的那条旧输入。只记，不解释。 */
   readonly about?: string;
 }
@@ -40,6 +42,7 @@ export interface QueuedInput {
   readonly inputId: string;
   readonly text: string;
   readonly source: SteerSource;
+  readonly original?: InputOriginal;
   readonly key?: string;
   readonly about?: string;
   /** 既有队列展示时间；旧 carried 恢复可能只有搬运时间，原件时间以 acceptedAtMs 为准。 */
@@ -112,9 +115,11 @@ export interface InputQueueLimits {
   readonly maxQueued: number;
   /** 已离开队列的记录与键表一共留多少条。超了丢最老的——键的去重窗口就这么长。 */
   readonly maxRecords: number;
+  /** New original admission only. Omitted for direct module consumers uses the default. */
+  readonly maxOriginalChars?: number;
 }
 
-export const DEFAULT_INPUT_QUEUE_LIMITS: InputQueueLimits = Object.freeze({ maxQueued: 100, maxRecords: 1000 });
+export const DEFAULT_INPUT_QUEUE_LIMITS: InputQueueLimits = Object.freeze({ maxQueued: 100, maxRecords: 1000, maxOriginalChars: DEFAULT_INPUT_ORIGINAL_CHARS });
 
 type EndedBy = NonNullable<QueuedInput["from"]>["endedBy"];
 
@@ -131,6 +136,7 @@ export type InputRecord =
       readonly state: "queued";
       readonly text: string;
       readonly source: SteerSource;
+      readonly original?: InputOriginal;
       readonly key?: string;
       readonly about?: string;
       readonly fingerprint?: string;
@@ -180,6 +186,7 @@ function isRecord(value: unknown): value is InputRecord {
   switch (value.state) {
     case "queued":
       return typeof value.text === "string" && SOURCES.includes(value.source as SteerSource) && keyed
+        && validInputOriginal(value.original, value.source)
         && optional(value.about, isSegment) && Number.isFinite(value.atMs)
         && optional(value.from, (one) => isPlainRecord(one) && typeof one.run === "string"
           && typeof one.applied === "boolean" && isEndedBy(one.endedBy));
@@ -211,13 +218,16 @@ export async function readInputBook(store: ScopedStorage, sessionId: string): Pr
   } finally {
     bytes.fill(0);
   }
-  if (!isPlainRecord(parsed) || !Array.isArray(parsed.records) || !parsed.records.every(isRecord)) {
+  const records = isPlainRecord(parsed) ? parsed.formatVersion === 2 ? parsed.inputRecords
+    : parsed.formatVersion === undefined ? parsed.records : undefined : undefined;
+  if (!Array.isArray(records) || !records.every(isRecord) ||
+    (isPlainRecord(parsed) && parsed.formatVersion === undefined && records.some(one => one.state === "queued" && one.original !== undefined))) {
     throw createPrologueError(
       "STORAGE_RECONCILE_REQUIRED",
       "A stored session input record is damaged and cannot be read as one; it needs to be reconciled by hand.",
     );
   }
-  return { carry: meta.carry, records: parsed.records as readonly InputRecord[], version: record.version };
+  return { carry: meta.carry, records: records as readonly InputRecord[], version: record.version };
 }
 
 /** 整份写回，按读到时的版本 CAS。明文只有身份、设置和条数。 */
@@ -231,34 +241,14 @@ export function inputBookCommit(
     id: sessionId,
     expectedVersion: expectedVersion ?? 0,
     metadata: { sessionId, carry: next.carry, queued: next.records.filter((one) => one.state === "queued").length },
-    secureBody: new TextEncoder().encode(JSON.stringify({ records: next.records })),
+    secureBody: new TextEncoder().encode(JSON.stringify(next.records.some(one => one.state === "queued" && one.original !== undefined)
+      ? { formatVersion: 2, inputRecords: next.records } : { records: next.records })),
   };
 }
 
 /** 校验并复制交来的一句。在第一次 `await` 之前调：调用方事后改自己的对象，改不了这一条。 */
-export function assertQueueInput(input: QueuedInputRequest): QueuedInputRequest & { readonly source: SteerSource } {
-  const copy: QueuedInputRequest = isPlainRecord(input) ? { ...input } : ({} as QueuedInputRequest);
-  if (typeof copy.text !== "string" || copy.text.trim() === "") {
-    throw createPrologueError("SESSION_INPUT_INVALID", "A queued input needs something to say.");
-  }
-  const source = copy.source ?? "person";
-  if (!SOURCES.includes(source)) {
-    throw createPrologueError("SESSION_INPUT_INVALID", `An input comes from a person, an app or a peer; "${String(source)}" is none of them.`);
-  }
-  for (const [field, value] of [["key", copy.key], ["about", copy.about]] as const) {
-    if (value !== undefined && !isSegment(value)) {
-      throw createPrologueError(
-        "SESSION_INPUT_INVALID",
-        `A queued input ${field} must be one addressable segment (letters, digits, and ".", "_", "~", "-").`,
-      );
-    }
-  }
-  return Object.freeze({
-    text: copy.text,
-    source,
-    ...(copy.key === undefined ? {} : { key: copy.key }),
-    ...(copy.about === undefined ? {} : { about: copy.about }),
-  });
+export function assertQueueInput(input: QueuedInputRequest, maxOriginalChars = DEFAULT_INPUT_ORIGINAL_CHARS): QueuedInputRequest & { readonly source: SteerSource } {
+  return snapshotInput(input, "SESSION_INPUT_INVALID", maxOriginalChars);
 }
 
 /** 每个键最早的那一条。键表就是它。 */
@@ -297,7 +287,7 @@ export function queueDirect(
   atMs: number,
   limits: InputQueueLimits,
 ): { readonly next: readonly InputRecord[] | undefined; readonly receipt: QueuedInputReceipt } {
-  const fingerprint = input.key === undefined ? undefined : inputFingerprint(input.text, input.source, input.about);
+  const fingerprint = input.key === undefined ? undefined : inputFingerprint(input.text, input.source, input.about, input.original);
   if (input.key !== undefined) {
     const earlier = firstByKey(records).get(input.key);
     if (earlier !== undefined) {
@@ -322,6 +312,7 @@ export function queueDirect(
     state: "queued",
     text: input.text,
     source: input.source,
+    ...(input.original === undefined ? {} : { original: input.original }),
     ...(input.key === undefined || fingerprint === undefined ? {} : { key: input.key, fingerprint }),
     ...(input.about === undefined ? {} : { about: input.about }),
     atMs,
@@ -418,7 +409,7 @@ export function settleRunInputs(
   for (const receipt of receipts) {
     const index = next.findIndex((one) => one.id === receipt.steerId);
     const existing = next[index];
-    const fingerprint = receipt.key === undefined ? undefined : inputFingerprint(receipt.text, receipt.source, receipt.about);
+    const fingerprint = receipt.key === undefined ? undefined : inputFingerprint(receipt.text, receipt.source, receipt.about, receipt.original);
     const keyedElsewhere = receipt.key === undefined ? undefined : firstByKey(next).get(receipt.key);
     const sameAsAnother = keyedElsewhere !== undefined && keyedElsewhere.inputId !== receipt.steerId;
     if (receipt.state === "unread" && receipt.endedBy !== undefined) {
@@ -439,6 +430,7 @@ export function settleRunInputs(
         state: "queued",
         text: receipt.text,
         source: receipt.source,
+        ...(receipt.original === undefined ? {} : { original: receipt.original }),
         ...(receipt.key === undefined || fingerprint === undefined ? {} : { key: receipt.key, fingerprint }),
         ...(receipt.about === undefined ? {} : { about: receipt.about }),
         // 原件时间已知时即使 carried 记录被裁剪也不变；未知旧记录只保留展示时间。
@@ -494,6 +486,7 @@ export function carriedOpening(taken: readonly Queued[], startedAtMs: number): r
     ...(queuedAcceptedAt(one) === undefined ? {} : { acceptedAtMs: queuedAcceptedAt(one)! }),
     steerId: one.id,
     ...(one.source === "person" ? {} : { source: one.source }),
+    ...(one.original === undefined ? {} : { original: snapshotInputOriginal(one.original, one.source, "SESSION_INPUT_INVALID")! }),
     ...(one.about === undefined ? {} : { about: one.about }),
     ...(one.key === undefined ? {} : { key: one.key }),
     carried: one.from === undefined ? {} : { from: one.from.run },
@@ -512,6 +505,7 @@ function queuedView(record: Queued): QueuedInput {
     inputId: record.id,
     text: record.text,
     source: record.source,
+    ...(record.original === undefined ? {} : { original: snapshotInputOriginal(record.original, record.source, "SESSION_INPUT_INVALID")! }),
     ...(record.key === undefined ? {} : { key: record.key }),
     ...(record.about === undefined ? {} : { about: record.about }),
     atMs: record.atMs,

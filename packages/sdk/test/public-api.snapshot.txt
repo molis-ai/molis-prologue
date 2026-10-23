@@ -516,6 +516,7 @@ InputHandling
 InputHandlingItem
 InputImpact
 InputKind
+InputOriginal
 InputPointer
 InputQuestion
 InputQuestionClosed
@@ -1427,6 +1428,7 @@ export declare function createAgentControl(frozen: FrozenStart, hooks?: {
         readonly nowMs: number;
     }>;
     readonly maxSleepMs?: number;
+    readonly maxInputOriginalChars?: number;
 }, seed?: {
     readonly applied?: readonly string[];
     readonly keys?: ReadonlyMap<string, {
@@ -1441,6 +1443,7 @@ export interface SteerInput {
     readonly interrupt?: boolean;
     readonly key?: string;
     readonly source?: SteerSource;
+    readonly original?: InputOriginal;
     readonly about?: string;
 }
 
@@ -2456,6 +2459,7 @@ export interface ModuleConfig {
         maxEntryBytes?: number;
         maxQueuedInputs?: number;
         maxInputRecords?: number;
+        maxInputOriginalChars?: number;
     }>;
     readonly orchestration?: Readonly<{
         maxReportSummaryChars?: number;
@@ -2532,6 +2536,7 @@ export interface ResolvedConfig {
         maxEntryBytes: number;
         maxQueuedInputs: number;
         maxInputRecords: number;
+        maxInputOriginalChars: number;
     }>;
     readonly orchestration: Readonly<{
         maxReportSummaryChars: number;
@@ -8389,6 +8394,12 @@ export type InputImpact = "objective" | "scope" | "priority" | "approach" | "acc
 model/core/types.d.ts :: InputKind
 export type InputKind = "supplement" | "correction" | "constraint" | "request" | "question";
 
+model/core/types.d.ts :: InputOriginal
+export interface InputOriginal {
+    readonly text: string;
+    readonly source: "person";
+}
+
 model/core/types.d.ts :: InputPointer
 export type InputPointer = Readonly<{
     session: string;
@@ -8421,6 +8432,7 @@ export type ModelEvent = Readonly<{
     text: string;
     steerId?: string;
     source?: SteerSource;
+    original?: InputOriginal;
     about?: string;
     key?: string;
     carried?: {
@@ -11961,6 +11973,7 @@ export type ConversationFact = {
     readonly text: string;
     readonly atMs: number;
     readonly acceptedAtMs?: number;
+    readonly original?: InputOriginal;
     readonly steerId?: string;
     readonly source?: "app" | "peer";
     readonly unread?: true;
@@ -12002,6 +12015,7 @@ export interface ConversationUserMessage {
     readonly text: string;
     readonly atMs: number;
     readonly acceptedAtMs?: number;
+    readonly original?: InputOriginal;
     readonly steerId?: string;
     readonly source?: "app" | "peer";
     readonly unread?: true;
@@ -12063,7 +12077,7 @@ export declare function buildExport(input: {
 }): SessionExport;
 
 session/core/export.d.ts :: EXPORT_FORMAT_VERSION
-EXPORT_FORMAT_VERSION = 1
+EXPORT_FORMAT_VERSION = 2
 
 session/core/export.d.ts :: readExport
 export declare function readExport(value: unknown, limits?: EntryLimits): SessionExport;
@@ -12128,6 +12142,7 @@ export interface QueuedInput {
     readonly inputId: string;
     readonly text: string;
     readonly source: SteerSource;
+    readonly original?: InputOriginal;
     readonly key?: string;
     readonly about?: string;
     readonly atMs: number;
@@ -12156,6 +12171,7 @@ export interface QueuedInputRequest {
     readonly text: string;
     readonly key?: string;
     readonly source?: SteerSource;
+    readonly original?: InputOriginal;
     readonly about?: string;
 }
 
@@ -12211,6 +12227,7 @@ export interface InputReceipt {
     readonly steerId: string;
     readonly text: string;
     readonly source: SteerSource;
+    readonly original?: InputOriginal;
     readonly atMs: number;
     readonly acceptedAtMs?: number;
     readonly key?: string;

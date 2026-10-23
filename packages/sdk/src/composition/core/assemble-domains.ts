@@ -29,7 +29,7 @@ import { freezeSessionPackBinding } from "./session-pack-bindings.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import { mintRef, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { createRegistryStore, slotImpl } from "../../runtime/core/index.js";
-import { resolveModuleConfig, type ModuleConfig } from "./config.js";
+import { resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
 import {
   createSession,
   type TerminalRunState,
@@ -279,15 +279,7 @@ export function assembleDomains(
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock() }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },
     acquireRunStart: (sessionId: string) => acquireSessionStart(recoveringSessions, startingSessions, sessionId),
-    branchSummaryChars: runtimeConfig.session.branchSummaryChars,
-    entryLimits: {
-      maxEntries: runtimeConfig.session.maxEntries,
-      maxEntryBytes: runtimeConfig.session.maxEntryBytes,
-    },
-    inputLimits: {
-      maxQueued: runtimeConfig.session.maxQueuedInputs,
-      maxRecords: runtimeConfig.session.maxInputRecords,
-    },
+    ...sessionLimits(runtimeConfig.session),
     /*
      * 模型参数的默认档按**这条会话**冻住的配置算：装了包的会话拿包那
      * 一层，没装的拿 Runtime 那一份。显式给的盖它，合并在 Session 里做。
@@ -438,5 +430,18 @@ function acquireSessionStart(recoveringSessions: ReadonlySet<string>, startingSe
   return () => {
     const count = (startingSessions.get(sessionId) ?? 1) - 1;
     if (count) startingSessions.set(sessionId, count); else startingSessions.delete(sessionId);
+  };
+}
+
+/** Project the App configuration into the Session owner's existing bounded ports. */
+function sessionLimits(config: ResolvedConfig["session"]) {
+  return {
+    branchSummaryChars: config.branchSummaryChars,
+    entryLimits: { maxEntries: config.maxEntries, maxEntryBytes: config.maxEntryBytes },
+    inputLimits: {
+      maxQueued: config.maxQueuedInputs,
+      maxRecords: config.maxInputRecords,
+      maxOriginalChars: config.maxInputOriginalChars,
+    },
   };
 }

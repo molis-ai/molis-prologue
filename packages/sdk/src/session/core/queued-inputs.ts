@@ -45,7 +45,7 @@ export class SessionInputQueue {
     queueInput: async (submitted: QueuedInputRequest) => {
       this.assertActive();
       // 第一次 await 之前复制并校验：调用方事后改自己的对象，改不了这一条。
-      const input = assertQueueInput(submitted);
+      const input = assertQueueInput(submitted, this.inputLimits.maxOriginalChars);
       // 这个实例上已经走到终态的那几跑先落定：它们没读到的补充要先进键表，同一个键才认得出来。
       await this.settlePending();
       const atMs = (await this.deps.host.readClock()).wallTimeMs;
