@@ -223,6 +223,7 @@ try {
   } finally { await expiryRuntime.shutdown(); }
   await checkInstalledCandidateSources();
   await checkInstalledReferenceRecall();
+  await checkInstalledRecaller();
   console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted source reconciliation and exact reference recall passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
 
@@ -310,4 +311,33 @@ async function checkInstalledReferenceRecall() {
     await assert.rejects(reader.list({ ...owner, readMode: 'resident' }), { code: 'MEMORY_NOT_ACCEPTED' });
     assert.equal(lists, 0);
   } finally { await referenceRuntime.shutdown(); }
+}
+
+async function checkInstalledRecaller() {
+  let calls = 0, retainedReader;
+  const policy = { ...memoryPolicy,
+    matrix: { default: { ...memoryPolicy.matrix.default, read: { modes: ['explicit'], algorithm: 'installed-custom' } } },
+  };
+  const open = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+    host: createNodeHost({ storageRoot: join(process.cwd(), 'recaller-store') }), memoryAuthority,
+    config: { memory: policy }, slots: { 'memory-recaller': { impl: {
+      algorithm: 'installed-custom', async recall({ reader }) {
+        calls++; retainedReader = reader;
+        const page = await reader.next({ limit: 1 });
+        const current = await reader.read({ ...owner, ref: page.entries[0].ref, version: page.entries[0].version });
+        return { hits: [{ ref: current.ref, version: current.version, score: 1 }] };
+      },
+    } } } });
+  let customRuntime = await open();
+  try {
+    const entry = await customRuntime.memory.write({ ...owner, text: 'packed', origin: 'person' });
+    await customRuntime.shutdown(); customRuntime = await open();
+    const memory = customRuntime.bindMemory({ consumer: 'reader', currentScene: 'review', purpose: 'task' }).memory;
+    const result = await memory.recall({ receiptId: 'installed-custom-query', scopes: [owner], readMode: 'explicit' });
+    assert.equal(calls, 1);
+    assert.equal(result.cost.recallerCalls, 1);
+    assert.equal(result.cost.recallerUsage, undefined);
+    assert.deepEqual(result.hits.map(hit => [hit.entry.ref, hit.entry.text, hit.by]), [[entry.ref, 'packed', 'custom']]);
+    await assert.rejects(retainedReader.next({ limit: 1 }), { code: 'MEMORY_NOT_ACCEPTED' });
+  } finally { await customRuntime.shutdown(); }
 }

@@ -12,6 +12,8 @@ import {
   createMemoryAccess,
   createMemoryStoreOwner,
   compileMemoryPolicy,
+  freezeMemoryRecaller,
+  type MemoryRecaller,
   type MemoryCallerContext,
   type MemoryPolicyConfig,
   type StoredCandidate,
@@ -21,7 +23,7 @@ import { createSourceRegistry } from "../../source/core/index.js";
 import { freezeSessionPackBinding } from "./session-pack-bindings.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import { mintRef, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { createRegistryStore } from "../../runtime/core/index.js";
+import { createRegistryStore, slotImpl } from "../../runtime/core/index.js";
 import { resolveModuleConfig, type ModuleConfig } from "./config.js";
 import {
   createSession,
@@ -41,13 +43,16 @@ import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
 import { parkedRunCheck } from "./run-parking.js";
 
 /** Bind all Memory views to the same owners; identity and Session state remain Runtime-owned. */
-function assembleMemory(scope: Pick<RuntimeScope, "input" | "identity" | "runtimeConfig" | "domainId" | "store" | "runtime">) {
+type MemoryDomainScope = Pick<RuntimeScope, "input" | "identity" | "runtimeConfig" | "domainId" | "store" | "runtime" | "assembly">;
+function assembleMemory(scope: MemoryDomainScope) {
   const { input, identity, runtimeConfig, domainId, store } = scope;
   if (runtimeConfig.memory.extraction || input.memoryPromotion !== undefined) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy assistant-reply extraction and promotion are unavailable; use persistent candidates until an extractor is installed.");
   }
   const now = async () => (await input.host.readClock()).wallTimeMs;
+  const recaller = freezeMemoryRecaller(slotImpl<MemoryRecaller>(scope.assembly, input.slots, "memory-recaller"));
   const memoryOwner = createMemoryStoreOwner({
+    ...(recaller === undefined ? {} : { recaller }),
     newId: domainId, now, monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
     store: createRegistryStore<StoredMemory>({ store, kind: "memories" }),
@@ -67,7 +72,7 @@ function assembleMemory(scope: Pick<RuntimeScope, "input" | "identity" | "runtim
     }
     const policy = policyConfig.taxonomy === undefined ? undefined : compileMemoryPolicy(policyConfig as MemoryPolicyConfig, {
       appId: identity.app.appId,
-      recallAlgorithms: input.vectorRecall === undefined ? ["keyword"] : ["keyword", "vector"],
+      recallAlgorithms: ["keyword", ...(input.vectorRecall === undefined ? [] : ["vector"]), ...(recaller === undefined ? [] : [recaller.algorithm])],
       enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
     });
     const access = createMemoryAccess({
@@ -98,10 +103,7 @@ export function assembleDomains(
     | "bindAttachmentsHere"
     | "cells"
     | "compactorImpl"
-    | "domainId"
     | "effects"
-    | "input"
-    | "identity"
     | "ledgerFailures"
     | "live"
     | "liveRuns"
@@ -113,14 +115,11 @@ export function assembleDomains(
     | "boards"
     | "runSeals"
     | "resources"
-    | "runtime"
-    | "runtimeConfig"
     | "selectAdapter"
     | "sessionPacks"
     | "startingSessions"
-    | "store"
     | "usage"
-  >,
+  > & MemoryDomainScope,
 ): Pick<
   RuntimeScope,
   | "characters"

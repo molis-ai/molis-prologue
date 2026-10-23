@@ -180,9 +180,9 @@ Adapter 只实现某个已有 Port，不在适配器里长出第二套领域规�
 
 **槽名决定 `impl` 的类型**（`SlotImplementations`），传错槽在编译期就红。
 
-2026-10-22 已确认的记忆策略规格增量如下，**当前 `SLOT_NAMES` 与公开类型尚未实现**，不能声明已可装配：
+2026-10-22 已确认的记忆策略规格增量如下。`memory-recaller` 已接通 Runtime 槽及受控异步读取；`memory-extractor` 尚未进入 `SLOT_NAMES` 与公开实现，不能声明已可装配：
 
-| 拟增槽 | 合同边界 |
+| 记忆策略槽 | 合同边界 |
 |---|---|
 | `memory-extractor` | Runtime 活对象；只从授权有界材料产出候选草稿，不写库、不批准。见 [记忆策略首期](docs/slices/memory-strategy.md) |
 | `memory-recaller` | Runtime 活对象；只走授权候选窄口，返回 canonical ref/version；硬过滤、状态复核、token 和最终回执归 SDK |
