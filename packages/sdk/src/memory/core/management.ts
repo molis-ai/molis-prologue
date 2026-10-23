@@ -1,3 +1,4 @@
+import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { createPrologueError, isPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget, type MemoryAccess } from "./access.js";
 import { MemoryMutations, type MemoryCommand } from "./memory-mutations.js";
@@ -80,7 +81,6 @@ const plain = (value: unknown, keys: readonly string[]): void => {
   if (value === null || typeof value !== "object" || Array.isArray(value)
     || Object.keys(value).some((key) => !keys.includes(key))) invalid("That memory management request has an unsupported shape.");
 };
-const copy = <T>(value: T): T => JSON.parse(stableStringify(value)) as T;
 const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const owner = (scope: MemoryScope, value: string): void => {
   if (!["user", "app", "character", "session", "project"].includes(scope) || !text(value)) invalid("A memory query needs a scope and owner.");
@@ -235,7 +235,12 @@ export class MemoryManagement {
     owner(input.scope, input.owner);
     if (!Array.isArray(input.items) || input.items.length > this.access.management.limits.maxBatchItems) invalid("That memory batch exceeds its configured size.");
     const seen = new Set<string>();
-    for (const item of input.items) {
+    const items = snapshotMemoryContent(input.items, { ...this.access.contentLimits,
+      maxContentChars: this.access.contentLimits.maxContentChars * this.access.management.limits.maxBatchItems,
+      maxContentNodes: this.access.contentLimits.maxContentNodes * this.access.management.limits.maxBatchItems,
+      maxContentDepth: this.access.contentLimits.maxContentDepth + 1 });
+    for (const item of items) {
+      snapshotMemoryContent(item, this.access.contentLimits);
       plain(item, ["ref", "expectedVersion", "operationId", "mutation"]);
       plain(item.ref, ["kind", "id", "revision"]);
       validateExactRef(item.ref, "memory");
@@ -243,7 +248,7 @@ export class MemoryManagement {
       if (seen.has(item.ref.id)) invalid("A memory batch needs distinct memory references.");
       seen.add(item.ref.id); assertMemoryMutation(item); validateMutation(item.mutation);
     }
-    return copy(input.items);
+    return items;
   }
 
   private async load(scope: MemoryScope, owner: string, ref: ExactRef<"memory">, signal?: AbortSignal): Promise<Held | undefined> {
@@ -252,6 +257,8 @@ export class MemoryManagement {
 
   async preview(input: MemoryPreviewInput): Promise<MemoryBatchPreview> {
     this.access.assertManagement();
+    input = memoryDataFields(input, this.access.contentLimits.maxContentNodes);
+    snapshotMemoryContent({ scope: input.scope, owner: input.owner }, this.access.contentLimits);
     plain(input, ["scope", "owner", "items", "signal"]);
     const { scope, owner: ownerId, signal } = input;
     const items = this.items(input), selected: Held[] = [];
@@ -269,6 +276,10 @@ export class MemoryManagement {
 
   async mutateBatch(input: { readonly preview: MemoryBatchPreview; readonly signal?: AbortSignal }): Promise<MemoryBatchResult> {
     this.access.assertManagement();
+    input = memoryDataFields(input, this.access.contentLimits.maxContentNodes);
+    const fixedPreview = memoryDataFields(input.preview, this.access.contentLimits.maxContentNodes);
+    snapshotMemoryContent({ version: fixedPreview.version, binding: fixedPreview.binding, scope: fixedPreview.scope, owner: fixedPreview.owner }, this.access.contentLimits);
+    input = { ...input, preview: fixedPreview };
     plain(input, ["preview", "signal"]); plain(input.preview, ["version", "binding", "scope", "owner", "items"]);
     const { scope, owner: ownerId } = input.preview;
     const { signal } = input;

@@ -53,6 +53,17 @@ try {
   const imported = await runtime.sessions.import(exported);
   assert.ok(JSON.stringify(await imported.conversation()).includes('packaged answer'));
   const memory = await runtime.memory.write({ ...owner, text: 'before', origin: 'person' });
+  const blockedText = 'sk-' + 's'.repeat(24);
+  await assert.rejects(runtime.memory.write({ ...owner, text: blockedText, origin: 'person' }), { code: 'MEMORY_NOT_ACCEPTED' });
+  await assert.rejects(runtime.memoryCandidates.propose({ ...owner, text: blockedText, origin: 'person' }), { code: 'MEMORY_NOT_ACCEPTED' });
+  let accessorCalls = 0;
+  const unsafeOptions = Object.defineProperty({ expectedVersion: memory.version }, 'operationId',
+    { enumerable: true, get() { accessorCalls++; return 'unsafe'; } });
+  await assert.rejects(runtime.memory.update(memory.ref, { text: 'unsafe' }, unsafeOptions), { code: 'MEMORY_NOT_ACCEPTED' });
+  assert.equal(accessorCalls, 0);
+  assert.equal((await runtime.memory.get(memory.ref)).version, 1);
+  assert.equal((await runtime.memory.list(owner)).length, 1);
+  assert.deepEqual(await runtime.memoryCandidates.list(owner), []);
   const candidate = await runtime.memoryCandidates.propose({ ...owner, text: 'after', origin: 'correction' });
   const target = { ref: memory.ref, expectedVersion: 1, change: { text: 'after' } };
   const decision = { operationId: 'installed-correction', expectedVersion: candidate.version };

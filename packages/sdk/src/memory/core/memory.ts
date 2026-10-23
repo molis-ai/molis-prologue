@@ -5,6 +5,7 @@ type ExactRef
 import { MemoryMutations } from "./memory-mutations.js";
 import { MemoryReads } from "./memory-read.js";
 import { MemoryRecords } from "./memory-storage.js";
+import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { MemoryManagement, type MemoryPageQuery, type MemoryPage, type MemoryPreviewInput,
   type MemoryBatchPreview, type MemoryBatchResult } from "./management.js";
 
@@ -222,7 +223,10 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       previewScope: async (query) => reads.previewScope(query),
       recall: async (query) => reads.recall(query),
       toContextItems: async (result, budget) => reads.toContextItems(result, budget),
-    async removeScope({ scope, owner, fingerprint, operationId, signal }): Promise<readonly ExactRef<"memory">[]> {
+    async removeScope(request): Promise<readonly ExactRef<"memory">[]> {
+      const { scope, owner, fingerprint, operationId, signal } = snapshotMemoryContent(
+        memoryDataFields(request, access.contentLimits.maxContentNodes), access.contentLimits, { signal: true },
+      );
       if (typeof operationId !== "string" || !operationId.trim()) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A scope removal needs an operation ID.");
       checkMemoryCancellation(signal);
       const preview = await store.previewScope({ scope, owner });

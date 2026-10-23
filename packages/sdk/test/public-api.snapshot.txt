@@ -6600,6 +6600,13 @@ export interface StoredCandidate {
     };
 }
 
+memory/core/content.d.ts :: MemoryContentLimits
+export interface MemoryContentLimits {
+    readonly maxContentChars: number;
+    readonly maxContentDepth: number;
+    readonly maxContentNodes: number;
+}
+
 memory/core/export.d.ts :: assertPackageUsable
 export declare function assertPackageUsable(pack: MemoryPackage): void;
 
@@ -7230,7 +7237,7 @@ export interface MemoryPolicyConfig {
 }
 
 memory/core/policy.d.ts :: MemoryPolicyLimits
-export interface MemoryPolicyLimits {
+export interface MemoryPolicyLimits extends MemoryContentLimits {
     readonly maxExtraDimensions: number;
     readonly maxValuesPerDimension: number;
     readonly maxValuesPerMemory: number;

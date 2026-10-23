@@ -251,3 +251,17 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 允许路径：memory/core 的 record/mutations/storage/access/policy、完整业务 key 职责文件、必要 candidates 接线和专项 tests；装配根、公开导出和 API 快照由统筹集成。本片不实现 S2 秘密/来源提炼门、候选 key 草稿、page/count/batch、SDK 历史或 token 召回。配置/域由 App 定义，用户在 App 决定保存/纠正/停用/遗忘；身份不变、CAS、当前授权和删除不复活是不可配置边界。
 
 验收通过公开 Runtime 与真实 Node Host：同 key reject 冲突；并发同版本 replace 仅一个提交且 ref 不变；同操作重试不增版、改变输入拒绝、旧重试不覆盖后续编辑；namespace/域/旧 API 不能绕覆盖授权；回执丢失、重启、提交准备期取消与删除后重放；完整身份碰撞/格式伪装拒绝；真实 UUID owner 存储 ID 合法。定向测试最多两 worker，完整 build/API/干净消费者由统筹完成。工程证据不等于 Molis 已采用或产品验收。
+
+## MEM-01 独立片：写前硬秘密与有界数据检查
+
+正式 create/update/setMeta/replace、暂停原因，以及候选 propose/accept/promote/settleInto 在序列化、候选决定占用及 Registry 写入前检查所有新持久字符串，包括正文、出处、tags、嵌套元数据与键、owner、引用、业务 key 和操作身份。复用 Workspace 已公开的 `HARD_SECRET_PATTERNS`，不复制第二份模式；命中只返回无原文的稳定拒绝，不写正式正文、候选决定或 SDK 操作输入。SDK 不拥有 Molis 历史账：M2 接入必须让历史/撤销准备发生在本受控内容门通过后、正式自动修改生效前；门拒绝时 Molis 账也须零正文写入，不能以提前记账绕过本门，也不新增万能公开 validate 接口。本片尚未实现或验收消费侧的该接线。旧记录的读取与删除不扫描旧正文，不能因为有待清除内容而阻断遗忘。模式只能识别已列明的高精度形状，不承诺识别所有秘密。
+
+输入必须是普通 JSON 数据：先以属性描述符核查和快照，再序列化；拒绝访问器、toJSON、循环、非 JSON 实例及超限结构，不执行 getter/toJSON。JavaScript Proxy 的反射陷阱不是本 plain-data 合同可隔离的 OS 边界。可选字段的 undefined 沿用省略语义；AbortSignal 是根层非持久控制对象，不参与序列化。元数据仍受原 4096 JSON 字符及字段限制。新 `config.memory.limits.maxContentChars/maxContentDepth/maxContentNodes` 默认 32768/16/4096，由 Memory 自己拥有，用于每条命令的序列化与遍历资源防护，App 可调整；不复用召回 budget、不截断内容，硬秘密规则不能配置关闭。
+
+非清除写还检查最终复制的旧正文、元数据、创建输入和候选决定，不能以安全新正文夹带旧秘密再次落盘；有 key 条目的 creationInput 按现有重试合同保留，命中时拒绝编辑，不静默篡改。正式 remove/purge 与候选关闭/purge 仍可处理旧数据；discard/expire 现役语义只是关闭候选，正文清除需 purge，本片不把状态关闭宣称为遗忘完成。
+
+已编码的 creationInput 与候选 decision.input 先按原始编码长度限界，再解析成原命令数据检查；不将整个 JSON 字符串再次转义计费，避免合法首写在重试或后续编辑时被同一上限误拒绝。非法编码、编码中的转义秘密和超限仍拒绝；当前授权检查先于旧候选内容检查。
+
+导入包先按现有 5000 条导出上限的有界包资源窗口完整检查结构与硬模式，再逐条进入实际绑定的唯一 writer 和其上限；后条秘密命中也必须零条导入，不能把整包套进单条字符上限。该预检不新增万能公开校验接口，不保证逐条授权或写入失败时跨条目原子回滚。
+
+允许路径为 memory/core/content.ts、record/mutations/candidates/export/policy/access/management，以及 memory.ts 的 removeScope 输入边界、模块 README 与本合同及专项测试；公开导出/API 快照/composition 最终集成由统筹处理。并行 state 的 disable 原因应与 pause 共用命令检查；候选到期的 beforeNewCommit 及已提交补交语义不得被覆盖。没有新包、槽、存储或后台执行。验收使用公开 Runtime 和真实 Node 临时存储：各入口秘密反例、后条导入、深/大/循环/访问器、可配置上限、正常写与重启、拒绝前后存储字节与版本不变、旧含秘密记录可删除。只测隔离数据，不调用外部模型，不写真实 Home。

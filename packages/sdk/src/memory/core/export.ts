@@ -1,3 +1,4 @@
+import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import type { MemoryEntry, MemoryScope, MemoryStore } from "./memory.js";
 
@@ -205,11 +206,23 @@ export async function importMemories(input: {
   /** 每条之间问一次。**一条写到一半不切断。** */
   readonly cancelled?: () => boolean;
 }): Promise<MemoryImportReceipt> {
-  assertPackageUsable(input.pack);
+  input = memoryDataFields(input, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
+  const envelope = memoryDataFields(input.pack, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
+  if (!Array.isArray(envelope.entries) || envelope.entries.length > DEFAULT_EXPORT_LIMITS.maxEntries) {
+    throw createPrologueError("MEMORY_PACKAGE_UNREADABLE", "That memory package exceeds the supported entry window.");
+  }
+  // Check the whole package before the first record is written. This resource
+  // window is distinct from each bound writer's per-command content limits.
+  const pack = snapshotMemoryContent(envelope, {
+    ...DEFAULT_MEMORY_CONTENT_LIMITS,
+    maxContentChars: DEFAULT_MEMORY_CONTENT_LIMITS.maxContentChars * DEFAULT_EXPORT_LIMITS.maxEntries,
+    maxContentNodes: DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes * DEFAULT_EXPORT_LIMITS.maxEntries,
+  });
+  assertPackageUsable(pack);
+  snapshotMemoryContent(input.operationId, DEFAULT_MEMORY_CONTENT_LIMITS);
   if (typeof input.operationId !== "string" || !input.operationId.trim()) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory import needs a nonempty operation ID.");
   }
-  const pack = JSON.parse(JSON.stringify(input.pack)) as MemoryPackage;
 
   let written = 0;
   let skipped = 0;
