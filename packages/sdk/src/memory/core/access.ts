@@ -4,6 +4,7 @@ import type { MemoryApproval, MemoryBusinessKey, MemoryMeta, MemoryScope } from 
 import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_LIMITS } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
+import type { MemoryManagementFilter } from "./management.js";
 
 /** Runtime binds these facts; query and model arguments cannot replace them. */
 export interface MemoryCallerContext {
@@ -56,6 +57,8 @@ export interface MemoryAuthority {
   authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
   /** Query permission is independent of per-entry grants. Missing means bounded recall is unavailable. */
   authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
+  /** Independent management scope permission; missing means page queries are unavailable. */
+  authorizeManagement?(request: MemoryManagementAuthorizationRequest): Promise<MemoryManagementGrant>;
 }
 export interface MemoryRecallAuthorizationRequest {
   readonly appId: string;
@@ -69,6 +72,14 @@ export interface MemoryRecallGrant {
   /** Explicit diagnostic permission for workload across this App's storage, including other scopes. */
   readonly storageCost?: "visible" | "redacted";
 }
+export interface MemoryManagementAuthorizationRequest {
+  readonly appId: string;
+  readonly context: MemoryCallerContext;
+  readonly scope: MemoryScope;
+  readonly owner: string;
+  readonly filter: MemoryManagementFilter;
+}
+export type MemoryManagementGrant = MemoryRecallGrant;
 export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
 
 /** Internal execution capability: captured by a bound view, never accepted in mutation options. */
@@ -85,6 +96,7 @@ export interface MemoryAccess {
   prepareNew(meta: MemoryMeta): MemoryMeta;
   readPlan(filter: MemoryRecallFilter, mode: MemoryReadMode): MemoryReadPlan;
   authorizeRecall(request: Pick<MemoryRecallAuthorizationRequest, "scopes" | "filter" | "readMode">): Promise<MemoryRecallGrant>;
+  authorizeManagement(request: Pick<MemoryManagementAuthorizationRequest, "scope" | "owner" | "filter">): Promise<MemoryManagementGrant>;
   check(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
   /** Internal candidate-decision reconciliation; never authorizes a new formal commit. */
   checkCommitted(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
@@ -219,6 +231,13 @@ export function createMemoryAccess(input: {
       if (grant?.allowed !== true) denied();
       return Object.freeze({ allowed: true, storageCost: grant.storageCost === "visible" ? "visible" : "redacted" });
     },
+    async authorizeManagement(request: Pick<MemoryManagementAuthorizationRequest, "scope" | "owner" | "filter">): Promise<MemoryManagementGrant> {
+      assertManagement();
+      if (input.authority?.authorizeManagement === undefined) unavailable();
+      const grant = await input.authority!.authorizeManagement!(copy({ appId: input.appId, context: context!, ...request }));
+      if (grant?.allowed !== true) denied();
+      return Object.freeze({ allowed: true, storageCost: grant.storageCost === "visible" ? "visible" : "redacted" });
+    },
     prepareNew(meta: MemoryMeta): MemoryMeta {
       assertAvailable();
       if (input.policy === undefined) unavailable();
@@ -245,7 +264,7 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   contentLimits: DEFAULT_MEMORY_CONTENT_LIMITS,
   context: undefined, readAction: "read", assertAvailable: unavailable, assertManagement: unavailable,
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
-  prepareNew: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(),
+  prepareNew: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(), authorizeManagement: async () => unavailable(),
   check: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkMany: async () => unavailable(),
 });
 

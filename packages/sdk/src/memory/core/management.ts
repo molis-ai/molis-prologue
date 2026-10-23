@@ -37,10 +37,11 @@ export interface MemoryPage {
   readonly items: readonly MemoryEntry[];
   readonly cursor?: string;
   readonly exhausted: boolean;
-  readonly stopped: "end" | "limit" | "scan-limit";
+  readonly stopped: "end" | "limit" | "scan-limit" | "unknown";
   readonly total: { readonly kind: "exact"; readonly value: number } | { readonly kind: "unknown" };
-  readonly scanned: number;
-  readonly cost: MemoryScanCost;
+  /** Physical workload is hidden unless the App explicitly grants diagnostic permission. */
+  readonly scanned: number | "unknown";
+  readonly cost: Readonly<Omit<MemoryScanCost, "bodyReads"> & { bodyReads: number | "unknown" }>;
 }
 export type MemoryBatchMutation = Exclude<MemoryCommand, { readonly kind: "replace" }>;
 export interface MemoryBatchItem {
@@ -187,6 +188,9 @@ export class MemoryManagement {
     const store = this.records.input.store;
     if (store?.scan === undefined || store.read === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Bounded scans and measured memory reads are not installed.");
     checkMemoryCancellation(signal);
+    const queryPermission = { scope, owner: ownerId, filter };
+    const initialGrant = await this.access.authorizeManagement(queryPermission);
+    checkMemoryCancellation(signal);
     const filterAtMs = await this.records.clock();
     checkMemoryCancellation(signal);
     let cost = zeroCost(), scanned = 0, exhausted = false;
@@ -224,10 +228,15 @@ export class MemoryManagement {
       if (current.held.entry.version !== held.entry.version) throw createPrologueError("STORAGE_CONFLICT", "That memory changed during its management query.");
       canonical.push(current.held);
     }
+    const finalGrant = await this.access.authorizeManagement(queryPermission);
+    checkMemoryCancellation(signal);
     await this.authorize(canonical);
     checkMemoryCancellation(signal);
-    return freezeMemoryValue({ items: canonical.map((held) => held.entry), exhausted, stopped,
-      total: suppliedCursor === undefined && exhausted ? { kind: "exact", value: canonical.length } : { kind: "unknown" }, scanned, cost,
+    const visibleCost = initialGrant.storageCost === "visible" && finalGrant.storageCost === "visible";
+    return freezeMemoryValue({ items: canonical.map((held) => held.entry), exhausted, stopped: visibleCost || stopped === "limit" ? stopped : "unknown",
+      total: suppliedCursor === undefined && exhausted ? { kind: "exact", value: canonical.length } : { kind: "unknown" },
+      scanned: visibleCost ? scanned : "unknown", cost: visibleCost ? cost : { directoryEntries: "unknown", directoryEnumerations: "unknown",
+        directoryTraversal: "unknown", metadataReads: "unknown", bodyReads: "unknown" },
       ...(exhausted ? {} : { cursor: stableStringify({ version: 1, binding: this.access.management.binding, query, cursor }) }) });
   }
 

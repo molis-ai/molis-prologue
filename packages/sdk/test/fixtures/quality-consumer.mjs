@@ -18,6 +18,10 @@ let memoryAllowed = true;
 const owner = { scope: 'user', owner: 'installed-consumer' };
 const memoryAuthority = {
   defaultContext: { consumer: 'person', currentScene: 'review', purpose: 'management' },
+  authorizeManagement: async request => ({ allowed: memoryAllowed && request.appId === 'quality.consumer'
+    && request.scope === owner.scope && request.owner === owner.owner && request.filter.namespace === undefined
+    && request.context.currentScene === 'review' && request.context.purpose === 'management' && request.context.consumer === 'person',
+    storageCost: 'visible' }),
   authorizeRecall: async request => ({ allowed: memoryAllowed && request.appId === 'quality.consumer'
     && request.scopes.every(scope => scope.scope === owner.scope && scope.owner === owner.owner)
     && request.filter.namespace === undefined && request.context.currentScene === 'review'
