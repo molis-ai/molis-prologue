@@ -234,8 +234,57 @@ try {
   await checkInstalledReferenceRecall();
   await checkInstalledRecaller();
   await checkInstalledRunComposition();
+  await checkInstalledFormation();
   console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall and shared opening budgets passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
+
+async function checkInstalledFormation() {
+  const sourceRef = { eventId: 'installed-formation-source', version: '1' };
+  const source = { ...sourceRef, speaker: { kind: 'person', id: 'installed-person' }, derivation: 'original',
+    occurredAtMs: 1000, text: 'Use pnpm and keep answers concise.' };
+  let calls = 0, reads = 0, current = true;
+  const memorySources = {
+    resolve: async () => { reads++; return current ? [source] : []; },
+    check: async () => current,
+  };
+  const extractor = { async extract(input) {
+    calls++;
+    assert.deepEqual(input.sources, [source]);
+    return { drafts: input.slots.map(slot => ({ slotId: slot.id,
+      text: slot.id === 'tools' ? 'Use pnpm' : 'Keep answers concise',
+      evidence: [{ source: sourceRef, quote: source.text }] })), usage: { inputTokens: 23, outputTokens: 17 } };
+  } };
+  const config = { ...memoryPolicy, preset: 'reviewed', matrix: { default: {
+    ...memoryPolicy.matrix.default, formation: ['explicit'],
+  } } };
+  const openFormation = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
+    host: createNodeHost({ storageRoot: join(process.cwd(), 'formation-store') }), memoryAuthority, memorySources,
+    config: { memory: config }, slots: { 'memory-extractor': { impl: extractor } } });
+  const command = { operationId: 'installed-formation', trigger: 'explicit', sources: [sourceRef],
+    slots: ['tools', 'style'].map(id => ({ id, ...owner, origin: 'trusted-source',
+      meta: { kind: 'note', classification: { scenes: ['review'], lifecycle: 'durable' } } })) };
+  let formed = await openFormation();
+  try {
+    assert.equal((await formed.memoryCandidates.form({ operationId: 'no-signal', trigger: 'none' })).outcome, 'skipped');
+    assert.equal(calls, 0); assert.equal(reads, 0);
+    const first = await formed.memoryCandidates.form(command);
+    assert.equal(first.outcome, 'completed'); assert.equal(calls, 1);
+    assert.deepEqual(first.items.map(item => item.outcome), ['created', 'created']);
+    assert.deepEqual(first.extraction.usage, { inputTokens: 23, outputTokens: 17 });
+    assert.deepEqual(await formed.memory.list(owner), []);
+    const candidates = await formed.memoryCandidates.list(owner);
+    assert.equal(candidates.length, 2);
+    assert.ok(candidates.every(candidate => candidate.state === 'pending' && candidate.meta.approvedBy === undefined));
+    await formed.shutdown(); formed = await openFormation();
+    const replay = await formed.memoryCandidates.form(command);
+    assert.deepEqual(replay.items.map(item => item.outcome), ['replayed', 'replayed']);
+    assert.deepEqual(replay.items.map(item => item.candidate), first.items.map(item => item.candidate));
+    current = false;
+    assert.equal((await formed.memoryCandidates.form({ ...command, operationId: 'withdrawn-source' })).outcome, 'failed');
+    assert.equal(calls, 2);
+    assert.equal((await formed.memoryCandidates.list(owner)).length, 2);
+  } finally { await formed.shutdown(); }
+}
 
 async function checkInstalledCandidateSources() {
   const marker = join(process.cwd(), 'source-forgotten.json');

@@ -305,6 +305,7 @@ DEFAULT_MAX_STALLED_TURNS
 DEFAULT_MCP_ENV_ALLOWLIST
 DEFAULT_MCP_HTTP_TIMEOUT_MS
 DEFAULT_MCP_REQUEST_TIMEOUT_MS
+DEFAULT_MEMORY_FORMATION_LIMITS
 DEFAULT_MICRO_COMPACTION
 DEFAULT_MODULE_CONFIG
 DEFAULT_PARSE_LIMITS
@@ -661,6 +662,14 @@ MemoryClassification
 MemoryContextItem
 MemoryContextSelection
 MemoryEntry
+MemoryExtractionDraft
+MemoryExtractionUsage
+MemoryExtractor
+MemoryFormationInput
+MemoryFormationItem
+MemoryFormationLimits
+MemoryFormationResult
+MemoryFormationSlot
 MemoryFormationTrigger
 MemoryImportReceipt
 MemoryInput
@@ -1577,9 +1586,6 @@ export interface AgentLoopInput {
         readonly invoker: ToolInvoker;
         readonly runTool: ToolRunner;
         readonly bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
-        readonly extractMemory?: (input: {
-            readonly text: string;
-        }) => void;
         readonly reminders?: ReminderSources;
     };
     readonly guards: {
@@ -2894,6 +2900,7 @@ export interface ShutdownReceipt {
 composition/core/runtime.d.ts :: SlotImplementations
 export interface SlotImplementations {
     readonly "memory-recaller": MemoryRecaller;
+    readonly "memory-extractor": MemoryExtractor;
     readonly "model-protocol": readonly ProtocolAdapter[];
     readonly guardrail: readonly Guardrail[];
     readonly "hook-transport": HookBus;
@@ -6798,6 +6805,7 @@ export interface MemorySourceSnapshot extends MemorySourceIdentity {
 
 memory/core/candidates.d.ts :: CandidateBox
 export interface CandidateBox {
+    form(input: MemoryFormationInput): Promise<MemoryFormationResult>;
     hydrate(scopes: readonly {
         readonly scope: MemoryScope;
         readonly owner: string;
@@ -6927,6 +6935,92 @@ memory/core/export.d.ts :: RedactionNote
 export interface RedactionNote {
     readonly kind: "credential" | "absolute-path";
     readonly count: number;
+}
+
+memory/core/formation.d.ts :: DEFAULT_MEMORY_FORMATION_LIMITS
+DEFAULT_MEMORY_FORMATION_LIMITS: MemoryFormationLimits
+
+memory/core/formation.d.ts :: MemoryExtractionDraft
+export interface MemoryExtractionDraft {
+    readonly slotId: string;
+    readonly text: string;
+    readonly evidence: readonly {
+        readonly source: MemorySourceRef;
+        readonly quote: string;
+    }[];
+}
+
+memory/core/formation.d.ts :: MemoryExtractionUsage
+export interface MemoryExtractionUsage {
+    readonly inputTokens?: number;
+    readonly outputTokens?: number;
+    readonly cachedInputTokens?: number;
+}
+
+memory/core/formation.d.ts :: MemoryExtractor
+export interface MemoryExtractor {
+    extract(input: {
+        readonly operationId: string;
+        readonly trigger: MemoryFormationTrigger;
+        readonly sources: readonly MemorySourceSnapshot[];
+        readonly slots: readonly MemoryFormationSlot[];
+        readonly limits: MemoryFormationLimits;
+        readonly signal: AbortSignal;
+    }): Promise<{
+        readonly drafts: readonly MemoryExtractionDraft[];
+        readonly usage?: MemoryExtractionUsage;
+    }>;
+}
+
+memory/core/formation.d.ts :: MemoryFormationInput
+export interface MemoryFormationInput {
+    readonly operationId: string;
+    readonly trigger: MemoryFormationTrigger | "none";
+    readonly sources?: readonly MemorySourceRef[];
+    readonly slots?: readonly MemoryFormationSlot[];
+    readonly signal?: AbortSignal;
+}
+
+memory/core/formation.d.ts :: MemoryFormationItem
+export interface MemoryFormationItem {
+    readonly slotId: string;
+    readonly outcome: "created" | "replayed" | "rejected" | "unknown";
+    readonly candidate?: {
+        readonly ref: ExactRef<"memory-candidate">;
+        readonly version: number;
+    };
+    readonly code?: string;
+}
+
+memory/core/formation.d.ts :: MemoryFormationLimits
+export interface MemoryFormationLimits {
+    readonly maxSources: number;
+    readonly maxSlots: number;
+    readonly maxDrafts: number;
+    readonly maxSourceChars: number;
+    readonly maxDraftChars: number;
+    readonly timeoutMs: number;
+}
+
+memory/core/formation.d.ts :: MemoryFormationResult
+export interface MemoryFormationResult {
+    readonly operationId: string;
+    readonly outcome: "skipped" | "completed" | "partial" | "failed" | "cancelled" | "timeout" | "unavailable";
+    readonly items: readonly MemoryFormationItem[];
+    readonly extraction: {
+        readonly calls: number;
+        readonly usage?: MemoryExtractionUsage;
+    };
+    readonly code?: string;
+}
+
+memory/core/formation.d.ts :: MemoryFormationSlot
+export interface MemoryFormationSlot {
+    readonly id: string;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly origin: string;
+    readonly meta: Pick<MemoryMeta, "kind" | "classification" | "namespace" | "sessionRef" | "expiresAtMs" | "appliesWhen" | "source">;
 }
 
 memory/core/management.d.ts :: MemoryBatchItem
@@ -7546,6 +7640,7 @@ memory/core/policy.d.ts :: MemoryPolicyConfig
 export interface MemoryPolicyConfig {
     readonly version: number;
     readonly keyDomains?: readonly string[];
+    readonly formation?: Partial<MemoryFormationLimits>;
     readonly taxonomy: MemoryTaxonomy;
     readonly preset?: MemoryPreset;
     readonly matrix: Readonly<{
@@ -11511,6 +11606,7 @@ SLOT_NAMES: readonly [
     "context-pack",
     "context-compaction",
     "memory-recaller",
+    "memory-extractor",
     "tool-executor",
     "collaboration",
     "guardrail",
