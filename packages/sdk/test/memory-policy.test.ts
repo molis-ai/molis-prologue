@@ -43,6 +43,51 @@ const expectInvalid = (run: () => unknown, message?: RegExp) => {
 };
 
 describe("memory classification is App-defined data", () => {
+  it("requires an independent unclassified read grant without inventing classification or retention", () => {
+    const request = { consumer: "editor", currentScene: "build", kind: "fact" };
+    const policy = compile(config({ matrix: { default: { read: { modes: ["task", "explicit"], unclassifiedModes: ["task"], visible: { scenes: ["desk"] } } } } }));
+    expect(policy.resolveUnclassifiedRead(request)).toMatchObject({ read: { modes: ["task"] } });
+    expect(policy.resolveUnclassifiedRead(request)).not.toHaveProperty("retention");
+    expect(policy.resolveUnclassifiedRead(request)).not.toHaveProperty("classification");
+    expect(policy.resolve(context()).read.modes).toEqual([]);
+    expect(compile().resolveUnclassifiedRead(request)).toBeUndefined();
+    expect(policy.resolveUnclassifiedRead({ ...request, kind: "retired" })).toBeUndefined();
+    expect(policy.resolveUnclassifiedRead({ ...request, kind: "missing" })).toBeUndefined();
+    expectInvalid(() => compile(config({ matrix: { default: { read: { unclassifiedModes: ["resident"] as never } } } })));
+  });
+
+  it("does not ignore unknown lifecycle or extra constraints for unclassified reads", () => {
+    const grant = { read: { modes: ["explicit"] as const, unclassifiedModes: ["explicit"] as const } };
+    for (const selector of [{ lifecycles: ["temporary"] }, { extra: { region: ["west"] } }]) {
+      const policy = compile(config({ matrix: { default: grant, rows: [{ id: "constrained", selector, deniedActions: ["read"] }] } }));
+      expect(policy.resolveUnclassifiedRead({ consumer: "editor", currentScene: "build", kind: "fact" })).toBeUndefined();
+    }
+    for (const visible of [{ lifecycles: ["durable"] }, { extra: { region: ["east"] } }]) {
+      const policy = compile(config({ matrix: { default: { read: { ...grant.read, visible } } } }));
+      expect(policy.resolveUnclassifiedRead({ consumer: "editor", currentScene: "build", kind: "fact" })).toBeUndefined();
+    }
+  });
+
+  it("plans explicit unclassified reads independently but never bypasses a classification query filter", () => {
+    const policy = compile(config({ taxonomy: { ...taxonomy(), lifecycles: { values: [{ id: "old", label: "Old", enabled: false, retention: "persistent" }] } },
+      matrix: { default: { read: { modes: ["explicit"], unclassifiedModes: ["explicit"] }, budgets: { maxScanned: 7 } } } }));
+    const query = { consumer: "editor", currentScene: "build", mode: "explicit" as const };
+    expect(policy.readPlan({ ...query, filter: {} })).toMatchObject({ available: true, budgets: { maxScanned: 7 } });
+    expect(policy.readPlan({ ...query, filter: { scenes: ["build"] } }).available).toBe(false);
+    expect(policy.readPlan({ ...query, mode: "resident", filter: {} }).available).toBe(false);
+  });
+
+  it("keeps unclassified reads closed under off, explicit deny, and unknown retention requirements", () => {
+    const grant = { read: { modes: ["explicit"] as const, unclassifiedModes: ["explicit"] as const } };
+    const request = { consumer: "editor", currentScene: "build", kind: "fact" };
+    expect(compile(config({ preset: "off", matrix: { default: grant } })).resolveUnclassifiedRead(request)).toBeUndefined();
+    expect(compile(config({ matrix: { default: grant, rows: [{ id: "deny", selector: { kinds: ["fact"] }, deniedActions: ["read"] }] } })).resolveUnclassifiedRead(request)).toBeUndefined();
+    const definitions = { ...taxonomy(), lifecycles: { values: [{ id: "temporary", label: "Temporary", retention: "expiry" as const }] } };
+    for (const retention of [{ mode: "expiry" as const }, { maxTtlMs: 1000 }]) {
+      expect(compile(config({ taxonomy: definitions, matrix: { default: { ...grant, retention } } })).resolveUnclassifiedRead(request)).toBeUndefined();
+    }
+  });
+
   it("plans work before I/O without unrelated scalar categories lowering the ceiling", () => {
     const policy = compile(config({ matrix: { default: { budgets: { maxScanned: 0 } }, rows: [
       { id: "facts", selector: { kinds: ["fact"] }, budgets: { maxScanned: 9 } },

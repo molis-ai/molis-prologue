@@ -71,6 +71,8 @@ export interface MemoryPolicyRecipe {
   readonly formation?: readonly MemoryFormationTrigger[];
   readonly read?: Readonly<{
     modes?: readonly MemoryReadMode[];
+    /** Independent opt-in for missing classification; never grants resident or write access. */
+    unclassifiedModes?: readonly Exclude<MemoryReadMode, "resident">[];
     algorithm?: string;
     visible?: MemoryClassFilter;
   }>;
@@ -135,6 +137,9 @@ export interface ResolvedMemoryPolicy {
   readonly budgets: Partial<MemoryPolicyBudgets>;
   readonly retention: Readonly<{ mode: MemoryRetentionMode; maxTtlMs?: number }>;
 }
+/** Read-only permission for an existing row without inventing its class or retention. */
+export type ResolvedMemoryReadPolicy = Pick<ResolvedMemoryPolicy,
+  "appId" | "policyVersion" | "taxonomyVersion" | "matchedRows" | "usedDefault" | "read" | "budgets">;
 export interface CompiledMemoryPolicy {
   readonly appId: string;
   readonly version: number;
@@ -146,6 +151,7 @@ export interface CompiledMemoryPolicy {
   validateClassification(input: MemoryClassificationInput, purpose?: "write" | "existing"): ClassifiedMemory;
   /** Caller binds consumer/currentScene and rechecks live grants before use/commit. This is not authentication. */
   resolve(context: MemoryPolicyContext, restrictions?: readonly MemoryPolicyRecipe[]): ResolvedMemoryPolicy;
+  resolveUnclassifiedRead(context: Pick<MemoryPolicyContext, "consumer" | "currentScene"> & { readonly kind?: string }): ResolvedMemoryReadPolicy | undefined;
   /** Unknown/disabled legacy classifications remain manageable under the caller's independent authority. */
   managementActions(context: MemoryClassificationInput & { readonly consumer: string; readonly currentScene: string }, restrictions?: readonly MemoryPolicyRecipe[]): readonly MemoryPolicyAction[];
   /** Computes a conservative shared work ceiling before any retrieval I/O. */
@@ -281,7 +287,7 @@ function intersect(left: MemoryPolicyRecipe, right: MemoryPolicyRecipe): MemoryP
     actions: intersection(left.actions, right.actions),
     deniedActions: [...new Set([...(left.deniedActions ?? []), ...(right.deniedActions ?? [])])],
     formation: intersection(left.formation, right.formation),
-    read: clean({ modes: intersection(left.read?.modes, right.read?.modes), algorithm: left.read?.algorithm ?? right.read?.algorithm, visible: mergeFilter(left.read?.visible, right.read?.visible) }),
+    read: clean({ modes: intersection(left.read?.modes, right.read?.modes), unclassifiedModes: intersection(left.read?.unclassifiedModes ?? [], right.read?.unclassifiedModes ?? []), algorithm: left.read?.algorithm ?? right.read?.algorithm, visible: mergeFilter(left.read?.visible, right.read?.visible) }),
     write: clean({
       classes: mergeFilter(left.write?.classes, right.write?.classes),
       approval: left.write?.approval === "person" || right.write?.approval === "person" ? "person" : left.write?.approval ?? right.write?.approval,
@@ -425,8 +431,9 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
       if (recipe.formation.length > 0 && assembly.extractorAvailable !== true) invalid("extractor unavailable");
     }
     if (recipe.read !== undefined) {
-      object(recipe.read, ["modes", "algorithm", "visible"], "read");
+      object(recipe.read, ["modes", "unclassifiedModes", "algorithm", "visible"], "read");
       if (recipe.read.modes !== undefined) list(recipe.read.modes, "read.modes", MODES.length, MODES);
+      if (recipe.read.unclassifiedModes !== undefined) list(recipe.read.unclassifiedModes, "read.unclassifiedModes", 2, ["explicit", "task"]);
       if (recipe.read.algorithm !== undefined) {
         id(recipe.read.algorithm, "read.algorithm");
         if (!assembly.recallAlgorithms?.includes(recipe.read.algorithm)) invalid(`recall algorithm ${recipe.read.algorithm} unavailable`);
@@ -504,11 +511,18 @@ function planRead(matrix: CompiledMatrix, context: Parameters<CompiledMemoryPoli
   const recipes = rows.map((one) => one.recipe);
   // Unless one rule covers the whole request, an uncovered default region may exist.
   if (config.matrix.default !== undefined && !rows.some(({ row }) => covers(row.selector))) recipes.push(defaultRecipe);
-  const eligible = recipes.filter((recipe) => actionsOf(recipe).includes("read") && recipe.read?.modes?.includes(context.mode)
-    && possible({ ...recipe.read.visible, scenes: recipe.read.visible?.scenes ?? [context.currentScene] }));
-  const available = config.preset !== "off" && scene.enabled !== false && eligible.length > 0
-    && filter.scenes!.length > 0 && filter.kinds!.length > 0 && filter.lifecycles!.length > 0
+  const classified = filter.scenes!.length > 0 && filter.kinds!.length > 0 && filter.lifecycles!.length > 0
     && Object.values(filter.extra ?? {}).every((values) => values.length > 0);
+  const eligible: Pick<MemoryPolicyRecipe, "read" | "budgets">[] = classified ? recipes.filter((recipe) => actionsOf(recipe).includes("read") && recipe.read?.modes?.includes(context.mode)
+    && possible({ ...recipe.read.visible, scenes: recipe.read.visible?.scenes ?? [context.currentScene] })) : [];
+  if (context.mode !== "resident" && context.filter.scenes === undefined && context.filter.lifecycles === undefined && Object.keys(context.filter.extra ?? {}).length === 0) {
+    // Kind is the only known classification dimension: no Cartesian expansion or invented defaults.
+    for (const kind of filter.kinds!) {
+      const read = resolveUnclassifiedRead(matrix, { ...context, kind });
+      if (read?.read.modes.includes(context.mode)) eligible.push(read);
+    }
+  }
+  const available = config.preset !== "off" && scene.enabled !== false && eligible.length > 0;
   const keys = ["maxScanned", "maxCandidates", "maxItems", "maxChars", "timeoutMs"] as const;
   const budgets = Object.fromEntries(keys.map((key) => {
     const value = available ? Math.min(...eligible.map((one) => one.budgets?.[key] ?? Infinity)) : 0;
@@ -649,6 +663,29 @@ function resolvePolicy(matrix: CompiledMatrix, context: MemoryPolicyContext, res
   });
 }
 
+function resolveUnclassifiedRead(matrix: CompiledMatrix, context: Parameters<CompiledMemoryPolicy["resolveUnclassifiedRead"]>[0]): ResolvedMemoryReadPolicy | undefined {
+  const { definition: { config }, appId, compiledRows, defaultRecipe } = matrix;
+  id(context.consumer, "trusted consumer"); id(context.currentScene, "trusted currentScene");
+  if (config.preset === "off" || !config.taxonomy.scenes.values.some((one) => one.id === context.currentScene && one.enabled !== false)
+    || !config.taxonomy.kinds.values.some((one) => one.id === context.kind && one.enabled !== false)) return undefined;
+  const matches = compiledRows.filter(({ row }) => (row.selector.consumers === undefined || row.selector.consumers.includes(context.consumer))
+    && (row.selector.scenes === undefined || row.selector.scenes.includes(context.currentScene))
+    && (row.selector.kinds === undefined || row.selector.kinds.includes(context.kind!)));
+  // A missing dimension cannot prove a potentially applicable restriction is irrelevant.
+  if (matches.some(({ row }) => row.selector.lifecycles !== undefined || Object.keys(row.selector.extra ?? {}).length > 0)) return undefined;
+  const recipes = matches.length > 0 ? matches.map((one) => one.recipe) : config.matrix.default === undefined ? [] : [defaultRecipe];
+  if (recipes.length === 0 || recipes.some((recipe) => recipe.read?.visible?.lifecycles !== undefined
+    || Object.keys(recipe.read?.visible?.extra ?? {}).length > 0 || recipe.retention?.mode !== undefined || recipe.retention?.maxTtlMs !== undefined)) return undefined;
+  const result = recipes.slice(1).reduce(intersect, recipes[0]!);
+  if (!actionsOf(result).includes("read") || (result.read?.visible?.kinds !== undefined && !result.read.visible.kinds.includes(context.kind!))) return undefined;
+  const modes = (result.read?.unclassifiedModes ?? []).filter((mode) => result.read?.modes?.includes(mode));
+  if (modes.length === 0) return undefined;
+  return copy({ appId, policyVersion: config.version, taxonomyVersion: config.taxonomy.version,
+    matchedRows: matches.map(({ row }) => row.id).sort(), usedDefault: matches.length === 0,
+    read: { modes, ...(result.read?.algorithm === undefined ? {} : { algorithm: result.read.algorithm }),
+      visible: result.read?.visible?.kinds === undefined ? {} : { kinds: result.read.visible.kinds } }, budgets: result.budgets ?? {} });
+}
+
 export function compileMemoryPolicy(input: MemoryPolicyConfig, requestedAssembly: MemoryPolicyAssembly): CompiledMemoryPolicy {
   const assembly = validateAssembly(requestedAssembly);
   const definition = definePolicy(input, assembly);
@@ -664,6 +701,7 @@ export function compileMemoryPolicy(input: MemoryPolicyConfig, requestedAssembly
       maxScanRecords: definition.limits.maxScanRecords, maxBatchItems: definition.limits.maxBatchItems }),
     validateClassification: (value: MemoryClassificationInput, purpose?: "write" | "existing") => validateClassification(definition, value, purpose),
     readPlan: (context: Parameters<CompiledMemoryPolicy["readPlan"]>[0]) => planRead(matrix, context),
+    resolveUnclassifiedRead: (context: Parameters<CompiledMemoryPolicy["resolveUnclassifiedRead"]>[0]) => resolveUnclassifiedRead(matrix, context),
     managementActions(context: MemoryClassificationInput & { readonly consumer: string; readonly currentScene: string }, restrictions: readonly MemoryPolicyRecipe[] = []): readonly MemoryPolicyAction[] {
       id(context.consumer, "trusted consumer"); id(context.currentScene, "trusted currentScene");
       const value: ClassifiedMemory = { kind: context.kind ?? "", classification: {

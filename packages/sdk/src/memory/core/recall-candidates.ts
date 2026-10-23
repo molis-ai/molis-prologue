@@ -3,7 +3,7 @@ import { memoryAccessTarget, type MemoryAccess } from "./access.js";
 import { decodeMemoryRow, type MemoryEntry, type MemoryRowStore } from "./memory-record.js";
 import type { MemoryRecords } from "./memory-storage.js";
 import type { MemoryRecallFilter, MemoryRecallLimits, MemoryRecallReference, RecallQuery, RecallResult } from "./memory-recall.js";
-import type { ResolvedMemoryPolicy } from "./policy.js";
+import type { ResolvedMemoryReadPolicy } from "./policy.js";
 import { emptyRecallCost, normalizeRecall, RecallWindow } from "./recall-reader.js";
 
 function matchesFilter(entry: MemoryEntry, filter: MemoryRecallFilter): boolean {
@@ -19,7 +19,7 @@ function matchesFilter(entry: MemoryEntry, filter: MemoryRecallFilter): boolean 
 }
 
 type ScanCost = Awaited<ReturnType<NonNullable<MemoryRowStore["scan"]>>>["cost"];
-export interface RecallCandidate { readonly entry: MemoryEntry; readonly policy: ResolvedMemoryPolicy }
+export interface RecallCandidate { readonly entry: MemoryEntry; readonly policy: ResolvedMemoryReadPolicy }
 
 /** Controlled business reader. It never delegates to management or whole-store hydrate. */
 export class RecallReader {
