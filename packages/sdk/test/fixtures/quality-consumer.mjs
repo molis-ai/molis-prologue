@@ -130,5 +130,24 @@ try {
   assert.deepEqual(paused.total, { kind: 'exact', value: 1 });
   const remaining = await runtime.memory.page({ ...owner, limit: 10, scanLimit: 10 });
   assert.deepEqual(remaining.total, { kind: 'exact', value: 2 });
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination and fixed batch reopen passed.');
+  const disabled = await runtime.memory.disable(first.ref, 'person opted out', {
+    expectedVersion: paused.items[0].version, operationId: 'installed-disable',
+  });
+  assert.equal(disabled.paused, undefined);
+  const edited = await runtime.memory.update(first.ref, { text: 'edited' }, {
+    expectedVersion: disabled.version, operationId: 'installed-disabled-edit',
+  });
+  assert.deepEqual(edited.disabled, disabled.disabled);
+  await runtime.shutdown();
+  runtime = await open();
+  const disabledPage = await runtime.memory.page({ ...owner, filter: { states: ['disabled'] } });
+  assert.deepEqual(disabledPage.items.map(entry => entry.ref.id), [first.ref.id]);
+  const reader = runtime.bindMemory({ consumer: 'reader', currentScene: 'review', purpose: 'task' }).memory;
+  await assert.rejects(reader.get(first.ref, { readMode: 'explicit' }), { code: 'MEMORY_SCOPE_DENIED' });
+  const resumed = await runtime.memory.resume(first.ref, {
+    expectedVersion: edited.version, operationId: 'installed-resume',
+  });
+  assert.equal(resumed.disabled, undefined);
+  assert.equal((await reader.get(first.ref, { readMode: 'explicit' })).text, 'edited');
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch and disable/resume reopen passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }

@@ -126,6 +126,8 @@ export interface MemoryStore {
   setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryEntry>;
   /** 暂停：还在，不召回。 */
   pause(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
+  /** 显式停用；只有 resume 可以重新启用，编辑和改类不改变停用状态。 */
+  disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
   resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
   /** 先墓碑。**不是只在列表里藏起来**——召回也不再命中。 */
   remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
@@ -213,6 +215,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       update: async (ref, change, options) => writes.enqueue(ref, { kind: "update", change }, options),
       setMeta: async (ref, meta, options) => writes.enqueue(ref, { kind: "setMeta", meta }, options),
       pause: async (ref, reason, options) => writes.enqueue(ref, { kind: "pause", reason }, options),
+      disable: async (ref, reason, options) => writes.enqueue(ref, { kind: "disable", reason }, options),
       resume: async (ref, options) => writes.enqueue(ref, { kind: "resume" }, options),
       remove: async (ref, options) => writes.enqueue(ref, { kind: "remove" }, options),
       purge: async (ref, options) => writes.purge(ref, options),
