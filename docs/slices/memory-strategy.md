@@ -189,6 +189,20 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 **验收与文件主人。** 覆盖多页、空匹配页、末条删除后续页、同存储重启、篡改/跨 kind 游标、跨 owner/namespace 不泄漏、真实底层成本、到期/撤权、并发版本冲突、固定预览后新增不受影响、批次中途取消及不明提交。真实 Node 磁盘、原生 Rust Storage、Tauri 适配边界和干净安装 SDK 均验证；不以 Mock 代替原生分页。Host 执行位拥有 node-storage/tauri-storage/testing memory-storage、原生 storage/command 和定向测试；管理执行位拥有 memory/core/management 与其测试；统筹拥有 Registry、scope、共享类型/装配/导出、文档及最终质量门。本片不调用外部模型，不操作真实 Home。
 
+### S1 停用与恢复（独立交付）
+
+消费 App 必须区分「依据待复核而暂停」和「用户或策略主动停用」。本片沿用同一 Memory 写主人、领域版本、Host CAS 与管理入口，补 `disable(ref, reason, options)`；不以 paused 代替 disabled，也不新增状态表或另一条恢复写链。对应消费验收 MEM-04、MEM-15、MEM-28、MEM-29、MEM-34、MEM-40 的状态部分。
+
+持久条目以现有 paused 和新增 disabled 的互斥记录表示非 active 状态，二者都含有界原因及可信时刻；没有非 active 记录时为 active，墓碑仍优先。disable 可以从 active 或 paused 进入 disabled；pause 不得把 disabled 降成 paused；只有显式 resume 能从 disabled 恢复。正文修改、改类和 key 替换保留当前停用状态，不能借这些写入恢复任务读取。resume 重新检查当前分类、期限、授权和不可变 key，使用调用方的 expectedVersion 和 operationId；过期、撤权或陈旧观察失败时不推进持久版本。删除清除两种状态的说明，避免保留已遗忘内容。
+
+Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不能写成旧 shape，也不能同时保留 paused/disabled。真实旧 shape5 writer 读取 shape6 必须拒绝，不用双写字段声称安全降级。现有 Molis 停用状态的采用与 ledger 严格版本升级由后续接入片负责，本片不操作存量 Home。
+
+管理 page 的状态过滤、固定 preview/mutateBatch 同步支持 disabled/disable；任务 get/list/recall、pinned 和 Context 重读不能返回 disabled 正文，管理读取仍能查看与删除。沿用现有 reason 大小界，不另加产品阈值。暂停与停用的意义是硬合同，App 决定何时发命令，用户界面归 Molis。
+
+验证覆盖公开入口状态转换、状态保持、陈旧版本/并发、取消、到期与实时撤权、固定批量、真实 Node 持久化重启和旧 writer 拒绝。允许路径为 memory/core 的记录/修改/读取/授权/管理与定向测试；统筹负责 memory.ts 公开入口、API 快照、模块 Contract、唯一队列和最终质量门。不实现 SDK 历史恢复、候选 TTL/来源屏障、提炼槽或召回预算；这些仍是后续 P0 的必要项，不因本片交付而省略。
+
+2026-10-23 工程验证：完整 `pnpm quality` 通过，包含类型/build/API/结构与质量门、67 文件 679 项稳定回归、干净安装公开 SDK 的真实 Node/本地 HTTP，以及 Rust fmt/clippy；Memory 定向 15 文件 219 项通过，其中状态新增 20 项。另以保存的 shape5 SDK 包创建旧条目，再由 shape6 包停用：旧包 hydrate/update/同键 write/purge 全部 `REGISTRY_SHAPE_AHEAD`、Host commit 为零；新包重启后仍停用，显式 resume 到 version 3。首轮沙箱真实 HTTP 监听被 `EPERM` 拒绝，保留失败日志，改在获准的本机环境完成同一检查，未放宽测试。使用 Node 24.19.0/pnpm 11.9.0，Node 与声明 24.14.0 有版本差异。本片尚不证明 Molis 接入、真实模型收益或用户验收；SDK 导出 v1 的既有字段范围保持，完整分类/状态导出合同仍按 P1 处理，Molis 现有导入导出能力须在接入片保留。
+
 ### S1 并行职责：分类与策略计算
 
 分类载体为 `meta.classification = { scenes: string[], lifecycle: string, extra? }`，类型继续只存 `meta.kind`。字典声明 scenes/kinds/lifecycles 与可选维度的稳定 ID、label、enabled/default，生命周期值映射 session/expiry/persistent；附加维度声明 one/many。显示名变化不换 ID。停用值退出任务读取、形成、新保存和晋升，原件仍可授权管理读取、删除或由人改类；不自动删除或映射成 common。未知存量分类不暗填默认。

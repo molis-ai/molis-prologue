@@ -120,7 +120,7 @@ export class MemoryReads {
         } catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
       }
       const entries = authorized.filter((entry) =>
-        entry.paused === undefined
+        entry.paused === undefined && entry.disabled === undefined
         && (entry.meta.expiresAtMs === undefined || entry.meta.expiresAtMs > now)
         && (query.kinds === undefined || (entry.meta.kind !== undefined && query.kinds.includes(entry.meta.kind))));
       // 给了一段话、没给关键词：这一册来切（中文按两字），回执写明切法。
