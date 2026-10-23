@@ -278,7 +278,29 @@ export interface Session extends SessionInputs {
   purge(preview: PurgePreview): Promise<void>;
 }
 
+/** Session-owned, Runtime-local invalidation; persisted state remains the only state authority. */
+export function createSessionLifecycle() {
+  const sessions = new Map<string, { generation: number; pending: number }>();
+  const control = (id: string) => {
+    let held = sessions.get(id);
+    if (held === undefined) { held = { generation: 0, pending: 0 }; sessions.set(id, held); }
+    return held;
+  };
+  return Object.freeze({
+    capture(ref: ExactRef<"session">): () => boolean {
+      const held = control(ref.id), generation = held.generation, available = held.pending === 0;
+      return () => available && held.pending === 0 && held.generation === generation;
+    },
+    begin(id: string): () => void {
+      const held = control(id);
+      held.generation++; held.pending++;
+      return () => { held.generation++; held.pending--; };
+    },
+  });
+}
+
 export interface SessionDeps {
+  readonly lifecycle: ReturnType<typeof createSessionLifecycle>;
   /** Runtime lifecycle fence for caller-initiated mutations. Settlement has its own drain. */
   readonly assertMutable?: () => void;
   /** Runtime excludes recovery while the initial record is being committed. */
@@ -898,13 +920,13 @@ function makeSession(
     },
 
     async archive(): Promise<void> {
-      assertNotPurged("archived");
-      await persist("archived");
+      const finish = deps.lifecycle.begin(seed.id);
+      try { assertNotPurged("archived"); await persist("archived"); } finally { finish(); }
     },
 
     async restore(): Promise<void> {
-      assertNotPurged("restored");
-      await persist("active");
+      const finish = deps.lifecycle.begin(seed.id);
+      try { assertNotPurged("restored"); await persist("active"); } finally { finish(); }
     },
 
     entries: annotations.entries,
@@ -963,19 +985,22 @@ function makeSession(
     },
 
     async purge(preview: PurgePreview): Promise<void> {
-      deps.assertMutable?.();
-      if (preview.sessionRef.id !== seed.id) {
-        throw createPrologueError("SESSION_NOT_ACTIVE", "That purge preview is for another session.");
-      }
-      // 过期预览不能拿来真删：中间状态变过就作废，让调用方重新看一遍。
-      if (preview.atVersion !== version) {
-        throw createPrologueError(
-          "SESSION_PURGE_PREVIEW_STALE",
-          "This session changed after the purge preview; look at it again before purging.",
-        );
-      }
-      purging = true;
+      const finish = deps.lifecycle.begin(seed.id);
+      let entered = false;
       try {
+        deps.assertMutable?.();
+        if (preview.sessionRef.id !== seed.id) {
+          throw createPrologueError("SESSION_NOT_ACTIVE", "That purge preview is for another session.");
+        }
+        // 过期预览不能拿来真删：中间状态变过就作废，让调用方重新看一遍。
+        if (preview.atVersion !== version) {
+          throw createPrologueError(
+            "SESSION_PURGE_PREVIEW_STALE",
+            "This session changed after the purge preview; look at it again before purging.",
+          );
+        }
+        purging = true;
+        entered = true;
         await Promise.allSettled([...progressCommits, ...pendingCommits.values()]);
         deps.assertMutable?.();
         if (!seed.ephemeral) {
@@ -1017,7 +1042,8 @@ function makeSession(
         startedRunIds.clear();
         state = "purged";
       } finally {
-        if (state !== "purged") {
+        finish();
+        if (entered && state !== "purged") {
           purging = false;
         }
       }

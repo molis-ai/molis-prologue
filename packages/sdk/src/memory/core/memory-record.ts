@@ -4,7 +4,7 @@ import type { MemoryClassification } from "./policy.js";
 import { assertStoredBusinessIdentity } from "./business-key.js";
 
 /** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
-export const MEMORY_ROW_SHAPE = 7;
+export const MEMORY_ROW_SHAPE = 8;
 
 /**
  * 一条记忆能被谁看见。
@@ -224,7 +224,7 @@ export interface StoredMemory {
   readonly lastOperation?: {
     readonly id: string;
     readonly expectedVersion: number;
-    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "remove" | "purge" | "cancelCandidate";
+    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "renew" | "remove" | "purge" | "cancelCandidate";
     readonly input: string;
   };
 }
@@ -395,11 +395,21 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
   const op = row.lastOperation;
   if (op !== undefined && (typeof op?.id !== "string" || !op.id.trim() || !Number.isSafeInteger(op.expectedVersion)
     || op.expectedVersion < (["create", "cancelCandidate"].includes(op.kind) ? 0 : 1) || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
-    || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "remove", "purge", "cancelCandidate"].includes(op.kind)
+    || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "renew", "remove", "purge", "cancelCandidate"].includes(op.kind)
+    || (op.kind === "renew" && (stored.shape < 8 || row.tombstoned))
     || (op.kind === "disable" && stored.shape < 6)
     || (op.kind === "cancelCandidate" && (stored.shape < 7 || (op.expectedVersion === 0 && !row.tombstoned)))
     || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined || stored.shape < 5)))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid last operation.");
+  }
+  if (op?.kind === "renew") {
+    let command: { kind?: unknown; expiresAtMs?: unknown } | null;
+    try { command = JSON.parse(op.input); } catch { command = null; }
+    if (command === null || typeof command !== "object" || Object.keys(command).some(key => !["kind", "expiresAtMs"].includes(key))
+      || command.kind !== "renew" || !Number.isSafeInteger(command.expiresAtMs) || (command.expiresAtMs as number) < 0
+      || command.expiresAtMs !== row.meta?.expiresAtMs) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored renewal does not match its expiry.");
+    }
   }
   if (op?.kind === "cancelCandidate") assertCancellationIdentity(row, op);
   await assertStoredBusinessIdentity(row, stored.shape);

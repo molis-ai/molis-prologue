@@ -557,3 +557,30 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 查询 filter 的 scenes/lifecycles/extra 始终严格匹配，缺字段即不命中；namespace/kind 仍按原值匹配。只读策略投影复用现 resolved read/budgets/版本字段，不伪造 classification 或 retention.mode。真实 expiresAt/sessionRef、appliesWhen、paused/disabled/tombstone 与当前授权沿统一 access 门；无期限不补长期分类，有期限不抹除或续期。readPlan 在首次 I/O 前纳入同一显式许可和共同计算上限，最终 Context/Run 继续 canonical 重读、整批授权、版本 fence、共享字符/token 预算及现有回执。
 
 允许路径为 memory/core policy/access/read/recall 的现职责与必要只读类型投影、候选形成消费已验证策略的类型收窄、公开 API 快照、模块 README/本合同/执行队列及专项和干净包测试；不改 Molis、不新增存储形状、槽、索引或执行链。验收走真实旧 753d 生成数据→显式采用→重开、公开 task/explicit 有界 recall/Context/本机 HTTP Agent Run；正文、meta/ref/version 保留。覆盖缺 opt-in、resident、分类过滤、未知/停用 kind、classified deny、未知限制、跨 owner/namespace、applies/期限/Session/状态、撤权/并发版本变化、混合预算及零写。脚本 Provider 只证明发送边界，不冒充模型收益或用户验收。
+
+
+## S1 到期正式记忆的明确续期
+
+本片落实既定 P0 的“本人对原 ref/版本明确决定新绝对期限”，引用写入与召回需求、本文统一写门及 memory README。消费 App 从原条目管理页取得本人决定，经现受保护 change/adapter 调用 `memory.renew(ref, expiresAtMs, { expectedVersion, operationId, signal? })`；SDK 不接收自报本人身份，管理身份与 save grant 仍由 App 的可信绑定提供。Molis 产品接线另片交付，本片不修改消费仓库。
+
+续期只适用于有原绝对期限且已到期的正式条目。新期限必须是有限的非负整数、晚于可信当前时间及原期限；不接受 null、默认时长或清除期限。写入复用 MemoryMutations、原记录 CAS 和最终提交 fence，原 ref、正文、origin、tags、owner、namespace、key、分类、Session、来源、创建时间与 paused/disabled 均保持，仅 expiresAtMs、领域版本和更新时间变化。raw active 且仅因期限不可读的条目，在明确续期后可重新读取；paused/disabled 不被恢复，墓碑不重建。普通 update/setMeta/resume、候选接受/晋升、读取、历史恢复与撤销没有此例外。
+
+续期内部只豁免 before 的旧期限，新的 target 期限、当前分类/保留策略（包括从原 createdAtMs 计算的 maxTtlMs）、owner/namespace、可信且 active 的原 Session、管理用途与当前 save 授权仍在异步检查后及最终提交前求交。task 调用拒绝。取消、撤权、Session 失效或新期限在等待中到期均不能提交；已发生写入不伪称零副作用。保持原操作输入和 expectedVersion，完全相同重试只返回可确认的原结果，不重新计算期限；重试时新期限已过仍受正常期限拒绝，后继编辑导致冲突，不自动改用新版本重做。
+
+存储沿原单条 lastOperation 加 renew 命令，正式 shape 升为 8；新 reader 接受既有 shape 1–7，旧 shape 内的 renew 非法，未知 kind 继续拒绝。支持的旧 shape 7 reader/writer 对 shape 8 明确拒绝，不加迁移账本、兼容写旁路或历史正文副本；任意绕过 App 使用更早 SDK 的既有限制不变。批量命令显式排除 renew；不扩大到候选或消费 App 的 Session 管理。
+
+硬边界是原身份、CAS、当前授权/取消和单一写主人，不可配置。复用现 Host/authority 可替换口，不增槽；期限值、保留上限和管理入口由 App 决定，时间选择与确认留给用户界面。允许路径为 memory/core 的 memory、memory-mutations、access、memory-record、management，模块 README、本合同/执行队列、现有 Memory live 回归与公开 API 生成快照。无新状态库、后台任务或阈值。
+
+验收沿公开 Runtime 与真实 Node 临时存储：到期续期、三个 raw state、重启保持、原操作重放/换期限拒绝、并发 CAS、丢回执后重启、取消/撤权/Session 变化/等待到期零提交、无期限/非法期限/保留上限/任务及跨身份拒绝、墓碑拒绝；普通编辑到期拒绝保持，旧 shape 解码与真实旧包拒写另核。定向命令为 `pnpm exec vitest run packages/sdk/test/memory-state-lifecycle.live.test.ts packages/sdk/test/memory-mutation.live.test.ts packages/sdk/test/memory-adoption.live.test.ts packages/sdk/test/memory-unclassified-read.live.test.ts --maxWorkers=1`，随后由统筹排 build、API 快照、质量与干净包验证。本片准备期间不运行构建、测试全量或浏览器；没有实际执行的验证不记通过。
+
+### Session 最终失效边界
+
+每个 Runtime 装配一份由 Session 主人拥有的生命周期控制，所有 create/open/recovery 句柄经同一 SessionDeps 共用。按 Session id 只保留单调 generation 与在途转换计数，不复制或缓存持久 active/archived/purged 状态。archive/restore/purge 一开始即使旧 proof 失效并计数，成功或失败结束再次使旧 proof 失效并释放本次计数；转换中不能取得可用的 active proof，archive→restore 不会让旧 proof 复活。
+
+Memory 在异步 Session 状态读取之前取得同一 proof，仍读取持久状态确认 active；该 proof 跨越当前授权和时钟等待，最终同步 fence 必须检查，不依赖 App 是否提供 assertCurrent。manage-read/delete 保持现有例外。Session 状态、授权和 Memory 提交仍属于不同主人：本 Runtime 内失效受同步 fence 保护，重启或另一 Runtime 用持久观察确认已完成状态；不承诺跨 Runtime/进程的全时线性化。
+
+本片补充允许 session/core/session.ts、core/index.ts、Session README、composition/core/assemble-domains.ts 与现有 SessionDeps 必要接线；不新增持久表、Host 协议或公开 MemorySessionState 签名。真实 Node 回归覆盖时钟屏障中归档、另一句柄归档/清除、在途转换、新旧 proof、失败后的新读恢复，以及重启和另一 Runtime 的持久观察；未运行 build/quality/浏览器不得宣称其通过。
+
+公开独立 `createMemoryStore` 的 `MemoryStandaloneBinding.sessionState` 继续只提供 App 的异步状态观察，签名与既有行为保持；它不经过 Runtime 的 Session 主人，也不承诺上述同 Runtime 的最终失效 fence。只有 Runtime 装配路径注入内部 proof，且该路径必须统一注入，不能静默退回 standalone 观察语义。
+
+本片当前工程证据（2026-10-24）：真实 Node 定向 `memory-state-lifecycle.live`、`session-lifecycle.live`、`session-lifecycle` 共 86/86 通过，完整 SDK 源码与测试 noEmit 通过，独立深度源码评审未发现确定阻塞。原时钟屏障中的归档反例先红后绿，失败日志保留。整体 build、公开 API 生成快照、quality、旧 shape 7 包实际拒绝和干净消费包仍待执行；本片先以 Draft 进入审查，未满足合并条件，不代表 Molis 入口或完整 P0 验收。

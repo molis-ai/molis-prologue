@@ -92,11 +92,11 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const result = await first.maintenance.adoptStorage(request("memory", { classify: (record: MemoryAdoptionRecord) => {
       seen.push(record); return { scenes: ["legacy"], lifecycle: "expires" };
     } }));
-    expect(result).toMatchObject({ outcome: "completed", exhausted: true, issues: [], items: [{ version: 4, fromShape: 2, toShape: 7, outcome: "adopted" }] });
+    expect(result).toMatchObject({ outcome: "completed", exhausted: true, issues: [], items: [{ version: 4, fromShape: 2, toShape: 8, outcome: "adopted" }] });
     expect(seen).toHaveLength(1); expect(JSON.stringify(seen)).not.toContain("private evidence");
     expect(JSON.stringify(seen)).not.toContain(old.text); expect(JSON.stringify(seen)).not.toContain("original idempotent input");
     const adopted = await stored(first.runtime, "memory", id);
-    expect(adopted.row?.metadata.shape).toBe(7);
+    expect(adopted.row?.metadata.shape).toBe(8);
     expect(adopted.value).toEqual({ ...old, meta: { ...old.meta, classification: { scenes: ["legacy"], lifecycle: "expires" } } });
     await first.runtime.shutdown();
     const reopened = await ready({ root: first.root });

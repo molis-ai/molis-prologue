@@ -1,5 +1,6 @@
 export {
   createSession,
+  createSessionLifecycle,
   importSession,
   openSession,
   type Injection,
