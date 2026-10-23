@@ -357,6 +357,14 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 
 2026-10-23 工程验证：完整 `pnpm quality` 通过，包含类型/build/API/结构与质量门、67 文件 679 项稳定回归、干净安装公开 SDK 的真实 Node/本地 HTTP，以及 Rust fmt/clippy；Memory 定向 15 文件 219 项通过，其中状态新增 20 项。另以保存的 shape5 SDK 包创建旧条目，再由 shape6 包停用：旧包 hydrate/update/同键 write/purge 全部 `REGISTRY_SHAPE_AHEAD`、Host commit 为零；新包重启后仍停用，显式 resume 到 version 3。首轮沙箱真实 HTTP 监听被 `EPERM` 拒绝，保留失败日志，改在获准的本机环境完成同一检查，未放宽测试。使用 Node 24.19.0/pnpm 11.9.0，Node 与声明 24.14.0 有版本差异。本片尚不证明 Molis 接入、真实模型收益或用户验收；SDK 导出 v1 的既有字段范围保持，完整分类/状态导出合同仍按 P1 处理，Molis 现有导入导出能力须在接入片保留。
 
+#### 过期条目的管理停用
+
+消费 App 的到期维护需要将已过期条目标为 disabled，当前 pause / disable 被普通修改的期限门拒绝。本刀只修正式条目的这两项已有命令：management 用途、原 save 策略与当前 App grant 仍全部成立时，可以减少可用性；只豁免目标已到期，不清除/延长 expiresAtMs、不替换正文或分类、不恢复读取。resume、update、setMeta、业务 key replace 仍按当前期限拒绝。Session 当前性、scope/owner/namespace、内容门、expectedVersion/operationId、取消与最终提交前撤权检查保持。新状态及同操作重放沿同一 Memory 写主人和 Host CAS，不增加公开参数、shape、授权动作、状态表或后台任务。
+
+硬边界是只读入原 canonical 身份、保留期限与现授权；App 决定何时请求暂停/停用，用户界面与维护调度仍归 App，不新增配置或槽。允许改 memory/core/access.ts 与 memory-mutations.ts、现模块 Contract/本短合同/执行队列、状态真实 Node 测试和干净包消费者。验收覆盖到期 pause/disable 后重启、期限不变且不召回、普通改写/恢复拒绝、scope/namespace/撤权/取消与旧版本零写，以及已提交同操作不重写。只用隔离 Node 存储，不调用付费模型、不操作真实 Home。
+
+2026-10-23 工程验证：新增真实 Node 反例修前 7 项失败，修后状态 27 项通过；访问、管理、业务 key、普通修改、候选期限/来源/决定、晋升与 Run 投影共 10 文件 218 项通过。完整 `pnpm quality` exit 0，包含类型、构建、API 快照、结构/粒度、68 文件 684 项稳定回归、干净安装公开入口和 Rust fmt/clippy。安装包实际验证到期 pause/disable、重启状态/原期限保留、同 op 重放以及恢复/清 TTL/任务读取拒绝。Node 24.19.0 与仓库声明 24.14.0 不同，pnpm 11.9.0；无付费模型、真实 Home 或消费 App 实操，不以工程证据宣称 Memory P0 完成。
+
 ### S2 前置：候选自身期限（独立交付）
 
 候选是否仍可决定，和接受后正式记忆采用哪种保留期限，是两个已有事实。accept、promote、settleInto 必须先按可信 Host 当前时刻检查持久候选自身 expiresAt，不能用修改后的 meta 或目标条目的长期期限替代该检查。对应 MEM-21、MEM-29、MEM-34。候选缺省期限仍由 App 决定，SDK 不猜 14 天，也不新增第二个 TTL 字段。
