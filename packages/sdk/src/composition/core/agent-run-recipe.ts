@@ -146,6 +146,7 @@ function freezeAgentMemory(
       });
   const runMemory = memoryFact.recall ? bindRunMemory({
     consumer: memoryFact.consumer!, currentScene: memoryFact.currentScene!, purpose: "task", sessionRef: session.ref,
+    ...(memoryFact.facts === undefined ? {} : { facts: memoryFact.facts }),
   }, config.memory) : undefined;
   return { resolved, runMemory };
 }

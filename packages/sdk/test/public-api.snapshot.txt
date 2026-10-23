@@ -1789,6 +1789,7 @@ export interface AgentStartInput {
     readonly memory?: {
         readonly consumer?: string;
         readonly currentScene?: string;
+        readonly facts?: MemoryCallerContext["facts"];
         readonly readMode?: "explicit" | "task";
         readonly resident?: readonly MemoryRecallReference[];
         readonly task?: boolean;
@@ -1881,6 +1882,7 @@ export interface FrozenStart {
     readonly memory: {
         readonly consumer?: string;
         readonly currentScene?: string;
+        readonly facts?: MemoryCallerContext["facts"];
         readonly readMode?: "explicit" | "task";
         readonly resident?: readonly MemoryRecallReference[];
         readonly task?: boolean;

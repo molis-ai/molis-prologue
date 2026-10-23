@@ -1,4 +1,4 @@
-import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
+import { freezeStart, isToolAllowed, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { createPrologueError, fingerprintText, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
@@ -33,6 +33,30 @@ const BOARD_TOOLS = ["board-read", "board-report"] as const;
 function childStartKey(board: string, step: string): string {
   const plain = `${board}.${step}`;
   return plain.length <= 120 ? plain : `${board}.~${fingerprintText(step)}${step.length.toString(16)}`;
+}
+/** Build the child's complete start permission recipe from the parent's frozen ceiling. */
+function childStartInput(runtime: Runtime, parent: FrozenStart, input: {
+  readonly idempotencyKey: string;
+  readonly characterRef?: ExactRef<"character">;
+  readonly permissions: ReturnType<typeof intersectPermissions>;
+  readonly sandbox?: AgentStartInput["sandbox"];
+  readonly grantedTools: readonly string[];
+}): AgentStartInput {
+  const reads = parent.memory.facts !== undefined && parent.memory.recall && input.characterRef !== undefined
+    && runtime.characters.resolve(input.characterRef).input.memoryPolicy?.recall === true;
+  const memory = reads ? { ...parent.memory, write: false } : {
+    ...(parent.memory.consumer === undefined ? {} : { consumer: parent.memory.consumer, currentScene: parent.memory.currentScene! }),
+    facts: parent.memory.facts, recall: false, write: false,
+  };
+  return {
+    idempotencyKey: input.idempotencyKey, mode: parent.limits.mode, toolNames: input.permissions.tools,
+    ...(parent.memory.facts === undefined ? {} : { memory }),
+    ...(parent.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: parent.askUserReferenceKinds }),
+    ...(input.grantedTools.length === 0 ? {} : { grantedTools: input.grantedTools }),
+    ...(input.characterRef === undefined ? {} : { characterRef: input.characterRef }),
+    network: { model: input.permissions.network.model, web: input.permissions.network.web },
+    ...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
+  };
 }
 function readVerdict(answer: unknown): DispatchVerdict {
   const refused = (code: string): DispatchVerdict => ({ admit: false, code });
@@ -433,31 +457,11 @@ export function subagentDispatcher(deps: {
                   },
                 }),
             },
-            agent: {
-              // 板和孩子的步骤合起来点名这个孩子；用 `.` 而不是 `/`：这个键要当寻址片段用，斜杠在那里不是合法字符。
-              idempotencyKey: startKey,
-              mode: frozen.limits.mode,
-              toolNames: effective.tools,
-              // 子任务问对象引用题时，能要的种类和父亲这一跑是同一份。
-              ...(frozen.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: frozen.askUserReferenceKinds }),
-              ...(childBoardTools.length < 1 ? {} : { grantedTools: childBoardTools }),
-              /*
-               * 点名了角色就让它按那份档案干活：角色说明进**它自己**的
-               * 提示，工具在下面这份求交结果之内再收一次。
-               *
-               * **不扩权**：`toolNames` 就是天花板，档案只能在它之内收窄
-               * ——所以一份在别处配着更多工具的档案，在这里只是被收紧，
-               * 而不是拿到了父亲没有的东西。
-               */
-              ...(request.characterRef === undefined
-                ? {}
-                : { characterRef: request.characterRef }),
-              network: {
-                model: effective.network.model,
-                web: effective.network.web,
-              },
+            agent: childStartInput(runtime, frozen, {
+              idempotencyKey: startKey, permissions: effective, grantedTools: childBoardTools,
+              ...(request.characterRef === undefined ? {} : { characterRef: request.characterRef }),
               ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
-            },
+            }),
             ...(deps.compactor === undefined ? {} : { compactor: deps.compactor }),
             context: {
               compactAboveTokens: deps.compactAboveTokens,

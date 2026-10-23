@@ -3,7 +3,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
 import { freezeReferenceKinds, type Posture, type SandboxPosture } from "../../effect-policy/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
-import type { MemoryScope, MemoryRecallReference } from "../../memory/core/index.js";
+import { freezeMemoryFacts, type MemoryCallerContext, type MemoryScope, type MemoryRecallReference } from "../../memory/core/index.js";
 import {
   assertModeAvailable,
   resolveModeLimits,
@@ -101,6 +101,8 @@ export interface AgentStartInput {
     /** 可信 App 的调用场景；不是模型可写的授权参数。 */
     readonly consumer?: string;
     readonly currentScene?: string;
+    /** Trusted App facts, frozen for this Run; never supplied by a model query. */
+    readonly facts?: MemoryCallerContext["facts"];
     readonly readMode?: "explicit" | "task";
     /** New opening recipe: exact resident references, then optional task retrieval. */
     readonly resident?: readonly MemoryRecallReference[];
@@ -124,6 +126,7 @@ export interface AgentStartInput {
 function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   readonly consumer?: string;
   readonly currentScene?: string;
+  readonly facts?: MemoryCallerContext["facts"];
   readonly readMode?: "explicit" | "task";
   readonly resident?: readonly MemoryRecallReference[];
   readonly task?: boolean;
@@ -134,7 +137,13 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
     readonly budgetTokens?: number;
 } {
   if (memory === undefined) return {};
-  const out: { consumer?: string; currentScene?: string; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; skip?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number; budgetTokens?: number } = {};
+  const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; skip?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number; budgetTokens?: number } = {};
+  const facts = Object.getOwnPropertyDescriptor(memory, "facts");
+  if (facts !== undefined) {
+    if (!("value" in facts) || !facts.enumerable) throw createPrologueError("AGENT_START_INVALID", "memory.facts must be plain data.");
+    try { out.facts = freezeMemoryFacts(facts.value as MemoryCallerContext["facts"]); }
+    catch { throw createPrologueError("AGENT_START_INVALID", "memory.facts must contain bounded applicability identifiers."); }
+  }
   const composed = memory.resident !== undefined || memory.task !== undefined;
   if (composed && (memory.pinned !== undefined || memory.readMode !== undefined)) {
     throw createPrologueError("AGENT_START_INVALID", "A composed memory recipe cannot also use pinned or readMode.");
@@ -282,6 +291,8 @@ export interface FrozenStart {
   readonly memory: {
     readonly consumer?: string;
     readonly currentScene?: string;
+    /** Trusted App facts, frozen for this Run; never supplied by a model query. */
+    readonly facts?: MemoryCallerContext["facts"];
     readonly readMode?: "explicit" | "task";
     /** New opening recipe: exact resident references, then optional task retrieval. */
     readonly resident?: readonly MemoryRecallReference[];

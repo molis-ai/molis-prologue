@@ -12,6 +12,14 @@
 
 允许修改本合同、既有队列与 Memory README、Memory 持久寻址/创建输入、Registry 地址构造的内部导出及专项测试；不新增公开 API、配置或策略槽。地址与完整身份检查不可配置，App 仍选择 owner 与操作键；用户界面和业务归属留在 App。验收用公开 Runtime + 真实 Node 验旧短键重启沿原 ref、真实角色与长操作键写入/重开、跨 owner 隔离、竞争只一条、碰撞拒绝及删除后不复活；另用修复前发行产物创建短键再由新包重试，不能仅靠源码字符串证明兼容。
 
+## S3：Run 的可信适用事实
+
+App 可在 `AgentStartInput.memory.facts` 提供既有 `MemoryCallerContext["facts"]` 的 plugins / objectKinds / goals。它们描述当前可信业务对象，不是查询过滤、模型自述或新的授权；当前 MemoryAuthority 仍逐次求交。SDK 在首个异步准备前按 plain-data 边界复制并深冻结，与 consumer / currentScene 一起进入 FrozenStart、幂等指纹和 Run 绑定。复用 Memory metadata 的边界：每组最多 20 个非空、至多 200 字符的值，整个 facts 最多 4096 个 JSON 字符；未知字段、getter / toJSON 及非数组拒绝，不能执行这些入口。缺省不增加字段、不改变原指纹。
+
+同一绑定供开场、展开与最终发送复核使用，appliesWhen 的三组结构条件仍由 Memory 唯一访问门判定。模型的 recall / expand / dispatch 输入不能替换 facts。父 Run 提供 facts 时，子任务只沿父冻结的身份、范围及读取配方，且继续服从自己的 Character 读取开关；父已关闭读取时子任务不能开启。不提供 facts 的旧子任务语义不变。暂停/继续沿当前冻结对象；重启只恢复既有 findAgentStart 配方回执，不能据此声称恢复了运行中的 Agent。新 Run 或改变同键 facts 仍走原幂等冲突门。
+
+本片只改 Agent 开始输入与冻结、composition 的 Run / 子任务记忆接线、Memory 同一 facts 校验及内部导出、两模块 README 和专项测试；不增槽、配置 registry、持久来源账、召回算法或第二执行链。事实值归 App，用户选择与业务权限解释归 App UI；plain-data、冻结、不能扩权为硬边界。验收通过公开 Runtime + 真实 Node / 本机 HTTP 证明正确适用条目进请求、不匹配条目不进请求、外部数组在异步准备中改动不影响本 Run、查询/模型输入不能扩权、子任务不能扩大，以及重启配方与同键冲突。无真实 Home 或外部模型调用。
+
 ## S3-C2b：同一 Run 的按需展开
 
 可信 App 在 `await startAgentRun(...)` 返回后调用 `started.memory.expand({ references, signal? })`。它只按冻结的 scopes、consumer、currentScene 与角色读取上限执行 explicit 精确引用召回；`skip` 仅关闭自动开场读取。App 的 MemoryAuthority 必须依据可信调用上下文及用户授权决定 explicit，模型调用某个工具不产生授权。未装配或角色禁止读取时零 Memory I/O 并明确 unavailable。不接受新 scope、正文或模型声称的权限。
