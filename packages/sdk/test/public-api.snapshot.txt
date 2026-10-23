@@ -1746,6 +1746,9 @@ export interface AgentStartInput {
         readonly consumer?: string;
         readonly currentScene?: string;
         readonly readMode?: "explicit" | "task";
+        readonly resident?: readonly MemoryRecallReference[];
+        readonly task?: boolean;
+        readonly skip?: boolean;
         readonly recall?: boolean;
         readonly write?: boolean;
         readonly pinned?: readonly ExactRef<"memory">[];
@@ -1835,6 +1838,9 @@ export interface FrozenStart {
         readonly consumer?: string;
         readonly currentScene?: string;
         readonly readMode?: "explicit" | "task";
+        readonly resident?: readonly MemoryRecallReference[];
+        readonly task?: boolean;
+        readonly skip?: boolean;
         readonly policyVersion?: number;
         readonly taxonomyVersion?: number;
         readonly recall: boolean;
