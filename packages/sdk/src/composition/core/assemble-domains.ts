@@ -90,11 +90,20 @@ function assembleMemory(scope: MemoryDomainScope) {
       ...(policy === undefined ? {} : { policy }),
       sessionState: async (ref) => (await scope.runtime.sessions.open(ref))?.state,
     });
-    return Object.freeze({ memory: memoryOwner.bind(access), candidates: candidateOwner.bind(access) });
+    return Object.freeze({ memory: memoryOwner.bind(access), candidates: candidateOwner.bind(access), access });
   };
   const { memory, candidates: memoryCandidates } = bind(input.memoryAuthority?.defaultContext, runtimeConfig.memory);
-  const bindMemory = (context: MemoryCallerContext) => bind(context, runtimeConfig.memory);
-  const bindRunMemory = (context: MemoryCallerContext, config: typeof runtimeConfig.memory) => bind(context, config).memory;
+  const bindMemory = (context: MemoryCallerContext) => {
+    const { memory, candidates } = bind(context, runtimeConfig.memory);
+    return Object.freeze({ memory, candidates });
+  };
+  const bindRunMemory = (context: MemoryCallerContext, config: typeof runtimeConfig.memory) => {
+    const { memory, access } = bind(context, config);
+    return Object.freeze({ memory,
+      checkReads: (entries: Parameters<typeof memoryOwner.checkReads>[1]) => memoryOwner.checkReads(access, entries),
+      contextItems: (entries: Parameters<typeof memoryOwner.contextItems>[1], budgetChars: number) => memoryOwner.contextItems(access, entries, budgetChars),
+    });
+  };
   return { memory, memoryCandidates, bindMemory, bindRunMemory, assertMemoryVersions: memoryOwner.assertCurrent };
 }
 

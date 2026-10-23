@@ -1,3 +1,4 @@
+export type { AgentMemoryControl, AgentMemoryExpansionReceipt } from "./memory-expansion.js";
 export type { AgentLoop, AgentLoopInput, AgentModelNetworkPort } from "./loop-contract.js";
 export {
   DEFAULT_GUARDRAIL_TIMEOUT_MS,

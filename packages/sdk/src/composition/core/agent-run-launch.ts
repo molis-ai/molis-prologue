@@ -1,4 +1,3 @@
-import type { MemoryStore } from "../../memory/core/index.js";
 /**
  * **一次 Agent 运行的事实与可变格子。**
  *
@@ -49,7 +48,7 @@ import type { FrozenSubagentWorkspaces, SubagentRunOptions } from "./subagent-wo
 import type { SubagentWriteback } from "./subagent-writeback.js";
 import type { subagentDispatcher } from "./surfaces.js";
 import type { Runtime } from "./runtime.js";
-import type { RunMemoryContext } from "./agent-memory-context.js";
+import type { RunMemoryBinding, RunMemoryContext } from "./agent-memory-context.js";
 
 /** 一次开跑挑中的记忆。只有引用和版本。 */
 export interface MemoryChoice {
@@ -156,8 +155,8 @@ export interface AgentLaunch {
     readonly pack: ContextPack;
     readonly ignore: IgnoreRules;
   };
-  readonly runMemory: MemoryStore | undefined;
-  readonly memoryUsed: MemoryChoice | undefined;
+  readonly runMemory: RunMemoryBinding | undefined;
+  readonly memoryUsed: readonly MemoryChoice[];
   readonly memoryContext: RunMemoryContext;
   readonly tokenCounter: TokenCounter;
   readonly splitPack: (one: ContextPack) => {

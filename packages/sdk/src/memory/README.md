@@ -1,5 +1,7 @@
 # memory
 
+可信 App 可在 `startAgentRun` 返回后调用 `started.memory.expand({ references, signal? })`，把已授权 explicit 记忆排入下一模型边界。工具执行器只返回无正文回执，正文由 Runtime 私有待用集合进入原 history 和 compaction；工具名称不授予 explicit 许可。queued 不代表已发送，具体请求沿 memory-context 回执确认。初始与展开共用累计额度，摘要/删除不退款，终态后不再装入，详见 [按需展开短合同](../../../../docs/slices/memory-strategy.md#s3-c2b同一-run-的按需展开)。
+
 > 层：模块层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/modules/memory/`](../../../../docs/product/requirements/modules/memory.md)
 > 进入队列：第 15 段
@@ -20,7 +22,7 @@
 
 - **可换执行逻辑：** `vectorRecall` 只覆盖已授权候选的向量排序；`memoryAuthority.authorize(requests)` 由 App 对整批身份投影查询同一份当前许可快照，不能绕过分类、状态、期限和唯一写口。旧 assistant 回复提取及 `memoryPromotion` 自动装配已移除，显式请求失败；持久候选由获准的 App 决定。
 - **首期策略槽：** Runtime 级 `memory-recaller` 已接通异步查询，按需经授权分页/指定引用 reader 读取，返回本次签发的 canonical ref/version；`memory-extractor` 接收可信来源与固定目标槽位，一次产出有界草稿并由 SDK 沿候选唯一写口保存。槽不拥有写库/批准/权限/预算；场景包只声明配置和策略标识，不持久化活对象。
-- **App 配置：** `config.memory` 的分类字典、读写分离矩阵、配方及保留语义，SDK 默认 manual，具体场景词典归 App。有界 recall 执行 maxScanned/maxCandidates/maxItems/maxChars/timeoutMs，Runtime 最终消息路径执行 budgetTokens；显式配置尚未接通的形成、晋升、撤销或 recaller 时装配失败。后续能力与验收仍见短合同，不能用接受配置冒充执行。
+- **App 配置：** `config.memory` 的分类字典、读写分离矩阵、配方及保留语义，SDK 默认 manual，具体场景词典归 App。有界 recall 执行 maxScanned/maxCandidates/maxItems/maxChars/timeoutMs，Runtime 最终消息路径执行 budgetTokens；形成的资源上限归 `config.memory.formation`。显式配置未装配的策略或尚未接通的晋升、撤销时装配失败。后续能力与验收仍见短合同，不能用接受配置冒充执行。
 - **不可配（硬边界）：** Host 授权、唯一写口、模型不自批、数据的信任等级、删除与到期即时不可用、来源校验、秘密检查及硬预算。场景包/角色/使用方只能收紧。
 - **用户在 App 调：** 使用范围、分类读/形成开关、接受/编辑/改类/停用/遗忘、来源和撤销。SDK 只收已授权决定并返回真实结果。
 
@@ -48,17 +50,21 @@ App 声明单值域并通过矩阵分别许可创建与覆盖。write 的 append
 
 异步自定义召回由 [S3-C3 短合同](../../../../docs/slices/memory-strategy.md#s3-c3异步自定义召回槽) 定义：`slots["memory-recaller"].impl` 提供算法名和异步 recall，矩阵 `read.algorithm` 显式选择。reader 不暴露原始存储游标或物理计数；每个查询共用工作量和截止时间，返回或终止后不能继续读取。`cost.recallerCalls` 是 SDK 实际调用数，`recallerUsage` 是实现报告，缺项表示未知。提前停止查询明确报告 algorithm-stop，不当作已扫描完整范围。
 
-精确引用召回由 [S3-C1 短合同](../../../../docs/slices/memory-strategy.md#s3-c1有界精确引用召回) 定义：`references` 按 App 指定顺序读取并去重，复用有界召回的权限、分类、生命周期、版本及成本检查，不扫描整个范围。`resident` 必须指定具体引用；空数组零存储读取，resident 许可不能用于 list 枚举。引用读取无需 keyword/vector 排序器，Run 内多策略组合仍待接线。
+精确引用召回由 [S3-C1 短合同](../../../../docs/slices/memory-strategy.md#s3-c1有界精确引用召回) 定义：`references` 按 App 指定顺序读取并去重，复用有界召回的权限、分类、生命周期、版本及成本检查，不扫描整个范围。`resident` 必须指定具体引用；空数组零存储读取，resident 许可不能用于 list 枚举。引用读取无需 keyword/vector 排序器。
+
+Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按各自读取模式重读并求有效条数、字符和 token 上限交集，再按来源顺序去重装入同一 Context 预算，不能给每个来源重复发放分类或 App 的完整额度。最终使用时由内部混合读取窄口统一核验当前 grant。App 选择来源、skip 及更紧的字符/token 上限，不能借组合扩大分类或权限。公开 `getMany` 及 `toContextItems` 返回形状不变，运行中 expand 沿上面的 C2b 合同使用同一读取及发送门，详见 [S3-C2a 短合同](../../../../docs/slices/memory-strategy.md#s3-c2a同一-run-的开场读取组合)。
 
 可信来源候选由 [S2 首片短合同](../../../../docs/slices/memory-strategy.md#s2-首片可信来源候选与可恢复提议) 定义：propose 的必填操作身份和 CAS 负责幂等，可信 MemorySourcePort 解析稳定事件/版本并复核撤回与遗忘。来源原文不重复落入候选；候选保留必要身份及接受后的正式 entry 关联。原件与遗忘抑制仍由 App 现有主人维护，不增加 SDK 来源账；未装配的带来源操作不可用，人工管理旧候选仍可进行。extractor 已由下方切片接通；生产 App 适配与正式来源全链撤销仍是后续 P0。
 
 待定决定无法继续时，`memoryCandidates.reconcileDecision(ref, options)` 使用原目标的同一正式 CAS 封住迟到写入，再按候选原读版本提交 cancelled；不另开写库或历史账。回执分别说明未来提交是否已封住、过去是否确认提交，以及正式目标当前引用。closed 不等于从未写入；已存在或后来编辑的正式记忆保留，由 App 另行决定。存储失联时返回 needs-reconcile，同操作可重启续办。cancelled 不再接受/晋升，显式 purge 才清掉候选正文和旧操作输入。取消凭据只保存无正文身份，旧内容不能阻止清理。正式 shape 7、候选 shape 4 的恢复与旧 writer 拒写见 [决定对账短合同](../../../../docs/slices/memory-strategy.md#s2-决定对账取消待定决定并允许清除候选)；这不宣称完整来源遗忘。
 
-有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 仅带 receiptId/outcome/安全错误码；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；resident/task/expand 组合及异步自定义 recaller 槽仍待后续 S3-C 接线，既有 list/hydrate 不因本片而变成有界检索。
+有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 仅带 receiptId/outcome/安全错误码；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
 
 停用与恢复切片沿现有修改主人区分 paused（依据待复核）和 disabled（显式停用）；公开命令、shape 6、状态转换与旧 writer 拒绝以 [状态短合同](../../../../docs/slices/memory-strategy.md#s1-停用与恢复独立交付) 为准。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
 
-`page` 按分类、来源、命名空间和状态查询当前获准条目，返回续页游标与实际读取成本；只有一次从头到尾完成的查询才报告 exact 总量。跨页不承诺一致快照，当前文件 Host 仍会枚举整个目录。`preview` 固定选择的 ref、版本、操作和 operationId；`mutateBatch` 沿同一写主人逐项检查并执行，报告冲突、未执行和需对账结果，不把部分成功伪装成原子批量。
+`page` 按分类、来源、命名空间和状态查询当前获准条目，返回续页游标；实际读取成本缺省隐藏，只有明确诊断许可时才返回；只有一次从头到尾完成的查询才报告 exact 总量。跨页不承诺一致快照，当前文件 Host 仍会枚举整个目录。`preview` 固定选择的 ref、版本、操作和 operationId；`mutateBatch` 沿同一写主人逐项检查并执行，报告冲突、未执行和需对账结果，不把部分成功伪装成原子批量。
+
+`page` 必须装配独立的 `memoryAuthority.authorizeManagement` 范围许可，缺少或拒绝时零存储查询；off 不关闭获准管理。开始和返回前都复核该许可，逐条/整批授权仍执行。只有两次都明确 `storageCost: "visible"` 才交还物理工作量；缺省或撤回时 scanned/cost 与物理停止原因返回 unknown，不把未知填 0。该诊断权可能涵盖本 App 其他 owner 的存储工作量，不能由查询参数授予。见 [管理查询范围短合同](../../../../docs/slices/memory-strategy.md#s1-管理查询范围与成本可见性独立交付)。
 
 App 在 `config.memory.limits` 设置 maxPageItems、maxScanRecords、maxBatchItems；它们约束管理分页与批量，不代表 S3 召回的扫描/token 硬预算。确认界面、筛选交互和重试选择归 App。缺少 Registry 有界扫描或计成本单条读取时，分页明确不可用。范围、取消、重启和真实 Host 验收见 [管理短合同](../../../../docs/slices/memory-strategy.md#s1-管理分页与固定批量独立交付)。
 

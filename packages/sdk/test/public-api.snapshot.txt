@@ -11,6 +11,8 @@ AgentControl
 AgentControlState
 AgentLoop
 AgentLoopInput
+AgentMemoryControl
+AgentMemoryExpansionReceipt
 AgentMode
 AgentModelNetworkPort
 AgentRunGrants
@@ -666,7 +668,9 @@ MemoryItemSelection
 MemoryKeyCreateInput
 MemoryKeyReplaceInput
 memoryKeywords
+MemoryManagementAuthorizationRequest
 MemoryManagementFilter
+MemoryManagementGrant
 MemoryMessageMeasurement
 MemoryMessageProjection
 MemoryMeta
@@ -1566,6 +1570,7 @@ export interface AgentLoopInput {
             readonly fingerprint: string;
         };
         readonly opening: readonly AgentOpeningMessage[];
+        readonly takeMemory?: () => readonly AgentOpeningMessage[];
         readonly previousFingerprint?: string;
     };
     readonly work: {
@@ -1637,6 +1642,32 @@ export interface AgentModelNetworkPort extends Omit<ModelNetworkPort, "prepareMo
 
 agent/core/loop.d.ts :: runAgentLoop
 export declare function runAgentLoop(input: AgentLoopInput): Promise<void>;
+
+agent/core/memory-expansion.d.ts :: AgentMemoryControl
+export interface AgentMemoryControl {
+    expand(input: {
+        readonly references: readonly MemoryRecallReference[];
+        readonly signal?: AbortSignal;
+    }): Promise<AgentMemoryExpansionReceipt>;
+}
+
+agent/core/memory-expansion.d.ts :: AgentMemoryExpansionReceipt
+export interface AgentMemoryExpansionReceipt {
+    readonly receiptId: string;
+    readonly outcome: "queued" | "none" | "unavailable" | "failed" | "timeout" | "cancelled";
+    readonly errorCode?: string;
+    readonly queued: readonly {
+        readonly ref: ExactRef<"memory">;
+        readonly version: number;
+    }[];
+    readonly omitted: readonly {
+        readonly ref: ExactRef<"memory">;
+        readonly version: number;
+    }[];
+    readonly tokens: number;
+    readonly basis: CountBasis;
+    readonly remainingTokens: number;
+}
 
 agent/core/modes.d.ts :: AgentMode
 export type AgentMode = "plan" | "build" | "ask" | "debug";
@@ -1746,6 +1777,9 @@ export interface AgentStartInput {
         readonly consumer?: string;
         readonly currentScene?: string;
         readonly readMode?: "explicit" | "task";
+        readonly resident?: readonly MemoryRecallReference[];
+        readonly task?: boolean;
+        readonly skip?: boolean;
         readonly recall?: boolean;
         readonly write?: boolean;
         readonly pinned?: readonly ExactRef<"memory">[];
@@ -1835,6 +1869,9 @@ export interface FrozenStart {
         readonly consumer?: string;
         readonly currentScene?: string;
         readonly readMode?: "explicit" | "task";
+        readonly resident?: readonly MemoryRecallReference[];
+        readonly task?: boolean;
+        readonly skip?: boolean;
         readonly policyVersion?: number;
         readonly taxonomyVersion?: number;
         readonly recall: boolean;
@@ -2783,6 +2820,7 @@ export interface Runtime {
     }): Promise<{
         readonly run: Run;
         readonly control: AgentControl;
+        readonly memory: AgentMemoryControl;
         readonly pack: ContextPack;
         readonly todo: TodoList;
         readonly policy: PolicySnapshot;
@@ -6578,6 +6616,7 @@ export interface MemoryAuthority {
     readonly defaultContext?: MemoryCallerContext;
     authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
     authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
+    authorizeManagement?(request: MemoryManagementAuthorizationRequest): Promise<MemoryManagementGrant>;
 }
 
 memory/core/access.d.ts :: MemoryAuthorizationRequest
@@ -6598,6 +6637,18 @@ export interface MemoryCallerContext {
         goals?: readonly string[];
     }>;
 }
+
+memory/core/access.d.ts :: MemoryManagementAuthorizationRequest
+export interface MemoryManagementAuthorizationRequest {
+    readonly appId: string;
+    readonly context: MemoryCallerContext;
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly filter: MemoryManagementFilter;
+}
+
+memory/core/access.d.ts :: MemoryManagementGrant
+export type MemoryManagementGrant = MemoryRecallGrant;
 
 memory/core/access.d.ts :: MemoryRecallAuthorizationRequest
 export interface MemoryRecallAuthorizationRequest {
@@ -6939,15 +6990,17 @@ export interface MemoryPage {
     readonly items: readonly MemoryEntry[];
     readonly cursor?: string;
     readonly exhausted: boolean;
-    readonly stopped: "end" | "limit" | "scan-limit";
+    readonly stopped: "end" | "limit" | "scan-limit" | "unknown";
     readonly total: {
         readonly kind: "exact";
         readonly value: number;
     } | {
         readonly kind: "unknown";
     };
-    readonly scanned: number;
-    readonly cost: MemoryScanCost;
+    readonly scanned: number | "unknown";
+    readonly cost: Readonly<Omit<MemoryScanCost, "bodyReads"> & {
+        bodyReads: number | "unknown";
+    }>;
 }
 
 memory/core/management.d.ts :: MemoryPageQuery

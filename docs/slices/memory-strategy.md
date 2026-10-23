@@ -4,6 +4,30 @@
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
+## S3-C2b：同一 Run 的按需展开
+
+可信 App 在 `await startAgentRun(...)` 返回后调用 `started.memory.expand({ references, signal? })`。它只按冻结的 scopes、consumer、currentScene 与角色读取上限执行 explicit 精确引用召回；`skip` 仅关闭自动开场读取。App 的 MemoryAuthority 必须依据可信调用上下文及用户授权决定 explicit，模型调用某个工具不产生授权。未装配或角色禁止读取时零 Memory I/O 并明确 unavailable。不接受新 scope、正文或模型声称的权限。
+
+返回只有 receiptId、outcome、可选安全 errorCode、queued/omitted 的 ref/version、完整包装 tokens、basis 及 remainingTokens。queued 表示已进入 Run 私有待用集合，不表示模型已经收到；下一次实际请求的 memory-context handle 回执才说明派发。调用开始时已有请求不改变；自然终态不因待用项额外启动一轮。App 可先暂停，等待 expand 完成再恢复；工具执行器可以 await expand，再让现有循环继续。
+
+所有 expand 按进入顺序串行读取及装入；初始实际入包项与后续新增项共同使用 Memory 的混合 contextItems 条数/字符交集、同一完整包装 TokenCounter 和 Run 累计额度。相同 ref/version 不重复装入，不同版本冲突；Context 省略的初始项不收取额度。删除、摘要或重排不退款。更紧分类限额不能抹掉已收取的额度；当前授权/版本仍在每个实际模型请求前按混合读取模式统一检查。压缩前核验来源、当前授权和版本，允许 compactor 缩减超预算历史；每次实际网络请求仍须满足完整包装后的最终额度，不因允许压缩而放宽。取消、停止、终态及墙钟结束关闭待用集合，排队或异步读取的迟到结果不能再装入。请求 signal 只取消尚未装入的本次操作，已装入项不撤回或退款。
+
+正文只经 Runtime 私有 pending → 内置 Agent 模型边界 → 原 history/compaction → 同一 prepared handle 发送门。App 工具返回无正文回执，不能把 Memory 正文作为普通 tool result 绕开计量；SDK 无法识别 App 在任意普通文本里自行复制的内容，不能把协议形状校验称为内容来源识别。自定义 loop 仍不能绕过记忆投影门，自定义 pack 不获得原记忆正文。不新增 Memory 存储、来源账、全局 receipt registry 或第二执行循环。
+
+本刀修改 composition 的 Run 记忆编排、Agent 边界窄口、公开返回类型与对应模块说明及真实 Node/HTTP 测试，不修改 recall 算法或 Memory 写门。验收包含真实多轮工具、初始与展开共同预算、重复/并发、请求取消与终态迟到、当前撤权/版本、摘要继承及不退款，以及工具回执无正文而下一次 HTTP 请求含 canonical 包装。完整构建/公共包/交付由统筹完成。
+
+## S3-C2a：同一 Run 的开场读取组合
+
+本片让可信 App 在 `AgentStartInput.memory` 声明 `resident` 精确引用及 `task` 布尔选择；出现其中任一字段即采用新配方，task 缺省 false。原 recall 仍是角色与 Run 的总读取上限，新配方不能与旧 pinned/readMode 混用；未声明新配方时保持原行为。`skip: true` 跳过本次所有自动 resident/task 读取和注入，显式回忆不能借 skip 改变语义。resident 复用 C1 references/readMode resident，随后 task 沿原任务查询；不扫描所有偏好凑常驻集合，不新增 recaller 或执行循环。
+
+两个来源分别保留实际查询 receipt，按 resident、task 顺序合并。相同 ref/version 只保留一次，不同版本明确冲突；引用使用时仍按首次被选中的读取模式复核，不把 task 权限当 resident 权限。Memory 的内部 checkReads 窄口重读 canonical 条目，并以一次 checkMany 对全部混合模式查询当前 grant，随后同步版本 fence；public getMany 不改变。Run 配置冻结不阻止实时撤权、到期或删除生效。
+
+所选分类上限与 App/Run 上限共同取小，所有开场来源共用同一 TokenCounter、完整包装 token 预算和 Context 窗口；不得每个来源各领取完整总额。Memory 的内部混合 contextItems 窄口对 resident/task 的全部候选先重读、去重并求有效 maxItems/maxChars/budgetTokens 交集，再按来源顺序一次装入；不能只在外层合计 Run 的 budgetChars，也不能用仅 App 默认值代替分类行限制。公开 toContextItems 复用同一规则，返回形状不变。Context 省略项不记为已注入，实际派发仍沿 S3-B 的每 handle 回执。自定义 pack 看不到原记忆正文；自定义 loop 与启用记忆的组合仍明确不可用。动态展开及其 Run 剩余额度属于后续 C2b，本片不暴露空 expand 配置或宣称完整三策略组合完成。
+
+允许路径为 Agent 开始输入、composition 开场选择/可信绑定/发送前复核、MemoryStoreOwner/MemoryReads 的混合读取窄口、上述模块说明与聚焦测试；不修改 recall reader、recaller 槽、候选或来源写入。硬授权、版本和预算不可配置掉；App 选择引用、是否检索和是否 skip，用户 UI 由 App 拥有。真实 Node 与本机 HTTP 验收：不同模式条目同时进入实际请求、跨来源重复/版本冲突、App 及分类行的共享条数/字符上限、完整包装共同预算、skip 零自动存储读取、Context 省略与真实 receipt、打包/最终授权等待中的撤权或修改零派发，以及旧 pinned/explicit 路径不回归。存储观察匹配真实 ScopedStorage 的 appId~memories kind，须有合法读取计数大于零的正对照，不能用未命中 kind 的恒零计数证明 skip。只跑定向最多两 worker，不调用外部 Provider；完整构建、公共包及 Git 交付由统筹收口。
+
+2026-10-23 工程验证：整合 main `c2a07835`（异步 recaller 与候选决定对账）后，完整 `pnpm quality` 通过，含 67 文件 679 项稳定检查、类型/公开 API/结构、干净安装 SDK/真实 Node/本机 HTTP 及 Rust fmt/clippy；Memory/Agent/Context 相关 31 文件 453 项通过。安装包公开入口实际组合不同读取模式，核对两份检索回执、完整包装的共用预算、skip 零自动存储读取和独立显式读取的正对照。审查发现的跨来源重复领取条数/字符额度已有先红后绿反例，App 及两类策略上限均统一取小；这不替代运行中 expand、Molis 生产接入或真实模型与用户验收。
+
 ## S3-C3：异步自定义召回槽
 
 本片接通已批准的 Runtime `memory-recaller` 槽。场景可选择不同召回实现，但实现只得到本次查询及 SDK 提供的有界候选 reader，不接收全库数组、原始 Registry 游标、物理总量或任意 Host 回调。复用 MemoryRecords、RecallWindow 与当前授权，新增代码只负责查询期受控访问及结果校验，不创建持久账、索引或另一执行循环。
@@ -267,7 +291,7 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 **Registry 窄口。** scan(scope,{limit,cursor,signal}) 一次最多消费一页 Host 记录头，仅解密该 scope 的正文，并维持 metadata/body/metadata 同版本复核。返回 rows、continuation 与实际目录枚举/记录头读取/正文读取成本；允许空 rows 但仍有下一页。limit 约束消费的记录头数量，不是授权后的结果条数。取消停止后续读取，不改持久数据。既有 list 保留，page 不调用全量 list/hydrate，也不因本页缺席清共享缓存。
 
-**管理 page。** 查询有界过滤 scope/owner、namespace、场景、类型、生命周期、附加维度、来源以及现役 active/paused/expired/tombstone 状态。分页正文经 canonical 恢复、逐条过滤和最终整批授权/已观察版本检查；无权条目不返回，也不在 cursor 暴露其身份。可序列化 cursor 绑定规范查询、可信 App/consumer/scene/purpose 与 policy/taxonomy 版本，续页重新授权；跨页不是 MVCC，期间插入/删除不会被包装成一致快照。page 的结果条数和记录消费预算分开约束，耗尽返回 exhausted:false、stopped:limit 或 scan-limit 及 cursor；总量仅在本次调用未传 cursor 且本次穷尽授权枚举时 exact，续页到终点仍为 unknown，不提供跨页累计 count。所有底层枚举成本如实交还。
+**管理 page。** 查询有界过滤 scope/owner、namespace、场景、类型、生命周期、附加维度、来源以及现役 active/paused/expired/tombstone 状态。分页正文经 canonical 恢复、逐条过滤和最终整批授权/已观察版本检查；无权条目不返回，也不在 cursor 暴露其身份。可序列化 cursor 绑定规范查询、可信 App/consumer/scene/purpose 与 policy/taxonomy 版本，续页重新授权；跨页不是 MVCC，期间插入/删除不会被包装成一致快照。page 的结果条数和记录消费预算分开约束，耗尽返回 exhausted:false、stopped:limit 或 scan-limit 及 cursor；总量仅在本次调用未传 cursor 且本次穷尽授权枚举时 exact，续页到终点仍为 unknown，不提供跨页累计 count。底层枚举成本由同一读取链真实计数，仅在 App 明确授予存储工作量诊断权时交还；缺省隐藏，见下述查询范围门。
 
 **管理读一致性补充。** namespace 精确筛选保留现役身份语义：空串与缺省不同，null 仅选缺省；长度沿用记忆元数据校验。expired 筛选以本次 page 查询开始时的一次 Host 时钟快照为准，所有内部扫描页共用该时点；续页是新的查询时点，管理读取本身不因到期而失权。初筛授权后、最终整批授权前，对本页拟返回的有限集合再作一次 canonical 单条重读；已经缺失的条目不返回，版本变化整页拒绝。重读成本由同一 Registry 读链计数，不能按返回条数推断解密次数；最终授权后不再插入持久读取。App 的总页大小及扫描预算可以大于底层单页上限，管理层按每次至多 1000 个记录槽继续扫描，仍受原总预算限制。按明确 scope/ref 确认的单条缺失由唯一记录主人更新已有的缺失标记与单调性投影，阻止迟到回执返回已经观察到被清除的正文；不因不完整页缺席而清缓存。
 
@@ -276,6 +300,16 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 **可配与可换。** Host 的列表执行沿现有 host 槽；目录与正文不泄漏、授权、版本和取消边界不可配。管理 limit/扫描消费与批次上限属于 config.memory 的管理配置，由 App 收紧；不混用尚未实现的 S3 maxScanned/token 算法承诺。筛选、确认和重试界面归 Molis，本片提供公开 SDK 窄口。
 
 **验收与文件主人。** 覆盖多页、空匹配页、末条删除后续页、同存储重启、篡改/跨 kind 游标、跨 owner/namespace 不泄漏、真实底层成本、到期/撤权、并发版本冲突、固定预览后新增不受影响、批次中途取消及不明提交。真实 Node 磁盘、原生 Rust Storage、Tauri 适配边界和干净安装 SDK 均验证；不以 Mock 代替原生分页。Host 执行位拥有 node-storage/tauri-storage/testing memory-storage、原生 storage/command 和定向测试；管理执行位拥有 memory/core/management 与其测试；统筹拥有 Registry、scope、共享类型/装配/导出、文档及最终质量门。本片不调用外部模型，不操作真实 Home。
+
+### S1 管理查询范围与成本可见性（独立交付）
+
+`memory.page` 在任何 Host 时钟/存储读取前调用可信 `MemoryAuthority.authorizeManagement({ appId, context, scope, owner, filter })`。它是独立的管理查询许可，不能借用 task/explicit recall 的许可；off 仍允许获准管理。缺装配稳定 unavailable，拒绝稳定 scope denied，均零存储 I/O。scope、规范化 filter 和绑定 context 在首 await 前固定，交给 App 的投影与内部查询不共享可变对象。逐条及最终整批 manage-read 许可仍不可省略。
+
+该窄口复用 `{ allowed, storageCost?: "visible" | "redacted" }`，不是新策略槽。`visible` 明确授予本 App 存储工作量诊断权，可能包含其他 owner 的物理记录槽/目录量。开始与 canonical 重读完成后各检查一次查询范围；只有两次都明确 visible 才返回真实成本，否则 `scanned` 和全部 cost 字段为 unknown，end/scan-limit 的 stopped 也为 unknown。授权内条目 cap 的 limit 可保留；cursor/exhausted 继续表达能否续页，不承诺跨页事务或时序隐私。返回前最终条目 grant 后仅同步版本 fence 和组装结果，不增加异步读取。
+
+总量合同不变：只有无输入 cursor 且本次穷尽时，total 才为授权返回集合的 exact；其他情况 unknown，不累加跨页、不新增 count/index。批量 preview/mutateBatch 仍沿固定 ref/version 和唯一写主人。本片只改 memory/core 的 access/management、实际 page 消费夹具、相关真实 Node 专项及本 README；公共导出、API 快照和干净包由统筹接线。验证 alice/bob 物理计数隔离、拒绝零 I/O、off 管理、末次撤权/诊断撤回、异步等待中的固定 scope/filter；不操作真实 Home或外部模型。
+
+2026-10-23 工程验证：整合 main `d75250719a84fdeaf3df92821a20fa5be06552b1` 后完整 `pnpm quality` 通过（67 文件 679 项、类型/API/结构、干净安装真实 Node/本地 HTTP、Rust fmt/clippy），相关 Memory/Agent/Context 32 文件 461 项通过。8 项新真实 Node 用例先复现缺查询许可仍扫描、Alice 可见条目不变但 Bob 新增使 scanned 从 1 增至 4，再验证拒绝零 I/O、默认 unknown、显式诊断、末次撤权、off 管理与异步输入隔离。公开新增两类型和管理成本 unknown 形状已刷新两份快照；首次仅因名字快照未刷新失败，原记录保留。App 接入、最终产品与用户验收尚未完成。
 
 ### S1 停用与恢复（独立交付）
 

@@ -25,6 +25,7 @@ async function ready(options: { root?: string; authorize?: (requests: readonly M
   } } };
   const runtime = await createRuntime({ app: APP, host, config: { memory: policy }, memoryAuthority: {
     defaultContext: fixture.memoryAuthority.defaultContext!,
+    authorizeManagement: (request) => fixture.memoryAuthority.authorizeManagement!(request),
     authorizeRecall: (request) => fixture.memoryAuthority.authorizeRecall!(request),
     authorize: async (requests) => await fixture.memoryAuthority.authorize(requests) && (await options.authorize?.(requests) ?? true),
   } });

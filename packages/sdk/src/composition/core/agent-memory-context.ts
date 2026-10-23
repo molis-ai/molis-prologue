@@ -1,129 +1,174 @@
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
-import { DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryStore, type MemoryEntry } from "../../memory/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import {
-  contextItem, fitMemoryItems, measureMemoryMessages, packContext,
-  type ContextItem, type ContextPack, type MemoryMessageProjection,
+  DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryStore, type MemoryReadMode, type MemoryContextItem,
+  type RecallHit, type RecallResult,
+} from "../../memory/core/index.js";
+import {
+  contextItem, createConservativeCounter, fitMemoryItems, measureMemoryMessages, packContext,
+  type ContextItem, type ContextPack, type ContextMemoryReference, type MemoryMessageProjection,
   type MemoryMessageMeasurement, type TokenCounter,
 } from "../../context/core/index.js";
 import type { FrozenStart } from "../../agent/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import type { MemoryChoice } from "./agent-run-launch.js";
+import { RunMemoryAdmission, memoryAssociation as association } from "./agent-memory-admission.js";
 
+/** Internal binding; the App's public MemoryStore does not acquire this use gate. */
+export interface RunMemoryBinding {
+  readonly memory: MemoryStore;
+  readonly checkReads: (entries: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]) => Promise<void>;
+  readonly contextItems: (entries: Parameters<RunMemoryBinding["checkReads"]>[0], budgetChars: number) => Promise<readonly MemoryContextItem[]>;
+}
+interface SelectedMemoryRead { readonly reference: ContextMemoryReference; readonly readMode: MemoryReadMode }
 export interface SelectedRunMemory {
   readonly items: readonly ContextItem[];
+  readonly reads: readonly SelectedMemoryRead[];
   readonly budgetTokens: number;
+  readonly choices: readonly { readonly receiptId: string; readonly choice: MemoryChoice }[];
+}
+interface MemorySelection {
+  readonly receiptId: string;
+  readonly readMode: MemoryReadMode;
+  readonly hits: readonly RecallHit[];
   readonly choice: MemoryChoice;
 }
-
-export async function chooseMemory(input: {
+interface MemorySelectionInput {
   readonly frozen: FrozenStart;
-  readonly memory: MemoryStore;
+  readonly memory: RunMemoryBinding;
   readonly receiptId: string;
   readonly appId: string;
   readonly messages: readonly ModelMessage[];
-}): Promise<SelectedRunMemory> {
-  const budget = input.frozen.memory.budgetChars ?? 2000;
-  const unavailable: string[] = [];
-  let entries: MemoryEntry[] = [];
-  let segmentation: MemoryChoice["segmentation"] = "given";
-  let retrieval: MemoryChoice["retrieval"];
-  if (input.frozen.memory.pinned !== undefined) {
-    for (const ref of input.frozen.memory.pinned) {
-      const entry = await input.memory.get(ref, { readMode: input.frozen.memory.readMode ?? "task" });
-      if (entry === undefined) unavailable.push(ref.id);
-      else entries.push(entry);
-    }
-  } else {
-    const text = input.messages.map((message) => message.text).join(" ");
-    const result = await input.memory.recall({
-      receiptId: input.receiptId,
-      scopes: input.frozen.memory.scopes ?? [{ scope: "app", owner: input.appId }], text,
-      readMode: input.frozen.memory.readMode ?? "task",
-    });
-    if (result.outcome === "cancelled") throw createPrologueError("CANCELLED", "Memory recall was cancelled.");
-    // Recall is optional task context. Failed retrieval contributes no body and
-    // remains distinguishable from an ordinary empty result in the Run event.
-    retrieval = { receiptId: result.receiptId, outcome: result.outcome,
-      ...(result.errorCode === undefined ? {} : { errorCode: result.errorCode }) };
-    entries = result.hits.map((hit) => hit.entry);
-    segmentation = result.segmentation;
-  }
-  // pinned 与跨范围合并也经过 Memory 的 canonical 重读、去重和整批预算求交。
-  const packed = await input.memory.toContextItems({
-    hits: entries.map((entry) => ({ entry, score: 1, by: "keyword" as const })),
-    readMode: input.frozen.memory.readMode ?? "task",
-  }, budget);
-  const injected = packed.map((entry) => ({ id: entry.ref.id, version: entry.version }));
-  const selected = new Set(injected.map((entry) => entry.id));
-  const omitted = [...new Map(entries.filter((entry) => !selected.has(entry.ref.id))
-    .map((entry) => [entry.ref.id, { id: entry.ref.id, version: entry.version }])).values()];
-  const items = packed.map((entry) => contextItem({ source: "memory-recall", text: entry.text, origin: entry.origin,
-    memory: { receiptId: input.receiptId, ref: entry.ref, version: entry.version } }));
-  return {
-    items,
-    budgetTokens: Math.min(packed.length === 0 ? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens : Number.MAX_SAFE_INTEGER,
-      ...packed.map((entry) => entry.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens),
-      input.frozen.memory.budgetTokens ?? Number.MAX_SAFE_INTEGER),
-    choice: {
-      method: input.frozen.memory.pinned !== undefined ? "pinned" : "recall",
-      segmentation,
-      ...(retrieval === undefined ? {} : { retrieval }),
-      injected: Object.freeze(injected),
-      omitted: Object.freeze(omitted),
-      unavailable: Object.freeze(unavailable),
-    },
-  };
 }
 
+function recalled(result: RecallResult): MemorySelection {
+  if (result.outcome === "cancelled") throw createPrologueError("CANCELLED", "Memory recall was cancelled.");
+  return { receiptId: result.receiptId, readMode: result.readMode, hits: result.hits,
+    choice: { method: "recall", segmentation: result.segmentation,
+      retrieval: { receiptId: result.receiptId, outcome: result.outcome,
+        ...(result.errorCode === undefined ? {} : { errorCode: result.errorCode }) },
+      injected: [], omitted: [], unavailable: [] } };
+}
+
+/** Preserve the old recipe; new sources deliberately use the bounded reference path. */
+async function selectOpeningMemory(input: MemorySelectionInput): Promise<readonly MemorySelection[]> {
+  const { memory: recipe } = input.frozen;
+  if (recipe.skip === true) return [{ receiptId: input.receiptId, readMode: "task", hits: [],
+    choice: { method: "recall", segmentation: "given", injected: [], omitted: [], unavailable: [],
+      retrieval: { receiptId: input.receiptId, outcome: "skip" } } }];
+  const scopes = recipe.scopes ?? [{ scope: "app" as const, owner: input.appId }];
+  const memory = input.memory.memory;
+  const text = input.messages.map((message) => message.text).join(" ");
+  if (recipe.resident !== undefined || recipe.task !== undefined) {
+    const selections: MemorySelection[] = [];
+    if (recipe.resident !== undefined) selections.push(recalled(await memory.recall({
+      receiptId: `${input.receiptId}:resident`, scopes, references: recipe.resident, readMode: "resident",
+    })));
+    if (recipe.task === true) selections.push(recalled(await memory.recall({
+      receiptId: `${input.receiptId}:task`, scopes, text, readMode: "task",
+    })));
+    return selections;
+  }
+  const readMode = recipe.readMode ?? "task";
+  if (recipe.pinned === undefined) return [recalled(await memory.recall({ receiptId: input.receiptId, scopes, text, readMode }))];
+  const hits: RecallHit[] = [], unavailable: string[] = [];
+  for (const ref of recipe.pinned) {
+    const entry = await memory.get(ref, { readMode });
+    if (entry === undefined) unavailable.push(ref.id);
+    else hits.push({ entry, score: 1, by: "reference" });
+  }
+  return [{ receiptId: input.receiptId, readMode, hits,
+    choice: { method: "pinned", segmentation: "given", injected: [], omitted: [], unavailable } }];
+}
+
+export async function chooseMemory(input: MemorySelectionInput): Promise<SelectedRunMemory> {
+  const selections = await selectOpeningMemory(input);
+  const items: ContextItem[] = [], reads: SelectedMemoryRead[] = [];
+  const choices: { receiptId: string; choice: MemoryChoice }[] = [];
+  const seen = new Set<string>();
+  const requested = selections.flatMap((selection) => selection.hits.map(({ entry }) => ({
+    ref: entry.ref, version: entry.version, readMode: selection.readMode,
+  })));
+  // The owner intersects every selected policy before allocating any source's payload.
+  // An empty/skip selection must not perform canonical rereads.
+  const packed = requested.length === 0 ? [] : await input.memory.contextItems(requested, input.frozen.memory.budgetChars ?? 2000);
+  const byId = new Map(packed.map((entry) => [entry.ref.id, entry]));
+  let budgetTokens = input.frozen.memory.budgetTokens ?? Number.MAX_SAFE_INTEGER;
+  for (const selection of selections) {
+    const injected: MemoryChoice["injected"][number][] = [];
+    for (const hit of selection.hits) {
+      const entry = byId.get(hit.entry.ref.id);
+      if (entry === undefined || seen.has(entry.ref.id)) continue;
+      budgetTokens = Math.min(budgetTokens, entry.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens);
+      seen.add(entry.ref.id);
+      const reference = { receiptId: selection.receiptId, ref: entry.ref, version: entry.version };
+      items.push(contextItem({ source: "memory-recall", text: entry.text, origin: entry.origin, memory: reference }));
+      reads.push(Object.freeze({ reference: Object.freeze(reference), readMode: selection.readMode }));
+      injected.push({ id: entry.ref.id, version: entry.version });
+    }
+    const omitted = selection.hits.filter(({ entry }) => !injected.some((one) => one.id === entry.ref.id && one.version === entry.version))
+      .map(({ entry }) => ({ id: entry.ref.id, version: entry.version }));
+    choices.push(Object.freeze({ receiptId: selection.receiptId, choice: Object.freeze({ ...selection.choice,
+      injected: Object.freeze(injected), omitted: Object.freeze(omitted) }) }));
+  }
+  return Object.freeze({ items: Object.freeze(items), reads: Object.freeze(reads), choices: Object.freeze(choices),
+    budgetTokens: Math.min(budgetTokens, items.length === 0 ? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens : Number.MAX_SAFE_INTEGER) });
+}
 
 /** One Run's canonical selection and final-use gate. It owns no persistent ledger. */
 export function createRunMemoryContext(input: {
   readonly selected: SelectedRunMemory | undefined;
-  readonly memory: MemoryStore | undefined;
-  readonly counter: TokenCounter;
+  readonly checkReads: RunMemoryBinding["checkReads"] | undefined;
+  readonly counter?: TokenCounter;
   readonly budgetTokens?: number;
-  readonly readMode: "explicit" | "task";
   readonly assertVersions: (entries: readonly { readonly id: string; readonly version: number }[]) => void;
 }) {
-  const canonical = input.selected?.items ?? [];
-  const budgetTokens = Math.min(input.selected?.budgetTokens ?? 0, input.budgetTokens ?? Number.MAX_SAFE_INTEGER);
-  const fitted = fitMemoryItems({ items: canonical, counter: input.counter, budgetTokens });
-  const measure = (messages: readonly MemoryMessageProjection[], budget = budgetTokens) =>
-    measureMemoryMessages({ messages, canonical, counter: input.counter, budgetTokens: budget });
-  const assertCurrent = async (measurement: MemoryMessageMeasurement): Promise<() => void> => {
-    const carried = measurement.references.map((one) => ({ id: one.ref.id, version: one.version }));
-    const entries = carried.length === 0 ? [] : await input.memory?.getMany(carried.map((one) => mintRef("memory", one.id)), { readMode: input.readMode });
-    for (const used of carried) {
-      if (!entries?.some((one) => one.ref.id === used.id && one.version === used.version)) {
-        throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory carried by this model request is no longer current or authorized.");
-      }
+  const counting = input.counter ?? createConservativeCounter();
+  const counter = Object.freeze({ basis: counting.basis, count: counting.count.bind(counting) });
+  const admission = new RunMemoryAdmission(input.selected, counter, input.budgetTokens);
+  const fitted = fitMemoryItems({ items: input.selected?.items ?? [], counter, budgetTokens: admission.budgetTokens });
+  const measure = (messages: readonly MemoryMessageProjection[], budget = admission.budgetTokens) =>
+    measureMemoryMessages({ messages, canonical: admission.canonical, counter, budgetTokens: budget });
+  const authorizeCurrent = async (measurement: MemoryMessageMeasurement): Promise<() => void> => {
+    const carried = measurement.references.map((one) => {
+      const readMode = admission.mode(one);
+      return { ref: one.ref, version: one.version, readMode };
+    });
+    if (carried.length > 0) {
+      if (input.checkReads === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Current memory authorization is unavailable.");
+      await input.checkReads(carried);
     }
-    return () => input.assertVersions(carried);
+    return () => input.assertVersions(carried.map((one) => ({ id: one.ref.id, version: one.version })));
   };
   return Object.freeze({
-    canonical, counter: input.counter, budgetTokens, measure, assertCurrent,
+    get canonical() { return admission.canonical; }, counter,
+    get budgetTokens() { return admission.budgetTokens; }, measure, admission,
+    async assertCurrent(measurement: MemoryMessageMeasurement): Promise<() => void> {
+      const fence = await authorizeCurrent(measurement);
+      return () => {
+        if (measurement.tokens > admission.budgetTokens) throw createPrologueError("CONTEXT_BUDGET_EXCEEDED", "This prepared request exceeds the current Run memory allowance.");
+        fence();
+      };
+    },
     async checkBeforeCompaction(messages: readonly MemoryMessageProjection[]): Promise<void> {
-      // Compaction may reduce an over-budget history, but may not receive revoked sources.
-      (await assertCurrent(measure(messages, Number.MAX_SAFE_INTEGER)))();
+      (await authorizeCurrent(measure(messages, Number.MAX_SAFE_INTEGER)))();
     },
     pack(pack: ContextPack, windowTokens: number): ContextPack {
-      // A replaceable pack sees no canonical memory. Reject invented associations;
-      // attach Runtime-owned entries afterwards and remeasure all real wrappers.
+      // A replaceable pack sees no canonical memory. Attach Runtime-owned entries afterwards.
       if (pack.items.some((item) => item.source === "memory-recall" || item.memory !== undefined)) {
         throw createPrologueError("CONTEXT_SOURCE_MISSING", "A context pack cannot create memory provenance.");
       }
-      const result = packContext({ items: [...pack.items, ...fitted.items], conversation: pack.conversation,
-        windowTokens, counter: input.counter });
+      const result = packContext({ items: [...pack.items, ...admission.opening(fitted.items)], conversation: pack.conversation,
+        windowTokens, counter });
+      admission.initialize(result.items);
       return Object.freeze({ ...result, omitted: Object.freeze([...pack.omitted, ...fitted.omitted.map((one) => one.item), ...result.omitted]) });
     },
-    choice(pack: ContextPack): MemoryChoice | undefined {
-      const choice = input.selected?.choice;
-      if (choice === undefined) return undefined;
-      const ids = new Set(pack.items.flatMap((item) => item.memory === undefined ? [] : [item.memory.ref.id]));
-      return Object.freeze({ ...choice,
-        injected: Object.freeze(choice.injected.filter((one) => ids.has(one.id))),
-        omitted: Object.freeze([...choice.omitted, ...choice.injected.filter((one) => !ids.has(one.id))]),
-      });
+    choices(pack: ContextPack): readonly MemoryChoice[] {
+      const present = new Set(pack.items.flatMap((item) => item.memory === undefined ? [] : [association(item.memory)]));
+      return Object.freeze((input.selected?.choices ?? []).map(({ receiptId, choice }) => {
+        const kept = (one: { id: string; version: number }) => present.has(JSON.stringify([receiptId, one.id, one.version]));
+        return Object.freeze({ ...choice, injected: Object.freeze(choice.injected.filter(kept)),
+          omitted: Object.freeze([...choice.omitted, ...choice.injected.filter((one) => !kept(one))]) });
+      }));
     },
   });
 }

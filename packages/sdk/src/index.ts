@@ -442,6 +442,8 @@ export {
 } from "./agent/api/index.js";
 export type {
   AgentControl,
+  AgentMemoryControl,
+  AgentMemoryExpansionReceipt,
   AgentControlState,
   AgentMode,
   AgentStartInput,
@@ -864,6 +866,8 @@ export type {
   MemoryAuthorizationRequest,
   MemoryRecallAuthorizationRequest,
   MemoryRecallGrant,
+  MemoryManagementAuthorizationRequest,
+  MemoryManagementGrant,
   MemoryAccessTarget,
   MemorySessionState,
   MemoryPreset,

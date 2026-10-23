@@ -1,3 +1,4 @@
+import type { AgentMemoryControl } from "../../agent/core/index.js";
 import type { AgentRunGrants } from "./agent-permissions.js";
 import type { TypeSafeSurface } from "./typesafe.js";
 import type { ImageSurface } from "./images.js";
@@ -749,6 +750,8 @@ export interface Runtime {
   }): Promise<{
     readonly run: Run;
     readonly control: AgentControl;
+    /** Explicit, authorized references for a later model boundary; receipt never contains text. */
+    readonly memory: AgentMemoryControl;
     /** 这一轮真正进模型的那一包。指纹变了才让 Prompt cache 失效。 */
     readonly pack: ContextPack;
     /**
