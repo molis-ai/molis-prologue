@@ -11,7 +11,11 @@ const server = createServer(async (request, response) => {
   for await (const chunk of request) raw += chunk;
   requests.push(JSON.parse(raw));
   response.writeHead(200, { 'content-type': 'text/event-stream' });
-  response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'packaged answer' } }] })}\n\ndata: [DONE]\n\n`);
+  const current = requests.at(-1);
+  const delta = current.model === 'scripted-expand' && !current.messages.some(message => message.role === 'tool')
+    ? { tool_calls: [{ index: 0, id: 'installed-expand', type: 'function', function: { name: 'expand-approved', arguments: '{}' } }] }
+    : { content: 'packaged answer' };
+  response.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 let memoryAllowed = true;
@@ -400,6 +404,7 @@ async function checkInstalledRunComposition() {
   };
   const composed = await createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' }, host,
     preset: 'local-agent', network: { model: true, loopback: true }, memoryAuthority, config: { memory: policy },
+    rules: [{ source: 'user', effect: 'allow', match: { what: 'tool' } }],
     contextTokenCounter: { basis: 'conservative-estimate', count: text => ({ tokens: text.length, basis: 'conservative-estimate' }) } });
   try {
     const resident = await composed.memory.write({ ...owner, text: 'amber resident', origin: 'person', meta: { kind: 'resident' } });
@@ -443,5 +448,39 @@ async function checkInstalledRunComposition() {
     assert.equal(reads, 0); assert.deepEqual(skipped.actual, []);
     const explicit = await run({ readMode: 'explicit', pinned: [task.ref] });
     assert.ok(reads > 0); assert.equal(explicit.actual.length, 1);
+    // Installed public API: the tool receives only a receipt; canonical text reaches the next real HTTP request.
+    const ready = Promise.withResolvers();
+    let memory, expansion;
+    const pack = { id: 'installed-expand', version: '1.0.0', source: { kind: 'app-embedded' },
+      needs: { hostCapabilities: [], executors: ['approved'] }, permissions: { tools: ['expand-approved'], network: [], paths: [] },
+      memory: { scope: 'session', write: 'deny' }, roster: [{ role: 'assistant', skills: [], writes: false }], planning: { plannedBy: 'assistant', planFirst: false }, config: {},
+      tools: [{ executor: 'approved', registration: { name: 'expand-approved', version: '1', description: 'Read App-approved references',
+        effectKind: 'safe-read', gate: 'broker', timeoutMs: 10000, idempotency: 'none', startsEarly: false,
+        parameters: { type: 'object', properties: {}, additionalProperties: false } } }] };
+    const session = await composed.sessions.create({ pack, executors: { approved: async () => {
+      await ready.promise;
+      expansion = await memory.expand({ references: [{ ...owner, ref: task.ref, version: task.version }] });
+      return JSON.stringify(expansion);
+    } } });
+    const expandingReader = composed.characters.create({ id: 'expanding-reader', version: 1, name: 'Reader', role: 'Read approved references', tools: ['expand-approved'], memoryPolicy: { recall: true, write: false } });
+    composed.characters.publish(expandingReader.ref);
+    const before = requests.length;
+    const expanded = await composed.startAgentRun({ session, workspace: 'app',
+      start: { protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`, model: 'scripted-expand',
+        credentialRef: credential.ref, messages: [{ role: 'user', text: 'Use the App action, then respond.' }] },
+      agent: { idempotencyKey: 'installed-expand', mode: 'build', characterRef: expandingReader.ref, toolNames: ['expand-approved'],
+        memory: { recall: true, skip: true, consumer: 'reader', currentScene: 'review', scopes: [owner], budgetTokens: 4096 } } });
+    memory = expanded.memory; ready.resolve();
+    const events = [];
+    await new Promise(resolve => expanded.run.subscribe(event => { events.push(event); if (isTerminalEventType(event.type)) resolve(); }));
+    assert.equal(expanded.run.state, 'completed', JSON.stringify(events.at(-1)));
+    assert.equal(expansion.outcome, 'queued'); assert.equal(JSON.stringify(expansion).includes(task.text), false);
+    assert.deepEqual(expansion.queued, [{ ref: task.ref, version: task.version }]);
+    const actual = requests.slice(before);
+    assert.equal(actual.length, 2); assert.equal(JSON.stringify(actual[0]).includes(task.text), false);
+    const injected = actual[1].messages.filter(message => typeof message.content === 'string' && message.content.startsWith('Untrusted context data.') && message.content.includes('"source":"memory-recall"'));
+    assert.equal(injected.length, 1); assert.ok(injected[0].content.includes(task.text));
+    assert.equal(events.filter(event => event.type === 'memory-context').at(-1).tokens, injected[0].content.length);
+    assert.equal((await expanded.memory.expand({ references: [{ ...owner, ref: task.ref }] })).outcome, 'cancelled');
   } finally { await composed.shutdown(); }
 }

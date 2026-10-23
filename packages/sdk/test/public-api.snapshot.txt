@@ -11,6 +11,8 @@ AgentControl
 AgentControlState
 AgentLoop
 AgentLoopInput
+AgentMemoryControl
+AgentMemoryExpansionReceipt
 AgentMode
 AgentModelNetworkPort
 AgentRunGrants
@@ -1568,6 +1570,7 @@ export interface AgentLoopInput {
             readonly fingerprint: string;
         };
         readonly opening: readonly AgentOpeningMessage[];
+        readonly takeMemory?: () => readonly AgentOpeningMessage[];
         readonly previousFingerprint?: string;
     };
     readonly work: {
@@ -1639,6 +1642,32 @@ export interface AgentModelNetworkPort extends Omit<ModelNetworkPort, "prepareMo
 
 agent/core/loop.d.ts :: runAgentLoop
 export declare function runAgentLoop(input: AgentLoopInput): Promise<void>;
+
+agent/core/memory-expansion.d.ts :: AgentMemoryControl
+export interface AgentMemoryControl {
+    expand(input: {
+        readonly references: readonly MemoryRecallReference[];
+        readonly signal?: AbortSignal;
+    }): Promise<AgentMemoryExpansionReceipt>;
+}
+
+agent/core/memory-expansion.d.ts :: AgentMemoryExpansionReceipt
+export interface AgentMemoryExpansionReceipt {
+    readonly receiptId: string;
+    readonly outcome: "queued" | "none" | "unavailable" | "failed" | "timeout" | "cancelled";
+    readonly errorCode?: string;
+    readonly queued: readonly {
+        readonly ref: ExactRef<"memory">;
+        readonly version: number;
+    }[];
+    readonly omitted: readonly {
+        readonly ref: ExactRef<"memory">;
+        readonly version: number;
+    }[];
+    readonly tokens: number;
+    readonly basis: CountBasis;
+    readonly remainingTokens: number;
+}
 
 agent/core/modes.d.ts :: AgentMode
 export type AgentMode = "plan" | "build" | "ask" | "debug";
@@ -2791,6 +2820,7 @@ export interface Runtime {
     }): Promise<{
         readonly run: Run;
         readonly control: AgentControl;
+        readonly memory: AgentMemoryControl;
         readonly pack: ContextPack;
         readonly todo: TodoList;
         readonly policy: PolicySnapshot;
