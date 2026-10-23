@@ -1,8 +1,9 @@
 import { DEFAULT_MEMORY_CONTENT_LIMITS, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import type { MemoryApproval, MemoryBusinessKey, MemoryMeta, MemoryScope } from "./memory-record.js";
-import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, ResolvedMemoryPolicy } from "./policy.js";
+import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadPlan, ResolvedMemoryPolicy } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_LIMITS } from "./policy.js";
+import type { MemoryRecallFilter } from "./memory-recall.js";
 
 /** Runtime binds these facts; query and model arguments cannot replace them. */
 export interface MemoryCallerContext {
@@ -10,6 +11,8 @@ export interface MemoryCallerContext {
   readonly currentScene: string;
   readonly purpose: "management" | "task";
   readonly sessionRef?: ExactRef<"session">;
+  /** App-owned applicability facts; a recall query cannot set or replace them. */
+  readonly facts?: Readonly<{ plugins?: readonly string[]; objectKinds?: readonly string[]; goals?: readonly string[] }>;
 }
 
 /** Canonical identity and policy facts only. Never carries memory text or evidence. */
@@ -28,6 +31,7 @@ export interface MemoryAccessTarget {
   readonly approvedBy?: MemoryApproval;
   readonly createdAtMs: number;
   readonly expiresAtMs?: number;
+  readonly appliesWhen?: Omit<NonNullable<MemoryMeta["appliesWhen"]>, "task">;
   readonly paused?: boolean;
   readonly disabled?: boolean;
   readonly tombstoned?: boolean;
@@ -50,6 +54,20 @@ export interface MemoryAuthority {
   readonly defaultContext?: MemoryCallerContext;
   /** Rechecks current grants, source approval and immediately disabled categories. */
   authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
+  /** Query permission is independent of per-entry grants. Missing means bounded recall is unavailable. */
+  authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
+}
+export interface MemoryRecallAuthorizationRequest {
+  readonly appId: string;
+  readonly context: MemoryCallerContext;
+  readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+  readonly filter: MemoryRecallFilter;
+  readonly readMode: "explicit" | "task";
+}
+export interface MemoryRecallGrant {
+  readonly allowed: boolean;
+  /** Explicit diagnostic permission for workload across this App's storage, including other scopes. */
+  readonly storageCost?: "visible" | "redacted";
 }
 export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
 
@@ -65,6 +83,8 @@ export interface MemoryAccess {
   assertAvailable(): void;
   assertManagement(): void;
   prepareNew(meta: MemoryMeta): MemoryMeta;
+  readPlan(filter: MemoryRecallFilter, mode: "explicit" | "task"): MemoryReadPlan;
+  authorizeRecall(request: Pick<MemoryRecallAuthorizationRequest, "scopes" | "filter" | "readMode">): Promise<MemoryRecallGrant>;
   check(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
   /** Internal candidate-decision reconciliation; never authorizes a new formal commit. */
   checkCommitted(request: MemoryAccessRequest): Promise<ResolvedMemoryPolicy | undefined>;
@@ -133,6 +153,13 @@ export function createMemoryAccess(input: {
     const now = await input.now();
     if (target.tombstoned || (request.action === "read" && (target.paused || target.disabled))
       || (!committed && target.expiresAtMs !== undefined && target.expiresAtMs <= now)) denied();
+    if (request.action === "read" && target.appliesWhen !== undefined) {
+      const when = target.appliesWhen;
+      if ((when.fromMs !== undefined && now < when.fromMs) || (when.untilMs !== undefined && now >= when.untilMs)) denied();
+      for (const key of ["plugins", "objectKinds", "goals"] as const) {
+        if (when[key] !== undefined && !when[key]!.some((value) => context!.facts?.[key]?.includes(value))) denied();
+      }
+    }
     if (policy?.retention.mode === "expiry" && target.expiresAtMs === undefined) denied();
     if (policy?.retention.maxTtlMs !== undefined && target.expiresAtMs !== undefined
       && target.expiresAtMs - target.createdAtMs > policy.retention.maxTtlMs) denied();
@@ -167,6 +194,19 @@ export function createMemoryAccess(input: {
       limits: input.policy?.managementLimits ?? DEFAULT_MEMORY_POLICY_LIMITS }),
     assertAvailable,
     assertManagement,
+    readPlan(filter: MemoryRecallFilter, mode: "explicit" | "task"): MemoryReadPlan {
+      assertAvailable();
+      if (input.policy === undefined) unavailable();
+      const { namespace: _namespace, ...classes } = filter;
+      return input.policy!.readPlan({ consumer: context!.consumer, currentScene: context!.currentScene, filter: classes, mode });
+    },
+    async authorizeRecall(request: Pick<MemoryRecallAuthorizationRequest, "scopes" | "filter" | "readMode">): Promise<MemoryRecallGrant> {
+      assertAvailable();
+      if (input.authority?.authorizeRecall === undefined) unavailable();
+      const grant = await input.authority!.authorizeRecall!(copy({ appId: input.appId, context: context!, ...request }));
+      if (grant?.allowed !== true) denied();
+      return Object.freeze({ allowed: true, storageCost: grant.storageCost === "visible" ? "visible" : "redacted" });
+    },
     prepareNew(meta: MemoryMeta): MemoryMeta {
       assertAvailable();
       if (input.policy === undefined) unavailable();
@@ -188,7 +228,8 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   contentLimits: DEFAULT_MEMORY_CONTENT_LIMITS,
   context: undefined, readAction: "read", assertAvailable: unavailable, assertManagement: unavailable,
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
-  prepareNew: unavailable, check: async () => unavailable(), checkCommitted: async () => unavailable(), checkMany: async () => unavailable(),
+  prepareNew: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(),
+  check: async () => unavailable(), checkCommitted: async () => unavailable(), checkMany: async () => unavailable(),
 });
 
 export function memoryAccessTarget(entry: {
@@ -201,6 +242,9 @@ export function memoryAccessTarget(entry: {
     key: entry.key,
     namespace: meta.namespace, kind: meta.kind, classification: meta.classification, sessionRef: meta.sessionRef,
     source: meta.source, basis: meta.basis, approvedBy: meta.approvedBy, createdAtMs: entry.createdAtMs,
-    expiresAtMs: meta.expiresAtMs, paused: entry.paused !== undefined, disabled: entry.disabled !== undefined, tombstoned: entry.tombstoned ?? false,
+    expiresAtMs: meta.expiresAtMs,
+    appliesWhen: meta.appliesWhen === undefined ? undefined : { plugins: meta.appliesWhen.plugins, objectKinds: meta.appliesWhen.objectKinds,
+      goals: meta.appliesWhen.goals, fromMs: meta.appliesWhen.fromMs, untilMs: meta.appliesWhen.untilMs },
+    paused: entry.paused !== undefined, disabled: entry.disabled !== undefined, tombstoned: entry.tombstoned ?? false,
     identityKnown: !entry.tombstoned || deletedIdentity !== undefined }) as MemoryAccessTarget;
 }

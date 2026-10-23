@@ -119,7 +119,7 @@ describe("记忆跨进程还在", () => {
       await second.memory.hydrate([MINE]);
       expect((await second.memory.list(MINE))).toEqual([]);
       // 召回也不命中。
-      expect((await second.memory.recall({ ...MINE, keywords: ["这件事"] })).hits).toEqual([]);
+      expect((await second.memory.recall({ receiptId: "memory-persist-recall-1", scopes: [MINE], keywords: ["这件事"] })).hits).toEqual([]);
     } finally {
       await second.shutdown();
     }
@@ -318,7 +318,7 @@ describe("按范围删除：先预览，再确认", () => {
       expect(removed).toHaveLength(3);
       expect((await runtime.memory.list(MINE))).toEqual([]);
       // 召回也不再命中。
-      expect((await runtime.memory.recall({ ...MINE, keywords: ["一"] })).hits).toEqual([]);
+      expect((await runtime.memory.recall({ receiptId: "memory-persist-recall-2", scopes: [MINE], keywords: ["一"] })).hits).toEqual([]);
     } finally {
       await runtime.shutdown();
     }

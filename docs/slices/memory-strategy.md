@@ -4,6 +4,28 @@
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
+## S3-A：跨范围有界召回（独立交付）
+
+本片把公开 Runtime 的 recall 从整库 hydrate 改为现役 Registry scan/read；复用唯一 MemoryRecords、分类策略和当前授权，不新增索引、存储、执行循环或自定义槽。对应 MEM-05/07/13/14/20/26/27/29 的读取边界；完整 token 总账、resident/task/expand 组合及实际模型注入回执仍属于 S3-B/C，不因本片出现 receiptId 而宣称完成。
+
+查询必填 receiptId 与 scopes，携 readMode、text/keywords、分类和 namespace 收窄、已使用 ref/version、较小 limits 与 signal；替换旧单 scope/limit/atMs 形状，不留无界兼容入口。skip 只允许自动 task 意图；explicit+skip 拒绝。结果返回 ready/none/skip/unavailable/failed/timeout/cancelled、当前 canonical hits、策略版本、停止原因与真实成本，尚不报告 tokens 或 injected。toContextItems 只收 hits/readMode，仍重读授权当前版本；其字符预算不冒充 token 预算。
+
+Agent 的 scopes 读取改为一次多范围 recall，receiptId 由 Runtime 生成。现有 `memory-recalled` 事件可带 `retrieval: { receiptId, outcome, errorCode? }`，只报告检索结果，不携正文或存储成本；pinned 仍经过 get/toContextItems，未执行 recall 时不伪造 retrieval。当前 Agent 将后端 failed/timeout/unavailable 作为可缺省的记忆上下文继续主任务，取消以及权限/版本错误仍明确失败，不悄悄换另一检索策略。该事件在 Provider 请求前发出，旧 injected/omitted 仅表示当时 Context 打包结果，不能作为实际网络派发或最终 token 使用的凭据；S3-B/C 再完成结构化关联与终态结算。
+
+App 在可信 MemoryAuthority 上提供 authorizeRecall，对本次 scope/filter/readMode 先许可；缺失即 unavailable 且零查询，拒绝即 scope denied 且零查询。返回前复核一次范围许可，沿既有整批条目许可、生命周期与同步已观察版本 fence 收口；不用无限复核模拟跨主人原子事务。查询不能替换绑定的 app/consumer/scene/session 或 facts（plugins/objectKinds/goals）。结构化 appliesWhen 与当前可信事实、Host 时间求交；自然语言 task 仅参与相关性，不作等值硬过滤。
+
+readPlan 在 I/O 前对有限矩阵行与查询分类求交，取可能适用读配方的计算预算共同较小值，不枚举分类笛卡尔积。能确定不相交的 kind/lifecycle/单值额外维度与不适用 consumer/currentScene 不压本次上限；多值维度及未被单条规则完全覆盖的默认区域保守纳入，可能较真实结果更严，不因此放大预算。有持久 store 却无完整有界能力明确不可用，不回退全量 list；既有不落盘的 standalone store 在唯一 held 迭代器上消费同一上限，不先数组化全库，磁盘开销为零。
+
+maxScanned 约束本次跨所有 scopes 消费的记录槽，maxCandidates 约束暴露给排序器的已授权条目；maxItems/maxChars 约束返回载荷，timeoutMs 约束异步读取窗口。内置关键词与既有 vectorRecall 都只能消费同一已过滤候选集合，向量不能伪造正文或越过当前版本门；不同算法保留各自顺序并轮流取候选，不直接比较不同量纲的分数。当前文件 Host 每页仍会 readdir/排序整个目录，实际目录枚举和读取开销如实累计；这不是索引，也不承诺 maxScanned 限制目录枚举或同步 CPU。
+
+物理成本默认 redacted：directory/metadata/body/recordsScanned 均报 unknown，仅披露授权候选数和耗时；end/scan-limit 同样投影为 unknown 停止原因，避免结合查询上限反推物理槽数。authorizeRecall 明确授予 storageCost:visible 才能报告当前 App 存储工作量（包含其他 scope 的目录枚举）；该诊断权不能由 query/model 取得。异常、取消、超时出口一律隐藏物理成本，不沿用首次许可，也不在关闭窗口外等待补授权。内部预算始终用真实计数，未返回的中断 I/O 成本标 complete:false 和 unknown，不算零。未来 recaller reader 只取得授权条目和本次不透明续页，不取得物理总量或原始 Registry 游标。
+
+读取窗口使用 Host 单调时间、取消信号和有界计时器；一般异步步骤后复核时间，向排序器交付及最终返回前则先检查 deadline，再完成整批授权/生命周期，之后只有同步中断与版本检查，不插入额外 Host 等待。取消/超时竞速覆盖最终授权等待，关闭窗口后丢弃迟到结果，不开始后续读或注入；elapsedMs 是最后已确认的 Host 单调耗时，不能为补齐最终耗时重新打开异步间隙。已经派发的 Host 读取仍可能完成，成本可能未知；同步 OS/CPU 无法被 JavaScript 强行中断。失败与超时不返回部分正文；配置/参数错误和最终撤权/版本冲突仍明确失败，正常空集合有 none 回执。
+
+允许路径：memory/core 的完整召回/读取职责、policy/readPlan/access/types 及定向测试；统筹拥有 memory.ts 入口、composition、Runtime 槽、公开导出与快照、现役消费者迁移。真实 Node Host 证明跨 scope 共同上限、授权与成本脱敏、关闭/空/失败/取消/超时、迟到结果丢弃、并发修改与重启；不用管理 page 的 manage-read 许可冒充 task reader。定向最多两 worker；完整质量、包外消费和 Model/Context 接线由统筹完成。
+
+本片只改变 recall 的工作边界；既有 hydrate/list/getMany 不因此成为分页检索，pinned 与 resident/task/expand 的统一 token 总账也未在此片完成。公开 standalone store 调 recall 必须显式提供单调时钟；未提供时 unavailable。既有 VectorBackend 仍为同步排序函数，不能据异步 recall 宣称已提供异步自定义 recaller 槽；新槽、形成与消费 App 新 SDK 采用保持后续依赖。
+
 ## 结果、边界与复杂度判断
 
 Coding 的项目约定与助理的个人偏好按各自场景形成、查询和管理。纠正后只用新值，遗忘后不因重试学回；简单任务可零记忆调用，需要记忆时在预算内给出可解释的最终注入结果。首期完成是消费 spec 的 P0-A + P0-B 联合闭环，不是只交付两个槽。

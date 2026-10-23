@@ -20,7 +20,7 @@
 
 - **可换执行逻辑：** `vectorRecall` 只覆盖已授权候选的向量排序；`memoryAuthority.authorize(requests)` 由 App 对整批身份投影查询同一份当前许可快照，不能绕过分类、状态、期限和唯一写口。旧 assistant 回复提取及 `memoryPromotion` 自动装配已移除，显式请求失败；持久候选由获准的 App 决定。
 - **首期已确认、尚未实现的槽：** Runtime 级 `memory-extractor` 只返回有来源的候选草稿，`memory-recaller` 只查询/排序授权内 canonical 引用。槽不拥有写库/批准/权限/预算；场景包只声明配置和策略标识，不持久化活对象。
-- **App 配置：** `config.memory` 的分类字典、读写分离矩阵、配方及保留语义，SDK 默认 manual，具体场景词典归 App。当前执行 maxItems/maxChars；显式配置尚未接通的形成、晋升、扫描/token 预算、撤销或 recaller 时装配失败。后续能力与验收仍见短合同，不能用接受配置冒充执行。
+- **App 配置：** `config.memory` 的分类字典、读写分离矩阵、配方及保留语义，SDK 默认 manual，具体场景词典归 App。有界 recall 执行 maxScanned/maxCandidates/maxItems/maxChars/timeoutMs；显式配置尚未接通的形成、晋升、token 预算、撤销或 recaller 时装配失败。后续能力与验收仍见短合同，不能用接受配置冒充执行。
 - **不可配（硬边界）：** Host 授权、唯一写口、模型不自批、数据的信任等级、删除与到期即时不可用、来源校验、秘密检查及硬预算。场景包/角色/使用方只能收紧。
 - **用户在 App 调：** 使用范围、分类读/形成开关、接受/编辑/改类/停用/遗忘、来源和撤销。SDK 只收已授权决定并返回真实结果。
 
@@ -45,6 +45,8 @@ App 声明单值域并通过矩阵分别许可创建与覆盖。write 的 append
 - `core/candidates.ts` — 持久候选及决定补交，接受只委托正式记忆写口，模型不能自行批准。删除清除正文、证据和旧操作输入，只在墓碑保留后续授权需要的最小身份。
 
 ## 分类管理
+
+有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 仅带 receiptId/outcome/安全错误码；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。token 总账、最终结算及异步自定义 recaller 槽仍待后续 S3 接线，既有 list/hydrate 不因本片而变成有界检索。
 
 停用与恢复切片沿现有修改主人区分 paused（依据待复核）和 disabled（显式停用）；公开命令、shape 6、状态转换与旧 writer 拒绝以 [状态短合同](../../../../docs/slices/memory-strategy.md#s1-停用与恢复独立交付) 为准。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
 

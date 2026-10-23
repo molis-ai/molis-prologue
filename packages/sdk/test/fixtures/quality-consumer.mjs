@@ -13,6 +13,10 @@ let memoryAllowed = true;
 const owner = { scope: 'user', owner: 'installed-consumer' };
 const memoryAuthority = {
   defaultContext: { consumer: 'person', currentScene: 'review', purpose: 'management' },
+  authorizeRecall: async request => ({ allowed: memoryAllowed && request.appId === 'quality.consumer'
+    && request.scopes.every(scope => scope.scope === owner.scope && scope.owner === owner.owner)
+    && request.filter.namespace === undefined && request.context.currentScene === 'review'
+    && (request.context.purpose === 'management' ? request.context.consumer === 'person' : request.context.consumer === 'reader') }),
   authorize: async requests => memoryAllowed && requests.every(request => request.appId === 'quality.consumer'
     && request.target.scope === owner.scope && request.target.owner === owner.owner
     && request.target.namespace === undefined && request.context.currentScene === 'review'
@@ -83,7 +87,7 @@ try {
   assert.deepEqual((await runtime.memory.get(memory.ref)).meta.classification, { scenes: ['review'], lifecycle: 'durable' });
   const task = runtime.bindMemory({ consumer: 'reader', currentScene: 'review', purpose: 'task' }).memory;
   await assert.rejects(task.get(memory.ref), { code: 'MEMORY_SCOPE_DENIED' });
-  const recalled = await task.recall({ ...owner, readMode: 'explicit' });
+  const recalled = await task.recall({ receiptId: "quality-consumer-recall-1", scopes: [owner], readMode: 'explicit' });
   assert.deepEqual(await task.toContextItems(recalled, 100), [{ ref: memory.ref, version: 2, text: 'after', origin: 'person' }]);
   memoryAllowed = false;
   await assert.rejects(task.toContextItems(recalled, 100), { code: 'MEMORY_SCOPE_DENIED' });
@@ -95,7 +99,7 @@ try {
   runtime = await open();
   await runtime.memory.hydrate([owner]);
   assert.equal(await runtime.memory.get(memory.ref), undefined);
-  assert.deepEqual((await runtime.memory.recall({ ...owner, readMode: 'explicit' })).hits, []);
+  assert.deepEqual((await runtime.memory.recall({ receiptId: "quality-consumer-recall-2", scopes: [owner], readMode: 'explicit' })).hits, []);
   const keyInput = { ...owner, mode: 'reject', key: { domain: 'preference', key: 'language' },
     expectedVersion: 0, operationId: 'installed-key-create', text: 'English', origin: 'person' };
   const keyed = await runtime.memory.write(keyInput);

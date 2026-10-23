@@ -67,7 +67,7 @@ describe("记忆条件修改与最后操作恢复", () => {
     const removed = await runtime.memory.remove(original.ref, condition(5, "remove"));
     expect([changed.version, meta.version, paused.version, resumed.version, removed.version]).toEqual([2, 3, 4, 5, 6]);
     expect((await runtime.memory.get(original.ref))).toBeUndefined();
-    expect((await runtime.memory.recall(OWNER)).hits).toEqual([]);
+    expect((await runtime.memory.recall({ receiptId: "memory-mutation-recall-1", scopes: [OWNER] })).hits).toEqual([]);
     const rows = await persisted(runtime);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.value).toMatchObject({ text: "", origin: "", meta: {}, tags: [], tombstoned: true, version: 6,

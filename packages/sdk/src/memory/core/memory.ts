@@ -30,43 +30,9 @@ export interface MemoryStandaloneBinding {
   readonly policy?: MemoryPolicyConfig; readonly sessionState?: MemorySessionState;
 }
 
-export interface RecallQuery extends MemoryReadOptions {
-  readonly scope: MemoryScope;
-  readonly owner: string;
-  /** 关键词。**没有向量后端时它必须仍然可用。** */
-  readonly keywords?: readonly string[];
-  /**
-   * 一段话。给了就由这一册切词：英文按词（三个字母起），中日韩文字按相邻两字——
-   * **中文没有空格**，按空格切等于一个词也切不出来。回执里写明用的是哪种切法。
-   */
-  readonly text?: string;
-  /** 只召回这几类（`meta.kind`）。 */
-  readonly kinds?: readonly string[];
-  /** @deprecated Ignored. Expiry and authorization always use the current Host clock. */
-  readonly atMs?: number;
-  readonly limit?: number;
-}
-
-export interface RecallHit {
-  readonly entry: MemoryEntry;
-  readonly score: number;
-  /**
-   * 用哪种方式命中的。
-   *
-   * **`keyword` 就是 `keyword`。** 没有向量后端时报成 `vector`
-   * 等于假装已经向量化了。
-   */
-  readonly by: "keyword" | "vector";
-}
-
-export interface RecallResult {
-  readonly readMode?: "explicit" | "task";
-  readonly hits: readonly RecallHit[];
-  /** 这次召回**有没有真的用上向量**。没有就是没有。 */
-  readonly vectorised: boolean;
-  /** 关键词从哪来：调用方给的，还是这一册从 `text` 切出来的（中文按两字切）。 */
-  readonly segmentation: "given" | "cjk-bigram";
-}
+import type { RecallHit, RecallQuery, RecallResult, MemoryContextSelection } from "./memory-recall.js";
+export type { RecallHit, RecallQuery, RecallResult, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost,
+  MemoryContextSelection } from "./memory-recall.js";
 
 export interface MemoryContextItem {
   readonly ref: ExactRef<"memory">;
@@ -88,7 +54,7 @@ export function memoryKeywords(text: string): readonly string[] {
   return Object.freeze([...new Set([...latin, ...cjk])].slice(0, 60));
 }
 
-/** 可选的向量后端。**不装就退关键词，而且回执要说出来。** */
+/** 可选的向量后端。缺省策略使用关键词；显式 vector 未装配时不可用，不静默回退。 */
 export type VectorBackend = (query: RecallQuery, entries: readonly MemoryEntry[]) => readonly RecallHit[];
 
 export interface ScopePreview {
@@ -141,7 +107,7 @@ export interface MemoryStore {
    * **注入的是数据，不是系统指令。** 所以这里只产出文字和出处，
    * 由 Context 按不可信来源打标——这个模块不碰信任等级。
    */
-  toContextItems(result: RecallResult, budgetChars: number): Promise<readonly MemoryContextItem[]>;
+  toContextItems(result: MemoryContextSelection, budgetChars: number): Promise<readonly MemoryContextItem[]>;
   /**
    * 按范围删除，第一步：**先看见**。
    *
@@ -178,6 +144,8 @@ export interface MemoryStoreInput {
    * 不给就不记时刻（记 0）——**这一册不直取系统时钟**。
    */
   readonly now?: () => Promise<number>;
+  /** Monotonic Host clock for bounded retrieval deadlines. */
+  readonly monotonicNow?: () => Promise<number>;
   readonly vector?: VectorBackend;
   /** 落盘。**不给就是不落盘**——那时它是个纯内存表，和以前一样。 */
   readonly store?: MemoryRowStore;
@@ -186,7 +154,7 @@ export interface MemoryStoreInput {
 export function createMemoryStore(input: MemoryStoreInput & { readonly binding?: MemoryStandaloneBinding }): MemoryStore {
   const binding = input.binding;
   const policy = binding?.policy === undefined ? undefined : compileMemoryPolicy(binding.policy, {
-    appId: binding.appId, recallAlgorithms: input.vector === undefined ? ["keyword"] : ["keyword", "vector"], enforcedBudgets: ["maxItems", "maxChars"],
+    appId: binding.appId, recallAlgorithms: input.vector === undefined ? ["keyword"] : ["keyword", "vector"], enforcedBudgets: ["maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
   });
   const { policy: _policy, ...identity } = binding ?? {};
   const access = binding === undefined ? CLOSED_MEMORY_ACCESS : createMemoryAccess({ ...identity, appId: binding.appId,

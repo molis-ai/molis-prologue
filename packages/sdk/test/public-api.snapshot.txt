@@ -650,6 +650,7 @@ MemoryChange
 MemoryClassFilter
 MemoryClassification
 MemoryContextItem
+MemoryContextSelection
 MemoryEntry
 MemoryFormationTrigger
 MemoryImportReceipt
@@ -675,6 +676,11 @@ MemoryPreviewInput
 MemoryPromotionLatch
 MemoryReadMode
 MemoryReadOptions
+MemoryRecallAuthorizationRequest
+MemoryRecallCost
+MemoryRecallFilter
+MemoryRecallGrant
+MemoryRecallLimits
 MemoryRetentionMode
 MemoryRowStore
 MemoryScanCost
@@ -6456,6 +6462,7 @@ export interface MemoryAccessTarget {
     readonly approvedBy?: MemoryApproval;
     readonly createdAtMs: number;
     readonly expiresAtMs?: number;
+    readonly appliesWhen?: Omit<NonNullable<MemoryMeta["appliesWhen"]>, "task">;
     readonly paused?: boolean;
     readonly disabled?: boolean;
     readonly tombstoned?: boolean;
@@ -6466,6 +6473,7 @@ memory/core/access.d.ts :: MemoryAuthority
 export interface MemoryAuthority {
     readonly defaultContext?: MemoryCallerContext;
     authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
+    authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
 }
 
 memory/core/access.d.ts :: MemoryAuthorizationRequest
@@ -6480,6 +6488,29 @@ export interface MemoryCallerContext {
     readonly currentScene: string;
     readonly purpose: "management" | "task";
     readonly sessionRef?: ExactRef<"session">;
+    readonly facts?: Readonly<{
+        plugins?: readonly string[];
+        objectKinds?: readonly string[];
+        goals?: readonly string[];
+    }>;
+}
+
+memory/core/access.d.ts :: MemoryRecallAuthorizationRequest
+export interface MemoryRecallAuthorizationRequest {
+    readonly appId: string;
+    readonly context: MemoryCallerContext;
+    readonly scopes: readonly {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    }[];
+    readonly filter: MemoryRecallFilter;
+    readonly readMode: "explicit" | "task";
+}
+
+memory/core/access.d.ts :: MemoryRecallGrant
+export interface MemoryRecallGrant {
+    readonly allowed: boolean;
+    readonly storageCost?: "visible" | "redacted";
 }
 
 memory/core/access.d.ts :: MemorySessionState
@@ -6790,6 +6821,72 @@ export type MemoryCommand = {
 } | {
     readonly kind: "resume" | "remove" | "purge";
 };
+
+memory/core/memory-recall.d.ts :: MemoryContextSelection
+export type MemoryContextSelection = Pick<RecallResult, "hits" | "readMode">;
+
+memory/core/memory-recall.d.ts :: MemoryRecallCost
+export interface MemoryRecallCost {
+    readonly directoryEntries: number | "unknown";
+    readonly directoryEnumerations: number | "unknown";
+    readonly directoryTraversal: "full" | "bounded" | "unknown";
+    readonly metadataReads: number | "unknown";
+    readonly bodyReads: number | "unknown";
+    readonly recordsScanned: number | "unknown";
+    readonly candidatesExposed: number;
+    readonly elapsedMs: number;
+    readonly complete: boolean;
+}
+
+memory/core/memory-recall.d.ts :: MemoryRecallFilter
+export interface MemoryRecallFilter extends MemoryClassFilter {
+    readonly namespace?: string | null;
+}
+
+memory/core/memory-recall.d.ts :: MemoryRecallLimits
+export type MemoryRecallLimits = Pick<MemoryPolicyBudgets, "maxScanned" | "maxCandidates" | "maxItems" | "maxChars" | "timeoutMs">;
+
+memory/core/memory-recall.d.ts :: RecallHit
+export interface RecallHit {
+    readonly entry: MemoryEntry;
+    readonly score: number;
+    readonly by: "keyword" | "vector";
+}
+
+memory/core/memory-recall.d.ts :: RecallQuery
+export interface RecallQuery {
+    readonly receiptId: string;
+    readonly scopes: readonly {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    }[];
+    readonly readMode?: "explicit" | "task";
+    readonly text?: string;
+    readonly keywords?: readonly string[];
+    readonly filter?: MemoryRecallFilter;
+    readonly exclude?: readonly {
+        readonly ref: ExactRef<"memory">;
+        readonly version: number;
+    }[];
+    readonly limits?: Partial<MemoryRecallLimits>;
+    readonly signal?: AbortSignal;
+    readonly skip?: boolean;
+}
+
+memory/core/memory-recall.d.ts :: RecallResult
+export interface RecallResult {
+    readonly receiptId: string;
+    readonly outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
+    readonly readMode: "explicit" | "task";
+    readonly hits: readonly RecallHit[];
+    readonly vectorised: boolean;
+    readonly segmentation: "given" | "cjk-bigram";
+    readonly policyVersion?: number;
+    readonly taxonomyVersion?: number;
+    readonly cost: MemoryRecallCost;
+    readonly stopped: "end" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted" | "unknown";
+    readonly errorCode?: string;
+}
 
 memory/core/memory-record.d.ts :: assertMemoryMeta
 export declare function assertMemoryMeta(meta: MemoryMeta): void;
@@ -7110,7 +7207,7 @@ export interface MemoryStore {
     remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
     purge(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<void>;
     recall(query: RecallQuery): Promise<RecallResult>;
-    toContextItems(result: RecallResult, budgetChars: number): Promise<readonly MemoryContextItem[]>;
+    toContextItems(result: MemoryContextSelection, budgetChars: number): Promise<readonly MemoryContextItem[]>;
     previewScope(query: {
         readonly scope: MemoryScope;
         readonly owner: string;
@@ -7128,34 +7225,9 @@ memory/core/memory.d.ts :: MemoryStoreInput
 export interface MemoryStoreInput {
     readonly newId: () => string;
     readonly now?: () => Promise<number>;
+    readonly monotonicNow?: () => Promise<number>;
     readonly vector?: VectorBackend;
     readonly store?: MemoryRowStore;
-}
-
-memory/core/memory.d.ts :: RecallHit
-export interface RecallHit {
-    readonly entry: MemoryEntry;
-    readonly score: number;
-    readonly by: "keyword" | "vector";
-}
-
-memory/core/memory.d.ts :: RecallQuery
-export interface RecallQuery extends MemoryReadOptions {
-    readonly scope: MemoryScope;
-    readonly owner: string;
-    readonly keywords?: readonly string[];
-    readonly text?: string;
-    readonly kinds?: readonly string[];
-    readonly atMs?: number;
-    readonly limit?: number;
-}
-
-memory/core/memory.d.ts :: RecallResult
-export interface RecallResult {
-    readonly readMode?: "explicit" | "task";
-    readonly hits: readonly RecallHit[];
-    readonly vectorised: boolean;
-    readonly segmentation: "given" | "cjk-bigram";
 }
 
 memory/core/memory.d.ts :: ScopePreview
@@ -7934,6 +8006,11 @@ export type ModelEvent = Readonly<{
     items: readonly TodoItem[];
 }> | Readonly<{
     type: "memory-recalled";
+    retrieval?: Readonly<{
+        receiptId: string;
+        outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
+        errorCode?: string;
+    }>;
     method: "pinned" | "recall";
     segmentation: "given" | "cjk-bigram";
     injected: readonly {

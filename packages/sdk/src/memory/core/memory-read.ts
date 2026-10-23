@@ -5,24 +5,8 @@ type MemoryEntry,
 type MemoryScope
 } from "./memory-record.js";
 import { MemoryRecords } from "./memory-storage.js";
-import type { MemoryContextItem,MemoryReadOptions,RecallHit,RecallQuery,RecallResult,ScopePreview } from "./memory.js";
-import { memoryKeywords } from "./memory.js";
-
-function keywordRecall(query: RecallQuery, entries: readonly MemoryEntry[]): RecallHit[] {
-  const needles = (query.keywords ?? []).map((word) => word.toLowerCase()).filter((word) => word.length > 0);
-  const hits: RecallHit[] = [];
-  for (const entry of entries) {
-    const text = entry.text.toLowerCase();
-    const matched = needles.length === 0 ? 1 : needles.filter((word) => text.includes(word)).length;
-    if (needles.length > 0 && matched === 0) {
-      continue;
-    }
-    hits.push({ entry, score: needles.length === 0 ? 0.5 : matched / needles.length, by: "keyword" });
-  }
-  hits.sort((a, b) => b.score - a.score);
-  return hits;
-}
-
+import type { MemoryContextItem,MemoryReadOptions,RecallQuery,ScopePreview } from "./memory.js";
+import { MemoryRecall, type MemoryContextSelection } from "./memory-recall.js";
 
 /** Authorizes persisted reads and prepares data-only context items. */
 export class MemoryReads {
@@ -96,56 +80,9 @@ export class MemoryReads {
         fingerprint: batch,
       };
     }
-    async recall(query: RecallQuery): Promise<RecallResult> {
-      this.access.assertAvailable();
-      if (query.limit !== undefined && (!Number.isSafeInteger(query.limit) || query.limit < 0)) {
-        throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory recall limit must be a nonnegative integer.");
-      }
-      const now = await this.records.clock();
-      // 暂停的、到期的、不是要的类别的：一律不召回。
-      const listed = await this.list(query);
-      const authorized: MemoryEntry[] = [];
-      const algorithms = new Map<string, "keyword" | "vector">();
-      let maxItems = query.limit ?? 10;
-      for (const one of listed) {
-        try {
-          const entry = await this.read(one.ref, query, true);
-          if (entry === undefined || (query.kinds !== undefined && (entry.meta.kind === undefined || !query.kinds.includes(entry.meta.kind)))) continue;
-          const policy = await this.access.check({ action: "read", target: memoryAccessTarget(entry), readMode: query.readMode ?? "task" });
-          maxItems = Math.min(maxItems, policy?.budgets.maxItems ?? maxItems);
-          const algorithm = policy?.read.algorithm ?? (this.records.input.vector === undefined ? "keyword" : "vector");
-          if (algorithm !== "keyword" && algorithm !== "vector") throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "That memory recall algorithm is not installed.");
-          algorithms.set(entry.ref.id, algorithm);
-          authorized.push(entry);
-        } catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
-      }
-      const entries = authorized.filter((entry) =>
-        entry.paused === undefined && entry.disabled === undefined
-        && (entry.meta.expiresAtMs === undefined || entry.meta.expiresAtMs > now)
-        && (query.kinds === undefined || (entry.meta.kind !== undefined && query.kinds.includes(entry.meta.kind))));
-      // 给了一段话、没给关键词：这一册来切（中文按两字），回执写明切法。
-      const segmented = query.keywords === undefined && query.text !== undefined;
-      const effective: RecallQuery = segmented ? { ...query, keywords: memoryKeywords(query.text!) } : query;
-      const hits: RecallHit[] = [];
-      let vectorised = false;
-      for (const algorithm of ["keyword", "vector"] as const) {
-        const group = entries.filter((entry) => algorithms.get(entry.ref.id) === algorithm);
-        if (group.length === 0) continue;
-        const canonical = new Map(group.map((entry) => [entry.ref.id, entry]));
-        if (algorithm === "vector" && this.records.input.vector === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "That memory recall algorithm is not installed.");
-        const ranked = algorithm === "keyword" ? keywordRecall(effective, group) : this.records.input.vector!(effective, group);
-        vectorised ||= algorithm === "vector";
-        for (const hit of ranked) {
-          const entry = canonical.get(hit.entry.ref.id);
-          if (entry !== undefined && Number.isFinite(hit.score) && !hits.some((one) => one.entry.ref.id === entry.ref.id)) hits.push({ entry, score: hit.score, by: algorithm });
-        }
-      }
-      const limited = hits.sort((left, right) => right.score - left.score || left.entry.ref.id.localeCompare(right.entry.ref.id)).slice(0, maxItems);
-      await this.authorizeResult(limited.map((hit) => hit.entry), query, true);
-      return { hits: limited, readMode: query.readMode ?? "task", vectorised, segmentation: segmented ? "cjk-bigram" : "given" };
-    }
+    recall(query: RecallQuery) { return new MemoryRecall(this.records, this.access).recall(query); }
 
-    async toContextItems(result: RecallResult, budgetChars: number): Promise<readonly MemoryContextItem[]> {
+    async toContextItems(result: MemoryContextSelection, budgetChars: number): Promise<readonly MemoryContextItem[]> {
       this.access.assertAvailable();
       if (!Number.isSafeInteger(budgetChars) || budgetChars < 0) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory context budget must be a nonnegative integer.");
       const currentEntries = new Map<string, MemoryEntry>();

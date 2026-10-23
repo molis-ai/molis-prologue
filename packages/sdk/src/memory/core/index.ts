@@ -22,6 +22,7 @@ export {
   type RecallHit,
   type RecallQuery,
   type RecallResult,
+  type MemoryRecallLimits, type MemoryRecallFilter, type MemoryRecallCost, type MemoryContextSelection,
   type VectorBackend,
 } from "./memory.js";
 export { MEMORY_META_LIMITS } from "./memory-record.js";
@@ -46,7 +47,7 @@ export {
 export { createMemoryStoreOwner, type MemoryStoreOwner } from "./memory.js";
 export { createCandidateBoxOwner, type CandidateBoxOwner } from "./candidates.js";
 export { createMemoryAccess, type MemoryAccess, type MemoryCallerContext, type MemoryAuthority,
-  type MemoryAuthorizationRequest, type MemoryAccessTarget, type MemorySessionState } from "./access.js";
+  type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryRecallGrant, type MemoryAccessTarget, type MemorySessionState } from "./access.js";
 export * from "./policy.js";
 export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,
   type MemoryBatchMutation, type MemoryBatchItem, type MemoryPreviewInput, type MemoryBatchPreview,

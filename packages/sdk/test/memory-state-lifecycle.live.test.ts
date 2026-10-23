@@ -25,6 +25,7 @@ async function ready(options: { root?: string; authorize?: (requests: readonly M
   } } };
   const runtime = await createRuntime({ app: APP, host, config: { memory: policy }, memoryAuthority: {
     defaultContext: fixture.memoryAuthority.defaultContext!,
+    authorizeRecall: (request) => fixture.memoryAuthority.authorizeRecall!(request),
     authorize: async (requests) => await fixture.memoryAuthority.authorize(requests) && (await options.authorize?.(requests) ?? true),
   } });
   runtimes.push(runtime);
@@ -44,7 +45,7 @@ describe("memory disable and explicit recovery", () => {
   it("disables without deleting the body, blocks task use and restores only by explicit resume", async () => {
     const { runtime, task } = await ready();
     const entry = await runtime.memory.write(input());
-    const recall = await task.memory.recall(OWNER);
+    const recall = await task.memory.recall({ receiptId: "memory-state-lifecycle-recall-1", scopes: [OWNER] });
     const disabled = await runtime.memory.disable(entry.ref, "person opted out", condition(entry, "disable"));
     expect(disabled).toMatchObject({ text: entry.text, tombstoned: false, version: 2, disabled: { reason: "person opted out" } });
     expect(disabled.paused).toBeUndefined();
@@ -52,7 +53,7 @@ describe("memory disable and explicit recovery", () => {
     await expect(task.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     await expect(task.memory.getMany([entry.ref])).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(await task.memory.list(OWNER)).toEqual([]);
-    expect((await task.memory.recall(OWNER)).hits).toEqual([]);
+    expect((await task.memory.recall({ receiptId: "memory-state-lifecycle-recall-2", scopes: [OWNER] })).hits).toEqual([]);
     await expect(task.memory.toContextItems(recall, 1000)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     const resumed = await runtime.memory.resume(entry.ref, condition(disabled, "resume"));
     expect(resumed.disabled).toBeUndefined();

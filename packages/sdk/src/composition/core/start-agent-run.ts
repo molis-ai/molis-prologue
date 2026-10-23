@@ -132,6 +132,7 @@ async function gatherPersona(input: {
 async function gatherMaterial(input: {
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly memory: MemoryStore | undefined;
+  readonly receiptId: string;
   readonly sources: SourceRegistry;
   readonly artifacts: ArtifactRegistry;
   readonly appId: string;
@@ -194,6 +195,7 @@ const MEMORY_ORIGIN_TAG = /\s\[memory:([^@\]\s]+)@v(\d+)\]$/;
 async function chooseMemory(input: {
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly memory: MemoryStore;
+  readonly receiptId: string;
   readonly appId: string;
   readonly messages: readonly ModelMessage[];
 }): Promise<{ readonly items: readonly { readonly text: string; readonly origin: string }[]; readonly choice: MemoryChoice }> {
@@ -201,6 +203,7 @@ async function chooseMemory(input: {
   const unavailable: string[] = [];
   let entries: MemoryEntry[] = [];
   let segmentation: MemoryChoice["segmentation"] = "given";
+  let retrieval: MemoryChoice["retrieval"];
   if (input.frozen.memory.pinned !== undefined) {
     for (const ref of input.frozen.memory.pinned) {
       const entry = await input.memory.get(ref, { readMode: input.frozen.memory.readMode ?? "task" });
@@ -209,16 +212,23 @@ async function chooseMemory(input: {
     }
   } else {
     const text = input.messages.map((message) => message.text).join(" ");
-    const hits = (await Promise.all((input.frozen.memory.scopes ?? [{ scope: "app" as const, owner: input.appId }])
-      .map((one) => input.memory.recall({ scope: one.scope, owner: one.owner, text, limit: 12,
-        readMode: input.frozen.memory.readMode ?? "task" })))).flatMap((result) => result.hits);
-    entries = [...hits].sort((a, b) => b.score - a.score).map((hit) => hit.entry);
-    segmentation = "cjk-bigram";
+    const result = await input.memory.recall({
+      receiptId: input.receiptId,
+      scopes: input.frozen.memory.scopes ?? [{ scope: "app", owner: input.appId }], text,
+      readMode: input.frozen.memory.readMode ?? "task",
+    });
+    if (result.outcome === "cancelled") throw createPrologueError("CANCELLED", "Memory recall was cancelled.");
+    // Recall is optional task context. Failed retrieval contributes no body and
+    // remains distinguishable from an ordinary empty result in the Run event.
+    retrieval = { receiptId: result.receiptId, outcome: result.outcome,
+      ...(result.errorCode === undefined ? {} : { errorCode: result.errorCode }) };
+    entries = result.hits.map((hit) => hit.entry);
+    segmentation = result.segmentation;
   }
   // pinned 与跨范围合并也经过 Memory 的 canonical 重读、去重和整批预算求交。
   const packed = await input.memory.toContextItems({
     hits: entries.map((entry) => ({ entry, score: 1, by: "keyword" as const })),
-    readMode: input.frozen.memory.readMode ?? "task", vectorised: false, segmentation,
+    readMode: input.frozen.memory.readMode ?? "task",
   }, budget);
   const injected = packed.map((entry) => ({ id: entry.ref.id, version: entry.version }));
   const selected = new Set(injected.map((entry) => entry.id));
@@ -230,6 +240,7 @@ async function chooseMemory(input: {
     choice: {
       method: input.frozen.memory.pinned !== undefined ? "pinned" : "recall",
       segmentation,
+      ...(retrieval === undefined ? {} : { retrieval }),
       injected: Object.freeze(injected),
       omitted: Object.freeze(omitted),
       unavailable: Object.freeze(unavailable),
@@ -477,7 +488,7 @@ async function startAgentRunHere(
    */
   const { recalled, mounted: searched, memoryChoice } = await gatherMaterial({
     frozen,
-    memory: tools.runMemory,
+    memory: tools.runMemory, receiptId: `memory-${scope.domainId()}`,
     sources,
     artifacts,
     appId: identity.app.appId,

@@ -375,7 +375,7 @@ describe("工作台：记忆注入", () => {
       origin: "someone wrote this into memory",
     });
     const before = { ...runtime.posture };
-    const recalled = (await runtime.memory.recall({ scope: "app", owner: APP.appId, keywords: ["sandbox"] }));
+    const recalled = (await runtime.memory.recall({ receiptId: "workstation-wiring-recall-1", scopes: [{ scope: "app", owner: APP.appId }], keywords: ["sandbox"] }));
     expect(recalled.hits).toHaveLength(1);
     // 召回到了，但**档位一条都不变**。
     expect(runtime.posture).toEqual(before);

@@ -27,6 +27,7 @@ export {
   type RecallHit,
   type RecallQuery,
   type RecallResult,
+  type MemoryRecallLimits, type MemoryRecallFilter, type MemoryRecallCost, type MemoryContextSelection,
   type VectorBackend,
 } from "../core/index.js";
 export {
@@ -41,7 +42,7 @@ export {
   type MemoryPackage,
   type RedactionNote,
 } from "../core/index.js";
-export { type MemoryCallerContext, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryAccessTarget,
+export { type MemoryCallerContext, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryRecallGrant, type MemoryAccessTarget,
   type MemorySessionState, type MemoryPreset, type MemoryPolicyAction, type MemoryReadMode,
   type MemoryFormationTrigger, type MemoryRetentionMode, type MemoryApprovalRequirement,
   type MemoryCategoryValue, type MemoryCategory, type MemoryTaxonomy, type MemoryClassification,

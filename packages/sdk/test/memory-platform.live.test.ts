@@ -50,11 +50,11 @@ describe("记忆条目的结构化信息、暂停与到期", () => {
     expect((await failure(() => first.memory.write({ ...user, text: "x", origin: "o", meta: { approvedBy: { by: "model" } as never } }))).code).toBe("MEMORY_META_INVALID");
     const expired = await first.memory.write({ ...user, text: "周报九月底前发给王总", origin: "你说的", meta: { kind: "fact", expiresAtMs: Date.now() + 1000 } });
     clockOffset = 2000;
-    expect((await first.memory.recall({ ...user, text: "写周报" })).hits.map((hit) => hit.entry.text)).toEqual(["周报用要点列表"]);
+    expect((await first.memory.recall({ receiptId: "memory-platform-recall-1", scopes: [user], text: "写周报" })).hits.map((hit) => hit.entry.text)).toEqual(["周报用要点列表"]);
     expect((await first.memory.list(user)).map((entry) => entry.ref.id)).toContain(expired.ref.id);
 
     await first.memory.pause(kept.ref, "用户停用了", { expectedVersion: 1, operationId: "pause-40" });
-    expect((await first.memory.recall({ ...user, text: "写周报" })).hits).toEqual([]);
+    expect((await first.memory.recall({ receiptId: "memory-platform-recall-2", scopes: [user], text: "写周报" })).hits).toEqual([]);
     expect((await first.memory.get(kept.ref))?.paused?.reason).toBe("用户停用了");
     const withMeta = await first.memory.setMeta(kept.ref, { ...kept.meta, kind: "convention" }, { expectedVersion: 2, operationId: "setMeta-43" });
     expect(withMeta.version).toBe(kept.version + 2);
@@ -67,8 +67,8 @@ describe("记忆条目的结构化信息、暂停与到期", () => {
       expect(back.meta.kind).toBe("convention");
       expect(back.paused?.reason).toBe("用户停用了");
       await second.memory.resume(kept.ref, { expectedVersion: 3, operationId: "resume-53" });
-      expect((await second.memory.recall({ ...user, text: "写周报", kinds: ["convention"] })).hits.map((hit) => hit.entry.text)).toEqual(["周报用要点列表"]);
-      expect((await second.memory.recall({ ...user, text: "写周报", kinds: ["fact"] })).hits).toEqual([]);
+      expect((await second.memory.recall({ receiptId: "memory-platform-recall-3", scopes: [user], text: "写周报", filter: { kinds: ["convention"] } })).hits.map((hit) => hit.entry.text)).toEqual(["周报用要点列表"]);
+      expect((await second.memory.recall({ receiptId: "memory-platform-recall-4", scopes: [user], text: "写周报", filter: { kinds: ["fact"] } })).hits).toEqual([]);
     } finally {
       await second.shutdown();
     }
@@ -79,11 +79,11 @@ describe("记忆条目的结构化信息、暂停与到期", () => {
     try {
       const project = { scope: "project" as const, owner: "p" };
       await runtime.memory.write({ ...project, text: "北极星指标叫 NSM", origin: "o" });
-      const byText = (await runtime.memory.recall({ ...project, text: "这周北极星指标怎么样" }));
+      const byText = (await runtime.memory.recall({ receiptId: "memory-platform-recall-5", scopes: [project], text: "这周北极星指标怎么样" }));
       expect(byText.segmentation).toBe("cjk-bigram");
       expect(byText.hits.map((hit) => hit.entry.text)).toEqual(["北极星指标叫 NSM"]);
       // 旧的做法（按空格切）：整句是一个词，一条也召不回。
-      expect((await runtime.memory.recall({ ...project, keywords: ["这周北极星指标怎么样"] })).hits).toEqual([]);
+      expect((await runtime.memory.recall({ receiptId: "memory-platform-recall-6", scopes: [project], keywords: ["这周北极星指标怎么样"] })).hits).toEqual([]);
       expect(memoryKeywords("NSM 这周")).toEqual(["nsm", "这周"]);
     } finally {
       await runtime.shutdown();
@@ -99,7 +99,7 @@ describe("落盘的候选箱", () => {
     const again = await first.memoryCandidates.propose({ ...project, text: " 周报先写风险 ", origin: "另一处" });
     expect(again.ref.id).toBe(one.ref.id);
     // 候选不是记忆：不召回。
-    expect((await first.memory.recall({ ...project, text: "写周报" })).hits).toEqual([]);
+    expect((await first.memory.recall({ receiptId: "memory-platform-recall-7", scopes: [project], text: "写周报" })).hits).toEqual([]);
     // 候选想自己带批准者：不算数，由候选箱写。
     const sneaky = await first.memoryCandidates.propose({ ...project, text: "发布前先跑回归", origin: "o", meta: { approvedBy: { by: "person" } } });
     expect(sneaky.meta.approvedBy).toBeUndefined();
