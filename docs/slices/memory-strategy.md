@@ -4,6 +4,14 @@
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。
 
+## 正式 append 的有界幂等地址
+
+消费 App 的真实角色 owner（43 字符）与操作键在旧 `once` 地址中重复展开，再加 Registry 作用域前缀会超过 Host 的寻址上限，正常保存被拒绝。本片只修正式 append 的地址选择：旧完整存储地址合法时保持逐字节不变；只有超过现役 Host 段约束才用 scope / owner / idempotencyKey 的稳定 SHA-256 短地址。摘要只寻址，原 owner 不缩短，完整输入及该键仍持久核对；不同输入或碰撞不得合并。超出缩短后仍可表示的 owner 范围，沿 Host 原错误拒绝，不放宽其限制。
+
+复用 Registry 唯一地址构造与 Host 段校验，不抄 128 或另建存储协议。新短地址只在创建时使用，旧合法地址和原 creationInput 保持兼容；候选指定的正式创建地址、业务 key、无键随机记录均不改。删除仍清掉 creationInput 并保留现存储身份以挡重放，不新增 shape、索引或迁移账。取消、未知回执与跨进程竞争仍走现正式写主人、当前授权和 CAS 0。
+
+允许修改本合同、既有队列与 Memory README、Memory 持久寻址/创建输入、Registry 地址构造的内部导出及专项测试；不新增公开 API、配置或策略槽。地址与完整身份检查不可配置，App 仍选择 owner 与操作键；用户界面和业务归属留在 App。验收用公开 Runtime + 真实 Node 验旧短键重启沿原 ref、真实角色与长操作键写入/重开、跨 owner 隔离、竞争只一条、碰撞拒绝及删除后不复活；另用修复前发行产物创建短键再由新包重试，不能仅靠源码字符串证明兼容。
+
 ## S3-C2b：同一 Run 的按需展开
 
 可信 App 在 `await startAgentRun(...)` 返回后调用 `started.memory.expand({ references, signal? })`。它只按冻结的 scopes、consumer、currentScene 与角色读取上限执行 explicit 精确引用召回；`skip` 仅关闭自动开场读取。App 的 MemoryAuthority 必须依据可信调用上下文及用户授权决定 explicit，模型调用某个工具不产生授权。未装配或角色禁止读取时零 Memory I/O 并明确 unavailable。不接受新 scope、正文或模型声称的权限。

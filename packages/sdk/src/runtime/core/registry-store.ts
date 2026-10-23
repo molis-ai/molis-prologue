@@ -170,7 +170,7 @@ const isPersistedRow = (value: unknown): value is Persisted =>
  * 不带版本，一次「停用旧的、发布新的」会把旧那份抹掉，而冻住旧版本的
  * 那一次 Run 立刻就指向空了。
  */
-function recordId(scope: RegistryScope, id: string, version: number): string {
+export function registryRecordId(scope: RegistryScope, id: string, version: number): string {
   return `${scopeKey(scope)}.${id}.v${version}`;
 }
 
@@ -263,7 +263,7 @@ async function scanRegistryRows<T>(input: { readonly store: ScopedStorage; reado
 /** Measure the existing canonical read, including absence and cancellation. */
 async function readRegistryRowWithCost<T>(input: { readonly store: ScopedStorage; readonly kind: string },
   scope: RegistryScope, id: string, version: number, options?: { readonly signal?: AbortSignal }) {
-  const key = recordId(scope, id, version), want = scopeKey(scope), signal = options?.signal;
+  const key = registryRecordId(scope, id, version), want = scopeKey(scope), signal = options?.signal;
   const check = (): void => { if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry read was cancelled."); };
   const cost = { metadataReads: 0, bodyReads: 0 };
   const reader = {
@@ -351,7 +351,7 @@ export function createRegistryStore<T>(input: {
 
   return {
     async put({ scope, id, version, shape, value, expectedAt, signal, beforeCommit }): Promise<RegistryWriteReceipt> {
-      const recordKey = recordId(scope, id, version);
+      const recordKey = registryRecordId(scope, id, version);
       const current = await input.store.get({ kind: input.kind, id: recordKey });
       if (current?.tombstoned) {
         throw createPrologueError("STORAGE_CONFLICT", "A tombstoned registry identity cannot be reused.");
@@ -393,10 +393,10 @@ export function createRegistryStore<T>(input: {
     },
 
     async get(scope, id, version): Promise<RegistryRow<T> | undefined> {
-      return readRegistryRow<T>(input.store, input.kind, recordId(scope, id, version));
+      return readRegistryRow<T>(input.store, input.kind, registryRecordId(scope, id, version));
     },
     async identity(scope, id, version) {
-      const record = await input.store.get({ kind: input.kind, id: recordId(scope, id, version) });
+      const record = await input.store.get({ kind: input.kind, id: registryRecordId(scope, id, version) });
       return record === undefined ? undefined : { at: record.version, tombstoned: record.tombstoned };
     },
 
@@ -409,7 +409,7 @@ export function createRegistryStore<T>(input: {
     list: (scope) => listRegistryRows<T>(input, scope),
 
     async retire(scope, id, version): Promise<void> {
-      const recordKey = recordId(scope, id, version);
+      const recordKey = registryRecordId(scope, id, version);
       const current = await input.store.get({ kind: input.kind, id: recordKey });
       if (current === undefined || current.tombstoned) {
         // 已经不在了。**再停用一次不是错误。**
@@ -427,7 +427,7 @@ export function createRegistryStore<T>(input: {
     },
 
     async purge(scope, id, version, options): Promise<void> {
-      const recordKey = recordId(scope, id, version);
+      const recordKey = registryRecordId(scope, id, version);
       const current = await input.store.get({ kind: input.kind, id: recordKey });
       if (current === undefined) {
         return;
