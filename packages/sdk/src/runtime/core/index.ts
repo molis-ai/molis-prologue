@@ -32,6 +32,7 @@ export {
 export {
   createRegistryStore,
   scopeKey,
+  registryRecordId,
   type RegistryRow,
   type RegistryRowState,
   type RegistryScope,

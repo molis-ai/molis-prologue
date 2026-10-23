@@ -3,7 +3,7 @@ import { createPrologueError,isPrologueError,mintRef,stableStringify,validateExa
 import { memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest } from "./access.js";
 import {
 assertMemoryChange,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
-encodeMemoryOwner,isUncommittedMemoryMutation,memoryMutationConflict,
+isUncommittedMemoryMutation,memoryMutationConflict,
 type MemoryChange,
 type MemoryDeletedIdentity,
 type MemoryEntry,type MemoryInput,type MemoryMeta,type MemoryMutationOptions
@@ -182,12 +182,11 @@ export class MemoryMutations {
         if (key !== undefined && (typeof key !== "string" || key.length === 0)) {
           throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory creation key must be nonempty text.");
         }
-        const owner = encodeMemoryOwner(request.owner);
         const id = request.mode === "reject" ? await businessMemoryId({ ...request, namespace: request.meta?.namespace })
-          : key === undefined ? this.records.input.newId() : this.candidate?.creationId ?? `once.${request.scope}.${owner.length}.${owner}.${encodeMemoryOwner(key)}`;
+          : key === undefined ? this.records.input.newId() : this.candidate?.creationId ?? await this.records.appendCreationId(request.scope, request.owner, key);
         const lastOperation: StoredMemory["lastOperation"] = request.mode === "reject"
           ? { id: request.operationId, expectedVersion: 0, kind: "create", input: stableStringify({ ...request, signal: undefined }) } : undefined;
-        const creationInput = key === undefined ? undefined : stableStringify({ scope: request.scope, owner: request.owner, text: request.text, origin: request.origin, tags: request.tags ?? [], meta: request.meta ?? {} });
+        const creationInput = key === undefined ? undefined : stableStringify({ scope: request.scope, owner: request.owner, ...(id.startsWith("once1.") ? { idempotencyKey: key } : {}), text: request.text, origin: request.origin, tags: request.tags ?? [], meta: request.meta ?? {} });
         if (creationInput !== undefined) {
           const existing = await this.records.existingCreation(id, request, creationInput);
           if (existing !== undefined) { const guard = async (): Promise<void> => this.checkCommitted({ action: this.action, writeMode: "append", target: memoryAccessTarget(existing) }); await guard(); return { entry: existing, existing: true, id, creationInput, lastOperation, guard }; }

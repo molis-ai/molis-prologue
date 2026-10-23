@@ -12,6 +12,8 @@
 
 正式写入口可带 `idempotencyKey`，按 scope/owner/key 固定首次记录与输入；重试回放，内容或批准来源不同拒绝，已删除的不复活。候选接受/晋升使用候选 id，因此正式写入后候选状态保存失败可补交，且不会重复创建记忆。候选决定由同一箱串行处理。见 [修复合同](../../../../docs/slices/runtime-quality-repair.md)。
 
+正式 append 保留所有现有合法短键的地址；完整 Registry 地址过长时才用稳定摘要寻址，保留完整 owner 和操作输入比对，不改变权限、CAS 或删除防重放。见 [有界幂等地址短合同](../../../../docs/slices/memory-strategy.md#正式-append-的有界幂等地址)。
+
 候选自身期限独立于正式记忆的新 meta。首次决定及最终新提交均复核原 expiresAt，已到期报 `MEMORY_CANDIDATE_EXPIRED`；授权拒绝先于期限披露。正式提交已经生效时，原操作可在当前授权下补交候选关联，即使候选或正式条目后来到期，也不重发正式写；普通 write 不能使用这条内部对账权限。见 [候选期限短合同](../../../../docs/slices/memory-strategy.md#s2-前置候选自身期限独立交付)。
 
 ## 不拥有

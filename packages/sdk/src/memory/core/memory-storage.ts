@@ -1,4 +1,4 @@
-import { createPrologueError,stableStringify,type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError,isPrologueError,stableStringify,type ExactRef } from "../../kernel/core/index.js";
 import {
 MEMORY_ROW_SHAPE,
 checkMemoryCancellation,
@@ -9,6 +9,8 @@ type MemoryBusinessKey,type MemoryEntry,type MemoryInput,
 type MemoryRecordCondition,
 type MemoryScope,type StoredMemory
 } from "./memory-record.js";
+import { assertStorageSegment } from "../../host/core/index.js";
+import { registryRecordId } from "../../runtime/core/index.js";
 import type { MemoryStoreInput } from "./memory.js";
 
 export interface Held {
@@ -50,6 +52,19 @@ export class MemoryRecords {
    * 盘上，人以为自己删干净了。
    */
   readonly ROW_VERSION = 1;
+
+  /** Preserve valid legacy addresses; shorten only the repeated operation identity. */
+  appendCreationId = async (scope: MemoryScope, owner: string, key: string): Promise<string> => {
+    const encoded = encodeMemoryOwner(owner), legacy = `once.${scope}.${encoded.length}.${encoded}.${encodeMemoryOwner(key)}`;
+    const storageId = (id: string): string => registryRecordId(this.scopeOf(scope, owner), id, this.ROW_VERSION);
+    try { assertStorageSegment(storageId(legacy), "id"); return legacy; }
+    catch (error) { if (!isPrologueError(error) || error.code !== "STORAGE_KEY_INVALID") throw error; }
+    const tuple = stableStringify(["memory-append-create", 1, scope, owner, key]);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tuple)));
+    const id = `once1.${btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+    assertStorageSegment(storageId(id), "id");
+    return id;
+  };
 
   save = async (entry: MemoryEntry, condition: MemoryRecordCondition): Promise<number | undefined> => {
     if (this.input.store === undefined) { await condition.beforeCommit?.(); checkMemoryCancellation(condition.signal); return undefined; }
