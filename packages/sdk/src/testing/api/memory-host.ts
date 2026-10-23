@@ -10,6 +10,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import { normalizeRelativePath } from "../../host/core/workspace-path.js";
 import type { HostSandboxPosture } from "../../host/core/index.js";
 import { MemoryStorage } from "./memory-storage.js";
+import { authorizeMemoryDispatch, cancelled, expireMemoryDispatches, type CallRecord, type UseToken } from "../core/memory-network.js";
 import {
   checkNetworkTarget,
   DENY_ALL,
@@ -31,7 +32,6 @@ import type {
   ModelNetworkExecuteOutcome,
   ModelNetworkHandle,
   ModelNetworkInspect,
-  ModelNetworkInspectStatus,
   PrologueHost,
   WorkspaceEntry,
   WorkspaceGrant,
@@ -182,27 +182,8 @@ export interface MemoryHostPrepareProbe {
   extraHeaders?: Readonly<Record<string, string>>;
 }
 
-interface CallRecord {
-  status: ModelNetworkInspectStatus;
-  dispatched: boolean;
-  retryable: boolean;
-  retryAfterMs: number | undefined;
-  abort: (() => void) | undefined;
-  /** 一次性许可的 id，不是长期密钥的 id。 */
-  useTokenId: string;
-}
-
 /** 与真实 Host 同一份语义：签发一次、消费一次、过期作废。 */
 const USE_TOKEN_TTL_MS = 60_000;
-
-interface UseToken {
-  readonly credentialId: string;
-  readonly expiresAtMs: number;
-}
-
-function cancelled(record: CallRecord): boolean {
-  return record.status === "cancelled";
-}
 
 /** SHA-256 十六进制。走 WebCrypto，**因为这个 Host 不许碰 `node:`**。 */
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -238,6 +219,7 @@ export function createMemoryHost(
     advance(ms) {
       baseClock.advance(ms);
       settleLeaseWaiters();
+      expireMemoryDispatches(calls.values(), baseClock.read().monotonicMs);
     },
     read: () => baseClock.read(),
   };
@@ -529,6 +511,7 @@ export function createMemoryHost(
         retryable: false,
         retryAfterMs: undefined,
         abort: undefined,
+        timeoutMs: input.connectTimeoutMs ?? input.timeoutMs,
         useTokenId,
       });
       return { id };
@@ -538,26 +521,8 @@ export function createMemoryHost(
       if (record === undefined) {
         throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown model network handle.");
       }
-      record.status = "running";
-
-      // 消费许可：取走再核过期。重放同一个 handle 时表里已经没有它了。
-      const token = useTokens.get(record.useTokenId);
-      useTokens.delete(record.useTokenId);
-      if (token === undefined) {
-        record.status = "failed";
-        throw createPrologueError(
-          "CREDENTIAL_USE_TOKEN_SPENT",
-          "This request's one-time credential permit was already used or never issued.",
-        );
-      }
-      if (clock.read().monotonicMs > token.expiresAtMs) {
-        record.status = "failed";
-        throw createPrologueError(
-          "CREDENTIAL_USE_TOKEN_EXPIRED",
-          "This request's one-time credential permit expired before dispatch.",
-        );
-      }
-
+      const dispatch = await authorizeMemoryDispatch(record, useTokens, () => clock.read().monotonicMs, input.beforeDispatch);
+      if (!dispatch()) return "cancelled";
       if (script.fail && failuresLeft > 0) {
         failuresLeft -= 1;
         record.status = "failed";

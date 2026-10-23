@@ -3,8 +3,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { contextItem, createRuntime, projectMemoryItems, type ModelEvent } from "../src/index.js";
-import { createNodeHost } from "../src/node.js";
+import { contextItem, createPrologueError, createRuntime, projectMemoryItems, type ModelEvent } from "../src/index.js";
+import { createNodeHost, type NodeHostOptions } from "../src/node.js";
 import { memoryAccessTarget } from "../src/memory/core/access.js";
 import { createRunMemoryContext } from "../src/composition/core/agent-memory-context.js";
 import { createAgentNetworkBoundary } from "../src/composition/core/agent-network-boundary.js";
@@ -18,7 +18,7 @@ function gate() {
 }
 
 /** Exercises the production per-handle gate directly with real disk and HTTP, without a custom Agent loop. */
-async function fixture() {
+async function fixture(dispatch: Pick<NodeHostOptions, "beforeModelDispatch" | "beforeNetworkDispatch"> = {}) {
   const home = mkdtempSync(join(tmpdir(), "memory-context-handles-"));
   const requests: string[] = [];
   const arrived = gate(), response = gate();
@@ -28,6 +28,7 @@ async function fixture() {
     requests.push(text);
     arrived.release();
     if (request.url === "/wait") await response.promise;
+    if (request.url === "/redirect") { reply.writeHead(307, { location: "/chat" }); reply.end(); return; }
     reply.writeHead(200, { "content-type": "text/plain" });
     reply.end("observed local response");
   });
@@ -36,7 +37,7 @@ async function fixture() {
   if (address === null || typeof address === "string") throw new Error("missing endpoint");
   const configured = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["save", "read", "manage-read"]);
   const denied = new Set<string>();
-  const host = createNodeHost({ storageRoot: join(home, "store") });
+  const host = createNodeHost({ storageRoot: join(home, "store"), ...dispatch });
   const runtime = await createRuntime({ app: APP, host, network: { model: true, loopback: true },
     config: configured.config, memoryAuthority: { ...configured.memoryAuthority,
       authorize: async (requests) => requests.every((request) => !denied.has(request.target.ref.id)) && configured.memoryAuthority.authorize(requests),
@@ -50,6 +51,9 @@ async function fixture() {
   const memory = createRunMemoryContext({ refreshReads: undefined, checkReads: async (carried) => {
       const current = await runtime.memory.getMany(carried.map((one) => one.ref), { readMode: "explicit" });
       expect(current.map((one) => [one.ref.id, one.version])).toEqual(carried.map((one) => [one.ref.id, one.version]));
+      return () => {
+        if (carried.some(one => denied.has(one.ref.id))) throw createPrologueError("MEMORY_SCOPE_DENIED", "The fixture revoked this exact memory.");
+      };
     },
     selected: { items: canonical, budgetTokens: 2000,
       reads: canonical.map((one, index) => ({ reference: one.memory!, snapshot: { target: memoryAccessTarget(entries[index]!), readMode: "explicit" } })),
@@ -95,6 +99,55 @@ it("concurrently prepared handles retain separate refs: revoking the first never
     expect(f.events.filter((event) => event.callId === first.id).every((event) => event.references[0]?.id === f.entries[0]!.ref.id)).toBe(true);
   } finally { await f.close(); }
 }, 20_000);
+
+// S3-B final-use authorization must survive the real Host's asynchronous dispatch guard
+// (network-dispatch-authority.md). This exercises the production boundary directly, not a whole Agent/App journey.
+it.each(["beforeModelDispatch", "beforeNetworkDispatch"] as const)(
+  "memory revoked while %s waits at the final Host dispatch guard never leaves the machine",
+  async (dispatchGuard) => {
+    const entered = gate(), release = gate();
+    const f = await fixture({ [dispatchGuard]: async () => { entered.release(); await release.promise; } });
+    try {
+      const a = f.requestFor(0);
+      const handle = await f.boundary.port.prepareModelNetwork(a.request, { messages: a.messages });
+      const executing = f.boundary.port.executeModelNetwork({ handle, onFrame() {} }).then(
+        (value) => ({ status: "fulfilled" as const, value }),
+        (error: unknown) => ({ status: "rejected" as const, error }),
+      );
+      await entered.promise;
+      expect(f.events.map((event) => event.status)).toEqual(["prepared"]);
+      expect(f.requests).toEqual([]);
+      expect((await f.host.inspectModelNetwork(handle)).dispatched).toBe(false);
+      f.denied.add(f.entries[0]!.ref.id);
+      release.release();
+      const outcome = await executing;
+      expect.soft(outcome.status).toBe("rejected");
+      expect.soft(f.requests).toEqual([]);
+      expect.soft(f.events.filter((event) => event.callId === handle.id).map((event) => event.status))
+        .toEqual(["prepared", "not-dispatched"]);
+      expect.soft((await f.host.inspectModelNetwork(handle)).dispatched).toBe(false);
+    } finally { release.release(); await f.close(); }
+  }, 20_000,
+);
+
+it("memory revoked at a redirect guard prevents the next hop without erasing the first dispatch", async () => {
+  const entered = gate(), release = gate(); let guards = 0;
+  const f = await fixture({ beforeModelDispatch: async () => {
+    if (++guards === 2) { entered.release(); await release.promise; }
+  } });
+  try {
+    const a = f.requestFor(0, "/redirect");
+    const handle = await f.boundary.port.prepareModelNetwork(a.request, { messages: a.messages });
+    const executing = f.boundary.port.executeModelNetwork({ handle, onFrame() {} });
+    const rejected = expect(executing).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await entered.promise;
+    expect(f.requests).toHaveLength(1);
+    f.denied.add(f.entries[0]!.ref.id); release.release(); await rejected;
+    expect(f.requests).toHaveLength(1);
+    expect(await f.host.inspectModelNetwork(handle)).toMatchObject({ dispatched: true, status: "failed" });
+    expect(f.events.map((event) => event.status)).toEqual(["prepared", "dispatched-or-unknown"]);
+  } finally { release.release(); await f.close(); }
+});
 
 it("closing a prepared call reports unused and late execute changes neither network nor receipt", async () => {
   const f = await fixture();

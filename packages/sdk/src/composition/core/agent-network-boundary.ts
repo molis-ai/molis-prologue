@@ -82,13 +82,26 @@ export function createAgentNetworkBoundary(input: {
       const call = owned(request.handle);
       try {
         await assertOpen();
-        const assertCurrent = call.memory === undefined ? undefined : await input.memory?.assertCurrent(call.memory);
-        // No await after the owner's final version fence and before actual Host dispatch.
         assertActive();
-        assertCurrent?.();
         call.started = true;
         const outcome = await input.host.executeModelNetwork({
           ...request,
+          ...(call.memory === undefined ? {} : { beforeDispatch: async () => {
+            await assertOpen();
+            const requestedFence = await request.beforeDispatch?.();
+            const memoryFence = await input.memory?.assertCurrent(call.memory!);
+            await assertOpen();
+            return () => {
+              assertActive();
+              const checked: unknown = requestedFence?.();
+              if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
+                void Promise.resolve(checked).catch(() => undefined);
+                throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch fence must complete synchronously.");
+              }
+              memoryFence?.();
+              assertActive();
+            };
+          } }),
           onFrame: (frame) => { if (!closed) { call.observed = true; request.onFrame(frame); } },
           ...(request.onResponse === undefined ? {} : { onResponse: (info) => { if (!closed) { call.observed = true; request.onResponse?.(info); } } }),
           ...(request.onBytes === undefined ? {} : { onBytes: (bytes) => { if (!closed) { call.observed = true; request.onBytes?.(bytes); } } }),

@@ -176,7 +176,7 @@ export interface MemoryRowStore {
     readonly value: StoredMemory;
     readonly expectedAt: number;
     readonly signal?: AbortSignal;
-    readonly beforeCommit?: () => Promise<void>;
+    readonly beforeCommit?: () => Promise<void | (() => void)>;
   }): Promise<{ readonly at: number }>;
   /** Optional measured single-row read; required with scan for truthful management costs. */
   read?(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number,
@@ -195,7 +195,7 @@ export interface MemoryRowStore {
     scope: { readonly kind: "owner"; readonly id: string },
     id: string,
     version: number,
-    options: { readonly retainIdentity: true; readonly expectedAt: number; readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void> },
+    options: { readonly retainIdentity: true; readonly expectedAt: number; readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void | (() => void)> },
   ): Promise<void>;
 }
 
@@ -442,7 +442,7 @@ export interface MemoryRecordCondition {
   readonly creationInput?: string;
   readonly lastOperation?: StoredMemory["lastOperation"];
   readonly deletedIdentity?: MemoryDeletedIdentity;
-  readonly beforeCommit?: () => Promise<void>;
+  readonly beforeCommit?: () => Promise<void | (() => void)>;
 }
 
 export function serializeMemoryEntry(entry: MemoryEntry, condition: MemoryRecordCondition): StoredMemory {

@@ -489,6 +489,24 @@ verify 返回每页 `outcome: complete | incomplete | needs-reconcile | cancelle
 Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视为已经无正文，不推断其已清空 metadata 的 owner；仍有密文的领域 tombstone 不适用。普通行缺 metadata 或 Host 墓碑仍声称有正文均 needs-reconcile。adopt 页的坏形状/坏身份以 `issues:[{code}]` 返回，不能伪造引用，也不抹掉该页此前已发生的 adopted 项。
 
 2026-10-23 本片工程证据：新增 21 项公开 Runtime + 真 Node 采用专项及现 Registry/Access/Management 4 文件共 101 项通过；严格类型、复杂度门和 SDK build 通过。实际 Molis vendor 753d 包生成 7 条正式、6 条候选，用新公开构建逐页采用并重开，引用、领域版本、旧 metadata/期限/创建输入/终态关联均保留，独立 App 历史记录未变；旧正式提交前故障留下的 reservation 返回 needs-reconcile、目标零写且原行不变。另在副本重跑 753d，仍可一次写将正式 shape 7 降回 2：这是任意旧 SDK 不受本入口保护的反证，不是采用完成或消费 App 启动门已验收。全包质量与 Molis 真实采用组合由集成继续验证。
+## S2/S3 最终授权：分类关闭后的候选与网络边界
+
+本刀服务 Molis 分类限制的既有 P0 验收：关闭某一类后，仍在等待中的提炼、写入或带该记忆的模型请求不得继续使用旧许可。2026-10-24 在 main `d94a99fb`、官方 Node 24.14.0 上的真实 Node/本机 HTTP 反例确认：Runtime 的记忆授权已完成，随后 Host 的 `beforeModelDispatch` 或 `beforeNetworkDispatch` 等待期间撤权，释放后仍发出正文。原两项零请求断言失败，日志保留；这是直接生产边界证据，尚不是 Molis 完整旅程。候选 canonical-before 和提交后的异步等待分别补反例，未运行前不计已复现。
+
+**复杂度与主人。** 复用 MemoryAccess 的整批授权、正式与候选唯一写主人、现 guard/beforeCommit、Registry CAS、每个 prepared handle 的实际 Context 投影，以及 Host 已有取消/超时。当前必须补的是这些既有窄口之间的最终同步复核与等待顺序；不新建授权账本、全局 currentCaller、最后请求缓存、存储事务框架、策略槽或持久 shape。分类语义归 App，canonical 目标与提交归 Memory，实际派发归 Host。后续续期、历史、批量及 Coding 形成触发不混入本刀。
+
+**同步当前许可。** `MemoryAuthority.authorize(requests)` 保留原异步 boolean 合同；新增可选 `assertCurrent(requests): void`，仅对同次已获准的精确请求收紧，不能授予被拒权限，必须同步完成。Access 冻结本批请求并返回捕获该批请求的同步复核函数；不得跨并发调用借用身份或目标。缺少此口的旧 authorizer 仍只承诺原授权 decision point，不能声称同时覆盖之后的 App 权限变化。Molis 的动态分类策略必须装配该口，以同次可信 caller/attempt 和当前策略复核全部 target/before。生命周期、当前来源等异步核验仍保留；普通读取在交付前执行复核，写入把最后一次 guard 的复核经现 beforeCommit 交给 Registry，在 await 完成后、取消检查与 Host commit 派发的同一同步段执行。无持久 store 的路径也必须执行；晋升 undo.prepare 之后使用重新检查得到的复核，不复用准备前结果。原已提交事实、App 历史准备与待对账语义保持，不把跨库流程宣称为原子事务。
+
+**替换候选。** 固定 replacement 的原 ref/expectedVersion 由正式 Memory owner 读取、核版并生成 canonical-before；形成准入和最终候选创建都通过已有 `MemoryAuthorizationRequest.before` 同时核原分类与目标分类。授权投影的 scope/owner/namespace/key 保持原身份约束；候选无 business key 时，从 canonical 原条目派生此次 prospective target 的 key，仅用于授权，不新增候选持久字段，不接受模型自报 key。这里核形成/替换权限，不额外借正文 read 权限拒绝合法提议；冲突、撤权、来源失效和取消均不得创建新的候选。
+
+**实际网络边界。** `ModelNetworkPort.executeModelNetwork` 增加可选、只属同一 handle 的 `beforeDispatch: () => Promise<() => void>`。Runtime 回调复核该 handle 实际携带的精确记忆投影，合成当前许可、canonical 版本、预算和 Run 状态的同步复核。Node 在附件处理及现有 App guards 等待完成后、每次初始或重定向发送前调用；等待结果后同步复核、检查取消、标记 dispatched 并调用 transport。等待仍受原取消/期限约束；拒绝保持未派发，无新请求，无伪造已注入回执。回调不可替代 Host 的网络/密钥/地址边界。测试 MemoryHost 遵循同一语义。当前 Tauri 原生执行尚无此同次最终复核桥：带该约束的请求须在 IPC 派发前明确 `HOST_CAPABILITY_MISSING`，不得静默忽略或把 JS 调用前检查冒充 Rust send 前检查；无该附加约束的既有网络合同不变。本片真实消费是 Molis NodeHost，不宣称原生 Host 的此项能力已可用。
+
+**可配与范围。** 当前授权、取消、版本、唯一写口和派发事实是硬边界；App 可替换现 memoryAuthority 的业务判断，声明分类/矩阵及用户限制，SDK 不写死 Molis 类别。终端用户仍在 App 决定读/form 开关。允许路径为 memory 的 access/read/record/mutation/candidate 与内部 owner 窄口、runtime 的既有 Registry beforeCommit、composition 的 memory/network 边界、Host contract/Node/MemoryHost/Tauri 明确拒绝分支、相应公开导出/快照、现合同/队列及测试。Molis 另在其既有第三片合同中调整 effects/authority：Memory 异步 beforeEffect 在当前授权前完成，最终 storage 包装保留同步执行检查；Session/start 等其它调用不放开。
+
+**验收。** 两个真实 Node guard 等待期间撤销实际引用，初始及重定向均零新请求、正确未派发回执；准备两条不同 caller/目标的请求并倒序释放，禁止复核串单。真实 SDK 候选提炼等待期间只关闭 canonical-before 的形成许可，或在最终授权之后的生命周期等待中只关闭实际目标，重开后候选与正式数据符合零新写；正常 keyed replacement 仍可用。覆盖同步口错误地返回 Promise、取消、期限、晋升准备/补账、无持久 store 以及 Tauri 不支持时零 IPC 派发。定向先红后绿后，运行原 quality、干净包公开入口、真实 Node/本机 HTTP，并在 Molis 生产调用链复验。脚本模型不替代真实模型质量、成本或用户验收。
+
+2026-10-24 本地进度：上述真实 Node 网络、canonical-before、最终生命周期等待及采用反例均先复现再修复；相邻网络 59 项、形成 52 项、采用 26 项、Memory 提交相关 107 项及最终目标 7 项定向通过（这些集合有重叠，不相加作为独立覆盖数）。独立深度评审发现无持久存储 purge 最后等待中取消、MemoryHost 同句柄重放拒绝清掉原等待两项 P2，均已有先红后绿证据并关闭；评审未发现剩余阻塞。完整类型、复杂度及 diff 检查通过，复杂度基线未调整。完整 build、API 快照和原 `pnpm quality` 已通过（68 文件 684 项稳定回归、无类型错误、干净包真实 Node/本机 HTTP、Rust fmt/clippy）。补充 Memory/Registry/网络批次 47 文件中 46 文件通过，唯一投影夹具文件 5/10；独立基线 `d94a99fb` 复现相同失败：自定义 opening 未提供对应 canonical 来源。仅修夹具来源接线并沿生产校验后，该文件 10/10 通过，原预算、重试和取消断言保留，拒绝断言加严为 `MEMORY_SCOPE_DENIED`。失败日志保留，不把修复前批次记为全绿；其余 46 文件证据仍对应未变生产源码。Molis 新包集成、生产链及最终验收仍待完成。实际运行 Node 24.14.0，未使用真实 Home 或付费模型。
+
 ## S2 有信号形成：一次提取、固定槽位与持久候选
 
 本片只闭合 App 明确信号 → 已授权完整来源 → 一次 `memory-extractor` → 持久候选，不开启 assisted、不新增后台循环、形成批次账或来源库。App 复用既有作业队列及 worthLearning；`trigger: none` 在原件读取和 extractor 调用前返回 skipped，调用次数为零。有信号也允许零草稿。旧 Agent 最终回复的无消费者提取回调移除，不作为可信材料。

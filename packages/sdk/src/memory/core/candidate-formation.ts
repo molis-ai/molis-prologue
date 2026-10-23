@@ -97,7 +97,7 @@ export class CandidateFormation {
         operationId: proposalOperation(input.operationId, slot.id) });
       const row: StoredCandidate = { id, version: 1, scope: slot.scope, owner: slot.owner, text: "", origin: slot.origin,
         tags: [], meta: slot.meta, state: "pending", createdAtMs: at };
-      return { action: "propose" as const, target: memoryAccessTarget(candidateView(row)) };
+      return this.records.input.memory.candidateRequest(memoryAccessTarget(candidateView(row)), slot.replacement);
     }));
   };
   private authorize = async (input: MemoryFormationInput, targets: readonly MemoryAccessRequest[]): Promise<void> => {
@@ -120,7 +120,7 @@ export class CandidateFormation {
     const identities = materials.map(({ text: _text, ...identity }) => identity);
     for (const request of targets) await this.sources.check(request.target, identities, signal);
     // Source I/O finishes before the single grant/lifecycle decision used to expose originals.
-    await this.authorize(input, targets);
+    await this.authorize(input, await this.targets(input));
   };
 
   async form(request: MemoryFormationInput): Promise<MemoryFormationResult> {

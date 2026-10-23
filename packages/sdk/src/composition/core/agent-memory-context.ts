@@ -16,7 +16,7 @@ import { RunMemoryAdmission, memoryAssociation as association } from "./agent-me
 /** Internal binding; the App's public MemoryStore does not acquire this use gate. */
 export interface RunMemoryBinding {
   readonly memory: MemoryStore;
-  readonly checkReads: (entries: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]) => Promise<void>;
+  readonly checkReads: (entries: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]) => Promise<() => void>;
   readonly captureReads: (entries: Parameters<RunMemoryBinding["checkReads"]>[0]) => readonly MemoryReadSnapshot[];
   readonly refreshReads: (snapshots: readonly MemoryReadSnapshot[], signal?: AbortSignal) => Promise<readonly MemoryReadSnapshot[]>;
   readonly contextItems: (entries: Parameters<RunMemoryBinding["checkReads"]>[0], budgetChars: number) => Promise<readonly MemoryContextItem[]>;
@@ -138,11 +138,12 @@ export function createRunMemoryContext(input: {
       const readMode = admission.mode(one);
       return { ref: one.ref, version: one.version, readMode };
     });
+    let granted: (() => void) | undefined;
     if (carried.length > 0) {
       if (input.checkReads === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Current memory authorization is unavailable.");
-      await input.checkReads(carried);
+      granted = await input.checkReads(carried);
     }
-    return () => input.assertVersions(carried.map((one) => ({ id: one.ref.id, version: one.version })));
+    return () => { granted?.(); input.assertVersions(carried.map((one) => ({ id: one.ref.id, version: one.version }))); };
   };
   return Object.freeze({
     get canonical() { return admission.canonical; }, counter,

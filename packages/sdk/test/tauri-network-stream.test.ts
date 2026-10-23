@@ -69,6 +69,13 @@ describe("Tauri 网络流：单通道双门完成", () => {
     delete (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   });
 
+  it("refuses a per-request final fence before IPC because native dispatch cannot enforce it", async () => {
+    const beforeDispatch = vi.fn(async () => () => {});
+    await expect(createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch }))
+      .rejects.toMatchObject({ code: "HOST_CAPABILITY_MISSING" });
+    expect(invoke).not.toHaveBeenCalled(); expect(beforeDispatch).not.toHaveBeenCalled();
+  });
+
   async function start(input?: {
     readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
     readonly onFrame?: (chunk: string) => void;

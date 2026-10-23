@@ -69,9 +69,8 @@ export class MemoryDecisionReconciliation {
         if (isPrologueError(error) && ["MEMORY_SCOPE_DENIED", "CANCELLED"].includes(error.code)) throw error;
         return unknown;
       }
-      const guard = async (): Promise<void> => {
-        await this.access.checkMany([candidate, { action: "delete", target: memoryAccessTarget(found?.entry ?? missing, found?.deletedIdentity) }]);
-      };
+      const guard = () => this.access.checkCurrent([candidate,
+        { action: "delete", target: memoryAccessTarget(found?.entry ?? missing, found?.deletedIdentity) }]);
       await guard(); checkMemoryCancellation(options.signal);
       const known = this.proof(input, ref, found, operation);
       if (known !== undefined) return known;

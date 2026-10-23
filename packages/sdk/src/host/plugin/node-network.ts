@@ -257,12 +257,39 @@ function dispatchDenied(error: unknown): PrologueError {
   return createPrologueError("EFFECT_NOT_AUTHORIZED", `The App refused this network dispatch before sending: ${mapped.safeMessage}`);
 }
 
-async function awaitDispatchGuard(work: void | Promise<void>, signal: AbortSignal): Promise<void> {
+async function awaitDispatchGuard<T>(work: T | Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
   let abort: (() => void) | undefined;
-  try { await Promise.race([work, new Promise<never>((_resolve, reject) => { abort = () => reject(signal.reason); signal.addEventListener("abort", abort, { once: true }); })]); }
+  let result: T;
+  try { result = await Promise.race([work, new Promise<never>((_resolve, reject) => { abort = () => reject(signal.reason); signal.addEventListener("abort", abort, { once: true }); })]); }
   finally { if (abort) signal.removeEventListener("abort", abort); }
   signal.throwIfAborted();
+  return result;
+}
+
+/** All asynchronous App guards finish before the same-send synchronous authorization fence. */
+async function authorizeDispatch(options: NetworkDispatchOptions, channel: string,
+  beforeDispatch: Parameters<ModelNetworkPort["executeModelNetwork"]>[0]["beforeDispatch"], signal: AbortSignal): Promise<() => void> {
+  try {
+    if (options.beforeNetworkDispatch) await awaitDispatchGuard(options.beforeNetworkDispatch(), signal);
+    if (channel === "model" && options.beforeModelDispatch) await awaitDispatchGuard(options.beforeModelDispatch(), signal);
+  } catch (error) {
+    // Cancellation/deadline retain their meaning; only an App refusal maps to authorization denied.
+    if (signal.aborted) throw error;
+    throw dispatchDenied(error);
+  }
+  signal.throwIfAborted();
+  const assertCurrent = beforeDispatch === undefined ? undefined : await awaitDispatchGuard(beforeDispatch(), signal);
+  if (beforeDispatch !== undefined && typeof assertCurrent !== "function") throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch authorization did not return a fence.");
+  return () => {
+    signal.throwIfAborted();
+    const checked: unknown = assertCurrent?.();
+    if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
+      void Promise.resolve(checked).catch(() => undefined);
+      throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch fence must complete synchronously.");
+    }
+    signal.throwIfAborted();
+  };
 }
 
 export class NodeNetwork {
@@ -510,18 +537,14 @@ export class NodeNetwork {
        * 之后任何一种挂法——连接被拒、读到一半断线、进程被杀——都不该
        * 让引擎以为它没出去过。下面的 `catch` 只在能确定没上线时翻回来。
        */
-      if (this.options.beforeNetworkDispatch || (record.channel === "model" && this.options.beforeModelDispatch)) {
-        try {
-          if (this.options.beforeNetworkDispatch) await awaitDispatchGuard(this.options.beforeNetworkDispatch(), signal);
-          if (record.channel === "model" && this.options.beforeModelDispatch) await awaitDispatchGuard(this.options.beforeModelDispatch(), signal);
-        } catch (error) {
-          // 等到超时或被取消的，保留原来的意思；只有 App 说「不行」才算拒绝。
-          if (isCancelled() || signal.aborted) throw error;
-          setStatus("failed");
-          throw dispatchDenied(error);
-        }
+      try {
+        const assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
+        assertCurrent();
+      } catch (error) {
+        if (isCancelled()) return "cancelled";
+        setStatus("failed");
+        throw error;
       }
-      if (isCancelled()) return "cancelled";
       record.dispatched = true;
       response = await this.deps.outbound
         .send(target.url, {

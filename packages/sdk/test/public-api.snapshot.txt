@@ -5567,6 +5567,7 @@ export interface ModelNetworkPort {
     prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle>;
     executeModelNetwork(input: {
         readonly handle: ModelNetworkHandle;
+        readonly beforeDispatch?: () => Promise<() => void>;
         readonly onFrame: (chunk: string) => void;
         readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
         readonly onBytes?: (chunk: Uint8Array) => void;
@@ -5644,12 +5645,7 @@ export interface PrologueHost {
         readonly label: string;
     }): Promise<CredentialSnapshot>;
     prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle>;
-    executeModelNetwork(input: {
-        readonly handle: ModelNetworkHandle;
-        readonly onFrame: (chunk: string) => void;
-        readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
-        readonly onBytes?: (chunk: Uint8Array) => void;
-    }): Promise<ModelNetworkExecuteOutcome>;
+    executeModelNetwork(input: Parameters<ModelNetworkPort["executeModelNetwork"]>[0]): Promise<ModelNetworkExecuteOutcome>;
     cancelModelNetwork(handle: ModelNetworkHandle): Promise<void>;
     inspectModelNetwork(handle: ModelNetworkHandle): Promise<ModelNetworkInspect>;
     openDispatch(input: {
@@ -6656,6 +6652,7 @@ memory/core/access.d.ts :: MemoryAuthority
 export interface MemoryAuthority {
     readonly defaultContext?: MemoryCallerContext;
     authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
+    assertCurrent?(requests: readonly MemoryAuthorizationRequest[]): void;
     authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
     authorizeManagement?(request: MemoryManagementAuthorizationRequest): Promise<MemoryManagementGrant>;
     authorizeAdoption?(request: MemoryAdoptionAuthorizationRequest): Promise<boolean>;
@@ -6805,7 +6802,7 @@ export interface CandidateRowStore {
         readonly value: StoredCandidate;
         readonly expectedAt: number;
         readonly signal?: AbortSignal;
-        readonly beforeCommit?: () => Promise<void>;
+        readonly beforeCommit?: () => Promise<void | (() => void)>;
     }): Promise<{
         readonly at: number;
     }>;
@@ -6824,7 +6821,7 @@ export interface CandidateRowStore {
         readonly expectedAt: number;
         readonly retainIdentity: true;
         readonly signal?: AbortSignal;
-        readonly beforeCommit?: () => Promise<void>;
+        readonly beforeCommit?: () => Promise<void | (() => void)>;
     }): Promise<void>;
 }
 
@@ -7509,7 +7506,7 @@ export interface MemoryRowStore {
         readonly value: StoredMemory;
         readonly expectedAt: number;
         readonly signal?: AbortSignal;
-        readonly beforeCommit?: () => Promise<void>;
+        readonly beforeCommit?: () => Promise<void | (() => void)>;
     }): Promise<{
         readonly at: number;
     }>;
@@ -7540,7 +7537,7 @@ export interface MemoryRowStore {
         readonly retainIdentity: true;
         readonly expectedAt: number;
         readonly signal?: AbortSignal;
-        readonly beforeCommit?: () => Promise<void>;
+        readonly beforeCommit?: () => Promise<void | (() => void)>;
     }): Promise<void>;
 }
 
@@ -11658,7 +11655,7 @@ export interface RegistryStore<T> {
         readonly value: T;
         readonly expectedAt?: number;
         readonly signal?: AbortSignal;
-        readonly beforeCommit?: () => Promise<void>;
+        readonly beforeCommit?: () => Promise<void | (() => void)>;
     }): Promise<RegistryWriteReceipt>;
     get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
     identity(scope: RegistryScope, id: string, version: number): Promise<{
@@ -11706,7 +11703,7 @@ export interface RegistryStore<T> {
         readonly retainIdentity?: boolean;
         readonly expectedAt?: number;
         readonly signal?: AbortSignal;
-        readonly beforeCommit?: () => Promise<void>;
+        readonly beforeCommit?: () => Promise<void | (() => void)>;
     }): Promise<void>;
     migrate(input: {
         readonly scope: RegistryScope;

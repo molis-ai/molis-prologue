@@ -483,7 +483,12 @@ async function checkInstalledRecaller() {
 }
 
 async function checkInstalledRunComposition() {
-  const host = createNodeHost({ storageRoot: join(process.cwd(), 'composition-store') });
+  let dispatchWait;
+  const denied = new Set();
+  let currentChecks = 0;
+  const host = createNodeHost({ storageRoot: join(process.cwd(), 'composition-store'), beforeModelDispatch: async () => {
+    if (dispatchWait) { dispatchWait.entered.resolve(); await dispatchWait.release.promise; }
+  } });
   const policy = { ...memoryPolicy,
     taxonomy: { ...memoryPolicy.taxonomy, kinds: { values: ['resident', 'task'].map(id => ({ id, label: id })), default: 'task' } },
     budgets: { maxItems: 2, maxChars: 100, budgetTokens: 4096 },
@@ -493,7 +498,10 @@ async function checkInstalledRunComposition() {
     ] },
   };
   const composed = await createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' }, host,
-    preset: 'local-agent', network: { model: true, loopback: true }, memoryAuthority, config: { memory: policy },
+    preset: 'local-agent', network: { model: true, loopback: true }, memoryAuthority: { ...memoryAuthority,
+      authorize: async batch => batch.every(request => !denied.has(request.target.ref.id)) && memoryAuthority.authorize(batch),
+      assertCurrent: batch => { currentChecks++; assert.ok(batch.every(request => !denied.has(request.target.ref.id)), 'the exact memory permission was revoked'); },
+    }, config: { memory: policy },
     rules: [{ source: 'user', effect: 'allow', match: { what: 'tool' } }],
     contextTokenCounter: { basis: 'conservative-estimate', count: text => ({ tokens: text.length, basis: 'conservative-estimate' }) } });
   try {
@@ -595,6 +603,25 @@ async function checkInstalledRunComposition() {
     assert.deepEqual(retiredEvents.filter(event => event.type === 'memory-context').at(-1).references, []);
     assert.equal(retiredEvents.filter(event => event.type === 'memory-context').at(-1).tokens, 0);
     assert.equal((await composed.memory.get(task.ref)).disabled.reason, 'person opted out');
+    // The installed package must keep the owner's check after a real asynchronous Host guard.
+    assert.ok(currentChecks > 0, 'the public synchronous authority is actually called');
+    dispatchWait = { entered: Promise.withResolvers(), release: Promise.withResolvers() };
+    const beforeDeniedDispatch = requests.length;
+    const blocked = await composed.startAgentRun({ session: await composed.sessions.create(), rootRef: root.ref,
+      start: { protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`, model: 'scripted',
+        credentialRef: credential.ref, messages: [{ role: 'user', text: 'amber convention' }] },
+      agent: { idempotencyKey: 'installed-revoke-during-dispatch', mode: 'plan', characterRef: character.ref,
+        memory: { recall: true, readMode: 'explicit', pinned: [resident.ref], consumer: 'reader', currentScene: 'review', scopes: [owner], budgetTokens: 4096 } } });
+    const blockedEvents = [];
+    const terminal = new Promise(resolve => blocked.run.subscribe(event => { blockedEvents.push(event); if (isTerminalEventType(event.type)) resolve(); }));
+    try {
+      await dispatchWait.entered.promise;
+      denied.add(resident.ref.id);
+    } finally { dispatchWait.release.resolve(); }
+    await terminal;
+    assert.equal(blocked.run.state, 'failed');
+    assert.equal(requests.length, beforeDeniedDispatch, 'revoked memory never reaches the actual HTTP server');
+    assert.equal(blockedEvents.filter(event => event.type === 'memory-context').at(-1).status, 'not-dispatched');
   } finally { await composed.shutdown(); }
 }
 
