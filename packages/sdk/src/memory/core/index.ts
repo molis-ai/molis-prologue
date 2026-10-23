@@ -48,7 +48,7 @@ export {
 export { createMemoryStoreOwner, type MemoryStoreOwner } from "./memory.js";
 export { createCandidateBoxOwner, type CandidateBoxOwner } from "./candidates.js";
 export type { MemorySourceRef, MemorySourceIdentity, MemorySourceSnapshot, MemorySourceRequest, MemorySourcePort } from "./candidate-sources.js";
-export { createMemoryAccess, type MemoryAccess, type MemoryCallerContext, type MemoryAuthority,
+export { createMemoryAccess, freezeMemoryFacts, type MemoryAccess, type MemoryCallerContext, type MemoryAuthority,
   type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryRecallGrant, type MemoryManagementAuthorizationRequest, type MemoryManagementGrant, type MemoryAccessTarget, type MemorySessionState } from "./access.js";
 export * from "./policy.js";
 export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,

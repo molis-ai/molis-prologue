@@ -110,3 +110,5 @@ Agent 通过 Model 窄口保留当前 Run 完整原生响应，并仅向原协�
 墙钟在 Agent 执行入口冻结截止时间，覆盖在途请求、退避和控制等待，替换循环也不能绕过；费用未知且设置 maxCost 时禁止继续模型派出，未设置费用上限仍如实记未知。
 
 Model switches accept a transient synchronous `beforeAccept` callback after asynchronous validation and before queuing the target. Rejection preserves an earlier accepted switch. See [the acceptance contract](../../../../docs/slices/model-switch-acceptance.md).
+
+App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds / goals，复用 MemoryCallerContext 的字段与有界校验。Run 在首个 await 前深快照并计入幂等指纹；模型查询不能改写，子任务只继承父冻结范围并继续服从自身角色，当前授权仍在使用前核验。恢复只沿既有配方回执，详见 [Run 适用事实合同](../../../../docs/slices/memory-strategy.md#s3run-的可信适用事实)。

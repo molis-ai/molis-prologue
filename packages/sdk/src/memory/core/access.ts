@@ -1,7 +1,7 @@
 import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./formation.js";
-import { DEFAULT_MEMORY_CONTENT_LIMITS, type MemoryContentLimits } from "./content.js";
+import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
-import type { MemoryApproval, MemoryBusinessKey, MemoryMeta, MemoryScope } from "./memory-record.js";
+import { MEMORY_META_LIMITS, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryScope } from "./memory-record.js";
 import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_LIMITS } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
@@ -15,6 +15,39 @@ export interface MemoryCallerContext {
   readonly sessionRef?: ExactRef<"session">;
   /** App-owned applicability facts; a recall query cannot set or replace them. */
   readonly facts?: Readonly<{ plugins?: readonly string[]; objectKinds?: readonly string[]; goals?: readonly string[] }>;
+}
+
+/** One bounded, plain-data applicability contract shared by bound views and Agent starts. */
+export function freezeMemoryFacts(value: MemoryCallerContext["facts"]): MemoryCallerContext["facts"] {
+  if (value === undefined) return undefined;
+  const fields = memoryDataFields(value, 3);
+  const keys = ["plugins", "objectKinds", "goals"] as const;
+  for (const key of Object.keys(fields)) {
+    if (!(keys as readonly string[]).includes(key)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "Unknown memory applicability fact.");
+  }
+  const fixed = snapshotMemoryContent(fields,
+    { ...DEFAULT_MEMORY_CONTENT_LIMITS, maxContentChars: MEMORY_META_LIMITS.maxJsonChars }, { scanSecrets: false });
+  for (const key of keys) {
+    const values = fixed[key];
+    if (values === undefined) continue;
+    if (!Array.isArray(values) || values.length > MEMORY_META_LIMITS.maxListItems
+      || values.some((item) => typeof item !== "string" || !item.trim() || item.length > MEMORY_META_LIMITS.maxShortText)) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory applicability facts must be bounded lists of nonempty identifiers.");
+    }
+    Object.freeze(values);
+  }
+  return Object.freeze(fixed);
+}
+
+/** Snapshot the public binding without invoking getters or serialization controls. */
+function freezeCallerContext(value: MemoryCallerContext | undefined): MemoryCallerContext | undefined {
+  if (value === undefined) return undefined;
+  const { facts: inputFacts, ...fields } = memoryDataFields(value, 5), facts = freezeMemoryFacts(inputFacts);
+  const fixed = snapshotMemoryContent(fields, DEFAULT_MEMORY_CONTENT_LIMITS, { scanSecrets: false });
+  return Object.freeze({ ...fixed,
+    ...(facts === undefined ? {} : { facts }),
+    ...(fixed.sessionRef === undefined ? {} : { sessionRef: Object.freeze(fixed.sessionRef) }),
+  });
 }
 
 /** Canonical identity and policy facts only. Never carries memory text or evidence. */
@@ -119,7 +152,7 @@ export function createMemoryAccess(input: {
   readonly now: () => Promise<number>;
   readonly sessionState?: MemorySessionState;
 }): MemoryAccess {
-  const context = input.context === undefined ? undefined : Object.freeze(copy(input.context));
+  const context = freezeCallerContext(input.context);
   const authorize = input.authority?.authorize.bind(input.authority);
   const assertAvailable = (): void => {
     if (authorize === undefined || context === undefined) unavailable();
