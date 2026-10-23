@@ -39,6 +39,7 @@ type Prepared = { readonly body: string; readonly context: readonly MemoryMessag
 /** Exercise the production Agent loop and protocol serializer; this probe is not the Runtime memory authority. */
 async function drive(options: {
   opening: readonly AgentOpeningMessage[];
+  canonicalMemory: readonly ReturnType<typeof memory>[];
   guards?: Partial<AgentLoopInput["guards"]>;
   script?: MemoryHostScript;
   attempts?: number;
@@ -54,7 +55,14 @@ async function drive(options: {
     slots: { "agent-loop": { version: "1", impl: async (input: AgentLoopInput) => runAgentLoop({
       ...input,
       recipe: { ...input.recipe, opening: options.opening, ...(options.prompt === undefined ? {} : { prompt: options.prompt }) },
-      guards: { ...input.guards, tokenCounter: counter, ...options.guards },
+      guards: { ...input.guards, tokenCounter: counter,
+        // This loop fixture supplies its own opening, so its source port must use the same canonical items.
+        // The enclosing Runtime has no admitted memories; its authority is exercised by the Runtime memory tests.
+        refreshMemory: async (messages) => {
+          measureMemoryMessages({ messages, canonical: options.canonicalMemory, counter, budgetTokens: Number.MAX_SAFE_INTEGER });
+          return [];
+        },
+        ...options.guards },
       wire: { ...input.wire, retry: { maxAttempts: options.attempts ?? 1, baseDelayMs: 0, maxDelayMs: 0 }, host: {
         ...input.wire.host,
         async prepareModelNetwork(request, context) {
@@ -134,7 +142,7 @@ describe("Agent memory projection", () => {
 
   it.each(["retry", "fallback"] as const)("%s associates the exact prepared messages with each actual body", async (route) => {
     let reads = 0;
-    const result = await drive({ opening: [opening(memory("a"))], attempts: route === "retry" ? 2 : 1, fallback: route === "fallback",
+    const result = await drive({ opening: [opening(memory("a"))], canonicalMemory: [memory("a")], attempts: route === "retry" ? 2 : 1, fallback: route === "fallback",
       prompt: () => { reads += 1; return { messages: [{ role: "system", text: `prompt snapshot ${reads}` }], fingerprint: String(reads) }; },
       script: { frames, fail: { code: "MODEL_NETWORK_FAILED", message: "synthetic failure" }, failTimes: 1,
         failSignal: { dispatched: false, retryable: true, retryAfterMs: 0 } },
@@ -157,7 +165,7 @@ describe("Agent memory projection", () => {
 
   it("rechecks before the compactor reads memory and projects the actual generated summary", async () => {
     const order: string[] = [];
-    const result = await drive({ opening: historyOpening(), guards: { compactAboveTokens: 1,
+    const result = await drive({ opening: historyOpening(), canonicalMemory: [memory("a"), memory("b")], guards: { compactAboveTokens: 1,
       checkMemory: async (messages) => { order.push("check"); expect(messages.map((one) => one.memory?.sources[0]?.ref.id)).toEqual(["a", "b"]); },
       compactor: async () => { order.push("compact"); return "Only this short summary remains."; },
     } });
@@ -171,7 +179,7 @@ describe("Agent memory projection", () => {
   });
 
   it("uses the injected Run counter for its final window check before preparing a request", async () => {
-    const result = await drive({ opening: [opening(memory("a"))], guards: { windowTokens: 1000,
+    const result = await drive({ opening: [opening(memory("a"))], canonicalMemory: [memory("a")], guards: { windowTokens: 1000,
       tokenCounter: { basis: "conservative-estimate", count: () => ({ tokens: 5000, basis: "conservative-estimate" }) },
     } });
     expect(result.terminal).toMatchObject({ type: "failed", error: { code: "CONTEXT_BUDGET_EXCEEDED" } });
@@ -180,18 +188,18 @@ describe("Agent memory projection", () => {
 
   it("a denied pre-compactor check exposes no body to the compactor or model", async () => {
     let calls = 0;
-    const result = await drive({ opening: historyOpening(), guards: { compactAboveTokens: 1,
+    const result = await drive({ opening: historyOpening(), canonicalMemory: [memory("a"), memory("b")], guards: { compactAboveTokens: 1,
       checkMemory: async () => { throw Object.assign(new Error("revoked"), { code: "MEMORY_SCOPE_DENIED" }); },
       compactor: async () => { calls += 1; return "summary"; },
     } });
-    expect(result.terminal.type).toBe("failed");
+    expect(result.terminal).toMatchObject({ type: "failed", error: { code: "MEMORY_SCOPE_DENIED" } });
     expect(calls).toBe(0);
     expect(result.prepared).toHaveLength(0);
   });
 
   it("cancelling during the access check ignores its late result without invoking the compactor", async () => {
     const entered = deferred(), release = deferred(); let calls = 0;
-    const result = await drive({ opening: historyOpening(), guards: { compactAboveTokens: 1,
+    const result = await drive({ opening: historyOpening(), canonicalMemory: [memory("a"), memory("b")], guards: { compactAboveTokens: 1,
       checkMemory: async () => { entered.resolve(); await release.promise; },
       compactor: async () => { calls += 1; return "late summary"; },
     }, whileRunning: async (run) => { await entered.promise; await run.cancel(); release.resolve(); } });

@@ -50,7 +50,7 @@ interface AdoptionStore<T> {
   readonly scan?: MemoryRowStore["scan"];
   get: MemoryRowStore["get"];
   put(input: { scope: { kind: "owner"; id: string }; id: string; version: number; shape: number; value: T;
-    expectedAt: number; signal?: AbortSignal; beforeCommit?: () => Promise<void> }): Promise<{ readonly at: number }>;
+    expectedAt: number; signal?: AbortSignal; beforeCommit?: () => Promise<void | (() => void)> }): Promise<{ readonly at: number }>;
 }
 const invalid = (): never => { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That offline adoption request is invalid."); };
 
@@ -102,7 +102,7 @@ export class MemoryAdoption<T extends { id: string; version: number; meta?: Memo
     const request: MemoryAccessRequest = { action: "manage-read", target: after, before };
     const guard = async () => {
       await this.access.authorizeManagement({ scope: input.scope, owner: input.owner, filter: {} });
-      await this.access.check(request);
+      return this.access.checkCurrent([request]);
     };
     await guard(); checkMemoryCancellation(input.signal);
     const base = { ref: decoded.record.ref, version: decoded.record.version, fromShape: stored.shape, toShape: decoded.toShape };

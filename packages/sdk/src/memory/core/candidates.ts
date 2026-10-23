@@ -115,29 +115,31 @@ class CandidateView implements CandidateBox {
       checkEncodedMemoryContent(input, this.access.contentLimits);
     }
   }
-  guardFor = (row: StoredCandidate, action: MemoryAccessRequest["action"], meta = row.meta, signal?: AbortSignal): (() => Promise<void>) => {
+  guardFor = (row: StoredCandidate, action: MemoryAccessRequest["action"], meta = row.meta, signal?: AbortSignal): (() => Promise<() => void>) => {
     const target = memoryAccessTarget({ ...view(row), meta });
     const before = memoryAccessTarget(view(row));
     return async () => {
-      await this.access.check({ action, target, before });
-      if (action === "propose") await this.sources.check(target, row.sources, signal);
+      if (action === "propose") {
+        await this.access.check({ action, target, before });
+        await this.sources.check(target, row.sources, signal);
+      }
+      return this.access.checkCurrent([{ action, target, before }]);
     };
   };
   decisionGuards = (row: StoredCandidate, action: "accept" | "promote", meta: MemoryMeta, signal?: AbortSignal) => {
     const target = memoryAccessTarget({ ...view(row), meta }), before = memoryAccessTarget(view(row));
-    const beforeNewCommit = async (formal?: MemoryAccessRequest): Promise<void> => {
+    const beforeNewCommit = async (formal?: MemoryAccessRequest): Promise<() => void> => {
       await this.sources.check(target, row.sources, signal);
       if (formal !== undefined) return this.access.checkCandidateCommit(formal, { action, target, before }, row.meta.expiresAtMs);
       if (row.meta.expiresAtMs !== undefined && row.meta.expiresAtMs <= await this.records.clock()) {
         throw createPrologueError("MEMORY_CANDIDATE_EXPIRED", "That memory candidate expired before its decision was committed.");
       }
+      return this.access.checkCurrent([{ action, target, before }]);
     };
-    const reconcile = async (): Promise<void> => {
-      await this.access.checkCommitted({ action, target, before });
-    };
-    const reserve = row.decision !== undefined ? reconcile : async (): Promise<void> => {
+    const reconcile = () => this.access.checkCurrent([{ action, target, before }], { committed: true });
+    const reserve = row.decision !== undefined ? reconcile : async (): Promise<() => void> => {
       await reconcile();
-      await beforeNewCommit();
+      return beforeNewCommit();
     };
     return { reserve, reconcile, beforeNewCommit };
   };
@@ -146,10 +148,10 @@ class CandidateView implements CandidateBox {
     if (by.by !== "policy") return undefined;
     return new CandidatePromotion({ appId: this.records.input.appId, ...(this.records.input.promotion === undefined ? {} : { latch: this.records.input.promotion }),
       access: this.access, sources: this.sources, row, by, options, desired,
-      guard: async (formal) => { await guards.reconcile(); await guards.beforeNewCommit(formal); } });
+      guard: async (formal) => { await guards.reconcile(); return guards.beforeNewCommit(formal); } });
   }
   async finishPromotion(promotion: CandidatePromotion | undefined, row: StoredCandidate, entry: MemoryEntry,
-    state: "accepted" | "promoted", reconcile: () => Promise<void>): Promise<MemoryEntry> {
+    state: "accepted" | "promoted", reconcile: () => Promise<void | (() => void)>): Promise<MemoryEntry> {
     if (promotion !== undefined) await promotion.record(entry, () => this.records.input.memory.checkCandidateEntry(entry, this.access,
       { action: "promote", target: memoryAccessTarget({ ...view(row), meta: entry.meta }), before: memoryAccessTarget(view(row)) }));
     try { return await this.records.finish(row, entry, state, reconcile); }
@@ -366,10 +368,14 @@ class CandidateView implements CandidateBox {
         if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before purge.");
         if (row.state === "pending" && row.decision !== undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That pending decision must be settled before purge.");
         const at = this.records.at(row), guard = this.guardFor(row, "delete");
-        await guard();
+        const current = await guard();
         checkMemoryCancellation(options.signal);
         if (this.records.input.store !== undefined) await this.records.input.store.purge(this.records.scopeOf(row.scope, row.owner), row.id, 1,
           { expectedAt: at, retainIdentity: true, beforeCommit: guard, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+        else {
+          current();
+          checkMemoryCancellation(options.signal);
+        }
         this.records.held.delete(ref.id); this.records.versions.delete(ref.id);
       });
     }

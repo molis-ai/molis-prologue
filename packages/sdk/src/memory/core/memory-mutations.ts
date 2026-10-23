@@ -28,14 +28,14 @@ function fixedMemoryRef(ref: ExactRef<"memory">): ExactRef<"memory"> {
 /** Conditional mutations share the record owner queue and commit guard. */
 export class MemoryMutations {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess, private readonly action: "save" | "accept" | "promote",
-    private readonly candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void>; readonly creationId?: string }) {}
+    private readonly candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void | (() => void)>; readonly creationId?: string }) {}
   private checkCommitted = async (request: MemoryAccessRequest): Promise<void> => {
     if (this.candidate !== undefined && (this.action === "accept" || this.action === "promote")) await this.access.checkCommitted(request);
     else await this.access.check(request);
   };
-  private beforeCommit = (guard: () => Promise<void>, request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }): (() => Promise<void>) => async () => {
-    if (this.candidate !== undefined) await this.candidate.beforeNewCommit(request, transition);
-    else await guard();
+  private beforeCommit = (guard: () => Promise<void | (() => void)>, request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }): (() => Promise<void | (() => void)>) => async () => {
+    if (this.candidate !== undefined) return this.candidate.beforeNewCommit(request, transition);
+    return guard();
   };
   prepareMemoryChange = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions) => {
     this.access.assertAvailable();
@@ -106,7 +106,7 @@ export class MemoryMutations {
     }
     const deletedIdentity = next.tombstoned ? found.deletedIdentity ?? Object.fromEntries(Object.entries(found.entry.meta).filter(([key]) => ["namespace", "kind", "classification", "sessionRef"].includes(key))) as MemoryDeletedIdentity : undefined;
     const authorization: MemoryAccessRequest = { action, target: memoryAccessTarget(next, deletedIdentity), before, ...(writeMode === undefined ? {} : { writeMode }) };
-    const guard = async (): Promise<void> => { if (deactivating) await this.access.checkDeactivation(authorization); else await this.access.check(authorization); };
+    const guard = () => this.access.checkCurrent([authorization], { deactivating });
     await guard();
     const lastOperation = { id: options.operationId, expectedVersion: options.expectedVersion, kind: command.kind, input: normalized };
     checkMemoryCancellation(options.signal);
@@ -213,7 +213,7 @@ export class MemoryMutations {
           createdAtMs: at,
           updatedAtMs: at,
         });
-        const guard = async (): Promise<void> => { await this.access.check({ action: this.action, target: memoryAccessTarget(entry), writeMode: request.mode ?? "append" }); };
+        const guard = () => this.access.checkCurrent([{ action: this.action, target: memoryAccessTarget(entry), writeMode: request.mode ?? "append" }]);
         await guard();
         if (lastOperation !== undefined) {
           const existing = await this.keyCreationResult(id, request, lastOperation);
@@ -310,10 +310,15 @@ export class MemoryMutations {
         if (current === undefined) return { status: "already-absent" } as const;
         const entry = await this.mutate(ref, { kind: "purge" }, options);
         const committed = this.records.held.get(ref.id)!;
+        const guard = () => this.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(entry, committed.deletedIdentity) }]);
         if (this.records.input.store !== undefined) {
           await this.records.input.store.purge(this.records.scopeOf(entry.scope, entry.owner), ref.id, this.records.ROW_VERSION,
             { retainIdentity: true, expectedAt: committed.at!, ...(options.signal === undefined ? {} : { signal: options.signal }),
-              beforeCommit: async () => { await this.access.check({ action: "delete", target: memoryAccessTarget(entry, committed.deletedIdentity) }); } });
+              beforeCommit: guard });
+        }
+        else {
+          (await guard())();
+          checkMemoryCancellation(options.signal);
         }
         this.records.creations.set(ref.id, undefined);
         this.records.held.delete(ref.id);

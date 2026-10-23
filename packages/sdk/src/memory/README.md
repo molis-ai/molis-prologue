@@ -34,6 +34,8 @@
 
 ## 模块 Contract
 
+动态 App 权限的最终同步复核及固定替换候选的 canonical-before 由[最终授权短合同](../../../../docs/slices/memory-strategy.md#s2s3-最终授权分类关闭后的候选与网络边界)约束，当前实施中。新增可选 `MemoryAuthority.assertCurrent` 只能对本次已获准请求收紧；旧 authorizer 保留其 decision-point 语义，不虚称实时撤权。读取交付、写入派发与实际网络使用复用同一批精确请求的复核，不缓存最后请求、不新增授权账本。Molis 分类限制必须装配此复核；现有唯一写口、生命周期、来源、版本及取消不可配置掉。
+
 本 Run 已装入的记忆在每轮模型准备和压缩前由唯一读取主人复核。删除、改版、暂停或停用使关联消息整块移除；旧身份及当前身份的实时许可、期限和 Session 错误仍明确拒绝。快照只来自已授权 canonical 选择，不重建分类；不替换新正文、不退款、不改最终发送门。详见[同 Run 投影合同](../../../../docs/slices/memory-strategy.md#s3同一-run-移除失效记忆投影)。
 
 稳定语义由 [写入与召回](../../../../docs/product/requirements/modules/memory/write-recall.md) 和 [提炼](../../../../docs/product/requirements/modules/memory/extract.md) 拥有。命令/事件、状态、窄口、失败/取消/恢复与采用边界冻结在 [首期短合同](../../../../docs/slices/memory-strategy.md)。修改与候选决定必填 operationId / expectedVersion；Registry 保留持久 shape / at 并校验索引与正文同版。`bindMemory` 绑定可信调用上下文，共用写主人和队列；查询、候选、导入导出与提交重查同一授权。查询与上下文打包为异步；getMany 供跨范围导出与 Run 使用前复核同一集合，最终判断后检查已观察版本，不把跨主人观察宣称为原子事务。Run 配置冻结而撤权、删除、期限和 Session 状态在当前使用前检查。完整形成质量、上下文与晋升闭环仍依后续切片，不因此宣称首期完成。

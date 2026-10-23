@@ -44,7 +44,7 @@ export class CandidateReconciliation {
       checkMemoryCancellation(fixed.signal);
       const row = await this.records.load(ref), at = this.records.at(row);
       const candidate = { action: "delete" as const, target: memoryAccessTarget(candidateView(row)) };
-      const guard = async (): Promise<void> => { await this.access.check(candidate); };
+      const guard = () => this.access.checkCurrent([candidate]);
       await guard();
       if (row.resolution !== undefined) {
         if (row.resolution.expectedVersion !== fixed.expectedVersion || row.resolution.receipt.operationId !== fixed.operationId) {

@@ -31,6 +31,61 @@ async function prepare(host: ReturnType<typeof createMemoryHost>, endpoint: stri
   });
 }
 
+it("MemoryHost applies the final fence before emitting any scripted response", async () => {
+  const host = createMemoryHost({ network: MODEL });
+  const handle = await prepare(host, "https://api.example.com/v1"), frames: string[] = [];
+  await expect(host.executeModelNetwork({ handle, onFrame: (frame) => frames.push(frame), beforeDispatch: async () => () => {
+    throw new Error("revoked at final fence");
+  } })).rejects.toThrow("revoked at final fence");
+  expect(frames).toEqual([]); expect(await host.inspectModelNetwork(handle)).toMatchObject({ status: "failed", dispatched: false });
+});
+
+it("MemoryHost rejects an asynchronous final fence before dispatch", async () => {
+  const host = createMemoryHost({ network: MODEL });
+  const handle = await prepare(host, "https://api.example.com/v1"), frames: string[] = [];
+  await expect(host.executeModelNetwork({ handle, onFrame: (frame) => frames.push(frame), beforeDispatch: async () => async () => {
+    throw new Error("late asynchronous refusal");
+  } })).rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
+  expect(frames).toEqual([]); expect(await host.inspectModelNetwork(handle)).toMatchObject({ status: "failed", dispatched: false });
+});
+
+it.each(["cancel", "timeout"] as const)("MemoryHost %s stops a pending final fence without consuming its late result", async (stop) => {
+  const host = createMemoryHost({ network: MODEL }), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const handle = await prepare(host, "https://api.example.com/v1"); let fences = 0;
+  try {
+    const running = host.executeModelNetwork({ handle, onFrame() { throw new Error("unexpected frame"); }, beforeDispatch: async () => {
+      entered.resolve(); await release.promise; return () => { fences++; };
+    } });
+    const settled = running.then((value) => ({ value }), (error: unknown) => ({ error }));
+    await entered.promise;
+    if (stop === "cancel") await host.cancelModelNetwork(handle); else host.clock.advance(1001);
+    const outcome = await settled;
+    if (stop === "cancel") expect(outcome).toEqual({ value: "cancelled" }); else expect(outcome).toHaveProperty("error");
+    release.resolve(); await Promise.resolve();
+    expect(fences).toBe(0); expect(await host.inspectModelNetwork(handle)).toMatchObject({ dispatched: false, status: stop === "cancel" ? "cancelled" : "failed" });
+  } finally { release.resolve(); }
+});
+
+it.each(["cancel", "timeout"] as const)("MemoryHost preserves the original %s wakeup after rejecting a concurrent handle replay", async (stop) => {
+  const host = createMemoryHost({ network: MODEL }), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const handle = await prepare(host, "https://api.example.com/v1");
+  let fences = 0, frames = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  const running = host.executeModelNetwork({ handle, onFrame() { frames++; }, beforeDispatch: async () => {
+    entered.resolve(); await release.promise; return () => { fences++; };
+  } }).then(value => ({ value }), (error: unknown) => ({ error }));
+  try {
+    await entered.promise;
+    await expect(host.executeModelNetwork({ handle, onFrame() { frames++; } })).rejects.toMatchObject({ code: "CREDENTIAL_USE_TOKEN_SPENT" });
+    if (stop === "cancel") await host.cancelModelNetwork(handle); else host.clock.advance(1001);
+    const outcome = await Promise.race([running, new Promise<{ blocked: true }>(resolve => {
+      timer = setTimeout(() => resolve({ blocked: true }), 100);
+    })]);
+    expect(outcome).toMatchObject(stop === "cancel" ? { value: "cancelled" } : { error: { code: "MODEL_NETWORK_FAILED" } });
+    expect(fences).toBe(0); expect(frames).toBe(0);
+    expect(await host.inspectModelNetwork(handle)).toMatchObject({ dispatched: false, status: stop === "cancel" ? "cancelled" : "failed" });
+  } finally { clearTimeout(timer); release.resolve(); await running; }
+});
+
 describe("出网：默认拒绝", () => {
   it("不声明放行，一次也出不去", async () => {
     const host = createMemoryHost();

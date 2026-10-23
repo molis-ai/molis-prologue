@@ -26,7 +26,7 @@ type MemoryMutationOptions,type MemoryRowStore,type MemoryScope,type MemoryStore
 type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type MemoryKeyReplaceInput
 } from "./memory-record.js";
 
-import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
+import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest,type MemoryAccessTarget,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
 import { compileMemoryPolicy,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
 
 export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
@@ -137,18 +137,20 @@ export interface MemoryStore {
 }
 
 export interface MemoryStoreOwner {
+  /** Canonical replacement identity for proposal authorization, without exposing its body. */
+  candidateRequest(target: MemoryAccessTarget, replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number }): Promise<MemoryAccessRequest>;
   adoptStorage(input: MemoryAdoptionInput, access: MemoryAccess): Promise<MemoryAdoptionPage>;
   reconcileCandidate(input: MemoryCandidateDecision, options: MemoryMutationOptions, access: MemoryAccess, candidate: MemoryAccessRequest): Promise<MemoryDecisionProof>;
   /** Synchronous final fence over this owner's already-observed canonical versions. */
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
-  checkReads(access: MemoryAccess, entries: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]): Promise<void>;
+  checkReads(access: MemoryAccess, entries: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]): Promise<() => void>;
   captureReads(entries: Parameters<MemoryStoreOwner["checkReads"]>[1]): readonly MemoryReadSnapshot[];
   refreshReads(access: MemoryAccess, snapshots: readonly MemoryReadSnapshot[], signal?: AbortSignal): Promise<readonly MemoryReadSnapshot[]>;
   contextItems(access: MemoryAccess, entries: Parameters<MemoryStoreOwner["checkReads"]>[1], budgetChars: number): Promise<readonly MemoryContextItem[]>;
   checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote", creationId?: string): Promise<void>;
   checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
   checkCandidateEntry(entry: MemoryEntry, access: MemoryAccess, candidate: MemoryAccessRequest): Promise<void>;
-  bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void>; readonly creationId?: string }): MemoryStore;
+  bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void | (() => void)>; readonly creationId?: string }): MemoryStore;
 }
 
 export interface MemoryStoreInput {
@@ -181,6 +183,15 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
   const recaller = freezeMemoryRecaller(input.recaller);
   const records = new MemoryRecords({ ...input, ...(recaller === undefined ? {} : { recaller }) });
   return {
+    candidateRequest: async (target, replacement) => {
+      if (replacement === undefined) return { action: "propose", target };
+      const { held } = await records.readScoped(replacement.ref, target);
+      if (held === undefined || held.entry.tombstoned || held.entry.version !== replacement.expectedVersion) {
+        throw createPrologueError("STORAGE_CONFLICT", "That replacement memory changed before its candidate was authorized.");
+      }
+      const before = memoryAccessTarget(held.entry);
+      return { action: "propose", target: { ...target, ...(before.key === undefined ? {} : { key: before.key }) }, before };
+    },
     adoptStorage: (request, access) => new MemoryAdoption(input.store, access, legacyMemoryRow).run(request, records.enqueueCreation),
     reconcileCandidate: (request, options, access, candidate) => new MemoryDecisionReconciliation(records, access).reconcile(request, options, candidate),
     assertCurrent: records.assertCurrent,

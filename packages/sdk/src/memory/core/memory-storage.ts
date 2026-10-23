@@ -67,7 +67,7 @@ export class MemoryRecords {
   };
 
   save = async (entry: MemoryEntry, condition: MemoryRecordCondition): Promise<number | undefined> => {
-    if (this.input.store === undefined) { await condition.beforeCommit?.(); checkMemoryCancellation(condition.signal); return undefined; }
+    if (this.input.store === undefined) { const current = await condition.beforeCommit?.(); current?.(); checkMemoryCancellation(condition.signal); return undefined; }
     const receipt = await this.input.store.put({
       scope: this.scopeOf(entry.scope, entry.owner), id: entry.ref.id, version: this.ROW_VERSION, shape: this.SHAPE,
       expectedAt: condition.expectedAt,

@@ -55,12 +55,12 @@ export interface CandidateRowStore {
     readonly value: StoredCandidate;
     readonly expectedAt: number;
     readonly signal?: AbortSignal;
-    readonly beforeCommit?: () => Promise<void>;
+    readonly beforeCommit?: () => Promise<void | (() => void)>;
   }): Promise<{ readonly at: number }>;
   get(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<MemoryStoredRow | undefined>;
   list(scope: { readonly kind: "owner"; readonly id: string }): Promise<readonly MemoryStoredRow[]>;
   purge(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number,
-    options: { readonly expectedAt: number; readonly retainIdentity: true; readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void> }): Promise<void>;
+    options: { readonly expectedAt: number; readonly retainIdentity: true; readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void | (() => void)> }): Promise<void>;
 }
 
 export function candidateView(row: StoredCandidate): ScopedCandidate {
@@ -220,7 +220,7 @@ export class CandidateRecords {
   };
   clock = async (): Promise<number> => this.input.now === undefined ? 0 : await this.input.now();
   scopeOf = (scope: MemoryScope, owner: string) => ({ kind: "owner" as const, id: `${scope}-${encodeMemoryOwner(owner)}` });
-  save = async (row: StoredCandidate, guard: () => Promise<void>, signal: AbortSignal | undefined, expectedAt: number): Promise<void> => {
+  save = async (row: StoredCandidate, guard: () => Promise<void | (() => void)>, signal: AbortSignal | undefined, expectedAt: number): Promise<void> => {
     if (this.input.store !== undefined) {
       const previous = this.held.get(row.id);
       const receipt = await this.input.store.put({ scope: this.scopeOf(row.scope, row.owner), id: row.id, version: ROW_VERSION,
@@ -232,7 +232,7 @@ export class CandidateRecords {
       }
       this.remember(row, receipt.at);
     }
-    else { await guard(); checkMemoryCancellation(signal); }
+    else { const current = await guard(); current?.(); checkMemoryCancellation(signal); }
     this.held.set(row.id, row);
   };
   reread = async (ref: ExactRef<"memory-candidate">): Promise<StoredCandidate | undefined> => {
@@ -281,7 +281,7 @@ export class CandidateRecords {
       }
     }
   };
-  reserve = async (row: StoredCandidate, decision: unknown, options: MemoryMutationOptions, guard: () => Promise<void>): Promise<StoredCandidate> => {
+  reserve = async (row: StoredCandidate, decision: unknown, options: MemoryMutationOptions, guard: () => Promise<void | (() => void)>): Promise<StoredCandidate> => {
     const at = this.at(row);
     const canonical = assertCandidateDecision(row, decision, options);
     await guard();
@@ -291,7 +291,7 @@ export class CandidateRecords {
     await this.save(reserved, guard, options.signal, at);
     return reserved;
   };
-  finish = async (row: StoredCandidate, entry: MemoryEntry, state: "accepted" | "promoted", guard: () => Promise<void>): Promise<MemoryEntry> => {
+  finish = async (row: StoredCandidate, entry: MemoryEntry, state: "accepted" | "promoted", guard: () => Promise<void | (() => void)>): Promise<MemoryEntry> => {
     const at = this.at(row);
     await guard();
     if (row.state !== "pending") {

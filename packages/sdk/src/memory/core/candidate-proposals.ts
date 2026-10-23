@@ -12,17 +12,26 @@ export interface CandidateProposalResult { readonly candidate: ScopedCandidate; 
 export class CandidateProposals {
   constructor(private readonly records: CandidateRecords, private readonly access: MemoryAccess, private readonly sources: CandidateSources) {}
 
-  private guard = (row: StoredCandidate, signal?: AbortSignal) => async (): Promise<void> => {
-    const target = memoryAccessTarget(candidateView(row));
-    await this.access.check({ action: "propose", target });
-    await this.sources.check(target, row.sources, signal);
-    if (row.sources !== undefined) await this.access.check({ action: "propose", target });
+  private guard = (row: StoredCandidate, signal?: AbortSignal) => async (): Promise<() => void> => {
+    const owner = this.records.input.memory, target = memoryAccessTarget(candidateView(row));
+    let request = await owner.candidateRequest(target, row.replacement);
+    if (row.sources !== undefined) {
+      await this.access.check(request);
+      await this.sources.check(request.target, row.sources, signal);
+      request = await owner.candidateRequest(target, row.replacement);
+    }
+    const current = await this.access.checkCurrent([request]);
     checkMemoryCancellation(signal);
+    return () => {
+      current();
+      if (request.before !== undefined) owner.assertCurrent([{ id: request.before.ref.id, version: request.before.version }]);
+      checkMemoryCancellation(signal);
+    };
   };
 
   private replay = async (row: StoredCandidate, input: string, operationId: string, signal?: AbortSignal): Promise<ScopedCandidate> => {
     // Permission precedes comparison so another caller cannot probe the original command.
-    await this.guard(row, signal)();
+    (await this.guard(row, signal)())();
     if (row.creation?.operationId !== operationId || row.creation.input !== input) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That proposal operation was already used with different content.");
     }
@@ -30,7 +39,7 @@ export class CandidateProposals {
     if (current === undefined || current.version !== row.version) {
       throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before its creation could be returned.");
     }
-    await this.guard(current, signal)();
+    (await this.guard(current, signal)())();
     this.records.assertCurrent([current]);
     return candidateView(current);
   };
@@ -70,11 +79,11 @@ export class CandidateProposals {
         creation: { operationId: operation.operationId, input },
         ...(fixed.replacement === undefined ? {} : { replacement: fixed.replacement }),
         ...(fixed.suggestedBasis === undefined ? {} : { suggestedBasis: fixed.suggestedBasis }) };
-      await this.guard(row, operation.signal)();
+      (await this.guard(row, operation.signal)())();
       if (fixed.sources !== undefined) row = { ...row,
         sources: await this.sources.resolve(memoryAccessTarget(candidateView(row)), fixed.sources, operation.signal) };
       const guard = this.guard(row, operation.signal);
-      await guard();
+      (await guard())();
       try { await this.records.save(row, guard, operation.signal, 0); }
       catch (error) {
         // A lost receipt or a same-operation competitor is resolved by the persisted fact,

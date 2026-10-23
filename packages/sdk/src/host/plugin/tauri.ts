@@ -146,8 +146,7 @@ export function createTauriHost(): PrologueHost {
       return readHandle(raw);
     },
     async executeModelNetwork(input): Promise<ModelNetworkExecuteOutcome> {
-      const api = await ipc();
-      return executeTauriModelNetwork(api, input);
+      return executeTauriModelNetwork(ipc, input);
     },
     async cancelModelNetwork(handle: ModelNetworkHandle): Promise<void> {
       await call("model_network_cancel", { handle });
@@ -519,15 +518,12 @@ export function createTauriHost(): PrologueHost {
  * 帧和 invoke 走两条 IPC。只等 invoke 会在排队的帧还没到时关掉解析器；
  * 只等 finished 会在原生还没返回时提前报成功。两边到齐且一致才返回。
  */
-function executeTauriModelNetwork(
-  api: TauriIpc,
-  input: {
-    readonly handle: ModelNetworkHandle;
-    readonly onFrame: (chunk: string) => void;
-    readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
-    readonly onBytes?: (chunk: Uint8Array) => void;
-  },
+async function executeTauriModelNetwork(
+  connect: () => Promise<TauriIpc>,
+  input: Parameters<PrologueHost["executeModelNetwork"]>[0],
 ): Promise<ModelNetworkExecuteOutcome> {
+  if (input.beforeDispatch !== undefined) throw createPrologueError("HOST_CAPABILITY_MISSING", "This Tauri Host cannot enforce a final per-request dispatch fence.");
+  const api = await connect();
   const onFrame = new api.Channel();
   const wantResponse = input.onResponse !== undefined;
   /*

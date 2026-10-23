@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type MemoryAdoptionRecord, type MemoryAuthority, type MemoryClassification, type MemoryPolicyConfig, type Runtime } from "../src/index.js";
+import { createRuntime, createPrologueError, type MemoryAdoptionRecord, type MemoryAuthority, type MemoryClassification, type MemoryPolicyConfig, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.adoption-test", appVersion: "0.1.0" };
@@ -224,6 +224,34 @@ describe("explicit offline memory adoption on real Node storage", () => {
     const commit = host.storage.commit.bind(host.storage);
     host.storage.commit = async (input) => { const receipt = await commit(input); allowed = false; return receipt; };
     await expect(maintenance.adoptStorage(request("memory"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+  });
+
+  it.each(["memory", "memory-candidate"] as const)("keeps %s adoption unchanged when its exact grant closes before commit dispatch", async (kind) => {
+    let classified = false, commitRead = false, allowed = true;
+    const first = await ready({ authority: { assertCurrent: (requests) => {
+      if (!allowed && requests.some((r) => r.target.ref.id === "final-adoption")) throw createPrologueError("MEMORY_SCOPE_DENIED", "That adoption grant was revoked.");
+      if (commitRead) {
+        commitRead = false;
+        // Revoke after this synchronous check but before its awaiting owner resumes.
+        queueMicrotask(() => { allowed = false; });
+      }
+    } } });
+    const id = await seed(first.runtime, kind, kind === "memory" ? 2 : 1, kind === "memory" ? formal("final-adoption") : candidate("final-adoption"));
+    const before = await stored(first.runtime, kind, id);
+    const get = first.host.storage.get.bind(first.host.storage), commit = first.host.storage.commit.bind(first.host.storage);
+    let writes = 0;
+    first.host.storage.get = async (input) => {
+      const row = await get(input);
+      if (classified && input.id === id) commitRead = true;
+      return row;
+    };
+    first.host.storage.commit = async (input) => { writes++; return commit(input); };
+    await expect(first.maintenance.adoptStorage(request(kind, { classify: () => { classified = true; return classification; } })))
+      .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(writes).toBe(0);
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root });
+    expect(await stored(reopened.runtime, kind, id)).toEqual(before);
   });
 
   it("binds opaque page continuation to the original kind, owner and management context", async () => {

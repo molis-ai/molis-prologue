@@ -688,6 +688,8 @@ export interface ModelNetworkPort {
    */
   executeModelNetwork(input: {
     readonly handle: ModelNetworkHandle;
+    /** Same-handle authorization after Host preparation/guards, before every send. Await it, then run its fence synchronously before dispatch; unsupported Hosts must refuse. */
+    readonly beforeDispatch?: () => Promise<() => void>;
     readonly onFrame: (chunk: string) => void;
     /**
      * 最终 HTTP 响应头。**至多一次，先于 onFrame**。非 2xx 同样可见。
@@ -814,17 +816,7 @@ export interface PrologueHost {
    * 见 `ModelNetworkPort`。成功返回前回调和正文必须已经按序交完；
    * 返回之后不再投递。
    */
-  executeModelNetwork(input: {
-    readonly handle: ModelNetworkHandle;
-    readonly onFrame: (chunk: string) => void;
-    /**
-     * 见 `ModelNetworkPort`。传了则完整消费的非 2xx 返回 completed；
-     * 不传保留 MODEL_HTTP_ERROR。未请求时不读元信息。
-     */
-    readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
-    /** 见 `ModelNetworkPort`。传了就按字节交，`onFrame` 不再响。 */
-    readonly onBytes?: (chunk: Uint8Array) => void;
-  }): Promise<ModelNetworkExecuteOutcome>;
+  executeModelNetwork(input: Parameters<ModelNetworkPort["executeModelNetwork"]>[0]): Promise<ModelNetworkExecuteOutcome>;
   cancelModelNetwork(handle: ModelNetworkHandle): Promise<void>;
   inspectModelNetwork(handle: ModelNetworkHandle): Promise<ModelNetworkInspect>;
   /**

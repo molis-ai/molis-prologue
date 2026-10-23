@@ -46,7 +46,7 @@ export class MemoryReads {
     }
 
     /** Internal Run use: one current grant decision for every carried read intent. */
-    async checkReads(requests: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]): Promise<void> {
+    async checkReads(requests: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]): Promise<() => void> {
       this.access.assertAvailable();
       const fixed = requests.map((one) => ({ ...one, ref: { ...one.ref } }));
       const current: { entry: MemoryEntry; readMode: MemoryReadMode }[] = [];
@@ -57,8 +57,11 @@ export class MemoryReads {
         }
         current.push({ entry, readMode: request.readMode });
       }
-      await this.access.checkMany(current.map(({ entry, readMode }) => ({ action: "read", target: memoryAccessTarget(entry), readMode })));
-      this.records.assertCurrent(current.map(({ entry }) => ({ id: entry.ref.id, version: entry.version })));
+      const granted = await this.access.checkCurrent(current.map(({ entry, readMode }) => ({ action: "read", target: memoryAccessTarget(entry), readMode })));
+      const versions = current.map(({ entry }) => ({ id: entry.ref.id, version: entry.version }));
+      const assertCurrent = () => { granted(); this.records.assertCurrent(versions); };
+      assertCurrent();
+      return assertCurrent;
     }
 
     /** Capture synchronously after canonical Context selection, before any further await. */

@@ -90,7 +90,7 @@ export interface RegistryStore<T> {
     readonly expectedAt?: number;
     readonly signal?: AbortSignal;
     /** 领域提供的当前授权检查；异步准备之后、Host 提交派发之前执行。 */
-    readonly beforeCommit?: () => Promise<void>;
+    readonly beforeCommit?: () => Promise<void | (() => void)>;
   }): Promise<RegistryWriteReceipt>;
   get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
   /** Internal single-identity proof; never reads secure content or enumerates records. */
@@ -114,7 +114,7 @@ export interface RegistryStore<T> {
   /** 停用。**还在，但不能再拿来用**，而且这个版本号从此不可复用。 */
   retire(scope: RegistryScope, id: string, version: number): Promise<void>;
   /** 立墓碑再按密钥作废；retainIdentity 只保留无正文的墓碑，供领域拒绝复用首次创建键。 */
-  purge(scope: RegistryScope, id: string, version: number, options?: { readonly retainIdentity?: boolean; readonly expectedAt?: number; readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void> }): Promise<void>;
+  purge(scope: RegistryScope, id: string, version: number, options?: { readonly retainIdentity?: boolean; readonly expectedAt?: number; readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void | (() => void)> }): Promise<void>;
   /**
    * 形状升级。
    *
@@ -373,7 +373,8 @@ export function createRegistryStore<T>(input: {
           `Version ${version} of "${id}" was retired; publish a new version instead of reusing that number.`,
         );
       }
-      await beforeCommit?.();
+      const assertCurrent = await beforeCommit?.();
+      assertCurrent?.();
       if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry write was cancelled before commit dispatch.");
       const committed = await input.store.commit({
         kind: input.kind,
@@ -437,7 +438,8 @@ export function createRegistryStore<T>(input: {
       }
       // **先墓碑，再按密钥作废。** 反过来会留下一条指向已作废正文的记录。
       if (!current.tombstoned) {
-        await options?.beforeCommit?.();
+        const assertCurrent = await options?.beforeCommit?.();
+        assertCurrent?.();
         if (options?.signal?.aborted) throw createPrologueError("CANCELLED", "That registry purge was cancelled before commit dispatch.");
         await input.store.remove({
           kind: input.kind,
@@ -447,7 +449,8 @@ export function createRegistryStore<T>(input: {
       }
       // 幂等创建的身份不能复用；墓碑已没有正文，只保留同一记录的身份。
       if (options?.retainIdentity !== true) {
-        await options?.beforeCommit?.();
+        const assertCurrent = await options?.beforeCommit?.();
+        assertCurrent?.();
         if (options?.signal?.aborted) throw createPrologueError("CANCELLED", "That registry purge was cancelled before physical deletion.");
         await input.store.purge({ kind: input.kind, id: recordKey });
       }

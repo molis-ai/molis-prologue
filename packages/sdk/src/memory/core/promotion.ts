@@ -92,7 +92,7 @@ export class CandidatePromotion {
     readonly sources: CandidateSources; readonly row: StoredCandidate;
     readonly by: { readonly policy: string; readonly version: number }; readonly options: MemoryMutationOptions;
     readonly desired: MemoryPromotionRequest["desired"];
-    readonly guard: (formal?: MemoryAccessRequest) => Promise<void>;
+    readonly guard: (formal?: MemoryAccessRequest) => Promise<void | (() => void)>;
   }) {
     this.identity = { appId: input.appId, operationId: input.options.operationId,
       candidate: { ref: candidateView(input.row).ref, version: input.row.decision?.expectedVersion ?? input.options.expectedVersion }, policy: input.by.policy, version: input.by.version };
@@ -128,14 +128,15 @@ export class CandidatePromotion {
     if (answer !== "promote") throw createPrologueError("MEMORY_NOT_ACCEPTED", "The App policy returned an invalid promotion decision.");
     this.approved = true;
   }
-  async prepare(formal: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }): Promise<void> {
+  async prepare(formal: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }): Promise<void | (() => void)> {
     await this.approve();
     // Current permission and signal are checked immediately before the App's durable preparation.
     await this.input.guard(formal);
     await promotionWait(() => this.latch().undo.prepare(this.controls({ ...this.identity, ...transition })), this.input.options.signal);
     // App preparation may await arbitrary I/O: sources, grant and the shared expiry clock run again.
-    await this.input.guard(formal);
+    const current = await this.input.guard(formal);
     checkMemoryCancellation(this.input.options.signal);
+    return current;
   }
   pending(entry: MemoryEntry): MemoryPromotionPendingError {
     const error = createPrologueError("MEMORY_PROMOTION_RECORD_PENDING", "The formal memory was committed; its App history or candidate association still needs reconciliation.") as MemoryPromotionPendingError;
