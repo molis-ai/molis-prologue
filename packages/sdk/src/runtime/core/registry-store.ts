@@ -93,6 +93,8 @@ export interface RegistryStore<T> {
     readonly beforeCommit?: () => Promise<void>;
   }): Promise<RegistryWriteReceipt>;
   get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
+  /** Internal single-identity proof; never reads secure content or enumerates records. */
+  identity(scope: RegistryScope, id: string, version: number): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
   /** The same canonical single-row read with actual Host read costs. */
   read(scope: RegistryScope, id: string, version: number, options?: { readonly signal?: AbortSignal }): Promise<{
     readonly row: RegistryRow<T> | undefined;
@@ -360,6 +362,10 @@ export function createRegistryStore<T>(input: {
 
     async get(scope, id, version): Promise<RegistryRow<T> | undefined> {
       return readRegistryRow<T>(input.store, input.kind, recordId(scope, id, version));
+    },
+    async identity(scope, id, version) {
+      const record = await input.store.get({ kind: input.kind, id: recordId(scope, id, version) });
+      return record === undefined ? undefined : { at: record.version, tombstoned: record.tombstoned };
     },
 
     read: (scope, id, version, options) => readRegistryRowWithCost<T>(input, scope, id, version, options),
