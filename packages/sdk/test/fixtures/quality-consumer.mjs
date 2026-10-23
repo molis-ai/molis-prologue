@@ -552,7 +552,7 @@ async function checkInstalledAdoption() {
     const maintenance = adopted.bindMemory(context);
     const before = await maintenance.verifyAdoption({ scopes: [owner] });
     assert.equal(before.outcome, 'incomplete');
-    const page = await maintenance.adoptLegacy({ kind: 'memory', ...owner, classify: () => ({ scenes: ['review'], lifecycle: 'durable' }) });
+    const page = await maintenance.adoptStorage({ kind: 'memory', ...owner, classify: () => ({ scenes: ['review'], lifecycle: 'durable' }) });
     assert.equal(page.outcome, 'completed'); assert.deepEqual(page.issues, []);
     assert.equal(page.items[0].version, 3); assert.equal(page.items[0].outcome, 'adopted');
     let cursor;

@@ -102,9 +102,9 @@ function assembleMemory(scope: MemoryDomainScope) {
   const bindMemory = (context: MemoryCallerContext) => {
     const { memory, candidates, access } = bind(context, runtimeConfig.memory);
     return Object.freeze({ memory, candidates,
-      adoptLegacy: (request: MemoryAdoptionInput) => request !== null && typeof request === "object"
+      adoptStorage: (request: MemoryAdoptionInput) => request !== null && typeof request === "object"
         && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
-        ? memoryOwner.adoptLegacy(request, access) : candidateOwner.adoptLegacy(request, access),
+        ? memoryOwner.adoptStorage(request, access) : candidateOwner.adoptStorage(request, access),
       verifyAdoption: (request: MemoryAdoptionVerificationInput) => verifyAdoption(request, access),
     });
   };

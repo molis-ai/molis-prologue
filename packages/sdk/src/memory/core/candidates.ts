@@ -89,7 +89,7 @@ function settlementChange(row: StoredCandidate, requested: MemoryChange, entry: 
 
 export interface CandidateBoxOwner {
   bind(access?: MemoryAccess): CandidateBox;
-  adoptLegacy(input: MemoryAdoptionInput, access: MemoryAccess): Promise<MemoryAdoptionPage>;
+  adoptStorage(input: MemoryAdoptionInput, access: MemoryAccess): Promise<MemoryAdoptionPage>;
 }
 
 class CandidateView implements CandidateBox {
@@ -348,7 +348,7 @@ export function createCandidateBoxOwner(input: CandidateBoxInput): CandidateBoxO
   const records = new CandidateRecords(input);
   return {
     bind: (access = CLOSED_MEMORY_ACCESS) => new CandidateView(records, access),
-    adoptLegacy: (request, access) => new MemoryAdoption(input.store, access,
+    adoptStorage: (request, access) => new MemoryAdoption(input.store, access,
       (row, scope) => legacyCandidateRow(row, { ...scope, appId: input.appId })).run(request, records.enqueue),
   };
 }
