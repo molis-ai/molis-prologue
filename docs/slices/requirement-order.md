@@ -1,5 +1,7 @@
 # 需求执行顺序
 
+2026-10-23 Memory 来源前置沿现 [输入定位合同](input-queue.md#按输入身份定位原件) 补 `Session.locateInput`：只公开已有 InputBook 的当前定位，不加来源表或历史扫描；真实 Node/HTTP、完整 quality 与独立安装包工程验证通过，待合并交付，不改变 Memory P0 完成门。
+
 2026-10-23 Memory 来源消费前置沿现有[输入队列原身份与时间合同](input-queue.md#原输入身份与接收时间)补齐 `acceptedAtMs`：带入新 Run、取消回队、重启和输入记录裁剪不改原接收时间；模型对子任务的转向保留 peer 来源。此刀不新建来源账、不推进提炼或消费 App 验收；真实 Node/进程/独立安装包与完整 quality 工程验证通过，待合并交付。
 
 2026-10-23 Memory 首期沿第 15 段继续：分类授权、业务 key、管理分页、停用/恢复、候选自身期限及写前内容检查已进入主线；[有界异步召回](memory-strategy.md#s3-a跨范围有界召回独立交付)跨范围共享检索预算，失败不注入部分结果。[最终包装预算和派发回执](memory-strategy.md#s3-bcontext-的记忆关联与实际包装计数)已独立交付；[可信来源候选首片](memory-strategy.md#s2-首片可信来源候选与可恢复提议)工程门、干净包和旧格式拒写验证通过。来源永久撤回后的未决提交对账、策略组合与消费 App 接入仍按同一合同接续。[Run 可信适用事实](memory-strategy.md#s3run-的可信适用事实) 沿同一项补齐 App 事实到真实 Run 与子任务的冻结接线。消费实际长 owner 写入阻塞按 [append 地址合同](memory-strategy.md#正式-append-的有界幂等地址) 单独收口。全部 P0 完成门仍保留；不因 Molis 配置采用片合并而标记整项完成。

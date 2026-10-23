@@ -8,6 +8,7 @@ import {
   inputBookCommit,
   inputQueueView,
   knownKeys,
+  locateInput,
   queueDirect,
   readInputBook,
   withdrawQueued,
@@ -15,9 +16,9 @@ import {
   type InputQueueLimits,
   type InputRecord,
   type QueuedInputCarry,
-  type QueuedInputRequest
+  type QueuedInputRequest,
+  type SessionInputs
 } from "./input-queue.js";
-import type { Session } from './session.js';
 /** Owns queued input state; terminal/start batches use the same book and Session write lane. */
 export class SessionInputQueue {
   private ephemeralInputs: InputBook = EMPTY_INPUT_BOOK;
@@ -40,52 +41,63 @@ export class SessionInputQueue {
     }
     await this.deps.store.commit(inputBookCommit(this.seed.id, next, book.version));
   };
-  queueInput: Session['queueInput'] = async (submitted: QueuedInputRequest) => {
-    this.assertActive();
-    // 第一次 await 之前复制并校验：调用方事后改自己的对象，改不了这一条。
-    const input = assertQueueInput(submitted);
-    // 这个实例上已经走到终态的那几跑先落定：它们没读到的补充要先进键表，同一个键才认得出来。
-    await this.settlePending();
-    const atMs = (await this.deps.host.readClock()).wallTimeMs;
-    const inputId = `input-${this.deps.newId()}`;
-    return this.serialize(async () => {
+  readonly surface: SessionInputs = {
+    queueInput: async (submitted: QueuedInputRequest) => {
       this.assertActive();
-      const book = await this.readInputs();
-      const { next, receipt } = queueDirect(book.records, input, inputId, atMs, this.inputLimits);
-      if (next !== undefined) await this.writeInputs(book, { carry: book.carry, records: next });
-      return Object.freeze(receipt);
-    });
-  };
-  inputQueue: Session['inputQueue'] = async () => {
-    this.assertNotPurged("read");
-    await this.settlePending();
-    return inputQueueView(await this.readInputs());
-  };
-  withdrawQueuedInput: Session['withdrawQueuedInput'] = async (inputId: string) => {
-    this.assertActive();
-    if (typeof inputId !== "string" || inputId.length < 1) {
-      throw createPrologueError("SESSION_INPUT_NOT_QUEUED", "This session has no queued input with that id.");
-    }
-    const atMs = (await this.deps.host.readClock()).wallTimeMs;
-    await this.serialize(async () => {
-      const book = await this.readInputs();
-      const next = withdrawQueued(book.records, inputId, atMs, this.inputLimits);
-      if (next !== undefined) await this.writeInputs(book, { carry: book.carry, records: next });
-    });
-  };
-  setQueuedInputCarry: Session['setQueuedInputCarry'] = async (carry: QueuedInputCarry) => {
-    this.assertActive();
-    if (carry !== "ask" && carry !== "auto") {
-      throw createPrologueError("SESSION_INPUT_INVALID", `Queued inputs are carried on "ask" or "auto"; "${String(carry)}" is neither.`);
-    }
-    await this.serialize(async () => {
-      const book = await this.readInputs();
-      if (book.carry !== carry) await this.writeInputs(book, { carry, records: book.records });
-    });
-  };
-  knownInputKeys: Session['knownInputKeys'] = async () => {
-    this.assertActive();
-    await this.settlePending();
-    return knownKeys((await this.readInputs()).records);
+      // 第一次 await 之前复制并校验：调用方事后改自己的对象，改不了这一条。
+      const input = assertQueueInput(submitted);
+      // 这个实例上已经走到终态的那几跑先落定：它们没读到的补充要先进键表，同一个键才认得出来。
+      await this.settlePending();
+      const atMs = (await this.deps.host.readClock()).wallTimeMs;
+      const inputId = `input-${this.deps.newId()}`;
+      return this.serialize(async () => {
+        this.assertActive();
+        const book = await this.readInputs();
+        const { next, receipt } = queueDirect(book.records, input, inputId, atMs, this.inputLimits);
+        if (next !== undefined) await this.writeInputs(book, { carry: book.carry, records: next });
+        return Object.freeze(receipt);
+      });
+    },
+    inputQueue: async () => {
+      this.assertNotPurged("read");
+      await this.settlePending();
+      return inputQueueView(await this.readInputs());
+    },
+    locateInput: async (inputId: string) => {
+      this.assertNotPurged("read");
+      if (typeof inputId !== "string" || inputId.length < 1) {
+        throw createPrologueError("SESSION_INPUT_INVALID", "An input location needs a non-empty input id.");
+      }
+      await this.settlePending();
+      this.assertNotPurged("read");
+      return locateInput(await this.readInputs(), inputId);
+    },
+    withdrawQueuedInput: async (inputId: string) => {
+      this.assertActive();
+      if (typeof inputId !== "string" || inputId.length < 1) {
+        throw createPrologueError("SESSION_INPUT_NOT_QUEUED", "This session has no queued input with that id.");
+      }
+      const atMs = (await this.deps.host.readClock()).wallTimeMs;
+      await this.serialize(async () => {
+        const book = await this.readInputs();
+        const next = withdrawQueued(book.records, inputId, atMs, this.inputLimits);
+        if (next !== undefined) await this.writeInputs(book, { carry: book.carry, records: next });
+      });
+    },
+    setQueuedInputCarry: async (carry: QueuedInputCarry) => {
+      this.assertActive();
+      if (carry !== "ask" && carry !== "auto") {
+        throw createPrologueError("SESSION_INPUT_INVALID", `Queued inputs are carried on "ask" or "auto"; "${String(carry)}" is neither.`);
+      }
+      await this.serialize(async () => {
+        const book = await this.readInputs();
+        if (book.carry !== carry) await this.writeInputs(book, { carry, records: book.records });
+      });
+    },
+    knownInputKeys: async () => {
+      this.assertActive();
+      await this.settlePending();
+      return knownKeys((await this.readInputs()).records);
+    },
   };
 }

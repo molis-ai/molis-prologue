@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { decodeMetadata, isPlainRecord, type StorageCommitInput } from "../../host/core/index.js";
 import { inputFingerprint, type ModelEvent, type SteerSource } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
@@ -74,6 +74,37 @@ export interface InputQueueView {
   readonly queued: readonly QueuedInput[];
   /** 已经离开队列的，按发生顺序；只留最近 `maxInputRecords` 条。 */
   readonly settled: readonly SettledInput[];
+}
+
+/** Current location in this Session's retained input book; not a source approval or a history search. */
+export type SessionInputLocation =
+  | { readonly state: "queued"; readonly input: QueuedInput }
+  | { readonly state: "withdrawn"; readonly inputId: string }
+  | { readonly state: "run"; readonly inputId: string; readonly run: ExactRef<"run"> };
+
+/** The Session input owner's commands and readonly projections; no separate store or lifecycle. */
+export interface SessionInputs {
+  /**
+   * 交给会话排着一句话，等 App 决定带进哪一跑。**不开跑。**
+   *
+   * 一跑结束时没读到的补充会自己进来（编号不变），这里是 App 直接交来的那一种：例如没有
+   * 合适的一跑，或一跑刚结束、补充被 `RUN_NOT_RUNNING` 退回。整条会话里同键同内容只算一次，
+   * 同键异内容冲突。见 [合同](../../../../../docs/slices/input-queue.md)。
+   */
+  queueInput(input: QueuedInputRequest): Promise<QueuedInputReceipt>;
+  /** 现在排着什么、离开队列的去哪了、下一跑默认带不带。 */
+  inputQueue(): Promise<InputQueueView>;
+  /** Locate one retained input in this Session; missing/trimmed or unsettled direct inputs stay unknown. No Run search. */
+  locateInput(inputId: string): Promise<SessionInputLocation | undefined>;
+  /** 撤回一条还排着的。已撤回的原样成功；已被带走、或没有这一条，`SESSION_INPUT_NOT_QUEUED`。 */
+  withdrawQueuedInput(inputId: string): Promise<void>;
+  /**
+   * 下一跑默认带不带排着的输入。缺省 `ask`：不带，App 先问人。`auto`：App 开的 Agent 跑默认全带。
+   * 子任务完成后 SDK 叫醒的续跑**一律不带**，设成 `auto` 也一样。
+   */
+  setQueuedInputCarry(carry: QueuedInputCarry): Promise<void>;
+  /** 装配根用的：开跑时给控制面键表起头的那份（键 → 编号与内容指纹）。 */
+  knownInputKeys(): Promise<ReadonlyMap<string, { readonly inputId: string; readonly fingerprint: string }>>;
 }
 
 export interface InputQueueLimits {
@@ -487,6 +518,15 @@ function queuedView(record: Queued): QueuedInput {
     ...(acceptedAtMs === undefined ? {} : { acceptedAtMs }),
     ...(record.from === undefined ? {} : { from: Object.freeze({ ...record.from }) }),
   });
+}
+
+/** A missing/trimmed record stays unknown; Run receipts remain the owner of delivered input content and status. */
+export function locateInput(book: InputBook, inputId: string): SessionInputLocation | undefined {
+  const record = book.records.find(one => one.id === inputId);
+  if (record === undefined) return undefined;
+  if (record.state === "queued") return Object.freeze({ state: "queued", input: queuedView(record) });
+  if (record.state === "withdrawn") return Object.freeze({ state: "withdrawn", inputId });
+  return record.run ? Object.freeze({ state: "run", inputId, run: mintRef("run", record.run) }) : undefined;
 }
 
 export function inputQueueView(book: InputBook): InputQueueView {

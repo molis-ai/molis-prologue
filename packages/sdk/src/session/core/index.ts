@@ -25,6 +25,7 @@ export {
   DEFAULT_INPUT_QUEUE_LIMITS,
   type InputQueueLimits,
   type InputQueueView,
+  type SessionInputLocation,
   type QueuedInputRequest,
   type QueuedInput,
   type QueuedInputCarry,

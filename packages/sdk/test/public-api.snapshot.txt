@@ -1062,6 +1062,7 @@ SessionEntry
 SessionEntryAbout
 SessionEntryInput
 SessionExport
+SessionInputLocation
 SessionObjective
 SessionPage
 SessionRecoveryReport
@@ -12158,6 +12159,32 @@ export interface QueuedInputRequest {
     readonly about?: string;
 }
 
+session/core/input-queue.d.ts :: SessionInputLocation
+export type SessionInputLocation = {
+    readonly state: "queued";
+    readonly input: QueuedInput;
+} | {
+    readonly state: "withdrawn";
+    readonly inputId: string;
+} | {
+    readonly state: "run";
+    readonly inputId: string;
+    readonly run: ExactRef<"run">;
+};
+
+session/core/input-queue.d.ts :: SessionInputs
+export interface SessionInputs {
+    queueInput(input: QueuedInputRequest): Promise<QueuedInputReceipt>;
+    inputQueue(): Promise<InputQueueView>;
+    locateInput(inputId: string): Promise<SessionInputLocation | undefined>;
+    withdrawQueuedInput(inputId: string): Promise<void>;
+    setQueuedInputCarry(carry: QueuedInputCarry): Promise<void>;
+    knownInputKeys(): Promise<ReadonlyMap<string, {
+        readonly inputId: string;
+        readonly fingerprint: string;
+    }>>;
+}
+
 session/core/input-queue.d.ts :: SettledInput
 export interface SettledInput {
     readonly inputId: string;
@@ -12535,7 +12562,7 @@ export interface PurgePreview {
 }
 
 session/core/session.d.ts :: Session
-export interface Session {
+export interface Session extends SessionInputs {
     readonly ref: ExactRef<"session">;
     readonly state: SessionState;
     readonly ephemeral: boolean;
@@ -12560,14 +12587,6 @@ export interface Session {
         readonly text: string;
     }): Promise<InjectionReceipt>;
     pendingInjections(): Promise<readonly Injection[]>;
-    queueInput(input: QueuedInputRequest): Promise<QueuedInputReceipt>;
-    inputQueue(): Promise<InputQueueView>;
-    withdrawQueuedInput(inputId: string): Promise<void>;
-    setQueuedInputCarry(carry: QueuedInputCarry): Promise<void>;
-    knownInputKeys(): Promise<ReadonlyMap<string, {
-        readonly inputId: string;
-        readonly fingerprint: string;
-    }>>;
     rewinds(): Promise<readonly SessionRewind[]>;
     noteRewound(input: SessionRewind): Promise<void>;
     objective(): Promise<SessionObjective | undefined>;
