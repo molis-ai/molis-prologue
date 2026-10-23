@@ -11,6 +11,7 @@ const APP = { appId: "prologue.memory-append-identity", appVersion: "1.0.0" };
 const CHARACTER = { scope: "character" as const, owner: `pc-${createHash("sha256").update("a\nreviewer").digest("hex").slice(0, 40)}` };
 const SHORT = { scope: "user" as const, owner: "alice" };
 const PROJECT = { scope: "project" as const, owner: "e74cb036-2310-4c49-9990-61c87071d599" };
+const UNREPRESENTABLE = { scope: "project" as const, owner: "x".repeat(100) };
 const OTHER = { scope: "character" as const, owner: CHARACTER.owner.slice(0, -1) + "z" };
 const roots: string[] = [], runtimes: Runtime[] = [];
 afterEach(async () => {
@@ -20,7 +21,7 @@ afterEach(async () => {
 });
 async function ready(root = mkdtempSync(join(tmpdir(), "prologue-append-id-"))) {
   if (!roots.includes(root)) roots.push(root);
-  const fixture = memoryFixture(APP.appId, [SHORT, CHARACTER, PROJECT, OTHER], ["save", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [SHORT, CHARACTER, PROJECT, OTHER, UNREPRESENTABLE], ["save", "read", "manage-read", "delete"]);
   const host = createNodeHost({ storageRoot: root });
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: fixture.memoryAuthority });
   runtimes.push(runtime);
@@ -100,6 +101,13 @@ describe("正式 append 的稳定有界地址", () => {
     const pending = runtime.memory.write({ ...write(CHARACTER, "cancelled-long-op"), signal: controller.signal });
     const rejected = expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
     await reached; controller.abort(); release(); await rejected;
+    expect(commit.mock.calls.filter(([request]) => request.kind.endsWith("~memories"))).toHaveLength(0);
+    expect((await runtime.store.list({ kind: "memories" })).records).toHaveLength(0);
+  });
+
+  it("still rejects a full owner that cannot fit after shortening, without writing", async () => {
+    const { runtime, host } = await ready(), commit = vi.spyOn(host.storage, "commit");
+    await expect(runtime.memory.write(write(UNREPRESENTABLE, "operation"))).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
     expect(commit.mock.calls.filter(([request]) => request.kind.endsWith("~memories"))).toHaveLength(0);
     expect((await runtime.store.list({ kind: "memories" })).records).toHaveLength(0);
   });
