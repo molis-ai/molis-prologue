@@ -12,6 +12,7 @@ AgentControlState
 AgentLoop
 AgentLoopInput
 AgentMode
+AgentModelNetworkPort
 AgentRunGrants
 AgentStartInput
 ALL_KNOBS
@@ -184,6 +185,9 @@ ContextCompactor
 ContextInheritance
 contextItem
 ContextItem
+ContextMemoryProjection
+contextMemoryReference
+ContextMemoryReference
 ContextPack
 ContextSource
 ContextTrust
@@ -397,6 +401,7 @@ fillSkillBody
 filterHistory
 findDeferredTools
 fingerprintShape
+fitMemoryItems
 Fixture
 ForkInput
 ForkReceipt
@@ -629,6 +634,7 @@ McpSnapshot
 McpStdioSession
 McpToolSpec
 McpTransport
+measureMemoryMessages
 MEMORY_EXPORT_VERSION
 MEMORY_META_LIMITS
 MemoryAccessTarget
@@ -655,10 +661,13 @@ MemoryEntry
 MemoryFormationTrigger
 MemoryImportReceipt
 MemoryInput
+MemoryItemSelection
 MemoryKeyCreateInput
 MemoryKeyReplaceInput
 memoryKeywords
 MemoryManagementFilter
+MemoryMessageMeasurement
+MemoryMessageProjection
 MemoryMeta
 MemoryMutationOptions
 MemoryPackage
@@ -823,6 +832,7 @@ prepareWire
 PROBE_MAX_TOKENS
 PROBE_PROMPT
 projectInputReceipts
+projectMemoryItems
 PrologueError
 PrologueErrorCode
 PrologueHost
@@ -1319,6 +1329,7 @@ export type AgentOpeningMessage = {
     readonly role: "system" | "user" | "assistant";
     readonly text: string;
     readonly source?: ContextCompactionSource;
+    readonly memory?: ContextMemoryProjection;
     readonly origin?: string;
     readonly preserve?: boolean;
 };
@@ -1528,7 +1539,7 @@ export type AgentLoop = (input: AgentLoopInput) => Promise<void>;
 agent/core/loop-contract.d.ts :: AgentLoopInput
 export interface AgentLoopInput {
     readonly wire: {
-        readonly host: ModelNetworkPort;
+        readonly host: AgentModelNetworkPort;
         readonly selectAdapter: (protocol: ModelProtocol) => ProtocolAdapter;
         readonly retry: RetryPolicy;
         readonly random: RandomSource;
@@ -1561,6 +1572,8 @@ export interface AgentLoopInput {
         readonly guardrailOnError: GuardrailErrorPolicy;
         readonly breakerLimits?: BreakerLimits;
         readonly compactor?: ContextCompactor;
+        readonly tokenCounter?: TokenCounter;
+        readonly checkMemory?: (messages: readonly MemoryMessageProjection[]) => Promise<void>;
         readonly compactAboveTokens?: number;
         readonly continueWhenCompactionFails?: boolean;
         readonly windowTokens?: number;
@@ -1602,6 +1615,13 @@ export interface AgentLoopInput {
         readonly usage: UsageLedger;
         readonly signal?: AbortSignal;
     };
+}
+
+agent/core/loop-contract.d.ts :: AgentModelNetworkPort
+export interface AgentModelNetworkPort extends Omit<ModelNetworkPort, "prepareModelNetwork"> {
+    prepareModelNetwork(request: Parameters<ModelNetworkPort["prepareModelNetwork"]>[0], context?: {
+        readonly messages: readonly MemoryMessageProjection[];
+    }): ReturnType<ModelNetworkPort["prepareModelNetwork"]>;
 }
 
 agent/core/loop.d.ts :: runAgentLoop
@@ -1723,6 +1743,7 @@ export interface AgentStartInput {
             readonly owner: string;
         }[];
         readonly budgetChars?: number;
+        readonly budgetTokens?: number;
     };
     readonly guardrailNames?: readonly string[];
 }
@@ -1813,6 +1834,7 @@ export interface FrozenStart {
             readonly owner: string;
         }[];
         readonly budgetChars?: number;
+        readonly budgetTokens?: number;
     };
     readonly guardrailNames: readonly string[] | undefined;
     readonly subagentWorkspaces?: {
@@ -2278,6 +2300,7 @@ export declare function assembleAgentContext(input: ({
         readonly text: string;
     }[];
     readonly now: () => Promise<ClockReading>;
+    readonly counter?: TokenCounter;
     readonly recalled?: readonly {
         readonly text: string;
         readonly origin: string;
@@ -2305,6 +2328,9 @@ export interface AgentRunGrants {
     readonly toolNames: readonly string[];
     readonly paths: readonly string[];
 }
+
+composition/core/assemble-runtime.d.ts :: createRuntime
+export declare function createRuntime(input: CreateRuntimeInput): Promise<Runtime>;
 
 composition/core/config.d.ts :: AskUserReferenceKind
 export interface AskUserReferenceKind {
@@ -2521,9 +2547,6 @@ APP_MODE_SYSTEM_TOOLS: readonly [
     "board-wait"
 ]
 
-composition/core/runtime.d.ts :: createRuntime
-export declare function createRuntime(input: CreateRuntimeInput): Promise<Runtime>;
-
 composition/core/runtime.d.ts :: CreateRuntimeInput
 export interface CreateRuntimeInput {
     readonly app: AppIdentity;
@@ -2553,6 +2576,7 @@ export interface CreateRuntimeInput {
     readonly onRunSettled?: NotifySink;
     readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
     readonly vectorRecall?: VectorBackend;
+    readonly contextTokenCounter?: TokenCounter;
     readonly memoryPromotion?: MemoryPromotionLatch;
     readonly memoryAuthority?: MemoryAuthority;
     readonly appRefs?: AppRefResolver;
@@ -3623,6 +3647,61 @@ export declare function selectInstructions(input: {
     readonly maxChars?: number;
 }): InstructionSelection;
 
+context/core/memory-projection.d.ts :: ContextMemoryProjection
+export interface ContextMemoryProjection {
+    readonly sources: readonly ContextMemoryReference[];
+    readonly form: "entry" | "excerpt" | "summary";
+}
+
+context/core/memory-projection.d.ts :: fitMemoryItems
+export declare function fitMemoryItems(input: {
+    readonly items: readonly ContextItem[];
+    readonly counter: TokenCounter;
+    readonly budgetTokens: number;
+    readonly seen?: readonly Pick<ContextMemoryReference, "ref" | "version">[];
+}): MemoryItemSelection;
+
+context/core/memory-projection.d.ts :: measureMemoryMessages
+export declare function measureMemoryMessages(input: {
+    readonly messages: readonly MemoryMessageProjection[];
+    readonly canonical: readonly ContextItem[];
+    readonly counter: TokenCounter;
+    readonly budgetTokens: number;
+}): MemoryMessageMeasurement;
+
+context/core/memory-projection.d.ts :: MemoryItemSelection
+export interface MemoryItemSelection {
+    readonly items: readonly ContextItem[];
+    readonly omitted: readonly {
+        readonly item: ContextItem;
+        readonly reason: "duplicate" | "budget";
+    }[];
+    readonly tokens: number;
+    readonly basis: CountBasis;
+}
+
+context/core/memory-projection.d.ts :: MemoryMessageMeasurement
+export interface MemoryMessageMeasurement {
+    readonly tokens: number;
+    readonly basis: CountBasis;
+    readonly references: readonly ContextMemoryReference[];
+    readonly parts: readonly {
+        readonly index: number;
+        readonly tokens: number;
+        readonly sources: readonly ContextMemoryReference[];
+        readonly form: ContextMemoryProjection["form"];
+    }[];
+}
+
+context/core/memory-projection.d.ts :: MemoryMessageProjection
+export interface MemoryMessageProjection {
+    readonly text: string;
+    readonly memory?: ContextMemoryProjection;
+}
+
+context/core/memory-projection.d.ts :: projectMemoryItems
+export declare function projectMemoryItems(items: readonly ContextItem[], canonical: readonly ContextItem[]): readonly MemoryMessageProjection[];
+
 context/core/nested-rules.d.ts :: NestedResolution
 export interface NestedResolution {
     readonly items: readonly ContextItem[];
@@ -3693,6 +3772,7 @@ export declare function contextItem(input: ContextItemInput): ContextItem;
 
 context/core/provenance.d.ts :: ContextItem
 export interface ContextItem {
+    readonly memory?: ContextMemoryReference;
     readonly source: ContextSource;
     readonly trust: ContextTrust;
     readonly origin: string;
@@ -3707,12 +3787,23 @@ export interface ContextItem {
 
 context/core/provenance.d.ts :: ContextItemInput
 export interface ContextItemInput {
+    readonly memory?: ContextMemoryReference;
     readonly source: ContextSource;
     readonly origin: string;
     readonly text: string;
     readonly required?: boolean;
     readonly scopePath?: string;
     readonly personApproved?: boolean;
+}
+
+context/core/provenance.d.ts :: contextMemoryReference
+export declare function contextMemoryReference(input: ContextMemoryReference): ContextMemoryReference;
+
+context/core/provenance.d.ts :: ContextMemoryReference
+export interface ContextMemoryReference {
+    readonly receiptId: string;
+    readonly ref: ExactRef<"memory">;
+    readonly version: number;
 }
 
 context/core/provenance.d.ts :: ContextSource
@@ -7144,6 +7235,7 @@ export declare function createMemoryStore(input: MemoryStoreInput & {
 
 memory/core/memory.d.ts :: MemoryContextItem
 export interface MemoryContextItem {
+    readonly budgetTokens?: number;
     readonly ref: ExactRef<"memory">;
     readonly version: number;
     readonly text: string;
@@ -8022,6 +8114,23 @@ export type ModelEvent = Readonly<{
         readonly version: number;
     }[];
     unavailable: readonly string[];
+}> | Readonly<{
+    type: "memory-context";
+    callId: string;
+    status: "prepared" | "not-dispatched" | "dispatched-or-unknown" | "response-observed";
+    tokens: number;
+    budgetTokens: number;
+    basis: "conservative-estimate" | "provider-reported";
+    references: readonly {
+        readonly receiptId: string;
+        readonly id: string;
+        readonly version: number;
+    }[];
+    parts: readonly {
+        readonly index: number;
+        readonly tokens: number;
+        readonly form: "entry" | "excerpt" | "summary";
+    }[];
 }> | Readonly<{
     type: "circuit-tripped";
     reason: "repeated-errors" | "repeated-calls" | "repeated-text";

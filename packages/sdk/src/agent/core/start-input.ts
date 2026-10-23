@@ -107,6 +107,7 @@ export interface AgentStartInput {
     readonly pinned?: readonly ExactRef<"memory">[];
     readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
     readonly budgetChars?: number;
+    readonly budgetTokens?: number;
   };
   /** 这一轮跑哪几条护栏。不给就是全跑。**给了只能是子集**——关掉一条
    * 护栏是收紧还是放松，取决于护栏本身，所以名单只做交集，点不存在的
@@ -122,9 +123,10 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   readonly pinned?: readonly ExactRef<"memory">[];
   readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
   readonly budgetChars?: number;
+    readonly budgetTokens?: number;
 } {
   if (memory === undefined) return {};
-  const out: { consumer?: string; currentScene?: string; readMode?: "explicit" | "task"; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number } = {};
+  const out: { consumer?: string; currentScene?: string; readMode?: "explicit" | "task"; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number; budgetTokens?: number } = {};
   if (memory.consumer !== undefined || memory.currentScene !== undefined) {
     if (typeof memory.consumer !== "string" || !memory.consumer.trim() || memory.consumer.length > 128
       || typeof memory.currentScene !== "string" || !memory.currentScene.trim() || memory.currentScene.length > 128) {
@@ -149,6 +151,12 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
       throw createPrologueError("AGENT_START_INVALID", "memory.scopes takes at most 8 scope and owner pairs.");
     }
     out.scopes = Object.freeze(memory.scopes.map((one) => Object.freeze({ scope: one.scope, owner: one.owner })));
+  }
+  if (memory.budgetTokens !== undefined) {
+    if (!Number.isSafeInteger(memory.budgetTokens) || memory.budgetTokens < 0) {
+      throw createPrologueError("AGENT_START_INVALID", "memory.budgetTokens must be a nonnegative safe integer.");
+    }
+    out.budgetTokens = memory.budgetTokens;
   }
   if (memory.budgetChars !== undefined) {
     if (!Number.isSafeInteger(memory.budgetChars) || memory.budgetChars < 100 || memory.budgetChars > 20_000) {
@@ -235,6 +243,7 @@ export interface FrozenStart {
     readonly pinned?: readonly ExactRef<"memory">[];
     readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
     readonly budgetChars?: number;
+    readonly budgetTokens?: number;
   };
   /** 有效护栏名单。`undefined` 表示全跑。 */
   readonly guardrailNames: readonly string[] | undefined;

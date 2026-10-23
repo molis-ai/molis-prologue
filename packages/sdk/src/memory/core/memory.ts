@@ -35,6 +35,8 @@ export type { RecallHit, RecallQuery, RecallResult, MemoryRecallLimits, MemoryRe
   MemoryContextSelection } from "./memory-recall.js";
 
 export interface MemoryContextItem {
+  /** Common policy ceiling for these selected entries; count final wrappers before use. */
+  readonly budgetTokens?: number;
   readonly ref: ExactRef<"memory">;
   readonly version: number;
   readonly text: string;

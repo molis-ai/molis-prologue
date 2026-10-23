@@ -67,7 +67,7 @@ function assembleMemory(scope: Pick<RuntimeScope, "input" | "identity" | "runtim
     const policy = policyConfig.taxonomy === undefined ? undefined : compileMemoryPolicy(policyConfig as MemoryPolicyConfig, {
       appId: identity.app.appId,
       recallAlgorithms: input.vectorRecall === undefined ? ["keyword"] : ["keyword", "vector"],
-      enforcedBudgets: ["maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
+      enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
     });
     const access = createMemoryAccess({
       appId: identity.app.appId, now,

@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { screenInbound, type InboundScreening } from "./screening.js";
 
 /**
@@ -63,7 +63,29 @@ export const MAX_UNTRUSTED_CHARS = 20_000;
 /** 截断留的痕。**摆在文字里**，因为截断是内容的一部分，不是回执脚注。 */
 const TRUNCATION_MARK = "\n…[truncated: this content was cut to fit the untrusted-content limit]";
 
+/** Runtime-owned association; a reference is not permission to read its memory. */
+export interface ContextMemoryReference {
+  readonly receiptId: string;
+  readonly ref: ExactRef<"memory">;
+  readonly version: number;
+}
+
+/** Copy at the Context boundary so caller mutation cannot retarget a prepared item. */
+export function contextMemoryReference(input: ContextMemoryReference): ContextMemoryReference {
+  if (typeof input !== "object" || input === null
+    || typeof input.receiptId !== "string" || input.receiptId.trim().length === 0 || input.receiptId.length > 200
+    || !Number.isSafeInteger(input.version) || input.version < 1) {
+    throw createPrologueError("CONTEXT_SOURCE_MISSING", "A memory context association needs a receipt and a current version.");
+  }
+  const ref = validateExactRef(input.ref, "memory");
+  if (ref.revision !== 1) {
+    throw createPrologueError("CONTEXT_SOURCE_MISSING", "A memory context association uses the canonical reference and a separate version.");
+  }
+  return Object.freeze({ receiptId: input.receiptId, ref: Object.freeze(ref), version: input.version });
+}
+
 export interface ContextItem {
+  readonly memory?: ContextMemoryReference;
   readonly source: ContextSource;
   /** 由 `source` 推出来，调用方**不能自己指定**。 */
   readonly trust: ContextTrust;
@@ -93,6 +115,7 @@ export interface ContextItem {
 }
 
 export interface ContextItemInput {
+  readonly memory?: ContextMemoryReference;
   readonly source: ContextSource;
   readonly origin: string;
   readonly text: string;
@@ -129,6 +152,10 @@ export function contextItem(input: ContextItemInput): ContextItem {
     );
   }
 
+  if (input.memory !== undefined && input.source !== "memory-recall") {
+    throw createPrologueError("CONTEXT_SOURCE_MISSING", "Only memory data may carry a memory context association.");
+  }
+  const memory = input.memory === undefined ? undefined : contextMemoryReference(input.memory);
   const trust = trustFor(input.source);
   const overLimit = trust === "data" && input.text.length > MAX_UNTRUSTED_CHARS;
   const text = overLimit
@@ -136,6 +163,7 @@ export function contextItem(input: ContextItemInput): ContextItem {
     : input.text;
 
   const item: ContextItem = {
+    ...(memory === undefined ? {} : { memory }),
     source: input.source,
     trust,
     origin: input.origin,

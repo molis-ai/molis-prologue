@@ -21,19 +21,17 @@ import {
   unknownUsage,
   type ModelEvent,
   type ModelTarget,
-  type ProtocolAdapter,
   type RetryPolicy,
   type RetrySignal,
   type ToolCall,
-  type WireMessage,
 } from "../../model/core/index.js";
-import { isContextOverflow, microCompactObservations } from "../../context/core/index.js";
+import { isContextOverflow, microCompactObservations, type MemoryMessageProjection } from "../../context/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import { isToolCallable } from "./start-input.js";
 import {
   assertWindowFits,
-  historyToWire,
-  type NativeContinuationTarget,
+  historyToRequest,
+  type AgentHistoryRecord,
 } from "./compaction-history.js";
 import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
 
@@ -101,7 +99,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
         let fits = false;
         if (input.guards.continueWhenCompactionFails === true) {
           try {
-            assertWindowFits({ prefix: prefix(), history, windowTokens, tools: input.recipe.toolSpecs() });
+            assertWindowFits({ prefix: prefix(), history, windowTokens, tools: input.recipe.toolSpecs(), counter: input.guards.tokenCounter });
             fits = true;
           } catch { /* 放不下：照旧失败 */ }
         }
@@ -122,6 +120,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
       history,
       windowTokens,
       tools: input.recipe.toolSpecs(),
+      counter: input.guards.tokenCounter,
     });
     input.run.usage.assertCanDispatch();
     budget.turnStarted();
@@ -249,6 +248,50 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
   return parserEmit;
 }
 
+/** Freeze one target's prompt and final transcript together before creating any request handle. */
+function prepareTargetRequest(
+  scope: LoopScope,
+  target: ModelTarget,
+  history: readonly AgentHistoryRecord[],
+  images: ReadonlyMap<string, string>,
+  bound: BoundAttachments,
+  emit: (event: ModelEvent) => void,
+) {
+  const { input, state } = scope;
+  const adapter = input.wire.selectAdapter(target.protocol);
+  const prompt = input.recipe.prompt();
+  const projected = historyToRequest(
+    prompt.messages.map((message) => ({ kind: "text" as const, ...message })), history, target, images,
+  );
+  /*
+   * 前缀指纹要把**目标身份**也算进去。
+   *
+   * 备选链让「一轮里换模型」成为可能，而对方那边的缓存前缀是
+   * 一家一份的。只按内容算指纹的话，切到一个从没见过这段前缀
+   * 的 Provider 时指纹完全相同，于是我们照样带上缓存字段——
+   * `required` 档该失败而不失败，`best-effort` 档则是照价收费
+   * 而调用方以为省了。
+   */
+  const sending = [target.protocol, target.endpoint, target.model, prompt.fingerprint, scope.history.length].join("|");
+  const cache = decidePromptCache({
+    state: { mode: input.recipe.start.promptCache ?? "off", fingerprint: state.lastSent },
+    fingerprint: sending,
+    providerSupports: adapter.supportsPromptCache,
+  });
+  // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。
+  const wired = prepareWire(adapter, {
+    model: target.model,
+    messages: prompt.messages,
+    params: input.recipe.start.params ?? {},
+    tools: input.recipe.requestTools?.() ?? input.recipe.toolSpecs(),
+    listedTools: input.recipe.listedToolNames?.() ?? [],
+    transcript: projected.transcript,
+    attachments: bound.wire,
+    cache: { useCache: cache.useCache },
+  }, emit);
+  return { wired, sending, messages: projected.messages };
+}
+
 /**
  * **一次模型调用**：主目标排头、备选跟在后面，每个目标内部带重试；中间穿着前缀指纹、提示缓存、
  * 对方报窗口溢出时压一次再续、被人打断，以及「停下来等人」。
@@ -263,7 +306,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
 export async function callModel(scope: LoopScope, turnState: TurnState, bound: BoundAttachments): Promise<TurnStep> {
   const {
     input, state, budget, history, needsReconcile, runCancelled, done, abortLiveGeneration,
-    concludeHalt, stopIfHalted, prefix, applyModelBoundary, compactOnce,
+    concludeHalt, stopIfHalted, applyModelBoundary, compactOnce,
   } = scope;
   const parserEmit = createParserEmit(scope, turnState);
   // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
@@ -309,11 +352,6 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
     done({ type: "failed", error: errorFromUnknown(error) });
     return "end";
   }
-  /** 这一轮真正送上线的那一份：配方在前，发生过的事在后。元数据在这里剥掉。 */
-  const wire = (target?: NativeContinuationTarget): readonly WireMessage[] => [
-    ...prefix(),
-    ...historyToWire(sentHistory, target, windowPlaceholders),
-  ];
   /*
    * 主目标排头，备选跟在后面。**没配备选就只有一个目标**，这条链
    * 一次也不会往下走——「默认关」就是这么落的。
@@ -329,57 +367,19 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
      * **每换一个目标就重新走一遍准备**：换协议要换 adapter，换模型
      * 要换请求体。沿用上一个目标的请求体就是拿 A 的线发给 B。
      */
-    let adapter: ProtocolAdapter;
+    let messages: readonly MemoryMessageProjection[];
     try {
       // 备选是另一笔调用；前一个目标已记账时，仍须在派出前服从预算。
       input.run.usage.assertCanDispatch();
       budget.assertCanDispatch(await input.run.now());
-      adapter = input.wire.selectAdapter(target.protocol);
-      /*
-       * 前缀指纹要把**目标身份**也算进去。
-       *
-       * 备选链让「一轮里换模型」成为可能，而对方那边的缓存前缀是
-       * 一家一份的。只按内容算指纹的话，切到一个从没见过这段前缀
-       * 的 Provider 时指纹完全相同，于是我们照样带上缓存字段——
-       * `required` 档该失败而不失败，`best-effort` 档则是照价收费
-       * 而调用方以为省了。
-       */
-      const sending = [
-        target.protocol,
-        target.endpoint,
-        target.model,
-        input.recipe.prompt().fingerprint,
-        history.length,
-      ].join("|");
-      const cache = decidePromptCache({
-        state: { mode: input.recipe.start.promptCache ?? "off", fingerprint: state.lastSent },
-        fingerprint: sending,
-        providerSupports: adapter.supportsPromptCache,
-      });
-      // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。
-      turnState.wired = prepareWire(
-        adapter,
-        {
-          model: target.model,
-          messages: input.recipe.prompt().messages,
-          params: input.recipe.start.params ?? {},
-          tools: input.recipe.requestTools?.() ?? input.recipe.toolSpecs(),
-          listedTools: input.recipe.listedToolNames?.() ?? [],
-          transcript: wire({
-            protocol: target.protocol,
-            endpoint: target.endpoint,
-            model: target.model,
-          }),
-          attachments: bound.wire,
-          cache: { useCache: cache.useCache },
-        },
-        parserEmit,
-      );
+      const prepared = prepareTargetRequest(scope, target, sentHistory, windowPlaceholders, bound, parserEmit);
+      turnState.wired = prepared.wired;
+      messages = prepared.messages;
       /*
        * 记在**准备成功之后**：同一个目标重发时算出同一个指纹，所以
        * 重试不会被判成「前缀变了」；换了目标或下一轮，指纹就不同了。
        */
-      state.lastSent = sending;
+      state.lastSent = prepared.sending;
     } catch (error) {
       done({ type: "failed", error: errorFromUnknown(error) });
       return "end";
@@ -419,7 +419,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           timeoutMs: callTimeoutMs,
           authScheme: ready.authScheme,
           extraHeaders: ready.extraHeaders,
-        });
+        }, { messages });
         state.liveHandle = handle;
         input.run.setHandleId(handle.id);
         abortLiveGeneration();
@@ -468,6 +468,12 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         if (state.generationInterrupted) {
           turnState.interrupted = true;
           break targets;
+        }
+        const refused = errorFromUnknown(error);
+        if (isLocalModelRejection(refused.code)) {
+          if (signal?.dispatched) await recordUsage();
+          done({ type: "failed", error: refused });
+          return "end";
         }
         const waitMs =
           signal === undefined
@@ -568,6 +574,12 @@ function mapNetworkError(error: unknown): import("../../kernel/core/index.js").P
     return mapped;
   }
   return createPrologueError("MODEL_NETWORK_FAILED", mapped.safeMessage);
+}
+
+/** Local authorization and context gates reject this Run, not a Provider target. */
+function isLocalModelRejection(code: string): boolean {
+  return code.startsWith("MEMORY_") || ["CONTEXT_BUDGET_EXCEEDED", "CONTEXT_SOURCE_MISSING", "STORAGE_CONFLICT",
+    "EFFECT_NOT_AUTHORIZED", "AGENT_BUDGET_EXCEEDED"].includes(code);
 }
 
 /**

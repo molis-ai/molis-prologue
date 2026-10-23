@@ -430,6 +430,17 @@ export type ModelEvent =
       omitted: readonly { readonly id: string; readonly version: number }[];
       unavailable: readonly string[];
     }>
+  /** Final wrapper measurement bound to one prepared model request; never contains body. */
+  | Readonly<{
+      type: "memory-context";
+      callId: string;
+      status: "prepared" | "not-dispatched" | "dispatched-or-unknown" | "response-observed";
+      tokens: number;
+      budgetTokens: number;
+      basis: "conservative-estimate" | "provider-reported";
+      references: readonly { readonly receiptId: string; readonly id: string; readonly version: number }[];
+      parts: readonly { readonly index: number; readonly tokens: number; readonly form: "entry" | "excerpt" | "summary" }[];
+    }>
   /**
    * 熔断：原地打转到了上限。
    *

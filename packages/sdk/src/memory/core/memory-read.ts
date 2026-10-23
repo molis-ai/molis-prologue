@@ -87,6 +87,7 @@ export class MemoryReads {
       if (!Number.isSafeInteger(budgetChars) || budgetChars < 0) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory context budget must be a nonnegative integer.");
       const currentEntries = new Map<string, MemoryEntry>();
       let maxItems = result.hits.length;
+      let budgetTokens: number | undefined;
       for (const hit of result.hits) {
         const previous = currentEntries.get(hit.entry.ref.id);
         if (previous !== undefined) {
@@ -97,6 +98,7 @@ export class MemoryReads {
         if (current === undefined || current.version !== hit.entry.version) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory changed before use.");
         const policy = await this.access.check({ action: "read", target: memoryAccessTarget(current), readMode: result.readMode ?? "task" });
         budgetChars = Math.min(budgetChars, policy?.budgets.maxChars ?? budgetChars);
+        if (policy?.budgets.budgetTokens !== undefined) budgetTokens = Math.min(budgetTokens ?? policy.budgets.budgetTokens, policy.budgets.budgetTokens);
         maxItems = Math.min(maxItems, policy?.budgets.maxItems ?? maxItems);
         currentEntries.set(current.ref.id, current);
       }
@@ -108,7 +110,7 @@ export class MemoryReads {
         if (used + entry.text.length > budgetChars) continue;
         used += entry.text.length;
         selected.push(entry);
-        out.push({ ref: entry.ref, version: entry.version, text: entry.text, origin: entry.origin });
+        out.push({ ref: entry.ref, version: entry.version, text: entry.text, origin: entry.origin, ...(budgetTokens === undefined ? {} : { budgetTokens }) });
       }
       await this.authorizeResult(selected, { readMode: result.readMode ?? "task" }, true);
       return Object.freeze(out);

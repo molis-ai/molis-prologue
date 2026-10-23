@@ -10,7 +10,7 @@ import {
   errorFromUnknown,
   type PrologueError,
 } from "../../kernel/core/index.js";
-import type { WireMessage } from "../../model/core/index.js";
+import type { UsageReceipt, WireMessage } from "../../model/core/index.js";
 import type { RunBudget } from "./budget.js";
 import {
   candidateFromCompactionResult,
@@ -27,6 +27,32 @@ export type CompactOnceResult =
   | { readonly status: "compacted" }
   | { readonly status: "cancelled" }
   | { readonly status: "failed"; readonly error: PrologueError };
+
+/** Attribute finalized child calls once, without recharging the Runtime usage owner. */
+function compactionUsage(
+  input: AgentLoopInput,
+  budget: RunBudget,
+  calls: Set<string>,
+  active: () => boolean,
+) {
+  let recorded = false;
+  let saved: Promise<void> = Promise.resolve();
+  return {
+    get recorded() { return recorded; },
+    get saved() { return saved; },
+    async report({ callId, receipt }: { readonly callId: string; readonly receipt: UsageReceipt }) {
+      if (!active()) return;
+      recorded = true;
+      if (calls.has(callId)) return saved;
+      calls.add(callId);
+      // The child model Run already wrote Runtime usage. Attribute only to this Run.
+      budget.record(receipt);
+      input.run.emit({ type: "compaction-usage-recorded", callId, receipt });
+      saved = input.run.flushProgress?.() ?? Promise.resolve();
+      await saved;
+    },
+  };
+}
 
 /** 造出「压一次」那一步。需要的几样都显式传进来；压缩水位（`compactedContextTokens`）是它和发出前检查共用的一格。 */
 export function createCompactOnce(parts: {
@@ -89,10 +115,10 @@ export function createCompactOnce(parts: {
     const retainedView = partitioned.retained.map(toCompactionRecord);
     input.run.emit({ type: "compaction-started" });
 
-    let usageRecorded = false;
-    let usageSaved: Promise<void> = Promise.resolve();
     const signal = input.run.signal;
     let settled: CompactOnceResult | undefined;
+    const usage = compactionUsage(input, budget, compactionUsageCalls,
+      () => settled === undefined && !input.run.isCancelled() && !signal?.aborted && !needsReconcile());
     let candidate: Extract<
       ReturnType<typeof candidateFromCompactionResult>,
       { kind: "next" }
@@ -125,25 +151,19 @@ export function createCompactOnce(parts: {
     }
 
     const work = Promise.resolve()
-      .then(() =>
-        compactor({
+      .then(async () => {
+        await input.guards.checkMemory?.([...partitioned.older, ...partitioned.retained].map((record) => ({
+          text: record.text, ...(record.memory === undefined ? {} : { memory: record.memory }),
+        })));
+        if (settled !== undefined || input.run.isCancelled() || signal?.aborted || needsReconcile()) return;
+        return compactor({
           older: olderView,
-          reportUsage: async ({ callId, receipt }) => {
-            if (settled !== undefined || input.run.isCancelled() || signal?.aborted || needsReconcile()) return;
-            usageRecorded = true;
-            if (compactionUsageCalls.has(callId)) return usageSaved;
-            compactionUsageCalls.add(callId);
-            // The child model Run already wrote Runtime usage. Attribute only to this Run.
-            budget.record(receipt);
-            input.run.emit({ type: "compaction-usage-recorded", callId, receipt });
-            usageSaved = input.run.flushProgress?.() ?? Promise.resolve();
-            await usageSaved;
-          },
+          reportUsage: usage.report,
           ...(signal === undefined ? {} : { signal }),
           ...(partitioned.instructions.length < 1 ? {} : { instructions: partitioned.instructions }),
           ...(retainedView.length < 1 ? {} : { retained: retainedView }),
-        }),
-      )
+        });
+      })
       .then((raw) => {
         if (settled !== undefined) {
           return;
@@ -161,6 +181,7 @@ export function createCompactOnce(parts: {
           tools: input.recipe.toolSpecs(),
           windowTokens,
           raw,
+          counter: input.guards.tokenCounter,
         });
         if (built.kind === "skip") {
           settle({ status: "skipped" });
@@ -183,7 +204,7 @@ export function createCompactOnce(parts: {
     await gate;
     signal?.removeEventListener("abort", onAbort);
     stopReconcileWatch();
-    await usageSaved;
+    await usage.saved;
     void work;
 
     if (settled?.status === "cancelled") {
@@ -192,7 +213,7 @@ export function createCompactOnce(parts: {
     }
     if (settled?.status === "skipped") {
       state.compactedContextTokens = visibleTokens();
-      input.run.emit({ type: "compaction-skipped", usageRecorded });
+      input.run.emit({ type: "compaction-skipped", usageRecorded: usage.recorded });
       return { status: "skipped" };
     }
     if (settled?.status !== "compacted" || candidate === undefined) {
@@ -216,7 +237,7 @@ export function createCompactOnce(parts: {
     history.length = 0;
     history.push(...candidate.history);
     state.compactedContextTokens = visibleTokens();
-    input.run.emit({ type: "compacted", replaced: candidate.replaced, usageRecorded });
+    input.run.emit({ type: "compacted", replaced: candidate.replaced, usageRecorded: usage.recorded });
     /*
      * 压完再叫一声。**这一次挡不住什么**——事已经做了；它是给要记账、
      * 要画界面的那些钩子用的。挡住只会让调用方以为没压过，而前缀已经
