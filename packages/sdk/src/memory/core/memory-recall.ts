@@ -1,6 +1,6 @@
 import { createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { MemoryEntry, MemoryScope } from "./memory-record.js";
-import type { MemoryClassFilter, MemoryPolicyBudgets } from "./policy.js";
+import type { MemoryClassFilter, MemoryPolicyBudgets, MemoryReadMode } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_BUDGETS } from "./policy.js";
 import { memoryAccessTarget, type MemoryAccess } from "./access.js";
 import type { MemoryRecords } from "./memory-storage.js";
@@ -10,10 +10,18 @@ import { discloseRecallCost, emptyRecallCost, normalizeRecall, RecallReader, Rec
 /** Retrieval work only. Context owns the later shared token and injection budget. */
 export type MemoryRecallLimits = Pick<MemoryPolicyBudgets, "maxScanned" | "maxCandidates" | "maxItems" | "maxChars" | "timeoutMs">;
 export interface MemoryRecallFilter extends MemoryClassFilter { readonly namespace?: string | null }
+/** An exact identity narrows retrieval; it never grants permission to read the record. */
+export interface MemoryRecallReference {
+  readonly scope: MemoryScope;
+  readonly owner: string;
+  readonly ref: ExactRef<"memory">;
+  readonly version?: number;
+}
 export interface RecallQuery {
   readonly receiptId: string;
   readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
-  readonly readMode?: "explicit" | "task";
+  readonly readMode?: MemoryReadMode;
+  readonly references?: readonly MemoryRecallReference[];
   readonly text?: string;
   readonly keywords?: readonly string[];
   readonly filter?: MemoryRecallFilter;
@@ -27,7 +35,7 @@ export interface RecallHit {
   /** Current, authorized data. A ranking implementation cannot replace this body. */
   readonly entry: MemoryEntry;
   readonly score: number;
-  readonly by: "keyword" | "vector";
+  readonly by: "keyword" | "vector" | "reference";
 }
 export interface MemoryRecallCost {
   readonly directoryEntries: number | "unknown";
@@ -45,7 +53,7 @@ export interface MemoryRecallCost {
 export interface RecallResult {
   readonly receiptId: string;
   readonly outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
-  readonly readMode: "explicit" | "task";
+  readonly readMode: MemoryReadMode;
   readonly hits: readonly RecallHit[];
   readonly vectorised: boolean;
   readonly segmentation: "given" | "cjk-bigram";
@@ -135,7 +143,8 @@ export class MemoryRecall {
       if (limits.maxItems === 0 || limits.maxChars === 0) return result("none", [], limits.maxItems === 0 ? "item-limit" : "char-limit");
       reader = new RecallReader(this.records, this.access, query, limits, window);
       const candidates = await reader.collect();
-      const ranked = await this.rank(query, candidates, window);
+      const ranked: readonly RecallHit[] = query.references === undefined ? await this.rank(query, candidates, window)
+        : candidates.map(({ entry }) => ({ entry, score: 1, by: "reference" }));
       const selected: RecallHit[] = [];
       let usedChars = 0, stopped = reader.stopped;
       for (const hit of ranked) {

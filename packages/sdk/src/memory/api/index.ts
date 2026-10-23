@@ -27,7 +27,7 @@ export {
   type RecallHit,
   type RecallQuery,
   type RecallResult,
-  type MemoryRecallLimits, type MemoryRecallFilter, type MemoryRecallCost, type MemoryContextSelection,
+  type MemoryRecallReference, type MemoryRecallLimits, type MemoryRecallFilter, type MemoryRecallCost, type MemoryContextSelection,
   type VectorBackend,
 } from "../core/index.js";
 export {

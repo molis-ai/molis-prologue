@@ -886,7 +886,7 @@ export type {
   RecallHit,
   RecallQuery,
   RecallResult,
-  MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost, MemoryContextSelection,
+  MemoryRecallReference, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost, MemoryContextSelection,
   VectorBackend,
 } from "./memory/api/index.js";
 export { BUILT_IN_ARTIFACT_TYPES, createArtifactRegistry } from "./artifact/api/index.js";
