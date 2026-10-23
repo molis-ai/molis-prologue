@@ -162,6 +162,7 @@ export { projectInputReceipts, type InputHandling, type InputQuestionReceipt, ty
 export type { InputRef } from "./session/api/index.js";
 export type {
   InputQueueView,
+  SessionInputLocation,
   QueuedInputRequest,
   QueuedInput,
   QueuedInputCarry,

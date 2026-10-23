@@ -28,6 +28,19 @@ SDK **从不因为排队而自己开跑**。
 
 状态：工程验证通过（2026-10-23；Node 24.19.0 / pnpm 11.9.0，仓库声明 Node 24.14.0）。新增真实 Node 专项 10 项、相关 10 文件 102 项通过，含真实 SIGKILL、旧输入缺字段、停放回答及导入/导出；完整 `pnpm quality` 的 67 文件 679 项、API/结构/文档、通用干净包与 Rust 门通过，输入队列专用独立安装包亦通过真实 HTTP/磁盘重开。旧实现原 7 项反例失败，新字段与 peer 修复后通过。真实 Provider 与消费 App 接线不由本片代验。
 
+## 按输入身份定位原件
+
+2026-10-23 Memory 来源消费前置：Molis 以 actor/Session/inputId/version 识别独立原件，不能把 Run/job 当作来源身份。当前 `inputQueue()` 只投影 queued/carried/withdrawn，直接补充到 Run 的带键输入已由同一本 InputBook 的 delivered 记录保存归属，但未公开；消费 App 因此无法在重启后精确重读，只有遍历整条会话或另造索引。当前必须的是公开现有定位事实，不是新建存储或更改形成策略。
+
+- **公开入口与主人：** `session.locateInput(inputId)` 经现 SessionInputQueue 读取同一 InputBook，返回 `SessionInputLocation | undefined`。queued 返回 `{ state: "queued", input: QueuedInput }`；withdrawn 返回 `{ state: "withdrawn", inputId }`；carried/delivered 有归属时返回 `{ state: "run", inputId, run: ExactRef<"run"> }`。Run 正文、首次时间及读到/撤回状态仍由原 Run 回执读取，定位不是来源批准。
+- **现有职责归位：** Session 的输入命令与投影合同统一声明为 `SessionInputs`，现 SessionInputQueue 交付同一 `surface`，Session 直接组合。它仍是原写主人和原 InputBook，不增转发层、状态或存储；其余 Session 生命周期不动。
+- **边界与复杂度：** 同 Session 精确查找，不枚举其它 Session 或历史 Run，不加表、索引、缓存、body 副本、槽或版本迁移。保留窗口裁剪、旧无键已送达输入、尚未落定的直接补充、缺 run 的记录均返回 unknown (`undefined`)，不猜来源或从旧 Run 复活已撤回队列。当前 Run 可由 App 已有当前轮引用精确核验；本口不遍历活跃/历史 Run。
+- **四层：** 同 Session 主人及不伪造事实是硬边界；沿现 Host 存储无新插件；保留窗口仍由 `config.session.maxInputRecords` 决定；展示未知、撤回或继续是 App UI 决定。这个读取不改变排队、消耗、撤回、自动开跑或 Memory 权限。
+- **失败/恢复：** 非字符串或空 id 使用已有 `SESSION_INPUT_INVALID`；purged Session 保持原读拒绝；读取故障如实失败。等待当前已开始的终态提交，与 `inputQueue()` 一致；定位本身不调用写门。重开后只读现存输入账。
+- **允许路径：** `session/core/{input-queue,queued-inputs,session,index}.ts`、`session/api/index.ts`、SDK根导出、对应行为/真实Node测试及公开快照；本文、Session README 与现执行队列。
+- **验收：** 真实 Runtime/Node/HTTP 完成 keyed direct steer 后重启能精确定位；排队、carry、再次取消回队、撤回均返回当前状态；陌生/跨Session/裁剪 id unknown，未知读零写；输入类型/清除拒绝保持。相关回归、完整 quality、干净安装公开入口通过后才称工程通过，不代 Molis形成、实际Provider或用户验收。
+- **工程验证（2026-10-23）：** 新定位专项 5 条真实 Node/HTTP 用例通过，含终态提交屏障与存储调用观察（定位只读同一 inputs 记录、不读 Run、不枚举、不写）；原身份/时间 10 条回归通过。完整 `pnpm quality` 通过（68 文件、684 条稳定测试，干净包与 Rust 检查）；额外 tarball 离线安装沿原 `input-queue-consumer.mjs` 验 queued/withdrawn/run 定位、carry 和磁盘重开。运行 Node 24.19.0 / pnpm 11.9.0，仓库声明 Node 24.14.0；无真实 Provider 或 Molis 形成验收。
+
 ## 当前问题与证据
 
 - **没读到的话只剩一句「未确认应用」。** S1 之后，终态时没读到的补充只在下一跑 `history:"session"` 的历史里，以人的原话加一条 `steer-application-unconfirmed` 出现（`context/core/conversation.ts` 的 `historyFromTurns`）。它既不在任何队列里，也没有「要不要处理」的决定点。

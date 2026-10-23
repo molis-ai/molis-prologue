@@ -3,6 +3,7 @@ export { projectInputReceipts, type InputHandling, type InputQuestionReceipt, ty
 export type { InputRef } from "../core/input-ref.js";
 export type {
   InputQueueView,
+  SessionInputLocation,
   QueuedInputRequest,
   QueuedInput,
   QueuedInputCarry,

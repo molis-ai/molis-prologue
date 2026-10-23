@@ -32,10 +32,7 @@ import {
   settleRunInputs,
   takeQueued,
   type InputQueueLimits,
-  type InputQueueView,
-  type QueuedInputCarry,
-  type QueuedInputReceipt,
-  type QueuedInputRequest
+  type SessionInputs,
 } from "./input-queue.js";
 import { SessionIntent } from "./intent.js";
 import {
@@ -154,7 +151,7 @@ export interface SessionPage {
   readonly cursor: string | undefined;
 }
 
-export interface Session {
+export interface Session extends SessionInputs {
   readonly ref: ExactRef<"session">;
   readonly state: SessionState;
   /** 临时 Session 不落盘，**不承诺跨进程**。 */
@@ -214,25 +211,6 @@ export interface Session {
   }): Promise<InjectionReceipt>;
   /** 还没被下一轮带走的注入条目。**空就是空。** */
   pendingInjections(): Promise<readonly Injection[]>;
-  /**
-   * 交给会话排着一句话，等 App 决定带进哪一跑。**不开跑。**
-   *
-   * 一跑结束时没读到的补充会自己进来（编号不变），这里是 App 直接交来的那一种：例如没有
-   * 合适的一跑，或一跑刚结束、补充被 `RUN_NOT_RUNNING` 退回。整条会话里同键同内容只算一次，
-   * 同键异内容冲突。见 [合同](../../../../../docs/slices/input-queue.md)。
-   */
-  queueInput(input: QueuedInputRequest): Promise<QueuedInputReceipt>;
-  /** 现在排着什么、离开队列的去哪了、下一跑默认带不带。 */
-  inputQueue(): Promise<InputQueueView>;
-  /** 撤回一条还排着的。已撤回的原样成功；已被带走、或没有这一条，`SESSION_INPUT_NOT_QUEUED`。 */
-  withdrawQueuedInput(inputId: string): Promise<void>;
-  /**
-   * 下一跑默认带不带排着的输入。缺省 `ask`：不带，App 先问人。`auto`：App 开的 Agent 跑默认全带。
-   * 子任务完成后 SDK 叫醒的续跑**一律不带**，设成 `auto` 也一样。
-   */
-  setQueuedInputCarry(carry: QueuedInputCarry): Promise<void>;
-  /** 装配根用的：开跑时给控制面键表起头的那份（键 → 编号与内容指纹）。 */
-  knownInputKeys(): Promise<ReadonlyMap<string, { readonly inputId: string; readonly fingerprint: string }>>;
   /**
    * 给人用的元数据：标签、收藏、标题、隐私开关。**跨重启还在。**
    *
@@ -662,15 +640,7 @@ function makeSession(
       }));
     },
 
-    queueInput: queued.queueInput,
-
-    inputQueue: queued.inputQueue,
-
-    withdrawQueuedInput: queued.withdrawQueuedInput,
-
-    setQueuedInputCarry: queued.setQueuedInputCarry,
-
-    knownInputKeys: queued.knownInputKeys,
+    ...queued.surface,
 
     async startRun(start: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[] }): Promise<Run> {
       const parked = deps.parkedCheck?.(seed.id);

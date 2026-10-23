@@ -63,6 +63,11 @@ try {
   await assert.rejects(runtime.sessions.import(bad), { code: 'SESSION_EXPORT_INVALID' });
   assert.deepEqual(await runtime.sessions.list(), before);
   const session = await runtime.sessions.create();
+  const input = await session.queueInput({ text: 'Retained original', key: 'installed-input' });
+  assert.deepEqual(await session.locateInput(input.inputId), { state: 'queued', input: (await session.inputQueue()).queued[0] });
+  await session.withdrawQueuedInput(input.inputId);
+  assert.deepEqual(await session.locateInput(input.inputId), { state: 'withdrawn', inputId: input.inputId });
+  assert.equal(await session.locateInput('unknown-input'), undefined);
   const credential = await runtime.credentials.write({ label: 'loopback', secret: { plaintext: new TextEncoder().encode('synthetic') } });
   const run = await session.startRun({ protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`,
     model: 'scripted', credentialRef: credential.ref, messages: [{ role: 'user', text: 'hello' }] });

@@ -85,6 +85,9 @@ try {
   credential = await runtime.credentials.write({ label: "local-test", secret: { plaintext: new TextEncoder().encode("synthetic") } });
   const reopened = await runtime.sessions.open(sessionRef);
   assert.deepEqual(await reopened.inputQueue(), before);
+  assert.deepEqual(await reopened.locateInput(direct.inputId), { state: "queued", input: before.queued[1] });
+  assert.deepEqual(await reopened.locateInput(dropped.inputId), { state: "withdrawn", inputId: dropped.inputId });
+  assert.equal(await reopened.locateInput("missing"), undefined);
   assert.deepEqual(await reopened.queueInput({ text: "QUEUED keep the fixtures", key: "c-1" }), { inputId: unread.steerId, replayed: true });
 
   // Not asked to carry: the continuation does not see the queued text, and the queue is unchanged.
@@ -111,6 +114,7 @@ try {
     [direct.inputId, "read", callId, {}],
   ]);
   const after = await reopened.inputQueue();
+  assert.deepEqual(await reopened.locateInput(direct.inputId), { state: "run", inputId: direct.inputId, run: carried.run.ref });
   assert.deepEqual(after.queued, []);
   assert.deepEqual(after.settled.map(one => [one.inputId, one.outcome]), [
     [dropped.inputId, "withdrawn"], [unread.steerId, "carried"], [direct.inputId, "carried"],
