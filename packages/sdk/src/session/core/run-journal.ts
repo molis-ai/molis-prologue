@@ -4,7 +4,7 @@ import type { ScopedStorage } from "../../runtime/core/index.js";
 import type { StorageRecord } from "../../host/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
 import { isTerminalRunState, type TerminalRunState } from "./run.js";
-import { RUN_KIND, runRecordId, type ParkedStep, type PersistedRun } from "./records.js";
+import { RUN_KIND, SESSION_KIND, readPersisted, runRecordId, type ParkedStep, type PersistedRun } from "./records.js";
 
 const PAGE = 100;
 
@@ -231,7 +231,7 @@ export async function persistRunTerminal(input: {
 /** 只读未结束记录。完整分页；不改记录、不倒推时刻。身份读不出则源失败。 */
 export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly UnfinishedRunRecord[]> {
   const out: UnfinishedRunRecord[] = [];
-  await forEachRunRecord(store, (record) => {
+  await forEachRunRecord(store, async (record) => {
     if (record.tombstoned) {
       return;
     }
@@ -245,6 +245,8 @@ export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly
     if (!isUnfinishedRun(held)) {
       return;
     }
+    const session = await store.get({ kind: SESSION_KIND, id: held.sessionId });
+    if (!session || session.tombstoned || readPersisted(session)?.state === "purged") return;
     out.push({
       sessionId: held.sessionId,
       runId: held.runId,
@@ -269,12 +271,14 @@ export async function listSessionRunRecords(
 }
 
 /** 清掉这条 Session 名下的 Run 记录，包括还没到终态的。 */
-export async function purgeSessionRunRecords(store: ScopedStorage, sessionId: string): Promise<void> {
+export async function purgeSessionRunRecords(store: ScopedStorage, sessionId: string, beforeWrite: () => void): Promise<void> {
   const records = await listSessionRunRecords(store, sessionId);
   for (const record of records) {
     if (!record.tombstoned) {
+      beforeWrite();
       await store.remove({ kind: RUN_KIND, id: record.id, expectedVersion: record.version });
     }
+    beforeWrite();
     await store.purge({ kind: RUN_KIND, id: record.id });
   }
 }

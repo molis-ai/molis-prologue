@@ -2,13 +2,20 @@ import type { ExactRef } from "../../kernel/core/index.js";
 
 /** Session-owned, Runtime-local invalidation; persisted state remains the only state authority. */
 export function createSessionLifecycle() {
-  const sessions = new Map<string, { generation: number; pending: number }>();
+  const sessions = new Map<string, { generation: number; pending: number; tail: Promise<void> }>();
   const control = (id: string) => {
     let held = sessions.get(id);
-    if (held === undefined) { held = { generation: 0, pending: 0 }; sessions.set(id, held); }
+    if (held === undefined) { held = { generation: 0, pending: 0, tail: Promise.resolve() }; sessions.set(id, held); }
     return held;
   };
   return Object.freeze({
+    /** One Session-owned write lane across handles; the App still owns exclusive use of its store. */
+    serialize<T>(id: string, work: () => Promise<T>): Promise<T> {
+      const held = control(id);
+      const run = held.tail.then(work, work);
+      held.tail = run.then(() => undefined, () => undefined);
+      return run;
+    },
     capture(ref: ExactRef<"session">): () => boolean {
       const held = control(ref.id), generation = held.generation, available = held.pending === 0;
       return () => available && held.pending === 0 && held.generation === generation;

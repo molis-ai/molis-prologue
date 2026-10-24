@@ -239,10 +239,42 @@ function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: 
 /** One batch's Session proofs span persistent observations and all authority/clock waits. */
 function captureSessionProofs(requests: readonly MemoryAccessRequest[],
   capture: ((ref: ExactRef<"session">) => () => boolean) | undefined): () => void {
-  const sessions = requests.filter(request => request.action !== "manage-read" && request.action !== "delete")
-    .flatMap(request => request.target.sessionRef === undefined ? [] : [request.target.sessionRef]);
+  const sessions = requests.filter(request => request.action !== "delete")
+    .flatMap(request => [request.target.sessionRef, request.before?.sessionRef])
+    .filter((ref): ref is ExactRef<"session"> => ref !== undefined);
   const proofs = capture === undefined ? [] : sessions.map(capture);
   return () => { if (proofs.some(current => !current())) denied(); };
+}
+
+/** Pure entry lifetime and applicability rules at the batch's shared clock instant. */
+function checkLifecycleAt(
+  context: MemoryCallerContext,
+  request: MemoryAccessRequest,
+  target: MemoryAccessTarget,
+  policy: MemoryAccessPolicy | undefined,
+  committed: boolean,
+  now: number,
+  retiring = false,
+  deactivating = false,
+  renewing = false,
+): void {
+  if (request.action === "manage-read" || request.action === "delete") return;
+  const retention = policy !== undefined && "retention" in policy ? policy.retention : undefined;
+  if (retention?.mode === "session" && target.sessionRef === undefined) denied();
+  if (renewing && (request.before?.expiresAtMs === undefined || request.before.expiresAtMs > now
+    || target.expiresAtMs === undefined || target.expiresAtMs <= request.before.expiresAtMs)) denied();
+  if (target.tombstoned || (request.action === "read" && !retiring && (target.paused || target.disabled))
+    || (!committed && !deactivating && [target.expiresAtMs, ...(renewing ? [] : [request.before?.expiresAtMs])].some(expiry => expiry !== undefined && expiry <= now))) denied();
+  if (request.action === "read" && target.appliesWhen !== undefined) {
+    const when = target.appliesWhen;
+    if ((when.fromMs !== undefined && now < when.fromMs) || (when.untilMs !== undefined && now >= when.untilMs)) denied();
+    for (const key of ["plugins", "objectKinds", "goals"] as const) {
+      if (when[key] !== undefined && !when[key]!.some((value) => context.facts?.[key]?.includes(value))) denied();
+    }
+  }
+  if (retention?.mode === "expiry" && target.expiresAtMs === undefined) denied();
+  if (retention?.maxTtlMs !== undefined && target.expiresAtMs !== undefined
+    && target.expiresAtMs - target.createdAtMs > retention.maxTtlMs) denied();
 }
 
 export function createMemoryAccess(input: {
@@ -265,37 +297,23 @@ export function createMemoryAccess(input: {
       || !input.policy.taxonomy.scenes.values.some((scene) => scene.id === context!.currentScene))) denied();
   };
   const assertManagement = (): void => { assertAvailable(); if (context!.purpose !== "management") denied(); };
-  const checkLifecycleAt = (request: MemoryAccessRequest, target: MemoryAccessTarget, policy: MemoryAccessPolicy | undefined, committed: boolean, now: number, retiring = false, deactivating = false, renewing = false): void => {
-    if (request.action === "manage-read" || request.action === "delete") return;
-    const retention = policy !== undefined && "retention" in policy ? policy.retention : undefined;
-    if (retention?.mode === "session" && target.sessionRef === undefined) denied();
-    if (renewing && (request.before?.expiresAtMs === undefined || request.before.expiresAtMs > now
-      || target.expiresAtMs === undefined || target.expiresAtMs <= request.before.expiresAtMs)) denied();
-    if (target.tombstoned || (request.action === "read" && !retiring && (target.paused || target.disabled))
-      || (!committed && !deactivating && [target.expiresAtMs, ...(renewing ? [] : [request.before?.expiresAtMs])].some(expiry => expiry !== undefined && expiry <= now))) denied();
-    if (request.action === "read" && target.appliesWhen !== undefined) {
-      const when = target.appliesWhen;
-      if ((when.fromMs !== undefined && now < when.fromMs) || (when.untilMs !== undefined && now >= when.untilMs)) denied();
-      for (const key of ["plugins", "objectKinds", "goals"] as const) {
-        if (when[key] !== undefined && !when[key]!.some((value) => context!.facts?.[key]?.includes(value))) denied();
-      }
-    }
-    if (retention?.mode === "expiry" && target.expiresAtMs === undefined) denied();
-    if (retention?.maxTtlMs !== undefined && target.expiresAtMs !== undefined
-      && target.expiresAtMs - target.createdAtMs > retention.maxTtlMs) denied();
-  };
   const checkLifecycles = async (requests: readonly MemoryAccessRequest[], policies: readonly (MemoryAccessPolicy | undefined)[],
     committed: boolean, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false): Promise<void> => {
-    const active = requests.filter((request) => request.action !== "manage-read" && request.action !== "delete");
-    if (active.length === 0) return;
-    for (const { target } of active) if (target.sessionRef !== undefined
-      && (context!.sessionRef?.id !== target.sessionRef.id || await input.sessionState?.(target.sessionRef) !== "active")) denied();
+    const guarded = requests.filter((request) => request.action !== "delete");
+    for (const request of guarded) for (const ref of [request.target.sessionRef, request.before?.sessionRef]) {
+      if (ref === undefined) continue;
+      const state = await input.sessionState?.(ref);
+      if (request.action === "manage-read") {
+        if (state !== "active" && state !== "archived") denied();
+      } else if (context!.sessionRef?.id !== ref.id || state !== "active") denied();
+    }
+    if (guarded.every(request => request.action === "manage-read")) return;
     // One clock follows all Session waits; both formal and candidate expiry use that same instant.
     const now = await input.now();
     if (candidateExpiry !== undefined && candidateExpiry <= now) {
       throw createPrologueError("MEMORY_CANDIDATE_EXPIRED", "That memory candidate expired before its decision was committed.");
     }
-    for (const [at, request] of requests.entries()) checkLifecycleAt(request, request.target, policies[at], committed, now, retiring, deactivating, renewing);
+    for (const [at, request] of requests.entries()) checkLifecycleAt(context!, request, request.target, policies[at], committed, now, retiring, deactivating, renewing);
   };
   const checkMany = async (requests: readonly MemoryAccessRequest[], committed = false, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false) => {
     assertAvailable();

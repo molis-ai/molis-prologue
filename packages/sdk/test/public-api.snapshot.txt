@@ -711,6 +711,7 @@ MemoryPromotionPendingError
 MemoryPromotionPreparation
 MemoryPromotionReceipt
 MemoryPromotionRequest
+MemoryPurgeOptions
 MemoryReadMode
 MemoryReadOptions
 MemoryRecallAuthorizationRequest
@@ -1066,6 +1067,7 @@ SessionExport
 SessionInputLocation
 SessionObjective
 SessionPage
+SessionPurgeReceipt
 SessionRecoveryReport
 SessionRewind
 SessionSearchHit
@@ -2872,6 +2874,7 @@ export interface Runtime {
         inspect(ref: ExactRef<"credential">, label: string): Promise<CredentialSnapshot>;
     };
     readonly sessions: {
+        purge(preview: PurgePreview): Promise<SessionPurgeReceipt>;
         inspectRecovery(session: ExactRef<"session">): Promise<SessionRecoveryReport>;
         recoverRun(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number): Promise<SessionRecoveryReport>;
         answerInterrupted(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number, pending: ExactRef<"pending">, answer: PendingAnswer, options?: PendingAnswerOptions): Promise<SessionRecoveryReport>;
@@ -6941,7 +6944,7 @@ export interface CandidateBox {
     discard(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
     expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
     reconcileDecision(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<CandidateDecisionReceipt>;
-    purge(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<void>;
+    purge(ref: ExactRef<"memory-candidate">, options: MemoryPurgeOptions): Promise<void>;
 }
 
 memory/core/candidates.d.ts :: ScopedCandidate
@@ -7469,6 +7472,14 @@ export interface MemoryMutationOptions {
     readonly signal?: AbortSignal;
 }
 
+memory/core/memory-record.d.ts :: MemoryPurgeOptions
+export interface MemoryPurgeOptions extends MemoryMutationOptions {
+    readonly identity?: {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    };
+}
+
 memory/core/memory-record.d.ts :: MemoryRowStore
 export interface MemoryRowStore {
     identity?(scope: {
@@ -7642,7 +7653,7 @@ export interface MemoryStore {
     resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
     renew(ref: ExactRef<"memory">, expiresAtMs: number, options: MemoryMutationOptions): Promise<MemoryEntry>;
     remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
-    purge(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<void>;
+    purge(ref: ExactRef<"memory">, options: MemoryPurgeOptions): Promise<void>;
     recall(query: RecallQuery): Promise<RecallResult>;
     toContextItems(result: MemoryContextSelection, budgetChars: number): Promise<readonly MemoryContextItem[]>;
     previewScope(query: {
@@ -12384,6 +12395,13 @@ export interface SessionObjective {
     readonly state: ObjectiveState;
     readonly stalledTurns: number;
     readonly maxStalledTurns: number;
+}
+
+session/core/purge.d.ts :: SessionPurgeReceipt
+export interface SessionPurgeReceipt {
+    readonly state: "purged";
+    readonly preview: PurgePreview;
+    readonly version: number;
 }
 
 session/core/recovery.d.ts :: InterruptedRun

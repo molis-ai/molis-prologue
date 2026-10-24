@@ -20,6 +20,7 @@ import {
   createSession,
   importSession,
   openSession,
+  purgeSession,
   planRewind,
   searchSessions,
   type LedgerSlice,
@@ -87,10 +88,25 @@ interface SessionSurfaceDeps {
 }
 
 export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
+  const bindPack = (pack: ScenarioPack, options: Pick<Parameters<typeof bindSessionPack>[0], "executors" | "parameterBranches">): SessionPackBinding =>
+    bindSessionPack({
+      packs: deps.packs,
+      characters: deps.characters,
+      skillRefOf: deps.skillRefOf,
+      providedExecutorNames: deps.providedExecutorNames,
+      pack,
+      executors: options.executors,
+      parameterBranches: options.parameterBranches,
+    });
   return {
     inspectRecovery: deps.recovery.inspect,
     recoverRun: deps.recovery.close,
     answerInterrupted: deps.recovery.answerInterrupted,
+    purge(preview) {
+      deps.assertReady();
+      assertCapability(deps.report, "storage", "Purging a persisted Session");
+      return purgeSession(deps.sessionDeps(), preview);
+    },
     async list(
       listInput: {
         readonly limit?: number;
@@ -121,14 +137,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
         );
         scanned += page.records.length;
         for (const record of page.records) {
-          /*
-           * **墓碑的不列。**
-           *
-           * 判据是 `tombstoned`，不是 metadata 里的 state——清除是「先墓碑
-           * 再物理清除」两步，做到一半（墓碑成功、清除失败）就会留下一条
-           * 内容已作废的记录。按 state 判的话它照样被列出来，而它的正文
-           * 已经读不出来了。
-           */
+          // Host tombstones and Session-owned purge receipts have no readable Session.
           if (record.tombstoned) {
             continue;
           }
@@ -141,6 +150,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
               title?: string;
             };
           };
+          if (held.state === "purged") continue;
           const tags = held.meta?.tags ?? [];
           const favorite = held.meta?.favorite ?? false;
           // 给了几个标签就要**每个都挂着**：筛「工作」且「紧急」的人
@@ -165,8 +175,13 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
           break;
         }
       }
+      const visible: { summary: SessionSummary; current: () => boolean }[] = [];
+      for (const summary of sessions.slice(0, want)) {
+        const current = deps.sessionDeps().lifecycle.capture(summary.ref);
+        if (await openSession(deps.sessionDeps(), summary.ref)) visible.push({ summary, current });
+      }
       return {
-        sessions: sessions.slice(0, want),
+        sessions: visible.filter(one => one.current()).map(one => one.summary),
         ...(cursor === undefined ? {} : { cursor }),
       } as SessionPage;
     },
@@ -179,8 +194,8 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       assertCapability(deps.report, "storage", "Searching sessions");
       return searchSessions(
         options.cancelled === undefined
-          ? { store: deps.store }
-          : { store: deps.store, cancelled: options.cancelled },
+          ? { store: deps.store, captureSession: deps.sessionDeps().lifecycle.capture }
+          : { store: deps.store, captureSession: deps.sessionDeps().lifecycle.capture, cancelled: options.cancelled },
         query,
       );
     },
@@ -255,15 +270,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       const binding =
         wanted === undefined
           ? undefined
-          : bindSessionPack({
-              packs: deps.packs,
-              characters: deps.characters,
-              skillRefOf: deps.skillRefOf,
-              providedExecutorNames: deps.providedExecutorNames,
-              pack: wanted,
-              executors: options.executors,
-              parameterBranches: options.parameterBranches,
-            });
+          : bindPack(wanted, options);
       const session = await createSession(deps.sessionDeps(), options);
       deps.knownSessions.add(session.ref.id);
       if (binding !== undefined) {
@@ -298,15 +305,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
          * 先把依赖全部准备好，成功才替换这一条对**下一次 Run** 的绑定。
          * 失败走 `bindSessionPack` 的回滚，原绑定和其他会话一个字不改。
          */
-        const binding = bindSessionPack({
-          packs: deps.packs,
-          characters: deps.characters,
-          skillRefOf: deps.skillRefOf,
-          providedExecutorNames: deps.providedExecutorNames,
-          pack: options.pack,
-          executors: options.executors,
-          parameterBranches: options.parameterBranches,
-        });
+        const binding = bindPack(options.pack, options);
         deps.sessionPacks.set(session.ref.id, binding);
       }
       return session;

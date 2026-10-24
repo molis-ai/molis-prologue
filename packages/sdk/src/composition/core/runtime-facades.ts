@@ -133,6 +133,7 @@ export function runtimeSessions(scope: Pick<
         liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
         pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions,
         sessionState: async (ref) => (await openSession(sessionDeps(), ref))?.state,
+        captureSession: sessionDeps().lifecycle.capture,
         parked: scope.parkedRuns, boards: scope.boards, ledgerFailures: scope.ledgerFailures,
         inputLimits: { maxQueued: runtimeConfig.session.maxQueuedInputs, maxRecords: runtimeConfig.session.maxInputRecords } });
       return {

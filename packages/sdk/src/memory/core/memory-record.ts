@@ -109,6 +109,22 @@ export interface MemoryMutationOptions {
   readonly signal?: AbortSignal;
 }
 
+/** A fixed deletion locator; it never grants access or changes the observed version. */
+export interface MemoryPurgeOptions extends MemoryMutationOptions {
+  readonly identity?: { readonly scope: MemoryScope; readonly owner: string };
+}
+
+export function assertMemoryPurge(options: MemoryPurgeOptions): void {
+  assertMemoryMutation(options);
+  const identity = options.identity;
+  if (identity !== undefined && (identity === null || typeof identity !== "object" || Array.isArray(identity)
+    || Object.keys(identity).some(key => !["scope", "owner"].includes(key))
+    || !["user", "app", "project", "session", "character"].includes(identity.scope)
+    || typeof identity.owner !== "string" || !identity.owner.trim())) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory deletion needs a complete scope and owner identity.");
+  }
+}
+
 /** 正文、出处与批准信息在同一行提交；不改变条目身份。 */
 export interface MemoryChange {
   readonly text: string;

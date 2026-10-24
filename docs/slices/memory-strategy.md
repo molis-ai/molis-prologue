@@ -595,7 +595,7 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 
 每个 Runtime 装配一份由 Session 主人拥有的生命周期控制，所有 create/open/recovery 句柄经同一 SessionDeps 共用。按 Session id 只保留单调 generation 与在途转换计数，不复制或缓存持久 active/archived/purged 状态。archive/restore/purge 一开始即使旧 proof 失效并计数，成功或失败结束再次使旧 proof 失效并释放本次计数；转换中不能取得可用的 active proof，archive→restore 不会让旧 proof 复活。
 
-Memory 在异步 Session 状态读取之前取得同一 proof，仍读取持久状态确认 active；该 proof 跨越当前授权和时钟等待，最终同步 fence 必须检查，不依赖 App 是否提供 assertCurrent。manage-read/delete 保持现有例外。Session 状态、授权和 Memory 提交仍属于不同主人：本 Runtime 内失效受同步 fence 保护，重启或另一 Runtime 用持久观察确认已完成状态；不承诺跨 Runtime/进程的全时线性化。
+Memory 在异步 Session 状态读取之前取得同一 proof，仍读取持久状态确认 active；该 proof 跨越当前授权和时钟等待，最终同步 fence 必须检查，不依赖 App 是否提供 assertCurrent。该片原先为 manage-read/delete 保留例外；下方永久清除片收紧 manage-read，只保留稳定归档读取与 delete 清理。Session 状态、授权和 Memory 提交仍属于不同主人：本 Runtime 内失效受同步 fence 保护，重启或另一 Runtime 用持久观察确认已完成状态；不承诺跨 Runtime/进程的全时线性化。
 
 本片补充允许 session/core/session.ts、core/lifecycle.ts、core/index.ts、Session README、composition/core/assemble-domains.ts 与现有 SessionDeps 必要接线；lifecycle 仅集中同 Runtime 的 proof 失效及归档/恢复包装，仍调用 Session 原唯一持久写链。不新增持久表、Host 协议或公开 MemorySessionState 签名。真实 Node 回归覆盖时钟屏障中归档、另一句柄归档/清除、在途转换、新旧 proof、失败后的新读恢复，以及重启和另一 Runtime 的持久观察；未运行 build/quality/浏览器不得宣称其通过。
 
@@ -604,3 +604,42 @@ Memory 在异步 Session 状态读取之前取得同一 proof，仍读取持久�
 本片工程证据（2026-10-24，Node 24.14.0 / pnpm 11.9.0）：原真实 Node 三文件 86/86 和归档屏障先红后绿保留。首次 quality 在五处函数/类/文件粒度门失败，未放宽基线；复用装配结果、集中命令校验和 Session 生命周期职责后，完整 quality 通过（68 文件 684 项、类型/build/API/粒度/文档、干净安装、Rust fmt/clippy），Memory 专项 41 文件 680 项通过，零跳过。独立深度源码评审和统筹差异复核未发现确定阻塞。
 
 独立离线安装的实际 tgz 再通过公开 SDK/Node 消费探针；续期产生 shape 8、原 ref/正文/创建时间保持，上一版 PR95 shape 7 实包 hydrate/update 拒绝且正式提交为零、磁盘字节不变，新包重开与续期结果相同。包 SHA-256 `bb0b6b79c3f744a2bb64c214472a53b74b0a50d5c61d5f0b026c1f02b5a086c5` 仅用于交付产物完整性，大小 1,359,578 B。本片达到 SDK 工程合并条件，Molis 产品入口另片接入；没有真实 Home、付费模型或用户验收，不标完整 P0 完成。
+
+## Session 永久清除的原决定恢复
+
+2026-10-24 已授权消费前置：SDK 工程验证已通过，消费 App 清理与完整 P0 验收仍待后续。场景：Molis 用户删除一条 Coding / Assistant 工作后，即使 SDK 清理中断或回应丢失，重开仍能沿原决定完成清理，旧会话及记忆正文不能从管理入口或迟到写入复活。原现役路径先清子记录，再 remove / purge Session；最后 purge 失败会留下 open 无法返回的墓碑，不能靠 missing 证明原操作完成。
+
+**最小范围与责任。** Session 拥有永久结束决定及自己 Run / entries / inputs 的清理；Memory 拥有绑定正式条目、候选及当前读取/修改门。Runtime 装配公开窄口，Host 继续执行存储，不新增 Host 协议或权限旁路。Molis 的业务对象、SessionIndex 正文、Memory ledger 及删除收据由其原主人另片接线；SDK 本片不能代写 App，也不能因此删去 P0 的这些完成门。当前必须是可恢复原决定、持久结束屏障与 Memory 不复活；通用 history / 恢复 UI / 自动后台修复可后延；新表、通用事务框架、第二执行队列与完整正文恢复快照不引入。
+
+**公开合同。** 新增 `Runtime.sessions.purge(preview): Promise<SessionPurgeReceipt>`；receipt 仅含 `state: purged`、原完整 `preview` 和完成记录 `version`；重放返回同一完成事实，不另增 replay 旗标。原 `Session.purge(preview): Promise<void>` 保持调用形状并委托同一 Session 主人，临时 Session 仍只承诺进程内。App 身份来自 Runtime 隔离；每个 Session 最多接受一个永久清除决定，原 ref + atVersion + 完整 preview 足以固定它，不再增加 SDK operationId。Molis 自己的业务 operation_id 和生命周期 revision 仍由其现 Index 保存。输入必须有界并在首次 await 前固定；不能让调用方随后改写预览。previewPurge 从 canonical root 读取版本，不沿用旧句柄缓存；首次接纳仍核 ref / atVersion，计数用于展示，不是固定成员清单或内容指纹。接受后完整 preview 固定并用于每次恢复比对。
+
+**持久状态。** 第一次清除先重读原 Session，以 preview.atVersion CAS 接受决定；该写整份替换旧元数据、去掉 secureBody，只留下 `state: purged` 与原 preview、`cleaning` 阶段，不保留标题、目标、注入文字、Run 列表或旧请求。原记录已经被后继修改时拒绝且不清子记录。只清同一 Session 归属的 Run / entries / inputs；现 Run 记录的身份与 Session id 前缀用于重找已 remove、尚未 purge 的墓碑，不另存正文或新索引。所有清理完成后 CAS 同一记录为 `complete`，保留最小无正文删除回执，不再把最后一份决定物理删掉。普通 open / list / search / export 均不把这份记录当作可用 Session。
+
+**预览字段快照修复（2026-10-24）。** 输入的每个公开字段及引用字段先读取一次到普通值，再对同一份值校验和构造冻结预览；不得校验 getter 的一次返回后，再把另一次未校验返回持久化。合法首次快照按原决定完成清理及重启重读，非法首次快照在接纳前拒绝，原正文与版本保留；首次 await 后调用方改写不改变决定。只修改现 `purge.ts`、真实 Node 恢复回归与本段，不新增协议、状态、配置或存储；先红后绿，以原 Session 的持久决定、子正文与重启恢复验证，不用 getter 调用次数代替结果。
+
+该修复工程证据：`41c6ed365` 上新增真实 Node 红测确认，合法非空 Session 的 runs getter 首次返回 1、再次返回 -1，旧实现已清根正文却持久化 `cleaning.preview.runs=-1`，首次调用及关闭重开后的原预览恢复均报 `STORAGE_RECONCILE_REQUIRED`。红日志 `/private/tmp/prologue-purge-snapshot-red-20261024.log` 原样保留。修复后两个 getter 用例通过，涵盖调用方随后改引用/资源数、非法首次值零写与重启正文保留；完整 recovery/lifecycle unit/lifecycle live/memory-session-purge 四文件 69/69 通过，SDK build 与 diff 检查通过。绿例、相关回归和构建日志分别为 `/private/tmp/prologue-purge-snapshot-green-20261024.log`、`/private/tmp/prologue-purge-snapshot-related-20261024.log`、`/private/tmp/prologue-purge-snapshot-build-20261024.log`。使用 Node 24.14.0 与机器 build FIFO；统筹随后补跑最终完整 quality（70 文件 718 项）与新 tgz 独立安装，清除恢复、旧格式删除和 getter 快照三条真实 Node 消费路径全部通过；独立复审关闭该 P2，完整差异无剩余确定 SDK P1/P2。不替代消费 App 与用户验收，未调用付费模型或真实 Home。
+
+**故障、取消与重启。** 接受决定前失败且原版本未变可用原预览重试；接受后任意子记录 remove 前、remove 后或 purge 后回应丢失，均读取同一 cleaning 决定继续幂等清理；complete 写已提交但回应丢失，重启读原回执返回。实际存储版本因本次清理推进可以变化，原确认 atVersion 与完整 preview 不变。不同 preview、错误引用、旧无决定墓碑及 missing 不能被当作原操作完成，也不取新版本重新授权。Runtime 关闭后不继续未派发写入；本公开窄口没有独立 AbortSignal，未额外声明调用级取消，已有永久结束事实不回滚为 active；恢复仍经过当前调用/Host 权限。无后台自动重试，不宣称跨存储事务或恰好执行一次。
+
+**旧句柄与迟到写。** 沿用 App 独占其 Runtime 存储的既有前提，不新增两个独立 Runtime 同时写同 App 存储的支持。同一 Session 的原写链提升为 Runtime 内各句柄共用的唯一 lane，Run 开始/过程/终态、输入、条目与 purge 在此排定；原 Run 恢复 batch 已包含 Session 根 CAS，不另建恢复队列。清除先排在已接纳的子写之后，再持久接受决定和清理；排在其后的旧句柄先读结束屏障，不再创建子记录。原在途 start 在派出前还检查同一 proof，避免清除请求后派出模型。同 Runtime 的 lifecycle proof 继续失效；持久结束决定另守住重启与另一句柄。Session 所有读取、输入/条目/元数据/归档恢复、启动与终态提交在最终读写处识别原记录的永久结束，不能把当前新 version 当成自己的新授权再写 active。已经读到旧版本的提交依原 CAS 失败；清除接受后启动的新写在创建子记录前拒绝。读正文后发生清除的在途读取，交付前也复核，不回填旧缓存。屏障后的迟到终态明确失败，不能以无写入的成功回调继续发布旧事件或触发 onRunSettled；已有交付给 App 的正文无法追回，App 自己仍须封住迟到回填。归档恢复仍无 SDK 操作号保证，业务动作先后顺序由 App 主人管理。临时 Session 的 purge 也保留同样 begin / finish 的 proof 失效，不承诺持久恢复。
+
+**Memory 边界。** 当前管理读的归档例外保留；永久 purged 或已不可核验的已绑定 Session 不交管理正文，delete 仍可按原授权与版本清理。保存/改类/恢复/候选决定同时核 canonical before 与 target 的 Session，去掉 sessionRef、换成另一 Session 或 long-term 不能绕过原生命周期；已授权的 active Session 改类能力保持。最终 Session proof 覆盖授权/时钟/读取等待。此门不自动物理删除 Memory，Molis 后续仍须固定合法范围内的正式/候选引用与版本，经现删除 marker 清 SDK 与 ledger 副本，冲突不能静默采用新版本。
+
+**旧形状的明确删除定位。** M1 显式采用及本片 delete-only 承诺包含合法旧正式墓碑与已终结候选。Session 已不可管理读取时，不能为了删除先采用或交还正文。现 `memory.purge` / `candidates.purge` 的 `MemoryPurgeOptions` 可带 `identity: { scope, owner }`，与既有 ref、expectedVersion、operationId 一起固定删除对象；定位不是许可，也不支持范围自动删除。相同唯一写主人在原队列里精确读取，沿现严格 legacy 解码保留真实 ref、身份、领域版本及持久 at，仅删除路径允许使用旧墓碑 metadata 的最小身份和退休已终结旧候选 reservation；未决 reservation、身份不明墓碑及现解码拒绝的形状继续拒绝。普通 hydrate/list/get 不放宽，manage-read 不豁免 Session；删除仍过原 delete policy、当前授权、取消和 Host CAS，不另建迁移账本或删除状态机。正式删除继续沿原墓碑及物理清除两阶段，未知结果按原回执重读；候选沿原 CAS 清除并保留 Host 无正文身份。没有 locator 的既有调用行为保留，已不存在的行只表示当前无正文，不证明某次旧操作成功。App 提供既存删除 marker 的固定身份，用户决定仍归 App；硬门不可配、不加槽或阈值。允许落点为 Memory core/API 类型导出、模块 README、本短合同及现 adoption/Session Memory 测试；验收覆盖真实 Node 两类旧终态在 missing/purged Session 后明确清除、重启双阶段 verifyAdoption、错误身份/版本/撤权零写、取消、原 CAS 冲突与未决 reservation 拒绝，不能提前报告跨库采用完成。
+
+**已交付句柄的边界。** 本片不新增撤销已交付 `Run.subscribe` 的协议；既有 Run 句柄可重放其原进程内已发布缓冲，SDK 不声称抹除了调用方已经取得的正文。这不允许新的持久写或 Session 管理读取。Molis 完整 P0 仍须先停用原运行/观察，清 AgentHost runs / sessions / restoring 与 Index / 业务缓存，封住迟到回调；产品重开、列表、回调不能复活旧正文，该完成门不后延或豁免。
+
+**App 后续依赖。** Molis 从 Coding / Assistant 业务主人解析 canonical Session 并核现 Index owner，不接受输入自报会话。Index 只记录无正文原决定和单调 revision；前项未收口不接受相反动作，防止迟到 archive 盖过 restore。永久结束接受后封住 Index 与视图的普通读写，原 attempts / original_input / task / frozen / review_decisions 等副本清空并阻止迟到缓存回填；原删除收据只有在 SDK、Memory / ledger、Index 和业务记录各自完成后才报完整完成。项目删除不得先删唯一业务映射再猜 Session 集合。上述 Molis 代码不在本 SDK 补丁中修改。
+
+**可配与可换。** 永久结束、原预览、CAS、当前授权、无正文回执与旧内容不复活不可配置；复用 Host/Memory authority 的现窄口，不增槽。App 提供原预览、可信业务绑定与重试决定；用户确认、分类选择和显示清理进度归 App。没有新增阈值或默认保留期限。
+
+**允许路径与验收。** Session core/公开类型、Runtime Session 装配与现生命周期依赖；Memory access 与必要的当前读写窄口；相关公开导出/API 快照、现模块 README、生命周期需求、本合同与原队列，以及对应 Session/Memory 测试。先补真实 Node 故障反例，覆盖原版本后继修改零删除、接受前失败、每类子记录 remove / purge 失败、complete 回应丢失、重启同预览恢复与异预览冲突、无原回执不猜成功、双句柄迟到 archive/restore/输入/条目/终态写不复活、当前授权/关闭、归档管理读仍可用、purged 管理/导出无正文、去除 canonical-before sessionRef 的修改拒绝、delete 仍能清理。检查原存储结果与重开后行为，不能只验返回码。定向候选命令：`pnpm exec vitest run packages/sdk/test/session-lifecycle.live.test.ts packages/sdk/test/session-lifecycle.test.ts packages/sdk/test/session-purge-recovery.live.test.ts packages/sdk/test/memory-state-lifecycle.live.test.ts packages/sdk/test/memory-mutation.live.test.ts packages/sdk/test/memory-session-purge.live.test.ts packages/sdk/test/memory-access.live.test.ts --maxWorkers=1`；新增专项若拆文件须同片纳入。源码准备阶段未运行的项目已按下方证据补验；最终 App 实操、物理跨库清理及用户验收仍待后续。
+
+
+**本片工程验证（2026-10-24，Node 24.14.0 / pnpm 11.9.0）。** 修复快照后的最终完整 `pnpm quality` 通过：70 文件 718 项稳定测试、类型、构建、API/公开面、粒度、文档、干净安装与 Rust fmt/clippy；全部 Memory 回归在快照修复前为 43 文件 742 项通过，零跳过；快照修复后的受影响 Session/Memory 四文件 69 项复验通过，未机械重复无关 Memory 回归。最终公开面为 1268 项，仅按真实导出更新快照；未调整粒度或质量上限。真实 Node 的旧格式删除回归 52 项覆盖 shape 1/2 的旧正式墓碑和终态候选、missing/purged Session、错误身份/版本/撤权、取消、CAS 竞争及丢回执恢复。输入定位 6 项覆盖 canonical 读屏障和跨 Runtime 归档后恢复，未知输入、非法输入与已清除句柄保持各自原语义。
+
+独立 tgz 离线安装后，只从公开 SDK/Node 入口创建非空 Session、Run、entries、inputs；在子记录 purge 已发生后丢回应，持久根仅剩无正文 `cleaning` 决定，重启沿同一 preview 收尾并返回稳定 receipt，异预览拒绝、所有子记录清除、旧句柄/open/list/search 不复活。另一路对旧正式墓碑与终态候选证明：管理读取拒绝保持、错版本零清理、准确 locator 后物理正文清除、重启 `verifyAdoption` 完成。安装产物及脚本位于最终临时消费者 `prologue-purge-installed-bmgjt34t`；未调用付费模型、未操作真实 Home。
+
+原失败保留：粒度门失败后按现有完整职责复用，未放宽门禁；受限环境的 loopback listen `EPERM` 在相同测试获准本机网络后通过。输入恢复回归前两次测试脚本把只读 Map 当数组使用，不计为产品反例；修正观测后实际旧实现报 `SESSION_NOT_ACTIVE`，仅将外层检查改为未永久清除、刷新 canonical 后仍核 active，修复后通过。独立静态评审覆盖完整 Session/Memory 差异及最终 getter 修复，原确定 P2 已关闭，没有剩余确定 SDK P1/P2 合并阻塞。
+
+**仍未闭合的消费采用路径。** 有既存删除 marker 的 App 必须把原 ref/version/scope/owner 直接接到 delete locator，不能先要求普通 hydrate/get 交正文。SDK 提交与 App ledger 记录之间存在中断窗口，ledger 不是所有 SDK 条目的完整清单；无 marker 且绑定 missing/purged Session 的旧条目在 adoption 返回 item 前即被拒绝，目前没有可审查的合法发现入口。这是 M1 后续必须补齐的 P0 缺口，不能扫描 SDK 原始存储、推算 ID/版本、放开管理读或跳过行宣称采用完成。本 SDK 切片只完成原决定恢复、持久结束屏障和准确目标的删除，不代签 Molis 采用、业务/Index/ledger 清理或用户验收。

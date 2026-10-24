@@ -23,7 +23,7 @@ function projection(ref: ExactRef<"memory"> | ExactRef<"memory-candidate">, row:
   return { ref, version: row.version, scope: row.scope, owner: row.owner, meta, state };
 }
 
-export async function legacyMemoryRow(stored: MemoryStoredRow, expected: { scope: MemoryScope; owner: string }): Promise<LegacyMemoryRow<StoredMemory>> {
+export async function legacyMemoryRow(stored: MemoryStoredRow, expected: { scope: MemoryScope; owner: string; id?: string }): Promise<LegacyMemoryRow<StoredMemory>> {
   const old = stored.shape === 1 || stored.shape === 2;
   if (old) known(stored.value, ["id", "scope", "owner", "text", "origin", "tags", "version", "tombstoned", "meta", "paused", "createdAtMs", "updatedAtMs", "creationInput"]);
   const raw = stored.value as StoredMemory;
@@ -43,7 +43,7 @@ export async function legacyMemoryRow(stored: MemoryStoredRow, expected: { scope
     needsReconcile: blocked, record: projection(entry.ref, row, row.tombstoned ? "tombstoned" : row.disabled ? "disabled" : row.paused ? "paused" : "active") };
 }
 
-export async function legacyCandidateRow(stored: MemoryStoredRow, expected: { appId: string; scope: MemoryScope; owner: string }): Promise<LegacyMemoryRow<StoredCandidate>> {
+export async function legacyCandidateRow(stored: MemoryStoredRow, expected: { appId: string; scope: MemoryScope; owner: string; id?: string }): Promise<LegacyMemoryRow<StoredCandidate>> {
   const old = stored.shape === 1 || stored.shape === 2;
   if (old) known(stored.value, ["id", "version", "scope", "owner", "text", "origin", "tags", "meta", "state", "createdAtMs", "settledAtMs", "entryId", "entryVersion", "decision"]);
   const raw = stored.value as StoredCandidate;

@@ -109,6 +109,8 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 
 ## 显式离线采用
 
+旧条目绑定的 Session 已 missing/purged 时，管理读及格式采用仍拒绝；现 `memory.purge` / `candidates.purge` 可用 `MemoryPurgeOptions.identity: { scope, owner }` 精确定位既存删除决定，在同一删除队列内严格解码旧形状并按原版本/at、当前 delete 许可及 CAS 清除。定位不授予权限，不放宽普通 hydrate/list/get，不返回正文；未决旧 reservation 与身份不明墓碑仍不可删。详见[永久清除短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的原决定恢复)。
+
 `bindMemory(managementContext).adoptStorage` 为停写后的旧格式采用入口：SDK 保留旧引用、领域版本、正文和已完成候选关联，App 只映射分类并提供当前管理授权。逐行原 at CAS，可从已采用行继续；旧未决 reservation 返回 needs-reconcile，不猜提交事实。已有当前格式不可借此重分类；维护结束后须销毁 Runtime 并重开。它不自动在 hydrate 执行，也不阻止忽略 shape 的任意旧 SDK；消费 App 写入口保护和回退由独立采用合同约束。范围、失败和真实旧包验收见 [离线采用短合同](../../../../docs/slices/memory-strategy.md#显式离线采用保留旧记忆身份与已完成候选)。
 
 离线采用还需 `verifyAdoption` 遍历当前 App 两库的元数据覆盖，不能用 App 已知 scope 清单假定没有残留记录。它要求独立的 `authorizeAdoption` 整 App 维护许可，并继续求交每个声明 scope 的管理许可；未知 owner 不解密、不披露身份。结果按页区分 complete/incomplete/needs-reconcile/cancelled，App 累计所有页，最后一页成功不能覆盖前页问题。停止旧写主人、完成后销毁维护 Runtime 再重开仍是前提；不增加索引或迁移账。
@@ -130,3 +132,5 @@ App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds 
 Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，不缓存持久状态。archive/restore/purge 开始和结束（包括失败）都使既有 proof 失效；所有句柄共用，转换中不发可用 proof。Memory 在持久 active 读取前捕获同一 proof，跨授权/时钟等待保留到最终同步 fence，即使 App 未提供 assertCurrent 也检查；管理读和删除保留例外。重启和另一 Runtime 读取已完成的持久状态，不承诺跨进程全时线性化。该失效规则不可配置，不增加槽、Host 协议、表或公开状态查询参数。详见[短合同](../../../../docs/slices/memory-strategy.md#session-最终失效边界)。
 
 公开独立 `createMemoryStore` 的 `MemoryStandaloneBinding.sessionState` 继续只提供 App 的异步状态观察，签名与既有行为保持；它不经过 Runtime 的 Session 主人，也不承诺上述同 Runtime 的最终失效 fence。只有 Runtime 装配路径注入内部 proof，且该路径必须统一注入，不能静默退回 standalone 观察语义。
+
+永久清除与归档分开：归档仍允许获准 manage-read；Session 永久结束后，绑定正式条目及候选的管理读取也不得交出正文，delete 仍可沿原当前授权清理。修改同时检查 canonical before 与 target 的 Session，移除或替换 sessionRef 不能复活已结束 Session 的旧内容；最终 fence 覆盖异步等待，不能只检查页面输入。Session 清理不级联 Memory 存储，实际 formal / candidate 清除继续由 Memory 唯一写主人负责。该消费前置目标与验收见[清除恢复短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的原决定恢复)，不以暂时不可读代替物理清理完成。

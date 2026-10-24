@@ -17,6 +17,7 @@ export {
   type MemoryBusinessKey, type MemoryAppendInput, type MemoryKeyCreateInput, type MemoryKeyReplaceInput,
   type MemoryChange,
   type MemoryMutationOptions,
+  type MemoryPurgeOptions,
   type MemoryStoredRow,
   type MemoryScope,
   type MemoryRowStore,

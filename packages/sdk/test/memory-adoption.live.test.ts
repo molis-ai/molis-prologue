@@ -72,6 +72,111 @@ function barrier() {
 }
 
 describe("explicit offline memory adoption on real Node storage", () => {
+  it.each([1, 2].flatMap(shape => ["missing", "purged"].flatMap(sessionState => (["memory", "memory-candidate"] as const).map(kind => ({ shape, sessionState, kind })))))(
+    "explicitly clears legacy shape $shape $kind terminal bodies after their Session is $sessionState", async ({ shape, sessionState, kind }) => {
+    const first = await ready({ authority: { authorize: async requests => requests.every(r => r.target.scope === scope.scope
+      && r.target.owner === scope.owner && ["manage-read", "delete"].includes(r.action)) } });
+    const session = await first.runtime.sessions.create();
+    const sessionRef = sessionState === "missing" ? { ...session.ref, id: "missing-legacy-session" } : session.ref;
+    if (sessionState === "purged") await session.purge(await session.previewPurge());
+    const old = kind === "memory" ? formal("ended-formal", { tombstoned: true, meta: { kind: "convention", sessionRef } })
+      : candidate("ended-candidate", { version: 1, state: "accepted", settledAtMs: 200, entryId: "old-formal",
+        meta: { kind: "convention", sessionRef }, decision: { input: "retained old decision body" } });
+    const id = await seed(first.runtime, kind, shape, old);
+    await expect(first.maintenance.adoptStorage(request(kind))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    const options = { expectedVersion: kind === "memory" ? 4 : 1, operationId: "delete-ended", identity: scope };
+    if (kind === "memory") await first.runtime.memory.purge({ kind, id: old.id, revision: 1 }, options);
+    else await first.runtime.memoryCandidates.purge({ kind, id: old.id, revision: 1 }, options);
+    expect((await first.runtime.store.get({ kind: registryKind(kind), id }))?.tombstoned).toBe(true);
+    await expect(first.runtime.store.readSecure({ kind: registryKind(kind), id })).rejects.toBeDefined();
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root });
+    let cursor: string | undefined;
+    do {
+      const verification = await reopened.maintenance.verifyAdoption({ scopes: [scope], ...(cursor === undefined ? {} : { cursor }) });
+      expect(verification.outcome).toBe("complete"); cursor = verification.cursor;
+    } while (cursor !== undefined);
+  });
+
+  it.each((["memory", "memory-candidate"] as const).flatMap(kind =>
+    ["version", "owner", "denied", "revoked", "cancelled", "unresolved", "malformed"].map(reason => ({ kind, reason }))))(
+    "rejects $reason legacy $kind deletion with zero writes", async ({ kind, reason }) => {
+    let grants = 0;
+    const first = await ready({ authority: { authorize: async requests => requests.every(r => {
+      if (r.action === "delete") grants++;
+      return reason !== "denied" && r.target.owner === scope.owner && (reason !== "revoked" || grants < 2);
+    }) } });
+    const owner = reason === "owner" ? "bob" : scope.owner;
+    const old = kind === "memory" ? formal("negative", { owner, tombstoned: true,
+      meta: { kind: "convention", sessionRef: { kind: "session", id: "missing-session", revision: 1 } },
+      ...(reason === "unresolved" ? { paused: { reason: "old pause", atMs: 150 } } : {}) })
+      : candidate("negative", { owner, state: reason === "unresolved" ? "pending" : "accepted", settledAtMs: 200,
+        entryId: "formal-link", decision: { input: "old private decision" },
+        meta: { kind: "convention", sessionRef: { kind: "session", id: "missing-session", revision: 1 } } });
+    const id = await seed(first.runtime, kind, kind === "memory" ? 2 : 1, { ...old, ...(reason === "malformed" ? { unknownField: "must reject" } : {}) });
+    const before = await stored(first.runtime, kind, id);
+    let writes = 0;
+    const commit = first.host.storage.commit.bind(first.host.storage), remove = first.host.storage.remove.bind(first.host.storage), purge = first.host.storage.purge.bind(first.host.storage);
+    first.host.storage.commit = async input => { writes++; return commit(input); };
+    first.host.storage.remove = async input => { writes++; return remove(input); };
+    first.host.storage.purge = async input => { writes++; return purge(input); };
+    const abort = new AbortController(); if (reason === "cancelled") abort.abort();
+    const options = { expectedVersion: reason === "version" ? 9 : kind === "memory" ? 4 : 1,
+      operationId: "delete-negative", identity: { ...scope, owner }, signal: abort.signal };
+    const pending = kind === "memory" ? first.runtime.memory.purge({ kind, id: old.id, revision: 1 }, options)
+      : first.runtime.memoryCandidates.purge({ kind, id: old.id, revision: 1 }, options);
+    await expect(pending).rejects.toMatchObject({ code: reason === "version" ? "STORAGE_CONFLICT" : reason === "cancelled" ? "CANCELLED"
+      : ["owner", "denied", "revoked"].includes(reason) ? "MEMORY_SCOPE_DENIED" : "MEMORY_NOT_ACCEPTED" });
+    expect(writes).toBe(0); expect(await stored(first.runtime, kind, id)).toEqual(before);
+    if (kind === "memory-candidate") {
+      await expect(first.runtime.memoryCandidates.hydrate([{ ...scope, owner }])).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    }
+  });
+
+  it.each(["memory", "memory-candidate"] as const)("keeps the original observed at when legacy %s changes during delete authorization", async kind => {
+    const gate = barrier(); let hold = true;
+    const first = await ready({ authority: { authorize: async requests => {
+      if (hold && requests.some(r => r.action === "delete")) { hold = false; gate.enter(); await gate.held; }
+      return true;
+    } } });
+    const old = kind === "memory" ? formal("conflict", { tombstoned: true })
+      : candidate("conflict", { state: "discarded", settledAtMs: 200, decision: { input: "old decision" } });
+    const id = await seed(first.runtime, kind, kind === "memory" ? 2 : 1, old), before = await stored(first.runtime, kind, id);
+    const options = { expectedVersion: kind === "memory" ? 4 : 1, operationId: "fixed-delete", identity: scope };
+    const pending = kind === "memory" ? first.runtime.memory.purge({ kind, id: old.id, revision: 1 }, options)
+      : first.runtime.memoryCandidates.purge({ kind, id: old.id, revision: 1 }, options);
+    await gate.entered;
+    const winner = { ...old, version: options.expectedVersion + 1, text: "Newer retained body" };
+    await first.runtime.store.commit({ kind: registryKind(kind), id, expectedVersion: before.row!.version,
+      metadata: before.row!.metadata, secureBody: new TextEncoder().encode(JSON.stringify(winner)) });
+    gate.release();
+    await expect(pending).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    expect((await stored(first.runtime, kind, id)).value).toEqual(winner);
+  });
+
+  it.each(["memory", "memory-candidate"] as const)("reopens an acknowledged-lost legacy %s deletion without replaying the removed body", async kind => {
+    const first = await ready({ authority: { authorize: async () => true } });
+    const old = kind === "memory" ? formal("lost-delete", { tombstoned: true })
+      : candidate("lost-delete", { state: "expired", settledAtMs: 200, decision: { input: "old decision" } });
+    const id = await seed(first.runtime, kind, kind === "memory" ? 2 : 1, old);
+    const remove = first.host.storage.remove.bind(first.host.storage);
+    first.host.storage.remove = async input => { await remove(input); throw new Error("lost deletion response"); };
+    const options = { expectedVersion: kind === "memory" ? 4 : 1, operationId: "same-delete", identity: scope };
+    const pending = kind === "memory" ? first.runtime.memory.purge({ kind, id: old.id, revision: 1 }, options)
+      : first.runtime.memoryCandidates.purge({ kind, id: old.id, revision: 1 }, options);
+    await expect(pending).rejects.toThrow("lost deletion response");
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root, authority: { authorize: async () => true } });
+    let writes = 0; const commit = reopened.host.storage.commit.bind(reopened.host.storage), removeAgain = reopened.host.storage.remove.bind(reopened.host.storage);
+    reopened.host.storage.commit = async input => { writes++; return commit(input); };
+    reopened.host.storage.remove = async input => { writes++; return removeAgain(input); };
+    if (kind === "memory") await reopened.runtime.memory.purge({ kind, id: old.id, revision: 1 }, options);
+    else await reopened.runtime.memoryCandidates.purge({ kind, id: old.id, revision: 1 }, options);
+    expect(writes).toBe(0);
+    expect((await reopened.runtime.store.get({ kind: registryKind(kind), id }))?.tombstoned).toBe(true);
+    await expect(reopened.runtime.store.readSecure({ kind: registryKind(kind), id })).rejects.toBeDefined();
+  });
+
   it.each(["kind", "owner", "classify"])("rejects a public %s accessor without invoking it or touching storage", async (field) => {
     const { maintenance, runtime, host } = await ready();
     await seed(runtime, "memory", 2, formal("accessor-safe"));

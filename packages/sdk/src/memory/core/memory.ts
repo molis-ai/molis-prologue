@@ -16,13 +16,13 @@ import { legacyMemoryRow } from "./legacy-memory.js";
 
 import {
 checkMemoryCancellation,
-type MemoryChange,type MemoryEntry,type MemoryInput,type MemoryMeta,type MemoryMutationOptions,
+type MemoryChange,type MemoryEntry,type MemoryInput,type MemoryMeta,type MemoryMutationOptions,type MemoryPurgeOptions,
 type MemoryRowStore,type MemoryScope
 } from "./memory-record.js";
 export {
 assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,
 type MemoryApproval,type MemoryChange,type MemoryEntry,type MemoryInput,type MemoryMeta,
-type MemoryMutationOptions,type MemoryRowStore,type MemoryScope,type MemoryStoredRow,type StoredMemory,
+type MemoryMutationOptions,type MemoryPurgeOptions,type MemoryRowStore,type MemoryScope,type MemoryStoredRow,type StoredMemory,
 type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type MemoryKeyReplaceInput
 } from "./memory-record.js";
 
@@ -108,7 +108,7 @@ export interface MemoryStore {
   /** 先墓碑。**不是只在列表里藏起来**——召回也不再命中。 */
   remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
   /** 过保留窗口之后物理清除。**按密钥作废。** */
-  purge(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<void>;
+  purge(ref: ExactRef<"memory">, options: MemoryPurgeOptions): Promise<void>;
   recall(query: RecallQuery): Promise<RecallResult>;
   /**
    * 把召回结果做成能进上下文的条目。
