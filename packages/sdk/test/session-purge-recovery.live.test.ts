@@ -48,6 +48,56 @@ function deferred() {
 }
 
 describe("Session purge 原决定在真实 Node 存储上恢复", () => {
+  it("预览 getter 后续变值不能写入不可恢复决定，重启仍重读首次快照", async () => {
+    const first = await ready();
+    const session = await populated(first.runtime);
+    const preview = await session.previewPurge();
+    let reads = 0;
+    const submitted = { ...structuredClone(preview), get runs() { return reads++ === 0 ? preview.runs : -1; } };
+    let outcome: unknown;
+    try {
+      const purging = first.runtime.sessions.purge(submitted);
+      submitted.resources += 99;
+      submitted.sessionRef = { ...preview.sessionRef, id: "caller-changed-session" };
+      outcome = await purging.catch((error: { code: string }) => ({ code: error.code }));
+      const record = await first.runtime.store.get({ kind: "sessions", id: session.ref.id });
+      expect.soft(record).toMatchObject({ hasSecureBody: false, metadata: { state: "purged", purge: { phase: "complete", preview } } });
+    } finally { await first.runtime.shutdown(); }
+    const second = await ready();
+    try {
+      const receipt = { state: "purged", preview, version: preview.atVersion + 2 };
+      expect.soft(outcome).toEqual(receipt);
+      const recovered = await second.runtime.sessions.purge(preview).catch((error: { code: string }) => ({ code: error.code }));
+      expect(recovered).toEqual(receipt);
+      await cleared(second.runtime, session, preview);
+    } finally { await second.runtime.shutdown(); }
+  });
+
+  it("预览 getter 首次非法时保留原版本与正文，重启后原合法决定仍可执行", async () => {
+    const first = await ready();
+    const session = await populated(first.runtime);
+    const preview = await session.previewPurge();
+    const before = await first.runtime.store.get({ kind: "sessions", id: session.ref.id });
+    let reads = 0;
+    const submitted = { ...preview, get runs() { return reads++ === 0 ? -1 : preview.runs; } };
+    try {
+      await expect(first.runtime.sessions.purge(submitted)).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
+      expect(await first.runtime.store.get({ kind: "sessions", id: session.ref.id })).toEqual(before);
+      expect((await session.entries())[0]?.data).toBe(BODY);
+      expect(await session.replay(RUN)).toHaveLength(2);
+      expect((await session.metadata()).title).toBe(BODY);
+    } finally { await first.runtime.shutdown(); }
+    const second = await ready();
+    try {
+      const reopened = (await second.runtime.sessions.open(session.ref))!;
+      expect((await reopened.entries())[0]?.data).toBe(BODY);
+      expect((await reopened.metadata()).title).toBe(BODY);
+      expect(await reopened.previewPurge()).toEqual(preview);
+      await second.runtime.sessions.purge(preview);
+      await cleared(second.runtime, session, preview);
+    } finally { await second.runtime.shutdown(); }
+  });
+
   it.each([
     ...["claim-before", "claim-after", "complete-before", "complete-after"].map(stage => ({ stage, kind: "sessions" })),
     ...["runs", "entries", "inputs"].flatMap(kind => ["remove-before", "remove-after", "purge-before", "purge-after"].map(stage => ({ stage, kind }))),

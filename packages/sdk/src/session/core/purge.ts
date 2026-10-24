@@ -19,12 +19,13 @@ const reconcile = () => createPrologueError("STORAGE_RECONCILE_REQUIRED", "The S
 
 /** Copy the bounded public decision before the first await. No caller-owned object is retained. */
 export function snapshotPurgePreview(input: PurgePreview): PurgePreview {
-  if (!input || input.sessionRef?.kind !== "session" || input.sessionRef.revision !== 1
-    || typeof input.sessionRef.id !== "string" || typeof input.destroysKey !== "boolean"
-    || ![input.runs, input.resources, input.atVersion].every(value => Number.isSafeInteger(value) && value >= 0)) throw stale();
-  const id = assertStorageSegment(input.sessionRef.id, "id");
-  return Object.freeze({ sessionRef: mintRef("session", id), runs: input.runs, resources: input.resources,
-    destroysKey: input.destroysKey, atVersion: input.atVersion });
+  if (!input) throw stale();
+  const { sessionRef, runs, resources, destroysKey, atVersion } = input;
+  const { kind, id, revision } = sessionRef ?? {};
+  if (kind !== "session" || revision !== 1 || typeof id !== "string" || typeof destroysKey !== "boolean"
+    || ![runs, resources, atVersion].every(value => Number.isSafeInteger(value) && value >= 0)) throw stale();
+  const safeId = assertStorageSegment(id, "id");
+  return Object.freeze({ sessionRef: mintRef("session", safeId), runs, resources, destroysKey, atVersion });
 }
 
 function samePreview(a: PurgePreview, b: PurgePreview): boolean {
