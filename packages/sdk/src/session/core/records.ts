@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { decodeMetadata, isPlainRecord, isStringArray, type StorageRecord } from "../../host/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { SessionEntry } from "./entries.js";
@@ -157,6 +157,13 @@ export function isPersisted(value: unknown): value is Persisted {
  */
 export function readPersisted(record: StorageRecord | undefined): Persisted | undefined {
   return record === undefined ? undefined : decodeMetadata(record, isPersisted, "session");
+}
+
+/** Internal canonical lifecycle projection; ordinary open still hides permanently ended Sessions. */
+export async function readSessionState(store: ScopedStorage, ref: ExactRef<"session">): Promise<Persisted["state"] | undefined> {
+  const record = await store.get({ kind: SESSION_KIND, id: ref.id });
+  const persisted = readPersisted(record);
+  return record?.tombstoned ? "purged" : persisted?.state;
 }
 
 export function secureBodyFor(id: string): Uint8Array {

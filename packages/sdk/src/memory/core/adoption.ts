@@ -5,6 +5,7 @@ import type { MemoryClassification } from "./policy.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import type { MemoryAccess, MemoryAccessRequest } from "./access.js";
 import type { LegacyMemoryRow } from "./legacy-memory.js";
+import { normalizeAdoptionScan, scanAdoptionPage } from "./adoption-scan.js";
 
 /** App classification receives no stored body, evidence or previous operation input. */
 export interface MemoryAdoptionRecord {
@@ -64,22 +65,7 @@ export class MemoryAdoption<T extends { id: string; version: number; meta?: Memo
     const fields = memoryDataFields(request, 7);
     if (typeof fields.classify !== "function") invalid();
     const { classify, ...data } = fields;
-    const input = snapshotMemoryContent(data, this.access.contentLimits, { signal: true });
-    if (Object.keys(input).some((key) => !["kind", "scope", "owner", "limit", "cursor", "signal"].includes(key))
-      || !["memory", "memory-candidate"].includes(input.kind) || !["user", "app", "project", "session", "character"].includes(input.scope)
-      || typeof input.owner !== "string" || !input.owner.trim()) invalid();
-    const limit = input.limit ?? this.access.management.limits.maxPageItems;
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > this.access.management.limits.maxPageItems) invalid();
-    const query = stableStringify({ kind: input.kind, scope: input.scope, owner: input.owner, binding: this.access.management.binding });
-    let cursor: string | undefined;
-    if (input.cursor !== undefined) {
-      let token: { query: string; cursor: string };
-      try { token = JSON.parse(input.cursor); } catch { invalid(); }
-      if (token! === null || typeof token! !== "object" || Object.keys(token!).some((key) => !["query", "cursor"].includes(key))
-        || token!.query !== query || typeof token!.cursor !== "string" || !token!.cursor) invalid();
-      cursor = token!.cursor;
-    }
-    return { input, classify, query, cursor, limit: Math.min(1000, limit, this.access.management.limits.maxScanRecords) };
+    return { ...normalizeAdoptionScan(data, this.access, "adopt"), classify };
   }
 
   private async convert(stored: MemoryStoredRow, input: MemoryAdoptionInput): Promise<{ item: MemoryAdoptionItem; request: MemoryAccessRequest; at: number }> {
@@ -144,14 +130,10 @@ export class MemoryAdoption<T extends { id: string; version: number; meta?: Memo
     const scope = { kind: "owner" as const, id: `${input.scope}-${encodeMemoryOwner(input.owner)}` };
     let page: Awaited<ReturnType<NonNullable<MemoryRowStore["scan"]>>>;
     try {
-      page = await this.store.scan(scope, { limit, ...(cursor === undefined ? {} : { cursor }), ...(input.signal === undefined ? {} : { signal: input.signal }) });
+      ({ page } = await scanAdoptionPage(this.store, { input, query, cursor, limit }));
     } catch (error) {
       if (!isPrologueError(error) || error.code !== "CANCELLED") throw error;
       await this.access.authorizeManagement(permission); return cancelledPage();
-    }
-    if (!Number.isSafeInteger(page.scanned) || page.scanned < page.rows.length || page.scanned > limit
-      || (!page.exhausted && (!page.cursor || page.cursor === cursor))) {
-      throw createPrologueError("HOST_RESPONSE_INVALID", "That adoption scan did not respect its bounded continuation.");
     }
     const results: Awaited<ReturnType<MemoryAdoption<T>["convert"]>>[] = [];
     const issues: { code: string }[] = [];

@@ -1,5 +1,7 @@
 # 需求执行顺序
 
+2026-10-24 M1 采用消费前置按[无正文清理预览](memory-strategy.md#m1-离线采用的无正文清理预览)继续：在已知且获准 scope 中有界发现原 Session missing/purged 的固定 ref、版本与身份，用户确认后仍走现 delete-only 主人；不开放管理正文、不自动清理、不新增存储格式。SDK 定向与其余 Memory 共 42 文件 734 项通过；quality 唯一名称快照遗漏按现生成方式补齐并复核，其余既有有效结果保留，剩余 clean consumer / Rust 与独立安装类型、真实磁盘闭环通过，分次证据及首败见短合同；待独立交付，不据此推进 Memory P0 或 Molis 采用完成。依赖 Session 恢复已由 #98 合入 main `88a89637`，本次无正文发现是另片交付。
+
 2026-10-24 Memory P0 的 Session 消费前置按[永久清除的原决定恢复](memory-strategy.md#session-永久清除的原决定恢复)补齐：原 Session 主人在同 key 保存无正文永久结束决定及完成回执，Runtime 窄口可按原预览重启续清；旧句柄不得覆盖终止事实。Memory 同时核 canonical before，保留归档管理读、拒绝永久结束后的正文读取，删除仍可清理。第 3 段 Session 生命周期因新增消费故障完成门退回 `[~]`；第 15 段 Memory P0 仍未完成。SDK 最终完整 quality（70 文件 718 项）、Memory 回归（43 文件 742 项）、真实 Node 故障恢复及独立干净包验证通过，公开快照已按实际接口更新，待分片交付；Molis 业务状态、Index 与 ledger 清理另片完成，无 marker 的旧 SDK 条目合法发现仍是 M1 未闭合项，不能以本片替代消费采用验收，不新增队列或状态账。
 
 2026-10-23 Memory 形成消费前置按[固定替换与保守提示](memory-strategy.md#s2形成候选的固定替换与保守提示)实施：沿现提取槽和候选写主人持久固定 replacement、只收窄 task 与独立 suggestedBasis；shape 5 拒旧 writer 降写，不增加循环、context API 或正文账。真实 Node 23 项、相关 193 项、旧包拒写、完整 quality 和干净安装工程验证通过，待合并；消费验收未完成，不推进 Memory P0 整体完成。

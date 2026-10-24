@@ -644,6 +644,9 @@ MEMORY_EXPORT_VERSION
 MEMORY_META_LIMITS
 MemoryAccessTarget
 MemoryAdoptionAuthorizationRequest
+MemoryAdoptionCleanupInput
+MemoryAdoptionCleanupItem
+MemoryAdoptionCleanupPage
 MemoryAdoptionInput
 MemoryAdoptionItem
 MemoryAdoptionPage
@@ -2728,6 +2731,7 @@ export interface Runtime {
         readonly memory: MemoryStore;
         readonly candidates: CandidateBox;
         adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
+        previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
         verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
     };
     readonly memoryCandidates: CandidateBox;
@@ -6712,6 +6716,43 @@ export interface MemoryRecallGrant {
 
 memory/core/access.d.ts :: MemorySessionState
 export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
+
+memory/core/adoption-cleanup.d.ts :: MemoryAdoptionCleanupInput
+export type MemoryAdoptionCleanupInput = MemoryAdoptionScanInput;
+
+memory/core/adoption-cleanup.d.ts :: MemoryAdoptionCleanupItem
+export interface MemoryAdoptionCleanupItem {
+    readonly ref: MemoryAdoptionRecord["ref"];
+    readonly expectedVersion: number;
+    readonly identity: {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    };
+    readonly sessionRef: ExactRef<"session">;
+    readonly state: MemoryAdoptionRecord["state"];
+    readonly reason: "session-missing" | "session-purged";
+}
+
+memory/core/adoption-cleanup.d.ts :: MemoryAdoptionCleanupPage
+export interface MemoryAdoptionCleanupPage {
+    readonly outcome: "completed" | "partial" | "cancelled";
+    readonly items: readonly MemoryAdoptionCleanupItem[];
+    readonly issues: readonly {
+        readonly code: string;
+    }[];
+    readonly cursor?: string;
+    readonly exhausted: boolean;
+}
+
+memory/core/adoption-scan.d.ts :: MemoryAdoptionScanInput
+export interface MemoryAdoptionScanInput {
+    readonly kind: "memory" | "memory-candidate";
+    readonly scope: MemoryScope;
+    readonly owner: string;
+    readonly limit?: number;
+    readonly cursor?: string;
+    readonly signal?: AbortSignal;
+}
 
 memory/core/adoption-verification.d.ts :: MemoryAdoptionVerification
 export interface MemoryAdoptionVerification {

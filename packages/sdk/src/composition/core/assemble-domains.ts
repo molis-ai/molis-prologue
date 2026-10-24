@@ -11,6 +11,7 @@ import {
   createCandidateBoxOwner,
   createMemoryAdoptionVerifier,
   type MemoryAdoptionInput,
+  type MemoryAdoptionCleanupInput,
   type MemoryAdoptionVerificationInput,
   createMemoryAccess,
   createMemoryStoreOwner,
@@ -28,11 +29,12 @@ import { createSourceRegistry } from "../../source/core/index.js";
 import { freezeSessionPackBinding } from "./session-pack-bindings.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import { mintRef, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { createRegistryStore, slotImpl } from "../../runtime/core/index.js";
+import { assertCapability, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
 import { resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
 import {
   createSession,
   createSessionLifecycle,
+  readSessionState,
   type TerminalRunState,
   type Run,
   isTerminalEventType,
@@ -49,7 +51,7 @@ import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
 import { parkedRunCheck } from "./run-parking.js";
 
 /** Bind all Memory views to the same owners; identity and Session state remain Runtime-owned. */
-type MemoryDomainScope = Pick<RuntimeScope, "input" | "identity" | "runtimeConfig" | "domainId" | "store" | "runtime" | "assembly">;
+type MemoryDomainScope = Pick<RuntimeScope, "input" | "identity" | "runtimeConfig" | "domainId" | "store" | "runtime" | "assembly" | "cells" | "report">;
 function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof createSessionLifecycle>) {
   const { input, identity, runtimeConfig, domainId, store } = scope;
   if (runtimeConfig.memory.extraction) {
@@ -100,7 +102,11 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       ...(input.memoryAuthority === undefined ? {} : { authority: input.memoryAuthority }),
       ...(policy === undefined ? {} : { policy }),
       captureSession: lifecycle.capture,
-      sessionState: async (ref) => (await scope.runtime.sessions.open(ref))?.state,
+      sessionState: (ref) => {
+        assertReady(scope.cells.state);
+        assertCapability(scope.report, "storage", "Reading a persisted session state");
+        return readSessionState(store, ref);
+      },
     });
     return Object.freeze({ memory: memoryOwner.bind(access), candidates: candidateOwner.bind(access), access });
   };
@@ -111,6 +117,9 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       adoptStorage: (request: MemoryAdoptionInput) => request !== null && typeof request === "object"
         && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
         ? memoryOwner.adoptStorage(request, access) : candidateOwner.adoptStorage(request, access),
+      previewAdoptionCleanup: (request: MemoryAdoptionCleanupInput) => request !== null && typeof request === "object"
+        && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
+        ? memoryOwner.previewAdoptionCleanup(request, access) : candidateOwner.previewAdoptionCleanup(request, access),
       verifyAdoption: (request: MemoryAdoptionVerificationInput) => verifyAdoption(request, access),
     });
   };

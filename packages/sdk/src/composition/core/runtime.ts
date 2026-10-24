@@ -1,3 +1,4 @@
+import type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupPage } from "../../memory/core/index.js";
 import type { MemoryAdoptionInput, MemoryAdoptionPage, MemoryAdoptionVerificationInput, MemoryAdoptionVerification } from "../../memory/core/index.js";
 import type { AgentMemoryControl } from "../../agent/core/index.js";
 import type { AgentRunGrants } from "./agent-permissions.js";
@@ -373,6 +374,8 @@ export interface Runtime {
     readonly candidates: CandidateBox;
     /** Explicit offline maintenance; stop all writers and reopen the Runtime afterward. */
     adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
+    /** Read-only targets for a subsequent explicit, version-bound deletion decision. */
+    previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
     /** Each page is independent; retain any earlier non-complete result. */
     verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
   };

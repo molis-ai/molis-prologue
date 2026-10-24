@@ -68,3 +68,5 @@ export { type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryP
 export { freezeMemoryPromotion } from "./promotion.js";
 
 export type { MemoryReadSnapshot } from "./memory-read.js";
+
+export type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupItem, MemoryAdoptionCleanupPage } from "./adoption-cleanup.js";

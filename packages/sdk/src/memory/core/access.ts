@@ -137,6 +137,8 @@ export interface MemoryAccess {
   }>;
   assertAvailable(): void;
   assertManagement(): void;
+  /** Maintenance-only observation, retaining the Session owner's synchronous invalidation proof. */
+  observeSession?(ref: ExactRef<"session">): Promise<{ readonly state: Awaited<ReturnType<MemorySessionState>>; readonly assertCurrent: () => void }>;
   prepareNew(meta: MemoryMeta): MemoryMeta;
   /** Offline adoption validates explicit classification without supplying defaults or new write privileges. */
   prepareAdoption(meta: MemoryMeta): MemoryMeta;
@@ -369,6 +371,15 @@ export function createMemoryAccess(input: {
       limits: input.policy?.managementLimits ?? DEFAULT_MEMORY_POLICY_LIMITS }),
     assertAvailable,
     assertManagement,
+    ...(input.sessionState === undefined ? {} : { async observeSession(ref: ExactRef<"session">) {
+      assertManagement();
+      const proof = input.captureSession?.(ref);
+      const current = () => { if (proof !== undefined && !proof()) denied(); };
+      current();
+      const state = await input.sessionState!(ref);
+      current();
+      return { state, assertCurrent: current };
+    } }),
     readPlan(filter: MemoryRecallFilter, mode: MemoryReadMode): MemoryReadPlan {
       assertAvailable();
       if (input.policy === undefined) unavailable();
