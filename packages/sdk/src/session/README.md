@@ -25,6 +25,7 @@ Run 启动将端点形状交给 Model 的同一预检窄口，避免与目录登
 - **槽（可换执行逻辑）：** 无。这个模块没有第二家 App 一定要换的执行逻辑。
 - **可配（`config.<模块>`）：** `config.session.branchSummaryChars`（默认 2000）、列表分页；`config.session.maxEntries` / `maxEntryBytes`（App 自有条目的上限）。
 - **不可配（硬边界）：** 导出脱敏正则；事件顺序与游标。
+- **清除：** 原预览、永久结束屏障及无正文回执不可配置，也不增加插件槽。App 固定原决定并选择重试时机；业务删除确认与进度展示归 App。Session 不替 App 清理其业务记录。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
@@ -82,10 +83,16 @@ Session 的事实投影按已提交事件顺序保留用户、助手、工具请
 
 导入在首次写入前校验整个包的 Run 身份、完整事件载荷、唯一末尾终态及 App 条目；无效包返回 `SESSION_EXPORT_INVALID`，不创建 Session。合法包仍按原账回放。
 
-`core/session.ts` 保留 Session 状态、唯一记录写链与 Run 账提交；`lifecycle.ts` 管 Runtime 内生命周期 proof 失效及归档/恢复的转换包裹，持久状态仍经原写链提交；`annotations.ts` 管 App 条目和元数据，`intent.ts` 管目标与回退，`queued-inputs.ts` 管输入队列，`run-journal-callbacks.ts` 连接 Run 过程与终态提交。子职责通过原写入口提交，不另建账本。旧变更句柄在 Runtime 关闭时拒绝操作，异步准备后在提交前再次检查。
+`core/session.ts` 保留 Session 状态与 Run 账提交；`lifecycle.ts` 管同 Runtime、同 Session 各句柄共享的唯一写链、proof 失效及归档/恢复的转换包裹；`purge.ts` 管原决定接纳、子记录清理与同 key 无正文回执，持久状态仍由 Session 写主人提交；`annotations.ts` 管 App 条目和元数据，`intent.ts` 管目标与回退，`queued-inputs.ts` 管输入队列，`run-journal-callbacks.ts` 连接 Run 过程与终态提交。子职责通过原写入口提交，不另建账本。旧变更句柄在 Runtime 关闭时拒绝操作，异步准备后在提交前再次检查。
 
 ## Session 生命周期最终检查
 
-Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，不缓存持久状态。archive/restore/purge 开始和结束（包括失败）都使既有 proof 失效；所有句柄共用，转换中不发可用 proof。Memory 在持久 active 读取前捕获同一 proof，跨授权/时钟等待保留到最终同步 fence，即使 App 未提供 assertCurrent 也检查；管理读和删除保留例外。重启和另一 Runtime 读取已完成的持久状态，不承诺跨进程全时线性化。该失效规则不可配置，不增加槽、Host 协议、表或公开状态查询参数。详见[短合同](../../../../docs/slices/memory-strategy.md#session-最终失效边界)。
+Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，不缓存持久状态。archive/restore/purge 开始和结束（包括失败）都使既有 proof 失效；所有句柄共用，转换中不发可用 proof。Memory 在持久 active 读取前捕获同一 proof，跨授权/时钟等待保留到最终同步 fence，即使 App 未提供 assertCurrent 也检查；稳定归档的管理读保留例外，永久结束不交正文；删除仍可清理。重启和另一 Runtime 读取已完成的持久状态，不承诺跨进程全时线性化。该失效规则不可配置，不增加槽、Host 协议、表或公开状态查询参数。详见[短合同](../../../../docs/slices/memory-strategy.md#session-最终失效边界)。
 
 公开独立 `createMemoryStore` 的 `MemoryStandaloneBinding.sessionState` 继续只提供 App 的异步状态观察，签名与既有行为保持；它不经过 Runtime 的 Session 主人，也不承诺上述同 Runtime 的最终失效 fence。只有 Runtime 装配路径注入内部 proof，且该路径必须统一注入，不能静默退回 standalone 观察语义。
+
+## 永久清除的原决定恢复
+
+`Runtime.sessions.purge(preview)` 由 Session 原主人按完整原预览接纳与恢复清除，返回无正文回执；原 `Session.purge(preview): Promise<void>` 委托同一实现。持久决定与 cleaning / complete 阶段在同一 Session key 内，不新增表、通用执行框架或后台循环。原引用、原版本和原预览不因失败重取；无原回执的 missing / 旧墓碑保持待核对。
+
+沿用 App 独占其 Runtime 存储的前提。同 Runtime、同 Session 各句柄复用一条 Session 写链，清除排在已接纳的子写之后，后继子写先核持久屏障；不新增跨 Runtime 并发写支持。接受清除时整份替换旧 Session 元数据并去掉 secureBody，只保留永久结束与原决定。所有旧句柄的读取、启动及提交都检查当前持久结束事实，不能读到新 storage version 后把它覆盖成 active。Run / entries / inputs 由 Session 主人清理，失败按原决定重启续做，完成后只留无正文删除身份；普通 open / list / search / export 不把这份回执当成可用 Session。完整合同与故障窗口见[短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的原决定恢复)。本节定义目标，实际完成状态由唯一队列及工程证据说明。

@@ -15,6 +15,7 @@ export function sessionRunJournal(input: {
   readonly deps: Pick<SessionDeps, 'store' | 'onLedgerFailure' | 'onRunSettled' | 'sealable'>;
   readonly pendingCommits: Map<string, Promise<void>>; readonly progressCommits: Set<Promise<void>>;
   readonly isPurged: () => boolean;
+  readonly serialize: <T>(work: () => Promise<T>) => Promise<T>;
   readonly recordTerminal: (id: string, events: readonly ModelEvent[], state: TerminalRunState, mode: 'update' | 'adopt') => Promise<void>;
 }): Pick<Parameters<typeof startRun>[0], 'onTerminalPending' | 'onSealable' | 'onProgress' | 'onTerminal'> {
   const { seed, runRef, deps, pendingCommits, progressCommits, recordTerminal, isPurged } = input;
@@ -23,10 +24,10 @@ export function sessionRunJournal(input: {
     ...(seed.ephemeral || deps.sealable === undefined ? {} : { onSealable: (seal: () => Promise<void>) => deps.sealable!(runRef.id, seal) }),
     ...(seed.ephemeral ? {} : {
       onProgress: (runId: string, events: readonly ModelEvent[]) => {
-        const commit = (async () => {
+        const commit = input.serialize(async () => {
           if (isPurged()) throw createPrologueError("SESSION_NOT_ACTIVE", "A purged session cannot publish more progress.");
           await persistRunProgress({ store: deps.store, sessionId: seed.id, runId, events });
-        })();
+        });
         progressCommits.add(commit);
         void commit.then(() => progressCommits.delete(commit), () => progressCommits.delete(commit));
         return commit;

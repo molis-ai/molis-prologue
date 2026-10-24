@@ -30,6 +30,7 @@ export function sessionRecovery(input: {
   readonly liveSession: (id: string) => boolean;
   /** 这条会话现在的状态；没有这条会话是 `undefined`。回答停放的题时现查。 */
   readonly sessionState: (session: ExactRef<"session">) => Promise<SessionState | undefined>;
+  readonly captureSession: (session: ExactRef<"session">) => () => boolean;
   readonly pending: () => Promise<readonly Pending[]>;
   readonly readClock: () => Promise<ClockReading>;
   readonly recovering: Set<string>;
@@ -43,11 +44,12 @@ export function sessionRecovery(input: {
 }) {
   const report = async (session: ExactRef<"session">): Promise<SessionRecoveryReport> => {
     input.assertReady();
+    const current = input.captureSession(session);
     const runs = await interruptedRuns(input.store, session);
     const ledger = await input.effects.readRecovery();
     const pending = await input.pending();
     const live = input.liveSession(session.id);
-    return { session, runs: await Promise.all(runs.map(async (run): Promise<RunRecoveryView> => {
+    const views = await Promise.all(runs.map(async (run): Promise<RunRecoveryView> => {
       const waits = pending.filter(item => item.origin?.session === session.id && item.origin.run === run.ref.id);
       const blockers = ledger.unavailable.map(item => `${item.kind}: ${item.why}`);
       if (live || waits.some(item => input.effects.pendings.hasLiveWaiter(item.ref))) blockers.push("This session still has an active executor; stop it through its live controls.");
@@ -68,7 +70,11 @@ export function sessionRecovery(input: {
       const parkedOpen = asked.some(item => item.ref.id === run.parked?.pending.id && item.state === "open");
       return { ...run, live, operations, questions, waiting: waits.length, blockers,
         canClose: blockers.length === 0, canAnswer: parkedOpen && blockers.length === 0 };
-    })) };
+    }));
+    if (await input.sessionState(session) !== "active" || !current()) {
+      throw createPrologueError("SESSION_NOT_ACTIVE", "This Session changed while recovery was being inspected.");
+    }
+    return { session, runs: views };
   };
 
   /**

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type PrologueError, type Run } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { createSession, createSessionLifecycle } from "../src/session/core/index.js";
+import { ScopedStorage } from "../src/runtime/core/index.js";
+import { createUsageLedger } from "../src/model/core/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const OTHER = { appId: "someone.else", appVersion: "0.1.0" };
@@ -45,6 +48,29 @@ function terminal(run: Run): Promise<void> {
 }
 
 describe("Session 生命周期", () => {
+  it("临时 Session 的 purge 也在开始、结束及失败时使原生命周期 proof 失效", async () => {
+    const host = createMemoryHost(), lifecycle = createSessionLifecycle();
+    const unused = (): never => { throw new Error("No model or resource work belongs to this lifecycle test."); };
+    const deps = { host, lifecycle,
+      store: new ScopedStorage(host.storage, { app: APP, ownerSubjectId: "person", runtimeInstanceId: "proof-test" }),
+      assembled: { model: false, typedFunction: false, agent: false, workspace: false },
+      track: unused, branchSummaryChars: 100, entryLimits: { maxEntries: 10, maxEntryBytes: 1000 },
+      newId: () => "ephemeral-proof", selectAdapter: unused, bindAttachments: unused, assertBindable: unused, usage: createUsageLedger() };
+    const session = await createSession(deps, { ephemeral: true });
+    const preview = await session.previewPurge(), before = lifecycle.capture(session.ref);
+    let release!: () => void;
+    const held = lifecycle.serialize(session.ref.id, () => new Promise<void>(resolve => { release = resolve; }));
+    await Promise.resolve();
+    const purging = session.purge(preview), during = lifecycle.capture(session.ref);
+    expect(before()).toBe(false); expect(during()).toBe(false);
+    release(); await held; await purging;
+    expect(session.state).toBe("purged"); expect(before()).toBe(false); expect(during()).toBe(false);
+    const other = await createSession({ ...deps, newId: () => "another-proof" }, { ephemeral: true });
+    const invalid = await other.previewPurge(), beforeFailure = lifecycle.capture(other.ref);
+    await expect(other.purge({ ...invalid, atVersion: invalid.atVersion + 1 })).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
+    expect(beforeFailure()).toBe(false);
+  });
+
   it("默认落盘且加密——记录挂着加密体", async () => {
     const { runtime } = await ready();
     const session = await runtime.sessions.create();
@@ -97,9 +123,12 @@ describe("Session 生命周期", () => {
     await session.purge(preview);
     expect(session.state).toBe("purged");
 
-    // 按密钥作废：记录物理清掉了，加密体读不出来。
+    // 正文与密钥作废；同 key 只保留可恢复、可重读的原决定回执。
     expect(await runtime.sessions.open(session.ref)).toBeUndefined();
-    expect(await runtime.store.get({ kind: "sessions", id: session.ref.id })).toBeUndefined();
+    expect(await runtime.store.get({ kind: "sessions", id: session.ref.id })).toMatchObject({
+      hasSecureBody: false, metadata: { state: "purged", purge: { preview, phase: "complete" } },
+    });
+    expect(await runtime.sessions.purge(preview)).toEqual({ state: "purged", preview, version: preview.atVersion + 2 });
   });
 
   it("过期预览不能拿来真删", async () => {
@@ -268,12 +297,45 @@ describe("Run 终态回放", () => {
     const { runtime, credentialRef } = await ready(host);
     const session = await runtime.sessions.create();
     const run = await session.startRun(start(credentialRef));
+    const published: ModelEvent[] = [];
+    run.subscribe(event => published.push(event));
     await new Promise((resolve) => setTimeout(resolve, 10));
-    await session.purge(await session.previewPurge());
+    const deleting = (await runtime.sessions.open(session.ref))!;
+    await deleting.purge(await deleting.previewPurge());
+    const alreadyPublished = [...published];
     expect((await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
     await run.cancel();
+    expect(published).toEqual(alreadyPublished);
     expect((await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
     expect(await runtime.sessions.open(session.ref)).toBeUndefined();
+  });
+
+  it("开始后的注入消费提交被挂住时清除，也不能在最后一次 await 后派模型", async () => {
+    const { host, runtime, credentialRef } = await ready(createMemoryHost({ script: { hang: true } }));
+    const session = await runtime.sessions.create();
+    await session.acceptInjected({ envelope: { kind: "envelope", id: "in-flight", revision: 1 }, from: session.ref, text: "kept in the prepared run" });
+    let enter!: () => void, release!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const commit = host.storage.commit.bind(host.storage), prepare = host.prepareModelNetwork.bind(host);
+    let modelCalls = 0;
+    host.storage.commit = async input => {
+      if (input.kind.endsWith("~sessions") && Array.isArray(input.metadata.injected) && input.metadata.injected.length === 0) { enter(); await held; }
+      return commit(input);
+    };
+    host.prepareModelNetwork = async input => { modelCalls++; return prepare(input); };
+    const starting = session.startRun(start(credentialRef)).then(() => "unexpected-start", (error: { code: string }) => error.code);
+    try {
+      await entered;
+      const purging = runtime.sessions.purge(await session.previewPurge()).then(() => "unexpected-purge", (error: { code: string }) => error.code);
+      release();
+      expect(await starting).toBe("SESSION_NOT_ACTIVE");
+      expect(await purging).toBe("SESSION_PURGE_PREVIEW_STALE");
+      expect(modelCalls).toBe(0);
+      expect((await runtime.sessions.inspectRecovery(session.ref)).runs).toHaveLength(1);
+      await runtime.sessions.purge(await session.previewPurge());
+      expect((await runtime.store.list({ kind: "runs" })).records).toEqual([]);
+    } finally { release(); await runtime.shutdown(); }
   });
 
   it("开始记录提交被挂住时清除，完成后不得再派模型或留下 Run", async () => {

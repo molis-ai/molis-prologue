@@ -232,8 +232,9 @@ function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: 
 /** One batch's Session proofs span persistent observations and all authority/clock waits. */
 function captureSessionProofs(requests: readonly MemoryAccessRequest[],
   capture: ((ref: ExactRef<"session">) => () => boolean) | undefined): () => void {
-  const sessions = requests.filter(request => request.action !== "manage-read" && request.action !== "delete")
-    .flatMap(request => request.target.sessionRef === undefined ? [] : [request.target.sessionRef]);
+  const sessions = requests.filter(request => request.action !== "delete")
+    .flatMap(request => [request.target.sessionRef, request.before?.sessionRef])
+    .filter((ref): ref is ExactRef<"session"> => ref !== undefined);
   const proofs = capture === undefined ? [] : sessions.map(capture);
   return () => { if (proofs.some(current => !current())) denied(); };
 }
@@ -279,10 +280,15 @@ export function createMemoryAccess(input: {
   };
   const checkLifecycles = async (requests: readonly MemoryAccessRequest[], policies: readonly (MemoryAccessPolicy | undefined)[],
     committed: boolean, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false): Promise<void> => {
-    const active = requests.filter((request) => request.action !== "manage-read" && request.action !== "delete");
-    if (active.length === 0) return;
-    for (const { target } of active) if (target.sessionRef !== undefined
-      && (context!.sessionRef?.id !== target.sessionRef.id || await input.sessionState?.(target.sessionRef) !== "active")) denied();
+    const guarded = requests.filter((request) => request.action !== "delete");
+    for (const request of guarded) for (const ref of [request.target.sessionRef, request.before?.sessionRef]) {
+      if (ref === undefined) continue;
+      const state = await input.sessionState?.(ref);
+      if (request.action === "manage-read") {
+        if (state !== "active" && state !== "archived") denied();
+      } else if (context!.sessionRef?.id !== ref.id || state !== "active") denied();
+    }
+    if (guarded.every(request => request.action === "manage-read")) return;
     // One clock follows all Session waits; both formal and candidate expiry use that same instant.
     const now = await input.now();
     if (candidateExpiry !== undefined && candidateExpiry <= now) {

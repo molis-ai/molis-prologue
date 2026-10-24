@@ -114,6 +114,8 @@ import type {
   Session,
   Run,
   SessionPage,
+  PurgePreview,
+  SessionPurgeReceipt,
   SessionSearchQuery,
   SessionSearchReport,
   RewindTarget,
@@ -831,6 +833,8 @@ export interface Runtime {
     ): Promise<CredentialSnapshot>;
   };
   readonly sessions: {
+    /** Resume or reread the same permanent purge decision, including after restart; no Session handle is needed. */
+    purge(preview: PurgePreview): Promise<SessionPurgeReceipt>;
     /**
      * Inspect interrupted work without replaying it. The App owns exclusive use of its runtime storage.
      *

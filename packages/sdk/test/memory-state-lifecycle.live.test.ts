@@ -563,7 +563,8 @@ describe("explicit expired memory renewal", () => {
     } finally { release(); }
     expect.soft(await outcome).toMatchObject({ error: { code: "MEMORY_SCOPE_DENIED" } });
     expect.soft(writes).toBe(0);
-    expect.soft(await manager.memory.get(entry.ref)).toEqual(entry);
+    if (action === "purge") await expect(manager.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    else expect.soft(await manager.memory.get(entry.ref)).toEqual(entry);
     expect((await persisted(runtime)).value.version).toBe(1);
     armed = false;
     if (action === "archive-restore" || action === "failed-archive") {
@@ -652,7 +653,7 @@ describe("explicit expired memory renewal", () => {
     await other.purge(await other.previewPurge());
     await expect(memory.update(entry.ref, { text: "After purge" }, condition(updated, "standalone-purged")))
       .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect(await memory.get(entry.ref)).toEqual(updated);
+    await expect(memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
   });
 
   it("observes completed Session changes after restart and from another Runtime without caching state", async () => {
@@ -676,7 +677,7 @@ describe("explicit expired memory renewal", () => {
     await other.purge(await other.previewPurge());
     const task = second.runtime.bindMemory({ ...context, consumer: "test-agent", purpose: "task" });
     await expect(task.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect(await manager.memory.get(entry.ref)).toEqual(renewed);
+    await expect(manager.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(writes).toBe(1);
     await manager.memory.purge(entry.ref, condition(renewed, "management-delete-after-session"));
     expect(await manager.memory.get(entry.ref)).toBeUndefined();

@@ -173,6 +173,7 @@ export type {
   Injection,
   InjectionReceipt,
   PurgePreview,
+  SessionPurgeReceipt,
   Run,
   RunDriver,
   RunState,

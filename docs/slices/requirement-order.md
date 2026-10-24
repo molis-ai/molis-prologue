@@ -1,5 +1,7 @@
 # 需求执行顺序
 
+2026-10-24 Memory P0 的 Session 消费前置按[永久清除的原决定恢复](memory-strategy.md#session-永久清除的原决定恢复)补齐：原 Session 主人在同 key 保存无正文永久结束决定及完成回执，Runtime 窄口可按原预览重启续清；旧句柄不得覆盖终止事实。Memory 同时核 canonical before，保留归档管理读、拒绝永久结束后的正文读取，删除仍可清理。第 3 段 Session 生命周期因新增消费故障完成门退回 `[~]`；第 15 段 Memory P0 仍未完成。合同、源码与反例定义已补；机器冻结，未运行故障、类型、build / quality 或干净包验证，生成 API 快照仍待验证槽；Molis 业务状态、Index 与 ledger 清理另片完成，不新增队列或状态账。
+
 2026-10-23 Memory 形成消费前置按[固定替换与保守提示](memory-strategy.md#s2形成候选的固定替换与保守提示)实施：沿现提取槽和候选写主人持久固定 replacement、只收窄 task 与独立 suggestedBasis；shape 5 拒旧 writer 降写，不增加循环、context API 或正文账。真实 Node 23 项、相关 193 项、旧包拒写、完整 quality 和干净安装工程验证通过，待合并；消费验收未完成，不推进 Memory P0 整体完成。
 
 2026-10-23 来源消费前置按[混合补充的本人原件](input-queue.md#混合补充的本人原件)实施：复用输入身份/时间/加密记录，外层 app 可带有界 person 原件，含原件的窄格式封套防止旧读改写丢字段；不新建来源账、不接 Memory formation；真实 Node/HTTP/进程强杀、上一版包拒绝原件降写、完整 quality 和干净安装工程验证通过，待合并交付，不代消费 App 或用户验收。
@@ -180,7 +182,7 @@
 
 Run 是一切执行的载体：模型调用、有限函数、Agent、副作用都挂在同一种 Run 上。**必须在模型调用之前做**，否则会长出第二套账。整段落点 `session/`。
 
-- [x] [Session 生命周期](../product/requirements/kernel/session/lifecycle.md) → `session/` — 默认落盘且正文加密；归档可再打开可恢复；清除按密钥作废；过期预览不能真删；异应用打不开且报「没有」。**三条缺口已补**：① **跨重启目录**——分页列出本应用的 Session，只给引用/状态/Run 数（**没有标题也没有正文**）；**墓碑的不列**，判据是 `tombstoned` 而不是 metadata 里的 state（清除做到一半会留下内容已作废的记录，按 state 判它照样被列出来）。② **清除预览**补上资源份数和是否毁钥——只有 Run 数说不全「这一下会毁掉多少」。③ **注入真的进对方会话**——原来 `session-inject` 只是把信放进投递箱，收件 Session 的下一轮里从来没有它。现在接受才进、拒绝零注入、经目标 Session 自己的写入口、进的是上下文不是历史、**而且必须落盘**（放闭包里的话别人 `open` 出来是另一个实例，等于「接受了但没进去」）。证据：`session-lifecycle.live.test.ts` 10 条 + `session-inject.test.ts` 5 条，关键三条各做过变异测试 **2026-09-30 复验为 `[x]`**：分册里没有标 `必须` 的缺口，上面三条缺口都已补；证据在真实 Node Host 上——`session-lifecycle.live.test.ts` 10 条、`subagent-writeback.live.test.ts` 3 条（注入落盘、重开后仍在），另有 `session-lifecycle.test.ts` 26 条、`session-inject.test.ts` 5 条；四个文件共 44 条通过。
+- [~] [Session 生命周期](../product/requirements/kernel/session/lifecycle.md) → `session/` — **2026-10-24 新增原决定恢复完成门待验证，见本页首条；下述为此前版本的已验证行为与历史证据。** 默认落盘且正文加密；归档可再打开可恢复；清除按密钥作废；过期预览不能真删；异应用打不开且报「没有」。**三条缺口已补**：① **跨重启目录**——分页列出本应用的 Session，只给引用/状态/Run 数（**没有标题也没有正文**）；**墓碑的不列**，判据是 `tombstoned` 而不是 metadata 里的 state（清除做到一半会留下内容已作废的记录，按 state 判它照样被列出来）。② **清除预览**补上资源份数和是否毁钥——只有 Run 数说不全「这一下会毁掉多少」。③ **注入真的进对方会话**——原来 `session-inject` 只是把信放进投递箱，收件 Session 的下一轮里从来没有它。现在接受才进、拒绝零注入、经目标 Session 自己的写入口、进的是上下文不是历史、**而且必须落盘**（放闭包里的话别人 `open` 出来是另一个实例，等于「接受了但没进去」）。证据：`session-lifecycle.live.test.ts` 10 条 + `session-inject.test.ts` 5 条，关键三条各做过变异测试 **2026-09-30 复验为 `[x]`**：分册里没有标 `必须` 的缺口，上面三条缺口都已补；证据在真实 Node Host 上——`session-lifecycle.live.test.ts` 10 条、`subagent-writeback.live.test.ts` 3 条（注入落盘、重开后仍在），另有 `session-lifecycle.test.ts` 26 条、`session-inject.test.ts` 5 条；四个文件共 44 条通过。
 - [x] [Run 与事件](../product/requirements/kernel/session/run.md) → `session/` — 按 [Run 恢复合同](run-recovery.md) 完成持久开始、同记录终态提交、原引用历史与只读未结束查询。真实进程强杀、拒绝提交、清除交错和通知重入均已独立验证；SDK 120 项、独立 9 项及 消费 App 299 项回归通过，13 个文件已集成。临时 Session 不承诺跨进程；Effect/Review 与最终桌面恢复另验。
 
 ## 第 4 段 · 只调模型

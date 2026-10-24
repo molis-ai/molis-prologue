@@ -138,7 +138,7 @@ describe("分类与统一记忆访问门", () => {
     expect((await reading.memory.get(entry.ref))?.meta.expiresAtMs).toBe(now + 60_000);
     await session.purge(await session.previewPurge());
     await expect(reading.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect((await management.memory.get(entry.ref))?.text).toBe("Session habit");
+    await expect(management.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
   });
 
   it("expiry必须显式提供，到期由Host时间决定，query.atMs不能倒退；管理仍能删除", async () => {

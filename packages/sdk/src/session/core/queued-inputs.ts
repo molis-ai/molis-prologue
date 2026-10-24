@@ -79,6 +79,7 @@ export class SessionInputQueue {
       }
       const atMs = (await this.deps.host.readClock()).wallTimeMs;
       await this.serialize(async () => {
+        this.assertActive();
         const book = await this.readInputs();
         const next = withdrawQueued(book.records, inputId, atMs, this.inputLimits);
         if (next !== undefined) await this.writeInputs(book, { carry: book.carry, records: next });
@@ -90,6 +91,7 @@ export class SessionInputQueue {
         throw createPrologueError("SESSION_INPUT_INVALID", `Queued inputs are carried on "ask" or "auto"; "${String(carry)}" is neither.`);
       }
       await this.serialize(async () => {
+        this.assertActive();
         const book = await this.readInputs();
         if (book.carry !== carry) await this.writeInputs(book, { carry, records: book.records });
       });

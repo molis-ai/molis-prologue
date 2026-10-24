@@ -1,5 +1,6 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
+import type { createSessionLifecycle } from "./lifecycle.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { readLedger, readPersisted, SESSION_KIND, type Persisted } from "./records.js";
 
@@ -126,6 +127,7 @@ function excerptAround(text: string, at: number, length: number, max: number): s
 
 interface SessionSearchDeps {
   readonly store: ScopedStorage;
+  readonly captureSession: ReturnType<typeof createSessionLifecycle>["capture"];
   /**
    * 人喊停了没有。
    *
@@ -154,6 +156,18 @@ export async function searchSessions(
   const hits: SessionSearchHit[] = [];
   const unreadable: { session: ExactRef<"session">; why: string }[] = [];
   let truncated = false;
+  const finish = async (wasCancelled: boolean): Promise<SessionSearchReport> => {
+    const visible = new Map<string, () => boolean>();
+    for (const hit of hits) {
+      if (visible.has(hit.session.id)) continue;
+      const current = deps.captureSession(hit.session);
+      const record = await deps.store.get({ kind: SESSION_KIND, id: hit.session.id });
+      if (record && !record.tombstoned && readPersisted(record)?.state !== "purged") visible.set(hit.session.id, current);
+    }
+    return Object.freeze({ hits: Object.freeze(hits.filter(hit => visible.get(hit.session.id)?.())),
+      truncated, cancelled: wasCancelled, unreadable: Object.freeze(unreadable) });
+  };
+
 
   /** 点名了就只翻这几条。**不给就翻本应用名下的**——隔离由存储保证。 */
   const named = query.sessions === undefined ? undefined : new Set(query.sessions.map((one) => one.id));
@@ -162,7 +176,7 @@ export async function searchSessions(
   let cursor: string | undefined;
   while (rows.length < SESSION_SEARCH_MAX_SESSIONS) {
     if (cancelled()) {
-      return Object.freeze({ hits: Object.freeze(hits), truncated, cancelled: true, unreadable: Object.freeze(unreadable) });
+      return finish(true);
     }
     const page = await deps.store.list(
       cursor === undefined
@@ -170,16 +184,7 @@ export async function searchSessions(
         : { kind: SESSION_KIND, limit: 100, cursor },
     );
     for (const record of page.records) {
-      /*
-       * **归档的照翻。** 归档不是删除，而「找一段三天前的话」正是
-       * 归档会话最常见的用途——把它们排除掉，人会以为那段话没了。
-       *
-       * 墓碑的不翻。**但守住已清除会话的不是这一句**：清除是先把每本
-       * 账墓碑掉再动 Session，而 `readLedger` 自己就拒绝墓碑掉的账。
-       * 这一句省的是「为一条已经死掉的会话去读它那几十本账」——是笔
-       * 开销，不是一道门。删掉它测试照样全绿，这里写明白，免得下一个
-       * 人以为它在守什么。
-       */
+      // Archive remains searchable; a purge decision hides all old bodies immediately.
       if (record.tombstoned) {
         continue;
       }
@@ -197,7 +202,7 @@ export async function searchSessions(
         });
         continue;
       }
-      rows.push({ id: record.id, runs: held?.runs ?? [] });
+      if (held?.state !== "purged") rows.push({ id: record.id, runs: held?.runs ?? [] });
     }
     if (page.cursor === undefined) {
       break;
@@ -210,10 +215,10 @@ export async function searchSessions(
     for (const runId of row.runs) {
       if (hits.length >= limit) {
         truncated = true;
-        return Object.freeze({ hits: Object.freeze(hits), truncated, cancelled: false, unreadable: Object.freeze(unreadable) });
+        return finish(false);
       }
       if (cancelled()) {
-        return Object.freeze({ hits: Object.freeze(hits), truncated, cancelled: true, unreadable: Object.freeze(unreadable) });
+        return finish(true);
       }
       let events: readonly ModelEvent[] | undefined;
       try {
@@ -263,10 +268,5 @@ export async function searchSessions(
     }
   }
 
-  return Object.freeze({
-    hits: Object.freeze(hits),
-    truncated,
-    cancelled: false,
-    unreadable: Object.freeze(unreadable),
-  });
+  return finish(false);
 }

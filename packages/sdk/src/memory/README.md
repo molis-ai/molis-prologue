@@ -128,3 +128,5 @@ App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds 
 Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，不缓存持久状态。archive/restore/purge 开始和结束（包括失败）都使既有 proof 失效；所有句柄共用，转换中不发可用 proof。Memory 在持久 active 读取前捕获同一 proof，跨授权/时钟等待保留到最终同步 fence，即使 App 未提供 assertCurrent 也检查；管理读和删除保留例外。重启和另一 Runtime 读取已完成的持久状态，不承诺跨进程全时线性化。该失效规则不可配置，不增加槽、Host 协议、表或公开状态查询参数。详见[短合同](../../../../docs/slices/memory-strategy.md#session-最终失效边界)。
 
 公开独立 `createMemoryStore` 的 `MemoryStandaloneBinding.sessionState` 继续只提供 App 的异步状态观察，签名与既有行为保持；它不经过 Runtime 的 Session 主人，也不承诺上述同 Runtime 的最终失效 fence。只有 Runtime 装配路径注入内部 proof，且该路径必须统一注入，不能静默退回 standalone 观察语义。
+
+永久清除与归档分开：归档仍允许获准 manage-read；Session 永久结束后，绑定正式条目及候选的管理读取也不得交出正文，delete 仍可沿原当前授权清理。修改同时检查 canonical before 与 target 的 Session，移除或替换 sessionRef 不能复活已结束 Session 的旧内容；最终 fence 覆盖异步等待，不能只检查页面输入。Session 清理不级联 Memory 存储，实际 formal / candidate 清除继续由 Memory 唯一写主人负责。该消费前置目标与验收见[清除恢复短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的原决定恢复)，不以暂时不可读代替物理清理完成。
