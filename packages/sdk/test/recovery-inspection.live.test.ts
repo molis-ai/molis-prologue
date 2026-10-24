@@ -48,6 +48,40 @@ function barrier() {
 }
 
 describe("offline recovery inspection through public Node entry points", () => {
+  it.each(["present", "absent", "purged", "termination-unselected", "termination-empty"] as const)("rejects %s changed during outer final authorization", async mode => {
+    const f = await ready(); await f.runtime.memory.write({ ...OWNER, text: "Nonempty store", origin: "person" });
+    const session = mode === "termination-empty" ? undefined : await f.runtime.sessions.create();
+    if (mode === "present") await session!.archive();
+    let completePurge = async () => {};
+    if (mode === "purged") {
+      await session!.appendEntry({ key: "original", data: "Retained until original purge completes" });
+      const preview = await session!.previewPurge(), purge = f.host.storage.purge.bind(f.host.storage);
+      f.host.storage.purge = async () => { throw new Error("interrupted original purge"); };
+      await expect(session!.purge(preview)).rejects.toThrow("interrupted original purge");
+      f.host.storage.purge = purge; completePurge = () => session!.purge(preview);
+    }
+    const key = { kind: "sessions", id: session?.ref.id ?? "missing" };
+    const original = session === undefined ? undefined : (await f.runtime.store.get(key))!;
+    const missingRef = { kind: "session" as const, id: "not-yet-present", revision: 1 };
+    let armed = false, calls = 0;
+    const authority: MemoryAuthority = { ...f.options.memory.authority, authorizeAdoption: async () => {
+      if (armed && ++calls === 2) {
+        if (mode === "present") await session!.restore();
+        else if (mode === "termination-unselected") await session!.purge(await session!.previewPurge());
+        else if (mode === "termination-empty") await f.runtime.sessions.create();
+        else if (mode === "purged") await completePurge();
+        else await f.runtime.store.commit({ kind: "sessions", id: missingRef.id, expectedVersion: 0, metadata: original!.metadata });
+      }
+      return true;
+    } };
+    const reader = await open({ ...f.options, memory: { ...f.options.memory, scopes: [], authority } }); armed = true;
+    await expect(mode.startsWith("termination") ? reader.sessionTerminations({}) : reader.inspectSession({ ref: mode === "absent" ? missingRef : session!.ref }))
+      .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    expect(calls).toBe(2);
+    if (mode === "present") expect((await f.runtime.store.get(key))?.metadata).toMatchObject({ state: "active" });
+    if (mode === "purged") expect(await f.runtime.store.get(key)).toMatchObject({ version: original!.version + 1, metadata: { state: "purged", purge: { phase: "complete" } } });
+  });
+
   it.each(["active", "archived"] as const)("returns canonical %s Session state without opening or changing it", async sessionState => {
     const f = await ready(), session = await f.runtime.sessions.create();
     await f.runtime.memory.write({ ...OWNER, text: "Nonempty original", origin: "person" });

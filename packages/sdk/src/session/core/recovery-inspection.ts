@@ -1,4 +1,4 @@
-import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import type { StorageRecord } from "../../host/core/index.js";
 import type { ScopedStorageReader } from "../../runtime/core/index.js";
 import { SESSION_KIND, readPersisted } from "./records.js";
@@ -19,6 +19,7 @@ export interface SessionTerminationPage {
   readonly cursor?: string;
   readonly exhausted: boolean;
 }
+type Verified<T> = { readonly value: T; readonly verify: () => Promise<void> };
 const invalid = () => createPrologueError("STORAGE_RECONCILE_REQUIRED", "The Session has no verifiable canonical state.");
 const check = (signal?: AbortSignal) => { if (signal?.aborted) throw createPrologueError("CANCELLED", "Session inspection was cancelled."); };
 function state(record: StorageRecord) {
@@ -50,33 +51,45 @@ export function createSessionRecoveryInspection(store: ScopedStorageReader) {
   };
   return {
     async state(ref: ExactRef<"session">) { const record = await read(ref); return record === undefined ? undefined : state(record); },
-    async inspect(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<SessionInspection> {
+    async inspect(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<Verified<SessionInspection>> {
       check(input.signal);
       const ref = refOf(input.ref), record = await read(ref);
       check(input.signal);
-      if (record === undefined) return Object.freeze({ state: "absent" });
+      const result = (value: SessionInspection): Verified<SessionInspection> => Object.freeze({ value: Object.freeze(value),
+        async verify() { check(input.signal); await read(ref); check(input.signal); } });
+      if (record === undefined) return result({ state: "absent" });
       const sessionState = state(record);
-      if (sessionState === "purged") return Object.freeze({ state: "purged", termination: Object.freeze({ ...readPurgeDecision(record), version: record.version }) });
+      if (sessionState === "purged") return result({ state: "purged", termination: Object.freeze({ ...readPurgeDecision(record), version: record.version }) });
       const preview = await previewSessionPurge(store, ref.id);
       await read(ref); check(input.signal);
-      return Object.freeze({ state: "present", preview, sessionState });
+      return result({ state: "present", preview, sessionState });
     },
-    async terminations(input: { readonly limit?: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<SessionTerminationPage> {
+    async terminations(input: { readonly limit?: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<Verified<SessionTerminationPage>> {
       const limit = input.limit ?? 100;
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
         throw createPrologueError("STORAGE_KEY_INVALID", "Session inspection requires a page limit from 1 to 1000.");
-      check(input.signal);
-      const page = await store.list({ kind: SESSION_KIND, limit, ...(input.cursor === undefined ? {} : { cursor: input.cursor }) });
-      check(input.signal);
-      if (page.records.length > limit || page.cursor !== undefined && page.cursor === input.cursor)
-        throw createPrologueError("HOST_RESPONSE_INVALID", "Session inspection could not continue its bounded scan.");
+      const readPage = async () => {
+        check(input.signal);
+        const page = await store.list({ kind: SESSION_KIND, limit, ...(input.cursor === undefined ? {} : { cursor: input.cursor }) });
+        check(input.signal);
+        if (page.records.length > limit || page.cursor !== undefined && page.cursor === input.cursor)
+          throw createPrologueError("HOST_RESPONSE_INVALID", "Session inspection could not continue its bounded scan.");
+        return page;
+      };
+      const page = await readPage();
+      const observedPage = stableStringify({ records: page.records, exhausted: page.cursor === undefined });
       const items: SessionTermination[] = [];
       for (const record of page.records) {
         remember(record.id, record.version);
         if (state(record) === "purged") items.push(Object.freeze({ ...readPurgeDecision(record), version: record.version }));
       }
-      return Object.freeze({ items: Object.freeze(items), exhausted: page.cursor === undefined,
+      const value = Object.freeze({ items: Object.freeze(items), exhausted: page.cursor === undefined,
         ...(page.cursor === undefined ? {} : { cursor: page.cursor }) });
+      return Object.freeze({ value, async verify() {
+        const current = await readPage();
+        if (stableStringify({ records: current.records, exhausted: current.cursor === undefined }) !== observedPage)
+          throw createPrologueError("STORAGE_CONFLICT", "A Session metadata page changed during inspection.");
+      } });
     },
   };
 }

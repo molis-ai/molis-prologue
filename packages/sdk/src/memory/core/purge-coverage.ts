@@ -56,6 +56,7 @@ export function createMemoryPurgeCoverage(stores: { readonly memory?: Pick<Memor
       }
     }
     const final = await access.authorizePurgeInspection(permission); final(); checkMemoryCancellation(input.signal);
+    await page.verify(); current(); final(); checkMemoryCancellation(input.signal);
     const next = page.cursor !== undefined ? { phase, cursor: page.cursor } : phase === "memory" ? { phase: "memory-candidate" } : undefined;
     return freezeMemoryValue({ status: issues.length ? "needs-reconcile" : "covered", issues, exhausted: next === undefined,
       ...(next === undefined ? {} : { cursor: fixed.continuation(stableStringify(next)) }) });

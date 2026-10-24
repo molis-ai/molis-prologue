@@ -92,13 +92,14 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) });
   const pending = new Set<Promise<unknown>>();
   let closing: Promise<void> | undefined;
-  const perform = <T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, finalAuthorization = true): Promise<T> => {
+  const perform = <T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, finalAuthorization = true, verify?: (value: T) => Promise<void>): Promise<T> => {
     const combined = AbortSignal.any([stop.signal, ...(signal === undefined ? [] : [signal])]);
     const promise = (async () => {
       if (closing) throw createPrologueError("RUNTIME_NOT_READY", "This recovery inspection is closed.");
       current(combined); await authorize(); current(combined);
       const value = await work(combined);
       current(combined); if (finalAuthorization) await authorize(); current(combined);
+      if (verify !== undefined) { await verify(value); current(combined); }
       return value;
     })();
     pending.add(promise);
@@ -112,8 +113,8 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
       async list(request) { const fixed = structuredClone(request); kind(fixed.kind); return perform(undefined, () => reader.list(fixed)); },
       async readSecure(request) { const fixed = structuredClone(request); kind(fixed.kind); return perform(undefined, () => reader.readSecure(fixed)); },
     } satisfies Pick<HostStorage, "get" | "list" | "readSecure">),
-    async sessionTerminations(request) { const fixed = snapshot(request); return perform(fixed.signal, signal => sessions.terminations({ ...fixed, signal })); },
-    async inspectSession(request) { const fixed = snapshot(request); return perform(fixed.signal, signal => sessions.inspect({ ...fixed, signal })); },
+    async sessionTerminations(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessions.terminations({ ...fixed, signal }), true, result => result.verify())).value; },
+    async inspectSession(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessions.inspect({ ...fixed, signal }), true, result => result.verify())).value; },
     async inspectMemory(request) { const fixed = snapshot(request); own(fixed.identity); return perform(fixed.signal, signal => memory.inspect({ ...fixed, signal }), false); },
     async previewMemoryPurge(request) { const fixed = snapshot(request); own(fixed); return perform(fixed.signal, signal => memory.preview({ ...fixed, signal }), false); },
     async previewAdoptionCleanup(request) { const fixed = snapshot(request); own(fixed); return perform(fixed.signal, signal => memory.cleanup({ ...fixed, signal }), false); },

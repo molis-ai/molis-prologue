@@ -166,3 +166,5 @@ Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，�
 ### 离线采用清理预览（合同冻结，实现待验）
 
 M1 将沿现有有界采用扫描补充无正文的准确清理预览，仅发现当前授权范围内、原 Session 已 missing/purged 的合法旧条目；不放开管理正文读取、不自动删除。App 保留用户固定决定并调用现 identity purge，再执行整 App verifyAdoption。硬权限与版本不可配，复用现 Host/authority，用户选择归 App；见[本片合同](../../../../docs/slices/memory-strategy.md#m1-离线采用的无正文清理预览)。
+
+Session 绑定必须通过同一 assertMemoryMeta 校验为 kind=session、有效 id、revision=1 的 canonical ExactRef，字段不扩展。新 formal/candidate 输入非法时拒绝写；历史 meta 与 tombstone deletedIdentity 走同一 decoder，坏原件在预览中报 partial，不按 id 猜测选中或当不相关跳过。exact-Session 与 owner coverage 在最后授权后复核本页全部 metadata（含未选中、cleared、空页），变化报 STORAGE_CONFLICT；之后再同步复核当前权限与取消。此保证与 App hold 组合，不能当多页或跨进程原子快照。

@@ -2,6 +2,12 @@
 
 ## 单 Session 清除与 owner 归属覆盖
 
+**2026-10-25 独审后的必要修补。** 22d79b9 的公开包证明：旧 metadata 缺 revision 或公开写入 revision 2 的 Session 绑定会被当作不相关；本页最后授权等待内 metadata 变化也可能交旧完整结果。现统一收紧原 assertMemoryMeta 的 canonical Session ref 校验（含候选及 deletedIdentity），新坏输入拒绝，旧坏原件由原 decoder 报 partial/needs-reconcile，不按 id 猜选中。新 exact preview 与 owner coverage 在最终授权后，沿原 Registry 有界 metadata 页复核全部实际扫描身份/版本，包含未选中、清除及空页；变化明确 STORAGE_CONFLICT，调用方从头重取。只增加原扫描结果携带的本页复核能力，不增全局锁/epoch、循环重试、正文读取或持久账。授权/取消在复核等待后再次同步检查；承诺是每页有限复核与 App hold，不是多页或跨记录原子快照。正文 update 反例只证明版本合同，目标重新绑定的 SDK 反例不能声称已经绕过 App hold。
+
+Session inspection 原主人另保留每次 exact/termination 页的版本证明，Node 外层在最后 authorize 等待后再调用它，再复核 current/取消/close。覆盖 present/absent/purged 及 termination 页内已排除项与空页，不删除原权限检查、不启动恢复、不复制 Session 状态。Runtime shutdown 后只读 coverage 的生命周期扩大未冻结，本修补不纳入。允许沿现 Registry/Memory/Session/composition 相关文件、短合同/README、API 快照和真实 Node 回归修改；保留原独审红材料，最终构建按统筹槽顺序执行。
+
+本次修补工程证据：同一公开修复探针在原 22d 包为 6 红/6 绿，新包为 12/12；原能力探针继续 3/3。源码定向影响面 16 文件 293 项（本次各文件最后结果汇总，非全量一次运行）通过，类型/build/API/结构及精确父棘轮通过。Runtime shutdown 只读项未纳入、不计 pass；未知历史 owner 仍明确阻断，metadata coverage 不证明正文/decision 健康，跨页仍靠 App hold。原独审和首轮夹具失败日志保留。未跑全量、模型/付费网络、真实 Home、浏览器或消费 App 旅程。
+
 **2026-10-25 已冻结合同。** 沿 Memory 与 Registry 原主人补齐 Molis 清除范围与归属覆盖（App spec eb8004d）。旧 Session 原件没有 App Index 或 Session 已缺失，仍须按 canonical sessionRef 找到；纯 source/evidence 关联不属于选择。项目清除须证明全部现存 Memory/候选元数据 owner 都在可信 App 关系投影中；无法归属的历史原件明确 needs-reconcile，不猜项目或逆 hash。
 
 原 bindMemory.previewPurge 增加互斥 selection={kind:"session",sessionRef,operationId}；原 scope/owner/sessionRef 模式不变。MemoryPurgeOptions 可带同一 selection，同时必须给精确 identity、原 domain expectedVersion、子 operationId。新 authorizePurgeInspection/assertPurgeInspectionCurrent 明确区分 session-preview、session-purge、owner-coverage；缺任一口在扫描前拒绝。实际删除仍经原逐 entry policy/authority、owner 队列、domain version 和 Registry/Host CAS，selection 仅供受限 delete 授权，不授创建/修改/接受权限。交付及提交前同步复核撤权和取消。

@@ -1,5 +1,5 @@
 import { DEFAULT_MEMORY_CONTENT_LIMITS, snapshotMemoryContent } from "./content.js";
-import { createPrologueError, mintRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, validateExactRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type { MemoryClassification } from "./policy.js";
 import { assertStoredBusinessIdentity } from "./business-key.js";
 
@@ -325,7 +325,12 @@ export function assertMemoryMeta(meta: MemoryMeta): void {
   short(meta.kind, "kind");
   short(meta.source, "source");
   short(meta.namespace, "namespace");
-  if (meta.sessionRef !== undefined && (meta.sessionRef.kind !== "session" || typeof meta.sessionRef.id !== "string" || !meta.sessionRef.id)) fail("sessionRef must identify a Session.");
+  if (meta.sessionRef !== undefined) {
+    try {
+      if (validateExactRef(meta.sessionRef, "session").revision !== 1
+        || Object.keys(meta.sessionRef).some(key => !["kind", "id", "revision"].includes(key))) throw new Error();
+    } catch { fail("sessionRef must be a canonical Session reference."); }
+  }
   if (meta.classification !== undefined) {
     const classification = meta.classification;
     if (classification === null || typeof classification !== "object" || Array.isArray(classification)) fail("classification must be an object.");

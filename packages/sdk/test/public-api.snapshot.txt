@@ -11983,6 +11983,7 @@ export interface RegistryStore<T> {
         })[];
         readonly exhausted: boolean;
         readonly cursor?: string;
+        verify(): Promise<void>;
     }>;
     retire(scope: RegistryScope, id: string, version: number): Promise<void>;
     purge(scope: RegistryScope, id: string, version: number, options?: {

@@ -187,6 +187,8 @@ export class MemoryPurgePreview<T extends Value> {
       result.assertSession();
     }
     const final = await this.access.authorizePurgeInspection(permission);
+    entries(); current(); final(); checkMemoryCancellation(input.signal);
+    await page.verify();
     entries(); current(); final(); for (const result of results) result.assertSession(); checkMemoryCancellation(input.signal);
     return freezeMemoryValue({ outcome: issues.length ? "partial" : "completed", items: results.map(result => result.item), issues,
       exhausted: page.exhausted, ...(page.cursor === undefined ? {} : { cursor: fixed.continuation(page.cursor) }) });
