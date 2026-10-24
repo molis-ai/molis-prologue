@@ -862,6 +862,7 @@ export type {
   MemoryInput,
   MemoryChange,
   MemoryMutationOptions,
+  MemoryPurgeOptions,
   MemoryReadOptions,
   MemoryContextItem,
   MemoryStandaloneBinding,

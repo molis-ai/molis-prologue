@@ -46,14 +46,29 @@ async function disk(maxInputRecords = 1000) {
 }
 function watchStorage(host: ReturnType<typeof createNodeHost>) {
   const seen: { operation: string; kind: string; id?: string }[] = [];
-  for (const operation of ["get", "readSecure", "list", "commit", "purge"] as const) {
+  for (const operation of ["get", "readSecure", "list", "commit", "remove", "purge"] as const) {
     const original = host.storage[operation].bind(host.storage);
     Object.assign(host.storage, { [operation]: (input: { kind: string; id?: string }) => {
       seen.push({ operation, kind: input.kind, ...(input.id === undefined ? {} : { id: input.id }) });
       return (original as (input: unknown) => unknown)(input);
     } });
   }
+  const commitBatch = host.storage.commitBatch.bind(host.storage);
+  host.storage.commitBatch = inputs => {
+    seen.push({ operation: "commitBatch", kind: "batch" });
+    return commitBatch(inputs);
+  };
   return seen;
+}
+
+/** Exact lookup reads one input book, bounded by this same Session's metadata checks. */
+function locationReads(sessionId: string) {
+  return [
+    { operation: "get", kind: "prologue.input-location~sessions", id: sessionId },
+    { operation: "get", kind: "prologue.input-location~inputs", id: sessionId },
+    { operation: "readSecure", kind: "prologue.input-location~inputs", id: sessionId },
+    { operation: "get", kind: "prologue.input-location~sessions", id: sessionId },
+  ];
 }
 
 describe("exact Session input location (real Node + HTTP)", () => {
@@ -97,9 +112,7 @@ describe("exact Session input location (real Node + HTTP)", () => {
     expect(await restored.locateInput(withdrawn.steerId)).toEqual({ ...wanted, inputId: withdrawn.steerId });
     expect(await restored.locateInput(unkeyed.steerId)).toBeUndefined();
     expect(await restored.locateInput("absent")).toBeUndefined();
-    expect(seen).toHaveLength(8);
-    expect(seen.every(row => ["get", "readSecure"].includes(row.operation) && row.kind.endsWith("~inputs"))).toBe(true);
-    expect(new Set(seen.map(row => row.id)).size).toBe(1);
+    expect(seen).toEqual(Array.from({ length: 4 }, () => locationReads(session.ref.id)).flat());
     const receipts = projectInputReceipts(await restored.replay(started.run.ref));
     expect(receipts.find(row => row.steerId === kept.steerId)).toMatchObject({ state: "read", source: "person", acceptedAtMs: expect.any(Number) });
     expect(receipts.find(row => row.steerId === withdrawn.steerId)?.state).toBe("withdrawn");
@@ -142,21 +155,43 @@ describe("exact Session input location (real Node + HTTP)", () => {
     expect(await session.locateInput(old.inputId)).toBeUndefined();
     expect(await session.locateInput(other.inputId)).toBeUndefined();
     expect(await session.locateInput("missing")).toBeUndefined();
-    expect(seen.every(row => row.operation === "get" || row.operation === "readSecure")).toBe(true);
-    await session.archive();
+    expect(seen).toEqual(Array.from({ length: 3 }, () => locationReads(session.ref.id)).flat());
+    const stale = (await runtime.sessions.open(session.ref))!;
+    await session.archive(); seen.length = 0;
+    await expect(stale.knownInputKeys()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    expect(seen).toEqual(locationReads(session.ref.id).slice(0, 1));
+    seen.length = 0;
     expect(await session.locateInput(current.inputId)).toEqual({ state: "withdrawn", inputId: current.inputId });
+    expect(seen).toEqual(locationReads(session.ref.id));
     await session.purge(await session.previewPurge()); seen.length = 0;
     await expect(session.locateInput(current.inputId)).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    await expect(session.inputQueue()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    await expect(session.knownInputKeys()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
     expect(seen).toEqual([]);
+  });
+
+  it("refreshes an archived handle after another handle restores the Session before reading known keys", async () => {
+    const { runtime, host } = await (await disk()).open();
+    const session = await runtime.sessions.create();
+    await session.queueInput({ text: "kept original", key: "kept-key" });
+    const expected = await session.knownInputKeys();
+    expect(expected.has("kept-key")).toBe(true);
+    await session.archive();
+    const other = (await runtime.sessions.open(session.ref))!;
+    await other.restore();
+    const seen = watchStorage(host);
+    expect(await session.knownInputKeys()).toEqual(expected);
+    expect(seen).toEqual(locationReads(session.ref.id));
   });
 
   it("propagates an InputBook read failure without writes or a history fallback", async () => {
     const { runtime, host } = await (await disk()).open();
     const session = await runtime.sessions.create(), queued = await session.queueInput({ text: "held" });
-    const seen = watchStorage(host), get = host.storage.get.bind(host.storage);
+    const get = host.storage.get.bind(host.storage);
     host.storage.get = input => input.kind.endsWith("~inputs") ? Promise.reject(new Error("storage read failed")) : get(input);
+    const seen = watchStorage(host);
     await expect(session.locateInput(queued.inputId)).rejects.toThrow("storage read failed");
-    expect(seen).toEqual([]);
+    expect(seen).toEqual(locationReads(session.ref.id).slice(0, 2));
   });
 
   it("keeps an old carried record with no Run identity unknown", async () => {
@@ -177,6 +212,6 @@ describe("exact Session input location (real Node + HTTP)", () => {
     const next = await rig.open(), restored = (await next.runtime.sessions.open(session.ref))!;
     const seen = watchStorage(next.host);
     expect(await restored.locateInput(queued.inputId)).toBeUndefined();
-    expect(seen.map(row => row.operation)).toEqual(["get", "readSecure"]);
+    expect(seen).toEqual(locationReads(session.ref.id));
   });
 });

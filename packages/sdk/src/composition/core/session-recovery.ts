@@ -22,6 +22,21 @@ function answerInput(question: Pending, settled: PendingSettlement): string {
 
 const finished = (state: string): boolean => state === "succeeded" || state === "failed" || state === "cancelled";
 
+/**
+ * 停放时这一跑绑着的那一步还归它：还在、没结束、代次没变（交接、改派、取消、重试都会加一）。同步，读的是板此刻的样子。
+ */
+function assertStepHeld(boards: TaskBoardStore, step: NonNullable<RunRecoveryView["parked"]>["step"]): void {
+  if (step === undefined) return;
+  const node = boards.refs().some(ref => ref.id === step.board.id)
+    ? boards.get(step.board).nodes.find(one => one.id === step.node) : undefined;
+  if (node === undefined || finished(node.state)) {
+    throw createPrologueError("TASKBOARD_CONFLICT", "The step this run held is gone or has ended; the answer was not taken.");
+  }
+  if (node.generation !== step.generation) {
+    throw createPrologueError("TASKBOARD_STALE_GENERATION", "The step this run held has changed hands; the answer was not taken.");
+  }
+}
+
 /** Connect owners; never create a second Run or Effect ledger. */
 export function sessionRecovery(input: {
   readonly store: ScopedStorage;
@@ -134,21 +149,6 @@ export function sessionRecovery(input: {
     }
   };
 
-  /**
-   * 停放时这一跑绑着的那一步还归它：还在、没结束、代次没变（交接、改派、取消、重试都会加一）。同步，读的是板此刻的样子。
-   */
-  const assertStepHeld = (step: NonNullable<RunRecoveryView["parked"]>["step"]): void => {
-    if (step === undefined) return;
-    const node = input.boards.refs().some(ref => ref.id === step.board.id)
-      ? input.boards.get(step.board).nodes.find(one => one.id === step.node) : undefined;
-    if (node === undefined || finished(node.state)) {
-      throw createPrologueError("TASKBOARD_CONFLICT", "The step this run held is gone or has ended; the answer was not taken.");
-    }
-    if (node.generation !== step.generation) {
-      throw createPrologueError("TASKBOARD_STALE_GENERATION", "The step this run held has changed hands; the answer was not taken.");
-    }
-  };
-
   return {
     async inspect(session: ExactRef<"session">): Promise<SessionRecoveryReport> {
       input.assertReady();
@@ -243,7 +243,7 @@ export function sessionRecovery(input: {
         const parked = view.parked;
         const outcome = await input.effects.pendings.answer(pendingRef, answer, await input.readClock(), {
           assertBeforeAnswer: () => {
-            assertStepHeld(parked.step);
+            assertStepHeld(input.boards, parked.step);
             assertBeforeAnswer(options);
           },
         });

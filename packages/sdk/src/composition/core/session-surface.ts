@@ -88,6 +88,16 @@ interface SessionSurfaceDeps {
 }
 
 export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
+  const bindPack = (pack: ScenarioPack, options: Pick<Parameters<typeof bindSessionPack>[0], "executors" | "parameterBranches">): SessionPackBinding =>
+    bindSessionPack({
+      packs: deps.packs,
+      characters: deps.characters,
+      skillRefOf: deps.skillRefOf,
+      providedExecutorNames: deps.providedExecutorNames,
+      pack,
+      executors: options.executors,
+      parameterBranches: options.parameterBranches,
+    });
   return {
     inspectRecovery: deps.recovery.inspect,
     recoverRun: deps.recovery.close,
@@ -260,15 +270,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       const binding =
         wanted === undefined
           ? undefined
-          : bindSessionPack({
-              packs: deps.packs,
-              characters: deps.characters,
-              skillRefOf: deps.skillRefOf,
-              providedExecutorNames: deps.providedExecutorNames,
-              pack: wanted,
-              executors: options.executors,
-              parameterBranches: options.parameterBranches,
-            });
+          : bindPack(wanted, options);
       const session = await createSession(deps.sessionDeps(), options);
       deps.knownSessions.add(session.ref.id);
       if (binding !== undefined) {
@@ -303,15 +305,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
          * 先把依赖全部准备好，成功才替换这一条对**下一次 Run** 的绑定。
          * 失败走 `bindSessionPack` 的回滚，原绑定和其他会话一个字不改。
          */
-        const binding = bindSessionPack({
-          packs: deps.packs,
-          characters: deps.characters,
-          skillRefOf: deps.skillRefOf,
-          providedExecutorNames: deps.providedExecutorNames,
-          pack: options.pack,
-          executors: options.executors,
-          parameterBranches: options.parameterBranches,
-        });
+        const binding = bindPack(options.pack, options);
         deps.sessionPacks.set(session.ref.id, binding);
       }
       return session;

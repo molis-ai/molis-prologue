@@ -433,6 +433,7 @@ function makeSession(
   });
   /** Recheck after I/O too: a cached body cannot escape after permanent termination. */
   const read = async <T>(work: () => Promise<T>): Promise<T> => {
+    assertNotPurged("read");
     const current = deps.lifecycle.capture(ref);
     await refresh();
     const result = await work();
@@ -598,7 +599,7 @@ function makeSession(
     }
   };
 
-  const queued = new SessionInputQueue(seed, deps, serialize, () => Promise.allSettled(pendingCommits.values()), assertActive, assertNotPurged);
+  const queued = new SessionInputQueue(seed, deps, serialize, read, () => Promise.allSettled(pendingCommits.values()), assertActive, assertNotPurged);
   const intent = new SessionIntent(seed, deps, assertActive, commitPersisted);
   const annotations = new SessionAnnotations(seed, deps, assertNotPurged, knowsRun, commitPersisted);
   return {
@@ -649,9 +650,6 @@ function makeSession(
     },
 
     ...queued.surface,
-    inputQueue: () => read(queued.surface.inputQueue),
-    locateInput: (id) => read(() => queued.surface.locateInput(id)),
-    knownInputKeys: () => read(queued.surface.knownInputKeys),
 
     async startRun(start: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[] }): Promise<Run> {
       const stillCurrent = deps.lifecycle.capture(ref);
@@ -742,14 +740,7 @@ function makeSession(
            */
           if (state !== "active" || purging || !stillCurrent()) {
             if (!seed.ephemeral) {
-              const id = runRecordId(seed.id, runRef.id);
-              const written = await deps.store.get({ kind: RUN_KIND, id });
-              if (written !== undefined) {
-                if (!written.tombstoned) {
-                  await deps.store.remove({ kind: RUN_KIND, id, expectedVersion: written.version });
-                }
-                await deps.store.purge({ kind: RUN_KIND, id });
-              }
+              await abandonRunStart(deps.store, seed.id, runRef.id);
             }
             throw createPrologueError(
               "SESSION_NOT_ACTIVE",

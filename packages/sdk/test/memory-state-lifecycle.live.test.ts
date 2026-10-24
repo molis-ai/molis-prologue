@@ -588,10 +588,17 @@ describe("explicit expired memory renewal", () => {
     await session.purge(await session.previewPurge());
     await expect(manager.memory.renew(entry.ref, now + 100, condition(entry, "purged-session"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     const removed = await runtime.memory.remove(entry.ref, condition(entry, "remove"));
+    // A mutation authorizes the purged Session's retained identity before inspecting its tombstone.
+    // An unrelated tombstone independently retains the original not-found/no-reconstruction contract.
+    const unrelated = await runtime.memory.write({ ...input("unrelated expired memory"), meta: { expiresAtMs: now + 1 } });
+    now += 2;
+    const unrelatedRemoved = await runtime.memory.remove(unrelated.ref, condition(unrelated, "remove-unrelated"));
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async request => { writes++; return commit(request); };
-    await expect(runtime.memory.renew(entry.ref, now + 100, condition(removed, "removed"))).rejects.toMatchObject({ code: "MEMORY_NOT_FOUND" });
-    expect(writes).toBe(0); expect(await runtime.memory.get(entry.ref)).toBeUndefined();
+    await expect(runtime.memory.renew(entry.ref, now + 100, condition(removed, "removed"))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(await runtime.memory.get(entry.ref)).toBeUndefined();
+    await expect(runtime.memory.renew(unrelated.ref, now + 100, condition(unrelatedRemoved, "removed-unrelated"))).rejects.toMatchObject({ code: "MEMORY_NOT_FOUND" });
+    expect(await runtime.memory.get(unrelated.ref)).toBeUndefined(); expect(writes).toBe(0);
   });
 
   it("denies new renewal checks until every queued Session transition has settled", async () => {

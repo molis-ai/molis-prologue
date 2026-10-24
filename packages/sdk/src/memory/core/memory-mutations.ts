@@ -2,11 +2,11 @@ import { checkEncodedMemoryContent, snapshotMemoryContent } from "./content.js";
 import { createPrologueError,isPrologueError,mintRef,stableStringify,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest } from "./access.js";
 import {
-assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
+assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,assertMemoryPurge,checkMemoryCancellation,freezeMemoryValue,
 isUncommittedMemoryMutation,memoryMutationConflict,
 type MemoryChange,type MemoryCommand,
 type MemoryDeletedIdentity,
-type MemoryEntry,type MemoryInput,type MemoryMutationOptions
+type MemoryEntry,type MemoryInput,type MemoryMutationOptions,type MemoryPurgeOptions
 } from "./memory-record.js";
 import { MemoryRecords,type Held } from "./memory-storage.js";
 import { assertMemoryWriteMode, businessMemoryId } from "./business-key.js";
@@ -50,7 +50,7 @@ export class MemoryMutations {
       }
       return true;
     };
-    const found = await this.records.reread(ref);
+    const found = await this.records.reread(ref, command.kind === "remove" || command.kind === "purge");
     if (found === undefined) throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
     const action = command.kind === "remove" || command.kind === "purge" ? "delete" : this.action;
     const deactivating = command.kind === "pause" || command.kind === "disable";
@@ -283,22 +283,23 @@ export class MemoryMutations {
         return entry;
     });
   }
-    async purge(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<void> {
+    async purge(ref: ExactRef<"memory">, options: MemoryPurgeOptions): Promise<void> {
       await this.purgeResult(ref, options);
     }
 
-    async purgeResult(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<
+    async purgeResult(ref: ExactRef<"memory">, options: MemoryPurgeOptions): Promise<
       { readonly status: "completed"; readonly version: number } | { readonly status: "already-absent" }
     > {
       this.access.assertManagement();
       ref = fixedMemoryRef(snapshotMemoryContent(ref, this.access.contentLimits));
       options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
-      assertMemoryMutation(options);
+      assertMemoryPurge(options);
       options = { ...options };
       return this.records.enqueueCreation(async () => {
-        assertMemoryMutation(options);
+        assertMemoryPurge(options);
         // 物理清除后的重试没有目标正文可再删除；不据此声称旧写入成功。
-        const current = await this.records.reread(ref);
+        const current = options.identity === undefined ? await this.records.reread(ref, true)
+          : (await this.records.readScoped(ref, options.identity, { deleting: true, ...(options.signal === undefined ? {} : { signal: options.signal }) })).held;
         if (current === undefined) return { status: "already-absent" } as const;
         const entry = await this.mutate(ref, { kind: "purge" }, options);
         const committed = this.records.held.get(ref.id)!;

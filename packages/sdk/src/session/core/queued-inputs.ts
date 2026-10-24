@@ -26,6 +26,7 @@ export class SessionInputQueue {
   constructor(private readonly seed: { id: string; ephemeral: boolean },
     private readonly deps: { store: ScopedStorage; host: Pick<PrologueHost, 'readClock'>; newId: () => string; assertMutable?: () => void; inputLimits?: InputQueueLimits },
     private readonly serialize: <T>(work: () => Promise<T>) => Promise<T>,
+    private readonly read: <T>(work: () => Promise<T>) => Promise<T>,
     private readonly settlePending: () => Promise<unknown>,
     private readonly assertActive: () => void, private readonly assertNotPurged: (what: string) => void) { this.inputLimits = deps.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS; }
   replaceEphemeral(records: readonly InputRecord[]): void { this.ephemeralInputs = { ...this.ephemeralInputs, records }; }
@@ -60,17 +61,21 @@ export class SessionInputQueue {
     },
     inputQueue: async () => {
       this.assertNotPurged("read");
-      await this.settlePending();
-      return inputQueueView(await this.readInputs());
+      return this.read(async () => {
+        await this.settlePending();
+        return inputQueueView(await this.readInputs());
+      });
     },
     locateInput: async (inputId: string) => {
       this.assertNotPurged("read");
       if (typeof inputId !== "string" || inputId.length < 1) {
         throw createPrologueError("SESSION_INPUT_INVALID", "An input location needs a non-empty input id.");
       }
-      await this.settlePending();
-      this.assertNotPurged("read");
-      return locateInput(await this.readInputs(), inputId);
+      return this.read(async () => {
+        await this.settlePending();
+        this.assertNotPurged("read");
+        return locateInput(await this.readInputs(), inputId);
+      });
     },
     withdrawQueuedInput: async (inputId: string) => {
       this.assertActive();
@@ -97,9 +102,12 @@ export class SessionInputQueue {
       });
     },
     knownInputKeys: async () => {
-      this.assertActive();
-      await this.settlePending();
-      return knownKeys((await this.readInputs()).records);
+      this.assertNotPurged("read");
+      return this.read(async () => {
+        this.assertActive();
+        await this.settlePending();
+        return knownKeys((await this.readInputs()).records);
+      });
     },
   };
 }

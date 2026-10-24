@@ -3,9 +3,9 @@ import { createPrologueError, stableStringify, mintRef, validateExactRef, type E
 import {
   assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation,
   type MemoryApproval, type MemoryChange, type MemoryEntry, type MemoryMeta,
-  type MemoryMutationOptions, type MemoryScope, type MemoryStoreOwner,
+  type MemoryMutationOptions, type MemoryPurgeOptions, type MemoryScope, type MemoryStoreOwner,
 } from "./memory.js";
-import { assertMemoryChange, isUncommittedMemoryMutation } from "./memory-record.js";
+import { assertMemoryChange, assertMemoryPurge, isUncommittedMemoryMutation } from "./memory-record.js";
 
 import { CandidateRecords, candidateView as view, assertCandidateDecision, decodeCandidateRow, type CandidateBoxInput, type StoredCandidate } from "./candidate-records.js";
 import { CandidatePromotion } from "./promotion.js";
@@ -63,7 +63,7 @@ export interface CandidateBox {
   expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
   /** Stops future writes from the reserved decision; historical submission may remain unknown. */
   reconcileDecision(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<CandidateDecisionReceipt>;
-  purge(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<void>;
+  purge(ref: ExactRef<"memory-candidate">, options: MemoryPurgeOptions): Promise<void>;
 }
 
 function settlementChange(row: StoredCandidate, requested: MemoryChange, entry: MemoryEntry | undefined,
@@ -357,14 +357,15 @@ class CandidateView implements CandidateBox {
     async purge(...args: Parameters<CandidateBox["purge"]>): Promise<void> {
       let [ref, options] = args;
       this.access.assertManagement();
-      ref = snapshotMemoryContent(ref, this.access.contentLimits);
+      ref = validateExactRef(snapshotMemoryContent(ref, this.access.contentLimits), "memory-candidate");
+      if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A candidate purge needs its canonical reference.");
       options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
-      assertMemoryMutation(options); options = { ...options };
+      assertMemoryPurge(options); options = { ...options };
       return this.records.enqueue(async () => {
         this.access.assertManagement();
-        assertMemoryMutation(options);
-        if (!this.records.held.has(ref.id)) return;
-        const row = await this.records.load(ref);
+        assertMemoryPurge(options);
+        const row = await this.records.readForDeletion(ref, options.identity, options.signal);
+        if (row === undefined) return;
         if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before purge.");
         if (row.state === "pending" && row.decision !== undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That pending decision must be settled before purge.");
         const at = this.records.at(row), guard = this.guardFor(row, "delete");

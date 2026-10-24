@@ -7,6 +7,7 @@ import { assertMemorySourceIdentities, assertMemorySourceRefs, candidateCreation
 import type { MemoryPromotionLatch } from "./promotion.js";
 import type { MemoryExtractor } from "./formation.js";
 import type { ScopedCandidate } from "./candidates.js";
+import { legacyCandidateRow } from "./legacy-memory.js";
 
 export const CANDIDATE_ROW_SHAPE = 5;
 const ROW_VERSION = 1;
@@ -253,6 +254,30 @@ export class CandidateRecords {
       }
     }
     return row;
+  };
+  /** Explicit deletion alone can inspect old terminal reservations; ordinary reads stay strict. */
+  readForDeletion = async (ref: ExactRef<"memory-candidate">, identity?: { readonly scope: MemoryScope; readonly owner: string },
+    signal?: AbortSignal): Promise<StoredCandidate | undefined> => {
+    const known = this.held.get(ref.id), location = identity ?? known;
+    if (location === undefined) return undefined;
+    if (known !== undefined && (known.scope !== location.scope || known.owner !== location.owner)) {
+      throw createPrologueError("MEMORY_SCOPE_DENIED", "That candidate is outside this scope.");
+    }
+    if (this.input.store === undefined) return known;
+    checkMemoryCancellation(signal);
+    const stored = await this.input.store.get(this.scopeOf(location.scope, location.owner), ref.id, ROW_VERSION);
+    checkMemoryCancellation(signal);
+    if (stored === undefined) {
+      if (this.held.get(ref.id) !== known) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
+      this.held.delete(ref.id); this.versions.delete(ref.id); return undefined;
+    }
+    const decoded = await legacyCandidateRow(stored, { ...location, id: ref.id, appId: this.input.appId });
+    if (decoded.needsReconcile) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That pending legacy decision must be reconciled before deletion.");
+    if ((this.versions.get(ref.id) ?? 0) > stored.at || (this.held.get(ref.id)?.version ?? 0) > decoded.value.version) {
+      throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
+    }
+    this.remember(decoded.value, stored.at);
+    return decoded.value;
   };
   /** Creation has a stable id even before this owner has hydrated that scope. */
   readCreation = async (scope: MemoryScope, owner: string, id: string): Promise<StoredCandidate | undefined> => {
