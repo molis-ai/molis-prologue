@@ -70,3 +70,5 @@ export { freezeMemoryPromotion } from "./promotion.js";
 export type { MemoryReadSnapshot } from "./memory-read.js";
 
 export type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupItem, MemoryAdoptionCleanupPage } from "./adoption-cleanup.js";
+
+export type { MemoryPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "./purge-preview.js";

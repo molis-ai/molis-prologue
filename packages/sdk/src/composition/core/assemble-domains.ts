@@ -12,6 +12,7 @@ import {
   createMemoryAdoptionVerifier,
   type MemoryAdoptionInput,
   type MemoryAdoptionCleanupInput,
+  type MemoryPurgePreviewInput,
   type MemoryAdoptionVerificationInput,
   createMemoryAccess,
   createMemoryStoreOwner,
@@ -117,6 +118,9 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       adoptStorage: (request: MemoryAdoptionInput) => request !== null && typeof request === "object"
         && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
         ? memoryOwner.adoptStorage(request, access) : candidateOwner.adoptStorage(request, access),
+      previewPurge: (request: MemoryPurgePreviewInput) => request !== null && typeof request === "object"
+        && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
+        ? memoryOwner.previewPurge(request, access) : candidateOwner.previewPurge(request, access),
       previewAdoptionCleanup: (request: MemoryAdoptionCleanupInput) => request !== null && typeof request === "object"
         && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
         ? memoryOwner.previewAdoptionCleanup(request, access) : candidateOwner.previewAdoptionCleanup(request, access),

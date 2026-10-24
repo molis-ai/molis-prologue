@@ -1,3 +1,4 @@
+import type { MemoryPurgePreviewInput, MemoryPurgePreviewPage } from "../../memory/core/index.js";
 import type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupPage } from "../../memory/core/index.js";
 import type { MemoryAdoptionInput, MemoryAdoptionPage, MemoryAdoptionVerificationInput, MemoryAdoptionVerification } from "../../memory/core/index.js";
 import type { AgentMemoryControl } from "../../agent/core/index.js";
@@ -372,6 +373,8 @@ export interface Runtime {
   bindMemory(context: MemoryCallerContext): {
     readonly memory: MemoryStore;
     readonly candidates: CandidateBox;
+    /** Online, body-free deletion identities. A page is not a snapshot or permission to purge. */
+    previewPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
     /** Explicit offline maintenance; stop all writers and reopen the Runtime afterward. */
     adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
     /** Read-only targets for a subsequent explicit, version-bound deletion decision. */

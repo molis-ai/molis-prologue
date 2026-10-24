@@ -3,9 +3,9 @@ import { checkMemoryCancellation, freezeMemoryValue, type MemoryRowStore, type M
 import type { MemoryAccess, MemoryAccessRequest } from "./access.js";
 import type { MemoryAdoptionRecord } from "./adoption.js";
 import type { LegacyMemoryRow } from "./legacy-memory.js";
-import { normalizeAdoptionScan, scanAdoptionPage, type MemoryAdoptionScanInput } from "./adoption-scan.js";
+import { normalizeMemoryScan, scanMemoryPage, type MemoryScopeScanInput } from "./scope-scan.js";
 
-export type MemoryAdoptionCleanupInput = MemoryAdoptionScanInput;
+export type MemoryAdoptionCleanupInput = MemoryScopeScanInput;
 export interface MemoryAdoptionCleanupItem {
   readonly ref: MemoryAdoptionRecord["ref"];
   readonly expectedVersion: number;
@@ -31,7 +31,7 @@ export class MemoryAdoptionCleanup<T extends object> {
     private readonly decode: (row: MemoryStoredRow, scope: { scope: MemoryScope; owner: string }) => Promise<LegacyMemoryRow<T>>) {}
 
   async run(request: MemoryAdoptionCleanupInput, enqueue: <V>(work: () => Promise<V>) => Promise<V>): Promise<MemoryAdoptionCleanupPage> {
-    const fixed = normalizeAdoptionScan(request, this.access, "cleanup");
+    const fixed = normalizeMemoryScan(request, this.access, "cleanup");
     return enqueue(() => this.preview(fixed));
   }
 
@@ -47,7 +47,7 @@ export class MemoryAdoptionCleanup<T extends object> {
       request, at: row.at, assertSession: session.assertCurrent };
   }
 
-  private async preview(fixed: ReturnType<typeof normalizeAdoptionScan>): Promise<MemoryAdoptionCleanupPage> {
+  private async preview(fixed: ReturnType<typeof normalizeMemoryScan>): Promise<MemoryAdoptionCleanupPage> {
     const { input, cursor, query } = fixed, permission = { scope: input.scope, owner: input.owner, filter: {} };
     await this.access.authorizeManagement(permission);
     if (this.access.observeSession === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Cleanup preview requires canonical Session observation.");
@@ -56,7 +56,7 @@ export class MemoryAdoptionCleanup<T extends object> {
     const results: CleanupResult[] = [], issues: { code: string }[] = [];
     try {
       checkMemoryCancellation(input.signal);
-      const { page, scope } = await scanAdoptionPage(this.store, fixed);
+      const { page, scope } = await scanMemoryPage(this.store, fixed);
       for (const row of page.rows) {
         checkMemoryCancellation(input.signal);
         let decoded: LegacyMemoryRow<T>;

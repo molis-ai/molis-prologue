@@ -5,7 +5,7 @@ import type { MemoryClassification } from "./policy.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import type { MemoryAccess, MemoryAccessRequest } from "./access.js";
 import type { LegacyMemoryRow } from "./legacy-memory.js";
-import { normalizeAdoptionScan, scanAdoptionPage } from "./adoption-scan.js";
+import { normalizeMemoryScan, scanMemoryPage } from "./scope-scan.js";
 
 /** App classification receives no stored body, evidence or previous operation input. */
 export interface MemoryAdoptionRecord {
@@ -65,7 +65,7 @@ export class MemoryAdoption<T extends { id: string; version: number; meta?: Memo
     const fields = memoryDataFields(request, 7);
     if (typeof fields.classify !== "function") invalid();
     const { classify, ...data } = fields;
-    return { ...normalizeAdoptionScan(data, this.access, "adopt"), classify };
+    return { ...normalizeMemoryScan(data, this.access, "adopt"), classify };
   }
 
   private async convert(stored: MemoryStoredRow, input: MemoryAdoptionInput): Promise<{ item: MemoryAdoptionItem; request: MemoryAccessRequest; at: number }> {
@@ -130,7 +130,7 @@ export class MemoryAdoption<T extends { id: string; version: number; meta?: Memo
     const scope = { kind: "owner" as const, id: `${input.scope}-${encodeMemoryOwner(input.owner)}` };
     let page: Awaited<ReturnType<NonNullable<MemoryRowStore["scan"]>>>;
     try {
-      ({ page } = await scanAdoptionPage(this.store, { input, query, cursor, limit }));
+      ({ page } = await scanMemoryPage(this.store, { input, query, cursor, limit }));
     } catch (error) {
       if (!isPrologueError(error) || error.code !== "CANCELLED") throw error;
       await this.access.authorizeManagement(permission); return cancelledPage();

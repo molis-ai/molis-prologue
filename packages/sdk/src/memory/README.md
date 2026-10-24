@@ -107,6 +107,14 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 
 `memory-context` 事件区分 prepared、not-dispatched、dispatched-or-unknown 与 response-observed，包含引用、计数基础及消息位置，不含正文；它不证明模型在推理中采用记忆。第三方 loop/Harness 与自动携带记忆的组合目前明确不可用，不影响关闭记忆的原组合；App 摘要器内部自行出网不属于父 Run 网络门的证明范围。详见 [S3-B 短合同](../../../../docs/slices/memory-strategy.md#s3-bcontext-的记忆关联与实际包装计数)。
 
+## 在线无正文删除预览
+
+`bindMemory(managementContext).previewPurge({ kind, scope, owner, sessionRef?, limit?, cursor?, signal? })` 以现有管理范围许可和逐项 delete 授权有界枚举 canonical 删除身份；包括绑定 missing/purged Session、普通管理列表不可见的原件。只交 ref、原版本、范围身份、原状态及 canonical sessionRef，候选另交现存 eventId/version；候选 sources 为 null 表示没有持久来源身份，不能推断无来源，正式条目的来源仍由 App 原主人维护。不返回正文、origin、通用 meta 或 evidence，不放宽 manage-read，也不借用离线采用权限。可选单个 sessionRef 只匹配严格解码后的 canonical 绑定；不匹配者不要求 delete 授权也不交身份，evidence 引用不能命中。未知/坏行仍 partial，cursor 绑定原筛选，换 Session 拒绝。
+
+未知形状、损坏身份和未决 reservation 不构造清理项；partial/cancelled/错误不得作为完整范围，最终 exhausted 不能覆盖前页问题。每页复核原 at、当前授权与原 Session proof，Session ABA 及条目变化拒绝，取消不前进 cursor、零写入。预览不是授权令牌或跨页快照；App 先停住相关写入并固定完整 owner 范围，保存原决定，再用既有 purge/原版本执行。无可信个人/Character 项目归属仍未解决，SDK 不猜项目映射。详见[在线预览短合同](../../../../docs/slices/memory-strategy.md#在线无正文删除预览)。
+
+现有 Host/authority 可替换，config.memory.limits 控制页与扫描上限；原身份、当前 delete 权限、取消、无正文和 CAS 不能配置掉。范围选择、跨页累计、项目 hold、确认和重试由消费 App 提供；没有新存储形状、Host 协议、槽或全局锁。
+
 ## 显式离线采用
 
 旧条目绑定的 Session 已 missing/purged 时，管理读及格式采用仍拒绝；现 `memory.purge` / `candidates.purge` 可用 `MemoryPurgeOptions.identity: { scope, owner }` 精确定位既存删除决定，在同一删除队列内严格解码旧形状并按原版本/at、当前 delete 许可及 CAS 清除。定位不授予权限，不放宽普通 hydrate/list/get，不返回正文；未决旧 reservation 与身份不明墓碑仍不可删。详见[永久清除短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的原决定恢复)。
