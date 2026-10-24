@@ -48,6 +48,16 @@ function barrier() {
 }
 
 describe("offline recovery inspection through public Node entry points", () => {
+  it.each(["active", "archived"] as const)("returns canonical %s Session state without opening or changing it", async sessionState => {
+    const f = await ready(), session = await f.runtime.sessions.create();
+    await f.runtime.memory.write({ ...OWNER, text: "Nonempty original", origin: "person" });
+    if (sessionState === "archived") await session.archive();
+    const preview = await session.previewPurge(); await f.stop(); const before = bytes(f.root);
+    const reader = await open(f.options);
+    expect(await reader.inspectSession({ ref: session.ref })).toEqual({ state: "present", preview, sessionState });
+    await reader.close(); expect(bytes(f.root)).toEqual(before);
+  });
+
   it("requires the synchronous App barrier before reading or creating anything", async () => {
     const f = await ready(); await f.stop(); const before = bytes(f.root);
     const { assertCurrent: _current, ...without } = f.options;
@@ -145,7 +155,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect(await restored.inspectMemory({ ref: entry.ref, identity: OWNER })).toMatchObject({ state: "present", target: { ref: entry.ref, expectedVersion: 2, identity: OWNER } });
     expect(await restored.inspectMemory({ ref: candidate.ref, identity: OWNER })).toMatchObject({ state: "present", target: { ref: candidate.ref, expectedVersion: 1, sources: null } });
     expect(await source.inspectSession({ ref: session.ref })).toEqual({ state: "purged", termination: { preview, phase: "complete", version: preview.atVersion + 2 } });
-    expect(await restored.inspectSession({ ref: session.ref })).toEqual({ state: "present", preview });
+    expect(await restored.inspectSession({ ref: session.ref })).toEqual({ state: "present", preview, sessionState: "active" });
     expect(await source.inspectSession({ ref: { kind: "session", id: "missing", revision: 1 } })).toEqual({ state: "absent" });
     const page = await restored.previewMemoryPurge({ kind: "memory", ...OWNER, sessionRef: session.ref });
     expect(page).toMatchObject({ outcome: "completed", exhausted: true, items: [{ ref: entry.ref, expectedVersion: 2, sessionRef: session.ref }] });

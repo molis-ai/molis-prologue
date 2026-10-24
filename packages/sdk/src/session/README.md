@@ -108,3 +108,5 @@ Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，�
 ## 归档历史读取
 
 稳定 archived Session 的 `terminalRuns`、`replay`、`readRunProgress` 可只读既有同 Session/Run 事实；不恢复 active、开模型或写账。前后持久刷新与 generation fence 继续拒绝永久结束及在途生命周期变化，异 App/Session 和未终态 replay 仍拒绝。startRun、注入、分叉仍要求 active；conversation/exportPackage 本片不变。没有新配置或槽，App 拥有查看和恢复交互。短合同及验证边界见[归档限定读取](../../../../docs/slices/session-lifecycle-replay.md#归档-session-的限定只读入口2026-10-24)；定向回归为 session-lifecycle.live、run-recovery.live，并复验 session-lifecycle、session-purge-recovery.live 和 session-conversation，工程门沿根 README 的 `pnpm quality`。
+
+恢复 inspection 的 present 返回同一 canonical record 已验证的 `sessionState: active|archived`，供 App 原 Index 决定绑定 expected_state；purged/absent 不推测状态。最后读取版本稳定、取消和外层同步当前许可屏障保持，不能以该读取启动恢复执行。

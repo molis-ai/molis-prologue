@@ -111,6 +111,7 @@ export interface MemoryMutationOptions {
 
 /** A fixed deletion locator; it never grants access or changes the observed version. */
 export interface MemoryPurgeOptions extends MemoryMutationOptions {
+  readonly selection?: import("./purge-selection.js").MemorySessionPurgeSelection;
   readonly identity?: { readonly scope: MemoryScope; readonly owner: string };
 }
 
@@ -180,6 +181,8 @@ export interface MemoryEntry {
  * 的那几件。
  */
 export interface MemoryRowStore {
+  readonly scanIdentities?: import("../../runtime/core/index.js").RegistryStore<unknown>["scanIdentities"];
+  readonly inspectIdentity?: MemoryRowStore["identity"];
   /** Optional retained-identity proof for resolving a cancelled creation. */
   identity?(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
   /** Optional bounded read capability; management must not emulate it with full list. */

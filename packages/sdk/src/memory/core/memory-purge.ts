@@ -1,0 +1,49 @@
+import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
+import { snapshotMemoryContent } from "./content.js";
+import { memoryAccessTarget, type MemoryAccess } from "./access.js";
+import { assertMemoryPurge, checkMemoryCancellation, type MemoryEntry, type MemoryPurgeOptions } from "./memory-record.js";
+import type { MemoryRecords } from "./memory-storage.js";
+import { prepareSessionPurge } from "./purge-selection.js";
+
+/** Physical removal stays on the original Memory queue, logical mutation and Host CAS. */
+export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
+  mutate: (access: MemoryAccess, ref: ExactRef<"memory">, options: MemoryPurgeOptions) => Promise<MemoryEntry>,
+  ref: ExactRef<"memory">, options: MemoryPurgeOptions): Promise<
+      { readonly status: "completed"; readonly version: number } | { readonly status: "already-absent" }
+    > {
+      access.assertManagement();
+      ref = validateExactRef(snapshotMemoryContent(ref, access.contentLimits), "memory");
+      if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory purge needs its canonical reference.");
+      options = snapshotMemoryContent(options, access.contentLimits, { signal: true });
+      assertMemoryPurge(options);
+      options = { ...options };
+      return records.enqueueCreation(async () => {
+        assertMemoryPurge(options);
+        const selected = await prepareSessionPurge(access, records.input.store, ref, options);
+        if (selected.cleared) return { status: "already-absent" } as const;
+        // Old scoped callers retain their original absence semantics.
+        const current = options.identity === undefined ? await records.reread(ref, true)
+          : (await records.readScoped(ref, options.identity, { deleting: true, ...(options.signal === undefined ? {} : { signal: options.signal }) })).held;
+        selected.assertCurrent();
+        if (current === undefined) {
+          if (options.selection !== undefined) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The selected original is no longer inspectable.");
+          return { status: "already-absent" } as const;
+        }
+        const entry = await mutate(selected.access, ref, options);
+        const committed = records.held.get(ref.id)!;
+        const guard = () => selected.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(entry, committed.deletedIdentity) }]);
+        if (records.input.store !== undefined) {
+          await records.input.store.purge(records.scopeOf(entry.scope, entry.owner), ref.id, records.ROW_VERSION,
+            { retainIdentity: true, expectedAt: committed.at!, ...(options.signal === undefined ? {} : { signal: options.signal }),
+              beforeCommit: guard });
+        }
+        else {
+          (await guard())();
+          checkMemoryCancellation(options.signal);
+        }
+        records.creations.set(ref.id, undefined);
+        records.held.delete(ref.id);
+        selected.assertCurrent();
+        return { status: "completed", version: entry.version } as const;
+      });
+    }

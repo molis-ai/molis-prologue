@@ -95,6 +95,7 @@ export interface RegistryStore<T> {
   get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
   /** Internal single-identity proof; never reads secure content or enumerates records. */
   identity(scope: RegistryScope, id: string, version: number): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
+  inspectIdentity: RegistryStore<T>["identity"];
   /** The same canonical single-row read with actual Host read costs. */
   read(scope: RegistryScope, id: string, version: number, options?: { readonly signal?: AbortSignal }): Promise<{
     readonly row: RegistryRow<T> | undefined;
@@ -424,6 +425,7 @@ export function createRegistryStore<T>(input: {
     scan: (scope, query) => scanRegistryRows<T>(input, scope, query),
     scanValidated: (scope, query) => scanRegistryRows<T>(input, scope, query, true),
     scanIdentities: (query) => scanRegistryIdentities(input, query),
+    inspectIdentity: createRegistryReader<T>(input).inspectIdentity,
     list: (scope) => listRegistryRows<T>(input, scope),
 
     async retire(scope, id, version): Promise<void> {

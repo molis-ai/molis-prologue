@@ -11,7 +11,7 @@ export interface SessionTermination {
   readonly version: number;
 }
 export type SessionInspection =
-  | { readonly state: "present"; readonly preview: PurgePreview }
+  | { readonly state: "present"; readonly preview: PurgePreview; readonly sessionState: "active" | "archived" }
   | { readonly state: "purged"; readonly termination: SessionTermination }
   | { readonly state: "absent" };
 export interface SessionTerminationPage {
@@ -55,10 +55,11 @@ export function createSessionRecoveryInspection(store: ScopedStorageReader) {
       const ref = refOf(input.ref), record = await read(ref);
       check(input.signal);
       if (record === undefined) return Object.freeze({ state: "absent" });
-      if (state(record) === "purged") return Object.freeze({ state: "purged", termination: Object.freeze({ ...readPurgeDecision(record), version: record.version }) });
+      const sessionState = state(record);
+      if (sessionState === "purged") return Object.freeze({ state: "purged", termination: Object.freeze({ ...readPurgeDecision(record), version: record.version }) });
       const preview = await previewSessionPurge(store, ref.id);
       await read(ref); check(input.signal);
-      return Object.freeze({ state: "present", preview });
+      return Object.freeze({ state: "present", preview, sessionState });
     },
     async terminations(input: { readonly limit?: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<SessionTerminationPage> {
       const limit = input.limit ?? 100;

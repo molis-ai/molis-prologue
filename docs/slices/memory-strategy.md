@@ -1,6 +1,22 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+## 单 Session 清除与 owner 归属覆盖
+
+**2026-10-25 已冻结合同。** 沿 Memory 与 Registry 原主人补齐 Molis 清除范围与归属覆盖（App spec eb8004d）。旧 Session 原件没有 App Index 或 Session 已缺失，仍须按 canonical sessionRef 找到；纯 source/evidence 关联不属于选择。项目清除须证明全部现存 Memory/候选元数据 owner 都在可信 App 关系投影中；无法归属的历史原件明确 needs-reconcile，不猜项目或逆 hash。
+
+原 bindMemory.previewPurge 增加互斥 selection={kind:"session",sessionRef,operationId}；原 scope/owner/sessionRef 模式不变。MemoryPurgeOptions 可带同一 selection，同时必须给精确 identity、原 domain expectedVersion、子 operationId。新 authorizePurgeInspection/assertPurgeInspectionCurrent 明确区分 session-preview、session-purge、owner-coverage；缺任一口在扫描前拒绝。实际删除仍经原逐 entry policy/authority、owner 队列、domain version 和 Registry/Host CAS，selection 仅供受限 delete 授权，不授创建/修改/接受权限。交付及提交前同步复核撤权和取消。
+
+bindMemory.verifyPurgeCoverage({operationId,knownScopes,limit?,cursor?,signal?}) 只返回 status/issues/cursor/exhausted，不返 owner、ref、正文或数量。它沿现 scanIdentities 证明 metadata owner/shape 覆盖；选中对象才经原 decoder 检查 pending decision/reservation，不能称全库正文健康。Session 扫描内部按合法 header 地址 get，再从 row.scope/owner 重算完整地址核对，不从点号推业务归属。坏 header、地址冲突、未知 shape 不当空。游标绑定 caller、原 operation 与完整 knownScopes/selection；关系集变化须重取第一页。Host 游标不是快照：App 持目标 hold，合法新写先记不可重绑定关系，不可跨变更丢页，也不可用最后一页覆盖先前失败。
+
+新 selection 删除遇 absent 失败；canonical cleared 仅在 App 对同一原持久计划完整 tuple（ref/identity/expectedVersion/parent+child operation）授权且当前有效时允许原操作重试收口。墓碑没有 Session/operation，SDK 不捏造这种证明，不以 Host version 代替 domain version，不加删除 registry。旧 scoped absent 行为不变。
+
+允许改 memory/core 对应选择/扫描/权限/清除主人及 api、runtime Registry 既有 scanIdentities/inspectIdentity 窄口、composition 原 bindMemory/owners 接线、模块 README、本合同、API 快照与聚焦公开测试。无新模块/槽/Host 协议/全局 owner dump/registry/锁/通用 readonly Runtime。匹配、授权、CAS 不可配；Host 沿原口可换，App 传原决定和可信 scopes，用户确认及归属判断归 App。回滚新接线不改 shape。公开 Runtime+真实 Node 验旧无映射绑定、source-only 保留、未知 owner 阻断、无权限零扫描、晚撤权、混合 selector、游标变更、坏 header/shape、未决候选、实际删除绑定/版本/原决定重试/absent/取消/CAS；复跑原 scoped 与相关 purge、类型/build/API/结构/精确父 ratchet。全量由统筹统一，局部证据不替代 App 旅程。
+
+局部工程验证：公开 Runtime + 真实 Node 新覆盖 19 项、原 scoped preview 17 项、inspection 36 项（含 active/archived 原件零写）、maintenance 13 项，另原 mutation/Session purge/Registry/management/candidate settlement 100 项及结构/公开面/Host 调用点 20 项通过；均是本树影响面，不是完整 quality。跨 Runtime 的后继修改使旧删除 CAS 失败，成功提交为零，后继正文/版本保留；物理删除已完成但最后 await 撤权时拒绝交付，恢复同一原决定可凭 canonical cleared 收口。metadata coverage 对 pending acceptance 仍只证明 owner/shape，选中预览与实际删除继续拒绝未决决定。类型、build、API、精确 4ac 父棘轮与文档链接检查通过。干净安装最终公开包 3/3；同探针在原 4ac 包 0/3，分别缺 exact selector、coverage 方法和 archived 状态字段。未跑全量、外部模型/网络、真实 Home、浏览器或 Molis 全旅程，不能称 App 清除完整性已验收。
+
 ## MEM-40 目标维护装配
+
+**2026-10-25 Session 当前状态补齐。** App 原 Index 生命周期决定必须绑定目标 canonical expected_state，不能从 T1 或旧 Index 猜测。SessionInspection 的 present 分支追加 sessionState: active|archived，仅取本 Session decoder 已验证的同一 record；原最后 await 后版本稳定、取消和 Node 当前许可检查不变。purged/absent 不添加伪状态。允许 Session 原 inspection、其 README、当前真实 active/archived 用例及 API 快照；无新入口/状态/配置/恢复执行。该字段是主人事实，不可配；App 仍拥有 Index 决定与用户确认。
 
 **2026-10-25 合同。** 普通 Runtime 启动恢复会将未选 board dispatching attempt 改为 refused，并使到期 queue 尝试派发后写 failed；仅打开旧 Molis 采用桥即可触发，模型调用为零也不能声称无副作用。本片在既有 composition 内提供 `@prologue/sdk/node.openNodeRecoveryMaintenance`，仅装同一 ScopedStorage、Registry、Memory/Candidate owners、MemoryAccess 和 Session lifecycle/purge；不构造普通 Runtime、hydrate、timer、continuation 或 Runtime shutdown。普通 Runtime 启动行为不变。
 

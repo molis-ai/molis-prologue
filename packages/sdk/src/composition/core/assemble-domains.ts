@@ -1,3 +1,4 @@
+import type { MemoryPurgeCoverageInput } from "../../memory/core/index.js";
 import { assertReady } from "./runtime-support.js";
 import { assembleMemoryOwners } from "./memory-owners.js";
 /**
@@ -62,7 +63,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A memory extractor needs an extraction implementation.");
   }
   const extractor = suppliedExtractor === undefined ? undefined : Object.freeze({ extract: suppliedExtractor.extract.bind(suppliedExtractor) });
-  const { memoryOwner, candidateOwner, verifyAdoption } = assembleMemoryOwners({ appId: identity.app.appId, store, memory: {
+  const { memoryOwner, candidateOwner, verifyAdoption, verifyPurgeCoverage } = assembleMemoryOwners({ appId: identity.app.appId, store, memory: {
     ...(recaller === undefined ? {} : { recaller }),
     newId: domainId, now, monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
@@ -114,6 +115,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       previewAdoptionCleanup: (request: MemoryAdoptionCleanupInput) => request !== null && typeof request === "object"
         && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
         ? memoryOwner.previewAdoptionCleanup(request, access) : candidateOwner.previewAdoptionCleanup(request, access),
+      verifyPurgeCoverage: (request: MemoryPurgeCoverageInput) => verifyPurgeCoverage(request, access),
       verifyAdoption: (request: MemoryAdoptionVerificationInput) => verifyAdoption(request, access),
     });
   };

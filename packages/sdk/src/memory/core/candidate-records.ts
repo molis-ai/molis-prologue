@@ -47,6 +47,8 @@ export interface StoredCandidate {
 }
 
 export interface CandidateRowStore {
+  readonly scanIdentities?: NonNullable<import("./memory-record.js").MemoryRowStore["scanIdentities"]>;
+  readonly inspectIdentity?: import("./memory-record.js").MemoryRowStore["inspectIdentity"];
   readonly scan?: import("./memory-record.js").MemoryRowStore["scan"];
   readonly scanValidated?: import("./memory-record.js").MemoryRowStore["scanValidated"];
   put(input: {

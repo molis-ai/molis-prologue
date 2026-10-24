@@ -1,6 +1,6 @@
 import type { MemoryAccess } from "./access.js";
 import { legacyMemoryRow, legacyCandidateRow } from "./legacy-memory.js";
-import { MemoryPurgePreview, type MemoryPurgePreviewInput, type MemoryRecoveryInput, type MemoryRecoveryStore } from "./purge-preview.js";
+import { MemoryPurgePreview, type MemoryScopedPurgePreviewInput, type MemoryRecoveryInput, type MemoryRecoveryStore } from "./purge-preview.js";
 import { MemoryAdoptionCleanup, type MemoryAdoptionCleanupInput } from "./adoption-cleanup.js";
 
 export function createMemoryRecoveryInspection(input: {
@@ -16,7 +16,7 @@ export function createMemoryRecoveryInspection(input: {
   return {
     inspect: (request: MemoryRecoveryInput) => request.ref.kind === "memory"
       ? memory.inspectExact(request, input.memory) : candidates.inspectExact(request, input.candidates),
-    preview: (request: MemoryPurgePreviewInput) => request.kind === "memory"
+    preview: (request: MemoryScopedPurgePreviewInput) => request.kind === "memory"
       ? memory.run(request, work => work()) : candidates.run(request, work => work()),
     cleanup: (request: MemoryAdoptionCleanupInput) => request.kind === "memory"
       ? memoryCleanup.run(request, work => work()) : candidateCleanup.run(request, work => work()),

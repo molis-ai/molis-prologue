@@ -5,6 +5,7 @@ import { MEMORY_META_LIMITS, freezeMemoryValue, type MemoryApproval, type Memory
 import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy, ResolvedMemoryReadPolicy } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_LIMITS } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
+import type { MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest, MemorySessionPurgeSelection } from "./purge-selection.js";
 import type { MemoryManagementFilter } from "./management.js";
 
 /** Runtime binds these facts; query and model arguments cannot replace them. */
@@ -80,6 +81,8 @@ export interface MemoryAccessRequest {
   readonly before?: MemoryAccessTarget;
   readonly readMode?: MemoryReadMode;
   readonly writeMode?: "append" | "reject" | "replace";
+  /** Original Session deletion decision; valid only on delete requests. */
+  readonly purgeSelection?: MemorySessionPurgeSelection;
 }
 export interface MemoryAuthorizationRequest extends MemoryAccessRequest {
   readonly appId: string;
@@ -97,6 +100,10 @@ export interface MemoryAuthority {
   authorizeManagement?(request: MemoryManagementAuthorizationRequest): Promise<MemoryManagementGrant>;
   /** Explicit whole-App offline coverage permission; it does not grant access to undeclared owners. */
   authorizeAdoption?(request: MemoryAdoptionAuthorizationRequest): Promise<boolean>;
+  /** Explicit maintenance permission; neither entry nor ordinary query grants imply it. */
+  authorizePurgeInspection?(request: MemoryPurgeInspectionAuthorizationRequest): Promise<boolean>;
+  /** Required with the above, including empty pages and retained-cleared proofs. */
+  assertPurgeInspectionCurrent?(request: MemoryPurgeInspectionAuthorizationRequest): void;
 }
 export interface MemoryAdoptionAuthorizationRequest {
   readonly appId: string;
@@ -146,6 +153,7 @@ export interface MemoryAccess {
   authorizeRecall(request: Pick<MemoryRecallAuthorizationRequest, "scopes" | "filter" | "readMode">): Promise<MemoryRecallGrant>;
   authorizeManagement(request: Pick<MemoryManagementAuthorizationRequest, "scope" | "owner" | "filter">): Promise<MemoryManagementGrant>;
   authorizeAdoption(request: Pick<MemoryAdoptionAuthorizationRequest, "scopes">): Promise<void>;
+  authorizePurgeInspection(request: MemoryPurgeInspection): Promise<() => void>;
   check(request: MemoryAccessRequest): Promise<MemoryAccessPolicy | undefined>;
   /** Retains this exact batch's final synchronous check across the caller's remaining awaits. */
   checkCurrent(requests: readonly MemoryAccessRequest[], options?: { readonly deactivating?: boolean; readonly committed?: boolean; readonly renewing?: boolean }): Promise<() => void>;
@@ -168,7 +176,21 @@ const copy = <T>(value: T): T => JSON.parse(stableStringify(value)) as T;
 /** Scope-level queries carry independent grants; entry authority never implies them. */
 function queryPermissions(appId: string, context: MemoryCallerContext | undefined, authority: MemoryAuthority | undefined,
   assertAvailable: () => void, assertManagement: () => void) {
+  const authorizePurge = authority?.authorizePurgeInspection?.bind(authority);
+  const currentPurge = authority?.assertPurgeInspectionCurrent?.bind(authority);
   return {
+    async authorizePurgeInspection(request: MemoryPurgeInspection): Promise<() => void> {
+      assertManagement();
+      if (authorizePurge === undefined || currentPurge === undefined) unavailable();
+      const fixed = freezeMemoryValue(copy({ appId, context: context!, ...request }));
+      const current = () => {
+        const result: unknown = currentPurge!(fixed);
+        if (result !== undefined) { void Promise.resolve(result).catch(() => undefined); denied(); }
+      };
+      current();
+      if (await authorizePurge!(fixed) !== true) denied();
+      current(); return current;
+    },
     async authorizeRecall(request: Pick<MemoryRecallAuthorizationRequest, "scopes" | "filter" | "readMode">): Promise<MemoryRecallGrant> {
       assertAvailable();
       if (authority?.authorizeRecall === undefined) unavailable();
@@ -321,6 +343,9 @@ export function createMemoryAccess(input: {
     assertAvailable();
     const fixed = freezeMemoryValue(copy(requests));
     const policies = fixed.map((request) => {
+      if (request.purgeSelection !== undefined && (request.action !== "delete"
+        || stableStringify(request.target.sessionRef) !== stableStringify(request.purgeSelection.sessionRef)
+        || request.before !== undefined && stableStringify(request.before.sessionRef) !== stableStringify(request.purgeSelection.sessionRef))) denied();
       if (retiring && (request.action !== "read" || request.target.ref.kind !== "memory")) denied();
       if (deactivating && (context!.purpose !== "management" || request.action !== "save"
         || request.target.ref.kind !== "memory" || (!request.target.paused && !request.target.disabled))) denied();
@@ -430,6 +455,7 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   formationLimits: DEFAULT_MEMORY_FORMATION_LIMITS,
   context: undefined, readAction: "read", assertAvailable: unavailable, assertManagement: unavailable,
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
+  authorizePurgeInspection: async () => unavailable(),
   prepareNew: unavailable, prepareAdoption: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(), authorizeManagement: async () => unavailable(), authorizeAdoption: async () => unavailable(),
   check: async () => unavailable(), checkCurrent: async () => unavailable(), checkDeactivation: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkCandidateCommitted: async () => unavailable(), checkMany: async () => unavailable(), checkRetainedReads: async () => unavailable(),
 });

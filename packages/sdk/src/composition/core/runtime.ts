@@ -1,3 +1,4 @@
+import type { MemoryPurgeCoverageInput, MemoryPurgeCoveragePage } from "../../memory/core/index.js";
 import type { MemoryPurgePreviewInput, MemoryPurgePreviewPage } from "../../memory/core/index.js";
 import type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupPage } from "../../memory/core/index.js";
 import type { MemoryAdoptionInput, MemoryAdoptionPage, MemoryAdoptionVerificationInput, MemoryAdoptionVerification } from "../../memory/core/index.js";
@@ -380,6 +381,7 @@ export interface Runtime {
     /** Read-only targets for a subsequent explicit, version-bound deletion decision. */
     previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
     /** Each page is independent; retain any earlier non-complete result. */
+    verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
     verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
   };
   /** 已授权的持久候选与决定；缺晋升能力时拒绝，模型不能自行批准。 */

@@ -714,6 +714,10 @@ MemoryPromotionPendingError
 MemoryPromotionPreparation
 MemoryPromotionReceipt
 MemoryPromotionRequest
+MemoryPurgeCoverageInput
+MemoryPurgeCoveragePage
+MemoryPurgeInspection
+MemoryPurgeInspectionAuthorizationRequest
 MemoryPurgeOptions
 MemoryPurgePreviewInput
 MemoryPurgePreviewItem
@@ -734,6 +738,9 @@ MemoryRetentionMode
 MemoryRowStore
 MemoryScanCost
 MemoryScope
+MemoryScopedPurgePreviewInput
+MemorySessionPurgePreviewInput
+MemorySessionPurgeSelection
 MemorySessionState
 MemorySourceIdentity
 MemorySourcePort
@@ -2742,6 +2749,7 @@ export interface Runtime {
         previewPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
         adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
         previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
+        verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
         verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
     };
     readonly memoryCandidates: CandidateBox;
@@ -3444,7 +3452,7 @@ export interface NodeRecoveryInspection {
         readonly signal?: AbortSignal;
     }): Promise<SessionInspection>;
     inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
-    previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
+    previewMemoryPurge(input: MemoryScopedPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
     previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
     close(): Promise<void>;
 }
@@ -6697,6 +6705,7 @@ export interface MemoryAccessRequest {
     readonly before?: MemoryAccessTarget;
     readonly readMode?: MemoryReadMode;
     readonly writeMode?: "append" | "reject" | "replace";
+    readonly purgeSelection?: MemorySessionPurgeSelection;
 }
 
 memory/core/access.d.ts :: MemoryAccessTarget
@@ -6740,6 +6749,8 @@ export interface MemoryAuthority {
     authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
     authorizeManagement?(request: MemoryManagementAuthorizationRequest): Promise<MemoryManagementGrant>;
     authorizeAdoption?(request: MemoryAdoptionAuthorizationRequest): Promise<boolean>;
+    authorizePurgeInspection?(request: MemoryPurgeInspectionAuthorizationRequest): Promise<boolean>;
+    assertPurgeInspectionCurrent?(request: MemoryPurgeInspectionAuthorizationRequest): void;
 }
 
 memory/core/access.d.ts :: MemoryAuthorizationRequest
@@ -6901,6 +6912,8 @@ export interface CandidateDecisionReceipt {
 
 memory/core/candidate-records.d.ts :: CandidateRowStore
 export interface CandidateRowStore {
+    readonly scanIdentities?: NonNullable<import("./memory-record.js").MemoryRowStore["scanIdentities"]>;
+    readonly inspectIdentity?: import("./memory-record.js").MemoryRowStore["inspectIdentity"];
     readonly scan?: import("./memory-record.js").MemoryRowStore["scan"];
     readonly scanValidated?: import("./memory-record.js").MemoryRowStore["scanValidated"];
     put(input: {
@@ -7583,6 +7596,7 @@ export interface MemoryMutationOptions {
 
 memory/core/memory-record.d.ts :: MemoryPurgeOptions
 export interface MemoryPurgeOptions extends MemoryMutationOptions {
+    readonly selection?: import("./purge-selection.js").MemorySessionPurgeSelection;
     readonly identity?: {
         readonly scope: MemoryScope;
         readonly owner: string;
@@ -7591,6 +7605,8 @@ export interface MemoryPurgeOptions extends MemoryMutationOptions {
 
 memory/core/memory-record.d.ts :: MemoryRowStore
 export interface MemoryRowStore {
+    readonly scanIdentities?: import("../../runtime/core/index.js").RegistryStore<unknown>["scanIdentities"];
+    readonly inspectIdentity?: MemoryRowStore["identity"];
     identity?(scope: {
         readonly kind: "owner";
         readonly id: string;
@@ -8017,6 +8033,28 @@ export interface MemoryPromotionRequest extends MemoryPromotionIdentity {
     readonly signal?: AbortSignal;
 }
 
+memory/core/purge-coverage.d.ts :: MemoryPurgeCoverageInput
+export interface MemoryPurgeCoverageInput {
+    readonly operationId: string;
+    readonly knownScopes: readonly {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    }[];
+    readonly limit?: number;
+    readonly cursor?: string;
+    readonly signal?: AbortSignal;
+}
+
+memory/core/purge-coverage.d.ts :: MemoryPurgeCoveragePage
+export interface MemoryPurgeCoveragePage {
+    readonly status: "covered" | "needs-reconcile";
+    readonly issues: readonly {
+        readonly code: string;
+    }[];
+    readonly exhausted: boolean;
+    readonly cursor?: string;
+}
+
 memory/core/purge-preview.d.ts :: MemoryInspection
 export type MemoryInspection = {
     readonly state: "present";
@@ -8028,9 +8066,7 @@ export type MemoryInspection = {
 };
 
 memory/core/purge-preview.d.ts :: MemoryPurgePreviewInput
-export interface MemoryPurgePreviewInput extends MemoryScopeScanInput {
-    readonly sessionRef?: ExactRef<"session">;
-}
+export type MemoryPurgePreviewInput = MemoryScopedPurgePreviewInput | MemorySessionPurgePreviewInput;
 
 memory/core/purge-preview.d.ts :: MemoryPurgePreviewItem
 export type MemoryPurgePreviewItem = TargetIdentity & ({
@@ -8065,6 +8101,11 @@ export interface MemoryRecoveryInput {
     readonly signal?: AbortSignal;
 }
 
+memory/core/purge-preview.d.ts :: MemoryScopedPurgePreviewInput
+export interface MemoryScopedPurgePreviewInput extends MemoryScopeScanInput {
+    readonly sessionRef?: ExactRef<"session">;
+}
+
 memory/core/purge-preview.d.ts :: TargetIdentity
 type TargetIdentity = {
     readonly expectedVersion: number;
@@ -8074,6 +8115,52 @@ type TargetIdentity = {
     };
     readonly sessionRef?: MemoryEntry["meta"]["sessionRef"];
 };
+
+memory/core/purge-selection.d.ts :: MemoryPurgeInspection
+export type MemoryPurgeInspection = {
+    readonly purpose: "session-preview";
+    readonly kind: "memory" | "memory-candidate";
+    readonly selection: MemorySessionPurgeSelection;
+} | {
+    readonly purpose: "session-purge";
+    readonly selection: MemorySessionPurgeSelection;
+    readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
+    readonly identity: {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    };
+    readonly expectedVersion: number;
+    readonly operationId: string;
+} | {
+    readonly purpose: "owner-coverage";
+    readonly operationId: string;
+    readonly knownScopes: readonly {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    }[];
+};
+
+memory/core/purge-selection.d.ts :: MemoryPurgeInspectionAuthorizationRequest
+export type MemoryPurgeInspectionAuthorizationRequest = MemoryPurgeInspection & {
+    readonly appId: string;
+    readonly context: MemoryCallerContext;
+};
+
+memory/core/purge-selection.d.ts :: MemorySessionPurgePreviewInput
+export interface MemorySessionPurgePreviewInput {
+    readonly kind: "memory" | "memory-candidate";
+    readonly selection: MemorySessionPurgeSelection;
+    readonly limit?: number;
+    readonly cursor?: string;
+    readonly signal?: AbortSignal;
+}
+
+memory/core/purge-selection.d.ts :: MemorySessionPurgeSelection
+export interface MemorySessionPurgeSelection {
+    readonly kind: "session";
+    readonly sessionRef: ExactRef<"session">;
+    readonly operationId: string;
+}
 
 memory/core/recaller.d.ts :: MemoryRecaller
 export interface MemoryRecaller {
@@ -11855,6 +11942,7 @@ export interface RegistryStore<T> {
         readonly at: number;
         readonly tombstoned: boolean;
     } | undefined>;
+    inspectIdentity: RegistryStore<T>["identity"];
     read(scope: RegistryScope, id: string, version: number, options?: {
         readonly signal?: AbortSignal;
     }): Promise<{
@@ -12597,6 +12685,7 @@ session/core/recovery-inspection.d.ts :: SessionInspection
 export type SessionInspection = {
     readonly state: "present";
     readonly preview: PurgePreview;
+    readonly sessionState: "active" | "archived";
 } | {
     readonly state: "purged";
     readonly termination: SessionTermination;

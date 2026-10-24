@@ -6,7 +6,7 @@ import { createScopedStorageReader, createRegistryReader } from "../../runtime/c
 import { createSessionRecoveryInspection, type SessionInspection, type SessionTerminationPage } from "../../session/core/index.js";
 import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAuthority, type MemoryCallerContext, type MemoryPolicyConfig, type MemoryScope,
-  type MemoryRecoveryInput, type MemoryInspection, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage,
+  type MemoryRecoveryInput, type MemoryInspection, type MemoryScopedPurgePreviewInput, type MemoryPurgePreviewPage,
   type MemoryAdoptionCleanupInput, type MemoryAdoptionCleanupPage } from "../../memory/core/index.js";
 
 export interface NodeRecoveryInspectionInput {
@@ -28,7 +28,7 @@ export interface NodeRecoveryInspection {
   sessionTerminations(input: { readonly limit?: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<SessionTerminationPage>;
   inspectSession(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<SessionInspection>;
   inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
-  previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
+  previewMemoryPurge(input: MemoryScopedPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
   previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
   close(): Promise<void>;
 }
