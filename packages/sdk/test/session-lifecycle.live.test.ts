@@ -229,3 +229,89 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
     await runtime.shutdown();
   });
 });
+
+const archivedRun = { kind: "run", id: "archived-history", revision: 1 } as const;
+const archivedEvents = [{ type: "prompt", role: "user", text: "ARCHIVED PRIVATE HISTORY", atMs: 1 }, { type: "cancelled" }] as const;
+
+it("archived history stays read-only across Node restart, with Session/App isolation and execution refused", async () => {
+  const first = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+  const session = await first.sessions.create();
+  await session.adoptRun(archivedRun, archivedEvents);
+  await session.archive();
+  await first.shutdown();
+  const host = createNodeHost({ storageRoot: root });
+  let modelCalls = 0;
+  host.prepareModelNetwork = async () => { modelCalls++; throw new Error("History must not dispatch a model"); };
+  const second = await createRuntime({ app: MINE, host });
+  try {
+    const reopened = (await second.sessions.open(session.ref))!;
+    const other = await second.sessions.create();
+    await other.archive();
+    const before = allBytes(root);
+    expect(await reopened.terminalRuns()).toEqual([archivedRun]);
+    expect(await reopened.replay(archivedRun)).toEqual(archivedEvents);
+    await expect(other.replay(archivedRun)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+    await expect(other.readRunProgress(archivedRun)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+    await expect(reopened.readRunProgress(archivedRun)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+    await expect(reopened.startRun({ protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions",
+      model: "unused", credentialRef: { kind: "credential", id: "unused", revision: 1 }, messages: [{ role: "user", text: "must not run" }] }))
+      .rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    await expect(reopened.acceptInjected({ envelope: { kind: "envelope", id: "denied", revision: 1 }, from: other.ref, text: "must not inject" }))
+      .rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    await expect(reopened.fork({ inheritance: "none" })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    await expect(reopened.conversation()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    await expect(reopened.exportPackage()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    expect(reopened.state).toBe("archived");
+    expect(allBytes(root)).toBe(before);
+    expect(modelCalls).toBe(0);
+  } finally { await second.shutdown(); }
+  const foreign = await createRuntime({ app: THEIRS, host: createNodeHost({ storageRoot: root }) });
+  try { expect(await foreign.sessions.open(session.ref)).toBeUndefined(); }
+  finally { await foreign.shutdown(); }
+});
+
+for (const archived of [false, true]) it(`history reads still reject after Runtime shutdown (archived=${archived})`, async () => {
+  const runtime = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+  const session = await runtime.sessions.create();
+  await session.adoptRun(archivedRun, archivedEvents);
+  if (archived) await session.archive();
+  await runtime.shutdown();
+  const before = allBytes(root);
+  await expect(session.terminalRuns()).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+  await expect(session.replay(archivedRun)).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+  await expect(session.readRunProgress(archivedRun)).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+  expect(allBytes(root)).toBe(before);
+});
+
+for (const method of ["terminalRuns", "replay"] as const) it(`archived ${method} cannot return after a concurrent purge`, async () => {
+  const host = createNodeHost({ storageRoot: root });
+  const runtime = await createRuntime({ app: MINE, host });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let enter!: () => void;
+  const entered = new Promise<void>(resolve => { enter = resolve; });
+  let reading: Promise<string> | undefined;
+  try {
+    const session = await runtime.sessions.create();
+    await session.adoptRun(archivedRun, archivedEvents);
+    await session.archive();
+    const preview = await session.previewPurge();
+    const get = host.storage.get.bind(host.storage);
+    let reads = 0;
+    host.storage.get = async input => {
+      const record = await get(input);
+      // Hold the final real root read after the history was obtained. The captured generation must still reject it.
+      if (input.kind.endsWith("~sessions") && input.id === session.ref.id && ++reads === 2) { enter(); await held; }
+      return record;
+    };
+    reading = (method === "terminalRuns" ? session.terminalRuns() : session.replay(archivedRun))
+      .then(() => "unexpected-history", (error: { code: string }) => error.code);
+    await entered;
+    await runtime.sessions.purge(preview);
+    release();
+    expect(await reading).toBe("SESSION_NOT_ACTIVE");
+    await expect(session.terminalRuns()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    await expect(session.replay(archivedRun)).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    expect(await runtime.sessions.open(session.ref)).toBeUndefined();
+  } finally { release(); await reading; await runtime.shutdown(); }
+}, 10_000);

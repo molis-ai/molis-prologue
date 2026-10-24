@@ -341,6 +341,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
   当前消费阻塞修复：[同 Run 移除失效记忆投影](memory-strategy.md#s3同一-run-移除失效记忆投影)，仅移除已失效的 SDK 关联消息，实时授权与最终派发门保留；P0 其余验收不变。
   当前分类限制阻塞：[最终授权与派发](memory-strategy.md#s2s3-最终授权分类关闭后的候选与网络边界)，真实 Node 最后 guard 等待中撤权仍发送的两项反例已确认，修复精确请求同步复核、候选 canonical-before 与 Host 最终派发；仍实施中，不改变 P0 完成门。
   当前独立读取切片：[未分类正式记忆的显式只读许可](memory-strategy.md#s1-未分类正式记忆的显式只读许可)，保留采用条目原合法范围，不补分类或扩大常驻；完整 Memory P0 仍待其余消费验收。
+  当前消费依赖修复：[归档 Session 的限定只读入口](session-lifecycle-replay.md#归档-session-的限定只读入口2026-10-24)，仅三个原历史读口保留归档可读及永久结束 fence；相关 91 项与完整 quality 通过，正式包消费接线待验，不改变 Memory P0 完成门。
   当前独立写入切片：[到期正式记忆的明确续期](memory-strategy.md#s1-到期正式记忆的明确续期)，仅原 ref/版本的本人新期限决定，保留 raw state 与最终授权；2026-10-24 完整 quality、41 文件 680 项 Memory 回归、干净安装及实际旧包拒写通过，待合并。Molis 入口另片接入，不代表消费 App 或完整 P0 验收。
 - [x] [热缓存](../product/requirements/modules/memory/hot-cache.md) → `memory/` — 召回命中进工作集；**写、改、删都显式让那一条失效**（删了持久还能命中的话，用户会看到自己删掉的东西被再次注入）；预算不够先裁缓存且**裁掉 ≠ 删持久**；重启后缓存可空，能从持久重建。
 - [~] [提炼](../product/requirements/modules/memory/extract.md) → `memory/` — **2026-10-22 新完成门退回复验，见 [记忆策略](memory-strategy.md)；以下为此前基础能力证据。** **默认关且关着时调用次数为零**（不是「记下来不写」）；候选去重；**接受只委托同一个写入口**，模型不能自己批准自己；同一候选不能接受两次；丢弃的不入库。。**自动管道落地（2026-09-30）**：`memoryPromotion` 门闩（策略名 + 版本 + 判定）由 App 装配，默认关；`promote` 走同一写入口且入库记策略批准，模型无工具可接受；门闩失败进审计。见 [`memory-auto-promotion.md`](./memory-auto-promotion.md)

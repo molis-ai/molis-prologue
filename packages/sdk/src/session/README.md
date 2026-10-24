@@ -96,3 +96,7 @@ Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，�
 `Runtime.sessions.purge(preview)` 由 Session 原主人按完整原预览接纳与恢复清除，返回无正文回执；原 `Session.purge(preview): Promise<void>` 委托同一实现。持久决定与 cleaning / complete 阶段在同一 Session key 内，不新增表、通用执行框架或后台循环。原引用、原版本和原预览不因失败重取；无原回执的 missing / 旧墓碑保持待核对。
 
 沿用 App 独占其 Runtime 存储的前提。同 Runtime、同 Session 各句柄复用一条 Session 写链，清除排在已接纳的子写之后，后继子写先核持久屏障；不新增跨 Runtime 并发写支持。接受清除时整份替换旧 Session 元数据并去掉 secureBody，只保留永久结束与原决定。所有旧句柄的读取、启动及提交都检查当前持久结束事实，不能读到新 storage version 后把它覆盖成 active。Run / entries / inputs 由 Session 主人清理，失败按原决定重启续做，完成后只留无正文删除身份；普通 open / list / search / export 不把这份回执当成可用 Session。完整合同与故障窗口见[短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的原决定恢复)。本节定义目标，实际完成状态由唯一队列及工程证据说明。
+
+## 归档历史读取
+
+稳定 archived Session 的 `terminalRuns`、`replay`、`readRunProgress` 可只读既有同 Session/Run 事实；不恢复 active、开模型或写账。前后持久刷新与 generation fence 继续拒绝永久结束及在途生命周期变化，异 App/Session 和未终态 replay 仍拒绝。startRun、注入、分叉仍要求 active；conversation/exportPackage 本片不变。没有新配置或槽，App 拥有查看和恢复交互。短合同及验证边界见[归档限定读取](../../../../docs/slices/session-lifecycle-replay.md#归档-session-的限定只读入口2026-10-24)；定向回归为 session-lifecycle.live、run-recovery.live，并复验 session-lifecycle、session-purge-recovery.live 和 session-conversation，工程门沿根 README 的 `pnpm quality`。
