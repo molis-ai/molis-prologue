@@ -63,3 +63,5 @@ export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryForma
 export { type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromotionPreparation, type MemoryPromotionApplied, type MemoryPromotionReceipt, type MemoryPromotionPendingError } from "../core/index.js";
 
 export type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupItem, MemoryAdoptionCleanupPage } from "../core/index.js";
+
+export type { MemoryPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "../core/index.js";

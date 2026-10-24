@@ -1,5 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import { decodeMetadata, encodeMetadata, isPlainRecord } from "../../host/core/index.js";
+import { decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord } from "../../host/core/index.js";
 import type { ScopedStorage } from "./scope.js";
 
 /**
@@ -104,6 +104,8 @@ export interface RegistryStore<T> {
   list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
   /** One bounded Host page; empty scoped results can still have a continuation. */
   scan(scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<RegistryScanPage<T>>;
+  /** Same bounded page, but reject unclassifiable headers before scope filtering. No foreign bodies are read. */
+  scanValidated(scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<RegistryScanPage<T>>;
   /** Internal offline coverage inspection. Never opens secure bodies or grants domain permissions. */
   scanIdentities(query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<{
     readonly records: readonly ({ readonly valid: false } | { readonly valid: true; readonly cleared: true } | { readonly valid: true; readonly cleared: false; readonly scope: string;
@@ -163,6 +165,17 @@ const isPersistedRow = (value: unknown): value is Persisted =>
   (value.state === "active" || value.state === "retired") &&
   typeof value.shape === "number";
 
+/** Shared header proof for coverage and strict scoped scans; never opens a body. */
+function registryIdentity(record: StorageRecord) {
+  if (record.tombstoned) return record.hasSecureBody === false ? { valid: true as const, cleared: true as const } : { valid: false as const };
+  const meta = record.metadata;
+  if (!isPersistedRow(meta) || !Number.isSafeInteger(meta.version) || meta.version < 1
+    || !Number.isSafeInteger(meta.shape) || meta.shape < 1 || !Number.isSafeInteger(record.version) || record.version < 1
+    || record.id !== `${meta.scope}.${meta.rowId}.v${meta.version}`) return { valid: false as const };
+  return { valid: true as const, cleared: false as const, scope: meta.scope, id: meta.rowId, version: meta.version, shape: meta.shape,
+    state: meta.state, at: record.version, tombstoned: record.tombstoned };
+}
+
 /**
  * 一行的落盘身份。
  *
@@ -218,7 +231,7 @@ async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure
 
 /** Consume one bounded Host page without decrypting foreign scopes. */
 async function scanRegistryRows<T>(input: { readonly store: ScopedStorage; readonly kind: string },
-  scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<RegistryScanPage<T>> {
+  scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }, validated = false): Promise<RegistryScanPage<T>> {
   const { limit, cursor, signal } = query;
   const want = scopeKey(scope);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
@@ -237,13 +250,27 @@ async function scanRegistryRows<T>(input: { readonly store: ScopedStorage; reado
   }
   let metadataReads = 0;
   let bodyReads = 0;
+  const validate = (record: StorageRecord): void => {
+    if (!validated) return;
+    const identity = registryIdentity(record);
+    if (!identity.valid || (!identity.cleared && (
+      (identity.scope !== "global" && !/^(session|project|owner)\..+$/.test(identity.scope))
+      || (identity.scope !== want && record.id.startsWith(`${want}.`)))))
+      throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A registry scan encountered an unclassifiable stored identity.");
+  };
   const reader = {
-    async get(request: { kind: string; id: string }) { check(); metadataReads += 1; return input.store.get(request); },
+    async get(request: { kind: string; id: string }) {
+      check(); metadataReads += 1;
+      const record = await input.store.get(request);
+      if (record !== undefined) validate(record);
+      return record;
+    },
     async readSecure(request: { kind: string; id: string }) { check(); bodyReads += 1; return input.store.readSecure(request); },
   };
   const rows: RegistryRow<T>[] = [];
   for (const record of page.records) {
     check();
+    validate(record);
     if (record.tombstoned || !isPlainRecord(record.metadata) || record.metadata.scope !== want) continue;
     const row = await readRegistryRow<T>(reader, input.kind, record.id, want);
     check();
@@ -329,15 +356,7 @@ async function scanRegistryIdentities(input: { readonly store: ScopedStorage; re
     || (page.cost !== undefined && (!Number.isSafeInteger(page.cost.scanned) || page.cost.scanned < page.records.length || page.cost.scanned > limit))) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "The storage list did not respect its bounded continuation contract.");
   }
-  const records = page.records.map((record) => {
-    if (record.tombstoned) return record.hasSecureBody === false ? { valid: true as const, cleared: true as const } : { valid: false as const };
-    const meta = record.metadata;
-    if (!isPersistedRow(meta) || !Number.isSafeInteger(meta.version) || meta.version < 1
-      || !Number.isSafeInteger(meta.shape) || meta.shape < 1 || !Number.isSafeInteger(record.version) || record.version < 1
-      || record.id !== `${meta.scope}.${meta.rowId}.v${meta.version}`) return { valid: false as const };
-    return { valid: true as const, cleared: false as const, scope: meta.scope, id: meta.rowId, version: meta.version, shape: meta.shape,
-      state: meta.state, at: record.version, tombstoned: record.tombstoned };
-  });
+  const records = page.records.map(registryIdentity);
   return Object.freeze({ records: Object.freeze(records), exhausted: page.cursor === undefined,
     ...(page.cursor === undefined ? {} : { cursor: page.cursor }) });
 }
@@ -402,11 +421,9 @@ export function createRegistryStore<T>(input: {
     },
 
     read: (scope, id, version, options) => readRegistryRowWithCost<T>(input, scope, id, version, options),
-
     scan: (scope, query) => scanRegistryRows<T>(input, scope, query),
-
+    scanValidated: (scope, query) => scanRegistryRows<T>(input, scope, query, true),
     scanIdentities: (query) => scanRegistryIdentities(input, query),
-
     list: (scope) => listRegistryRows<T>(input, scope),
 
     async retire(scope, id, version): Promise<void> {

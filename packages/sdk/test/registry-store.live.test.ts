@@ -127,18 +127,18 @@ describe("登记表落盘", () => {
     expect(bodyReads).toBe(0);
   });
 
-  it("bounded scan consumes foreign headers without decrypting them and continues through empty scoped pages", async () => {
+  it.each(["scan", "scanValidated"] as const)("%s consumes foreign headers without decrypting them and continues through empty scoped pages", async scan => {
     const { rows, host, runtime } = await ready();
     await rows.put({ scope: S1, id: "a", version: 1, shape: 1, value: { title: "foreign" } });
     await rows.put({ scope: S2, id: "b", version: 1, shape: 1, value: { title: "wanted" } });
-    const first = await rows.scan(S2, { limit: 1 });
+    const first = await rows[scan](S2, { limit: 1 });
     expect(first.rows).toEqual([]);
     expect(first.scanned).toBe(1);
     expect(first.exhausted).toBe(false);
     expect(first.cost.bodyReads).toBe(0);
     expect(first.cost.metadataReads).toBe(1);
     expect(first.cost.directoryEntries).toBe(2);
-    const second = await rows.scan(S2, { limit: 1, cursor: first.cursor! });
+    const second = await rows[scan](S2, { limit: 1, cursor: first.cursor! });
     expect(second.rows.map((row) => row.value.title)).toEqual(["wanted"]);
     expect(second.cost.bodyReads).toBe(1);
     expect(second.cost.metadataReads).toBe(3);
@@ -147,16 +147,64 @@ describe("登记表落盘", () => {
     void host; void runtime;
   });
 
-  it("scan stops subsequent metadata and body reads when cancelled during decryption", async () => {
+  it.each(["scan", "scanValidated"] as const)("%s stops subsequent metadata and body reads when cancelled during decryption", async scan => {
     const { rows, host } = await ready();
     for (const id of ["a", "b"]) await rows.put({ scope: S1, id, version: 1, shape: 1, value: { title: id } });
     const controller = new AbortController();
     const read = host.storage.readSecure.bind(host.storage);
     let reads = 0;
     host.storage.readSecure = async (input) => { reads += 1; const value = await read(input); controller.abort(); return value; };
-    await expect(rows.scan(S1, { limit: 2, signal: controller.signal })).rejects.toMatchObject({ code: "CANCELLED" });
+    await expect(rows[scan](S1, { limit: 2, signal: controller.signal })).rejects.toMatchObject({ code: "CANCELLED" });
     expect(reads).toBe(1);
     expect((await rows.get(S1, "b", 1))?.value.title).toBe("b");
+  });
+
+  it("validated scanning rechecks a current header damaged after the Host page was read", async () => {
+    const { rows, runtime, host } = await ready();
+    await rows.put({ scope: S1, id: "changing", version: 1, shape: 1, value: { title: "Retained" } });
+    const key = { kind: "testrows", id: "session.s1.changing.v1" }, record = (await runtime.store.get(key))!;
+    const body = await runtime.store.readSecure(key), { scope: _scope, ...damaged } = record.metadata;
+    const list = host.storage.list.bind(host.storage), read = host.storage.readSecure.bind(host.storage);
+    let reads = 0;
+    host.storage.readSecure = async request => { reads++; return read(request); };
+    host.storage.list = async request => {
+      const page = await list(request);
+      await runtime.store.commit({ ...key, expectedVersion: record.version, metadata: damaged, secureBody: body });
+      host.storage.list = list;
+      return page;
+    };
+    await expect(rows.scanValidated(S1, { limit: 1 })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(reads).toBe(0);
+    expect((await rows.scan(S1, { limit: 1 })).rows).toEqual([]);
+    expect(new TextDecoder().decode(await runtime.store.readSecure(key))).toContain("Retained");
+    await runtime.shutdown();
+  });
+
+  it("requires reconciliation for a legitimate foreign scope whose dotted key is ambiguous for the requested scope", async () => {
+    const { rows, runtime, host } = await ready(), foreign = { kind: "session" as const, id: "s1.branch" };
+    await rows.put({ scope: foreign, id: "foreign", version: 1, shape: 1, value: { title: "Keep foreign" } });
+    const read = host.storage.readSecure.bind(host.storage); let reads = 0;
+    host.storage.readSecure = async request => { reads++; return read(request); };
+    expect((await rows.scan(S1, { limit: 1 })).rows).toEqual([]);
+    await expect(rows.scanValidated(S1, { limit: 1 })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(reads).toBe(0);
+    expect((await rows.get(foreign, "foreign", 1))?.value.title).toBe("Keep foreign");
+    await runtime.shutdown();
+  });
+
+  it("validated scanning skips an actually cleared tombstone but refuses missing clearance evidence", async () => {
+    const { rows, runtime, host } = await ready();
+    await rows.put({ scope: S1, id: "cleared", version: 1, shape: 1, value: { title: "Cleared" } });
+    await rows.purge(S1, "cleared", 1, { retainIdentity: true });
+    expect((await rows.scanValidated(S1, { limit: 1 })).rows).toEqual([]);
+    const list = host.storage.list.bind(host.storage);
+    host.storage.list = async request => {
+      const page = await list(request);
+      // Faulty Host capability evidence; an absent field is not false.
+      return { ...page, records: page.records.map(record => ({ ...record, hasSecureBody: undefined as unknown as boolean })) };
+    };
+    await expect(rows.scanValidated(S1, { limit: 1 })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await runtime.shutdown();
   });
 
   it("scan does not invent directory or metadata costs for a Host which does not report them", async () => {

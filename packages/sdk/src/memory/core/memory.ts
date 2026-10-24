@@ -1,3 +1,4 @@
+import { MemoryPurgePreview, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage } from "./purge-preview.js";
 import { MemoryAdoptionCleanup, type MemoryAdoptionCleanupInput, type MemoryAdoptionCleanupPage } from "./adoption-cleanup.js";
 import { freezeMemoryRecaller } from "./recall-plugin.js";
 import type { MemoryRecaller } from "./recaller.js";
@@ -143,6 +144,7 @@ export interface MemoryStoreOwner {
   /** Canonical replacement identity for proposal authorization, without exposing its body. */
   candidateRequest(target: MemoryAccessTarget, replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number }): Promise<MemoryAccessRequest>;
   adoptStorage(input: MemoryAdoptionInput, access: MemoryAccess): Promise<MemoryAdoptionPage>;
+  previewPurge(input: MemoryPurgePreviewInput, access: MemoryAccess): Promise<MemoryPurgePreviewPage>;
   previewAdoptionCleanup(input: MemoryAdoptionCleanupInput, access: MemoryAccess): Promise<MemoryAdoptionCleanupPage>;
   reconcileCandidate(input: MemoryCandidateDecision, options: MemoryMutationOptions, access: MemoryAccess, candidate: MemoryAccessRequest): Promise<MemoryDecisionProof>;
   /** Synchronous final fence over this owner's already-observed canonical versions. */
@@ -196,6 +198,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       const before = memoryAccessTarget(held.entry);
       return { action: "propose", target: { ...target, ...(before.key === undefined ? {} : { key: before.key }) }, before };
     },
+    previewPurge: (request, access) => new MemoryPurgePreview(input.store, access, legacyMemoryRow).run(request, records.enqueueCreation),
     previewAdoptionCleanup: (request, access) => new MemoryAdoptionCleanup(input.store, access, legacyMemoryRow).run(request, records.enqueueCreation),
     adoptStorage: (request, access) => new MemoryAdoption(input.store, access, legacyMemoryRow).run(request, records.enqueueCreation),
     reconcileCandidate: (request, options, access, candidate) => new MemoryDecisionReconciliation(records, access).reconcile(request, options, candidate),

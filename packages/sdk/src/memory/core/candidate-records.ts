@@ -48,6 +48,7 @@ export interface StoredCandidate {
 
 export interface CandidateRowStore {
   readonly scan?: import("./memory-record.js").MemoryRowStore["scan"];
+  readonly scanValidated?: import("./memory-record.js").MemoryRowStore["scanValidated"];
   put(input: {
     readonly scope: { readonly kind: "owner"; readonly id: string };
     readonly id: string;

@@ -1385,3 +1385,5 @@ export type { AgentRunGrants } from "./composition/api/index.js";
 export { type MemoryAdoptionInput, type MemoryAdoptionRecord, type MemoryAdoptionItem, type MemoryAdoptionPage, type MemoryAdoptionVerificationInput, type MemoryAdoptionVerification, type MemoryAdoptionAuthorizationRequest } from "./memory/api/index.js";
 export type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupItem, MemoryAdoptionCleanupPage } from "./memory/api/index.js";
 export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./memory/api/index.js";
+
+export type { MemoryPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "./memory/api/index.js";
