@@ -96,6 +96,16 @@ try {
   assert.equal(personalPreview.outcome, "completed"); assert.equal(personalPreview.exhausted, true);
   await runtime.memory.purge(target.ref, { identity: personal, expectedVersion: 1, operationId: "fixed-personal" });
   assert.equal((await runtime.memory.get(evidence.ref)).text, "unrelated evidence-only original");
+  // Public Memory creation above is real; only index corruption uses a Store fixture.
+  const survivorKey = { kind: "memories", id: `owner.project-other-project.${survivor.ref.id}.v1` };
+  const survivorRecord = await runtime.store.get(survivorKey), survivorBody = await runtime.store.readSecure(survivorKey);
+  const { scope: _scope, ...damaged } = survivorRecord.metadata;
+  await runtime.store.commit({ ...survivorKey, expectedVersion: survivorRecord.version, metadata: damaged, secureBody: survivorBody });
+  const beforeInvalidPreview = writes;
+  await assert.rejects(previewAll(runtime.bindMemory(context), "memory", other), { code: "STORAGE_RECONCILE_REQUIRED" });
+  assert.equal(writes, beforeInvalidPreview);
+  assert.equal(new TextDecoder().decode(await runtime.store.readSecure(survivorKey)).includes("keep other owner"), true);
   console.log(JSON.stringify({ node: process.version, rawPurgedSessionTargets: 2, originalVersionDeletion: true,
-    bodyFree: true, previewWrites: 0, adoptionCalls, reopenedEmpty: true, otherOwnerPreserved: true, personalCanonicalSelection: true }));
+    bodyFree: true, previewWrites: 0, adoptionCalls, reopenedEmpty: true, otherOwnerPreserved: true,
+    personalCanonicalSelection: true, invalidScopeRejectedWithoutMutation: true }));
 } finally { await runtime?.shutdown(); rmSync(root, { recursive: true, force: true }); }

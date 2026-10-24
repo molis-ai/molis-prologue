@@ -9,6 +9,7 @@ import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 const APP = { appId: "prologue.purge-preview", appVersion: "0.1.0" };
 const OWNER = { scope: "project" as const, owner: "project-one" }, OTHER = { scope: "project" as const, owner: "project-two" };
 const PERSONAL = { scope: "user" as const, owner: "person" };
+const DOTTED = { scope: "project" as const, owner: "review.project" };
 const context = { consumer: "test-person", currentScene: "coding", purpose: "management" } as const;
 const roots: string[] = [], runtimes: Runtime[] = [];
 afterEach(async () => {
@@ -19,7 +20,7 @@ async function ready(options: { root?: string; authority?: Partial<MemoryAuthori
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-purge-preview-"));
   if (!roots.includes(root)) roots.push(root);
   const host = createNodeHost({ storageRoot: root });
-  const fixture = memoryFixture(APP.appId, [OWNER, OTHER, PERSONAL], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER, OTHER, PERSONAL, DOTTED], ["save", "propose", "accept", "read", "manage-read", "delete"]);
   const memory = { ...fixture.config.memory, limits: { maxPageItems: 3, maxScanRecords: 3 },
     taxonomy: { ...fixture.config.memory.taxonomy, lifecycles: { values: [...fixture.config.memory.taxonomy.lifecycles.values,
       { id: "conversation", label: "Conversation", retention: "session" as const }], default: "long-term" } } };
@@ -109,6 +110,10 @@ describe("online body-free purge preview on real Node storage", () => {
       expect(page.items).toHaveLength(1); expect(page.outcome).toBe("completed");
       states.push(page.items[0]!.state); ids.push(page.items[0]!.ref.id); cursor = page.cursor;
       if (cursor) {
+        const old = JSON.parse(cursor);
+        expect(JSON.parse(old.query).version).toBe(2);
+        old.query = JSON.stringify({ ...JSON.parse(old.query), version: 1 });
+        await expect(f.view.previewPurge({ ...OWNER, kind: "memory", cursor: JSON.stringify(old) })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
         for (const request of [{ ...OTHER, kind: "memory" as const }, { ...OWNER, kind: "memory-candidate" as const }])
           await expect(f.view.previewPurge({ ...request, cursor })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
         await expect(f.view.previewAdoptionCleanup({ ...OWNER, kind: "memory", cursor })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
@@ -199,6 +204,32 @@ describe("online body-free purge preview on real Node storage", () => {
       identity: OWNER, state: "active", sessionRef: ref }]);
     expect(await f.runtime.store.get({ kind: "memories", id })).toEqual(before);
     expect(JSON.stringify(page)).not.toMatch(/Private|"text":|"origin":/);
+  });
+
+  it.each(["missing", "mismatched", "invalid-scope-key", "ambiguous-scope-key"] as const)("rejects a %s scope header before it can hide a canonical original", async damage => {
+    const f = await ready(), session = await f.runtime.sessions.create();
+    const identity = damage === "ambiguous-scope-key" ? DOTTED : OWNER;
+    const entry = await f.runtime.memory.write({ ...input("Retained canonical body"), ...identity });
+    const key = { kind: "memories", id: `owner.project-${identity.owner}.${entry.ref.id}.v1` };
+    const record = (await f.runtime.store.get(key))!, body = await f.runtime.store.readSecure(key);
+    const { scope: _scope, ...rest } = record.metadata;
+    const metadata = damage === "missing" ? rest : damage === "mismatched" ? { ...rest, scope: "owner.project-project-two" }
+      : damage === "invalid-scope-key" ? { ...rest, scope: "owner", rowId: `project-project-one.${entry.ref.id}` }
+      : { ...rest, scope: "owner.project-review", rowId: `project.${entry.ref.id}` };
+    await f.runtime.store.commit({ ...key, expectedVersion: record.version, metadata, secureBody: body });
+    const read = f.host.storage.readSecure.bind(f.host.storage), commit = f.host.storage.commit.bind(f.host.storage);
+    let reads = 0, writes = 0;
+    f.host.storage.readSecure = async request => { reads++; return read(request); };
+    f.host.storage.commit = async request => { writes++; return commit(request); };
+    for (const sessionRef of [undefined, session.ref]) {
+      await expect(f.view.previewPurge({ ...identity, kind: "memory", ...(sessionRef === undefined ? {} : { sessionRef }) }))
+        .rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    }
+    expect([reads, writes]).toEqual([0, 0]);
+    expect(new TextDecoder().decode(await f.runtime.store.readSecure(key))).toContain("Retained canonical body");
+    // Existing offline scoped enumeration is unchanged; whole-App adoption coverage remains its separate owner.
+    expect(await f.view.previewAdoptionCleanup({ ...identity, kind: "memory" }))
+      .toEqual({ outcome: "completed", exhausted: true, items: [], issues: [] });
   });
 
   it("cancels a continuation at its original cursor before scanning and freezes input while scope authorization waits", async () => {

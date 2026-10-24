@@ -192,6 +192,8 @@ export interface MemoryRowStore {
       readonly directoryTraversal: "full" | "bounded" | "unknown"; readonly metadataReads: number | "unknown"; readonly bodyReads: number;
     };
   }>;
+  /** Strict header validation before scope filtering; required for online purge completeness. */
+  scanValidated?: MemoryRowStore["scan"];
   put(input: {
     readonly scope: { readonly kind: "owner"; readonly id: string };
     readonly id: string;

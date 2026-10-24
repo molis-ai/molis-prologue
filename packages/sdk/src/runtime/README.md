@@ -14,6 +14,10 @@ Runtime 自己的事实：状态、能力表、应用身份与幂等键。回答
 
 不做装配接线（那是 `composition/`），不 import 任何 adapter 或 plugin。
 
+Registry 的有界 `scan` 按已知 scope 返回行，无法归属的索引不对普通读者披露；它不是删除完整性证明。`scanValidated` 是另一个可明确识别的窄能力：沿相同页上限和 opaque cursor，在过滤 scope 前用现有身份解码校验每条索引及存储键对应关系，并要求 scope 属于现有 RegistryScope（global 或 session/project/owner 的非空 id）；读取目标当前版本时也复核索引。无法归属、损坏或不能证明正文已清的墓碑报 `STORAGE_RECONCILE_REQUIRED`，不返回原始身份或正文。合法 foreign 只检查索引、不解密；正常目标仍走原 canonical 读取与领域 decoder。它不提供跨页快照或删除授权。普通 scan/list、离线 scanIdentities 和采用合同保持不变；需要完整性判断的主人必须显式要求这个能力，不能把旧 scan 当成等价替代。
+
+点号连接的既存键可被合法名称重新分割。若 header 声称 foreign，但物理键也以请求 scope 加分隔符开头，scanValidated 报归属歧义需对账；即便 header 来自合法前缀重叠 owner，也不能在不读 foreign 正文的条件下证明归属。它不猜 owner、不限制原合法名称；不歧义的 foreign 才能直接跳过。
+
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** 槽的**闭集与状态**归本模块；实现归各自模块。

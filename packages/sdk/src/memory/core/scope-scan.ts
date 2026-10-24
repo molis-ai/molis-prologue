@@ -27,7 +27,7 @@ export function normalizeMemoryScan(request: MemoryScopeScanInput, access: Memor
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > access.management.limits.maxPageItems) invalid();
   // Existing adoption cursors keep their identity; cleanup cursors cannot be replayed as adoption.
   const query = stableStringify({ kind: input.kind, scope: input.scope, owner: input.owner, binding: access.management.binding,
-    ...(operation === "adopt" ? {} : { operation, ...(online ? { version: 1, ...(sessionRef === undefined ? {} : { sessionRef }) } : {}) }) });
+    ...(operation === "adopt" ? {} : { operation, ...(online ? { version: 2, ...(sessionRef === undefined ? {} : { sessionRef }) } : {}) }) });
   let cursor: string | undefined;
   if (input.cursor !== undefined) {
     let token: { query: string; cursor: string };

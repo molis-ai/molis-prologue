@@ -113,6 +113,8 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 
 未知形状、损坏身份和未决 reservation 不构造清理项；partial/cancelled/错误不得作为完整范围，最终 exhausted 不能覆盖前页问题。每页复核原 at、当前授权与原 Session proof，Session ABA 及条目变化拒绝，取消不前进 cursor、零写入。预览不是授权令牌或跨页快照；App 先停住相关写入并固定完整 owner 范围，保存原决定，再用既有 purge/原版本执行。无可信个人/Character 项目归属仍未解决，SDK 不猜项目映射。详见[在线预览短合同](../../../../docs/slices/memory-strategy.md#在线无正文删除预览)。
 
+此入口必须装配 Registry 的 `scanValidated`：在 scope 过滤前拒绝无法归属的坏索引，foreign 不读正文。若既存点号键也可能属于请求 scope 而 header 声称 foreign，明确报归属歧义需对账；合法前缀重叠 owner 也不能据此证明完整，不猜归属。不歧义 foreign 仍直接跳过。旧 scanner 缺少该能力时明确不可用，不能把 ordinary scan 的空页作为完整证明；离线采用继续使用原扫描合同。
+
 现有 Host/authority 可替换，config.memory.limits 控制页与扫描上限；原身份、当前 delete 权限、取消、无正文和 CAS 不能配置掉。范围选择、跨页累计、项目 hold、确认和重试由消费 App 提供；没有新存储形状、Host 协议、槽或全局锁。
 
 ## 显式离线采用

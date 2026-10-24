@@ -6829,6 +6829,7 @@ export interface CandidateDecisionReceipt {
 memory/core/candidate-records.d.ts :: CandidateRowStore
 export interface CandidateRowStore {
     readonly scan?: import("./memory-record.js").MemoryRowStore["scan"];
+    readonly scanValidated?: import("./memory-record.js").MemoryRowStore["scanValidated"];
     put(input: {
         readonly scope: {
             readonly kind: "owner";
@@ -7544,6 +7545,7 @@ export interface MemoryRowStore {
             readonly bodyReads: number;
         };
     }>;
+    scanValidated?: MemoryRowStore["scan"];
     put(input: {
         readonly scope: {
             readonly kind: "owner";
@@ -11768,6 +11770,11 @@ export interface RegistryStore<T> {
     }>;
     list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
     scan(scope: RegistryScope, query: {
+        readonly limit: number;
+        readonly cursor?: string;
+        readonly signal?: AbortSignal;
+    }): Promise<RegistryScanPage<T>>;
+    scanValidated(scope: RegistryScope, query: {
         readonly limit: number;
         readonly cursor?: string;
         readonly signal?: AbortSignal;

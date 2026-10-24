@@ -38,7 +38,7 @@ type Value = StoredMemory | StoredCandidate;
 
 /** Online deletion identities; the existing owner retains the queue, authority and actual purge. */
 export class MemoryPurgePreview<T extends Value> {
-  constructor(private readonly store: { readonly scan?: MemoryRowStore["scan"]; readonly get: MemoryRowStore["get"] } | undefined,
+  constructor(private readonly store: { readonly scanValidated?: MemoryRowStore["scanValidated"]; readonly get: MemoryRowStore["get"] } | undefined,
     private readonly access: MemoryAccess,
     private readonly decode: (row: MemoryStoredRow, scope: { scope: MemoryScope; owner: string }) => Promise<LegacyMemoryRow<T>>) {}
 
@@ -78,7 +78,7 @@ export class MemoryPurgePreview<T extends Value> {
     const results: Result[] = [], issues: { code: string }[] = [];
     try {
       checkMemoryCancellation(input.signal);
-      const { page, scope } = await scanMemoryPage(this.store, fixed);
+      const { page, scope } = await scanMemoryPage({ scan: this.store?.scanValidated?.bind(this.store) }, fixed);
       checkMemoryCancellation(input.signal);
       for (const row of page.rows) {
         let decoded: LegacyMemoryRow<T>;
