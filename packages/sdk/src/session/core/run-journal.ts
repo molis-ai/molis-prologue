@@ -1,6 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
-import type { ScopedStorage } from "../../runtime/core/index.js";
+import type { ScopedStorage, ScopedStorageReader } from "../../runtime/core/index.js";
 import type { StorageRecord } from "../../host/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
 import { isTerminalRunState, type TerminalRunState } from "./run.js";
@@ -64,7 +64,7 @@ function asMetadata(held: PersistedRun): Record<string, unknown> {
 }
 
 async function forEachRunRecord(
-  store: ScopedStorage,
+  store: ScopedStorageReader,
   visit: (record: StorageRecord) => void | Promise<void>,
 ): Promise<void> {
   let cursor: string | undefined;
@@ -258,7 +258,7 @@ export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly
 }
 
 export async function listSessionRunRecords(
-  store: ScopedStorage,
+  store: ScopedStorageReader,
   sessionId: string,
 ): Promise<readonly StorageRecord[]> {
   const out: StorageRecord[] = [];

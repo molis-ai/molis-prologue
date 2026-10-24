@@ -134,3 +134,5 @@ export {
   type SessionEntryInput,
 } from "./entries.js";
 export { collectRun, type RunCompletion } from "./collect-run.js";
+
+export { createSessionRecoveryInspection, type SessionInspection, type SessionTermination, type SessionTerminationPage } from "./recovery-inspection.js";

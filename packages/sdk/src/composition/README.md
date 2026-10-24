@@ -1,5 +1,9 @@
 # composition
 
+## 离线恢复 inspection
+
+openNodeRecoveryInspection 是专用Node只读装配，固定app、root、management authority/scopes和可选App kind，仅接Host读取、Session/Memory投影；不调用createRuntime、restoreDurableState或continuation。普通Runtime启动行为不由该入口修改。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/runtime/`](../../../../docs/product/requirements/kernel/runtime.md)
 > 进入队列：第 2 段

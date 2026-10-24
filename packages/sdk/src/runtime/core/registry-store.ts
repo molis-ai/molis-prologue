@@ -1,6 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord } from "../../host/core/index.js";
-import type { ScopedStorage } from "./scope.js";
+import type { ScopedStorage, ScopedStorageReader } from "./scope.js";
 
 /**
  * 各域登记表**怎么落盘**的一份统一合同。
@@ -167,7 +167,7 @@ const isPersistedRow = (value: unknown): value is Persisted =>
 
 /** Shared header proof for coverage and strict scoped scans; never opens a body. */
 function registryIdentity(record: StorageRecord) {
-  if (record.tombstoned) return record.hasSecureBody === false ? { valid: true as const, cleared: true as const } : { valid: false as const };
+  if (record.tombstoned) return Number.isSafeInteger(record.version) && record.version > 0 && record.hasSecureBody === false ? { valid: true as const, cleared: true as const } : { valid: false as const };
   const meta = record.metadata;
   if (!isPersistedRow(meta) || !Number.isSafeInteger(meta.version) || meta.version < 1
     || !Number.isSafeInteger(meta.shape) || meta.shape < 1 || !Number.isSafeInteger(record.version) || record.version < 1
@@ -230,7 +230,7 @@ async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure
 }
 
 /** Consume one bounded Host page without decrypting foreign scopes. */
-async function scanRegistryRows<T>(input: { readonly store: ScopedStorage; readonly kind: string },
+async function scanRegistryRows<T>(input: { readonly store: ScopedStorageReader; readonly kind: string },
   scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }, validated = false): Promise<RegistryScanPage<T>> {
   const { limit, cursor, signal } = query;
   const want = scopeKey(scope);
@@ -505,6 +505,26 @@ export function createRegistryStore<T>(input: {
         }
       }
       return { migrated, steps: Object.freeze(steps) };
+    },
+  };
+}
+
+
+/** Read-only assembly reuses canonical registry decoding; no mutation owner is constructed. */
+export function createRegistryReader<T>(input: { readonly store: ScopedStorageReader; readonly kind: string }) {
+  return {
+    get: (scope: RegistryScope, id: string, version: number) =>
+      readRegistryRow<T>(input.store, input.kind, registryRecordId(scope, id, version), scopeKey(scope)),
+    scanValidated: (scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }) =>
+      scanRegistryRows<T>(input, scope, query, true),
+    async inspectIdentity(scope: RegistryScope, id: string, version: number) {
+      const key = registryRecordId(scope, id, version);
+      const record = await input.store.get({ kind: input.kind, id: key });
+      if (record === undefined) return undefined;
+      const checked = registryIdentity(record);
+      if (!checked.valid || !checked.cleared && (checked.scope !== scopeKey(scope) || checked.id !== id || checked.version !== version))
+        throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "That registry identity cannot be verified.");
+      return { at: record.version, tombstoned: checked.cleared };
     },
   };
 }

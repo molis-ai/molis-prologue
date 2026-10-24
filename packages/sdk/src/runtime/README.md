@@ -1,5 +1,9 @@
 # runtime
 
+## 离线恢复 inspection
+
+恢复 inspection 复用 ScopedStorage 的 App 身份绑定和 Registry 只读 Port，不实例化 Runtime。精确 registry inspection 核 header/地址/墓碑无正文与正整数版本；普通get的undefined仍不改成删除证明。Session/Memory业务终止状态归各自主人。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/runtime/`](../../../../docs/product/requirements/kernel/runtime.md)
 > 进入队列：第 2 段

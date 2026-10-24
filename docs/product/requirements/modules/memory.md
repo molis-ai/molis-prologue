@@ -1,5 +1,7 @@
 # Memory
 
+离线恢复读取在不启动 Runtime、不修复来源的条件下区分精确原件 present、可信 canonical cleared 与 absent；原 App 决定和 target 当前版本分别保留，不能用普通缺失推断删除完成。见[只读 inspection 合同](../../../slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+
 > 集合：通用模块
 > 模板：模块 / 引擎父分册
 

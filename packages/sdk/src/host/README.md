@@ -1,5 +1,9 @@
 # host
 
+## 离线恢复 inspection
+
+专用恢复 inspection 的 existing-only Node reader 复用普通存储读取/解密，仅打开既有目录与 key；缺 key、坏封套和遗留 CAS 明确失败。不开普通 Host，不 mkdir/新 key/清 claim；普通 NodeStorage 默认行为不变。App 自有 kind 在打开时固定，只给 get/list/readSecure，拒绝 SDK 保留 kind。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+
 原生凭据消费边界：版本化钥匙串的解码归 Native credential 模块；网络只在 Host 内使用解码后的认证值，不把存储格式传到协议头。无新增公开读密钥口。合同见 [原生凭据到网络](../../../../docs/slices/host-credential-network.md)。
 
 > 层：模块层 · 终态分包的一员，不可增删改名

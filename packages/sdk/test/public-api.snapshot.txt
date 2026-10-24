@@ -1280,6 +1280,9 @@ createNodeHost
 HeadlessHost
 HeadlessHostOptions
 NodeHostOptions
+NodeRecoveryInspection
+NodeRecoveryInspectionInput
+openNodeRecoveryInspection
 
 [tauri.d.ts]
 createTauriHost
@@ -3424,6 +3427,42 @@ composition/core/typesafe.d.ts :: TypeSafeSurface
 export interface TypeSafeSurface {
     evaluate(input: TypeSafeInput): Promise<TypeSafeOutcome>;
 }
+
+composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspection
+export interface NodeRecoveryInspection {
+    readonly storage: Pick<HostStorage, "get" | "list" | "readSecure">;
+    sessionTerminations(input: {
+        readonly limit?: number;
+        readonly cursor?: string;
+        readonly signal?: AbortSignal;
+    }): Promise<SessionTerminationPage>;
+    inspectSession(input: {
+        readonly ref: ExactRef<"session">;
+        readonly signal?: AbortSignal;
+    }): Promise<SessionInspection>;
+    inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
+    previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
+    close(): Promise<void>;
+}
+
+composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspectionInput
+export interface NodeRecoveryInspectionInput {
+    readonly storageRoot: string;
+    readonly app: AppIdentity;
+    readonly appStorageKind?: string;
+    readonly memory: {
+        readonly policy: MemoryPolicyConfig;
+        readonly context: MemoryCallerContext;
+        readonly authority: MemoryAuthority;
+        readonly scopes: readonly {
+            readonly scope: MemoryScope;
+            readonly owner: string;
+        }[];
+    };
+}
+
+composition/plugin/node-recovery-inspection.d.ts :: openNodeRecoveryInspection
+export declare function openNodeRecoveryInspection(input: NodeRecoveryInspectionInput): Promise<NodeRecoveryInspection>;
 
 context/core/budget.d.ts :: BudgetLedger
 export interface BudgetLedger {
@@ -7944,6 +7983,16 @@ export interface MemoryPromotionRequest extends MemoryPromotionIdentity {
     readonly signal?: AbortSignal;
 }
 
+memory/core/purge-preview.d.ts :: MemoryInspection
+export type MemoryInspection = {
+    readonly state: "present";
+    readonly target: MemoryPurgePreviewItem;
+} | {
+    readonly state: "cleared";
+} | {
+    readonly state: "absent";
+};
+
 memory/core/purge-preview.d.ts :: MemoryPurgePreviewInput
 export interface MemoryPurgePreviewInput extends MemoryScopeScanInput {
     readonly sessionRef?: ExactRef<"session">;
@@ -7970,6 +8019,16 @@ export interface MemoryPurgePreviewPage {
     }[];
     readonly cursor?: string;
     readonly exhausted: boolean;
+}
+
+memory/core/purge-preview.d.ts :: MemoryRecoveryInput
+export interface MemoryRecoveryInput {
+    readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
+    readonly identity: {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    };
+    readonly signal?: AbortSignal;
 }
 
 memory/core/purge-preview.d.ts :: TargetIdentity
@@ -11828,25 +11887,12 @@ export interface RegistryWriteReceipt {
 }
 
 runtime/core/scope.d.ts :: ScopedStorage
-export declare class ScopedStorage {
-    private readonly host;
-    private readonly prefix;
+export declare class ScopedStorage extends ScopedStorageView {
+    private readonly writer;
+    constructor(writer: HostStorage, identity: RuntimeIdentity);
     private closed;
     close(): void;
     private write;
-    constructor(host: HostStorage, identity: RuntimeIdentity);
-    private own;
-    private scoped;
-    private strip;
-    get(input: {
-        kind: StorageKind;
-        id: string;
-    }): Promise<StorageRecord | undefined>;
-    list(input: {
-        kind: StorageKind;
-        limit?: number;
-        cursor?: string;
-    }): Promise<StorageListPage>;
     commit(input: StorageCommitInput): Promise<StorageRecord>;
     commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]>;
     remove(input: {
@@ -11863,6 +11909,25 @@ export declare class ScopedStorage {
         id: string;
         syncDirectory?: boolean;
     }): Promise<void>;
+}
+
+runtime/core/scope.d.ts :: ScopedStorageView
+declare class ScopedStorageView {
+    protected readonly host: Pick<HostStorage, "get" | "list" | "readSecure">;
+    private readonly prefix;
+    constructor(host: Pick<HostStorage, "get" | "list" | "readSecure">, identity: RuntimeIdentity);
+    protected own(value: string, field: "kind" | "id"): string;
+    protected scoped(kind: StorageKind): string;
+    protected strip(record: StorageRecord): StorageRecord;
+    get(input: {
+        kind: StorageKind;
+        id: string;
+    }): Promise<StorageRecord | undefined>;
+    list(input: {
+        kind: StorageKind;
+        limit?: number;
+        cursor?: string;
+    }): Promise<StorageListPage>;
     readSecure(input: {
         kind: StorageKind;
         id: string;
@@ -12492,6 +12557,31 @@ export interface SessionPurgeReceipt {
     readonly state: "purged";
     readonly preview: PurgePreview;
     readonly version: number;
+}
+
+session/core/recovery-inspection.d.ts :: SessionInspection
+export type SessionInspection = {
+    readonly state: "present";
+    readonly preview: PurgePreview;
+} | {
+    readonly state: "purged";
+    readonly termination: SessionTermination;
+} | {
+    readonly state: "absent";
+};
+
+session/core/recovery-inspection.d.ts :: SessionTermination
+export interface SessionTermination {
+    readonly preview: PurgePreview;
+    readonly phase: "cleaning" | "complete";
+    readonly version: number;
+}
+
+session/core/recovery-inspection.d.ts :: SessionTerminationPage
+export interface SessionTerminationPage {
+    readonly items: readonly SessionTermination[];
+    readonly cursor?: string;
+    readonly exhausted: boolean;
 }
 
 session/core/recovery.d.ts :: InterruptedRun

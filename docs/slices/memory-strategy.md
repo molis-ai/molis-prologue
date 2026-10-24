@@ -1,5 +1,21 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+## MEM-40 离线恢复的只读 inspection
+
+**已授权实施边界（2026-10-25）。** Molis 的 T0 非空备份在 T1 删除后恢复时，先保留 adopting，由各主人取得 T1 终止事实，并用目标当前版本形成新的维护决定。SDK 本片只提供读取前置；App 的停 writer、完整副本、SQLite、ledger/Catalog 投影、目标写入与解除阻断归消费方。原 T1/T0 零写，scratch 不启动普通 Runtime。完整复制一致性是操作者停写前提，不由 inspection 证明；目标维护 Runtime 的启动恢复/continuation 另片解决。
+
+**入口与主人。** `@prologue/sdk/node.openNodeRecoveryInspection` 显式接 storageRoot、app、management context、Memory authority/policy/固定 scopes，可选单个 appStorageKind。Host 只读取既有 key，缺失即拒绝；不 mkdir、不创建 key、不清 CAS、不初始化普通 NodeHost/Runtime。App kind 打开时固定且拒绝 SDK 保留分隔符；get/list/readSecure 只供 Molis AgentHost 解自己的 `molis-agent-index-...`，未声明或跨 kind 拒绝。SDK Session/Registry 形状仍由自身 owner 解码，App 不读私有 envelope、key 或 SDK kind。
+
+Session 提供全 App 有界终止分页及 exact 检查：复用原 purge decoder，返回原 preview、cleaning/complete、canonical version；active/archived 不在终止页，exact 检查可返回目标当前 purge preview。Host tombstone/坏记录不是合法 Session purge，普通 list 缺失不是完成。Memory 按 ref.kind/ref.id + scope/owner 精确检查 present/cleared/absent；present 只返回无正文 purge identity 和 domain version；retained 墓碑须经精确地址与严格 registry 验证才证明 cleared，absent 不证明已清。复用 #101 previewPurge 在无 Runtime 装配中按固定 scopes/sessionRef 找全 target 旧原件，不增加全局 registry 导出。
+
+**失败与恢复。** SDK 已成功但 App 回执失败时，精确身份检查可确认 canonical cleared；App 原决定证明应删，不冒称原回执完成。仅 id marker、缺 key、坏 envelope/version、遗留 CAS、未知状态、未决 candidate reservation 明确失败/partial，不能当空。Session cleaning 单独返回，由 App 保持阻断而不自动续清。读取前后身份/版本和授权复核，取消不交部分成功；close 阻断新读取、等待已发读取、释放 key，不做 Runtime shutdown/恢复。
+
+**复杂度与四层。** 当前必须是 Host existing-only读取、Session/Memory现owner投影和composition专用接线；复用原解密、scope、registry身份、purge decoder、MemoryAccess及分页，不造第二实现。无新模块、槽、持久表、通用readonly Runtime、兼容形状或任意decoder。专用入口本刀只装Node；App选择目录、app、管理上下文、权限和scope，已有Memory limits控制分页；无写、精确身份、当前授权、未知不放行不可配置。确认与重试归App UI。
+
+**路径与验收。** 允许 host/plugin Node读取、runtime/core scoped/registry读取Port、session/core inspection、memory/core inspection/现preview复用、composition装配、node出口及对应README/需求/唯一队列/API快照/定向测试。普通NodeStorage默认构造和写语义保持。真实Node非空独立source/target经公开入口形成原件，再验文件集合/字节零变化，缺key零新建、purged/missing区分、当前domain version、raw SDK Session分页、坏行不可过滤、权限/取消/close。固定Node24.14/pnpm11.9，独立离线依赖，定向Memory/Session/Host及类型/build/API；统筹最后跑完整quality。本片不打包、不改Molis vendor、不触真实Home/模型/浏览器，不据此声明MEM-40完整交付。
+
+2026-10-25 局部工程验证：17 项新公开 Node 磁盘测试通过；相关 Host/Registry/Session/Memory 回归及构建后 4 项真实多进程 CAS 通过，类型、build、现役结构、API 快照、质量棘轮和文档链接通过。磁盘满 suite 的 `hdiutil attach` 在本沙箱报告设备未配置，2 项未执行；没有修改断言或申请挂载。完整 quality、干净安装消费、Molis 接入与 target 无 Runtime 写维护不属于这份读取证据。
+
 > 2026-10-23，C0 合同已冻结；S1 基础与 S3-A 已分批进入主线，S2 可信来源及 S3-B 最终预算分别交付，**首期尚未验收**。本项已进入 [唯一执行队列](requirement-order.md)，不是第二份 roadmap。
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。

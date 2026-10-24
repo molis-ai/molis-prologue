@@ -1,5 +1,9 @@
 # memory
 
+## 离线恢复 inspection
+
+恢复 inspection 按精确 ref.kind/id、scope/owner 读取 present/cleared/absent；present 返回当前无正文 purge identity/domain version，cleared 需同地址墓碑证明。声明范围与离线采用授权求交，present继续逐项delete检查；复用previewPurge找target绑定原件，不导出全局registry或正文。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+
 可信 App 可在 `startAgentRun` 返回后调用 `started.memory.expand({ references, signal? })`，把已授权 explicit 记忆排入下一模型边界。工具执行器只返回无正文回执，正文由 Runtime 私有待用集合进入原 history 和 compaction；工具名称不授予 explicit 许可。queued 不代表已发送，具体请求沿 memory-context 回执确认。初始与展开共用累计额度，摘要/删除不退款，终态后不再装入，详见 [按需展开短合同](../../../../docs/slices/memory-strategy.md#s3-c2b同一-run-的按需展开)。
 
 > 层：模块层 · 终态分包的一员，不可增删改名

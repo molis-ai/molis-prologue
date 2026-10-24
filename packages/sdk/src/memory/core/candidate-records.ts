@@ -1,7 +1,7 @@
 import { createPrologueError, stableStringify, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation,
   type MemoryEntry, type MemoryMeta, type MemoryMutationOptions, type MemoryScope, type MemoryStoreOwner, type MemoryStoredRow } from "./memory.js";
-import { encodeMemoryOwner, freezeMemoryValue } from "./memory-record.js";
+import { freezeMemoryValue, MEMORY_REGISTRY_VERSION, memoryRegistryScope } from "./memory-record.js";
 import { assertMemorySourceIdentities, assertMemorySourceRefs, candidateCreationId,
   type MemorySourceIdentity, type MemorySourcePort, type MemorySourceRef } from "./candidate-sources.js";
 import type { MemoryPromotionLatch } from "./promotion.js";
@@ -10,7 +10,7 @@ import type { ScopedCandidate } from "./candidates.js";
 import { legacyCandidateRow } from "./legacy-memory.js";
 
 export const CANDIDATE_ROW_SHAPE = 5;
-const ROW_VERSION = 1;
+const ROW_VERSION = MEMORY_REGISTRY_VERSION;
 
 export interface CandidateDecisionReceipt {
   readonly outcome: "closed" | "needs-reconcile";
@@ -221,7 +221,7 @@ export class CandidateRecords {
     return run;
   };
   clock = async (): Promise<number> => this.input.now === undefined ? 0 : await this.input.now();
-  scopeOf = (scope: MemoryScope, owner: string) => ({ kind: "owner" as const, id: `${scope}-${encodeMemoryOwner(owner)}` });
+  scopeOf = memoryRegistryScope;
   save = async (row: StoredCandidate, guard: () => Promise<void | (() => void)>, signal: AbortSignal | undefined, expectedAt: number): Promise<void> => {
     if (this.input.store !== undefined) {
       const previous = this.held.get(row.id);

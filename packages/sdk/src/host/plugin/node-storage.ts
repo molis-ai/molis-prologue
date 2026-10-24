@@ -1,115 +1,16 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import {
-  chmodSync,
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeSync,
-} from "node:fs";
+import { createCipheriv, randomBytes } from "node:crypto";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
-import {
-  assertStorageSegment,
-  type HostStorage,
-  type StorageCommitInput,
-  type StorageListPage,
-  type StorageRecord,
-} from "../core/storage-contract.js";
+import type { HostStorage, StorageCommitInput, StorageRecord } from "../core/storage-contract.js";
+import { NodeStorageReader, storageRecord, rethrowWrite, type StoredEnvelope } from "./node-storage-reader.js";
 
-/** 磁盘上的记录形状。App 看不到这个，它是 Host 的内部事实。 */
-interface StoredEnvelope {
-  readonly version: number;
-  readonly updatedAtMs: number;
-  readonly metadata: Record<string, unknown>;
-  readonly tombstoned: boolean;
-  /** 加密正文：随机 IV、AES-GCM 认证标签和密文，都用 base64。 */
-  readonly secure?: { readonly iv: string; readonly tag: string; readonly body: string };
-}
-
-const KEY_FILE = "storage.key";
-const KEY_BYTES = 32;
-
-/** A list cursor is a purpose-bound capability-free continuation, not a record id. */
-function cursorAad(root: string, kind: string): Buffer {
-  return Buffer.from(JSON.stringify(["prologue.storage.list.v1", realpathSync(root), kind]));
-}
-
-function invalidCursor(): never {
-  throw createPrologueError("STORAGE_KEY_INVALID", "The storage list cursor is invalid for this store and kind.");
-}
-
-function encodeCursor(root: string, kind: string, id: string, key: Buffer): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  cipher.setAAD(cursorAad(root, kind));
-  const body = Buffer.concat([cipher.update(JSON.stringify({ kind, id })), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
-}
-
-function decodeCursor(root: string, kind: string, token: string, key: () => Buffer): string {
-  if (token.length > 1024 || !/^[A-Za-z0-9_-]+$/.test(token)) invalidCursor();
-  const bytes = Buffer.from(token, "base64url");
-  if (bytes.length <= 28 || bytes.toString("base64url") !== token || !existsSync(join(root, KEY_FILE))) invalidCursor();
-  const held = key();
-  try {
-    const decipher = createDecipheriv("aes-256-gcm", held, bytes.subarray(0, 12));
-    decipher.setAAD(cursorAad(root, kind));
-    decipher.setAuthTag(bytes.subarray(12, 28));
-    const value: unknown = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
-    if (value === null || typeof value !== "object" || !("kind" in value) || value.kind !== kind || !("id" in value) || typeof value.id !== "string") invalidCursor();
-    return assertStorageSegment(value.id, "id");
-  } catch {
-    return invalidCursor();
-  }
-}
-
-function storageRecord(kind: string, id: string, envelope: StoredEnvelope): StorageRecord {
-  return { kind, id, version: envelope.version, updatedAtMs: envelope.updatedAtMs,
-    metadata: envelope.metadata, hasSecureBody: envelope.secure !== undefined,
-    tombstoned: envelope.tombstoned };
-}
-
-function isQuotaError(error: unknown): boolean {
-  const code = (error as { code?: unknown } | undefined)?.code;
-  return code === "ENOSPC" || code === "EDQUOT" || code === "EFBIG";
-}
-
-/** 磁盘满和配额是稳定错误，不能让调用方以为写成功了。 */
-function rethrowWrite(error: unknown): never {
-  if (isQuotaError(error)) {
-    throw createPrologueError(
-      "STORAGE_QUOTA_EXCEEDED",
-      "The local store ran out of space; nothing was committed.",
-    );
-  }
-  throw createPrologueError(
-    "STORAGE_RECONCILE_REQUIRED",
-    "A local write did not report a usable result; it was not retried.",
-  );
-}
-
-/**
- * 文件落盘的原子存储。用「临时文件 + fsync + 原子改名」而不是数据库：
- * 完成门要的是条件提交、加密和不损坏，这套语义足够，且不必为流程
- * 先背上一个数据库引擎。真需要查询能力时再选。
- */
-export class NodeStorage implements HostStorage {
-  private readonly root: string;
-  private key: Buffer | undefined;
-
+/** Atomic writer; all reads and encryption-key custody share the Host reader. */
+export class NodeStorage extends NodeStorageReader implements HostStorage {
   constructor(root: string, options: { readonly exclusiveOwner?: boolean } = {}) {
-    this.root = root;
+    super(root);
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
-    if (options.exclusiveOwner === true) {
-      this.clearClaimsOfDeadOwner();
-    }
+    if (options.exclusiveOwner === true) this.clearClaimsOfDeadOwner();
   }
 
   /**
@@ -134,67 +35,6 @@ export class NodeStorage implements HostStorage {
           rmSync(join(records, kind.name, name), { force: true });
         }
       }
-    }
-  }
-
-  /**
-   * 加密密钥由 Host 保管。文件权限压到仅本人可读；拿不到密钥就抛，
-   * **绝不退成明文**——那是完成门明确禁止的降级。
-   */
-  private secretKey(): Buffer {
-    if (this.key !== undefined) {
-      return this.key;
-    }
-    const path = join(this.root, KEY_FILE);
-    try {
-      if (existsSync(path)) {
-        const held = readFileSync(path);
-        if (held.byteLength !== KEY_BYTES) {
-          throw new Error("key file was the wrong size");
-        }
-        this.key = held;
-        return held;
-      }
-      const minted = randomBytes(KEY_BYTES);
-      const handle = openSync(path, "wx", 0o600);
-      try {
-        writeSync(handle, minted);
-        fsyncSync(handle);
-      } finally {
-        closeSync(handle);
-      }
-      chmodSync(path, 0o600);
-      this.key = minted;
-      return minted;
-    } catch (error) {
-      if (isQuotaError(error)) {
-        rethrowWrite(error);
-      }
-      throw createPrologueError(
-        "STORAGE_ENCRYPTION_UNAVAILABLE",
-        "The Host could not obtain a storage key, so nothing was written in the clear.",
-      );
-    }
-  }
-
-  private dir(kind: string): string {
-    return join(this.root, "records", assertStorageSegment(kind, "kind"));
-  }
-
-  private file(kind: string, id: string): string {
-    return join(this.dir(kind), `${assertStorageSegment(id, "id")}.json`);
-  }
-
-  private read(kind: string, id: string): StoredEnvelope | undefined {
-    const path = this.file(kind, id);
-    try {
-      return JSON.parse(readFileSync(path, "utf8")) as StoredEnvelope;
-    } catch (error) {
-      if ((error as { code?: string }).code === "ENOENT") return undefined;
-      throw createPrologueError(
-        "STORAGE_RECONCILE_REQUIRED",
-        "A stored record could not be decoded; it needs to be reconciled by hand.",
-      );
     }
   }
 
@@ -278,42 +118,6 @@ export class NodeStorage implements HostStorage {
         body: body.toString("base64"),
       },
     };
-  }
-
-  async get(input: { kind: string; id: string }): Promise<StorageRecord | undefined> {
-    const held = this.read(input.kind, input.id);
-    return held === undefined ? undefined : storageRecord(input.kind, input.id, held);
-  }
-
-  async list(input: { kind: string; limit?: number; cursor?: string }): Promise<StorageListPage> {
-    const dir = this.dir(input.kind);
-    const after = input.cursor === undefined ? undefined : decodeCursor(this.root, input.kind, input.cursor, () => this.secretKey());
-    const cost = { scanned: 0, directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "full" as const, metadataReads: 0 };
-    if (!existsSync(dir)) {
-      return { records: [], cost };
-    }
-    const names = readdirSync(dir);
-    cost.directoryEntries = names.length;
-    cost.directoryEnumerations = 1;
-    const ids = names
-      .filter((name) => name.endsWith(".json"))
-      .map((name) => name.slice(0, -".json".length))
-      .sort()
-      .filter((id) => after === undefined || id > after);
-    const limit = Math.min(Math.max(input.limit ?? 100, 1), 1000);
-    const slice = ids.slice(0, limit);
-    const records: StorageRecord[] = [];
-    for (const id of slice) {
-      cost.scanned += 1;
-      cost.metadataReads += 1;
-      const held = this.read(input.kind, id);
-      if (held !== undefined) {
-        records.push(storageRecord(input.kind, id, held));
-      }
-    }
-    const last = slice.at(-1);
-    return ids.length <= slice.length || last === undefined ? { records, cost }
-      : { records, cost, cursor: encodeCursor(this.root, input.kind, last, this.secretKey()) };
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {
@@ -461,27 +265,4 @@ export class NodeStorage implements HostStorage {
     }
   }
 
-  async readSecure(input: { kind: string; id: string }): Promise<Uint8Array> {
-    const held = this.read(input.kind, input.id);
-    if (held?.secure === undefined) {
-      throw createPrologueError("STORAGE_NOT_FOUND", "This record has no encrypted body.");
-    }
-    try {
-      const decipher = createDecipheriv(
-        "aes-256-gcm",
-        this.secretKey(),
-        Buffer.from(held.secure.iv, "base64"),
-      );
-      decipher.setAuthTag(Buffer.from(held.secure.tag, "base64"));
-      return new Uint8Array(
-        Buffer.concat([decipher.update(Buffer.from(held.secure.body, "base64")), decipher.final()]),
-      );
-    } catch {
-      // 认证标签对不上就是内容被改过或密钥不对。不返回半截数据。
-      throw createPrologueError(
-        "STORAGE_ENCRYPTION_UNAVAILABLE",
-        "The encrypted body did not authenticate against the Host key.",
-      );
-    }
-  }
 }

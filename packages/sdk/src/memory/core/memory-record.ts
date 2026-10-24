@@ -539,3 +539,9 @@ export function memoryMutationConflict(current: MemoryEntry, last: StoredMemory[
 export function isUncommittedMemoryMutation(error: unknown): boolean {
   return error instanceof Error && confirmedUncommitted.has(error as PrologueError);
 }
+
+
+/** Shared canonical address for formal memory and candidates, independent of domain version. */
+export const MEMORY_REGISTRY_VERSION = 1;
+export const memoryRegistryScope = (scope: MemoryScope, owner: string) =>
+  ({ kind: "owner" as const, id: `${scope}-${encodeMemoryOwner(owner)}` });

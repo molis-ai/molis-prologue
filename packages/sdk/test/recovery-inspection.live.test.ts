@@ -1,0 +1,225 @@
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createRuntime, createPrologueError, type MemoryAuthority, type Runtime } from "../src/index.js";
+import { createNodeHost, openNodeRecoveryInspection, type NodeRecoveryInspection } from "../src/node.js";
+import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
+
+const APP = { appId: "prologue.recovery-inspection", appVersion: "0.1.0" };
+const OWNER = { scope: "project" as const, owner: "project-one" };
+const OTHER = { scope: "project" as const, owner: "project-two" };
+const INDEX = "app-recovery-index";
+const roots: string[] = [], runtimes = new Set<Runtime>(), readers = new Set<NodeRecoveryInspection>();
+afterEach(async () => {
+  for (const reader of readers) await reader.close(); readers.clear();
+  for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+function directory() { const root = mkdtempSync(join(tmpdir(), "prologue-inspection-")); roots.push(root); return root; }
+function bytes(root: string) {
+  const result: Record<string, string> = {};
+  const visit = (path: string) => { for (const entry of readdirSync(path, { withFileTypes: true })) {
+    const next = join(path, entry.name), key = relative(root, next);
+    if (entry.isDirectory()) { result[key] = "directory"; visit(next); }
+    else result[key] = readFileSync(next).toString("base64");
+  } };
+  visit(root); return result;
+}
+async function ready() {
+  const root = directory(), host = createNodeHost({ storageRoot: root });
+  const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const authority: MemoryAuthority = { ...fixture.memoryAuthority, authorizeAdoption: async request => request.appId === APP.appId
+    && request.scopes.every(one => [OWNER, OTHER].some(allowed => one.scope === allowed.scope && one.owner === allowed.owner)) };
+  const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: authority });
+  runtimes.add(runtime);
+  const options = { storageRoot: root, app: APP, appStorageKind: INDEX,
+    memory: { policy: fixture.config.memory, context: fixture.binding.context, authority, scopes: [OWNER, OTHER] } };
+  const stop = async () => { await runtime.shutdown(); runtimes.delete(runtime); };
+  return { root, host, runtime, options, stop };
+}
+async function open(input: Parameters<typeof openNodeRecoveryInspection>[0]) {
+  const reader = await openNodeRecoveryInspection(input); readers.add(reader); return reader;
+}
+function barrier() {
+  let enter!: () => void, release!: () => void;
+  const entered = new Promise<void>(resolve => { enter = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
+  return { enter, release, entered, held };
+}
+
+describe("offline recovery inspection through public Node entry points", () => {
+  it("reads nonempty T1 and independent T0 without changing files, keys, versions or bodies", async () => {
+    const f = await ready(), session = await f.runtime.sessions.create();
+    await session.adoptRun({ kind: "run", id: "original-run", revision: 1 }, [{ type: "prompt", role: "user", text: "Private run", atMs: 1 }, { type: "cancelled" }]);
+    await session.appendEntry({ key: "note", data: "Private App note" });
+    const bound = f.runtime.bindMemory({ ...f.options.memory.context, sessionRef: session.ref });
+    const entry = await bound.memory.write({ ...OWNER, text: "Private initial", origin: "person", meta: { sessionRef: session.ref } });
+    await bound.memory.update(entry.ref, { text: "Private version two" }, { expectedVersion: 1, operationId: "update" });
+    const candidate = await bound.candidates.propose({ ...OWNER, text: "Private candidate", origin: "person", meta: { sessionRef: session.ref } }, { expectedVersion: 0, operationId: "propose" });
+    await f.host.storage.commit({ kind: INDEX, id: session.ref.id, expectedVersion: 0, metadata: { schema: 1 }, secureBody: new TextEncoder().encode("App owned private index") });
+    const target = directory(); cpSync(f.root, target, { recursive: true });
+    await bound.memory.purge(entry.ref, { expectedVersion: 2, operationId: "remove" });
+    await bound.candidates.purge(candidate.ref, { expectedVersion: 1, operationId: "candidate-remove" });
+    const preview = await session.previewPurge(); await session.purge(preview); await f.stop();
+    const before = bytes(f.root), targetBefore = bytes(target);
+    const source = await open(f.options), restored = await open({ ...f.options, storageRoot: target });
+    expect(await source.inspectMemory({ ref: entry.ref, identity: OWNER })).toEqual({ state: "cleared" });
+    expect(await source.inspectMemory({ ref: candidate.ref, identity: OWNER })).toEqual({ state: "cleared" });
+    expect(await source.inspectMemory({ ref: entry.ref, identity: OTHER })).toEqual({ state: "absent" });
+    expect(await restored.inspectMemory({ ref: entry.ref, identity: OWNER })).toMatchObject({ state: "present", target: { ref: entry.ref, expectedVersion: 2, identity: OWNER } });
+    expect(await restored.inspectMemory({ ref: candidate.ref, identity: OWNER })).toMatchObject({ state: "present", target: { ref: candidate.ref, expectedVersion: 1, sources: null } });
+    expect(await source.inspectSession({ ref: session.ref })).toEqual({ state: "purged", termination: { preview, phase: "complete", version: preview.atVersion + 2 } });
+    expect(await restored.inspectSession({ ref: session.ref })).toEqual({ state: "present", preview });
+    expect(await source.inspectSession({ ref: { kind: "session", id: "missing", revision: 1 } })).toEqual({ state: "absent" });
+    const page = await restored.previewMemoryPurge({ kind: "memory", ...OWNER, sessionRef: session.ref });
+    expect(page).toMatchObject({ outcome: "completed", exhausted: true, items: [{ ref: entry.ref, expectedVersion: 2, sessionRef: session.ref }] });
+    expect(JSON.stringify(page)).not.toMatch(/Private|origin|text|evidence/);
+    expect((await source.storage.list({ kind: INDEX })).records).toHaveLength(1);
+    expect((await source.storage.get({ kind: INDEX, id: session.ref.id }))?.hasSecureBody).toBe(true);
+    expect(new TextDecoder().decode(await source.storage.readSecure({ kind: INDEX, id: session.ref.id }))).toBe("App owned private index");
+    await source.close(); await restored.close();
+    expect(bytes(f.root)).toEqual(before); expect(bytes(target)).toEqual(targetBefore);
+  });
+
+  it("enumerates raw SDK terminal Sessions across empty pages and binds cursors to App and directory", async () => {
+    const f = await ready(), terminated: string[] = [];
+    for (let i = 0; i < 4; i++) { const session = await f.runtime.sessions.create(); await session.appendEntry({ key: "x", data: "Original" });
+      if (i % 2) { await session.purge(await session.previewPurge()); terminated.push(session.ref.id); } }
+    await f.stop(); const before = bytes(f.root), source = await open(f.options);
+    let cursor: string | undefined, first: string | undefined; const found: string[] = []; let empty = 0;
+    do { const page = await source.sessionTerminations({ limit: 1, ...(cursor === undefined ? {} : { cursor }) });
+      expect(page.items.length).toBeLessThanOrEqual(1); if (!page.items.length) empty++;
+      found.push(...page.items.map(one => one.preview.sessionRef.id)); cursor = page.cursor; first ??= cursor;
+      expect(page.exhausted).toBe(cursor === undefined);
+    } while (cursor);
+    expect(found.sort()).toEqual(terminated.sort()); expect(empty).toBeGreaterThan(0);
+    const copy = directory(); cpSync(f.root, copy, { recursive: true });
+    const another = await open({ ...f.options, storageRoot: copy });
+    await expect(another.sessionTerminations({ limit: 1, cursor: first! })).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
+    const foreign = await open({ ...f.options, app: { ...APP, appId: "other.app" }, memory: { ...f.options.memory,
+      authority: { authorize: async () => true, authorizeManagement: async () => ({ allowed: true }), authorizeAdoption: async () => true } } });
+    await expect(foreign.sessionTerminations({ cursor: first! })).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
+    expect(await foreign.sessionTerminations({})).toEqual({ items: [], exhausted: true });
+    expect(bytes(f.root)).toEqual(before);
+  });
+
+  it("requires the existing key and never creates a missing store or replaces a damaged key", async () => {
+    const f = await ready(); await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
+    for (const damage of ["missing", "invalid"] as const) {
+      const root = directory(); cpSync(f.root, root, { recursive: true });
+      if (damage === "missing") rmSync(join(root, "storage.key")); else writeFileSync(join(root, "storage.key"), "wrong");
+      const before = bytes(root);
+      await expect(open({ ...f.options, storageRoot: root })).rejects.toMatchObject({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
+      expect(bytes(root)).toEqual(before);
+    }
+    const empty = directory(), before = bytes(empty);
+    await expect(open({ ...f.options, storageRoot: join(empty, "missing") })).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    expect(bytes(empty)).toEqual(before);
+  });
+
+  it("fails authenticated body reads with a wrong existing key without replacing it", async () => {
+    const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Private canonical", origin: "person" });
+    await f.stop(); writeFileSync(join(f.root, "storage.key"), Buffer.alloc(32, 17));
+    const before = bytes(f.root), source = await open(f.options);
+    await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
+    await expect(source.previewMemoryPurge({ ...OWNER, kind: "memory" })).rejects.toMatchObject({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
+    expect(bytes(f.root)).toEqual(before);
+  });
+
+  it.each(["version", "metadata", "secure-tombstone", "cas"] as const)("rejects a damaged %s instead of returning an empty complete page", async damage => {
+    const f = await ready(); const session = await f.runtime.sessions.create(); await session.appendEntry({ key: "x", data: "Private" }); await f.stop();
+    // Host-envelope fault fixture: ordinary public Session writes cannot produce this corruption.
+    const path = join(f.root, "records", `${APP.appId}~sessions`, `${session.ref.id}.json`);
+    if (damage === "cas") writeFileSync(path + ".cas", "");
+    else { const value = JSON.parse(readFileSync(path, "utf8"));
+      if (damage === "version") value.version = 0;
+      if (damage === "metadata") value.metadata = null;
+      if (damage === "secure-tombstone") value.tombstoned = true;
+      writeFileSync(path, JSON.stringify(value)); }
+    const before = bytes(f.root), source = await open(f.options);
+    await expect(source.sessionTerminations({})).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await expect(source.inspectSession({ ref: session.ref })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(bytes(f.root)).toEqual(before);
+  });
+
+  it("does not filter a bad registry identity or treat it as a cleared exact address", async () => {
+    const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Private canonical", origin: "person" });
+    const key = { kind: "memories", id: `owner.project-${OWNER.owner}.${entry.ref.id}.v1` };
+    const record = (await f.runtime.store.get(key))!, body = await f.runtime.store.readSecure(key);
+    const { scope: _scope, ...metadata } = record.metadata;
+    await f.runtime.store.commit({ ...key, expectedVersion: record.version, metadata, secureBody: body }); await f.stop();
+    const before = bytes(f.root), source = await open(f.options);
+    await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await expect(source.previewMemoryPurge({ ...OWNER, kind: "memory" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(bytes(f.root)).toEqual(before);
+  });
+
+  it("preserves a real interrupted Session purge as cleaning without resuming it", async () => {
+    const f = await ready(), session = await f.runtime.sessions.create(); await session.appendEntry({ key: "x", data: "Private" });
+    const purge = f.host.storage.purge.bind(f.host.storage);
+    f.host.storage.purge = async () => { throw new Error("interrupted child cleanup"); };
+    const preview = await session.previewPurge(); await expect(session.purge(preview)).rejects.toThrow("interrupted child cleanup");
+    f.host.storage.purge = purge; await f.stop(); const before = bytes(f.root), source = await open(f.options);
+    expect(await source.inspectSession({ ref: session.ref })).toEqual({ state: "purged", termination: { preview, phase: "cleaning", version: preview.atVersion + 1 } });
+    expect((await source.sessionTerminations({})).items[0]?.phase).toBe("cleaning"); expect(bytes(f.root)).toEqual(before);
+  });
+
+  it("rejects an actual unfinished candidate decision without repairing it", async () => {
+    const f = await ready(), candidate = await f.runtime.memoryCandidates.propose({ ...OWNER, text: "Candidate", origin: "person" }, { expectedVersion: 0, operationId: "propose" });
+    const commit = f.host.storage.commit.bind(f.host.storage);
+    f.host.storage.commit = async request => {
+      if (request.kind.endsWith("~memory-candidates") && request.expectedVersion >= 2) throw new Error("candidate completion failure");
+      return commit(request);
+    };
+    await expect(f.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("candidate completion failure");
+    f.host.storage.commit = commit; await f.stop(); const before = bytes(f.root), source = await open(f.options);
+    await expect(source.inspectMemory({ ref: candidate.ref, identity: OWNER })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(await source.previewMemoryPurge({ kind: "memory-candidate", ...OWNER })).toMatchObject({ outcome: "partial", items: [], exhausted: true });
+    expect(bytes(f.root)).toEqual(before);
+  });
+
+  it("holds fixed App kind and declared scopes and refuses raw SDK access", async () => {
+    const f = await ready(); await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
+    const before = bytes(f.root), source = await open(f.options);
+    await expect(source.storage.list({ kind: `${APP.appId}~memories` })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await expect(source.storage.list({ kind: "different-index" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await expect(source.previewMemoryPurge({ kind: "memory", scope: "user", owner: "unknown" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    const { appStorageKind: _kind, ...without } = f.options, absent = await open(without);
+    await expect(absent.storage.list({ kind: INDEX })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await expect(open({ ...f.options, appStorageKind: `${APP.appId}~sessions` })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(bytes(f.root)).toEqual(before);
+  });
+
+  it.each(["denied", "revoked"] as const)("requires the original per-entry delete authority when %s", async mode => {
+    const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
+    let sawDelete = false, revoked = false;
+    const authority: MemoryAuthority = { ...f.options.memory.authority,
+      authorize: async requests => { if (requests.some(request => request.action === "delete")) { sawDelete = true; return mode !== "denied"; } return true; },
+      authorizeManagement: async () => { if (sawDelete) revoked = true; return { allowed: true }; },
+      assertCurrent: requests => { if (revoked && requests.some(request => request.action === "delete"))
+        throw createPrologueError("MEMORY_SCOPE_DENIED", "The original grant was revoked."); },
+    };
+    const before = bytes(f.root), source = await open({ ...f.options, memory: { ...f.options.memory, authority } });
+    await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    sawDelete = false; revoked = false;
+    await expect(source.previewMemoryPurge({ kind: "memory", ...OWNER })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(bytes(f.root)).toEqual(before);
+  });
+
+  it.each(["cancel", "revoke", "close"] as const)("rejects %s while authorization waits and leaves all bytes unchanged", async action => {
+    const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
+    let held = false, allowed = true; const gate = barrier(), abort = new AbortController();
+    const authority: MemoryAuthority = { ...f.options.memory.authority,
+      authorizeAdoption: async () => { if (held) { gate.enter(); await gate.held; } return allowed; } };
+    const source = await open({ ...f.options, memory: { ...f.options.memory, authority } }), before = bytes(f.root);
+    held = true;
+    const promise = source.inspectMemory({ ref: entry.ref, identity: OWNER, signal: abort.signal });
+    await gate.entered;
+    let closed: Promise<void> | undefined;
+    if (action === "cancel") abort.abort(); if (action === "revoke") allowed = false; if (action === "close") closed = source.close();
+    gate.release();
+    await expect(promise).rejects.toMatchObject({ code: action === "revoke" ? "MEMORY_SCOPE_DENIED" : "CANCELLED" });
+    if (closed) { await closed; await expect(source.sessionTerminations({})).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" }); }
+    expect(bytes(f.root)).toEqual(before);
+  });
+});

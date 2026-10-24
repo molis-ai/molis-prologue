@@ -72,3 +72,6 @@ export type { MemoryReadSnapshot } from "./memory-read.js";
 export type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupItem, MemoryAdoptionCleanupPage } from "./adoption-cleanup.js";
 
 export type { MemoryPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "./purge-preview.js";
+
+export { createMemoryRecoveryInspection } from "./recovery-inspection.js";
+export type { MemoryRecoveryInput, MemoryInspection } from "./purge-preview.js";
