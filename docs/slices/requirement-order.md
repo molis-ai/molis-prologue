@@ -1,6 +1,6 @@
 # 需求执行顺序
 
-2026-10-25 MEM-40 前置按[离线恢复只读 inspection](memory-strategy.md#mem-40-离线恢复的只读-inspection)实施：专用 Node 入口不启动 Runtime，读取既有 key，复用 Session/Memory/Registry owner 的精确无正文事实与 target 预览；无全局 registry 导出或第二账本。当前仅合同冻结，定向工程验证待完成；Molis 接入与可写维护启动恢复另片，Memory P0 状态不变。
+2026-10-25 MEM-40 的[离线恢复只读 inspection](memory-strategy.md#mem-40-离线恢复的只读-inspection)与[目标维护装配](memory-strategy.md#mem-40-目标维护装配)完成本地定向工程验证：专用 Node 入口只接现有 owner，不启动普通 Runtime 恢复，固定 Session 原决定与同步当前屏障；原采用清理预览也走纯读入口，未决候选沿同 decoder 阻断采用完成。无全局 registry 导出或第二账本。完整 quality、独立审查与 Molis 全主人接入尚未完成，Memory P0 状态不变。
 
 2026-10-24 M1 采用消费前置按[无正文清理预览](memory-strategy.md#m1-离线采用的无正文清理预览)继续：在已知且获准 scope 中有界发现原 Session missing/purged 的固定 ref、版本与身份，用户确认后仍走现 delete-only 主人；不开放管理正文、不自动清理、不新增存储格式。SDK 定向与其余 Memory 共 42 文件 734 项通过；quality 唯一名称快照遗漏按现生成方式补齐并复核，其余既有有效结果保留，剩余 clean consumer / Rust 与独立安装类型、真实磁盘闭环通过，分次证据及首败见短合同；待独立交付，不据此推进 Memory P0 或 Molis 采用完成。依赖 Session 恢复已由 #98 合入 main `88a89637`，本次无正文发现是另片交付。
 

@@ -6,7 +6,8 @@ import { createScopedStorageReader, createRegistryReader } from "../../runtime/c
 import { createSessionRecoveryInspection, type SessionInspection, type SessionTerminationPage } from "../../session/core/index.js";
 import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAuthority, type MemoryCallerContext, type MemoryPolicyConfig, type MemoryScope,
-  type MemoryRecoveryInput, type MemoryInspection, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage } from "../../memory/core/index.js";
+  type MemoryRecoveryInput, type MemoryInspection, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage,
+  type MemoryAdoptionCleanupInput, type MemoryAdoptionCleanupPage } from "../../memory/core/index.js";
 
 export interface NodeRecoveryInspectionInput {
   readonly storageRoot: string;
@@ -26,6 +27,7 @@ export interface NodeRecoveryInspection {
   inspectSession(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<SessionInspection>;
   inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
   previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
+  previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
   close(): Promise<void>;
 }
 const denied = () => createPrologueError("MEMORY_SCOPE_DENIED", "That inspection is outside its fixed App-owned scope.");
@@ -105,6 +107,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     async inspectSession(request) { const fixed = snapshot(request); return perform(fixed.signal, signal => sessions.inspect({ ...fixed, signal })); },
     async inspectMemory(request) { const fixed = snapshot(request); own(fixed.identity); return perform(fixed.signal, signal => memory.inspect({ ...fixed, signal }), false); },
     async previewMemoryPurge(request) { const fixed = snapshot(request); own(fixed); return perform(fixed.signal, signal => memory.preview({ ...fixed, signal }), false); },
+    async previewAdoptionCleanup(request) { const fixed = snapshot(request); own(fixed); return perform(fixed.signal, signal => memory.cleanup({ ...fixed, signal }), false); },
     close() {
       if (!closing) {
         stop.abort();

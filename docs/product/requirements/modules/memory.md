@@ -1,6 +1,8 @@
 # Memory
 
-离线恢复读取在不启动 Runtime、不修复来源的条件下区分精确原件 present、可信 canonical cleared 与 absent；原 App 决定和 target 当前版本分别保留，不能用普通缺失推断删除完成。见[只读 inspection 合同](../../../slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+目标恢复维护必须只装配现 Memory/Candidate 删除主人与固定 Session 原决定，不触发普通 Runtime 自动恢复或改写未选执行状态；当前权限、版本与同步 App 维护屏障仍不可跳过。见[目标维护装配](../../../slices/memory-strategy.md#mem-40-目标维护装配)。
+
+离线恢复读取在不启动 Runtime、不修复来源的条件下区分精确原件 present、可信 canonical cleared 与 absent；原 App 决定和 target 当前版本分别保留，不能用普通缺失推断删除完成。原采用清理预览也应走同一纯读装配，沿原孤儿/墓碑选择规则与权限，不升级旧形状。见[只读 inspection 合同](../../../slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
 
 > 集合：通用模块
 > 模板：模块 / 引擎父分册

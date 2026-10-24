@@ -1,5 +1,9 @@
 # host
 
+## 目标恢复维护
+
+现 NodeStorage 的内部 existing-only 打开使用同一严格 reader/key 与写入 CAS，不创建根/key、不清遗留 claim。只允许当前实例已经取得的 CAS claim 进入自己的原子写段；其它 claim 仍明确失败。普通 NodeHost/NodeStorage 默认行为不变；维护工厂不装网络或执行。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
+
 ## 离线恢复 inspection
 
 专用恢复 inspection 的 existing-only Node reader 复用普通存储读取/解密，仅打开既有目录与 key；缺 key、坏封套和遗留 CAS 明确失败。不开普通 Host，不 mkdir/新 key/清 claim；普通 NodeStorage 默认行为不变。App 自有 kind 在打开时固定，只给 get/list/readSecure，拒绝 SDK 保留 kind。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。

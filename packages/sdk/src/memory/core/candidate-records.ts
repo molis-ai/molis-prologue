@@ -273,7 +273,7 @@ export class CandidateRecords {
       this.held.delete(ref.id); this.versions.delete(ref.id); return undefined;
     }
     const decoded = await legacyCandidateRow(stored, { ...location, id: ref.id, appId: this.input.appId });
-    if (decoded.needsReconcile) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That pending legacy decision must be reconciled before deletion.");
+    if (decoded.needsReconcile) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That unfinished candidate decision must be reconciled before deletion.");
     if ((this.versions.get(ref.id) ?? 0) > stored.at || (this.held.get(ref.id)?.version ?? 0) > decoded.value.version) {
       throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
     }

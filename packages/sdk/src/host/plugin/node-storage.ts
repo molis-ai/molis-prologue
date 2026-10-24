@@ -7,10 +7,15 @@ import { NodeStorageReader, storageRecord, rethrowWrite, type StoredEnvelope } f
 
 /** Atomic writer; all reads and encryption-key custody share the Host reader. */
 export class NodeStorage extends NodeStorageReader implements HostStorage {
-  constructor(root: string, options: { readonly exclusiveOwner?: boolean } = {}) {
-    super(root);
-    mkdirSync(this.root, { recursive: true, mode: 0o700 });
-    if (options.exclusiveOwner === true) this.clearClaimsOfDeadOwner();
+  private readonly claims = new Set<string>();
+  protected override ownsClaim(path: string): boolean { return this.claims.has(path); }
+
+  constructor(root: string, options: { readonly exclusiveOwner?: boolean; readonly existingOnly?: true } = {}) {
+    super(root, options.existingOnly ? { existingOnly: true } : {});
+    if (!options.existingOnly) {
+      mkdirSync(this.root, { recursive: true, mode: 0o700 });
+      if (options.exclusiveOwner === true) this.clearClaimsOfDeadOwner();
+    }
   }
 
   /**
@@ -74,6 +79,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
         try {
           const fd = openSync(path, "wx", 0o600);
           claimed.push(path);
+          this.claims.add(path);
           closeSync(fd);
         } catch (error) {
           if ((error as { code?: string }).code === "EEXIST") throw createPrologueError("STORAGE_CONFLICT", "Another write owns this record; an interrupted write must be reconciled before it is retried.");
@@ -85,6 +91,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
       let failed = false;
       for (const path of claimed.reverse()) {
         try { rmSync(path, { force: true }); } catch { failed = true; }
+        this.claims.delete(path);
       }
       if (failed) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A storage write claim could not be released; inspect the committed record before continuing.");
     }

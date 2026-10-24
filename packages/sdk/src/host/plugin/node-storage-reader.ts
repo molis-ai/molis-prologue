@@ -160,6 +160,8 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
     this.key?.fill(0); this.key = undefined;
   }
 
+  protected ownsClaim(_path: string): boolean { return false; }
+
   protected dir(kind: string): string {
     this.assertInspectionOpen();
     const records = join(this.root, "records");
@@ -170,7 +172,7 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
           const held = lstatSync(path, { throwIfNoEntry: false });
           if (held !== undefined && !held.isDirectory()) throw new Error();
         }
-        if (existsSync(dir) && readdirSync(dir).some(name => name.endsWith(".json.cas"))) throw new Error();
+        if (existsSync(dir) && readdirSync(dir).some(name => name.endsWith(".json.cas") && !this.ownsClaim(join(dir, name)))) throw new Error();
       } catch { throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The inspected store has an unresolved write claim or invalid directory."); }
     }
     return dir;

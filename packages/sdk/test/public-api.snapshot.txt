@@ -1282,7 +1282,10 @@ HeadlessHostOptions
 NodeHostOptions
 NodeRecoveryInspection
 NodeRecoveryInspectionInput
+NodeRecoveryMaintenance
+NodeRecoveryMaintenanceInput
 openNodeRecoveryInspection
+openNodeRecoveryMaintenance
 
 [tauri.d.ts]
 createTauriHost
@@ -3442,6 +3445,7 @@ export interface NodeRecoveryInspection {
     }): Promise<SessionInspection>;
     inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
     previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
+    previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
     close(): Promise<void>;
 }
 
@@ -3463,6 +3467,35 @@ export interface NodeRecoveryInspectionInput {
 
 composition/plugin/node-recovery-inspection.d.ts :: openNodeRecoveryInspection
 export declare function openNodeRecoveryInspection(input: NodeRecoveryInspectionInput): Promise<NodeRecoveryInspection>;
+
+composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenance
+export interface NodeRecoveryMaintenance {
+    adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
+    verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
+    previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
+    purgeMemory(input: MemoryRecoveryInput & {
+        readonly expectedVersion: number;
+        readonly operationId: string;
+    }): Promise<void>;
+    purgeSession(input: {
+        readonly ref: ExactRef<"session">;
+        readonly signal?: AbortSignal;
+    }): Promise<SessionPurgeReceipt>;
+    close(): Promise<void>;
+}
+
+composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenanceInput
+export interface NodeRecoveryMaintenanceInput {
+    readonly storageRoot: string;
+    readonly app: AppIdentity;
+    readonly memory: NodeRecoveryInspectionInput["memory"];
+    readonly sessionPurges: readonly PurgePreview[];
+    readonly assertCurrent: () => void;
+    readonly signal?: AbortSignal;
+}
+
+composition/plugin/node-recovery-maintenance.d.ts :: openNodeRecoveryMaintenance
+export declare function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenanceInput): Promise<NodeRecoveryMaintenance>;
 
 context/core/budget.d.ts :: BudgetLedger
 export interface BudgetLedger {

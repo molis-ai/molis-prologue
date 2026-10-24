@@ -1,5 +1,9 @@
 # session
 
+## 目标恢复维护
+
+只接受工厂打开时固定的 Session purge previews；按 ref 调用仍使用原决定，同 ref 不一致拒绝。复用原 lifecycle/purge 的 cleaning/complete、版本与恢复语义，无 Session.open/inspectRecovery、自动输入续交或其它执行状态结算。Session 选择由 App 独立授权，不能由 Memory scope 推出。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
+
 ## 离线恢复 inspection
 
 恢复 inspection 不构造 Runtime，读取本 App canonical Session，复用原 purge preview/decision decoder。终止分页区别 cleaning/complete；exact 检查区别 present/purged/absent，可给目标当前 purge preview。无正文、自动恢复或清理；坏记录/Host墓碑不可过滤为缺失。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。

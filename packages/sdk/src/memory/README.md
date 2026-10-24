@@ -1,8 +1,14 @@
 # memory
 
+## 目标恢复维护
+
+维护工厂只复用现 adopt/verify/cleanup/purge owner，不向 App 提供普通写入或候选形成；精确 scope/owner/id、domain version、原操作和 beforeCommit 授权沿原合同。可配范围/策略归 App，删除身份与当前授权不可关闭。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
+
+候选 decoder 对旧格式和当前格式都将 pending + decision 标为未决：adoptStorage 为 partial/needs-reconcile，verifyAdoption 为 needs-reconcile，不能因形状已是 current 就放行。已结束候选的历史决定不受该规则影响；原公开采用和新维护使用同一语义。
+
 ## 离线恢复 inspection
 
-恢复 inspection 按精确 ref.kind/id、scope/owner 读取 present/cleared/absent；present 返回当前无正文 purge identity/domain version，cleared 需同地址墓碑证明。声明范围与离线采用授权求交，present继续逐项delete检查；复用previewPurge找target绑定原件，不导出全局registry或正文。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+恢复 inspection 按精确 ref.kind/id、scope/owner 读取 present/cleared/absent；present 返回当前无正文 purge identity/domain version，cleared 需同地址墓碑证明。声明范围与离线采用授权求交，present继续逐项delete检查；复用previewPurge找target绑定原件，另复用原 MemoryAdoptionCleanup 提供 previewAdoptionCleanup 的孤儿/墓碑预览，沿严格 Registry reader、不升级旧记录。不导出全局registry或正文。具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
 
 可信 App 可在 `startAgentRun` 返回后调用 `started.memory.expand({ references, signal? })`，把已授权 explicit 记忆排入下一模型边界。工具执行器只返回无正文回执，正文由 Runtime 私有待用集合进入原 history 和 compaction；工具名称不授予 explicit 许可。queued 不代表已发送，具体请求沿 memory-context 回执确认。初始与展开共用累计额度，摘要/删除不退款，终态后不再装入，详见 [按需展开短合同](../../../../docs/slices/memory-strategy.md#s3-c2b同一-run-的按需展开)。
 

@@ -1,8 +1,12 @@
 # composition
 
+## 目标恢复维护
+
+openNodeRecoveryMaintenance 只装现 Memory/Candidate owners 与固定 Session purge 原决定；普通 Runtime 复用同一 Memory owners 接线，不改变恢复。required 同步 assertCurrent、固定 scopes/Session previews 和 close 写口由本装配收束；App 仍拥有独占锁/adopting/发布。无模型、执行恢复或普通 shutdown。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
+
 ## 离线恢复 inspection
 
-openNodeRecoveryInspection 是专用Node只读装配，固定app、root、management authority/scopes和可选App kind，仅接Host读取、Session/Memory投影；不调用createRuntime、restoreDurableState或continuation。普通Runtime启动行为不由该入口修改。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+openNodeRecoveryInspection 是专用Node只读装配，固定app、root、management authority/scopes和可选App kind，仅接Host读取、Session/Memory投影以及原采用清理预览；previewAdoptionCleanup 复用原纯读类，仅选 missing/purged Session 绑定，不替换成全范围删除预览。不调用createRuntime、restoreDurableState或continuation。普通Runtime启动行为不由该入口修改。具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
 
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/runtime/`](../../../../docs/product/requirements/kernel/runtime.md)

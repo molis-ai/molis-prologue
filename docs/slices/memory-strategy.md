@@ -1,12 +1,28 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+## MEM-40 目标维护装配
+
+**2026-10-25 合同。** 普通 Runtime 启动恢复会将未选 board dispatching attempt 改为 refused，并使到期 queue 尝试派发后写 failed；仅打开旧 Molis 采用桥即可触发，模型调用为零也不能声称无副作用。本片在既有 composition 内提供 `@prologue/sdk/node.openNodeRecoveryMaintenance`，仅装同一 ScopedStorage、Registry、Memory/Candidate owners、MemoryAccess 和 Session lifecycle/purge；不构造普通 Runtime、hydrate、timer、continuation 或 Runtime shutdown。普通 Runtime 启动行为不变。
+
+输入为显式 storageRoot/app、固定 management context/policy/scopes/current authority、`sessionPurges` 原 preview 集合、必填同步 `assertCurrent` 和可选取消信号。Session 集合由可信 App 原计划提供，open 前冻结；同 ref 的不同 preview 拒绝。`purgeSession({ref,signal})` 只使用集合内原 preview，保留原决定重试和 cleaning barrier，Memory 权限不授予任意 Session 删除。Memory 只暴露 adoptStorage、verifyAdoption、previewAdoptionCleanup 和 purgeMemory（精确 kind/id/scope/owner、expectedVersion、operationId）；新清理 preview 由只读入口提供，App 持久计划后再开 writer。
+
+Host 使用现有 NodeStorage 的 existing-only 打开：不 mkdir 根、不新 key、不清遗留 CAS；真实写只由明确命令经过原 owner/CAS 发生。与在线 adapter 的独占锁、先持久 adopting、所有主人收口及最终发布归 App；SDK 不造第二锁、ledger 或恢复状态库。未知、坏记录、缺钥、未决候选和旧版本不能当作成功；普通缺失也不成为清除证明。每次异步等待后及提交前复核取消/close/同步屏障与当前授权；已派发提交不可撤销，失败后沿原决定对账。close 停新命令、取消未派发工作、等在途、关写口和释放 key，不结算其他执行状态。
+
+当前必须是窄装配和必要的共享 Memory owners 接线；可换逻辑仍属现 Host/owner，App 传目录、固定范围、原决定、policy 和 authority，UI 确认与重试由 App。零自动执行、当前授权、CAS、固定 Session 决定不可配置。无新模块/插件槽/通用 skipRecovery、全局 registry、兼容状态或额外资源门。允许路径沿上一片，加现 assemble-domains 中真实共用 owner 装配、目标维护工厂和对应公开测试。真实 Node 验收要覆盖非空未选 board/queue/wait/effect/parked/eligible 接续在 open、选中清理及 close 后正文与版本不变，明确清理/原决定重试、取消/撤权/关闭/未知/冲突；只跑影响面、类型/build/API，最终 quality 由统筹完成。Molis 全主人 T0/T1/T2、SQLite/WAL、真实 Home/模型及用户验收仍不由本片局部证据替代。
+
+当前格式候选的真实 accept 已写正式条目、但候选完成提交失败时，原 legacyCandidateRow 只识别旧 decision.input，导致 adoptStorage 回 current/completed、verifyAdoption 回 complete。修正在同一 decoder：已经解码的 pending 且 decision 存在时统一 needsReconcile，使原采用与新维护都回 partial/needs-reconcile；精确检查与清理预览沿已有拒绝语义。已 settled 的历史决定不因此变未决，不改正常恢复或决定对账算法。以公开 accept 的真实落盘故障保留 red→green，并直接回归原 adopt/verify 消费。
+
+2026-10-25 局部工程验证：目标维护 16 项公开 Node 磁盘测试覆盖非空采用/删除、原决定重试、缺钥/CAS/坏身份、未决接受、取消/撤权/close，以及未选 board/queue/wait/eligible/parked Run/pending Effect 的全文件集合与字节不变。parked 使用现有确定性协议，Effect 使用本地工作区回退准备，未调外部模型；子进程停写后才开维护。相关 Memory 采用/候选采用/preview/决定对账 142 项、Host/Registry/Session 86 项及类型/build/结构/API/棘轮/文档通过。完整 quality、干净包与 Molis 全主人接入由统筹继续；局部结果不表示已解除 App adopting 或完成 MEM-40。
+
 ## MEM-40 离线恢复的只读 inspection
 
-**已授权实施边界（2026-10-25）。** Molis 的 T0 非空备份在 T1 删除后恢复时，先保留 adopting，由各主人取得 T1 终止事实，并用目标当前版本形成新的维护决定。SDK 本片只提供读取前置；App 的停 writer、完整副本、SQLite、ledger/Catalog 投影、目标写入与解除阻断归消费方。原 T1/T0 零写，scratch 不启动普通 Runtime。完整复制一致性是操作者停写前提，不由 inspection 证明；目标维护 Runtime 的启动恢复/continuation 另片解决。
+**已授权实施边界（2026-10-25）。** Molis 的 T0 非空备份在 T1 删除后恢复时，先保留 adopting，由各主人取得 T1 终止事实，并用目标当前版本形成新的维护决定。SDK 本片只提供读取前置；App 的停 writer、完整副本、SQLite、ledger/Catalog 投影、目标写入编排与解除阻断归消费方。原 T1/T0 零写，scratch 不启动普通 Runtime。完整复制一致性是操作者停写前提，不由 inspection 证明；目标使用上节窄维护装配，不能先开普通 Runtime 再固定来源事实。
 
 **入口与主人。** `@prologue/sdk/node.openNodeRecoveryInspection` 显式接 storageRoot、app、management context、Memory authority/policy/固定 scopes，可选单个 appStorageKind。Host 只读取既有 key，缺失即拒绝；不 mkdir、不创建 key、不清 CAS、不初始化普通 NodeHost/Runtime。App kind 打开时固定且拒绝 SDK 保留分隔符；get/list/readSecure 只供 Molis AgentHost 解自己的 `molis-agent-index-...`，未声明或跨 kind 拒绝。SDK Session/Registry 形状仍由自身 owner 解码，App 不读私有 envelope、key 或 SDK kind。
 
 Session 提供全 App 有界终止分页及 exact 检查：复用原 purge decoder，返回原 preview、cleaning/complete、canonical version；active/archived 不在终止页，exact 检查可返回目标当前 purge preview。Host tombstone/坏记录不是合法 Session purge，普通 list 缺失不是完成。Memory 按 ref.kind/ref.id + scope/owner 精确检查 present/cleared/absent；present 只返回无正文 purge identity 和 domain version；retained 墓碑须经精确地址与严格 registry 验证才证明 cleared，absent 不证明已清。复用 #101 previewPurge 在无 Runtime 装配中按固定 scopes/sessionRef 找全 target 旧原件，不增加全局 registry 导出。
+
+原 Molis 采用清理预览也改由该只读装配消费 `previewAdoptionCleanup`：沿现 MemoryAdoptionCleanup、legacy decoder、原分页与 MemoryAccess，只选 canonical Session 已 missing/purged 的条目，保留原 tombstone/旧格式规则；不得用全范围 previewMemoryPurge 替代。该类只需要 Registry get/scan 与 Session 观察，无写依赖；本入口将严格 reader 的 scanValidated 接入，不装写主人、不升级旧形状。非空旧孤儿/墓碑页应与原入口相同，读取前后全文件字节不变，撤权/取消/close 拒绝交付。
 
 **失败与恢复。** SDK 已成功但 App 回执失败时，精确身份检查可确认 canonical cleared；App 原决定证明应删，不冒称原回执完成。仅 id marker、缺 key、坏 envelope/version、遗留 CAS、未知状态、未决 candidate reservation 明确失败/partial，不能当空。Session cleaning 单独返回，由 App 保持阻断而不自动续清。读取前后身份/版本和授权复核，取消不交部分成功；close 阻断新读取、等待已发读取、释放 key，不做 Runtime shutdown/恢复。
 
@@ -14,7 +30,7 @@ Session 提供全 App 有界终止分页及 exact 检查：复用原 purge decod
 
 **路径与验收。** 允许 host/plugin Node读取、runtime/core scoped/registry读取Port、session/core inspection、memory/core inspection/现preview复用、composition装配、node出口及对应README/需求/唯一队列/API快照/定向测试。普通NodeStorage默认构造和写语义保持。真实Node非空独立source/target经公开入口形成原件，再验文件集合/字节零变化，缺key零新建、purged/missing区分、当前domain version、raw SDK Session分页、坏行不可过滤、权限/取消/close。固定Node24.14/pnpm11.9，独立离线依赖，定向Memory/Session/Host及类型/build/API；统筹最后跑完整quality。本片不打包、不改Molis vendor、不触真实Home/模型/浏览器，不据此声明MEM-40完整交付。
 
-2026-10-25 局部工程验证：17 项新公开 Node 磁盘测试通过；相关 Host/Registry/Session/Memory 回归及构建后 4 项真实多进程 CAS 通过，类型、build、现役结构、API 快照、质量棘轮和文档链接通过。磁盘满 suite 的 `hdiutil attach` 在本沙箱报告设备未配置，2 项未执行；没有修改断言或申请挂载。完整 quality、干净安装消费、Molis 接入与 target 无 Runtime 写维护不属于这份读取证据。
+2026-10-25 局部工程验证：22 项公开 Node 磁盘测试通过，含原采用清理预览的非空旧孤儿/墓碑结果一致及全字节不变；相关 Host/Registry/Session/Memory 回归及构建后 4 项真实多进程 CAS 通过，类型、build、现役结构、API 快照、质量棘轮和文档链接通过。磁盘满 suite 的 `hdiutil attach` 在本沙箱报告设备未配置，2 项未执行；没有修改断言或申请挂载。完整 quality、干净安装消费和 Molis 接入不属于这份读取证据。
 
 > 2026-10-23，C0 合同已冻结；S1 基础与 S3-A 已分批进入主线，S2 可信来源及 S3-B 最终预算分别交付，**首期尚未验收**。本项已进入 [唯一执行队列](requirement-order.md)，不是第二份 roadmap。
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。

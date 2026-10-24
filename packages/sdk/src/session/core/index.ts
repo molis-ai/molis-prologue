@@ -1,5 +1,5 @@
 export { readSessionState } from "./records.js";
-export { purgeSession, type SessionPurgeReceipt } from "./purge.js";
+export { purgeSession, snapshotPurgePreview, type SessionPurgeReceipt } from "./purge.js";
 export { createSessionLifecycle } from "./lifecycle.js";
 export {
   createSession,
