@@ -3453,6 +3453,7 @@ composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspectionInput
 export interface NodeRecoveryInspectionInput {
     readonly storageRoot: string;
     readonly app: AppIdentity;
+    readonly assertCurrent: () => void;
     readonly appStorageKind?: string;
     readonly memory: {
         readonly policy: MemoryPolicyConfig;

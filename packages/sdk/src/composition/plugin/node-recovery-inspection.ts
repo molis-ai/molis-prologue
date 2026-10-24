@@ -12,6 +12,8 @@ import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection
 export interface NodeRecoveryInspectionInput {
   readonly storageRoot: string;
   readonly app: AppIdentity;
+  /** Synchronous App barrier and current inspection authorization, including empty results. */
+  readonly assertCurrent: () => void;
   /** The one App-owned Index kind. SDK-scoped kinds cannot be exposed through this reader. */
   readonly appStorageKind?: string;
   readonly memory: {
@@ -31,7 +33,6 @@ export interface NodeRecoveryInspection {
   close(): Promise<void>;
 }
 const denied = () => createPrologueError("MEMORY_SCOPE_DENIED", "That inspection is outside its fixed App-owned scope.");
-const check = (signal: AbortSignal) => { if (signal.aborted) throw createPrologueError("CANCELLED", "Recovery inspection was cancelled."); };
 function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
   const { signal, ...data } = input;
   return { ...structuredClone(data), ...(signal === undefined ? {} : { signal }) } as T;
@@ -39,6 +40,14 @@ function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
 
 /** Read-only composition: no Runtime, mutation owner, startup recovery or continuation. */
 export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionInput): Promise<NodeRecoveryInspection> {
+  if (typeof input.assertCurrent !== "function") throw denied();
+  const appCurrent = input.assertCurrent, stop = new AbortController();
+  const current = (signal = stop.signal) => {
+    if (signal.aborted || stop.signal.aborted) throw createPrologueError("CANCELLED", "Recovery inspection was cancelled.");
+    const result: unknown = appCurrent();
+    if (result !== undefined) { void Promise.resolve(result).catch(() => undefined); throw denied(); }
+  };
+  current();
   const app = Object.freeze(validateAppIdentity(input.app));
   const root = input.storageRoot;
   const appKind = input.appStorageKind === undefined ? undefined : assertStorageSegment(input.appStorageKind, "kind");
@@ -74,22 +83,22 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     await access.authorizeAdoption({ scopes });
     for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} });
   };
-  await authorize();
+  await authorize(); current();
   const node = new NodeStorageReader(root, { existingOnly: true });
   const reader = { get: node.get.bind(node), list: node.list.bind(node), readSecure: node.readSecure.bind(node) };
   const store = createScopedStorageReader(reader, { app, ...nodeHostIdentity(app.appId) });
   sessions = createSessionRecoveryInspection(store);
   const memory = createMemoryRecoveryInspection({ appId: app.appId, access,
     memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) });
-  const stop = new AbortController(), pending = new Set<Promise<unknown>>();
+  const pending = new Set<Promise<unknown>>();
   let closing: Promise<void> | undefined;
   const perform = <T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, finalAuthorization = true): Promise<T> => {
     const combined = AbortSignal.any([stop.signal, ...(signal === undefined ? [] : [signal])]);
     const promise = (async () => {
       if (closing) throw createPrologueError("RUNTIME_NOT_READY", "This recovery inspection is closed.");
-      check(combined); await authorize(); check(combined);
+      current(combined); await authorize(); current(combined);
       const value = await work(combined);
-      check(combined); if (finalAuthorization) await authorize(); check(combined);
+      current(combined); if (finalAuthorization) await authorize(); current(combined);
       return value;
     })();
     pending.add(promise);

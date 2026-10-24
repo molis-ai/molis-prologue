@@ -33,7 +33,7 @@ async function ready() {
     && request.scopes.every(one => [OWNER, OTHER].some(allowed => one.scope === allowed.scope && one.owner === allowed.owner)) };
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: authority });
   runtimes.add(runtime);
-  const options = { storageRoot: root, app: APP, appStorageKind: INDEX,
+  const options = { storageRoot: root, app: APP, appStorageKind: INDEX, assertCurrent: () => {},
     memory: { policy: fixture.config.memory, context: fixture.binding.context, authority, scopes: [OWNER, OTHER] } };
   const stop = async () => { await runtime.shutdown(); runtimes.delete(runtime); };
   return { root, host, runtime, options, stop };
@@ -48,6 +48,82 @@ function barrier() {
 }
 
 describe("offline recovery inspection through public Node entry points", () => {
+  it("requires the synchronous App barrier before reading or creating anything", async () => {
+    const f = await ready(); await f.stop(); const before = bytes(f.root);
+    const { assertCurrent: _current, ...without } = f.options;
+    await expect(Reflect.apply(openNodeRecoveryInspection, undefined, [without])).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(bytes(f.root)).toEqual(before);
+  });
+
+  it("rechecks the captured App barrier after the final open authorization", async () => {
+    const f = await ready(); await f.stop(); const before = bytes(f.root);
+    let allowed = true;
+    const authority: MemoryAuthority = { ...f.options.memory.authority, authorizeManagement: async () => {
+      queueMicrotask(() => { allowed = false; }); return { allowed: true };
+    } };
+    await expect(open({ ...f.options, memory: { ...f.options.memory, scopes: [OWNER], authority },
+      assertCurrent: () => { if (!allowed) throw createPrologueError("MEMORY_SCOPE_DENIED", "The open grant was revoked."); } }))
+      .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(allowed).toBe(false); expect(bytes(f.root)).toEqual(before);
+  });
+
+  it.each(["open", "read"] as const)("rejects nonvoid and rejected thenable barriers during %s without unhandled rejection", async phase => {
+    const f = await ready(); await f.runtime.memory.write({ ...OWNER, text: "Retained original", origin: "person" });
+    await f.stop(); const before = bytes(f.root);
+    for (const result of ["value", "thenable"] as const) {
+      let armed = phase === "open";
+      const options = { ...f.options, assertCurrent: () => {
+        if (armed) return result === "value" ? true : Promise.reject(new Error("Asynchronous barrier refused"));
+      } };
+      if (phase === "open") await expect(open(options)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      else { const source = await open(options); armed = true;
+        await expect(source.sessionTerminations({})).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" }); await source.close(); }
+      expect(bytes(f.root)).toEqual(before);
+    }
+  });
+
+  it.each(["present", "cleared", "absent"] as const)("rejects a late revoked %s Memory proof after the last management authorization", async state => {
+    const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Private exact original", origin: "person" });
+    if (state === "cleared") await f.runtime.memory.purge(entry.ref, { expectedVersion: 1, operationId: "original-delete" });
+    await f.stop(); const before = bytes(f.root);
+    let armed = false, allowed = true, managementCalls = 0;
+    const assertCurrent = () => { if (!allowed) throw createPrologueError("MEMORY_SCOPE_DENIED", "The trusted inspection grant was revoked."); };
+    const authority: MemoryAuthority = { ...f.options.memory.authority, assertCurrent,
+      authorizeManagement: async () => {
+        const decision = allowed;
+        if (armed && ++managementCalls === 3) queueMicrotask(() => { allowed = false; });
+        return { allowed: decision };
+      } };
+    const source = await open({ ...f.options, assertCurrent, memory: { ...f.options.memory, scopes: [OWNER], authority } });
+    armed = true;
+    await expect(source.inspectMemory({ ref: state === "absent" ? { ...entry.ref, id: "missing-original" } : entry.ref, identity: OWNER }))
+      .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(allowed).toBe(false); expect(managementCalls).toBe(3);
+    await source.close(); expect(bytes(f.root)).toEqual(before);
+  });
+
+  it.each(["empty-sessions", "absent-session", "index-get", "index-list", "index-secure"] as const)("checks current authority before delivering %s", async method => {
+    const f = await ready();
+    await f.host.storage.commit({ kind: INDEX, id: "index", expectedVersion: 0, metadata: { schema: 1 }, secureBody: new TextEncoder().encode("Private App index") });
+    await f.stop(); const before = bytes(f.root);
+    let armed = false, allowed = true, managementCalls = 0;
+    const authority: MemoryAuthority = { ...f.options.memory.authority, authorizeManagement: async () => {
+      const decision = allowed;
+      if (armed && ++managementCalls === 2) queueMicrotask(() => { allowed = false; });
+      return { allowed: decision };
+    } };
+    const source = await open({ ...f.options, memory: { ...f.options.memory, scopes: [OWNER], authority },
+      assertCurrent: () => { if (!allowed) throw createPrologueError("MEMORY_SCOPE_DENIED", "The original grant was revoked."); } });
+    armed = true;
+    const request = method === "empty-sessions" ? source.sessionTerminations({})
+      : method === "absent-session" ? source.inspectSession({ ref: { kind: "session", id: "missing", revision: 1 } })
+      : method === "index-get" ? source.storage.get({ kind: INDEX, id: "index" })
+      : method === "index-list" ? source.storage.list({ kind: INDEX }) : source.storage.readSecure({ kind: INDEX, id: "index" });
+    await expect(request).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(allowed).toBe(false); expect(managementCalls).toBe(2);
+    await source.close(); expect(bytes(f.root)).toEqual(before);
+  });
+
   it("reads nonempty T1 and independent T0 without changing files, keys, versions or bodies", async () => {
     const f = await ready(), session = await f.runtime.sessions.create();
     await session.adoptRun({ kind: "run", id: "original-run", revision: 1 }, [{ type: "prompt", role: "user", text: "Private run", atMs: 1 }, { type: "cancelled" }]);
