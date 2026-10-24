@@ -548,6 +548,24 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 
 2026-10-23 工程验证：新增 22 项公开 Runtime + 真 Node 晋升专项通过，Memory/Registry 34 文件 552 项通过且无 skip；完整 `pnpm quality` 通过（67 文件 679 项稳定回归、类型/build/API/结构/文档、干净安装真实 Node/本机 HTTP、Rust fmt/clippy）。干净包实际执行准备持久化、正式提交后记录失败、重启后原操作补账、新策略/来源撤回不重复批准，以及按已应用版本公开 CAS 撤销。真实交错证明 record 等待中人工编辑保持后继版本，原操作返回待对账且重启不能拿后继正文补原历史。Node 实际 24.19.0，仓库声明 24.14.0 的警告保留；未更改声明或放宽检查。App 历史用隔离文件实现，未验 Molis 真实 ledger/assisted 接线、模型语义收益或用户体验，未调用模型、未操作真实 Home。
 
+## S2 未分类旧候选的本人明确采用
+
+本刀补齐 Molis 旧候选的明确采用：旧格式经过现离线采用后，canonical 候选仍可没有 classification；本人在 App 决定完整 kind/classification 与正式期限后，应沿原 `accept` 或 `settleInto` 成为正式记忆。原 `access` 只为 `save` 的旧身份提供管理重分类许可，导致该候选在 `accept` 的 canonical-before 检查中拒绝。这里不把缺分类补成默认值，不增加 adopted 标记或声称可认证某条记录的采用历史。
+
+**合同与复杂度。** 对齐提炼分册「接受」和写入与召回「统一修改门」，只补 MemoryAccess 对旧身份的窄判断；CandidateRecords、正式 Memory、来源 Port、Session proof、Registry/Host CAS 继续是原主人和原调用链。当前必须是本人采用许可与反例；新 API、状态、存储 shape、迁移流程、第二份正文或来源账均不需要。允许修改 `memory/core/access.ts`、Memory 模块 Contract、相关需求、本短合同和公开入口测试；不改消费 App、vendor、锁文件、Host、Session 或其它切片。
+
+**MCA-01 正常。** 只有可信 management 上下文中的 `accept`、目标 `approvedBy.by=person`、同一个 canonical memory-candidate ref、旧 classification 完全缺失时，旧身份才可按现 `managementActions` 的 `manage-read` 许可进入原授权。完整合法的新 kind/classification 独立通过既有目标策略；旧 scope/owner/namespace/key 和原始 before 仍原样交给 App authority，来源、候选原期限和正式期限继续分别核验。旧候选已有 Session 引用时必须原样保留到目标，继续经现 Session 绑定与最终失效检查；新目标不能借此剥掉旧 Session 权限。新正文、正式期限、目标版本与操作身份继续由原候选决定固定，不覆盖原件或重建来源。
+
+**MCA-02 拒绝。** 本例外不适用于未知新 target、非 management、policy/promote、未知 owner、没有旧身份管理读许可、已有 classification 但不被当前策略允许、未知正式 replacement 的 before、不同候选 ref，或移除/更换旧 Session 引用。没有装配 authority、当前 grant/来源拒绝、撤权、到期、取消和 CAS 冲突继续失败。原 `save` 管理重分类语义不变，不把任意 accept 变成管理读回落。
+
+**MCA-03 等待与恢复。** authorize 与 assertCurrent 继续核同一批新旧身份；在联合正式提交的最后等待中撤销旧身份或目标身份时，正式新增/替换为零。已持久的原接受可跨重启用同 operation/version/input 返回同一结果，原 candidate 状态/关联与正式版本保持，改决定或后继版本拒绝。未知结果仍按原候选恢复和取消对账合同，不新增重放权限。
+
+**可配与可换。** 当前身份、同一 ref、本人批准、完整目标、旧 Session 约束、唯一写主人和最终权限不可配置关闭；沿现 Host/Source/authority Port 可装配实现。分类词典、管理读/接受矩阵和正式期限归 App 现配置与调用输入；本人在消费 App 选择采用内容、分类和期限，SDK 不预选 UI。没有新插件或阈值。
+
+**验证与边界。** 新 `memory-candidate-adoption.live.test.ts` 只从公开 Runtime/Node Host/Store/adoptStorage 构造真实持久旧候选，覆盖 append 与 settleInto、拒绝反例、提交前撤权和重启原结果；相邻 access、candidate-expiry、candidate-settlement、final-authority、adoption、state-lifecycle 必须保持。随后运行原 `pnpm quality` 与干净包公开消费者门，检查新增公开面为零。
+
+2026-10-24 工程验证（Node 24.14.0 / pnpm 11.9.0，主干基点 `d46e76c6`）：先保留新测试、恢复原 access 策略，accept/settleInto 两项真实 Node 原件采用均在 canonical-before 权限检查失败；恢复本片窄补丁后，九个相关文件 211/211 通过，其中新增 28 项。完整 quality 通过（68 文件 684 项、类型/build/API/粒度/文档、干净安装及 Rust fmt/clippy）；全部 Memory 42 文件 708 项通过，零跳过。独立离线安装实际 tgz 的公开消费者另行验证：旧候选明确采用、task 拒绝不改原件、正式提交后候选收尾失败、重启复用原操作完成且不追加第二条。独立深度源码评审及统筹差异检查无确定阻塞；只新增旧候选的本人采用许可，无公开签名或存储 shape 变化。逐步记录为 `/private/tmp/prologue-candidate-adoption-verify-20261024-<phase>.results.json`（red/green/quality/memory/installed）。本片达到 SDK 工程合并条件；Molis 候选编辑、真实产品旅程、模型收益和用户验收仍待消费侧验证，未操作真实 Home 或调用付费模型。
+
 ## S1 未分类正式记忆的显式只读许可
 
 本片补齐存量采用后保留原合法读取范围的 P0 合同。App 在既有矩阵 recipe.read 显式声明 `unclassifiedModes: ["explicit", "task"]` 的子集，缺省为空；只对 canonical 正式条目的 classification 完全缺失生效，不给 candidate、resident、保存、形成或晋升增加许可。已有存储没有逐条 adopted 标记，本入口不伪称证明采用来源；普通新写继续要求合法分类。scope/owner/namespace/source/kind 与当前消费方许可仍由原 authority 复核，App 只能在已确认的旧合法范围启用。
