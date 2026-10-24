@@ -341,6 +341,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [热缓存](../product/requirements/modules/memory/hot-cache.md) → `memory/` — 召回命中进工作集；**写、改、删都显式让那一条失效**（删了持久还能命中的话，用户会看到自己删掉的东西被再次注入）；预算不够先裁缓存且**裁掉 ≠ 删持久**；重启后缓存可空，能从持久重建。
 - [~] [提炼](../product/requirements/modules/memory/extract.md) → `memory/` — **2026-10-22 新完成门退回复验，见 [记忆策略](memory-strategy.md)；以下为此前基础能力证据。** **默认关且关着时调用次数为零**（不是「记下来不写」）；候选去重；**接受只委托同一个写入口**，模型不能自己批准自己；同一候选不能接受两次；丢弃的不入库。。**自动管道落地（2026-09-30）**：`memoryPromotion` 门闩（策略名 + 版本 + 判定）由 App 装配，默认关；`promote` 走同一写入口且入库记策略批准，模型无工具可接受；门闩失败进审计。见 [`memory-auto-promotion.md`](./memory-auto-promotion.md)
   当前独立切片：[版本化策略晋升与可恢复撤销记录](memory-strategy.md#s2-版本化策略晋升与可恢复撤销记录)，复用候选/正式写主人和 App 历史 Port；未完成及消费验收仍保持 `[~]`。
+  当前消费阻塞修复：[未分类旧候选的本人明确采用](memory-strategy.md#s2-未分类旧候选的本人明确采用)，仅旧 canonical candidate 的管理读与新目标接受许可求交；真实 Node 两项先红后绿、相关 211 项、全部 Memory 708 项、完整 quality 与独立干净包验证通过，消费侧接入及完整 P0 仍待验收。
 - [x] [Artifact 类型与查询](../product/requirements/modules/artifact/registry.md) → `artifact/` — **未登记的类型 fail-closed，不猜**；大正文只存引用；索引做体检（不许夹带密钥或长正文——索引是要进列表的）；可按类型和状态过滤，**没有页面**。
 - [x] [Artifact 变更](../product/requirements/modules/artifact/mutation.md) → `artifact/` — 预览零写入且带过期；**过期或别人改过都零写入**；回退回到确认前；**不能回退的类别说出来，不假装成功**。
 - [x] [收获与晋升](../product/requirements/modules/artifact/intake.md) → `artifact/` — **默认停在候选**；晋升要过权限，**Agent 不能自己把候选标成已发布**；丢弃候选不影响正式资产。
