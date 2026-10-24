@@ -212,8 +212,15 @@ function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: 
   // Reclassification can recover old or disabled metadata, but only a management caller
   // with a current grant for the old identity and a valid destination may do so.
   const reclassify = before && request.action === "save" && context.purpose === "management";
+  // checkMany validates the complete destination first. Only a person's decision on
+  // this same unclassified candidate may use its old management grant; keep its Session binding.
+  const candidateAdoption = before && request.action === "accept" && context.purpose === "management"
+    && target.ref.kind === "memory-candidate" && stableStringify(target.ref) === stableStringify(request.target.ref)
+    && target.classification === undefined && request.target.kind !== undefined && request.target.classification !== undefined
+    && request.target.approvedBy?.by === "person"
+    && (target.sessionRef === undefined || stableStringify(target.sessionRef) === stableStringify(request.target.sessionRef));
   if (policy === undefined) {
-    if (!management && !reclassify) denied();
+    if (!management && !reclassify && !candidateAdoption) denied();
     if (compiled !== undefined && !compiled.managementActions({ ...context, ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }).includes(management ? request.action : "manage-read")) denied();
     return undefined;
   }
