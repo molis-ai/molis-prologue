@@ -766,3 +766,48 @@ describe("公开核对与中断收口", () => {
     } finally { await runtime.shutdown(); }
   }, 20_000);
 });
+
+it("archived unfinished progress survives reopening and cannot escape a concurrent purge", async () => {
+  const { temp, before } = await fromChild("progress");
+  const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(temp, "store") }) });
+  const sessionRef = { ...before.session, kind: "session" } as const;
+  const runRef = { ...before.run, kind: "run" } as const;
+  let prefix: readonly import("../src/index.js").ModelEvent[];
+  try {
+    const session = (await first.sessions.open(sessionRef))!;
+    prefix = await session.readRunProgress(runRef);
+    expect(prefix.some(event => event.type === "text-delta")).toBe(true);
+    await session.archive();
+    expect(await session.readRunProgress(runRef)).toEqual(prefix);
+    expect(await session.terminalRuns()).toEqual([]);
+    await expect(session.replay(runRef)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+  } finally { await first.shutdown(); }
+  const host = createNodeHost({ storageRoot: join(temp, "store") });
+  const second = await createRuntime({ app: APP, host });
+  let release!: () => void, enter!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { enter = resolve; });
+  let reading: Promise<string> | undefined;
+  try {
+    const session = (await second.sessions.open(sessionRef))!;
+    expect(session.state).toBe("archived");
+    expect(await session.readRunProgress(runRef)).toEqual(prefix!);
+    const other = await second.sessions.create();
+    await expect(other.readRunProgress(runRef)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+    const preview = await session.previewPurge();
+    const readSecure = host.storage.readSecure.bind(host.storage);
+    let paused = false;
+    host.storage.readSecure = async input => {
+      const bytes = await readSecure(input);
+      if (!paused && input.kind.endsWith("~runs")) { paused = true; enter(); await held; }
+      return bytes;
+    };
+    reading = session.readRunProgress(runRef).then(() => "unexpected-body", (error: { code: string }) => error.code);
+    await entered;
+    await second.sessions.purge(preview);
+    release();
+    expect(await reading).toBe("SESSION_NOT_ACTIVE");
+    await expect(session.readRunProgress(runRef)).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    expect((await second.sessions.open(other.ref))?.state).toBe("active");
+  } finally { release(); await reading; await second.shutdown(); }
+}, 20_000);

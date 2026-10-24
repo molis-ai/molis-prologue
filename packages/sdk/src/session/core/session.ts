@@ -804,7 +804,7 @@ function makeSession(
 
     async terminalRuns(): Promise<readonly ExactRef<"run">[]> {
       return read(async () => {
-        assertActive();
+        deps.assertMutable?.();
         return order.map((runId) => mintRef("run", runId));
       });
     },
@@ -881,7 +881,7 @@ function makeSession(
 
     async replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]> {
       return read(async () => {
-        assertActive();
+        deps.assertMutable?.();
         // 失败由原提交口报告；回放仍只消费已提交事实，保持原公开失败码。
         await pendingCommits.get(runRef.id)?.catch(() => undefined);
         const cached = terminal.get(runRef.id);
@@ -907,7 +907,7 @@ function makeSession(
 
     async readRunProgress(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]> {
       return read(async () => {
-        assertActive();
+        deps.assertMutable?.();
         if (seed.ephemeral || runRef.kind !== "run" || runRef.revision !== 1) {
           throw createPrologueError("RUN_NOT_REPLAYABLE", "This Run has no persisted progress prefix.");
         }

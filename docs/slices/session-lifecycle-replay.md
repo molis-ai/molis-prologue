@@ -76,3 +76,19 @@ session.previewPurge() → purge(预览) → 版本变过则预览作废
 ### 顺带
 
 守护测试抓到我自己：session id 生成用了 `Date.now()`，违反「领域不直取系统时钟」。改成进程内计数器 + Runtime 随机源——种子下可复现，且不编码时间。
+
+## 归档 Session 的限定只读入口（2026-10-24）
+
+状态：Memory P0 消费依赖修复，限定工程验证通过；待 PR 合并，Molis 正式包集成待验收。Molis M4 归档后读取历史，以及取消归档/清除前核对原 Run 目录，调用现公开入口却被 `assertActive` 拒绝；不允许消费 App 假造 active 或跳过静止检查。
+
+本片只让 `terminalRuns`、`replay`、`readRunProgress` 在稳定 archived 状态读取原 Session/Run 的既有事实。Session 仍拥有状态和事件账，沿公开 Runtime → Session → ScopedStorage → Host 单链；不新增状态、锁、缓存、参数或执行后端。复用现 `read()` 前后持久刷新及 generation fence；purging/purged、异 App、跨 Session Run、未终态 replay 和损坏账的失败语义保持。读取不恢复 active、不写存储、不请求模型、不重新执行工具。
+
+归档仍拒绝 startRun、acceptInjected 和 fork；恢复必须显式 restore。三个历史读口保留原 Runtime 关闭后 `RUNTIME_NOT_READY` 拒绝语义，只解除 Session 的 archived 限制。conversation/exportPackage 无当前 M4 依赖，保持原 active 限制；不扩大为所有归档操作都可用。归属与永久结束门不可配置；Host 可替换仍走既有 Port；App 传原引用并决定何时显示历史，用户确认和业务投影归 App，无新槽或阈值。
+
+允许 Session core/session.ts 三处活动检查、现 Session/Run 恢复公开回归、本合同及 README/需求/唯一队列的必要同步。用真实 NodeHost 非空历史证明归档及重启读取、未结束前缀保持未结束、异 Session/App 拒绝、归档禁止执行，以及在途读取遇 purge 后零迟到正文；保留普通 active 拒绝语义。先运行限定回归，再按根 README 运行类型、构建、quality；quality 不等于全部测试，更不等于消费 App 产品验收。正式包与 Molis 集成由统筹负责，本片不打包或改消费依赖。
+
+验证记录：基线为实际远端 main `ca0de1c60c248b83c79d49f064f725ecb97664ee`，分支 `codex/memory-archived-session-read`。新增归档历史/未结束前缀两项先因 `SESSION_NOT_ACTIVE` 失败；只移除三个读口内部 active 检查后，新增四项通过（pattern 排除的 27 项不计通过）。五个相关文件完整运行 91/91 通过；再按机器共享 build FIFO 运行完整 `pnpm quality`，类型、构建、公开 API、相对基线复杂度、370 份活文档链接、4 项门禁自测、70 文件 721 项稳定工程回归、临时包干净安装消费者及 Rust fmt/clippy 均通过。未修改公开签名、快照、包或锁；quality 自带临时消费验证包不作为正式 preview 交付。
+
+日志保留在 `/private/tmp/prologue-archived-read-20261024-{red,green,related,quality}.log`。非空终态历史经公开 adoptRun 入原账，未结束前缀复用原 Run recovery 子进程夹具的真实 Node 磁盘与工具读取（模型协议为本地测试替身）；不是付费模型质量或最终消费 App 实操。未运行 SDK 全量、未产出正式集成包，Memory P0 与用户验收仍未完成。
+
+独立深评未发现确定 P1/P2；指出原 active 检查同时包含 Runtime 关闭门。统筹将三个检查改为保留 `assertMutable`、仅解除 archived 限制，并补 active/archived 关闭后分别拒绝三个读口且磁盘不变的两项回归：先红 2 项，最终两个真实 Node 文件 33/33 通过。最终源码重新运行完整 `pnpm quality`：70 文件 723 项、类型/构建/API/ratchet/文档/干净包消费者/Rust 全部通过，日志 `/private/tmp/prologue-archived-read-shutdown-20261024-{red,green,quality}.log`。此前五文件 91 项记录保留，最终增量与其余相关文件未交叉修改；无全 SDK/消费 App 完成声明。
