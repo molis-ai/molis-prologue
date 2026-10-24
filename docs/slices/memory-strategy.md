@@ -643,3 +643,21 @@ Memory 在异步 Session 状态读取之前取得同一 proof，仍读取持久�
 原失败保留：粒度门失败后按现有完整职责复用，未放宽门禁；受限环境的 loopback listen `EPERM` 在相同测试获准本机网络后通过。输入恢复回归前两次测试脚本把只读 Map 当数组使用，不计为产品反例；修正观测后实际旧实现报 `SESSION_NOT_ACTIVE`，仅将外层检查改为未永久清除、刷新 canonical 后仍核 active，修复后通过。独立静态评审覆盖完整 Session/Memory 差异及最终 getter 修复，原确定 P2 已关闭，没有剩余确定 SDK P1/P2 合并阻塞。
 
 **仍未闭合的消费采用路径。** 有既存删除 marker 的 App 必须把原 ref/version/scope/owner 直接接到 delete locator，不能先要求普通 hydrate/get 交正文。SDK 提交与 App ledger 记录之间存在中断窗口，ledger 不是所有 SDK 条目的完整清单；无 marker 且绑定 missing/purged Session 的旧条目在 adoption 返回 item 前即被拒绝，目前没有可审查的合法发现入口。这是 M1 后续必须补齐的 P0 缺口，不能扫描 SDK 原始存储、推算 ID/版本、放开管理读或跳过行宣称采用完成。本 SDK 切片只完成原决定恢复、持久结束屏障和准确目标的删除，不代签 Molis 采用、业务/Index/ledger 清理或用户验收。
+
+
+## M1 离线采用的无正文清理预览
+
+2026-10-24，承接已合并的 Session 永久清除恢复，状态为 SDK 工程验证通过、待独立交付；Molis 采用桥接尚未验收。真实中断窗口是 SDK 保存成功但 App ledger 尚未登记；若原 Session 随后 missing/purged，普通管理读与 adoptStorage 正确拒绝，现 App 也就无法提出准确清理决定。本片补齐合法已知 scope 中的发现，不放开正文读、不自动删除、不把未知 owner 当成获准范围。
+
+**最小完整结果。** Runtime 的现 bound Memory 公开入口新增 `previewAdoptionCleanup({ kind, scope, owner, limit?, cursor?, signal? })`，停写维护期按现限额有界扫描并严格解码。回执只含固定 `ref`、`expectedVersion`、`identity: { scope, owner }`、真实 canonical `sessionRef`、状态和 `reason: session-missing | session-purged`，另有无身份 issues、续页和 exhausted/outcome。没有正文、证据、旧操作输入或原始存储键。active/archived 不成为清理项，普通 adoptStorage/hydrate/list/get 的拒绝语义保持。用户确认与写入原固定 marker 由 App 完成，执行仍走现 purge identity locator，当前版本变化不得换成新版本删除。
+
+**权限和真实状态。** 调用者必须是 management，并在扫描前和返回前复核当前 scope 管理权限；逐行先严格解码，再核当前 delete 许可，最后交付前复核存储 at、Session 观察与保留的当前授权 fence。不把任意 MEMORY_SCOPE_DENIED 捕获成可清理，也不从异常文案猜 Session 状态。Memory 使用现 Session 状态窄口；装配根通过 Session 主人内部的 canonical 状态读取区分 missing 与 purged，读取失败或坏 metadata 明确失败，不能伪装 missing。普通 sessions.open 仍不返回 purged 句柄。已知目标的 delete 例外保持，管理读不获豁免；无 Session 观察装配时明确不可用。旧墓碑用 decoded.target 的真实 deletedIdentity，未决 reservation、未知形状和身份不明行只报现有稳定问题码，不生成动作。
+
+**复杂度与边界。** 当前必须的是现 MemoryAdoption 有界扫描/严格 decoder 的预览分支和 Session 主人无正文内部读取；复用现 cursor、限额、队列、当前授权及 Host CAS。没有新 registry、表、格式、槽、配置、后台任务或自动清理。全 App verifyAdoption 仍由原独立维护授权执行，未知 owner 保持不解密/不披露并阻塞采用完成；未知 owner 的恢复授权不在本片。硬权限、版本、无正文、真实 Session 状态不可配置；Host/authority 仍沿现插件口，App 提供范围和后续明确决定，用户确认界面归 App。
+
+**允许路径与验收。** Memory core、必要公开类型/API 与 Runtime 装配；Session 主人内部状态窄口及现导出；模块 README、本合同、原队列与相关测试/API 快照。不改普通写入、删除状态机或 Host 协议。真实 Node 非空旧存储覆盖无 ledger 的正式条目/候选、旧墓碑 deletedIdentity、missing/purged 两类、active/archived 不披露为清理项、分页不丢行、未决/坏形状不生成动作、错范围/撤权/取消零写零身份泄露、返回前版本或 Session 改变拒绝、读失败不当 missing。通过公开包执行预览→用户固定目标的 purge→重启 verifyAdoption；该工程证据不代签 Molis ledger 3 维护桥接、完整 Home 采用或用户验收。
+
+
+**本片工程验证与边界（2026-10-24）。** 同一产品源码的定向 4 文件 137 项与其余 Memory 38 文件 597 项通过，包含真实 Node、公开 Host、故障交错、撤权/取消、旧 shape 3/4/5 的 pending reservation 拒绝。完整 quality 首轮的类型、build、公开 API、质量不增长、文档链接和门禁自测通过，工程套件 717/718；唯一失败是新增三个已声明类型的名称快照未同步。按既有 public-surface 生成方式补齐后，该文件 4/4 通过，差异只有三个名称与总数；未修改产品代码或放宽断言，已通过的其余 69 文件未重复运行。随后完成原 quality 未执行的 clean consumer、Rust fmt/clippy，全部通过。首败和分步结果分别保留在 `/private/tmp/prologue-adoption-cleanup-final-validation-20261024.results.json` 与 `/private/tmp/prologue-adoption-cleanup-snapshot-finish-20261024.results.json`，不将分次执行改写为一次全绿。
+
+另在全新安装目录 `/private/tmp/prologue-adoption-cleanup-installed-aj846epq` 只经打包后公开入口验证类型与真实磁盘：有界无正文预览四个 missing/purged 正式/候选目标，错范围拒绝，旧版本删除零变化，明确固定目标物理清除，关闭重启后 verifyAdoption 完成。包尚待以最终提交登记来源。统筹复核实际差异和结果；独立源码复核未发现确定剩余 P1/P2（未额外运行测试），此前 pending reservation 漏判已修复。结论以停写维护期和 App 独占存储为前提，不证明跨 Runtime 并发，也不代签 Molis ledger 桥接、完整用户旅程或用户验收；没有操作真实 Home、调用付费模型或发布。

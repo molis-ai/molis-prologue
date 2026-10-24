@@ -72,6 +72,186 @@ function barrier() {
 }
 
 describe("explicit offline memory adoption on real Node storage", () => {
+  it.each([3, 4, 5].flatMap(shape => (["missing", "purged"] as const).map(state => ({ shape, state })) ))(
+    "keeps shape $shape pending reservations unresolved after Session is $state", async ({ shape, state }) => {
+    const { runtime, maintenance } = await ready({ authority: { authorize: async () => true } });
+    const session = await runtime.sessions.create();
+    const sessionRef = state === "missing" ? { ...session.ref, id: "missing-reservation" } : session.ref;
+    if (state === "purged") await session.purge(await session.previewPurge());
+    const value = candidate("reserved-current", { version: 1, meta: { kind: "convention", sessionRef }, decision: {
+      input: JSON.stringify({ state: "accepted", text: "Original reserved body", meta: { kind: "convention", sessionRef } }),
+      operationId: "accept-original", expectedVersion: 1,
+    } });
+    const id = await seed(runtime, "memory-candidate", shape, value), before = await stored(runtime, "memory-candidate", id);
+    const page = await maintenance.previewAdoptionCleanup({ ...scope, kind: "memory-candidate" });
+    expect(page).toEqual({ outcome: "partial", exhausted: true, items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
+    await expect(maintenance.candidates.purge({ kind: "memory-candidate", id: value.id, revision: 1 }, {
+      identity: scope, expectedVersion: 1, operationId: "must-not-clear-reservation",
+    })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(await stored(runtime, "memory-candidate", id)).toEqual(before);
+  });
+  it("freezes cleanup input before authority waits and drops identities on final cancellation", async () => {
+    const gate = barrier(), abort = new AbortController(); let scopeChecks = 0, cancel = false;
+    const { runtime, maintenance } = await ready({ authority: {
+      authorize: async () => true,
+      authorizeManagement: async () => {
+        if (++scopeChecks === 1) { gate.enter(); await gate.held; }
+        if (cancel && scopeChecks === 3) abort.abort();
+        return { allowed: true };
+      },
+    } });
+    const id = await seed(runtime, "memory", 1, formal("snapshot", { meta: { kind: "convention", sessionRef: { kind: "session", id: "missing-snapshot", revision: 1 } } }));
+    const before = await stored(runtime, "memory", id);
+    const input = { ...scope, owner: "alice", kind: "memory" as const, signal: abort.signal };
+    const pending = maintenance.previewAdoptionCleanup(input);
+    await gate.entered; input.owner = "bob"; gate.release();
+    expect((await pending).items[0]!.identity).toEqual(scope);
+    scopeChecks = 0; cancel = true;
+    expect(await maintenance.previewAdoptionCleanup({ ...scope, kind: "memory", signal: abort.signal }))
+      .toEqual({ outcome: "cancelled", items: [], issues: [], exhausted: false });
+    expect(await stored(runtime, "memory", id)).toEqual(before);
+  });
+  it("pages through only ended Sessions and never exposes active, archived or unbound bodies", async () => {
+    const { runtime, maintenance } = await ready({ authority: { authorize: async () => true } });
+    const active = await runtime.sessions.create(), archived = await runtime.sessions.create(), purged = await runtime.sessions.create();
+    await archived.archive(); await purged.purge(await purged.previewPurge());
+    const refs = [active.ref, archived.ref, purged.ref, { ...active.ref, id: "missing-page" }, undefined];
+    for (const [index, sessionRef] of refs.entries()) await seed(runtime, "memory", 1, formal(`page-${index}`, {
+      meta: { kind: "convention", ...(sessionRef === undefined ? {} : { sessionRef }) },
+    }));
+    const found: string[] = []; let cursor: string | undefined, pages = 0;
+    do {
+      const page = await maintenance.previewAdoptionCleanup({ ...scope, kind: "memory", limit: 1, ...(cursor === undefined ? {} : { cursor }) });
+      expect(page.outcome).toBe("completed");
+      expect(page.items.length).toBeLessThanOrEqual(1);
+      found.push(...page.items.map(item => item.ref.id)); cursor = page.cursor; pages++;
+      if (cursor !== undefined) await expect(maintenance.adoptStorage(request("memory", { cursor }))).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    } while (cursor !== undefined);
+    expect(found.sort()).toEqual(["page-2", "page-3"]); expect(pages).toBeGreaterThanOrEqual(5);
+    expect((await runtime.store.list({ kind: "memories" })).records).toHaveLength(5);
+  });
+
+  it.each(["memory", "memory-candidate"] as const)("keeps unresolved or malformed %s rows as body-free issues", async kind => {
+    const { runtime, maintenance } = await ready({ authority: { authorize: async () => true } });
+    const sessionRef = { kind: "session", id: "missing-issues", revision: 1 };
+    const make = kind === "memory" ? formal : candidate;
+    const values = [make("valid", { meta: { kind: "convention", sessionRef } }),
+      make("unknown-shape", { meta: { kind: "convention", sessionRef } }),
+      make("unknown-field", { extraPrivateBody: "NEVER_RETURN", meta: { kind: "convention", sessionRef } }),
+      kind === "memory" ? formal("unresolved", { tombstoned: true, paused: { reason: "old", atMs: 150 }, meta: { kind: "convention", sessionRef } })
+        : candidate("unresolved", { decision: { input: "PRIVATE_DECISION" }, meta: { kind: "convention", sessionRef } })];
+    for (const [index, value] of values.entries()) await seed(runtime, kind, index === 1 ? 99 : 1, value);
+    if (kind === "memory") await seed(runtime, kind, 1, formal("no-identity", { tombstoned: true, meta: undefined }));
+    const page = await maintenance.previewAdoptionCleanup({ ...scope, kind });
+    expect(page.outcome).toBe("partial"); expect(page.items.map(item => item.ref.id)).toEqual(["valid"]);
+    expect(page.issues).toEqual(expect.arrayContaining([{ code: "REGISTRY_SHAPE_AHEAD" }, { code: "MEMORY_NOT_ACCEPTED" }, { code: "STORAGE_RECONCILE_REQUIRED" }]));
+    expect(page.issues.every(issue => Object.keys(issue).join() === "code")).toBe(true);
+    expect(JSON.stringify(page)).not.toMatch(/PRIVATE|NEVER_RETURN|Original person statement|Candidate statement|evidence|origin|decision|namespace/);
+  });
+
+  it.each(["scope", "owner", "task", "delete", "revoked-scope", "revoked-delete", "cancelled", "cancelled-late"] as const)(
+    "fails closed for %s without changing any stored row", async failure => {
+    let managementCalls = 0, deleteCalls = 0, armed = false;
+    const abort = new AbortController();
+    const { runtime, maintenance, host } = await ready({ authority: {
+      authorizeManagement: async request => ({ allowed: failure !== "scope" && request.owner === scope.owner
+        && !(failure === "revoked-scope" && ++managementCalls > 1) }),
+      authorize: async () => {
+        deleteCalls++;
+        if (armed && failure === "cancelled-late") abort.abort();
+        return failure !== "delete" && !(failure === "revoked-delete" && deleteCalls > 1);
+      },
+    } });
+    const id = await seed(runtime, "memory", 1, formal("protected", { meta: { kind: "convention", sessionRef: { kind: "session", id: "missing-protected", revision: 1 } } }));
+    const before = await stored(runtime, "memory", id);
+    let reads = 0, writes = 0;
+    const read = host.storage.readSecure.bind(host.storage), commit = host.storage.commit.bind(host.storage);
+    host.storage.readSecure = async input => { reads++; return read(input); };
+    host.storage.commit = async input => { writes++; return commit(input); };
+    if (failure === "cancelled") abort.abort(); armed = true;
+    const view = failure === "task" ? runtime.bindMemory({ ...context, purpose: "task" }) : maintenance;
+    const result = view.previewAdoptionCleanup({ ...scope, owner: failure === "owner" ? "bob" : scope.owner, kind: "memory", signal: abort.signal });
+    if (failure.startsWith("cancelled")) expect(await result).toEqual({ outcome: "cancelled", items: [], issues: [], exhausted: false });
+    else await expect(result).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    if (["scope", "owner", "task", "cancelled"].includes(failure)) expect(reads).toBe(0);
+    expect(writes).toBe(0); expect(await stored(runtime, "memory", id)).toEqual(before);
+  });
+
+  it.each(["read-failed", "metadata-invalid"] as const)("never treats Session %s as missing", async failure => {
+    const { runtime, maintenance, host } = await ready({ authority: { authorize: async () => true } });
+    const session = await runtime.sessions.create();
+    const id = await seed(runtime, "memory", 1, formal("read-fault", { meta: { kind: "convention", sessionRef: session.ref } }));
+    const before = await stored(runtime, "memory", id);
+    if (failure === "metadata-invalid") {
+      const held = await runtime.store.get({ kind: "sessions", id: session.ref.id });
+      await runtime.store.commit({ kind: "sessions", id: session.ref.id, expectedVersion: held!.version, metadata: { state: "not-a-state" } });
+    } else {
+      const get = host.storage.get.bind(host.storage);
+      host.storage.get = async input => { if (input.kind.endsWith("~sessions")) throw new Error("session read failed"); return get(input); };
+    }
+    if (failure === "metadata-invalid") await expect(maintenance.previewAdoptionCleanup({ ...scope, kind: "memory" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    else await expect(maintenance.previewAdoptionCleanup({ ...scope, kind: "memory" })).rejects.toThrow("session read failed");
+    expect(await stored(runtime, "memory", id)).toEqual(before);
+  });
+
+  it.each(["version", "session", "session-proof", "authority-fence", "scope-after-read"] as const)(
+    "rejects %s changes after the first observation", async change => {
+    let deletes = 0, scopeCalls = 0, current = true, duringFinalGrant: (() => Promise<void>) | undefined;
+    const { runtime, maintenance, host } = await ready({ authority: {
+      authorize: async () => { if (++deletes === 2) await duringFinalGrant?.(); return true; },
+      authorizeManagement: async () => ({ allowed: !(change === "scope-after-read" && ++scopeCalls === 3) }),
+      assertCurrent: () => { if (!current) throw createPrologueError("MEMORY_SCOPE_DENIED", "Current authority revoked."); },
+    } });
+    const ended = await runtime.sessions.create(); await ended.purge(await ended.previewPurge());
+    const sessionRef = change === "session-proof" ? ended.ref : { ...ended.ref, id: "missing-race" };
+    const id = await seed(runtime, "memory", 1, formal("raced", { meta: { kind: "convention", sessionRef } }));
+    const before = await stored(runtime, "memory", id);
+    duringFinalGrant = async () => {
+      if (change === "version") await runtime.store.commit({ kind: "memories", id, expectedVersion: before.row!.version,
+        metadata: before.row!.metadata, secureBody: new TextEncoder().encode(JSON.stringify({ ...before.value, version: 5 })) });
+      if (change === "session") await runtime.store.commit({ kind: "sessions", id: sessionRef.id, expectedVersion: 0, metadata: { state: "active" } });
+      if (change === "session-proof") await expect(ended.archive()).rejects.toBeDefined();
+      if (change === "authority-fence") {
+        const get = host.storage.get.bind(host.storage);
+        host.storage.get = async input => { const value = await get(input); if (input.kind.endsWith("~sessions")) current = false; return value; };
+      }
+    };
+    await expect(maintenance.previewAdoptionCleanup({ ...scope, kind: "memory" })).rejects.toMatchObject({
+      code: change === "version" || change === "session" ? "STORAGE_CONFLICT" : "MEMORY_SCOPE_DENIED",
+    });
+    const after = await stored(runtime, "memory", id);
+    expect(after.value).toEqual(change === "version" ? { ...before.value, version: 5 } : before.value);
+    expect(after.row!.tombstoned).toBe(false);
+  });
+  it.each(["missing", "purged"] as const)("previews unregistered legacy cleanup without body when Session is %s", async state => {
+    const first = await ready({ authority: { authorize: async requests => requests.every(r => r.target.owner === scope.owner && ["manage-read", "delete"].includes(r.action)) } });
+    const session = await first.runtime.sessions.create();
+    const sessionRef = state === "missing" ? { ...session.ref, id: "missing-unregistered" } : session.ref;
+    if (state === "purged") await session.purge(await session.previewPurge());
+    for (const kind of ["memory", "memory-candidate"] as const) {
+      const value = kind === "memory" ? formal("unregistered", { tombstoned: true, meta: { kind: "convention", sessionRef } })
+        : candidate("unregistered", { meta: { kind: "convention", sessionRef } });
+      const id = await seed(first.runtime, kind, 1, value), before = await stored(first.runtime, kind, id);
+      await expect(first.maintenance.adoptStorage(request(kind))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      const page = await first.maintenance.previewAdoptionCleanup({ ...scope, kind });
+      expect(page).toEqual({ outcome: "completed", exhausted: true, issues: [], items: [{
+        ref: { kind, id: value.id, revision: 1 }, expectedVersion: kind === "memory" ? 4 : 1,
+        identity: scope, sessionRef, state: kind === "memory" ? "tombstoned" : "pending", reason: `session-${state}`,
+      }] });
+      expect(await stored(first.runtime, kind, id)).toEqual(before);
+      const item = page.items[0]!;
+      if (item.ref.kind === "memory") await first.runtime.memory.purge(item.ref, { expectedVersion: item.expectedVersion, identity: item.identity, operationId: "fixed-preview" });
+      else await first.runtime.memoryCandidates.purge(item.ref, { expectedVersion: item.expectedVersion, identity: item.identity, operationId: "fixed-preview" });
+      await expect(first.runtime.store.readSecure({ kind: registryKind(kind), id })).rejects.toBeDefined();
+    }
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root });
+    let cursor: string | undefined;
+    do {
+      const page = await reopened.maintenance.verifyAdoption({ scopes: [scope], ...(cursor === undefined ? {} : { cursor }) });
+      expect(page.outcome).toBe("complete"); cursor = page.cursor;
+    } while (cursor !== undefined);
+  });
   it.each([1, 2].flatMap(shape => ["missing", "purged"].flatMap(sessionState => (["memory", "memory-candidate"] as const).map(kind => ({ shape, sessionState, kind })))))(
     "explicitly clears legacy shape $shape $kind terminal bodies after their Session is $sessionState", async ({ shape, sessionState, kind }) => {
     const first = await ready({ authority: { authorize: async requests => requests.every(r => r.target.scope === scope.scope

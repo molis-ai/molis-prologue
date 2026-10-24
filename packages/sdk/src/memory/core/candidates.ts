@@ -1,3 +1,4 @@
+import { MemoryAdoptionCleanup, type MemoryAdoptionCleanupInput, type MemoryAdoptionCleanupPage } from "./adoption-cleanup.js";
 import { checkEncodedMemoryContent, snapshotMemoryContent } from "./content.js";
 import { createPrologueError, stableStringify, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import {
@@ -96,6 +97,7 @@ function settlementChange(row: StoredCandidate, requested: MemoryChange, entry: 
 export interface CandidateBoxOwner {
   bind(access?: MemoryAccess): CandidateBox;
   adoptStorage(input: MemoryAdoptionInput, access: MemoryAccess): Promise<MemoryAdoptionPage>;
+  previewAdoptionCleanup(input: MemoryAdoptionCleanupInput, access: MemoryAccess): Promise<MemoryAdoptionCleanupPage>;
 }
 
 class CandidateView implements CandidateBox {
@@ -387,6 +389,8 @@ export function createCandidateBoxOwner(input: CandidateBoxInput): CandidateBoxO
   const records = new CandidateRecords(input);
   return {
     bind: (access = CLOSED_MEMORY_ACCESS) => new CandidateView(records, access),
+    previewAdoptionCleanup: (request, access) => new MemoryAdoptionCleanup(input.store, access,
+      (row, scope) => legacyCandidateRow(row, { ...scope, appId: input.appId })).run(request, records.enqueue),
     adoptStorage: (request, access) => new MemoryAdoption(input.store, access,
       (row, scope) => legacyCandidateRow(row, { ...scope, appId: input.appId })).run(request, records.enqueue),
   };
