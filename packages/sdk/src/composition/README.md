@@ -8,6 +8,8 @@ Node inspection/maintenance 的 verifyPurgeCoverage 共用现 Memory metadata co
 
 openNodeRecoveryMaintenance 只装现 Memory/Candidate owners 与固定 Session purge 原决定；普通 Runtime 复用同一 Memory owners 接线，不改变恢复。required 同步 assertCurrent、固定 scopes/Session previews 和 close 写口由本装配收束；App 仍拥有独占锁/adopting/发布。无模型、执行恢复或普通 shutdown。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
 
+maintenance/inspection 的 close 一旦开始就永久封住业务调用，先等待在途收敛，再处置原 store/reader/key。清理失败可对同一句柄显式再次 close，重试原未完成资源，成功后幂等；不解除取消、不取新 key、不重开 factory，也不代 App 发布或归还 owner。App 必须在实际 SDK close 成功后才能继续自己的资源/发布顺序。
+
 维护入口可由 App 固定一个非 SDK `appStorageKind`，仅把同一 existing-only Host 的 get/list/readSecure/commit 交给原 App Index 主人；未装或跨 kind 拒绝，没有通用删除或 registry 口。每次请求快照，读结果最终授权后交付、写入最终授权后同步 current 再进原 CAS；私有正文副本在拒绝交付或提交结束后清零，调用者 bytes 不变。Index 语义与单写/adopting 仍归 App，不因此启动 Runtime 恢复。
 
 ## 离线恢复 inspection
