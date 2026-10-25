@@ -61,7 +61,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     await gate.entered;
     const fill = Buffer.prototype.fill, failure = new Error("one key disposal failure");
     let key: Buffer | undefined, disposals = 0;
-    const fault = vi.spyOn(Buffer.prototype, "fill").mockImplementation(function(this: Buffer, ...args: Parameters<Buffer["fill"]>) {
+    const fault = vi.spyOn(Buffer.prototype, "fill").mockImplementation(function(this: Buffer, ...args: unknown[]) {
       if (args[0] === 0) {
         disposals++;
         if (key === undefined) { key = this; throw failure; }
