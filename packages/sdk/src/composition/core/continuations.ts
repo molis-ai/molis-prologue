@@ -65,7 +65,7 @@ export function createContinuationDriver(deps: {
   readonly boards: TaskBoardStore;
   readonly authorizeSession?: (ref: ExactRef<"session">) => Promise<() => void>;
   readonly waits: Pick<WaitRegistry, "get">;
-  /** 把一段话放进会话的下一轮（同一个键只放一次）；`from` 是谁说的，不给就是那个会话自己。 */
+  /** 起跑前置：把材料提交给下一轮，同键只放一次；失败原样阻止接续，不能当成缺省材料继续。 */
   readonly material: (session: ExactRef<"session">, key: string, text: string, from?: ExactRef<"session">) => Promise<void>;
   /**
    * 在这一步上做过的子任务的回报，等它们结束（键与写回那一份相同：先到的写，后到的是同一封）。等待的结果之前先放进去，
@@ -140,7 +140,6 @@ export function createContinuationDriver(deps: {
    * What the wait brought, into the session's next turn: the reports of the subagents that worked on the waited-on steps
    * (once they ended), then the wait's word. Once per continuation: the push and a start under the request key share it.
    */
-  const materialFailure = (error: unknown): void => reportMaterialFailure(error, deps.onFailure);
   const materials = new Map<string, Promise<void>>();
   const materialOnce = (continuation: Continuation): Promise<void> => {
     const known = materials.get(continuation.requestKey);
@@ -150,11 +149,10 @@ export function createContinuationDriver(deps: {
       for (const condition of wait?.on ?? []) {
         if (condition.kind !== "node") continue;
         for (const one of await deps.reportsOf(condition.board, condition.node)) {
-          await deps.material(continuation.target.session, one.key, one.text, one.from).catch(materialFailure);
+          await deps.material(continuation.target.session, one.key, one.text, one.from);
         }
       }
-      await deps.material(continuation.target.session, `continuation:${continuation.requestKey}`, materialOf(continuation))
-        .catch(materialFailure);
+      await deps.material(continuation.target.session, `continuation:${continuation.requestKey}`, materialOf(continuation));
     })();
     materials.set(continuation.requestKey, work);
     return work;
@@ -300,9 +298,4 @@ function readAnswer(answer: unknown): ContinuationStartAnswer {
     return { refused: { code, ...(typeof note === "string" && note.length <= 200 ? { note } : {}) } };
   }
   return { refused: { code: "HOST_FAILED" } };
-}
-
-function reportMaterialFailure(error: unknown, report: (what: string, error: unknown) => void): void {
-  if (isPrologueError(error) && error.code === "SESSION_NOT_ACTIVE") throw error;
-  report("continuation-material", error);
 }

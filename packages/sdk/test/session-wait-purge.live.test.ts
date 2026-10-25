@@ -286,6 +286,39 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     } finally { gate.release(); intercepted.mockRestore(); }
   });
 
+  it("does not dispatch a continuation when its real envelope commit fails before injection", async () => {
+    let starts = 0;
+    const f = await fixture({ collaborationHost: { admitDispatch: async () => ({ admit: true }),
+      startContinuation: async () => { starts++; return { refused: { code: "NO_MODEL" } }; } } });
+    const one = await waiting(f.runtime), commit = f.host.storage.commit.bind(f.host.storage);
+    const original = new Error("HOST_ENVELOPE_COMMIT_FAILED"); let failed = false, envelopeWrites = 0;
+    f.host.storage.commit = async request => {
+      if (request.kind.endsWith("~envelopes")) {
+        envelopeWrites++;
+        if (!failed) { failed = true; throw original; }
+      }
+      return commit(request);
+    };
+    await f.runtime.waits.continueEarly(one.wait.ref.id, Date.now());
+    await vi.waitFor(() => expect(f.runtime.boards.get(one.board.ref).nodes[0]?.continuation?.state === "blocked" ||
+      f.runtime.ledgerFailures.some(row => row.detail === `continuation-push: ${original.message}`)).toBe(true));
+    expect(failed).toBe(true); expect(starts).toBe(0);
+    expect(await one.owner.pendingInjections()).toEqual([]);
+    expect(f.runtime.boards.get(one.board.ref).nodes[0]?.continuation?.state).toBe("eligible");
+    expect(f.runtime.ledgerFailures).toEqual([expect.objectContaining({ kind: "continuation-failed", detail: `continuation-push: ${original.message}` })]);
+    expect(f.runtime.ledgerFailures[0]?.code).toBeUndefined();
+    // send and markDelivered were already queued by the original Delivery owner. Keep its real outcome for reconciliation.
+    expect((await f.runtime.store.list({ kind: "envelopes" })).records).toHaveLength(1);
+    expect(f.runtime.delivery.list({ to: one.owner.ref })[0]?.state).toBe("delivered");
+    const held = f.runtime.boards.get(one.board.ref).nodes[0]!.continuation!, writesBeforeRetry = envelopeWrites;
+    await f.runtime.boards.claimContinuation({ ref: one.board.ref, nodeId: "waiter", revision: held.revision, claim: { mode: "start" } });
+    await f.runtime.boards.releaseContinuation({ ref: one.board.ref, nodeId: "waiter", revision: held.revision + 1, to: "eligible" });
+    await vi.waitFor(() => expect(f.runtime.ledgerFailures.filter(row => row.detail === `continuation-push: ${original.message}`)).toHaveLength(2));
+    expect(envelopeWrites).toBe(writesBeforeRetry); expect(starts).toBe(0);
+    expect(await one.owner.pendingInjections()).toEqual([]);
+    expect(f.runtime.boards.get(one.board.ref).nodes[0]?.continuation).toMatchObject({ state: "eligible", requestKey: held.requestKey });
+  });
+
   it("delivers live continuation material and lets the App callback reenter its Session", async () => {
     let starts = 0;
     const f = await fixture({ collaborationHost: { admitDispatch: async () => ({ admit: true }), startContinuation: async input => {
