@@ -7,11 +7,19 @@
 
 ## Node 离线全库密封认证（C2-SDK-INSPECT）
 
-状态：原 `42ccc75ae85b138f73e65f81b789ffecdbb05ce3`（父 `2c7feba5a6ea85e81e4a263671fb5e68f536d86a`）的本地公开 Node 能力、受控包及独立 REVIEW/TEST 通过，文档头为 `a0e8a76e70bfc49103b3a0abdb1400181f504725`。Molis #1267 已消费本地包但被上游来源门槛阻挡；本轮按其 FIRST 与统筹裁定，在权威主线 `6523abb47d25bd45d22dc47db1d3a679bf9327d5` 上准备独立可审 PR。完成目标是固定上游源码、定向验证与可重建路径；上游合入、发包、Molis vendor 消费、完整快照/恢复和用户验收由各自原 owner 接续。不会引入仍为 Draft 的 SDK #102，也不将旧候选的审验当作新基底已验证。[accepted WO](https://github.com/molis-ai/molis-work/blob/coordination/handoff-2026-10-14/coordination/2026-10-14/CODEX-TASKS.md#c2-sdk-inspect)。
+2026-10-25 首评后续：#103 已以实际合并提交 `dcaa982ad1d6cb1210e603205be3430dd8c615ec` 进入 main，完整树与已审 `513237d2` 一致。以下五组维护另起窄分支，目标是上游功能可用及可审源码；不替代 Molis 的兼容、vendor 和恢复验收。沿用本合同，不改公开 API、Memory 或普通 Host 的加密游标/cost。
+
+认证专用 reader 独立持有 keyRoot、关闭状态与枚举清单，普通 NodeStorage 不再继承这些字段或方法。开始时固定全部 kind 和每种记录的名称；私有分页只消费该清单，不存在的续页位置、枚举后消失的记录及最终目录清单变化均返回 `STORAGE_CONFLICT`。记录及 key 用 `O_NOFOLLOW` 打开、fstat 比对原 inode，并由描述符读取；读后复核文件身份及父目录，替换不被当成认证成功。不加锁、后台协议或读取兼容。现有非法格式/链接拒绝及错误脱敏保留，当前性仍是 `EFFECT_NOT_AUTHORIZED`。清理 inspection-only 死分支、空行和未合入候选的注释引用。
+
+增量验收：NSV-07 固定跨页清单并拒绝插入、删除和 kind 变化；NSV-08 普通 JS 存储对象没有检查生命周期/枚举入口，检查后正常读写不受影响；NSV-09 list 到 readSecure 间记录消失返回冲突；NSV-10 在 lstat/open/read 间真实替换记录或 key 的 inode/链接均拒绝，描述符关闭，两根除测试显式外部变更外零写。用公开 Node 入口和真实磁盘确定性交错先证明旧实现失败，再验证修复；仅跑新增及必要原存储定向回归、类型/build/API/ratchet，不重复整个 SDK 或模型消费者。包准备与 Molis 采用由原 C2 writer 串行负责。
+
+本次增量验证：旧 #103 受控包上的校正路径负控为 16 个结果（含父项）失败，无 skip/cancel；四种清单变化误成功、普通对象暴露关闭方法、消失记录错误分类和同字节 inode/key 替换误成功均被实际捕获。一条旧 record-after-open 没经过显式 open hook，单列为未触发，不能算完成该交错。更早一轮因 macOS `/tmp` 与 `/private/tmp` 匹配未命中，只保留为测试修正记录。新版公开 Node 消费者经包装测试通过；新增交错逐项断言目标被实际修改、拒绝码、无泄密、描述符关闭、持有读取缓冲区清零及除注入之外两根零写。最终定向 8 文件 58 项全部通过（两个消费者包装、普通存储、分页、并发、存储合同、活树和公开面），无测试被放宽。最终类型、公共 FIFO build、API 零差异、ratchet（dcaa 基底）、370 活文档链接与 4 质量门自测通过；第一次 build 的 unused import 失败保留，删除该 import 后重建通过。没有新包、全量、模型或 Molis 消费验证；前轮 95/23 的证据仍保持原范围。
+
+前序来源：原 `42ccc75ae85b138f73e65f81b789ffecdbb05ce3`（父 `2c7feba5a6ea85e81e4a263671fb5e68f536d86a`）的本地候选，文档头 `a0e8a76e70bfc49103b3a0abdb1400181f504725`，随后经 #103 在准确主线合入。旧候选及重基验证保持下文原范围；Molis #1267 的早期本地包消费不能算实际 main 包已采用。当前 main 包的兼容与 Molis vendor、完整快照/恢复和用户验收仍由各自原 owner 接续。五组维护只完成上游窄修复、定向验证与独立审验，不引入 SDK #102 的 Memory inspection/maintenance。[accepted WO](https://github.com/molis-ai/molis-work/blob/coordination/handoff-2026-10-14/coordination/2026-10-14/CODEX-TASKS.md#c2-sdk-inspect)。
 
 消费 App 已持离线独占 owner 窗口，从可信 Home/registry 映射提供两个绝对位置：归档的 `storageRoot` 必须是现存安全目录；原 Home 的 `keyRoot` 可在归档没有任何密封记录时缺失，已有的错误类型和链接仍拒绝，快照时两根可以相同。公开 `@prologue/sdk/node` 提供 `verifyNodeStorageContents({ storageRoot, keyRoot, assertCurrent, signal? }): Promise<void>`，单次认证归档内所有现行 kind/页的密封正文，完成后不交付正文、key、路径或存储句柄。首次遇到实际密封记录时必须有原 keyRoot 与原 key；合法没有密封记录时不要求两者存在，也不证明 key 或缺失目录的身份。检查点归原主人，不在本操作解析或恢复。
 
-调用链是公开 Node 入口 → Host 的单次只读操作 → 同一个内部 NodeStorageReader → 原记录读取/格式和 AES-GCM。普通 NodeStorage 继承提取的 reader，保留现行读写、CAS、初始化、ENOENT 区分，以及 `399c5728` 已采用的加密游标、root/kind 绑定与实际 cost。认证仍按实际密封记录懒读原 key；其私有分页位置只在单次认证内使用，不对外成为 Host 游标，也不为 metadata 分页创建 key。参考旧候选的 existing-only 路径/封套检查，不引入 SDK #102 的 Memory inspection/maintenance 或领域权限。合法空正文、保留密文的墓碑均认证，非空字段不会被假当成空态。
+调用链是公开 Node 入口 → Host 的单次只读操作 → 独立 NodeStorageInspection → 严格描述符读取/格式校验与共享 AES-GCM。普通 NodeStorage 继承仅供普通读写的 NodeStorageReader，保留现行读写、CAS、初始化、ENOENT 区分，以及 `399c5728` 已采用的加密游标、root/kind 绑定与实际 cost。认证仍按实际密封记录懒读原 key；其私有分页位置只在单次认证内使用，不对外成为 Host 游标，也不为 metadata 分页创建 key。参考旧候选的 existing-only 路径/封套检查，不引入 SDK #102 的 Memory inspection/maintenance 或领域权限。合法空正文、保留密文的墓碑均认证，非空字段不会被假当成空态。
 
 硬边界是零写、原 AEAD、全枚举、错误脱敏、取消/当前性失效拒绝交付；不能配掉。不 mkdir、mint/chmod key、清 claims、创建 leases 或启动 Host/Runtime/队列/模型/恢复。不返回泛权限端口，不替换 Memory 的领域许可。Node 是已有 Host 实现；本次不增加槽或平台。App 配两个可信根与同步 `assertCurrent`，可传取消信号；人选择归档和处理错误的 UI 属 App。未接线的平台不可借用本入口宣称已认证。
 
