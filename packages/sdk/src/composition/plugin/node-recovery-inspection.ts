@@ -1,6 +1,7 @@
 import { createPrologueError, validateAppIdentity, type AppIdentity, type ExactRef } from "../../kernel/core/index.js";
 import { assertStorageSegment, OWNER_SEPARATOR, type HostStorage } from "../../host/core/index.js";
 import { NodeStorageReader } from "../../host/plugin/node-storage-reader.js";
+import { NodeExistingStorage } from "../../host/plugin/node-storage-existing.js";
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
 import { createScopedStorageReader, createRegistryReader } from "../../runtime/core/index.js";
 import { createSessionRecoveryInspection, type SessionInspection, type SessionTerminationPage } from "../../session/core/index.js";
@@ -84,7 +85,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} });
   };
   await authorize(); current();
-  const node = new NodeStorageReader(root, { existingOnly: true });
+  const existing = new NodeExistingStorage(root), node = new NodeStorageReader(root, existing);
   const reader = { get: node.get.bind(node), list: node.list.bind(node), readSecure: node.readSecure.bind(node) };
   const store = createScopedStorageReader(reader, { app, ...nodeHostIdentity(app.appId) });
   sessions = createSessionRecoveryInspection(store);
@@ -121,7 +122,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     close() {
       if (!closing) {
         stop.abort();
-        closing = (async () => { await Promise.allSettled([...pending]); node.closeInspection(); })();
+        closing = (async () => { await Promise.allSettled([...pending]); existing.close(); })();
       }
       return closing;
     },

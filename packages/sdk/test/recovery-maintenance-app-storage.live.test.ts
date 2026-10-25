@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -222,6 +222,25 @@ describe("maintenance fixed App storage port", () => {
     if (damage === "missing") rmSync(key); else writeFileSync(key, "invalid key");
     const before = bytes(f.root);
     await expect(open(f.options)).rejects.toMatchObject({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" }); expect(bytes(f.root)).toEqual(before);
+  });
+
+  it("allows an explicitly authorized first record when an existing keyed root has no records directory", async () => {
+    const f = await ready();
+    // An offline empty archive can retain its original key while the App explicitly recreates its own index.
+    rmSync(join(f.root, "records"), { recursive: true });
+    const before = bytes(f.root), writer = await open(f.options); expect(bytes(f.root)).toEqual(before);
+    await writer.storage.commit({ ...KEY, expectedVersion: 0, metadata: { state: "cleaned" }, secureBody: encode(CLEANED) });
+    expect(await writer.storage.get(KEY)).toMatchObject({ version: 1, metadata: { state: "cleaned" } });
+    expect(decode(await writer.storage.readSecure(KEY))).toBe(CLEANED); await writer.close();
+    expect(bytes(f.root)["storage.key"]).toEqual(before["storage.key"]);
+  });
+
+  it("rejects a same-content replacement root without touching either the retained or replacement copy", async () => {
+    const f = await ready(), writer = await open(f.options), original = `${f.root}-original`; roots.push(original);
+    renameSync(f.root, original); cpSync(original, f.root, { recursive: true }); const before = bytes(f.root);
+    await expect(writer.storage.commit({ ...KEY, expectedVersion: 1, metadata: {}, secureBody: encode(CLEANED) }))
+      .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    await writer.close(); expect(bytes(f.root)).toEqual(before); expect(bytes(original)).toEqual(before);
   });
 
   it("leaves an interrupted App CAS in place and rejects malformed record identities", async () => {

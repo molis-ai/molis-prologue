@@ -1,6 +1,7 @@
 import { createPrologueError, stableStringify, validateAppIdentity, validateExactRef, type AppIdentity, type ExactRef } from "../../kernel/core/index.js";
 import { assertStorageSegment, OWNER_SEPARATOR, type HostStorage } from "../../host/core/index.js";
 import { NodeStorage } from "../../host/plugin/node-storage.js";
+import { NodeExistingStorage } from "../../host/plugin/node-storage-existing.js";
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
 import { ScopedStorage, createRegistryReader } from "../../runtime/core/index.js";
 import { createSessionLifecycle, createSessionRecoveryInspection, purgeSession, snapshotPurgePreview,
@@ -97,7 +98,7 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     await access.authorizeAdoption({ scopes }); for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} }); current();
   };
   await authorize(accessFor()); current();
-  const node = new NodeStorage(root, { existingOnly: true });
+  const existing = new NodeExistingStorage(root), node = new NodeStorage(root, { existingOnly: existing });
   store = new ScopedStorage(node, { app, ...nodeHostIdentity(app.appId) });
   const owners = assembleMemoryOwners({ appId: app.appId, store, inspectExisting: true,
     memory: { newId: () => { throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Maintenance cannot create memory identities."); }, now }, candidates: { now } });
@@ -160,6 +161,6 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     async purgeSession(request) { const fixed = snapshot(request), ref = validateExactRef(fixed.ref, "session"), decision = decisions.get(ref.id);
       if (ref.revision !== 1 || decision === undefined) throw denied();
       return perform(fixed.signal, (_access, signal) => purgeSession({ store, lifecycle, assertMutable: () => current(signal) }, decision)); },
-    close() { if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store.close(); node.closeInspection(); })(); } return closing; },
+    close() { if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store.close(); existing.close(); })(); } return closing; },
   } satisfies NodeRecoveryMaintenance);
 }

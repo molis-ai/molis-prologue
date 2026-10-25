@@ -3,15 +3,16 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, ren
 import { dirname, join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { HostStorage, StorageCommitInput, StorageRecord } from "../core/storage-contract.js";
-import { NodeStorageReader, storageRecord, rethrowWrite, type StoredEnvelope } from "./node-storage-reader.js";
+import type { NodeExistingStorage } from "./node-storage-existing.js";
+import { NodeStorageReader, toStorageRecord, rethrowWrite, type StoredEnvelope } from "./node-storage-reader.js";
 
 /** Atomic writer; all reads and encryption-key custody share the Host reader. */
 export class NodeStorage extends NodeStorageReader implements HostStorage {
-  private readonly claims = new Set<string>();
-  protected override ownsClaim(path: string): boolean { return this.claims.has(path); }
+  private readonly existing: NodeExistingStorage | undefined;
 
-  constructor(root: string, options: { readonly exclusiveOwner?: boolean; readonly existingOnly?: true } = {}) {
-    super(root, options.existingOnly ? { existingOnly: true } : {});
+  constructor(root: string, options: { readonly exclusiveOwner?: boolean; readonly existingOnly?: NodeExistingStorage } = {}) {
+    super(root, options.existingOnly);
+    this.existing = options.existingOnly;
     if (!options.existingOnly) {
       mkdirSync(this.root, { recursive: true, mode: 0o700 });
       if (options.exclusiveOwner === true) this.clearClaimsOfDeadOwner();
@@ -79,7 +80,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
         try {
           const fd = openSync(path, "wx", 0o600);
           claimed.push(path);
-          this.claims.add(path);
+          this.existing?.claims.add(path);
           closeSync(fd);
         } catch (error) {
           if ((error as { code?: string }).code === "EEXIST") throw createPrologueError("STORAGE_CONFLICT", "Another write owns this record; an interrupted write must be reconciled before it is retried.");
@@ -91,7 +92,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
       let failed = false;
       for (const path of claimed.reverse()) {
         try { rmSync(path, { force: true }); } catch { failed = true; }
-        this.claims.delete(path);
+        this.existing?.claims.delete(path);
       }
       if (failed) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A storage write claim could not be released; inspect the committed record before continuing.");
     }
@@ -131,7 +132,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
     return this.withWriteClaims([input], () => {
       const envelope = this.envelopeFor(input, this.read(input.kind, input.id));
       this.write(input.kind, input.id, envelope);
-      return storageRecord(input.kind, input.id, envelope);
+      return toStorageRecord(input.kind, input.id, envelope);
 
     });
   }
@@ -168,7 +169,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
         for (const step of planned) {
           this.write(step.input.kind, step.input.id, step.envelope);
           done.push(step);
-          written.push(storageRecord(step.input.kind, step.input.id, step.envelope));
+          written.push(toStorageRecord(step.input.kind, step.input.id, step.envelope));
         }
       } catch (error) {
         for (const step of done.reverse()) {
@@ -210,7 +211,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
         tombstoned: true,
       };
       this.write(input.kind, input.id, envelope);
-      return storageRecord(input.kind, input.id, envelope);
+      return toStorageRecord(input.kind, input.id, envelope);
 
     });
   }
@@ -271,5 +272,4 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
       }
     }
   }
-
 }

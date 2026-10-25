@@ -22,11 +22,15 @@ bindMemory.verifyPurgeCoverage({operationId,knownScopes,limit?,cursor?,signal?})
 
 ## MEM-40 目标维护装配
 
+合入 `f1753ec8` 的 Host 全库认证后，恢复读取/维护沿 Host 内部 existing-only 读取边界持有关闭状态和 key；普通 NodeStorageReader 不再暴露 inspection 生命周期。仍复用原分页/解密及同一 NodeStorage CAS，只有维护实例自己的 claim 可以进入写段。主线全库认证保留独立清单与原 keyRoot，其权限不替代此处固定 scopes 和 App 屏障；详见[共享 Host 边界](host-storage.md#node-离线全库密封认证c2-sdk-inspect)。
+
 **2026-10-25 固定 App Index 写口补齐合同。** SDK purge 后，App 的原 SessionIndex 主人仍需删除自己加密正文中的副本；现维护入口没有它所需的存储写口，不能为此重开普通 Runtime 或 NodeHost。只给原 `NodeRecoveryMaintenanceInput` 增加可选 `appStorageKind`，沿 inspection 的 storage segment 校验并禁止 SDK owner 分隔符；打开时冻结一个 App kind。输出 `storage` 仅为 `Pick<HostStorage, "get" | "list" | "readSecure" | "commit">`，未装 kind 或跨 kind 一律拒绝，不给 remove/purge/commitBatch、任意 registry、路径或 key。App 仍拥有 Index 解码、单写主人/adopting、选中目标和清理语义，SDK 不识别消费方字段。
 
 每次请求先复制 kind/id/metadata/body，再进入同一个 `perform` 权限、取消、current 与 close 生命周期。读取最后一次异步授权后再同步复核；readSecure 被拒绝交付时清零自有正文。commit 在最后授权等待后同步核对 current，再调用现 NodeStorage.commit 的同步 CAS/I/O 段，不另开写链；正文先复制，成功或失败都清零私有副本，不改调用者 bytes。派发后的提交不可假称回滚，旧版本、缺/坏 key、未决 CAS 沿原 Host 错误，交付失败后由 App 原决定对账。
 
 独审公开探针另证明 `structuredClone` 不隔离 metadata 内 TypedArray 的共享背板；最后授权等待中改字节会改变落盘。窄修采用原 Node envelope 的 metadata 浅拷贝与 JSON 持久化表示，在首个 await 前冻结实际可持久化内容；保留 Date、TypedArray、未定义字段等原 JSON 语义及安全的序列化失败，不收窄公开 metadata 类型、不新建递归 clone。加密正文仍单独自有复制与清零。原探针红材料保留，修后须同探针复验。
+
+该 P2 已独立提交 `3c08f9d25d5f074b141af5e6627405624c35a3eb`。同一公开独审探针在修前复现 13/14、修后 14/14，合并 Host 主线后仍 14/14；新增 JSON 表示/SAB 和安全序列化失败回归连同原 App storage 24 项通过。后续合并补入两项真实目录边界回归，共 26 项及原恢复影响面复验通过，细节见[Host 合并证据](host-storage.md#node-离线全库密封认证c2-sdk-inspect)。原独审报告、原失败及复验日志各自保留，不把作者复跑当成新的独立 no-findings 结论。
 
 这是当前必须的既有 Host 窄口接线，不新增模块、槽、锁、持久表、阈值或普通启动分支；固定 kind、当前授权、CAS、无自动恢复与密钥保管是硬边界。App 传 kind/目录/授权和原 Index 主人，Host 实现沿原口，终端用户的确认与重试留在 App。允许只改维护装配及必要同目录职责文件、Node 公开类型/API、composition/Host README、本合同和直接测试；不改 Memory/Session 选集、协议或普通 Runtime 恢复。回滚该附加装配口不改持久格式。
 

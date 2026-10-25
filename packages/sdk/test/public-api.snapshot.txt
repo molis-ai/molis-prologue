@@ -1291,8 +1291,10 @@ NodeRecoveryInspection
 NodeRecoveryInspectionInput
 NodeRecoveryMaintenance
 NodeRecoveryMaintenanceInput
+NodeStorageVerificationOptions
 openNodeRecoveryInspection
 openNodeRecoveryMaintenance
+verifyNodeStorageContents
 
 [tauri.d.ts]
 createTauriHost
@@ -6053,6 +6055,17 @@ export interface NodeNetworkOptions {
     }>;
     readonly extraCaFile?: string;
 }
+
+host/plugin/node-storage-verification.d.ts :: NodeStorageVerificationOptions
+export interface NodeStorageVerificationOptions {
+    readonly storageRoot: string;
+    readonly keyRoot: string;
+    readonly assertCurrent: () => void;
+    readonly signal?: AbortSignal;
+}
+
+host/plugin/node-storage-verification.d.ts :: verifyNodeStorageContents
+export declare function verifyNodeStorageContents(options: NodeStorageVerificationOptions): Promise<void>;
 
 host/plugin/node.d.ts :: createNodeHost
 export declare function createNodeHost(options?: NodeHostOptions): PrologueHost;

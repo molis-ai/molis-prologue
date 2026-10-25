@@ -1284,7 +1284,7 @@ value wrapGeneratedSummary
 value wrapHistoricalData  [experimental]
 value wrapRetainedExcerpt
 
-== ./node  (src/node.ts, 11 个) ==
+== ./node  (src/node.ts, 13 个) ==
 type HeadlessHost
 type HeadlessHostOptions
 type NodeHostOptions
@@ -1292,10 +1292,12 @@ type NodeRecoveryInspection
 type NodeRecoveryInspectionInput
 type NodeRecoveryMaintenance
 type NodeRecoveryMaintenanceInput
+type NodeStorageVerificationOptions
 value createHeadlessHost
 value createNodeHost
 value openNodeRecoveryInspection
 value openNodeRecoveryMaintenance
+value verifyNodeStorageContents
 
 == ./tauri  (src/tauri.ts, 1 个) ==
 value createTauriHost
