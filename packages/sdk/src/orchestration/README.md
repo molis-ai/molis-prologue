@@ -80,3 +80,14 @@ App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）�
 本 Run 显式冻结可分配的已授权子目录，模型只能选择标识；同一根不并发交给两个孩子。受信应用在子执行前接上真实 Run 的观察与审批，不能替换执行链。目录来源随原父子关系恢复，未知副作用不重放。详见 [消费合同](../../../../docs/slices/subagent-workspaces.md)。
 
 任务板实现按职责组织：`taskboard-repository.ts` 独占图状态、CAS 和串行持久化；`taskboard-graph.ts` 提供纯图规则，编辑、所有权、进展、尝试、等待、接续和查询经窄仓库口操作；`taskboard.ts` 只连接公开门面。子任务节点放置在 `subagent-placement.ts`，只依赖任务板与会话引用，不依赖装配根。
+
+
+## Wait 的 Session 永久结束合同
+
+wait 主人保存登记身份、reason、note、检查状态与观察，Session purge 经内部 retention Port 精确清同 canonical Session 的正文。现 Registry CAS 保留无正文身份并拒绝新建复用 ID；不新增表、phase 或清整个 board/queue。Runtime 同步移除 live wait 并 abort 原 checker，持久清理由同一主人执行；不在 Session lane 内等待 checking 链。wait effect 和 continuation 实际派出接受同一 Session generation/current 与持久屏障；checker/App 回调留 lane 外，迟到结果不能写回。hydrate 不调度已 purged 的 wait/continuation，普通 archived 保留。
+
+Node inspection 的 `inspectSessionWaits` 仅返回同 App/Session 的 wait refs，沿原 Registry 扫描和身份校验；cursor 只延续 global 扫描，完整收集须固定 ref/preview 从 undefined 开始至 exhausted。SDK 不保存或猜 App KV；App 在清除前持久化自己的原 ID 计划。硬屏障与坏行拒绝不可配置，现 checker/CollaborationHost 保持可装配，未新增槽或阈值。正常/故障/取消/恢复与工程验收见[短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的等待正文与恢复派出2026-10-26)。
+
+旧 wait 的 continuation material 将投递写段交同一 Session lane，并在释放前 drain 原 delivery.flush；acceptInjected 自身写口与 App 回调在 lane 外等待。已 purged 后不得新写派生正文；此前合法交付 envelope 不在本清理范围。异步持久失败不重放，见上述短合同的独审补正。
+
+Continuation 的 material 是起跑前置，投递/flush/注入失败沿原 push 或 claimAtStart 返回并停止派出；同请求键保留原失败 Promise，不改错误码、不重放未知写。独立子任务写回的附加物失败语义不变。

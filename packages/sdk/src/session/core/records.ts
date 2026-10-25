@@ -160,7 +160,7 @@ export function readPersisted(record: StorageRecord | undefined): Persisted | un
 }
 
 /** Internal canonical lifecycle projection; ordinary open still hides permanently ended Sessions. */
-export async function readSessionState(store: ScopedStorage, ref: ExactRef<"session">): Promise<Persisted["state"] | undefined> {
+export async function readSessionState(store: Pick<ScopedStorage, "get">, ref: ExactRef<"session">): Promise<Persisted["state"] | undefined> {
   const record = await store.get({ kind: SESSION_KIND, id: ref.id });
   const persisted = readPersisted(record);
   return record?.tombstoned ? "purged" : persisted?.state;

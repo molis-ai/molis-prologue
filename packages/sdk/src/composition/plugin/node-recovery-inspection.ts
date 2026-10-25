@@ -1,10 +1,11 @@
-import { createPrologueError, validateAppIdentity, type AppIdentity, type ExactRef } from "../../kernel/core/index.js";
+import { inspectSessionWaits, type SessionWaitPage } from "../../orchestration/core/index.js";
+import { createPrologueError, stableStringify, validateExactRef, validateAppIdentity, type AppIdentity, type ExactRef } from "../../kernel/core/index.js";
 import { assertStorageSegment, OWNER_SEPARATOR, type HostStorage } from "../../host/core/index.js";
 import { NodeStorageReader } from "../../host/plugin/node-storage-reader.js";
 import { NodeExistingStorage } from "../../host/plugin/node-storage-existing.js";
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
 import { createScopedStorageReader, createRegistryReader } from "../../runtime/core/index.js";
-import { createSessionRecoveryInspection, type SessionInspection, type SessionTerminationPage } from "../../session/core/index.js";
+import { createSessionRecoveryInspection, snapshotPurgePreview, type PurgePreview, type SessionInspection, type SessionTerminationPage } from "../../session/core/index.js";
 import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection, createMemoryPurgeCoverage,
   type MemoryAuthority, type MemoryCallerContext, type MemoryPolicyConfig, type MemoryScope,
   type MemoryRecoveryInput, type MemoryInspection, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage,
@@ -28,10 +29,20 @@ export interface NodeRecoveryInspectionInput {
     readonly purgeSelections?: readonly MemorySessionPurgeSelection[];
   };
 }
+export interface SessionWaitInspectionInput {
+  readonly ref: ExactRef<"session">;
+  readonly preview: PurgePreview;
+  readonly limit?: number;
+  /** Global Registry scan continuation; callers collecting all original IDs start without a cursor. */
+  readonly cursor?: string;
+  readonly signal?: AbortSignal;
+}
+export type { SessionWaitPage } from "../../orchestration/core/index.js";
 export interface NodeRecoveryInspection {
   readonly storage: Pick<HostStorage, "get" | "list" | "readSecure">;
   sessionTerminations(input: { readonly limit?: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<SessionTerminationPage>;
   inspectSession(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<SessionInspection>;
+  inspectSessionWaits(input: SessionWaitInspectionInput): Promise<SessionWaitPage>;
   inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
   previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
   verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
@@ -96,6 +107,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
   const reader = { get: node.get.bind(node), list: node.list.bind(node), readSecure: node.readSecure.bind(node) };
   const store = createScopedStorageReader(reader, { app, ...nodeHostIdentity(app.appId) });
   sessions = createSessionRecoveryInspection(store);
+  const sessionWaits = createWaitInspection(sessions, createRegistryReader({ store, kind: "waits" }), current);
   const registries = { memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) };
   const memory = createMemoryRecoveryInspection({ appId: app.appId, access, ...registries });
   const coverage = createMemoryPurgeCoverage(registries);
@@ -124,6 +136,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     } satisfies Pick<HostStorage, "get" | "list" | "readSecure">),
     async sessionTerminations(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessions.terminations({ ...fixed, signal }), true, result => result.verify())).value; },
     async inspectSession(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessions.inspect({ ...fixed, signal }), true, result => result.verify())).value; },
+    async inspectSessionWaits(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessionWaits({ ...fixed, signal }), true, result => result.verify())).value; },
     async inspectMemory(request) { const fixed = snapshot(request); own(fixed.identity); return perform(fixed.signal, signal => memory.inspect({ ...fixed, signal }), false); },
     async previewMemoryPurge(request) { const fixed = snapshot(request); if (!("selection" in fixed)) own(fixed);
       return perform(fixed.signal, signal => memory.preview({ ...fixed, signal }), false); },
@@ -139,4 +152,19 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
       return closing;
     },
   } satisfies NodeRecoveryInspection);
+}
+
+
+/** Compose the original Session proof with the original wait identity page; neither owner learns the other's storage. */
+function createWaitInspection(sessions: ReturnType<typeof createSessionRecoveryInspection>, waits: Parameters<typeof inspectSessionWaits>[0], current: (signal?: AbortSignal) => void) {
+  return async (input: SessionWaitInspectionInput) => {
+    const ref = validateExactRef(input.ref, "session"), preview = snapshotPurgePreview(input.preview);
+    if (ref.revision !== 1 || preview.sessionRef.id !== ref.id) throw denied();
+    const session = await sessions.inspect(input); current(input.signal);
+    const actual = session.value.state === "present" ? session.value.preview : session.value.state === "purged" ? session.value.termination.preview : undefined;
+    if (actual === undefined || stableStringify(actual) !== stableStringify(preview))
+      throw createPrologueError("SESSION_PURGE_PREVIEW_STALE", "The wait inspection does not match its original Session preview.");
+    const page = await inspectSessionWaits(waits, input, () => current(input.signal));
+    return { value: page.value, async verify() { await page.verify(); current(input.signal); await session.verify(); current(input.signal); } };
+  };
 }

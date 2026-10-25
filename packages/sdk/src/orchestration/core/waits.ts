@@ -1,8 +1,10 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createWaitObservations } from "./wait-observations.js";
+import { WAIT_ROW_VERSION, WAIT_ROW_SHAPE, readStoredWait } from "./wait-retention.js";
 import type { BackgroundTask } from "./background.js";
 import type { BoardScope, NodeState, WaitSettlement } from "./taskboard.js";
 import {
-  clampSchedule, DEFAULT_EXTERNAL_LIMITS, lookOnce, nextDelay, validateExternal,
+  clampSchedule, DEFAULT_EXTERNAL_LIMITS, lookOnce, nextDelay,
   type CheckProgress, type ConditionCheckers, type ExternalCheck, type ExternalLimits,
 } from "./external-checks.js";
 
@@ -150,7 +152,7 @@ export interface StoredWait extends Omit<HeldWait, "ref"> {
 }
 
 export interface WaitRowStore {
-  put(input: { readonly scope: { readonly kind: "global" }; readonly id: string; readonly version: number; readonly shape: number; readonly value: StoredWait }): Promise<unknown>;
+  put(input: { readonly scope: { readonly kind: "global" }; readonly id: string; readonly version: number; readonly shape: number; readonly value: StoredWait; readonly expectedAt?: number; readonly beforeCommit?: () => Promise<void | (() => void)> }): Promise<unknown>;
   list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredWait }[]>;
 }
 
@@ -193,9 +195,6 @@ export interface WaitRegistry {
 }
 
 const OUTPUT_LOOK_MS = 1_000;
-const MAX_NOTE_CHARS = 400;
-const ROW_VERSION = 1;
-const SHAPE = 2;
 
 const invalid = (message: string): never => { throw createPrologueError("WAIT_CONDITION_INVALID", message); };
 
@@ -226,7 +225,7 @@ export function judgeWait(mode: WaitArrangement["mode"], until: WaitArrangement[
   return statuses.some((status) => status === "failed") ? "failed" : "waiting";
 }
 
-export function createWaitRegistry(input: {
+interface WaitRegistryInput {
   readonly newId: () => string;
   readonly sources: WaitSources;
   readonly board: WaitBoard;
@@ -236,7 +235,19 @@ export function createWaitRegistry(input: {
   /** The App's checkers; without them no wait rests on anything external. */
   readonly checkers?: ConditionCheckers;
   readonly checkLane?: CheckLane;
-}): WaitRegistry {
+}
+interface WaitSessionAccess {
+  authorize(ref: ExactRef<"session">): Promise<() => void>;
+  present(ref: ExactRef<"session">): Promise<boolean>;
+  effect<T>(ref: ExactRef<"session">, work: (current: () => void) => Promise<T>): Promise<T>;
+}
+interface WaitRecovery {
+  readonly access: WaitSessionAccess;
+  readonly retention: { read(): Promise<readonly StoredWait[]>; purgeSession(ref: ExactRef<"session">, current: () => void): Promise<void> };
+}
+
+export function createStandaloneWaitRegistry(input: WaitRegistryInput): WaitRegistry { return createWaitRegistry(input).registry; }
+export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitRecovery) {
   const limits = input.limits ?? DEFAULT_WAIT_LIMITS;
   const held = new Map<string, HeldWait>();
   const listeners = new Set<(event: WaitEvent) => void>();
@@ -251,152 +262,34 @@ export function createWaitRegistry(input: {
     }
   };
   /** Written before it is held: a wait the disk does not have is not one anybody may rely on. */
-  const keep = async (wait: HeldWait, type: WaitEvent["type"]): Promise<HeldWait> => {
-    const frozen = Object.freeze({ ...wait });
+  const keep = async (wait: HeldWait, type: WaitEvent["type"], current: () => void): Promise<HeldWait> => {
+    current(); const frozen = freezeWait(wait);
     if (input.store !== undefined) {
       const { ref, ...rest } = frozen;
-      await input.store.put({ scope, id: ref.id, version: ROW_VERSION, shape: SHAPE, value: { id: ref.id, ...rest } });
+      await input.store.put({ scope, id: ref.id, version: WAIT_ROW_VERSION, shape: WAIT_ROW_SHAPE, value: { id: ref.id, ...rest },
+        ...(type === "armed" ? { expectedAt: 0 } : {}), beforeCommit: async () => { current(); return current; } });
     }
-    held.set(frozen.ref.id, frozen);
+    current(); held.set(frozen.ref.id, frozen);
     announce({ type, wait: frozen });
     return frozen;
   };
-  const pattern = (match: string | undefined): RegExp | undefined => {
-    if (match === undefined) return undefined;
-    try { return new RegExp(match); } catch { return undefined; }
+  const effect = <T>(wait: Pick<HeldWait, "session">, work: (current: () => void) => Promise<T>): Promise<T> => {
+    const guarded = (current: () => void) => work(() => { current(); if (closed) throw createPrologueError("RUNTIME_NOT_READY", "The wait registry is closed."); });
+    return recovery === undefined ? guarded(() => undefined) : recovery.access.effect(wait.session, guarded);
   };
-  const bounded = (text: string): string => text.length > MAX_NOTE_CHARS ? `${text.slice(0, MAX_NOTE_CHARS - 1)}…` : text;
-
-  const validate = (condition: WaitCondition): void => {
-    if (condition.kind === "command") {
-      if (typeof condition.task !== "string" || condition.task.length < 1) invalid("A wait on a command names its handle.");
-      if (condition.until !== "exit" && condition.until !== "output") invalid('A wait on a command is until "exit" or "output".');
-      if (condition.match !== undefined && pattern(condition.match) === undefined) invalid(`"${condition.match}" is not a valid regular expression.`);
-      if (input.sources.command(condition.task) === undefined) invalid(`There is no background command ${condition.task}.`);
-    } else if (condition.kind === "envelope") {
-      if (input.sources.envelope(condition.envelope.id) === undefined) invalid(`There is no envelope ${condition.envelope.id}.`);
-    } else if (condition.kind === "node") {
-      if (input.sources.node(condition.board, condition.node) === undefined) invalid(`There is no step ${condition.node} on board ${condition.board}.`);
-    } else if (condition.kind === "pending") {
-      const question = input.sources.pending(condition.pending.id);
-      if (question === undefined) invalid(`There is no question ${condition.pending.id}.`);
-      // An approval answered "later" settles itself and opens a new one with no link back: it is not something to wait on.
-      if (question?.kind === "effect-approval") invalid(`${condition.pending.id} is an approval of an effect, not a question; a wait rests on questions only.`);
-    } else if (condition.kind === "external") {
-      validateExternal(condition.check, input.checkers, limits.external);
-    } else {
-      invalid("Unknown wait condition.");
-    }
-  };
-
-  /** The session a condition waits on: a request's recipient, a step's holder. A command or a question waits on none. */
-  const sessionOf = (condition: WaitCondition): string | undefined =>
-    condition.kind === "envelope" ? input.sources.envelope(condition.envelope.id)?.to
-    : condition.kind === "node" ? input.sources.node(condition.board, condition.node)?.holder
-    : undefined;
-  /** A path of open waits from `from` back to `to`: waiting `to` on `from` would then close a circle nobody leaves. */
-  const pathBack = (from: string, to: string): string[] | undefined => {
-    const seen = new Set<string>();
-    const walk = (at: string, path: string[]): string[] | undefined => {
-      if (at === to) return path;
-      if (seen.has(at)) return undefined;
-      seen.add(at);
-      for (const wait of held.values()) {
-        if (wait.state !== "waiting" || wait.session.id !== at) continue;
-        for (const condition of wait.on) {
-          const next = sessionOf(condition);
-          if (next === undefined) continue;
-          const found = walk(next, [...path, next]);
-          if (found !== undefined) return found;
-        }
-      }
-      return undefined;
-    };
-    return walk(from, [from]);
-  };
-
-  /** One condition, in four states. A failure to look is unknown, said so, never swallowed into "not yet". */
-  const observe = async (condition: WaitCondition, nowMs: number, waiter: string, last: ConditionObservation | undefined): Promise<ConditionObservation> => {
-    try {
-      // Looked at by its checker on its own schedule, never here: what the last look saw stands.
-      if (condition.kind === "external") return last ?? { status: "pending", atMs: nowMs };
-      if (condition.kind === "node") {
-        const node = input.sources.node(condition.board, condition.node);
-        if (node === undefined) return { status: "unknown", atMs: nowMs, note: "the step is gone" };
-        const fact = node.endedAtMs === undefined ? {} : { factAtMs: node.endedAtMs };
-        if (node.state === "succeeded") return { status: "satisfied", atMs: nowMs, ...fact };
-        if (node.state === "failed" || node.state === "cancelled") return { status: "failed", atMs: nowMs, ...fact, note: node.state };
-        if (node.state === "needs-reconciliation") return { status: "unknown", atMs: nowMs, note: "the step needs reconciliation" };
-        // Back with the one waiting on it, unfinished (a subagent ended without finishing it): nobody else will end it.
-        if (node.holder === waiter) return { status: "failed", atMs: nowMs, note: "back with you unfinished" };
-        return { status: "pending", atMs: nowMs };
-      }
-      if (condition.kind === "envelope") {
-        const reply = input.sources.replyTo(condition.envelope.id);
-        if (reply !== undefined) return { status: "satisfied", atMs: nowMs, ...(reply.atMs === undefined ? {} : { factAtMs: reply.atMs }), source: { ref: reply.id } };
-        const envelope = input.sources.envelope(condition.envelope.id);
-        if (envelope === undefined) return { status: "unknown", atMs: nowMs, note: "the envelope is gone" };
-        if (["rejected", "cancelled", "expired", "completed"].includes(envelope.state)) return { status: "failed", atMs: nowMs, note: envelope.state === "completed" ? "settled without an answer" : envelope.state };
-        return { status: "pending", atMs: nowMs };
-      }
-      if (condition.kind === "command") {
-        const task = input.sources.command(condition.task);
-        if (task === undefined) return { status: "unknown", atMs: nowMs, note: `background command ${condition.task} is no longer known` };
-        if (condition.until === "output") {
-          const seen = await input.sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match));
-          if (seen?.matched !== undefined && (condition.match !== undefined || seen.text.length > 0)) {
-            return { status: "satisfied", atMs: nowMs, note: bounded(condition.match === undefined ? "printed output" : `matched: ${seen.matched}`) };
-          }
-        }
-        const fact = task.endedAtMs === undefined ? {} : { factAtMs: task.endedAtMs };
-        if (task.state === "running") return { status: "pending", atMs: nowMs };
-        if (task.state === "interrupted") return { status: "unknown", atMs: nowMs, ...fact, note: "interrupted" };
-        if (task.state === "succeeded" && condition.until === "exit") return { status: "satisfied", atMs: nowMs, ...fact };
-        const exit = task.exitCode === undefined ? "" : ` (exit ${String(task.exitCode)})`;
-        return { status: "failed", atMs: nowMs, ...fact, note: bounded(`${task.state}${exit}`) };
-      }
-      const question = input.sources.pending(condition.pending.id);
-      if (question === undefined) return { status: "unknown", atMs: nowMs, note: "the question is gone" };
-      if (question.state === "settled") return { status: "satisfied", atMs: nowMs, source: { ref: condition.pending.id, version: String(condition.pending.revision) } };
-      if (question.state === "open") return { status: "pending", atMs: nowMs };
-      return { status: "failed", atMs: nowMs, note: question.state };
-    } catch (error) {
-      return { status: "unknown", atMs: nowMs, note: bounded(`could not look: ${error instanceof Error ? error.message : String(error)}`) };
-    }
-  };
-
-  /**
-   * Where a waiting wait stands now: its new observations, and whether it ended and how. A fact that happened by the
-   * deadline counts even when it is seen after it; at the deadline what is still unknown needs reconciliation and what is
-   * still pending has expired. An interrupted command will not say anything again, so it needs reconciliation at once.
-   */
-  const assess = async (wait: HeldWait, nowMs: number): Promise<{ readonly observations: ConditionObservation[]; readonly end?: Exclude<WaitState, "waiting" | "cancelled"> }> => {
-    const looked = await Promise.all(wait.on.map((condition, index) => observe(condition, nowMs, wait.session.id, wait.observations[index])));
-    const past = nowMs > wait.deadlineMs;
-    // After the deadline a fact counts only when it happened by it (when the owner says when it happened).
-    const observations = looked.map((one) => past && (one.status === "satisfied" || one.status === "failed") && one.factAtMs !== undefined && one.factAtMs > wait.deadlineMs
-      ? { ...one, status: "pending" as const, note: "happened after the deadline" } : one);
-    const verdict = judgeWait(wait.mode, wait.until, observations.map((one) => one.status));
-    if (verdict !== "waiting") return { observations, end: verdict };
-    const interrupted = wait.on.some((condition, index) => condition.kind === "command" && observations[index]?.status === "unknown" && observations[index]?.note === "interrupted");
-    // A checker that stopped looking (refused, or unknown too many times in a row) will not say anything again either.
-    const stopped = wait.checks?.progress.some((one) => one?.stopped !== undefined) === true;
-    if (interrupted || stopped) return { observations, end: "needs-reconciliation" };
-    if (past) return { observations, end: observations.some((one) => one.status === "unknown") ? "needs-reconciliation" : "expired" };
-    return { observations };
-  };
+  const { validate, sessionOf, pathBack, assess } = createWaitObservations(input, held, limits);
 
   const OUTCOME: Readonly<Record<Exclude<WaitState, "waiting">, WaitSettlement>> = {
     satisfied: "satisfied", failed: "failed", expired: "expired", cancelled: "cancelled", "needs-reconciliation": "needs-reconciliation",
   };
   /** The wait ended: written, then the step's continuation follows from it. */
-  const settle = async (wait: HeldWait, state: Exclude<WaitState, "waiting">, observations: readonly ConditionObservation[], nowMs: number, note?: string,
+  const settle = async (wait: HeldWait, state: Exclude<WaitState, "waiting">, observations: readonly ConditionObservation[], nowMs: number, current: () => void, note?: string,
     outcome: WaitSettlement = OUTCOME[state]): Promise<HeldWait> => {
     inFlight.get(wait.ref.id)?.abort();
     inFlight.delete(wait.ref.id);
     const ended = await keep({ ...wait, state, observations, settledAtMs: nowMs, ...(note === undefined ? {} : { note }),
-      ...(outcome === "continued" ? { continued: true as const } : {}) }, "settled");
-    await input.board.settle({ board: wait.scope.board, node: wait.scope.node, wait: wait.ref, outcome, onFailure: wait.onFailure, atMs: nowMs,
+      ...(outcome === "continued" ? { continued: true as const } : {}) }, "settled", current);
+    current(); await input.board.settle({ board: wait.scope.board, node: wait.scope.node, wait: wait.ref, outcome, onFailure: wait.onFailure, atMs: nowMs,
       ...(state === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
     return ended;
   };
@@ -417,14 +310,14 @@ export function createWaitRegistry(input: {
   /** Looks in flight, by wait: aborted when the wait ends. At most one round per wait at a time. */
   const inFlight = new Map<string, AbortController>();
   /** The next round of looks at a wait's external conditions, in the check lane, when the first of them is due. */
-  const plan = async (wait: HeldWait): Promise<HeldWait> => {
+  const plan = async (wait: HeldWait, current: () => void): Promise<HeldWait> => {
     const checks = wait.checks;
     if (checks === undefined || input.checkLane === undefined) return wait;
     const due = checks.progress.flatMap((one) => (one === null || one.stopped !== undefined || one.nextAtMs === undefined ? [] : [one.nextAtMs]));
     if (due.length < 1) return wait;
     const planned = checks.planned + 1;
-    const kept = await keep({ ...wait, checks: { ...checks, planned } }, "observed");
-    await input.checkLane.enqueue({ key: `${wait.ref.id}.${String(checks.generation)}.${String(planned)}`, session: wait.session, dueAtMs: Math.min(...due),
+    const kept = await keep({ ...wait, checks: { ...checks, planned } }, "observed", current);
+    current(); await input.checkLane.enqueue({ key: `${wait.ref.id}.${String(checks.generation)}.${String(planned)}`, session: wait.session, dueAtMs: Math.min(...due),
       wait: wait.ref.id, generation: checks.generation });
     return kept;
   };
@@ -444,65 +337,70 @@ export function createWaitRegistry(input: {
   };
 
   const registry: WaitRegistry = {
-    async arm(request, nowMs) {
-      const arrangement = request.arrangement;
-      if (arrangement.on.length < 1) invalid("A wait names what it waits for.");
-      if (arrangement.on.length > limits.maxConditions) invalid(`A step waits on at most ${String(limits.maxConditions)} things at once.`);
-      for (const condition of arrangement.on) validate(condition);
-      if (!Number.isFinite(arrangement.deadlineMs) || arrangement.deadlineMs <= nowMs || arrangement.deadlineMs - nowMs > limits.maxDeadlineMs) {
-        invalid(`A wait's deadline is in the future and at most ${String(limits.maxDeadlineMs)} ms away.`);
-      }
-      const ends = arrangement.afterwards === "end-step";
-      if (arrangement.afterwards !== undefined && !ends && arrangement.afterwards !== "continue") invalid('What follows a wait is "continue" or "end-step".');
-      // A run's own wait is for going on from: only the App ends a step with one.
-      if (ends && request.by !== "app") invalid("Only the App's wait ends its step; a run's wait goes on from it.");
-      const reason = request.reason.trim();
-      if (reason.length < 1) invalid("Say what the step waits for.");
-      if (reason.length > limits.maxReasonChars) invalid(`A wait's reason is at most ${String(limits.maxReasonChars)} characters.`);
-      // Waiting on a session that (through others, perhaps) waits on this one would never end: refused, with the circle.
-      for (const condition of arrangement.on) {
-        const target = sessionOf(condition);
-        if (target === undefined || target === request.session.id) continue;
-        const circle = pathBack(target, request.session.id);
-        if (circle !== undefined) {
-          throw createPrologueError("WAIT_CYCLE",
-            `Waiting on session ${target} would wait in a circle (${[request.session.id, ...circle].join(" → ")}): it is already waiting on this session. Answer what it waits for first, or go on another way.`);
+    async arm(submitted, nowMs) {
+      const request = structuredClone(submitted);
+      return effect(request, async current => {
+        const arrangement = request.arrangement;
+        if (arrangement.on.length < 1) invalid("A wait names what it waits for.");
+        if (arrangement.on.length > limits.maxConditions) invalid(`A step waits on at most ${String(limits.maxConditions)} things at once.`);
+        for (const condition of arrangement.on) validate(condition);
+        if (!Number.isFinite(arrangement.deadlineMs) || arrangement.deadlineMs <= nowMs || arrangement.deadlineMs - nowMs > limits.maxDeadlineMs) {
+          invalid(`A wait's deadline is in the future and at most ${String(limits.maxDeadlineMs)} ms away.`);
         }
-      }
-      const on = arrangement.on.map((condition) => condition.kind === "external"
-        ? { ...condition, check: { ...condition.check, schedule: clampSchedule(condition.check.schedule, limits.external) } } : condition);
-      const external = on.some((condition) => condition.kind === "external");
-      const wait: HeldWait = {
-        ...arrangement, on, ref: mintRef("wait", input.newId()), session: request.session,
-        ...(external ? { checks: { generation: 1, planned: 0, progress: on.map((condition) => condition.kind === "external"
-          ? { attempt: 0, errors: 0, nextAtMs: nowMs + clampSchedule(condition.check.schedule, limits.external).firstMs } : null) } } : {}),
-        ...(request.run === undefined ? {} : { run: request.run }), reason, by: request.by ?? "agent", state: "waiting",
-        observations: arrangement.on.map(() => ({ status: "pending" as const, atMs: nowMs })), createdAtMs: nowMs,
-      };
-      // ① the board: the step's wait reference and an armed continuation (refused when the step already waits); for a wait
-      // that ends its step, the reference only.
-      await input.board.arm({ scope: arrangement.scope, wait: wait.ref, target: request.session, auto: arrangement.autoContinue, ...(ends ? { ends: true as const } : {}) });
-      // ② the wait itself. A write that does not land undoes ①, so nothing is left armed on a wait that does not exist.
-      let armed: HeldWait;
-      try {
-        armed = await keep(wait, "armed");
-      } catch (error) {
-        await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: "cancelled", onFailure: arrangement.onFailure,
-          reason: { code: "WAIT_NOT_WRITTEN" } });
-        throw error;
-      }
-      // ③ a first look: what is already decided comes back now, and the run does not yield.
-      const first = await assess(armed, nowMs);
-      if (first.end === undefined) {
-        const observed = await plan(await keep({ ...armed, observations: first.observations }, "observed"));
-        schedule(nowMs);
-        return { wait: observed, already: false };
-      }
-      const ended = await keep({ ...armed, state: first.end, observations: first.observations, settledAtMs: nowMs }, "settled");
-      // Nobody runs a step its wait ends, so there is no run to hand the result to: the step ends with it now.
-      await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: ends ? OUTCOME[first.end] : "result-first",
-        onFailure: arrangement.onFailure, atMs: nowMs, ...(ends && first.end === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
-      return { wait: ended, already: true };
+        const ends = arrangement.afterwards === "end-step";
+        if (arrangement.afterwards !== undefined && !ends && arrangement.afterwards !== "continue") invalid('What follows a wait is "continue" or "end-step".');
+        // A run's own wait is for going on from: only the App ends a step with one.
+        if (ends && request.by !== "app") invalid("Only the App's wait ends its step; a run's wait goes on from it.");
+        const reason = request.reason.trim();
+        if (reason.length < 1) invalid("Say what the step waits for.");
+        if (reason.length > limits.maxReasonChars) invalid(`A wait's reason is at most ${String(limits.maxReasonChars)} characters.`);
+        // Waiting on a session that (through others, perhaps) waits on this one would never end: refused, with the circle.
+        for (const condition of arrangement.on) {
+          const target = sessionOf(condition);
+          if (target === undefined || target === request.session.id) continue;
+          const circle = pathBack(target, request.session.id);
+          if (circle !== undefined) {
+            throw createPrologueError("WAIT_CYCLE",
+              `Waiting on session ${target} would wait in a circle (${[request.session.id, ...circle].join(" → ")}): it is already waiting on this session. Answer what it waits for first, or go on another way.`);
+          }
+        }
+        const on = arrangement.on.map((condition) => condition.kind === "external"
+          ? { ...condition, check: { ...condition.check, schedule: clampSchedule(condition.check.schedule, limits.external) } } : condition);
+        const external = on.some((condition) => condition.kind === "external");
+        const wait: HeldWait = {
+          ...arrangement, on, ref: mintRef("wait", input.newId()), session: request.session,
+          ...(external ? { checks: { generation: 1, planned: 0, progress: on.map((condition) => condition.kind === "external"
+            ? { attempt: 0, errors: 0, nextAtMs: nowMs + clampSchedule(condition.check.schedule, limits.external).firstMs } : null) } } : {}),
+          ...(request.run === undefined ? {} : { run: request.run }), reason, by: request.by ?? "agent", state: "waiting",
+          observations: arrangement.on.map(() => ({ status: "pending" as const, atMs: nowMs })), createdAtMs: nowMs,
+        };
+        const { ref, ...value } = wait;
+        readStoredWait({ id: ref.id, version: WAIT_ROW_VERSION, shape: WAIT_ROW_SHAPE, value: { id: ref.id, ...value } });
+        // ① the board: the step's wait reference and an armed continuation (refused when the step already waits); for a wait
+        // that ends its step, the reference only.
+        current(); await input.board.arm({ scope: arrangement.scope, wait: wait.ref, target: request.session, auto: arrangement.autoContinue, ...(ends ? { ends: true as const } : {}) });
+        // ② the wait itself. A write that does not land undoes ①, so nothing is left armed on a wait that does not exist.
+        let armed: HeldWait;
+        try {
+          armed = await keep(wait, "armed", current);
+        } catch (error) {
+          current(); await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: "cancelled", onFailure: arrangement.onFailure,
+            reason: { code: "WAIT_NOT_WRITTEN" } });
+          throw error;
+        }
+        // ③ a first look: what is already decided comes back now, and the run does not yield.
+        const first = await assess(armed, nowMs);
+        if (first.end === undefined) {
+          const observed = await plan(await keep({ ...armed, observations: first.observations }, "observed", current), current);
+          schedule(nowMs);
+          return { wait: observed, already: false };
+        }
+        const ended = await keep({ ...armed, state: first.end, observations: first.observations, settledAtMs: nowMs }, "settled", current);
+        // Nobody runs a step its wait ends, so there is no run to hand the result to: the step ends with it now.
+        current(); await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: ends ? OUTCOME[first.end] : "result-first",
+          onFailure: arrangement.onFailure, atMs: nowMs, ...(ends && first.end === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
+        return { wait: ended, already: true };
+      });
     },
 
     get(id) { return held.get(id); },
@@ -521,14 +419,15 @@ export function createWaitRegistry(input: {
         for (const wait of [...held.values()]) {
           if (wait.state !== "waiting") continue;
           if (!input.sources.holds(wait.scope.board, wait.scope.node, wait.ref.id)) {
-            await settle(wait, "cancelled", wait.observations, nowMs, "the step no longer waits on it");
+            await effect(wait, current => settle(wait, "cancelled", wait.observations, nowMs, current, "the step no longer waits on it"));
             continue;
           }
           const now = await assess(wait, nowMs);
           if (held.get(wait.ref.id)?.state !== "waiting") continue;
-          if (now.end !== undefined) await settle(wait, now.end, now.observations, nowMs);
+          const end = now.end;
+          if (end !== undefined) await effect(wait, current => settle(wait, end, now.observations, nowMs, current));
           else if (JSON.stringify(now.observations.map((one) => [one.status, one.note])) !== JSON.stringify(wait.observations.map((one) => [one.status, one.note]))) {
-            await keep({ ...wait, observations: now.observations }, "observed");
+            await effect(wait, current => keep({ ...wait, observations: now.observations }, "observed", current));
           }
         }
         schedule(nowMs);
@@ -539,23 +438,25 @@ export function createWaitRegistry(input: {
 
     cancel(id, nowMs, note) {
       // Observations stay as they were: stopping is never counted as satisfied.
-      return inTurn(() => settle(open(id), "cancelled", open(id).observations, nowMs, note));
+      return inTurn(() => { const wait = open(id); return effect(wait, current => settle(wait, "cancelled", wait.observations, nowMs, current, note)); });
     },
 
     continueEarly(id, nowMs, note) {
       return inTurn(async () => {
         const wait = open(id);
-        if (wait.afterwards === "end-step") {
-          throw createPrologueError("TASKBOARD_CONFLICT", `Wait ${id} ends its step; nothing goes on from it early. Cancel it instead.`);
-        }
-        const ended = await settle(wait, "cancelled", wait.observations, nowMs, note ?? "went on before it was over", "continued");
-        if (wait.onEarlyContinue === "cancel") {
-          for (const [index, condition] of wait.on.entries()) {
-            if (condition.kind !== "node" || wait.observations[index]?.status !== "pending") continue;
-            await input.board.cancelStep({ board: condition.board, node: condition.node, note: `cancelled: the step waiting on it went on (${wait.reason})` });
+        return effect(wait, async current => {
+          if (wait.afterwards === "end-step") {
+            throw createPrologueError("TASKBOARD_CONFLICT", `Wait ${id} ends its step; nothing goes on from it early. Cancel it instead.`);
           }
-        }
-        return ended;
+          const ended = await settle(wait, "cancelled", wait.observations, nowMs, current, note ?? "went on before it was over", "continued");
+          if (wait.onEarlyContinue === "cancel") {
+            for (const [index, condition] of wait.on.entries()) {
+              if (condition.kind !== "node" || wait.observations[index]?.status !== "pending") continue;
+              current(); await input.board.cancelStep({ board: condition.board, node: condition.node, note: `cancelled: the step waiting on it went on (${wait.reason})` });
+            }
+          }
+          return ended;
+        });
       });
     },
 
@@ -565,7 +466,9 @@ export function createWaitRegistry(input: {
       if (wait === undefined || checks === undefined || wait.state !== "waiting" || checks.generation !== job.generation || input.checkers === undefined) return;
       if (inFlight.has(wait.ref.id)) return;
       // Due as of the job's own time at least: the lane fires a job once its time has come by the lane's clock.
+      const admitted = recovery === undefined ? () => undefined : await recovery.access.authorize(wait.session);
       const startedAt = Math.max(await input.now(), job.dueAtMs ?? -Infinity);
+      admitted(); if (closed || held.get(wait.ref.id) !== wait) return;
       const due = wait.on.flatMap((condition, index) => {
         const progress = checks.progress[index];
         return condition.kind === "external" && progress !== null && progress !== undefined && progress.stopped === undefined && (progress.nextAtMs ?? Infinity) <= startedAt
@@ -574,6 +477,7 @@ export function createWaitRegistry(input: {
       if (due.length < 1) return;
       const controller = new AbortController();
       inFlight.set(wait.ref.id, controller);
+      admitted();
       const looks = await Promise.all(due.map(({ index, check, attempt }) => lookOnce({
         checkers: input.checkers as ConditionCheckers, signal: controller.signal, nowMs: input.now, timeoutMs: clampSchedule(check.schedule, limits.external).timeoutMs,
         request: { check, scope: { board: wait.scope.board, node: wait.scope.node, generation: wait.scope.generation }, wait: { ref: wait.ref, checkGeneration: checks.generation }, attempt },
@@ -585,27 +489,29 @@ export function createWaitRegistry(input: {
         // Counts for nothing: the wait ended or moved on to another generation, the step no longer holds it, or past the deadline.
         if (current === undefined || current.state !== "waiting" || current.checks?.generation !== job.generation || controller.signal.aborted) return;
         if (!input.sources.holds(current.scope.board, current.scope.node, current.ref.id) || now > current.deadlineMs) return;
-        const observations = [...current.observations];
-        const progress = [...(current.checks?.progress ?? [])];
-        for (const { index, attempt, look } of looks) {
-          const condition = current.on[index];
-          if (condition?.kind !== "external") continue;
-          const { stop, ...seen } = look;
-          observations[index] = seen;
-          const errors = seen.status === "unknown" ? (progress[index]?.errors ?? 0) + 1 : 0;
-          const schedule = clampSchedule(condition.check.schedule, limits.external);
-          const tooMany = errors >= schedule.maxErrors ? { code: "CHECKER_TOO_MANY_UNKNOWNS" } : undefined;
-          const stopped = stop ?? tooMany;
-          // From the later of now and when this round was due: the next round is always later than this one, whatever the clock does.
-          progress[index] = { attempt, errors, ...(stopped === undefined ? { nextAtMs: Math.max(now, startedAt) + nextDelay(schedule, attempt) } : { stopped }) };
-        }
-        const looked: HeldWait = { ...current, observations, checks: { ...current.checks!, progress } };
-        const verdict = await assess(looked, now);
-        if (verdict.end !== undefined) {
-          await settle(looked, verdict.end, verdict.observations, now);
-          return;
-        }
-        await plan(await keep({ ...looked, observations: verdict.observations }, "observed"));
+        await effect(current, async assertCurrent => {
+          const observations = [...current.observations];
+          const progress = [...(current.checks?.progress ?? [])];
+          for (const { index, attempt, look } of looks) {
+            const condition = current.on[index];
+            if (condition?.kind !== "external") continue;
+            const { stop, ...seen } = look;
+            observations[index] = seen;
+            const errors = seen.status === "unknown" ? (progress[index]?.errors ?? 0) + 1 : 0;
+            const schedule = clampSchedule(condition.check.schedule, limits.external);
+            const tooMany = errors >= schedule.maxErrors ? { code: "CHECKER_TOO_MANY_UNKNOWNS" } : undefined;
+            const stopped = stop ?? tooMany;
+            // From the later of now and when this round was due: the next round is always later than this one, whatever the clock does.
+            progress[index] = { attempt, errors, ...(stopped === undefined ? { nextAtMs: Math.max(now, startedAt) + nextDelay(schedule, attempt) } : { stopped }) };
+          }
+          const looked: HeldWait = { ...current, observations, checks: { ...current.checks!, progress } };
+          const verdict = await assess(looked, now);
+          if (verdict.end !== undefined) {
+            await settle(looked, verdict.end, verdict.observations, now, assertCurrent);
+            return;
+          }
+          await plan(await keep({ ...looked, observations: verdict.observations }, "observed", assertCurrent), assertCurrent);
+        });
       });
     },
 
@@ -616,17 +522,20 @@ export function createWaitRegistry(input: {
 
     async hydrate() {
       if (input.store === undefined) return;
-      for (const row of await input.store.list(scope)) {
-        const { id, ...rest } = row.value;
-        held.set(id, Object.freeze({ ref: mintRef("wait", id), ...rest }));
+      const rows = recovery === undefined ? (await input.store.list(scope)).map(row => row.value) : await recovery.retention.read();
+      for (const row of rows) {
+        const { id, ...rest } = row;
+        if (recovery !== undefined && !await recovery.access.present(rest.session)) continue;
+        held.set(id, freezeWait({ ref: mintRef("wait", id), ...rest }));
       }
       // A look that was in flight when the process went is void (the generation moves on); a waiting wait gets one look now,
       // not the ones it missed.
       const nowMs = await input.now();
       for (const wait of [...held.values()]) {
-        if (wait.state !== "waiting" || wait.checks === undefined) continue;
-        const progress = wait.checks.progress.map((one) => (one === null || one.stopped !== undefined ? one : { ...one, nextAtMs: nowMs }));
-        await plan(await keep({ ...wait, checks: { generation: wait.checks.generation + 1, planned: 0, progress } }, "observed"));
+        const checks = wait.checks;
+        if (wait.state !== "waiting" || checks === undefined) continue;
+        const progress = checks.progress.map((one) => (one === null || one.stopped !== undefined ? one : { ...one, nextAtMs: nowMs }));
+        await effect(wait, async current => plan(await keep({ ...wait, checks: { generation: checks.generation + 1, planned: 0, progress } }, "observed", current), current));
       }
     },
 
@@ -635,5 +544,14 @@ export function createWaitRegistry(input: {
       if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
     },
   };
-  return registry;
+  return { registry, async purgeSession(ref: ExactRef<"session">, current: () => void): Promise<void> {
+    current();
+    for (const wait of held.values()) if (wait.session.id === ref.id) { inFlight.get(wait.ref.id)?.abort(); inFlight.delete(wait.ref.id); held.delete(wait.ref.id); }
+    await recovery?.retention.purgeSession(ref, current);
+  } };
+}
+
+function freezeWait(wait: HeldWait): HeldWait {
+  const freeze = (value: unknown): void => { if (value && typeof value === "object") { for (const child of Object.values(value)) freeze(child); Object.freeze(value); } };
+  const copy = structuredClone(wait); freeze(copy); return copy;
 }

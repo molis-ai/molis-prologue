@@ -63,8 +63,9 @@ interface Live {
 
 export function createContinuationDriver(deps: {
   readonly boards: TaskBoardStore;
+  readonly authorizeSession?: (ref: ExactRef<"session">) => Promise<() => void>;
   readonly waits: Pick<WaitRegistry, "get">;
-  /** 把一段话放进会话的下一轮（同一个键只放一次）；`from` 是谁说的，不给就是那个会话自己。 */
+  /** 起跑前置：把材料提交给下一轮，同键只放一次；失败原样阻止接续，不能当成缺省材料继续。 */
   readonly material: (session: ExactRef<"session">, key: string, text: string, from?: ExactRef<"session">) => Promise<void>;
   /**
    * 在这一步上做过的子任务的回报，等它们结束（键与写回那一份相同：先到的写，后到的是同一封）。等待的结果之前先放进去，
@@ -96,19 +97,8 @@ export function createContinuationDriver(deps: {
     return wait === undefined ? `${head}\nwait ${continuation.wait.ref.id}` : `${head}\nYou were waiting for: ${wait.reason}\n${describeWait(wait)}`;
   };
 
-  /** App 的答复按规矩读；不合规矩按拒绝算。 */
-  const readAnswer = (answer: unknown): ContinuationStartAnswer => {
-    const one = answer as { run?: { kind?: unknown; id?: unknown }; refused?: { code?: unknown; note?: unknown } } | undefined;
-    if (one?.run?.kind === "run" && typeof one.run.id === "string") return { run: mintRef("run", one.run.id) };
-    const code = one?.refused?.code;
-    if (typeof code === "string" && code.length > 0 && code.length <= 64) {
-      const note = one?.refused?.note;
-      return { refused: { code, ...(typeof note === "string" && note.length <= 200 ? { note } : {}) } };
-    }
-    return { refused: { code: "HOST_FAILED" } };
-  };
-
-  const startWithHost = async (board: string, node: string, step: TaskNode, continuation: Continuation): Promise<void> => {
+  const startWithHost = async (board: string, node: string, step: TaskNode, continuation: Continuation, assertCurrent: () => void): Promise<void> => {
+    assertCurrent();
     const ref = mintRef("task-board", board);
     const host = deps.host;
     if (host?.startContinuation === undefined) return;
@@ -120,8 +110,10 @@ export function createContinuationDriver(deps: {
       if (conflict(error)) return;
       throw error;
     }
+    assertCurrent();
     const answer = await host.startContinuation({ continuation: claimed, scope: { board, node, generation: step.generation } })
       .then(readAnswer, (): ContinuationStartAnswer => ({ refused: { code: "HOST_FAILED" } }));
+    assertCurrent();
     const now = stepOf(board, node);
     const current = now?.continuation;
     if ("refused" in answer) {
@@ -157,11 +149,10 @@ export function createContinuationDriver(deps: {
       for (const condition of wait?.on ?? []) {
         if (condition.kind !== "node") continue;
         for (const one of await deps.reportsOf(condition.board, condition.node)) {
-          await deps.material(continuation.target.session, one.key, one.text, one.from).catch((error: unknown) => deps.onFailure("continuation-material", error));
+          await deps.material(continuation.target.session, one.key, one.text, one.from);
         }
       }
-      await deps.material(continuation.target.session, `continuation:${continuation.requestKey}`, materialOf(continuation))
-        .catch((error: unknown) => deps.onFailure("continuation-material", error));
+      await deps.material(continuation.target.session, `continuation:${continuation.requestKey}`, materialOf(continuation));
     })();
     materials.set(continuation.requestKey, work);
     return work;
@@ -172,6 +163,8 @@ export function createContinuationDriver(deps: {
     const continuation = step?.continuation;
     if (step === undefined || continuation === undefined || continuation.state !== "eligible") return;
     const ref = mintRef("task-board", board);
+    const current = await deps.authorizeSession?.(continuation.target.session) ?? (() => undefined);
+    current();
     const text = materialOf(continuation);
     const running = [...live.values()].find((one) => one.binding.board === board && one.binding.node === node &&
       one.binding.generation === step.generation && one.session.id === continuation.target.session.id);
@@ -182,6 +175,7 @@ export function createContinuationDriver(deps: {
         if (conflict(error)) return;
         throw error;
       }
+      current();
       // Ended meanwhile: it will not take it; back to eligible, and on without it.
       if (!live.has(running.run.id)) {
         await boards.releaseContinuation({ ref, nodeId: node, revision: continuation.revision + 1, to: "eligible" });
@@ -194,8 +188,9 @@ export function createContinuationDriver(deps: {
     // No run of the step is alive: what the waited-on steps' subagents reported, then the wait's word, go into the session's
     // next turn first, whoever starts that turn.
     await materialOnce(continuation);
+    current();
     if (!continuation.auto) return;
-    await startWithHost(board, node, step, continuation);
+    await startWithHost(board, node, step, continuation, current);
   };
 
   const driver: ContinuationDriver = {
@@ -291,4 +286,16 @@ export function createContinuationDriver(deps: {
     },
   };
   return driver;
+}
+
+/** App 的答复按规矩读；不合规矩按拒绝算。 */
+function readAnswer(answer: unknown): ContinuationStartAnswer {
+  const one = answer as { run?: { kind?: unknown; id?: unknown }; refused?: { code?: unknown; note?: unknown } } | undefined;
+  if (one?.run?.kind === "run" && typeof one.run.id === "string") return { run: mintRef("run", one.run.id) };
+  const code = one?.refused?.code;
+  if (typeof code === "string" && code.length > 0 && code.length <= 64) {
+    const note = one?.refused?.note;
+    return { refused: { code, ...(typeof note === "string" && note.length <= 200 ? { note } : {}) } };
+  }
+  return { refused: { code: "HOST_FAILED" } };
 }

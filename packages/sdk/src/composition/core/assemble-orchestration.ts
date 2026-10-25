@@ -6,6 +6,7 @@
 
 import { admitEnvelopeScope } from "./envelope-scope.js";
 import type { RuntimeScope } from "./runtime-scope.js";
+import { createSessionLifecycle, createSessionChildAccess } from "../../session/core/index.js";
 import { createModelResponses } from "./model-response.js";
 import { createDeliveryBox, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
 import {
@@ -16,7 +17,8 @@ import {
   type StoredTask,
   createBackgroundRegistry,
   type StoredBackgroundTask,
-  createWaitRegistry,
+  createWaitOwner,
+  createWaitRetention,
   type StoredWait,
   createGoalRegistry,
   createHarnessRegistry,
@@ -36,6 +38,7 @@ import { createRegistryStore } from "../../runtime/core/index.js";
 import { runAgentLoop } from "../../agent/core/index.js";
 import { createChildStartBarrier } from "./subagent-recovery.js";
 import { createContinuationDriver } from "./continuations.js";
+import { createContinuationMaterial } from "./session-injection.js";
 import { checkedAgainstParams } from "./checker-params.js";
 import { createParkedRuns } from "./run-parking.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
@@ -144,6 +147,7 @@ export function assembleSessionState(
   >,
 ): Pick<
   RuntimeScope,
+  | "sessionLifecycle"
   | "knownSessions"
   | "liveRuns"
   | "recoveringSessions"
@@ -166,6 +170,7 @@ export function assembleSessionState(
    * 投递用它判「收件人存在且有权」。**按身份隔离的存储已经保证了
    * 打不开别人的 Session**，所以这里只需要「见过没见过」。
    */
+  const sessionLifecycle = createSessionLifecycle();
   const knownSessions = new Set<string>();
   /**
    * 这一次进程里还没对外发布终态的 Run。
@@ -178,10 +183,7 @@ export function assembleSessionState(
   const parkedRuns = createParkedRuns();
   const runSeals = new Map<string, () => Promise<void>>();
   const startingSessions = new Map<string, number>();
-  const domainId = (): string => {
-    cells.nextId += 1;
-    return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
-  };
+  const domainId = () => nextDomainId(cells, random);
   /**
    * Goal 落盘。
    *
@@ -274,7 +276,7 @@ export function assembleSessionState(
    */
   const modelResponses = createModelResponses(input.host);
   return {
-    knownSessions,
+    sessionLifecycle, knownSessions,
     liveRuns,
     recoveringSessions,
     parkedRuns,
@@ -299,6 +301,7 @@ export function assembleSessionState(
 export function assembleDeliveryAndWaits(
   scope: Pick<
     RuntimeScope,
+    | "sessionLifecycle"
     | "boards"
     | "domainId"
     | "effects"
@@ -321,6 +324,7 @@ export function assembleDeliveryAndWaits(
   | "delivery"
   | "clockMs"
   | "background"
+  | "purgeSessionWaits"
   | "waits"
   | "lineageOf"
   | "toldTasks"
@@ -414,7 +418,11 @@ export function assembleDeliveryAndWaits(
     store: createRegistryStore<StoredTask>({ store, kind: "wait-checks" }),
   });
   /** Steps waiting for a group of things — commands, answers, other steps, questions — with their runs over. */
-  const waits = createWaitRegistry({
+  const waitStore = createRegistryStore<StoredWait>({ store, kind: "waits" });
+  const sessionAccess = createSessionChildAccess(store, scope.sessionLifecycle, () => {
+    if (cells.state !== "starting" && cells.state !== "ready") throw createPrologueError("RUNTIME_NOT_READY", "Runtime is closed.");
+  });
+  const waitOwner = createWaitOwner({
     // 登记时先按检查器自己给的 schema 核参数，再轮到它自己的规则。
     ...(input.conditionCheckers === undefined ? {} : { checkers: checkedAgainstParams(input.conditionCheckers) }),
     checkLane: {
@@ -425,7 +433,7 @@ export function assembleDeliveryAndWaits(
     newId: domainId,
     now: clockMs,
     limits: runtimeConfig.waits,
-    store: createRegistryStore<StoredWait>({ store, kind: "waits" }),
+    store: waitStore,
     // The step's side: its wait reference and continuation, written on the board before the wait and settled after it.
     board: {
       arm: ({ scope: at, wait, target, auto, ends }) => boards.armWait({ ref: mintRef("task-board", at.board), scope: { node: at.node, generation: at.generation }, wait, target, auto,
@@ -484,22 +492,15 @@ export function assembleDeliveryAndWaits(
         }
       },
     },
-  });
+  }, { access: sessionAccess, retention: createWaitRetention(waitStore) });
+  const waits = waitOwner.registry;
   // Whatever a wait may be waiting on changed: look again.
   const recheckWaits = (): void => { void clockMs().then((at) => waits.check(at)).catch(() => undefined); };
   background.subscribe((event) => { if (event.type === "ended") recheckWaits(); });
   delivery.subscribe(() => { recheckWaits(); });
   boards.subscribe(() => { recheckWaits(); });
   /** The sessions whose background commands a session may see and wait on: its own, and those that dispatched it. */
-  const lineageOf = (sessionId: string): Set<string> => {
-    const seen = new Set([sessionId]);
-    for (let id: string | undefined = sessionId; id !== undefined; ) {
-      id = subagentRegistry.list().find((one) => one.session.id === id)?.parentSession.id;
-      if (id === undefined || seen.has(id)) break;
-      seen.add(id);
-    }
-    return seen;
-  };
+  const lineageOf = (id: string) => sessionLineage(subagentRegistry, id);
   /** Commands already told of (a wait fired on them, or a reminder named them). */
   const toldTasks = new Set<string>();
   waits.subscribe((event) => {
@@ -511,19 +512,12 @@ export function assembleDeliveryAndWaits(
   });
   /** Once a step's wait is over, who goes on with it and how (docs/slices/taskboard-collaboration.md, 接续). */
   const continuations = createContinuationDriver({
+    authorizeSession: sessionAccess.authorize,
     boards,
     waits,
     // The wait's word goes into the session's next turn the way a subagent's report does: delivered, then taken in by
     // the session's own write entry (once per key).
-    material: async (session, key, text, from) => {
-      if ((await scope.runtime.sessions.open(session)) === undefined) {
-        throw createPrologueError("SESSION_NOT_ACTIVE", "The session that goes on from the wait is gone.");
-      }
-      const now = await clockMs();
-      const sent = delivery.send({ to: session, from: from ?? session, kind: "inject", body: text, idempotencyKey: key }, now);
-      const delivered = sent.state === "queued" ? delivery.markDelivered(sent.ref, now) : sent;
-      if (delivered.state === "delivered") await scope.runtime.acceptInjection({ envelope: delivered.ref, accepted: true });
-    },
+    material: createContinuationMaterial({ delivery, sessions: { open: ref => scope.runtime.sessions.open(ref) }, access: sessionAccess, clockMs }),
     // The subagents whose runs worked on a step, once they ended: their reports as the writeback words them, under its key.
     reportsOf: async (board, node) => {
       const step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
@@ -560,9 +554,24 @@ export function assembleDeliveryAndWaits(
     delivery,
     clockMs,
     background,
-    waits,
+    waits, purgeSessionWaits: waitOwner.purgeSession,
     lineageOf,
     toldTasks,
     continuations,
   };
+}
+
+function nextDomainId(cells: Pick<RuntimeScope["cells"], "nextId">, random: RuntimeScope["random"]): string {
+  cells.nextId += 1;
+  return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+}
+
+function sessionLineage(subagentRegistry: RuntimeScope["subagentRegistry"], sessionId: string): Set<string> {
+    const seen = new Set([sessionId]);
+    for (let id: string | undefined = sessionId; id !== undefined; ) {
+      id = subagentRegistry.list().find((one) => one.session.id === id)?.parentSession.id;
+      if (id === undefined || seen.has(id)) break;
+      seen.add(id);
+    }
+    return seen;
 }

@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createRuntime, buildExport, isTerminalEventType } from '@prologue/sdk';
-import { createNodeHost } from '@prologue/sdk/node';
+import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance } from '@prologue/sdk/node';
 const requests = [];
 const server = createServer(async (request, response) => {
   let raw = '';
@@ -265,7 +265,8 @@ try {
   await checkInstalledFormation();
   await checkInstalledAdoption();
   await checkInstalledPolicyPromotion();
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall and shared opening budgets passed.');
+  await checkInstalledSessionWaitRetention();
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall, shared opening budgets and Session wait inspection/retention passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
 
 async function checkInstalledFormation() {
@@ -729,4 +730,39 @@ async function checkInstalledPolicyPromotion() {
     await promoted.shutdown(); promoted = await openPromotion(); await promoted.memory.hydrate([owner]);
     assert.equal(await promoted.memory.get(entry.ref), undefined);
   } finally { await promoted.shutdown(); }
+}
+
+
+async function checkInstalledSessionWaitRetention() {
+  const app = { appId: 'quality.consumer', appVersion: '1.0.0' }, storageRoot = join(process.cwd(), 'session-wait-store');
+  let one = await createRuntime({ app, host: createNodeHost({ storageRoot }) }), source, maintenance;
+  try {
+    const session = await one.sessions.create(), neighbor = await one.sessions.create();
+    const board = await one.boards.admit({ nodes: [
+      { id: 'waiting', title: 'Waiting', dependsOn: [], onFailure: 'block-for-human', assignee: session.ref },
+      { id: 'blocker', title: 'Blocker', dependsOn: [], onFailure: 'block-for-human', assignee: neighbor.ref },
+    ] });
+    await one.boards.transition({ ref: board.ref, nodeId: 'waiting', to: 'running' });
+    const { wait } = await one.waits.arm({ session: session.ref, by: 'app', reason: 'installed private wait', arrangement: {
+      scope: { board: board.ref.id, node: 'waiting', generation: 1 }, on: [{ kind: 'node', board: board.ref.id, node: 'blocker' }],
+      mode: 'all', until: 'success', onFailure: 'block', onEarlyContinue: 'keep', deadlineMs: Date.now() + 60000, autoContinue: false,
+    } }, Date.now());
+    const preview = await session.previewPurge();
+    await one.shutdown(); one = undefined;
+    const options = { storageRoot, app, assertCurrent: () => {}, memory: { policy: memoryPolicy, scopes: [],
+      context: memoryAuthority.defaultContext, authority: { ...memoryAuthority, authorizeAdoption: async () => true } } };
+    source = await openNodeRecoveryInspection(options);
+    assert.deepEqual(await source.inspectSessionWaits({ ref: session.ref, preview }), { waits: [wait.ref], exhausted: true });
+    await source.close(); source = undefined;
+    maintenance = await openNodeRecoveryMaintenance({ ...options, sessionPurges: [preview] });
+    const receipt = await maintenance.purgeSession({ ref: session.ref });
+    assert.deepEqual(await maintenance.purgeSession({ ref: session.ref }), receipt);
+    await maintenance.close(); maintenance = undefined;
+    source = await openNodeRecoveryInspection(options);
+    assert.deepEqual(await source.inspectSessionWaits({ ref: session.ref, preview }), { waits: [], exhausted: true });
+    await source.close(); source = undefined;
+    one = await createRuntime({ app, host: createNodeHost({ storageRoot }) });
+    assert.equal(one.waits.get(wait.ref.id), undefined); assert.equal(await one.sessions.open(session.ref), undefined);
+    assert.ok(await one.sessions.open(neighbor.ref));
+  } finally { await source?.close(); await maintenance?.close(); await one?.shutdown(); }
 }

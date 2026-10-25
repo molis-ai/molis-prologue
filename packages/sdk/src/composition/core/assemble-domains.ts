@@ -140,7 +140,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
 export function assembleDomains(
   scope: Pick<
     RuntimeScope,
-    | "assembled"
+    | "assembled" | "sessionLifecycle" | "purgeSessionWaits"
     | "bindAttachmentsHere"
     | "cells"
     | "compactorImpl"
@@ -187,7 +187,7 @@ export function assembleDomains(
     // **内置目录 App 可以整份关掉**——不强制产品人格。
     includeBuiltIns: runtimeConfig.character.includeBuiltIns,
   });
-  const lifecycle = createSessionLifecycle();
+  const lifecycle = scope.sessionLifecycle;
   const memoryDomain = assembleMemory(scope, lifecycle);
   const artifacts = createArtifactRegistry({
     newId: domainId,
@@ -283,7 +283,7 @@ export function assembleDomains(
       : resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, input.config);
 
   const sessionDeps = () => ({
-    lifecycle,
+    lifecycle, purgeSessionWaits: scope.purgeSessionWaits,
     assertMutable: () => assertReady(cells.state),
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock() }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },

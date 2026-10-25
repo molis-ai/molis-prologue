@@ -1,0 +1,34 @@
+import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
+import type { ScopedStorageReader } from "../../runtime/core/index.js";
+import type { createSessionLifecycle } from "./lifecycle.js";
+import { readSessionState } from "./records.js";
+
+/** Session-owned admission for child effects; the external callback itself must not reenter a held Session lane. */
+export function createSessionChildAccess(store: ScopedStorageReader, lifecycle: ReturnType<typeof createSessionLifecycle>, assertCurrent: () => void) {
+  const prepare = (input: ExactRef<"session">) => {
+    const ref = Object.freeze({ ...validateExactRef(input, "session") }), captured = lifecycle.capture(ref);
+    const current = () => { assertCurrent(); if (ref.revision !== 1 || !captured()) throw createPrologueError("SESSION_NOT_ACTIVE", "The Session lifecycle changed."); };
+    return { ref, current };
+  };
+  const verify = async (ref: ExactRef<"session">, current: () => void) => {
+    current();
+    const local = lifecycle.ephemeral(ref.id);
+    const state = local === undefined ? await readSessionState(store, ref) : local;
+    current();
+    if (state === undefined || state === "purged") throw createPrologueError("SESSION_NOT_ACTIVE", "The Session is not available for child effects.");
+  };
+  return {
+    async authorize(input: ExactRef<"session">): Promise<() => void> {
+      const { ref, current } = prepare(input); await verify(ref, current); return current;
+    },
+    async present(input: ExactRef<"session">): Promise<boolean> {
+      const { ref, current } = prepare(input); current();
+      const state = lifecycle.ephemeral(ref.id) ?? await readSessionState(store, ref); current();
+      return state !== undefined && state !== "purged";
+    },
+    effect<T>(input: ExactRef<"session">, work: (current: () => void) => Promise<T>): Promise<T> {
+      const { ref, current } = prepare(input);
+      return lifecycle.serialize(ref.id, async () => { await verify(ref, current); const value = await work(current); current(); return value; });
+    },
+  };
+}

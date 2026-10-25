@@ -1284,7 +1284,7 @@ value wrapGeneratedSummary
 value wrapHistoricalData  [experimental]
 value wrapRetainedExcerpt
 
-== ./node  (src/node.ts, 13 个) ==
+== ./node  (src/node.ts, 15 个) ==
 type HeadlessHost
 type HeadlessHostOptions
 type NodeHostOptions
@@ -1293,6 +1293,8 @@ type NodeRecoveryInspectionInput
 type NodeRecoveryMaintenance
 type NodeRecoveryMaintenanceInput
 type NodeStorageVerificationOptions
+type SessionWaitInspectionInput
+type SessionWaitPage
 value createHeadlessHost
 value createNodeHost
 value openNodeRecoveryInspection

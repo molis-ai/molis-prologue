@@ -288,6 +288,7 @@ interface CollaborationHost {
 - **占用。** 用接续自己的 `revision` 做 CAS → `claimed`。几个结果同时到、加上人点「继续」，只有一个占得到；板上别的节点同时变了引起的 `TASKBOARD_CONFLICT` 要重读再试，只有接续已经不是 `eligible` 时才报 `TASKBOARD_CONTINUATION_CONFLICT`。
 - **父 Run 还活着（`claim.mode: deliver`）。** 不起新跑：结果在它下一个模型边界作为宿主来源的材料交给它（不冒充人的话）；它真的在边界吃下了才记 `started`、`run` = 这一跑；它没吃到就结束了 → 回 `eligible`（同一请求键），再按 `auto` 走。同一会话同时只起一轮。
 - **起新跑（`claim.mode: start`）。** 只在没有活着的跑且 `auto` 为真时自动发生；调用 App 协作口 `startContinuation`，App 用 `requestKey` 作开跑的幂等键。拿到 Run → `started`、追加尝试、节点 `running`；被拒（没权限、预算不够、模型不可用、撤权）→ `blocked`，原因照抄。
+- **起跑材料失败。** continuation 的 material 必须成功交给 Session 后才进入 App 起跑；投递、持久 flush 或注入失败原样返回，不把缺材料当成功。自动 push 未占用时保持 eligible 并报告 continuation-failed；同进程同请求键保留原失败 Promise，不自动重放未知持久写。此门不改已结束子 Run 的独立写回失败语义，也不新增接续状态。
 - **绑定前复核。** 协作口返回 Run 时，先复核接续还是 `claimed`、节点代次没变；已经被取消就立刻取消这个 Run，不绑定。
 - **没有 App 协作口。** 自动接续不可用：接续停在 `eligible`，Runtime 发事件，App 自己用 `startAgentRun({ idempotencyKey: requestKey, collaboration })` 起跑时，编排在开跑时按 `requestKey` 认出这个接续并完成占用与绑定。Runtime 不带自己的「第二种」起跑实现（也就不需要在重开后复原父 Run 的开跑参数）。
 - **提前继续。** 人选择不再等：经同一个占用口；等待记 `cancelled`（保留未满足 / 未知的观察，不伪造 satisfied），按 `onEarlyContinue` 处理没完成的子节点，接续直接 `eligible` 再占。
