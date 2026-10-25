@@ -7,6 +7,10 @@
 
 ## Node 离线全库密封认证（C2-SDK-INSPECT）
 
+2026-10-25 #104 事后 FIRST 建议 1：从实际 main `f1753ec8fa2cbca45667e60e101b93702acc6640` 单独修复归档名称的错误归属。构造 inspection 清单时，不安全 kind/id 来自已存磁盘内容，属于不可认证数据，应返回 `STORAGE_RECONCILE_REQUIRED`；普通调用方传非法参数仍沿 `STORAGE_KEY_INVALID`。仅在该构造路径的片段校验处归一化 `STORAGE_KEY_INVALID`，其余错误继续原路径，不宽泛吞掉 PrologueError，检查期间变化仍是 `STORAGE_CONFLICT`，key/root 分类不变。沿用本 Host 合同、公开 Node 入口和零写/脱敏/恢复约束；没有新增配置或平台，双读优化与 Windows 支持不在此题，bridge/过渡包和 Molis vendor 完全不动。
+
+NSV-11 验收：在临时真实归档中分别把合法 kind 目录、合法 id 文件改成不安全名称，公开认证明确拒绝 RECONCILE，两根含原 key 的内容/模式/身份均零额外写，错误不泄露路径或正文；名称修复后可正常认证。普通 get/list 的非法参数仍拒绝 KEY_INVALID，缺原根/坏 key 仍保持原分类。新负例先在与 main 完整树相同的已建 #104 公共 Node 入口证明旧错误码，再在新头通过；原竞态消费者证明 CONFLICT 未被改写。仅为这项差异做共享槽 build、类型/API/ratchet及定向公开 Node 验证，保留现有 #104 有效范围，不重 full、打包或改旧限时。
+
 2026-10-25 首评后续：#103 已以实际合并提交 `dcaa982ad1d6cb1210e603205be3430dd8c615ec` 进入 main，完整树与已审 `513237d2` 一致。以下五组维护另起窄分支，目标是上游功能可用及可审源码；不替代 Molis 的兼容、vendor 和恢复验收。沿用本合同，不改公开 API、Memory 或普通 Host 的加密游标/cost。
 
 认证专用 reader 独立持有 keyRoot、关闭状态与枚举清单，普通 NodeStorage 不再继承这些字段或方法。开始时固定全部 kind 和每种记录的名称；私有分页只消费该清单，不存在的续页位置、枚举后消失的记录及最终目录清单变化均返回 `STORAGE_CONFLICT`。记录及 key 用 `O_NOFOLLOW` 打开、fstat 比对原 inode，并由描述符读取；读后复核文件身份及父目录，替换不被当成认证成功。不加锁、后台协议或读取兼容。现有非法格式/链接拒绝及错误脱敏保留，当前性仍是 `EFFECT_NOT_AUTHORIZED`。清理 inspection-only 死分支、空行和未合入候选的注释引用。
@@ -23,7 +27,7 @@
 
 硬边界是零写、原 AEAD、全枚举、错误脱敏、取消/当前性失效拒绝交付；不能配掉。不 mkdir、mint/chmod key、清 claims、创建 leases 或启动 Host/Runtime/队列/模型/恢复。不返回泛权限端口，不替换 Memory 的领域许可。Node 是已有 Host 实现；本次不增加槽或平台。App 配两个可信根与同步 `assertCurrent`，可传取消信号；人选择归档和处理错误的 UI 属 App。未接线的平台不可借用本入口宣称已认证。
 
-`assertCurrent` 必须同步、失效时抛出；异步回调明确拒绝。每个异步间隔后及最后成功交付前重新检查它与 signal，分页之间让出事件循环。取消是 `CANCELLED`，当前性拒绝是 `EFFECT_NOT_AUTHORIZED`，缺根是 `STORAGE_UNAVAILABLE`，坏封套/目录/残留 claim 是 `STORAGE_RECONCILE_REQUIRED`，非法记录 id 片段沿原 Host 返回 `STORAGE_KEY_INVALID`，密钥/认证失败是 `STORAGE_ENCRYPTION_UNAVAILABLE`。不带原异常、正文或绝对路径；finally 清理本操作持有的 key 和短暂明文，不保留活句柄。
+`assertCurrent` 必须同步、失效时抛出；异步回调明确拒绝。每个异步间隔后及最后成功交付前重新检查它与 signal，分页之间让出事件循环。取消是 `CANCELLED`，当前性拒绝是 `EFFECT_NOT_AUTHORIZED`，缺根是 `STORAGE_UNAVAILABLE`，坏封套/目录/残留 claim 或归档里的非法 kind/id 名称是 `STORAGE_RECONCILE_REQUIRED`；普通调用方非法键仍沿原 Host 返回 `STORAGE_KEY_INVALID`，密钥/认证失败是 `STORAGE_ENCRYPTION_UNAVAILABLE`。不带原异常、正文或绝对路径；finally 清理本操作持有的 key 和短暂明文，不保留活句柄。
 
 允许修改 Host Node reader/单次操作、`src/node.ts`、公开 API 快照、原 Host README/本 slice、公开 Node 定向测试和干净包消费者。本轮已授权普通提交、推送独立 feature 分支和创建上游 PR；不修改原 SDK #102，不合入或发布，不修改 Memory、App lifecycle/journal/publisher 或 Molis vendor，不接触真实 Home/凭据或调用模型。
 
