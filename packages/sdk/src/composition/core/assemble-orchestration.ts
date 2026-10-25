@@ -38,6 +38,7 @@ import { createRegistryStore } from "../../runtime/core/index.js";
 import { runAgentLoop } from "../../agent/core/index.js";
 import { createChildStartBarrier } from "./subagent-recovery.js";
 import { createContinuationDriver } from "./continuations.js";
+import { createContinuationMaterial } from "./session-injection.js";
 import { checkedAgainstParams } from "./checker-params.js";
 import { createParkedRuns } from "./run-parking.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
@@ -516,15 +517,7 @@ export function assembleDeliveryAndWaits(
     waits,
     // The wait's word goes into the session's next turn the way a subagent's report does: delivered, then taken in by
     // the session's own write entry (once per key).
-    material: async (session, key, text, from) => {
-      if ((await scope.runtime.sessions.open(session)) === undefined) {
-        throw createPrologueError("SESSION_NOT_ACTIVE", "The session that goes on from the wait is gone.");
-      }
-      const now = await clockMs();
-      const sent = delivery.send({ to: session, from: from ?? session, kind: "inject", body: text, idempotencyKey: key }, now);
-      const delivered = sent.state === "queued" ? delivery.markDelivered(sent.ref, now) : sent;
-      if (delivered.state === "delivered") await scope.runtime.acceptInjection({ envelope: delivered.ref, accepted: true });
-    },
+    material: createContinuationMaterial({ delivery, sessions: { open: ref => scope.runtime.sessions.open(ref) }, access: sessionAccess, clockMs }),
     // The subagents whose runs worked on a step, once they ended: their reports as the writeback words them, under its key.
     reportsOf: async (board, node) => {
       const step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);

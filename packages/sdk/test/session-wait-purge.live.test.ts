@@ -202,6 +202,106 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     expect(calls).toBe(0); expect(f.runtime.waits.get(one.wait.ref.id)).toBeUndefined();
   });
 
+  it.each(["purge", "shutdown"] as const)("late continuation material after %s cannot create an envelope", async ending => {
+    let starts = 0;
+    const f = await fixture({ collaborationHost: { admitDispatch: async () => ({ admit: true }),
+      startContinuation: async () => { starts++; return { refused: { code: "NO_MODEL" } }; } } });
+    const one = await waiting(f.runtime), neighbor = await waiting(f.runtime), gate = barrier(), clock = f.host.readClock.bind(f.host);
+    let hold = true;
+    f.host.readClock = async () => {
+      if (hold && new Error().stack?.includes("Object.material")) { hold = false; gate.enter(); await gate.held; }
+      return clock();
+    };
+    try {
+      await f.runtime.waits.continueEarly(one.wait.ref.id, Date.now()); await gate.entered;
+      if (ending === "purge") await one.owner.purge(one.preview); else await f.stop();
+      gate.release();
+      await vi.waitFor(() => expect(f.runtime.ledgerFailures.some(row => row.kind === "continuation-failed" && row.detail?.startsWith("continuation-push:"))).toBe(true));
+      expect(starts).toBe(0); expect(f.runtime.delivery.list({ to: one.owner.ref })).toEqual([]);
+      await f.stop();
+      const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: f.root }) }); runtimes.add(runtime);
+      if (ending === "purge") {
+        expect(await runtime.sessions.open(one.owner.ref)).toBeUndefined(); expect(runtime.delivery.list({ to: one.owner.ref })).toEqual([]);
+      }
+      expect(runtime.waits.get(neighbor.wait.ref.id)?.reason).toBe(BODY);
+    } finally { gate.release(); }
+  });
+
+  it.each(["delivered", "cancelled"] as const)("drains the real %s envelope write before purge can commit its barrier", async state => {
+    const f = await fixture(), one = await waiting(f.runtime), gate = barrier(), commit = f.host.storage.commit.bind(f.host.storage);
+    let hold = true, purged = false, lateWrites = 0;
+    const unsubscribe = f.runtime.delivery.subscribe(event => {
+      // A real synchronous listener can change the envelope after send queued its first write.
+      // The resulting markDelivered conflict must still drain both already queued changes.
+      if (state === "cancelled" && event.type === "sent") f.runtime.delivery.cancel(event.envelope.ref, undefined, Date.now());
+    });
+    f.host.storage.commit = async request => {
+      if (request.kind.endsWith("~envelopes")) {
+        if (purged) lateWrites++;
+        if (hold) { hold = false; gate.enter(); await gate.held; }
+      }
+      return commit(request);
+    };
+    try {
+      await f.runtime.waits.continueEarly(one.wait.ref.id, Date.now()); await gate.entered;
+      let finished = false;
+      const purge = one.owner.purge(one.preview).then(() => { purged = true; finished = true; });
+      // Real Node storage is synchronous beneath its Promise API. Let all runnable microtasks finish;
+      // only the held envelope commit may keep the Session lane occupied.
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(finished).toBe(false);
+      expect((await f.runtime.store.get({ kind: "sessions", id: one.owner.ref.id }))?.metadata.state).toBe("active");
+      gate.release(); await purge;
+      await vi.waitFor(() => expect(f.runtime.ledgerFailures.some(row => row.kind === "continuation-failed" && row.detail?.startsWith("continuation-push:"))).toBe(true));
+      const rows = (await f.runtime.store.list({ kind: "envelopes" })).records;
+      expect(rows).toHaveLength(1); expect(lateWrites).toBe(0); expect(f.runtime.waits.get(one.wait.ref.id)).toBeUndefined();
+      expect(f.runtime.delivery.list({ to: one.owner.ref })[0]?.state).toBe(state);
+      await f.stop();
+      const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: f.root }) }); runtimes.add(runtime);
+      expect(await runtime.sessions.open(one.owner.ref)).toBeUndefined();
+      expect((await runtime.store.list({ kind: "envelopes" })).records).toEqual(rows);
+    } finally { gate.release(); unsubscribe(); }
+  });
+
+  it("does not complete or rewrite delivery after injection awaited across purge", async () => {
+    const f = await fixture(), one = await waiting(f.runtime), gate = barrier(), open = f.runtime.sessions.open.bind(f.runtime.sessions);
+    const intercepted = vi.spyOn(f.runtime.sessions, "open").mockImplementation(async ref => {
+      const session = await open(ref);
+      if (session?.ref.id === one.owner.ref.id) {
+        const accept = session.acceptInjected.bind(session);
+        vi.spyOn(session, "acceptInjected").mockImplementation(async input => { const receipt = await accept(input); gate.enter(); await gate.held; return receipt; });
+      }
+      return session;
+    });
+    try {
+      await f.runtime.waits.continueEarly(one.wait.ref.id, Date.now()); await gate.entered;
+      const preview = await one.owner.previewPurge(); await one.owner.purge(preview);
+      const rows = (await f.runtime.store.list({ kind: "envelopes" })).records;
+      expect(f.runtime.delivery.list({ to: one.owner.ref })[0]?.state).toBe("accepted");
+      gate.release();
+      await vi.waitFor(() => expect(f.runtime.ledgerFailures.some(row => row.kind === "continuation-failed" && row.detail?.startsWith("continuation-push:"))).toBe(true));
+      expect(f.runtime.delivery.list({ to: one.owner.ref })[0]?.state).toBe("accepted");
+      expect((await f.runtime.store.list({ kind: "envelopes" })).records).toEqual(rows);
+      expect((await f.runtime.store.get({ kind: "sessions", id: one.owner.ref.id }))?.hasSecureBody).toBe(false);
+    } finally { gate.release(); intercepted.mockRestore(); }
+  });
+
+  it("delivers live continuation material and lets the App callback reenter its Session", async () => {
+    let starts = 0;
+    const f = await fixture({ collaborationHost: { admitDispatch: async () => ({ admit: true }), startContinuation: async input => {
+      starts++;
+      const session = (await f.runtime.sessions.open(input.continuation.target.session))!;
+      expect((await session.pendingInjections())[0]?.text).toContain(BODY);
+      await session.appendEntry({ key: "callback", data: { ok: true } });
+      return { refused: { code: "NO_MODEL" } };
+    } } });
+    const one = await waiting(f.runtime);
+    await f.runtime.waits.continueEarly(one.wait.ref.id, Date.now());
+    await vi.waitFor(() => expect(f.runtime.boards.get(one.board.ref).nodes[0]?.continuation?.state).toBe("blocked"));
+    expect(starts).toBe(1); expect((await one.owner.entries()).some(entry => entry.key === "callback")).toBe(true);
+    expect(f.runtime.delivery.list({ to: one.owner.ref })[0]?.state).toBe("completed");
+  });
+
   it("rejects an invalid exact Run identity before arming the real board", async () => {
     const f = await fixture();
     const one = await waiting(f.runtime, undefined, false, async request => {
