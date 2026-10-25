@@ -27,13 +27,20 @@ export class NodeStorageInspection {
     this.keyRoot = rootDirectory(keyRoot, true);
     try {
       this.records = directoryIdentity(join(this.root.path, "records"));
+      const archivedSegment = (value: string, field: "kind" | "id"): string => {
+        try { return assertStorageSegment(value, field); }
+        catch (error) {
+          if (!isPrologueError(error) || error.code !== "STORAGE_KEY_INVALID") throw error;
+          throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The inspected store has an invalid kind or record name.");
+        }
+      };
       for (const kind of this.names(this.records)) {
-        assertStorageSegment(kind, "kind");
+        archivedSegment(kind, "kind");
         const directory = directoryIdentity(join(this.records.path, kind));
         if (directory.identity === undefined) storageChanged();
         const names = this.names(directory);
         if (names.some(name => !name.endsWith(".json"))) throw new Error();
-        const ids = names.map(name => assertStorageSegment(name.slice(0, -5), "id"));
+        const ids = names.map(name => archivedSegment(name.slice(0, -5), "id"));
         this.kinds.set(kind, { directory, names, ids });
       }
       assertDirectories([this.root, this.records]);

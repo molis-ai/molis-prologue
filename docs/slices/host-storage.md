@@ -7,13 +7,19 @@
 
 ## Node 离线全库密封认证（C2-SDK-INSPECT）
 
+**2026-10-25 合入主线 #105。** 本轮合并准确主线 `e3712b2351a72824212cb5b84206710063d318fb`，保留以下恢复维护与全库认证合同。增量仅将认证清单中的非法归档名称归为不可认证数据；固定 App kind、metadata 持久化快照、existing-only CAS 和 Memory 授权不变。验收使用 NSV-11、原全库认证/竞态及恢复 inspection/maintenance 公开路径，再跑原完整 `pnpm quality` 与准确 e371 基底棘轮；不改质量门或消费 App/vendor。下文各轮已有证据保持其原提交范围。
+
 **2026-10-25 与 Memory 恢复维护的合并边界。** `f1753ec8` 的单次全库认证与 Memory 恢复读取/维护同时保留。普通 NodeStorageReader 仍没有关闭或枚举生命周期；离线恢复在 Host 内注入 existing-only 读取边界，独占既有 key、严格封套、目录及自有 claim 判断，关闭只作用于这个离线对象。普通/离线共用分页、投影、解密缓冲清零及同一个 NodeStorage CAS 写入算法，不复制存储实现。全库认证继续独立持有冻结清单、原 keyRoot 和最终 inode/current 检查，不能拿它替代 Memory 的管理授权。
 
 两类用途的封套形状共用 Host 校验，但恢复读取额外拒绝带密文的墓碑；全库认证仍认证合法 retained-cipher tombstone。恢复 reader 仅按主人读取请求检查既有文件；maintenance 可放行本实例取得的 claim，其余 claim 仍拒绝，不采用全库只读清单阻止它自己的明确写入。打开/关闭都不 mkdir、不 mint/chmod key、不清旧 claim；新增读取边界复用现严格描述符工具。无新公开协议、配置、锁、状态库或后台恢复。合并验收保留两组公开消费者、普通存储/分页/跨进程 CAS，以及全部 recovery inspection/maintenance 直接影响面；最终质量与 App repin 由统筹完成。
 
 维护每次 I/O 仍固定并复核当次目录身份；跨维护命令只固定 root 的 inode/设备/模式，不把明确创建 records 目录导致的 nlink 变化当成换根。全库零写认证的原完整目录检查不放宽。真实既有 key/空 records 的首次显式 App commit 验证此差异，不能用只读认证的冻结目录状态阻断自己的合法写入。
 
-本次合并局部验证：Node 24.14.0 / pnpm 11.9.0，两个主线公开消费者 NSV-01–10、原恢复入口、普通存储/分页/跨进程 CAS/metadata 与结构/公开面共 14 文件 159 项通过。随后补充首次显式建 records 的红例，修正维护跨命令 root nlink 判断后，4 个直接恢复文件 83 项通过（含 App storage 26 项、同内容换根拒绝）；其余文件代码路径未改，最终各文件有效结果合计 161 项，不称同一批首次全绿。类型、FIFO build、生成双方并集 API、父 `3c08f9d2` 棘轮与 370 活文档链接通过。曾尝试磁盘满 suite，但 hdiutil attach 在沙箱报设备未配置，2 项未执行，原失败日志保留，不放宽断言。未运行本合并产物的全量 quality、干净安装、真实 Home、付费模型、浏览器或消费 App 全旅程；最终独审、质量及 repin 由统筹接续。
+f175 合并的局部验证：Node 24.14.0 / pnpm 11.9.0，两个主线公开消费者 NSV-01–10、原恢复入口、普通存储/分页/跨进程 CAS/metadata 与结构/公开面共 14 文件 159 项通过。随后补充首次显式建 records 的红例，修正维护跨命令 root nlink 判断后，4 个直接恢复文件 83 项通过（含 App storage 26 项、同内容换根拒绝）；其余文件代码路径未改，最终各文件有效结果合计 161 项，不称同一批首次全绿。类型、FIFO build、生成双方并集 API、父 `3c08f9d2` 棘轮与 370 活文档链接通过。曾尝试磁盘满 suite，但 hdiutil attach 在沙箱报设备未配置，2 项未执行，原失败日志保留，不放宽断言。未运行本合并产物的全量 quality、干净安装、真实 Home、付费模型、浏览器或消费 App 全旅程；最终独审、质量及 repin 由统筹接续。
+
+2026-10-25 #104 事后 FIRST 建议 1：从实际 main `f1753ec8fa2cbca45667e60e101b93702acc6640` 单独修复归档名称的错误归属。构造 inspection 清单时，不安全 kind/id 来自已存磁盘内容，属于不可认证数据，应返回 `STORAGE_RECONCILE_REQUIRED`；普通调用方传非法参数仍沿 `STORAGE_KEY_INVALID`。仅在该构造路径的片段校验处归一化 `STORAGE_KEY_INVALID`，其余错误继续原路径，不宽泛吞掉 PrologueError，检查期间变化仍是 `STORAGE_CONFLICT`，key/root 分类不变。沿用本 Host 合同、公开 Node 入口和零写/脱敏/恢复约束；没有新增配置或平台，双读优化与 Windows 支持不在此题，bridge/过渡包和 Molis vendor 完全不动。
+
+NSV-11 验收：在临时真实归档中分别把合法 kind 目录、合法 id 文件改成不安全名称，公开认证明确拒绝 RECONCILE，两根含原 key 的内容/模式/身份均零额外写，错误不泄露路径或正文；名称修复后可正常认证。普通 get/list 的非法参数仍拒绝 KEY_INVALID，缺原根/坏 key 仍保持原分类。新负例先在与 main 完整树相同的已建 #104 公共 Node 入口证明旧错误码，再在新头通过；原竞态消费者证明 CONFLICT 未被改写。仅为这项差异做共享槽 build、类型/API/ratchet及定向公开 Node 验证，保留现有 #104 有效范围，不重 full、打包或改旧限时。
 
 2026-10-25 首评后续：#103 已以实际合并提交 `dcaa982ad1d6cb1210e603205be3430dd8c615ec` 进入 main，完整树与已审 `513237d2` 一致。以下五组维护另起窄分支，目标是上游功能可用及可审源码；不替代 Molis 的兼容、vendor 和恢复验收。沿用本合同，不改公开 API、Memory 或普通 Host 的加密游标/cost。
 
@@ -31,7 +37,7 @@
 
 硬边界是零写、原 AEAD、全枚举、错误脱敏、取消/当前性失效拒绝交付；不能配掉。不 mkdir、mint/chmod key、清 claims、创建 leases 或启动 Host/Runtime/队列/模型/恢复。不返回泛权限端口，不替换 Memory 的领域许可。Node 是已有 Host 实现；本次不增加槽或平台。App 配两个可信根与同步 `assertCurrent`，可传取消信号；人选择归档和处理错误的 UI 属 App。未接线的平台不可借用本入口宣称已认证。
 
-`assertCurrent` 必须同步、失效时抛出；异步回调明确拒绝。每个异步间隔后及最后成功交付前重新检查它与 signal，分页之间让出事件循环。取消是 `CANCELLED`，当前性拒绝是 `EFFECT_NOT_AUTHORIZED`，缺根是 `STORAGE_UNAVAILABLE`，坏封套/目录/残留 claim 是 `STORAGE_RECONCILE_REQUIRED`，非法记录 id 片段沿原 Host 返回 `STORAGE_KEY_INVALID`，密钥/认证失败是 `STORAGE_ENCRYPTION_UNAVAILABLE`。不带原异常、正文或绝对路径；finally 清理本操作持有的 key 和短暂明文，不保留活句柄。
+`assertCurrent` 必须同步、失效时抛出；异步回调明确拒绝。每个异步间隔后及最后成功交付前重新检查它与 signal，分页之间让出事件循环。取消是 `CANCELLED`，当前性拒绝是 `EFFECT_NOT_AUTHORIZED`，缺根是 `STORAGE_UNAVAILABLE`，坏封套/目录/残留 claim 或归档里的非法 kind/id 名称是 `STORAGE_RECONCILE_REQUIRED`；普通调用方非法键仍沿原 Host 返回 `STORAGE_KEY_INVALID`，密钥/认证失败是 `STORAGE_ENCRYPTION_UNAVAILABLE`。不带原异常、正文或绝对路径；finally 清理本操作持有的 key 和短暂明文，不保留活句柄。
 
 允许修改 Host Node reader/单次操作、`src/node.ts`、公开 API 快照、原 Host README/本 slice、公开 Node 定向测试和干净包消费者。本轮已授权普通提交、推送独立 feature 分支和创建上游 PR；不修改原 SDK #102，不合入或发布，不修改 Memory、App lifecycle/journal/publisher 或 Molis vendor，不接触真实 Home/凭据或调用模型。
 
