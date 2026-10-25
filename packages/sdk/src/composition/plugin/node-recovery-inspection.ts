@@ -5,10 +5,12 @@ import { NodeExistingStorage } from "../../host/plugin/node-storage-existing.js"
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
 import { createScopedStorageReader, createRegistryReader } from "../../runtime/core/index.js";
 import { createSessionRecoveryInspection, type SessionInspection, type SessionTerminationPage } from "../../session/core/index.js";
-import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
+import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection, createMemoryPurgeCoverage,
   type MemoryAuthority, type MemoryCallerContext, type MemoryPolicyConfig, type MemoryScope,
-  type MemoryRecoveryInput, type MemoryInspection, type MemoryScopedPurgePreviewInput, type MemoryPurgePreviewPage,
+  type MemoryRecoveryInput, type MemoryInspection, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage,
+  type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage, type MemorySessionPurgeSelection,
   type MemoryAdoptionCleanupInput, type MemoryAdoptionCleanupPage } from "../../memory/core/index.js";
+import { recoveryPurgeAuthority } from "./node-recovery-purge-authority.js";
 
 export interface NodeRecoveryInspectionInput {
   readonly storageRoot: string;
@@ -22,6 +24,8 @@ export interface NodeRecoveryInspectionInput {
     readonly context: MemoryCallerContext;
     readonly authority: MemoryAuthority;
     readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+    /** Original App selections, frozen at open; independent purge-inspection authority is still required. */
+    readonly purgeSelections?: readonly MemorySessionPurgeSelection[];
   };
 }
 export interface NodeRecoveryInspection {
@@ -29,7 +33,8 @@ export interface NodeRecoveryInspection {
   sessionTerminations(input: { readonly limit?: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<SessionTerminationPage>;
   inspectSession(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<SessionInspection>;
   inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
-  previewMemoryPurge(input: MemoryScopedPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
+  previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
+  verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
   previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
   close(): Promise<void>;
 }
@@ -59,11 +64,16 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
   const context = structuredClone(input.memory.context);
   if (context?.purpose !== "management") throw denied();
   const supplied = input.memory.authority;
+  const own = (identity: { readonly scope: MemoryScope; readonly owner: string }) => {
+    if (!identity || !scopes.some(one => one.scope === identity.scope && one.owner === identity.owner)) throw denied();
+  };
+  const entryAuthorize = supplied.authorize.bind(supplied);
   const authority: MemoryAuthority = {
-    authorize: supplied.authorize.bind(supplied),
+    authorize: async requests => { for (const request of requests) own(request.target); return entryAuthorize(requests); },
     ...(supplied.assertCurrent === undefined ? {} : { assertCurrent: supplied.assertCurrent.bind(supplied) }),
     ...(supplied.authorizeManagement === undefined ? {} : { authorizeManagement: supplied.authorizeManagement.bind(supplied) }),
     ...(supplied.authorizeAdoption === undefined ? {} : { authorizeAdoption: supplied.authorizeAdoption.bind(supplied) }),
+    ...recoveryPurgeAuthority(supplied, scopes, input.memory.purgeSelections, current),
   };
   const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId,
     extractorAvailable: false, promotionAvailable: false, undoAvailable: false,
@@ -71,9 +81,6 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
   let sessions: ReturnType<typeof createSessionRecoveryInspection>;
   const baseAccess = createMemoryAccess({ appId: app.appId, context, authority, policy, now: async () => readNodeClock().wallTimeMs,
     sessionState: ref => sessions.state(ref) });
-  const own = (identity: { readonly scope: MemoryScope; readonly owner: string }) => {
-    if (!identity || !scopes.some(one => one.scope === identity.scope && one.owner === identity.owner)) throw denied();
-  };
   const access = { ...baseAccess,
     async authorizeManagement(request: Parameters<typeof baseAccess.authorizeManagement>[0]) {
       own(request); await baseAccess.authorizeAdoption({ scopes });
@@ -89,8 +96,9 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
   const reader = { get: node.get.bind(node), list: node.list.bind(node), readSecure: node.readSecure.bind(node) };
   const store = createScopedStorageReader(reader, { app, ...nodeHostIdentity(app.appId) });
   sessions = createSessionRecoveryInspection(store);
-  const memory = createMemoryRecoveryInspection({ appId: app.appId, access,
-    memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) });
+  const registries = { memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) };
+  const memory = createMemoryRecoveryInspection({ appId: app.appId, access, ...registries });
+  const coverage = createMemoryPurgeCoverage(registries);
   const pending = new Set<Promise<unknown>>();
   let closing: Promise<void> | undefined;
   const perform = <T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, finalAuthorization = true, verify?: (value: T) => Promise<void>): Promise<T> => {
@@ -117,12 +125,16 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     async sessionTerminations(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessions.terminations({ ...fixed, signal }), true, result => result.verify())).value; },
     async inspectSession(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessions.inspect({ ...fixed, signal }), true, result => result.verify())).value; },
     async inspectMemory(request) { const fixed = snapshot(request); own(fixed.identity); return perform(fixed.signal, signal => memory.inspect({ ...fixed, signal }), false); },
-    async previewMemoryPurge(request) { const fixed = snapshot(request); own(fixed); return perform(fixed.signal, signal => memory.preview({ ...fixed, signal }), false); },
+    async previewMemoryPurge(request) { const fixed = snapshot(request); if (!("selection" in fixed)) own(fixed);
+      return perform(fixed.signal, signal => memory.preview({ ...fixed, signal }), false); },
+    async verifyPurgeCoverage(request) { const fixed = snapshot(request);
+      return perform(fixed.signal, signal => coverage({ ...fixed, signal }, access), false); },
     async previewAdoptionCleanup(request) { const fixed = snapshot(request); own(fixed); return perform(fixed.signal, signal => memory.cleanup({ ...fixed, signal }), false); },
     close() {
       if (!closing) {
         stop.abort();
-        closing = (async () => { await Promise.allSettled([...pending]); existing.close(); })();
+        closing = (async () => { await Promise.allSettled([...pending]); existing.close(); })()
+          .catch(error => { closing = undefined; throw error; });
       }
       return closing;
     },

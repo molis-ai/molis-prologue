@@ -3454,7 +3454,8 @@ export interface NodeRecoveryInspection {
         readonly signal?: AbortSignal;
     }): Promise<SessionInspection>;
     inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
-    previewMemoryPurge(input: MemoryScopedPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
+    previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
+    verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
     previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
     close(): Promise<void>;
 }
@@ -3473,6 +3474,7 @@ export interface NodeRecoveryInspectionInput {
             readonly scope: MemoryScope;
             readonly owner: string;
         }[];
+        readonly purgeSelections?: readonly MemorySessionPurgeSelection[];
     };
 }
 
@@ -3484,10 +3486,12 @@ export interface NodeRecoveryMaintenance {
     readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
     adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
     verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
+    verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
     previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
     purgeMemory(input: MemoryRecoveryInput & {
         readonly expectedVersion: number;
         readonly operationId: string;
+        readonly selection?: MemorySessionPurgeSelection;
     }): Promise<void>;
     purgeSession(input: {
         readonly ref: ExactRef<"session">;

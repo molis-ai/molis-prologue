@@ -9,9 +9,11 @@ import { createSessionLifecycle, createSessionRecoveryInspection, purgeSession, 
 import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAccess, type MemoryAuthority, type MemoryAdoptionInput, type MemoryAdoptionPage,
   type MemoryAdoptionCleanupInput, type MemoryAdoptionCleanupPage,
-  type MemoryAdoptionVerificationInput, type MemoryAdoptionVerification, type MemoryRecoveryInput } from "../../memory/core/index.js";
+  type MemoryAdoptionVerificationInput, type MemoryAdoptionVerification, type MemoryRecoveryInput,
+  type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage, type MemorySessionPurgeSelection } from "../../memory/core/index.js";
 import { assembleMemoryOwners } from "../core/memory-owners.js";
 import type { NodeRecoveryInspectionInput } from "./node-recovery-inspection.js";
+import { recoveryPurgeAuthority } from "./node-recovery-purge-authority.js";
 
 export interface NodeRecoveryMaintenanceInput {
   readonly storageRoot: string;
@@ -29,8 +31,10 @@ export interface NodeRecoveryMaintenance {
   readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
   adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
   verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
+  verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
   previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
-  purgeMemory(input: MemoryRecoveryInput & { readonly expectedVersion: number; readonly operationId: string }): Promise<void>;
+  purgeMemory(input: MemoryRecoveryInput & { readonly expectedVersion: number; readonly operationId: string;
+    readonly selection?: MemorySessionPurgeSelection }): Promise<void>;
   purgeSession(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<SessionPurgeReceipt>;
   close(): Promise<void>;
 }
@@ -68,7 +72,8 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
   const authority: MemoryAuthority = { authorize: supplied.authorize.bind(supplied),
     ...(supplied.assertCurrent === undefined ? {} : { assertCurrent: supplied.assertCurrent.bind(supplied) }),
     ...(supplied.authorizeManagement === undefined ? {} : { authorizeManagement: supplied.authorizeManagement.bind(supplied) }),
-    ...(supplied.authorizeAdoption === undefined ? {} : { authorizeAdoption: supplied.authorizeAdoption.bind(supplied) }) };
+    ...(supplied.authorizeAdoption === undefined ? {} : { authorizeAdoption: supplied.authorizeAdoption.bind(supplied) }),
+    ...recoveryPurgeAuthority(supplied, scopes, input.memory.purgeSelections, current) };
   const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId,
     extractorAvailable: false, promotionAvailable: false, undoAvailable: false, recallAlgorithms: ["keyword"],
     enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"] });
@@ -147,20 +152,28 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     },
     async verifyAdoption(request) { const fixed = snapshot(request); for (const one of fixed.scopes) own(one);
       return perform(fixed.signal, (access, signal) => owners.verifyAdoption({ ...fixed, signal }, access)); },
+    async verifyPurgeCoverage(request) { const fixed = snapshot(request);
+      return perform(fixed.signal, (access, signal) => owners.verifyPurgeCoverage({ ...fixed, signal }, access)); },
     async previewAdoptionCleanup(request) { const fixed = snapshot(request); own(fixed);
       return perform(fixed.signal, (access, signal) => (fixed.kind === "memory" ? owners.memoryOwner : owners.candidateOwner).previewAdoptionCleanup({ ...fixed, signal }, access)); },
     async purgeMemory(request) { const fixed = snapshot(request); own(fixed.identity);
       return perform(fixed.signal, async (access, signal) => {
         const inspector = memoryInspector(access), exact = { ref: fixed.ref, identity: fixed.identity, signal };
-        if ((await inspector.inspect(exact)).state === "absent") throw createPrologueError("STORAGE_NOT_FOUND", "Absence does not prove that this maintenance decision completed.");
-        const options = { expectedVersion: fixed.expectedVersion, operationId: fixed.operationId, identity: fixed.identity, signal };
+        // A selected purge's original owner checks its independent grant before reading any target.
+        if (fixed.selection === undefined && (await inspector.inspect(exact)).state === "absent")
+          throw createPrologueError("STORAGE_NOT_FOUND", "Absence does not prove that this maintenance decision completed.");
+        const options = { expectedVersion: fixed.expectedVersion, operationId: fixed.operationId, identity: fixed.identity, signal,
+          ...(fixed.selection === undefined ? {} : { selection: fixed.selection }) };
         if (fixed.ref.kind === "memory") await owners.memoryOwner.bind(access).purge(fixed.ref, options);
         else await owners.candidateOwner.bind(access).purge(fixed.ref, options);
         if ((await inspector.inspect(exact)).state !== "cleared") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The maintenance deletion has no canonical completion.");
+        if (fixed.selection !== undefined) authority.assertPurgeInspectionCurrent?.(structuredClone({ appId: app.appId, context, purpose: "session-purge",
+          selection: fixed.selection, ref: fixed.ref, identity: fixed.identity, expectedVersion: fixed.expectedVersion, operationId: fixed.operationId }));
       }); },
     async purgeSession(request) { const fixed = snapshot(request), ref = validateExactRef(fixed.ref, "session"), decision = decisions.get(ref.id);
       if (ref.revision !== 1 || decision === undefined) throw denied();
       return perform(fixed.signal, (_access, signal) => purgeSession({ store, lifecycle, assertMutable: () => current(signal) }, decision)); },
-    close() { if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store.close(); existing.close(); })(); } return closing; },
+    close() { if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store.close(); existing.close(); })()
+      .catch(error => { closing = undefined; throw error; }); } return closing; },
   } satisfies NodeRecoveryMaintenance);
 }

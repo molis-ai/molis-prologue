@@ -1,7 +1,7 @@
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntime, createPrologueError, type MemoryAuthority, type Runtime } from "../src/index.js";
 import { createNodeHost, openNodeRecoveryInspection, type NodeRecoveryInspection } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
@@ -48,6 +48,41 @@ function barrier() {
 }
 
 describe("offline recovery inspection through public Node entry points", () => {
+  it("retries the same failed key cleanup after pending work settles without reopening the handle", async () => {
+    const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Retained across close failure", origin: "person" });
+    await f.stop(); const before = bytes(f.root), gate = barrier(); let hold = false;
+    const authority = { ...f.options.memory.authority, authorizeAdoption: async () => {
+      if (hold) { gate.enter(); await gate.held; } return true;
+    } };
+    const source = await open({ ...f.options, memory: { ...f.options.memory, authority } });
+    hold = true;
+    const pending = source.inspectMemory({ ref: entry.ref, identity: OWNER });
+    const rejected = expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+    await gate.entered;
+    const fill = Buffer.prototype.fill, failure = new Error("one key disposal failure");
+    let key: Buffer | undefined, disposals = 0;
+    const fault = vi.spyOn(Buffer.prototype, "fill").mockImplementation(function(this: Buffer, ...args: unknown[]) {
+      if (args[0] === 0) {
+        disposals++;
+        if (key === undefined) { key = this; throw failure; }
+        expect(this === key).toBe(true);
+      }
+      return Reflect.apply(fill, this, args);
+    });
+    try {
+      const closing = source.close(), failed = expect(closing).rejects.toBe(failure);
+      await Promise.resolve(); expect(disposals).toBe(0);
+      gate.release(); await rejected; await failed;
+      expect(disposals).toBe(1);
+      await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: expect.stringMatching(/^(CANCELLED|RUNTIME_NOT_READY)$/) });
+      await source.close(); await source.close();
+      expect(disposals).toBe(2); expect(key?.byteLength).toBe(32);
+      expect(key?.every(byte => byte === 0)).toBe(true);
+      await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+      expect(bytes(f.root)).toEqual(before);
+    } finally { gate.release(); fault.mockRestore(); }
+  });
+
   it.each(["present", "absent", "purged", "termination-unselected", "termination-empty"] as const)("rejects %s changed during outer final authorization", async mode => {
     const f = await ready(); await f.runtime.memory.write({ ...OWNER, text: "Nonempty store", origin: "person" });
     const session = mode === "termination-empty" ? undefined : await f.runtime.sessions.create();

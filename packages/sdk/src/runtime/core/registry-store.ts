@@ -348,7 +348,7 @@ async function listRegistryRows<T>(input: { readonly store: ScopedStorage; reado
 }
 
 /** Whole-App metadata coverage. No secure content is read by this maintenance port. */
-async function scanRegistryIdentities(input: { readonly store: ScopedStorage; readonly kind: string },
+async function scanRegistryIdentities(input: { readonly store: ScopedStorageReader; readonly kind: string },
   { limit, cursor, signal }: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw createPrologueError("STORAGE_KEY_INVALID", "A registry scan needs a limit from 1 to 1000.");
   const check = () => { if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry scan was cancelled."); };
@@ -529,6 +529,7 @@ export function createRegistryStore<T>(input: {
 /** Read-only assembly reuses canonical registry decoding; no mutation owner is constructed. */
 export function createRegistryReader<T>(input: { readonly store: ScopedStorageReader; readonly kind: string }) {
   return {
+    scanIdentities: (query: Parameters<typeof scanRegistryIdentities>[1]) => scanRegistryIdentities(input, query),
     get: (scope: RegistryScope, id: string, version: number) =>
       readRegistryRow<T>(input.store, input.kind, registryRecordId(scope, id, version), scopeKey(scope)),
     scanValidated: (scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }) =>
