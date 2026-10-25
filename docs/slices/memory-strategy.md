@@ -12,9 +12,11 @@ Session 选择只认严格 canonical sessionRef，包含 raw、missing/purged Se
 
 所有页保留原扫描后最终授权、metadata page.verify 和最后同步 current；外层不能在页复核后新增未经复核的异步授权窗口。覆盖 metadata 空页、已清条目、未选条目的末次等待变化；变化拒绝并由调用方重新开始，不能用后一页抹掉 earlier partial。打开与关闭不运行恢复/接续，纯读取零写；明确 purge 只进原 owner/Host CAS。close 阻断新操作并等在途结束，取消/撤权后不交付旧结果；已提交副作用按原决定对账，不宣称回滚。
 
-当前必须的是以上公开窄接缝；原 raw/unindexed Session 父子关系事实另核已有公开 owner，确需新只读能力先补合同，本刀不伪造 App Index 或关系。无新 package/module/slot/Host协议/表/registry/锁/通用 Runtime。权限、原选择和CAS不可配；Node Host沿原口，App提供策略、范围、原选择和当前许可，用户确认留在App，分页限额沿现Memory配置。
+当前必须的是以上公开窄接缝。完整可信的同 Home、同历史 T1 Catalog 原计划已固定 raw/unindexed Session 的 parent_run、owner 与拓扑关系；消费 App 只将原选集与 T0 exactRef、当前 preview/CAS、Index 存在性及固定 owner 求交，不按 T0 当前图扩选。恢复原删除不额外要求旧 T0 parent 已 terminal，也不启动旧 pending Run；SDK inspectSession preview 本身不承诺拒绝历史 pending。没有可信 Catalog/Index 原关系的独立 raw Session 终止事实仍为 unknown，不能猜 owner。本刀不新增关系分页、terminal 读口或伪造 App Index。无新 package/module/slot/Host协议/表/registry/锁/通用 Runtime。权限、原选择和CAS不可配；Node Host沿原口，App提供策略、范围、原选择和当前许可，用户确认留在App，分页限额沿现Memory配置。
 
-允许路径：composition/plugin/node-recovery-* 与必要同职责接线、composition/core/memory-owners、memory/core 原 recovery-inspection/purge-preview/purge-selection/access/index 类型与Port、node及现Memory公开出口，相关模块README、本合同、生成API快照及直接真实Node测试。原算法尽量不动，不改App/vendor/质量门。验证：真实非空隔离Node的coverage所有页/未知owner/坏header/shape/无权限零扫描；两类selected原件在active/archived/purged/missing Session下发现与删除、source-only保持、旧scoped回归；原决定重试/cleared与absent/CAS/未决候选；最后授权等待撤权/取消/close/输入篡改和metadata空页/cleared/未选变化；读取与未选全文件字节保持。随后原types/build/API、准确基底ratchet、干净安装公开消费者和完整quality，构建遵守统筹FIFO。未完成这些之前不宣称可交付；SDK工程证据不替代App完整MEM-40或用户验收。
+允许路径：composition/plugin/node-recovery-* 与必要同职责接线、composition/core/memory-owners、memory/core 原 recovery-inspection/purge-preview/purge-selection/access/index 类型与Port、runtime/core/registry-store 原 scanIdentities 的只读依赖与 RegistryReader 接线、node及现Memory公开出口，相关模块README、本合同、生成API快照及直接真实Node测试。原算法尽量不动，不改App/vendor/质量门。验证：真实非空隔离Node的coverage所有页/未知owner/坏header/shape/无权限零扫描；两类selected原件在active/archived/purged/missing Session下发现与删除、source-only保持、旧scoped回归；原决定重试/cleared与absent/CAS/未决候选；最后授权等待撤权/取消/close/输入篡改和metadata空页/cleared/未选变化；读取与未选全文件字节保持。随后原types/build/API、准确基底ratchet、干净安装公开消费者和完整quality，构建遵守统筹FIFO。未完成这些之前不宣称可交付；SDK工程证据不替代App完整MEM-40或用户验收。
+
+本次冷接缝的本地工程验证：固定 Node 24.14.0 / pnpm 11.9.0，完整原 quality 的类型、build、API、精确 `0ff107a616efd88e4e489727cf6f2b00581992a7` 棘轮、370 份文档链接、门禁自测、70 文件 723 项、原干净消费者与 Cargo fmt/clippy 通过；另 6 文件 137 项恢复影响面通过，其中新增冷入口 23 项。独立安装的公开包另实跑无正文 selection、两种冷 handle 的 coverage、原完整 tuple 重开与未选原件保留。首轮缺 dist 的两项夹具失败、固定 PATH 缺 Cargo 的中断及后续补齐记录均保留，未作通过证据。未运行外部模型、浏览器、真实 Home 或 App MEM-40 完整恢复；这些 SDK 证据不替代消费 App 接线和用户验收。
 
 ## 单 Session 清除与 owner 归属覆盖
 
