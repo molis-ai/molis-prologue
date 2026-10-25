@@ -2,7 +2,7 @@ import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPrologueError, createRuntime, type MemoryAuthority, type Runtime } from "../src/index.js";
 import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance,
   type NodeRecoveryMaintenance, type NodeRecoveryMaintenanceInput } from "../src/node.js";
@@ -43,6 +43,42 @@ function barrier() {
 }
 
 describe("Node recovery maintenance uses only the selected original owners", () => {
+  it("retries the same failed key cleanup after pending work settles without reopening the handle", async () => {
+    const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Retained across close failure", origin: "person" });
+    await f.stop(); const before = bytes(f.root), gate = barrier(); let hold = false;
+    const authority = { ...f.options.memory.authority, authorizeAdoption: async () => {
+      if (hold) { gate.enter(); await gate.held; } return true;
+    } };
+    const source = await open({ ...f.options, memory: { ...f.options.memory, authority } });
+    hold = true;
+    const pending = source.verifyAdoption({ scopes: [OWNER] });
+    const rejected = expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+    await gate.entered;
+    const fill = Buffer.prototype.fill, failure = new Error("one key disposal failure");
+    let key: Buffer | undefined, disposals = 0;
+    const fault = vi.spyOn(Buffer.prototype, "fill").mockImplementation(function(this: Buffer, ...args: Parameters<Buffer["fill"]>) {
+      if (args[0] === 0) {
+        disposals++;
+        if (key === undefined) { key = this; throw failure; }
+        expect(this === key).toBe(true);
+      }
+      return Reflect.apply(fill, this, args);
+    });
+    try {
+      const closing = source.close(), failed = expect(closing).rejects.toBe(failure);
+      await Promise.resolve(); expect(disposals).toBe(0);
+      gate.release(); await rejected; await failed;
+      expect(disposals).toBe(1);
+      await expect(source.verifyAdoption({ scopes: [OWNER] })).rejects.toMatchObject({ code: expect.stringMatching(/^(CANCELLED|RUNTIME_NOT_READY)$/) });
+      await expect(source.purgeMemory({ ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "closed" })).rejects.toMatchObject({ code: expect.stringMatching(/^(CANCELLED|RUNTIME_NOT_READY)$/) });
+      await source.close(); await source.close();
+      expect(disposals).toBe(2); expect(key?.byteLength).toBe(32);
+      expect(key?.every(byte => byte === 0)).toBe(true);
+      await expect(source.verifyAdoption({ scopes: [OWNER] })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+      expect(bytes(f.root)).toEqual(before);
+    } finally { gate.release(); fault.mockRestore(); }
+  });
+
   it("does not activate an unselected dispatch or expired queue during open, selected purges or close", async () => {
     const f = await ready(), retained = await f.runtime.sessions.create(), selected = await f.runtime.sessions.create();
     await retained.appendEntry({ key: "retain", data: "Original unselected Session" });

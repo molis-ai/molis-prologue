@@ -173,6 +173,7 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     async purgeSession(request) { const fixed = snapshot(request), ref = validateExactRef(fixed.ref, "session"), decision = decisions.get(ref.id);
       if (ref.revision !== 1 || decision === undefined) throw denied();
       return perform(fixed.signal, (_access, signal) => purgeSession({ store, lifecycle, assertMutable: () => current(signal) }, decision)); },
-    close() { if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store.close(); existing.close(); })(); } return closing; },
+    close() { if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store.close(); existing.close(); })()
+      .catch(error => { closing = undefined; throw error; }); } return closing; },
   } satisfies NodeRecoveryMaintenance);
 }

@@ -133,7 +133,8 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     close() {
       if (!closing) {
         stop.abort();
-        closing = (async () => { await Promise.allSettled([...pending]); existing.close(); })();
+        closing = (async () => { await Promise.allSettled([...pending]); existing.close(); })()
+          .catch(error => { closing = undefined; throw error; });
       }
       return closing;
     },
