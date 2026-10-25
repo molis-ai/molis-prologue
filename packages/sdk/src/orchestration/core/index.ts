@@ -56,7 +56,8 @@ export {
   type StoredBackgroundTask,
 } from "./background.js";
 export {
-  createWaitRegistry,
+  createStandaloneWaitRegistry as createWaitRegistry,
+  createWaitRegistry as createWaitOwner,
   DEFAULT_WAIT_LIMITS,
   describeWait,
   judgeWait,
@@ -222,3 +223,5 @@ export {
 } from "./collaboration-host.js";
 
 export { SubagentPlacement, finishedStep, passSteps } from "./subagent-placement.js";
+
+export { createWaitRetention, inspectSessionWaits, type SessionWaitPage } from "./wait-retention.js";

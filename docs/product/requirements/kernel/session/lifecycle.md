@@ -63,6 +63,8 @@ Session 在同一记录中先按原版本接受永久结束决定，再清理自
 
 沿用 App 独占其 Runtime 存储的前提，同 Runtime、同 Session 的句柄共用原写链，清除后不可再创建子记录；不新增跨 Runtime 并发写承诺。
 
+同 canonical Session 的 Orchestration wait 正文也必须由其原主人在该永久屏障下清理，拒绝迟到写与恢复后的 checker / continuation 派出；旧 complete 不单独证明 wait 已清，仍按原 preview 对账。普通归档保留等待。App 先经无正文身份页固定自己的业务副本原 ID，再执行清理；SDK 不据缺席猜 App 副本已完成。范围与验收见[等待清理短合同](../../../../slices/memory-strategy.md#session-永久清除的等待正文与恢复派出2026-10-26)。
+
 归档、恢复不具有此永久结束语义。App 仍拥有业务对象与操作顺序；SDK 不把状态相等说成跨库或跨进程恰好执行一次。Session 不代写绑定 Memory 或 App 的历史、索引、业务原件；各自主人完成清理后，消费 App 才能报告整项删除完成。实现与验收范围见[清除恢复短合同](../../../../slices/memory-strategy.md#session-永久清除的原决定恢复)。
 
 ## 注入要被接受才算进去

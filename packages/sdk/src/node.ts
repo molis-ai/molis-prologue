@@ -16,5 +16,5 @@ export {
   type HeadlessHostOptions,
 } from "./host/plugin/node-headless.js";
 
-export { openNodeRecoveryInspection, type NodeRecoveryInspection, type NodeRecoveryInspectionInput } from "./composition/plugin/node-recovery-inspection.js";
+export { openNodeRecoveryInspection, type NodeRecoveryInspection, type NodeRecoveryInspectionInput, type SessionWaitInspectionInput, type SessionWaitPage } from "./composition/plugin/node-recovery-inspection.js";
 export { openNodeRecoveryMaintenance, type NodeRecoveryMaintenance, type NodeRecoveryMaintenanceInput } from "./composition/plugin/node-recovery-maintenance.js";

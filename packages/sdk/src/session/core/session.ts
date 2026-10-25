@@ -1,5 +1,5 @@
 import { createSessionStateChanges, type createSessionLifecycle } from "./lifecycle.js";
-import { assertSessionPresent, previewSessionPurge, purgeSession, snapshotPurgePreview } from "./purge.js";
+import { assertSessionPresent, previewSessionPurge, purgeEphemeralSession, purgeSession, snapshotPurgePreview } from "./purge.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { assertStorageSegment, decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
@@ -278,6 +278,7 @@ export interface Session extends SessionInputs {
 
 export interface SessionDeps {
   readonly lifecycle: ReturnType<typeof createSessionLifecycle>;
+  readonly purgeSessionWaits?: (ref: ExactRef<"session">, current: () => void) => Promise<void>;
   /** Runtime lifecycle fence for caller-initiated mutations. Settlement has its own drain. */
   readonly assertMutable?: () => void;
   /** Runtime excludes recovery while the initial record is being committed. */
@@ -373,6 +374,7 @@ function makeSession(
   /** 这条 Session 开过的 Run，含还没到终态的。清除要扫到它们。 */
   const startedRunIds = new Set<string>(seed.runs);
   let state = seed.state;
+  if (seed.ephemeral) deps.lifecycle.bindEphemeral(seed.id, () => state);
   let version = seed.version;
   /** 清除已经开始、还没把 `state` 改成 purged。迟到的开始提交要看见它。 */
   let purging = false;
@@ -952,11 +954,7 @@ function makeSession(
       purging = true;
       try {
         if (seed.ephemeral) {
-          const finish = deps.lifecycle.begin(seed.id);
-          try {
-            if (preview.atVersion !== version || preview.destroysKey) throw createPrologueError("SESSION_PURGE_PREVIEW_STALE", "The ephemeral purge preview does not match this Session.");
-            await deps.lifecycle.serialize(seed.id, async () => { state = "purged"; });
-          } finally { finish(); }
+          await purgeEphemeralSession(deps, preview, version, () => { state = "purged"; });
         } else {
           await purgeSession(deps, preview);
         }

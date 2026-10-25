@@ -1294,6 +1294,8 @@ NodeRecoveryMaintenanceInput
 NodeStorageVerificationOptions
 openNodeRecoveryInspection
 openNodeRecoveryMaintenance
+SessionWaitInspectionInput
+SessionWaitPage
 verifyNodeStorageContents
 
 [tauri.d.ts]
@@ -3453,6 +3455,7 @@ export interface NodeRecoveryInspection {
         readonly ref: ExactRef<"session">;
         readonly signal?: AbortSignal;
     }): Promise<SessionInspection>;
+    inspectSessionWaits(input: SessionWaitInspectionInput): Promise<SessionWaitPage>;
     inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
     previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
     verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
@@ -3480,6 +3483,15 @@ export interface NodeRecoveryInspectionInput {
 
 composition/plugin/node-recovery-inspection.d.ts :: openNodeRecoveryInspection
 export declare function openNodeRecoveryInspection(input: NodeRecoveryInspectionInput): Promise<NodeRecoveryInspection>;
+
+composition/plugin/node-recovery-inspection.d.ts :: SessionWaitInspectionInput
+export interface SessionWaitInspectionInput {
+    readonly ref: ExactRef<"session">;
+    readonly preview: PurgePreview;
+    readonly limit?: number;
+    readonly cursor?: string;
+    readonly signal?: AbortSignal;
+}
 
 composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenance
 export interface NodeRecoveryMaintenance {
@@ -11111,6 +11123,13 @@ export type WaitSettlement = "satisfied" | "failed" | "expired" | "cancelled" | 
 orchestration/core/taskboard.d.ts :: createTaskBoardStore
 export declare function createTaskBoardStore(newId: () => string, store?: BoardRowStore): TaskBoardStore;
 
+orchestration/core/wait-retention.d.ts :: SessionWaitPage
+export interface SessionWaitPage {
+    readonly waits: readonly ExactRef<"wait">[];
+    readonly cursor?: string;
+    readonly exhausted: boolean;
+}
+
 orchestration/core/waits.d.ts :: CheckLane
 export interface CheckLane {
     enqueue(job: {
@@ -11137,17 +11156,8 @@ export interface ConditionObservation {
     };
 }
 
-orchestration/core/waits.d.ts :: createWaitRegistry
-export declare function createWaitRegistry(input: {
-    readonly newId: () => string;
-    readonly sources: WaitSources;
-    readonly board: WaitBoard;
-    readonly now: () => Promise<number>;
-    readonly limits?: WaitLimits;
-    readonly store?: WaitRowStore;
-    readonly checkers?: ConditionCheckers;
-    readonly checkLane?: CheckLane;
-}): WaitRegistry;
+orchestration/core/waits.d.ts :: createStandaloneWaitRegistry
+export declare function createStandaloneWaitRegistry(input: WaitRegistryInput): WaitRegistry;
 
 orchestration/core/waits.d.ts :: DEFAULT_WAIT_LIMITS
 DEFAULT_WAIT_LIMITS: WaitLimits
@@ -11295,6 +11305,18 @@ export interface WaitRegistry {
     close(): void;
 }
 
+orchestration/core/waits.d.ts :: WaitRegistryInput
+interface WaitRegistryInput {
+    readonly newId: () => string;
+    readonly sources: WaitSources;
+    readonly board: WaitBoard;
+    readonly now: () => Promise<number>;
+    readonly limits?: WaitLimits;
+    readonly store?: WaitRowStore;
+    readonly checkers?: ConditionCheckers;
+    readonly checkLane?: CheckLane;
+}
+
 orchestration/core/waits.d.ts :: WaitRowStore
 export interface WaitRowStore {
     put(input: {
@@ -11305,6 +11327,8 @@ export interface WaitRowStore {
         readonly version: number;
         readonly shape: number;
         readonly value: StoredWait;
+        readonly expectedAt?: number;
+        readonly beforeCommit?: () => Promise<void | (() => void)>;
     }): Promise<unknown>;
     list(scope: {
         readonly kind: "global";

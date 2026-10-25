@@ -1,9 +1,10 @@
+import { createWaitRetention, type StoredWait } from "../../orchestration/core/index.js";
 import { createPrologueError, stableStringify, validateAppIdentity, validateExactRef, type AppIdentity, type ExactRef } from "../../kernel/core/index.js";
 import { assertStorageSegment, OWNER_SEPARATOR, type HostStorage } from "../../host/core/index.js";
 import { NodeStorage } from "../../host/plugin/node-storage.js";
 import { NodeExistingStorage } from "../../host/plugin/node-storage-existing.js";
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
-import { ScopedStorage, createRegistryReader } from "../../runtime/core/index.js";
+import { ScopedStorage, createRegistryReader, createRegistryStore } from "../../runtime/core/index.js";
 import { createSessionLifecycle, createSessionRecoveryInspection, purgeSession, snapshotPurgePreview,
   type PurgePreview, type SessionPurgeReceipt } from "../../session/core/index.js";
 import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
@@ -172,7 +173,8 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
       }); },
     async purgeSession(request) { const fixed = snapshot(request), ref = validateExactRef(fixed.ref, "session"), decision = decisions.get(ref.id);
       if (ref.revision !== 1 || decision === undefined) throw denied();
-      return perform(fixed.signal, (_access, signal) => purgeSession({ store, lifecycle, assertMutable: () => current(signal) }, decision)); },
+      return perform(fixed.signal, (_access, signal) => purgeSession({ store, lifecycle, assertMutable: () => current(signal),
+        purgeSessionWaits: createWaitRetention(createRegistryStore<StoredWait>({ store, kind: "waits" })).purgeSession }, decision)); },
     close() { if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store.close(); existing.close(); })()
       .catch(error => { closing = undefined; throw error; }); } return closing; },
   } satisfies NodeRecoveryMaintenance);

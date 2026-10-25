@@ -61,6 +61,7 @@ import type { HostHandshakeReceipt } from "../../host/core/index.js";
 import type {
   Run,
   createSession,
+  createSessionLifecycle,
   RewindWorkspacePort,
   Session,
   LedgerSlice,
@@ -285,6 +286,8 @@ export interface RuntimeScope {
   readonly clockMs: () => Promise<number>;
   readonly background: BackgroundRegistry;
   readonly waits: WaitRegistry;
+  readonly sessionLifecycle: ReturnType<typeof createSessionLifecycle>;
+  readonly purgeSessionWaits: NonNullable<Parameters<typeof createSession>[0]["purgeSessionWaits"]>;
   readonly lineageOf: (sessionId: string) => Set<string>;
   readonly toldTasks: Set<string>;
   readonly continuations: ContinuationDriver;

@@ -118,8 +118,8 @@ describe("board-wait：绑定在步骤上的跑登记等待并让出，等待落
 describe("重开对账：板上的接续与盘上的等待对不上时，按等待推出去", () => {
   it("接续 armed 却没有那个等待：作废，步骤回 ready；等待已落定而接续还 armed：按终态推出；还在等的照旧", async () => {
     const host = createMemoryHost({ network: { model: true } });
-    const me = mintRef("session", "me");
     let first = await open(host);
+    const me = (await first.sessions.create()).ref;
     const board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [
       { id: "ghost", title: "armed, its wait never written", ...NODE, assignee: me },
       { id: "late", title: "its wait ended, the board never heard", ...NODE, assignee: me },

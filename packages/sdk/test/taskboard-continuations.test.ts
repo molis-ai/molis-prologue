@@ -432,8 +432,8 @@ describe("重开：占着的接续按开跑记录收回，eligible 的接着往�
     const memory = createMemoryHost({ network: { model: true } });
     const open = (host: PrologueHost, port?: CollaborationHost) => createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host, network: { model: true },
       preset: "local-agent", ...(port === undefined ? {} : { collaborationHost: port }) });
-    const me2 = mintRef("session", "me");
     let first = await open(memory);
+    const me2 = (await first.sessions.create()).ref;
     const board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: ["bound", "unbound", "delivering"].map((id) => ({ id, title: id, ...NODE, assignee: me2 })) });
     const ref = board.ref;
     const eligibleAt = async (runtime: Runtime, node: string): Promise<Continuation> => {

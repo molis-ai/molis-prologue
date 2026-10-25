@@ -112,3 +112,8 @@ Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，�
 恢复 inspection 的 present 返回同一 canonical record 已验证的 `sessionState: active|archived`，供 App 原 Index 决定绑定 expected_state；purged/absent 不推测状态。最后读取版本稳定、取消和外层同步当前许可屏障保持，不能以该读取启动恢复执行。
 
 Session recovery inspection 的内部 inspect/terminations 返回 value 与本次 verify 能力；Node 装配在最后外层授权等待后使用原主人证明，再检查同步 current/取消/close。exact 包括 present/absent/purged，termination 复核本页全部 metadata 和续页有无，包含未选中项及空页。它只作有限重读，不是跨进程原子快照；旧写主人、持久决定和 Host 协议不变。
+
+
+## 永久清除的 Orchestration 子正文
+
+Session 接纳原 preview 后经内部 `purgeSessionWaits(ref, current)` 窄口要求 Orchestration 清同 Session wait；Runtime 与 Node maintenance 接同一主人。旧 complete 也沿原 preview 对账并重核清理，不能代表旧版本已清 wait。失败保留原决定，资源 close 仍归原工厂；不新增阶段或第二删除核。wait 与 continuation 的实际写/派出复用原 Session lifecycle 和持久屏障；外部回调不在持 Session lane 时等待。临时 Session 的只读状态仍由原 Session 主人提供，missing 不授可用权。硬门不可配置，归档不清等待，业务记录仍归 App。范围及验收见[短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的等待正文与恢复派出2026-10-26)。

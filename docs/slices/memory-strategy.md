@@ -787,3 +787,16 @@ Memory 在异步 Session 状态读取之前取得同一 proof，仍读取持久�
 **独审修复后的实际验证。** 最终生产源码直接影响回归 4 文件 59 项通过（真实 Node 预览 17、Registry 37、Port 4、离线清理 Port 1）；另选定旧离线采用/覆盖 9 项通过、70 项明确未运行。此前同一普通扫描路径的 management 24 项已通过，未因严格分支继续修改而重复跑完整 111 项。最终类型、API、结构/公开表面 18 项、质量不增长及文档链接通过。清空未跟踪的 dist 后通过机器槽完整构建，新的隔离安装包 JS 与声明消费通过：旧隐藏原件、原版本删除/重开、个人 canonical 选择、坏 scope 拒绝且正文保留。独立评审者另以公开包复跑 missing scope、wrong rowId、非法和合法 scope 重分割、有正文墓碑 Host fault，均稳定需对账且预览正文读取/写入为零；不歧义 foreign 的空页续读与 v1 游标拒绝通过，并确认合法点号前缀重叠也会需对账。原假完整 P2 的这组反例已关闭；Molis采用及历史 owner 命名不由此 SDK 局部结论代签。
 
 **统筹完整质量检查（2026-10-25）。** 在生产提交 `28e6f049` 上，原 `pnpm quality` 完整通过：类型、构建、API/质量/文档门、70 文件 723 项稳定测试、干净安装公开消费者，以及 Rust fmt/clippy。命令经现有机器构建槽运行，Node 固定 24.14.0，未更改 quality、超时、重试或断言。日志为 `/private/tmp/prologue-online-preview-root-quality-isolated-20261025.log`。最初两次启动被 pnpm 依赖自动校验拒绝（共享 node_modules 指向另一 workspace），没有开始测试；诊断后仅移除本树的符号链接，原目标保留，按原锁文件离线安装独立依赖，再完成上述检查。前文“未跑全量 quality、Rust”保留为当时结果，本段补足这两项；未调用外部模型、未访问真实 Home，不代替 Molis 删除完整链和用户验收。
+
+
+## Session 永久清除的等待正文与恢复派出（2026-10-26）
+
+真实缺口：原 Session purge 只清本体、Run、entries 与 inputs，Orchestration 的 waits 仍保存 reason、note 和观察；旧 eligible continuation 在重开后仍可能调用 App。此刀在原 Session 永久决定下，调用原 Orchestration 主人清同 canonical Session 的 wait 正文，并封住迟到写、checker 派出和恢复 continuation 派出。普通归档保留 wait；不扩大成删除整个 task board、queue、长久 Memory 或消费 App 业务副本。
+
+Session 的 `purgeSessionWaits(ref, current): Promise<void>` 是装配注入的内部窄口；Runtime 与 Node maintenance 复用同一 wait retention。Session 接纳原 preview 并建立持久 purged 屏障之后执行；包括旧 root 已 complete 的重试也必须重新核并清旧 wait，不能只凭 root complete 推断正文已清。清理失败保留原决定；不新增 phase、版本方案、registry、删除核或普通 Runtime 冷启动。wait 正文由现 Registry CAS 移除，保留其无正文身份，首次创建按 expectedAt=0 拒绝复用已清 ID。清理不等待 wait checking 整条链：在 Session 原 lane 内同步移除 live wait、abort 原 checker，再直接调用持久清理，避免与等待 Session lane 的 checker 互等。
+
+wait 的登记身份在首次 await 前隔离，交付快照不能改变它。board/Registry/checkLane 的实际 wait effect 复用同一个 Session lifecycle lane、generation 和持久 nonpurged 校验；外部 checker 与 App startContinuation 不在持 lane 时等待，派出前与结果落地前分别核原捕获/current。hydrate 只恢复当前 nonpurged Session 的 wait；旧 queue job 可无业务副作用结束。eligible continuation 的原派出门核同屏障，不清整个图、不声称抹除已经交付给调用方的内容或取消已经发出的外部未知动作。临时 Session 仍只承诺本进程，由原 Session 状态主人供只读状态，不能把 missing 当可用。
+
+公开只读 `NodeRecoveryInspection.inspectSessionWaits({ref, preview, limit?, cursor?, signal?})` 返回 `{waits: readonly ExactRef<"wait">[], cursor?, exhausted}`；只交同 App、同 Session 的固定身份，不交 reason、note、check 参数。原 Registry 负责行身份与既有分页，原 Session inspection 负责 preview/termination 对账及最终 current。cursor 是 global wait 扫描延续，不自带 ref/preview 绑定、不是完整选集证明；SDK 清理与 App 收集均从 undefined 开始，固定原 ref/preview 并穷尽。不能拿不同 preview 的续页拼成原件证明。App 必须在 SDK 删除前固定并持久化原 wait IDs 和可信业务绑定；此口不授任何 App KV 删除权。已无原 ID 计划的业务副本不能由缺席倒推为完成。
+
+永久屏障、当前授权、CAS、坏行拒绝和原决定恢复不可配置；复用现 Host/Registry 与 checker/CollaborationHost 装配，不新增槽或阈值。App 提供原 preview、页大小、取消与既有权限；删除确认和业务副本计划归 App。允许落点为 Session / Orchestration 原 core、composition 原装配与 Node recovery、公开类型/API 快照及对应 README/需求队列/测试。验收使用真实 Node 非空 wait，覆盖终态/在途 checker、旧 complete、错 App/Session、坏行、撤权/取消、同资源 close 重试、邻居与 archived 保持、两份已复现红例和晚派出零业务副作用；跑原 `pnpm quality`、准确 b544 ratchet、干净包公开入口。本片源码工程验证通过：原 `pnpm quality` 的 71 文件 741 项、准确 b544 基线 ratchet、公开 API / 文档链接、真实 loopback / 磁盘 / 进程、Rust fmt / clippy 与干净包公开 wait inspection → cold purge → 原决定重试 → 重开无正文；另 5 个恢复影响文件 108 项通过。新增 18 项真实 Node 回归包含上述故障与并发边界。原正文保留红例修后返回 absent、0 条与 reasonRetained=false。独立审查、正式合并/发布及 Molis 全主人采用仍待后续，不能据此报告完整 P0 或用户验收完成。
