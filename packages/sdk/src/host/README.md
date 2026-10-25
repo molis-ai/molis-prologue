@@ -2,7 +2,7 @@
 
 ## Node 离线全库密封认证
 
-`@prologue/sdk/node` 的 `verifyNodeStorageContents` 是单次只读 Host 操作，复用正常 NodeStorage 的记录读取和 AEAD，认证归档中所有 kind/页的密封正文后丢弃。App 已持离线独占 owner，并从可信 Home/registry 映射提供现存安全的 `storageRoot` 与原 `keyRoot` 绝对位置，同步当前性回调可进一步收紧；归档选择 UI 属 App。本操作没有可替换算法或新增槽，零写、认证和不交付敏感内容是硬边界。无密封记录时允许原 keyRoot 缺失，也不证明 key 或该缺失目录身份；任意密封记录仍要求原根与原 key，已有错误类型和链接仍拒绝。不要求 leases，不启动 Runtime 或恢复，不改变普通 NodeStorage 的加密游标/cost、读写和 Memory 权限。范围、错误、取消与验收见[原存储 slice 的增量合同](../../../../docs/slices/host-storage.md#node-离线全库密封认证c2-sdk-inspect)。
+`@prologue/sdk/node` 的 `verifyNodeStorageContents` 是单次只读 Host 操作，复用相同的记录投影和 AEAD，认证归档中所有 kind/页的密封正文后丢弃。App 已持离线独占 owner，并从可信 Home/registry 映射提供现存安全的 `storageRoot` 与原 `keyRoot` 绝对位置，同步当前性回调可进一步收紧；归档选择 UI 属 App。本操作没有可替换算法或新增槽，零写、认证和不交付敏感内容是硬边界。无密封记录时允许原 keyRoot 缺失，也不证明 key 或该缺失目录身份；任意密封记录仍要求原根与原 key，已有错误类型和链接仍拒绝。不要求 leases，不启动 Runtime 或恢复，认证专用对象持有自己的 key、生命周期和固定 kind/记录清单；描述符读取及最终目录/文件身份复核拒绝中途替换。普通 NodeStorage 不继承检查方法或状态，其加密游标/cost、读写和 Memory 权限保持现行语义。范围、错误、取消与验收见[原存储 slice 的增量合同](../../../../docs/slices/host-storage.md#node-离线全库密封认证c2-sdk-inspect)。
 
 原生凭据消费边界：版本化钥匙串的解码归 Native credential 模块；网络只在 Host 内使用解码后的认证值，不把存储格式传到协议头。无新增公开读密钥口。合同见 [原生凭据到网络](../../../../docs/slices/host-credential-network.md)。
 

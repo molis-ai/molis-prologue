@@ -17,7 +17,7 @@ import {
   type StorageCommitInput,
   type StorageRecord,
 } from "../core/storage-contract.js";
-import { NodeStorageReader, rethrowWrite, type StoredEnvelope } from "./node-storage-reader.js";
+import { NodeStorageReader, rethrowWrite, toStorageRecord, type StoredEnvelope } from "./node-storage-reader.js";
 
 /**
  * 文件落盘的原子存储。用「临时文件 + fsync + 原子改名」而不是数据库：
@@ -144,7 +144,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
     return this.withWriteClaims([input], () => {
       const envelope = this.envelopeFor(input, this.read(input.kind, input.id));
       this.write(input.kind, input.id, envelope);
-      return this.toRecord(input.kind, input.id, envelope);
+      return toStorageRecord(input.kind, input.id, envelope);
 
     });
   }
@@ -181,7 +181,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
         for (const step of planned) {
           this.write(step.input.kind, step.input.id, step.envelope);
           done.push(step);
-          written.push(this.toRecord(step.input.kind, step.input.id, step.envelope));
+          written.push(toStorageRecord(step.input.kind, step.input.id, step.envelope));
         }
       } catch (error) {
         for (const step of done.reverse()) {
@@ -223,7 +223,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
         tombstoned: true,
       };
       this.write(input.kind, input.id, envelope);
-      return this.toRecord(input.kind, input.id, envelope);
+      return toStorageRecord(input.kind, input.id, envelope);
 
     });
   }

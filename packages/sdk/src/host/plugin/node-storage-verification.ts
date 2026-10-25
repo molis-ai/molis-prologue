@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
-import { NodeStorageReader } from "./node-storage-reader.js";
+import { NodeStorageInspection } from "./node-storage-inspection.js";
 
 export interface NodeStorageVerificationOptions {
   /** Existing absolute archived SDK data root. The App holds its offline owner window. */
@@ -26,10 +26,10 @@ export async function verifyNodeStorageContents(options: NodeStorageVerification
     } catch { throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The App did not confirm current offline storage ownership."); }
     if (signal?.aborted) throw createPrologueError("CANCELLED", "The storage verification was cancelled.");
   };
-  let reader: NodeStorageReader | undefined;
+  let reader: NodeStorageInspection | undefined;
   try {
     assertCurrent();
-    reader = new NodeStorageReader(storageRoot, { keyRoot });
+    reader = new NodeStorageInspection(storageRoot, keyRoot);
     for (const kind of reader.recordKinds()) {
       let cursor: string | undefined;
       do {
@@ -47,9 +47,10 @@ export async function verifyNodeStorageContents(options: NodeStorageVerification
         cursor = page.cursor;
       } while (cursor !== undefined);
     }
+    reader.assertStable();
     assertCurrent();
   } catch (error) {
     if (isPrologueError(error)) throw error;
     throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The offline store could not be verified without reconciliation.");
-  } finally { reader?.closeInspection(); }
+  } finally { reader?.close(); }
 }
