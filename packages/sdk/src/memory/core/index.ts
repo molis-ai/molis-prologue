@@ -1,6 +1,9 @@
 export {
   type MemoryPromotionLatch,
   createMemoryStore,
+  DEFAULT_MEMORY_READ_CACHE,
+  type MemoryReadCacheConfig,
+  type MemoryListScopesInput,
   assertMemoryMeta,
   memoryKeywords,
   type MemoryApproval,

@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1281 个) ==
+== .  (src/index.ts, 1286 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -418,6 +418,7 @@ type MemoryInput
 type MemoryItemSelection
 type MemoryKeyCreateInput
 type MemoryKeyReplaceInput
+type MemoryListScopesInput
 type MemoryManagementAuthorizationRequest
 type MemoryManagementFilter
 type MemoryManagementGrant
@@ -452,6 +453,7 @@ type MemoryPurgeOptions
 type MemoryPurgePreviewInput
 type MemoryPurgePreviewItem
 type MemoryPurgePreviewPage
+type MemoryReadCacheConfig
 type MemoryReadMode
 type MemoryReadOptions
 type MemoryRecallAuthorizationRequest
@@ -785,6 +787,9 @@ type SteerReceipt
 type SteerSource
 type StepOutcome
 type StepRunner
+type StorageObservedRecord
+type StorageReadObservation
+type StorageReadObservations
 type StoredArtifact
 type StoredCandidate
 type StoredMemory

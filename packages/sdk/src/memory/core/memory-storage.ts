@@ -3,7 +3,7 @@ import {
 MEMORY_ROW_SHAPE, MEMORY_REGISTRY_VERSION, memoryRegistryScope,
 checkMemoryCancellation,
 decodeMemoryRow,encodeMemoryOwner,
-restoreMemoryEntry,serializeMemoryEntry,
+restoreMemoryEntry,serializeMemoryEntry,freezeMemoryValue,
 type MemoryDeletedIdentity,
 type MemoryBusinessKey,type MemoryEntry,type MemoryInput,
 type MemoryRecordCondition,
@@ -13,19 +13,46 @@ import { assertStorageSegment } from "../../host/core/index.js";
 import { registryRecordId } from "../../runtime/core/index.js";
 import type { MemoryStoreInput } from "./memory.js";
 import { legacyMemoryRow } from "./legacy-memory.js";
+import { DEFAULT_MEMORY_READ_CACHE, MemoryReadCache, type MemoryObservationPair } from "./memory-observations.js";
 
 export interface Held {
-  entry: MemoryEntry;
-  deletedIdentity?: MemoryDeletedIdentity;
-  at?: number;
-  lastOperation?: StoredMemory["lastOperation"];
+  observation?: MemoryObservationPair;
+  readonly entry: MemoryEntry;
+  readonly deletedIdentity?: MemoryDeletedIdentity;
+  readonly at?: number;
+  readonly lastOperation?: StoredMemory["lastOperation"];
 }
 
 
 /** The only record cache and write queue; persistence always remains authoritative. */
 export class MemoryRecords {
-  constructor(readonly input: MemoryStoreInput) {}
+  constructor(readonly input: MemoryStoreInput) {
+    this.readCache = new MemoryReadCache(this.held, this.creations, input.readCache?.maxBytes ?? DEFAULT_MEMORY_READ_CACHE.maxBytes);
+  }
+  readonly readCache: MemoryReadCache;
   readonly held = new Map<string, Held>();
+  setHeld(id: string, held: Held): Held {
+    const previous = this.held.get(id);
+    const facts = { entry: held.entry, at: held.at, deletedIdentity: held.deletedIdentity, lastOperation: held.lastOperation };
+    if (previous !== undefined && stableStringify(facts) === stableStringify({ entry: previous.entry, at: previous.at,
+      deletedIdentity: previous.deletedIdentity, lastOperation: previous.lastOperation })) {
+      this.readCache.current(previous);
+      return previous;
+    }
+    if (previous !== undefined) this.readCache.clear(previous);
+    // Every writer, including reconciliation and delayed acknowledgements, installs immutable facts.
+    const frozen = freezeMemoryValue(facts);
+    const next: Held = { entry: frozen.entry, ...(frozen.at === undefined ? {} : { at: frozen.at }),
+      ...(frozen.deletedIdentity === undefined ? {} : { deletedIdentity: frozen.deletedIdentity }),
+      ...(frozen.lastOperation === undefined ? {} : { lastOperation: frozen.lastOperation }) };
+    this.held.set(id, next);
+    return next;
+  }
+  forgetHeld(id: string): void {
+    const previous = this.held.get(id);
+    if (previous !== undefined) this.readCache.clear(previous);
+    this.held.delete(id);
+  }
   readonly creations = new Map<string, string | undefined>();
   private creationWrites = Promise.resolve();
   enqueueCreation = <T>(work: () => Promise<T>): Promise<T> => {
@@ -98,10 +125,10 @@ export class MemoryRecords {
   restore = (row: StoredMemory, at: number): MemoryEntry => {
     this.assertRestorable(row, at);
     const entry = restoreMemoryEntry(row);
-    this.held.set(row.id, { entry, at, ...(row.deletedIdentity === undefined ? {} : { deletedIdentity: row.deletedIdentity }), ...(row.lastOperation === undefined ? {} : { lastOperation: row.lastOperation }) });
     if (row.creationInput !== undefined) this.creations.set(row.id, row.creationInput);
     else this.creations.delete(row.id);
-    return entry;
+    return this.setHeld(row.id, { entry, at, ...(row.deletedIdentity === undefined ? {} : { deletedIdentity: row.deletedIdentity }),
+      ...(row.lastOperation === undefined ? {} : { lastOperation: row.lastOperation }) }).entry;
   };
 
   existingCreation = async (id: string, request: MemoryInput, creationInput: string): Promise<MemoryEntry | undefined> => {
@@ -137,24 +164,29 @@ export class MemoryRecords {
       if (current !== undefined && current !== known) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
       // Only a previously observed identity establishes a cleared record. A
       // partial page or an arbitrary missing reference must not create one.
-      if (known !== undefined) { this.held.delete(id); this.creations.set(id, undefined); }
+      if (known !== undefined) { this.forgetHeld(id); this.creations.set(id, undefined); }
       return { held: undefined, cost: read.cost };
     }
     if (options.deleting) {
       const decoded = await legacyMemoryRow(read.row, { scope, owner, id });
       if (decoded.needsReconcile) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That legacy memory must be reconciled before deletion.");
       this.restore(decoded.value, read.row.at);
-    } else this.restore(await decodeMemoryRow(read.row, { scope, owner, id }), read.row.at);
+    } else {
+      const decoded = await decodeMemoryRow(read.row, { scope, owner, id });
+      checkMemoryCancellation(signal);
+      this.restore(decoded, read.row.at);
+    }
     return { held: this.held.get(id), cost: read.cost };
   };
 
-  reread = async (ref: ExactRef<"memory">, deleting = false): Promise<Held | undefined> => {
+  reread = async (ref: ExactRef<"memory">, deleting = false, signal?: AbortSignal): Promise<Held | undefined> => {
     const known = this.held.get(ref.id);
     if (known === undefined) return undefined;
-    return (await this.readScoped(ref, known.entry, deleting ? { deleting: true } : {})).held;
+    return (await this.readScoped(ref, known.entry, { ...(deleting ? { deleting: true } : {}), ...(signal === undefined ? {} : { signal }) })).held;
   };
 
-    async hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): Promise<void> {
+    async hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[], signal?: AbortSignal): Promise<void> {
+      checkMemoryCancellation(signal);
       if (this.input.store === undefined) {
         return;
       }
@@ -167,8 +199,12 @@ export class MemoryRecords {
       const before = new Map(this.held);
       const rows: { value: StoredMemory; at: number }[] = [];
       for (const one of scopes) {
-        for (const row of await this.input.store.list(this.scopeOf(one.scope, one.owner))) {
-          rows.push({ value: await decodeMemoryRow(row, one), at: row.at });
+        const listed = await this.input.store.list(this.scopeOf(one.scope, one.owner));
+        checkMemoryCancellation(signal);
+        for (const row of listed) {
+          const value = await decodeMemoryRow(row, one);
+          checkMemoryCancellation(signal);
+          rows.push({ value, at: row.at });
         }
       }
       // Validate the whole snapshot before installing it; a late list cannot
@@ -178,7 +214,7 @@ export class MemoryRecords {
       for (const one of scopes) for (const [id, previous] of before) {
         if (previous.entry.scope === one.scope && previous.entry.owner === one.owner
           && !returned.has(id) && this.held.get(id) === previous) {
-          this.held.delete(id); this.creations.set(id, undefined);
+          this.forgetHeld(id); this.creations.set(id, undefined);
         }
       }
       for (const row of rows) this.restore(row.value, row.at);

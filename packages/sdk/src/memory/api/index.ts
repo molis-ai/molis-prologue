@@ -25,6 +25,8 @@ export {
   type StoredMemory,
   type MemoryStore,
   type MemoryReadOptions,
+  type MemoryListScopesInput,
+  type MemoryReadCacheConfig,
   type MemoryContextItem,
   type MemoryStandaloneBinding,
   type RecallHit,

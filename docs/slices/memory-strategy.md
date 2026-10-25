@@ -1,5 +1,143 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+## 整集合读取与当前字节证明复用草案
+
+**2026-10-26：本合同已审并实现；已述 SDK 工程组件通过，App 性能尚未验收。** 基底为 SDK main ccafbb74fb9db0e3a124ec502c57291677487e23（#107，源头 1cc80b05253df798eeb34afff65d1bda06bee587）。引用[写入与召回](../product/requirements/modules/memory/write-recall.md)、[热缓存](../product/requirements/modules/memory/hot-cache.md)及本文件「当前性、异步与取消」「整批使用的复核」。原合同继续生效；以下已审入口、预算与生命周期作为本次实现依据，工程结果仍须独立验证。
+
+### 问题、目标与最小范围
+
+Molis 的真实入口为 MemoryService.recall → 原 scopes/located → AgentHost Memory → SDK list。本人管理身份读取个人和当前项目的完整获准集合，App 自己排序、消解冲突、计算 omitted 和字符预算。冻结 Node 24.14.0 对照中，100 / 1000 条重复读取 P95 为 25.898 / 250.849ms，原 B1+5ms 门为 6.168 / 14.330ms。1000 条公开入口诊断重复读取为 241.46ms、8768 次文件读取（累计约 100.01ms）、10 次目录枚举、2264 次 decipher 构造；后者含 8 次游标解码，不能全称为正文解密。诊断带探针开销，不替代冻结验收。
+
+本次实现同时包含：多个 scope 共用一次逻辑遍历；Host 当次完整记录字节证明未变后复用 MemoryRecords 已有不可变 canonical；单次查询复用纯策略解析。不是只少做一轮 get。文件 Host 仍按页枚举目录，不能把一次逻辑遍历写成任意规模只有一次 readdir；1000 条能否一页、真实读取量和性能须实测。
+
+现 page 返回完整正文且该本人管理 caller 有独立 scope 许可，但每页只最终复核本页，不能忽略前页在后页等待期间的撤权；补全量复核又增加读取。它仍每 scope 扫原 kind、scan 后逐项 canonical 重读，默认 100 项页还增加目录枚举。因此不改用 page，不以 SDK task recall 替代 App 排序，不先裁成 8 项再伪造完整 omitted。
+
+只包含上述读取及必要缓存生命周期；不做新索引、格式、持久 generation、watcher 正确性协议、通用查询 DSL、第三份正文库或新 slot。不改候选形成、写入规则、恢复 inspection/maintenance、模型发送前复核或 App 排序/冲突/预算。旧单 scope list、get/getMany、管理 page 的公开语义保持。
+
+### 已审的准确入口与 Port
+
+以下名称和返回形状已审定，本次实现与公开类型按此接线。集合、普通身份和选项在首个 await 前校验、快照；opaque proof 只保留原引用，不能经序列化伪造证明。
+
+    MemoryStore.listScopes(input: {
+      readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+      readonly readMode?: MemoryReadMode;
+      readonly signal?: AbortSignal;
+    }): Promise<readonly MemoryEntry[]>;
+
+同一 bound view、Runtime、app、caller、purpose、scene、facts、Run/执行控制及 readMode 才能共同读取；输入不能携多个 caller，也不能把 task 改成 management。scope 去重保留首次顺序；空集合零存储读取，resident 仍拒绝枚举。返回保留原 scope/owner/ref/version，不新增筛选或排序。scope 内沿原 entriesFor 的 held 插入顺序，不能改为 Host 全 kind 字典序；App 同分同时间的稳定排序和前 8 项必须保持。缓存裁剪不能删除这个既有排序状态。
+
+HostStorage 增加完整可选能力 readObservations；缺少任一方法视为未装该优化，走原 get/list/readSecure 安全回退。这不是新 slot：
+
+    interface StorageReadObservation {
+      readonly retainedBytes: number;
+      readSecure(): Promise<Uint8Array>;
+      release(): void;
+    }
+    interface StorageObservedRecord {
+      readonly record: StorageRecord;
+      readonly observation: StorageReadObservation;
+      readonly unchanged: boolean;
+    }
+    readObservations?: {
+      read(input: {
+        readonly kind: string; readonly id: string;
+        readonly previous?: StorageReadObservation; readonly signal?: AbortSignal;
+      }): Promise<StorageObservedRecord | undefined>;
+      list(input: {
+        readonly kind: string; readonly limit?: number; readonly cursor?: string;
+        readonly previous?: readonly { readonly id: string; readonly observation: StorageReadObservation }[];
+        readonly signal?: AbortSignal;
+      }): Promise<{
+        readonly records: readonly StorageObservedRecord[];
+        readonly cursor?: string;
+        readonly cost: NonNullable<StorageListPage["cost"]>;
+      }>;
+    };
+
+observation 由 Host 私有身份表/闭包签发并验证，不能由结构相似的对象伪造。readSecure 只认证并读取这次捕获封套的正文，不再读取另一时点的文件，也不宣称调用时仍最新。每个结果拥有独立可释放的观察引用；metadata 必须隔离且深冻，不能共享可变封套。正文返回新副本，密钥和原始封套字节不出 Host。旧 get/readSecure/get 末次 metadata 的字节，不能给先前另一封套的正文补发证明。
+
+RegistryStore/MemoryRowStore 通过同名可选 readObservations 窄口接线，ScopedStorage 仍拥有 fully-scoped kind 与 App 身份绑定：
+
+    interface RegistryReadObservation {
+      readonly retainedBytes: number;
+      release(): void;
+    }
+    type RegistryObservedRow<T> =
+      | { readonly kind: "current"; readonly scope: RegistryScope;
+          readonly row: RegistryRow<T>; readonly observation: RegistryReadObservation }
+      | { readonly kind: "unchanged"; readonly scope: RegistryScope;
+          readonly id: string; readonly at: number; readonly observation: RegistryReadObservation };
+    readObservations?: {
+      read(scope: RegistryScope, id: string, version: number, options?: {
+        readonly previous?: RegistryReadObservation; readonly signal?: AbortSignal;
+      }): Promise<{
+        readonly result: RegistryObservedRow<T> | undefined;
+        readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
+      }>;
+      list(scopes: readonly RegistryScope[], options?: {
+        readonly previous?: readonly { readonly scope: RegistryScope; readonly id: string;
+          readonly version: number; readonly observation: RegistryReadObservation }[];
+        readonly signal?: AbortSignal;
+      }): Promise<{ readonly rows: readonly RegistryObservedRow<T>[]; readonly cost: RegistryScanCost }>;
+    };
+
+Registry list 消费一次共用的有界 Host 页序列，只对匹配原 scopes 的行解密；foreign 沿原 metadata 规则处理并立即释放，不扩大成维护 coverage。Registry 核原地址、scope、rowId、shape、state、Registry version/at 后才包装证明；证明绑定签发 Registry 实例及完整 scope/id/Registry version，不能转移到另一 Runtime。Memory 仍核 domain version、scope/owner、分类与内容，并将配对绑定本 MemoryRecords 与具体 Held 身份，不跨 owner 拼接。证明不携可替换正文，不替代领域 decoder。成本按真实页/记录/正文读取累计；命中不把当次文件读取记零，公开物理成本仍服从原权限。缺完整能力时，listScopes 沿原单 scope 读取组合并作最终整组复核，不伪造 unchanged，不弱化其他 Host。
+
+### 当前性、拒绝与实际等待次序
+
+1. Host 每次实际读取当前文件原始 Buffer/Uint8Array。比较完整原始字节，不比较 UTF-8 解码文本、JSON、领域版本、mtime、大小、watcher 或进程 epoch。只在同 Host/密钥保管生命周期、同 fully-scoped kind/id、原字节完全相同，且旧观察已由 Host 自己的 readSecure 成功认证，或已按本条严格同字节规则继承该认证事实时，才能 unchanged。新观察在完整原字节相等时可继承同 Host/地址/密钥生命周期的认证事实，无需再调用 readSecure；不继承授权、领域当前性或写入许可。继承在 Host 内压缩为该新观察的认证事实，不能强引用整条历史 observation 链。仅有 metadata、从未认证且无此合法继承的页面观察不能用来复用。不同 Host、伪造或错地址证明拒绝；同来源已释放 previous 保守按 miss 走完整读。
+2. 首次/变化的 canonical 来自同一观察：metadata 和密文同时捕获，认证/JSON 解码从该观察完成。Registry 与 Memory 各自原 decoder 都通过后，MemoryRecords 才保留配对。MemoryRecords.setHeld 统一比较完整 entry、at、deletedIdentity、lastOperation；事实等价时保留原 Held 身份，其他安装统一深冻这些事实，包括写回执与取消对账，不能只配正文/id/version。proof 配对在 retention 时固定 creationKnown/creationInput；这些私有事实变化即 miss，不得用变化后的值替旧观察补配或清空原身份。
+3. 旧 seed 只是待复核输入。初次逐项许可可在当次持久观察前完成；checkMany 全允快路径若收到 MEMORY_SCOPE_DENIED，只能退回逐项重新判定。旧 seed 的 policy/lifecycle/grant 拒绝不得让扫描跳过该身份；当前记录可能已改类、恢复或获准。新项、变化项、seed 拒绝项和证明缺失项走原完整读及有界重读。只过滤原可过滤的授权拒绝，Host 错误、取消、未知格式和冲突不能当作无结果。
+4. 共用的当次集合观察发生在初次许可等待之后；字节未变才复用既有 canonical。unchanged 仍执行 assertRestorable、当前 Held 配对身份与清除标记检查。等待期间已观察更高 at/domain version 或清除，旧证明即使再次匹配磁盘旧字节也不得降版、覆盖或复活；domain version 相同但 at/正文已变，也不能把旧正文配到最新 Held。
+5. 所有读取完成后，对实际交给 App 的全部候选（包括将进入 omitted 的条目）执行 await access.checkCurrent(actualRequests)，取得这同一批的同步 closure。最终拒绝是整次失败，不能过滤撤权项后返回剩余集合；初次过滤与最终失败不是同一语义。在 SDK 实际返回边界同步检查 signal、调用该 closure、核对 Held 配对身份及 records.assertCurrent 的版本/清除状态，再检查 signal 并返回；这段之间及之后不插任何 await。不能只 await checkMany 再检查 held：checkMany 内部 current 发生在其 Promise 返回前，不能覆盖随后微任务窗口。authority callback 输入隔离、Session generation 与 Host 时间/生命周期仍由原 checkCurrent 链保证。本次用例持有已验证 canonical 的 Held 身份及固定 creationKnown/creationInput，最终核这些事实和本 owner 的版本/清除状态未被业务替换；不要求 observation 仍留在缓存或仍存活。预算裁剪、release 和关闭证明保留本身不等于条目被清除，不得使已完成的 canonical 读仅因证明回收而失败。
+6. held.assertCurrent 只代表同一 MemoryRecords 已观察版本，不代表其他 Runtime/Host 的磁盘不变。本片不承诺跨 scope/记录/进程原子快照；最终 canonical 观察后的外部变化遵守现生效点，不增加无限复查。
+
+纯 policy memo 在单次 listScopes 内创建/释放，由该用例传给原 access/policy 计算；不能挂到长期 bound access 上。只复用冻结 compiled 实例针对 consumer/currentScene、kind、完整 classification（含 extra）的 validateClassification/resolve/managementActions 纯结果，key 必须包含这些全部输入。action/readMode/管理分支、namespace/source/facts 及动态 grant、Session、时间仍逐次检查，不缓存授权结果或放松 callback 输入隔离。
+
+### 资源、未知结果与恢复
+
+证明附在 Held 私有配对项，MemoryRecords 仍是唯一 canonical 缓存，不另建按 id 的正文/分类表。读取、写入、对账替换 held 与 remove/purge 的真实落点统一解除旧配对；只对完整观察到的缺失沿原规则移除已知 held，不能拿部分页证明 scope 为空。
+
+release 幂等。Host 请求开始时内部保留本次使用的旧观察直到请求结束；并发查询/写入释放缓存引用不能破坏在途比较。foreign、失败、取消、未采用和被替换观察及时释放；Host 不持有跨 Runtime 的强引用全局 proof registry。无有效证明时完整读，读取失败不能返回旧成功值；known-absence 不保留正文或观察。signal 在首个读取前、各 await 后和最终同步 fence 检查；原 records.hydrate 接受可选 signal，并在每次 list/decode 等待后检查，回退路径取消后不再派发下一 scope。取消释放临时观察，不新增超时或通用中断机制。
+
+新增 config.memory.readCache.maxBytes，只限制新增证明的保留字节，不限制结果集合或改变排序。已审默认值为 0（不跨命令保留），App 显式给实测预算；本 SDK 合同不替 App 批准具体预算。Host retainedBytes 统计实际保留的原始封套 Buffer/Uint8Array byteLength 及额外保留的密文字节副本，不冒充 metadata/对象或整个 JS heap 大小；超预算只释放 proof，不裁掉候选或持久数据。0 预算下不得声称已有跨命令暖复用。瞬时页与并发请求占用另行实测，不能用稳态预算冒充总内存上限。
+
+基底 MemoryStoreOwner 没有 close，Runtime shutdown 只关闭 ScopedStorage；本刀增加内部 MemoryStoreOwner.releaseReadCache(): void，关闭后续保留并释放 Held 的 proof，沿原 shutdown 接线调用；正在结束的读取不得重新保留。它不关闭共享 Host、不清持久数据、不代替 Run/Pending/Usage 收尾。mutation/reconciliation/purge 所有 held 替换点与关闭接线均须审查，不能以 GC 代替声明的主动释放。
+
+同 Host 多 Runtime、同根另一 Host/进程和直接改密文但不改 version，均由当次完整字节读取识别；exclusiveOwner 仍只是原启动清 claim 语义。未知写回执、claim 释放失败和批次回滚后，以当前持久结果重建配对，不以写 Promise 成功作为唯一失效触发，也不以缓存证明写未发生。Host/Runtime 重启后证明无效；不新增整库合法旧备份的跨重启抗回滚承诺。已观察的新版本/清除仍不能被迟到结果降低。
+
+### 真实 App 接线、四层与验收
+
+已核 App memory-host 的 store 统一取 agentHost.adapter(RUNTIME).memory；memory-backend.withCaller 快照同一 caller，AgentHost 一次 call 在同一 binding.run 内调用该 Runtime.bindMemory。新集合命令必须只解析一次 capability、绑定一次 caller，不能因两次扫描计数相同就假定可跨 Runtime 聚合。个人/项目原 scope 映射和每 scope 当前 consumerAccess 保留；不同 Runtime、Host、caller 或执行控制不得合批。
+
+跨仓依赖包括 Memory/AgentHost 原 Port、memory-backend、queries/scopes 的集合读取，以及 prologue-effects 的 HostStorage 包装。后者目前手工透传旧方法，会吞掉新能力；须透传同一 Host readObservations 实例/绑定，不能重造 proof 或插异步授权。排序、同分稳定顺序、完整 omitted 身份、回执和最终消费开关不变。App spec 由 App 主人维护，此 SDK 草案不改它。
+
+- **硬边界：** 当前完整字节与同版正文/header、原权限/分类/生命周期、同 caller 隔离、版本及清除防复活、真实成本、零额外模型调用与原性能门不可关闭。
+- **可替换：** 仍为原 host 槽，本片先提 Node；其他 Host 没装优化仍走原安全读取，不新增 slot。
+- **App 配置：** 可信 scopes/readMode、已有策略/budget、显式证明缓存字节预算；不能配置命中免当前读取或通过缓存预算裁结果。
+- **终端选择：** 范围、开关、管理动作继续属于 App UI，不新增 SDK 设置页或模型可调缓存许可。
+
+本合同已审并获准进入实现，尚未工程或性能验收。范围为既有 Host 读主人、ScopedStorage/Registry、Memory 读取/cache/policy 和必要 held 替换/关闭接线及直接回归；不得自行迁移格式、增加 owner 或改 CI/重试/门槛。
+
+后续验证走公开 Runtime + 真实 Node + App 原入口：冷/暖读取与 752→8/744、同分排序；同 Host 多 Runtime、另 Host/进程、同 version 密文篡改；授权/存储等待中改类/恢复/删除/到期/Session 清除与单项拒绝，最终整批撤权整体失败；错绑定/释放/变造 proof、连续三次以上新观察继承认证但不保留历史链、裁剪、未知回执/回滚和迟到 unchanged；其他 Host 回退；关闭/并发的真实释放。不得用源码字符串匹配证明行为。
+
+工程验证命令：pnpm exec vitest run packages/sdk/test/memory-read-throughput.live.test.ts packages/sdk/test/memory-access.live.test.ts packages/sdk/test/memory-state-lifecycle.live.test.ts packages/sdk/test/memory-decision-reconciliation.live.test.ts packages/sdk/test/registry-store.live.test.ts packages/sdk/test/host-storage.live.test.ts packages/sdk/test/host-storage-concurrency.live.test.ts --maxWorkers=1；新专项与干净安装公开包按实际改动纳入，再由统筹在原机器槽运行 pnpm quality 和消费 spec 的冻结 App 命令。不调用付费模型或真实 Home。按冻结 Node、分布、身份和原测量法复测 100/1000，补同新 SDK + 旧配方对照；B1+5ms 不变。未过即保留失败并重新评估，静态 I/O 推导、probe 或局部改善不算验收。若一次当前扫描加必要授权已超门，回到范围和物理读取设计，不偷偷换成盲 cache。
+
+
+### 当前工程证据（实现中，尚未 App 性能验收）
+
+2026-10-26，准确基底 ccafbb74fb9db0e3a124ec502c57291677487e23：必要真实 Node 先有 7 文件 170 项整批通过（`/private/tmp/prologue-read-throughput-focused-review.log`），最后 Host 地址快照修正后 3 文件 43 项通过（`/private/tmp/prologue-read-throughput-address-green.log`，新专项 32 项）。有效并集为 7 文件 172 项，按各文件最新结果合计，不是单批 172 项。未调用外部模型或真实 Home。
+
+首轮新专项两例因另一 Runtime 未先 hydrate 就直接 setMeta/update，按原合同报条目不可用；补回公开 hydrate 前置后才通过。未知回执 fixture 最初误判原 writer 不能读回对账；真实未知分支改为提交后同时注入确认读取不可用，后续只读回同操作已提交结果、写次数不增加。干净安装新集合用例也曾误把读取前的初次拒绝当作末尾撤权；核原 list 与本合同后断言过滤为空，未改变生产。原失败日志均保留，不称首跑全绿。
+
+真实审查红例已修正并经只读复审：同 domain version 的新 at/正文与旧正文错配最新 Held（`canonical-red.log`）；取消对账安装未冻结 entry、回退取消后仍派发第二 scope（`review-red.log`）；同一完整提交的迟到 ACK 制造 false conflict（`ack-red.log`）；Host 观察的 previous.id / kind 重复取值使 proof 校验与真实读取地址不一致（`address-red.log`）。这些日志均以 `/private/tmp/prologue-read-throughput-` 为前缀。setHeld 统一深冻与完整等价保留；proof 固定创建私有事实；最终同步 fence、回退取消以及 Host 字段一次快照守住原合同，没有新增一致性机制。
+
+质量结论按实际组件记录：原 pnpm quality 第二轮为 71 文件 748 项后因临时无锁项目继承 frozen 报 ERR_PNPM_NO_LOCKFILE，exit 1 保留。之后一次环境 launcher 执行未改动原脚本，类型/build/API/准确 ccaf ratchet/文档/原 gate 测试与 71 文件 748 项均完成，但在 cargo fmt 因固定 PATH 缺 cargo 报 ENOENT，整体仍 exit 1（`/private/tmp/prologue-read-throughput-quality-review.log`）；不把它改写为原 quality 单命令通过。随后停止使用 launcher，直接原 clean-consumer（仅该临时进程 frozen=false，保留 offline/ignore-scripts）、原 cargo fmt 和 clippy 均 exit 0，使用仓库固定的现成本机 Rust 1.96.0。
+
+最后 Host 修正的 types、原 build、API snapshot、准确 ccaf ratchet 均 exit 0；对应日志后缀为 `types-address.log`、`build-final.log`、`api-final.log`、`ratchet-final.log`。干净安装原 fixture 已实际调用新增 listScopes、显式缓存预算、重复/去重、深冻与初次拒绝过滤，直接原 consumer exit 0（`consumer-collection-green.log`）；它之前的阶段误判红保留在 `consumer-collection-final.log`。Rust 两项日志为 `cargo-fmt-direct.log`、`cargo-clippy-direct.log`。上述日志同样使用前述临时目录前缀，原脚本、锁、CI 与阈值未改。
+
+新增文件职责与装配拆分见现有 Host/Runtime/Memory README。SDK 本地工程组件已验证；未以原 quality 单命令 exit 0 通过，未制作 App 采用包、提交或推送。App 接线与原 B1+5ms 冻结性能测量仍未运行，当前证据不证明性能过门或产品验收。
+
 ## MEM-40 冷恢复的归属覆盖与固定 Session 选择
 
 **2026-10-25 实施前合同。** 准确主线基底 `0ff107a616efd88e4e489727cf6f2b00581992a7`。消费 App 恢复旧 Home 时，需在关闭原件所属 Session 后继续发现、清理原 Memory，并在项目 Ledger 收尾前证明不存在未知归属；不能为此启动普通 Runtime，不能把 scoped 页穷尽或全库采用验证冒充 metadata coverage。沿原 Node inspection/maintenance 接出已有 Memory 能力，同一 PR 完成，不新增扫描器、状态机或跨项目执行阶段。

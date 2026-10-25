@@ -300,6 +300,7 @@ export interface RuntimeScope {
   readonly bindMemory: Runtime["bindMemory"];
   readonly bindRunMemory: (context: MemoryCallerContext, config: ResolvedConfig["memory"]) => RunMemoryBinding;
   readonly assertMemoryVersions: (entries: readonly { readonly id: string; readonly version: number }[]) => void;
+  readonly releaseMemoryReadCache: () => void;
   readonly memoryCandidates: CandidateBox;
   readonly artifacts: ArtifactRegistry;
   readonly sources: SourceRegistry;

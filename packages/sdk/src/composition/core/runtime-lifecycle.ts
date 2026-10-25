@@ -36,6 +36,7 @@ export async function runtimeShutdown(
     | "liveRuns"
     | "runSeals"
     | "store"
+    | "releaseMemoryReadCache"
     | "parkedRuns"
     | "ledgerFailures"
     | "boards"
@@ -129,6 +130,7 @@ export async function runtimeShutdown(
   await Promise.resolve();
   await subagentRegistry.flush();
   await background.flush().catch(() => undefined);
+  scope.releaseMemoryReadCache();
   scope.store.close();
   return { cancelled, reconcileRequired };
 }

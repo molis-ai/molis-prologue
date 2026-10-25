@@ -41,4 +41,7 @@ export {
   type RegistryWriteReceipt,
   type RegistryScanPage,
   type RegistryScanCost,
+  type RegistryReadObservation,
+  type RegistryObservedRow,
+  type RegistryReadObservations,
 } from "./registry-store.js";

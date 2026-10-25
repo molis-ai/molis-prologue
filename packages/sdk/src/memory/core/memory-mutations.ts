@@ -138,7 +138,7 @@ export class MemoryMutations {
     this.records.assertRestorable({ id: ref.id, version: next.version }, storageAt ?? 0);
     if (!this.records.held.has(ref.id)) throw createPrologueError("STORAGE_CONFLICT", "That memory was removed before its write receipt arrived.");
     next = freezeMemoryValue(next);
-    this.records.held.set(ref.id, { entry: next, ...(deletedIdentity === undefined ? {} : { deletedIdentity }), ...(storageAt === undefined ? {} : { at: storageAt }), lastOperation });
+    this.records.setHeld(ref.id, { entry: next, ...(deletedIdentity === undefined ? {} : { deletedIdentity }), ...(storageAt === undefined ? {} : { at: storageAt }), lastOperation });
     if (next.tombstoned) this.records.creations.delete(ref.id);
     return next;
   };
@@ -282,7 +282,7 @@ export class MemoryMutations {
         }
         this.records.assertRestorable({ id, version: entry.version }, storageAt ?? 0);
         if (creationInput !== undefined) this.records.creations.set(id, creationInput);
-        this.records.held.set(entry.ref.id, { entry, ...(storageAt === undefined ? {} : { at: storageAt }), ...(lastOperation === undefined ? {} : { lastOperation }) });
+        this.records.setHeld(entry.ref.id, { entry, ...(storageAt === undefined ? {} : { at: storageAt }), ...(lastOperation === undefined ? {} : { lastOperation }) });
         return entry;
     });
   }

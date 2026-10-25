@@ -42,7 +42,7 @@ export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
           checkMemoryCancellation(options.signal);
         }
         records.creations.set(ref.id, undefined);
-        records.held.delete(ref.id);
+        records.forgetHeld(ref.id);
         selected.assertCurrent();
         return { status: "completed", version: entry.version } as const;
       });

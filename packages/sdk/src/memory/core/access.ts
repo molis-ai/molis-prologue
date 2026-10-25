@@ -134,6 +134,8 @@ export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" 
 
 /** Internal execution capability: captured by a bound view, never accepted in mutation options. */
 export interface MemoryAccess {
+  /** Pure policy work may be shared only within one read command; grants remain live. */
+  readQuery?(): Pick<MemoryAccess, "check" | "checkMany" | "checkCurrent">;
   readonly contentLimits: MemoryContentLimits;
   readonly formationLimits: MemoryFormationLimits;
   readonly context: MemoryCallerContext | undefined;
@@ -214,16 +216,37 @@ function queryPermissions(appId: string, context: MemoryCallerContext | undefine
 }
 
 type MemoryAccessPolicy = ResolvedMemoryPolicy | ResolvedMemoryReadPolicy;
+interface ReadPolicyMemo {
+  readonly policies: Map<string, ResolvedMemoryPolicy | undefined>;
+  readonly management: Map<string, readonly MemoryPolicyAction[]>;
+}
+
+function readQuery(run: (requests: readonly MemoryAccessRequest[], memo: ReadPolicyMemo) => Promise<{
+  readonly policies: readonly (MemoryAccessPolicy | undefined)[]; readonly assertCurrent: () => void;
+}>): Pick<MemoryAccess, "check" | "checkMany" | "checkCurrent"> {
+  const memo: ReadPolicyMemo = { policies: new Map(), management: new Map() };
+  return {
+    check: async request => (await run([request], memo)).policies[0],
+    checkMany: async requests => (await run(requests, memo)).policies,
+    checkCurrent: async requests => (await run(requests, memo)).assertCurrent,
+  };
+}
 
 /** Resolve one canonical identity without turning absent classification into a write grant. */
 function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: MemoryCallerContext,
-  request: MemoryAccessRequest, target: MemoryAccessTarget, before: boolean): MemoryAccessPolicy | undefined {
+  request: MemoryAccessRequest, target: MemoryAccessTarget, before: boolean, memo?: ReadPolicyMemo): MemoryAccessPolicy | undefined {
+  // The memo's lifetime and issuing closure bind the compiled policy and caller context.
+  const key = memo === undefined ? undefined : stableStringify({ kind: target.kind, classification: target.classification });
   const policyFor = (target: MemoryAccessTarget): ResolvedMemoryPolicy | undefined => {
     if (compiled === undefined) return undefined;
+    if (key !== undefined && memo!.policies.has(key)) return memo!.policies.get(key);
+    let result: ResolvedMemoryPolicy | undefined;
     try {
       const classified = compiled.validateClassification({ ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }, "existing");
-      return compiled.resolve({ ...classified, consumer: context.consumer, currentScene: context.currentScene });
-    } catch { return undefined; }
+      result = compiled.resolve({ ...classified, consumer: context.consumer, currentScene: context.currentScene });
+    } catch { result = undefined; }
+    if (key !== undefined) memo!.policies.set(key, result);
+    return result;
   };
   if (!target.identityKnown) denied();
   if (request.action === "read" && target.ref.kind === "memory" && target.classification === undefined) {
@@ -245,7 +268,12 @@ function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: 
     && (target.sessionRef === undefined || stableStringify(target.sessionRef) === stableStringify(request.target.sessionRef));
   if (policy === undefined) {
     if (!management && !reclassify && !candidateAdoption) denied();
-    if (compiled !== undefined && !compiled.managementActions({ ...context, ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }).includes(management ? request.action : "manage-read")) denied();
+    if (compiled !== undefined) {
+      const actions = key === undefined ? undefined : memo!.management.get(key);
+      const allowed = actions ?? compiled.managementActions({ ...context, ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) });
+      if (key !== undefined) memo!.management.set(key, allowed);
+      if (!allowed.includes(management ? request.action : "manage-read")) denied();
+    }
     return undefined;
   }
   if (!policy.actions.includes(request.action) && !(reclassify && policy.actions.includes("manage-read"))) denied();
@@ -339,7 +367,7 @@ export function createMemoryAccess(input: {
     }
     for (const [at, request] of requests.entries()) checkLifecycleAt(context!, request, request.target, policies[at], committed, now, retiring, deactivating, renewing);
   };
-  const checkMany = async (requests: readonly MemoryAccessRequest[], committed = false, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false) => {
+  const checkMany = async (requests: readonly MemoryAccessRequest[], committed = false, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false, memo?: ReadPolicyMemo) => {
     assertAvailable();
     const fixed = freezeMemoryValue(copy(requests));
     const policies = fixed.map((request) => {
@@ -357,8 +385,8 @@ export function createMemoryAccess(input: {
       if (request.before !== undefined && (request.before.scope !== request.target.scope || request.before.owner !== request.target.owner
         || request.before.namespace !== request.target.namespace
         || stableStringify(request.before.key) !== stableStringify(request.target.key))) denied();
-      const policy = checkMemoryPolicy(input.policy, context!, request, request.target, false);
-      if (request.before !== undefined) checkMemoryPolicy(input.policy, context!, request, request.before, true);
+      const policy = checkMemoryPolicy(input.policy, context!, request, request.target, false, memo);
+      if (request.before !== undefined) checkMemoryPolicy(input.policy, context!, request, request.before, true, memo);
       return policy;
     });
     const assertSessions = captureSessionProofs(fixed, input.captureSession);
@@ -387,6 +415,7 @@ export function createMemoryAccess(input: {
     return { policies: Object.freeze(policies), assertCurrent: current };
   };
   return Object.freeze({
+    readQuery: () => readQuery((requests, memo) => checkMany(requests, false, undefined, false, false, false, memo)),
     context,
     contentLimits: input.policy?.contentLimits ?? DEFAULT_MEMORY_CONTENT_LIMITS,
     formationLimits: input.policy?.formationLimits ?? DEFAULT_MEMORY_FORMATION_LIMITS,

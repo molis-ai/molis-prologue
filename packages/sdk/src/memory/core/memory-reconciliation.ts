@@ -93,7 +93,7 @@ export class MemoryDecisionReconciliation {
           lastOperation: operation, ...(deletedIdentity === undefined ? {} : { deletedIdentity }),
           ...(creationInput === undefined ? {} : { creationInput }) });
         this.records.assertRestorable({ id: ref.id, version: entry.version }, at ?? 0);
-        this.records.held.set(ref.id, { entry, ...(at === undefined ? {} : { at }), lastOperation: operation, ...(deletedIdentity === undefined ? {} : { deletedIdentity }) });
+        this.records.setHeld(ref.id, { entry, ...(at === undefined ? {} : { at }), lastOperation: operation, ...(deletedIdentity === undefined ? {} : { deletedIdentity }) });
         return { futureCommit: "blocked", pastCommit: "not-committed", target: { ref, observedVersion: entry.version, state: entry.tombstoned ? "cleared" : "present" } };
       } catch (error) {
         if (isPrologueError(error) && ["MEMORY_SCOPE_DENIED", "RUNTIME_MODULE_UNAVAILABLE"].includes(error.code)) throw error;

@@ -50,7 +50,7 @@ const open = () => createRuntime({ app: { appId: 'quality.consumer', appVersion:
   preset: 'local-agent',
   host: createNodeHost({ storageRoot: join(process.cwd(), 'store') }), network: { model: true, loopback: true },
   contextTokenCounter: { basis: 'conservative-estimate', count: text => ({ tokens: text.length, basis: 'conservative-estimate' }) },
-  memoryAuthority, config: { memory: memoryPolicy } });
+  memoryAuthority, config: { memory: { ...memoryPolicy, readCache: { maxBytes: 1024 * 1024 } } } });
 let runtime;
 try {
   runtime = await open();
@@ -109,6 +109,13 @@ try {
   assert.deepEqual((await runtime.memory.get(memory.ref)).meta.classification, { scenes: ['review'], lifecycle: 'durable' });
   const task = runtime.bindMemory({ consumer: 'reader', currentScene: 'review', purpose: 'task' }).memory;
   await assert.rejects(task.get(memory.ref), { code: 'MEMORY_SCOPE_DENIED' });
+  for (const view of [runtime.memory, task, runtime.memory]) {
+    const collected = await view.listScopes({ scopes: [owner, owner], readMode: 'explicit' });
+    assert.deepEqual(collected.map(entry => ({ ref: entry.ref, version: entry.version, text: entry.text })),
+      [{ ref: memory.ref, version: 2, text: 'after' }]);
+    assert.equal(Object.isFrozen(collected[0]), true);
+    assert.equal(Object.isFrozen(collected[0].meta), true);
+  }
   const recalled = await task.recall({ receiptId: "quality-consumer-recall-1", scopes: [owner], readMode: 'explicit' });
   assert.deepEqual(await task.toContextItems(recalled, 100), [{ ref: memory.ref, version: 2, text: 'after', origin: 'person', budgetTokens: 2048 }]);
   const memoryCharacter = runtime.characters.create({ id: 'reader', version: 1, name: 'Reader', role: 'Read saved conventions',
@@ -140,6 +147,8 @@ try {
   }
   memoryAllowed = false;
   await assert.rejects(task.toContextItems(recalled, 100), { code: 'MEMORY_SCOPE_DENIED' });
+  // A denial already present before this read is filtered, as in the original list contract.
+  assert.deepEqual(await task.listScopes({ scopes: [owner], readMode: 'explicit' }), []);
   memoryAllowed = true;
   await assert.rejects(runtime.memory.update(memory.ref, { text: 'stale' },
     { operationId: 'stale-edit', expectedVersion: 1 }), { code: 'STORAGE_CONFLICT' });
@@ -266,7 +275,7 @@ try {
   await checkInstalledAdoption();
   await checkInstalledPolicyPromotion();
   await checkInstalledSessionWaitRetention();
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall, shared opening budgets and Session wait inspection/retention passed.');
+  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, collection reads, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall, shared opening budgets and Session wait inspection/retention passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
 
 async function checkInstalledFormation() {

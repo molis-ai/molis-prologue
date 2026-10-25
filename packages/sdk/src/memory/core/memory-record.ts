@@ -181,6 +181,7 @@ export interface MemoryEntry {
  * 的那几件。
  */
 export interface MemoryRowStore {
+  readonly readObservations?: import("../../runtime/core/index.js").RegistryReadObservations<unknown>;
   readonly scanIdentities?: import("../../runtime/core/index.js").RegistryStore<unknown>["scanIdentities"];
   readonly inspectIdentity?: MemoryRowStore["identity"];
   /** Optional retained-identity proof for resolving a cancelled creation. */

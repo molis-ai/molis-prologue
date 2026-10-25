@@ -47,7 +47,29 @@ export interface StorageListCost {
   readonly metadataReads: number;
 }
 
+/** Host-owned proof of one captured envelope; release never changes stored data. */
+export interface StorageReadObservation {
+  readonly retainedBytes: number;
+  readSecure(): Promise<Uint8Array>;
+  release(): void;
+}
+
+export interface StorageObservedRecord {
+  readonly record: StorageRecord;
+  readonly observation: StorageReadObservation;
+  readonly unchanged: boolean;
+}
+
+export interface StorageReadObservations {
+  read(input: { readonly kind: string; readonly id: string; readonly previous?: StorageReadObservation; readonly signal?: AbortSignal }): Promise<StorageObservedRecord | undefined>;
+  list(input: { readonly kind: string; readonly limit?: number; readonly cursor?: string;
+    readonly previous?: readonly { readonly id: string; readonly observation: StorageReadObservation }[];
+    readonly signal?: AbortSignal }): Promise<{ readonly records: readonly StorageObservedRecord[]; readonly cursor?: string; readonly cost: StorageListCost }>;
+}
+
 export interface HostStorage {
+  /** Optional current-byte proof; both methods are required before using the optimization. */
+  readObservations?: StorageReadObservations;
   get(input: { readonly kind: StorageKind; readonly id: string }): Promise<StorageRecord | undefined>;
   list(input: {
     readonly kind: StorageKind;

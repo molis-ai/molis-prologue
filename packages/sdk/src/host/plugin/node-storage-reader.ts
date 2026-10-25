@@ -2,7 +2,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, realpathSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
-import { assertStorageSegment, isPlainRecord, type HostStorage, type StorageListPage, type StorageRecord } from "../core/storage-contract.js";
+import { assertStorageSegment, isPlainRecord, type HostStorage, type StorageListCost, type StorageListPage, type StorageRecord } from "../core/storage-contract.js";
+import { createNodeReadObservations } from "./node-storage-observations.js";
 
 /** 磁盘上的记录形状。App 看不到这个，它是 Host 的内部事实。 */
 export interface StoredEnvelope {
@@ -119,8 +120,17 @@ export function decryptStoredBody(secure: NonNullable<StoredEnvelope["secure"]>,
 /** Ordinary Node record reading and key custody, with no inspection lifecycle. */
 export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "readSecure"> {
   private key: Buffer | undefined;
+  readonly readObservations?: NonNullable<HostStorage["readObservations"]>;
 
-  constructor(protected readonly root: string, private readonly access?: NodeStorageReadAccess) {}
+  constructor(protected readonly root: string, private readonly access?: NodeStorageReadAccess) {
+    // Existing-only recovery has its own lifetime and intentionally keeps its original reader.
+    if (access === undefined) this.readObservations = createNodeReadObservations({
+      read: (kind, id) => this.readBytes(kind, id),
+      project: (kind, id, bytes) => toStorageRecord(kind, id, this.decode(bytes)),
+      decrypt: bytes => this.decrypt(this.decode(bytes)),
+      page: (query, read) => this.page(query, read),
+    });
+  }
 
   /**
    * 加密密钥由 Host 保管。文件权限压到仅本人可读；拿不到密钥就抛，
@@ -174,10 +184,14 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
 
   protected read(kind: string, id: string): StoredEnvelope | undefined {
     if (this.access !== undefined) return this.access.read(kind, id);
+    const bytes = this.readBytes(kind, id);
+    return bytes === undefined ? undefined : this.decode(bytes);
+  }
+
+  private readBytes(kind: string, id: string): Buffer | undefined {
     const path = this.file(kind, id);
     try {
-      const held: unknown = JSON.parse(readFileSync(path, "utf8"));
-      return held as StoredEnvelope;
+      return readFileSync(path);
     } catch (error) {
       if ((error as { code?: string }).code === "ENOENT") return undefined;
       throw createPrologueError(
@@ -187,11 +201,25 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
     }
   }
 
+  private decode(bytes: Buffer): StoredEnvelope {
+    try { return JSON.parse(bytes.toString("utf8")) as StoredEnvelope; }
+    catch { throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A stored record could not be decoded; it needs to be reconciled by hand."); }
+  }
+
   async get(input: { kind: string; id: string }): Promise<StorageRecord | undefined> {
     const held = this.read(input.kind, input.id);
     return held === undefined ? undefined : toStorageRecord(input.kind, input.id, held);
   }
   async list(input: { kind: string; limit?: number; cursor?: string }): Promise<StorageListPage> {
+    return this.page(input, (kind, id) => {
+      const held = this.read(kind, id);
+      return held === undefined ? undefined : toStorageRecord(kind, id, held);
+    });
+  }
+
+  private page<T>(input: { kind: string; limit?: number; cursor?: string }, read: (kind: string, id: string) => T | undefined): {
+    readonly records: readonly T[]; readonly cursor?: string; readonly cost: StorageListCost;
+  } {
     const dir = this.dir(input.kind);
     const after = input.cursor === undefined ? undefined : decodeCursor(this.root, input.kind, input.cursor, () => this.secretKey());
     const cost = { scanned: 0, directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "full" as const, metadataReads: 0 };
@@ -208,13 +236,13 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
       .filter((id) => after === undefined || id > after);
     const limit = Math.min(Math.max(input.limit ?? 100, 1), 1000);
     const slice = ids.slice(0, limit);
-    const records: StorageRecord[] = [];
+    const records: T[] = [];
     for (const id of slice) {
       cost.scanned += 1;
       cost.metadataReads += 1;
-      const held = this.read(input.kind, id);
+      const held = read(input.kind, id);
       if (held !== undefined) {
-        records.push(toStorageRecord(input.kind, id, held));
+        records.push(held);
       } else if (this.access !== undefined) throw createPrologueError("STORAGE_CONFLICT", "A record disappeared during recovery inspection.");
     }
     const last = slice.at(-1);
@@ -223,7 +251,10 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
   }
 
   async readSecure(input: { kind: string; id: string }): Promise<Uint8Array> {
-    const held = this.read(input.kind, input.id);
+    return this.decrypt(this.read(input.kind, input.id));
+  }
+
+  private decrypt(held: StoredEnvelope | undefined): Uint8Array {
     if (held?.secure === undefined) {
       throw createPrologueError("STORAGE_NOT_FOUND", "This record has no encrypted body.");
     }

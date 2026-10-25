@@ -1,6 +1,9 @@
 import { createPrologueError, stableStringify } from "../../kernel/core/index.js";
 import { decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord } from "../../host/core/index.js";
 import type { ScopedStorage, ScopedStorageReader } from "./scope.js";
+import { scopeKey, registryRecordId, registryIdentity, isPersistedRow, type Persisted } from "./registry-record.js";
+import { createRegistryReadObservations } from "./registry-observations.js";
+export { scopeKey, registryRecordId } from "./registry-record.js";
 
 /**
  * 各域登记表**怎么落盘**的一份统一合同。
@@ -34,9 +37,7 @@ export type RegistryScope =
    */
   | { readonly kind: "owner"; readonly id: string };
 
-export function scopeKey(scope: RegistryScope): string {
-  return scope.kind === "global" ? "global" : `${scope.kind}.${scope.id}`;
-}
+
 
 /** 一行的状态。**停用不是删除**——停用过的还在，只是不能再拿来用。 */
 export type RegistryRowState = "active" | "retired";
@@ -80,6 +81,7 @@ export interface RegistryWriteReceipt {
 }
 
 export interface RegistryStore<T> {
+  readonly readObservations?: RegistryReadObservations<T>;
   put(input: {
     readonly scope: RegistryScope;
     readonly id: string;
@@ -134,6 +136,19 @@ export interface RegistryStore<T> {
   }): Promise<{ readonly migrated: number; readonly steps: readonly number[] }>;
 }
 
+export interface RegistryReadObservation { readonly retainedBytes: number; release(): void }
+export type RegistryObservedRow<T> =
+  | { readonly kind: "current"; readonly scope: RegistryScope; readonly row: RegistryRow<T>; readonly observation: RegistryReadObservation }
+  | { readonly kind: "unchanged"; readonly scope: RegistryScope; readonly id: string; readonly at: number; readonly observation: RegistryReadObservation };
+export interface RegistryReadObservations<T> {
+  read(scope: RegistryScope, id: string, version: number, options?: { readonly previous?: RegistryReadObservation; readonly signal?: AbortSignal }): Promise<{
+    readonly result: RegistryObservedRow<T> | undefined; readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
+  }>;
+  list(scopes: readonly RegistryScope[], options?: { readonly previous?: readonly {
+    readonly scope: RegistryScope; readonly id: string; readonly version: number; readonly observation: RegistryReadObservation;
+  }[]; readonly signal?: AbortSignal }): Promise<{ readonly rows: readonly RegistryObservedRow<T>[]; readonly cost: RegistryScanCost }>;
+}
+
 export interface RegistryScanCost {
   readonly directoryEntries: number | "unknown";
   readonly directoryEnumerations: number | "unknown";
@@ -149,45 +164,6 @@ export interface RegistryScanPage<T> {
   /** Actual consumed record slots, or the requested bound for a legacy Host with unknown cost. */
   readonly scanned: number;
   readonly cost: RegistryScanCost;
-}
-
-/** 落盘的那部分。正文进加密体，这里只有索引得着的事实。 */
-interface Persisted {
-  readonly scope: string;
-  readonly rowId: string;
-  readonly version: number;
-  readonly state: RegistryRowState;
-  readonly shape: number;
-}
-
-const isPersistedRow = (value: unknown): value is Persisted =>
-  isPlainRecord(value) &&
-  typeof value.scope === "string" &&
-  typeof value.rowId === "string" &&
-  typeof value.version === "number" &&
-  (value.state === "active" || value.state === "retired") &&
-  typeof value.shape === "number";
-
-/** Shared header proof for coverage and strict scoped scans; never opens a body. */
-function registryIdentity(record: StorageRecord) {
-  if (record.tombstoned) return Number.isSafeInteger(record.version) && record.version > 0 && record.hasSecureBody === false ? { valid: true as const, cleared: true as const } : { valid: false as const };
-  const meta = record.metadata;
-  if (!isPersistedRow(meta) || !Number.isSafeInteger(meta.version) || meta.version < 1
-    || !Number.isSafeInteger(meta.shape) || meta.shape < 1 || !Number.isSafeInteger(record.version) || record.version < 1
-    || record.id !== `${meta.scope}.${meta.rowId}.v${meta.version}`) return { valid: false as const };
-  return { valid: true as const, cleared: false as const, scope: meta.scope, id: meta.rowId, version: meta.version, shape: meta.shape,
-    state: meta.state, at: record.version, tombstoned: record.tombstoned };
-}
-
-/**
- * 一行的落盘身份。
- *
- * **作用域和版本都进 id。** 不带作用域，两条会话的同名登记会互相覆盖；
- * 不带版本，一次「停用旧的、发布新的」会把旧那份抹掉，而冻住旧版本的
- * 那一次 Run 立刻就指向空了。
- */
-export function registryRecordId(scope: RegistryScope, id: string, version: number): string {
-  return `${scopeKey(scope)}.${id}.v${version}`;
 }
 
 /** 一次持久读取：校验索引形状，并保证正文来自同一存储版本。 */
@@ -376,56 +352,60 @@ async function scanRegistryIdentities(input: { readonly store: ScopedStorageRead
     } });
 }
 
+async function putRegistryRow<T>(input: { readonly store: ScopedStorage; readonly kind: string },
+  { scope, id, version, shape, value, expectedAt, signal, beforeCommit }: Parameters<RegistryStore<T>["put"]>[0]): Promise<RegistryWriteReceipt> {
+  const recordKey = registryRecordId(scope, id, version);
+  const current = await input.store.get({ kind: input.kind, id: recordKey });
+  if (current?.tombstoned) {
+    throw createPrologueError("STORAGE_CONFLICT", "A tombstoned registry identity cannot be reused.");
+  }
+  /*
+   * **停用过的版本号不能复用。**
+   *
+   * 版本是形状指纹：一次 Run 冻的是「这个 id 的这一版」。让一条新
+   * 定义顶着一个停用过的版本号发布，那次冻住的引用就指向了别的
+   * 东西，而冻住的那一方完全看不出来。
+   */
+  const held = current === undefined ? undefined : decodeMetadata(current, isPersistedRow, "registry row");
+  if (held !== undefined && held.shape > shape) {
+    throw createPrologueError("REGISTRY_SHAPE_AHEAD", "A newer registry shape cannot be overwritten by an older writer.");
+  }
+  if (held?.state === "retired") {
+    throw createPrologueError(
+      "REGISTRY_VERSION_RETIRED",
+      `Version ${version} of "${id}" was retired; publish a new version instead of reusing that number.`,
+    );
+  }
+  const assertCurrent = await beforeCommit?.();
+  assertCurrent?.();
+  if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry write was cancelled before commit dispatch.");
+  const committed = await input.store.commit({
+    kind: input.kind,
+    id: recordKey,
+    expectedVersion: expectedAt ?? current?.version ?? 0,
+    metadata: encodeMetadata({
+      scope: scopeKey(scope),
+      rowId: id,
+      version,
+      state: "active",
+      shape,
+    } satisfies Persisted),
+    // 正文进加密体。**真删按密钥作废**，靠的就是它。
+    secureBody: new TextEncoder().encode(JSON.stringify(value)),
+  });
+  return { id, version, at: committed.version };
+}
+
 export function createRegistryStore<T>(input: {
   readonly store: ScopedStorage;
   /** 存储里的种类名。**一张表一个**，不共用。 */
   readonly kind: string;
 }): RegistryStore<T> {
-  const encode = (value: T): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
-
   return {
-    async put({ scope, id, version, shape, value, expectedAt, signal, beforeCommit }): Promise<RegistryWriteReceipt> {
-      const recordKey = registryRecordId(scope, id, version);
-      const current = await input.store.get({ kind: input.kind, id: recordKey });
-      if (current?.tombstoned) {
-        throw createPrologueError("STORAGE_CONFLICT", "A tombstoned registry identity cannot be reused.");
-      }
-      /*
-       * **停用过的版本号不能复用。**
-       *
-       * 版本是形状指纹：一次 Run 冻的是「这个 id 的这一版」。让一条新
-       * 定义顶着一个停用过的版本号发布，那次冻住的引用就指向了别的
-       * 东西，而冻住的那一方完全看不出来。
-       */
-      const held = current === undefined ? undefined : decodeMetadata(current, isPersistedRow, "registry row");
-      if (held !== undefined && held.shape > shape) {
-        throw createPrologueError("REGISTRY_SHAPE_AHEAD", "A newer registry shape cannot be overwritten by an older writer.");
-      }
-      if (held?.state === "retired") {
-        throw createPrologueError(
-          "REGISTRY_VERSION_RETIRED",
-          `Version ${version} of "${id}" was retired; publish a new version instead of reusing that number.`,
-        );
-      }
-      const assertCurrent = await beforeCommit?.();
-      assertCurrent?.();
-      if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry write was cancelled before commit dispatch.");
-      const committed = await input.store.commit({
-        kind: input.kind,
-        id: recordKey,
-        expectedVersion: expectedAt ?? current?.version ?? 0,
-        metadata: encodeMetadata({
-          scope: scopeKey(scope),
-          rowId: id,
-          version,
-          state: "active",
-          shape,
-        } satisfies Persisted),
-        // 正文进加密体。**真删按密钥作废**，靠的就是它。
-        secureBody: encode(value),
-      });
-      return { id, version, at: committed.version };
-    },
+    ...(input.store.readObservations === undefined ? {} : {
+      readObservations: createRegistryReadObservations<T>(input.store.readObservations, input.kind),
+    }),
+    put: (request) => putRegistryRow<T>(input, request),
 
     async get(scope, id, version): Promise<RegistryRow<T> | undefined> {
       return readRegistryRow<T>(input.store, input.kind, registryRecordId(scope, id, version));

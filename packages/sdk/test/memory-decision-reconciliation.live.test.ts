@@ -19,14 +19,14 @@ afterEach(async () => {
   for (const runtime of runtimes.splice(0)) await runtime.shutdown();
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-async function ready(dir?: string) {
+async function ready(dir?: string, readCacheMaxBytes = 0) {
   dir ??= mkdtempSync(join(tmpdir(), "prologue-decision-reconciliation-"));
   if (!directories.includes(dir)) directories.push(dir);
   const host = createNodeHost({ storageRoot: join(dir, "store") });
   const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
   let current = true, allowed = true;
   const sources: MemorySourcePort = { resolve: async () => [{ ...SOURCE, text: INPUT.text }], check: async () => current };
-  const config = { memory: { ...fixture.config.memory, keyDomains: [KEY.domain], matrix: {
+  const config = { memory: { ...fixture.config.memory, readCache: { maxBytes: readCacheMaxBytes }, keyDomains: [KEY.domain], matrix: {
     default: { ...fixture.config.memory.matrix.default, write: { keyDomains: [KEY.domain], modes: ["append", "reject", "replace"] as const } },
   } } };
   const runtime = await createRuntime({ app: APP, host, config, memoryAuthority: { ...fixture.memoryAuthority,
@@ -84,7 +84,7 @@ describe("候选待定决定的取消对账", () => {
   it.each(["create", "update"] as const)("取消 CAS 赢过另一个 Runtime 在途正式 %s", async (mode) => {
     const first = await ready(), candidate = await propose(first.runtime);
     const target = mode === "update" ? await first.runtime.memory.write({ ...OWNER, text: "Keep original", origin: "manual" }) : undefined;
-    const second = await ready(first.dir); await second.runtime.memoryCandidates.hydrate([OWNER]);
+    const second = await ready(first.dir, 1024 * 1024); await second.runtime.memoryCandidates.hydrate([OWNER]);
     const entered = deferred(), release = deferred(), commit = first.host.storage.commit.bind(first.host.storage);
     first.host.storage.commit = async (input) => { if (input.kind.endsWith("~memories")) { entered.resolve(); await release.promise; } return commit(input); };
     const work = (target === undefined ? first.runtime.memoryCandidates.accept(candidate.ref, ACCEPT)
@@ -94,6 +94,15 @@ describe("候选待定决定的取消对账", () => {
     const receipt = await second.runtime.memoryCandidates.reconcileDecision(candidate.ref, CANCEL);
     expect(receipt).toMatchObject({ outcome: "closed", futureCommit: "blocked", pastCommit: "not-committed" });
     release.resolve(); expect(await work).toMatchObject({ code: mode === "create" ? "MEMORY_NOT_ACCEPTED" : "STORAGE_CONFLICT" });
+    if (mode === "update") {
+      const [held] = await second.runtime.memory.listScopes({ scopes: [OWNER], readMode: "explicit" });
+      expect(Object.isFrozen(held)).toBe(true);
+      expect(Object.isFrozen(held!.meta)).toBe(true);
+      expect(Reflect.set(held!, "text", "caller-poisoned body")).toBe(false);
+      expect(Reflect.set(held!.meta, "source", "caller-poisoned metadata")).toBe(false);
+      expect(await second.runtime.memory.listScopes({ scopes: [OWNER], readMode: "explicit" }))
+        .toMatchObject([{ text: "Keep original", version: 2 }]);
+    }
     const reopened = await ready(first.dir); await reopened.runtime.memoryCandidates.hydrate([OWNER]);
     expect((await reopened.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("cancelled");
     const entries = await reopened.runtime.memory.list(OWNER);

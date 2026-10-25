@@ -5,7 +5,9 @@ type MemoryEntry,
 type MemoryScope,checkMemoryCancellation,freezeMemoryValue
 } from "./memory-record.js";
 import { MemoryRecords } from "./memory-storage.js";
-import type { MemoryContextItem,MemoryReadOptions,RecallQuery,ScopePreview } from "./memory.js";
+import type { MemoryContextItem,MemoryReadOptions,MemoryListScopesInput,RecallQuery,ScopePreview } from "./memory.js";
+import { MemoryObservedReads, type MemoryCanonical } from "./memory-observations.js";
+import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import type { MemoryReadMode } from "./policy.js";
 import { MemoryRecall, type MemoryContextSelection } from "./memory-recall.js";
 
@@ -18,17 +20,22 @@ export interface MemoryReadSnapshot {
 /** Authorizes persisted reads and prepares data-only context items. */
 export class MemoryReads {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess) {}
-  read = async (ref: ExactRef<"memory">, options: MemoryReadOptions, recall = false): Promise<MemoryEntry | undefined> => {
+  read = async (ref: ExactRef<"memory">, options: MemoryReadOptions, recall = false, signal?: AbortSignal, checks: Pick<MemoryAccess, "check"> = this.access): Promise<MemoryEntry | undefined> => {
     this.access.assertAvailable();
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const found = await this.records.reread(ref);
+      checkMemoryCancellation(signal);
+      const found = await this.records.reread(ref, false, signal);
+      checkMemoryCancellation(signal);
       if (found === undefined || found.entry.tombstoned) return undefined;
-      await this.access.check({ action: recall ? "read" : this.access.readAction, target: memoryAccessTarget(found.entry), readMode: options.readMode ?? "task" });
-      const current = await this.records.reread(ref);
+      await checks.check({ action: recall ? "read" : this.access.readAction, target: memoryAccessTarget(found.entry), readMode: options.readMode ?? "task" });
+      checkMemoryCancellation(signal);
+      const current = await this.records.reread(ref, false, signal);
+      checkMemoryCancellation(signal);
       if (current?.entry.version === found.entry.version) {
         // Persistence may wait after the first permission check. Recheck the live
         // grant and lifecycle on that same canonical version before returning it.
-        await this.access.check({ action: recall ? "read" : this.access.readAction, target: memoryAccessTarget(current.entry), readMode: options.readMode ?? "task" });
+        await checks.check({ action: recall ? "read" : this.access.readAction, target: memoryAccessTarget(current.entry), readMode: options.readMode ?? "task" });
+        checkMemoryCancellation(signal);
         this.records.assertCurrent([{ id: current.entry.ref.id, version: current.entry.version }]);
         return current.entry;
       }
@@ -118,6 +125,67 @@ export class MemoryReads {
       }
       await this.authorizeResult(visible, query);
       return Object.freeze(visible);
+    }
+
+    async listScopes(query: MemoryListScopesInput): Promise<readonly MemoryEntry[]> {
+      this.access.assertAvailable();
+      const fixed = snapshotMemoryContent(memoryDataFields(query, this.access.contentLimits.maxContentNodes), this.access.contentLimits, { signal: true, scanSecrets: false });
+      const { signal, readMode = "task" } = fixed;
+      if (!Array.isArray(fixed.scopes) || !["task", "explicit", "resident"].includes(readMode)
+        || Object.keys(fixed).some(key => !["scopes", "signal", "readMode"].includes(key)))
+        throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory collection read needs explicit scopes and a valid read mode.");
+      if (readMode === "resident") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Resident reads require explicit memory references.");
+      const scopes = [...new Map(fixed.scopes.map(one => {
+        if (one === null || typeof one !== "object" || !["user", "app", "character", "project", "session"].includes(one.scope)
+          || typeof one.owner !== "string" || !one.owner.trim() || Object.keys(one).some(key => !["scope", "owner"].includes(key)))
+          throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory collection scope is invalid.");
+        return [JSON.stringify([one.scope, one.owner]), one] as const;
+      })).values()];
+      checkMemoryCancellation(signal);
+      if (scopes.length === 0) return Object.freeze([]);
+      const access = this.access.readQuery?.() ?? this.access;
+      const observed = new MemoryObservedReads(this.records), seeds = new Map<string, MemoryCanonical>();
+      let completed = false;
+      try {
+        const request = (entry: MemoryEntry) => ({ action: this.access.readAction, target: memoryAccessTarget(entry), readMode });
+        const candidates = scopes.flatMap(one => this.records.entriesFor(one.scope, one.owner)).map(entry => observed.capture(this.records.held.get(entry.ref.id)!));
+        try {
+          await access.checkMany(candidates.map(one => request(one.held.entry)));
+          checkMemoryCancellation(signal);
+          for (const one of candidates) seeds.set(one.held.entry.ref.id, one);
+        } catch (error) {
+          checkMemoryCancellation(signal);
+          if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error;
+          for (const one of candidates) {
+            try { await access.check(request(one.held.entry)); checkMemoryCancellation(signal); seeds.set(one.held.entry.ref.id, one); }
+            catch (denial) { checkMemoryCancellation(signal); if (!isPrologueError(denial) || denial.code !== "MEMORY_SCOPE_DENIED") throw denial; }
+          }
+        }
+        const unchanged = await observed.hydrate(scopes, seeds, signal);
+        checkMemoryCancellation(signal);
+        const visible: MemoryEntry[] = [], canonicals: MemoryCanonical[] = [];
+        for (const scope of scopes) for (const entry of this.records.entriesFor(scope.scope, scope.owner)) {
+          try {
+            const held = this.records.held.get(entry.ref.id)!;
+            const current = unchanged.has(held) ? entry : await this.read(entry.ref, { readMode }, false, signal, access);
+            checkMemoryCancellation(signal);
+            if (current !== undefined) {
+              const canonical = this.records.held.get(current.ref.id);
+              if (canonical?.entry !== current) throw createPrologueError("STORAGE_CONFLICT", "That canonical memory changed while its read was authorized.");
+              visible.push(current); canonicals.push(observed.capture(canonical));
+            }
+          } catch (error) { checkMemoryCancellation(signal); if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
+        }
+        const result = Object.freeze(visible);
+        const granted = await access.checkCurrent(result.map(request));
+        checkMemoryCancellation(signal);
+        granted();
+        for (const canonical of canonicals) observed.assertCurrent(canonical);
+        this.records.assertCurrent(result.map(entry => ({ id: entry.ref.id, version: entry.version })));
+        checkMemoryCancellation(signal);
+        completed = true;
+        return result;
+      } finally { if (!completed) observed.release(); }
     }
     async previewScope({ scope, owner }: { readonly scope: MemoryScope; readonly owner: string }): Promise<ScopePreview> {
       this.access.assertManagement();

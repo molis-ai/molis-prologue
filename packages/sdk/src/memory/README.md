@@ -1,5 +1,15 @@
 # memory
 
+## 完整集合读取与热缓存草案
+
+已审进入实现的 listScopes 在同一 bound Runtime/caller 下读取固定多个 scope 的完整获准集合，保留原 scope/held 顺序、单项初次拒绝过滤和最终整批当前授权，不替 App 排序或裁 omitted。MemoryRecords 只在 Host 当次完整字节证明未变、Registry/领域 decoder 曾通过且整个 Held 私有身份配对有效时复用不可变 canonical；unchanged 仍守 assertRestorable、新版本与清除防复活。动态 grant、Session、时钟及发送前复核不缓存。
+
+方法、Host/Registry 窄口与 config.memory.readCache.maxBytes 已实现，已述 SDK 工程组件通过；原 quality 单命令未以 exit 0 结束，App 性能验收仍待完成，见[草案](../../../../docs/slices/memory-strategy.md#整集合读取与当前字节证明复用草案)。可替换仍为原 Host；预算归 App，0 只关闭跨命令保留；当前字节/权限/版本不可配置，范围开关仍属 App UI。纯 policy memo 只活在单次命令，不成为长期 bound view 的授权缓存。
+
+`memory-observations.ts` 拥有证明预算、一次观察的安装与释放，canonical 仍只在 MemoryRecords。MemoryRecords.setHeld 统一比较完整 at/entry/deletedIdentity/lastOperation，事实等价时保留 Held 身份；所有新安装事实深冻，包含写回执与取消对账。proof 配对固定 retention 时的 creationKnown/creationInput，私有事实变化即 miss，最终仍复核这些事实；同 domain version 的新 at/正文不能与旧正文错配。预算裁剪不冒充业务变化。listScopes 的失败与取消会释放该次新采用的证明，最终许可仍在返回前同步执行；原 hydrate 的可选 signal 在每次 list/decode 等待后检查，回退路径取消后不派发下一 scope。
+
+公开 Runtime + 真实 Node 的有效并集为 7 文件 172 项（先 170 项整批，再最后 Host 3 文件 43 项更新）；初次失败、审查红例和修正后证据均保留。SDK 原质量组件已分别验证，整体 quality 的临时安装环境错误与 Cargo PATH 错误仍按 exit 1 记录；最终直接干净安装已实际调用新集合入口，Rust 原门也通过。App 接线与 B1+5ms 仍未验证，完整说明见[本次合同的工程证据](../../../../docs/slices/memory-strategy.md#当前工程证据实现中尚未-app-性能验收)。
+
 ## Session 清除与 owner 覆盖
 
 `previewPurge({kind,selection:{kind:"session",sessionRef,operationId},limit?,cursor?,signal?})` 是与旧 scope/owner 输入互斥的可信维护模式。它在本 App 的原 Registry 内发现 canonical Session 绑定，包含旧无 App Index/缺失 Session 原件；source/evidence 不命中。新权限 `authorizePurgeInspection` 与必填同步 `assertPurgeInspectionCurrent` 共同区分 session-preview、session-purge 和 owner-coverage；普通管理或 entry 授权不隐含它。逐项 delete policy/authority 保留，只有新选择的删除 request 带 `purgeSelection`。

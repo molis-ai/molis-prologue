@@ -1,5 +1,13 @@
 # runtime
 
+## Registry 观察复用草案
+
+已审进入实现的 RegistryStore.readObservations 沿 ScopedStorage 绑定 App 身份，将 Host 观察包装成 current/unchanged 窄结果；仍核原地址、scope、rowId、shape、state、Registry version/at。不拥有 Memory 分类、授权或第二份 canonical 缓存。多 scope 共用一次逻辑页遍历，foreign 不解密；每页目录枚举如实计量，不承诺跨页原子快照。缺 Host 能力沿原读取回退，不伪造证明。
+
+本合同已审并实现，已述 SDK 工程组件通过，App 性能尚未验收，见[草案](../../../../docs/slices/memory-strategy.md#整集合读取与当前字节证明复用草案)。不增加 slot、持久索引或 Runtime 全局 cache；App 传可信范围，不能关闭身份隔离。Memory cache 通过原 Runtime shutdown 调用 releaseReadCache，随后沿原顺序关闭 ScopedStorage；共享 Host 保持原生命周期。
+
+`registry-record.ts` 汇集原地址与 header 校验，供普通读取和观察读取共用；`registry-observations.ts` 只负责观察的 Registry 身份、解码、页遍历和释放。原 createRegistryStore 同时承载装配与完整 put 流程，本次将原 put 校验/CAS/提交原样移为同文件具名函数，既保持写主人，也避免读能力继续挤入大装配函数。Session 配置解析同样移为原装配文件内的完整 resolver：策略按原层级合并，单一 Runtime 的缓存预算不能被 Session pack 重设。
+
 ## 离线恢复 inspection
 
 恢复 inspection 复用 ScopedStorage 的 App 身份绑定和 Registry 只读 Port，不实例化 Runtime。精确 registry inspection 核 header/地址/墓碑无正文与正整数版本；普通get的undefined仍不改成删除证明。Session/Memory业务终止状态归各自主人。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。

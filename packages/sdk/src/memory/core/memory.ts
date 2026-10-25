@@ -32,6 +32,11 @@ import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryA
 import { compileMemoryPolicy,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
 
 export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
+export { DEFAULT_MEMORY_READ_CACHE, type MemoryReadCacheConfig } from "./memory-observations.js";
+export interface MemoryListScopesInput extends MemoryReadOptions {
+  readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+  readonly signal?: AbortSignal;
+}
 export interface MemoryStandaloneBinding {
   readonly appId: string; readonly context?: MemoryCallerContext; readonly authority?: MemoryAuthority;
   readonly policy?: MemoryPolicyConfig; readonly sessionState?: MemorySessionState;
@@ -97,6 +102,7 @@ export interface MemoryStore {
   get(ref: ExactRef<"memory">, options?: MemoryReadOptions): Promise<MemoryEntry | undefined>;
   getMany(refs: readonly ExactRef<"memory">[], options?: MemoryReadOptions): Promise<readonly MemoryEntry[]>;
   list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryEntry[]>;
+  listScopes(input: MemoryListScopesInput): Promise<readonly MemoryEntry[]>;
   update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryEntry>;
   /** 换掉结构化信息，同样推进领域版本。 */
   setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryEntry>;
@@ -141,6 +147,7 @@ export interface MemoryStore {
 }
 
 export interface MemoryStoreOwner {
+  releaseReadCache(): void;
   /** Canonical replacement identity for proposal authorization, without exposing its body. */
   candidateRequest(target: MemoryAccessTarget, replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number }): Promise<MemoryAccessRequest>;
   adoptStorage(input: MemoryAdoptionInput, access: MemoryAccess): Promise<MemoryAdoptionPage>;
@@ -160,6 +167,7 @@ export interface MemoryStoreOwner {
 }
 
 export interface MemoryStoreInput {
+  readonly readCache?: import("./memory-observations.js").MemoryReadCacheConfig;
   readonly newId: () => string;
   /**
    * 墙钟（毫秒），走 Runtime 的 Port。时间戳用它，最近一次读到的也用来判到期。
@@ -189,6 +197,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
   const recaller = freezeMemoryRecaller(input.recaller);
   const records = new MemoryRecords({ ...input, ...(recaller === undefined ? {} : { recaller }) });
   return {
+    releaseReadCache: () => records.readCache.close(),
     candidateRequest: async (target, replacement) => {
       if (replacement === undefined) return { action: "propose", target };
       const { held } = await records.readScoped(replacement.ref, target);
@@ -231,6 +240,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       get: async (ref, options) => reads.get(ref, options),
       getMany: async (refs, options) => reads.getMany(refs, options),
       list: async (query) => reads.list(query),
+      listScopes: (query) => reads.listScopes(query),
       update: async (ref, change, options) => writes.enqueue(ref, { kind: "update", change }, options),
       setMeta: async (ref, meta, options) => writes.enqueue(ref, { kind: "setMeta", meta }, options),
       pause: async (ref, reason, options) => writes.enqueue(ref, { kind: "pause", reason }, options),

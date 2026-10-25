@@ -93,6 +93,9 @@ export type {
   StorageListCost,
   StorageListPage,
   StorageRecord,
+  StorageReadObservation,
+  StorageObservedRecord,
+  StorageReadObservations,
 } from "./storage-contract.js";
 export {
   MAX_RESPONSE_CONTENT_TYPE_CHARS,

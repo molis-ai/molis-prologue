@@ -1,5 +1,13 @@
 # host
 
+## 整集合读取优化草案
+
+已审进入实现的可选 HostStorage.readObservations 提供 read/list，签发绑定同 Host、fully-scoped kind/id 和一次完整原始字节观察的私有证明。正文只从该封套认证，旧 get/readSecure/get 末次 metadata 不能为另一正文背书；旧观察已认证且当前原字节完全相同才可 unchanged。metadata 隔离且深冻，证明不授领域权限；foreign 不解密，释放与实际成本不能省略。缺完整能力保持原安全读，没有新 slot、索引、格式或持久 generation。
+
+本合同已审并实现，已述 SDK 工程组件通过，App 性能尚未验收；准确形状、并发释放、直接文件变化和性能边界见[草案](../../../../docs/slices/memory-strategy.md#整集合读取与当前字节证明复用草案)。可替换仍为原 host；App 选择 Runtime 证明缓存预算；当前字节/身份/认证不可关闭，终端选择属于 App UI。
+
+`node-storage-observations.ts` 只拥有本 Host 的原始封套观察、认证来源与释放；`node-storage-reader.ts` 继续拥有文件读取、密钥与原分页扫描，两条入口共用同一分页实现，不新增扫描器。证明不保存明文，也不引用整条旧观察链。
+
 ## 目标恢复维护
 
 现 NodeStorage 的内部 existing-only 打开使用同一严格 reader/key 与写入 CAS，不创建根/key、不清遗留 claim。只允许当前实例已经取得的 CAS claim 进入自己的原子写段；其它 claim 仍明确失败。普通 NodeHost/NodeStorage 默认行为不变；维护工厂不装网络或执行。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。

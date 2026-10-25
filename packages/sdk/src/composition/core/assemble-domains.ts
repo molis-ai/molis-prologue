@@ -66,6 +66,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
   const { memoryOwner, candidateOwner, verifyAdoption, verifyPurgeCoverage } = assembleMemoryOwners({ appId: identity.app.appId, store, memory: {
     ...(recaller === undefined ? {} : { recaller }),
     newId: domainId, now, monotonicNow: async () => (await input.host.readClock()).monotonicMs,
+    readCache: runtimeConfig.memory.readCache,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
   }, candidates: {
     now,
@@ -75,7 +76,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
   } });
   const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory) => {
-    const { extraction, ...policyConfig } = config;
+    const { extraction, readCache: _readCache, ...policyConfig } = config;
     if (extraction) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy memory extraction is unavailable.");
     if (policyConfig.taxonomy === undefined && (policyConfig.version !== undefined || policyConfig.matrix !== undefined
       || policyConfig.budgets !== undefined || policyConfig.limits !== undefined || policyConfig.keyDomains !== undefined || policyConfig.formation !== undefined
@@ -128,7 +129,8 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       contextItems: (entries: Parameters<typeof memoryOwner.contextItems>[1], budgetChars: number) => memoryOwner.contextItems(access, entries, budgetChars),
     });
   };
-  return { memory, memoryCandidates, bindMemory, bindRunMemory, assertMemoryVersions: memoryOwner.assertCurrent };
+  return { memory, memoryCandidates, bindMemory, bindRunMemory, assertMemoryVersions: memoryOwner.assertCurrent,
+    releaseMemoryReadCache: () => memoryOwner.releaseReadCache() };
 }
 
 /**
@@ -168,6 +170,7 @@ export function assembleDomains(
   | "bindMemory"
   | "bindRunMemory"
   | "assertMemoryVersions"
+  | "releaseMemoryReadCache"
   | "memoryCandidates"
   | "artifacts"
   | "sources"
@@ -277,10 +280,7 @@ export function assembleDomains(
    *
    * Agent 开跑和纯模型调用共用这一份判据：两条路各算一遍，总有一天只改一边。
    */
-  const configWith = (installed: ReturnType<typeof freezeSessionPackBinding>) =>
-    installed === undefined
-      ? runtimeConfig
-      : resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, input.config);
+  const configWith = sessionConfigResolver(runtimeConfig, input.config);
 
   const sessionDeps = () => ({
     lifecycle, purgeSessionWaits: scope.purgeSessionWaits,
@@ -448,5 +448,15 @@ function sessionLimits(config: ResolvedConfig["session"]) {
       maxRecords: config.maxInputRecords,
       maxOriginalChars: config.maxInputOriginalChars,
     },
+  };
+}
+
+/** A Session resolves policy layers without resizing the Runtime-owned read cache. */
+function sessionConfigResolver(runtimeConfig: ResolvedConfig, appConfig: ModuleConfig | undefined) {
+  return (installed: ReturnType<typeof freezeSessionPackBinding>): ResolvedConfig => {
+    if (installed === undefined) return runtimeConfig;
+    return resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, {
+      ...appConfig, memory: { ...appConfig?.memory, readCache: runtimeConfig.memory.readCache },
+    });
   };
 }

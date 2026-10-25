@@ -19,17 +19,30 @@ import {
  * 越权的形状是**「没有」而不是「不许」**——`get` 返回 `undefined`，
  * `list` 返回空。报「不许」会泄漏邻域里到底有没有这条记录。
  */
-export type ScopedStorageReader = Pick<ScopedStorage, "get" | "list" | "readSecure">;
+export type ScopedStorageReader = Pick<ScopedStorage, "get" | "list" | "readSecure" | "readObservations">;
 
 class ScopedStorageView {
   private readonly prefix: string;
+  readonly readObservations?: NonNullable<HostStorage["readObservations"]>;
   constructor(
-    protected readonly host: Pick<HostStorage, "get" | "list" | "readSecure">,
+    protected readonly host: Pick<HostStorage, "get" | "list" | "readSecure" | "readObservations">,
     identity: RuntimeIdentity,
   ) {
     // 身份来自握手回执，App 传不进来。这里再校验一次是因为它要拼进
     // 寻址片段——寻址片段的规则由存储合同说了算。
     this.prefix = `${assertStorageSegment(identity.app.appId, "kind")}~`;
+    const observations = host.readObservations;
+    if (typeof observations?.read === "function" && typeof observations.list === "function") this.readObservations = Object.freeze<NonNullable<HostStorage["readObservations"]>>({
+      read: async query => {
+        const result = await observations.read({ ...query, kind: this.scoped(query.kind), id: this.own(query.id, "id") });
+        return result === undefined ? undefined : { ...result, record: this.strip(result.record) };
+      },
+      list: async query => {
+        const previous = query.previous?.map(one => ({ id: this.own(one.id, "id"), observation: one.observation }));
+        const page = await observations.list({ ...query, kind: this.scoped(query.kind), ...(previous === undefined ? {} : { previous }) });
+        return { ...page, records: page.records.map(result => ({ ...result, record: this.strip(result.record) })) };
+      },
+    });
   }
 
   /** 调用方的片段不许含保留分隔符，否则可以拼出别人的前缀。 */
