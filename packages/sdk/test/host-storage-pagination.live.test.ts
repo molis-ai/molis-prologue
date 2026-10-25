@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -98,6 +98,21 @@ describe("Host keyset continuation", () => {
     expect(page.cursor).toBeDefined();
     expect(page.cost).toEqual({ scanned: 1, directoryEntries: 2, directoryEnumerations: 1, directoryTraversal: "full", metadataReads: 1 });
     expect((await store.list({ kind: "notes", cursor: page.cursor! })).records.map((r) => r.id)).toEqual(["b"]);
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("NSV-06: ordinary Node reads distinguish inaccessible records from absent records", async () => {
+    const root = temporary();
+    const store = createNodeHost({ storageRoot: root }).storage;
+    await seed(store, ["a"]);
+    const dir = join(root, "records", "notes");
+    chmodSync(dir, 0o000);
+    try {
+      await expect(store.get({ kind: "notes", id: "a" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+    expect((await store.get({ kind: "notes", id: "a" }))?.version).toBe(1);
+    expect(await store.get({ kind: "notes", id: "missing" })).toBeUndefined();
   });
 
   it("Node: no cursor is returned when its encryption key is unavailable", async () => {
