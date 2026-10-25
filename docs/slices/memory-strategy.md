@@ -1,5 +1,21 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+## MEM-40 冷恢复的归属覆盖与固定 Session 选择
+
+**2026-10-25 实施前合同。** 准确主线基底 `0ff107a616efd88e4e489727cf6f2b00581992a7`。消费 App 恢复旧 Home 时，需在关闭原件所属 Session 后继续发现、清理原 Memory，并在项目 Ledger 收尾前证明不存在未知归属；不能为此启动普通 Runtime，不能把 scoped 页穷尽或全库采用验证冒充 metadata coverage。沿原 Node inspection/maintenance 接出已有 Memory 能力，同一 PR 完成，不新增扫描器、状态机或跨项目执行阶段。
+
+两个 Node handle 增加 `verifyPurgeCoverage(MemoryPurgeCoverageInput)`，只复用原 `createMemoryPurgeCoverage` 与 Registry `scanIdentities`，保持 status/issues/cursor/exhausted 及原分页语义；unknown owner/header/shape 为 needs-reconcile，不交 owner/ref/正文。`NodeRecoveryInspection.previewMemoryPurge` 扩为已有 `MemoryPurgePreviewInput` 的互斥 scope 或 Session selection；两个工厂的 memory 输入增加可选 `purgeSelections`，在首个 await 前校验、复制并冻结原 `{kind,sessionRef,operationId}`。`NodeRecoveryMaintenance.purgeMemory` 可带同一 selection，原 owner 沿 `prepareSessionPurge` 核原 tuple 和 canonical binding；无 selection 的 scoped 行为保留。
+
+新权限必须同时有原 `authorizePurgeInspection` 和同步 `assertPurgeInspectionCurrent`。工厂保留这两个真实 callback 并叠加本实例 current/取消/close；缺任一口在扫描前拒绝，异步或非 void current 拒绝。adoption、普通 management、scopes 或 person 标识不授新权限。coverage 的 knownScopes 必须属于打开时固定 scopes，App 专用 callback 仍核原 operation 与可信完整关系集。Session selection 必须属于打开时集合、通过本 purpose 的当前许可；entry delete policy/authority 与固定 scope 仍求交。Session 删除仍另受 sessionPurges 原 preview 集合限制。
+
+Session 选择只认严格 canonical sessionRef，包含 raw、missing/purged Session 绑定的原件，不把 source/evidence 当绑定。匹配但 scope 未授权的原件不能静默过滤为完整页；不相关身份不交付。selected purge 的 cleared 仅可在 App 同一持久原决定完整 tuple/current 授权下收口；absent、错版本、错 selection、未决候选仍拒绝。SDK 不从墓碑重建 operation、Session 或 domain version。
+
+所有页保留原扫描后最终授权、metadata page.verify 和最后同步 current；外层不能在页复核后新增未经复核的异步授权窗口。覆盖 metadata 空页、已清条目、未选条目的末次等待变化；变化拒绝并由调用方重新开始，不能用后一页抹掉 earlier partial。打开与关闭不运行恢复/接续，纯读取零写；明确 purge 只进原 owner/Host CAS。close 阻断新操作并等在途结束，取消/撤权后不交付旧结果；已提交副作用按原决定对账，不宣称回滚。
+
+当前必须的是以上公开窄接缝；原 raw/unindexed Session 父子关系事实另核已有公开 owner，确需新只读能力先补合同，本刀不伪造 App Index 或关系。无新 package/module/slot/Host协议/表/registry/锁/通用 Runtime。权限、原选择和CAS不可配；Node Host沿原口，App提供策略、范围、原选择和当前许可，用户确认留在App，分页限额沿现Memory配置。
+
+允许路径：composition/plugin/node-recovery-* 与必要同职责接线、composition/core/memory-owners、memory/core 原 recovery-inspection/purge-preview/purge-selection/access/index 类型与Port、node及现Memory公开出口，相关模块README、本合同、生成API快照及直接真实Node测试。原算法尽量不动，不改App/vendor/质量门。验证：真实非空隔离Node的coverage所有页/未知owner/坏header/shape/无权限零扫描；两类selected原件在active/archived/purged/missing Session下发现与删除、source-only保持、旧scoped回归；原决定重试/cleared与absent/CAS/未决候选；最后授权等待撤权/取消/close/输入篡改和metadata空页/cleared/未选变化；读取与未选全文件字节保持。随后原types/build/API、准确基底ratchet、干净安装公开消费者和完整quality，构建遵守统筹FIFO。未完成这些之前不宣称可交付；SDK工程证据不替代App完整MEM-40或用户验收。
+
 ## 单 Session 清除与 owner 归属覆盖
 
 **2026-10-25 独审后的必要修补。** 22d79b9 的公开包证明：旧 metadata 缺 revision 或公开写入 revision 2 的 Session 绑定会被当作不相关；本页最后授权等待内 metadata 变化也可能交旧完整结果。现统一收紧原 assertMemoryMeta 的 canonical Session ref 校验（含候选及 deletedIdentity），新坏输入拒绝，旧坏原件由原 decoder 报 partial/needs-reconcile，不按 id 猜选中。新 exact preview 与 owner coverage 在最终授权后，沿原 Registry 有界 metadata 页复核全部实际扫描身份/版本，包含未选中、清除及空页；变化明确 STORAGE_CONFLICT，调用方从头重取。只增加原扫描结果携带的本页复核能力，不增全局锁/epoch、循环重试、正文读取或持久账。授权/取消在复核等待后再次同步检查；承诺是每页有限复核与 App hold，不是多页或跨记录原子快照。正文 update 反例只证明版本合同，目标重新绑定的 SDK 反例不能声称已经绕过 App hold。

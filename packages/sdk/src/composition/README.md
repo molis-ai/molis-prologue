@@ -1,5 +1,9 @@
 # composition
 
+## 冷恢复的覆盖与原选择
+
+Node inspection/maintenance 的 verifyPurgeCoverage 共用现 Memory metadata coverage；inspection 的 scoped/Session preview 和 maintenance 的 selected purge 共用原 Memory 主人。新选择在打开时固定，独立 authorizePurgeInspection/assertPurgeInspectionCurrent 与 scope、entry delete、实例生命周期共同求交；adoption许可不能代替它。未知归属不交身份也不当空，最终异步授权后仍复核原metadata页。没有普通Runtime构造、新扫描器或持久状态。App提供可信范围/原决定/当前许可与原分页配置，硬权限和CAS不可配，确认归App。见[短合同](../../../../docs/slices/memory-strategy.md#mem-40-冷恢复的归属覆盖与固定-session-选择)。
+
 ## 目标恢复维护
 
 openNodeRecoveryMaintenance 只装现 Memory/Candidate owners 与固定 Session purge 原决定；普通 Runtime 复用同一 Memory owners 接线，不改变恢复。required 同步 assertCurrent、固定 scopes/Session previews 和 close 写口由本装配收束；App 仍拥有独占锁/adopting/发布。无模型、执行恢复或普通 shutdown。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
