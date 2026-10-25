@@ -1,4 +1,5 @@
 import { createPrologueError, stableStringify, validateAppIdentity, validateExactRef, type AppIdentity, type ExactRef } from "../../kernel/core/index.js";
+import { assertStorageSegment, OWNER_SEPARATOR, type HostStorage } from "../../host/core/index.js";
 import { NodeStorage } from "../../host/plugin/node-storage.js";
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
 import { ScopedStorage, createRegistryReader } from "../../runtime/core/index.js";
@@ -19,9 +20,12 @@ export interface NodeRecoveryMaintenanceInput {
   readonly sessionPurges: readonly PurgePreview[];
   /** Synchronous App barrier and current maintenance authorization, including Session decisions. */
   readonly assertCurrent: () => void;
+  /** The one App-owned Index kind; SDK-scoped kinds are never exposed. */
+  readonly appStorageKind?: string;
   readonly signal?: AbortSignal;
 }
 export interface NodeRecoveryMaintenance {
+  readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
   adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
   verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
   previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
@@ -38,6 +42,8 @@ function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
 /** Only selected maintenance owners; opening and closing never activate execution recovery. */
 export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenanceInput): Promise<NodeRecoveryMaintenance> {
   const app = Object.freeze(validateAppIdentity(input.app)), root = input.storageRoot;
+  const appKind = input.appStorageKind === undefined ? undefined : assertStorageSegment(input.appStorageKind, "kind");
+  if (appKind?.includes(OWNER_SEPARATOR)) throw denied();
   const scopes = structuredClone(input.memory.scopes), context = structuredClone(input.memory.context);
   if (!Array.isArray(scopes) || scopes.some(one => !one || !["user", "app", "project", "session", "character"].includes(one.scope)
     || typeof one.owner !== "string" || !one.owner.trim()) || context?.purpose !== "management" || typeof input.assertCurrent !== "function") throw denied();
@@ -107,7 +113,29 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
   };
   const memoryInspector = (access: MemoryAccess) => createMemoryRecoveryInspection({ appId: app.appId, access,
     memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) });
+  const kind = (value: string) => { if (appKind === undefined || value !== appKind) throw denied(); };
   return Object.freeze({
+    storage: Object.freeze({
+      async get(request) { const fixed = structuredClone(request); kind(fixed.kind);
+        return perform(undefined, async (access, signal) => {
+          const result = await node.get(fixed); await authorize(access); current(signal); return result;
+        }); },
+      async list(request) { const fixed = structuredClone(request); kind(fixed.kind);
+        return perform(undefined, async (access, signal) => {
+          const result = await node.list(fixed); await authorize(access); current(signal); return result;
+        }); },
+      async readSecure(request) { const fixed = structuredClone(request); kind(fixed.kind); let body: Uint8Array | undefined;
+        try { return await perform(undefined, async (access, signal) => {
+          body = await node.readSecure(fixed); await authorize(access); current(signal); return body;
+        }); } catch (error) { body?.fill(0); throw error; } },
+      async commit(request) {
+        const { secureBody, ...data } = request, fixed = { ...structuredClone(data),
+          ...(secureBody === undefined ? {} : { secureBody: new Uint8Array(secureBody) }) };
+        try { kind(fixed.kind); return await perform(undefined, (_access, signal) => {
+          current(signal); return node.commit(fixed);
+        }); } finally { fixed.secureBody?.fill(0); }
+      },
+    } satisfies Pick<HostStorage, "get" | "list" | "readSecure" | "commit">),
     async adoptStorage(request) {
       const { classify, ...data } = request, fixed = snapshot(data); own(fixed);
       return perform(fixed.signal, (access, signal) => (fixed.kind === "memory" ? owners.memoryOwner : owners.candidateOwner).adoptStorage({ ...fixed, classify, signal }, access));

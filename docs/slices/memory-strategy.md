@@ -22,6 +22,16 @@ bindMemory.verifyPurgeCoverage({operationId,knownScopes,limit?,cursor?,signal?})
 
 ## MEM-40 目标维护装配
 
+**2026-10-25 固定 App Index 写口补齐合同。** SDK purge 后，App 的原 SessionIndex 主人仍需删除自己加密正文中的副本；现维护入口没有它所需的存储写口，不能为此重开普通 Runtime 或 NodeHost。只给原 `NodeRecoveryMaintenanceInput` 增加可选 `appStorageKind`，沿 inspection 的 storage segment 校验并禁止 SDK owner 分隔符；打开时冻结一个 App kind。输出 `storage` 仅为 `Pick<HostStorage, "get" | "list" | "readSecure" | "commit">`，未装 kind 或跨 kind 一律拒绝，不给 remove/purge/commitBatch、任意 registry、路径或 key。App 仍拥有 Index 解码、单写主人/adopting、选中目标和清理语义，SDK 不识别消费方字段。
+
+每次请求先复制 kind/id/metadata/body，再进入同一个 `perform` 权限、取消、current 与 close 生命周期。读取最后一次异步授权后再同步复核；readSecure 被拒绝交付时清零自有正文。commit 在最后授权等待后同步核对 current，再调用现 NodeStorage.commit 的同步 CAS/I/O 段，不另开写链；正文先复制，成功或失败都清零私有副本，不改调用者 bytes。派发后的提交不可假称回滚，旧版本、缺/坏 key、未决 CAS 沿原 Host 错误，交付失败后由 App 原决定对账。
+
+这是当前必须的既有 Host 窄口接线，不新增模块、槽、锁、持久表、阈值或普通启动分支；固定 kind、当前授权、CAS、无自动恢复与密钥保管是硬边界。App 传 kind/目录/授权和原 Index 主人，Host 实现沿原口，终端用户的确认与重试留在 App。允许只改维护装配及必要同目录职责文件、Node 公开类型/API、composition/Host README、本合同和直接测试；不改 Memory/Session 选集、协议或普通 Runtime 恢复。回滚该附加装配口不改持久格式。
+
+验收用公开 Node 入口及临时非空加密 App index：无 kind/跨 kind/SDK kind 拒绝零写；授权最后等待期间撤权、取消或 close 时零提交；输入在等待期间变更不能换目标或正文；成功 CAS 后重开可见新状态，旧版本冲突保留后继。原有效 retained 测试复验未选 SDK Memory/Session/board/queue 等原件字节不变。只跑定向影响面、types/build/API、精确父 0b33 棘轮和文档检查；完整 App Index 投影、T0/T1/T2 冷清理及 MEM-40 完整交付由消费方单独验证。
+
+本次局部工程证据：Node 24.14.0 / pnpm 11.9.0 下新 App storage 22 项、原 maintenance 13 项/retained 3 项/inspection 41 项、Host 存储与跨进程 CAS 11 项、结构/公开面/调用点 20 项共 110 项通过。新口从公开 Node 入口访问真实加密文件，含共享正文快照、最后许可等待拒绝、私有正文清零与提交后撤权再重开对账；只有选中 App index 文件变化。最终微调测试使 kind mutation 确实改到 open 原对象后，22 项与类型复验通过；生产代码未再改。types、build、API、精确父 `0b33ad130b92cbf9891808c7b0c56d0987114c2f` 棘轮、370 文档链接通过。首轮类型检查遗漏测试 spy 的 this 注解，以及夹具对既有 CAS 错误优先级的两次误判均保留原日志，修正夹具而未改 Host 错误。未跑本增量的完整 quality、干净安装、模型/网络、真实 Home、浏览器或 Molis 全旅程；这仍只是 SDK 维护窄口的工程证据。
+
 **2026-10-25 Session 当前状态补齐。** App 原 Index 生命周期决定必须绑定目标 canonical expected_state，不能从 T1 或旧 Index 猜测。SessionInspection 的 present 分支追加 sessionState: active|archived，仅取本 Session decoder 已验证的同一 record；原最后 await 后版本稳定、取消和 Node 当前许可检查不变。purged/absent 不添加伪状态。允许 Session 原 inspection、其 README、当前真实 active/archived 用例及 API 快照；无新入口/状态/配置/恢复执行。该字段是主人事实，不可配；App 仍拥有 Index 决定与用户确认。
 
 **2026-10-25 合同。** 普通 Runtime 启动恢复会将未选 board dispatching attempt 改为 refused，并使到期 queue 尝试派发后写 failed；仅打开旧 Molis 采用桥即可触发，模型调用为零也不能声称无副作用。本片在既有 composition 内提供 `@prologue/sdk/node.openNodeRecoveryMaintenance`，仅装同一 ScopedStorage、Registry、Memory/Candidate owners、MemoryAccess 和 Session lifecycle/purge；不构造普通 Runtime、hydrate、timer、continuation 或 Runtime shutdown。普通 Runtime 启动行为不变。

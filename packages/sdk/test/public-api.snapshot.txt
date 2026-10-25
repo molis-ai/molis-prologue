@@ -3479,6 +3479,7 @@ export declare function openNodeRecoveryInspection(input: NodeRecoveryInspection
 
 composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenance
 export interface NodeRecoveryMaintenance {
+    readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
     adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
     verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
     previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
@@ -3500,6 +3501,7 @@ export interface NodeRecoveryMaintenanceInput {
     readonly memory: NodeRecoveryInspectionInput["memory"];
     readonly sessionPurges: readonly PurgePreview[];
     readonly assertCurrent: () => void;
+    readonly appStorageKind?: string;
     readonly signal?: AbortSignal;
 }
 

@@ -4,6 +4,8 @@
 
 openNodeRecoveryMaintenance 只装现 Memory/Candidate owners 与固定 Session purge 原决定；普通 Runtime 复用同一 Memory owners 接线，不改变恢复。required 同步 assertCurrent、固定 scopes/Session previews 和 close 写口由本装配收束；App 仍拥有独占锁/adopting/发布。无模型、执行恢复或普通 shutdown。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
 
+维护入口可由 App 固定一个非 SDK `appStorageKind`，仅把同一 existing-only Host 的 get/list/readSecure/commit 交给原 App Index 主人；未装或跨 kind 拒绝，没有通用删除或 registry 口。每次请求快照，读结果最终授权后交付、写入最终授权后同步 current 再进原 CAS；私有正文副本在拒绝交付或提交结束后清零，调用者 bytes 不变。Index 语义与单写/adopting 仍归 App，不因此启动 Runtime 恢复。
+
 ## 离线恢复 inspection
 
 openNodeRecoveryInspection 是专用Node只读装配，固定app、root、management authority/scopes和可选App kind，仅接Host读取、Session/Memory投影以及原采用清理预览；必填同步assertCurrent在open和读取最后等待后与取消/close一起核对，空结果或清除证明也不能越过撤权，异步或非void返回拒绝。previewAdoptionCleanup 复用原纯读类，仅选 missing/purged Session 绑定，不替换成全范围删除预览。不调用createRuntime、restoreDurableState或continuation。普通Runtime启动行为不由该入口修改。具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
@@ -21,6 +23,8 @@ openNodeRecoveryInspection 是专用Node只读装配，固定app、root、manage
 不拥有任何领域状态机。任何模块的 `core/` 不得反向 import 本模块。
 
 ## 可配与可换
+
+恢复维护的可选 App kind 由 App 在打开时固定，不是新槽或模块阈值。当前许可、kind 隔离、CAS 与零自动恢复不可配置；Index 处理和终端用户确认归消费 App，SDK 只装配原 Host 窄口。
 
 - **槽（可换执行逻辑）：** 装配根本身不是槽。
 - **可配（`config.<模块>`）：** 预设、姿态、规则、权限模式、按模块分组的 `config`。
