@@ -129,7 +129,11 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
           body = await node.readSecure(fixed); await authorize(access); current(signal); return body;
         }); } catch (error) { body?.fill(0); throw error; } },
       async commit(request) {
-        const { secureBody, ...data } = request, fixed = { ...structuredClone(data),
+        const { secureBody, metadata, ...data } = request;
+        let persisted: { metadata: Readonly<Record<string, unknown>> };
+        try { persisted = JSON.parse(JSON.stringify({ metadata: { ...metadata } })); }
+        catch { throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The App storage metadata cannot be serialized."); }
+        const fixed = { ...structuredClone(data), metadata: persisted.metadata,
           ...(secureBody === undefined ? {} : { secureBody: new Uint8Array(secureBody) }) };
         try { kind(fixed.kind); return await perform(undefined, (_access, signal) => {
           current(signal); return node.commit(fixed);

@@ -26,6 +26,8 @@ bindMemory.verifyPurgeCoverage({operationId,knownScopes,limit?,cursor?,signal?})
 
 每次请求先复制 kind/id/metadata/body，再进入同一个 `perform` 权限、取消、current 与 close 生命周期。读取最后一次异步授权后再同步复核；readSecure 被拒绝交付时清零自有正文。commit 在最后授权等待后同步核对 current，再调用现 NodeStorage.commit 的同步 CAS/I/O 段，不另开写链；正文先复制，成功或失败都清零私有副本，不改调用者 bytes。派发后的提交不可假称回滚，旧版本、缺/坏 key、未决 CAS 沿原 Host 错误，交付失败后由 App 原决定对账。
 
+独审公开探针另证明 `structuredClone` 不隔离 metadata 内 TypedArray 的共享背板；最后授权等待中改字节会改变落盘。窄修采用原 Node envelope 的 metadata 浅拷贝与 JSON 持久化表示，在首个 await 前冻结实际可持久化内容；保留 Date、TypedArray、未定义字段等原 JSON 语义及安全的序列化失败，不收窄公开 metadata 类型、不新建递归 clone。加密正文仍单独自有复制与清零。原探针红材料保留，修后须同探针复验。
+
 这是当前必须的既有 Host 窄口接线，不新增模块、槽、锁、持久表、阈值或普通启动分支；固定 kind、当前授权、CAS、无自动恢复与密钥保管是硬边界。App 传 kind/目录/授权和原 Index 主人，Host 实现沿原口，终端用户的确认与重试留在 App。允许只改维护装配及必要同目录职责文件、Node 公开类型/API、composition/Host README、本合同和直接测试；不改 Memory/Session 选集、协议或普通 Runtime 恢复。回滚该附加装配口不改持久格式。
 
 验收用公开 Node 入口及临时非空加密 App index：无 kind/跨 kind/SDK kind 拒绝零写；授权最后等待期间撤权、取消或 close 时零提交；输入在等待期间变更不能换目标或正文；成功 CAS 后重开可见新状态，旧版本冲突保留后继。原有效 retained 测试复验未选 SDK Memory/Session/board/queue 等原件字节不变。只跑定向影响面、types/build/API、精确父 0b33 棘轮和文档检查；完整 App Index 投影、T0/T1/T2 冷清理及 MEM-40 完整交付由消费方单独验证。

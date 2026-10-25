@@ -176,6 +176,30 @@ describe("maintenance fixed App storage port", () => {
     expect(decode(await reopened.storage.readSecure(KEY))).toBe(CLEANED);
   });
 
+  it("freezes shared metadata bytes using the Node JSON representation before authorization", async () => {
+    const f = await ready(), c = await controlled(f.options), shared = new Uint8Array(new SharedArrayBuffer(1)); shared[0] = 7;
+    const metadata = { counters: shared, at: new Date("2026-10-25T00:00:00.000Z"), absent: undefined,
+      nested: { values: [undefined, NaN, Infinity] }, converted: { toJSON(key: string) { return { originalKey: key, value: shared[0] }; } } };
+    const body = encode(CLEANED), wiped = watchWipes(CLEANED);
+    c.holdAt(1); const operation = c.writer.storage.commit({ ...KEY, expectedVersion: 1, metadata, secureBody: body });
+    await c.gate.entered; shared[0] = 9; metadata.at.setFullYear(2030); c.gate.release(); await operation; await c.writer.close();
+    const reopened = await open(f.options);
+    expect((await reopened.storage.get(KEY))?.metadata).toEqual({ counters: { 0: 7 }, at: "2026-10-25T00:00:00.000Z",
+      nested: { values: [null, null, null] }, converted: { originalKey: "converted", value: 7 } });
+    expect(shared[0]).toBe(9); expect(decode(body)).toBe(CLEANED); expect(wiped).toHaveLength(1);
+    expect([...wiped[0]!].every(value => value === 0)).toBe(true);
+  });
+
+  it("rejects nonserializable metadata safely before any App storage write", async () => {
+    const f = await ready(), writer = await open(f.options), before = bytes(f.root), body = encode(CLEANED);
+    const cycle: Record<string, unknown> = {}; cycle.self = cycle;
+    for (const metadata of [cycle, { integer: 1n }]) {
+      await expect(writer.storage.commit({ ...KEY, expectedVersion: 1, metadata, secureBody: body }))
+        .rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    }
+    expect(bytes(f.root)).toEqual(before); expect(decode(body)).toBe(CLEANED);
+  });
+
   it.each(["get", "list", "readSecure"] as const)("does not deliver %s after revocation during the final authorization", async method => {
     const f = await ready(), c = await controlled(f.options), before = bytes(f.root), wiped = watchWipes(ORIGINAL);
     c.holdAt(2); const operation = c.writer.storage[method](KEY); await c.gate.entered; c.revoke(); c.gate.release();
