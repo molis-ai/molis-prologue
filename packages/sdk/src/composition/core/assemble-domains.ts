@@ -1,4 +1,6 @@
+import type { MemoryPurgeCoverageInput } from "../../memory/core/index.js";
 import { assertReady } from "./runtime-support.js";
+import { assembleMemoryOwners } from "./memory-owners.js";
 /**
  * **领域注册表：角色、记忆、资产、资料来源、函数引擎，以及 Session 层的依赖包。**
  */
@@ -8,14 +10,11 @@ import { createArtifactRegistry, type StoredArtifact } from "../../artifact/core
 import { createCharacterRegistry } from "../../character/core/index.js";
 import type { TerminalOutcome } from "../../delivery/core/index.js";
 import {
-  createCandidateBoxOwner,
-  createMemoryAdoptionVerifier,
   type MemoryAdoptionInput,
   type MemoryAdoptionCleanupInput,
   type MemoryPurgePreviewInput,
   type MemoryAdoptionVerificationInput,
   createMemoryAccess,
-  createMemoryStoreOwner,
   compileMemoryPolicy,
   freezeMemoryRecaller,
   freezeMemoryPromotion,
@@ -23,8 +22,6 @@ import {
   type MemoryExtractor,
   type MemoryCallerContext,
   type MemoryPolicyConfig,
-  type StoredCandidate,
-  type StoredMemory,
 } from "../../memory/core/index.js";
 import { createSourceRegistry } from "../../source/core/index.js";
 import { freezeSessionPackBinding } from "./session-pack-bindings.js";
@@ -61,28 +58,22 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
   const promotion = freezeMemoryPromotion(input.memoryPromotion);
   const now = async () => (await input.host.readClock()).wallTimeMs;
   const recaller = freezeMemoryRecaller(slotImpl<MemoryRecaller>(scope.assembly, input.slots, "memory-recaller"));
-  const memoryRegistry = createRegistryStore<StoredMemory>({ store, kind: "memories" });
-  const candidateRegistry = createRegistryStore<StoredCandidate>({ store, kind: "memory-candidates" });
-  const verifyAdoption = createMemoryAdoptionVerifier({ memory: memoryRegistry, candidates: candidateRegistry, appId: identity.app.appId });
   const suppliedExtractor = slotImpl<MemoryExtractor>(scope.assembly, input.slots, "memory-extractor");
   if (suppliedExtractor !== undefined && typeof suppliedExtractor.extract !== "function") {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A memory extractor needs an extraction implementation.");
   }
   const extractor = suppliedExtractor === undefined ? undefined : Object.freeze({ extract: suppliedExtractor.extract.bind(suppliedExtractor) });
-  const memoryOwner = createMemoryStoreOwner({
+  const { memoryOwner, candidateOwner, verifyAdoption, verifyPurgeCoverage } = assembleMemoryOwners({ appId: identity.app.appId, store, memory: {
     ...(recaller === undefined ? {} : { recaller }),
     newId: domainId, now, monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
-    store: memoryRegistry,
-  });
-  const candidateOwner = createCandidateBoxOwner({
-    appId: identity.app.appId, memory: memoryOwner, now,
+  }, candidates: {
+    now,
     monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(extractor === undefined ? {} : { extractor }),
     ...(promotion === undefined ? {} : { promotion }),
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
-    store: candidateRegistry,
-  });
+  } });
   const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory) => {
     const { extraction, ...policyConfig } = config;
     if (extraction) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy memory extraction is unavailable.");
@@ -124,6 +115,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       previewAdoptionCleanup: (request: MemoryAdoptionCleanupInput) => request !== null && typeof request === "object"
         && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
         ? memoryOwner.previewAdoptionCleanup(request, access) : candidateOwner.previewAdoptionCleanup(request, access),
+      verifyPurgeCoverage: (request: MemoryPurgeCoverageInput) => verifyPurgeCoverage(request, access),
       verifyAdoption: (request: MemoryAdoptionVerificationInput) => verifyAdoption(request, access),
     });
   };

@@ -1,5 +1,9 @@
 # runtime
 
+## 离线恢复 inspection
+
+恢复 inspection 复用 ScopedStorage 的 App 身份绑定和 Registry 只读 Port，不实例化 Runtime。精确 registry inspection 核 header/地址/墓碑无正文与正整数版本；普通get的undefined仍不改成删除证明。Session/Memory业务终止状态归各自主人。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/runtime/`](../../../../docs/product/requirements/kernel/runtime.md)
 > 进入队列：第 2 段
@@ -43,3 +47,7 @@ Registry 的有界 `scan` 按已知 scope 返回行，无法归属的索引不�
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
 
 关闭先执行既有 Run/Pending 结算，再封闭作用域存储的新写派出。旧句柄不能在关闭后新增提交；已交给 Host 的 I/O 不能撤回，也不因一个挂起的 Host 调用无限拖住 shutdown。
+
+Memory 的 exact-Session 发现与 status-only owner coverage 复用既有 scanIdentities；它不是公开全局记录导出。实际删除的 cleared 证明复用 RegistryReader 的严格 inspectIdentity，并由原 RegistryStore 暴露同一内部窄能力。Host 协议和旧 scoped scan/get/identity 行为不变。
+
+scanIdentities 的内部返回值携带本次有界页的 verify：在最终授权等待后按同一输入范围重读 metadata，比较全部记录身份、版本、header 及续页有无，覆盖 cleared/损坏/空页。opaque cursor 密文不参与等值比较；不读 secure body，不返原始页，不承诺跨记录或跨页原子性，也不自动循环重试。变化报 STORAGE_CONFLICT；新 Memory 两个扫描入口使用此能力后再同步检查当前授权与取消。

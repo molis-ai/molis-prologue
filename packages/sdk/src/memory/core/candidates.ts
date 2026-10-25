@@ -1,3 +1,4 @@
+import { prepareSessionPurge } from "./purge-selection.js";
 import { MemoryPurgePreview, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage } from "./purge-preview.js";
 import { MemoryAdoptionCleanup, type MemoryAdoptionCleanupInput, type MemoryAdoptionCleanupPage } from "./adoption-cleanup.js";
 import { checkEncodedMemoryContent, snapshotMemoryContent } from "./content.js";
@@ -368,11 +369,18 @@ class CandidateView implements CandidateBox {
       return this.records.enqueue(async () => {
         this.access.assertManagement();
         assertMemoryPurge(options);
+        const selected = await prepareSessionPurge(this.access, this.records.input.store, ref, options);
+        if (selected.cleared) return;
         const row = await this.records.readForDeletion(ref, options.identity, options.signal);
-        if (row === undefined) return;
+        selected.assertCurrent();
+        if (row === undefined) {
+          if (options.selection !== undefined) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The selected original is no longer inspectable.");
+          return;
+        }
         if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before purge.");
         if (row.state === "pending" && row.decision !== undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That pending decision must be settled before purge.");
-        const at = this.records.at(row), guard = this.guardFor(row, "delete");
+        const at = this.records.at(row), guard = options.selection === undefined ? this.guardFor(row, "delete")
+          : () => selected.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(view(row)), before: memoryAccessTarget(view(row)) }]);
         const current = await guard();
         checkMemoryCancellation(options.signal);
         if (this.records.input.store !== undefined) await this.records.input.store.purge(this.records.scopeOf(row.scope, row.owner), row.id, 1,
@@ -382,6 +390,7 @@ class CandidateView implements CandidateBox {
           checkMemoryCancellation(options.signal);
         }
         this.records.held.delete(ref.id); this.records.versions.delete(ref.id);
+        selected.assertCurrent();
       });
     }
 

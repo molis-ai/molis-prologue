@@ -1,5 +1,15 @@
 # host
 
+## 目标恢复维护
+
+现 NodeStorage 的内部 existing-only 打开使用同一严格 reader/key 与写入 CAS，不创建根/key、不清遗留 claim。只允许当前实例已经取得的 CAS claim 进入自己的原子写段；其它 claim 仍明确失败。普通 NodeHost/NodeStorage 默认行为不变；维护工厂不装网络或执行。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
+
+目标维护可固定一个 App 自有 kind，交原 App Index 主人 get/list/readSecure/commit；composition 负责请求快照、当前许可和私有正文清零，Host 仍独占 key、真实 CAS 与同步提交。没有 App kind 时读写拒绝，SDK kind 不能经此口访问；不增加 Host 协议或普通 NodeHost 分支。
+
+## 离线恢复 inspection
+
+专用恢复 inspection 的 existing-only Node reader 复用普通存储读取/解密，仅打开既有目录与 key；缺 key、坏封套和遗留 CAS 明确失败。不开普通 Host，不 mkdir/新 key/清 claim；普通 NodeStorage 默认行为不变。App 自有 kind 在打开时固定，只给 get/list/readSecure，拒绝 SDK 保留 kind。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+
 ## Node 离线全库密封认证
 
 `@prologue/sdk/node` 的 `verifyNodeStorageContents` 是单次只读 Host 操作，复用相同的记录投影和 AEAD，认证归档中所有 kind/页的密封正文后丢弃。App 已持离线独占 owner，并从可信 Home/registry 映射提供现存安全的 `storageRoot` 与原 `keyRoot` 绝对位置，同步当前性回调可进一步收紧；归档选择 UI 属 App。本操作没有可替换算法或新增槽，零写、认证和不交付敏感内容是硬边界。无密封记录时允许原 keyRoot 缺失，也不证明 key 或该缺失目录身份；任意密封记录仍要求原根与原 key，已有错误类型和链接仍拒绝。不要求 leases，不启动 Runtime 或恢复，认证专用对象持有自己的 key、生命周期和固定 kind/记录清单；描述符读取及最终目录/文件身份复核拒绝中途替换。普通 NodeStorage 不继承检查方法或状态，其加密游标/cost、读写和 Memory 权限保持现行语义。范围、错误、取消与验收见[原存储 slice 的增量合同](../../../../docs/slices/host-storage.md#node-离线全库密封认证c2-sdk-inspect)。

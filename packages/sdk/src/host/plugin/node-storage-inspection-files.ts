@@ -1,4 +1,5 @@
-import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, type BigIntStats } from "node:fs";
+import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type BigIntStats } from "node:fs";
+import { isAbsolute } from "node:path";
 import { createPrologueError, isPrologueError, type PrologueErrorCode } from "../../kernel/core/index.js";
 
 export interface InspectionDirectory {
@@ -8,6 +9,23 @@ export interface InspectionDirectory {
 
 export function storageChanged(): never {
   throw createPrologueError("STORAGE_CONFLICT", "The store changed during verification.");
+}
+
+export function rootDirectory(root: string, allowMissing = false): InspectionDirectory {
+  try {
+    if (!isAbsolute(root)) throw new Error();
+    const held = directoryIdentity(root);
+    if (held.identity === undefined) {
+      if (!allowMissing) throw new Error();
+      return held;
+    }
+    const canonical = directoryIdentity(realpathSync(root));
+    if (held.identity.dev !== canonical.identity?.dev || held.identity.ino !== canonical.identity.ino) storageChanged();
+    return canonical;
+  } catch (error) {
+    if (isPrologueError(error)) throw error;
+    throw createPrologueError("STORAGE_UNAVAILABLE", "Verification requires a safe absolute directory location.");
+  }
 }
 
 export function directoryIdentity(path: string): InspectionDirectory {

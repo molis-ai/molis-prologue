@@ -1,6 +1,6 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify } from "../../kernel/core/index.js";
 import { decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord } from "../../host/core/index.js";
-import type { ScopedStorage } from "./scope.js";
+import type { ScopedStorage, ScopedStorageReader } from "./scope.js";
 
 /**
  * 各域登记表**怎么落盘**的一份统一合同。
@@ -95,6 +95,7 @@ export interface RegistryStore<T> {
   get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
   /** Internal single-identity proof; never reads secure content or enumerates records. */
   identity(scope: RegistryScope, id: string, version: number): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
+  inspectIdentity: RegistryStore<T>["identity"];
   /** The same canonical single-row read with actual Host read costs. */
   read(scope: RegistryScope, id: string, version: number, options?: { readonly signal?: AbortSignal }): Promise<{
     readonly row: RegistryRow<T> | undefined;
@@ -112,6 +113,8 @@ export interface RegistryStore<T> {
       readonly id: string; readonly version: number; readonly shape: number; readonly at: number;
       readonly state: RegistryRowState; readonly tombstoned: boolean })[];
     readonly exhausted: boolean; readonly cursor?: string;
+    /** Recheck this exact bounded metadata page once; not a cross-page snapshot. */
+    verify(): Promise<void>;
   }>;
   /** 停用。**还在，但不能再拿来用**，而且这个版本号从此不可复用。 */
   retire(scope: RegistryScope, id: string, version: number): Promise<void>;
@@ -167,7 +170,7 @@ const isPersistedRow = (value: unknown): value is Persisted =>
 
 /** Shared header proof for coverage and strict scoped scans; never opens a body. */
 function registryIdentity(record: StorageRecord) {
-  if (record.tombstoned) return record.hasSecureBody === false ? { valid: true as const, cleared: true as const } : { valid: false as const };
+  if (record.tombstoned) return Number.isSafeInteger(record.version) && record.version > 0 && record.hasSecureBody === false ? { valid: true as const, cleared: true as const } : { valid: false as const };
   const meta = record.metadata;
   if (!isPersistedRow(meta) || !Number.isSafeInteger(meta.version) || meta.version < 1
     || !Number.isSafeInteger(meta.shape) || meta.shape < 1 || !Number.isSafeInteger(record.version) || record.version < 1
@@ -230,7 +233,7 @@ async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure
 }
 
 /** Consume one bounded Host page without decrypting foreign scopes. */
-async function scanRegistryRows<T>(input: { readonly store: ScopedStorage; readonly kind: string },
+async function scanRegistryRows<T>(input: { readonly store: ScopedStorageReader; readonly kind: string },
   scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }, validated = false): Promise<RegistryScanPage<T>> {
   const { limit, cursor, signal } = query;
   const want = scopeKey(scope);
@@ -349,16 +352,28 @@ async function scanRegistryIdentities(input: { readonly store: ScopedStorage; re
   { limit, cursor, signal }: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw createPrologueError("STORAGE_KEY_INVALID", "A registry scan needs a limit from 1 to 1000.");
   const check = () => { if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry scan was cancelled."); };
-  check();
-  const page = await input.store.list({ kind: input.kind, limit, ...(cursor === undefined ? {} : { cursor }) });
-  check();
-  if (page.records.length > limit || (page.cursor !== undefined && page.cursor === cursor)
-    || (page.cost !== undefined && (!Number.isSafeInteger(page.cost.scanned) || page.cost.scanned < page.records.length || page.cost.scanned > limit))) {
-    throw createPrologueError("HOST_RESPONSE_INVALID", "The storage list did not respect its bounded continuation contract.");
-  }
+  const read = async () => {
+    check();
+    const page = await input.store.list({ kind: input.kind, limit, ...(cursor === undefined ? {} : { cursor }) });
+    check();
+    if (page.records.length > limit || (page.cursor !== undefined && page.cursor === cursor)
+      || (page.cost !== undefined && (!Number.isSafeInteger(page.cost.scanned) || page.cost.scanned < page.records.length || page.cost.scanned > limit))) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "The storage list did not respect its bounded continuation contract.");
+    }
+    return page;
+  };
+  const page = await read();
+  // Retain only metadata, including cleared/invalid rows and an empty boundary.
+  // Opaque cursor ciphertext may change while the continuation remains the same.
+  const observed = stableStringify({ records: page.records, exhausted: page.cursor === undefined });
   const records = page.records.map(registryIdentity);
   return Object.freeze({ records: Object.freeze(records), exhausted: page.cursor === undefined,
-    ...(page.cursor === undefined ? {} : { cursor: page.cursor }) });
+    ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
+    async verify() {
+      const current = await read();
+      if (stableStringify({ records: current.records, exhausted: current.cursor === undefined }) !== observed)
+        throw createPrologueError("STORAGE_CONFLICT", "A registry metadata page changed during inspection.");
+    } });
 }
 
 export function createRegistryStore<T>(input: {
@@ -424,6 +439,7 @@ export function createRegistryStore<T>(input: {
     scan: (scope, query) => scanRegistryRows<T>(input, scope, query),
     scanValidated: (scope, query) => scanRegistryRows<T>(input, scope, query, true),
     scanIdentities: (query) => scanRegistryIdentities(input, query),
+    inspectIdentity: createRegistryReader<T>(input).inspectIdentity,
     list: (scope) => listRegistryRows<T>(input, scope),
 
     async retire(scope, id, version): Promise<void> {
@@ -505,6 +521,26 @@ export function createRegistryStore<T>(input: {
         }
       }
       return { migrated, steps: Object.freeze(steps) };
+    },
+  };
+}
+
+
+/** Read-only assembly reuses canonical registry decoding; no mutation owner is constructed. */
+export function createRegistryReader<T>(input: { readonly store: ScopedStorageReader; readonly kind: string }) {
+  return {
+    get: (scope: RegistryScope, id: string, version: number) =>
+      readRegistryRow<T>(input.store, input.kind, registryRecordId(scope, id, version), scopeKey(scope)),
+    scanValidated: (scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }) =>
+      scanRegistryRows<T>(input, scope, query, true),
+    async inspectIdentity(scope: RegistryScope, id: string, version: number) {
+      const key = registryRecordId(scope, id, version);
+      const record = await input.store.get({ kind: input.kind, id: key });
+      if (record === undefined) return undefined;
+      const checked = registryIdentity(record);
+      if (!checked.valid || !checked.cleared && (checked.scope !== scopeKey(scope) || checked.id !== id || checked.version !== version))
+        throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "That registry identity cannot be verified.");
+      return { at: record.version, tombstoned: checked.cleared };
     },
   };
 }

@@ -1,6 +1,6 @@
 import { createPrologueError,isPrologueError,stableStringify,type ExactRef } from "../../kernel/core/index.js";
 import {
-MEMORY_ROW_SHAPE,
+MEMORY_ROW_SHAPE, MEMORY_REGISTRY_VERSION, memoryRegistryScope,
 checkMemoryCancellation,
 decodeMemoryRow,encodeMemoryOwner,
 restoreMemoryEntry,serializeMemoryEntry,
@@ -40,8 +40,7 @@ export class MemoryRecords {
     return at;
   };
 
-  scopeOf = (scope: MemoryScope, owner: string) =>
-    ({ kind: "owner" as const, id: `${scope}-${encodeMemoryOwner(owner)}` });
+  scopeOf = memoryRegistryScope;
 
   /**
    * 落盘那一行的版本号。**恒等于 1。**
@@ -52,7 +51,7 @@ export class MemoryRecords {
    * 次就多一条记录，而真删只删得掉最后那一条：前面几版的正文全留在
    * 盘上，人以为自己删干净了。
    */
-  readonly ROW_VERSION = 1;
+  readonly ROW_VERSION = MEMORY_REGISTRY_VERSION;
 
   /** Preserve valid legacy addresses; shorten only the repeated operation identity. */
   appendCreationId = async (scope: MemoryScope, owner: string, key: string, candidateId?: string): Promise<string> => {

@@ -58,5 +58,5 @@ export async function legacyCandidateRow(stored: MemoryStoredRow, expected: { ap
   }
   const row = oldDecision && !terminal ? { ...value, decision: raw.decision } : value;
   return { value: row, target: memoryAccessTarget(candidateView(value)), toShape: old ? CANDIDATE_ROW_SHAPE : stored.shape,
-    needsReconcile: oldDecision && !terminal, record: projection(mintRef("memory-candidate", value.id), value, value.state) };
+    needsReconcile: !terminal && row.decision !== undefined, record: projection(mintRef("memory-candidate", value.id), value, value.state) };
 }

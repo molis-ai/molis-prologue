@@ -1,6 +1,6 @@
 import { createPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
-import { encodeMemoryOwner, type MemoryRowStore, type MemoryScope } from "./memory-record.js";
+import { memoryRegistryScope, type MemoryRowStore, type MemoryScope } from "./memory-record.js";
 import type { MemoryAccess } from "./access.js";
 
 /** Bounded scope scanning; callers own their distinct online or offline authorization. */
@@ -43,7 +43,7 @@ export function normalizeMemoryScan(request: MemoryScopeScanInput, access: Memor
 export async function scanMemoryPage(store: { readonly scan?: MemoryRowStore["scan"] } | undefined, fixed: ReturnType<typeof normalizeMemoryScan>) {
   if (store?.scan === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Memory scope scanning requires a bounded persistent registry.");
   const { input, cursor, limit } = fixed;
-  const scope = { kind: "owner" as const, id: `${input.scope}-${encodeMemoryOwner(input.owner)}` };
+  const scope = memoryRegistryScope(input.scope, input.owner);
   const page = await store.scan(scope, { limit, ...(cursor === undefined ? {} : { cursor }), ...(input.signal === undefined ? {} : { signal: input.signal }) });
   if (!Number.isSafeInteger(page.scanned) || page.scanned < page.rows.length || page.scanned > limit
     || (!page.exhausted && (!page.cursor || page.cursor === cursor))) {

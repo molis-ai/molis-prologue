@@ -1,5 +1,5 @@
 import { DEFAULT_MEMORY_CONTENT_LIMITS, snapshotMemoryContent } from "./content.js";
-import { createPrologueError, mintRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, validateExactRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type { MemoryClassification } from "./policy.js";
 import { assertStoredBusinessIdentity } from "./business-key.js";
 
@@ -111,6 +111,7 @@ export interface MemoryMutationOptions {
 
 /** A fixed deletion locator; it never grants access or changes the observed version. */
 export interface MemoryPurgeOptions extends MemoryMutationOptions {
+  readonly selection?: import("./purge-selection.js").MemorySessionPurgeSelection;
   readonly identity?: { readonly scope: MemoryScope; readonly owner: string };
 }
 
@@ -180,6 +181,8 @@ export interface MemoryEntry {
  * 的那几件。
  */
 export interface MemoryRowStore {
+  readonly scanIdentities?: import("../../runtime/core/index.js").RegistryStore<unknown>["scanIdentities"];
+  readonly inspectIdentity?: MemoryRowStore["identity"];
   /** Optional retained-identity proof for resolving a cancelled creation. */
   identity?(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
   /** Optional bounded read capability; management must not emulate it with full list. */
@@ -322,7 +325,12 @@ export function assertMemoryMeta(meta: MemoryMeta): void {
   short(meta.kind, "kind");
   short(meta.source, "source");
   short(meta.namespace, "namespace");
-  if (meta.sessionRef !== undefined && (meta.sessionRef.kind !== "session" || typeof meta.sessionRef.id !== "string" || !meta.sessionRef.id)) fail("sessionRef must identify a Session.");
+  if (meta.sessionRef !== undefined) {
+    try {
+      if (validateExactRef(meta.sessionRef, "session").revision !== 1
+        || Object.keys(meta.sessionRef).some(key => !["kind", "id", "revision"].includes(key))) throw new Error();
+    } catch { fail("sessionRef must be a canonical Session reference."); }
+  }
   if (meta.classification !== undefined) {
     const classification = meta.classification;
     if (classification === null || typeof classification !== "object" || Array.isArray(classification)) fail("classification must be an object.");
@@ -539,3 +547,9 @@ export function memoryMutationConflict(current: MemoryEntry, last: StoredMemory[
 export function isUncommittedMemoryMutation(error: unknown): boolean {
   return error instanceof Error && confirmedUncommitted.has(error as PrologueError);
 }
+
+
+/** Shared canonical address for formal memory and candidates, independent of domain version. */
+export const MEMORY_REGISTRY_VERSION = 1;
+export const memoryRegistryScope = (scope: MemoryScope, owner: string) =>
+  ({ kind: "owner" as const, id: `${scope}-${encodeMemoryOwner(owner)}` });

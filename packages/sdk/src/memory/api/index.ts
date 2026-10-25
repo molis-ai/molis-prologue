@@ -64,4 +64,6 @@ export { type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryP
 
 export type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupItem, MemoryAdoptionCleanupPage } from "../core/index.js";
 
-export type { MemoryPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "../core/index.js";
+export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "../core/index.js";
+
+export type { MemoryPurgeCoverageInput, MemoryPurgeCoveragePage, MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "../core/index.js";

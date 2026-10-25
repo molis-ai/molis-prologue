@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1274 个) ==
+== .  (src/index.ts, 1281 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -444,6 +444,10 @@ type MemoryPromotionPendingError
 type MemoryPromotionPreparation
 type MemoryPromotionReceipt
 type MemoryPromotionRequest
+type MemoryPurgeCoverageInput
+type MemoryPurgeCoveragePage
+type MemoryPurgeInspection
+type MemoryPurgeInspectionAuthorizationRequest
 type MemoryPurgeOptions
 type MemoryPurgePreviewInput
 type MemoryPurgePreviewItem
@@ -464,6 +468,9 @@ type MemoryRetentionMode
 type MemoryRowStore
 type MemoryScanCost
 type MemoryScope
+type MemoryScopedPurgePreviewInput
+type MemorySessionPurgePreviewInput
+type MemorySessionPurgeSelection
 type MemorySessionState
 type MemorySourceIdentity
 type MemorySourcePort
@@ -1277,13 +1284,19 @@ value wrapGeneratedSummary
 value wrapHistoricalData  [experimental]
 value wrapRetainedExcerpt
 
-== ./node  (src/node.ts, 7 个) ==
+== ./node  (src/node.ts, 13 个) ==
 type HeadlessHost
 type HeadlessHostOptions
 type NodeHostOptions
+type NodeRecoveryInspection
+type NodeRecoveryInspectionInput
+type NodeRecoveryMaintenance
+type NodeRecoveryMaintenanceInput
 type NodeStorageVerificationOptions
 value createHeadlessHost
 value createNodeHost
+value openNodeRecoveryInspection
+value openNodeRecoveryMaintenance
 value verifyNodeStorageContents
 
 == ./tauri  (src/tauri.ts, 1 个) ==

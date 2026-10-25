@@ -1,5 +1,81 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+## 单 Session 清除与 owner 归属覆盖
+
+**2026-10-25 独审后的必要修补。** 22d79b9 的公开包证明：旧 metadata 缺 revision 或公开写入 revision 2 的 Session 绑定会被当作不相关；本页最后授权等待内 metadata 变化也可能交旧完整结果。现统一收紧原 assertMemoryMeta 的 canonical Session ref 校验（含候选及 deletedIdentity），新坏输入拒绝，旧坏原件由原 decoder 报 partial/needs-reconcile，不按 id 猜选中。新 exact preview 与 owner coverage 在最终授权后，沿原 Registry 有界 metadata 页复核全部实际扫描身份/版本，包含未选中、清除及空页；变化明确 STORAGE_CONFLICT，调用方从头重取。只增加原扫描结果携带的本页复核能力，不增全局锁/epoch、循环重试、正文读取或持久账。授权/取消在复核等待后再次同步检查；承诺是每页有限复核与 App hold，不是多页或跨记录原子快照。正文 update 反例只证明版本合同，目标重新绑定的 SDK 反例不能声称已经绕过 App hold。
+
+Session inspection 原主人另保留每次 exact/termination 页的版本证明，Node 外层在最后 authorize 等待后再调用它，再复核 current/取消/close。覆盖 present/absent/purged 及 termination 页内已排除项与空页，不删除原权限检查、不启动恢复、不复制 Session 状态。Runtime shutdown 后只读 coverage 的生命周期扩大未冻结，本修补不纳入。允许沿现 Registry/Memory/Session/composition 相关文件、短合同/README、API 快照和真实 Node 回归修改；保留原独审红材料，最终构建按统筹槽顺序执行。
+
+本次修补工程证据：同一公开修复探针在原 22d 包为 6 红/6 绿，新包为 12/12；原能力探针继续 3/3。源码定向影响面 16 文件 293 项（本次各文件最后结果汇总，非全量一次运行）通过，类型/build/API/结构及精确父棘轮通过。Runtime shutdown 只读项未纳入、不计 pass；未知历史 owner 仍明确阻断，metadata coverage 不证明正文/decision 健康，跨页仍靠 App hold。原独审和首轮夹具失败日志保留。未跑全量、模型/付费网络、真实 Home、浏览器或消费 App 旅程。
+
+**2026-10-25 已冻结合同。** 沿 Memory 与 Registry 原主人补齐 Molis 清除范围与归属覆盖（App spec eb8004d）。旧 Session 原件没有 App Index 或 Session 已缺失，仍须按 canonical sessionRef 找到；纯 source/evidence 关联不属于选择。项目清除须证明全部现存 Memory/候选元数据 owner 都在可信 App 关系投影中；无法归属的历史原件明确 needs-reconcile，不猜项目或逆 hash。
+
+原 bindMemory.previewPurge 增加互斥 selection={kind:"session",sessionRef,operationId}；原 scope/owner/sessionRef 模式不变。MemoryPurgeOptions 可带同一 selection，同时必须给精确 identity、原 domain expectedVersion、子 operationId。新 authorizePurgeInspection/assertPurgeInspectionCurrent 明确区分 session-preview、session-purge、owner-coverage；缺任一口在扫描前拒绝。实际删除仍经原逐 entry policy/authority、owner 队列、domain version 和 Registry/Host CAS，selection 仅供受限 delete 授权，不授创建/修改/接受权限。交付及提交前同步复核撤权和取消。
+
+bindMemory.verifyPurgeCoverage({operationId,knownScopes,limit?,cursor?,signal?}) 只返回 status/issues/cursor/exhausted，不返 owner、ref、正文或数量。它沿现 scanIdentities 证明 metadata owner/shape 覆盖；选中对象才经原 decoder 检查 pending decision/reservation，不能称全库正文健康。Session 扫描内部按合法 header 地址 get，再从 row.scope/owner 重算完整地址核对，不从点号推业务归属。坏 header、地址冲突、未知 shape 不当空。游标绑定 caller、原 operation 与完整 knownScopes/selection；关系集变化须重取第一页。Host 游标不是快照：App 持目标 hold，合法新写先记不可重绑定关系，不可跨变更丢页，也不可用最后一页覆盖先前失败。
+
+新 selection 删除遇 absent 失败；canonical cleared 仅在 App 对同一原持久计划完整 tuple（ref/identity/expectedVersion/parent+child operation）授权且当前有效时允许原操作重试收口。墓碑没有 Session/operation，SDK 不捏造这种证明，不以 Host version 代替 domain version，不加删除 registry。旧 scoped absent 行为不变。
+
+允许改 memory/core 对应选择/扫描/权限/清除主人及 api、runtime Registry 既有 scanIdentities/inspectIdentity 窄口、composition 原 bindMemory/owners 接线、模块 README、本合同、API 快照与聚焦公开测试。无新模块/槽/Host 协议/全局 owner dump/registry/锁/通用 readonly Runtime。匹配、授权、CAS 不可配；Host 沿原口可换，App 传原决定和可信 scopes，用户确认及归属判断归 App。回滚新接线不改 shape。公开 Runtime+真实 Node 验旧无映射绑定、source-only 保留、未知 owner 阻断、无权限零扫描、晚撤权、混合 selector、游标变更、坏 header/shape、未决候选、实际删除绑定/版本/原决定重试/absent/取消/CAS；复跑原 scoped 与相关 purge、类型/build/API/结构/精确父 ratchet。全量由统筹统一，局部证据不替代 App 旅程。
+
+局部工程验证：公开 Runtime + 真实 Node 新覆盖 19 项、原 scoped preview 17 项、inspection 36 项（含 active/archived 原件零写）、maintenance 13 项，另原 mutation/Session purge/Registry/management/candidate settlement 100 项及结构/公开面/Host 调用点 20 项通过；均是本树影响面，不是完整 quality。跨 Runtime 的后继修改使旧删除 CAS 失败，成功提交为零，后继正文/版本保留；物理删除已完成但最后 await 撤权时拒绝交付，恢复同一原决定可凭 canonical cleared 收口。metadata coverage 对 pending acceptance 仍只证明 owner/shape，选中预览与实际删除继续拒绝未决决定。类型、build、API、精确 4ac 父棘轮与文档链接检查通过。干净安装最终公开包 3/3；同探针在原 4ac 包 0/3，分别缺 exact selector、coverage 方法和 archived 状态字段。未跑全量、外部模型/网络、真实 Home、浏览器或 Molis 全旅程，不能称 App 清除完整性已验收。
+
+## MEM-40 目标维护装配
+
+合入 `f1753ec8` 的 Host 全库认证后，恢复读取/维护沿 Host 内部 existing-only 读取边界持有关闭状态和 key；普通 NodeStorageReader 不再暴露 inspection 生命周期。仍复用原分页/解密及同一 NodeStorage CAS，只有维护实例自己的 claim 可以进入写段。主线全库认证保留独立清单与原 keyRoot，其权限不替代此处固定 scopes 和 App 屏障；详见[共享 Host 边界](host-storage.md#node-离线全库密封认证c2-sdk-inspect)。
+
+**2026-10-25 固定 App Index 写口补齐合同。** SDK purge 后，App 的原 SessionIndex 主人仍需删除自己加密正文中的副本；现维护入口没有它所需的存储写口，不能为此重开普通 Runtime 或 NodeHost。只给原 `NodeRecoveryMaintenanceInput` 增加可选 `appStorageKind`，沿 inspection 的 storage segment 校验并禁止 SDK owner 分隔符；打开时冻结一个 App kind。输出 `storage` 仅为 `Pick<HostStorage, "get" | "list" | "readSecure" | "commit">`，未装 kind 或跨 kind 一律拒绝，不给 remove/purge/commitBatch、任意 registry、路径或 key。App 仍拥有 Index 解码、单写主人/adopting、选中目标和清理语义，SDK 不识别消费方字段。
+
+每次请求先复制 kind/id/metadata/body，再进入同一个 `perform` 权限、取消、current 与 close 生命周期。读取最后一次异步授权后再同步复核；readSecure 被拒绝交付时清零自有正文。commit 在最后授权等待后同步核对 current，再调用现 NodeStorage.commit 的同步 CAS/I/O 段，不另开写链；正文先复制，成功或失败都清零私有副本，不改调用者 bytes。派发后的提交不可假称回滚，旧版本、缺/坏 key、未决 CAS 沿原 Host 错误，交付失败后由 App 原决定对账。
+
+独审公开探针另证明 `structuredClone` 不隔离 metadata 内 TypedArray 的共享背板；最后授权等待中改字节会改变落盘。窄修采用原 Node envelope 的 metadata 浅拷贝与 JSON 持久化表示，在首个 await 前冻结实际可持久化内容；保留 Date、TypedArray、未定义字段等原 JSON 语义及安全的序列化失败，不收窄公开 metadata 类型、不新建递归 clone。加密正文仍单独自有复制与清零。原探针红材料保留，修后须同探针复验。
+
+该 P2 已独立提交 `3c08f9d25d5f074b141af5e6627405624c35a3eb`。同一公开独审探针在修前复现 13/14、修后 14/14，合并 Host 主线后仍 14/14；新增 JSON 表示/SAB 和安全序列化失败回归连同原 App storage 24 项通过。后续合并补入两项真实目录边界回归，共 26 项及原恢复影响面复验通过，细节见[Host 合并证据](host-storage.md#node-离线全库密封认证c2-sdk-inspect)。原独审报告、原失败及复验日志各自保留，不把作者复跑当成新的独立 no-findings 结论。
+
+这是当前必须的既有 Host 窄口接线，不新增模块、槽、锁、持久表、阈值或普通启动分支；固定 kind、当前授权、CAS、无自动恢复与密钥保管是硬边界。App 传 kind/目录/授权和原 Index 主人，Host 实现沿原口，终端用户的确认与重试留在 App。允许只改维护装配及必要同目录职责文件、Node 公开类型/API、composition/Host README、本合同和直接测试；不改 Memory/Session 选集、协议或普通 Runtime 恢复。回滚该附加装配口不改持久格式。
+
+验收用公开 Node 入口及临时非空加密 App index：无 kind/跨 kind/SDK kind 拒绝零写；授权最后等待期间撤权、取消或 close 时零提交；输入在等待期间变更不能换目标或正文；成功 CAS 后重开可见新状态，旧版本冲突保留后继。原有效 retained 测试复验未选 SDK Memory/Session/board/queue 等原件字节不变。只跑定向影响面、types/build/API、精确父 0b33 棘轮和文档检查；完整 App Index 投影、T0/T1/T2 冷清理及 MEM-40 完整交付由消费方单独验证。
+
+本次局部工程证据：Node 24.14.0 / pnpm 11.9.0 下新 App storage 22 项、原 maintenance 13 项/retained 3 项/inspection 41 项、Host 存储与跨进程 CAS 11 项、结构/公开面/调用点 20 项共 110 项通过。新口从公开 Node 入口访问真实加密文件，含共享正文快照、最后许可等待拒绝、私有正文清零与提交后撤权再重开对账；只有选中 App index 文件变化。最终微调测试使 kind mutation 确实改到 open 原对象后，22 项与类型复验通过；生产代码未再改。types、build、API、精确父 `0b33ad130b92cbf9891808c7b0c56d0987114c2f` 棘轮、370 文档链接通过。首轮类型检查遗漏测试 spy 的 this 注解，以及夹具对既有 CAS 错误优先级的两次误判均保留原日志，修正夹具而未改 Host 错误。未跑本增量的完整 quality、干净安装、模型/网络、真实 Home、浏览器或 Molis 全旅程；这仍只是 SDK 维护窄口的工程证据。
+
+**2026-10-25 Session 当前状态补齐。** App 原 Index 生命周期决定必须绑定目标 canonical expected_state，不能从 T1 或旧 Index 猜测。SessionInspection 的 present 分支追加 sessionState: active|archived，仅取本 Session decoder 已验证的同一 record；原最后 await 后版本稳定、取消和 Node 当前许可检查不变。purged/absent 不添加伪状态。允许 Session 原 inspection、其 README、当前真实 active/archived 用例及 API 快照；无新入口/状态/配置/恢复执行。该字段是主人事实，不可配；App 仍拥有 Index 决定与用户确认。
+
+**2026-10-25 合同。** 普通 Runtime 启动恢复会将未选 board dispatching attempt 改为 refused，并使到期 queue 尝试派发后写 failed；仅打开旧 Molis 采用桥即可触发，模型调用为零也不能声称无副作用。本片在既有 composition 内提供 `@prologue/sdk/node.openNodeRecoveryMaintenance`，仅装同一 ScopedStorage、Registry、Memory/Candidate owners、MemoryAccess 和 Session lifecycle/purge；不构造普通 Runtime、hydrate、timer、continuation 或 Runtime shutdown。普通 Runtime 启动行为不变。
+
+输入为显式 storageRoot/app、固定 management context/policy/scopes/current authority、`sessionPurges` 原 preview 集合、必填同步 `assertCurrent` 和可选取消信号。Session 集合由可信 App 原计划提供，open 前冻结；同 ref 的不同 preview 拒绝。`purgeSession({ref,signal})` 只使用集合内原 preview，保留原决定重试和 cleaning barrier，Memory 权限不授予任意 Session 删除。Memory 只暴露 adoptStorage、verifyAdoption、previewAdoptionCleanup 和 purgeMemory（精确 kind/id/scope/owner、expectedVersion、operationId）；新清理 preview 由只读入口提供，App 持久计划后再开 writer。
+
+Host 使用现有 NodeStorage 的 existing-only 打开：不 mkdir 根、不新 key、不清遗留 CAS；真实写只由明确命令经过原 owner/CAS 发生。与在线 adapter 的独占锁、先持久 adopting、所有主人收口及最终发布归 App；SDK 不造第二锁、ledger 或恢复状态库。未知、坏记录、缺钥、未决候选和旧版本不能当作成功；普通缺失也不成为清除证明。每次异步等待后及提交前复核取消/close/同步屏障与当前授权；已派发提交不可撤销，失败后沿原决定对账。close 停新命令、取消未派发工作、等在途、关写口和释放 key，不结算其他执行状态。
+
+当前必须是窄装配和必要的共享 Memory owners 接线；可换逻辑仍属现 Host/owner，App 传目录、固定范围、原决定、policy 和 authority，UI 确认与重试由 App。零自动执行、当前授权、CAS、固定 Session 决定不可配置。无新模块/插件槽/通用 skipRecovery、全局 registry、兼容状态或额外资源门。允许路径沿上一片，加现 assemble-domains 中真实共用 owner 装配、目标维护工厂和对应公开测试。真实 Node 验收要覆盖非空未选 board/queue/wait/effect/parked/eligible 接续在 open、选中清理及 close 后正文与版本不变，明确清理/原决定重试、取消/撤权/关闭/未知/冲突；只跑影响面、类型/build/API，最终 quality 由统筹完成。Molis 全主人 T0/T1/T2、SQLite/WAL、真实 Home/模型及用户验收仍不由本片局部证据替代。
+
+当前格式候选的真实 accept 已写正式条目、但候选完成提交失败时，原 legacyCandidateRow 只识别旧 decision.input，导致 adoptStorage 回 current/completed、verifyAdoption 回 complete。修正在同一 decoder：已经解码的 pending 且 decision 存在时统一 needsReconcile，使原采用与新维护都回 partial/needs-reconcile；精确检查与清理预览沿已有拒绝语义。已 settled 的历史决定不因此变未决，不改正常恢复或决定对账算法。以公开 accept 的真实落盘故障保留 red→green，并直接回归原 adopt/verify 消费。
+
+2026-10-25 局部工程验证：目标维护 16 项公开 Node 磁盘测试覆盖非空采用/删除、原决定重试、缺钥/CAS/坏身份、未决接受、取消/撤权/close，以及未选 board/queue/wait/eligible/parked Run/pending Effect 的全文件集合与字节不变。parked 使用现有确定性协议，Effect 使用本地工作区回退准备，未调外部模型；子进程停写后才开维护。相关 Memory 采用/候选采用/preview/决定对账 142 项、Host/Registry/Session 86 项及类型/build/结构/API/棘轮/文档通过。完整 quality、干净包与 Molis 全主人接入由统筹继续；局部结果不表示已解除 App adopting 或完成 MEM-40。
+
+## MEM-40 离线恢复的只读 inspection
+
+**已授权实施边界（2026-10-25）。** Molis 的 T0 非空备份在 T1 删除后恢复时，先保留 adopting，由各主人取得 T1 终止事实，并用目标当前版本形成新的维护决定。SDK 本片只提供读取前置；App 的停 writer、完整副本、SQLite、ledger/Catalog 投影、目标写入编排与解除阻断归消费方。原 T1/T0 零写，scratch 不启动普通 Runtime。完整复制一致性是操作者停写前提，不由 inspection 证明；目标使用上节窄维护装配，不能先开普通 Runtime 再固定来源事实。
+
+**入口与主人。** `@prologue/sdk/node.openNodeRecoveryInspection` 显式接 storageRoot、app、management context、Memory authority/policy/固定 scopes，可选单个 appStorageKind。Host 只读取既有 key，缺失即拒绝；不 mkdir、不创建 key、不清 CAS、不初始化普通 NodeHost/Runtime。App kind 打开时固定且拒绝 SDK 保留分隔符；get/list/readSecure 只供 Molis AgentHost 解自己的 `molis-agent-index-...`，未声明或跨 kind 拒绝。SDK Session/Registry 形状仍由自身 owner 解码，App 不读私有 envelope、key 或 SDK kind。
+
+**2026-10-25 当前许可修复短合同。** 独审在最后异步management授权后撤权时，present拒绝而cleared/absent仍交付，故同一Node入口新增必填同步 `assertCurrent: () => void`，只收紧App既有可信授权、不新增授权。open在任何读取前及最后await后核对；每次perform在等待后交付前与取消/close一起核对，保留原present逐entry复核。返回非undefined（包括thenable）拒绝并消费其迟到rejection，不调用authorize([])或假删除、不改普通MemoryAuthority。App提供可撤权当前许可，测试显式提供受控barrier；无新阈值、槽、状态表或第二执行核。允许本composition入口/README、原Node真实回归与本合同、直接消费者和生成API快照。验收沿原真实Node窗口覆盖present/cleared/absent、空Session/App Index读取、open撤权、错误同步口/thenable、取消与close，前后T1文件集合及字节不变；类型/结构/API/棘轮/build与干净包消费，维护工厂未改不重跑全套或磁盘满。旧d57验证不能充当修后证据。
+
+修后局部工程证据：独立树准确父d57c2f5055d9dcabbeb4d40591a8312203970e2f。先补真实Node读取窗口，present正确拒绝，cleared/absent及空Session/App Index七例仍交付，1/8通过；原red保留。修复后原inspection整文件34/34通过，逐例保留文件集合和字节；首次33/34中的新thenable-read夹具因未产生既有key失败，种入真实非空条目后复验通过，未改缺钥合同。现仓直接消费者只有inspection自身fixture和maintenance两处调用，后者原options已带同步assertCurrent；只定向这两处维护消费2/2，其余11项未选，不记为全文件重跑。根types、SDK build、结构/公开面/Host调用点20项、API快照、精确父棘轮及文档链接检查通过。API仅新增该必填字段；普通MemoryAuthority、维护工厂与原present逐entry检查未变。
+
+最终构建的干净离线打包安装，经公开`@prologue/sdk`/`@prologue/sdk/node`复用原独审probe，仅补真实当前许可callback并另存结果，present/cleared/absent 3/3，三份源目录均逐文件字节不变。日志/命令索引为会话`/private/tmp/prologue-memory-inspection-current-*-20261025.*`；原独审树与材料未修改。构建槽已释放，无浏览器/真实Home/外部模型；未重跑全套、全部Memory/maintenance或磁盘满，也不把d57旧全套通过当作修后结果，Molis采用桥接及MEM-40全主人恢复仍由消费方验收。
+
+Session 提供全 App 有界终止分页及 exact 检查：复用原 purge decoder，返回原 preview、cleaning/complete、canonical version；active/archived 不在终止页，exact 检查可返回目标当前 purge preview。Host tombstone/坏记录不是合法 Session purge，普通 list 缺失不是完成。Memory 按 ref.kind/ref.id + scope/owner 精确检查 present/cleared/absent；present 只返回无正文 purge identity 和 domain version；retained 墓碑须经精确地址与严格 registry 验证才证明 cleared，absent 不证明已清。复用 #101 previewPurge 在无 Runtime 装配中按固定 scopes/sessionRef 找全 target 旧原件，不增加全局 registry 导出。
+
+原 Molis 采用清理预览也改由该只读装配消费 `previewAdoptionCleanup`：沿现 MemoryAdoptionCleanup、legacy decoder、原分页与 MemoryAccess，只选 canonical Session 已 missing/purged 的条目，保留原 tombstone/旧格式规则；不得用全范围 previewMemoryPurge 替代。该类只需要 Registry get/scan 与 Session 观察，无写依赖；本入口将严格 reader 的 scanValidated 接入，不装写主人、不升级旧形状。非空旧孤儿/墓碑页应与原入口相同，读取前后全文件字节不变，撤权/取消/close 拒绝交付。
+
+**失败与恢复。** SDK 已成功但 App 回执失败时，精确身份检查可确认 canonical cleared；App 原决定证明应删，不冒称原回执完成。仅 id marker、缺 key、坏 envelope/version、遗留 CAS、未知状态、未决 candidate reservation 明确失败/partial，不能当空。Session cleaning 单独返回，由 App 保持阻断而不自动续清。读取前后身份/版本和授权复核，取消不交部分成功；close 阻断新读取、等待已发读取、释放 key，不做 Runtime shutdown/恢复。
+
+**复杂度与四层。** 当前必须是 Host existing-only读取、Session/Memory现owner投影和composition专用接线；复用原解密、scope、registry身份、purge decoder、MemoryAccess及分页，不造第二实现。无新模块、槽、持久表、通用readonly Runtime、兼容形状或任意decoder。专用入口本刀只装Node；App选择目录、app、管理上下文、权限和scope，已有Memory limits控制分页；无写、精确身份、当前授权、未知不放行不可配置。确认与重试归App UI。
+
+**路径与验收。** 允许 host/plugin Node读取、runtime/core scoped/registry读取Port、session/core inspection、memory/core inspection/现preview复用、composition装配、node出口及对应README/需求/唯一队列/API快照/定向测试。普通NodeStorage默认构造和写语义保持。真实Node非空独立source/target经公开入口形成原件，再验文件集合/字节零变化，缺key零新建、purged/missing区分、当前domain version、raw SDK Session分页、坏行不可过滤、权限/取消/close。固定Node24.14/pnpm11.9，独立离线依赖，定向Memory/Session/Host及类型/build/API；统筹最后跑完整quality。本片不打包、不改Molis vendor、不触真实Home/模型/浏览器，不据此声明MEM-40完整交付。
+
+2026-10-25 局部工程验证：22 项公开 Node 磁盘测试通过，含原采用清理预览的非空旧孤儿/墓碑结果一致及全字节不变；相关 Host/Registry/Session/Memory 回归及构建后 4 项真实多进程 CAS 通过，类型、build、现役结构、API 快照、质量棘轮和文档链接通过。磁盘满 suite 的 `hdiutil attach` 在本沙箱报告设备未配置，2 项未执行；没有修改断言或申请挂载。完整 quality、干净安装消费和 Molis 接入不属于这份读取证据。
+
 > 2026-10-23，C0 合同已冻结；S1 基础与 S3-A 已分批进入主线，S2 可信来源及 S3-B 最终预算分别交付，**首期尚未验收**。本项已进入 [唯一执行队列](requirement-order.md)，不是第二份 roadmap。
 > 需求主人：[Memory](../product/requirements/modules/memory.md)、[写入与召回](../product/requirements/modules/memory/write-recall.md)、[提炼](../product/requirements/modules/memory/extract.md)。
 > 消费范围和 MEM 编号唯一来源：[Molis Work 已合并 spec](https://github.com/molis-ai/molis-work/blob/f6b2ff4bfba4f7ceb5aeaf95495a5e41fe85ea10/specs/prologue-memory-strategy/spec.md)。Molis 产品词典、门表、UI、质量样本及采用说明在消费仓维护，本合同不重复定义。

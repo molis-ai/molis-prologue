@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, realpathSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
-import { assertStorageSegment, type HostStorage, type StorageListPage, type StorageRecord } from "../core/storage-contract.js";
+import { assertStorageSegment, isPlainRecord, type HostStorage, type StorageListPage, type StorageRecord } from "../core/storage-contract.js";
 
 /** 磁盘上的记录形状。App 看不到这个，它是 Host 的内部事实。 */
 export interface StoredEnvelope {
@@ -12,6 +12,29 @@ export interface StoredEnvelope {
   readonly tombstoned: boolean;
   /** 加密正文：随机 IV、AES-GCM 认证标签和密文，都用 base64。 */
   readonly secure?: { readonly iv: string; readonly tag: string; readonly body: string };
+}
+
+/** Current envelopes include legitimate empty ciphertext and retained-cipher tombstones. */
+export function assertStoredEnvelope(value: unknown): asserts value is StoredEnvelope {
+  if (!isPlainRecord(value) || Object.keys(value).some(key => !["version", "updatedAtMs", "metadata", "tombstoned", "secure"].includes(key))
+    || !Number.isSafeInteger(value.version) || (value.version as number) < 1
+    || !Number.isSafeInteger(value.updatedAtMs) || (value.updatedAtMs as number) < 0
+    || !isPlainRecord(value.metadata) || typeof value.tombstoned !== "boolean") throw new Error();
+  if (value.secure !== undefined) {
+    if (!isPlainRecord(value.secure) || Object.keys(value.secure).some(key => !["iv", "tag", "body"].includes(key))) throw new Error();
+    for (const name of ["iv", "tag", "body"] as const) {
+      const text = value.secure[name];
+      if (typeof text !== "string" || Buffer.from(text, "base64").toString("base64") !== text
+        || name !== "body" && Buffer.from(text, "base64").length !== (name === "iv" ? 12 : 16)) throw new Error();
+    }
+  }
+}
+
+/** Internal Host read boundary; the caller owns its lifetime, ordinary storage does not. */
+export interface NodeStorageReadAccess {
+  secretKey(): Buffer;
+  directory(kind: string): string;
+  read(kind: string, id: string): StoredEnvelope | undefined;
 }
 
 const KEY_FILE = "storage.key";
@@ -97,13 +120,14 @@ export function decryptStoredBody(secure: NonNullable<StoredEnvelope["secure"]>,
 export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "readSecure"> {
   private key: Buffer | undefined;
 
-  constructor(protected readonly root: string) {}
+  constructor(protected readonly root: string, private readonly access?: NodeStorageReadAccess) {}
 
   /**
    * 加密密钥由 Host 保管。文件权限压到仅本人可读；拿不到密钥就抛，
    * **绝不退成明文**——那是完成门明确禁止的降级。
    */
   protected secretKey(): Buffer {
+    if (this.access !== undefined) return this.access.secretKey();
     if (this.key !== undefined) {
       return this.key;
     }
@@ -141,7 +165,7 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
   }
 
   protected dir(kind: string): string {
-    return join(this.root, "records", assertStorageSegment(kind, "kind"));
+    return this.access?.directory(kind) ?? join(this.root, "records", assertStorageSegment(kind, "kind"));
   }
 
   protected file(kind: string, id: string): string {
@@ -149,6 +173,7 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
   }
 
   protected read(kind: string, id: string): StoredEnvelope | undefined {
+    if (this.access !== undefined) return this.access.read(kind, id);
     const path = this.file(kind, id);
     try {
       const held: unknown = JSON.parse(readFileSync(path, "utf8"));
@@ -190,7 +215,7 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
       const held = this.read(input.kind, id);
       if (held !== undefined) {
         records.push(toStorageRecord(input.kind, id, held));
-      }
+      } else if (this.access !== undefined) throw createPrologueError("STORAGE_CONFLICT", "A record disappeared during recovery inspection.");
     }
     const last = slice.at(-1);
     return ids.length <= slice.length || last === undefined ? { records, cost }

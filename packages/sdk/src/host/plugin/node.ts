@@ -30,7 +30,7 @@ import { createNodeLeases } from "./node-lease.js";
  * 真实读数：墙钟给人看，单调钟给「过了多久」用。
  * `performance.now()` 从进程启动起算且不受校时影响，正是单调钟要的语义。
  */
-function readNodeClock(): ClockReading {
+export function readNodeClock(): ClockReading {
   return { wallTimeMs: Date.now(), monotonicMs: performance.now() };
 }
 
@@ -67,6 +67,11 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
    * 遗留声明让那条记录明确冲突、等人对账。默认没有。
    */
   readonly exclusiveOwner?: boolean;
+}
+
+/** The Node Host owns the same identity derivation for execution and offline inspection. */
+export function nodeHostIdentity(appId: string) {
+  return { ownerSubjectId: process.env.USER ?? "node-user", runtimeInstanceId: `runtime-${appId}-${process.pid}` };
 }
 
 export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
@@ -137,8 +142,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
     async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
       const hostInstanceId = `host-node-${process.pid}`;
       return {
-        ownerSubjectId: process.env.USER ?? "node-user",
-        runtimeInstanceId: `runtime-${input.app.appId}-${process.pid}`,
+        ...nodeHostIdentity(input.app.appId),
         hostInstanceId,
         manifest: {
           schemaVersion: 1,

@@ -2,7 +2,7 @@ import { checkEncodedMemoryContent, snapshotMemoryContent } from "./content.js";
 import { createPrologueError,isPrologueError,mintRef,stableStringify,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest } from "./access.js";
 import {
-assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,assertMemoryPurge,checkMemoryCancellation,freezeMemoryValue,
+assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
 isUncommittedMemoryMutation,memoryMutationConflict,
 type MemoryChange,type MemoryCommand,
 type MemoryDeletedIdentity,
@@ -11,6 +11,8 @@ type MemoryEntry,type MemoryInput,type MemoryMutationOptions,type MemoryPurgeOpt
 import { MemoryRecords,type Held } from "./memory-storage.js";
 import { assertMemoryWriteMode, businessMemoryId } from "./business-key.js";
 import type { MemoryAppendInput, MemoryKeyCreateInput, MemoryKeyReplaceInput, StoredMemory } from "./memory-record.js";
+
+import { purgeMemory } from "./memory-purge.js";
 
 export type { MemoryCommand } from "./memory-record.js";
 
@@ -39,8 +41,9 @@ export class MemoryMutations {
     assertMemoryMutation(options);
     if (command.kind === "renew") this.access.assertManagement();
     assertMemoryCommand(command, this.action === "save" && this.candidate === undefined);
-    const normalized = stableStringify(command);
-    command = JSON.parse(normalized) as MemoryCommand;
+    const normalized = stableStringify(command.kind === "purge" && (options as MemoryPurgeOptions).selection !== undefined
+      ? { ...command, selection: (options as MemoryPurgeOptions).selection } : command);
+    command = JSON.parse(stableStringify(command)) as MemoryCommand;
     const meta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
     const matches = (found: Held): boolean => {
       const last = found.lastOperation;
@@ -287,35 +290,8 @@ export class MemoryMutations {
       await this.purgeResult(ref, options);
     }
 
-    async purgeResult(ref: ExactRef<"memory">, options: MemoryPurgeOptions): Promise<
-      { readonly status: "completed"; readonly version: number } | { readonly status: "already-absent" }
-    > {
-      this.access.assertManagement();
-      ref = fixedMemoryRef(snapshotMemoryContent(ref, this.access.contentLimits));
-      options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
-      assertMemoryPurge(options);
-      options = { ...options };
-      return this.records.enqueueCreation(async () => {
-        assertMemoryPurge(options);
-        // 物理清除后的重试没有目标正文可再删除；不据此声称旧写入成功。
-        const current = options.identity === undefined ? await this.records.reread(ref, true)
-          : (await this.records.readScoped(ref, options.identity, { deleting: true, ...(options.signal === undefined ? {} : { signal: options.signal }) })).held;
-        if (current === undefined) return { status: "already-absent" } as const;
-        const entry = await this.mutate(ref, { kind: "purge" }, options);
-        const committed = this.records.held.get(ref.id)!;
-        const guard = () => this.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(entry, committed.deletedIdentity) }]);
-        if (this.records.input.store !== undefined) {
-          await this.records.input.store.purge(this.records.scopeOf(entry.scope, entry.owner), ref.id, this.records.ROW_VERSION,
-            { retainIdentity: true, expectedAt: committed.at!, ...(options.signal === undefined ? {} : { signal: options.signal }),
-              beforeCommit: guard });
-        }
-        else {
-          (await guard())();
-          checkMemoryCancellation(options.signal);
-        }
-        this.records.creations.set(ref.id, undefined);
-        this.records.held.delete(ref.id);
-        return { status: "completed", version: entry.version } as const;
-      });
+    purgeResult(ref: ExactRef<"memory">, options: MemoryPurgeOptions) {
+      return purgeMemory(this.records, this.access, (access, selected, condition) =>
+        new MemoryMutations(this.records, access, this.action, this.candidate).mutate(selected, { kind: "purge" }, condition), ref, options);
     }
 }

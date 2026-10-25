@@ -19,21 +19,12 @@ import {
  * 越权的形状是**「没有」而不是「不许」**——`get` 返回 `undefined`，
  * `list` 返回空。报「不许」会泄漏邻域里到底有没有这条记录。
  */
-export class ScopedStorage {
+export type ScopedStorageReader = Pick<ScopedStorage, "get" | "list" | "readSecure">;
+
+class ScopedStorageView {
   private readonly prefix: string;
-  private closed = false;
-  /** Fence new dispatches after Runtime settlement; an already dispatched Host call cannot be revoked here. */
-  close(): void {
-    this.closed = true;
-  }
-
-  private write<T>(dispatch: () => Promise<T>): Promise<T> {
-    if (this.closed) throw createPrologueError("RUNTIME_NOT_READY", "This Runtime storage is closed.");
-    return dispatch();
-  }
-
   constructor(
-    private readonly host: HostStorage,
+    protected readonly host: Pick<HostStorage, "get" | "list" | "readSecure">,
     identity: RuntimeIdentity,
   ) {
     // 身份来自握手回执，App 传不进来。这里再校验一次是因为它要拼进
@@ -42,7 +33,7 @@ export class ScopedStorage {
   }
 
   /** 调用方的片段不许含保留分隔符，否则可以拼出别人的前缀。 */
-  private own(value: string, field: "kind" | "id"): string {
+  protected own(value: string, field: "kind" | "id"): string {
     const checked = assertStorageSegment(value, field);
     if (checked.includes(OWNER_SEPARATOR)) {
       throw createPrologueError(
@@ -53,11 +44,11 @@ export class ScopedStorage {
     return checked;
   }
 
-  private scoped(kind: StorageKind): string {
+  protected scoped(kind: StorageKind): string {
     return `${this.prefix}${this.own(kind, "kind")}`;
   }
 
-  private strip(record: StorageRecord): StorageRecord {
+  protected strip(record: StorageRecord): StorageRecord {
     // 回执里给回调用方自己的 kind，不把内部前缀漏出去。
     return { ...record, kind: record.kind.slice(this.prefix.length) };
   }
@@ -77,8 +68,32 @@ export class ScopedStorage {
     return { ...page, records };
   }
 
+  async readSecure(input: { kind: StorageKind; id: string }): Promise<Uint8Array> {
+    return this.host.readSecure({ kind: this.scoped(input.kind), id: this.own(input.id, "id") });
+  }
+}
+
+
+/** Read projection shares the execution store's exact App namespace rules. */
+export function createScopedStorageReader(host: Pick<HostStorage, "get" | "list" | "readSecure">, identity: RuntimeIdentity): ScopedStorageReader {
+  return new ScopedStorageView(host, identity);
+}
+
+export class ScopedStorage extends ScopedStorageView {
+  constructor(private readonly writer: HostStorage, identity: RuntimeIdentity) { super(writer, identity); }
+  private closed = false;
+  /** Fence new dispatches after Runtime settlement; an already dispatched Host call cannot be revoked here. */
+  close(): void {
+    this.closed = true;
+  }
+
+  private write<T>(dispatch: () => Promise<T>): Promise<T> {
+    if (this.closed) throw createPrologueError("RUNTIME_NOT_READY", "This Runtime storage is closed.");
+    return dispatch();
+  }
+
   async commit(input: StorageCommitInput): Promise<StorageRecord> {
-    return this.strip(await this.write(() => this.host.commit({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") })));
+    return this.strip(await this.write(() => this.writer.commit({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") })));
   }
 
   async commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]> {
@@ -87,26 +102,23 @@ export class ScopedStorage {
       kind: this.scoped(input.kind),
       id: this.own(input.id, "id"),
     }));
-    return (await this.write(() => this.host.commitBatch(scoped))).map((record) => this.strip(record));
+    return (await this.write(() => this.writer.commitBatch(scoped))).map((record) => this.strip(record));
   }
 
   async remove(input: { kind: StorageKind; id: string; expectedVersion: number }): Promise<StorageRecord> {
-    return this.strip(await this.write(() => this.host.remove({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") })));
+    return this.strip(await this.write(() => this.writer.remove({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") })));
   }
 
   async purge(input: { kind: StorageKind; id: string }): Promise<void> {
-    await this.write(() => this.host.purge({ kind: this.scoped(input.kind), id: this.own(input.id, "id") }));
+    await this.write(() => this.writer.purge({ kind: this.scoped(input.kind), id: this.own(input.id, "id") }));
   }
 
   async discard(input: { kind: StorageKind; id: string; syncDirectory?: boolean }): Promise<void> {
-    await this.write(() => this.host.discard({
+    await this.write(() => this.writer.discard({
       kind: this.scoped(input.kind),
       id: this.own(input.id, "id"),
       ...(input.syncDirectory === undefined ? {} : { syncDirectory: input.syncDirectory }),
     }));
   }
 
-  async readSecure(input: { kind: StorageKind; id: string }): Promise<Uint8Array> {
-    return this.host.readSecure({ kind: this.scoped(input.kind), id: this.own(input.id, "id") });
-  }
 }

@@ -7,7 +7,7 @@ export {
   type AssembledOnlySlot,
 } from "./slots.js";
 export { createSeededRandom, createSystemRandom } from "./random.js";
-export { ScopedStorage } from "./scope.js";
+export { ScopedStorage, createScopedStorageReader, type ScopedStorageReader } from "./scope.js";
 export { runIdempotent,
   findIdempotent, type IdempotentOutcome } from "./idempotency.js";
 export {
@@ -31,6 +31,7 @@ export {
 } from "./slots.js";
 export {
   createRegistryStore,
+  createRegistryReader,
   scopeKey,
   registryRecordId,
   type RegistryRow,

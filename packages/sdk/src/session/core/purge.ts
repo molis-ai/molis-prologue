@@ -1,6 +1,6 @@
 import { assertStorageSegment, encodeMetadata, type StorageRecord } from "../../host/core/index.js";
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
-import type { ScopedStorage } from "../../runtime/core/index.js";
+import type { ScopedStorageReader } from "../../runtime/core/index.js";
 import { INPUTS_KIND } from "./input-queue.js";
 import { ENTRIES_KIND, readPersisted, SESSION_KIND } from "./records.js";
 import { listSessionRunRecords, purgeSessionRunRecords } from "./run-journal.js";
@@ -34,7 +34,7 @@ function samePreview(a: PurgePreview, b: PurgePreview): boolean {
     && a.runs === b.runs && a.resources === b.resources && a.destroysKey === b.destroysKey;
 }
 
-function readDecision(record: StorageRecord): PurgeRecord {
+export function readPurgeDecision(record: StorageRecord): PurgeRecord {
   const held = record.metadata as { state?: unknown; purge?: PurgeRecord };
   if (held.state !== "purged" || !held.purge || !["cleaning", "complete"].includes(held.purge.phase)) throw reconcile();
   let preview: PurgePreview;
@@ -45,7 +45,7 @@ function readDecision(record: StorageRecord): PurgeRecord {
   return { preview, phase: held.purge.phase };
 }
 
-export async function assertSessionPresent(store: ScopedStorage, id: string): Promise<StorageRecord> {
+export async function assertSessionPresent(store: ScopedStorageReader, id: string): Promise<StorageRecord> {
   const record = await store.get({ kind: SESSION_KIND, id });
   if (!record || record.tombstoned || readPersisted(record)?.state === "purged") {
     throw createPrologueError("SESSION_NOT_ACTIVE", "A permanently ended Session cannot be read or changed.");
@@ -54,7 +54,7 @@ export async function assertSessionPresent(store: ScopedStorage, id: string): Pr
 }
 
 /** Counts and the root version are one decision; a changed root requires a new preview. */
-export async function previewSessionPurge(store: ScopedStorage, id: string): Promise<PurgePreview> {
+export async function previewSessionPurge(store: ScopedStorageReader, id: string): Promise<PurgePreview> {
   const before = await assertSessionPresent(store, id);
   const records = await listSessionRunRecords(store, id);
   let resources = 0, runs = 0;
@@ -86,7 +86,7 @@ export async function purgeSession(deps: Pick<SessionDeps, "store" | "lifecycle"
         record = await deps.store.commit({ kind: SESSION_KIND, id, expectedVersion: preview.atVersion,
           metadata: encodeMetadata({ state: "purged", purge: { preview, phase: "cleaning" } }) });
       }
-      const decision = readDecision(record);
+      const decision = readPurgeDecision(record);
       if (!samePreview(preview, decision.preview)) throw stale();
       if (decision.phase === "cleaning") {
         await purgeSessionRunRecords(deps.store, id, () => deps.assertMutable?.());

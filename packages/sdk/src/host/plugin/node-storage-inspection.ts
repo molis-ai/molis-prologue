@@ -1,42 +1,9 @@
-import { readdirSync, realpathSync, type BigIntStats } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { readdirSync, type BigIntStats } from "node:fs";
+import { join } from "node:path";
 import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
-import { assertStorageSegment, isPlainRecord, type StorageListPage, type StorageRecord } from "../core/storage-contract.js";
-import { assertDirectories, assertFileIdentity, directoryIdentity, readInspectionFile, storageChanged, type InspectionDirectory } from "./node-storage-inspection-files.js";
-import { decryptStoredBody, toStorageRecord, type StoredEnvelope } from "./node-storage-reader.js";
-
-function rootDirectory(root: string, allowMissing = false): InspectionDirectory {
-  try {
-    if (!isAbsolute(root)) throw new Error();
-    const held = directoryIdentity(root);
-    if (held.identity === undefined) {
-      if (!allowMissing) throw new Error();
-      return held;
-    }
-    const canonical = directoryIdentity(realpathSync(root));
-    if (held.identity.dev !== canonical.identity?.dev || held.identity.ino !== canonical.identity.ino) storageChanged();
-    return canonical;
-  } catch (error) {
-    if (isPrologueError(error)) throw error;
-    throw createPrologueError("STORAGE_UNAVAILABLE", "Verification requires a safe absolute directory location.");
-  }
-}
-
-/** Current envelopes include legitimate empty ciphertext and retained-cipher tombstones. */
-function assertEnvelope(value: unknown): asserts value is StoredEnvelope {
-  if (!isPlainRecord(value) || Object.keys(value).some(key => !["version", "updatedAtMs", "metadata", "tombstoned", "secure"].includes(key))
-    || !Number.isSafeInteger(value.version) || (value.version as number) < 1
-    || !Number.isSafeInteger(value.updatedAtMs) || (value.updatedAtMs as number) < 0
-    || !isPlainRecord(value.metadata) || typeof value.tombstoned !== "boolean") throw new Error();
-  if (value.secure !== undefined) {
-    if (!isPlainRecord(value.secure) || Object.keys(value.secure).some(key => !["iv", "tag", "body"].includes(key))) throw new Error();
-    for (const name of ["iv", "tag", "body"] as const) {
-      const text = value.secure[name];
-      if (typeof text !== "string" || Buffer.from(text, "base64").toString("base64") !== text
-        || name !== "body" && Buffer.from(text, "base64").length !== (name === "iv" ? 12 : 16)) throw new Error();
-    }
-  }
-}
+import { assertStorageSegment, type StorageListPage, type StorageRecord } from "../core/storage-contract.js";
+import { assertDirectories, assertFileIdentity, directoryIdentity, readInspectionFile, rootDirectory, storageChanged, type InspectionDirectory } from "./node-storage-inspection-files.js";
+import { assertStoredEnvelope, decryptStoredBody, toStorageRecord, type StoredEnvelope } from "./node-storage-reader.js";
 
 interface KindInventory {
   readonly directory: InspectionDirectory;
@@ -103,7 +70,7 @@ export class NodeStorageInspection {
       "STORAGE_RECONCILE_REQUIRED", "STORAGE_CONFLICT", this.files.get(path));
     try {
       const held: unknown = JSON.parse(bytes.toString("utf8"));
-      assertEnvelope(held);
+      assertStoredEnvelope(held);
       this.files.set(path, identity);
       return held;
     } catch { throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A stored record could not be decoded for verification."); }

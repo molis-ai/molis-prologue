@@ -1,35 +1,21 @@
 import { createCipheriv, randomBytes } from "node:crypto";
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeSync,
-} from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
-import {
-  type HostStorage,
-  type StorageCommitInput,
-  type StorageRecord,
-} from "../core/storage-contract.js";
-import { NodeStorageReader, rethrowWrite, toStorageRecord, type StoredEnvelope } from "./node-storage-reader.js";
+import type { HostStorage, StorageCommitInput, StorageRecord } from "../core/storage-contract.js";
+import type { NodeExistingStorage } from "./node-storage-existing.js";
+import { NodeStorageReader, toStorageRecord, rethrowWrite, type StoredEnvelope } from "./node-storage-reader.js";
 
-/**
- * 文件落盘的原子存储。用「临时文件 + fsync + 原子改名」而不是数据库：
- * 完成门要的是条件提交、加密和不损坏，这套语义足够，且不必为流程
- * 先背上一个数据库引擎。真需要查询能力时再选。
- */
+/** Atomic writer; all reads and encryption-key custody share the Host reader. */
 export class NodeStorage extends NodeStorageReader implements HostStorage {
-  constructor(root: string, options: { readonly exclusiveOwner?: boolean } = {}) {
-    super(root);
-    mkdirSync(this.root, { recursive: true, mode: 0o700 });
-    if (options.exclusiveOwner === true) {
-      this.clearClaimsOfDeadOwner();
+  private readonly existing: NodeExistingStorage | undefined;
+
+  constructor(root: string, options: { readonly exclusiveOwner?: boolean; readonly existingOnly?: NodeExistingStorage } = {}) {
+    super(root, options.existingOnly);
+    this.existing = options.existingOnly;
+    if (!options.existingOnly) {
+      mkdirSync(this.root, { recursive: true, mode: 0o700 });
+      if (options.exclusiveOwner === true) this.clearClaimsOfDeadOwner();
     }
   }
 
@@ -94,6 +80,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
         try {
           const fd = openSync(path, "wx", 0o600);
           claimed.push(path);
+          this.existing?.claims.add(path);
           closeSync(fd);
         } catch (error) {
           if ((error as { code?: string }).code === "EEXIST") throw createPrologueError("STORAGE_CONFLICT", "Another write owns this record; an interrupted write must be reconciled before it is retried.");
@@ -105,6 +92,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
       let failed = false;
       for (const path of claimed.reverse()) {
         try { rmSync(path, { force: true }); } catch { failed = true; }
+        this.existing?.claims.delete(path);
       }
       if (failed) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A storage write claim could not be released; inspect the committed record before continuing.");
     }

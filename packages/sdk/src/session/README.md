@@ -1,5 +1,13 @@
 # session
 
+## 目标恢复维护
+
+只接受工厂打开时固定的 Session purge previews；按 ref 调用仍使用原决定，同 ref 不一致拒绝。复用原 lifecycle/purge 的 cleaning/complete、版本与恢复语义，无 Session.open/inspectRecovery、自动输入续交或其它执行状态结算。Session 选择由 App 独立授权，不能由 Memory scope 推出。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
+
+## 离线恢复 inspection
+
+恢复 inspection 不构造 Runtime，读取本 App canonical Session，复用原 purge preview/decision decoder。终止分页区别 cleaning/complete；exact 检查区别 present/purged/absent，可给目标当前 purge preview。无正文、自动恢复或清理；坏记录/Host墓碑不可过滤为缺失。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+
 注入回执与待消费队列由 Session 同一次提交写入；队列消费后仍保留 envelope/beforeRun 回执，重试和重开都回原回执。开始预检或记录失败时保留注入。准备开跑串入同一写链，跨实例竞争消费在派模型前失败，不重复入模。回放等待本 Run 正在进行的终态提交，提交失败由原失败口报告；回放只读已提交事实，失败码保持原合同。见 [质量修复合同](../../../../docs/slices/runtime-quality-repair.md)。
 
 > 层：内核层 · 终态分包的一员，不可增删改名
@@ -100,3 +108,7 @@ Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，�
 ## 归档历史读取
 
 稳定 archived Session 的 `terminalRuns`、`replay`、`readRunProgress` 可只读既有同 Session/Run 事实；不恢复 active、开模型或写账。前后持久刷新与 generation fence 继续拒绝永久结束及在途生命周期变化，异 App/Session 和未终态 replay 仍拒绝。startRun、注入、分叉仍要求 active；conversation/exportPackage 本片不变。没有新配置或槽，App 拥有查看和恢复交互。短合同及验证边界见[归档限定读取](../../../../docs/slices/session-lifecycle-replay.md#归档-session-的限定只读入口2026-10-24)；定向回归为 session-lifecycle.live、run-recovery.live，并复验 session-lifecycle、session-purge-recovery.live 和 session-conversation，工程门沿根 README 的 `pnpm quality`。
+
+恢复 inspection 的 present 返回同一 canonical record 已验证的 `sessionState: active|archived`，供 App 原 Index 决定绑定 expected_state；purged/absent 不推测状态。最后读取版本稳定、取消和外层同步当前许可屏障保持，不能以该读取启动恢复执行。
+
+Session recovery inspection 的内部 inspect/terminations 返回 value 与本次 verify 能力；Node 装配在最后外层授权等待后使用原主人证明，再检查同步 current/取消/close。exact 包括 present/absent/purged，termination 复核本页全部 metadata 和续页有无，包含未选中项及空页。它只作有限重读，不是跨进程原子快照；旧写主人、持久决定和 Host 协议不变。

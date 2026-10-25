@@ -1,5 +1,23 @@
 # memory
 
+## Session 清除与 owner 覆盖
+
+`previewPurge({kind,selection:{kind:"session",sessionRef,operationId},limit?,cursor?,signal?})` 是与旧 scope/owner 输入互斥的可信维护模式。它在本 App 的原 Registry 内发现 canonical Session 绑定，包含旧无 App Index/缺失 Session 原件；source/evidence 不命中。新权限 `authorizePurgeInspection` 与必填同步 `assertPurgeInspectionCurrent` 共同区分 session-preview、session-purge 和 owner-coverage；普通管理或 entry 授权不隐含它。逐项 delete policy/authority 保留，只有新选择的删除 request 带 `purgeSelection`。
+
+`verifyPurgeCoverage({operationId,knownScopes,limit?,cursor?,signal?})` 只报 status/issues/cursor/exhausted，metadata 无法归属或 shape/header 无法验证则 needs-reconcile，不交发现的 owner/ref/正文。covered 只证明当前页 metadata 归属/shape，不证明正文健康或候选决定已结算；选中的 decoder 继续拒绝未决接受。App 必须累积所有页问题，固定已授权原决定；knownScopes 变化从第一页重取，目标 hold 与新写前可信不可重绑定映射由 App 负责。
+
+实际 purge 带同一 selection、精确 identity、原 expectedVersion、子 operationId；继续由原主人队列/当前授权/CAS 处理。canonical Session 不符拒绝。absent 不证明完成；严格 cleared 仅可与 App 同一持久原决定完整 tuple/current 证明一起收口原重试。SDK 不从墓碑推 Session、operation 或 domain version。旧 scoped 查询/删除行为不变；Node 固定范围 recovery inspection 不因此获得全 App 发现权限。硬边界、App 配置与验收见[短合同](../../../../docs/slices/memory-strategy.md#单-session-清除与-owner-归属覆盖)。
+
+## 目标恢复维护
+
+维护工厂只复用现 adopt/verify/cleanup/purge owner，不向 App 提供普通写入或候选形成；精确 scope/owner/id、domain version、原操作和 beforeCommit 授权沿原合同。可配范围/策略归 App，删除身份与当前授权不可关闭。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
+
+候选 decoder 对旧格式和当前格式都将 pending + decision 标为未决：adoptStorage 为 partial/needs-reconcile，verifyAdoption 为 needs-reconcile，不能因形状已是 current 就放行。已结束候选的历史决定不受该规则影响；原公开采用和新维护使用同一语义。
+
+## 离线恢复 inspection
+
+恢复 inspection 按精确 ref.kind/id、scope/owner 读取 present/cleared/absent；present 返回当前无正文 purge identity/domain version，cleared 需同地址墓碑证明。声明范围与离线采用授权求交，present继续逐项delete检查；复用previewPurge找target绑定原件，另复用原 MemoryAdoptionCleanup 提供 previewAdoptionCleanup 的孤儿/墓碑预览，沿严格 Registry reader、不升级旧记录。不导出全局registry或正文。具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+
 可信 App 可在 `startAgentRun` 返回后调用 `started.memory.expand({ references, signal? })`，把已授权 explicit 记忆排入下一模型边界。工具执行器只返回无正文回执，正文由 Runtime 私有待用集合进入原 history 和 compaction；工具名称不授予 explicit 许可。queued 不代表已发送，具体请求沿 memory-context 回执确认。初始与展开共用累计额度，摘要/删除不退款，终态后不再装入，详见 [按需展开短合同](../../../../docs/slices/memory-strategy.md#s3-c2b同一-run-的按需展开)。
 
 > 层：模块层 · 终态分包的一员，不可增删改名
@@ -148,3 +166,5 @@ Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，�
 ### 离线采用清理预览（合同冻结，实现待验）
 
 M1 将沿现有有界采用扫描补充无正文的准确清理预览，仅发现当前授权范围内、原 Session 已 missing/purged 的合法旧条目；不放开管理正文读取、不自动删除。App 保留用户固定决定并调用现 identity purge，再执行整 App verifyAdoption。硬权限与版本不可配，复用现 Host/authority，用户选择归 App；见[本片合同](../../../../docs/slices/memory-strategy.md#m1-离线采用的无正文清理预览)。
+
+Session 绑定必须通过同一 assertMemoryMeta 校验为 kind=session、有效 id、revision=1 的 canonical ExactRef，字段不扩展。新 formal/candidate 输入非法时拒绝写；历史 meta 与 tombstone deletedIdentity 走同一 decoder，坏原件在预览中报 partial，不按 id 猜测选中或当不相关跳过。exact-Session 与 owner coverage 在最后授权后复核本页全部 metadata（含未选中、cleared、空页），变化报 STORAGE_CONFLICT；之后再同步复核当前权限与取消。此保证与 App hold 组合，不能当多页或跨进程原子快照。
