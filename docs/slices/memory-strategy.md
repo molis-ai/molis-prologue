@@ -20,6 +20,8 @@ Session 选择只认严格 canonical sessionRef，包含 raw、missing/purged Se
 
 本次冷接缝的本地工程验证：固定 Node 24.14.0 / pnpm 11.9.0，完整原 quality 的类型、build、API、精确 `0ff107a616efd88e4e489727cf6f2b00581992a7` 棘轮、370 份文档链接、门禁自测、70 文件 723 项、原干净消费者与 Cargo fmt/clippy 通过；另 6 文件 137 项恢复影响面通过，其中新增冷入口 23 项。独立安装的公开包另实跑无正文 selection、两种冷 handle 的 coverage、原完整 tuple 重开与未选原件保留。首轮缺 dist 的两项夹具失败、固定 PATH 缺 Cargo 的中断及后续补齐记录均保留，未作通过证据。未运行外部模型、浏览器、真实 Home 或 App MEM-40 完整恢复；这些 SDK 证据不替代消费 App 接线和用户验收。
 
+关闭重试的最终补验（2026-10-25）：生产修正 `328329e0`、测试类型修正 `54bff7db` 上，相关 6 文件 139 项通过；独审在同一公开 Node 入口注入真实 key 清零单次失败，确认并行 close 共用在途 Promise、第二次 close 只重试原资源且成功、后续关闭幂等、读写和授权永久不重开。准确 `0ff107a` 基底的原 `pnpm quality` 再次完整通过，70 文件 723 项、类型/build/API/棘轮/文档/原干净消费者及 Cargo 检查均保持；新 tgz 的独立消费者验证固定选择、coverage、原决定重试，并再次验证同句柄关闭失败恢复。日志 `/private/tmp/prologue-cold-close-finish-quality-20261025.log`、`/private/tmp/prologue-cold-close-finish-consumer-20261025.log` 和 `/private/tmp/prologue-cold-close-finish-installed-close-20261025.log`；独审 `/private/tmp/prologue-memory-c63-independent-review-20261025.md`。旧检查因测试 spy 类型与沙箱回环端口权限失败的日志保留；同 Node 的最小回环对照证实未授权 listen 为 EPERM，授权后 HTTP 和原失败文件通过，未放宽超时或断言。此处只关闭 SDK 资源处置缺口，App 父 owner、Ledger/Catalog 发布以及最终采用恢复仍待各自验收。
+
 ## 单 Session 清除与 owner 归属覆盖
 
 **2026-10-25 独审后的必要修补。** 22d79b9 的公开包证明：旧 metadata 缺 revision 或公开写入 revision 2 的 Session 绑定会被当作不相关；本页最后授权等待内 metadata 变化也可能交旧完整结果。现统一收紧原 assertMemoryMeta 的 canonical Session ref 校验（含候选及 deletedIdentity），新坏输入拒绝，旧坏原件由原 decoder 报 partial/needs-reconcile，不按 id 猜选中。新 exact preview 与 owner coverage 在最终授权后，沿原 Registry 有界 metadata 页复核全部实际扫描身份/版本，包含未选中、清除及空页；变化明确 STORAGE_CONFLICT，调用方从头重取。只增加原扫描结果携带的本页复核能力，不增全局锁/epoch、循环重试、正文读取或持久账。授权/取消在复核等待后再次同步检查；承诺是每页有限复核与 App hold，不是多页或跨记录原子快照。正文 update 反例只证明版本合同，目标重新绑定的 SDK 反例不能声称已经绕过 App hold。
