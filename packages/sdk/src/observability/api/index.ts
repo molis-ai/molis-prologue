@@ -6,6 +6,7 @@ export {
   type AuditExporter,
   type AuditKind,
   type AuditSink,
+  type MemoryPhaseEntry,
 } from "../core/index.js";
 export { createLineExporter, type LineExporterInput } from "../plugin/line-exporter.js";
 export {

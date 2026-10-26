@@ -4,7 +4,7 @@ import {
 type MemoryEntry,
 type MemoryScope,checkMemoryCancellation,freezeMemoryValue
 } from "./memory-record.js";
-import { MemoryRecords } from "./memory-storage.js";
+import { MemoryRecords, type Held } from "./memory-storage.js";
 import type { MemoryContextItem,MemoryReadOptions,MemoryListScopesInput,RecallQuery,ScopePreview } from "./memory.js";
 import { MemoryObservedReads, type MemoryCanonical } from "./memory-observations.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
@@ -20,16 +20,17 @@ export interface MemoryReadSnapshot {
 /** Authorizes persisted reads and prepares data-only context items. */
 export class MemoryReads {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess) {}
-  read = async (ref: ExactRef<"memory">, options: MemoryReadOptions, recall = false, signal?: AbortSignal, checks: Pick<MemoryAccess, "check"> = this.access): Promise<MemoryEntry | undefined> => {
+  read = async (ref: ExactRef<"memory">, options: MemoryReadOptions, recall = false, signal?: AbortSignal, checks: Pick<MemoryAccess, "check"> = this.access,
+    readCurrent: (ref: ExactRef<"memory">, signal?: AbortSignal) => Promise<Held | undefined> = (ref, signal) => this.records.reread(ref, false, signal)): Promise<MemoryEntry | undefined> => {
     this.access.assertAvailable();
     for (let attempt = 0; attempt < 2; attempt += 1) {
       checkMemoryCancellation(signal);
-      const found = await this.records.reread(ref, false, signal);
+      const found = await readCurrent(ref, signal);
       checkMemoryCancellation(signal);
       if (found === undefined || found.entry.tombstoned) return undefined;
       await checks.check({ action: recall ? "read" : this.access.readAction, target: memoryAccessTarget(found.entry), readMode: options.readMode ?? "task" });
       checkMemoryCancellation(signal);
-      const current = await this.records.reread(ref, false, signal);
+      const current = await readCurrent(ref, signal);
       checkMemoryCancellation(signal);
       if (current?.entry.version === found.entry.version) {
         // Persistence may wait after the first permission check. Recheck the live
@@ -167,7 +168,7 @@ export class MemoryReads {
         for (const scope of scopes) for (const entry of this.records.entriesFor(scope.scope, scope.owner)) {
           try {
             const held = this.records.held.get(entry.ref.id)!;
-            const current = unchanged.has(held) ? entry : await this.read(entry.ref, { readMode }, false, signal, access);
+            const current = unchanged.has(held) ? entry : await this.read(entry.ref, { readMode }, false, signal, access, observed.reread);
             checkMemoryCancellation(signal);
             if (current !== undefined) {
               const canonical = this.records.held.get(current.ref.id);

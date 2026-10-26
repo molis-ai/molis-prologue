@@ -329,6 +329,8 @@ function checkLifecycleAt(
     && target.expiresAtMs - target.createdAtMs > retention.maxTtlMs) denied();
 }
 
+/** Bound policy and live authority. Canonical readQuery JSON needs isolation without
+ * fingerprint sorting; freezeMemoryValue supplies that copy. Other commands keep their path. */
 export function createMemoryAccess(input: {
   readonly appId: string;
   readonly context?: MemoryCallerContext;
@@ -369,7 +371,7 @@ export function createMemoryAccess(input: {
   };
   const checkMany = async (requests: readonly MemoryAccessRequest[], committed = false, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false, memo?: ReadPolicyMemo) => {
     assertAvailable();
-    const fixed = freezeMemoryValue(copy(requests));
+    const fixed = freezeMemoryValue(memo === undefined ? copy(requests) : requests);
     const policies = fixed.map((request) => {
       if (request.purgeSelection !== undefined && (request.action !== "delete"
         || stableStringify(request.target.sessionRef) !== stableStringify(request.purgeSelection.sessionRef)
@@ -395,7 +397,8 @@ export function createMemoryAccess(input: {
     // both actual expiry checks still happen together below before dispatch.
     await checkLifecycles(fixed, policies, committed || candidateExpiry !== undefined, undefined, retiring, deactivating, renewing);
     const authorized = freezeMemoryValue(fixed.map((request) => ({ appId: input.appId, context: context!, ...request })));
-    if (fixed.length > 0 && await authorize!(copy(authorized)) !== true) denied();
+    if (fixed.length > 0 && await authorize!(memo === undefined
+      ? copy(authorized) : JSON.parse(JSON.stringify(authorized))) !== true) denied();
     // Legacy grants keep their decision point. The optional current check is
     // captured with this batch, then carried to its actual final use or commit.
     await checkLifecycles(fixed, policies, committed, candidateExpiry, retiring, deactivating, renewing);

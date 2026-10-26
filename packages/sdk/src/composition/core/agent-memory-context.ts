@@ -1,7 +1,7 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import {
   DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryStore, type MemoryReadMode, type MemoryContextItem,
-  type RecallHit, type RecallResult, type MemoryReadSnapshot,
+  type RecallHit, type RecallResult, type RecallQuery, type MemoryReadSnapshot,
 } from "../../memory/core/index.js";
 import {
   contextItem, createConservativeCounter, fitMemoryItems, measureMemoryMessages, packContext,
@@ -10,6 +10,7 @@ import {
 } from "../../context/core/index.js";
 import type { FrozenStart } from "../../agent/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
+import type { MemoryPhaseRecorder } from "../../observability/core/index.js";
 import type { MemoryChoice } from "./agent-run-launch.js";
 import { RunMemoryAdmission, memoryAssociation as association } from "./agent-memory-admission.js";
 
@@ -38,8 +39,24 @@ interface MemorySelectionInput {
   readonly frozen: FrozenStart;
   readonly memory: RunMemoryBinding;
   readonly receiptId: string;
+  readonly sessionRef: ExactRef<"session">;
+  readonly recordMemoryPhase: MemoryPhaseRecorder;
   readonly appId: string;
   readonly messages: readonly ModelMessage[];
+}
+
+/** Observe the actual task Promise before its result is converted into opening selection. */
+async function recallOpeningTask(input: MemorySelectionInput, query: RecallQuery): Promise<RecallResult> {
+  const identity = { sessionRef: input.sessionRef, openingReceiptId: input.receiptId, phase: "taskRecall" as const, receiptId: query.receiptId };
+  input.recordMemoryPhase({ ...identity, boundary: "begin" });
+  try {
+    const result = await input.memory.memory.recall(query);
+    input.recordMemoryPhase({ ...identity, boundary: "end", settlement: "resolved", outcome: result.outcome }, result.errorCode);
+    return result;
+  } catch (error) {
+    input.recordMemoryPhase({ ...identity, boundary: "end", settlement: "rejected" }, error);
+    throw error;
+  }
 }
 
 function recalled(result: RecallResult): MemorySelection {
@@ -54,9 +71,11 @@ function recalled(result: RecallResult): MemorySelection {
 /** Preserve the old recipe; new sources deliberately use the bounded reference path. */
 async function selectOpeningMemory(input: MemorySelectionInput): Promise<readonly MemorySelection[]> {
   const { memory: recipe } = input.frozen;
-  if (recipe.skip === true) return [{ receiptId: input.receiptId, readMode: "task", hits: [],
+  const notRun = () => input.recordMemoryPhase({ sessionRef: input.sessionRef, openingReceiptId: input.receiptId,
+    phase: "taskRecall", boundary: "not-run", reason: "recipe" });
+  if (recipe.skip === true) { notRun(); return [{ receiptId: input.receiptId, readMode: "task", hits: [],
     choice: { method: "recall", segmentation: "given", injected: [], omitted: [], unavailable: [],
-      retrieval: { receiptId: input.receiptId, outcome: "skip" } } }];
+      retrieval: { receiptId: input.receiptId, outcome: "skip" } } }]; }
   const scopes = recipe.scopes ?? [{ scope: "app" as const, owner: input.appId }];
   const memory = input.memory.memory;
   const text = input.messages.map((message) => message.text).join(" ");
@@ -65,13 +84,20 @@ async function selectOpeningMemory(input: MemorySelectionInput): Promise<readonl
     if (recipe.resident !== undefined) selections.push(recalled(await memory.recall({
       receiptId: `${input.receiptId}:resident`, scopes, references: recipe.resident, readMode: "resident",
     })));
-    if (recipe.task === true) selections.push(recalled(await memory.recall({
+    if (recipe.task === true) selections.push(recalled(await recallOpeningTask(input, {
       receiptId: `${input.receiptId}:task`, scopes, text, readMode: "task",
     })));
+    else notRun();
     return selections;
   }
   const readMode = recipe.readMode ?? "task";
-  if (recipe.pinned === undefined) return [recalled(await memory.recall({ receiptId: input.receiptId, scopes, text, readMode }))];
+  if (recipe.pinned === undefined) {
+    const query = { receiptId: input.receiptId, scopes, text, readMode };
+    if (readMode === "task") return [recalled(await recallOpeningTask(input, query))];
+    notRun();
+    return [recalled(await memory.recall(query))];
+  }
+  notRun();
   const hits: RecallHit[] = [], unavailable: string[] = [];
   for (const ref of recipe.pinned) {
     const entry = await memory.get(ref, { readMode });

@@ -1,4 +1,4 @@
-import { createPrologueError, stableStringify } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import type { RegistryObservedRow, RegistryReadObservation } from "../../runtime/core/index.js";
 import { checkMemoryCancellation, decodeMemoryRow, type MemoryScope, type StoredMemory } from "./memory-record.js";
 import type { Held, MemoryRecords } from "./memory-storage.js";
@@ -58,17 +58,28 @@ export interface MemoryCanonical {
 
 /** Owns one current observation pass and transfers only validated proofs to the existing cache. */
 export class MemoryObservedReads {
-  private readonly adopted = new Map<Held, RegistryReadObservation>();
+  private readonly adopted = new Map<Held, { readonly observation: RegistryReadObservation; readonly canonical: MemoryCanonical }>();
   constructor(private readonly records: MemoryRecords) {}
   release(): void {
-    for (const [held, observation] of this.adopted) {
-      if (held.observation?.observation === observation) this.records.readCache.clear(held);
-      else observation.release();
-    }
-    this.adopted.clear();
+    for (const held of this.adopted.keys()) this.releaseAdopted(held);
   }
   capture(held: Held): MemoryCanonical {
+    // Keep the read's creation identity across later authority waits, even after eviction.
+    return this.adopted.get(held)?.canonical ?? this.snapshot(held);
+  }
+  private snapshot(held: Held): MemoryCanonical {
     return { held, creationKnown: this.records.creations.has(held.entry.ref.id), creationInput: this.records.creations.get(held.entry.ref.id) };
+  }
+  private releaseAdopted(held: Held): void {
+    const adopted = this.adopted.get(held);
+    if (adopted === undefined) return;
+    this.adopted.delete(held);
+    if (held.observation?.observation === adopted.observation) this.records.readCache.clear(held);
+    else adopted.observation.release();
+  }
+  private adopt(held: Held, observation: RegistryReadObservation, canonical: MemoryCanonical): void {
+    this.records.readCache.retain(held, observation);
+    this.adopted.set(held, { observation, canonical });
   }
   assertCurrent(value: MemoryCanonical): void {
     const id = value.held.entry.ref.id;
@@ -77,6 +88,51 @@ export class MemoryObservedReads {
       throw createPrologueError("STORAGE_CONFLICT", "That canonical memory changed while it was being read.");
     this.records.assertRestorable({ id, version: value.held.entry.version }, value.held.at ?? 0);
   }
+  /** Preserve both canonical reread points; an authenticated proof only saves decoding. */
+  reread = async (ref: ExactRef<"memory">, signal?: AbortSignal): Promise<Held | undefined> => {
+    const known = this.records.held.get(ref.id), reads = this.records.input.store?.readObservations;
+    if (known === undefined) return undefined;
+    const adopted = this.adopted.get(known);
+    if (reads === undefined || adopted === undefined || this.records.readCache.current(known) !== adopted.observation) {
+      // A normal reread must not inherit a previous observed creation snapshot.
+      this.releaseAdopted(known);
+      return this.records.reread(ref, false, signal);
+    }
+    const identity = { scope: known.entry.scope, owner: known.entry.owner, id: ref.id };
+    const scope = this.records.scopeOf(identity.scope, identity.owner);
+    this.assertCurrent(adopted.canonical);
+    checkMemoryCancellation(signal);
+    const { result } = await reads.read(scope, ref.id, this.records.ROW_VERSION,
+      { previous: adopted.observation, ...(signal === undefined ? {} : { signal }) });
+    let installed = false;
+    try {
+      checkMemoryCancellation(signal);
+      if (result === undefined) {
+        const current = this.records.held.get(ref.id);
+        if (current !== undefined && current !== known)
+          throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
+        this.releaseAdopted(known);
+        this.records.forgetHeld(ref.id); this.records.creations.set(ref.id, undefined);
+        return undefined;
+      }
+      if (stableStringify(result.scope) !== stableStringify(scope))
+        throw createPrologueError("STORAGE_CONFLICT", "That memory observation belongs to another scope.");
+      let held: Held, canonical: MemoryCanonical;
+      if (result.kind === "unchanged") {
+        if (result.id !== ref.id || result.at !== known.at)
+          throw createPrologueError("STORAGE_CONFLICT", "That memory observation has no matching canonical value.");
+        this.assertCurrent(adopted.canonical);
+        held = known; canonical = adopted.canonical;
+      } else {
+        const row = await decodeMemoryRow(result.row, identity);
+        checkMemoryCancellation(signal);
+        this.records.restore(row, result.row.at);
+        held = this.records.held.get(ref.id)!; canonical = this.snapshot(held);
+      }
+      this.adopt(held, result.observation, canonical); installed = true;
+      return held;
+    } finally { if (result !== undefined && !installed) result.observation.release(); }
+  };
   async hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[], seeds: ReadonlyMap<string, MemoryCanonical>, signal?: AbortSignal): Promise<ReadonlySet<Held>> {
     const reads = this.records.input.store?.readObservations;
     if (reads === undefined) { await this.records.hydrate(scopes, signal); checkMemoryCancellation(signal); return new Set(); }
@@ -123,8 +179,7 @@ export class MemoryObservedReads {
         if (one.row !== undefined && one.result.kind === "current") this.records.restore(one.row, one.result.row.at);
         const held = this.records.held.get(id)!;
         if (one.seed !== undefined) unchanged.add(held);
-        this.records.readCache.retain(held, one.result.observation); installed.add(one.result.observation);
-        this.adopted.set(held, one.result.observation);
+        this.adopt(held, one.result.observation, one.seed ?? this.snapshot(held)); installed.add(one.result.observation);
       }
       return unchanged;
     } finally {

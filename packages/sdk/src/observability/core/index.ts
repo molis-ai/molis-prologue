@@ -7,6 +7,7 @@ export {
   type AuditKind,
   type AuditSink,
 } from "./audit.js";
+export { createMemoryPhaseRecorder, type MemoryPhaseEntry, type MemoryPhaseRecorder } from "./memory-phase.js";
 export {
   createEvidenceLedger,
   type CheckEvidence,

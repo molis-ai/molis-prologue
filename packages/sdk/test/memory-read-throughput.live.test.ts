@@ -39,8 +39,14 @@ function observe(host: NodeHost) {
   const capability = host.storage.readObservations;
   if (capability === undefined) throw new Error("Node Host did not install read observations.");
   const original = new WeakMap<Observation, Observation>();
-  const meter = { lists: 0, reads: 0, bodies: 0, metadataReads: 0, released: 0, liveBytes: 0,
-    unchanged: [] as boolean[], onList: undefined as ((records: readonly Observed[]) => Promise<void>) | undefined };
+  const meter = { lists: 0, reads: 0, bodies: 0, directBodies: 0, metadataReads: 0, released: 0, liveBytes: 0,
+    unchanged: [] as boolean[], onList: undefined as ((records: readonly Observed[]) => Promise<void>) | undefined,
+    onRead: undefined as ((record: Observed | undefined) => Promise<void>) | undefined };
+  const readSecure = host.storage.readSecure.bind(host.storage);
+  host.storage.readSecure = async input => {
+    if (input.kind.endsWith("~memories")) meter.directBodies += 1;
+    return readSecure(input);
+  };
   const unwrap = (value: Observation) => original.get(value) ?? value;
   const wrap = (value: Observed): Observed => {
     const observation = value.observation;
@@ -63,7 +69,9 @@ function observe(host: NodeHost) {
       const found = await capability.read({ ...input, ...(input.previous === undefined ? {} : { previous: unwrap(input.previous) }) });
       if (input.kind.endsWith("~memories")) {
         meter.reads += 1;
-        return found === undefined ? undefined : wrap(found);
+        const record = found === undefined ? undefined : wrap(found);
+        await meter.onRead?.(record);
+        return record;
       }
       return found;
     },
@@ -162,6 +170,97 @@ describe("Memory 整集合读取与当前字节复用", () => {
       expect(meter!.unchanged.slice(observations)).toContain(true);
       expect(meter!.bodies).toBe(bodies);
     }
+  });
+
+  it("新记录与外部改动后的冷读均保留两次真实重读，稳定封套只解密一轮", async () => {
+    const reader = await ready(), writer = await ready({ root: reader.root });
+    const entry = await write(writer.runtime, "cold new record"), meter = reader.meter!;
+    const readCurrent = async (text: string, version: number) => {
+      const before = { lists: meter.lists, reads: meter.reads, metadata: meter.metadataReads,
+        bodies: meter.bodies + meter.directBodies, observations: meter.unchanged.length };
+      expect(await list(reader.runtime)).toMatchObject([{ ref: entry.ref, text, version }]);
+      expect(meter.lists - before.lists).toBe(1);
+      expect(meter.metadataReads - before.metadata).toBe(1);
+      expect(meter.reads - before.reads).toBe(2);
+      expect(meter.bodies + meter.directBodies - before.bodies).toBe(1);
+      expect(meter.unchanged.slice(before.observations)).toEqual([false, true, true]);
+    };
+    await readCurrent("cold new record", 1);
+    await writer.runtime.memory.update(entry.ref, { text: "external version two" }, { expectedVersion: 1, operationId: "cold-changed-record" });
+    await readCurrent("external version two", 2);
+  });
+
+  it("authority 可改自己的深副本，最终授权仍核原始完整请求", async () => {
+    const { runtime, state } = await ready();
+    const first = await write(runtime, "original user"), second = await write(runtime, "original project", PROJECT);
+    await list(runtime);
+    let authorizations = 0, currentChecks = 0;
+    state.beforeAuthorize = async requests => {
+      authorizations += 1;
+      expect(requests.map(request => request.target.ref.id)).toEqual([first.ref.id, second.ref.id]);
+      const mutable = requests as unknown as { context: { consumer: string; currentScene: string };
+        target: { ref: { id: string }; classification: { scenes: string[] } } }[];
+      mutable[0]!.context.consumer = "authority-local";
+      mutable[0]!.context.currentScene = "assistant";
+      mutable[0]!.target.ref.id = "authority-local-ref";
+      mutable[0]!.target.classification.scenes.push("assistant");
+      expect(mutable[1]!.context.consumer).toBe("manager");
+      expect(mutable[1]!.context.currentScene).toBe("coding");
+      await Promise.resolve();
+      expect(mutable[0]!.target.ref.id).toBe("authority-local-ref");
+    };
+    state.beforeCurrent = requests => {
+      currentChecks += 1;
+      expect(requests.map(request => request.target.ref.id)).toEqual([first.ref.id, second.ref.id]);
+      for (const request of requests) {
+        expect(request.context).toEqual({ consumer: "manager", currentScene: "coding", purpose: "management" });
+        expect(request.target.classification?.scenes).toEqual(["coding"]);
+        expect(Object.isFrozen(request.context)).toBe(true);
+        expect(Object.isFrozen(request.target.classification?.scenes)).toBe(true);
+      }
+    };
+    expect(ids(await list(runtime))).toEqual([first.ref.id, second.ref.id]);
+    expect(authorizations).toBe(2);
+    expect(currentChecks).toBe(3);
+    state.beforeAuthorize = undefined; state.beforeCurrent = undefined;
+    expect(texts(await list(runtime))).toEqual([first.text, second.text]);
+  });
+
+  it.each(["update", "remove", "same-domain-version"] as const)("首次重读后的授权等待中 %s，后续真实读取不能复用旧值", async change => {
+    const reader = await ready();
+    const entry = await write(reader.runtime, "before concurrent change");
+    const writer = await ready({ root: reader.root, host: reader.host });
+    await writer.runtime.memory.hydrate(SCOPES);
+    const entered = deferred(), proceed = deferred(), meter = reader.meter!;
+    const readsBefore = meter.reads;
+    meter.onRead = async () => {
+      meter.onRead = undefined;
+      reader.state.beforeAuthorize = async () => {
+        reader.state.beforeAuthorize = undefined; entered.resolve(); await proceed.promise;
+      };
+    };
+    const pending = list(reader.runtime);
+    await entered.promise;
+    try {
+      expect(meter.reads - readsBefore).toBe(1);
+      if (change === "update") {
+        await writer.runtime.memory.update(entry.ref, { text: "after concurrent change" }, { expectedVersion: 1, operationId: "between-observed-rereads" });
+      } else if (change === "remove") {
+        await writer.runtime.memory.remove(entry.ref, { expectedVersion: 1, operationId: "remove-between-observed-rereads" });
+      } else {
+        const kind = readdirSync(join(reader.root, "records")).find(name => name.endsWith("~memories"))!;
+        const record = (await writer.host.storage.list({ kind })).records[0]!;
+        const body = JSON.parse(new TextDecoder().decode(await writer.host.storage.readSecure({ kind, id: record.id }))) as { text: string; version: number };
+        expect(body.version).toBe(1);
+        await writer.host.storage.commit({ kind, id: record.id, expectedVersion: record.version, metadata: record.metadata,
+          secureBody: new TextEncoder().encode(JSON.stringify({ ...body, text: "after concurrent change" })) });
+      }
+    } finally { proceed.resolve(); }
+    const result = await pending;
+    expect(meter.reads - readsBefore).toBeGreaterThanOrEqual(2);
+    if (change === "remove") expect(result).toEqual([]);
+    else expect(result).toMatchObject([{ ref: entry.ref, text: "after concurrent change", version: change === "update" ? 2 : 1 }]);
+    expect(await list(reader.runtime)).toEqual(result);
   });
 
   it("旧 seed 拒绝不会跳过另一 Host 已改为获准分类的当前条目", async () => {
@@ -386,6 +485,64 @@ describe("Node current-envelope observations", () => {
 });
 
 describe("Memory observation failure and shutdown", () => {
+  it.each(["same-facts", "creation-only"] as const)("第二次重读后的授权等待中 %s，保留原 creation 快照并独立处理 proof 回收", async change => {
+    const { runtime, host, root, state, meter } = await ready();
+    const request = { ...USER, text: "fixed canonical facts", origin: "person", idempotencyKey: "fixed-creation" };
+    const written = await runtime.memory.write(request), original = await runtime.memory.get(written.ref);
+    expect(original).toBeDefined();
+    const kind = readdirSync(join(root, "records")).find(name => name.endsWith("~memories"))!;
+    const record = (await host.storage.list({ kind })).records[0]!;
+    const file = join(root, "records", kind, `${record.id}.json`);
+    const envelope = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    const body = JSON.parse(new TextDecoder().decode(await host.storage.readSecure({ kind, id: record.id }))) as { creationInput: string };
+    expect(typeof body.creationInput).toBe("string");
+    const entered = deferred(), proceed = deferred();
+    let rereads = 0;
+    meter!.onRead = async () => {
+      rereads += 1;
+      if (rereads !== 2) return;
+      meter!.onRead = undefined;
+      state.beforeAuthorize = async () => {
+        state.beforeAuthorize = undefined; entered.resolve(); await proceed.promise;
+      };
+    };
+    const reading = list(runtime);
+    const outcome = reading.then(entries => ({ entries }), (error: unknown) => ({ error }));
+    await entered.promise;
+    let retained = 0;
+    try {
+      expect(rereads).toBe(2);
+      const creationInput = change === "creation-only"
+        ? JSON.stringify({ ...JSON.parse(body.creationInput), text: "different creation identity" }) : body.creationInput;
+      await host.storage.commit({ kind, id: record.id, expectedVersion: record.version, metadata: record.metadata,
+        secureBody: new TextEncoder().encode(JSON.stringify({ ...body, creationInput })) });
+      const sealed = JSON.parse(readFileSync(file, "utf8")) as { secure: unknown };
+      // Keep every header/entry fact at its original value; the genuine Node seal
+      // changes only private creationInput (or just ciphertext in the control).
+      writeFileSync(file, JSON.stringify({ ...envelope, secure: sealed.secure }));
+      expect(await host.storage.get({ kind, id: record.id })).toEqual(record);
+      expect(JSON.parse(new TextDecoder().decode(await host.storage.readSecure({ kind, id: record.id }))))
+        .toEqual({ ...body, creationInput });
+      await runtime.memory.hydrate(SCOPES);
+      // Public get preserves the exact entry object: an entry/at/version change
+      // must not be the reason the creation-only case detects the conflict.
+      expect(await runtime.memory.get(written.ref)).toBe(original);
+      const released = meter!.released;
+      expect(await list(runtime)).toEqual([original]);
+      expect(meter!.released).toBeGreaterThan(released);
+      retained = meter!.liveBytes;
+      expect(retained).toBeGreaterThan(0);
+    } finally { proceed.resolve(); }
+    if (change === "creation-only") expect(await outcome).toMatchObject({ error: { code: "STORAGE_CONFLICT" } });
+    else expect(await outcome).toEqual({ entries: [original] });
+    // Failure cleanup must not release the concurrent query's replacement proof.
+    expect(meter!.liveBytes).toBe(retained);
+    expect(await list(runtime)).toEqual([original]);
+    if (change === "creation-only") {
+      await expect(runtime.memory.write(request)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    } else expect(await runtime.memory.write(request)).toBe(original);
+  });
+
   it("a delayed acknowledgement of the already observed same commit does not replace its canonical", async () => {
     const { runtime, host, state } = await ready();
     const entry = await write(runtime, "before acknowledged update"); await list(runtime);

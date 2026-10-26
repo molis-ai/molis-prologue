@@ -248,7 +248,7 @@ export type {
   EvidenceGap,
   EvidenceLedger,
 } from "./observability/api/index.js";
-export type { AuditEntry, AuditExporter, AuditKind, AuditSink, LineExporterInput } from "./observability/api/index.js";
+export type { AuditEntry, AuditExporter, AuditKind, AuditSink, MemoryPhaseEntry, LineExporterInput } from "./observability/api/index.js";
 export type {
   AppIdentity,
   ClockReading,

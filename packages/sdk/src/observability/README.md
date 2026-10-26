@@ -38,6 +38,10 @@
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
 
+## 开场 Memory 的同步观测
+
+`AuditSink.memoryPhase?` 是现 audit 注入口的可选同步方法，返回 `undefined`；只观察 taskRecall 与 openingMemoryPreparation，保留 Session/开场 receipt 及实际 task receipt 的安全身份。Observability 重建冻结闭集记录并复用原脱敏规则，身份不安全时丢观察；sink 同步异常及外国 JS thenable 拒绝不改变业务，不等待、不重试。原 `record` 仍必需，AuditEntry/seq、Run 投影和 exporter 不变。App 可选择装配与本机单调钟采样，硬隐私和失败隔离不可关闭；无新的 slot、时钟或网络。精确边界、未执行/缺失及工程证据见[二阶段合同](../../../../docs/slices/memory-strategy.md#开场-memory-二阶段同步观测)；App 接线与性能仍待验收。
+
 ## 打开操作的持久来源合同
 
 Run 类通过 Session 的只读未结束记录口与当前活动来源合并，等待与未知副作用仍各由自己的主人提供。三类错误独立报告，查询不回写状态、不自动执行。具体持久 Run 接线见 [Run 恢复合同](../../../../docs/slices/run-recovery.md)；Effect/Pending 的跨进程部分不由此冒充完成。

@@ -1,4 +1,5 @@
 import type { ModelEvent } from "../../model/core/index.js";
+import type { MemoryPhaseEntry } from "./memory-phase.js";
 import type { PrologueError } from "../../kernel/core/index.js";
 
 /**
@@ -80,6 +81,8 @@ export interface AuditEntry {
  */
 export interface AuditSink {
   record(entry: AuditEntry): void;
+  /** Optional synchronous opening observation; it does not consume a Run sequence. */
+  memoryPhase?(entry: MemoryPhaseEntry): undefined;
 }
 
 /**
@@ -97,13 +100,18 @@ export interface AuditExporter {
 const RAW_PATH = /(?:[A-Za-z]:\\|\/(?:Users|home|var|etc|private|tmp|opt|root)\/)[^\s"'`)\]]*/g;
 const SECRET_LIKE = /\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{8,}\b|\bBearer\s+[A-Za-z0-9._-]{8,}/gi;
 
+/** Shared outgoing-text rule; identities must be dropped if this would alter them. */
+export function redactAuditText(text: string): string {
+  return text.replace(RAW_PATH, "[redacted-path]").replace(SECRET_LIKE, "[redacted-secret]");
+}
+
 /**
  * 送出前再脱敏一遍：**无密钥无裸路径**是这一册的硬边界，不靠上游每一处
  * 都记得。原条目不改，回的是新的一份。
  */
 export function redactAuditEntry(entry: AuditEntry): AuditEntry {
   if (entry.detail === undefined) return entry;
-  const detail = entry.detail.replace(RAW_PATH, "[redacted-path]").replace(SECRET_LIKE, "[redacted-secret]");
+  const detail = redactAuditText(entry.detail);
   return detail === entry.detail ? entry : { ...entry, detail };
 }
 

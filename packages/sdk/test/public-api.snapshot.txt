@@ -699,6 +699,7 @@ MemoryMutationOptions
 MemoryPackage
 MemoryPage
 MemoryPageQuery
+MemoryPhaseEntry
 MemoryPolicyAction
 MemoryPolicyBudgets
 MemoryPolicyConfig
@@ -9303,6 +9304,7 @@ export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" |
 observability/core/audit.d.ts :: AuditSink
 export interface AuditSink {
     record(entry: AuditEntry): void;
+    memoryPhase?(entry: MemoryPhaseEntry): undefined;
 }
 
 observability/core/audit.d.ts :: createAuditProjection
@@ -9536,6 +9538,47 @@ export interface ReplayOutcome {
 
 observability/core/fixtures.d.ts :: TerminalClass
 export type TerminalClass = "completed" | "failed" | "cancelled";
+
+observability/core/memory-phase.d.ts :: Begin
+type Begin = {
+    readonly boundary: "begin";
+};
+
+observability/core/memory-phase.d.ts :: Identity
+type Identity = {
+    readonly sessionRef: ExactRef<"session">;
+    readonly openingReceiptId: string;
+};
+
+observability/core/memory-phase.d.ts :: MemoryPhaseEntry
+export type MemoryPhaseEntry = Identity & ({
+    readonly phase: "openingMemoryPreparation";
+} & (Begin | Rejected | NotRun | {
+    readonly boundary: "end";
+    readonly settlement: "resolved";
+}) | {
+    readonly phase: "taskRecall";
+} & (NotRun | {
+    readonly receiptId: string;
+} & (Begin | Rejected | {
+    readonly boundary: "end";
+    readonly settlement: "resolved";
+    readonly outcome: RecallResult["outcome"];
+    readonly errorCode?: PrologueErrorCode;
+})));
+
+observability/core/memory-phase.d.ts :: NotRun
+type NotRun = {
+    readonly boundary: "not-run";
+    readonly reason: "disabled" | "binding-unavailable" | "recipe";
+};
+
+observability/core/memory-phase.d.ts :: Rejected
+type Rejected = {
+    readonly boundary: "end";
+    readonly settlement: "rejected";
+    readonly errorCode?: PrologueErrorCode;
+};
 
 observability/core/open-work.d.ts :: listOpenWork
 export declare function listOpenWork(sources: OpenWorkSources): Promise<OpenWorkReport>;

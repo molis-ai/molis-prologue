@@ -1,5 +1,7 @@
 # memory
 
+开场 task 读取与 chooseMemory 准备可经现 `AuditSink.memoryPhase?` 分别同步观察；该观测不进入 Memory 选择、授权、最终 fence 或存储，不改变原回执/失败。App 自选是否装配并采本机单调钟；原读取约束不可配掉，不新增 Memory slot 或用户设置。两段嵌套不可相加，未执行不等于 0 ms，旧 B1 保持不可比；精确边界及工程证据见[二阶段合同](../../../../docs/slices/memory-strategy.md#开场-memory-二阶段同步观测)。App 接线与性能仍待验收。
+
 ## 完整集合读取与热缓存草案
 
 已审进入实现的 listScopes 在同一 bound Runtime/caller 下读取固定多个 scope 的完整获准集合，保留原 scope/held 顺序、单项初次拒绝过滤和最终整批当前授权，不替 App 排序或裁 omitted。MemoryRecords 只在 Host 当次完整字节证明未变、Registry/领域 decoder 曾通过且整个 Held 私有身份配对有效时复用不可变 canonical；unchanged 仍守 assertRestorable、新版本与清除防复活。动态 grant、Session、时钟及发送前复核不缓存。

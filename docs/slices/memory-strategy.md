@@ -1,5 +1,25 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+## 开场 Memory 二阶段同步观测
+
+**2026-10-26：本合同已审并实现，有界 SDK 工程验证通过；App 接线与性能尚未验收。** SDK 基底 `7ebb15af`，消费 App 参照 `fe78d7b2d`。本刀补齐实际 task 读取耗时的观测缺口，遵循 Observability 的只读、脱敏和普通指标失败隔离合同；不修改性能、预算、读取算法或原验收门，不授权模型调用、换包或发布。
+
+现 `AuditSink` 保留必需的 `record(AuditEntry): void`，只新增可选 `memoryPhase(MemoryPhaseEntry): undefined`。原 AuditEntry、Run seq、事件账和 exporter 完全不变。记录是独立开场操作观测，不填假 Run/seq，不导出到现 exporter。两个 phase 为 `taskRecall` 与 `openingMemoryPreparation`；boundary 为 begin/end/not-run。end 区分 resolved/rejected；task resolved 保留原 RecallResult outcome 与已有稳定错误码，none/failed/timeout/cancelled 不改写成成功。返回 undefined 排除类型正确的 async sink；外国 JS 返回 thenable 时只吸收拒绝，不等待、不派出业务。
+
+身份仅含原 `sessionRef`、gather 前已生成的 `openingReceiptId`；实际 task begin/end 另带原 recall `receiptId`。不传 idempotencyKey、正文、query、路径、时间、异常对象或自由文本。Observability 主人按固定类型重新构造并冻结记录，复用原审计脱敏规则；身份无法无损安全呈现时丢弃该观察，不改 ID 后错误配对。稳定错误码由现错误目录确认，未知错误不编造码。同步 throw、错误返回值与 observer 拒绝均不得替换原业务结果/异常，不新增审计失败序号。
+
+opening 只包 gatherMaterial 中实际 chooseMemory Promise，包含 resident/task 选择、canonical contextItems、captureReads 与选择包装，排除后续 source/artifact 搜索、token fit、共享 pack、最终派发与网络。task 只包 selectOpeningMemory 的实际 readMode=task recall Promise，覆盖新 task 和旧默认 task 路径；end 在 recalled(result) 把 cancelled 转成异常之前发出。两个阶段嵌套，不能相加。不在授权最终 fence 或其与使用/副作用之间插回调、时钟 await 或第二次 recall。
+
+原决定点明确不执行时记 not-run：disabled、binding-unavailable，或 recipe（skip/resident-only/pinned 等已有不调用 task 的配方）。未到决定点已失败时保持缺失，不能猜成 not-run。缺 sink、半对、重复、未知身份与失败样本保持 unknown/incomplete，不填零、不静默丢弃失败改善分位数。
+
+App 沿普通 Node options→createRuntime({audit}) 装配，在 callback 入口用本机单调钟采样，只作有界内存记录。当前测量每个 sample 在 start 前新建 Session，按已知 Session 绑定样本，再用 opening receipt 配对；失败无 memory-recalled/Run 时仍不依“最近一次”猜归属。不增加 ALS、Run registry、slot、exporter 后端或通用 observer。SDK 不返回时长，不改变 Host 时钟调用。指标包含同步 sink 边界开销，旧 B1 无同口径测量仍 non-comparable，原显式管理 B1+5ms 门不变。
+
+允许改现 Observability 类型/安全投影、composition 两个调用点、公开类型/API snapshot、必要模块文档及真实公开 Node 回归。当前必须验证非空配对、取消/失败/准备失败、原不执行配方零额外读取、sink throw/外国 thenable 隔离及两个 Session 并发关联；沿现测试设施和原 type/build/API/模块检查，不运行付费调用。resident 独立计时、pack/fence 计时、跨机器 trace 与 UI 延后；缺真实 Host 证据必须明示。工程测量不等于 App 性能门或用户验收通过。
+
+**本次证据与缺口。** 真实 Node 临时磁盘与 loopback HTTP 的 12 项回归覆盖新/旧 task、failed/timeout、两类准备异常、原不执行配方、observer 失败隔离和两个 Session 交错；3 项 owner 单测验证冻结、安全字段/身份和错误码，类型检查拒绝 async sink。当前公开 opening 两条 task query 均不传 signal，Run control 到开场后才取得，故 resolved/cancelled 路径仅静态核对转换顺序、未真实实操；不为观测新增取消接线。binding-unavailable 仍保留语义，当前正常公开装配中未实操该分支。
+
+SDK build、含测试的类型检查、公开 API、`ccafbb74` 原 ratchet、文档链接通过；必要并集 11 文件 91 项首轮为 90 通过、1 个公开名字快照失败（新增 MemoryPhaseEntry），按准确新增类型更新后原 4 项无更新模式复核通过，非“首跑全绿”。首轮类型检查的装配 Pick 漏口已修正。只读独审未发现 P1/P2 阻塞。未运行完整 quality、外部 Provider/真实模型、App collector 或性能验收。新 `observability/core/memory-phase.ts` 只拥有这两阶段记录的安全投影和失败隔离；既有审计投影及 composition 执行核不搬迁、不分叉。
+
 ## 整集合读取与当前字节证明复用草案
 
 **2026-10-26：本合同已审并实现；已述 SDK 工程组件通过，App 性能尚未验收。** 基底为 SDK main ccafbb74fb9db0e3a124ec502c57291677487e23（#107，源头 1cc80b05253df798eeb34afff65d1bda06bee587）。引用[写入与召回](../product/requirements/modules/memory/write-recall.md)、[热缓存](../product/requirements/modules/memory/hot-cache.md)及本文件「当前性、异步与取消」「整批使用的复核」。原合同继续生效；以下已审入口、预算与生命周期作为本次实现依据，工程结果仍须独立验证。
@@ -87,12 +107,16 @@ Registry list 消费一次共用的有界 Host 页序列，只对匹配原 scope
 
 1. Host 每次实际读取当前文件原始 Buffer/Uint8Array。比较完整原始字节，不比较 UTF-8 解码文本、JSON、领域版本、mtime、大小、watcher 或进程 epoch。只在同 Host/密钥保管生命周期、同 fully-scoped kind/id、原字节完全相同，且旧观察已由 Host 自己的 readSecure 成功认证，或已按本条严格同字节规则继承该认证事实时，才能 unchanged。新观察在完整原字节相等时可继承同 Host/地址/密钥生命周期的认证事实，无需再调用 readSecure；不继承授权、领域当前性或写入许可。继承在 Host 内压缩为该新观察的认证事实，不能强引用整条历史 observation 链。仅有 metadata、从未认证且无此合法继承的页面观察不能用来复用。不同 Host、伪造或错地址证明拒绝；同来源已释放 previous 保守按 miss 走完整读。
 2. 首次/变化的 canonical 来自同一观察：metadata 和密文同时捕获，认证/JSON 解码从该观察完成。Registry 与 Memory 各自原 decoder 都通过后，MemoryRecords 才保留配对。MemoryRecords.setHeld 统一比较完整 entry、at、deletedIdentity、lastOperation；事实等价时保留原 Held 身份，其他安装统一深冻这些事实，包括写回执与取消对账，不能只配正文/id/version。proof 配对在 retention 时固定 creationKnown/creationInput；这些私有事实变化即 miss，不得用变化后的值替旧观察补配或清空原身份。
-3. 旧 seed 只是待复核输入。初次逐项许可可在当次持久观察前完成；checkMany 全允快路径若收到 MEMORY_SCOPE_DENIED，只能退回逐项重新判定。旧 seed 的 policy/lifecycle/grant 拒绝不得让扫描跳过该身份；当前记录可能已改类、恢复或获准。新项、变化项、seed 拒绝项和证明缺失项走原完整读及有界重读。只过滤原可过滤的授权拒绝，Host 错误、取消、未知格式和冲突不能当作无结果。
+3. 旧 seed 只是待复核输入。初次逐项许可可在当次持久观察前完成；checkMany 全允快路径若收到 MEMORY_SCOPE_DENIED，只能退回逐项重新判定。旧 seed 的 policy/lifecycle/grant 拒绝不得让扫描跳过该身份；当前记录可能已改类、恢复或获准。新项、变化项、seed 拒绝项和证明缺失项走原完整读及有界重读。新/变化 canonical 完整认证解码后，仅当 proof 属于本次 adopted 且仍为 readCache 的当前配对，原两次重读可通过现 readObservations.read(previous) 再读当前完整 raw，字节相同时复用认证；两次逐项授权、两轮版本尝试及最终全组复核均保留，不把新项加入 unchanged。proof 缺失、裁剪、释放、0 预算或非本次配对回原 reread；不强留缓存或新增临时生命周期。只过滤原可过滤的授权拒绝，Host 错误、取消、未知格式和冲突不能当作无结果。
 4. 共用的当次集合观察发生在初次许可等待之后；字节未变才复用既有 canonical。unchanged 仍执行 assertRestorable、当前 Held 配对身份与清除标记检查。等待期间已观察更高 at/domain version 或清除，旧证明即使再次匹配磁盘旧字节也不得降版、覆盖或复活；domain version 相同但 at/正文已变，也不能把旧正文配到最新 Held。
 5. 所有读取完成后，对实际交给 App 的全部候选（包括将进入 omitted 的条目）执行 await access.checkCurrent(actualRequests)，取得这同一批的同步 closure。最终拒绝是整次失败，不能过滤撤权项后返回剩余集合；初次过滤与最终失败不是同一语义。在 SDK 实际返回边界同步检查 signal、调用该 closure、核对 Held 配对身份及 records.assertCurrent 的版本/清除状态，再检查 signal 并返回；这段之间及之后不插任何 await。不能只 await checkMany 再检查 held：checkMany 内部 current 发生在其 Promise 返回前，不能覆盖随后微任务窗口。authority callback 输入隔离、Session generation 与 Host 时间/生命周期仍由原 checkCurrent 链保证。本次用例持有已验证 canonical 的 Held 身份及固定 creationKnown/creationInput，最终核这些事实和本 owner 的版本/清除状态未被业务替换；不要求 observation 仍留在缓存或仍存活。预算裁剪、release 和关闭证明保留本身不等于条目被清除，不得使已完成的 canonical 读仅因证明回收而失败。
 6. held.assertCurrent 只代表同一 MemoryRecords 已观察版本，不代表其他 Runtime/Host 的磁盘不变。本片不承诺跨 scope/记录/进程原子快照；最终 canonical 观察后的外部变化遵守现生效点，不增加无限复查。
 
 纯 policy memo 在单次 listScopes 内创建/释放，由该用例传给原 access/policy 计算；不能挂到长期 bound access 上。只复用冻结 compiled 实例针对 consumer/currentScene、kind、完整 classification（含 extra）的 validateClassification/resolve/managementActions 纯结果，key 必须包含这些全部输入。action/readMode/管理分支、namespace/source/facts 及动态 grant、Session、时间仍逐次检查，不缓存授权结果或放松 callback 输入隔离。
+
+**2026-10-26 冷集合与授权复制补正：已实现，有界 SDK 工程验证通过；App 重测尚未验收。** 同冻结 fe78 App/7ebb SDK 的唯一 1000 条诊断确认暖读零解密但仍超原门，冷读三轮解密。仅 readQuery 内由已验证 canonical 生成的纯 JSON 请求，fixed 可直接用原 freezeMemoryValue 做一次隔离复制/深冻，给 authorize 的独立可变副本可用普通 JSON 往返，不做无用途的 key 排序；内部 authorized 的完整深冻保留，非 query copy、指纹、授权次数和原时间/Session/current 次序不变。观察重读在现 adopted Map 内携带本次验证的完整 MemoryCanonical，creationKnown/input 在读时固定，继续跨后续授权及 Promise 微任务到最终 fence；不能最后再读 creations 给旧 proof 补配。fallback 退出旧查询配对，proof 回收不等同 canonical 失效。只改现 access、memory-read、memory-observations 与必要真实反例；Host syscall、预算和 App ledger 不在本刀，不据静态成本推算承诺 B1+5ms 达标。
+
+本次原定向 8 文件 198 项首轮通过，含新增 7 项真实 Node 反例：冷新/changed 每次仍有两次 observed raw 重读，全部正文解密入口合计 1 次；authority 可变深副本与内部 final 原请求隔离；授权等待中另一 Runtime update/remove 及同 domain version 封套变化；第二次读取后的 creation-only 有效封套变化得到 STORAGE_CONFLICT，同事实对照成功，另一查询的新 proof 不被失败清理误释放。原 0/极小预算、未知/迟到 ACK、取消、同版本旧正文及恢复约束未放宽。类型、最终 build/API、文档链接通过，独立生产差异审查未发现 P1/P2 阻塞。原 ccaf ratchet 首轮因 createMemoryAccess 151 行超过 150 失败；把本次新增说明归到函数合同注释后复核通过，没有压执行代码、拆 helper 或改门。未重复二阶段专属批或完整 quality，未运行新 App 规模测量、外部模型或真实 Home，原性能失败仍保留。
 
 ### 资源、未知结果与恢复
 

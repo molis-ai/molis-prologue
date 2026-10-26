@@ -27,7 +27,7 @@ import {
 } from "../../mcp/core/index.js";
 import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/core/index.js";
 import { createUsageLedger } from "../../model/core/index.js";
-import { redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
+import { createMemoryPhaseRecorder, redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
 import { mintRef, isPrologueError, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import type { EffectOrigin } from "../../effect-policy/core/index.js";
@@ -46,7 +46,7 @@ export function assembleAudit(
     | "ledgerFailures"
     | "runtimeConfig"
   >,
-): Pick<RuntimeScope, "exporter" | "exportAudit" | "recordAudit" | "usage"> {
+): Pick<RuntimeScope, "exporter" | "exportAudit" | "recordAudit" | "recordMemoryPhase" | "usage"> {
   const { input, runtimeConfig, assembly, ledgerFailures } = scope;
 
   /*
@@ -104,6 +104,7 @@ export function assembleAudit(
     exporter,
     exportAudit,
     recordAudit,
+    recordMemoryPhase: createMemoryPhaseRecorder(input.audit),
     usage,
   };
 }

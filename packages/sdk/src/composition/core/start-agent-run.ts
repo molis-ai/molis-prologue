@@ -22,6 +22,7 @@ import type { FrozenCharacter } from "../../character/core/index.js";
 import type { SourceRegistry } from "../../source/core/index.js";
 import { historyFromTurns } from "../../context/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
+import type { MemoryPhaseRecorder } from "../../observability/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
 import { freezeStart, offersAcknowledgement } from "../../agent/core/index.js";
@@ -135,6 +136,8 @@ async function gatherMaterial(input: {
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly memory: RunMemoryBinding | undefined;
   readonly receiptId: string;
+  readonly sessionRef: ExactRef<"session">;
+  readonly recordMemoryPhase: MemoryPhaseRecorder;
   readonly sources: SourceRegistry;
   readonly artifacts: ArtifactRegistry;
   readonly appId: string;
@@ -151,8 +154,22 @@ async function gatherMaterial(input: {
    * **冻住的那个说了算**：档案说读、这一次说不读，就不读；反过来
    * （档案不读、这一次要读）在冻的时候就已经失败了。
    */
-  const chosen = input.frozen.memory.recall && input.memory !== undefined
-    ? await chooseMemory({ ...input, memory: input.memory }) : undefined;
+  const identity = { sessionRef: input.sessionRef, openingReceiptId: input.receiptId };
+  let chosen: SelectedRunMemory | undefined;
+  if (input.frozen.memory.recall && input.memory !== undefined) {
+    input.recordMemoryPhase({ ...identity, phase: "openingMemoryPreparation", boundary: "begin" });
+    try {
+      chosen = await chooseMemory({ ...input, memory: input.memory });
+      input.recordMemoryPhase({ ...identity, phase: "openingMemoryPreparation", boundary: "end", settlement: "resolved" });
+    } catch (error) {
+      input.recordMemoryPhase({ ...identity, phase: "openingMemoryPreparation", boundary: "end", settlement: "rejected" }, error);
+      throw error;
+    }
+  } else {
+    const reason = input.frozen.memory.recall ? "binding-unavailable" : "disabled";
+    input.recordMemoryPhase({ ...identity, phase: "openingMemoryPreparation", boundary: "not-run", reason });
+    input.recordMemoryPhase({ ...identity, phase: "taskRecall", boundary: "not-run", reason });
+  }
 
   /*
    * **挂了才看得见**：没挂的资料源这一轮搜不到，也不会有命中进包。
@@ -240,7 +257,7 @@ async function startAgentRunHere(
     | "packs"
     | "bindAttachmentsHere"
     | "exporter"
-    | "exportAudit"
+    | "exportAudit" | "recordMemoryPhase"
     | "usage"
     | "skills"
     | "mcp"
@@ -396,7 +413,7 @@ async function startAgentRunHere(
    */
   const { mounted: searched, selected } = await gatherMaterial({
     frozen,
-    memory: tools.runMemory, receiptId: `memory-${scope.domainId()}`,
+    memory: tools.runMemory, receiptId: `memory-${scope.domainId()}`, sessionRef: session.ref, recordMemoryPhase: scope.recordMemoryPhase,
     sources,
     artifacts,
     appId: identity.app.appId,

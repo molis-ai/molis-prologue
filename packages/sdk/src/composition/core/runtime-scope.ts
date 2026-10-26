@@ -46,7 +46,7 @@ import type {
 } from "../../mcp/core/index.js";
 import type { HookBus } from "../../hooks/core/index.js";
 import type { SessionPackBinding, freezeSessionPackBinding } from "./session-pack-bindings.js";
-import type { AuditEntry, AuditExporter } from "../../observability/core/index.js";
+import type { AuditEntry, AuditExporter, MemoryPhaseRecorder } from "../../observability/core/index.js";
 import type { ExactRef, RuntimeIdentity, ClockReading, RandomSource } from "../../kernel/core/index.js";
 import type {
   AssembledModules,
@@ -218,6 +218,7 @@ export interface RuntimeScope {
   readonly exporter: AuditExporter | undefined;
   readonly exportAudit: (entry: AuditEntry) => void;
   readonly recordAudit: (entry: AuditEntry) => void;
+  readonly recordMemoryPhase: MemoryPhaseRecorder;
   readonly usage: UsageLedger;
 
   // ── assembleHooksAndMcp
