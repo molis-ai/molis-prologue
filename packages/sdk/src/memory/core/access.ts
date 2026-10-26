@@ -505,7 +505,8 @@ export function memoryAccessTarget(entry: {
   readonly key?: MemoryBusinessKey;
 }, deletedIdentity?: Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">): MemoryAccessTarget {
   const meta: MemoryMeta = entry.tombstoned ? deletedIdentity ?? {} : entry.meta;
-  return copy({ ref: entry.ref, version: entry.version, scope: entry.scope, owner: entry.owner,
+  // Canonical JSON needs an isolated value, not fingerprint key ordering.
+  return JSON.parse(JSON.stringify({ ref: entry.ref, version: entry.version, scope: entry.scope, owner: entry.owner,
     key: entry.key,
     namespace: meta.namespace, kind: meta.kind, classification: meta.classification, sessionRef: meta.sessionRef,
     source: meta.source, basis: meta.basis, approvedBy: meta.approvedBy, createdAtMs: entry.createdAtMs,
@@ -513,5 +514,5 @@ export function memoryAccessTarget(entry: {
     appliesWhen: meta.appliesWhen === undefined ? undefined : { plugins: meta.appliesWhen.plugins, objectKinds: meta.appliesWhen.objectKinds,
       goals: meta.appliesWhen.goals, fromMs: meta.appliesWhen.fromMs, untilMs: meta.appliesWhen.untilMs },
     paused: entry.paused !== undefined, disabled: entry.disabled !== undefined, tombstoned: entry.tombstoned ?? false,
-    identityKnown: !entry.tombstoned || deletedIdentity !== undefined }) as MemoryAccessTarget;
+    identityKnown: !entry.tombstoned || deletedIdentity !== undefined })) as MemoryAccessTarget;
 }

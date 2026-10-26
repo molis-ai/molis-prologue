@@ -191,8 +191,10 @@ describe("Memory 整集合读取与当前字节复用", () => {
   });
 
   it("authority 可改自己的深副本，最终授权仍核原始完整请求", async () => {
-    const { runtime, state } = await ready();
-    const first = await write(runtime, "original user"), second = await write(runtime, "original project", PROJECT);
+    const { runtime, state, root } = await ready();
+    const first = await runtime.memory.write({ ...USER, text: "original user", origin: "person",
+      meta: { appliesWhen: { plugins: ["review", "audit"], goals: ["g-1"] } } });
+    const second = await write(runtime, "original project", PROJECT);
     await list(runtime);
     const supplied = { consumer: "manager", currentScene: "coding", purpose: "management" as const,
       facts: { plugins: ["review"] }, extra: { nested: { labels: ["original"] } } };
@@ -203,7 +205,7 @@ describe("Memory 整集合读取与当前字节复用", () => {
       authorizations += 1;
       expect(requests.map(request => request.target.ref.id)).toEqual([first.ref.id, second.ref.id]);
       const mutable = requests as unknown as { context: typeof supplied;
-        target: { ref: { id: string }; classification: { scenes: string[] } } }[];
+        target: { ref: { id: string }; classification: { scenes: string[] }; appliesWhen?: { plugins: string[]; goals: string[] } } }[];
       expect(mutable.map(request => request.context.extra.nested.labels)).toEqual([["original"], ["original"]]);
       mutable[0]!.context.consumer = "authority-local";
       mutable[0]!.context.currentScene = "assistant";
@@ -211,6 +213,9 @@ describe("Memory 整集合读取与当前字节复用", () => {
       mutable[0]!.context.extra.nested.labels.push("authority-local");
       mutable[0]!.target.ref.id = "authority-local-ref";
       mutable[0]!.target.classification.scenes.push("assistant");
+      mutable[0]!.target.appliesWhen!.plugins[0] = "authority-local";
+      mutable[0]!.target.appliesWhen!.goals.push("authority-local");
+      expect(Object.hasOwn(mutable[1]!.target, "appliesWhen")).toBe(false);
       expect(mutable[1]!.context.consumer).toBe("manager");
       expect(mutable[1]!.context.currentScene).toBe("coding");
       expect(mutable[1]!.context.facts.plugins).toEqual(["review"]);
@@ -230,6 +235,13 @@ describe("Memory 整集合读取与当前字节复用", () => {
         expect(context).toEqual({ consumer: "manager", currentScene: "coding", purpose: "management",
           facts: { plugins: ["review"] }, extra: { nested: { labels: ["original"] } } });
         expect(request.target.classification?.scenes).toEqual(["coding"]);
+        for (const key of ["key", "namespace", "sessionRef", "expiresAtMs"]) expect(Object.hasOwn(request.target, key)).toBe(false);
+        if (request.target.ref.id === first.ref.id) {
+          expect(request.target.appliesWhen).toEqual({ plugins: ["review", "audit"], goals: ["g-1"] });
+          expect(Object.hasOwn(request.target.appliesWhen!, "fromMs")).toBe(false);
+          expect(Reflect.set(request.target.appliesWhen!.plugins!, "0", "current-local")).toBe(false);
+          expect(Reflect.set(request.target.appliesWhen!.goals!, "0", "current-local")).toBe(false);
+        } else expect(Object.hasOwn(request.target, "appliesWhen")).toBe(false);
         expect(Reflect.set(request, "action", "delete")).toBe(false);
         expect(Reflect.set(request.target.ref, "id", "current-local-ref")).toBe(false);
         expect(Reflect.set(request.target.classification!.scenes, "0", "assistant")).toBe(false);
@@ -247,6 +259,9 @@ describe("Memory 整集合读取与当前字节复用", () => {
     expect(currentChecks).toBe(3);
     state.beforeAuthorize = undefined; state.beforeCurrent = undefined;
     expect(texts(await bound.listScopes({ scopes: SCOPES }))).toEqual([first.text, second.text]);
+    const reopened = await ready({ root });
+    expect((await list(reopened.runtime)).find(entry => entry.ref.id === first.ref.id)?.meta.appliesWhen)
+      .toEqual({ plugins: ["review", "audit"], goals: ["g-1"] });
   });
 
   it.each(["update", "remove", "same-domain-version"] as const)("首次重读后的授权等待中 %s，后续真实读取不能复用旧值", async change => {

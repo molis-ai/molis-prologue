@@ -122,6 +122,14 @@ Registry list 消费一次共用的有界 Host 页序列，只对匹配原 scope
 
 原真实 Node 隔离回归补 context facts 与额外嵌套 JSON：调用者后改输入、authority 修改一项的分类/引用/context，均不得污染另一项或内部 final 快照；内部数组、请求及嵌套值保持冻结，最终实际原集合的许可复核仍完整执行，保留两次 authorize 与三次 current 的实际调用断言。固定 Node 24.14 下严格类型、原 8 文件 198 项并集、原 build/API、准确 `ccafbb74` ratchet 与文档链接均首轮通过，源码在测试期间未改；独立复审待完成。没有运行外部模型、App 正式规模、完整 quality 或打包。原 profile 只是带探针的热点诊断，减少重复复制的收益尚未测量，不能承诺 B1+5ms 达标；原 App 性能红保留。
 
+2026-10-26 后续核收：上述快照复用在 `b65cc628` 完成独立复审，并经干净包采用至 App。App `4bbeef9e7` 原正式三副本规模测量中，10/100 条通过；1000 条首读中位81.797ms（门79.721）、暖读中位34.605ms（门10.660）、暖P95 38.849ms（门14.330）仍失败，180样本、0采样错误、0模型调用。后续 `5ee5ded` 只改 spec。一次当前包诊断保留1000当前文件读取、752完整返回和744 omitted，发现 `memoryAccessTarget` 的排序序列化仍为实际 CPU 热点；此诊断有观测开销，不作新性能验收。
+
+目标副本短合同（已实现，有界工程验证通过）：只去掉授权目标数据副本中不用于比较/指纹的键排序，保留规范化 JSON 的字段、省略 undefined、嵌套隔离和后续冻结语义；原策略 memo 的稳定序列化不变。允许修改 `memory/core/access.ts`、必要的现役 Memory 行为回归及本合同；先核固定输入已规范化、没有需要保留的调用对象行为。拒绝、当前性、授权次数、Session/版本/取消、两阶段最终同步 fence、全候选与完整回执都不变；Host 当前原始字节观察不改，不增加缓存、配置、Port 或模型调用。这是现有内核隔离实现优化，不提供可关闭的安全开关，也不改变 App/用户策略选择。验证公开 Runtime 读写/管理及多候选授权修改隔离、真实 Node 读取和原类型/API/ratchet；若不能保持原 JSON 值语义则停止该替换。通过局部回归不代表1000条门已过，仍留在同一 Draft #108 中汇总。
+
+**本刀实现与定向验证补充（2026-10-26）。** 已核公开输入由原 snapshotMemoryContent 拒绝 getter/toJSON、非 JSON 对象和非法数组；正式与候选 canonical 均沿原规范化、恢复与冻结路径。仅 memoryAccessTarget 的目标隔离从稳定排序序列化改为 JSON.stringify/parse 深副本，其他 copy、策略 memo、当前字节读取和全部授权/最终 fence 不变。原 read-throughput 多条隔离例追加 appliesWhen 嵌套数组修改、省略 undefined 字段、最终冻结及重开后的持久原值断言，原两次 authorize、三次 current 断言保留。固定 Node 24.14.0，经原机器 build FIFO 单批执行 read-throughput、access、content-gate、mutation、management、current-projection 六个原 Memory live 文件，138/138 首轮通过；随后原 tsc typecheck/noEmit、pnpm build、public-api 检查及准确 ccafbb74fb9db0e3a124ec502c57291677487e23 基线 ratchet 顺序通过，session28292 自然 exit0。日志 `/private/tmp/prologue-memory-target-copy-directed-20261026.log`；无首红或重试，未改断言阈值，未调用外部模型或真实 Home。独立增量复审覆盖候选、墓碑和维护采用等调用链，未发现新增确定P1/P2；候选/墓碑分支本轮仅静态审查，不冒作额外运行证据。全量 quality、干净包及 App 正式规模复验待完成；本次未测性能收益，不代表1000条正式门通过。
+
+另一次固定五轮、1000合成静态文件的交错 IO 对照中，UTF8原生读取再恢复原始字节均慢于原 Buffer 读取（约13.5–14.6ms 对9.95–11.42ms），未应用到产品。七类静态字节对照相等不能证明并发或生命周期；该实验不作 App 性能验收，原始结果见 `/private/tmp/molis-memory-native-read-comparison-20261026.json`。
+
 ### 资源、未知结果与恢复
 
 证明附在 Held 私有配对项，MemoryRecords 仍是唯一 canonical 缓存，不另建按 id 的正文/分类表。读取、写入、对账替换 held 与 remove/purge 的真实落点统一解除旧配对；只对完整观察到的缺失沿原规则移除已知 held，不能拿部分页证明 scope 为空。
