@@ -232,6 +232,13 @@ function readQuery(run: (requests: readonly MemoryAccessRequest[], memo: ReadPol
   };
 }
 
+/** Query authority snapshots reuse deeply frozen request subtrees and freeze the bound context once. */
+function authorizationSnapshot(appId: string, context: MemoryCallerContext, fixed: readonly MemoryAccessRequest[], query: boolean): readonly MemoryAuthorizationRequest[] {
+  if (!query) return freezeMemoryValue(fixed.map(request => ({ appId, context, ...request })));
+  const bound = freezeMemoryValue(context);
+  return Object.freeze(fixed.map(request => Object.freeze({ appId, context: bound, ...request })));
+}
+
 /** Resolve one canonical identity without turning absent classification into a write grant. */
 function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: MemoryCallerContext,
   request: MemoryAccessRequest, target: MemoryAccessTarget, before: boolean, memo?: ReadPolicyMemo): MemoryAccessPolicy | undefined {
@@ -396,7 +403,7 @@ export function createMemoryAccess(input: {
     // Joint candidate commits disclose own expiry only after the current grant;
     // both actual expiry checks still happen together below before dispatch.
     await checkLifecycles(fixed, policies, committed || candidateExpiry !== undefined, undefined, retiring, deactivating, renewing);
-    const authorized = freezeMemoryValue(fixed.map((request) => ({ appId: input.appId, context: context!, ...request })));
+    const authorized = authorizationSnapshot(input.appId, context!, fixed, memo !== undefined);
     if (fixed.length > 0 && await authorize!(memo === undefined
       ? copy(authorized) : JSON.parse(JSON.stringify(authorized))) !== true) denied();
     // Legacy grants keep their decision point. The optional current check is

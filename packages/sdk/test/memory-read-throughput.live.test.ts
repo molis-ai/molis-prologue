@@ -194,36 +194,59 @@ describe("Memory 整集合读取与当前字节复用", () => {
     const { runtime, state } = await ready();
     const first = await write(runtime, "original user"), second = await write(runtime, "original project", PROJECT);
     await list(runtime);
+    const supplied = { consumer: "manager", currentScene: "coding", purpose: "management" as const,
+      facts: { plugins: ["review"] }, extra: { nested: { labels: ["original"] } } };
+    const bound = runtime.bindMemory(supplied).memory;
+    supplied.facts.plugins.push("caller-late"); supplied.extra.nested.labels.push("caller-late");
     let authorizations = 0, currentChecks = 0;
     state.beforeAuthorize = async requests => {
       authorizations += 1;
       expect(requests.map(request => request.target.ref.id)).toEqual([first.ref.id, second.ref.id]);
-      const mutable = requests as unknown as { context: { consumer: string; currentScene: string };
+      const mutable = requests as unknown as { context: typeof supplied;
         target: { ref: { id: string }; classification: { scenes: string[] } } }[];
+      expect(mutable.map(request => request.context.extra.nested.labels)).toEqual([["original"], ["original"]]);
       mutable[0]!.context.consumer = "authority-local";
       mutable[0]!.context.currentScene = "assistant";
+      mutable[0]!.context.facts.plugins.push("authority-local");
+      mutable[0]!.context.extra.nested.labels.push("authority-local");
       mutable[0]!.target.ref.id = "authority-local-ref";
       mutable[0]!.target.classification.scenes.push("assistant");
       expect(mutable[1]!.context.consumer).toBe("manager");
       expect(mutable[1]!.context.currentScene).toBe("coding");
+      expect(mutable[1]!.context.facts.plugins).toEqual(["review"]);
+      expect(mutable[1]!.context.extra.nested.labels).toEqual(["original"]);
+      expect(mutable[1]!.target.ref.id).toBe(second.ref.id);
+      expect(mutable[1]!.target.classification.scenes).toEqual(["coding"]);
       await Promise.resolve();
       expect(mutable[0]!.target.ref.id).toBe("authority-local-ref");
+      expect(mutable[0]!.context.extra.nested.labels).toEqual(["original", "authority-local"]);
     };
     state.beforeCurrent = requests => {
       currentChecks += 1;
       expect(requests.map(request => request.target.ref.id)).toEqual([first.ref.id, second.ref.id]);
+      expect(Reflect.set(requests, "0", requests[1])).toBe(false);
       for (const request of requests) {
-        expect(request.context).toEqual({ consumer: "manager", currentScene: "coding", purpose: "management" });
+        const context = request.context as typeof supplied;
+        expect(context).toEqual({ consumer: "manager", currentScene: "coding", purpose: "management",
+          facts: { plugins: ["review"] }, extra: { nested: { labels: ["original"] } } });
         expect(request.target.classification?.scenes).toEqual(["coding"]);
-        expect(Object.isFrozen(request.context)).toBe(true);
+        expect(Reflect.set(request, "action", "delete")).toBe(false);
+        expect(Reflect.set(request.target.ref, "id", "current-local-ref")).toBe(false);
+        expect(Reflect.set(request.target.classification!.scenes, "0", "assistant")).toBe(false);
+        expect(Reflect.set(context.extra.nested, "labels", ["current-local"])).toBe(false);
+        expect(Reflect.set(context.extra.nested.labels, "0", "current-local")).toBe(false);
+        expect(Reflect.set(context.facts.plugins, "0", "current-local")).toBe(false);
+        expect(Object.isFrozen(context)).toBe(true);
+        expect(Object.isFrozen(context.extra)).toBe(true);
+        expect(Object.isFrozen(request.target)).toBe(true);
         expect(Object.isFrozen(request.target.classification?.scenes)).toBe(true);
       }
     };
-    expect(ids(await list(runtime))).toEqual([first.ref.id, second.ref.id]);
+    expect(ids(await bound.listScopes({ scopes: SCOPES }))).toEqual([first.ref.id, second.ref.id]);
     expect(authorizations).toBe(2);
     expect(currentChecks).toBe(3);
     state.beforeAuthorize = undefined; state.beforeCurrent = undefined;
-    expect(texts(await list(runtime))).toEqual([first.text, second.text]);
+    expect(texts(await bound.listScopes({ scopes: SCOPES }))).toEqual([first.text, second.text]);
   });
 
   it.each(["update", "remove", "same-domain-version"] as const)("首次重读后的授权等待中 %s，后续真实读取不能复用旧值", async change => {

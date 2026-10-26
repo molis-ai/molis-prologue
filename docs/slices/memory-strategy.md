@@ -118,6 +118,10 @@ Registry list 消费一次共用的有界 Host 页序列，只对匹配原 scope
 
 本次原定向 8 文件 198 项首轮通过，含新增 7 项真实 Node 反例：冷新/changed 每次仍有两次 observed raw 重读，全部正文解密入口合计 1 次；authority 可变深副本与内部 final 原请求隔离；授权等待中另一 Runtime update/remove 及同 domain version 封套变化；第二次读取后的 creation-only 有效封套变化得到 STORAGE_CONFLICT，同事实对照成功，另一查询的新 proof 不被失败清理误释放。原 0/极小预算、未知/迟到 ACK、取消、同版本旧正文及恢复约束未放宽。类型、最终 build/API、文档链接通过，独立生产差异审查未发现 P1/P2 阻塞。原 ccaf ratchet 首轮因 createMemoryAccess 151 行超过 150 失败；把本次新增说明归到函数合同注释后复核通过，没有压执行代码、拆 helper 或改门。未重复二阶段专属批或完整 quality，未运行新 App 规模测量、外部模型或真实 Home，原性能失败仍保留。
 
+**2026-10-26 query 授权快照复用：已实现，有界 SDK 工程验证通过；独立复审及 App 性能验收待完成。** 在干净 `063b0278` 上仅消除原 `checkMany` 的第二次整批请求复制：首次 fixed 的隔离复制与完整深冻保持；在原 authorized 组装时点，query 对 context 单独做一次完整深冻快照，冻结新的请求外层与数组，并复用 fixed 已深冻的子树。不假定绑定 context 的额外 plain JSON 嵌套字段已经深冻，也不提前跨过原生命周期等待拍快照。给外部 authorize 的每项独立可变深副本不变；非 query 路径、原授权/current 次数、Session、时钟、版本、取消及最终全组同步 closure 全部保持。组装职责留在原 access 文件，不增 Port、缓存、Map 或生命周期；不改 memoryAccessTarget、memo key、Host 投影或当前 1000 raw 读取。
+
+原真实 Node 隔离回归补 context facts 与额外嵌套 JSON：调用者后改输入、authority 修改一项的分类/引用/context，均不得污染另一项或内部 final 快照；内部数组、请求及嵌套值保持冻结，最终实际原集合的许可复核仍完整执行，保留两次 authorize 与三次 current 的实际调用断言。固定 Node 24.14 下严格类型、原 8 文件 198 项并集、原 build/API、准确 `ccafbb74` ratchet 与文档链接均首轮通过，源码在测试期间未改；独立复审待完成。没有运行外部模型、App 正式规模、完整 quality 或打包。原 profile 只是带探针的热点诊断，减少重复复制的收益尚未测量，不能承诺 B1+5ms 达标；原 App 性能红保留。
+
 ### 资源、未知结果与恢复
 
 证明附在 Held 私有配对项，MemoryRecords 仍是唯一 canonical 缓存，不另建按 id 的正文/分类表。读取、写入、对账替换 held 与 remove/purge 的真实落点统一解除旧配对；只对完整观察到的缺失沿原规则移除已知 held，不能拿部分页证明 scope 为空。
