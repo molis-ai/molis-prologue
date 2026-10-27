@@ -130,6 +130,14 @@ Registry list 消费一次共用的有界 Host 页序列，只对匹配原 scope
 
 另一次固定五轮、1000合成静态文件的交错 IO 对照中，UTF8原生读取再恢复原始字节均慢于原 Buffer 读取（约13.5–14.6ms 对9.95–11.42ms），未应用到产品。七类静态字节对照相等不能证明并发或生命周期；该实验不作 App 性能验收，原始结果见 `/private/tmp/molis-memory-native-read-comparison-20261026.json`。
 
+**2026-10-27 Registry unchanged 同步分支短合同（有界工程实验已停止，补丁未采用）。** 当前 `registry-observations` 对每条已由 Host 当前完整字节证明认证 unchanged 的记录仍创建并等待 Promise；实验补丁只移除该分支不需要的异步边界。Registry 仍逐条检查 signal、原 scope/id/version/at/shape/state 与未释放 previous，按原序包装当次观察；新项或变化项仍等待同一 observation.readSecure、检查取消、解码并清零临时正文。read/list 仅在正文分支返回 Promise 时等待，失败仍释放当前页及已收集观察。Memory 的 canonical 主人、完整集合、最终整批授权和无 await 的同步 fence 完全保持。允许改动仅现 Registry 观察职责文件、本短合同及必要公开真实 Node 混合读回归；不改 Port、持久格式、Host 读取、权限、预算、排序或 App，不引入缓存和新配置。硬身份、当前字节认证、授权、取消与释放不可配置；原 Host 可替换入口及 App 的现配置保持，终端用户决定仍归 App UI。本刀没有新插件、阈值或用户设置。沿原 Node24.14/pnpm11.9、机器槽验证直接 Memory/Registry/Host 影响面及类型；先报告现脚本同口径有界对照方案，不能据 Promise 数推算或宣称原 B1+5ms 门通过。不操作真实 Home、不调用模型、不继续 SQLite、不提交或换 App 包。
+
+候选补丁工程证据（撤回前）：固定 Node24.14/pnpm11.9 的原七个 Memory/Registry/Host 文件有效并集 180 项通过；首批原 111 项通过，新增混合集合夹具因第二 Runtime 未先 hydrate 而 update 不可用，补齐公开 hydrate 后所属 read-throughput 40 项通过，另生命周期/对账 68 项首轮通过。没有修改生产语义或放宽断言来修正夹具。类型检查、SDK build、diff 空白检查与文档链接通过；只复核此候选差异，不将先前完整 quality 算作本次结果。日志为 `/private/tmp/prologue-registry-unchanged-{directed,regression,lifecycle,types,build}-20261027.log`。准确 `ccafbb74` 基线质量不增长检查另通过。未运行本候选完整 quality 或干净安装，未换 App 包；以下隔离诊断不替代正式 App 性能验收。
+
+**单模块隔离诊断与停止结果。** 固定 Node24.14/pnpm11.9、App `aa578974` 与已安装 SDK `57cf7516`，A 使用安装原 Registry 模块、B 仅由 Node loader 加载当前未提交模块；实际模块命中和唯一差异在计时前核实。原安装 preflight 只证明原安装，不冒作 dirty overlay 的制品来源。原 `measureMemoryScaleReplica(1000, replica)`、四类分布、本人管理 caller、预算、重开、first+9 warm、B0/B2 和 recall+ledger 计时不改，按 A0/B0/B1/A1/A2/B2 执行；新合成 Home、零模型，两槽独占。共 120 个样本全部有效、零性能样本重试，B2 每臂 3 次首次和 27 次暖读均返回 752 条、选 8 条。首次 A0 在造数启动 loopback 时被 sandbox EPERM 拒绝，零性能样本；原错误保留，修正执行权限后使用新 v2 输出目录，不重试实际样本。
+
+诊断 B2 首次中位数 A/B 为 88.180/90.148ms，暖读中位数 31.927/32.058ms，暖读 P95 33.872/34.508ms；三个独立副本暖中位数 A 为 31.443/32.113/31.941ms，B 为 32.426/31.690/31.305ms，变化方向不一致，不能据此宣称统计回退，也没有可见的实质收益。原 1000 条 79.721/10.660/14.330ms 门未改变且仍未通过；本诊断不是完整 scale-v2 正式门。按已定停止条件，Registry 生产及新增回归补丁已撤回，未提交、未换包，不再沿此候选叠补丁。候选差异、6 份原报告、首轮错误与总结保留在 `/private/tmp/prologue-registry-overlay-20261027-v2/` 和无 v2 的首轮目录；已编译的候选快照仅用于本诊断，不作为可交付 SDK。撤回后 Registry 生产与原测试已核对和 `90e39ff7` 完全相同；经原 build 槽重建恢复的源码，生成 Registry JS 与安装原模块逐字节一致，避免残留候选 dist 被误打包。最终 dirty 仅本文件。
+
 ### 资源、未知结果与恢复
 
 证明附在 Held 私有配对项，MemoryRecords 仍是唯一 canonical 缓存，不另建按 id 的正文/分类表。读取、写入、对账替换 held 与 remove/purge 的真实落点统一解除旧配对；只对完整观察到的缺失沿原规则移除已知 held，不能拿部分页证明 scope 为空。
