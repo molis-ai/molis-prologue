@@ -138,6 +138,10 @@ Registry list 消费一次共用的有界 Host 页序列，只对匹配原 scope
 
 诊断 B2 首次中位数 A/B 为 88.180/90.148ms，暖读中位数 31.927/32.058ms，暖读 P95 33.872/34.508ms；三个独立副本暖中位数 A 为 31.443/32.113/31.941ms，B 为 32.426/31.690/31.305ms，变化方向不一致，不能据此宣称统计回退，也没有可见的实质收益。原 1000 条 79.721/10.660/14.330ms 门未改变且仍未通过；本诊断不是完整 scale-v2 正式门。按已定停止条件，Registry 生产及新增回归补丁已撤回，未提交、未换包，不再沿此候选叠补丁。候选差异、6 份原报告、首轮错误与总结保留在 `/private/tmp/prologue-registry-overlay-20261027-v2/` 和无 v2 的首轮目录；已编译的候选快照仅用于本诊断，不作为可交付 SDK。撤回后 Registry 生产与原测试已核对和 `90e39ff7` 完全相同；经原 build 槽重建恢复的源码，生成 Registry JS 与安装原模块逐字节一致，避免残留候选 dist 被误打包。最终 dirty 仅本文件。
 
+**2026-10-27 Node 同步文件操作有界诊断（已审并完成，未新增生产候选）。** 仅在临时目录测量现有干净 App `aa578974` / SDK `57cf7516`，固定 Node24.14/pnpm11.9；两个新合成1000条 Home，trace off/on 各原首读与9暖，共20样本，原造数、本人caller、prefs、重开、完整集合/排序/预算/omitted/回执及包preflight保持。机器 build/browser 两槽独占，零模型、零性能样本重试；只用公开 listScopes 窗口与 Node 内置 node.fs.sync trace 分解 open/fstat/read/close 次数、读取字节与原生span，不加 SDK overlay。探针扰动显著时只解释计数，时间不可作正式性能比较；任一样本、包身份或结果断言不符即保留失败并停止，不追加候选。仅本性能记录与仓外脚本/结果可写；不改 SDK 产品/测试、App集成树/包、Host合同/格式/权限/预算或原门，不继续SQLite/Promise候选、不提交推送。完成后回写本段并停止。
+
+**诊断结果与停止。** 原干净 App/SDK preflight 通过；20有效样本全部state=ok、752完整返回、selected8、omitted744及真实回执，模型调用0、性能样本重试0。每暖公开raw计数1000次、1,660,960 bytes；trace-on的每个公开listScopes窗口均准确配对1000次open、fstat、read、close，各1次access/readdir，无lstat/realpath或额外read；首次2505次raw、4,153,112 bytes单列，不混成暖读。off/on首读92.048/109.919ms，暖中位34.154/40.390ms；trace显著扰动且每臂仅一个独立Home，时间只作本批描述，不能比较正式门或扣探针反推性能。trace-on原生span暖均值open11.254、fstat1.008、read1.583、close0.914ms，四类合14.759ms，对应readFileSync包裹17.083ms，差2.324ms含Node/JS/分配及探针，不能全叫Buffer成本或纯内核/磁盘等待；目录access/readdir另为0.020/0.542ms，不与raw差值混算。计数确认没有可删掉的一轮重复I/O，不支持路径/缓冲小修足以填平原21.200ms缺口的推断，也不证明其他改进不可能。原1000门仍失败；按合同到此停止，不追加候选或测量。首次sandbox在loopback监听被EPERM拒绝，零样本失败保存在sandbox-first-failure；同命令按已授权本机权限执行后两臂均自然exit0，两槽已释放。原始脚本、导入/公开ledger包装差异、两臂报告、native trace与只读汇总均在 `/private/tmp/molis-memory-fs-trace-20261027/`（`summary.json`）；未写App树、未build/换包、未改SDK产品或测试。
+
 ### 资源、未知结果与恢复
 
 证明附在 Held 私有配对项，MemoryRecords 仍是唯一 canonical 缓存，不另建按 id 的正文/分类表。读取、写入、对账替换 held 与 remove/purge 的真实落点统一解除旧配对；只对完整观察到的缺失沿原规则移除已知 held，不能拿部分页证明 scope 为空。
