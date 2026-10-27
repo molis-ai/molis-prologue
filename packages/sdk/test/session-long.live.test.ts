@@ -1,8 +1,9 @@
 import { createNodeHost } from "../src/node.js";
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createRuntime,
   redactText,
@@ -13,6 +14,44 @@ import {
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+/**
+ * 这里验证真实 Node Host 的本机 HTTP/SSE 与加密磁盘主链，不依赖外网拒绝来结束 Run。
+ * 固定响应只隔离 Provider 的不确定性，不替代外部真实 Provider 质量或完整产品验收。
+ */
+const MODEL_REPLY = "local session result";
+let modelEndpoint: string;
+let modelPostCount = 0;
+const modelServer = createServer(async (request, response) => {
+  for await (const _ of request) { /* Drain the real HTTP request before replying. */ }
+  if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
+    response.writeHead(404);
+    response.end();
+    return;
+  }
+  modelPostCount++;
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end(
+    `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: MODEL_REPLY }, finish_reason: null }] })}\n\n` +
+    `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n` +
+    "data: [DONE]\n\n",
+  );
+});
+
+beforeAll(async () => {
+  await new Promise<void>((resolve, reject) => {
+    modelServer.once("error", reject);
+    modelServer.listen(0, "127.0.0.1", resolve);
+  });
+  const bound = modelServer.address();
+  if (!bound || typeof bound === "string") throw new Error("Missing loopback address.");
+  modelEndpoint = `http://127.0.0.1:${bound.port}/v1/chat/completions`;
+});
+
+afterAll(async () => {
+  modelServer.closeAllConnections();
+  await new Promise<void>(resolve => modelServer.close(() => resolve()));
+});
 
 async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
   try {
@@ -32,23 +71,24 @@ function allBytes(dir: string): string {
   return out;
 }
 
-/** 起一个真实 Node Host 的 Runtime，脚本固定，方便看事件账。 */
+/** 起一个真实 Node Host 的 Runtime，本机服务给固定 SSE，方便看事件账。 */
 async function bootNode(storageRoot: string): Promise<Runtime> {
   return createRuntime({
     app: APP,
     host: createNodeHost({ storageRoot }),
-    network: { model: true },
+    network: { model: true, loopback: true },
   });
 }
 
 async function runOnce(runtime: Runtime, session: Session, text: string) {
+  const postsBefore = modelPostCount;
   const credential = await runtime.credentials.write({
     label: "k",
     secret: { plaintext: new TextEncoder().encode("sk-live-abcdefgh12345678") },
   });
   const run = await session.startRun({
     protocol: "openai-compatible",
-    endpoint: "https://example.com/v1",
+    endpoint: modelEndpoint,
     model: "m",
     credentialRef: credential.ref,
     messages: [{ role: "user", text }],
@@ -60,21 +100,35 @@ async function runOnce(runtime: Runtime, session: Session, text: string) {
       }
     });
   });
+  expect(run.state).toBe("completed");
+  expect(modelPostCount).toBe(postsBefore + 1);
   // 落盘是异步的，等它落完再往下走。
   await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(await session.replay(run.ref)).toContainEqual({ type: "text-delta", text: MODEL_REPLY });
   return run;
 }
 
 describe("事件账落盘", () => {
   let store: string;
+  const runtimes: Runtime[] = [];
+  async function boot(): Promise<Runtime> {
+    const runtime = await bootNode(store);
+    runtimes.push(runtime);
+    return runtime;
+  }
 
   beforeEach(() => {
     store = mkdtempSync(join(tmpdir(), "prologue-long-"));
   });
-  afterEach(() => rmSync(store, { recursive: true, force: true }));
+  afterEach(async () => {
+    for (const runtime of runtimes.splice(0)) {
+      if (runtime.state === "ready") await runtime.shutdown();
+    }
+    rmSync(store, { recursive: true, force: true });
+  });
 
   it("写→关→重开，按精确引用回放得出来", async () => {
-    const first = await bootNode(store);
+    const first = await boot();
     const session = await first.sessions.create();
     const run = await runOnce(first, session, "hello");
     const before = await session.replay(run.ref);
@@ -83,7 +137,7 @@ describe("事件账落盘", () => {
     await first.shutdown();
 
     // **另一个 Runtime、另一次握手**。进程内那份 Map 早就没了。
-    const second = await bootNode(store);
+    const second = await boot();
     const reopened = await second.sessions.open(sessionRef);
     expect(reopened).toBeDefined();
     const after = await (reopened as Session).replay(run.ref);
@@ -94,7 +148,7 @@ describe("事件账落盘", () => {
   });
 
   it("事件账在盘上是加密的——模型说的话不明文躺着", async () => {
-    const runtime = await bootNode(store);
+    const runtime = await boot();
     const session = await runtime.sessions.create();
     await runOnce(runtime, session, "a very distinctive sentence nobody else would write");
     await runtime.shutdown();
@@ -102,7 +156,7 @@ describe("事件账落盘", () => {
   });
 
   it("清除 Session 时事件账一起清掉，不留没人指向的正文", async () => {
-    const runtime = await bootNode(store);
+    const runtime = await boot();
     const session = await runtime.sessions.create();
     const run = await runOnce(runtime, session, "hello");
     // 盘上确实有这条 Run 的记录。
@@ -113,20 +167,20 @@ describe("事件账落盘", () => {
     await runtime.shutdown();
 
     // 重开之后 Session 没了，**Run 的账也没了**。
-    const second = await bootNode(store);
+    const second = await boot();
     expect(await second.sessions.open(session.ref)).toBeUndefined();
     await second.shutdown();
   });
 
   it("临时 Session 不落盘，也不承诺跨进程", async () => {
-    const runtime = await bootNode(store);
+    const runtime = await boot();
     const session = await runtime.sessions.create({ ephemeral: true });
     const run = await runOnce(runtime, session, "hello");
     // 进程内回放得出来。
     expect((await session.replay(run.ref)).length).toBeGreaterThan(0);
     await runtime.shutdown();
 
-    const second = await bootNode(store);
+    const second = await boot();
     expect(await second.sessions.open(session.ref)).toBeUndefined();
     await second.shutdown();
   });
@@ -141,7 +195,7 @@ describe("分叉", () => {
     runtime = await createRuntime({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
-      network: { model: true },
+      network: { model: true, loopback: true },
       // 让那笔写文件真的停在「等人批」，而不是被默认拒绝挡掉——
       // 我们要测的是「打开中的批准不跟着走」，不是「默认拒绝」。
       posture: { sandbox: "workspace-write", approval: "on-request" },
@@ -264,6 +318,7 @@ describe("导出与导入", () => {
     const session = await runtime.sessions.create();
     await runOnce(runtime, session, "look at /Users/me/notes.txt with sk-live-abcdefgh12345678");
 
+    const postsBefore = modelPostCount;
     const packaged = await session.exportPackage();
     const text = JSON.stringify(packaged);
     expect(text).not.toContain("sk-live-abcdefgh12345678");
@@ -274,6 +329,7 @@ describe("导出与导入", () => {
     expect(runs).toHaveLength(1);
     // 回放读的是账，不是再打一次模型。
     expect((await imported.replay(runs[0] as never)).length).toBeGreaterThan(0);
+    expect(modelPostCount).toBe(postsBefore);
   });
 
   it("包被改过就不导入", async () => {
@@ -406,7 +462,7 @@ async function startOnce(runtime: Runtime, session: Session, text: string) {
   });
   return session.startRun({
     protocol: "openai-compatible",
-    endpoint: "https://example.com/v1",
+    endpoint: modelEndpoint,
     model: "m",
     credentialRef: credential.ref,
     messages: [{ role: "user", text }],
@@ -420,7 +476,7 @@ describe("事件账落不下去要看得见", () => {
     const runtime = await createRuntime({
       app: APP,
       host: nodeHostWithTerminalLedgerFault(store),
-      network: { model: true },
+      network: { model: true, loopback: true },
       audit: { record: (entry) => seen.push({ kind: entry.kind, code: entry.code }) },
     });
     const session = await runtime.sessions.create();
@@ -451,7 +507,7 @@ describe("事件账落不下去要看得见", () => {
     const runtime = await createRuntime({
       app: APP,
       host: nodeHostWithTerminalLedgerFault(store),
-      network: { model: true },
+      network: { model: true, loopback: true },
       audit: {
         record: () => {
           throw new Error("this sink is broken");
