@@ -91,3 +91,9 @@ Node inspection 的 `inspectSessionWaits` 仅返回同 App/Session 的 wait refs
 旧 wait 的 continuation material 将投递写段交同一 Session lane，并在释放前 drain 原 delivery.flush；acceptInjected 自身写口与 App 回调在 lane 外等待。已 purged 后不得新写派生正文；此前合法交付 envelope 不在本清理范围。异步持久失败不重放，见上述短合同的独审补正。
 
 Continuation 的 material 是起跑前置，投递/flush/注入失败沿原 push 或 claimAtStart 返回并停止派出；同请求键保留原失败 Promise，不改错误码、不重放未知写。独立子任务写回的附加物失败语义不变。
+
+## 队列入队提交合同
+
+首次enqueue可携带不落盘的signal/beforeCommit检查，调用入口在首次等待前固定本次输入与检查引用，沿原Registry Port在提交前做异步准备和同步尾检；同步尾检须直接返回void，Promise/thenable不能证明检查已完成；无store也须先检查。保存确认前同key共享等待，不发布可执行任务、不提前报告成功。结果不明固定原身份，从原store确认真实行；读不明明确待对账且不派出，确认后保留真实状态，不把终态改回queued或重放未知执行。后台timer不拥有原调用方的临时授权，消费方必须在每次执行时重新核权。
+
+同身份、当前提交检查、未提交不执行和未知不重放是硬边界；现Host/store/runner可装配，App传本次检查与原调度参数，用户控制留在App。无新槽、格式或第二队列。范围、失败、恢复与真实消费验收见[本次短合同](../../../../docs/slices/memory-strategy.md#入队提交与后台授权交接2026-10-28)。

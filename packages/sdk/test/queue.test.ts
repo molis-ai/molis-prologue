@@ -20,9 +20,11 @@ function rows(): TaskRowStore & { readonly seen: Map<string, StoredTask> } {
   const seen = new Map<string, StoredTask>();
   return {
     seen,
-    async put({ id, value }) {
+    async put({ id, value, beforeCommit, signal }) {
+      const current = await beforeCommit?.(); current?.(); signal?.throwIfAborted();
       seen.set(id, value);
     },
+    async get(_scope, id) { const value = seen.get(id); return value ? { value, shape: 1 } : undefined; },
     async list() {
       return [...seen.values()].map((value) => ({ value }));
     },
@@ -504,4 +506,52 @@ describe("接在装配好的 Runtime 上", () => {
     await runtime.shutdown();
     expect(() => runtime.queue.list()).toThrow();
   });
+});
+
+
+describe("首次入队提交控制", () => {
+  it("无store也等待本次检查，拒绝后同key可重新核权", async () => {
+    const { queue, ran } = bench(), gate = Promise.withResolvers<void>();
+    const request = ask(), first = queue.enqueue(request, { beforeCommit: async () => { await gate.promise; throw new Error("refused"); } });
+    const rejected = expect(first).rejects.toThrow("refused");
+    expect(queue.find(request.key)).toBeUndefined(); await queue.tick(NOW + 5000); expect(ran).toHaveLength(0);
+    gate.resolve(); await rejected;
+    expect((await queue.enqueue(request)).state).toBe("queued");
+  });
+
+  it("完整读取确认缺失可重新提交；坏行不能当作不存在或执行", async () => {
+    const disk = rows(); let writes = 0, savedId = "";
+    const { queue, ran } = bench({ store: { ...disk, put: async request => {
+      writes++; savedId ||= request.id; expect(request.id).toBe(savedId);
+      if (writes === 1) throw new Error("save failed before commit");
+      return disk.put(request);
+    } } });
+    await expect(queue.enqueue(ask())).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    const fresh = { ...ask(), work: { kind: "nightly-check", payload: { scope: "different" } }, dueAtMs: NOW + 20_000, maxAttempts: 5 };
+    const accepted = await queue.enqueue(fresh, { beforeCommit: async () => {} });
+    expect(accepted.ref.id).toBe(savedId); expect(writes).toBe(2);
+    expect(accepted.work).toEqual(fresh.work); expect(accepted.dueAtMs).toBe(fresh.dueAtMs);
+    const corrupt = bench({ store: { ...disk, put: async () => { throw new Error("save outcome unknown"); },
+      get: async () => ({ shape: 1, value: { key: "other" } as StoredTask }) } });
+    await expect(corrupt.queue.enqueue(ask())).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await expect(corrupt.queue.enqueue(ask())).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await corrupt.queue.tick(NOW + 5000); expect(corrupt.ran).toHaveLength(0); expect(ran).toHaveLength(0);
+  });
+});
+
+
+it("入队立即冻结signal身份，但保留该signal的实时取消", async () => {
+  const { queue } = bench(), original = new AbortController(), replacement = new AbortController();
+  const options = { signal: original.signal }, pending = queue.enqueue(ask(), options);
+  options.signal = replacement.signal; original.abort();
+  await expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+  expect(queue.list()).toEqual([]);
+});
+
+
+it("无store的最终检查不能返回Promise，迟到拒绝不会成为未处理异常", async () => {
+  const { queue, ran } = bench();
+  await expect(queue.enqueue(ask(), { beforeCommit: async () => async () => { throw new Error("late refusal"); } }))
+    .rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+  await queue.tick(NOW + 5000); expect(ran).toEqual([]); expect(queue.list()).toEqual([]);
 });

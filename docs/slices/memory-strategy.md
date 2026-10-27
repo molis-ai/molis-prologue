@@ -1038,3 +1038,21 @@ Session对自己本次consume的acceptInjected开场使用现source:peer事实�
 独立复核曾发现公开协作入口先等待、后冻结reader的缺口。4个有效公开 collaboration 反例先红后绿；入口现在于第一次等待前捕获 history/readOpening，后续准入只使用该快照，其余字段保持原读取时点。最后5文件58项通过，独立复审确认该问题关闭。新夹具的版本/ref/装配错误、类型/未用import、初次棘轮增长及sandbox启动失败均保留，未调整门禁或断言换绿。日志以 `/private/tmp/prologue-opening-` 及 `/private/tmp/molis-memory-sdk-opening-quality-20261027.log` 为索引。
 
 以上不等于 Molis 适配、真实旧构建连续采用或页面实操完成；新包的专门消费和 App 生产链仍须继续验证。无可靠原件、子任务回填和未装reader的generic旧账不因此获得安全采用结论，SDK1000条性能失败亦未解除。
+
+## 入队提交与后台授权交接（2026-10-28）
+
+真实消费者Molis Coding自动形成在Action的effect frame内入队；SDK timer继承该frame，Action结束后tick的running保存报actions.expired，runner尚未执行。原queue也在首次save之前发布held/byKey，造成同key提前成功和旧timer派出未提交任务。本刀只补现队列的提交边界，引用[队列需求](../product/requirements/engines/orchestration/queue.md)及[模块合同](../../packages/sdk/src/orchestration/README.md)，不新增执行核、定时器API、格式或权限历史。
+
+LocalQueue.enqueue可接不落盘的提交options，入口在首次等待前固定本次完整input和control引用，复用RegistryStore.put的signal及beforeCommit异步准备/同步尾检；同步尾检须直接返回void，拒绝异步尾检且不形成未处理拒绝，只作用首次接受，不保存callback或交给timer。无持久store也先检查再接受。同key首次保存未确认时共享同一个entry/Promise，未提交不进入执行集合、不通过find/list冒充成功；保存确认才发布和排timer。
+
+明确提交前拒绝为零新行、零runner。保存结果不明固定原task ID/key/input，沿原store读取原行核实；读不明保持明确待对账、零派出，不另造ID或自动重放。核实存在则采用真实状态，不能覆盖成queued；已完成/取消/失败/待对账及重启running→reconcile-required均保留。首次保存未知与runner未知分开：只确认原入队事实，不据此重派未知外部执行。
+
+App经原schedule Port转交当次检查，以既有effects.detach执行SDK入队；首次提交仍核原Action/source，后台每次执行重新取得当前权限，不继承结束的handler。一般effects.call保持原语义，不能普遍关闭检查。SDK拥有队列事实与持久提交屏障，App拥有来源与操作授权，Host仍为存储最终主人；跨模块沿现Registry Port，无私有import。
+
+硬边界不可配置：提交检查、同key单身份、未提交不执行和未知结果不重放。现Host/store/runner保持可装配；App传当次control及原dueAt/retry配置，用户通过App控制记忆。无新槽、阈值、全局缓存或用户设置。允许改queue核心、原composition的参数转交、公开导出与快照、模块合同及对应公开行为测试；回滚撤此次入口/接线，保留合法持久队列，不清库、不重放。
+
+验收：Action结束后真实timer的前置保存与fresh-authority runner成功；首次保存等待中撤权及已有timer交错零runner/幽灵任务；同key并发共享一次保存，成功同ID、失败不提前成功；已提交但回执失败原身份单行恢复、读不明不派出；终态及running恢复不被reenqueue绕过。按原命令运行相关队列/Runtime/恢复真实Node测试、pnpm quality及干净包消费；Molis生产链另验，无模型质量或性能门豁免。本刀已实现；工程验证与消费链边界见下。
+
+独审补正：结果不明期间冻结原input且只读核实；权威完整读取确认原ID不存在后，下次调用以完整fresh session/work/dueAt/maxAttempts及fresh control重新接受，保留原ID/key并expectedAt:0，不能用新检查写旧input。若其间原行出现则CAS拒绝覆盖，按本次尝试输入核实，不一致或读失败均拒绝。明确提交前拒绝且无接受事实可释放pending。已合法提交后只剩回执/时钟等待时撤权，不补偿删除；保留事实，fresh runner核权拒派。App仅显式提供提交control的新路径detach；无control的旧调用保留原effect上下文，不能把省略参数变成绕过withEffect的入口。
+
+本刀工程核收（2026-10-28）：原完整 `pnpm quality` 首次到稳定套件为74文件783项，782通过，仅 public-surface 导出名快照漏同步，原脚本在此退出，未执行后继。按原生成方式补快照，随后补齐同步尾检拒绝；最终 build 与 queue37/真实Node14/public-surface4 共55项通过。最终类型、API、相对 ccafbb74 的原棘轮、370文档链接，以及原 clean-installed consumer 和 Cargo fmt/clippy 后继命令均通过；安装消费者新增公开入队控制、同key拒绝与重开身份路径。此为原质量链分段收束，不称单次完整命令全绿，首失败保留在 `/private/tmp/coding-queue-sdk-quality.log`；最终日志为 `coding-queue-sdk-build-final.log`、`coding-queue-sdk-final.log`、`coding-queue-sdk-quality-remainder.log`（同目录）。独立审查已核未知提交、fresh input、终态和App交接；最终增量复审进行中。只使用临时存储、真实Node/回环，0付费调用；干净提交打包与Molis最终接包仍待进行，1000条性能门仍失败。

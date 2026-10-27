@@ -1,3 +1,4 @@
+import { createQueueAdmission } from "./queue-admission.js";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 
 /**
@@ -62,6 +63,12 @@ export interface QueueInput {
   readonly maxAttempts?: number;
 }
 
+/** Only this admission uses these live checks. They are never persisted or given to a timer. */
+export interface QueueEnqueueOptions {
+  readonly signal?: AbortSignal;
+  readonly beforeCommit?: () => Promise<void | (() => void)>;
+}
+
 /** 一次 `tick` 的结果。 */
 export interface QueueReceipt {
   /** 这一轮开了几次执行。 */
@@ -96,7 +103,7 @@ export interface StoredTask {
 }
 
 /**
- * 这张表落盘要用到的那两件事。**只要这两样**——完整合同在 `runtime/`，
+ * 队列所需的保存、精确核实和恢复窄口。完整合同在 `runtime/`，
  * 从这里 import 回去会成环（§3.6）。装配根把真的那一份传进来。
  */
 export interface TaskRowStore {
@@ -106,7 +113,11 @@ export interface TaskRowStore {
     readonly version: number;
     readonly shape: number;
     readonly value: StoredTask;
+    readonly expectedAt?: number;
+    readonly signal?: AbortSignal;
+    readonly beforeCommit?: NonNullable<QueueEnqueueOptions["beforeCommit"]>;
   }): Promise<unknown>;
+  get(scope: { readonly kind: "global" }, id: string, version: number): Promise<{ readonly value: StoredTask; readonly shape: number } | undefined>;
   list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredTask }[]>;
 }
 
@@ -138,7 +149,7 @@ export interface LocalQueue {
    * **同一个幂等键回原来那条**，不新排一条——「每晚一次」那种任务在
    * 重启后会被再排一遍，没有这一条就会攒出一堆同样的活。
    */
-  enqueue(input: QueueInput): Promise<QueuedTask>;
+  enqueue(input: QueueInput, options?: QueueEnqueueOptions): Promise<QueuedTask>;
   get(ref: ExactRef<"queued-task">): QueuedTask | undefined;
   find(key: string): QueuedTask | undefined;
   list(): readonly QueuedTask[];
@@ -153,8 +164,6 @@ export interface LocalQueue {
   /** 从盘上把队列读回来。**在装配根里叫一次。** */
   hydrate(): Promise<void>;
 }
-
-const DEFAULT_MAX_ATTEMPTS = 3;
 
 export function createLocalQueue(deps: QueueDeps): LocalQueue {
   interface Held {
@@ -240,39 +249,17 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
     });
   };
 
+  const admit = createQueueAdmission(deps.store, deps.newId, async task => {
+    const entry: Held = { ...task, ref: mintRef("queued-task", task.id), sessionRef: mintRef("session", task.sessionId) };
+    const now = entry.state === "queued" ? await deps.now() : undefined;
+    held.set(entry.ref.id, entry); byKey.set(entry.key, entry.ref.id);
+    if (now !== undefined) rearm(now);
+    return view(entry);
+  });
   const queue: LocalQueue = {
-    async enqueue(input): Promise<QueuedTask> {
+    enqueue(input, options): Promise<QueuedTask> {
       const already = byKey.get(input.key);
-      if (already !== undefined) {
-        /*
-         * **同一个键回原来那条。**
-         *
-         * 「每晚一次」那种任务在每次重启时会被 App 再排一遍；不这么做
-         * 的话，开机十次就攒出十条一模一样的活，而它们会在同一分钟里
-         * 一起醒。
-         */
-        return view(held.get(already) as Held);
-      }
-      if (input.work.kind.length === 0) {
-        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A queued task needs a kind.");
-      }
-      const entry: Held = {
-        ref: mintRef("queued-task", deps.newId()),
-        key: input.key,
-        sessionRef: input.sessionRef,
-        work: input.work,
-        state: "queued",
-        dueAtMs: input.dueAtMs,
-        attempts: 0,
-        maxAttempts: input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
-        runs: 0,
-        lastFailure: undefined,
-      };
-      held.set(entry.ref.id, entry);
-      byKey.set(entry.key, entry.ref.id);
-      await save(entry);
-      rearm(await deps.now());
-      return view(entry);
+      return already === undefined ? admit(input, options) : Promise.resolve(view(held.get(already) as Held));
     },
 
     get(ref): QueuedTask | undefined {

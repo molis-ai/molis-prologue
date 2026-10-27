@@ -774,6 +774,7 @@ export type {
   HarnessRegistry,
   LocalQueue,
   QueueDeps,
+  QueueEnqueueOptions,
   QueueInput,
   QueueReceipt,
   QueuedState,

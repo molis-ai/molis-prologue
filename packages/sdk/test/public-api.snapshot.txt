@@ -925,6 +925,7 @@ QueuedInputRequest
 QueuedState
 QueuedTask
 QueuedWork
+QueueEnqueueOptions
 QueueInput
 QueueReceipt
 RandomSource
@@ -10367,7 +10368,7 @@ export declare function createLocalQueue(deps: QueueDeps): LocalQueue;
 
 orchestration/core/queue.d.ts :: LocalQueue
 export interface LocalQueue {
-    enqueue(input: QueueInput): Promise<QueuedTask>;
+    enqueue(input: QueueInput, options?: QueueEnqueueOptions): Promise<QueuedTask>;
     get(ref: ExactRef<"queued-task">): QueuedTask | undefined;
     find(key: string): QueuedTask | undefined;
     list(): readonly QueuedTask[];
@@ -10411,6 +10412,12 @@ export interface QueuedWork {
     readonly payload: Readonly<Record<string, unknown>>;
 }
 
+orchestration/core/queue.d.ts :: QueueEnqueueOptions
+export interface QueueEnqueueOptions {
+    readonly signal?: AbortSignal;
+    readonly beforeCommit?: () => Promise<void | (() => void)>;
+}
+
 orchestration/core/queue.d.ts :: QueueInput
 export interface QueueInput {
     readonly key: string;
@@ -10450,7 +10457,16 @@ export interface TaskRowStore {
         readonly version: number;
         readonly shape: number;
         readonly value: StoredTask;
+        readonly expectedAt?: number;
+        readonly signal?: AbortSignal;
+        readonly beforeCommit?: NonNullable<QueueEnqueueOptions["beforeCommit"]>;
     }): Promise<unknown>;
+    get(scope: {
+        readonly kind: "global";
+    }, id: string, version: number): Promise<{
+        readonly value: StoredTask;
+        readonly shape: number;
+    } | undefined>;
     list(scope: {
         readonly kind: "global";
     }): Promise<readonly {

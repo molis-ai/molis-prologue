@@ -275,6 +275,7 @@ try {
   await checkInstalledAdoption();
   await checkInstalledPolicyPromotion();
   await checkInstalledSessionWaitRetention();
+  await checkInstalledQueueAdmission();
   console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, collection reads, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall, shared opening budgets and Session wait inspection/retention passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
 
@@ -774,4 +775,22 @@ async function checkInstalledSessionWaitRetention() {
     assert.equal(one.waits.get(wait.ref.id), undefined); assert.equal(await one.sessions.open(session.ref), undefined);
     assert.ok(await one.sessions.open(neighbor.ref));
   } finally { await source?.close(); await maintenance?.close(); await one?.shutdown(); }
+}
+
+
+async function checkInstalledQueueAdmission() {
+  const open = () => createRuntime({ app: { appId: 'quality.queue', appVersion: '1.0.0' }, host: createNodeHost({ storageRoot: join(process.cwd(), 'queue-store') }) });
+  let one = await open();
+  try {
+    const session = await one.sessions.create(), gate = Promise.withResolvers();
+    const request = { key: 'original', sessionRef: session.ref, work: { kind: 'probe', payload: {} }, dueAtMs: Date.now() + 60000 };
+    const pending = one.queue.enqueue(request, { beforeCommit: async () => { await gate.promise; return () => { throw new Error('current admission refused'); }; } });
+    const refusal = assert.rejects(pending, /current admission refused/);
+    assert.equal(one.queue.enqueue(request), pending); assert.equal(one.queue.find(request.key), undefined);
+    gate.resolve(); await refusal; assert.deepEqual(one.queue.list(), []);
+    const accepted = await one.queue.enqueue(request, { beforeCommit: async () => () => {} });
+    await one.shutdown(); one = await open();
+    assert.equal(one.queue.find(request.key).ref.id, accepted.ref.id);
+    assert.equal((await one.queue.enqueue(request)).ref.id, accepted.ref.id);
+  } finally { await one.shutdown(); }
 }
