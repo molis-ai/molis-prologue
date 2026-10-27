@@ -144,6 +144,45 @@ describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签�
     expect(t.seen[0]?.from).toBe(p.tunnelPorts[0]);
   }, 20_000);
 
+  it("CONNECT 等待后的来源变化拒绝目标模型请求，并保留已发生的连接事实", async () => {
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let current = true, connects = 0, fences = 0;
+    const sockets = new Set<import("node:stream").Duplex>();
+    const proxyServer = createHttpServer();
+    proxyServer.on("connect", (request, socket) => {
+      connects++; entered.resolve();
+      sockets.add(socket); socket.on("close", () => sockets.delete(socket));
+      void release.promise.then(() => {
+        if (socket.destroyed) return;
+        const [host, port] = (request.url ?? "").split(":");
+        const upstream = netConnect(Number(port), host, () => {
+          socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+          upstream.pipe(socket); socket.pipe(upstream);
+        });
+        sockets.add(upstream); upstream.on("close", () => sockets.delete(upstream));
+        upstream.on("error", () => socket.destroy());
+      });
+    });
+    const port = await listen(proxyServer), t = await target(true);
+    const storageRoot = mkdtempSync(join(tmpdir(), "ent-source-fence-")); dirs.push(storageRoot);
+    const host = createNodeHost({ storageRoot, network: { proxy: { url: `http://127.0.0.1:${port}` }, extraCaFile: certPem },
+      beforeNetworkDispatch: async () => () => { fences++; if (!current) throw new Error("Source changed while CONNECT waited."); },
+    });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true, loopback: true } });
+    try {
+      const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
+      const handle = await host.prepareModelNetwork({ channel: "model", endpoint: `https://localhost:${t.port}/model`,
+        credentialRef: written.ref, body: new TextEncoder().encode("{}"), timeoutMs: 5_000, authScheme: "x-api-key" });
+      const running = host.executeModelNetwork({ handle, onFrame() {} });
+      const rejected = expect(running).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+      await entered.promise; current = false; release.resolve(); await rejected;
+      expect(connects).toBe(1); expect(fences).toBe(3); expect(t.seen).toEqual([]);
+      expect(await host.inspectModelNetwork(handle)).toMatchObject({ status: "failed", dispatched: true, retryable: false });
+    } finally {
+      release.resolve(); for (const socket of sockets) socket.destroy(); await runtime.shutdown();
+    }
+  }, 20_000);
+
   it("额外 CA 直连自签的 HTTPS 能连上；不给就连不上", async () => {
     const t = await target(true);
     const trusted = nodeHost({ extraCaFile: certPem });

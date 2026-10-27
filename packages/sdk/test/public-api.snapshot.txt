@@ -6113,7 +6113,7 @@ export interface HeadlessHostOptions extends NodeHostOptions {
 
 host/plugin/node-network.d.ts :: NetworkDispatchOptions
 export interface NetworkDispatchOptions {
-    readonly beforeNetworkDispatch?: () => void | Promise<void>;
+    readonly beforeNetworkDispatch?: () => void | (() => void) | Promise<void | (() => void)>;
     readonly beforeModelDispatch?: () => void | Promise<void>;
     readonly retryUnansweredModelCalls?: boolean;
 }

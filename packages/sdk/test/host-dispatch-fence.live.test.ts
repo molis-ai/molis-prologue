@@ -32,7 +32,7 @@ it("Node calls each handle's final fence after App guards and before sending", a
     await expect(f.host.executeModelNetwork({ handle, onFrame() {}, beforeDispatch: async () => {
       order.push("authorize"); return () => { expect(f.requests).toEqual([]); order.push("fence"); };
     } })).resolves.toBe("completed");
-    expect(order).toEqual(["network", "model", "authorize", "fence"]);
+    expect(order).toEqual(["network", "model", "authorize", "fence", "fence"]);
     expect(f.requests).toEqual(["/chat"]);
   } finally { await f.close(); }
 });
@@ -97,4 +97,75 @@ it.each(["cancel", "timeout"] as const)("Node %s stops a waiting final fence wit
     expect(fences).toBe(0); expect(f.requests).toEqual([]);
     expect(await f.host.inspectModelNetwork(handle)).toMatchObject({ dispatched: false, status: stop === "cancel" ? "cancelled" : "failed" });
   } finally { release.resolve(); await f.close(); }
+});
+
+it("Node source fence rejects a change during the SDK's final authorization await with zero target requests", async () => {
+  let revision = 1;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const f = await fixture({ beforeNetworkDispatch: async () => {
+    const read = revision;
+    return () => { if (revision !== read) throw new Error("Source changed after App preparation."); };
+  } });
+  try {
+    const handle = await f.prepare();
+    const running = f.host.executeModelNetwork({ handle, onFrame() {}, beforeDispatch: async () => {
+      entered.resolve(); await release.promise; return () => {};
+    } });
+    const settled = running.then(value => ({ value }), (error: unknown) => ({ error }));
+    await entered.promise; revision++; release.resolve();
+    const outcome = await settled;
+    // On the old implementation this is ["/chat"]: the awaited App hook's returned fence was discarded.
+    expect(f.requests).toEqual([]);
+    expect(outcome).toMatchObject({ error: { code: "EFFECT_NOT_AUTHORIZED" } });
+    expect(await f.host.inspectModelNetwork(handle)).toMatchObject({ status: "failed", dispatched: false, retryable: false });
+  } finally { release.resolve(); await f.close(); }
+});
+
+it("Node source fence observes changes made by the existing SDK final authorization callback", async () => {
+  let current = true;
+  const f = await fixture({ beforeNetworkDispatch: async () => () => { if (!current) throw new Error("Source is no longer current."); } });
+  try {
+    const handle = await f.prepare();
+    await expect(f.host.executeModelNetwork({ handle, onFrame() {}, beforeDispatch: async () => () => { current = false; } })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    expect(f.requests).toEqual([]);
+    expect(await f.host.inspectModelNetwork(handle)).toMatchObject({ status: "failed", dispatched: false });
+  } finally { await f.close(); }
+});
+
+it("Node's App source fence cannot override the same handle's SDK refusal", async () => {
+  let sourceChecks = 0;
+  const f = await fixture({ beforeNetworkDispatch: async () => () => { sourceChecks++; } });
+  try {
+    const handle = await f.prepare();
+    await expect(f.host.executeModelNetwork({ handle, onFrame() {}, beforeDispatch: async () => () => {
+      throw createPrologueError("MEMORY_SCOPE_DENIED", "SDK memory permission was withdrawn.");
+    } })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(sourceChecks).toBe(0); expect(f.requests).toEqual([]);
+    expect(await f.host.inspectModelNetwork(handle)).toMatchObject({ status: "failed", dispatched: false, retryable: false });
+  } finally { await f.close(); }
+});
+
+it("Node rejects an App source fence returning a Promise before target dispatch", async () => {
+  const f = await fixture({ beforeNetworkDispatch: async () => async () => { throw new Error("Late denial."); } });
+  try {
+    const handle = await f.prepare();
+    const outcome = await f.host.executeModelNetwork({ handle, onFrame() {} }).then(value => ({ value }), (error: unknown) => ({ error }));
+    expect(f.requests).toEqual([]);
+    expect(outcome).toMatchObject({ error: { code: "HOST_RESPONSE_INVALID" } });
+    expect(await f.host.inspectModelNetwork(handle)).toMatchObject({ status: "failed", dispatched: false });
+  } finally { await f.close(); }
+});
+
+it("Node source fences are prepared again for each redirect while preserving earlier dispatch", async () => {
+  let checks = 0;
+  const f = await fixture({ beforeNetworkDispatch: async () => {
+    const current = ++checks;
+    return () => { if (current === 2) throw new Error("Source revoked before the next hop."); };
+  } });
+  try {
+    const handle = await f.prepare("/redirect");
+    await expect(f.host.executeModelNetwork({ handle, onFrame() {} })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    expect(checks).toBe(2); expect(f.requests).toEqual(["/redirect"]);
+    expect(await f.host.inspectModelNetwork(handle)).toMatchObject({ status: "failed", dispatched: true, retryable: false });
+  } finally { await f.close(); }
 });

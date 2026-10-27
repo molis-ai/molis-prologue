@@ -101,7 +101,7 @@ Current authorization and durable directory identity have separate lifetimes. Th
 
 ## MCP HTTP 网络合同
 
-Node 装配允许可信 App 通过 `beforeNetworkDispatch` 在每次 fetch 前收紧当前调用的授权（含 MCP HTTP 与重定向）；异步复核受原请求的取消/超时约束。拒绝为 `EFFECT_NOT_AUTHORIZED`，Host 继续独占派发事实，原网络和凭据政策不可被回调放宽。旧 `beforeModelDispatch` 只检查 model 通道，若两者都有则都执行。没有新增 Runtime 配置或存储；见 [本次合同](../../../../docs/slices/network-dispatch-authority.md)。
+Node 装配允许可信 App 通过 `beforeNetworkDispatch` 在每次 fetch 前收紧当前调用的授权（含 MCP HTTP 与重定向）；异步复核受原请求的取消/超时约束。该回调可返回本次派出的同步只读否决 fence；所有准备等待后按 同 handle 的 SDK fence、App 只读 fence、取消检查连续执行，transport 在真正 request 前复核，HTTPS 代理 CONNECT 等待后再复核同一 fence。Promise fence 拒绝。CONNECT 已发生时保留原保守 dispatched 事实，不把零目标模型请求说成零网络副作用。拒绝为 `EFFECT_NOT_AUTHORIZED`，Host 继续独占派发事实，原网络和凭据政策不可被回调放宽。旧 `beforeModelDispatch` 只检查 model 通道，若两者都有则都执行。没有新增 Runtime 配置或存储；见 [本次合同](../../../../docs/slices/network-dispatch-authority.md)。
 
 MCP 取消先停止 Host 执行再读取其派发事实。Host 明确从未派发时保持 CANCELLED，不向远端发送无对应请求的取消通知；已派发或无法核实时保留需对账语义。
 
