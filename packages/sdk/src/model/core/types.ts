@@ -165,6 +165,8 @@ export interface InputHandlingItem {
 }
 
 export type ModelEvent =
+  /** Old opening material omitted only from this continuation; the source Run remains unchanged. */
+  | Readonly<{ type: "history-projected"; sourceRun: ExactRef<"run">; omitted: number; reason: "unattributed-opening" }>
   | Readonly<{ type: "model-reported"; model: string }>
   /**
    * 人这一轮说了什么。

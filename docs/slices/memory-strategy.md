@@ -1004,3 +1004,25 @@ wait 的登记身份在首次 await 前隔离，交付快照不能改变它。bo
 新账的 replay、rewind.view 和恢复事件前缀也随同只呈现调用方开场，不再包含自动日期或其他 ContextPack 材料；这是一项明确的公开读取投影变化。日期仍由 Runtime Context 每轮生成并进入实际模型与循环 recipe，调用方显式 system 原文仍记账。旧账不改写，Session 从未持久保存完整 StartRunInput，恢复也不拿它自动重跑。
 
 工程验证（2026-10-27）：来源展示的68项定向检查、新开场7文件24项有效结果及独立差异审查通过。最终源码的原quality完成类型、build、API/ratchet/文档、72文件753项稳定检查及干净安装公开消费者；限定PATH遗漏cargo后明确中断，补全PATH单独执行原fmt/clippy通过。不能写成原命令一次全绿。原首轮多一行冗余注释触发ratchet、两个公开导出快照缺项、rewind原日期期待，以及新夹具初期错误均保留；只去冗余注释、按原生成器同步快照，并在核清公开视野合同后改正期待，未放宽门禁。回退与原Context/压缩日期验证另3文件42项通过，说明日期仍入执行而不伪装成caller历史。全部使用Node24.14与原机器槽，真实Node/loopback、零付费调用。日志为 /private/tmp/molis-memory-sdk-origin-quality-closed-20261027.log、molis-memory-sdk-rust-20261027.log、molis-memory-sdk-rewind-context-20261027.log；完整旧账采用、新包Molis消费和1000条性能门仍待完成。
+
+## 有原件依据的旧开场投影（2026-10-27，用户已批准）
+
+实际旧账反例与新开场修复见上节。用户已批准：原任务可确认时，保留全部原审计供查看，后续模型不带无法归属的额外旧开场，并明确提示可能缺少旧背景。额外段可能包含合法旧注入，不能声称全是Memory。此刀不自动采用无可靠原件的generic SDK、子任务或损坏索引，也不放宽原P0来源与遗忘门。
+
+复杂度审查：复用Session读事件及投影、现source:peer、Run事件流和App原SessionIndex；不加Run格式marker、第二账本、全文替换入口或trustLegacy开关。Session拥有只读OpeningReader窄口，输入固定的精确sessionRef/runRef；返回可信caller用户开场序列、明确not-applicable或unavailable。App主Run以唯一已接受attempt、合法frozen和实际run_id证明分支；digest提供原task，明确普通session分支才not-applicable，缺失/冲突/损坏不假装普通分支。子任务的SDK prompt回填不作原件。
+
+原件读取通过Agent本次调用的可选实现注入接入Session，冻结本次函数引用；不新增槽，不将活对象写入配置或索引。Session在原事件进入conversation投影前核开场：明确peer/steer/carried及后续助手/工具顺序沿原规则；可信caller序列完整等价则原样，只有可精确且无歧义对齐时才临时排除其余无身份开场，并将校正的caller记作app来源，不制造InputOriginal。无法对齐、Reader出错或unavailable使本次续聊明确失败且零模型派出。原replay、export、rewind和旧事件字节不改。未提供Reader的既有接口行为不伪称旧账已采用；仍须在最终验收明确其边界。
+
+Session对自己本次consume的acceptInjected开场使用现source:peer事实，真实caller不加标签；实际StartRunInput.messages、消费和自定义loop recipe不变。新正常主Run与原task等价且peer有身份，不受旧账裁剪影响。
+
+遗漏使用一类无正文history-projected事件，只有原Run引用、有限非负整数数量及固定原因unattributed-opening，记在本次续聊原Run流中，先于模型派出。沿原持久订阅/重开/恢复/导出；Molis映射现notice显示可能缺背景和原记录可查看。不得挪用预算裁剪、Memory使用、恢复或压缩事件，不在提示中泄露额外段。
+
+允许范围：Session原事件读取/开场/conversation及公开导出；composition原Agent admission/launch/drive的必要接线；Model事件类型与校验；必要公开类型快照及模块说明。App仅原AgentHost适配、SessionIndex原件读取和notice映射；包与锁由统筹更新。硬边界、原账不变与无法证明时拒绝不可配；原件实现由App注入，终端提示归App，没有新的SDK界面或阈值。
+
+验收用公开入口、真实Node持久旧账及当前Molis链：旧default自动材料在纠正/遗忘后不再随历史重放；普通session无遗漏；peer/steer/carried/助手/工具顺序保留；原审计不变；错误/歧义/无原件零派出；事件及提示重开仍可见；当前预算、回执和custom-loop不变。既有质量门、干净安装与App非空实操仍必需；未经验证不称整体旧历史已安全。当前为已冻结合同，未实施。
+
+本片 SDK 工程验证（2026-10-27）：原完整 `pnpm quality` 在 Node24.14.0/pnpm11.9.0、现机器槽下自然退出0；类型/build/API、相对 main ccafbb74 的原棘轮、370份文档链接、门禁自测、73文件770项、原干净安装消费者及 Cargo fmt/clippy 全部通过。仅临时存储、真实进程与回环网络，0付费模型，未访问真实Home。另有真实Node旧形状导入、当前请求、purge/correct、持久重开及原账保留的直接回归；这些是公开 adoptRun 导入的旧事件形状，不冒充旧57cf亲生产物。
+
+独立复核曾发现公开协作入口先等待、后冻结reader的缺口。4个有效公开 collaboration 反例先红后绿；入口现在于第一次等待前捕获 history/readOpening，后续准入只使用该快照，其余字段保持原读取时点。最后5文件58项通过，独立复审确认该问题关闭。新夹具的版本/ref/装配错误、类型/未用import、初次棘轮增长及sandbox启动失败均保留，未调整门禁或断言换绿。日志以 `/private/tmp/prologue-opening-` 及 `/private/tmp/molis-memory-sdk-opening-quality-20261027.log` 为索引。
+
+以上不等于 Molis 适配、真实旧构建连续采用或页面实操完成；新包的专门消费和 App 生产链仍须继续验证。无可靠原件、子任务回填和未装reader的generic旧账不因此获得安全采用结论，SDK1000条性能失败亦未解除。

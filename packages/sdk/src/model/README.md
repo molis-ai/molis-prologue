@@ -81,3 +81,5 @@ ModelParams 的 thinking 是显式闭集参数；协议未声明支持则发出�
 ## 命令回执消费
 
 Agent 的公开事件可附带工具结果 outcome（returned/failed）和安全 errorCode；字段缺失的旧记录不证明成功。command-receipt 只携带 callId、commandId、effectRef 与固定 Resource 引用，正文不进入事件。语义见 [命令回执消费合同](../../../../docs/slices/command-receipt-consumption.md)。
+
+旧开场投影的history-projected事件只记录源Run引用、遗漏数量及固定原因，不携带正文；事件由Session/Agent组合层产生，Model负责沿原事件校验与持久流保存。它不表示Memory召回、预算裁剪或恢复，也不改变Provider请求协议。见[已批准短合同](../../../../docs/slices/memory-strategy.md#有原件依据的旧开场投影2026-10-27用户已批准)。

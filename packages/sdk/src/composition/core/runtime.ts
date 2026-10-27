@@ -115,6 +115,7 @@ import type {
 import type {
   InjectionReceipt,
   Session,
+  SessionOpeningReader,
   Run,
   SessionPage,
   PurgePreview,
@@ -742,6 +743,8 @@ export interface Runtime {
      * 来读，不再记成本轮新 prompt，也不重放历史工具。
      */
     readonly history?: "session";
+    /** Exact caller originals for this continuation; only valid with history: "session". */
+    readonly readOpening?: SessionOpeningReader;
     /**
      * 会话排队里的输入带不带进这一跑：`"carry"` 全带，`"leave"` 不带，或点名带哪几条（必须都还排着）。
      *

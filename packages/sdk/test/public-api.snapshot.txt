@@ -1084,6 +1084,9 @@ SessionEntryInput
 SessionExport
 SessionInputLocation
 SessionObjective
+SessionOpeningOmission
+SessionOpeningRead
+SessionOpeningReader
 SessionPage
 SessionPurgeReceipt
 SessionRecoveryReport
@@ -2884,6 +2887,7 @@ export interface Runtime {
         readonly compactor?: ContextCompactor;
         readonly context?: AgentContextOptions;
         readonly history?: "session";
+        readonly readOpening?: SessionOpeningReader;
         readonly queued?: "carry" | "leave" | readonly string[];
         readonly subagents?: SubagentRunOptions;
         readonly collaboration?: AgentCollaboration;
@@ -8818,6 +8822,11 @@ export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key";
 
 model/core/types.d.ts :: ModelEvent
 export type ModelEvent = Readonly<{
+    type: "history-projected";
+    sourceRun: ExactRef<"run">;
+    omitted: number;
+    reason: "unattributed-opening";
+}> | Readonly<{
     type: "model-reported";
     model: string;
 }> | Readonly<{
@@ -12534,6 +12543,7 @@ session/core/conversation.d.ts :: SessionConversation
 export interface SessionConversation {
     readonly sessionRef: ExactRef<"session">;
     readonly turns: readonly ConversationTurn[];
+    readonly omittedOpenings?: readonly SessionOpeningOmission[];
 }
 
 session/core/entries.d.ts :: EntryLimits
@@ -12879,6 +12889,27 @@ export interface SessionObjective {
     readonly maxStalledTurns: number;
 }
 
+session/core/opening.d.ts :: SessionOpeningOmission
+export type SessionOpeningOmission = Omit<Extract<ModelEvent, {
+    type: "history-projected";
+}>, "type">;
+
+session/core/opening.d.ts :: SessionOpeningRead
+export type SessionOpeningRead = {
+    readonly status: "original";
+    readonly user: readonly string[];
+} | {
+    readonly status: "not-applicable";
+} | {
+    readonly status: "unavailable";
+};
+
+session/core/opening.d.ts :: SessionOpeningReader
+export type SessionOpeningReader = (input: {
+    readonly sessionRef: ExactRef<"session">;
+    readonly runRef: ExactRef<"run">;
+}) => Promise<SessionOpeningRead>;
+
 session/core/purge.d.ts :: SessionPurgeReceipt
 export interface SessionPurgeReceipt {
     readonly state: "purged";
@@ -13128,7 +13159,9 @@ export interface Session extends SessionInputs {
     replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
     readRunProgress(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
     terminalRuns(): Promise<readonly ExactRef<"run">[]>;
-    conversation(): Promise<SessionConversation>;
+    conversation(options?: {
+        readonly readOpening?: SessionOpeningReader;
+    }): Promise<SessionConversation>;
     adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void>;
     fork(input: ForkInput): Promise<{
         readonly session: Session;

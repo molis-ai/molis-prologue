@@ -26,7 +26,7 @@ import type {
   StartRunInput,
 } from "../../model/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
-import type { QueuedInput, Run, Session } from "../../session/core/index.js";
+import type { QueuedInput, Run, Session, SessionOpeningReader, SessionOpeningOmission } from "../../session/core/index.js";
 import type { SkillRegistry } from "../../skill/core/index.js";
 import type {
   AcknowledgementTargets,
@@ -86,6 +86,7 @@ export interface AgentLaunch {
   readonly runCompactor: ContextCompactor | undefined;
   readonly input_context: AgentContextOptions | undefined;
   readonly history: "session" | undefined;
+  readonly readOpening: SessionOpeningReader | undefined;
   /** App 说的带不带会话排队里的输入。不给按会话设置。 */
   readonly queuedChoice: AgentRunQueued | undefined;
   readonly subagentOptions: SubagentRunOptions | undefined;
@@ -112,6 +113,7 @@ export interface AgentLaunch {
 
   // ── 幂等提交
   readonly historyMessages: readonly ConversationHistoryMessage[] | undefined;
+  readonly omittedOpenings: readonly SessionOpeningOmission[];
   /** 从会话排队里带进这一跑的那几条（开场即在上下文里）。 */
   readonly carried: readonly QueuedInput[];
   /** 这条会话已知的键：控制面的键表从它起头。 */

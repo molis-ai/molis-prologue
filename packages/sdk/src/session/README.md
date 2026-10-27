@@ -123,3 +123,9 @@ Session 接纳原 preview 后经内部 `purgeSessionWaits(ref, current)` 窄口�
 Agent 开场记账只接收经现钩子处理的调用方原消息；显式 `history: "session"` 仍只记录本轮新 user 输入。自动记忆与其他 ContextPack 材料留在实际执行上下文，不成为 Session 的用户发言；独立起跑仅含 system / assistant 的原接纳规则不变。实际包装与使用回执沿原模型链核算。本规则防止新账继续混入自动材料，不清洗已丢失来源关联的旧 prompt，也不改写原用户或助手历史。
 
 新账的 replay、rewind.view 和恢复事件前缀也随同只呈现调用方开场，不再包含自动日期或其他 ContextPack 材料；这是一项明确的公开读取投影变化。日期仍由 Runtime Context 每轮生成并进入实际模型与循环 recipe，调用方显式 system 原文仍记账。旧账不改写，Session 从未持久保存完整 StartRunInput，恢复也不拿它自动重跑。
+
+## 有原件依据的旧开场投影
+
+App可注入按精确Session/Run读取caller原件的只读窄口；Session只在自身conversation投影内核对可确认的开场，不接受整份替代历史。not-applicable必须有写入路径依据；unavailable、错误或歧义拒绝该次续聊。已批准排除的未知额外开场仍保留原审计，遗漏经本次Run无正文事件可见；原件、peer/steer/carried及事件顺序的边界不可关闭。Session仅给自己消费的acceptInjected开场标现peer来源，不修改实际请求或注入消费。实现不新增槽、配置阈值、格式marker或账本；App提供原件与界面，详见[短合同](../../../../docs/slices/memory-strategy.md#有原件依据的旧开场投影2026-10-27用户已批准)。
+
+公开接线是 `runtime.startAgentRun({ history: "session", readOpening })`；`SessionOpeningReader` 只收精确 Session/Run 引用，返回 `{status:"original",user:string[]}`、`not-applicable` 或 `unavailable`。读取失败统一为 `SESSION_HISTORY_UNAVAILABLE`，不回传原件错误正文。`session.conversation({readOpening})` 返回同一临时投影及可选无正文 `omittedOpenings`；不传 Reader 仍读原账，不代表旧来源已采用。

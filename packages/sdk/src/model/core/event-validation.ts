@@ -39,6 +39,9 @@ const handling = fields({
  */
 const payloads = {
   "model-reported": fields({ model: text }),
+  "history-projected": (value: unknown) => fields({ sourceRun: ref("run"), omitted: v => Number.isSafeInteger(v) && (v as number) >= 0, reason: oneOf("unattributed-opening") })(value)
+    && object(value) && Object.keys(value).every(key => ["type", "sourceRun", "omitted", "reason"].includes(key))
+    && object(value.sourceRun) && Object.keys(value.sourceRun).every(key => ["kind", "id", "revision"].includes(key)),
   prompt: fields({ role: oneOf("system", "user"), text, atMs: number }, {
     steerId: text, source: oneOf("person", "app", "peer"), about: text, key: text, acceptedAtMs: number,
     carried: fields({}, { from: text }),

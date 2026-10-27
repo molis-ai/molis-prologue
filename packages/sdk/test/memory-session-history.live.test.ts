@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createRuntime, isTerminalEventType, type AgentLoop, type AgentStartInput, type ModelEvent,
-  type ModelMessage, type Run, type Session } from "../src/index.js";
+  type ModelMessage, type Run, type Session, type SessionOpeningReader } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -64,8 +64,8 @@ async function fixture(loop?: AgentLoop) {
     return {
       requests, close, get runtime() { return active.runtime; },
       async restart() { await active.runtime.shutdown(); active = await open(); },
-      start(session: Session, messages: readonly ModelMessage[], memory: AgentStartInput["memory"], history?: "session") {
-        return active.runtime.startAgentRun({ session, workspace: "none", ...(history === undefined ? {} : { history }),
+      start(session: Session, messages: readonly ModelMessage[], memory: AgentStartInput["memory"], history?: "session", readOpening?: SessionOpeningReader) {
+        return active.runtime.startAgentRun({ session, workspace: "none", ...(history === undefined ? {} : { history }), ...(readOpening === undefined ? {} : { readOpening }),
           start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef: active.credential.ref, model: "local-script", messages },
           agent: { idempotencyKey: `history-${++sequence}`, mode: "plan", characterRef: active.reader.ref, toolNames: [],
             memory: { recall: true, consumer: "test-agent", currentScene: "coding", scopes: [OWNER], readMode: memory?.skip === true ? "task" : "explicit", ...memory } } });
@@ -146,5 +146,86 @@ it("a custom loop still receives the packed recipe while the Session records onl
     expect(recipe!.length).toBeGreaterThan(1);
     expect(result.events.filter(event => event.type === "prompt").map(event => event.text)).toEqual([FIRST]);
     expect((await session.conversation()).turns[0]!.user.map(message => message.text)).toEqual([FIRST]);
+  } finally { await f.close(); }
+}, 30_000);
+
+
+// A pre-fix ledger shape admitted through the public Session import boundary. Its unknown text is
+// deliberately opaque: the projection must not recognize JSON wrappers or search for Memory text.
+it.each(["purge", "correct"] as const)("an attested old opening omits unknown material after %s and persists a body-free notice", async operation => {
+  const f = await fixture();
+  try {
+    const entry = await f.runtime.memory.write({ ...OWNER, text: MEMORY, origin: "old source" });
+    const session = await f.runtime.sessions.create();
+    const legacy = { kind: "run", id: "legacy-default-opening", revision: 1 } as const;
+    const events: ModelEvent[] = [
+      { type: "prompt", role: "system", text: "old automatic clock", atMs: 1 },
+      { type: "prompt", role: "user", text: MEMORY, atMs: 1 },
+      { type: "prompt", role: "user", text: "LEGITIMATE_BUT_UNATTRIBUTED_OLD_INJECTION", atMs: 1 },
+      { type: "prompt", role: "user", text: FIRST, atMs: 1 },
+      { type: "prompt", role: "user", text: "IDENTIFIED_PEER", atMs: 1, source: "peer" },
+      { type: "memory-recalled", method: "pinned", segmentation: "given", injected: [{ id: entry.ref.id, version: entry.version }], omitted: [], unavailable: [] },
+      { type: "text-delta", text: "OLD_ASSISTANT_BEFORE" },
+      { type: "tool-call", call: { id: "old-read", name: "read", input: { path: "old.txt" } } },
+      { type: "tool-result", callId: "old-read", name: "read", text: "OLD_TOOL_RESULT" },
+      { type: "text-delta", text: "OLD_ASSISTANT_AFTER" }, { type: "completed" },
+    ];
+    await session.adoptRun(legacy, events);
+    const before = JSON.stringify(await session.replay(legacy));
+    if (operation === "purge") await f.runtime.memory.purge(entry.ref, { expectedVersion: entry.version, operationId: "legacy-forget" });
+    else await f.runtime.memory.update(entry.ref, { text: CORRECTED }, { expectedVersion: entry.version, operationId: "legacy-correct" });
+    await f.restart();
+    const reopened = (await f.runtime.sessions.open(session.ref))!;
+    expect(JSON.stringify(await reopened.replay(legacy))).toBe(before);
+    await expect(f.start(reopened, [{ role: "user", text: SECOND }], { skip: true }, "session", async () => ({ status: "unavailable" })))
+      .rejects.toMatchObject({ code: "SESSION_HISTORY_UNAVAILABLE" });
+    expect(f.requests).toHaveLength(0);
+    const readOpening: SessionOpeningReader = async input => {
+      expect(input).toEqual({ sessionRef: session.ref, runRef: legacy });
+      return { status: "original", user: [FIRST] };
+    };
+    const handle = await f.start(reopened, [{ role: "user", text: SECOND }], { skip: true }, "session", readOpening);
+    const result = await terminal(handle.run);
+    expect(result.terminal.type).toBe("completed"); expect(f.requests).toHaveLength(1);
+    const wire = JSON.stringify(f.requests[0]);
+    for (const text of [MEMORY, CORRECTED, "LEGITIMATE_BUT_UNATTRIBUTED_OLD_INJECTION"]) expect(wire).not.toContain(text);
+    for (const text of [FIRST, SECOND, "IDENTIFIED_PEER", "OLD_ASSISTANT_BEFORE", "OLD_TOOL_RESULT", "OLD_ASSISTANT_AFTER"]) expect(wire).toContain(text);
+    expect(wire.indexOf("OLD_ASSISTANT_BEFORE")).toBeLessThan(wire.indexOf("OLD_TOOL_RESULT"));
+    expect(wire.indexOf("OLD_TOOL_RESULT")).toBeLessThan(wire.indexOf("OLD_ASSISTANT_AFTER"));
+    expect(receipt(result.events)).toMatchObject({ status: "response-observed", tokens: 0, references: [] });
+    const notice = { type: "history-projected", sourceRun: legacy, omitted: 2, reason: "unattributed-opening" };
+    expect(result.events.filter(event => event.type === "history-projected")).toEqual([notice]);
+    await f.restart();
+    const final = (await f.runtime.sessions.open(session.ref))!;
+    expect(JSON.stringify(await final.replay(legacy))).toBe(before);
+    expect(await final.replay(handle.run.ref)).toContainEqual(notice);
+    expect((await final.exportPackage()).runs.find(run => run.runId === handle.run.ref.id)!.events).toContainEqual(notice);
+    // No reader remains an unadopted raw view; it must neither rewrite nor silently clean this old ledger.
+    expect((await final.conversation()).turns[0]!.user.some(message => message.text === MEMORY)).toBe(true);
+  } finally { await f.close(); }
+}, 30_000);
+
+it("a newly consumed peer injection survives restart and exact caller matching without an omission", async () => {
+  const f = await fixture();
+  try {
+    const from = await f.runtime.sessions.create(), session = await f.runtime.sessions.create();
+    const envelope = f.runtime.delivery.send({ to: session.ref, from: from.ref, kind: "inject", body: "NEW_PEER_FACT", idempotencyKey: "new-peer" }, (await f.runtime.readClock()).wallTimeMs);
+    f.runtime.delivery.markDelivered(envelope.ref, (await f.runtime.readClock()).wallTimeMs);
+    await f.runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
+    const first = await f.start(session, [{ role: "user", text: FIRST }], { skip: true });
+    expect((await terminal(first.run)).terminal.type).toBe("completed");
+    const opening = (await session.replay(first.run.ref)).filter(event => event.type === "prompt");
+    expect(opening).toEqual([expect.objectContaining({ source: "peer", text: expect.stringContaining("NEW_PEER_FACT") }), expect.objectContaining({ text: FIRST })]);
+    expect(opening[1]).not.toHaveProperty("source");
+    expect(await session.pendingInjections()).toEqual([]);
+    await f.restart();
+    const reopened = (await f.runtime.sessions.open(session.ref))!;
+    const readOpening: SessionOpeningReader = async () => ({ status: "original", user: [FIRST] });
+    expect(await reopened.conversation({ readOpening })).toEqual(await reopened.conversation());
+    const second = await f.start(reopened, [{ role: "user", text: SECOND }], { skip: true }, "session", readOpening);
+    const result = await terminal(second.run);
+    expect(result.terminal.type).toBe("completed"); expect(result.events.some(event => event.type === "history-projected")).toBe(false);
+    expect(JSON.stringify(f.requests[1])).toContain("NEW_PEER_FACT");
+    expect((await reopened.replay(first.run.ref)).filter(event => event.type === "prompt")).toEqual(opening);
   } finally { await f.close(); }
 }, 30_000);
