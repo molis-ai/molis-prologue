@@ -1,6 +1,8 @@
 export {
   type MemoryPromotionLatch,
   createMemoryStore,
+  DEFAULT_MEMORY_MODEL_ORIGIN,
+  type MemoryModelOrigin,
   DEFAULT_MEMORY_READ_CACHE,
   type MemoryReadCacheConfig,
   type MemoryListScopesInput,

@@ -252,3 +252,17 @@ it("App tool deadline ceiling admits long checks without changing existing tool 
     expect(() => resolveModuleConfig({ tool: { maxTimeoutMs: NaN } })).toThrow();
   } finally { await runtime.shutdown(); }
 });
+
+
+describe("memory model source presentation", () => {
+  it("keeps descriptions by default and follows the existing App over pack priority", () => {
+    expect(resolveModuleConfig().memory.modelOrigin).toBe("description");
+    expect(resolveModuleConfig({ memory: { modelOrigin: "label" } }).memory.modelOrigin).toBe("label");
+    expect(resolveModuleConfig({ memory: { modelOrigin: "label" } }, { memory: { modelOrigin: "description" } }).memory.modelOrigin).toBe("description");
+    expect(resolveModuleConfig({ memory: { modelOrigin: "description" } }, { memory: { modelOrigin: "label" } }).memory.modelOrigin).toBe("label");
+  });
+  it.each([null, "", "memory", 1])("rejects unknown mode %s during Runtime assembly", async (modelOrigin) => {
+    await expect(createRuntime({ app: { appId: "memory-origin-config", appVersion: "1.0.0" }, host: createMemoryHost(),
+      config: { memory: { modelOrigin: modelOrigin as never } } })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+  });
+});

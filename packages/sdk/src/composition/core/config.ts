@@ -1,4 +1,4 @@
-import { DEFAULT_MEMORY_PRESET, DEFAULT_MEMORY_READ_CACHE, type MemoryPolicyConfig, type MemoryReadCacheConfig } from "../../memory/core/index.js";
+import { DEFAULT_MEMORY_PRESET, DEFAULT_MEMORY_READ_CACHE, DEFAULT_MEMORY_MODEL_ORIGIN, type MemoryModelOrigin, type MemoryPolicyConfig, type MemoryReadCacheConfig } from "../../memory/core/index.js";
 import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
 import {
   DEFAULT_BREAKER_LIMITS,
@@ -161,6 +161,8 @@ export interface ModuleConfig {
   readonly memory?: Readonly<Partial<MemoryPolicyConfig> & {
     /** 旧自动回复提炼已移除；true 明确报不可用，不转成新 extractor。 */
     extraction?: boolean;
+    /** Model source label only; stored provenance and canonical associations are unchanged. */
+    modelOrigin?: MemoryModelOrigin;
     /** Runtime-wide retained observation bytes; Session packs cannot resize the shared owner. */
     readCache?: Partial<MemoryReadCacheConfig>;
   }>;
@@ -277,7 +279,7 @@ export interface ResolvedConfig {
   readonly waits: WaitLimits;
   readonly source: SourceLimits;
   readonly character: Readonly<{ includeBuiltIns: boolean }>;
-  readonly memory: Readonly<Partial<MemoryPolicyConfig> & { extraction: boolean; readCache: MemoryReadCacheConfig }>;
+  readonly memory: Readonly<Partial<MemoryPolicyConfig> & { extraction: boolean; modelOrigin: MemoryModelOrigin; readCache: MemoryReadCacheConfig }>;
   readonly workspace: Readonly<{ secretPatterns: readonly string[]; leaseWaitMs: number }>;
   readonly model: Readonly<{
     tokenBudget: number | undefined;
@@ -372,7 +374,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   // 默认不带内置人设：内置的是样例，不是产品默认。
   character: Object.freeze({ includeBuiltIns: false }),
   // 默认不自动提炼记忆。
-  memory: Object.freeze({ extraction: false, preset: DEFAULT_MEMORY_PRESET, readCache: DEFAULT_MEMORY_READ_CACHE }),
+  memory: Object.freeze({ extraction: false, modelOrigin: DEFAULT_MEMORY_MODEL_ORIGIN, preset: DEFAULT_MEMORY_PRESET, readCache: DEFAULT_MEMORY_READ_CACHE }),
   // 额外密钥模式默认一条都没有；内置名单不在这里，它不是配置。
   workspace: Object.freeze({
     secretPatterns: Object.freeze([]) as readonly string[],
@@ -454,6 +456,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       source: Object.freeze({ ...resolved.source, ...strip(layer.source) }),
       character: Object.freeze({ ...resolved.character, ...strip(layer.character) }),
       memory: Object.freeze({ ...resolved.memory, ...strip(layer.memory),
+        modelOrigin: memoryModelOrigin(layer.memory?.modelOrigin === undefined ? resolved.memory.modelOrigin : layer.memory.modelOrigin),
         readCache: memoryReadCache(resolved.memory.readCache, layer.memory?.readCache),
         ...(layer.memory?.budgets === undefined ? {} : { budgets: Object.freeze({ ...resolved.memory.budgets, ...strip(layer.memory.budgets) }) }),
         ...(layer.memory?.limits === undefined ? {} : { limits: Object.freeze({ ...resolved.memory.limits, ...strip(layer.memory.limits) }) }),
@@ -539,6 +542,13 @@ function toolTimeout(value: number | undefined): number | undefined {
 
 function inputOriginalLimit(value: number): number {
   if (!Number.isSafeInteger(value) || value < 1) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "session.maxInputOriginalChars must be a positive safe integer.");
+  return value;
+}
+
+function memoryModelOrigin(value: unknown): MemoryModelOrigin {
+  if (value !== "description" && value !== "label") {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "memory.modelOrigin must be description or label.");
+  }
   return value;
 }
 

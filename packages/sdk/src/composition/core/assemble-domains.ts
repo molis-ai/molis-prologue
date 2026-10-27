@@ -76,7 +76,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
   } });
   const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory) => {
-    const { extraction, readCache: _readCache, ...policyConfig } = config;
+    const { extraction, readCache: _readCache, modelOrigin: _modelOrigin, ...policyConfig } = config;
     if (extraction) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy memory extraction is unavailable.");
     if (policyConfig.taxonomy === undefined && (policyConfig.version !== undefined || policyConfig.matrix !== undefined
       || policyConfig.budgets !== undefined || policyConfig.limits !== undefined || policyConfig.keyDomains !== undefined || policyConfig.formation !== undefined

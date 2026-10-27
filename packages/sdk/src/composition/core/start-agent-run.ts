@@ -12,7 +12,7 @@
  *    不再是被闭包共享的局部变量。
  */
 
-import { DEFAULT_MEMORY_POLICY_BUDGETS } from "../../memory/core/index.js";
+import { DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryModelOrigin } from "../../memory/core/index.js";
 import { createRunMemoryExpansion } from "./agent-memory-expansion.js";
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
@@ -133,6 +133,7 @@ async function gatherPersona(input: {
 }
 
 async function gatherMaterial(input: {
+  readonly modelOrigin: MemoryModelOrigin;
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly memory: RunMemoryBinding | undefined;
   readonly receiptId: string;
@@ -412,7 +413,7 @@ async function startAgentRunHere(
    * 的文档都改不了指令，也改不了权限。
    */
   const { mounted: searched, selected } = await gatherMaterial({
-    frozen,
+    frozen, modelOrigin: config.memory.modelOrigin,
     memory: tools.runMemory, receiptId: `memory-${scope.domainId()}`, sessionRef: session.ref, recordMemoryPhase: scope.recordMemoryPhase,
     sources,
     artifacts,
@@ -632,7 +633,7 @@ async function startAgentRunHere(
   let run: Awaited<ReturnType<typeof session.startRun>>;
   try {
     run = await session.startRun(
-      packed,
+      { ...packed, messages: history === "session" ? promptMessages.filter((message) => message.role === "user") : promptMessages },
       (ctx) => driveAgentRun(scope, launch, runCells, ctx),
       carried.length < 1 ? undefined : { carry: carried.map((one) => one.inputId) },
     );
@@ -671,7 +672,7 @@ async function startAgentRunHere(
   return {
     run,
     control: launch.control,
-    memory: createRunMemoryExpansion({ binding: tools.runMemory, context: memoryContext, frozen, appId: identity.app.appId,
+    memory: createRunMemoryExpansion({ modelOrigin: config.memory.modelOrigin, binding: tools.runMemory, context: memoryContext, frozen, appId: identity.app.appId,
       nextId: scope.domainId, isStopped: () => launch.control.shouldStop() }),
     pack: assembledContext.pack,
     todo: launch.todo,

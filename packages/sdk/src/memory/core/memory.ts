@@ -46,6 +46,10 @@ import type { RecallHit, RecallQuery, RecallResult, MemoryContextSelection } fro
 export type { RecallHit, RecallQuery, RecallResult, MemoryRecallReference, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost,
   MemoryContextSelection } from "./memory-recall.js";
 
+/** Model-only source presentation; canonical identity and stored origin stay unchanged. */
+export type MemoryModelOrigin = "description" | "label";
+export const DEFAULT_MEMORY_MODEL_ORIGIN: MemoryModelOrigin = "description";
+
 export interface MemoryContextItem {
   /** Common policy ceiling for these selected entries; count final wrappers before use. */
   readonly budgetTokens?: number;

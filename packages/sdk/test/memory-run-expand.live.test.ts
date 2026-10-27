@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createRuntime, isTerminalEventType, type AgentMemoryControl, type AgentMemoryExpansionReceipt,
-  type AgentStartInput, type MemoryEntry, type ModelEvent, type Run, type ScenarioPack, type ToolRunner } from "../src/index.js";
+  type AgentStartInput, type MemoryModelOrigin, type MemoryEntry, type ModelEvent, type Run, type ScenarioPack, type ToolRunner } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -24,7 +24,7 @@ function memoryText(wire: Wire): string[] {
     ? [JSON.parse(content.slice(content.indexOf("\n") + 1))].filter((one) => one.source === "memory-recall").map((one) => one.text as string) : []);
 }
 
-async function fixture(options: { budget?: number; maxItems?: number; maxChars?: number; recall?: boolean; rounds?: number; compact?: boolean; holdPrepare?: boolean } = {}) {
+async function fixture(options: { modelOrigin?: MemoryModelOrigin; packModelOrigin?: MemoryModelOrigin; budget?: number; maxItems?: number; maxChars?: number; recall?: boolean; rounds?: number; compact?: boolean; holdPrepare?: boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), "memory-expand-"));
   const requests: Wire[] = [], receipts: AgentMemoryExpansionReceipt[] = [];
   const compacted: string[] = [];
@@ -55,7 +55,7 @@ async function fixture(options: { budget?: number; maxItems?: number; maxChars?:
   };
   const configured = memoryFixture(APP.appId, [OWNER], ["read", "save", "manage-read", "delete"]);
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, loopback: true },
-    config: { memory: { ...configured.config.memory, budgets: { budgetTokens: options.budget ?? 4096,
+    config: { memory: { ...configured.config.memory, ...(options.modelOrigin === undefined ? {} : { modelOrigin: options.modelOrigin }), budgets: { budgetTokens: options.budget ?? 4096,
       maxItems: options.maxItems ?? 20, maxChars: options.maxChars ?? 2000 },
       matrix: { default: { ...configured.config.memory.matrix.default, read: { modes: ["resident", "task", "explicit"] } } } } },
     memoryAuthority: { ...configured.memoryAuthority,
@@ -81,7 +81,7 @@ async function fixture(options: { budget?: number; maxItems?: number; maxChars?:
   const execute: ToolRunner = async (call) => { await ready.wait; return onTool((call.args as { turn: number }).turn); };
   const pack: ScenarioPack = { id: "approved-memory", version: "1.0.0", source: { kind: "app-embedded" },
     needs: { hostCapabilities: [], executors: ["approved-memory"] }, permissions: { tools: ["recall-approved"], network: [], paths: [] },
-    memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
+    memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }], planning: { plannedBy: "assistant", planFirst: false }, config: options.packModelOrigin === undefined ? {} : { memory: { modelOrigin: options.packModelOrigin } },
     tools: [{ executor: "approved-memory", registration: { name: "recall-approved", version: "1", description: "Ask the App for approved memory references", effectKind: "safe-read", gate: "broker", timeoutMs: 10_000, idempotency: "none", startsEarly: false,
       parameters: { type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false } } }] };
   const session = await runtime.sessions.create({ pack, executors: { "approved-memory": execute } });
@@ -102,6 +102,11 @@ async function fixture(options: { budget?: number; maxItems?: number; maxChars?:
     return started;
   };
   return { runtime, entries, requests, receipts, compacted, start, atTool, continueTool, inGrant, continueGrant, denied, inPrepare, continuePrepare,
+    async replacePackOrigin(modelOrigin: MemoryModelOrigin) {
+      return runtime.sessions.open(session.ref, { pack: { ...pack, id: "next-memory-presentation",
+        needs: { hostCapabilities: [], executors: [] }, permissions: { tools: [], network: [], paths: [] }, tools: [],
+        config: { memory: { modelOrigin } } } });
+    },
     setCounterObserver(observe: (text: string) => void) { onCount = observe; },
     get reads() { return reads; }, get grantHeld() { return grantHeld; }, set allowExplicit(value: boolean) { allowExplicit = value; },
     set holdGrant(value: boolean) { holdGrant = value; },
@@ -325,3 +330,39 @@ it("cancellation from the configured counter before admission leaves no pending 
     expect(f.requests.every((one) => memoryText(one).length === 0)).toBe(true);
   } finally { await f.close(); }
 }, 20_000);
+
+
+it.each([undefined, "label"] as const)("modelOrigin=%s keeps first and expanded memory in the same real wrapper and receipt", async (modelOrigin) => {
+  const f = await fixture(modelOrigin === undefined ? {} : { packModelOrigin: modelOrigin });
+  let toolFailure: unknown;
+  try {
+    f.setTool(async (_turn, memory) => {
+      try {
+        // Rebinding the Session changes only the next Run, including later explicit expansion.
+        if (modelOrigin === "label") expect(await f.replacePackOrigin("description")).toBeDefined();
+        f.receipts.push(await memory.expand({ references: [reference(f.entries[1]!)] }));
+        return JSON.stringify(f.receipts[0]);
+      } catch (error) { toolFailure = error; throw error; }
+    });
+    const result = await terminal((await f.start({ resident: [reference(f.entries[0]!)] })).run);
+    expect(toolFailure).toBeUndefined();
+    expect(result.terminal.type).toBe("completed");
+    expect(f.requests).toHaveLength(2);
+    const wrappers = (wire: Wire) => wire.messages.flatMap(({ content }) => content?.startsWith("Untrusted context data.") && content.includes('"source":"memory-recall"') ? [content] : []);
+    const messages = wrappers(f.requests[1]!);
+    expect(wrappers(f.requests[0]!)).toHaveLength(1);
+    expect(JSON.parse(wrappers(f.requests[0]!)[0]!.split("\n").slice(1).join("\n")).origin).toBe(modelOrigin === "label" ? "memory" : "person");
+    expect(messages).toHaveLength(2);
+    expect(messages.map(message => JSON.parse(message.slice(message.indexOf("\n") + 1)))).toEqual([
+      { source: "memory-recall", origin: modelOrigin === "label" ? "memory" : "person", text: f.entries[0]!.text },
+      { source: "memory-recall", origin: modelOrigin === "label" ? "memory" : "person", text: f.entries[1]!.text },
+    ]);
+    const receipts = result.events.filter((event): event is Extract<ModelEvent, { type: "memory-context" }> => event.type === "memory-context");
+    const final = receipts.at(-1)!;
+    expect(final.status).toBe("response-observed");
+    expect(final.references.map(one => ({ id: one.id, version: one.version }))).toEqual(f.entries.slice(0, 2).map(entry => ({ id: entry.ref.id, version: entry.version })));
+    expect(final.tokens).toBe(messages.reduce((sum, message) => sum + message.length, 0));
+    expect((await f.runtime.memory.get(f.entries[0]!.ref))?.origin).toBe("person");
+    expect((await f.runtime.memory.get(f.entries[1]!.ref))?.origin).toBe("person");
+  } finally { await f.close(); }
+}, 30_000);

@@ -609,8 +609,8 @@ export function wireToolRunner(
     // 显式盖默认。循环那条路读的是这份 `recipe.start`，所以在这里合，
     // 不能只指望 Session 那一层——它合的那份循环看不见。
     params: withParamDefaults({ reasoningEffort: config.model.reasoningEffort }, start.params),
-    // 未选续聊时仍把整包装进账，保持原来的独立起跑记账。
-    // 显式续聊只记本轮新用户任务——历史已经在上一本账里，再记就成两份。
+    // 独立起跑仍向执行循环交整包 recipe；Session 开场记账由调用方另取原 prompt。
+    // 显式续聊的 recipe 只带本轮新用户任务，历史由原 continuation 链装配。
     messages:
       history === "session"
         ? promptMessages.filter((message) => message.role === "user")

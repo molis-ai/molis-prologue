@@ -1,5 +1,7 @@
 export {
   createMemoryStore,
+  DEFAULT_MEMORY_MODEL_ORIGIN,
+  type MemoryModelOrigin,
   assertMemoryMeta,
   memoryKeywords,
   MEMORY_META_LIMITS,

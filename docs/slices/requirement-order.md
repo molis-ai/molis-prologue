@@ -1,5 +1,7 @@
 # 需求执行顺序
 
+2026-10-27 Memory 消费收束新增[模型用来源展示](memory-strategy.md#模型用记忆来源展示2026-10-27)及[新开场来源修复](memory-strategy.md#新开场记账不吸收自动记忆2026-10-27)：已有公开配置链选择 description/label；Session 仅记录 caller 开场，自动上下文仍进入执行与原回执。两处最小改动完成定向真实 Node/HTTP 验证和独立差异审查；原quality的753项、干净消费者与其余检查通过，PATH遗漏后的Rust两步补验通过，首败与分次边界见短合同。新包Molis消费仍待完成。旧污染账、旧私库采用和1000条性能门仍未关闭，第15段保持 `[~]`，不新增队列或状态账。
+
 2026-10-25 MEM-40 的[离线恢复只读 inspection](memory-strategy.md#mem-40-离线恢复的只读-inspection)与[目标维护装配](memory-strategy.md#mem-40-目标维护装配)完成本地定向工程验证：专用 Node 入口只接现有 owner，不启动普通 Runtime 恢复，固定 Session 原决定与同步当前屏障；原采用清理预览也走纯读入口，未决候选沿同 decoder 阻断采用完成。无全局 registry 导出或第二账本。完整 quality、独立审查与 Molis 全主人接入尚未完成，Memory P0 状态不变。
 
 2026-10-24 M1 采用消费前置按[无正文清理预览](memory-strategy.md#m1-离线采用的无正文清理预览)继续：在已知且获准 scope 中有界发现原 Session missing/purged 的固定 ref、版本与身份，用户确认后仍走现 delete-only 主人；不开放管理正文、不自动清理、不新增存储格式。SDK 定向与其余 Memory 共 42 文件 734 项通过；quality 唯一名称快照遗漏按现生成方式补齐并复核，其余既有有效结果保留，剩余 clean consumer / Rust 与独立安装类型、真实磁盘闭环通过，分次证据及首败见短合同；待独立交付，不据此推进 Memory P0 或 Molis 采用完成。依赖 Session 恢复已由 #98 合入 main `88a89637`，本次无正文发现是另片交付。

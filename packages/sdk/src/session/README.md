@@ -119,3 +119,7 @@ Session recovery inspection 的内部 inspect/terminations 返回 value 与本�
 Session 接纳原 preview 后经内部 `purgeSessionWaits(ref, current)` 窄口要求 Orchestration 清同 Session wait；Runtime 与 Node maintenance 接同一主人。旧 complete 也沿原 preview 对账并重核清理，不能代表旧版本已清 wait。失败保留原决定，资源 close 仍归原工厂；不新增阶段或第二删除核。wait 与 continuation 的实际写/派出复用原 Session lifecycle 和持久屏障；外部回调不在持 Session lane 时等待。临时 Session 的只读状态仍由原 Session 主人提供，missing 不授可用权。硬门不可配置，归档不清等待，业务记录仍归 App。范围及验收见[短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的等待正文与恢复派出2026-10-26)。
 
 旧 wait 的 continuation material 将投递写段交同一 Session lane，并在释放前 drain 原 delivery.flush；acceptInjected 自身写口与 App 回调在 lane 外等待。已 purged 后不得新写派生正文；此前合法交付 envelope 不在本清理范围。异步持久失败不重放，见上述短合同的独审补正。
+
+Agent 开场记账只接收经现钩子处理的调用方原消息；显式 `history: "session"` 仍只记录本轮新 user 输入。自动记忆与其他 ContextPack 材料留在实际执行上下文，不成为 Session 的用户发言；独立起跑仅含 system / assistant 的原接纳规则不变。实际包装与使用回执沿原模型链核算。本规则防止新账继续混入自动材料，不清洗已丢失来源关联的旧 prompt，也不改写原用户或助手历史。
+
+新账的 replay、rewind.view 和恢复事件前缀也随同只呈现调用方开场，不再包含自动日期或其他 ContextPack 材料；这是一项明确的公开读取投影变化。日期仍由 Runtime Context 每轮生成并进入实际模型与循环 recipe，调用方显式 system 原文仍记账。旧账不改写，Session 从未持久保存完整 StartRunInput，恢复也不拿它自动重跑。

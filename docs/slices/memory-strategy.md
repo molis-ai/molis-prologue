@@ -978,3 +978,29 @@ wait 的登记身份在首次 await 前隔离，交付快照不能改变它。bo
 公开只读 `NodeRecoveryInspection.inspectSessionWaits({ref, preview, limit?, cursor?, signal?})` 返回 `{waits: readonly ExactRef<"wait">[], cursor?, exhausted}`；只交同 App、同 Session 的固定身份，不交 reason、note、check 参数。原 Registry 负责行身份与既有分页，原 Session inspection 负责 preview/termination 对账及最终 current。cursor 是 global wait 扫描延续，不自带 ref/preview 绑定、不是完整选集证明；SDK 清理与 App 收集均从 undefined 开始，固定原 ref/preview 并穷尽。不能拿不同 preview 的续页拼成原件证明。App 必须在 SDK 删除前固定并持久化原 wait IDs 和可信业务绑定；此口不授任何 App KV 删除权。已无原 ID 计划的业务副本不能由缺席倒推为完成。
 
 永久屏障、当前授权、CAS、坏行拒绝和原决定恢复不可配置；复用现 Host/Registry 与 checker/CollaborationHost 装配，不新增槽或阈值。App 提供原 preview、页大小、取消与既有权限；删除确认和业务副本计划归 App。允许落点为 Session / Orchestration 原 core、composition 原装配与 Node recovery、公开类型/API 快照及对应 README/需求队列/测试。验收使用真实 Node 非空 wait，覆盖终态/在途 checker、旧 complete、错 App/Session、坏行、撤权/取消、同资源 close 重试、邻居与 archived 保持、两份已复现红例和晚派出零业务副作用；跑原 `pnpm quality`、准确 b544 ratchet、干净包公开入口。独审补正后的源码工程验证通过：原 `pnpm quality` 的 71 文件 748 项、准确 b544 基线 ratchet、公开 API / 文档链接、真实 loopback / 磁盘 / 进程、Rust fmt / clippy 与干净包公开 wait inspection → cold purge → 原决定重试 → 重开无正文；追加 3 个投递与 App wait 影响文件 24 项通过。wait purge 原文件现有 25 项真实 Node 回归，新增 clock/关闭、真实 Host 投递写等待、同步取消后的部分写、注入后迟到回执与 App 回调重入；新增真实首笔 envelope commit 失败后零派出，同进程同 requestKey 再次触发保留原失败、持久写计数不增。原独审 material 红脚本未改，修后返回零 envelope，重开不留 reason；既有误派出反例仍为零 App 调用。此前 e4d27f3 的 5 个 Node 恢复影响文件 108 项未因本次仅 composition 变化重复运行。320144 首笔 envelope commit 失败却派出的 P2 原红保留；四模式公开探针只适配失败等待为 continuation-push 诊断，零派出期望未改，修后全过。原红与独审失败结论保留，补正仍待同一独审复验；正式合并/发布及 Molis 全主人采用未完成，不能据此报告完整 P0 或用户验收完成。
+
+
+## 模型用记忆来源展示（2026-10-27）
+
+真实消费缺口：Molis 纠正 Memory 正文后，canonical ContextItem 的 origin 仍会把包含旧要求的工作标题发给模型；长来源说明也进入真实包装预算。保留原 MemoryEntry.origin、候选、历史和回执，只改变模型上下文投影。复用现 Memory 配置与两处 canonical ContextItem 建立口，不新增槽、格式、状态、来源身份哈希或网络末端改写；origin 本来就不是唯一身份，canonical 区别仍由 ContextItem.memory 负责。
+
+新增 config.memory.modelOrigin: description | label，Memory 模块默认 description；遵循硬边界、组织/项目地板、App、场景包、模块默认的既有配置链，每个 Run 冻结。label 在首次召回和按需展开将本轮 ContextItem.origin 设为固定字符串 memory，text 与 receipt/ref/version 不变。未识别值装配拒绝。原 fit/measure、最终 Host current fence 与 usage 回执仍核实际包装；整理使用这份同源投影，不再从原条目重新拼接人类描述。拒绝/取消/版本变化沿原链，不能借展示配置绕过授权或预算。
+
+硬边界不变；原 recaller 插件可替换性不变；App 选展示模式，终端用户仍由消费 App 原记忆控制决定读写，没有 SDK 界面。修改限定 memory 的默认与已有出口、composition 配置/首次读入/展开及现测试、API 快照和模块说明。验证默认兼容、配置优先级/Run 快照、不同 canonical 身份共用标签仍正确对账、真实包装预算、展开和 compaction、持久原来源不变；以公开干净包和 Molis 实际请求复核。未运行项不得算通过。
+
+此投影只处理仍有结构化关联的记忆。Molis 正常 history=session 续聊重新读取当前 Memory；SDK 旧独立起跑记录的 prompt 若已只剩 role/text，不能解析 JSON 外观来恢复来源或清历史。独立起跑转 session 历史的重放缺口正单独核查，本刀不豁免该首期来源/遗忘验收，也不擅自改用户原话、回答和普通工具历史。
+
+
+## 新开场记账不吸收自动记忆（2026-10-27）
+
+公开真实 Node Host 反例已确认：默认 Agent 起跑把 ContextPack 整包记成 Session prompt，自动记忆随后成为 user；公开 purge 后以 history=session、memory.skip=true 续聊，旧记忆仍进入实际请求，记忆回执却为 0。修复属于本期来源、遗忘与真实 token 对账，不是新的历史功能。正式 Agent 续聊合同要求来源保真与本轮新输入；“default 整包记账”只在旧实现注释，不应为保留它另造标记或账本。
+
+最小修复只改变 composition/start-agent-run.ts 交给 Session.startRun 的 messages：独立起跑使用调用方经现钩子处理的原 promptMessages；显式 session 继续只取本轮 user。保留执行循环接收的 packed recipe、实际模型 ContextPack、最终 Memory 使用回执和预算不变；不改公共类型、不新增来源标记、状态、存储或槽。仅 system / assistant 的独立入口保持原接纳规则，不一律过滤成空数组。已有 Run 审计不删除、不重写。Session 仍是原消息唯一账本主人；App 选择原 history 行为，不能通过配置把 SDK 自动记忆冒充人的输入。
+
+验收通过公开入口和真实 Node Host：独立起跑确实向模型提供当前记忆、会话 prompt 不记自动记忆为人言；随后纠正/遗忘与 skip，再经持久重开和 session 续聊，原用户与助手历史保留，自动记忆不复活，当前实际包装与回执相符。另保留 system-only / assistant-only 接纳、正常显式续聊、工具/补充输入顺序和自定义循环可观察 recipe 的原行为。允许修改原 Session.startRun 装配调用与直接相关测试和说明；不修改 ModelEvent 形状或旧账识别规则。
+
+此修复只防止新写入继续污染。旧无来源关联的整包 prompt 仍是独立未关闭项；Molis 已有按精确 Session/Run 绑定的 attempt.task 可证明调用方原提交，但不自动证明本人原文，也不覆盖无关联、回填子任务及未知额外注入。不得据此全挡旧 Molis 续聊、猜 JSON、把旧原文当新用户指令，或宣称已完成所有旧历史采用。原账继续保留可审查。
+
+新账的 replay、rewind.view 和恢复事件前缀也随同只呈现调用方开场，不再包含自动日期或其他 ContextPack 材料；这是一项明确的公开读取投影变化。日期仍由 Runtime Context 每轮生成并进入实际模型与循环 recipe，调用方显式 system 原文仍记账。旧账不改写，Session 从未持久保存完整 StartRunInput，恢复也不拿它自动重跑。
+
+工程验证（2026-10-27）：来源展示的68项定向检查、新开场7文件24项有效结果及独立差异审查通过。最终源码的原quality完成类型、build、API/ratchet/文档、72文件753项稳定检查及干净安装公开消费者；限定PATH遗漏cargo后明确中断，补全PATH单独执行原fmt/clippy通过。不能写成原命令一次全绿。原首轮多一行冗余注释触发ratchet、两个公开导出快照缺项、rewind原日期期待，以及新夹具初期错误均保留；只去冗余注释、按原生成器同步快照，并在核清公开视野合同后改正期待，未放宽门禁。回退与原Context/压缩日期验证另3文件42项通过，说明日期仍入执行而不伪装成caller历史。全部使用Node24.14与原机器槽，真实Node/loopback、零付费调用。日志为 /private/tmp/molis-memory-sdk-origin-quality-closed-20261027.log、molis-memory-sdk-rust-20261027.log、molis-memory-sdk-rewind-context-20261027.log；完整旧账采用、新包Molis消费和1000条性能门仍待完成。

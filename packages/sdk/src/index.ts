@@ -848,7 +848,7 @@ export type {
   CharacterState,
   FrozenCharacter,
 } from "./character/api/index.js";
-export { assertMemoryMeta, createMemoryStore, MEMORY_META_LIMITS, memoryKeywords } from "./memory/api/index.js";
+export { assertMemoryMeta, createMemoryStore, DEFAULT_MEMORY_MODEL_ORIGIN, MEMORY_META_LIMITS, memoryKeywords } from "./memory/api/index.js";
 export type {
   CandidateBox,
   CandidateDecisionReceipt,
@@ -870,6 +870,7 @@ export type {
   MemoryListScopesInput,
   MemoryReadCacheConfig,
   MemoryContextItem,
+  MemoryModelOrigin,
   MemoryStandaloneBinding,
   MemoryCallerContext,
   MemoryAuthority,

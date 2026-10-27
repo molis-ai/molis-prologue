@@ -54,6 +54,8 @@
 
 ## 可配与可换
 
+`config.memory.modelOrigin` 默认为 `description`，使用原来源描述；App 可选择 `label`，首次召回和按需展开只把本轮模型上下文的 `origin` 设为固定 `memory`。正文、存储来源及 receipt/ref/version 不变；本轮整理沿用同一投影，包装 token 和最终派出回执仍按真实消息计量。配置按既有优先级解析并随 Run 冻结，未知值装配拒绝。它不改写旧文本历史，不将来源标签当成身份或授权。
+
 - **可换执行逻辑：** `vectorRecall` 只覆盖已授权候选的向量排序；`memoryAuthority.authorize(requests)` 由 App 对整批身份投影查询同一份当前许可快照，不能绕过分类、状态、期限和唯一写口。旧 assistant 回复提取及 `memoryPromotion` 自动装配已移除，显式请求失败；持久候选由获准的 App 决定。
 - **首期策略槽：** Runtime 级 `memory-recaller` 已接通异步查询，按需经授权分页/指定引用 reader 读取，返回本次签发的 canonical ref/version；`memory-extractor` 接收可信来源与固定目标槽位，一次产出有界草稿并由 SDK 沿候选唯一写口保存。槽不拥有写库/批准/权限/预算；场景包只声明配置和策略标识，不持久化活对象。
 - **App 配置：** `config.memory` 的分类字典、读写分离矩阵、配方及保留语义，SDK 默认 manual，具体场景词典归 App。有界 recall 执行 maxScanned/maxCandidates/maxItems/maxChars/timeoutMs，Runtime 最终消息路径执行 budgetTokens；形成的资源上限归 `config.memory.formation`。显式配置未装配的策略或尚未接通的晋升、撤销时装配失败。后续能力与验收仍见短合同，不能用接受配置冒充执行。

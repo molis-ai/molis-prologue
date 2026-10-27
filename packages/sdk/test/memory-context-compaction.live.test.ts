@@ -26,7 +26,7 @@ function terminal(run: Run): Promise<{ terminal: ModelEvent; events: ModelEvent[
 }
 
 /** Real disk, tools and HTTP; the local endpoint supplies protocol replies, not model-quality evidence. */
-async function fixture(options: { summary?: string; revokeDuringCompaction?: boolean; budget?: number } = {}) {
+async function fixture(options: { modelOrigin?: "description" | "label"; summary?: string; revokeDuringCompaction?: boolean; budget?: number } = {}) {
   const home = mkdtempSync(join(tmpdir(), "memory-context-compaction-"));
   mkdirSync(join(home, "project"));
   for (let index = 1; index <= 4; index++) {
@@ -74,7 +74,7 @@ async function fixture(options: { summary?: string; revokeDuringCompaction?: boo
     runtime = await createRuntime({
       app: APP, host: createNodeHost({ storageRoot: join(home, "store") }), preset: "local-agent",
       network: { model: true, loopback: true }, posture: { sandbox: "read-only" },
-      config: configured.config, contextTokenCounter: counter,
+      config: { ...configured.config, memory: { ...configured.config.memory, ...(options.modelOrigin === undefined ? {} : { modelOrigin: options.modelOrigin }) } }, contextTokenCounter: counter,
       memoryAuthority: { ...configured.memoryAuthority,
         authorize: async (queries) => allowed && configured.memoryAuthority.authorize(queries),
       },
@@ -110,13 +110,19 @@ async function fixture(options: { summary?: string; revokeDuringCompaction?: boo
   } catch (error) { await close(); throw error; }
 }
 
-it("a compacted memory summary keeps its reference and charges the complete actual HTTP wrapper", async () => {
-  const f = await fixture();
+it.each([undefined, "label"] as const)("modelOrigin=%s keeps compacted memory references and charges the actual HTTP wrapper", async (modelOrigin) => {
+  const f = await fixture(modelOrigin === undefined ? {} : { modelOrigin });
   try {
     const result = await terminal((await f.start()).run);
     expect(result.terminal.type, JSON.stringify(result.terminal)).toBe("completed");
     expect(f.compacted, JSON.stringify(result.terminal)).toHaveLength(2);
     expect(f.compacted[0]!.some((record) => record.text.includes(TEXT))).toBe(true);
+    if (modelOrigin === "label") {
+      expect(JSON.stringify(f.compacted)).not.toContain("approved project convention");
+      expect(JSON.stringify(f.requests)).not.toContain("approved project convention");
+      expect(f.compacted[0]!.some(record => record.origin === "memory")).toBe(true);
+      expect(f.entry.origin).toBe("approved project convention");
+    }
     expect(f.requests).toHaveLength(5);
     const sent = f.requests.at(-1)!;
     const index = sent.messages.findIndex((message) => message.content?.includes(SUMMARY));

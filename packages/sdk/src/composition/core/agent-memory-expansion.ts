@@ -1,6 +1,6 @@
 import { createPrologueError, isPrologueError, validateExactRef } from "../../kernel/core/index.js";
 import { contextItem } from "../../context/core/index.js";
-import { DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryRecallReference } from "../../memory/core/index.js";
+import { DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryModelOrigin, type MemoryRecallReference } from "../../memory/core/index.js";
 import type { AgentMemoryControl, AgentMemoryExpansionReceipt, FrozenStart } from "../../agent/core/index.js";
 import type { RunMemoryBinding, RunMemoryContext } from "./agent-memory-context.js";
 
@@ -17,6 +17,7 @@ function whileActive<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 /** Reads are serialized; only the existing Run context owns admission, history and usage. */
 export function createRunMemoryExpansion(input: {
+  readonly modelOrigin: MemoryModelOrigin;
   readonly binding: RunMemoryBinding | undefined;
   readonly context: RunMemoryContext;
   readonly frozen: FrozenStart;
@@ -49,7 +50,7 @@ export function createRunMemoryExpansion(input: {
     }
     const snapshots = input.binding.captureReads(next.filter((one) => packed.some((entry) => entry.ref.id === one.ref.id)));
     const selected = admission.admit(packed.filter((one) => !previous.some((old) => old.ref.id === one.ref.id)).map((one) => contextItem({
-      source: "memory-recall", text: one.text, origin: one.origin, memory: { receiptId, ref: one.ref, version: one.version },
+      source: "memory-recall", text: one.text, origin: input.modelOrigin === "label" ? "memory" : one.origin, memory: { receiptId, ref: one.ref, version: one.version },
     })), snapshots, Math.min(admission.budgetTokens, ...packed.map((one) => one.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens)), () => assertActive(signal));
     const queued = selected.items.map((item) => ({ ref: item.memory!.ref, version: item.memory!.version }));
     const omitted = next.filter((one) => !queued.some((item) => item.ref.id === one.ref.id)).map(({ ref, version }) => ({ ref, version }));

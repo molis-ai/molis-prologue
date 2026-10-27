@@ -1,6 +1,6 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import {
-  DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryStore, type MemoryReadMode, type MemoryContextItem,
+  DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryModelOrigin, type MemoryStore, type MemoryReadMode, type MemoryContextItem,
   type RecallHit, type RecallResult, type RecallQuery, type MemoryReadSnapshot,
 } from "../../memory/core/index.js";
 import {
@@ -36,6 +36,7 @@ interface MemorySelection {
   readonly choice: MemoryChoice;
 }
 interface MemorySelectionInput {
+  readonly modelOrigin: MemoryModelOrigin;
   readonly frozen: FrozenStart;
   readonly memory: RunMemoryBinding;
   readonly receiptId: string;
@@ -130,7 +131,7 @@ export async function chooseMemory(input: MemorySelectionInput): Promise<Selecte
       budgetTokens = Math.min(budgetTokens, entry.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens);
       seen.add(entry.ref.id);
       const reference = { receiptId: selection.receiptId, ref: entry.ref, version: entry.version };
-      items.push(contextItem({ source: "memory-recall", text: entry.text, origin: entry.origin, memory: reference }));
+      items.push(contextItem({ source: "memory-recall", text: entry.text, origin: input.modelOrigin === "label" ? "memory" : entry.origin, memory: reference }));
       reads.push(Object.freeze({ reference: Object.freeze(reference),
         snapshot: snapshots.find((one) => one.target.ref.id === entry.ref.id && one.readMode === selection.readMode)! }));
       injected.push({ id: entry.ref.id, version: entry.version });
