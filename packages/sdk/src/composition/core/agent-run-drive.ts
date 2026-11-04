@@ -22,6 +22,8 @@ import { exitOutcome } from "./command-outcome.js";
  * （`agent-loop` 槽：这个 Session 选的优先，其次 Runtime 装的，最后内置的），收尾时把控制面落到终态。
  * 它由 `session.startRun` 调用；从这里往外的一切都走 Session 给的 `ctx`，不另开出口。
  */
+type AgentContextPublication = Pick<AgentLaunch, "memoryUsed" | "omittedOpenings">;
+
 export async function driveAgentRun(
   scope: Pick<
     RuntimeScope,
@@ -61,7 +63,6 @@ export async function driveAgentRun(
     | "toolSpecs"
     | "requestTools"
     | "listedToolNames"
-    | "memoryUsed"
     | "memoryContext"
     | "tokenCounter"
     | "opening"
@@ -76,7 +77,7 @@ export async function driveAgentRun(
     | "runSignal"
     | "executor"
     | "packed"
-  >,
+  > & AgentContextPublication,
   runCells: RunCells,
   ctx: Parameters<RunDriver>[0],
 ): Promise<void> {
@@ -88,7 +89,7 @@ export async function driveAgentRun(
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
     continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, requestTools, listedToolNames,
-    memoryUsed, memoryContext, tokenCounter, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
+    memoryContext, tokenCounter, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
     remindedSubagents, parentIntent, runSignal, executor, packed,
   } = launch;
   const began = await scope.runtime.readClock();
@@ -107,8 +108,7 @@ export async function driveAgentRun(
    * 就在这里抛——Run 以失败收场，一个请求都没发。
    */
   if (runCells.collaboration !== undefined) await bindCollaborationRun(boards, runCells.collaboration, ctx.runRef);
-  // 开跑第一件事：说清这一跑带着哪几条记忆（只有引用和版本）。
-  for (const choice of memoryUsed) ctx.emit({ type: "memory-recalled", ...choice });
+  const contextPublication = publishAgentContext(launch, ctx);
   parentIntent.isCancelled = () => ctx.isCancelled();
   parentIntent.onCancel = (listener) => ctx.onCancelRequest(listener);
   const stopParentChildren = ctx.onCancelRequest(() => {
@@ -147,6 +147,7 @@ export async function driveAgentRun(
     });
   });
   try {
+    if (contextPublication !== undefined) await contextPublication;
     if (lineageDepth > 0) {
       const stopHeld = ctx.onCancelRequest(() => childStartBarrier.abort(session.ref.id));
       try {
@@ -544,4 +545,14 @@ function selectAgentExecution(
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory use requires the built-in loop with a verifiable final message projection.");
   }
   return execution;
+}
+
+/** Publish this Run's context references; omission facts must be durable before model dispatch. */
+function publishAgentContext(
+  { memoryUsed, omittedOpenings }: AgentContextPublication,
+  ctx: Pick<Parameters<RunDriver>[0], "emit" | "flushProgress">,
+): Promise<void> | undefined {
+  for (const choice of memoryUsed) ctx.emit({ type: "memory-recalled", ...choice });
+  for (const omission of omittedOpenings) ctx.emit({ type: "history-projected", ...omission });
+  return omittedOpenings.length > 0 ? ctx.flushProgress() : undefined;
 }

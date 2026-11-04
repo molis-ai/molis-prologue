@@ -266,7 +266,9 @@ try {
   await checkInstalledAdoption();
   await checkInstalledPolicyPromotion();
   await checkInstalledSessionWaitRetention();
-  console.log('Installed SDK: boundary rejection, loopback HTTP, classified memory, revoked reads, CAS, business key replacement, management pagination, fixed batch, disable/resume, candidate expiry, trusted sources, decision reconciliation, exact references, custom recall, shared opening budgets and Session wait inspection/retention passed.');
+  await checkInstalledQueueAdmission();
+  await checkInstalledOpeningAndDispatch();
+  console.log('Installed SDK: existing boundaries, queue admission, caller opening projection and final transport dispatch receipts passed.');
 } finally { await runtime?.shutdown(); await new Promise(resolve => server.close(resolve)); }
 
 async function checkInstalledFormation() {
@@ -765,4 +767,62 @@ async function checkInstalledSessionWaitRetention() {
     assert.equal(one.waits.get(wait.ref.id), undefined); assert.equal(await one.sessions.open(session.ref), undefined);
     assert.ok(await one.sessions.open(neighbor.ref));
   } finally { await source?.close(); await maintenance?.close(); await one?.shutdown(); }
+}
+
+
+async function checkInstalledQueueAdmission() {
+  const open = () => createRuntime({ app: { appId: 'quality.queue', appVersion: '1.0.0' }, host: createNodeHost({ storageRoot: join(process.cwd(), 'queue-store') }) });
+  let one = await open();
+  try {
+    const session = await one.sessions.create(), gate = Promise.withResolvers();
+    const request = { key: 'original', sessionRef: session.ref, work: { kind: 'probe', payload: {} }, dueAtMs: Date.now() + 60000 };
+    const pending = one.queue.enqueue(request, { beforeCommit: async () => { await gate.promise; return () => { throw new Error('current admission refused'); }; } });
+    const refusal = assert.rejects(pending, /current admission refused/);
+    assert.equal(one.queue.enqueue(request), pending); assert.equal(one.queue.find(request.key), undefined);
+    gate.resolve(); await refusal; assert.deepEqual(one.queue.list(), []);
+    const accepted = await one.queue.enqueue(request, { beforeCommit: async () => () => {} });
+    await one.shutdown(); one = await open();
+    assert.equal(one.queue.find(request.key).ref.id, accepted.ref.id);
+    assert.equal((await one.queue.enqueue(request)).ref.id, accepted.ref.id);
+  } finally { await one.shutdown(); }
+}
+
+async function checkInstalledOpeningAndDispatch() {
+  let sourceFence;
+  const host = createNodeHost({ storageRoot: join(process.cwd(), 'opening-store'), beforeNetworkDispatch: async () => sourceFence });
+  const one = await createRuntime({ app: { appId: 'quality.opening', appVersion: '1.0.0' }, host,
+    preset: 'local-agent', network: { model: true, loopback: true } });
+  try {
+    const session = await one.sessions.create(), legacy = { kind: 'run', id: 'old-opening', revision: 1 };
+    const events = [{ type: 'prompt', role: 'user', text: 'unattributed old material', atMs: 1 },
+      { type: 'prompt', role: 'user', text: 'original caller', atMs: 1 }, { type: 'completed' }];
+    await session.adoptRun(legacy, events);
+    const credential = await one.credentials.write({ label: 'opening-loopback', secret: { plaintext: new TextEncoder().encode('synthetic') } });
+    const endpoint = `http://127.0.0.1:${server.address().port}/opening`;
+    const started = await one.startAgentRun({ session, workspace: 'none', history: 'session', readOpening: async input => {
+      assert.deepEqual(input, { sessionRef: session.ref, runRef: legacy });
+      return { status: 'original', user: ['original caller'] };
+    }, start: { protocol: 'openai-compatible', endpoint, model: 'scripted', credentialRef: credential.ref,
+      messages: [{ role: 'user', text: 'continue original task' }] },
+    agent: { idempotencyKey: 'clean-opening', mode: 'plan', toolNames: [], memory: { recall: false } } });
+    await new Promise(resolve => started.run.subscribe(event => { if (isTerminalEventType(event.type)) resolve(); }));
+    assert.equal(started.run.state, 'completed');
+    const wire = JSON.stringify(requests.at(-1));
+    assert.ok(wire.includes('original caller')); assert.ok(wire.includes('continue original task'));
+    assert.ok(!wire.includes('unattributed old material'));
+    assert.deepEqual(await session.replay(legacy), events);
+    const notice = { type: 'history-projected', sourceRun: legacy, omitted: 1, reason: 'unattributed-opening' };
+    const replay = await session.replay(started.run.ref);
+    assert.deepEqual(replay.filter(event => event.type === 'prompt').map(event => event.text), ['continue original task']);
+    assert.deepEqual(replay.filter(event => event.type === 'history-projected'), [notice]);
+    assert.deepEqual((await session.exportPackage()).runs.find(run => run.runId === started.run.ref.id).events.filter(event => event.type === 'history-projected'), [notice]);
+    let checks = 0;
+    sourceFence = () => { if (++checks === 2) throw new Error('source withdrawn before transport'); };
+    const before = requests.length;
+    const handle = await host.prepareModelNetwork({ channel: 'model', endpoint, authScheme: 'none', body: new TextEncoder().encode('{}'), timeoutMs: 2000 });
+    await assert.rejects(host.executeModelNetwork({ handle, onFrame() {} }), { code: 'EFFECT_NOT_AUTHORIZED' });
+    assert.equal(checks, 2); assert.equal(requests.length, before);
+    const inspected = await host.inspectModelNetwork(handle);
+    assert.equal(inspected.status, 'failed'); assert.equal(inspected.dispatched, false); assert.equal(inspected.retryable, false);
+  } finally { await one.shutdown(); }
 }

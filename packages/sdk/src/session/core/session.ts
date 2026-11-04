@@ -1,3 +1,4 @@
+import type { SessionOpeningReader } from "./opening.js";
 import { createSessionStateChanges, type createSessionLifecycle } from "./lifecycle.js";
 import { assertSessionPresent, previewSessionPurge, purgeEphemeralSession, purgeSession, snapshotPurgePreview } from "./purge.js";
 import type { ContextCompactor } from "../../context/core/index.js";
@@ -16,8 +17,7 @@ import type { BoundAttachments } from "../../resource/core/index.js";
 import { assertAssembled, type AssembledModules, type ScopedStorage } from "../../runtime/core/index.js";
 import { metadataFrom, SessionAnnotations } from "./annotations.js";
 import {
-  conversationRunRef,
-  projectConversationTurn,
+  readConversation,
   type SessionConversation,
 } from "./conversation.js";
 import {
@@ -176,7 +176,7 @@ export interface Session extends SessionInputs {
    * 终态通知和落盘有时序差：这里等待本 Session **已经开始**的提交。
    * 提交失败、目录里有账却读不出来，都明确失败，不返回假的空历史。
    */
-  conversation(): Promise<SessionConversation>;
+  conversation(options?: { readonly readOpening?: SessionOpeningReader }): Promise<SessionConversation>;
   /** 接一本已终态事件账。分叉和导入用；**不是给业务代码伪造历史的口子**。 */
   adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void>;
   /**
@@ -713,7 +713,7 @@ function makeSession(
           const inputs = carryIds.length > 0 ? await queued.readInputs() : undefined;
           const took = inputs === undefined ? undefined : takeQueued(inputs.records, carryIds, runRef.id, startedAtMs, queued.inputLimits);
           const opening = [
-            ...openingEvents(withInjections.messages, startedAtMs),
+            ...openingEvents(withInjections.messages, startedAtMs, carried.length),
             ...carriedOpening(took?.taken ?? [], startedAtMs),
           ];
           if (!seed.ephemeral) {
@@ -811,7 +811,8 @@ function makeSession(
       });
     },
 
-    async conversation(): Promise<SessionConversation> {
+    async conversation(options?: { readonly readOpening?: SessionOpeningReader }): Promise<SessionConversation> {
+      const readOpening = options?.readOpening;
       return read(async () => {
         assertActive();
         try {
@@ -822,26 +823,7 @@ function makeSession(
             "A session ledger commit failed; history cannot be read as if it were empty.",
           );
         }
-        const turns = [];
-        for (const runId of order) {
-          let events: readonly ModelEvent[];
-          try {
-            events = await this.replay(conversationRunRef(runId));
-          } catch (error) {
-            if (isPrologueError(error) && error.code === "RUN_NOT_REPLAYABLE") {
-              throw createPrologueError(
-                "SESSION_HISTORY_UNAVAILABLE",
-                "A committed run is listed but its ledger cannot be read; history cannot be invented.",
-              );
-            }
-            throw error;
-          }
-          turns.push(projectConversationTurn(conversationRunRef(runId), events));
-        }
-        return Object.freeze({
-          sessionRef: ref,
-          turns: Object.freeze(turns),
-        });
+        return readConversation(ref, order, runRef => this.replay(runRef), readOpening);
       });
     },
 

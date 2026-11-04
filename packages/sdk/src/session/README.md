@@ -119,3 +119,8 @@ Session recovery inspection 的内部 inspect/terminations 返回 value 与本�
 Session 接纳原 preview 后经内部 `purgeSessionWaits(ref, current)` 窄口要求 Orchestration 清同 Session wait；Runtime 与 Node maintenance 接同一主人。旧 complete 也沿原 preview 对账并重核清理，不能代表旧版本已清 wait。失败保留原决定，资源 close 仍归原工厂；不新增阶段或第二删除核。wait 与 continuation 的实际写/派出复用原 Session lifecycle 和持久屏障；外部回调不在持 Session lane 时等待。临时 Session 的只读状态仍由原 Session 主人提供，missing 不授可用权。硬门不可配置，归档不清等待，业务记录仍归 App。范围及验收见[短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的等待正文与恢复派出2026-10-26)。
 
 旧 wait 的 continuation material 将投递写段交同一 Session lane，并在释放前 drain 原 delivery.flush；acceptInjected 自身写口与 App 回调在 lane 外等待。已 purged 后不得新写派生正文；此前合法交付 envelope 不在本清理范围。异步持久失败不重放，见上述短合同的独审补正。
+
+
+## caller 开场与旧历史投影
+
+Agent 只将经原钩子处理的 caller 开场记入 Session；history=session 只记本轮新 user，执行 recipe 仍是完整 Context。App 可按精确 Session/Run 注入只读 SessionOpeningReader，conversation({readOpening}) 与 startAgentRun({history:"session",readOpening}) 共用原主人投影。无原件、错误或歧义拒绝续聊；原件能无歧义对齐时仅排除无身份额外 opening，peer/steer/carried 与原审计不改，遗漏以本次 history-projected 事件落盘后才派发。Reader 在首次等待前固定，不是替代全文历史或授权口。App 选择原件实现和提示，原账保真/明确拒绝不可配置，无新槽或阈值。新事件旧包读不懂，不能删账回退；新 caller-only 视野也不再包含自动日期，实际 Context 日期不变。见 [本地增量合同](../../../../docs/slices/memory-strategy.md#memory-v0-受控入队开场与最终派发2026-11-04本地增量)。

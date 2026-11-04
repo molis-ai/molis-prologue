@@ -154,9 +154,8 @@ describe("按消息回退", () => {
     expect(await onDisk(runtime, rootRef, "a.ts")).toBe("一\n");
     expect(await digestOf(runtime, rootRef, "a.ts")).toBe(plan.files[0]?.restored);
     expect(receipt.restored).toEqual(["a.ts"]);
-    // 日期系统消息留着；用户截点那一条留着；那一刻之后的对话拿掉。
+    // The caller opening stays at the anchor; automatic Context and later conversation are not part of this view.
     expect(receipt.view).toEqual([
-      { role: "system", text: "Today's date on this machine is 2023-11-14." },
       { role: "user", text: "第一轮：改成二" },
     ]);
     expect(receipt.view.some((one) => one.text.includes("第二轮"))).toBe(false);

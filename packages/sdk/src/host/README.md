@@ -105,3 +105,6 @@ For optional network response metadata, supplying `onResponse` opts into status 
 Tauri 的网络完成必须等待正文通道的终止标记，不能把原生 invoke 返回当作所有回调已送达；现有公开 Port 不变。精确边界与验收见 [流完成合同](../../../../docs/slices/tauri-stream-completion.md)。
 
 原子存储的 CAS 在 Host 内覆盖读版本到落盘全段，Node/Native 用 exclusive-create 的逐记录写声明串住真实进程。批次先占全体记录；冲突在任何目标写入前失败。声明只在正常返回时释放，进程崩溃遗留明确冲突/需对账，不按 TTL 抢占未知写；已提交记录仍由原读口检查。App 担保独占（`createNodeHost({ exclusiveOwner: true })`，它握着落盘位置的 OS 锁）时，Host 开起来那一刻清掉上一个死掉的主人留下的声明，记录不动。
+
+
+Node 的 beforeNetworkDispatch 可返回本次同步只读来源 fence，所有等待后与同 handle SDK fence/取消求交，实际 transport 调用前及 CONNECT 等待后再次核对。Host 在真正开始 fetch/request/CONNECT 时登记派发；未开始的拒绝保持 false，已发生 CONNECT/前一跳保持 true，不授新重试。App 注入检查、原 Host 可换，派发真实性不可配置，终端控制归 App。见 [同次派发合同](../../../../docs/slices/network-dispatch-authority.md#同次来源-fence-与真实派发事实2026-11-04)。

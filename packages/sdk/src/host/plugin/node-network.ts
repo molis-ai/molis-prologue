@@ -87,8 +87,12 @@ interface CallRecord {
  * 它们也是 `createNodeHost` 选项的一部分——放在这里，因为只有出网这一段读它们。
  */
 export interface NetworkDispatchOptions {
-  /** Trusted App revocation check after preparation, before every network dispatch (including MCP and redirect hops). Can deny, never bypass Host policy. */
-  readonly beforeNetworkDispatch?: () => void | Promise<void>;
+  /**
+   * Trusted App revocation check before every network dispatch (including MCP and redirect hops).
+   * May return a synchronous, read-only denial fence for that send. It runs after all preparation awaits,
+   * and again after a proxy CONNECT wait; it cannot replace Host/Runtime authorization or cancellation.
+   */
+  readonly beforeNetworkDispatch?: () => void | (() => void) | Promise<void | (() => void)>;
   /** Trusted App revocation check after preparation, immediately before model bytes leave. Can deny, never bypass Host policy. */
   readonly beforeModelDispatch?: () => void | Promise<void>;
   /**
@@ -270,8 +274,9 @@ async function awaitDispatchGuard<T>(work: T | Promise<T>, signal: AbortSignal):
 /** All asynchronous App guards finish before the same-send synchronous authorization fence. */
 async function authorizeDispatch(options: NetworkDispatchOptions, channel: string,
   beforeDispatch: Parameters<ModelNetworkPort["executeModelNetwork"]>[0]["beforeDispatch"], signal: AbortSignal): Promise<() => void> {
+  let appFence: void | (() => void);
   try {
-    if (options.beforeNetworkDispatch) await awaitDispatchGuard(options.beforeNetworkDispatch(), signal);
+    appFence = options.beforeNetworkDispatch === undefined ? undefined : await awaitDispatchGuard(options.beforeNetworkDispatch(), signal);
     if (channel === "model" && options.beforeModelDispatch) await awaitDispatchGuard(options.beforeModelDispatch(), signal);
   } catch (error) {
     // Cancellation/deadline retain their meaning; only an App refusal maps to authorization denied.
@@ -279,6 +284,7 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
     throw dispatchDenied(error);
   }
   signal.throwIfAborted();
+  if (appFence !== undefined && typeof appFence !== "function") throw createPrologueError("HOST_RESPONSE_INVALID", "The App dispatch check returned an invalid fence.");
   const assertCurrent = beforeDispatch === undefined ? undefined : await awaitDispatchGuard(beforeDispatch(), signal);
   if (beforeDispatch !== undefined && typeof assertCurrent !== "function") throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch authorization did not return a fence.");
   return () => {
@@ -288,8 +294,46 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
       void Promise.resolve(checked).catch(() => undefined);
       throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch fence must complete synchronously.");
     }
+    let appChecked: unknown;
+    try { appChecked = appFence?.(); }
+    catch (error) {
+      if (signal.aborted) throw error;
+      throw dispatchDenied(error);
+    }
+    if (appChecked !== null && (typeof appChecked === "object" || typeof appChecked === "function") && "then" in appChecked && typeof appChecked.then === "function") {
+      void Promise.resolve(appChecked).catch(() => undefined);
+      throw createPrologueError("HOST_RESPONSE_INVALID", "The App dispatch fence must complete synchronously.");
+    }
     signal.throwIfAborted();
   };
+}
+
+/** Host-only request headers: the caller's content type and this permit's authentication value. */
+function requestHeaders(extraHeaders: Readonly<Record<string, string>>, authScheme: string, secret: string): Headers {
+  const headers = new Headers(extraHeaders);
+  /*
+   * **JSON 是默认，不是强制。**
+   *
+   * 原来这一句无条件盖上去，于是一个 adapter 在 `extraHeaders` 里
+   * 明写的类型会被**静默丢掉**——它以为自己声明了 multipart，发出
+   * 去的仍然标着 JSON，而对方按标着的那个解。声明了等于什么也不做，
+   * 是这套 SDK 一直在挡的那种。
+   *
+   * 现在只在没人说过的时候填。想发别的类型（改图那条路的
+   * multipart）就自己在 `extraHeaders` 里写清楚。
+   */
+  if (!headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
+  if (authScheme === "x-api-key") {
+    headers.set("x-api-key", secret);
+  } else if (authScheme === "x-goog-api-key") {
+    headers.set("x-goog-api-key", secret);
+  } else if (authScheme === "bearer") {
+    headers.set("authorization", `Bearer ${secret}`);
+  }
+  // `none`：**一个认证头都不加。**
+  return headers;
 }
 
 export class NodeNetwork {
@@ -480,29 +524,7 @@ export class NodeNetwork {
       return "cancelled";
     }
     setStatus("running");
-    const headers = new Headers(record.extraHeaders);
-    /*
-     * **JSON 是默认，不是强制。**
-     *
-     * 原来这一句无条件盖上去，于是一个 adapter 在 `extraHeaders` 里
-     * 明写的类型会被**静默丢掉**——它以为自己声明了 multipart，发出
-     * 去的仍然标着 JSON，而对方按标着的那个解。声明了等于什么也不做，
-     * 是这套 SDK 一直在挡的那种。
-     *
-     * 现在只在没人说过的时候填。想发别的类型（改图那条路的
-     * multipart）就自己在 `extraHeaders` 里写清楚。
-     */
-    if (!headers.has("content-type")) {
-      headers.set("content-type", "application/json");
-    }
-    if (record.authScheme === "x-api-key") {
-      headers.set("x-api-key", secret);
-    } else if (record.authScheme === "x-goog-api-key") {
-      headers.set("x-goog-api-key", secret);
-    } else if (record.authScheme === "bearer") {
-      headers.set("authorization", `Bearer ${secret}`);
-    }
-    // `none`：**一个认证头都不加。**
+    const headers = requestHeaders(record.extraHeaders, record.authScheme, secret);
 
     // 手动跟重定向。自动跟随会把认证头一路带过去——一个 302 就能
     // 把密钥送到别的主机，或把请求引到元数据地址。所以每一跳都
@@ -531,27 +553,29 @@ export class NodeNetwork {
       if (isCancelled()) {
         return "cancelled";
       }
-      /*
-       * **在 `fetch` 之前就翻成「派出了」。**
-       *
-       * 之后任何一种挂法——连接被拒、读到一半断线、进程被杀——都不该
-       * 让引擎以为它没出去过。下面的 `catch` 只在能确定没上线时翻回来。
-       */
+      // A transport refusal is not a dispatch. Earlier redirects or a completed CONNECT remain facts.
+      let dispatchedBeforeSend = record.dispatched;
+      let assertCurrent: () => void;
       try {
-        const assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
+        assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
         assertCurrent();
       } catch (error) {
         if (isCancelled()) return "cancelled";
         setStatus("failed");
         throw error;
       }
-      record.dispatched = true;
       response = await this.deps.outbound
         .send(target.url, {
           method: record.method,
           headers,
           ...(record.method === "GET" ? {} : { body }),
           signal,
+          beforeSend: () => {
+            // Called with no await before fetch/request, and again after CONNECT completes.
+            dispatchedBeforeSend = record.dispatched;
+            assertCurrent();
+            record.dispatched = true;
+          },
         })
         .catch((error: unknown) => {
         if (isCancelled()) {
@@ -562,9 +586,9 @@ export class NodeNetwork {
         // Say which way it failed: "fetch failed" alone does not tell a refused connection from a dropped one.
         if (code && error instanceof Error && !error.message.includes(code)) error.message = `${error.message} (${code})`;
         if (NEVER_LEFT.has(code)) {
-          // 名字没解出来、连接被拒——重发是安全的。
-          record.dispatched = false;
-          record.retryable = true;
+          // Only this attempt is known not to have left; never erase an earlier hop or CONNECT.
+          record.dispatched = dispatchedBeforeSend;
+          record.retryable = !dispatchedBeforeSend;
         } else if (this.options.retryUnansweredModelCalls === true && record.channel === "model" && DROPPED_CONNECTION.has(code)) {
           // No response came back at all: sent again if the App chose so. It may have reached the provider, so it
           // stays "dispatched" (its usage is recorded as unknown), and only the retry policy bounds how often.

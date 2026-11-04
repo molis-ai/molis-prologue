@@ -60,14 +60,16 @@ export function isTerminalEventType(type: string): type is TerminalRunState {
 export function openingEvents(
   messages: StartRunInput["messages"],
   startedAtMs: number,
+  injectedCount = 0,
 ): ModelEvent[] {
   return messages
     .filter((message) => message.role !== "assistant")
-    .map((message) => ({
+    .map((message, index) => ({
       type: "prompt" as const,
       role: message.role as "system" | "user",
       text: message.text,
       atMs: startedAtMs,
+      ...(index < injectedCount ? { source: "peer" as const } : {}),
     }));
 }
 

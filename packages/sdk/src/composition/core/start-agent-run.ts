@@ -192,6 +192,8 @@ export async function runtimeStartAgentRun(
   scope: Parameters<typeof startAgentRunHere>[0],
   startInput: Parameters<Runtime["startAgentRun"]>[0],
 ) {
+  // These two choices belong to the public call, including waits before ordinary admission.
+  const { history, readOpening } = startInput;
   // A session whose run is parked on a question starts nothing until that question is answered: refused before any write.
   const parked = parkedRunCheck({ parked: scope.parkedRuns, effects: scope.effects, boards: scope.boards, readClock: () => scope.runtime.readClock() },
     startInput.session.ref.id);
@@ -200,7 +202,11 @@ export async function runtimeStartAgentRun(
   const claimed = at === undefined ? undefined
     : await scope.continuations.claimAtStart({ binding: at, key: startInput.agent.idempotencyKey, session: startInput.session.ref });
   try {
-    return await startAgentRunHere(scope, startInput, claimed?.revision);
+    const { history: _history, readOpening: _readOpening, ...currentInput } = startInput;
+    return await startAgentRunHere(scope, { ...currentInput,
+      ...(history === undefined ? {} : { history }),
+      ...(readOpening === undefined ? {} : { readOpening }),
+    }, claimed?.revision);
   } catch (error) {
     if (claimed?.own === true && at !== undefined) await scope.continuations.abandonAtStart({ binding: at, revision: claimed.revision }).catch(() => undefined);
     throw error;
@@ -333,7 +339,7 @@ async function startAgentRunHere(
    */
   const { carried, knownKeys } = await resolveQueuedInputs(session, recipe.queuedChoice);
   // freezeStart 已在第一次 await 前复制并冻结引用；历史读取失败仍不消耗幂等键。
-  const conversation = history === "session" ? await session.conversation() : undefined;
+  const conversation = history === "session" ? await session.conversation(recipe.readOpening === undefined ? undefined : { readOpening: recipe.readOpening }) : undefined;
   const historyMessages = conversation === undefined ? undefined : historyFromTurns(conversation.turns);
   // 接着的这段历史里 `find-tools` 交出过形状的，这一跑照样声明：模型在历史里见过、用过它们。
   for (const turn of conversation?.turns ?? []) for (const name of turn.toolsFound ?? []) runCells.foundTools.add(name);
@@ -375,7 +381,7 @@ async function startAgentRunHere(
     async () => resolved,
   );
   const frozen = resolved;
-  const frozenRecipe = Object.assign(recipe, { historyMessages, textMounted, frozen, carried, knownKeys });
+  const frozenRecipe = Object.assign(recipe, { historyMessages, omittedOpenings: conversation?.omittedOpenings ?? [], textMounted, frozen, carried, knownKeys });
 
   // 二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。
   const tools = Object.assign(frozenRecipe, bindAgentTools(scope, frozenRecipe, runCells));
@@ -615,7 +621,7 @@ async function startAgentRunHere(
   let run: Awaited<ReturnType<typeof session.startRun>>;
   try {
     run = await session.startRun(
-      packed,
+      { ...packed, messages: history === "session" ? promptMessages.filter((message) => message.role === "user") : promptMessages },
       (ctx) => driveAgentRun(scope, launch, runCells, ctx),
       carried.length < 1 ? undefined : { carry: carried.map((one) => one.inputId) },
     );

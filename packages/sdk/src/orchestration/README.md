@@ -91,3 +91,8 @@ Node inspection 的 `inspectSessionWaits` 仅返回同 App/Session 的 wait refs
 旧 wait 的 continuation material 将投递写段交同一 Session lane，并在释放前 drain 原 delivery.flush；acceptInjected 自身写口与 App 回调在 lane 外等待。已 purged 后不得新写派生正文；此前合法交付 envelope 不在本清理范围。异步持久失败不重放，见上述短合同的独审补正。
 
 Continuation 的 material 是起跑前置，投递/flush/注入失败沿原 push 或 claimAtStart 返回并停止派出；同请求键保留原失败 Promise，不改错误码、不重放未知写。独立子任务写回的附加物失败语义不变。
+
+
+## 队列首次提交控制
+
+enqueue(input, {signal, beforeCommit}) 的检查只作用本次接纳，不落盘或交给 timer；未确认保存的同 key 共用 Promise，find/list/tick 不可见。未知保存经原 TaskRowStore.get 精确核实并保留身份、输入和真实终态，不能自动重放。无 store 仍先检查，Promise 同步尾检拒绝。App 提供 control、调度参数与当前授权 runner，原 Host/store 可换，未知不重放和未提交不执行不可配置；终端交互归 App，无新槽或阈值。范围、失败、回退和本地验收见 [Memory V0 短合同](../../../../docs/slices/memory-strategy.md#memory-v0-受控入队开场与最终派发2026-11-04本地增量)。

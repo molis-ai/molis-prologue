@@ -260,11 +260,11 @@ export function assembleSessionState(
   // The App's queue takes the App's kinds; the prefix "prologue:" is the Runtime's own (the wait checks run in their own lane).
   const appQueue: LocalQueue = {
     ...localQueue,
-    enqueue: (task) => {
+    enqueue: (task, options) => {
       if (task.work.kind.startsWith(RUNTIME_QUEUE_PREFIX)) {
         return Promise.reject(createPrologueError("QUEUE_KIND_RESERVED", `Queued work kinds starting with "${RUNTIME_QUEUE_PREFIX}" are the Runtime's own.`));
       }
-      return localQueue.enqueue(task);
+      return localQueue.enqueue(task, options);
     },
   };
   /**
