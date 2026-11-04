@@ -841,3 +841,15 @@ wait 的登记身份在首次 await 前隔离，交付快照不能改变它。bo
 验证经共同 build/browser 槽单 worker、零重试：原 tsc --noEmit、pnpm build、public-api、QUALITY_BASE=86ad75e1 quality-ratchet 与文档链接；三主题定向测试 queue/runtime-queue-admission、session-opening/memory-session-history/session-rewind、host-dispatch-fence/host-enterprise-network，及 86ad memory-edit-replay、原 memory-run-expand/context-compaction 相关影响面。公开表面由原生成器同步。原 clean-consumer 与必要的干净安装三能力消费只在临时目录，产物标记 dirty；不跑 Full、付费或真实 Home，不提交/推送/换包。只有改动、失败或未解决疑点才补验，不把历史整套通过继承到新树。
 
 回退：尚无新持久记录时撤本地接线；已接纳 Queue 保留原行/终态，不清库或重放。history-projected 是新增持久 ModelEvent，86ad 旧包不能读取含它的 v2 事件账或导出；不得删事件回退，须保留能读新事件的版本或前向修复。新开场 caller-only 也改变 replay/rewind 的公开视野，日期仍在实际 Context。后续提交/候选包采用要单独审准确源码、包、Molis 接线和此兼容边界。本片不解决所有旧构建采用、跨进程全时线性化、平台差异或最终产品验收。
+
+## Memory V0 C1：可寻址 canonical Context（2026-11-04，本地增量）
+
+沿原 requirement-order 的 Memory 记忆策略队列，不另建队列。真实用途是模型从本 Run 已获准正文取得准确 ID / scope，供 App 的 forget / replaces 寻址；本刀只实现 SDK，App 的 opt-in 与无身份工具回执另片采用。`agent.memory.addressable?: boolean` 缺省 false，开始时校验并冻结；不会增加读取、范围或权限。true 时 task / resident / expand 同一 admission 的 canonical entry 在原不可信 JSON 中携带 `memory: { id, scope }`，只从同 ref/version/readMode 的授权 snapshot 派生 scope，ID 来自 canonical ref。
+
+Context association 可选 `modelIdentity: { scope }` 是本 Run 投影事实，不是授权。Context 同时验证 canonical 注解和完整包装：不可伪造 scope、删注解或将可寻址来源标成 summary / excerpt；只能单源 entry 且文字与 canonical 完全一致。完整身份包装与 JSON 转义计入原 Memory token 额度及每次窗口；字符选择、累计硬额度和不退款不变，不提高默认额度。
+
+Agent 保留这个单源 canonical 数据块，但维持 context-data / preserve=false；既不交给摘要器 older、instructions、retained，也不新增 history 状态或第二身份表。string / excerpts 压缩都保留原块及相对顺序。refresh / retire 与最终 checkReads / 版本 / Node fence 优先，失效时身份和正文整块退出。不能为装下窗口静默删除身份或正文。默认 false 保持原包装及可摘要行为。Session 只持久 caller prompt，新 Run 不从旧 wrapper 或回执重建 canonical 身份。
+
+硬边界是同源、当前授权、完整计量及整块退场；recaller / compactor 仍走现槽，App 按 Run 选择是否启用，用户界面归 App。不开新槽、config、存储、Host / Session 协议或 Memory owner。允许实现为 agent/core/start-input、compaction-history、memory-expansion，context/core/provenance、memory-projection，composition/core/agent-memory-context、agent-memory-expansion；对应三模块 README、原 compaction-retention 合同、直接测试及原生成 API 快照可改。验证：聚焦默认/冻结、canonical 伪造与计量、真实 Node/loopback 的重复额度、压缩后当前 payload 寻址、失效后有效条目继续发送，以及既有取消/发送前围栏和 caller-only Session 路径。SDK 工程验证不代签 App P2、C3 或模型质量。
+
+`expand.omitted` 仍是本次未新增 queued 的历史候选引用，混含 duplicate 和 budget omission；不是返回时可读保证，不能直接作为模型回执。公开 receipt 形状不改，安全 App 投影与完整消费闭环尚待采用。

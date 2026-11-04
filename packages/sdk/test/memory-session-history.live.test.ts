@@ -229,3 +229,31 @@ it("a newly consumed peer injection survives restart and exact caller matching w
     expect((await reopened.replay(first.run.ref)).filter(event => event.type === "prompt")).toEqual(opening);
   } finally { await f.close(); }
 }, 30_000);
+
+
+it("addressable identity stays out of the caller ledger and is not restored by a new Run after restart", async () => {
+  const f = await fixture();
+  try {
+    const entry = await f.runtime.memory.write({ ...OWNER, text: MEMORY, origin: "approved source" });
+    const session = await f.runtime.sessions.create();
+    const first = await terminal((await f.start(session, [{ role: "user", text: FIRST }], { addressable: true, pinned: [entry.ref] })).run);
+    expect(first.terminal.type).toBe("completed");
+    const current = wrappers(f.requests[0]!);
+    expect(current).toHaveLength(1);
+    const object = JSON.parse(current[0]!.slice(current[0]!.indexOf("\n") + 1));
+    expect(object).toMatchObject({ memory: { id: entry.ref.id, scope: "app" }, text: MEMORY });
+    expect(first.events.filter(event => event.type === "prompt").map(event => event.text)).toEqual([FIRST]);
+    const saved = await session.conversation();
+    expect(JSON.stringify(saved)).not.toContain(entry.ref.id);
+    expect(saved.turns[0]!.user.map(message => message.text)).toEqual([FIRST]);
+    await f.restart();
+    const reopened = await f.runtime.sessions.open(session.ref);
+    const second = await terminal((await f.start(reopened!, [{ role: "user", text: SECOND }], { addressable: true, skip: true }, "session")).run);
+    expect(second.terminal.type).toBe("completed");
+    expect(f.requests).toHaveLength(2);
+    expect(wrappers(f.requests[1]!)).toEqual([]);
+    const sent = JSON.stringify(f.requests[1]);
+    expect(sent).not.toContain(entry.ref.id); expect(sent).not.toContain(MEMORY);
+    for (const text of [FIRST, "Reply 1.", SECOND]) expect(sent).toContain(text);
+  } finally { await f.close(); }
+}, 30_000);

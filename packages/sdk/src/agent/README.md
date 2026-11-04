@@ -114,3 +114,7 @@ Agent 通过 Model 窄口保留当前 Run 完整原生响应，并仅向原协�
 Model switches accept a transient synchronous `beforeAccept` callback after asynchronous validation and before queuing the target. Rejection preserves an earlier accepted switch. See [the acceptance contract](../../../../docs/slices/model-switch-acceptance.md).
 
 App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds / goals，复用 MemoryCallerContext 的字段与有界校验。Run 在首个 await 前深快照并计入幂等指纹；模型查询不能改写，子任务只继承父冻结范围并继续服从自身角色，当前授权仍在使用前核验。恢复只沿既有配方回执，详见 [Run 适用事实合同](../../../../docs/slices/memory-strategy.md#s3run-的可信适用事实)。
+
+## 可寻址 Memory 的压缩保留
+
+`agent.memory.addressable` 为按 Run 冻结的 App 选择，默认 false。已验证的可寻址单源 Memory entry 保持不可信 context-data / preserve=false，但在 string / excerpts 压缩中保留原块，不进入摘要器任何输入分区；不新增 history 状态。refresh / retire 优先，失效整块退出，最终发送前门与失败/取消原子性不变。原 Memory 额度不退款，保留块每次继续占窗口；不足明确失败。用户是否启用归 App 界面，compactor 仍可换，身份同源与授权门不可配。见 [C1 短合同](../../../../docs/slices/memory-strategy.md#memory-v0-c1可寻址-canonical-context2026-11-04本地增量)。

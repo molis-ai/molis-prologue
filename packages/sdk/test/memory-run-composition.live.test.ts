@@ -197,3 +197,32 @@ it.each([
     });
   } finally { await f.close(); }
 }, 20_000);
+
+
+it.each([false, true])("freezes addressable=%s through a real asynchronous final authorization wait", async (addressable) => {
+  const f = await fixture({ gate: "grant" });
+  try {
+    const recipe = { resident: [reference(f.entries[0]!)], task: true, addressable };
+    const started = await f.start(recipe), done = settled(started.run);
+    await f.held.entered;
+    recipe.addressable = !addressable;
+    f.held.release();
+    expect((await done).terminal.type).toBe("completed");
+    expect(f.requests).toHaveLength(1);
+    const items = sentMemory(f.requests[0]!);
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      const object = JSON.parse(item.wrapper.slice(item.wrapper.indexOf("\n") + 1));
+      expect(object.memory).toEqual(addressable ? { id: expect.any(String), scope: "app" } : undefined);
+    }
+  } finally { await f.close(); }
+}, 20_000);
+
+it("rejects a nonboolean addressability choice before any Memory IO", async () => {
+  const f = await fixture();
+  try {
+    await expect(f.start({ addressable: "true" as never })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    expect(f.storage).toEqual({ get: 0, list: 0 });
+    expect(f.requests).toEqual([]);
+  } finally { await f.close(); }
+}, 20_000);

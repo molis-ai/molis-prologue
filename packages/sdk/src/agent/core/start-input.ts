@@ -109,6 +109,8 @@ export interface AgentStartInput {
     readonly task?: boolean;
     /** Skip all automatic opening memory, without changing explicit recollection. */
     readonly skip?: boolean;
+    /** Show canonical identity with memory data and retain that entry during this Run. Defaults to false. */
+    readonly addressable?: boolean;
     readonly recall?: boolean;
     readonly write?: boolean;
     readonly pinned?: readonly ExactRef<"memory">[];
@@ -131,13 +133,14 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   readonly resident?: readonly MemoryRecallReference[];
   readonly task?: boolean;
   readonly skip?: boolean;
+  readonly addressable?: boolean;
   readonly pinned?: readonly ExactRef<"memory">[];
   readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
   readonly budgetChars?: number;
     readonly budgetTokens?: number;
 } {
   if (memory === undefined) return {};
-  const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; skip?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number; budgetTokens?: number } = {};
+  const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; skip?: boolean; addressable?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number; budgetTokens?: number } = {};
   const facts = Object.getOwnPropertyDescriptor(memory, "facts");
   if (facts !== undefined) {
     if (!("value" in facts) || !facts.enumerable) throw createPrologueError("AGENT_START_INVALID", "memory.facts must be plain data.");
@@ -148,7 +151,7 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   if (composed && (memory.pinned !== undefined || memory.readMode !== undefined)) {
     throw createPrologueError("AGENT_START_INVALID", "A composed memory recipe cannot also use pinned or readMode.");
   }
-  for (const flag of ["task", "skip"] as const) {
+  for (const flag of ["task", "skip", "addressable"] as const) {
     if (memory[flag] !== undefined) {
       if (typeof memory[flag] !== "boolean") throw createPrologueError("AGENT_START_INVALID", `memory.${flag} must be boolean.`);
       out[flag] = memory[flag];
@@ -299,6 +302,8 @@ export interface FrozenStart {
     readonly task?: boolean;
     /** Skip all automatic opening memory, without changing explicit recollection. */
     readonly skip?: boolean;
+    /** Show canonical identity with memory data and retain that entry during this Run. Defaults to false. */
+    readonly addressable?: boolean;
     readonly policyVersion?: number;
     readonly taxonomyVersion?: number;
     readonly recall: boolean;

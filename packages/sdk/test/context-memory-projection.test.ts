@@ -195,3 +195,35 @@ describe("actual final message measurement", () => {
     expect(() => measure([entry(item)], [item], -1)).toThrow();
   });
 });
+
+
+describe("addressable canonical memory", () => {
+  function addressed() {
+    return contextItem({ source: "memory-recall", origin: "approved", text: 'Use "pnpm".',
+      memory: { receiptId: "private-read", ref: mintRef("memory", "canonical-a"), version: 1,
+        modelIdentity: { scope: "user" } } });
+  }
+  it("pairs canonical identity and body in the fully charged untrusted wrapper", () => {
+    const item = addressed();
+    const text = contextItemMessageText(item);
+    expect(JSON.parse(text.slice(text.indexOf("\n") + 1))).toEqual({ source: "memory-recall", origin: "approved",
+      memory: { id: "canonical-a", scope: "user" }, text: 'Use "pnpm".' });
+    expect(text).not.toContain("private-read");
+    expect(measure([entry(item)], [item]).tokens).toBe(text.length);
+    expect(fitMemoryItems({ items: [item], counter, budgetTokens: text.length - 1 }).items).toEqual([]);
+    expect(fitMemoryItems({ items: [item], counter, budgetTokens: text.length }).tokens).toBe(text.length);
+  });
+  it("rejects changed or removed identity and summary/excerpt transformations", () => {
+    const item = addressed(), original = entry(item);
+    for (const modelIdentity of [undefined, { scope: "project" }]) {
+      const { modelIdentity: _old, ...without } = item.memory!;
+      const source = { ...without, ...(modelIdentity === undefined ? {} : { modelIdentity }) };
+      expect(() => measure([{ ...original, memory: { sources: [source], form: "entry" } }], [item]))
+        .toThrowError(expect.objectContaining({ code: "CONTEXT_SOURCE_MISSING" }));
+    }
+    for (const form of ["summary", "excerpt"] as const) {
+      expect(() => measure([{ ...original, memory: { sources: [item.memory!], form } }], [item]))
+        .toThrowError(expect.objectContaining({ code: "CONTEXT_SOURCE_MISSING" }));
+    }
+  });
+});

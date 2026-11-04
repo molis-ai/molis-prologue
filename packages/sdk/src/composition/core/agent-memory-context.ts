@@ -103,10 +103,14 @@ export async function chooseMemory(input: MemorySelectionInput): Promise<Selecte
       if (entry === undefined || seen.has(entry.ref.id)) continue;
       budgetTokens = Math.min(budgetTokens, entry.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens);
       seen.add(entry.ref.id);
-      const reference = { receiptId: selection.receiptId, ref: entry.ref, version: entry.version };
+      const snapshot = snapshots.find((one) => one.target.ref.id === entry.ref.id
+        && one.target.version === entry.version && one.readMode === selection.readMode);
+      if (snapshot === undefined) throw createPrologueError("CONTEXT_SOURCE_MISSING", "Canonical memory selection is missing its authorized snapshot.");
+      const reference = { receiptId: selection.receiptId, ref: entry.ref, version: entry.version,
+        ...(input.frozen.memory.addressable === true ? { modelIdentity: { scope: snapshot.target.scope } } : {}) };
       items.push(contextItem({ source: "memory-recall", text: entry.text, origin: entry.origin, memory: reference }));
       reads.push(Object.freeze({ reference: Object.freeze(reference),
-        snapshot: snapshots.find((one) => one.target.ref.id === entry.ref.id && one.readMode === selection.readMode)! }));
+        snapshot }));
       injected.push({ id: entry.ref.id, version: entry.version });
     }
     const omitted = selection.hits.filter(({ entry }) => !injected.some((one) => one.id === entry.ref.id && one.version === entry.version))

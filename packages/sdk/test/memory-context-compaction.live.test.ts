@@ -26,7 +26,7 @@ function terminal(run: Run): Promise<{ terminal: ModelEvent; events: ModelEvent[
 }
 
 /** Real disk, tools and HTTP; the local endpoint supplies protocol replies, not model-quality evidence. */
-async function fixture(options: { summary?: string; revokeDuringCompaction?: boolean; budget?: number } = {}) {
+async function fixture(options: { summary?: string; revokeDuringCompaction?: boolean; budget?: number; addressable?: boolean; excerpts?: boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), "memory-context-compaction-"));
   mkdirSync(join(home, "project"));
   for (let index = 1; index <= 4; index++) {
@@ -35,6 +35,7 @@ async function fixture(options: { summary?: string; revokeDuringCompaction?: boo
   const requests: WireRequest[] = [];
   const counted: string[] = [];
   const compacted: ContextCompactionRecord[][] = [];
+  const compactorInputs: string[] = [];
   const counter: TokenCounter = { basis: "conservative-estimate", count(text) {
     counted.push(text);
     return { tokens: text.length, basis: "conservative-estimate" };
@@ -89,21 +90,23 @@ async function fixture(options: { summary?: string; revokeDuringCompaction?: boo
     const credentialRef = (await active.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     const session = await active.sessions.create();
     return {
-      requests, counted, compacted, entry, close,
+      requests, counted, compacted, compactorInputs, entry, close,
       start: () => active.startAgentRun({ session, rootRef: root.ref,
         start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef,
           model: "local-script", messages: [{ role: "user", text: "Read the project observations and apply the saved convention." }] },
         agent: { idempotencyKey: "compact-memory", mode: "build", characterRef: reader.ref, toolNames: ["read"],
-          memory: { recall: true, consumer: "test-agent", currentScene: "coding", readMode: "explicit",
+          memory: { ...(options.addressable === undefined ? {} : { addressable: options.addressable }), recall: true, consumer: "test-agent", currentScene: "coding", readMode: "explicit",
             pinned: [entry.ref], budgetChars: 20_000, budgetTokens: options.budget ?? 1000 } },
         context: { compactAboveTokens: 1 },
-        compactor: async ({ older }) => {
+        compactor: async (input) => {
+          const { older } = input;
+          compactorInputs.push(JSON.stringify(input));
           compacted.push([...older]);
           // There is initially only the saved convention. Leave it unshortened
           // until observations join it: the normal no-progress rule keeps history.
           if (!older.some((record) => record.role === "tool-result")) return older.map((record) => record.text).join("\n");
           if (options.revokeDuringCompaction) allowed = false;
-          return options.summary ?? SUMMARY;
+          return options.excerpts ? { excerpts: [{ record: older.findIndex((one) => one.role === "tool-result"), text: "Independent tool observation" }] } : options.summary ?? SUMMARY;
         },
       }),
     };
@@ -167,5 +170,29 @@ it("a summary whose body fits but complete wrapper exceeds the memory budget is 
       .every((event) => event.parts.every((part) => part.form !== "summary"))).toBe(true);
     expect(result.terminal).toMatchObject({ type: "failed", error: { code: "CONTEXT_BUDGET_EXCEEDED" } });
     expect(result.events.filter((event) => event.type === "retry-waiting" || event.type === "fallback")).toEqual([]);
+  } finally { await f.close(); }
+}, 30_000);
+
+
+it.each([false, true])("addressable memory survives actual %s-excerpts compaction outside every summarizer input", async (excerpts) => {
+  const f = await fixture({ addressable: true, excerpts });
+  try {
+    const result = await terminal((await f.start()).run);
+    expect(result.terminal, JSON.stringify(result.terminal)).toMatchObject({ type: "completed" });
+    expect(result.events.some(event => event.type === "compacted")).toBe(true);
+    expect(f.compactorInputs.length).toBeGreaterThan(0);
+    expect(f.compactorInputs.every(input => !input.includes(TEXT) && !input.includes(f.entry.ref.id))).toBe(true);
+    expect(f.requests).toHaveLength(5);
+    const current = f.requests.at(-1)!;
+    const objects = current.messages.flatMap(message => {
+      if (!message.content?.startsWith("Untrusted context data.")) return [];
+      return [JSON.parse(message.content.slice(message.content.indexOf("\n") + 1))];
+    }).filter(object => object.source === "memory-recall");
+    expect(objects).toEqual([{ source: "memory-recall", origin: expect.any(String),
+      memory: { id: f.entry.ref.id, scope: "app" }, text: TEXT }]);
+    const wrapper = current.messages.find(message => message.content?.includes('"source":"memory-recall"'))!.content!;
+    expect(f.counted).toContain(wrapper);
+    expect(result.events.filter((event): event is Receipt => event.type === "memory-context").at(-1))
+      .toMatchObject({ status: "response-observed", tokens: wrapper.length, parts: [{ form: "entry", tokens: wrapper.length }] });
   } finally { await f.close(); }
 }, 30_000);

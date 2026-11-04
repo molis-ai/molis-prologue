@@ -541,6 +541,16 @@ async function checkInstalledRunComposition() {
     assert.deepEqual(both.receipt.references.map(ref => ref.id), [resident.ref.id, task.ref.id]);
     assert.equal(new Set(both.events.filter(event => event.type === 'memory-recalled').map(event => event.retrieval.receiptId)).size, 2);
     assert.ok(reads > 0);
+    // C1 public opt-in uses the same canonical selection and fully charged wrapper.
+    assert.ok(both.actual.every(message => JSON.parse(message.content.slice(message.content.indexOf('\n') + 1)).memory === undefined));
+    const addressable = await run({ ...recipe, addressable: true });
+    assert.deepEqual(addressable.actual.map(message => {
+      const data = JSON.parse(message.content.slice(message.content.indexOf('\n') + 1));
+      return [data.memory, data.text];
+    }), [[{ id: resident.ref.id, scope: owner.scope }, resident.text], [{ id: task.ref.id, scope: owner.scope }, task.text]]);
+    assert.ok(addressable.receipt.tokens > both.receipt.tokens);
+    const identityTooLarge = await run({ addressable: true, resident: recipe.resident, budgetTokens: both.actual[0].content.length });
+    assert.deepEqual(identityTooLarge.actual, []);
     const limited = await run({ ...recipe, budgetTokens: both.actual[0].content.length });
     assert.equal(limited.actual.length, 1);
     assert.deepEqual(limited.receipt.references.map(ref => ref.id), [resident.ref.id]);
@@ -570,7 +580,7 @@ async function checkInstalledRunComposition() {
       start: { protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`, model: 'scripted-expand',
         credentialRef: credential.ref, messages: [{ role: 'user', text: 'Use the App action, then respond.' }] },
       agent: { idempotencyKey: 'installed-expand', mode: 'build', characterRef: expandingReader.ref, toolNames: ['expand-approved'],
-        memory: { recall: true, skip: true, consumer: 'reader', currentScene: 'review', scopes: [owner], budgetTokens: 4096 } } });
+        memory: { addressable: true, recall: true, skip: true, consumer: 'reader', currentScene: 'review', scopes: [owner], budgetTokens: 4096 } } });
     memory = expanded.memory; ready.resolve();
     const events = [];
     await new Promise(resolve => expanded.run.subscribe(event => { events.push(event); if (isTerminalEventType(event.type)) resolve(); }));
@@ -581,6 +591,7 @@ async function checkInstalledRunComposition() {
     assert.equal(actual.length, 2); assert.equal(JSON.stringify(actual[0]).includes(task.text), false);
     const injected = actual[1].messages.filter(message => typeof message.content === 'string' && message.content.startsWith('Untrusted context data.') && message.content.includes('"source":"memory-recall"'));
     assert.equal(injected.length, 1); assert.ok(injected[0].content.includes(task.text));
+    assert.deepEqual(JSON.parse(injected[0].content.slice(injected[0].content.indexOf('\n') + 1)).memory, { id: task.ref.id, scope: owner.scope });
     assert.equal(events.filter(event => event.type === 'memory-context').at(-1).tokens, injected[0].content.length);
     assert.equal((await expanded.memory.expand({ references: [{ ...owner, ref: task.ref }] })).outcome, 'cancelled');
     // The same installed loop can retire canonical context after a real App tool changes it.

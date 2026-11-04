@@ -48,9 +48,14 @@ export function createRunMemoryExpansion(input: {
       throw createPrologueError("CONTEXT_BUDGET_EXCEEDED", "The current memory payload allowance is below this Run's admitted payload.");
     }
     const snapshots = input.binding.captureReads(next.filter((one) => packed.some((entry) => entry.ref.id === one.ref.id)));
-    const selected = admission.admit(packed.filter((one) => !previous.some((old) => old.ref.id === one.ref.id)).map((one) => contextItem({
-      source: "memory-recall", text: one.text, origin: one.origin, memory: { receiptId, ref: one.ref, version: one.version },
-    })), snapshots, Math.min(admission.budgetTokens, ...packed.map((one) => one.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens)), () => assertActive(signal));
+    const selected = admission.admit(packed.filter((one) => !previous.some((old) => old.ref.id === one.ref.id)).map((one) => {
+      const snapshot = snapshots.find((read) => read.target.ref.id === one.ref.id
+        && read.target.version === one.version && read.readMode === "explicit");
+      if (snapshot === undefined) throw createPrologueError("CONTEXT_SOURCE_MISSING", "Canonical memory expansion is missing its authorized snapshot.");
+      return contextItem({ source: "memory-recall", text: one.text, origin: one.origin,
+        memory: { receiptId, ref: one.ref, version: one.version,
+          ...(input.frozen.memory.addressable === true ? { modelIdentity: { scope: snapshot.target.scope } } : {}) } });
+    }), snapshots, Math.min(admission.budgetTokens, ...packed.map((one) => one.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens)), () => assertActive(signal));
     const queued = selected.items.map((item) => ({ ref: item.memory!.ref, version: item.memory!.version }));
     const omitted = next.filter((one) => !queued.some((item) => item.ref.id === one.ref.id)).map(({ ref, version }) => ({ ref, version }));
     const receipt = Object.freeze<AgentMemoryExpansionReceipt>({ receiptId, outcome: queued.length > 0 ? "queued" : "none", queued: Object.freeze(queued), omitted: Object.freeze(omitted),
