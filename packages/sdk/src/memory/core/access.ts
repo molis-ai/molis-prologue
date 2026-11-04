@@ -351,7 +351,9 @@ export function createMemoryAccess(input: {
         || request.target.ref.kind !== "memory" || (!request.target.paused && !request.target.disabled))) denied();
       if (renewing && (context!.purpose !== "management" || request.action !== "save"
         || request.target.ref.kind !== "memory" || request.before === undefined || deactivating || committed)) denied();
-      if (committed && request.action !== "accept" && request.action !== "promote") denied();
+      // Formal edits enter only after their owner matches the complete persisted last operation.
+      if (committed && request.action !== "accept" && request.action !== "promote"
+        && !(request.action === "save" && context!.purpose === "management" && request.target.ref.kind === "memory" && request.before === undefined)) denied();
       if (context!.purpose === "task" && request.action !== "read" && request.action !== "propose") denied();
       if (request.target.ref.kind === "memory-candidate" && request.action === "read") denied();
       if (request.before !== undefined && (request.before.scope !== request.target.scope || request.before.owner !== request.target.owner

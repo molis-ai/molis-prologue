@@ -407,6 +407,22 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 允许文件为 `memory/core/memory.ts`、该目录下按完整职责确有必要的内部文件、`candidates.ts` / `export.ts` 的现役调用适配、`runtime/core/registry-store.ts` 的形状及一致读取窄口，以及对应现有/新增行为测试。装配、公开 barrel、API 快照由统筹单独接线。本片定向测试以 `--maxWorkers=2` 运行，包含真实 Node Host 的双进程观察屏障、提交前后取消、重启补交和 Registry 读写屏障；不调用模型、不操作真实 Home。统筹负责完整构建、独立复核和本片提交/PR；执行位不自行提交，避免混入其他切片。
 
+### S1 已提交人工修改的到期后确认
+
+**2026-11-04 短合同。** 消费 App 人工改类的 `setMeta` 及正文/适用条件/分类组合修改、历史恢复的 `update` 已在 SDK 提交，而 App Ledger 失败；跨期限重启后原请求须能核验原提交以补账。沿上方最后操作恢复和写入与召回的统一修改门修补，不新增公开查询/回执 API、持久 shape、历史表、锁或第二写主人。
+
+仅正式唯一写口重读当前 canonical 条目，并确认持久 lastOperation 的 operationId、expectedVersion、命令种类及完整规范输入都匹配，才能使用内部 committed 检查返回原结果，豁免条目后来到期这一条件；真实 Host 提交后丢回执也以同一证明确认，不重发目标写。不得用 version+1、App 自报成功或相同分类推断提交。当前 management/save 授权、分类/来源与保留策略、scope/owner/namespace、业务 key 覆盖门、Session 与最终同步撤权仍检查。相同 ID 改正文、出处、meta、批准或适用条件拒绝；后继修改冲突，删除/清除不复活。新提交及未提交请求仍执行当前期限门；create、replace、renew 不纳入，普通读取不因此恢复，取消不将已提交事实伪称回滚。
+
+原请求匹配与丢 Host 回执确认这两个返回出口，在最后一次异步授权后还须复用 MemoryRecords 已观察版本检查；同一主人通过公开读取已观察到后继更新、墓碑或清除时，拒绝旧结果。只检查既有观察，不新增持久读取、授权重试循环、全局锁或跨 Runtime 原子快照承诺；当前授权和原取消语义保持。
+
+硬边界为原操作证明、当前授权、单一写主人及 Host CAS；复用现 Host/authority，不新增槽或配置阈值。App 提供完整原决定、当前许可并拥有 Ledger；用户确认与重试入口仍归 App。允许修改 `memory/core/memory-mutations.ts`、`memory/core/access.ts`、模块 README、本节及 `packages/sdk/test/memory-edit-replay.live.test.ts`。回滚仅撤去这两命令的内部接线，无存储迁移；不改 vendor、App 锁文件、性能实现或质量门。
+
+验证使用公开 Runtime/Node 与非空临时磁盘，固定 Node 24.14.0 / pnpm 11.9.0。两个命令均先证明“真实提交、调用方 Ledger 故障、shutdown、跨 TTL 重开、同请求回原版本且零新写”的反例，再验证 Host 提交后丢回执、未提交到期、输入变更、后继/删除、当前授权与最后等待撤权、调用身份及 Session 失效；实际落盘状态保持，任务读取仍拒绝过期条目。经统一 machine-slot 串行运行 `pnpm exec vitest run packages/sdk/test/memory-edit-replay.live.test.ts --maxWorkers=1` 和相关 mutation/state/candidate-expiry/final-authority 回归，再做类型、build、公开 API/结构及干净包公开消费者检查；不运行 Full、付费模型或真实 Home。本地 SDK 工程结果不等于 Molis 已采用或 B1 产品验收，原 App 故障断言保留。
+
+本片局部工程证据（2026-11-04）：准确 `ccafbb74` 基底上，两命令的跨 TTL 重启与 Host 已提交丢回执共 4 条反例先报 `MEMORY_SCOPE_DENIED`，修补后通过；定向 7 文件 143 项通过，补齐取消对照后本片文件 34/34，零跳过。最终类型、当前源码 build、公开 API、相同基底棘轮、文档链接与现役结构通过。独立临时消费者离线安装本树 tgz，只从 `@prologue/sdk` / `@prologue/sdk/node` 调用，两个命令均证明原结果、零再次提交、撤权及新到期修改拒绝。取消不伪装回滚：新写入前 abort 零提交，已提交且获准的原操作即使 signal 已 abort 仍返回既有事实。没有运行 Full、付费模型、真实 Home 或 Molis 换包后的完整产品旅程，不标 App 已采用、B1 产品完成或用户验收。
+
+**同日独审后的必要修正。** 上述初版证据没有覆盖最后授权等待期间的已观察状态：另一真实 Runtime 已提交删除，原主人公开 get 已观察到删除，原重放仍可能返回旧正文；初版 tgz 不作为采用候选。两命令、两个返回出口、后继更新/删除/清除的 12 条真实交错反例先全部失败，再沿原 assertCurrent 修补后通过；不把取消当作已提交回滚。最终同树定向 7 文件 157 项、类型/build/API/精确基底棘轮/文档通过。重新构建打包并独立离线安装后，原两命令恢复消费者和独审删除交错均通过，后者返回 `MEMORY_NOT_ACCEPTED` 且零再次提交。该修正仍待原独审复核，不扩大到未观察变化的跨 Runtime 原子快照或 Molis 产品验收。
+
 ### S1 第二片：分类由 App 定义，所有入口服从同一授权
 
 本片依赖第一片的版本/CAS/恢复合同。独立可观察结果是：App 可保存并按自己定义的场景、类型和生命周期读写记忆；Coding 与助理使用方的并行调用不串权限；撤销 grant、停用分类、到期和 Session 暂停后，后续读取或尚未派发的写入被阻止。现有关键词/字符上限继续如实标示，**不宣称已完成 S3 的扫描预算、token 预算或最终回执**。先通过本片公开入口验收，再交付形成与读取扩展。

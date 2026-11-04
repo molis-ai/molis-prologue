@@ -60,6 +60,10 @@
 
 稳定语义由 [写入与召回](../../../../docs/product/requirements/modules/memory/write-recall.md) 和 [提炼](../../../../docs/product/requirements/modules/memory/extract.md) 拥有。命令/事件、状态、窄口、失败/取消/恢复与采用边界冻结在 [首期短合同](../../../../docs/slices/memory-strategy.md)。修改与候选决定必填 operationId / expectedVersion；Registry 保留持久 shape / at 并校验索引与正文同版。`bindMemory` 绑定可信调用上下文，共用写主人和队列；查询、候选、导入导出与提交重查同一授权。查询与上下文打包为异步；getMany 供跨范围导出与 Run 使用前复核同一集合，最终判断后检查已观察版本，不把跨主人观察宣称为原子事务。Run 配置冻结而撤权、删除、期限和 Session 状态在当前使用前检查。完整形成质量、上下文与晋升闭环仍依后续切片，不因此宣称首期完成。
 
+`setMeta` / `update` 已提交但消费 App 补账失败时，原请求可在条目后来到期后确认同一结果。仅当唯一写主人证明当前 canonical 条目的持久 lastOperation 完整匹配原 operationId、expectedVersion、命令及规范输入时，复用已提交检查豁免到期；不再写库、不续期、不恢复召回。当前 management/save、分类/来源/保留策略、命名空间、业务 key 覆盖许可、Session 与最终授权仍须成立；改请求、后继版本、删除与未提交到期仍拒绝。普通创建、replace、renew 不获得此例外。App 历史账归 App，具体边界及验证见[已提交人工修改短合同](../../../../docs/slices/memory-strategy.md#s1-已提交人工修改的到期后确认)。
+
+已提交人工修改的原请求重放与丢 Host 回执确认，在最后一次异步授权之后还须通过原 MemoryRecords 的已观察版本检查；同一主人已观察到后继版本、墓碑或清除时，不返回旧结果。该检查不新增 I/O，也不承诺未观察变化的跨 Runtime 原子快照。
+
 ## 业务 key
 
 App 声明单值域并通过矩阵分别许可创建与覆盖。write 的 append 保留操作幂等键，reject/replace 使用独立业务 key；同 key 绑定稳定 ref，替换以旧 version/operationId 沿现役唯一写主人和 Host CAS 生效。scope/owner/namespace/domain/key 不可迁移，分类不改变身份；update/setMeta/候选 settleInto 不能绕覆盖门。短摘要只用于满足 Host 寻址长度，完整身份持久核对；删除不复用 key，不新增历史或控制表。具体接口、形状和工程验收见 [业务 key 短合同](../../../../docs/slices/memory-strategy.md#s1-第三片业务-key-的单值创建与条件替换)。
