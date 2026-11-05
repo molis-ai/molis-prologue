@@ -722,8 +722,10 @@ MemoryPurgeOptions
 MemoryPurgePreviewInput
 MemoryPurgePreviewItem
 MemoryPurgePreviewPage
+MemoryReadFallback
 MemoryReadMode
 MemoryReadOptions
+MemoryRecallAttempt
 MemoryRecallAuthorizationRequest
 MemoryRecallCost
 MemoryRecaller
@@ -1290,7 +1292,9 @@ createHeadlessHost
 createNodeHost
 HeadlessHost
 HeadlessHostOptions
+NodeHost
 NodeHostOptions
+NodeRecoveryCloseFailure
 NodeRecoveryInspection
 NodeRecoveryInspectionInput
 NodeRecoveryMaintenance
@@ -6100,6 +6104,12 @@ export interface HeadlessHostOptions extends NodeHostOptions {
     readonly credentials?: Readonly<Record<string, string>>;
 }
 
+host/plugin/node-indexed-records.d.ts :: NodeRecoveryCloseFailure
+export interface NodeRecoveryCloseFailure extends PrologueError {
+    readonly code: "STORAGE_RECONCILE_REQUIRED";
+    close(): Promise<void>;
+}
+
 host/plugin/node-network.d.ts :: NetworkDispatchOptions
 export interface NetworkDispatchOptions {
     readonly beforeNetworkDispatch?: () => void | (() => void) | Promise<void | (() => void)>;
@@ -6128,7 +6138,12 @@ host/plugin/node-storage-verification.d.ts :: verifyNodeStorageContents
 export declare function verifyNodeStorageContents(options: NodeStorageVerificationOptions): Promise<void>;
 
 host/plugin/node.d.ts :: createNodeHost
-export declare function createNodeHost(options?: NodeHostOptions): PrologueHost;
+export declare function createNodeHost(options?: NodeHostOptions): NodeHost;
+
+host/plugin/node.d.ts :: NodeHost
+export interface NodeHost extends PrologueHost {
+    closeStorage(): Promise<void>;
+}
 
 host/plugin/node.d.ts :: NodeHostOptions
 export interface NodeHostOptions extends NetworkDispatchOptions {
@@ -7434,6 +7449,14 @@ export interface MemoryScanCost {
 memory/core/memory-recall.d.ts :: MemoryContextSelection
 export type MemoryContextSelection = Pick<RecallResult, "hits" | "readMode">;
 
+memory/core/memory-recall.d.ts :: MemoryRecallAttempt
+export interface MemoryRecallAttempt {
+    readonly algorithm: string;
+    readonly outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
+    readonly fallbackFrom?: string;
+    readonly errorCode?: string;
+}
+
 memory/core/memory-recall.d.ts :: MemoryRecallCost
 export interface MemoryRecallCost {
     readonly recallerCalls: number;
@@ -7497,6 +7520,7 @@ export interface RecallQuery {
 memory/core/memory-recall.d.ts :: RecallResult
 export interface RecallResult {
     readonly receiptId: string;
+    readonly attempts: readonly MemoryRecallAttempt[];
     readonly outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
     readonly readMode: MemoryReadMode;
     readonly hits: readonly RecallHit[];
@@ -7983,6 +8007,7 @@ export interface MemoryPolicyRecipe {
         modes?: readonly MemoryReadMode[];
         unclassifiedModes?: readonly Exclude<MemoryReadMode, "resident">[];
         algorithm?: string;
+        fallback?: MemoryReadFallback;
         visible?: MemoryClassFilter;
     }>;
     readonly write?: Readonly<{
@@ -8016,6 +8041,12 @@ export interface MemoryPolicySelector {
 
 memory/core/policy.d.ts :: MemoryPreset
 export type MemoryPreset = "off" | "manual" | "reviewed" | "assisted";
+
+memory/core/policy.d.ts :: MemoryReadFallback
+export type MemoryReadFallback = false | Readonly<{
+    algorithm: "keyword";
+    on: readonly ("unavailable" | "failed")[];
+}>;
 
 memory/core/policy.d.ts :: MemoryReadMode
 export type MemoryReadMode = "explicit" | "task" | "resident";
@@ -8926,6 +8957,29 @@ export type ModelEvent = Readonly<{
         receiptId: string;
         outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
         errorCode?: string;
+        attempts?: readonly Readonly<{
+            algorithm: string;
+            outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
+            fallbackFrom?: string;
+            errorCode?: string;
+        }>[];
+        cost?: Readonly<{
+            recallerCalls: number;
+            recallerUsage?: Readonly<{
+                inputTokens?: number;
+                outputTokens?: number;
+                cachedInputTokens?: number;
+            }>;
+            directoryEntries: number | "unknown";
+            directoryEnumerations: number | "unknown";
+            directoryTraversal: "full" | "bounded" | "unknown";
+            metadataReads: number | "unknown";
+            bodyReads: number | "unknown";
+            recordsScanned: number | "unknown";
+            candidatesExposed: number;
+            elapsedMs: number;
+            complete: boolean;
+        }>;
     }>;
     method: "pinned" | "recall";
     segmentation: "given" | "cjk-bigram";

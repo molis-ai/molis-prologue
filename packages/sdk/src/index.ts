@@ -892,7 +892,7 @@ export type {
   MemoryClassFilter,
   MemoryPolicySelector,
   MemoryPolicyBudgets,
-  MemoryPolicyRecipe,
+  MemoryPolicyRecipe, MemoryReadFallback,
   MemoryPolicyRow,
   MemoryPolicyLimits,
   MemoryPolicyConfig,
@@ -905,7 +905,7 @@ export type {
   RecallHit,
   RecallQuery,
   RecallResult,
-  MemoryRecallReference, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost, MemoryContextSelection,
+  MemoryRecallReference, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost, MemoryRecallAttempt, MemoryContextSelection,
   VectorBackend, MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage,
 } from "./memory/api/index.js";
 export { BUILT_IN_ARTIFACT_TYPES, createArtifactRegistry } from "./artifact/api/index.js";

@@ -206,7 +206,7 @@ Agent 仅移除带 SDK memory.sources 的整条 history 消息；摘要或摘录
 
 查询必填 receiptId 与 scopes，携 readMode、text/keywords、分类和 namespace 收窄、已使用 ref/version、较小 limits 与 signal；替换旧单 scope/limit/atMs 形状，不留无界兼容入口。skip 只允许自动 task 意图；explicit+skip 拒绝。结果返回 ready/none/skip/unavailable/failed/timeout/cancelled、当前 canonical hits、策略版本、停止原因与真实成本，尚不报告 tokens 或 injected。toContextItems 只收 hits/readMode，仍重读授权当前版本；其字符预算不冒充 token 预算。
 
-Agent 的 scopes 读取改为一次多范围 recall，receiptId 由 Runtime 生成。现有 `memory-recalled` 事件可带 `retrieval: { receiptId, outcome, errorCode? }`，只报告检索结果，不携正文或存储成本；pinned 仍经过 get/toContextItems，未执行 recall 时不伪造 retrieval。当前 Agent 将后端 failed/timeout/unavailable 作为可缺省的记忆上下文继续主任务，取消以及权限/版本错误仍明确失败，不悄悄换另一检索策略。该事件在 Provider 请求前发出，旧 injected/omitted 仅表示当时 Context 打包结果，不能作为实际网络派发或最终 token 使用的凭据；S3-B/C 再完成结构化关联与终态结算。
+Agent 的 scopes 读取改为一次多范围 recall，receiptId 由 Runtime 生成。现有 `memory-recalled` 事件可带 `retrieval: { receiptId, outcome, errorCode? }`；后续 S3-C4 增加有界 attempts 和按当前诊断授权脱敏的 cost，均不携正文；pinned 仍经过 get/toContextItems，未执行 recall 时不伪造 retrieval。当前 Agent 将后端 failed/timeout/unavailable 作为可缺省的记忆上下文继续主任务，取消以及权限/版本错误仍明确失败，不悄悄换另一检索策略。该事件在 Provider 请求前发出，旧 injected/omitted 仅表示当时 Context 打包结果，不能作为实际网络派发或最终 token 使用的凭据；S3-B/C 再完成结构化关联与终态结算。
 
 App 在可信 MemoryAuthority 上提供 authorizeRecall，对本次 scope/filter/readMode 先许可；缺失即 unavailable 且零查询，拒绝即 scope denied 且零查询。返回前复核一次范围许可，沿既有整批条目许可、生命周期与同步已观察版本 fence 收口；不用无限复核模拟跨主人原子事务。查询不能替换绑定的 app/consumer/scene/session 或 facts（plugins/objectKinds/goals）。结构化 appliesWhen 与当前可信事实、Host 时间求交；自然语言 task 仅参与相关性，不作等值硬过滤。
 
@@ -876,3 +876,49 @@ Agent 保留这个单源 canonical 数据块，但维持 context-data / preserve
 验证依赖：先完整 BLOB / 同长同版同 counter 裸改写 / root 与 DB 替换 / hot journal 零写 / close；再公共 Host CAS、混合普通回滚和未知、原 key live 材料去正文及重开；再 scope、list 两轮/最终撤权、maxScanned 1/200 与维护整页；最后原 build、公开干净包消费者。准确直接命令随实际 diff 收束，所有目录由 mkdtemp 新建；本片直接用例及索引包消费者零网络/模型，原 clean-consumer 仅 loopback 合成协议、零真实/付费模型；不跑 Full、bench、规模/参数扫描、不用真实 Home。原构建槽协调后运行。无法满足原不变量时保留失败并停止本候选，不改布局/降门。禁止提交、push/merge/发布或替换现用 SDK。
 
 冻结结果（本地未提交）：Node 24.14/macOS 上本片 Host、Memory、整库验真用例及原明确影响面通过；原 14 文件兼容/结构批与最后 7 文件影响面批保留原断言和时限。原 build、生成 API 校验、相对 `7155836f` 的原 ratchet、文档链接和 diffcheck 通过，未提高旧门槛。原 clean-consumer 及新 `fixtures/memory-indexed-consumer.mjs` 均消费实际打包并离线安装的公开入口；新消费者重开后按原合同 hydrate 原 scope，再精确读取，验证撤权、两 kind 冷清理材料和完整归档零写。真实反例与首次失败保留在本次临时实现报告中；独审提出的地址突变、schema、WAL、缺席文件、格式冻结和非法持久 ID 均已修正并定向复核。性能收益、Linux/Windows/Tauri、Molis 采用、真实 Home、产品实操及用户验收仍未验证。
+
+### S3-C4：显式 keyword 备用
+
+本刀补齐读取窗口表的显式 fallback，复用 Memory/Context 的既有 Contract。范围限一个 keyword 备用，不增加槽、存储、索引、第二窗口、子 deadline 或跨调用缓存。允许修改现 policy/recall/plugin/reader、事件公开类型和转发、对应测试与 API 快照。
+
+`read.fallback?: false | { algorithm: "keyword"; on: readonly ("unavailable" | "failed")[] }` 严格 shape，on 非空无重复。省略继承 default，显式 false 关闭；同候选多行算法仍不得冲突，备用 false 优先/on 交集，restriction 只可缩小。主算法须明确且非 keyword。只有内置 vector 缺后端且有效许可 unavailable 可以装配；未装/关闭 custom 仍零调用拒绝。
+
+普通 callback 失败或明确 unavailable 仅在主端口永久关闭、读取无失败/未结束且共享窗口仍开时备用一次。插件吞读取错误不能抹去失败。总 timeout/cancel、权限/版本/非法输出/Host 时钟存储故障不备用。已取得 canonical 候选在 maxCandidates 内保留。追加扫描许可对本查询同主算法仍可能适用的配方保守取交，false/on 空交集不得借另一行开启；不同算法不交。无法证明追加许可时，无已取候选就原失败零新增 I/O；已有且逐项允许的前缀可 keyword，并明确 algorithm-stop，后续 native 分支也不得重开扫描。这是有界前缀结果，不宣称完整召回。获准追加才沿原游标及剩余额度继续，不重扫/不重领预算；分类各自求许可，任一已启动组不可恢复则整次失败无半份正文。引用/resident 不走备用。排序后仍统一重读、当前 query grant、逐项授权、version 和实际派发门。
+
+`RecallResult.attempts` 有界记录 algorithm/outcome/fallbackFrom/errorCode；by 记录真正命中方式，vectorised 仍表示实际调用。memory-recalled.retrieval 转发安全 attempts 与脱敏 cost，一个 receiptId 串联 Context 与最终发送。主调用已耗读取与 usage 不丢失；失败/中断而未知成本时 complete=false。正常成功的 complete 保留原物理 I/O 完整性语义，未报告 usage 字段仍为未知。硬边界不可配，主策略插件沿原槽，App 配触发，用户界面归 App。
+
+正常/失败/取消/恢复验收沿公开 Runtime/NodeHost 的 policy、recaller、bounded-recall 与一份 Context/Agent 文件：缺 vector 正控、默认拒绝、custom 未安装零调用；先读后失败共用游标/额度和旧端口关闭；矩阵求交/否决/冻结；撤权/改版/删除/超时/取消/读取失败吞错或 pending/伪结果不借备用通过。Context 核完整包装 token、同 receiptId、事件成本。原单 worker/no-file-parallelism，原超时断言不放宽；真实打包消费者另行确认。无付费/Full/换 App 包/真实 Home。工程结果不等于 App 采用或 V0 用户验收。
+
+### Memory V0：indexed 与显式备用的单一候选整合
+
+本片只在干净7918的新树叠加已独审的S3-C4增量，不改变两份能力的合同、存储或策略。真实调用链仍为MemoryRecall → 同一RecallReader/RecallWindow → Registry observation → Node indexed Host；Memory保留候选/许可/预算/成本和最终canonical主人，Host保留完整字节、当前观察及失败封闭。追加冲突只保留双方README/短合同/出口；API快照最终由原工具生成。
+
+最小组合验收使用新合成indexed-v1目录：主策略先读后失败时原候选/游标/剩余额度和真实成本不丢失；缺vector显式备用与默认/未装custom拒绝；宽前缀/窄filter及native分支共享保守停止；真实observation的page/capture/refresh屏障下撤权/改版/删除/读取失败、pending/吞错/取消/timeout不借备用通过；一条loopback Context路径核完整包装预算和同receiptId。不能用文件布局的list/get计数代替indexed I/O。验证沿原单worker/时限，不复制全部双格式矩阵，不跑Full/规模测量/付费/真实Home。独立能力既有绿色不当作组合已验；I1/I2未冻结前不取其实现，最终build/API和包消费者待根调度。
+
+## MEM-40 索引冷恢复采用前置（2026-11-05，独立后继本地合同）
+
+本刀从准确干净 `7918e515d7f02c0a6a7d0e54588ac61d46e2819d` 创建独立后继；原27文件提交、715、App已采用包及keyword备用树保持不变，不提交或换包。实际问题是Molis保存完整Home原件前必须读取同root的Session终止事实，Memory hot journal却在cold inspection打开时挡住它；另有已获准关闭故障注入证明，indexed局部连接关闭两次失败后，公开maintenance.close仍能虚报结束。后者是注入的原合同失败分支，不是已证实的原生Node自然故障。
+
+**I1，已核准实施。** 沿原Node只读inspection，把两个完整App Memory kind的mount推迟到首次实际Memory get/list/readSecure。格式仍在首次await之前固定且校验；Session/Wait/App非SDK kind读取不挂Memory、不查Memory表、不写恢复。真正进入Memory时仍走原root/DB/sidecar围栏、完整字节和授权；hot journal/WAL/坏封套拒绝、源零写。不改变完整verifyNodeStorageContents的整库检查，也不让App省略format、提前写恢复或以空结果代替原Session事实。Runtime与可写maintenance保持原Memory挂载时点。
+
+**I2，factory与公开close方案已获统筹核准。** 原NodeIndexedRecords只持有一个未确认关闭的DatabaseSync；业务失败后句柄仍失效，显式close封住业务并尝试关闭原连接，失败不丢引用、再次close只收尾同对象。cold factory从获得资源开始负责失败清理：如果初始化失败且清理也未确认，以标准STORAGE_RECONCILE_REQUIRED错误附非枚举close():Promise<void>交回唯一清理能力，公开NodeRecoveryCloseFailure类型；不返回Runtime/读写/密钥/路径/原生连接。App保留原owner与journal，只有显式close成功后才能移动材料或释放owner；不重开factory。初始化失败但清理成功仍抛原错误。
+
+已返回的inspection/maintenance.close失败也附相同NodeRecoveryCloseFailure能力，保持与原handle完全相同的close回调，使局部finally退出后仍能明确收尾。二者都不能无条件释放App owner，不能将错误换码后继续raw rollback。Molis需在原restore控制面保留该能力直至显式收尾成功；这项跨仓接线另外独占实施，本SDK不代App移动文件、释放锁或写journal。
+
+整库verifyNodeStorageContents遵守同一收尾合同：NodeStorageInspection构造期间首次kind扫描已获得的连接由构造者负责，已交回reader后的读取由verifier负责；两处异常都先清理同一原资源，仅未确认关闭时附同一个受限close能力。统一类型与错误构造归原NodeIndexedRecords所在Host文件，composition单向引用，不新建异常平台或改变整库扫描、逐条认证与零写顺序。
+
+硬边界为零隐式恢复、原owner、逐条权限、未知关闭不得成功、关闭后业务永久拒绝；可替换实现仍是原Node Host，不新增slot或阈值。App提供原格式、范围、原决定和同步当前屏障；用户的恢复/收尾决定仍归App。无全局连接表、第二恢复日志、缓存、后台恢复或旧库转换。
+
+允许路径：现composition/plugin/node-recovery-inspection.ts、node-recovery-maintenance.ts，Host的node-indexed-records.ts、node-storage-inspection.ts、node-storage-verification.ts及必要node-storage-reader.ts；I2异常类型仅从现node.ts公开；对应Host/composition README、本合同、public-api.snapshot.txt与现真实Node indexed/recovery直接测试。验证仅Node24.14新建合成目录、零模型：正常/坏DB但无sidecar/真实子进程崩溃hot journal下同Session事实对照；Memory首访问的真实拒绝与目录字节不变、格式固定与撤权；close前故障、close后报错、并发close、同句柄重试、factory失败及整库核验构造/已交接reader两断点的唯一收尾。保留原红例和时限，构建协调后串行，禁止Full、规模采集、付费、提交及换包。通过仅支持指定工程路径，Molis完整Home采用仍须其原生产恢复链。
+
+### I2 普通 Node Host 存储收尾增量（2026-11-05，已核准）
+
+真实公开反例证明普通indexed读取失败留下未确认连接时，Runtime.shutdown只结束Runtime，不关闭Host；已有库createRuntime的ready失败也可能发生在Runtime返回之前。App如果此时归还原排他owner，会丢失连接归属。保留上述13文件冻结候选，本增量在其独立后继仅为NodeHost增加closeStorage():Promise<void>，createNodeHost返回公开NodeHost extends PrologueHost；不改变通用Runtime.shutdown、Host合同或IPC。
+
+调用者必须先停止所有共用此Host的Runtime和App I/O，再显式closeStorage。成功仅证明该Host原Node存储资源结束，可以在其余业务也已停止后提前归还原排他owner；不代表恢复、核验成功，不销毁Host其他服务，不允许重新使用已结束的indexed存储。exclusiveOwner前提仍是原进程寿命内保持OS排他锁，或上述停止与存储收尾全部成功后才归还。普通文件I/O没有持续native连接，不为本刀引入一般Host生命周期。
+
+实现复用原NodeStorage.closeIndexed与唯一未确认连接，关闭失败沿NodeRecoveryCloseFailure交回同一closeStorage能力；并发、重复与显式重试只收尾同对象，不重开数据库或重放业务。硬边界、可换Host、App选格式与原owner保证均不变，无新增slot/阈值/全局表/持久日志。Molis只在原Node装配获得host后立即登记现onFailureClose，在createRuntime之前取得收尾归属；正常路径先停止原业务和Runtime，成功closeStorage后原relinquish才能归还owner。初始化失败沿原反向cleanup与可重试Promise处理，不新增App错误或清理平台。
+
+空状态也遵守结束语义：原NodeStorageReader.closeIndexed先封住后续mount，即便此前尚未挂载Memory；再收尾已存在的原连接。重复close仍能重试，不扩到普通文件I/O或新的Host生命周期。
+
+本增量允许Host的node.ts/node-storage-reader.ts、现src/node.ts公开类型、Host README/本合同和现host-indexed-storage.live.test.ts；App仅原prologue-node.ts与现owner/初始化清理直接测试。源码公开入口验证正常关闭、首次Runtime前关闭的零写拒绝、未知读取/ready失败后同Host收尾、并发与重复close、失败后业务永久封闭和原Runtime.shutdown边界；App实际包验证原owner外部排他与初始化/正常关闭重试。最终组合统一build/API与实际包，不单独多轮build、提交、换包、Full或规模采集。

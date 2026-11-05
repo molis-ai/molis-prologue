@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, openSync, readSync, realpathSync, type BigIntStats } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment } from "../core/storage-contract.js";
 import { assertStoredEnvelope, type StoredEnvelope } from "./node-storage-reader.js";
 
@@ -11,13 +11,22 @@ const RECORDS_TABLE = "CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,
 const reconcile = () => createPrologueError("STORAGE_RECONCILE_REQUIRED", "The indexed store needs authorized writable reconciliation before further use.");
 const conflict = () => createPrologueError("STORAGE_CONFLICT", "The indexed store identity changed.");
 const same = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino && a.mode === b.mode;
+/** Only same-resource cleanup survives a failed recovery close; no business capability is returned. */
+export interface NodeRecoveryCloseFailure extends PrologueError {
+  readonly code: "STORAGE_RECONCILE_REQUIRED";
+  close(): Promise<void>;
+}
+export function recoveryCloseFailure(close: () => Promise<void>): NodeRecoveryCloseFailure {
+  const error = createPrologueError("STORAGE_RECONCILE_REQUIRED", "Recovery resources still require explicit closure.");
+  return Object.defineProperty(error, "close", { value: close }) as NodeRecoveryCloseFailure;
+}
 export interface IndexedTransaction {
   read(kind: string, id: string): StoredEnvelope | undefined;
   write(kind: string, id: string, envelope: StoredEnvelope): void;
   remove(kind: string, id: string): void;
 }
 
-/** One fixed physical format. No connection, statement or SQLite pager crosses an await. */
+/** One fixed physical format. Normal I/O closes synchronously; an unconfirmed close retains only the original connection for cleanup. */
 export class NodeIndexedRecords {
   readonly path: string;
   private readonly root: string;
@@ -25,6 +34,7 @@ export class NodeIndexedRecords {
   private identity: BigIntStats | undefined;
   private failed = false;
   private closed = false;
+  private connection: DatabaseSync | undefined;
   private readonly kinds = new Set<string>();
 
   constructor(private readonly originalRoot: string, private readonly writable: boolean, private readonly current: () => void = () => {}) {
@@ -53,7 +63,21 @@ export class NodeIndexedRecords {
   owns(kind: string): boolean { return this.kinds.has(kind); }
   invalidate(): void { this.failed = true; }
   assertReadable(): void { this.fence(); }
-  close(): void { this.closed = true; }
+  close(): void { this.closed = true; this.closeConnection(); }
+
+  private closeConnection(): void {
+    const db = this.connection;
+    if (db === undefined) return;
+    try {
+      if (db.isOpen) db.close();
+      if (db.isOpen) throw reconcile();
+      this.connection = undefined;
+    } catch {
+      this.failed = true;
+      if (!db.isOpen) this.connection = undefined;
+      throw reconcile();
+    }
+  }
 
   private fileIdentity(): BigIntStats | undefined {
     const held = lstatSync(this.path, { bigint: true, throwIfNoEntry: false });
@@ -94,9 +118,10 @@ export class NodeIndexedRecords {
     finally { if (fd !== undefined) { try { closeSync(fd); } catch { this.failed = true; throw reconcile(); } } }
   }
   private open(readOnly: boolean): DatabaseSync {
+    if (this.connection !== undefined) throw reconcile();
     this.deleteHeader(readOnly);
     const uri = pathToFileURL(this.path); uri.searchParams.set("cache", "private"); uri.searchParams.set("mode", readOnly ? "ro" : this.identity === undefined ? "rwc" : "rw");
-    return new DatabaseSync(uri.href, { readOnly, allowExtension: false, timeout: 0 });
+    return this.connection = new DatabaseSync(uri.href, { readOnly, allowExtension: false, timeout: 0 });
   }
   private schema(db: DatabaseSync): void {
     const mode = db.prepare("PRAGMA journal_mode").get()?.journal_mode;
@@ -127,11 +152,11 @@ export class NodeIndexedRecords {
     this.fence(true);
     let db: DatabaseSync | undefined;
     try {
-      db = this.open(false); this.configure(db); db.close(); db = undefined;
+      db = this.open(false); this.configure(db); this.closeConnection(); db = undefined;
       this.fence(); this.sync(); this.fence();
     } catch {
       this.failed = true;
-      try { db?.close(); } catch { /* Keep the handle unusable. */ }
+      try { this.closeConnection(); } catch { /* The same connection remains available only to explicit close. */ }
       throw reconcile();
     }
   }
@@ -142,10 +167,10 @@ export class NodeIndexedRecords {
     try {
       db = this.open(true); db.exec("BEGIN"); this.schema(db); this.fence();
       result = work(db);
-      db.close(); db = undefined; this.fence();
+      this.closeConnection(); db = undefined; this.fence();
       return result;
     } catch (error) {
-      try { db?.close(); } catch { this.failed = true; throw reconcile(); }
+      try { this.closeConnection(); } catch { this.failed = true; throw reconcile(); }
       if (isPrologueError(error)) throw error;
       throw reconcile();
     }
@@ -224,17 +249,17 @@ export class NodeIndexedRecords {
         remove: (kind, id) => { this.address(kind, id); this.fence(true); held.prepare("DELETE FROM records WHERE kind=? AND id=?").run(kind, id); },
       };
       result = work(tx); this.fence(true); attempted = true; db.exec("COMMIT"); committed = true;
-      db.close(); db = undefined; this.fence(); this.sync(); this.fence();
+      this.closeConnection(); db = undefined; this.fence(); this.sync(); this.fence();
       return result;
     } catch (error) {
       let rolledBack = !attempted;
       try {
         if (db?.isTransaction) { db.exec("ROLLBACK"); rolledBack = true; }
         else if (attempted) rolledBack = false;
-        db?.close(); db = undefined;
+        this.closeConnection(); db = undefined;
         if (committed || !rolledBack) throw reconcile();
         this.fence(); compensate(); this.fence();
-      } catch { this.failed = true; try { db?.close(); } catch { /* Unconfirmed close remains unknown. */ } throw reconcile(); }
+      } catch { this.failed = true; try { this.closeConnection(); } catch { /* Explicit close retains this connection. */ } throw reconcile(); }
       if (isPrologueError(error)) throw error;
       throw reconcile();
     }

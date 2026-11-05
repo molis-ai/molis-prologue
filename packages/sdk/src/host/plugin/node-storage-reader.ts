@@ -122,10 +122,12 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
   private key: Buffer | undefined;
 
   protected indexed: NodeIndexedRecords | undefined;
+  private indexedClosed = false;
   constructor(protected readonly root: string, private readonly access?: NodeStorageReadAccess,
     private readonly indexedOptions?: { readonly writable: boolean }) {}
 
   mountMemory(kinds: readonly [string, string]): void {
+    if (this.indexedClosed) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "This Node storage has ended and cannot be mounted again.");
     if (this.indexedOptions === undefined) {
       if (existsSync(join(this.root, "records.sqlite"))) throw createPrologueError("STORAGE_UNAVAILABLE", "This store requires an explicit supported indexed format.");
       return;
@@ -133,7 +135,7 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
     this.indexed ??= new NodeIndexedRecords(this.root, this.indexedOptions.writable, () => { this.access?.secretKey(); });
     this.indexed.mount(kinds);
   }
-  closeIndexed(): void { this.indexed?.close(); }
+  closeIndexed(): void { this.indexedClosed = true; this.indexed?.close(); }
   storageFiles(kind: string, id: string): readonly string[] {
     if (this.indexed?.owns(kind)) return this.indexed.material(kind, id);
     return this.read(kind, id) === undefined ? [] : [`records/${assertStorageSegment(kind, "kind")}/${assertStorageSegment(id, "id")}.json`];

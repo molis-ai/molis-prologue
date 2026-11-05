@@ -49,7 +49,7 @@ export { type MemoryCallerContext, type MemoryAuthority, type MemoryAuthorizatio
   type MemorySessionState, type MemoryPreset, type MemoryPolicyAction, type MemoryReadMode,
   type MemoryFormationTrigger, type MemoryRetentionMode, type MemoryApprovalRequirement,
   type MemoryCategoryValue, type MemoryCategory, type MemoryTaxonomy, type MemoryClassification,
-  type MemoryClassFilter, type MemoryPolicySelector, type MemoryPolicyBudgets, type MemoryPolicyRecipe,
+  type MemoryClassFilter, type MemoryPolicySelector, type MemoryPolicyBudgets, type MemoryPolicyRecipe, type MemoryReadFallback,
   type MemoryPolicyRow, type MemoryPolicyLimits, type MemoryPolicyConfig } from "../core/index.js";
 export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,
   type MemoryBatchMutation, type MemoryBatchItem, type MemoryPreviewInput, type MemoryBatchPreview,
@@ -67,3 +67,5 @@ export type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupItem, MemoryAdopt
 export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "../core/index.js";
 
 export type { MemoryPurgeCoverageInput, MemoryPurgeCoveragePage, MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "../core/index.js";
+
+export type { MemoryRecallAttempt } from "../core/index.js";

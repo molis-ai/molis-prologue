@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
 import { freezeMemoryValue, type MemoryEntry } from "./memory-record.js";
 import type { MemoryRecaller, MemoryRecallerResult, MemoryRecallerUsage } from "./recaller.js";
@@ -31,16 +31,20 @@ export async function runMemoryRecaller(input: {
   readonly reader: RecallReader;
   readonly maxItems: number;
   readonly contentLimits: MemoryContentLimits;
-}): Promise<{ readonly hits: readonly RecallHit[]; readonly native: readonly RecallCandidate[] }> {
+}): Promise<{ readonly hits: readonly RecallHit[]; readonly native: readonly RecallCandidate[]; readonly failure?: { readonly error: unknown; readonly outcome: "unavailable" | "failed" } }> {
   const { recaller, query, reader } = input;
   const issued = new Map<string, MemoryEntry>(), native = new Map<string, RecallCandidate>();
-  let open = true, pending = 0, queue = Promise.resolve();
+  let open = true, pending = 0, invalidRead = false, queue = Promise.resolve();
+  let invalidError: unknown;
+  const inputValue = <T>(read: () => T): T => {
+    try { return read(); } catch (error) { invalidRead = true; invalidError = error; throw error; }
+  };
   const assertOpen = () => { if (!open) invalid("That memory candidate reader has closed."); reader.window.assertOpen(); };
   const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
     try { assertOpen(); } catch (error) { return Promise.reject(error); }
     pending++;
     const result = queue.then(async () => { assertOpen(); const value = await work(); assertOpen(); return value; })
-      .finally(() => { pending--; });
+      .catch(error => { invalidRead = true; invalidError = error; throw error; }).finally(() => { pending--; });
     queue = result.then(() => undefined, () => undefined);
     return result;
   };
@@ -56,7 +60,7 @@ export async function runMemoryRecaller(input: {
   };
   const port = Object.freeze({
     next: (request: { readonly limit: number }) => {
-      const limit = request?.limit;
+      const limit = inputValue(() => request?.limit);
       return enqueue(async () => {
         if (!Number.isSafeInteger(limit) || limit < 1) invalid("A candidate page needs a positive integer limit.");
         const candidates: RecallCandidate[] = [];
@@ -67,7 +71,7 @@ export async function runMemoryRecaller(input: {
       });
     },
     read: (reference: Parameters<RecallReader["readReference"]>[0]) => {
-      const fixed = snapshotMemoryContent(reference, input.contentLimits, { scanSecrets: false });
+      const fixed = inputValue(() => snapshotMemoryContent(reference, input.contentLimits, { scanSecrets: false }));
       return enqueue(async () => {
         const candidate = await reader.readReference(fixed);
         const selected = partition(candidate === undefined ? [] : [candidate]);
@@ -83,10 +87,22 @@ export async function runMemoryRecaller(input: {
     ...(text === undefined ? {} : { text }), ...(keywords === undefined ? {} : { keywords }), ...(filter === undefined ? {} : { filter }) });
   reader.cost = { ...reader.cost, recallerCalls: reader.cost.recallerCalls + 1 };
   try {
-    const raw = await reader.window.run(() => recaller.recall({ query: request, reader: port, signal: reader.window.signal }));
+    // Only the callback boundary can classify a strategy failure. Window/reader errors escape.
+    const settled = await reader.window.run(async () => {
+      try { return { value: await recaller.recall({ query: request, reader: port, signal: reader.window.signal }) }; }
+      catch (error) { return { error }; }
+    });
     if (pending > 0) invalid("A recaller returned while candidate reads were still pending.");
     open = false;
-    const result = snapshotMemoryContent(raw, input.contentLimits, { scanSecrets: false }) as MemoryRecallerResult;
+    if (reader.failed) throw reader.failure;
+    if (invalidRead) throw invalidError;
+    if ("error" in settled) {
+      reader.cost = { ...reader.cost, complete: false };
+      if (isPrologueError(settled.error) && settled.error.code !== "RUNTIME_MODULE_UNAVAILABLE") throw settled.error;
+      return { hits: [], native: [...native.values()], failure: { error: settled.error,
+        outcome: isPrologueError(settled.error) ? "unavailable" : "failed" } };
+    }
+    const result = snapshotMemoryContent(settled.value, input.contentLimits, { scanSecrets: false }) as MemoryRecallerResult;
     if (result === null || typeof result !== "object" || Array.isArray(result)
       || Object.keys(result).some(key => !["hits", "usage"].includes(key)) || !Array.isArray(result.hits)
       || result.hits.length > input.maxItems) invalid("The memory recaller returned an invalid or oversized result.");
@@ -101,5 +117,8 @@ export async function runMemoryRecaller(input: {
       if (!seen.has(entry.ref.id)) { seen.add(entry.ref.id); hits.push({ entry, score: one.score, by: "custom", algorithm: recaller.algorithm }); }
     }
     return { hits: Object.freeze(hits), native: Object.freeze([...native.values()]) };
+  } catch (error) {
+    reader.cost = { ...reader.cost, complete: false };
+    throw error;
   } finally { open = false; }
 }

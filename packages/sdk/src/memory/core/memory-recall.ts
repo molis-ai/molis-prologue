@@ -57,8 +57,15 @@ export interface MemoryRecallCost {
   /** False when interrupted I/O did not return its actual cost. Unknown is never zero. */
   readonly complete: boolean;
 }
+export interface MemoryRecallAttempt {
+  readonly algorithm: string;
+  readonly outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
+  readonly fallbackFrom?: string;
+  readonly errorCode?: string;
+}
 export interface RecallResult {
   readonly receiptId: string;
+  readonly attempts: readonly MemoryRecallAttempt[];
   readonly outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
   readonly readMode: MemoryReadMode;
   readonly hits: readonly RecallHit[];
@@ -90,26 +97,55 @@ export class MemoryRecall {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess) {}
   private vectorised = false;
 
-  private async rank(query: RecallQuery, candidates: readonly RecallCandidate[], window: RecallWindow): Promise<readonly RecallHit[]> {
-    const groups: RecallHit[][] = [];
+  private async rank(query: RecallQuery, candidates: readonly RecallCandidate[], reader: RecallReader, attempts: MemoryRecallAttempt[]): Promise<readonly RecallHit[]> {
+    const window = reader.window, groups: RecallHit[][] = [];
     for (const algorithm of ["keyword", "vector"] as const) {
-      const entries = candidates.filter(({ policy }) => (policy.read.algorithm ?? (this.records.input.vector === undefined ? "keyword" : "vector")) === algorithm).map((one) => one.entry);
+      const members = candidates.filter(({ policy }) => (policy.read.algorithm ?? (this.records.input.vector === undefined ? "keyword" : "vector")) === algorithm);
+      const entries = members.map((one) => one.entry);
       if (entries.length === 0) continue;
       const canonical = new Map(entries.map((entry) => [entry.ref.id, entry]));
-      if (algorithm === "vector" && this.records.input.vector === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "That memory ranking algorithm is unavailable.");
       await window.authorize(() => this.access.checkMany(entries.map((entry) => ({ action: "read", target: memoryAccessTarget(entry), readMode: query.readMode ?? "task" }))));
       this.records.assertCurrent(entries.map((entry) => ({ id: entry.ref.id, version: entry.version })));
-      this.vectorised ||= algorithm === "vector";
-      const ranked = await window.run(async () => algorithm === "keyword" ? keywordHits(query, entries)
-        : this.records.input.vector!(Object.freeze({ ...query, signal: window.signal }), Object.freeze(entries)));
-      if (!Array.isArray(ranked)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "The memory ranking result is invalid.");
-      const group: RecallHit[] = [], seen = new Set<string>();
-      for (const hit of ranked) {
-        const entry = canonical.get(hit?.entry?.ref?.id);
-        if (entry === undefined || hit.entry.version !== entry.version || !Number.isFinite(hit.score)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory ranker returned an unissued reference or invalid score.");
-        if (!seen.has(entry.ref.id)) { seen.add(entry.ref.id); group.push({ entry, score: hit.score, by: algorithm }); }
+      const beforeAttempt = attempts.length;
+      try {
+        let failure: { error: unknown; outcome: "unavailable" | "failed" } | undefined;
+        let ranked: readonly RecallHit[] = [];
+        if (algorithm === "vector" && this.records.input.vector === undefined) {
+          failure = { outcome: "unavailable", error: createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "That memory ranking algorithm is unavailable.") };
+        } else {
+          this.vectorised ||= algorithm === "vector";
+          const settled = await window.run(async () => {
+            try { return { value: algorithm === "keyword" ? keywordHits(query, entries)
+              : await this.records.input.vector!(Object.freeze({ ...query, signal: window.signal }), Object.freeze(entries)) }; }
+            catch (error) { return { error }; }
+          });
+          if ("error" in settled) {
+            reader.cost = { ...reader.cost, complete: false };
+            if (isPrologueError(settled.error) && settled.error.code !== "RUNTIME_MODULE_UNAVAILABLE") throw settled.error;
+            failure = { error: settled.error, outcome: isPrologueError(settled.error) ? "unavailable" : "failed" };
+          } else ranked = settled.value;
+        }
+        let actual = algorithm;
+        if (failure !== undefined) {
+          attempts.push({ algorithm, outcome: failure.outcome, errorCode: isPrologueError(failure.error) ? failure.error.code : "MEMORY_RECALL_FAILED" });
+          if (!this.canFallback(members, failure.outcome, reader)) throw failure.error;
+          await window.authorize(() => this.access.authorizeRecall({ scopes: query.scopes, filter: query.filter ?? {}, readMode: query.readMode ?? "task" }));
+          ranked = keywordHits(query, entries); actual = "keyword";
+        }
+        if (!Array.isArray(ranked)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "The memory ranking result is invalid.");
+        const group: RecallHit[] = [], seen = new Set<string>();
+        for (const hit of ranked) {
+          const entry = canonical.get(hit?.entry?.ref?.id);
+          if (entry === undefined || hit.entry.version !== entry.version || !Number.isFinite(hit.score)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory ranker returned an unissued reference or invalid score.");
+          if (!seen.has(entry.ref.id)) { seen.add(entry.ref.id); group.push({ entry, score: hit.score, by: actual }); }
+        }
+        attempts.push({ algorithm: actual, outcome: group.length === 0 ? "none" : "ready", ...(failure === undefined ? {} : { fallbackFrom: algorithm }) });
+        groups.push(group);
+      } catch (error) {
+        if (attempts.length === beforeAttempt) attempts.push({ algorithm, outcome: window.stopped ?? "failed",
+          errorCode: isPrologueError(error) ? error.code : "MEMORY_RECALL_FAILED" });
+        throw error;
       }
-      groups.push(group);
     }
     if (candidates.some(({ policy }) => policy.read.algorithm !== undefined && !["keyword", "vector"].includes(policy.read.algorithm))) {
       throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "That memory ranking algorithm is unavailable.");
@@ -122,6 +158,14 @@ export class MemoryRecall {
     return Object.freeze(merged);
   }
 
+  private canFallback(candidates: readonly RecallCandidate[], reason: "unavailable" | "failed", reader: RecallReader): boolean {
+    reader.window.assertOpen();
+    return !reader.failed && candidates.every(candidate => {
+      const fallback = candidate.policy.read.fallback;
+      return fallback !== false && fallback.on.includes(reason);
+    });
+  }
+
   async recall(input: RecallQuery): Promise<RecallResult> {
     const query = normalizeRecall(input), readMode = query.readMode ?? "task";
     const base = { receiptId: query.receiptId, readMode, vectorised: false,
@@ -129,8 +173,9 @@ export class MemoryRecall {
     let versions: { policyVersion?: number; taxonomyVersion?: number } = {};
     let window: RecallWindow | undefined, reader: RecallReader | undefined, visible = false;
     let cost = emptyRecallCost();
+    const attempts: MemoryRecallAttempt[] = [];
     const result = (outcome: RecallResult["outcome"], hits: readonly RecallHit[] = [], stopped: RecallResult["stopped"] = "not-started", errorCode?: string): RecallResult =>
-      Object.freeze({ ...base, ...versions, outcome, hits: Object.freeze(hits), vectorised: this.vectorised,
+      Object.freeze({ ...base, ...versions, outcome, attempts: Object.freeze(attempts.map(attempt => Object.freeze({ ...attempt }))), hits: Object.freeze(hits), vectorised: this.vectorised,
         stopped: !visible && (stopped === "end" || stopped === "scan-limit") ? "unknown" : stopped,
         cost: discloseRecallCost({ ...(reader?.cost ?? cost), elapsedMs: window?.elapsedMs ?? 0 }, visible), ...(errorCode === undefined ? {} : { errorCode }) });
     try {
@@ -152,21 +197,46 @@ export class MemoryRecall {
       const recaller = this.records.input.recaller;
       let ranked: readonly RecallHit[];
       if (query.references === undefined && recaller !== undefined && plan.algorithms.includes(recaller.algorithm)) {
-        const custom = await runMemoryRecaller({ recaller, query, reader, maxItems: limits.maxCandidates, contentLimits: this.access.contentLimits });
+        let custom: Awaited<ReturnType<typeof runMemoryRecaller>>;
+        try { custom = await runMemoryRecaller({ recaller, query, reader, maxItems: limits.maxCandidates, contentLimits: this.access.contentLimits }); }
+        catch (error) {
+          attempts.push({ algorithm: recaller.algorithm, outcome: window.stopped ?? "failed", errorCode: isPrologueError(error) ? error.code : "MEMORY_RECALL_FAILED" });
+          throw error;
+        }
+        attempts.push({ algorithm: recaller.algorithm, outcome: custom.failure?.outcome ?? (custom.hits.length === 0 ? "none" : "ready"),
+          ...(custom.failure === undefined ? {} : { errorCode: isPrologueError(custom.failure.error) ? custom.failure.error.code : "MEMORY_RECALL_FAILED" }) });
+        let customHits = custom.hits;
         const native = [...custom.native];
-        if (plan.algorithms.some(algorithm => algorithm !== recaller.algorithm)) {
+        let scansClosed = false;
+        if (custom.failure !== undefined) {
+          const mayScan = plan.fallbacks.some(grant => grant.algorithm === recaller.algorithm && grant.on.includes(custom.failure!.outcome));
+          const belongs = (candidate: RecallCandidate) => candidate.policy.read.algorithm === recaller.algorithm;
+          const obtained = reader.candidates.filter(belongs);
+          // An unknown region cannot grant a scan; an already authorized prefix can still be ranked.
+          if (!mayScan && obtained.length === 0) throw custom.failure.error;
+          if (obtained.length > 0 && !this.canFallback(obtained, custom.failure.outcome, reader)) throw custom.failure.error;
+          await window.authorize(() => this.access.authorizeRecall(authorization));
+          if (mayScan) await reader.collect();
+          else { scansClosed = true; if (reader.stopped === "end") reader.stopped = "algorithm-stop"; }
+          const members = reader.candidates.filter(belongs);
+          if (!this.canFallback(members, custom.failure.outcome, reader)) throw custom.failure.error;
+          customHits = keywordHits(query, members.map(candidate => candidate.entry));
+          attempts.push({ algorithm: "keyword", fallbackFrom: recaller.algorithm, outcome: customHits.length === 0 ? "none" : "ready" });
+          native.splice(0, native.length, ...reader.candidates.filter(candidate => !belongs(candidate)));
+        }
+        if (!scansClosed && plan.algorithms.some(algorithm => algorithm !== recaller.algorithm)) {
           native.push(...(await reader.collect()).filter(candidate => candidate.policy.read.algorithm !== recaller.algorithm));
         }
         if (!reader.done && reader.stopped === "end") reader.stopped = "algorithm-stop";
-        const builtin = await this.rank(query, native, window), combined: RecallHit[] = [];
-        for (let index = 0; index < Math.max(custom.hits.length, builtin.length); index++) {
-          if (custom.hits[index] !== undefined) combined.push(custom.hits[index]!);
+        const builtin = await this.rank(query, native, reader, attempts), combined: RecallHit[] = [];
+        for (let index = 0; index < Math.max(customHits.length, builtin.length); index++) {
+          if (customHits[index] !== undefined) combined.push(customHits[index]!);
           if (builtin[index] !== undefined) combined.push(builtin[index]!);
         }
         ranked = combined;
       } else {
         const candidates = await reader.collect();
-        ranked = query.references === undefined ? await this.rank(query, candidates, window)
+        ranked = query.references === undefined ? await this.rank(query, candidates, reader, attempts)
           : candidates.map(({ entry }) => ({ entry, score: 1, by: "reference" }));
       }
       const selected: RecallHit[] = [];
@@ -193,7 +263,8 @@ export class MemoryRecall {
         return result("failed", [], "interrupted", error.code);
       }
       cost = { ...cost, complete: false };
-      return result("failed", [], "interrupted");
+      if (reader !== undefined) reader.cost = { ...reader.cost, complete: false };
+      return result("failed", [], "interrupted", "MEMORY_RECALL_FAILED");
     } finally { window?.close(); }
   }
 }

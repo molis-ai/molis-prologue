@@ -65,9 +65,10 @@ describe("Node recovery maintenance uses only the selected original owners", () 
       return Reflect.apply(fill, this, args);
     });
     try {
-      const closing = source.close(), failed = expect(closing).rejects.toBe(failure);
+      const closing = source.close(), failed = expect(closing).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED", close: source.close });
       await Promise.resolve(); expect(disposals).toBe(0);
       gate.release(); await rejected; await failed;
+      expect(Object.getOwnPropertyDescriptor(await closing.catch(error => error), "close")?.enumerable).toBe(false);
       expect(disposals).toBe(1);
       await expect(source.verifyAdoption({ scopes: [OWNER] })).rejects.toMatchObject({ code: expect.stringMatching(/^(CANCELLED|RUNTIME_NOT_READY)$/) });
       await expect(source.purgeMemory({ ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "closed" })).rejects.toMatchObject({ code: expect.stringMatching(/^(CANCELLED|RUNTIME_NOT_READY)$/) });

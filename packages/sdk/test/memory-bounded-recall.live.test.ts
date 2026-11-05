@@ -267,3 +267,54 @@ describe("bounded public Runtime memory recall on real Node storage", () => {
     gate.release();
   });
 });
+
+function vectorFallback(on: readonly ("unavailable" | "failed")[] = ["unavailable", "failed"]): MemoryPolicyConfig {
+  const cfg = policy();
+  return { ...cfg, matrix: { default: { ...cfg.matrix.default, read: { ...cfg.matrix.default!.read,
+    algorithm: "vector", fallback: { algorithm: "keyword", on } } } } };
+}
+describe("explicit vector fallback through public Runtime", () => {
+  it("admits the missing backend only with explicit unavailable fallback, then reports its actual keyword hits", async () => {
+    const f = await setup({ policy: vectorFallback() });
+    const entry = await f.runtime.memory.write({ ...A, text: "amber convention", origin: "person" });
+    const result = await f.task().recall(query({ text: "amber" }));
+    expect(result).toMatchObject({ outcome: "ready", vectorised: false, cost: { recallerCalls: 0, recordsScanned: 1, complete: true } });
+    expect(result.hits.map(one => [one.entry.ref, one.by])).toEqual([[entry.ref, "keyword"]]);
+    expect(result.attempts).toEqual([{ algorithm: "vector", outcome: "unavailable", errorCode: "RUNTIME_MODULE_UNAVAILABLE" },
+      { algorithm: "keyword", outcome: "ready", fallbackFrom: "vector" }]);
+    expect((await f.task().recall(query({ references: [{ ...A, ref: entry.ref, version: entry.version }] }))).attempts).toEqual([]);
+    expect((await f.task().recall(query({ skip: true }))).attempts).toEqual([]);
+    const cfg = policy();
+    for (const read of [{ algorithm: "vector" }, { algorithm: "vector", fallback: { algorithm: "keyword" as const, on: ["failed" as const] } }]) {
+      await expect(setup({ policy: { ...cfg, matrix: { default: { ...cfg.matrix.default, read } } } })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    }
+  });
+
+  it("preserves the installed vector call and only falls back for safe callback failures", async () => {
+    let calls = 0;
+    const f = await setup({ policy: vectorFallback(), vector: () => { calls++; throw new Error("private ranker error"); } });
+    await f.runtime.memory.write({ ...A, text: "amber", origin: "person" });
+    const result = await f.task().recall(query({ text: "amber" }));
+    expect(result).toMatchObject({ outcome: "ready", vectorised: true, cost: { complete: false } });
+    expect(result.attempts.map(one => [one.algorithm, one.outcome])).toEqual([["vector", "failed"], ["keyword", "ready"]]);
+    expect(result.hits[0]?.by).toBe("keyword"); expect(calls).toBe(1);
+    expect(JSON.stringify(result)).not.toContain("private ranker error");
+  });
+
+  it.each(["host", "clock", "shape"] as const)("never uses fallback to hide a %s boundary failure", async fault => {
+    let calls = 0;
+    const f = await setup({ policy: vectorFallback(), vector: (_q, entries) => {
+      calls++; return entries.map(entry => ({ entry: { ...entry, version: entry.version + 1 }, score: 1, by: "vector" }));
+    } });
+    await f.runtime.memory.write({ ...A, text: "amber", origin: "person" });
+    if (fault === "host") f.host.storage.list = async () => { throw new Error("private I/O error"); };
+    if (fault === "clock") {
+      const clock = f.host.readClock.bind(f.host); let count = 0;
+      f.host.readClock = async () => { const value = await clock(); return { ...value, monotonicMs: ++count > 1 ? NaN : value.monotonicMs }; };
+    }
+    const pending = f.task().recall(query({ text: "amber" }));
+    if (fault === "shape") await expect(pending).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    else { const result = await pending; expect(result.hits).toEqual([]); expect(result.outcome).toBe("failed"); expect(result.attempts.some(one => one.fallbackFrom !== undefined)).toBe(false); }
+    expect(calls).toBe(fault === "shape" ? 1 : 0);
+  });
+});

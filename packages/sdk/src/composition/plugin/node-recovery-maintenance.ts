@@ -13,7 +13,8 @@ import { memoryRegistryScope, compileMemoryPolicy, createMemoryAccess, createMem
   type MemoryAdoptionVerificationInput, type MemoryAdoptionVerification, type MemoryRecoveryInput,
   type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage, type MemorySessionPurgeSelection } from "../../memory/core/index.js";
 import { assembleMemoryOwners } from "../core/memory-owners.js";
-import type { NodeRecoveryInspectionInput } from "./node-recovery-inspection.js";
+import { closeFailedRecoveryInitialization, type NodeRecoveryInspectionInput } from "./node-recovery-inspection.js";
+import { recoveryCloseFailure } from "../../host/plugin/node-indexed-records.js";
 import { recoveryPurgeAuthority } from "./node-recovery-purge-authority.js";
 
 export interface NodeRecoveryMaintenanceInput {
@@ -108,11 +109,19 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     await access.authorizeAdoption({ scopes }); for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} }); current();
   };
   await authorize(accessFor()); current();
-  const existing = new NodeExistingStorage(root), node = new NodeStorage(root, { existingOnly: existing, ...(memoryStorageFormat === undefined ? {} : { memoryStorageFormat }) });
+  const existing = new NodeExistingStorage(root);
+  let retainedNode: NodeStorage | undefined;
+  const pending = new Set<Promise<unknown>>(); let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store?.close(); retainedNode?.closeIndexed(); existing.close(); })()
+      .catch(() => { closing = undefined; throw recoveryCloseFailure(close); }); }
+    return closing;
+  };
+  try {
+  const node = retainedNode = new NodeStorage(root, { existingOnly: existing, ...(memoryStorageFormat === undefined ? {} : { memoryStorageFormat }) });
   store = new ScopedStorage(node, { app, ...nodeHostIdentity(app.appId) });
   const owners = assembleMemoryOwners({ appId: app.appId, store, inspectExisting: true,
     memory: { newId: () => { throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Maintenance cannot create memory identities."); }, now }, candidates: { now } });
-  const pending = new Set<Promise<unknown>>(); let closing: Promise<void> | undefined;
   const perform = <T>(signal: AbortSignal | undefined, work: (access: MemoryAccess, signal: AbortSignal) => Promise<T>): Promise<T> => {
     const combined = AbortSignal.any([stop.signal, ...(outerSignal ? [outerSignal] : []), ...(signal ? [signal] : [])]);
     const operation = (async () => {
@@ -182,7 +191,7 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
       if (ref.revision !== 1 || decision === undefined) throw denied();
       return perform(fixed.signal, (_access, signal) => purgeSession({ store, lifecycle, assertMutable: () => current(signal),
         purgeSessionWaits: createWaitRetention(createRegistryStore<StoredWait>({ store, kind: "waits" })).purgeSession }, decision)); },
-    close() { if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store.close(); node.closeIndexed(); existing.close(); })()
-      .catch(error => { closing = undefined; throw error; }); } return closing; },
+    close,
   } satisfies NodeRecoveryMaintenance);
+  } catch (error) { return closeFailedRecoveryInitialization(error, close); }
 }

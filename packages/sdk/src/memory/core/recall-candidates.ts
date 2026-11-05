@@ -25,6 +25,16 @@ export interface RecallCandidate { readonly entry: MemoryEntry; readonly policy:
 /** Controlled business reader. It never delegates to management or whole-store hydrate. */
 export class RecallReader {
   cost = emptyRecallCost();
+  /** This query only; bounded by the same maxCandidates admission counter. */
+  private readonly obtained = new Map<string, RecallCandidate>();
+  private readFailed = false;
+  private readFailure: unknown;
+  get failure(): unknown { return this.readFailure; }
+  get candidates(): readonly RecallCandidate[] { return Object.freeze([...this.obtained.values()]); }
+  get failed(): boolean { return this.readFailed; }
+  private async observe<T>(work: () => Promise<T>): Promise<T> {
+    try { return await work(); } catch (error) { if (!this.readFailed) this.readFailure = error; this.readFailed = true; throw error; }
+  }
   stopped: RecallResult["stopped"] = "end";
   private scanned = 0;
   private exposed = 0;
@@ -73,7 +83,9 @@ export class RecallReader {
       if (policy === undefined) return undefined;
       if (!this.seen.has(entry.ref.id)) { this.seen.add(entry.ref.id); this.exposed += 1; }
       this.cost = { ...this.cost, candidatesExposed: this.exposed };
-      return { entry, policy };
+      const candidate = { entry, policy };
+      this.obtained.set(entry.ref.id, candidate);
+      return candidate;
     } catch (error) { if (isPrologueError(error) && error.code === "MEMORY_SCOPE_DENIED") return undefined; throw error; }
   }
   async collect(): Promise<readonly RecallCandidate[]> {
@@ -82,6 +94,9 @@ export class RecallReader {
   }
   /** One shared physical cursor; caller page size never resets the query's limits. */
   async next(limit: number): Promise<readonly RecallCandidate[]> {
+    return this.observe(() => this.nextControlled(limit));
+  }
+  private async nextControlled(limit: number): Promise<readonly RecallCandidate[]> {
     const out: RecallCandidate[] = [], store = this.records.input.store;
     if (!Number.isSafeInteger(limit) || limit < 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A candidate page needs a positive integer limit.");
     if (store !== undefined && (store.scan === undefined || store.read === undefined)) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Bounded scans and measured memory reads are not installed.");
@@ -124,6 +139,9 @@ export class RecallReader {
     return Object.freeze(out);
   }
   async readReference(input: MemoryRecallReference): Promise<RecallCandidate | undefined> {
+    return this.observe(() => this.readReferenceControlled(input));
+  }
+  private async readReferenceControlled(input: MemoryRecallReference): Promise<RecallCandidate | undefined> {
     const { text: _text, keywords: _keywords, ...query } = this.query;
     const { references } = normalizeRecall({ ...query, references: [input] });
     const reference = references![0]!;
@@ -141,6 +159,9 @@ export class RecallReader {
     return this.candidate(read.held.entry, true);
   }
   async expose(candidates: readonly RecallCandidate[]): Promise<readonly MemoryEntry[]> {
+    return this.observe(() => this.exposeControlled(candidates));
+  }
+  private async exposeControlled(candidates: readonly RecallCandidate[]): Promise<readonly MemoryEntry[]> {
     const current = await this.canonical(candidates.map((one) => one.entry));
     await this.window.authorize(() => this.access.authorizeRecall({ scopes: this.query.scopes, filter: this.query.filter ?? {}, readMode: this.query.readMode ?? "task" }));
     await this.window.authorize(() => this.access.checkMany(current.map((entry) => ({ action: "read", target: memoryAccessTarget(entry), readMode: this.query.readMode ?? "task" }))));

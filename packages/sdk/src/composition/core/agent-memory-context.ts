@@ -46,7 +46,7 @@ function recalled(result: RecallResult): MemorySelection {
   if (result.outcome === "cancelled") throw createPrologueError("CANCELLED", "Memory recall was cancelled.");
   return { receiptId: result.receiptId, readMode: result.readMode, hits: result.hits,
     choice: { method: "recall", segmentation: result.segmentation,
-      retrieval: { receiptId: result.receiptId, outcome: result.outcome,
+      retrieval: { receiptId: result.receiptId, outcome: result.outcome, attempts: result.attempts, cost: result.cost,
         ...(result.errorCode === undefined ? {} : { errorCode: result.errorCode }) },
       injected: [], omitted: [], unavailable: [] } };
 }

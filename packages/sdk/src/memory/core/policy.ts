@@ -64,6 +64,10 @@ export interface MemoryPolicyBudgets {
   readonly maxChars: number;
   readonly timeoutMs: number;
 }
+export type MemoryReadFallback = false | Readonly<{
+  algorithm: "keyword";
+  on: readonly ("unavailable" | "failed")[];
+}>;
 export interface MemoryPolicyRecipe {
   readonly actions?: readonly MemoryPolicyAction[];
   readonly deniedActions?: readonly MemoryPolicyAction[];
@@ -74,6 +78,7 @@ export interface MemoryPolicyRecipe {
     /** Independent opt-in for missing classification; never grants resident or write access. */
     unclassifiedModes?: readonly Exclude<MemoryReadMode, "resident">[];
     algorithm?: string;
+    fallback?: MemoryReadFallback;
     visible?: MemoryClassFilter;
   }>;
   readonly write?: Readonly<{
@@ -132,7 +137,7 @@ export interface ResolvedMemoryPolicy {
   readonly usedDefault: boolean;
   readonly actions: readonly MemoryPolicyAction[];
   readonly formation: readonly MemoryFormationTrigger[];
-  readonly read: Readonly<{ modes: readonly MemoryReadMode[]; algorithm?: string; visible: MemoryClassFilter }>;
+  readonly read: Readonly<{ modes: readonly MemoryReadMode[]; algorithm?: string; fallback: MemoryReadFallback; visible: MemoryClassFilter }>;
   readonly write: Readonly<{ classes: MemoryClassFilter; approval: MemoryApprovalRequirement; sources?: readonly string[]; keyDomains: readonly string[]; modes: readonly ("append" | "reject" | "replace")[] }>;
   readonly budgets: Partial<MemoryPolicyBudgets>;
   readonly retention: Readonly<{ mode: MemoryRetentionMode; maxTtlMs?: number }>;
@@ -159,6 +164,8 @@ export interface CompiledMemoryPolicy {
 }
 export interface MemoryReadPlan {
   readonly algorithms: readonly string[];
+  /** Conservative permission for additional scans; each obtained candidate still needs its own grant. */
+  readonly fallbacks: readonly Readonly<{ algorithm: string; on: readonly ("unavailable" | "failed")[] }>[];
   readonly policyVersion: number;
   readonly taxonomyVersion: number;
   readonly available: boolean;
@@ -268,11 +275,18 @@ function overwrite(base: MemoryPolicyRecipe, next: MemoryPolicyRecipe): MemoryPo
     actions: next.actions ?? base.actions,
     deniedActions: next.deniedActions ?? base.deniedActions,
     formation: next.formation ?? base.formation,
-    read: { ...base.read, ...clean(next.read ?? {}), visible: { ...base.read?.visible, ...clean(next.read?.visible ?? {}), extra: { ...base.read?.visible?.extra, ...next.read?.visible?.extra } } },
+    read: { ...base.read, ...clean(next.read ?? {}), fallback: next.read?.fallback ?? base.read?.fallback ?? false, visible: { ...base.read?.visible, ...clean(next.read?.visible ?? {}), extra: { ...base.read?.visible?.extra, ...next.read?.visible?.extra } } },
     write: { ...base.write, ...clean(next.write ?? {}), classes: { ...base.write?.classes, ...clean(next.write?.classes ?? {}), extra: { ...base.write?.classes?.extra, ...next.write?.classes?.extra } } },
     budgets: { ...base.budgets, ...clean(next.budgets ?? {}) },
     retention: { ...base.retention, ...clean(next.retention ?? {}) },
   });
+}
+function intersectFallback(left: MemoryReadFallback | undefined, right: MemoryReadFallback | undefined): MemoryReadFallback | undefined {
+  if (left === false || right === false) return false;
+  if (left === undefined) return right;
+  if (right === undefined) return left;
+  const on = left.on.filter(reason => right.on.includes(reason));
+  return on.length === 0 ? false : { algorithm: "keyword", on };
 }
 function intersect(left: MemoryPolicyRecipe, right: MemoryPolicyRecipe): MemoryPolicyRecipe {
   if (left.read?.algorithm !== undefined && right.read?.algorithm !== undefined && left.read.algorithm !== right.read.algorithm) invalid("conflicting recall algorithms");
@@ -287,7 +301,7 @@ function intersect(left: MemoryPolicyRecipe, right: MemoryPolicyRecipe): MemoryP
     actions: intersection(left.actions, right.actions),
     deniedActions: [...new Set([...(left.deniedActions ?? []), ...(right.deniedActions ?? [])])],
     formation: intersection(left.formation, right.formation),
-    read: clean({ modes: intersection(left.read?.modes, right.read?.modes), unclassifiedModes: intersection(left.read?.unclassifiedModes ?? [], right.read?.unclassifiedModes ?? []), algorithm: left.read?.algorithm ?? right.read?.algorithm, visible: mergeFilter(left.read?.visible, right.read?.visible) }),
+    read: clean({ modes: intersection(left.read?.modes, right.read?.modes), unclassifiedModes: intersection(left.read?.unclassifiedModes ?? [], right.read?.unclassifiedModes ?? []), algorithm: left.read?.algorithm ?? right.read?.algorithm, fallback: intersectFallback(left.read?.fallback, right.read?.fallback), visible: mergeFilter(left.read?.visible, right.read?.visible) }),
     write: clean({
       classes: mergeFilter(left.write?.classes, right.write?.classes),
       approval: left.write?.approval === "person" || right.write?.approval === "person" ? "person" : left.write?.approval ?? right.write?.approval,
@@ -322,6 +336,7 @@ interface PolicyDefinition {
   readonly dimensionIds: readonly string[];
   readonly valuesByDimension: ReadonlyMap<string, readonly MemoryCategoryValue[]>;
   readonly checkRecipe: (recipe: MemoryPolicyRecipe) => void;
+  readonly checkReadCapabilities: (recipe: MemoryPolicyRecipe) => void;
   readonly checkFilter: (filter: MemoryClassFilter) => void;
 }
 interface CompiledMatrix {
@@ -431,12 +446,17 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
       if (recipe.formation.length > 0 && assembly.extractorAvailable !== true) invalid("extractor unavailable");
     }
     if (recipe.read !== undefined) {
-      object(recipe.read, ["modes", "unclassifiedModes", "algorithm", "visible"], "read");
+      object(recipe.read, ["modes", "unclassifiedModes", "algorithm", "fallback", "visible"], "read");
       if (recipe.read.modes !== undefined) list(recipe.read.modes, "read.modes", MODES.length, MODES);
       if (recipe.read.unclassifiedModes !== undefined) list(recipe.read.unclassifiedModes, "read.unclassifiedModes", 2, ["explicit", "task"]);
       if (recipe.read.algorithm !== undefined) {
         id(recipe.read.algorithm, "read.algorithm");
-        if (!assembly.recallAlgorithms?.includes(recipe.read.algorithm)) invalid(`recall algorithm ${recipe.read.algorithm} unavailable`);
+      }
+      if (recipe.read.fallback !== undefined && recipe.read.fallback !== false) {
+        object(recipe.read.fallback, ["algorithm", "on"], "read.fallback");
+        if (recipe.read.fallback.algorithm !== "keyword") invalid("read.fallback.algorithm");
+        list(recipe.read.fallback.on, "read.fallback.on", 2, ["unavailable", "failed"]);
+        if (recipe.read.fallback.on.length === 0) invalid("read.fallback.on empty");
       }
       if (recipe.read.visible !== undefined) checkFilter(recipe.read.visible);
     }
@@ -474,7 +494,13 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
     ["scenes", config.taxonomy.scenes.values], ["kinds", config.taxonomy.kinds.values], ["lifecycles", config.taxonomy.lifecycles.values],
     ...(config.taxonomy.extra ?? []).map((dimension): [string, readonly MemoryCategoryValue[]] => [dimension.id, dimension.values]),
   ]);
-  return { config, limits, dimensionIds, valuesByDimension, checkRecipe, checkFilter };
+  const checkReadCapabilities = (recipe: MemoryPolicyRecipe): void => {
+    const algorithm = recipe.read?.algorithm, fallback = recipe.read?.fallback;
+    if (fallback && (algorithm === undefined || algorithm === "keyword" || !assembly.recallAlgorithms?.includes("keyword"))) invalid("recall fallback unavailable");
+    if (algorithm !== undefined && !assembly.recallAlgorithms?.includes(algorithm)
+      && !(algorithm === "vector" && fallback && fallback.on.includes("unavailable"))) invalid(`recall algorithm ${algorithm} unavailable`);
+  };
+  return { config, limits, dimensionIds, valuesByDimension, checkRecipe, checkFilter, checkReadCapabilities };
 }
 
 /** Plan only over declared rows; many-valued dimensions conservatively retain possible overlaps. */
@@ -529,8 +555,19 @@ function planRead(matrix: CompiledMatrix, context: Parameters<CompiledMemoryPoli
     if (!Number.isSafeInteger(value) || value < 0) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Bounded memory recall budgets are not installed.");
     return [key, value];
   })) as MemoryReadPlan["budgets"];
-  return copy({ policyVersion: config.version, taxonomyVersion: config.taxonomy.version, available, budgets,
-    algorithms: [...new Set(eligible.map(recipe => recipe.read?.algorithm ?? "keyword"))] });
+  const algorithms = [...new Set(eligible.map(recipe => recipe.read?.algorithm ?? "keyword"))];
+  // A plan cannot inspect data to decide whether it has permission to start that inspection.
+  // Intersect every still-possible recipe for this algorithm, including read denials.
+  const fallbacks = algorithms.flatMap(algorithm => {
+    const relevant = [...recipes, ...eligible].filter(recipe => (recipe.read?.algorithm ?? "keyword") === algorithm);
+    const on = (["unavailable", "failed"] as const).filter(reason => relevant.length > 0 && relevant.every(recipe => {
+      const fallback = recipe.read?.fallback;
+      return actionsOf(recipe).includes("read") && recipe.read?.modes?.includes(context.mode)
+        && possible(recipe.read.visible) && fallback && fallback.on.includes(reason);
+    }));
+    return on.length === 0 ? [] : [{ algorithm, on }];
+  });
+  return copy({ policyVersion: config.version, taxonomyVersion: config.taxonomy.version, available, budgets, algorithms, fallbacks });
 }
 
 /** Compile row interactions once; request resolution never depends on table order. */
@@ -541,6 +578,7 @@ function compileMatrix(definition: PolicyDefinition, assembly: MemoryPolicyAssem
   const defaultRecipe = overwrite(base, config.matrix.default ?? {});
   const compiledRows = (config.matrix.rows ?? []).map((row) => ({ row, recipe: overwrite(defaultRecipe, row) }));
   function checkCapabilities(recipe: MemoryPolicyRecipe): void {
+    definition.checkReadCapabilities(recipe);
     if (preset === "off") return;
     const actions = actionsOf(recipe);
     if (actions.includes("propose") && (recipe.formation?.length ?? 0) > 0 && assembly.extractorAvailable !== true) invalid("extractor unavailable");
@@ -561,6 +599,7 @@ function compileMatrix(definition: PolicyDefinition, assembly: MemoryPolicyAssem
       const algorithmConflict = left.recipe.read?.algorithm !== undefined && right.recipe.read?.algorithm !== undefined && left.recipe.read.algorithm !== right.recipe.read.algorithm;
       const retentionConflict = left.recipe.retention?.mode !== undefined && right.recipe.retention?.mode !== undefined && left.recipe.retention.mode !== right.recipe.retention.mode;
       if (algorithmConflict || retentionConflict) invalid(`conflict between rows ${left.row.id} and ${right.row.id}`);
+      checkCapabilities(intersect(left.recipe, right.recipe));
     }
   }
   function checkRetention(recipe: MemoryPolicyRecipe, lifecycles: readonly string[] | undefined): void {
@@ -640,7 +679,12 @@ function resolvePolicy(matrix: CompiledMatrix, context: MemoryPolicyContext, res
     : config.matrix.default !== undefined ? currentScene(defaultRecipe)
       : currentScene(overwrite(base, { actions: MANAGE, formation: [], read: { modes: [] } }));
   for (const match of matches.slice(1)) result = intersect(result, currentScene(match.recipe));
-  for (const restriction of restrictions) { checkRecipe(restriction); result = intersect(result, restriction); }
+  for (const restriction of restrictions) {
+    checkRecipe(restriction);
+    definition.checkReadCapabilities({ read: { ...result.read, ...restriction.read } });
+    result = intersect({ ...result, read: { ...result.read, fallback: result.read?.fallback ?? false } }, restriction);
+  }
+  definition.checkReadCapabilities(result);
   const retentionMode = config.taxonomy.lifecycles.values.find((one) => one.id === value.classification.lifecycle)!.retention;
   if (result.retention?.mode !== undefined && result.retention.mode !== retentionMode) invalid("retention differs from lifecycle");
   if (retentionMode === "persistent" && result.retention?.maxTtlMs !== undefined) invalid("persistent lifecycle with expiry limit");
@@ -656,7 +700,7 @@ function resolvePolicy(matrix: CompiledMatrix, context: MemoryPolicyContext, res
     appId, policyVersion: config.version, taxonomyVersion: config.taxonomy.version,
     matchedRows: matches.map(({ row }) => row.id).sort(), usedDefault: matches.length === 0 && config.matrix.default !== undefined,
     actions, formation: actions.includes("propose") ? result.formation ?? [] : [],
-    read: { modes, ...(result.read?.algorithm === undefined ? {} : { algorithm: result.read.algorithm }), visible: result.read?.visible ?? {} },
+    read: { modes, fallback: result.read?.fallback ?? false, ...(result.read?.algorithm === undefined ? {} : { algorithm: result.read.algorithm }), visible: result.read?.visible ?? {} },
     write: { classes: result.write?.classes ?? {}, approval: result.write?.approval ?? "person", ...(result.write?.sources === undefined ? {} : { sources: result.write.sources }), keyDomains: result.write?.keyDomains ?? [], modes: result.write?.modes ?? ["append"] },
     budgets: result.budgets ?? {},
     retention: { mode: retentionMode, ...(result.retention?.maxTtlMs === undefined ? {} : { maxTtlMs: result.retention.maxTtlMs }) },
@@ -682,7 +726,7 @@ function resolveUnclassifiedRead(matrix: CompiledMatrix, context: Parameters<Com
   if (modes.length === 0) return undefined;
   return copy({ appId, policyVersion: config.version, taxonomyVersion: config.taxonomy.version,
     matchedRows: matches.map(({ row }) => row.id).sort(), usedDefault: matches.length === 0,
-    read: { modes, ...(result.read?.algorithm === undefined ? {} : { algorithm: result.read.algorithm }),
+    read: { modes, fallback: result.read?.fallback ?? false, ...(result.read?.algorithm === undefined ? {} : { algorithm: result.read.algorithm }),
       visible: result.read?.visible?.kinds === undefined ? {} : { kinds: result.read.visible.kinds } }, budgets: result.budgets ?? {} });
 }
 

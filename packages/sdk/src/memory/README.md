@@ -90,7 +90,7 @@ Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按
 
 待定决定无法继续时，`memoryCandidates.reconcileDecision(ref, options)` 使用原目标的同一正式 CAS 封住迟到写入，再按候选原读版本提交 cancelled；不另开写库或历史账。回执分别说明未来提交是否已封住、过去是否确认提交，以及正式目标当前引用。closed 不等于从未写入；已存在或后来编辑的正式记忆保留，由 App 另行决定。存储失联时返回 needs-reconcile，同操作可重启续办。cancelled 不再接受/晋升，显式 purge 才清掉候选正文和旧操作输入。取消凭据只保存无正文身份，旧内容不能阻止清理。正式 shape 7、候选 shape 4 的恢复与旧 writer 拒写见 [决定对账短合同](../../../../docs/slices/memory-strategy.md#s2-决定对账取消待定决定并允许清除候选)；这不宣称完整来源遗忘。
 
-有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 仅带 receiptId/outcome/安全错误码；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
+有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 带 receiptId/outcome/安全错误码及有界 attempts、按当前诊断授权脱敏的 cost；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
 
 停用与恢复切片沿现有修改主人区分 paused（依据待复核）和 disabled（显式停用）；公开命令、shape 6、状态转换与旧 writer 拒绝以 [状态短合同](../../../../docs/slices/memory-strategy.md#s1-停用与恢复独立交付) 为准。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
 
@@ -178,3 +178,9 @@ Session 绑定必须通过同一 assertMemoryMeta 校验为 kind=session、有�
 App 可按 Run 显式选择 `agent.memory.addressable`（默认 false、开跑冻结）。同一 canonical 授权 snapshot 的 ID / scope 与正文同块展示，task / resident / expand 共用原累计 admission，完整包装付原 token 与窗口成本；标识不授予修改权限。当前授权/版本、失效整块退场和发送前门不能配置掉；recaller / compactor 仍可换，界面归 App。`expand.omitted` 仅是历史候选引用，不是当前可读许可，不宜直接转发模型。见 [C1 短合同](../../../../docs/slices/memory-strategy.md#memory-v0-c1可寻址-canonical-context2026-11-04本地增量)。
 
 索引候选保持原普通 get/list 最多两轮；list 按阶段批取，条目拒绝可过滤，末次全集授权失败整次拒绝。task canonical 仅核固定已选身份，复核实际成本仍归原 RecallReader / RecallWindow，发现槽不重复消费。见原切片的 Memory V0 索引短合同；没有性能/采用承诺。
+
+## 显式 keyword 备用
+
+App 在矩阵 `read.fallback` 配置 `false` 或 `{ algorithm: "keyword", on: ["unavailable", "failed"] }`，缺省关闭；省略继承、false 否决、多行触发集合求交。仅明确非 keyword 主算法可用；未安装或关闭 custom 仍拒绝。SDK 仅在主策略安全结束、共享 reader 无失败或 pending 时接续一次 keyword，复用候选、游标和剩余额度；新扫描必须由同算法可能适用配方的保守交集许可，不能证明时仅可使用已获准前缀并报 algorithm-stop，无前缀则原失败零追加 I/O；总超时、取消、权限、版本、非法结果及 Host 故障不可备用。引用/resident 不备用。
+
+Memory 拥有候选、读取窗口、最终 canonical/当前授权和成本，Context 仍拥有 Run 共享 token 与派发门。主策略通过已有插件替换；触发集合由 App 配置，用户选择留在 App UI。`attempts` 保留实际方法和失败，命中 `by` 表示实际检索方式；未知 usage 不补零、不把检索成功当成实际注入。详见[备用短合同](../../../../docs/slices/memory-strategy.md#s3-c4显式-keyword-备用)。

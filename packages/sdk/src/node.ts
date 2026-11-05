@@ -8,7 +8,7 @@
  * 这正是 §3.7 那一刀里「插件可装配」的意思：换 Host 是换实现，
  * 而不是让每个消费者都替所有 Host 付代价。
  */
-export { createNodeHost, type NodeHostOptions } from "./host/plugin/node.js";
+export { createNodeHost, type NodeHost, type NodeHostOptions } from "./host/plugin/node.js";
 export { verifyNodeStorageContents, type NodeStorageVerificationOptions } from "./host/plugin/node-storage-verification.js";
 export {
   createHeadlessHost,
@@ -17,4 +17,5 @@ export {
 } from "./host/plugin/node-headless.js";
 
 export { openNodeRecoveryInspection, type NodeRecoveryInspection, type NodeRecoveryInspectionInput, type SessionWaitInspectionInput, type SessionWaitPage } from "./composition/plugin/node-recovery-inspection.js";
+export type { NodeRecoveryCloseFailure } from "./host/plugin/node-indexed-records.js";
 export { openNodeRecoveryMaintenance, type NodeRecoveryMaintenance, type NodeRecoveryMaintenanceInput } from "./composition/plugin/node-recovery-maintenance.js";

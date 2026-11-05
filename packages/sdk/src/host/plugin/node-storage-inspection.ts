@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment, type StorageListPage, type StorageRecord } from "../core/storage-contract.js";
 import { assertDirectories, assertFileIdentity, directoryIdentity, readInspectionFile, rootDirectory, storageChanged, type InspectionDirectory } from "./node-storage-inspection-files.js";
-import { NodeIndexedRecords } from "./node-indexed-records.js";
+import { NodeIndexedRecords, recoveryCloseFailure } from "./node-indexed-records.js";
 import { assertStoredEnvelope, decryptStoredBody, toStorageRecord, type StoredEnvelope } from "./node-storage-reader.js";
 
 interface KindInventory {
@@ -31,10 +31,10 @@ export class NodeStorageInspection {
     this.root = rootDirectory(storageRoot);
     this.indexed = this.hasIndexedFiles()
       ? new NodeIndexedRecords(this.root.path, false) : undefined;
-    this.indexedKinds = this.indexed?.inspectionKinds() ?? [];
-    this.indexedIdentity = this.indexed === undefined ? undefined : lstatSync(this.indexed.path, { bigint: true });
-    this.keyRoot = rootDirectory(keyRoot, true);
     try {
+      this.indexedKinds = this.indexed?.inspectionKinds() ?? [];
+      this.indexedIdentity = this.indexed === undefined ? undefined : lstatSync(this.indexed.path, { bigint: true });
+      this.keyRoot = rootDirectory(keyRoot, true);
       this.records = directoryIdentity(join(this.root.path, "records"));
       const archivedSegment = (value: string, field: "kind" | "id"): string => {
         try { return assertStorageSegment(value, field); }
@@ -55,6 +55,13 @@ export class NodeStorageInspection {
       }
       assertDirectories([this.root, this.records]);
     } catch (error) {
+      try { this.close(); }
+      catch {
+        const close = async (): Promise<void> => {
+          try { this.close(); } catch { throw recoveryCloseFailure(close); }
+        };
+        throw recoveryCloseFailure(close);
+      }
       if (isPrologueError(error)) throw error;
       throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The inspected store has invalid entries or unresolved write claims.");
     }

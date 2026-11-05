@@ -3,6 +3,7 @@ import { createPrologueError, stableStringify, validateExactRef, validateAppIden
 import { assertStorageSegment, OWNER_SEPARATOR, type HostStorage } from "../../host/core/index.js";
 import { NodeStorageReader } from "../../host/plugin/node-storage-reader.js";
 import { NodeExistingStorage } from "../../host/plugin/node-storage-existing.js";
+import { recoveryCloseFailure } from "../../host/plugin/node-indexed-records.js";
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
 import { createScopedStorageReader, createRegistryReader } from "../../runtime/core/index.js";
 import { createSessionRecoveryInspection, snapshotPurgePreview, type PurgePreview, type SessionInspection, type SessionTerminationPage } from "../../session/core/index.js";
@@ -49,6 +50,11 @@ export interface NodeRecoveryInspection {
   verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
   previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
   close(): Promise<void>;
+}
+export async function closeFailedRecoveryInitialization(reason: unknown, close: () => Promise<void>): Promise<never> {
+  try { await close(); }
+  catch { throw recoveryCloseFailure(close); }
+  throw reason;
 }
 const denied = () => createPrologueError("MEMORY_SCOPE_DENIED", "That inspection is outside its fixed App-owned scope.");
 function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
@@ -108,16 +114,36 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
   };
   await authorize(); current();
   const existing = new NodeExistingStorage(root), node = new NodeStorageReader(root, existing, memoryStorageFormat === undefined ? undefined : { writable: false });
-  node.mountMemory([`${app.appId}~memories`, `${app.appId}~memory-candidates`]);
-  const reader = { get: node.get.bind(node), list: node.list.bind(node), readSecure: node.readSecure.bind(node) };
+  const pending = new Set<Promise<unknown>>();
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    if (!closing) {
+      stop.abort();
+      closing = (async () => { await Promise.allSettled([...pending]); node.closeIndexed(); existing.close(); })()
+        .catch(() => { closing = undefined; throw recoveryCloseFailure(close); });
+    }
+    return closing;
+  };
+  try {
+  const memoryKinds = [`${app.appId}~memories`, `${app.appId}~memory-candidates`] as const;
+  let memoryMounted = false;
+  const mountFor = (kind: string) => {
+    if (!memoryMounted && memoryKinds.some(value => value === kind)) {
+      node.mountMemory(memoryKinds); memoryMounted = true;
+    }
+  };
+  // Session facts belong to the original file owner even when Memory needs writable reconciliation.
+  const reader = {
+    get(request) { mountFor(request.kind); return node.get(request); },
+    list(request) { mountFor(request.kind); return node.list(request); },
+    readSecure(request) { mountFor(request.kind); return node.readSecure(request); },
+  } satisfies Pick<HostStorage, "get" | "list" | "readSecure">;
   const store = createScopedStorageReader(reader, { app, ...nodeHostIdentity(app.appId) });
   sessions = createSessionRecoveryInspection(store);
   const sessionWaits = createWaitInspection(sessions, createRegistryReader({ store, kind: "waits" }), current);
   const registries = { memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) };
   const memory = createMemoryRecoveryInspection({ appId: app.appId, access, ...registries });
   const coverage = createMemoryPurgeCoverage(registries);
-  const pending = new Set<Promise<unknown>>();
-  let closing: Promise<void> | undefined;
   const perform = <T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, finalAuthorization = true, verify?: (value: T) => Promise<void>): Promise<T> => {
     const combined = AbortSignal.any([stop.signal, ...(signal === undefined ? [] : [signal])]);
     const promise = (async () => {
@@ -148,15 +174,9 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     async verifyPurgeCoverage(request) { const fixed = snapshot(request);
       return perform(fixed.signal, signal => coverage({ ...fixed, signal }, access), false); },
     async previewAdoptionCleanup(request) { const fixed = snapshot(request); own(fixed); return perform(fixed.signal, signal => memory.cleanup({ ...fixed, signal }), false); },
-    close() {
-      if (!closing) {
-        stop.abort();
-        closing = (async () => { await Promise.allSettled([...pending]); node.closeIndexed(); existing.close(); })()
-          .catch(error => { closing = undefined; throw error; });
-      }
-      return closing;
-    },
+    close,
   } satisfies NodeRecoveryInspection);
+  } catch (error) { return closeFailedRecoveryInitialization(error, close); }
 }
 
 

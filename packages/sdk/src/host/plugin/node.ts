@@ -21,6 +21,7 @@ import { NodeMutation } from "./node-mutation.js";
 import { NodeNetwork, type NetworkDispatchOptions } from "./node-network.js";
 import { NodeProcesses } from "./node-processes.js";
 import { NodeStorage } from "./node-storage.js";
+import { recoveryCloseFailure } from "./node-indexed-records.js";
 import { NodeIntake } from "./node-intake.js";
 import { NodeWorkspace, watchRoot } from "./node-workspace.js";
 import { openNodeLog } from "./node-log.js";
@@ -64,11 +65,18 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
    */
   readonly leaseWaitPollMs?: number;
   /**
-   * App 担保：在这个进程整个生命里，它握着 `storageRoot` 的 OS 级独占锁，没有别的进程会写这里。
+   * App 担保：在这个进程整个生命里，它握着 `storageRoot` 的 OS 级独占锁，没有别的进程会写这里；
+   * 或先停完所有共用此 Host 的 Runtime 和 App I/O，再成功 closeStorage，之后才提前归还原锁。
    * 有这份担保，开起来时清掉上一个崩溃的主人遗留的写声明（见 `NodeStorage`）；没有就照旧——
    * 遗留声明让那条记录明确冲突、等人对账。默认没有。
    */
   readonly exclusiveOwner?: boolean;
+}
+
+export interface NodeHost extends PrologueHost {
+  /** Stop every sharing Runtime and App I/O first. Success closes only this Host's original Node storage resources;
+   * it neither completes recovery nor destroys other Host services. Closed indexed storage cannot be reused. */
+  closeStorage(): Promise<void>;
 }
 
 /** The Node Host owns the same identity derivation for execution and offline inspection. */
@@ -76,7 +84,17 @@ export function nodeHostIdentity(appId: string) {
   return { ownerSubjectId: process.env.USER ?? "node-user", runtimeInstanceId: `runtime-${appId}-${process.pid}` };
 }
 
-export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
+/** Node storage and its same-resource cleanup have one lifetime inside this Host. */
+function createHostStorage(options: NodeHostOptions) {
+  const storageRoot = options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`);
+  const storage = new NodeStorage(storageRoot, { exclusiveOwner: options.exclusiveOwner === true, ...(options.memoryStorageFormat === undefined ? {} : { memoryStorageFormat: options.memoryStorageFormat }) });
+  let storageClosing: Promise<void> | undefined;
+  const closeStorage = (): Promise<void> => storageClosing ??= (async () => { storage.closeIndexed(); })()
+    .catch(() => { storageClosing = undefined; throw recoveryCloseFailure(closeStorage); });
+  return { storageRoot, storage, closeStorage };
+}
+
+export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   /**
    * 这一次的沙箱档。**默认最严**——不声明就是只读。
    *
@@ -116,9 +134,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
       (await dnsLookup(hostname, { all: true })).map((one) => one.address));
   const credentials = new NodeCredentials();
   const workspace = new NodeWorkspace();
-  const storageRoot =
-    options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`);
-  const storage = new NodeStorage(storageRoot, { exclusiveOwner: options.exclusiveOwner === true, ...(options.memoryStorageFormat === undefined ? {} : { memoryStorageFormat: options.memoryStorageFormat }) });
+  const { storageRoot, storage, closeStorage } = createHostStorage(options);
   const intake = new NodeIntake(workspace, storageRoot);
   const network = new NodeNetwork({ outbound, resolveHost, credentials, intake, clock: readNodeClock }, options);
   /**
@@ -141,6 +157,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
 
   return {
     storage,
+    closeStorage,
     async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
       const hostInstanceId = `host-node-${process.pid}`;
       return {

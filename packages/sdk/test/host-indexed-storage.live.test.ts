@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createNodeHost } from "../src/node.js";
+import { createNodeHost, type NodeRecoveryCloseFailure } from "../src/node.js";
 import { createRuntime, type Runtime } from "../src/index.js";
 
 const APP = { appId: "indexed.test", appVersion: "1.0.0" };
@@ -14,6 +14,8 @@ const KINDS = ["indexed.test~memories", "indexed.test~memory-candidates"] as con
 const runtimes = new Set<Runtime>();
 const fresh = () => mkdtempSync(join(tmpdir(), "prologue-indexed-synthetic-"));
 const bytes = (text: string) => new TextEncoder().encode(text);
+const files = (root: string) => Object.fromEntries(fs.readdirSync(root, { recursive: true }).map(path => String(path)).sort()
+  .map(path => [path, fs.statSync(join(root, path)).isFile() ? readFileSync(join(root, path)).toString("base64") : "directory"]));
 async function opened(root = fresh()) {
   const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
   const runtime = await createRuntime({ app: APP, host });
@@ -25,6 +27,60 @@ async function put(host: ReturnType<typeof createNodeHost>, id: string, text: st
 }
 afterEach(async () => { vi.restoreAllMocks(); syncBuiltinESMExports();
   for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear();
+});
+
+it("NodeHost closeStorage ends only storage after Runtime shutdown and is concurrent/idempotent", async () => {
+  const f = await opened(); await put(f.host, "A", "original"); await f.runtime.shutdown();
+  expect((await f.host.storage.get({ kind: KINDS[0], id: "A" }))?.version).toBe(1);
+  const before = files(f.root), closing = f.host.closeStorage(); expect(f.host.closeStorage()).toBe(closing);
+  await closing; await f.host.closeStorage();
+  await expect(f.host.storage.get({ kind: KINDS[0], id: "A" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+  await expect(createRuntime({ app: APP, host: f.host })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+  expect(files(f.root)).toEqual(before); expect((await f.host.readClock()).wallTimeMs).toBeGreaterThan(0);
+});
+
+it("NodeHost closeStorage before the first Runtime prevents a fresh mount without writing a database", async () => {
+  const root = fresh(), host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+  const before = files(root); await host.closeStorage();
+  await expect(createRuntime({ app: APP, host })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+  expect(files(root)).toEqual(before); expect(existsSync(join(root, "records.sqlite"))).toBe(false);
+});
+
+it.each(["ordinary-read", "initialization"] as const)("NodeHost closeStorage retains the original connection after %s failed", async phase => {
+  const seeded = await opened(); await put(seeded.host, "A", "retained original");
+  let host = seeded.host;
+  if (phase === "initialization") {
+    await seeded.runtime.shutdown(); await host.closeStorage();
+    host = createNodeHost({ storageRoot: seeded.root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+  }
+  const before = files(seeded.root), nativeClose = DatabaseSync.prototype.close, retained = new Set<DatabaseSync>();
+  const fault = vi.spyOn(DatabaseSync.prototype, "close").mockImplementation(function(this: DatabaseSync) {
+    retained.add(this); throw new Error("injected before native close of the same indexed connection");
+  });
+  try {
+    await expect(phase === "initialization" ? createRuntime({ app: APP, host }) : host.storage.get({ kind: KINDS[0], id: "A" }))
+      .rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(fault).toHaveBeenCalledTimes(2); expect(retained.size).toBe(1);
+    const connection = [...retained][0]!; expect(connection.isOpen).toBe(true);
+    await seeded.runtime.shutdown(); expect(fault).toHaveBeenCalledTimes(2);
+    const closing = host.closeStorage(); expect(host.closeStorage()).toBe(closing);
+    let failure: NodeRecoveryCloseFailure | undefined;
+    try { await closing; throw new Error("expected close failure"); }
+    catch (error) {
+      expect(error).toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED", close: host.closeStorage });
+      failure = error as NodeRecoveryCloseFailure;
+    }
+    expect(Object.getOwnPropertyDescriptor(failure, "close")?.enumerable).toBe(false);
+    expect(fault).toHaveBeenCalledTimes(3); expect(connection.isOpen).toBe(true);
+    await expect(failure!.close()).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED", close: host.closeStorage });
+    expect(fault).toHaveBeenCalledTimes(4); expect(files(seeded.root)).toEqual(before);
+    fault.mockRestore(); await failure!.close(); await host.closeStorage(); expect(connection.isOpen).toBe(false);
+    await expect(host.storage.get({ kind: KINDS[0], id: "A" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(files(seeded.root)).toEqual(before);
+  } finally {
+    fault.mockRestore(); await seeded.runtime.shutdown(); await host.closeStorage();
+    for (const connection of retained) if (connection.isOpen) nativeClose.call(connection);
+  }
 });
 
 describe("indexed complete bytes and storage lifecycle, real synthetic Node files", () => {
