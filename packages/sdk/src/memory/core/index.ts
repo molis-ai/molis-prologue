@@ -79,3 +79,5 @@ export type { MemoryRecoveryInput, MemoryInspection } from "./purge-preview.js";
 export { createMemoryPurgeCoverage, type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage } from "./purge-coverage.js";
 export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "./purge-selection.js";
 export { assertSessionPurgeSelection } from "./purge-selection.js";
+
+export { memoryRegistryScope } from "./memory-record.js";

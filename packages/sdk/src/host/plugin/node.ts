@@ -35,6 +35,8 @@ export function readNodeClock(): ClockReading {
 }
 
 export interface NodeHostOptions extends NetworkDispatchOptions {
+  /** Opt-in physical format for the two Memory kinds declared by Runtime assembly. No migration. */
+  readonly memoryStorageFormat?: "indexed-v1";
   /**
    * 落盘根目录。不给就用本机默认位置。**这是 Host 的内部事实**，
    * 只在这里出现一次，不会顺着回执流到 App。
@@ -116,7 +118,7 @@ export function createNodeHost(options: NodeHostOptions = {}): PrologueHost {
   const workspace = new NodeWorkspace();
   const storageRoot =
     options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`);
-  const storage = new NodeStorage(storageRoot, { exclusiveOwner: options.exclusiveOwner === true });
+  const storage = new NodeStorage(storageRoot, { exclusiveOwner: options.exclusiveOwner === true, ...(options.memoryStorageFormat === undefined ? {} : { memoryStorageFormat: options.memoryStorageFormat }) });
   const intake = new NodeIntake(workspace, storageRoot);
   const network = new NodeNetwork({ outbound, resolveHost, credentials, intake, clock: readNodeClock }, options);
   /**

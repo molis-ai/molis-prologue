@@ -4,10 +4,10 @@ import { assertStorageSegment, OWNER_SEPARATOR, type HostStorage } from "../../h
 import { NodeStorage } from "../../host/plugin/node-storage.js";
 import { NodeExistingStorage } from "../../host/plugin/node-storage-existing.js";
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
-import { ScopedStorage, createRegistryReader, createRegistryStore } from "../../runtime/core/index.js";
+import { ScopedStorage, registryRecordId, createRegistryReader, createRegistryStore } from "../../runtime/core/index.js";
 import { createSessionLifecycle, createSessionRecoveryInspection, purgeSession, snapshotPurgePreview,
   type PurgePreview, type SessionPurgeReceipt } from "../../session/core/index.js";
-import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
+import { memoryRegistryScope, compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAccess, type MemoryAuthority, type MemoryAdoptionInput, type MemoryAdoptionPage,
   type MemoryAdoptionCleanupInput, type MemoryAdoptionCleanupPage,
   type MemoryAdoptionVerificationInput, type MemoryAdoptionVerification, type MemoryRecoveryInput,
@@ -18,6 +18,7 @@ import { recoveryPurgeAuthority } from "./node-recovery-purge-authority.js";
 
 export interface NodeRecoveryMaintenanceInput {
   readonly storageRoot: string;
+  readonly memoryStorageFormat?: "indexed-v1";
   readonly app: AppIdentity;
   readonly memory: NodeRecoveryInspectionInput["memory"];
   /** App-authorized original decisions, frozen at open; Memory scopes never grant Session deletion. */
@@ -35,7 +36,7 @@ export interface NodeRecoveryMaintenance {
   verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
   previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
   purgeMemory(input: MemoryRecoveryInput & { readonly expectedVersion: number; readonly operationId: string;
-    readonly selection?: MemorySessionPurgeSelection }): Promise<void>;
+    readonly selection?: MemorySessionPurgeSelection }): Promise<{ readonly storageFiles: readonly string[] }>;
   purgeSession(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<SessionPurgeReceipt>;
   close(): Promise<void>;
 }
@@ -47,6 +48,9 @@ function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
 
 /** Only selected maintenance owners; opening and closing never activate execution recovery. */
 export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenanceInput): Promise<NodeRecoveryMaintenance> {
+  const memoryStorageFormat = input.memoryStorageFormat;
+  if (memoryStorageFormat !== undefined && memoryStorageFormat !== "indexed-v1")
+    throw createPrologueError("STORAGE_UNAVAILABLE", "That memory storage format is not supported.");
   const app = Object.freeze(validateAppIdentity(input.app)), root = input.storageRoot;
   const appKind = input.appStorageKind === undefined ? undefined : assertStorageSegment(input.appStorageKind, "kind");
   if (appKind?.includes(OWNER_SEPARATOR)) throw denied();
@@ -104,7 +108,7 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     await access.authorizeAdoption({ scopes }); for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} }); current();
   };
   await authorize(accessFor()); current();
-  const existing = new NodeExistingStorage(root), node = new NodeStorage(root, { existingOnly: existing });
+  const existing = new NodeExistingStorage(root), node = new NodeStorage(root, { existingOnly: existing, ...(memoryStorageFormat === undefined ? {} : { memoryStorageFormat }) });
   store = new ScopedStorage(node, { app, ...nodeHostIdentity(app.appId) });
   const owners = assembleMemoryOwners({ appId: app.appId, store, inspectExisting: true,
     memory: { newId: () => { throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Maintenance cannot create memory identities."); }, now }, candidates: { now } });
@@ -170,12 +174,15 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
         if ((await inspector.inspect(exact)).state !== "cleared") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The maintenance deletion has no canonical completion.");
         if (fixed.selection !== undefined) authority.assertPurgeInspectionCurrent?.(structuredClone({ appId: app.appId, context, purpose: "session-purge",
           selection: fixed.selection, ref: fixed.ref, identity: fixed.identity, expectedVersion: fixed.expectedVersion, operationId: fixed.operationId }));
+        const scope = memoryRegistryScope(fixed.identity.scope, fixed.identity.owner);
+        const kind = `${app.appId}~${fixed.ref.kind === "memory" ? "memories" : "memory-candidates"}`;
+        return Object.freeze({ storageFiles: Object.freeze([...node.storageFiles(kind, registryRecordId(scope, fixed.ref.id, 1))]) });
       }); },
     async purgeSession(request) { const fixed = snapshot(request), ref = validateExactRef(fixed.ref, "session"), decision = decisions.get(ref.id);
       if (ref.revision !== 1 || decision === undefined) throw denied();
       return perform(fixed.signal, (_access, signal) => purgeSession({ store, lifecycle, assertMutable: () => current(signal),
         purgeSessionWaits: createWaitRetention(createRegistryStore<StoredWait>({ store, kind: "waits" })).purgeSession }, decision)); },
-    close() { if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store.close(); existing.close(); })()
+    close() { if (!closing) { stop.abort(); closing = (async () => { await Promise.allSettled([...pending]); store.close(); node.closeIndexed(); existing.close(); })()
       .catch(error => { closing = undefined; throw error; }); } return closing; },
   } satisfies NodeRecoveryMaintenance);
 }

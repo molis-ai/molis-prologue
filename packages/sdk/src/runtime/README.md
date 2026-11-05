@@ -53,3 +53,5 @@ Memory 的 exact-Session 发现与 status-only owner coverage 复用既有 scanI
 Node 冷 inspection 的 RegistryReader 同样暴露原 scanIdentities，依赖仅为 ScopedStorageReader；不构造 writer、不复制 scanner。领域选择、固定范围和专用当前授权仍由 Memory 与 Node 装配负责，见[冷恢复接线合同](../../../../docs/slices/memory-strategy.md#mem-40-冷恢复的归属覆盖与固定-session-选择)。
 
 scanIdentities 的内部返回值携带本次有界页的 verify：在最终授权等待后按同一输入范围重读 metadata，比较全部记录身份、版本、header 及续页有无，覆盖 cleared/损坏/空页。opaque cursor 密文不参与等值比较；不读 secure body，不返原始页，不承诺跨记录或跨页原子性，也不自动循环重试。变化报 STORAGE_CONFLICT；新 Memory 两个扫描入口使用此能力后再同步检查当前授权与取消。
+
+索引候选的完整观察经 ScopedStorage 绑定完整 App kind，再由 Registry 校验 scope/header 和密封正文；固定集合复核返回完整当前行/缺失及真实成本。认证/解码仅能在同一次观察链、Host 重读完整字节相等后复用，无全局或跨查询 cache。维护 scanIdentities 仍重核整页，见 Memory V0 索引短合同。

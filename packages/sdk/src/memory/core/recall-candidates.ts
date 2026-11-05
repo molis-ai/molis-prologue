@@ -1,6 +1,7 @@
 import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { memoryAccessTarget, type MemoryAccess } from "./access.js";
 import { decodeMemoryRow, type MemoryEntry, type MemoryRowStore } from "./memory-record.js";
+import { registryRecordId } from "../../runtime/core/index.js";
 import type { MemoryRecords } from "./memory-storage.js";
 import type { MemoryRecallFilter, MemoryRecallLimits, MemoryRecallReference, RecallQuery, RecallResult } from "./memory-recall.js";
 import type { ResolvedMemoryReadPolicy } from "./policy.js";
@@ -28,6 +29,7 @@ export class RecallReader {
   private scanned = 0;
   private exposed = 0;
   private readonly seen = new Set<string>();
+  private readonly observations = new Map<string, Awaited<ReturnType<MemoryRecords["observation"]>>>();
   private scopeIndex = 0;
   private cursor: string | undefined;
   private memoryEntries: readonly MemoryEntry[] | undefined;
@@ -107,9 +109,13 @@ export class RecallReader {
       this.scanned += page.scanned; this.cost = { ...this.cost, recordsScanned: this.scanned };
       this.cursor = page.cursor;
       if (page.exhausted) { this.scopeIndex++; this.cursor = undefined; }
+      const observed = page.observation === undefined ? undefined
+        : { source: page.observation, held: new Map<string, NonNullable<ReturnType<typeof this.records.held.get>>>(), cost: page.observation.cost };
       for (const row of page.rows) {
         const decoded = await this.window.run(() => decodeMemoryRow(row, identity));
-        const candidate = await this.candidate(this.records.restore(decoded, row.at));
+        const entry = this.records.restore(decoded, row.at);
+        if (observed !== undefined) { observed.held.set(entry.ref.id, this.records.held.get(entry.ref.id)!); this.observations.set(entry.ref.id, observed); }
+        const candidate = await this.candidate(entry);
         if (candidate !== undefined) out.push(candidate);
       }
     }
@@ -168,9 +174,24 @@ export class RecallReader {
       this.records.assertCurrent(entries.map((entry) => ({ id: entry.ref.id, version: entry.version })));
       return Object.freeze(entries.map((entry) => this.records.held.get(entry.ref.id)!.entry));
     }
+    const refreshed = new Map<string, MemoryEntry | undefined>();
+    const groups = new Map<Awaited<ReturnType<MemoryRecords["observation"]>>, MemoryEntry[]>();
+    for (const entry of entries) {
+      const batch = this.observations.get(entry.ref.id);
+      if (batch !== undefined) { const group = groups.get(batch) ?? []; group.push(entry); groups.set(batch, group); }
+    }
+    for (const [batch, selected] of groups) {
+      const identity = selected[0]!;
+      const ids = selected.map(entry => registryRecordId(this.records.scopeOf(entry.scope, entry.owner), entry.ref.id, this.records.ROW_VERSION));
+      const known = new Map(this.records.held);
+      // Fixed selected identities do real work in this window but discover no new candidates.
+      const source = await this.measured(() => batch.source.refresh(ids));
+      const result = await this.window.run(() => this.records.observation(source, identity, batch, known));
+      for (const entry of selected) { refreshed.set(entry.ref.id, result.held.get(entry.ref.id)?.entry); this.observations.set(entry.ref.id, result); }
+    }
     for (const previous of entries) {
-      const read = await this.measured(() => this.records.readScoped(previous.ref, previous, { signal: this.window.signal }));
-      const entry = read.held?.entry;
+      const entry = refreshed.has(previous.ref.id) ? refreshed.get(previous.ref.id)
+        : (await this.measured(() => this.records.readScoped(previous.ref, previous, { signal: this.window.signal }))).held?.entry;
       if (entry === undefined) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory was removed before use.");
       if (entry.version !== previous.version || !matchesFilter(entry, this.query.filter ?? {})) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory changed before use.");
       current.push(entry);

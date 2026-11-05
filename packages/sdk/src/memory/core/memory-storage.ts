@@ -10,7 +10,7 @@ type MemoryRecordCondition,
 type MemoryScope,type StoredMemory
 } from "./memory-record.js";
 import { assertStorageSegment } from "../../host/core/index.js";
-import { registryRecordId } from "../../runtime/core/index.js";
+import { registryRecordId, type RegistryObservation } from "../../runtime/core/index.js";
 import type { MemoryStoreInput } from "./memory.js";
 import { legacyMemoryRow } from "./legacy-memory.js";
 
@@ -79,6 +79,7 @@ export class MemoryRecords {
   };
 
   assertCurrent = (entries: readonly { readonly id: string; readonly version: number }[]): void => {
+    this.input.store?.assertReadable?.();
     for (const one of entries) {
       const current = this.held.get(one.id)?.entry;
       if (current === undefined || current.tombstoned || current.version !== one.version) {
@@ -149,6 +150,7 @@ export class MemoryRecords {
   };
 
   reread = async (ref: ExactRef<"memory">, deleting = false): Promise<Held | undefined> => {
+    this.input.store?.assertReadable?.();
     const known = this.held.get(ref.id);
     if (known === undefined) return undefined;
     return (await this.readScoped(ref, known.entry, deleting ? { deleting: true } : {})).held;
@@ -183,6 +185,50 @@ export class MemoryRecords {
       }
       for (const row of rows) this.restore(row.value, row.at);
     }
+  /** Consume current fixed rows through the same decoder/cache owner; no discovery happens here. */
+  observation = async (source: RegistryObservation<unknown>, identity: { readonly scope: MemoryScope; readonly owner: string },
+    previous?: { source: RegistryObservation<unknown>; held: ReadonlyMap<string, Held> }, known = new Map(this.held)) => {
+    const decoded = new Map<string, Held>();
+    for (const row of source.rows) {
+      const prior = previous?.source.rows.includes(row) ? previous.held.get(row.id) : undefined;
+      if (prior !== undefined && this.held.get(row.id) === prior) {
+        this.assertRestorable({ id: row.id, version: prior.entry.version }, row.at); decoded.set(row.id, prior);
+      } else {
+        this.restore(await decodeMemoryRow(row, { ...identity, id: row.id }), row.at);
+        decoded.set(row.id, this.held.get(row.id)!);
+      }
+    }
+    for (const [id, held] of known) {
+      if (held.entry.scope !== identity.scope || held.entry.owner !== identity.owner) continue;
+      const address = registryRecordId(this.scopeOf(identity.scope, identity.owner), id, this.ROW_VERSION);
+      if (source.ids.includes(address) && !decoded.has(id)) {
+        if (this.held.get(id) !== held) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
+        this.held.delete(id); this.creations.set(id, undefined);
+      }
+    }
+    return { held: decoded, cost: source.cost, source };
+  };
+
+  async captureList(identity: { readonly scope: MemoryScope; readonly owner: string }) {
+    const reader = this.input.store?.observations?.(this.scopeOf(identity.scope, identity.owner));
+    if (reader === undefined) return undefined;
+    const before = new Map(this.held), pages = await reader.list();
+    const batches = [];
+    for (const page of pages) batches.push(await this.observation(page, identity));
+    const returned = new Set(batches.flatMap(batch => [...batch.held.keys()]));
+    for (const [id, held] of before) if (held.entry.scope === identity.scope && held.entry.owner === identity.owner
+      && !returned.has(id) && this.held.get(id) === held) { this.held.delete(id); this.creations.set(id, undefined); }
+    return batches;
+  }
+
+  async refreshObservation(batch: Awaited<ReturnType<MemoryRecords["observation"]>>, entries: readonly MemoryEntry[],
+    identity: { readonly scope: MemoryScope; readonly owner: string }) {
+    const known = new Map(this.held);
+    const ids = entries.map(entry => registryRecordId(this.scopeOf(entry.scope, entry.owner), entry.ref.id, this.ROW_VERSION));
+    const source = await batch.source.refresh(ids);
+    return this.observation(source, identity, batch, known);
+  }
+
   entriesFor = (scope: MemoryScope, owner: string): MemoryEntry[] =>
     [...this.held.values()]
       .map((entry) => entry.entry)

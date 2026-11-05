@@ -1,8 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, realpathSync, writeSync } from "node:fs";
 import { join } from "node:path";
+import { NodeIndexedRecords } from "./node-indexed-records.js";
 import { createPrologueError } from "../../kernel/core/index.js";
-import { assertStorageSegment, isPlainRecord, type HostStorage, type StorageListPage, type StorageRecord } from "../core/storage-contract.js";
+import { assertStorageSegment, isPlainRecord, type HostStorage, type StorageListPage, type StorageRecord, type StorageObservation, type StorageObservationReader } from "../core/storage-contract.js";
 
 /** 磁盘上的记录形状。App 看不到这个，它是 Host 的内部事实。 */
 export interface StoredEnvelope {
@@ -120,7 +121,67 @@ export function decryptStoredBody(secure: NonNullable<StoredEnvelope["secure"]>,
 export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "readSecure"> {
   private key: Buffer | undefined;
 
-  constructor(protected readonly root: string, private readonly access?: NodeStorageReadAccess) {}
+  protected indexed: NodeIndexedRecords | undefined;
+  constructor(protected readonly root: string, private readonly access?: NodeStorageReadAccess,
+    private readonly indexedOptions?: { readonly writable: boolean }) {}
+
+  mountMemory(kinds: readonly [string, string]): void {
+    if (this.indexedOptions === undefined) {
+      if (existsSync(join(this.root, "records.sqlite"))) throw createPrologueError("STORAGE_UNAVAILABLE", "This store requires an explicit supported indexed format.");
+      return;
+    }
+    this.indexed ??= new NodeIndexedRecords(this.root, this.indexedOptions.writable, () => { this.access?.secretKey(); });
+    this.indexed.mount(kinds);
+  }
+  closeIndexed(): void { this.indexed?.close(); }
+  storageFiles(kind: string, id: string): readonly string[] {
+    if (this.indexed?.owns(kind)) return this.indexed.material(kind, id);
+    return this.read(kind, id) === undefined ? [] : [`records/${assertStorageSegment(kind, "kind")}/${assertStorageSegment(id, "id")}.json`];
+  }
+  observations(kind: string): StorageObservationReader | undefined {
+    const indexed = this.indexed;
+    if (!indexed?.owns(kind)) return undefined;
+    const observation = (ids: readonly string[], bytes: readonly (Buffer | undefined)[], previous?: StorageObservation,
+      oldBytes?: readonly (Buffer | undefined)[]): StorageObservation => {
+      const records = bytes.map((raw, i) => {
+        if (raw === undefined) return undefined;
+        const oldIndex = previous?.ids.indexOf(ids[i]!);
+        if (oldIndex !== undefined && oldIndex >= 0 && oldBytes?.[oldIndex]?.equals(raw)) return previous!.records[oldIndex];
+        const record = toStorageRecord(kind, ids[i]!, indexed.decode(raw));
+        return Object.freeze({ ...record, metadata: Object.freeze(record.metadata) });
+      });
+      const result: StorageObservation = Object.freeze({ ids, records: Object.freeze(records),
+        cost: Object.freeze({ metadataReads: ids.length }),
+        readSecure: (id: string) => {
+          indexed.assertReadable();
+          const index = ids.indexOf(id), raw = bytes[index];
+          if (raw === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "This observed record has no encrypted body.");
+          const held = indexed.decode(raw);
+          if (held.secure === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "This observed record has no encrypted body.");
+          try { return decryptStoredBody(held.secure, this.secretKey()); }
+          catch { throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "The encrypted body did not authenticate against the Host key."); }
+        },
+        refresh: async (requested: readonly string[]) => {
+          const selected = Object.freeze([...requested]);
+          if (selected.some(id => !ids.includes(id))) throw createPrologueError("STORAGE_KEY_INVALID", "Refresh cannot discover an unissued identity.");
+          const fresh = indexed.capture(kind, selected);
+          return observation(selected, fresh, result, bytes);
+        },
+      });
+      return result;
+    };
+    return {
+      assertCurrent: () => indexed.assertReadable(),
+      capture: async requested => { const ids = Object.freeze([...requested]); return observation(ids, indexed.capture(kind, ids)); },
+      page: async input => {
+        const after = input.cursor === undefined ? undefined : decodeCursor(this.root, kind, input.cursor, () => this.secretKey());
+        const limit = Math.min(Math.max(input.limit, 1), 1000), page = indexed.page(kind, limit, after), last = page.ids.at(-1);
+        return { observation: observation(Object.freeze(page.ids), page.bytes),
+          ...(page.more && last !== undefined ? { cursor: encodeCursor(this.root, kind, last, this.secretKey()) } : {}),
+          cost: { scanned: page.ids.length, directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "bounded", metadataReads: page.ids.length } };
+      },
+    };
+  }
 
   /**
    * 加密密钥由 Host 保管。文件权限压到仅本人可读；拿不到密钥就抛，
@@ -173,6 +234,7 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
   }
 
   protected read(kind: string, id: string): StoredEnvelope | undefined {
+    if (this.indexed?.owns(kind)) return this.indexed.read(kind, id);
     if (this.access !== undefined) return this.access.read(kind, id);
     const path = this.file(kind, id);
     try {
@@ -192,6 +254,12 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
     return held === undefined ? undefined : toStorageRecord(input.kind, input.id, held);
   }
   async list(input: { kind: string; limit?: number; cursor?: string }): Promise<StorageListPage> {
+    const observer = this.observations(input.kind);
+    if (observer !== undefined) {
+      const page = await observer.page({ limit: input.limit ?? 100, ...(input.cursor === undefined ? {} : { cursor: input.cursor }) });
+      return { records: page.observation.records.filter((record): record is StorageRecord => record !== undefined), cost: page.cost,
+        ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
+    }
     const dir = this.dir(input.kind);
     const after = input.cursor === undefined ? undefined : decodeCursor(this.root, input.kind, input.cursor, () => this.secretKey());
     const cost = { scanned: 0, directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "full" as const, metadataReads: 0 };

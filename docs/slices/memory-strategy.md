@@ -853,3 +853,26 @@ Agent 保留这个单源 canonical 数据块，但维持 context-data / preserve
 硬边界是同源、当前授权、完整计量及整块退场；recaller / compactor 仍走现槽，App 按 Run 选择是否启用，用户界面归 App。不开新槽、config、存储、Host / Session 协议或 Memory owner。允许实现为 agent/core/start-input、compaction-history、memory-expansion，context/core/provenance、memory-projection，composition/core/agent-memory-context、agent-memory-expansion；对应三模块 README、原 compaction-retention 合同、直接测试及原生成 API 快照可改。验证：聚焦默认/冻结、canonical 伪造与计量、真实 Node/loopback 的重复额度、压缩后当前 payload 寻址、失效后有效条目继续发送，以及既有取消/发送前围栏和 caller-only Session 路径。SDK 工程验证不代签 App P2、C3 或模型质量。
 
 `expand.omitted` 仍是本次未新增 queued 的历史候选引用，混含 duplicate 和 budget omission；不是返回时可读保证，不能直接作为模型回执。公开 receipt 形状不改，安全 App 投影与完整消费闭环尚待采用。
+
+## Memory V0 索引存储隔离候选（2026-11-05，已批准实施，定向工程验证通过）
+
+本刀仅在 `7155836f563407d01a4d9a0e134cac84359096b6` 的新隔离工作树实现。依据统筹提案 `specs/prologue-memory-strategy/spec.md:2016–2067` 及字节当前性、预算、恢复收束和最终独审；模块合同沿 Host / Runtime / Memory README，以及本文件原读取、管理、Session 和冷维护条款。目标是公开 Memory 读取在两完整 App kind 上使用索引有界页和阶段批读，并保持当前授权、最多两轮和删除恢复语义。性能收益未知，工程验证不代表 App 采用。
+
+复杂度审查：当前必须是 Node Host 内一份普通 `records(kind,id,envelope)` 表及完整主键、完整 AEAD 封套、当前字节观察、原 Registry / Memory 两轮与费用接线、原维护材料返回；不加新模块、槽、全局 cache、业务索引真值或恢复日志。WAL、checkpoint、跨重启混合事务日志、后台恢复和迁移均不做。
+
+- Host 显式选择 `memoryStorageFormat: "indexed-v1"`，Memory 装配经 ScopedStorage 声明且只声明 `memories` / `memory-candidates` 的完整 App kind；其余及默认布局仍逐文件。没有 Memory 操作不创建数据库。Node 24.14 macOS/Linux 为本次目标；不支持的运行时明确不可用，Windows/Tauri 未验证。新格式禁止直接旧 SDK 访问；采用前由受支持旧 App 初始化门拒开，本 SDK 候选不能证明旧二进制都能识别新格式；不转换旧库。
+- 新观察窄口只交固定地址的当前完整记录/缺失、原页游标与真实成本。每次 capture/refresh 新建 `cache=private` 的只读连接，同步复制完整 BLOB、关闭后才跨 await。只有原 owner/root/DB 身份和逐字节相等才可重用已认证行；不以 version/hash/mtime/change-counter 代替。hot journal / WAL / SHM 普通读和 inspection 零写拒绝。普通页 SQL keyset + LIMIT，不先全取后 slice。
+- 普通 get/list 保留每条 found → 许可 → 当前持久值 → 许可；最多两轮，变化项第二轮必须新 found。list 同阶段可批量，批 false 逐项筛选，末次实际返回全集授权失败整次失败；同步 canonical / Session / 取消门保留。task 仅复核已选固定地址，真实 metadata/body 成本进同一 RecallReader / RecallWindow、不重复发现槽。新发现先有 remaining，foreign/missing/denied 不退款；维护整页/空页/未选成员复核保持。没有新增旧合法数据容量拒绝。
+- 写使用不可调的 DELETE + EXTRA + secure_delete ON 并读回，COMMIT、close、journal 消除和身份/持久确认后才成功。未知 COMMIT、回滚/close/补偿不明报 STORAGE_RECONCILE_REQUIRED 并失效句柄；普通读取不恢复，不凭缓存墓碑成功。现授权 maintenance 或关闭重开的可写 owner 先就绪，再继续原操作；缺席不变成成功回执。
+- 混合 batch 保留全批 CAS/封套/before-images，SQL 未提交时写文件，SQL 最后 COMMIT。确定未提交时逆序补偿所有可能 rename 的文件；未知不盲补偿。无新增跨重启原子承诺。
+- 公共维护增量是 `purgeMemory` 成功返回 `{ storageFiles: readonly string[] }`，只含该原固定逻辑目标经本次维护确认的仍存权威材料相对路径。DB 返回不授予整库删除。App 完整 Home registry/retain/Session inventory/journal 接线是以后采用的前置，本刀不碰 Molis。
+
+硬边界为原单写 owner、权限/CAS/取消、身份、完整字节、零外 scope 解密、提交分类与失败封闭；可换的仍是现 Host 与 Memory 策略槽；App 仅显式选择格式、原分页/预算配置；用户选择及恢复确认归 App。无新可关闭硬边界旋钮。
+
+允许路径：`packages/sdk/src/host/core/{storage-contract,index}.ts`，`host/plugin/{node,node-storage,node-storage-reader,node-storage-existing,node-storage-inspection,node-storage-verification,node-indexed-records}.ts`；`runtime/core/{scope,registry-store,index}.ts`；`memory/core/{index,memory-record,memory-storage,memory-read,recall-candidates}.ts`；`composition/core/{memory-owners,assemble-domains}.ts`，`composition/plugin/node-recovery-{inspection,maintenance}.ts`；必要的 `src/{node,index}.ts` 和上述模块 README / 本切片；直接 `packages/sdk/test/{host-indexed-storage,host-indexed-verification,memory-indexed-storage}.live.test.ts`、原生成 `public-api.snapshot.txt`、相关既有直接测试和其 `fixtures/`（本片包消费为 `memory-indexed-consumer.mjs`）。若拆 Node 索引的完整读/写职责可在同一 host/plugin 内具名拆分，不新增落点模块。
+
+原 `verifyNodeStorageContents` 沿现离线 owner / 原 keyRoot 验证完整归档，承接两个布局；索引 kind 清单只认完整 App Memory kind，逐页有界取回，解密前重读完整封套比较，失败不修改归档。固定 DELETE 文件头在 SQLite 打开前以短只读 fd 判格式并关闭，避免意外 WAL 库的只读打开创建 sidecar；这不是当前正文认证。固定 schema 拒绝额外 trigger/view/index 或改变主键语义的布局。观察入口固定私有地址数组，调用者后续突变不能改已签发身份。首次 SQL 页不以空串伪造下界，持久 id 必须原本就是合法 string，空值或 BLOB 不被跳过或转换；归档开始时的 DB/精确 sidecar 缺席也在完成前复核。冷 inspection/maintenance 在首次 await 前固定并校验格式选项，授权等待不能改变已选布局。上述是原身份、错误布局与零写合同的实现收束，不新增格式或恢复流程。
+
+验证依赖：先完整 BLOB / 同长同版同 counter 裸改写 / root 与 DB 替换 / hot journal 零写 / close；再公共 Host CAS、混合普通回滚和未知、原 key live 材料去正文及重开；再 scope、list 两轮/最终撤权、maxScanned 1/200 与维护整页；最后原 build、公开干净包消费者。准确直接命令随实际 diff 收束，所有目录由 mkdtemp 新建；本片直接用例及索引包消费者零网络/模型，原 clean-consumer 仅 loopback 合成协议、零真实/付费模型；不跑 Full、bench、规模/参数扫描、不用真实 Home。原构建槽协调后运行。无法满足原不变量时保留失败并停止本候选，不改布局/降门。禁止提交、push/merge/发布或替换现用 SDK。
+
+冻结结果（本地未提交）：Node 24.14/macOS 上本片 Host、Memory、整库验真用例及原明确影响面通过；原 14 文件兼容/结构批与最后 7 文件影响面批保留原断言和时限。原 build、生成 API 校验、相对 `7155836f` 的原 ratchet、文档链接和 diffcheck 通过，未提高旧门槛。原 clean-consumer 及新 `fixtures/memory-indexed-consumer.mjs` 均消费实际打包并离线安装的公开入口；新消费者重开后按原合同 hydrate 原 scope，再精确读取，验证撤权、两 kind 冷清理材料和完整归档零写。真实反例与首次失败保留在本次临时实现报告中；独审提出的地址突变、schema、WAL、缺席文件、格式冻结和非法持久 ID 均已修正并定向复核。性能收益、Linux/Windows/Tauri、Molis 采用、真实 Home、产品实操及用户验收仍未验证。

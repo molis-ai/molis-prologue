@@ -18,9 +18,9 @@ export interface MemoryReadSnapshot {
 /** Authorizes persisted reads and prepares data-only context items. */
 export class MemoryReads {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess) {}
-  read = async (ref: ExactRef<"memory">, options: MemoryReadOptions, recall = false): Promise<MemoryEntry | undefined> => {
+  read = async (ref: ExactRef<"memory">, options: MemoryReadOptions, recall = false, firstAttempt = 0): Promise<MemoryEntry | undefined> => {
     this.access.assertAvailable();
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = firstAttempt; attempt < 2; attempt += 1) {
       const found = await this.records.reread(ref);
       if (found === undefined || found.entry.tombstoned) return undefined;
       await this.access.check({ action: recall ? "read" : this.access.readAction, target: memoryAccessTarget(found.entry), readMode: options.readMode ?? "task" });
@@ -110,6 +110,44 @@ export class MemoryReads {
     async list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryEntry[]> {
       this.access.assertAvailable();
       if (query.readMode === "resident") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Resident reads require explicit memory references.");
+      const batches = await this.records.captureList(query);
+      if (batches !== undefined) {
+        const visible: MemoryEntry[] = [];
+        const permitted = async (entries: readonly MemoryEntry[]): Promise<readonly MemoryEntry[]> => {
+          if (entries.length === 0) return [];
+          const request = (entry: MemoryEntry) => ({ action: this.access.readAction, target: memoryAccessTarget(entry), readMode: query.readMode ?? "task" as const });
+          try { await this.access.checkMany(entries.map(request)); return entries; }
+          catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
+          const allowed: MemoryEntry[] = [];
+          for (const entry of entries) {
+            try { await this.access.check(request(entry)); allowed.push(entry); }
+            catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
+          }
+          return allowed;
+        };
+        for (const batch of batches) {
+          const found = [...batch.held.values()].map(one => one.entry).filter(entry => !entry.tombstoned);
+          const allowed = await permitted(found);
+          if (allowed.length === 0) continue;
+          // The current observation is dispatched only after every first permission in this batch.
+          const current = await this.records.refreshObservation(batch, allowed, query);
+          const stable = allowed.flatMap(entry => {
+            const now = current.held.get(entry.ref.id)?.entry;
+            return now?.version === entry.version ? [now] : [];
+          });
+          const accepted = await permitted(stable);
+          this.records.assertCurrent(accepted.map(entry => ({ id: entry.ref.id, version: entry.version })));
+          const byId = new Map(accepted.map(entry => [entry.ref.id, entry]));
+          for (const entry of allowed) if (current.held.get(entry.ref.id)?.entry.version !== entry.version) {
+            // Exactly the one remaining ordinary round; current never substitutes for its new found.
+            try { const retried = await this.read(entry.ref, query, false, 1); if (retried !== undefined) byId.set(entry.ref.id, retried); }
+            catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
+          }
+          for (const entry of found) { const result = byId.get(entry.ref.id); if (result !== undefined) visible.push(result); }
+        }
+        await this.authorizeResult(visible, query);
+        return Object.freeze(visible);
+      }
       await this.records.hydrate([query]);
       const visible: MemoryEntry[] = [];
       for (const entry of this.records.entriesFor(query.scope, query.owner)) {

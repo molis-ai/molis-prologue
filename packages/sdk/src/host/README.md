@@ -108,3 +108,9 @@ Tauri 的网络完成必须等待正文通道的终止标记，不能把原生 i
 
 
 Node 的 beforeNetworkDispatch 可返回本次同步只读来源 fence，所有等待后与同 handle SDK fence/取消求交，实际 transport 调用前及 CONNECT 等待后再次核对。Host 在真正开始 fetch/request/CONNECT 时登记派发；未开始的拒绝保持 false，已发生 CONNECT/前一跳保持 true，不授新重试。App 注入检查、原 Host 可换，派发真实性不可配置，终端控制归 App。见 [同次派发合同](../../../../docs/slices/network-dispatch-authority.md#同次来源-fence-与真实派发事实2026-11-04)。
+
+## 显式 Memory 索引格式（隔离候选）
+
+Node 的 `memoryStorageFormat: "indexed-v1"` 只承接 Memory 装配声明的两个完整 App kind，默认及其它 kind 不变。当前完整字节、private 只读连接、DELETE/EXTRA/secure_delete、未知提交失效和可写重开就绪均为硬合同；没有额外业务恢复账。观察/事务/密钥归 Host，领域权限和 canonical 归原主人。见[本刀合同](../../../../docs/slices/memory-strategy.md#memory-v0-索引存储隔离候选2026-11-05已批准实施定向工程验证通过)。此处为候选合同，不是性能或采用结论。
+
+原 `verifyNodeStorageContents` 在 App 离线 owner 窗口内以可信原 `keyRoot` 验证文件与索引材料，读取封套并认证，零写，不替 App 授予迁移或删除权限。热 journal、WAL 与错误 schema 拒绝；可写恢复仅属于另行授权的维护或关闭重开主人。

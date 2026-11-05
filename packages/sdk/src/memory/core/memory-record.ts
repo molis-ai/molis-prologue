@@ -181,6 +181,8 @@ export interface MemoryEntry {
  * 的那几件。
  */
 export interface MemoryRowStore {
+  assertReadable?(): void;
+  readonly observations?: import("../../runtime/core/index.js").RegistryStore<unknown>["observations"];
   readonly scanIdentities?: import("../../runtime/core/index.js").RegistryStore<unknown>["scanIdentities"];
   readonly inspectIdentity?: MemoryRowStore["identity"];
   /** Optional retained-identity proof for resolving a cancelled creation. */
@@ -189,6 +191,7 @@ export interface MemoryRowStore {
   scan?(scope: { readonly kind: "owner"; readonly id: string }, query: {
     readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal;
   }): Promise<{
+    readonly observation?: import("../../runtime/core/index.js").RegistryObservation<unknown>;
     readonly rows: readonly MemoryStoredRow[]; readonly cursor?: string; readonly exhausted: boolean; readonly scanned: number;
     readonly cost: {
       readonly directoryEntries: number | "unknown"; readonly directoryEnumerations: number | "unknown";

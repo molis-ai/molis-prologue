@@ -3473,6 +3473,7 @@ export interface NodeRecoveryInspection {
 composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspectionInput
 export interface NodeRecoveryInspectionInput {
     readonly storageRoot: string;
+    readonly memoryStorageFormat?: "indexed-v1";
     readonly app: AppIdentity;
     readonly assertCurrent: () => void;
     readonly appStorageKind?: string;
@@ -3511,7 +3512,9 @@ export interface NodeRecoveryMaintenance {
         readonly expectedVersion: number;
         readonly operationId: string;
         readonly selection?: MemorySessionPurgeSelection;
-    }): Promise<void>;
+    }): Promise<{
+        readonly storageFiles: readonly string[];
+    }>;
     purgeSession(input: {
         readonly ref: ExactRef<"session">;
         readonly signal?: AbortSignal;
@@ -3522,6 +3525,7 @@ export interface NodeRecoveryMaintenance {
 composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenanceInput
 export interface NodeRecoveryMaintenanceInput {
     readonly storageRoot: string;
+    readonly memoryStorageFormat?: "indexed-v1";
     readonly app: AppIdentity;
     readonly memory: NodeRecoveryInspectionInput["memory"];
     readonly sessionPurges: readonly PurgePreview[];
@@ -5981,6 +5985,11 @@ export type ExpectedVersion = number;
 
 host/core/storage-contract.d.ts :: HostStorage
 export interface HostStorage {
+    mountMemory?(kinds: readonly [
+        string,
+        string
+    ]): void;
+    observations?(kind: string): StorageObservationReader | undefined;
     get(input: {
         readonly kind: StorageKind;
         readonly id: string;
@@ -6038,6 +6047,31 @@ export interface StorageListPage {
     readonly records: readonly StorageRecord[];
     readonly cursor?: string;
     readonly cost?: StorageListCost;
+}
+
+host/core/storage-contract.d.ts :: StorageObservation
+export interface StorageObservation {
+    readonly ids: readonly string[];
+    readonly records: readonly (StorageRecord | undefined)[];
+    readonly cost: {
+        readonly metadataReads: number;
+    };
+    readSecure(id: string): Uint8Array;
+    refresh(ids: readonly string[]): Promise<StorageObservation>;
+}
+
+host/core/storage-contract.d.ts :: StorageObservationReader
+export interface StorageObservationReader {
+    assertCurrent(): void;
+    capture(ids: readonly string[]): Promise<StorageObservation>;
+    page(input: {
+        readonly limit: number;
+        readonly cursor?: string;
+    }): Promise<{
+        readonly observation: StorageObservation;
+        readonly cursor?: string;
+        readonly cost: StorageListCost;
+    }>;
 }
 
 host/core/storage-contract.d.ts :: StorageRecord
@@ -6098,6 +6132,7 @@ export declare function createNodeHost(options?: NodeHostOptions): PrologueHost;
 
 host/plugin/node.d.ts :: NodeHostOptions
 export interface NodeHostOptions extends NetworkDispatchOptions {
+    readonly memoryStorageFormat?: "indexed-v1";
     readonly storageRoot?: string;
     readonly resolveHost?: (hostname: string) => Promise<readonly string[]>;
     readonly network?: NodeNetworkOptions;
@@ -7646,6 +7681,8 @@ export interface MemoryPurgeOptions extends MemoryMutationOptions {
 
 memory/core/memory-record.d.ts :: MemoryRowStore
 export interface MemoryRowStore {
+    assertReadable?(): void;
+    readonly observations?: import("../../runtime/core/index.js").RegistryStore<unknown>["observations"];
     readonly scanIdentities?: import("../../runtime/core/index.js").RegistryStore<unknown>["scanIdentities"];
     readonly inspectIdentity?: MemoryRowStore["identity"];
     identity?(scope: {
@@ -7663,6 +7700,7 @@ export interface MemoryRowStore {
         readonly cursor?: string;
         readonly signal?: AbortSignal;
     }): Promise<{
+        readonly observation?: import("../../runtime/core/index.js").RegistryObservation<unknown>;
         readonly rows: readonly MemoryStoredRow[];
         readonly cursor?: string;
         readonly exhausted: boolean;
@@ -11953,6 +11991,14 @@ export declare function createRegistryStore<T>(input: {
     readonly kind: string;
 }): RegistryStore<T>;
 
+runtime/core/registry-store.d.ts :: RegistryObservation
+export interface RegistryObservation<T> {
+    readonly rows: readonly RegistryRow<T>[];
+    readonly ids: readonly string[];
+    readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
+    refresh(ids: readonly string[]): Promise<RegistryObservation<T>>;
+}
+
 runtime/core/registry-store.d.ts :: RegistryRow
 export interface RegistryRow<T> {
     readonly id: string;
@@ -11977,6 +12023,7 @@ export interface RegistryScanCost {
 
 runtime/core/registry-store.d.ts :: RegistryScanPage
 export interface RegistryScanPage<T> {
+    readonly observation?: RegistryObservation<T>;
     readonly rows: readonly RegistryRow<T>[];
     readonly cursor?: string;
     readonly exhausted: boolean;
@@ -12000,6 +12047,10 @@ export type RegistryScope = {
 
 runtime/core/registry-store.d.ts :: RegistryStore
 export interface RegistryStore<T> {
+    assertReadable?(): void;
+    observations?(scope: RegistryScope): {
+        list(): Promise<readonly RegistryObservation<T>[]>;
+    };
     put(input: {
         readonly scope: RegistryScope;
         readonly id: string;
@@ -12086,6 +12137,7 @@ runtime/core/scope.d.ts :: ScopedStorage
 export declare class ScopedStorage extends ScopedStorageView {
     private readonly writer;
     constructor(writer: HostStorage, identity: RuntimeIdentity);
+    mountMemory(): void;
     private closed;
     close(): void;
     private write;
@@ -12109,12 +12161,13 @@ export declare class ScopedStorage extends ScopedStorageView {
 
 runtime/core/scope.d.ts :: ScopedStorageView
 declare class ScopedStorageView {
-    protected readonly host: Pick<HostStorage, "get" | "list" | "readSecure">;
+    protected readonly host: Pick<HostStorage, "get" | "list" | "readSecure" | "observations">;
     private readonly prefix;
-    constructor(host: Pick<HostStorage, "get" | "list" | "readSecure">, identity: RuntimeIdentity);
+    constructor(host: Pick<HostStorage, "get" | "list" | "readSecure" | "observations">, identity: RuntimeIdentity);
     protected own(value: string, field: "kind" | "id"): string;
     protected scoped(kind: StorageKind): string;
     protected strip(record: StorageRecord): StorageRecord;
+    observations(kind: string): StorageObservationReader | undefined;
     get(input: {
         kind: StorageKind;
         id: string;

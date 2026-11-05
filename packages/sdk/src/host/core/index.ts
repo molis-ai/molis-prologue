@@ -88,6 +88,8 @@ export {
 export type {
   ExpectedVersion,
   HostStorage,
+  StorageObservation,
+  StorageObservationReader,
   StorageCommitInput,
   StorageKind,
   StorageListCost,

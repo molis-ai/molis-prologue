@@ -176,3 +176,5 @@ Session 绑定必须通过同一 assertMemoryMeta 校验为 kind=session、有�
 ## 可寻址模型 Context
 
 App 可按 Run 显式选择 `agent.memory.addressable`（默认 false、开跑冻结）。同一 canonical 授权 snapshot 的 ID / scope 与正文同块展示，task / resident / expand 共用原累计 admission，完整包装付原 token 与窗口成本；标识不授予修改权限。当前授权/版本、失效整块退场和发送前门不能配置掉；recaller / compactor 仍可换，界面归 App。`expand.omitted` 仅是历史候选引用，不是当前可读许可，不宜直接转发模型。见 [C1 短合同](../../../../docs/slices/memory-strategy.md#memory-v0-c1可寻址-canonical-context2026-11-04本地增量)。
+
+索引候选保持原普通 get/list 最多两轮；list 按阶段批取，条目拒绝可过滤，末次全集授权失败整次拒绝。task canonical 仅核固定已选身份，复核实际成本仍归原 RecallReader / RecallWindow，发现槽不重复消费。见原切片的 Memory V0 索引短合同；没有性能/采用承诺。

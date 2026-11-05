@@ -15,6 +15,7 @@ import { recoveryPurgeAuthority } from "./node-recovery-purge-authority.js";
 
 export interface NodeRecoveryInspectionInput {
   readonly storageRoot: string;
+  readonly memoryStorageFormat?: "indexed-v1";
   readonly app: AppIdentity;
   /** Synchronous App barrier and current inspection authorization, including empty results. */
   readonly assertCurrent: () => void;
@@ -57,6 +58,9 @@ function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
 
 /** Read-only composition: no Runtime, mutation owner, startup recovery or continuation. */
 export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionInput): Promise<NodeRecoveryInspection> {
+  const memoryStorageFormat = input.memoryStorageFormat;
+  if (memoryStorageFormat !== undefined && memoryStorageFormat !== "indexed-v1")
+    throw createPrologueError("STORAGE_UNAVAILABLE", "That memory storage format is not supported.");
   if (typeof input.assertCurrent !== "function") throw denied();
   const appCurrent = input.assertCurrent, stop = new AbortController();
   const current = (signal = stop.signal) => {
@@ -103,7 +107,8 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} });
   };
   await authorize(); current();
-  const existing = new NodeExistingStorage(root), node = new NodeStorageReader(root, existing);
+  const existing = new NodeExistingStorage(root), node = new NodeStorageReader(root, existing, memoryStorageFormat === undefined ? undefined : { writable: false });
+  node.mountMemory([`${app.appId}~memories`, `${app.appId}~memory-candidates`]);
   const reader = { get: node.get.bind(node), list: node.list.bind(node), readSecure: node.readSecure.bind(node) };
   const store = createScopedStorageReader(reader, { app, ...nodeHostIdentity(app.appId) });
   sessions = createSessionRecoveryInspection(store);
@@ -146,7 +151,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     close() {
       if (!closing) {
         stop.abort();
-        closing = (async () => { await Promise.allSettled([...pending]); existing.close(); })()
+        closing = (async () => { await Promise.allSettled([...pending]); node.closeIndexed(); existing.close(); })()
           .catch(error => { closing = undefined; throw error; });
       }
       return closing;

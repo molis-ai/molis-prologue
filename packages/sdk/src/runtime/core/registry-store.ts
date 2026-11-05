@@ -1,5 +1,5 @@
 import { createPrologueError, stableStringify } from "../../kernel/core/index.js";
-import { decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord } from "../../host/core/index.js";
+import { decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord, type StorageObservation } from "../../host/core/index.js";
 import type { ScopedStorage, ScopedStorageReader } from "./scope.js";
 
 /**
@@ -79,7 +79,18 @@ export interface RegistryWriteReceipt {
   readonly at: number;
 }
 
+/** Fixed identities and current canonical rows; refresh cannot discover replacements. */
+export interface RegistryObservation<T> {
+  readonly rows: readonly RegistryRow<T>[];
+  readonly ids: readonly string[];
+  readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
+  refresh(ids: readonly string[]): Promise<RegistryObservation<T>>;
+}
+
 export interface RegistryStore<T> {
+  assertReadable?(): void;
+  /** Optional complete-envelope batch capability. Each page has one local observation chain. */
+  observations?(scope: RegistryScope): { list(): Promise<readonly RegistryObservation<T>[]> };
   put(input: {
     readonly scope: RegistryScope;
     readonly id: string;
@@ -143,6 +154,7 @@ export interface RegistryScanCost {
 }
 
 export interface RegistryScanPage<T> {
+  readonly observation?: RegistryObservation<T>;
   readonly rows: readonly RegistryRow<T>[];
   readonly cursor?: string;
   readonly exhausted: boolean;
@@ -191,7 +203,14 @@ export function registryRecordId(scope: RegistryScope, id: string, version: numb
 }
 
 /** 一次持久读取：校验索引形状，并保证正文来自同一存储版本。 */
-async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure">, kind: string, id: string, expectedScope?: string): Promise<RegistryRow<T> | undefined> {
+async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure"> & Partial<Pick<ScopedStorage, "observations">>, kind: string, id: string, expectedScope?: string): Promise<RegistryRow<T> | undefined> {
+  const observer = store.observations?.(kind);
+  if (observer !== undefined) {
+    const source = await observer.capture([id]), record = source.records[0];
+    if (record === undefined || record.tombstoned) return undefined;
+    const scope = expectedScope ?? decodeMetadata(record, isPersistedRow, "registry row").scope;
+    return registryObservation<T>(source, scope).rows[0];
+  }
   const record = await store.get({ kind, id });
   if (record === undefined || record.tombstoned) {
     // 墓碑的**当成没有**。它的正文已经按密钥作废了。
@@ -232,6 +251,49 @@ async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure
   };
 }
 
+/** Decode only matching scope bodies; authenticated reuse is confined to equal complete-byte observations. */
+function registryObservation<T>(source: StorageObservation, want: string,
+  validate: (record: StorageRecord) => void = () => {}, previous?: { source: StorageObservation; observation: RegistryObservation<T> }): RegistryObservation<T> {
+  let bodyReads = 0;
+  const rows: RegistryRow<T>[] = [];
+  for (const record of source.records) {
+    if (record === undefined) continue;
+    validate(record);
+    if (record.tombstoned || !isPlainRecord(record.metadata) || record.metadata.scope !== want) continue;
+    const held = decodeMetadata(record, isPersistedRow, "registry row");
+    if (record.id !== `${held.scope}.${held.rowId}.v${held.version}`)
+      throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The observed registry identity is damaged.");
+    const old = previous?.source.records.includes(record)
+      ? previous.observation.rows.find(row => row.id === held.rowId && row.version === held.version) : undefined;
+    if (old !== undefined) { rows.push(old); continue; }
+    const bytes = source.readSecure(record.id); bodyReads += 1;
+    let value: T;
+    try { value = JSON.parse(new TextDecoder().decode(bytes)) as T; }
+    catch { throw createPrologueError("STORAGE_UNAVAILABLE", "That registry body is not readable JSON."); }
+    finally { bytes.fill(0); }
+    rows.push({ id: held.rowId, at: record.version, version: held.version, state: held.state, shape: held.shape, value });
+  }
+  const observation: RegistryObservation<T> = Object.freeze({ rows: Object.freeze(rows),
+    ids: Object.freeze([...source.ids]), cost: Object.freeze({ metadataReads: source.cost.metadataReads, bodyReads }),
+    async refresh(ids: readonly string[]) { return registryObservation(await source.refresh(ids), want, validate, { source, observation }); },
+  });
+  return observation;
+}
+
+async function observeRegistryList<T>(input: { readonly store: ScopedStorage; readonly kind: string }, scope: RegistryScope): Promise<readonly RegistryObservation<T>[]> {
+  const reader = input.store.observations(input.kind)!;
+  const pages: RegistryObservation<T>[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await reader.page({ limit: 200, ...(cursor === undefined ? {} : { cursor }) });
+    pages.push(registryObservation<T>(page.observation, scopeKey(scope)));
+    if (page.cursor === undefined) break;
+    if (page.cursor === cursor) throw createPrologueError("HOST_RESPONSE_INVALID", "Storage returned a non-progressing continuation.");
+    cursor = page.cursor;
+  }
+  return Object.freeze(pages);
+}
+
 /** Consume one bounded Host page without decrypting foreign scopes. */
 async function scanRegistryRows<T>(input: { readonly store: ScopedStorageReader; readonly kind: string },
   scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }, validated = false): Promise<RegistryScanPage<T>> {
@@ -244,8 +306,11 @@ async function scanRegistryRows<T>(input: { readonly store: ScopedStorageReader;
     if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry scan was cancelled.");
   };
   check();
-  const page = await input.store.list({ kind: input.kind, limit,
-    ...(cursor === undefined ? {} : { cursor }) });
+  const observer = input.store.observations?.(input.kind);
+  const captured = observer === undefined ? undefined : await observer.page({ limit, ...(cursor === undefined ? {} : { cursor }) });
+  const page = captured === undefined ? await input.store.list({ kind: input.kind, limit,
+    ...(cursor === undefined ? {} : { cursor }) }) : { records: captured.observation.records.filter((r): r is StorageRecord => r !== undefined),
+      cost: captured.cost, ...(captured.cursor === undefined ? {} : { cursor: captured.cursor }) };
   check();
   if (page.records.length > limit || (page.cursor !== undefined && page.cursor === cursor)
     || (page.cost !== undefined && (!Number.isSafeInteger(page.cost.scanned) || page.cost.scanned < page.records.length || page.cost.scanned > limit))) {
@@ -261,6 +326,13 @@ async function scanRegistryRows<T>(input: { readonly store: ScopedStorageReader;
       || (identity.scope !== want && record.id.startsWith(`${want}.`)))))
       throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A registry scan encountered an unclassifiable stored identity.");
   };
+  if (captured !== undefined) {
+    const observation = registryObservation<T>(captured.observation, want, validate);
+    check();
+    return Object.freeze({ rows: observation.rows, observation, exhausted: captured.cursor === undefined,
+      ...(captured.cursor === undefined ? {} : { cursor: captured.cursor }), scanned: captured.cost.scanned,
+      cost: Object.freeze({ ...captured.cost, bodyReads: observation.cost.bodyReads }) });
+  }
   const reader = {
     async get(request: { kind: string; id: string }) {
       check(); metadataReads += 1;
@@ -295,6 +367,11 @@ async function readRegistryRowWithCost<T>(input: { readonly store: ScopedStorage
   scope: RegistryScope, id: string, version: number, options?: { readonly signal?: AbortSignal }) {
   const key = registryRecordId(scope, id, version), want = scopeKey(scope), signal = options?.signal;
   const check = (): void => { if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry read was cancelled."); };
+  const observer = input.store.observations(input.kind);
+  if (observer !== undefined) {
+    check(); const observation = registryObservation<T>(await observer.capture([key]), want); check();
+    return { row: observation.rows[0], cost: observation.cost };
+  }
   const cost = { metadataReads: 0, bodyReads: 0 };
   const reader = {
     async get(request: { kind: string; id: string }) { check(); cost.metadataReads += 1; return input.store.get(request); },
@@ -308,6 +385,7 @@ async function readRegistryRowWithCost<T>(input: { readonly store: ScopedStorage
 /** Existing unbounded enumeration retained for non-management consumers. */
 async function listRegistryRows<T>(input: { readonly store: ScopedStorage; readonly kind: string },
   scope: RegistryScope): Promise<readonly RegistryRow<T>[]> {
+  if (input.store.observations(input.kind) !== undefined) return (await observeRegistryList<T>(input, scope)).flatMap(page => page.rows);
   const want = scopeKey(scope);
   const out: RegistryRow<T>[] = [];
   let cursor: string | undefined;
@@ -384,6 +462,7 @@ export function createRegistryStore<T>(input: {
   const encode = (value: T): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
 
   return {
+    ...(input.store.observations(input.kind) === undefined ? {} : { assertReadable: () => input.store.observations(input.kind)!.assertCurrent(), observations: (scope: RegistryScope) => ({ list: () => observeRegistryList<T>(input, scope) }) }),
     async put({ scope, id, version, shape, value, expectedAt, signal, beforeCommit }): Promise<RegistryWriteReceipt> {
       const recordKey = registryRecordId(scope, id, version);
       const current = await input.store.get({ kind: input.kind, id: recordKey });
