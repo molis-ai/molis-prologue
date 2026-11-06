@@ -38,6 +38,9 @@ export function readNodeClock(): ClockReading {
 export interface NodeHostOptions extends NetworkDispatchOptions {
   /** Opt-in physical format for the two Memory kinds declared by Runtime assembly. No migration. */
   readonly memoryStorageFormat?: "indexed-v1";
+  /** Ordinary Memory list ciphertext proofs only. Either zero disables reuse.
+   * Defaults: 1024 entries / 16 MiB of complete serialized envelope bytes. */
+  readonly memoryObservationCache?: { readonly maxEntries: number; readonly maxBytes: number };
   /**
    * 落盘根目录。不给就用本机默认位置。**这是 Host 的内部事实**，
    * 只在这里出现一次，不会顺着回执流到 App。
@@ -87,7 +90,9 @@ export function nodeHostIdentity(appId: string) {
 /** Node storage and its same-resource cleanup have one lifetime inside this Host. */
 function createHostStorage(options: NodeHostOptions) {
   const storageRoot = options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`);
-  const storage = new NodeStorage(storageRoot, { exclusiveOwner: options.exclusiveOwner === true, ...(options.memoryStorageFormat === undefined ? {} : { memoryStorageFormat: options.memoryStorageFormat }) });
+  const storage = new NodeStorage(storageRoot, { exclusiveOwner: options.exclusiveOwner === true,
+    ...(options.memoryStorageFormat === undefined ? {} : { memoryStorageFormat: options.memoryStorageFormat }),
+    ...(options.memoryObservationCache === undefined ? {} : { memoryObservationCache: options.memoryObservationCache }) });
   let storageClosing: Promise<void> | undefined;
   const closeStorage = (): Promise<void> => storageClosing ??= (async () => { storage.closeIndexed(); })()
     .catch(() => { storageClosing = undefined; throw recoveryCloseFailure(closeStorage); });

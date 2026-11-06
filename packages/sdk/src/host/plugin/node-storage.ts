@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { HostStorage, StorageCommitInput, StorageRecord } from "../core/storage-contract.js";
 import type { NodeExistingStorage } from "./node-storage-existing.js";
-import { NodeStorageReader, toStorageRecord, rethrowWrite, type StoredEnvelope } from "./node-storage-reader.js";
+import { NodeStorageReader, toStorageRecord, rethrowWrite, type StoredEnvelope, type NodeMemoryObservationCacheOptions } from "./node-storage-reader.js";
 
 /** 临时文件 + fsync + 原子改名。写一半不会让已提交的记录变坏。 */
 function writeFileEnvelope(dir: string, target: string, envelope: StoredEnvelope | Buffer): void {
@@ -34,8 +34,9 @@ function writeFileEnvelope(dir: string, target: string, envelope: StoredEnvelope
 export class NodeStorage extends NodeStorageReader implements HostStorage {
   private readonly existing: NodeExistingStorage | undefined;
 
-  constructor(root: string, options: { readonly exclusiveOwner?: boolean; readonly existingOnly?: NodeExistingStorage; readonly memoryStorageFormat?: "indexed-v1" } = {}) {
-    super(root, options.existingOnly, options.memoryStorageFormat === undefined ? undefined : { writable: true });
+  constructor(root: string, options: { readonly exclusiveOwner?: boolean; readonly existingOnly?: NodeExistingStorage; readonly memoryStorageFormat?: "indexed-v1"; readonly memoryObservationCache?: NodeMemoryObservationCacheOptions } = {}) {
+    super(root, options.existingOnly, options.memoryStorageFormat === undefined ? undefined : { writable: true,
+      ...(options.memoryObservationCache === undefined ? {} : { cache: options.memoryObservationCache }) });
     if (options.memoryStorageFormat !== undefined && options.memoryStorageFormat !== "indexed-v1")
       throw createPrologueError("STORAGE_UNAVAILABLE", "That memory storage format is not supported.");
     if (options.memoryStorageFormat !== undefined && options.exclusiveOwner !== true && options.existingOnly === undefined)
@@ -138,6 +139,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {
+    this.clearAuthentication();
     if (this.indexed?.owns(input.kind)) return this.commitBatch([input]).then(rows => rows[0]!);
     return this.withWriteClaims([input], () => {
       const envelope = this.envelopeFor(input, this.read(input.kind, input.id));
@@ -152,6 +154,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
    * 就在落盘之前抛；只有全部算通了才逐条改名。
    */
   async commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]> {
+    this.clearAuthentication();
     if (inputs.some(input => this.indexed?.owns(input.kind))) return this.indexedBatch(inputs);
     return this.withWriteClaims(inputs, () => {
       /*
@@ -233,6 +236,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
   }
 
   async remove(input: { kind: string; id: string; expectedVersion: number }): Promise<StorageRecord> {
+    this.clearAuthentication();
     if (this.indexed?.owns(input.kind)) return this.indexed.transaction(tx => {
       const current = tx.read(input.kind, input.id);
       if (current === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "There is no such record to remove.");
@@ -265,6 +269,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
   }
 
   async purge(input: { kind: string; id: string }): Promise<void> {
+    this.clearAuthentication();
     if (this.indexed?.owns(input.kind)) return this.indexed.transaction(tx => {
       const current = tx.read(input.kind, input.id);
       if (current !== undefined && !current.tombstoned) throw createPrologueError("STORAGE_CONFLICT", "Only a tombstoned record may be purged.");
@@ -293,6 +298,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
    * 残留密文就删不掉。索引已经作废，这条记录不在会话 / Effect 的条件提交上。
    */
   async discard(input: { kind: string; id: string; syncDirectory?: boolean }): Promise<void> {
+    this.clearAuthentication();
     if (this.indexed?.owns(input.kind)) return this.indexed.transaction(tx => tx.remove(input.kind, input.id));
     try {
       rmSync(this.file(input.kind, input.id), { force: true });

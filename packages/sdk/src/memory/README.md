@@ -52,6 +52,8 @@
 
 ## 模块 Contract
 
+单次 `list` 可按真实 canonical entry 对象及其 version 复用已验证、深冻结的授权 target；对象或版本变化重建，调用结束即释放，不跨调用保存。内部读取批次只共享这些数据快照，不共享许可：初次许可后持久重读、第二次许可、最终全集许可、最多两轮变化恢复、Session proof、当前期限与最终同步授权全部保留。给异步 authority 的每次请求都是独立可变副本，不能改写内部 target、后续许可或最终同步检查；最终同步检查只接收内部只读快照。写入、候选、分类键及协议/持久指纹保持原路径。该消重无新公开入口、槽或配置；硬边界、App 分类配置及用户选择归属不变。见[同步读取批次安全合同](../../../../docs/slices/memory-strategy.md#同步读取批次安全合同2026-11-06用户批准本地实现)。
+
 缺分类的 canonical 旧候选由本人明确选择完整分类后，`accept` / `settleInto` 可沿旧身份的管理读许可、新目标接受许可和同一 authority 双身份复核采用；限 management、person 批准、同一个候选 ref，旧 Session 引用不可剥离。已分类但禁用、自动 promote、未知新目标及未知正式 replacement 不获此例外。无新 adopted 标记、状态或写口；细节、工程证据及消费侧验收边界见[本人明确采用短合同](../../../../docs/slices/memory-strategy.md#s2-未分类旧候选的本人明确采用)。
 
 动态 App 权限的最终同步复核及固定替换候选的 canonical-before 由[最终授权短合同](../../../../docs/slices/memory-strategy.md#s2s3-最终授权分类关闭后的候选与网络边界)约束，当前实施中。新增可选 `MemoryAuthority.assertCurrent` 只能对本次已获准请求收紧；旧 authorizer 保留其 decision-point 语义，不虚称实时撤权。读取交付、写入派发与实际网络使用复用同一批精确请求的复核，不缓存最后请求、不新增授权账本。Molis 分类限制必须装配此复核；现有唯一写口、生命周期、来源、版本及取消不可配置掉。
@@ -184,3 +186,9 @@ App 可按 Run 显式选择 `agent.memory.addressable`（默认 false、开跑�
 App 在矩阵 `read.fallback` 配置 `false` 或 `{ algorithm: "keyword", on: ["unavailable", "failed"] }`，缺省关闭；省略继承、false 否决、多行触发集合求交。仅明确非 keyword 主算法可用；未安装或关闭 custom 仍拒绝。SDK 仅在主策略安全结束、共享 reader 无失败或 pending 时接续一次 keyword，复用候选、游标和剩余额度；新扫描必须由同算法可能适用配方的保守交集许可，不能证明时仅可使用已获准前缀并报 algorithm-stop，无前缀则原失败零追加 I/O；总超时、取消、权限、版本、非法结果及 Host 故障不可备用。引用/resident 不备用。
 
 Memory 拥有候选、读取窗口、最终 canonical/当前授权和成本，Context 仍拥有 Run 共享 token 与派发门。主策略通过已有插件替换；触发集合由 App 配置，用户选择留在 App UI。`attempts` 保留实际方法和失败，命中 `by` 表示实际检索方式；未知 usage 不补零、不把检索成功当成实际注入。详见[备用短合同](../../../../docs/slices/memory-strategy.md#s3-c4显式-keyword-备用)。
+
+普通 list 可在 Host 每次重读完整字节后，按其有界 opaque 认证证明复用同一 MemoryRecords 仍持有的原深冻结 canonical；assertRestorable、删除哨兵、并发新 Held、所有许可/时间/Session/遗忘与最终当前性保持。证明失效或淘汰走严格冷读，不能让缺失/错误返回旧值。MemoryAuthority.readInput 可由 App 显式选择 frozen，只对 owned read/manage-read 省去外部副本；缺省和其他动作仍交独立 mutable 副本，普通对象 prototype 保持，异常不重试。不可配掉安全边界，不新增用户设置；详见[暖读合同](../../../../docs/slices/memory-strategy.md#受限暖读复用与只读授权输入合同2026-11-07用户批准本地实现)。
+
+并发纯读可直接采用同一主人已恢复、匹配本次有效 opaque proof/at/scope/owner 的当前 Held，并经 assertRestorable；不以对象被另一读者重建为由误报业务冲突，也不覆盖该新 Held。无有效证明的 Host/容量禁用冷路径保持原严格恢复与删除哨兵，不用 undefined 充当认证证明。
+
+每次 list/refresh 固定实际送往 Host 的 Held/proof 配对；当前仍为该 Held 且当前性检查通过时，另一查询淘汰缓存后重新认证相同字节、更新未来查询的 proof，不使本次已认证结果误报冲突。严格冷读完整解码后只在所有领域字段、持久时间、删除身份、原操作和创建输入均相同时保留原 Held；真实变化仍换值或拒绝，不以相同版本号代替完整比较。

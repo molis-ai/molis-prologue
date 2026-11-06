@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, exportMemories, importMemories, type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
+import { createRuntime, exportMemories, importMemories, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const OWNER = { scope: "user" as const, owner: "alice" };
@@ -23,7 +24,11 @@ function policy(): MemoryPolicyConfig {
   }, matrix: { default: { actions: ["save", "propose", "accept", "read", "manage-read", "delete"], formation: [],
     read: { modes: ["explicit", "task"] }, write: { classes: { scenes: ["coding", "assistant"] } } } } };
 }
-async function ready(options: { indexed?: boolean; root?: string; appId?: string; policy?: MemoryPolicyConfig; noAuthority?: boolean; vector?: VectorBackend; onAuthorize?: (request: MemoryAuthorizationRequest) => Promise<void> } = {}) {
+async function ready(options: { indexed?: boolean; root?: string; appId?: string; policy?: MemoryPolicyConfig; noAuthority?: boolean; vector?: VectorBackend;
+  readInput?: MemoryAuthority["readInput"];
+  onAuthorizeBatch?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<void>;
+  onAuthorize?: (request: MemoryAuthorizationRequest) => Promise<void>;
+  onCurrent?: (requests: readonly MemoryAuthorizationRequest[]) => void } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-access-"));
   if (!roots.includes(root)) roots.push(root);
   const appId = options.appId ?? "prologue.memory-access";
@@ -34,6 +39,8 @@ async function ready(options: { indexed?: boolean; root?: string; appId?: string
   const runtime = await createRuntime({ app: { appId, appVersion: "0.1.0" }, host, ...(options.vector === undefined ? {} : { vectorRecall: options.vector }), config: { memory: options.policy ?? policy() },
     ...(options.noAuthority ? {} : { memoryAuthority: {
       defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" as const },
+      ...(options.readInput === undefined ? {} : { readInput: options.readInput }),
+      ...(options.onCurrent === undefined ? {} : { assertCurrent: options.onCurrent }),
       authorizeRecall: async (request: MemoryRecallAuthorizationRequest) => ({ allowed: grants.enabled && request.appId === appId
         && grants.scenes.includes(request.context.currentScene)
         && (request.context.purpose === "management" ? request.context.consumer === "manager" : request.context.consumer === "agent")
@@ -41,6 +48,7 @@ async function ready(options: { indexed?: boolean; root?: string; appId?: string
         && request.scopes.every((target) => [OWNER, { scope: "project", owner: "alpha" }].some((scope) => scope.scope === target.scope && scope.owner === target.owner)) }),
       authorize: async (batch: readonly MemoryAuthorizationRequest[]) => {
         requests.push(...batch);
+        await options.onAuthorizeBatch?.(batch);
         for (const request of batch) await options.onAuthorize?.(request);
         return batch.every((request) => grants.enabled && !grants.deniedIds.includes(request.target.ref.id) && request.appId === appId && [OWNER, { scope: "project", owner: "alpha" }].some((scope) => scope.scope === request.target.scope && scope.owner === request.target.owner)
           && grants.namespaces.includes(request.target.namespace)
@@ -86,7 +94,11 @@ describe("分类与统一记忆访问门", () => {
     const observations = host.storage.observations!.bind(host.storage); let pages = 0;
     host.storage.observations = kind => {
       const reader = observations(kind);
-      return reader === undefined ? undefined : { ...reader, page: async query => { pages++; return reader.page(query); } };
+      return reader === undefined ? undefined : { ...reader, page: async query => { pages++; return reader.page(query); },
+        ...(reader.pagePrefix === undefined ? {} : {
+          pagePrefix: async query => { pages++; return reader.pagePrefix!(query); },
+        }),
+      };
     };
     const classified = (text: string, kind = "habit", region = "east", scene = "coding") => ({ ...input(text), meta: { kind,
       classification: { scenes: [scene], lifecycle: "lasting", extra: { region } } } });
@@ -350,6 +362,159 @@ describe("分类与统一记忆访问门", () => {
     const reader = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task", sessionRef: session.ref });
     await expect(reader.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect((await runtime.sessions.open(session.ref))?.state).toBe("archived");
+  });
+
+  it("indexed list 的最终全集许可等待内到期或Session归档，复用快照仍拒绝交付", async () => {
+    for (const readInput of [undefined, "frozen"] as const) for (const mode of ["expiry", "session"] as const) {
+      let change: (() => Promise<void>) | undefined, readChecks = 0, now = 1_000_000;
+      const { runtime, host } = await ready({ indexed: true, ...(readInput === undefined ? {} : { readInput }), onAuthorize: async request => {
+        if (request.action === "read" && ++readChecks === 3) await change!();
+      } });
+      const clock = await host.readClock();
+      host.readClock = async () => ({ ...clock, wallTimeMs: now });
+      const session = await runtime.sessions.create();
+      const manager = runtime.bindMemory({ consumer: "manager", currentScene: "coding", purpose: "management", sessionRef: session.ref }).memory;
+      const reader = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task", sessionRef: session.ref }).memory;
+      const entry = await manager.write({ ...input("Current until final authority"), meta: {
+        classification: { scenes: ["coding"], lifecycle: mode === "expiry" ? "temporary" : "conversation" },
+        expiresAtMs: 1_001_000,
+      } });
+      change = async () => { await Promise.resolve(); if (mode === "expiry") now = 1_001_001; else await session.archive(); };
+      await expect(reader.list(OWNER)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      expect(readChecks).toBe(3);
+      expect(await manager.get(entry.ref)).toEqual(entry);
+      expect(await reader.list(OWNER)).toEqual([]);
+      if (mode === "session") expect((await runtime.sessions.open(session.ref))?.state).toBe("archived");
+    }
+  });
+
+  it("indexed list 保留最终authority的普通嵌套context形状，外部副本突变不影响严格身份匹配", async () => {
+    for (const purpose of ["task", "management"] as const) {
+      let reading = false;
+      const external: MemoryAuthorizationRequest[] = [], checked: MemoryAuthorizationRequest[] = [];
+      const { runtime } = await ready({ indexed: true,
+        onAuthorize: async request => {
+          if (!reading) return;
+          external.push(request);
+          await Promise.resolve();
+          Object.assign(request.context.sessionRef!, { id: "authority-mutated-session" });
+          (request.context.facts!.plugins as string[]).push("authority-mutated-plugin");
+          (request.target.classification!.scenes as string[])[0] = "assistant";
+        },
+        onCurrent: requests => {
+          if (!reading) return;
+          for (const request of requests) {
+            checked.push(request);
+            expect(isDeepStrictEqual(request.context, expectedContext)).toBe(true);
+            expect(Object.getPrototypeOf(request.context.sessionRef)).toBe(Object.prototype);
+            expect(Object.getPrototypeOf(request.context.facts)).toBe(Object.prototype);
+            expect(Object.isFrozen(request.context.sessionRef)).toBe(true);
+            expect(Object.isFrozen(request.context.facts!.plugins)).toBe(true);
+            expect(request.target.classification!.scenes).toEqual(["coding"]);
+          }
+        },
+      });
+      const session = await runtime.sessions.create();
+      const expectedContext = { consumer: purpose === "management" ? "manager" : "agent", currentScene: "coding", purpose,
+        sessionRef: { kind: "session", id: session.ref.id, revision: 1 }, facts: { plugins: ["editor"] } } as const;
+      const manager = runtime.bindMemory({ consumer: "manager", currentScene: "coding", purpose: "management", sessionRef: session.ref }).memory;
+      const original = await manager.write({ ...input("Canonical Session body"), meta: {
+        classification: { scenes: ["coding"], lifecycle: "conversation" }, appliesWhen: { plugins: ["editor"] },
+      } });
+      const reader = runtime.bindMemory(expectedContext).memory;
+      reading = true;
+      expect(await reader.list(OWNER)).toEqual([original]);
+      expect(external).toHaveLength(3);
+      expect(checked).toHaveLength(3);
+      expect(checked[0]!.context).toBe(checked[2]!.context);
+      expect(isDeepStrictEqual(checked[2]!.context, expectedContext)).toBe(true);
+      for (const request of external) {
+        expect(Object.isFrozen(request)).toBe(false);
+        expect(Object.isFrozen(request.context.sessionRef)).toBe(false);
+        expect(request.context.sessionRef!.id).toBe("authority-mutated-session");
+        expect(request.context.facts!.plugins).toEqual(["editor", "authority-mutated-plugin"]);
+        expect(request.context).not.toBe(checked[0]!.context);
+      }
+      expect(new Set(external.map(request => request.context)).size).toBe(3);
+      reading = false;
+      expect(await manager.get(original.ref)).toEqual(original);
+    }
+  });
+
+  it("WARM-03 显式只读 list 输入深冻结且保留普通 prototype，最终 current 使用同批原件", async () => {
+    for (const purpose of ["task", "management"] as const) {
+      let reading = false, mutableChecks = 0;
+      const authorized: MemoryAuthorizationRequest[] = [], checked: MemoryAuthorizationRequest[] = [];
+      const deepFrozen = (value: unknown): void => {
+        if (value === null || typeof value !== "object") return;
+        expect(Object.isFrozen(value)).toBe(true);
+        for (const child of Object.values(value)) deepFrozen(child);
+      };
+      const { runtime } = await ready({ indexed: true, readInput: "frozen",
+        onAuthorizeBatch: async batch => {
+          if (reading) { deepFrozen(batch); await Promise.resolve(); }
+          else {
+            mutableChecks++;
+            expect(Object.isFrozen(batch)).toBe(false);
+            expect(Object.isFrozen(batch[0])).toBe(false);
+          }
+        },
+        onAuthorize: async request => {
+          if (!reading) return;
+          authorized.push(request);
+          expect(Object.getPrototypeOf(request)).toBe(Object.prototype);
+          expect(Object.getPrototypeOf(request.context.sessionRef)).toBe(Object.prototype);
+          expect(Object.getPrototypeOf(request.context.facts)).toBe(Object.prototype);
+          expect(Object.getPrototypeOf(request.target.classification)).toBe(Object.prototype);
+          expect(Reflect.set(request.context.sessionRef!, "id", "changed-session")).toBe(false);
+          expect(() => (request.context.facts!.plugins as string[]).push("changed-plugin")).toThrow();
+        },
+        onCurrent: batch => { if (reading) checked.push(...batch); },
+      });
+      const session = await runtime.sessions.create();
+      const manager = runtime.bindMemory({ consumer: "manager", currentScene: "coding", purpose: "management", sessionRef: session.ref }).memory;
+      const entry = await manager.write({ ...input("Read-only authority Session body"), meta: {
+        classification: { scenes: ["coding"], lifecycle: "conversation" }, appliesWhen: { plugins: ["editor"] },
+      } });
+      expect(mutableChecks).toBeGreaterThan(0);
+      const context = { consumer: purpose === "management" ? "manager" : "agent", currentScene: "coding", purpose,
+        sessionRef: { kind: "session", id: session.ref.id, revision: 1 }, facts: { plugins: ["editor"] } } as const;
+      reading = true;
+      expect(await runtime.bindMemory(context).memory.list(OWNER)).toEqual([entry]);
+      expect(authorized).toHaveLength(3); expect(checked).toHaveLength(3);
+      for (const [at, request] of authorized.entries()) {
+        expect(request).toBe(checked[at]); expect(isDeepStrictEqual(request.context, context)).toBe(true);
+        expect(request.action).toBe(purpose === "management" ? "manage-read" : "read");
+      }
+      reading = false;
+      expect(await manager.get(entry.ref)).toEqual(entry);
+    }
+  });
+
+  it("WARM-03 只读策略异常不重试 mutable，后续调用重新授权而不缓存许可", async () => {
+    const failure = new TypeError("read-only authority failed");
+    let reading = false, fail = true, batches = 0, currents = 0;
+    const { runtime, grants } = await ready({ indexed: true, readInput: "frozen",
+      onAuthorizeBatch: async batch => {
+        if (!reading) return;
+        batches++; expect(Object.isFrozen(batch)).toBe(true);
+        await Promise.resolve(); if (fail) throw failure;
+      },
+      onCurrent: () => { if (reading) currents++; },
+    });
+    const entry = await runtime.memory.write(input("Authority exceptions are not grants"));
+    const reader = task(runtime, "coding").memory;
+    reading = true;
+    await expect(reader.list(OWNER)).rejects.toBe(failure);
+    expect(batches).toBe(1); expect(currents).toBe(0);
+    fail = false;
+    expect(await reader.list(OWNER)).toEqual([entry]);
+    expect(batches).toBe(4); expect(currents).toBe(3);
+    grants.deniedIds.push(entry.ref.id);
+    expect(await reader.list(OWNER)).toEqual([]);
+    expect(batches).toBeGreaterThan(4);
+    grants.deniedIds.length = 0;
+    expect(await reader.list(OWNER)).toEqual([entry]);
   });
 
   it("候选许可不能代替正式目标许可：创建或合并预检拒绝时零占用，仍可丢弃", async () => {

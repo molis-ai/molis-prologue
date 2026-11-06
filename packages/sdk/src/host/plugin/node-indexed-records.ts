@@ -189,18 +189,23 @@ export class NodeIndexedRecords {
       return ids.map(id => byId.get(id));
     }, ids.map(() => undefined));
   }
-  page(kind: string, limit: number, after?: string): { ids: string[]; bytes: Buffer[]; more: boolean } {
-    this.address(kind);
+  page(kind: string, limit: number, after?: string, prefix?: string): { ids: string[]; bytes: Buffer[]; more: boolean } {
+    this.address(kind, prefix);
+    // Safe segments are ASCII. The next final character gives an exclusive upper
+    // bound, including malformed tails which must still reach address validation.
+    const upper = prefix === undefined ? undefined : prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+    const range = prefix === undefined ? "" : " AND id>=? AND id<?";
+    const parameters = prefix === undefined ? [kind] : [kind, prefix, upper!];
     return this.reading(db => {
       const rows = after === undefined
-        ? db.prepare("SELECT id,envelope FROM records WHERE kind=? ORDER BY id LIMIT ?").all(kind, limit)
-        : db.prepare("SELECT id,envelope FROM records WHERE kind=? AND id>? ORDER BY id LIMIT ?").all(kind, after, limit);
+        ? db.prepare(`SELECT id,envelope FROM records WHERE kind=?${range} ORDER BY id LIMIT ?`).all(...parameters, limit)
+        : db.prepare(`SELECT id,envelope FROM records WHERE kind=?${range} AND id>? ORDER BY id LIMIT ?`).all(...parameters, after, limit);
       const ids = rows.map(row => {
         if (typeof row.id !== "string") throw reconcile();
         return assertStorageSegment(row.id, "id");
       });
       const last = ids.at(-1);
-      const more = last !== undefined && db.prepare("SELECT 1 AS present FROM records WHERE kind=? AND id>? LIMIT 1").get(kind, last) !== undefined;
+      const more = last !== undefined && db.prepare(`SELECT 1 AS present FROM records WHERE kind=?${range} AND id>? LIMIT 1`).get(...parameters, last) !== undefined;
       return { ids, bytes: rows.map(row => this.copy(row.envelope)), more };
     }, { ids: [], bytes: [], more: false });
   }

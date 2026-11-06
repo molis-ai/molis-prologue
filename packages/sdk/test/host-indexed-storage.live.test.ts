@@ -8,6 +8,9 @@ import { join } from "node:path";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createNodeHost, type NodeRecoveryCloseFailure } from "../src/node.js";
 import { createRuntime, type Runtime } from "../src/index.js";
+import { NodeStorageReader } from "../src/host/plugin/node-storage-reader.js";
+import { NodeExistingStorage } from "../src/host/plugin/node-storage-existing.js";
+import { NodeIndexedRecords } from "../src/host/plugin/node-indexed-records.js";
 
 const APP = { appId: "indexed.test", appVersion: "1.0.0" };
 const KINDS = ["indexed.test~memories", "indexed.test~memory-candidates"] as const;
@@ -24,6 +27,15 @@ async function opened(root = fresh()) {
 }
 async function put(host: ReturnType<typeof createNodeHost>, id: string, text: string, kind: string = KINDS[0]) {
   return host.storage.commit({ kind, id, expectedVersion: 0, metadata: { label: "original" }, secureBody: bytes(text) });
+}
+function afterAuthenticatedBody(effect: () => void) {
+  const prototype = Object.getPrototypeOf(createDecipheriv("aes-256-gcm", Buffer.alloc(32), Buffer.alloc(12))) as { final(): Buffer };
+  const final = prototype.final;
+  return vi.spyOn(prototype, "final").mockImplementation(function(this: ReturnType<typeof createDecipheriv>) {
+    const result = final.call(this);
+    effect();
+    return result;
+  });
 }
 afterEach(async () => { vi.restoreAllMocks(); syncBuiltinESMExports();
   for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear();
@@ -137,6 +149,265 @@ describe("indexed complete bytes and storage lifecycle, real synthetic Node file
     expect(new TextDecoder().decode(refreshed.readSecure("b"))).toBe("body-b");
     await expect(refreshed.refresh(["unissued"])).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
     expect((await refreshed.refresh(["a"])).records[0]).toBe(captured.records[0]);
+  });
+
+  it("prefix observation pages keep exact BINARY bounds and same-range continuation", async () => {
+    const { host } = await opened();
+    const ids = ["owner.A.case.v1", "owner.alice-.outside.v1", "owner.alice.first.v1", "owner.alice.child.second.v1",
+      "owner.alice.last.v1", "owner.alice2.outside.v1", "owner.alice_.outside.v1", "owner.a_b.literal.v1"];
+    for (const id of ids) await put(host, id, id);
+    const reader = host.storage.observations!(KINDS[0])!;
+    const first = await reader.pagePrefix!({ prefix: "owner.alice.", limit: 2 });
+    expect(first.observation.ids).toEqual(["owner.alice.child.second.v1", "owner.alice.first.v1"]);
+    expect(first.cost).toMatchObject({ scanned: 2, metadataReads: 2, directoryTraversal: "bounded" });
+    expect(first.cursor).toBeTypeOf("string");
+    const second = await reader.pagePrefix!({ prefix: "owner.alice.", limit: 2, cursor: first.cursor! });
+    expect(second.observation.ids).toEqual(["owner.alice.last.v1"]);
+    expect(second.cursor).toBeUndefined();
+    expect(second.cost.scanned).toBe(1);
+    expect((await reader.pagePrefix!({ prefix: "owner.a_b.", limit: 10 })).observation.ids).toEqual(["owner.a_b.literal.v1"]);
+    expect((await reader.pagePrefix!({ prefix: "owner.ALICE.", limit: 10 })).observation.ids).toEqual([]);
+    await expect(first.observation.refresh(["owner.alice2.outside.v1"])).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
+  });
+
+  it("prefix cursors reject different prefixes, kinds, roots and ordinary-page mixing", async () => {
+    const { host, root } = await opened();
+    for (const id of ["owner.a.first.v1", "owner.a.second.v1", "owner.b.first.v1"]) await put(host, id, id);
+    const reader = host.storage.observations!(KINDS[0])!;
+    const selected = await reader.pagePrefix!({ prefix: "owner.a.", limit: 1 });
+    const ordinary = await reader.page({ limit: 1 });
+    const invalid = { code: "STORAGE_KEY_INVALID" };
+    await expect(reader.pagePrefix!({ prefix: "owner.b.", limit: 1, cursor: selected.cursor! })).rejects.toMatchObject(invalid);
+    await expect(reader.page({ limit: 1, cursor: selected.cursor! })).rejects.toMatchObject(invalid);
+    await expect(reader.pagePrefix!({ prefix: "owner.a.", limit: 1, cursor: ordinary.cursor! })).rejects.toMatchObject(invalid);
+    await expect(host.storage.observations!(KINDS[1])!.pagePrefix!({ prefix: "owner.a.", limit: 1, cursor: selected.cursor! })).rejects.toMatchObject(invalid);
+    const otherRoot = fresh();
+    // Match the actual Host key before opening so this rejection proves root binding.
+    copyFileSync(join(root, "storage.key"), join(otherRoot, "storage.key"));
+    const other = await opened(otherRoot); await put(other.host, "owner.a.first.v1", "other root");
+    expect(readFileSync(join(otherRoot, "storage.key"))).toEqual(readFileSync(join(root, "storage.key")));
+    await expect(other.host.storage.observations!(KINDS[0])!.pagePrefix!({ prefix: "owner.a.", limit: 1, cursor: selected.cursor! })).rejects.toMatchObject(invalid);
+    await expect(reader.pagePrefix!({ prefix: "owner.a.", limit: 1, cursor: selected.cursor!.slice(0, -3) + "aaa" })).rejects.toMatchObject(invalid);
+  });
+
+  it("prefix pages reject selected broken envelopes while ordinary pages retain whole-kind checks", async () => {
+    const { host, root, db } = await opened(); await put(host, "owner.a.good.v1", "selected");
+    const reader = host.storage.observations!(KINDS[0])!;
+    const sql = new DatabaseSync(db);
+    sql.prepare("INSERT INTO records(kind,id,envelope) VALUES(?,?,?)").run(KINDS[0], "owner.b.bad.v1", Buffer.from("{"));
+    sql.close();
+    const before = files(root);
+    expect((await reader.pagePrefix!({ prefix: "owner.a.", limit: 10 })).observation.ids).toEqual(["owner.a.good.v1"]);
+    await expect(reader.page({ limit: 10 })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(files(root)).toEqual(before);
+    const changed = new DatabaseSync(db);
+    changed.prepare("INSERT INTO records(kind,id,envelope) VALUES(?,?,?)").run(KINDS[0], "owner.a.bad.v1", Buffer.from("{"));
+    changed.close();
+    const after = files(root);
+    await expect(reader.pagePrefix!({ prefix: "owner.a.", limit: 10 })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(files(root)).toEqual(after);
+  });
+
+  it("one observation decodes each envelope once and isolates mutable duplicate metadata", async () => {
+    const { host } = await opened();
+    await host.storage.commit({ kind: KINDS[0], id: "a", expectedVersion: 0,
+      metadata: { details: { label: "original" } }, secureBody: bytes("private-a") });
+    await put(host, "b", "private-b");
+    const decode = vi.spyOn(NodeIndexedRecords.prototype, "decode");
+    const reader = host.storage.observations!(KINDS[0])!, observed = await reader.capture(["a", "b", "a"]);
+    expect(decode).toHaveBeenCalledTimes(2);
+    const first = observed.records[0]!, duplicate = observed.records[2]!;
+    (first.metadata.details as { label: string }).label = "public mutation";
+    expect((duplicate.metadata.details as { label: string }).label).toBe("original");
+    const bodies = observed.readSecureMany!(["b", "a", "a"]);
+    try { expect(bodies.map(body => new TextDecoder().decode(body))).toEqual(["private-b", "private-a", "private-a"]); }
+    finally { for (const body of bodies) body.fill(0); }
+    const single = observed.readSecure("a");
+    try { expect(new TextDecoder().decode(single)).toBe("private-a"); } finally { single.fill(0); }
+    expect(decode).toHaveBeenCalledTimes(2);
+    const refreshed = await observed.refresh(["a", "a"]);
+    expect(refreshed.records[0]).toBe(first); expect(refreshed.records[1]).toBe(first);
+    expect(decode).toHaveBeenCalledTimes(3);
+    const fresh = await reader.capture(["a"]);
+    expect(fresh.records[0]).not.toBe(first);
+    expect((fresh.records[0]!.metadata.details as { label: string }).label).toBe("original");
+    expect(decode).toHaveBeenCalledTimes(4);
+  });
+
+  it("only successful authentication yields an opaque cross-query proof, never warm plaintext", async () => {
+    const { host } = await opened(); await put(host, "a", "retained-private");
+    const reader = host.storage.observations!(KINDS[0])!;
+    const page = () => reader.pagePrefix!({ prefix: "a", limit: 1, retainAuthentication: true });
+    const observed = (await page()).observation;
+    const cold = observed.readAuthenticatedMany!([{ id: "a", proof: {} }]);
+    expect(new TextDecoder().decode(cold[0]!.body)).toBe("retained-private");
+    const proof = cold[0]!.proof!; expect(Object.keys(proof)).toEqual([]); cold[0]!.body!.fill(0);
+    const warm = (await page()).observation.readAuthenticatedMany!([{ id: "a", proof }]);
+    expect(warm).toEqual([{ proof }]); expect(JSON.stringify(warm)).not.toContain("retained-private");
+    // A caller-created lookalike token cannot suppress authentication/body decoding.
+    const forged = (await page()).observation.readAuthenticatedMany!([{ id: "a", proof: { ...proof } }]);
+    expect(new TextDecoder().decode(forged[0]!.body)).toBe("retained-private"); forged[0]!.body!.fill(0);
+    const ordinary = (await reader.page({ limit: 1 })).observation;
+    expect(ordinary.readAuthenticatedMany).toBeUndefined();
+    const plain = ordinary.readSecure("a"); expect(new TextDecoder().decode(plain)).toBe("retained-private"); plain.fill(0);
+  });
+
+  it("authenticated proofs are bounded by entries and serialized bytes, with zero disabling reuse", async () => {
+    for (const memoryObservationCache of [{ maxEntries: 1, maxBytes: 4096 }, { maxEntries: 10, maxBytes: 1 }, { maxEntries: 0, maxBytes: 4096 }]) {
+      const root = fresh(), host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1", memoryObservationCache });
+      const runtime = await createRuntime({ app: APP, host }); runtimes.add(runtime);
+      try {
+        await put(host, "a", "private-a"); await put(host, "b", "private-b");
+        const reader = host.storage.observations!(KINDS[0])!;
+        const read = async (id: string, proof?: object) => {
+          const observed = (await reader.pagePrefix!({ prefix: id, limit: 1, retainAuthentication: true })).observation;
+          if (memoryObservationCache.maxEntries === 0) { expect(observed.readAuthenticatedMany).toBeUndefined(); return { body: observed.readSecure(id) }; }
+          return observed.readAuthenticatedMany!([{ id, ...(proof === undefined ? {} : { proof }) }])[0]!;
+        };
+        const a = await read("a"), b = await read("b"); a.body!.fill(0); b.body!.fill(0);
+        const again = await read("a", "proof" in a ? a.proof : undefined);
+        expect(new TextDecoder().decode(again.body)).toBe("private-a"); again.body!.fill(0);
+        if (memoryObservationCache.maxBytes === 1) expect(again).not.toHaveProperty("proof");
+      } finally { await runtime.shutdown(); await host.closeStorage(); }
+    }
+  });
+
+  it("proofs reject cross-App use and cannot survive writes, purge, close or a new Host", async () => {
+    const { host, root, runtime } = await opened(); await put(host, "a", "first-private");
+    const other = await createRuntime({ app: { ...APP, appId: "indexed.other" }, host }); runtimes.add(other);
+    const kind = "indexed.other~memories"; await put(host, "a", "other-private", kind);
+    const reader = host.storage.observations!(KINDS[0])!;
+    const observe = async () => (await reader.pagePrefix!({ prefix: "a", limit: 1, retainAuthentication: true })).observation;
+    const first = await observe(), cold = first.readAuthenticatedMany!([{ id: "a" }])[0]!, proof = cold.proof!; cold.body!.fill(0);
+    const foreign = (await host.storage.observations!(kind)!.pagePrefix!({ prefix: "a", limit: 1, retainAuthentication: true })).observation;
+    const foreignBody = foreign.readAuthenticatedMany!([{ id: "a", proof }])[0]!;
+    expect(new TextDecoder().decode(foreignBody.body)).toBe("other-private"); foreignBody.body!.fill(0);
+    await host.storage.commit({ kind: KINDS[0], id: "a", expectedVersion: 1, metadata: {}, secureBody: bytes("next-private") });
+    const changed = (await observe()).readAuthenticatedMany!([{ id: "a", proof }])[0]!;
+    expect(new TextDecoder().decode(changed.body)).toBe("next-private"); changed.body!.fill(0);
+    const replacementProof = changed.proof!;
+    await other.shutdown(); await runtime.shutdown(); await host.closeStorage();
+    expect(() => first.readAuthenticatedMany!([{ id: "a", proof }])).toThrow();
+    const reopened = await opened(root), current = reopened.host.storage.observations!(KINDS[0])!;
+    const after = (await current.pagePrefix!({ prefix: "a", limit: 1, retainAuthentication: true })).observation;
+    const regenerated = after.readAuthenticatedMany!([{ id: "a", proof: replacementProof }])[0]!;
+    expect(new TextDecoder().decode(regenerated.body)).toBe("next-private"); regenerated.body!.fill(0);
+    await reopened.host.storage.remove({ kind: KINDS[0], id: "a", expectedVersion: 2 });
+    await reopened.host.storage.purge({ kind: KINDS[0], id: "a" });
+    const missing = await after.refresh(["a"]);
+    expect(missing.records).toEqual([undefined]);
+    expect(() => missing.readAuthenticatedMany!([{ id: "a", proof: regenerated.proof! }])).toThrow(expect.objectContaining({ code: "STORAGE_NOT_FOUND" }));
+  });
+
+  it("retained authentication still rejects same-version byte damage and wipes earlier cold bodies", async () => {
+    const { host, db } = await opened(); await put(host, "a", "private-a"); await put(host, "b", "private-b");
+    const reader = host.storage.observations!(KINDS[0])!;
+    const first = (await reader.page({ limit: 10, retainAuthentication: true })).observation;
+    const bodies = first.readAuthenticatedMany!([{ id: "a" }, { id: "b" }]);
+    for (const one of bodies) one.body!.fill(0);
+    const sql = new DatabaseSync(db), raw = sql.prepare("SELECT envelope FROM records WHERE kind=? AND id='b'").get(KINDS[0])!.envelope as Uint8Array;
+    const envelope = JSON.parse(Buffer.from(raw).toString()); envelope.secure.tag = Buffer.alloc(16, 9).toString("base64");
+    sql.prepare("UPDATE records SET envelope=? WHERE kind=? AND id='b'").run(Buffer.from(JSON.stringify(envelope)), KINDS[0]); sql.close();
+    const damaged = (await reader.page({ limit: 10, retainAuthentication: true })).observation;
+    const wiped: Uint8Array[] = [], fill = Uint8Array.prototype.fill;
+    vi.spyOn(Uint8Array.prototype, "fill").mockImplementation(function(this: Uint8Array, value, start, end) { wiped.push(this); return fill.call(this, value, start, end); });
+    expect(() => damaged.readAuthenticatedMany!([{ id: "a" }, { id: "b", proof: bodies[1]!.proof! }])).toThrow(expect.objectContaining({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" }));
+    expect(wiped).toHaveLength(1); expect(wiped[0]!.every(byte => byte === 0)).toBe(true);
+    vi.restoreAllMocks();
+    const again = (await reader.pagePrefix!({ prefix: "a", limit: 1, retainAuthentication: true })).observation.readAuthenticatedMany!([{ id: "a", proof: bodies[0]!.proof! }])[0]!;
+    expect(new TextDecoder().decode(again.body)).toBe("private-a"); again.body!.fill(0);
+  });
+
+  it("all-warm batches still run the final file fence; recovery never borrows their proofs", async () => {
+    const { host, root, db } = await opened(); await put(host, "a", "private-a");
+    const reader = host.storage.observations!(KINDS[0])!;
+    const observe = async () => (await reader.page({ limit: 10, retainAuthentication: true })).observation;
+    const cold = (await observe()).readAuthenticatedMany!([{ id: "a" }])[0]!; cold.body!.fill(0);
+    const owner = new NodeExistingStorage(root), recovery = new NodeStorageReader(root, owner, { writable: false }); recovery.mountMemory(KINDS);
+    try {
+      const strict = (await recovery.observations(KINDS[0])!.page({ limit: 10, retainAuthentication: true })).observation;
+      expect(strict.readAuthenticatedMany).toBeUndefined();
+      const body = strict.readSecure("a"); expect(new TextDecoder().decode(body)).toBe("private-a"); body.fill(0);
+    } finally { recovery.closeIndexed(); owner.close(); }
+    const warm = await observe(), original = NodeIndexedRecords.prototype.assertReadable; let fences = 0;
+    vi.spyOn(NodeIndexedRecords.prototype, "assertReadable").mockImplementation(function(this: NodeIndexedRecords) {
+      if (++fences === 2) writeFileSync(db + "-wal", "tail replacement");
+      return original.call(this);
+    });
+    expect(() => warm.readAuthenticatedMany!([{ id: "a", proof: cold.proof! }])).toThrow(expect.objectContaining({ code: "STORAGE_RECONCILE_REQUIRED" }));
+    expect(fences).toBe(2);
+  });
+
+  it("synchronous body batches fix bounded issued identities and preserve order/duplicates", async () => {
+    const { host } = await opened(); await put(host, "a", "body-a"); await put(host, "b", "body-b");
+    const observed = await host.storage.observations!(KINDS[0])!.capture(["a", "b", "a", "absent"]);
+    const requested = ["b", "a", "a"];
+    // Input getters finish before the Host starts its fenced synchronous phase.
+    Object.defineProperty(requested, 0, { get() { requested[1] = "b"; return "a"; } });
+    const held = observed.readSecureMany!(requested);
+    try { expect(held.map(body => new TextDecoder().decode(body))).toEqual(["body-a", "body-b", "body-a"]); }
+    finally { for (const body of held) body.fill(0); }
+    expect(() => observed.readSecureMany!(["unissued"])).toThrow(expect.objectContaining({ code: "STORAGE_KEY_INVALID" }));
+    expect(() => observed.readSecureMany!(Array.from({ length: 1001 }, () => "a"))).toThrow(expect.objectContaining({ code: "STORAGE_KEY_INVALID" }));
+    expect(() => observed.readSecureMany!(["a", "absent"])).toThrow(expect.objectContaining({ code: "STORAGE_NOT_FOUND" }));
+    const before = observed.records[0];
+    expect((await observed.refresh(["a"])).records[0]).toBe(before);
+  });
+
+  it.each(["db", "root", "sidecar", "ended"] as const)("batch tail rejects %s changes and wipes every decoded body", async change => {
+    const { host, root, db } = await opened(); await put(host, "a", "first-private"); await put(host, "b", "second-private");
+    const observed = await host.storage.observations!(KINDS[0])!.capture(["a", "b"]);
+    const wiped: Uint8Array[] = [], fill = Uint8Array.prototype.fill;
+    vi.spyOn(Uint8Array.prototype, "fill").mockImplementation(function(this: Uint8Array, value, start, end) {
+      wiped.push(this); return fill.call(this, value, start, end);
+    });
+    let authenticated = 0, closing: Promise<void> | undefined;
+    afterAuthenticatedBody(() => {
+      if (++authenticated === 1) {
+        if (change === "db") { copyFileSync(db, db + ".replacement"); renameSync(db + ".replacement", db); }
+        else if (change === "root") { renameSync(root, root + "-original"); fs.mkdirSync(root); }
+        else if (change === "sidecar") writeFileSync(db + "-wal", "unexpected sidecar");
+        else closing = host.closeStorage();
+      }
+    });
+    expect(() => observed.readSecureMany!(["a", "b"])).toThrow(expect.objectContaining({
+      code: change === "db" || change === "root" ? "STORAGE_CONFLICT" : "STORAGE_RECONCILE_REQUIRED",
+    }));
+    expect(authenticated).toBe(2);
+    expect(wiped).toHaveLength(2); expect(wiped.every(body => body.every(byte => byte === 0))).toBe(true);
+    vi.restoreAllMocks(); if (closing !== undefined) await closing;
+    expect(() => observed.readSecure("a")).toThrow();
+  });
+
+  it("batch mid-authentication failure returns no prefix and wipes the earlier body", async () => {
+    const { host, db } = await opened(); await put(host, "a", "first-private"); await put(host, "b", "second-private");
+    const sql = new DatabaseSync(db), raw = sql.prepare("SELECT envelope FROM records WHERE kind=? AND id='b'").get(KINDS[0])!.envelope as Uint8Array;
+    const value = JSON.parse(Buffer.from(raw).toString()); value.secure.tag = Buffer.alloc(16, 7).toString("base64");
+    sql.prepare("UPDATE records SET envelope=? WHERE kind=? AND id='b'").run(Buffer.from(JSON.stringify(value)), KINDS[0]); sql.close();
+    const observed = await host.storage.observations!(KINDS[0])!.capture(["a", "b"]);
+    const wiped: Uint8Array[] = [], fill = Uint8Array.prototype.fill;
+    vi.spyOn(Uint8Array.prototype, "fill").mockImplementation(function(this: Uint8Array, value, start, end) {
+      wiped.push(this); return fill.call(this, value, start, end);
+    });
+    expect(() => observed.readSecureMany!(["a", "b"])).toThrow(expect.objectContaining({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" }));
+    expect(wiped).toHaveLength(1); expect([...wiped[0]!]).toEqual(Array.from({ length: "first-private".length }, () => 0));
+  });
+
+  it("ending the existing-only owner inside a batch delivers no partial body", async () => {
+    const { host, root } = await opened(); await put(host, "a", "first-private"); await put(host, "b", "second-private");
+    const owner = new NodeExistingStorage(root), reader = new NodeStorageReader(root, owner, { writable: false }); reader.mountMemory(KINDS);
+    const observed = await reader.observations(KINDS[0])!.capture(["a", "b"]);
+    const wiped: Uint8Array[] = [], fill = Uint8Array.prototype.fill; let authenticated = 0;
+    afterAuthenticatedBody(() => { if (++authenticated === 1) owner.close(); });
+    vi.spyOn(Uint8Array.prototype, "fill").mockImplementation(function(this: Uint8Array, value, start, end) {
+      wiped.push(this); return fill.call(this, value, start, end);
+    });
+    expect(() => observed.readSecureMany!(["a", "b"])).toThrow(expect.objectContaining({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" }));
+    expect(authenticated).toBe(1);
+    expect(wiped).toHaveLength(1); expect(wiped[0]!.every(byte => byte === 0)).toBe(true);
+    vi.restoreAllMocks();
+    expect(() => observed.readSecure("a")).toThrow(expect.objectContaining({ code: "RUNTIME_NOT_READY" }));
+    reader.closeIndexed(); owner.close();
   });
 
   it("rejects DB and root replacement and close failures, never returns cached bytes", async () => {

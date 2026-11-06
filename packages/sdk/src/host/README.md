@@ -1,5 +1,7 @@
 # host
 
+范围查询后继：观察读口可选前缀分页仅缩小候选地址区间，游标绑定root/完整kind/前缀/用途，保留原页界与全部字节、owner和AEAD检查。原完整分页、capture/refresh及恢复不改；同一观察内复用已验证封套时，其内部引用不暴露给调用方，不保留解密明文或跨查询缓存。无新配置/连接/格式，Host不支持时继续原路径；见[范围与解码合同](../../../../docs/slices/memory-strategy.md#范围查询与观察内解码复用2026-11-06用户批准本地后继)。
+
 ## 目标恢复维护
 
 现 NodeStorage 的内部 existing-only 打开使用同一严格 reader/key 与写入 CAS，不创建根/key、不清遗留 claim。只允许当前实例已经取得的 CAS claim 进入自己的原子写段；其它 claim 仍明确失败。普通 NodeHost/NodeStorage 默认行为不变；维护工厂不装网络或执行。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
@@ -117,4 +119,10 @@ Node 的 `memoryStorageFormat: "indexed-v1"` 只承接 Memory 装配声明的两
 
 索引冷恢复后继仅调整实际Memory访问的挂载时点和未知关闭资源的归属，不改变完整字节/权限/零写核验。NodeIndexedRecords保留未确认关闭的唯一原连接，显式close先封业务再实际重试，成功才丢引用；factory、handle.close及整库核验构造/已交接reader清理失败均以NodeRecoveryCloseFailure携非枚举close能力交回App，重试仅收尾同一资源。具体边界见[本刀合同](../../../../docs/slices/memory-strategy.md#mem-40-索引冷恢复采用前置2026-11-05独立后继本地合同)；不增加全局连接表或持久日志，原27文件包没有这些后继收尾能力。
 
+观察可选 `readSecureMany(ids)` 只同步认证本次已签发的有界身份集合，顺序与重复身份保持输入语义。Node 在批首、批末执行原 root/owner/DB/sidecar 围栏，批内逐项校验地址、原完整封套与 AEAD；无等待或调用方回调。任一项或尾检失败都清零本批已解字节且不交付半份正文；成功字节由读取方 finally 全部清零。原单条读取和 refresh 的完整当前字节比较不变，不以计数器或文件时间代替；其它 Host 缺此能力沿原严格单条路径。不新增槽、配置、缓存或连接寿命；硬检查不可配，用户控制归 App。见[同步批次合同](../../../../docs/slices/memory-strategy.md#同步读取批次安全合同2026-11-06用户批准本地实现)。
+
 createNodeHost返回的NodeHost专有closeStorage仅关闭该Host的原Node存储资源，不是通用Host销毁或Runtime.shutdown。App先停止所有共享Runtime和App I/O，再显式关闭；失败保留同一NodeRecoveryCloseFailure.close能力，确认成功才可提前归还原排他owner，已关闭indexed存储不再复用。默认文件I/O无持续native连接，本口不新增业务停止框架、其他Host服务生命周期或可调选项。原硬边界和Host可替换性不变，用户的退出/恢复决定仍归App；见[本刀增量](../../../../docs/slices/memory-strategy.md#i2-普通-node-host-存储收尾增量2026-11-05已核准)。
+
+普通 Memory list 的有界暖读证明只归同一活 Host 的实际密钥保管期：每次真实读全封套，完整 kind/id/字节一致且此前成功认证才可复用。Host 不保存正文；变更、缺失、坏字节、写入/purge、关闭或恢复新实例撤销旧证明，不按 mtime/version 猜测，不在错误后回旧值。容量只影响冷暖读取，不影响权限；Host 可不提供该可选能力，原严格路径保留。此为对前述单观察链合同的明确扩展，见[暖读短合同](../../../../docs/slices/memory-strategy.md#受限暖读复用与只读授权输入合同2026-11-07用户批准本地实现)。
+
+可选 NodeHostOptions.memoryObservationCache 由 Host 装配者设 maxEntries/maxBytes，默认 1024 条、16 MiB 完整封套字节；任一为 0 禁用保留，容量淘汰只转冷读。maxBytes 是保留序列化字节的预算，不声称等于 JavaScript 堆内存。现有恢复 access 不延长密钥保管期，仍走原严格读取；无新增 Runtime 槽或终端用户设置。

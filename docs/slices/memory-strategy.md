@@ -1,5 +1,7 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+当前交接（2026-11-07）：按用户要求，将现有已验证增量保存为本地提交，结束本轮继续实现和测量。暖读组合的工程结果见文末；性能与完整 V0 未验收。未完成事项统一转入消费仓 Molis Work `specs/BACKLOG.md` 的 BL-1054～BL-1060，跨仓依赖和原完成门保留，不因入 backlog 变成已完成或自动降为后续版本。下文“未提交”等均为对应日期的历史记录；本次授权仅解除本地提交限制，不包含推送、正式换包、Full/180、新采样、付费或真实 Home 操作。
+
 ## MEM-40 冷恢复的归属覆盖与固定 Session 选择
 
 **2026-10-25 实施前合同。** 准确主线基底 `0ff107a616efd88e4e489727cf6f2b00581992a7`。消费 App 恢复旧 Home 时，需在关闭原件所属 Session 后继续发现、清理原 Memory，并在项目 Ledger 收尾前证明不存在未知归属；不能为此启动普通 Runtime，不能把 scoped 页穷尽或全库采用验证冒充 metadata coverage。沿原 Node inspection/maintenance 接出已有 Memory 能力，同一 PR 完成，不新增扫描器、状态机或跨项目执行阶段。
@@ -935,3 +937,71 @@ Agent 保留这个单源 canonical 数据块，但维持 context-data / preserve
 允许修改现 `memory/core/access.ts`、既有直接行为测试与本节；只有实际根因确实需要时才扩大到同模块policy/record纯实现，须另述边界。测试优先复用真实公开 Runtime/NodeHost：同类/异类分类不串许可，未知/disabled保留管理/任务区别；expiry与Session、授权 await 中撤权、记录变化/删除、失败后再次读取仍取得当前事实。必要补例断言真实结果与拒绝，不以源码扫描或仅编译次数证明行为。验证沿原单worker/no-file-parallelism、Node24.14、mkdtemp新目录，无模型端口；构建与SDK定向用例经统筹同机槽串行。Full、付费、真实Home、当前App换SDK、commit/push/merge仍禁止。通过只支持本地指定读取工程行为，性能收益、正式门、最终Context及产品/用户验收留待统一采用后的原验证。
 
 本轮集中补充的纯内部消重仅限：`memory/core/memory-record.ts` 复用原递归冻结，让 `access.checkMany` 对已由原 stableStringify/copy 独占的快照直接冻结，保留规范化顺序、边界复制和深冻结；`host/plugin/node-storage-reader.ts`、`runtime/core/registry-store.ts` 与 `memory/core/memory-storage.ts` 在单次观察内为已有快照建立局部 Map/Set，替代反复线性定位。索引不延长观察生命周期、不缓存跨调用原件；重复身份仍取第一项，原排序、完整 envelope 字节比较、解密失败、权限与当前性复核、重试/回落语义不变。上述路径及其既有直接测试纳入允许修改范围，不引入模块、公开导出、Port、阈值或数据缓存。App 原 ledger DB 生命周期内仅复用 marker SELECT 的编译对象，每条 accepted.read 与 SQL .get 保留；App 合同由原规范主人记录。
+
+
+### 同步读取批次安全合同（2026-11-06，用户批准本地实现）
+
+用户结果：只修App遗忘/偏好重复读取、SDK授权快照重建、Host逐条正文核验三项热点；基点App9a12、SDK6785。1000条仍交相同8条返回、744条遗漏及752条持久回执，原性能门、权限、版本、取消、遗忘与恢复保证不变。不承诺本片性能达标。复杂度审查：沿现Memory/Storage/Registry/Host主人，不新建库、全局缓存或后台任务，不改布局、scope查询、页尺寸或策略，不做跨调用正文缓存和长驻SQLite连接。
+
+- App：初次范围过滤、最后一次等待后的交付复核、回执事务各自从Storage原read取得当前不可变事实；同一无await、无外部callback同步阶段内共享事实，逐条身份仍检查。阶段末、COMMIT前再次由原owner检查事实未变化；关闭、替换/链接/损坏、恢复屏障或未知结果仍拒绝/回滚。原marker、回执强度和CAS不省略。偏好按完整actor/scope/project键仅在同阶段共享，逐条分类/适用性不省略。优先复用原read；不能让Memory直接碰文件/SQL，不可把开头快照跨await沿用。
+- SDK：仅本次list内按真实canonical对象/版本共享只读target；对象或版本改变必须重建。不缓存授权结果、拒绝、Session或时间。三轮动态许可、初次许可后持久重读、最多两轮变化恢复、最终全集许可仍保持原次序。已独占快照避免重复排序序列化；真实协议指纹/分类键/持久格式的stableStringify不变。外部authority副本不得改写SDK内部或最终检查快照，深层隔离必须验证；写和候选路径不顺带优化。
+- Host：扩展现StorageObservation的可选窄口，同步、有界地读取已签发身份集合；未实现的Host仍走原严格单条路径。Node Host批首/批末检查root/owner/DB/sidecar，逐项地址、完整当前封套字节关系、AEAD、缺失/损坏拒绝不变。批次无await、无调用方callback；新观察/外部回调/等待后重新验证。任一条或尾检失败不交部分正文，已解出的临时字节清零；成功字节由Registry原finally清零。单条readSecure语义不变，不用全局开关或mtime/version代替完整字节；不宣称跨进程全时原子性。
+
+写主人不变：App Memory管筛选/排序，Storage管遗忘接受和回执事务；SDK Memory管canonical/授权，Host管真实文件/加密。跨域经现公开入口/窄Port。硬检查不可配置；Host可替换并可选批读，App和用户不新增开关。
+
+允许App路径：horizontal/memory现役读取/遗忘/范围，packages/storage的ledger/retention及对应README、原测试。允许SDK路径：memory/core/access、memory-read及必要record快照辅助，host/core/storage-contract、host/plugin/node-storage-reader、runtime/core/registry-store和实际Port包装层，相关模块README/短合同/API快照及原测试。先同步模块合同再改行为，其它必要路径须说明直接调用关系，不做无关重构。App与SDK快照可独立实现，Host与Registry配套集成；同树构建/测试由统筹串行安排。
+
+验收保留既有断言，补真实风险：await期间遗忘/撤权/分类改变/归档/过期/取消，批中owner释放或文件/sidecar变化，同版本完整正文篡改、跨scope、authority副本突变、末次许可拒绝、回执冲突与事务回滚。真实Node/SQLite、新合成Home、canonical TMPDIR、原机器槽和单worker；检查持久化和后续行为，不只看调用计数。
+
+用户本次授权合同、本地实现、定向验证和少量诊断；不恢复提交、推送、CI/Full、付费、真实Home或正式180读。原App vendor固定6785。联合诊断可在一次性隔离测试副本临时装配本地SDK构建，明确dirty候选来源，不改主候选vendor/lock/provenance，不冒充干净正式换包。正确性通过后最多6次1000条局部召回，同原分布、零模型；先确认重复工作消除及阶段成本。不达线停止追加采样；局部达线也不能替代原正式性能、真实质量/token和用户验收。
+
+本地实现结果（2026-11-06）：上述SDK三模块补丁未提交。只读authority上下文保留旧版普通对象形状、深冻结及外部副本隔离，修复真实App严格身份比较发现的回归；最终同步authority/Session复核仍在最后生命周期检查之后。Host可选批读进入原公开StorageObservation合同，未实现的Host走原单条路径，公共快照仅新增该可选方法。真实Host/Registry/Access/Indexed storage/Recall五文件最新相关结果123/123，构建、类型、API、ratchet、文档检查通过；独审未发现剩余源码阻塞，不冒充干净包采用或产品验收。
+
+联合App通过进程内临时公开exports装配此dirty构建，未修改vendor/lock/provenance。原1000条种子新副本只执行3次召回（0模型、0付费）；同计时/CPU探针的两次暖读138.468/130.564ms→48.128/45.636ms，Host fence834→92，App遗忘read2256→8。逐项结果和实际SQLite回执仍为8 returned+744 omitted，身份、版本、分数及遗漏理由保持。原10.660ms门未获通过，停止追加采样，不跑正式180读。余下两scope全量元数据扫描、752条canonical恢复、15次读取事务和12批动态许可仍是现实现，不在本片继续修改。完整联合结果与原失败分类在App现spec的同名合同小节；临时原件`/private/tmp/memory-v0-batch-20261106/diagnostic-run/`。
+
+最终现役结构14项通过。公开面4项检查发现基点6785已有的MemoryReadFallback、MemoryRecallAttempt、NodeHost、NodeRecoveryCloseFailure未同步名称快照；核对HEAD的index/node导出后只补原快照，公开入口代码未改，原失败日志保留。此修正不新增本片生产能力。
+
+### 范围查询与观察内解码复用（2026-11-06，用户批准本地后继）
+
+结果与范围：在前述SDK未提交补丁之上，仅减少普通Memory范围list的无关发现，以及Host同一观察内同一完整封套的重复JSON解码。App9a12及其现有未提交改动全部冻结，包括spec、vendor、lock和测试；最终交付一个SDK组合补丁。当前诊断46–48ms不满足原10.660ms门，不预先承诺本片达标。继续禁止commit/push、CI/Full、180次测量、付费、真实Home及正式App换包。
+
+复杂度审查：复用原records表的(kind,id)索引、原分页游标、观察与Storage写主人；不增加表、迁移、后台任务、全局缓存或连接寿命。只需Host观察读口的可选前缀分页能力，Registry以现scopeKey生成候选地址前缀；不向App暴露SQL/内部路径，不给Memory增加第二读取核。本片不改Memory解码规则、授权快照或排序/分类/预算策略，不做跨调用正文缓存。页尺寸与所有原门不变。
+
+- **SD-01 查询范围。** 仅普通Registry观察list使用可选前缀分页；前缀是候选地址筛选，不是归属/许可。前缀由Registry实际scopeKey加原地址分隔符生成，经ScopedStorage校验，Host使用绑定参数与区间查询；相似前缀、带点owner、大小写及特殊可用字符不可串范围。仍检查返回记录的exact scope、元数据与记录地址关系、完整canonical身份和后续权限。Host不支持新能力时沿原全量分页筛选，不假称有优化。
+- **SD-02 完整性与分页。** 游标绑定原root、完整App kind、此次前缀与分页用途；换范围、App、root或在普通/范围分页间混用必须拒绝。more查询与当前页用同一范围，不能因过滤后空页提前结束，也不能重复/遗漏边界记录。页上限、单页观察及原变更恢复次数不变，不宣称跨页快照。capture/refresh仍只处理已签发固定身份，refresh不可发现新项，读取成本如实记录。
+- **SD-03 坏数据与权限。** 候选页内的坏封套仍明确拒绝。普通list保持原检查次序：先按metadata.scope筛选，exact scope目标继续核header/地址关系、正文篡改、解密及版本；非目标相似前缀项过原封套解码后跳过，不解密、不授予使用，也不把这种跳过当作清除完整性证明。它不新增scanValidated的归属歧义规则；后者仍在过滤前检查所有header与地址。明确的本片行为变化是：普通范围list不再把物理地址范围之外的封套当成此次读取对象；它不出具整库健康结论。整库校验/恢复、scanValidated、受预算的召回发现、管理分页与严格purge preview继续原路径，未缩减它们的检查；原previewScope/removeScope及候选普通list/hydrate调用普通list，因而随之采用候选地址范围，它们不新增完整性证明。最终全体动态授权、时间/Session/版本复核、遗忘拒读、原顺序与全部返回/遗漏回执不变；不能以范围过滤代替许可。
+- **SD-04 解码复用。** Host私有观察仅保留本次原完整字节及其一次校验后的封套解析值（含加密正文，不保留解密明文）；公开metadata投影不得成为可修改内部封套的引用。refresh仍实际重读完整BLOB；只以完整字节相等及原owner证明复用公开record身份，不以版本、mtime、计数或digest替代。字节变化重新解码；新的观察不沿用上一查询解析值。readSecure/readSecureMany继续实际AEAD、原围栏与全部临时明文字节清零，任一项/尾检失败不交部分结果；不得用移除解码绕开关闭、替换或损坏检查。
+- **SD-05 验证与止损。** 先真实Node/SQLite定向回归：范围边界及跨App、分页/游标混用、目标坏数据、原全库检查、metadata引用突变、同版本同长度字节篡改、权限等待中变化、删除/遗忘/过期、整批失败清零及回执一致性。只有正确性/构建/类型/API/结构通过后，使用冻结App和临时公开exports装配本地SDK，在原合成种子的新副本上最多3次1000条局部召回（0模型/0付费）；逐项对照原8 returned、744 omitted和752持久回执，诊断前固定次数，不自动扩大。未达线停止追加采样，局部结果不作正式性能/产品/用户验收。
+
+职责及可配性：Registry拥有scope地址约定，ScopedStorage拥有App命名空间，Host拥有参数化查询、字节、解密和生命周期；Memory仍拥有canonical与许可，App/Storage仍拥有遗忘和回执。完整性/授权/游标绑定为硬边界；Host前缀能力可选且可替换，旧Host保留原路径；App与终端用户不新增配置项。只改SDK的host/core/storage-contract、host/plugin/node-indexed-records与node-storage-reader、runtime/core/registry-store与scope、对应README/原测试/API快照和本节。首轮审查若发现范围内地址损坏无法保持原承诺，先收敛合同，不用静默漏项过关。
+
+本地结果（2026-11-07）：实现、定向工程验证及独立源码审查完成，仍未提交。范围 SQL 与 `more` 共用原索引和绑定区间，普通游标格式不变，范围游标独立绑定 root/App kind/prefix/用途；旧 Host 或原合法但无法表达成地址的空范围沿原分页。观察内部按身份解码一次，公开 metadata 深层副本与内部封套分离；新观察重新解码，refresh 完整重读和逐字节比较保留。未修改 App、Memory 生产规则、存储布局或任何验收门。
+
+SDK 12 个相关文件的最终有效结果合计226/226（首次225通过，补强同密钥跨root与真实indexed跨App用例后，仅复验两个变化文件69/69）；覆盖拒绝、篡改、权限交错、预算、清除与回执链。冻结 App 原9文件111/111通过，仅在测试进程中临时装配公开SDK导出；App HEAD 9a12bc8e及原未提交diff逐字不变，vendor/lock/provenance没有修改。最终SDK构建、类型、公开API、现役结构、质量ratchet与文档链接检查通过，离线新安装包的原indexed公开消费者通过（读写/撤权/重开/候选/清除/只读核验，0模型）。独立审查无剩余源码阻塞；以上不是正式App采用、完整App产品实操或用户验收。
+
+本轮固定3次局部召回已全部执行，随后停止：同一1000条合成种子新副本、Node24.14、原逻辑时钟及同计时/CPU探针，首读52.126ms，两次暖读42.690/39.034ms；上轮相同探针暖读48.128/45.636ms。发现页10→5，读取事务15→10，封套解码2752→1504，Host围栏92→67，文件系统探针调用891→651；权限批次仍12、遗忘事实read仍8。每次8条返回、744条遗漏的身份/版本/分数/原因与原件逐项相等，关闭真实owner后直接只读核验SQLite，每次752条持久回执身份/版本/状态全部相等。模型与付费调用均0。记录在`/private/tmp/memory-v0-scope-decode-20261106/diagnostic/`，包含全部3个read、CPU profile、result及receipt-verification；不筛掉首读或较慢样本。
+
+性能仍未获验收：这两次暖读是带探针的局部诊断，不能替代原180读或p95门，原10.660ms标准不变。实际瓶颈仍在SDK范围list整链（两暖样本32.096–35.324ms），其中12批动态许可及副本7.290–7.684ms、10次索引读取5.370–6.590ms、1504次封套解码3.381–3.651ms、752次canonical恢复3.023–3.053ms；回执事务另为3.629–3.646ms。CPU采样也指向外部authority副本、内容快照和Memory恢复，但样本不足以给这些子项作稳定占比结论，各层包含时间不能重复相加。后续若继续收口，应先围绕已选752条的对象复制/重复纯处理评估更小改法，必须保留动态许可和完整字节关系；本片不继续改Memory或App，不添加缓存、长驻连接或采样，不以切掉授权/回执达标。正式性能、真实质量/token、完整App及用户验收仍待完成。
+
+交付为基于SDK6785a84b的一个本地组合补丁，包含前述未提交批次优化与本次范围/解码增量；App保持冻结。没有commit/push、CI/Full、正式180次测量、付费调用、真实Home操作或正式换包。
+### 受限暖读复用与只读授权输入合同（2026-11-07，用户批准本地实现）
+
+用户结果：减少普通 Memory list 对未变化记忆重复解密、解码、恢复和授权输入复制；App 排序、预算及完整遗漏回执不变。前次只读审查后的“好的，冲”批准本节合同和隔离实现/定向正确性验证；不授权新测量、180读、Full、提交、推送、正式换包、付费或真实 Home。局部性能仍未验收，不承诺本片达标。
+
+复杂度审查：复用现 Host/Registry/MemoryRecords 单一主人和现有 Port，不新增存储布局、数据库、全局缓存、后台失效总线或跨仓状态机。仅普通 list 采用；维护、恢复检查、候选和其他读取路径保留原严格行为。放弃只省局部复制却不足以覆盖成本的零碎切片，本地最终交付为一个组合补丁。
+
+- **WARM-01 完整字节与生命周期。** 每次查询仍重新发现当前范围候选，Host 真实读取全部封套字节。仅同一活 Host、同一实际密钥保管期、同一 root/完整 App kind/id 且完整字节一致，可以延长此前成功认证的证明；mtime、版本、公开实例字符串不能代替。只观察 metadata 不产生认证证明。字节改变/缺失/损坏、写入或 purge、关闭、恢复换主人使旧证明失效；冷路径失败不得回旧正文。现合同“只在单次观察链复用”仅在此明确边界扩展。
+- **WARM-02 领域主人。** Host 只保留有界密文/解析封套及 opaque 证明；Registry 不新增长期明文副本。Memory 只在同一主人仍持有原深冻结 canonical、当前身份/版本有效且 assertRestorable 通过时复用。保留删除哨兵，不覆盖并发新 Held；若另一读者已在同一主人恢复完全相同 opaque proof/at/scope/owner，可经 assertRestorable 直接引用该当前 Held。没有有效 proof 的原严格冷路径保持原并发语义，不能把两个 undefined 当成等价证明。证明容量有界且可淘汰，淘汰只增加冷读，不改变业务事实；不能把每页上限冒充累计容量。对未实现此可选能力的 Host 保留严格冷路径，不能在 Host 拒绝后降级绕过。
+- **WARM-03 权限。** 所有动态许可、时间、Session、生命周期、遗忘与最终当前性检查保留，不复用授权结果。MemoryAuthority 新可选 readInput: "frozen" 由 App 装配显式采用，仅 owned read/manage-read 请求直接传已深冻结、普通 prototype 输入；缺省每次独立 mutable 副本不变。其他动作不采用；异常不重试 mutable，不静默改变策略。
+- **WARM-04 同步 I/O。** 只合并同一同步阶段已授权且有界的读取准备工作，保留批首/批末文件和 owner 检查、逐项完整字节、当前范围与身份验证。连接不跨 await/外部 callback，不缓存文件安全检查结果。不改变对外分页、排序、预算或原重试上限；若无法在现调用链直接合并，保留原路径，不另造执行通道。
+- **WARM-05 验收。** 新合成 Home、真实 Node/SQLite、canonical TMPDIR，定向验证新查询字节变化/同版本篡改/损坏/缺失、跨 App/范围、撤权/到期/Session 变化、并发写/删除、关闭/恢复换实例、容量淘汰、只读 opt-in 与缺省副本隔离；验证实际后续行为，不以缓存命中计数代替安全结果。构建、公开面、现役结构和相关质量门保持；不自动运行全量或性能采集。
+
+硬边界是全部上述身份、字节、授权和失败规则，不可配置关闭。Host 可替换且可不提供复用能力；App 只选择是否接受冻结授权输入，容量由可选 NodeHostOptions.memoryObservationCache.maxEntries/maxBytes 配置，默认 1024 条/16 MiB 完整封套序列化字节（非 JS heap 估计），任一为 0 保持严格冷路径；终端用户没有新增开关。允许修改现 host observation/Node reader/indexed storage、runtime Registry/scoped Port、memory owner/access、必要装配配置、相关模块 README/公开面与对应测试；无关代码保持冻结。App 配套只解除授权装配与原账本事务的冻结，具体见消费仓现 spec。
+
+并发纯读细化：list 固定本次送出的 Held/proof；refresh 固定上一 observation 实际送出的配对，不重读可能被并发查询更新的 WeakMap。已认证 bodyless 结果只对应仍然相同的 Held 或当前同一真实 proof，仍核 at/scope/owner 和删除哨兵。严格冷读完整解码确认所有领域字段、持久时间、删除身份、原操作及创建输入均相同时保留原 Held；只发生内部证明替换不制造业务冲突。真实写入/删除导致的不同 Held 或删除哨兵不能借旧 proof 通过。
+
+本轮本地结果（2026-11-07）：生产构建、完整类型检查、原 quality-ratchet、公开 API/名称快照、现役结构及文档链接通过。12 个 SDK 定向文件的最新结果为 247/247；覆盖 Host/Registry/Memory 复用、默认与 frozen 输入、并发、遗忘、恢复、实际 Context/派发当前性。包含两份需要本机回环的文件：首次因 listen EPERM 失败，取得原执行权限后同文件/断言/超时 28/28 通过；原失败日志保留。新增测试曾误从根入口引用非公开类型，已改用既有内部类型入口，未扩大生产导出。
+
+App 联合验证先暴露两个等价纯读被误判为冲突，使原并发 upkeep 屏障无法完成；修复本节 Held/proof 绑定后，原 App upkeep 26/26 通过，未改其测试或超时。其余 8 个受影响 App 文件用最终 SDK 构建重新验证，89/89 通过。干净离线安装产物通过原公开消费者的持久化、撤权、重开、清理与只读核验；这是本地 dirty SDK 包验证，不是 App 正式采用。
+
+WARM-04 的 SDK I/O 合并未扩展：现有阶段跨 await/授权回调，因此保留原有界页数和复核轮次，不另造跨阶段连接；App 同一事务内的集合 SQL 已实现。源码独立深审无剩余阻塞。本轮未采集任何新性能样本，不证明 10.660ms 门槛已满足，也不代表 V0、完整 App 或用户验收通过。原件在 `/private/tmp/memory-v0-warm-read-20261107/`，只作临时验证材料；不提交、推送、跑 Full/180、正式换包或访问真实 Home。

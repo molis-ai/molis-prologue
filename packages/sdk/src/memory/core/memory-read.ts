@@ -1,5 +1,5 @@
 import { createPrologueError,fingerprintText,isPrologueError,type ExactRef } from "../../kernel/core/index.js";
-import { memoryAccessTarget,type MemoryAccess,type MemoryAccessTarget } from "./access.js";
+import { memoryAccessTarget,memoryReadAccessTarget,type MemoryAccess,type MemoryAccessTarget,type MemoryReadAccessRequest } from "./access.js";
 import {
 type MemoryEntry,
 type MemoryScope,checkMemoryCancellation,freezeMemoryValue
@@ -18,17 +18,22 @@ export interface MemoryReadSnapshot {
 /** Authorizes persisted reads and prepares data-only context items. */
 export class MemoryReads {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess) {}
-  read = async (ref: ExactRef<"memory">, options: MemoryReadOptions, recall = false, firstAttempt = 0): Promise<MemoryEntry | undefined> => {
+  read = async (ref: ExactRef<"memory">, options: MemoryReadOptions, recall = false, firstAttempt = 0,
+    listRequest?: (entry: MemoryEntry) => MemoryReadAccessRequest): Promise<MemoryEntry | undefined> => {
     this.access.assertAvailable();
+    const check = (entry: MemoryEntry) => listRequest === undefined
+      ? this.access.check({ action: recall ? "read" : this.access.readAction,
+        target: memoryAccessTarget(entry), readMode: options.readMode ?? "task" })
+      : this.access.checkReadBatch([listRequest(entry)]);
     for (let attempt = firstAttempt; attempt < 2; attempt += 1) {
       const found = await this.records.reread(ref);
       if (found === undefined || found.entry.tombstoned) return undefined;
-      await this.access.check({ action: recall ? "read" : this.access.readAction, target: memoryAccessTarget(found.entry), readMode: options.readMode ?? "task" });
+      await check(found.entry);
       const current = await this.records.reread(ref);
       if (current?.entry.version === found.entry.version) {
         // Persistence may wait after the first permission check. Recheck the live
         // grant and lifecycle on that same canonical version before returning it.
-        await this.access.check({ action: recall ? "read" : this.access.readAction, target: memoryAccessTarget(current.entry), readMode: options.readMode ?? "task" });
+        await check(current.entry);
         this.records.assertCurrent([{ id: current.entry.ref.id, version: current.entry.version }]);
         return current.entry;
       }
@@ -110,17 +115,31 @@ export class MemoryReads {
     async list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryEntry[]> {
       this.access.assertAvailable();
       if (query.readMode === "resident") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Resident reads require explicit memory references.");
+      // Only this list owns the map. Equal ids/versions from a different canonical
+      // object cannot reuse its target; neither can a changed version of one object.
+      const requests = new WeakMap<MemoryEntry, MemoryReadAccessRequest>();
+      const request = (entry: MemoryEntry): MemoryReadAccessRequest => {
+        const known = requests.get(entry);
+        if (known !== undefined && known.target.version === entry.version) return known;
+        const fixed = Object.freeze({ action: this.access.readAction,
+          target: memoryReadAccessTarget(entry), readMode: query.readMode ?? "task" });
+        requests.set(entry, fixed);
+        return fixed;
+      };
+      const authorizeResult = async (entries: readonly MemoryEntry[]): Promise<void> => {
+        await this.access.checkReadBatch(entries.map(request));
+        this.records.assertCurrent(entries.map(entry => ({ id: entry.ref.id, version: entry.version })));
+      };
       const batches = await this.records.captureList(query);
       if (batches !== undefined) {
         const visible: MemoryEntry[] = [];
         const permitted = async (entries: readonly MemoryEntry[]): Promise<readonly MemoryEntry[]> => {
           if (entries.length === 0) return [];
-          const request = (entry: MemoryEntry) => ({ action: this.access.readAction, target: memoryAccessTarget(entry), readMode: query.readMode ?? "task" as const });
-          try { await this.access.checkMany(entries.map(request)); return entries; }
+          try { await this.access.checkReadBatch(entries.map(request)); return entries; }
           catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
           const allowed: MemoryEntry[] = [];
           for (const entry of entries) {
-            try { await this.access.check(request(entry)); allowed.push(entry); }
+            try { await this.access.checkReadBatch([request(entry)]); allowed.push(entry); }
             catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
           }
           return allowed;
@@ -140,21 +159,21 @@ export class MemoryReads {
           const byId = new Map(accepted.map(entry => [entry.ref.id, entry]));
           for (const entry of allowed) if (current.held.get(entry.ref.id)?.entry.version !== entry.version) {
             // Exactly the one remaining ordinary round; current never substitutes for its new found.
-            try { const retried = await this.read(entry.ref, query, false, 1); if (retried !== undefined) byId.set(entry.ref.id, retried); }
+            try { const retried = await this.read(entry.ref, query, false, 1, request); if (retried !== undefined) byId.set(entry.ref.id, retried); }
             catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
           }
           for (const entry of found) { const result = byId.get(entry.ref.id); if (result !== undefined) visible.push(result); }
         }
-        await this.authorizeResult(visible, query);
+        await authorizeResult(visible);
         return Object.freeze(visible);
       }
       await this.records.hydrate([query]);
       const visible: MemoryEntry[] = [];
       for (const entry of this.records.entriesFor(query.scope, query.owner)) {
-        try { const current = await this.get(entry.ref, query); if (current !== undefined) visible.push(current); }
+        try { const current = await this.read(entry.ref, query, false, 0, request); if (current !== undefined) visible.push(current); }
         catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
       }
-      await this.authorizeResult(visible, query);
+      await authorizeResult(visible);
       return Object.freeze(visible);
     }
     async previewScope({ scope, owner }: { readonly scope: MemoryScope; readonly owner: string }): Promise<ScopePreview> {

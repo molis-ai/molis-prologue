@@ -1,5 +1,7 @@
 # runtime
 
+范围查询后继：普通观察list可请求Host候选地址前缀分页；ScopedStorage仍绑定App kind并校验输入，Registry仍逐条核exact scope/header/地址与正文。不支持时沿原全量筛选；scan/scanValidated、管理分页与恢复不变。前缀不是权限，也不出具范围外健康证明；无新App/用户选项，见[范围与解码合同](../../../../docs/slices/memory-strategy.md#范围查询与观察内解码复用2026-11-06用户批准本地后继)。
+
 ## 离线恢复 inspection
 
 恢复 inspection 复用 ScopedStorage 的 App 身份绑定和 Registry 只读 Port，不实例化 Runtime。精确 registry inspection 核 header/地址/墓碑无正文与正整数版本；普通get的undefined仍不改成删除证明。Session/Memory业务终止状态归各自主人。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
@@ -54,4 +56,6 @@ Node 冷 inspection 的 RegistryReader 同样暴露原 scanIdentities，依赖�
 
 scanIdentities 的内部返回值携带本次有界页的 verify：在最终授权等待后按同一输入范围重读 metadata，比较全部记录身份、版本、header 及续页有无，覆盖 cleared/损坏/空页。opaque cursor 密文不参与等值比较；不读 secure body，不返原始页，不承诺跨记录或跨页原子性，也不自动循环重试。变化报 STORAGE_CONFLICT；新 Memory 两个扫描入口使用此能力后再同步检查当前授权与取消。
 
-索引候选的完整观察经 ScopedStorage 绑定完整 App kind，再由 Registry 校验 scope/header 和密封正文；固定集合复核返回完整当前行/缺失及真实成本。认证/解码仅能在同一次观察链、Host 重读完整字节相等后复用，无全局或跨查询 cache。维护 scanIdentities 仍重核整页，见 Memory V0 索引短合同。
+索引候选的完整观察经 ScopedStorage 绑定完整 App kind，再由 Registry 校验 scope/header 和密封正文；固定集合复核返回完整当前行/缺失及真实成本。认证/解码默认只在同次观察链内复用；普通 Memory list 可沿 Host 的有界 opaque 认证证明跨查询引用原深冻结 canonical，但每次仍发现候选并真实重读完整字节、核同一活 Host 密钥保管期，权限结果不缓存。变化、缺失、损坏、写入、删除、关闭或恢复换实例使旧证明失效，失败不得返回旧值。Registry 不保留长期明文副本；具体见 2026-11-07 暖读短合同。维护 scanIdentities 仍重核整页，见 Memory V0 索引短合同。
+
+Registry 先校验本页 header/地址与 scope，仅将未复用的合法目标身份交给观察的可选同步 `readSecureMany`；foreign 不解密。ScopedStorage 保留 App 地址校验并仅透传 Host 实际具备的批读能力；缺能力仍逐项走原 readSecure。批读成功后所有正文在同一 finally 清零，包括后项 JSON 解码失败的未消费字节。无等待、外部回调或跨观察复用，不缓存授权；原完整字节 refresh 和正文成本保持。硬边界不可配、Host 可换、无新增 App/用户选项，见[同步批次合同](../../../../docs/slices/memory-strategy.md#同步读取批次安全合同2026-11-06用户批准本地实现)。

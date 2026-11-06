@@ -67,6 +67,13 @@ class ScopedStorageView {
       });
       const view: StorageObservation = { ids: source.ids, records, cost: source.cost,
         readSecure: id => source.readSecure(this.own(id, "id")),
+        ...(source.readSecureMany === undefined ? {} : {
+          readSecureMany: (ids: readonly string[]) => source.readSecureMany!(ids.map(id => this.own(id, "id"))),
+        }),
+        ...(source.readAuthenticatedMany === undefined ? {} : {
+          readAuthenticatedMany: (requests: readonly { readonly id: string; readonly proof?: object }[]) =>
+            source.readAuthenticatedMany!(requests.map(one => ({ ...one, id: this.own(one.id, "id") }))),
+        }),
         refresh: async ids => wrap(await source.refresh(ids.map(id => this.own(id, "id"))), { source, view }) };
       return Object.freeze(view);
     };
@@ -74,6 +81,12 @@ class ScopedStorageView {
       assertCurrent: () => reader.assertCurrent(),
       capture: async ids => wrap(await reader.capture(ids.map(id => this.own(id, "id")))),
       page: async input => { const page = await reader.page(input); return { ...page, observation: wrap(page.observation) }; },
+      ...(reader.pagePrefix === undefined ? {} : {
+        pagePrefix: async (input: { readonly prefix: string; readonly limit: number; readonly cursor?: string; readonly retainAuthentication?: true }) => {
+          const page = await reader.pagePrefix!({ ...input, prefix: this.own(input.prefix, "id") });
+          return { ...page, observation: wrap(page.observation) };
+        },
+      }),
     };
   }
 
