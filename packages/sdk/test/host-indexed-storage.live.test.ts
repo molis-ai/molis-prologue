@@ -123,6 +123,22 @@ describe("indexed complete bytes and storage lifecycle, real synthetic Node file
     await runtime.shutdown();
   });
 
+  it("observation refresh preserves requested order and the first issued duplicate identity", async () => {
+    const { host } = await opened(); await put(host, "a", "body-a"); await put(host, "b", "body-b");
+    const captured = await host.storage.observations!(KINDS[0])!.capture(["a", "b", "a", "absent"]);
+    expect(captured.records[2]).not.toBe(captured.records[0]);
+    const refreshed = await captured.refresh(["b", "a", "a", "absent"]);
+    expect(refreshed.ids).toEqual(["b", "a", "a", "absent"]);
+    expect(refreshed.records[0]).toBe(captured.records[1]);
+    expect(refreshed.records[1]).toBe(captured.records[0]);
+    expect(refreshed.records[2]).toBe(captured.records[0]);
+    expect(refreshed.records[3]).toBeUndefined();
+    expect(new TextDecoder().decode(refreshed.readSecure("a"))).toBe("body-a");
+    expect(new TextDecoder().decode(refreshed.readSecure("b"))).toBe("body-b");
+    await expect(refreshed.refresh(["unissued"])).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
+    expect((await refreshed.refresh(["a"])).records[0]).toBe(captured.records[0]);
+  });
+
   it("rejects DB and root replacement and close failures, never returns cached bytes", async () => {
     const { host, root, db } = await opened(); await put(host, "a", "same");
     const capture = await host.storage.observations!(KINDS[0])!.capture(["a"]);

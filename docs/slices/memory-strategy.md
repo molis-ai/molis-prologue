@@ -922,3 +922,16 @@ Agent 保留这个单源 canonical 数据块，但维持 context-data / preserve
 空状态也遵守结束语义：原NodeStorageReader.closeIndexed先封住后续mount，即便此前尚未挂载Memory；再收尾已存在的原连接。重复close仍能重试，不扩到普通文件I/O或新的Host生命周期。
 
 本增量允许Host的node.ts/node-storage-reader.ts、现src/node.ts公开类型、Host README/本合同和现host-indexed-storage.live.test.ts；App仅原prologue-node.ts与现owner/初始化清理直接测试。源码公开入口验证正常关闭、首次Runtime前关闭的零写拒绝、未知读取/ready失败后同Host收尾、并发与重复close、失败后业务永久封闭和原Runtime.shutdown边界；App实际包验证原owner外部排他与初始化/正常关闭重试。最终组合统一build/API与实际包，不单独多轮build、提交、换包、Full或规模采集。
+
+
+## Memory V0：同批读取的纯分类配方复用（2026-11-06，本地性能收束）
+
+本刀沿 Memory 模块 Contract 与上文 indexed-v1 普通读取合同，解决已实测显式 MemoryService recall 的 SDK list 主成本中重复分类配方解析；现有单次 list 包含 scope 读取、初次授权、当前持久观察、再次授权与最终全集授权。App 前轮诊断1000条时两次 backend.list 约106ms，CPU profile 指向 resolvePolicy/stableStringify 与观察/冻结。CPU采样不是精确调用计数或本刀性能收益；原性能门不放宽，本刀不运行新的App recall或规模测量。
+
+只在单次 `MemoryAccess.checkMany` 的同步配方阶段，对无 canonical before 的 read/manage-read，以完整 kind＋classification（含 scenes/lifecycle/extra）复用已成功的 `ResolvedMemoryPolicy`。compiled policy 与可信 consumer/currentScene 已固定，同批键集合至多等于本批条目数；Map 不放入 Runtime/Session、模块全局或持久化，不跨调用留存。只缓存静态配方，不缓存当前 grant、拒绝、Session、时间、期限、正文、版本、存储原件或使用回执。未知/非法分类、未分类旧读及所有写/候选决定仍走原路径。动作、readMode、身份及每条生命周期仍独立检查，公开对象的深冻结与快照隔离保持。
+
+硬边界是所有前后授权、最终同步 assertCurrent、Session proof、Host now/expiry、record版本与最多两轮当前持久观察，不可关闭。可替换实现仍为现 Host/authority/Memory策略槽；App沿现分类矩阵与分页/预算配置，无新增阈值或槽。终端用户的分类、开关和决定归 App。本刀不改公开类型/Port、异常/调用次数合同、布局、Host实现、恢复/采用、预算、排序、回执和用户界面；不引入预编译registry或跨调用缓存。稳定行跨调用复用需要保留完整字节等价证明，当前最小方案无法闭环，明确延后。
+
+允许修改现 `memory/core/access.ts`、既有直接行为测试与本节；只有实际根因确实需要时才扩大到同模块policy/record纯实现，须另述边界。测试优先复用真实公开 Runtime/NodeHost：同类/异类分类不串许可，未知/disabled保留管理/任务区别；expiry与Session、授权 await 中撤权、记录变化/删除、失败后再次读取仍取得当前事实。必要补例断言真实结果与拒绝，不以源码扫描或仅编译次数证明行为。验证沿原单worker/no-file-parallelism、Node24.14、mkdtemp新目录，无模型端口；构建与SDK定向用例经统筹同机槽串行。Full、付费、真实Home、当前App换SDK、commit/push/merge仍禁止。通过只支持本地指定读取工程行为，性能收益、正式门、最终Context及产品/用户验收留待统一采用后的原验证。
+
+本轮集中补充的纯内部消重仅限：`memory/core/memory-record.ts` 复用原递归冻结，让 `access.checkMany` 对已由原 stableStringify/copy 独占的快照直接冻结，保留规范化顺序、边界复制和深冻结；`host/plugin/node-storage-reader.ts`、`runtime/core/registry-store.ts` 与 `memory/core/memory-storage.ts` 在单次观察内为已有快照建立局部 Map/Set，替代反复线性定位。索引不延长观察生命周期、不缓存跨调用原件；重复身份仍取第一项，原排序、完整 envelope 字节比较、解密失败、权限与当前性复核、重试/回落语义不变。上述路径及其既有直接测试纳入允许修改范围，不引入模块、公开导出、Port、阈值或数据缓存。App 原 ledger DB 生命周期内仅复用 marker SELECT 的编译对象，每条 accepted.read 与 SQL .get 保留；App 合同由原规范主人记录。

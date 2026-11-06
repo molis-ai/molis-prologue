@@ -7,8 +7,10 @@ import { createNodeHost } from "../src/node.js";
 
 const OWNER = { scope: "user" as const, owner: "alice" };
 const roots: string[] = [], runtimes: Runtime[] = [];
+const indexedHosts: ReturnType<typeof createNodeHost>[] = [];
 afterEach(async () => {
   for (const runtime of runtimes.splice(0)) await runtime.shutdown();
+  for (const host of indexedHosts.splice(0)) await host.closeStorage();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 function policy(): MemoryPolicyConfig {
@@ -21,11 +23,12 @@ function policy(): MemoryPolicyConfig {
   }, matrix: { default: { actions: ["save", "propose", "accept", "read", "manage-read", "delete"], formation: [],
     read: { modes: ["explicit", "task"] }, write: { classes: { scenes: ["coding", "assistant"] } } } } };
 }
-async function ready(options: { root?: string; appId?: string; policy?: MemoryPolicyConfig; noAuthority?: boolean; vector?: VectorBackend; onAuthorize?: (request: MemoryAuthorizationRequest) => Promise<void> } = {}) {
+async function ready(options: { indexed?: boolean; root?: string; appId?: string; policy?: MemoryPolicyConfig; noAuthority?: boolean; vector?: VectorBackend; onAuthorize?: (request: MemoryAuthorizationRequest) => Promise<void> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-access-"));
   if (!roots.includes(root)) roots.push(root);
   const appId = options.appId ?? "prologue.memory-access";
-  const host = createNodeHost({ storageRoot: root });
+  const host = createNodeHost({ storageRoot: root, ...(options.indexed ? { exclusiveOwner: true, memoryStorageFormat: "indexed-v1" as const } : {}) });
+  if (options.indexed) indexedHosts.push(host);
   const grants = { enabled: true, deniedIds: [] as string[], scenes: ["coding", "assistant"], namespaces: [undefined, "private"] as (string | undefined)[] };
   const requests: MemoryAuthorizationRequest[] = [];
   const runtime = await createRuntime({ app: { appId, appVersion: "0.1.0" }, host, ...(options.vector === undefined ? {} : { vectorRecall: options.vector }), config: { memory: options.policy ?? policy() },
@@ -68,6 +71,64 @@ describe("分类与统一记忆访问门", () => {
     expect(await another.runtime.memory.list(OWNER)).toEqual([]);
     expect((await another.runtime.memory.write(input("My profile"))).meta.kind).toBe("profile");
     expect((await first.runtime.memory.list(OWNER)).map((entry) => entry.meta.kind)).toEqual(["habit", "habit"]);
+  });
+
+  it("同批同类仍逐身份检查；不同kind、scene和extra不借用前项许可，失败不污染下次读取", async () => {
+    const base = policy();
+    const configured: MemoryPolicyConfig = { ...base, taxonomy: { ...base.taxonomy,
+      kinds: { values: [{ id: "habit", label: "Habit" }, { id: "fact", label: "Fact" }], default: "habit" },
+      extra: [{ id: "region", label: "Region", cardinality: "one", values: [{ id: "east", label: "East" }, { id: "west", label: "West" }] }],
+    }, matrix: { ...base.matrix, rows: [
+      { id: "west-read-off", selector: { extra: { region: ["west"] } }, deniedActions: ["read"] },
+      { id: "fact-explicit", selector: { kinds: ["fact"] }, read: { modes: ["explicit"] } },
+    ] } };
+    const { runtime, host, root, grants, requests } = await ready({ policy: configured, indexed: true });
+    const observations = host.storage.observations!.bind(host.storage); let pages = 0;
+    host.storage.observations = kind => {
+      const reader = observations(kind);
+      return reader === undefined ? undefined : { ...reader, page: async query => { pages++; return reader.page(query); } };
+    };
+    const classified = (text: string, kind = "habit", region = "east", scene = "coding") => ({ ...input(text), meta: { kind,
+      classification: { scenes: [scene], lifecycle: "lasting", extra: { region } } } });
+    for (const text of ["East A", "East B", "East C"]) await runtime.memory.write(classified(text));
+    const originals = await runtime.memory.list(OWNER), expected = originals.map(entry => entry.ref.id).sort();
+    const reading = task(runtime, "coding").memory;
+    requests.length = 0;
+    expect((await reading.list(OWNER)).map(entry => entry.ref.id).sort()).toEqual(expected);
+    expect(pages).toBeGreaterThan(0);
+    expect(requests.filter(request => request.action === "read")).toHaveLength(9);
+    const denied = originals[1]!;
+    grants.deniedIds = [denied.ref.id]; requests.length = 0;
+    expect((await reading.list(OWNER)).map(entry => entry.ref.id).sort()).toEqual(expected.filter(id => id !== denied.ref.id));
+    expect(requests.some(request => request.action === "read" && request.target.ref.id === denied.ref.id)).toBe(true);
+    grants.deniedIds = [];
+    // Use the actual indexed order: one differing final member must not borrow an earlier recipe.
+    const target = originals.at(-1)!; let current = target;
+    for (const [dimension, kind, region, scene] of [
+      ["extra", "habit", "west", "coding"], ["kind", "fact", "east", "coding"], ["scene", "habit", "east", "assistant"],
+    ] as const) {
+      current = await runtime.memory.setMeta(current.ref, classified("", kind, region, scene).meta,
+        { expectedVersion: current.version, operationId: `mixed-${dimension}` });
+      const returned = await reading.list(OWNER);
+      expect(returned.map(entry => entry.ref.id).sort()).toEqual(expected.filter(id => id !== target.ref.id));
+      expect(Object.isFrozen(returned[0]?.meta.classification?.extra)).toBe(true);
+      if (dimension === "kind") expect((await reading.get(current.ref, { readMode: "explicit" }))?.ref.id).toBe(current.ref.id);
+      else await expect(reading.get(current.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      current = await runtime.memory.setMeta(current.ref, target.meta, { expectedVersion: current.version, operationId: `restore-${dimension}` });
+      expect((await reading.list(OWNER)).map(entry => entry.ref.id).sort()).toEqual(expected);
+    }
+    await runtime.shutdown(); await host.closeStorage();
+    for (const kinds of [
+      [{ id: "habit", label: "Habit", enabled: false }, { id: "fact", label: "Fact" }],
+      [{ id: "fact", label: "Fact" }],
+    ]) {
+      const reopened = await ready({ root, indexed: true, policy: { ...configured,
+        taxonomy: { ...configured.taxonomy, kinds: { values: kinds, default: "fact" } } } });
+      expect(await task(reopened.runtime, "coding").memory.list(OWNER)).toEqual([]);
+      expect((await reopened.runtime.memory.list(OWNER)).map(entry => [entry.ref.id, entry.meta.kind]).sort()).toEqual(
+        originals.map(entry => [entry.ref.id, entry.meta.kind]).sort());
+      await reopened.runtime.shutdown(); await reopened.host.closeStorage();
+    }
   });
 
   it("无 authority 为空读和候选也明确不可用；task 不能保存、批准或读候选", async () => {

@@ -189,8 +189,9 @@ export class MemoryRecords {
   observation = async (source: RegistryObservation<unknown>, identity: { readonly scope: MemoryScope; readonly owner: string },
     previous?: { source: RegistryObservation<unknown>; held: ReadonlyMap<string, Held> }, known = new Map(this.held)) => {
     const decoded = new Map<string, Held>();
+    const previousRows = new Set(previous?.source.rows), observedIds = new Set(source.ids);
     for (const row of source.rows) {
-      const prior = previous?.source.rows.includes(row) ? previous.held.get(row.id) : undefined;
+      const prior = previousRows.has(row) ? previous!.held.get(row.id) : undefined;
       if (prior !== undefined && this.held.get(row.id) === prior) {
         this.assertRestorable({ id: row.id, version: prior.entry.version }, row.at); decoded.set(row.id, prior);
       } else {
@@ -201,7 +202,7 @@ export class MemoryRecords {
     for (const [id, held] of known) {
       if (held.entry.scope !== identity.scope || held.entry.owner !== identity.owner) continue;
       const address = registryRecordId(this.scopeOf(identity.scope, identity.owner), id, this.ROW_VERSION);
-      if (source.ids.includes(address) && !decoded.has(id)) {
+      if (observedIds.has(address) && !decoded.has(id)) {
         if (this.held.get(id) !== held) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
         this.held.delete(id); this.creations.set(id, undefined);
       }

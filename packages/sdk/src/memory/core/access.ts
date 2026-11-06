@@ -1,7 +1,7 @@
 import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./formation.js";
 import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
-import { MEMORY_META_LIMITS, freezeMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryScope } from "./memory-record.js";
+import { MEMORY_META_LIMITS, freezeMemoryValue, freezeOwnedMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryScope } from "./memory-record.js";
 import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy, ResolvedMemoryReadPolicy } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_LIMITS } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
@@ -217,12 +217,18 @@ type MemoryAccessPolicy = ResolvedMemoryPolicy | ResolvedMemoryReadPolicy;
 
 /** Resolve one canonical identity without turning absent classification into a write grant. */
 function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: MemoryCallerContext,
-  request: MemoryAccessRequest, target: MemoryAccessTarget, before: boolean): MemoryAccessPolicy | undefined {
+  request: MemoryAccessRequest, target: MemoryAccessTarget, before: boolean,
+  readPolicies?: Map<string, ResolvedMemoryPolicy>): MemoryAccessPolicy | undefined {
   const policyFor = (target: MemoryAccessTarget): ResolvedMemoryPolicy | undefined => {
     if (compiled === undefined) return undefined;
+    const key = readPolicies === undefined ? undefined : stableStringify([target.kind, target.classification]);
+    const reused = key === undefined ? undefined : readPolicies?.get(key);
+    if (reused !== undefined) return reused;
     try {
       const classified = compiled.validateClassification({ ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }, "existing");
-      return compiled.resolve({ ...classified, consumer: context.consumer, currentScene: context.currentScene });
+      const policy = compiled.resolve({ ...classified, consumer: context.consumer, currentScene: context.currentScene });
+      if (key !== undefined) readPolicies!.set(key, policy);
+      return policy;
     } catch { return undefined; }
   };
   if (!target.identityKnown) denied();
@@ -341,7 +347,10 @@ export function createMemoryAccess(input: {
   };
   const checkMany = async (requests: readonly MemoryAccessRequest[], committed = false, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false) => {
     assertAvailable();
-    const fixed = freezeMemoryValue(copy(requests));
+    const fixed = freezeOwnedMemoryValue(copy(requests));
+    // One synchronous batch shares only successful, immutable classification recipes.
+    // Grants, lifetimes, identity checks and all later batches still run independently.
+    const readPolicies = new Map<string, ResolvedMemoryPolicy>();
     const policies = fixed.map((request) => {
       if (request.purgeSelection !== undefined && (request.action !== "delete"
         || stableStringify(request.target.sessionRef) !== stableStringify(request.purgeSelection.sessionRef)
@@ -359,7 +368,8 @@ export function createMemoryAccess(input: {
       if (request.before !== undefined && (request.before.scope !== request.target.scope || request.before.owner !== request.target.owner
         || request.before.namespace !== request.target.namespace
         || stableStringify(request.before.key) !== stableStringify(request.target.key))) denied();
-      const policy = checkMemoryPolicy(input.policy, context!, request, request.target, false);
+      const policy = checkMemoryPolicy(input.policy, context!, request, request.target, false,
+        request.before === undefined && (request.action === "read" || request.action === "manage-read") ? readPolicies : undefined);
       if (request.before !== undefined) checkMemoryPolicy(input.policy, context!, request, request.before, true);
       return policy;
     });

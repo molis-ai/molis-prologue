@@ -266,13 +266,18 @@ export type MemoryDeletedIdentity = Pick<MemoryMeta, "namespace" | "kind" | "cla
 /** Public record snapshots cannot mutate the owner's nested metadata or references. */
 export function freezeMemoryValue<T>(value: T): T {
   const cloned = JSON.parse(JSON.stringify(value)) as T;
+  return freezeOwnedMemoryValue(cloned);
+}
+
+/** Internal only: the caller must already own a detached plain-data snapshot. */
+export function freezeOwnedMemoryValue<T>(value: T): T {
   const freeze = (item: unknown): void => {
     if (item === null || typeof item !== "object") return;
     for (const child of Object.values(item)) freeze(child);
     Object.freeze(item);
   };
-  freeze(cloned);
-  return cloned;
+  freeze(value);
+  return value;
 }
 
 /** 一次按范围删除的预览。**先看见再确认。** */

@@ -145,10 +145,13 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
     if (!indexed?.owns(kind)) return undefined;
     const observation = (ids: readonly string[], bytes: readonly (Buffer | undefined)[], previous?: StorageObservation,
       oldBytes?: readonly (Buffer | undefined)[]): StorageObservation => {
+      const positions = new Map<string, number>(), oldPositions = new Map<string, number>();
+      ids.forEach((id, index) => { if (!positions.has(id)) positions.set(id, index); });
+      previous?.ids.forEach((id, index) => { if (!oldPositions.has(id)) oldPositions.set(id, index); });
       const records = bytes.map((raw, i) => {
         if (raw === undefined) return undefined;
-        const oldIndex = previous?.ids.indexOf(ids[i]!);
-        if (oldIndex !== undefined && oldIndex >= 0 && oldBytes?.[oldIndex]?.equals(raw)) return previous!.records[oldIndex];
+        const oldIndex = oldPositions.get(ids[i]!);
+        if (oldIndex !== undefined && oldBytes?.[oldIndex]?.equals(raw)) return previous!.records[oldIndex];
         const record = toStorageRecord(kind, ids[i]!, indexed.decode(raw));
         return Object.freeze({ ...record, metadata: Object.freeze(record.metadata) });
       });
@@ -156,7 +159,7 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
         cost: Object.freeze({ metadataReads: ids.length }),
         readSecure: (id: string) => {
           indexed.assertReadable();
-          const index = ids.indexOf(id), raw = bytes[index];
+          const index = positions.get(id), raw = index === undefined ? undefined : bytes[index];
           if (raw === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "This observed record has no encrypted body.");
           const held = indexed.decode(raw);
           if (held.secure === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "This observed record has no encrypted body.");
@@ -165,7 +168,7 @@ export class NodeStorageReader implements Pick<HostStorage, "get" | "list" | "re
         },
         refresh: async (requested: readonly string[]) => {
           const selected = Object.freeze([...requested]);
-          if (selected.some(id => !ids.includes(id))) throw createPrologueError("STORAGE_KEY_INVALID", "Refresh cannot discover an unissued identity.");
+          if (selected.some(id => !positions.has(id))) throw createPrologueError("STORAGE_KEY_INVALID", "Refresh cannot discover an unissued identity.");
           const fresh = indexed.capture(kind, selected);
           return observation(selected, fresh, result, bytes);
         },

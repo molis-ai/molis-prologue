@@ -256,6 +256,11 @@ function registryObservation<T>(source: StorageObservation, want: string,
   validate: (record: StorageRecord) => void = () => {}, previous?: { source: StorageObservation; observation: RegistryObservation<T> }): RegistryObservation<T> {
   let bodyReads = 0;
   const rows: RegistryRow<T>[] = [];
+  const oldRecords = new Set(previous?.source.records), oldRows = new Map<string, RegistryRow<T>>();
+  for (const row of previous?.observation.rows ?? []) {
+    const key = JSON.stringify([row.id, row.version]);
+    if (!oldRows.has(key)) oldRows.set(key, row);
+  }
   for (const record of source.records) {
     if (record === undefined) continue;
     validate(record);
@@ -263,8 +268,7 @@ function registryObservation<T>(source: StorageObservation, want: string,
     const held = decodeMetadata(record, isPersistedRow, "registry row");
     if (record.id !== `${held.scope}.${held.rowId}.v${held.version}`)
       throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The observed registry identity is damaged.");
-    const old = previous?.source.records.includes(record)
-      ? previous.observation.rows.find(row => row.id === held.rowId && row.version === held.version) : undefined;
+    const old = oldRecords.has(record) ? oldRows.get(JSON.stringify([held.rowId, held.version])) : undefined;
     if (old !== undefined) { rows.push(old); continue; }
     const bytes = source.readSecure(record.id); bodyReads += 1;
     let value: T;
