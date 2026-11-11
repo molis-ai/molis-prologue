@@ -38,6 +38,7 @@ export {
   type RegistryRowState,
   type RegistryScope,
   type RegistryStore,
+  type RegistryObservation,
   type RegistryWriteReceipt,
   type RegistryScanPage,
   type RegistryScanCost,

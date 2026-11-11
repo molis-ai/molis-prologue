@@ -434,3 +434,48 @@ describe("matrix resolution and conflict detection", () => {
     expectInvalid(() => compile(config({ preset: "unknown" as MemoryPreset })), /preset/);
   });
 });
+
+describe("explicit keyword fallback is a narrowing recipe", () => {
+  const fallback = { algorithm: "keyword" as const, on: ["unavailable", "failed"] as const };
+  const recipe = { read: { algorithm: "lexical", fallback, unclassifiedModes: ["explicit"] as const } };
+  it("inherits defaults, intersects reasons, and lets false veto classified and unclassified reads", () => {
+    const rows: MemoryPolicyRow[] = [
+      { id: "one", selector: { consumers: ["editor"] }, read: { fallback: { algorithm: "keyword", on: ["failed"] } } },
+      { id: "two", selector: { kinds: ["fact"] } },
+    ];
+    const p = compile(config({ matrix: { default: recipe, rows } }));
+    expect(p.resolve(context()).read.fallback).toEqual({ algorithm: "keyword", on: ["failed"] });
+    expect(p.resolveUnclassifiedRead({ consumer: "editor", currentScene: "build", kind: "fact" })?.read.fallback).toEqual({ algorithm: "keyword", on: ["failed"] });
+    expect(p.resolve(context(), [{ read: { fallback: false } }]).read.fallback).toBe(false);
+    const veto = compile(config({ matrix: { default: recipe, rows: [...rows, { id: "veto", selector: {}, read: { fallback: false } }] } }));
+    expect(veto.resolve(context()).read.fallback).toBe(false);
+    expect(veto.resolveUnclassifiedRead({ consumer: "editor", currentScene: "build", kind: "fact" })?.read.fallback).toBe(false);
+    expect(compile(config({ matrix: { default: recipe, rows: [rows[0]!, { id: "other", selector: {}, read: { fallback: { algorithm: "keyword", on: ["unavailable"] } } }] } })).resolve(context()).read.fallback).toBe(false);
+    expect(compile(config({ matrix: { default: { read: { algorithm: "lexical" } } } })).resolve(context(), [{ read: { fallback } }]).read.fallback).toBe(false);
+  });
+  it("freezes trigger arrays and preserves an omitted restriction", () => {
+    const reasons: ("unavailable" | "failed")[] = ["failed"];
+    const p = compile(config({ matrix: { default: { read: { algorithm: "lexical", fallback: { algorithm: "keyword", on: reasons } } } } }));
+    reasons.splice(0, 1, "unavailable");
+    expect(p.resolve(context(), [{ budgets: { maxItems: 1 } }]).read.fallback).toEqual({ algorithm: "keyword", on: ["failed"] });
+  });
+  it("strictly validates shape and requires a distinct explicit main algorithm", () => {
+    for (const bad of [true, null, {}, { algorithm: "keyword" }, { algorithm: "vector", on: ["failed"] },
+      { algorithm: "keyword", on: [] }, { algorithm: "keyword", on: ["failed", "failed"] },
+      { algorithm: "keyword", on: ["timeout"] }, { ...fallback, extra: true }]) {
+      expectInvalid(() => compile(config({ matrix: { default: { read: { algorithm: "lexical", fallback: bad as never } } } })));
+    }
+    for (const algorithm of [undefined, "keyword"]) expectInvalid(() => compile(config({ matrix: { default: { read: { ...(algorithm === undefined ? {} : { algorithm }), fallback } } } })));
+  });
+  it("only admits the known missing vector with unavailable permission after effective row intersections", () => {
+    const native = (fallbackValue: typeof fallback | false) => config({ matrix: { default: { read: { algorithm: "vector", fallback: fallbackValue } } } });
+    expect(compileMemoryPolicy(native(fallback), capabilities).resolve(context()).read.algorithm).toBe("vector");
+    expectInvalid(() => compileMemoryPolicy(native(false), capabilities));
+    expectInvalid(() => compileMemoryPolicy(config({ matrix: { default: { read: { algorithm: "vector", fallback: { algorithm: "keyword", on: ["failed"] } } } } }), capabilities));
+    expectInvalid(() => compileMemoryPolicy(config({ matrix: { default: { read: { algorithm: "missing", fallback } } } }), capabilities));
+    expectInvalid(() => compileMemoryPolicy(config({ matrix: { default: { read: { algorithm: "vector", fallback } }, rows: [
+      { id: "veto", selector: {}, read: { fallback: false } },
+    ] } }), capabilities));
+    expectInvalid(() => compile(config({ matrix: { default: recipe, rows: [{ id: "conflict", selector: {}, read: { algorithm: "semantic" } }, { id: "same", selector: {}, read: { algorithm: "lexical" } }] } })));
+  });
+});

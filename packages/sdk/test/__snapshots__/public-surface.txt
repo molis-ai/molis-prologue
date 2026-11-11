@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1281 个) ==
+== .  (src/index.ts, 1287 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -452,8 +452,10 @@ type MemoryPurgeOptions
 type MemoryPurgePreviewInput
 type MemoryPurgePreviewItem
 type MemoryPurgePreviewPage
+type MemoryReadFallback
 type MemoryReadMode
 type MemoryReadOptions
+type MemoryRecallAttempt
 type MemoryRecallAuthorizationRequest
 type MemoryRecallCost
 type MemoryRecallFilter
@@ -606,6 +608,7 @@ type QuestionnaireProblem
 type QuestionnaireProblemReason
 type QuestionnaireValue
 type QueueDeps
+type QueueEnqueueOptions
 type QueueInput
 type QueueReceipt
 type QueuedInput
@@ -729,6 +732,9 @@ type SessionEntryInput
 type SessionExport
 type SessionInputLocation
 type SessionObjective
+type SessionOpeningOmission
+type SessionOpeningRead
+type SessionOpeningReader
 type SessionPage
 type SessionPurgeReceipt
 type SessionRecoveryReport
@@ -1284,10 +1290,12 @@ value wrapGeneratedSummary
 value wrapHistoricalData  [experimental]
 value wrapRetainedExcerpt
 
-== ./node  (src/node.ts, 15 个) ==
+== ./node  (src/node.ts, 17 个) ==
 type HeadlessHost
 type HeadlessHostOptions
+type NodeHost
 type NodeHostOptions
+type NodeRecoveryCloseFailure
 type NodeRecoveryInspection
 type NodeRecoveryInspectionInput
 type NodeRecoveryMaintenance

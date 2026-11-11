@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createNodeHost } from "../src/node.js";
+import { createNodeHost, verifyNodeStorageContents } from "../src/node.js";
 import {
   createRegistryStore,
   createPrologueError,
@@ -15,6 +16,7 @@ import {
 } from "../src/index.js";
 import { ScopedStorage } from "../src/runtime/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
+import type { StorageObservation } from "../src/host/core/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const OTHER = { appId: "prologue.other", appVersion: "0.1.0" };
@@ -65,6 +67,271 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   );
 
 describe("登记表落盘", () => {
+  it.each([true, false])("indexed Registry batch=%s preserves scoped order/cost and wipes later unconsumed bodies", async batch => {
+    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const runtime = await createRuntime({ app: APP, host });
+    try {
+      const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
+      for (const [scope, id] of [[S1, "a"], [S1, "b"], [S1, "c"], [S2, "foreign"]] as const)
+        await rows.put({ scope, id, version: 1, shape: 1, value: { title: id }, expectedAt: 0 });
+      // A foreign body's invalid AEAD cannot be touched by the target scope's batch.
+      const db = new DatabaseSync(join(root, "records.sqlite")), kind = `${APP.appId}~memories`;
+      const raw = db.prepare("SELECT envelope FROM records WHERE kind=? AND id=?").get(kind, "session.s2.foreign.v1")!.envelope as Uint8Array;
+      const envelope = JSON.parse(Buffer.from(raw).toString()); envelope.secure.tag = Buffer.alloc(16, 7).toString("base64");
+      db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from(JSON.stringify(envelope)), kind, "session.s2.foreign.v1"); db.close();
+      const observe = host.storage.observations!.bind(host.storage), delivered: Uint8Array[] = [], issued: string[][] = [];
+      let invalidBatch = false;
+      const wrap = (source: StorageObservation): StorageObservation => {
+        const { readSecureMany: many, ...single } = source;
+        return { ...single,
+          readSecure(id) { issued.push([id]); const bytes = source.readSecure(id); delivered.push(bytes); return bytes; },
+          ...(batch ? { readSecureMany(ids: readonly string[]) {
+            issued.push([...ids]); const bodies = many!.call(source, ids); delivered.push(...bodies);
+            // A malformed Host item cannot prevent cleanup of later valid bodies.
+            return invalidBatch ? [bodies[0], null, ...bodies.slice(1)] as unknown as readonly Uint8Array[] : bodies;
+          } } : {}),
+          refresh: async ids => wrap(await source.refresh(ids)),
+        };
+      };
+      host.storage.observations = kind => {
+        const observer = observe(kind); if (observer === undefined) return undefined;
+        return { ...observer, capture: async ids => wrap(await observer.capture(ids)),
+          page: async input => { const page = await observer.page(input); return { ...page, observation: wrap(page.observation) }; },
+          ...(observer.pagePrefix === undefined ? {} : { pagePrefix: async (input: Parameters<NonNullable<typeof observer.pagePrefix>>[0]) => {
+            const page = await observer.pagePrefix!(input); return { ...page, observation: wrap(page.observation) };
+          } }),
+        };
+      };
+      const pages = await rows.observations!(S1)!.list();
+      expect(pages.flatMap(page => page.rows.map(row => row.value.title))).toEqual(["a", "b", "c"]);
+      expect(pages.reduce((n, page) => n + page.cost.bodyReads, 0)).toBe(3);
+      expect(issued.flat()).toEqual(["session.s1.a.v1", "session.s1.b.v1", "session.s1.c.v1"]);
+      expect(delivered.every(body => body.every(byte => byte === 0))).toBe(true);
+      if (batch) {
+        delivered.length = 0; invalidBatch = true;
+        await expect(rows.list(S1)).rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
+        expect(delivered).toHaveLength(3); expect(delivered.every(body => body.every(byte => byte === 0))).toBe(true);
+        invalidBatch = false;
+      }
+      const broken = await runtime.store.get({ kind: "memories", id: "session.s1.b.v1" });
+      await runtime.store.commit({ kind: "memories", id: "session.s1.b.v1", expectedVersion: broken!.version,
+        metadata: broken!.metadata, secureBody: new TextEncoder().encode("not JSON") });
+      delivered.length = 0; issued.length = 0;
+      await expect(rows.list(S1)).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      expect(delivered).toHaveLength(batch ? 3 : 2);
+      expect(delivered.every(body => body.every(byte => byte === 0))).toBe(true);
+      // The body failure never changes durable rows; a later ordinary read still sees c.
+      expect((await rows.get(S1, "c", 1))?.value.title).toBe("c");
+    } finally { await runtime.shutdown(); await host.closeStorage(); }
+  });
+
+  it("indexed scoped list and an old reader return identical complete rows across overlapping empty pages", async () => {
+    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const runtime = await createRuntime({ app: APP, host });
+    try {
+      const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
+      await rows.put({ scope: S1, id: "z-first", version: 1, shape: 2, value: { title: "first target" }, expectedAt: 0 });
+      await rows.put({ scope: S1, id: "z-last", version: 2, shape: 7, value: { title: "last target" }, expectedAt: 0 });
+      await rows.retire(S1, "z-last", 2);
+      for (const id of ["s1.branch", "s10", "S1", "s1-_branch"])
+        await rows.put({ scope: { kind: "session", id }, id: "foreign", version: 1, shape: 1, value: { title: `private ${id}` }, expectedAt: 0 });
+      // A dotted foreign address is a candidate for this prefix, but its metadata scope is still foreign.
+      // Ordinary list must retain its existing scope-first filtering, rather than validate that foreign header as ours.
+      const db = new DatabaseSync(join(root, "records.sqlite"));
+      try {
+        const kind = `${APP.appId}~memories`, id = "session.s1.branch.foreign.v1";
+        const raw = db.prepare("SELECT envelope FROM records WHERE kind=? AND id=?").get(kind, id)!.envelope as Uint8Array;
+        const envelope = JSON.parse(Buffer.from(raw).toString()); envelope.metadata.rowId = "foreign-header-mismatch";
+        db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from(JSON.stringify(envelope)), kind, id);
+      } finally { db.close(); }
+      const observe = host.storage.observations!.bind(host.storage);
+      const expected = [
+        { id: "z-first", at: 1, version: 1, shape: 2, state: "active", value: { title: "first target" } },
+        { id: "z-last", at: 2, version: 2, shape: 7, state: "retired", value: { title: "last target" } },
+      ];
+      const read = async (prefix: boolean) => {
+        const called: string[] = [], metadata: number[] = [];
+        host.storage.observations = kind => {
+          const reader = observe(kind); if (reader === undefined) return undefined;
+          const { pagePrefix, ...legacy } = reader;
+          expect(pagePrefix).toBeTypeOf("function");
+          return { ...legacy,
+            page: async input => { called.push("page"); const page = await reader.page({ ...input, limit: 1 }); metadata.push(page.cost.metadataReads); return page; },
+            ...(prefix ? { pagePrefix: async (input: Parameters<NonNullable<typeof pagePrefix>>[0]) => {
+              called.push(input.prefix); const page = await pagePrefix!.call(reader, { ...input, limit: 1 }); metadata.push(page.cost.metadataReads); return page;
+            } } : {}),
+          };
+        };
+        const pages = await rows.observations!(S1)!.list();
+        expect(pages.flatMap(page => page.rows)).toEqual(expected);
+        expect(pages.reduce((sum, page) => sum + Number(page.cost.metadataReads), 0)).toBe(metadata.reduce((sum, count) => sum + count, 0));
+        expect(pages.reduce((sum, page) => sum + page.cost.bodyReads, 0)).toBe(2);
+        expect(pages[0]!.rows).toEqual([]);
+        if (prefix) {
+          expect(called).toEqual(Array.from({ length: 3 }, () => "session.s1."));
+          expect(pages.flatMap(page => page.ids)).toEqual(["session.s1.branch.foreign.v1", "session.s1.z-first.v1", "session.s1.z-last.v2"]);
+          expect(metadata.reduce((sum, count) => sum + count, 0)).toBe(3);
+        } else {
+          expect(called).toEqual(Array.from({ length: 6 }, () => "page"));
+          expect(metadata.reduce((sum, count) => sum + count, 0)).toBe(6);
+        }
+        expect(await rows.list({ kind: "session", id: "absent" })).toEqual([]);
+        return pages.flatMap(page => page.rows);
+      };
+      expect(await read(true)).toEqual(await read(false));
+    } finally { await runtime.shutdown(); await host.closeStorage(); }
+  });
+
+  it("a long owner prefix keeps ordinary list's old empty result through the full-page fallback", async () => {
+    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const runtime = await createRuntime({ app: APP, host });
+    try {
+      const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
+      await rows.put({ scope: S1, id: "visible-elsewhere", version: 1, shape: 1, value: { title: "unrelated" }, expectedAt: 0 });
+      const observe = host.storage.observations!.bind(host.storage); let pages = 0, prefixes = 0;
+      host.storage.observations = kind => {
+        const reader = observe(kind); if (reader === undefined) return undefined;
+        expect(reader.pagePrefix).toBeTypeOf("function");
+        return { ...reader, page: async input => { pages++; return reader.page(input); },
+          pagePrefix: async input => { prefixes++; return reader.pagePrefix!(input); } };
+      };
+      expect(await rows.list({ kind: "owner", id: "long".repeat(40) })).toEqual([]);
+      expect(prefixes).toBe(0); expect(pages).toBe(1);
+    } finally { await runtime.shutdown(); await host.closeStorage(); }
+  });
+
+  it("authenticated list proofs carry ordered headers without retaining mutable Registry plaintext", async () => {
+    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const runtime = await createRuntime({ app: APP, host });
+    try {
+      const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
+      for (const id of ["a", "b"]) await rows.put({ scope: S1, id, version: 1, shape: 1, value: { title: `private ${id}` }, expectedAt: 0 });
+      const first = await rows.observations!(S1)!.list(new Map());
+      const proofs = new Map(first.flatMap(page => page.authenticated!.map(one => [`session.s1.${one.id}.v1`, one.proof!] as const)));
+      Object.assign(first[0]!.rows[0]!.value, { title: "caller-mutated plaintext" });
+      const warm = await rows.observations!(S1)!.list(proofs);
+      expect(warm.flatMap(page => page.rows)).toEqual([]);
+      expect(warm.flatMap(page => page.authenticated!.map(one => ({ id: one.id, at: one.at, row: one.row })))).toEqual([
+        { id: "a", at: 1, row: undefined }, { id: "b", at: 1, row: undefined },
+      ]);
+      expect(JSON.stringify(warm)).not.toContain("private"); expect(JSON.stringify(warm)).not.toContain("caller-mutated");
+      // Ordinary Registry consumers still receive freshly authenticated complete rows.
+      expect((await rows.list(S1)).map(one => one.value.title)).toEqual(["private a", "private b"]);
+    } finally { await runtime.shutdown(); await host.closeStorage(); }
+  });
+
+  it("authenticated list decode failure wipes every delivered body, including later rows", async () => {
+    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const runtime = await createRuntime({ app: APP, host });
+    try {
+      const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
+      for (const id of ["a", "c"]) await rows.put({ scope: S1, id, version: 1, shape: 1, value: { title: `private ${id}` }, expectedAt: 0 });
+      await host.storage.commit({ kind: `${APP.appId}~memories`, id: "session.s1.b.v1", expectedVersion: 0,
+        metadata: { scope: "session.s1", rowId: "b", version: 1, state: "active", shape: 1 }, secureBody: new TextEncoder().encode("{broken") });
+      const observe = host.storage.observations!.bind(host.storage), delivered: Uint8Array[] = [];
+      host.storage.observations = kind => {
+        const reader = observe(kind); if (reader === undefined) return undefined;
+        return { ...reader, pagePrefix: async input => {
+          const page = await reader.pagePrefix!(input), source = page.observation;
+          return { ...page, observation: { ...source, readAuthenticatedMany: requests => {
+            const result = source.readAuthenticatedMany!(requests);
+            for (const one of result) if (one.body !== undefined) delivered.push(one.body);
+            return result;
+          } } };
+        } };
+      };
+      await expect(rows.observations!(S1)!.list(new Map())).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      expect(delivered).toHaveLength(3); expect(delivered.every(body => body.every(byte => byte === 0))).toBe(true);
+      expect((await rows.get(S1, "c", 1))?.value.title).toBe("private c");
+    } finally { await runtime.shutdown(); await host.closeStorage(); }
+  });
+
+  it("indexed prefix pages keep two Apps' same owner private and reject the other App's real cursor", async () => {
+    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const runtime = await createRuntime({ app: APP, host });
+    let otherRuntime: Runtime | undefined;
+    try {
+      otherRuntime = await createRuntime({ app: OTHER, host });
+      const mine = new ScopedStorage(host.storage, runtime.identity), theirs = new ScopedStorage(host.storage, otherRuntime.identity);
+      const ownRows = createRegistryStore<Row>({ store: mine, kind: "memories" });
+      const otherRows = createRegistryStore<Row>({ store: theirs, kind: "memories" });
+      const owner: RegistryScope = { kind: "owner", id: "user-same" }, prefix = "owner.user-same.";
+      for (const id of ["same", "tail"]) {
+        await ownRows.put({ scope: owner, id, version: 1, shape: 1, value: { title: `App A private ${id}` }, expectedAt: 0 });
+        await otherRows.put({ scope: owner, id, version: 1, shape: 1, value: { title: `App B private ${id}` }, expectedAt: 0 });
+      }
+      const observe = host.storage.observations!.bind(host.storage), calls: Array<{ kind: string; prefix: string }> = [];
+      host.storage.observations = kind => {
+        const reader = observe(kind); if (reader === undefined) return undefined;
+        expect(reader.pagePrefix).toBeTypeOf("function");
+        return { ...reader, pagePrefix: async input => {
+          calls.push({ kind, prefix: input.prefix });
+          return reader.pagePrefix!(input);
+        } };
+      };
+      const expected = (app: string) => ["same", "tail"].map(id => ({
+        id, at: 1, version: 1, shape: 1, state: "active", value: { title: `App ${app} private ${id}` },
+      }));
+      expect(await ownRows.list(owner)).toEqual(expected("A"));
+      expect(await otherRows.list(owner)).toEqual(expected("B"));
+      expect(calls).toEqual([{ kind: `${APP.appId}~memories`, prefix }, { kind: `${OTHER.appId}~memories`, prefix }]);
+
+      const ownReader = mine.observations("memories")!, otherReader = theirs.observations("memories")!;
+      const first = await ownReader.pagePrefix!({ prefix, limit: 1 });
+      expect(first.cursor).toBeTypeOf("string");
+      expect(first.observation.ids).toEqual([`${prefix}same.v1`]);
+      expect(first.observation.records[0]).toMatchObject({ kind: "memories", id: `${prefix}same.v1`, metadata: { scope: "owner.user-same" } });
+      await expect(otherReader.pagePrefix!({ prefix, limit: 1, cursor: first.cursor! })).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
+      expect(calls.at(-1)).toEqual({ kind: `${OTHER.appId}~memories`, prefix });
+      const next = await ownReader.pagePrefix!({ prefix, limit: 1, cursor: first.cursor! });
+      expect(next.observation.ids).toEqual([`${prefix}tail.v1`]);
+      expect(next.cursor).toBeUndefined();
+
+      const before = calls.length;
+      await expect(ownReader.pagePrefix!({ prefix: `${OTHER.appId}~${prefix}`, limit: 1 })).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
+      expect(calls, "the ScopedStorage view rejects the reserved App separator before Host dispatch").toHaveLength(before);
+      expect(await ownRows.list(owner)).toEqual(expected("A"));
+      expect(await otherRows.list(owner)).toEqual(expected("B"));
+    } finally { await otherRuntime?.shutdown(); await runtime.shutdown(); await host.closeStorage(); }
+  });
+
+  it.each(["header", "ciphertext"] as const)("scoped ordinary list still rejects its target's damaged %s", async damage => {
+    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const runtime = await createRuntime({ app: APP, host });
+    try {
+      const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
+      await rows.put({ scope: S1, id: "target", version: 1, shape: 1, value: { title: "retained" }, expectedAt: 0 });
+      const db = new DatabaseSync(join(root, "records.sqlite"));
+      try {
+        const kind = `${APP.appId}~memories`, id = "session.s1.target.v1";
+        const raw = db.prepare("SELECT envelope FROM records WHERE kind=? AND id=?").get(kind, id)!.envelope as Uint8Array;
+        const envelope = JSON.parse(Buffer.from(raw).toString());
+        if (damage === "header") envelope.metadata.rowId = "not-the-address";
+        else envelope.secure.tag = Buffer.alloc(16, 9).toString("base64");
+        db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from(JSON.stringify(envelope)), kind, id);
+      } finally { db.close(); }
+      await expect(rows.list(S1)).rejects.toMatchObject({ code: damage === "header" ? "STORAGE_RECONCILE_REQUIRED" : "STORAGE_ENCRYPTION_UNAVAILABLE" });
+    } finally { await runtime.shutdown(); await host.closeStorage(); }
+  });
+
+  it("only ordinary scoped list excludes a physically foreign bad envelope; full validation still rejects it", async () => {
+    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const runtime = await createRuntime({ app: APP, host });
+    try {
+      const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
+      await rows.put({ scope: S1, id: "target", version: 1, shape: 1, value: { title: "retained" }, expectedAt: 0 });
+      await rows.put({ scope: S2, id: "broken", version: 1, shape: 1, value: { title: "foreign" }, expectedAt: 0 });
+      const db = new DatabaseSync(join(root, "records.sqlite"));
+      try { db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from("{}"), `${APP.appId}~memories`, "session.s2.broken.v1"); }
+      finally { db.close(); }
+      expect(await rows.list(S1)).toEqual([{ id: "target", at: 1, version: 1, state: "active", shape: 1, value: { title: "retained" } }]);
+      await expect(rows.list(S2)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      await expect(rows.scanValidated(S1, { limit: 1000 })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      await runtime.shutdown(); await host.closeStorage();
+      await expect(verifyNodeStorageContents({ storageRoot: root, keyRoot: root, assertCurrent() {} })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    } finally { await runtime.shutdown(); await host.closeStorage(); }
+  });
+
   it("scans current metadata identities without opening secure content, including cleared and malformed rows", async () => {
     const { runtime, rows, host } = await ready();
     await rows.put({ scope: S1, id: "a", version: 1, shape: 2, value: { title: "kept" } });

@@ -1,7 +1,7 @@
 import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./formation.js";
 import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
-import { MEMORY_META_LIMITS, freezeMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryScope } from "./memory-record.js";
+import { MEMORY_META_LIMITS, freezeMemoryValue, freezeOwnedMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryScope } from "./memory-record.js";
 import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy, ResolvedMemoryReadPolicy } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_LIMITS } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
@@ -88,8 +88,16 @@ export interface MemoryAuthorizationRequest extends MemoryAccessRequest {
   readonly appId: string;
   readonly context: MemoryCallerContext;
 }
+/** MemoryReads owns these detached, deeply frozen canonical read snapshots. */
+export type MemoryReadAccessRequest = Readonly<{
+  action: "read" | "manage-read";
+  target: MemoryAccessTarget;
+  readMode: MemoryReadMode;
+}>;
 export interface MemoryAuthority {
   readonly defaultContext?: MemoryCallerContext;
+  /** Opt in to deeply frozen canonical list read inputs. Other requests retain independent mutable copies. */
+  readonly readInput?: "frozen";
   /** Rechecks current grants, source approval and immediately disabled categories. */
   authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
   /** Optional synchronous tightening of the same authorized requests at their final use or commit. */
@@ -165,6 +173,8 @@ export interface MemoryAccess {
   checkCandidateCommit(request: MemoryAccessRequest, candidate: MemoryAccessRequest, expiresAtMs?: number): Promise<() => void>;
   checkCandidateCommitted(request: MemoryAccessRequest, candidate: MemoryAccessRequest): Promise<void>;
   checkMany(requests: readonly MemoryAccessRequest[]): Promise<readonly (MemoryAccessPolicy | undefined)[]>;
+  /** Internal list path only: data snapshots may be shared, authorization never is. */
+  checkReadBatch(requests: readonly MemoryReadAccessRequest[]): Promise<readonly (MemoryAccessPolicy | undefined)[]>;
   /** Internal retained-projection check: no body is returned; paused/disabled may be retired. */
   checkRetainedReads(requests: readonly MemoryAccessRequest[]): Promise<void>;
 }
@@ -217,12 +227,18 @@ type MemoryAccessPolicy = ResolvedMemoryPolicy | ResolvedMemoryReadPolicy;
 
 /** Resolve one canonical identity without turning absent classification into a write grant. */
 function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: MemoryCallerContext,
-  request: MemoryAccessRequest, target: MemoryAccessTarget, before: boolean): MemoryAccessPolicy | undefined {
+  request: MemoryAccessRequest, target: MemoryAccessTarget, before: boolean,
+  readPolicies?: Map<string, ResolvedMemoryPolicy>): MemoryAccessPolicy | undefined {
   const policyFor = (target: MemoryAccessTarget): ResolvedMemoryPolicy | undefined => {
     if (compiled === undefined) return undefined;
+    const key = readPolicies === undefined ? undefined : stableStringify([target.kind, target.classification]);
+    const reused = key === undefined ? undefined : readPolicies?.get(key);
+    if (reused !== undefined) return reused;
     try {
       const classified = compiled.validateClassification({ ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }, "existing");
-      return compiled.resolve({ ...classified, consumer: context.consumer, currentScene: context.currentScene });
+      const policy = compiled.resolve({ ...classified, consumer: context.consumer, currentScene: context.currentScene });
+      if (key !== undefined) readPolicies!.set(key, policy);
+      return policy;
     } catch { return undefined; }
   };
   if (!target.identityKnown) denied();
@@ -301,6 +317,28 @@ function checkLifecycleAt(
     && target.expiresAtMs - target.createdAtMs > retention.maxTtlMs) denied();
 }
 
+/** Complete a grant with this exact batch's retained authority and Session fence. */
+function completeMemoryAuthorization(policies: readonly (MemoryAccessPolicy | undefined)[],
+  requests: readonly MemoryAuthorizationRequest[], assertAuthorityCurrent: MemoryAuthority["assertCurrent"],
+  assertSessions: () => void) {
+  const current = (): void => {
+    if (requests.length > 0 && assertAuthorityCurrent !== undefined) {
+      const result: unknown = assertAuthorityCurrent(requests);
+      if (result !== undefined) {
+        // TypeScript's void permits an async implementation; never await it or
+        // mistake that Promise for a synchronous authorization decision.
+        if (result !== null && (typeof result === "object" || typeof result === "function") && "then" in result) void Promise.resolve(result).catch(() => undefined);
+        denied();
+      }
+    }
+    assertSessions();
+  };
+  // Legacy grants keep their decision point. The optional current check is
+  // captured with this batch, then carried to its actual final use or commit.
+  current();
+  return { policies: Object.freeze(policies), assertCurrent: current };
+}
+
 export function createMemoryAccess(input: {
   readonly appId: string;
   readonly context?: MemoryCallerContext;
@@ -311,8 +349,12 @@ export function createMemoryAccess(input: {
   readonly captureSession?: (ref: ExactRef<"session">) => () => boolean;
 }): MemoryAccess {
   const context = freezeCallerContext(input.context);
+  // The authority historically sees ordinary JSON objects, including nested
+  // Session refs and facts. Preserve that shape once for canonical read batches.
+  let readContext: MemoryCallerContext | undefined;
   const authorize = input.authority?.authorize.bind(input.authority);
   const assertCurrent = input.authority?.assertCurrent?.bind(input.authority);
+  const frozenReadInput = input.authority?.readInput === "frozen";
   const assertAvailable = (): void => {
     if (authorize === undefined || context === undefined) unavailable();
     if (!input.appId || !context!.consumer?.trim() || !context!.currentScene?.trim()
@@ -339,9 +381,14 @@ export function createMemoryAccess(input: {
     }
     for (const [at, request] of requests.entries()) checkLifecycleAt(context!, request, request.target, policies[at], committed, now, retiring, deactivating, renewing);
   };
-  const checkMany = async (requests: readonly MemoryAccessRequest[], committed = false, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false) => {
+  const checkMany = async (requests: readonly MemoryAccessRequest[], committed = false, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false,
+    ownedReads?: readonly MemoryReadAccessRequest[]) => {
     assertAvailable();
-    const fixed = freezeMemoryValue(copy(requests));
+    const fixed: readonly MemoryAccessRequest[] = ownedReads === undefined
+      ? freezeOwnedMemoryValue(copy(requests)) : Object.freeze([...ownedReads]);
+    // One synchronous batch shares only successful, immutable classification recipes.
+    // Grants, lifetimes, identity checks and all later batches still run independently.
+    const readPolicies = new Map<string, ResolvedMemoryPolicy>();
     const policies = fixed.map((request) => {
       if (request.purgeSelection !== undefined && (request.action !== "delete"
         || stableStringify(request.target.sessionRef) !== stableStringify(request.purgeSelection.sessionRef)
@@ -351,13 +398,16 @@ export function createMemoryAccess(input: {
         || request.target.ref.kind !== "memory" || (!request.target.paused && !request.target.disabled))) denied();
       if (renewing && (context!.purpose !== "management" || request.action !== "save"
         || request.target.ref.kind !== "memory" || request.before === undefined || deactivating || committed)) denied();
-      if (committed && request.action !== "accept" && request.action !== "promote") denied();
+      // Formal edits enter only after their owner matches the complete persisted last operation.
+      if (committed && request.action !== "accept" && request.action !== "promote"
+        && !(request.action === "save" && context!.purpose === "management" && request.target.ref.kind === "memory" && request.before === undefined)) denied();
       if (context!.purpose === "task" && request.action !== "read" && request.action !== "propose") denied();
       if (request.target.ref.kind === "memory-candidate" && request.action === "read") denied();
       if (request.before !== undefined && (request.before.scope !== request.target.scope || request.before.owner !== request.target.owner
         || request.before.namespace !== request.target.namespace
         || stableStringify(request.before.key) !== stableStringify(request.target.key))) denied();
-      const policy = checkMemoryPolicy(input.policy, context!, request, request.target, false);
+      const policy = checkMemoryPolicy(input.policy, context!, request, request.target, false,
+        request.before === undefined && (request.action === "read" || request.action === "manage-read") ? readPolicies : undefined);
       if (request.before !== undefined) checkMemoryPolicy(input.policy, context!, request, request.before, true);
       return policy;
     });
@@ -366,25 +416,15 @@ export function createMemoryAccess(input: {
     // Joint candidate commits disclose own expiry only after the current grant;
     // both actual expiry checks still happen together below before dispatch.
     await checkLifecycles(fixed, policies, committed || candidateExpiry !== undefined, undefined, retiring, deactivating, renewing);
-    const authorized = freezeMemoryValue(fixed.map((request) => ({ appId: input.appId, context: context!, ...request })));
-    if (fixed.length > 0 && await authorize!(copy(authorized)) !== true) denied();
-    // Legacy grants keep their decision point. The optional current check is
-    // captured with this batch, then carried to its actual final use or commit.
+    if (ownedReads !== undefined && readContext === undefined) readContext = freezeMemoryValue(context!);
+    const authorized = ownedReads === undefined
+      ? freezeMemoryValue(fixed.map((request) => ({ appId: input.appId, context: context!, ...request })))
+      : Object.freeze(fixed.map((request) => Object.freeze({ appId: input.appId, context: readContext!, ...request })));
+    // Only explicitly opted-in owned reads share this frozen snapshot; all other inputs remain independent copies.
+    if (fixed.length > 0 && await authorize!(ownedReads === undefined ? copy(authorized)
+      : frozenReadInput ? authorized : JSON.parse(JSON.stringify(authorized)) as typeof authorized) !== true) denied();
     await checkLifecycles(fixed, policies, committed, candidateExpiry, retiring, deactivating, renewing);
-    const current = (): void => {
-      if (authorized.length > 0 && assertCurrent !== undefined) {
-        const result: unknown = assertCurrent(authorized);
-        if (result !== undefined) {
-          // TypeScript's void permits an async implementation; never await it or
-          // mistake that Promise for a synchronous authorization decision.
-          if (result !== null && (typeof result === "object" || typeof result === "function") && "then" in result) void Promise.resolve(result).catch(() => undefined);
-          denied();
-        }
-      }
-      assertSessions();
-    };
-    current();
-    return { policies: Object.freeze(policies), assertCurrent: current };
+    return completeMemoryAuthorization(policies, authorized, assertCurrent, assertSessions);
   };
   return Object.freeze({
     context,
@@ -445,6 +485,7 @@ export function createMemoryAccess(input: {
       await checkMany([request, candidate], true);
     },
     checkMany: async (requests: readonly MemoryAccessRequest[]) => (await checkMany(requests)).policies,
+    checkReadBatch: async (requests: readonly MemoryReadAccessRequest[]) => (await checkMany(requests, false, undefined, false, false, false, requests)).policies,
     checkRetainedReads: async (requests: readonly MemoryAccessRequest[]) => { await checkMany(requests, false, undefined, true); },
   });
 }
@@ -457,16 +498,29 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
   authorizePurgeInspection: async () => unavailable(),
   prepareNew: unavailable, prepareAdoption: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(), authorizeManagement: async () => unavailable(), authorizeAdoption: async () => unavailable(),
-  check: async () => unavailable(), checkCurrent: async () => unavailable(), checkDeactivation: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkCandidateCommitted: async () => unavailable(), checkMany: async () => unavailable(), checkRetainedReads: async () => unavailable(),
+  check: async () => unavailable(), checkCurrent: async () => unavailable(), checkDeactivation: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkCandidateCommitted: async () => unavailable(), checkMany: async () => unavailable(), checkReadBatch: async () => unavailable(), checkRetainedReads: async () => unavailable(),
 });
 
-export function memoryAccessTarget(entry: {
+type MemoryTargetEntry = {
   readonly ref: MemoryAccessTarget["ref"]; readonly version: number; readonly scope: MemoryScope; readonly owner: string;
   readonly meta: MemoryMeta; readonly createdAtMs: number; readonly tombstoned?: boolean; readonly paused?: unknown; readonly disabled?: unknown;
   readonly key?: MemoryBusinessKey;
-}, deletedIdentity?: Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">): MemoryAccessTarget {
+};
+
+export function memoryAccessTarget(entry: MemoryTargetEntry,
+  deletedIdentity?: Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">): MemoryAccessTarget {
+  return copy(projectMemoryAccessTarget(entry, deletedIdentity));
+}
+
+/** Already validated canonical read data; no protocol fingerprint is being formed. */
+export function memoryReadAccessTarget(entry: MemoryTargetEntry): MemoryAccessTarget {
+  return freezeMemoryValue(projectMemoryAccessTarget(entry));
+}
+
+function projectMemoryAccessTarget(entry: MemoryTargetEntry,
+  deletedIdentity?: Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">): MemoryAccessTarget {
   const meta: MemoryMeta = entry.tombstoned ? deletedIdentity ?? {} : entry.meta;
-  return copy({ ref: entry.ref, version: entry.version, scope: entry.scope, owner: entry.owner,
+  return { ref: entry.ref, version: entry.version, scope: entry.scope, owner: entry.owner,
     key: entry.key,
     namespace: meta.namespace, kind: meta.kind, classification: meta.classification, sessionRef: meta.sessionRef,
     source: meta.source, basis: meta.basis, approvedBy: meta.approvedBy, createdAtMs: entry.createdAtMs,
@@ -474,5 +528,5 @@ export function memoryAccessTarget(entry: {
     appliesWhen: meta.appliesWhen === undefined ? undefined : { plugins: meta.appliesWhen.plugins, objectKinds: meta.appliesWhen.objectKinds,
       goals: meta.appliesWhen.goals, fromMs: meta.appliesWhen.fromMs, untilMs: meta.appliesWhen.untilMs },
     paused: entry.paused !== undefined, disabled: entry.disabled !== undefined, tombstoned: entry.tombstoned ?? false,
-    identityKnown: !entry.tombstoned || deletedIdentity !== undefined }) as MemoryAccessTarget;
+    identityKnown: !entry.tombstoned || deletedIdentity !== undefined } as MemoryAccessTarget;
 }

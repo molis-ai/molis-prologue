@@ -37,8 +37,23 @@ const handling = fields({
 /** Validate the payload vocabulary at external ledger admission, before trusting a projection.
  * The exhaustive key map makes new event variants require an explicit admission rule.
  */
+const strictFields = (required: Readonly<Record<string, Check>>, optional: Readonly<Record<string, Check>> = {}): Check => value =>
+  fields(required, optional)(value) && object(value) && Object.keys(value).every(key => Object.hasOwn(required, key) || Object.hasOwn(optional, key));
+const recallOutcome = oneOf("ready", "none", "skip", "unavailable", "failed", "timeout", "cancelled");
+const recallAlgorithm: Check = value => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(value);
+const recallError: Check = value => typeof value === "string" && /^[A-Z][A-Z0-9_]{0,127}$/.test(value);
+const recallAttempt = strictFields({ algorithm: recallAlgorithm, outcome: recallOutcome }, { fallbackFrom: recallAlgorithm, errorCode: recallError });
+const recallAttempts: Check = value => Array.isArray(value) && value.length <= 5 && value.every(recallAttempt);
+const physicalCount: Check = value => value === "unknown" || natural(value);
+const recallUsage = strictFields({}, { inputTokens: natural, outputTokens: natural, cachedInputTokens: natural });
+const recallCost = strictFields({ recallerCalls: natural, directoryEntries: physicalCount, directoryEnumerations: physicalCount,
+  directoryTraversal: oneOf("full", "bounded", "unknown"), metadataReads: physicalCount, bodyReads: physicalCount,
+  recordsScanned: physicalCount, candidatesExposed: natural, elapsedMs: value => number(value) && (value as number) >= 0, complete: boolean }, { recallerUsage: recallUsage });
 const payloads = {
   "model-reported": fields({ model: text }),
+  "history-projected": (value: unknown) => fields({ sourceRun: ref("run"), omitted: v => Number.isSafeInteger(v) && (v as number) >= 0, reason: oneOf("unattributed-opening") })(value)
+    && object(value) && Object.keys(value).every(key => ["type", "sourceRun", "omitted", "reason"].includes(key))
+    && object(value.sourceRun) && Object.keys(value.sourceRun).every(key => ["kind", "id", "revision"].includes(key)),
   prompt: fields({ role: oneOf("system", "user"), text, atMs: number }, {
     steerId: text, source: oneOf("person", "app", "peer"), about: text, key: text, acceptedAtMs: number,
     carried: fields({}, { from: text }),
@@ -73,7 +88,7 @@ const payloads = {
   "todo-changed": fields({ items: list(fields({ id: text, text, state: oneOf("pending", "in-progress", "done", "abandoned") }, { nodeRef: text })) }),
   "memory-recalled": fields({ method: oneOf("pinned", "recall"), segmentation: oneOf("given", "cjk-bigram"),
     injected: list(fields({ id: text, version: natural })), omitted: list(fields({ id: text, version: natural })), unavailable: strings }, {
-    retrieval: fields({ receiptId: text, outcome: oneOf("ready", "none", "skip", "unavailable", "failed", "timeout", "cancelled") }, { errorCode: text }) }),
+    retrieval: strictFields({ receiptId: text, outcome: recallOutcome }, { errorCode: text, attempts: recallAttempts, cost: recallCost }) }),
   "memory-context": fields({ callId: text, status: oneOf("prepared", "not-dispatched", "dispatched-or-unknown", "response-observed"),
     tokens: natural, budgetTokens: natural, basis: oneOf("conservative-estimate", "provider-reported"),
     references: list(fields({ receiptId: text, id: text, version: natural })),

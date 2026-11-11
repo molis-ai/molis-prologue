@@ -1,8 +1,9 @@
-import { readdirSync, type BigIntStats } from "node:fs";
+import { lstatSync, readdirSync, type BigIntStats } from "node:fs";
 import { join } from "node:path";
 import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment, type StorageListPage, type StorageRecord } from "../core/storage-contract.js";
 import { assertDirectories, assertFileIdentity, directoryIdentity, readInspectionFile, rootDirectory, storageChanged, type InspectionDirectory } from "./node-storage-inspection-files.js";
+import { NodeIndexedRecords, recoveryCloseFailure } from "./node-indexed-records.js";
 import { assertStoredEnvelope, decryptStoredBody, toStorageRecord, type StoredEnvelope } from "./node-storage-reader.js";
 
 interface KindInventory {
@@ -18,14 +19,22 @@ export class NodeStorageInspection {
   private readonly records: InspectionDirectory;
   private readonly kinds = new Map<string, KindInventory>();
   private readonly files = new Map<string, BigIntStats>();
+  private readonly indexed: NodeIndexedRecords | undefined;
+  private readonly indexedKinds: readonly string[];
+  private readonly indexedIdentity: BigIntStats | undefined;
+  private readonly captured = new Map<string, Buffer>();
   private key: Buffer | undefined;
   private keyIdentity: BigIntStats | undefined;
   private closed = false;
 
   constructor(storageRoot: string, keyRoot: string) {
     this.root = rootDirectory(storageRoot);
-    this.keyRoot = rootDirectory(keyRoot, true);
+    this.indexed = this.hasIndexedFiles()
+      ? new NodeIndexedRecords(this.root.path, false) : undefined;
     try {
+      this.indexedKinds = this.indexed?.inspectionKinds() ?? [];
+      this.indexedIdentity = this.indexed === undefined ? undefined : lstatSync(this.indexed.path, { bigint: true });
+      this.keyRoot = rootDirectory(keyRoot, true);
       this.records = directoryIdentity(join(this.root.path, "records"));
       const archivedSegment = (value: string, field: "kind" | "id"): string => {
         try { return assertStorageSegment(value, field); }
@@ -36,6 +45,7 @@ export class NodeStorageInspection {
       };
       for (const kind of this.names(this.records)) {
         archivedSegment(kind, "kind");
+        if (this.indexedKinds.includes(kind)) throw new Error();
         const directory = directoryIdentity(join(this.records.path, kind));
         if (directory.identity === undefined) storageChanged();
         const names = this.names(directory);
@@ -45,6 +55,13 @@ export class NodeStorageInspection {
       }
       assertDirectories([this.root, this.records]);
     } catch (error) {
+      try { this.close(); }
+      catch {
+        const close = async (): Promise<void> => {
+          try { this.close(); } catch { throw recoveryCloseFailure(close); }
+        };
+        throw recoveryCloseFailure(close);
+      }
       if (isPrologueError(error)) throw error;
       throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The inspected store has invalid entries or unresolved write claims.");
     }
@@ -59,10 +76,19 @@ export class NodeStorageInspection {
     if (this.closed) throw createPrologueError("RUNTIME_NOT_READY", "This storage inspection is closed.");
   }
 
-  recordKinds(): readonly string[] { this.assertOpen(); return [...this.kinds.keys()]; }
+  private hasIndexedFiles(): boolean {
+    return ["", "-journal", "-wal", "-shm"].some(suffix => lstatSync(join(this.root.path, "records.sqlite" + suffix), { throwIfNoEntry: false }) !== undefined);
+  }
+
+  recordKinds(): readonly string[] { this.assertOpen(); return [...this.kinds.keys(), ...this.indexedKinds]; }
 
   private read(kind: string, id: string): StoredEnvelope {
     this.assertOpen();
+    if (this.indexed?.owns(kind)) {
+      const bytes = this.indexed.capture(kind, [id])[0], observed = this.captured.get(JSON.stringify([kind, id]));
+      if (bytes === undefined || observed === undefined || !bytes.equals(observed)) storageChanged();
+      return this.indexed.decode(bytes);
+    }
     const inventory = this.kinds.get(kind);
     if (inventory === undefined) storageChanged();
     const path = join(inventory.directory.path, `${assertStorageSegment(id, "id")}.json`);
@@ -80,6 +106,15 @@ export class NodeStorageInspection {
   /** Frozen positions stay private and never mint a metadata-only store's key. */
   async list(input: { kind: string; limit?: number; cursor?: string }): Promise<StorageListPage> {
     this.assertOpen();
+    if (this.indexed?.owns(input.kind)) {
+      const page = this.indexed.page(input.kind, Math.min(Math.max(input.limit ?? 100, 1), 1000), input.cursor);
+      for (const raw of this.captured.values()) raw.fill(0); this.captured.clear();
+      const records = page.ids.map((id, index) => {
+        const raw = page.bytes[index]!; this.captured.set(JSON.stringify([input.kind, id]), raw);
+        return toStorageRecord(input.kind, id, this.indexed!.decode(raw));
+      });
+      return { records, ...(page.more ? { cursor: page.ids.at(-1)! } : {}) };
+    }
     const inventory = this.kinds.get(input.kind);
     if (inventory === undefined) storageChanged();
     const start = input.cursor === undefined ? 0 : inventory.ids.indexOf(input.cursor);
@@ -119,9 +154,13 @@ export class NodeStorageInspection {
       if (JSON.stringify(this.names(this.records)) !== JSON.stringify([...this.kinds.keys()])) storageChanged();
       for (const inventory of this.kinds.values()) if (JSON.stringify(this.names(inventory.directory)) !== JSON.stringify(inventory.names)) storageChanged();
       for (const [path, identity] of this.files) assertFileIdentity(path, identity);
+      if (this.indexed !== undefined) {
+        if (JSON.stringify(this.indexed.inspectionKinds()) !== JSON.stringify(this.indexedKinds)) storageChanged();
+        assertFileIdentity(this.indexed.path, this.indexedIdentity!);
+      } else if (this.hasIndexedFiles()) storageChanged();
       if (this.keyIdentity !== undefined) assertFileIdentity(join(this.keyRoot.path, "storage.key"), this.keyIdentity);
     } catch { storageChanged(); }
   }
 
-  close(): void { this.closed = true; this.key?.fill(0); this.key = undefined; }
+  close(): void { this.closed = true; this.indexed?.close(); for (const bytes of this.captured.values()) bytes.fill(0); this.captured.clear(); this.key?.fill(0); this.key = undefined; }
 }

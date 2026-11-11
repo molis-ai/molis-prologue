@@ -82,7 +82,13 @@ type CompactCandidate =
     };
 
 function isProtected(record: AgentHistoryRecord): boolean {
-  return record.preserve === true || record.retained === true;
+  return record.preserve === true || record.retained === true || isAddressableMemory(record);
+}
+
+/** This association was validated against this Run's canonical context before compaction. */
+function isAddressableMemory(record: AgentHistoryRecord): boolean {
+  return record.memory?.form === "entry" && record.memory.sources.length === 1
+    && record.memory.sources[0]?.modelIdentity !== undefined;
 }
 
 function toolOrigin(name: string, callId: string): string | undefined {
@@ -381,6 +387,7 @@ export function partitionCompactible(input: {
   const instructions: string[] = [];
   const retained: AgentHistoryRecord[] = [];
   for (const [index, record] of input.history.entries()) {
+    if (isAddressableMemory(record)) continue;
     if (record.preserve === true) {
       // 运行时的编号说明（`inputIdRecord`）要压缩后仍在，但它不是人交代的话：不当作「必须记住的指示」交给摘要器。
       if (record.source !== "runtime") instructions.push(record.text);

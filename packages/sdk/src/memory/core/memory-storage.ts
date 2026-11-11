@@ -10,7 +10,7 @@ type MemoryRecordCondition,
 type MemoryScope,type StoredMemory
 } from "./memory-record.js";
 import { assertStorageSegment } from "../../host/core/index.js";
-import { registryRecordId } from "../../runtime/core/index.js";
+import { registryRecordId, type RegistryObservation } from "../../runtime/core/index.js";
 import type { MemoryStoreInput } from "./memory.js";
 import { legacyMemoryRow } from "./legacy-memory.js";
 
@@ -26,6 +26,8 @@ export interface Held {
 export class MemoryRecords {
   constructor(readonly input: MemoryStoreInput) {}
   readonly held = new Map<string, Held>();
+  /** Empty opaque tokens do not retain Host bytes or any additional canonical object. */
+  private readonly authentication = new WeakMap<Held, object>();
   readonly creations = new Map<string, string | undefined>();
   private creationWrites = Promise.resolve();
   enqueueCreation = <T>(work: () => Promise<T>): Promise<T> => {
@@ -79,6 +81,7 @@ export class MemoryRecords {
   };
 
   assertCurrent = (entries: readonly { readonly id: string; readonly version: number }[]): void => {
+    this.input.store?.assertReadable?.();
     for (const one of entries) {
       const current = this.held.get(one.id)?.entry;
       if (current === undefined || current.tombstoned || current.version !== one.version) {
@@ -95,9 +98,21 @@ export class MemoryRecords {
     }
   };
 
-  restore = (row: StoredMemory, at: number): MemoryEntry => {
+  restore = (row: StoredMemory, at: number, expected?: { readonly held: Held | undefined }): MemoryEntry => {
     this.assertRestorable(row, at);
     const entry = restoreMemoryEntry(row);
+    const current = this.held.get(row.id);
+    // A concurrent strict read still authenticates and decodes in full. If it
+    // confirms every owned field, keep the existing canonical owner rather than
+    // invalidating another read merely by allocating an equivalent Held.
+    if (current !== undefined && current.at === at
+      && stableStringify(current.entry) === stableStringify(entry)
+      && stableStringify(current.deletedIdentity) === stableStringify(row.deletedIdentity)
+      && stableStringify(current.lastOperation) === stableStringify(row.lastOperation)
+      && this.creations.has(row.id) === (row.creationInput !== undefined)
+      && this.creations.get(row.id) === row.creationInput) return current.entry;
+    if (expected !== undefined && current !== expected.held)
+      throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
     this.held.set(row.id, { entry, at, ...(row.deletedIdentity === undefined ? {} : { deletedIdentity: row.deletedIdentity }), ...(row.lastOperation === undefined ? {} : { lastOperation: row.lastOperation }) });
     if (row.creationInput !== undefined) this.creations.set(row.id, row.creationInput);
     else this.creations.delete(row.id);
@@ -149,6 +164,7 @@ export class MemoryRecords {
   };
 
   reread = async (ref: ExactRef<"memory">, deleting = false): Promise<Held | undefined> => {
+    this.input.store?.assertReadable?.();
     const known = this.held.get(ref.id);
     if (known === undefined) return undefined;
     return (await this.readScoped(ref, known.entry, deleting ? { deleting: true } : {})).held;
@@ -183,6 +199,86 @@ export class MemoryRecords {
       }
       for (const row of rows) this.restore(row.value, row.at);
     }
+  /** Consume current fixed rows through the same decoder/cache owner; no discovery happens here. */
+  observation = async (source: RegistryObservation<unknown>, identity: { readonly scope: MemoryScope; readonly owner: string },
+    previous?: { source: RegistryObservation<unknown>; held: ReadonlyMap<string, Held> }, known = new Map(this.held),
+    submitted: ReadonlyMap<Held, object> = new Map()) => {
+    const decoded = new Map<string, Held>();
+    const previousRows = new Set(previous?.source.rows), observedIds = new Set(source.ids);
+    const items = source.authenticated ?? source.rows.map(row => ({ id: row.id, at: row.at, row, proof: undefined }));
+    const authenticatedCurrent = (item: typeof items[number]): Held | undefined => {
+      const current = this.held.get(item.id);
+      return item.proof !== undefined && current !== undefined
+        && (submitted.get(current) === item.proof || this.authentication.get(current) === item.proof)
+        && current.at === item.at && current.entry.scope === identity.scope && current.entry.owner === identity.owner ? current : undefined;
+    };
+    for (const item of items) {
+      const { row } = item;
+      const prior = authenticatedCurrent(item) ?? (row !== undefined && previousRows.has(row) ? previous!.held.get(row.id) : undefined);
+      if (row === undefined && prior === undefined)
+        throw createPrologueError("STORAGE_CONFLICT", "That memory's authenticated canonical value changed during the read.");
+      if (prior !== undefined && this.held.get(item.id) === prior) {
+        this.assertRestorable({ id: item.id, version: prior.entry.version }, item.at); decoded.set(item.id, prior);
+      } else {
+        if (row === undefined) throw createPrologueError("HOST_RESPONSE_INVALID", "That memory read has neither a canonical proof nor a body.");
+        const before = known.get(row.id);
+        const value = await decodeMemoryRow(row, { ...identity, id: row.id });
+        const concurrent = authenticatedCurrent(item);
+        if (concurrent !== undefined) {
+          this.assertRestorable({ id: item.id, version: concurrent.entry.version }, item.at); decoded.set(item.id, concurrent);
+        } else {
+          // An unsupported/disabled/oversize proof retains the original cold
+          // restore, including its version, storage-at and deletion-sentinel checks.
+          this.restore(value, row.at, item.proof === undefined ? undefined : { held: before }); decoded.set(row.id, this.held.get(row.id)!);
+        }
+      }
+      if (item.proof !== undefined) this.authentication.set(decoded.get(item.id)!, item.proof);
+    }
+    for (const [id, held] of known) {
+      if (held.entry.scope !== identity.scope || held.entry.owner !== identity.owner) continue;
+      const address = registryRecordId(this.scopeOf(identity.scope, identity.owner), id, this.ROW_VERSION);
+      if (observedIds.has(address) && !decoded.has(id)) {
+        if (this.held.get(id) !== held) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
+        this.held.delete(id); this.creations.set(id, undefined);
+      }
+    }
+    return { held: decoded, cost: source.cost, source };
+  };
+
+  async captureList(identity: { readonly scope: MemoryScope; readonly owner: string }) {
+    const reader = this.input.store?.observations?.(this.scopeOf(identity.scope, identity.owner));
+    if (reader === undefined) return undefined;
+    const before = new Map(this.held), reuse = new Map<string, object>(), submitted = new Map<Held, object>();
+    for (const [id, held] of before) {
+      const proof = this.authentication.get(held);
+      if (proof !== undefined && held.entry.scope === identity.scope && held.entry.owner === identity.owner) {
+        reuse.set(registryRecordId(this.scopeOf(identity.scope, identity.owner), id, this.ROW_VERSION), proof);
+        submitted.set(held, proof);
+      }
+    }
+    const pages = await reader.list(reuse);
+    const batches = [];
+    for (const page of pages) batches.push(await this.observation(page, identity, undefined, before, submitted));
+    const returned = new Set(batches.flatMap(batch => [...batch.held.keys()]));
+    for (const [id, held] of before) if (held.entry.scope === identity.scope && held.entry.owner === identity.owner
+      && !returned.has(id) && this.held.get(id) === held) { this.held.delete(id); this.creations.set(id, undefined); }
+    return batches;
+  }
+
+  async refreshObservation(batch: Awaited<ReturnType<MemoryRecords["observation"]>>, entries: readonly MemoryEntry[],
+    identity: { readonly scope: MemoryScope; readonly owner: string }) {
+    const known = new Map(this.held), submitted = new Map<Held, object>();
+    // Registry refresh sends its previous observation's tokens, not the latest
+    // token installed by another query. Bind exactly those to their old owners.
+    for (const item of batch.source.authenticated ?? []) {
+      const held = batch.held.get(item.id);
+      if (held !== undefined && item.proof !== undefined) submitted.set(held, item.proof);
+    }
+    const ids = entries.map(entry => registryRecordId(this.scopeOf(entry.scope, entry.owner), entry.ref.id, this.ROW_VERSION));
+    const source = await batch.source.refresh(ids);
+    return this.observation(source, identity, batch, known, submitted);
+  }
+
   entriesFor = (scope: MemoryScope, owner: string): MemoryEntry[] =>
     [...this.held.values()]
       .map((entry) => entry.entry)

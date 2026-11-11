@@ -52,6 +52,8 @@
 
 ## 模块 Contract
 
+单次 `list` 可按真实 canonical entry 对象及其 version 复用已验证、深冻结的授权 target；对象或版本变化重建，调用结束即释放，不跨调用保存。内部读取批次只共享这些数据快照，不共享许可：初次许可后持久重读、第二次许可、最终全集许可、最多两轮变化恢复、Session proof、当前期限与最终同步授权全部保留。给异步 authority 的每次请求都是独立可变副本，不能改写内部 target、后续许可或最终同步检查；最终同步检查只接收内部只读快照。写入、候选、分类键及协议/持久指纹保持原路径。该消重无新公开入口、槽或配置；硬边界、App 分类配置及用户选择归属不变。见[同步读取批次安全合同](../../../../docs/slices/memory-strategy.md#同步读取批次安全合同2026-11-06用户批准本地实现)。
+
 缺分类的 canonical 旧候选由本人明确选择完整分类后，`accept` / `settleInto` 可沿旧身份的管理读许可、新目标接受许可和同一 authority 双身份复核采用；限 management、person 批准、同一个候选 ref，旧 Session 引用不可剥离。已分类但禁用、自动 promote、未知新目标及未知正式 replacement 不获此例外。无新 adopted 标记、状态或写口；细节、工程证据及消费侧验收边界见[本人明确采用短合同](../../../../docs/slices/memory-strategy.md#s2-未分类旧候选的本人明确采用)。
 
 动态 App 权限的最终同步复核及固定替换候选的 canonical-before 由[最终授权短合同](../../../../docs/slices/memory-strategy.md#s2s3-最终授权分类关闭后的候选与网络边界)约束，当前实施中。新增可选 `MemoryAuthority.assertCurrent` 只能对本次已获准请求收紧；旧 authorizer 保留其 decision-point 语义，不虚称实时撤权。读取交付、写入派发与实际网络使用复用同一批精确请求的复核，不缓存最后请求、不新增授权账本。Molis 分类限制必须装配此复核；现有唯一写口、生命周期、来源、版本及取消不可配置掉。
@@ -59,6 +61,10 @@
 本 Run 已装入的记忆在每轮模型准备和压缩前由唯一读取主人复核。删除、改版、暂停或停用使关联消息整块移除；旧身份及当前身份的实时许可、期限和 Session 错误仍明确拒绝。快照只来自已授权 canonical 选择，不重建分类；不替换新正文、不退款、不改最终发送门。详见[同 Run 投影合同](../../../../docs/slices/memory-strategy.md#s3同一-run-移除失效记忆投影)。
 
 稳定语义由 [写入与召回](../../../../docs/product/requirements/modules/memory/write-recall.md) 和 [提炼](../../../../docs/product/requirements/modules/memory/extract.md) 拥有。命令/事件、状态、窄口、失败/取消/恢复与采用边界冻结在 [首期短合同](../../../../docs/slices/memory-strategy.md)。修改与候选决定必填 operationId / expectedVersion；Registry 保留持久 shape / at 并校验索引与正文同版。`bindMemory` 绑定可信调用上下文，共用写主人和队列；查询、候选、导入导出与提交重查同一授权。查询与上下文打包为异步；getMany 供跨范围导出与 Run 使用前复核同一集合，最终判断后检查已观察版本，不把跨主人观察宣称为原子事务。Run 配置冻结而撤权、删除、期限和 Session 状态在当前使用前检查。完整形成质量、上下文与晋升闭环仍依后续切片，不因此宣称首期完成。
+
+`setMeta` / `update` 已提交但消费 App 补账失败时，原请求可在条目后来到期后确认同一结果。仅当唯一写主人证明当前 canonical 条目的持久 lastOperation 完整匹配原 operationId、expectedVersion、命令及规范输入时，复用已提交检查豁免到期；不再写库、不续期、不恢复召回。当前 management/save、分类/来源/保留策略、命名空间、业务 key 覆盖许可、Session 与最终授权仍须成立；改请求、后继版本、删除与未提交到期仍拒绝。普通创建、replace、renew 不获得此例外。App 历史账归 App，具体边界及验证见[已提交人工修改短合同](../../../../docs/slices/memory-strategy.md#s1-已提交人工修改的到期后确认)。
+
+已提交人工修改的原请求重放与丢 Host 回执确认，在最后一次异步授权之后还须通过原 MemoryRecords 的已观察版本检查；同一主人已观察到后继版本、墓碑或清除时，不返回旧结果。该检查不新增 I/O，也不承诺未观察变化的跨 Runtime 原子快照。
 
 ## 业务 key
 
@@ -86,7 +92,7 @@ Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按
 
 待定决定无法继续时，`memoryCandidates.reconcileDecision(ref, options)` 使用原目标的同一正式 CAS 封住迟到写入，再按候选原读版本提交 cancelled；不另开写库或历史账。回执分别说明未来提交是否已封住、过去是否确认提交，以及正式目标当前引用。closed 不等于从未写入；已存在或后来编辑的正式记忆保留，由 App 另行决定。存储失联时返回 needs-reconcile，同操作可重启续办。cancelled 不再接受/晋升，显式 purge 才清掉候选正文和旧操作输入。取消凭据只保存无正文身份，旧内容不能阻止清理。正式 shape 7、候选 shape 4 的恢复与旧 writer 拒写见 [决定对账短合同](../../../../docs/slices/memory-strategy.md#s2-决定对账取消待定决定并允许清除候选)；这不宣称完整来源遗忘。
 
-有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 仅带 receiptId/outcome/安全错误码；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
+有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 带 receiptId/outcome/安全错误码及有界 attempts、按当前诊断授权脱敏的 cost；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
 
 停用与恢复切片沿现有修改主人区分 paused（依据待复核）和 disabled（显式停用）；公开命令、shape 6、状态转换与旧 writer 拒绝以 [状态短合同](../../../../docs/slices/memory-strategy.md#s1-停用与恢复独立交付) 为准。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
 
@@ -168,3 +174,21 @@ Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，�
 M1 将沿现有有界采用扫描补充无正文的准确清理预览，仅发现当前授权范围内、原 Session 已 missing/purged 的合法旧条目；不放开管理正文读取、不自动删除。App 保留用户固定决定并调用现 identity purge，再执行整 App verifyAdoption。硬权限与版本不可配，复用现 Host/authority，用户选择归 App；见[本片合同](../../../../docs/slices/memory-strategy.md#m1-离线采用的无正文清理预览)。
 
 Session 绑定必须通过同一 assertMemoryMeta 校验为 kind=session、有效 id、revision=1 的 canonical ExactRef，字段不扩展。新 formal/candidate 输入非法时拒绝写；历史 meta 与 tombstone deletedIdentity 走同一 decoder，坏原件在预览中报 partial，不按 id 猜测选中或当不相关跳过。exact-Session 与 owner coverage 在最后授权后复核本页全部 metadata（含未选中、cleared、空页），变化报 STORAGE_CONFLICT；之后再同步复核当前权限与取消。此保证与 App hold 组合，不能当多页或跨进程原子快照。
+
+## 可寻址模型 Context
+
+App 可按 Run 显式选择 `agent.memory.addressable`（默认 false、开跑冻结）。同一 canonical 授权 snapshot 的 ID / scope 与正文同块展示，task / resident / expand 共用原累计 admission，完整包装付原 token 与窗口成本；标识不授予修改权限。当前授权/版本、失效整块退场和发送前门不能配置掉；recaller / compactor 仍可换，界面归 App。`expand.omitted` 仅是历史候选引用，不是当前可读许可，不宜直接转发模型。见 [C1 短合同](../../../../docs/slices/memory-strategy.md#memory-v0-c1可寻址-canonical-context2026-11-04本地增量)。
+
+索引候选保持原普通 get/list 最多两轮；list 按阶段批取，条目拒绝可过滤，末次全集授权失败整次拒绝。task canonical 仅核固定已选身份，复核实际成本仍归原 RecallReader / RecallWindow，发现槽不重复消费。见原切片的 Memory V0 索引短合同；没有性能/采用承诺。
+
+## 显式 keyword 备用
+
+App 在矩阵 `read.fallback` 配置 `false` 或 `{ algorithm: "keyword", on: ["unavailable", "failed"] }`，缺省关闭；省略继承、false 否决、多行触发集合求交。仅明确非 keyword 主算法可用；未安装或关闭 custom 仍拒绝。SDK 仅在主策略安全结束、共享 reader 无失败或 pending 时接续一次 keyword，复用候选、游标和剩余额度；新扫描必须由同算法可能适用配方的保守交集许可，不能证明时仅可使用已获准前缀并报 algorithm-stop，无前缀则原失败零追加 I/O；总超时、取消、权限、版本、非法结果及 Host 故障不可备用。引用/resident 不备用。
+
+Memory 拥有候选、读取窗口、最终 canonical/当前授权和成本，Context 仍拥有 Run 共享 token 与派发门。主策略通过已有插件替换；触发集合由 App 配置，用户选择留在 App UI。`attempts` 保留实际方法和失败，命中 `by` 表示实际检索方式；未知 usage 不补零、不把检索成功当成实际注入。详见[备用短合同](../../../../docs/slices/memory-strategy.md#s3-c4显式-keyword-备用)。
+
+普通 list 可在 Host 每次重读完整字节后，按其有界 opaque 认证证明复用同一 MemoryRecords 仍持有的原深冻结 canonical；assertRestorable、删除哨兵、并发新 Held、所有许可/时间/Session/遗忘与最终当前性保持。证明失效或淘汰走严格冷读，不能让缺失/错误返回旧值。MemoryAuthority.readInput 可由 App 显式选择 frozen，只对 owned read/manage-read 省去外部副本；缺省和其他动作仍交独立 mutable 副本，普通对象 prototype 保持，异常不重试。不可配掉安全边界，不新增用户设置；详见[暖读合同](../../../../docs/slices/memory-strategy.md#受限暖读复用与只读授权输入合同2026-11-07用户批准本地实现)。
+
+并发纯读可直接采用同一主人已恢复、匹配本次有效 opaque proof/at/scope/owner 的当前 Held，并经 assertRestorable；不以对象被另一读者重建为由误报业务冲突，也不覆盖该新 Held。无有效证明的 Host/容量禁用冷路径保持原严格恢复与删除哨兵，不用 undefined 充当认证证明。
+
+每次 list/refresh 固定实际送往 Host 的 Held/proof 配对；当前仍为该 Held 且当前性检查通过时，另一查询淘汰缓存后重新认证相同字节、更新未来查询的 proof，不使本次已认证结果误报冲突。严格冷读完整解码后只在所有领域字段、持久时间、删除身份、原操作和创建输入均相同时保留原 Held；真实变化仍换值或拒绝，不以相同版本号代替完整比较。

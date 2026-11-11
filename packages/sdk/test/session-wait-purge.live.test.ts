@@ -173,7 +173,7 @@ describe("Session purge owns real wait retention and late dispatch", () => {
       if (args[0] === 0 && this.byteLength === 32) { disposals++; if (key === undefined) { key = this; throw new Error("key close failed"); } expect(this).toBe(key); }
       return Reflect.apply(original, this, args);
     });
-    try { await expect(source.close()).rejects.toThrow("key close failed"); await source.close(); await source.close(); expect(disposals).toBe(2); expect(key?.every(byte => byte === 0)).toBe(true); }
+    try { await expect(source.close()).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" }); await source.close(); await source.close(); expect(disposals).toBe(2); expect(key?.every(byte => byte === 0)).toBe(true); }
     finally { fault.mockRestore(); }
     await expect(source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
   });

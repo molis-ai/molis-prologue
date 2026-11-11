@@ -35,6 +35,8 @@ interface OutboundInit {
   /** 没有就是不带正文（GET）。 */
   readonly body?: Uint8Array;
   readonly signal: AbortSignal;
+  /** Same-send synchronous denial fence; transport waits cannot outlive its authorization. */
+  readonly beforeSend: () => void;
 }
 
 /** 出网传输。没配企业网络时就是全局 `fetch`；配了就是 Host 自己那一条。 */
@@ -180,15 +182,17 @@ export function createOutboundTransport(network: NodeNetworkOptions | undefined)
   if (network === undefined || (network.proxy === undefined && network.extraCaFile === undefined)) {
     return {
       declaration: { proxy: "none", trust: "bundled" },
-      send: (url, init) =>
-        fetch(url, {
+      async send(url, init) {
+        init.beforeSend();
+        return fetch(url, {
           method: init.method,
           headers: init.headers,
           ...(init.body === undefined ? {} : { body: init.body }),
           credentials: "omit",
           redirect: "manual",
           signal: init.signal,
-        }),
+        });
+      },
     };
   }
   const proxy = network.proxy === undefined ? undefined : parseProxy(network.proxy);
@@ -208,6 +212,7 @@ export function createOutboundTransport(network: NodeNetworkOptions | undefined)
       const viaProxy = proxy !== undefined && !bypassesProxy(target.hostname, proxy.noProxy);
       const secure = target.protocol === "https:";
       const port = target.port.length > 0 ? Number(target.port) : secure ? 443 : 80;
+      init.beforeSend();
 
       if (!viaProxy) {
         return awaitResponse(
@@ -256,6 +261,8 @@ export function createOutboundTransport(network: NodeNetworkOptions | undefined)
       }
       // 加密目标：先让代理开隧道，TLS 在隧道里做，证书核对仍是我们这边。
       const tunnel = await connectTunnel(proxy, target.hostname, port, init.signal);
+      try { init.beforeSend(); }
+      catch (error) { tunnel.destroy(); throw error; }
       const tls = tlsConnect({
         socket: tunnel,
         servername: target.hostname,

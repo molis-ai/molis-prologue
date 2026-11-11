@@ -9,6 +9,7 @@ import {
   type ModelEvent, type Run, type TokenCounter,
 } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { isModelEvent } from "../src/model/core/index.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "prologue.memory-context-budget", appVersion: "1.0.0" };
@@ -56,6 +57,7 @@ async function fixture(options: {
   rowBudget?: number;
   pack?: AssembleAgentContext;
   customLoop?: "slot" | "harness";
+  fallback?: boolean;
 } = {}) {
   const home = mkdtempSync(join(tmpdir(), "memory-context-budget-"));
   mkdirSync(join(home, "project"));
@@ -74,6 +76,7 @@ async function fixture(options: {
   const policy: MemoryPolicyConfig = { ...configured.config.memory,
     ...(options.appBudget === undefined ? {} : { budgets: { budgetTokens: options.appBudget } }),
     matrix: { ...configured.config.memory.matrix,
+      ...(options.fallback ? { default: { ...configured.config.memory.matrix.default, read: { ...configured.config.memory.matrix.default?.read, algorithm: "vector", fallback: { algorithm: "keyword" as const, on: ["unavailable" as const] } } } } : {}),
       ...(options.rowBudget === undefined ? {} : { rows: [{ id: "reader-cap", selector: { consumers: ["test-agent"] },
         budgets: { budgetTokens: options.rowBudget } }] }),
     },
@@ -250,5 +253,34 @@ it.each(["slot", "harness"] as const)("a frozen custom %s cannot bypass memory e
     expect(f.loopCalls()).toBe(1);
     expect(f.requests).toEqual([]);
     expect(receipts(result.events)).toEqual([]);
+  } finally { await f.close(); }
+}, 20_000);
+
+ it("carries explicit fallback attempts and redacted cost through the same bounded Context and dispatch receipt", async () => {
+  const f = await fixture({ fallback: true, texts: [SMALL, "Amber-pine other: " + "x".repeat(600)] });
+  try {
+    const budget = 400;
+    const result = await settled((await f.start({ pins: false, budgetTokens: budget })).run);
+    expect(result.terminal.type).toBe("completed");
+    expect(f.requests).toHaveLength(1);
+    const actual = memoryMessages(f.requests[0]!);
+    expect(actual.map(one => one.body.text)).toEqual([SMALL]);
+    expect(actual.reduce((sum, one) => sum + one.text.length, 0)).toBeLessThanOrEqual(budget);
+    const choice = result.events.find((event): event is Extract<ModelEvent, { type: "memory-recalled" }> => event.type === "memory-recalled");
+    expect(choice?.method).toBe("recall");
+    expect(isModelEvent(choice)).toBe(true);
+    for (const key of ["constructor", "toString"]) {
+      expect(isModelEvent({ ...choice, retrieval: { ...choice!.retrieval, [key]: { text: "synthetic body" } } })).toBe(false);
+      expect(isModelEvent({ ...choice, retrieval: { ...choice!.retrieval, attempts: [{ ...choice!.retrieval!.attempts![0], [key]: { text: "synthetic body" } }] } })).toBe(false);
+      expect(isModelEvent({ ...choice, retrieval: { ...choice!.retrieval, cost: { ...choice!.retrieval!.cost, [key]: { text: "synthetic body" } } } })).toBe(false);
+    }
+    expect(choice?.retrieval).toMatchObject({ outcome: "ready", attempts: [
+      { algorithm: "vector", outcome: "unavailable", errorCode: "RUNTIME_MODULE_UNAVAILABLE" },
+      { algorithm: "keyword", outcome: "ready", fallbackFrom: "vector" },
+    ], cost: { recallerCalls: 0, directoryEntries: "unknown", bodyReads: "unknown", complete: true } });
+    const final = receipts(result.events).at(-1)!;
+    expect(final).toMatchObject({ status: "response-observed", budgetTokens: budget });
+    expect(final.tokens).toBe(actual.reduce((sum, one) => sum + one.text.length, 0));
+    expect(final.references).toEqual([{ receiptId: choice!.retrieval!.receiptId, id: f.entries[0]!.ref.id, version: f.entries[0]!.version }]);
   } finally { await f.close(); }
 }, 20_000);

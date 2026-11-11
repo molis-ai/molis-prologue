@@ -135,22 +135,24 @@ export function projectMemoryItems(
   }));
 }
 
-function canonicalMessages(items: readonly ContextItem[]): ReadonlyMap<string, string> {
-  const messages = new Map<string, string>();
+type CanonicalMessage = { readonly text: string; readonly reference: ContextMemoryReference };
+function canonicalMessages(items: readonly ContextItem[]): ReadonlyMap<string, CanonicalMessage> {
+  const messages = new Map<string, CanonicalMessage>();
   for (const value of items) {
     const item = memoryItem(value);
     const key = association(item.memory);
     const text = contextItemMessageText(item);
     const existing = messages.get(key);
-    if (existing !== undefined && existing !== text) missingSource();
-    messages.set(key, text);
+    if (existing !== undefined && (existing.text !== text
+      || existing.reference.modelIdentity?.scope !== item.memory.modelIdentity?.scope)) missingSource();
+    messages.set(key, { text, reference: item.memory });
   }
   return messages;
 }
 
 function projectionSources(
   message: MemoryMessageProjection,
-  canonical: ReadonlyMap<string, string>,
+  canonical: ReadonlyMap<string, CanonicalMessage>,
 ): readonly ContextMemoryReference[] {
   const projection = message.memory;
   if (projection === undefined || !Array.isArray(projection.sources) || projection.sources.length === 0
@@ -160,9 +162,13 @@ function projectionSources(
   const sources = projection.sources.map((value) => {
     const source = contextMemoryReference(value);
     const key = association(source);
-    if (!canonical.has(key) || seen.has(key)) missingSource();
+    const original = canonical.get(key);
+    if (original === undefined || seen.has(key)) missingSource();
     seen.add(key);
-    if (projection.form === "entry" && canonical.get(key) !== message.text) missingSource();
+    if (original.reference.modelIdentity?.scope !== source.modelIdentity?.scope) missingSource();
+    if (original.reference.modelIdentity !== undefined
+      && (projection.form !== "entry" || projection.sources.length !== 1)) missingSource();
+    if (projection.form === "entry" && original.text !== message.text) missingSource();
     return source;
   });
   return Object.freeze(sources);

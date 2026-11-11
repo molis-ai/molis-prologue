@@ -722,8 +722,10 @@ MemoryPurgeOptions
 MemoryPurgePreviewInput
 MemoryPurgePreviewItem
 MemoryPurgePreviewPage
+MemoryReadFallback
 MemoryReadMode
 MemoryReadOptions
+MemoryRecallAttempt
 MemoryRecallAuthorizationRequest
 MemoryRecallCost
 MemoryRecaller
@@ -920,6 +922,7 @@ QueuedInputRequest
 QueuedState
 QueuedTask
 QueuedWork
+QueueEnqueueOptions
 QueueInput
 QueueReceipt
 RandomSource
@@ -1079,6 +1082,9 @@ SessionEntryInput
 SessionExport
 SessionInputLocation
 SessionObjective
+SessionOpeningOmission
+SessionOpeningRead
+SessionOpeningReader
 SessionPage
 SessionPurgeReceipt
 SessionRecoveryReport
@@ -1286,7 +1292,9 @@ createHeadlessHost
 createNodeHost
 HeadlessHost
 HeadlessHostOptions
+NodeHost
 NodeHostOptions
+NodeRecoveryCloseFailure
 NodeRecoveryInspection
 NodeRecoveryInspectionInput
 NodeRecoveryMaintenance
@@ -1830,6 +1838,7 @@ export interface AgentStartInput {
         readonly resident?: readonly MemoryRecallReference[];
         readonly task?: boolean;
         readonly skip?: boolean;
+        readonly addressable?: boolean;
         readonly recall?: boolean;
         readonly write?: boolean;
         readonly pinned?: readonly ExactRef<"memory">[];
@@ -1923,6 +1932,7 @@ export interface FrozenStart {
         readonly resident?: readonly MemoryRecallReference[];
         readonly task?: boolean;
         readonly skip?: boolean;
+        readonly addressable?: boolean;
         readonly policyVersion?: number;
         readonly taxonomyVersion?: number;
         readonly recall: boolean;
@@ -2872,6 +2882,7 @@ export interface Runtime {
         readonly compactor?: ContextCompactor;
         readonly context?: AgentContextOptions;
         readonly history?: "session";
+        readonly readOpening?: SessionOpeningReader;
         readonly queued?: "carry" | "leave" | readonly string[];
         readonly subagents?: SubagentRunOptions;
         readonly collaboration?: AgentCollaboration;
@@ -3466,6 +3477,7 @@ export interface NodeRecoveryInspection {
 composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspectionInput
 export interface NodeRecoveryInspectionInput {
     readonly storageRoot: string;
+    readonly memoryStorageFormat?: "indexed-v1";
     readonly app: AppIdentity;
     readonly assertCurrent: () => void;
     readonly appStorageKind?: string;
@@ -3504,7 +3516,9 @@ export interface NodeRecoveryMaintenance {
         readonly expectedVersion: number;
         readonly operationId: string;
         readonly selection?: MemorySessionPurgeSelection;
-    }): Promise<void>;
+    }): Promise<{
+        readonly storageFiles: readonly string[];
+    }>;
     purgeSession(input: {
         readonly ref: ExactRef<"session">;
         readonly signal?: AbortSignal;
@@ -3515,6 +3529,7 @@ export interface NodeRecoveryMaintenance {
 composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenanceInput
 export interface NodeRecoveryMaintenanceInput {
     readonly storageRoot: string;
+    readonly memoryStorageFormat?: "indexed-v1";
     readonly app: AppIdentity;
     readonly memory: NodeRecoveryInspectionInput["memory"];
     readonly sessionPurges: readonly PurgePreview[];
@@ -3998,6 +4013,9 @@ export interface ContextMemoryReference {
     readonly receiptId: string;
     readonly ref: ExactRef<"memory">;
     readonly version: number;
+    readonly modelIdentity?: {
+        readonly scope: string;
+    };
 }
 
 context/core/provenance.d.ts :: ContextSource
@@ -5971,6 +5989,11 @@ export type ExpectedVersion = number;
 
 host/core/storage-contract.d.ts :: HostStorage
 export interface HostStorage {
+    mountMemory?(kinds: readonly [
+        string,
+        string
+    ]): void;
+    observations?(kind: string): StorageObservationReader | undefined;
     get(input: {
         readonly kind: StorageKind;
         readonly id: string;
@@ -6030,6 +6053,46 @@ export interface StorageListPage {
     readonly cost?: StorageListCost;
 }
 
+host/core/storage-contract.d.ts :: StorageObservation
+export interface StorageObservation {
+    readonly ids: readonly string[];
+    readonly records: readonly (StorageRecord | undefined)[];
+    readonly cost: {
+        readonly metadataReads: number;
+    };
+    readSecure(id: string): Uint8Array;
+    readSecureMany?(ids: readonly string[]): readonly Uint8Array[];
+    readAuthenticatedMany?(requests: readonly {
+        readonly id: string;
+        readonly proof?: object;
+    }[]): readonly {
+        readonly proof?: object;
+        readonly body?: Uint8Array;
+    }[];
+    refresh(ids: readonly string[]): Promise<StorageObservation>;
+}
+
+host/core/storage-contract.d.ts :: StorageObservationReader
+export interface StorageObservationReader {
+    assertCurrent(): void;
+    capture(ids: readonly string[]): Promise<StorageObservation>;
+    page(input: {
+        readonly limit: number;
+        readonly cursor?: string;
+        readonly retainAuthentication?: true;
+    }): Promise<{
+        readonly observation: StorageObservation;
+        readonly cursor?: string;
+        readonly cost: StorageListCost;
+    }>;
+    pagePrefix?(input: {
+        readonly prefix: string;
+        readonly limit: number;
+        readonly cursor?: string;
+        readonly retainAuthentication?: true;
+    }): ReturnType<StorageObservationReader["page"]>;
+}
+
 host/core/storage-contract.d.ts :: StorageRecord
 export interface StorageRecord {
     readonly kind: StorageKind;
@@ -6056,9 +6119,15 @@ export interface HeadlessHostOptions extends NodeHostOptions {
     readonly credentials?: Readonly<Record<string, string>>;
 }
 
+host/plugin/node-indexed-records.d.ts :: NodeRecoveryCloseFailure
+export interface NodeRecoveryCloseFailure extends PrologueError {
+    readonly code: "STORAGE_RECONCILE_REQUIRED";
+    close(): Promise<void>;
+}
+
 host/plugin/node-network.d.ts :: NetworkDispatchOptions
 export interface NetworkDispatchOptions {
-    readonly beforeNetworkDispatch?: () => void | Promise<void>;
+    readonly beforeNetworkDispatch?: () => void | (() => void) | Promise<void | (() => void)>;
     readonly beforeModelDispatch?: () => void | Promise<void>;
     readonly retryUnansweredModelCalls?: boolean;
 }
@@ -6084,10 +6153,20 @@ host/plugin/node-storage-verification.d.ts :: verifyNodeStorageContents
 export declare function verifyNodeStorageContents(options: NodeStorageVerificationOptions): Promise<void>;
 
 host/plugin/node.d.ts :: createNodeHost
-export declare function createNodeHost(options?: NodeHostOptions): PrologueHost;
+export declare function createNodeHost(options?: NodeHostOptions): NodeHost;
+
+host/plugin/node.d.ts :: NodeHost
+export interface NodeHost extends PrologueHost {
+    closeStorage(): Promise<void>;
+}
 
 host/plugin/node.d.ts :: NodeHostOptions
 export interface NodeHostOptions extends NetworkDispatchOptions {
+    readonly memoryStorageFormat?: "indexed-v1";
+    readonly memoryObservationCache?: {
+        readonly maxEntries: number;
+        readonly maxBytes: number;
+    };
     readonly storageRoot?: string;
     readonly resolveHost?: (hostname: string) => Promise<readonly string[]>;
     readonly network?: NodeNetworkOptions;
@@ -6775,6 +6854,7 @@ export interface MemoryAdoptionAuthorizationRequest {
 memory/core/access.d.ts :: MemoryAuthority
 export interface MemoryAuthority {
     readonly defaultContext?: MemoryCallerContext;
+    readonly readInput?: "frozen";
     authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
     assertCurrent?(requests: readonly MemoryAuthorizationRequest[]): void;
     authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
@@ -7389,6 +7469,14 @@ export interface MemoryScanCost {
 memory/core/memory-recall.d.ts :: MemoryContextSelection
 export type MemoryContextSelection = Pick<RecallResult, "hits" | "readMode">;
 
+memory/core/memory-recall.d.ts :: MemoryRecallAttempt
+export interface MemoryRecallAttempt {
+    readonly algorithm: string;
+    readonly outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
+    readonly fallbackFrom?: string;
+    readonly errorCode?: string;
+}
+
 memory/core/memory-recall.d.ts :: MemoryRecallCost
 export interface MemoryRecallCost {
     readonly recallerCalls: number;
@@ -7452,6 +7540,7 @@ export interface RecallQuery {
 memory/core/memory-recall.d.ts :: RecallResult
 export interface RecallResult {
     readonly receiptId: string;
+    readonly attempts: readonly MemoryRecallAttempt[];
     readonly outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
     readonly readMode: MemoryReadMode;
     readonly hits: readonly RecallHit[];
@@ -7636,6 +7725,8 @@ export interface MemoryPurgeOptions extends MemoryMutationOptions {
 
 memory/core/memory-record.d.ts :: MemoryRowStore
 export interface MemoryRowStore {
+    assertReadable?(): void;
+    readonly observations?: import("../../runtime/core/index.js").RegistryStore<unknown>["observations"];
     readonly scanIdentities?: import("../../runtime/core/index.js").RegistryStore<unknown>["scanIdentities"];
     readonly inspectIdentity?: MemoryRowStore["identity"];
     identity?(scope: {
@@ -7653,6 +7744,7 @@ export interface MemoryRowStore {
         readonly cursor?: string;
         readonly signal?: AbortSignal;
     }): Promise<{
+        readonly observation?: import("../../runtime/core/index.js").RegistryObservation<unknown>;
         readonly rows: readonly MemoryStoredRow[];
         readonly cursor?: string;
         readonly exhausted: boolean;
@@ -7935,6 +8027,7 @@ export interface MemoryPolicyRecipe {
         modes?: readonly MemoryReadMode[];
         unclassifiedModes?: readonly Exclude<MemoryReadMode, "resident">[];
         algorithm?: string;
+        fallback?: MemoryReadFallback;
         visible?: MemoryClassFilter;
     }>;
     readonly write?: Readonly<{
@@ -7968,6 +8061,12 @@ export interface MemoryPolicySelector {
 
 memory/core/policy.d.ts :: MemoryPreset
 export type MemoryPreset = "off" | "manual" | "reviewed" | "assisted";
+
+memory/core/policy.d.ts :: MemoryReadFallback
+export type MemoryReadFallback = false | Readonly<{
+    algorithm: "keyword";
+    on: readonly ("unavailable" | "failed")[];
+}>;
 
 memory/core/policy.d.ts :: MemoryReadMode
 export type MemoryReadMode = "explicit" | "task" | "resident";
@@ -8744,6 +8843,11 @@ export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key";
 
 model/core/types.d.ts :: ModelEvent
 export type ModelEvent = Readonly<{
+    type: "history-projected";
+    sourceRun: ExactRef<"run">;
+    omitted: number;
+    reason: "unattributed-opening";
+}> | Readonly<{
     type: "model-reported";
     model: string;
 }> | Readonly<{
@@ -8873,6 +8977,29 @@ export type ModelEvent = Readonly<{
         receiptId: string;
         outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
         errorCode?: string;
+        attempts?: readonly Readonly<{
+            algorithm: string;
+            outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
+            fallbackFrom?: string;
+            errorCode?: string;
+        }>[];
+        cost?: Readonly<{
+            recallerCalls: number;
+            recallerUsage?: Readonly<{
+                inputTokens?: number;
+                outputTokens?: number;
+                cachedInputTokens?: number;
+            }>;
+            directoryEntries: number | "unknown";
+            directoryEnumerations: number | "unknown";
+            directoryTraversal: "full" | "bounded" | "unknown";
+            metadataReads: number | "unknown";
+            bodyReads: number | "unknown";
+            recordsScanned: number | "unknown";
+            candidatesExposed: number;
+            elapsedMs: number;
+            complete: boolean;
+        }>;
     }>;
     method: "pinned" | "recall";
     segmentation: "given" | "cjk-bigram";
@@ -10242,7 +10369,7 @@ export declare function createLocalQueue(deps: QueueDeps): LocalQueue;
 
 orchestration/core/queue.d.ts :: LocalQueue
 export interface LocalQueue {
-    enqueue(input: QueueInput): Promise<QueuedTask>;
+    enqueue(input: QueueInput, options?: QueueEnqueueOptions): Promise<QueuedTask>;
     get(ref: ExactRef<"queued-task">): QueuedTask | undefined;
     find(key: string): QueuedTask | undefined;
     list(): readonly QueuedTask[];
@@ -10286,6 +10413,12 @@ export interface QueuedWork {
     readonly payload: Readonly<Record<string, unknown>>;
 }
 
+orchestration/core/queue.d.ts :: QueueEnqueueOptions
+export interface QueueEnqueueOptions {
+    readonly signal?: AbortSignal;
+    readonly beforeCommit?: () => Promise<void | (() => void)>;
+}
+
 orchestration/core/queue.d.ts :: QueueInput
 export interface QueueInput {
     readonly key: string;
@@ -10325,7 +10458,16 @@ export interface TaskRowStore {
         readonly version: number;
         readonly shape: number;
         readonly value: StoredTask;
+        readonly expectedAt?: number;
+        readonly signal?: AbortSignal;
+        readonly beforeCommit?: NonNullable<QueueEnqueueOptions["beforeCommit"]>;
     }): Promise<unknown>;
+    get(scope: {
+        readonly kind: "global";
+    }, id: string, version: number): Promise<{
+        readonly value: StoredTask;
+        readonly shape: number;
+    } | undefined>;
     list(scope: {
         readonly kind: "global";
     }): Promise<readonly {
@@ -11923,6 +12065,20 @@ export declare function createRegistryStore<T>(input: {
     readonly kind: string;
 }): RegistryStore<T>;
 
+runtime/core/registry-store.d.ts :: RegistryObservation
+export interface RegistryObservation<T> {
+    readonly rows: readonly RegistryRow<T>[];
+    readonly authenticated?: readonly {
+        readonly id: string;
+        readonly at: number;
+        readonly proof?: object;
+        readonly row?: RegistryRow<T>;
+    }[];
+    readonly ids: readonly string[];
+    readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
+    refresh(ids: readonly string[]): Promise<RegistryObservation<T>>;
+}
+
 runtime/core/registry-store.d.ts :: RegistryRow
 export interface RegistryRow<T> {
     readonly id: string;
@@ -11947,6 +12103,7 @@ export interface RegistryScanCost {
 
 runtime/core/registry-store.d.ts :: RegistryScanPage
 export interface RegistryScanPage<T> {
+    readonly observation?: RegistryObservation<T>;
     readonly rows: readonly RegistryRow<T>[];
     readonly cursor?: string;
     readonly exhausted: boolean;
@@ -11970,6 +12127,10 @@ export type RegistryScope = {
 
 runtime/core/registry-store.d.ts :: RegistryStore
 export interface RegistryStore<T> {
+    assertReadable?(): void;
+    observations?(scope: RegistryScope): {
+        list(reuse?: ReadonlyMap<string, object>): Promise<readonly RegistryObservation<T>[]>;
+    };
     put(input: {
         readonly scope: RegistryScope;
         readonly id: string;
@@ -12056,6 +12217,7 @@ runtime/core/scope.d.ts :: ScopedStorage
 export declare class ScopedStorage extends ScopedStorageView {
     private readonly writer;
     constructor(writer: HostStorage, identity: RuntimeIdentity);
+    mountMemory(): void;
     private closed;
     close(): void;
     private write;
@@ -12079,12 +12241,13 @@ export declare class ScopedStorage extends ScopedStorageView {
 
 runtime/core/scope.d.ts :: ScopedStorageView
 declare class ScopedStorageView {
-    protected readonly host: Pick<HostStorage, "get" | "list" | "readSecure">;
+    protected readonly host: Pick<HostStorage, "get" | "list" | "readSecure" | "observations">;
     private readonly prefix;
-    constructor(host: Pick<HostStorage, "get" | "list" | "readSecure">, identity: RuntimeIdentity);
+    constructor(host: Pick<HostStorage, "get" | "list" | "readSecure" | "observations">, identity: RuntimeIdentity);
     protected own(value: string, field: "kind" | "id"): string;
     protected scoped(kind: StorageKind): string;
     protected strip(record: StorageRecord): StorageRecord;
+    observations(kind: string): StorageObservationReader | undefined;
     get(input: {
         kind: StorageKind;
         id: string;
@@ -12373,6 +12536,7 @@ session/core/conversation.d.ts :: SessionConversation
 export interface SessionConversation {
     readonly sessionRef: ExactRef<"session">;
     readonly turns: readonly ConversationTurn[];
+    readonly omittedOpenings?: readonly SessionOpeningOmission[];
 }
 
 session/core/entries.d.ts :: EntryLimits
@@ -12718,6 +12882,27 @@ export interface SessionObjective {
     readonly maxStalledTurns: number;
 }
 
+session/core/opening.d.ts :: SessionOpeningOmission
+export type SessionOpeningOmission = Omit<Extract<ModelEvent, {
+    type: "history-projected";
+}>, "type">;
+
+session/core/opening.d.ts :: SessionOpeningRead
+export type SessionOpeningRead = {
+    readonly status: "original";
+    readonly user: readonly string[];
+} | {
+    readonly status: "not-applicable";
+} | {
+    readonly status: "unavailable";
+};
+
+session/core/opening.d.ts :: SessionOpeningReader
+export type SessionOpeningReader = (input: {
+    readonly sessionRef: ExactRef<"session">;
+    readonly runRef: ExactRef<"run">;
+}) => Promise<SessionOpeningRead>;
+
 session/core/purge.d.ts :: SessionPurgeReceipt
 export interface SessionPurgeReceipt {
     readonly state: "purged";
@@ -12967,7 +13152,9 @@ export interface Session extends SessionInputs {
     replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
     readRunProgress(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
     terminalRuns(): Promise<readonly ExactRef<"run">[]>;
-    conversation(): Promise<SessionConversation>;
+    conversation(options?: {
+        readonly readOpening?: SessionOpeningReader;
+    }): Promise<SessionConversation>;
     adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void>;
     fork(input: ForkInput): Promise<{
         readonly session: Session;

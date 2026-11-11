@@ -165,6 +165,8 @@ export interface InputHandlingItem {
 }
 
 export type ModelEvent =
+  /** Old opening material omitted only from this continuation; the source Run remains unchanged. */
+  | Readonly<{ type: "history-projected"; sourceRun: ExactRef<"run">; omitted: number; reason: "unattributed-opening" }>
   | Readonly<{ type: "model-reported"; model: string }>
   /**
    * 人这一轮说了什么。
@@ -430,8 +432,19 @@ export type ModelEvent =
    */
   | Readonly<{
       type: "memory-recalled";
-      /** Retrieval outcome only; this is not proof that a Provider received memory. */
-      retrieval?: Readonly<{ receiptId: string; outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled"; errorCode?: string }>;
+      /** Retrieval attempts and redacted cost; this is not proof that a Provider received memory. */
+      retrieval?: Readonly<{
+        receiptId: string; outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled"; errorCode?: string;
+        attempts?: readonly Readonly<{ algorithm: string; outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
+          fallbackFrom?: string; errorCode?: string }>[];
+        /** Immutable event projection; the Memory module owns retrieval accounting. */
+        cost?: Readonly<{
+          recallerCalls: number; recallerUsage?: Readonly<{ inputTokens?: number; outputTokens?: number; cachedInputTokens?: number }>;
+          directoryEntries: number | "unknown"; directoryEnumerations: number | "unknown";
+          directoryTraversal: "full" | "bounded" | "unknown"; metadataReads: number | "unknown"; bodyReads: number | "unknown";
+          recordsScanned: number | "unknown"; candidatesExposed: number; elapsedMs: number; complete: boolean;
+        }>;
+      }>;
       /** `pinned`：App 点名的那几条；`recall`：Runtime 按这一轮的话自己召回的。 */
       method: "pinned" | "recall";
       /** 关键词怎么来的：App 给的，还是按中文两字切出来的。 */

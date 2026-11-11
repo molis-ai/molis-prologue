@@ -50,6 +50,7 @@ export function admitAgentStart(
   | "runCompactor"
   | "input_context"
   | "history"
+  | "readOpening"
   | "queuedChoice"
   | "subagentOptions"
   | "collaboration"
@@ -78,6 +79,7 @@ export function admitAgentStart(
     compactor: runCompactor,
     context: input_context,
     history,
+    readOpening,
     subagents: subagentOptions,
   } = startInput;
   assertReady(cells.state);
@@ -120,18 +122,7 @@ export function admitAgentStart(
     throw createPrologueError("ROOT_NOT_FOUND", "An Agent needs an available authorized workspace root.");
   }
   if (recoveringSessions.has(session.ref.id)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is being recovered; start a new run only after recovery finishes.");
-  if (history !== undefined && history !== "session") {
-    throw createPrologueError(
-      "AGENT_START_INVALID",
-      `Unknown history mode "${String(history)}"; only "session" continues a conversation.`,
-    );
-  }
-  if (history === "session" && start.messages.every((message) => message.role !== "user")) {
-    throw createPrologueError(
-      "AGENT_START_INVALID",
-      "A continuation still needs a new user task.",
-    );
-  }
+  assertAgentHistory({ history, readOpening, start });
   if (effects.effectRecoveryIssue !== undefined) {
     throw createPrologueError(
       "EFFECT_RECONCILE_REQUIRED",
@@ -203,6 +194,25 @@ export function admitAgentStart(
     }
   }
 
-  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, queuedChoice, subagentOptions, collaboration, noWorkspace, appMode, rootless, grants, installed, appModeAllowed };
+  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, noWorkspace, appMode, rootless, grants, installed, appModeAllowed };
 }
 
+
+/** History mode, caller-original access and the new task are one admission decision. */
+function assertAgentHistory({ history, readOpening, start }: Pick<AgentLaunch, "history" | "readOpening" | "start">): void {
+  if (history !== undefined && history !== "session") {
+    throw createPrologueError(
+      "AGENT_START_INVALID",
+      `Unknown history mode "${String(history)}"; only "session" continues a conversation.`,
+    );
+  }
+  if (readOpening !== undefined && (history !== "session" || typeof readOpening !== "function")) {
+    throw createPrologueError("AGENT_START_INVALID", "A caller opening reader requires session history.");
+  }
+  if (history === "session" && start.messages.every((message) => message.role !== "user")) {
+    throw createPrologueError(
+      "AGENT_START_INVALID",
+      "A continuation still needs a new user task.",
+    );
+  }
+}

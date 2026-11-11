@@ -1,17 +1,46 @@
 import { createCipheriv, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { HostStorage, StorageCommitInput, StorageRecord } from "../core/storage-contract.js";
 import type { NodeExistingStorage } from "./node-storage-existing.js";
-import { NodeStorageReader, toStorageRecord, rethrowWrite, type StoredEnvelope } from "./node-storage-reader.js";
+import { NodeStorageReader, toStorageRecord, rethrowWrite, type StoredEnvelope, type NodeMemoryObservationCacheOptions } from "./node-storage-reader.js";
+
+/** 临时文件 + fsync + 原子改名。写一半不会让已提交的记录变坏。 */
+function writeFileEnvelope(dir: string, target: string, envelope: StoredEnvelope | Buffer): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const temp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    const handle = openSync(temp, "wx", 0o600);
+    try {
+      if (Buffer.isBuffer(envelope)) writeSync(handle, envelope);
+      else writeSync(handle, JSON.stringify(envelope));
+      fsyncSync(handle);
+    } finally {
+      closeSync(handle);
+    }
+    renameSync(temp, target);
+  } catch (error) {
+    try {
+      rmSync(temp, { force: true });
+    } catch {
+      // 清不掉临时文件不改变「这次没提交」这个事实。
+    }
+    rethrowWrite(error);
+  }
+}
 
 /** Atomic writer; all reads and encryption-key custody share the Host reader. */
 export class NodeStorage extends NodeStorageReader implements HostStorage {
   private readonly existing: NodeExistingStorage | undefined;
 
-  constructor(root: string, options: { readonly exclusiveOwner?: boolean; readonly existingOnly?: NodeExistingStorage } = {}) {
-    super(root, options.existingOnly);
+  constructor(root: string, options: { readonly exclusiveOwner?: boolean; readonly existingOnly?: NodeExistingStorage; readonly memoryStorageFormat?: "indexed-v1"; readonly memoryObservationCache?: NodeMemoryObservationCacheOptions } = {}) {
+    super(root, options.existingOnly, options.memoryStorageFormat === undefined ? undefined : { writable: true,
+      ...(options.memoryObservationCache === undefined ? {} : { cache: options.memoryObservationCache }) });
+    if (options.memoryStorageFormat !== undefined && options.memoryStorageFormat !== "indexed-v1")
+      throw createPrologueError("STORAGE_UNAVAILABLE", "That memory storage format is not supported.");
+    if (options.memoryStorageFormat !== undefined && options.exclusiveOwner !== true && options.existingOnly === undefined)
+      throw createPrologueError("STORAGE_UNAVAILABLE", "Indexed memory requires the App's exclusive storage owner.");
     this.existing = options.existingOnly;
     if (!options.existingOnly) {
       mkdirSync(this.root, { recursive: true, mode: 0o700 });
@@ -44,34 +73,13 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
     }
   }
 
-  /** 临时文件 + fsync + 原子改名。写一半不会让已提交的记录变坏。 */
-  private write(kind: string, id: string, envelope: StoredEnvelope): void {
-    const dir = this.dir(kind);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const target = this.file(kind, id);
-    const temp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
-    try {
-      const handle = openSync(temp, "wx", 0o600);
-      try {
-        writeSync(handle, JSON.stringify(envelope));
-        fsyncSync(handle);
-      } finally {
-        closeSync(handle);
-      }
-      renameSync(temp, target);
-    } catch (error) {
-      try {
-        rmSync(temp, { force: true });
-      } catch {
-        // 清不掉临时文件不改变「这次没提交」这个事实。
-      }
-      rethrowWrite(error);
-    }
-  }
+  private write(kind: string, id: string, envelope: StoredEnvelope | Buffer): void { writeFileEnvelope(this.dir(kind), this.file(kind, id), envelope); }
 
   /** CAS 全段由 exclusive-create 串住，不能把跨进程互斥当成 event loop 串行。 */
   private withWriteClaims<T>(records: readonly { kind: string; id: string }[], work: () => T): T {
-    const paths = records.map((record) => this.file(record.kind, record.id) + ".cas").sort();
+    if (new Set(records.map(record => JSON.stringify([record.kind, record.id]))).size !== records.length)
+      throw createPrologueError("STORAGE_CONFLICT", "A storage batch cannot write the same record twice.");
+    const paths = records.filter(record => !this.indexed?.owns(record.kind)).map((record) => this.file(record.kind, record.id) + ".cas").sort();
     if (new Set(paths).size !== paths.length) throw createPrologueError("STORAGE_CONFLICT", "A storage batch cannot write the same record twice.");
     const claimed: string[] = [];
     try {
@@ -129,6 +137,8 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {
+    this.clearAuthentication();
+    if (this.indexed?.owns(input.kind)) return this.commitBatch([input]).then(rows => rows[0]!);
     return this.withWriteClaims([input], () => {
       const envelope = this.envelopeFor(input, this.read(input.kind, input.id));
       this.write(input.kind, input.id, envelope);
@@ -142,6 +152,8 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
    * 就在落盘之前抛；只有全部算通了才逐条改名。
    */
   async commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]> {
+    this.clearAuthentication();
+    if (inputs.some(input => this.indexed?.owns(input.kind))) return this.indexedBatch(inputs);
     return this.withWriteClaims(inputs, () => {
       /*
        * 要么全成要么全不成。
@@ -191,7 +203,45 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
     });
   }
 
+  private indexedBatch(inputs: readonly StorageCommitInput[]): readonly StorageRecord[] {
+    const indexed = this.indexed!;
+    return this.withWriteClaims(inputs, () => {
+      const attempted: { input: StorageCommitInput; before: StoredEnvelope | undefined; beforeBytes: Buffer | undefined }[] = [];
+      return indexed.transaction(tx => {
+        const planned = inputs.map(input => {
+          const before = indexed.owns(input.kind) ? tx.read(input.kind, input.id) : this.read(input.kind, input.id);
+          return { input, before, beforeBytes: !indexed.owns(input.kind) && before !== undefined ? readFileSync(this.file(input.kind, input.id)) : undefined, envelope: this.envelopeFor(input, before) };
+        });
+        for (const step of planned) {
+          if (indexed.owns(step.input.kind)) tx.write(step.input.kind, step.input.id, step.envelope);
+          else {
+            // Rename can have completed before an I/O error is reported. Include the current step.
+            attempted.push(step); this.write(step.input.kind, step.input.id, step.envelope);
+          }
+        }
+        return planned.map(step => toStorageRecord(step.input.kind, step.input.id, step.envelope));
+      }, () => {
+        let failed = false;
+        for (const step of [...attempted].reverse()) {
+          try {
+            if (step.before === undefined) rmSync(this.file(step.input.kind, step.input.id), { force: true });
+            else this.write(step.input.kind, step.input.id, step.beforeBytes!);
+          } catch { failed = true; }
+        }
+        if (failed) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The mixed batch could not restore every original file.");
+      });
+    });
+  }
+
   async remove(input: { kind: string; id: string; expectedVersion: number }): Promise<StorageRecord> {
+    this.clearAuthentication();
+    if (this.indexed?.owns(input.kind)) return this.indexed.transaction(tx => {
+      const current = tx.read(input.kind, input.id);
+      if (current === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "There is no such record to remove.");
+      if (current.version !== input.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "The indexed record version changed.");
+      const envelope = { version: current.version + 1, updatedAtMs: Date.now(), metadata: {}, tombstoned: true };
+      tx.write(input.kind, input.id, envelope); return toStorageRecord(input.kind, input.id, envelope);
+    });
     return this.withWriteClaims([input], () => {
       const current = this.read(input.kind, input.id);
       if (current === undefined) {
@@ -217,6 +267,12 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
   }
 
   async purge(input: { kind: string; id: string }): Promise<void> {
+    this.clearAuthentication();
+    if (this.indexed?.owns(input.kind)) return this.indexed.transaction(tx => {
+      const current = tx.read(input.kind, input.id);
+      if (current !== undefined && !current.tombstoned) throw createPrologueError("STORAGE_CONFLICT", "Only a tombstoned record may be purged.");
+      tx.remove(input.kind, input.id);
+    });
     return this.withWriteClaims([input], () => {
       const current = this.read(input.kind, input.id);
       if (current === undefined) {
@@ -240,6 +296,8 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
    * 残留密文就删不掉。索引已经作废，这条记录不在会话 / Effect 的条件提交上。
    */
   async discard(input: { kind: string; id: string; syncDirectory?: boolean }): Promise<void> {
+    this.clearAuthentication();
+    if (this.indexed?.owns(input.kind)) return this.indexed.transaction(tx => tx.remove(input.kind, input.id));
     try {
       rmSync(this.file(input.kind, input.id), { force: true });
     } catch (error) {

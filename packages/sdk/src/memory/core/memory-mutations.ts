@@ -26,8 +26,9 @@ function fixedMemoryRef(ref: ExactRef<"memory">): ExactRef<"memory"> {
 export class MemoryMutations {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess, private readonly action: "save" | "accept" | "promote",
     private readonly candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void | (() => void)>; readonly creationId?: string }) {}
-  private checkCommitted = async (request: MemoryAccessRequest): Promise<void> => {
-    if (this.candidate !== undefined && (this.action === "accept" || this.action === "promote")) await this.access.checkCommitted(request);
+  private checkCommitted = async (request: MemoryAccessRequest, kind?: MemoryCommand["kind"]): Promise<void> => {
+    const editing = this.candidate === undefined && this.action === "save" && (kind === "setMeta" || kind === "update");
+    if (editing || this.candidate !== undefined && (this.action === "accept" || this.action === "promote")) await this.access.checkCommitted(request);
     else await this.access.check(request);
   };
   private beforeCommit = (guard: () => Promise<void | (() => void)>, request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }): (() => Promise<void | (() => void)>) => async () => {
@@ -61,7 +62,9 @@ export class MemoryMutations {
     const writeMode = found.entry.key !== undefined && ["update", "replace", "setMeta", "renew"].includes(command.kind) ? "replace" as const : undefined;
     if (matches(found)) {
       const request: MemoryAccessRequest = { action, target: before, ...(writeMode === undefined ? {} : { writeMode }) };
-      if (deactivating) await this.access.checkDeactivation(request); else await this.checkCommitted(request);
+      if (deactivating) await this.access.checkDeactivation(request); else await this.checkCommitted(request, command.kind);
+      if (this.action === "save" && (command.kind === "setMeta" || command.kind === "update"))
+        this.records.assertCurrent([{ id: ref.id, version: found.entry.version }]);
       return { replayed: found.entry } as const;
     }
     await this.access.check({ action: action === "delete" ? "delete" : "manage-read", target: before });
@@ -123,10 +126,12 @@ export class MemoryMutations {
       // 回执丢失或同操作并发：只重读确认，不重发目标写入。
       const current = await this.records.reread(ref);
       if (current !== undefined && matches(current)) {
-        if (this.candidate !== undefined) await this.checkCommitted({ action: prepared.action,
+        if (this.candidate !== undefined || command.kind === "setMeta" || command.kind === "update") await this.checkCommitted({ action: prepared.action,
           target: memoryAccessTarget(current.entry, current.deletedIdentity),
-          ...(current.entry.key === undefined ? {} : { writeMode: "replace" as const }) });
+          ...(current.entry.key === undefined ? {} : { writeMode: "replace" as const }) }, command.kind);
         else await guard();
+        if (this.action === "save" && (command.kind === "setMeta" || command.kind === "update"))
+          this.records.assertCurrent([{ id: ref.id, version: current.entry.version }]);
         return current.entry;
       }
       if (current !== undefined) {

@@ -181,6 +181,7 @@ export {
   type BackgroundClaim,
   type LocalQueue,
   type QueueDeps,
+  type QueueEnqueueOptions,
   type QueueInput,
   type QueueReceipt,
   type QueuedState,

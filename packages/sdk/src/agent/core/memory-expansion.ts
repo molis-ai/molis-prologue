@@ -8,6 +8,8 @@ export interface AgentMemoryExpansionReceipt {
   readonly outcome: "queued" | "none" | "unavailable" | "failed" | "timeout" | "cancelled";
   readonly errorCode?: string;
   readonly queued: readonly { readonly ref: ExactRef<"memory">; readonly version: number }[];
+  /** Historical candidates not newly queued, including duplicates and budget omissions.
+   * Not a current-read guarantee; do not forward these identities as model-visible data. */
   readonly omitted: readonly { readonly ref: ExactRef<"memory">; readonly version: number }[];
   readonly tokens: number;
   readonly basis: CountBasis;

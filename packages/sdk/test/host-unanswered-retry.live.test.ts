@@ -1,4 +1,7 @@
 import { createServer } from "node:net";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 
@@ -14,16 +17,19 @@ async function dropper() {
 }
 
 async function callOnce(origin: string, retryUnansweredModelCalls?: boolean) {
-  const host = createNodeHost(retryUnansweredModelCalls === undefined ? {} : { retryUnansweredModelCalls });
-  await host.handshake({ app: APP });
-  await host.allowNetwork({ model: true, web: false, mcp: false, loopback: true } as never);
-  const cred = await host.writeCredential({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
-  const handle = await host.prepareModelNetwork({
-    channel: "model", endpoint: `${origin}/v1/messages`, credentialRef: cred.ref,
-    body: new TextEncoder().encode("{}"), timeoutMs: 10_000, authScheme: "bearer",
-  });
-  const error = await host.executeModelNetwork({ handle, onFrame: () => undefined }).then(() => undefined, (failed: unknown) => failed as Error);
-  return { error, inspected: await host.inspectModelNetwork(handle) };
+  const storageRoot = mkdtempSync(join(tmpdir(), "host-unanswered-retry-"));
+  try {
+    const host = createNodeHost({ storageRoot, ...(retryUnansweredModelCalls === undefined ? {} : { retryUnansweredModelCalls }) });
+    await host.handshake({ app: APP });
+    await host.allowNetwork({ model: true, web: false, mcp: false, loopback: true } as never);
+    const cred = await host.writeCredential({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const handle = await host.prepareModelNetwork({
+      channel: "model", endpoint: `${origin}/v1/messages`, credentialRef: cred.ref,
+      body: new TextEncoder().encode("{}"), timeoutMs: 10_000, authScheme: "bearer",
+    });
+    const error = await host.executeModelNetwork({ handle, onFrame: () => undefined }).then(() => undefined, (failed: unknown) => failed as Error);
+    return { error, inspected: await host.inspectModelNetwork(handle) };
+  } finally { rmSync(storageRoot, { recursive: true, force: true }); }
 }
 
 describe("模型调用在没有任何回应前就断了", () => {

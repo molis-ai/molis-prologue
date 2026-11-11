@@ -47,7 +47,42 @@ export interface StorageListCost {
   readonly metadataReads: number;
 }
 
+/** Ephemeral complete-envelope observation; no connection or plaintext survives in the Host snapshot.
+ * Equal record object identity on refresh certifies full current bytes and the same owner.
+ * Consumers may retain decoded values only inside this observation chain. */
+export interface StorageObservation {
+  readonly ids: readonly string[];
+  readonly records: readonly (StorageRecord | undefined)[];
+  readonly cost: { readonly metadataReads: number };
+  readSecure(id: string): Uint8Array;
+  /** Synchronous bounded issued identities only, in requested order (including duplicates).
+   * Same owner/root/storage fences at both ends; each full envelope is authenticated.
+   * No await or caller callback inside. Failure wipes every decoded body and returns none.
+   * The successful consumer must wipe all returned bytes, including unconsumed later bodies. */
+  readSecureMany?(ids: readonly string[]): readonly Uint8Array[];
+  /** Explicit ordinary-list reuse only. Proofs are opaque, owner/key-bound evidence
+   * of successful authentication, never grants. Each missing proof returns a fresh
+   * authenticated body; failure wipes every body and returns no partial batch. */
+  readAuthenticatedMany?(requests: readonly { readonly id: string; readonly proof?: object }[]): readonly {
+    readonly proof?: object; readonly body?: Uint8Array;
+  }[];
+  refresh(ids: readonly string[]): Promise<StorageObservation>;
+}
+export interface StorageObservationReader {
+  assertCurrent(): void;
+  capture(ids: readonly string[]): Promise<StorageObservation>;
+  page(input: { readonly limit: number; readonly cursor?: string; readonly retainAuthentication?: true }): Promise<{
+    readonly observation: StorageObservation; readonly cursor?: string; readonly cost: StorageListCost;
+  }>;
+  /** Optional candidate address range, not scope authority. Same bounded page rules;
+   * its cursor is bound to this exact prefix and cannot be used with ordinary page. */
+  pagePrefix?(input: { readonly prefix: string; readonly limit: number; readonly cursor?: string; readonly retainAuthentication?: true }): ReturnType<StorageObservationReader["page"]>;
+}
+
 export interface HostStorage {
+  /** Optional Host format binding, invoked only by Memory assembly with complete App kinds. */
+  mountMemory?(kinds: readonly [string, string]): void;
+  observations?(kind: string): StorageObservationReader | undefined;
   get(input: { readonly kind: StorageKind; readonly id: string }): Promise<StorageRecord | undefined>;
   list(input: {
     readonly kind: StorageKind;

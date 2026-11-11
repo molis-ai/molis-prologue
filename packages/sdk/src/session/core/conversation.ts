@@ -1,5 +1,6 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { inputAcceptedAt, snapshotInputOriginal, type InputOriginal, type ModelEvent } from "../../model/core/index.js";
+import { projectOpening, type SessionOpeningOmission, type SessionOpeningReader } from "./opening.js";
 import { isTerminalEventType, type TerminalRunState } from "./run.js";
 
 /**
@@ -84,6 +85,8 @@ export interface ConversationTurn {
 export interface SessionConversation {
   readonly sessionRef: ExactRef<"session">;
   readonly turns: readonly ConversationTurn[];
+  /** Only supplied when a requested caller-opening projection omitted unattributed opening material. */
+  readonly omittedOpenings?: readonly SessionOpeningOmission[];
 }
 
 function terminalOf(events: readonly ModelEvent[]): TerminalRunState {
@@ -245,4 +248,36 @@ export function projectConversation(
 
 export function conversationRunRef(runId: string): ExactRef<"run"> {
   return mintRef("run", runId);
+}
+
+
+/** Read committed ledgers through their Session owner, then project only attested openings. */
+export async function readConversation(
+  sessionRef: ExactRef<"session">,
+  runIds: readonly string[],
+  replay: (runRef: ExactRef<"run">) => Promise<readonly ModelEvent[]>,
+  readOpening?: SessionOpeningReader,
+): Promise<SessionConversation> {
+  if (readOpening !== undefined && typeof readOpening !== "function") throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The caller opening reader is unavailable.");
+  const turns: ConversationTurn[] = [];
+  const omittedOpenings: SessionOpeningOmission[] = [];
+  for (const runId of runIds) {
+    const runRef = conversationRunRef(runId);
+    let events: readonly ModelEvent[];
+    try { events = await replay(runRef); }
+    catch (error) {
+      if (isPrologueError(error) && error.code === "RUN_NOT_REPLAYABLE") {
+        throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "A committed run is listed but its ledger cannot be read; history cannot be invented.");
+      }
+      throw error;
+    }
+    if (readOpening !== undefined) {
+      const projected = await projectOpening(sessionRef, runRef, events, readOpening);
+      events = projected.events;
+      if (projected.omission !== undefined) omittedOpenings.push(projected.omission);
+    }
+    turns.push(projectConversationTurn(runRef, events));
+  }
+  return Object.freeze({ sessionRef, turns: Object.freeze(turns),
+    ...(omittedOpenings.length === 0 ? {} : { omittedOpenings: Object.freeze(omittedOpenings) }) });
 }

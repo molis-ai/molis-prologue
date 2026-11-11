@@ -91,3 +91,7 @@ string 返回与 excerpts 返回共存只为现有公开调用方：本 Run 先�
 逐次输入、完整选择及实际最终回答由 Main 经真实原生 QA 面板核对；详见 消费 App 最终验收（历史消费方文档，已不在本仓维护）。观察器仅用于既有临时合成资料，未加入产品。Native 本次无源码变更，打包及真实运行通过，未重复 Native 单测。
 
 本合同路径完成，恢复压缩条目的完成状态，不推进新场景。模型首次选择充分性与最终理解不由精确匹配保证；旧 S42→S22、一次摘要失败及偶发终态停滞保留各自未定因记录，本次不追认同因或宣称猜测修复。没有提交、推送、发布或另建执行账。
+
+## 可寻址 Memory 数据块例外（2026-11-04）
+
+引用 [Memory V0 C1 合同](memory-strategy.md#memory-v0-c1可寻址-canonical-context2026-11-04本地增量)。按 Run 显式启用的 canonical Memory 单源 entry 保留身份和完整正文，维持 context-data 与 preserve=false，不成为 instructions、older 或 retained 的摘要器输入。保护从已验证 association 的 modelIdentity 派生，不扫描正文、不加独立状态；string 与 excerpts 保留原块及相对位置。当前授权 refresh / retire 优先，失效整块移除；最终使用门不变。完整包装持续占原 Memory 与窗口预算，不退款、不扩大额度，装不下沿既有预算失败。默认 false 的记忆仍可沿原摘要/摘录路径压缩。

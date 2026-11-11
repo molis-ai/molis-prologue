@@ -10,6 +10,8 @@ openNodeRecoveryMaintenance 只装现 Memory/Candidate owners 与固定 Session 
 
 maintenance/inspection 的 close 一旦开始就永久封住业务调用，先等待在途收敛，再处置原 store/reader/key。清理失败可对同一句柄显式再次 close，重试原未完成资源，成功后幂等；不解除取消、不取新 key、不重开 factory，也不代 App 发布或归还 owner。App 必须在实际 SDK close 成功后才能继续自己的资源/发布顺序。
 
+factory装配失败也先关闭已获得的同一资源；清理仍未确认或已返回handle.close失败时，标准STORAGE_RECONCILE_REQUIRED错误以公开NodeRecoveryCloseFailure类型携非枚举close能力，显式重试只收尾原资源。成功清理后仍抛原初始化错误。App必须保留原handle或这个错误的close能力和父owner，不能在finally中丢失它；不含正文、路径、密钥或原生数据库对象。
+
 维护入口可由 App 固定一个非 SDK `appStorageKind`，仅把同一 existing-only Host 的 get/list/readSecure/commit 交给原 App Index 主人；未装或跨 kind 拒绝，没有通用删除或 registry 口。每次请求快照，读结果最终授权后交付、写入最终授权后同步 current 再进原 CAS；私有正文副本在拒绝交付或提交结束后清零，调用者 bytes 不变。Index 语义与单写/adopting 仍归 App，不因此启动 Runtime 恢复。
 
 ## 离线恢复 inspection
@@ -103,3 +105,5 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 App-tools 模式允许 `board-wait`，仅接 App 登记的只读外部检查器，仍须绑定当前持有节点的顶层 Run；未绑定时隐藏并拒绝执行。命令、信封、节点与待答问题条件在此模式拒绝，不能由新等待入口旁读其他执行内容。只读检查、持久化、取消与接续归现有编排主人，不授予工作目录或 shell 能力。见[业务等待合同](../../../../docs/slices/app-tools-waits.md)。
 
 子任务装配在 `core/subagent-dispatch.ts` 连接原登记、启动屏障和取消；终态订阅、回报和交还在 `subagent-completion.ts`。任务图放置规则通过 orchestration 的窄口调用，装配不持有第二份任务图。
+
+只读恢复的Memory索引按首次实际Memory访问挂载；格式仍在open首个等待前固定。Session/Wait只读不因无权限访问的Memory sidecar先行失败，不查询Memory、不触发可写恢复；实际Memory访问仍按原索引围栏拒绝未恢复材料，完整归档verifier仍检查全库。后继合同与初始化失败的资源交接提案见[MEM-40索引冷恢复采用前置](../../../../docs/slices/memory-strategy.md#mem-40-索引冷恢复采用前置2026-11-05独立后继本地合同)。

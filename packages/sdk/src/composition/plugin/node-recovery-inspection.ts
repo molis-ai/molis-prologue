@@ -3,6 +3,7 @@ import { createPrologueError, stableStringify, validateExactRef, validateAppIden
 import { assertStorageSegment, OWNER_SEPARATOR, type HostStorage } from "../../host/core/index.js";
 import { NodeStorageReader } from "../../host/plugin/node-storage-reader.js";
 import { NodeExistingStorage } from "../../host/plugin/node-storage-existing.js";
+import { recoveryCloseFailure } from "../../host/plugin/node-indexed-records.js";
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
 import { createScopedStorageReader, createRegistryReader } from "../../runtime/core/index.js";
 import { createSessionRecoveryInspection, snapshotPurgePreview, type PurgePreview, type SessionInspection, type SessionTerminationPage } from "../../session/core/index.js";
@@ -15,6 +16,7 @@ import { recoveryPurgeAuthority } from "./node-recovery-purge-authority.js";
 
 export interface NodeRecoveryInspectionInput {
   readonly storageRoot: string;
+  readonly memoryStorageFormat?: "indexed-v1";
   readonly app: AppIdentity;
   /** Synchronous App barrier and current inspection authorization, including empty results. */
   readonly assertCurrent: () => void;
@@ -49,6 +51,11 @@ export interface NodeRecoveryInspection {
   previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
   close(): Promise<void>;
 }
+export async function closeFailedRecoveryInitialization(reason: unknown, close: () => Promise<void>): Promise<never> {
+  try { await close(); }
+  catch { throw recoveryCloseFailure(close); }
+  throw reason;
+}
 const denied = () => createPrologueError("MEMORY_SCOPE_DENIED", "That inspection is outside its fixed App-owned scope.");
 function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
   const { signal, ...data } = input;
@@ -57,6 +64,9 @@ function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
 
 /** Read-only composition: no Runtime, mutation owner, startup recovery or continuation. */
 export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionInput): Promise<NodeRecoveryInspection> {
+  const memoryStorageFormat = input.memoryStorageFormat;
+  if (memoryStorageFormat !== undefined && memoryStorageFormat !== "indexed-v1")
+    throw createPrologueError("STORAGE_UNAVAILABLE", "That memory storage format is not supported.");
   if (typeof input.assertCurrent !== "function") throw denied();
   const appCurrent = input.assertCurrent, stop = new AbortController();
   const current = (signal = stop.signal) => {
@@ -103,16 +113,37 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} });
   };
   await authorize(); current();
-  const existing = new NodeExistingStorage(root), node = new NodeStorageReader(root, existing);
-  const reader = { get: node.get.bind(node), list: node.list.bind(node), readSecure: node.readSecure.bind(node) };
+  const existing = new NodeExistingStorage(root), node = new NodeStorageReader(root, existing, memoryStorageFormat === undefined ? undefined : { writable: false });
+  const pending = new Set<Promise<unknown>>();
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    if (!closing) {
+      stop.abort();
+      closing = (async () => { await Promise.allSettled([...pending]); node.closeIndexed(); existing.close(); })()
+        .catch(() => { closing = undefined; throw recoveryCloseFailure(close); });
+    }
+    return closing;
+  };
+  try {
+  const memoryKinds = [`${app.appId}~memories`, `${app.appId}~memory-candidates`] as const;
+  let memoryMounted = false;
+  const mountFor = (kind: string) => {
+    if (!memoryMounted && memoryKinds.some(value => value === kind)) {
+      node.mountMemory(memoryKinds); memoryMounted = true;
+    }
+  };
+  // Session facts belong to the original file owner even when Memory needs writable reconciliation.
+  const reader = {
+    get(request) { mountFor(request.kind); return node.get(request); },
+    list(request) { mountFor(request.kind); return node.list(request); },
+    readSecure(request) { mountFor(request.kind); return node.readSecure(request); },
+  } satisfies Pick<HostStorage, "get" | "list" | "readSecure">;
   const store = createScopedStorageReader(reader, { app, ...nodeHostIdentity(app.appId) });
   sessions = createSessionRecoveryInspection(store);
   const sessionWaits = createWaitInspection(sessions, createRegistryReader({ store, kind: "waits" }), current);
   const registries = { memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) };
   const memory = createMemoryRecoveryInspection({ appId: app.appId, access, ...registries });
   const coverage = createMemoryPurgeCoverage(registries);
-  const pending = new Set<Promise<unknown>>();
-  let closing: Promise<void> | undefined;
   const perform = <T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, finalAuthorization = true, verify?: (value: T) => Promise<void>): Promise<T> => {
     const combined = AbortSignal.any([stop.signal, ...(signal === undefined ? [] : [signal])]);
     const promise = (async () => {
@@ -143,15 +174,9 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     async verifyPurgeCoverage(request) { const fixed = snapshot(request);
       return perform(fixed.signal, signal => coverage({ ...fixed, signal }, access), false); },
     async previewAdoptionCleanup(request) { const fixed = snapshot(request); own(fixed); return perform(fixed.signal, signal => memory.cleanup({ ...fixed, signal }), false); },
-    close() {
-      if (!closing) {
-        stop.abort();
-        closing = (async () => { await Promise.allSettled([...pending]); existing.close(); })()
-          .catch(error => { closing = undefined; throw error; });
-      }
-      return closing;
-    },
+    close,
   } satisfies NodeRecoveryInspection);
+  } catch (error) { return closeFailedRecoveryInitialization(error, close); }
 }
 
 
