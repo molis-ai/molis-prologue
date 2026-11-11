@@ -73,13 +73,24 @@ function redactEntry(entry: SessionEntry): SessionEntry {
 }
 
 /**
+ * 记忆召回花了多少毫秒是这台机器这一次的事，不是这一轮的事实：只在实时事件里有，存下来和导出的账不带它，
+ * 否则同样的一轮每次落盘的字节都不同。
+ */
+function withoutMeasuredTime(event: ModelEvent): ModelEvent {
+  if (event.type !== "memory-recalled" || event.retrieval?.cost?.elapsedMs === undefined) return event;
+  const { elapsedMs: _measured, ...cost } = event.retrieval.cost;
+  return { ...event, retrieval: { ...event.retrieval, cost } };
+}
+
+/**
  * 把一本事件账变成能落盘、能读回来的形状。
  *
  * **`Error` 直接 `JSON.stringify` 会变成 `{}`。** `message` 是自有但
  * 不可枚举的属性，序列化时悄悄消失——回放出来的失败事件就只剩
  * `type: "failed"`，说不出为什么失败。所以错误要显式投影。
  */
-export function serializeEvents(events: readonly ModelEvent[]): string {
+export function serializeEvents(given: readonly ModelEvent[]): string {
+  const events = given.map(withoutMeasuredTime);
   return JSON.stringify(hasOriginal(events) ? { formatVersion: 2, events } : events, (_key, value: unknown) => {
     if (value instanceof Error) {
       const held = value as Error & { code?: string; safeMessage?: string; status?: unknown };

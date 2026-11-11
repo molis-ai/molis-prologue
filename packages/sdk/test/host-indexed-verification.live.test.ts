@@ -64,6 +64,23 @@ it("wrong table/kind and changed current bytes fail closed in the same verifier"
   } })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
 });
 
+it("the indexed store names its format version in the file, and any other version is refused without writing", async () => {
+  const options = await ready(), file = join(options.storageRoot, "records.sqlite");
+  const read = new DatabaseSync(file, { readOnly: true });
+  try { expect(read.prepare("PRAGMA user_version").get()?.user_version).toBe(1); } finally { read.close(); }
+  for (const version of [0, 2]) {
+    const db = new DatabaseSync(file); db.exec(`PRAGMA user_version=${version}`); db.close();
+    const before = snapshot(options.storageRoot);
+    await expect(verifyNodeStorageContents(options)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    const opened = (async () => {
+      const runtime = await createRuntime({ app, host: createNodeHost({ storageRoot: options.storageRoot, memoryStorageFormat: "indexed-v1", exclusiveOwner: true }) });
+      try { await runtime.store.list({ kind: "memories" }); } finally { await runtime.shutdown(); }
+    })();
+    await expect(opened).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(snapshot(options.storageRoot)).toEqual(before);
+  }
+});
+
 it("file-layout verification rejects a database or exact sidecar that appears after capture without writing it", async () => {
   for (const suffix of ["", "-journal", "-wal", "-shm"]) {
     const storageRoot = root(), host = createNodeHost({ storageRoot });
@@ -88,7 +105,8 @@ it("file-layout verification rejects a database or exact sidecar that appears af
 
 it.each(["empty", "blob"])("whole-store verification rejects an invalid %s record identity without skipping or coercing it", async shape => {
   const storageRoot = root(), db = new DatabaseSync(join(storageRoot, "records.sqlite"));
-  db.exec("CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id))");
+  // A store of this format in every other respect, so the verifier reaches the record it is about.
+  db.exec("CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id)); PRAGMA user_version=1");
   const envelope = shape === "empty" ? Buffer.from([0])
     : Buffer.from(JSON.stringify({ version: 1, updatedAtMs: 0, metadata: {}, tombstoned: false }));
   db.prepare("INSERT INTO records(kind,id,envelope) VALUES(?,?,?)").run(kind, shape === "empty" ? "" : Buffer.from("a"), envelope);
