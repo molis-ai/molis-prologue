@@ -6857,6 +6857,7 @@ export interface MemoryAuthority {
     readonly readInput?: "frozen";
     authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
     assertCurrent?(requests: readonly MemoryAuthorizationRequest[]): void;
+    authorizeEach?(requests: readonly MemoryAuthorizationRequest[]): Promise<readonly boolean[]>;
     authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
     authorizeManagement?(request: MemoryManagementAuthorizationRequest): Promise<MemoryManagementGrant>;
     authorizeAdoption?(request: MemoryAdoptionAuthorizationRequest): Promise<boolean>;

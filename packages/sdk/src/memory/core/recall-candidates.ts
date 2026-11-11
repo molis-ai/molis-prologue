@@ -74,19 +74,52 @@ export class RecallReader {
       throw error;
     }
   }
-  private async candidate(entry: MemoryEntry, repeat = false): Promise<RecallCandidate | undefined> {
-    if (entry.tombstoned || entry.paused !== undefined || entry.disabled !== undefined || (!repeat && this.seen.has(entry.ref.id))
+  private eligible(entry: MemoryEntry, repeat = false): boolean {
+    return !(entry.tombstoned || entry.paused !== undefined || entry.disabled !== undefined || (!repeat && this.seen.has(entry.ref.id))
       || !matchesFilter(entry, this.query.filter ?? {})
-      || this.query.exclude?.some((one) => one.ref.id === entry.ref.id && one.version === entry.version)) return undefined;
+      || this.query.exclude?.some((one) => one.ref.id === entry.ref.id && one.version === entry.version));
+  }
+  private request(entry: MemoryEntry) {
+    return { action: "read" as const, target: memoryAccessTarget(entry), readMode: this.query.readMode ?? "task" };
+  }
+  private admit(entry: MemoryEntry, policy: ResolvedMemoryReadPolicy | undefined): RecallCandidate | undefined {
+    if (policy === undefined) return undefined;
+    if (!this.seen.has(entry.ref.id)) { this.seen.add(entry.ref.id); this.exposed += 1; }
+    this.cost = { ...this.cost, candidatesExposed: this.exposed };
+    const candidate = { entry, policy };
+    this.obtained.set(entry.ref.id, candidate);
+    return candidate;
+  }
+  private async candidate(entry: MemoryEntry, repeat = false): Promise<RecallCandidate | undefined> {
+    if (!this.eligible(entry, repeat)) return undefined;
     try {
-      const policy = await this.window.authorize(() => this.access.check({ action: "read", target: memoryAccessTarget(entry), readMode: this.query.readMode ?? "task" }));
-      if (policy === undefined) return undefined;
-      if (!this.seen.has(entry.ref.id)) { this.seen.add(entry.ref.id); this.exposed += 1; }
-      this.cost = { ...this.cost, candidatesExposed: this.exposed };
-      const candidate = { entry, policy };
-      this.obtained.set(entry.ref.id, candidate);
-      return candidate;
+      return this.admit(entry, await this.window.authorize(() => this.access.check(this.request(entry))));
     } catch (error) { if (isPrologueError(error) && error.code === "MEMORY_SCOPE_DENIED") return undefined; throw error; }
+  }
+  /**
+   * One scanned page, one Authority call: when the Authority answers each request on its own (`authorizeEach`), every
+   * entry still gets its own local, lifecycle and Authority decision and a refused entry is skipped alone; the grant
+   * keeps one synchronous recheck; if that recheck refuses, the page falls back to one decision per entry. Without it, or
+   * for a page with one eligible entry or a repeated identity, each entry is decided on its own exactly as before.
+   */
+  private async admitPage(entries: readonly MemoryEntry[]): Promise<readonly RecallCandidate[]> {
+    const eligible = entries.filter((entry) => this.eligible(entry));
+    const checkEach = this.access.checkEach;
+    let each: Awaited<ReturnType<NonNullable<MemoryAccess["checkEach"]>>> | undefined;
+    if (checkEach !== undefined && eligible.length > 1 && new Set(eligible.map((entry) => entry.ref.id)).size === eligible.length) {
+      try { each = await this.window.authorize(() => checkEach(eligible.map((entry) => this.request(entry)))); }
+      catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
+    }
+    const out: RecallCandidate[] = [];
+    if (each !== undefined) {
+      for (const [at, entry] of eligible.entries()) {
+        const candidate = each[at] === undefined ? undefined : this.admit(entry, each[at]!.policy);
+        if (candidate !== undefined) out.push(candidate);
+      }
+      return out;
+    }
+    for (const entry of entries) { const candidate = await this.candidate(entry); if (candidate !== undefined) out.push(candidate); }
+    return out;
   }
   async collect(): Promise<readonly RecallCandidate[]> {
     if (this.query.references !== undefined) return this.collectReferences(this.query.references);
@@ -126,13 +159,14 @@ export class RecallReader {
       if (page.exhausted) { this.scopeIndex++; this.cursor = undefined; }
       const observed = page.observation === undefined ? undefined
         : { source: page.observation, held: new Map<string, NonNullable<ReturnType<typeof this.records.held.get>>>(), cost: page.observation.cost };
+      const restored: MemoryEntry[] = [];
       for (const row of page.rows) {
         const decoded = await this.window.run(() => decodeMemoryRow(row, identity));
         const entry = this.records.restore(decoded, row.at);
         if (observed !== undefined) { observed.held.set(entry.ref.id, this.records.held.get(entry.ref.id)!); this.observations.set(entry.ref.id, observed); }
-        const candidate = await this.candidate(entry);
-        if (candidate !== undefined) out.push(candidate);
+        restored.push(entry);
       }
+      out.push(...await this.admitPage(restored));
     }
     if (this.exposed >= this.limits.maxCandidates) this.stopped = "candidate-limit";
     else if (this.scanned >= this.limits.maxScanned) this.stopped = "scan-limit";
