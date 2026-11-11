@@ -74,7 +74,8 @@ function redactEntry(entry: SessionEntry): SessionEntry {
 
 /**
  * 记忆召回花了多少毫秒是这台机器这一次的事，不是这一轮的事实：只在实时事件里有，存下来和导出的账不带它，
- * 否则同样的一轮每次落盘的字节都不同。
+ * 否则同样的一轮每次落盘的字节都不同。存盘（`serializeEvents`）和导出（`buildExport`）都经过这里：
+ * 进程内导出读的是实时形状的缓存，不经过存盘那一步，所以两处各套一次，重启前后导出的字节相同。
  */
 function withoutMeasuredTime(event: ModelEvent): ModelEvent {
   if (event.type !== "memory-recalled" || event.retrieval?.cost?.elapsedMs === undefined) return event;
@@ -152,7 +153,7 @@ export function buildExport(input: {
 }): SessionExport {
   const runs = input.runs.map((run) => ({
     runId: run.runId,
-    events: run.events.map(redactEvent),
+    events: run.events.map(event => redactEvent(withoutMeasuredTime(event))),
   }));
   const body = {
     formatVersion: runs.some(run => hasOriginal(run.events)) ? EXPORT_FORMAT_VERSION : 1,

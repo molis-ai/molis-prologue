@@ -443,7 +443,7 @@ export type ModelEvent =
           directoryEntries: number | "unknown"; directoryEnumerations: number | "unknown";
           directoryTraversal: "full" | "bounded" | "unknown"; metadataReads: number | "unknown"; bodyReads: number | "unknown";
           recordsScanned: number | "unknown"; candidatesExposed: number; complete: boolean;
-          /** Measured on this machine's clock: only the live event carries it; a saved or exported Run leaves it out (`serializeEvents`). */
+          /** Measured on this machine's clock: only the live event carries it; a saved Run (`serializeEvents`) and an exported Session (`buildExport`) leave it out. */
           elapsedMs?: number;
         }>;
       }>;

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ModelEvent } from "../src/index.js";
-import { deserializeEvents, serializeEvents } from "../src/session/core/index.js";
+import { buildExport, deserializeEvents, serializeEvents } from "../src/session/core/index.js";
 
 const cost = { recallerCalls: 0, directoryEntries: 2, directoryEnumerations: 1, directoryTraversal: "bounded" as const, metadataReads: 2,
   bodyReads: 1, recordsScanned: 2, candidatesExposed: 1, complete: true };
@@ -21,4 +21,14 @@ it("every other part of a recall event is saved as it was", () => {
   const event = recalled(1);
   const [back] = deserializeEvents(serializeEvents([event]));
   expect(back).toEqual({ ...event, retrieval: { receiptId: "r1", outcome: "ready", cost } });
+});
+
+it("an export made in the same process leaves it out too, so the package does not depend on a restart", () => {
+  const exported = buildExport({ sessionId: "s1", runs: [{ runId: "r1", events: [recalled(0.44)] }] });
+  const again = buildExport({ sessionId: "s1", runs: [{ runId: "r1", events: [recalled(2.36)] }] });
+  expect(JSON.stringify(exported)).not.toContain("elapsedMs");
+  expect(exported.digest).toBe(again.digest);
+  // After a restart the same Run is read back from disk, which already has no elapsedMs: same package.
+  const restarted = buildExport({ sessionId: "s1", runs: [{ runId: "r1", events: deserializeEvents(serializeEvents([recalled(0.44)])) }] });
+  expect(restarted).toEqual(exported);
 });

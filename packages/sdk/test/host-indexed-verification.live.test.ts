@@ -42,13 +42,15 @@ it("hot journal and unsupported WAL layout are rejected without creating or modi
   await expect(verifyNodeStorageContents(options)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
   expect(snapshot(options.storageRoot)).toEqual(hot);
   const walRoot = root(), db = new DatabaseSync(join(walRoot, "records.sqlite"));
-  db.exec("PRAGMA journal_mode=WAL; CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id))"); db.close();
+  // Version 1 so the only thing wrong is WAL.
+  db.exec("PRAGMA journal_mode=WAL; CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id)); PRAGMA user_version=1"); db.close();
   const wal = snapshot(walRoot);
   await expect(verifyNodeStorageContents({ storageRoot: walRoot, keyRoot: walRoot, assertCurrent: () => {} })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
   expect(snapshot(walRoot)).toEqual(wal);
 });
 it("wrong table/kind and changed current bytes fail closed in the same verifier", async () => {
-  for (const schema of ["CREATE TABLE records(garbage BLOB)", "CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id)); INSERT INTO records VALUES('foreign','a',X'00')"]) {
+  for (const schema of ["CREATE TABLE records(garbage BLOB)", "CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id)); INSERT INTO records VALUES('foreign','a',X'00'); PRAGMA user_version=1"]) {
+    // The second fixture is a current-version file whose only fault is the foreign kind.
     const storageRoot = root(), db = new DatabaseSync(join(storageRoot, "records.sqlite")); db.exec(schema); db.close();
     const before = snapshot(storageRoot);
     await expect(verifyNodeStorageContents({ storageRoot, keyRoot: storageRoot, assertCurrent: () => {} })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });

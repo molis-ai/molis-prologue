@@ -113,9 +113,9 @@ Node 的 beforeNetworkDispatch 可返回本次同步只读来源 fence，所有�
 
 ## 显式 Memory 索引格式（隔离候选）
 
-Node 的 `memoryStorageFormat: "indexed-v1"` 只承接 Memory 装配声明的两个完整 App kind，默认及其它 kind 不变。当前完整字节、private 只读连接、DELETE/EXTRA/secure_delete、未知提交失效和可写重开就绪均为硬合同；没有额外业务恢复账。观察/事务/密钥归 Host，领域权限和 canonical 归原主人。见[本刀合同](../../../../docs/slices/memory-strategy.md#memory-v0-索引存储隔离候选2026-11-05已批准实施定向工程验证通过)。此处为候选合同，不是性能或采用结论。
+Node 的 `memoryStorageFormat: "indexed-v1"` 只承接 Memory 装配声明的两个完整 App kind，默认及其它 kind 不变。库文件写明格式版本 `PRAGMA user_version=1`，其它值（含 0）一律 `STORAGE_RECONCILE_REQUIRED` 拒绝，不兼容、不迁移。当前完整字节、private 只读连接、DELETE/EXTRA/secure_delete、未知提交失效和可写重开就绪均为硬合同；没有额外业务恢复账。观察/事务/密钥归 Host，领域权限和 canonical 归原主人。见[本刀合同](../../../../docs/slices/memory-strategy.md#memory-v0-索引存储隔离候选2026-11-05已批准实施定向工程验证通过)。此处为候选合同，不是性能或采用结论。
 
-原 `verifyNodeStorageContents` 在 App 离线 owner 窗口内以可信原 `keyRoot` 验证文件与索引材料，读取封套并认证，零写，不替 App 授予迁移或删除权限。热 journal、WAL 与错误 schema 拒绝；可写恢复仅属于另行授权的维护或关闭重开主人。
+原 `verifyNodeStorageContents` 在 App 离线 owner 窗口内以可信原 `keyRoot` 验证文件与索引材料，读取封套并认证，零写，不替 App 授予迁移或删除权限。热 journal、WAL、错误 schema 与格式版本不是 1 的库拒绝；可写恢复仅属于另行授权的维护或关闭重开主人。
 
 索引冷恢复后继仅调整实际Memory访问的挂载时点和未知关闭资源的归属，不改变完整字节/权限/零写核验。NodeIndexedRecords保留未确认关闭的唯一原连接，显式close先封业务再实际重试，成功才丢引用；factory、handle.close及整库核验构造/已交接reader清理失败均以NodeRecoveryCloseFailure携非枚举close能力交回App，重试仅收尾同一资源。具体边界见[本刀合同](../../../../docs/slices/memory-strategy.md#mem-40-索引冷恢复采用前置2026-11-05独立后继本地合同)；不增加全局连接表或持久日志，原27文件包没有这些后继收尾能力。
 
