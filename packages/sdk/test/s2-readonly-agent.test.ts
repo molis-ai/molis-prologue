@@ -1,5 +1,3 @@
-import { testNodeHost } from "./support/node-host.js";
-import { createNodeHost } from "../src/node.js";
 import { mkdtempSync, writeFileSync, symlinkSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +9,7 @@ import {
   type Run,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { testNodeHost } from "./support/node-host.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const FIXTURE = fileURLToPath(new URL("./fixtures/s2-project", import.meta.url));
