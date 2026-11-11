@@ -73,9 +73,7 @@ export class NodeStorage extends NodeStorageReader implements HostStorage {
     }
   }
 
-  private write(kind: string, id: string, envelope: StoredEnvelope | Buffer): void {
-    writeFileEnvelope(this.dir(kind), this.file(kind, id), envelope);
-  }
+  private write(kind: string, id: string, envelope: StoredEnvelope | Buffer): void { writeFileEnvelope(this.dir(kind), this.file(kind, id), envelope); }
 
   /** CAS 全段由 exclusive-create 串住，不能把跨进程互斥当成 event loop 串行。 */
   private withWriteClaims<T>(records: readonly { kind: string; id: string }[], work: () => T): T {
