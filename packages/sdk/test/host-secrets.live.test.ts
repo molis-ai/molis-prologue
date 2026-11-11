@@ -1,4 +1,4 @@
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
 import {
@@ -31,7 +31,7 @@ function echoKey(): Promise<{ server: Server; port: number; seen: string[] }> {
 // 真实 Host 证据：真实进程、真实 HTTPS 栈。
 describe("真实 Node Host 的密钥库", () => {
   it("交出去的 SecretIngress 当场被拿空，调用方手里不再留明文", async () => {
-    const runtime = await createRuntime({ app: APP, host: createNodeHost(), require: ["secrets"] });
+    const runtime = await createRuntime({ app: APP, host: testNodeHost(), require: ["secrets"] });
     const secret = ingress(KEY);
     const snapshot = await runtime.credentials.write({ label: "live", secret });
 
@@ -43,7 +43,7 @@ describe("真实 Node Host 的密钥库", () => {
   });
 
   it("查状态能区分 ready 与 missing，两者都不带明文", async () => {
-    const runtime = await createRuntime({ app: APP, host: createNodeHost(), require: ["secrets"] });
+    const runtime = await createRuntime({ app: APP, host: testNodeHost(), require: ["secrets"] });
     const written = await runtime.credentials.write({ label: "live", secret: ingress(KEY) });
     expect((await runtime.credentials.inspect(written.ref, "live" )).state).toBe("ready");
 
@@ -55,7 +55,7 @@ describe("真实 Node Host 的密钥库", () => {
   });
 
   it("一次性许可用过即废：同一次 prepare 派不出第二次，且出网为零", async () => {
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["secrets", "network"], network: { model: true } });
     const written = await runtime.credentials.write({ label: "live", secret: ingress(KEY) });
 
@@ -91,7 +91,7 @@ describe("真实 Node Host 的密钥库", () => {
   });
 
   it("公开错误里不含明文，也不含原始报文", async () => {
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["secrets"], network: { model: true } });
     const written = await runtime.credentials.write({ label: "live", secret: ingress(KEY) });
     let error: PrologueError | undefined;
@@ -127,7 +127,7 @@ describe("真实 Node Host 的密钥库", () => {
    * 判据：两次并发替换都拿**同一个**期望版本，只能成一次。
    */
   it("并发替换按 CAS 收口：两次拿同一个期望版本，只成得了一次", async () => {
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["secrets"] });
     const made = await runtime.credentials.write({ label: "k", secret: ingress("v1") });
 
@@ -154,7 +154,7 @@ describe("真实 Node Host 的密钥库", () => {
   it("许可签发之后轮换钥匙，飞行中那一次带的仍是旧钥匙", async () => {
     const { server, port, seen } = await echoKey();
     try {
-      const host = createNodeHost();
+      const host = testNodeHost();
       const runtime = await createRuntime({
         app: APP,
         host,
@@ -190,7 +190,7 @@ describe("真实 Node Host 的密钥库", () => {
   it("钥匙被销毁之后，已经签发的许可仍然派得出去", async () => {
     const { server, port, seen } = await echoKey();
     try {
-      const host = createNodeHost();
+      const host = testNodeHost();
       const runtime = await createRuntime({
         app: APP,
         host,

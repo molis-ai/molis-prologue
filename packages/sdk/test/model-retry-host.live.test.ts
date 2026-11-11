@@ -1,4 +1,4 @@
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
 import { createRuntime } from "../src/index.js";
@@ -28,7 +28,7 @@ function replying(
 }
 
 async function send(url: string) {
-  const host = createNodeHost();
+  const host = testNodeHost();
   await createRuntime({
     app: APP,
     host,

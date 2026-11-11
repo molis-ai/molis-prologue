@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createRuntime, type PrologueError } from "../src/index.js";
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 import { MINIMAX_IMAGES, MINIMAX_IMAGES_ENDPOINT } from "./fixtures/minimax-images.js";
 
 const APP = { appId: "prologue.image.live", appVersion: "0.1.0" };
@@ -65,7 +65,7 @@ describe.skipIf(KEY === undefined)("真实 provider 上的出图", () => {
   async function ready() {
     const runtime = await createRuntime({
       app: APP,
-      host: createNodeHost({}),
+      host: testNodeHost(),
       network: { model: true },
       imageAdapters: [MINIMAX_IMAGES],
     });

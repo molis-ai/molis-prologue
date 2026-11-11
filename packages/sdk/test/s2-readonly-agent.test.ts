@@ -1,4 +1,3 @@
-import { createNodeHost } from "../src/node.js";
 import { mkdtempSync, writeFileSync, symlinkSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +9,7 @@ import {
   type Run,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { testNodeHost } from "./support/node-host.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const FIXTURE = fileURLToPath(new URL("./fixtures/s2-project", import.meta.url));
@@ -142,7 +142,7 @@ describe("s2 readonly agent", () => {
   });
 
   it("reads and searches a real directory through Node Host", async () => {
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: FIXTURE });
     const listed = await host.listDir({ rootRef: grant.ref, path: "." });
@@ -162,7 +162,7 @@ describe("s2 readonly agent", () => {
     mkdirSync(join(root, "src"));
     writeFileSync(join(root, "src", "login-form.ts"), "export const fields = 2;\n");
     writeFileSync(join(root, "src", "routes.ts"), "import { fields } from './login-form';\n");
-    const runtime = await createRuntime({ app: APP, host: createNodeHost(), network: { model: true }, preset: "local-agent" });
+    const runtime = await createRuntime({ app: APP, host: testNodeHost(), network: { model: true }, preset: "local-agent" });
     try {
       const grant = await runtime.workspace.authorize({ path: root });
       const runner = runtime.createSystemToolRunner(grant.ref);
@@ -186,7 +186,7 @@ describe("s2 readonly agent", () => {
     mkdirSync(join(root, "src"));
     writeFileSync(join(root, "src", "ok.txt"), "ok");
     symlinkSync(join(outside, "secret.txt"), join(root, "link.txt"));
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: root });
     await expect(host.readFile({ rootRef: grant.ref, path: "link.txt" })).rejects.toMatchObject({

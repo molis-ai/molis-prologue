@@ -6,7 +6,7 @@ for (const script of ['public-api.mjs', 'quality-ratchet.mjs', 'check-doc-links.
 run(process.execPath, ['--test', 'scripts/quality-gates.test.mjs']);
 // Stable engineering suite: real disk/process/loopback tests remain required, credentials and interactive desktop are separate.
 run('pnpm', ['exec', 'vitest', 'run',
-  'live-tree', 'public-surface', 'host-contract-shared', 'tauri-contract', 'host-call-sites', 'gate-closers',
+  'live-tree', 'public-surface', 'host-contract-shared', 'tauri-contract', 'host-call-sites', 'gate-closers', 'test-storage-roots',
   'app-data.live', 'runtime-', 'session-', 'effect-', 'taskboard-', 'subagent-', 'input-queue', 'input-board-',
   'ask-user-parked-restart', 'review-resource-recovery', 'packaged-consumer',
 ]);

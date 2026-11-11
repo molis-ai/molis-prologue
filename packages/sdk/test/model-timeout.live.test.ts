@@ -1,4 +1,4 @@
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
 import { createRuntime, type PrologueError } from "../src/index.js";
@@ -51,7 +51,7 @@ async function call(
   port: number,
   timeouts: { timeoutMs: number; idleTimeoutMs?: number; connectTimeoutMs?: number },
 ) {
-  const host = createNodeHost();
+  const host = testNodeHost();
   await createRuntime({
     app: APP,
     host,

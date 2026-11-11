@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 import { createRuntime, type PrologueError } from "../src/index.js";
 
 /** 一张最小的合法 PNG（1×1，透明）。 */
@@ -19,7 +19,7 @@ async function ready() {
   writeFileSync(join(at, "paper.pdf"), "%PDF-1.4\n");
   const runtime = await createRuntime({
     app: { appId: "prologue.harness", appVersion: "0.1.0" },
-    host: createNodeHost(),
+    host: testNodeHost(),
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -123,7 +123,7 @@ describe("按字节读的摘要", () => {
   it("不同 offset 读回来的摘要是同一个", async () => {
     const at = mkdtempSync(join(tmpdir(), "digest-"));
     writeFileSync(join(at, "shot.png"), PNG);
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host,
@@ -145,7 +145,7 @@ describe("按字节读的摘要", () => {
   it("越界读回空，不炸", async () => {
     const at = mkdtempSync(join(tmpdir(), "oob-"));
     writeFileSync(join(at, "shot.png"), PNG);
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host,
@@ -168,7 +168,7 @@ describe("按字节读的摘要", () => {
   it("长度必须是正数", async () => {
     const at = mkdtempSync(join(tmpdir(), "len-"));
     writeFileSync(join(at, "shot.png"), PNG);
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host,
