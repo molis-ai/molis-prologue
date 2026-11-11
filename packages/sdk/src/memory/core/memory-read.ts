@@ -135,6 +135,15 @@ export class MemoryReads {
         const visible: MemoryEntry[] = [];
         const permitted = async (entries: readonly MemoryEntry[]): Promise<readonly MemoryEntry[]> => {
           if (entries.length === 0) return [];
+          // An Authority that answers each request decides the whole page in one call; a refused entry drops alone.
+          // If the combined recheck refuses, the page falls back to the batch and per-entry path below.
+          const checkEach = this.access.checkEach;
+          let each: Awaited<ReturnType<NonNullable<MemoryAccess["checkEach"]>>> | undefined;
+          if (checkEach !== undefined) {
+            try { each = await checkEach(entries.map(request), true); }
+            catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
+          }
+          if (each !== undefined) return entries.filter((_, at) => each![at] !== undefined);
           try { await this.access.checkReadBatch(entries.map(request)); return entries; }
           catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
           const allowed: MemoryEntry[] = [];
