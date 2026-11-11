@@ -1,3 +1,4 @@
+import { testNodeHost } from "./support/node-host.js";
 import { createNodeHost } from "../src/node.js";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,11 +34,11 @@ async function asyncFailure(run: () => Promise<unknown>): Promise<PrologueError>
 // 分册明写「Mock 不能单独证明隔离」，所以这些只能在这里验。
 describe("真实 Node Host 的解析后不再重解析", () => {
   it("能力表把沙箱报成 absent——我们确实没有 OS 级隔离", async () => {
-    const runtime = await createRuntime({ app: APP, host: createNodeHost() });
+    const runtime = await createRuntime({ app: APP, host: testNodeHost() });
     expect(runtime.capabilities.sandbox).toBe("absent");
     // require 它就该失败，而不是先建出 Runtime 再发现没有。
     const error = await asyncFailure(() =>
-      createRuntime({ app: APP, host: createNodeHost(), require: ["sandbox"] }),
+      createRuntime({ app: APP, host: testNodeHost(), require: ["sandbox"] }),
     );
     expect(error.code).toBe("HOST_CAPABILITY_MISSING");
     await runtime.shutdown();
@@ -45,7 +46,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
 
   it("读过的文件被换成指向系统文件的链接后，同一条相对路径必须失败", async () => {
     writeFileSync(join(project, "notes.md"), "project content");
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
 
@@ -71,7 +72,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
      * 不说的话调用方不知道该切多大，只能一次次试。
      */
     writeFileSync(join(project, "big.txt"), "x".repeat(70 * 1024));
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
     const error = await asyncFailure(() => host.readFile({ rootRef: grant.ref, path: "big.txt" }));
@@ -84,7 +85,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
 
   it("根内目录不能当文件读", async () => {
     mkdirSync(join(project, "src"));
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
     const error = await asyncFailure(() => host.readFile({ rootRef: grant.ref, path: "src" }));
@@ -97,7 +98,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
 
   it("指向根外的静态符号链接照旧拒绝，不回退", async () => {
     symlinkSync("/etc/hosts", join(project, "escape.txt"));
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
     const error = await asyncFailure(() => host.readFile({ rootRef: grant.ref, path: "escape.txt" }));
@@ -108,7 +109,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
   it("根内的正常读取不受影响", async () => {
     mkdirSync(join(project, "src"));
     writeFileSync(join(project, "src", "a.ts"), "export const a = 1;\n");
-    const host = createNodeHost();
+    const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
     const read = await host.readFile({ rootRef: grant.ref, path: "src/a.ts" });
@@ -172,7 +173,7 @@ describe("真实 Node Host 的解析后不再重解析", () => {
     const project = mkdtempSync(join(tmpdir(), "prologue-posture-default-"));
     writeFileSync(join(project, "a.txt"), "before\n");
     try {
-      const host = createNodeHost();
+      const host = testNodeHost();
       // 一次 declareSandbox 都没调。
       const grant = await host.authorizeRoot({ path: project });
       let code: string | undefined;

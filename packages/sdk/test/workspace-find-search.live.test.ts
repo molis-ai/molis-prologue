@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 import {
   assertPatternIsSafe,
   createIgnoreRules,
@@ -30,7 +30,7 @@ function project(): string {
 async function reader(ignored = DEFAULT_MODULE_CONFIG.context.ignored) {
   const runtime = await createRuntime({
     app: { appId: "prologue.harness", appVersion: "0.1.0" },
-    host: createNodeHost(),
+    host: testNodeHost(),
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -101,7 +101,7 @@ describe("按名字找文件", () => {
     }
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
-      host: createNodeHost(),
+      host: testNodeHost(),
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
@@ -152,7 +152,7 @@ describe("内容正则检索", () => {
     }
     mkdirSync(join(at, "zz"));
     writeFileSync(join(at, "zz", "target.ts"), "export const needle = 1;\n");
-    const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: createNodeHost(), preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" } });
+    const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: testNodeHost(), preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" } });
     const grant = await runtime.workspace.authorize({ path: at });
     const read = runtime.workspace.reader(grant.ref, createIgnoreRules({ ignored: DEFAULT_MODULE_CONFIG.context.ignored }));
     const deep = await read.search({ query: "needle" });

@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -40,7 +40,7 @@ async function send(
   origin: string,
   extraHeaders: Readonly<Record<string, string>>,
 ): Promise<void> {
-  const host = createNodeHost({});
+  const host = testNodeHost();
   await host.handshake({ app: APP });
   // 本机回环默认是关的，这一条要显式打开。
   await host.allowNetwork({ model: true, web: false, mcp: false, loopback: true } as never);

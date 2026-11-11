@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 import {
   createRuntime,
   instructionLayers,
@@ -28,7 +28,7 @@ afterEach(() => rmSync(project, { recursive: true, force: true }));
 async function ready(): Promise<{ runtime: Runtime; ref: Awaited<ReturnType<Runtime["workspace"]["authorize"]>>["ref"] }> {
   const runtime = await createRuntime({
     app: APP,
-    host: createNodeHost(),
+    host: testNodeHost(),
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -125,7 +125,7 @@ describe("指令按层", () => {
   it("项目未信任时，那些文件**一次都没读过**", async () => {
     // 「读了再丢」和「没读」在结果上一样，在别处不一样：一个未信任的
     // 项目里，读这件事本身就是不该发生的。
-    const host = createNodeHost();
+    const host = testNodeHost();
     const reads: string[] = [];
     const counted = {
       ...host,

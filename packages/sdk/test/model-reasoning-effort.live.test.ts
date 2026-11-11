@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 import { BUILT_IN_ADAPTERS, createRuntime, prepareWire, type ModelParams } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -47,7 +47,7 @@ async function send(
   protocol: "openai-compatible" | "anthropic-compatible",
   params: ModelParams,
 ): Promise<void> {
-  const host = createNodeHost();
+  const host = testNodeHost();
   await createRuntime({
     app: APP,
     host,

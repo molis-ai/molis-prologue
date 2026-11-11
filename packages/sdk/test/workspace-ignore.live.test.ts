@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 import {
   createIgnoreRules,
   createRuntime,
@@ -29,7 +29,7 @@ async function reader(ignored?: readonly string[]) {
   const at = project();
   const runtime = await createRuntime({
     app: { appId: "prologue.harness", appVersion: "0.1.0" },
-    host: createNodeHost(),
+    host: testNodeHost(),
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -121,7 +121,7 @@ describe("授权根上的忽略文件", () => {
     }
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
-      host: createNodeHost(),
+      host: testNodeHost(),
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
@@ -173,7 +173,7 @@ describe("授权根上的忽略文件", () => {
     writeFileSync(join(at, ".gitignore"), "../secrets\n");
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
-      host: createNodeHost(),
+      host: testNodeHost(),
       preset: "local-agent",
       network: { model: true },
     });

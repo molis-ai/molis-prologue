@@ -1,4 +1,4 @@
-import { createNodeHost } from "../src/node.js";
+import { testNodeHost } from "./support/node-host.js";
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
@@ -11,7 +11,7 @@ const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 // 内存假 Host 只能证明状态机；这里证明的是「这台机器上真的如此」。
 describe("真实 Node Host 的握手与时钟", () => {
   it("能力表诚实：有的报 present，没有的报 absent", async () => {
-    const runtime = await createRuntime({ app: APP, host: createNodeHost() });
+    const runtime = await createRuntime({ app: APP, host: testNodeHost() });
     // 没有 OS 级隔离——这是真的没有，而且我们不会假称有。
     expect(runtime.capabilities.sandbox).toBe("absent");
     // 落盘、写文件、跑命令现在都真的有了：能力表跟着实现走，不是写死的。
@@ -26,7 +26,7 @@ describe("真实 Node Host 的握手与时钟", () => {
   it("要沙箱就创建失败——这台 Host 真的没有 OS 隔离", async () => {
     let error: PrologueError | undefined;
     try {
-      await createRuntime({ app: APP, host: createNodeHost(), require: ["sandbox"] });
+      await createRuntime({ app: APP, host: testNodeHost(), require: ["sandbox"] });
     } catch (caught) {
       error = caught as PrologueError;
     }
@@ -35,7 +35,7 @@ describe("真实 Node Host 的握手与时钟", () => {
   });
 
   it("单调钟真的在走，且不是墙钟的复制品", async () => {
-    const runtime = await createRuntime({ app: APP, host: createNodeHost() });
+    const runtime = await createRuntime({ app: APP, host: testNodeHost() });
     const first = await runtime.readClock();
     await new Promise((resolve) => setTimeout(resolve, 25));
     const second = await runtime.readClock();
@@ -51,7 +51,7 @@ describe("真实 Node Host 的握手与时钟", () => {
   });
 
   it("身份由握手派生，App 传不进来", async () => {
-    const runtime = await createRuntime({ app: APP, host: createNodeHost() });
+    const runtime = await createRuntime({ app: APP, host: testNodeHost() });
     expect(runtime.identity.ownerSubjectId.length).toBeGreaterThan(0);
     expect(runtime.identity.runtimeInstanceId).toContain(String(process.pid));
     expect(runtime.identity.app).toEqual(APP);
