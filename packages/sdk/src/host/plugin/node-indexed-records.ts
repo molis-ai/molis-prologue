@@ -7,6 +7,11 @@ import { assertStorageSegment } from "../core/storage-contract.js";
 import { assertStoredEnvelope, type StoredEnvelope } from "./node-storage-reader.js";
 
 const RECORDS_TABLE = "CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id))";
+/**
+ * The format's own version, kept in the file (`PRAGMA user_version`) so whoever holds the file can say what it is without opening it as a store.
+ * It is written in the same transaction that creates the table; any other value, 0 included, is not this format.
+ */
+const INDEXED_FORMAT_VERSION = 1;
 
 const reconcile = () => createPrologueError("STORAGE_RECONCILE_REQUIRED", "The indexed store needs authorized writable reconciliation before further use.");
 const conflict = () => createPrologueError("STORAGE_CONFLICT", "The indexed store identity changed.");
@@ -130,7 +135,8 @@ export class NodeIndexedRecords {
     // Extra triggers, views, collations, UNIQUE constraints or generated columns change target semantics.
     const table = schema.find(row => row.type === "table"), index = schema.find(row => row.type === "index");
     if (mode !== "delete" || schema.length !== 2 || table?.name !== "records" || table.tbl_name !== "records"
-      || table.sql !== RECORDS_TABLE || index?.name !== "sqlite_autoindex_records_1" || index.tbl_name !== "records" || index.sql !== null)
+      || table.sql !== RECORDS_TABLE || index?.name !== "sqlite_autoindex_records_1" || index.tbl_name !== "records" || index.sql !== null
+      || db.prepare("PRAGMA user_version").get()?.user_version !== INDEXED_FORMAT_VERSION)
       throw reconcile();
   }
   private configure(db: DatabaseSync): void {
@@ -243,7 +249,7 @@ export class NodeIndexedRecords {
       db = this.open(false);
       if (this.identity === undefined) {
         this.identity = this.fileIdentity();
-        db.exec(RECORDS_TABLE);
+        db.exec(`BEGIN; ${RECORDS_TABLE}; PRAGMA user_version=${INDEXED_FORMAT_VERSION}; COMMIT`);
       }
       this.configure(db); this.fence(); db.exec("BEGIN IMMEDIATE");
       const held = db;

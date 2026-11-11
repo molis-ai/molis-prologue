@@ -216,7 +216,7 @@ readPlan 在 I/O 前对有限矩阵行与查询分类求交，取可能适用读
 
 maxScanned 约束本次跨所有 scopes 消费的记录槽，maxCandidates 约束暴露给排序器的已授权条目；maxItems/maxChars 约束返回载荷，timeoutMs 约束异步读取窗口。内置关键词与既有 vectorRecall 都只能消费同一已过滤候选集合，向量不能伪造正文或越过当前版本门；不同算法保留各自顺序并轮流取候选，不直接比较不同量纲的分数。当前文件 Host 每页仍会 readdir/排序整个目录，实际目录枚举和读取开销如实累计；这不是索引，也不承诺 maxScanned 限制目录枚举或同步 CPU。
 
-物理成本默认 redacted：directory/metadata/body/recordsScanned 均报 unknown，仅披露授权候选数和耗时；end/scan-limit 同样投影为 unknown 停止原因，避免结合查询上限反推物理槽数。authorizeRecall 明确授予 storageCost:visible 才能报告当前 App 存储工作量（包含其他 scope 的目录枚举）；该诊断权不能由 query/model 取得。异常、取消、超时出口一律隐藏物理成本，不沿用首次许可，也不在关闭窗口外等待补授权。内部预算始终用真实计数，未返回的中断 I/O 成本标 complete:false 和 unknown，不算零。未来 recaller reader 只取得授权条目和本次不透明续页，不取得物理总量或原始 Registry 游标。
+物理成本默认 redacted：directory/metadata/body/recordsScanned 均报 unknown，仅披露授权候选数和耗时；耗时（`elapsedMs`）是这台机器这一次的测量，只在实时事件里，存下的 Run 和导出的 Session 不带它（2026-11-11）；end/scan-limit 同样投影为 unknown 停止原因，避免结合查询上限反推物理槽数。authorizeRecall 明确授予 storageCost:visible 才能报告当前 App 存储工作量（包含其他 scope 的目录枚举）；该诊断权不能由 query/model 取得。异常、取消、超时出口一律隐藏物理成本，不沿用首次许可，也不在关闭窗口外等待补授权。内部预算始终用真实计数，未返回的中断 I/O 成本标 complete:false 和 unknown，不算零。未来 recaller reader 只取得授权条目和本次不透明续页，不取得物理总量或原始 Registry 游标。
 
 读取窗口使用 Host 单调时间、取消信号和有界计时器；一般异步步骤后复核时间，向排序器交付及最终返回前则先检查 deadline，再完成整批授权/生命周期，之后只有同步中断与版本检查，不插入额外 Host 等待。取消/超时竞速覆盖最终授权等待，关闭窗口后丢弃迟到结果，不开始后续读或注入；elapsedMs 是最后已确认的 Host 单调耗时，不能为补齐最终耗时重新打开异步间隙。已经派发的 Host 读取仍可能完成，成本可能未知；同步 OS/CPU 无法被 JavaScript 强行中断。失败与超时不返回部分正文；配置/参数错误和最终撤权/版本冲突仍明确失败，正常空集合有 none 回执。
 
@@ -862,7 +862,7 @@ Agent 保留这个单源 canonical 数据块，但维持 context-data / preserve
 
 复杂度审查：当前必须是 Node Host 内一份普通 `records(kind,id,envelope)` 表及完整主键、完整 AEAD 封套、当前字节观察、原 Registry / Memory 两轮与费用接线、原维护材料返回；不加新模块、槽、全局 cache、业务索引真值或恢复日志。WAL、checkpoint、跨重启混合事务日志、后台恢复和迁移均不做。
 
-- Host 显式选择 `memoryStorageFormat: "indexed-v1"`，Memory 装配经 ScopedStorage 声明且只声明 `memories` / `memory-candidates` 的完整 App kind；其余及默认布局仍逐文件。没有 Memory 操作不创建数据库。Node 24.14 macOS/Linux 为本次目标；不支持的运行时明确不可用，Windows/Tauri 未验证。新格式禁止直接旧 SDK 访问；采用前由受支持旧 App 初始化门拒开，本 SDK 候选不能证明旧二进制都能识别新格式；不转换旧库。
+- Host 显式选择 `memoryStorageFormat: "indexed-v1"`，Memory 装配经 ScopedStorage 声明且只声明 `memories` / `memory-candidates` 的完整 App kind；其余及默认布局仍逐文件。没有 Memory 操作不创建数据库。Node 24.14 macOS/Linux 为本次目标；不支持的运行时明确不可用，Windows/Tauri 未验证。新格式禁止直接旧 SDK 访问；采用前由受支持旧 App 初始化门拒开，本 SDK 候选不能证明旧二进制都能识别新格式；不转换旧库。库文件自带格式版本 `PRAGMA user_version=1`，建库时与表同一事务写入；其它值（含 0）一律 `STORAGE_RECONCILE_REQUIRED` 拒绝，零写，不兼容、不迁移（2026-11-11）。
 - 新观察窄口只交固定地址的当前完整记录/缺失、原页游标与真实成本。每次 capture/refresh 新建 `cache=private` 的只读连接，同步复制完整 BLOB、关闭后才跨 await。只有原 owner/root/DB 身份和逐字节相等才可重用已认证行；不以 version/hash/mtime/change-counter 代替。hot journal / WAL / SHM 普通读和 inspection 零写拒绝。普通页 SQL keyset + LIMIT，不先全取后 slice。
 - 普通 get/list 保留每条 found → 许可 → 当前持久值 → 许可；最多两轮，变化项第二轮必须新 found。list 同阶段可批量，批 false 逐项筛选，末次实际返回全集授权失败整次失败；同步 canonical / Session / 取消门保留。task 仅复核已选固定地址，真实 metadata/body 成本进同一 RecallReader / RecallWindow、不重复发现槽。新发现先有 remaining，foreign/missing/denied 不退款；维护整页/空页/未选成员复核保持。没有新增旧合法数据容量拒绝。
 - 写使用不可调的 DELETE + EXTRA + secure_delete ON 并读回，COMMIT、close、journal 消除和身份/持久确认后才成功。未知 COMMIT、回滚/close/补偿不明报 STORAGE_RECONCILE_REQUIRED 并失效句柄；普通读取不恢复，不凭缓存墓碑成功。现授权 maintenance 或关闭重开的可写 owner 先就绪，再继续原操作；缺席不变成成功回执。
@@ -887,7 +887,7 @@ Agent 保留这个单源 canonical 数据块，但维持 context-data / preserve
 
 普通 callback 失败或明确 unavailable 仅在主端口永久关闭、读取无失败/未结束且共享窗口仍开时备用一次。插件吞读取错误不能抹去失败。总 timeout/cancel、权限/版本/非法输出/Host 时钟存储故障不备用。已取得 canonical 候选在 maxCandidates 内保留。追加扫描许可对本查询同主算法仍可能适用的配方保守取交，false/on 空交集不得借另一行开启；不同算法不交。无法证明追加许可时，无已取候选就原失败零新增 I/O；已有且逐项允许的前缀可 keyword，并明确 algorithm-stop，后续 native 分支也不得重开扫描。这是有界前缀结果，不宣称完整召回。获准追加才沿原游标及剩余额度继续，不重扫/不重领预算；分类各自求许可，任一已启动组不可恢复则整次失败无半份正文。引用/resident 不走备用。排序后仍统一重读、当前 query grant、逐项授权、version 和实际派发门。
 
-`RecallResult.attempts` 有界记录 algorithm/outcome/fallbackFrom/errorCode；by 记录真正命中方式，vectorised 仍表示实际调用。memory-recalled.retrieval 转发安全 attempts 与脱敏 cost，一个 receiptId 串联 Context 与最终发送。主调用已耗读取与 usage 不丢失；失败/中断而未知成本时 complete=false。正常成功的 complete 保留原物理 I/O 完整性语义，未报告 usage 字段仍为未知。硬边界不可配，主策略插件沿原槽，App 配触发，用户界面归 App。
+`RecallResult.attempts` 有界记录 algorithm/outcome/fallbackFrom/errorCode；by 记录真正命中方式，vectorised 仍表示实际调用。memory-recalled.retrieval 转发安全 attempts 与脱敏 cost（cost 里的 elapsedMs 只在实时事件里，存下与导出都不带），一个 receiptId 串联 Context 与最终发送。主调用已耗读取与 usage 不丢失；失败/中断而未知成本时 complete=false。正常成功的 complete 保留原物理 I/O 完整性语义，未报告 usage 字段仍为未知。硬边界不可配，主策略插件沿原槽，App 配触发，用户界面归 App。
 
 正常/失败/取消/恢复验收沿公开 Runtime/NodeHost 的 policy、recaller、bounded-recall 与一份 Context/Agent 文件：缺 vector 正控、默认拒绝、custom 未安装零调用；先读后失败共用游标/额度和旧端口关闭；矩阵求交/否决/冻结；撤权/改版/删除/超时/取消/读取失败吞错或 pending/伪结果不借备用通过。Context 核完整包装 token、同 receiptId、事件成本。原单 worker/no-file-parallelism，原超时断言不放宽；真实打包消费者另行确认。无付费/Full/换 App 包/真实 Home。工程结果不等于 App 采用或 V0 用户验收。
 

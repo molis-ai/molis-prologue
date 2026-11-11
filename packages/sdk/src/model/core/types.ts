@@ -442,7 +442,9 @@ export type ModelEvent =
           recallerCalls: number; recallerUsage?: Readonly<{ inputTokens?: number; outputTokens?: number; cachedInputTokens?: number }>;
           directoryEntries: number | "unknown"; directoryEnumerations: number | "unknown";
           directoryTraversal: "full" | "bounded" | "unknown"; metadataReads: number | "unknown"; bodyReads: number | "unknown";
-          recordsScanned: number | "unknown"; candidatesExposed: number; elapsedMs: number; complete: boolean;
+          recordsScanned: number | "unknown"; candidatesExposed: number; complete: boolean;
+          /** Measured on this machine's clock: only the live event carries it; a saved Run (`serializeEvents`) and an exported Session (`buildExport`) leave it out. */
+          elapsedMs?: number;
         }>;
       }>;
       /** `pinned`：App 点名的那几条；`recall`：Runtime 按这一轮的话自己召回的。 */

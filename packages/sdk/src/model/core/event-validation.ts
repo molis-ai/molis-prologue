@@ -48,7 +48,7 @@ const physicalCount: Check = value => value === "unknown" || natural(value);
 const recallUsage = strictFields({}, { inputTokens: natural, outputTokens: natural, cachedInputTokens: natural });
 const recallCost = strictFields({ recallerCalls: natural, directoryEntries: physicalCount, directoryEnumerations: physicalCount,
   directoryTraversal: oneOf("full", "bounded", "unknown"), metadataReads: physicalCount, bodyReads: physicalCount,
-  recordsScanned: physicalCount, candidatesExposed: natural, elapsedMs: value => number(value) && (value as number) >= 0, complete: boolean }, { recallerUsage: recallUsage });
+  recordsScanned: physicalCount, candidatesExposed: natural, complete: boolean }, { recallerUsage: recallUsage, elapsedMs: value => number(value) && (value as number) >= 0 });
 const payloads = {
   "model-reported": fields({ model: text }),
   "history-projected": (value: unknown) => fields({ sourceRun: ref("run"), omitted: v => Number.isSafeInteger(v) && (v as number) >= 0, reason: oneOf("unattributed-opening") })(value)

@@ -92,7 +92,7 @@ Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按
 
 待定决定无法继续时，`memoryCandidates.reconcileDecision(ref, options)` 使用原目标的同一正式 CAS 封住迟到写入，再按候选原读版本提交 cancelled；不另开写库或历史账。回执分别说明未来提交是否已封住、过去是否确认提交，以及正式目标当前引用。closed 不等于从未写入；已存在或后来编辑的正式记忆保留，由 App 另行决定。存储失联时返回 needs-reconcile，同操作可重启续办。cancelled 不再接受/晋升，显式 purge 才清掉候选正文和旧操作输入。取消凭据只保存无正文身份，旧内容不能阻止清理。正式 shape 7、候选 shape 4 的恢复与旧 writer 拒写见 [决定对账短合同](../../../../docs/slices/memory-strategy.md#s2-决定对账取消待定决定并允许清除候选)；这不宣称完整来源遗忘。
 
-有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 带 receiptId/outcome/安全错误码及有界 attempts、按当前诊断授权脱敏的 cost；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
+有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 带 receiptId/outcome/安全错误码及有界 attempts、按当前诊断授权脱敏的 cost（其中实测耗时 `elapsedMs` 只在实时事件里，存下的 Run 和导出的 Session 不带）；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
 
 停用与恢复切片沿现有修改主人区分 paused（依据待复核）和 disabled（显式停用）；公开命令、shape 6、状态转换与旧 writer 拒绝以 [状态短合同](../../../../docs/slices/memory-strategy.md#s1-停用与恢复独立交付) 为准。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
 
