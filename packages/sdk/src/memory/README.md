@@ -98,6 +98,8 @@ Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按
 
 过期正式条目仍可在获准 management 用途下 pause / disable，沿原 save 授权和 CAS 只减少可用性，原期限保持不变。这个内部状态转换例外不适用于 resume、正文修改、改类或替换；Session、范围、命名空间和当前许可仍须成立，不能借管理停用续期或恢复召回。
 
+同一操作重放 pause / disable 时，Authority 收到的请求与第一次相同：target 是已提交的条目，before 是同一条目在命令期待的版本上、带第一次调用前的 paused / disabled 状态。这两个状态由 lastOperation 的可选 `before` 保存（只在 pause / disable 上出现，别的操作带它、键不对、值不是布尔、pause 前已停用或两项同时为真都拒读）；pause / disable 不改 Authority 看得到的其他字段。没有这一项的旧行照旧不带 before 重放；旧 reader 忽略这一项，也是不带 before 重放，所以不升 shape。App 可以凭 before 判断一次保存是不是在停用。
+
 `renew(ref, expiresAtMs, options)` 是管理者对已到期正式条目的明确续期，沿原版本、操作身份和提交授权只改绝对期限，不恢复 paused/disabled、不重建墓碑，不给普通编辑或候选决定续期许可。新期限及当前保留策略、Session 和 grant 仍须成立；重放不重新计算期限。正式 shape 8 保留原 lastOperation 单条恢复身份，旧 reader 拒绝新形状；不新增迁移账本。期限和本人确认归 App，SDK 不提供默认天数或可关闭的授权门；详细边界见 [明确续期短合同](../../../../docs/slices/memory-strategy.md#s1-到期正式记忆的明确续期)。
 
 `page` 按分类、来源、命名空间和状态查询当前获准条目，返回续页游标；实际读取成本缺省隐藏，只有明确诊断许可时才返回；只有一次从头到尾完成的查询才报告 exact 总量。跨页不承诺一致快照，当前文件 Host 仍会枚举整个目录。`preview` 固定选择的 ref、版本、操作和 operationId；`mutateBatch` 沿同一写主人逐项检查并执行，报告冲突、未执行和需对账结果，不把部分成功伪装成原子批量。

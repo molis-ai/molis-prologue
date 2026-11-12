@@ -61,7 +61,12 @@ export class MemoryMutations {
     const before = memoryAccessTarget(found.entry, found.deletedIdentity);
     const writeMode = found.entry.key !== undefined && ["update", "replace", "setMeta", "renew"].includes(command.kind) ? "replace" as const : undefined;
     if (matches(found)) {
-      const request: MemoryAccessRequest = { action, target: before, ...(writeMode === undefined ? {} : { writeMode }) };
+      // A replayed pause or disable asks the Authority what its first call asked: the committed entry as target, and as before that
+      // entry at the version the command expected with the paused and disabled states its operation recorded. Pause and disable change
+      // nothing else the Authority sees. A row whose operation predates that record replays without before, as it always did.
+      const earlier = deactivating ? found.lastOperation?.before : undefined;
+      const replayed = earlier === undefined ? {} : { before: { ...before, version: options.expectedVersion, ...earlier } };
+      const request: MemoryAccessRequest = { action, target: before, ...replayed, ...(writeMode === undefined ? {} : { writeMode }) };
       if (deactivating) await this.access.checkDeactivation(request); else await this.checkCommitted(request, command.kind);
       if (this.action === "save" && (command.kind === "setMeta" || command.kind === "update"))
         this.records.assertCurrent([{ id: ref.id, version: found.entry.version }]);
@@ -106,7 +111,8 @@ export class MemoryMutations {
     const authorization: MemoryAccessRequest = { action, target: memoryAccessTarget(next, deletedIdentity), before, ...(writeMode === undefined ? {} : { writeMode }) };
     const guard = () => this.access.checkCurrent([authorization], { deactivating, renewing: command.kind === "renew" });
     await guard();
-    const lastOperation = { id: options.operationId, expectedVersion: options.expectedVersion, kind: command.kind, input: normalized };
+    const lastOperation: NonNullable<StoredMemory["lastOperation"]> = { id: options.operationId, expectedVersion: options.expectedVersion, kind: command.kind, input: normalized,
+      ...(deactivating ? { before: { paused: before.paused === true, disabled: before.disabled === true } } : {}) };
     checkMemoryCancellation(options.signal);
     return { found, next, matches, guard, lastOperation, deletedIdentity, action, authorization } as const;
   };

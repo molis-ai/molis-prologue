@@ -258,6 +258,8 @@ export interface StoredMemory {
     readonly expectedVersion: number;
     readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "renew" | "remove" | "purge" | "cancelCandidate";
     readonly input: string;
+    /** Pause and disable only: whether the entry was already paused or disabled, so a replay asks the Authority its first question. */
+    readonly before?: { readonly paused: boolean; readonly disabled: boolean };
   };
 }
 
@@ -454,7 +456,10 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
     || (op.kind === "renew" && (stored.shape < 8 || row.tombstoned))
     || (op.kind === "disable" && stored.shape < 6)
     || (op.kind === "cancelCandidate" && (stored.shape < 7 || (op.expectedVersion === 0 && !row.tombstoned)))
-    || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined || stored.shape < 5)))) {
+    || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined || stored.shape < 5))
+    || (op.before !== undefined && (!["pause", "disable"].includes(op.kind) || op.before === null || typeof op.before !== "object"
+      || Object.keys(op.before).sort().join() !== "disabled,paused" || typeof op.before.paused !== "boolean" || typeof op.before.disabled !== "boolean"
+      || (op.before.disabled && (op.kind === "pause" || op.before.paused)))))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid last operation.");
   }
   if (op?.kind === "renew") {

@@ -165,6 +165,86 @@ describe("memory disable and explicit recovery", () => {
     expect((await task.memory.get(entry.ref))?.text).toBe(entry.text);
   });
 
+  // A replay must ask exactly what its first call asked, whatever the entry's state was before it: the operation keeps that state.
+  it.each([
+    { start: "active", action: "pause", paused: false, disabled: false },
+    { start: "active", action: "disable", paused: false, disabled: false },
+    { start: "paused", action: "pause", paused: true, disabled: false },
+    { start: "paused", action: "disable", paused: true, disabled: false },
+    { start: "disabled", action: "disable", paused: false, disabled: true },
+  ] as const)("MEM-20 a replayed $action of a $start memory asks the Authority its first question, before and after reopening", async ({ start, action, paused, disabled }) => {
+    const asked: MemoryAuthorizationRequest[] = [];
+    const record = async (requests: readonly MemoryAuthorizationRequest[]) => {
+      asked.push(...requests.filter(request => request.action === "save" && request.before !== undefined
+        && (request.target.paused || request.target.disabled) && request.target.version > 1 + (start === "active" ? 0 : 1)));
+      return true;
+    };
+    const first = await ready({ authorize: record });
+    const entry = await first.runtime.memory.write(input());
+    const from = start === "active" ? entry : await first.runtime.memory[start === "paused" ? "pause" : "disable"](entry.ref, "earlier", condition(entry, "earlier"));
+    const stopped = await first.runtime.memory[action](entry.ref, "person opted out", condition(from, "stop"));
+    const original = asked.splice(0);
+    expect(original.length).toBeGreaterThan(0);
+    expect(original[0]!.before).toMatchObject({ version: from.version, paused, disabled });
+    const replayedOn = async (runtime: Runtime) => {
+      expect(await runtime.memory[action](entry.ref, "person opted out", condition(from, "stop"))).toEqual(stopped);
+      const replay = asked.splice(0);
+      expect(replay.length).toBeGreaterThan(0);
+      for (const request of replay) { expect(request.target).toEqual(original[0]!.target); expect(request.before).toEqual(original[0]!.before); }
+    };
+    await replayedOn(first.runtime);
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root, authorize: record });
+    await reopened.runtime.memory.hydrate([OWNER]);
+    await replayedOn(reopened.runtime);
+  });
+
+  it("a stored pause written before operations kept the earlier state replays without before", async () => {
+    const asked: MemoryAuthorizationRequest[] = [];
+    const record = async (requests: readonly MemoryAuthorizationRequest[]) => { asked.push(...requests.filter(request => request.action === "save" && request.target.paused)); return true; };
+    const first = await ready({ authorize: record });
+    const entry = await first.runtime.memory.write(input());
+    const paused = await first.runtime.memory.pause(entry.ref, "review", condition(entry, "pause"));
+    const { record: row, value } = await persisted(first.runtime);
+    expect(value.lastOperation).toMatchObject({ kind: "pause", before: { paused: false, disabled: false } });
+    const { before: _before, ...older } = value.lastOperation;
+    await first.runtime.store.commit({ kind: "memories", id: row.id, expectedVersion: row.version,
+      metadata: row.metadata, secureBody: new TextEncoder().encode(JSON.stringify({ ...value, lastOperation: older })) });
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root, authorize: record });
+    await reopened.runtime.memory.hydrate([OWNER]);
+    asked.length = 0;
+    expect(await reopened.runtime.memory.pause(entry.ref, "review", condition(entry, "pause"))).toEqual(paused);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every(request => request.before === undefined)).toBe(true);
+  });
+
+  // The stored earlier state is read strictly: only on pause or disable, exactly two booleans, and never a state no entry can have.
+  it.each([
+    { name: "the untampered disable after a pause loads", tamper: null },
+    { name: "before on another operation kind", tamper: (op: Record<string, unknown>) => ({ ...op, kind: "update" }) },
+    { name: "an extra key", tamper: (op: Record<string, unknown>) => ({ ...op, before: { paused: true, disabled: false, extra: true } }) },
+    { name: "a missing key", tamper: (op: Record<string, unknown>) => ({ ...op, before: { paused: true } }) },
+    { name: "a value that is not a boolean", tamper: (op: Record<string, unknown>) => ({ ...op, before: { paused: "yes", disabled: false } }) },
+    { name: "before that is not an object", tamper: (op: Record<string, unknown>) => ({ ...op, before: null }) },
+    { name: "a pause recorded as already disabled", tamper: (op: Record<string, unknown>) => ({ ...op, kind: "pause", before: { paused: false, disabled: true } }) },
+    { name: "an entry both paused and disabled", tamper: (op: Record<string, unknown>) => ({ ...op, before: { paused: true, disabled: true } }) },
+  ])("reading a stored disable: $name", async ({ tamper }) => {
+    const first = await ready();
+    const entry = await first.runtime.memory.write(input());
+    const paused = await first.runtime.memory.pause(entry.ref, "review", condition(entry, "pause"));
+    const disabled = await first.runtime.memory.disable(entry.ref, "decision", condition(paused, "disable"));
+    const { record: row, value } = await persisted(first.runtime);
+    expect(value.lastOperation).toMatchObject({ kind: "disable", before: { paused: true, disabled: false } });
+    if (tamper !== null) await first.runtime.store.commit({ kind: "memories", id: row.id, expectedVersion: row.version, metadata: row.metadata,
+      secureBody: new TextEncoder().encode(JSON.stringify({ ...value, lastOperation: tamper(value.lastOperation) })) });
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root });
+    const read = (async () => { await reopened.runtime.memory.hydrate([OWNER]); return reopened.runtime.memory.get(entry.ref); })();
+    if (tamper === null) expect(await read).toEqual(disabled);
+    else await expect(read).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+  });
+
   it("replaces paused with disabled, retains it across edits and keyed replacement, and reopens unchanged", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...input(), mode: "reject", key: KEY, expectedVersion: 0, operationId: "create" });
