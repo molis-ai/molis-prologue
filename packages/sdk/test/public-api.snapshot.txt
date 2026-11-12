@@ -7843,6 +7843,10 @@ export interface StoredMemory {
         readonly expectedVersion: number;
         readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "renew" | "remove" | "purge" | "cancelCandidate";
         readonly input: string;
+        readonly before?: {
+            readonly paused: boolean;
+            readonly disabled: boolean;
+        };
     };
 }
 
