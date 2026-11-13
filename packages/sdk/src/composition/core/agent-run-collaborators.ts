@@ -45,6 +45,7 @@ export function wireRunCollaborators(
     | "effects"
     | "delivery"
     | "buildInvoker"
+    | "sessionPacks"
   >,
   launch: Pick<
     AgentLaunch,
@@ -296,9 +297,17 @@ export function wireRunCollaborators(
     }
     return undefined;
   };
+  /*
+   * An App-tools round hands its children the App's own tools: the pack bound to this session (same pack, same
+   * executors) is bound to the child session too, before the child's run starts. Nothing is re-bound on the parent, and
+   * a round that already holds no pack passes nothing. Workspace rounds do not copy it: a child there is a narrower
+   * worker over the same directory, not a second holder of this round's capability tools.
+   */
+  const bindChildPack = (childSessionId: string): void => {
+    const held = scope.sessionPacks.get(session.ref.id);
+    if (held !== undefined) scope.sessionPacks.set(childSessionId, held);
+  };
   const dispatchChild = (): ReturnType<typeof subagentDispatcher> => {
-    // A rootless run (App tools) builds its tool runner too; a child it cannot have fails when asked for, not before.
-    if (rootRef === undefined) return async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent cannot dispatch tools or subagents."); };
     return subagentDispatcher({
       subagents: runSubagents,
       registry: subagentRegistry,
@@ -357,7 +366,10 @@ export function wireRunCollaborators(
       systemTools,
       frozen,
       config,
-      rootRef,
+      ...(rootRef === undefined ? {
+        bindChildPack,
+        appTools: scope.sessionPacks.get(session.ref.id)?.pack.tools.map(tool => tool.registration.name) ?? [],
+      } : { rootRef }),
       runtime: scope.runtime,
       session,
       start,

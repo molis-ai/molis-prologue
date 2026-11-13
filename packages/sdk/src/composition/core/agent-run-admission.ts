@@ -101,13 +101,20 @@ export function admitAgentStart(
     throw createPrologueError("AGENT_START_INVALID", "Unknown Agent workspace mode.");
   }
   if (appMode) {
+    /*
+     * App tools may hand bounded sub-tasks to children: a child inherits this App's own tools and stays rootless, so
+     * nothing a workspace would grant comes with it. What stays out is exactly what needs a root: a child directory
+     * grant, a required child workspace, and the parent reading one.
+     */
     if (grants !== undefined || rootRef !== undefined || start.rootRef !== undefined || runTool !== undefined ||
-        subagentOptions !== undefined || agent.toolNames === undefined ||
+        agent.toolNames === undefined ||
+        (subagentOptions?.workspaces?.length ?? 0) > 0 || subagentOptions?.requireWorkspace === true ||
+        subagentOptions?.parentReads === true ||
         agent.workingDirectory !== undefined || (agent.skillNames?.length ?? 0) > 0 ||
         (agent.mcpConnections?.length ?? 0) > 0 || (agent.mount?.sources?.length ?? 0) > 0 ||
         (agent.mount?.artifacts?.length ?? 0) > 0 ||
         Object.keys(input_context ?? {}).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails"].includes(key))) {
-      throw createPrologueError("AGENT_START_INVALID", "An App-tools Agent names its tools explicitly and cannot carry a root, runner, subagents, skills, MCP, mounts, or workspace context.");
+      throw createPrologueError("AGENT_START_INVALID", "An App-tools Agent names its tools explicitly and cannot carry a root, runner, child workspaces, skills, MCP, mounts, or workspace context.");
     }
   } else if (noWorkspace) {
     if (grants !== undefined || rootRef !== undefined || start.rootRef !== undefined || runTool !== undefined ||

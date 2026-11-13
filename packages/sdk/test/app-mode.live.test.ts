@@ -94,7 +94,7 @@ it("workspace:app holds a writing pack tool for approval like any other effect",
   } finally { await f.close(); }
 });
 
-it("ATW-05: workspace:app refuses file tools, roots, runners, subagents, skills and workspace context before the network", async () => {
+it("ATW-05: workspace:app refuses file tools, roots, runners, child workspaces, skills and workspace context before the network", async () => {
   const f = await fixture((_body, response) => say(response));
   try {
     const { pack, executors } = businessPack({ lookup: async () => "", save: async () => "" });
@@ -102,8 +102,11 @@ it("ATW-05: workspace:app refuses file tools, roots, runners, subagents, skills 
     const base = { session, workspace: "app" as const, start: f.start(), agent: { idempotencyKey: "r", mode: "build" as const, toolNames: ["lookup"] } };
     for (const change of [
       { agent: { idempotencyKey: "missing" } },
-      ...["read", "write", "run-command", "list", "dispatch-subagent", "session-send"].map(name => ({ agent: { idempotencyKey: name, toolNames: ["lookup", name] } })),
-      { rootRef: { kind: "authorized-root", id: "fake", revision: 1 } }, { runTool: async () => "forbidden" }, { subagents: {} },
+      ...["read", "write", "run-command", "list", "session-send"].map(name => ({ agent: { idempotencyKey: name, toolNames: ["lookup", name] } })),
+      { rootRef: { kind: "authorized-root", id: "fake", revision: 1 } }, { runTool: async () => "forbidden" },
+      // Bounded sub-tasks are allowed (app-mode-subagents.test.ts), a child directory is not: there is no workspace to hand one.
+      { subagents: { workspaces: [{ id: "w", rootRef: { kind: "authorized-root", id: "r", revision: 1 } }] } },
+      { subagents: { requireWorkspace: true } }, { subagents: { parentReads: true } },
       { grants: { toolNames: ["lookup"], paths: ["."] } }, { context: { projectTrusted: true } },
       { agent: { idempotencyKey: "skills", toolNames: ["lookup"], skillNames: ["anything"] } },
       { agent: { idempotencyKey: "directory", toolNames: ["lookup"], workingDirectory: "." } },
@@ -115,7 +118,8 @@ it("ATW-05: workspace:app refuses file tools, roots, runners, subagents, skills 
     await expect(f.runtime.startAgentRun({ ...base, session: bare })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     expect(f.requests).toEqual([]);
     expect(f.workspaceCalls).toEqual([]);
-    expect(APP_MODE_SYSTEM_TOOLS).toEqual(["ask-user", "update-todo", "find-tools", "context-remaining", "acknowledge-inputs", "board-wait"]);
+    expect(APP_MODE_SYSTEM_TOOLS).toEqual(["ask-user", "update-todo", "find-tools", "context-remaining", "acknowledge-inputs", "board-wait",
+      "dispatch-subagent", "await-subagents", "steer-subagent"]);
   } finally { await f.close(); }
 });
 

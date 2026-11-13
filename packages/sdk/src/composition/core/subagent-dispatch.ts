@@ -124,7 +124,22 @@ export function subagentDispatcher(deps: {
   readonly systemTools: readonly SystemToolAvailability[];
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly config: ResolvedConfig;
-  readonly rootRef: ExactRef<"authorized-root">;
+  /**
+   * This run's authorized root. Absent for an App-tools run (`workspace: "app"`): its children are App-tools rounds too
+   * and no workspace, file or command tool exists there in the first place.
+   */
+  readonly rootRef?: ExactRef<"authorized-root">;
+  /**
+   * Bind the dispatching Session's capability pack to a fresh child Session. Given for a rootless (App-tools) parent: the
+   * child keeps the App's own tools, which is what "bounded subagents" means for an Agent that works without a directory.
+   */
+  readonly bindChildPack?: (childSessionId: string) => void;
+  /**
+   * The dispatching Session's own pack tools, for an App-tools run. They are this App's business tools: what a child
+   * handed a sub-task is meant to work with. Workspace rounds leave this out — a child there is a narrower worker over a
+   * directory, not a second holder of the round's capability tools.
+   */
+  readonly appTools?: readonly string[];
   readonly runtime: Runtime;
   readonly session: Session;
   readonly start: Parameters<Runtime["startAgentRun"]>[0]["start"];
@@ -189,13 +204,24 @@ export function subagentDispatcher(deps: {
     const childKey = request.idempotencyKey;
     const key = `${frozen.idempotencyKey}.${childKey}`;
     const parentRun = deps.parentRun();
-    const selected = selectSubagentWorkspace({
-      frozen: deps.workspaces,
-      requested: request.workspace,
-      parentRootRef: rootRef,
-    });
+    /*
+     * A rootless parent has no directory to hand down. Asking for one is an escalation, not a silent fallback: the
+     * child would have to work in a directory this run was never granted.
+     */
+    const selected = rootRef === undefined
+      ? (request.workspace === undefined ? undefined : (() => {
+        throw createPrologueError(
+          "SUBAGENT_ESCALATION",
+          "This App-tools run holds no workspace; a subagent workspace cannot be chosen for it.",
+        );
+      })())
+      : selectSubagentWorkspace({
+        frozen: deps.workspaces,
+        requested: request.workspace,
+        parentRootRef: rootRef,
+      });
     const childRootRef = selected?.rootRef ?? rootRef;
-    const selectedRoot = runtime.workspace.get(childRootRef);
+    const selectedRoot = childRootRef === undefined ? undefined : runtime.workspace.get(childRootRef);
     const claimedWorkspace = selected === undefined ? undefined : publicWorkspaceBinding(selected);
     const childSandbox =
       selected === undefined
@@ -237,9 +263,13 @@ export function subagentDispatcher(deps: {
      * out of its list (a read-only "list", say) no longer makes the whole dispatch fail on the role's ceiling, and the
      * child still never gets a tool its parent does not have.
      */
-    const parentTools = systemTools
-      .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
-      .map((tool) => tool.name);
+    const appTools = deps.appTools ?? [];
+    const parentTools = [
+      ...systemTools
+        .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
+        .map((tool) => tool.name),
+      ...appTools.filter((name) => isToolAllowed(frozen, name)),
+    ];
     // A child holding a step reads and reports on it, as far as this run itself holds those tools (never wider).
     const childBoardTools = BOARD_TOOLS.filter((name) => (parentTools as readonly string[]).includes(name));
     if (placement !== undefined && childBoardTools.length > 0) {
@@ -267,10 +297,14 @@ export function subagentDispatcher(deps: {
         },
       },
       requested: request,
-      host: systemTools
-        .filter((tool) => tool.available)
-        .map((tool) => tool.name),
-      policyAllowed: systemTools.map((tool) => tool.name),
+      host: [
+        ...systemTools
+          .filter((tool) => tool.available)
+          .map((tool) => tool.name),
+        // The App's own pack tools came through this Session's binding, which only holds when every executor is wired.
+        ...appTools,
+      ],
+      policyAllowed: [...systemTools.map((tool) => tool.name), ...appTools],
     });
     if (!existing) {
       subagents.enter();
@@ -341,6 +375,7 @@ export function subagentDispatcher(deps: {
             ...(request.anchor === undefined ? {} : { anchor: request.anchor }),
           });
           childSessionId = child.ref.id;
+          deps.bindChildPack?.(child.ref.id);
           deps.noteChildDepth(child.ref.id);
           if (deps.durable || deps.onStarted !== undefined) {
             deps.holdChildStart?.(child.ref.id);
@@ -427,7 +462,7 @@ export function subagentDispatcher(deps: {
            */
           const childRun = await runtime.startAgentRun({
             session: child,
-            rootRef: childRootRef,
+            ...(childRootRef === undefined ? { workspace: "app" as const } : { rootRef: childRootRef }),
             // The child is bound to its own step: it holds it, reports on it, and its attempt is recorded there.
             collaboration: { board: plan.ref.id, node: step.node },
             start: {

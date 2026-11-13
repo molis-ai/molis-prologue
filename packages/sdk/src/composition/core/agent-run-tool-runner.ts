@@ -356,8 +356,11 @@ export function wireToolRunner(
           });
         },
       },
-      // No root, no child to dispatch: the tool then reports itself unavailable, as for any unwired system tool.
-      ...(rootRef === undefined ? {} : { dispatchSubagent: dispatchChild() }),
+      /*
+       * Every round dispatches, rootless ones included: an App-tools round hands its children the App's own tools and
+       * never a directory, so "no root" no longer means "no child".
+       */
+      dispatchSubagent: dispatchChild(),
       /**
        * 编排入口。**每一个都委托给已有主人**——这一层不另存一份
        * 消息账。操作别人的 Session 要经策略，所以这些工具的
