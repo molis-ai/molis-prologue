@@ -271,6 +271,8 @@ export interface SystemToolInput {
   }) => Promise<string>;
   /** The session this run works in, where one does: what it holds on a task board is "its own". */
   readonly session?: () => ExactRef<"session"> | undefined;
+  /** The Run now executing, where one does: after-write checks record their evidence against it. */
+  readonly run?: () => ExactRef<"run"> | undefined;
   /**
    * The session's background commands: this run's, earlier runs', and its parent's. Not given: a command belongs to
    * the run that started it and nothing else knows it, as before.

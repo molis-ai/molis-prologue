@@ -185,7 +185,7 @@ export function wireToolRunner(
       limits: frozen.limits,
       todo,
       evidence,
-      session: () => session.ref,
+      session: () => session.ref, run: () => runCells.currentRunId === undefined ? undefined : mintRef("run", runCells.currentRunId),
       collaboration: () => runCells.collaboration?.binding,
       background: {
         outlive: runtimeConfig.background.outliveRun,

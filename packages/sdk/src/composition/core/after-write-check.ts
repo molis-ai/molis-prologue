@@ -169,7 +169,14 @@ export async function checkAfterWrite(
 ): Promise<string> {
   const { input, mutatorOf } = tool;
   const notChecked = (why: string) => `not checked: ${why}`;
-  const about: AfterWriteCheckAbout = { operationKey, ...(call.callId === undefined ? {} : { writeCallId: call.callId }) };
+  const sessionRef = tool.input.session?.();
+  const runRef = tool.input.run?.();
+  const about: AfterWriteCheckAbout = {
+    operationKey,
+    ...(call.callId === undefined ? {} : { writeCallId: call.callId }),
+    ...(sessionRef === undefined ? {} : { session: sessionRef }),
+    ...(runRef === undefined ? {} : { run: runRef }),
+  };
   const asked = await askChecker(check, path, about);
   if ("unchecked" in asked) return notChecked(asked.unchecked);
   const read = readCheckAnswer(asked.answer, check.maxTimeoutMs);

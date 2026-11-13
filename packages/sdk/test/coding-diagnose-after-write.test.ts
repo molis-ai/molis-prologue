@@ -197,7 +197,7 @@ async function startWrite(input: {
   const observation = () => (seen.find((one) => one.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }>).text;
   const receipts = () => seen.filter((one): one is Extract<ModelEvent, { type: "command-receipt" }> => one.type === "command-receipt");
   const onDisk = async () => (await host.readFile({ rootRef: grant.ref, path: "src/new.ts" })).text;
-  return { runtime, run, seen, ended, until, asked, inputs, processes, cancels, observation, receipts, onDisk, evidence, releaseWrite, writing: () => writing };
+  return { runtime, session, run, seen, ended, until, asked, inputs, processes, cancels, observation, receipts, onDisk, evidence, releaseWrite, writing: () => writing };
 }
 
 /** 一份 JSON 资源。 */
@@ -678,7 +678,8 @@ describe("写后检查的身份：执行器拿到的、审查卡上的、回执�
     expect(review.kind).toBe(WORKSPACE_COMMAND_KIND);
     expect(started.inputs).toHaveLength(1);
     const given = started.inputs[0]!.afterWriteCheck;
-    expect(given).toEqual({ operationKey: review.operationKey, writeCallId: "c1" });
+    // The check names its own session and Run, so an App records the checker against the run that wrote.
+    expect(given).toEqual({ operationKey: review.operationKey, writeCallId: "c1", session: started.session.ref, run: started.run.ref });
     expect(isAfterWriteCheckOperationKey(given?.operationKey)).toBe(true);
     await started.runtime.effects.pendings.answer(awaiting.pendingRef, { kind: "effect-approval", answer: "allow" }, await started.runtime.readClock());
     expect((await started.ended).type).toBe("completed");
