@@ -2,6 +2,12 @@ export {
   createSkillRegistry,
   type Skill,
   type SkillCatalogEntry,
+  type SkillFound,
+  type SkillPart,
+  type SkillReadResult,
+  type SkillRouterInput,
+  type SkillRouterResult,
+  type SkillSelection,
   type SkillManifest,
   type SkillRegistry,
   type SkillShape,
@@ -22,6 +28,7 @@ export {
   type SkillIntent,
   type SkillInvocationMode,
   type SkillReceipt,
+  type SkillInvocationSource,
 } from "../core/index.js";
 export { fillSkillBody, MAX_SKILL_BODY_CHARS } from "../core/index.js";
 export {

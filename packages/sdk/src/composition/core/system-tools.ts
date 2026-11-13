@@ -70,6 +70,10 @@ export function createSystemToolRunner(input: SystemToolInput): ToolRunner {
         return collaboration.steerSubagent(call);
       case "invoke-skill":
         return agent.invokeSkill(call);
+      case "find-skills":
+        return agent.findSkills(call);
+      case "read-skill":
+        return agent.readSkill(call);
       case "hand-off":
         return agent.handOff(call);
       case "run-script":

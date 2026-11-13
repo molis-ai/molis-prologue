@@ -12,7 +12,7 @@ import type { UiControl } from "../../ui-control/core/index.js";
 import type { CodeRun, CodeScript, ToolAbort, ToolRunner } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator, WorkspaceReader } from "../../workspace/core/index.js";
 import type { PendingLedger, PendingQuestionType } from "../../effect-policy/core/index.js";
-import type { SkillInvocationMode, SkillReceipt } from "../../skill/core/index.js";
+import type { SkillFound, SkillInvocationMode, SkillReadResult, SkillReceipt, SkillInvocationSource } from "../../skill/core/index.js";
 import type {
   BackgroundTask,
   BackgroundWaitOutcome,
@@ -323,7 +323,26 @@ export interface SystemToolInput {
     readonly skill: string;
     readonly parameters: Readonly<Record<string, unknown>>;
     readonly mode: SkillInvocationMode;
+    /** 谁点的；工具调用缺省是模型自己。 */
+    readonly source?: SkillInvocationSource;
+    /** 选择器给的原文理由：回执要带得出来（SKL-07）。 */
+    readonly selectionReason?: string;
   }) => Promise<SkillReceipt>;
+  /**
+   * 只按元数据找 Skill。
+   *
+   * 不给就是不提供这一项（工具报不可用），不退回「拿 invoke-skill 兼任搜索」
+   * ——那会把正文带进目录。
+   */
+  readonly findSkills?: (input: {
+    readonly query?: string;
+    readonly limit?: number;
+  }) => Promise<readonly SkillFound[]>;
+  /** 按需读一段：正文，或某一份参考/脚本。**只读，按精确版本。** */
+  readonly readSkill?: (input: {
+    readonly skill: string;
+    readonly part?: string;
+  }) => Promise<SkillReadResult>;
   /**
    * 换个角色接着跑。
    *

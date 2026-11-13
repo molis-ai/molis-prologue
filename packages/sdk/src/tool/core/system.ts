@@ -99,6 +99,10 @@ export const SYSTEM_TOOL_NAMES = [
   // 它自己**永远带着 schema**：一个要先搜一次才知道怎么搜的搜索入口
   // 是个死结。
   "find-tools",
+  // Skill 的两件只读入口。**元数据与正文分开**：找的时候不把正文带进
+  // 上下文，读的时候才按精确版本取一小段。
+  "find-skills",
+  "read-skill",
   /*
    * 不等它做完的那条路。
    *
@@ -1410,6 +1414,42 @@ const BLUEPRINTS: readonly Blueprint[] = [
      */
     effectKind: "safe-read",
     needs: undefined,
+  },
+  {
+    name: "find-skills",
+    description:
+      "List the skills this run may use, by metadata only: id, version, what each is for, when to use it, " +
+      "and the tools it would use. The body is not included — read it with read-skill or run it with " +
+      "invoke-skill. Nothing listed here widens this run's permissions.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Words from the task. Omit to list the skills this run may use." },
+        limit: { type: "integer", description: "At most how many to list. Default 8, at most 32." },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    // 只读目录：不出网、不碰盘、不展开正文。
+    effectKind: "safe-read",
+    needs: "agent",
+  },
+  {
+    name: "read-skill",
+    description:
+      "Read one part of a registered skill at an exact version: its body, or one of its own references or " +
+      'scripts (part: "reference:<path>" or "script:<path>"). Only paths that skill registered can be read.',
+    parameters: {
+      type: "object",
+      properties: {
+        skill: { type: "string", description: "Exact skill reference, as id@version." },
+        part: { type: "string", description: "Omit for the body, or name one registered resource." },
+      },
+      required: ["skill"],
+      additionalProperties: false,
+    },
+    effectKind: "safe-read",
+    needs: "agent",
   },
   {
     name: "start-command",

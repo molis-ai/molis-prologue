@@ -505,6 +505,57 @@ export function wireToolRunner(
           // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
           now: async () => (await scope.runtime.readClock()).monotonicMs,
         }),
+      /*
+       * 只按元数据找、按精确版本读。两件都**只读**：找不展开正文，读不
+       * 扩权，也都不碰盘和网。名单外的 Skill 和 `invoke-skill` 用同一道
+       * 边界：这一跑点了名单就只有名单里的。
+       */
+      findSkills: async (request) => {
+        const { entries } = skillSnapshot.catalog({ capabilities: systemTools.filter((tool) => tool.available).map((tool) => tool.name) });
+        const onList = frozen.skillNames === undefined ? entries : entries.filter((entry) => (frozen.skillNames as readonly string[]).includes(entry.id));
+        const limit = Math.min(32, Math.max(1, Math.trunc(request.limit ?? 8)));
+        const query = request.query?.trim().toLowerCase();
+        const words = query === undefined ? [] : query.split(/\s+/).filter((word) => word.length > 0);
+        const hit = (entry: (typeof onList)[number]): string | undefined => {
+          if (words.length === 0) return "no query: every skill this run may use";
+          const haystack = [entry.id, entry.label, entry.description ?? "", ...(entry.whenToUse ?? []), ...(entry.appliesTo ?? [])].join(" ").toLowerCase();
+          if (!words.every((word) => haystack.includes(word))) return undefined;
+          const conditions = [...(entry.whenToUse ?? []), ...(entry.appliesTo ?? [])].filter((condition) => words.some((word) => condition.toLowerCase().includes(word)));
+          return conditions.length === 0 ? `matches "${request.query ?? ""}"` : `matches ${conditions.map((one) => `"${one}"`).join(", ")}`;
+        };
+        const found = [];
+        for (const entry of onList) {
+          const reason = hit(entry);
+          if (reason === undefined) continue;
+          found.push({ id: entry.id, version: entry.version, label: entry.label,
+            ...(entry.description === undefined ? {} : { description: entry.description }),
+            ...(entry.whenToUse === undefined ? {} : { whenToUse: entry.whenToUse }),
+            ...(entry.whenNotToUse === undefined ? {} : { whenNotToUse: entry.whenNotToUse }),
+            ...(entry.appliesTo === undefined ? {} : { appliesTo: entry.appliesTo }),
+            tools: entry.tools, reason });
+        }
+        return found.slice(0, limit);
+      },
+      readSkill: async (request) => {
+        const [id, version] = request.skill.split("@");
+        if (id === undefined || version === undefined) {
+          throw createPrologueError("SKILL_VERSION_REQUIRED", 'A skill reference must be exact, as "id@version"; there is no "latest by name".');
+        }
+        if (frozen.skillNames !== undefined && !(frozen.skillNames as readonly string[]).includes(id)) {
+          throw createPrologueError("AGENT_START_WIDENS_ACCESS", `This run may only invoke ${frozen.skillNames.join(", ")}; "${id}" is not on its list.`);
+        }
+        const part = request.part === undefined
+          ? { kind: "body" as const }
+          : (() => {
+            const [kind, ...rest] = request.part.split(":");
+            const path = rest.join(":");
+            if ((kind !== "reference" && kind !== "script") || path.length === 0) {
+              throw createPrologueError("SKILL_RESOURCE_PATH_INVALID", 'part must be "reference:<path>" or "script:<path>", or omitted for the body.');
+            }
+            return { kind: "resource" as const, path };
+          })();
+        return skillSnapshot.read({ ref: mintRef("skill", `${id}@${version}`), part });
+      },
       invokeSkill: skillInvoker({
         skills: skillSnapshot,
         assertRootTrusted: (ref, what) => workspace.assertTrusted(ref, what),

@@ -539,6 +539,11 @@ export function skillInvoker(deps: {
          * 停在第二步就说停在第二步——报一句「做完了」会让模型照着一个
          * 没发生的结果往下干，而前面那两步的副作用是真的。
          */
+        version: manifest.version,
+        source: request.source ?? "model",
+        status: done.state === "succeeded" ? "succeeded" : "failed",
+        ...(request.selectionReason === undefined ? {} : { selectionReason: request.selectionReason }),
+        usage: { toolCalls: done.steps.length },
         summary:
           done.state === "succeeded"
             ? lines.join("\n")
@@ -564,7 +569,11 @@ export function skillInvoker(deps: {
        */
       return {
         skillRef: intent.skillRef,
+        version: manifest.version,
         mode: intent.mode,
+        source: request.source ?? "model",
+        status: "succeeded",
+        ...(request.selectionReason === undefined ? {} : { selectionReason: request.selectionReason }),
         summary: filled,
         refs: [],
       };
@@ -591,7 +600,12 @@ export function skillInvoker(deps: {
     const report = dispatched.report;
     return {
       skillRef: intent.skillRef,
+      version: manifest.version,
       mode: intent.mode,
+      source: request.source ?? "model",
+      // 还在跑：这一份回执说的是「派出去了」，不是「做完了」。
+      status: report === undefined ? "succeeded" : report.state === "completed" ? "succeeded" : "failed",
+      ...(request.selectionReason === undefined ? {} : { selectionReason: request.selectionReason }),
       summary:
         report === undefined
           ? `that skill is running as ${dispatched.handle.ref.id}`
