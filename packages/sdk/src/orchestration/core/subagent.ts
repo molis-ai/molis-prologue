@@ -271,6 +271,24 @@ export interface SubagentHandle {
    * **给受信 App 精确回收来源**；模型侧事件和工具结果只带 `id`。
    */
   readonly workspace?: SubagentWorkspaceBinding;
+  /**
+   * 这一次派出求交之后的工具名单。**继续这个子代理时用它求交**——续跑
+   * 不能比原来宽。旧行没有这一段；那些不能续跑，续的时候明确拒绝。
+   */
+  readonly tools?: readonly string[];
+  /**
+   * 它工作的目录根。没有就是 App 模式（不带目录）。
+   *
+   * 续跑按它起——**不重新选根**，也不因为续跑换到别处。
+   */
+  readonly root?: ExactRef<"authorized-root">;
+  /**
+   * 这个子任务跑过的每一跑，第一项是派出那一次。
+   *
+   * 续跑**记成同一子任务的新尝试**：`run` 指向最新那一跑，旧结果仍留在
+   * 各自的 Run 里，不覆盖。
+   */
+  readonly attempts?: readonly ExactRef<"run">[];
   readonly state: SubagentState;
   readonly startedAtMs: number;
 }
@@ -409,6 +427,10 @@ export interface SubagentRegistry {
        * 已分配根被另一个活跃孩子占着则当场拒，不进 make。
        */
       readonly workspace?: SubagentWorkspaceBinding;
+      /** 求交之后的工具名单，随这一条登记落下；续跑按它收窄。 */
+      readonly tools?: readonly string[];
+      /** 它工作的目录根；不给就是 App 模式。续跑按它起。 */
+      readonly root?: ExactRef<"authorized-root">;
       /**
        * 这个孩子的直接父亲还活着时，标它的 control。登记表只存回调，
        * 用来沿原始关系通知还没终态的祖先；不另建关系账。
@@ -447,6 +469,15 @@ export interface SubagentRegistry {
   flush(): Promise<void>;
   list(): readonly SubagentHandle[];
   get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
+  /**
+   * 续跑：**记成同一子任务的新尝试**。
+   *
+   * 只改登记表这一条：状态回到 running、`run` 指到最新那一跑、`attempts`
+   * 追加一项。旧的 Run 与它的结果原样留着——续跑不是覆盖。
+   */
+  recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">): void;
+  /** 续跑那一跑走到终态：记下这一次的结果，登记表回到终态。 */
+  recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
   /**
    * 这一个的结果。**走到终态才给**，已经结束的立刻就给。
    *
@@ -542,6 +573,11 @@ function storedOf(handle: SubagentHandle, report?: SubagentReport): StoredSubage
           characterId: handle.character.id,
           characterRevision: handle.character.revision,
         }),
+    ...(handle.tools === undefined ? {} : { tools: [...handle.tools] }),
+    ...(handle.root === undefined
+      ? {}
+      : { rootId: handle.root.id, rootRevision: handle.root.revision }),
+    ...(handle.attempts === undefined ? {} : { attempts: handle.attempts.map((one) => ({ id: one.id, revision: one.revision })) }),
     ...(handle.workspace === undefined
       ? {}
       : {
@@ -807,6 +843,30 @@ export function createSubagentRegistry(input: {
   };
 
   return {
+    recordAttempt(ref, run) {
+      const entry = byRef.get(ref.id);
+      if (entry === undefined) {
+        throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${ref.id}" is not registered.`);
+      }
+      const before = entry.handle;
+      entry.handle = Object.freeze({
+        ...before,
+        run,
+        attempts: Object.freeze([...(before.attempts ?? [before.run]), run]),
+        state: "running" as const,
+      });
+      entry.report = undefined;
+      entry.live = true;
+      if (entry.durable && !entry.abandoned) void queueSave(entry).catch(() => undefined);
+    },
+    recordContinuationEnd(ref, report) {
+      const entry = byRef.get(ref.id);
+      if (entry === undefined) return;
+      entry.report = report;
+      entry.live = false;
+      refreshCurrentProjection();
+      if (entry.durable && !entry.abandoned) void queueSave(entry).catch(() => undefined);
+    },
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
       return byKey.has(scoped) || claiming.has(scoped);
@@ -835,7 +895,7 @@ export function createSubagentRegistry(input: {
     },
 
     async claim(
-      { key, parent, parentSession, parentRun, childKey, durable, workspace, onParentUncertain },
+      { key, parent, parentSession, parentRun, childKey, durable, workspace, tools, root, onParentUncertain },
       make,
     ): Promise<SubagentHandle> {
       const scoped = identityKey(
@@ -913,6 +973,9 @@ export function createSubagentRegistry(input: {
             run: made.run,
             ...(made.character === undefined ? {} : { character: made.character }),
             ...(boundWorkspace === undefined ? {} : { workspace: boundWorkspace }),
+            ...(tools === undefined ? {} : { tools: Object.freeze([...tools]) }),
+            ...(root === undefined ? {} : { root: Object.freeze({ ...root }) }),
+            attempts: Object.freeze([made.run]),
             state: "running" as const,
             startedAtMs: startedAtMs,
           }),

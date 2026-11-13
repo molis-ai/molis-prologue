@@ -366,10 +366,15 @@ export function wireRunCollaborators(
       systemTools,
       frozen,
       config,
-      ...(rootRef === undefined ? {
-        bindChildPack,
-        appTools: scope.sessionPacks.get(session.ref.id)?.pack.tools.map(tool => tool.registration.name) ?? [],
-      } : { rootRef }),
+      /*
+       * A child keeps this Session's pack — the executors included — so the after-write check the round declares runs
+       * on its writes too (K-1/BL-302), and an App-tools child keeps the App's own tools. What it may *call* is still
+       * `effective.tools`; a bound pack adds no tool name to the child's list.
+       */
+      bindChildPack,
+      ...(rootRef === undefined
+        ? { appTools: scope.sessionPacks.get(session.ref.id)?.pack.tools.map(tool => tool.registration.name) ?? [] }
+        : { rootRef }),
       runtime: scope.runtime,
       session,
       start,

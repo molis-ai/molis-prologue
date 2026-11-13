@@ -360,6 +360,9 @@ export function subagentDispatcher(deps: {
           parentSession: session.ref,
           parentRun,
           durable: deps.durable,
+          // 求交之后的那份名单随登记落下：续跑只能按它收窄，不能比原来宽。
+          tools: Object.freeze([...effective.tools]),
+          ...(childRootRef === undefined ? {} : { root: childRootRef }),
           ...(claimedWorkspace === undefined ? {} : { workspace: claimedWorkspace }),
           ...(deps.notifyParentUncertain === undefined
             ? {}

@@ -368,6 +368,18 @@ export interface Runtime {
      * 是终态。
      */
     cancel(ref: ExactRef<"subagent">): Promise<void>;
+    /**
+     * 继续一个已经结束的子代理：**同一子任务的新尝试**。
+     *
+     * 权限沿用原来收窄的那一份：请求的工具名单必须是它的子集，比它宽
+     * 当场拒（`SUBAGENT_ESCALATION`），不静默收窄。它仍在跑、或那一条
+     * 登记没有留下原来的名单，也拒。旧结果留在各自那一跑里，不覆盖。
+     */
+    continue(input: {
+      readonly child: ExactRef<"subagent">;
+      readonly start: StartRunInput;
+      readonly agent: AgentStartInput;
+    }): Promise<{ readonly run: Run; readonly control: AgentControl }>;
   };
   /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */
   readonly memory: MemoryStore;
