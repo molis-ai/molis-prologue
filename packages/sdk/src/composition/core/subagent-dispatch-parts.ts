@@ -88,12 +88,18 @@ export function childEnvelope(input: {
     ...input.systemTools.filter((tool) => tool.available && isToolAllowed(input.frozen, tool.name)).map((tool) => tool.name),
     ...input.appTools.filter((name) => isToolAllowed(input.frozen, name)),
   ];
-  // A child holding a step reads and reports on it, as far as this run itself holds those tools (never wider):
-  // planning and revising stay with the dispatcher.
-  const childBoardTools = BOARD_TOOL_NAMES.filter((name) => name === "board-read" || name === "board-report")
-    .filter((name) => (parentTools as readonly string[]).includes(name));
-  if (input.hasPlacement && childBoardTools.length > 0) {
-    request = { ...request, tools: [...new Set([...request.tools, ...childBoardTools])] as typeof request.tools };
+  /*
+   * A child bound to a step gets the two board tools for **that step**, from the dispatcher, even when the App's own
+   * tool list does not name them: reading its step and reporting on it is how the step comes back, and neither tool
+   * touches a directory. Planning and revising stay with the dispatcher (`BOARD_TOOL_NAMES` minus these two).
+   */
+  const stepBoardTools = input.hasPlacement
+    ? BOARD_TOOL_NAMES.filter((name) => name === "board-read" || name === "board-report")
+      .filter((name) => input.systemTools.some((tool) => tool.name === name && tool.available))
+    : [];
+  const childBoardTools = stepBoardTools;
+  if (stepBoardTools.length > 0) {
+    request = { ...request, tools: [...new Set([...request.tools, ...stepBoardTools])] as typeof request.tools };
   }
   const roleTools = input.roleTools.filter((name) => (parentTools as readonly string[]).includes(name));
   if (roleTools.some((name) => !(request.tools as readonly string[]).includes(name))) {
@@ -102,7 +108,8 @@ export function childEnvelope(input: {
   const effective = intersectPermissions({
     parent: {
       // 父亲的有效名单 = 本 Run **真正开着**的那些：装配了、而且没被开始输入收窄掉。不是闭集全体。
-      tools: parentTools,
+      // 孩子自己那一步的两件 board 工具由派发者给：父名单里没有也照样进孩子的交（见上）。
+      tools: [...new Set([...parentTools, ...stepBoardTools])],
       network: { model: input.frozen.network.model === true, web: input.frozen.network.web === true },
     },
     requested: request,

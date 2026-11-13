@@ -13,6 +13,21 @@ import type { Run, SessionOpeningReader } from "../../session/core/index.js";
 
 const SANDBOX_RANK: Readonly<Record<string, number>> = { "read-only": 0, "workspace-write": 1, "danger-full-access": 2 };
 
+/*
+ * A continuation's check and its start are separated by awaits (`sessions.open`, `startAgentRun`). Two concurrent
+ * calls would both pass the "not running" check and start two attempts, the second overwriting the first's registration.
+ * This claim is synchronously taken and released in a finally; it is per registry instance, so two runtimes cannot
+ * collide on a child id.
+ */
+const inFlight = new WeakMap<SubagentRegistry, Set<string>>();
+function claimContinuation(registry: SubagentRegistry, child: ExactRef<"subagent">): () => void {
+  const held = inFlight.get(registry) ?? new Set<string>();
+  inFlight.set(registry, held);
+  if (held.has(child.id)) throw createPrologueError("SUBAGENT_STILL_RUNNING", `Subagent "${child.id}" is already being continued; wait for that attempt to start.`);
+  held.add(child.id);
+  return () => { held.delete(child.id); };
+}
+
 const isReadOnlyMode = (mode: string): boolean => mode === "plan" || mode === "ask";
 
 /** A continuation may keep the recorded mode or move to a read-only one; it must never move to a wider mode. */
@@ -99,62 +114,67 @@ export async function continueSubagent(input: {
     throw createPrologueError("AGENT_START_INVALID", "A caller opening reader requires session history.");
   }
   const agent = narrowAgent(input.agent, handle);
-  const session = await input.runtime.sessions.open(handle.session);
-  if (session === undefined) {
-    throw createPrologueError("SESSION_NOT_ACTIVE", "That subagent's session is not available; nothing was started.");
-  }
-  const started = await input.runtime.startAgentRun({
-    session,
-    ...(handle.root === undefined ? { workspace: "app" as const } : { rootRef: handle.root }),
-    ...(input.history === undefined ? {} : { history: input.history }),
-    ...(input.readOpening === undefined ? {} : { readOpening: input.readOpening }),
-    start: input.start,
-    agent: {
-      ...agent,
-      ...(handle.character === undefined ? {} : { characterRef: handle.character }),
-    },
-  });
-  /*
-   * Bind the new attempt to the registry before its first turn: the live control plane (cancel, steer, wait) follows
-   * this run, not the one that just finished.
-   */
-  let settleReport!: (report: SubagentReport) => void;
-  const settled = new Promise<SubagentReport>((resolve) => { settleReport = resolve; });
-  void settled.catch(() => undefined);
-  const controls: SubagentControls = {
-    settled,
-    cancel: () => started.run.cancel(),
-    steer: (text, interrupt) => started.control.steer({ text, interrupt, source: "peer" }),
-  };
+  const release = claimContinuation(input.registry, input.child);
   try {
-    input.registry.recordAttempt(input.child, started.run.ref, controls);
-  } catch (error) {
-    await started.run.cancel().catch(() => undefined);
-    throw error;
-  }
-  /*
-   * 这一跑收工时把登记表带回终态：续跑也是同一个子任务的一次尝试，它的
-   * 结果同样要落得下。正文只留最后一段助手发言——和派出的回报同一条口径。
-   */
-  let summary = "";
-  started.run.subscribe((event) => {
-    if (event.type === "tool-call") summary = "";
-    else if (event.type === "text-delta") summary += event.text;
-    else if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-      const report = assertReportIsBounded(
-        {
-          sessionRef: handle.session,
-          state: event.type,
-          summary: summary.trim().length > 0 ? summary.trim().slice(0, input.maxReportSummaryChars) : `the subagent ended as ${event.type} without saying anything`,
-          refs: [],
-          terminal: true,
-          ...(event.type === "failed" ? { error: { code: event.error.code } } : {}),
-        },
-        input.maxReportSummaryChars,
-      );
-      input.registry.recordContinuationEnd(input.child, report);
-      settleReport(report);
+    const session = await input.runtime.sessions.open(handle.session);
+    if (session === undefined) {
+      throw createPrologueError("SESSION_NOT_ACTIVE", "That subagent's session is not available; nothing was started.");
     }
-  });
-  return { run: started.run, control: started.control };
+    const started = await input.runtime.startAgentRun({
+      session,
+      ...(handle.root === undefined ? { workspace: "app" as const } : { rootRef: handle.root }),
+      ...(input.history === undefined ? {} : { history: input.history }),
+      ...(input.readOpening === undefined ? {} : { readOpening: input.readOpening }),
+      start: input.start,
+      agent: {
+        ...agent,
+        ...(handle.character === undefined ? {} : { characterRef: handle.character }),
+      },
+    });
+    /*
+     * Bind the new attempt to the registry before its first turn: the live control plane (cancel, steer, wait) follows
+     * this run, not the one that just finished.
+     */
+    let settleReport!: (report: SubagentReport) => void;
+    const settled = new Promise<SubagentReport>((resolve) => { settleReport = resolve; });
+    void settled.catch(() => undefined);
+    const controls: SubagentControls = {
+      settled,
+      cancel: () => started.run.cancel(),
+      steer: (text, interrupt) => started.control.steer({ text, interrupt, source: "peer" }),
+    };
+    try {
+      input.registry.recordAttempt(input.child, started.run.ref, controls);
+    } catch (error) {
+      await started.run.cancel().catch(() => undefined);
+      throw error;
+    }
+    /*
+     * 这一跑收工时把登记表带回终态：续跑也是同一个子任务的一次尝试，它的
+     * 结果同样要落得下。正文只留最后一段助手发言——和派出的回报同一条口径。
+     */
+    let summary = "";
+    started.run.subscribe((event) => {
+      if (event.type === "tool-call") summary = "";
+      else if (event.type === "text-delta") summary += event.text;
+      else if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+        const report = assertReportIsBounded(
+          {
+            sessionRef: handle.session,
+            state: event.type,
+            summary: summary.trim().length > 0 ? summary.trim().slice(0, input.maxReportSummaryChars) : `the subagent ended as ${event.type} without saying anything`,
+            refs: [],
+            terminal: true,
+            ...(event.type === "failed" ? { error: { code: event.error.code } } : {}),
+          },
+          input.maxReportSummaryChars,
+        );
+        input.registry.recordContinuationEnd(input.child, report);
+        settleReport(report);
+      }
+    });
+    return { run: started.run, control: started.control };
+  } finally {
+    release();
+  }
 }
