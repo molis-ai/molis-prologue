@@ -30,6 +30,7 @@ const NODE_CHECK = { command: { executable: NODE, argv: ["--check", "src/new.ts"
 describe("子 Run 也跑写后检查", () => {
   it("**子任务的写触发同一个会话包里的写后检查**", { timeout: 30_000 }, async () => {
     const asked: unknown[] = [];
+    const inputs: Parameters<ToolRunner>[0][] = [];
     const executors: Record<string, ToolRunner> = {
       [CODING_EXECUTORS.git]: async () => "git ran",
       [CODING_EXECUTORS.symbols]: async () => "symbols ran",
@@ -37,6 +38,7 @@ describe("子 Run 也跑写后检查", () => {
       [CODING_EXECUTORS.formatter]: async () => "formatter ran",
       [CODING_EXECUTORS.diagnostics]: async (input) => {
         asked.push(input.args);
+        inputs.push(input);
         return JSON.stringify(NODE_CHECK);
       },
     };
@@ -80,6 +82,9 @@ describe("子 Run 也跑写后检查", () => {
     // 父亲自己没有写过文件；这一次检查只能来自孩子的写。
     expect(asked).toHaveLength(1);
     expect(processes).toHaveLength(1);
+    // The executor is handed the child's own Session and Run, so an App records the checker on the child's attempt.
+    const child = runtime.subagents.list()[0]!;
+    expect(inputs[0]!.afterWriteCheck).toMatchObject({ session: child.session, run: child.run });
     await runtime.shutdown();
   });
 });
