@@ -9,6 +9,7 @@ import type { AgentControl, AgentStartInput } from "../../agent/core/index.js";
 import type { StartRunInput } from "../../model/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertReportIsBounded, type SubagentControls, type SubagentEnvelope, type SubagentRegistry, type SubagentReport } from "../../orchestration/core/index.js";
+import { subagentReportStateFromEvent } from "./subagent-recovery.js";
 import type { Run, SessionOpeningReader } from "../../session/core/index.js";
 
 const SANDBOX_RANK: Readonly<Record<string, number>> = { "read-only": 0, "workspace-write": 1, "danger-full-access": 2 };
@@ -46,7 +47,7 @@ function narrowKinds(recorded: readonly Readonly<{ kind: string; title: string }
  * The new attempt's input, intersected with the dispatch envelope. Anything the dispatch did not record is refused
  * rather than silently dropped: a continuation that cannot prove it is no wider must not start.
  */
-function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly string[]; readonly envelope?: SubagentEnvelope }): AgentStartInput {
+function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly string[]; readonly envelope?: SubagentEnvelope; readonly character?: ExactRef<"character"> }): AgentStartInput {
   const envelope = handle.envelope;
   if (handle.tools === undefined || envelope === undefined) {
     throw createPrologueError(
@@ -56,6 +57,12 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
   }
   if (input.memory !== undefined || input.mount !== undefined) {
     throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot add memory or mounts the dispatch did not record.");
+  }
+  if (input.guardrailNames !== undefined || input.budget !== undefined || input.workingDirectory !== undefined) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot set guardrails, a budget or a working directory the dispatch did not record.");
+  }
+  if (input.characterRef !== undefined && (handle.character === undefined || input.characterRef.id !== handle.character.id || input.characterRef.revision !== handle.character.revision)) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation keeps the character it was dispatched with.");
   }
   const asked = input.toolNames ?? handle.tools;
   const outside = asked.filter((name) => !handle.tools?.includes(name));
@@ -83,6 +90,9 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
   }
   return {
     ...input,
+    // A continuation does not read memory: the recall recipe belonged to the dispatch (and its parent), not to this
+    // attempt. Turning recall off is the narrowing direction and avoids freezing recall without a consumer/scene.
+    memory: { recall: false, write: false },
     toolNames: [...asked],
     mode,
     network: network === undefined ? { ...envelope.network } : { model: envelope.network.model && network.model === true, web: envelope.network.web && network.web === true },
@@ -157,17 +167,20 @@ export async function continueSubagent(input: {
     started.run.subscribe((event) => {
       if (event.type === "tool-call") summary = "";
       else if (event.type === "text-delta") summary += event.text;
-      else if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+      // `tripped` / `circuit-tripped` are terminal Run states too; the shared mapping records them as failed.
+      else if (subagentReportStateFromEvent(event.type) !== undefined) {
+        const state = subagentReportStateFromEvent(event.type)!;
+        const max = Math.max(1, input.maxReportSummaryChars);
         const report = assertReportIsBounded(
           {
             sessionRef: handle.session,
-            state: event.type,
-            summary: summary.trim().length > 0 ? summary.trim().slice(0, input.maxReportSummaryChars) : `the subagent ended as ${event.type} without saying anything`,
+            state,
+            summary: summary.trim().length > 0 ? summary.trim().slice(0, max) : `the subagent ended as ${state} without saying anything`.slice(0, max),
             refs: [],
             terminal: true,
             ...(event.type === "failed" ? { error: { code: event.error.code } } : {}),
           },
-          input.maxReportSummaryChars,
+          max,
         );
         input.registry.recordContinuationEnd(input.child, report);
         settleReport(report);

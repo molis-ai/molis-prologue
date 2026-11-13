@@ -211,8 +211,17 @@ export async function recoverSubagents(input: {
   readonly openSession: (ref: ExactRef<"session">) => Promise<Session | undefined>;
   readonly unfinishedRunIds: UnfinishedRunIds;
   readonly maxSummaryChars: number;
+  /** Rebuild the in-process lineage depth map for each stored child (child of a child is one deeper). */
+  readonly noteDepth?: (sessionId: string, depth: number) => void;
 }): Promise<void> {
+  const byChildSession = new Map(input.rows.map((row) => [row.sessionId, row]));
+  const depthOf = (row: StoredSubagent, seen: ReadonlySet<string>): number => {
+    if (seen.has(row.sessionId)) return 1;
+    const parent = byChildSession.get(row.parentSessionId);
+    return parent === undefined ? 1 : depthOf(parent, new Set([...seen, row.sessionId])) + 1;
+  };
   for (const row of input.rows) {
+    input.noteDepth?.(row.sessionId, depthOf(row, new Set()));
     const inspected = await inspectRow({
       row,
       openSession: input.openSession,

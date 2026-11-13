@@ -109,6 +109,10 @@ describe("续跑的收窄面", () => {
     await expect(attempt({ mode: "build", sandbox: "danger-full-access" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(attempt({ mode: "build", memory: { recall: true, write: false } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(attempt({ mode: "build", mount: { sources: [], artifacts: [] } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+    // Axes the dispatch did not record cannot be set by a continuation either: they would relax guardrails or cost limits.
+    await expect(attempt({ mode: "build", guardrailNames: [] })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+    await expect(attempt({ mode: "build", budget: { maxTurns: 999 } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+    await expect(attempt({ mode: "build", workingDirectory: "src" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await ctx.runtime.shutdown();
   });
 });

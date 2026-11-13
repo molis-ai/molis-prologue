@@ -7,6 +7,7 @@
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isDefaultExecutor } from "../../character/core/index.js";
 import { createSubagentTracker } from "../../orchestration/core/index.js";
+import type { SessionPackBinding } from "./session-pack-bindings.js";
 import { type ModelEvent, assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
 import { createPrologueError, mintRef, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
@@ -68,6 +69,7 @@ export function wireRunCollaborators(
     | "run"
     | "carried"
     | "knownKeys"
+    | "installed"
   >,
   runCells: RunCells,
 ): Pick<
@@ -356,7 +358,7 @@ export function wireRunCollaborators(
       systemTools,
       frozen,
       config,
-      ...childPackDeps(childPackSharing(scope.sessionPacks, session.ref.id), rootRef),
+      ...childPackDeps(childPackSharing(scope.sessionPacks, session.ref.id, launch.installed), rootRef),
       runtime: scope.runtime,
       session,
       start,
@@ -410,8 +412,10 @@ function childPackDeps(
 function childPackSharing(
   sessionPacks: Pick<RuntimeScope, "sessionPacks">["sessionPacks"],
   parentSessionId: string,
+  /** The binding frozen when this Run was admitted; used instead of the live map, which a mid-run `sessions.open` replaces. */
+  frozen?: SessionPackBinding,
 ): { readonly bind: (childSessionId: string) => void; readonly tools: () => readonly string[] } {
-  const held = () => sessionPacks.get(parentSessionId);
+  const held = () => frozen ?? sessionPacks.get(parentSessionId);
   return {
     bind: (childSessionId) => {
       const binding = held();

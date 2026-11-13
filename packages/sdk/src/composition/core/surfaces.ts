@@ -14,6 +14,7 @@ import { freezeStart } from "../../agent/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
 import { createDeliveryBox, type EnvelopeScope } from "../../delivery/core/index.js";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { parseExactSkillRef } from "./skill-tools.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
 import {
   describeAssignee,
@@ -443,12 +444,8 @@ export function skillInvoker(deps: {
 }): NonNullable<Parameters<typeof createSystemToolRunner>[0]["invokeSkill"]> {
   const { skills, parentTools, hostTools, frozen, config } = deps;
   return async (request) => {
-    const [id, version] = request.skill.split("@");
-    if (
-      id !== undefined &&
-      frozen.skillNames !== undefined &&
-      !frozen.skillNames.includes(id)
-    ) {
+    const { ref: skillRef, id, version } = parseExactSkillRef(request.skill);
+    if (frozen.skillNames !== undefined && !frozen.skillNames.includes(id)) {
       // 点了名单就只有名单里的。**名单之外调用为零**——
       // 静默跳过会让模型以为它调过了。
       throw createPrologueError(
@@ -456,15 +453,9 @@ export function skillInvoker(deps: {
         `This run may only invoke ${frozen.skillNames.join(", ")}; "${id}" is not on its list.`,
       );
     }
-    if (id === undefined || version === undefined) {
-      throw createPrologueError(
-        "SKILL_VERSION_REQUIRED",
-        'A skill reference must be exact, as "id@version"; there is no "latest by name".',
-      );
-    }
     const intent = prepareSkillIntent({
       registry: skills,
-      skillRef: mintRef("skill", `${id}@${version}`),
+      skillRef,
       parameters: request.parameters,
       mode: request.mode,
       parentTools: parentTools(),

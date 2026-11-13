@@ -182,3 +182,52 @@ describe("Skill 的两件系统工具", () => {
     await runtime.shutdown();
   });
 });
+
+describe("Skill 自动选用的开关与可发现性", () => {
+  async function runWith(input: { readonly autoSelect?: boolean; readonly turns: readonly { frames: readonly string[] }[]; readonly manifests: readonly Record<string, unknown>[] }) {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ network: { model: true }, script: { turns: input.turns.map(one => ({ frames: [...one.frames] })) } }),
+      network: { model: true },
+      preset: "local-agent",
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+      ...(input.autoSelect === undefined ? {} : { config: { skill: { autoSelect: input.autoSelect } } }),
+    });
+    for (const one of input.manifests) runtime.skills.register(one as never);
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const { run } = await runtime.startAgentRun({
+      ...(await bound(runtime)),
+      rootRef: grant.ref,
+      start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+        credentialRef: cred.ref, messages: [{ role: "user", text: "clean up the diff" }] },
+      agent: { idempotencyKey: `skill-gate-${Math.random()}`, mode: "build" },
+    });
+    const results: string[] = [];
+    await new Promise<void>((resolve) => {
+      run.subscribe((event: ModelEvent) => {
+        if (event.type === "tool-result") results.push((event as { readonly text: string }).text);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
+      });
+    });
+    await runtime.shutdown();
+    return results;
+  }
+
+  it("**autoSelect 关着且没点名：find-skills 明确报不可用，模型没有目录可翻**", { timeout: 20_000 }, async () => {
+    const results = await runWith({ turns: [call("find-skills", {}), say("done")], manifests: [manifest()] });
+    // The tool is not wired: the SDK answers TOOL_UNAVAILABLE instead of a catalog.
+    expect(results.join("\n")).toContain("TOOL_UNAVAILABLE");
+  });
+
+  it("**autoSelect 开着时，未标 autoSelectable 的也不出现在 find-skills 里**", { timeout: 20_000 }, async () => {
+    const results = await runWith({
+      autoSelect: true,
+      turns: [call("find-skills", {}), say("done")],
+      manifests: [manifest({ id: "visible" }), manifest({ id: "hidden", autoSelectable: false })],
+    });
+    const found = results.join("\n");
+    expect(found).toContain("visible");
+    expect(found).not.toContain("hidden");
+  });
+});

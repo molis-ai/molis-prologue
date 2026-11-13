@@ -149,7 +149,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       get: (ref) => subagentRegistry.get(ref),
       // 返回时它已走到终态、回报已记下：回报要等它没做完的步骤先交回（落盘之后才算），不然掐完立刻读还是 running。
       cancel: async (ref) => { await subagentRegistry.cancel(ref); await subagentRegistry.settledOf(ref)?.catch(() => undefined); },
-      continue: (input) => continueSubagent({ runtime, registry: subagentRegistry, maxReportSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars, ...input }),
+      continue: (input) => continueSubagent({ runtime, registry: subagentRegistry, ...input, maxReportSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars }),
     },
 
     get memory() {

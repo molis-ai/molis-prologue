@@ -5,7 +5,7 @@
  * 的线；这里只组合已经冻好的目录与登记，不新增权限。
  */
 
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { FrozenStart } from "../../agent/core/index.js";
 import type { SystemToolInput } from "./system-tools-context.js";
 import type { SkillFound, SkillReadResult, SkillRegistry } from "../../skill/core/index.js";
@@ -17,7 +17,9 @@ export function skillFinder(input: {
   readonly capabilities: () => readonly string[];
 }): (request: { readonly query?: string; readonly limit?: number }) => Promise<readonly SkillFound[]> {
   return async (request) => {
-    const { entries } = input.skills.catalog({ capabilities: input.capabilities() });
+    // Without an App-named list this is the auto-selection surface: a skill marked "not auto-selectable" must not be
+    // discoverable through it either (the same rule the first-prompt catalog applies).
+    const { entries } = input.skills.catalog({ capabilities: input.capabilities(), forAutoSelection: input.frozen.skillNames === undefined });
     const onList = input.frozen.skillNames === undefined
       ? entries
       : entries.filter((entry) => (input.frozen.skillNames as readonly string[]).includes(entry.id));
@@ -63,18 +65,25 @@ export function skillReader(input: {
   readonly frozen: FrozenStart;
 }): (request: { readonly skill: string; readonly part?: string }) => Promise<SkillReadResult> {
   return async (request) => {
-    const pieces = request.skill.split("@");
-    // Exactly one "@", a non-empty id and a positive integer version: "a@1@2" is a malformed reference, not "a@1".
-    const [id, versionText] = pieces;
-    const version = versionText === undefined || !/^[1-9][0-9]*$/u.test(versionText) ? undefined : Number(versionText);
-    if (pieces.length !== 2 || id === undefined || id.length === 0 || version === undefined) {
-      throw createPrologueError("SKILL_VERSION_REQUIRED", 'A skill reference must be exact, as "id@version"; there is no "latest by name".');
-    }
-    if (input.frozen.skillNames !== undefined && !(input.frozen.skillNames as readonly string[]).includes(id)) {
+    const { ref, id } = parseExactSkillRef(request.skill);
+    if (input.frozen.skillNames !== undefined && !input.frozen.skillNames.includes(id)) {
+      // A named list is the whole set. An unnamed run may read any skill its Session carries: `find-skills` is what
+      // auto-select gates, not an explicit exact reference the App's own instructions can name.
       throw createPrologueError("AGENT_START_WIDENS_ACCESS", `This run may only invoke ${input.frozen.skillNames.join(", ")}; "${id}" is not on its list.`);
     }
-    return input.skills.read({ ref: mintRef("skill", `${id}@${version}`), part: skillPart(request.part) });
+    return input.skills.read({ ref, part: skillPart(request.part) });
   };
+}
+
+/** One exact skill reference: exactly one `@`, a non-empty id and a positive integer version. */
+export function parseExactSkillRef(value: string): { readonly ref: ExactRef<"skill">; readonly id: string; readonly version: number } {
+  const pieces = value.split("@");
+  const [id, versionText] = pieces;
+  const version = versionText === undefined || !/^[1-9][0-9]*$/u.test(versionText) ? undefined : Number(versionText);
+  if (pieces.length !== 2 || id === undefined || id.length === 0 || version === undefined) {
+    throw createPrologueError("SKILL_VERSION_REQUIRED", 'A skill reference must be exact, as "id@version"; there is no "latest by name".');
+  }
+  return { ref: mintRef("skill", `${id}@${version}`), id, version };
 }
 
 function skillPart(part: string | undefined) {
