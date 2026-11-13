@@ -31,6 +31,9 @@ import {
   prepareSkillIntent,
   runRecipe,
   type RecipeStep,
+  type SkillInvocationMode,
+  type SkillInvocationSource,
+  type SkillReceipt,
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import type { ResolvedConfig } from "./config.js";
@@ -539,15 +542,10 @@ export function skillInvoker(deps: {
          * 停在第二步就说停在第二步——报一句「做完了」会让模型照着一个
          * 没发生的结果往下干，而前面那两步的副作用是真的。
          */
-        version: manifest.version,
-        source: request.source ?? "model",
-        status: done.state === "succeeded" ? "succeeded" : "failed",
-        ...(request.selectionReason === undefined ? {} : { selectionReason: request.selectionReason }),
-        usage: { toolCalls: done.steps.length },
-        summary:
-          done.state === "succeeded"
-            ? lines.join("\n")
-            : `${lines.join("\n")}\n(stopped at ${done.stoppedAt ?? "?"}; earlier steps already happened and were not undone)`,
+        ...receiptFields(request, manifest.version, done.state === "succeeded" ? "succeeded" : "failed", { toolCalls: done.steps.length }),
+        summary: done.state === "succeeded"
+          ? lines.join("\n")
+          : `${lines.join("\n")}\n(stopped at ${done.stoppedAt ?? "?"}; earlier steps already happened and were not undone)`,
         refs: [],
       };
     }
@@ -567,16 +565,7 @@ export function skillInvoker(deps: {
        * 当面说的话。权限半点没变：这一轮开着哪些工具在开跑时就冻住了，
        * 正文里写什么都改不动（`intent.tools` 是求交出来的权限岛）。
        */
-      return {
-        skillRef: intent.skillRef,
-        version: manifest.version,
-        mode: intent.mode,
-        source: request.source ?? "model",
-        status: "succeeded",
-        ...(request.selectionReason === undefined ? {} : { selectionReason: request.selectionReason }),
-        summary: filled,
-        refs: [],
-      };
+      return inlineSkillReceipt({ intent, manifest, request, filled });
     }
 
     /*
@@ -600,18 +589,47 @@ export function skillInvoker(deps: {
     const report = dispatched.report;
     return {
       skillRef: intent.skillRef,
-      version: manifest.version,
       mode: intent.mode,
-      source: request.source ?? "model",
       // 还在跑：这一份回执说的是「派出去了」，不是「做完了」。
-      status: report === undefined ? "succeeded" : report.state === "completed" ? "succeeded" : "failed",
-      ...(request.selectionReason === undefined ? {} : { selectionReason: request.selectionReason }),
+      ...receiptFields(request, manifest.version, report === undefined ? "succeeded" : report.state === "completed" ? "succeeded" : "failed"),
       summary:
         report === undefined
           ? `that skill is running as ${dispatched.handle.ref.id}`
           : `${report.state}: ${report.summary}`.slice(0, config.skill.maxSummaryChars),
       refs: report?.refs ?? [],
     };
+  };
+}
+
+/** 内联展开的回执：正文就是摘要，而且这一轮还没跑完，不报用量。 */
+function inlineSkillReceipt(input: {
+  readonly intent: { readonly skillRef: ExactRef<"skill">; readonly mode: SkillInvocationMode };
+  readonly manifest: { readonly version: number };
+  readonly request: { readonly source?: SkillInvocationSource; readonly selectionReason?: string };
+  readonly filled: string;
+}): SkillReceipt {
+  return {
+    skillRef: input.intent.skillRef,
+    ...receiptFields(input.request, input.manifest.version, "succeeded"),
+    mode: input.intent.mode,
+    summary: input.filled,
+    refs: [],
+  };
+}
+
+/** 回执的共同几项：版本、谁点的、状态与理由。三处返回共用这一份，免得各写各的。 */
+function receiptFields(
+  request: { readonly source?: SkillInvocationSource; readonly selectionReason?: string },
+  version: number,
+  status: "succeeded" | "failed",
+  usage?: { readonly toolCalls: number },
+): Pick<SkillReceipt, "version" | "source" | "status" | "selectionReason" | "usage"> {
+  return {
+    version,
+    source: request.source ?? "model",
+    status,
+    ...(request.selectionReason === undefined ? {} : { selectionReason: request.selectionReason }),
+    ...(usage === undefined ? {} : { usage }),
   };
 }
 

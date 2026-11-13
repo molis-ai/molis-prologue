@@ -308,6 +308,140 @@ function cloneManifest(manifest: SkillManifest): SkillManifest {
   };
 }
 
+
+/**
+ * 选择器：**纯函数、有界、说得清理由**。
+ *
+ * 只看目录元数据、任务文字和工具面，不调模型、不读正文、不产生副作用。
+ * 命中了哪几条就是理由；没选的也说得出为什么（`passedOver`）。
+ */
+function routeSkills(entries: readonly SkillCatalogEntry[], fingerprint: string, input: SkillRouterInput): SkillRouterResult {
+  const maxSelected = Math.min(MAX_SELECTED, Math.max(1, Math.trunc(input.maxSelected ?? DEFAULT_MAX_SELECTED)));
+  const taskText = input.task.toLowerCase();
+  const tools = new Set((input.tools ?? []).map((one) => one.toLowerCase()));
+  const scored: { entry: SkillCatalogEntry; matched: string[] }[] = [];
+  const passedOver: { id: string; version: number; reason: string }[] = [];
+  for (const entry of entries) {
+    const refused = (entry.whenNotToUse ?? []).find((phrase) => taskText.includes(phrase.toLowerCase()));
+    if (refused !== undefined) {
+      passedOver.push({ id: entry.id, version: entry.version, reason: `whenNotToUse matched: "${refused}"` });
+      continue;
+    }
+    const matched = matchedConditions(entry, taskText, tools);
+    if (matched.length === 0) {
+      passedOver.push({ id: entry.id, version: entry.version, reason: noConditionReason(entry) });
+      continue;
+    }
+    scored.push({ entry, matched });
+  }
+  // 命中多的先选；同分按精确引用排，顺序确定，同一个输入永远同一个结果。
+  scored.sort((a, b) => b.matched.length - a.matched.length || (a.entry.ref.id < b.entry.ref.id ? -1 : a.entry.ref.id > b.entry.ref.id ? 1 : 0));
+  const selected: SkillSelection[] = [];
+  for (const one of scored) {
+    if (selected.length >= maxSelected) {
+      passedOver.push({ id: one.entry.id, version: one.entry.version, reason: `over the cap of ${maxSelected}; ${one.matched.length} condition(s) matched` });
+      continue;
+    }
+    selected.push({ ref: one.entry.ref, id: one.entry.id, version: one.entry.version, label: one.entry.label, matched: [...one.matched], reason: one.matched.join("; ") });
+  }
+  return { maxSelected, selected, passedOver, fingerprint };
+}
+
+function matchedConditions(entry: SkillCatalogEntry, taskText: string, tools: ReadonlySet<string>): string[] {
+  const matched: string[] = [];
+  for (const phrase of entry.whenToUse ?? []) {
+    if (phrase.length > 1 && taskText.includes(phrase.toLowerCase())) matched.push(`whenToUse: ${phrase}`);
+  }
+  for (const tag of entry.appliesTo ?? []) {
+    if (tagMatches(tag, taskText, tools)) matched.push(`appliesTo: ${tag}`);
+  }
+  return matched;
+}
+
+function noConditionReason(entry: SkillCatalogEntry): string {
+  const conditions = [...(entry.whenToUse ?? []).map((one) => `whenToUse "${one}"`), ...(entry.appliesTo ?? []).map((one) => `appliesTo "${one}"`)];
+  return conditions.length === 0
+    ? "declares no whenToUse or appliesTo, so it is never auto-selected"
+    : `no condition matched (${conditions.join(", ")})`;
+}
+
+/** 按精确引用与精确路径读一段：不在这个版本里的路径就是没有，不做路径拼接。 */
+function readSkillPart(ref: ExactRef<"skill">, skill: Skill | undefined, part: SkillPart): SkillReadResult {
+  if (skill === undefined) {
+    throw createPrologueError("SKILL_NOT_FOUND", `Skill "${ref.id}" is not registered at that exact version.`);
+  }
+  const manifest = skill.manifest;
+  if (part.kind === "body") {
+    if (manifest.body === undefined) {
+      throw createPrologueError("SKILL_BODY_MISSING", `Skill "${manifest.id}@${manifest.version}" has no body to read.`);
+    }
+    return { ref: skill.ref, id: manifest.id, version: manifest.version, part, text: manifest.body };
+  }
+  const found = (manifest.resources ?? []).find((one) => one.path === part.path);
+  if (found === undefined) {
+    throw createPrologueError("SKILL_RESOURCE_NOT_FOUND", `Skill "${manifest.id}@${manifest.version}" has no resource "${part.path}".`);
+  }
+  return { ref: skill.ref, id: manifest.id, version: manifest.version, part, text: found.text };
+}
+
+/**
+ * 登记时查：版本、配方形状与**有界的元数据**。
+ *
+ * 元数据是给目录和选择器看的，所以它得小；正文不在这儿管——`body` 本来就按
+ * `MAX_SKILL_BODY_CHARS` 限。
+ */
+function assertSkillManifest(manifest: SkillManifest): void {
+  if (!Number.isInteger(manifest.version) || manifest.version < 1) {
+    throw createPrologueError("SKILL_VERSION_REQUIRED", "A skill version must be a positive integer.");
+  }
+  const boundedOne = (value: unknown, what: string, max: number): void => {
+    if (value !== undefined && (typeof value !== "string" || value.length < 1 || value.length > max)) {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} must be a non-empty string of at most ${max} characters.`);
+    }
+  };
+  const boundedList = (value: unknown, what: string, maxItems: number, max: number): void => {
+    if (value === undefined) return;
+    if (!Array.isArray(value) || value.length > maxItems || value.some((one) => typeof one !== "string" || (one as string).length < 1 || (one as string).length > max)) {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} must be at most ${maxItems} non-empty strings of at most ${max} characters.`);
+    }
+  };
+  boundedOne(manifest.description, "description", 2_000);
+  boundedList(manifest.whenToUse, "whenToUse", 16, 500);
+  boundedList(manifest.whenNotToUse, "whenNotToUse", 16, 500);
+  boundedList(manifest.appliesTo, "appliesTo", 32, 64);
+  if (manifest.resources !== undefined) {
+    if (!Array.isArray(manifest.resources) || manifest.resources.length > 64) {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", "resources must be at most 64 entries.");
+    }
+    const seen = new Set<string>();
+    for (const resource of manifest.resources) {
+      const path = resource.path;
+      // 路径只能在这一份 Skill 自己的根里：绝对路径与 `..` 都是逃逸。
+      if (typeof path !== "string" || path.length < 1 || path.length > 512 || path.startsWith("/") ||
+        path.split("/").some((piece) => piece === ".." || piece === "." || piece.length === 0)) {
+        throw createPrologueError("SKILL_RESOURCE_PATH_INVALID", `Resource path "${String(path)}" of skill "${manifest.id}" must be relative to the skill and contain no "." or ".." segments.`);
+      }
+      if (resource.kind !== "reference" && resource.kind !== "script") {
+        throw createPrologueError("SKILL_MANIFEST_INVALID", `Resource "${path}" must be a reference or a script.`);
+      }
+      if (typeof resource.text !== "string" || resource.text.length > 200_000) {
+        throw createPrologueError("SKILL_MANIFEST_INVALID", `Resource "${path}" must carry text of at most 200000 characters.`);
+      }
+      if (seen.has(path)) {
+        throw createPrologueError("SKILL_MANIFEST_INVALID", `Resource "${path}" is listed twice.`);
+      }
+      seen.add(path);
+    }
+  }
+  if (manifest.recipe !== undefined) {
+    // 配方**登记时就查**形状（非空、有界、步骤不重名）；「这一跑给不给这几件工具」归 recipe 那一册。
+    if (manifest.shape !== "bounded") {
+      throw createPrologueError("RECIPE_INVALID", `Skill "${manifest.id}" declares a recipe but its shape is "${manifest.shape}"; only a bounded skill runs fixed steps.`);
+    }
+    assertRecipeShape(manifest.recipe);
+  }
+}
+
 export function createSkillRegistry(): SkillRegistry {
   const byKey = new Map<string, Skill>();
 
@@ -316,71 +450,7 @@ export function createSkillRegistry(): SkillRegistry {
     manifest,
   });
 
-  const validate = (manifest: SkillManifest): void => {
-    if (!Number.isInteger(manifest.version) || manifest.version < 1) {
-      throw createPrologueError("SKILL_VERSION_REQUIRED", "A skill version must be a positive integer.");
-    }
-    /*
-     * 元数据是**给目录和选择器看的**，所以它得小：一句说明、有界的条件
-     * 条目。正文不在这儿管——`body` 本来就按 `MAX_SKILL_BODY_CHARS` 限。
-     */
-    const boundedOne = (value: unknown, what: string, max: number): void => {
-      if (value !== undefined && (typeof value !== "string" || value.length < 1 || value.length > max)) {
-        throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} must be a non-empty string of at most ${max} characters.`);
-      }
-    };
-    const boundedList = (value: unknown, what: string, maxItems: number, max: number): void => {
-      if (value === undefined) return;
-      if (!Array.isArray(value) || value.length > maxItems || value.some((one) => typeof one !== "string" || (one as string).length < 1 || (one as string).length > max)) {
-        throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} must be at most ${maxItems} non-empty strings of at most ${max} characters.`);
-      }
-    };
-    boundedOne(manifest.description, "description", 2_000);
-    boundedList(manifest.whenToUse, "whenToUse", 16, 500);
-    boundedList(manifest.whenNotToUse, "whenNotToUse", 16, 500);
-    boundedList(manifest.appliesTo, "appliesTo", 32, 64);
-    if (manifest.resources !== undefined) {
-      if (!Array.isArray(manifest.resources) || manifest.resources.length > 64) {
-        throw createPrologueError("SKILL_MANIFEST_INVALID", "resources must be at most 64 entries.");
-      }
-      const seen = new Set<string>();
-      for (const resource of manifest.resources) {
-        const path = resource.path;
-        // 路径只能在这一份 Skill 自己的根里：绝对路径与 `..` 都是逃逸。
-        if (typeof path !== "string" || path.length < 1 || path.length > 512 || path.startsWith("/") ||
-          path.split("/").some((piece) => piece === ".." || piece === "." || piece.length === 0)) {
-          throw createPrologueError("SKILL_RESOURCE_PATH_INVALID", `Resource path "${String(path)}" of skill "${manifest.id}" must be relative to the skill and contain no "." or ".." segments.`);
-        }
-        if (resource.kind !== "reference" && resource.kind !== "script") {
-          throw createPrologueError("SKILL_MANIFEST_INVALID", `Resource "${path}" must be a reference or a script.`);
-        }
-        if (typeof resource.text !== "string" || resource.text.length > 200_000) {
-          throw createPrologueError("SKILL_MANIFEST_INVALID", `Resource "${path}" must carry text of at most 200000 characters.`);
-        }
-        if (seen.has(path)) {
-          throw createPrologueError("SKILL_MANIFEST_INVALID", `Resource "${path}" is listed twice.`);
-        }
-        seen.add(path);
-      }
-    }
-    if (manifest.recipe !== undefined) {
-      /*
-       * 配方**登记时就查**，不等到跑起来。
-       *
-       * 一份点了不存在工具的配方，等到人点执行那一刻才失败，中间那段
-       * 时间里它一直躺在目录里看起来是可用的。这里查的**只有形状**
-       * （非空、有界、步骤不重名）；「这次 Run 给不给这几件工具」要等
-       * 到那一次的名单冻住才存在，归 `recipe` 那一册。
-       */
-      if (manifest.shape !== "bounded") {
-        throw createPrologueError(
-          "RECIPE_INVALID",
-          `Skill "${manifest.id}" declares a recipe but its shape is "${manifest.shape}"; only a bounded skill runs fixed steps.`,
-        );
-      }
-      assertRecipeShape(manifest.recipe);
-    }
-  };
+  const validate = (manifest: SkillManifest): void => assertSkillManifest(manifest);
 
   return {
     register(manifest): Skill {
@@ -461,75 +531,12 @@ export function createSkillRegistry(): SkillRegistry {
     },
 
     router(input): SkillRouterResult {
-      /*
-       * **纯函数，不调模型。** 选择靠的是这一份 Skill 自己写的适用条件
-       * 与本轮的任务文字/工具面：命中了哪几条就是理由。没有模型参与，
-       * 同一个输入永远同一个结果，界面上的「为什么选它」才说得准。
-       */
-      const maxSelected = Math.min(MAX_SELECTED, Math.max(1, Math.trunc(input.maxSelected ?? DEFAULT_MAX_SELECTED)));
       const { entries, fingerprint } = this.catalog({ capabilities: input.capabilities, forAutoSelection: true });
-      const taskText = input.task.toLowerCase();
-      const tools = new Set((input.tools ?? []).map((one) => one.toLowerCase()));
-      const scored: { entry: SkillCatalogEntry; matched: string[] }[] = [];
-      const passedOver: { id: string; version: number; reason: string }[] = [];
-      for (const entry of entries) {
-        const refused = (entry.whenNotToUse ?? []).find((phrase) => taskText.includes(phrase.toLowerCase()));
-        if (refused !== undefined) {
-          passedOver.push({ id: entry.id, version: entry.version, reason: `whenNotToUse matched: "${refused}"` });
-          continue;
-        }
-        const matched: string[] = [];
-        for (const phrase of entry.whenToUse ?? []) {
-          if (phrase.length > 1 && taskText.includes(phrase.toLowerCase())) matched.push(`whenToUse: ${phrase}`);
-        }
-        for (const tag of entry.appliesTo ?? []) {
-          if (tagMatches(tag, taskText, tools)) matched.push(`appliesTo: ${tag}`);
-        }
-        if (matched.length === 0) {
-          const conditions = [...(entry.whenToUse ?? []).map((one) => `whenToUse "${one}"`), ...(entry.appliesTo ?? []).map((one) => `appliesTo "${one}"`)];
-          passedOver.push({ id: entry.id, version: entry.version,
-            reason: conditions.length === 0 ? "declares no whenToUse or appliesTo, so it is never auto-selected" : `no condition matched (${conditions.join(", ")})` });
-          continue;
-        }
-        scored.push({ entry, matched });
-      }
-      // 命中多的先选；同分按精确引用排，顺序确定才能给出稳定指纹之外的稳定结果。
-      scored.sort((a, b) => b.matched.length - a.matched.length || (a.entry.ref.id < b.entry.ref.id ? -1 : a.entry.ref.id > b.entry.ref.id ? 1 : 0));
-      const selected: SkillSelection[] = [];
-      for (const one of scored) {
-        if (selected.length >= maxSelected) {
-          passedOver.push({ id: one.entry.id, version: one.entry.version, reason: `over the cap of ${maxSelected}; ${one.matched.length} condition(s) matched` });
-          continue;
-        }
-        selected.push({ ref: one.entry.ref, id: one.entry.id, version: one.entry.version, label: one.entry.label,
-          matched: [...one.matched], reason: one.matched.join("; ") });
-      }
-      return { maxSelected, selected, passedOver, fingerprint };
+      return routeSkills(entries, fingerprint, input);
     },
 
     read(input): SkillReadResult {
-      const skill = byKey.get(input.ref.id);
-      if (skill === undefined) {
-        throw createPrologueError("SKILL_NOT_FOUND", `Skill "${input.ref.id}" is not registered at that exact version.`);
-      }
-      const manifest = skill.manifest;
-      const part = input.part;
-      if (part.kind === "body") {
-        if (manifest.body === undefined) {
-          throw createPrologueError("SKILL_BODY_MISSING", `Skill "${manifest.id}@${manifest.version}" has no body to read.`);
-        }
-        return { ref: skill.ref, id: manifest.id, version: manifest.version, part, text: manifest.body };
-      }
-      /*
-       * **按精确引用与精确路径查。** 不在这个版本里登记过的路径一律「没有
-       * 这一份」——不做路径拼接，也就不存在用 `..` 或绝对路径读别处。
-       */
-      const found = (manifest.resources ?? []).find((one) => one.path === part.path);
-      if (found === undefined) {
-        throw createPrologueError("SKILL_RESOURCE_NOT_FOUND",
-          `Skill "${manifest.id}@${manifest.version}" has no resource "${part.path}".`);
-      }
-      return { ref: skill.ref, id: manifest.id, version: manifest.version, part, text: found.text };
+      return readSkillPart(input.ref, byKey.get(input.ref.id), input.part);
     },
 
     snapshot(): SkillRegistry {

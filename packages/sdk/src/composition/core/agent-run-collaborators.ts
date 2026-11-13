@@ -9,7 +9,7 @@ import { isDefaultExecutor } from "../../character/core/index.js";
 import { createSubagentTracker } from "../../orchestration/core/index.js";
 import { type ModelEvent, assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
-import { createPrologueError, mintRef, isPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
 import { type SteerInput, createAgentControl, createInputHandling, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
@@ -297,16 +297,6 @@ export function wireRunCollaborators(
     }
     return undefined;
   };
-  /*
-   * An App-tools round hands its children the App's own tools: the pack bound to this session (same pack, same
-   * executors) is bound to the child session too, before the child's run starts. Nothing is re-bound on the parent, and
-   * a round that already holds no pack passes nothing. Workspace rounds do not copy it: a child there is a narrower
-   * worker over the same directory, not a second holder of this round's capability tools.
-   */
-  const bindChildPack = (childSessionId: string): void => {
-    const held = scope.sessionPacks.get(session.ref.id);
-    if (held !== undefined) scope.sessionPacks.set(childSessionId, held);
-  };
   const dispatchChild = (): ReturnType<typeof subagentDispatcher> => {
     return subagentDispatcher({
       subagents: runSubagents,
@@ -366,15 +356,7 @@ export function wireRunCollaborators(
       systemTools,
       frozen,
       config,
-      /*
-       * A child keeps this Session's pack — the executors included — so the after-write check the round declares runs
-       * on its writes too (K-1/BL-302), and an App-tools child keeps the App's own tools. What it may *call* is still
-       * `effective.tools`; a bound pack adds no tool name to the child's list.
-       */
-      bindChildPack,
-      ...(rootRef === undefined
-        ? { appTools: scope.sessionPacks.get(session.ref.id)?.pack.tools.map(tool => tool.registration.name) ?? [] }
-        : { rootRef }),
+      ...childPackDeps(childPackSharing(scope.sessionPacks, session.ref.id), rootRef),
       runtime: scope.runtime,
       session,
       start,
@@ -409,5 +391,32 @@ function acceptedSteerPrompt(steerId: string, input: SteerInput, atMs: number): 
     ...(input.about === undefined ? {} : { about: input.about }),
     ...(input.key === undefined ? {} : { key: input.key }),
     ...(input.original === undefined ? {} : { original: input.original }),
+  };
+}
+
+/**
+ * A child keeps this Session's pack binding — same pack, same executors — so the after-write check the round declares
+ * runs on the child's writes too (K-1/BL-302), and an App-tools child keeps the App's own tools. What a child may call is
+ * still the intersection of tools; a bound pack adds no callable name to it. `tools` is for an App-tools parent, whose
+ * children work with these business tools rather than a directory.
+ */
+function childPackDeps(
+  sharing: ReturnType<typeof childPackSharing>,
+  rootRef: ExactRef<"authorized-root"> | undefined,
+): { readonly bindChildPack: (childSessionId: string) => void; readonly appTools?: readonly string[]; readonly rootRef?: ExactRef<"authorized-root"> } {
+  return rootRef === undefined ? { bindChildPack: sharing.bind, appTools: sharing.tools() } : { bindChildPack: sharing.bind, rootRef };
+}
+
+function childPackSharing(
+  sessionPacks: Pick<RuntimeScope, "sessionPacks">["sessionPacks"],
+  parentSessionId: string,
+): { readonly bind: (childSessionId: string) => void; readonly tools: () => readonly string[] } {
+  const held = () => sessionPacks.get(parentSessionId);
+  return {
+    bind: (childSessionId) => {
+      const binding = held();
+      if (binding !== undefined) sessionPacks.set(childSessionId, binding);
+    },
+    tools: () => held()?.pack.tools.map(tool => tool.registration.name) ?? [],
   };
 }

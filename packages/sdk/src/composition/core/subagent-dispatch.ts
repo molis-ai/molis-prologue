@@ -1,15 +1,13 @@
-import { freezeStart, isToolAllowed, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
+import { freezeStart, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { createPrologueError, fingerprintText, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import {
-  MAX_DISPATCH_REFUSAL_CODE_CHARS,
-  MAX_DISPATCH_REFUSAL_NOTE_CHARS,
-  MAX_DISPATCH_RESERVATION_CHARS, SubagentPlacement, assertNoImplicitInheritance,
+  SubagentPlacement, assertNoImplicitInheritance,
   createSubagentTracker,
   intersectPermissions,
   type BoardLimits, type CollaborationHost,
-  type DispatchVerdict, type RunBinding,
+  type RunBinding,
   type SubagentHandle,
   type SubagentRegistry,
   type SubagentReport,
@@ -17,19 +15,13 @@ import {
 } from "../../orchestration/core/index.js";
 import { type Session } from "../../session/core/index.js";
 import type { SystemToolAvailability } from "../../tool/core/index.js";
-import { openCollaborationAttempt, settleCollaborationAttempt, type CollaborationCell } from "./agent-run-collaboration.js";
+import { settleCollaborationAttempt, type CollaborationCell } from "./agent-run-collaboration.js";
 import type { ResolvedConfig } from "./config.js";
 import type { Runtime } from "./runtime.js";
 import { announceChild, attachChildReport } from "./subagent-completion.js";
-import {
-  narrowerSandbox,
-  publicWorkspaceBinding,
-  selectSubagentWorkspace,
-  type FrozenSubagentWorkspaces,
-  type SubagentStartedObserver,
-} from "./subagent-workspaces.js";
+import { type FrozenSubagentWorkspaces, type SubagentStartedObserver } from "./subagent-workspaces.js";
+import { childEnvelope, childPlacement, openDispatchIntent, roleToolNames } from "./subagent-dispatch-parts.js";
 import { createSystemToolRunner } from "./system-tools.js";
-const BOARD_TOOLS = ["board-read", "board-report"] as const;
 function childStartKey(board: string, step: string): string {
   const plain = `${board}.${step}`;
   return plain.length <= 120 ? plain : `${board}.~${fingerprintText(step)}${step.length.toString(16)}`;
@@ -57,21 +49,6 @@ function childStartInput(runtime: Runtime, parent: FrozenStart, input: {
     network: { model: input.permissions.network.model, web: input.permissions.network.web },
     ...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
   };
-}
-function readVerdict(answer: unknown): DispatchVerdict {
-  const refused = (code: string): DispatchVerdict => ({ admit: false, code });
-  if (typeof answer !== "object" || answer === null) return refused("HOST_FAILED");
-  const held = answer as { readonly admit?: unknown; readonly reservation?: unknown; readonly code?: unknown; readonly note?: unknown };
-  if (held.admit === true) {
-    if (held.reservation === undefined) return { admit: true };
-    return typeof held.reservation === "string" && held.reservation.length >= 1 && held.reservation.length <= MAX_DISPATCH_RESERVATION_CHARS
-      ? { admit: true, reservation: held.reservation }
-      : refused("HOST_FAILED");
-  }
-  if (held.admit !== false) return refused("HOST_FAILED");
-  if (typeof held.code !== "string" || held.code.length < 1 || held.code.length > MAX_DISPATCH_REFUSAL_CODE_CHARS) return refused("HOST_FAILED");
-  if (held.note !== undefined && (typeof held.note !== "string" || held.note.length > MAX_DISPATCH_REFUSAL_NOTE_CHARS)) return refused("HOST_FAILED");
-  return { admit: false, code: held.code, ...(held.note === undefined ? {} : { note: held.note }) };
 }
 function heldStepNote(board: string, node: string, title: string): string {
   return [
@@ -204,32 +181,14 @@ export function subagentDispatcher(deps: {
     const childKey = request.idempotencyKey;
     const key = `${frozen.idempotencyKey}.${childKey}`;
     const parentRun = deps.parentRun();
-    /*
-     * A rootless parent has no directory to hand down. Asking for one is an escalation, not a silent fallback: the
-     * child would have to work in a directory this run was never granted.
-     */
-    const selected = rootRef === undefined
-      ? (request.workspace === undefined ? undefined : (() => {
-        throw createPrologueError(
-          "SUBAGENT_ESCALATION",
-          "This App-tools run holds no workspace; a subagent workspace cannot be chosen for it.",
-        );
-      })())
-      : selectSubagentWorkspace({
-        frozen: deps.workspaces,
-        requested: request.workspace,
-        parentRootRef: rootRef,
-      });
-    const childRootRef = selected?.rootRef ?? rootRef;
-    const selectedRoot = childRootRef === undefined ? undefined : runtime.workspace.get(childRootRef);
-    const claimedWorkspace = selected === undefined ? undefined : publicWorkspaceBinding(selected);
-    const childSandbox =
-      selected === undefined
-        ? undefined
-        : narrowerSandbox(
-          narrowerSandbox(frozen.sandbox, selected.posture),
-          selectedRoot?.posture ?? selected.posture,
-        );
+    const placed = childPlacement({
+      rootRef,
+      requested: request.workspace,
+      workspaces: deps.workspaces,
+      runtime,
+      parentSandbox: frozen.sandbox,
+    });
+    const { childRootRef, claimedWorkspace, childSandbox } = placed;
     /*
      * 同键重试在已经顶到深度 / 并发上限时仍应拿回同一个孩子。
      * **不得为查已存在对象占新名额。** 查找按精确父身份 + 子键，
@@ -263,49 +222,16 @@ export function subagentDispatcher(deps: {
      * out of its list (a read-only "list", say) no longer makes the whole dispatch fail on the role's ceiling, and the
      * child still never gets a tool its parent does not have.
      */
-    const appTools = deps.appTools ?? [];
-    const parentTools = [
-      ...systemTools
-        .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
-        .map((tool) => tool.name),
-      ...appTools.filter((name) => isToolAllowed(frozen, name)),
-    ];
-    // A child holding a step reads and reports on it, as far as this run itself holds those tools (never wider).
-    const childBoardTools = BOARD_TOOLS.filter((name) => (parentTools as readonly string[]).includes(name));
-    if (placement !== undefined && childBoardTools.length > 0) {
-      request = { ...request, tools: [...new Set([...request.tools, ...childBoardTools])] as typeof request.tools };
-    }
-    const roleTools = (() => {
-      if (request.characterRef === undefined) return [];
-      try {
-        return runtime.characters.resolve(request.characterRef).input.tools ?? [];
-      } catch {
-        return [];
-      }
-    })().filter((name) => (parentTools as readonly string[]).includes(name));
-    if (roleTools.some((name) => !(request.tools as readonly string[]).includes(name))) {
-      request = { ...request, tools: [...new Set([...request.tools, ...roleTools])] as typeof request.tools };
-    }
-    const effective = intersectPermissions({
-      parent: {
-        // 父亲的有效名单 = 本 Run **真正开着**的那些：装配了、
-        // 而且没被开始输入收窄掉。不是闭集全体。
-        tools: parentTools,
-        network: {
-          model: frozen.network.model === true,
-          web: frozen.network.web === true,
-        },
-      },
-      requested: request,
-      host: [
-        ...systemTools
-          .filter((tool) => tool.available)
-          .map((tool) => tool.name),
-        // The App's own pack tools came through this Session's binding, which only holds when every executor is wired.
-        ...appTools,
-      ],
-      policyAllowed: [...systemTools.map((tool) => tool.name), ...appTools],
+    const envelope = childEnvelope({
+      systemTools,
+      frozen,
+      appTools: deps.appTools ?? [],
+      request,
+      hasPlacement: placement !== undefined,
+      roleTools: roleToolNames(runtime, request.characterRef),
     });
+    request = envelope.request;
+    const { effective, childBoardTools } = envelope;
     if (!existing) {
       subagents.enter();
     }
@@ -400,55 +326,27 @@ export function subagentDispatcher(deps: {
           let cell: CollaborationCell | undefined;
           const abandon = async (error: unknown): Promise<void> => {
             if (cell !== undefined) {
-              await settleCollaborationAttempt(
-                plan.boards.store,
-                cell,
-                { refused: isPrologueError(error) ? error.code : "DISPATCH_FAILED" },
-                await plan.boards.now(),
-              ).catch(() => undefined);
+              await settleCollaborationAttempt(plan.boards.store, cell, { refused: isPrologueError(error) ? error.code : "DISPATCH_FAILED" }, await plan.boards.now()).catch(() => undefined);
             }
             await step.undo();
           };
           try {
-            // (1)
-            cell = await openCollaborationAttempt(
-              plan.boards.store,
-              { board: plan.ref.id, node: step.node },
-              { session: child.ref, character: request.characterRef },
+            cell = await openDispatchIntent({
+              store: plan.boards.store,
+              now: plan.boards.now,
+              plan,
+              step,
+              child: child.ref,
+              ...(request.characterRef === undefined ? {} : { character: request.characterRef }),
+              parentSession: session.ref,
+              parentRun,
+              requestKey: request.idempotencyKey,
+              ...(request.workspace === undefined ? {} : { requestedWorkspace: request.workspace }),
+              tools: effective.tools,
+              model: start.model,
               startKey,
-              await plan.boards.now(),
-              { session: session.ref, run: parentRun },
-            );
-            // (2)
-            if (deps.collaborationHost !== undefined) {
-              const verdict = await deps.collaborationHost
-                .admitDispatch({
-                  board: plan.ref.id,
-                  node: step.node,
-                  parent: { board: plan.ref.id, node: plan.scope.node, session: session.ref, run: parentRun },
-                  child: { session: child.ref },
-                  key: request.idempotencyKey,
-                  ...(request.characterRef === undefined ? {} : { character: request.characterRef }),
-                  tools: effective.tools,
-                  ...(request.workspace === undefined ? {} : { workspace: request.workspace }),
-                  model: start.model,
-                })
-                .then(readVerdict, (): DispatchVerdict => ({ admit: false, code: "HOST_FAILED" }));
-              if (!verdict.admit) {
-                throw createPrologueError(
-                  "TASKBOARD_DISPATCH_REFUSED",
-                  `The host did not admit this dispatch (${verdict.code}${verdict.note === undefined ? "" : `: ${verdict.note}`}); nothing was dispatched.`,
-                );
-              }
-              if (verdict.reservation !== undefined) {
-                await plan.boards.store.reserveAttempt({
-                  ref: plan.ref,
-                  nodeId: step.node,
-                  attemptId: cell.attempt,
-                  reservation: verdict.reservation,
-                });
-              }
-            }
+              ...(deps.collaborationHost === undefined ? {} : { collaborationHost: deps.collaborationHost }),
+            });
           } catch (error) {
             await abandon(error);
             throw error;

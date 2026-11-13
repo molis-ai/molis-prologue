@@ -10663,6 +10663,24 @@ export interface SubagentRowStore {
     }[]>;
 }
 
+orchestration/core/subagent-report.d.ts :: SubagentReport
+export interface SubagentReport {
+    readonly sessionRef: ExactRef<"session">;
+    readonly state: SubagentTerminalState;
+    readonly summary: string;
+    readonly refs: readonly ExactRef<"resource">[];
+    readonly terminal: boolean;
+    readonly error?: {
+        readonly code: PrologueErrorCode;
+    };
+}
+
+orchestration/core/subagent-report.d.ts :: SubagentState
+export type SubagentState = "running" | "reconcile-required" | SubagentTerminalState;
+
+orchestration/core/subagent-report.d.ts :: SubagentTerminalState
+export type SubagentTerminalState = "completed" | "failed" | "cancelled";
+
 orchestration/core/subagent.d.ts :: assertNoImplicitInheritance
 export declare function assertNoImplicitInheritance(request: SubagentRequest): void;
 
@@ -10797,18 +10815,6 @@ export interface SubagentRegistry {
     notifyUncertainAncestors(sessionId: string): void;
 }
 
-orchestration/core/subagent.d.ts :: SubagentReport
-export interface SubagentReport {
-    readonly sessionRef: ExactRef<"session">;
-    readonly state: SubagentTerminalState;
-    readonly summary: string;
-    readonly refs: readonly ExactRef<"resource">[];
-    readonly terminal: boolean;
-    readonly error?: {
-        readonly code: PrologueErrorCode;
-    };
-}
-
 orchestration/core/subagent.d.ts :: SubagentRequest
 export interface SubagentRequest {
     readonly idempotencyKey: string;
@@ -10824,12 +10830,6 @@ export interface SubagentRequest {
     readonly workspace?: string;
     readonly node?: string;
 }
-
-orchestration/core/subagent.d.ts :: SubagentState
-export type SubagentState = "running" | "reconcile-required" | SubagentTerminalState;
-
-orchestration/core/subagent.d.ts :: SubagentTerminalState
-export type SubagentTerminalState = "completed" | "failed" | "cancelled";
 
 orchestration/core/subagent.d.ts :: SubagentTracker
 export interface SubagentTracker {

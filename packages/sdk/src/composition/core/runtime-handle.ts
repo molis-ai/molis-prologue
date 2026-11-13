@@ -8,11 +8,12 @@ import { runtimeStartAgentRun } from "./start-agent-run.js";
 import { runtimeRefreshMcp, runtimeConnectMcp, runtimeReadMcpResource, runtimeReadMcpPrompt, runtimeAdoptMcpTools } from "./runtime-mcp.js";
 import { runtimeParseResource, runtimeParseDocument, runtimeExtractFromSource, runtimeIngestSourceFrom, runtimeDiscoverSkillsIn } from "./runtime-resources.js";
 import { runtimeShutdown, runtimeListOpenWork, runtimeAcceptInjection } from "./runtime-lifecycle.js";
+import { continueSubagent } from "./subagent-continuation.js";
 import { runtimeHeartbeats, runtimeSessions, runtimeCredentials, runtimeProbeModel, runtimeCreateSystemToolRunner } from "./runtime-facades.js";
 import { assertReady } from "./runtime-support.js";
 import { ingestWebPage } from "../../source/core/index.js";
 import type { UsageEntry } from "../../model/core/index.js";
-import { createPrologueError, type ExactRef, type ClockReading, assertClockAdvanced } from "../../kernel/core/index.js";
+import { type ExactRef, type ClockReading, assertClockAdvanced } from "../../kernel/core/index.js";
 import {
   assertAssembled,
   assertCapability,
@@ -147,66 +148,8 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       list: () => subagentRegistry.list(),
       get: (ref) => subagentRegistry.get(ref),
       // 返回时它已走到终态、回报已记下：回报要等它没做完的步骤先交回（落盘之后才算），不然掐完立刻读还是 running。
-      cancel: async (ref) => {
-        await subagentRegistry.cancel(ref);
-        await subagentRegistry.settledOf(ref)?.catch(() => undefined);
-      },
-      /*
-       * 继续：**同一子任务的新尝试**。沿原来的父子关系开在同一个子会话上，
-       * 权限按登记时那份收窄求交——请求比它宽就拒，不静默削。
-       */
-      continue: async (input) => {
-        const handle = subagentRegistry.get(input.child);
-        if (handle === undefined) {
-          throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${input.child.id}" is not registered.`);
-        }
-        if (handle.state === "running") {
-          throw createPrologueError("SUBAGENT_NOT_RUNNING", `Subagent "${input.child.id}" is still running; wait for it or stop it before continuing.`);
-        }
-        if (handle.tools === undefined) {
-          throw createPrologueError("SUBAGENT_ESCALATION", `Subagent "${input.child.id}" has no recorded permission envelope; it was dispatched before continuations were recorded, so nothing was started.`);
-        }
-        const asked = input.agent.toolNames ?? [];
-        const outside = asked.filter((name) => !handle.tools!.includes(name));
-        if (outside.length > 0) {
-          throw createPrologueError("SUBAGENT_ESCALATION", `A continuation cannot widen the subagent's permissions: ${outside.sort().join(", ")} ${outside.length === 1 ? "is" : "are"} outside the set it was dispatched with.`);
-        }
-        const session = await runtime.sessions.open(handle.session);
-        if (session === undefined) {
-          throw createPrologueError("SESSION_NOT_ACTIVE", "That subagent's session is not available; nothing was started.");
-        }
-        const started = await runtime.startAgentRun({
-          session,
-          ...(handle.root === undefined ? { workspace: "app" as const } : { rootRef: handle.root }),
-          start: input.start,
-          agent: {
-            ...input.agent,
-            toolNames: [...asked],
-            ...(handle.character === undefined ? {} : { characterRef: handle.character }),
-          },
-        });
-        subagentRegistry.recordAttempt(input.child, started.run.ref);
-        /*
-         * 这一跑收工时把登记表带回终态：续跑也是同一个子任务的一次尝试，
-         * 它的结果同样要落得下。正文只留最后一段助手发言——和派出的回报
-         * 是同一条口径。
-         */
-        let summary = "";
-        started.run.subscribe((event) => {
-          if (event.type === "tool-call") summary = "";
-          else if (event.type === "text-delta") summary += event.text;
-          else if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-            subagentRegistry.recordContinuationEnd(input.child, {
-              sessionRef: handle.session,
-              state: event.type,
-              summary,
-              refs: [],
-              terminal: true,
-            });
-          }
-        });
-        return { run: started.run, control: started.control };
-      },
+      cancel: async (ref) => { await subagentRegistry.cancel(ref); await subagentRegistry.settledOf(ref)?.catch(() => undefined); },
+      continue: (input) => continueSubagent({ runtime, registry: subagentRegistry, ...input }),
     },
 
     get memory() {

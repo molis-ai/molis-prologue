@@ -1,9 +1,4 @@
-import {
-  createPrologueError,
-  mintRef,
-  type ExactRef,
-  type PrologueErrorCode,
-} from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ContextInheritance } from "../../session/core/index.js";
 import {
   SUBAGENT_ROW_SHAPE,
@@ -79,42 +74,9 @@ export const DEFAULT_SUBAGENT_LIMITS: SubagentLimits = { maxDepth: 3, maxConcurr
  * 回报没有意义，而类型比现实宽的时候，每个消费者都得写一个永远走不到
  * 的分支。
  */
-export type SubagentTerminalState = "completed" | "failed" | "cancelled";
-
-/**
- * 登记表上的状态。
- *
- * `reconcile-required` 是当前投影：该子 Session 仍有未知 Effect，或
- * 恢复后没有可靠 Run 终态。它**不是** `SubagentReport` 的终态——回报
- * 仍然只有三种已知收场。对账之后若有原终态，把手回到那三种。
- */
-export type SubagentState = "running" | "reconcile-required" | SubagentTerminalState;
-
-/**
- * 父亲收回来的东西。
- *
- * **只有摘要、结构化结果、证据和引用。** 子对话原文、推理过程、大工具
- * 输出、路径和密钥不得灌进父亲的消息——父亲的窗口不是子任务的日志。
- */
-export interface SubagentReport {
-  readonly sessionRef: ExactRef<"session">;
-  readonly state: SubagentTerminalState;
-  readonly summary: string;
-  readonly refs: readonly ExactRef<"resource">[];
-  /**
-   * 终态。
-   *
-   * **终态 ≠ 做对了 ≠ Goal 已满足。** 三件事分开——把它们混成一个
-   * 布尔值是这一块最容易犯的错。
-   */
-  readonly terminal: boolean;
-  /**
-   * 终止时的稳定错误原因。历史事实，对账后不删改。
-   * 当前还要不要对账不看这一项。
-   */
-  readonly error?: { readonly code: PrologueErrorCode };
-}
-
+import { attemptRecorder, describeSubagentReport, type SubagentReport, type SubagentState, type SubagentTerminalState } from "./subagent-report.js";
+export { describeSubagentReport };
+export type { SubagentReport, SubagentState, SubagentTerminalState };
 /** 摘要的字数上限。子任务全文不该以「摘要」的名义搬回父亲那里。 */
 
 /**
@@ -271,48 +233,14 @@ export interface SubagentHandle {
    * **给受信 App 精确回收来源**；模型侧事件和工具结果只带 `id`。
    */
   readonly workspace?: SubagentWorkspaceBinding;
-  /**
-   * 这一次派出求交之后的工具名单。**继续这个子代理时用它求交**——续跑
-   * 不能比原来宽。旧行没有这一段；那些不能续跑，续的时候明确拒绝。
-   */
+  /** 求交之后的工具名单：续跑按它收窄，不比原来宽。旧行没有这一段，不能续跑。 */
   readonly tools?: readonly string[];
-  /**
-   * 它工作的目录根。没有就是 App 模式（不带目录）。
-   *
-   * 续跑按它起——**不重新选根**，也不因为续跑换到别处。
-   */
+  /** 它工作的目录根；没有就是 App 模式。续跑按它起，不重新选根。 */
   readonly root?: ExactRef<"authorized-root">;
-  /**
-   * 这个子任务跑过的每一跑，第一项是派出那一次。
-   *
-   * 续跑**记成同一子任务的新尝试**：`run` 指向最新那一跑，旧结果仍留在
-   * 各自的 Run 里，不覆盖。
-   */
+  /** 跑过的每一跑，第一项是派出那一次：续跑记成同一子任务的新尝试，旧结果不覆盖。 */
   readonly attempts?: readonly ExactRef<"run">[];
   readonly state: SubagentState;
   readonly startedAtMs: number;
-}
-
-/**
- * 一份回报说给模型听的那几行。**一处拼**：前台派出、等待、提醒、写回、
- * 叫醒说的是同一句话。
- *
- * **失败不回空。** 不管终态是什么都带 `resume: session … run …`——那是
- * 可续跑引用：父亲或 App 可以照着它转向、分叉、发信，而不是拿到一句
- * 「失败了」就没了下文。
- */
-export function describeSubagentReport(
-  handle: Pick<SubagentHandle, "ref" | "session" | "run" | "character" | "workspace">,
-  report: SubagentReport,
-): string {
-  const who = handle.character === undefined ? "subagent" : `subagent ${handle.character.id}`;
-  const state = report.error === undefined ? report.state : `${report.state} ${report.error.code}`;
-  const where = handle.workspace === undefined ? "" : ` workspace ${handle.workspace.id}`;
-  return [
-    `${who} ${state}${where}: ${report.summary}`,
-    `  resume: subagent ${handle.ref.id} session ${handle.session.id} run ${handle.run.id}`,
-    ...report.refs.map((ref) => `  resource ${ref.id}`),
-  ].join("\n");
 }
 
 /** 一个子运行的活口：怎么等它、怎么掐它、怎么跟它说话。 */
@@ -832,41 +760,11 @@ export function createSubagentRegistry(input: {
     return rememberWrite(write);
   };
 
-  const settle = (entry: Entry, report: SubagentReport): void => {
-    entry.report = report;
-    refreshCurrentProjection();
-  };
-
-  const bind = (entry: Entry): void => {
-    byKey.set(handleIdentityKey(entry.handle), entry);
-    byRef.set(entry.handle.ref.id, entry);
-  };
+  const settle = (entry: Entry, report: SubagentReport): void => { entry.report = report; refreshCurrentProjection(); };
+  const bind = (entry: Entry): void => { byKey.set(handleIdentityKey(entry.handle), entry); byRef.set(entry.handle.ref.id, entry); };
 
   return {
-    recordAttempt(ref, run) {
-      const entry = byRef.get(ref.id);
-      if (entry === undefined) {
-        throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${ref.id}" is not registered.`);
-      }
-      const before = entry.handle;
-      entry.handle = Object.freeze({
-        ...before,
-        run,
-        attempts: Object.freeze([...(before.attempts ?? [before.run]), run]),
-        state: "running" as const,
-      });
-      entry.report = undefined;
-      entry.live = true;
-      if (entry.durable && !entry.abandoned) void queueSave(entry).catch(() => undefined);
-    },
-    recordContinuationEnd(ref, report) {
-      const entry = byRef.get(ref.id);
-      if (entry === undefined) return;
-      entry.report = report;
-      entry.live = false;
-      refreshCurrentProjection();
-      if (entry.durable && !entry.abandoned) void queueSave(entry).catch(() => undefined);
-    },
+    ...attemptRecorder({ byRef, save: (entry: Entry) => { if (entry.durable && !entry.abandoned) void queueSave(entry).catch(() => undefined); }, refresh: refreshCurrentProjection }),
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
       return byKey.has(scoped) || claiming.has(scoped);

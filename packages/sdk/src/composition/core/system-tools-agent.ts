@@ -18,6 +18,7 @@ import {
 } from "../../effect-policy/core/index.js";
 import type { TodoState } from "../../agent/core/index.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
+import { findSkillsResult, readSkillResult, skillReceiptText } from "./system-tools-skill.js";
 
 function parseAskUserQuestions(
   raw: unknown,
@@ -376,53 +377,10 @@ export function agentTools(tool: ToolContext) {
         parameters: (args.parameters as Readonly<Record<string, unknown>>) ?? {},
         mode: args.mode === "fork" ? "fork" : "inline",
       });
-      /*
-       * 回执说得出四件事：跑的是哪一版、谁点的、成没成、为什么选它。
-       * **不带正文**——正文只在 `read-skill`／内联展开那一处出现。
-       */
-      return [
-        `skill ${receipt.skillRef.id} (${receipt.mode}, ${receipt.status}): ${receipt.summary}`,
-        `asked by: ${receipt.source}`,
-        ...(receipt.selectionReason === undefined ? [] : [`why selected: ${receipt.selectionReason}`]),
-        ...(receipt.usage === undefined ? [] : [`tool calls: ${receipt.usage.toolCalls}`]),
-        ...receipt.refs.map((ref) => `resource ${ref.id}`),
-      ].join("\n");
+      return skillReceiptText(receipt);
     },
-    async findSkills({ args }: ToolCall): Promise<string> {
-      if (input.findSkills === undefined) {
-        throw createPrologueError("TOOL_UNAVAILABLE", 'The "find-skills" tool has no executor wired on this Runtime.');
-      }
-      const found = await input.findSkills({
-        ...(typeof args.query === "string" && args.query.length > 0 ? { query: args.query } : {}),
-        ...(typeof args.limit === "number" ? { limit: args.limit } : {}),
-      });
-      if (found.length === 0) return "no skill in this run matches; none was selected";
-      /*
-       * 一行一份，只给元数据。**正文不在这儿**：模型要正文就 `read-skill`，
-       * 要跑就 `invoke-skill`——两个动作各说各的，不给它「看一眼就当读了」
-       * 的错觉。
-       */
-      return found.map((one) => [
-        `${one.id}@${one.version} — ${one.label}`,
-        one.description === undefined ? undefined : `  what: ${one.description}`,
-        one.whenToUse === undefined ? undefined : `  when: ${one.whenToUse.join(" | ")}`,
-        one.whenNotToUse === undefined ? undefined : `  not when: ${one.whenNotToUse.join(" | ")}`,
-        one.appliesTo === undefined ? undefined : `  applies to: ${one.appliesTo.join(", ")}`,
-        `  tools: ${one.tools.length === 0 ? "(none)" : one.tools.join(", ")}`,
-        `  why listed: ${one.reason}`,
-      ].filter((line): line is string => line !== undefined).join("\n")).join("\n\n");
-    },
-    async readSkill({ args }: ToolCall): Promise<string> {
-      if (input.readSkill === undefined) {
-        throw createPrologueError("TOOL_UNAVAILABLE", 'The "read-skill" tool has no executor wired on this Runtime.');
-      }
-      const read = await input.readSkill({
-        skill: text(args.skill, "skill"),
-        ...(typeof args.part === "string" && args.part.length > 0 ? { part: args.part } : {}),
-      });
-      const where = read.part.kind === "body" ? "body" : `${read.part.kind}:${read.part.path}`;
-      return `skill ${read.id}@${read.version} ${where}\n\n${read.text}`;
-    },
+    findSkills: ({ args }: ToolCall) => findSkillsResult(input.findSkills, args),
+    readSkill: ({ args }: ToolCall) => readSkillResult(input.readSkill, args),
     async handOff({ args }: ToolCall): Promise<string> {
       if (input.handOff === undefined) {
         throw createPrologueError(

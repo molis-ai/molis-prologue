@@ -1,0 +1,102 @@
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { PrologueErrorCode } from "../../kernel/core/index.js";
+import type { SubagentHandle } from "./subagent.js";
+
+export type SubagentTerminalState = "completed" | "failed" | "cancelled";
+
+/**
+ * 登记表上的状态。
+ *
+ * `reconcile-required` 是当前投影：该子 Session 仍有未知 Effect，或
+ * 恢复后没有可靠 Run 终态。它**不是** `SubagentReport` 的终态——回报
+ * 仍然只有三种已知收场。对账之后若有原终态，把手回到那三种。
+ */
+export type SubagentState = "running" | "reconcile-required" | SubagentTerminalState;
+
+/**
+ * 父亲收回来的东西。
+ *
+ * **只有摘要、结构化结果、证据和引用。** 子对话原文、推理过程、大工具
+ * 输出、路径和密钥不得灌进父亲的消息——父亲的窗口不是子任务的日志。
+ */
+export interface SubagentReport {
+  readonly sessionRef: ExactRef<"session">;
+  readonly state: SubagentTerminalState;
+  readonly summary: string;
+  readonly refs: readonly ExactRef<"resource">[];
+  /**
+   * 终态。
+   *
+   * **终态 ≠ 做对了 ≠ Goal 已满足。** 三件事分开——把它们混成一个
+   * 布尔值是这一块最容易犯的错。
+   */
+  readonly terminal: boolean;
+  /**
+   * 终止时的稳定错误原因。历史事实，对账后不删改。
+   * 当前还要不要对账不看这一项。
+   */
+  readonly error?: { readonly code: PrologueErrorCode };
+}
+
+/**
+ * 一份回报说给模型听的那几行。**一处拼**：前台派出、等待、提醒、写回、
+ * 叫醒说的是同一句话。
+ *
+ * **失败不回空。** 不管终态是什么都带 `resume: session … run …`——那是
+ * 可续跑引用：父亲或 App 可以照着它转向、分叉、发信，而不是拿到一句
+ * 「失败了」就没了下文。
+ */
+export function describeSubagentReport(
+  handle: Pick<SubagentHandle, "ref" | "session" | "run" | "character" | "workspace">,
+  report: SubagentReport,
+): string {
+  const who = handle.character === undefined ? "subagent" : `subagent ${handle.character.id}`;
+  const state = report.error === undefined ? report.state : `${report.state} ${report.error.code}`;
+  const where = handle.workspace === undefined ? "" : ` workspace ${handle.workspace.id}`;
+  return [
+    `${who} ${state}${where}: ${report.summary}`,
+    `  resume: subagent ${handle.ref.id} session ${handle.session.id} run ${handle.run.id}`,
+    ...report.refs.map((ref) => `  resource ${ref.id}`),
+  ].join("\n");
+}
+
+
+/** 续跑用的两条登记动作：记一次新尝试、记它收工。放进一册好让登记表本体不继续长。 */
+export function attemptRecorder<TEntry extends {
+  handle: import("./subagent.js").SubagentHandle;
+  report: import("./subagent.js").SubagentReport | undefined;
+  live: boolean;
+  durable: boolean;
+  abandoned: boolean;
+}>(input: {
+  readonly byRef: ReadonlyMap<string, TEntry>;
+  readonly save: (entry: TEntry) => void;
+  readonly refresh: () => void;
+}) {
+  return {
+    recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">): void {
+      const entry = input.byRef.get(ref.id);
+      if (entry === undefined) {
+        throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${ref.id}" is not registered.`);
+      }
+      const before = entry.handle;
+      entry.handle = Object.freeze({
+        ...before,
+        run,
+        attempts: Object.freeze([...(before.attempts ?? [before.run]), run]),
+        state: "running" as const,
+      });
+      entry.report = undefined;
+      entry.live = true;
+      input.save(entry);
+    },
+    recordContinuationEnd(ref: ExactRef<"subagent">, report: import("./subagent.js").SubagentReport): void {
+      const entry = input.byRef.get(ref.id);
+      if (entry === undefined) return;
+      entry.report = report;
+      entry.live = false;
+      input.refresh();
+      input.save(entry);
+    },
+  };
+}
