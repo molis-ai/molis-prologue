@@ -14,6 +14,7 @@ import { freezeStart } from "../../agent/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
 import { createDeliveryBox, type EnvelopeScope } from "../../delivery/core/index.js";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { parseExactSkillRef } from "./skill-tools.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
 import {
   describeAssignee,
@@ -31,6 +32,9 @@ import {
   prepareSkillIntent,
   runRecipe,
   type RecipeStep,
+  type SkillInvocationMode,
+  type SkillInvocationSource,
+  type SkillReceipt,
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import type { ResolvedConfig } from "./config.js";
@@ -440,12 +444,8 @@ export function skillInvoker(deps: {
 }): NonNullable<Parameters<typeof createSystemToolRunner>[0]["invokeSkill"]> {
   const { skills, parentTools, hostTools, frozen, config } = deps;
   return async (request) => {
-    const [id, version] = request.skill.split("@");
-    if (
-      id !== undefined &&
-      frozen.skillNames !== undefined &&
-      !frozen.skillNames.includes(id)
-    ) {
+    const { ref: skillRef, id, version } = parseExactSkillRef(request.skill);
+    if (frozen.skillNames !== undefined && !frozen.skillNames.includes(id)) {
       // 点了名单就只有名单里的。**名单之外调用为零**——
       // 静默跳过会让模型以为它调过了。
       throw createPrologueError(
@@ -453,15 +453,9 @@ export function skillInvoker(deps: {
         `This run may only invoke ${frozen.skillNames.join(", ")}; "${id}" is not on its list.`,
       );
     }
-    if (id === undefined || version === undefined) {
-      throw createPrologueError(
-        "SKILL_VERSION_REQUIRED",
-        'A skill reference must be exact, as "id@version"; there is no "latest by name".',
-      );
-    }
     const intent = prepareSkillIntent({
       registry: skills,
-      skillRef: mintRef("skill", `${id}@${version}`),
+      skillRef,
       parameters: request.parameters,
       mode: request.mode,
       parentTools: parentTools(),
@@ -539,10 +533,10 @@ export function skillInvoker(deps: {
          * 停在第二步就说停在第二步——报一句「做完了」会让模型照着一个
          * 没发生的结果往下干，而前面那两步的副作用是真的。
          */
-        summary:
-          done.state === "succeeded"
-            ? lines.join("\n")
-            : `${lines.join("\n")}\n(stopped at ${done.stoppedAt ?? "?"}; earlier steps already happened and were not undone)`,
+        ...receiptFields(request, manifest.version, done.state === "succeeded" ? "succeeded" : "failed", { toolCalls: done.steps.length }),
+        summary: done.state === "succeeded"
+          ? lines.join("\n")
+          : `${lines.join("\n")}\n(stopped at ${done.stoppedAt ?? "?"}; earlier steps already happened and were not undone)`,
         refs: [],
       };
     }
@@ -562,12 +556,7 @@ export function skillInvoker(deps: {
        * 当面说的话。权限半点没变：这一轮开着哪些工具在开跑时就冻住了，
        * 正文里写什么都改不动（`intent.tools` 是求交出来的权限岛）。
        */
-      return {
-        skillRef: intent.skillRef,
-        mode: intent.mode,
-        summary: filled,
-        refs: [],
-      };
+      return inlineSkillReceipt({ intent, manifest, request, filled });
     }
 
     /*
@@ -592,12 +581,46 @@ export function skillInvoker(deps: {
     return {
       skillRef: intent.skillRef,
       mode: intent.mode,
+      // 还在跑：这一份回执说的是「派出去了」，不是「做完了」。
+      ...receiptFields(request, manifest.version, report === undefined ? "succeeded" : report.state === "completed" ? "succeeded" : "failed"),
       summary:
         report === undefined
           ? `that skill is running as ${dispatched.handle.ref.id}`
           : `${report.state}: ${report.summary}`.slice(0, config.skill.maxSummaryChars),
       refs: report?.refs ?? [],
     };
+  };
+}
+
+/** 内联展开的回执：正文就是摘要，而且这一轮还没跑完，不报用量。 */
+function inlineSkillReceipt(input: {
+  readonly intent: { readonly skillRef: ExactRef<"skill">; readonly mode: SkillInvocationMode };
+  readonly manifest: { readonly version: number };
+  readonly request: { readonly source?: SkillInvocationSource; readonly selectionReason?: string };
+  readonly filled: string;
+}): SkillReceipt {
+  return {
+    skillRef: input.intent.skillRef,
+    ...receiptFields(input.request, input.manifest.version, "succeeded"),
+    mode: input.intent.mode,
+    summary: input.filled,
+    refs: [],
+  };
+}
+
+/** 回执的共同几项：版本、谁点的、状态与理由。三处返回共用这一份，免得各写各的。 */
+function receiptFields(
+  request: { readonly source?: SkillInvocationSource; readonly selectionReason?: string },
+  version: number,
+  status: "succeeded" | "failed",
+  usage?: { readonly toolCalls: number },
+): Pick<SkillReceipt, "version" | "source" | "status" | "selectionReason" | "usage"> {
+  return {
+    version,
+    source: request.source ?? "model",
+    status,
+    ...(request.selectionReason === undefined ? {} : { selectionReason: request.selectionReason }),
+    ...(usage === undefined ? {} : { usage }),
   };
 }
 

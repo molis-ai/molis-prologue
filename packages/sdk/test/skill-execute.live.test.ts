@@ -230,7 +230,7 @@ describe("Skill 真正执行", () => {
     ]);
     const text = resultOf(await run(runtime));
     // 回来的是子任务的**状态加摘要**。
-    expect(text).toMatch(/skill commit@1 \(fork\): (completed|failed)/);
+    expect(text).toMatch(/skill commit@1 \(fork, succeeded\): (completed|failed)/);
     // 父亲的消息里没有那份填好的正文。
     expect(text).not.toContain("Write a commit message for");
   }, 30_000);

@@ -13,6 +13,7 @@ import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/i
 import { slotImpl } from "../../runtime/core/index.js";
 import { isToolAllowed, prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
+import { skillToolsFor } from "./skill-tools.js";
 import { createSystemToolRunner } from "./system-tools.js";
 import type { AfterWriteCheckAbout } from "./system-tools-context.js";
 import { packToMessages } from "./agent-context.js";
@@ -356,8 +357,7 @@ export function wireToolRunner(
           });
         },
       },
-      // No root, no child to dispatch: the tool then reports itself unavailable, as for any unwired system tool.
-      ...(rootRef === undefined ? {} : { dispatchSubagent: dispatchChild() }),
+      dispatchSubagent: dispatchChild(),
       /**
        * 编排入口。**每一个都委托给已有主人**——这一层不另存一份
        * 消息账。操作别人的 Session 要经策略，所以这些工具的
@@ -502,6 +502,7 @@ export function wireToolRunner(
           // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
           now: async () => (await scope.runtime.readClock()).monotonicMs,
         }),
+      ...skillToolsFor({ skills: skillSnapshot, frozen, autoSelect: config.skill.autoSelect, capabilities: () => systemTools.filter((tool) => tool.available).map((tool) => tool.name) }),
       invokeSkill: skillInvoker({
         skills: skillSnapshot,
         assertRootTrusted: (ref, what) => workspace.assertTrusted(ref, what),

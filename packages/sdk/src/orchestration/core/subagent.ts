@@ -1,9 +1,4 @@
-import {
-  createPrologueError,
-  mintRef,
-  type ExactRef,
-  type PrologueErrorCode,
-} from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ContextInheritance } from "../../session/core/index.js";
 import {
   SUBAGENT_ROW_SHAPE,
@@ -79,42 +74,9 @@ export const DEFAULT_SUBAGENT_LIMITS: SubagentLimits = { maxDepth: 3, maxConcurr
  * 回报没有意义，而类型比现实宽的时候，每个消费者都得写一个永远走不到
  * 的分支。
  */
-export type SubagentTerminalState = "completed" | "failed" | "cancelled";
-
-/**
- * 登记表上的状态。
- *
- * `reconcile-required` 是当前投影：该子 Session 仍有未知 Effect，或
- * 恢复后没有可靠 Run 终态。它**不是** `SubagentReport` 的终态——回报
- * 仍然只有三种已知收场。对账之后若有原终态，把手回到那三种。
- */
-export type SubagentState = "running" | "reconcile-required" | SubagentTerminalState;
-
-/**
- * 父亲收回来的东西。
- *
- * **只有摘要、结构化结果、证据和引用。** 子对话原文、推理过程、大工具
- * 输出、路径和密钥不得灌进父亲的消息——父亲的窗口不是子任务的日志。
- */
-export interface SubagentReport {
-  readonly sessionRef: ExactRef<"session">;
-  readonly state: SubagentTerminalState;
-  readonly summary: string;
-  readonly refs: readonly ExactRef<"resource">[];
-  /**
-   * 终态。
-   *
-   * **终态 ≠ 做对了 ≠ Goal 已满足。** 三件事分开——把它们混成一个
-   * 布尔值是这一块最容易犯的错。
-   */
-  readonly terminal: boolean;
-  /**
-   * 终止时的稳定错误原因。历史事实，对账后不删改。
-   * 当前还要不要对账不看这一项。
-   */
-  readonly error?: { readonly code: PrologueErrorCode };
-}
-
+import { attemptRecorder, describeSubagentReport, type SubagentReport, type SubagentState, type SubagentTerminalState } from "./subagent-report.js";
+export { describeSubagentReport };
+export type { SubagentReport, SubagentState, SubagentTerminalState };
 /** 摘要的字数上限。子任务全文不该以「摘要」的名义搬回父亲那里。 */
 
 /**
@@ -240,6 +202,17 @@ export function assertReportIsBounded(report: SubagentReport, maxChars: number):
  * 「派出去」和「等它做完」就只能是同一次调用——父亲永远只能一个一个
  * 串着派，而它本来是可以同时派三个然后等第一个回来的。
  */
+/**
+ * The narrowing envelope a dispatch recorded. **Every axis a continuation may not widen**; tools live separately
+ * (`SubagentHandle.tools`) because older rows already carried them.
+ */
+export interface SubagentEnvelope {
+  readonly network: { readonly model: boolean; readonly web: boolean };
+  readonly mode: string;
+  readonly sandbox?: string;
+  readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
+}
+
 export interface SubagentHandle {
   readonly ref: ExactRef<"subagent">;
   /**
@@ -271,30 +244,16 @@ export interface SubagentHandle {
    * **给受信 App 精确回收来源**；模型侧事件和工具结果只带 `id`。
    */
   readonly workspace?: SubagentWorkspaceBinding;
+  /** 求交之后的工具名单：续跑按它收窄，不比原来宽。旧行没有这一段，不能续跑。 */
+  readonly tools?: readonly string[];
+  /** 它工作的目录根；没有就是 App 模式。续跑按它起，不重新选根。 */
+  readonly root?: ExactRef<"authorized-root">;
+  /** 跑过的每一跑，第一项是派出那一次：续跑记成同一子任务的新尝试，旧结果不覆盖。 */
+  readonly attempts?: readonly ExactRef<"run">[];
+  /** 派出的那一刻冻住的收窄面（网络、模式、沙箱、引用题）；续跑每一维都不许更宽。旧行没有这一段。 */
+  readonly envelope?: SubagentEnvelope;
   readonly state: SubagentState;
   readonly startedAtMs: number;
-}
-
-/**
- * 一份回报说给模型听的那几行。**一处拼**：前台派出、等待、提醒、写回、
- * 叫醒说的是同一句话。
- *
- * **失败不回空。** 不管终态是什么都带 `resume: session … run …`——那是
- * 可续跑引用：父亲或 App 可以照着它转向、分叉、发信，而不是拿到一句
- * 「失败了」就没了下文。
- */
-export function describeSubagentReport(
-  handle: Pick<SubagentHandle, "ref" | "session" | "run" | "character" | "workspace">,
-  report: SubagentReport,
-): string {
-  const who = handle.character === undefined ? "subagent" : `subagent ${handle.character.id}`;
-  const state = report.error === undefined ? report.state : `${report.state} ${report.error.code}`;
-  const where = handle.workspace === undefined ? "" : ` workspace ${handle.workspace.id}`;
-  return [
-    `${who} ${state}${where}: ${report.summary}`,
-    `  resume: subagent ${handle.ref.id} session ${handle.session.id} run ${handle.run.id}`,
-    ...report.refs.map((ref) => `  resource ${ref.id}`),
-  ].join("\n");
 }
 
 /** 一个子运行的活口：怎么等它、怎么掐它、怎么跟它说话。 */
@@ -409,6 +368,12 @@ export interface SubagentRegistry {
        * 已分配根被另一个活跃孩子占着则当场拒，不进 make。
        */
       readonly workspace?: SubagentWorkspaceBinding;
+      /** 求交之后的工具名单，随这一条登记落下；续跑按它收窄。 */
+      readonly tools?: readonly string[];
+      /** 它工作的目录根；不给就是 App 模式。续跑按它起。 */
+      readonly root?: ExactRef<"authorized-root">;
+      /** 派出时冻住的收窄面；续跑按它求交。 */
+      readonly envelope?: SubagentEnvelope;
       /**
        * 这个孩子的直接父亲还活着时，标它的 control。登记表只存回调，
        * 用来沿原始关系通知还没终态的祖先；不另建关系账。
@@ -447,6 +412,15 @@ export interface SubagentRegistry {
   flush(): Promise<void>;
   list(): readonly SubagentHandle[];
   get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
+  /**
+   * 续跑：**记成同一子任务的新尝试**。
+   *
+   * 只改登记表这一条：状态回到 running、`run` 指到最新那一跑、`attempts`
+   * 追加一项。旧的 Run 与它的结果原样留着——续跑不是覆盖。
+   */
+  recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls): void;
+  /** 续跑那一跑走到终态：记下这一次的结果，登记表回到终态。 */
+  recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
   /**
    * 这一个的结果。**走到终态才给**，已经结束的立刻就给。
    *
@@ -542,6 +516,12 @@ function storedOf(handle: SubagentHandle, report?: SubagentReport): StoredSubage
           characterId: handle.character.id,
           characterRevision: handle.character.revision,
         }),
+    ...(handle.tools === undefined ? {} : { tools: [...handle.tools] }),
+    ...(handle.root === undefined
+      ? {}
+      : { rootId: handle.root.id, rootRevision: handle.root.revision }),
+    ...(handle.attempts === undefined ? {} : { attempts: handle.attempts.map((one) => ({ id: one.id, revision: one.revision })) }),
+    ...(handle.envelope === undefined ? {} : { envelope: handle.envelope }),
     ...(handle.workspace === undefined
       ? {}
       : {
@@ -796,17 +776,11 @@ export function createSubagentRegistry(input: {
     return rememberWrite(write);
   };
 
-  const settle = (entry: Entry, report: SubagentReport): void => {
-    entry.report = report;
-    refreshCurrentProjection();
-  };
-
-  const bind = (entry: Entry): void => {
-    byKey.set(handleIdentityKey(entry.handle), entry);
-    byRef.set(entry.handle.ref.id, entry);
-  };
+  const settle = (entry: Entry, report: SubagentReport): void => { entry.report = report; refreshCurrentProjection(); };
+  const bind = (entry: Entry): void => { byKey.set(handleIdentityKey(entry.handle), entry); byRef.set(entry.handle.ref.id, entry); };
 
   return {
+    ...attemptRecorder({ byRef, save: (entry: Entry) => { if (entry.durable && !entry.abandoned) void queueSave(entry).catch(() => undefined); }, refresh: refreshCurrentProjection }),
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
       return byKey.has(scoped) || claiming.has(scoped);
@@ -835,7 +809,7 @@ export function createSubagentRegistry(input: {
     },
 
     async claim(
-      { key, parent, parentSession, parentRun, childKey, durable, workspace, onParentUncertain },
+      { key, parent, parentSession, parentRun, childKey, durable, workspace, tools, root, envelope, onParentUncertain },
       make,
     ): Promise<SubagentHandle> {
       const scoped = identityKey(
@@ -913,6 +887,10 @@ export function createSubagentRegistry(input: {
             run: made.run,
             ...(made.character === undefined ? {} : { character: made.character }),
             ...(boundWorkspace === undefined ? {} : { workspace: boundWorkspace }),
+            ...(tools === undefined ? {} : { tools: Object.freeze([...tools]) }),
+            ...(root === undefined ? {} : { root: Object.freeze({ ...root }) }),
+            ...(envelope === undefined ? {} : { envelope: Object.freeze({ ...envelope, network: { ...envelope.network } }) }),
+            attempts: Object.freeze([made.run]),
             state: "running" as const,
             startedAtMs: startedAtMs,
           }),

@@ -30,9 +30,22 @@ export interface SkillIntent {
   readonly tools: readonly string[];
 }
 
+/** 这一次是谁点的：人点名、模型自己选、还是派生的方法。**三处同一道权限岛。** */
+export type SkillInvocationSource = "person" | "model" | "derived";
+
 export interface SkillReceipt {
   readonly skillRef: ExactRef<"skill">;
+  /** 精确版本。**回执说得出跑的是哪一版**，不是「同名最新」。 */
+  readonly version: number;
   readonly mode: SkillInvocationMode;
+  /** 谁点的。 */
+  readonly source: SkillInvocationSource;
+  /** **做了什么，就记什么**：失败不记成功，停在中途就说停在中途。 */
+  readonly status: "succeeded" | "failed";
+  /** 为什么选中这一份（选择器给的原文）。人点名的没有这一项。 */
+  readonly selectionReason?: string;
+  /** 这次实际用掉的工具调用数。内联展开时这一轮还没跑完，可不给。 */
+  readonly usage?: { readonly toolCalls: number };
   /** `fork` 时只有这个。**子任务全文不进父亲消息。** */
   readonly summary: string;
   readonly refs: readonly ExactRef<"resource">[];
@@ -54,6 +67,8 @@ export interface PrepareInput {
   readonly skillRef: ExactRef<"skill">;
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly mode: SkillInvocationMode;
+  /** 谁点的。不给就是模型自己（工具调用的默认来源）。 */
+  readonly source?: SkillInvocationSource;
   /** 父亲这一次冻住的工具名单。**权限岛只能是它的子集。** */
   readonly parentTools: readonly string[];
   /** Host 这台机器上真有的工具。 */

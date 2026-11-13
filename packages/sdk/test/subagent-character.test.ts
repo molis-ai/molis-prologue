@@ -200,7 +200,8 @@ describe("派出去的子 Agent 能点名一个角色", () => {
     });
     expect(terminal?.type).toBe("completed");
     expect(toolResults).toContain("subagent reviewer@1 completed");
-    expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read"]);
+    // The dispatcher also gives the child the two board tools for the step it holds; the role narrows everything else.
+    expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read", "board-read", "board-report"]);
   });
 
   it("**档案声明、父亲也有的工具直接给上：派出时少写一个不再整次失败**", async () => {
@@ -218,7 +219,7 @@ describe("派出去的子 Agent 能点名一个角色", () => {
     });
     expect(terminal?.type).toBe("completed");
     expect(toolResults).toContain("subagent reviewer@1 completed");
-    expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read", "write"]);
+    expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read", "write", "board-read", "board-report"]);
   });
 
   it("**档案要的工具父亲没有：整次派出失败，那个孩子一次都没上线**", async () => {
@@ -253,7 +254,7 @@ describe("派出去的子 Agent 能点名一个角色", () => {
     });
     expect(terminal?.type).toBe("completed");
     expect(toolResults).toContain("subagent reviewer@1 completed");
-    expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read", "write"]);
+    expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read", "write", "board-read", "board-report"]);
   });
 
   it("**不点名、tools 写 []：孩子没有自己的工具，只有它那一步的 board-read 和 board-report**", async () => {

@@ -2,9 +2,18 @@ export {
   createSkillRegistry,
   type Skill,
   type SkillCatalogEntry,
+  type SkillFound,
   type SkillManifest,
+  type SkillPart,
+  type SkillReadResult,
   type SkillRegistry,
+  type SkillResource,
+  type SkillRouterInput,
+  type SkillRouterResult,
+  type SkillSelection,
   type SkillShape,
+  DEFAULT_MAX_SELECTED,
+  MAX_SELECTED,
 } from "./definition.js";
 export {
   assertIndexFrozen,
@@ -24,6 +33,7 @@ export {
   type SkillIntent,
   type SkillInvocationMode,
   type SkillReceipt,
+  type SkillInvocationSource,
 } from "./invoke.js";
 export {
   assertPinnedSource,

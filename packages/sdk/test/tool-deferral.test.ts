@@ -402,7 +402,8 @@ describe("没点 find-tools 的角色和名单", () => {
     const bodies = kit.probe.bodies ?? [];
     expect(bodies).toHaveLength(3);
     expect(names(bodies[0]!), "父亲那一轮延后了").toContain("find-tools");
-    expect(names(bodies[1]!), "孩子只有它点的闭集工具").toEqual(["read"]);
+    // The dispatcher also gives the child the two board tools for the step it holds; the closed set is not deferred.
+    expect(names(bodies[1]!), "孩子只有它点的闭集工具＋自己那一步的两件 board 工具").toEqual(["read", "board-read", "board-report"]);
     expect(bodies[2]).toContain("subagent reader@1 completed");
     await kit.runtime.shutdown();
   }, 30_000);

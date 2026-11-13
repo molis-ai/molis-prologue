@@ -1,4 +1,5 @@
 import type { AssembledModules } from "../../runtime/core/index.js";
+import { SKILL_TOOL_BLUEPRINTS, SKILL_TOOL_NAMES } from "./system-skills.js";
 import type { ToolRegistration } from "./catalog.js";
 import { QUESTION_ID_PATTERN, type PendingQuestionType } from "../../effect-policy/core/index.js";
 
@@ -93,12 +94,10 @@ export const SYSTEM_TOOL_NAMES = [
   // 只能报一句「语音失败」。
   "speak",
   "transcribe",
-  // 取一个延后了的工具的参数形状。**只在这台 Runtime 真的延后了东西时
-  // 才可用**——没延后的时候它照实报不可用，而不是从闭集里消失。
-  //
-  // 它自己**永远带着 schema**：一个要先搜一次才知道怎么搜的搜索入口
-  // 是个死结。
+  // 取一个延后了的工具的参数形状；只有这台 Runtime 真的延后了东西时才可用，
+  // 它自己永远带着 schema（要先搜一次才知道怎么搜的入口是个死结）。
   "find-tools",
+  ...SKILL_TOOL_NAMES,
   /*
    * 不等它做完的那条路。
    *
@@ -1411,6 +1410,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "safe-read",
     needs: undefined,
   },
+  ...SKILL_TOOL_BLUEPRINTS,
   {
     name: "start-command",
     description:

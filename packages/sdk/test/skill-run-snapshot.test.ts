@@ -439,7 +439,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
       runtime.skills.update({ ...METHOD, body: CHANGED });
       gated.release();
       const text = results(await waitTerminal(started.run));
-      expect(text).toMatch(/skill method@1 \(fork\): (completed|failed)/);
+      expect(text).toMatch(/skill method@1 \(fork, succeeded\): (completed|failed)/);
       const bodies = (probe.bodies ?? []).join("\n");
       expect(bodies).toContain(ORIGINAL);
       expect(bodies).not.toContain(CHANGED);

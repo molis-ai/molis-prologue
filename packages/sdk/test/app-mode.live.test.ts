@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { APP_MODE_SYSTEM_TOOLS, createRuntime, type ModelEvent, type Run, type ScenarioPack, type ToolRunner } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { bound } from "./support/bound.js";
 
 function watch(run: Run) {
   const events: ModelEvent[] = [];
@@ -94,7 +95,7 @@ it("workspace:app holds a writing pack tool for approval like any other effect",
   } finally { await f.close(); }
 });
 
-it("ATW-05: workspace:app refuses file tools, roots, runners, subagents, skills and workspace context before the network", async () => {
+it("ATW-05: workspace:app refuses file tools, roots, runners, child workspaces, skills and workspace context before the network", async () => {
   const f = await fixture((_body, response) => say(response));
   try {
     const { pack, executors } = businessPack({ lookup: async () => "", save: async () => "" });
@@ -102,8 +103,11 @@ it("ATW-05: workspace:app refuses file tools, roots, runners, subagents, skills 
     const base = { session, workspace: "app" as const, start: f.start(), agent: { idempotencyKey: "r", mode: "build" as const, toolNames: ["lookup"] } };
     for (const change of [
       { agent: { idempotencyKey: "missing" } },
-      ...["read", "write", "run-command", "list", "dispatch-subagent", "session-send"].map(name => ({ agent: { idempotencyKey: name, toolNames: ["lookup", name] } })),
-      { rootRef: { kind: "authorized-root", id: "fake", revision: 1 } }, { runTool: async () => "forbidden" }, { subagents: {} },
+      ...["read", "write", "run-command", "list", "session-send"].map(name => ({ agent: { idempotencyKey: name, toolNames: ["lookup", name] } })),
+      { rootRef: { kind: "authorized-root", id: "fake", revision: 1 } }, { runTool: async () => "forbidden" },
+      // Bounded sub-tasks are allowed (app-mode-subagents.test.ts), a child directory is not: there is no workspace to hand one.
+      { subagents: { workspaces: [{ id: "w", rootRef: { kind: "authorized-root", id: "r", revision: 1 } }] } },
+      { subagents: { requireWorkspace: true } }, { subagents: { parentReads: true } },
       { grants: { toolNames: ["lookup"], paths: ["."] } }, { context: { projectTrusted: true } },
       { agent: { idempotencyKey: "skills", toolNames: ["lookup"], skillNames: ["anything"] } },
       { agent: { idempotencyKey: "directory", toolNames: ["lookup"], workingDirectory: "." } },
@@ -115,7 +119,10 @@ it("ATW-05: workspace:app refuses file tools, roots, runners, subagents, skills 
     await expect(f.runtime.startAgentRun({ ...base, session: bare })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     expect(f.requests).toEqual([]);
     expect(f.workspaceCalls).toEqual([]);
-    expect(APP_MODE_SYSTEM_TOOLS).toEqual(["ask-user", "update-todo", "find-tools", "context-remaining", "acknowledge-inputs", "board-wait"]);
+    expect(APP_MODE_SYSTEM_TOOLS).toEqual(["ask-user", "update-todo", "find-tools", "context-remaining", "acknowledge-inputs", "board-wait",
+      "dispatch-subagent", "await-subagents", "steer-subagent",
+      // A dispatched child holds a task-board step; reading and reporting on it needs no directory either.
+      "board-read", "board-report"]);
   } finally { await f.close(); }
 });
 
@@ -165,5 +172,53 @@ it("without a session-stop hook a plain answer completes the run as before", asy
     expect((await run.until("terminal")).type).toBe("completed");
     expect(run.events.some(event => event.type === "model-response-repair")).toBe(false);
     expect(f.requests).toHaveLength(1);
+  } finally { await f.close(); }
+});
+
+it("workspace:app dispatches a bounded child that uses the App's own tool, still with zero workspace calls", { timeout: 30_000 }, async () => {
+  const looked: unknown[] = [];
+  let parentCalls = 0;
+  const f = await fixture((body, response) => {
+    const child = JSON.stringify(body.messages ?? []).includes("CHILD-ONLY");
+    if (child) {
+      if (looked.length === 0) call(response, "lookup", { id: "x" }); else say(response, "child looked it up");
+      return;
+    }
+    parentCalls += 1;
+    if (parentCalls === 1) {
+      call(response, "dispatch-subagent", { instruction: "CHILD-ONLY look up record x", tools: ["lookup"], idempotencyKey: "live-child" });
+      return;
+    }
+    say(response, "done");
+  });
+  try {
+    const { pack, executors } = businessPack({ lookup: async input => { looked.push(input.args); return "x: found"; }, save: async () => "saved" });
+    const session = await f.runtime.sessions.create({ pack, executors });
+    // Dispatch is a step-bound collaboration tool: the App's board step is what makes it offered.
+    const { collaboration } = await bound(f.runtime, session);
+    const started = await f.runtime.startAgentRun({ session, workspace: "app", collaboration, start: f.start("dispatch one"), agent: { idempotencyKey: "app-dispatch", mode: "build", toolNames: ["lookup", "dispatch-subagent"] } });
+    // The fixture asks before every effect; approve dispatch and the child's read as they come.
+    const events: ModelEvent[] = [];
+    started.run.subscribe(event => { events.push(event); });
+    for (const deadline = Date.now() + 25_000; ;) {
+      const approval = events.find(event => event.type === "awaiting-approval");
+      if (approval !== undefined) {
+        events.splice(events.indexOf(approval), 1);
+        await f.runtime.effects.pendings.answer(approval.pendingRef, { kind: "effect-approval", answer: "allow" }, await f.runtime.readClock());
+        continue;
+      }
+      if (events.some(event => ["completed", "failed", "cancelled"].includes(event.type))) break;
+      if (Date.now() > deadline) throw new Error(`no terminal: ${events.map(one => one.type).join(",")}`);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    expect(events.some(event => event.type === "failed")).toBe(false);
+    // The child really ran the App's own tool with its own input, and the App never touched a directory.
+    expect(looked).toEqual([{ id: "x" }]);
+    expect(f.workspaceCalls).toEqual([]);
+    // The child saw the App's tool, not a file or command tool.
+    const childRequest = f.requests.find(one => JSON.stringify(one.messages ?? []).includes("CHILD-ONLY"));
+    expect(childRequest).toBeDefined();
+    expect((childRequest?.tools ?? []).map((one: any) => one.function.name)).toContain("lookup");
+    expect((childRequest?.tools ?? []).map((one: any) => one.function.name)).not.toContain("write-file");
   } finally { await f.close(); }
 });

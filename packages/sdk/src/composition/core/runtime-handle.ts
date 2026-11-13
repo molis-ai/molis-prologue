@@ -8,6 +8,7 @@ import { runtimeStartAgentRun } from "./start-agent-run.js";
 import { runtimeRefreshMcp, runtimeConnectMcp, runtimeReadMcpResource, runtimeReadMcpPrompt, runtimeAdoptMcpTools } from "./runtime-mcp.js";
 import { runtimeParseResource, runtimeParseDocument, runtimeExtractFromSource, runtimeIngestSourceFrom, runtimeDiscoverSkillsIn } from "./runtime-resources.js";
 import { runtimeShutdown, runtimeListOpenWork, runtimeAcceptInjection } from "./runtime-lifecycle.js";
+import { continueSubagent } from "./subagent-continuation.js";
 import { runtimeHeartbeats, runtimeSessions, runtimeCredentials, runtimeProbeModel, runtimeCreateSystemToolRunner } from "./runtime-facades.js";
 import { assertReady } from "./runtime-support.js";
 import { ingestWebPage } from "../../source/core/index.js";
@@ -147,10 +148,8 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       list: () => subagentRegistry.list(),
       get: (ref) => subagentRegistry.get(ref),
       // 返回时它已走到终态、回报已记下：回报要等它没做完的步骤先交回（落盘之后才算），不然掐完立刻读还是 running。
-      cancel: async (ref) => {
-        await subagentRegistry.cancel(ref);
-        await subagentRegistry.settledOf(ref)?.catch(() => undefined);
-      },
+      cancel: async (ref) => { await subagentRegistry.cancel(ref); await subagentRegistry.settledOf(ref)?.catch(() => undefined); },
+      continue: (input) => continueSubagent({ runtime, registry: subagentRegistry, ...input, maxReportSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars }),
     },
 
     get memory() {

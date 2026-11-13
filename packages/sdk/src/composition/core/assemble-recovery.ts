@@ -17,7 +17,7 @@ import { recoverAttempts } from "./attempt-recovery.js";
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "waits" | "continuations" | "checkLane" | "parkedRuns">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentLineage" | "waits" | "continuations" | "checkLane" | "parkedRuns">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
     boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
@@ -95,6 +95,9 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     openSession: (ref) => openSession(sessionDeps(), ref),
     unfinishedRunIds,
     maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars,
+    // Depth lives only in the process that dispatched; rebuild it from the persisted parent chain so a continuation after
+    // restart keeps the sandbox ceiling and the maxDepth accounting it had at dispatch time.
+    noteDepth: (sessionId, depth) => scope.subagentLineage.set(sessionId, depth),
   });
   subagentRegistry.refreshCurrentProjection();
   // 板上没收场的尝试在这里关账：Run 不会复活，所以不留永远 `running` 的尝试（节点怎么走由人或 App 裁定）。

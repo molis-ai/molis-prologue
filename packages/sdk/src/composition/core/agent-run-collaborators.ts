@@ -7,9 +7,10 @@
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isDefaultExecutor } from "../../character/core/index.js";
 import { createSubagentTracker } from "../../orchestration/core/index.js";
+import type { SessionPackBinding } from "./session-pack-bindings.js";
 import { type ModelEvent, assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
-import { createPrologueError, mintRef, isPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
 import { type SteerInput, createAgentControl, createInputHandling, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
@@ -45,6 +46,7 @@ export function wireRunCollaborators(
     | "effects"
     | "delivery"
     | "buildInvoker"
+    | "sessionPacks"
   >,
   launch: Pick<
     AgentLaunch,
@@ -67,6 +69,7 @@ export function wireRunCollaborators(
     | "run"
     | "carried"
     | "knownKeys"
+    | "installed"
   >,
   runCells: RunCells,
 ): Pick<
@@ -297,8 +300,6 @@ export function wireRunCollaborators(
     return undefined;
   };
   const dispatchChild = (): ReturnType<typeof subagentDispatcher> => {
-    // A rootless run (App tools) builds its tool runner too; a child it cannot have fails when asked for, not before.
-    if (rootRef === undefined) return async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent cannot dispatch tools or subagents."); };
     return subagentDispatcher({
       subagents: runSubagents,
       registry: subagentRegistry,
@@ -357,7 +358,7 @@ export function wireRunCollaborators(
       systemTools,
       frozen,
       config,
-      rootRef,
+      ...childPackDeps(childPackSharing(scope.sessionPacks, session.ref.id, launch.installed), rootRef),
       runtime: scope.runtime,
       session,
       start,
@@ -392,5 +393,34 @@ function acceptedSteerPrompt(steerId: string, input: SteerInput, atMs: number): 
     ...(input.about === undefined ? {} : { about: input.about }),
     ...(input.key === undefined ? {} : { key: input.key }),
     ...(input.original === undefined ? {} : { original: input.original }),
+  };
+}
+
+/**
+ * A child keeps this Session's pack binding — same pack, same executors — so the after-write check the round declares
+ * runs on the child's writes too (K-1/BL-302), and an App-tools child keeps the App's own tools. What a child may call is
+ * still the intersection of tools; a bound pack adds no callable name to it. `tools` is for an App-tools parent, whose
+ * children work with these business tools rather than a directory.
+ */
+function childPackDeps(
+  sharing: ReturnType<typeof childPackSharing>,
+  rootRef: ExactRef<"authorized-root"> | undefined,
+): { readonly bindChildPack: (childSessionId: string) => void; readonly appTools?: readonly string[]; readonly rootRef?: ExactRef<"authorized-root"> } {
+  return rootRef === undefined ? { bindChildPack: sharing.bind, appTools: sharing.tools() } : { bindChildPack: sharing.bind, rootRef };
+}
+
+function childPackSharing(
+  sessionPacks: Pick<RuntimeScope, "sessionPacks">["sessionPacks"],
+  parentSessionId: string,
+  /** The binding frozen when this Run was admitted; used instead of the live map, which a mid-run `sessions.open` replaces. */
+  frozen?: SessionPackBinding,
+): { readonly bind: (childSessionId: string) => void; readonly tools: () => readonly string[] } {
+  const held = () => frozen ?? sessionPacks.get(parentSessionId);
+  return {
+    bind: (childSessionId) => {
+      const binding = held();
+      if (binding !== undefined) sessionPacks.set(childSessionId, binding);
+    },
+    tools: () => held()?.pack.tools.map(tool => tool.registration.name) ?? [],
   };
 }

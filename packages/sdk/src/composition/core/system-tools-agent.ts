@@ -18,6 +18,7 @@ import {
 } from "../../effect-policy/core/index.js";
 import type { TodoState } from "../../agent/core/index.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
+import { findSkillsResult, readSkillResult, skillReceiptText } from "./system-tools-skill.js";
 
 function parseAskUserQuestions(
   raw: unknown,
@@ -376,11 +377,10 @@ export function agentTools(tool: ToolContext) {
         parameters: (args.parameters as Readonly<Record<string, unknown>>) ?? {},
         mode: args.mode === "fork" ? "fork" : "inline",
       });
-      return [
-        `skill ${receipt.skillRef.id} (${receipt.mode}): ${receipt.summary}`,
-        ...receipt.refs.map((ref) => `resource ${ref.id}`),
-      ].join("\n");
+      return skillReceiptText(receipt);
     },
+    findSkills: ({ args }: ToolCall) => findSkillsResult(input.findSkills, args),
+    readSkill: ({ args }: ToolCall) => readSkillResult(input.readSkill, args),
     async handOff({ args }: ToolCall): Promise<string> {
       if (input.handOff === undefined) {
         throw createPrologueError(

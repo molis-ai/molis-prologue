@@ -368,6 +368,31 @@ export interface Runtime {
      * 是终态。
      */
     cancel(ref: ExactRef<"subagent">): Promise<void>;
+    /**
+     * 继续一个已经结束的子代理：**同一子任务的新尝试**。
+     *
+     * 权限沿用原来收窄的那一份：请求的工具名单必须是它的子集，比它宽
+     * 当场拒（`SUBAGENT_ESCALATION`），不静默收窄。它仍在跑、或那一条
+     * 登记没有留下原来的名单，也拒。旧结果留在各自那一跑里，不覆盖。
+     */
+    continue(input: {
+      readonly child: ExactRef<"subagent">;
+      readonly start: StartRunInput;
+      /** The new attempt's ceiling; every dimension is intersected with what the dispatch recorded. */
+      readonly agent: AgentStartInput;
+      /**
+       * A continuation is a new attempt on the same child Session, **not bound to the task-board step the dispatch
+       * held**: that step was handed back when the previous attempt ended, so an unbound run does not offer the two
+       * board tools even when the recorded tool list names them. Re-dispatch or hand a step over to track it again.
+       */
+      /**
+       * Opt in to reading the child's committed transcript; omitted, the attempt starts without history. */
+      readonly history?: "session";
+      /** Only with `history: "session"`; forwarded to the run's opening reader. */
+      readonly readOpening?: SessionOpeningReader;
+      /** Length cap for this attempt's report; the Runtime passes its own `maxReportSummaryChars`. */
+      readonly maxReportSummaryChars?: number;
+    }): Promise<{ readonly run: Run; readonly control: AgentControl }>;
   };
   /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */
   readonly memory: MemoryStore;

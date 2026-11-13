@@ -101,14 +101,8 @@ export function admitAgentStart(
     throw createPrologueError("AGENT_START_INVALID", "Unknown Agent workspace mode.");
   }
   if (appMode) {
-    if (grants !== undefined || rootRef !== undefined || start.rootRef !== undefined || runTool !== undefined ||
-        subagentOptions !== undefined || agent.toolNames === undefined ||
-        agent.workingDirectory !== undefined || (agent.skillNames?.length ?? 0) > 0 ||
-        (agent.mcpConnections?.length ?? 0) > 0 || (agent.mount?.sources?.length ?? 0) > 0 ||
-        (agent.mount?.artifacts?.length ?? 0) > 0 ||
-        Object.keys(input_context ?? {}).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails"].includes(key))) {
-      throw createPrologueError("AGENT_START_INVALID", "An App-tools Agent names its tools explicitly and cannot carry a root, runner, subagents, skills, MCP, mounts, or workspace context.");
-    }
+    const refused = appModeRefusal({ grants, rootRef, start, runTool, agent, subagentOptions, ...(input_context === undefined ? {} : { input_context }) });
+    if (refused !== undefined) throw createPrologueError("AGENT_START_INVALID", refused);
   } else if (noWorkspace) {
     if (grants !== undefined || rootRef !== undefined || start.rootRef !== undefined || runTool !== undefined ||
         subagentOptions !== undefined || agent.toolNames === undefined || agent.toolNames.length !== 0 ||
@@ -197,7 +191,6 @@ export function admitAgentStart(
   return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, noWorkspace, appMode, rootless, grants, installed, appModeAllowed };
 }
 
-
 /** History mode, caller-original access and the new task are one admission decision. */
 function assertAgentHistory({ history, readOpening, start }: Pick<AgentLaunch, "history" | "readOpening" | "start">): void {
   if (history !== undefined && history !== "session") {
@@ -215,4 +208,31 @@ function assertAgentHistory({ history, readOpening, start }: Pick<AgentLaunch, "
       "A continuation still needs a new user task.",
     );
   }
+}
+
+/**
+ * An App-tools Agent names its own tools and carries no workspace context. **Bounded sub-tasks are allowed** — a child
+ * inherits this App's tools and stays rootless — so what stays out is exactly what needs a root: a child directory
+ * grant, a required child workspace, and the parent reading one.
+ */
+function appModeRefusal(input: {
+  readonly grants: unknown;
+  readonly rootRef: unknown;
+  readonly start: { readonly rootRef?: unknown };
+  readonly runTool: unknown;
+  readonly agent: { readonly toolNames?: readonly string[]; readonly workingDirectory?: unknown; readonly skillNames?: readonly string[]; readonly mcpConnections?: readonly unknown[]; readonly mount?: { readonly sources?: readonly unknown[]; readonly artifacts?: readonly unknown[] } };
+  readonly subagentOptions?: { readonly workspaces?: readonly unknown[]; readonly requireWorkspace?: boolean; readonly parentReads?: boolean } | undefined;
+  readonly input_context?: object | undefined;
+}): string | undefined {
+  if (input.grants !== undefined || input.rootRef !== undefined || input.start.rootRef !== undefined || input.runTool !== undefined ||
+      input.agent.toolNames === undefined ||
+      (input.subagentOptions?.workspaces?.length ?? 0) > 0 || input.subagentOptions?.requireWorkspace === true ||
+      input.subagentOptions?.parentReads === true ||
+      input.agent.workingDirectory !== undefined || (input.agent.skillNames?.length ?? 0) > 0 ||
+      (input.agent.mcpConnections?.length ?? 0) > 0 || (input.agent.mount?.sources?.length ?? 0) > 0 ||
+      (input.agent.mount?.artifacts?.length ?? 0) > 0 ||
+      Object.keys((input.input_context ?? {}) as Readonly<Record<string, unknown>>).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails"].includes(key))) {
+    return "An App-tools Agent names its tools explicitly and cannot carry a root, runner, child workspaces, skills, MCP, mounts, or workspace context.";
+  }
+  return undefined;
 }

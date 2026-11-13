@@ -92,6 +92,12 @@ function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
     parentRun: mintRef("run", row.parentRunId, row.parentRunRevision),
     session: mintRef("session", row.sessionId, row.sessionRevision),
     run: mintRef("run", row.runId, row.runRevision),
+    ...(row.tools === undefined ? {} : { tools: Object.freeze([...row.tools]) }),
+    ...(row.rootId === undefined
+      ? {}
+      : { root: mintRef("authorized-root", row.rootId, row.rootRevision === undefined ? 1 : row.rootRevision) }),
+    ...(row.attempts === undefined ? {} : { attempts: Object.freeze(row.attempts.map((one) => mintRef("run", one.id, one.revision))) }),
+    ...(row.envelope === undefined ? {} : { envelope: Object.freeze({ ...row.envelope, network: { ...row.envelope.network } }) }),
     ...(row.characterId === undefined
       ? {}
       : {
@@ -205,8 +211,17 @@ export async function recoverSubagents(input: {
   readonly openSession: (ref: ExactRef<"session">) => Promise<Session | undefined>;
   readonly unfinishedRunIds: UnfinishedRunIds;
   readonly maxSummaryChars: number;
+  /** Rebuild the in-process lineage depth map for each stored child (child of a child is one deeper). */
+  readonly noteDepth?: (sessionId: string, depth: number) => void;
 }): Promise<void> {
+  const byChildSession = new Map(input.rows.map((row) => [row.sessionId, row]));
+  const depthOf = (row: StoredSubagent, seen: ReadonlySet<string>): number => {
+    if (seen.has(row.sessionId)) return 1;
+    const parent = byChildSession.get(row.parentSessionId);
+    return parent === undefined ? 1 : depthOf(parent, new Set([...seen, row.sessionId])) + 1;
+  };
   for (const row of input.rows) {
+    input.noteDepth?.(row.sessionId, depthOf(row, new Set()));
     const inspected = await inspectRow({
       row,
       openSession: input.openSession,
