@@ -3237,6 +3237,7 @@ export interface SystemToolInput {
         readonly abort?: ToolAbort;
     }) => Promise<string>;
     readonly session?: () => ExactRef<"session"> | undefined;
+    readonly run?: () => ExactRef<"run"> | undefined;
     readonly background?: {
         readonly outlive: boolean;
         admit(): void;
@@ -14101,6 +14102,14 @@ export interface MemorySurfaceScript {
     readonly assessThrows?: unknown;
 }
 
+tool/core/after-write-about.d.ts :: AfterWriteCheckAbout
+export interface AfterWriteCheckAbout {
+    readonly operationKey: string;
+    readonly writeCallId?: string;
+    readonly session?: import("../../kernel/core/index.js").ExactRef<"session">;
+    readonly run?: import("../../kernel/core/index.js").ExactRef<"run">;
+}
+
 tool/core/catalog.d.ts :: createToolCatalog
 export declare function createToolCatalog(limits?: ToolCatalogLimits): ToolCatalog;
 
@@ -14371,10 +14380,7 @@ export interface ToolRunner {
         readonly onQuestion?: (question: InputQuestion) => void;
         readonly onQuestionClosed?: (closed: InputQuestionClosed) => void;
         readonly signal?: AbortSignal;
-        readonly afterWriteCheck?: {
-            readonly operationKey: string;
-            readonly writeCallId?: string;
-        };
+        readonly afterWriteCheck?: AfterWriteCheckAbout;
     }): Promise<ToolProduct>;
     readonly ownedTools?: readonly string[];
     readonly asksUser?: true;
