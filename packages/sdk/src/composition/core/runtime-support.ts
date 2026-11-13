@@ -13,7 +13,10 @@ export const APP_MODE_SYSTEM_TOOLS = ["ask-user", "update-todo", "find-tools", "
   // Handing bounded sub-tasks to children reaches no directory of its own: the child is another App-tools round, and the
   // tools it may use are still only this Session's pack tools and this same list. That is what makes an App-tools Agent
   // (an assistant with business tools) able to work in the background without ever gaining a file or command tool.
-  "dispatch-subagent", "await-subagents", "steer-subagent"] as const;
+  "dispatch-subagent", "await-subagents", "steer-subagent",
+  // A dispatched child holds a task-board step: reading it and reporting on it need no directory either. Without a bound
+  // board the two answer TASKBOARD_NOT_BOUND, exactly like everywhere else.
+  "board-read", "board-report"] as const;
 
 /**
  * Interface control in an App-tools run: only while an interface is attached that this Session may use (its own, or

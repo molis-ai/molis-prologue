@@ -92,6 +92,12 @@ function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
     parentRun: mintRef("run", row.parentRunId, row.parentRunRevision),
     session: mintRef("session", row.sessionId, row.sessionRevision),
     run: mintRef("run", row.runId, row.runRevision),
+    ...(row.tools === undefined ? {} : { tools: Object.freeze([...row.tools]) }),
+    ...(row.rootId === undefined
+      ? {}
+      : { root: mintRef("authorized-root", row.rootId, row.rootRevision === undefined ? 1 : row.rootRevision) }),
+    ...(row.attempts === undefined ? {} : { attempts: Object.freeze(row.attempts.map((one) => mintRef("run", one.id, one.revision))) }),
+    ...(row.envelope === undefined ? {} : { envelope: Object.freeze({ ...row.envelope, network: { ...row.envelope.network } }) }),
     ...(row.characterId === undefined
       ? {}
       : {

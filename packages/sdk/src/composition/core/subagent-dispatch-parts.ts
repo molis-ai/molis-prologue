@@ -5,13 +5,14 @@
  * 这里只做纯计算，不登记、不起跑。
  */
 
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { FrozenStart } from "../../agent/core/index.js";
 import type { SandboxPosture } from "../../effect-policy/core/index.js";
 import type { SystemToolAvailability } from "../../tool/core/index.js";
 import { isToolAllowed } from "../../agent/core/index.js";
+import { settleCollaborationAttempt } from "./agent-run-collaboration.js";
 /** A child holding a step reads and reports on it; the names themselves are the board tools' own. */
-export const BOARD_TOOLS = ["board-read", "board-report"] as const;
+import { BOARD_TOOL_NAMES } from "../../tool/core/index.js";
 import type { Runtime } from "./runtime.js";
 import {
   intersectPermissions,
@@ -87,8 +88,10 @@ export function childEnvelope(input: {
     ...input.systemTools.filter((tool) => tool.available && isToolAllowed(input.frozen, tool.name)).map((tool) => tool.name),
     ...input.appTools.filter((name) => isToolAllowed(input.frozen, name)),
   ];
-  // A child holding a step reads and reports on it, as far as this run itself holds those tools (never wider).
-  const childBoardTools = BOARD_TOOLS.filter((name) => (parentTools as readonly string[]).includes(name));
+  // A child holding a step reads and reports on it, as far as this run itself holds those tools (never wider):
+  // planning and revising stay with the dispatcher.
+  const childBoardTools = BOARD_TOOL_NAMES.filter((name) => name === "board-read" || name === "board-report")
+    .filter((name) => (parentTools as readonly string[]).includes(name));
   if (input.hasPlacement && childBoardTools.length > 0) {
     request = { ...request, tools: [...new Set([...request.tools, ...childBoardTools])] as typeof request.tools };
   }
@@ -153,6 +156,7 @@ export async function openDispatchIntent(input: {
     await input.now(),
     { session: input.parentSession, run: input.parentRun },
   );
+  try {
   if (input.collaborationHost !== undefined) {
     const verdict = await input.collaborationHost
       .admitDispatch({
@@ -166,7 +170,7 @@ export async function openDispatchIntent(input: {
         ...(input.requestedWorkspace === undefined ? {} : { workspace: input.requestedWorkspace }),
         model: input.model,
       })
-      .then(readVerdict, (): DispatchVerdict => ({ admit: false, code: "HOST_FAILED" }));
+      .then(readDispatchVerdict, (): DispatchVerdict => ({ admit: false, code: "HOST_FAILED" }));
     if (!verdict.admit) {
       throw createPrologueError(
         "TASKBOARD_DISPATCH_REFUSED",
@@ -183,9 +187,18 @@ export async function openDispatchIntent(input: {
     }
   }
   return cell;
+  } catch (error) {
+    /*
+     * The attempt is already on the board, so a refusal or a failure here must settle it as refused rather than leave
+     * it `dispatching` (which would block a retry of the named step).
+     */
+    await settleCollaborationAttempt(input.store, cell, { refused: isPrologueError(error) ? error.code : "DISPATCH_FAILED" }, await input.now())
+      .catch(() => undefined);
+    throw error;
+  }
 }
 
-export function readVerdict(answer: unknown): DispatchVerdict {
+export function readDispatchVerdict(answer: unknown): DispatchVerdict {
   const refused = (code: string): DispatchVerdict => ({ admit: false, code });
   if (typeof answer !== "object" || answer === null) return refused("HOST_FAILED");
   const held = answer as { readonly admit?: unknown; readonly reservation?: unknown; readonly code?: unknown; readonly note?: unknown };

@@ -17,6 +17,7 @@ export {
   describeSubagentReport,
   MAX_STEER_CHARS,
   type SubagentControls,
+  type SubagentEnvelope,
   type SubagentHandle,
   type SubagentParentIdentity,
   type SubagentRegistry,

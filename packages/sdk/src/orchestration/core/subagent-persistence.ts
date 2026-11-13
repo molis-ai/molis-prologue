@@ -37,6 +37,13 @@ export interface StoredSubagent {
   readonly rootRevision?: number;
   /** 同一子任务跑过的每一跑，第一项是派出那一次。旧行没有这一段。 */
   readonly attempts?: readonly { readonly id: string; readonly revision: number }[];
+  /** 派出时冻住的收窄面（网络、模式、沙箱、引用题）。旧行没有这一段。 */
+  readonly envelope?: {
+    readonly network: { readonly model: boolean; readonly web: boolean };
+    readonly mode: string;
+    readonly sandbox?: string;
+    readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
+  };
   /**
    * 落盘时看到的状态。恢复时仍以原子 Run 的已提交事实为准；
    * `running` 在新进程里不得继续显示为 running。

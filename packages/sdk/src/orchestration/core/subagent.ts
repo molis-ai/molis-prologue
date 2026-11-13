@@ -202,6 +202,17 @@ export function assertReportIsBounded(report: SubagentReport, maxChars: number):
  * 「派出去」和「等它做完」就只能是同一次调用——父亲永远只能一个一个
  * 串着派，而它本来是可以同时派三个然后等第一个回来的。
  */
+/**
+ * The narrowing envelope a dispatch recorded. **Every axis a continuation may not widen**; tools live separately
+ * (`SubagentHandle.tools`) because older rows already carried them.
+ */
+export interface SubagentEnvelope {
+  readonly network: { readonly model: boolean; readonly web: boolean };
+  readonly mode: string;
+  readonly sandbox?: string;
+  readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
+}
+
 export interface SubagentHandle {
   readonly ref: ExactRef<"subagent">;
   /**
@@ -239,6 +250,8 @@ export interface SubagentHandle {
   readonly root?: ExactRef<"authorized-root">;
   /** 跑过的每一跑，第一项是派出那一次：续跑记成同一子任务的新尝试，旧结果不覆盖。 */
   readonly attempts?: readonly ExactRef<"run">[];
+  /** 派出的那一刻冻住的收窄面（网络、模式、沙箱、引用题）；续跑每一维都不许更宽。旧行没有这一段。 */
+  readonly envelope?: SubagentEnvelope;
   readonly state: SubagentState;
   readonly startedAtMs: number;
 }
@@ -359,6 +372,8 @@ export interface SubagentRegistry {
       readonly tools?: readonly string[];
       /** 它工作的目录根；不给就是 App 模式。续跑按它起。 */
       readonly root?: ExactRef<"authorized-root">;
+      /** 派出时冻住的收窄面；续跑按它求交。 */
+      readonly envelope?: SubagentEnvelope;
       /**
        * 这个孩子的直接父亲还活着时，标它的 control。登记表只存回调，
        * 用来沿原始关系通知还没终态的祖先；不另建关系账。
@@ -403,7 +418,7 @@ export interface SubagentRegistry {
    * 只改登记表这一条：状态回到 running、`run` 指到最新那一跑、`attempts`
    * 追加一项。旧的 Run 与它的结果原样留着——续跑不是覆盖。
    */
-  recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">): void;
+  recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls): void;
   /** 续跑那一跑走到终态：记下这一次的结果，登记表回到终态。 */
   recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
   /**
@@ -506,6 +521,7 @@ function storedOf(handle: SubagentHandle, report?: SubagentReport): StoredSubage
       ? {}
       : { rootId: handle.root.id, rootRevision: handle.root.revision }),
     ...(handle.attempts === undefined ? {} : { attempts: handle.attempts.map((one) => ({ id: one.id, revision: one.revision })) }),
+    ...(handle.envelope === undefined ? {} : { envelope: handle.envelope }),
     ...(handle.workspace === undefined
       ? {}
       : {
@@ -793,7 +809,7 @@ export function createSubagentRegistry(input: {
     },
 
     async claim(
-      { key, parent, parentSession, parentRun, childKey, durable, workspace, tools, root, onParentUncertain },
+      { key, parent, parentSession, parentRun, childKey, durable, workspace, tools, root, envelope, onParentUncertain },
       make,
     ): Promise<SubagentHandle> {
       const scoped = identityKey(
@@ -873,6 +889,7 @@ export function createSubagentRegistry(input: {
             ...(boundWorkspace === undefined ? {} : { workspace: boundWorkspace }),
             ...(tools === undefined ? {} : { tools: Object.freeze([...tools]) }),
             ...(root === undefined ? {} : { root: Object.freeze({ ...root }) }),
+            ...(envelope === undefined ? {} : { envelope: Object.freeze({ ...envelope, network: { ...envelope.network } }) }),
             attempts: Object.freeze([made.run]),
             state: "running" as const,
             startedAtMs: startedAtMs,

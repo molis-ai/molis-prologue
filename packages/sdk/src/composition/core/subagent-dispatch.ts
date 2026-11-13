@@ -288,6 +288,13 @@ export function subagentDispatcher(deps: {
           durable: deps.durable,
           // 求交之后的那份名单随登记落下：续跑只能按它收窄，不能比原来宽。
           tools: Object.freeze([...effective.tools]),
+          // The other narrowing axes: a continuation intersects with these instead of the Runtime's wider defaults.
+          envelope: Object.freeze({
+            network: { model: effective.network.model, web: effective.network.web },
+            mode: frozen.limits.mode,
+            ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
+            ...(frozen.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: frozen.askUserReferenceKinds }),
+          }),
           ...(childRootRef === undefined ? {} : { root: childRootRef }),
           ...(claimedWorkspace === undefined ? {} : { workspace: claimedWorkspace }),
           ...(deps.notifyParentUncertain === undefined

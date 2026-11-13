@@ -7,6 +7,7 @@ import {
 } from "../../kernel/core/index.js";
 import type { JsonSchema } from "../../model/core/index.js";
 import { assertRecipeShape, type Recipe } from "./recipe.js";
+import { MAX_SKILL_BODY_CHARS } from "./invoke.js";
 
 /**
  * 有限 Skill 还是完整包。
@@ -316,13 +317,16 @@ function cloneManifest(manifest: SkillManifest): SkillManifest {
  * 命中了哪几条就是理由；没选的也说得出为什么（`passedOver`）。
  */
 function routeSkills(entries: readonly SkillCatalogEntry[], fingerprint: string, input: SkillRouterInput): SkillRouterResult {
-  const maxSelected = Math.min(MAX_SELECTED, Math.max(1, Math.trunc(input.maxSelected ?? DEFAULT_MAX_SELECTED)));
+  const wanted = input.maxSelected;
+  const maxSelected = typeof wanted === "number" && Number.isInteger(wanted)
+    ? Math.min(MAX_SELECTED, Math.max(1, wanted))
+    : DEFAULT_MAX_SELECTED;
   const taskText = input.task.toLowerCase();
   const tools = new Set((input.tools ?? []).map((one) => one.toLowerCase()));
   const scored: { entry: SkillCatalogEntry; matched: string[] }[] = [];
   const passedOver: { id: string; version: number; reason: string }[] = [];
   for (const entry of entries) {
-    const refused = (entry.whenNotToUse ?? []).find((phrase) => taskText.includes(phrase.toLowerCase()));
+    const refused = (entry.whenNotToUse ?? []).filter((phrase) => phrase.trim().length > 1).find((phrase) => taskText.includes(phrase.toLowerCase()));
     if (refused !== undefined) {
       passedOver.push({ id: entry.id, version: entry.version, reason: `whenNotToUse matched: "${refused}"` });
       continue;
@@ -372,8 +376,11 @@ function readSkillPart(ref: ExactRef<"skill">, skill: Skill | undefined, part: S
   }
   const manifest = skill.manifest;
   if (part.kind === "body") {
-    if (manifest.body === undefined) {
+    if (manifest.body === undefined || manifest.body.trim().length === 0) {
       throw createPrologueError("SKILL_BODY_MISSING", `Skill "${manifest.id}@${manifest.version}" has no body to read.`);
+    }
+    if (manifest.body.length > MAX_SKILL_BODY_CHARS) {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", `Skill "${manifest.id}@${manifest.version}" has a body above ${MAX_SKILL_BODY_CHARS} characters; it is not readable through find/read.`);
     }
     return { ref: skill.ref, id: manifest.id, version: manifest.version, part, text: manifest.body };
   }
@@ -415,6 +422,9 @@ function assertSkillManifest(manifest: SkillManifest): void {
     }
     const seen = new Set<string>();
     for (const resource of manifest.resources) {
+      if (typeof resource !== "object" || resource === null) {
+        throw createPrologueError("SKILL_MANIFEST_INVALID", "Every resource must be an object with a path, kind and text.");
+      }
       const path = resource.path;
       // 路径只能在这一份 Skill 自己的根里：绝对路径与 `..` 都是逃逸。
       if (typeof path !== "string" || path.length < 1 || path.length > 512 || path.startsWith("/") ||

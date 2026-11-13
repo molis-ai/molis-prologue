@@ -5,6 +5,7 @@ export {
   type SkillFound,
   type SkillPart,
   type SkillReadResult,
+  type SkillResource,
   type SkillRouterInput,
   type SkillRouterResult,
   type SkillSelection,

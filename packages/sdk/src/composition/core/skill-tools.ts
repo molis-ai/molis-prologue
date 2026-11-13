@@ -7,6 +7,7 @@
 
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import type { FrozenStart } from "../../agent/core/index.js";
+import type { SystemToolInput } from "./system-tools-context.js";
 import type { SkillFound, SkillReadResult, SkillRegistry } from "../../skill/core/index.js";
 
 /** `find-skills`：只交元数据，正文一个字节不带。 */
@@ -62,8 +63,11 @@ export function skillReader(input: {
   readonly frozen: FrozenStart;
 }): (request: { readonly skill: string; readonly part?: string }) => Promise<SkillReadResult> {
   return async (request) => {
-    const [id, version] = request.skill.split("@");
-    if (id === undefined || version === undefined) {
+    const pieces = request.skill.split("@");
+    // Exactly one "@", a non-empty id and a positive integer version: "a@1@2" is a malformed reference, not "a@1".
+    const [id, versionText] = pieces;
+    const version = versionText === undefined || !/^[1-9][0-9]*$/u.test(versionText) ? undefined : Number(versionText);
+    if (pieces.length !== 2 || id === undefined || id.length === 0 || version === undefined) {
       throw createPrologueError("SKILL_VERSION_REQUIRED", 'A skill reference must be exact, as "id@version"; there is no "latest by name".');
     }
     if (input.frozen.skillNames !== undefined && !(input.frozen.skillNames as readonly string[]).includes(id)) {
@@ -96,4 +100,19 @@ export function skillToolsPorts(input: {
   readonly readSkill: ReturnType<typeof skillReader>;
 } {
   return { findSkills: skillFinder(input), readSkill: skillReader({ skills: input.skills, frozen: input.frozen }) };
+}
+
+
+/**
+ * The two ports, only for a run that may look for Skills: auto-selection on, or the App named a list. A run with neither
+ * gets no ports, so the tools answer `TOOL_UNAVAILABLE` instead of turning the catalog into a browsing surface.
+ */
+export function skillToolsFor(input: {
+  readonly skills: SkillRegistry;
+  readonly frozen: FrozenStart;
+  readonly capabilities: () => readonly string[];
+  readonly autoSelect: boolean;
+}): Partial<Pick<SystemToolInput, "findSkills" | "readSkill">> {
+  if (!input.autoSelect && input.frozen.skillNames === undefined) return {};
+  return skillToolsPorts(input);
 }

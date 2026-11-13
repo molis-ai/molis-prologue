@@ -13,7 +13,7 @@ import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/i
 import { slotImpl } from "../../runtime/core/index.js";
 import { isToolAllowed, prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
-import { skillToolsPorts } from "./skill-tools.js";
+import { skillToolsFor } from "./skill-tools.js";
 import { createSystemToolRunner } from "./system-tools.js";
 import type { AfterWriteCheckAbout } from "./system-tools-context.js";
 import { packToMessages } from "./agent-context.js";
@@ -502,7 +502,7 @@ export function wireToolRunner(
           // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
           now: async () => (await scope.runtime.readClock()).monotonicMs,
         }),
-      ...skillToolsPorts({ skills: skillSnapshot, frozen, capabilities: () => systemTools.filter((tool) => tool.available).map((tool) => tool.name) }),
+      ...skillToolsFor({ skills: skillSnapshot, frozen, autoSelect: config.skill.autoSelect, capabilities: () => systemTools.filter((tool) => tool.available).map((tool) => tool.name) }),
       invokeSkill: skillInvoker({
         skills: skillSnapshot,
         assertRootTrusted: (ref, what) => workspace.assertTrusted(ref, what),

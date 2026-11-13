@@ -1,15 +1,82 @@
 /**
  * **继续一个结束的子代理：同一子任务的新尝试。**
  *
- * 沿原来的父子关系开在同一个子会话上；权限按登记时留下的那份求交——请求
+ * 沿原来的父子关系开在同一个子会话上；权限按登记时留下的那一份求交——请求
  * 比它宽就拒，不静默削。旧结果留在各自那一跑里，不覆盖。
  */
 import type { Runtime } from "./runtime.js";
-import type { SubagentRegistry } from "../../orchestration/core/index.js";
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { AgentControl, AgentStartInput } from "../../agent/core/index.js";
 import type { StartRunInput } from "../../model/core/index.js";
-import type { Run } from "../../session/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { assertReportIsBounded, type SubagentControls, type SubagentEnvelope, type SubagentRegistry, type SubagentReport } from "../../orchestration/core/index.js";
+import type { Run, SessionOpeningReader } from "../../session/core/index.js";
+
+const SANDBOX_RANK: Readonly<Record<string, number>> = { "read-only": 0, "workspace-write": 1, "danger-full-access": 2 };
+
+const isReadOnlyMode = (mode: string): boolean => mode === "plan" || mode === "ask";
+
+/** A continuation may keep the recorded mode or move to a read-only one; it must never move to a wider mode. */
+function narrowMode(recorded: string, requested: string): boolean {
+  return requested === recorded || (isReadOnlyMode(requested) && !isReadOnlyMode(recorded));
+}
+
+/** Every recorded kind must still be there; a new kind would widen the questions this attempt can ask. */
+function narrowKinds(recorded: readonly Readonly<{ kind: string; title: string }>[] | undefined, requested: readonly Readonly<{ kind: string; title: string }>[]): boolean {
+  if (recorded === undefined) return false;
+  const held = new Set(recorded.map((one) => one.kind));
+  return requested.every((one) => held.has(one.kind));
+}
+
+/**
+ * The new attempt's input, intersected with the dispatch envelope. Anything the dispatch did not record is refused
+ * rather than silently dropped: a continuation that cannot prove it is no wider must not start.
+ */
+function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly string[]; readonly envelope?: SubagentEnvelope }): AgentStartInput {
+  const envelope = handle.envelope;
+  if (handle.tools === undefined || envelope === undefined) {
+    throw createPrologueError(
+      "SUBAGENT_ESCALATION",
+      "That subagent was dispatched before continuations recorded their permission envelope; nothing was started.",
+    );
+  }
+  if (input.memory !== undefined || input.mount !== undefined) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot add memory or mounts the dispatch did not record.");
+  }
+  const asked = input.toolNames ?? handle.tools;
+  const outside = asked.filter((name) => !handle.tools?.includes(name));
+  if (outside.length > 0) {
+    throw createPrologueError("SUBAGENT_ESCALATION", `A continuation cannot widen the subagent's permissions: ${outside.sort().join(", ")} ${outside.length === 1 ? "is" : "are"} outside the set it was dispatched with.`);
+  }
+  const network = input.network;
+  if (network !== undefined && ((network.model === true && !envelope.network.model) || (network.web === true && !envelope.network.web))) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen the subagent's network allowance.");
+  }
+  const mode = input.mode ?? envelope.mode;
+  if (!narrowMode(envelope.mode, mode)) {
+    throw createPrologueError("SUBAGENT_ESCALATION", `A continuation cannot move a subagent from "${envelope.mode}" to the wider mode "${mode}".`);
+  }
+  if (input.sandbox !== undefined) {
+    const recorded = envelope.sandbox === undefined ? undefined : SANDBOX_RANK[envelope.sandbox];
+    const wanted = SANDBOX_RANK[input.sandbox];
+    if (recorded === undefined || wanted === undefined || wanted > recorded) {
+      throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen the subagent's sandbox posture.");
+    }
+  }
+  const kinds = input.askUserReferenceKinds;
+  if (kinds !== undefined && !narrowKinds(envelope.askUserReferenceKinds, kinds)) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen the kinds of objects this subagent may ask about.");
+  }
+  return {
+    ...input,
+    toolNames: [...asked],
+    mode,
+    network: network === undefined ? { ...envelope.network } : { model: envelope.network.model && network.model === true, web: envelope.network.web && network.web === true },
+    ...(input.sandbox === undefined && envelope.sandbox !== undefined
+      ? { sandbox: envelope.sandbox as NonNullable<AgentStartInput["sandbox"]> }
+      : {}),
+    ...(kinds === undefined && envelope.askUserReferenceKinds !== undefined ? { askUserReferenceKinds: envelope.askUserReferenceKinds } : {}),
+  };
+}
 
 export async function continueSubagent(input: {
   readonly runtime: Runtime;
@@ -17,23 +84,21 @@ export async function continueSubagent(input: {
   readonly child: ExactRef<"subagent">;
   readonly start: StartRunInput;
   readonly agent: AgentStartInput;
+  readonly history?: "session";
+  readonly readOpening?: SessionOpeningReader;
+  readonly maxReportSummaryChars: number;
 }): Promise<{ readonly run: Run; readonly control: AgentControl }> {
   const handle = input.registry.get(input.child);
   if (handle === undefined) {
     throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${input.child.id}" is not registered.`);
   }
   if (handle.state === "running") {
-    throw createPrologueError("SUBAGENT_NOT_RUNNING", `Subagent "${input.child.id}" is still running; wait for it or stop it before continuing.`);
+    throw createPrologueError("SUBAGENT_STILL_RUNNING", `Subagent "${input.child.id}" is still running; wait for it or stop it before continuing.`);
   }
-  if (handle.tools === undefined) {
-    throw createPrologueError("SUBAGENT_ESCALATION", `Subagent "${input.child.id}" has no recorded permission envelope; it was dispatched before continuations were recorded, so nothing was started.`);
+  if (input.readOpening !== undefined && input.history !== "session") {
+    throw createPrologueError("AGENT_START_INVALID", "A caller opening reader requires session history.");
   }
-  const allowed = handle.tools;
-  const asked = input.agent.toolNames ?? [];
-  const outside = asked.filter((name) => !allowed.includes(name));
-  if (outside.length > 0) {
-    throw createPrologueError("SUBAGENT_ESCALATION", `A continuation cannot widen the subagent's permissions: ${outside.sort().join(", ")} ${outside.length === 1 ? "is" : "are"} outside the set it was dispatched with.`);
-  }
+  const agent = narrowAgent(input.agent, handle);
   const session = await input.runtime.sessions.open(handle.session);
   if (session === undefined) {
     throw createPrologueError("SESSION_NOT_ACTIVE", "That subagent's session is not available; nothing was started.");
@@ -41,14 +106,32 @@ export async function continueSubagent(input: {
   const started = await input.runtime.startAgentRun({
     session,
     ...(handle.root === undefined ? { workspace: "app" as const } : { rootRef: handle.root }),
+    ...(input.history === undefined ? {} : { history: input.history }),
+    ...(input.readOpening === undefined ? {} : { readOpening: input.readOpening }),
     start: input.start,
     agent: {
-      ...input.agent,
-      toolNames: [...asked],
+      ...agent,
       ...(handle.character === undefined ? {} : { characterRef: handle.character }),
     },
   });
-  input.registry.recordAttempt(input.child, started.run.ref);
+  /*
+   * Bind the new attempt to the registry before its first turn: the live control plane (cancel, steer, wait) follows
+   * this run, not the one that just finished.
+   */
+  let settleReport!: (report: SubagentReport) => void;
+  const settled = new Promise<SubagentReport>((resolve) => { settleReport = resolve; });
+  void settled.catch(() => undefined);
+  const controls: SubagentControls = {
+    settled,
+    cancel: () => started.run.cancel(),
+    steer: (text, interrupt) => started.control.steer({ text, interrupt, source: "peer" }),
+  };
+  try {
+    input.registry.recordAttempt(input.child, started.run.ref, controls);
+  } catch (error) {
+    await started.run.cancel().catch(() => undefined);
+    throw error;
+  }
   /*
    * 这一跑收工时把登记表带回终态：续跑也是同一个子任务的一次尝试，它的
    * 结果同样要落得下。正文只留最后一段助手发言——和派出的回报同一条口径。
@@ -58,13 +141,19 @@ export async function continueSubagent(input: {
     if (event.type === "tool-call") summary = "";
     else if (event.type === "text-delta") summary += event.text;
     else if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-      input.registry.recordContinuationEnd(input.child, {
-        sessionRef: handle.session,
-        state: event.type,
-        summary,
-        refs: [],
-        terminal: true,
-      });
+      const report = assertReportIsBounded(
+        {
+          sessionRef: handle.session,
+          state: event.type,
+          summary: summary.trim().length > 0 ? summary.trim().slice(0, input.maxReportSummaryChars) : `the subagent ended as ${event.type} without saying anything`,
+          refs: [],
+          terminal: true,
+          ...(event.type === "failed" ? { error: { code: event.error.code } } : {}),
+        },
+        input.maxReportSummaryChars,
+      );
+      input.registry.recordContinuationEnd(input.child, report);
+      settleReport(report);
     }
   });
   return { run: started.run, control: started.control };

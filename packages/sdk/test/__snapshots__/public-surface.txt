@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1287 个) ==
+== .  (src/index.ts, 1295 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -754,11 +754,19 @@ type SkillCatalogEntry
 type SkillContribution
 type SkillFetchPort
 type SkillFetcher
+type SkillFound
 type SkillIntent
 type SkillInvocationMode
+type SkillInvocationSource
 type SkillManifest
+type SkillPart
+type SkillReadResult
 type SkillReceipt
 type SkillRegistry
+type SkillResource
+type SkillRouterInput
+type SkillRouterResult
+type SkillSelection
 type SkillShape
 type SkillSource
 type SkippedRule

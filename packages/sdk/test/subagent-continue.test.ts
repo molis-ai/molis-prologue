@@ -90,9 +90,21 @@ describe("继续一个已经结束的子代理", () => {
       child: child!.ref,
       start: { ...model, messages: [{ role: "user", text: "again" }] },
       agent: { idempotencyKey: "cont-2", mode: "build", toolNames: ["read"] },
-    })).rejects.toMatchObject({ code: "SUBAGENT_NOT_RUNNING" });
+    })).rejects.toMatchObject({ code: "SUBAGENT_STILL_RUNNING" });
     await finished(continued.run);
     expect(runtime.subagents.get(child!.ref)?.state).toBe("completed");
+    // 名单不给就沿用派出时那一份；网络比原来宽（父亲没开 web）就拒，不静默削。
+    const third = await runtime.subagents.continue({
+      child: child!.ref,
+      start: { ...model, messages: [{ role: "user", text: "once more" }] },
+      agent: { idempotencyKey: "cont-3", mode: "build" },
+    });
+    await finished(third.run);
+    await expect(runtime.subagents.continue({
+      child: child!.ref,
+      start: { ...model, messages: [{ role: "user", text: "wider net" }] },
+      agent: { idempotencyKey: "cont-4", mode: "build", network: { model: true, web: true } },
+    })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await runtime.shutdown();
   });
 });

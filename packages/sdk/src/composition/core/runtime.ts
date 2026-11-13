@@ -378,7 +378,14 @@ export interface Runtime {
     continue(input: {
       readonly child: ExactRef<"subagent">;
       readonly start: StartRunInput;
+      /** The new attempt's ceiling; every dimension is intersected with what the dispatch recorded. */
       readonly agent: AgentStartInput;
+      /** Opt in to reading the child's committed transcript; omitted, the attempt starts without history. */
+      readonly history?: "session";
+      /** Only with `history: "session"`; forwarded to the run's opening reader. */
+      readonly readOpening?: SessionOpeningReader;
+      /** Length cap for this attempt's report; the Runtime passes its own `maxReportSummaryChars`. */
+      readonly maxReportSummaryChars?: number;
     }): Promise<{ readonly run: Run; readonly control: AgentControl }>;
   };
   /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */

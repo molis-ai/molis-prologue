@@ -68,13 +68,14 @@ export function attemptRecorder<TEntry extends {
   live: boolean;
   durable: boolean;
   abandoned: boolean;
+  controls: import("./subagent.js").SubagentControls;
 }>(input: {
   readonly byRef: ReadonlyMap<string, TEntry>;
   readonly save: (entry: TEntry) => void;
   readonly refresh: () => void;
 }) {
   return {
-    recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">): void {
+    recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: import("./subagent.js").SubagentControls): void {
       const entry = input.byRef.get(ref.id);
       if (entry === undefined) {
         throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${ref.id}" is not registered.`);
@@ -86,6 +87,8 @@ export function attemptRecorder<TEntry extends {
         attempts: Object.freeze([...(before.attempts ?? [before.run]), run]),
         state: "running" as const,
       });
+      // The live control plane follows the new attempt: cancel/steer/wait must not keep pointing at the finished run.
+      entry.controls = controls;
       entry.report = undefined;
       entry.live = true;
       input.save(entry);
