@@ -380,7 +380,13 @@ export interface Runtime {
       readonly start: StartRunInput;
       /** The new attempt's ceiling; every dimension is intersected with what the dispatch recorded. */
       readonly agent: AgentStartInput;
-      /** Opt in to reading the child's committed transcript; omitted, the attempt starts without history. */
+      /**
+       * A continuation is a new attempt on the same child Session, **not bound to the task-board step the dispatch
+       * held**: that step was handed back when the previous attempt ended, so an unbound run does not offer the two
+       * board tools even when the recorded tool list names them. Re-dispatch or hand a step over to track it again.
+       */
+      /**
+       * Opt in to reading the child's committed transcript; omitted, the attempt starts without history. */
       readonly history?: "session";
       /** Only with `history: "session"`; forwarded to the run's opening reader. */
       readonly readOpening?: SessionOpeningReader;
