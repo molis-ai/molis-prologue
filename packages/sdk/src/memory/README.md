@@ -194,3 +194,5 @@ Memory 拥有候选、读取窗口、最终 canonical/当前授权和成本，Co
 并发纯读可直接采用同一主人已恢复、匹配本次有效 opaque proof/at/scope/owner 的当前 Held，并经 assertRestorable；不以对象被另一读者重建为由误报业务冲突，也不覆盖该新 Held。无有效证明的 Host/容量禁用冷路径保持原严格恢复与删除哨兵，不用 undefined 充当认证证明。
 
 每次 list/refresh 固定实际送往 Host 的 Held/proof 配对；当前仍为该 Held 且当前性检查通过时，另一查询淘汰缓存后重新认证相同字节、更新未来查询的 proof，不使本次已认证结果误报冲突。严格冷读完整解码后只在所有领域字段、持久时间、删除身份、原操作和创建输入均相同时保留原 Held；真实变化仍换值或拒绝，不以相同版本号代替完整比较。
+
+`runtime.memory.listScopes` 读取固定的多个 scope 的完整获准集合，返回前对整个集合做当前授权；`memory.modelOrigin` 只改模型看到的来源标签，不改存储来源与版本。

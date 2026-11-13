@@ -1007,3 +1007,12 @@ SDK 12 个相关文件的最终有效结果合计226/226（首次225通过，补
 App 联合验证先暴露两个等价纯读被误判为冲突，使原并发 upkeep 屏障无法完成；修复本节 Held/proof 绑定后，原 App upkeep 26/26 通过，未改其测试或超时。其余 8 个受影响 App 文件用最终 SDK 构建重新验证，89/89 通过。干净离线安装产物通过原公开消费者的持久化、撤权、重开、清理与只读核验；这是本地 dirty SDK 包验证，不是 App 正式采用。
 
 WARM-04 的 SDK I/O 合并未扩展：现有阶段跨 await/授权回调，因此保留原有界页数和复核轮次，不另造跨阶段连接；App 同一事务内的集合 SQL 已实现。源码独立深审无剩余阻塞。本轮未采集任何新性能样本，不证明 10.660ms 门槛已满足，也不代表 V0、完整 App 或用户验收通过。原件在 `/private/tmp/memory-v0-warm-read-20261107/`，只作临时验证材料；不提交、推送、跑 Full/180、正式换包或访问真实 Home。
+
+
+## 完整集合读取与模型来源标签（2026-11-13 从 PR #108 迁入）
+
+`runtime.memory.listScopes({ scopes, readMode, signal })` 在一次调用里读取固定的多个 scope：重复的 `[scope, owner]` 去重并按给定顺序返回；单项 `MEMORY_SCOPE_DENIED` 只丢掉那一项；返回前对**整个结果集合**做一次当前授权与版本断言，任一项不再获准就整次拒绝。空集合直接返回 `[]`；`resident` 模式与非法 scope 形状在进入读取前拒绝。该入口沿用现有读取门与取消，不引入第二个正文库。
+
+`memory.modelOrigin` 只影响模型看到的来源包装：默认 `description`（沿用记忆原来源），设为 `label` 时本轮召回与按需展开把上下文项的 `origin` 记成固定 `memory`。存储来源、canonical ref/version、回执和 token 计量都不变；未知值在 Runtime 装配时以 `RUNTIME_OPTIONS_INVALID` 拒绝。
+
+原 PR #108 的证明缓存、`readCache` 预算与宿主观察层未迁入（main 已有自己的读取授权/观察实现）；本片只交付上面两项行为，避免把两套缓存叠在一起。

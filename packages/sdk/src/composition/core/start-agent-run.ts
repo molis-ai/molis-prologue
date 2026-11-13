@@ -31,6 +31,7 @@ import { freezePolicy } from "../../effect-policy/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { admitAgentStart } from "./agent-run-admission.js";
 import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type SelectedRunMemory } from "./agent-memory-context.js";
+import type { MemoryModelOrigin } from "../../memory/core/index.js";
 import { parkedRunCheck } from "./run-parking.js";
 import { bindAgentTools, freezeAgentRecipe } from "./agent-run-recipe.js";
 import { wireRunCollaborators } from "./agent-run-collaborators.js";
@@ -134,6 +135,7 @@ async function gatherPersona(input: {
 async function gatherMaterial(input: {
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly memory: RunMemoryBinding | undefined;
+  readonly modelOrigin: MemoryModelOrigin;
   readonly receiptId: string;
   readonly sources: SourceRegistry;
   readonly artifacts: ArtifactRegistry;
@@ -402,7 +404,7 @@ async function startAgentRunHere(
    */
   const { mounted: searched, selected } = await gatherMaterial({
     frozen,
-    memory: tools.runMemory, receiptId: `memory-${scope.domainId()}`,
+    memory: tools.runMemory, modelOrigin: config.memory.modelOrigin, receiptId: `memory-${scope.domainId()}`,
     sources,
     artifacts,
     appId: identity.app.appId,
@@ -660,7 +662,7 @@ async function startAgentRunHere(
   return {
     run,
     control: launch.control,
-    memory: createRunMemoryExpansion({ binding: tools.runMemory, context: memoryContext, frozen, appId: identity.app.appId,
+    memory: createRunMemoryExpansion({ modelOrigin: config.memory.modelOrigin, binding: tools.runMemory, context: memoryContext, frozen, appId: identity.app.appId,
       nextId: scope.domainId, isStopped: () => launch.control.shouldStop() }),
     pack: assembledContext.pack,
     todo: launch.todo,

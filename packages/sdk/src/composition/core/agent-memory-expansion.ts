@@ -1,6 +1,6 @@
 import { createPrologueError, isPrologueError, validateExactRef } from "../../kernel/core/index.js";
 import { contextItem } from "../../context/core/index.js";
-import { DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryRecallReference } from "../../memory/core/index.js";
+import { DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryModelOrigin, type MemoryRecallReference } from "../../memory/core/index.js";
 import type { AgentMemoryControl, AgentMemoryExpansionReceipt, FrozenStart } from "../../agent/core/index.js";
 import type { RunMemoryBinding, RunMemoryContext } from "./agent-memory-context.js";
 
@@ -17,6 +17,7 @@ function whileActive<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 /** Reads are serialized; only the existing Run context owns admission, history and usage. */
 export function createRunMemoryExpansion(input: {
+  readonly modelOrigin: MemoryModelOrigin;
   readonly binding: RunMemoryBinding | undefined;
   readonly context: RunMemoryContext;
   readonly frozen: FrozenStart;
