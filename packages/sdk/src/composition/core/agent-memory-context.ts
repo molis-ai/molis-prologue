@@ -1,6 +1,6 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import {
-  DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryStore, type MemoryReadMode, type MemoryContextItem,
+  DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryModelOrigin, type MemoryStore, type MemoryReadMode, type MemoryContextItem,
   type RecallHit, type RecallResult, type MemoryReadSnapshot,
 } from "../../memory/core/index.js";
 import {
@@ -35,6 +35,7 @@ interface MemorySelection {
   readonly choice: MemoryChoice;
 }
 interface MemorySelectionInput {
+  readonly modelOrigin: MemoryModelOrigin;
   readonly frozen: FrozenStart;
   readonly memory: RunMemoryBinding;
   readonly receiptId: string;
@@ -108,7 +109,7 @@ export async function chooseMemory(input: MemorySelectionInput): Promise<Selecte
       if (snapshot === undefined) throw createPrologueError("CONTEXT_SOURCE_MISSING", "Canonical memory selection is missing its authorized snapshot.");
       const reference = { receiptId: selection.receiptId, ref: entry.ref, version: entry.version,
         ...(input.frozen.memory.addressable === true ? { modelIdentity: { scope: snapshot.target.scope } } : {}) };
-      items.push(contextItem({ source: "memory-recall", text: entry.text, origin: entry.origin, memory: reference }));
+      items.push(contextItem({ source: "memory-recall", text: entry.text, origin: input.modelOrigin === "label" ? "memory" : entry.origin, memory: reference }));
       reads.push(Object.freeze({ reference: Object.freeze(reference),
         snapshot }));
       injected.push({ id: entry.ref.id, version: entry.version });

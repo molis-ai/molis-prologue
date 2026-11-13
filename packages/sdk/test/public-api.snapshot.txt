@@ -306,6 +306,7 @@ DEFAULT_MCP_ENV_ALLOWLIST
 DEFAULT_MCP_HTTP_TIMEOUT_MS
 DEFAULT_MCP_REQUEST_TIMEOUT_MS
 DEFAULT_MEMORY_FORMATION_LIMITS
+DEFAULT_MEMORY_MODEL_ORIGIN
 DEFAULT_MICRO_COMPACTION
 DEFAULT_MODULE_CONFIG
 DEFAULT_PARSE_LIMITS
@@ -688,12 +689,14 @@ MemoryItemSelection
 MemoryKeyCreateInput
 MemoryKeyReplaceInput
 memoryKeywords
+MemoryListScopesInput
 MemoryManagementAuthorizationRequest
 MemoryManagementFilter
 MemoryManagementGrant
 MemoryMessageMeasurement
 MemoryMessageProjection
 MemoryMeta
+MemoryModelOrigin
 MemoryMutationOptions
 MemoryPackage
 MemoryPage
@@ -2525,6 +2528,7 @@ export interface ModuleConfig {
     }>;
     readonly memory?: Readonly<Partial<MemoryPolicyConfig> & {
         extraction?: boolean;
+        modelOrigin?: MemoryModelOrigin;
     }>;
     readonly workspace?: Readonly<{
         secretPatterns?: readonly string[];
@@ -2600,6 +2604,7 @@ export interface ResolvedConfig {
     }>;
     readonly memory: Readonly<Partial<MemoryPolicyConfig> & {
         extraction: boolean;
+        modelOrigin: MemoryModelOrigin;
     }>;
     readonly workspace: Readonly<{
         secretPatterns: readonly string[];
@@ -7890,6 +7895,9 @@ export declare function createMemoryStore(input: MemoryStoreInput & {
     readonly binding?: MemoryStandaloneBinding;
 }): MemoryStore;
 
+memory/core/memory.d.ts :: DEFAULT_MEMORY_MODEL_ORIGIN
+DEFAULT_MEMORY_MODEL_ORIGIN: MemoryModelOrigin
+
 memory/core/memory.d.ts :: MemoryContextItem
 export interface MemoryContextItem {
     readonly budgetTokens?: number;
@@ -7901,6 +7909,18 @@ export interface MemoryContextItem {
 
 memory/core/memory.d.ts :: memoryKeywords
 export declare function memoryKeywords(text: string): readonly string[];
+
+memory/core/memory.d.ts :: MemoryListScopesInput
+export interface MemoryListScopesInput extends MemoryReadOptions {
+    readonly scopes: readonly {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    }[];
+    readonly signal?: AbortSignal;
+}
+
+memory/core/memory.d.ts :: MemoryModelOrigin
+export type MemoryModelOrigin = "description" | "label";
 
 memory/core/memory.d.ts :: MemoryReadOptions
 export interface MemoryReadOptions {
@@ -7935,6 +7955,7 @@ export interface MemoryStore {
         readonly scope: MemoryScope;
         readonly owner: string;
     } & MemoryReadOptions): Promise<readonly MemoryEntry[]>;
+    listScopes(input: MemoryListScopesInput): Promise<readonly MemoryEntry[]>;
     update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryEntry>;
     setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryEntry>;
     pause(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;

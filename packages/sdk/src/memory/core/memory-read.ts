@@ -5,7 +5,8 @@ type MemoryEntry,
 type MemoryScope,checkMemoryCancellation,freezeMemoryValue
 } from "./memory-record.js";
 import { MemoryRecords } from "./memory-storage.js";
-import type { MemoryContextItem,MemoryReadOptions,RecallQuery,ScopePreview } from "./memory.js";
+import type { MemoryContextItem,MemoryListScopesInput,MemoryReadOptions,RecallQuery,ScopePreview } from "./memory.js";
+import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import type { MemoryReadMode } from "./policy.js";
 import { MemoryRecall, type MemoryContextSelection } from "./memory-recall.js";
 
@@ -183,6 +184,51 @@ export class MemoryReads {
         catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
       }
       await authorizeResult(visible);
+      return Object.freeze(visible);
+    }
+    async listScopes(query: MemoryListScopesInput): Promise<readonly MemoryEntry[]> {
+      this.access.assertAvailable();
+      const fixed = snapshotMemoryContent(memoryDataFields(query, this.access.contentLimits.maxContentNodes), this.access.contentLimits, { signal: true, scanSecrets: false }) as {
+        readonly scopes?: unknown; readonly signal?: AbortSignal; readonly readMode?: MemoryReadMode;
+      } & Readonly<Record<string, unknown>>;
+      const { signal, readMode = "task" } = fixed;
+      if (!Array.isArray(fixed.scopes) || !["task", "explicit", "resident"].includes(readMode)
+        || Object.keys(fixed).some(key => !["scopes", "signal", "readMode"].includes(key)))
+        throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory collection read needs explicit scopes and a valid read mode.");
+      if (readMode === "resident") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Resident reads require explicit memory references.");
+      const scopes = [...new Map((fixed.scopes as readonly unknown[]).map(one => {
+        if (one === null || typeof one !== "object" || !["user", "app", "character", "project", "session"].includes(String((one as { scope?: unknown }).scope))
+          || typeof (one as { owner?: unknown }).owner !== "string" || !(one as { owner: string }).owner.trim()
+          || Object.keys(one).some(key => !["scope", "owner"].includes(key)))
+          throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory collection scope is invalid.");
+        const scope = one as { readonly scope: MemoryScope; readonly owner: string };
+        return [JSON.stringify([scope.scope, scope.owner]), scope] as const;
+      })).values()];
+      checkMemoryCancellation(signal);
+      if (scopes.length === 0) return Object.freeze([]);
+      // Only this collection owns the request map; equal ids/versions from a different canonical object cannot reuse it.
+      const requests = new WeakMap<MemoryEntry, MemoryReadAccessRequest>();
+      const request = (entry: MemoryEntry): MemoryReadAccessRequest => {
+        const known = requests.get(entry);
+        if (known !== undefined && known.target.version === entry.version) return known;
+        const fixedRequest = Object.freeze({ action: this.access.readAction, target: memoryReadAccessTarget(entry), readMode });
+        requests.set(entry, fixedRequest);
+        return fixedRequest;
+      };
+      await this.records.hydrate(scopes.map(one => ({ scope: one.scope, owner: one.owner })));
+      checkMemoryCancellation(signal);
+      const visible: MemoryEntry[] = [];
+      for (const scope of scopes) for (const entry of this.records.entriesFor(scope.scope, scope.owner)) {
+        try {
+          const current = await this.read(entry.ref, { readMode }, false, 0, request);
+          checkMemoryCancellation(signal);
+          if (current !== undefined) visible.push(current);
+        } catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
+      }
+      checkMemoryCancellation(signal);
+      // One final decision for the complete returned set, then every version is asserted before returning.
+      await this.access.checkReadBatch(visible.map(request));
+      this.records.assertCurrent(visible.map(entry => ({ id: entry.ref.id, version: entry.version })));
       return Object.freeze(visible);
     }
     async previewScope({ scope, owner }: { readonly scope: MemoryScope; readonly owner: string }): Promise<ScopePreview> {

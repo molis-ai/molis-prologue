@@ -32,6 +32,13 @@ import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryA
 import { compileMemoryPolicy,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
 
 export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
+export type MemoryModelOrigin = "description" | "label";
+export const DEFAULT_MEMORY_MODEL_ORIGIN: MemoryModelOrigin = "description";
+/** One read of complete granted collections; scopes are de-duplicated and authorized together before returning. */
+export interface MemoryListScopesInput extends MemoryReadOptions {
+  readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+  readonly signal?: AbortSignal;
+}
 export interface MemoryStandaloneBinding {
   readonly appId: string; readonly context?: MemoryCallerContext; readonly authority?: MemoryAuthority;
   readonly policy?: MemoryPolicyConfig; readonly sessionState?: MemorySessionState;
@@ -97,6 +104,8 @@ export interface MemoryStore {
   get(ref: ExactRef<"memory">, options?: MemoryReadOptions): Promise<MemoryEntry | undefined>;
   getMany(refs: readonly ExactRef<"memory">[], options?: MemoryReadOptions): Promise<readonly MemoryEntry[]>;
   list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryEntry[]>;
+  /** Read complete granted collections in one call; final authorization covers the whole returned set. */
+  listScopes(input: MemoryListScopesInput): Promise<readonly MemoryEntry[]>;
   update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryEntry>;
   /** 换掉结构化信息，同样推进领域版本。 */
   setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryEntry>;
@@ -231,6 +240,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       get: async (ref, options) => reads.get(ref, options),
       getMany: async (refs, options) => reads.getMany(refs, options),
       list: async (query) => reads.list(query),
+      listScopes: async (query) => reads.listScopes(query),
       update: async (ref, change, options) => writes.enqueue(ref, { kind: "update", change }, options),
       setMeta: async (ref, meta, options) => writes.enqueue(ref, { kind: "setMeta", meta }, options),
       pause: async (ref, reason, options) => writes.enqueue(ref, { kind: "pause", reason }, options),
