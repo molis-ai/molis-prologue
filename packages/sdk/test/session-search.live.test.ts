@@ -6,6 +6,7 @@ import { createNodeHost } from "../src/node.js";
 import {
   createRuntime,
   SESSION_SEARCH_MAX_EXCERPT_CHARS,
+  SESSION_SEARCH_MAX_SESSIONS,
   type ContextCompactor,
   type ModelEvent,
   type PrologueError,
@@ -26,6 +27,14 @@ const READS = {
 const says = (text: string) => ({
   frames: [
     `data: {"choices":[{"index":0,"delta":{"content":${JSON.stringify(text)}}}]}\n`,
+    "data: [DONE]\n",
+  ],
+});
+
+/** 模型把一句话分成几片流出来：每一片一帧，落进账就是几条 `text-delta`。 */
+const saysInPieces = (...pieces: readonly string[]) => ({
+  frames: [
+    ...pieces.map((piece) => `data: {"choices":[{"index":0,"delta":{"content":${JSON.stringify(piece)}}}]}\n`),
     "data: [DONE]\n",
   ],
 });
@@ -136,6 +145,8 @@ describe("会话检索", () => {
     const events = await session.replay(hit!.run);
     expect(events[hit!.seq]).toMatchObject({ type: "text-delta" });
     expect(JSON.stringify(events[hit!.seq])).toContain("回声");
+    // 没跨片：开头和结尾落在同一条事件上。
+    expect(hit!.endSeq).toBe(hit!.seq);
   }, 20_000);
 
   it("**压缩之后原文仍然搜得到**", async () => {
@@ -201,7 +212,10 @@ describe("会话检索", () => {
     const found = await runtime.sessions.search({ text: "bounded", limit: 1 });
     expect(found.hits).toHaveLength(1);
     expect(found.truncated).toBe(true);
-    expect((await runtime.sessions.search({ text: "bounded" })).truncated).toBe(false);
+    expect(found.truncatedBy).toBe("hits");
+    const whole = await runtime.sessions.search({ text: "bounded" });
+    expect(whole.truncated).toBe(false);
+    expect(whole.truncatedBy).toBeUndefined();
   }, 30_000);
 
   it("摘录有上界，命中那一段还在里面", async () => {
@@ -243,6 +257,8 @@ describe("会话检索", () => {
     expect(found.hits).toEqual([]);
     expect(found.unreadable).toEqual([]);
     expect(found.truncated).toBe(false);
+    // 「扫了没命中」：扫过的那一条报得出来。
+    expect(found.scannedSessions).toBe(1);
   }, 20_000);
 
   it("**可取消**，而且取消这件事说得出来", async () => {
@@ -316,6 +332,8 @@ describe("会话检索", () => {
     const found = await runtime.sessions.search({ text: "unreadable" });
     expect(found.hits).toEqual([]);
     expect(found.unreadable.map((one) => one.session.id)).toEqual([session.ref.id]);
+    // 读不出来的那条**不算扫过**。
+    expect(found.scannedSessions).toBe(0);
   }, 20_000);
 
   it("**重启之后仍然搜得到重启前的会话**", async () => {
@@ -362,4 +380,81 @@ describe("会话检索", () => {
       for (const dir of [storageRoot, project]) rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  it("**一句话被流式切成几片也搜得到**，命中指回开头和结尾那两片", async () => {
+    // 逐片比的话，跨片的那句话永远搜不到——而它和一整条写进去的话没有区别。
+    const runtime = await ready({ turns: [saysInPieces("命名一律用 keb", "ab-c", "ase 写")] });
+    const session = await runtime.sessions.create();
+    await turn(runtime, session, "定个规范");
+
+    const found = await runtime.sessions.search({ text: "kebab-case", roles: ["assistant"] });
+    expect(found.hits).toHaveLength(1);
+    const hit = found.hits[0]!;
+    expect(hit.excerpt).toContain("kebab-case");
+    const events = await session.replay(hit.run);
+    expect(events[hit.seq]).toMatchObject({ type: "text-delta", text: "命名一律用 keb" });
+    expect(events[hit.endSeq]).toMatchObject({ type: "text-delta", text: "ase 写" });
+  }, 20_000);
+
+  it("**点名就按 id 直接读**，不翻会话表", async () => {
+    // 先翻表再过滤的话，排在上限之后的点名会话会被静默跳过。
+    const base = createMemoryHost({ script: { turns: [{ frames: says("ok").frames }] }, files: {} } as never);
+    let sessionLists = 0;
+    const runtime = await createRuntime({
+      app: APP,
+      host: {
+        ...base,
+        storage: {
+          get: (i: never) => base.storage.get(i),
+          list: (input: { kind: string }) => {
+            if (input.kind.endsWith("sessions")) sessionLists += 1;
+            return base.storage.list(input as never);
+          },
+          commit: (i: never) => base.storage.commit(i),
+          commitBatch: (i: never) => base.storage.commitBatch(i),
+          remove: (i: never) => base.storage.remove(i),
+          purge: (i: never) => base.storage.purge(i),
+          discard: (i: never) => base.storage.discard(i),
+          readSecure: (i: never) => base.storage.readSecure(i),
+        },
+      } as never,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    const named = await runtime.sessions.create();
+    await turn(runtime, named, "named-only 说过");
+    await runtime.sessions.create();
+
+    sessionLists = 0;
+    const found = await runtime.sessions.search({ text: "named-only", sessions: [named.ref, named.ref] });
+    expect(sessionLists).toBe(0);
+    expect(found.hits.map((one) => one.session.id)).toEqual([named.ref.id]);
+    // 点名两次也只扫一次。
+    expect(found.scannedSessions).toBe(1);
+  }, 20_000);
+
+  it("**会话多过上限就说出来**；点名的那条照样搜得到", async () => {
+    const runtime = await ready();
+    const sessions: Session[] = [];
+    for (let i = 0; i <= SESSION_SEARCH_MAX_SESSIONS; i += 1) sessions.push(await runtime.sessions.create());
+
+    const listed = await runtime.sessions.search({ text: "anything" });
+    expect(listed.truncated).toBe(true);
+    expect(listed.truncatedBy).toBe("sessions");
+    expect(listed.scannedSessions).toBe(SESSION_SEARCH_MAX_SESSIONS);
+
+    const last = sessions.at(-1)!;
+    const named = await runtime.sessions.search({ text: "anything", sessions: [last.ref] });
+    expect(named.truncated).toBe(false);
+    expect(named.scannedSessions).toBe(1);
+  }, 60_000);
+
+  it("**点名超过上限直接报错**，不悄悄只翻前面那些", async () => {
+    const runtime = await ready();
+    const tooMany = Array.from({ length: SESSION_SEARCH_MAX_SESSIONS + 1 }, (_, i) => ({ kind: "session" as const, id: `s-${i}`, revision: 1 as const }));
+    expect((await failure(() => runtime.sessions.search({ text: "x", sessions: tooMany as never }))).code).toBe(
+      "SESSION_SEARCH_QUERY_INVALID",
+    );
+  });
 });

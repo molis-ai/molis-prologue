@@ -43,13 +43,27 @@ interface MemorySelectionInput {
   readonly messages: readonly ModelMessage[];
 }
 
-function recalled(result: RecallResult): MemorySelection {
+/** Where an opening text recall took its query from; reference reads have no query. */
+type QueryFrom = "app" | "messages";
+
+function recalled(result: RecallResult, queryFrom?: QueryFrom): MemorySelection {
   if (result.outcome === "cancelled") throw createPrologueError("CANCELLED", "Memory recall was cancelled.");
   return { receiptId: result.receiptId, readMode: result.readMode, hits: result.hits,
     choice: { method: "recall", segmentation: result.segmentation,
       retrieval: { receiptId: result.receiptId, outcome: result.outcome, attempts: result.attempts, cost: result.cost,
-        ...(result.errorCode === undefined ? {} : { errorCode: result.errorCode }) },
+        ...(result.errorCode === undefined ? {} : { errorCode: result.errorCode }),
+        ...(queryFrom === undefined ? {} : { queryFrom }) },
       injected: [], omitted: [], unavailable: [] } };
+}
+
+/**
+ * An empty resident list names nothing to read, so it is answered without a recall: no storage read and no
+ * authorization round, but the same receipt a resident read would leave.
+ */
+function emptyResident(receiptId: string): MemorySelection {
+  return { receiptId, readMode: "resident", hits: [],
+    choice: { method: "recall", segmentation: "given", injected: [], omitted: [], unavailable: [],
+      retrieval: { receiptId, outcome: "none" } } };
 }
 
 /** Preserve the old recipe; new sources deliberately use the bounded reference path. */
@@ -60,19 +74,23 @@ async function selectOpeningMemory(input: MemorySelectionInput): Promise<readonl
       retrieval: { receiptId: input.receiptId, outcome: "skip" } } }];
   const scopes = recipe.scopes ?? [{ scope: "app" as const, owner: input.appId }];
   const memory = input.memory.memory;
-  const text = input.messages.map((message) => message.text).join(" ");
+  // The App's task text, when given, replaces the opening messages as the query; it never widens scopes.
+  const queryFrom: QueryFrom = recipe.taskText === undefined ? "messages" : "app";
+  const text = recipe.taskText ?? input.messages.map((message) => message.text).join(" ");
   if (recipe.resident !== undefined || recipe.task !== undefined) {
     const selections: MemorySelection[] = [];
-    if (recipe.resident !== undefined) selections.push(recalled(await memory.recall({
-      receiptId: `${input.receiptId}:resident`, scopes, references: recipe.resident, readMode: "resident",
+    const residentReceipt = `${input.receiptId}:resident`;
+    if (recipe.resident?.length === 0) selections.push(emptyResident(residentReceipt));
+    else if (recipe.resident !== undefined) selections.push(recalled(await memory.recall({
+      receiptId: residentReceipt, scopes, references: recipe.resident, readMode: "resident",
     })));
     if (recipe.task === true) selections.push(recalled(await memory.recall({
       receiptId: `${input.receiptId}:task`, scopes, text, readMode: "task",
-    })));
+    }), queryFrom));
     return selections;
   }
   const readMode = recipe.readMode ?? "task";
-  if (recipe.pinned === undefined) return [recalled(await memory.recall({ receiptId: input.receiptId, scopes, text, readMode }))];
+  if (recipe.pinned === undefined) return [recalled(await memory.recall({ receiptId: input.receiptId, scopes, text, readMode }), queryFrom)];
   const hits: RecallHit[] = [], unavailable: string[] = [];
   for (const ref of recipe.pinned) {
     const entry = await memory.get(ref, { readMode });

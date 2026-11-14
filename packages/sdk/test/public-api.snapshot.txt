@@ -643,6 +643,7 @@ McpTransport
 measureMemoryMessages
 MEMORY_EXPORT_VERSION
 MEMORY_META_LIMITS
+MEMORY_TASK_TEXT_MAX_CHARS
 MemoryAccessTarget
 MemoryAdoptionAuthorizationRequest
 MemoryAdoptionCleanupInput
@@ -1854,6 +1855,7 @@ export interface AgentStartInput {
         readonly readMode?: "explicit" | "task";
         readonly resident?: readonly MemoryRecallReference[];
         readonly task?: boolean;
+        readonly taskText?: string;
         readonly skip?: boolean;
         readonly addressable?: boolean;
         readonly recall?: boolean;
@@ -1948,6 +1950,7 @@ export interface FrozenStart {
         readonly readMode?: "explicit" | "task";
         readonly resident?: readonly MemoryRecallReference[];
         readonly task?: boolean;
+        readonly taskText?: string;
         readonly skip?: boolean;
         readonly addressable?: boolean;
         readonly policyVersion?: number;
@@ -1982,6 +1985,9 @@ export interface FrozenStart {
 
 agent/core/start-input.d.ts :: isToolAllowed
 export declare function isToolAllowed(frozen: FrozenStart, name: string): boolean;
+
+agent/core/start-input.d.ts :: MEMORY_TASK_TEXT_MAX_CHARS
+MEMORY_TASK_TEXT_MAX_CHARS = 2000
 
 agent/core/todo.d.ts :: createTodoList
 export declare function createTodoList(input: {
@@ -9061,6 +9067,7 @@ export type ModelEvent = Readonly<{
         receiptId: string;
         outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
         errorCode?: string;
+        queryFrom?: "app" | "messages";
         attempts?: readonly Readonly<{
             algorithm: string;
             outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
@@ -13216,6 +13223,7 @@ export interface SessionSearchHit {
     readonly session: ExactRef<"session">;
     readonly run: ExactRef<"run">;
     readonly seq: number;
+    readonly endSeq: number;
     readonly role: SessionSearchRole;
     readonly excerpt: string;
 }
@@ -13235,6 +13243,8 @@ session/core/search.d.ts :: SessionSearchReport
 export interface SessionSearchReport {
     readonly hits: readonly SessionSearchHit[];
     readonly truncated: boolean;
+    readonly truncatedBy?: "hits" | "sessions";
+    readonly scannedSessions: number;
     readonly cancelled: boolean;
     readonly unreadable: readonly {
         readonly session: ExactRef<"session">;

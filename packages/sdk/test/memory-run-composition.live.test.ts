@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import {
-  assembleAgentContext, createRuntime, isTerminalEventType,
+  assembleAgentContext, createRuntime, isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS,
   type AgentStartInput, type MemoryAuthorizationRequest, type MemoryEntry,
   type MemoryPolicyConfig, type ModelEvent, type Run,
 } from "../src/index.js";
@@ -224,5 +224,49 @@ it("rejects a nonboolean addressability choice before any Memory IO", async () =
     await expect(f.start({ addressable: "true" as never })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     expect(f.storage).toEqual({ get: 0, list: 0 });
     expect(f.requests).toEqual([]);
+  } finally { await f.close(); }
+}, 20_000);
+
+it("an empty resident list reads and authorizes nothing, yet leaves its resident receipt", async () => {
+  const f = await fixture();
+  try {
+    const result = await settled((await f.start({ resident: [], task: true })).run);
+    expect(result.terminal.type).toBe("completed");
+    // Only the task retrieval asks the query authority; nothing is asked on behalf of an empty resident list.
+    expect(f.queries.length).toBeGreaterThan(0);
+    expect(f.queries.every((mode) => mode === "task")).toBe(true);
+    const [resident, task] = result.events.filter((event) => event.type === "memory-recalled");
+    expect(resident).toMatchObject({ retrieval: { outcome: "none" }, injected: [], omitted: [] });
+    expect(resident?.retrieval?.receiptId.endsWith(":resident")).toBe(true);
+    expect(resident?.retrieval?.queryFrom).toBeUndefined();
+    expect(task).toMatchObject({ retrieval: { outcome: "ready", queryFrom: "messages" } });
+  } finally { await f.close(); }
+}, 20_000);
+
+it("the App's task text replaces the opening messages as the recall query, and says so", async () => {
+  const f = await fixture();
+  try {
+    // The opening message says "amber conventions": by itself it finds the amber entries.
+    const unrelated = await settled((await f.start({ task: true, taskText: "zebra crossing schedule" })).run);
+    expect(unrelated.terminal.type).toBe("completed");
+    expect(sentMemory(f.requests[0]!)).toEqual([]);
+    expect(unrelated.events.find((event) => event.type === "memory-recalled")).toMatchObject({ retrieval: { outcome: "none", queryFrom: "app" }, injected: [] });
+
+    const related = await settled((await f.start({ task: true, taskText: "the task convention" })).run);
+    expect(sentMemory(f.requests[1]!).map((one) => one.text)).toContain("amber task convention");
+    expect(related.events.find((event) => event.type === "memory-recalled")).toMatchObject({ retrieval: { outcome: "ready", queryFrom: "app" } });
+  } finally { await f.close(); }
+}, 20_000);
+
+it("rejects task text that is malformed or that no opening recall would use, before any Memory IO", async () => {
+  const f = await fixture();
+  try {
+    const one = reference(f.entries[0]!);
+    for (const memory of [
+      { task: true, taskText: "" }, { task: true, taskText: "   " }, { task: true, taskText: "x".repeat(MEMORY_TASK_TEXT_MAX_CHARS + 1) },
+      { task: true, taskText: 7 as never }, { resident: [one], taskText: "amber" }, { resident: [one], task: false, taskText: "amber" },
+      { task: true, skip: true, taskText: "amber" }, { readMode: "explicit" as const, pinned: [one.ref], taskText: "amber" },
+    ]) await expect(f.start(memory)).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    expect(f.storage).toEqual({ get: 0, list: 0 }); expect(f.queries).toEqual([]); expect(f.requests).toEqual([]);
   } finally { await f.close(); }
 }, 20_000);
