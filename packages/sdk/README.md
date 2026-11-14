@@ -4,6 +4,8 @@
 
 它规定合同和状态机，但不自己保管 API Key、不自己发 HTTP、不自己读写磁盘。这些交给原生 Host。App 只走包根公开入口，不 deep import。
 
+**Host 选型会影响这条边界。** Tauri / 原生 Host 把密钥交给钥匙串，JavaScript 域代码拿不到明文；Node Host 是同一进程内的开发 / headless Host，密钥只留在 Host 闭包里、域代码拿不到，但同进程代码和内存转储能拿到——它不是钥匙串级隔离。需要严格密钥边界时用原生 Host，见 [`src/host/README.md`](./src/host/README.md)。
+
 ## 现役模块
 
 模块清单和各自职责见 [`src/README.md`](./src/README.md)。功能定义在 [`docs/product/requirements/`](../../docs/product/requirements/)，本包不复述。

@@ -40,6 +40,7 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
   - **可用性：** `host` ✅ 已建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `network` 放行、超时三档（连接 / 空闲 / 总时长）。吸入上限归 `config.resource.intake`，不在这一层；企业网络（代理 / 额外 CA）是 **Host 的选项**（`createNodeHost({ network })`），不是 Runtime 的 `config`——它描述这台机器。 租约排队的跨进程复核间隔也是 Host 的选项（`createNodeHost({ leaseWaitPollMs })`，默认 50ms）；补丁等不等、等多久归 `config.workspace.leaseWaitMs`。
 - **不可配（硬边界）：** 密钥不进 JavaScript、授权根由 Host 强制解析、派出权威只能 Host 回答；命令的点名扩权（`CommandRequest.grants`，`core/sandbox-grants.ts`）由 Host 执行前再核一遍，报 `sandbox: absent` 的 Host 照跑但**不假装放开了什么**。
+  - **Node Host 的边界要读准。** 它是同一进程内的开发 / headless Host：密钥只留在 Host 自己的闭包里，SDK 的域代码拿不到明文；但同进程代码、调试器和内存转储能拿到它，它不是钥匙串级隔离。`secrets: present` 的意思是「这把 Host 能收引用、能注入」，不是「它满足原生 Host 的密钥隔离」。生产桌面路径用 Tauri Host；Node Host 的真实磁盘 / 进程证据可以证明存储和命令语义，**不能**拿来证明「密钥不进 JavaScript」。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 

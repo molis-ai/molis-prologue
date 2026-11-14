@@ -277,7 +277,7 @@ export function workspaceTools(tool: ToolContext) {
       const interactive = args["interactive"] === true;
       const now = await input.now();
       if (interactive) {
-        const opened = await mutatorOf().openInteractive(plan, now);
+        const opened = await mutatorOf().openInteractive(plan, now, gate === undefined ? undefined : { gate });
         started.set(opened.sessionId, "interactive");
         return `started interactive session ${opened.sessionId}; send input with command-input, read with command-output`;
       }
@@ -308,7 +308,7 @@ export function workspaceTools(tool: ToolContext) {
         ...(out.stderr.length > 0 ? [`stderr:\n${out.stderr}`] : []),
       ].join("\n");
     },
-    async commandInput({ args }: ToolCall): Promise<string> {
+    async commandInput({ args, gate }: ToolCall): Promise<string> {
       const handle = text(args["handle"], "handle");
       if (startedKind(started, handle) !== "interactive") {
         /*
@@ -320,10 +320,7 @@ export function workspaceTools(tool: ToolContext) {
           `${handle} was not started with interactive: true, so nothing can be sent to it.`,
         );
       }
-      await mutatorOf().writeInteractive(
-        { sessionId: handle, text: text(args["text"], "text") },
-        await input.now(),
-      );
+      await mutatorOf().writeInteractive({ sessionId: handle, text: text(args["text"], "text") }, await input.now(), gate === undefined ? undefined : { gate });
       return `sent; read the reply with command-output on ${handle}`;
     },
     async commandStop({ args }: ToolCall): Promise<string> {

@@ -2,7 +2,7 @@ import { globSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const ERRORS = fileURLToPath(new URL("../src/kernel/core/error.ts", import.meta.url));
+const ERRORS = fileURLToPath(new URL("../src/kernel/core/error-codes.ts", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
 /** 注册表里的每一个码，以及它上面那段注释。 */

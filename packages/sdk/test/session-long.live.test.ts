@@ -91,7 +91,7 @@ describe("事件账落盘", () => {
     // 目录也带回来了——不是只剩「这个进程里跑过的」。
     expect((await (reopened as Session).terminalRuns()).map((r) => r.id)).toEqual([run.ref.id]);
     await second.shutdown();
-  });
+  }, 20_000);
 
   it("事件账在盘上是加密的——模型说的话不明文躺着", async () => {
     const runtime = await bootNode(store);

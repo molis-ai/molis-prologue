@@ -174,8 +174,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
           hostInstanceId,
           platform: process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux",
           // 诚实声明：这台 Host 只有进程内的东西。密钥在内存里而不是钥匙串，
-          // 所以 secrets 报 present 但它的安全等级由 Host 自己的文档说清；
-          // 存储和 OS 隔离确实没有，报 absent，不留给上层猜。
+          // `secrets: present` 只表示「能收引用、能注入」，**不表示钥匙串级隔离**；
+          // 同进程代码读得到这块内存。存储和 OS 隔离确实没有，报 absent。
           capabilities: {
             secrets: "present",
             network: "present",

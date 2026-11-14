@@ -4,6 +4,7 @@ import {
   validateExactRef,
   type ExactRef,
 } from "../../kernel/core/index.js";
+import { fingerprintDigestOf, matchesStoredFingerprint } from "./stored-policy-metadata.js";
 import {
   listAllOfKind,
   normalizeSandboxGrants,
@@ -640,15 +641,15 @@ function parseStoredEffect(body: unknown, meta: Record<string, unknown>, id: str
   const decision = parseDecision(row.decision);
   const dispatches = asNatural(meta.dispatches ?? row.dispatches);
   const preparedAtMs = asFinite(meta.preparedAtMs ?? row.preparedAtMs);
-  const fingerprint = asString(meta.fingerprint);
+  // 元数据只留指纹摘要；旧记录可能还有明文 `fingerprint`，读时照收一次。
+  const fingerprintMatches = matchesStoredFingerprint(meta, proposal?.inputFingerprint);
   if (
     state === undefined ||
     proposal === undefined ||
     decision === undefined ||
     dispatches === undefined ||
     preparedAtMs === undefined ||
-    fingerprint === undefined ||
-    fingerprint !== proposal.inputFingerprint
+    !fingerprintMatches
   ) {
     return undefined;
   }
@@ -737,7 +738,7 @@ function effectMeta(record: StoredEffectRecord): Record<string, unknown> {
     format: FORMAT,
     state: record.state,
     kind: record.proposal.kind,
-    fingerprint: record.proposal.inputFingerprint,
+    fingerprintDigest: fingerprintDigestOf(record.proposal.inputFingerprint),
     pendingId: record.pendingId,
     session: record.proposal.origin?.session,
     run: record.proposal.origin?.run,
@@ -768,7 +769,6 @@ function effectBody(record: StoredEffectRecord): unknown {
     preparedAtMs: record.preparedAtMs,
   };
 }
-
 /**
  * 用现役 ScopedStorage / Host 保存有界 Effect/Pending 快照。
  *

@@ -8,6 +8,7 @@ import { runtimeStartAgentRun } from "./start-agent-run.js";
 import { runtimeRefreshMcp, runtimeConnectMcp, runtimeReadMcpResource, runtimeReadMcpPrompt, runtimeAdoptMcpTools } from "./runtime-mcp.js";
 import { runtimeParseResource, runtimeParseDocument, runtimeExtractFromSource, runtimeIngestSourceFrom, runtimeDiscoverSkillsIn } from "./runtime-resources.js";
 import { runtimeShutdown, runtimeListOpenWork, runtimeAcceptInjection } from "./runtime-lifecycle.js";
+import { applyToolReadiness } from "./system-tool-readiness.js";
 import { continueSubagent } from "./subagent-continuation.js";
 import { runtimeHeartbeats, runtimeSessions, runtimeCredentials, runtimeProbeModel, runtimeCreateSystemToolRunner } from "./runtime-facades.js";
 import { assertReady } from "./runtime-support.js";
@@ -321,7 +322,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       return tools;
     },
     get systemTools() {
-      return systemTools;
+      return applyToolReadiness(systemTools, { images, webSearch, speech });
     },
     createToolInvoker(): ToolInvoker {
       assertReady(cells.state);

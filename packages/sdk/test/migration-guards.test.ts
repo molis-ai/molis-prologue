@@ -77,12 +77,22 @@ describe("迁移约束", () => {
      * `openai-compatible.ts` 全被当成兼容层——那两个是协议适配器，
      * 是这套设计里正经的一层。
      */
-    const named = files.filter((at) =>
-      relative(SRC, at)
-        .split("/")
-        .some((part) => /^(?:compat|legacy|shim)(?:[-.]|$)/i.test(part)),
-    );
-    expect(named.map((at) => relative(SRC, at))).toEqual([]);
+    /*
+     * 唯一允许的例外：MEM-40 的旧记忆采用是**产品能力**，不是无主兼容。
+     * 旧 shape 只允许在 `legacy-memory.ts` 这一处解码，普通读仍按当前
+     * shape；范围与退出条件见 `docs/product/requirements/modules/memory/write-recall.md`
+     * 的「持久采用」。例外只减不增：再加一个兼容文件会让这条测试红。
+     */
+    const COMPAT_EXCEPTIONS = new Set(["memory/core/legacy-memory.ts"]);
+    const named = files
+      .filter((at) =>
+        relative(SRC, at)
+          .split("/")
+          .some((part) => /^(?:compat|legacy|shim)(?:[-.]|$)/i.test(part)),
+      )
+      .map((at) => relative(SRC, at))
+      .filter((one) => !COMPAT_EXCEPTIONS.has(one));
+    expect(named).toEqual([]);
   });
 
   it("**派出去只有一条链**", () => {
@@ -94,7 +104,7 @@ describe("迁移约束", () => {
      */
     const openers = files.filter((at) => /\.openDispatch\(/.test(readFileSync(at, "utf8")));
     // Host 那几个插件**实现**它，不叫它——叫它的从头到尾只有链。
-    expect(openers.map((at) => relative(SRC, at)).sort()).toEqual(["effect-policy/core/chain.ts"]);
+    expect(openers.map((at) => relative(SRC, at)).sort()).toEqual(["effect-policy/core/dispatch.ts"]);
   });
 
   it("**真实检查没跑就要标明，不能写成通过**", () => {

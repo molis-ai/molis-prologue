@@ -48,14 +48,53 @@ export function isChannelAllowed(allowance: NetworkAllowance, channel: NetworkCh
   return allowance[channel] === true;
 }
 
+/** 去掉 URL 给 IPv6 加的那对方括号，统一小写。 */
+function bareHost(host: string): string {
+  const lower = host.toLowerCase();
+  return lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
+}
+
+/**
+ * IPv4-mapped IPv6 的两种写法。
+ *
+ * `::ffff:127.0.0.1` 和 `[::ffff:7f00:1]` 指的是同一个地址；URL 解析
+ * 常把前者写成后者。不归一的话，`127.0.0.1` 被拒、映射写法却放行。
+ */
+function mappedIpv4(host: string): string | undefined {
+  const bare = bareHost(host);
+  const match = /^::ffff:(.+)$/.exec(bare);
+  if (match === null) {
+    return undefined;
+  }
+  const tail = match[1] as string;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(tail)) {
+    return tail;
+  }
+  const parts = tail.split(":");
+  if (parts.length !== 2) {
+    return undefined;
+  }
+  const high = Number.parseInt(parts[0] as string, 16);
+  const low = Number.parseInt(parts[1] as string, 16);
+  if (!Number.isInteger(high) || !Number.isInteger(low) || high < 0 || high > 0xffff || low < 0 || low > 0xffff) {
+    return undefined;
+  }
+  return `${String((high >> 8) & 0xff)}.${String(high & 0xff)}.${String((low >> 8) & 0xff)}.${String(low & 0xff)}`;
+}
+
 /** Pure target classification; this never grants network permission. */
 export function isLoopbackHost(host: string): boolean {
+  const bare = bareHost(host);
+  const mapped = mappedIpv4(bare);
+  if (mapped !== undefined) {
+    return isLoopbackHost(mapped);
+  }
   return (
-    host === "localhost" ||
-    host === "::1" ||
-    host === "[::1]" ||
-    host.endsWith(".localhost") ||
-    /^127(?:\.(?:\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5])){3}$/.test(host)
+    bare === "localhost" ||
+    bare === "::1" ||
+    bare === "0:0:0:0:0:0:0:1" ||
+    bare.endsWith(".localhost") ||
+    /^127(?:\.(?:\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5])){3}$/.test(bare)
   );
 }
 
@@ -75,10 +114,19 @@ export function isLoopbackHost(host: string): boolean {
  * 不会被 VPN 拿去做 fake-IP。
  */
 function isPrivateHost(host: string): boolean {
-  const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  const bare = bareHost(host);
+  const mapped = mappedIpv4(bare);
+  if (mapped !== undefined) {
+    return isPrivateHost(mapped);
+  }
   if (isLoopbackHost(bare)) {
     return true;
   }
+  // 未指定地址、组播、广播：都不该是出网目标。
+  if (bare === "::" || /^0(:0)*$/.test(bare)) return true;
+  if (/^ff[0-9a-f]{2}:/i.test(bare)) return true;
+  if (bare === "255.255.255.255") return true;
+  if (/^2(?:2[4-9]|3\d)\./.test(bare)) return true;
   // IPv4 私网、链路本地、CGNAT，以及云厂商的元数据地址。
   if (/^10\./.test(bare)) return true;
   if (/^192\.168\./.test(bare)) return true;
