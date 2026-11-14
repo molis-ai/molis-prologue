@@ -56,7 +56,7 @@ describe("App 看得到一次 Agent 运行发给模型的每一次请求", () =>
     } finally { await ctx.runtime.shutdown(); }
   });
 
-  it("交出的是拷贝：观察方改它，Host 收到的与后面的请求都不变", async () => {
+  it("每次交出的请求体各是一份：观察方把一份清零，后面那次请求照样是完整的字节", async () => {
     const seen: ModelRequestObserved[] = [];
     const ctx = await start(request => { request.body.fill(0); seen.push(request); });
     try {
@@ -64,6 +64,8 @@ describe("App 看得到一次 Agent 运行发给模型的每一次请求", () =>
       expect(seen).toHaveLength(2);
       expect(ctx.probe.bodies![0]).toContain("Inspect a.ts");
       expect(ctx.probe.bodies![1]).toContain("export const a = 1");
+      expect(seen[0]!.body).not.toBe(seen[1]!.body);
+      expect(seen[0]!.body.every(byte => byte === 0) && seen[1]!.body.every(byte => byte === 0)).toBe(true);
     } finally { await ctx.runtime.shutdown(); }
   });
 
@@ -81,8 +83,11 @@ describe("App 看得到一次 Agent 运行发给模型的每一次请求", () =>
       expect(["not-dispatched", "dispatched-or-unknown"]).toContain(seen[0]!.status);
       expect(seen[0]).toMatchObject({ runId: ctx.run.ref.id, sessionId: ctx.session.ref.id });
       expect(new TextDecoder().decode(seen[0]!.body)).toBe(ctx.probe.bodies![0]);
+      // Cancelled before any frame, the call may or may not have been recorded as used; when it was, it is this call.
       const usage = ctx.events.filter(event => event.type === "usage-recorded").map(event => event.callId);
-      expect(usage.every(id => id === seen[0]!.callId)).toBe(true);
+      expect(usage.length).toBeLessThanOrEqual(1);
+      if (usage.length === 1) expect(usage[0]).toBe(seen[0]!.callId);
+      expect(seen[0]!.callId).toMatch(/\S/u);
     } finally { await ctx.runtime.shutdown(); }
   });
 
