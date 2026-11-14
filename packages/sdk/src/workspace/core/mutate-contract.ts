@@ -286,7 +286,11 @@ export interface WorkspaceMutator {
    * `cd` 之后下一条命令还在那个目录。**不是真 TTY**（走管道），要终端
    * 才肯干活的程序在这里行为不同。
    */
-  openInteractive(plan: CommandPlan, now: ClockReading): Promise<{ readonly sessionId: string }>;
+  openInteractive(
+    plan: CommandPlan,
+    now: ClockReading,
+    options?: { readonly gate?: EffectGate },
+  ): Promise<{ readonly sessionId: string }>;
   /**
    * 往 stdin 写一段。**每一次写单独过门**——不能因为进程已经开着就免检。
    *
@@ -295,6 +299,7 @@ export interface WorkspaceMutator {
   writeInteractive(
     input: { readonly sessionId: string; readonly text: string },
     now: ClockReading,
+    options?: { readonly gate?: EffectGate },
   ): Promise<void>;
   /** 读到目前为止的输出。有界，按游标续取。 */
   readInteractive(sessionId: string, cursor?: number): Promise<BackgroundOutput>;
@@ -317,6 +322,7 @@ export interface WorkspaceMutator {
   changePath(
     input: { readonly path: string; readonly to?: string },
     now: ClockReading,
+    options?: { readonly gate?: EffectGate },
   ): Promise<PathChangeReceipt>;
   /** 这一份根上有哪些检查点。**重启之后还在。** */
   checkpoints(sessionId?: string): Promise<readonly CheckpointSummary[]>;

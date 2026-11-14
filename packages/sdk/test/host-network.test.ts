@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type PrologueError } from "../src/index.js";
-import { checkNetworkTarget, checkRedirectTarget } from "../src/host/core/index.js";
+import { assertResolvedAddressesArePublic, checkNetworkTarget, checkRedirectTarget } from "../src/host/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -119,6 +119,13 @@ describe("出网：地址闸", () => {
     ["CGNAT", "https://100.100.0.1/v1"],
     ["全零地址", "https://0.0.0.0/v1"],
     ["IPv6 唯一本地", "https://[fd00::1]/v1"],
+    ["IPv6 映射回环", "https://[::ffff:127.0.0.1]/v1"],
+    ["IPv6 映射回环（十六进制）", "https://[::ffff:7f00:1]/v1"],
+    ["IPv6 映射私网", "https://[::ffff:10.0.0.5]/v1"],
+    ["IPv6 未指定", "https://[::]/v1"],
+    ["IPv6 组播", "https://[ff02::1]/v1"],
+    ["IPv4 组播", "https://224.0.0.1/v1"],
+    ["IPv4 广播", "https://255.255.255.255/v1"],
     ["回环 IP", "https://127.0.0.1/v1"],
     ["回环名字", "https://localhost/v1"],
   ] as const;
@@ -141,6 +148,17 @@ describe("出网：地址闸", () => {
 
   it("回环放行不等于私网放行", () => {
     expect(() => checkNetworkTarget("https://10.0.0.5/v1", { model: true, loopback: true })).toThrowError();
+  });
+
+  it("解析出来的地址也按同一套判据核，映射写法不能绕过", () => {
+    expect(() => assertResolvedAddressesArePublic("x", ["127.0.0.1"], MODEL)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("x", ["0:0:0:0:0:0:0:1"], MODEL)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("x", ["::ffff:127.0.0.1"], MODEL)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("x", ["::ffff:7f00:1"], MODEL)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("x", ["::"], MODEL)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("x", ["ff02::1"], MODEL)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("x", ["224.0.0.1"], MODEL)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("x", ["8.8.8.8"], MODEL)).not.toThrow();
   });
 });
 

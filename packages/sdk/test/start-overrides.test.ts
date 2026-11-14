@@ -3,6 +3,24 @@ import { createRuntime, type ModelEvent, type PrologueError, type Runtime } from
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+const MEMORY_POLICY = {
+  version: 1,
+  preset: "manual" as const,
+  taxonomy: {
+    version: 1,
+    scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
+    kinds: { values: [{ id: "habit", label: "Habit" }], default: "habit" },
+    lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" as const }], default: "lasting" },
+  },
+  matrix: {
+    default: {
+      actions: ["save", "propose", "accept", "read", "manage-read", "delete"] as const,
+      formation: [] as const,
+      read: { modes: ["explicit", "task"] as const },
+      write: { classes: { scenes: ["coding"] } },
+    },
+  },
+};
 const SAYS_OK = {
   turns: [{ frames: ['data: {"choices":[{"delta":{"content":"ok"}}]}\n', "data: [DONE]\n"] }],
 };
@@ -18,6 +36,12 @@ async function ready(): Promise<{
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
+    config: { memory: MEMORY_POLICY },
+    memoryAuthority: {
+      defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" },
+      authorize: async () => true,
+      authorizeRecall: async () => ({ allowed: true }),
+    },
   });
   const cred = await runtime.credentials.write({
     label: "k",
@@ -195,7 +219,13 @@ describe("三层回落链", () => {
 
   it("档案说读记忆，这一次能把它关掉", async () => {
     const ctx = await ready();
-    ctx.runtime.memory.write({
+    const session = await ctx.runtime.sessions.create();
+    ctx.runtime.bindMemory({
+      consumer: "manager",
+      currentScene: "coding",
+      purpose: "management",
+      sessionRef: session.ref,
+    }).memory.write({
       scope: "app",
       owner: APP.appId,
       text: "this project uses pnpm",
@@ -203,7 +233,12 @@ describe("三层回落链", () => {
     });
     const characterRef = await withProfile(ctx);
 
-    const on = await start(ctx, { idempotencyKey: "p2", mode: "plan", characterRef });
+    const on = await start(ctx, {
+      idempotencyKey: "p2",
+      mode: "plan",
+      characterRef,
+      memory: { consumer: "agent", currentScene: "coding" },
+    });
     expect(on.pack.items.some((one) => one.source === "memory-recall")).toBe(true);
 
     // 关掉是收紧，随时可以——而且**真的没召回**。
@@ -211,7 +246,7 @@ describe("三层回落链", () => {
       idempotencyKey: "p3",
       mode: "plan",
       characterRef,
-      memory: { recall: false },
+      memory: { recall: false, consumer: "agent", currentScene: "coding" },
     });
     expect(off.pack.items.some((one) => one.source === "memory-recall")).toBe(false);
   });

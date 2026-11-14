@@ -14811,20 +14811,26 @@ export interface WorkspaceMutator {
     }>;
     backgroundOutput(commandId: string, cursor?: number): Promise<BackgroundOutput>;
     waitBackground(commandId: string): Promise<CommandReceipt>;
-    openInteractive(plan: CommandPlan, now: ClockReading): Promise<{
+    openInteractive(plan: CommandPlan, now: ClockReading, options?: {
+        readonly gate?: EffectGate;
+    }): Promise<{
         readonly sessionId: string;
     }>;
     writeInteractive(input: {
         readonly sessionId: string;
         readonly text: string;
-    }, now: ClockReading): Promise<void>;
+    }, now: ClockReading, options?: {
+        readonly gate?: EffectGate;
+    }): Promise<void>;
     readInteractive(sessionId: string, cursor?: number): Promise<BackgroundOutput>;
     closeInteractive(sessionId: string): Promise<void>;
     reapBackground(): Promise<readonly string[]>;
     changePath(input: {
         readonly path: string;
         readonly to?: string;
-    }, now: ClockReading): Promise<PathChangeReceipt>;
+    }, now: ClockReading, options?: {
+        readonly gate?: EffectGate;
+    }): Promise<PathChangeReceipt>;
     checkpoints(sessionId?: string): Promise<readonly CheckpointSummary[]>;
     previewRewind(checkpointId: string): Promise<RewindPreview>;
     rewind(checkpointId: string, now: ClockReading, expectPreview?: string, gate?: EffectGate, operationKey?: string): Promise<WorkspaceRewindReceipt>;

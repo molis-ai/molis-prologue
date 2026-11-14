@@ -28,7 +28,7 @@ const PATCH_LEASE_MS = 30_000;
 export function attachPatchMutations(
   context: MutatorContext,
 ): Pick<WorkspaceMutator, "preparePatch" | "applyPatch" | "changePath"> {
-  const { input, rootRef, runIdNow, boundOrigin, gated, cancellation } = context;
+  const { input, rootRef, runIdNow, gated, cancellation } = context;
   const leaseWaitMs = input.leaseWaitMs ?? 0;
   const secrets = input.secrets ?? createSecretScanner();
   /** 同一路径上的写按顺序排队。**进程内那一半**，跨进程要租约。 */
@@ -205,48 +205,71 @@ export function attachPatchMutations(
       return receipt;
     },
 
-    async changePath({ path, to }, now): Promise<PathChangeReceipt> {
-      assertWorkspaceWritable(input, path);
-      if (to !== undefined) {
-        // 挪过去那一头**也要能写**。只核来源的话，一次移动就成了往
-        // 只读区域写东西的办法。
-        assertWorkspaceWritable(input, to);
-      }
-      const origin = boundOrigin();
-      const effect = await input.effects.prepare(
-        {
-          kind: "mutate-local",
-          subject: { what: "path", segments: pathSegments(path) },
-          summary: to === undefined ? `delete ${path}` : `move ${path} to ${to}`,
-          inputFingerprint: fingerprintJson({ kind: "change-path", path, to }),
-          ...(origin === undefined ? {} : { origin }),
-        },
-        now,
-      );
-      let receipt: PathChangeReceipt | undefined;
-      await queue.run(path, () =>
-        input.effects.dispatch(effect.ref, {
-          recheck: () =>
-            input.limits.mayMutateFiles &&
-            input.canWrite(path) &&
-            (to === undefined || input.canWrite(to)),
-          run: async () => {
-            const runNow = runIdNow();
-            receipt = await input.host.changePath({
-              rootRef,
-              path,
-              ...(to === undefined ? {} : { to }),
-              // 删和移也要带归属，否则按 Session 列不到、回退也回不了。
-              ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
-              ...(runNow === undefined ? {} : { runId: runNow }),
-            });
-          },
-        }),
-      );
-      if (receipt === undefined) {
-        throw createPrologueError("PATCH_APPLY_FAILED", "That path change produced no receipt.");
-      }
-      return receipt;
-    }
+    changePath: (plan, now, options) => changePathMutation(context, queue, plan, now, options),
   };
+}
+
+/**
+ * 删 / 挪一条路径。**和补丁同一条链**：先准备、再等人、最后才动盘。
+ *
+ * 从 `attachPatchMutations` 里抽出来，是因为它是一段独立的用例，
+ * 不是装配；工厂只留补丁的排队和租约。
+ */
+async function changePathMutation(
+  context: MutatorContext,
+  queue: ReturnType<typeof createPathQueue>,
+  { path, to }: { readonly path: string; readonly to?: string },
+  now: Parameters<WorkspaceMutator["changePath"]>[1],
+  options: Parameters<WorkspaceMutator["changePath"]>[2],
+): Promise<PathChangeReceipt> {
+  const { input, rootRef, runIdNow, boundOrigin, gated, cancellation } = context;
+  assertWorkspaceWritable(input, path);
+  if (to !== undefined) {
+    // 挪过去那一头**也要能写**。只核来源的话，一次移动就成了往只读区域写东西的办法。
+    assertWorkspaceWritable(input, to);
+  }
+  const origin = boundOrigin(options?.gate);
+  const effect = await gated(
+    {
+      kind: "mutate-local",
+      subject: { what: "path", segments: pathSegments(path) },
+      summary: to === undefined ? `delete ${path}` : `move ${path} to ${to}`,
+      inputFingerprint: fingerprintJson({ kind: "change-path", path, to }),
+      ...(origin === undefined ? {} : { origin }),
+    },
+    now,
+    context.gates.gateFor(options?.gate, () => cancellation.aborted),
+  );
+  if (cancellation.aborted || effect.state === "cancelled") {
+    if (effect.state === "awaiting-approval") await input.effects.cancel(effect.ref);
+    throw createPrologueError("CANCELLED", "This run was cancelled; the path change was not dispatched.");
+  }
+  let receipt: PathChangeReceipt | undefined;
+  await queue.run(path, () =>
+    input.effects.dispatch(effect.ref, {
+      recheck: () =>
+        !cancellation.aborted &&
+        input.limits.mayMutateFiles &&
+        input.canWrite(path) &&
+        (to === undefined || input.canWrite(to)),
+      run: async () => {
+        if (cancellation.aborted) {
+          throw createPrologueError("CANCELLED", "This run was cancelled; the path change was not dispatched.");
+        }
+        const runNow = runIdNow();
+        receipt = await input.host.changePath({
+          rootRef,
+          path,
+          ...(to === undefined ? {} : { to }),
+          // 删和移也要带归属，否则按 Session 列不到、回退也回不了。
+          ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+          ...(runNow === undefined ? {} : { runId: runNow }),
+        });
+      },
+    }),
+  );
+  if (receipt === undefined) {
+    throw createPrologueError("PATCH_APPLY_FAILED", "That path change produced no receipt.");
+  }
+  return receipt;
 }

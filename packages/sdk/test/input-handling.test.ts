@@ -421,6 +421,9 @@ describe("失败整次零落账", () => {
     try {
       // 第一跑：一条补充放进上下文却没等到回复，停下 → 进会话队列。
       const first = await start("go");
+      // 转向只在 Run 真的开跑之后接；`startAgentRun` 返回时状态还是
+      // `prepared`，驱动可能还没走到第一轮。
+      await waitUntil("the run starts", () => first.run.state === "running");
       const old = await first.control.steer({ text: "left over" });
       stage.oldId = old.steerId;
       await waitUntil("the hanging reply", () => first.seen.some((event) => event.type === "text-delta"));

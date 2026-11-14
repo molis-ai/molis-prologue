@@ -13,6 +13,7 @@ import { createPrologueError, fingerprintText } from "../../kernel/core/index.js
 import { DENY_ALL } from "../../host/core/index.js";
 import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
 import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "./subagent-workspaces.js";
+import { applyToolReadiness } from "./system-tool-readiness.js";
 import {
   type SystemToolAvailability,
   type ToolRegistration,
@@ -168,7 +169,7 @@ export function freezeAgentRecipe(
     | "compactorImpl"
     | "workspace"
     | "tools"
-    | "systemTools"
+    | "systemTools" | "images" | "webSearch" | "speech"
     | "packs"
     | "skills"
     | "mcp"
@@ -208,14 +209,11 @@ export function freezeAgentRecipe(
   | "resolved"
   | "runMemory"
 > {
-  const {
-    input, assembled, posture, guardrails, compactorImpl, workspace, tools, systemTools, packs,
-    skills, mcp, characters, artifacts, sources, configWith,
-  } = scope;
-  const {
-    rootRef, agent, runCompactor, input_context, subagentOptions, collaboration, noWorkspace, appMode,
-    rootless, grants, installed, appModeAllowed,
-  } = launch;
+  const { input, assembled, posture, guardrails, compactorImpl, workspace, tools, systemTools: declaredSystemTools,
+    images, webSearch, speech, packs, skills, mcp, characters, artifacts, sources, configWith } = scope;
+  const systemTools = applyToolReadiness(declaredSystemTools, { images, webSearch, speech });
+  const { rootRef, agent, runCompactor, input_context, subagentOptions, collaboration, noWorkspace, appMode,
+    rootless, grants, installed, appModeAllowed } = launch;
 
   // 包的配置作为一层进来，判据在 `configWith` 上——纯模型调用那条路也用它。
   const config = configWith(installed);

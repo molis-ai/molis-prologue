@@ -2,7 +2,7 @@
  * **命令与进程的实现。** 合同见 `mutate-contract.ts`，共用底座见 `mutate-context.ts`。
  */
 
-import { createPrologueError, fingerprintJson, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintJson } from "../../kernel/core/index.js";
 import {
   describeSandboxGrants,
   normalizeSandboxGrants,
@@ -10,7 +10,6 @@ import {
   type CommandReceipt,
   type SandboxGrants,
 } from "../../host/core/index.js";
-import type { EffectGate } from "../../effect-policy/core/index.js";
 import type { MutatorContext } from "./mutate-context.js";
 import type { CommandPlan, WorkspaceCommandReceipt, WorkspaceMutator } from "./mutate-contract.js";
 import { WORKSPACE_COMMAND_KIND } from "./resource-kinds.js";
@@ -47,7 +46,7 @@ export function attachCommandMutations(
   | "reapBackground"
   | "runCommand"
 > {
-  const { input, rootRef, runIdNow, boundOrigin, gated, cancellation } = context;
+  const { input, rootRef, runIdNow, boundOrigin, gated, gates, cancellation } = context;
   /**
    * 这一份 mutator 起过、还没收掉的后台命令。Run 结束时按它清场。
    *
@@ -69,8 +68,6 @@ export function attachCommandMutations(
    * 改不掉；已经正常完成的回执不会因为事后通知被改成停止。
    */
   const stopIntent = new Map<string, "cancelled" | "timed-out">();
-  /** 正在等待批准的那一笔。取消时立刻叫醒，不能挂到超时。 */
-  let awaitingEffect: ExactRef<"effect"> | undefined;
   const rememberStop = (commandId: string, reason: "cancelled" | "timed-out"): void => {
     if (!stopIntent.has(commandId)) {
       stopIntent.set(commandId, reason);
@@ -178,14 +175,7 @@ export function attachCommandMutations(
       for (const id of inflight) {
         rememberStop(id, "cancelled");
       }
-      const waiting = awaitingEffect;
-      if (waiting !== undefined) {
-        try {
-          await input.effects.cancel(waiting);
-        } catch {
-          // 已经派出或已经取消。取消意图仍然要送到 Host。
-        }
-      }
+      await gates.cancelAwaiting();
       await Promise.all([...inflight].map((id) => requestCancel(id, "cancelled")));
     },
 
@@ -224,13 +214,17 @@ export function attachCommandMutations(
           reviewRef,
         },
         now,
-        options?.gate,
+        gates.gateFor(options?.gate, () => stoppedBeforeDispatch(plan.commandId)),
       );
-      if (effect.state === "cancelled") throw notDispatchedError();
+      if (stoppedBeforeDispatch(plan.commandId) || effect.state === "cancelled") {
+        if (effect.state === "awaiting-approval") await input.effects.cancel(effect.ref);
+        throw notDispatchedError();
+      }
       let handle: { commandId: string } | undefined;
       await input.effects.dispatch(effect.ref, {
-        recheck: () => input.limits.mayRunCommands,
+        recheck: () => input.limits.mayRunCommands && !stoppedBeforeDispatch(plan.commandId),
         run: async () => {
+          if (stoppedBeforeDispatch(plan.commandId)) throw notDispatchedError();
           handle = await input.host.startBackgroundCommand({ rootRef, ...plan });
         },
       });
@@ -241,9 +235,9 @@ export function attachCommandMutations(
       return handle;
     },
 
-    async openInteractive(plan, now): Promise<{ sessionId: string }> {
-      const origin = boundOrigin();
-      const effect = await input.effects.prepare(
+    async openInteractive(plan, now, options): Promise<{ sessionId: string }> {
+      const origin = boundOrigin(options?.gate);
+      const effect = await gated(
         {
           kind: "mutate-external",
           subject: { what: "command", executable: plan.executable, argv: plan.argv },
@@ -255,11 +249,17 @@ export function attachCommandMutations(
           ...(origin === undefined ? {} : { origin }),
         },
         now,
+        gates.gateFor(options?.gate, () => stoppedBeforeDispatch(plan.commandId)),
       );
+      if (stoppedBeforeDispatch(plan.commandId) || effect.state === "cancelled") {
+        if (effect.state === "awaiting-approval") await input.effects.cancel(effect.ref);
+        throw notDispatchedError();
+      }
       let handle: { sessionId: string } | undefined;
       await input.effects.dispatch(effect.ref, {
-        recheck: () => input.limits.mayRunCommands,
+        recheck: () => input.limits.mayRunCommands && !stoppedBeforeDispatch(plan.commandId),
         run: async () => {
+          if (stoppedBeforeDispatch(plan.commandId)) throw notDispatchedError();
           handle = await input.host.openInteractive({ rootRef, ...plan });
         },
       });
@@ -270,7 +270,7 @@ export function attachCommandMutations(
       return handle;
     },
 
-    async writeInteractive({ sessionId, text }, now): Promise<void> {
+    async writeInteractive({ sessionId, text }, now, options): Promise<void> {
       /*
        * **每一次写单独过门。**
        *
@@ -278,8 +278,9 @@ export function attachCommandMutations(
        * 通用执行器：开的时候批的是 `sh`，之后往里写什么都不再问。
        * 写什么进提案摘要，人看得见。
        */
-      const origin = boundOrigin();
-      const effect = await input.effects.prepare(
+      const stopped = (): boolean => cancellation.aborted || stopIntent.has(sessionId);
+      const origin = boundOrigin(options?.gate);
+      const effect = await gated(
         {
           kind: "mutate-external",
           subject: { what: "command", executable: "stdin", argv: [sessionId] },
@@ -288,10 +289,16 @@ export function attachCommandMutations(
           ...(origin === undefined ? {} : { origin }),
         },
         now,
+        gates.gateFor(options?.gate, stopped),
       );
+      if (stopped() || effect.state === "cancelled") {
+        if (effect.state === "awaiting-approval") await input.effects.cancel(effect.ref);
+        throw notDispatchedError();
+      }
       await input.effects.dispatch(effect.ref, {
-        recheck: () => input.limits.mayRunCommands,
+        recheck: () => input.limits.mayRunCommands && !stopped(),
         run: async () => {
+          if (stopped()) throw notDispatchedError();
           await input.host.writeInteractive({ sessionId, text });
         },
       });
@@ -360,30 +367,7 @@ export function attachCommandMutations(
             ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
           }),
         );
-        const wrappedGate: EffectGate | undefined =
-          gate === undefined
-            ? undefined
-            : {
-                ...gate,
-                awaitApproval: async (waiting, at) => {
-                  awaitingEffect = waiting.ref;
-                  try {
-                    if (stoppedBeforeDispatch(plan.commandId)) {
-                      return await input.effects.cancel(waiting.ref);
-                    }
-                    const next =
-                      gate.awaitApproval !== undefined
-                        ? await gate.awaitApproval(waiting, at)
-                        : waiting;
-                    if (stoppedBeforeDispatch(plan.commandId) && next.state === "awaiting-approval") {
-                      return await input.effects.cancel(waiting.ref);
-                    }
-                    return next;
-                  } finally {
-                    awaitingEffect = undefined;
-                  }
-                },
-              };
+        const wrappedGate = gates.gateFor(gate, () => stoppedBeforeDispatch(plan.commandId));
         const effect = await gated(
           {
             kind: "mutate-external",

@@ -134,6 +134,29 @@ describe("预设接在 createRuntime 上", () => {
     expect(decision.outcome).toBe("allow");
   });
 
+  it("预设展开后的沙箱档真的下发给 Host，而不是只看 JS 那份", async () => {
+    const inner = createMemoryHost();
+    const declared: string[] = [];
+    const host = {
+      ...inner,
+      async declareSandbox(input: Parameters<typeof inner.declareSandbox>[0]): Promise<void> {
+        declared.push(input.posture);
+        await inner.declareSandbox(input);
+      },
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      posturePreset: "dangerous",
+    });
+    try {
+      expect(declared).toEqual(["danger-full-access"]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("非法组合仍在创建时拒——那道判据只有一处", async () => {
     let failure: PrologueError | undefined;
     try {

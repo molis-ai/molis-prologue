@@ -31,7 +31,7 @@ Consumer App
 → Model provider / filesystem / process
 ```
 
-- API Key 与 secret 不进入 JavaScript。
+- API Key 与 secret 不进入 JavaScript 域代码（Tauri / 原生 Host）；Node Host 是同进程开发 / headless Host，密钥只留在 Host 闭包里，同进程代码仍读得到，见 [`host/README`](./packages/sdk/src/host/README.md)。
 - 文件和命令由 Host 在用户授权范围内执行。
 - 副作用经过准备、策略/审批、执行和回执；结果不确定时不自动重放。
 - 一个 npm 包 `@prologue/sdk`；按真实需要逐块实现，不预建全量模块。

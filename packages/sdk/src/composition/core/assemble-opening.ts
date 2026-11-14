@@ -355,7 +355,7 @@ export async function assembleOpening(
    * 不成立。落下去之后 Host **每一次执行前再核一遍**。
    */
   await input.host.declareSandbox({
-    posture: input.posture?.sandbox ?? "read-only",
+    posture: posture.sandbox,
   });
 
   /*

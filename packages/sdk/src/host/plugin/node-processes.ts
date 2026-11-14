@@ -84,6 +84,32 @@ function createBoundedOutput(): {
 /** 在所有姿态下都拒的可执行文件。危险档也关不掉。 */
 const NEVER_RUN = ["rm", "rmdir", "mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown", "chmod"];
 
+/**
+ * 硬拒绝：任何一条起进程的路径都先过这里。
+ *
+ * 前台、后台、交互共用同一个 `spawnFor`，所以判据只写一份。之前这两道
+ * 只在 `runCommand` 里，后台和交互直接 `spawn`——同一台 Host 对同一条
+ * 危险命令给出两种答案。
+ */
+function assertRunnable(executable: string): void {
+  if (typeof executable !== "string" || executable.trim() === "") {
+    throw createPrologueError("COMMAND_DENIED", "A command needs a bare executable name.");
+  }
+  if (executable.includes("/") || executable.includes("\\")) {
+    throw createPrologueError(
+      "COMMAND_DENIED",
+      "A command must be a bare executable name, not a path.",
+    );
+  }
+  if (NEVER_RUN.includes(executable)) {
+    // 硬拒绝：危险档也关不掉。
+    throw createPrologueError(
+      "COMMAND_DENIED",
+      `Running "${executable}" is denied in every posture.`,
+    );
+  }
+}
+
 interface Background {
   /** Interactive stdout is retained from this absolute cursor onward. */
   stdoutBase?: number;
@@ -164,6 +190,7 @@ export class NodeProcesses {
       readonly onChild?: (child: ChildProcess) => void;
     },
   ): number | undefined {
+    assertRunnable(request.executable);
     const cwd = this.resolve(request.rootRef.id, request.cwd);
     const env = commandEnv(request.envAllowlist, this.roots());
     let child;
@@ -206,32 +233,39 @@ export class NodeProcesses {
     };
     this.background.set(commandId, held);
 
-    const started = this.spawnFor(request, {
-      onOut: (text) => {
-        if (held.stdout.length + text.length > MAX_OUTPUT_BYTES) {
-          held.truncated = true;
-          held.stdout = `${held.stdout}${text}`.slice(0, MAX_OUTPUT_BYTES);
-        } else {
-          held.stdout += text;
-        }
-      },
-      onErr: (text) => {
-        if (held.stderr.length + text.length > MAX_OUTPUT_BYTES) {
-          held.truncated = true;
-          held.stderr = `${held.stderr}${text}`.slice(0, MAX_OUTPUT_BYTES);
-        } else {
-          held.stderr += text;
-        }
-      },
-      onDone: (exitCode) => {
-        held.done = true;
-        held.exitCode = exitCode;
-        this.running.delete(commandId);
-        for (const waiter of held.waiters.splice(0)) {
-          waiter();
-        }
-      },
-    });
+    let started: number | undefined;
+    try {
+      started = this.spawnFor(request, {
+        onOut: (text) => {
+          if (held.stdout.length + text.length > MAX_OUTPUT_BYTES) {
+            held.truncated = true;
+            held.stdout = `${held.stdout}${text}`.slice(0, MAX_OUTPUT_BYTES);
+          } else {
+            held.stdout += text;
+          }
+        },
+        onErr: (text) => {
+          if (held.stderr.length + text.length > MAX_OUTPUT_BYTES) {
+            held.truncated = true;
+            held.stderr = `${held.stderr}${text}`.slice(0, MAX_OUTPUT_BYTES);
+          } else {
+            held.stderr += text;
+          }
+        },
+        onDone: (exitCode) => {
+          held.done = true;
+          held.exitCode = exitCode;
+          this.running.delete(commandId);
+          for (const waiter of held.waiters.splice(0)) {
+            waiter();
+          }
+        },
+      });
+    } catch (error) {
+      // 硬拒绝或起不来：不留一个指向不存在进程的句柄。
+      this.background.delete(commandId);
+      throw error;
+    }
     if (started === undefined) {
       // **起不来就是起不来，句柄不发。** 发一个指向不存在进程的句柄，
       // 调用方会一直等一个永远不来的结束。
@@ -414,19 +448,7 @@ export class NodeProcesses {
   }
 
   async runCommand(request: CommandRequest): Promise<CommandReceipt> {
-    if (request.executable.includes("/") || request.executable.includes("\\")) {
-      throw createPrologueError(
-        "COMMAND_DENIED",
-        "A command must be a bare executable name, not a path.",
-      );
-    }
-    if (NEVER_RUN.includes(request.executable)) {
-      // 硬拒绝：危险档也关不掉。
-      throw createPrologueError(
-        "COMMAND_DENIED",
-        `Running "${request.executable}" is denied in every posture.`,
-      );
-    }
+    assertRunnable(request.executable);
     if (request.grants !== undefined) {
       /*
        * 沙箱内点名多要的，Host 这一道再核一遍形状——绕开 JS 直接打这里的

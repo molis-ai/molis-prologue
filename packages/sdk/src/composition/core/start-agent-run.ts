@@ -240,7 +240,7 @@ async function startAgentRunHere(
     | "effects"
     | "workspace"
     | "tools"
-    | "systemTools"
+    | "systemTools" | "images" | "webSearch" | "speech"
     | "selectAdapter"
     | "speaks"
     | "runtimeToolRunner"

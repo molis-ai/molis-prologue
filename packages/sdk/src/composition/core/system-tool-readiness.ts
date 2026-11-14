@@ -1,0 +1,71 @@
+import type { SystemToolAvailability } from "../../tool/core/index.js";
+import type { ImageSurface } from "./images.js";
+import type { WebSearchSurface } from "./search.js";
+import type { SpeechSurface } from "./speech.js";
+
+/**
+ * 系统工具的**可执行**就绪度。
+ *
+ * `SystemToolAvailability.available` 原来只回答「模块装没装」；出图、
+ * 搜索、说话、听写这四项还要各自有默认配置才真的跑得起来。执行器
+ * 在缺配置时会抛 `TOOL_UNAVAILABLE`，模型却在名单里看到它们可用——
+ * 能力表和执行器说的不是同一件事。
+ *
+ * 这里把两边合成一处：装配阶段决定「模块在不在」，运行阶段（开跑
+ * 冻配方、读 `runtime.systemTools`、筛技能）再用这份判据叠加「默认
+ * 配置有没有」。
+ */
+export interface ToolReadinessSurfaces {
+  readonly images: Pick<ImageSurface, "defaults">;
+  readonly webSearch: Pick<WebSearchSurface, "defaults">;
+  readonly speech: Pick<SpeechSurface, "speechDefaults" | "transcriptDefaults">;
+}
+
+export interface ToolReadiness {
+  readonly ready: boolean;
+  readonly why?: string;
+}
+
+export function toolReadiness(name: string, surfaces: ToolReadinessSurfaces): ToolReadiness {
+  switch (name) {
+    case "generate-image":
+      return surfaces.images.defaults() === undefined
+        ? { ready: false, why: "this Runtime's image defaults are not configured" }
+        : { ready: true };
+    case "web-search":
+      return surfaces.webSearch.defaults() === undefined
+        ? { ready: false, why: "this Runtime's web search defaults are not configured" }
+        : { ready: true };
+    case "speak":
+      return surfaces.speech.speechDefaults() === undefined
+        ? { ready: false, why: "this Runtime's speech defaults are not configured" }
+        : { ready: true };
+    case "transcribe":
+      return surfaces.speech.transcriptDefaults() === undefined
+        ? { ready: false, why: "this Runtime's transcription defaults are not configured" }
+        : { ready: true };
+    default:
+      return { ready: true };
+  }
+}
+
+/**
+ * 把模块级可用性和默认配置就绪度合成一份。
+ *
+ * 模块没装的那一条保持原样——它已经说过为什么不可用；模块在、默认
+ * 配置不在的，补上具体原因。闭集不因此少一项。
+ */
+export function applyToolReadiness(
+  tools: readonly SystemToolAvailability[],
+  surfaces: ToolReadinessSurfaces,
+): readonly SystemToolAvailability[] {
+  return tools.map((tool) => {
+    if (!tool.available) {
+      return tool;
+    }
+    const readiness = toolReadiness(tool.name, surfaces);
+    return readiness.ready
+      ? tool
+      : { ...tool, available: false, unavailableBecause: readiness.why };
+  });
+}

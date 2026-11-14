@@ -21,6 +21,7 @@ import type {
 import { openSession } from "../../session/core/index.js";
 import { refreshClosedSubagentRun } from "./subagent-recovery.js";
 import { createSystemToolRunner } from "./system-tools.js";
+import { applyToolReadiness } from "./system-tool-readiness.js";
 import type { ToolRunner } from "../../tool/core/index.js";
 
 export function runtimeHeartbeats(scope: Pick<RuntimeScope, "cells" | "heartbeats" | "runtime">): Runtime["heartbeats"] {
@@ -102,6 +103,9 @@ export function runtimeSessions(scope: Pick<
     | "store"
     | "effects"
     | "systemTools"
+    | "images"
+    | "webSearch"
+    | "speech"
     | "sessionPacks"
     | "providedExecutorNames"
     | "packs"
@@ -122,7 +126,7 @@ export function runtimeSessions(scope: Pick<
     | "ledgerFailures"
   >): Runtime["sessions"] {
   const {
-    input, assembled, runtimeConfig, cells, report, store, effects, systemTools, sessionPacks,
+    input, assembled, runtimeConfig, cells, report, store, effects, systemTools, images, webSearch, speech, sessionPacks,
     providedExecutorNames, packs, skills, subagentStore, subagentRegistry, knownSessions, liveRuns,
     recoveringSessions, startingSessions, characters, sessionDeps, rewindMutator, ledgersOf,
   } = scope;
@@ -175,7 +179,9 @@ export function runtimeSessions(scope: Pick<
      * 探索者只是个名字。
      */
     skillRefOf: (name) => {
-      const available = systemTools.filter((tool) => tool.available).map((tool) => tool.name);
+      const available = applyToolReadiness(systemTools, { images, webSearch, speech })
+        .filter((tool) => tool.available)
+        .map((tool) => tool.name);
       const found = skills
         .catalog({ capabilities: available })
         .entries.find((entry) => entry.id === name);
