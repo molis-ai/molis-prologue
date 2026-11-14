@@ -14,13 +14,15 @@ type CallStatus = MemoryUse["status"] & ModelRequestObserved["status"];
  * The body is the bytes this run handed the Host, copied: attachment bytes are still placeholders, because the Host fills them in at
  * dispatch, and no credential or header is in it. `status` is the same three outcomes as the run's `memory-context` receipt, and
  * `callId` the same handle id its `usage-recorded` and `memory-context` events carry, so a retry or a fallback target is its own request.
- * Only the loop's own turns: a compaction summary or a one-shot call outside the loop is not one of them.
+ * Only the loop's own turns: a compaction summary, a one-shot call outside the loop, or the download of an image a reply returned is not
+ * one of them. A request the Host refused while preparing it, or that this run closed while it was being prepared, never got a handle
+ * and is not reported.
  */
 export interface ModelRequestObserved {
   readonly runId: string;
   readonly sessionId: string;
   readonly callId: string;
-  /** The endpoint without its query or fragment. */
+  /** Scheme, host and path of the endpoint: no user name or password, query or fragment. */
   readonly endpoint: string;
   readonly protocol?: ModelProtocol;
   readonly model?: string;
@@ -42,7 +44,8 @@ interface ObservedRequest {
 interface PreparedCall {
   readonly handle: ModelNetworkHandle;
   readonly memory?: MemoryMessageMeasurement;
-  readonly request?: ObservedRequest;
+  /** Held only until the request's outcome is reported; then dropped, so a long run does not keep every body. */
+  request?: ObservedRequest | undefined;
   started: boolean;
   observed: boolean;
   settled: boolean;
@@ -61,9 +64,15 @@ function reportMemory(call: PreparedCall, status: MemoryUse["status"], input: {
   });
 }
 
-function withoutQuery(endpoint: string): string {
-  const cut = endpoint.search(/[?#]/u);
-  return cut < 0 ? endpoint : endpoint.slice(0, cut);
+/** Scheme, host and path only: no user name or password, query or fragment. */
+function bareEndpoint(endpoint: string): string {
+  try {
+    const url = new URL(endpoint);
+    return url.origin + url.pathname;
+  } catch {
+    const cut = endpoint.search(/[?#]/u);
+    return (cut < 0 ? endpoint : endpoint.slice(0, cut)).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/iu, "$1");
+  }
 }
 
 /** Hand the settled request to the App's observer; nothing it does reaches the run. */
@@ -73,10 +82,11 @@ function reportRequest(call: PreparedCall, status: CallStatus, input: {
 }): void {
   if (call.request === undefined || input.observe === undefined || input.run === undefined) return;
   const { request } = call;
+  call.request = undefined;
   try {
-    input.observe({ runId: input.run.runId, sessionId: input.run.sessionId, callId: call.handle.id, endpoint: request.endpoint,
+    input.observe(Object.freeze({ runId: input.run.runId, sessionId: input.run.sessionId, callId: call.handle.id, endpoint: request.endpoint,
       ...(request.target === undefined ? {} : { protocol: request.target.protocol, model: request.target.model }),
-      body: request.body, attachments: request.attachments, status });
+      body: request.body, attachments: request.attachments, status }));
   } catch { /* the observer's failure is the App's; the run goes on */ }
 }
 
@@ -125,7 +135,8 @@ export function createAgentNetworkBoundary(input: {
       // Freeze the measurement before Host/clock awaits; each handle owns its projection.
       const memory = context === undefined ? undefined : input.memory?.measure(context.messages);
       // Copied before any await, so what the observer gets is what this run handed the Host.
-      const watched: ObservedRequest | undefined = input.observe === undefined ? undefined : { endpoint: withoutQuery(request.endpoint),
+      // An image this run's model returned is fetched through the same port; it is not a request to the model.
+      const watched: ObservedRequest | undefined = input.observe === undefined || request.imageDownloadOf !== undefined ? undefined : { endpoint: bareEndpoint(request.endpoint),
         ...(context?.target === undefined ? {} : { target: context.target }), body: request.body.slice(), attachments: request.attachments?.length ?? 0 };
       await assertOpen();
       assertActive();
