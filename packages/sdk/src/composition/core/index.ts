@@ -19,6 +19,7 @@ export {
   type ShutdownReceipt,
 } from "./runtime.js";
 export type { AgentContextOptions } from "./agent-context.js";
+export type { ModelRequestObserved, ModelRequestObserver } from "./agent-network-boundary.js";
 export type { PackParameterBranches, PackRoster } from "./session-pack-bindings.js";
 export type {
   FrozenSubagentGrant,

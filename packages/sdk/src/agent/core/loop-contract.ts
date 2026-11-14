@@ -37,7 +37,11 @@ import type { AgentOpeningMessage } from "./compaction-history.js";
 export interface AgentModelNetworkPort extends Omit<ModelNetworkPort, "prepareModelNetwork"> {
   prepareModelNetwork(
     request: Parameters<ModelNetworkPort["prepareModelNetwork"]>[0],
-    context?: { readonly messages: readonly MemoryMessageProjection[] },
+    context?: {
+      readonly messages: readonly MemoryMessageProjection[];
+      /** Which target this request is for: an App watching its run's requests reads the model from here, not from the body. */
+      readonly target?: { readonly protocol: ModelProtocol; readonly model: string };
+    },
   ): ReturnType<ModelNetworkPort["prepareModelNetwork"]>;
 }
 

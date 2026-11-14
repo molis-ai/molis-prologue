@@ -20,7 +20,7 @@ export {
   type RuntimeState,
   type ShutdownReceipt,
 } from "../core/index.js";
-export type { AgentContextOptions } from "../core/index.js";
+export type { AgentContextOptions, ModelRequestObserved, ModelRequestObserver } from "../core/index.js";
 export type { PackParameterBranches, PackRoster } from "../core/index.js";
 export type {
   FrozenSubagentGrant,

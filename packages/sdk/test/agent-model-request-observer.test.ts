@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { createRuntime, type ModelEvent, type ModelRequestObserved, type ModelRequestObserver, type Run } from "../src/index.js";
+import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+
+const read = { frames: [
+  `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "first", function: { name: "read", arguments: JSON.stringify({ path: "a.ts" }) } }] } }] })}\n`,
+  'data: {"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":3}}\n',
+  "data: [DONE]\n",
+] };
+const answer = { frames: ['data: {"choices":[{"delta":{"content":"done"}}]}\n', "data: [DONE]\n"] };
+
+function terminal(run: Run) {
+  return new Promise<ModelEvent>(resolve => run.subscribe(event => {
+    if (["completed", "failed", "cancelled"].includes(event.type)) resolve(event);
+  }));
+}
+
+async function start(observe?: ModelRequestObserver) {
+  const probe: MemoryHostPrepareProbe = {};
+  const runtime = await createRuntime({ app: { appId: "observer.test", appVersion: "1.0.0" },
+    host: createMemoryHost({ script: { turns: [read, answer] }, files: { "a.ts": "export const a = 1;\n" } }, probe),
+    preset: "local-agent", network: { model: true }, ...(observe === undefined ? {} : { onModelRequest: observe }) });
+  const credential = await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("test-key") } });
+  const root = await runtime.workspace.authorize({ path: "/project" });
+  const session = await runtime.sessions.create();
+  const { run } = await runtime.startAgentRun({ session, rootRef: root.ref,
+    start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions?tenant=private", model: "test-model", credentialRef: credential.ref,
+      messages: [{ role: "user", text: "Inspect a.ts" }] },
+    agent: { idempotencyKey: "observer", mode: "plan", toolNames: ["read"], budget: { maxTurns: 4 } },
+  });
+  const events: ModelEvent[] = [];
+  run.subscribe(event => events.push(event));
+  return { runtime, session, run, probe, events };
+}
+
+describe("App 看得到一次 Agent 运行发给模型的每一次请求", () => {
+  it("每个请求结局定下时交一次：发给 Host 的原字节、这一跑与会话、调用号与目标；地址不带查询串", async () => {
+    const seen: ModelRequestObserved[] = [];
+    const ctx = await start(request => { seen.push(request); });
+    try {
+      expect((await terminal(ctx.run)).type).toBe("completed");
+      expect(seen).toHaveLength(2);
+      expect(seen.map(one => new TextDecoder().decode(one.body))).toEqual(ctx.probe.bodies);
+      expect(new TextDecoder().decode(seen[1]!.body)).toContain("export const a = 1");
+      const usage = ctx.events.filter(event => event.type === "usage-recorded").map(event => event.callId);
+      expect(seen.map(one => one.callId)).toEqual(usage);
+      for (const one of seen) {
+        expect(one).toMatchObject({ runId: ctx.run.ref.id, sessionId: ctx.session.ref.id, endpoint: "https://api.example.com/v1/chat/completions",
+          protocol: "openai-compatible", model: "test-model", attachments: 0, status: "response-observed" });
+        expect(JSON.stringify(one)).not.toContain("test-key");
+      }
+    } finally { await ctx.runtime.shutdown(); }
+  });
+
+  it("观察方抛错不影响这一跑：同样完成、同样的请求与事件", async () => {
+    const quiet = await start();
+    const loud = await start(() => { throw new Error("observer broke"); });
+    try {
+      const [a, b] = await Promise.all([terminal(quiet.run), terminal(loud.run)]);
+      expect([a.type, b.type]).toEqual(["completed", "completed"]);
+      expect(loud.probe.bodies).toEqual(quiet.probe.bodies);
+      expect(loud.events.map(event => event.type)).toEqual(quiet.events.map(event => event.type));
+    } finally { await quiet.runtime.shutdown(); await loud.runtime.shutdown(); }
+  });
+});
