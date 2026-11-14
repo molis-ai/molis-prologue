@@ -2,11 +2,11 @@ import { checkEncodedMemoryContent, snapshotMemoryContent } from "./content.js";
 import { createPrologueError,isPrologueError,mintRef,stableStringify,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest } from "./access.js";
 import {
-assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
-isUncommittedMemoryMutation,memoryMutationConflict,
+appendMemoryRevision,assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
+historyFromHeld,isUncommittedMemoryMutation,memoryMutationConflict,
 type MemoryChange,type MemoryCommand,
 type MemoryDeletedIdentity,
-type MemoryEntry,type MemoryInput,type MemoryMutationOptions,type MemoryPurgeOptions
+type MemoryEntry,type MemoryInput,type MemoryMeta,type MemoryMutationOptions,type MemoryPurgeOptions
 } from "./memory-record.js";
 import { MemoryRecords,type Held } from "./memory-storage.js";
 import { assertMemoryWriteMode, businessMemoryId } from "./business-key.js";
@@ -22,12 +22,46 @@ function fixedMemoryRef(ref: ExactRef<"memory">): ExactRef<"memory"> {
   return exact;
 }
 
+function applyRestoredRevision(found: Held, next: MemoryEntry, version: number): MemoryEntry {
+  const history = historyFromHeld(found);
+  if (version > found.entry.version) {
+    throw createPrologueError("MEMORY_NOT_FOUND", "That memory revision does not exist.");
+  }
+  if (version <= history.prunedThroughVersion) {
+    throw createPrologueError("MEMORY_REVISION_PRUNED", "That memory revision was pruned beyond the retention window.");
+  }
+  const targetRevision = history.revisions.find((rev) => rev.version === version);
+  if (targetRevision === undefined) {
+    throw createPrologueError("MEMORY_REVISION_PRUNED", "That memory revision was pruned beyond the retention window.");
+  }
+  if (targetRevision.meta.namespace !== found.entry.meta.namespace) {
+    throw createPrologueError("MEMORY_SCOPE_DENIED", "A memory mutation cannot change its namespace.");
+  }
+  const restoredMeta: MemoryMeta = targetRevision.meta.classification === undefined && found.entry.meta.classification !== undefined
+    ? {
+        ...targetRevision.meta,
+        ...(targetRevision.meta.kind === undefined && found.entry.meta.kind !== undefined ? { kind: found.entry.meta.kind } : {}),
+        classification: found.entry.meta.classification,
+        ...(targetRevision.meta.sessionRef === undefined && found.entry.meta.sessionRef !== undefined ? { sessionRef: found.entry.meta.sessionRef } : {}),
+      }
+    : { ...targetRevision.meta };
+  const { supersedes: _supersedes, ...baseNext } = next;
+  return {
+    ...baseNext,
+    text: targetRevision.text,
+    origin: targetRevision.origin,
+    tags: [...targetRevision.tags],
+    meta: Object.freeze(restoredMeta),
+    ...(targetRevision.supersedes === undefined ? {} : { supersedes: targetRevision.supersedes }),
+  };
+}
+
 /** Conditional mutations share the record owner queue and commit guard. */
 export class MemoryMutations {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess, private readonly action: "save" | "accept" | "promote",
     private readonly candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void | (() => void)>; readonly creationId?: string }) {}
   private checkCommitted = async (request: MemoryAccessRequest, kind?: MemoryCommand["kind"]): Promise<void> => {
-    const editing = this.candidate === undefined && this.action === "save" && (kind === "setMeta" || kind === "update");
+    const editing = this.candidate === undefined && this.action === "save" && (kind === "setMeta" || kind === "update" || kind === "restore");
     if (editing || this.candidate !== undefined && (this.action === "accept" || this.action === "promote")) await this.access.checkCommitted(request);
     else await this.access.check(request);
   };
@@ -40,7 +74,7 @@ export class MemoryMutations {
     command = snapshotMemoryContent(command, this.access.contentLimits);
     options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
     assertMemoryMutation(options);
-    if (command.kind === "renew") this.access.assertManagement();
+    if (command.kind === "renew" || command.kind === "restore") this.access.assertManagement();
     assertMemoryCommand(command, this.action === "save" && this.candidate === undefined);
     const normalized = stableStringify(command.kind === "purge" && (options as MemoryPurgeOptions).selection !== undefined
       ? { ...command, selection: (options as MemoryPurgeOptions).selection } : command);
@@ -59,7 +93,7 @@ export class MemoryMutations {
     const action = command.kind === "remove" || command.kind === "purge" ? "delete" : this.action;
     const deactivating = command.kind === "pause" || command.kind === "disable";
     const before = memoryAccessTarget(found.entry, found.deletedIdentity);
-    const writeMode = found.entry.key !== undefined && ["update", "replace", "setMeta", "renew"].includes(command.kind) ? "replace" as const : undefined;
+    const writeMode = found.entry.key !== undefined && ["update", "replace", "setMeta", "renew", "restore"].includes(command.kind) ? "replace" as const : undefined;
     if (matches(found)) {
       // A replayed pause or disable asks the Authority what its first call asked: the committed entry as target, and as before that
       // entry at the version the command expected with the paused and disabled states its operation recorded. Pause and disable change
@@ -68,7 +102,7 @@ export class MemoryMutations {
       const replayed = earlier === undefined ? {} : { before: { ...before, version: options.expectedVersion, ...earlier } };
       const request: MemoryAccessRequest = { action, target: before, ...replayed, ...(writeMode === undefined ? {} : { writeMode }) };
       if (deactivating) await this.access.checkDeactivation(request); else await this.checkCommitted(request, command.kind);
-      if (this.action === "save" && (command.kind === "setMeta" || command.kind === "update"))
+      if (this.action === "save" && (command.kind === "setMeta" || command.kind === "update" || command.kind === "restore"))
         this.records.assertCurrent([{ id: ref.id, version: found.entry.version }]);
       return { replayed: found.entry } as const;
     }
@@ -94,6 +128,7 @@ export class MemoryMutations {
       ...(meta === undefined ? {} : { meta: Object.freeze({ ...meta }) }) };
     else if (command.kind === "setMeta") next = { ...next, meta: Object.freeze({ ...command.meta }) };
     else if (command.kind === "renew") next = { ...next, meta: Object.freeze({ ...next.meta, expiresAtMs: command.expiresAtMs }) };
+    else if (command.kind === "restore") next = applyRestoredRevision(found, next, command.version);
     else if (command.kind === "pause") next = { ...next, paused: { reason: command.reason, atMs: at } };
     else if (command.kind === "disable") { const { paused: _paused, ...rest } = next; next = { ...rest, disabled: { reason: command.reason, atMs: at } }; }
     else if (command.kind === "resume") { const { paused: _paused, disabled: _disabled, ...rest } = next; next = rest; }
@@ -107,6 +142,7 @@ export class MemoryMutations {
       const creationInput = this.records.creations.get(ref.id);
       if (creationInput !== undefined) checkEncodedMemoryContent(creationInput, this.access.contentLimits);
     }
+    const note = command.kind === "restore" ? command.note ?? options.note : action === "delete" ? undefined : options.note;
     const deletedIdentity = next.tombstoned ? found.deletedIdentity ?? Object.fromEntries(Object.entries(found.entry.meta).filter(([key]) => ["namespace", "kind", "classification", "sessionRef"].includes(key))) as MemoryDeletedIdentity : undefined;
     const authorization: MemoryAccessRequest = { action, target: memoryAccessTarget(next, deletedIdentity), before, ...(writeMode === undefined ? {} : { writeMode }) };
     const guard = () => this.access.checkCurrent([authorization], { deactivating, renewing: command.kind === "renew" });
@@ -114,29 +150,33 @@ export class MemoryMutations {
     const lastOperation: NonNullable<StoredMemory["lastOperation"]> = { id: options.operationId, expectedVersion: options.expectedVersion, kind: command.kind, input: normalized,
       ...(deactivating ? { before: { paused: before.paused === true, disabled: before.disabled === true } } : {}) };
     checkMemoryCancellation(options.signal);
-    return { found, next, matches, guard, lastOperation, deletedIdentity, action, authorization } as const;
+    return { found, next, matches, guard, lastOperation, deletedIdentity, action, authorization, note } as const;
   };
 
   mutate = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions): Promise<MemoryEntry> => {
     const prepared = await this.prepareMemoryChange(ref, command, options);
     if ("replayed" in prepared) return prepared.replayed;
-    const { found, matches, guard, lastOperation, deletedIdentity } = prepared;
+    const { found, matches, guard, lastOperation, deletedIdentity, note } = prepared;
     let next = prepared.next;
+    const historyUpdate = next.tombstoned ? undefined : appendMemoryRevision(found, this.access.management.limits.maxRevisionsPerEntry);
     let storageAt: number | undefined;
     try {
       storageAt = await this.records.save(next, { expectedAt: found.at ?? 0, lastOperation, beforeCommit: this.beforeCommit(guard, prepared.authorization, { before: found.entry, after: next }),
         ...(deletedIdentity === undefined ? {} : { deletedIdentity }),
+        ...(historyUpdate?.revisions === undefined ? {} : { revisions: historyUpdate.revisions }),
+        ...(historyUpdate?.prunedThroughVersion === undefined ? {} : { prunedThroughVersion: historyUpdate.prunedThroughVersion }),
+        ...(note === undefined ? {} : { note }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
         ...(next.tombstoned || this.records.creations.get(ref.id) === undefined ? {} : { creationInput: this.records.creations.get(ref.id)! }) });
     } catch (error) {
       // 回执丢失或同操作并发：只重读确认，不重发目标写入。
       const current = await this.records.reread(ref);
       if (current !== undefined && matches(current)) {
-        if (this.candidate !== undefined || command.kind === "setMeta" || command.kind === "update") await this.checkCommitted({ action: prepared.action,
+        if (this.candidate !== undefined || command.kind === "setMeta" || command.kind === "update" || command.kind === "restore") await this.checkCommitted({ action: prepared.action,
           target: memoryAccessTarget(current.entry, current.deletedIdentity),
           ...(current.entry.key === undefined ? {} : { writeMode: "replace" as const }) }, command.kind);
         else await guard();
-        if (this.action === "save" && (command.kind === "setMeta" || command.kind === "update"))
+        if (this.action === "save" && (command.kind === "setMeta" || command.kind === "update" || command.kind === "restore"))
           this.records.assertCurrent([{ id: ref.id, version: current.entry.version }]);
         return current.entry;
       }
@@ -149,7 +189,15 @@ export class MemoryMutations {
     this.records.assertRestorable({ id: ref.id, version: next.version }, storageAt ?? 0);
     if (!this.records.held.has(ref.id)) throw createPrologueError("STORAGE_CONFLICT", "That memory was removed before its write receipt arrived.");
     next = freezeMemoryValue(next);
-    this.records.held.set(ref.id, { entry: next, ...(deletedIdentity === undefined ? {} : { deletedIdentity }), ...(storageAt === undefined ? {} : { at: storageAt }), lastOperation });
+    this.records.held.set(ref.id, {
+      entry: next,
+      ...(deletedIdentity === undefined ? {} : { deletedIdentity }),
+      ...(storageAt === undefined ? {} : { at: storageAt }),
+      lastOperation,
+      ...(historyUpdate?.revisions === undefined ? {} : { revisions: historyUpdate.revisions }),
+      ...(historyUpdate?.prunedThroughVersion === undefined ? {} : { prunedThroughVersion: historyUpdate.prunedThroughVersion }),
+      ...(note === undefined ? {} : { note }),
+    });
     if (next.tombstoned) this.records.creations.delete(ref.id);
     return next;
   };

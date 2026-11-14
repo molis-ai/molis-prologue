@@ -46,7 +46,7 @@ async function zeroWrite(root: string, action: () => Promise<unknown>) {
   expect(disk(root)).toEqual(before);
 }
 function pack(entries: MemoryPackage["entries"]): MemoryPackage {
-  return { version: 1, scopes: [OWNER.scope], entries, ownerMapping: {}, redactions: [] };
+  return { version: 2, scopes: [OWNER.scope], entries, ownerMapping: {}, redactions: [] };
 }
 
 // MEM-01: public Runtime and actual encrypted Node storage; no model or real Home.

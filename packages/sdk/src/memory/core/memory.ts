@@ -18,13 +18,13 @@ import { legacyMemoryRow } from "./legacy-memory.js";
 
 import {
 checkMemoryCancellation,
-type MemoryChange,type MemoryEntry,type MemoryInput,type MemoryMeta,type MemoryMutationOptions,type MemoryPurgeOptions,
-type MemoryRowStore,type MemoryScope
+type MemoryChange,type MemoryEntry,type MemoryHistory,type MemoryInput,type MemoryMeta,type MemoryMutationOptions,type MemoryPurgeOptions,
+type MemoryRestoreOptions,type MemoryRowStore,type MemoryScope
 } from "./memory-record.js";
 export {
-assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,
-type MemoryApproval,type MemoryChange,type MemoryEntry,type MemoryInput,type MemoryMeta,
-type MemoryMutationOptions,type MemoryPurgeOptions,type MemoryRowStore,type MemoryScope,type MemoryStoredRow,type StoredMemory,
+appendMemoryRevision,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,historyFromHeld,revisionFromEntry,
+type MemoryApproval,type MemoryChange,type MemoryEntry,type MemoryHistory,type MemoryInput,type MemoryMeta,
+type MemoryMutationOptions,type MemoryObjectRef,type MemoryPurgeOptions,type MemoryRestoreOptions,type MemoryRevision,type MemoryRowStore,type MemoryScope,type MemoryStoredRow,type StoredMemory,
 type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type MemoryKeyReplaceInput
 } from "./memory-record.js";
 
@@ -32,6 +32,11 @@ import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryA
 import { compileMemoryPolicy,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
 
 export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
+export interface MemoryHistoryOptions {
+  readonly scope?: MemoryScope;
+  readonly owner?: string;
+  readonly signal?: AbortSignal;
+}
 export type MemoryModelOrigin = "description" | "label";
 export const DEFAULT_MEMORY_MODEL_ORIGIN: MemoryModelOrigin = "description";
 /** One read of complete granted collections; scopes are de-duplicated and authorized together before returning. */
@@ -102,11 +107,14 @@ export interface MemoryStore {
   hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): Promise<void>;
   write(input: MemoryInput): Promise<MemoryEntry>;
   get(ref: ExactRef<"memory">, options?: MemoryReadOptions): Promise<MemoryEntry | undefined>;
+  history(ref: ExactRef<"memory">, options?: MemoryHistoryOptions): Promise<MemoryHistory | undefined>;
   getMany(refs: readonly ExactRef<"memory">[], options?: MemoryReadOptions): Promise<readonly MemoryEntry[]>;
   list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryEntry[]>;
   /** Read complete granted collections in one call; final authorization covers the whole returned set. */
   listScopes(input: MemoryListScopesInput): Promise<readonly MemoryEntry[]>;
   update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryEntry>;
+  /** 恢复到保留窗口内的指定历史版本并推进领域版本；已裁剪版本明确报 MEMORY_REVISION_PRUNED。 */
+  restore(ref: ExactRef<"memory">, options: MemoryRestoreOptions): Promise<MemoryEntry>;
   /** 换掉结构化信息，同样推进领域版本。 */
   setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryEntry>;
   /** 暂停：还在，不召回。 */
@@ -238,10 +246,19 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       async hydrate(scopes) { access.assertAvailable(); await records.hydrate(scopes); },
       write: async (request) => writes.write(request),
       get: async (ref, options) => reads.get(ref, options),
+      history: async (ref, options) => reads.history(ref, options),
       getMany: async (refs, options) => reads.getMany(refs, options),
       list: async (query) => reads.list(query),
       listScopes: async (query) => reads.listScopes(query),
       update: async (ref, change, options) => writes.enqueue(ref, { kind: "update", change }, options),
+      restore: async (ref, options) => {
+        const fixed = snapshotMemoryContent(options, access.contentLimits, { signal: true });
+        return writes.enqueue(ref, {
+          kind: "restore",
+          version: fixed?.version as number,
+          ...(fixed?.note === undefined ? {} : { note: fixed.note }),
+        }, fixed);
+      },
       setMeta: async (ref, meta, options) => writes.enqueue(ref, { kind: "setMeta", meta }, options),
       pause: async (ref, reason, options) => writes.enqueue(ref, { kind: "pause", reason }, options),
       disable: async (ref, reason, options) => writes.enqueue(ref, { kind: "disable", reason }, options),

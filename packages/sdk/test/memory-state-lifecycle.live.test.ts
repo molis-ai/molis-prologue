@@ -15,13 +15,14 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-async function ready(options: { root?: string; atMs?: number; now?: () => number; maxTtlMs?: number; assertCurrent?: (requests: readonly MemoryAuthorizationRequest[]) => void; authorize?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<boolean> } = {}) {
+async function ready(options: { root?: string; atMs?: number; now?: () => number; maxTtlMs?: number; maxRevisionsPerEntry?: number; assertCurrent?: (requests: readonly MemoryAuthorizationRequest[]) => void; authorize?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<boolean> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-state-"));
   if (!roots.includes(root)) roots.push(root);
   const host = createNodeHost({ storageRoot: root });
   if (options.atMs !== undefined || options.now !== undefined) { const clock = host.readClock.bind(host); host.readClock = async () => ({ ...await clock(), wallTimeMs: options.now?.() ?? options.atMs! }); }
   const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]);
   const policy = { ...fixture.config.memory,
+    ...(options.maxRevisionsPerEntry === undefined ? {} : { maxRevisionsPerEntry: options.maxRevisionsPerEntry }),
     ...(options.maxTtlMs === undefined ? {} : { taxonomy: { ...fixture.config.memory.taxonomy,
       lifecycles: { values: [{ id: "short-term", label: "Short term", retention: "expiry" as const }], default: "short-term" },
     } }), keyDomains: [KEY.domain], matrix: { default: {
@@ -267,7 +268,7 @@ describe("memory disable and explicit recovery", () => {
     const reopened = await ready({ root: first.root });
     await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(replaced);
-    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(8);
+    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(9);
     const resumed = await reopened.runtime.memory.resume(entry.ref, condition(replaced, "resume"));
     expect(resumed).toMatchObject({ version: 7, key: KEY, text: "Use bun" });
     expect(resumed.disabled).toBeUndefined();
@@ -444,7 +445,7 @@ describe("memory disable and explicit recovery", () => {
     expect((await reopened.runtime.store.get({ kind: "memories", id: record.id }))?.version).toBe(written.version);
   });
 
-  it("reads existing shape5 state and writes the first disable as the current shape8", async () => {
+  it("reads existing shape5 state and writes the first disable as the current shape9", async () => {
     const first = await ready(), entry = await first.runtime.memory.write(input());
     const paused = await first.runtime.memory.pause(entry.ref, "review", condition(entry, "pause"));
     const { record, value } = await persisted(first.runtime);
@@ -455,7 +456,7 @@ describe("memory disable and explicit recovery", () => {
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(paused);
     const disabled = await reopened.runtime.memory.disable(entry.ref, "decision", condition(paused, "disable"));
     expect(disabled.paused).toBeUndefined();
-    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(8);
+    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(9);
   });
 });
 
@@ -489,7 +490,7 @@ describe("explicit expired memory renewal", () => {
     expect(writes).toBe(0);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(renewed);
     const stored = await persisted(reopened.runtime);
-    expect(stored.record.metadata.shape).toBe(8);
+    expect(stored.record.metadata.shape).toBe(9);
     expect(stored.value.lastOperation).toMatchObject({ id: "renew", kind: "renew", expectedVersion: entry.version });
     now = expiresAtMs;
     await expect(reopened.runtime.memory.renew(entry.ref, expiresAtMs, options)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -825,5 +826,70 @@ describe("explicit expired memory renewal", () => {
     reopened.host.storage.commit = async request => { writes++; return commit(request); };
     await expect(reopened.runtime.memory.hydrate([OWNER])).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     expect(writes).toBe(0);
+  });
+});
+
+describe("MEM-10 & MEM-19: bounded revision history and restore", () => {
+  it("retains bounded revisions, advances prunedThroughVersion, restores retained versions, and rejects pruned or missing versions", async () => {
+    let now = 1_900_000_000_000;
+    const first = await ready({ now: () => (now += 10), maxRevisionsPerEntry: 3 });
+    const v1 = await first.runtime.memory.write({ ...input("v1 text"), tags: ["t1"], meta: { kind: "convention", source: "said", basis: "explicit" } });
+    const v2 = await first.runtime.memory.update(v1.ref, { text: "v2 text" }, condition(v1, "to-v2"));
+    const v3 = await first.runtime.memory.update(v1.ref, { text: "v3 text" }, condition(v2, "to-v3"));
+    const v4 = await first.runtime.memory.update(v1.ref, { text: "v4 text" }, condition(v3, "to-v4"));
+
+    const history = await first.runtime.memory.history(v1.ref);
+    expect(history).toMatchObject({
+      ref: v1.ref,
+      scope: OWNER.scope,
+      owner: OWNER.owner,
+      currentVersion: 4,
+      prunedThroughVersion: 1,
+    });
+    expect(history?.revisions.map((r) => ({ version: r.version, text: r.text }))).toEqual([
+      { version: 2, text: "v2 text" },
+      { version: 3, text: "v3 text" },
+      { version: 4, text: "v4 text" },
+    ]);
+
+    await expect(first.task.memory.history(v1.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await expect(first.runtime.memory.restore(v1.ref, { version: 1, ...condition(v4, "restore-pruned") }))
+      .rejects.toMatchObject({ code: "MEMORY_REVISION_PRUNED" });
+    await expect(first.runtime.memory.restore(v1.ref, { version: 5, ...condition(v4, "restore-missing") }))
+      .rejects.toMatchObject({ code: "MEMORY_NOT_FOUND" });
+
+    const v5 = await first.runtime.memory.restore(v1.ref, { version: 2, note: "rollback to v2", ...condition(v4, "restore-v2") });
+    expect(v5).toMatchObject({ ref: v1.ref, version: 5, text: "v2 text", tags: ["t1"] });
+
+    await first.runtime.shutdown();
+    const reopened = await ready({ root: first.root, now: () => now, maxRevisionsPerEntry: 3 });
+    await reopened.runtime.memory.hydrate([OWNER]);
+    expect(await reopened.runtime.memory.restore(v1.ref, { version: 2, note: "rollback to v2", expectedVersion: 4, operationId: "restore-v2" }))
+      .toEqual(v5);
+    await expect(reopened.runtime.memory.restore(v1.ref, { version: 3, note: "rollback to v2", expectedVersion: 4, operationId: "restore-v2" }))
+      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+  });
+
+  it("preserves disabled/paused state across restore, supports batch restore, and leaves zero historical body on remove or purge (MEM-19)", async () => {
+    const { runtime } = await ready({ maxRevisionsPerEntry: 5 });
+    const v1 = await runtime.memory.write(input("secret v1 body"));
+    const v2 = await runtime.memory.update(v1.ref, { text: "secret v2 body" }, condition(v1, "edit-v2"));
+    const v3 = await runtime.memory.disable(v1.ref, "hold", condition(v2, "disable-v3"));
+    const preview = await runtime.memory.preview({
+      ...OWNER,
+      items: [{ ref: v1.ref, ...condition(v3, "batch-restore"), mutation: { kind: "restore", version: 1, note: "restore v1" } }],
+    });
+    const batch = await runtime.memory.mutateBatch({ preview });
+    expect(batch.results).toMatchObject([{ status: "completed", version: 4 }]);
+    const v4 = (await runtime.memory.get(v1.ref))!;
+    expect(v4).toMatchObject({ version: 4, text: "secret v1 body", disabled: v3.disabled });
+
+    await runtime.memory.remove(v1.ref, condition(v4, "remove-v5"));
+    expect(await runtime.memory.history(v1.ref)).toBeUndefined();
+    const { value } = await persisted(runtime);
+    expect(value.revisions).toBeUndefined();
+    expect(value.prunedThroughVersion).toBeUndefined();
+    expect(JSON.stringify(value)).not.toContain("secret v1 body");
+    expect(JSON.stringify(value)).not.toContain("secret v2 body");
   });
 });

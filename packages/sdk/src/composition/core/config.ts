@@ -1,4 +1,4 @@
-import { DEFAULT_MEMORY_MODEL_ORIGIN, DEFAULT_MEMORY_PRESET, type MemoryModelOrigin, type MemoryPolicyConfig } from "../../memory/core/index.js";
+import { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, DEFAULT_MEMORY_MODEL_ORIGIN, DEFAULT_MEMORY_PRESET, type MemoryModelOrigin, type MemoryPolicyConfig } from "../../memory/core/index.js";
 import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
 import {
   DEFAULT_BREAKER_LIMITS,
@@ -163,6 +163,8 @@ export interface ModuleConfig {
     extraction?: boolean;
     /** Model source label only; stored provenance and canonical associations are unchanged. */
     modelOrigin?: MemoryModelOrigin;
+    /** 单条记忆最多保留多少个版本快照（含当前版）。默认 20。 */
+    maxRevisionsPerEntry?: number;
   }>;
   readonly workspace?: Readonly<{
     /**
@@ -277,7 +279,7 @@ export interface ResolvedConfig {
   readonly waits: WaitLimits;
   readonly source: SourceLimits;
   readonly character: Readonly<{ includeBuiltIns: boolean }>;
-  readonly memory: Readonly<Partial<MemoryPolicyConfig> & { extraction: boolean; modelOrigin: MemoryModelOrigin }>;
+  readonly memory: Readonly<Partial<MemoryPolicyConfig> & { extraction: boolean; modelOrigin: MemoryModelOrigin; maxRevisionsPerEntry: number }>;
   readonly workspace: Readonly<{ secretPatterns: readonly string[]; leaseWaitMs: number }>;
   readonly model: Readonly<{
     tokenBudget: number | undefined;
@@ -372,7 +374,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   // 默认不带内置人设：内置的是样例，不是产品默认。
   character: Object.freeze({ includeBuiltIns: false }),
   // 默认不自动提炼记忆。
-  memory: Object.freeze({ extraction: false, modelOrigin: DEFAULT_MEMORY_MODEL_ORIGIN, preset: DEFAULT_MEMORY_PRESET }),
+  memory: Object.freeze({ extraction: false, modelOrigin: DEFAULT_MEMORY_MODEL_ORIGIN, preset: DEFAULT_MEMORY_PRESET, maxRevisionsPerEntry: DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY }),
   // 额外密钥模式默认一条都没有；内置名单不在这里，它不是配置。
   workspace: Object.freeze({
     secretPatterns: Object.freeze([]) as readonly string[],
@@ -455,6 +457,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       character: Object.freeze({ ...resolved.character, ...strip(layer.character) }),
       memory: Object.freeze({ ...resolved.memory, ...strip(layer.memory),
         modelOrigin: memoryModelOrigin(layer.memory?.modelOrigin === undefined ? resolved.memory.modelOrigin : layer.memory.modelOrigin),
+        maxRevisionsPerEntry: memoryMaxRevisions(layer.memory?.maxRevisionsPerEntry ?? layer.memory?.limits?.maxRevisionsPerEntry ?? resolved.memory.maxRevisionsPerEntry),
         ...(layer.memory?.budgets === undefined ? {} : { budgets: Object.freeze({ ...resolved.memory.budgets, ...strip(layer.memory.budgets) }) }),
         ...(layer.memory?.limits === undefined ? {} : { limits: Object.freeze({ ...resolved.memory.limits, ...strip(layer.memory.limits) }) }),
       }),
@@ -540,6 +543,13 @@ function toolTimeout(value: number | undefined): number | undefined {
 function memoryModelOrigin(value: unknown): MemoryModelOrigin {
   if (value !== "description" && value !== "label") {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "memory.modelOrigin must be description or label.");
+  }
+  return value;
+}
+
+function memoryMaxRevisions(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "memory.maxRevisionsPerEntry must be a positive safe integer.");
   }
   return value;
 }

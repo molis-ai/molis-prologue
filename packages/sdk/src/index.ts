@@ -860,7 +860,7 @@ export type {
   CharacterState,
   FrozenCharacter,
 } from "./character/api/index.js";
-export { assertMemoryMeta, createMemoryStore, MEMORY_META_LIMITS, memoryKeywords } from "./memory/api/index.js";
+export { assertMemoryMeta, createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_META_LIMITS, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
 export type {
   CandidateBox,
   CandidateDecisionReceipt,
@@ -878,6 +878,10 @@ export type {
   MemoryChange,
   MemoryMutationOptions,
   MemoryPurgeOptions,
+  MemoryRestoreOptions,
+  MemoryRevision,
+  MemoryHistory,
+  MemoryHistoryOptions,
   MemoryReadOptions,
   MemoryListScopesInput,
   MemoryModelOrigin,
@@ -912,6 +916,7 @@ export type {
   MemoryPolicyConfig,
   MemoryStoredRow,
   MemoryMeta,
+  MemoryObjectRef,
   ScopedCandidate,
   StoredCandidate,
   MemoryScope,
@@ -1310,6 +1315,8 @@ export {
   importMemories,
   MEMORY_EXPORT_VERSION,
   type ExportedMemory,
+  type ExportedMemoryMeta,
+  type ExportedMemoryState,
   type ExportLimits,
   type MemoryImportReceipt,
   type MemoryPackage,

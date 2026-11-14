@@ -3,10 +3,10 @@ import {
 MEMORY_ROW_SHAPE, MEMORY_REGISTRY_VERSION, memoryRegistryScope,
 checkMemoryCancellation,
 decodeMemoryRow,encodeMemoryOwner,
-restoreMemoryEntry,serializeMemoryEntry,
+freezeMemoryValue,restoreMemoryEntry,serializeMemoryEntry,
 type MemoryDeletedIdentity,
 type MemoryBusinessKey,type MemoryEntry,type MemoryInput,
-type MemoryRecordCondition,
+type MemoryRecordCondition,type MemoryRevision,
 type MemoryScope,type StoredMemory
 } from "./memory-record.js";
 import { assertStorageSegment } from "../../host/core/index.js";
@@ -19,6 +19,9 @@ export interface Held {
   deletedIdentity?: MemoryDeletedIdentity;
   at?: number;
   lastOperation?: StoredMemory["lastOperation"];
+  revisions?: readonly MemoryRevision[];
+  prunedThroughVersion?: number;
+  note?: string;
 }
 
 
@@ -109,11 +112,21 @@ export class MemoryRecords {
       && stableStringify(current.entry) === stableStringify(entry)
       && stableStringify(current.deletedIdentity) === stableStringify(row.deletedIdentity)
       && stableStringify(current.lastOperation) === stableStringify(row.lastOperation)
+      && stableStringify(current.revisions) === stableStringify(row.revisions)
+      && current.prunedThroughVersion === row.prunedThroughVersion
+      && current.note === row.note
       && this.creations.has(row.id) === (row.creationInput !== undefined)
       && this.creations.get(row.id) === row.creationInput) return current.entry;
     if (expected !== undefined && current !== expected.held)
       throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
-    this.held.set(row.id, { entry, at, ...(row.deletedIdentity === undefined ? {} : { deletedIdentity: row.deletedIdentity }), ...(row.lastOperation === undefined ? {} : { lastOperation: row.lastOperation }) });
+    this.held.set(row.id, {
+      entry, at,
+      ...(row.deletedIdentity === undefined ? {} : { deletedIdentity: row.deletedIdentity }),
+      ...(row.lastOperation === undefined ? {} : { lastOperation: row.lastOperation }),
+      ...(row.revisions === undefined ? {} : { revisions: freezeMemoryValue(row.revisions) }),
+      ...(row.prunedThroughVersion === undefined ? {} : { prunedThroughVersion: row.prunedThroughVersion }),
+      ...(row.note === undefined ? {} : { note: row.note }),
+    });
     if (row.creationInput !== undefined) this.creations.set(row.id, row.creationInput);
     else this.creations.delete(row.id);
     return entry;

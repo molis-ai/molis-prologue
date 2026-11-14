@@ -190,7 +190,7 @@ describe("记忆条件修改与最后操作恢复", () => {
 
   it("导入按作业和条目幂等；取消保留已提交项，重开只补剩余项且不覆盖", async () => {
     const first = await ready();
-    const pack: MemoryPackage = { version: 1, scopes: ["user"], ownerMapping: {}, redactions: [], entries: [
+    const pack: MemoryPackage = { version: 2, scopes: ["user"], ownerMapping: {}, redactions: [], entries: [
       { ...OWNER, text: "first", origin: "import", tags: [] },
       { ...OWNER, text: "second", origin: "import", tags: [] },
     ] };
