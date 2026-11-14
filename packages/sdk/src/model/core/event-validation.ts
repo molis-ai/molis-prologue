@@ -88,7 +88,7 @@ const payloads = {
   "todo-changed": fields({ items: list(fields({ id: text, text, state: oneOf("pending", "in-progress", "done", "abandoned") }, { nodeRef: text })) }),
   "memory-recalled": fields({ method: oneOf("pinned", "recall"), segmentation: oneOf("given", "cjk-bigram"),
     injected: list(fields({ id: text, version: natural })), omitted: list(fields({ id: text, version: natural })), unavailable: strings }, {
-    retrieval: strictFields({ receiptId: text, outcome: recallOutcome }, { errorCode: text, attempts: recallAttempts, cost: recallCost }) }),
+    retrieval: strictFields({ receiptId: text, outcome: recallOutcome }, { errorCode: text, queryFrom: oneOf("app", "messages"), attempts: recallAttempts, cost: recallCost }) }),
   "memory-context": fields({ callId: text, status: oneOf("prepared", "not-dispatched", "dispatched-or-unknown", "response-observed"),
     tokens: natural, budgetTokens: natural, basis: oneOf("conservative-estimate", "provider-reported"),
     references: list(fields({ receiptId: text, id: text, version: natural })),

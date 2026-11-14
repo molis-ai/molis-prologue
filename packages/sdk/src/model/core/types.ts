@@ -435,6 +435,8 @@ export type ModelEvent =
       /** Retrieval attempts and redacted cost; this is not proof that a Provider received memory. */
       retrieval?: Readonly<{
         receiptId: string; outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled"; errorCode?: string;
+        /** 按文本召回时查询从哪来：App 给的任务语境（`app`），还是这一轮的开场消息（`messages`）。按引用读没有这一项。 */
+        queryFrom?: "app" | "messages";
         attempts?: readonly Readonly<{ algorithm: string; outcome: "ready" | "none" | "skip" | "unavailable" | "failed" | "timeout" | "cancelled";
           fallbackFrom?: string; errorCode?: string }>[];
         /** Immutable event projection; the Memory module owns retrieval accounting. */

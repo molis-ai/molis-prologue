@@ -446,6 +446,7 @@ export {
   isToolAllowed,
   KNOWN_MODE_NAMES,
   leavePlan,
+  MEMORY_TASK_TEXT_MAX_CHARS,
   resolveModeLimits,
 } from "./agent/api/index.js";
 export type {

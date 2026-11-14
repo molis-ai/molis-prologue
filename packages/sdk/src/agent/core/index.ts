@@ -63,6 +63,7 @@ export {
 export {
   freezeStart,
   isToolAllowed,
+  MEMORY_TASK_TEXT_MAX_CHARS,
   type AgentStartInput,
   type FrozenStart,
 } from "./start-input.js";

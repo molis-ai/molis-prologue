@@ -107,6 +107,14 @@ export interface AgentStartInput {
     /** New opening recipe: exact resident references, then optional task retrieval. */
     readonly resident?: readonly MemoryRecallReference[];
     readonly task?: boolean;
+    /**
+     * 开场按什么找记忆。不给就用这一轮的开场消息。
+     *
+     * 「照上次那个格式」这类短话几乎没有可匹配的词，而 App 手上有这件事的标题、当前对象、已选的引用。
+     * 给了就用它代替开场消息去召回，事件里的 `retrieval.queryFrom` 记 `app`。**只影响找哪几条，
+     * 不扩大范围或权限**；有界（{@link MEMORY_TASK_TEXT_MAX_CHARS}），只在这一跑真会按文本召回时才收。
+     */
+    readonly taskText?: string;
     /** Skip all automatic opening memory, without changing explicit recollection. */
     readonly skip?: boolean;
     /** Show canonical identity with memory data and retain that entry during this Run. Defaults to false. */
@@ -124,6 +132,12 @@ export interface AgentStartInput {
   readonly guardrailNames?: readonly string[];
 }
 
+/**
+ * App 给的开场召回文本最多多长。这是输入的界，不是策略：召回按它切词、逐条比，界放开就是让一次开场
+ * 的计算量跟着调用方走。
+ */
+export const MEMORY_TASK_TEXT_MAX_CHARS = 2000;
+
 /** 记忆怎么挑，冻进这一次的事实（和指纹）。形状不对直接失败，不静默丢。 */
 function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   readonly consumer?: string;
@@ -132,15 +146,16 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   readonly readMode?: "explicit" | "task";
   readonly resident?: readonly MemoryRecallReference[];
   readonly task?: boolean;
+  readonly taskText?: string;
   readonly skip?: boolean;
   readonly addressable?: boolean;
   readonly pinned?: readonly ExactRef<"memory">[];
   readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
   readonly budgetChars?: number;
-    readonly budgetTokens?: number;
+  readonly budgetTokens?: number;
 } {
   if (memory === undefined) return {};
-  const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; skip?: boolean; addressable?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number; budgetTokens?: number } = {};
+  const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; taskText?: string; skip?: boolean; addressable?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number; budgetTokens?: number } = {};
   const facts = Object.getOwnPropertyDescriptor(memory, "facts");
   if (facts !== undefined) {
     if (!("value" in facts) || !facts.enumerable) throw createPrologueError("AGENT_START_INVALID", "memory.facts must be plain data.");
@@ -161,6 +176,16 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
     throw createPrologueError("AGENT_START_INVALID", "Explicit recollection cannot be skipped.");
   }
   if (memory.resident !== undefined) out.resident = freezeResidentReferences(memory.resident);
+  if (memory.taskText !== undefined) {
+    if (typeof memory.taskText !== "string" || !memory.taskText.trim() || memory.taskText.length > MEMORY_TASK_TEXT_MAX_CHARS) {
+      throw createPrologueError("AGENT_START_INVALID", `memory.taskText is non-empty text of at most ${MEMORY_TASK_TEXT_MAX_CHARS} characters.`);
+    }
+    // 给了却用不上（跳过、点名、组合里不做任务召回）就是配方写错了，不静默丢。
+    if (memory.skip === true || memory.pinned !== undefined || (composed && memory.task !== true)) {
+      throw createPrologueError("AGENT_START_INVALID", "memory.taskText needs an opening recall that searches by text.");
+    }
+    out.taskText = memory.taskText;
+  }
   if (memory.consumer !== undefined || memory.currentScene !== undefined) {
     if (typeof memory.consumer !== "string" || !memory.consumer.trim() || memory.consumer.length > 128
       || typeof memory.currentScene !== "string" || !memory.currentScene.trim() || memory.currentScene.length > 128) {
@@ -300,6 +325,8 @@ export interface FrozenStart {
     /** New opening recipe: exact resident references, then optional task retrieval. */
     readonly resident?: readonly MemoryRecallReference[];
     readonly task?: boolean;
+    /** App 给的开场召回文本；只有给了才出现，旧开始指纹不变。 */
+    readonly taskText?: string;
     /** Skip all automatic opening memory, without changing explicit recollection. */
     readonly skip?: boolean;
     /** Show canonical identity with memory data and retain that entry during this Run. Defaults to false. */
