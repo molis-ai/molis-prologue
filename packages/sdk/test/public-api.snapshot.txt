@@ -777,6 +777,8 @@ ModelParams
 ModelProtocol
 ModelReadiness
 ModelReadinessReport
+ModelRequestObserved
+ModelRequestObserver
 ModelResolution
 ModelTarget
 ModuleConfig
@@ -1705,6 +1707,10 @@ agent/core/loop-contract.d.ts :: AgentModelNetworkPort
 export interface AgentModelNetworkPort extends Omit<ModelNetworkPort, "prepareModelNetwork"> {
     prepareModelNetwork(request: Parameters<ModelNetworkPort["prepareModelNetwork"]>[0], context?: {
         readonly messages: readonly MemoryMessageProjection[];
+        readonly target?: {
+            readonly protocol: ModelProtocol;
+            readonly model: string;
+        };
     }): ReturnType<ModelNetworkPort["prepareModelNetwork"]>;
 }
 
@@ -2443,6 +2449,22 @@ export declare function assembleAgentContext(input: ({
 composition/core/agent-context.d.ts :: AssembleAgentContext
 export type AssembleAgentContext = typeof assembleAgentContext;
 
+composition/core/agent-network-boundary.d.ts :: ModelRequestObserved
+export interface ModelRequestObserved {
+    readonly runId: string;
+    readonly sessionId: string;
+    readonly callId: string;
+    readonly endpoint: string;
+    readonly protocol?: ModelProtocol;
+    readonly model?: string;
+    readonly body: Uint8Array;
+    readonly attachments: number;
+    readonly status: "not-dispatched" | "dispatched-or-unknown" | "response-observed";
+}
+
+composition/core/agent-network-boundary.d.ts :: ModelRequestObserver
+export type ModelRequestObserver = (request: ModelRequestObserved) => void;
+
 composition/core/agent-permissions.d.ts :: AgentRunGrants
 export interface AgentRunGrants {
     readonly toolNames: readonly string[];
@@ -2703,6 +2725,7 @@ export interface CreateRuntimeInput {
         readonly limits?: UiLimits;
     };
     readonly onRunSettled?: NotifySink;
+    readonly onModelRequest?: ModelRequestObserver;
     readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
     readonly vectorRecall?: VectorBackend;
     readonly contextTokenCounter?: TokenCounter;

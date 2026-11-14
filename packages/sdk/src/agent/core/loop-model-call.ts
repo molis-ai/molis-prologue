@@ -423,7 +423,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           timeoutMs: callTimeoutMs,
           authScheme: ready.authScheme,
           extraHeaders: ready.extraHeaders,
-        }, { messages });
+        }, { messages, target: { protocol: target.protocol, model: target.model } });
         state.liveHandle = handle;
         input.run.setHandleId(handle.id);
         abortLiveGeneration();

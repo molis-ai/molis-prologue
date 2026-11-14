@@ -2,13 +2,50 @@ import { createPrologueError, type ClockReading } from "../../kernel/core/index.
 import type { ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
 import type { AgentModelNetworkPort } from "../../agent/core/index.js";
 import type { MemoryMessageMeasurement } from "../../context/core/index.js";
-import type { ModelEvent } from "../../model/core/index.js";
+import type { ModelEvent, ModelProtocol } from "../../model/core/index.js";
 import type { RunMemoryContext } from "./agent-memory-context.js";
 
 type MemoryUse = Extract<ModelEvent, { type: "memory-context" }>;
+type CallStatus = MemoryUse["status"] & ModelRequestObserved["status"];
+
+/**
+ * One model request of an Agent run, handed to the App once its outcome is known (`CreateRuntimeInput.onModelRequest`).
+ *
+ * The body is the bytes this run handed the Host, copied: attachment bytes are still placeholders, because the Host fills them in at
+ * dispatch, and no credential or header is in it. `status` is the same three outcomes as the run's `memory-context` receipt, and
+ * `callId` the same handle id its `usage-recorded` and `memory-context` events carry, so a retry or a fallback target is its own request.
+ * Only the loop's own turns: a compaction summary, a one-shot call outside the loop, or the download of an image a reply returned is not
+ * one of them. A request the Host refused while preparing it, or that this run closed while it was being prepared, never got a handle
+ * and is not reported.
+ */
+export interface ModelRequestObserved {
+  readonly runId: string;
+  readonly sessionId: string;
+  readonly callId: string;
+  /** Scheme, host and path of the endpoint: no user name or password, query or fragment. */
+  readonly endpoint: string;
+  readonly protocol?: ModelProtocol;
+  readonly model?: string;
+  readonly body: Uint8Array;
+  /** How many attachment substitutions the Host fills in at dispatch; their bytes are not in `body`. */
+  readonly attachments: number;
+  readonly status: "not-dispatched" | "dispatched-or-unknown" | "response-observed";
+}
+
+/** Called synchronously and never awaited; what it throws is dropped. It cannot change, hold or fail the run. */
+export type ModelRequestObserver = (request: ModelRequestObserved) => void;
+
+interface ObservedRequest {
+  readonly endpoint: string;
+  readonly target?: { readonly protocol: ModelProtocol; readonly model: string };
+  readonly body: Uint8Array;
+  readonly attachments: number;
+}
 interface PreparedCall {
   readonly handle: ModelNetworkHandle;
   readonly memory?: MemoryMessageMeasurement;
+  /** Held only until the request's outcome is reported; then dropped, so a long run does not keep every body. */
+  request?: ObservedRequest | undefined;
   started: boolean;
   observed: boolean;
   settled: boolean;
@@ -27,6 +64,32 @@ function reportMemory(call: PreparedCall, status: MemoryUse["status"], input: {
   });
 }
 
+/** Scheme, host and path only: no user name or password, query or fragment. */
+function bareEndpoint(endpoint: string): string {
+  try {
+    const url = new URL(endpoint);
+    return url.origin + url.pathname;
+  } catch {
+    const cut = endpoint.search(/[?#]/u);
+    return (cut < 0 ? endpoint : endpoint.slice(0, cut)).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/iu, "$1");
+  }
+}
+
+/** Hand the settled request to the App's observer; nothing it does reaches the run. */
+function reportRequest(call: PreparedCall, status: CallStatus, input: {
+  readonly observe?: ModelRequestObserver | undefined;
+  readonly run?: { readonly runId: string; readonly sessionId: string };
+}): void {
+  if (call.request === undefined || input.observe === undefined || input.run === undefined) return;
+  const { request } = call;
+  call.request = undefined;
+  try {
+    input.observe(Object.freeze({ runId: input.run.runId, sessionId: input.run.sessionId, callId: call.handle.id, endpoint: request.endpoint,
+      ...(request.target === undefined ? {} : { protocol: request.target.protocol, model: request.target.model }),
+      body: request.body, attachments: request.attachments, status }));
+  } catch { /* the observer's failure is the App's; the run goes on */ }
+}
+
 /** 一次 Run 的模型能力：只给网络窄口，关口后迟到的准备与帧不能重新派出。 */
 export function createAgentNetworkBoundary(input: {
   readonly host: ModelNetworkPort;
@@ -34,6 +97,9 @@ export function createAgentNetworkBoundary(input: {
   readonly deadlineMs: number | undefined;
   readonly memory?: RunMemoryContext;
   readonly emit?: (event: MemoryUse) => void;
+  /** The App's watcher of this run's requests, and which run and session they are. */
+  readonly observe?: ModelRequestObserver | undefined;
+  readonly run?: { readonly runId: string; readonly sessionId: string };
 }) {
   const handles = new Map<string, PreparedCall>();
   let closed = false;
@@ -55,7 +121,9 @@ export function createAgentNetworkBoundary(input: {
   const settle = (call: PreparedCall, dispatched?: boolean): void => {
     if (call.settled) return;
     call.settled = true;
-    reportMemory(call, call.observed ? "response-observed" : !call.started || dispatched === false ? "not-dispatched" : "dispatched-or-unknown", input);
+    const status: CallStatus = call.observed ? "response-observed" : !call.started || dispatched === false ? "not-dispatched" : "dispatched-or-unknown";
+    reportMemory(call, status, input);
+    reportRequest(call, status, input);
   };
   const port = Object.freeze<AgentModelNetworkPort>({
     async prepareModelNetwork(request, context) {
@@ -66,6 +134,10 @@ export function createAgentNetworkBoundary(input: {
       }
       // Freeze the measurement before Host/clock awaits; each handle owns its projection.
       const memory = context === undefined ? undefined : input.memory?.measure(context.messages);
+      // Copied before any await, so what the observer gets is what this run handed the Host.
+      // An image this run's model returned is fetched through the same port; it is not a request to the model.
+      const watched: ObservedRequest | undefined = input.observe === undefined || request.imageDownloadOf !== undefined ? undefined : { endpoint: bareEndpoint(request.endpoint),
+        ...(context?.target === undefined ? {} : { target: context.target }), body: request.body.slice(), attachments: request.attachments?.length ?? 0 };
       await assertOpen();
       assertActive();
       const handle = await input.host.prepareModelNetwork(request);
@@ -73,7 +145,8 @@ export function createAgentNetworkBoundary(input: {
         await input.host.cancelModelNetwork(handle);
         throw createPrologueError("AGENT_CONTROL_INVALID", "This run ended while its model request was being prepared.");
       }
-      const call: PreparedCall = { handle, started: false, observed: false, settled: false, ...(memory === undefined ? {} : { memory }) };
+      const call: PreparedCall = { handle, started: false, observed: false, settled: false, ...(memory === undefined ? {} : { memory }),
+        ...(watched === undefined ? {} : { request: watched }) };
       handles.set(handle.id, call);
       reportMemory(call, "prepared", input);
       return handle;

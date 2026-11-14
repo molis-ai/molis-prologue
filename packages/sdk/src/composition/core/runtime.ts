@@ -12,6 +12,7 @@ import type { ScreenshotPolicy, UiControl, UiLimits } from "../../ui-control/cor
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
 import type { NotifySink, DeliveryBox } from "../../delivery/core/index.js";
+import type { ModelRequestObserver } from "./agent-network-boundary.js";
 import type {
   CandidateBox,
   MemoryCallerContext,
@@ -1242,6 +1243,12 @@ export interface CreateRuntimeInput {
    * 进程内回调。任意网址和任意令牌在 `notify` 那一侧就拒了。
    */
   readonly onRunSettled?: NotifySink;
+  /**
+   * Each model request an Agent run's loop sends, once its outcome is known: the body as handed to the Host (attachments as
+   * placeholders), its run, session, call id and target. For an App that keeps its own record of what was sent. Synchronous, never
+   * awaited, a throw is dropped; not given, nothing is copied.
+   */
+  readonly onModelRequest?: ModelRequestObserver;
   /**
    * 后台队列到点了要跑什么。**App 在装配时挂一次，重启之后重新挂。**
    *

@@ -97,7 +97,7 @@ export async function driveAgentRun(
   // 读钟有 Host/IPC 回执延迟；定时器按最新读数算剩余，不能再给一整份预算。
   const schedulingClock = deadlineMs === undefined ? began : await scope.runtime.readClock();
   const network = createAgentNetworkBoundary({ host: input.host, now: () => scope.runtime.readClock(), deadlineMs,
-    ...(frozen.memory.recall ? { memory: memoryContext, emit: ctx.emit } : {}) });
+    ...(frozen.memory.recall ? { memory: memoryContext, emit: ctx.emit } : {}), observe: input.onModelRequest, run: { runId: ctx.runRef.id, sessionId: session.ref.id } });
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
   runCells.currentRunId = ctx.runRef.id;

@@ -113,6 +113,8 @@ export {
   APP_MODE_SURFACE_TOOLS,
   type AgentContextOptions,
   type CreateRuntimeInput,
+  type ModelRequestObserved,
+  type ModelRequestObserver,
   type Runtime,
   type RuntimeState,
   type ShutdownReceipt,
