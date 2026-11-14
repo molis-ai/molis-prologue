@@ -5,6 +5,7 @@ export {
   memoryKeywords,
   type MemoryApproval,
   type MemoryMeta,
+  type MemoryObjectRef,
   type MemoryEntry,
   type MemoryContextItem,
   type MemoryInput,
@@ -12,6 +13,10 @@ export {
   type MemoryChange,
   type MemoryMutationOptions,
   type MemoryPurgeOptions,
+  type MemoryRestoreOptions,
+  type MemoryRevision,
+  type MemoryHistory,
+  type MemoryHistoryOptions,
   type MemoryStoredRow,
   type MemoryScope,
   type MemoryRowStore,
@@ -29,7 +34,7 @@ export {
   type MemoryRecallReference, type MemoryRecallLimits, type MemoryRecallFilter, type MemoryRecallCost, type MemoryContextSelection,
   type VectorBackend,
 } from "./memory.js";
-export { MEMORY_META_LIMITS } from "./memory-record.js";
+export { MEMORY_META_LIMITS, MEMORY_ROW_SHAPE } from "./memory-record.js";
 export {
   assertPackageUsable,
   DEFAULT_EXPORT_LIMITS,
@@ -37,6 +42,8 @@ export {
   importMemories,
   MEMORY_EXPORT_VERSION,
   type ExportedMemory,
+  type ExportedMemoryMeta,
+  type ExportedMemoryState,
   type ExportLimits,
   type MemoryImportReceipt,
   type MemoryPackage,

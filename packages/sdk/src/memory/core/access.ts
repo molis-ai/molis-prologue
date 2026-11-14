@@ -1,7 +1,7 @@
 import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./formation.js";
 import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, isPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
-import { MEMORY_META_LIMITS, freezeMemoryValue, freezeOwnedMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryScope } from "./memory-record.js";
+import { MEMORY_META_LIMITS, freezeMemoryValue, freezeOwnedMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryObjectRef, type MemoryScope } from "./memory-record.js";
 import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy, ResolvedMemoryReadPolicy } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_LIMITS } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
@@ -15,20 +15,20 @@ export interface MemoryCallerContext {
   readonly purpose: "management" | "task";
   readonly sessionRef?: ExactRef<"session">;
   /** App-owned applicability facts; a recall query cannot set or replace them. */
-  readonly facts?: Readonly<{ plugins?: readonly string[]; objectKinds?: readonly string[]; goals?: readonly string[] }>;
+  readonly facts?: Readonly<{ plugins?: readonly string[]; objectKinds?: readonly string[]; objects?: readonly MemoryObjectRef[]; goals?: readonly string[] }>;
 }
 
 /** One bounded, plain-data applicability contract shared by bound views and Agent starts. */
 export function freezeMemoryFacts(value: MemoryCallerContext["facts"]): MemoryCallerContext["facts"] {
   if (value === undefined) return undefined;
-  const fields = memoryDataFields(value, 3);
-  const keys = ["plugins", "objectKinds", "goals"] as const;
+  const fields = memoryDataFields(value, 4);
+  const keys = ["plugins", "objectKinds", "objects", "goals"] as const;
   for (const key of Object.keys(fields)) {
     if (!(keys as readonly string[]).includes(key)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "Unknown memory applicability fact.");
   }
   const fixed = snapshotMemoryContent(fields,
     { ...DEFAULT_MEMORY_CONTENT_LIMITS, maxContentChars: MEMORY_META_LIMITS.maxJsonChars }, { scanSecrets: false });
-  for (const key of keys) {
+  for (const key of ["plugins", "objectKinds", "goals"] as const) {
     const values = fixed[key];
     if (values === undefined) continue;
     if (!Array.isArray(values) || values.length > MEMORY_META_LIMITS.maxListItems
@@ -36,6 +36,20 @@ export function freezeMemoryFacts(value: MemoryCallerContext["facts"]): MemoryCa
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory applicability facts must be bounded lists of nonempty identifiers.");
     }
     Object.freeze(values);
+  }
+  if (fixed.objects !== undefined) {
+    if (!Array.isArray(fixed.objects) || fixed.objects.length > MEMORY_META_LIMITS.maxListItems) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory applicability facts must be bounded lists of nonempty identifiers.");
+    }
+    for (const item of fixed.objects) {
+      const obj = memoryDataFields(item, 3);
+      if (Object.keys(obj).some((key) => !["plugin", "kind", "id"].includes(key))
+        || [obj.plugin, obj.kind, obj.id].some((part) => typeof part !== "string" || !part.trim() || part.length > MEMORY_META_LIMITS.maxShortText)) {
+        throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory applicability objects must carry nonempty plugin, kind, and id.");
+      }
+      Object.freeze(item);
+    }
+    Object.freeze(fixed.objects);
   }
   return Object.freeze(fixed);
 }
@@ -154,7 +168,7 @@ export interface MemoryAccess {
   readonly readAction: "read" | "manage-read";
   readonly management: Readonly<{
     binding: string;
-    limits: Readonly<{ maxPageItems: number; maxScanRecords: number; maxBatchItems: number }>;
+    limits: Readonly<{ maxPageItems: number; maxScanRecords: number; maxBatchItems: number; maxRevisionsPerEntry: number }>;
   }>;
   assertAvailable(): void;
   assertManagement(): void;
@@ -322,6 +336,10 @@ function checkLifecycleAt(
     for (const key of ["plugins", "objectKinds", "goals"] as const) {
       if (when[key] !== undefined && !when[key]!.some((value) => context.facts?.[key]?.includes(value))) denied();
     }
+    if (when.objects !== undefined && !when.objects.some((wanted) =>
+      context.facts?.objects?.some((fact) => fact.plugin === wanted.plugin && fact.kind === wanted.kind && fact.id === wanted.id) === true)) {
+      denied();
+    }
   }
   if (retention?.mode === "expiry" && target.expiresAtMs === undefined) denied();
   if (retention?.maxTtlMs !== undefined && target.expiresAtMs !== undefined
@@ -440,10 +458,21 @@ export function createMemoryAccess(input: {
   readonly context?: MemoryCallerContext;
   readonly authority?: MemoryAuthority;
   readonly policy?: CompiledMemoryPolicy;
+  readonly maxRevisionsPerEntry?: number;
   readonly now: () => Promise<number>;
   readonly sessionState?: MemorySessionState;
   readonly captureSession?: (ref: ExactRef<"session">) => () => boolean;
 }): MemoryAccess {
+  if (input.maxRevisionsPerEntry !== undefined && (!Number.isSafeInteger(input.maxRevisionsPerEntry) || input.maxRevisionsPerEntry < 1)) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "memory.maxRevisionsPerEntry must be a positive safe integer.");
+  }
+  const baseLimits = input.policy?.managementLimits ?? DEFAULT_MEMORY_POLICY_LIMITS;
+  const managementLimits = Object.freeze({
+    maxPageItems: baseLimits.maxPageItems,
+    maxScanRecords: baseLimits.maxScanRecords,
+    maxBatchItems: baseLimits.maxBatchItems,
+    maxRevisionsPerEntry: input.maxRevisionsPerEntry ?? baseLimits.maxRevisionsPerEntry,
+  });
   const context = freezeCallerContext(input.context);
   // The authority historically sees ordinary JSON objects, including nested
   // Session refs and facts. Preserve that shape once for canonical read batches.
@@ -516,7 +545,7 @@ export function createMemoryAccess(input: {
     readAction: context?.purpose === "management" ? "manage-read" : "read",
     management: Object.freeze({ binding: stableStringify({ appId: input.appId, context,
       policyVersion: input.policy?.version, taxonomyVersion: input.policy?.taxonomy.version }),
-      limits: input.policy?.managementLimits ?? DEFAULT_MEMORY_POLICY_LIMITS }),
+      limits: managementLimits }),
     assertAvailable,
     assertManagement,
     ...(input.sessionState === undefined ? {} : { async observeSession(ref: ExactRef<"session">) {
@@ -610,7 +639,7 @@ function projectMemoryAccessTarget(entry: MemoryTargetEntry,
     source: meta.source, basis: meta.basis, approvedBy: meta.approvedBy, createdAtMs: entry.createdAtMs,
     expiresAtMs: meta.expiresAtMs,
     appliesWhen: meta.appliesWhen === undefined ? undefined : { plugins: meta.appliesWhen.plugins, objectKinds: meta.appliesWhen.objectKinds,
-      goals: meta.appliesWhen.goals, fromMs: meta.appliesWhen.fromMs, untilMs: meta.appliesWhen.untilMs },
+      objects: meta.appliesWhen.objects, goals: meta.appliesWhen.goals, fromMs: meta.appliesWhen.fromMs, untilMs: meta.appliesWhen.untilMs },
     paused: entry.paused !== undefined, disabled: entry.disabled !== undefined, tombstoned: entry.tombstoned ?? false,
     identityKnown: !entry.tombstoned || deletedIdentity !== undefined } as MemoryAccessTarget;
 }

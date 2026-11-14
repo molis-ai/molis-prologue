@@ -1,6 +1,6 @@
 import { isPrologueError, mintRef, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget, type MemoryAccess, type MemoryAccessRequest } from "./access.js";
-import { checkMemoryCancellation, type MemoryChange, type MemoryEntry, type MemoryMeta, type MemoryMutationOptions, type MemoryScope, type StoredMemory } from "./memory-record.js";
+import { appendMemoryRevision, checkMemoryCancellation, type MemoryChange, type MemoryEntry, type MemoryMeta, type MemoryMutationOptions, type MemoryScope, type StoredMemory } from "./memory-record.js";
 import type { CandidateDecisionReceipt } from "./candidate-records.js";
 import { MemoryRecords, type Held } from "./memory-storage.js";
 
@@ -88,12 +88,23 @@ export class MemoryDecisionReconciliation {
         ...(classification === undefined ? {} : { classification }), ...(sessionRef === undefined ? {} : { sessionRef }),
       } : undefined);
       const creationInput = found === undefined ? undefined : this.records.creations.get(ref.id);
+      const historyUpdate = found === undefined || entry.tombstoned ? undefined
+        : appendMemoryRevision(found, this.access.management.limits.maxRevisionsPerEntry);
       try {
         const at = await this.records.save(entry, { expectedAt: found?.at ?? 0, ...(options.signal === undefined ? {} : { signal: options.signal }), beforeCommit: guard,
           lastOperation: operation, ...(deletedIdentity === undefined ? {} : { deletedIdentity }),
+          ...(historyUpdate?.revisions === undefined ? {} : { revisions: historyUpdate.revisions }),
+          ...(historyUpdate?.prunedThroughVersion === undefined ? {} : { prunedThroughVersion: historyUpdate.prunedThroughVersion }),
           ...(creationInput === undefined ? {} : { creationInput }) });
         this.records.assertRestorable({ id: ref.id, version: entry.version }, at ?? 0);
-        this.records.held.set(ref.id, { entry, ...(at === undefined ? {} : { at }), lastOperation: operation, ...(deletedIdentity === undefined ? {} : { deletedIdentity }) });
+        this.records.held.set(ref.id, {
+          entry,
+          ...(at === undefined ? {} : { at }),
+          lastOperation: operation,
+          ...(deletedIdentity === undefined ? {} : { deletedIdentity }),
+          ...(historyUpdate?.revisions === undefined ? {} : { revisions: historyUpdate.revisions }),
+          ...(historyUpdate?.prunedThroughVersion === undefined ? {} : { prunedThroughVersion: historyUpdate.prunedThroughVersion }),
+        });
         return { futureCommit: "blocked", pastCommit: "not-committed", target: { ref, observedVersion: entry.version, state: entry.tombstoned ? "cleared" : "present" } };
       } catch (error) {
         if (isPrologueError(error) && ["MEMORY_SCOPE_DENIED", "RUNTIME_MODULE_UNAVAILABLE"].includes(error.code)) throw error;

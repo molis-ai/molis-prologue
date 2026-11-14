@@ -1,11 +1,12 @@
-import { createPrologueError,fingerprintText,isPrologueError,type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError,fingerprintText,isPrologueError,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget,memoryReadAccessTarget,type MemoryAccess,type MemoryAccessTarget,type MemoryReadAccessRequest } from "./access.js";
 import {
 type MemoryEntry,
-type MemoryScope,checkMemoryCancellation,freezeMemoryValue
+type MemoryHistory,
+type MemoryScope,checkMemoryCancellation,freezeMemoryValue,historyFromHeld
 } from "./memory-record.js";
 import { MemoryRecords } from "./memory-storage.js";
-import type { MemoryContextItem,MemoryListScopesInput,MemoryReadOptions,RecallQuery,ScopePreview } from "./memory.js";
+import type { MemoryContextItem,MemoryHistoryOptions,MemoryListScopesInput,MemoryReadOptions,RecallQuery,ScopePreview } from "./memory.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import type { MemoryReadMode } from "./policy.js";
 import { MemoryRecall, type MemoryContextSelection } from "./memory-recall.js";
@@ -14,6 +15,23 @@ import { MemoryRecall, type MemoryContextSelection } from "./memory-recall.js";
 export interface MemoryReadSnapshot {
   readonly target: MemoryAccessTarget;
   readonly readMode: MemoryReadMode;
+}
+
+function parseHistoryReadOptions(
+  ref: ExactRef<"memory">,
+  options: MemoryHistoryOptions,
+  contentLimits: MemoryAccess["contentLimits"],
+): { readonly ref: ExactRef<"memory">; readonly fixed: MemoryHistoryOptions } {
+  ref = validateExactRef(snapshotMemoryContent(ref, contentLimits), "memory");
+  if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory history read needs its canonical reference.");
+  const fixed = snapshotMemoryContent(memoryDataFields(options, 3), contentLimits, { signal: true });
+  if (Object.keys(fixed).some((key) => !["scope", "owner", "signal"].includes(key))
+    || ((fixed.scope !== undefined) !== (fixed.owner !== undefined))
+    || (fixed.scope !== undefined && (!["user", "app", "character", "session", "project"].includes(fixed.scope)
+      || typeof fixed.owner !== "string" || !fixed.owner.trim()))) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory history read needs a valid scope and owner when scoped.");
+  }
+  return { ref, fixed };
 }
 
 /** Authorizes persisted reads and prepares data-only context items. */
@@ -43,6 +61,27 @@ export class MemoryReads {
   };
     async get(ref: ExactRef<"memory">, options: MemoryReadOptions = {}): Promise<MemoryEntry | undefined> {
       return this.read(ref, options);
+    }
+
+    async history(ref: ExactRef<"memory">, options: MemoryHistoryOptions = {}): Promise<MemoryHistory | undefined> {
+      this.access.assertManagement();
+      const parsed = parseHistoryReadOptions(ref, options, this.access.contentLimits);
+      const load = async () => parsed.fixed.scope !== undefined && parsed.fixed.owner !== undefined
+        ? (await this.records.readScoped(parsed.ref, { scope: parsed.fixed.scope, owner: parsed.fixed.owner }, parsed.fixed.signal === undefined ? {} : { signal: parsed.fixed.signal })).held
+        : this.records.reread(parsed.ref);
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        checkMemoryCancellation(parsed.fixed.signal);
+        const found = await load();
+        if (found === undefined || found.entry.tombstoned) return undefined;
+        await this.access.check({ action: "manage-read", target: memoryAccessTarget(found.entry) });
+        const current = await load();
+        if (current?.entry.version === found.entry.version) {
+          await this.access.check({ action: "manage-read", target: memoryAccessTarget(current.entry) });
+          this.records.assertCurrent([{ id: current.entry.ref.id, version: current.entry.version }]);
+          return historyFromHeld(current);
+        }
+      }
+      throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its history was authorized.");
     }
 
     private async authorizeResult(entries: readonly MemoryEntry[], options: MemoryReadOptions, recall = false): Promise<void> {

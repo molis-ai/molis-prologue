@@ -12,7 +12,12 @@ import { bound } from "./support/bound.js";
 const APP = { appId: "prologue.memory-run-facts", appVersion: "1.0.0" };
 const OWNER = { scope: "project", owner: "facts-project" } as const;
 const OTHER = { scope: "app", owner: APP.appId } as const;
-const FACTS = { plugins: ["coding"], objectKinds: ["code"], goals: ["ship"] };
+const FACTS = {
+  plugins: ["coding"],
+  objectKinds: ["code"],
+  goals: ["ship"],
+  objects: [{ plugin: "molis.goals", kind: "goal", id: "ship" }],
+};
 const settled = (run: Run) => new Promise<ModelEvent>((resolve) => run.subscribe((event) => {
   if (isTerminalEventType(event.type)) resolve(event);
 }));
@@ -52,6 +57,7 @@ async function fixture(dispatch: boolean | "forged" = false, childRecall = true)
   for (const [name, appliesWhen] of [
     ["matching", FACTS], ["wrong-plugin", { plugins: ["mail"] }],
     ["wrong-object", { objectKinds: ["message"] }], ["wrong-goal", { goals: ["later"] }],
+    ["wrong-associated-object", { objects: [{ plugin: "molis.goals", kind: "goal", id: "other-goal" }] }],
   ] as const) await runtime.memory.write({ ...OWNER, text: `amber ${name} convention`, origin: "person", meta: { appliesWhen } });
   await runtime.memory.write({ ...OTHER, text: "amber outside parent scope", origin: "person", meta: { appliesWhen: FACTS } });
   const character = runtime.characters.create({ id: "parent", version: 1, name: "Parent", role: "Read conventions",
@@ -91,9 +97,14 @@ it("binds App facts to the actual Run query and final HTTP authorization", async
 it("snapshots before asynchronous start and persists the same facts in the original start receipt", async () => {
   const f = await fixture();
   try {
-    const facts = { plugins: ["coding"], objectKinds: ["code"], goals: ["ship"] };
+    const facts = {
+      plugins: ["coding"],
+      objectKinds: ["code"],
+      goals: ["ship"],
+      objects: [{ plugin: "molis.goals", kind: "goal", id: "ship" }],
+    };
     const starting = f.start(facts, { key: "frozen-facts" });
-    facts.plugins[0] = "mail"; facts.objectKinds.push("message"); facts.goals[0] = "later";
+    facts.plugins[0] = "mail"; facts.objectKinds.push("message"); facts.goals[0] = "later"; facts.objects[0]!.id = "mutated";
     await settled((await starting).run);
     expect(memories(f.requests[0]!)).toEqual(["amber matching convention"]);
     const first = await f.runtime.findAgentStart("frozen-facts");
@@ -120,8 +131,13 @@ it("keeps query-supplied facts out of the trusted binding", async () => {
 it.each([[true, true], [false, true], [true, false]])("children intersect the frozen parent facts and both read ceilings (%s, %s)", async (recall, childRecall) => {
   const f = await fixture(true, childRecall);
   try {
-    const facts = { plugins: ["coding"], objectKinds: ["code"], goals: ["ship"] };
-    const started = await f.start(facts, { recall }); facts.plugins[0] = "mail";
+    const facts = {
+      plugins: ["coding"],
+      objectKinds: ["code"],
+      goals: ["ship"],
+      objects: [{ plugin: "molis.goals", kind: "goal", id: "ship" }],
+    };
+    const started = await f.start(facts, { recall }); facts.plugins[0] = "mail"; facts.objects[0]!.id = "mutated";
     expect((await settled(started.run)).type).toBe("completed");
     expect(f.requests).toHaveLength(3);
     expect(memories(f.requests[1]!)).toEqual(recall && childRecall ? ["amber matching convention"] : []);

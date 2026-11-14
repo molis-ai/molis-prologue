@@ -4,7 +4,7 @@ import type { MemoryClassification } from "./policy.js";
 import { assertStoredBusinessIdentity } from "./business-key.js";
 
 /** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
-export const MEMORY_ROW_SHAPE = 8;
+export const MEMORY_ROW_SHAPE = 9;
 
 /**
  * 一条记忆能被谁看见。
@@ -15,6 +15,13 @@ export const MEMORY_ROW_SHAPE = 8;
  * 不因为是同一个人、同一个角色就互相召回——不是给个人记忆贴一张项目标签。
  */
 export type MemoryScope = "user" | "app" | "character" | "session" | "project";
+
+/** 通用对象适用条件引用（插件、对象种类与对象标识）。 */
+export interface MemoryObjectRef {
+  readonly plugin: string;
+  readonly kind: string;
+  readonly id: string;
+}
 
 /**
  * App 记在条目上的**有界**结构化信息：是什么、什么时候用、凭什么、谁批准的、什么时候到期。
@@ -36,6 +43,7 @@ export interface MemoryMeta {
   readonly appliesWhen?: {
     readonly plugins?: readonly string[];
     readonly objectKinds?: readonly string[];
+    readonly objects?: readonly MemoryObjectRef[];
     readonly goals?: readonly string[];
     readonly task?: string;
     readonly fromMs?: number;
@@ -106,7 +114,38 @@ export type MemoryInput = MemoryAppendInput | MemoryKeyCreateInput | MemoryKeyRe
 export interface MemoryMutationOptions {
   readonly expectedVersion: number;
   readonly operationId: string;
+  readonly note?: string;
   readonly signal?: AbortSignal;
+}
+
+/** 恢复到保留窗口内的指定历史版本。 */
+export interface MemoryRestoreOptions extends MemoryMutationOptions {
+  readonly version: number;
+}
+
+/** 单条记忆在保留窗口内的一份版本快照。 */
+export interface MemoryRevision {
+  readonly version: number;
+  readonly text: string;
+  readonly origin: string;
+  readonly tags: readonly string[];
+  readonly meta: MemoryMeta;
+  readonly paused?: { readonly reason: string; readonly atMs: number };
+  readonly disabled?: MemoryEntry["disabled"];
+  readonly supersedes?: MemoryEntry["supersedes"];
+  readonly updatedAtMs: number;
+  readonly note?: string;
+}
+
+/** 单条记忆的有界版本历史与裁剪水位。 */
+export interface MemoryHistory {
+  readonly ref: ExactRef<"memory">;
+  readonly scope: MemoryScope;
+  readonly owner: string;
+  readonly key?: MemoryBusinessKey;
+  readonly currentVersion: number;
+  readonly prunedThroughVersion: number;
+  readonly revisions: readonly MemoryRevision[];
 }
 
 /** A fixed deletion locator; it never grants access or changes the observed version. */
@@ -138,6 +177,7 @@ export type MemoryCommand =
     | { readonly kind: "replace"; readonly change: MemoryChange; readonly tags: readonly string[] }
     | { readonly kind: "setMeta"; readonly meta: MemoryMeta }
     | { readonly kind: "renew"; readonly expiresAtMs: number }
+    | { readonly kind: "restore"; readonly version: number; readonly note?: string }
     | { readonly kind: "pause" | "disable"; readonly reason: string }
     | { readonly kind: "resume" | "remove" | "purge" };
 
@@ -250,13 +290,18 @@ export interface StoredMemory {
   readonly disabled?: MemoryEntry["disabled"];
   readonly createdAtMs?: number;
   readonly updatedAtMs?: number;
+  readonly note?: string;
+  /** 保留窗口内的历史版本（不含当前版本）；墓碑不保留任何历史版本。 */
+  readonly revisions?: readonly MemoryRevision[];
+  /** 已裁剪掉的最大版本号；大于零时落盘。 */
+  readonly prunedThroughVersion?: number;
   /** 首次创建的输入，后续更新仍保留；只在加密正文里，不进入公开条目。 */
   readonly creationInput?: string;
   /** 只保留最后操作；删除时换成无正文的删除命令。 */
   readonly lastOperation?: {
     readonly id: string;
     readonly expectedVersion: number;
-    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "renew" | "remove" | "purge" | "cancelCandidate";
+    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "renew" | "restore" | "remove" | "purge" | "cancelCandidate";
     readonly input: string;
     /** Pause and disable only: whether the entry was already paused or disabled, so a replay asks the Authority its first question. */
     readonly before?: { readonly paused: boolean; readonly disabled: boolean };
@@ -285,7 +330,8 @@ export function freezeOwnedMemoryValue<T>(value: T): T {
 /** 一次按范围删除的预览。**先看见再确认。** */
 export function assertMemoryMutation(options: MemoryMutationOptions): void {
   if (options === undefined || !Number.isSafeInteger(options.expectedVersion) || options.expectedVersion < 1
-    || typeof options.operationId !== "string" || options.operationId.trim().length === 0) {
+    || typeof options.operationId !== "string" || options.operationId.trim().length === 0
+    || (options.note !== undefined && (typeof options.note !== "string" || !options.note.trim() || options.note.length > MEMORY_META_LIMITS.maxShortText))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory mutation needs its observed version and a nonempty operation ID.");
   }
 }
@@ -294,6 +340,10 @@ export function assertMemoryMutation(options: MemoryMutationOptions): void {
 export function assertMemoryCommand(command: MemoryCommand, renewalAllowed: boolean): void {
   if (command.kind === "renew" && (!renewalAllowed || !Number.isSafeInteger(command.expiresAtMs) || command.expiresAtMs < 0)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "Renewal needs an explicit absolute expiry and a management save.");
+  }
+  if (command.kind === "restore" && (!renewalAllowed || !Number.isSafeInteger(command.version) || command.version < 1
+    || (command.note !== undefined && (typeof command.note !== "string" || !command.note.trim() || command.note.length > MEMORY_META_LIMITS.maxShortText)))) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "Restore needs a positive target version and a management save.");
   }
   if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
   if ((command.kind === "pause" || command.kind === "disable") && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
@@ -363,10 +413,22 @@ export function assertMemoryMeta(meta: MemoryMeta): void {
     const when = meta.appliesWhen;
     if (when === null || typeof when !== "object" || Array.isArray(when)) fail("appliesWhen must be an object.");
     for (const key of Object.keys(when)) {
-      if (!["plugins", "objectKinds", "goals", "task", "fromMs", "untilMs"].includes(key)) fail(`appliesWhen.${key} is not a field.`);
+      if (!["plugins", "objectKinds", "objects", "goals", "task", "fromMs", "untilMs"].includes(key)) fail(`appliesWhen.${key} is not a field.`);
     }
     list(when.plugins, "appliesWhen.plugins");
     list(when.objectKinds, "appliesWhen.objectKinds");
+    if (when.objects !== undefined) {
+      if (!Array.isArray(when.objects) || when.objects.length > MEMORY_META_LIMITS.maxListItems) {
+        fail(`appliesWhen.objects must be at most ${MEMORY_META_LIMITS.maxListItems} object references.`);
+      }
+      for (const item of when.objects) {
+        if (item === null || typeof item !== "object" || Array.isArray(item)
+          || Object.keys(item).some((key) => !["plugin", "kind", "id"].includes(key))
+          || [item.plugin, item.kind, item.id].some((part) => typeof part !== "string" || !part.trim() || part.length > MEMORY_META_LIMITS.maxShortText)) {
+          fail("each appliesWhen.objects item needs nonempty plugin, kind, and id.");
+        }
+      }
+    }
     list(when.goals, "appliesWhen.goals");
     short(when.task, "appliesWhen.task");
     time(when.fromMs, "appliesWhen.fromMs");
@@ -437,12 +499,14 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
     || (row.createdAtMs !== undefined && !Number.isFinite(row.createdAtMs))
     || (row.updatedAtMs !== undefined && !Number.isFinite(row.updatedAtMs))
     || (row.disabled !== undefined && (stored.shape < 6 || row.paused !== undefined))
-    || (row.tombstoned && (row.paused !== undefined || row.disabled !== undefined))
+    || (row.tombstoned && (row.paused !== undefined || row.disabled !== undefined || row.revisions !== undefined || row.prunedThroughVersion !== undefined || row.note !== undefined))
+    || (row.note !== undefined && (typeof row.note !== "string" || !row.note.trim() || row.note.length > MEMORY_META_LIMITS.maxShortText))
     || [row.paused, row.disabled].some((state) => state !== undefined && (typeof state?.reason !== "string"
       || !state.reason.trim() || state.reason.length > 200 || !Number.isFinite(state.atMs)))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory does not match its identity or shape.");
   }
   if (row.meta !== undefined) assertMemoryMeta(row.meta);
+  assertStoredRevisions(row);
   if (row.deletedIdentity !== undefined) {
     if (!row.tombstoned || Object.keys(row.deletedIdentity).some((key) => !["namespace", "kind", "classification", "sessionRef"].includes(key))) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory has an invalid deleted identity.");
@@ -452,8 +516,9 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
   const op = row.lastOperation;
   if (op !== undefined && (typeof op?.id !== "string" || !op.id.trim() || !Number.isSafeInteger(op.expectedVersion)
     || op.expectedVersion < (["create", "cancelCandidate"].includes(op.kind) ? 0 : 1) || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
-    || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "renew", "remove", "purge", "cancelCandidate"].includes(op.kind)
+    || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "renew", "restore", "remove", "purge", "cancelCandidate"].includes(op.kind)
     || (op.kind === "renew" && (stored.shape < 8 || row.tombstoned))
+    || (op.kind === "restore" && (stored.shape < 9 || row.tombstoned))
     || (op.kind === "disable" && stored.shape < 6)
     || (op.kind === "cancelCandidate" && (stored.shape < 7 || (op.expectedVersion === 0 && !row.tombstoned)))
     || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined || stored.shape < 5))
@@ -469,6 +534,16 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
       || command.kind !== "renew" || !Number.isSafeInteger(command.expiresAtMs) || (command.expiresAtMs as number) < 0
       || command.expiresAtMs !== row.meta?.expiresAtMs) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored renewal does not match its expiry.");
+    }
+  }
+  if (op?.kind === "restore") {
+    let command: { kind?: unknown; version?: unknown; note?: unknown } | null;
+    try { command = JSON.parse(op.input); } catch { command = null; }
+    if (command === null || typeof command !== "object" || Object.keys(command).some(key => !["kind", "version", "note"].includes(key))
+      || command.kind !== "restore" || !Number.isSafeInteger(command.version) || (command.version as number) < 1
+      || (command.version as number) >= row.version
+      || (command.note !== undefined && (typeof command.note !== "string" || !command.note.trim() || command.note.length > MEMORY_META_LIMITS.maxShortText))) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored restore operation is invalid.");
     }
   }
   if (op?.kind === "cancelCandidate") assertCancellationIdentity(row, op);
@@ -512,6 +587,9 @@ export interface MemoryRecordCondition {
   readonly creationInput?: string;
   readonly lastOperation?: StoredMemory["lastOperation"];
   readonly deletedIdentity?: MemoryDeletedIdentity;
+  readonly revisions?: readonly MemoryRevision[];
+  readonly prunedThroughVersion?: number;
+  readonly note?: string;
   readonly beforeCommit?: () => Promise<void | (() => void)>;
 }
 
@@ -524,10 +602,113 @@ export function serializeMemoryEntry(entry: MemoryEntry, condition: MemoryRecord
     ...(entry.paused === undefined ? {} : { paused: entry.paused }),
     ...(entry.disabled === undefined ? {} : { disabled: entry.disabled }),
     createdAtMs: entry.createdAtMs, updatedAtMs: entry.updatedAtMs,
+    ...(condition.note === undefined ? {} : { note: condition.note }),
+    ...(condition.revisions === undefined || condition.revisions.length === 0 ? {} : { revisions: condition.revisions }),
+    ...(condition.prunedThroughVersion === undefined || condition.prunedThroughVersion === 0 ? {} : { prunedThroughVersion: condition.prunedThroughVersion }),
     ...(condition.creationInput === undefined ? {} : { creationInput: condition.creationInput }),
     ...(condition.lastOperation === undefined ? {} : { lastOperation: condition.lastOperation }),
     ...(condition.deletedIdentity === undefined ? {} : { deletedIdentity: condition.deletedIdentity }),
   };
+}
+
+function assertStoredRevisions(row: StoredMemory): void {
+  const invalid = (): never => {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid revision history.");
+  };
+  if (row.revisions !== undefined) {
+    if (!Array.isArray(row.revisions) || row.revisions.length === 0 || row.revisions.length >= row.version) invalid();
+    const startVersion = row.version - row.revisions.length;
+    for (const [index, rev] of row.revisions.entries()) {
+      if (rev === null || typeof rev !== "object" || Array.isArray(rev)
+        || Object.keys(rev).some((key) => !["version", "text", "origin", "tags", "meta", "paused", "disabled", "supersedes", "updatedAtMs", "note"].includes(key))
+        || rev.version !== startVersion + index
+        || typeof rev.text !== "string" || !rev.text.trim()
+        || typeof rev.origin !== "string" || !rev.origin.trim()
+        || !Array.isArray(rev.tags) || rev.tags.some((tag: unknown) => typeof tag !== "string")
+        || rev.meta === null || typeof rev.meta !== "object" || Array.isArray(rev.meta)
+        || !Number.isFinite(rev.updatedAtMs)
+        || (rev.paused !== undefined && rev.disabled !== undefined)
+        || [rev.paused, rev.disabled].some((state) => state !== undefined && (typeof state?.reason !== "string"
+          || !state.reason.trim() || state.reason.length > 200 || !Number.isFinite(state.atMs)))
+        || (rev.note !== undefined && (typeof rev.note !== "string" || !rev.note.trim() || rev.note.length > MEMORY_META_LIMITS.maxShortText))) {
+        invalid();
+      }
+      if (rev.supersedes !== undefined) {
+        try {
+          if (validateExactRef(rev.supersedes.ref, "memory").revision !== 1
+            || !Number.isSafeInteger(rev.supersedes.version) || rev.supersedes.version < 1) invalid();
+        } catch { invalid(); }
+      }
+      assertMemoryMeta(rev.meta);
+    }
+    if (startVersion > 1 && row.prunedThroughVersion !== startVersion - 1) invalid();
+  }
+  if (row.prunedThroughVersion !== undefined) {
+    const expectedPruned = row.revisions?.[0] !== undefined ? row.revisions[0].version - 1 : row.version - 1;
+    if (!Number.isSafeInteger(row.prunedThroughVersion) || row.prunedThroughVersion < 1
+      || row.prunedThroughVersion >= row.version || row.prunedThroughVersion !== expectedPruned) {
+      invalid();
+    }
+  }
+}
+
+export function revisionFromEntry(entry: MemoryEntry, note?: string): MemoryRevision {
+  return freezeMemoryValue({
+    version: entry.version,
+    text: entry.text,
+    origin: entry.origin,
+    tags: [...entry.tags],
+    meta: { ...entry.meta },
+    ...(entry.paused === undefined ? {} : { paused: entry.paused }),
+    ...(entry.disabled === undefined ? {} : { disabled: entry.disabled }),
+    ...(entry.supersedes === undefined ? {} : { supersedes: entry.supersedes }),
+    updatedAtMs: entry.updatedAtMs,
+    ...(note === undefined ? {} : { note }),
+  });
+}
+
+export function appendMemoryRevision(
+  previous: {
+    readonly entry: MemoryEntry;
+    readonly revisions?: readonly MemoryRevision[];
+    readonly prunedThroughVersion?: number;
+    readonly note?: string;
+  },
+  maxRevisionsPerEntry: number,
+): { readonly revisions?: readonly MemoryRevision[]; readonly prunedThroughVersion?: number } {
+  const maxPrior = Math.max(0, maxRevisionsPerEntry - 1);
+  if (maxPrior === 0) {
+    return {
+      ...(previous.entry.version > 0 ? { prunedThroughVersion: previous.entry.version } : {}),
+    };
+  }
+  const combined = [...(previous.revisions ?? []), revisionFromEntry(previous.entry, previous.note)];
+  const kept = combined.length > maxPrior ? combined.slice(combined.length - maxPrior) : combined;
+  const prunedThroughVersion = kept[0]!.version - 1;
+  return {
+    ...(kept.length === 0 ? {} : { revisions: Object.freeze(kept) }),
+    ...(prunedThroughVersion === 0 ? {} : { prunedThroughVersion }),
+  };
+}
+
+export function historyFromHeld(held: {
+  readonly entry: MemoryEntry;
+  readonly revisions?: readonly MemoryRevision[];
+  readonly prunedThroughVersion?: number;
+  readonly note?: string;
+}): MemoryHistory {
+  const prior = held.revisions ?? [];
+  const prunedThroughVersion = held.prunedThroughVersion
+    ?? (prior[0] !== undefined ? prior[0].version - 1 : held.entry.version - 1);
+  return freezeMemoryValue({
+    ref: held.entry.ref,
+    scope: held.entry.scope,
+    owner: held.entry.owner,
+    ...(held.entry.key === undefined ? {} : { key: held.entry.key }),
+    currentVersion: held.entry.version,
+    prunedThroughVersion,
+    revisions: [...prior, revisionFromEntry(held.entry, held.note)],
+  });
 }
 
 export function assertMemoryChange(change: MemoryChange, previousMeta?: MemoryMeta): void {

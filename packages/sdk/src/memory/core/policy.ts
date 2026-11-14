@@ -103,6 +103,7 @@ export interface MemoryPolicyLimits extends MemoryContentLimits {
   readonly maxPageItems: number;
   readonly maxScanRecords: number;
   readonly maxBatchItems: number;
+  readonly maxRevisionsPerEntry: number;
 }
 export interface MemoryPolicyConfig {
   readonly version: number;
@@ -151,7 +152,7 @@ export interface CompiledMemoryPolicy {
   readonly taxonomy: MemoryTaxonomy;
   readonly contentLimits: MemoryContentLimits;
   readonly formationLimits: MemoryFormationLimits;
-  readonly managementLimits: Pick<MemoryPolicyLimits, "maxPageItems" | "maxScanRecords" | "maxBatchItems">;
+  readonly managementLimits: Pick<MemoryPolicyLimits, "maxPageItems" | "maxScanRecords" | "maxBatchItems" | "maxRevisionsPerEntry">;
   /** Defaults apply to new writes only. Existing unknown/unclassified data is not silently adopted. */
   validateClassification(input: MemoryClassificationInput, purpose?: "write" | "existing"): ClassifiedMemory;
   /** Caller binds consumer/currentScene and rechecks live grants before use/commit. This is not authentication. */
@@ -172,13 +173,14 @@ export interface MemoryReadPlan {
   readonly budgets: Pick<MemoryPolicyBudgets, "maxScanned" | "maxCandidates" | "maxItems" | "maxChars" | "timeoutMs">;
 }
 
+export const DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY = 20;
 export const DEFAULT_MEMORY_POLICY_BUDGETS: MemoryPolicyBudgets = Object.freeze({
   maxCandidates: 100, maxScanned: 1000, maxItems: 8, budgetTokens: 2048, maxChars: 32768, timeoutMs: 10000,
 });
 export const DEFAULT_MEMORY_POLICY_LIMITS: MemoryPolicyLimits = Object.freeze({
   ...DEFAULT_MEMORY_CONTENT_LIMITS,
   maxExtraDimensions: 8, maxValuesPerDimension: 128, maxValuesPerMemory: 20, maxRows: 128,
-  maxPageItems: 100, maxScanRecords: 1000, maxBatchItems: 100,
+  maxPageItems: 100, maxScanRecords: 1000, maxBatchItems: 100, maxRevisionsPerEntry: DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY,
 });
 export const DEFAULT_MEMORY_PRESET: MemoryPreset = "manual";
 /** An App must still supply its own taxonomy and explicit matrix grants. */
@@ -742,7 +744,8 @@ export function compileMemoryPolicy(input: MemoryPolicyConfig, requestedAssembly
       maxContentDepth: definition.limits.maxContentDepth, maxContentNodes: definition.limits.maxContentNodes }),
     formationLimits: Object.freeze({ ...DEFAULT_MEMORY_FORMATION_LIMITS, ...definition.config.formation }),
     managementLimits: Object.freeze({ maxPageItems: definition.limits.maxPageItems,
-      maxScanRecords: definition.limits.maxScanRecords, maxBatchItems: definition.limits.maxBatchItems }),
+      maxScanRecords: definition.limits.maxScanRecords, maxBatchItems: definition.limits.maxBatchItems,
+      maxRevisionsPerEntry: definition.limits.maxRevisionsPerEntry }),
     validateClassification: (value: MemoryClassificationInput, purpose?: "write" | "existing") => validateClassification(definition, value, purpose),
     readPlan: (context: Parameters<CompiledMemoryPolicy["readPlan"]>[0]) => planRead(matrix, context),
     resolveUnclassifiedRead: (context: Parameters<CompiledMemoryPolicy["resolveUnclassifiedRead"]>[0]) => resolveUnclassifiedRead(matrix, context),

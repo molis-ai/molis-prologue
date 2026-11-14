@@ -1,5 +1,20 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+## MEM-10 / MEM-11 / MEM-19：单条有界版本、恢复与版本化导出导入 v2（2026-11-14）
+
+**本刀合同。** 消费 App（Molis Work 第 31 批）落齐 Memory P1 单条版本恢复、结构化导出导入 v2、单写主人收口与通用关联对象条件。
+
+1. **有界历史与指定版本恢复（MEM-10、MEM-19）：**
+   - 正式记忆记录本身是历史正文的唯一写主人（shape 9）：每次领域版本推进（`update`、`setMeta`、业务 key `replace`、候选 `settleInto`、`renew`、`restore`）在单条加密记录内保留有界历史快照 `revisions` 并推进 `prunedThroughVersion`；窗口上限由 `config.memory.maxRevisionsPerEntry`（或 `config.memory.limits.maxRevisionsPerEntry`，默认 `DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY = 20`）控制。
+   - `memory.history(ref, options?)` 在 `management` 用途与当前 `manage-read` 授权下返回 `{ ref, scope, owner, key?, currentVersion, prunedThroughVersion, revisions }`。
+   - `memory.restore(ref, { version, expectedVersion, operationId, note?, signal? })`（及批量 `preview` / `mutateBatch` 的 `restore` 动作）在当前管理与保存授权、版本 CAS 下将正文/出处/标签/元数据恢复到保留窗口内的指定版本并生成新领域版本，保留当前 `paused` / `disabled` 状态；已裁剪版本（`version <= prunedThroughVersion`）明确报 `MEMORY_REVISION_PRUNED`，不存在版本报 `MEMORY_NOT_FOUND`。
+   - `remove`（墓碑）与 `purge` 清空 `revisions` 与 `prunedThroughVersion`，不残留历史正文。
+2. **版本化导出与有界批量导入 v2（MEM-11）：**
+   - `MEMORY_EXPORT_VERSION = 2`：每条导出项携带 `key`、脱敏后的结构化 `meta`（含 `classification`、`namespace`、`kind`、`source`、`basis`、`appliesWhen`、`evidence`；不含跨机无效的 `sessionRef` 与旧 `appliesWhen.goals`）及 `state`（`active` / `paused` / `disabled` 及其脱敏原因）。
+   - `assertPackageUsable` 与 `importMemories` 只接受 `version: 2`，未知版本（含 v1）整包拒绝，零兼容读取；写前统一检查 `maxEntries`（或 `limits.maxEntries`）与全量内容门，超界或任意条目不合法时零写入。
+3. **通用关联对象条件（`appliesWhen.objects` / `facts.objects`）：**
+   - `MemoryMeta["appliesWhen"]` 与 `MemoryCallerContext["facts"]`（含 `AgentStartInput.memory.facts`）支持通用对象引用 `objects?: readonly { plugin: string; kind: string; id: string }[]`，在唯一访问门按结构求交匹配。
+
 当前交接（2026-11-07）：按用户要求，将现有已验证增量保存为本地提交，结束本轮继续实现和测量。暖读组合的工程结果见文末；性能与完整 V0 未验收。未完成事项统一转入消费仓 Molis Work `specs/BACKLOG.md` 的 BL-1054～BL-1060，跨仓依赖和原完成门保留，不因入 backlog 变成已完成或自动降为后续版本。下文“未提交”等均为对应日期的历史记录；本次授权仅解除本地提交限制，不包含推送、正式换包、Full/180、新采样、付费或真实 Home 操作。
 
 ## MEM-40 冷恢复的归属覆盖与固定 Session 选择

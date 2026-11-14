@@ -84,7 +84,7 @@ it("adopts without defaults, reopens and uses the original formal metadata throu
     expect(await a.reader.toContextItems(result, 500)).toMatchObject([{ ref: ref(), text: TEXT, version: 3 }]);
   }
   const row = await a.runtime.store.get({ kind: "memories", id: "owner.app-" + APP.appId + ".old.v1" });
-  expect(row?.metadata.shape).toBe(8);
+  expect(row?.metadata.shape).toBe(9);
   const value = JSON.parse(new TextDecoder().decode(await a.runtime.store.readSecure({ kind: "memories", id: row!.id })));
   expect(value).toEqual(old());
 });

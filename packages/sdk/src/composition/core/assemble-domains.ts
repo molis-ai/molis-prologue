@@ -75,21 +75,24 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
   } });
   const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory) => {
-    const { extraction, modelOrigin: _modelOrigin, ...policyConfig } = config;
+    const { extraction, modelOrigin: _modelOrigin, maxRevisionsPerEntry, ...policyConfig } = config;
     if (extraction) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy memory extraction is unavailable.");
     if (policyConfig.taxonomy === undefined && (policyConfig.version !== undefined || policyConfig.matrix !== undefined
       || policyConfig.budgets !== undefined || policyConfig.limits !== undefined || policyConfig.keyDomains !== undefined || policyConfig.formation !== undefined
       || (policyConfig.preset !== undefined && !["manual", "off"].includes(policyConfig.preset)))) {
       throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory policy needs an App taxonomy and versioned matrix.");
     }
-    const policy = policyConfig.taxonomy === undefined ? undefined : compileMemoryPolicy(policyConfig as MemoryPolicyConfig, {
+    const policy = policyConfig.taxonomy === undefined ? undefined : compileMemoryPolicy({
+      ...(policyConfig as MemoryPolicyConfig),
+      limits: { maxRevisionsPerEntry, ...policyConfig.limits },
+    }, {
       appId: identity.app.appId, extractorAvailable: extractor !== undefined,
       promotionAvailable: promotion !== undefined, undoAvailable: promotion !== undefined,
       recallAlgorithms: ["keyword", ...(input.vectorRecall === undefined ? [] : ["vector"]), ...(recaller === undefined ? [] : [recaller.algorithm])],
       enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
     });
     const access = createMemoryAccess({
-      appId: identity.app.appId, now,
+      appId: identity.app.appId, now, maxRevisionsPerEntry,
       ...(context === undefined ? {} : { context }),
       ...(input.memoryAuthority === undefined ? {} : { authority: input.memoryAuthority }),
       ...(policy === undefined ? {} : { policy }),

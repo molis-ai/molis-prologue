@@ -196,3 +196,7 @@ Memory 拥有候选、读取窗口、最终 canonical/当前授权和成本，Co
 每次 list/refresh 固定实际送往 Host 的 Held/proof 配对；当前仍为该 Held 且当前性检查通过时，另一查询淘汰缓存后重新认证相同字节、更新未来查询的 proof，不使本次已认证结果误报冲突。严格冷读完整解码后只在所有领域字段、持久时间、删除身份、原操作和创建输入均相同时保留原 Held；真实变化仍换值或拒绝，不以相同版本号代替完整比较。
 
 `runtime.memory.listScopes` 读取固定的多个 scope 的完整获准集合，返回前对整个集合做当前授权；`memory.modelOrigin` 只改模型看到的来源标签，不改存储来源与版本。
+
+## 单条有界历史、恢复与导出导入 v2
+
+正式记忆记录（shape 9）在单条加密体中维护有界历史快照与 `prunedThroughVersion`，窗口上限由 `config.memory.maxRevisionsPerEntry`（或 `config.memory.limits.maxRevisionsPerEntry`，默认 20）配置。`memory.history` 仅限获准管理读取；`memory.restore`（及批量 `restore`）恢复保留窗口内的指定历史版本并推进领域版本，保留当前 `paused` / `disabled` 状态，已裁剪版本明确报 `MEMORY_REVISION_PRUNED`，`remove` / `purge` 清空全部历史正文。`MEMORY_EXPORT_VERSION = 2` 导出并导入 `key`、脱敏 `meta`（含通用对象关联 `appliesWhen.objects`，不含 `sessionRef` 与 `goals`）及 `state`，未知版本（含 v1）整包拒绝。详见[本刀短合同](../../../../docs/slices/memory-strategy.md#mem-10--mem-11--mem-19单条有界版本恢复与版本化导出导入-v22026-11-14)。

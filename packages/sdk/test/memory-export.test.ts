@@ -155,7 +155,7 @@ describe("导出：有界、只读、带版本", () => {
     const from = await seeded(["一件事"]);
     const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
     const keys = new Set(pack.entries.flatMap((each) => Object.keys(each)));
-    expect([...keys].sort()).toEqual(["origin", "owner", "scope", "tags", "text"]);
+    expect([...keys].sort()).toEqual(["meta", "origin", "owner", "scope", "state", "tags", "text"]);
   });
 });
 
@@ -203,7 +203,7 @@ describe("导入：版本不认识就拒绝", () => {
 
   it("校验单独用得上", () => {
     expect(() => assertPackageUsable(packOf())).not.toThrow();
-    expect(fail(() => assertPackageUsable(packOf({ version: 2 }))).code).toBe(
+    expect(fail(() => assertPackageUsable(packOf({ version: 1 }))).code).toBe(
       "MEMORY_PACKAGE_UNREADABLE",
     );
   });
@@ -328,5 +328,98 @@ describe("导入可取消", () => {
 
   it("默认上界够用", () => {
     expect(DEFAULT_EXPORT_LIMITS.maxEntries).toBeGreaterThan(100);
+  });
+});
+
+describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有界导入", () => {
+  it("导出再导入保留 key、分类、通用对象关联与 paused/disabled 状态，并脱敏任务描述、证据与状态原因", async () => {
+    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const policy = {
+      ...fixture.config.memory,
+      keyDomains: ["preferences"],
+      matrix: {
+        default: {
+          ...fixture.config.memory.matrix.default,
+          write: { keyDomains: ["preferences"], modes: ["append", "reject", "replace"] as const },
+        },
+      },
+    };
+    const from = createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: { ...fixture.binding, policy } });
+    const into = createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: { ...fixture.binding, policy } });
+    const first = await from.write({
+      ...MINE,
+      mode: "reject",
+      key: { domain: "preferences", key: "pkg-mgr" },
+      expectedVersion: 0,
+      operationId: "create-keyed",
+      text: "统一使用 pnpm",
+      origin: "person",
+      tags: ["tooling"],
+      meta: {
+        kind: "convention",
+        source: "said",
+        basis: "explicit",
+        appliesWhen: {
+          task: "查看 /Users/alice/work/secret-repo/package.json",
+          plugins: ["coding"],
+          objectKinds: ["repository"],
+          goals: ["g-local-1"],
+          objects: [{ plugin: "molis.goals", kind: "goal", id: "goal-1" }],
+        },
+        evidence: [{ kind: "quote", ref: "/Users/alice/notes.md", text: "她说用 pnpm" }],
+      },
+    });
+    await from.disable(first.ref, "依据来自 /Users/alice/private.txt", { expectedVersion: first.version, operationId: "disable-first" });
+
+    const pack = await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    expect(pack.version).toBe(2);
+    expect(JSON.stringify(pack)).not.toContain("/Users/alice");
+    expect(JSON.stringify(pack)).not.toContain("g-local-1");
+    expect(pack.entries[0]?.key).toEqual({ domain: "preferences", key: "pkg-mgr" });
+    expect(pack.entries[0]?.meta?.appliesWhen?.objects).toEqual([{ plugin: "molis.goals", kind: "goal", id: "goal-1" }]);
+    expect(pack.entries[0]?.state).toEqual({ status: "disabled", reason: "依据来自 [redacted path]", atMs: 0 });
+
+    const receipt = await importMemories({ operationId: "import-v2", store: into, pack });
+    expect(receipt).toMatchObject({ written: 1, skipped: 0, cancelled: false });
+    const imported = (await into.list(MINE))[0]!;
+    expect(imported.key).toEqual({ domain: "preferences", key: "pkg-mgr" });
+    expect(imported.meta.appliesWhen?.objects).toEqual([{ plugin: "molis.goals", kind: "goal", id: "goal-1" }]);
+    expect(imported.meta.sessionRef).toBeUndefined();
+    expect(imported.disabled?.reason).toBe("依据来自 [redacted path]");
+  });
+
+  it("导入在写前检查条数上界与跨机禁带字段（sessionRef / goals），超界或坏包整批零写入", async () => {
+    const into = store();
+    const oversized: MemoryPackage = {
+      version: MEMORY_EXPORT_VERSION,
+      scopes: ["user"],
+      ownerMapping: {},
+      redactions: [],
+      entries: [
+        { ...MINE, text: "a", origin: "chat", tags: [] },
+        { ...MINE, text: "b", origin: "chat", tags: [] },
+      ],
+    };
+    const overErr = await failure(() =>
+      importMemories({ operationId: "over-limit", store: into, pack: oversized, maxEntries: 1 }),
+    );
+    expect(overErr.code).toBe("MEMORY_PACKAGE_UNREADABLE");
+    expect(await into.list(MINE)).toEqual([]);
+
+    const withSessionRef: MemoryPackage = {
+      version: MEMORY_EXPORT_VERSION,
+      scopes: ["user"],
+      ownerMapping: {},
+      redactions: [],
+      entries: [
+        { ...MINE, text: "valid-first", origin: "chat", tags: [] },
+        { ...MINE, text: "bad-second", origin: "chat", tags: [], meta: { sessionRef: { kind: "session", id: "s1", revision: 1 } } as never },
+      ],
+    };
+    const sessionErr = await failure(() =>
+      importMemories({ operationId: "bad-session", store: into, pack: withSessionRef }),
+    );
+    expect(sessionErr.code).toBe("MEMORY_PACKAGE_UNREADABLE");
+    expect(await into.list(MINE)).toEqual([]);
   });
 });

@@ -124,6 +124,13 @@ function validateMutation(command: MemoryBatchMutation): void {
     case "update": plain(command, ["kind", "change"]); plain(command.change, ["text", "origin", "meta"]); assertMemoryChange(command.change); break;
     case "setMeta": plain(command, ["kind", "meta"]); assertMemoryMeta(command.meta); break;
     case "pause": case "disable": plain(command, ["kind", "reason"]); if (!text(command.reason) || command.reason.length > 200) invalid("A nonactive memory state needs a bounded reason."); break;
+    case "restore":
+      plain(command, ["kind", "version", "note"]);
+      if (!Number.isSafeInteger(command.version) || command.version < 1
+        || (command.note !== undefined && (!text(command.note) || command.note.length > 200))) {
+        invalid("A memory restore needs a positive target version.");
+      }
+      break;
     case "resume": case "remove": case "purge": plain(command, ["kind"]); break;
     default: invalid("That memory batch mutation is unsupported.");
   }
