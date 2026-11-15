@@ -171,7 +171,8 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
     const results = await Promise.allSettled([one, two]);
     for (const result of results) {
       if (result.status === "fulfilled") expect((await terminal(result.value)).type).toBe("completed");
-      else expect(result.reason).toMatchObject({ code: "STORAGE_CONFLICT" });
+      // In one Runtime the second start meets the one-round rule first; across Runtimes the storage claim refuses it.
+      else expect(result.reason).toMatchObject({ code: across ? "STORAGE_CONFLICT" : "SESSION_RUN_ACTIVE" });
     }
     expect(bodies.filter((one) => one.body.includes("ONCE_REPORT"))).toHaveLength(1);
     expect(await session.pendingInjections()).toEqual([]);
@@ -248,8 +249,10 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
     await waitUntil(() => runtime.ledgerFailures.length > 0 || false, 300).catch(() => undefined);
     expect(runtime.ledgerFailures).toEqual([]);
     const injected = await session.pendingInjections();
-    expect(injected).toHaveLength(1);
+    // The report once, and the wait's word after it: the step waited on its background child (结果回流).
+    expect(injected).toHaveLength(2);
     expect(injected[0]?.text).toContain("subagent completed: CHILD finished later");
+    expect(injected[1]?.text).toContain("the wait on your step is over");
     await runtime.shutdown();
     runtimes.pop();
 
@@ -259,7 +262,7 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
     const back = await again.sessions.open(session.ref);
     expect(back).toBeDefined();
     const still = await back!.pendingInjections();
-    expect(still).toHaveLength(1);
+    expect(still).toHaveLength(2);
     expect(still[0]?.text).toContain(`resume: subagent ${child?.id}`);
   }, 40_000);
 
@@ -305,7 +308,8 @@ describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Sessi
     await waitUntil(() => runtime.ledgerFailures.some((one) => one.kind === "subagent-writeback-failed"));
     const envelope = runtime.delivery.list({ to: session.ref }).find((one) => one.kind === "inject")!;
     expect(envelope.state).toBe("accepted");
-    expect(await session.pendingInjections()).toEqual([]);
+    // The report's write failed, so it is not held yet; only the wait's word (the step waited on its child) is.
+    expect((await session.pendingInjections()).map((one) => one.text.includes("the wait on your step is over"))).toEqual([true]);
 
     const next = await runtime.startAgentRun({
       ...(await bound(runtime, session)), rootRef,

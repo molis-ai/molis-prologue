@@ -53,7 +53,7 @@ function routedHost(input: {
     const parsed = JSON.parse(body) as { messages?: { role: string; content?: unknown }[] };
     const users = (parsed.messages ?? []).filter((one) => one.role === "user").map((one) => JSON.stringify(one.content));
     // 续跑的历史里也带着派出那句 `CHILD:`，所以先认「被叫醒」再认「孩子」。
-    if (users.some((one) => one.includes("resume: subagent"))) return "woken";
+    if (users.some((one) => one.includes("resume: subagent") || one.includes("the wait on your step is over"))) return "woken";
     if (users.some((one) => one.includes("CHILD:"))) return "child";
     return "parent";
   };
@@ -113,15 +113,17 @@ async function waitUntil(check: () => boolean, ms = 4_000): Promise<void> {
   }
 }
 
-async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost } = {}) {
+async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost; readonly allowTools?: true } = {}) {
+  const { allowTools, ...rest } = extra;
   const runtime = await createRuntime({
     app: APP,
     host,
-    ...extra,
+    ...rest,
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
-    rules: [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }],
+    rules: allowTools === true ? [{ source: "user", effect: "allow", match: { what: "tool" as const } }]
+      : [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }],
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
@@ -194,7 +196,7 @@ describe("子任务的结果自己回到父亲手上", () => {
     await runtime.shutdown();
   });
 
-  it("父跑先收工：孩子的回报进父 Session 的下一轮上下文，下一跑看得见", async () => {
+  it("父跑先收工：孩子的回报进父 Session 的下一轮上下文（步骤等着后台孩子，等待的话跟在后面），下一跑看得见", async () => {
     const parentDone = deferred();
     const { host, bodies } = routedHost({
       script: {
@@ -218,9 +220,12 @@ describe("子任务的结果自己回到父亲手上", () => {
     await settleTick();
     expect(runtime.ledgerFailures).toEqual([]);
     const injected = await session.pendingInjections();
-    expect(injected).toHaveLength(1);
+    // The report once, and — the step having waited on its background child (结果回流) — the wait's word after it.
+    expect(injected).toHaveLength(2);
     expect(injected[0]?.text).toContain("subagent completed: CHILD finished later");
     expect(injected[0]?.text).toContain(`resume: subagent ${child?.id}`);
+    expect(injected[1]?.text).toContain("the wait on your step is over");
+    expect(injected[1]?.text).toContain("the subagents dispatched in the background");
 
     const next = await runtime.startAgentRun({
       ...(await bound(runtime, session)),
@@ -304,6 +309,88 @@ describe("子任务的结果自己回到父亲手上", () => {
     expect(await session.pendingInjections()).toHaveLength(0);
     expect(bodies.filter((one) => one.who === "woken")).toHaveLength(1);
     expect(runtime.ledgerFailures).toEqual([]);
+    await runtime.shutdown();
+  });
+
+  /** An App start port that starts the continuation under its request key and keeps the runs it started. */
+  const appPort = (started: Run[], app: () => { runtime: Runtime; rootRef: ExactRef<"authorized-root">; start: Awaited<ReturnType<typeof boot>>["start"] }): CollaborationHost => ({
+    admitDispatch: async () => ({ admit: true }),
+    startContinuation: async ({ continuation, scope }) => {
+      const { runtime, rootRef, start } = app();
+      const target = await runtime.sessions.open(continuation.target.session);
+      const next = await runtime.startAgentRun({ session: target!, collaboration: { board: scope.board, node: scope.node }, rootRef,
+        start: { ...start, messages: [{ role: "user", text: "go on" }] }, agent: { idempotencyKey: continuation.requestKey, mode: "build" }, history: "session" });
+      started.push(next.run);
+      return { run: next.run.ref };
+    },
+  });
+
+  it("RR-06 后台派出、父跑照常收工：它那一步等着还在跑的孩子（结果回流）；孩子一结束 App 被请起跑，那一跑看得见回报与等待结束", async () => {
+    const parentDone = deferred();
+    const { host, bodies } = routedHost({
+      script: {
+        parent: [dispatchChild({ background: true }), says("parent is done for now")],
+        child: [says("CHILD result: background work done")],
+        woken: [says("integrating it")],
+      },
+      hold: (who) => (who === "child" ? parentDone.promise : undefined),
+    });
+    const started: Run[] = [];
+    let app!: { runtime: Runtime; rootRef: ExactRef<"authorized-root">; start: Awaited<ReturnType<typeof boot>>["start"] };
+    const { runtime, rootRef, session, start } = await boot(host, { collaborationHost: appPort(started, () => app) });
+    app = { runtime, rootRef, start };
+    const at = await bound(runtime, session);
+    const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p-bg", mode: "build" } });
+    expect((await terminal(run)).type).toBe("completed");
+    await waitUntil(() => stepOf(runtime, at.collaboration).state === "waiting");
+    const step = stepOf(runtime, at.collaboration);
+    expect(step.continuation?.state).toBe("armed");
+    const wait = runtime.waits.get(step.wait!.ref.id)!;
+    expect([wait.mode, wait.until, wait.onFailure, wait.on.length, wait.on[0]?.kind === "node" && wait.on[0].asks !== undefined]).toEqual(["any", "settled", "continue", 1, true]);
+    parentDone.resolve();
+    await waitUntil(() => started.length === 1);
+    expect((await terminal(started[0]!)).type).toBe("completed");
+    const wokenBody = bodies.find((one) => one.who === "woken")?.body ?? "";
+    expect(wokenBody).toContain("CHILD result: background work done");
+    expect(wokenBody).toContain("the wait on your step is over");
+    expect(wokenBody.split("CHILD result: background work done").length - 1).toBe(1);
+    // Nothing of it still running: the continuation's run arms nothing when it ends.
+    await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "started");
+    await settleTick();
+    expect(stepOf(runtime, at.collaboration).continuation?.state).toBe("started");
+    expect(runtime.ledgerFailures).toEqual([]);
+    await runtime.shutdown();
+  });
+
+  it("RR-07 后台的孩子问了一个问题：父亲那一步不必等孩子做完，问题一开就被叫醒，那一跑看得见是哪个问题", async () => {
+    const parentDone = deferred();
+    const { host, bodies } = routedHost({
+      script: {
+        parent: [dispatchChild({ background: true, tools: ["ask-user"] }), says("parent is done for now")],
+        child: [calls("q1", "ask-user", { why: "CHILD needs to know which file" })],
+        woken: [says("I see the child's question")],
+      },
+      hold: (who) => (who === "child" ? parentDone.promise : undefined),
+    });
+    const started: Run[] = [];
+    let app!: { runtime: Runtime; rootRef: ExactRef<"authorized-root">; start: Awaited<ReturnType<typeof boot>>["start"] };
+    const { runtime, rootRef, session, start } = await boot(host, { collaborationHost: appPort(started, () => app), allowTools: true });
+    app = { runtime, rootRef, start };
+    const at = await bound(runtime, session);
+    const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p-ask", mode: "build" } });
+    const first = await terminal(run);
+    if (first.type === "failed") throw new Error(`parent failed: ${first.error.code} ${first.error.message}`);
+    await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed");
+    parentDone.resolve();
+    await waitUntil(() => started.length === 1);
+    const woke = await terminal(started[0]!);
+    if (woke.type === "failed") throw new Error(`woken run failed: ${woke.error.code} ${woke.error.message}`);
+    const wokenBody = bodies.find((one) => one.who === "woken")?.body ?? "";
+    expect(wokenBody).toContain("the wait on your step is over");
+    expect(wokenBody).toMatch(/or a question it asks\): satisfied \(asks question [^)]+\)/);
+    // The child is still there, waiting for its answer.
+    const child = runtime.subagents.list().find((one) => one.parentSession.id === session.ref.id)!;
+    expect(child.state).toBe("running");
     await runtime.shutdown();
   });
 

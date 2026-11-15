@@ -473,7 +473,7 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
     start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
       credentialRef: w.credentialRef, messages: [{ role: "user", text }] } });
 
-  it("同一会话还有一跑在跑：再开一跑在开跑关口就拒（SESSION_RUN_ACTIVE），什么都不写、零出网；那一跑结束后照常能开", async () => {
+  it("RR-01 同一会话还有一跑在跑：再开一跑在开跑关口就拒（SESSION_RUN_ACTIVE），什么都不写、零出网；那一跑结束后照常能开", async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     const { host, bodies } = gatedHost((nth) => [says("first"), says("third")][nth], (nth) => (nth === 0 ? held : undefined));
@@ -491,7 +491,7 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
     await w.runtime.shutdown();
   });
 
-  it("等待结束时会话正忙（另一轮在跑）：先不问 App；那一轮结束、会话空下来再问，接续照常记 started", async () => {
+  it("RR-02 等待结束时会话正忙（另一轮在跑）：先不问 App；那一轮结束、会话空下来再问，接续照常记 started", async () => {
     let boardId = "";
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
@@ -527,7 +527,7 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
     await w.runtime.shutdown();
   });
 
-  it("App 答过后再说（later）：接续回 eligible、不记 blocked，不再追问；会话下一轮结束后再问一次；App 也能随时用请求键自己起", async () => {
+  it("RR-03 App 答过后再说（later）：接续回 eligible、不记 blocked，不再追问；会话下一轮结束后再问一次；App 也能随时用请求键自己起", async () => {
     for (const how of ["asked-again", "app-starts"] as const) {
       let boardId = "";
       const started: Run[] = [];
@@ -599,7 +599,7 @@ describe("等一步时也听它问的问题（asks）：问了就算这一项有
     return { waits, asked, nodes, arrangement };
   };
 
-  it("孩子开了一个问题（在 since 之后）：这一项 satisfied、带问题的引用；任一项有了结果就定（any + settled 先到先定）；描述里写出来", async () => {
+  it("RR-04 RR-05 孩子开了一个问题（在 since 之后）：这一项 satisfied、带问题的引用；任一项有了结果就定（any + settled 先到先定）；描述里写出来", async () => {
     const w = world();
     const armed = await w.waits.arm({ session: me, reason: "x 做完或者问我", arrangement: w.arrangement([
       { kind: "node", board: "p", node: "x", asks: { since: 900 } }, { kind: "node", board: "p", node: "y" },
@@ -617,7 +617,7 @@ describe("等一步时也听它问的问题（asks）：问了就算这一项有
     w.waits.close();
   });
 
-  it("等的那一步要对账（它的跑没活过重启）：等待立刻 needs-reconciliation，不再坐到期限", async () => {
+  it("RR-08 等的那一步要对账（它的跑没活过重启）：等待立刻 needs-reconciliation，不再坐到期限", async () => {
     const w = world();
     const armed = await w.waits.arm({ session: me, reason: "x 或 y", arrangement: w.arrangement([
       { kind: "node", board: "p", node: "x", asks: {} }, { kind: "node", board: "p", node: "y" },
@@ -629,7 +629,7 @@ describe("等一步时也听它问的问题（asks）：问了就算这一项有
     w.waits.close();
   });
 
-  it("asks 的形状不对：WAIT_CONDITION_INVALID，什么都不登记", async () => {
+  it("RR-04 asks 的形状不对：WAIT_CONDITION_INVALID，什么都不登记", async () => {
     const w = world();
     for (const asks of [null, [], { since: "soon" }, { since: 1.5 }, { other: 1 }]) {
       await expect(w.waits.arm({ session: me, reason: "x", arrangement: w.arrangement([{ kind: "node", board: "p", node: "x", asks } as never]) }, 1_000))

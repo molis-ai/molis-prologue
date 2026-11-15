@@ -186,11 +186,7 @@ export function assembleDomains(
     compactorImpl, selectAdapter, sessionPacks, bindAttachmentsHere, recordAudit, usage, liveRuns,
     recoveringSessions, startingSessions, domainId, notifier, effects, parkedRuns, runSeals,
   } = scope;
-  /** A session with no run going and none starting: what waited for it to be free is offered again (接续, 一会话一轮). */
-  const freed = (session: string): void => {
-    if (startingSessions.has(session) || [...liveRuns.values()].some((run) => run.session === session)) return;
-    void scope.continuations.sessionIdle(session).catch(() => undefined);
-  };
+  const freed = sessionFreed(startingSessions, liveRuns, scope.continuations);
 
   const characters = createCharacterRegistry({
     // **内置目录 App 可以整份关掉**——不强制产品人格。
@@ -409,14 +405,7 @@ export function assembleDomains(
         effects.releaseRun(run.ref);
         return;
       }
-      liveRuns.set(run.ref.id, origin);
-      const stop = run.subscribe((event) => {
-        if (isTerminalEventType(event.type)) {
-          liveRuns.delete(run.ref.id);
-          stop();
-          freed(origin.session);
-        }
-      });
+      trackLive(liveRuns, run, origin, freed);
     },
     // id 走 Runtime 的随机源加一个进程内计数器：种子下可复现，
     // 同一个 Runtime 内不会撞。**不编码时间**——领域不直取系统时钟。
@@ -436,6 +425,26 @@ export function assembleDomains(
     configWith,
     sessionDeps,
   };
+}
+
+/** A session with no run going and none starting: what waited for it to be free is offered again (接续, 一会话一轮). */
+function sessionFreed(startingSessions: ReadonlyMap<string, number>, liveRuns: ReadonlyMap<string, { readonly session: string }>,
+  continuations: Pick<RuntimeScope["continuations"], "sessionIdle">): (session: string) => void {
+  return (session) => {
+    if (startingSessions.has(session) || [...liveRuns.values()].some((run) => run.session === session)) return;
+    void continuations.sessionIdle(session).catch(() => undefined);
+  };
+}
+
+/** A live run counts for its session until its terminal event; then the session may be free. */
+function trackLive<T extends { readonly session: string }>(liveRuns: Map<string, T>, run: Run, origin: T, freed: (session: string) => void): void {
+  liveRuns.set(run.ref.id, origin);
+  const stop = run.subscribe((event) => {
+    if (!isTerminalEventType(event.type)) return;
+    liveRuns.delete(run.ref.id);
+    stop();
+    freed(origin.session);
+  });
 }
 
 /**

@@ -96,61 +96,12 @@ export function createContinuationDriver(deps: {
       return undefined;
     }
   };
-  const conflict = (error: unknown): boolean => isPrologueError(error) && error.code === "TASKBOARD_CONTINUATION_CONFLICT";
 
   /** 等待的结果，作为宿主来源的材料：等的是什么、每一项怎样了。 */
   const materialOf = (continuation: Continuation): string => {
     const wait = deps.waits.get(continuation.wait.ref.id);
     const head = "Host note: the wait on your step is over; go on from here.";
     return wait === undefined ? `${head}\nwait ${continuation.wait.ref.id}` : `${head}\nYou were waiting for: ${wait.reason}\n${describeWait(wait)}`;
-  };
-
-  const startWithHost = async (board: string, node: string, step: TaskNode, continuation: Continuation, assertCurrent: () => void): Promise<void> => {
-    assertCurrent();
-    const ref = mintRef("task-board", board);
-    const host = deps.host;
-    if (host?.startContinuation === undefined) return;
-    let claimed: Continuation;
-    try {
-      const after = await boards.claimContinuation({ ref, nodeId: node, revision: continuation.revision, claim: { mode: "start" } });
-      claimed = after.nodes.find((one) => one.id === node)?.continuation as Continuation;
-    } catch (error) {
-      if (conflict(error)) return;
-      throw error;
-    }
-    assertCurrent();
-    const answer = await host.startContinuation({ continuation: claimed, scope: { board, node, generation: step.generation } })
-      .then(readAnswer, (): ContinuationStartAnswer => ({ refused: { code: "HOST_FAILED" } }));
-    assertCurrent();
-    const now = stepOf(board, node);
-    const current = now?.continuation;
-    if ("later" in answer) {
-      // Not now: back to eligible without asking again until the session is free; the App may start it under the key itself.
-      if (current?.state === "claimed" && current.revision === claimed.revision) {
-        deferred.set(claimed.requestKey, { board, node, session: claimed.target.session.id });
-        await boards.releaseContinuation({ ref, nodeId: node, revision: claimed.revision, to: "eligible" })
-          .catch((error: unknown) => { deferred.delete(claimed.requestKey); if (!conflict(error)) throw error; });
-      }
-      return;
-    }
-    if ("refused" in answer) {
-      if (current?.state === "claimed" && current.revision === claimed.revision) {
-        await boards.releaseContinuation({ ref, nodeId: node, revision: claimed.revision, to: "blocked", reason: answer.refused })
-          .catch((error: unknown) => { if (!conflict(error)) throw error; });
-      }
-      return;
-    }
-    // The App started it under the request key: the start already took the continuation up. Otherwise bind it here, while
-    // it is still this claim and the step's authority has not changed; a continuation gone meanwhile cancels the run.
-    if (current?.state === "started" && current.run?.id === answer.run.id) return;
-    if (current?.state === "claimed" && current.revision === claimed.revision && now?.generation === step.generation) {
-      await boards.beginContinuation({ ref, nodeId: node, revision: claimed.revision, run: answer.run });
-      return;
-    }
-    const running = live.get(answer.run.id);
-    if (running !== undefined) await running.cancel().catch(() => undefined);
-    else deps.onFailure("continuation-start", createPrologueError("TASKBOARD_CONTINUATION_CONFLICT",
-      `The App started run ${answer.run.id} for a continuation that is no longer waiting for it, and the run is not one this Runtime can stop.`));
   };
 
   /**
@@ -163,8 +114,10 @@ export function createContinuationDriver(deps: {
     if (known !== undefined) return known;
     const work = (async () => {
       const wait = deps.waits.get(continuation.wait.ref.id);
-      for (const condition of wait?.on ?? []) {
+      for (const [index, condition] of (wait?.on ?? []).entries()) {
         if (condition.kind !== "node") continue;
+        // A step that only asked (its observation names the question) has not ended: its report comes when it does.
+        if (wait?.observations[index]?.source !== undefined) continue;
         for (const one of await deps.reportsOf(condition.board, condition.node)) {
           await deps.material(continuation.target.session, one.key, one.text, one.from);
         }
@@ -211,7 +164,7 @@ export function createContinuationDriver(deps: {
       deferred.set(continuation.requestKey, { board, node, session: continuation.target.session.id });
       return;
     }
-    await startWithHost(board, node, step, continuation, current);
+    await startWithHost({ boards, host: deps.host, live, deferred, stepOf, onFailure: deps.onFailure }, board, node, step, continuation, current);
   };
 
   const driver: ContinuationDriver = {
@@ -316,6 +269,67 @@ export function createContinuationDriver(deps: {
     },
   };
   return driver;
+}
+
+const conflict = (error: unknown): boolean => isPrologueError(error) && error.code === "TASKBOARD_CONTINUATION_CONFLICT";
+
+interface StartContext {
+  readonly boards: TaskBoardStore;
+  readonly host: CollaborationHost | undefined;
+  readonly live: ReadonlyMap<string, Live>;
+  readonly deferred: Map<string, { readonly board: string; readonly node: string; readonly session: string }>;
+  readonly stepOf: (board: string, node: string) => TaskNode | undefined;
+  readonly onFailure: (what: string, error: unknown) => void;
+}
+
+/** Ask the App to start a continuation that is eligible, claimed to start first; its answer decides where it goes. */
+async function startWithHost(at: StartContext, board: string, node: string, step: TaskNode, continuation: Continuation, assertCurrent: () => void): Promise<void> {
+  const { boards, live, deferred, stepOf } = at;
+  assertCurrent();
+  const ref = mintRef("task-board", board);
+  const host = at.host;
+  if (host?.startContinuation === undefined) return;
+  let claimed: Continuation;
+  try {
+    const after = await boards.claimContinuation({ ref, nodeId: node, revision: continuation.revision, claim: { mode: "start" } });
+    claimed = after.nodes.find((one) => one.id === node)?.continuation as Continuation;
+  } catch (error) {
+    if (conflict(error)) return;
+    throw error;
+  }
+  assertCurrent();
+  const answer = await host.startContinuation({ continuation: claimed, scope: { board, node, generation: step.generation } })
+    .then(readAnswer, (): ContinuationStartAnswer => ({ refused: { code: "HOST_FAILED" } }));
+  assertCurrent();
+  const now = stepOf(board, node);
+  const current = now?.continuation;
+  if ("later" in answer) {
+    // Not now: back to eligible without asking again until the session is free; the App may start it under the key itself.
+    if (current?.state === "claimed" && current.revision === claimed.revision) {
+      deferred.set(claimed.requestKey, { board, node, session: claimed.target.session.id });
+      await boards.releaseContinuation({ ref, nodeId: node, revision: claimed.revision, to: "eligible" })
+        .catch((error: unknown) => { deferred.delete(claimed.requestKey); if (!conflict(error)) throw error; });
+    }
+    return;
+  }
+  if ("refused" in answer) {
+    if (current?.state === "claimed" && current.revision === claimed.revision) {
+      await boards.releaseContinuation({ ref, nodeId: node, revision: claimed.revision, to: "blocked", reason: answer.refused })
+        .catch((error: unknown) => { if (!conflict(error)) throw error; });
+    }
+    return;
+  }
+  // The App started it under the request key: the start already took the continuation up. Otherwise bind it here, while
+  // it is still this claim and the step's authority has not changed; a continuation gone meanwhile cancels the run.
+  if (current?.state === "started" && current.run?.id === answer.run.id) return;
+  if (current?.state === "claimed" && current.revision === claimed.revision && now?.generation === step.generation) {
+    await boards.beginContinuation({ ref, nodeId: node, revision: claimed.revision, run: answer.run });
+    return;
+  }
+  const running = live.get(answer.run.id);
+  if (running !== undefined) await running.cancel().catch(() => undefined);
+  else at.onFailure("continuation-start", createPrologueError("TASKBOARD_CONTINUATION_CONFLICT",
+    `The App started run ${answer.run.id} for a continuation that is no longer waiting for it, and the run is not one this Runtime can stop.`));
 }
 
 /** App 的答复按规矩读；不合规矩按拒绝算。 */

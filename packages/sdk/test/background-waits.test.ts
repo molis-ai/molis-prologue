@@ -135,7 +135,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     return { tasks, envelopes, replies, nodes, questions, output, kept, board, make, task, arrangement, dropped, failArm: (on: boolean) => { failBoardArm = on; } };
   };
 
-  it("组判定：all/any 等成功；all + settled 等每一个落定，any + settled 先落定的那个就定；unknown 永远不算成功也不算失败", () => {
+  it("RR-05 组判定：all/any 等成功；all + settled 等每一个落定，any + settled 先落定的那个就定；unknown 永远不算成功也不算失败", () => {
     expect(judgeWait("all", "success", ["satisfied", "satisfied"])).toBe("satisfied");
     expect(judgeWait("all", "success", ["satisfied", "failed"])).toBe("failed");
     expect(judgeWait("all", "success", ["satisfied", "pending"])).toBe("waiting");

@@ -540,18 +540,10 @@ export function createEffectChain(input: {
         return viewPending(id, entry);
       });
     },
-    get(ref) {
-      return book.public.get(ref);
-    },
-    read(ref) {
-      return book.public.read(ref);
-    },
-    readSettlement(ref) {
-      return book.public.readSettlement(ref);
-    },
-    readByOrigin(origin) {
-      return book.public.readByOrigin(origin);
-    },
+    get: (ref) => book.public.get(ref),
+    read: (ref) => book.public.read(ref),
+    readSettlement: (ref) => book.public.readSettlement(ref),
+    readByOrigin: (origin) => book.public.readByOrigin(origin),
     answer(ref, answer, now, options) {
       return enqueue(() => pendingEffects.answerOne(ref, answer, now, options));
     },
@@ -586,15 +578,9 @@ export function createEffectChain(input: {
       },
       waits: book.waits,
     }),
-    hasLiveWaiter(ref) {
-      return book.hasLiveWaiter(ref.id);
-    },
-    openOf(session) {
-      return book.public.openOf(session);
-    },
-    subscribe(listener) {
-      return book.public.subscribe(listener);
-    },
+    hasLiveWaiter: (ref) => book.hasLiveWaiter(ref.id),
+    openOf: (session) => book.public.openOf(session),
+    subscribe: (listener) => book.public.subscribe(listener),
     endLiveWaits(options) {
       return enqueue(async () => {
         for (const ref of options?.park ?? []) book.waits.detach(ref.id);

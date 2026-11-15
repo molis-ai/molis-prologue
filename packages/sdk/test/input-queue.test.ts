@@ -353,7 +353,7 @@ describe("获准才带", () => {
     }
   });
 
-  it("两跑抢同一条（同一实例、两个实例）：一跑带走，另一跑在开跑关口就被同一会话一轮的规矩拒（SESSION_RUN_ACTIVE）、零出网；模型只见一次", async () => {
+  it("RR-01 两跑抢同一条（同一实例、两个实例）：一跑带走，另一跑在开跑关口就被同一会话一轮的规矩拒（SESSION_RUN_ACTIVE）、零出网；模型只见一次", async () => {
     for (const across of [false, true]) {
       const probe: MemoryHostPrepareProbe = {};
       const host = createMemoryHost({ script: { turns: [says("won"), says("won")] } }, probe);

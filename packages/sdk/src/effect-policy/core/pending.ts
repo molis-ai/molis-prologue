@@ -161,12 +161,7 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
   const waits = createPendingWaiters();
   let onStoreFailure: ((id: string, error: unknown) => void) | undefined;
   let writes = Promise.resolve();
-  const listeners = new Set<() => void>();
-  const changed = (): void => {
-    for (const listener of [...listeners]) {
-      try { listener(); } catch { /* a listener's failure is its own */ }
-    }
-  };
+  const { changed, subscribe } = changeSignal();
 
   const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
     const run = writes.then(work, work);
@@ -363,15 +358,8 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
       return waits.hasLiveWaiter(ref.id);
     },
 
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-
-    openOf(session: string): readonly Pending[] {
-      return Object.freeze([...held].filter(([, entry]) => entry.state === "open" && entry.origin?.session === session)
-        .map(([id, entry]) => view(id, entry)).sort((a, b) => a.preparedAtMs - b.preparedAtMs));
-    },
+    subscribe,
+    openOf: (session: string): readonly Pending[] => openOfSession(held, session),
 
     endLiveWaits(options): Promise<void> {
       return enqueue(async () => {
@@ -426,20 +414,10 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
 
   return {
     public: publicLedger,
-    peek(id) {
-      return held.get(id);
-    },
-    install(id, entry) {
-      held.set(id, entry);
-      changed();
-    },
-    drop(id) {
-      held.delete(id);
-      changed();
-    },
-    ids() {
-      return [...held.keys()];
-    },
+    peek: (id) => held.get(id),
+    install(id, entry) { held.set(id, entry); changed(); },
+    drop(id) { held.delete(id); changed(); },
+    ids: () => [...held.keys()],
     persist(input) {
       return persist(input.upsert);
     },
@@ -459,4 +437,26 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
 
 export function createPendingLedger(newId: () => string, store?: StoredPolicy): PendingLedger {
   return createPendingBook(newId, store).public;
+}
+
+/** A bare "something changed" signal: no content, one listener's failure is its own. */
+function changeSignal(): { readonly changed: () => void; readonly subscribe: (listener: () => void) => () => void } {
+  const listeners = new Set<() => void>();
+  return {
+    changed() {
+      for (const listener of [...listeners]) {
+        try { listener(); } catch { /* a listener's failure is its own */ }
+      }
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}
+
+/** A session's open waits, in the order they were prepared. */
+function openOfSession(held: ReadonlyMap<string, HeldPending>, session: string): readonly Pending[] {
+  return Object.freeze([...held].filter(([, entry]) => entry.state === "open" && entry.origin?.session === session)
+    .map(([id, entry]) => viewPending(id, entry)).sort((a, b) => a.preparedAtMs - b.preparedAtMs));
 }
