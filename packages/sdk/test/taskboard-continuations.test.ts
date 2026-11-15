@@ -473,7 +473,7 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
     start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
       credentialRef: w.credentialRef, messages: [{ role: "user", text }] } });
 
-  it("RR-01 同一会话还有一跑在跑：再开一跑在开跑关口就拒（SESSION_RUN_ACTIVE），什么都不写、零出网；那一跑结束后照常能开", async () => {
+  it("RR-01 同一会话还有一跑在跑：再开一跑在开跑关口就拒（SESSION_RUN_ACTIVE），不出网、不开跑；那一跑结束后照常能开", async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     const { host, bodies } = gatedHost((nth) => [says("first"), says("third")][nth], (nth) => (nth === 0 ? held : undefined));
@@ -572,6 +572,45 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
       await w.runtime.shutdown();
     }
   });
+
+  it("RR-09 App 起跑时会话正好忙（SESSION_RUN_ACTIVE / RECOVERY_BUSY / RUN_PARKED）：当作 later，接续回 eligible、不记 blocked；会话下一轮结束后再问", async () => {
+    for (const code of ["SESSION_RUN_ACTIVE", "SESSION_RECOVERY_BUSY", "SESSION_RUN_PARKED"] as const) {
+      let boardId = "";
+      const started: Run[] = [];
+      let asked = 0;
+      const { host } = gatedHost((nth) => [
+        calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+        says("waiting"),
+        says("another round"),
+        says("going on from the wait"),
+      ][nth]);
+      const racing: Port = (runtime) => {
+        const inner = appStarts(started)(runtime);
+        return { ...inner, startContinuation: async (request) => {
+          asked += 1;
+          if (asked === 1) throw createPrologueError(code, "a person's round got there first");
+          return inner.startContinuation!(request);
+        } };
+      };
+      const w = await world(host, racing);
+      boardId = w.board.ref.id;
+      const { run } = await w.startOn(`k-race-${code}`);
+      expect((await terminal(run)).type).toBe("completed");
+      await until(() => w.step().state === "waiting", "the step waiting");
+      await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+      await until(() => asked === 1, "the App being asked");
+      await until(() => w.step().continuation?.state === "eligible", "the continuation back to eligible");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect([asked, w.step().state, w.step().continuation?.reason]).toEqual([1, "waiting", undefined]);
+      const other = await plain(w, `k-other-${code}`, "another round");
+      expect((await terminal(other.run)).type).toBe("completed");
+      await until(() => started.length === 1, "the App being asked again once the session is free");
+      expect((await terminal(started[0]!)).type).toBe("completed");
+      expect([asked, w.step().continuation?.state]).toEqual([2, "started"]);
+      expect(w.runtime.ledgerFailures).toEqual([]);
+      await w.runtime.shutdown();
+    }
+  });
 });
 
 describe("等一步时也听它问的问题（asks）：问了就算这一项有了结果，不必等到它做完", () => {
@@ -627,6 +666,23 @@ describe("等一步时也听它问的问题（asks）：问了就算这一项有
     const ended = w.waits.get(armed.wait.ref.id)!;
     expect([ended.state, ended.observations[0]?.status, ended.observations[0]?.note]).toEqual(["needs-reconciliation", "unknown", "the step needs reconciliation"]);
     w.waits.close();
+  });
+
+  it("RR-10 跑已收工后才挂的等待（runEnded）：已有结果就按等待自己的结果落（satisfied，接续 eligible），不当作「结果先到」取消", async () => {
+    const settled: string[] = [];
+    const waits = createWaitRegistry({
+      newId: (() => { let n = 0; return () => `w-ended-${String(++n)}`; })(), now: async () => 1_000,
+      limits: { maxDeadlineMs: 10_000, maxConditions: 3, maxReasonChars: 200, autoContinue: true, external: DEFAULT_EXTERNAL_LIMITS },
+      board: { arm: async () => undefined, settle: async (input) => { settled.push(input.outcome); }, cancelStep: async () => undefined },
+      sources: { command: (): BackgroundTask | undefined => undefined, commandOutput: async () => undefined, envelope: () => undefined, replyTo: () => undefined,
+        node: () => ({ state: "succeeded", holder: "child", endedAtMs: 990 }), pending: () => undefined, holds: () => true },
+    });
+    const arrangement: WaitArrangement = { scope: { board: "p", node: "step", generation: 1 }, on: [{ kind: "node", board: "p", node: "x", asks: {} }],
+      mode: "any", until: "settled", onFailure: "continue", onEarlyContinue: "keep", deadlineMs: 6_000, autoContinue: true };
+    const ended = await waits.arm({ session: me, reason: "x", arrangement, runEnded: true }, 1_000);
+    const yielded = await waits.arm({ session: me, reason: "x", arrangement: { ...arrangement, scope: { ...arrangement.scope, node: "other" } } }, 1_000);
+    expect([ended.already, ended.wait.state, yielded.already, settled]).toEqual([true, "satisfied", true, ["satisfied", "result-first"]]);
+    waits.close();
   });
 
   it("RR-04 asks 的形状不对：WAIT_CONDITION_INVALID，什么都不登记", async () => {

@@ -497,7 +497,7 @@ export function watchAgentRun(
             try {
               const { maxDeadlineMs, maxConditions, maxReasonChars, autoContinue } = scope.runtimeConfig.waits;
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,
-                nowMs: (await scope.runtime.readClock()).wallTimeMs, limits: { maxDeadlineMs, maxConditions, maxReasonChars, autoContinue } });
+                nowMs: (await scope.runtime.readClock()).wallTimeMs, reminded: remindedSubagents, limits: { maxDeadlineMs, maxConditions, maxReasonChars, autoContinue } });
             } catch (failure) {
               ledgerFailures.push({
                 seq: ledgerFailures.length + 1,

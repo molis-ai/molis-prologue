@@ -108,7 +108,7 @@ export interface WaitSources {
   replyTo(id: string): { readonly id: string; readonly atMs?: number } | undefined;
   /** A step, with the session that holds it when one does, and when it ended. */
   node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly endedAtMs?: number } | undefined;
-  /** The first open question (never an approval) asked by the session that holds a step, when one is open. */
+  /** The latest open question (never an approval) asked by the session that holds a step, when one is open. */
   question?(board: string, node: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number } | undefined;
   /** A question's state; its kind decides whether a wait may rest on it. */
   pending(id: string): { readonly kind: string; readonly state: "open" | "settled" | "expired" | "cancelled" } | undefined;
@@ -174,6 +174,8 @@ export interface WaitRegistry {
     readonly arrangement: WaitArrangement;
     readonly reason: string;
     readonly by?: "agent" | "app";
+    /** The run arming it has already ended: a result already in makes the continuation eligible, not one that came first. */
+    readonly runEnded?: boolean;
   }, nowMs: number): Promise<{ readonly wait: HeldWait; readonly already: boolean }>;
   get(id: string): HeldWait | undefined;
   list(filter?: { readonly session?: string; readonly board?: string; readonly node?: string; readonly states?: readonly WaitState[] }): readonly HeldWait[];
@@ -407,8 +409,8 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
           return { wait: observed, already: false };
         }
         const ended = await keep({ ...armed, state: first.end, observations: first.observations, settledAtMs: nowMs }, "settled", current);
-        // Nobody runs a step its wait ends, so there is no run to hand the result to: the step ends with it now.
-        current(); await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: ends ? OUTCOME[first.end] : "result-first",
+        // No run to hand the result to (a wait that ends its step, or one armed after its run ended): it settles as its own.
+        current(); await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: ends || request.runEnded === true ? OUTCOME[first.end] : "result-first",
           onFailure: arrangement.onFailure, atMs: nowMs, ...(ends && first.end === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
         return { wait: ended, already: true };
       });
