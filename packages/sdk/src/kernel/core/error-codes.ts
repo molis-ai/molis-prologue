@@ -127,6 +127,8 @@ export type PrologueErrorCode =
   | "SESSION_RUN_PARKED"
   /** 这条会话正在恢复（另一处正在回答或关掉中断的一跑）：稍后再试，什么都没写。 */
   | "SESSION_RECOVERY_BUSY"
+  /** 这条会话已经有一跑在跑或正在开：同一会话同时只起一轮，等它结束再开；什么都没写。 */
+  | "SESSION_RUN_ACTIVE"
   | "RUN_INTERRUPTED"
   | "RUN_NOT_REPLAYABLE"
   | "RESOURCE_DECLARATION_INVALID"
@@ -548,6 +550,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "SESSION_HISTORY_UNAVAILABLE",
   "SESSION_RUN_PARKED",
   "SESSION_RECOVERY_BUSY",
+  "SESSION_RUN_ACTIVE",
   "RUN_INTERRUPTED",
   "RUN_NOT_REPLAYABLE",
   "RESOURCE_DECLARATION_INVALID",

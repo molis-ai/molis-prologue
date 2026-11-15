@@ -20,6 +20,7 @@ import {
   createWaitOwner,
   createWaitRetention,
   type StoredWait,
+  type WaitSources,
   createGoalRegistry,
   createHarnessRegistry,
   createHeartbeatRegistry,
@@ -307,8 +308,10 @@ export function assembleDeliveryAndWaits(
     | "effects"
     | "input"
     | "knownSessions"
+    | "liveRuns"
     | "recordAudit"
     | "runtimeConfig"
+    | "startingSessions"
     | "store"
     | "subagentRegistry"
     | "ledgerFailures"
@@ -452,46 +455,7 @@ export function assembleDeliveryAndWaits(
         if (child !== undefined) await subagentRegistry.cancel(child.ref).catch(() => undefined);
       },
     },
-    sources: {
-      command: (id) => background.get(id),
-      commandOutput: (id, cursor, match) => background.peek(id, cursor, match),
-      envelope: (id) => {
-        try {
-          const one = delivery.get(mintRef("envelope", id));
-          return { state: one.state, from: one.from.id, to: one.to.id };
-        } catch {
-          return undefined;
-        }
-      },
-      replyTo: (id) => {
-        let asked;
-        try { asked = delivery.get(mintRef("envelope", id)); } catch { return undefined; }
-        const reply = delivery.list({ to: asked.from }).find((one) => one.inReplyTo?.id === id);
-        return reply === undefined ? undefined : { id: reply.ref.id };
-      },
-      // A question's state, read from the ledger that owns it; an approval is refused as a condition by the registry.
-      holds: (board, node, wait) => {
-        try {
-          return boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node)?.wait?.ref.id === wait;
-        } catch {
-          return false;
-        }
-      },
-      pending: (id) => {
-        let question;
-        try { question = effects.pendings.get(mintRef("pending", id)); } catch { return undefined; }
-        return question === undefined ? undefined : { kind: question.kind, state: question.state };
-      },
-      node: (board, node) => {
-        try {
-          const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
-          return found === undefined ? undefined : { state: found.state, ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
-            ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
-        } catch {
-          return undefined;
-        }
-      },
-    },
+    sources: waitSources(background, delivery, boards, effects),
   }, { access: sessionAccess, retention: createWaitRetention(waitStore) });
   const waits = waitOwner.registry;
   // Whatever a wait may be waiting on changed: look again.
@@ -499,6 +463,8 @@ export function assembleDeliveryAndWaits(
   background.subscribe((event) => { if (event.type === "ended") recheckWaits(); });
   delivery.subscribe(() => { recheckWaits(); });
   boards.subscribe(() => { recheckWaits(); });
+  // A question opened or answered: a wait on a step's questions, or on the question itself, looks again.
+  effects.pendings.subscribe(() => { recheckWaits(); });
   /** The sessions whose background commands a session may see and wait on: its own, and those that dispatched it. */
   const lineageOf = (id: string) => sessionLineage(subagentRegistry, id);
   /** Commands already told of (a wait fired on them, or a reminder named them). */
@@ -530,6 +496,8 @@ export function assembleDeliveryAndWaits(
       return out;
     },
     ...(input.collaborationHost === undefined ? {} : { host: input.collaborationHost }),
+    // A session runs one round at a time: a start is asked for only once it has none going or starting.
+    sessionBusy: (session) => scope.startingSessions.has(session) || [...scope.liveRuns.values()].some((run) => run.session === session),
     onFailure: (what, error) => {
       ledgerFailures.push({
         seq: ledgerFailures.length + 1,
@@ -558,6 +526,59 @@ export function assembleDeliveryAndWaits(
     lineageOf,
     toldTasks,
     continuations,
+  };
+}
+
+/** Where the wait registry looks at what it waits on: each owner's own read, nothing copied. */
+function waitSources(background: RuntimeScope["background"], delivery: RuntimeScope["delivery"], boards: RuntimeScope["boards"],
+  effects: RuntimeScope["effects"]): WaitSources {
+  return {
+    command: (id) => background.get(id),
+    commandOutput: (id, cursor, match) => background.peek(id, cursor, match),
+    envelope: (id) => {
+      try {
+        const one = delivery.get(mintRef("envelope", id));
+        return { state: one.state, from: one.from.id, to: one.to.id };
+      } catch {
+        return undefined;
+      }
+    },
+    replyTo: (id) => {
+      let asked;
+      try { asked = delivery.get(mintRef("envelope", id)); } catch { return undefined; }
+      const reply = delivery.list({ to: asked.from }).find((one) => one.inReplyTo?.id === id);
+      return reply === undefined ? undefined : { id: reply.ref.id };
+    },
+    // A question's state, read from the ledger that owns it; an approval is refused as a condition by the registry.
+    holds: (board, node, wait) => {
+      try {
+        return boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node)?.wait?.ref.id === wait;
+      } catch {
+        return false;
+      }
+    },
+    // A step holder's question: an open one of its session, never an approval (that is the decision of its own effect).
+    question: (board, node) => {
+      let step;
+      try { step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node); } catch { return undefined; }
+      if (step?.assignee?.kind !== "session") return undefined;
+      const asked = effects.pendings.openOf(step.assignee.id).find((one) => one.kind !== "effect-approval");
+      return asked === undefined ? undefined : { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs };
+    },
+    pending: (id) => {
+      let question;
+      try { question = effects.pendings.get(mintRef("pending", id)); } catch { return undefined; }
+      return question === undefined ? undefined : { kind: question.kind, state: question.state };
+    },
+    node: (board, node) => {
+      try {
+        const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
+        return found === undefined ? undefined : { state: found.state, ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
+          ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
+      } catch {
+        return undefined;
+      }
+    },
   };
 }
 

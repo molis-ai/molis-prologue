@@ -7,7 +7,7 @@
  */
 
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import type { AgentCollaboration, RunBinding, TaskBoardStore, TaskNode } from "../../orchestration/core/index.js";
+import type { AgentCollaboration, RunBinding, SubagentRegistry, TaskBoardStore, TaskNode, WaitCondition, WaitRegistry } from "../../orchestration/core/index.js";
 
 /**
  * 板与节点编号的长度上限，和图自己的节点编号上限同一量级。
@@ -240,4 +240,51 @@ export async function settleCollaborationAttempt(
   if (after?.state === "running" && onItsWay && !after.attempts.some((one) => one.state === "running" || one.state === "dispatching")) {
     await boards.transition({ ref, nodeId: binding.node, to: "waiting" });
   }
+}
+
+/**
+ * A top-level run bound to a step ends with subagents it dispatched in the background still running: the step waits on
+ * them — on each one's step ending, or its asking a question from now on — so whichever comes first wakes the step again
+ * (docs/slices/result-return.md). Nothing is armed when the step already has a continuation on its way, has moved on, or
+ * nothing it dispatched is still running; past the condition limit the rest come back as reports, as before.
+ */
+export async function armBackgroundWake(input: {
+  readonly boards: TaskBoardStore;
+  readonly waits: WaitRegistry;
+  readonly subagents: Pick<SubagentRegistry, "list">;
+  readonly session: ExactRef<"session">;
+  readonly run: ExactRef<"run">;
+  readonly binding: RunBinding;
+  readonly nowMs: number;
+  readonly limits: { readonly maxDeadlineMs: number; readonly maxConditions: number; readonly maxReasonChars: number; readonly autoContinue: boolean };
+}): Promise<void> {
+  const { boards, binding, session } = input;
+  const ref = mintRef("task-board", binding.board);
+  const step = boards.get(ref).nodes.find((one) => one.id === binding.node);
+  if (step?.state !== "running" || step.generation !== binding.generation) return;
+  if (step.continuation !== undefined && ["armed", "eligible", "claimed"].includes(step.continuation.state)) return;
+  const on: WaitCondition[] = [];
+  const names: string[] = [];
+  for (const child of input.subagents.list()) {
+    if (on.length >= input.limits.maxConditions) break;
+    if (child.state !== "running" || child.parentSession.id !== session.id) continue;
+    const from = boards.attemptOf(child.parentRun);
+    if (from?.board.id !== binding.board || from.node !== binding.node) continue;
+    const at = boards.attemptOf(child.run);
+    const node = at === undefined ? undefined : boards.get(at.board).nodes.find((one) => one.id === at.node);
+    if (at === undefined || node === undefined || ["succeeded", "failed", "cancelled"].includes(node.state)) continue;
+    on.push({ kind: "node", board: at.board.id, node: at.node, asks: { since: input.nowMs } });
+    names.push(child.character === undefined ? child.ref.id : `${child.ref.id} (${child.character.id})`);
+  }
+  if (on.length < 1) return;
+  const said = `the subagents dispatched in the background: ${names.join(", ")} — whichever ends or asks first`;
+  await input.waits.arm({
+    session, run: input.run, by: "agent",
+    reason: said.length > input.limits.maxReasonChars ? `${said.slice(0, input.limits.maxReasonChars - 1)}…` : said,
+    arrangement: {
+      scope: { board: binding.board, node: binding.node, generation: binding.generation },
+      on, mode: "any", until: "settled", onFailure: "continue", onEarlyContinue: "keep",
+      deadlineMs: input.nowMs + input.limits.maxDeadlineMs, autoContinue: input.limits.autoContinue,
+    },
+  }, input.nowMs);
 }

@@ -68,7 +68,8 @@ describe("RECOVER-01 重启后板上没收场的尝试按会话账关账，不�
       const back = second.boards.get(ref);
       const byId = new Map(back.nodes.map((node) => [node.id, node]));
       // Never bound: no model request can have been made. The attempt is refused and the child's step is back with the dispatcher.
-      expect(byId.get("dis")!.attempts[0]).toMatchObject({ state: "refused", reason: { code: "DISPATCH_INTERRUPTED" } });
+      // RR-08: the interrupted dispatch says it never started.
+      expect(byId.get("dis")!.attempts[0]).toMatchObject({ state: "refused", reason: { code: "DISPATCH_INTERRUPTED", note: "never started; dispatch again under the same key" } });
       expect(byId.get("dis")).toMatchObject({ state: "ready", assignee: parent });
       expect(byId.get("dis")!.reports.at(-1)).toMatchObject({ handover: { from: c1, to: parent } });
       // Its run is not among the runs left without an end: the end was lost, not the work. Settled; the step goes back.

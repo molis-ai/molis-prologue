@@ -204,13 +204,15 @@ type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | 
 | pending | 已回答（settled） | expired / cancelled | open | 问题不见了 |
 | external | 检查器回 satisfied | 检查器回 failed（有依据的外部失败） | 检查器回 pending | 检查器抛错、超时、结果不合法、被 App 拒绝复核 → unknown + checkerError |
 
+- **`node` 条件可以带 `asks: { since? }`**：那一步的持有会话在 `since`（毫秒，含）之后开了一个问题（只算问题，审批不算）也算这一项有了结果——satisfied，`source` 是那个问题的引用，`note` 写明「asks question …」。等的人由此在孩子问的时候就听到，不必等到孩子做完；答完再登记一次（`since` 取那一刻）接着等。见 [结果回流](./result-return.md)。
 - **`pending` 条件只接待答问题**（`text` / `single-choice` / `confirmation` / `questionnaire`）：这些问题回答即落定，没有「稍后」重开。`effect-approval` 是某一笔副作用自己的审批——回答 `later` 会落定旧的、另开一笔新的（`pending-state.ts` 的 `later`，只有审批有），旧引用上没有指向新问题的链接——所以审批不是等待条件，登记 `pending` 条件时点名审批类的引用被拒。（P1 初稿曾假定问题能「稍后」重开并由只读口跟着新问题走；代码里只有审批能，且没有重开去向，采用线核对后改成本条，见 T7。）
 
 组判定：
 
 - `any` + `success`：任一 satisfied → satisfied；全部 failed → failed。
 - `all` + `success`：全部 satisfied → satisfied；任一 failed → failed。
-- `settled`：每个条件都是 satisfied 或 failed → 落定；落定后按 `onFailure` 与有没有 failed 决定走向。
+- `all` + `settled`：每个条件都是 satisfied 或 failed → 落定；落定后按 `onFailure` 与有没有 failed 决定走向。
+- `any` + `settled`：先落定的那个就定——有 satisfied 的 → satisfied，否则有 failed 的 → failed（2026-11 回流，见 [结果回流](./result-return.md)：等几个孩子里先有结果的那个，不必等齐）。
 - `unknown` 永远不算 satisfied，也不算 failed。只剩 unknown 挡着时，外部条件按有界重查、其他条件等事件；command 的 interrupted 不会再有事件，立刻 `needs-reconciliation`。
 - **期限：** 原主人事实自己的时刻（`factAtMs`）在截止前（含）的，算数，即使截止后才看到；截止后才回来的检查器结果作废；到截止时还有 unknown → `needs-reconciliation`；还有 pending → `expired`，按 `onFailure` 处理。过期不当成功。
 
@@ -287,7 +289,7 @@ interface CollaborationHost {
 - **等待是结果的权威。** 接续的 `eligible` 由等待的终态推出：`satisfied`，或 `failed` / `expired` 且 `onFailure: continue`；重开时也按这条重新推出。
 - **占用。** 用接续自己的 `revision` 做 CAS → `claimed`。几个结果同时到、加上人点「继续」，只有一个占得到；板上别的节点同时变了引起的 `TASKBOARD_CONFLICT` 要重读再试，只有接续已经不是 `eligible` 时才报 `TASKBOARD_CONTINUATION_CONFLICT`。
 - **父 Run 还活着（`claim.mode: deliver`）。** 不起新跑：结果在它下一个模型边界作为宿主来源的材料交给它（不冒充人的话）；它真的在边界吃下了才记 `started`、`run` = 这一跑；它没吃到就结束了 → 回 `eligible`（同一请求键），再按 `auto` 走。同一会话同时只起一轮。
-- **起新跑（`claim.mode: start`）。** 只在没有活着的跑且 `auto` 为真时自动发生；调用 App 协作口 `startContinuation`，App 用 `requestKey` 作开跑的幂等键。拿到 Run → `started`、追加尝试、节点 `running`；被拒（没权限、预算不够、模型不可用、撤权）→ `blocked`，原因照抄。
+- **起新跑（`claim.mode: start`）。** 只在没有活着的跑、那个会话此刻没有一跑在跑或正在开（一个会话一轮，开跑口拒 `SESSION_RUN_ACTIVE`）且 `auto` 为真时自动发生；App 可以答 `later`：接续回 `eligible`、等那个会话空下来再问（见 [结果回流](./result-return.md)）；调用 App 协作口 `startContinuation`，App 用 `requestKey` 作开跑的幂等键。拿到 Run → `started`、追加尝试、节点 `running`；被拒（没权限、预算不够、模型不可用、撤权）→ `blocked`，原因照抄。
 - **起跑材料失败。** continuation 的 material 必须成功交给 Session 后才进入 App 起跑；投递、持久 flush 或注入失败原样返回，不把缺材料当成功。自动 push 未占用时保持 eligible 并报告 continuation-failed；同进程同请求键保留原失败 Promise，不自动重放未知持久写。此门不改已结束子 Run 的独立写回失败语义，也不新增接续状态。
 - **绑定前复核。** 协作口返回 Run 时，先复核接续还是 `claimed`、节点代次没变；已经被取消就立刻取消这个 Run，不绑定。
 - **没有 App 协作口。** 自动接续不可用：接续停在 `eligible`，Runtime 发事件，App 自己用 `startAgentRun({ idempotencyKey: requestKey, collaboration })` 起跑时，编排在开跑时按 `requestKey` 认出这个接续并完成占用与绑定。Runtime 不带自己的「第二种」起跑实现（也就不需要在重开后复原父 Run 的开跑参数）。

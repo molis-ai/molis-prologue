@@ -12,7 +12,7 @@ import { isTerminalEventType, type RunDriver } from "../../session/core/index.js
 import { offersAcknowledgement, runAgentLoop } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "./agent-materials.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
-import { bindCollaborationRun, settleCollaborationAttempt } from "./agent-run-collaboration.js";
+import { armBackgroundWake, bindCollaborationRun, settleCollaborationAttempt } from "./agent-run-collaboration.js";
 import { exitOutcome } from "./command-outcome.js";
 
 /**
@@ -414,9 +414,11 @@ export async function driveAgentRun(
  * 父亲被取消时孩子一起停。**挂在事件上而不是包一层 `cancel`**：取消也可能从别处来。
  */
 export function watchAgentRun(
-  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "continuations">,
+  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "continuations" | "waits" | "runtimeConfig">,
   launch: Pick<
     AgentLaunch,
+    | "appMode"
+    | "lineageDepth"
     | "session"
     | "scoped"
     | "mutator"
@@ -490,6 +492,21 @@ export function watchAgentRun(
       const cell = runCells.collaboration;
       if (cell !== undefined) {
         void (async () => {
+          // Background subagents still running when the step's run completes wake the step when one ends or asks.
+          if (event.type === "completed" && launch.lineageDepth < 1 && !launch.appMode) {
+            try {
+              const { maxDeadlineMs, maxConditions, maxReasonChars, autoContinue } = scope.runtimeConfig.waits;
+              await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,
+                nowMs: (await scope.runtime.readClock()).wallTimeMs, limits: { maxDeadlineMs, maxConditions, maxReasonChars, autoContinue } });
+            } catch (failure) {
+              ledgerFailures.push({
+                seq: ledgerFailures.length + 1,
+                kind: "collaboration-attempt-failed",
+                detail: `background wake on "${cell.binding.node}": ${(failure as Error | undefined)?.message ?? "unknown reason"}`,
+                ...(isPrologueError(failure) ? { code: failure.code } : {}),
+              });
+            }
+          }
           try {
             await settleCollaborationAttempt(boards, cell, event.type === "completed" ? "completed" : event.type === "cancelled" ? "cancelled" : "failed", (await scope.runtime.readClock()).wallTimeMs);
           } catch (failure) {

@@ -149,6 +149,7 @@ export function assembleDomains(
     | "compactorImpl"
     | "effects"
     | "ledgerFailures"
+    | "continuations"
     | "live"
     | "liveRuns"
     | "notifier"
@@ -185,6 +186,7 @@ export function assembleDomains(
     compactorImpl, selectAdapter, sessionPacks, bindAttachmentsHere, recordAudit, usage, liveRuns,
     recoveringSessions, startingSessions, domainId, notifier, effects, parkedRuns, runSeals,
   } = scope;
+  const freed = sessionFreed(startingSessions, liveRuns, scope.continuations);
 
   const characters = createCharacterRegistry({
     // **内置目录 App 可以整份关掉**——不强制产品人格。
@@ -290,7 +292,7 @@ export function assembleDomains(
     assertMutable: () => assertReady(cells.state),
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock() }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },
-    acquireRunStart: (sessionId: string) => acquireSessionStart(recoveringSessions, startingSessions, sessionId),
+    acquireRunStart: (sessionId: string) => acquireSessionStart(recoveringSessions, startingSessions, liveRuns, sessionId, freed),
     ...sessionLimits(runtimeConfig.session),
     /*
      * 模型参数的默认档按**这条会话**冻住的配置算：装了包的会话拿包那
@@ -403,13 +405,7 @@ export function assembleDomains(
         effects.releaseRun(run.ref);
         return;
       }
-      liveRuns.set(run.ref.id, origin);
-      const stop = run.subscribe((event) => {
-        if (isTerminalEventType(event.type)) {
-          liveRuns.delete(run.ref.id);
-          stop();
-        }
-      });
+      trackLive(liveRuns, run, origin, freed);
     },
     // id 走 Runtime 的随机源加一个进程内计数器：种子下可复现，
     // 同一个 Runtime 内不会撞。**不编码时间**——领域不直取系统时钟。
@@ -431,13 +427,42 @@ export function assembleDomains(
   };
 }
 
-/** Admission and release of the Session start reservation; recovery cannot take the same owner concurrently. */
-function acquireSessionStart(recoveringSessions: ReadonlySet<string>, startingSessions: Map<string, number>, sessionId: string): () => void {
+/** A session with no run going and none starting: what waited for it to be free is offered again (接续, 一会话一轮). */
+function sessionFreed(startingSessions: ReadonlyMap<string, number>, liveRuns: ReadonlyMap<string, { readonly session: string }>,
+  continuations: Pick<RuntimeScope["continuations"], "sessionIdle">): (session: string) => void {
+  return (session) => {
+    if (startingSessions.has(session) || [...liveRuns.values()].some((run) => run.session === session)) return;
+    void continuations.sessionIdle(session).catch(() => undefined);
+  };
+}
+
+/** A live run counts for its session until its terminal event; then the session may be free. */
+function trackLive<T extends { readonly session: string }>(liveRuns: Map<string, T>, run: Run, origin: T, freed: (session: string) => void): void {
+  liveRuns.set(run.ref.id, origin);
+  const stop = run.subscribe((event) => {
+    if (!isTerminalEventType(event.type)) return;
+    liveRuns.delete(run.ref.id);
+    stop();
+    freed(origin.session);
+  });
+}
+
+/**
+ * Admission and release of the Session start reservation; recovery cannot take the same owner concurrently. A session runs
+ * one round at a time (docs/slices/taskboard-collaboration.md, 接续): a start while another run of it is live or starting is
+ * refused before anything is written, and the caller (a person's input first, a continuation after) tries again once it ends.
+ */
+function acquireSessionStart(recoveringSessions: ReadonlySet<string>, startingSessions: Map<string, number>,
+  liveRuns: ReadonlyMap<string, { readonly session: string }>, sessionId: string, freed: (session: string) => void): () => void {
   if (recoveringSessions.has(sessionId)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is being recovered.");
+  if (startingSessions.has(sessionId) || [...liveRuns.values()].some((run) => run.session === sessionId)) {
+    throw createPrologueError("SESSION_RUN_ACTIVE", "This session already has a run under way; a session runs one round at a time.");
+  }
   startingSessions.set(sessionId, (startingSessions.get(sessionId) ?? 0) + 1);
   return () => {
     const count = (startingSessions.get(sessionId) ?? 1) - 1;
     if (count) startingSessions.set(sessionId, count); else startingSessions.delete(sessionId);
+    freed(sessionId);
   };
 }
 

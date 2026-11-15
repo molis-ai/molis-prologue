@@ -56,19 +56,20 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
   for (const start of boards.get(ref).nodes) {
     for (const seen of start.attempts) {
       if (seen.state !== "dispatching" && seen.state !== "running") continue;
-      const settle = async (state: "settled" | "refused" | "needs-reconciliation", reason?: string): Promise<void> => {
+      const settle = async (state: "settled" | "refused" | "needs-reconciliation", reason?: string, note?: string): Promise<void> => {
         await boards.settleAttempt({
           ref,
                 nodeId: start.id,
           attemptId: seen.id,
           state,
-          ...(reason === undefined ? {} : { reason: { code: reason } }),
+          ...(reason === undefined ? {} : { reason: { code: reason, ...(note === undefined ? {} : { note }) } }),
           atMs: nowMs,
         });
       };
       try {
         if (seen.state === "dispatching") {
-          await settle("refused", "DISPATCH_INTERRUPTED");
+          // Cut off before the child's run was out: nothing ran; the one that dispatched it may dispatch again under the same key.
+          await settle("refused", "DISPATCH_INTERRUPTED", "never started; dispatch again under the same key");
           await handBack(boards, ref, start.id, seen, nowMs);
         } else if (seen.run === undefined || input.parkedRunIds?.has(seen.run.id) === true) {
           continue;

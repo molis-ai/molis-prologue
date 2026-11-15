@@ -170,8 +170,16 @@ describe("真实项目上的上下文装配", () => {
       },
       context: { projectTrusted: true },
     };
+    // A session runs one round at a time: each start waits for the one before it to end.
+    const ended = (run: { subscribe(listener: (event: { type: string }) => void): () => void; readonly state: string }) =>
+      new Promise<void>((resolve) => {
+        const stop = run.subscribe((event) => { if (["completed", "failed", "cancelled"].includes(event.type)) { stop(); resolve(); } });
+        if (["completed", "failed", "cancelled"].includes(run.state)) { stop(); resolve(); }
+      });
     const a = await runtime.startAgentRun({ ...base, agent: { idempotencyKey: "k4", mode: "plan" } });
+    await ended(a.run);
     const b = await runtime.startAgentRun({ ...base, agent: { idempotencyKey: "k5", mode: "plan" } });
+    await ended(b.run);
     expect(b.pack.fingerprint).toBe(a.pack.fingerprint);
 
     const c = await runtime.startAgentRun({
