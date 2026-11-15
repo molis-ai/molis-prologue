@@ -612,21 +612,31 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
     }
   });
 
-  it("RR-11 占下接续后会话的授权变了（归档）：不卡在 claimed——问 App 之前变的放回 eligible，问的时候变的照 App 的答复落（later 回 eligible、拒绝记 blocked 带原因）；会话恢复后用请求键起的那一轮照常接上（started）", async () => {
-    for (const when of ["claiming", "asking", "asking-refused"] as const) {
+  it("RR-11 占下接续后会话的授权变了（归档）：不卡在 claimed——问 App 之前变的放回 eligible，问的时候变的照 App 的答复落（later 回 eligible、拒绝记 blocked 带原因、它起的那一跑照常绑上）；会话恢复后用请求键起的那一轮照常接上（started）", async () => {
+    for (const when of ["claiming", "asking", "asking-refused", "asking-run"] as const) {
       let boardId = "";
       const started: Run[] = [];
       let asked = 0;
       const { host } = gatedHost((nth) => [
         calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
         says("waiting"),
-        says("going on from the wait"),
+        says(when === "asking-run" ? "a round the App started" : "going on from the wait"),
       ][nth]);
       let archive: (() => Promise<void>) | undefined;
       const archiving: Port = (runtime) => {
         const inner = appStarts(started)(runtime);
         return { ...inner, startContinuation: async () => {
           asked += 1;
+          if (when === "asking-run") {
+            // A run the App started its own way (not under the request key), ended, then the session is archived.
+            const other = await w.runtime.startAgentRun({ session: w.session, rootRef: w.rootRef, history: "session",
+              start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: w.credentialRef, messages: [{ role: "user", text: "a round the App started" }] },
+              agent: { idempotencyKey: "k-app-own", mode: "build" } });
+            started.push(other.run);
+            expect((await terminal(other.run)).type).toBe("completed");
+            await archive?.();
+            return { run: other.run.ref };
+          }
           await archive?.();
           return when === "asking-refused" ? { refused: { code: "BUDGET", note: "no budget left" } } : { later: { code: "SESSION_BUSY" } };
         } };
@@ -643,6 +653,12 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
       await until(() => w.step().state === "waiting", "the step waiting");
       await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
       await archived.promise;
+      if (when === "asking-run") {
+        await until(() => w.step().continuation?.state === "started", "the App's run bound");
+        expect([asked, w.step().continuation?.run?.id]).toEqual([1, started[0]!.ref.id]);
+        await w.runtime.shutdown();
+        continue;
+      }
       if (when === "asking-refused") {
         await until(() => w.step().continuation?.state === "blocked", "the refusal recorded");
         expect([asked, w.step().continuation?.reason, started.length]).toEqual([1, { code: "BUDGET", note: "no budget left" }, 0]);
