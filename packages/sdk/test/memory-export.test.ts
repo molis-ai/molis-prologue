@@ -618,4 +618,298 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     expect(listCalls).toBe(1);
     expect(await backing.list(MINE)).toHaveLength(20);
   });
+
+  it("复用同一 operationId 但篡改 state / tags / meta / text 时（无论 v1 还是 v2、有键还是无键）一律拒绝 MEMORY_NOT_ACCEPTED", async () => {
+    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const policy = {
+      ...fixture.config.memory,
+      taxonomy: {
+        ...fixture.config.memory.taxonomy,
+        kinds: {
+          values: [
+            { id: "convention", label: "Convention" },
+            { id: "fact", label: "Fact" },
+          ],
+          default: "convention",
+        },
+      },
+      keyDomains: ["preferences"],
+      matrix: {
+        default: {
+          ...fixture.config.memory.matrix.default,
+          write: { keyDomains: ["preferences"], modes: ["append", "reject", "replace"] as const },
+        },
+      },
+    };
+    const into = createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: { ...fixture.binding, policy } });
+    const basePack: MemoryPackage = {
+      version: MEMORY_EXPORT_VERSION,
+      scopes: ["user"],
+      ownerMapping: {},
+      redactions: [],
+      entries: [
+        {
+          ...MINE,
+          key: { domain: "preferences", key: "pkg-mgr" },
+          text: "统一使用 pnpm",
+          origin: "person",
+          tags: ["tooling"],
+          meta: { kind: "convention" },
+          state: { status: "paused", reason: "r1", atMs: 1 },
+        },
+        {
+          ...MINE,
+          text: "无键记忆",
+          origin: "person",
+          tags: ["notes"],
+          meta: { kind: "fact" },
+          state: { status: "active" },
+        },
+      ],
+    };
+
+    expect(await importMemories({ operationId: "op-immutable", store: into, pack: basePack }))
+      .toEqual({ written: 2, skipped: 0, cancelled: false, stoppedAt: 2 });
+
+    const variants: MemoryPackage[] = [
+      { ...basePack, entries: [{ ...basePack.entries[0]!, state: { status: "active" } }, basePack.entries[1]!] },
+      { ...basePack, entries: [{ ...basePack.entries[0]!, state: { status: "paused", reason: "r2", atMs: 1 } }, basePack.entries[1]!] },
+      { ...basePack, entries: [{ ...basePack.entries[0]!, state: { status: "disabled", reason: "r1", atMs: 1 } }, basePack.entries[1]!] },
+      { ...basePack, entries: [{ ...basePack.entries[0]!, tags: ["other"] }, basePack.entries[1]!] },
+      { ...basePack, entries: [{ ...basePack.entries[0]!, meta: { kind: "fact" } }, basePack.entries[1]!] },
+      { ...basePack, entries: [{ ...basePack.entries[0]!, text: "改成 yarn" }, basePack.entries[1]!] },
+      { ...basePack, entries: [basePack.entries[0]!, { ...basePack.entries[1]!, state: { status: "disabled", reason: "sneak", atMs: 2 } }] },
+      { ...basePack, entries: [basePack.entries[0]!, { ...basePack.entries[1]!, tags: ["tampered"] }] },
+      { ...basePack, entries: [basePack.entries[0]!, { ...basePack.entries[1]!, meta: { kind: "convention" } }] },
+      { ...basePack, entries: [basePack.entries[0]!, { ...basePack.entries[1]!, text: "无键篡改正文" }] },
+    ];
+
+    for (const mutated of variants) {
+      const err = await failure(() => importMemories({ operationId: "op-immutable", store: into, pack: mutated }));
+      expect(err.code).toBe("MEMORY_NOT_ACCEPTED");
+    }
+
+    const entries = await into.list(MINE);
+    const keyed = entries.find((each) => each.key?.key === "pkg-mgr")!;
+    const unkeyed = entries.find((each) => each.key === undefined)!;
+    expect(keyed.paused?.reason).toBe("r1");
+    expect(keyed.disabled).toBeUndefined();
+    expect(unkeyed.paused).toBeUndefined();
+    expect(unkeyed.disabled).toBeUndefined();
+  });
+
+  it("导入中断或部分完成后用户已编辑（v1 -> v2）或恢复（v2 -> v3），重试同一 operationId 绝不覆盖用户变更", async () => {
+    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const policy = {
+      ...fixture.config.memory,
+      keyDomains: ["preferences"],
+      matrix: {
+        default: {
+          ...fixture.config.memory.matrix.default,
+          write: { keyDomains: ["preferences"], modes: ["append", "reject", "replace"] as const },
+        },
+      },
+    };
+    const backing = createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: { ...fixture.binding, policy } });
+    const pack: MemoryPackage = {
+      version: MEMORY_EXPORT_VERSION,
+      scopes: ["user"],
+      ownerMapping: {},
+      redactions: [],
+      entries: [
+        {
+          ...MINE,
+          key: { domain: "preferences", key: "resumed-entry" },
+          text: "第一条导入停用后被用户恢复",
+          origin: "person",
+          tags: [],
+          state: { status: "disabled", reason: "初始停用", atMs: 1 },
+        },
+        {
+          ...MINE,
+          text: "第二条在停用前中断并被用户编辑",
+          origin: "person",
+          tags: [],
+          state: { status: "paused", reason: "初始暂停", atMs: 2 },
+        },
+        {
+          ...MINE,
+          text: "第三条待补写",
+          origin: "person",
+          tags: [],
+        },
+      ],
+    };
+
+    const abortController = new AbortController();
+    const abortOnSecondPause: MemoryStore = {
+      ...backing,
+      pause: async (...args) => {
+        abortController.abort();
+        return backing.pause(...args);
+      },
+    };
+
+    const first = await importMemories({
+      operationId: "op-preserve-post-import-edits",
+      store: abortOnSecondPause,
+      pack,
+      signal: abortController.signal,
+    });
+    expect(first).toEqual({ written: 1, skipped: 0, cancelled: true, stoppedAt: 1 });
+
+    const midList = await backing.list(MINE);
+    const firstEntry = midList.find((each) => each.key?.key === "resumed-entry")!;
+    expect(firstEntry.version).toBe(2);
+    expect(firstEntry.disabled?.reason).toBe("初始停用");
+    const resumed = await backing.resume(firstEntry.ref, { expectedVersion: 2, operationId: "user-resume-first" });
+    expect(resumed.version).toBe(3);
+    expect(resumed.disabled).toBeUndefined();
+
+    const secondEntry = midList.find((each) => each.key === undefined)!;
+    expect(secondEntry.version).toBe(1);
+    const edited = await backing.update(
+      secondEntry.ref,
+      { text: "用户已手动修改第二条正文" },
+      { expectedVersion: 1, operationId: "user-edit-second" },
+    );
+    expect(edited.version).toBe(2);
+    expect(edited.paused).toBeUndefined();
+
+    const retry = await importMemories({
+      operationId: "op-preserve-post-import-edits",
+      store: backing,
+      pack,
+    });
+    expect(retry).toEqual({ written: 1, skipped: 2, cancelled: false, stoppedAt: 3 });
+
+    const afterFirst = await backing.get(firstEntry.ref);
+    expect(afterFirst?.version).toBe(3);
+    expect(afterFirst?.disabled).toBeUndefined();
+
+    const afterSecond = await backing.get(secondEntry.ref);
+    expect(afterSecond?.version).toBe(2);
+    expect(afterSecond?.text).toBe("用户已手动修改第二条正文");
+    expect(afterSecond?.paused).toBeUndefined();
+  });
+
+  it("目标作用域内已墓碑化（remove）或已彻底清除（purge）的键值记忆在导入时作为冲突跳过，不抛未捕获 STORAGE_CONFLICT", async () => {
+    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const policy = {
+      ...fixture.config.memory,
+      keyDomains: ["preferences"],
+      matrix: {
+        default: {
+          ...fixture.config.memory.matrix.default,
+          write: { keyDomains: ["preferences"], modes: ["append", "reject", "replace"] as const },
+        },
+      },
+    };
+    const into = createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: { ...fixture.binding, policy } });
+    const removed = await into.write({
+      ...MINE,
+      mode: "reject",
+      key: { domain: "preferences", key: "tombstoned-key" },
+      expectedVersion: 0,
+      operationId: "create-tombstoned",
+      text: "旧键值一",
+      origin: "person",
+    });
+    await into.remove(removed.ref, { expectedVersion: 1, operationId: "remove-tombstoned" });
+
+    const purged = await into.write({
+      ...MINE,
+      mode: "reject",
+      key: { domain: "preferences", key: "purged-key" },
+      expectedVersion: 0,
+      operationId: "create-purged",
+      text: "旧键值二",
+      origin: "person",
+    });
+    await into.purge(purged.ref, { expectedVersion: 1, operationId: "purge-keyed" });
+
+    const pack: MemoryPackage = {
+      version: MEMORY_EXPORT_VERSION,
+      scopes: ["user"],
+      ownerMapping: {},
+      redactions: [],
+      entries: [
+        {
+          ...MINE,
+          key: { domain: "preferences", key: "tombstoned-key" },
+          text: "外来键值一",
+          origin: "person",
+          tags: [],
+          state: { status: "disabled", reason: "停用", atMs: 1 },
+        },
+        {
+          ...MINE,
+          key: { domain: "preferences", key: "purged-key" },
+          text: "外来键值二",
+          origin: "person",
+          tags: [],
+        },
+        {
+          ...MINE,
+          text: "正常新条目",
+          origin: "person",
+          tags: [],
+        },
+      ],
+    };
+
+    const receipt = await importMemories({ operationId: "import-over-deleted-keys", store: into, pack });
+    expect(receipt).toEqual({ written: 1, skipped: 2, cancelled: false, stoppedAt: 3 });
+    expect((await into.list(MINE)).map((each) => each.text)).toEqual(["正常新条目"]);
+  });
+
+  it("损坏的 ownerMapping 或空白条目 owner 在写第一条之前即整包拒绝 MEMORY_PACKAGE_UNREADABLE", async () => {
+    const into = store();
+    const badPacks: MemoryPackage[] = [
+      {
+        version: MEMORY_EXPORT_VERSION,
+        scopes: ["user"],
+        ownerMapping: { alice: "" },
+        redactions: [],
+        entries: [{ ...MINE, text: "不应写入", origin: "chat", tags: [] }],
+      },
+      {
+        version: MEMORY_EXPORT_VERSION,
+        scopes: ["user"],
+        ownerMapping: { "  ": "u-7731" },
+        redactions: [],
+        entries: [{ ...MINE, text: "不应写入", origin: "chat", tags: [] }],
+      },
+      {
+        version: MEMORY_EXPORT_VERSION,
+        scopes: ["user"],
+        ownerMapping: { alice: 123 as never },
+        redactions: [],
+        entries: [{ ...MINE, text: "不应写入", origin: "chat", tags: [] }],
+      },
+      {
+        version: MEMORY_EXPORT_VERSION,
+        scopes: ["user"],
+        ownerMapping: null as never,
+        redactions: [],
+        entries: [{ ...MINE, text: "不应写入", origin: "chat", tags: [] }],
+      },
+      {
+        version: MEMORY_EXPORT_VERSION,
+        scopes: ["user"],
+        ownerMapping: {},
+        redactions: [],
+        entries: [
+          { ...MINE, text: "第一条合法", origin: "chat", tags: [] },
+          { scope: "user", owner: "   ", text: "第二条空归属", origin: "chat", tags: [] },
+        ],
+      },
+    ];
+
+    for (const bad of badPacks) {
+      const err = await failure(() => importMemories({ operationId: "bad-owner-pack", store: into, pack: bad }));
+      expect(err.code).toBe("MEMORY_PACKAGE_UNREADABLE");
+    }
+    expect(await into.list(MINE)).toEqual([]);
+  });
 });

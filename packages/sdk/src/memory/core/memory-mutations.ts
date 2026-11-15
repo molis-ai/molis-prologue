@@ -56,7 +56,57 @@ function applyRestoredRevision(found: Held, next: MemoryEntry, version: number):
   };
 }
 
+export type ImportIntendedState =
+  | { readonly status: "active" }
+  | { readonly status: "paused" | "disabled"; readonly reason: string };
+
 /** Conditional mutations share the record owner queue and commit guard. */
+const IMPORT_INTENDED_STATES = new WeakMap<AbortSignal, ImportIntendedState>();
+
+export function attachImportIntendedState(signal: AbortSignal, state: ImportIntendedState): void {
+  IMPORT_INTENDED_STATES.set(signal, state);
+}
+
+async function resolveKeyCreationResult(
+  records: MemoryRecords,
+  access: MemoryAccess,
+  action: "save" | "accept" | "promote",
+  id: string,
+  request: MemoryInput,
+  operation: NonNullable<StoredMemory["lastOperation"]>,
+  expectedCreationInput?: string,
+): Promise<MemoryEntry | undefined> {
+  if (request.mode !== "reject") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Only keyed creation has a creation operation.");
+  const found = await records.readIdentity(id, { ...request, namespace: request.meta?.namespace });
+  if (found === undefined) return undefined;
+  await access.check({ action: "manage-read", target: memoryAccessTarget(found.entry, found.deletedIdentity) });
+  if (!found.entry.tombstoned && stableStringify(found.entry.key) !== stableStringify(request.key)) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That row belongs to a different business identity.");
+  }
+  const last = found.lastOperation;
+  if (!found.entry.tombstoned) {
+    const savedCreation = records.creations.get(id);
+    if (savedCreation !== undefined) {
+      let parsed: { operationId?: unknown } | undefined;
+      try { parsed = JSON.parse(savedCreation) as { operationId?: unknown }; } catch { parsed = undefined; }
+      if (parsed?.operationId === operation.id) {
+        if (expectedCreationInput === undefined || savedCreation !== expectedCreationInput) {
+          throw createPrologueError("MEMORY_NOT_ACCEPTED", "That operation ID already belongs to different input.");
+        }
+        await access.check({ action, target: memoryAccessTarget(found.entry), writeMode: "reject" });
+        return found.entry;
+      }
+    } else if (last?.id === operation.id) {
+      if (expectedCreationInput !== undefined || stableStringify(last) !== stableStringify(operation)) {
+        throw createPrologueError("MEMORY_NOT_ACCEPTED", "That operation ID already belongs to different input.");
+      }
+      await access.check({ action, target: memoryAccessTarget(found.entry), writeMode: "reject" });
+      return found.entry;
+    }
+  }
+  throw memoryMutationConflict(found.entry, last, { operationId: operation.id, expectedVersion: 0 });
+}
+
 export class MemoryMutations {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess, private readonly action: "save" | "accept" | "promote",
     private readonly candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void | (() => void)>; readonly creationId?: string }) {}
@@ -243,10 +293,14 @@ export class MemoryMutations {
         }
         const id = request.mode === "reject" ? await businessMemoryId({ ...request, namespace: request.meta?.namespace })
           : key === undefined ? this.records.input.newId() : await this.records.appendCreationId(request.scope, request.owner, key, this.candidate?.creationId);
+        const importState = request.signal === undefined ? undefined : IMPORT_INTENDED_STATES.get(request.signal);
         const lastOperation: StoredMemory["lastOperation"] = request.mode === "reject"
           ? { id: request.operationId, expectedVersion: 0, kind: "create", input: stableStringify({ ...request, signal: undefined }) } : undefined;
-        const creationInput = key === undefined ? undefined : stableStringify({ scope: request.scope, owner: request.owner, ...(id.startsWith("once1.") ? { idempotencyKey: key } : {}), text: request.text, origin: request.origin, tags: request.tags ?? [], meta: request.meta ?? {} });
-        if (creationInput !== undefined) {
+        const creationInput = request.mode === "reject"
+          ? (importState === undefined ? undefined : stableStringify({ ...request, signal: undefined, importState }))
+          : key === undefined ? undefined : stableStringify({ scope: request.scope, owner: request.owner, ...(id.startsWith("once1.") ? { idempotencyKey: key } : {}), text: request.text, origin: request.origin, tags: request.tags ?? [], meta: request.meta ?? {}, ...(importState === undefined ? {} : { importState }) });
+        if (creationInput !== undefined) checkEncodedMemoryContent(creationInput, this.access.contentLimits);
+        if (key !== undefined && creationInput !== undefined) {
           const existing = await this.records.existingCreation(id, request, creationInput);
           if (existing !== undefined) { const guard = async (): Promise<void> => this.checkCommitted({ action: this.action, writeMode: "append", target: memoryAccessTarget(existing) }); await guard(); return { entry: existing, existing: true, id, creationInput, lastOperation, guard }; }
         }
@@ -270,26 +324,11 @@ export class MemoryMutations {
         const guard = () => this.access.checkCurrent([{ action: this.action, target: memoryAccessTarget(entry), writeMode: request.mode ?? "append" }]);
         await guard();
         if (lastOperation !== undefined) {
-          const existing = await this.keyCreationResult(id, request, lastOperation);
+          const existing = await resolveKeyCreationResult(this.records, this.access, this.action, id, request, lastOperation, creationInput);
           if (existing !== undefined) return { entry: existing, existing: true, id, creationInput, lastOperation, guard };
         }
     return { entry, existing: false, id, creationInput, lastOperation, guard };
   };
-
-  private async keyCreationResult(id: string, request: MemoryInput, operation: NonNullable<StoredMemory["lastOperation"]>): Promise<MemoryEntry | undefined> {
-    if (request.mode !== "reject") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Only keyed creation has a creation operation.");
-    const found = await this.records.readIdentity(id, { ...request, namespace: request.meta?.namespace });
-    if (found === undefined) return undefined;
-    await this.access.check({ action: "manage-read", target: memoryAccessTarget(found.entry, found.deletedIdentity) });
-    if (stableStringify(found.entry.key) !== stableStringify(request.key)) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That row belongs to a different business identity.");
-    }
-    const last = found.lastOperation;
-    if (found.entry.tombstoned || last?.id !== operation.id) throw memoryMutationConflict(found.entry, last, { operationId: operation.id, expectedVersion: 0 });
-    if (stableStringify(last) !== stableStringify(operation)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That operation ID already belongs to different input.");
-    await this.access.check({ action: this.action, target: memoryAccessTarget(found.entry), writeMode: "reject" });
-    return found.entry;
-  }
 
   private async prepareReplacement(request: MemoryKeyReplaceInput): Promise<MemoryCommand & { readonly kind: "replace" }> {
     const id = await businessMemoryId({ ...request, namespace: request.meta.namespace });
@@ -329,7 +368,7 @@ export class MemoryMutations {
             ...(signal === undefined ? {} : { signal }) });
         } catch (error) {
           if (lastOperation !== undefined) {
-            const recovered = await this.keyCreationResult(id, request, lastOperation);
+            const recovered = await resolveKeyCreationResult(this.records, this.access, this.action, id, request, lastOperation, creationInput);
             if (recovered !== undefined) return recovered;
             throw error;
           }
