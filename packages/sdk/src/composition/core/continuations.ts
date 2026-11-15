@@ -303,10 +303,19 @@ async function startWithHost(at: StartContext, board: string, node: string, step
     if (conflict(error)) return;
     throw error;
   }
-  assertCurrent();
+  // The session's authority changed after the claim (archived, restored, purged): the claim is not left held — before the App
+  // is asked it goes back to eligible (as the restart recovery gives back a claim no run took up), after it the App's answer
+  // still decides where it goes; then the push fails as one that met the change before the claim does.
+  try { assertCurrent(); } catch (error) {
+    // A give-back that fails is told as its own failure; the push still fails for the change that stopped it.
+    await boards.releaseContinuation({ ref, nodeId: node, revision: claimed.revision, to: "eligible" })
+      .catch((release: unknown) => { if (!conflict(release)) at.onFailure("continuation-release", release); });
+    throw error;
+  }
   const answer = await host.startContinuation({ continuation: claimed, scope: { board, node, generation: step.generation } })
     .then(readAnswer, (error: unknown): ContinuationStartAnswer => (BUSY.has(codeOf(error)) ? { later: { code: codeOf(error) as string } } : { refused: { code: "HOST_FAILED" } }));
-  assertCurrent();
+  let stale: { error: unknown } | undefined;
+  try { assertCurrent(); } catch (error) { stale = { error }; }
   const now = stepOf(board, node);
   const current = now?.continuation;
   if ("later" in answer) {
@@ -316,6 +325,7 @@ async function startWithHost(at: StartContext, board: string, node: string, step
       await boards.releaseContinuation({ ref, nodeId: node, revision: claimed.revision, to: "eligible" })
         .catch((error: unknown) => { deferred.delete(claimed.requestKey); if (!conflict(error)) throw error; });
     }
+    if (stale !== undefined) throw stale.error;
     return;
   }
   if ("refused" in answer) {
@@ -323,19 +333,27 @@ async function startWithHost(at: StartContext, board: string, node: string, step
       await boards.releaseContinuation({ ref, nodeId: node, revision: claimed.revision, to: "blocked", reason: answer.refused })
         .catch((error: unknown) => { if (!conflict(error)) throw error; });
     }
+    if (stale !== undefined) throw stale.error;
     return;
   }
+  // The App started a run: it is the step's continuation whatever the session did meanwhile (the board does not follow the
+  // session's lifecycle), so it is bound or, gone meanwhile, cancelled as below; then a stale session still fails the push.
   // The App started it under the request key: the start already took the continuation up. Otherwise bind it here, while
   // it is still this claim and the step's authority has not changed; a continuation gone meanwhile cancels the run.
-  if (current?.state === "started" && current.run?.id === answer.run.id) return;
+  if (current?.state === "started" && current.run?.id === answer.run.id) {
+    if (stale !== undefined) throw stale.error;
+    return;
+  }
   if (current?.state === "claimed" && current.revision === claimed.revision && now?.generation === step.generation) {
     await boards.beginContinuation({ ref, nodeId: node, revision: claimed.revision, run: answer.run });
+    if (stale !== undefined) throw stale.error;
     return;
   }
   const running = live.get(answer.run.id);
   if (running !== undefined) await running.cancel().catch(() => undefined);
   else at.onFailure("continuation-start", createPrologueError("TASKBOARD_CONTINUATION_CONFLICT",
     `The App started run ${answer.run.id} for a continuation that is no longer waiting for it, and the run is not one this Runtime can stop.`));
+  if (stale !== undefined) throw stale.error;
 }
 
 /** App 的答复按规矩读；不合规矩按拒绝算。 */
