@@ -225,7 +225,7 @@ async function world(host: PrologueHost, port?: Port) {
   const step = (id = "root") => runtime.boards.get(board.ref).nodes.find((one) => one.id === id)!;
   const startOn = (key: string, text = "do the step") =>
     runtime.startAgentRun({ session, rootRef, collaboration: at, start: start(text), agent: { idempotencyKey: key, mode: "build" }, history: "session" });
-  return { runtime, session, board, at, step, startOn };
+  return { runtime, session, board, at, step, startOn, rootRef, credentialRef };
 }
 
 /** The App's start port: starts the continuation under its request key, through its own start, and says which run. */
@@ -464,5 +464,112 @@ describe("重开：占着的接续按开跑记录收回，eligible 的接着往�
     await until(() => asked.length === 2, "the App being asked for both");
     expect([...asked].sort()).toEqual(["delivering", "unbound"]);
     await first.shutdown();
+  });
+});
+
+describe("一个会话同时只起一轮（接续：会话忙时先放着，App 可以说过后再说）", () => {
+  const plain = (w: Awaited<ReturnType<typeof world>>, key: string, text: string) => w.runtime.startAgentRun({ session: w.session,
+    rootRef: w.rootRef, history: "session", agent: { idempotencyKey: key, mode: "build" },
+    start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
+      credentialRef: w.credentialRef, messages: [{ role: "user", text }] } });
+
+  it("同一会话还有一跑在跑：再开一跑在开跑关口就拒（SESSION_RUN_ACTIVE），什么都不写、零出网；那一跑结束后照常能开", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { host, bodies } = gatedHost((nth) => [says("first"), says("third")][nth], (nth) => (nth === 0 ? held : undefined));
+    const w = await world(host);
+    const first = await plain(w, "k-first", "first");
+    const end = terminal(first.run);
+    await until(() => bodies.length === 1, "the first round reaching the model");
+    await expect(plain(w, "k-second", "second")).rejects.toMatchObject({ code: "SESSION_RUN_ACTIVE" });
+    expect(bodies).toHaveLength(1);
+    release();
+    expect((await end).type).toBe("completed");
+    const third = await plain(w, "k-third", "third");
+    expect((await terminal(third.run)).type).toBe("completed");
+    expect(bodies).toHaveLength(2);
+    await w.runtime.shutdown();
+  });
+
+  it("等待结束时会话正忙（另一轮在跑）：先不问 App；那一轮结束、会话空下来再问，接续照常记 started", async () => {
+    let boardId = "";
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const started: Run[] = [];
+    let asked = 0;
+    const { host } = gatedHost((nth) => [
+      calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+      says("waiting"),
+      says("a round the person started"),
+      says("going on from the wait"),
+    ][nth], (nth) => (nth === 2 ? held : undefined));
+    const counted: Port = (runtime) => {
+      const inner = appStarts(started)(runtime);
+      return { ...inner, startContinuation: async (request) => { asked += 1; return inner.startContinuation!(request); } };
+    };
+    const w = await world(host, counted);
+    boardId = w.board.ref.id;
+    const { run } = await w.startOn("k-busy");
+    expect((await terminal(run)).type).toBe("completed");
+    await until(() => w.step().state === "waiting", "the step waiting");
+    const busy = await plain(w, "k-person", "a round the person started");
+    const busyEnd = terminal(busy.run);
+    await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+    await until(() => w.step().continuation?.state === "eligible", "the continuation being eligible");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect([asked, w.step().continuation?.state]).toEqual([0, "eligible"]);
+    release();
+    expect((await busyEnd).type).toBe("completed");
+    await until(() => started.length === 1, "the App being asked once the session is free");
+    expect((await terminal(started[0]!)).type).toBe("completed");
+    expect([asked, w.step().continuation?.state, w.step().continuation?.run?.id]).toEqual([1, "started", started[0]!.ref.id]);
+    expect(w.runtime.ledgerFailures).toEqual([]);
+    await w.runtime.shutdown();
+  });
+
+  it("App 答过后再说（later）：接续回 eligible、不记 blocked，不再追问；会话下一轮结束后再问一次；App 也能随时用请求键自己起", async () => {
+    for (const how of ["asked-again", "app-starts"] as const) {
+      let boardId = "";
+      const started: Run[] = [];
+      const answers: string[] = [];
+      const { host, bodies } = gatedHost((nth) => [
+        calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+        says("waiting"),
+        says(how === "asked-again" ? "another round" : "the App goes on"),
+        says("going on from the wait"),
+      ][nth]);
+      const later: Port = (runtime) => {
+        const inner = appStarts(started)(runtime);
+        return { ...inner, startContinuation: async (request) => {
+          if (answers.length === 0) { answers.push("later"); return { later: { code: "SESSION_BUSY", note: "a round is under way" } }; }
+          answers.push("run");
+          return inner.startContinuation!(request);
+        } };
+      };
+      const w = await world(host, later);
+      boardId = w.board.ref.id;
+      const { run } = await w.startOn(`k-later-${how}`);
+      expect((await terminal(run)).type).toBe("completed");
+      await until(() => w.step().state === "waiting", "the step waiting");
+      await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+      await until(() => answers.length === 1, "the App being asked");
+      await until(() => w.step().continuation?.state === "eligible", "the continuation back to eligible");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect([answers, w.step().state, w.step().continuation?.reason]).toEqual([["later"], "waiting", undefined]);
+      if (how === "asked-again") {
+        const other = await plain(w, "k-other", "another round");
+        expect((await terminal(other.run)).type).toBe("completed");
+        await until(() => started.length === 1, "the App being asked again once the session is free");
+        expect((await terminal(started[0]!)).type).toBe("completed");
+        expect([answers, w.step().continuation?.run?.id]).toEqual([["later", "run"], started[0]!.ref.id]);
+      } else {
+        const next = await w.startOn(w.step().continuation!.requestKey, "the App goes on");
+        expect((await terminal(next.run)).type).toBe("completed");
+        expect(bodies[2]).toContain("the wait on your step is over");
+        expect([answers, w.step().continuation?.state, w.step().continuation?.run?.id]).toEqual([["later"], "started", next.run.ref.id]);
+      }
+      expect(w.runtime.ledgerFailures).toEqual([]);
+      await w.runtime.shutdown();
+    }
   });
 });

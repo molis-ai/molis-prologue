@@ -307,8 +307,10 @@ export function assembleDeliveryAndWaits(
     | "effects"
     | "input"
     | "knownSessions"
+    | "liveRuns"
     | "recordAudit"
     | "runtimeConfig"
+    | "startingSessions"
     | "store"
     | "subagentRegistry"
     | "ledgerFailures"
@@ -530,6 +532,8 @@ export function assembleDeliveryAndWaits(
       return out;
     },
     ...(input.collaborationHost === undefined ? {} : { host: input.collaborationHost }),
+    // A session runs one round at a time: a start is asked for only once it has none going or starting.
+    sessionBusy: (session) => scope.startingSessions.has(session) || [...scope.liveRuns.values()].some((run) => run.session === session),
     onFailure: (what, error) => {
       ledgerFailures.push({
         seq: ledgerFailures.length + 1,

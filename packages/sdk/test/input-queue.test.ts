@@ -353,7 +353,7 @@ describe("获准才带", () => {
     }
   });
 
-  it("两跑抢同一条（同一实例、两个实例）：一跑带走，另一跑 STORAGE_CONFLICT、零出网；模型只见一次", async () => {
+  it("两跑抢同一条（同一实例、两个实例）：一跑带走，另一跑在开跑关口就被同一会话一轮的规矩拒（SESSION_RUN_ACTIVE）、零出网；模型只见一次", async () => {
     for (const across of [false, true]) {
       const probe: MemoryHostPrepareProbe = {};
       const host = createMemoryHost({ script: { turns: [says("won"), says("won")] } }, probe);
@@ -368,7 +368,7 @@ describe("获准才带", () => {
         const won = results.filter((one) => one.status === "fulfilled");
         const lost = results.filter((one) => one.status === "rejected");
         expect(won).toHaveLength(1);
-        expect(lost.map((one) => (one.reason as PrologueError).code)).toEqual(["STORAGE_CONFLICT"]);
+        expect(lost.map((one) => (one.reason as PrologueError).code)).toEqual(["SESSION_RUN_ACTIVE"]);
         await (won[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof start>>>).value.ended;
         expect(probe.bodies!.filter((body) => body.includes("ONLY-ONCE"))).toHaveLength(1);
         expect(probe.prepareCount).toBe(1);

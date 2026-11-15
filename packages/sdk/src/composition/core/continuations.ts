@@ -20,6 +20,8 @@ import {
  * - **没有活着的跑**：等待的结果先进那个会话的下一轮（投递 + 会话自己的写入口，同子任务的写回），然后——
  *   `auto` 且 App 给了 `startContinuation`：占成 `start`，请 App 起跑；App 用请求键起跑时由开跑那一步认出来、记 `started`。
  *   拒绝记 `blocked`。没有那一口：停在 `eligible`，App 看图事件自己用同一个键起。
+ * - **一个会话同时只起一轮**：那个会话此刻有一跑在跑或正在开，先不问 App；App 答「过后再说」（`later`）也一样——接续回 `eligible`
+ *   记在这里，等那个会话没有跑了（`sessionIdle`）再走一次。只在内存里：重开之后 `resume` 本来就把每条 `eligible` 的走一遍。
  *
  * Runtime 不带自己的「第二种」起跑实现：新跑只由 App 起。
  */
@@ -50,6 +52,8 @@ export interface ContinuationDriver {
   recover(): Promise<void>;
   /** 句柄交出去之后：每条 `eligible` 的接续往前走一次（重开之后，或没有人在的时候满足的）。 */
   resume(): Promise<void>;
+  /** 这个会话没有跑在跑、也没有正在开的了：为它先放着的接续再走一次。 */
+  sessionIdle(session: string): Promise<void>;
 }
 
 interface Live {
@@ -73,6 +77,8 @@ export function createContinuationDriver(deps: {
    */
   readonly reportsOf: (board: string, node: string) => Promise<readonly { readonly key: string; readonly text: string; readonly from: ExactRef<"session"> }[]>;
   readonly host?: CollaborationHost;
+  /** 这个会话此刻有一跑在跑或正在开（一个会话同时只起一轮）。不给就当从不忙。 */
+  readonly sessionBusy?: (session: string) => boolean;
   /** 记一笔没做成的附加物；不改变谁的结果。 */
   readonly onFailure: (what: string, error: unknown) => void;
 }): ContinuationDriver {
@@ -80,6 +86,8 @@ export function createContinuationDriver(deps: {
   const live = new Map<string, Live>();
   /** Until the handle is out (`resume`), nothing goes on: what became eligible meanwhile is pushed then. */
   let ready = false;
+  /** Eligible continuations put by until their session is free (busy, or the App said later), by request key. */
+  const deferred = new Map<string, { readonly board: string; readonly node: string; readonly session: string }>();
 
   const stepOf = (board: string, node: string): TaskNode | undefined => {
     try {
@@ -116,6 +124,15 @@ export function createContinuationDriver(deps: {
     assertCurrent();
     const now = stepOf(board, node);
     const current = now?.continuation;
+    if ("later" in answer) {
+      // Not now: back to eligible without asking again until the session is free; the App may start it under the key itself.
+      if (current?.state === "claimed" && current.revision === claimed.revision) {
+        deferred.set(claimed.requestKey, { board, node, session: claimed.target.session.id });
+        await boards.releaseContinuation({ ref, nodeId: node, revision: claimed.revision, to: "eligible" })
+          .catch((error: unknown) => { deferred.delete(claimed.requestKey); if (!conflict(error)) throw error; });
+      }
+      return;
+    }
     if ("refused" in answer) {
       if (current?.state === "claimed" && current.revision === claimed.revision) {
         await boards.releaseContinuation({ ref, nodeId: node, revision: claimed.revision, to: "blocked", reason: answer.refused })
@@ -189,7 +206,11 @@ export function createContinuationDriver(deps: {
     // next turn first, whoever starts that turn.
     await materialOnce(continuation);
     current();
-    if (!continuation.auto) return;
+    if (!continuation.auto || deferred.has(continuation.requestKey)) return;
+    if (deps.sessionBusy?.(continuation.target.session.id) === true) {
+      deferred.set(continuation.requestKey, { board, node, session: continuation.target.session.id });
+      return;
+    }
     await startWithHost(board, node, step, continuation, current);
   };
 
@@ -230,6 +251,7 @@ export function createContinuationDriver(deps: {
       const step = stepOf(binding.board, binding.node);
       const continuation = step?.continuation;
       if (continuation === undefined || continuation.requestKey !== key) return undefined;
+      deferred.delete(key);
       if (continuation.target.session.id !== session.id && (continuation.state === "claimed" || continuation.state === "eligible")) {
         throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT", `"${binding.node}"'s continuation goes on in session ${continuation.target.session.id}, not this one.`);
       }
@@ -275,6 +297,14 @@ export function createContinuationDriver(deps: {
       }
     },
 
+    async sessionIdle(session) {
+      for (const [key, one] of [...deferred]) {
+        if (one.session !== session) continue;
+        deferred.delete(key);
+        await driver.push(one.board, one.node).catch((error: unknown) => deps.onFailure("continuation-push", error));
+      }
+    },
+
     async resume() {
       ready = true;
       for (const ref of boards.refs()) {
@@ -290,12 +320,17 @@ export function createContinuationDriver(deps: {
 
 /** App 的答复按规矩读；不合规矩按拒绝算。 */
 function readAnswer(answer: unknown): ContinuationStartAnswer {
-  const one = answer as { run?: { kind?: unknown; id?: unknown }; refused?: { code?: unknown; note?: unknown } } | undefined;
+  type Reason = { code?: unknown; note?: unknown };
+  const one = answer as { run?: { kind?: unknown; id?: unknown }; refused?: Reason; later?: Reason } | undefined;
   if (one?.run?.kind === "run" && typeof one.run.id === "string") return { run: mintRef("run", one.run.id) };
-  const code = one?.refused?.code;
-  if (typeof code === "string" && code.length > 0 && code.length <= 64) {
-    const note = one?.refused?.note;
-    return { refused: { code, ...(typeof note === "string" && note.length <= 200 ? { note } : {}) } };
-  }
+  const reason = (said: Reason | undefined): { code: string; note?: string } | undefined => {
+    const code = said?.code, note = said?.note;
+    if (typeof code !== "string" || code.length < 1 || code.length > 64) return undefined;
+    return { code, ...(typeof note === "string" && note.length <= 200 ? { note } : {}) };
+  };
+  const refused = reason(one?.refused);
+  if (refused !== undefined) return { refused };
+  const later = reason(one?.later);
+  if (later !== undefined) return { later };
   return { refused: { code: "HOST_FAILED" } };
 }

@@ -50,9 +50,12 @@ export interface CollaborationHost {
    */
   admitDispatch(request: DispatchAdmission): Promise<DispatchVerdict>;
   /**
-   * 一条接续可以自动起跑了：等待满足（或失败而 `onFailure: continue`）、`auto` 为真、这一步没有活着的跑。App 起一个跑——
+   * 一条接续可以自动起跑了：等待满足（或失败而 `onFailure: continue`）、`auto` 为真、这一步没有活着的跑、那个会话此刻没有一跑在跑或正在开
+   * （一个会话同时只起一轮；有就先不问，等它没有了再问）。App 起一个跑——
    * `startAgentRun({ agent: { idempotencyKey: continuation.requestKey }, collaboration: { board, node } })`，等待的结果已经进了
    * 那个会话的下一轮——回 Run；不起（没权限、预算不够、模型不可用、撤权）就回拒绝和原因码，接续记 `blocked`。
+   * 现在不起、过后再说（会话正忙，或这个会话由 App 的另一部分自己起跑）就回 `later`：接续回 `eligible`，不记 `blocked`；那个会话下次
+   * 没有跑了再问一次，App 也可以随时用同一个请求键自己起。
    * 抛错或答复不合规矩按拒绝算（码 `HOST_FAILED`）。不给这一口，接续停在 `eligible`，App 看图事件自己起同一个键。
    */
   startContinuation?(request: ContinuationStartRequest): Promise<ContinuationStartAnswer>;
@@ -64,7 +67,8 @@ export interface ContinuationStartRequest {
   readonly scope: { readonly board: string; readonly node: string; readonly generation: number };
 }
 
-/** App 的答复：起了的那一跑，或拒绝（原因码有界，同派出的拒绝）。 */
+/** App 的答复：起了的那一跑，拒绝，或过后再说（原因码有界，同派出的拒绝）。 */
 export type ContinuationStartAnswer =
   | { readonly run: ExactRef<"run"> }
-  | { readonly refused: { readonly code: string; readonly note?: string } };
+  | { readonly refused: { readonly code: string; readonly note?: string } }
+  | { readonly later: { readonly code: string; readonly note?: string } };
