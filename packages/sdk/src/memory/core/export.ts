@@ -1,7 +1,7 @@
 import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { createPrologueError, isPrologueError, stableStringify } from "../../kernel/core/index.js";
 import { assertMemoryMeta, type MemoryBusinessKey, type MemoryEntry, type MemoryMeta, type MemoryScope, type MemoryStore } from "./memory.js";
-import { encodeMemoryOwner } from "./memory-record.js";
+import { appendCreationId } from "./memory-storage.js";
 
 /**
  * 把记忆导出成一份**带版本、已脱敏、说清归属怎么重映射**的包。
@@ -326,26 +326,43 @@ export function assertPackageUsable(pack: MemoryPackage): void {
   }
 }
 
+function needsImportedState(
+  entry: MemoryEntry,
+  state: ExportedMemoryState | undefined,
+): boolean {
+  return (state?.status === "paused" || state?.status === "disabled")
+    && entry.paused === undefined
+    && entry.disabled === undefined;
+}
+
 async function applyImportedState(
   store: MemoryStore,
   entry: MemoryEntry,
   state: ExportedMemoryState | undefined,
   itemOperationId: string,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<MemoryEntry> {
   if (state?.status === "paused" && entry.paused === undefined) {
-    await store.pause(entry.ref, state.reason, {
-      expectedVersion: entry.version,
-      operationId: `${itemOperationId}.state`,
-      ...(signal === undefined ? {} : { signal }),
-    });
-  } else if (state?.status === "disabled" && entry.disabled === undefined) {
-    await store.disable(entry.ref, state.reason, {
+    return store.pause(entry.ref, state.reason, {
       expectedVersion: entry.version,
       operationId: `${itemOperationId}.state`,
       ...(signal === undefined ? {} : { signal }),
     });
   }
+  if (state?.status === "disabled" && entry.disabled === undefined) {
+    return store.disable(entry.ref, state.reason, {
+      expectedVersion: entry.version,
+      operationId: `${itemOperationId}.state`,
+      ...(signal === undefined ? {} : { signal }),
+    });
+  }
+  return entry;
+}
+
+function upsertScopeCache(list: MemoryEntry[], next: MemoryEntry): void {
+  const index = list.findIndex((each) => each.ref.id === next.ref.id);
+  if (index >= 0) list[index] = next;
+  else list.push(next);
 }
 
 async function writeImportedMemory(
@@ -367,6 +384,55 @@ async function writeImportedMemory(
   return one.key !== undefined
     ? store.write({ mode: "reject", key: one.key, expectedVersion: 0, operationId: itemOperationId, ...shared })
     : store.write({ idempotencyKey: itemOperationId, ...shared });
+}
+
+async function importOneEntry(
+  store: MemoryStore,
+  one: ExportedMemory,
+  owner: string,
+  itemOperationId: string,
+  existingList: MemoryEntry[],
+  signal?: AbortSignal,
+): Promise<"written" | "skipped"> {
+  if (one.key !== undefined) {
+    const existing = existingList.find(
+      (each) => stableStringify(each.key) === stableStringify(one.key) && each.meta.namespace === one.meta?.namespace,
+    );
+    if (existing !== undefined) {
+      if (!needsImportedState(existing, one.state) && existing.text === one.text && existing.origin === one.origin) {
+        return "skipped";
+      }
+      let confirmed: MemoryEntry;
+      try {
+        confirmed = await writeImportedMemory(store, one, owner, itemOperationId, signal);
+      } catch (error) {
+        if (isPrologueError(error) && error.code === "STORAGE_CONFLICT") return "skipped";
+        throw error;
+      }
+      upsertScopeCache(existingList, confirmed);
+      if (!needsImportedState(confirmed, one.state)) return "skipped";
+      const updated = await applyImportedState(store, confirmed, one.state, itemOperationId, signal);
+      upsertScopeCache(existingList, updated);
+      return "written";
+    }
+  } else {
+    const expectedId = await appendCreationId(one.scope, owner, itemOperationId);
+    const ownEntry = existingList.find((each) => each.ref.id === expectedId);
+    if (ownEntry !== undefined) {
+      const confirmed = await writeImportedMemory(store, one, owner, itemOperationId, signal);
+      upsertScopeCache(existingList, confirmed);
+      if (!needsImportedState(confirmed, one.state)) return "skipped";
+      const updated = await applyImportedState(store, confirmed, one.state, itemOperationId, signal);
+      upsertScopeCache(existingList, updated);
+      return "written";
+    }
+    if (existingList.some((each) => each.text === one.text)) return "skipped";
+  }
+  const created = await writeImportedMemory(store, one, owner, itemOperationId, signal);
+  upsertScopeCache(existingList, created);
+  const updated = await applyImportedState(store, created, one.state, itemOperationId, signal);
+  upsertScopeCache(existingList, updated);
+  return "written";
 }
 
 /**
@@ -409,6 +475,7 @@ export async function importMemories(input: {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory import needs a nonempty operation ID.");
   }
 
+  const scopeEntries = new Map<string, MemoryEntry[]>();
   let written = 0;
   let skipped = 0;
   for (const [at, one] of pack.entries.entries()) {
@@ -417,46 +484,24 @@ export async function importMemories(input: {
     }
     const owner = pack.ownerMapping[one.owner] ?? one.owner;
     const itemOperationId = `import.${input.operationId}.${at}`;
-    const existingList = await input.store.list({ scope: one.scope, owner });
-    const existing = one.key !== undefined
-      ? existingList.find((each: MemoryEntry) => stableStringify(each.key) === stableStringify(one.key) && each.meta.namespace === one.meta?.namespace)
-      : existingList.find((each: MemoryEntry) => each.text === one.text);
-    if (existing !== undefined) {
-      const ownIncompleteState = (existing.ref.id.endsWith(`.${encodeMemoryOwner(itemOperationId)}`) || (one.key !== undefined && existing.version === 1))
-        && ((one.state?.status === "paused" && existing.paused === undefined && existing.disabled === undefined)
-          || (one.state?.status === "disabled" && existing.disabled === undefined));
-      if (!ownIncompleteState) {
-        if (one.key !== undefined && (existing.text !== one.text || existing.origin !== one.origin)) {
-          try {
-            await writeImportedMemory(input.store, one, owner, itemOperationId, input.signal);
-          } catch (error) {
-            if (isPrologueError(error) && error.code === "STORAGE_CONFLICT") {
-              skipped += 1;
-              continue;
-            }
-            throw error;
-          }
-        }
-        skipped += 1;
-        continue;
-      }
-      try {
-        await applyImportedState(input.store, existing, one.state, itemOperationId, input.signal);
-      } catch (error) {
-        if (isPrologueError(error) && error.code === "CANCELLED") return { written, skipped, cancelled: true, stoppedAt: at };
-        throw error;
-      }
-      written += 1;
-      continue;
-    }
+    const cacheKey = `${one.scope}\u0000${owner}`;
     try {
-      const created = await writeImportedMemory(input.store, one, owner, itemOperationId, input.signal);
-      await applyImportedState(input.store, created, one.state, itemOperationId, input.signal);
+      let existingList = scopeEntries.get(cacheKey);
+      if (existingList === undefined) {
+        existingList = [...(await input.store.list({
+          scope: one.scope,
+          owner,
+          ...(input.signal === undefined ? {} : { signal: input.signal }),
+        }))];
+        scopeEntries.set(cacheKey, existingList);
+      }
+      const outcome = await importOneEntry(input.store, one, owner, itemOperationId, existingList, input.signal);
+      if (outcome === "written") written += 1;
+      else skipped += 1;
     } catch (error) {
       if (isPrologueError(error) && error.code === "CANCELLED") return { written, skipped, cancelled: true, stoppedAt: at };
       throw error;
     }
-    written += 1;
   }
   return { written, skipped, cancelled: false, stoppedAt: pack.entries.length };
 }

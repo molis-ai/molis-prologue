@@ -422,4 +422,200 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     expect(sessionErr.code).toBe("MEMORY_PACKAGE_UNREADABLE");
     expect(await into.list(MINE)).toEqual([]);
   });
+
+  it("导入遇到本机已有的 v1 active 键值记忆或同正文无键记忆时只跳过，绝不篡改为 paused/disabled", async () => {
+    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const policy = {
+      ...fixture.config.memory,
+      keyDomains: ["preferences"],
+      matrix: {
+        default: {
+          ...fixture.config.memory.matrix.default,
+          write: { keyDomains: ["preferences"], modes: ["append", "reject", "replace"] as const },
+        },
+      },
+    };
+    const into = createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: { ...fixture.binding, policy } });
+    const localSameText = await into.write({
+      ...MINE,
+      mode: "reject",
+      key: { domain: "preferences", key: "same-text" },
+      expectedVersion: 0,
+      operationId: "local-user-op-1",
+      text: "统一使用 pnpm",
+      origin: "person",
+      tags: ["tooling"],
+    });
+    const localDiffText = await into.write({
+      ...MINE,
+      mode: "reject",
+      key: { domain: "preferences", key: "diff-text" },
+      expectedVersion: 0,
+      operationId: "local-user-op-2",
+      text: "本机已有不同内容",
+      origin: "person",
+      tags: ["tooling"],
+    });
+    const localUnkeyed = await into.write({
+      ...MINE,
+      text: "本机无键同正文",
+      origin: "person",
+      tags: [],
+    });
+
+    const pack: MemoryPackage = {
+      version: MEMORY_EXPORT_VERSION,
+      scopes: ["user"],
+      ownerMapping: {},
+      redactions: [],
+      entries: [
+        {
+          ...MINE,
+          key: { domain: "preferences", key: "same-text" },
+          text: "统一使用 pnpm",
+          origin: "person",
+          tags: ["tooling"],
+          state: { status: "disabled", reason: "外来导入停用", atMs: 10 },
+        },
+        {
+          ...MINE,
+          key: { domain: "preferences", key: "diff-text" },
+          text: "外来包覆盖内容",
+          origin: "person",
+          tags: ["tooling"],
+          state: { status: "paused", reason: "外来导入暂停", atMs: 10 },
+        },
+        {
+          ...MINE,
+          text: "本机无键同正文",
+          origin: "person",
+          tags: [],
+          state: { status: "disabled", reason: "外来无键停用", atMs: 10 },
+        },
+      ],
+    };
+
+    const receipt = await importMemories({ operationId: "import-preserve-local", store: into, pack });
+    expect(receipt).toEqual({ written: 0, skipped: 3, cancelled: false, stoppedAt: 3 });
+
+    const afterSame = await into.get(localSameText.ref);
+    expect(afterSame?.version).toBe(1);
+    expect(afterSame?.disabled).toBeUndefined();
+    expect(afterSame?.paused).toBeUndefined();
+
+    const afterDiff = await into.get(localDiffText.ref);
+    expect(afterDiff?.version).toBe(1);
+    expect(afterDiff?.text).toBe("本机已有不同内容");
+    expect(afterDiff?.disabled).toBeUndefined();
+    expect(afterDiff?.paused).toBeUndefined();
+
+    const afterUnkeyed = await into.get(localUnkeyed.ref);
+    expect(afterUnkeyed?.version).toBe(1);
+    expect(afterUnkeyed?.disabled).toBeUndefined();
+    expect(afterUnkeyed?.paused).toBeUndefined();
+  });
+
+  it("导入中途在创建后、变更状态前取消：重试可补齐有键条目与长 operationId（once1.*）无键条目的状态", async () => {
+    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const policy = {
+      ...fixture.config.memory,
+      keyDomains: ["preferences"],
+      matrix: {
+        default: {
+          ...fixture.config.memory.matrix.default,
+          write: { keyDomains: ["preferences"], modes: ["append", "reject", "replace"] as const },
+        },
+      },
+    };
+    const backing = createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: { ...fixture.binding, policy } });
+    const longOpId = `job-${"x".repeat(250)}`;
+    const pack: MemoryPackage = {
+      version: MEMORY_EXPORT_VERSION,
+      scopes: ["user"],
+      ownerMapping: {},
+      redactions: [],
+      entries: [
+        {
+          ...MINE,
+          key: { domain: "preferences", key: "pkg-mgr" },
+          text: "统一使用 pnpm",
+          origin: "person",
+          tags: [],
+          state: { status: "disabled", reason: "导入即停用", atMs: 1 },
+        },
+        {
+          ...MINE,
+          text: "长作业号无键记忆",
+          origin: "person",
+          tags: [],
+          state: { status: "paused", reason: "导入即暂停", atMs: 2 },
+        },
+      ],
+    };
+
+    const firstAbort = new AbortController();
+    const abortOnDisable: MemoryStore = {
+      ...backing,
+      disable: async (...args) => {
+        firstAbort.abort();
+        return backing.disable(...args);
+      },
+    };
+    const first = await importMemories({ operationId: longOpId, store: abortOnDisable, pack, signal: firstAbort.signal });
+    expect(first).toEqual({ written: 0, skipped: 0, cancelled: true, stoppedAt: 0 });
+    const midKeyed = (await backing.list(MINE)).find((each) => each.key?.key === "pkg-mgr")!;
+    expect(midKeyed.version).toBe(1);
+    expect(midKeyed.disabled).toBeUndefined();
+
+    const secondAbort = new AbortController();
+    const abortOnPause: MemoryStore = {
+      ...backing,
+      pause: async (...args) => {
+        secondAbort.abort();
+        return backing.pause(...args);
+      },
+    };
+    const second = await importMemories({ operationId: longOpId, store: abortOnPause, pack, signal: secondAbort.signal });
+    expect(second).toEqual({ written: 1, skipped: 0, cancelled: true, stoppedAt: 1 });
+    const midUnkeyed = (await backing.list(MINE)).find((each) => each.text === "长作业号无键记忆")!;
+    expect(midUnkeyed.ref.id.startsWith("once1.")).toBe(true);
+    expect(midUnkeyed.version).toBe(1);
+    expect(midUnkeyed.paused).toBeUndefined();
+
+    const third = await importMemories({ operationId: longOpId, store: backing, pack });
+    expect(third).toEqual({ written: 1, skipped: 1, cancelled: false, stoppedAt: 2 });
+
+    const finalEntries = await backing.list(MINE);
+    expect(finalEntries.find((each) => each.key?.key === "pkg-mgr")?.disabled?.reason).toBe("导入即停用");
+    expect(finalEntries.find((each) => each.text === "长作业号无键记忆")?.paused?.reason).toBe("导入即暂停");
+
+    const fourth = await importMemories({ operationId: longOpId, store: backing, pack });
+    expect(fourth).toEqual({ written: 0, skipped: 2, cancelled: false, stoppedAt: 2 });
+  });
+
+  it("同作用域批量导入只读取一次列表（O(N)），同批内重复正文自动跳过", async () => {
+    const backing = store();
+    let listCalls = 0;
+    const counted: MemoryStore = {
+      ...backing,
+      list: async (query) => {
+        listCalls += 1;
+        return backing.list(query);
+      },
+    };
+    const pack: MemoryPackage = {
+      version: MEMORY_EXPORT_VERSION,
+      scopes: ["user"],
+      ownerMapping: {},
+      redactions: [],
+      entries: [
+        ...Array.from({ length: 20 }, (_, i) => ({ ...MINE, text: `批量第 ${i} 条`, origin: "chat", tags: [] })),
+        { ...MINE, text: "批量第 3 条", origin: "chat", tags: [] },
+      ],
+    };
+    const receipt = await importMemories({ operationId: "batch-list-once", store: counted, pack });
+    expect(receipt).toEqual({ written: 20, skipped: 1, cancelled: false, stoppedAt: 21 });
+    expect(listCalls).toBe(1);
+    expect(await backing.list(MINE)).toHaveLength(20);
+  });
 });
