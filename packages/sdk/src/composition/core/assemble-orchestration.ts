@@ -479,6 +479,14 @@ export function assembleDeliveryAndWaits(
           return false;
         }
       },
+      // A step holder's question: an open one of its session, never an approval (that is the decision of its own effect).
+      question: (board, node) => {
+        let step;
+        try { step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node); } catch { return undefined; }
+        if (step?.assignee?.kind !== "session") return undefined;
+        const asked = effects.pendings.openOf(step.assignee.id).find((one) => one.kind !== "effect-approval");
+        return asked === undefined ? undefined : { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs };
+      },
       pending: (id) => {
         let question;
         try { question = effects.pendings.get(mintRef("pending", id)); } catch { return undefined; }
@@ -501,6 +509,8 @@ export function assembleDeliveryAndWaits(
   background.subscribe((event) => { if (event.type === "ended") recheckWaits(); });
   delivery.subscribe(() => { recheckWaits(); });
   boards.subscribe(() => { recheckWaits(); });
+  // A question opened or answered: a wait on a step's questions, or on the question itself, looks again.
+  effects.pendings.subscribe(() => { recheckWaits(); });
   /** The sessions whose background commands a session may see and wait on: its own, and those that dispatched it. */
   const lineageOf = (id: string) => sessionLineage(subagentRegistry, id);
   /** Commands already told of (a wait fired on them, or a reminder named them). */

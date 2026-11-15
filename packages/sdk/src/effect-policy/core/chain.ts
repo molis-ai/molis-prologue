@@ -589,6 +589,12 @@ export function createEffectChain(input: {
     hasLiveWaiter(ref) {
       return book.hasLiveWaiter(ref.id);
     },
+    openOf(session) {
+      return book.public.openOf(session);
+    },
+    subscribe(listener) {
+      return book.public.subscribe(listener);
+    },
     endLiveWaits(options) {
       return enqueue(async () => {
         for (const ref of options?.park ?? []) book.waits.detach(ref.id);

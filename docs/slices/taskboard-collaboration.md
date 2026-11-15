@@ -204,13 +204,15 @@ type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | 
 | pending | 已回答（settled） | expired / cancelled | open | 问题不见了 |
 | external | 检查器回 satisfied | 检查器回 failed（有依据的外部失败） | 检查器回 pending | 检查器抛错、超时、结果不合法、被 App 拒绝复核 → unknown + checkerError |
 
+- **`node` 条件可以带 `asks: { since? }`**：那一步的持有会话在 `since`（毫秒，含）之后开了一个问题（只算问题，审批不算）也算这一项有了结果——satisfied，`source` 是那个问题的引用，`note` 写明「asks question …」。等的人由此在孩子问的时候就听到，不必等到孩子做完；答完再登记一次（`since` 取那一刻）接着等。见 [结果回流](./result-return.md)。
 - **`pending` 条件只接待答问题**（`text` / `single-choice` / `confirmation` / `questionnaire`）：这些问题回答即落定，没有「稍后」重开。`effect-approval` 是某一笔副作用自己的审批——回答 `later` 会落定旧的、另开一笔新的（`pending-state.ts` 的 `later`，只有审批有），旧引用上没有指向新问题的链接——所以审批不是等待条件，登记 `pending` 条件时点名审批类的引用被拒。（P1 初稿曾假定问题能「稍后」重开并由只读口跟着新问题走；代码里只有审批能，且没有重开去向，采用线核对后改成本条，见 T7。）
 
 组判定：
 
 - `any` + `success`：任一 satisfied → satisfied；全部 failed → failed。
 - `all` + `success`：全部 satisfied → satisfied；任一 failed → failed。
-- `settled`：每个条件都是 satisfied 或 failed → 落定；落定后按 `onFailure` 与有没有 failed 决定走向。
+- `all` + `settled`：每个条件都是 satisfied 或 failed → 落定；落定后按 `onFailure` 与有没有 failed 决定走向。
+- `any` + `settled`：先落定的那个就定——有 satisfied 的 → satisfied，否则有 failed 的 → failed（2026-11 回流，见 [结果回流](./result-return.md)：等几个孩子里先有结果的那个，不必等齐）。
 - `unknown` 永远不算 satisfied，也不算 failed。只剩 unknown 挡着时，外部条件按有界重查、其他条件等事件；command 的 interrupted 不会再有事件，立刻 `needs-reconciliation`。
 - **期限：** 原主人事实自己的时刻（`factAtMs`）在截止前（含）的，算数，即使截止后才看到；截止后才回来的检查器结果作废；到截止时还有 unknown → `needs-reconciliation`；还有 pending → `expired`，按 `onFailure` 处理。过期不当成功。
 

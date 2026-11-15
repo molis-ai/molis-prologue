@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type CollaborationHost, type Continuation, type ModelEvent, type PrologueHost, type Run, type Runtime } from "../src/index.js";
-import { createTaskBoardStore, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
+import { createTaskBoardStore, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -571,5 +571,71 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
       expect(w.runtime.ledgerFailures).toEqual([]);
       await w.runtime.shutdown();
     }
+  });
+});
+
+describe("等一步时也听它问的问题（asks）：问了就算这一项有了结果，不必等到它做完", () => {
+  const now = async () => 1_000;
+  const world = () => {
+    const asked = new Map<string, { id: string; revision: number; askedAtMs: number }>();
+    const nodes = new Map<string, { state: "running" | "succeeded"; holder?: string }>([["x", { state: "running", holder: "child" }], ["y", { state: "running", holder: "other" }]]);
+    const waits = createWaitRegistry({
+      newId: (() => { let n = 0; return () => `w${String(++n)}`; })(), now,
+      limits: { maxDeadlineMs: 10_000, maxConditions: 3, maxReasonChars: 200, autoContinue: true, external: DEFAULT_EXTERNAL_LIMITS },
+      board: { arm: async () => undefined, settle: async () => undefined, cancelStep: async () => undefined },
+      sources: {
+        command: (): BackgroundTask | undefined => undefined,
+        commandOutput: async () => undefined,
+        envelope: () => undefined,
+        replyTo: () => undefined,
+        node: (_b, id) => nodes.get(id),
+        question: (_b, id) => asked.get(id),
+        pending: () => undefined,
+        holds: () => true,
+      },
+    });
+    const arrangement = (on: WaitArrangement["on"]): WaitArrangement => ({ scope: { board: "p", node: "step", generation: 1 }, on, mode: "any", until: "settled",
+      onFailure: "continue", onEarlyContinue: "keep", deadlineMs: 6_000, autoContinue: true });
+    return { waits, asked, nodes, arrangement };
+  };
+
+  it("孩子开了一个问题（在 since 之后）：这一项 satisfied、带问题的引用；任一项有了结果就定（any + settled 先到先定）；描述里写出来", async () => {
+    const w = world();
+    const armed = await w.waits.arm({ session: me, reason: "x 做完或者问我", arrangement: w.arrangement([
+      { kind: "node", board: "p", node: "x", asks: { since: 900 } }, { kind: "node", board: "p", node: "y" },
+    ]) }, 1_000);
+    expect(armed.wait.state).toBe("waiting");
+    w.asked.set("x", { id: "q-old", revision: 1, askedAtMs: 800 });
+    await w.waits.check(1_001);
+    expect(w.waits.get(armed.wait.ref.id)?.state).toBe("waiting");
+    w.asked.set("x", { id: "q-1", revision: 1, askedAtMs: 950 });
+    await w.waits.check(1_002);
+    const ended = w.waits.get(armed.wait.ref.id)!;
+    expect([ended.state, ended.observations[0]?.status, ended.observations[0]?.source, ended.observations[1]?.status])
+      .toEqual(["satisfied", "satisfied", { ref: "q-1", version: "1" }, "pending"]);
+    expect(describeWait(ended)).toContain("step x of board p (or a question it asks): satisfied (asks question q-1)");
+    w.waits.close();
+  });
+
+  it("等的那一步要对账（它的跑没活过重启）：等待立刻 needs-reconciliation，不再坐到期限", async () => {
+    const w = world();
+    const armed = await w.waits.arm({ session: me, reason: "x 或 y", arrangement: w.arrangement([
+      { kind: "node", board: "p", node: "x", asks: {} }, { kind: "node", board: "p", node: "y" },
+    ]) }, 1_000);
+    w.nodes.set("x", { state: "needs-reconciliation" as never, holder: "child" });
+    await w.waits.check(1_001);
+    const ended = w.waits.get(armed.wait.ref.id)!;
+    expect([ended.state, ended.observations[0]?.status, ended.observations[0]?.note]).toEqual(["needs-reconciliation", "unknown", "the step needs reconciliation"]);
+    w.waits.close();
+  });
+
+  it("asks 的形状不对：WAIT_CONDITION_INVALID，什么都不登记", async () => {
+    const w = world();
+    for (const asks of [null, [], { since: "soon" }, { since: 1.5 }, { other: 1 }]) {
+      await expect(w.waits.arm({ session: me, reason: "x", arrangement: w.arrangement([{ kind: "node", board: "p", node: "x", asks } as never]) }, 1_000))
+        .rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+    }
+    expect(w.waits.list()).toEqual([]);
+    w.waits.close();
   });
 });

@@ -113,6 +113,10 @@ export interface PendingLedger {
   ): Promise<PendingSettlement>;
   /** 当前进程是否有执行者在等这一笔。重启后即使仍 open 也是 false。 */
   hasLiveWaiter(ref: ExactRef<"pending">): boolean;
+  /** 一个会话此刻开着的那几笔（问题与待批都在内），按准备先后。只读现役集合，不读盘、不按时钟重判。 */
+  openOf(session: string): readonly Pending[];
+  /** 开着的那几笔变了（开了一笔、一笔落定或过期）。只是一声，不带内容；回的是退订。 */
+  subscribe(listener: () => void): () => void;
   /**
    * 结束当前进程里还在等的那些。Runtime 关闭走这里。
    * 没有活等待者的 open 问题不动——那是要显式恢复/结束的孤儿题。
@@ -157,6 +161,12 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
   const waits = createPendingWaiters();
   let onStoreFailure: ((id: string, error: unknown) => void) | undefined;
   let writes = Promise.resolve();
+  const listeners = new Set<() => void>();
+  const changed = (): void => {
+    for (const listener of [...listeners]) {
+      try { listener(); } catch { /* a listener's failure is its own */ }
+    }
+  };
 
   const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
     const run = writes.then(work, work);
@@ -209,6 +219,7 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
         held.set(one.id, one.held);
         waits.notify(one.id, one.held);
       }
+      changed();
     }
     return expired;
   };
@@ -217,6 +228,7 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
     await persist([{ id, held: next }]);
     held.set(id, next);
     waits.notify(id, next);
+    changed();
   };
 
   const notifyCommitted = (id: string): void => {
@@ -233,6 +245,7 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
       return enqueue(async () => {
         await persist([{ id, held: entry }]);
         held.set(id, entry);
+        changed();
         return view(id, entry);
       });
     },
@@ -350,6 +363,16 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
       return waits.hasLiveWaiter(ref.id);
     },
 
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+
+    openOf(session: string): readonly Pending[] {
+      return Object.freeze([...held].filter(([, entry]) => entry.state === "open" && entry.origin?.session === session)
+        .map(([id, entry]) => view(id, entry)).sort((a, b) => a.preparedAtMs - b.preparedAtMs));
+    },
+
     endLiveWaits(options): Promise<void> {
       return enqueue(async () => {
         const parked = new Set(options?.park?.map((ref) => ref.id));
@@ -408,9 +431,11 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
     },
     install(id, entry) {
       held.set(id, entry);
+      changed();
     },
     drop(id) {
       held.delete(id);
+      changed();
     },
     ids() {
       return [...held.keys()];

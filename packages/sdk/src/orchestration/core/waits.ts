@@ -18,8 +18,11 @@ import {
  * the latest observation of it.
  */
 export type WaitCondition =
-  /** A step of a task board ends. */
-  | { readonly kind: "node"; readonly board: string; readonly node: string }
+  /**
+   * A step of a task board ends. With `asks`, the step's holder asking a question (an open question of its session, never an
+   * approval) prepared at or after `since` counts as well: the one waiting hears of it rather than waiting until the end.
+   */
+  | { readonly kind: "node"; readonly board: string; readonly node: string; readonly asks?: { readonly since?: number } }
   /** A request envelope is answered (or turned down). */
   | { readonly kind: "envelope"; readonly envelope: ExactRef<"envelope"> }
   /** A background command exits (`exit`), or prints a line matching `match` when given (`output`). */
@@ -105,6 +108,8 @@ export interface WaitSources {
   replyTo(id: string): { readonly id: string; readonly atMs?: number } | undefined;
   /** A step, with the session that holds it when one does, and when it ended. */
   node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly endedAtMs?: number } | undefined;
+  /** The first open question (never an approval) asked by the session that holds a step, when one is open. */
+  question?(board: string, node: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number } | undefined;
   /** A question's state; its kind decides whether a wait may rest on it. */
   pending(id: string): { readonly kind: string; readonly state: "open" | "settled" | "expired" | "cancelled" } | undefined;
   /** Whether the step still holds this wait. A step that changed hands, or arms another, no longer does. */
@@ -200,7 +205,8 @@ const invalid = (message: string): never => { throw createPrologueError("WAIT_CO
 
 /** A wait in a few lines for the model and the person: how it stands, and each condition with what was last seen of it. */
 export function describeWait(wait: HeldWait): string {
-  const name = (condition: WaitCondition): string => condition.kind === "node" ? `step ${condition.node} of board ${condition.board}`
+  const name = (condition: WaitCondition): string => condition.kind === "node"
+    ? `step ${condition.node} of board ${condition.board}${condition.asks === undefined ? "" : " (or a question it asks)"}`
     : condition.kind === "envelope" ? `the answer to envelope ${condition.envelope.id}`
     : condition.kind === "command" ? `background command ${condition.task} (${condition.until === "exit" ? "exit" : "output"})`
     : condition.kind === "external" ? `${condition.check.source === undefined ? "external check" : `${condition.check.source.kind} ${condition.check.source.id}`} (${condition.check.checker.id}@${condition.check.checker.version})`
@@ -214,6 +220,11 @@ export function describeWait(wait: HeldWait): string {
 /** How the group stands on what is known now (docs/slices/taskboard-collaboration.md, 组判定). */
 export function judgeWait(mode: WaitArrangement["mode"], until: WaitArrangement["until"], statuses: readonly ObservationStatus[]): "waiting" | "satisfied" | "failed" {
   if (until === "settled") {
+    // Any: the first to settle decides (a success among those settled wins). All: every one settles, and any failure fails it.
+    if (mode === "any") {
+      if (statuses.some((status) => status === "satisfied")) return "satisfied";
+      return statuses.some((status) => status === "failed") ? "failed" : "waiting";
+    }
     if (!statuses.every((status) => status === "satisfied" || status === "failed")) return "waiting";
     return statuses.some((status) => status === "failed") ? "failed" : "satisfied";
   }

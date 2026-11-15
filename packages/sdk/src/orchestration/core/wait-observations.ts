@@ -2,6 +2,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import { validateExternal, type ConditionCheckers } from "./external-checks.js";
 import { judgeWait, type WaitSources, type WaitLimits, type HeldWait, type WaitCondition, type ConditionObservation, type WaitState } from "./waits.js";
 const invalid = (message: string): never => { throw createPrologueError("WAIT_CONDITION_INVALID", message); };
+const STEP_NEEDS_RECONCILIATION = "the step needs reconciliation";
 
 /** Observations and cycle checks share only the wait's declared sources; they perform no wait effects. */
 export function createWaitObservations(input: { readonly sources: WaitSources; readonly checkers?: ConditionCheckers },
@@ -18,6 +19,12 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
       if (input.sources.envelope(condition.envelope.id) === undefined) invalid(`There is no envelope ${condition.envelope.id}.`);
     } else if (condition.kind === "node") {
       if (input.sources.node(condition.board, condition.node) === undefined) invalid(`There is no step ${condition.node} on board ${condition.board}.`);
+      const asks = condition.asks as unknown;
+      if (asks !== undefined && (asks === null || typeof asks !== "object" || Array.isArray(asks)
+        || Object.keys(asks).some((key) => key !== "since")
+        || (asks as { since?: unknown }).since !== undefined && !Number.isSafeInteger((asks as { since?: unknown }).since))) {
+        invalid("A wait on a step's questions is { since? } with since a time in milliseconds.");
+      }
     } else if (condition.kind === "pending") {
       const question = input.sources.pending(condition.pending.id);
       if (question === undefined) invalid(`There is no question ${condition.pending.id}.`);
@@ -70,7 +77,10 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
       ? { ...one, status: "pending" as const, note: "happened after the deadline" } : one);
     const verdict = judgeWait(wait.mode, wait.until, observations.map((one) => one.status));
     if (verdict !== "waiting") return { observations, end: verdict };
-    const interrupted = wait.on.some((condition, index) => condition.kind === "command" && observations[index]?.status === "unknown" && observations[index]?.note === "interrupted");
+    // An interrupted command, or a waited-on step whose run did not survive a restart: neither will say anything again.
+    const interrupted = wait.on.some((condition, index) => observations[index]?.status === "unknown" && (
+      condition.kind === "command" && observations[index]?.note === "interrupted"
+      || condition.kind === "node" && observations[index]?.note === STEP_NEEDS_RECONCILIATION));
     // A checker that stopped looking (refused, or unknown too many times in a row) will not say anything again either.
     const stopped = wait.checks?.progress.some((one) => one?.stopped !== undefined) === true;
     if (interrupted || stopped) return { observations, end: "needs-reconciliation" };
@@ -94,9 +104,16 @@ function createObserver(sources: WaitSources) {
         const fact = node.endedAtMs === undefined ? {} : { factAtMs: node.endedAtMs };
         if (node.state === "succeeded") return { status: "satisfied", atMs: nowMs, ...fact };
         if (node.state === "failed" || node.state === "cancelled") return { status: "failed", atMs: nowMs, ...fact, note: node.state };
-        if (node.state === "needs-reconciliation") return { status: "unknown", atMs: nowMs, note: "the step needs reconciliation" };
+        if (node.state === "needs-reconciliation") return { status: "unknown", atMs: nowMs, note: STEP_NEEDS_RECONCILIATION };
         // Back with the one waiting on it, unfinished (a subagent ended without finishing it): nobody else will end it.
         if (node.holder === waiter) return { status: "failed", atMs: nowMs, note: "back with you unfinished" };
+        if (condition.asks !== undefined) {
+          const question = sources.question?.(condition.board, condition.node);
+          if (question !== undefined && question.askedAtMs >= (condition.asks.since ?? 0)) {
+            return { status: "satisfied", atMs: nowMs, factAtMs: question.askedAtMs, note: `asks question ${question.id}`,
+              source: { ref: question.id, version: String(question.revision) } };
+          }
+        }
         return { status: "pending", atMs: nowMs };
       }
       if (condition.kind === "envelope") {
