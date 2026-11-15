@@ -24,6 +24,18 @@ export interface Held {
   note?: string;
 }
 
+/** Preserve valid legacy addresses; shorten only the repeated operation identity. */
+export async function appendCreationId(scope: MemoryScope, owner: string, key: string, candidateId?: string): Promise<string> {
+  const encoded = encodeMemoryOwner(owner), legacy = candidateId ?? `once.${scope}.${encoded.length}.${encoded}.${encodeMemoryOwner(key)}`;
+  const storageId = (id: string): string => registryRecordId(memoryRegistryScope(scope, owner), id, MEMORY_REGISTRY_VERSION);
+  try { assertStorageSegment(storageId(legacy), "id"); return legacy; }
+  catch (error) { if (!isPrologueError(error) || error.code !== "STORAGE_KEY_INVALID") throw error; }
+  const tuple = stableStringify(["memory-append-create", 1, scope, owner, key]);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tuple)));
+  const id = `once1.${btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+  assertStorageSegment(storageId(id), "id");
+  return id;
+}
 
 /** The only record cache and write queue; persistence always remains authoritative. */
 export class MemoryRecords {
@@ -58,18 +70,7 @@ export class MemoryRecords {
    */
   readonly ROW_VERSION = MEMORY_REGISTRY_VERSION;
 
-  /** Preserve valid legacy addresses; shorten only the repeated operation identity. */
-  appendCreationId = async (scope: MemoryScope, owner: string, key: string, candidateId?: string): Promise<string> => {
-    const encoded = encodeMemoryOwner(owner), legacy = candidateId ?? `once.${scope}.${encoded.length}.${encoded}.${encodeMemoryOwner(key)}`;
-    const storageId = (id: string): string => registryRecordId(this.scopeOf(scope, owner), id, this.ROW_VERSION);
-    try { assertStorageSegment(storageId(legacy), "id"); return legacy; }
-    catch (error) { if (!isPrologueError(error) || error.code !== "STORAGE_KEY_INVALID") throw error; }
-    const tuple = stableStringify(["memory-append-create", 1, scope, owner, key]);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tuple)));
-    const id = `once1.${btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
-    assertStorageSegment(storageId(id), "id");
-    return id;
-  };
+  appendCreationId = appendCreationId;
 
   save = async (entry: MemoryEntry, condition: MemoryRecordCondition): Promise<number | undefined> => {
     if (this.input.store === undefined) { const current = await condition.beforeCommit?.(); current?.(); checkMemoryCancellation(condition.signal); return undefined; }
