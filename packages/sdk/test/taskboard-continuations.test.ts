@@ -611,6 +611,61 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
       await w.runtime.shutdown();
     }
   });
+
+  it("RR-11 占下接续后会话的授权变了（归档）：不卡在 claimed——问 App 之前变的放回 eligible，问的时候变的照 App 的答复落（later 回 eligible、拒绝记 blocked 带原因）；会话恢复后用请求键起的那一轮照常接上（started）", async () => {
+    for (const when of ["claiming", "asking", "asking-refused"] as const) {
+      let boardId = "";
+      const started: Run[] = [];
+      let asked = 0;
+      const { host } = gatedHost((nth) => [
+        calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+        says("waiting"),
+        says("going on from the wait"),
+      ][nth]);
+      let archive: (() => Promise<void>) | undefined;
+      const archiving: Port = (runtime) => {
+        const inner = appStarts(started)(runtime);
+        return { ...inner, startContinuation: async () => {
+          asked += 1;
+          await archive?.();
+          return when === "asking-refused" ? { refused: { code: "BUDGET", note: "no budget left" } } : { later: { code: "SESSION_BUSY" } };
+        } };
+      };
+      const w = await world(host, archiving);
+      boardId = w.board.ref.id;
+      const archived = Promise.withResolvers<void>();
+      let once = false;
+      const doArchive = () => { if (!once) { once = true; void w.session.archive().then(archived.resolve, archived.reject); } return archived.promise; };
+      if (when !== "claiming") archive = doArchive;
+      else w.runtime.boards.subscribe((event) => { if (event.type === "wait" && event.nodeId === "root" && event.state === "claimed") void doArchive(); });
+      const { run } = await w.startOn(`k-revoked-${when}`);
+      expect((await terminal(run)).type).toBe("completed");
+      await until(() => w.step().state === "waiting", "the step waiting");
+      await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+      await archived.promise;
+      if (when === "asking-refused") {
+        await until(() => w.step().continuation?.state === "blocked", "the refusal recorded");
+        expect([asked, w.step().continuation?.reason, started.length]).toEqual([1, { code: "BUDGET", note: "no budget left" }, 0]);
+        await w.runtime.shutdown();
+        continue;
+      }
+      await until(() => w.step().continuation?.state === "eligible", "the claim given back");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect([w.step().state, w.step().continuation?.state, w.step().continuation?.reason, started.length]).toEqual(["waiting", "eligible", undefined, 0]);
+      // Given back, it is eligible again: the App may be asked again (it answers later here), and nothing started meanwhile.
+      expect(when === "asking" ? asked >= 1 : asked === 0).toBe(true);
+      // The push that met the changed session is recorded as the SDK records one that meets it before the claim.
+      expect(w.runtime.ledgerFailures.length > 0 && w.runtime.ledgerFailures.every((one) => one.kind === "continuation-failed" && one.code === "SESSION_NOT_ACTIVE")).toBe(true);
+      await w.session.restore();
+      const session = (await w.runtime.sessions.open(w.session.ref))!;
+      const next = await w.runtime.startAgentRun({ session, rootRef: w.rootRef, collaboration: w.at, history: "session",
+        start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: w.credentialRef, messages: [{ role: "user", text: "go on" }] },
+        agent: { idempotencyKey: w.step().continuation!.requestKey, mode: "build" } });
+      expect((await terminal(next.run)).type).toBe("completed");
+      expect([w.step().continuation?.state, w.step().continuation?.run?.id]).toEqual(["started", next.run.ref.id]);
+      await w.runtime.shutdown();
+    }
+  });
 });
 
 describe("等一步时也听它问的问题（asks）：问了就算这一项有了结果，不必等到它做完", () => {
