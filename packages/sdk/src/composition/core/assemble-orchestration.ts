@@ -562,7 +562,7 @@ function waitSources(background: RuntimeScope["background"], delivery: RuntimeSc
       let step;
       try { step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node); } catch { return undefined; }
       if (step?.assignee?.kind !== "session") return undefined;
-      const asked = effects.pendings.openOf(step.assignee.id).find((one) => one.kind !== "effect-approval");
+      const asked = effects.pendings.openOf(step.assignee.id).filter((one) => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
       return asked === undefined ? undefined : { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs };
     },
     pending: (id) => {

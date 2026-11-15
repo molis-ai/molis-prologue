@@ -190,9 +190,11 @@ describe("子任务的结果自己回到父亲手上", () => {
     await settleTick();
     expect(runtime.ledgerFailures).toEqual([]);
     const injected = await session.pendingInjections();
-    expect(injected).toHaveLength(1);
+    // The report once, and — the step woken by the child it was never told of (结果回流) — the wait's word after it.
+    expect(injected).toHaveLength(2);
     expect(injected[0]?.text).toContain("subagent completed: CHILD wrapped up early");
     expect(injected[0]?.text).toContain(`resume: subagent ${child?.id}`);
+    expect(injected[1]?.text).toContain("the wait on your step is over");
     await runtime.shutdown();
   });
 
@@ -391,6 +393,89 @@ describe("子任务的结果自己回到父亲手上", () => {
     // The child is still there, waiting for its answer.
     const child = runtime.subagents.list().find((one) => one.parentSession.id === session.ref.id)!;
     expect(child.state).toBe("running");
+    await runtime.shutdown();
+  });
+
+  /** Boot with the App start port; the runs it starts are kept in `started`. */
+  const bootWithApp = async (host: PrologueHost, allowTools?: true) => {
+    const started: Run[] = [];
+    let app!: { runtime: Runtime; rootRef: ExactRef<"authorized-root">; start: Awaited<ReturnType<typeof boot>>["start"] };
+    const booted = await boot(host, { collaborationHost: appPort(started, () => app), ...(allowTools === undefined ? {} : { allowTools }) });
+    app = booted;
+    return { ...booted, started, at: await bound(booted.runtime, booted.session) };
+  };
+
+  it("RR-06 两个后台孩子、只有一个结束：第一个一结束就叫醒，不等另一个；那一跑只带结束那个的回报", async () => {
+    const parentDone = deferred();
+    const never = deferred();
+    const { host, bodies } = routedHost({
+      script: {
+        parent: [dispatchChild({ background: true, idempotencyKey: "kid-a", instruction: "CHILD: A" }),
+          dispatchChild({ background: true, idempotencyKey: "kid-b", instruction: "CHILD: B" }), says("parent is done for now")],
+        child: [says("CHILD result: the first one done"), says("CHILD result: the second one done")],
+        woken: [says("one is in")],
+      },
+      hold: (who, nth) => (who !== "child" ? undefined : nth === 0 ? parentDone.promise : never.promise),
+    });
+    const { runtime, rootRef, start, started, at } = await bootWithApp(host);
+    const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p-two", mode: "build" } });
+    expect((await terminal(run)).type).toBe("completed");
+    await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed");
+    expect(runtime.waits.get(stepOf(runtime, at.collaboration).wait!.ref.id)?.on).toHaveLength(2);
+    parentDone.resolve();
+    await waitUntil(() => started.length === 1);
+    expect((await terminal(started[0]!)).type).toBe("completed");
+    const wokenBody = bodies.find((one) => one.who === "woken")?.body ?? "";
+    expect(wokenBody).toContain("CHILD result: the first one done");
+    expect(wokenBody).not.toContain("CHILD result: the second one done");
+    expect(runtime.subagents.list().filter((one) => one.state === "running")).toHaveLength(1);
+    never.resolve();
+    await runtime.shutdown();
+  });
+
+  it("RR-06 孩子在父亲最后一轮里结束（没被提醒过）：收工后照样叫醒，那一跑带它的回报一次", async () => {
+    const childEnded = deferred();
+    const { host, bodies } = routedHost({
+      script: {
+        parent: [dispatchChild({ background: true }), says("nothing more to do")],
+        child: [says("CHILD result: ended during the last turn")],
+        woken: [says("got it")],
+      },
+      hold: (who, nth) => (who === "parent" && nth === 1 ? childEnded.promise : undefined),
+    });
+    const { runtime, rootRef, start, started, at } = await bootWithApp(host);
+    const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p-late", mode: "build" } });
+    run.subscribe((event) => { if (event.type === "subagent-ended") childEnded.resolve(); });
+    expect((await terminal(run)).type).toBe("completed");
+    await waitUntil(() => started.length === 1);
+    expect((await terminal(started[0]!)).type).toBe("completed");
+    const wokenBody = bodies.find((one) => one.who === "woken")?.body ?? "";
+    expect(wokenBody.split("CHILD result: ended during the last turn").length - 1).toBe(1);
+    expect(wokenBody).toContain("the wait on your step is over");
+    expect(runtime.ledgerFailures).toEqual([]);
+    await runtime.shutdown();
+  });
+
+  it("RR-07 孩子在父跑期间问的、到收工时还开着的问题：收工后照样叫醒（since 取这一跑开始的时刻）", async () => {
+    let bodiesRef: { who: Who }[] = [];
+    const { host, bodies } = routedHost({
+      script: {
+        parent: [dispatchChild({ background: true, tools: ["ask-user"] }), says("parent is done for now")],
+        child: [calls("q1", "ask-user", { why: "CHILD asks early" })],
+        woken: [says("I see the early question")],
+      },
+      // The parent's last turn waits until the child has asked.
+      hold: (who, nth) => (who === "parent" && nth === 1 ? waitUntil(() => bodiesRef.some((one) => one.who === "child")).then(settleTick) : undefined),
+    });
+    bodiesRef = bodies;
+    const { runtime, rootRef, start, started, at } = await bootWithApp(host, true);
+    const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p-early", mode: "build" } });
+    const first = await terminal(run);
+    if (first.type === "failed") throw new Error(`parent failed: ${first.error.code} ${first.error.message}`);
+    await waitUntil(() => started.length === 1);
+    const woke = await terminal(started[0]!);
+    if (woke.type === "failed") throw new Error(`woken run failed: ${woke.error.code} ${woke.error.message}`);
+    expect(bodies.find((one) => one.who === "woken")?.body ?? "").toMatch(/satisfied \(asks question [^)]+\)/);
     await runtime.shutdown();
   });
 

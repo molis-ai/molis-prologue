@@ -256,6 +256,8 @@ export async function armBackgroundWake(input: {
   readonly run: ExactRef<"run">;
   readonly binding: RunBinding;
   readonly nowMs: number;
+  /** The children whose end this run was already told of; one it dispatched that ended untold wakes the step at once. */
+  readonly reminded: ReadonlySet<string>;
   readonly limits: { readonly maxDeadlineMs: number; readonly maxConditions: number; readonly maxReasonChars: number; readonly autoContinue: boolean };
 }): Promise<void> {
   const { boards, binding, session } = input;
@@ -263,23 +265,30 @@ export async function armBackgroundWake(input: {
   const step = boards.get(ref).nodes.find((one) => one.id === binding.node);
   if (step?.state !== "running" || step.generation !== binding.generation) return;
   if (step.continuation !== undefined && ["armed", "eligible", "claimed"].includes(step.continuation.state)) return;
+  // A question asked since this run's attempt began, and still open, wakes the step too: the run may not have heard it.
+  // One an earlier wait of the step already woke it for is past.
+  const heard = input.waits.list({ board: binding.board, node: binding.node })
+    .flatMap((wait) => wait.observations.flatMap((one) => (one.source === undefined ? [] : [(one.factAtMs ?? one.atMs) + 1])));
+  const since = Math.max(step.attempts.find((one) => one.run?.id === input.run.id)?.startedAtMs ?? input.nowMs, ...heard);
   const on: WaitCondition[] = [];
   const names: string[] = [];
   for (const child of input.subagents.list()) {
     if (on.length >= input.limits.maxConditions) break;
-    if (child.state !== "running" || child.parentSession.id !== session.id) continue;
+    // Still going, or dispatched by this run and ended with it never told: either is something the step has yet to hear of.
+    const untold = child.parentRun.id === input.run.id && !input.reminded.has(child.ref.id);
+    if ((child.state !== "running" && !untold) || child.parentSession.id !== session.id) continue;
     const from = boards.attemptOf(child.parentRun);
-    if (from?.board.id !== binding.board || from.node !== binding.node) continue;
+    if (from?.board.id !== binding.board || from.node !== binding.node || from.generation !== binding.generation) continue;
     const at = boards.attemptOf(child.run);
     const node = at === undefined ? undefined : boards.get(at.board).nodes.find((one) => one.id === at.node);
-    if (at === undefined || node === undefined || ["succeeded", "failed", "cancelled"].includes(node.state)) continue;
-    on.push({ kind: "node", board: at.board.id, node: at.node, asks: { since: input.nowMs } });
+    if (at === undefined || node === undefined || (child.state === "running" && ["succeeded", "failed", "cancelled"].includes(node.state))) continue;
+    on.push({ kind: "node", board: at.board.id, node: at.node, asks: { since } });
     names.push(child.character === undefined ? child.ref.id : `${child.ref.id} (${child.character.id})`);
   }
   if (on.length < 1) return;
   const said = `the subagents dispatched in the background: ${names.join(", ")} — whichever ends or asks first`;
   await input.waits.arm({
-    session, run: input.run, by: "agent",
+    session, run: input.run, by: "agent", runEnded: true,
     reason: said.length > input.limits.maxReasonChars ? `${said.slice(0, input.limits.maxReasonChars - 1)}…` : said,
     arrangement: {
       scope: { board: binding.board, node: binding.node, generation: binding.generation },

@@ -116,8 +116,7 @@ export function createContinuationDriver(deps: {
       const wait = deps.waits.get(continuation.wait.ref.id);
       for (const [index, condition] of (wait?.on ?? []).entries()) {
         if (condition.kind !== "node") continue;
-        // A step that only asked (its observation names the question) has not ended: its report comes when it does.
-        if (wait?.observations[index]?.source !== undefined) continue;
+        if (!ended(wait?.observations[index])) continue;
         for (const one of await deps.reportsOf(condition.board, condition.node)) {
           await deps.material(continuation.target.session, one.key, one.text, one.from);
         }
@@ -272,6 +271,13 @@ export function createContinuationDriver(deps: {
 }
 
 const conflict = (error: unknown): boolean => isPrologueError(error) && error.code === "TASKBOARD_CONTINUATION_CONFLICT";
+// Only a step that ended has a report. One that only asked (its observation names the question), or is still going under a
+// wait the first to settle decides, reports when it ends.
+const ended = (seen: { readonly status: string; readonly source?: unknown } | undefined): boolean =>
+  seen?.source === undefined && (seen?.status === "satisfied" || seen?.status === "failed");
+// A start the session cannot take now (a round going or starting, recovery, a parked run) is not now, not a refusal.
+const BUSY = new Set<string | undefined>(["SESSION_RUN_ACTIVE", "SESSION_RECOVERY_BUSY", "SESSION_RUN_PARKED"]);
+const codeOf = (error: unknown): string | undefined => (isPrologueError(error) ? error.code : undefined);
 
 interface StartContext {
   readonly boards: TaskBoardStore;
@@ -299,7 +305,7 @@ async function startWithHost(at: StartContext, board: string, node: string, step
   }
   assertCurrent();
   const answer = await host.startContinuation({ continuation: claimed, scope: { board, node, generation: step.generation } })
-    .then(readAnswer, (): ContinuationStartAnswer => ({ refused: { code: "HOST_FAILED" } }));
+    .then(readAnswer, (error: unknown): ContinuationStartAnswer => (BUSY.has(codeOf(error)) ? { later: { code: codeOf(error) as string } } : { refused: { code: "HOST_FAILED" } }));
   assertCurrent();
   const now = stepOf(board, node);
   const current = now?.continuation;
