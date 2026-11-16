@@ -2,6 +2,7 @@ export {
   assertScope,
   createSurfaceRefusal,
   createUiControl,
+  createUiControlOwner,
   redactSurfaceError,
   surfaceRefusalOf,
   DEFAULT_UI_LIMITS,
@@ -21,6 +22,12 @@ export {
   type UiLimits,
   type UiProposal,
   type UiReceipt,
+  type UiExpectedTarget,
+  type UiReviewTarget,
   type UiSurface,
   type UiTarget,
 } from "./control.js";
+
+/** Internal composition port for the same synchronous per-call guards. */
+export { surfaceCancellation } from "./control-state.js";
+export { assertSurfaceAuthority } from "./surface.js";

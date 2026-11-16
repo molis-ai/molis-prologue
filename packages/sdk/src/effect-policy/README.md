@@ -14,6 +14,8 @@
 
 持久准备、关联审批与恢复的接口合同见 [Effect/Pending 恢复合同](../../../../docs/slices/effect-pending-recovery.md)。Pending 和 Effect 各自拥有状态，联合变化由模块内窄口一次提交；存储只承载类型化快照，composition 只装配。
 
+准备可携带原调用的同步提交检查，在原写队列和 Host 提交前拒绝已失效的来源；它只收紧本次准备、不持久化、不授予权限。首个消费者与证据见[界面目标的最终释放](../../../../docs/slices/ui-surface-detach.md)。
+
 原问题等待、持久答案、独立Run输入事件与取消/重启的现役消费合同见 [AskUser](../../../../docs/slices/ask-user.md)。该合同不把UI或第二套等待状态搬入模块。
 
 问卷这一段（题型、冻结、上界、逐题校验与取值）在 `core/questionnaire.ts`：带类型的题（文本、数字、日期、日期时间、对象引用）、必填、预填、选项说明与推荐，以及公开的纯函数 `validateQuestionnaireAnswer`——App 提交前用它逐题标错，`answer` 用同一把尺做最终判定。合同见 [AskUser 带类型的题](../../../../docs/slices/ask-user-fields.md)。

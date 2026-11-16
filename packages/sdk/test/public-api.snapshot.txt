@@ -1243,10 +1243,12 @@ UiActPicture
 UiAssessment
 UiControl
 UiControlDeps
+UiExpectedTarget
 UiLimits
 UiProposal
 UiReadiness
 UiReceipt
+UiReviewTarget
 UiSurface
 UiTarget
 unifiedDiff
@@ -3244,6 +3246,7 @@ export interface SystemToolInput {
     readonly onCommandReceipt?: (callId: string, record: import("../../workspace/core/index.js").WorkspaceCommandRecord) => Promise<void>;
     readonly surfaces?: {
         readonly control: UiControl;
+        readonly guard?: (ref: ExactRef<"ui-target"> | ExactRef<"observation">) => () => void;
         readonly stageText: (body: string) => Promise<ExactRef<"resource">>;
         readonly readText?: (ref: ExactRef<"resource">, maxChars: number) => Promise<{
             readonly text: string;
@@ -4710,7 +4713,7 @@ effect-policy/core/chain.d.ts :: EffectChain
 export interface EffectChain {
     evaluate(proposal: EffectProposal): PolicyDecision;
     restriction(proposal: EffectProposal): PolicyOutcome | undefined;
-    prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Promise<Effect>;
+    prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome, assertCurrent?: () => void): Promise<Effect>;
     get(ref: ExactRef<"effect">): Effect | undefined;
     openEffects(): readonly Effect[];
     find(inputFingerprint: string): Effect | undefined;
@@ -6888,6 +6891,11 @@ export interface StdioServerSpec {
     readonly cwd?: string;
     readonly envAllowlist?: readonly string[];
     readonly requestTimeoutMs?: number;
+    readonly assertResponseCurrent?: (request: {
+        readonly sessionId: string;
+        readonly requestId: number;
+        readonly method: string;
+    }) => void;
 }
 
 memory/core/access.d.ts :: MemoryAccessRequest
@@ -14617,18 +14625,18 @@ export interface SystemToolAvailability {
 tool/core/system.d.ts :: SystemToolName
 export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
 
-ui-control/core/control.d.ts :: createSurfaceRefusal
+ui-control/core/control.d.ts :: createUiControl
+export declare function createUiControl(deps: UiControlDeps): UiControl;
+
+ui-control/core/surface.d.ts :: createSurfaceRefusal
 export declare function createSurfaceRefusal(reason: SurfaceRefusalReason, options?: {
     readonly partial?: boolean;
 }): SurfaceRefusal;
 
-ui-control/core/control.d.ts :: createUiControl
-export declare function createUiControl(deps: UiControlDeps): UiControl;
-
-ui-control/core/control.d.ts :: DEFAULT_UI_LIMITS
+ui-control/core/surface.d.ts :: DEFAULT_UI_LIMITS
 DEFAULT_UI_LIMITS: UiLimits
 
-ui-control/core/control.d.ts :: Observation
+ui-control/core/surface.d.ts :: Observation
 export interface Observation {
     readonly ref: ExactRef<"observation">;
     readonly targetRef: ExactRef<"ui-target">;
@@ -14638,29 +14646,29 @@ export interface Observation {
     readonly expiresAtMs: number;
 }
 
-ui-control/core/control.d.ts :: ObservationKind
+ui-control/core/surface.d.ts :: ObservationKind
 export type ObservationKind = "dom" | "accessibility-tree" | "screenshot" | "window-metadata";
 
-ui-control/core/control.d.ts :: redactSurfaceError
+ui-control/core/surface.d.ts :: redactSurfaceError
 export declare function redactSurfaceError(raw: unknown): string;
 
-ui-control/core/control.d.ts :: ScreenshotPolicy
+ui-control/core/surface.d.ts :: ScreenshotPolicy
 export type ScreenshotPolicy = "redact" | "allow-raw";
 
-ui-control/core/control.d.ts :: SurfaceRefusal
+ui-control/core/surface.d.ts :: SurfaceRefusal
 export interface SurfaceRefusal extends PrologueError {
     readonly code: "UI_SURFACE_REFUSED";
     readonly reason: SurfaceRefusalReason;
     readonly partial: boolean;
 }
 
-ui-control/core/control.d.ts :: surfaceRefusalOf
+ui-control/core/surface.d.ts :: surfaceRefusalOf
 export declare function surfaceRefusalOf(error: unknown): SurfaceRefusal | undefined;
 
-ui-control/core/control.d.ts :: SurfaceRefusalReason
+ui-control/core/surface.d.ts :: SurfaceRefusalReason
 export type SurfaceRefusalReason = "driver-unavailable" | "person-present" | "screen-locked" | "outside-target";
 
-ui-control/core/control.d.ts :: UiAction
+ui-control/core/surface.d.ts :: UiAction
 export type UiAction = Readonly<{
     what: "pointer";
     x: number;
@@ -14710,18 +14718,18 @@ export type UiAction = Readonly<{
     path: readonly string[];
 }>;
 
-ui-control/core/control.d.ts :: UiActPicture
+ui-control/core/surface.d.ts :: UiActPicture
 export interface UiActPicture {
     readonly image: Uint8Array;
 }
 
-ui-control/core/control.d.ts :: UiAssessment
+ui-control/core/surface.d.ts :: UiAssessment
 export interface UiAssessment {
     readonly irreversible: boolean;
     readonly why?: string;
 }
 
-ui-control/core/control.d.ts :: UiControl
+ui-control/core/surface.d.ts :: UiControl
 export interface UiControl {
     attach(surface: UiSurface, options?: {
         readonly owner?: ExactRef<"session">;
@@ -14729,10 +14737,12 @@ export interface UiControl {
     targetOfObservation(ref: ExactRef<"observation">): UiTarget | undefined;
     get(ref: ExactRef<"ui-target">): UiTarget | undefined;
     list(): readonly UiTarget[];
+    reviewTarget(effectRef: ExactRef<"effect">): UiReviewTarget | undefined;
     observe(input: {
         readonly targetRef: ExactRef<"ui-target">;
         readonly kind: ObservationKind;
         readonly nowMs: number;
+        readonly cancelled?: () => boolean;
     }): Promise<Observation>;
     prepare(input: {
         readonly observationRef: ExactRef<"observation">;
@@ -14741,6 +14751,7 @@ export interface UiControl {
         readonly nowMs: number;
         readonly gate?: EffectGate;
         readonly clockMs?: () => Promise<number>;
+        readonly cancelled?: () => boolean;
     }): Promise<UiProposal>;
     perform(input: {
         readonly effectRef: ExactRef<"effect">;
@@ -14748,9 +14759,10 @@ export interface UiControl {
         readonly cancelled?: () => boolean;
     }): Promise<UiReceipt>;
     close(ref: ExactRef<"ui-target">): Promise<UiTarget>;
+    detach(ref: ExactRef<"ui-target">): Promise<void>;
 }
 
-ui-control/core/control.d.ts :: UiControlDeps
+ui-control/core/surface.d.ts :: UiControlDeps
 export interface UiControlDeps {
     readonly chain: EffectChain;
     readonly store: ResourceStore;
@@ -14760,23 +14772,30 @@ export interface UiControlDeps {
     readonly redactScreenshot?: (bytes: Uint8Array) => Promise<Uint8Array>;
 }
 
-ui-control/core/control.d.ts :: UiLimits
+ui-control/core/surface.d.ts :: UiExpectedTarget
+export interface UiExpectedTarget {
+    readonly identity: string;
+    readonly scope: string;
+    assertCurrent(): void;
+}
+
+ui-control/core/surface.d.ts :: UiLimits
 export interface UiLimits {
     readonly observationTtlMs: number;
     readonly maxObservationBytes: number;
 }
 
-ui-control/core/control.d.ts :: UiProposal
+ui-control/core/surface.d.ts :: UiProposal
 export interface UiProposal {
     readonly effect: Effect;
     readonly decision: PolicyDecision;
     readonly observationRef: ExactRef<"observation">;
 }
 
-ui-control/core/control.d.ts :: UiReadiness
+ui-control/core/surface.d.ts :: UiReadiness
 export type UiReadiness = "ready" | SurfaceRefusalReason;
 
-ui-control/core/control.d.ts :: UiReceipt
+ui-control/core/surface.d.ts :: UiReceipt
 export interface UiReceipt {
     readonly effectRef: ExactRef<"effect">;
     readonly state: EffectState;
@@ -14786,19 +14805,26 @@ export interface UiReceipt {
     readonly modelImage?: Uint8Array;
 }
 
-ui-control/core/control.d.ts :: UiSurface
-export interface UiSurface {
-    readonly kind: SurfaceKind;
-    identity(): Promise<string>;
-    scope(): Promise<string>;
-    observe(kind: ObservationKind): Promise<Uint8Array>;
-    perform(action: UiAction): Promise<void | UiActPicture>;
-    close(): Promise<void>;
-    readiness?(): Promise<UiReadiness>;
-    assess?(action: UiAction): Promise<UiAssessment>;
+ui-control/core/surface.d.ts :: UiReviewTarget
+export interface UiReviewTarget {
+    readonly targetRef: ExactRef<"ui-target">;
+    readonly expected: UiExpectedTarget;
 }
 
-ui-control/core/control.d.ts :: UiTarget
+ui-control/core/surface.d.ts :: UiSurface
+export interface UiSurface {
+    readonly kind: SurfaceKind;
+    assertCurrent?(): void;
+    identity(): Promise<string>;
+    scope(): Promise<string>;
+    observe(kind: ObservationKind, expected: UiExpectedTarget): Promise<Uint8Array>;
+    perform(action: UiAction, expected: UiExpectedTarget): Promise<void | UiActPicture>;
+    close(): Promise<void>;
+    readiness?(): Promise<UiReadiness>;
+    assess?(action: UiAction, expected: UiExpectedTarget): Promise<UiAssessment>;
+}
+
+ui-control/core/surface.d.ts :: UiTarget
 export interface UiTarget {
     readonly ref: ExactRef<"ui-target">;
     readonly kind: SurfaceKind;

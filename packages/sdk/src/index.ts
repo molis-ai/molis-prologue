@@ -714,6 +714,8 @@ export type {
   UiLimits,
   UiProposal,
   UiReceipt,
+  UiExpectedTarget,
+  UiReviewTarget,
   UiSurface,
   UiTarget,
 } from "./ui-control/api/index.js";

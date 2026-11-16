@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { chromeAvailable, launchChromeSurface, servePages, type ChromeSurface } from "./fixtures/chrome-surface.js";
+import { fixtureSurfaceTarget } from "./fixtures/surface-target.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -120,7 +121,7 @@ describe.skipIf(!chromeAvailable())("真实浏览器上的 Computer Use", () => 
     });
 
     // 真的跳一页（走驱动自己那条路，不经这条链）。
-    await kit.chrome.perform({ what: "navigate", url: `${kit.site.origin}/next` });
+    await kit.chrome.perform({ what: "navigate", url: `${kit.site.origin}/next` }, await fixtureSurfaceTarget(kit.chrome));
     const actsBefore = kit.chrome.acts();
     expect(await kit.chrome.scope()).toBe(kit.site.origin);
 
@@ -150,7 +151,7 @@ describe.skipIf(!chromeAvailable())("真实浏览器上的 Computer Use", () => 
       now: await kit.runtime.readClock(),
       nowMs: kit.nowMs,
     });
-    await kit.chrome.perform({ what: "navigate", url: `${other.origin}/` });
+    await kit.chrome.perform({ what: "navigate", url: `${other.origin}/` }, await fixtureSurfaceTarget(kit.chrome));
     expect(await kit.chrome.scope()).toBe(other.origin);
     const receipt = await kit.runtime.surfaces.perform({
       effectRef: proposal.effect.ref,
@@ -187,7 +188,7 @@ describe.skipIf(!chromeAvailable())("真实浏览器上的 Computer Use", () => 
       now: await kit.runtime.readClock(),
       nowMs: kit.nowMs,
     });
-    await kit.chrome.perform({ what: "navigate", url: `${other.origin}/` });
+    await kit.chrome.perform({ what: "navigate", url: `${other.origin}/` }, await fixtureSurfaceTarget(kit.chrome));
     const actsBefore = kit.chrome.acts();
 
     // 页面真的换了一家，**而身份一个字都没变**。

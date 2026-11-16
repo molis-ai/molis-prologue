@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1310 个) ==
+== .  (src/index.ts, 1312 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -879,10 +879,12 @@ type UiAction
 type UiAssessment
 type UiControl
 type UiControlDeps
+type UiExpectedTarget
 type UiLimits
 type UiProposal
 type UiReadiness
 type UiReceipt
+type UiReviewTarget
 type UiSurface
 type UiTarget
 type UnifiedDiff
@@ -984,7 +986,7 @@ value DEFAULT_SKILL_DIRS  [experimental]
 value DEFAULT_SOURCE_LIMITS
 value DEFAULT_SUBAGENT_LIMITS
 value DEFAULT_TOOL_LIMITS
-value DEFAULT_UI_LIMITS  [experimental]
+value DEFAULT_UI_LIMITS
 value DEFAULT_WAIT_LIMITS
 value DESKTOP_NO_APP_SCOPE
 value DESTRUCTIVE_DATA_SOURCE_LABEL
@@ -1168,7 +1170,7 @@ value createTaskBoardStore
 value createTodoList
 value createToolCatalog
 value createTranscriptAdapterRegistry
-value createUiControl
+value createUiControl  [experimental]
 value createUsageLedger
 value createWaitRegistry
 value createWebSearchAdapterRegistry

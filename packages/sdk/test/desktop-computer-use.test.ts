@@ -18,6 +18,7 @@ import {
   type UiSurface,
 } from "../src/index.js";
 import { createMemoryHost, createMemorySurface } from "../src/testing/api/index.js";
+import { fixtureSurfaceTarget } from "./fixtures/surface-target.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const TEXTEDIT = "com.apple.TextEdit";
@@ -981,44 +982,47 @@ describe("模型这条路", () => {
 describe("测试替身不比真驱动宽", () => {
   it("**切应用只认正好相等的身份**——大小写对不上不替它猜", async () => {
     const desk = createMemorySurface({ kind: "desktop", scope: DESKTOP_NO_APP_SCOPE, apps: [KEYCHAIN] });
-    await expect(desk.perform({ what: "app", app: "com.apple.KeychainAccess" })).rejects.toThrow(/exactly/);
+    await expect(desk.perform({ what: "app", app: "com.apple.KeychainAccess" }, await fixtureSurfaceTarget(desk))).rejects.toThrow(/exactly/);
     expect(desk.acts()).toBe(0);
     expect(await desk.scope()).toBe(DESKTOP_NO_APP_SCOPE);
   });
 
   it("**不能用的时候自己也不看、不动，不算次数**", async () => {
     const desk = createMemorySurface({ kind: "desktop", scope: TEXTEDIT, readiness: "screen-locked" });
+    const target = await fixtureSurfaceTarget(desk);
     expect(await desk.readiness?.()).toBe("screen-locked");
-    await expect(desk.observe("screenshot")).rejects.toMatchObject({ code: "UI_SURFACE_REFUSED", reason: "screen-locked" });
-    await expect(desk.perform({ what: "hover", x: 1, y: 1 })).rejects.toMatchObject({ reason: "screen-locked" });
+    await expect(desk.observe("screenshot", target)).rejects.toMatchObject({ code: "UI_SURFACE_REFUSED", reason: "screen-locked" });
+    await expect(desk.perform({ what: "hover", x: 1, y: 1 }, target)).rejects.toMatchObject({ reason: "screen-locked" });
     expect(desk.looks()).toBe(0);
     expect(desk.acts()).toBe(0);
     desk.setReadiness("ready");
-    await desk.perform({ what: "hover", x: 1, y: 1 });
+    await desk.perform({ what: "hover", x: 1, y: 1 }, target);
     expect(desk.acts()).toBe(1);
   });
 
   it("**桌面不跳页，浏览器没有菜单**", async () => {
     const desk = createMemorySurface({ kind: "desktop", scope: TEXTEDIT });
-    await expect(desk.perform({ what: "navigate", url: "https://example.test" })).rejects.toThrow(/does not navigate/);
+    await expect(desk.perform({ what: "navigate", url: "https://example.test" }, await fixtureSurfaceTarget(desk))).rejects.toThrow(/does not navigate/);
     const page = createMemorySurface();
-    await expect(page.perform({ what: "menu", path: ["File"] })).rejects.toThrow(/no application menus/);
+    await expect(page.perform({ what: "menu", path: ["File"] }, await fixtureSurfaceTarget(page))).rejects.toThrow(/no application menus/);
     expect(desk.acts() + page.acts()).toBe(0);
   });
 
   it("**菜单只认目标应用真有的那几条**", async () => {
     const desk = createMemorySurface({ kind: "desktop", scope: TEXTEDIT, menus: [["Format", "Make Plain Text"]] });
-    await expect(desk.perform({ what: "menu", path: ["Format", "Make Rich Text"] })).rejects.toThrow(/no such menu item/);
-    await desk.perform({ what: "menu", path: ["Format", "Make Plain Text"] });
+    const target = await fixtureSurfaceTarget(desk);
+    await expect(desk.perform({ what: "menu", path: ["Format", "Make Rich Text"] }, target)).rejects.toThrow(/no such menu item/);
+    await desk.perform({ what: "menu", path: ["Format", "Make Plain Text"] }, target);
     expect(desk.acts()).toBe(1);
   });
 
   it("**判断收不回的口照脚本答，也会抛**", async () => {
     const desk = createMemorySurface({ kind: "desktop", irreversible: (a) => (a.what === "key" ? "sends" : undefined) });
-    expect(await desk.assess?.({ what: "key", keys: ["cmd", "return"] })).toEqual({ irreversible: true, why: "sends" });
-    expect(await desk.assess?.({ what: "hover", x: 1, y: 1 })).toEqual({ irreversible: false });
+    const target = await fixtureSurfaceTarget(desk);
+    expect(await desk.assess?.({ what: "key", keys: ["cmd", "return"] }, target)).toEqual({ irreversible: true, why: "sends" });
+    expect(await desk.assess?.({ what: "hover", x: 1, y: 1 }, target)).toEqual({ irreversible: false });
     const flaky = createMemorySurface({ kind: "desktop", assessThrows: new Error("timeout") });
-    await expect(flaky.assess?.({ what: "hover", x: 1, y: 1 })).rejects.toThrow("timeout");
+    await expect(flaky.assess?.({ what: "hover", x: 1, y: 1 }, await fixtureSurfaceTarget(flaky))).rejects.toThrow("timeout");
     expect(desk.assessments()).toBe(2);
   });
 });

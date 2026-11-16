@@ -279,6 +279,8 @@ export interface RuntimeScope {
   readonly webSearch: WebSearchSurface;
   readonly speech: SpeechSurface;
   readonly surfaces: UiControl;
+  readonly settleDetachedSurfaces: () => Promise<void>;
+  readonly surfaceGuard: (ref: ExactRef<"ui-target"> | ExactRef<"observation">) => () => void;
 
   // ── assembleDeliveryAndWaits
   readonly notifier: Notifier;

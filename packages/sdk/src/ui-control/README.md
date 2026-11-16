@@ -23,7 +23,9 @@
 
 `core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
 
-**观察与动作已完成**（第 19 段）：`core/control.ts` 里是挂目标、观察、准备动作、过门、执行一次、关闭。
+**观察与动作已完成**（第 19 段）：`core/control.ts` 装配目标入口，`surface.ts` 维护合同与动作校验，`control-operations.ts` 依次观察、准备和执行，`control-state.ts` 维护同一套目标索引与关闭/释放。事实仍只归此 owner，不另建审批链。
+
+目标的最终释放由同一 owner 提供 `detach`，原 `close` 仍保留关闭项；取消原待审、在途准备及派发检查的合同见[界面目标的最终释放](../../../../docs/slices/ui-surface-detach.md)。生命周期边界不可配置掉，不增加插件槽或第二套审批。
 
 **接在装配根上，公开入口是 `runtime.surfaces`**，闭集里有 `surface-list` / `surface-observe` / `surface-act` 三样给模型用。这一步是一次明写的决定（`reachability.test.ts` 上那条断言逼出来的）：**「对谁动手」归策略管，而规则表住在 Runtime 上**——接线留给场景，等于每个场景各接一条副作用链。挪上来的是接线，不是驱动。
 
@@ -52,3 +54,7 @@
 - **动作仍然是副作用**，要过策略/审批，不因为是「点一下」就跳过授权。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+An attaching owner may supply synchronous `UiSurface.assertCurrent()` for its original round authority. The existing target/epoch fences invoke it before new observations, proposals and dispatch, including the EffectChain's final storage check. Promise-returning guards are refused. Composition retains that exact target guard for the system tool's typed-resource publication and observation-body delivery. A failed check denies the operation without implicitly closing or detaching the target; explicit lifecycle calls still own cleanup.
+
+Original observation identity/scope now travels in `UiExpectedTarget` through observe, assess and perform. Drivers must compare it and keep its synchronous check through their final read/input boundary. Trusted approval adapters use `reviewTarget(exactEffectRef)` to find the original pending plan, not the latest focused target. Single-call cancellation belongs to that observe or prepared plan; it is never global surface state. See UID-05–08 in the [surface contract](../../../../docs/slices/ui-surface-detach.md).
