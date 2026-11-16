@@ -185,16 +185,20 @@ export class EffectDispatch {
       proof,
     });
     if (settled.state === "unknown") {
-      return view(id, entry);
+      return view(id, held.get(id) ?? entry);
     }
     return enqueue(async () => {
       const current = held.get(id);
       if (current === undefined || current.state !== "reconcile-required") {
         return view(id, current ?? entry);
       }
-      current.state = settled.state === "dispatched" && settled.ok === true ? "completed" : "failed";
-      await persist({ effects: [{ id, entry: current }] });
-      return view(id, current);
+      const next: Held = {
+        ...current,
+        state: settled.state === "dispatched" && settled.ok === true ? "completed" : "failed",
+      };
+      await persist({ effects: [{ id, entry: next }] });
+      held.set(id, next);
+      return view(id, next);
     });
   };
 }

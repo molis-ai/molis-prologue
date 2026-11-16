@@ -21,6 +21,8 @@ export {
   type UiLimits,
   type UiProposal,
   type UiReceipt,
+  type UiExpectedTarget,
+  type UiReviewTarget,
   type UiSurface,
   type UiTarget,
 } from "../core/index.js";

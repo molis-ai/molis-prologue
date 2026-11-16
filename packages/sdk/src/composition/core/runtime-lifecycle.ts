@@ -28,7 +28,7 @@ export async function runtimeShutdown(
     | "heartbeats"
     | "queue"
     | "modelResponses"
-    | "surfaces"
+    | "settleDetachedSurfaces"
     | "clockMs"
     | "background"
     | "waits"
@@ -43,7 +43,7 @@ export async function runtimeShutdown(
 ): Promise<ShutdownReceipt> {
   const {
     input, cells, live, resources, effects, mcpLifecycle, mcpShutdown, mcp, subagentRegistry,
-    heartbeats, queue, checkLane, modelResponses, surfaces, clockMs, background, waits,
+    heartbeats, queue, checkLane, modelResponses, clockMs, background, waits,
   } = scope;
 
   /*
@@ -96,12 +96,12 @@ export async function runtimeShutdown(
    * 一台开着的浏览器**跨不过这个进程**，不关就是留一个没人管的窗口
    * 在那儿。关不上不拦住关机——驱动已经崩了是最常见的那种。
    */
-  for (const one of surfaces.list()) {
-    try {
-      await surfaces.close(one.ref);
-    } catch {
-      // 那台已经没了。关机不为它停下。
-    }
+  let surfaceFailure: { readonly error: unknown } | undefined;
+  try {
+    await scope.settleDetachedSurfaces();
+  } catch (error) {
+    // Still close the Runtime, but never report unknown cleanup as successful.
+    surfaceFailure = { error };
   }
   // 血缘落盘落完再关。**关机不该把最后一条边丢掉。**
   await resources.settle();
@@ -130,6 +130,7 @@ export async function runtimeShutdown(
   await subagentRegistry.flush();
   await background.flush().catch(() => undefined);
   scope.store.close();
+  if (surfaceFailure !== undefined) throw surfaceFailure.error;
   return { cancelled, reconcileRequired };
 }
 

@@ -74,9 +74,43 @@ export interface StdioServerSpec {
   readonly envAllowlist?: readonly string[];
   /** 一次请求等多久。 */
   readonly requestTimeoutMs?: number;
+  /**
+   * Check the original request after its reply is matched, before its content can leave the transport.
+   * Return undefined synchronously. A throw or another return value leaves the original dispatched effect unknown.
+   */
+  readonly assertResponseCurrent?: (request: {
+    readonly sessionId: string;
+    readonly requestId: number;
+    readonly method: string;
+  }) => void;
 }
 
 export const DEFAULT_MCP_REQUEST_TIMEOUT_MS = 30_000;
+
+type StdioReply = { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
+  | { readonly ok: false; readonly error: unknown };
+
+function responseIsCurrent(check: StdioServerSpec["assertResponseCurrent"], sessionId: string, request: JsonRpcRequest): boolean {
+  try {
+    const result: unknown = check?.({ sessionId, requestId: request.id, method: request.method });
+    if (result === undefined) return true;
+    void Promise.resolve(result).catch(() => undefined);
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function checkedReply(spec: StdioServerSpec, sessionId: string, request: JsonRpcRequest, frame: JsonRpcFrame): StdioReply {
+  if (!responseIsCurrent(spec.assertResponseCurrent, sessionId, request)) {
+    return { ok: false, error: unknownMcpResult(request.method, "the original response is no longer authorized") };
+  }
+  if (isError(frame)) {
+    // The remote message is data. Return the code without giving the server control of our error text.
+    return { ok: false, error: createPrologueError("MCP_CALL_FAILED", `That MCP server refused ${request.method} (code ${frame.code}).`) };
+  }
+  return { ok: true, result: frame.result };
+}
 
 /**
  * 不点名时透传哪几个环境变量。
@@ -313,11 +347,7 @@ export async function openMcpStdio(input: {
     const localAbort = new AbortController();
     const combined = combineMcpSignals(control?.signal, localAbort.signal) ?? localAbort.signal;
 
-    const settle = (
-      next:
-        | { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
-        | { readonly ok: false; readonly error: unknown },
-    ): void => {
+    const settle = (next: StdioReply): void => {
       if (settled) {
         return;
       }
@@ -332,11 +362,7 @@ export async function openMcpStdio(input: {
       }
     };
 
-    const finish = (
-      next:
-        | { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
-        | { readonly ok: false; readonly error: unknown },
-    ): void => {
+    const finish = (next: StdioReply): void => {
       if (settled || sealed) {
         return;
       }
@@ -407,21 +433,11 @@ export async function openMcpStdio(input: {
             if (sealed) {
               break;
             }
-            if (isError(frame)) {
-              /*
-               * 对方说这一次不行。**它的话当数据看**——原样当我们的错误
-               * 消息，等于让一个外部服务写我们的错误文本。
-               */
-              finish({
-                ok: false,
-                error: createPrologueError(
-                  "MCP_CALL_FAILED",
-                  `That MCP server refused ${built.method} (code ${frame.code}).`,
-                ),
-              });
+            if (mcpControlAborted(control)) {
+              await abortThis();
               break;
             }
-            finish({ ok: true, result: frame.result });
+            finish(checkedReply(input.spec, opened.sessionId, built, frame));
             break;
           }
           if (sealed) {

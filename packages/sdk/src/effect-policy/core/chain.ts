@@ -1,3 +1,4 @@
+import { assertSynchronousPreparation, createEffectPersistence } from "./effect-persistence.js";
 import type { DispatchPermit, DispatchProof, DispatchReceipt, SandboxGrants } from "../../host/core/index.js";
 import {
   createPrologueError,
@@ -157,8 +158,9 @@ export interface EffectChain {
   /**
    * 准备。**这一步目标副作用次数为零**，也不签发批准或派出名额。
    * 持久提交完成前不返回、不公布可批准状态。
+   * assertCurrent 是进程内同步检查，在原队列及最终 Host 提交前执行，不保存进提案。
    */
-  prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Promise<Effect>;
+  prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome, assertCurrent?: () => void): Promise<Effect>;
   get(ref: ExactRef<"effect">): Effect | undefined;
   /**
    * 还没落定的那些：**已经派出、结果未知**的。
@@ -469,27 +471,7 @@ export function createEffectChain(input: {
     preparedAtMs: entry.preparedAtMs,
   });
 
-  const persist = async (batch: {
-    readonly effects?: readonly { readonly id: string; readonly entry: Held }[];
-    readonly pendings?: readonly { readonly id: string; readonly held: HeldPending }[];
-  }): Promise<void> => {
-    if (input.store === undefined) {
-      return;
-    }
-    try {
-      await input.store.commit({
-        ...(batch.effects === undefined
-          ? {}
-          : { effects: batch.effects.map((one) => snapshot(one.id, one.entry)) }),
-        ...(batch.pendings === undefined ? {} : { pendings: batch.pendings }),
-      });
-    } catch (error) {
-      for (const one of batch.pendings ?? []) {
-        book.notifyFailure(one.id, error);
-      }
-      throw error;
-    }
-  };
+  const persist = createEffectPersistence({ store: input.store, snapshot, notifyFailure: (id, error) => book.notifyFailure(id, error) });
 
   const sourceUnavailable = (issue: Error | undefined, present: boolean): void => {
     if (!present && issue !== undefined) {
@@ -781,8 +763,10 @@ export function createEffectChain(input: {
       return tightening(evaluate(remembered.inForce(proposal, scopeOf(proposal)?.rules ?? []), targetOf(proposal), input.posture));
     },
 
-    prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome): Promise<Effect> {
+    prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome, assertCurrent?: () => void): Promise<Effect> {
+      const check = assertCurrent === undefined ? undefined : (): void => assertSynchronousPreparation(assertCurrent);
       return enqueue(async () => {
+        check?.();
         // 先收下：归属读不回来的提案进门就拒，指纹相同也一样——不让它借一笔已有的效果过关。
         const isolated = isolateProposal(proposal);
         const existing = byFingerprint.get(proposal.inputFingerprint);
@@ -838,7 +822,7 @@ export function createEffectChain(input: {
         await persist({
           effects: [{ id, entry }],
           pendings: pending === undefined ? [] : [pending],
-        });
+        }, check);
         if (pending !== undefined) {
           book.install(pending.id, pending.held);
         }

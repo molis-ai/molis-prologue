@@ -11,6 +11,7 @@ import {
   type McpProcessPort,
   type PrologueError,
   type Runtime,
+  type StdioServerSpec,
 } from "../src/index.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -75,6 +76,7 @@ const open = async (
   port: McpProcessPort,
   rootRef: Awaited<ReturnType<Runtime["workspace"]["authorize"]>>["ref"],
   env: Record<string, string> = {},
+  assertResponseCurrent?: StdioServerSpec["assertResponseCurrent"],
 ) =>
   openMcpStdio({
     port,
@@ -84,6 +86,7 @@ const open = async (
       argv: [SERVER],
       ...(Object.keys(env).length === 0 ? {} : { envAllowlist: Object.keys(env) }),
       requestTimeoutMs: 8_000,
+      ...(assertResponseCurrent === undefined ? {} : { assertResponseCurrent }),
     },
     clientName: "prologue-test",
     sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
@@ -170,6 +173,49 @@ describe("真的连上一个 stdio MCP 服务", () => {
       // 两笔没串——串了的话两边会是同一句。
       expect(one).not.toBe(two);
     } finally {
+      await session.close();
+      await runtime.shutdown();
+    }
+  }, 30_000);
+
+  it("discards only the revoked reply when two requests share the live pipe", async () => {
+    const { runtime, port, rootRef } = await ready();
+    const sent = Promise.withResolvers<void>(), receive = Promise.withResolvers<void>();
+    const written = new Map<string, number>();
+    let checkingTools = false, authorized = true;
+    const guardedPort: McpProcessPort = { ...port,
+      async writeInteractive(input) {
+        const frame = JSON.parse(input.text) as { id: number; params?: { arguments?: { text?: string } } };
+        await port.writeInteractive(input);
+        const text = frame.params?.arguments?.text;
+        if (text === "revoked" || text === "retained") written.set(text, frame.id);
+        if (written.size === 2) sent.resolve();
+      },
+      async readInteractive(input) {
+        if (checkingTools) await receive.promise;
+        return port.readInteractive(input);
+      },
+    };
+    const checked: Array<{ sessionId: string; requestId: number }> = [];
+    const session = await open(guardedPort, rootRef, {}, request => {
+      if (request.method !== "tools/call") return;
+      checked.push(request);
+      if (!authorized && request.requestId === written.get("revoked")) throw new Error("authority withdrawn");
+    });
+    try {
+      checkingTools = true;
+      const rejected = failure(() => callOverStdio(session, "echo", { text: "revoked" }));
+      const retained = callOverStdio(session, "echo", { text: "retained" });
+      await sent.promise;
+      authorized = false;
+      receive.resolve();
+      expect((await rejected).code).toBe("EFFECT_RECONCILE_REQUIRED");
+      expect(await retained).toContain("echo: retained");
+      expect(checked).toHaveLength(2);
+      expect(new Set(checked.map(request => request.requestId))).toEqual(new Set(written.values()));
+      expect(new Set(checked.map(request => request.sessionId)).size).toBe(1);
+    } finally {
+      receive.resolve();
       await session.close();
       await runtime.shutdown();
     }

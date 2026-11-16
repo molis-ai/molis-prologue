@@ -76,7 +76,7 @@ const EXPERIMENTAL = words(`
   assertSinkTyped callOverStdio checkReplay commandHook compact conversationToMessages
   createClaimRegistry createDataSourceRegistry createEventLog createInterventionStore
   createMcpAuthStore createPluginCatalog createPluginInstaller createProviderCounter
-  createRefineEngine dryRun emitCard exportCollection exportMemories filterHistory goalInputsFrom
+  createRefineEngine createUiControl dryRun emitCard exportCollection exportMemories filterHistory goalInputsFrom
   holderOf httpHandshake httpHook importCollection importMemories isPlanPosture isPublicErrorClean
   permissionUnion planGoals planTasks prepareMcpCall prepareMutation promptHook proposeRepair
   readCard readQueryBlock resolvePackConfig runMutation shouldCompact startAuthorization
@@ -84,7 +84,7 @@ const EXPERIMENTAL = words(`
   BUILT_IN_CHARACTERS DEFAULT_CALLBACK_TIMEOUT_MS DEFAULT_CATALOG_LIMITS DEFAULT_DANGER_PATTERNS
   DEFAULT_GUARDRAIL_TIMEOUT_MS DEFAULT_HOOK_TIMEOUT_MS DEFAULT_MCP_HTTP_TIMEOUT_MS
   DEFAULT_REFINE_BUDGET DEFAULT_RESOURCE_READ_LIMITS DEFAULT_SCHEDULE_LIMITS DEFAULT_SKILL_DIRS
-  DEFAULT_UI_LIMITS EXPORT_FORMAT_VERSION EXPORT_SCHEMA_VERSION HUNK_CONTEXT MAX_CARD_PAYLOAD_CHARS
+  EXPORT_FORMAT_VERSION EXPORT_SCHEMA_VERSION HUNK_CONTEXT MAX_CARD_PAYLOAD_CHARS
   MAX_EXPORT_ROWS MAX_HOOK_OUTPUT_CHARS MAX_HUNKS MAX_HUNK_LINES MAX_OBJECTIVE_CONDITIONS
   MAX_TODO_CHARS OBSERVE_ONLY_EVENTS REDACTED_PATH ROW_DATA_SOURCE_LABEL
   SESSION_SEARCH_MAX_HITS SESSION_SEARCH_MAX_SESSIONS assertSnapshotLive

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRuntime, type PolicySubject, type PrologueError } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -122,6 +122,76 @@ describe("对账凭证明收口", () => {
     }
     // 一笔已经成了的动作不许被一份「没发生」的证明改写。
     expect(failure?.code).toBe("EFFECT_RECONCILE_REQUIRED");
+  });
+
+  it("对账结果写入失败时保留待对账项，重试后能重新打开已写入的状态", async () => {
+    const { host, runtime, now } = await ready();
+    const effect = await runtime.effects.prepare(propose("fp-reconcile-storage"), now);
+    const run = vi.fn(async () => { throw uncertain(); });
+    await expect(runtime.effects.dispatch(effect.ref, { recheck: () => true, run }))
+      .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    const writing = Promise.withResolvers<void>();
+    const allowFailure = Promise.withResolvers<void>();
+    const commit = vi.spyOn(host.storage, "commitBatch").mockImplementationOnce(async () => {
+      writing.resolve();
+      await allowFailure.promise;
+      throw Object.assign(new Error("effect state write failed"), { code: "STORAGE_UNAVAILABLE" });
+    });
+    const proof = { kind: "known-not-happened", why: "the durable target still holds the old bytes" } as const;
+    try {
+      const attempt = runtime.effects.reconcile(effect.ref, proof);
+      const rejected = expect(attempt).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      await writing.promise;
+      const duringWrite = runtime.effects.get(effect.ref)?.state;
+      allowFailure.resolve();
+      await rejected;
+      expect(duringWrite).toBe("reconcile-required");
+      expect(runtime.effects.get(effect.ref)?.state).toBe("reconcile-required");
+      expect(runtime.effects.openEffects().map(item => item.ref.id)).toContain(effect.ref.id);
+      expect((await runtime.effects.inspectDispatch(effect.ref)).state).toBe("not-dispatched");
+
+      expect((await runtime.effects.reconcile(effect.ref, proof)).state).toBe("failed");
+      expect(runtime.effects.openEffects().map(item => item.ref.id)).not.toContain(effect.ref.id);
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      commit.mockRestore();
+      await runtime.shutdown();
+    }
+
+    const reopened = await createRuntime({ app: APP, host });
+    try {
+      expect(reopened.effects.get(effect.ref)?.state).toBe("failed");
+    } finally {
+      await reopened.shutdown();
+    }
+  });
+
+  it("较早开始但迟到的对账未确认时，返回同一动作已经写入的终态", async () => {
+    const { host, runtime, now } = await ready();
+    const effect = await runtime.effects.prepare(propose("fp-reconcile-race"), now);
+    await expect(runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => { throw uncertain(); } }))
+      .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    const sampled = Promise.withResolvers<void>();
+    const allowReply = Promise.withResolvers<void>();
+    const settle = host.settleDispatch.bind(host);
+    const observed = vi.spyOn(host, "settleDispatch").mockImplementationOnce(async input => {
+      const result = await settle(input);
+      sampled.resolve();
+      await allowReply.promise;
+      return result;
+    });
+    try {
+      const earlier = runtime.effects.reconcile(effect.ref, { kind: "host-receipt", receiptId: "unrelated-receipt" });
+      await sampled.promise;
+      const later = runtime.effects.reconcile(effect.ref, { kind: "known-not-happened", why: "the target holds the old bytes" });
+      expect((await later).state).toBe("failed");
+      allowReply.resolve();
+      expect((await earlier).state).toBe("failed");
+    } finally {
+      allowReply.resolve();
+      observed.mockRestore();
+      await runtime.shutdown();
+    }
   });
 
   it("栅栏的真值在 Host：同一指纹换一笔动作也过不去", async () => {

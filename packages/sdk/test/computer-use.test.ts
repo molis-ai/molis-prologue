@@ -10,6 +10,7 @@ import {
   type UiSurface,
 } from "../src/index.js";
 import { createMemoryHost, createMemorySurface } from "../src/testing/api/index.js";
+import { fixtureSurfaceTarget } from "./fixtures/surface-target.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -567,8 +568,9 @@ describe("拿测试替身把 Computer Use 用起来", () => {
      * 没有测试更坏**。链那一侧已经拦住了，这里核的是驱动这一侧也拦。
      */
     const fake = createMemorySurface();
+    const target = await fixtureSurfaceTarget(fake);
     await fake.close();
-    await expect(fake.perform({ what: "wait", ms: 1 })).rejects.toThrow();
+    await expect(fake.perform({ what: "wait", ms: 1 }, target)).rejects.toThrow();
     expect(fake.acts()).toBe(0);
   });
 });

@@ -97,3 +97,4 @@ export {
   type PolicySnapshot,
   type PolicySnapshotStore,
 } from "./snapshot.js";
+export { isUncertainPolicyCommit } from "./effect-persistence.js";

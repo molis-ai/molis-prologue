@@ -11,7 +11,7 @@ import { TYPESAFE_SYSTEMONE } from "../../model/plugin/typesafe-systemone.js";
 import { createImageSurface } from "./images.js";
 import { createWebSearchSurface } from "./search.js";
 import { createSpeechSurface } from "./speech.js";
-import { createUiControl } from "../../ui-control/core/index.js";
+import { createUiControlOwner } from "../../ui-control/core/index.js";
 import type { ToolAbort } from "../../tool/core/index.js";
 import { createSkillRegistry } from "../../skill/core/index.js";
 import {
@@ -303,7 +303,7 @@ export function assembleModelSurfaces(
     | "usage"
     | "webSearchAdapters"
   >,
-): Pick<RuntimeScope, "typesafe" | "images" | "webSearch" | "speech" | "surfaces"> {
+): Pick<RuntimeScope, "typesafe" | "images" | "webSearch" | "speech" | "surfaces" | "settleDetachedSurfaces" | "surfaceGuard"> {
   const {
     input, runtimeConfig, cells, random, resources, effects, imageAdapters, speechAdapters,
     transcriptAdapters, webSearchAdapters, usage, modelResponses,
@@ -342,7 +342,7 @@ export function assembleModelSurfaces(
     },
     defaultTimeoutMs: 120_000,
   });
-  const surfaces = createUiControl({
+  const surfaceOwner = createUiControlOwner({
     chain: effects,
     store: resources,
     newId: () => {
@@ -360,6 +360,8 @@ export function assembleModelSurfaces(
     images,
     webSearch,
     speech,
-    surfaces,
+    surfaces: surfaceOwner.control,
+    settleDetachedSurfaces: surfaceOwner.settleDetached,
+    surfaceGuard: surfaceOwner.guard,
   };
 }

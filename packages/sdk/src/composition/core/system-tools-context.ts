@@ -203,6 +203,8 @@ export interface SystemToolInput {
    */
   readonly surfaces?: {
     readonly control: UiControl;
+    /** Capture the original target/epoch; composition rechecks before staging text and handing observations to the model. */
+    readonly guard?: (ref: ExactRef<"ui-target"> | ExactRef<"observation">) => () => void;
     readonly stageText: (body: string) => Promise<ExactRef<"resource">>;
     /**
      * 一次文字观察的正文，给模型读的那一份：**有上限，超了明说截了**。

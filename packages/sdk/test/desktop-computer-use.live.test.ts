@@ -21,6 +21,7 @@ import {
   textEditProbe,
   type MacDesktopSurface,
 } from "./fixtures/macos-desktop-surface.js";
+import { fixtureSurfaceTarget } from "./fixtures/surface-target.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const TEXTEDIT = "com.apple.TextEdit";
@@ -225,8 +226,8 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
     const { runtime, desk } = await bench(ALLOW, undefined, [CALCULATOR]);
     const perform = desk.perform.bind(desk);
     let driverError: unknown;
-    desk.perform = async action => {
-      try { await perform(action); } catch (error) { driverError = error; throw error; }
+    desk.perform = async (action, expected) => {
+      try { await perform(action, expected); } catch (error) { driverError = error; throw error; }
     };
     const started = Date.now();
     const target = runtime.surfaces.attach(desk);
@@ -259,7 +260,8 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
 
     // A9：真实非目标落点仍拒绝，不能为了绕过透明 Dock 矩形而取消落点保护。
     const beforeOutside = desk.acts();
-    const outside = await failure(() => desk.perform({ what: "pointer", x: 10, y: 100, button: "left", clicks: 1 }));
+    const currentTarget = await fixtureSurfaceTarget(desk);
+    const outside = await failure(() => desk.perform({ what: "pointer", x: 10, y: 100, button: "left", clicks: 1 }, currentTarget));
     expect(surfaceRefusalOf(outside)?.reason).toBe("outside-target");
     expect(desk.acts()).toBe(beforeOutside);
 

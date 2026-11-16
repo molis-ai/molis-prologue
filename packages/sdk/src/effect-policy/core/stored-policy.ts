@@ -40,66 +40,8 @@ import {
   type QuestionnaireValue,
 } from "./questionnaire.js";
 
-/**
- * 有界 Effect 快照。存储层只认这一份已经校验的形状，不接受任意对象。
- */
-type StoredEffectState =
-  | "prepared"
-  | "awaiting-approval"
-  | "authorized"
-  | "dispatching"
-  | "completed"
-  | "denied"
-  | "cancelled"
-  | "failed"
-  | "reconcile-required";
-
-interface StoredEffectProposal {
-  readonly kind: EffectKind;
-  readonly subject: PolicySubject;
-  readonly origin: EffectOrigin | undefined;
-  readonly escalation: boolean | undefined;
-  readonly grants: SandboxGrants | undefined;
-  readonly summary: string;
-  readonly inputFingerprint: string;
-  readonly reviewRef: ExactRef<"resource"> | undefined;
-  readonly approvalTtlMs: number | undefined;
-}
-
-export interface StoredEffectRecord {
-  readonly id: string;
-  readonly state: StoredEffectState;
-  readonly proposal: StoredEffectProposal;
-  readonly decision: PolicyDecision;
-  readonly pendingId: string | undefined;
-  readonly dispatches: number;
-  readonly preparedAtMs: number;
-}
-
-interface StoredPendingRecord {
-  readonly id: string;
-  readonly held: HeldPending;
-}
-
-interface PolicyLoad {
-  readonly effects: readonly StoredEffectRecord[];
-  readonly pendings: readonly StoredPendingRecord[];
-  readonly effectIssue: Error | undefined;
-  readonly pendingIssue: Error | undefined;
-}
-
-export interface StoredPolicy {
-  commit(input: {
-    readonly effects?: readonly StoredEffectRecord[];
-    readonly pendings?: readonly StoredPendingRecord[];
-  }): Promise<void>;
-  loadAll(): Promise<PolicyLoad>;
-  /**
-   * 按 id 读一笔 Pending。缺失或墓碑为 undefined。
-   * 损坏报 STORAGE_RECONCILE_REQUIRED，源不可用报 STORAGE_UNAVAILABLE。
-   */
-  readPending(id: string): Promise<HeldPending | undefined>;
-}
+import type { StoredEffectState, StoredEffectProposal, StoredEffectRecord, StoredPendingRecord, StoredPolicy } from "./stored-policy-types.js";
+export type { StoredEffectRecord, StoredPolicy } from "./stored-policy-types.js";
 
 const EFFECT_KIND = "effects";
 const PENDING_KIND = "pendings";
@@ -769,9 +711,45 @@ function effectBody(record: StoredEffectRecord): unknown {
     preparedAtMs: record.preparedAtMs,
   };
 }
+
+async function readStoredPending(storage: Pick<HostStorage, "get" | "readSecure">, id: string): Promise<HeldPending | undefined> {
+  let record: StorageRecord | undefined;
+  try {
+    record = await storage.get({ kind: PENDING_KIND, id });
+  } catch (error) {
+    if (isPrologueError(error) && error.code === "STORAGE_RECONCILE_REQUIRED") {
+      throw pendingReadDamaged();
+    }
+    throw pendingReadUnavailable();
+  }
+  if (record === undefined || record.tombstoned) {
+    return undefined;
+  }
+  let body: unknown;
+  try {
+    body = record.hasSecureBody
+      ? decode(await storage.readSecure({ kind: PENDING_KIND, id }))
+      : undefined;
+  } catch (error) {
+    if (isPrologueError(error) && (error.code === "STORAGE_NOT_FOUND" || error.code === "STORAGE_RECONCILE_REQUIRED")) {
+      throw pendingReadDamaged();
+    }
+    throw pendingReadUnavailable();
+  }
+  let parsed: StoredPendingRecord | undefined;
+  try {
+    parsed = pendingFromRecord(body, record.metadata as Record<string, unknown>, id);
+  } catch {
+    throw pendingReadDamaged();
+  }
+  if (parsed === undefined) {
+    throw pendingReadDamaged();
+  }
+  return parsed.held;
+}
+
 /**
  * 用现役 ScopedStorage / Host 保存有界 Effect/Pending 快照。
- *
  * 完整提案和回答走 secureBody；元数据只留索引和安全身份/期限。
  * 联合变化走一次 commitBatch。恢复只在这一层解码校验。
  */
@@ -816,6 +794,7 @@ export function createStoredPolicy(
         if (records.length === 0) {
           return;
         }
+        input.beforeCommit?.();
         const committed = await storage.commitBatch(records);
         for (const one of committed) {
           if (one.kind === PENDING_KIND) {
@@ -895,42 +874,6 @@ export function createStoredPolicy(
       };
     },
 
-    readPending(id) {
-      return queued(async () => {
-        let record: StorageRecord | undefined;
-        try {
-          record = await storage.get({ kind: PENDING_KIND, id });
-        } catch (error) {
-          if (isPrologueError(error) && error.code === "STORAGE_RECONCILE_REQUIRED") {
-            throw pendingReadDamaged();
-          }
-          throw pendingReadUnavailable();
-        }
-        if (record === undefined || record.tombstoned) {
-          return undefined;
-        }
-        let body: unknown;
-        try {
-          body = record.hasSecureBody
-            ? decode(await storage.readSecure({ kind: PENDING_KIND, id }))
-            : undefined;
-        } catch (error) {
-          if (isPrologueError(error) && (error.code === "STORAGE_NOT_FOUND" || error.code === "STORAGE_RECONCILE_REQUIRED")) {
-            throw pendingReadDamaged();
-          }
-          throw pendingReadUnavailable();
-        }
-        let parsed: StoredPendingRecord | undefined;
-        try {
-          parsed = pendingFromRecord(body, record.metadata as Record<string, unknown>, id);
-        } catch {
-          throw pendingReadDamaged();
-        }
-        if (parsed === undefined) {
-          throw pendingReadDamaged();
-        }
-        return parsed.held;
-      });
-    },
+    readPending: (id) => queued(() => readStoredPending(storage, id)),
   };
 }
