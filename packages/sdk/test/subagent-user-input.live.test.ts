@@ -104,25 +104,37 @@ it.each([false, true])("SAI-03/04/05/07/10: Node HTTP child sources and request-
     let calls = 0;
     const node = createNodeHost({ storageRoot: input.home });
     const runtime = await createRuntime({ app: input.app, preset: 'local-agent', network: { model: true, loopback: true },
-      host: { ...node, prepareModelNetwork: async () => { calls++; throw new Error('unexpected execution'); } } });
+      host: { ...node, prepareModelNetwork: async request => { calls++; return node.prepareModelNetwork(request); } } });
     const command = await runtime.inspectIdempotent(input.command);
     const replay = await runtime.idempotent(input.command, async () => { throw new Error('duplicate callback'); });
     const child = runtime.subagents.get(input.child);
     const parent = await runtime.sessions.open(input.parent);
     const injections = await parent.pendingInjections();
     const parentRuns = await parent.terminalRuns();
+    const readsCalls = calls;
+    const summaries = runtime.delivery.list({to:parent.ref}).flatMap(envelope => envelope.attachments.filter(one => one.kind === 'subagent-result').map(one => ({run:one.id,summary:one.summary})));
+    const credentialRef = (await runtime.credentials.write({label:'synthetic',secret:{plaintext:new TextEncoder().encode('test-only')}})).ref;
+    const explicit = await parent.startRun({...input.start,credentialRef,messages:[{role:'user',text:'READ_RESULTS_AFTER_RESTART'}]});
+    await new Promise((resolve,reject)=>explicit.subscribe(event=>{if(event.type==='completed')resolve();else if(event.type==='failed')reject(event.error)}));
+    const peer = (await parent.replay(explicit.ref)).filter(event=>event.type==='prompt' && event.source==='peer');
+    const originals = peer.map(event=>runtime.delivery.get(event.injection).body);
     await runtime.shutdown();
-    process.stdout.write(JSON.stringify({ command, replay, child, injections, parentRuns, calls }));
+    process.stdout.write(JSON.stringify({ command, replay, child, injections, parentRuns, calls:readsCalls, executedCalls:calls, summaries, peer, originals }));
   `;
   const reopened = JSON.parse((await promisify(execFile)(process.execPath, ["--input-type=module", "-e", program,
-    JSON.stringify({ home, app: APP, command, child: child.ref, parent: parent.session.ref })], { cwd: process.cwd() })).stdout);
+    JSON.stringify({ home, app: APP, command, child: child.ref, parent: parent.session.ref, start })], { cwd: process.cwd() })).stdout);
   expect(reopened.command).toEqual({ state: "completed", value: original.value });
   expect(reopened.replay).toEqual({ ...original, replayed: true });
   expect(reopened.child.attempts).toEqual([child.run, next.ref]);
   expect(reopened.injections.filter((one: { text: string }) => one.text.includes(receipt.inputId))).toHaveLength(1);
   expect(reopened.injections.filter((one: { text: string }) => one.text.includes(`run ${next.ref.id}`))).toHaveLength(1);
   expect(reopened.parentRuns).toHaveLength(1);
-  expect(reopened.calls).toBe(0); expect(requests).toHaveLength(count);
+  expect(reopened.calls).toBe(0); expect(reopened.executedCalls).toBe(1); expect(requests).toHaveLength(count + 1);
+  expect(reopened.summaries).toEqual([{run:child.run.id,summary:"first child result"},{run:next.ref.id,summary:"second child result"}]);
+  expect(reopened.peer).toHaveLength(3);
+  expect(reopened.peer.map((event: { text: string }) => event.text)).toEqual(reopened.originals);
+  const actual = JSON.parse(requests.at(-1)!) as { messages: Array<{ role: string; content: string }> };
+  for (const original of reopened.originals as string[]) expect(actual.messages.some(message => message.content.includes(original))).toBe(true);
 }, 20_000);
 
 it.each(["notice", "session", "completion"])("SAI-04/07/10: a %s commit failure recovers beyond the delivery TTL, without a Run", async failure => {

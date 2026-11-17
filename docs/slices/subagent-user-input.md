@@ -75,3 +75,15 @@ Molis Work 第 59 批真实界面审阅发现，SDK 将任务板操作协议拼�
 SAI-03/04/07：验证真实 Node/HTTP 出网与开场角色一致，委派原文精确保留，模型标题不提升为 system，hook 改写两处一致，续聊不带旧板协议；原取消/拒绝/回报不变。构建、类型、相关子代理/context 回归、API/ratchet/docs/干净包消费者后独立评审合入，消费方再采用正式包。
 
 本片工程证据：build、完整 typecheck、公开 API、quality-ratchet、现行文档链接与干净离线消费者通过；五个定向文件 25/25 通过，含真实 Node/HTTP 与新进程读取。独立只读合同及实现评审无剩余 Blocker/P1。模型响应为本机 HTTP 协议服务，Molis 真实 Provider、最终产品展示及用户验收分别在消费仓完成；没有以此关闭目录重授权待决项。
+
+## 原父回报的可读摘要（2026-11-17，实施中）
+
+Molis Work 第 59 批 D 轨实物复核发现，父对话直接显示原 peer 协议里的内部执行引用。沿已授权的父子归属与回报窗口，保留模型正文及原 Delivery/Session 消费链，在原 Envelope 的附件中固定该次结果的摘要，供 App 按结构化来源展示。不新增消息账、查询服务、自动续跑或目录重授权。
+
+`EnvelopeAttachment.summary` 为可选有界显示文本，同一信封附件摘要合计不超过该受众原 body 上限，沿原密钥/路径脱敏；附件经原 owner 快照、持久化，参与同键同内容核对。新增子代理附件约定：`subagent-child` 的 id/version 指原 child，`subagent-result` 的 id/version 指结果所属 Run、summary 为该次原 report.summary；`subagent-input` 的 id/version 指本人补充所属 Run，仅表示有原输入通知。原 parent-run/message 附件、body、幂等键与投递状态不变。消费 App 仍须核信封 from/to、原父与精确 child/attempt；普通 peer 不能冒认子结果，旧缺元数据只显示通用通知，不按文本或当前 registry 的最新 report 猜补。
+
+Session 的下一 Run 开场与运行中消费均保存原 Envelope 引用。开场 ledger 的 peer 正文为原已接受 text，模型仍收到既有 injected 包装；原消费验证不放宽。公开类型与 API 快照同步，既有 Envelope 行的可选附件元数据不新增存储版本或迁移分支；旧行无 summary 合法，但没有可读摘要的证明。硬边界为原尝试归属、摘要上限与脱敏、同键拒绝及 Session 消费；没有新增可配置槽，用户展示由 App 决定。
+
+允许改动 delivery 附件合同、composition 子回报、session 开场及其对应测试/模块文档/公开快照。验证：同 child 两次不同摘要在重启后分别保持；live 与下一 Run 开场保留原引用且模型 body 不变；同键换摘要/来源拒绝；附件输入和返回对象修改不污染原事实；超长/敏感摘要拒绝；旧/普通 peer 不冒认。Molis 消费端另验跨 Session/兄弟错配拒绝及实际双入口显示。
+
+评审修正：原等待接续与即时回报复用同一附件构造，沿原键只投一封。摘要准入先于回执状态改变；拒绝时内存与持久事实不变。恢复冻结已接受的摘要，不按重启后收紧的发送额度裁剪或拒读；新发件仍守当前额度。验证覆盖两种发送先后与重开重放。

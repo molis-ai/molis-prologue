@@ -691,7 +691,7 @@ function makeSession(
           const inputs = carryIds.length > 0 ? await queued.readInputs() : undefined;
           const took = inputs === undefined ? undefined : takeQueued(inputs.records, carryIds, runRef.id, startedAtMs, queued.inputLimits);
           const opening = [
-            ...openingEvents(withInjections.messages, startedAtMs, carried.length),
+            ...openingEvents(withInjections.messages, startedAtMs, carried),
             ...carriedOpening(took?.taken ?? [], startedAtMs),
           ];
           if (!seed.ephemeral) {

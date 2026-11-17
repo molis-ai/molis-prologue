@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDeliveryBox } from "../src/delivery/core/index.js";
+import { createDeliveryBox, type EnvelopeRowStore, type StoredEnvelope } from "../src/delivery/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 describe("信封落盘（跨会话请求与等待）", () => {
@@ -84,6 +84,72 @@ describe("信封落盘（跨会话请求与等待）", () => {
     await again.hydrate();
     expect(again.get(asked.ref).history).toEqual(history);
     expect(again.get(asked.ref).attachments).toEqual([{ kind: "artifact", id: "coding-report:s1:r1", version: 2, title: "上一轮报告" }]);
+  });
+
+  it("SAI-07: exact display summaries are bounded immutable envelope facts and participate in durable idempotency", async () => {
+    const rows = new Map<string, StoredEnvelope>();
+    const store: EnvelopeRowStore = { put: async row => { rows.set(row.id, structuredClone(row.value)); }, list: async () => [...rows.values()].map(value => ({ value })) };
+    let next = 0;
+    const open = () => createDeliveryBox({ newId: () => `summary-${++next}`, canReceive: () => true, store,
+      limits: { maxBodyChars: 40, maxHops: 4, maxFanOut: 10, defaultTtlMs: 60_000, notify: "off" } });
+    const box = open(), attachment = { kind: "subagent-result", id: "run-one", version: 1, summary: "Original summary" };
+    const input = { from: mintRef("session", "child"), to: mintRef("session", "parent"), body: "Original model protocol", idempotencyKey: "same-result", attachments: [attachment] };
+    const accepted = box.receiveInjection(input, 1); attachment.summary = "Mutated caller";
+    expect(box.get(accepted.ref).attachments[0]?.summary).toBe("Original summary");
+    expect(Reflect.set(accepted.attachments[0]!, "summary", "Mutated view")).toBe(false);
+    const original = { ...input, attachments: [{ ...attachment, summary: "Original summary" }] };
+    expect(box.receiveInjection(original, 2).ref).toEqual(accepted.ref);
+    for (const changed of [{ ...original.attachments[0]!, summary: "Another summary" }, { ...original.attachments[0]!, id: "another-run" }])
+      expect(() => box.receiveInjection({ ...original, attachments: [changed] }, 3)).toThrowError(expect.objectContaining({ code: "DELIVERY_CONFLICT" }));
+    for (const summary of ["x".repeat(41), "sk-1234567890ABCDE", "/Users/test/private-result"]) {
+      expect(() => box.receiveInjection({ ...input, idempotencyKey: summary, attachments: [{ ...attachment, summary }] }, 4)).toThrow();
+      expect(box.list()).toHaveLength(1);
+    }
+    expect(() => box.receiveInjection({ ...input, idempotencyKey: "sum", attachments: [1, 2].map(n => ({ kind: "result", id: String(n), summary: "x".repeat(25) })) }, 5)).toThrow(/body limit/);
+    await box.flush();
+    // Old producers could supply the same fields in another order; JSON object order is not content.
+    const stored = rows.get(accepted.ref.id)!;
+    rows.set(accepted.ref.id, { ...stored, input: { ...stored.input,
+      attachments: stored.input.attachments!.map(one => ({ summary: one.summary, version: one.version, id: one.id, kind: one.kind })) } });
+    const again = open(); await again.hydrate();
+    expect(again.get(accepted.ref).body).toBe("Original model protocol");
+    expect(again.get(accepted.ref).attachments).toEqual(original.attachments);
+    expect(Reflect.set(again.get(accepted.ref).attachments[0]!, "summary", "Mutated restored view")).toBe(false);
+    expect(again.receiveInjection(original, 6).ref).toEqual(accepted.ref);
+    expect(() => again.receiveInjection(input, 7)).toThrowError(expect.objectContaining({ code: "DELIVERY_CONFLICT" }));
+  });
+
+  it("SAI-07: rejected receipt summaries leave state, history and durable rows unchanged", async () => {
+    const rows = new Map<string, StoredEnvelope>();
+    const store: EnvelopeRowStore = { put: async row => { rows.set(row.id, structuredClone(row.value)); }, list: async () => [...rows.values()].map(value => ({ value })) };
+    let next = 0;
+    const box = createDeliveryBox({ newId: () => `atomic-${++next}`, canReceive: () => true, store });
+    for (const action of ["deliver", "accept", "reject", "complete", "cancel", "record"] as const) {
+      const sent = box.send({ from: mintRef("session", "a"), to: mintRef("session", "b"), kind: "notice", body: "hello", idempotencyKey: action }, 1);
+      if (["accept", "reject", "complete"].includes(action)) box.markDelivered(sent.ref, 2);
+      if (action === "complete") box.respond(sent.ref, true, 3);
+      await box.flush();
+      const before = box.get(sent.ref), row = structuredClone(rows.get(sent.ref.id));
+      const detail = { event: "invalid", attachments: [{ kind: "result", id: "run", summary: "sk-1234567890ABCDE" }] };
+      expect(() => {
+        if (action === "deliver") box.markDelivered(sent.ref, 4, detail);
+        else if (action === "accept" || action === "reject") box.respond(sent.ref, action === "accept", 4, detail);
+        else if (action === "complete") box.complete(sent.ref, 4, detail);
+        else if (action === "cancel") box.cancel(sent.ref, detail, 4);
+        else box.record(sent.ref, detail, 4);
+      }).toThrowError(expect.objectContaining({ code: "DELIVERY_BODY_UNSAFE" }));
+      await box.flush(); expect(box.get(sent.ref)).toEqual(before); expect(rows.get(sent.ref.id)).toEqual(row);
+    }
+    const long = box.receiveInjection({ from: mintRef("session", "a"), to: mintRef("session", "b"), body: "old", idempotencyKey: "old-long",
+      attachments: [{ kind: "result", id: "old", summary: "x".repeat(100) }] }, 5);
+    await box.flush();
+    const again = createDeliveryBox({ newId: () => `later-${++next}`, canReceive: () => true, store,
+      limits: { maxBodyChars: 40, maxHops: 4, maxFanOut: 30, defaultTtlMs: 60_000, notify: "off" } });
+    await again.hydrate(); expect(again.get(long.ref).attachments[0]?.summary).toBe("x".repeat(100));
+    expect(again.receiveInjection({ from: mintRef("session", "a"), to: mintRef("session", "b"), body: "old", idempotencyKey: "old-long",
+      attachments: [{ kind: "result", id: "old", summary: "x".repeat(100) }] }, 6).ref).toEqual(long.ref);
+    expect(() => again.receiveInjection({ from: mintRef("session", "a"), to: mintRef("session", "b"), body: "new", idempotencyKey: "new-long",
+      attachments: [{ kind: "result", id: "new", summary: "x".repeat(100) }] }, 6)).toThrowError(expect.objectContaining({ code: "DELIVERY_LIMIT_EXCEEDED" }));
   });
 
   it("写盘失败在 flush 时说出来", async () => {

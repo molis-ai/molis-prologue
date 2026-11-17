@@ -1,6 +1,7 @@
 import type { ClockPort, ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
 import {
   createPrologueError,
+  mintRef,
   errorFromUnknown,
   type ExactRef,
   type PrologueError,
@@ -60,16 +61,16 @@ export function isTerminalEventType(type: string): type is TerminalRunState {
 export function openingEvents(
   messages: StartRunInput["messages"],
   startedAtMs: number,
-  injectedCount = 0,
+  injected: readonly { readonly envelope: string; readonly text: string }[] = [],
 ): ModelEvent[] {
   return messages
     .filter((message) => message.role !== "assistant")
     .map((message, index) => ({
       type: "prompt" as const,
       role: message.role as "system" | "user",
-      text: message.text,
+      text: injected[index]?.text ?? message.text,
       atMs: startedAtMs,
-      ...(index < injectedCount ? { source: "peer" as const } : {}),
+      ...(injected[index] ? { source: "peer" as const, injection: mintRef("envelope", injected[index]!.envelope) } : {}),
     }));
 }
 
