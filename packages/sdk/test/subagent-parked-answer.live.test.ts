@@ -84,6 +84,9 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
   const nextCredential = (await runtime.credentials.write({ label: "synthetic reopened", secret: { plaintext: new TextEncoder().encode("test-only") } })).ref;
   const next = await runtime.subagents.continue({ child: child.ref, expected: { parent: { session: parent.session.ref, run: launched.run.ref }, expectedRun: child.run }, history: "session", queued: "carry",
     start: { ...start, credentialRef: nextCredential, messages: [{ role: "user", text: "Continue after the answer." }] }, agent: { idempotencyKey: "continued", mode: "build" } });
+  // SAI-06/08: read the original continuation policy from the reopened Node Host.
+  expect(await runtime.loadPolicySnapshot(next.policy.ref.id)).toMatchObject({ ref: next.policy.ref, fingerprint: next.policy.fingerprint, rules: next.policy.rules, posture: next.policy.posture });
+  expect(next.policy.takenAtMs).toBeGreaterThan(launched.policy.takenAtMs);
   try { await ended(next.run); } catch (error) { throw new Error(JSON.stringify({ state: next.run.state, parentCalls, childCalls, pendings: await runtime.restorePendings(), events: await opened.replay(next.run.ref).catch(() => opened.readRunProgress(next.run.ref)).catch(error => String(error)) }), { cause: error }); }
   expect(childCalls).toBe(2); expect(parentCalls).toBe(failure === "parent-waiting" ? 1 : 2);
   expect(requests.at(-1)).toContain("STAGING_ONLY_59");
