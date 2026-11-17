@@ -113,3 +113,5 @@ App-tools 模式允许 `board-wait`，仅接 App 登记的只读外部检查器�
 停放子问题的答案交付与原子任务终态投影同步，恢复补做不自启 Run；只读取原终态，迟到恢复不得覆盖新尝试。合同与验收见[子用户输入](../../../../docs/slices/subagent-user-input.md#停放的子问题回答后可继续2026-11-17实施中)。
 
 `Runtime.subagents.continue` 的返回值包含该次新 Run 已冻结的 `policy`，与 `startAgentRun` 相同；消费 App 用此原引用标记审批来源，并可经 `loadPolicySnapshot(policy.ref.id)` 读回。它不改变权限，也不采用父 Run 的策略。
+
+子开场保留唯一 user 委派原文；SDK 板操作协议独立 system，不混入模型生成的标题。Context 将 system 作为 developer 必需项，Run 开场和出网同取 prompt-submit 后输入；显式续聊不重放旧 system 协议。见[子输入合同](../../../../docs/slices/subagent-user-input.md#子开场的委派与执行协议分开2026-11-17实施中)。

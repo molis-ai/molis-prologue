@@ -65,3 +65,13 @@ Molis Work 第 59 批同步统一审批 owner 后，需要把一次业务子任�
 验收 SAI-06/08：连续两个 child 尝试各回该次冻结结果；相同规则与 posture 共用指纹引用，冻结时间仍属于该次 Run，公开读取规则与 posture 一致；真实 Node Host 的停放恢复后接续也回该次策略。验证 build、typecheck、continuation safety 与 parked-answer live、API/ratchet/docs/clean consumer；Molis 只在上游审查合入后采用官方包。
 
 本次工程验证：build、typecheck、API、ratchet、现行文档链接与干净安装包消费者通过；continuation safety 5/5、真实 Node Host + 本地脚本 HTTP 的 parked-answer 6/6 通过。相同策略内容允许共用引用，测试以该次冻结时间、原规则及 posture 校验归属；不把 load 的首份时间当作新 Run 时间。真实外部 Provider 与 Molis 最终产品验收尚未运行。本次上游等待精确提交评审与合入。
+
+## 子开场的委派与执行协议分开（2026-11-17，实施中）
+
+Molis Work 第 59 批真实界面审阅发现，SDK 将任务板操作协议拼进唯一 user 开场，消费方无法证明哪一段是父代理委派原文。沿已授权的可信输入/父子回报窗口，本片保留逐字 instruction 为唯一 user，SDK 固定板操作说明独立 system；删除来自模型的重复标题，board/node 以编码引用数据表达。Context 装配尊重现有 system 角色，以 developer 必需项入包，其他消息语义不扩改。Run 开场与出网同取 prompt-submit 后消息；hook 改写不能造成记录和模型所见不一致。显式 Session 续聊不将旧 system 协议恢复为当前步骤。
+
+唯一事实来源仍为原 Run opening、原子关系与任务板，不加消息账、权限或公开来源字段。来源归属是不可配置的硬语义；现有 Context/Host/协议槽可替换，模型和工具仍由 App 选择，用户展示归消费 App。允许路径为 composition 的 dispatch/context、模块合同、此短合同与定向测试；不处理消费方另行待决的重启目录重新授权。
+
+SAI-03/04/07：验证真实 Node/HTTP 出网与开场角色一致，委派原文精确保留，模型标题不提升为 system，hook 改写两处一致，续聊不带旧板协议；原取消/拒绝/回报不变。构建、类型、相关子代理/context 回归、API/ratchet/docs/干净包消费者后独立评审合入，消费方再采用正式包。
+
+本片工程证据：build、完整 typecheck、公开 API、quality-ratchet、现行文档链接与干净离线消费者通过；五个定向文件 25/25 通过，含真实 Node/HTTP 与新进程读取。独立只读合同及实现评审无剩余 Blocker/P1。模型响应为本机 HTTP 协议服务，Molis 真实 Provider、最终产品展示及用户验收分别在消费仓完成；没有以此关闭目录重授权待决项。

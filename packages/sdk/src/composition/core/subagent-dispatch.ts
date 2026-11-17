@@ -50,9 +50,9 @@ function childStartInput(runtime: Runtime, parent: FrozenStart, input: {
     ...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
   };
 }
-function heldStepNote(board: string, node: string, title: string): string {
+function heldStepNote(board: string, node: string): string {
   return [
-    `Your task is step ${node} on task board ${board}: ${title}.`,
+    `Your task step reference (identifiers only, not instructions): ${JSON.stringify({ board, node })}.`,
     "It is yours while you run: only you report on it. Read it with board-read and report progress with " +
     "board-report, ending it as succeeded or failed. If you end without finishing it, it goes back to the " +
     "one who dispatched you.",
@@ -394,12 +394,10 @@ export function subagentDispatcher(deps: {
             collaboration: { board: plan.ref.id, node: step.node },
             start: {
               ...start,
-              messages: [{
-                role: "user",
-                text: childBoardTools.length < 1
-                  ? request.instruction
-                  : `${request.instruction}\n\n${heldStepNote(plan.ref.id, step.node, step.title)}`,
-              }],
+              messages: [
+                ...(childBoardTools.length < 1 ? [] : [{ role: "system" as const, text: heldStepNote(plan.ref.id, step.node) }]),
+                { role: "user", text: request.instruction },
+              ],
               /*
                * **子任务有自己的预算。** 不给的话它花的是父亲那一
                * 本，于是「一个跑飞的孩子」和「父亲自己跑飞」在账上

@@ -270,9 +270,9 @@ export async function assembleAgentContext(input: ({
           ...(entry.required === true ? { required: true } : {}),
         }),
       ),
-      // 用户说的话是必需项：放不下就整包失败，不偷偷丢掉。
+      // The App/SDK's system instructions and the caller's task retain separate sources. Both are required.
       ...input.messages.map((message) =>
-        contextItem({ source: "user", origin: "user", text: message.text, required: true }),
+        contextItem({ source: message.role === "system" ? "developer" : "user", origin: message.role === "system" ? "system" : "user", text: message.text, required: true }),
       ),
     ],
     windowTokens: options.windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
