@@ -1,3 +1,4 @@
+import { childControls } from "./subagent-completion.js";
 /**
  * **继续一个结束的子代理：同一子任务的新尝试。**
  *
@@ -8,9 +9,10 @@ import type { Runtime } from "./runtime.js";
 import type { AgentControl, AgentStartInput } from "../../agent/core/index.js";
 import type { StartRunInput } from "../../model/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { assertReportIsBounded, type SubagentControls, type SubagentEnvelope, type SubagentRegistry, type SubagentReport } from "../../orchestration/core/index.js";
-import { subagentReportStateFromEvent } from "./subagent-recovery.js";
+import { assertReportIsBounded, type SubagentEnvelope, type SubagentHandle, type SubagentRegistry, type SubagentReport } from "../../orchestration/core/index.js";
+import { subagentReportStateFromEvent, type ChildStartBarrier } from "./subagent-recovery.js";
 import type { Run, SessionOpeningReader } from "../../session/core/index.js";
+import { assertSubagentAuthority, requireSubagentTarget, type SubagentTarget } from "../../orchestration/core/index.js";
 
 const SANDBOX_RANK: Readonly<Record<string, number>> = { "read-only": 0, "workspace-write": 1, "danger-full-access": 2 };
 
@@ -107,11 +109,16 @@ export async function continueSubagent(input: {
   readonly runtime: Runtime;
   readonly registry: SubagentRegistry;
   readonly child: ExactRef<"subagent">;
+  readonly expected?: Omit<SubagentTarget, "child">;
   readonly start: StartRunInput;
   readonly agent: AgentStartInput;
   readonly history?: "session";
   readonly readOpening?: SessionOpeningReader;
   readonly maxReportSummaryChars: number;
+  readonly onSettled?: (handle: SubagentHandle, report: SubagentReport) => void;
+  readonly onInput?: (handle: SubagentHandle, inputId: string) => Promise<void>;
+  readonly startRun?: (input: Parameters<Runtime["startAgentRun"]>[0], assertCurrent?: () => void) => ReturnType<Runtime["startAgentRun"]>;
+  readonly barrier?: ChildStartBarrier;
 }): Promise<{ readonly run: Run; readonly control: AgentControl }> {
   const handle = input.registry.get(input.child);
   if (handle === undefined) {
@@ -120,27 +127,39 @@ export async function continueSubagent(input: {
   if (handle.state === "running") {
     throw createPrologueError("SUBAGENT_STILL_RUNNING", `Subagent "${input.child.id}" is still running; wait for it or stop it before continuing.`);
   }
+  const assertCurrent = input.expected === undefined ? undefined : () => assertSubagentAuthority(input.runtime.boards, handle, input.registry);
+  if (input.expected !== undefined) {
+    requireSubagentTarget(input.registry, { child: input.child, ...input.expected });
+    assertCurrent!();
+    if (handle.state === "reconcile-required") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "This child needs reconciliation before it can continue.");
+  }
   if (input.readOpening !== undefined && input.history !== "session") {
     throw createPrologueError("AGENT_START_INVALID", "A caller opening reader requires session history.");
   }
-  const agent = narrowAgent(input.agent, handle);
-  const release = claimContinuation(input.registry, input.child);
+  const agent = narrowAgent(structuredClone(input.agent), handle);
+  const start = structuredClone(input.start);
+  const childRef = Object.freeze({ ...handle.ref });
+  const release = claimContinuation(input.registry, childRef);
+  let startedRun: Run | undefined;
   try {
     const session = await input.runtime.sessions.open(handle.session);
     if (session === undefined) {
       throw createPrologueError("SESSION_NOT_ACTIVE", "That subagent's session is not available; nothing was started.");
     }
-    const started = await input.runtime.startAgentRun({
+    assertCurrent?.();
+    input.barrier?.hold(handle.session.id);
+    const started = await (input.startRun ?? input.runtime.startAgentRun)({
       session,
       ...(handle.root === undefined ? { workspace: "app" as const } : { rootRef: handle.root }),
       ...(input.history === undefined ? {} : { history: input.history }),
       ...(input.readOpening === undefined ? {} : { readOpening: input.readOpening }),
-      start: input.start,
+      start,
       agent: {
         ...agent,
         ...(handle.character === undefined ? {} : { characterRef: handle.character }),
       },
-    });
+    }, assertCurrent);
+    startedRun = started.run;
     /*
      * Bind the new attempt to the registry before its first turn: the live control plane (cancel, steer, wait) follows
      * this run, not the one that just finished.
@@ -148,17 +167,7 @@ export async function continueSubagent(input: {
     let settleReport!: (report: SubagentReport) => void;
     const settled = new Promise<SubagentReport>((resolve) => { settleReport = resolve; });
     void settled.catch(() => undefined);
-    const controls: SubagentControls = {
-      settled,
-      cancel: () => started.run.cancel(),
-      steer: (text, interrupt) => started.control.steer({ text, interrupt, source: "peer" }),
-    };
-    try {
-      input.registry.recordAttempt(input.child, started.run.ref, controls);
-    } catch (error) {
-      await started.run.cancel().catch(() => undefined);
-      throw error;
-    }
+    const controls = childControls(started, settled, undefined, input.onInput);
     /*
      * 这一跑收工时把登记表带回终态：续跑也是同一个子任务的一次尝试，它的
      * 结果同样要落得下。正文只留最后一段助手发言——和派出的回报同一条口径。
@@ -182,11 +191,19 @@ export async function continueSubagent(input: {
           },
           max,
         );
-        input.registry.recordContinuationEnd(input.child, report);
+        input.registry.recordContinuationEnd(childRef, report);
         settleReport(report);
+        input.onSettled?.({ ...handle, run: started.run.ref, state }, report);
       }
     });
+    await input.registry.recordAttempt(childRef, started.run.ref, controls);
+    assertCurrent?.();
+    input.barrier?.release(handle.session.id);
     return { run: started.run, control: started.control };
+  } catch (error) {
+    input.barrier?.abort(handle.session.id);
+    await startedRun?.cancel().catch(() => undefined);
+    throw error;
   } finally {
     release();
   }

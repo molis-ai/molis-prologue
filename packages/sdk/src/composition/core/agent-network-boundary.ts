@@ -92,6 +92,7 @@ function reportRequest(call: PreparedCall, status: CallStatus, input: {
 
 /** 一次 Run 的模型能力：只给网络窄口，关口后迟到的准备与帧不能重新派出。 */
 export function createAgentNetworkBoundary(input: {
+  readonly assertCurrent?: (() => void) | undefined;
   readonly host: ModelNetworkPort;
   readonly now: () => Promise<ClockReading>;
   readonly deadlineMs: number | undefined;
@@ -105,6 +106,7 @@ export function createAgentNetworkBoundary(input: {
   let closed = false;
   const assertActive = (): void => {
     if (closed) throw createPrologueError("AGENT_CONTROL_INVALID", "This run's model network is closed.");
+    input.assertCurrent?.();
   };
   const owned = (handle: ModelNetworkHandle): PreparedCall => {
     const call = handles.get(handle.id);
@@ -159,10 +161,10 @@ export function createAgentNetworkBoundary(input: {
         call.started = true;
         const outcome = await input.host.executeModelNetwork({
           ...request,
-          ...(call.memory === undefined ? {} : { beforeDispatch: async () => {
+          ...(call.memory === undefined && input.assertCurrent === undefined ? {} : { beforeDispatch: async () => {
             await assertOpen();
             const requestedFence = await request.beforeDispatch?.();
-            const memoryFence = await input.memory?.assertCurrent(call.memory!);
+            const memoryFence = call.memory === undefined ? undefined : await input.memory?.assertCurrent(call.memory);
             await assertOpen();
             return () => {
               assertActive();

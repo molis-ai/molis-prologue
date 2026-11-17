@@ -18,6 +18,7 @@
 内存假 Host 只能证明状态机和拒绝路径，**不算完成证据**。缺 Key 或缺环境时真实证据没跑，切片里必须写「未跑」，不得用跳过或 Mock 顶替。
 
 ## 现状
+- [`subagent-user-input.md`](./subagent-user-input.md)：active（2026-11-16，用户授权的 Molis Work 59 最小上游窗口；可信子输入、原请求只读查询、按尝试回报与任务归属；尚未完成验证）。
 - [`attachment-order.md`](./attachment-order.md)：工程通过（2026-10-20，两个请求体适配器把图逐张插到最前，几张图整组倒序送给模型；改成按给定顺序一次插到正文前面，11、21、50 张两种协议与真实 Node Host 上实测；不进队列）。
 - [`attachment-placeholder-prefix.md`](./attachment-placeholder-prefix.md)：工程通过（2026-10-20，附件占位串加 `-END` 结尾，互不为开头；一次调用带 11 张以上原图不再被「恰好一处」误判整次拒发，11、21、50 张在真实 Node Host 上实测；不进队列）。
 - [`call-attribution.md`](./call-attribution.md)：工程通过（2026-10-19，BL-162；#54 已合并，评审记下的 K1 至 K5 已补：编号有长度上限、`runningStepOf` 只认「板不在」、内联镜像有类型断言；每一笔副作用的归属上多三项可选的关联：哪次工具调用、哪次模型调用（`usage-recorded.callId`）、绑定节点在跑时任务图上的那一步；只作关联、不作授权，不进指纹；跟着等待与效果落盘，收和读同一个判据；不进队列，挂在「等人」下）。

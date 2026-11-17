@@ -32,6 +32,8 @@ openNodeRecoveryInspection 是专用Node只读装配，固定app、root、manage
 
 ## 可配与可换
 
+可信子输入与继续沿原 Session 输入/Runtime 幂等/投递主人；精确父子、预期 Run、SDK 签发的任务代次及未知结果不重放是硬边界。无新槽或阈值；App 提供已授权用户输入及请求键，终端用户交互仍归 App。见[本片合同](../../../../docs/slices/subagent-user-input.md)。
+
 恢复维护的可选 App kind 由 App 在打开时固定，不是新槽或模块阈值。当前许可、kind 隔离、CAS 与零自动恢复不可配置；Index 处理和终端用户确认归消费 App，SDK 只装配原 Host 窄口。
 
 - **槽（可换执行逻辑）：** 装配根本身不是槽。
@@ -54,7 +56,7 @@ openNodeRecoveryInspection 是专用Node只读装配，固定app、root、manage
 | `agent-run-*.ts` | 上述具名阶段；只消费各自所需的 `Pick`，共享变动集中在 `RunCells` |
 | `agent-network-boundary.ts` | 本 Run 的四方法网络能力、句柄归属与终态关闭；不暴露完整 Host |
 | `session-injection.ts` | Delivery 接受 → Session 幂等收信 → Delivery 完成，允许部分提交后补交 |
-| `subagent-writeback.ts` | 组合子任务结果的提醒、注入、叫醒；成功去重与在途去重分开 |
+| `subagent-writeback.ts` | 子任务每次尝试的结果与用户干预通知交原 Delivery、Session；按原 Run/InputRef 去重 |
 | `system-tools-*.ts` | 按真实工具族分派到已有主人；`system-tools.ts` 保持显式闭集 |
 | `surfaces.ts`、`session-surface.ts` | 会话编排、子任务派出、技能与 App 的 Session 用例 |
 

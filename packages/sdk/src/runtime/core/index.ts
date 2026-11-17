@@ -9,7 +9,7 @@ export {
 export { createSeededRandom, createSystemRandom } from "./random.js";
 export { ScopedStorage, createScopedStorageReader, type ScopedStorageReader } from "./scope.js";
 export { runIdempotent,
-  findIdempotent, type IdempotentOutcome } from "./idempotency.js";
+  findIdempotent, inspectIdempotent, type IdempotentOutcome, type IdempotentInspection } from "./idempotency.js";
 export {
   assertAssembled,
   HARD_BOUNDARIES,

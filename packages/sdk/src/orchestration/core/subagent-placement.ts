@@ -17,7 +17,7 @@ export const passSteps = async (input: {
   readonly to: (from: BoardAssignee | undefined) => BoardAssignee | undefined;
   readonly note: string;
   readonly mayPass: (node: TaskNode) => boolean;
-  readonly passed?: (id: string, from: BoardAssignee | undefined) => void;
+  readonly passed?: (id: string, from: BoardAssignee | undefined, committed: TaskNode) => void;
   /** The position the passing run carries: a run that no longer holds its step passes nothing. */
   readonly scope?: BoardScope;
 }): Promise<void> => {
@@ -27,7 +27,7 @@ export const passSteps = async (input: {
       if (node === undefined || !input.mayPass(node)) break;
       const atMs = await input.boards.now();
       try {
-        await input.boards.store.handOver({
+        const committed = await input.boards.store.handOver({
           ref: input.ref,
           nodeId: id,
           from: node.assignee,
@@ -37,7 +37,7 @@ export const passSteps = async (input: {
           limits: input.boards.limits,
           ...(input.scope === undefined ? {} : { scope: input.scope }),
         });
-        input.passed?.(id, node.assignee);
+        input.passed?.(id, node.assignee, committed.nodes.find(one => one.id === id)!);
         break;
       } catch (error) {
         const conflict = isPrologueError(error) &&
@@ -101,19 +101,22 @@ export class SubagentPlacement {
   giveStep = async (plan: ReturnType<SubagentPlacement["planStep"]>, childRef: ExactRef<"session">, key: string, instruction: string): Promise<{
     readonly node: string;
     readonly title: string;
+    readonly generation: number;
     readonly undo: () => Promise<void>;
   }> => {
     if (plan.created !== undefined) {
       const id = plan.created;
       const title = stepTitle(instruction);
+      let generation = 0;
       for (let attempt = 0;;attempt += 1) {
         try {
-          await plan.boards.store.addNode({
+          const committed = await plan.boards.store.addNode({
             ref: plan.ref,
             expectedVersion: plan.boards.store.get(plan.ref).version,
             node: { id, title, dependsOn: [], onFailure: "block-for-human", parent: plan.scope.node, assignee: childRef },
             scope: plan.scope,
           });
+          generation = committed.nodes.find(one => one.id === id)!.generation;
           break;
         } catch (error) {
           if (!(isPrologueError(error) && error.code === "TASKBOARD_CONFLICT") || attempt >= 4) throw error;
@@ -122,6 +125,7 @@ export class SubagentPlacement {
       return {
         node: id,
         title,
+        generation,
         // Not started: the new step is cancelled, so no one is left holding a step nothing runs.
         undo: async () => {
           await plan.boards.store.transition({
@@ -135,6 +139,7 @@ export class SubagentPlacement {
     }
     const named = plan.node as TaskNode;
     const from = named.assignee;
+    let generation = named.generation;
     await passSteps({
       boards: plan.boards,
       ref: plan.ref,
@@ -151,10 +156,12 @@ export class SubagentPlacement {
         }
         return true;
       },
+      passed: (_id, _from, committed) => { generation = committed.generation; },
     });
     return {
       node: named.id,
       title: named.title,
+      generation,
       undo: async () => {
         await passSteps({
           boards: plan.boards,

@@ -18,6 +18,7 @@ export type {
   CapabilityReport,
   HardBoundary,
   IdempotentOutcome,
+  IdempotentInspection,
   RuntimePreset,
 } from "../core/index.js";
 export {

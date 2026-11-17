@@ -136,7 +136,7 @@ export interface Run {
   cancel(): Promise<void>;
 }
 
-export function startRun(input: {
+interface RunStartInput {
   /** **只要出网那四个方法加读钟。** 见 `ModelNetworkPort` / `ClockPort`。 */
   host: ModelNetworkPort & ClockPort;
   start: StartRunInput;
@@ -197,7 +197,9 @@ export function startRun(input: {
    * 开场后面接着那几条（同一个编号、标着带进来）——和落盘的开始记录是同一份。
    */
   opening?: readonly ModelEvent[];
-}): Run {
+}
+
+export function startRun(input: RunStartInput): Run {
   const adapter = assertRunStartable(input);
 
   const listeners = new Set<(event: ModelEvent) => void>();
@@ -331,6 +333,7 @@ export function startRun(input: {
       terminalPublished = (async () => {
         await progressTail.catch(() => undefined);
         if (progressFailure !== undefined) {
+          discardUncommittedInjections(buffer, savedPrefix);
           // A fast driver may finish while a progress write is still pending.
           // Its provisional completion cannot turn a failed save into success.
           state = "failed";
@@ -573,6 +576,14 @@ export function startRun(input: {
     },
   };
   return run;
+}
+
+/** A failed atomic inbox consumption remains queued; it must not also appear in terminal history. */
+function discardUncommittedInjections(events: ModelEvent[], savedPrefix: number): void {
+  for (let i = events.length - 1; i >= savedPrefix; i--) {
+    const event = events[i];
+    if (event?.type === "prompt" && event.injection !== undefined) events.splice(i, 1);
+  }
 }
 
 

@@ -25,6 +25,27 @@ async function ready(dir: string, host: PrologueHost = createNodeHost({ storageR
 }
 
 describe("执行前占用幂等键：真实磁盘", () => {
+  it("SAI-04/10: original command inspection distinguishes absent, pending and a completed undefined result", async () => {
+    const dir = home();
+    const runtime = await ready(dir);
+    expect(await runtime.inspectIdempotent(args)).toEqual({ state: "absent" });
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    let calls = 0;
+    const work = runtime.idempotent(args, async () => { calls += 1; entered(); await barrier; });
+    await started;
+    const reopened = await ready(dir);
+    expect(await reopened.inspectIdempotent(args)).toEqual({ state: "pending" });
+    await expect(reopened.idempotent(args, async () => { calls += 1; })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    release();
+    await work;
+    expect(await reopened.inspectIdempotent(args)).toEqual({ state: "completed", value: undefined });
+    expect(await reopened.idempotent(args, async () => { calls += 1; })).toEqual({ replayed: true, value: undefined });
+    expect(calls).toBe(1);
+  });
+
   it("点号不能让不同命令与键串成同一身份", async () => {
     const runtime = await ready(home());
     expect(await runtime.idempotent({ command: "a.b", key: "c", fingerprint: "same" }, async () => "first")).toEqual({ value: "first", replayed: false });

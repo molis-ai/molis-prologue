@@ -18,7 +18,7 @@ import type { SystemToolAvailability } from "../../tool/core/index.js";
 import { settleCollaborationAttempt, type CollaborationCell } from "./agent-run-collaboration.js";
 import type { ResolvedConfig } from "./config.js";
 import type { Runtime } from "./runtime.js";
-import { announceChild, attachChildReport } from "./subagent-completion.js";
+import { announceChild, attachChildReport, childControls } from "./subagent-completion.js";
 import { type FrozenSubagentWorkspaces, type SubagentStartedObserver } from "./subagent-workspaces.js";
 import { childEnvelope, childPlacement, openDispatchIntent, roleToolNames } from "./subagent-dispatch-parts.js";
 import { createSystemToolRunner } from "./system-tools.js";
@@ -127,6 +127,7 @@ export function subagentDispatcher(deps: {
   readonly onStarted?: SubagentStartedObserver;
   /** 孩子到终态了。写回归装配根那份 `subagent-writeback`。 */
   readonly onChildSettled?: (handle: SubagentHandle, report: SubagentReport) => void;
+  readonly onChildInput?: (handle: SubagentHandle, inputId: string) => Promise<void>;
   /**
    * 父亲这一跑冻住的摘要实现。不给就是这次没装，孩子也不另编一个。
    */
@@ -417,6 +418,8 @@ export function subagentDispatcher(deps: {
           });
           observedChild = { session: child, started: childRun };
           childCancel = () => childRun.run.cancel();
+          plan.boards.store.assertScope(plan.ref, { node: step.node, generation: step.generation });
+          let authority = Object.freeze({ board: plan.ref, node: step.node, generation: step.generation });
           dispatchedHere = true;
 
           /*
@@ -425,7 +428,9 @@ export function subagentDispatcher(deps: {
            * **订阅一次就够。** 前台等待和后台回灌读的是同一个
            * `settled`，各订一次的话两边攒出来的摘要会不一样。
            */
-          attachChildReport({ child, childRun, parentSession: session.ref, plan, step, summaryChars: config.orchestration.maxReportSummaryChars, childKey: request.idempotencyKey, settleReport, deps });
+          attachChildReport({ child, childRun, parentSession: session.ref, plan, step, summaryChars: config.orchestration.maxReportSummaryChars, childKey: request.idempotencyKey, settleReport, deps,
+            onHandback: generation => { authority = Object.freeze({ ...authority, generation }); },
+          });
 
           if (deps.parentCancelled?.() === true) {
             await childRun.run.cancel();
@@ -439,12 +444,7 @@ export function subagentDispatcher(deps: {
             ...(request.characterRef === undefined
               ? {}
               : { character: request.characterRef }),
-            controls: {
-              settled,
-              cancel: () => childRun.run.cancel(),
-              steer: (text: string, interrupt: boolean) =>
-                childRun.control.steer({ text, interrupt, source: "peer" }),
-            },
+            controls: childControls(childRun, settled, () => authority, deps.onChildInput),
           };
         },
       );

@@ -178,6 +178,8 @@ const ABSOLUTE_PATH = /(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-
 
 export interface DeliveryBox {
   send(input: EnvelopeInput, nowMs: number): Envelope;
+  /** Trusted recipient accepts this injection at creation; durable handoff to Session must follow. */
+  receiveInjection(input: Omit<EnvelopeInput, "kind">, nowMs: number): Envelope;
   /** 标记送到。**送达不是接受。** */
   markDelivered(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail): Envelope;
   /** 对方接受或拒绝。**接受不是完成。** */
@@ -240,7 +242,7 @@ function checkAttachments(attachments: readonly EnvelopeAttachment[]): readonly 
   });
 }
 
-export function createDeliveryBox(input: {
+interface DeliveryBoxDeps {
   readonly newId: () => string;
   /** 收件人存在且有权。**不存在、已关、越权，发出前拒绝。** */
   readonly canReceive: (session: ExactRef<"session">) => boolean;
@@ -252,7 +254,9 @@ export function createDeliveryBox(input: {
   readonly limits?: DeliveryLimits;
   /** Where envelopes are kept. Not given: they live only as long as the process, as before. */
   readonly store?: EnvelopeRowStore;
-}): DeliveryBox {
+}
+
+export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   const limits = input.limits ?? DEFAULT_DELIVERY_LIMITS;
   const held = new Map<string, Held>();
   const byKey = new Map<string, string>();
@@ -294,7 +298,7 @@ export function createDeliveryBox(input: {
   const view = (entry: Held, nowMs?: number): Envelope => {
     // 到点就是过期。**用传进来的时刻判**——领域不直取系统钟。
     const state =
-      nowMs !== undefined && !TERMINAL.includes(entry.state) && nowMs >= entry.expiresAtMs
+      nowMs !== undefined && !TERMINAL.includes(entry.state) && !(entry.state === "accepted" && entry.input.kind === "inject") && nowMs >= entry.expiresAtMs
         ? "expired"
         : entry.state;
     if (state === "expired" && entry.state !== "expired") {
@@ -330,8 +334,7 @@ export function createDeliveryBox(input: {
     return found;
   };
 
-  return {
-    send(request, nowMs): Envelope {
+  const send = (request: EnvelopeInput, nowMs: number, receive = false): Envelope => {
       // 一、收件人。**发出前拒绝**，不入队再退。
       if (!input.canReceive(request.to)) {
         throw createPrologueError(
@@ -343,7 +346,7 @@ export function createDeliveryBox(input: {
       const existing = byKey.get(request.idempotencyKey);
       if (existing !== undefined) {
         const previous = held.get(existing) as Held;
-        if (previous.input.body !== request.body || previous.input.to.id !== request.to.id ||
+        if (previous.input.body !== request.body || previous.input.to.id !== request.to.id || previous.input.from.id !== request.from.id || previous.input.kind !== request.kind ||
             JSON.stringify(previous.input.scope ?? null) !== JSON.stringify(request.scope ?? null)) {
           throw createPrologueError(
             "DELIVERY_CONFLICT",
@@ -377,8 +380,8 @@ export function createDeliveryBox(input: {
       }
       // 四、扇出：一个 Session 同时还开着的信。
       // An exchange between people (a delegation) is theirs to pace: it does not use up a session's agent fan-out.
-      const already = forPeople ? 0 : [...held.values()].filter((entry) => entry.input.from.id === request.from.id && entry.input.audience !== "people" &&
-        !TERMINAL.includes(view(entry, nowMs).state)).length;
+      const already = forPeople || receive ? 0 : [...held.values()].filter((entry) => entry.input.from.id === request.from.id && entry.input.audience !== "people" &&
+        !TERMINAL.includes(view(entry, nowMs).state) && !(entry.state === "accepted" && entry.input.kind === "inject")).length;
       if (already >= limits.maxFanOut) {
         throw createPrologueError(
           "DELIVERY_LIMIT_EXCEEDED",
@@ -413,13 +416,21 @@ export function createDeliveryBox(input: {
         history: [],
       };
       note(entry, "sent", nowMs, { ...(request.by === undefined ? {} : { by: request.by }) });
+      if (receive) {
+        entry.state = "delivered"; note(entry, "delivered", nowMs);
+        entry.state = "accepted"; note(entry, "accepted", nowMs);
+      }
       held.set(entry.ref.id, entry);
       byKey.set(request.idempotencyKey, entry.ref.id);
       keep(entry);
       const sent = view(entry, nowMs);
       announce({ type: "sent", envelope: sent });
       return sent;
-    },
+    };
+
+  return {
+    send: (request, now) => send(request, now),
+    receiveInjection: (request, now) => send({ ...request, kind: "inject" }, now, true),
 
     markDelivered(ref, nowMs, detail): Envelope {
       const entry = entryOf(ref);

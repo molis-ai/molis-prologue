@@ -1,11 +1,11 @@
+import { receiveChildInjections } from "./subagent-injections.js";
 /**
  * **开始一次 Agent 运行的驱动：Run 的函数体，和开跑之后的订阅。**
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { describeSubagentReport } from "../../orchestration/core/index.js";
 import { createAuditProjection } from "../../observability/core/index.js";
-import { mintRef, isPrologueError, createPrologueError } from "../../kernel/core/index.js";
+import { isPrologueError, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "./agent-network-boundary.js";
 import { isTerminalEventType, type RunDriver } from "../../session/core/index.js";
@@ -44,6 +44,7 @@ export async function driveAgentRun(
     | "harnesses"
     | "background"
     | "toldTasks"
+    | "delivery"
     | "boards"
     | "continuations"
   >,
@@ -73,6 +74,7 @@ export async function driveAgentRun(
     | "invoker"
     | "remindedSkills"
     | "remindedSubagents"
+    | "writeback"
     | "parentIntent"
     | "runSignal"
     | "executor"
@@ -90,13 +92,14 @@ export async function driveAgentRun(
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
     continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, requestTools, listedToolNames,
     memoryContext, tokenCounter, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
-    remindedSubagents, parentIntent, runSignal, executor, packed,
+    parentIntent, runSignal, executor, packed,
   } = launch;
   const began = await scope.runtime.readClock();
   const deadlineMs = frozen.maxWallClockMs === undefined ? undefined : began.monotonicMs + frozen.maxWallClockMs;
   // 读钟有 Host/IPC 回执延迟；定时器按最新读数算剩余，不能再给一整份预算。
   const schedulingClock = deadlineMs === undefined ? began : await scope.runtime.readClock();
   const network = createAgentNetworkBoundary({ host: input.host, now: () => scope.runtime.readClock(), deadlineMs,
+    assertCurrent: runCells.assertCurrent,
     ...(frozen.memory.recall ? { memory: memoryContext, emit: ctx.emit } : {}), observe: input.onModelRequest, run: { runId: ctx.runRef.id, sessionId: session.ref.id } });
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
@@ -215,6 +218,7 @@ export async function driveAgentRun(
           prompt: () => runCells.currentPrompt,
           // 人说的那句话、已提交的双方文本、召回的材料进历史，长了让位给摘要。
           opening, takeMemory: () => memoryContext.admission.take(),
+          receiveInjections: () => receiveChildInjections(scope, launch, runCells),
         },
         work: {
           invoker,
@@ -278,23 +282,6 @@ export async function driveAgentRun(
               );
             },
             background: () => {
-              const parentRun =
-                runCells.currentRunId === undefined ? undefined : mintRef("run", runCells.currentRunId);
-              const fresh = subagentRegistry
-                .list()
-                .filter(
-                  (one) =>
-                    parentRun !== undefined &&
-                    one.parentSession.id === session.ref.id &&
-                    one.parentSession.revision === session.ref.revision &&
-                    one.parentRun.id === parentRun.id &&
-                    one.parentRun.revision === parentRun.revision &&
-                    one.state !== "running" &&
-                    !remindedSubagents.has(one.ref.id),
-                );
-              for (const one of fresh) {
-                remindedSubagents.add(one.ref.id);
-              }
               // The session's background commands that ended, told once.
               const ended = background.list({ session: session.ref.id, running: false }).filter((one) => !toldTasks.has(one.id));
               for (const one of ended) toldTasks.add(one.id);
@@ -302,12 +289,6 @@ export async function driveAgentRun(
                 // The wait on this run's step is over while it still runs: what it brought, taken now.
                 ...(runCells.currentRunId === undefined ? [] : scope.continuations.take(runCells.currentRunId)),
                 // 带完整回报：终态、摘要、可续跑引用——不只是一句「结束了」。
-                ...fresh.map((one) => {
-                  const report = subagentRegistry.reportOf(one.ref);
-                  return report === undefined
-                    ? `Subagent "${one.key}" is ${one.state}.`
-                    : describeSubagentReport(one, report);
-                }),
                 ...ended.map((one) => `Background command ${one.id} (${one.summary}) ${one.state}${one.exitCode === undefined ? "" : ` with exit ${String(one.exitCode)}`}.`),
               ];
             },
@@ -454,7 +435,7 @@ export function watchAgentRun(
       liveRuns.delete(run.ref.id);
       todo.finish();
       // 这一跑派出、已到终态、还没提醒过的孩子：**现在**写回或叫醒。
-      void writeback.flushForRun(run.ref, remindedSubagents);
+      void writeback.flush();
       /*
        * **走到终态就把调用器合上**，之后新发起的调用一律
        * `TOOL_OBSERVATION_LATE`。

@@ -22,6 +22,8 @@
 
 ## 可配与可换
 
+`prompt.injection` 只关联原 Envelope；必须是 user 线路上的 peer 数据。事件形状不授予消费权，归属、原正文和原子消费由 Session 原进度写入口核验。
+
 `decodeJsonOutput` 只解码 JSON 语法；围栏容忍由调用方显式选择。它返回可区分的成功/失败，不能代替 schema 或领域校验。Function 和 Model 使用同一格式解码入口，外部领域校验继续由 Function validators 或消费 App 执行。
 
 普通 Session Run 在发布 completed 前执行所声明的结构校验；失败保持本次已发生的用量，终态为 failed，不自动纠正或重试。schema 档位与约束由 App 按次传入，领域有效性不属于 Model。详见 [有界结果合同](../../../../docs/slices/bounded-run-results.md)。

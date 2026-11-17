@@ -79,6 +79,8 @@ export function createModelBoundary(parts: {
       await input.guards.control.waitForSteers();
     }
     history.push(...openingToHistory(input.recipe.takeMemory?.() ?? []));
+    history.push(...openingToHistory(await input.recipe.receiveInjections?.() ?? []));
+    if (input.guards.control.shouldStop() || input.run.isCancelled()) return false;
     // 转向在**下一个模型边界**生效：当轮已经冻住的东西一律不动。
     /*
      * 排着的转向**一次全带上**，按人说的顺序。

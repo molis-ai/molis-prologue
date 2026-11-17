@@ -227,3 +227,6 @@ export {
 export { SubagentPlacement, finishedStep, passSteps } from "./subagent-placement.js";
 
 export { createWaitRetention, inspectSessionWaits, type SessionWaitPage } from "./wait-retention.js";
+
+export { subagentReportKey } from "./subagent-report.js";
+export { assertSubagentAuthority, requireSubagentTarget, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";

@@ -1,3 +1,4 @@
+import { runtimeSubagents } from "./runtime-subagents.js";
 /**
  * **Runtime 句柄。**
  */
@@ -9,7 +10,6 @@ import { runtimeRefreshMcp, runtimeConnectMcp, runtimeReadMcpResource, runtimeRe
 import { runtimeParseResource, runtimeParseDocument, runtimeExtractFromSource, runtimeIngestSourceFrom, runtimeDiscoverSkillsIn } from "./runtime-resources.js";
 import { runtimeShutdown, runtimeListOpenWork, runtimeAcceptInjection } from "./runtime-lifecycle.js";
 import { applyToolReadiness } from "./system-tool-readiness.js";
-import { continueSubagent } from "./subagent-continuation.js";
 import { runtimeHeartbeats, runtimeSessions, runtimeCredentials, runtimeProbeModel, runtimeCreateSystemToolRunner } from "./runtime-facades.js";
 import { assertReady } from "./runtime-support.js";
 import { ingestWebPage } from "../../source/core/index.js";
@@ -20,6 +20,7 @@ import {
   assertCapability,
   runIdempotent,
   findIdempotent,
+  inspectIdempotent,
   type IdempotentOutcome,
 } from "../../runtime/core/index.js";
 import { migrateCollection, type MigrateReceipt } from "../../app-data/core/index.js";
@@ -40,7 +41,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
   const {
     input, assembled, posture, runtimeConfig, receipt, assembly, defaults, identity, cells, report,
     ledgerFailures, store, random, resources, policySnapshots, effects, workspace, tools,
-    systemTools, models, fetchPageHere, usage, hooks, skills, mcpLifecycle, mcp, subagentRegistry,
+    systemTools, models, fetchPageHere, usage, hooks, skills, mcpLifecycle, mcp,
     goals, boards, harnesses, queue, typesafe, images, webSearch, speech, surfaces, delivery,
     background, waits, characters, memory, bindMemory, memoryCandidates, artifacts, sources,
     collections, functions, functionEngine, buildInvoker, makeMutator,
@@ -137,21 +138,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       return characters;
     },
 
-    /**
-     * 只把「看」和「掐」透出去。
-     *
-     * 登记表自己还有 `claim`、`wait`、`steer`、`cancelAll`——那几个是
-     * **派活那条链在用的**：`claim` 会真的起一个子运行，`steer` 的发起
-     * 人是父亲，`cancelAll` 是关门时用的。整份交出去等于让 App 从旁边
-     * 再开一条派活的路。
-     */
-    subagents: {
-      list: () => subagentRegistry.list(),
-      get: (ref) => subagentRegistry.get(ref),
-      // 返回时它已走到终态、回报已记下：回报要等它没做完的步骤先交回（落盘之后才算），不然掐完立刻读还是 running。
-      cancel: async (ref) => { await subagentRegistry.cancel(ref); await subagentRegistry.settledOf(ref)?.catch(() => undefined); },
-      continue: (input) => continueSubagent({ runtime, registry: subagentRegistry, ...input, maxReportSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars }),
-    },
+    subagents: runtimeSubagents(scope),
 
     get memory() {
       return memory;
@@ -360,6 +347,11 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       assertReady(cells.state);
       assertCapability(report, "storage", "Idempotency keys");
       return runIdempotent(store, idempotentInput, run);
+    },
+    async inspectIdempotent<T>(input: { readonly command: string; readonly key: string }) {
+      assertReady(cells.state);
+      assertCapability(report, "storage", "Idempotency keys");
+      return inspectIdempotent<T>(store, input);
     },
     async readClock(): Promise<ClockReading> {
       assertReady(cells.state);

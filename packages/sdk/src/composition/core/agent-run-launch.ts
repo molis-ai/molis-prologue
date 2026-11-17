@@ -225,6 +225,7 @@ export interface AgentLaunch {
  *  · `hasTodos` / `acknowledgementTargets`：待办清单有没有项，和这一轮请求带出去的 `acknowledge-inputs` 目标种类。
  */
 export interface RunCells {
+  readonly assertCurrent?: () => void;
   currentRunId: string | undefined;
   character: FrozenCharacter;
   currentPrompt: { messages: readonly ModelMessage[]; fingerprint: string };

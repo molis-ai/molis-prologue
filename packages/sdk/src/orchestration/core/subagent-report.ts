@@ -1,6 +1,7 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { PrologueErrorCode } from "../../kernel/core/index.js";
 import type { SubagentHandle } from "./subagent.js";
+import { snapshotSubagentHandle } from "./subagent-input.js";
 
 export type SubagentTerminalState = "completed" | "failed" | "cancelled";
 
@@ -38,6 +39,11 @@ export interface SubagentReport {
   readonly error?: { readonly code: PrologueErrorCode };
 }
 
+/** One result per attempt; continuing a child must not erase or suppress an earlier report. */
+export function subagentReportKey(handle: Pick<SubagentHandle, "ref" | "run">): string {
+  return `subagent-report:${handle.ref.id}:${handle.run.id}@${handle.run.revision}`;
+}
+
 /**
  * 一份回报说给模型听的那几行。**一处拼**：前台派出、等待、提醒、写回、
  * 叫醒说的是同一句话。
@@ -71,17 +77,17 @@ export function attemptRecorder<TEntry extends {
   controls: import("./subagent.js").SubagentControls;
 }>(input: {
   readonly byRef: ReadonlyMap<string, TEntry>;
-  readonly save: (entry: TEntry) => void;
+  readonly save: (entry: TEntry) => Promise<void>;
   readonly refresh: () => void;
 }) {
   return {
-    recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: import("./subagent.js").SubagentControls): void {
+    async recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: import("./subagent.js").SubagentControls): Promise<void> {
       const entry = input.byRef.get(ref.id);
       if (entry === undefined) {
         throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${ref.id}" is not registered.`);
       }
       const before = entry.handle;
-      entry.handle = Object.freeze({
+      entry.handle = snapshotSubagentHandle({
         ...before,
         run,
         attempts: Object.freeze([...(before.attempts ?? [before.run]), run]),
@@ -91,7 +97,7 @@ export function attemptRecorder<TEntry extends {
       entry.controls = controls;
       entry.report = undefined;
       entry.live = true;
-      input.save(entry);
+      await input.save(entry);
     },
     recordContinuationEnd(ref: ExactRef<"subagent">, report: import("./subagent.js").SubagentReport): void {
       const entry = input.byRef.get(ref.id);
@@ -99,7 +105,7 @@ export function attemptRecorder<TEntry extends {
       entry.report = report;
       entry.live = false;
       input.refresh();
-      input.save(entry);
+      void input.save(entry).catch(() => undefined);
     },
   };
 }

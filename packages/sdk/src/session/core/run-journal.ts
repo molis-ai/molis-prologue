@@ -1,7 +1,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage, ScopedStorageReader } from "../../runtime/core/index.js";
-import type { StorageRecord } from "../../host/core/index.js";
+import type { StorageRecord, StorageCommitInput } from "../../host/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
 import { isTerminalRunState, type TerminalRunState } from "./run.js";
 import { RUN_KIND, SESSION_KIND, readPersisted, runRecordId, type ParkedStep, type PersistedRun } from "./records.js";
@@ -125,6 +125,7 @@ export async function persistRunProgress(input: {
   readonly sessionId: string;
   readonly runId: string;
   readonly events: readonly ModelEvent[];
+  readonly consumeInjection?: StorageCommitInput;
 }): Promise<void> {
   const id = runRecordId(input.sessionId, input.runId);
   const current = await input.store.get({ kind: RUN_KIND, id });
@@ -133,10 +134,12 @@ export async function persistRunProgress(input: {
     || held.runId !== input.runId || !isUnfinishedRun(held)) {
     throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "The active Run record is no longer writable; progress was not published.");
   }
-  await input.store.commit({ kind: RUN_KIND, id, expectedVersion: current.version,
+  const progress = { kind: RUN_KIND, id, expectedVersion: current.version,
     metadata: asMetadata({ ...held, state: "running", progressVersion: 1 }),
     secureBody: new TextEncoder().encode(serializeEvents(input.events)),
-  });
+  };
+  if (input.consumeInjection === undefined) await input.store.commit(progress);
+  else await input.store.commitBatch([progress, input.consumeInjection]);
 }
 
 /**

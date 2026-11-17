@@ -100,11 +100,11 @@
 
 起停各发一条事件。理由和[接管](../agent/handoff.md)那条一样：**不发的话，人回头查「这一段是谁跑的」只能靠猜**。有了事件，App 不必轮询登记表也知道谁起来了、谁结束了、结束成什么样。
 
-**给看、给掐，不给发话。**
+**观察、取消与可信用户输入各走自己的公开入口。**
 
 - **看**是只读的，没有副作用，也没有权限问题——都是这台 Runtime 自己的事。
 - **掐**和取消父亲同级：App 本来就能取消一次 Run，取消其中一个孩子不比那个更危险。而人看着一个跑飞的子任务却停不掉它，是这一层最难解释的状态。取消**往下传**，也不把已经发生的外部动作假装撤销。
-- **发话不给。** 往一个在跑的子 Agent 里插一句话，那句话在事件账上算谁说的？模型转向有明确的发起人（`steer-subagent` 是父亲说的），而 App 插进去的没有。这是[插入动作](./intervene.md)那一册的事，那里有锚点和回执；在这儿开一个口子等于绕过它。
+- **可信用户输入**（2026-11-16 用户授权的合同增量）：`Runtime.subagents.send` 绑定精确父 Session/Run、child、预期子 Run 和请求键，走原输入 owner 与回执。没有原件时是 person，有受信 App 原件时为 app 并保留原件；模型 `steer-subagent` 仍为 peer。普通发送不启动、不答题、不批准，沿[插入动作](./intervene.md)与[本片合同](../../../../slices/subagent-user-input.md)。派发/自然交回签发的 authority 代次必须仍成立；缺凭据只读，不猜补。
 
 **登记表是 Runtime 级的**，一台 Runtime 一本；幂等身份由精确父 Session、父 Run 和该父任务的子键共同确定。同一父运行的重试返回原把手，不同父运行可以使用相同子键。App list/get 是受信任的全局观察入口；模型侧等待、转向和父取消必须按精确父 Session/Run 隔离，显示用的点号键不构成权限。
 
@@ -142,7 +142,7 @@ App 那边**不必等 Run 结束就看得出谁在跑**：三个孩子派出去�
 
 并发语义**按窄口直测**，不走端到端：父亲和孩子共用同一份脚本队列，两边的回合会交错，于是「第三个回合是那次 await」这种断言在同一段代码上时真时假。
 
-**后台完成回灌**（2026-09-30 落地）：子任务丢到后台，父亲继续干别的；子任务一到终态，结果**自己回到父亲手上**，不必父亲记得去 `await-subagents`。三条路说的是同一句话（`describeSubagentReport`：`state[ code]: summary` 加 `resume: subagent … session … run …`——**失败也不回空**，那一行是可续跑引用）：父跑还在跑就附在下一次工具观察后面（[确定性提醒](../../kernel/context/reminder.md)）；父跑已收工就走投递 + 父 Session 自己的写入口，进它的**下一轮上下文**（和[跨会话注入](../../kernel/session/lifecycle.md)同一条路，不伪造一条回合）；父跑收工那一刻把还没提醒过的一次刷进去。同一个孩子只写回一次（投递幂等键 + Session 按信封去重）。写回失败进审计（`subagent-writeback-failed`），登记表上的回报不丢。
+**后台完成回灌**（2026-09-30 落地，2026-11-16 扩展到每次接续）：子任务到终态后，结果沿原 Delivery 与父 Session 写入口回到父会话，不必父亲记得去 `await-subagents`。`describeSubagentReport` 给出 `state[ code]: summary` 和 `resume: subagent … session … run …`，失败也保留可续跑引用。每个子任务的每次 Run 分别去重；可信用户干预另按原 InputRef 通知。注入首次保存即 accepted，Session 收下后完成投递，不受未接收信封的 TTL 或 fan-out 限制。父会话当前 Run 在下一个模型边界消费；没有活 Run 时留给下一轮，不伪造回合。Run 进度和 Session 消费在同一次存储提交中确认，启动快照外的迟到注入留给后续边界，提交失败的注入不混入终态历史。写回失败进审计（`subagent-writeback-failed`），重启沿原子 Run、输入及信封恢复，不重派任务。
 
 **父会话让出**（2026-09-30 落地）：`dispatch-subagent { yield: true }`（隐含后台）——派完这一批工具，父跑在**下一个模型边界**以 `completed` 收工，事件上带 `yielded`，不一边等一边空转。孩子一到终态，**Runtime 叫醒父亲**：在同一条父 Session 上以同一份配方起一次续跑（`history: "session"`，另一个幂等键），孩子的回报就是那一轮的用户任务；App 经 `startAgentRun({ subagents: { onWake } })` 拿到被叫醒的那一跑，登记表把手上的 `wake` 写着 `started` 和那一跑的引用。**叫不醒不丢**：Session 没了、需对账、父跑不是让出收的工（被取消 / 失败）→ `wake` 记 `skipped` / `failed`，回报照进下一轮上下文。叫醒复用同一个 `startAgentRun`，不另开第二条循环；不跨重启（新进程里没有在跑的孩子），重启后靠的是写进 Session 的回报。**续跑可以归 App**（2026-10-09，[`subagent-yield-app-wake.md`](../../../../slices/subagent-yield-app-wake.md)）：给了 `subagents.onYieldSettled`，Runtime 不自己起续跑——报告照常写进父 Session 下一轮（落盘），把手 `wake` 记 `handed`，再告诉 App 谁回来了；App 经自己的开跑（授权、记录、预算、审查）起那一跑。写回失败不告诉它。
 

@@ -1,0 +1,79 @@
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { InputOriginal } from "../../model/core/index.js";
+import type { SubagentHandle, SubagentRegistry } from "./subagent.js";
+import type { TaskBoardStore } from "./taskboard.js";
+
+/** Issued by dispatch or its natural handback, never inferred from the current assignee. */
+export interface SubagentAuthority {
+  readonly board: ExactRef<"task-board">;
+  readonly node: string;
+  readonly generation: number;
+}
+export interface SubagentTarget {
+  readonly child: ExactRef<"subagent">;
+  readonly parent: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> };
+  readonly expectedRun: ExactRef<"run">;
+}
+export interface SubagentUserMessage {
+  readonly text: string;
+  readonly key: string;
+  /** App-attested original; when present the transport is app, never a peer impersonating a person. */
+  readonly original?: InputOriginal;
+}
+export interface SubagentInputReceipt {
+  readonly inputId: string;
+  readonly replayed: boolean;
+}
+const same = (a: ExactRef<string>, b: ExactRef<string>) => a.kind === b.kind && a.id === b.id && a.revision === b.revision;
+
+export function assertSubagentAuthority(boards: Pick<TaskBoardStore, "assertScope" | "get" | "attemptOf">, handle: SubagentHandle, registry: Pick<SubagentRegistry, "list">): void {
+  const children = registry.list();
+  const seen = new Set<string>();
+  for (;;) {
+    if (seen.has(handle.ref.id)) throw createPrologueError("SUBAGENT_ESCALATION", "This child's ancestry cannot be verified.");
+    seen.add(handle.ref.id);
+    assertOwnAuthority(boards, handle);
+    const parent = children.find(one => same(one.session, handle.parentSession) && (one.attempts ?? [one.run]).some(run => same(run, handle.parentRun)));
+    if (parent !== undefined) { handle = parent; continue; }
+    const root = boards.attemptOf(handle.parentRun);
+    if (root === undefined) throw createPrologueError("TASKBOARD_NOT_BOUND", "The parent has no retained task authority.");
+    boards.assertScope(root.board, root);
+    return;
+  }
+}
+
+function assertOwnAuthority(boards: Pick<TaskBoardStore, "assertScope" | "get">, handle: SubagentHandle): void {
+  const authority = handle.authority;
+  if (authority === undefined) throw createPrologueError("SUBAGENT_ESCALATION", "This child has no retained task authority; nothing was sent or started.");
+  boards.assertScope(authority.board, authority);
+  const owner = boards.get(authority.board).nodes.find(one => one.id === authority.node)?.assignee;
+  if (owner?.kind !== "session" || (owner.id !== handle.session.id && owner.id !== handle.parentSession.id)) {
+    throw createPrologueError("TASKBOARD_NOT_ASSIGNED", "This child no longer holds its original task authority.");
+  }
+}
+
+/** Registry-owned references and permission ceilings never alias caller-owned objects. */
+export function snapshotSubagentHandle(handle: SubagentHandle): SubagentHandle {
+  const ref = <K extends string>(value: ExactRef<K>) => Object.freeze({ ...value });
+  return Object.freeze({ ...handle,
+    ref: ref(handle.ref), parentSession: ref(handle.parentSession), parentRun: ref(handle.parentRun), session: ref(handle.session), run: ref(handle.run),
+    ...(handle.character === undefined ? {} : { character: ref(handle.character) }),
+    ...(handle.root === undefined ? {} : { root: ref(handle.root) }),
+    ...(handle.workspace === undefined ? {} : { workspace: Object.freeze({ ...handle.workspace, rootRef: ref(handle.workspace.rootRef) }) }),
+    ...(handle.authority === undefined ? {} : { authority: Object.freeze({ ...handle.authority, board: ref(handle.authority.board) }) }),
+    ...(handle.attempts === undefined ? {} : { attempts: Object.freeze(handle.attempts.map(ref)) }),
+    ...(handle.tools === undefined ? {} : { tools: Object.freeze([...handle.tools]) }),
+    ...(handle.envelope === undefined ? {} : { envelope: Object.freeze({ ...handle.envelope, network: Object.freeze({ ...handle.envelope.network }),
+      ...(handle.envelope.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: Object.freeze(handle.envelope.askUserReferenceKinds.map(one => Object.freeze({ ...one }))) }),
+    }) }),
+  });
+}
+
+export function requireSubagentTarget(registry: Pick<SubagentRegistry, "get">, target: SubagentTarget): SubagentHandle {
+  const child = registry.get(target.child);
+  if (child === undefined || !same(child.ref, target.child) || !same(child.parentSession, target.parent.session) || !same(child.parentRun, target.parent.run)) {
+    throw createPrologueError("SUBAGENT_NOT_FOUND", "There is no child under that exact parent.");
+  }
+  if (!same(child.run, target.expectedRun)) throw createPrologueError("SUBAGENT_NOT_RUNNING", "That child attempt is no longer current.");
+  return child;
+}

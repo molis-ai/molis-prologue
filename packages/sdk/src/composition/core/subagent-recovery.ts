@@ -98,6 +98,7 @@ function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
       : { root: mintRef("authorized-root", row.rootId, row.rootRevision === undefined ? 1 : row.rootRevision) }),
     ...(row.attempts === undefined ? {} : { attempts: Object.freeze(row.attempts.map((one) => mintRef("run", one.id, one.revision))) }),
     ...(row.envelope === undefined ? {} : { envelope: Object.freeze({ ...row.envelope, network: { ...row.envelope.network } }) }),
+    ...(row.authority === undefined ? {} : { authority: Object.freeze({ ...row.authority, board: Object.freeze({ ...row.authority.board }) }) }),
     ...(row.characterId === undefined
       ? {}
       : {
