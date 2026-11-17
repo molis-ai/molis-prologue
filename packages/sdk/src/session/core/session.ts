@@ -4,7 +4,7 @@ import { createSessionStateChanges, type createSessionLifecycle } from "./lifecy
 import { assertSessionPresent, previewSessionPurge, purgeEphemeralSession, purgeSession, snapshotPurgePreview } from "./purge.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { assertStorageSegment, decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type {
   ModelEvent,
   ModelParamDefaults,
@@ -65,6 +65,7 @@ import {
   readRunProgress
 } from "./run-journal.js";
 import {
+  assertRunAcceptance,
   assertRunStartable,
   isTerminalEventType,
   openingEvents,
@@ -159,7 +160,7 @@ export interface Session extends SessionInputs {
    * 开一跑。`options.carry` 是装配根用的：把会话排队里的这几条带进这一跑——再核一次它们都还排着，
    * 开始记录与「已带走」同一笔提交；有一条已经不在了，整次 `STORAGE_CONFLICT`，什么都没派出去。
    */
-  startRun(input: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[]; readonly injections?: readonly string[] }): Promise<Run>;
+  startRun(input: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[]; readonly injections?: readonly string[]; readonly allowQueuedOpening?: true; readonly assertBeforeAccept?: () => void }): Promise<Run>;
   /**
    * 已终态的 Run 按精确引用回放。**Provider 调用次数为零**——
    * 回放读的是事件账，不是再打一次模型。
@@ -635,8 +636,10 @@ function makeSession(
 
     ...queued.surface,
 
-    async startRun(start: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[]; readonly injections?: readonly string[] }): Promise<Run> {
+    async startRun(start: StartRunInput, drive?: RunDriver, options?: Parameters<Session["startRun"]>[2]): Promise<Run> {
       const injectionIds = options?.injections === undefined ? undefined : new Set(options.injections);
+      const { assertBeforeAccept, allowQueuedOpening } = options ?? {};
+      const beforeAccept = assertBeforeAccept === undefined ? undefined : () => assertRunAcceptance(assertBeforeAccept);
       const stillCurrent = deps.lifecycle.capture(ref);
       const parked = deps.parkedCheck?.(seed.id);
       if (parked !== undefined) await parked;
@@ -651,8 +654,7 @@ function makeSession(
             assertAssembled(deps.assembled, "agent", "Running an Agent over a project");
             assertAssembled(deps.assembled, "workspace", "Reading a project");
           }
-          // 只消费装配根实际打包的注入快照；准备中后到的条目留给模型边界。
-          // 预检与开始记录成功后才消费；跨会话内容始终是数据，不是人的指令。
+          // 只消费装配根已经打包的注入，迟到注入留给模型边界。
           const carried = (await readInjected()).filter(one => injectionIds === undefined || injectionIds.has(one.envelope));
           // 显式盖默认。合出来的那份和调用方直接写全一样，下面走同一条预检。
           const defaults = deps.modelParamDefaults?.(seed.id);
@@ -673,20 +675,10 @@ function makeSession(
                   ...withDefaults.messages,
                 ],
               };
-          // **时刻由 Host 的钟说了算。** 回退要拿这一刻去对检查点，
-          // 而 JS 自己那个钟在别的进程眼里不算数。
+          // 启动及检查点共用 Host 时刻。
           const startedAtMs = (await deps.host.readClock()).wallTimeMs;
           const runRef = mintRef("run", deps.newId());
-          // 预检过了才写记录：不合法输入不能冒充一次已执行。
-          assertRunStartable({
-            start: withInjections,
-            selectAdapter: deps.selectAdapter,
-            assertBindable: deps.assertBindable,
-          });
-          /*
-           * 会话排队里要带进这一跑的那几条：**在写链里再核一次**都还排着。有一条刚被撤回或被
-           * 另一跑带走，整次 `STORAGE_CONFLICT`，开始记录也没有。
-           */
+          // 在写链中确认点名的输入都仍排着，实际接受前不消费。
           const carryIds = options?.carry ?? [];
           const inputs = carryIds.length > 0 ? await queued.readInputs() : undefined;
           const took = inputs === undefined ? undefined : takeQueued(inputs.records, carryIds, runRef.id, startedAtMs, queued.inputLimits);
@@ -694,25 +686,10 @@ function makeSession(
             ...openingEvents(withInjections.messages, startedAtMs, carried),
             ...carriedOpening(took?.taken ?? [], startedAtMs),
           ];
+          const queuedOpening = allowQueuedOpening === true && (took?.taken.length ?? 0) > 0;
+          assertRunStartable({ start: withInjections, queuedOpening, selectAdapter: deps.selectAdapter, assertBindable: deps.assertBindable });
           if (!seed.ephemeral) {
-            try {
-              deps.assertMutable?.();
-              await persistRunStart({
-                store: deps.store,
-                sessionId: seed.id,
-                runId: runRef.id,
-                startedAtMs,
-                events: opening,
-              });
-            } catch (error) {
-              if (isPrologueError(error) && error.code === "SESSION_LEDGER_COMMIT_FAILED") {
-                throw error;
-              }
-              throw createPrologueError(
-                "SESSION_LEDGER_COMMIT_FAILED",
-                "A run could not be recorded before it started; nothing was dispatched.",
-              );
-            }
+            await persistRunStart({ store: deps.store, sessionId: seed.id, runId: runRef.id, startedAtMs, events: opening, assertBeforeAccept: beforeAccept, assertMutable: deps.assertMutable });
           }
           /*
            * 开始记录提交期间会话可能已经被清掉。迟到的提交不能再派模型，
@@ -728,6 +705,7 @@ function makeSession(
             );
           }
           if (seed.ephemeral) {
+            beforeAccept?.();
             const consumed = new Set(carried.map((one) => one.envelope));
             const remaining = ephemeralInjected.filter((one) => !consumed.has(one.envelope));
             ephemeralInjected.splice(0, ephemeralInjected.length, ...remaining);
@@ -747,7 +725,7 @@ function makeSession(
                 ...(book === undefined || retaken === undefined ? [] : [inputBookCommit(seed.id, { carry: book.carry, records: retaken.next }, book.version)]),
               ];
               deps.assertMutable?.();
-              const written = commits.length === 1 ? [await deps.store.commit(commits[0]!)] : await deps.store.commitBatch(commits);
+              const written = commits.length === 1 ? [await deps.store.commit(commits[0]!, beforeAccept)] : await deps.store.commitBatch(commits, beforeAccept);
               if (consume !== undefined) version = written[0]?.version ?? version;
             } catch (error) {
               await abandonRunStart(deps.store, seed.id, runRef.id);
@@ -766,6 +744,7 @@ function makeSession(
             host: deps.host,
             start: withInjections,
             opening,
+            queuedOpening,
             runRef,
             selectAdapter: deps.selectAdapter,
             bindAttachments: deps.bindAttachments,

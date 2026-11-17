@@ -7,6 +7,7 @@ import { createSubagentWriteback } from "./subagent-writeback.js";
 import { acceptSessionInjection } from "./session-injection.js";
 import type { Session } from "../../session/core/index.js";
 import { assertSubagentAuthority, requireSubagentTarget, type SubagentHandle } from "../../orchestration/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
 
 /** Trusted App controls expose the registry's original identities, never its dispatch/claim internals. */
 export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
@@ -21,14 +22,20 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
       return registry.send(input, input);
     },
     async cancel(ref) { await registry.cancel(ref); await registry.settledOf(ref)?.catch(() => undefined); },
-    continue: input => continueSubagent({
-      ...input, runtime: scope.runtime, registry,
-      maxReportSummaryChars: scope.runtimeConfig.orchestration.maxReportSummaryChars,
-      startRun: (start, assertCurrent) => runtimeStartAgentRun(scope, start, assertCurrent),
-      barrier: scope.childStartBarrier,
-      onSettled: (handle, report) => { void subagentWriteback(scope, handle.parentSession).onChildSettled(handle, report); },
-      onInput: (handle, inputId) => subagentWriteback(scope, handle.parentSession).onUserInput(handle, inputId),
-    }),
+    async continue({ assertBeforeAccept, ...input }) {
+      if (assertBeforeAccept !== undefined && input.expected === undefined) {
+        throw createPrologueError("SUBAGENT_ESCALATION", "A child acceptance guard needs the exact parent and attempt.");
+      }
+      const acceptance = input.expected === undefined ? undefined : { assertBeforeAccept };
+      return continueSubagent({
+        ...input, runtime: scope.runtime, registry,
+        maxReportSummaryChars: scope.runtimeConfig.orchestration.maxReportSummaryChars,
+        startRun: (start, assertCurrent) => runtimeStartAgentRun(scope, start, assertCurrent, acceptance),
+        barrier: scope.childStartBarrier,
+        onSettled: (handle, report) => { void subagentWriteback(scope, handle.parentSession).onChildSettled(handle, report); },
+        onInput: (handle, inputId) => subagentWriteback(scope, handle.parentSession).onUserInput(handle, inputId),
+      });
+    },
   };
 }
 

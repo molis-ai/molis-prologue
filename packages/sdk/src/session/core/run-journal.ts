@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage, ScopedStorageReader } from "../../runtime/core/index.js";
 import type { StorageRecord, StorageCommitInput } from "../../host/core/index.js";
@@ -94,20 +94,32 @@ export async function persistRunStart(input: {
   readonly runId: string;
   readonly startedAtMs: number;
   readonly events: readonly ModelEvent[];
+  readonly assertBeforeAccept: (() => void) | undefined;
+  readonly assertMutable: (() => void) | undefined;
 }): Promise<void> {
-  await input.store.commit({
-    kind: RUN_KIND,
-    id: runRecordId(input.sessionId, input.runId),
-    expectedVersion: 0,
-    metadata: asMetadata({
-      sessionId: input.sessionId,
-      runId: input.runId,
-      startedAtMs: input.startedAtMs,
-      state: "prepared",
-      progressVersion: 1,
-    }),
-    secureBody: new TextEncoder().encode(serializeEvents(input.events)),
-  });
+  let refused = false;
+  const check = input.assertBeforeAccept === undefined ? undefined : () => {
+    try { input.assertBeforeAccept!(); } catch (error) { refused = true; throw error; }
+  };
+  try {
+    input.assertMutable?.();
+    await input.store.commit({
+      kind: RUN_KIND,
+      id: runRecordId(input.sessionId, input.runId),
+      expectedVersion: 0,
+      metadata: asMetadata({
+        sessionId: input.sessionId,
+        runId: input.runId,
+        startedAtMs: input.startedAtMs,
+        state: "prepared",
+        progressVersion: 1,
+      }),
+      secureBody: new TextEncoder().encode(serializeEvents(input.events)),
+    }, check);
+  } catch (error) {
+    if (refused || isPrologueError(error) && (error.code === "SESSION_LEDGER_COMMIT_FAILED" || check !== undefined && error.code === "STORAGE_UNAVAILABLE")) throw error;
+    throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "A run could not be recorded before it started; nothing was dispatched.");
+  }
 }
 
 /** 派出前准备失败；只撤销本次尚未交给驱动的开始记录。 */

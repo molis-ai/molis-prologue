@@ -40,6 +40,7 @@ export function admitAgentStart(
     | "boards"
   >,
   launch: Pick<AgentLaunch, "startInput">,
+  trustedChildContinuation = false,
 ): Pick<
   AgentLaunch,
   | "rootRef"
@@ -116,16 +117,14 @@ export function admitAgentStart(
     throw createPrologueError("ROOT_NOT_FOUND", "An Agent needs an available authorized workspace root.");
   }
   if (recoveringSessions.has(session.ref.id)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is being recovered; start a new run only after recovery finishes.");
-  assertAgentHistory({ history, readOpening, start });
+  assertAgentHistory({ history, readOpening, start }, trustedChildContinuation && Array.isArray(queuedChoice) && queuedChoice.length > 0);
   if (effects.effectRecoveryIssue !== undefined) {
     throw createPrologueError(
       "EFFECT_RECONCILE_REQUIRED",
       "This session's side-effect ledger could not be recovered; reconcile before continuing.",
     );
   }
-  if (
-    subagentRegistry.requiresReconciliation(session.ref.id)
-  ) {
+  if (subagentRegistry.requiresReconciliation(session.ref.id)) {
     throw createPrologueError(
       "EFFECT_RECONCILE_REQUIRED",
       "This session has an unsettled side effect; reconcile it before starting another agent run.",
@@ -192,7 +191,7 @@ export function admitAgentStart(
 }
 
 /** History mode, caller-original access and the new task are one admission decision. */
-function assertAgentHistory({ history, readOpening, start }: Pick<AgentLaunch, "history" | "readOpening" | "start">): void {
+function assertAgentHistory({ history, readOpening, start }: Pick<AgentLaunch, "history" | "readOpening" | "start">, hasExactQueuedOpening: boolean): void {
   if (history !== undefined && history !== "session") {
     throw createPrologueError(
       "AGENT_START_INVALID",
@@ -202,7 +201,7 @@ function assertAgentHistory({ history, readOpening, start }: Pick<AgentLaunch, "
   if (readOpening !== undefined && (history !== "session" || typeof readOpening !== "function")) {
     throw createPrologueError("AGENT_START_INVALID", "A caller opening reader requires session history.");
   }
-  if (history === "session" && start.messages.every((message) => message.role !== "user")) {
+  if (history === "session" && !hasExactQueuedOpening && start.messages.every((message) => message.role !== "user")) {
     throw createPrologueError(
       "AGENT_START_INVALID",
       "A continuation still needs a new user task.",

@@ -403,8 +403,10 @@ export interface Runtime {
       /**
        * Opt in to reading the child's committed transcript; omitted, the attempt starts without history. */
       readonly history?: "session";
-      /** Explicitly consume original queued inputs, including an accepted interrupted answer; defaults to the Session policy. */
+      /** Explicitly consume original queued inputs. With `expected`, a non-empty list can open a session-history attempt without a new caller message. */
       readonly queued?: "carry" | "leave" | readonly string[];
+      /** A trusted App with `expected` can throw synchronously at Host acceptance. A persistent Session requires Host storage with `commitGuarded` (provided by Node). */
+      readonly assertBeforeAccept?: () => void;
       /** Only with `history: "session"`; forwarded to the run's opening reader. */
       readonly readOpening?: SessionOpeningReader;
       /** Length cap for this attempt's report; the Runtime passes its own `maxReportSummaryChars`. */

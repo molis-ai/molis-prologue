@@ -79,6 +79,7 @@ export function openingEvents(
  */
 export function assertRunStartable(input: {
   readonly start: StartRunInput;
+  readonly queuedOpening?: boolean;
   readonly selectAdapter: SelectAdapter;
   readonly assertBindable: (binding: ResourceBinding) => void;
 }): ReturnType<SelectAdapter> {
@@ -91,10 +92,18 @@ export function assertRunStartable(input: {
   if (typeof input.start.model !== "string" || input.start.model.length < 1) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "model is required.");
   }
-  if (!Array.isArray(input.start.messages) || input.start.messages.length < 1) {
+  if (!Array.isArray(input.start.messages) || input.start.messages.length < 1 && !input.queuedOpening) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "messages are required.");
   }
   return adapter;
+}
+
+export function assertRunAcceptance(check?: () => void): void {
+  const result: unknown = check?.();
+  if (result !== null && typeof result === "object" && "then" in result && typeof result.then === "function") {
+    void Promise.resolve(result).catch(() => undefined);
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "The Run acceptance check must be synchronous.");
+  }
 }
 
 /**
@@ -198,6 +207,7 @@ interface RunStartInput {
    * 开场后面接着那几条（同一个编号、标着带进来）——和落盘的开始记录是同一份。
    */
   opening?: readonly ModelEvent[];
+  queuedOpening?: boolean;
 }
 
 export function startRun(input: RunStartInput): Run {

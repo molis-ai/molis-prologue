@@ -195,6 +195,7 @@ export async function runtimeStartAgentRun(
   scope: Parameters<typeof startAgentRunHere>[0],
   startInput: Parameters<Runtime["startAgentRun"]>[0],
   assertCurrent?: () => void,
+  childContinuation?: { readonly assertBeforeAccept: (() => void) | undefined },
 ) {
   assertCurrent?.();
   // These two choices belong to the public call, including waits before ordinary admission.
@@ -211,7 +212,7 @@ export async function runtimeStartAgentRun(
     return await startAgentRunHere(scope, { ...currentInput,
       ...(history === undefined ? {} : { history }),
       ...(readOpening === undefined ? {} : { readOpening }),
-    }, claimed?.revision, assertCurrent);
+    }, claimed?.revision, assertCurrent, childContinuation);
   } catch (error) {
     if (claimed?.own === true && at !== undefined) await scope.continuations.abandonAtStart({ binding: at, revision: claimed.revision }).catch(() => undefined);
     throw error;
@@ -293,6 +294,7 @@ async function startAgentRunHere(
   /** When this run is its step's continuation: the revision of the claim it starts under. */
   continuing: number | undefined,
   assertCurrent?: () => void,
+  childContinuation?: { readonly assertBeforeAccept: (() => void) | undefined },
 ) {
   let launchedRun: AgentLaunch["run"] | undefined;
   let packedStart: AgentLaunch["packed"] | undefined;
@@ -331,7 +333,7 @@ async function startAgentRunHere(
     hasTodos: () => false,
     acknowledgementTargets: undefined,
   };
-  const admitted = Object.assign(pending, admitAgentStart(scope, pending));
+  const admitted = Object.assign(pending, admitAgentStart(scope, pending, childContinuation !== undefined));
   const recipe = Object.assign(admitted, freezeAgentRecipe(scope, admitted));
 
   // 历史、固定文本资料和幂等提交：这几步要 await，所以留在编排里，先后和次数都和原来一样。
@@ -403,13 +405,7 @@ async function startAgentRunHere(
     artifacts, sources,
   } = scope;
   const { rootRef, start, input_context, rootless, available, skillSnapshot } = tools;
-  /*
-   * 三点五 / 三点六、这一轮**额外带进来的材料**：召回的记忆、
-   * 挂上的资料命中和资产。
-   *
-   * 两样都**按数据进包**，一视同仁——一段召回的记忆和一段检索出来
-   * 的文档都改不了指令，也改不了权限。
-   */
+  // 召回的记忆、挂载资料和资产按数据进包，不改变指令或权限。
   const { mounted: searched, selected } = await gatherMaterial({
     frozen,
     memory: tools.runMemory, modelOrigin: config.memory.modelOrigin, receiptId: `memory-${scope.domainId()}`,
@@ -615,10 +611,7 @@ async function startAgentRunHere(
   const { packed: _packed, ...executor } = execution;
   const launch = Object.assign(collaborators, executor);
   const packed = packedStart;
-  /*
-   * 绑了任务图节点的跑，**到了要开跑的这一步才开尝试**：前面任何一步失败（钩子拦下、打包失败）都不在图上留
-   * 一次没人收场的尝试。Run 绑到尝试上是驱动器开跑后的第一件事，早于首个 Provider 请求。
-   */
+  // 准备完成后才开图尝试，驱动器在第一次 Provider 请求前绑定 Run。
   const boundTo = launch.collaboration;
   if (boundTo !== undefined) {
     runCells.collaboration = await openCollaborationAttempt(
@@ -630,12 +623,16 @@ async function startAgentRunHere(
     );
   }
   let run: Awaited<ReturnType<typeof session.startRun>>;
+  const acceptanceCheck = childContinuation?.assertBeforeAccept;
   try {
     assertCurrent?.();
     run = await session.startRun(
       { ...packed, messages: history === "session" ? promptMessages.filter((message) => message.role === "user") : promptMessages },
       (ctx) => driveAgentRun(scope, launch, runCells, ctx),
-      { carry: carried.map((one) => one.inputId), injections: injectedSnapshot.map(one => one.envelope.id) },
+      { carry: carried.map((one) => one.inputId), injections: injectedSnapshot.map(one => one.envelope.id),
+        ...(childContinuation !== undefined && history === "session" ? { allowQueuedOpening: true } : {}),
+        ...(acceptanceCheck === undefined ? {} : { assertBeforeAccept: () => { assertCurrent?.(); return acceptanceCheck(); } }),
+      },
     );
   } catch (error) {
     // Run 没起来：这次尝试明确是被拒了，不留一条永远 `dispatching` 的。

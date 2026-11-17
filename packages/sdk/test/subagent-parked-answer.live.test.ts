@@ -34,11 +34,16 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
   const address = server.address(); if (!address || typeof address === "string") throw new Error("No loopback server");
   let fail: typeof failure | undefined, entered!: () => void, release!: () => void;
   let listGuard: ((root: string) => Promise<void>) | undefined;
+  let prepareGuardedWrite: (() => Promise<void>) | undefined;
   const refreshing = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
   const open = async () => {
     const host = createNodeHost({ storageRoot: home });
     const commitBatch = host.storage.commitBatch.bind(host.storage), commit = host.storage.commit.bind(host.storage), list = host.storage.list.bind(host.storage);
     const storage: PrologueHost["storage"] = new Proxy(host.storage, { get(target, name) {
+      if (name === "commitGuarded") return async (inputs: Parameters<NonNullable<PrologueHost["storage"]["commitGuarded"]>>[0], check: () => void) => {
+        await prepareGuardedWrite?.();
+        return target.commitGuarded!(inputs, check);
+      };
       if (name === "commit") return async (input: Parameters<typeof commit>[0]) => { if (fail === "park-write" && input.metadata?.parked) { fail = undefined; throw new Error("injected parked marker failure"); } return commit(input); };
       if (name === "commitBatch") return async (batch: Parameters<typeof commitBatch>[0]) => { if (fail === "delivery" && batch.length > 1) { fail = undefined; throw new Error("injected answer handover failure"); } return commitBatch(batch); };
       if (name === "list") return async (input: Parameters<typeof list>[0]) => { if (fail === "projection-held" && input.kind.includes("subagents")) { fail = undefined; entered(); await held; } if (fail === "projection" && input.kind.includes("subagents")) { fail = undefined; throw new Error("injected projection read failure"); } return list(input); };
@@ -77,15 +82,15 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
   }
   const expected = { parent: { session: parent.session.ref, run: launched.run.ref }, expectedRun: child.run };
   const nextCredential = (await runtime.credentials.write({ label: "synthetic reopened", secret: { plaintext: new TextEncoder().encode("test-only") } })).ref;
-  const resume = { child: child.ref, expected, history: "session" as const, queued: "carry" as const,
-    start: { ...start, credentialRef: nextCredential, messages: [{ role: "user" as const, text: "Continue after the answer." }] }, agent: { idempotencyKey: "continued", mode: "build" as const } };
+  const continuation = { child: child.ref, expected, history: "session" as const,
+    start: { ...start, credentialRef: nextCredential, messages: [] }, agent: { idempotencyKey: "continued", mode: "build" as const } };
   const newRoot = workspace === undefined ? undefined : await runtime.workspace.authorize({ path: workspace, posture: "read-only" });
   const renewedRoot = originalRoot && newRoot ? { previous: originalRoot.ref, current: newRoot.ref } : undefined;
   if (renewedRoot !== undefined) {
     expect(runtime.workspace.get(renewedRoot.previous)).toBeUndefined();
     expect(runtime.subagents.get(child.ref)?.root).toEqual(renewedRoot.previous);
     expect(child.envelope?.sandbox).toBe("read-only");
-    await expect(runtime.subagents.continue({ ...resume, renewedRoot })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await expect(runtime.subagents.continue({ ...continuation, queued: ["not-accepted-yet"], renewedRoot })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
   }
   expect(before, JSON.stringify({ pending, child, current: runtime.subagents.get(child.ref), events: await (await runtime.sessions.open(child.session))!.replay(child.run).catch(() => []) })).toBeDefined(); expect(before.canAnswer).toBe(true); expect(runtime.subagents.get(child.ref)?.state).toBe("reconcile-required");
   const callsBefore = requests.length; fail = failure;
@@ -104,7 +109,9 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
   expect(runtime.subagents.get(child.ref)?.state).toBe("failed");
   expect(requests).toHaveLength(callsBefore);
   const opened = (await runtime.sessions.open(child.session))!;
-  expect((await opened.inputQueue()).queued).toHaveLength(1);
+  const waiting = (await opened.inputQueue()).queued;
+  expect(waiting).toHaveLength(1);
+  const resume = { ...continuation, queued: [waiting[0]!.inputId] };
   await expect(runtime.sessions.answerInterrupted(child.session, child.run, before.version, pending.ref, { kind: "text", text: "duplicate" })).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
   if (renewedRoot !== undefined && workspace !== undefined) {
     const broader = await runtime.workspace.authorize({ path: workspace, posture: "workspace-write" });
@@ -133,6 +140,34 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
     expect(requests).toHaveLength(callsBefore);
     writeFileSync(join(workspace, "current.txt"), "CURRENT_WORKSPACE_59");
   }
+  if (failure === "none") {
+    const pendingRunsBefore = (await runtime.sessions.inspectRecovery(child.session)).runs;
+    for (const hasCarry of [true, false]) {
+      const atWrite = Promise.withResolvers<void>(), releaseWrite = Promise.withResolvers<void>();
+      let writes = 0, granted = true;
+      prepareGuardedWrite = async () => {
+        if (++writes === (hasCarry ? 2 : 1)) { atWrite.resolve(); await releaseWrite.promise; }
+      };
+      const request = hasCarry ? resume : { ...continuation, queued: "leave" as const, start: { ...continuation.start, messages: [{ role: "user" as const, text: "Continue explicitly." }] } };
+      const refusal = expect(runtime.subagents.continue({ ...request, assertBeforeAccept: () => {
+        if (!granted) throw new Error("original grant withdrawn before acceptance");
+      } })).rejects.toThrow("original grant withdrawn before acceptance");
+      try {
+        await Promise.race([atWrite.promise, refusal.then(() => { throw new Error("settled before reaching the guarded write"); })]);
+        granted = false;
+      } finally { releaseWrite.resolve(); }
+      try { await refusal; } finally { prepareGuardedWrite = undefined; }
+      expect((await opened.inputQueue()).queued).toEqual(waiting);
+      expect(runtime.subagents.get(child.ref)?.run).toEqual(child.run);
+      expect((await runtime.sessions.inspectRecovery(child.session)).runs).toEqual(pendingRunsBefore);
+      expect(requests).toHaveLength(callsBefore);
+    }
+    await expect(opened.startRun(continuation.start, undefined, { carry: resume.queued })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    await expect(runtime.subagents.continue({ ...resume, queued: ["foreign-input-id"] })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    await expect(runtime.subagents.continue({ ...resume, queued: "carry" })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    await expect(runtime.subagents.continue({ ...resume, queued: [] })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    await expect(runtime.subagents.continue({ ...resume, assertBeforeAccept: async () => {} })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+  }
   const starting = runtime.subagents.continue({ ...resume, ...(renewedRoot === undefined ? {} : { renewedRoot }) });
   if (renewedRoot !== undefined) await expect(runtime.subagents.continue({ ...resume, renewedRoot })).rejects.toMatchObject({ code: "SUBAGENT_STILL_RUNNING" });
   const next = await starting;
@@ -143,6 +178,9 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
   expect(childCalls).toBe(workspace === undefined ? 2 : 3); expect(parentCalls).toBe(failure === "parent-waiting" ? 1 : 2);
   expect(requests.at(-1)).toContain("STAGING_ONLY_59");
   expect((await opened.inputQueue()).queued).toHaveLength(0);
+  const opening = (await opened.replay(next.run.ref)).filter(event => event.type === "prompt" && event.role === "user");
+  expect(opening).toHaveLength(1);
+  expect(opening[0]).toMatchObject({ steerId: waiting[0]!.inputId, carried: { from: child.run.id } });
   if (renewedRoot !== undefined) {
     expect(requests.at(-1)).toContain("CURRENT_WORKSPACE_59");
     expect(next.policy.posture.sandbox).toBe("read-only");

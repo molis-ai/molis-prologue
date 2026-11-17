@@ -92,6 +92,8 @@ export interface HostStorage {
   commit(input: StorageCommitInput): Promise<StorageRecord>;
   /** 一批要么全成要么全不成。 */
   commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]>;
+  /** Optional local write fence. Run the synchronous check after Host preparation, immediately before committing this batch. A refusal writes nothing. */
+  commitGuarded?(inputs: readonly StorageCommitInput[], assertCurrent: () => void): Promise<readonly StorageRecord[]>;
   /** 先墓碑。带对版本才生效。 */
   remove(input: {
     readonly kind: StorageKind;
