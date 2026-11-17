@@ -93,3 +93,7 @@ Session 的下一 Run 开场与运行中消费均保存原 Envelope 引用。开
 真实 Node 重启后，原子问题的答案能通过原 pending owner 入队，但显式继续报 `ROOT_NOT_FOUND`。现有根是进程内授权，退出即失效。消费 App 在确认当前许可与原目录一致后，可在 `Runtime.subagents.continue` 提交 `renewedRoot` 和原父子/Run。授权与路径仍由原 Host/App 负责，SDK 的准入核精确旧根、当前新 grant 和沙箱上限，沿当前子任务的占用与启动屏障。已有 `StoredSubagent` 的最新 Run/根成对更新，原工作区放置引用、旧 Run、原队列和父归属仍各由自己的原账管理。
 
 验收 SAI-06/08/10：真实 Node 重开使旧根失效，原问题回答后用同路径新根在原 Session 继续一次，结果投给原父。分别拒绝旧根代签、新根未登记、原父/Run 不符、仍在运行、待对账或超原上限。拒绝不消费队列、不发送模型请求。续跑使用新策略与文件观察，旧 Run 的授权和观察不能替新 Run 通过。Molis 自己证明项目、角色、安装和路径的一致性，SDK 不接收路径字串或让模型选择重授权根。
+
+接入官方 #134 时发现，`history: "session"` 仍要求另外写一条用户消息。可信子任务接续在 `expected` 与 `queued` 精确选择原输入 ID 的条件下，可直接消费那份新输入。空队列、已撤回或错会话的 ID 不启动。普通 Session 开跑的校验保持原样。
+
+App 可提供同步 `assertBeforeAccept`。持久 Session 要求 Host 实现 `storage.commitGuarded`，Node Host 已提供。Host 完成异步准备后同步检查，再提交 Run 准备记录和精确队列消费。检查拒绝时保留原队列，已生成的准备记录沿既有清理路径移除。验收用真实 Node 存储验证无附加 caller 的接续，并分别在有原答案和无携带输入的提交准备中撤权。

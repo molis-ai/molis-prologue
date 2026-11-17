@@ -130,17 +130,23 @@ export class ScopedStorage extends ScopedStorageView {
     return dispatch();
   }
 
-  async commit(input: StorageCommitInput): Promise<StorageRecord> {
+  async commit(input: StorageCommitInput, assertCurrent?: () => void): Promise<StorageRecord> {
+    if (assertCurrent !== undefined) return (await this.commitBatch([input], assertCurrent))[0]!;
     return this.strip(await this.write(() => this.writer.commit({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") })));
   }
 
-  async commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]> {
+  async commitBatch(inputs: readonly StorageCommitInput[], assertCurrent?: () => void): Promise<readonly StorageRecord[]> {
     const scoped = inputs.map((input) => ({
       ...input,
       kind: this.scoped(input.kind),
       id: this.own(input.id, "id"),
     }));
-    return (await this.write(() => this.writer.commitBatch(scoped))).map((record) => this.strip(record));
+    const dispatch = () => {
+      if (assertCurrent === undefined) return this.writer.commitBatch(scoped);
+      if (this.writer.commitGuarded === undefined) throw createPrologueError("STORAGE_UNAVAILABLE", "This Host does not support guarded storage commits.");
+      return this.writer.commitGuarded(scoped, assertCurrent);
+    };
+    return (await this.write(dispatch)).map((record) => this.strip(record));
   }
 
   async remove(input: { kind: StorageKind; id: string; expectedVersion: number }): Promise<StorageRecord> {

@@ -2833,6 +2833,7 @@ export interface Runtime {
             readonly agent: AgentStartInput;
             readonly history?: "session";
             readonly queued?: "carry" | "leave" | readonly string[];
+            readonly assertBeforeAccept?: () => void;
             readonly readOpening?: SessionOpeningReader;
             readonly maxReportSummaryChars?: number;
         }): Promise<{
@@ -6113,6 +6114,7 @@ export interface HostStorage {
     }): Promise<StorageListPage>;
     commit(input: StorageCommitInput): Promise<StorageRecord>;
     commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]>;
+    commitGuarded?(inputs: readonly StorageCommitInput[], assertCurrent: () => void): Promise<readonly StorageRecord[]>;
     remove(input: {
         readonly kind: StorageKind;
         readonly id: string;
@@ -12548,8 +12550,8 @@ export declare class ScopedStorage extends ScopedStorageView {
     private closed;
     close(): void;
     private write;
-    commit(input: StorageCommitInput): Promise<StorageRecord>;
-    commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]>;
+    commit(input: StorageCommitInput, assertCurrent?: () => void): Promise<StorageRecord>;
+    commitBatch(inputs: readonly StorageCommitInput[], assertCurrent?: () => void): Promise<readonly StorageRecord[]>;
     remove(input: {
         kind: StorageKind;
         id: string;
@@ -13479,6 +13481,8 @@ export interface Session extends SessionInputs {
     startRun(input: StartRunInput, drive?: RunDriver, options?: {
         readonly carry?: readonly string[];
         readonly injections?: readonly string[];
+        readonly allowQueuedOpening?: true;
+        readonly assertBeforeAccept?: () => void;
     }): Promise<Run>;
     replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
     readRunProgress(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
