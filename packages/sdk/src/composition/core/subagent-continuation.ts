@@ -10,13 +10,37 @@ import { childControls } from "./subagent-completion.js";
 import type { Runtime } from "./runtime.js";
 import type { AgentControl, AgentStartInput } from "../../agent/core/index.js";
 import type { StartRunInput } from "../../model/core/index.js";
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { assertReportIsBounded, type SubagentEnvelope, type SubagentHandle, type SubagentRegistry, type SubagentReport } from "../../orchestration/core/index.js";
 import { subagentReportStateFromEvent, type ChildStartBarrier } from "./subagent-recovery.js";
 import type { Run, SessionOpeningReader } from "../../session/core/index.js";
 import { assertSubagentAuthority, requireSubagentTarget, type SubagentTarget } from "../../orchestration/core/index.js";
+import { claimUnusedWorkspaceRoot } from "../../workspace/core/index.js";
 
 const SANDBOX_RANK: Readonly<Record<string, number>> = { "read-only": 0, "workspace-write": 1, "danger-full-access": 2 };
+const sandboxRank = (value: string | undefined) => value !== undefined && Object.hasOwn(SANDBOX_RANK, value) ? SANDBOX_RANK[value] : undefined;
+type RenewedRoot = NonNullable<Parameters<Runtime["subagents"]["continue"]>[0]["renewedRoot"]>;
+
+/** The Host owns paths. The App proves directory continuity, while this gate binds the exact grant and its ceiling. */
+function requireRenewedRoot(runtime: Runtime, handle: SubagentHandle, renewal: RenewedRoot, sandbox?: AgentStartInput["sandbox"]) {
+  const { previous, current } = renewal;
+  if (handle.root?.id !== previous.id || handle.root.revision !== previous.revision
+      || current.id === previous.id || runtime.workspace.get(previous) !== undefined) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "Only the current attempt's unavailable workspace grant can be renewed.");
+  }
+  const root = runtime.workspace.get(current);
+  if (root === undefined || root.ref.kind !== current.kind || root.ref.id !== current.id || root.ref.revision !== current.revision) {
+    throw createPrologueError("ROOT_NOT_FOUND", "The renewed workspace needs a current authorized root.");
+  }
+  const ceiling = sandboxRank(handle.envelope?.sandbox ?? "read-only");
+  const granted = sandboxRank(root.posture);
+  const requested = sandboxRank(sandbox ?? root.posture);
+  if (root.trusted || root.workingDirectory !== "." || ceiling === undefined || granted === undefined || requested === undefined
+      || granted > ceiling || requested > granted) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "The new workspace grant must start at its root and stay within the dispatch's sandbox ceiling.");
+  }
+  return root;
+}
 
 /*
  * A continuation's check and its start are separated by awaits (`sessions.open`, `startAgentRun`). Two concurrent
@@ -82,8 +106,8 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
     throw createPrologueError("SUBAGENT_ESCALATION", `A continuation cannot move a subagent from "${envelope.mode}" to the wider mode "${mode}".`);
   }
   if (input.sandbox !== undefined) {
-    const recorded = envelope.sandbox === undefined ? undefined : SANDBOX_RANK[envelope.sandbox];
-    const wanted = SANDBOX_RANK[input.sandbox];
+    const recorded = sandboxRank(envelope.sandbox);
+    const wanted = sandboxRank(input.sandbox);
     if (recorded === undefined || wanted === undefined || wanted > recorded) {
       throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen the subagent's sandbox posture.");
     }
@@ -112,6 +136,7 @@ export async function continueSubagent(input: {
   readonly registry: SubagentRegistry;
   readonly child: ExactRef<"subagent">;
   readonly expected?: Omit<SubagentTarget, "child">;
+  readonly renewedRoot?: RenewedRoot;
   readonly start: StartRunInput;
   readonly agent: AgentStartInput;
   readonly history?: "session";
@@ -130,40 +155,67 @@ export async function continueSubagent(input: {
   if (handle.state === "running") {
     throw createPrologueError("SUBAGENT_STILL_RUNNING", `Subagent "${input.child.id}" is still running; wait for it or stop it before continuing.`);
   }
-  const assertCurrent = input.expected === undefined ? undefined : () => assertSubagentAuthority(input.runtime.boards, handle, input.registry);
-  if (input.expected !== undefined) {
-    requireSubagentTarget(input.registry, { child: input.child, ...input.expected });
+  const expected = input.expected === undefined ? undefined : structuredClone(input.expected);
+  const assertCurrent = expected === undefined ? undefined : () => assertSubagentAuthority(input.runtime.boards, handle, input.registry);
+  if (expected !== undefined) {
+    requireSubagentTarget(input.registry, { child: input.child, ...expected });
     assertCurrent!();
     if (handle.state === "reconcile-required") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "This child needs reconciliation before it can continue.");
   }
   if (input.readOpening !== undefined && input.history !== "session") {
     throw createPrologueError("AGENT_START_INVALID", "A caller opening reader requires session history.");
   }
-  const agent = narrowAgent(structuredClone(input.agent), handle);
+  const requestedAgent = structuredClone(input.agent);
   const start = structuredClone(input.start);
+  const renewal = input.renewedRoot === undefined ? undefined : {
+    previous: validateExactRef(input.renewedRoot.previous, "authorized-root"),
+    current: validateExactRef(input.renewedRoot.current, "authorized-root"),
+  };
+  if (renewal !== undefined && (expected === undefined || start.rootRef !== undefined)) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "Renewing a workspace needs the exact parent and attempt and a single new grant.");
+  }
+  const renewed = renewal === undefined ? undefined : requireRenewedRoot(input.runtime, handle, renewal, requestedAgent.sandbox);
+  const agent = narrowAgent(requestedAgent, handle);
+  const root = renewal?.current ?? handle.root;
   const queued = freezeQueuedChoice(input.queued);
   const childRef = Object.freeze({ ...handle.ref });
   const release = claimContinuation(input.registry, childRef);
   let startedRun: Run | undefined;
   try {
+    if (renewed !== undefined) {
+      const workspace = input.runtime.workspace;
+      await workspace.reader(renewed.ref, workspace.ignoreFor(renewed.ref), { observe: false }).list({});
+    }
     const session = await input.runtime.sessions.open(handle.session);
     if (session === undefined) {
       throw createPrologueError("SESSION_NOT_ACTIVE", "That subagent's session is not available; nothing was started.");
     }
-    assertCurrent?.();
+    const assertDispatch = renewal === undefined ? assertCurrent : () => {
+      const target = expected!;
+      const current = requireSubagentTarget(input.registry, { ...target, child: childRef, expectedRun: startedRun?.ref ?? target.expectedRun });
+      assertSubagentAuthority(input.runtime.boards, current, input.registry);
+      if (requireRenewedRoot(input.runtime, handle, renewal, requestedAgent.sandbox) !== renewed) {
+        throw createPrologueError("SUBAGENT_ESCALATION", "The renewed workspace changed while preparing the attempt.");
+      }
+    };
+    assertDispatch?.();
+    if (renewed !== undefined && !claimUnusedWorkspaceRoot(renewed)) {
+      throw createPrologueError("SUBAGENT_ESCALATION", "A renewed workspace grant must be unused by other attempts.");
+    }
     input.barrier?.hold(handle.session.id);
     const started = await (input.startRun ?? input.runtime.startAgentRun)({
       session,
-      ...(handle.root === undefined ? { workspace: "app" as const } : { rootRef: handle.root }),
+      ...(root === undefined ? { workspace: "app" as const } : { rootRef: root }),
       ...(input.history === undefined ? {} : { history: input.history }),
       ...(queued === undefined ? {} : { queued }),
       ...(input.readOpening === undefined ? {} : { readOpening: input.readOpening }),
       start,
       agent: {
         ...agent,
+        ...(renewed === undefined ? {} : { sandbox: requestedAgent.sandbox ?? renewed.posture }),
         ...(handle.character === undefined ? {} : { characterRef: handle.character }),
       },
-    }, assertCurrent);
+    }, assertDispatch);
     startedRun = started.run;
     /*
      * Bind the new attempt to the registry before its first turn: the live control plane (cancel, steer, wait) follows
@@ -198,10 +250,10 @@ export async function continueSubagent(input: {
         );
         input.registry.recordContinuationEnd(childRef, report);
         settleReport(report);
-        input.onSettled?.({ ...handle, run: started.run.ref, state }, report);
+        input.onSettled?.({ ...handle, run: started.run.ref, ...(root === undefined ? {} : { root }), state }, report);
       }
     });
-    await input.registry.recordAttempt(childRef, started.run.ref, controls);
+    await input.registry.recordAttempt(childRef, started.run.ref, controls, renewal?.current);
     assertCurrent?.();
     input.barrier?.release(handle.session.id);
     return { run: started.run, control: started.control, policy: started.policy };

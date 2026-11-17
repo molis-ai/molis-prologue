@@ -22,7 +22,7 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
     },
     async cancel(ref) { await registry.cancel(ref); await registry.settledOf(ref)?.catch(() => undefined); },
     continue: input => continueSubagent({
-      runtime: scope.runtime, registry, ...input,
+      ...input, runtime: scope.runtime, registry,
       maxReportSummaryChars: scope.runtimeConfig.orchestration.maxReportSummaryChars,
       startRun: (start, assertCurrent) => runtimeStartAgentRun(scope, start, assertCurrent),
       barrier: scope.childStartBarrier,

@@ -2825,6 +2825,10 @@ export interface Runtime {
         continue(input: {
             readonly child: ExactRef<"subagent">;
             readonly expected?: Omit<SubagentTarget, "child">;
+            readonly renewedRoot?: {
+                readonly previous: ExactRef<"authorized-root">;
+                readonly current: ExactRef<"authorized-root">;
+            };
             readonly start: StartRunInput;
             readonly agent: AgentStartInput;
             readonly history?: "session";
@@ -6261,6 +6265,10 @@ export declare function createNodeHost(options?: NodeHostOptions): NodeHost;
 
 host/plugin/node.d.ts :: NodeHost
 export interface NodeHost extends PrologueHost {
+    authorizeRoot(input: {
+        readonly path: string;
+        readonly requireCanonical?: true;
+    }): ReturnType<PrologueHost["authorizeRoot"]>;
     closeStorage(): Promise<void>;
 }
 
@@ -11056,7 +11064,7 @@ export interface SubagentRegistry {
     flush(): Promise<void>;
     list(): readonly SubagentHandle[];
     get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
-    recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls): Promise<void>;
+    recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls, renewedRoot?: ExactRef<"authorized-root">): Promise<void>;
     recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
     settledOf(ref: ExactRef<"subagent">): Promise<SubagentReport> | undefined;
     reportOf(ref: ExactRef<"subagent">): SubagentReport | undefined;

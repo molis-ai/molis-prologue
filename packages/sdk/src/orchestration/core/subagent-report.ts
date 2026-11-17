@@ -81,7 +81,7 @@ export function attemptRecorder<TEntry extends {
   readonly refresh: () => void;
 }) {
   return {
-    async recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: import("./subagent.js").SubagentControls): Promise<void> {
+    async recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: import("./subagent.js").SubagentControls, renewedRoot?: ExactRef<"authorized-root">): Promise<void> {
       const entry = input.byRef.get(ref.id);
       if (entry === undefined) {
         throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${ref.id}" is not registered.`);
@@ -90,6 +90,7 @@ export function attemptRecorder<TEntry extends {
       entry.handle = snapshotSubagentHandle({
         ...before,
         run,
+        ...(renewedRoot === undefined ? {} : { root: renewedRoot }),
         attempts: Object.freeze([...(before.attempts ?? [before.run]), run]),
         state: "running" as const,
       });

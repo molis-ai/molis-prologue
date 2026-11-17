@@ -61,13 +61,14 @@ export function childPlacement(input: {
     : selectSubagentWorkspace({ frozen: input.workspaces, requested: input.requested, parentRootRef: input.rootRef });
   const childRootRef = selected?.rootRef ?? input.rootRef;
   const selectedRoot = childRootRef === undefined ? undefined : input.runtime.workspace.get(childRootRef);
+  const rootCeiling = selected?.posture ?? selectedRoot?.posture;
   return {
     selected,
     childRootRef,
     claimedWorkspace: selected === undefined ? undefined : publicWorkspaceBinding(selected),
-    childSandbox: selected === undefined || input.parentSandbox === undefined
+    childSandbox: rootCeiling === undefined || input.parentSandbox === undefined
       ? undefined
-      : narrowerSandbox(narrowerSandbox(input.parentSandbox, selected.posture), selectedRoot?.posture ?? selected.posture),
+      : narrowerSandbox(narrowerSandbox(input.parentSandbox, rootCeiling), selectedRoot?.posture ?? rootCeiling),
   };
 }
 

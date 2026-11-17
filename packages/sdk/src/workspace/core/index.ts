@@ -1,4 +1,4 @@
-export { assertPatternIsSafe, MAX_FIND } from "./root.js";
+export { assertPatternIsSafe, claimUnusedWorkspaceRoot, MAX_FIND } from "./root.js";
 export { MAX_READ_LINES, sliceLines } from "./root.js";
 export type { LineWindow, WorkspaceRead } from "./root.js";
 export {

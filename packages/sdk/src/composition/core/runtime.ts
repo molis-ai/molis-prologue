@@ -383,6 +383,15 @@ export interface Runtime {
       readonly child: ExactRef<"subagent">;
       /** Trusted UI continuation: reject stale parent/attempt/task authority, including after async preparation. */
       readonly expected?: Omit<SubagentTarget, "child">;
+      /**
+       * Trusted App only. With `expected`, renew an unavailable directory grant for this attempt.
+       * The App proves both grants refer to the same permitted directory. The SDK checks the exact previous
+       * root, current Host grant and original permission ceiling. Previous Run history keeps its original authority.
+       */
+      readonly renewedRoot?: {
+        readonly previous: ExactRef<"authorized-root">;
+        readonly current: ExactRef<"authorized-root">;
+      };
       readonly start: StartRunInput;
       /** The new attempt's ceiling; every dimension is intersected with what the dispatch recorded. */
       readonly agent: AgentStartInput;

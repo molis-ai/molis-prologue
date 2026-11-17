@@ -246,7 +246,7 @@ export interface SubagentHandle {
   readonly workspace?: SubagentWorkspaceBinding;
   /** 求交之后的工具名单：续跑按它收窄，不比原来宽。旧行没有这一段，不能续跑。 */
   readonly tools?: readonly string[];
-  /** 它工作的目录根；没有就是 App 模式。续跑按它起，不重新选根。 */
+  /** 最新尝试使用的授权根；没有就是 App 模式。显式派发的目录归属仍在 workspace。 */
   readonly root?: ExactRef<"authorized-root">;
   /** 跑过的每一跑，第一项是派出那一次：续跑记成同一子任务的新尝试，旧结果不覆盖。 */
   readonly attempts?: readonly ExactRef<"run">[];
@@ -424,7 +424,7 @@ export interface SubagentRegistry {
    * 只改登记表这一条：状态回到 running、`run` 指到最新那一跑、`attempts`
    * 追加一项。旧的 Run 与它的结果原样留着——续跑不是覆盖。
    */
-  recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls): Promise<void>;
+  recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls, renewedRoot?: ExactRef<"authorized-root">): Promise<void>;
   /** 续跑那一跑走到终态：记下这一次的结果，登记表回到终态。 */
   recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
   /**
