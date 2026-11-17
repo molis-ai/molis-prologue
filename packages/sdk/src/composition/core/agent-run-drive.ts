@@ -1,4 +1,4 @@
-import { receiveChildInjections } from "./subagent-injections.js";
+import { receiveAcceptedInjections } from "./subagent-injections.js";
 /**
  * **开始一次 Agent 运行的驱动：Run 的函数体，和开跑之后的订阅。**
  */
@@ -218,7 +218,7 @@ export async function driveAgentRun(
           prompt: () => runCells.currentPrompt,
           // 人说的那句话、已提交的双方文本、召回的材料进历史，长了让位给摘要。
           opening, takeMemory: () => memoryContext.admission.take(),
-          receiveInjections: () => receiveChildInjections(scope, launch, runCells),
+          receiveInjections: () => receiveAcceptedInjections(scope, launch, runCells),
         },
         work: {
           invoker,

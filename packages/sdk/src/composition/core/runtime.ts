@@ -337,7 +337,7 @@ export interface Runtime {
    */
   readonly waits: WaitRegistry;
   /**
-   * 收下一封已送达的注入信，把条目写进**目标 Session 的下一轮上下文**。
+   * 收下一封已送达的注入信，由目标 Session 持久接受，在当前 Run 的下个模型边界或后续显式 Run 消费；不自动起跑。
    *
    * **这一步才叫「进去了」。** `session-inject` 只是把信放进投递箱；
    * 收件 Session 的下一轮里还没有它。这里做三件事：让投递箱记上「接受」、

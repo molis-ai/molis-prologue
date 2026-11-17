@@ -77,7 +77,7 @@ Memory 来源消费需要按稳定输入身份重读：`locateInput(inputId)` �
 
 ## Run 持久生命周期合同
 
-子任务已接收通知复用 Session 的 `injected` 与原信封回执。`Session.startRun` 的 `options.injections` 限定开场实际打包的信封快照，后到通知保留；当前 Run 在模型边界写入 `prompt.injection` 时，原进度写链把 Run 记录和队列消费同批提交。失败不消费且不把未提交注入写进终态历史；临时 Session 在原内存队列执行同一规则。该归属与原子性不可配置，消费 App 不提供另一份消息账。
+已接受的会话通知（含子任务与 App 的 Work 回报）复用 Session 的 `injected` 与原信封回执。`Session.startRun` 的 `options.injections` 限定开场实际打包的信封快照，后到通知保留；当前 Run 在模型边界写入 `prompt.injection` 时，原进度写链把 Run 记录和队列消费同批提交。失败不消费且不把未提交注入写进终态历史；临时 Session 在原内存队列执行同一规则。消费资格只由 Session 已接受清单决定，不要求 SDK 子代理附件或 Delivery 完成补记；该归属与原子性不可配置，消费 App 不提供另一份消息账。
 
 持久 Session 的 Run 在执行前写入同一 Run 记录，运行过程以串行合并的加密快照更新，保存成功后才向订阅者发布。终态等待此前过程写入；Session 从终态提出时就追踪该提交，后续历史读取不能越过它。临时 Session 不落盘。`Session.readRunProgress(runRef)` 只读本会话的非终态持久前缀，不等于终态 replay，也不复活旧进程或决定外部副作用结果。输入输出、失败、取消与验收边界见 [Run 恢复合同](../../../../docs/slices/run-recovery.md)。
 
