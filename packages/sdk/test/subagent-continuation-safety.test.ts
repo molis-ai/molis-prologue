@@ -21,9 +21,10 @@ const finished = (run: { subscribe: (listener: (event: ModelEvent) => void) => v
 });
 
 async function setup(turns: readonly { frames: readonly string[] }[]) {
+  const host = createMemoryHost({ network: { model: true }, script: { turns: turns.map(one => ({ frames: [...one.frames] })) } });
   const runtime = await createRuntime({
     app: APP,
-    host: createMemoryHost({ network: { model: true }, script: { turns: turns.map(one => ({ frames: [...one.frames] })) } }),
+    host,
     network: { model: true },
     preset: "local-agent",
     rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
@@ -41,7 +42,7 @@ async function setup(turns: readonly { frames: readonly string[] }[]) {
     for (let i = 0; i < 200 && (runtime.subagents.list()[0]?.state ?? "running") === "running"; i += 1) await new Promise(r => setTimeout(r, 5));
     return runtime.subagents.list()[0]!;
   }
-  return { runtime, session, grant, collaboration, start, model, dispatchChild };
+  return { runtime, session, grant, collaboration, start, model, dispatchChild, clock: host.clock };
 }
 
 describe("续跑的状态机与并发", () => {
@@ -72,11 +73,19 @@ describe("续跑的状态机与并发", () => {
     ]);
     const child = await ctx.dispatchChild();
     const model = ctx.model;
+    ctx.clock.advance(1000);
     const one = await ctx.runtime.subagents.continue({ child: child.ref, start: { ...model, messages: [{ role: "user", text: "x" }] }, agent: { idempotencyKey: "dup", mode: "build" } });
+    // SAI-06/08: each continuation returns the original frozen policy, readable through the public API.
+    expect(await ctx.runtime.loadPolicySnapshot(one.policy.ref.id)).toMatchObject({ ref: one.policy.ref, fingerprint: one.policy.fingerprint, rules: one.policy.rules, posture: one.policy.posture });
+    expect(one.policy.takenAtMs).toBe(ctx.clock.read().wallTimeMs);
     await finished(one.run);
+    ctx.clock.advance(1000);
     const two = await ctx.runtime.subagents.continue({ child: child.ref, start: { ...model, messages: [{ role: "user", text: "x" }] }, agent: { idempotencyKey: "dup", mode: "build" } }).catch(error => error);
     const after = ctx.runtime.subagents.get(child.ref);
     expect(two).not.toBeInstanceOf(Error);
+    expect(await ctx.runtime.loadPolicySnapshot(two.policy.ref.id)).toMatchObject({ ref: two.policy.ref, fingerprint: two.policy.fingerprint, rules: two.policy.rules, posture: two.policy.posture });
+    expect(two.policy.takenAtMs).toBe(one.policy.takenAtMs + 1000);
+    expect(two.policy.ref).toEqual(one.policy.ref); // Identical policy content shares a fingerprint, not the freezing time.
     expect((two as { run: { ref: { id: string } } }).run.ref.id).not.toBe(one.run.ref.id);
     expect(after?.attempts).toHaveLength(3);
     await ctx.runtime.shutdown();

@@ -1,3 +1,4 @@
+import type { PolicySnapshot } from "../../effect-policy/core/index.js";
 import { freezeQueuedChoice } from "./agent-run-inputs.js";
 import { childControls } from "./subagent-completion.js";
 /**
@@ -121,7 +122,7 @@ export async function continueSubagent(input: {
   readonly onInput?: (handle: SubagentHandle, inputId: string) => Promise<void>;
   readonly startRun?: (input: Parameters<Runtime["startAgentRun"]>[0], assertCurrent?: () => void) => ReturnType<Runtime["startAgentRun"]>;
   readonly barrier?: ChildStartBarrier;
-}): Promise<{ readonly run: Run; readonly control: AgentControl }> {
+}): Promise<{ readonly run: Run; readonly control: AgentControl; readonly policy: PolicySnapshot }> {
   const handle = input.registry.get(input.child);
   if (handle === undefined) {
     throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${input.child.id}" is not registered.`);
@@ -203,7 +204,7 @@ export async function continueSubagent(input: {
     await input.registry.recordAttempt(childRef, started.run.ref, controls);
     assertCurrent?.();
     input.barrier?.release(handle.session.id);
-    return { run: started.run, control: started.control };
+    return { run: started.run, control: started.control, policy: started.policy };
   } catch (error) {
     input.barrier?.abort(handle.session.id);
     await startedRun?.cancel().catch(() => undefined);

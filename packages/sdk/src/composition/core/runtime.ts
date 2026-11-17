@@ -400,7 +400,7 @@ export interface Runtime {
       readonly readOpening?: SessionOpeningReader;
       /** Length cap for this attempt's report; the Runtime passes its own `maxReportSummaryChars`. */
       readonly maxReportSummaryChars?: number;
-    }): Promise<{ readonly run: Run; readonly control: AgentControl }>;
+    }): Promise<{ readonly run: Run; readonly control: AgentControl; /** This attempt's original frozen policy; never the parent's. */ readonly policy: PolicySnapshot }>;
   };
   /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */
   readonly memory: MemoryStore;

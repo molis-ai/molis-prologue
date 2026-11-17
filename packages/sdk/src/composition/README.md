@@ -111,3 +111,5 @@ App-tools 模式允许 `board-wait`，仅接 App 登记的只读外部检查器�
 只读恢复的Memory索引按首次实际Memory访问挂载；格式仍在open首个等待前固定。Session/Wait只读不因无权限访问的Memory sidecar先行失败，不查询Memory、不触发可写恢复；实际Memory访问仍按原索引围栏拒绝未恢复材料，完整归档verifier仍检查全库。后继合同与初始化失败的资源交接提案见[MEM-40索引冷恢复采用前置](../../../../docs/slices/memory-strategy.md#mem-40-索引冷恢复采用前置2026-11-05独立后继本地合同)。
 
 停放子问题的答案交付与原子任务终态投影同步，恢复补做不自启 Run；只读取原终态，迟到恢复不得覆盖新尝试。合同与验收见[子用户输入](../../../../docs/slices/subagent-user-input.md#停放的子问题回答后可继续2026-11-17实施中)。
+
+`Runtime.subagents.continue` 的返回值包含该次新 Run 已冻结的 `policy`，与 `startAgentRun` 相同；消费 App 用此原引用标记审批来源，并可经 `loadPolicySnapshot(policy.ref.id)` 读回。它不改变权限，也不采用父 Run 的策略。

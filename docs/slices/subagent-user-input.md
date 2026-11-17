@@ -54,3 +54,14 @@ Molis Work 第 59 批 SAI-06/10 的消费者核查发现，原 `answerInterrupte
 前台等待同时观察原父取消和原 Run 已封口的进程内通知，只有两者均成立才结束父等待。封口与停放分别表达：停放成功仍只由 byRun 表示；封口后停放写失败时没有假停放记录，父取消仍可脱离不会再产生终态的旧执行者。普通取消继续等子结果，不能抢先遮住未知副作用。原结果或等待结束后移除两个监听。
 
 本次定向工程证据：7 个测试文件 56 项通过，含 6 个真实 Node/HTTP 场景（正常恢复、答案交付失败、投影读取失败、恢复锁内开跑拒绝、父前台等待时关机、停放记录写失败），以及迟到 replay、新尝试、已有回报/权限保留和活跃孙代拒绝。构建、完整类型检查、公开 API 快照、quality-ratchet 与文档链接检查通过；独立只读评审无剩余 Blocker/P1。模型响应为本机协议服务，未声称真实 Provider 或 Molis 产品验收通过。
+
+
+## 接续原策略回报（2026-11-17，实施中）
+
+Molis Work 第 59 批同步统一审批 owner 后，需要把一次业务子任务接续的审批来源绑定到该次 Run 的真实策略快照。公开 `continue` 当前只回 `run/control`；`loadPolicySnapshot(id)` 已公开，但 App 无从获得原 id。最小合同是同一返回值增加 `policy: PolicySnapshot`，直接传回原 `startAgentRun` 已冻结并保存的 `started.policy`。这是已授权父子归属及回报窗口的只读补口，不增加授权、重算策略、采用父快照或修改目录权限；目录恢复申请仍由消费方另行裁定。
+
+调用链、写主人和模块边界不变：composition 的 continuation 只转交原结果，策略仍由原 start/EffectPolicy 保存，App 从公开返回及 `loadPolicySnapshot` 核对。没有新配置、槽、阈值或终端交互；原拒绝、取消、去重及父子权限求交不变。允许路径仅 runtime/continuation 返回合同、公开 API 快照、composition/orchestration 文档和定向测试。
+
+验收 SAI-06/08：连续两个 child 尝试各回该次冻结结果；相同规则与 posture 共用指纹引用，冻结时间仍属于该次 Run，公开读取规则与 posture 一致；真实 Node Host 的停放恢复后接续也回该次策略。验证 build、typecheck、continuation safety 与 parked-answer live、API/ratchet/docs/clean consumer；Molis 只在上游审查合入后采用官方包。
+
+本次工程验证：build、typecheck、API、ratchet、现行文档链接与干净安装包消费者通过；continuation safety 5/5、真实 Node Host + 本地脚本 HTTP 的 parked-answer 6/6 通过。相同策略内容允许共用引用，测试以该次冻结时间、原规则及 posture 校验归属；不把 load 的首份时间当作新 Run 时间。真实外部 Provider 与 Molis 最终产品验收尚未运行。本次上游等待精确提交评审与合入。

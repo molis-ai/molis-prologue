@@ -2834,6 +2834,7 @@ export interface Runtime {
         }): Promise<{
             readonly run: Run;
             readonly control: AgentControl;
+            readonly policy: PolicySnapshot;
         }>;
     };
     readonly memory: MemoryStore;
