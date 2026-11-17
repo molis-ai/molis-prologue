@@ -109,3 +109,5 @@ App-tools 模式允许 `board-wait`，仅接 App 登记的只读外部检查器�
 子任务装配在 `core/subagent-dispatch.ts` 连接原登记、启动屏障和取消；终态订阅、回报和交还在 `subagent-completion.ts`。任务图放置规则通过 orchestration 的窄口调用，装配不持有第二份任务图。
 
 只读恢复的Memory索引按首次实际Memory访问挂载；格式仍在open首个等待前固定。Session/Wait只读不因无权限访问的Memory sidecar先行失败，不查询Memory、不触发可写恢复；实际Memory访问仍按原索引围栏拒绝未恢复材料，完整归档verifier仍检查全库。后继合同与初始化失败的资源交接提案见[MEM-40索引冷恢复采用前置](../../../../docs/slices/memory-strategy.md#mem-40-索引冷恢复采用前置2026-11-05独立后继本地合同)。
+
+停放子问题的答案交付与原子任务终态投影同步，恢复补做不自启 Run；只读取原终态，迟到恢复不得覆盖新尝试。合同与验收见[子用户输入](../../../../docs/slices/subagent-user-input.md#停放的子问题回答后可继续2026-11-17实施中)。

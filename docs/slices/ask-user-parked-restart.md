@@ -53,7 +53,7 @@
 
 ## 四层
 
-- **硬边界：** 只停放唯一在飞的是这一道题的跑：本进程里这一跑只有这一个活的等待，是文字或问卷题；没有结果未知的操作；没有还在跑的子任务或后台命令；它自己不是子任务；落盘（非临时会话）。`ask-user` 不提前开跑、同一批工具顺序执行，所以等它时其余都已结束。标记写不下去，这道题照原规则取消，这一跑留成崩溃那样的孤儿，记 `run-park-failed`。停放标记只记题号和当时是哪一步、哪一代；谁能回答在回答那一刻按当时的事实判断，标记不授予任何权。App 要等的检查（项目、插件、网关）在调 `answerInterrupted` 之前做完，`assertBeforeAnswer` 只按版本或令牌同步再核一次，和写入在同一个临界区里，撤权落不进检查与写入之间。拒绝时（`SESSION_RUN_PARKED`、`SESSION_RECOVERY_BUSY` 及回答前的每一项核对）什么都不写。
+- **硬边界：** 只停放唯一在飞的是这一道题的跑：本进程里这一跑只有这一个活的等待，是文字或问卷题；没有结果未知的操作；没有还在跑的后代子任务或后台命令；落盘（非临时会话）。`ask-user` 不提前开跑、同一批工具顺序执行，所以等它时其余都已结束。标记写不下去，这道题照原规则取消，这一跑留成崩溃那样的孤儿，记 `run-park-failed`。停放标记只记题号和当时是哪一步、哪一代；谁能回答在回答那一刻按当时的事实判断，标记不授予任何权。App 要等的检查（项目、插件、网关）在调 `answerInterrupted` 之前做完，`assertBeforeAnswer` 只按版本或令牌同步再核一次，和写入在同一个临界区里，撤权落不进检查与写入之间。拒绝时（`SESSION_RUN_PARKED`、`SESSION_RECOVERY_BUSY` 及回答前的每一项核对）什么都不写。
 - **可替换：** 无。
 - **App 可配：** `answerInterrupted` 的 `assertBeforeAnswer`：App 的最后一道同步核对（同 `switchModel` 的 `beforeAccept`：返回 Promise 算违约），在 SDK 的核对之后、第一笔写的正前方；它抛错就什么都不写。
 - **用户可调：** 无。
@@ -61,7 +61,7 @@
 ## 包含 / 不包含
 
 - 包含：关机停放与封口、`endLiveWaits({ park })`、`PendingLedger.readSettlement`、停放标记、启动扫描与开跑拦截、`answerInterrupted`、补做、`recoverRun` 对停放跑的处理（已答则交出，未答则同孤儿关掉、尝试进 `needs-reconciliation`）、两个错误码、恢复事实里的 `answeredQuestions`、审计种类 `run-park-failed` / `run-park-delivery-failed`。
-- 不包含：替 App 开下一跑；接着原来那次工具调用往下跑（跑已经结束，下一跑是新的一跑）；停放命令、审批或别的等待；强杀时的停放（没有关机这一步，照旧是孤儿）；子任务的跑（照旧取消）。
+- 不包含：替 App 开下一跑；接着原来那次工具调用往下跑（跑已经结束，下一跑是新的一跑）；停放命令、审批或别的等待；强杀时的停放（没有关机这一步，照旧是孤儿）。
 - 调用方看得见的变化：会话正在被恢复时，`recoverRun`、开跑与 Agent 准入（`admitAgentStart`）原来报 `EFFECT_RECONCILE_REQUIRED`，现在报 `SESSION_RECOVERY_BUSY`；`startAgentRun` 与会话开跑新增两种拒绝：`SESSION_RUN_PARKED`，以及重开时读不出哪些跑停放着时的 `SESSION_HISTORY_UNAVAILABLE`；`inspectRecovery` 现在会写盘（按 Host 的钟定死过期的题、交出已回答的答案、收过期停放跑的板上账）。有未知操作、版本过期等真要对账的情形仍是 `EFFECT_RECONCILE_REQUIRED`。
 
 ## 允许修改路径
@@ -89,3 +89,5 @@
 8. 停放之后进程自己退出：子进程里一跑问了题（走到题时写一行 `asked`，限时 30 秒，由机器负载决定）、正常关机停放，子进程不靠强杀、关机后 5 秒内以 0 退出（墙钟预算是默认的 15 分钟），重开后这一跑确实停放在题上、`canAnswer`。去掉驱动器里的封口返回，子进程走到题 20 秒后仍活着、变红。子进程不带 `NODE_USE_SYSTEM_CA`：带着它，Node 退出时要等载入系统证书的线程，负载下要几秒，那是 Node 自己的退出，不是这一跑的句柄。
 
 另跑了相关的既有用例（`run-recovery.live`、`attempt-recovery*`、`pending*`、`ask-user*`、`input-queue*`、`session-*`、`taskboard-waits*`、`effect-*`、`subagent-recovery*`，以及所有用到 `shutdown()`、`recoverRun`、`inspectRecovery`、`ask-user` 的文件）。唯一的预期变化是 `run-recovery.live` 里会话正在开跑时的 `recoverRun`：`EFFECT_RECONCILE_REQUIRED` → `SESSION_RECOVERY_BUSY`。
+
+2026-11-17 子代理补口：持久子 Run 同样可按唯一问题、无活跃后代或后台命令、无未知副作用及可封口条件停放；原先排除子代理的范围由[可信子输入合同](subagent-user-input.md)扩展。恢复回答只交给原 child Session，当前父子/任务权限保持，父 Run 不自启。

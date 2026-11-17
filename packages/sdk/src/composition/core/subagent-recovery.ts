@@ -191,18 +191,17 @@ async function inspectRow(input: {
  * one, but the registry only reads rows at startup — so without this the parent session stays blocked ("an
  * unsettled side effect") until the next restart, even though the person already reconciled it.
  */
-export async function refreshClosedSubagentRun(input: {
+export async function refreshClosedSubagentRuns(input: {
   readonly rows: readonly StoredSubagent[];
-  readonly restore: SubagentRegistry["restore"];
+  readonly registry: Pick<SubagentRegistry, "reportOf" | "recoverTerminal">;
   readonly openSession: (ref: ExactRef<"session">) => Promise<Session | undefined>;
   readonly maxSummaryChars: number;
   readonly sessionId: string;
-  readonly runId: string;
 }): Promise<void> {
   for (const row of input.rows) {
-    if (row.sessionId !== input.sessionId || row.runId !== input.runId) continue;
+    if (row.sessionId !== input.sessionId || input.registry.reportOf(mintRef("subagent", row.id))) continue;
     const inspected = await inspectRow({ row, openSession: input.openSession, unfinishedRunIds: new Set(), maxSummaryChars: input.maxSummaryChars });
-    input.restore({ handle: inspected.handle, ...(inspected.report === undefined ? {} : { report: inspected.report }), live: false });
+    if (inspected.report) input.registry.recoverTerminal(inspected.handle, inspected.report);
   }
 }
 
