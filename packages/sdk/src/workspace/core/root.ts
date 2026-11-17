@@ -55,6 +55,13 @@ export interface AuthorizedRoot {
   readonly copyOf?: ExactRef<"authorized-root">;
 }
 
+// A continuation grant is dedicated to one new attempt. Once an observing reader or mutator holds the root, its
+// observation log may already be shared with another execution, even if the root is untrusted and still at '.'.
+const unusedRoots = new WeakSet<AuthorizedRoot>();
+export function claimUnusedWorkspaceRoot(root: AuthorizedRoot): boolean {
+  return unusedRoots.delete(root);
+}
+
 /** 档位从窄到宽。副本只能落在原根这一格或更窄。 */
 const POSTURE_RANK: Readonly<Record<SandboxPosture, number>> = {
   "read-only": 0,
@@ -287,6 +294,16 @@ interface Held {
   readonly observed: ObservationLog;
 }
 
+function holdRoot(root: AuthorizedRoot): Held {
+  unusedRoots.add(root);
+  return { root, observed: createObservationLog() };
+}
+
+function borrowObservations(entry: Held): ObservationLog {
+  unusedRoots.delete(entry.root);
+  return entry.observed;
+}
+
 /**
  * 登记前先拷一份。调用方随后改传入对象，不能改已经核过的引用和名字。
  */
@@ -404,7 +421,7 @@ export function createWorkspace(input: {
        */
       trusted: false,
     });
-    held.set(grant.ref.id, { root, observed: createObservationLog() });
+    held.set(grant.ref.id, holdRoot(root));
     return root;
   };
 
@@ -457,7 +474,7 @@ export function createWorkspace(input: {
     },
 
     observedOn(ref: ExactRef<"authorized-root">): ObservationLog {
-      return load(ref).observed;
+      return borrowObservations(load(ref));
     },
 
     async watch(ref, onChange): Promise<WorkspaceWatch> {
@@ -496,7 +513,7 @@ export function createWorkspace(input: {
 
     reader(ref, ignore, options): WorkspaceReader {
       const entry = load(ref);
-      const observed = entry.observed;
+      const observed = options?.observe === false ? entry.observed : borrowObservations(entry);
       const at = (path?: string): string => {
         const base = entry.root.workingDirectory;
         const rest = path === undefined || path === "" ? "." : normalize(path);

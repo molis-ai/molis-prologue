@@ -1,6 +1,6 @@
 import { createIgnoreRules } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -51,6 +51,17 @@ async function ready(sandbox: "read-only" | "workspace-write" = "workspace-write
 
 // 真实 Host 证据：真实两棵目录、真实 .git、真实读盘。
 describe("真实 Host 上的授权根", () => {
+  it("SAI-08: Node only renews the exact canonical directory at grant issuance", async () => {
+    const host = createNodeHost({ storageRoot: join(b, "storage") });
+    try {
+      const path = realpathSync(a), movedPath = join(realpathSync(b), "new-link");
+      symlinkSync(path, movedPath, "dir");
+      await expect(host.authorizeRoot({ path: movedPath, requireCanonical: true })).rejects.toMatchObject({ code: "ROOT_PATH_DENIED" });
+      const next = await host.authorizeRoot({ path, requireCanonical: true });
+      expect((await host.listDir({ rootRef: next.ref, path: "." })).entries).toContainEqual({ kind: "dir", path: "src" });
+    } finally { await host.closeStorage(); }
+  });
+
   it("额外目录各自授权，不并进原根", async () => {
     const runtime = await ready();
     const first = await runtime.workspace.authorize({ path: a });

@@ -29,6 +29,25 @@ const MAX_READ = 64 * 1024;
 const MAX_SEARCH_FILE = 2 * 1024 * 1024;
 const EXCERPT = 200;
 
+function authorizedDirectory(path: string, requireCanonical: boolean): string {
+  if (typeof path !== "string" || path.trim().length < 1) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "path is required.");
+  }
+  let canonical: string;
+  try {
+    canonical = realpathSync(resolve(path.trim()));
+  } catch {
+    throw createPrologueError("ROOT_NOT_FOUND", "The folder does not exist.");
+  }
+  if (requireCanonical && canonical !== path) {
+    throw createPrologueError("ROOT_PATH_DENIED", "The folder no longer resolves to its original canonical path.");
+  }
+  if (!statSync(canonical).isDirectory()) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "path must be a directory.");
+  }
+  return canonical;
+}
+
 export class NodeWorkspace {
   private readonly roots = new Map<string, string>();
 
@@ -37,19 +56,8 @@ export class NodeWorkspace {
     return [...this.roots.values()];
   }
 
-  authorize(path: string): WorkspaceGrant {
-    if (typeof path !== "string" || path.trim().length < 1) {
-      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "path is required.");
-    }
-    let canonical: string;
-    try {
-      canonical = realpathSync(resolve(path.trim()));
-    } catch {
-      throw createPrologueError("ROOT_NOT_FOUND", "The folder does not exist.");
-    }
-    if (!statSync(canonical).isDirectory()) {
-      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "path must be a directory.");
-    }
+  authorize(path: string, requireCanonical = false): WorkspaceGrant {
+    const canonical = authorizedDirectory(path, requireCanonical);
     const id = `root-${randomBytes(16).toString("hex")}`;
     this.roots.set(id, canonical);
     return {

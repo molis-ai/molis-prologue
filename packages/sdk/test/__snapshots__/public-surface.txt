@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1312 个) ==
+== .  (src/index.ts, 1317 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -279,6 +279,7 @@ type HostCapabilityTable
 type HttpServerSpec
 type HumanPrincipal
 type Hunk
+type IdempotentInspection
 type IdempotentOutcome
 type IgnoreRules
 type ImageAdapter
@@ -818,9 +819,11 @@ type StoredTask
 type StructuredMode
 type StructuredRequest
 type SubResult
+type SubagentAuthority
 type SubagentConcurrentSlot
 type SubagentControls
 type SubagentHandle
+type SubagentInputReceipt
 type SubagentLimits
 type SubagentParentIdentity
 type SubagentRegistry
@@ -829,8 +832,10 @@ type SubagentRequest
 type SubagentRunOptions
 type SubagentStartedObserver
 type SubagentState
+type SubagentTarget
 type SubagentTerminalState
 type SubagentTracker
+type SubagentUserMessage
 type SubagentWorkspaceBinding
 type SubagentWorkspaceGrant
 type SurfaceKind

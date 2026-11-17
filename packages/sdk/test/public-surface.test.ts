@@ -153,7 +153,7 @@ const TIER_A = words(`
   connectMcp refreshMcp disconnectMcp boards delivery background waits characters subagents memory
   memoryCandidates adoptMcpTools discoverSkillsIn beginIntake effects queue images typesafe
   listOpenWork parseResource tools createToolInvoker createSystemToolRunner createMutator
-  startAgentRun readClock credentials sessions workspace shutdown
+  startAgentRun readClock credentials sessions workspace inspectIdempotent shutdown
 `);
 
 const TIER_B = words(`

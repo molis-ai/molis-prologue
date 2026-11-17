@@ -174,7 +174,7 @@ describe("派子任务时给它一个步骤（node）", () => {
       ]);
 
       const bodies = probe.bodies ?? [];
-      const child = bodies.filter((body) => body.includes("Your task is step a on task board"));
+      const child = bodies.filter((body) => body.includes("Your task step reference") && body.includes('\\"node\\":\\"a\\"'));
       expect(child.length).toBeGreaterThan(0);
       expect(toolNamesIn(child[0]!)).toEqual(expect.arrayContaining(["read", "board-read", "board-report"]));
       expect(toolNamesIn(child[0]!)).not.toContain("write");

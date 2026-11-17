@@ -110,7 +110,7 @@ describe("信封落盘（跨会话请求与等待）", () => {
     // Old producers could supply the same fields in another order; JSON object order is not content.
     const stored = rows.get(accepted.ref.id)!;
     rows.set(accepted.ref.id, { ...stored, input: { ...stored.input,
-      attachments: stored.input.attachments!.map(one => ({ summary: one.summary, version: one.version, id: one.id, kind: one.kind })) } });
+      attachments: [{ summary: "Original summary", version: 1, id: "run-one", kind: "subagent-result" }] } });
     const again = open(); await again.hydrate();
     expect(again.get(accepted.ref).body).toBe("Original model protocol");
     expect(again.get(accepted.ref).attachments).toEqual(original.attachments);
