@@ -2828,6 +2828,7 @@ export interface Runtime {
             readonly start: StartRunInput;
             readonly agent: AgentStartInput;
             readonly history?: "session";
+            readonly queued?: "carry" | "leave" | readonly string[];
             readonly readOpening?: SessionOpeningReader;
             readonly maxReportSummaryChars?: number;
         }): Promise<{
@@ -11049,6 +11050,7 @@ export interface SubagentRegistry {
         readonly report?: SubagentReport;
         readonly live?: boolean;
     }): SubagentHandle;
+    recoverTerminal(handle: SubagentHandle, report: SubagentReport): boolean;
     flush(): Promise<void>;
     list(): readonly SubagentHandle[];
     get(ref: ExactRef<"subagent">): SubagentHandle | undefined;

@@ -1,3 +1,4 @@
+import { childWaitLifecycle } from "./run-parking.js";
 import { assertChildInputAuthority } from "./subagent-authority.js";
 /**
  * **开始一次 Agent 运行的接线之一：这一次 Run 的协作者。**
@@ -41,6 +42,7 @@ export function wireRunCollaborators(
     | "subagentConcurrent"
     | "subagentLineage"
     | "childStartBarrier"
+    | "parkedRuns"
     | "subagentRegistry"
     | "boards"
     | "effects"
@@ -88,7 +90,7 @@ export function wireRunCollaborators(
 > {
   const {
     runtimeConfig, live, systemTools, selectAdapter, fireObserved,
-    subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, effects,
+    subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, effects, parkedRuns,
     buildInvoker,
   } = scope;
   const {
@@ -322,8 +324,7 @@ export function wireRunCollaborators(
       holdChildStart: (sessionId) => childStartBarrier.hold(sessionId),
       releaseChildStart: (sessionId) => childStartBarrier.release(sessionId),
       abortChildStart: (sessionId) => childStartBarrier.abort(sessionId),
-      parentCancelled: () => parentIntent.isCancelled(),
-      onParentCancel: (listener) => parentIntent.onCancel(listener),
+      ...childWaitLifecycle(parkedRuns, parentIntent),
       durable: session.ephemeral !== true,
       // 原来这一处**两样归属都没有**，于是子 Agent 那两个点是全场
       // 唯一说不出「这是谁的」的触发。

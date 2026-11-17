@@ -10,7 +10,7 @@
 import { createPrologueError, isPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
-import type { BackgroundRegistry, SubagentRegistry, TaskBoardStore } from "../../orchestration/core/index.js";
+import { subagentSessionDescendants, type BackgroundRegistry, type SubagentRegistry, type TaskBoardStore } from "../../orchestration/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { parkRunRecord, type Run } from "../../session/core/index.js";
 
@@ -20,10 +20,22 @@ export interface ParkedRuns {
   unknown: boolean;
   /** 跑的编号 → 它的会话和停在哪道题上。 */
   readonly byRun: Map<string, { readonly session: string; readonly pending: string }>;
+  /** In-process seal lifecycle only. A sealed Run may have failed to persist its parked marker. */
+  isSealed(runId: string): boolean;
+  onSealed(runId: string, listener: () => void): () => void;
+  noteSealed(runId: string): void;
 }
 
 export function createParkedRuns(): ParkedRuns {
-  return { unknown: false, byRun: new Map() };
+  const listeners = new Map<string, Set<() => void>>(), sealed = new Set<string>();
+  return { unknown: false, byRun: new Map(), isSealed: runId => sealed.has(runId),
+    onSealed(runId, listener) {
+      let group = listeners.get(runId); if (!group) listeners.set(runId, group = new Set());
+      group.add(listener);
+      return () => { group.delete(listener); if (!group.size) listeners.delete(runId); };
+    },
+    noteSealed(runId) { sealed.add(runId); for (const listener of [...listeners.get(runId) ?? []]) listener(); },
+  };
 }
 
 /** 一跑在板上绑着、还在 `running` 的那次尝试（停放时记下的就是它）。没有就是 `undefined`。 */
@@ -91,7 +103,7 @@ export function parkedRunCheck(
  * 关机时停放只在等人回答的那几跑，回它们停在哪几道题上（交给 `endLiveWaits` 的 `park`，那几道不结束）。
  *
  * 一跑够格，只当它唯一在飞的是这一道题：这一跑本进程里只有这一个活的等待，是文字或问卷题；没有结果未知的操作；没有还在
- * 跑的子任务或后台命令；它自己不是子任务；它落盘（有封口）。`ask-user` 不提前开跑，等它时模型流已经结束、同一批的别的
+ * 跑的子任务或后台命令；它落盘（有封口）。`ask-user` 不提前开跑，等它时模型流已经结束、同一批的别的
  * 工具也都跑完了，所以这几条就是这一跑的全部在飞集合。不够格的照今天的规则结束。
  *
  * 顺序：先封口（之后执行者不再写任何东西），再写标记。标记写不下去，这道题照今天的规则取消，这一跑留成崩溃那样的孤儿，
@@ -116,7 +128,8 @@ export async function parkWaitingRuns(input: {
     const origin = input.liveRuns.get(run.ref.id);
     const seal = input.runSeals.get(run.ref.id);
     if (run.state !== "running" || origin === undefined || seal === undefined || unknownRuns.has(run.ref.id)) continue;
-    if (children.some((one) => one.run.id === run.ref.id || (one.parentRun.id === run.ref.id && !["completed", "failed", "cancelled"].includes(one.state)))) continue;
+    const descendants = subagentSessionDescendants(origin.session, children); descendants.delete(origin.session);
+    if (children.some(one => descendants.has(one.session.id) && !["completed", "failed", "cancelled"].includes(one.state))) continue;
     if (input.background.list({ session: origin.session, running: true }).some((one) => one.run?.id === run.ref.id)) continue;
     const waits = (await input.effects.pendings.readByOrigin({ session: origin.session, run: run.ref.id }))
       .filter((one) => one.state === "open" && input.effects.pendings.hasLiveWaiter(one.ref));
@@ -124,6 +137,7 @@ export async function parkWaitingRuns(input: {
     if (only === undefined || (only.kind !== "text" && only.kind !== "questionnaire")) continue;
     await seal();
     input.runSeals.delete(run.ref.id);
+    input.parked.noteSealed(run.ref.id);
     // The step this run holds, as it stands now: answering later checks the step is still there at this generation.
     const held = input.boards.attemptOf(run.ref);
     const step = held === undefined ? undefined : { board: held.board.id, node: held.node, generation: held.generation };
@@ -144,4 +158,11 @@ export async function parkWaitingRuns(input: {
     parked.push(only.ref);
   }
   return parked;
+}
+
+/** Narrow lifecycle ports used by a parent's original foreground wait. */
+export function childWaitLifecycle(parked: ParkedRuns, parent: { isCancelled(): boolean; onCancel(listener: () => void): () => void }) {
+  return { parentCancelled: () => parent.isCancelled(), onParentCancel: (listener: () => void) => parent.onCancel(listener),
+    isChildSealed: (run: ExactRef<"run">) => parked.isSealed(run.id),
+    onChildSealed: (run: ExactRef<"run">, listener: () => void) => parked.onSealed(run.id, listener) };
 }

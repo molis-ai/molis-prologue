@@ -19,7 +19,7 @@ import type {
   CredentialDestruction,
 } from "../../host/core/index.js";
 import { openSession } from "../../session/core/index.js";
-import { refreshClosedSubagentRun } from "./subagent-recovery.js";
+import { refreshClosedSubagentRuns } from "./subagent-recovery.js";
 import { createSystemToolRunner } from "./system-tools.js";
 import { applyToolReadiness } from "./system-tool-readiness.js";
 import type { ToolRunner } from "../../tool/core/index.js";
@@ -132,32 +132,20 @@ export function runtimeSessions(scope: Pick<
   } = scope;
 
   return sessionSurface({
-    recovery: (() => {
-      const recovery = sessionRecovery({ store, effects, assertReady: () => assertReady(cells.state),
-        liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
-        pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions,
-        sessionState: async (ref) => (await openSession(sessionDeps(), ref))?.state,
-        captureSession: sessionDeps().lifecycle.capture,
-        parked: scope.parkedRuns, boards: scope.boards, ledgerFailures: scope.ledgerFailures,
-        inputLimits: { maxQueued: runtimeConfig.session.maxQueuedInputs, maxRecords: runtimeConfig.session.maxInputRecords } });
-      return {
-        ...recovery,
-        // A closed run may be a subtask's: its parent learns the outcome now, not at the next restart.
-        async close(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number) {
-          const report = await recovery.close(session, run, expectedVersion);
-          await refreshClosedSubagentRun({
-            rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
-            restore: (entry) => subagentRegistry.restore(entry),
-            openSession: (ref) => openSession(sessionDeps(), ref),
-            maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars,
-            sessionId: session.id,
-            runId: run.id,
-          });
-          subagentRegistry.refreshCurrentProjection();
-          return report;
-        },
-      };
-    })(),
+    recovery: sessionRecovery({ store, effects, assertReady: () => assertReady(cells.state),
+      liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
+      pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions,
+      sessionState: async (ref) => (await openSession(sessionDeps(), ref))?.state,
+      captureSession: sessionDeps().lifecycle.capture,
+      parked: scope.parkedRuns, boards: scope.boards, ledgerFailures: scope.ledgerFailures,
+      inputLimits: { maxQueued: runtimeConfig.session.maxQueuedInputs, maxRecords: runtimeConfig.session.maxInputRecords },
+      refreshClosedRuns: async session => {
+        await refreshClosedSubagentRuns({ rows: (await subagentStore.list({ kind: "global" })).map(row => row.value),
+          registry: subagentRegistry, openSession: ref => openSession(sessionDeps(), ref),
+          maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars, sessionId: session.id });
+        subagentRegistry.refreshCurrentProjection();
+      },
+    }),
 
     assertReady: () => assertReady(cells.state),
     report,

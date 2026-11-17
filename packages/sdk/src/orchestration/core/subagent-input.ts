@@ -77,3 +77,22 @@ export function requireSubagentTarget(registry: Pick<SubagentRegistry, "get">, t
   if (!same(child.run, target.expectedRun)) throw createPrologueError("SUBAGENT_NOT_RUNNING", "That child attempt is no longer current.");
   return child;
 }
+
+/** Original Session lineage, including the root. Shared by workspace occupancy and shutdown parking. */
+export function subagentSessionDescendants(rootSessionId: string, children: readonly SubagentHandle[]): Set<string> {
+  const ids = new Set([rootSessionId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const child of children) if (ids.has(child.parentSession.id) && !ids.has(child.session.id)) {
+      ids.add(child.session.id); grew = true;
+    }
+  }
+  return ids;
+}
+
+/** Exact identity only; recovery preserves all other facts from the current handle. */
+export function sameSubagentAttempt(a: SubagentHandle, b: SubagentHandle): boolean {
+  const original = [a.ref, a.session, a.run, a.parentSession, a.parentRun], current = [b.ref, b.session, b.run, b.parentSession, b.parentRun];
+  return original.every((ref, index) => ref.kind === current[index]!.kind && ref.id === current[index]!.id && ref.revision === current[index]!.revision);
+}

@@ -37,6 +37,14 @@ function assertStepHeld(boards: TaskBoardStore, step: NonNullable<RunRecoveryVie
   }
 }
 
+/** The original Session lock covers both recovery writes and publication of confirmed child reports. */
+async function exclusiveRecovery<T>(input: { recovering: Set<string>; liveSession(id: string): boolean; refreshClosedRuns(session: ExactRef<"session">): Promise<void> }, session: ExactRef<"session">, work: () => Promise<T>): Promise<T> {
+  if (input.recovering.has(session.id) || input.liveSession(session.id)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is busy (being recovered, or a run is executing); nothing was changed. Try again shortly.");
+  input.recovering.add(session.id);
+  try { const result = await work(); await input.refreshClosedRuns(session); return result; }
+  finally { input.recovering.delete(session.id); }
+}
+
 /** Connect owners; never create a second Run or Effect ledger. */
 export function sessionRecovery(input: {
   readonly store: ScopedStorage;
@@ -49,6 +57,8 @@ export function sessionRecovery(input: {
   readonly pending: () => Promise<readonly Pending[]>;
   readonly readClock: () => Promise<ClockReading>;
   readonly recovering: Set<string>;
+  /** Publish confirmed terminal child reports while the original Session recovery lock is held. */
+  readonly refreshClosedRuns: (session: ExactRef<"session">) => Promise<void>;
   /** 停放的跑（`run-parking.ts`）：交出或关掉后从这里去掉。 */
   readonly parked: ParkedRuns;
   /** 停放的跑绑着步骤时：回答前核这一步还归它，交出时收掉那次尝试。 */
@@ -135,19 +145,7 @@ export function sessionRecovery(input: {
   };
 
   const busy = (session: ExactRef<"session">): boolean => input.recovering.has(session.id) || input.liveSession(session.id);
-
-  /** One recovery at a time per session. Another one, or a live executor, is told to try again; nothing is written. */
-  const exclusive = async <T>(session: ExactRef<"session">, work: () => Promise<T>): Promise<T> => {
-    if (busy(session)) {
-      throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is busy (being recovered, or a run is executing); nothing was changed. Try again shortly.");
-    }
-    input.recovering.add(session.id);
-    try {
-      return await work();
-    } finally {
-      input.recovering.delete(session.id);
-    }
-  };
+  const exclusive = <T>(session: ExactRef<"session">, work: () => Promise<T>) => exclusiveRecovery(input, session, work);
 
   return {
     async inspect(session: ExactRef<"session">): Promise<SessionRecoveryReport> {

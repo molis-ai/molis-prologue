@@ -98,3 +98,5 @@ Continuation 的 material 是起跑前置，投递/flush/注入失败沿原 push
 ## 队列首次提交控制
 
 enqueue(input, {signal, beforeCommit}) 的检查只作用本次接纳，不落盘或交给 timer；未确认保存的同 key 共用 Promise，find/list/tick 不可见。未知保存经原 TaskRowStore.get 精确核实并保留身份、输入和真实终态，不能自动重放。无 store 仍先检查，Promise 同步尾检拒绝。App 提供 control、调度参数与当前授权 runner，原 Host/store 可换，未知不重放和未提交不执行不可配置；终端交互归 App，无新槽或阈值。范围、失败、回退和本地验收见 [Memory V0 短合同](../../../../docs/slices/memory-strategy.md#memory-v0-受控入队开场与最终派发2026-11-04本地增量)。
+
+恢复投影只向原 registry 非 live、缺回报且精确父子/Run 未变的条目补确证终态，保留当前 authority、attempts 和已有回报。子问题停放及原队列接续见[可信用户输入合同](../../../../docs/slices/subagent-user-input.md)。

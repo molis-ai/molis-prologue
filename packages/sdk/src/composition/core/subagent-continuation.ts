@@ -1,3 +1,4 @@
+import { freezeQueuedChoice } from "./agent-run-inputs.js";
 import { childControls } from "./subagent-completion.js";
 /**
  * **继续一个结束的子代理：同一子任务的新尝试。**
@@ -113,6 +114,7 @@ export async function continueSubagent(input: {
   readonly start: StartRunInput;
   readonly agent: AgentStartInput;
   readonly history?: "session";
+  readonly queued?: Parameters<Runtime["startAgentRun"]>[0]["queued"];
   readonly readOpening?: SessionOpeningReader;
   readonly maxReportSummaryChars: number;
   readonly onSettled?: (handle: SubagentHandle, report: SubagentReport) => void;
@@ -138,6 +140,7 @@ export async function continueSubagent(input: {
   }
   const agent = narrowAgent(structuredClone(input.agent), handle);
   const start = structuredClone(input.start);
+  const queued = freezeQueuedChoice(input.queued);
   const childRef = Object.freeze({ ...handle.ref });
   const release = claimContinuation(input.registry, childRef);
   let startedRun: Run | undefined;
@@ -152,6 +155,7 @@ export async function continueSubagent(input: {
       session,
       ...(handle.root === undefined ? { workspace: "app" as const } : { rootRef: handle.root }),
       ...(input.history === undefined ? {} : { history: input.history }),
+      ...(queued === undefined ? {} : { queued }),
       ...(input.readOpening === undefined ? {} : { readOpening: input.readOpening }),
       start,
       agent: {

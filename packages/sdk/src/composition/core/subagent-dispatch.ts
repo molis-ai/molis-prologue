@@ -58,6 +58,26 @@ function heldStepNote(board: string, node: string, title: string): string {
     "one who dispatched you.",
   ].join("\n");
 }
+interface ChildWaitLifecycle {
+  readonly parentCancelled?: () => boolean;
+  readonly onParentCancel?: (listener: () => void) => () => void;
+  readonly isChildSealed?: (run: ExactRef<"run">) => boolean;
+  readonly onChildSealed?: (run: ExactRef<"run">, listener: () => void) => () => void;
+}
+
+/** A cancelled parent's foreground wait can detach from a sealed child without fabricating its terminal report. */
+function childReportCollector(result: Promise<SubagentReport>, run: ExactRef<"run">, deps: ChildWaitLifecycle): () => Promise<SubagentReport> {
+  return () => new Promise((resolve, reject) => {
+    let stopCancel: (() => void) | undefined, stopSeal: (() => void) | undefined, done = false;
+    const finish = (complete: () => void) => { if (done) return; done = true; stopCancel?.(); stopSeal?.(); complete(); };
+    const check = () => { if (deps.parentCancelled?.() && deps.isChildSealed?.(run)) finish(() => reject(createPrologueError("CANCELLED", "The parent stopped waiting for this sealed child."))); };
+    stopCancel = deps.onParentCancel?.(check); stopSeal = deps.onChildSealed?.(run, check);
+    if (done) { stopCancel?.(); stopSeal?.(); }
+    check();
+    void result.then(value => finish(() => resolve(value)), error => finish(() => reject(error)));
+  });
+}
+
 export function subagentDispatcher(deps: {
   readonly subagents: ReturnType<typeof createSubagentTracker>;
   readonly registry: SubagentRegistry;
@@ -84,8 +104,6 @@ export function subagentDispatcher(deps: {
    * 父亲这一跑的取消意图。**不能只听终态 cancelled 事件**——派出
    * 还卡在起始提交时，父亲已经点了取消，孩子不能在放开闸之后接着跑。
    */
-  readonly parentCancelled?: () => boolean;
-  readonly onParentCancel?: (listener: () => void) => () => void;
   /** 持久 Session 才把登记落下。 */
   readonly durable: boolean;
   /** 起停各叫一声。**不给就是没装钩子。** */
@@ -150,7 +168,7 @@ export function subagentDispatcher(deps: {
   };
   /** The parent's character, when it has one: steps assigned to it are the parent's to hand over too. */
   readonly parentCharacter?: () => ExactRef<"character"> | undefined;
-}): NonNullable<
+} & ChildWaitLifecycle): NonNullable<
   Parameters<typeof createSystemToolRunner>[0]["dispatchSubagent"]
 > {
   const {
@@ -574,8 +592,8 @@ export function subagentDispatcher(deps: {
     if (request.background === true) {
       return { handle, report: undefined, ...step };
     }
-    const result = registry.settledOf(handle.ref) ?? settled;
-    if (deferResult) return { handle, report: undefined, collect: () => result, ...step };
-    return { handle, report: await result, ...step };
+    const collect = childReportCollector(registry.settledOf(handle.ref) ?? settled, handle.run, deps);
+    if (deferResult) return { handle, report: undefined, collect, ...step };
+    return { handle, report: await collect(), ...step };
   };
 }

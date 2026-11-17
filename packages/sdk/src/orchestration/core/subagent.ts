@@ -1,6 +1,6 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ContextInheritance } from "../../session/core/index.js";
-import { requireSubagentTarget, snapshotSubagentHandle, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
+import { sameSubagentAttempt, subagentSessionDescendants, requireSubagentTarget, snapshotSubagentHandle, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
 import {
   createSubagentPersistence,
   type SubagentRowStore,
@@ -412,6 +412,8 @@ export interface SubagentRegistry {
     readonly report?: SubagentReport;
     readonly live?: boolean;
   }): SubagentHandle;
+  /** Fill the missing terminal report of an exact recovered attempt; never replace a live/newer attempt or its authority. */
+  recoverTerminal(handle: SubagentHandle, report: SubagentReport): boolean;
   /** 关系 / 终态该落的都落下。关机时等它。 */
   flush(): Promise<void>;
   list(): readonly SubagentHandle[];
@@ -583,20 +585,7 @@ export function createSubagentRegistry(input: {
     }
   };
 
-  const descendantIdsOf = (rootSessionId: string): Set<string> => {
-    const ids = new Set<string>([rootSessionId]);
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const entry of byRef.values()) {
-        if (ids.has(entry.handle.parentSession.id) && !ids.has(entry.handle.session.id)) {
-          ids.add(entry.handle.session.id);
-          grew = true;
-        }
-      }
-    }
-    return ids;
-  };
+  const descendantIdsOf = (rootSessionId: string): Set<string> => subagentSessionDescendants(rootSessionId, [...byRef.values()].map(entry => entry.handle));
 
   const requiresReconciliation = (sessionId: string): boolean => {
     const ids = descendantIdsOf(sessionId);
@@ -724,6 +713,15 @@ export function createSubagentRegistry(input: {
       };
       bind(entry);
       return applyProjectedHandle(entry);
+    },
+
+    recoverTerminal(handle, report): boolean {
+      const entry = byRef.get(handle.ref.id);
+      if (!entry || entry.live || entry.report || !sameSubagentAttempt(entry.handle, handle)) return false;
+      entry.handle = snapshotSubagentHandle({ ...entry.handle, state: report.state });
+      entry.controls = recoveredControls(report);
+      settle(entry, report);
+      return true;
     },
 
     flush,

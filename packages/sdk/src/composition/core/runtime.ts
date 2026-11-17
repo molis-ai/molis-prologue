@@ -394,6 +394,8 @@ export interface Runtime {
       /**
        * Opt in to reading the child's committed transcript; omitted, the attempt starts without history. */
       readonly history?: "session";
+      /** Explicitly consume original queued inputs, including an accepted interrupted answer; defaults to the Session policy. */
+      readonly queued?: "carry" | "leave" | readonly string[];
       /** Only with `history: "session"`; forwarded to the run's opening reader. */
       readonly readOpening?: SessionOpeningReader;
       /** Length cap for this attempt's report; the Runtime passes its own `maxReportSummaryChars`. */
