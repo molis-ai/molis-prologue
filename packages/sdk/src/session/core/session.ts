@@ -115,7 +115,7 @@ export interface PurgePreview {
   readonly atVersion: number;
 }
 
-/** 一条已被接受、还没进下一轮的注入。 */
+/** 一条已被接受、尚未被 Run 消费的注入。 */
 export interface Injection {
   readonly envelope: ExactRef<"envelope">;
   readonly from: ExactRef<"session">;
@@ -192,7 +192,7 @@ export interface Session extends SessionInputs {
   archive(): Promise<void>;
   restore(): Promise<void>;
   /**
-   * 收下一封已被接受的注入信，进**下一轮**的上下文。
+   * 收下一封已被接受的注入信，进当前 Run 下个模型边界，或后续显式启动的 Run 的上下文；不自动起跑。
    *
    * 三条：
    *   · 走 Session **唯一的写入口**——不直写事件账，也不另开一本。
@@ -208,7 +208,7 @@ export interface Session extends SessionInputs {
     readonly from: ExactRef<"session">;
     readonly text: string;
   }): Promise<InjectionReceipt>;
-  /** 还没被下一轮带走的注入条目。**空就是空。** */
+  /** 尚未被 Run 消费的注入条目。**空就是空。** */
   pendingInjections(): Promise<readonly Injection[]>;
   /**
    * 给人用的元数据：标签、收藏、标题、隐私开关。**跨重启还在。**

@@ -28,3 +28,11 @@ SAI-03/04/08：精确子输入、原件与来源、重复/同键异内容、旧 
 真实 Node Host 的 8 项覆盖进程重启、三处通知写盘故障且超过原 TTL、当前父 Run 的 12 条并发通知、启动快照交错、消费提交失败及取消。临时会话保留原 Session 接收实例，额外覆盖输入通知与结果进入下一轮实际上下文。不新增 Session 缓存、消息账或执行循环。上述模型均为本机 HTTP 协议服务；不声称真实 Provider 质量或 Molis 最终产品体验已验收。全量交 CI，不在本机补跑全量。
 
 最终准入复核还覆盖初始关系落盘窗口：registry 已可列出但 claim 尚未提交的 child 拒绝输入；原关系提交后，输入通知使用 registry 核定的 child 快照，不捕获尚未赋值的派发结果。修复后 user-input（10）、user-input.live（8）与 packaged-consumer（6）共 24 项通过，build、typecheck、quality-ratchet、API 与文档链接重新通过。
+
+## Work 父回报的当前运行消费（2026-11-16）
+
+Molis Work 第 59 批接入时发现：原模型边界只消费带 SDK 子代理附件的已接受注入，普通 Work 回报即使已由 Session 持久接受，也只能等下一次显式 Run。本次将消费资格统一为原 Session 的待消费清单；子代理附件仍只服务原提醒去重。调用链仍是 Delivery.receiveInjection → flush → Runtime.acceptInjection → Session 原写入口，当前 Run 在下个模型边界消费；没有活动 Run 时只保存，绝不自动起跑。Run progress 与消费仍同事务，接受成功而 Delivery 完成补记失败不阻止消费。
+
+范围为 composition 的模型边界消费、Session/Runtime 公开注释和必要验证，无新写口、存储、队列、工具权限或调度器。Session 接受及原子消费是不可配置的硬语义，App 仍决定接收资格与显式启动，用户交互由 App 拥有；没有新增配置或槽。沿原取消、归档与持久失败边界，验证无附件通知在活跃 Run、后续显式 Run、接受/消费故障和重启下只入模一次。执行 `pnpm build`、类型检查、定向 session-inject / subagent-user-input / writeback 回归和公开 API 检查，并经独立评审与官方合入采用。
+
+本机定向证据：新增 6 项通过，覆盖普通通知的运行中消费、临时 Session、Delivery 完成失败、取消、Run/Session 联合提交失败，以及真实 Node HTTP + 两小时后新进程读取/显式续跑；原 session-inject、subagent-user-input 与 writeback 48 项回归通过。构建、完整类型检查、公开 API 快照、quality-ratchet 和文档链接通过；这些是局部工程证据，Molis Work 双入口产品验收仍在消费仓完成。
