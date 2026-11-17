@@ -77,6 +77,8 @@ Memory 来源消费需要按稳定输入身份重读：`locateInput(inputId)` �
 
 ## Run 持久生命周期合同
 
+子任务已接收通知复用 Session 的 `injected` 与原信封回执。`Session.startRun` 的 `options.injections` 限定开场实际打包的信封快照，后到通知保留；当前 Run 在模型边界写入 `prompt.injection` 时，原进度写链把 Run 记录和队列消费同批提交。失败不消费且不把未提交注入写进终态历史；临时 Session 在原内存队列执行同一规则。该归属与原子性不可配置，消费 App 不提供另一份消息账。
+
 持久 Session 的 Run 在执行前写入同一 Run 记录，运行过程以串行合并的加密快照更新，保存成功后才向订阅者发布。终态等待此前过程写入；Session 从终态提出时就追踪该提交，后续历史读取不能越过它。临时 Session 不落盘。`Session.readRunProgress(runRef)` 只读本会话的非终态持久前缀，不等于终态 replay，也不复活旧进程或决定外部副作用结果。输入输出、失败、取消与验收边界见 [Run 恢复合同](../../../../docs/slices/run-recovery.md)。
 
 `Runtime.sessions.inspectRecovery(session)` 组合原 Run、Effect、Host 派出回执与 Pending；有活执行、未知结果或不可读记录时明确阻塞。消费 App 可按查询到的精确 Run/版本调用 `recoverRun(session, run, expectedVersion)`，只结束已核实的中断轮次。它取消遗留等待、原子写入中断失败和会话目录，不自动重试或补造流式正文；原任务、已知操作与已关闭未回答问题作为运行时事实进入后续历史。具体交互与未提交草稿仍归 App。

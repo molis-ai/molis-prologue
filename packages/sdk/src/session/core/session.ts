@@ -1,3 +1,4 @@
+import { injectionConsumption, consumeEphemeralInjections } from "./session-injections.js";
 import type { SessionOpeningReader } from "./opening.js";
 import { createSessionStateChanges, type createSessionLifecycle } from "./lifecycle.js";
 import { assertSessionPresent, previewSessionPurge, purgeEphemeralSession, purgeSession, snapshotPurgePreview } from "./purge.js";
@@ -158,7 +159,7 @@ export interface Session extends SessionInputs {
    * 开一跑。`options.carry` 是装配根用的：把会话排队里的这几条带进这一跑——再核一次它们都还排着，
    * 开始记录与「已带走」同一笔提交；有一条已经不在了，整次 `STORAGE_CONFLICT`，什么都没派出去。
    */
-  startRun(input: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[] }): Promise<Run>;
+  startRun(input: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[]; readonly injections?: readonly string[] }): Promise<Run>;
   /**
    * 已终态的 Run 按精确引用回放。**Provider 调用次数为零**——
    * 回放读的是事件账，不是再打一次模型。
@@ -559,29 +560,6 @@ function makeSession(
    * 开跑带走已接受的注入：会话记录那一笔。读到的时候就核一遍它们都还在——另一跑先带走了，
    * 就是 `STORAGE_CONFLICT`，这一跑什么都没派出去。
    */
-  const injectionConsumption = async (
-    carried: readonly { readonly envelope: string }[],
-  ): Promise<StorageCommitInput> => {
-    const current = await deps.store.get({ kind: SESSION_KIND, id: seed.id });
-    const held = readPersisted(current);
-    const pending = held?.injected ?? [];
-    if (carried.some((one) => !pending.some((still) => still.envelope === one.envelope))) {
-      throw createPrologueError("STORAGE_CONFLICT", "Another run consumed this Session's injection; this run was not dispatched.");
-    }
-    const consumed = new Set(carried.map((one) => one.envelope));
-    return {
-      kind: SESSION_KIND,
-      id: seed.id,
-      expectedVersion: current?.version ?? version,
-      metadata: encodeMetadata({
-        ...held,
-        state: held?.state ?? state,
-        runs: held?.runs ?? [...order],
-        injected: pending.filter((one) => !consumed.has(one.envelope)),
-      } satisfies Persisted),
-      secureBody: secureBodyFor(seed.id),
-    };
-  };
 
   const assertActive = (): void => {
     deps.assertMutable?.();
@@ -601,6 +579,10 @@ function makeSession(
     }
   };
 
+  const consumeInjected = async (events: readonly ModelEvent[]): Promise<StorageCommitInput | undefined> => {
+    if (seed.ephemeral) { consumeEphemeralInjections(ephemeralInjected, ephemeralInjectionReceipts, events); return undefined; }
+    return injectionConsumption({ store: deps.store, session: seed.id, secureBody: secureBodyFor(seed.id), events });
+  };
   const queued = new SessionInputQueue(seed, deps, serialize, read, () => Promise.allSettled(pendingCommits.values()), assertActive, assertNotPurged);
   const intent = new SessionIntent(seed, deps, assertActive, commitPersisted);
   const annotations = new SessionAnnotations(seed, deps, assertNotPurged, knowsRun, commitPersisted);
@@ -653,7 +635,8 @@ function makeSession(
 
     ...queued.surface,
 
-    async startRun(start: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[] }): Promise<Run> {
+    async startRun(start: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[]; readonly injections?: readonly string[] }): Promise<Run> {
+      const injectionIds = options?.injections === undefined ? undefined : new Set(options.injections);
       const stillCurrent = deps.lifecycle.capture(ref);
       const parked = deps.parkedCheck?.(seed.id);
       if (parked !== undefined) await parked;
@@ -668,14 +651,9 @@ function makeSession(
             assertAssembled(deps.assembled, "agent", "Running an Agent over a project");
             assertAssembled(deps.assembled, "workspace", "Reading a project");
           }
-          /*
-           * 把已接受的注入放到这一轮**最前面**，而且标成 `cross-session`
-           * 那一类的数据——从别的会话来的字排在指令之后、不以指令身份进模型。
-           *
-           * 带走就清掉：注入是**一次性**进下一轮，不是每一轮都重放一遍。
-           */
-          // 先读取，预检和开始记录成功后才消费；失败不能把已接受报告清掉。
-          const carried = await readInjected();
+          // 只消费装配根实际打包的注入快照；准备中后到的条目留给模型边界。
+          // 预检与开始记录成功后才消费；跨会话内容始终是数据，不是人的指令。
+          const carried = (await readInjected()).filter(one => injectionIds === undefined || injectionIds.has(one.envelope));
           // 显式盖默认。合出来的那份和调用方直接写全一样，下面走同一条预检。
           const defaults = deps.modelParamDefaults?.(seed.id);
           const withDefaults: StartRunInput =
@@ -761,7 +739,7 @@ function makeSession(
              * 什么都没派出去。崩在开始记录与带走之间：盘上是一跑未结束的、输入仍排着；收口时它们留在队列里。
              */
             try {
-              const consume = carried.length > 0 ? await injectionConsumption(carried) : undefined;
+              const consume = carried.length > 0 ? await injectionConsumption({ store: deps.store, session: seed.id, secureBody: secureBodyFor(seed.id), carried }) : undefined;
               const book = took === undefined ? undefined : await queued.readInputs();
               const retaken = book === undefined ? undefined : takeQueued(book.records, carryIds, runRef.id, startedAtMs, queued.inputLimits);
               const commits: StorageCommitInput[] = [
@@ -795,7 +773,9 @@ function makeSession(
             usage: deps.usage,
             // 逐条事件现读，所以给的是取值的方法，不是开跑时的那个值。
             privacy: () => annotations.privacy,
-            ...sessionRunJournal({ seed, runRef, deps, serialize, pendingCommits, progressCommits, recordTerminal, isPurged: () => state === "purged" }),
+            ...sessionRunJournal({ seed, runRef, deps, serialize, pendingCommits, progressCommits, recordTerminal, isPurged: () => state === "purged",
+              consumeInjected,
+            }),
             ...(drive === undefined ? {} : { drive }),
           });
           deps.track(run, { session: seed.id, startedAtMs });

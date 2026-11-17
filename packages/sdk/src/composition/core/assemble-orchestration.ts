@@ -1,3 +1,4 @@
+import { subagentReportKey } from "../../orchestration/core/index.js";
 /**
  * **编排那一侧：子任务、会话簿记、投递与等待。**
  *
@@ -491,7 +492,7 @@ export function assembleDeliveryAndWaits(
       const out: { key: string; text: string; from: ExactRef<"session"> }[] = [];
       for (const child of subagentRegistry.list().filter((one) => runs.has(one.run.id))) {
         const report = await (subagentRegistry.settledOf(child.ref) ?? Promise.resolve(subagentRegistry.reportOf(child.ref)));
-        if (report !== undefined) out.push({ key: `subagent-report:${child.ref.id}`, text: describeSubagentReport(child, report), from: child.session });
+        if (report !== undefined) out.push({ key: subagentReportKey(child), text: describeSubagentReport(child, report), from: child.session });
       }
       return out;
     },

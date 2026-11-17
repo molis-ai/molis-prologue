@@ -8,6 +8,7 @@
 
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { AgentCollaboration, RunBinding, SubagentRegistry, TaskBoardStore, TaskNode, WaitCondition, WaitRegistry } from "../../orchestration/core/index.js";
+import { subagentReportKey } from "../../orchestration/core/index.js";
 
 /**
  * 板与节点编号的长度上限，和图自己的节点编号上限同一量级。
@@ -275,7 +276,7 @@ export async function armBackgroundWake(input: {
   for (const child of input.subagents.list()) {
     if (on.length >= input.limits.maxConditions) break;
     // Still going, or dispatched by this run and ended with it never told: either is something the step has yet to hear of.
-    const untold = child.parentRun.id === input.run.id && !input.reminded.has(child.ref.id);
+    const untold = child.parentRun.id === input.run.id && !input.reminded.has(subagentReportKey(child));
     if ((child.state !== "running" && !untold) || child.parentSession.id !== session.id) continue;
     const from = boards.attemptOf(child.parentRun);
     if (from?.board.id !== binding.board || from.node !== binding.node || from.generation !== binding.generation) continue;

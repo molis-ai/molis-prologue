@@ -54,6 +54,10 @@ const open = () => createRuntime({ app: { appId: 'quality.consumer', appVersion:
 let runtime;
 try {
   runtime = await open();
+  const childCommand = { command: 'installed-child-followup', key: 'same-original-request' };
+  assert.deepEqual(await runtime.inspectIdempotent(childCommand), { state: 'absent' });
+  await runtime.idempotent({ ...childCommand, fingerprint: 'same-input' }, async () => undefined);
+  assert.deepEqual(await runtime.inspectIdempotent(childCommand), { state: 'completed', value: undefined });
   runtime.collections.register({ id: 'notes', shapeVersion: 1, sensitivity: 'header-only' });
   const notes = runtime.collections.open('notes');
   await assert.rejects(notes.create({ id: 'bad', header: { profile: [{ apiKey: 'synthetic' }] } }), { code: 'APPDATA_HEADER_UNSAFE' });

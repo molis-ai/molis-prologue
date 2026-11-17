@@ -5,6 +5,8 @@ import {
   finishedStep,
   passSteps,
   type SubagentHandle,
+  type SubagentControls,
+  type SubagentAuthority,
   type SubagentReport
 } from "../../orchestration/core/index.js";
 import { type Session } from "../../session/core/index.js";
@@ -12,11 +14,27 @@ import type { Runtime } from "./runtime.js";
 import type { subagentDispatcher } from './subagent-dispatch.js';
 import { subagentReportStateFromEvent } from "./subagent-recovery.js";
 type DispatchDeps = Parameters<typeof subagentDispatcher>[0];
+
+/** Both the initial dispatch and continuation use the same input owner and source attestation. */
+export function childControls(started: Awaited<ReturnType<Runtime["startAgentRun"]>>, settled: Promise<SubagentReport>, authority?: () => SubagentAuthority,
+  onInput?: (child: SubagentHandle, inputId: string) => Promise<void> | undefined): SubagentControls {
+  return {
+    settled, ...(authority === undefined ? {} : { authority }),
+    cancel: () => started.run.cancel(),
+    steer: (text, interrupt) => started.control.steer({ text, interrupt, source: "peer" }),
+    send: async (message, child) => {
+      const receipt = await started.control.steer({ ...message, source: message.original === undefined ? "person" : "app" });
+      await onInput?.(child, receipt.steerId);
+      return { inputId: receipt.steerId, replayed: receipt.replayed };
+    },
+  };
+}
 /** Single terminal subscription: bounded report, uncertainty, step handback and settlement. */
 export function attachChildReport(input: {
   readonly child: Session; readonly childRun: Awaited<ReturnType<Runtime['startAgentRun']>>; readonly parentSession: ExactRef<'session'>;
-  readonly plan: ReturnType<SubagentPlacement['planStep']>; readonly step: { node: string };
+  readonly plan: ReturnType<SubagentPlacement['planStep']>; readonly step: { node: string; generation: number };
   readonly summaryChars: number; readonly childKey: string; readonly settleReport: (report: SubagentReport) => void;
+  readonly onHandback: (generation: number) => void;
   readonly deps: Pick<DispatchDeps, 'subagents' | 'registry' | 'fireSubagent' | 'descendantNeedsReconcile' | 'notifyParentUncertain'>;
 }): void {
   const { child, childRun, parentSession, plan, step, summaryChars, childKey, settleReport, deps } = input;
@@ -77,9 +95,13 @@ export function attachChildReport(input: {
       boards: plan.boards,
       ref: plan.ref,
       ids: [step.node],
+      scope: { node: step.node, generation: step.generation },
       to: () => owner,
       note: `subagent "${childKey}" ended (${state}) without finishing this step; it is back with the one that dispatched it`,
       mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.ref.id,
+      passed: (_id, _from, committed) => {
+        if (owner.id === parentSession.id) input.onHandback(committed.generation);
+      },
     }).catch(() => undefined).then(() => settleReport(report));
   });
 
@@ -118,7 +140,7 @@ export function announceChild(input: {
         ...(handle.workspace === undefined ? {} : { workspace: handle.workspace.id }),
       });
       // 结果自己回到父亲手上。**读登记表上那一份把手**——让出的标记在它上面。
-      deps.onChildSettled?.(registry.get(handle.ref) ?? handle, report);
+      deps.onChildSettled?.(handle, report);
     },
     () => undefined,
   );

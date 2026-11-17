@@ -8,6 +8,7 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { assertClockAdvanced, mintRef } from "../../kernel/core/index.js";
 import { openSession, listUnfinishedRuns } from "../../session/core/index.js";
 import { recoverSubagents } from "./subagent-recovery.js";
+import { recoverSubagentMessages } from "./subagent-message-recovery.js";
 import { recoverAttempts } from "./attempt-recovery.js";
 
 /**
@@ -17,7 +18,7 @@ import { recoverAttempts } from "./attempt-recovery.js";
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentLineage" | "waits" | "continuations" | "checkLane" | "parkedRuns">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentLineage" | "knownSessions" | "waits" | "continuations" | "checkLane" | "parkedRuns">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
     boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
@@ -100,6 +101,7 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     noteDepth: (sessionId, depth) => scope.subagentLineage.set(sessionId, depth),
   });
   subagentRegistry.refreshCurrentProjection();
+  await recoverSubagentMessages(scope);
   // 板上没收场的尝试在这里关账：Run 不会复活，所以不留永远 `running` 的尝试（节点怎么走由人或 App 裁定）。
   await recoverAttempts({ boards, unfinishedRunIds, parkedRunIds: new Set(parkedRuns.byRun.keys()), nowMs: await clockMs(), ledgerFailures });
   // Continuations claimed when the process went: one whose run was bound is started, the rest go back to eligible (only the

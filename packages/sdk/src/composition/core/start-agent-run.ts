@@ -1,3 +1,4 @@
+import { watchSubagentAuthority } from "./subagent-authority.js";
 /**
  * **开始一次 Agent 运行。**
  *
@@ -193,7 +194,9 @@ async function gatherMaterial(input: {
 export async function runtimeStartAgentRun(
   scope: Parameters<typeof startAgentRunHere>[0],
   startInput: Parameters<Runtime["startAgentRun"]>[0],
+  assertCurrent?: () => void,
 ) {
+  assertCurrent?.();
   // These two choices belong to the public call, including waits before ordinary admission.
   const { history, readOpening } = startInput;
   // A session whose run is parked on a question starts nothing until that question is answered: refused before any write.
@@ -208,15 +211,14 @@ export async function runtimeStartAgentRun(
     return await startAgentRunHere(scope, { ...currentInput,
       ...(history === undefined ? {} : { history }),
       ...(readOpening === undefined ? {} : { readOpening }),
-    }, claimed?.revision);
+    }, claimed?.revision, assertCurrent);
   } catch (error) {
     if (claimed?.own === true && at !== undefined) await scope.continuations.abandonAtStart({ binding: at, revision: claimed.revision }).catch(() => undefined);
     throw error;
   }
 }
 
-async function startAgentRunHere(
-  scope: Pick<
+type AgentStartScope = Pick<
     RuntimeScope,
     | "runtime"
     | "domainId"
@@ -260,6 +262,7 @@ async function startAgentRunHere(
     | "subagentRegistry"
     | "knownSessions"
     | "liveRuns"
+    | "startingSessions"
     | "recoveringSessions"
     | "parkedRuns"
     | "boards"
@@ -282,10 +285,14 @@ async function startAgentRunHere(
     | "sharedSystemToolDeps"
     | "buildInvoker"
     | "makeMutator"
-  >,
+  >;
+
+async function startAgentRunHere(
+  scope: AgentStartScope,
   startInput: Parameters<Runtime["startAgentRun"]>[0],
   /** When this run is its step's continuation: the revision of the claim it starts under. */
   continuing: number | undefined,
+  assertCurrent?: () => void,
 ) {
   let launchedRun: AgentLaunch["run"] | undefined;
   let packedStart: AgentLaunch["packed"] | undefined;
@@ -303,6 +310,7 @@ async function startAgentRunHere(
     },
   };
   const runCells: RunCells = {
+    ...(assertCurrent === undefined ? {} : { assertCurrent }),
     currentRunId: undefined,
     get character() {
       if (currentCharacter === undefined) throw createPrologueError("RUNTIME_NOT_READY", "The Agent character is not frozen yet.");
@@ -420,7 +428,8 @@ async function startAgentRunHere(
    * （开场事件），而循环发给模型的是这里打的包——不进包的话，接受了
    * 的信在账上有、模型眼前没有。带走仍由 Session 在开跑那一刻清掉。
    */
-  const injected = (await session.pendingInjections()).map((one) => ({
+  const injectedSnapshot = await session.pendingInjections();
+  const injected = injectedSnapshot.map((one) => ({
     origin: `injected:${one.from.id}`,
     text: one.text,
   }));
@@ -622,10 +631,11 @@ async function startAgentRunHere(
   }
   let run: Awaited<ReturnType<typeof session.startRun>>;
   try {
+    assertCurrent?.();
     run = await session.startRun(
       { ...packed, messages: history === "session" ? promptMessages.filter((message) => message.role === "user") : promptMessages },
       (ctx) => driveAgentRun(scope, launch, runCells, ctx),
-      carried.length < 1 ? undefined : { carry: carried.map((one) => one.inputId) },
+      { carry: carried.map((one) => one.inputId), injections: injectedSnapshot.map(one => one.envelope.id) },
     );
   } catch (error) {
     // Run 没起来：这次尝试明确是被拒了，不留一条永远 `dispatching` 的。
@@ -647,6 +657,7 @@ async function startAgentRunHere(
     throw error;
   }
   launchedRun = run;
+  if (assertCurrent !== undefined) await watchSubagentAuthority(scope.boards, run, assertCurrent);
   if (runCells.collaboration !== undefined) {
     const binding = runCells.collaboration.binding;
     const started = run;

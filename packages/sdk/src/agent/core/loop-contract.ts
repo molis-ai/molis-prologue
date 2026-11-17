@@ -126,6 +126,8 @@ export interface AgentLoopInput {
     readonly opening: readonly AgentOpeningMessage[];
     /** Runtime-owned authorized data, drained once at the next model boundary. */
     readonly takeMemory?: () => readonly AgentOpeningMessage[];
+    /** Accepted child updates, committed to this Run before they enter the next model request. */
+    readonly receiveInjections?: () => Promise<readonly AgentOpeningMessage[]>;
     /**
      * 上一次真的送上线的那份前缀指纹。压缩产出的 `CompactionReceipt`
      * `.previousFingerprint` 就该喂到这里——**否则「前缀变了」这件事

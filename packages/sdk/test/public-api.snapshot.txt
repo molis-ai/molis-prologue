@@ -490,6 +490,7 @@ HttpServerSpec
 HumanPrincipal
 Hunk
 HUNK_CONTEXT
+IdempotentInspection
 IdempotentOutcome
 IgnoreRules
 ImageAdapter
@@ -1176,9 +1177,11 @@ StoredMemory
 StoredTask
 StructuredMode
 StructuredRequest
+SubagentAuthority
 SubagentConcurrentSlot
 SubagentControls
 SubagentHandle
+SubagentInputReceipt
 SubagentLimits
 SubagentParentIdentity
 SubagentRegistry
@@ -1187,8 +1190,10 @@ SubagentRequest
 SubagentRunOptions
 SubagentStartedObserver
 SubagentState
+SubagentTarget
 SubagentTerminalState
 SubagentTracker
+SubagentUserMessage
 SubagentWorkspaceBinding
 SubagentWorkspaceGrant
 SubResult
@@ -1655,6 +1660,7 @@ export interface AgentLoopInput {
         };
         readonly opening: readonly AgentOpeningMessage[];
         readonly takeMemory?: () => readonly AgentOpeningMessage[];
+        readonly receiveInjections?: () => Promise<readonly AgentOpeningMessage[]>;
         readonly previousFingerprint?: string;
     };
     readonly work: {
@@ -2814,9 +2820,11 @@ export interface Runtime {
     readonly subagents: {
         list(): readonly SubagentHandle[];
         get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
+        send(input: SubagentTarget & SubagentUserMessage): Promise<SubagentInputReceipt>;
         cancel(ref: ExactRef<"subagent">): Promise<void>;
         continue(input: {
             readonly child: ExactRef<"subagent">;
+            readonly expected?: Omit<SubagentTarget, "child">;
             readonly start: StartRunInput;
             readonly agent: AgentStartInput;
             readonly history?: "session";
@@ -2974,6 +2982,10 @@ export interface Runtime {
         readonly key: string;
         readonly fingerprint: string;
     }, run: () => Promise<T>): Promise<IdempotentOutcome<T>>;
+    inspectIdempotent<T>(input: {
+        readonly command: string;
+        readonly key: string;
+    }): Promise<IdempotentInspection<T>>;
     readClock(): Promise<ClockReading>;
     readonly credentials: {
         write(input: CredentialWriteInput): Promise<CredentialSnapshot>;
@@ -4472,13 +4484,7 @@ export interface TableShape {
 }
 
 delivery/core/envelope.d.ts :: createDeliveryBox
-export declare function createDeliveryBox(input: {
-    readonly newId: () => string;
-    readonly canReceive: (session: ExactRef<"session">) => boolean;
-    readonly admitScope?: (request: EnvelopeInput, original: (ref: ExactRef<"envelope">) => Envelope | undefined) => void;
-    readonly limits?: DeliveryLimits;
-    readonly store?: EnvelopeRowStore;
-}): DeliveryBox;
+export declare function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox;
 
 delivery/core/envelope.d.ts :: DEFAULT_DELIVERY_LIMITS
 DEFAULT_DELIVERY_LIMITS: DeliveryLimits
@@ -4486,6 +4492,7 @@ DEFAULT_DELIVERY_LIMITS: DeliveryLimits
 delivery/core/envelope.d.ts :: DeliveryBox
 export interface DeliveryBox {
     send(input: EnvelopeInput, nowMs: number): Envelope;
+    receiveInjection(input: Omit<EnvelopeInput, "kind">, nowMs: number): Envelope;
     markDelivered(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail): Envelope;
     respond(ref: ExactRef<"envelope">, accepted: boolean, nowMs: number, detail?: EnvelopeDetail): Envelope;
     complete(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail): Envelope;
@@ -4503,6 +4510,15 @@ export interface DeliveryBox {
     subscribe(listener: (event: EnvelopeEvent) => void): () => void;
     hydrate(): Promise<void>;
     flush(): Promise<void>;
+}
+
+delivery/core/envelope.d.ts :: DeliveryBoxDeps
+interface DeliveryBoxDeps {
+    readonly newId: () => string;
+    readonly canReceive: (session: ExactRef<"session">) => boolean;
+    readonly admitScope?: (request: EnvelopeInput, original: (ref: ExactRef<"envelope">) => Envelope | undefined) => void;
+    readonly limits?: DeliveryLimits;
+    readonly store?: EnvelopeRowStore;
 }
 
 delivery/core/envelope.d.ts :: DeliveryLimits
@@ -9053,6 +9069,7 @@ export type ModelEvent = Readonly<{
     steerId?: string;
     source?: SteerSource;
     original?: InputOriginal;
+    injection?: ExactRef<"envelope">;
     about?: string;
     key?: string;
     carried?: {
@@ -10792,8 +10809,39 @@ export interface ScheduleRun {
     readonly stoppedBecause: "settled" | "budget" | "cancelled";
 }
 
+orchestration/core/subagent-input.d.ts :: SubagentAuthority
+export interface SubagentAuthority {
+    readonly board: ExactRef<"task-board">;
+    readonly node: string;
+    readonly generation: number;
+}
+
+orchestration/core/subagent-input.d.ts :: SubagentInputReceipt
+export interface SubagentInputReceipt {
+    readonly inputId: string;
+    readonly replayed: boolean;
+}
+
+orchestration/core/subagent-input.d.ts :: SubagentTarget
+export interface SubagentTarget {
+    readonly child: ExactRef<"subagent">;
+    readonly parent: {
+        readonly session: ExactRef<"session">;
+        readonly run: ExactRef<"run">;
+    };
+    readonly expectedRun: ExactRef<"run">;
+}
+
+orchestration/core/subagent-input.d.ts :: SubagentUserMessage
+export interface SubagentUserMessage {
+    readonly text: string;
+    readonly key: string;
+    readonly original?: InputOriginal;
+}
+
 orchestration/core/subagent-persistence.d.ts :: StoredSubagent
 export interface StoredSubagent {
+    readonly authority?: import("./subagent-input.js").SubagentAuthority;
     readonly id: string;
     readonly key: string;
     readonly parent: string;
@@ -10918,6 +10966,8 @@ export interface SubagentConcurrentSlot {
 
 orchestration/core/subagent.d.ts :: SubagentControls
 export interface SubagentControls {
+    readonly authority?: () => SubagentAuthority;
+    readonly send?: (input: SubagentUserMessage, child: SubagentHandle) => Promise<SubagentInputReceipt>;
     readonly settled: Promise<SubagentReport>;
     cancel(): Promise<void>;
     steer(text: string, interrupt: boolean): void;
@@ -10939,6 +10989,7 @@ export interface SubagentEnvelope {
 
 orchestration/core/subagent.d.ts :: SubagentHandle
 export interface SubagentHandle {
+    readonly authority?: SubagentAuthority;
     readonly ref: ExactRef<"subagent">;
     readonly key: string;
     readonly parent: string;
@@ -11001,10 +11052,11 @@ export interface SubagentRegistry {
     flush(): Promise<void>;
     list(): readonly SubagentHandle[];
     get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
-    recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls): void;
+    recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls): Promise<void>;
     recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
     settledOf(ref: ExactRef<"subagent">): Promise<SubagentReport> | undefined;
     reportOf(ref: ExactRef<"subagent">): SubagentReport | undefined;
+    send(target: SubagentTarget, input: SubagentUserMessage): Promise<SubagentInputReceipt>;
     cancel(ref: ExactRef<"subagent">): Promise<void>;
     cancelAll(parent?: SubagentParentIdentity): Promise<void>;
     steer(ref: ExactRef<"subagent">, text: string, when: "now" | "next", parent?: SubagentParentIdentity): void;
@@ -12275,6 +12327,16 @@ export interface CapabilityReport {
     readonly effective: readonly HostCapability[];
 }
 
+runtime/core/idempotency.d.ts :: IdempotentInspection
+export type IdempotentInspection<T> = {
+    readonly state: "absent";
+} | {
+    readonly state: "pending";
+} | {
+    readonly state: "completed";
+    readonly value: T;
+};
+
 runtime/core/idempotency.d.ts :: IdempotentOutcome
 export interface IdempotentOutcome<T> {
     readonly value: T;
@@ -13404,6 +13466,7 @@ export interface Session extends SessionInputs {
     readonly ephemeral: boolean;
     startRun(input: StartRunInput, drive?: RunDriver, options?: {
         readonly carry?: readonly string[];
+        readonly injections?: readonly string[];
     }): Promise<Run>;
     replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
     readRunProgress(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;

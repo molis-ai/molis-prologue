@@ -22,6 +22,8 @@
 
 ## 可配与可换
 
+`recipe.receiveInjections` 是装配根在模型边界交来已获准的子任务更新的窄口；原 Session/Run 先提交消费，再按 peer 数据进入历史，不能经有裁剪预算的提醒器提前确认。执行后端可替换，但不能伪造消费回执或把跨会话数据当成人的指令。
+
 - **槽（可换执行逻辑）：** `agent-loop`——一轮怎么编排：轮次、观察屏障、停止转向；`guardrail`——**放不放行**这一段输入/输出（合同在 `core/guardrail.ts`）。
   - **可用性：** `agent-loop` ✅ 已建（`slots["agent-loop"].impl` 收一份 `AgentLoop`）；`guardrail` ✅ 已建（`slots.guardrail.impl` 收一组 `Guardrail`）。**SDK 不内置任何一条具体规则**——内置规则会变成产品判断，所以没挂就照实报 `unavailable`，而不是给一条「默认放行」的假护栏。入参分五组之后它才当得了合同——平铺二十个字段时读的人分不出哪几个是配方、哪几个是内部接线。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `config.agent.maxTurns`（默认 8）；`config.agent.sleep.maxMs`（一次自节奏休眠最长多久，默认 10 分钟）。模式名单 `KNOWN_MODE_NAMES` 是闭集。

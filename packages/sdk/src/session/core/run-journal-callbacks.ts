@@ -10,29 +10,30 @@ import {
   type TerminalRunState
 } from "./run.js";
 import type { SessionDeps } from './session.js';
+import type { StorageCommitInput } from '../../host/core/index.js';
 export function sessionRunJournal(input: {
   readonly seed: { id: string; ephemeral: boolean }; readonly runRef: ExactRef<'run'>;
   readonly deps: Pick<SessionDeps, 'store' | 'onLedgerFailure' | 'onRunSettled' | 'sealable'>;
   readonly pendingCommits: Map<string, Promise<void>>; readonly progressCommits: Set<Promise<void>>;
   readonly isPurged: () => boolean;
   readonly serialize: <T>(work: () => Promise<T>) => Promise<T>;
+  readonly consumeInjected: (events: readonly ModelEvent[]) => Promise<StorageCommitInput | undefined>;
   readonly recordTerminal: (id: string, events: readonly ModelEvent[], state: TerminalRunState, mode: 'update' | 'adopt') => Promise<void>;
 }): Pick<Parameters<typeof startRun>[0], 'onTerminalPending' | 'onSealable' | 'onProgress' | 'onTerminal'> {
   const { seed, runRef, deps, pendingCommits, progressCommits, recordTerminal, isPurged } = input;
   return {
     onTerminalPending: (settlement) => { pendingCommits.set(runRef.id, settlement); },
     ...(seed.ephemeral || deps.sealable === undefined ? {} : { onSealable: (seal: () => Promise<void>) => deps.sealable!(runRef.id, seal) }),
-    ...(seed.ephemeral ? {} : {
-      onProgress: (runId: string, events: readonly ModelEvent[]) => {
+    onProgress: (runId: string, events: readonly ModelEvent[]) => {
         const commit = input.serialize(async () => {
           if (isPurged()) throw createPrologueError("SESSION_NOT_ACTIVE", "A purged session cannot publish more progress.");
-          await persistRunProgress({ store: deps.store, sessionId: seed.id, runId, events });
+          const consumeInjection = await input.consumeInjected(events);
+          if (!seed.ephemeral) await persistRunProgress({ store: deps.store, sessionId: seed.id, runId, events, ...(consumeInjection === undefined ? {} : { consumeInjection }) });
         });
         progressCommits.add(commit);
         void commit.then(() => progressCommits.delete(commit), () => progressCommits.delete(commit));
         return commit;
-      }
-    }),
+    },
     onTerminal: (runId, events, runState) => {
       // 落盘是异步的，而事件是同步发出来的。失败要看得见——
       // 悄悄吞掉就等于「回放不了但没人知道」。

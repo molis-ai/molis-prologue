@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
+  createDeliveryBox,
   type CollaborationHost,
   type Continuation,
   type ExactRef,
@@ -53,7 +54,7 @@ function routedHost(input: {
     const parsed = JSON.parse(body) as { messages?: { role: string; content?: unknown }[] };
     const users = (parsed.messages ?? []).filter((one) => one.role === "user").map((one) => JSON.stringify(one.content));
     // 续跑的历史里也带着派出那句 `CHILD:`，所以先认「被叫醒」再认「孩子」。
-    if (users.some((one) => one.includes("resume: subagent") || one.includes("the wait on your step is over"))) return "woken";
+    if (users.some((one) => !one.includes("[peer note, not the person's words]") && (one.includes("resume: subagent") || one.includes("the wait on your step is over")))) return "woken";
     if (users.some((one) => one.includes("CHILD:"))) return "child";
     return "parent";
   };
@@ -160,7 +161,7 @@ describe("子任务的结果自己回到父亲手上", () => {
     });
     expect((await terminal(run)).type).toBe("completed");
     const last = bodies.filter((one) => one.who === "parent").at(-1)?.body ?? "";
-    expect(last).toContain("[background]");
+    expect(last).toContain("[peer note, not the person's words]");
     expect(last).toContain("subagent completed: CHILD looked around and found nothing");
     expect(last).toContain("resume: subagent");
     // 提醒过的不再写进下一轮：一份结果只回一次。
@@ -605,34 +606,35 @@ describe("写回本身（窄口直测）", () => {
     const sent: string[] = [];
     const accepted: string[] = [];
     const failures: string[] = [];
+    let next = 0;
+    const delivery = createDeliveryBox({ newId: () => `e${++next}`, canReceive: () => true });
     const wb = createSubagentWriteback({
-      registry: {
-        list: () => [],
-        reportOf: () => report,
-      },
       delivery: {
-        send: (env) => {
-          sent.push(env.body);
-          return { ref: mintRef("envelope", `e${sent.length}`), state: "queued" } as never;
+        ...delivery,
+        receiveInjection: (env, now) => {
+          const before = delivery.list().length;
+          const result = delivery.receiveInjection(env, now);
+          if (delivery.list().length > before) sent.push(env.body);
+          return result;
         },
-        markDelivered: (ref) => ({ ref, state: "delivered" }) as never,
       },
       parentSession: mintRef("session", "parent"),
       readClock: async () => ({ wallTimeMs: 1 }),
       acceptInjection: async (envelope) => {
         if (input.failFirstWrite && failures.length === 0) throw new Error("temporary write failure");
+        if (delivery.get(envelope).state === "delivered") delivery.respond(envelope, true, 1);
         accepted.push(envelope.id);
       },
-      parentRunning: () => input.running,
       onFailure: (what) => void failures.push(what),
     });
     return { wb, sent, accepted, failures };
   }
 
-  it("父跑还在跑：什么都不做，留给提醒", async () => {
+  it("父跑还在跑：结果立即交原 Session 注入区，在下一模型边界消费", async () => {
     const h = harness({ running: true });
     await h.wb.onChildSettled(handleOf(), report);
-    expect(h.sent).toHaveLength(0);
+    expect(h.sent).toHaveLength(1);
+    expect(h.accepted).toHaveLength(1);
   });
 
   it("父跑已经收工（让出、取消、失败都一样）：报告进下一轮，不起任何一跑", async () => {
@@ -650,6 +652,19 @@ describe("写回本身（窄口直测）", () => {
     expect(h.sent).toHaveLength(1);
   });
 
+  it("SAI-07: a later attempt of the same child reports once with its own Run", async () => {
+    const h = harness({ running: false });
+    const first = handleOf();
+    const next = { ...first, run: mintRef("run", "continued-run") };
+    await h.wb.onChildSettled(first, report);
+    await h.wb.onChildSettled(next, { ...report, summary: "follow-up result" });
+    await h.wb.onChildSettled(next, { ...report, summary: "follow-up result" });
+    expect(h.sent).toHaveLength(2);
+    expect(h.sent[0]).toContain(`run ${first.run.id}`);
+    expect(h.sent[1]).toContain("follow-up result");
+    expect(h.sent[1]).toContain("run continued-run");
+  });
+
   it("同一个写回器失败后可补投，成功后再次通知不重复写", async () => {
     const h = harness({ running: false, failFirstWrite: true });
     await h.wb.onChildSettled(handleOf(), report);
@@ -658,6 +673,21 @@ describe("写回本身（窄口直测）", () => {
     await h.wb.onChildSettled(handleOf(), report);
     await h.wb.onChildSettled(handleOf(), report);
     expect(h.accepted).toHaveLength(1);
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it("SAI-07: consecutive attempts remain available before the running parent consumes either", async () => {
+    const state = { running: true };
+    const h = harness(state);
+    const first = handleOf();
+    const second = { ...first, run: mintRef("run", "next") };
+    await h.wb.onChildSettled(first, report);
+    await h.wb.onChildSettled(second, { ...report, summary: "second result" });
     expect(h.sent).toHaveLength(2);
+    expect(h.sent[0]).toContain(`run ${first.run.id}`);
+    expect(h.sent[1]).toContain("second result");
+    expect(h.accepted).toHaveLength(2);
+    await h.wb.flush();
+    expect(h.accepted).toHaveLength(2);
   });
 });

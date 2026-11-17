@@ -57,6 +57,7 @@ const payloads = {
   prompt: fields({ role: oneOf("system", "user"), text, atMs: number }, {
     steerId: text, source: oneOf("person", "app", "peer"), about: text, key: text, acceptedAtMs: number,
     carried: fields({}, { from: text }),
+    injection: ref("envelope"),
   }),
   "text-delta": fields({ text }),
   "reasoning-delta": fields({ text }),
@@ -121,5 +122,6 @@ export function isModelEvent(value: unknown): value is ModelEvent {
   if (!object(value) || typeof value.type !== "string" || !Object.hasOwn(payloads, value.type)) return false;
   if (value.type === "prompt" && value.original !== undefined &&
     (value.role !== "user" || typeof value.steerId !== "string" || value.steerId.length === 0 || !validInputOriginal(value.original, value.source))) return false;
+  if (value.type === "prompt" && value.injection !== undefined && (value.role !== "user" || value.source !== "peer")) return false;
   return payloads[value.type as ModelEvent["type"]](value);
 }

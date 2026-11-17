@@ -99,7 +99,8 @@ function userTaskTexts(body: string): readonly string[] {
         }
       }
     }
-    return texts;
+    // Peer reports now arrive through the same Session context channel; they do not identify the requester.
+    return texts.filter(text => !text.startsWith("[peer note, not the person's words]"));
   } catch {
     return [];
   }

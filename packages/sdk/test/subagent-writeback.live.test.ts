@@ -60,7 +60,7 @@ function scriptedNodeHost(
   const classify = (body: string): Who => {
     const parsed = JSON.parse(body) as { messages?: { role: string; content?: unknown }[] };
     const users = (parsed.messages ?? []).filter((one) => one.role === "user").map((one) => JSON.stringify(one.content));
-    if (users.some((one) => one.includes("resume: subagent"))) return "woken";
+    if (users.some((one) => !one.includes("[peer note, not the person's words]") && one.includes("resume: subagent"))) return "woken";
     if (users.some((one) => one.includes("CHILD:"))) return "child";
     return "parent";
   };

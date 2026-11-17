@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -44,6 +46,18 @@ describe("打出来的包能被消费", () => {
       rmSync(consumer, { recursive: true, force: true });
     }
   });
+
+  it("SAI-03/05/07/10/15: installed public package preserves child input, continuation and original receipts", () => {
+    const installed = join(consumer, "child-input");
+    mkdirSync(installed);
+    execFileSync("pnpm", ["pack", "--pack-destination", installed], { cwd: PACKAGE_ROOT, stdio: "pipe" });
+    const archive = readdirSync(installed).find(name => name.endsWith(".tgz"))!;
+    writeFileSync(join(installed, "package.json"), JSON.stringify({ private: true, type: "module", dependencies: { "@prologue/sdk": `file:./${archive}` } }));
+    execFileSync("pnpm", ["install", "--offline", "--ignore-scripts"], { cwd: installed, stdio: "pipe" });
+    copyFileSync(join(PACKAGE_ROOT, "test/fixtures/subagent-consumer.mjs"), join(installed, "consumer.mjs"));
+    const result = execFileSync(process.execPath, ["consumer.mjs"], { cwd: installed, encoding: "utf8", timeout: 20_000 });
+    expect(result).toContain("Installed SDK: exact child input");
+  }, 30_000);
 
   it("在包外面起一个 Runtime、跑一次函数、读回自己的记录", () => {
     // 这个脚本住在包外面的临时目录里，只认 `dist/index.js` 这一个入口。

@@ -18,6 +18,12 @@ export interface IdempotentOutcome<T> {
   readonly replayed: boolean;
 }
 
+/** Read the original command without claiming it or executing its callback. */
+export type IdempotentInspection<T> =
+  | { readonly state: "absent" }
+  | { readonly state: "pending" }
+  | { readonly state: "completed"; readonly value: T };
+
 interface LedgerEntry {
   readonly command?: string;
   readonly key?: string;
@@ -125,4 +131,14 @@ export async function findIdempotent<T>(
     return undefined;
   }
   return completedOutcome(entry) as T;
+}
+
+export async function inspectIdempotent<T>(
+  store: ScopedStorage,
+  input: { readonly command: string; readonly key: string },
+): Promise<IdempotentInspection<T>> {
+  const { entry } = await readEntry(store, input);
+  if (entry === undefined) return { state: "absent" };
+  if (entry.state === "claimed") return { state: "pending" };
+  return { state: "completed", value: entry.outcome as T };
 }

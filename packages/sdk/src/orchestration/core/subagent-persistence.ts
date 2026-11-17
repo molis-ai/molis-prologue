@@ -1,3 +1,4 @@
+import type { SubagentHandle, SubagentReport } from "./subagent.js";
 /**
  * 子任务登记的落盘形状。
  *
@@ -9,6 +10,7 @@
  */
 
 export interface StoredSubagent {
+  readonly authority?: import("./subagent-input.js").SubagentAuthority;
   readonly id: string;
   readonly key: string;
   /** 父亲那一次的幂等键。兼容旧的 `parent` 字段。 */
@@ -76,3 +78,99 @@ export const SUBAGENT_ROW_SHAPE = 1;
  * 存储那一层的「版本」是形状指纹，不是「这条改了几次」。
  */
 export const SUBAGENT_ROW_VERSION = 1;
+
+function storedOf(handle: SubagentHandle, report?: SubagentReport): StoredSubagent {
+  const persisted: StoredSubagent["state"] =
+    report !== undefined
+      ? report.state
+      : handle.state === "completed" || handle.state === "failed" || handle.state === "cancelled"
+        ? handle.state
+        : "running";
+  return {
+    id: handle.ref.id,
+    key: handle.key,
+    parent: handle.parent,
+    parentSessionId: handle.parentSession.id,
+    parentSessionRevision: handle.parentSession.revision,
+    parentRunId: handle.parentRun.id,
+    parentRunRevision: handle.parentRun.revision,
+    sessionId: handle.session.id,
+    sessionRevision: handle.session.revision,
+    runId: handle.run.id,
+    runRevision: handle.run.revision,
+    ...(handle.character === undefined
+      ? {}
+      : {
+          characterId: handle.character.id,
+          characterRevision: handle.character.revision,
+        }),
+    ...(handle.tools === undefined ? {} : { tools: [...handle.tools] }),
+    ...(handle.root === undefined
+      ? {}
+      : { rootId: handle.root.id, rootRevision: handle.root.revision }),
+    ...(handle.attempts === undefined ? {} : { attempts: handle.attempts.map((one) => ({ id: one.id, revision: one.revision })) }),
+    ...(handle.envelope === undefined ? {} : { envelope: handle.envelope }),
+    ...(handle.authority === undefined ? {} : { authority: handle.authority }),
+    ...(handle.workspace === undefined
+      ? {}
+      : {
+          workspaceId: handle.workspace.id,
+          workspaceRootId: handle.workspace.rootRef.id,
+          workspaceRootRevision: handle.workspace.rootRef.revision,
+        }),
+    startedAtMs: handle.startedAtMs,
+    state: persisted,
+  };
+}
+
+
+interface PersistedEntry {
+  readonly handle: SubagentHandle;
+  readonly report: SubagentReport | undefined;
+  readonly durable: boolean;
+  readonly abandoned: boolean;
+  persistTail: Promise<void>;
+}
+
+/** Serialize each row's writes, expose admission failures, and drain all queued writes at shutdown. */
+export function createSubagentPersistence(input: { readonly store?: SubagentRowStore; readonly onPersistFailure?: (error: unknown) => void }) {
+  const scope = { kind: "global" } as const;
+  const pendingWrites: Promise<void>[] = [];
+  const rememberWrite = (work: Promise<void>): Promise<void> => {
+    const tracked = work.catch((error: unknown) => {
+      input.onPersistFailure?.(error);
+      throw error;
+    });
+    pendingWrites.push(tracked.then(() => undefined, () => undefined));
+    return tracked;
+  };
+
+  const save = async (entry: PersistedEntry): Promise<void> => {
+    if (input.store === undefined) {
+      return;
+    }
+    await input.store.put({
+      scope,
+      id: entry.handle.ref.id,
+      version: SUBAGENT_ROW_VERSION,
+      shape: SUBAGENT_ROW_SHAPE,
+      value: storedOf(entry.handle, entry.report),
+    });
+  };
+
+  const queueSave = (entry: PersistedEntry): Promise<void> => {
+    const write = entry.persistTail.then(async () => {
+      if (entry.abandoned || !entry.durable) {
+        return;
+      }
+      await save(entry);
+    });
+    entry.persistTail = write.then(
+      () => undefined,
+      () => undefined,
+    );
+    return rememberWrite(write);
+  };
+
+  return { queueSave, async flush() { await Promise.all(pendingWrites.splice(0, pendingWrites.length)); } };
+}

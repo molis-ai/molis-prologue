@@ -1,3 +1,4 @@
+import { assertChildInputAuthority } from "./subagent-authority.js";
 /**
  * **开始一次 Agent 运行的接线之一：这一次 Run 的协作者。**
  *
@@ -10,12 +11,11 @@ import { createSubagentTracker } from "../../orchestration/core/index.js";
 import type { SessionPackBinding } from "./session-pack-bindings.js";
 import { type ModelEvent, assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
-import { createPrologueError, mintRef, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
 import { type SteerInput, createAgentControl, createInputHandling, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
-import { createSubagentWriteback } from "./subagent-writeback.js";
-import { acceptSessionInjection } from "./session-injection.js";
+import { subagentWriteback } from "./runtime-subagents.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { runningStepOf } from "./agent-run-collaboration.js";
 
@@ -87,8 +87,8 @@ export function wireRunCollaborators(
   | "dispatchChild"
 > {
   const {
-    runtimeConfig, ledgerFailures, live, systemTools, selectAdapter, fireObserved,
-    subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, effects, delivery,
+    runtimeConfig, live, systemTools, selectAdapter, fireObserved,
+    subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, effects,
     buildInvoker,
   } = scope;
   const {
@@ -126,11 +126,12 @@ export function wireRunCollaborators(
       void runCells.requestRunCancel();
     },
     onSteer: async (steerId, input) => {
-      inputHandling.noteAccepted(steerId);
       const atMs = (await scope.runtime.readClock()).wallTimeMs;
       if (control.shouldStop() || isTerminalRunState(launch.run.state) || !runCells.emitToRun || !runCells.flushRunProgress) {
         throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this steer could be accepted; keep the input for a new run.");
       }
+      assertChildInputAuthority(scope.boards, subagentRegistry, session.ref.id, runCells.currentRunId, runCells.assertCurrent);
+      inputHandling.noteAccepted(steerId);
       runCells.emitToRun(acceptedSteerPrompt(steerId, input, atMs));
       await runCells.flushRunProgress();
     },
@@ -249,27 +250,7 @@ export function wireRunCollaborators(
    * 收工了就进 Session 下一轮。父亲那一步要不要接着干只由它的等待与
    * 接续决定。它只组合已有主人，见 `subagent-writeback.ts`。
    */
-  const writeback = createSubagentWriteback({
-    registry: subagentRegistry,
-    delivery,
-    parentSession: session.ref,
-    readClock: () => scope.runtime.readClock(),
-    acceptInjection: async (envelope) => {
-      // 投递箱记「接受」，再经**这个**父 Session 实例的写入口收下——
-      // 不走 `sessions.open` 另开一份，那会和 Run 收工那笔落盘抢版本。
-      return acceptSessionInjection({ delivery, session, envelope, nowMs: (await scope.runtime.readClock()).wallTimeMs });
-    },
-    // 让出的跑收工时 control 是 completed；取消、失败同样不再在跑。
-    parentRunning: () => control.state !== "completed" && !control.shouldStop(),
-    onFailure: (what, error) => {
-      ledgerFailures.push({
-        seq: ledgerFailures.length + 1,
-        kind: "subagent-writeback-failed",
-        detail: `${what}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
-        ...(isPrologueError(error) ? { code: error.code } : {}),
-      });
-    },
-  });
+  const writeback = subagentWriteback(scope, session.ref, session);
   const runSubagents = createSubagentTracker(
     {
       maxDepth: Math.min(
@@ -355,6 +336,7 @@ export function wireRunCollaborators(
       onChildSettled: (handle, report) => {
         void writeback.onChildSettled(handle, report);
       },
+      onChildInput: (handle, inputId) => writeback.onUserInput(handle, inputId),
       systemTools,
       frozen,
       config,

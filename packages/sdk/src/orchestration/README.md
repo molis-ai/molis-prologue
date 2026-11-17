@@ -14,6 +14,8 @@
 
 ## 可配与可换
 
+可信子输入与继续沿原 Session 输入/Runtime 幂等/投递主人；精确父子、预期 Run、SDK 签发的任务代次及未知结果不重放是硬边界。无新槽或阈值；App 提供已授权用户输入及请求键，终端用户交互仍归 App。见[本片合同](../../../../docs/slices/subagent-user-input.md)。
+
 同步子任务在关系提交后先收口原派出 Effect，再由执行器 afterDispatch 收取原结果；Host 许可不跨越子任务执行与人工等待。子 Run 仍拥有预算、审批和取消，无新阈值或权限。见[同步子任务等待合同](../../../../docs/slices/model-facing-gaps.md)。
 
 App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）：不写接续，等待的终态就是步骤的终态，挂着时步骤上不开跑；用于没有人跑、只由 App 看着的作业。见[了结步骤的等待](../../../../docs/slices/app-wait-ends-step.md)。

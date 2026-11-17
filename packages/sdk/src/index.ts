@@ -140,6 +140,7 @@ export type {
   AssembledModules,
   CapabilityReport,
   IdempotentOutcome,
+  IdempotentInspection,
   RuntimePreset,
 } from "./runtime/api/index.js";
 export type {
@@ -1073,6 +1074,10 @@ export {
 } from "./orchestration/api/index.js";
 export type {
   SubagentControls,
+  SubagentAuthority,
+  SubagentTarget,
+  SubagentUserMessage,
+  SubagentInputReceipt,
   SubagentHandle,
   SubagentParentIdentity,
   SubagentRegistry,

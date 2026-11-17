@@ -12,6 +12,10 @@ export {
   type SubagentState,
   type SubagentTerminalState,
   type SubagentTracker,
+  type SubagentAuthority,
+  type SubagentTarget,
+  type SubagentUserMessage,
+  type SubagentInputReceipt,
 } from "../core/index.js";
 export {
   createGoalRegistry,

@@ -191,6 +191,8 @@ export type ModelEvent =
       source?: SteerSource;
       /** Preserved original for an identified app input; not additional model content. */
       original?: InputOriginal;
+      /** Accepted cross-session injection consumed by this Run's original progress commit. */
+      injection?: ExactRef<"envelope">;
       /** 这一条针对的那条旧输入（例如纠正）。只记在账上，引擎不替 App 解释。 */
       about?: string;
       /** App 交来的幂等键。同键同内容只算一次。 */

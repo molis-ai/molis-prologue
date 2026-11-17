@@ -28,6 +28,9 @@ import type {
   BackgroundRegistry,
   WaitRegistry,
   SubagentHandle,
+  SubagentTarget,
+  SubagentUserMessage,
+  SubagentInputReceipt,
   Heartbeat,
   HeartbeatReceipt,
   LocalQueue,
@@ -100,6 +103,7 @@ import {
   type SlotName,
   type CapabilityReport,
   type IdempotentOutcome,
+  type IdempotentInspection,
   type RuntimePreset,
 } from "../../runtime/core/index.js";
 import type { ModuleConfig } from "./config.js";
@@ -352,14 +356,13 @@ export interface Runtime {
    * 哪次 Run 里派出都只出一个，所以列出来的是全部，按 `parent` 分得出
    * 是哪次 Run 派的。
    *
-   * **给看、给掐，不给发话。** 往一个在跑的子 Agent 里插一句话，那句
-   * 话在事件账上算谁说的？模型转向有明确的发起人（`steer-subagent` 是
-   * 父亲说的），App 插进去的没有——那是插入动作那一册的事，那里有锚点
-   * 和回执。
+   * App 的可信用户输入走 send，绑定精确父子与当前 Run，使用原输入账及回执。
+   * 模型侧 steer-subagent 仍是 peer；普通发送不启动 Run，也不答题或批准。
    */
   readonly subagents: {
     list(): readonly SubagentHandle[];
     get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
+    send(input: SubagentTarget & SubagentUserMessage): Promise<SubagentInputReceipt>;
     /**
      * 掐掉一个。
      *
@@ -378,6 +381,8 @@ export interface Runtime {
      */
     continue(input: {
       readonly child: ExactRef<"subagent">;
+      /** Trusted UI continuation: reject stale parent/attempt/task authority, including after async preparation. */
+      readonly expected?: Omit<SubagentTarget, "child">;
       readonly start: StartRunInput;
       /** The new attempt's ceiling; every dimension is intersected with what the dispatch recorded. */
       readonly agent: AgentStartInput;
@@ -851,6 +856,8 @@ export interface Runtime {
     },
     run: () => Promise<T>,
   ): Promise<IdempotentOutcome<T>>;
+  /** Read the original command: pending is unknown, never permission to execute again. */
+  inspectIdempotent<T>(input: { readonly command: string; readonly key: string }): Promise<IdempotentInspection<T>>;
   /** 领域和 App 问「现在几点」的唯一入口，不直取系统时钟。 */
   readClock(): Promise<ClockReading>;
   readonly credentials: {

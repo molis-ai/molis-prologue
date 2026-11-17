@@ -1,9 +1,8 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ContextInheritance } from "../../session/core/index.js";
+import { requireSubagentTarget, snapshotSubagentHandle, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
 import {
-  SUBAGENT_ROW_SHAPE,
-  SUBAGENT_ROW_VERSION,
-  type StoredSubagent,
+  createSubagentPersistence,
   type SubagentRowStore,
 } from "./subagent-persistence.js";
 
@@ -214,6 +213,7 @@ export interface SubagentEnvelope {
 }
 
 export interface SubagentHandle {
+  readonly authority?: SubagentAuthority;
   readonly ref: ExactRef<"subagent">;
   /**
    * 幂等键。**同一键只出一个。**
@@ -258,6 +258,10 @@ export interface SubagentHandle {
 
 /** 一个子运行的活口：怎么等它、怎么掐它、怎么跟它说话。 */
 export interface SubagentControls {
+  /** Only dispatch/natural handback may issue this scope. */
+  readonly authority?: () => SubagentAuthority;
+  /** Trusted App input, separate from model peer steering. */
+  readonly send?: (input: SubagentUserMessage, child: SubagentHandle) => Promise<SubagentInputReceipt>;
   /** 走到终态时给出这一次的结果。 */
   readonly settled: Promise<SubagentReport>;
   cancel(): Promise<void>;
@@ -418,7 +422,7 @@ export interface SubagentRegistry {
    * 只改登记表这一条：状态回到 running、`run` 指到最新那一跑、`attempts`
    * 追加一项。旧的 Run 与它的结果原样留着——续跑不是覆盖。
    */
-  recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls): void;
+  recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls): Promise<void>;
   /** 续跑那一跑走到终态：记下这一次的结果，登记表回到终态。 */
   recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
   /**
@@ -433,6 +437,7 @@ export interface SubagentRegistry {
   settledOf(ref: ExactRef<"subagent">): Promise<SubagentReport> | undefined;
   /** 已经到手的回报。还没到终态就是 `undefined`——**不编一个**。 */
   reportOf(ref: ExactRef<"subagent">): SubagentReport | undefined;
+  send(target: SubagentTarget, input: SubagentUserMessage): Promise<SubagentInputReceipt>;
   cancel(ref: ExactRef<"subagent">): Promise<void>;
   /**
    * 父亲取消了，**传给还没走到终态的孩子**。
@@ -489,50 +494,6 @@ interface Entry {
   onParentUncertain?: () => void;
 }
 
-const scope = { kind: "global" } as const;
-
-function storedOf(handle: SubagentHandle, report?: SubagentReport): StoredSubagent {
-  const persisted: StoredSubagent["state"] =
-    report !== undefined
-      ? report.state
-      : handle.state === "completed" || handle.state === "failed" || handle.state === "cancelled"
-        ? handle.state
-        : "running";
-  return {
-    id: handle.ref.id,
-    key: handle.key,
-    parent: handle.parent,
-    parentSessionId: handle.parentSession.id,
-    parentSessionRevision: handle.parentSession.revision,
-    parentRunId: handle.parentRun.id,
-    parentRunRevision: handle.parentRun.revision,
-    sessionId: handle.session.id,
-    sessionRevision: handle.session.revision,
-    runId: handle.run.id,
-    runRevision: handle.run.revision,
-    ...(handle.character === undefined
-      ? {}
-      : {
-          characterId: handle.character.id,
-          characterRevision: handle.character.revision,
-        }),
-    ...(handle.tools === undefined ? {} : { tools: [...handle.tools] }),
-    ...(handle.root === undefined
-      ? {}
-      : { rootId: handle.root.id, rootRevision: handle.root.revision }),
-    ...(handle.attempts === undefined ? {} : { attempts: handle.attempts.map((one) => ({ id: one.id, revision: one.revision })) }),
-    ...(handle.envelope === undefined ? {} : { envelope: handle.envelope }),
-    ...(handle.workspace === undefined
-      ? {}
-      : {
-          workspaceId: handle.workspace.id,
-          workspaceRootId: handle.workspace.rootRef.id,
-          workspaceRootRevision: handle.workspace.rootRef.revision,
-        }),
-    startedAtMs: handle.startedAtMs,
-    state: persisted,
-  };
-}
 
 function sameWorkspaceBinding(
   left: SubagentHandle["workspace"],
@@ -610,7 +571,7 @@ export function createSubagentRegistry(input: {
    * 键是真实 root id，不是展示 id 或幂等前缀。
    */
   const occupied = new Map<string, string>();
-  const pendingWrites: Promise<void>[] = [];
+  const { queueSave, flush } = createSubagentPersistence(input);
 
   const releaseOccupied = (workspace: SubagentWorkspaceBinding | undefined, owner: string): void => {
     if (workspace === undefined) {
@@ -740,54 +701,18 @@ export function createSubagentRegistry(input: {
     }
   };
 
-  const rememberWrite = (work: Promise<void>): Promise<void> => {
-    const tracked = work.catch((error: unknown) => {
-      input.onPersistFailure?.(error);
-      throw error;
-    });
-    pendingWrites.push(tracked.then(() => undefined, () => undefined));
-    return tracked;
-  };
-
-  const save = async (entry: Entry): Promise<void> => {
-    if (input.store === undefined) {
-      return;
-    }
-    await input.store.put({
-      scope,
-      id: entry.handle.ref.id,
-      version: SUBAGENT_ROW_VERSION,
-      shape: SUBAGENT_ROW_SHAPE,
-      value: storedOf(entry.handle, entry.report),
-    });
-  };
-
-  const queueSave = (entry: Entry): Promise<void> => {
-    const write = entry.persistTail.then(async () => {
-      if (entry.abandoned || !entry.durable) {
-        return;
-      }
-      await save(entry);
-    });
-    entry.persistTail = write.then(
-      () => undefined,
-      () => undefined,
-    );
-    return rememberWrite(write);
-  };
-
   const settle = (entry: Entry, report: SubagentReport): void => { entry.report = report; refreshCurrentProjection(); };
   const bind = (entry: Entry): void => { byKey.set(handleIdentityKey(entry.handle), entry); byRef.set(entry.handle.ref.id, entry); };
 
   return {
-    ...attemptRecorder({ byRef, save: (entry: Entry) => { if (entry.durable && !entry.abandoned) void queueSave(entry).catch(() => undefined); }, refresh: refreshCurrentProjection }),
+    ...attemptRecorder({ byRef, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection }),
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
       return byKey.has(scoped) || claiming.has(scoped);
     },
 
     restore({ handle, report, live = false }): SubagentHandle {
-      const frozen = Object.freeze({ ...handle });
+      const frozen = snapshotSubagentHandle(handle);
       const entry: Entry = {
         handle: frozen,
         controls: recoveredControls(report),
@@ -801,12 +726,7 @@ export function createSubagentRegistry(input: {
       return applyProjectedHandle(entry);
     },
 
-    async flush(): Promise<void> {
-      if (pendingWrites.length === 0) {
-        return;
-      }
-      await Promise.all(pendingWrites.splice(0, pendingWrites.length));
-    },
+    flush,
 
     async claim(
       { key, parent, parentSession, parentRun, childKey, durable, workspace, tools, root, envelope, onParentUncertain },
@@ -877,7 +797,7 @@ export function createSubagentRegistry(input: {
                 }) as ExactRef<"authorized-root">,
               });
         const entry: Entry = {
-          handle: Object.freeze({
+          handle: snapshotSubagentHandle({
             ref: mintRef("subagent", input.newId()),
             key,
             parent,
@@ -886,6 +806,7 @@ export function createSubagentRegistry(input: {
             session: made.session,
             run: made.run,
             ...(made.character === undefined ? {} : { character: made.character }),
+            ...(made.controls.authority === undefined ? {} : { authority: made.controls.authority() }),
             ...(boundWorkspace === undefined ? {} : { workspace: boundWorkspace }),
             ...(tools === undefined ? {} : { tools: Object.freeze([...tools]) }),
             ...(root === undefined ? {} : { root: Object.freeze({ ...root }) }),
@@ -904,6 +825,7 @@ export function createSubagentRegistry(input: {
         };
         const wrapped: SubagentControls = {
           settled: made.controls.settled.then(async (report) => {
+            if (made.controls.authority !== undefined) entry.handle = snapshotSubagentHandle({ ...entry.handle, authority: made.controls.authority() });
             settle(entry, report);
             if (entry.durable && !entry.abandoned) {
               try {
@@ -916,6 +838,7 @@ export function createSubagentRegistry(input: {
           }),
           cancel: () => made.controls.cancel(),
           steer: (text, interrupt) => made.controls.steer(text, interrupt),
+          ...(made.controls.send === undefined ? {} : { send: made.controls.send }),
         };
         void wrapped.settled.catch(() => undefined);
         entry.controls = wrapped;
@@ -977,6 +900,16 @@ export function createSubagentRegistry(input: {
 
     reportOf(ref): SubagentReport | undefined {
       return byRef.get(ref.id)?.report;
+    },
+
+    async send(target, message) {
+      const child = requireSubagentTarget({ get: ref => byRef.get(ref.id)?.handle }, target);
+      const held = byRef.get(child.ref.id)!;
+      applyProjectedHandle(held);
+      if (claiming.has(handleIdentityKey(child)) || !held.live || held.handle.state !== "running" || held.controls.send === undefined) {
+        throw createPrologueError("SUBAGENT_NOT_RUNNING", "This child has no current live input control; nothing was sent.");
+      }
+      return held.controls.send(message, child);
     },
 
     async cancel(ref): Promise<void> {
