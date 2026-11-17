@@ -126,3 +126,5 @@ Session 接纳原 preview 后经内部 `purgeSessionWaits(ref, current)` 窄口�
 ## caller 开场与旧历史投影
 
 Agent 只将经原钩子处理的 caller 开场记入 Session；history=session 只记本轮新 user，执行 recipe 仍是完整 Context。App 可按精确 Session/Run 注入只读 SessionOpeningReader，conversation({readOpening}) 与 startAgentRun({history:"session",readOpening}) 共用原主人投影。无原件、错误或歧义拒绝续聊；原件能无歧义对齐时仅排除无身份额外 opening，peer/steer/carried 与原审计不改，遗漏以本次 history-projected 事件落盘后才派发。Reader 在首次等待前固定，不是替代全文历史或授权口。App 选择原件实现和提示，原账保真/明确拒绝不可配置，无新槽或阈值。新事件旧包读不懂，不能删账回退；新 caller-only 视野也不再包含自动日期，实际 Context 日期不变。见 [本地增量合同](../../../../docs/slices/memory-strategy.md#memory-v0-受控入队开场与最终派发2026-11-04本地增量)。
+
+接收的 Envelope 无论在当前模型边界还是下一 Run 开场消费，peer prompt 均保留原 injection 引用和原正文；模型开场仍按原规则包装为注入材料。展示可按引用读取原信封，不从模型协议字符串推断来源。

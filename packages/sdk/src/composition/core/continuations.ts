@@ -1,3 +1,4 @@
+import type { EnvelopeAttachment } from "../../delivery/core/index.js";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import {
   describeWait,
@@ -70,12 +71,12 @@ export function createContinuationDriver(deps: {
   readonly authorizeSession?: (ref: ExactRef<"session">) => Promise<() => void>;
   readonly waits: Pick<WaitRegistry, "get">;
   /** 起跑前置：把材料提交给下一轮，同键只放一次；失败原样阻止接续，不能当成缺省材料继续。 */
-  readonly material: (session: ExactRef<"session">, key: string, text: string, from?: ExactRef<"session">) => Promise<void>;
+  readonly material: (session: ExactRef<"session">, key: string, text: string, from?: ExactRef<"session">, attachments?: readonly EnvelopeAttachment[]) => Promise<void>;
   /**
    * 在这一步上做过的子任务的回报，等它们结束（键与写回那一份相同：先到的写，后到的是同一封）。等待的结果之前先放进去，
    * 接着干的那一跑一定看得见孩子说了什么。
    */
-  readonly reportsOf: (board: string, node: string) => Promise<readonly { readonly key: string; readonly text: string; readonly from: ExactRef<"session"> }[]>;
+  readonly reportsOf: (board: string, node: string) => Promise<readonly { readonly key: string; readonly text: string; readonly from: ExactRef<"session">; readonly attachments?: readonly EnvelopeAttachment[] }[]>;
   readonly host?: CollaborationHost;
   /** 这个会话此刻有一跑在跑或正在开（一个会话同时只起一轮）。不给就当从不忙。 */
   readonly sessionBusy?: (session: string) => boolean;
@@ -118,7 +119,7 @@ export function createContinuationDriver(deps: {
         if (condition.kind !== "node") continue;
         if (!ended(wait?.observations[index])) continue;
         for (const one of await deps.reportsOf(condition.board, condition.node)) {
-          await deps.material(continuation.target.session, one.key, one.text, one.from);
+          await deps.material(continuation.target.session, one.key, one.text, one.from, one.attachments);
         }
       }
       await deps.material(continuation.target.session, `continuation:${continuation.requestKey}`, materialOf(continuation));

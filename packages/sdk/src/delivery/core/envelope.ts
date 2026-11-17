@@ -73,6 +73,8 @@ export interface EnvelopeAttachment {
   readonly id: string;
   readonly version?: number;
   readonly title?: string;
+  /** Bounded display text for this exact reference, never instructions or authority. */
+  readonly summary?: string;
 }
 
 /** One entry of an envelope's history: what happened, who did it, and why. */
@@ -233,13 +235,27 @@ function checkAttachments(attachments: readonly EnvelopeAttachment[]): readonly 
   if (!Array.isArray(attachments) || attachments.length > MAX_ATTACHMENTS) {
     throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", `An envelope carries at most ${String(MAX_ATTACHMENTS)} attachments.`);
   }
-  return attachments.map((one) => {
+  return Object.freeze(attachments.map((one) => {
     if (typeof one?.kind !== "string" || typeof one.id !== "string" || one.kind.length < 1 || one.kind.length > 64 || one.id.length < 1 || one.id.length > 512
-      || (one.version !== undefined && !Number.isSafeInteger(one.version)) || (one.title !== undefined && (typeof one.title !== "string" || one.title.length > 200))) {
+      || (one.version !== undefined && !Number.isSafeInteger(one.version)) || (one.title !== undefined && (typeof one.title !== "string" || one.title.length > 200))
+      || (one.summary !== undefined && typeof one.summary !== "string")) {
       throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "An attachment is a kind, an id, and optionally a version and a short title.");
     }
-    return Object.freeze({ kind: one.kind, id: one.id, ...(one.version === undefined ? {} : { version: one.version }), ...(one.title === undefined ? {} : { title: one.title }) });
-  });
+    return Object.freeze({ kind: one.kind, id: one.id, ...(one.version === undefined ? {} : { version: one.version }), ...(one.title === undefined ? {} : { title: one.title }), ...(one.summary === undefined ? {} : { summary: one.summary }) });
+  }));
+}
+
+function admitSummaries(attachments: readonly EnvelopeAttachment[], limits: DeliveryLimits, audience?: "people" | "agents"): void {
+  const people = audience === "people", max = people ? Math.max(limits.maxBodyChars, limits.maxPeopleBodyChars ?? 20_000) : limits.maxBodyChars;
+  let chars = 0;
+  for (const one of attachments) {
+    chars += one.summary?.length ?? 0;
+    if (chars > max) throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "Envelope attachment summaries exceed the body limit.");
+    if (one.summary === undefined) continue;
+    const unsafe = SECRET_SHAPED.test(one.summary) || (!people && ABSOLUTE_PATH.test(one.summary));
+    SECRET_SHAPED.lastIndex = ABSOLUTE_PATH.lastIndex = 0;
+    if (unsafe) throw createPrologueError("DELIVERY_BODY_UNSAFE", "An attachment summary may not carry secrets or absolute paths.");
+  }
 }
 
 interface DeliveryBoxDeps {
@@ -254,6 +270,14 @@ interface DeliveryBoxDeps {
   readonly limits?: DeliveryLimits;
   /** Where envelopes are kept. Not given: they live only as long as the process, as before. */
   readonly store?: EnvelopeRowStore;
+}
+
+/** Hydration retains accepted facts; a new sending limit cannot invalidate an old receipt. */
+function restoredEnvelope(value: StoredEnvelope): Held {
+  return { ref: mintRef("envelope", value.id), input: { ...value.input,
+    ...(value.input.attachments ? { attachments: checkAttachments(value.input.attachments) } : {}) }, body: value.body, hops: value.hops,
+    expiresAtMs: value.expiresAtMs, sentAtMs: value.sentAtMs ?? 0, state: value.state, lateReplies: [...value.lateReplies],
+    history: (value.history ?? []).map(one => ({ ...one, ...(one.attachments ? { attachments: checkAttachments(one.attachments) } : {}) })) };
 }
 
 export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
@@ -288,8 +312,10 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   };
 
   /** One more entry on an envelope's history; the oldest go when it is full. */
-  const note = (entry: Held, event: string, atMs: number, detail?: EnvelopeDetail, late?: true): void => {
+  const note = (entry: Held, event: string, atMs: number, detail?: EnvelopeDetail, late?: true, next?: EnvelopeState): void => {
     const attachments = detail?.attachments === undefined ? undefined : checkAttachments(detail.attachments);
+    if (attachments) admitSummaries(attachments, limits, entry.input.audience);
+    if (next !== undefined) entry.state = next;
     entry.history.push({ event, state: entry.state, atMs, ...(detail?.by === undefined ? {} : { by: detail.by.slice(0, 200) }),
       ...(detail?.note === undefined || detail.note === "" ? {} : { note: detail.note.slice(0, MAX_NOTE_CHARS) }),
       ...(attachments === undefined ? {} : { attachments }), ...(late ? { late } : {}) });
@@ -318,7 +344,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       lateReplies: [...entry.lateReplies],
       attachments: [...(entry.input.attachments ?? [])],
       audience: entry.input.audience ?? "agents",
-      history: [...entry.history],
+      history: entry.history.map(one => ({ ...one, ...(one.attachments ? { attachments: [...one.attachments] } : {}) })),
       ...(entry.input.inReplyTo === undefined ? {} : { inReplyTo: entry.input.inReplyTo }),
       ...(entry.input.awaitReply === true ? { awaitReply: true } : {}),
       sentAtMs: entry.sentAtMs,
@@ -335,6 +361,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   };
 
   const send = (request: EnvelopeInput, nowMs: number, receive = false): Envelope => {
+      request = { ...request, ...(request.attachments === undefined ? {} : { attachments: checkAttachments(request.attachments) }) };
       // 一、收件人。**发出前拒绝**，不入队再退。
       if (!input.canReceive(request.to)) {
         throw createPrologueError(
@@ -347,7 +374,8 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       if (existing !== undefined) {
         const previous = held.get(existing) as Held;
         if (previous.input.body !== request.body || previous.input.to.id !== request.to.id || previous.input.from.id !== request.from.id || previous.input.kind !== request.kind ||
-            JSON.stringify(previous.input.scope ?? null) !== JSON.stringify(request.scope ?? null)) {
+            JSON.stringify(previous.input.scope ?? null) !== JSON.stringify(request.scope ?? null) ||
+            JSON.stringify(previous.input.attachments ?? []) !== JSON.stringify(request.attachments ?? [])) {
           throw createPrologueError(
             "DELIVERY_CONFLICT",
             "That idempotency key was already used for different content.",
@@ -369,7 +397,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `An envelope body may not exceed ${maxBody} characters; put it in a resource instead.`,
         );
       }
-      if (request.attachments !== undefined) checkAttachments(request.attachments);
+      if (request.attachments) admitSummaries(request.attachments, limits, request.audience);
       const hops = request.hops ?? 0;
       if (hops >= limits.maxHops) {
         // 一封信在两个 Session 之间来回弹，是很容易发生的事。
@@ -441,8 +469,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope is ${current.state}; it cannot be marked delivered.`,
         );
       }
-      entry.state = "delivered";
-      note(entry, detail?.event ?? "delivered", nowMs, detail);
+      note(entry, detail?.event ?? "delivered", nowMs, detail, undefined, "delivered");
       return moved(entry, view(entry, nowMs));
     },
 
@@ -456,8 +483,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         );
       }
       // **接受不是完成。** 接受之后事情才开始做。
-      entry.state = accepted ? "accepted" : "rejected";
-      note(entry, detail?.event ?? entry.state, nowMs, detail);
+      note(entry, detail?.event ?? (accepted ? "accepted" : "rejected"), nowMs, detail, undefined, accepted ? "accepted" : "rejected");
       return moved(entry, view(entry, nowMs));
     },
 
@@ -470,8 +496,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope is ${current.state}; only an accepted envelope can complete.`,
         );
       }
-      entry.state = "completed";
-      note(entry, detail?.event ?? "completed", nowMs, detail);
+      note(entry, detail?.event ?? "completed", nowMs, detail, undefined, "completed");
       return moved(entry, view(entry, nowMs));
     },
 
@@ -483,8 +508,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope is already ${entry.state}; cancelling would not undo it.`,
         );
       }
-      entry.state = "cancelled";
-      note(entry, detail?.event ?? "cancelled", nowMs ?? entry.history.at(-1)?.atMs ?? entry.sentAtMs, detail);
+      note(entry, detail?.event ?? "cancelled", nowMs ?? entry.history.at(-1)?.atMs ?? entry.sentAtMs, detail, undefined, "cancelled");
       return moved(entry, view(entry));
     },
 
@@ -534,8 +558,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       if (input.store === undefined) return;
       for (const row of await input.store.list(scope)) {
         const value = row.value;
-        held.set(value.id, { ref: mintRef("envelope", value.id), input: value.input, body: value.body, hops: value.hops,
-          expiresAtMs: value.expiresAtMs, sentAtMs: value.sentAtMs ?? 0, state: value.state, lateReplies: [...value.lateReplies], history: [...(value.history ?? [])] });
+        held.set(value.id, restoredEnvelope(value));
         byKey.set(value.input.idempotencyKey, value.id);
       }
     },

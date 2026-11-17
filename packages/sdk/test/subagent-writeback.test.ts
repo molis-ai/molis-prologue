@@ -13,7 +13,8 @@ import {
   type SubagentHandle,
   type SubagentReport,
 } from "../src/index.js";
-import { createSubagentWriteback } from "../src/composition/core/subagent-writeback.js";
+import { createContinuationMaterial, acceptSessionInjection } from "../src/composition/core/session-injection.js";
+import { createSubagentWriteback, subagentResultMaterial } from "../src/composition/core/subagent-writeback.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { bound } from "./support/bound.js";
@@ -629,6 +630,38 @@ describe("写回本身（窄口直测）", () => {
     });
     return { wb, sent, accepted, failures };
   }
+
+  it.each([false, true])("SAI-07: writeback and continuation retain one envelope across restart; continuation first=%s", async continuationFirst => {
+    const host = createMemoryHost();
+    let runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const parent = (await bound(runtime)).session, child = (await bound(runtime)).session;
+    const handle = { ...handleOf(), parentSession: parent.ref, session: child.ref };
+    const original = { ...report, sessionRef: child.ref };
+    const payload = subagentResultMaterial(handle, original);
+    const senders = (owner: Runtime, target: Session) => {
+      const wb = createSubagentWriteback({ delivery: owner.delivery, parentSession: parent.ref, readClock: async () => ({ wallTimeMs: 1 }),
+        acceptInjection: envelope => acceptSessionInjection({ delivery: owner.delivery, session: target, envelope, nowMs: 1 }),
+        onFailure: (_, error) => { throw error; } });
+      const material = createContinuationMaterial({ delivery: owner.delivery, sessions: owner.sessions,
+        access: { authorize: async () => () => {}, effect: async (_session, write) => write(() => {}) }, clockMs: async () => 1 });
+      return [() => wb.onChildSettled(handle, original), () => material(parent.ref, payload.key, payload.text, payload.from, payload.attachments)];
+    };
+    const paths = senders(runtime, parent);
+    for (const i of continuationFirst ? [1, 0] : [0, 1]) await paths[i]!();
+    expect(runtime.delivery.list()).toHaveLength(1);
+    expect((await parent.pendingInjections())).toHaveLength(1);
+    const accepted = runtime.delivery.list()[0]!;
+    expect(accepted.attachments).toContainEqual({ kind: "subagent-result", id: "r2", version: 1, summary: "did it" });
+    await runtime.shutdown();
+    runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+    try {
+      const reopened = (await runtime.sessions.open(parent.ref))!;
+      for (const send of senders(runtime, reopened)) await send();
+      expect(runtime.delivery.list()).toHaveLength(1);
+      expect(runtime.delivery.get(accepted.ref).attachments).toEqual(accepted.attachments);
+      expect(await reopened.pendingInjections()).toHaveLength(1);
+    } finally { await runtime.shutdown(); }
+  });
 
   it("父跑还在跑：结果立即交原 Session 注入区，在下一模型边界消费", async () => {
     const h = harness({ running: true });

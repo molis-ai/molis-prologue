@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { DeliveryBox } from "../../delivery/core/index.js";
+import type { DeliveryBox, EnvelopeAttachment } from "../../delivery/core/index.js";
 import type { InjectionReceipt, Session, createSessionChildAccess } from "../../session/core/index.js";
 
 type DeliveryEffect = <T>(write: () => T) => Promise<T>;
@@ -11,7 +11,7 @@ export function createContinuationMaterial(input: {
   readonly access: Pick<ReturnType<typeof createSessionChildAccess>, "authorize" | "effect">;
   readonly clockMs: () => Promise<number>;
 }) {
-  return async function material(session: ExactRef<"session">, key: string, text: string, from?: ExactRef<"session">): Promise<void> {
+  return async function material(session: ExactRef<"session">, key: string, text: string, from?: ExactRef<"session">, attachments?: readonly EnvelopeAttachment[]): Promise<void> {
     const current = await input.access.authorize(session);
     const target = await input.sessions.open(session); current();
     if (target === undefined) throw createPrologueError("SESSION_NOT_ACTIVE", "The session that goes on from the wait is gone.");
@@ -22,7 +22,7 @@ export function createContinuationMaterial(input: {
       try { return write(); } finally { await input.delivery.flush(); }
     });
     const delivered = await deliveryEffect(() => {
-      const sent = input.delivery.send({ to: session, from: from ?? session, kind: "inject", body: text, idempotencyKey: key }, now);
+      const sent = input.delivery.send({ to: session, from: from ?? session, kind: "inject", body: text, idempotencyKey: key, ...(attachments ? { attachments } : {}) }, now);
       return sent.state === "queued" ? input.delivery.markDelivered(sent.ref, now) : sent;
     });
     if (delivered.state === "delivered") {

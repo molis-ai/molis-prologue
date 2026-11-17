@@ -4560,6 +4560,7 @@ export interface EnvelopeAttachment {
     readonly id: string;
     readonly version?: number;
     readonly title?: string;
+    readonly summary?: string;
 }
 
 delivery/core/envelope.d.ts :: EnvelopeDetail

@@ -1,4 +1,4 @@
-import { subagentReportKey } from "../../orchestration/core/index.js";
+import { subagentResultMaterial } from "./subagent-writeback.js";
 /**
  * **编排那一侧：子任务、会话簿记、投递与等待。**
  *
@@ -27,7 +27,6 @@ import {
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
-  describeSubagentReport,
   type LocalQueue,
 } from "../../orchestration/core/index.js";
 
@@ -35,7 +34,7 @@ import {
 const RUNTIME_QUEUE_PREFIX = "prologue:";
 const WAIT_CHECK_KIND = `${RUNTIME_QUEUE_PREFIX}wait-check`;
 import type { AuditEntry } from "../../observability/core/index.js";
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { createRegistryStore } from "../../runtime/core/index.js";
 import { runAgentLoop } from "../../agent/core/index.js";
 import { createChildStartBarrier } from "./subagent-recovery.js";
@@ -489,10 +488,10 @@ export function assembleDeliveryAndWaits(
     reportsOf: async (board, node) => {
       const step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
       const runs = new Set((step?.attempts ?? []).flatMap((one) => (one.run === undefined ? [] : [one.run.id])));
-      const out: { key: string; text: string; from: ExactRef<"session"> }[] = [];
+      const out: ReturnType<typeof subagentResultMaterial>[] = [];
       for (const child of subagentRegistry.list().filter((one) => runs.has(one.run.id))) {
         const report = await (subagentRegistry.settledOf(child.ref) ?? Promise.resolve(subagentRegistry.reportOf(child.ref)));
-        if (report !== undefined) out.push({ key: subagentReportKey(child), text: describeSubagentReport(child, report), from: child.session });
+        if (report !== undefined) out.push(subagentResultMaterial(child, report));
       }
       return out;
     },
