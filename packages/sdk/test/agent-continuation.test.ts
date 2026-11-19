@@ -404,8 +404,8 @@ describe("显式 history: session 续聊", () => {
     const original = host.storage.commit.bind(host.storage);
     host.storage.commit = async (input) => {
       if ((String(input.kind).endsWith("~runs") || input.kind === "runs") && input.secureBody !== undefined) {
-        const events = JSON.parse(new TextDecoder().decode(input.secureBody)) as { type: string }[];
-        if (events.some((event) => event.type === "completed")) {
+        const parsed = JSON.parse(new TextDecoder().decode(input.secureBody)) as { events?: { type: string }[] };
+        if (parsed.events?.some((event) => event.type === "completed")) {
           entered();
           await held;
         }

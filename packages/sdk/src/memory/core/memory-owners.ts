@@ -1,6 +1,5 @@
 import { createMemoryStoreOwner, type StoredMemory } from "./memory.js";
 import { createCandidateBoxOwner, type StoredCandidate } from "./candidates.js";
-import { createMemoryAdoptionVerifier } from "./adoption-verification.js";
 import { createMemoryPurgeCoverage } from "./purge-coverage.js";
 import { createRegistryStore, createRegistryReader, type ScopedStorage } from "../../runtime/core/index.js";
 
@@ -24,6 +23,5 @@ export function assembleMemoryOwners(input: {
   const memoryOwner = createMemoryStoreOwner({ ...input.memory, store: memoryRegistry });
   const candidateOwner = createCandidateBoxOwner({ ...input.candidates, appId: input.appId, memory: memoryOwner, store: candidateRegistry });
   return { memoryOwner, candidateOwner,
-    verifyPurgeCoverage: createMemoryPurgeCoverage({ memory: memoryRegistry, candidates: candidateRegistry }),
-    verifyAdoption: createMemoryAdoptionVerifier({ memory: memoryRegistry, candidates: candidateRegistry, appId: input.appId }) };
+    verifyPurgeCoverage: createMemoryPurgeCoverage({ memory: memoryRegistry, candidates: candidateRegistry }) };
 }

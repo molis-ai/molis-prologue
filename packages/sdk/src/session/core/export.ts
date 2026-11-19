@@ -110,7 +110,7 @@ function withoutMeasuredTime(event: ModelEvent): ModelEvent {
  */
 export function serializeEvents(given: readonly ModelEvent[]): string {
   const events = given.map(withoutMeasuredTime);
-  return JSON.stringify(hasOriginal(events) ? { formatVersion: 2, events } : events, (_key, value: unknown) => {
+  return JSON.stringify({ formatVersion: EXPORT_FORMAT_VERSION, events }, (_key, value: unknown) => {
     if (value instanceof Error) {
       const held = value as Error & { code?: string; safeMessage?: string; status?: unknown };
       return {
@@ -146,13 +146,10 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
   });
   const envelope = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
     ? parsed as { formatVersion?: unknown; events?: unknown } : undefined;
-  const events = envelope?.formatVersion === 2 ? envelope.events : parsed;
-  if (!Array.isArray(events) || (envelope !== undefined && envelope.formatVersion !== 2) ||
-    (envelope === undefined && hasOriginal(events)) ||
-    (envelope !== undefined && !events.every(isModelEvent))) {
+  if (envelope?.formatVersion !== EXPORT_FORMAT_VERSION || !Array.isArray(envelope.events) || !envelope.events.every(isModelEvent)) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
   }
-  return events as readonly ModelEvent[];
+  return envelope.events as readonly ModelEvent[];
 }
 
 function isSafeHttpStatus(value: unknown): value is number {
@@ -174,7 +171,7 @@ export function buildExport(input: {
     events: run.events.map(event => redactEvent(withoutMeasuredTime(event))),
   }));
   const body = {
-    formatVersion: runs.some(run => hasOriginal(run.events)) ? EXPORT_FORMAT_VERSION : 1,
+    formatVersion: EXPORT_FORMAT_VERSION,
     sessionId: input.sessionId,
     runs,
     ...(input.entries === undefined ? {} : { entries: input.entries.map(redactEntry) }),
@@ -202,7 +199,7 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
   if (held === null || typeof held !== "object") {
     throw createPrologueError("SESSION_EXPORT_INVALID", "That is not a session export package.");
   }
-  if (held.formatVersion !== 1 && held.formatVersion !== EXPORT_FORMAT_VERSION) {
+  if (held.formatVersion !== EXPORT_FORMAT_VERSION) {
     throw createPrologueError(
       "SESSION_EXPORT_INVALID",
       `This build reads export format ${EXPORT_FORMAT_VERSION}; that package says ${String(
@@ -247,7 +244,7 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
         "That export package holds a run without a terminal event; it was not imported.",
       );
     }
-    if ((held.formatVersion === 1 && hasOriginal(events)) || !events.every(isModelEvent) || events.slice(0, -1).some(event => isTerminalEventType(event.type))) {
+    if (!events.every(isModelEvent) || events.slice(0, -1).some(event => isTerminalEventType(event.type))) {
       throw createPrologueError("SESSION_EXPORT_INVALID", "A run contains an invalid event or events after its terminal.");
     }
     const last = events[events.length - 1] as { type?: unknown } | undefined;
@@ -268,10 +265,4 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
   }
   // Own the accepted package across asynchronous writes; caller mutation cannot change it after validation.
   return JSON.parse(JSON.stringify(held)) as SessionExport;
-}
-
-/** Presence selects a codec old readers cannot silently project without the original. */
-function hasOriginal(events: readonly unknown[]): boolean {
-  return events.some(event => event !== null && typeof event === "object" &&
-    (event as { type?: unknown }).type === "prompt" && (event as { original?: unknown }).original !== undefined);
 }

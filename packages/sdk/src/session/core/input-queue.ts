@@ -218,10 +218,8 @@ export async function readInputBook(store: ScopedStorage, sessionId: string): Pr
   } finally {
     bytes.fill(0);
   }
-  const records = isPlainRecord(parsed) ? parsed.formatVersion === 2 ? parsed.inputRecords
-    : parsed.formatVersion === undefined ? parsed.records : undefined : undefined;
-  if (!Array.isArray(records) || !records.every(isRecord) ||
-    (isPlainRecord(parsed) && parsed.formatVersion === undefined && records.some(one => one.state === "queued" && one.original !== undefined))) {
+  const records = isPlainRecord(parsed) && parsed.formatVersion === 2 ? parsed.inputRecords : undefined;
+  if (!Array.isArray(records) || !records.every(isRecord)) {
     throw createPrologueError(
       "STORAGE_RECONCILE_REQUIRED",
       "A stored session input record is damaged and cannot be read as one; it needs to be reconciled by hand.",
@@ -241,8 +239,7 @@ export function inputBookCommit(
     id: sessionId,
     expectedVersion: expectedVersion ?? 0,
     metadata: { sessionId, carry: next.carry, queued: next.records.filter((one) => one.state === "queued").length },
-    secureBody: new TextEncoder().encode(JSON.stringify(next.records.some(one => one.state === "queued" && one.original !== undefined)
-      ? { formatVersion: 2, inputRecords: next.records } : { records: next.records })),
+    secureBody: new TextEncoder().encode(JSON.stringify({ formatVersion: 2, inputRecords: next.records })),
   };
 }
 

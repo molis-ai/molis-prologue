@@ -1,9 +1,0 @@
-{
-  "name": "prologue-clean-consumer",
-  "version": "0.0.0",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "@prologue/sdk": "file:./vendor/prologue-sdk.tgz"
-  }
-}

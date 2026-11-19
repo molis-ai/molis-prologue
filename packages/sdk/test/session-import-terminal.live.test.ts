@@ -76,11 +76,11 @@ describe("非终态事件账不可按完成导入", () => {
     ];
     const validRuns = [{ runId: "r1", events: [PROMPT, DONE] }];
     const bodies = [
-      ...invalidRuns.map(runs => ({ formatVersion: 1, sessionId: "source", runs })),
+      ...invalidRuns.map(runs => ({ formatVersion: 2, sessionId: "source", runs })),
       ...[null, { seq: 1, atMs: 2, key: "entry", data: {}, about: { run: mintRef("run", "missing") } },
         { seq: 1, atMs: "bad", key: "entry", data: {} },
         { seq: 1, atMs: 2, key: "", data: {} },
-      ].map(entry => ({ formatVersion: 1, sessionId: "source", runs: validRuns, entries: [entry] })),
+      ].map(entry => ({ formatVersion: 2, sessionId: "source", runs: validRuns, entries: [entry] })),
     ];
     const before = await runtime.sessions.list();
     for (const body of bodies) {

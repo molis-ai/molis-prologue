@@ -190,7 +190,8 @@ describe("Session.conversation 投影", () => {
     const original = host.storage.commit.bind(host.storage);
     host.storage.commit = async (input) => {
       if ((String(input.kind).endsWith("~runs") || input.kind === "runs") && input.secureBody !== undefined) {
-        const events: unknown = JSON.parse(new TextDecoder().decode(input.secureBody));
+        const parsed = JSON.parse(new TextDecoder().decode(input.secureBody)) as { events?: unknown };
+        const events = parsed?.events;
         if (
           Array.isArray(events) &&
           events.some(

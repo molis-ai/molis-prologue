@@ -307,33 +307,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     const before = bytes(f.root), source = await open(f.options);
     await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     await expect(source.previewMemoryPurge({ ...OWNER, kind: "memory" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    await expect(source.previewAdoptionCleanup({ ...OWNER, kind: "memory" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     expect(bytes(f.root)).toEqual(before);
-  });
-
-  it.each(["missing", "purged"] as const)("matches the original legacy orphan/tombstone cleanup preview for a %s Session without adopting or writing", async state => {
-    const f = await ready(), session = await f.runtime.sessions.create(), active = await f.runtime.sessions.create();
-    const sessionRef = state === "missing" ? { ...session.ref, id: "missing-session" } : session.ref;
-    if (state === "purged") await session.purge(await session.previewPurge());
-    // Explicit legacy-format fixture through the public encrypted Store, shared with the existing adoption contract.
-    for (const kind of ["memory", "memory-candidate"] as const) for (const [id, binding] of [["old-orphan", sessionRef], ["old-active", active.ref]] as const) {
-      const value = { id, ...OWNER, text: "Private old content", origin: "person", tags: [],
-        meta: { kind: "convention", sessionRef: binding }, createdAtMs: 100,
-        ...(kind === "memory" ? { version: 4, tombstoned: true, updatedAtMs: 200 } : { state: "pending" }) };
-      await f.runtime.store.commit({ kind: kind === "memory" ? "memories" : "memory-candidates", id: `owner.project-${OWNER.owner}.${id}.v1`,
-        expectedVersion: 0, metadata: { scope: `owner.project-${OWNER.owner}`, rowId: id, version: 1, state: "active", shape: 1 },
-        secureBody: new TextEncoder().encode(JSON.stringify(value)) });
-    }
-    const view = f.runtime.bindMemory(f.options.memory.context), requests = (["memory", "memory-candidate"] as const).map(kind => ({ kind, ...OWNER }));
-    const expected = await Promise.all(requests.map(request => view.previewAdoptionCleanup(request))); await f.stop();
-    const before = bytes(f.root), source = await open(f.options);
-    for (const [index, request] of requests.entries()) {
-      const page = await source.previewAdoptionCleanup(request);
-      expect(page).toEqual(expected[index]);
-      expect(page).toMatchObject({ outcome: "completed", exhausted: true, items: [{ ref: { id: "old-orphan" }, reason: `session-${state}` }] });
-      expect(page.items).toHaveLength(1); expect(JSON.stringify(page)).not.toMatch(/Private|origin|text|evidence/);
-    }
-    await source.close(); expect(bytes(f.root)).toEqual(before);
   });
 
   it("preserves a real interrupted Session purge as cleaning without resuming it", async () => {
@@ -388,7 +362,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it.each((["cancel", "revoke", "close"] as const).flatMap(action => (["exact", "cleanup"] as const).map(method => ({ action, method }))))("rejects $action in $method while authorization waits and leaves all bytes unchanged", async ({ action, method }) => {
+  it.each((["cancel", "revoke", "close"] as const).flatMap(action => (["exact", "preview"] as const).map(method => ({ action, method }))))("rejects $action in $method while authorization waits and leaves all bytes unchanged", async ({ action, method }) => {
     const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
     let held = false, allowed = true; const gate = barrier(), abort = new AbortController();
     const authority: MemoryAuthority = { ...f.options.memory.authority,
@@ -396,7 +370,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     const source = await open({ ...f.options, memory: { ...f.options.memory, authority } }), before = bytes(f.root);
     held = true;
     const promise = method === "exact" ? source.inspectMemory({ ref: entry.ref, identity: OWNER, signal: abort.signal })
-      : source.previewAdoptionCleanup({ kind: "memory", ...OWNER, signal: abort.signal });
+      : source.previewMemoryPurge({ kind: "memory", ...OWNER, signal: abort.signal });
     await gate.entered;
     let closed: Promise<void> | undefined;
     if (action === "cancel") abort.abort(); if (action === "revoke") allowed = false; if (action === "close") closed = source.close();

@@ -42,10 +42,7 @@ export function assertMemoryWriteMode(input: MemoryInput): void {
   }
 }
 
-export async function assertStoredBusinessIdentity(row: StoredMemory, shape: number): Promise<void> {
-  if (shape < 5 && (row.key !== undefined || row.supersedes !== undefined || row.id.startsWith("key1."))) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "An older memory shape cannot bind a business key.");
-  }
+export async function assertStoredBusinessIdentity(row: StoredMemory): Promise<void> {
   if (row.key === undefined) {
     if (row.id.startsWith("key1.") || row.supersedes !== undefined) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory is missing its business identity.");

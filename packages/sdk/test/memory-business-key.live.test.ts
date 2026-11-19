@@ -206,12 +206,12 @@ describe("business-key conditional writes", () => {
     await expect(first.runtime.memory.write({ ...create(), text: "different command" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
-  it.each(["future-shape", "old-shape-key", "forged-key"] as const)("rejects %s without rewriting the stored row", async (variant) => {
+  it.each(["future-shape", "forged-key"] as const)("rejects %s without rewriting the stored row", async (variant) => {
     const first = await ready(), one = await first.runtime.memory.write(create());
     const record = (await first.runtime.store.list({ kind: "memories" })).records[0]!;
     const body = JSON.parse(new TextDecoder().decode(await first.runtime.store.readSecure({ kind: "memories", id: record.id })));
     if (variant === "forged-key") body.key.key = "different identity";
-    const shape = variant === "future-shape" ? 99 : variant === "old-shape-key" ? 4 : 5;
+    const shape = variant === "future-shape" ? 99 : 1;
     const written = await first.runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
       metadata: { ...record.metadata, shape }, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
     const reopened = await ready({ root: first.root });

@@ -17,24 +17,11 @@ const READS = {
   ],
 };
 
-describe("旧自动提炼入口已移除", () => {
-  it("显式 extraction:true 在装配时拒绝，不发模型请求或写入存储", async () => {
-    const probe: MemoryHostPrepareProbe = {};
-    const host = createMemoryHost({}, probe);
-    const commit = vi.spyOn(host.storage, "commit");
-    const commitBatch = vi.spyOn(host.storage, "commitBatch");
-    await expect(createRuntime({ app: APP, host, config: { memory: { extraction: true } } }))
-      .rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
-    expect(probe.prepareCount ?? 0).toBe(0);
-    expect(commit).not.toHaveBeenCalled();
-    expect(commitBatch).not.toHaveBeenCalled();
-  });
-
+describe("Agent 完成不自动提炼记忆", () => {
   it.each([
-    { name: "默认配置", extraction: undefined, turns: [says("她用 pnpm，不用 npm。")] },
-    { name: "显式关闭旧开关", extraction: false, turns: [says("她用 pnpm，不用 npm。")] },
-    { name: "工具往返后完成", extraction: undefined, turns: [READS, says("看完了，她用 pnpm。")] },
-  ])("$name：正常完成，但最终回复不形成候选或记忆", async ({ extraction, turns }) => {
+    { name: "默认配置", turns: [says("她用 pnpm，不用 npm。")] },
+    { name: "工具往返后完成", turns: [READS, says("看完了，她用 pnpm。")] },
+  ])("$name：正常完成，但最终回复不形成候选或记忆", async ({ turns }) => {
     const scopes: { scope: MemoryScope; owner: string }[] = [{ scope: "app", owner: APP.appId }];
     const fixture = memoryFixture(APP.appId, scopes, ["manage-read"]);
     const probe: MemoryHostPrepareProbe = {};
@@ -45,7 +32,7 @@ describe("旧自动提炼入口已移除", () => {
       app: APP, host, preset: "local-agent", network: { model: true },
       posture: { sandbox: "workspace-write" },
       memoryAuthority: fixture.memoryAuthority,
-      config: { memory: { ...fixture.config.memory, ...(extraction === undefined ? {} : { extraction }) } },
+      config: { memory: fixture.config.memory },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     });
     try {

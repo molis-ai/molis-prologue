@@ -10,8 +10,7 @@ import { createSessionRecoveryInspection, snapshotPurgePreview, type PurgePrevie
 import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection, createMemoryPurgeCoverage,
   type MemoryAuthority, type MemoryCallerContext, type MemoryPolicyConfig, type MemoryScope,
   type MemoryRecoveryInput, type MemoryInspection, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage,
-  type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage, type MemorySessionPurgeSelection,
-  type MemoryAdoptionCleanupInput, type MemoryAdoptionCleanupPage } from "../../memory/core/index.js";
+  type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage, type MemorySessionPurgeSelection } from "../../memory/core/index.js";
 import { recoveryPurgeAuthority } from "./node-recovery-purge-authority.js";
 
 export interface NodeRecoveryInspectionInput {
@@ -48,7 +47,6 @@ export interface NodeRecoveryInspection {
   inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
   previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
   verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
-  previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
   close(): Promise<void>;
 }
 export async function closeFailedRecoveryInitialization(reason: unknown, close: () => Promise<void>): Promise<never> {
@@ -173,7 +171,6 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
       return perform(fixed.signal, signal => memory.preview({ ...fixed, signal }), false); },
     async verifyPurgeCoverage(request) { const fixed = snapshot(request);
       return perform(fixed.signal, signal => coverage({ ...fixed, signal }, access), false); },
-    async previewAdoptionCleanup(request) { const fixed = snapshot(request); own(fixed); return perform(fixed.signal, signal => memory.cleanup({ ...fixed, signal }), false); },
     close,
   } satisfies NodeRecoveryInspection);
   } catch (error) { return closeFailedRecoveryInitialization(error, close); }

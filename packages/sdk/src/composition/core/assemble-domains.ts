@@ -10,10 +10,7 @@ import { createArtifactRegistry, type StoredArtifact } from "../../artifact/core
 import { createCharacterRegistry } from "../../character/core/index.js";
 import type { TerminalOutcome } from "../../delivery/core/index.js";
 import {
-  type MemoryAdoptionInput,
-  type MemoryAdoptionCleanupInput,
   type MemoryPurgePreviewInput,
-  type MemoryAdoptionVerificationInput,
   createMemoryAccess,
   compileMemoryPolicy,
   freezeMemoryRecaller,
@@ -68,9 +65,6 @@ async function loadAllFunctionAttempts(store: RuntimeScope["store"]): Promise<re
 type MemoryDomainScope = Pick<RuntimeScope, "input" | "identity" | "runtimeConfig" | "domainId" | "store" | "runtime" | "assembly" | "cells" | "report">;
 function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof createSessionLifecycle>) {
   const { input, identity, runtimeConfig, domainId, store } = scope;
-  if (runtimeConfig.memory.extraction) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Assistant-reply extraction is unavailable; use source-bound persistent candidates.");
-  }
   const promotion = freezeMemoryPromotion(input.memoryPromotion);
   const now = async () => (await input.host.readClock()).wallTimeMs;
   const recaller = freezeMemoryRecaller(slotImpl<MemoryRecaller>(scope.assembly, input.slots, "memory-recaller"));
@@ -79,7 +73,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A memory extractor needs an extraction implementation.");
   }
   const extractor = suppliedExtractor === undefined ? undefined : Object.freeze({ extract: suppliedExtractor.extract.bind(suppliedExtractor) });
-  const { memoryOwner, candidateOwner, verifyAdoption, verifyPurgeCoverage } = assembleMemoryOwners({ appId: identity.app.appId, store, memory: {
+  const { memoryOwner, candidateOwner, verifyPurgeCoverage } = assembleMemoryOwners({ appId: identity.app.appId, store, memory: {
     ...(recaller === undefined ? {} : { recaller }),
     newId: domainId, now, monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
@@ -91,8 +85,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
   } });
   const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory) => {
-    const { extraction, modelOrigin: _modelOrigin, maxRevisionsPerEntry, ...policyConfig } = config;
-    if (extraction) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Legacy memory extraction is unavailable.");
+    const { modelOrigin: _modelOrigin, maxRevisionsPerEntry, ...policyConfig } = config;
     if (policyConfig.taxonomy === undefined && (policyConfig.version !== undefined || policyConfig.matrix !== undefined
       || policyConfig.budgets !== undefined || policyConfig.limits !== undefined || policyConfig.keyDomains !== undefined || policyConfig.formation !== undefined
       || (policyConfig.preset !== undefined && !["manual", "off"].includes(policyConfig.preset)))) {
@@ -125,17 +118,10 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
   const bindMemory = (context: MemoryCallerContext) => {
     const { memory, candidates, access } = bind(context, runtimeConfig.memory);
     return Object.freeze({ memory, candidates,
-      adoptStorage: (request: MemoryAdoptionInput) => request !== null && typeof request === "object"
-        && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
-        ? memoryOwner.adoptStorage(request, access) : candidateOwner.adoptStorage(request, access),
       previewPurge: (request: MemoryPurgePreviewInput) => request !== null && typeof request === "object"
         && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
         ? memoryOwner.previewPurge(request, access) : candidateOwner.previewPurge(request, access),
-      previewAdoptionCleanup: (request: MemoryAdoptionCleanupInput) => request !== null && typeof request === "object"
-        && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
-        ? memoryOwner.previewAdoptionCleanup(request, access) : candidateOwner.previewAdoptionCleanup(request, access),
       verifyPurgeCoverage: (request: MemoryPurgeCoverageInput) => verifyPurgeCoverage(request, access),
-      verifyAdoption: (request: MemoryAdoptionVerificationInput) => verifyAdoption(request, access),
     });
   };
   const bindRunMemory = (context: MemoryCallerContext, config: typeof runtimeConfig.memory) => {

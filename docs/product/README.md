@@ -6,4 +6,4 @@
 
 **按什么顺序做、做到哪了，看 [`../slices/requirement-order.md`](../slices/requirement-order.md)。** 每一项的完成门在该项分册自己的「怎样才算这块可用」里。最终结果和主线见根目录 [`GOAL.md`](../../GOAL.md)。
 
-旧产品快照、Item、WO 和实现位于 [`Archive/`](../../Archive/README.md)。开工某一项时可读最窄相关文件作行为参考，不能当现役施工入口。
+旧产品快照、Item、WO 与 `Archive/` 历史实现备份已移除，仅保留在 Git 历史中。

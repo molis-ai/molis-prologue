@@ -1,9 +1,0 @@
-[[set]]
-identifier = "permission-snapshot-relation"
-description = "Explicit permission snapshot relation inspect/tombstone/get/publish commands"
-permissions = [
-  "allow-permission-rule-set-reference-inspect-v1",
-  "allow-permission-rule-set-tombstone-v1",
-  "allow-permission-snapshot-get-v1",
-  "allow-permission-snapshot-publish-v1",
-]

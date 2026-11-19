@@ -1,8 +1,0 @@
-[[set]]
-identifier = "policy-receipt"
-description = "Explicit PolicyReceipt issue/inspect/revoke commands"
-permissions = [
-  "allow-policy-receipt-inspect-v1",
-  "allow-policy-receipt-issue-v1",
-  "allow-policy-receipt-revoke-v1",
-]

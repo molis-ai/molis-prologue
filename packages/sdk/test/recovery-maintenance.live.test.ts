@@ -28,8 +28,11 @@ function bytes(root: string) {
 async function ready() {
   const root = directory(), host = createNodeHost({ storageRoot: root });
   const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
-  const authority: MemoryAuthority = { ...fixture.memoryAuthority, authorizeAdoption: async request => request.appId === APP.appId
-    && request.scopes.every(one => one.scope === OWNER.scope && one.owner === OWNER.owner) };
+  const authority: MemoryAuthority = { ...fixture.memoryAuthority,
+    authorizeAdoption: async request => request.appId === APP.appId
+      && request.scopes.every(one => one.scope === OWNER.scope && one.owner === OWNER.owner),
+    authorizePurgeInspection: async () => true,
+    assertPurgeInspectionCurrent: () => {} };
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: authority }); runtimes.add(runtime);
   const options: NodeRecoveryMaintenanceInput = { storageRoot: root, app: APP, sessionPurges: [], assertCurrent: () => {},
     memory: { policy: fixture.config.memory, context: fixture.binding.context, authority, scopes: [OWNER] } };
@@ -51,7 +54,7 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     } };
     const source = await open({ ...f.options, memory: { ...f.options.memory, authority } });
     hold = true;
-    const pending = source.verifyAdoption({ scopes: [OWNER] });
+    const pending = source.verifyPurgeCoverage({ operationId: "coverage-1", knownScopes: [OWNER] });
     const rejected = expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
     await gate.entered;
     const fill = Buffer.prototype.fill, failure = new Error("one key disposal failure");
@@ -70,12 +73,12 @@ describe("Node recovery maintenance uses only the selected original owners", () 
       gate.release(); await rejected; await failed;
       expect(Object.getOwnPropertyDescriptor(await closing.catch(error => error), "close")?.enumerable).toBe(false);
       expect(disposals).toBe(1);
-      await expect(source.verifyAdoption({ scopes: [OWNER] })).rejects.toMatchObject({ code: expect.stringMatching(/^(CANCELLED|RUNTIME_NOT_READY)$/) });
+      await expect(source.verifyPurgeCoverage({ operationId: "coverage-2", knownScopes: [OWNER] })).rejects.toMatchObject({ code: expect.stringMatching(/^(CANCELLED|RUNTIME_NOT_READY)$/) });
       await expect(source.purgeMemory({ ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "closed" })).rejects.toMatchObject({ code: expect.stringMatching(/^(CANCELLED|RUNTIME_NOT_READY)$/) });
       await source.close(); await source.close();
       expect(disposals).toBe(2); expect(key?.byteLength).toBe(32);
       expect(key?.every(byte => byte === 0)).toBe(true);
-      await expect(source.verifyAdoption({ scopes: [OWNER] })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+      await expect(source.verifyPurgeCoverage({ operationId: "coverage-3", knownScopes: [OWNER] })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
       expect(bytes(f.root)).toEqual(before);
     } finally { gate.release(); fault.mockRestore(); }
   });
@@ -116,45 +119,17 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     await reopened.close(); expect(bytes(f.root)).toEqual(after);
   });
 
-  it("keeps adoption and verification on the same bounded owners without ordinary startup", async () => {
+  it("keeps purge coverage and cleanup on the same bounded owners without ordinary startup", async () => {
     const f = await ready(), session = await f.runtime.sessions.create();
     const memory = f.runtime.bindMemory({ ...f.options.memory.context, sessionRef: session.ref });
     const formal = await memory.memory.write({ ...OWNER, text: "Bound original", origin: "person", meta: { sessionRef: session.ref } });
     const preview = await session.previewPurge(); await f.stop(); const writer = await open({ ...f.options, sessionPurges: [preview] });
-    expect(await writer.adoptStorage({ kind: "memory", ...OWNER, classify: () => undefined })).toMatchObject({ outcome: "completed", items: [{ ref: formal.ref, outcome: "current" }] });
     let cursor: string | undefined;
-    do { const page = await writer.verifyAdoption({ scopes: [OWNER], ...(cursor === undefined ? {} : { cursor }) });
-      expect(page.outcome).toBe("complete"); cursor = page.cursor;
+    do { const page = await writer.verifyPurgeCoverage({ operationId: "coverage-bound", knownScopes: [OWNER], ...(cursor === undefined ? {} : { cursor }) });
+      expect(page.status).toBe("covered"); cursor = page.cursor;
     } while (cursor);
     await writer.purgeSession({ ref: session.ref });
-    expect(await writer.previewAdoptionCleanup({ kind: "memory", ...OWNER })).toMatchObject({ outcome: "completed", items: [{ ref: formal.ref, reason: "session-purged", expectedVersion: 1 }] });
     await writer.purgeMemory({ ref: formal.ref, identity: OWNER, expectedVersion: 1, operationId: "cleanup" });
-  });
-
-  it("explicitly adopts legacy formal and candidate bodies while preserving their original identities and domain versions", async () => {
-    const f = await ready(), classification = { scenes: ["coding"], lifecycle: "long-term" };
-    for (const kind of ["memory", "memory-candidate"] as const) {
-      const value = { id: "legacy", ...OWNER, text: "Retained legacy body", origin: "person", tags: [], meta: { kind: "convention" },
-        version: 4, createdAtMs: 100, ...(kind === "memory" ? { tombstoned: false, updatedAtMs: 200 } : { state: "pending" }) };
-      await f.runtime.store.commit({ kind: kind === "memory" ? "memories" : "memory-candidates", id: `owner.project-${OWNER.owner}.legacy.v1`, expectedVersion: 0,
-        metadata: { scope: `owner.project-${OWNER.owner}`, rowId: "legacy", version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
-    }
-    await f.stop(); const before = bytes(f.root), writer = await open(f.options); expect(bytes(f.root)).toEqual(before);
-    for (const kind of ["memory", "memory-candidate"] as const) {
-      expect(await writer.adoptStorage({ kind, ...OWNER, classify: () => classification })).toMatchObject({ outcome: "completed",
-        items: [{ ref: { kind, id: "legacy", revision: 1 }, version: 4, fromShape: 2, outcome: "adopted" }] });
-      const key = { kind: `${APP.appId}~${kind === "memory" ? "memories" : "memory-candidates"}`, id: `owner.project-${OWNER.owner}.legacy.v1` };
-      expect((await f.host.storage.get(key))?.version).toBe(2);
-      expect(JSON.parse(new TextDecoder().decode(await f.host.storage.readSecure(key)))).toMatchObject({ id: "legacy", ...OWNER, version: 4,
-        text: "Retained legacy body", meta: { kind: "convention", classification } });
-    }
-    let cursor: string | undefined;
-    do { const page = await writer.verifyAdoption({ scopes: [OWNER], ...(cursor === undefined ? {} : { cursor }) });
-      expect(page.outcome).toBe("complete"); cursor = page.cursor;
-    } while (cursor);
-    await writer.close();
-    const unselected = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([path]) => !path.endsWith(".legacy.v1.json")));
-    expect(unselected(bytes(f.root))).toEqual(unselected(before));
   });
 
   it("requires independently fixed Session decisions and retains the original target version", async () => {
@@ -203,14 +178,13 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     await writer.close(); expect(bytes(f.root)).toEqual(before);
   });
 
-  it("rejects an unknown registry identity instead of filtering it into a complete adoption or cleanup", async () => {
+  it("rejects an unknown registry identity instead of filtering it into a complete purge", async () => {
     const f = await ready(), formal = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" });
     const key = { kind: "memories", id: `owner.project-${OWNER.owner}.${formal.ref.id}.v1` };
     const record = (await f.runtime.store.get(key))!, secureBody = await f.runtime.store.readSecure(key), { scope: _scope, ...metadata } = record.metadata;
     await f.runtime.store.commit({ ...key, expectedVersion: record.version, metadata, secureBody }); await f.stop();
     const before = bytes(f.root), writer = await open(f.options);
-    await expect(writer.adoptStorage({ kind: "memory", ...OWNER, classify: () => undefined })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    await expect(writer.previewAdoptionCleanup({ kind: "memory", ...OWNER })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(await writer.verifyPurgeCoverage({ operationId: "coverage-bad", knownScopes: [OWNER] })).toMatchObject({ status: "needs-reconcile" });
     await expect(writer.purgeMemory({ ref: formal.ref, identity: OWNER, expectedVersion: 1, operationId: "remove" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     expect(bytes(f.root)).toEqual(before);
   });
@@ -225,15 +199,10 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     await expect(f.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("interrupted candidate completion");
     f.host.storage.commit = commit;
     const original = f.runtime.bindMemory(f.options.memory.context), beforeOriginal = bytes(f.root);
-    expect(await original.adoptStorage({ kind: "memory-candidate", ...OWNER, classify: () => undefined })).toMatchObject({ outcome: "partial", items: [{ outcome: "needs-reconcile" }] });
-    const originalFormalPage = await original.verifyAdoption({ scopes: [OWNER] });
-    expect(await original.verifyAdoption({ scopes: [OWNER], cursor: originalFormalPage.cursor! })).toMatchObject({ outcome: "needs-reconcile", exhausted: true });
+    expect(await original.previewPurge({ kind: "memory-candidate", ...OWNER })).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
     expect(bytes(f.root)).toEqual(beforeOriginal);
     await f.stop(); const before = bytes(f.root), writer = await open(f.options);
     await expect(writer.purgeMemory({ ref: candidate.ref, identity: OWNER, expectedVersion: 1, operationId: "remove" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    expect(await writer.adoptStorage({ kind: "memory-candidate", ...OWNER, classify: () => undefined })).toMatchObject({ outcome: "partial", items: [{ outcome: "needs-reconcile" }] });
-    const formalPage = await writer.verifyAdoption({ scopes: [OWNER] });
-    expect(await writer.verifyAdoption({ scopes: [OWNER], cursor: formalPage.cursor! })).toMatchObject({ outcome: "needs-reconcile", exhausted: true });
     await writer.close(); expect(bytes(f.root)).toEqual(before);
   });
 
@@ -251,7 +220,7 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     await gate.entered; let closed: Promise<void> | undefined;
     if (action === "cancel") abort.abort(); if (action === "revoke") authorized = false; if (action === "close") closed = writer.close();
     gate.release(); await expect(operation).rejects.toMatchObject({ code: action === "revoke" ? "MEMORY_SCOPE_DENIED" : "CANCELLED" });
-    if (closed) { await closed; await expect(writer.verifyAdoption({ scopes: [OWNER] })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" }); }
+    if (closed) { await closed; await expect(writer.verifyPurgeCoverage({ operationId: "after-close", knownScopes: [OWNER] })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" }); }
     expect(bytes(f.root)).toEqual(before);
   });
 

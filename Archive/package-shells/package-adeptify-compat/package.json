@@ -1,7 +1,0 @@
-{
-  "name": "@prologue/adeptify-compat",
-  "version": "0.0.0-rc.1",
-  "private": true,
-  "type": "module",
-  "description": "Temporary Adeptify migration package; not a runtime dependency of the SDK"
-}

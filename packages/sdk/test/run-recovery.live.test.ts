@@ -276,7 +276,8 @@ describe("真实 Host 存储闸口", () => {
       if (!input.kind.endsWith("~runs") || input.secureBody === undefined) {
         return;
       }
-      const events: unknown = JSON.parse(new TextDecoder().decode(input.secureBody));
+      const parsed = JSON.parse(new TextDecoder().decode(input.secureBody)) as { events?: unknown };
+      const events = parsed?.events;
       if (!Array.isArray(events) || !events.some((event) => (event as { type?: string }).type === "completed")) {
         return;
       }
