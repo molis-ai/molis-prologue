@@ -13,7 +13,7 @@
 
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import type { Envelope, EnvelopeInput, EnvelopeScope } from "../../delivery/core/index.js";
-import type { RunBinding, TaskBoard, TaskBoardStore, TaskNode } from "../../orchestration/core/index.js";
+import type { RunBinding, TaskBoard, TaskBoardStore, TaskNode } from "./taskboard.js";
 
 /** 任务图管着的几种信。`inject` 是 Runtime 自己写回的，`status` / `cancel-request` 跟着已有的请求走，不在此列。 */
 const SCOPED_KINDS: readonly string[] = ["request", "notice", "reply", "handoff"];

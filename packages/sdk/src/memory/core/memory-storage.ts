@@ -230,6 +230,7 @@ export class MemoryRecords {
         this.assertRestorable({ id: item.id, version: prior.entry.version }, item.at); decoded.set(item.id, prior);
       } else {
         if (row === undefined) throw createPrologueError("HOST_RESPONSE_INVALID", "That memory read has neither a canonical proof nor a body.");
+        if (row.id !== item.id) throw createPrologueError("HOST_RESPONSE_INVALID", "That memory row identity did not match its observed item.");
         const before = known.get(row.id);
         const value = await decodeMemoryRow(row, { ...identity, id: row.id });
         const concurrent = authenticatedCurrent(item);
@@ -238,10 +239,14 @@ export class MemoryRecords {
         } else {
           // An unsupported/disabled/oversize proof retains the original cold
           // restore, including its version, storage-at and deletion-sentinel checks.
-          this.restore(value, row.at, item.proof === undefined ? undefined : { held: before }); decoded.set(row.id, this.held.get(row.id)!);
+          this.restore(value, row.at, item.proof === undefined ? undefined : { held: before });
+          const restored = this.held.get(row.id);
+          if (restored === undefined) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being restored.");
+          decoded.set(row.id, restored);
         }
       }
-      if (item.proof !== undefined) this.authentication.set(decoded.get(item.id)!, item.proof);
+      const resolved = decoded.get(item.id);
+      if (item.proof !== undefined && resolved !== undefined) this.authentication.set(resolved, item.proof);
     }
     for (const [id, held] of known) {
       if (held.entry.scope !== identity.scope || held.entry.owner !== identity.owner) continue;

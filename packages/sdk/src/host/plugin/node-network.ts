@@ -226,12 +226,12 @@ async function assertTargetResolves(
   rawUrl: string,
   allowance: NetworkAllowance,
   resolveHost: (hostname: string) => Promise<readonly string[]>,
-): Promise<void> {
+): Promise<readonly string[] | undefined> {
   const url = new URL(rawUrl);
   const bare = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
   // 已经是字面 IP 的，地址闸那一步就核过了，再解析一次没有意义。
   if (/^[\d.]+$/.test(bare) || bare.includes(":")) {
-    return;
+    return undefined;
   }
   let addresses: readonly string[];
   try {
@@ -246,8 +246,29 @@ async function assertTargetResolves(
     bare,
     addresses,
     allowance,
+    url.protocol === "http:",
   );
+  return addresses;
 }
+
+function parseEndpointUrl(rawUrl: string): URL {
+  try {
+    return new URL(rawUrl);
+  } catch {
+    throw createPrologueError("NETWORK_TARGET_DENIED", "The request target was not a usable URL.");
+  }
+}
+
+const FORBIDDEN_EXTRA_HEADERS = new Set([
+  "authorization",
+  "x-api-key",
+  "x-goog-api-key",
+  "cookie",
+  "proxy-authorization",
+  "host",
+  "transfer-encoding",
+  "content-length",
+]);
 
 /**
  * App 的撤权复核拒绝了这一次派出（授权被收回、Character 被停用）。
@@ -310,7 +331,10 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
 
 /** Host-only request headers: the caller's content type and this permit's authentication value. */
 function requestHeaders(extraHeaders: Readonly<Record<string, string>>, authScheme: string, secret: string): Headers {
-  const headers = new Headers(extraHeaders);
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(extraHeaders)) {
+    if (!FORBIDDEN_EXTRA_HEADERS.has(name.toLowerCase())) headers.set(name, value);
+  }
   /*
    * **JSON 是默认，不是强制。**
    *
@@ -372,7 +396,7 @@ export class NodeNetwork {
     if (input.maxResponseBytes !== undefined && (!Number.isSafeInteger(input.maxResponseBytes) || input.maxResponseBytes < 1)) throw createPrologueError("MODEL_REQUEST_INVALID", "A response bound must be a positive byte count.");
     if (input.imageDownloadOf !== undefined && (input.channel !== "model" || method !== "GET" || !download || download.channel !== "model" || download.status !== "completed" || download.imageDownload || input.authScheme !== "none" || input.credentialRef !== undefined || input.body.byteLength !== 0 || Object.keys(input.extraHeaders ?? {}).length || input.attachments?.length || input.maxResponseBytes === undefined)) throw createPrologueError("MODEL_REQUEST_INVALID", "Image downloads require a completed model call and no credentials or request content.");
     if (method === "GET" && !download) throw createPrologueError("MODEL_REQUEST_INVALID", "GET is reserved for model image downloads.");
-    const wanted = new URL(input.endpoint);
+    const wanted = parseEndpointUrl(input.endpoint);
     const localNoAuth = this.allowance.loopback === true && isLoopbackHost(wanted.hostname) && input.credentialRef === undefined;
     if (download && (wanted.username || wanted.password || wanted.protocol !== "https:" && !(localNoAuth && wanted.origin === new URL(download.endpoint).origin) || isLoopbackHost(wanted.hostname) && wanted.origin !== new URL(download.endpoint).origin)) throw createPrologueError("NETWORK_TARGET_DENIED", "An image download needs public HTTPS or its original loopback model origin.");
     if (input.channel === "model" && input.authScheme === "none" && !download && !localNoAuth) {
@@ -553,10 +577,11 @@ export class NodeNetwork {
       if (isCancelled()) {
         return "cancelled";
       }
-      // A transport refusal is not a dispatch. Earlier redirects or a completed CONNECT remain facts.
       let dispatchedBeforeSend = record.dispatched;
       let assertCurrent: () => void;
+      let resolvedAddresses: readonly string[] | undefined;
       try {
+        resolvedAddresses = await assertTargetResolves(target.url, this.allowance, this.deps.resolveHost);
         assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
         assertCurrent();
       } catch (error) {
@@ -569,9 +594,9 @@ export class NodeNetwork {
           method: record.method,
           headers,
           ...(record.method === "GET" ? {} : { body }),
+          ...(resolvedAddresses === undefined ? {} : { resolvedAddresses }),
           signal,
           beforeSend: () => {
-            // Called with no await before fetch/request, and again after CONNECT completes.
             dispatchedBeforeSend = record.dispatched;
             assertCurrent();
             record.dispatched = true;
@@ -622,10 +647,8 @@ export class NodeNetwork {
           "The provider returned a redirect without a target.",
         );
       }
-      // 换来源就在这里失败，认证头不会送到新来源去。
+      // 换来源就在这里失败，认证头不会送到新来源去；下一跳开头的 assertTargetResolves 会复核并钉死解析 IP。
       target = checkRedirectTarget(location, target, record.credentialOrigin, this.allowance);
-      // 每一跳都重新解析并逐个核——否则第一跳干净、第二跳指进内网。
-      await assertTargetResolves(target.url, this.allowance, this.deps.resolveHost);
     }
     const declaredLength = Number(response.headers.get("content-length"));
     if (record.maxResponseBytes !== undefined && declaredLength > record.maxResponseBytes) {

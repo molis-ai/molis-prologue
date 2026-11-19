@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, exportMemories, type MemoryAuthorizationRequest, type MemoryMeta, type Runtime } from "../src/index.js";
+import { createRuntime, type MemoryAuthorizationRequest, type MemoryMeta, type Runtime } from "../src/index.js";
+import { exportMemories } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 

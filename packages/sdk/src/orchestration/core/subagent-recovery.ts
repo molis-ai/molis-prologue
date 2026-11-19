@@ -10,14 +10,8 @@
  */
 
 import { createPrologueError, isPrologueError, mintRef, type ExactRef, type PrologueErrorCode } from "../../kernel/core/index.js";
-import type {
-  StoredSubagent,
-  SubagentHandle,
-  SubagentRegistry,
-  SubagentReport,
-  SubagentState,
-  SubagentTerminalState,
-} from "../../orchestration/core/index.js";
+import type { StoredSubagent } from "./subagent-persistence.js";
+import type { SubagentHandle, SubagentRegistry, SubagentReport, SubagentState, SubagentTerminalState } from "./subagent.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType, type Session } from "../../session/core/index.js";
 

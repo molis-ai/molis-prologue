@@ -1,6 +1,6 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelProtocol } from "./types.js";
-import { assertModelEndpoint } from "./adapter.js";
+import { assertModelEndpoint, type ProtocolCapabilities } from "./adapter.js";
 
 /**
  * 一条模型登记。**能干什么要明说**——「支持结构化输出」这类东西
@@ -85,14 +85,52 @@ export interface ModelCatalog {
   readinessOf(ref: ExactRef<"model">): ModelReadinessReport;
   /** 停用 / 启用一个登记。停用之后 `readinessOf` 报 `disabled`。 */
   setDisabled(ref: ExactRef<"model">, disabled: boolean): void;
-  /**
-   * 记下「用它失败了」。之后 `readinessOf` 报 `error` 并给出可换目标。
+  /** 记下「用它失败了」。之后 `readinessOf` 报 `error` 并给出可换目标。
    *
    * **记下不等于自动换。** 换要人确认再解析。
    */
   noteFailure(ref: ExactRef<"model">, why: string): void;
   /** 人确认换掉了：清掉 `error`，回到按登记算。 */
   clearFailure(ref: ExactRef<"model">): void;
+  /** Read-only capabilities of the protocols assembled on this catalog/runtime. */
+  protocols(): readonly ProtocolCapabilities[];
+  /** Whether this catalog/runtime has an assembled adapter for `protocol`. */
+  isSupportedProtocol(protocol: string): boolean;
+}
+
+function freezeProtocolCapabilities(
+  speaks: ReadonlySet<string>,
+  assembledProtocols?: readonly ProtocolCapabilities[],
+): readonly ProtocolCapabilities[] {
+  return Object.freeze(
+    assembledProtocols !== undefined
+      ? assembledProtocols.map((one) => Object.freeze({ ...one, supports: Object.freeze([...one.supports]) }))
+      : [...speaks].map((protocol) =>
+          Object.freeze({
+            protocol,
+            supports: Object.freeze([]),
+            supportsPromptCache: false,
+            supportsNativeContent: false,
+          }),
+        ),
+  );
+}
+
+function selectAlternatives(
+  entries: ReadonlyMap<string, ModelEntry>,
+  disabled: ReadonlySet<string>,
+  failures: ReadonlyMap<string, string>,
+  entry: ModelEntry,
+): readonly ExactRef<"model">[] {
+  return [...entries.values()]
+    .filter(
+      (one) =>
+        one.ref.id !== entry.ref.id &&
+        !disabled.has(one.ref.id) &&
+        !failures.has(one.ref.id) &&
+        one.purposes.some((purpose) => entry.purposes.includes(purpose)),
+    )
+    .map((one) => one.ref);
 }
 
 export function createModelCatalog(
@@ -109,8 +147,10 @@ export function createModelCatalog(
    * 数据会让整份目录恢复不起来；留着，它只是一行看得见的 `unknown`。
    */
   speaks: ReadonlySet<string>,
+  assembledProtocols?: readonly ProtocolCapabilities[],
 ): ModelCatalog {
   const entries = new Map<string, ModelEntry>();
+  const capabilities = freezeProtocolCapabilities(speaks, assembledProtocols);
 
   const freeze = (entry: ModelEntry, resolvedBy: ModelResolution["resolvedBy"]): ModelResolution =>
     // 冻住成一份平的回执：拿到它之后改不了来源那条登记。
@@ -166,16 +206,7 @@ export function createModelCatalog(
           readiness: "error",
           why: failure,
           // 同用途的其它登记算备选。**只是建议**，换不换要人确认。
-          alternatives: [...entries.values()]
-            .filter(
-              (one) =>
-                one.ref.id !== ref.id &&
-                !disabled.has(one.ref.id) &&
-                !failures.has(one.ref.id) &&
-                // 用途有交集就算同一类备选。
-                one.purposes.some((purpose) => entry.purposes.includes(purpose)),
-            )
-            .map((one) => one.ref),
+          alternatives: selectAlternatives(entries, disabled, failures, entry),
         };
       }
       if (disabled.has(ref.id)) {
@@ -205,6 +236,8 @@ export function createModelCatalog(
     clearFailure(ref: ExactRef<"model">): void {
       failures.delete(ref.id);
     },
+    protocols: () => capabilities,
+    isSupportedProtocol: (protocol: string) => speaks.has(protocol),
 
     register(input: ModelEntryInput): ModelEntry {
       if (input.name.length < 1 || input.model.length < 1) {

@@ -3,8 +3,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+function defaultEntryNames() {
+  const pkg = JSON.parse(readFileSync(resolve('packages/sdk/package.json'), 'utf8'));
+  return Object.values(pkg.exports).map(target => target.types.replace(/^\.\/dist\//, ''));
+}
+
 // Read the declarations consumers receive, following only types reachable from public exports.
-export function publicApi(root = resolve('packages/sdk/dist'), entryNames = ['index.d.ts', 'node.d.ts', 'tauri.d.ts', 'testing/api/index.d.ts']) {
+// Complements packages/sdk/test/public-surface.test.ts (which guards export names/kinds and Runtime tiers)
+// by checking full emitted .d.ts type shapes across every subpath in packages/sdk/package.json#exports.
+export function publicApi(root = resolve('packages/sdk/dist'), entryNames = defaultEntryNames()) {
   const program = ts.createProgram(entryNames.map(name => resolve(root, name)), { moduleResolution: ts.ModuleResolutionKind.NodeNext, module: ts.ModuleKind.NodeNext, skipLibCheck: true });
   const checker = program.getTypeChecker();
   const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });

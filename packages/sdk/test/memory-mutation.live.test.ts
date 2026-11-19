@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, importMemories, type Runtime, type MemoryMutationOptions, type MemoryPackage } from "../src/index.js";
+import { createRuntime, type Runtime, type MemoryMutationOptions, type MemoryPackage } from "../src/index.js";
+import { importMemories } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.memory-mutation", appVersion: "0.1.0" };

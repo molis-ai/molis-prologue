@@ -1,6 +1,7 @@
 import type { ClockPort, ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
 import {
   createPrologueError,
+  isPrologueError,
   mintRef,
   errorFromUnknown,
   type ExactRef,
@@ -210,6 +211,32 @@ interface RunStartInput {
   queuedOpening?: boolean;
 }
 
+function terminalCommitFailureEvent(): ModelEvent {
+  return {
+    type: "failed",
+    error: createPrologueError(
+      "SESSION_LEDGER_COMMIT_FAILED",
+      "The terminal run ledger could not be committed.",
+    ),
+  };
+}
+
+function replayPublishedUnderPrivacy(
+  buffer: readonly ModelEvent[],
+  getPublished: () => number,
+  isPrivate: () => boolean,
+  isActive: () => boolean,
+  listener: (event: ModelEvent) => void,
+): void {
+  for (let i = 0; i < getPublished(); i += 1) {
+    if (!isActive()) break;
+    const event = buffer[i];
+    if (event === undefined) continue;
+    const outward = visibleUnderPrivacy(event, isPrivate());
+    if (outward !== undefined) listener(outward);
+  }
+}
+
 export function startRun(input: RunStartInput): Run {
   const adapter = assertRunStartable(input);
 
@@ -351,7 +378,17 @@ export function startRun(input: RunStartInput): Run {
           buffer[buffer.length - 1] = { type: "failed", error: progressFailure };
           await work.catch(() => undefined);
         }
-        await input.onTerminal(input.runRef.id, [...buffer], state as TerminalRunState);
+        try {
+          await input.onTerminal(input.runRef.id, [...buffer], state as TerminalRunState);
+        } catch (error) {
+          if (!sealed && !(isPrologueError(error) && error.code === "SESSION_NOT_ACTIVE")) {
+            state = "failed";
+            buffer[buffer.length - 1] = terminalCommitFailureEvent();
+            revealable = buffer.length;
+            reveal();
+          }
+          throw error;
+        }
         revealable = buffer.length;
         reveal();
       })();
@@ -537,30 +574,10 @@ export function startRun(input: RunStartInput): Run {
       return state;
     },
     subscribe(listener: (event: ModelEvent) => void): () => void {
-      /*
-       * 先按已经公开的账回放，回放完再进实时监听。
-       *
-       * 先挂上去再扫 `published` 的话，回放回调里同步发出的新事件会
-       * 先走发布泵送到这位新订阅者，历史循环随后又读到同一条。回放
-       * 过程中 `published` 可以跟着账往前走：新事件跟在还没回放完的
-       * 旧历史后面，不能插队，也不能因为冻住回放长度而丢。
-       *
-       * 回放当中途取消订阅的，不再加入实时监听；已经回放出去的不追回。
-       */
       let joinLive = true;
-      const stop = (): void => {
-        joinLive = false;
-        listeners.delete(listener);
-      };
-      for (let i = 0; i < published; i += 1) {
-        const event = buffer[i];
-        if (event !== undefined) {
-          listener(event);
-        }
-      }
-      if (joinLive) {
-        listeners.add(listener);
-      }
+      const stop = (): void => { joinLive = false; listeners.delete(listener); };
+      replayPublishedUnderPrivacy(buffer, () => published, () => input.privacy?.() ?? false, () => joinLive, listener);
+      if (joinLive) listeners.add(listener);
       return stop;
     },
     async cancel(): Promise<void> {

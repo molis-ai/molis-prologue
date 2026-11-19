@@ -63,10 +63,11 @@ describe("按锁键切波", () => {
       [ask("runner"), ask("writer", { path: "a" }), ask("runner")],
       lookup,
     );
-    // 两个 runner 撞同一把 `*`，所以分波；写落在第一波（`*` 已占但键不同）。
-    expect(waves).toHaveLength(2);
-    expect(waves[0]?.map((one) => one.name)).toEqual(["runner", "writer"]);
-    expect(waves[1]?.map((one) => one.name)).toEqual(["runner"]);
+    // `*` 锁整个工作区，不与任何其他锁同波。
+    expect(waves).toHaveLength(3);
+    expect(waves[0]?.map((one) => one.name)).toEqual(["runner"]);
+    expect(waves[1]?.map((one) => one.name)).toEqual(["writer"]);
+    expect(waves[2]?.map((one) => one.name)).toEqual(["runner"]);
   });
 
   it("排开的顺序是模型请求的顺序，不是我们挑的", () => {

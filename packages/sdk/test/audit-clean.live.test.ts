@@ -3,11 +3,8 @@ import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  createRuntime,
-  isPublicErrorClean,
-  type PrologueError,
-} from "../src/index.js";
+import { createRuntime, type PrologueError } from "../src/index.js";
+import { isPublicErrorClean } from "../src/experimental.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const KEY = "sk-live-must-not-leak-0123456789";

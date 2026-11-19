@@ -1,4 +1,5 @@
-import { unknownUsage, type TypeSafeRequest, type TypeSafeOutcome, type TypeSafeAdapter, type UsageLedger } from "../../model/core/index.js";
+import { unknownUsage, type UsageLedger } from "./usage.js";
+import type { TypeSafeRequest, TypeSafeOutcome, TypeSafeAdapter } from "./typesafe.js";
 import type { ExactRef } from "../../kernel/core/index.js";
 import type { ModelResponses } from "./model-response.js";
 export interface TypeSafeInput extends TypeSafeRequest {

@@ -1,18 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createRuntime,
-  dryRun,
-  freezePolicy,
-  freezeRules,
-  loadPolicySnapshot,
-  resolvePosture,
-  type PolicyRule,
-  type PolicySnapshot,
-  type PolicySnapshotStore,
-  type PolicySubject,
-  type PolicyTarget,
-  type PrologueError,
-} from "../src/index.js";
+import { createRuntime, freezePolicy, freezeRules, loadPolicySnapshot, resolvePosture, type PolicyRule, type PolicySnapshot, type PolicySnapshotStore, type PolicySubject, type PolicyTarget, type PrologueError } from "../src/index.js";
+import { dryRun } from "../src/experimental.js";
 import { evaluate } from "../src/effect-policy/api/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 

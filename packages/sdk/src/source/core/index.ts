@@ -41,3 +41,4 @@ export {
   type WebSearchRequest,
   type WebSearchSpend,
 } from "./search.js";
+export * from "./search-surface.js";

@@ -10,8 +10,8 @@ import { assertReady } from "./runtime-support.js";
 import { type OpenWorkReport, listOpenWork } from "../../observability/core/index.js";
 import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { type InjectionReceipt, listUnfinishedRuns } from "../../session/core/index.js";
-import { acceptSessionInjection } from "./session-injection.js";
-import { parkWaitingRuns } from "./run-parking.js";
+import { acceptSessionInjection } from "../../delivery/core/index.js";
+import { parkWaitingRuns } from "../../orchestration/core/index.js";
 
 export async function runtimeShutdown(
   scope: Pick<
@@ -39,6 +39,8 @@ export async function runtimeShutdown(
     | "parkedRuns"
     | "ledgerFailures"
     | "boards"
+    | "flushExports"
+    | "detachSubscriptions"
   >,
 ): Promise<ShutdownReceipt> {
   const {
@@ -46,92 +48,64 @@ export async function runtimeShutdown(
     heartbeats, queue, checkLane, modelResponses, clockMs, background, waits,
   } = scope;
 
-  /*
-   * **先停放只在等人回答的那几跑**（`run-parking.ts`）：在任何东西被切断之前判定，它们的题不在下面结束，它们也不在最后被取消。
-   * 判定要看后台命令还在不在跑，所以排在切断命令之前。
-   */
-  const parked = await parkWaitingRuns({
-    live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry, background,
-    boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
-  });
-  // Commands still running are cut off, not left behind: they do not outlive the Runtime that watches them.
-  waits.close();
-  for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
-  await modelResponses.close();
-  await effects.pendings.endLiveWaits({ park: parked });
-  /*
-   * **心跳第一个停。**
-   *
-   * 排在落盘后面的话，`settle()` 那一段 await 里定时器还会醒——
-   * 那一跳会去续一条正在关的会话。光靠 `alive()` 也拦不住它：那时
-   * `state` 还是 `ready`。
-   *
-   * 顺带把排着的定时器拆了：留着的话，长跑的宿主里会攒下一串
-   * 永远清不掉的定时器，每个都醒来做一件已经注定不做的事。
-   */
-  heartbeats.stopAll();
-  if (!mcpShutdown.signal.aborted) {
-    mcpShutdown.abort();
-  }
-  for (const one of mcp.list()) {
-    try {
-      mcp.disconnect(one.ref);
-    } catch {
-      // 已经不在表上。
-    }
-  }
-  await mcpLifecycle.closeAll();
-  /*
-   * 队列的定时器也拆掉，**但一条任务的状态都不动**。
-   *
-   * 队列是跨重启的：把「排着的」在关机时改成别的，下一个进程读回
-   * 来的就是一份被这次关机改过的账。关机只是这个进程不再管它们。
-   */
-  queue.detachTimers();
-  checkLane.detachTimers();
-  /*
-   * 挂着的界面都关掉。
-   *
-   * 和队列那一条相反，理由也相反：队列是跨重启的账，关机不该动它；
-   * 一台开着的浏览器**跨不过这个进程**，不关就是留一个没人管的窗口
-   * 在那儿。关不上不拦住关机——驱动已经崩了是最常见的那种。
-   */
-  let surfaceFailure: { readonly error: unknown } | undefined;
-  try {
-    await scope.settleDetachedSurfaces();
-  } catch (error) {
-    // Still close the Runtime, but never report unknown cleanup as successful.
-    surfaceFailure = { error };
-  }
-  // 血缘落盘落完再关。**关机不该把最后一条边丢掉。**
-  await resources.settle();
-  // 先封口再排空：封口之后任何新的派出都会 RUNTIME_NOT_READY。
+  if (cells.shutdownPromise !== undefined) return cells.shutdownPromise;
+  if (cells.state === "stopped") return { cancelled: 0, reconcileRequired: 0 };
+  // 先封口：关机异步步骤期间任何新请求立刻报 RUNTIME_NOT_READY，且重复关机幂等等待同一收口。
   cells.state = "stopped";
-  let cancelled = 0;
-  let reconcileRequired = 0;
-  for (const run of live) {
-    if (run.state === "prepared") {
-      // 还没派出，取消掉就是干净的。
-      await run.cancel();
-      cancelled += 1;
-    } else if (run.state === "running") {
-      // 已经派出。取消请求发得出去，但**结果未知**——
-      // 不能写成取消成功，也不能假装没发生。
-      await run.cancel();
-      reconcileRequired += 1;
+
+  const shutdownWork = (async (): Promise<ShutdownReceipt> => {
+    let surfaceFailure: { readonly error: unknown } | undefined;
+    let cancelFailure: { readonly error: unknown } | undefined;
+    let cancelled = 0;
+    let reconcileRequired = 0;
+    try {
+      const parked = await parkWaitingRuns({
+        live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry, background,
+        boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
+      });
+      scope.detachSubscriptions();
+      waits.close();
+      for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
+      await modelResponses.close();
+      await effects.pendings.endLiveWaits({ park: parked });
+      heartbeats.stopAll();
+      if (!mcpShutdown.signal.aborted) mcpShutdown.abort();
+      for (const one of mcp.list()) {
+        try { mcp.disconnect(one.ref); } catch { /* already disconnected */ }
+      }
+      await mcpLifecycle.closeAll();
+      queue.detachTimers();
+      checkLane.detachTimers();
+      try {
+        await scope.settleDetachedSurfaces();
+      } catch (error) {
+        surfaceFailure = { error };
+      }
+      await resources.settle();
+      for (const run of [...live]) {
+        try {
+          if (run.state === "prepared") { await run.cancel(); cancelled += 1; }
+          else if (run.state === "running") { await run.cancel(); reconcileRequired += 1; }
+        } catch (error) {
+          cancelFailure = cancelFailure ?? { error };
+        }
+      }
+      live.clear();
+      await Promise.resolve();
+      await subagentRegistry.flush();
+      await background.flush().catch(() => undefined);
+      await scope.flushExports();
+    } finally {
+      scope.store.close();
     }
-  }
-  live.clear();
-  /*
-   * 子任务关系 / 终态落下再关。取消之后的终态写入可能还在微任务里，
-   * 先让它们挂上再等。不能 fire-and-forget 报完成之后掉账。
-   */
-  await Promise.resolve();
-  await subagentRegistry.flush();
-  await background.flush().catch(() => undefined);
-  scope.store.close();
-  if (surfaceFailure !== undefined) throw surfaceFailure.error;
-  return { cancelled, reconcileRequired };
+    if (surfaceFailure !== undefined) throw surfaceFailure.error;
+    if (cancelFailure !== undefined) throw cancelFailure.error;
+    return { cancelled, reconcileRequired };
+  })().finally(() => {
+    cells.shutdownPromise = undefined;
+  });
+  cells.shutdownPromise = shutdownWork;
+  return shutdownWork;
 }
 
 export async function runtimeListOpenWork(

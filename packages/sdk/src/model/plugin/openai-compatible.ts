@@ -188,6 +188,25 @@ function createContentSplitter(emit: (event: ModelEvent) => void): ContentSplitt
   };
 }
 
+const MAX_SSE_BUFFER_CHARS = 16 * 1024 * 1024;
+const MAX_TOOL_ARGS_CHARS = 4 * 1024 * 1024;
+
+/** 对方报的停止原因。没报就是 `unknown`——**不默认成 end**。 */
+function finishReasonOf(parsed: unknown): StopReason | undefined {
+  const choices = (parsed as { choices?: unknown } | null)?.choices;
+  if (!Array.isArray(choices) || choices.length === 0) return undefined;
+  const raw = (choices[0] as { finish_reason?: unknown }).finish_reason;
+  if (typeof raw !== "string") return undefined;
+  switch (raw) {
+    case "stop": return "end";
+    case "length": return "max-tokens";
+    case "tool_calls":
+    case "function_call": return "tool-use";
+    case "content_filter": return "content-filter";
+    default: return "unknown";
+  }
+}
+
 export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void): import("../core/types.js").StreamParser {
   let buffer = "";
   let closed = false;
@@ -217,15 +236,15 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
   }
 
   function push(chunk: string): void {
-    if (closed) {
+    if (closed) return;
+    buffer += chunk;
+    if (buffer.length > MAX_SSE_BUFFER_CHARS) {
+      fail(createPrologueError("MODEL_RESPONSE_INVALID", "The model stream exceeded the maximum SSE buffer size."));
       return;
     }
-    buffer += chunk;
     const parts = buffer.split("\n");
     buffer = parts.pop() ?? "";
-    for (const line of parts) {
-      consumeLine(line);
-    }
+    for (const line of parts) consumeLine(line);
   }
 
   function consumeLine(line: string): void {
@@ -283,7 +302,11 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
     if (usage !== undefined) {
       emit({ type: "usage", receipt: usage });
     }
-    const touched = accumulateTools(parsed, toolAcc);
+    const touched = accumulateTools(parsed, toolAcc, MAX_TOOL_ARGS_CHARS);
+    if (touched === "overflow") {
+      fail(createPrologueError("MODEL_RESPONSE_INVALID", "A streamed tool call exceeded the maximum argument size."));
+      return;
+    }
     const consumedTool = touched !== undefined;
     if (touched !== undefined) {
       emitToolsBelow(touched);
@@ -311,32 +334,6 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
     }
   }
 
-  /** 对方报的停止原因。没报就是 `unknown`——**不默认成 end**。 */
-  function finishReasonOf(parsed: unknown): StopReason | undefined {
-    const choices = (parsed as { choices?: unknown } | null)?.choices;
-    if (!Array.isArray(choices) || choices.length === 0) {
-      return undefined;
-    }
-    const raw = (choices[0] as { finish_reason?: unknown }).finish_reason;
-    if (typeof raw !== "string") {
-      return undefined;
-    }
-    switch (raw) {
-      case "stop":
-        return "end";
-      case "length":
-        return "max-tokens";
-      case "tool_calls":
-      case "function_call":
-        return "tool-use";
-      case "content_filter":
-        return "content-filter";
-      default:
-        // 认不出来就说认不出来，**不猜成 end**。
-        return "unknown";
-    }
-  }
-
   function finish(outcome: "completed" | "cancelled"): void {
     if (closed) {
       return;
@@ -348,6 +345,17 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
     // 攒在拆分器里没判完的那一截也要发出去——扣着不发等于把内容吃掉。
     content.end();
     if (outcome === "completed") {
+      if (lastStop === "max-tokens" && hasTruncatedToolArgs(toolAcc, emittedIndexes)) {
+        closed = true;
+        emit({
+          type: "failed",
+          error: createPrologueError(
+            "MODEL_OUTPUT_TRUNCATED",
+            "The model stopped at max-tokens while streaming tool arguments; truncated tool calls were not executed.",
+          ),
+        });
+        return;
+      }
       flushTools(toolAcc, emit, emittedIndexes);
     }
     closed = true;
@@ -483,7 +491,8 @@ function deltaText(parsed: unknown): string | undefined {
 function accumulateTools(
   parsed: unknown,
   toolAcc: Map<number, { id: string; name: string; args: string }>,
-): number | undefined {
+  maxArgsChars: number,
+): number | "overflow" | undefined {
   const delta = firstDelta(parsed);
   if (delta === undefined || !Array.isArray(delta.tool_calls)) {
     return undefined;
@@ -504,11 +513,27 @@ function accumulateTools(
       current.name = item.function.name;
     }
     if (typeof item.function?.arguments === "string") {
+      if (current.args.length + item.function.arguments.length > maxArgsChars) {
+        return "overflow";
+      }
       current.args += item.function.arguments;
     }
     toolAcc.set(index, current);
   }
   return highest >= 0 ? highest : undefined;
+}
+
+function hasTruncatedToolArgs(
+  toolAcc: Map<number, { id: string; name: string; args: string }>,
+  emitted: ReadonlySet<number>,
+): boolean {
+  for (const [index, acc] of toolAcc.entries()) {
+    if (acc.name.length < 1 || emitted.has(index)) continue;
+    if (acc.args.trim().length > 0 && repairArguments(acc.args) === undefined) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function flushTools(

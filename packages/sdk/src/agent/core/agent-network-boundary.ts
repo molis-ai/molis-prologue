@@ -1,6 +1,6 @@
 import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
 import type { ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
-import type { AgentModelNetworkPort } from "../../agent/core/index.js";
+import type { AgentModelNetworkPort } from "./loop-contract.js";
 import type { MemoryMessageMeasurement } from "../../context/core/index.js";
 import type { ModelEvent, ModelProtocol } from "../../model/core/index.js";
 import type { RunMemoryContext } from "./agent-memory-context.js";

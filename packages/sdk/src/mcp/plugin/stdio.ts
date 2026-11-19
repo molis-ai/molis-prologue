@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
 import type { BackgroundOutput } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
@@ -10,14 +10,17 @@ import {
   type ElicitRequest,
 } from "../core/index.js";
 import {
+  authorizeMcpRequest,
   callToolRequest,
   cancelledBeforeSend,
   cancelledNotification,
   combineMcpSignals,
   createFrameReader,
   encodeFrame,
+  extractMcpToolCall,
   initializedNotification,
   initializeRequest,
+  invokeMcpSyncCheck,
   isError,
   listDeclared,
   listToolsRequest,
@@ -31,6 +34,8 @@ import {
   type JsonRpcFrame,
   type JsonRpcRequest,
   type McpRequestControl,
+  type McpRequestGuard,
+  type McpRequestGuardLease,
 } from "../core/index.js";
 
 /**
@@ -75,6 +80,11 @@ export interface StdioServerSpec {
   /** 一次请求等多久。 */
   readonly requestTimeoutMs?: number;
   /**
+   * Structured per-request authorization guard (pre-send sync fence, dispatch notification, and response check).
+   * Eliminates wire-level JSON-RPC re-parsing at the Host boundary.
+   */
+  readonly guard?: McpRequestGuard;
+  /**
    * Check the original request after its reply is matched, before its content can leave the transport.
    * Return undefined synchronously. A throw or another return value leaves the original dispatched effect unknown.
    */
@@ -90,9 +100,15 @@ export const DEFAULT_MCP_REQUEST_TIMEOUT_MS = 30_000;
 type StdioReply = { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
   | { readonly ok: false; readonly error: unknown };
 
-function responseIsCurrent(check: StdioServerSpec["assertResponseCurrent"], sessionId: string, request: JsonRpcRequest): boolean {
+function responseIsCurrent(
+  spec: StdioServerSpec,
+  lease: McpRequestGuardLease | undefined,
+  sessionId: string,
+  request: JsonRpcRequest,
+): boolean {
   try {
-    const result: unknown = check?.({ sessionId, requestId: request.id, method: request.method });
+    invokeMcpSyncCheck(lease?.assertResultCurrent);
+    const result: unknown = spec.assertResponseCurrent?.({ sessionId, requestId: request.id, method: request.method });
     if (result === undefined) return true;
     void Promise.resolve(result).catch(() => undefined);
     return false;
@@ -101,8 +117,14 @@ function responseIsCurrent(check: StdioServerSpec["assertResponseCurrent"], sess
   }
 }
 
-function checkedReply(spec: StdioServerSpec, sessionId: string, request: JsonRpcRequest, frame: JsonRpcFrame): StdioReply {
-  if (!responseIsCurrent(spec.assertResponseCurrent, sessionId, request)) {
+function checkedReply(
+  spec: StdioServerSpec,
+  lease: McpRequestGuardLease | undefined,
+  sessionId: string,
+  request: JsonRpcRequest,
+  frame: JsonRpcFrame,
+): StdioReply {
+  if (!responseIsCurrent(spec, lease, sessionId, request)) {
     return { ok: false, error: unknownMcpResult(request.method, "the original response is no longer authorized") };
   }
   if (isError(frame)) {
@@ -110,6 +132,22 @@ function checkedReply(spec: StdioServerSpec, sessionId: string, request: JsonRpc
     return { ok: false, error: createPrologueError("MCP_CALL_FAILED", `That MCP server refused ${request.method} (code ${frame.code}).`) };
   }
   return { ok: true, result: frame.result };
+}
+
+async function authorizeStdioOutbound(
+  guard: McpRequestGuard | undefined,
+  sessionId: string,
+  method: string,
+  request?: JsonRpcRequest,
+): Promise<McpRequestGuardLease | undefined> {
+  const tool = request === undefined ? undefined : extractMcpToolCall(request);
+  return authorizeMcpRequest(guard, {
+    transport: "stdio",
+    method,
+    sessionId,
+    ...(request === undefined ? {} : { requestId: request.id }),
+    ...(tool === undefined ? {} : { tool }),
+  });
 }
 
 /**
@@ -205,10 +243,12 @@ export async function openMcpStdio(input: {
        */
       reply = { action: "decline" };
     }
-    await input.port.writeInteractive({
-      sessionId: opened.sessionId,
-      text: `${JSON.stringify(elicitResponse(asked.id, reply))}\n`,
-    });
+    if (!closed) {
+      await input.port.writeInteractive({
+        sessionId: opened.sessionId,
+        text: `${JSON.stringify(elicitResponse(asked.id, reply))}\n`,
+      }).catch(() => undefined);
+    }
   };
   /** 已经收到、还没被人认领的帧。按 id 找。 */
   const arrived = new Map<number, JsonRpcFrame>();
@@ -218,71 +258,47 @@ export async function openMcpStdio(input: {
   let ready = false;
   let announcedClosed = false;
   let closeJob: Promise<void> | undefined;
+  let pumping: Promise<void> | undefined;
   const waiters = new Set<() => void>();
 
   const announceClosed = (): void => {
-    if (announcedClosed) {
-      return;
-    }
+    if (announcedClosed) return;
     announcedClosed = true;
     input.onClosed?.();
   };
 
-  const wake = (): void => {
-    for (const one of waiters) {
-      one();
-    }
-  };
+  const wake = (): void => { for (const one of waiters) one(); };
 
   const close = async (): Promise<void> => {
-    if (closeJob !== undefined) {
-      return closeJob;
-    }
+    if (closeJob !== undefined) return closeJob;
     closed = true;
     wake();
-    closeJob = input.port
-      .closeInteractive(opened.sessionId)
-      .catch(() => undefined)
-      .then(() => {
-        announceClosed();
-      });
+    closeJob = input.port.closeInteractive(opened.sessionId).catch(() => undefined).then(() => { announceClosed(); });
     return closeJob;
   };
 
   const pump = async (): Promise<void> => {
-    const slice = await input.port.readInteractive({ sessionId: opened.sessionId, cursor });
-    cursor = slice.cursor;
-    if (slice.stdout.length > 0) {
-      const read = reader.push(slice.stdout);
-      for (const frame of read.frames) {
-        arrived.set(frame.id, frame);
-      }
-      /*
-       * 对方主动发来的那几笔。
-       *
-       * **只答 `elicitation/create`，别的一律不答**——不支持的能力
-       * （`sampling/*`、`roots/*`）答一句「不支持」也是一种答复，而
-       * 这一册明说它们不支持；沉默才是「我们没有这个能力」的样子。
-       */
-      for (const line of read.others) {
-        const asked = readServerRequest(line);
-        if (asked === undefined || !isElicitRequest(asked)) {
-          continue;
+    if (pumping !== undefined) return pumping;
+    const job = (async () => {
+      const slice = await input.port.readInteractive({ sessionId: opened.sessionId, cursor });
+      cursor = slice.cursor;
+      if (slice.stdout.length > 0) {
+        const read = reader.push(slice.stdout);
+        for (const frame of read.frames) arrived.set(frame.id, frame);
+        for (const line of read.others) {
+          const asked = readServerRequest(line);
+          if (asked === undefined || !isElicitRequest(asked)) continue;
+          void answerElicitation(asked);
         }
-        void answerElicitation(asked);
       }
-    }
-    if (slice.done) {
-      /*
-       * 进程自己退了。
-       *
-       * **说出来**，不是接着轮询到超时——「对方挂了」和「对方在想」
-       * 对调用方是两件事：前者该报错，后者该等。
-       */
-      closed = true;
-      wake();
-      announceClosed();
-    }
+      if (slice.done) {
+        closed = true;
+        wake();
+        announceClosed();
+      }
+    })();
+    pumping = job;
+    try { await job; } finally { if (pumping === job) pumping = undefined; }
   };
 
   const waitTick = async (signal: AbortSignal): Promise<void> => {
@@ -407,42 +423,28 @@ export async function openMcpStdio(input: {
     const stopListening = whenMcpAborted(control, abortThis);
     void (async () => {
       try {
-        if (mcpControlAborted(control) || closed) {
-          await abortThis();
-          return;
-        }
-        await input.port.writeInteractive({
-          sessionId: opened.sessionId,
-          text: encodeFrame(built),
-        });
+        if (mcpControlAborted(control) || closed) { await abortThis(); return; }
+        const lease = await authorizeStdioOutbound(input.spec.guard, opened.sessionId, built.method, built);
+        if (mcpControlAborted(control) || closed) { await abortThis(); return; }
+        invokeMcpSyncCheck(lease?.assertCurrent);
+        await input.port.writeInteractive({ sessionId: opened.sessionId, text: encodeFrame(built) });
         sent = true;
-        if (mcpControlAborted(control) || closed) {
-          await abortThis();
-          return;
-        }
+        lease?.onDispatched?.();
+        if (mcpControlAborted(control) || closed) { await abortThis(); return; }
 
         const deadline = (await input.now()) + timeoutMs;
         while (!settled) {
           await pump();
-          if (settled) {
-            break;
-          }
+          if (settled) break;
           const frame = arrived.get(built.id);
           if (frame !== undefined) {
             arrived.delete(built.id);
-            if (sealed) {
-              break;
-            }
-            if (mcpControlAborted(control)) {
-              await abortThis();
-              break;
-            }
-            finish(checkedReply(input.spec, opened.sessionId, built, frame));
+            if (sealed) break;
+            if (mcpControlAborted(control)) { await abortThis(); break; }
+            finish(checkedReply(input.spec, lease, opened.sessionId, built, frame));
             break;
           }
-          if (sealed) {
-            break;
-          }
+          if (sealed) break;
           if (closed) {
             finish({
               ok: false,
@@ -492,10 +494,10 @@ export async function openMcpStdio(input: {
     const hello = readInitializeResult(
       await request((id) => initializeRequest(id, input.clientName), handshakeControl),
     );
-    await input.port.writeInteractive({
-      sessionId: opened.sessionId,
-      text: initializedNotification(),
-    });
+    const initLease = await authorizeStdioOutbound(input.spec.guard, opened.sessionId, "notifications/initialized");
+    invokeMcpSyncCheck(initLease?.assertCurrent);
+    await input.port.writeInteractive({ sessionId: opened.sessionId, text: initializedNotification() });
+    initLease?.onDispatched?.();
     const listed = hello.capabilities.tools === false
       ? { tools: [], dropped: 0 }
       : readToolList(await request((id) => listToolsRequest(id), handshakeControl));
@@ -574,7 +576,7 @@ export async function callOverStdio(
   );
   if (held.isError) {
     // **跑成了但结果是失败**，和传输失败不是一回事。
-    throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${held.text}`);
+    throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${redactPublicText(held.text)}`);
   }
   return held.dropped > 0
     ? `${held.text}\n(${held.dropped} non-text block(s) were not read)`

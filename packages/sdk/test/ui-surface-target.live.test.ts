@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRuntime, createSurfaceRefusal, createSystemToolRunner, createIgnoreRules, createUiControl, createResourceStore, DEFAULT_RESOURCE_LIMITS,
-  type Effect, type UiAction, type UiControl, type UiControlDeps, type UiExpectedTarget, type UiSurface } from "../src/index.js";
+import { createRuntime, createSurfaceRefusal, createSystemToolRunner, createIgnoreRules, createResourceStore, DEFAULT_RESOURCE_LIMITS, type Effect, type UiAction, type UiControl, type UiControlDeps, type UiExpectedTarget, type UiSurface } from "../src/index.js";
+import { createUiControl } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 

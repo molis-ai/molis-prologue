@@ -1,4 +1,11 @@
-import { createPrologueError, fingerprintText, isPrologueError, mintRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  fingerprintText,
+  isPrologueError,
+  mintRef,
+  redactRawPaths,
+  redactSecrets,
+} from "../../kernel/core/index.js";
 import { assertStorageSegment } from "../../host/core/index.js";
 import { isModelEvent, type ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType } from "./run.js";
@@ -20,16 +27,6 @@ export interface SessionExport {
   readonly digest: string;
 }
 
-/**
- * 脱敏时把什么换掉。
- *
- * 这不是「尽量」——需求把「打开包看得见密钥或绝对路径」直接算成失败。
- * 所以投影是**先删后留**：没被明确判为安全的东西不进包。
- */
-const ABSOLUTE_PATH = /(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-Za-z]:\\[^\s"']*)/g;
-const SECRET_SHAPED = /\b(?:sk|pk|api|key|token|bearer|secret)[-_][A-Za-z0-9_-]{8,}\b/gi;
-const BEARER_HEADER = /\bBearer\s+[A-Za-z0-9._-]{8,}/gi;
-
 export const REDACTED = "[redacted]";
 export const REDACTED_PATH = "[path]";
 
@@ -40,35 +37,56 @@ export const REDACTED_PATH = "[path]";
  * 会先被换成 `[path]`，看起来处理过了，其实换掉的是错的东西。
  */
 export function redactText(text: string): string {
-  return text
-    .replace(BEARER_HEADER, `Bearer ${REDACTED}`)
-    .replace(SECRET_SHAPED, REDACTED)
-    .replace(ABSOLUTE_PATH, REDACTED_PATH);
+  const noSecrets = redactSecrets(text, REDACTED, {
+    includeGenericHints: true,
+    keepSchemePrefix: true,
+  }).text;
+  return redactRawPaths(noSecrets, REDACTED_PATH).text;
+}
+
+function redactStructured(value: unknown): unknown {
+  if (typeof value === "string") return redactText(value);
+  if (value === null || typeof value !== "object") return value;
+  if (value instanceof Uint8Array) return undefined;
+  if (isPrologueError(value)) {
+    return {
+      name: value.name,
+      code: value.code,
+      safeMessage: redactText(value.safeMessage),
+      ...(value.status === undefined ? {} : { status: value.status }),
+    };
+  }
+  if (value instanceof Error) {
+    return {
+      name: value.name,
+      message: redactText(value.message),
+    };
+  }
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const item of value) {
+      if (item instanceof Uint8Array) continue;
+      out.push(redactStructured(item));
+    }
+    return out;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry instanceof Uint8Array) continue;
+    out[key] = redactStructured(entry);
+  }
+  return out;
 }
 
 function redactEvent(event: ModelEvent): ModelEvent {
-  const held = event as unknown as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(held)) {
-    if (typeof value === "string") {
-      out[key] = redactText(value);
-    } else if (value instanceof Uint8Array) {
-      // 字节串进不了包。它不可能「脱敏」——只能不带。
-      continue;
-    } else if (value !== null && typeof value === "object") {
-      out[key] = JSON.parse(redactText(JSON.stringify(value))) as unknown;
-    } else {
-      out[key] = value;
-    }
-  }
-  return out as unknown as ModelEvent;
+  return redactStructured(event) as ModelEvent;
 }
 
 /** 条目的数据过同一份脱敏；键不动——它是 App 的标识符，改了导入就对不上。 */
 function redactEntry(entry: SessionEntry): SessionEntry {
   return {
     ...entry,
-    data: JSON.parse(redactText(JSON.stringify(entry.data))) as SessionEntry["data"],
+    data: redactStructured(entry.data) as SessionEntry["data"],
   };
 }
 

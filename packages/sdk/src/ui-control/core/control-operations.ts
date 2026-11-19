@@ -171,8 +171,8 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
   const assessed = await assessmentOf(seen.target.surface, action, state.expected(seen.target, seen.epoch, seen.identity, seen.scope, assertNotCancelled));
   assertCurrent(seen.target, seen.epoch);
   const label = labelOf(action);
-  // **切应用那一笔按要切过去的那个应用判。**
-  const scope = action.what === "app" ? action.app : seen.scope;
+  // **切应用按要切过去的那个应用判；跳页按目标页面的 origin 判。**
+  const scope = action.what === "app" ? action.app : action.what === "navigate" ? new URL(action.url).origin : seen.scope;
   const fingerprint = `ui:${seen.observation.ref.id}:${label}${action.what === "text" ? `:${action.body.id}` : ""}`;
   const check = (): void => {
     assertCurrent(seen.target, seen.epoch);

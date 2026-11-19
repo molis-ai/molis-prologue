@@ -73,9 +73,20 @@ export const DEFAULT_SUBAGENT_LIMITS: SubagentLimits = { maxDepth: 3, maxConcurr
  * 回报没有意义，而类型比现实宽的时候，每个消费者都得写一个永远走不到
  * 的分支。
  */
-import { attemptRecorder, describeSubagentReport, type SubagentReport, type SubagentState, type SubagentTerminalState } from "./subagent-report.js";
+import {
+  attemptRecorder,
+  createSubagentEventBus,
+  describeSubagentReport,
+  recoveredSubagentControls as recoveredControls,
+  steerRegisteredSubagent,
+  type SubagentEvent,
+  type SubagentListener,
+  type SubagentReport,
+  type SubagentState,
+  type SubagentTerminalState,
+} from "./subagent-report.js";
 export { describeSubagentReport };
-export type { SubagentReport, SubagentState, SubagentTerminalState };
+export type { SubagentEvent, SubagentListener, SubagentReport, SubagentState, SubagentTerminalState };
 /** 摘要的字数上限。子任务全文不该以「摘要」的名义搬回父亲那里。 */
 
 /**
@@ -418,6 +429,8 @@ export interface SubagentRegistry {
   flush(): Promise<void>;
   list(): readonly SubagentHandle[];
   get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
+  /** Subscribe to subagent lifecycle transitions (started, continued, settled, reconcile-required). */
+  subscribe(listener: SubagentListener): () => void;
   /**
    * 续跑：**记成同一子任务的新尝试**。
    *
@@ -492,6 +505,7 @@ interface Entry {
   durable: boolean;
   /** 起始提交失败之后，终态不得再写盘。 */
   abandoned: boolean;
+  registered: boolean;
   persistTail: Promise<void>;
   onParentUncertain?: () => void;
 }
@@ -518,28 +532,14 @@ function rootIdentity(rootRef: ExactRef<"authorized-root">): string {
   return rootRef.id;
 }
 
-function recoveredControls(report: SubagentReport | undefined): SubagentControls {
-  const notLive = (): never => {
-    throw createPrologueError(
-      "SUBAGENT_NOT_RUNNING",
-      "That recovered subagent has no live control; a remote action cannot be cancelled or steered.",
-    );
-  };
-  const settled =
-    report === undefined
-      ? Promise.reject(
-          createPrologueError(
-            "SUBAGENT_NOT_RUNNING",
-            "That recovered subagent has no live control; waiting cannot invent a terminal report.",
-          ),
-        )
-      : Promise.resolve(report);
-  void settled.catch(() => undefined);
-  return {
-    settled,
-    cancel: async () => notLive(),
-    steer: () => notLive(),
-  };
+/**
+ * Effective live workspace root binding for occupation tracking: keeps `handle.workspace`
+ * as the immutable original dispatch binding while tracking any renewed live `handle.root`.
+ */
+function liveWorkspaceBinding(handle: SubagentHandle): SubagentWorkspaceBinding | undefined {
+  if (handle.workspace === undefined) return undefined;
+  const rootRef = handle.root ?? handle.workspace.rootRef;
+  return rootRef.id === handle.workspace.rootRef.id ? handle.workspace : { ...handle.workspace, rootRef };
 }
 
 export function createSubagentRegistry(input: {
@@ -574,6 +574,7 @@ export function createSubagentRegistry(input: {
    */
   const occupied = new Map<string, string>();
   const { queueSave, flush } = createSubagentPersistence(input);
+  const events = createSubagentEventBus();
 
   const releaseOccupied = (workspace: SubagentWorkspaceBinding | undefined, owner: string): void => {
     if (workspace === undefined) {
@@ -651,7 +652,7 @@ export function createSubagentRegistry(input: {
       );
     }
     for (const entry of byRef.values()) {
-      const held = entry.handle.workspace;
+      const held = liveWorkspaceBinding(entry.handle);
       if (
         held !== undefined &&
         rootIdentity(held.rootRef) === id &&
@@ -668,15 +669,20 @@ export function createSubagentRegistry(input: {
   };
 
   const applyProjectedHandle = (entry: Entry): SubagentHandle => {
+    const prevState = entry.handle.state;
     const state = projectedState(entry);
-    if (entry.handle.state !== state) {
+    if (prevState !== state) {
       entry.handle = Object.freeze({ ...entry.handle, state });
+      if (state === "reconcile-required" && entry.registered && !entry.abandoned) {
+        events.emit({ type: "reconcile-required", handle: entry.handle });
+      }
     }
     const owner = handleIdentityKey(entry.handle);
+    const liveWorkspace = liveWorkspaceBinding(entry.handle);
     if (isKnownTerminal(state) && !holdsRoot(entry)) {
-      releaseOccupied(entry.handle.workspace, owner);
-    } else if (state === "reconcile-required" && entry.handle.workspace !== undefined) {
-      const id = rootIdentity(entry.handle.workspace.rootRef);
+      releaseOccupied(liveWorkspace, owner);
+    } else if (state === "reconcile-required" && liveWorkspace !== undefined) {
+      const id = rootIdentity(liveWorkspace.rootRef);
       if (!occupied.has(id)) {
         occupied.set(id, owner);
       }
@@ -690,11 +696,16 @@ export function createSubagentRegistry(input: {
     }
   };
 
-  const settle = (entry: Entry, report: SubagentReport): void => { entry.report = report; refreshCurrentProjection(); };
+  const settle = (entry: Entry, report: SubagentReport): void => {
+    entry.report = report;
+    refreshCurrentProjection();
+    if (entry.registered && !entry.abandoned) events.emit({ type: "settled", handle: entry.handle, report });
+  };
   const bind = (entry: Entry): void => { byKey.set(handleIdentityKey(entry.handle), entry); byRef.set(entry.handle.ref.id, entry); };
 
   return {
-    ...attemptRecorder({ byRef, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection }),
+    ...attemptRecorder({ byRef, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied, emit: events.emit }),
+    subscribe: events.subscribe,
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
       return byKey.has(scoped) || claiming.has(scoped);
@@ -709,6 +720,7 @@ export function createSubagentRegistry(input: {
         live,
         durable: true,
         abandoned: false,
+        registered: true,
         persistTail: Promise.resolve(),
       };
       bind(entry);
@@ -818,18 +830,23 @@ export function createSubagentRegistry(input: {
           live: true,
           durable: persist,
           abandoned: false,
+          registered: false,
           persistTail: Promise.resolve(),
           ...(onParentUncertain === undefined ? {} : { onParentUncertain }),
         };
+        const initialHandle = entry.handle;
         const wrapped: SubagentControls = {
           settled: made.controls.settled.then(async (report) => {
-            if (made.controls.authority !== undefined) entry.handle = snapshotSubagentHandle({ ...entry.handle, authority: made.controls.authority() });
-            settle(entry, report);
-            if (entry.durable && !entry.abandoned) {
-              try {
-                await queueSave(entry);
-              } catch {
-                // 终态已经在登记表里；落盘失败走 onPersistFailure，不把一次成功的孩子改写成失败。
+            if (entry.controls === wrapped) {
+              entry.live = false;
+              if (made.controls.authority !== undefined) entry.handle = snapshotSubagentHandle({ ...entry.handle, authority: made.controls.authority() });
+              settle(entry, report);
+              if (entry.durable && !entry.abandoned) {
+                try {
+                  await queueSave(entry);
+                } catch {
+                  // 终态已经在登记表里；落盘失败走 onPersistFailure，不把一次成功的孩子改写成失败。
+                }
               }
             }
             return report;
@@ -855,6 +872,10 @@ export function createSubagentRegistry(input: {
             throw error;
           }
         }
+        entry.registered = true;
+        events.emit({ type: "started", handle: initialHandle });
+        if (entry.report !== undefined) events.emit({ type: "settled", handle: entry.handle, report: entry.report });
+        if (entry.handle.state === "reconcile-required") events.emit({ type: "reconcile-required", handle: entry.handle });
         resolveStarted(entry.handle);
         return entry.handle;
       } catch (error) {
@@ -916,35 +937,22 @@ export function createSubagentRegistry(input: {
         return;
       }
       applyProjectedHandle(held);
-      if (held.report !== undefined) {
-        // 已经有终态回报。未知写不能靠取消说成没发生，占用留给对账释放。
+      if (held.report !== undefined || (!held.live && isKnownTerminal(held.handle.state))) {
         return;
       }
-      if (isKnownTerminal(held.handle.state)) {
-        // 已经结束的再掐一次**不是错误**，恢复回来的 completed / failed /
-        // cancelled 也一样——只有没有活控制、终态未知的才拒。
-        return;
-      }
-      if (!held.live || held.handle.state === "reconcile-required") {
+      if (!held.live) {
         throw createPrologueError(
           "SUBAGENT_NOT_RUNNING",
           "That recovered subagent has no live control; cancel cannot reach a remote action.",
         );
       }
-      if (held.handle.state !== "running") {
-        return;
-      }
       await held.controls.cancel();
     },
 
     async cancelAll(parent): Promise<void> {
-      /*
-       * 一个掐不掉不该拦住其余的。**父亲已经取消了**，剩下几个还在
-       * 改文件才是真正的坏结果。
-       */
       await Promise.allSettled(
         [...byRef.values()]
-          .filter((one) => one.live && applyProjectedHandle(one).state === "running")
+          .filter((one) => one.live && one.report === undefined)
           .filter((one) => parent === undefined || ownedByParent(one.handle, parent))
           .map((one) => one.controls.cancel()),
       );
@@ -952,40 +960,14 @@ export function createSubagentRegistry(input: {
 
     steer(ref, text, when, parent): void {
       const held = byRef.get(ref.id);
-      if (held === undefined || (parent !== undefined && !ownedByParent(held.handle, parent))) {
-        throw createPrologueError("SUBAGENT_NOT_FOUND", "There is no subagent by that reference.");
-      }
-      applyProjectedHandle(held);
-      if (!held.live) {
-        throw createPrologueError(
-          "SUBAGENT_NOT_RUNNING",
-          "That recovered subagent has no live control; it cannot be steered.",
-        );
-      }
-      if (held.handle.state !== "running") {
-        // 对一个已经结束的说话是**明确的失败**：静默吞掉会让父亲以为
-        // 那句话进去了，然后按它没进去的结果继续干。
-        throw createPrologueError(
-          "SUBAGENT_NOT_RUNNING",
-          `That subagent already ended as ${held.handle.state}; it cannot be steered.`,
-        );
-      }
-      const trimmed = text.trim();
-      if (trimmed.length === 0) {
-        throw createPrologueError("AGENT_CONTROL_INVALID", "A steer needs something to say.");
-      }
-      if (trimmed.length > MAX_STEER_CHARS) {
-        throw createPrologueError(
-          "AGENT_CONTROL_INVALID",
-          `A steer may not exceed ${MAX_STEER_CHARS} characters; that is a transcript, not a nudge.`,
-        );
-      }
-      /*
-       * 「立刻」= 把当轮那段话掐掉，让它马上走到下一个模型边界；
-       * 「排到下一轮」= 等它说完这段。**转向本身两种都在边界生效**
-       * ——当轮已经冻住的东西一律不动，那是转向这件事的定义。
-       */
-      held.controls.steer(trimmed, when === "now");
+      steerRegisteredSubagent({
+        entry: held,
+        owned: held !== undefined && (parent === undefined || ownedByParent(held.handle, parent)),
+        refresh: () => { if (held !== undefined) applyProjectedHandle(held); },
+        text,
+        when,
+        maxChars: MAX_STEER_CHARS,
+      });
     },
 
     async wait({ refs, mode, timeoutMs, parent }): Promise<WaitOutcome> {
@@ -1011,7 +993,7 @@ export function createSubagentRegistry(input: {
 
       const unresolved = (entry: Entry): boolean => {
         applyProjectedHandle(entry);
-        return entry.handle.state === "reconcile-required" && entry.report === undefined;
+        return !entry.live && entry.handle.state === "reconcile-required" && entry.report === undefined;
       };
 
       const assertKnown = (): void => {
@@ -1042,7 +1024,7 @@ export function createSubagentRegistry(input: {
               .map((one) => Object.freeze({ handle: one.handle, report: one.report as SubagentReport })),
           ),
           pending: Object.freeze(
-            held.filter((one) => one.handle.state === "running").map((one) => one.handle),
+            held.filter((one) => one.live && one.report === undefined).map((one) => one.handle),
           ),
           timedOut,
         });

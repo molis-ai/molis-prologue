@@ -1,7 +1,44 @@
-import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
-import type { Held } from "./chain.js";
+import { createPrologueError, isPrologueError, stableStringify } from "../../kernel/core/index.js";
+import type { EffectProposal, Held } from "./chain.js";
 import type { HeldPending } from "./pending-state.js";
+import type { PolicyOutcome } from "./rules.js";
 import type { StoredEffectRecord, StoredPolicy } from "./stored-policy.js";
+
+const STRICTNESS: Record<PolicyOutcome, number> = { allow: 0, ask: 1, deny: 2 };
+
+/**
+ * Reuse of a prepared effect by `inputFingerprint` must never accept a different proposal
+ * or a looser decision than the caller's current `restrict` floor.
+ */
+export function assertMatchingCachedProposal(
+  entry: Held,
+  proposal: EffectProposal,
+  restrict: PolicyOutcome | undefined,
+): Held {
+  const prev = entry.proposal;
+  const sameShape =
+    prev.kind === proposal.kind &&
+    stableStringify(prev.subject) === stableStringify(proposal.subject) &&
+    prev.escalation === proposal.escalation &&
+    stableStringify(prev.grants ?? null) === stableStringify(proposal.grants ?? null);
+  if (!sameShape) {
+    throw createPrologueError(
+      "EFFECT_NOT_AUTHORIZED",
+      "That input fingerprint already belongs to a different effect proposal.",
+    );
+  }
+  if (
+    entry.state !== "completed" &&
+    restrict !== undefined &&
+    STRICTNESS[restrict] > STRICTNESS[entry.decision.outcome]
+  ) {
+    throw createPrologueError(
+      restrict === "deny" ? "POLICY_DENIED" : "EFFECT_NOT_AUTHORIZED",
+      "A stricter restriction now applies to that prepared effect; cached authorization cannot be reused.",
+    );
+  }
+  return entry;
+}
 
 const UNCERTAIN_COMMIT = Symbol("uncertain-policy-commit");
 

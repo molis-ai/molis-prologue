@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  assertAnchorUsable,
-  createInterventionStore,
-  MAX_INTERVENTION_CHARS,
-  weave,
-  type Anchor,
-  type ModelEvent,
-  type PrologueError,
-} from "../src/index.js";
+import { MAX_INTERVENTION_CHARS, type Anchor, type ModelEvent, type PrologueError } from "../src/index.js";
+import { assertAnchorUsable, createInterventionStore, weave } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 /** 一条跑了几轮的轨迹。 */

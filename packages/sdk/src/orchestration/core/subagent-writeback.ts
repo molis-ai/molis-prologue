@@ -1,5 +1,6 @@
 import type { ExactRef } from "../../kernel/core/index.js";
-import { describeSubagentReport, subagentReportKey, type SubagentHandle, type SubagentReport } from "../../orchestration/core/index.js";
+import { describeSubagentReport, type SubagentHandle, type SubagentReport } from "./subagent.js";
+import { subagentReportKey } from "./subagent-report.js";
 import type { DeliveryBox, Envelope, EnvelopeAttachment } from "../../delivery/core/index.js";
 
 const PARENT = "subagent-parent-run";

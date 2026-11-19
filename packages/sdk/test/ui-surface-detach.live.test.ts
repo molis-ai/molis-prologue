@@ -2,19 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  createPrologueError,
-  createRuntime,
-  createSystemToolRunner,
-  createIgnoreRules,
-  createSurfaceRefusal,
-  createUiControl,
-  type Effect,
-  type EffectProposal,
-  type UiAction,
-  type UiControlDeps,
-  type UiSurface,
-} from "../src/index.js";
+import { createPrologueError, createRuntime, createSystemToolRunner, createIgnoreRules, createSurfaceRefusal, type Effect, type EffectProposal, type UiAction, type UiControlDeps, type UiSurface } from "../src/index.js";
+import { createUiControl } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 

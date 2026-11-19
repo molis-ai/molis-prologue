@@ -209,17 +209,19 @@ export function fillSkillBody(input: {
   }
 
   const literal = (value: unknown): string => JSON.stringify(value) ?? "null";
-  let filled = input.body.replaceAll("$ARGUMENTS", literal(input.parameters));
-  for (const name of names) {
-    const value = literal(input.parameters[name]);
-    // `${name}` 先换：它更明确，而且 `$name` 的规则会把它切坏。
-    filled = filled.replaceAll(`\${${name}}`, value);
-    // `$name` 只在后面不是标识符字符时才算——`$path` 不该把 `$pathname`
-    // 也换掉。
-    filled = filled.replace(
-      new RegExp(`\\$${name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`, "g"),
-      () => value,
-    );
-  }
-  return filled;
+  const values = new Map<string, string>(names.map((name) => [name, literal(input.parameters[name])]));
+  const argumentsLiteral = literal(input.parameters);
+  const escapedNames = [...names]
+    .sort((a, b) => b.length - a.length)
+    .map((name) => name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const alternates = [
+    "\\$ARGUMENTS",
+    ...escapedNames.flatMap((escaped) => [`\\$\\{${escaped}\\}`, `\\$${escaped}(?![A-Za-z0-9_])`]),
+  ];
+  const tokenPattern = new RegExp(alternates.join("|"), "g");
+  return input.body.replace(tokenPattern, (match) => {
+    if (match === "$ARGUMENTS") return argumentsLiteral;
+    const key = match.startsWith("${") ? match.slice(2, -1) : match.slice(1);
+    return values.get(key) ?? match;
+  });
 }

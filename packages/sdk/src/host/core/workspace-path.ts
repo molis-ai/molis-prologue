@@ -3,9 +3,14 @@ import { createPrologueError } from "../../kernel/core/index.js";
 /** 受保护的元数据目录闭集。和 `workspace/` 的只读清单是同一件事的两端。 */
 export const PROTECTED_SEGMENTS: readonly string[] = [".git", "node_modules", ".prologue"];
 
+export function isProtectedSegment(segment: string): boolean {
+  const lower = segment.toLowerCase();
+  return PROTECTED_SEGMENTS.includes(lower);
+}
+
 export function normalizeRelativePath(relative: string | undefined): string {
   const raw = (relative ?? ".").trim() === "" ? "." : (relative ?? ".").trim();
-  if (raw.startsWith("/") || raw.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(raw)) {
+  if (raw.startsWith("/") || raw.startsWith("\\") || (raw.length >= 2 && raw[1] === ":")) {
     throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
   }
   const parts: string[] = [];
@@ -19,7 +24,7 @@ export function normalizeRelativePath(relative: string | undefined): string {
     // 受保护的元数据：能改它们就等于能改执行本身，而 `.git/config`
     // 这类文件还可能带凭证。所以连读也不放行——但**理由要诚实**：
     // 这条路径在根里，它是被保护的，不是「越根」。
-    if (PROTECTED_SEGMENTS.includes(segment)) {
+    if (isProtectedSegment(segment)) {
       throw createPrologueError(
         "ROOT_PATH_PROTECTED",
         `"${segment}" holds engine or VCS metadata and is not readable or writable through the workspace.`,
@@ -41,5 +46,6 @@ export function normalizeRelativePath(relative: string | undefined): string {
  * 该不该看见由规则说。
  */
 export function isSkippedDir(name: string): boolean {
-  return name === ".git" || name === "node_modules" || name === "dist" || name === "target";
+  const lower = name.toLowerCase();
+  return lower === ".git" || lower === ".prologue" || lower === "node_modules" || lower === "dist" || lower === "target";
 }

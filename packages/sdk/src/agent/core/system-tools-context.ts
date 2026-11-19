@@ -30,7 +30,8 @@ import type {
   TaskNode,
 } from "../../orchestration/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
-import type { ModeLimits, TodoList } from "../../agent/core/index.js";
+import type { ModeLimits } from "./modes.js";
+import type { TodoList } from "./todo.js";
 import type { InputPointer } from "../../model/core/index.js";
 import { parseCharacterRef } from "../../character/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";

@@ -1,13 +1,18 @@
 {
   "name": "@prologue/sdk",
-  "version": "0.0.0-rc.1",
+  "version": "0.1.0-rc.1",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "description": "Embeddable, UI-less AI Client / Agent Runtime SDK",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./experimental": {
+      "types": "./dist/experimental.d.ts",
+      "default": "./dist/experimental.js"
     },
     "./node": {
       "types": "./dist/node.d.ts",
@@ -22,8 +27,13 @@
       "default": "./dist/testing/api/index.js"
     }
   },
-  "dependencies": {
-    "@tauri-apps/api": "2.11.1"
+  "peerDependencies": {
+    "@tauri-apps/api": ">=2.0.0 <3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@tauri-apps/api": {
+      "optional": true
+    }
   },
   "types": "./dist/index.d.ts",
   "main": "./dist/index.js",

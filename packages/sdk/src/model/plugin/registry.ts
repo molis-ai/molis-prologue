@@ -1,4 +1,4 @@
-import type { ProtocolAdapter } from "../core/adapter.js";
+import { protocolCapabilitiesOf, type ProtocolAdapter, type ProtocolCapabilities } from "../core/adapter.js";
 import type { ImageAdapter } from "../core/image.js";
 import type { SpeechAdapter, TranscriptAdapter } from "../core/speech.js";
 import { GEMINI_IMAGES } from "./gemini-images.js";
@@ -70,6 +70,28 @@ export const BUILT_IN_ADAPTERS: readonly ProtocolAdapter[] = Object.freeze([
   anthropicCompatible,
   openaiCompatible,
 ]);
+
+const BUILT_IN_PROTOCOL_CAPABILITIES: readonly ProtocolCapabilities[] = Object.freeze(
+  BUILT_IN_ADAPTERS.map(protocolCapabilitiesOf),
+);
+
+const BUILT_IN_PROTOCOL_NAMES: ReadonlySet<string> = new Set(
+  BUILT_IN_PROTOCOL_CAPABILITIES.map((one) => one.protocol),
+);
+
+/**
+ * List capability summaries for all model protocols built into this SDK build.
+ */
+export function listBuiltInProtocols(): readonly ProtocolCapabilities[] {
+  return BUILT_IN_PROTOCOL_CAPABILITIES;
+}
+
+/**
+ * Return whether `protocol` is supported by the SDK's built-in protocol adapters.
+ */
+export function isSupportedProtocol(protocol: string): boolean {
+  return BUILT_IN_PROTOCOL_NAMES.has(protocol);
+}
 
 /**
  * 随 SDK 一起发的**出图**协议。和上面那张表各自独立：两者只在「按名字

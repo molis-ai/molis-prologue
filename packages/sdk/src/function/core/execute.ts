@@ -141,29 +141,106 @@ function parseOutput(text: string): unknown {
   );
 }
 
+async function executeFreshFunctionAttempt(
+  deps: {
+    readonly call: FunctionCaller;
+    readonly now?: () => Promise<number>;
+    readonly remember: (attempt: FunctionAttempt) => Promise<void>;
+    readonly recordSettled: (key: string, entry: LedgerEntry) => void;
+  },
+  input: FunctionRunInput,
+  contractVersion: number,
+  validators: ReturnType<FunctionRegistry["validatorsOf"]>,
+  fingerprint: string,
+): Promise<FunctionReceipt> {
+  const startedAtMs = (await deps.now?.()) ?? 0;
+  const deadlineAtMs = input.timeoutMs === undefined ? undefined : startedAtMs + input.timeoutMs;
+  await deps.remember({
+    idempotencyKey: input.idempotencyKey,
+    phase: "prepared",
+    contractVersion,
+    inputFingerprint: fingerprint,
+    deadlineAtMs,
+  });
+
+  const text = (input.prompt ?? defaultPrompt)(input.input);
+  await deps.remember({
+    idempotencyKey: input.idempotencyKey,
+    phase: "dispatched",
+    contractVersion,
+    inputFingerprint: fingerprint,
+    deadlineAtMs,
+  });
+  const called = await deps.call({
+    protocol: input.protocol,
+    endpoint: input.endpoint,
+    model: input.model,
+    credentialRef: input.credentialRef,
+    text,
+    ...(input.params === undefined ? {} : { params: input.params }),
+    ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+  });
+
+  if (called.terminal.type !== "completed") {
+    throw createPrologueError(
+      "FUNCTION_RUN_FAILED",
+      `That function run ended as ${called.terminal.type}; there is no typed result.`,
+    );
+  }
+
+  const output = parseOutput(called.text);
+  const outputCheck = validators.validateOutput(output, input.input);
+  if (!outputCheck.ok) {
+    throw createPrologueError(
+      "FUNCTION_OUTPUT_INVALID",
+      `The model's reply does not satisfy the contract: ${outputCheck.why}. It was not turned into a typed result.`,
+    );
+  }
+
+  const receipt: FunctionReceipt = {
+    runRef: called.runRef,
+    contractRef: input.contractRef,
+    contractVersion,
+    idempotencyKey: input.idempotencyKey,
+    output,
+    replayed: false,
+  };
+  await deps.remember({
+    idempotencyKey: input.idempotencyKey,
+    phase: "settled",
+    contractVersion,
+    inputFingerprint: fingerprint,
+    deadlineAtMs,
+    receipt,
+  });
+  deps.recordSettled(input.idempotencyKey, {
+    receipt,
+    inputFingerprint: fingerprint,
+    contractVersion,
+  });
+  return receipt;
+}
+
 export function createFunctionEngine(deps: {
   readonly registry: FunctionRegistry;
   readonly call: FunctionCaller;
-  /**
-   * 尝试账落在哪。**不给就是不落盘**——那时崩溃之后什么也问不出来。
-   */
   readonly attempts?: FunctionAttemptStore;
-  /** 现在几点。设截止用。 */
   readonly now?: () => Promise<number>;
 }): FunctionEngine {
-  // 幂等账。进程内那一份是**落盘那一份的缓存**，不是它的替代。
   const ledger = new Map<string, LedgerEntry>();
-  /** 走到哪一步了。崩溃之后按它问。 */
   const phases = new Map<string, FunctionAttempt>();
+  const inFlight = new Map<
+    string,
+    { readonly fingerprint: string; readonly contractVersion: number; readonly work: Promise<FunctionReceipt> }
+  >();
 
   const remember = async (attempt: FunctionAttempt): Promise<void> => {
-    phases.set(attempt.idempotencyKey, attempt);
     await deps.attempts?.save(attempt);
+    phases.set(attempt.idempotencyKey, attempt);
   };
 
   const replayFrom = (entry: LedgerEntry, contractVersion: number): FunctionReceipt => {
     if (entry.contractVersion !== contractVersion) {
-      // 约定改过了。**不能拿新定义去改写旧快照再说是同一份回放。**
       throw createPrologueError(
         "FUNCTION_CONTRACT_CONFLICT",
         `That result was produced under contract version ${entry.contractVersion}; ` +
@@ -178,41 +255,47 @@ export function createFunctionEngine(deps: {
       if (typeof input.idempotencyKey !== "string" || input.idempotencyKey.length < 1) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A function run needs an idempotency key.");
       }
-      // 约定和校验器先取到。没挂上就是不可用，**这一步出网为零**。
       const contract = deps.registry.resolve(input.contractRef);
       const validators = deps.registry.validatorsOf(input.contractRef);
-
       const fingerprint = stableStringify(input.input);
       const held = ledger.get(input.idempotencyKey);
       if (held !== undefined) {
         if (held.inputFingerprint !== fingerprint) {
-          // 同一把钥匙开两扇门。这是冲突，不是「又跑一次」。
           throw createPrologueError(
             "FUNCTION_IDEMPOTENCY_CONFLICT",
             "That idempotency key was already used with different input.",
           );
         }
-        // 同键同内容：**恢复原回执，Provider 次数为零**。
         return replayFrom(held, contract.version);
       }
 
-      /*
-       * **派出之前先问一遍这把钥匙的状态。**
-       *
-       * 崩在派出和回执之间的那一次，重启后账上是 `dispatched`：它可能
-       * 已经花了钱、已经在对方那边留下了记录。再发一次不是「重试」，
-       * 是把同一件事做两遍。
-       */
+      const active = inFlight.get(input.idempotencyKey);
+      if (active !== undefined) {
+        if (active.fingerprint !== fingerprint) {
+          throw createPrologueError(
+            "FUNCTION_IDEMPOTENCY_CONFLICT",
+            "That idempotency key is already running with different input.",
+          );
+        }
+        if (active.contractVersion !== contract.version) {
+          throw createPrologueError(
+            "FUNCTION_CONTRACT_CONFLICT",
+            `That idempotency key is already running under contract version ${active.contractVersion}.`,
+          );
+        }
+        const receipt = await active.work;
+        return { ...receipt, replayed: true };
+      }
+
       const seen = phases.get(input.idempotencyKey);
       if (seen?.phase === "dispatched") {
         throw createPrologueError(
           "FUNCTION_RUN_FAILED",
-          `That idempotency key was dispatched but never settled; its outcome is unknown. ` +
+          "That idempotency key was dispatched but never settled; its outcome is unknown. " +
             "Reconcile it before running it again.",
         );
       }
 
-      // 校验输入。**不合法则出网次数为零**——这一步在任何网络动作之前。
       const inputCheck = validators.validateInput(input.input);
       if (!inputCheck.ok) {
         throw createPrologueError(
@@ -221,83 +304,26 @@ export function createFunctionEngine(deps: {
         );
       }
 
-      /*
-       * **先冻结、设截止、落盘，再派出。**
-       *
-       * 顺序是这一册的全部内容：反过来的话，崩在派出和落盘之间的那
-       * 一次在账上根本不存在，而它可能已经发生了。
-       */
-      const startedAtMs = (await deps.now?.()) ?? 0;
-      const deadlineAtMs =
-        input.timeoutMs === undefined ? undefined : startedAtMs + input.timeoutMs;
-      await remember({
-        idempotencyKey: input.idempotencyKey,
-        phase: "prepared",
-        contractVersion: contract.version,
-        inputFingerprint: fingerprint,
-        deadlineAtMs,
-      });
-
-      const text = (input.prompt ?? defaultPrompt)(input.input);
-      await remember({
-        idempotencyKey: input.idempotencyKey,
-        phase: "dispatched",
-        contractVersion: contract.version,
-        inputFingerprint: fingerprint,
-        deadlineAtMs,
-      });
-      const called = await deps.call({
-        protocol: input.protocol,
-        endpoint: input.endpoint,
-        model: input.model,
-        credentialRef: input.credentialRef,
-        text,
-        ...(input.params === undefined ? {} : { params: input.params }),
-        ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
-      });
-
-      if (called.terminal.type !== "completed") {
-        // 取消或失败**不留下半份成功结果**，也不进幂等账——
-        // 进了账就意味着下次同一把钥匙会「恢复」一个从没成功过的东西。
-        throw createPrologueError(
-          "FUNCTION_RUN_FAILED",
-          `That function run ended as ${called.terminal.type}; there is no typed result.`,
-        );
+      const work = executeFreshFunctionAttempt(
+        {
+          call: deps.call,
+          ...(deps.now === undefined ? {} : { now: deps.now }),
+          remember,
+          recordSettled: (key, entry) => { ledger.set(key, entry); },
+        },
+        input,
+        contract.version,
+        validators,
+        fingerprint,
+      );
+      inFlight.set(input.idempotencyKey, { fingerprint, contractVersion: contract.version, work });
+      try {
+        return await work;
+      } finally {
+        if (inFlight.get(input.idempotencyKey)?.work === work) {
+          inFlight.delete(input.idempotencyKey);
+        }
       }
-
-      const output = parseOutput(called.text);
-      // 按**这次的输入**验输出。验不过不是类型化成功。
-      const outputCheck = validators.validateOutput(output, input.input);
-      if (!outputCheck.ok) {
-        throw createPrologueError(
-          "FUNCTION_OUTPUT_INVALID",
-          `The model's reply does not satisfy the contract: ${outputCheck.why}. ` +
-            "It was not turned into a typed result.",
-        );
-      }
-
-      const receipt: FunctionReceipt = {
-        runRef: called.runRef,
-        contractRef: input.contractRef,
-        contractVersion: contract.version,
-        idempotencyKey: input.idempotencyKey,
-        output,
-        replayed: false,
-      };
-      ledger.set(input.idempotencyKey, {
-        receipt,
-        inputFingerprint: fingerprint,
-        contractVersion: contract.version,
-      });
-      await remember({
-        idempotencyKey: input.idempotencyKey,
-        phase: "settled",
-        contractVersion: contract.version,
-        inputFingerprint: fingerprint,
-        deadlineAtMs,
-        receipt,
-      });
-      return receipt;
     },
 
     async inspect(idempotencyKey): Promise<FunctionAttempt | undefined> {
@@ -325,7 +351,6 @@ export function createFunctionEngine(deps: {
           "No terminal function result is held under that idempotency key.",
         );
       }
-      // 回放时按**当前登记的**约定版本核。约定换了版本就该失败。
       const current = deps.registry.resolve(held.receipt.contractRef);
       return replayFrom(held, current.version);
     },

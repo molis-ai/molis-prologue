@@ -806,72 +806,72 @@ export function createStoredPolicy(
       });
     },
 
-    async loadAll() {
-      const load = async (
-        kind: string,
-        parse: (body: unknown, meta: Record<string, unknown>, id: string) => unknown,
-        versions: Map<string, number>,
-      ): Promise<{ records: unknown[]; issue: Error | undefined }> => {
-        let listed: readonly StorageRecord[];
-        try {
-          listed = await listAllOfKind(storage, kind);
-        } catch (error) {
+    loadAll() {
+      return queued(async () => {
+        const load = async (
+          kind: string,
+          parse: (body: unknown, meta: Record<string, unknown>, id: string) => unknown,
+          versions: Map<string, number>,
+        ): Promise<{ records: unknown[]; issue: Error | undefined }> => {
+          let listed: readonly StorageRecord[];
+          try {
+            listed = await listAllOfKind(storage, kind);
+          } catch (error) {
+            return {
+              records: [],
+              issue:
+                error instanceof Error
+                  ? error
+                  : createPrologueError("STORAGE_UNAVAILABLE", "That stored policy source could not be read."),
+            };
+          }
+          const records: unknown[] = [];
+          let damaged = false;
+          for (const one of listed) {
+            if (one.tombstoned) continue;
+            versions.set(one.id, one.version);
+            let body: unknown;
+            try {
+              body = one.hasSecureBody ? decode(await storage.readSecure({ kind, id: one.id })) : undefined;
+            } catch {
+              damaged = true;
+              continue;
+            }
+            let parsed: unknown;
+            try {
+              parsed = parse(body, one.metadata as Record<string, unknown>, one.id);
+            } catch {
+              damaged = true;
+              continue;
+            }
+            if (parsed === undefined) {
+              damaged = true;
+              continue;
+            }
+            records.push(parsed);
+          }
           return {
-            records: [],
-            issue:
-              error instanceof Error
-                ? error
-                : createPrologueError("STORAGE_UNAVAILABLE", "That stored policy source could not be read."),
+            records,
+            issue: damaged
+              ? createPrologueError(
+                  "STORAGE_RECONCILE_REQUIRED",
+                  "A stored policy record was unreadable and was not treated as an empty recovery.",
+                )
+              : undefined,
           };
-        }
-        const records: unknown[] = [];
-        let damaged = false;
-        for (const one of listed) {
-          if (one.tombstoned) {
-            continue;
-          }
-          versions.set(one.id, one.version);
-          let body: unknown;
-          try {
-            body = one.hasSecureBody ? decode(await storage.readSecure({ kind, id: one.id })) : undefined;
-          } catch {
-            damaged = true;
-            continue;
-          }
-          let parsed: unknown;
-          try {
-            parsed = parse(body, one.metadata as Record<string, unknown>, one.id);
-          } catch {
-            damaged = true;
-            continue;
-          }
-          if (parsed === undefined) {
-            damaged = true;
-            continue;
-          }
-          records.push(parsed);
-        }
-        return {
-          records,
-          issue: damaged
-            ? createPrologueError(
-                "STORAGE_RECONCILE_REQUIRED",
-                "A stored policy record was unreadable and was not treated as an empty recovery.",
-              )
-            : undefined,
         };
-      };
 
-      const [effects, pendings] = await Promise.all([
-        load(EFFECT_KIND, (body, meta, id) => parseStoredEffect(body, meta, id), effectVersions),
-        load(PENDING_KIND, (body, meta, id) => pendingFromRecord(body, meta, id), pendingVersions),
-      ]);
-      return {
-        effects: effects.records as StoredEffectRecord[],
-        pendings: pendings.records as StoredPendingRecord[],
-        effectIssue: effects.issue,
-        pendingIssue: pendings.issue,
-      };
+        const [effects, pendings] = await Promise.all([
+          load(EFFECT_KIND, (body, meta, id) => parseStoredEffect(body, meta, id), effectVersions),
+          load(PENDING_KIND, (body, meta, id) => pendingFromRecord(body, meta, id), pendingVersions),
+        ]);
+        return {
+          effects: effects.records as StoredEffectRecord[],
+          pendings: pendings.records as StoredPendingRecord[],
+          effectIssue: effects.issue,
+          pendingIssue: pendings.issue,
+        };
+      });
     },
 
     readPending: (id) => queued(() => readStoredPending(storage, id)),

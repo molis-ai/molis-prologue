@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { DeliveryBox, EnvelopeAttachment } from "../../delivery/core/index.js";
+import type { DeliveryBox, EnvelopeAttachment } from "./envelope.js";
 import type { InjectionReceipt, Session, createSessionChildAccess } from "../../session/core/index.js";
 
 type DeliveryEffect = <T>(write: () => T) => Promise<T>;

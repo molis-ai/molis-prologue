@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createDataSourceRegistry,
-  DEFAULT_INSPECT_LIMITS,
-  redactDriverError,
-  type DataSourceDriver,
-  type DriverCapabilities,
-  type Health,
-  type PrologueError,
-  type TableShape,
-} from "../src/index.js";
+import { DEFAULT_INSPECT_LIMITS, redactDriverError, type DataSourceDriver, type DriverCapabilities, type Health, type PrologueError, type TableShape } from "../src/index.js";
+import { createDataSourceRegistry } from "../src/experimental.js";
 
 const TABLES: readonly TableShape[] = [
   {

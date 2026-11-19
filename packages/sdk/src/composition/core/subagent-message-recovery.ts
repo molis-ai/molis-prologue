@@ -1,9 +1,9 @@
 import type { RuntimeScope } from "./runtime-scope.js";
 import { openSession } from "../../session/core/index.js";
 import { subagentReportKey, type SubagentReport } from "../../orchestration/core/index.js";
-import { createSubagentWriteback, retainedSubagentMessageKeys, subagentInputKey } from "./subagent-writeback.js";
-import { subagentReportStateFromEvent } from "./subagent-recovery.js";
-import { acceptSessionInjection } from "./session-injection.js";
+import { createSubagentWriteback, retainedSubagentMessageKeys, subagentInputKey } from "../../orchestration/core/index.js";
+import { subagentReportStateFromEvent } from "../../orchestration/core/index.js";
+import { acceptSessionInjection } from "../../delivery/core/index.js";
 
 /** Reconcile the acceptance→notification crash window from original input/Run ledgers. Never dispatch a Run. */
 export async function recoverSubagentMessages(scope: Pick<RuntimeScope, "subagentRegistry" | "sessionDeps" | "delivery" | "clockMs" | "runtimeConfig" | "ledgerFailures" | "knownSessions">): Promise<void> {

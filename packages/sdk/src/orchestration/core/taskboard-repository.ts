@@ -5,7 +5,7 @@ import {
   stableStringify,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import { DEFAULT_BOARD_LIMITS, originsField, type BoardChange, type BoardEvent, type BoardRowStore, type Held, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { DEFAULT_BOARD_LIMITS, originsField, type BoardChange, type BoardEvent, type BoardRowStore, type Held, type TaskBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
 import { draftOf, normalize, prune, staleness, stamp, validateProposal, view } from './taskboard-graph.js';
 
 /** Owns board state, persistence, CAS and the per-board write lane. */
@@ -13,6 +13,7 @@ export class BoardRepository {
   constructor(readonly newId: () => string, private readonly store?: BoardRowStore) { }
   boards = new Map<string, Held>();
   admitted = new Map<string, string>();
+  admitting = new Map<string, Promise<TaskBoard>>();
   scope = { kind: "global" } as const;
   runOwner = new Map<string, string>();
   SHAPE = 1;
@@ -128,68 +129,52 @@ export class BoardRepository {
     }
   };
   admit: TaskBoardStore['admit'] = async (proposal, limits = DEFAULT_BOARD_LIMITS) => {
-    /*
-     * 零、同一个键再来一次。
-     *
-     * **排在所有校验之前**：同一个键同一份内容第二次进来，回的就是
-     * 原来那一张，一个节点都不重写。换了内容是冲突——不是「照新的
-     * 改一遍」，那样一次重试会悄悄改掉别人正在照着干的那张图。
-     */
     const fingerprint = fingerprintText(stableStringify(proposal.nodes));
-    if (proposal.idempotencyKey !== undefined) {
-      const already = this.admitted.get(proposal.idempotencyKey);
-      if (already !== undefined) {
-        const held = this.boards.get(already);
-        if (held !== undefined) {
-          if (held.intake?.fingerprint !== fingerprint) {
-            throw createPrologueError("TASKBOARD_CONFLICT", `The key "${proposal.idempotencyKey}" was already used for a different plan; nothing changed.`);
+    const key = proposal.idempotencyKey;
+    if (key !== undefined) {
+      const pending = this.admitting.get(key);
+      if (pending !== undefined) await pending.catch(() => undefined);
+    }
+    const run = async (): Promise<TaskBoard> => {
+      if (key !== undefined) {
+        const already = this.admitted.get(key);
+        if (already !== undefined) {
+          const held = this.boards.get(already);
+          if (held !== undefined) {
+            if (held.intake?.fingerprint !== fingerprint) {
+              throw createPrologueError("TASKBOARD_CONFLICT", `The key "${key}" was already used for a different plan; nothing changed.`);
+            }
+            return view(held);
           }
-          return view(held);
         }
       }
-    }
-    validateProposal(proposal, limits);
-    // 全部校验过了才落。**到这一步之前一个节点都没写。**
-    const held: Held = {
-      ref: mintRef("task-board", this.newId()),
-      version: 1,
-      nodes: new Map(),
-      order: [],
-      intake: proposal.idempotencyKey === undefined
-        ? undefined
-        : { key: proposal.idempotencyKey, fingerprint },
-      runs: new Map(),
-      ...(proposal.standing === undefined ? {} : { standing: { keepFinished: proposal.standing.keepFinished } }),
+      validateProposal(proposal, limits);
+      const held: Held = {
+        ref: mintRef("task-board", this.newId()),
+        version: 1,
+        nodes: new Map(),
+        order: [],
+        intake: key === undefined ? undefined : { key, fingerprint },
+        runs: new Map(),
+        ...(proposal.standing === undefined ? {} : { standing: { keepFinished: proposal.standing.keepFinished } }),
+      };
+      for (const node of proposal.nodes) {
+        held.nodes.set(node.id, {
+          id: node.id, title: node.title, dependsOn: [...node.dependsOn], parent: node.parent,
+          onFailure: node.onFailure, state: "not-started", assignee: node.assignee, reports: [],
+          generation: 1, attempts: [], ...originsField(node.origins, `Node "${node.id}"`),
+        });
+        held.order.push(node.id);
+      }
+      normalize(held);
+      await this.save(held);
+      this.boards.set(held.ref.id, held);
+      if (held.intake !== undefined) this.admitted.set(held.intake.key, held.ref.id);
+      return view(held);
     };
-    for (const node of proposal.nodes) {
-      held.nodes.set(node.id, {
-        id: node.id,
-        title: node.title,
-        dependsOn: [...node.dependsOn],
-        parent: node.parent,
-        // **进图时冻住。**
-        onFailure: node.onFailure,
-        state: "not-started",
-        assignee: node.assignee,
-        reports: [],
-        generation: 1,
-        attempts: [],
-        ...originsField(node.origins, `Node "${node.id}"`),
-      });
-      held.order.push(node.id);
-    }
-    normalize(held);
-    /*
-     * **先落盘，再进表。**
-     *
-     * 反过来的话，一次写不下去会留下「内存里有、盘上没有」——这个
-     * 进程从此认为整张图进去了，直到重启才发现它从来没存在过。
-     */
-    await this.save(held);
-    this.boards.set(held.ref.id, held);
-    if (held.intake !== undefined) {
-      this.admitted.set(held.intake.key, held.ref.id);
-    }
-    return view(held);
+    if (key === undefined) return run();
+    const task = run();
+    this.admitting.set(key, task);
+    try { return await task; } finally { if (this.admitting.get(key) === task) this.admitting.delete(key); }
   };
 }

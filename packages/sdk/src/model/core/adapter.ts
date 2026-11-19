@@ -197,6 +197,28 @@ export interface ProtocolAdapter {
 export type SelectAdapter = (protocol: ModelProtocol) => ProtocolAdapter;
 
 /**
+ * Read-only capability summary of a model protocol adapter.
+ *
+ * Lets consumers inspect built-in or runtime-assembled protocols without
+ * building a synthetic adapter registry or catching probe exceptions.
+ */
+export interface ProtocolCapabilities {
+  readonly protocol: ModelProtocol;
+  readonly supports: readonly ModelKnob[];
+  readonly supportsPromptCache: boolean;
+  readonly supportsNativeContent: boolean;
+}
+
+export function protocolCapabilitiesOf(adapter: ProtocolAdapter): ProtocolCapabilities {
+  return Object.freeze({
+    protocol: adapter.protocol,
+    supports: Object.freeze([...adapter.supports]),
+    supportsPromptCache: adapter.supportsPromptCache === true,
+    supportsNativeContent: adapter.supportsNativeContent === true,
+  });
+}
+
+/**
  * 按协议名取 adapter。名单是装配时给定的，取不到就失败——
  * **不回落到某个「差不多的」协议**。
  */

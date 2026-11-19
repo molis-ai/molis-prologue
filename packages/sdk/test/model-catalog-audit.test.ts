@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createAuditProjection,
-  createRuntime,
-  isPublicErrorClean,
-  type AuditEntry,
-  type PrologueError,
-  type Run,
-} from "../src/index.js";
+import { createAuditProjection, createRuntime, type AuditEntry, type PrologueError, type Run } from "../src/index.js";
+import { isPublicErrorClean } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

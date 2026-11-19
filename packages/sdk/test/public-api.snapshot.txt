@@ -1,9 +1,7 @@
 [index.d.ts]
-acceptAction
 AcceptanceCheck
 AcceptanceOutcome
 AcceptanceRule
-addCounts
 afterWriteCheckReceiptKey
 AgentCollaboration
 AgentContextOptions
@@ -38,18 +36,13 @@ assembleAgentContext
 AssembleAgentContext
 AssembledModules
 AssemblyReceipt
-assertAnchorUsable
-assertFixtureUsable
 assertGlobIsUsable
-assertIndexFrozen
 assertIntentUnchanged
 assertInvariantsHeld
 assertLoopbackRedirect
-assertMayElicit
 assertMemoryMeta
 assertModeAvailable
 assertNoImplicitInheritance
-assertNotSelfAccepted
 assertPackageUsable
 assertParamsSupported
 assertPatternIsSafe
@@ -60,8 +53,6 @@ assertReportIsBounded
 assertSchemaSupported
 assertScope
 assertShapeUnchanged
-assertSinkTyped
-assertSnapshotLive
 assertSpeechRequest
 assertStructuredSupported
 assertSupports
@@ -98,7 +89,6 @@ buildExport
 buildReminders
 BUILT_IN_ADAPTERS
 BUILT_IN_ARTIFACT_TYPES
-BUILT_IN_CHARACTERS
 BUILT_IN_IMAGE_ADAPTERS
 BUILT_IN_SPEECH_ADAPTERS
 BUILT_IN_STRATEGIES
@@ -106,7 +96,6 @@ BUILT_IN_TRANSCRIPT_ADAPTERS
 BUILT_IN_WEB_SEARCH_ADAPTERS
 BUILTIN_HARNESS
 BuiltInStrategy
-callOverStdio
 CandidateBox
 CandidateDecisionReceipt
 CandidateRowStore
@@ -137,7 +126,6 @@ CheckerResult
 CheckEvidence
 checkLocalStructure
 checkPromptArguments
-checkReplay
 CheckRequest
 CheckSchedule
 Chunk
@@ -168,12 +156,10 @@ CollectReceipt
 collectReminders
 collectRun
 ColumnShape
-commandHook
 CommandHookSpec
 CommandPlan
 CommandReceipt
 CommandReview
-compact
 CompactionInput
 CompactionInvariants
 CompactionReceipt
@@ -202,7 +188,6 @@ ContinuationState
 ConversationFact
 ConversationHistoryMessage
 ConversationHistorySource
-conversationToMessages
 ConversationTurn
 ConversationUserMessage
 CountBasis
@@ -214,12 +199,9 @@ createBackgroundRegistry
 createBudgetLedger
 createCharacterRegistry
 createCircuitBreaker
-createClaimRegistry
 createCollectionRegistry
 createConservativeCounter
-createDataSourceRegistry
 createDeliveryBox
-createEventLog
 createEvidenceLedger
 createFunctionEngine
 createFunctionRegistry
@@ -230,21 +212,15 @@ createHeartbeatRegistry
 createHookBus
 createIgnoreRules
 createImageAdapterRegistry
-createInterventionStore
 createLineageGraph
 createLineExporter
 createLocalQueue
-createMcpAuthStore
 createMcpRegistry
 createMemoryStore
 createNotifier
 createObservationLog
 createPackRegistry
-createPluginCatalog
-createPluginInstaller
 createPrologueError
-createProviderCounter
-createRefineEngine
 createRegistryStore
 createResourceLifecycle
 createResourceStore
@@ -264,14 +240,12 @@ createTaskBoardStore
 createTodoList
 createToolCatalog
 createTranscriptAdapterRegistry
-createUiControl
 createUsageLedger
 createWaitRegistry
 createWebSearchAdapterRegistry
 CredentialSnapshot
 CredentialWriteInput
 DangerPattern
-DATA_SOURCE_DEFAULT_RULES
 DataSource
 DataSourceDriver
 DataSourceInput
@@ -284,18 +258,13 @@ decodeJsonOutput
 DEFAULT_BACKGROUND_LIMITS
 DEFAULT_BOARD_LIMITS
 DEFAULT_BREAKER_LIMITS
-DEFAULT_CALLBACK_TIMEOUT_MS
-DEFAULT_CATALOG_LIMITS
 DEFAULT_CODE_LIMITS
 DEFAULT_CONTEXT_WINDOW_TOKENS
-DEFAULT_DANGER_PATTERNS
 DEFAULT_DELIVERY_LIMITS
 DEFAULT_DIAGNOSTIC_COMMANDS
 DEFAULT_EXPORT_LIMITS
 DEFAULT_EXTERNAL_LIMITS
 DEFAULT_EXTRACT_LIMITS
-DEFAULT_GUARDRAIL_TIMEOUT_MS
-DEFAULT_HOOK_TIMEOUT_MS
 DEFAULT_INGEST_LIMITS
 DEFAULT_INPUT_REMINDERS
 DEFAULT_INSPECT_LIMITS
@@ -303,7 +272,6 @@ DEFAULT_INSTALL_LIMITS
 DEFAULT_INTAKE_LIMITS
 DEFAULT_MAX_STALLED_TURNS
 DEFAULT_MCP_ENV_ALLOWLIST
-DEFAULT_MCP_HTTP_TIMEOUT_MS
 DEFAULT_MCP_REQUEST_TIMEOUT_MS
 DEFAULT_MEMORY_FORMATION_LIMITS
 DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY
@@ -314,12 +282,8 @@ DEFAULT_PARSE_LIMITS
 DEFAULT_PLAN_LIMITS
 DEFAULT_POSTURE
 DEFAULT_QUERY_LIMITS
-DEFAULT_REFINE_BUDGET
 DEFAULT_REMINDER_LIMITS
 DEFAULT_RESOURCE_LIMITS
-DEFAULT_RESOURCE_READ_LIMITS
-DEFAULT_SCHEDULE_LIMITS
-DEFAULT_SKILL_DIRS
 DEFAULT_SOURCE_LIMITS
 DEFAULT_SUBAGENT_LIMITS
 DEFAULT_TOOL_LIMITS
@@ -349,7 +313,7 @@ DocumentParser
 DomainRegistrar
 driveBoard
 DriverCapabilities
-dryRun
+DynamicTool
 Effect
 EffectChain
 EffectivePermissions
@@ -366,7 +330,6 @@ elicitReplyFrom
 ElicitRequest
 elicitResponse
 elicitToPending
-emitCard
 EntryValue
 Envelope
 EnvelopeAttachment
@@ -387,15 +350,11 @@ ExactRef
 ExecutionBinding
 expandPermissionMode
 expandPosturePreset
-EXPORT_FORMAT_VERSION
-EXPORT_SCHEMA_VERSION
-exportCollection
 ExportedMemory
 ExportedMemoryMeta
 ExportedMemoryState
 ExportedRow
 ExportLimits
-exportMemories
 ExternalCheck
 ExternalLimits
 extractFromSource
@@ -406,7 +365,6 @@ FailurePolicy
 FetchedPackage
 FetchedPlugin
 fillSkillBody
-filterHistory
 findDeferredTools
 fingerprintShape
 fitMemoryItems
@@ -432,7 +390,6 @@ FunctionValidators
 globToRegExp
 Goal
 GoalInput
-goalInputsFrom
 GoalNodeProposal
 GoalPlan
 GoalRegistry
@@ -466,7 +423,6 @@ HistoryFilter
 HistoryFilterKind
 historyFromTurns
 historyToOpening
-holderOf
 HookBus
 HookCommandPort
 HookContext
@@ -484,12 +440,9 @@ HostCapability
 HostCapabilityManifest
 HostCapabilityState
 HostCapabilityTable
-httpHandshake
-httpHook
 HttpServerSpec
 HumanPrincipal
 Hunk
-HUNK_CONTEXT
 IdempotentInspection
 IdempotentOutcome
 IgnoreRules
@@ -503,8 +456,6 @@ ImageReceipt
 ImageRequest
 ImageSpend
 ImageSurface
-importCollection
-importMemories
 ImportReceipt
 InboundScreening
 IndexBuild
@@ -558,13 +509,11 @@ InterventionStore
 intoWaves
 isAfterWriteCheckOperationKey
 isCommandAllowed
-isContextCompactionExcerptResult
 isContextOverflow
 isElicitRequest
-isPlanPosture
 isPrologueError
-isPublicErrorClean
 isReadOnlyMetadata
+isSupportedProtocol
 isTerminalEventType
 isTerminalRunState
 isToolAllowed
@@ -582,6 +531,7 @@ LineageNode
 LineageWalk
 LineExporterInput
 LineWindow
+listBuiltInProtocols
 listOpenWork
 ListPage
 loadPolicySnapshot
@@ -590,19 +540,13 @@ LoggedEvent
 MAX_BOARD_INPUT_REFS
 MAX_BOARD_PAGE
 MAX_CARD_ITEMS
-MAX_CARD_PAYLOAD_CHARS
 MAX_COMPACTION_SUMMARY_BYTES
 MAX_ENTRY_KEY_CHARS
-MAX_EXPORT_ROWS
 MAX_FIND
-MAX_HOOK_OUTPUT_CHARS
-MAX_HUNK_LINES
-MAX_HUNKS
 MAX_INSTRUCTION_CHARS
 MAX_INTERVENTION_CHARS
 MAX_NOTIFY_REASON_CHARS
 MAX_OBJECTIVE_CHARS
-MAX_OBJECTIVE_CONDITIONS
 MAX_READ_LINES
 MAX_RECIPE_STEPS
 MAX_REQUEST_BYTES
@@ -612,7 +556,6 @@ MAX_SUBSCRIBER_BUFFER
 MAX_TAG_CHARS
 MAX_TAGS
 MAX_TITLE_CHARS
-MAX_TODO_CHARS
 MAX_TODO_ITEMS
 MAX_UNTRUSTED_CHARS
 MAX_USAGE_ENTRIES
@@ -632,11 +575,14 @@ McpHealth
 McpHttpPort
 McpHttpSession
 McpLiveSession
+McpOutboundRequest
 McpProcessPort
 McpPromptContent
 McpPromptSpec
 McpRegistry
 McpRequestControl
+McpRequestGuard
+McpRequestGuardLease
 McpResourceContent
 McpResourcePort
 McpResourceSpec
@@ -818,9 +764,7 @@ Observation
 ObservationKind
 ObservationLog
 ObservationStatus
-OBSERVE_ONLY_EVENTS
 OFFICIAL_CODING_PACK
-OFFICIAL_RESEARCH_PACK
 OPENAI_IMAGES
 OPENAI_SPEECH
 OPENAI_TRANSCRIPTIONS
@@ -859,13 +803,10 @@ PendingReference
 PendingSettlement
 PendingState
 PermissionMode
-permissionUnion
 pickParser
-planGoals
 PlanLimits
 PlanningProfile
 planRewind
-planTasks
 PluginCatalog
 PluginInstaller
 PluginManifest
@@ -886,8 +827,6 @@ PosturePresetName
 precheckRecipe
 prepareCodeScript
 prepareHandoff
-prepareMcpCall
-prepareMutation
 prepareSkillIntent
 prepareWire
 PROBE_MAX_TOKENS
@@ -900,9 +839,8 @@ PrologueHost
 PromptCacheDecision
 PromptCacheMode
 PromptCacheState
-promptHook
-proposeRepair
 ProtocolAdapter
+ProtocolCapabilities
 PurgePreview
 QuarantinedRow
 QueryBlock
@@ -936,12 +874,10 @@ RandomSource
 READ_ONLY_METADATA
 readCallback
 readCapabilities
-readCard
 readElicitRequest
 readExport
 readMcpPrompt
 readMcpResource
-readQueryBlock
 readReportedUsage
 ReadResource
 readResultBlock
@@ -959,7 +895,6 @@ RecordHeader
 redactAuditEntry
 redactDriverError
 REDACTED
-REDACTED_PATH
 RedactionNote
 redactMcpError
 redactSurfaceError
@@ -996,7 +931,6 @@ ResolvedSlot
 resolveModeLimits
 resolveModuleConfig
 resolveNestedRules
-resolvePackConfig
 resolvePosture
 resolveSlots
 ResourceBinding
@@ -1024,7 +958,6 @@ RewindReview
 RewindTarget
 RewindWorkspacePort
 RosterSlot
-ROW_DATA_SOURCE_LABEL
 RuleActivation
 RuleEffect
 RuleMatcher
@@ -1039,7 +972,6 @@ RunDriver
 RunEntry
 runGuardrails
 RunLimits
-runMutation
 runQuery
 runRecipe
 RunRecoveryOperation
@@ -1079,8 +1011,6 @@ SelectTranscriptAdapter
 SelectWebSearchAdapter
 Session
 SESSION_SEARCH_MAX_EXCERPT_CHARS
-SESSION_SEARCH_MAX_HITS
-SESSION_SEARCH_MAX_SESSIONS
 SessionControlSurface
 SessionConversation
 SessionEntry
@@ -1103,7 +1033,6 @@ SessionSearchRole
 SessionState
 SessionSummary
 SettledInput
-shouldCompact
 ShutdownReceipt
 Skill
 SkillBodyReader
@@ -1153,15 +1082,17 @@ SpeechSpend
 SpeechSurface
 splitDeferredTools
 SqlDialect
-startAuthorization
 StartRunInput
-stdioHandshake
 StdioServerSpec
 SteerInput
 SteerReceipt
 SteerSource
 StepOutcome
 StepRunner
+StorageGuard
+StorageWriteContext
+StorageWriteEntry
+StorageWriteOperation
 StoredArtifact
 StoredCandidate
 StoredMemory
@@ -1171,9 +1102,11 @@ StructuredRequest
 SubagentAuthority
 SubagentConcurrentSlot
 SubagentControls
+SubagentEvent
 SubagentHandle
 SubagentInputReceipt
 SubagentLimits
+SubagentListener
 SubagentParentIdentity
 SubagentRegistry
 SubagentReport
@@ -1266,7 +1199,6 @@ validatePack
 validateQuestionnaireAnswer
 ValidationResult
 VectorBackend
-verifyAcceptance
 WaitArrangement
 WaitCondition
 WaitEvent
@@ -1276,7 +1208,6 @@ WaitOutcome
 WaitRegistry
 WaitSettlement
 WaitState
-weave
 WebSearchAdapter
 WebSearchBody
 WebSearchDefaults
@@ -1304,11 +1235,97 @@ WorkspaceReader
 WorkspaceRewindReceipt
 WorkspaceWatch
 wrapGeneratedSummary
-wrapHistoricalData
 wrapRetainedExcerpt
 WriteInput
 
+[experimental.d.ts]
+acceptAction
+addCounts
+assertAnchorUsable
+assertFixtureUsable
+assertIndexFrozen
+assertMayElicit
+assertNotSelfAccepted
+assertSinkTyped
+assertSnapshotLive
+BUILT_IN_CHARACTERS
+callOverStdio
+checkReplay
+commandHook
+compact
+conversationToMessages
+createClaimRegistry
+createDataSourceRegistry
+createEventLog
+createInterventionStore
+createMcpAuthStore
+createPluginCatalog
+createPluginInstaller
+createProviderCounter
+createRefineEngine
+createUiControl
+DATA_SOURCE_DEFAULT_RULES
+DEFAULT_CALLBACK_TIMEOUT_MS
+DEFAULT_CATALOG_LIMITS
+DEFAULT_DANGER_PATTERNS
+DEFAULT_GUARDRAIL_TIMEOUT_MS
+DEFAULT_HOOK_TIMEOUT_MS
+DEFAULT_MCP_HTTP_TIMEOUT_MS
+DEFAULT_REFINE_BUDGET
+DEFAULT_RESOURCE_READ_LIMITS
+DEFAULT_SCHEDULE_LIMITS
+DEFAULT_SKILL_DIRS
+dryRun
+emitCard
+EXPORT_FORMAT_VERSION
+EXPORT_SCHEMA_VERSION
+exportCollection
+exportMemories
+filterHistory
+goalInputsFrom
+holderOf
+httpHandshake
+httpHook
+HUNK_CONTEXT
+importCollection
+importMemories
+isContextCompactionExcerptResult
+isPlanPosture
+isPublicErrorClean
+MAX_CARD_PAYLOAD_CHARS
+MAX_EXPORT_ROWS
+MAX_HOOK_OUTPUT_CHARS
+MAX_HUNK_LINES
+MAX_HUNKS
+MAX_OBJECTIVE_CONDITIONS
+MAX_TODO_CHARS
+OBSERVE_ONLY_EVENTS
+OFFICIAL_RESEARCH_PACK
+permissionUnion
+planGoals
+planTasks
+prepareMcpCall
+prepareMutation
+promptHook
+proposeRepair
+readCard
+readQueryBlock
+REDACTED_PATH
+resolvePackConfig
+ROW_DATA_SOURCE_LABEL
+runMutation
+SESSION_SEARCH_MAX_HITS
+SESSION_SEARCH_MAX_SESSIONS
+shouldCompact
+startAuthorization
+stdioHandshake
+verifyAcceptance
+weave
+wrapHistoricalData
+
 [node.d.ts]
+CommandDispatchContext
+CommandDispatchGuard
 createHeadlessHost
 createNodeHost
 HeadlessHost
@@ -1342,6 +1359,102 @@ MemoryStorage
 MemorySurface
 MemorySurfaceScript
 VirtualClock
+
+agent/core/after-write-check.d.ts :: afterWriteCheckReceiptKey
+export declare function afterWriteCheckReceiptKey(writeCallId: string): string;
+
+agent/core/after-write-check.d.ts :: isAfterWriteCheckOperationKey
+export declare function isAfterWriteCheckOperationKey(operationKey: string | undefined): boolean;
+
+agent/core/agent-context.d.ts :: AgentContextConfig
+export interface AgentContextConfig {
+    readonly ignored: readonly string[];
+    readonly instructionNames: readonly string[];
+    readonly maxInstructionChars: number;
+}
+
+agent/core/agent-context.d.ts :: AgentContextOptions
+export interface AgentContextOptions {
+    readonly projectTrusted?: boolean;
+    readonly homeInstructions?: readonly InstructionFile[];
+    readonly nestedRules?: readonly NestedRule[];
+    readonly namedRules?: readonly string[];
+    readonly rulePaths?: readonly string[];
+    readonly relevanceJudge?: RelevanceJudge;
+    readonly ignorePatterns?: readonly string[];
+    readonly allowPaths?: readonly string[];
+    readonly windowTokens?: number;
+    readonly compactAboveTokens?: number;
+    readonly continueWhenCompactionFails?: boolean;
+}
+
+agent/core/agent-context.d.ts :: assembleAgentContext
+export declare function assembleAgentContext(input: ({
+    readonly workspace?: "required";
+    readonly reader: WorkspaceReader;
+    readonly workingDirectory: string;
+} | {
+    readonly workspace: "none";
+    readonly reader?: never;
+    readonly workingDirectory?: never;
+}) & {
+    readonly messages: readonly ModelMessage[];
+    readonly options: AgentContextOptions;
+    readonly config: AgentContextConfig;
+    readonly rootIgnoreLines: readonly string[];
+    readonly persona?: readonly {
+        readonly origin: string;
+        readonly text: string;
+    }[];
+    readonly skills?: readonly {
+        readonly origin: string;
+        readonly text: string;
+    }[];
+    readonly now: () => Promise<ClockReading>;
+    readonly counter?: TokenCounter;
+    readonly recalled?: readonly {
+        readonly text: string;
+        readonly origin: string;
+    }[];
+    readonly injected?: readonly {
+        readonly text: string;
+        readonly origin: string;
+    }[];
+    readonly mounted?: readonly {
+        readonly text: string;
+        readonly origin: string;
+        readonly required?: boolean;
+    }[];
+    readonly conversation?: readonly ConversationHistoryMessage[];
+}): Promise<{
+    readonly pack: ContextPack;
+    readonly ignore: IgnoreRules;
+}>;
+
+agent/core/agent-context.d.ts :: AssembleAgentContext
+export type AssembleAgentContext = typeof assembleAgentContext;
+
+agent/core/agent-network-boundary.d.ts :: ModelRequestObserved
+export interface ModelRequestObserved {
+    readonly runId: string;
+    readonly sessionId: string;
+    readonly callId: string;
+    readonly endpoint: string;
+    readonly protocol?: ModelProtocol;
+    readonly model?: string;
+    readonly body: Uint8Array;
+    readonly attachments: number;
+    readonly status: "not-dispatched" | "dispatched-or-unknown" | "response-observed";
+}
+
+agent/core/agent-network-boundary.d.ts :: ModelRequestObserver
+export type ModelRequestObserver = (request: ModelRequestObserved) => void;
+
+agent/core/agent-permissions.d.ts :: AgentRunGrants
+export interface AgentRunGrants {
+    readonly toolNames: readonly string[];
+    readonly paths: readonly string[];
+}
 
 agent/core/budget.d.ts :: createRunBudget
 export declare function createRunBudget(input: {
@@ -1997,6 +2110,371 @@ export declare function isToolAllowed(frozen: FrozenStart, name: string): boolea
 agent/core/start-input.d.ts :: MEMORY_TASK_TEXT_MAX_CHARS
 MEMORY_TASK_TEXT_MAX_CHARS = 2000
 
+agent/core/subagent-workspaces.d.ts :: SubagentRunOptions
+export interface SubagentRunOptions {
+    readonly workspaces?: readonly SubagentWorkspaceGrant[];
+    readonly requireWorkspace?: boolean;
+    readonly parentReads?: boolean;
+    readonly onStarted?: SubagentStartedObserver;
+}
+
+agent/core/subagent-workspaces.d.ts :: SubagentStartedObserver
+export type SubagentStartedObserver = (input: {
+    readonly parentSession: ExactRef<"session">;
+    readonly parentRun: ExactRef<"run">;
+    readonly childSession: Session;
+    readonly workspace?: SubagentWorkspaceBinding;
+    readonly run: Run;
+    readonly control: AgentControl;
+    readonly pack: ContextPack;
+    readonly evidence: EvidenceLedger;
+    readonly policy: PolicySnapshot;
+}) => void | Promise<void>;
+
+agent/core/subagent-workspaces.d.ts :: SubagentWorkspaceGrant
+export interface SubagentWorkspaceGrant {
+    readonly id: string;
+    readonly rootRef: ExactRef<"authorized-root">;
+}
+
+agent/core/system-tools-context.d.ts :: AfterWriteCheckAbout
+export type AfterWriteCheckAbout = NonNullable<ToolCall["afterWriteCheck"]>;
+
+agent/core/system-tools-context.d.ts :: SessionControlSurface
+export interface SessionControlSurface {
+    listSessions(): Promise<readonly string[]>;
+    createSession(): Promise<string>;
+    forkSession(input: {
+        readonly session: string;
+        readonly inheritance: "none" | "all" | "anchored";
+        readonly anchor?: string;
+    }): Promise<string>;
+    send(input: {
+        readonly to: string;
+        readonly kind: string;
+        readonly body: string;
+        readonly idempotencyKey: string;
+        readonly inReplyTo?: string;
+        readonly awaitReply?: boolean;
+    }): Promise<{
+        readonly id: string;
+        readonly state: string;
+    }>;
+    waitOn(envelope: string): Promise<{
+        readonly state: string;
+    }>;
+    archiveSession(session: string): Promise<void>;
+    inject(input: {
+        readonly session: string;
+        readonly text: string;
+        readonly idempotencyKey: string;
+    }): Promise<{
+        readonly id: string;
+        readonly state: string;
+    }>;
+}
+
+agent/core/system-tools-context.d.ts :: SystemToolInput
+export interface SystemToolInput {
+    readonly workspace: Workspace;
+    readonly rootRef?: ExactRef<"authorized-root"> | undefined;
+    readonly mutator?: WorkspaceMutator | undefined;
+    readonly pendings: PendingLedger;
+    readonly inputWaitTtlMs?: number;
+    readonly askUserQuestionTypes?: readonly PendingQuestionType[];
+    readonly askUserReferenceKinds?: readonly Readonly<{
+        kind: string;
+        title: string;
+    }>[];
+    readonly ignore: IgnoreRules;
+    readonly now: () => Promise<ClockReading>;
+    readonly limits?: ModeLimits;
+    readonly todo?: TodoList;
+    readonly evidence?: EvidenceLedger;
+    readonly readRoots?: readonly {
+        readonly id: string;
+        readonly rootRef: ExactRef<"authorized-root">;
+    }[];
+    readonly onCommandReceipt?: (callId: string, record: import("../../workspace/core/index.js").WorkspaceCommandRecord) => Promise<void>;
+    readonly surfaces?: {
+        readonly control: UiControl;
+        readonly guard?: (ref: ExactRef<"ui-target"> | ExactRef<"observation">) => () => void;
+        readonly stageText: (body: string) => Promise<ExactRef<"resource">>;
+        readonly readText?: (ref: ExactRef<"resource">, maxChars: number) => Promise<{
+            readonly text: string;
+            readonly truncated: boolean;
+        }>;
+    };
+    readonly generateImage?: (input: {
+        readonly prompt?: string;
+        readonly n?: number;
+        readonly size?: `${number}x${number}`;
+        readonly aspectRatio?: `${number}:${number}`;
+        readonly from?: readonly ExactRef<"resource">[];
+        readonly mask?: ExactRef<"resource">;
+    }) => Promise<{
+        readonly images: readonly ExactRef<"resource">[];
+        readonly revisedPrompt: string | undefined;
+    }>;
+    readonly dispatchSubagent?: (request: SubagentRequest & {
+        readonly background?: boolean;
+        readonly maxToolCalls?: number;
+        readonly maxTurns?: number;
+    }, deferResult?: boolean) => Promise<{
+        readonly handle: SubagentHandle;
+        readonly report: SubagentReport | undefined;
+        readonly collect?: () => Promise<SubagentReport>;
+        readonly step?: {
+            readonly board: string;
+            readonly node: string;
+        };
+    }>;
+    readonly callMcpTool?: (input: {
+        readonly connection: string;
+        readonly tool: string;
+        readonly args: Readonly<Record<string, unknown>>;
+        readonly version: string;
+        readonly abort?: ToolAbort;
+    }) => Promise<string>;
+    readonly session?: () => ExactRef<"session"> | undefined;
+    readonly run?: () => ExactRef<"run"> | undefined;
+    readonly background?: {
+        readonly outlive: boolean;
+        admit(): void;
+        started(handle: string, summary: string): Promise<void>;
+        find(handle: string): BackgroundTask | undefined;
+        wait(input: {
+            readonly handles: readonly string[];
+            readonly until: "exit" | "output";
+            readonly match?: RegExp;
+            readonly cursor?: number;
+            readonly timeoutMs: number;
+            readonly signal?: AbortSignal;
+        }): Promise<BackgroundWaitOutcome>;
+        stop(handle: string): Promise<boolean>;
+    };
+    readonly waits?: {
+        readonly canPark: boolean;
+        park(on: readonly WaitCondition[], reason: string): Promise<{
+            readonly parked: HeldWait;
+        } | {
+            readonly already: HeldWait;
+        }>;
+        arm(arrangement: Pick<WaitArrangement, "on" | "mode" | "until" | "onFailure" | "onEarlyContinue"> & {
+            readonly deadlineInMs?: number;
+        }, reason: string): Promise<{
+            readonly parked: HeldWait;
+        } | {
+            readonly already: HeldWait;
+        }>;
+        yieldTo(child: ExactRef<"subagent">): void;
+    };
+    readonly subagents?: {
+        readReport?(ref: string, offset: number): Promise<{
+            readonly text: string;
+            readonly offset: number;
+            readonly total: number;
+            readonly nextOffset: number | null;
+            readonly state: string;
+        }>;
+        wait(input: {
+            readonly refs?: readonly string[];
+            readonly mode: "any" | "all";
+            readonly timeoutMs: number;
+        }): Promise<{
+            readonly settled: readonly {
+                readonly handle: SubagentHandle;
+                readonly report: SubagentReport;
+            }[];
+            readonly pending: readonly SubagentHandle[];
+            readonly timedOut: boolean;
+        }>;
+        steer(ref: string, text: string, when: "now" | "next"): void;
+    };
+    readonly invokeSkill?: (input: {
+        readonly skill: string;
+        readonly parameters: Readonly<Record<string, unknown>>;
+        readonly mode: SkillInvocationMode;
+        readonly source?: SkillInvocationSource;
+        readonly selectionReason?: string;
+    }) => Promise<SkillReceipt>;
+    readonly findSkills?: (input: {
+        readonly query?: string;
+        readonly limit?: number;
+    }) => Promise<readonly SkillFound[]>;
+    readonly readSkill?: (input: {
+        readonly skill: string;
+        readonly part?: string;
+    }) => Promise<SkillReadResult>;
+    readonly handOff?: (input: {
+        readonly character: string;
+        readonly drop: readonly string[];
+        readonly why: string | undefined;
+    }) => Promise<{
+        readonly to: string;
+        readonly dropped: readonly string[];
+    }>;
+    readonly runScript?: (input: {
+        readonly script: CodeScript;
+    }) => Promise<CodeRun>;
+    readonly orchestration?: SessionControlSurface;
+    readonly board?: TaskBoardSurface;
+    readonly fetchPage?: (url: string) => Promise<{
+        readonly text: string;
+        readonly truncated: boolean;
+    }>;
+    readonly webSearch?: (input: {
+        readonly query: string;
+        readonly limit?: number;
+        readonly includeDomains?: readonly string[];
+        readonly excludeDomains?: readonly string[];
+        readonly freshness?: "day" | "week" | "month" | "year";
+    }) => Promise<{
+        readonly hits: readonly {
+            readonly title: string;
+            readonly url: string;
+            readonly snippet: string | undefined;
+            readonly publishedAt: string | undefined;
+        }[];
+        readonly answer: string | undefined;
+    }>;
+    readonly speak?: (input: {
+        readonly text: string;
+        readonly voice?: string;
+        readonly format?: "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm";
+        readonly speed?: number;
+    }) => Promise<{
+        readonly audio: {
+            readonly id: string;
+        };
+        readonly byteLength: number;
+        readonly mediaType: string | undefined;
+    }>;
+    readonly transcribe?: (input: {
+        readonly audio: ExactRef<"resource">;
+        readonly language?: string;
+        readonly hint?: string;
+    }) => Promise<{
+        readonly text: string;
+        readonly ref: {
+            readonly id: string;
+        };
+        readonly language: string | undefined;
+        readonly durationSeconds: number | undefined;
+    }>;
+    readonly findTools?: (query: string) => readonly {
+        readonly name: string;
+        readonly description: string;
+        readonly parameters: Readonly<Record<string, unknown>>;
+    }[];
+    readonly mcpResources?: (connection?: string) => readonly {
+        readonly connection: string;
+        readonly resources: readonly string[];
+        readonly prompts: readonly string[];
+    }[];
+    readonly readMcpResource?: (input: {
+        readonly connection: string;
+        readonly uri: string;
+        readonly resource?: string;
+        readonly offset?: number;
+        readonly maxBytes?: number;
+    }) => Promise<{
+        readonly text?: string;
+        readonly ref?: string;
+        readonly mimeType: string | undefined;
+        readonly dropped: number;
+        readonly offset?: number;
+        readonly nextOffset?: number;
+        readonly totalBytes?: number;
+        readonly done?: boolean;
+    }>;
+    readonly contextRemaining?: () => {
+        readonly used: number;
+        readonly window: number;
+        readonly basis: string;
+    };
+    readonly sleep?: (ms: number) => Promise<{
+        readonly untilMs: number;
+    }>;
+    readonly acknowledgeInputs?: (items: unknown, at: {
+        readonly toolCallId?: string;
+        readonly binding?: RunBinding;
+    }) => Promise<string>;
+    readonly collaboration?: () => RunBinding | undefined;
+    readonly inputRefs?: (ids: readonly string[]) => readonly InputPointer[];
+    readonly afterWrite?: Readonly<{
+        resolve(path: string, signal: AbortSignal, about: AfterWriteCheckAbout): Promise<string>;
+        answerWithinMs: number;
+        runSignal(): AbortSignal | undefined;
+        maxTimeoutMs: number;
+    }>;
+    readonly readImage?: (path: string) => Promise<{
+        readonly ref: string;
+        readonly mediaType: string;
+        readonly byteLength: number;
+    }>;
+}
+
+agent/core/system-tools-context.d.ts :: TaskBoardSurface
+export interface TaskBoardSurface {
+    plan(input: {
+        readonly nodes: readonly NodeProposal[];
+        readonly idempotencyKey: string | undefined;
+    }): Promise<TaskBoard>;
+    read(input: {
+        readonly board: string;
+        readonly node: string | undefined;
+        readonly state: NodeState | undefined;
+        readonly limit: number | undefined;
+        readonly cursor: string | undefined;
+    }): Promise<{
+        readonly version: number;
+        readonly terminal: boolean;
+        readonly nodes: readonly TaskNode[];
+        readonly cursor: string | undefined;
+    }>;
+    addNode(input: {
+        readonly board: string;
+        readonly version: number;
+        readonly node: NodeProposal;
+    }): Promise<TaskBoard>;
+    rewire(input: {
+        readonly board: string;
+        readonly version: number;
+        readonly node: string;
+        readonly dependsOn: readonly string[];
+        readonly origins?: readonly InputPointer[];
+    }): Promise<TaskBoard>;
+    reassign(input: {
+        readonly board: string;
+        readonly version: number;
+        readonly node: string;
+        readonly assignee: BoardAssignee | undefined;
+        readonly origins?: readonly InputPointer[];
+    }): Promise<TaskBoard>;
+    name?(assignee: BoardAssignee): string;
+    report(input: {
+        readonly board: string;
+        readonly version: number;
+        readonly node: string;
+        readonly note: string;
+        readonly state: NodeState | undefined;
+        readonly inputs?: readonly InputPointer[];
+    }): Promise<TaskBoard>;
+    handOver?(input: {
+        readonly board: string;
+        readonly node: string;
+        readonly to: string;
+        readonly note: string;
+    }): Promise<TaskBoard>;
+}
+
+agent/core/system-tools-context.d.ts :: ToolCall
+export type ToolCall = Parameters<ToolRunner>[0];
+
+agent/core/system-tools.d.ts :: createSystemToolRunner
+export declare function createSystemToolRunner(input: SystemToolInput): ToolRunner;
+
 agent/core/todo.d.ts :: createTodoList
 export declare function createTodoList(input: {
     readonly emit: (event: TodoEvent) => void;
@@ -2396,95 +2874,6 @@ export interface FrozenCharacter {
     } | undefined;
 }
 
-composition/core/after-write-check.d.ts :: afterWriteCheckReceiptKey
-export declare function afterWriteCheckReceiptKey(writeCallId: string): string;
-
-composition/core/after-write-check.d.ts :: isAfterWriteCheckOperationKey
-export declare function isAfterWriteCheckOperationKey(operationKey: string | undefined): boolean;
-
-composition/core/agent-context.d.ts :: AgentContextOptions
-export interface AgentContextOptions {
-    readonly projectTrusted?: boolean;
-    readonly homeInstructions?: readonly InstructionFile[];
-    readonly nestedRules?: readonly NestedRule[];
-    readonly namedRules?: readonly string[];
-    readonly rulePaths?: readonly string[];
-    readonly relevanceJudge?: RelevanceJudge;
-    readonly ignorePatterns?: readonly string[];
-    readonly allowPaths?: readonly string[];
-    readonly windowTokens?: number;
-    readonly compactAboveTokens?: number;
-    readonly continueWhenCompactionFails?: boolean;
-}
-
-composition/core/agent-context.d.ts :: assembleAgentContext
-export declare function assembleAgentContext(input: ({
-    readonly workspace?: "required";
-    readonly reader: WorkspaceReader;
-    readonly workingDirectory: string;
-} | {
-    readonly workspace: "none";
-    readonly reader?: never;
-    readonly workingDirectory?: never;
-}) & {
-    readonly messages: readonly ModelMessage[];
-    readonly options: AgentContextOptions;
-    readonly config: ResolvedConfig["context"];
-    readonly rootIgnoreLines: readonly string[];
-    readonly persona?: readonly {
-        readonly origin: string;
-        readonly text: string;
-    }[];
-    readonly skills?: readonly {
-        readonly origin: string;
-        readonly text: string;
-    }[];
-    readonly now: () => Promise<ClockReading>;
-    readonly counter?: TokenCounter;
-    readonly recalled?: readonly {
-        readonly text: string;
-        readonly origin: string;
-    }[];
-    readonly injected?: readonly {
-        readonly text: string;
-        readonly origin: string;
-    }[];
-    readonly mounted?: readonly {
-        readonly text: string;
-        readonly origin: string;
-        readonly required?: boolean;
-    }[];
-    readonly conversation?: readonly ConversationHistoryMessage[];
-}): Promise<{
-    readonly pack: ContextPack;
-    readonly ignore: IgnoreRules;
-}>;
-
-composition/core/agent-context.d.ts :: AssembleAgentContext
-export type AssembleAgentContext = typeof assembleAgentContext;
-
-composition/core/agent-network-boundary.d.ts :: ModelRequestObserved
-export interface ModelRequestObserved {
-    readonly runId: string;
-    readonly sessionId: string;
-    readonly callId: string;
-    readonly endpoint: string;
-    readonly protocol?: ModelProtocol;
-    readonly model?: string;
-    readonly body: Uint8Array;
-    readonly attachments: number;
-    readonly status: "not-dispatched" | "dispatched-or-unknown" | "response-observed";
-}
-
-composition/core/agent-network-boundary.d.ts :: ModelRequestObserver
-export type ModelRequestObserver = (request: ModelRequestObserved) => void;
-
-composition/core/agent-permissions.d.ts :: AgentRunGrants
-export interface AgentRunGrants {
-    readonly toolNames: readonly string[];
-    readonly paths: readonly string[];
-}
-
 composition/core/assemble-runtime.d.ts :: createRuntime
 export declare function createRuntime(input: CreateRuntimeInput): Promise<Runtime>;
 
@@ -2657,39 +3046,6 @@ export interface ResolvedConfig {
 composition/core/config.d.ts :: resolveModuleConfig
 export declare function resolveModuleConfig(...layers: readonly (ModuleConfig | undefined)[]): ResolvedConfig;
 
-composition/core/images.d.ts :: ImageDefaults
-export interface ImageDefaults {
-    readonly protocol: string;
-    readonly endpoint: string;
-    readonly model: string;
-    readonly credentialRef?: ExactRef<"credential">;
-    readonly auth?: "none";
-    readonly timeoutMs?: number;
-}
-
-composition/core/images.d.ts :: ImageGenerateInput
-export interface ImageGenerateInput extends ImageRequest {
-    readonly protocol: string;
-    readonly endpoint: string;
-    readonly credentialRef?: ExactRef<"credential">;
-    readonly auth?: "none";
-    readonly timeoutMs?: number;
-    readonly signal?: AbortSignal;
-}
-
-composition/core/images.d.ts :: ImageReceipt
-export interface ImageReceipt {
-    readonly images: readonly ExactRef<"resource">[];
-    readonly revisedPrompt: string | undefined;
-}
-
-composition/core/images.d.ts :: ImageSurface
-export interface ImageSurface {
-    generate(input: ImageGenerateInput): Promise<ImageReceipt>;
-    useDefaults(defaults: ImageDefaults): void;
-    defaults(): ImageDefaults | undefined;
-}
-
 composition/core/runtime-support.d.ts :: APP_MODE_SURFACE_TOOLS
 APP_MODE_SURFACE_TOOLS: readonly [
     "surface-list",
@@ -2749,6 +3105,7 @@ export interface CreateRuntimeInput {
     readonly appRefs?: AppRefResolver;
     readonly collaborationHost?: CollaborationHost;
     readonly conditionCheckers?: ConditionCheckers;
+    readonly storageGuard?: StorageGuard;
     readonly disable?: readonly string[];
 }
 
@@ -2809,6 +3166,7 @@ export interface Runtime {
     readonly subagents: {
         list(): readonly SubagentHandle[];
         get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
+        subscribe(listener: SubagentListener): () => void;
         send(input: SubagentTarget & SubagentUserMessage): Promise<SubagentInputReceipt>;
         cancel(ref: ExactRef<"subagent">): Promise<void>;
         continue(input: {
@@ -2951,6 +3309,7 @@ export interface Runtime {
         readonly start: StartRunInput;
         readonly agent: AgentStartInput;
         readonly runTool?: ToolRunner;
+        readonly tools?: readonly DynamicTool[];
         readonly compactor?: ContextCompactor;
         readonly context?: AgentContextOptions;
         readonly history?: "session";
@@ -2996,11 +3355,13 @@ export interface Runtime {
             readonly pack?: ScenarioPack;
             readonly executors?: Readonly<Record<string, ToolRunner>>;
             readonly parameterBranches?: PackParameterBranches;
+            readonly tools?: readonly DynamicTool[];
         }): Promise<Session>;
         open(ref: ExactRef<"session">, options?: {
             readonly pack?: ScenarioPack;
             readonly executors?: Readonly<Record<string, ToolRunner>>;
             readonly parameterBranches?: PackParameterBranches;
+            readonly tools?: readonly DynamicTool[];
         }): Promise<Session | undefined>;
         list(input?: {
             readonly limit?: number;
@@ -3061,486 +3422,6 @@ export type SlotInput = {
         readonly impl?: never;
     };
 };
-
-composition/core/search.d.ts :: WebSearchDefaults
-export interface WebSearchDefaults {
-    readonly protocol: string;
-    readonly endpoint: string;
-    readonly credentialRef?: ExactRef<"credential">;
-    readonly timeoutMs?: number;
-}
-
-composition/core/search.d.ts :: WebSearchInput
-export interface WebSearchInput extends WebSearchRequest {
-    readonly protocol: string;
-    readonly endpoint: string;
-    readonly credentialRef?: ExactRef<"credential">;
-    readonly timeoutMs?: number;
-}
-
-composition/core/search.d.ts :: WebSearchReceipt
-export interface WebSearchReceipt {
-    readonly hits: readonly WebSearchHit[];
-    readonly answer: string | undefined;
-}
-
-composition/core/search.d.ts :: WebSearchSurface
-export interface WebSearchSurface {
-    search(input: WebSearchInput): Promise<WebSearchReceipt>;
-    useDefaults(defaults: WebSearchDefaults): void;
-    defaults(): WebSearchDefaults | undefined;
-}
-
-composition/core/session-pack-bindings.d.ts :: PackParameterBranches
-export type PackParameterBranches = (tool: string) => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
-
-composition/core/session-pack-bindings.d.ts :: PackRoster
-export interface PackRoster {
-    readonly byRole: ReadonlyMap<string, ExactRef<"character">>;
-    readonly plannedBy: ExactRef<"character">;
-    readonly planFirst: boolean;
-    readonly missingSkills: ReadonlyMap<string, readonly string[]>;
-}
-
-composition/core/speech.d.ts :: SpeakInput
-export interface SpeakInput extends SpeechRequest {
-    readonly protocol: string;
-    readonly endpoint: string;
-    readonly credentialRef: ExactRef<"credential">;
-    readonly timeoutMs?: number;
-}
-
-composition/core/speech.d.ts :: SpeechDefaults
-export interface SpeechDefaults {
-    readonly protocol: string;
-    readonly endpoint: string;
-    readonly model: string;
-    readonly credentialRef: ExactRef<"credential">;
-    readonly voice?: string;
-    readonly timeoutMs?: number;
-}
-
-composition/core/speech.d.ts :: SpeechReceipt
-export interface SpeechReceipt {
-    readonly audio: ExactRef<"resource">;
-    readonly byteLength: number;
-    readonly mediaType: string | undefined;
-}
-
-composition/core/speech.d.ts :: SpeechSurface
-export interface SpeechSurface {
-    speak(input: SpeakInput): Promise<SpeechReceipt>;
-    transcribe(input: TranscribeInput): Promise<TranscriptReceipt>;
-    useSpeechDefaults(defaults: SpeechDefaults): void;
-    useTranscriptDefaults(defaults: TranscriptDefaults): void;
-    speechDefaults(): SpeechDefaults | undefined;
-    transcriptDefaults(): TranscriptDefaults | undefined;
-}
-
-composition/core/speech.d.ts :: TranscribeInput
-export interface TranscribeInput extends TranscriptRequest {
-    readonly protocol: string;
-    readonly endpoint: string;
-    readonly credentialRef: ExactRef<"credential">;
-    readonly timeoutMs?: number;
-}
-
-composition/core/speech.d.ts :: TranscriptDefaults
-export interface TranscriptDefaults {
-    readonly protocol: string;
-    readonly endpoint: string;
-    readonly model: string;
-    readonly credentialRef: ExactRef<"credential">;
-    readonly timeoutMs?: number;
-}
-
-composition/core/speech.d.ts :: TranscriptReceipt
-export interface TranscriptReceipt {
-    readonly text: string;
-    readonly ref: ExactRef<"resource">;
-    readonly language: string | undefined;
-    readonly durationSeconds: number | undefined;
-    readonly segments: readonly TranscriptSegment[];
-}
-
-composition/core/subagent-workspaces.d.ts :: SubagentRunOptions
-export interface SubagentRunOptions {
-    readonly workspaces?: readonly SubagentWorkspaceGrant[];
-    readonly requireWorkspace?: boolean;
-    readonly parentReads?: boolean;
-    readonly onStarted?: SubagentStartedObserver;
-}
-
-composition/core/subagent-workspaces.d.ts :: SubagentStartedObserver
-export type SubagentStartedObserver = (input: {
-    readonly parentSession: ExactRef<"session">;
-    readonly parentRun: ExactRef<"run">;
-    readonly childSession: Session;
-    readonly workspace?: SubagentWorkspaceBinding;
-    readonly run: Run;
-    readonly control: AgentControl;
-    readonly pack: ContextPack;
-    readonly evidence: EvidenceLedger;
-    readonly policy: PolicySnapshot;
-}) => void | Promise<void>;
-
-composition/core/subagent-workspaces.d.ts :: SubagentWorkspaceGrant
-export interface SubagentWorkspaceGrant {
-    readonly id: string;
-    readonly rootRef: ExactRef<"authorized-root">;
-}
-
-composition/core/system-tools-context.d.ts :: AfterWriteCheckAbout
-export type AfterWriteCheckAbout = NonNullable<ToolCall["afterWriteCheck"]>;
-
-composition/core/system-tools-context.d.ts :: SessionControlSurface
-export interface SessionControlSurface {
-    listSessions(): Promise<readonly string[]>;
-    createSession(): Promise<string>;
-    forkSession(input: {
-        readonly session: string;
-        readonly inheritance: "none" | "all" | "anchored";
-        readonly anchor?: string;
-    }): Promise<string>;
-    send(input: {
-        readonly to: string;
-        readonly kind: string;
-        readonly body: string;
-        readonly idempotencyKey: string;
-        readonly inReplyTo?: string;
-        readonly awaitReply?: boolean;
-    }): Promise<{
-        readonly id: string;
-        readonly state: string;
-    }>;
-    waitOn(envelope: string): Promise<{
-        readonly state: string;
-    }>;
-    archiveSession(session: string): Promise<void>;
-    inject(input: {
-        readonly session: string;
-        readonly text: string;
-        readonly idempotencyKey: string;
-    }): Promise<{
-        readonly id: string;
-        readonly state: string;
-    }>;
-}
-
-composition/core/system-tools-context.d.ts :: SystemToolInput
-export interface SystemToolInput {
-    readonly workspace: Workspace;
-    readonly rootRef?: ExactRef<"authorized-root"> | undefined;
-    readonly mutator?: WorkspaceMutator | undefined;
-    readonly pendings: PendingLedger;
-    readonly inputWaitTtlMs?: number;
-    readonly askUserQuestionTypes?: readonly PendingQuestionType[];
-    readonly askUserReferenceKinds?: readonly Readonly<{
-        kind: string;
-        title: string;
-    }>[];
-    readonly ignore: IgnoreRules;
-    readonly now: () => Promise<ClockReading>;
-    readonly limits?: ModeLimits;
-    readonly todo?: TodoList;
-    readonly evidence?: EvidenceLedger;
-    readonly readRoots?: readonly {
-        readonly id: string;
-        readonly rootRef: ExactRef<"authorized-root">;
-    }[];
-    readonly onCommandReceipt?: (callId: string, record: import("../../workspace/core/index.js").WorkspaceCommandRecord) => Promise<void>;
-    readonly surfaces?: {
-        readonly control: UiControl;
-        readonly guard?: (ref: ExactRef<"ui-target"> | ExactRef<"observation">) => () => void;
-        readonly stageText: (body: string) => Promise<ExactRef<"resource">>;
-        readonly readText?: (ref: ExactRef<"resource">, maxChars: number) => Promise<{
-            readonly text: string;
-            readonly truncated: boolean;
-        }>;
-    };
-    readonly generateImage?: (input: {
-        readonly prompt?: string;
-        readonly n?: number;
-        readonly size?: `${number}x${number}`;
-        readonly aspectRatio?: `${number}:${number}`;
-        readonly from?: readonly ExactRef<"resource">[];
-        readonly mask?: ExactRef<"resource">;
-    }) => Promise<{
-        readonly images: readonly ExactRef<"resource">[];
-        readonly revisedPrompt: string | undefined;
-    }>;
-    readonly dispatchSubagent?: (request: SubagentRequest & {
-        readonly background?: boolean;
-        readonly maxToolCalls?: number;
-        readonly maxTurns?: number;
-    }, deferResult?: boolean) => Promise<{
-        readonly handle: SubagentHandle;
-        readonly report: SubagentReport | undefined;
-        readonly collect?: () => Promise<SubagentReport>;
-        readonly step?: {
-            readonly board: string;
-            readonly node: string;
-        };
-    }>;
-    readonly callMcpTool?: (input: {
-        readonly connection: string;
-        readonly tool: string;
-        readonly args: Readonly<Record<string, unknown>>;
-        readonly version: string;
-        readonly abort?: ToolAbort;
-    }) => Promise<string>;
-    readonly session?: () => ExactRef<"session"> | undefined;
-    readonly run?: () => ExactRef<"run"> | undefined;
-    readonly background?: {
-        readonly outlive: boolean;
-        admit(): void;
-        started(handle: string, summary: string): Promise<void>;
-        find(handle: string): BackgroundTask | undefined;
-        wait(input: {
-            readonly handles: readonly string[];
-            readonly until: "exit" | "output";
-            readonly match?: RegExp;
-            readonly cursor?: number;
-            readonly timeoutMs: number;
-            readonly signal?: AbortSignal;
-        }): Promise<BackgroundWaitOutcome>;
-        stop(handle: string): Promise<boolean>;
-    };
-    readonly waits?: {
-        readonly canPark: boolean;
-        park(on: readonly WaitCondition[], reason: string): Promise<{
-            readonly parked: HeldWait;
-        } | {
-            readonly already: HeldWait;
-        }>;
-        arm(arrangement: Pick<WaitArrangement, "on" | "mode" | "until" | "onFailure" | "onEarlyContinue"> & {
-            readonly deadlineInMs?: number;
-        }, reason: string): Promise<{
-            readonly parked: HeldWait;
-        } | {
-            readonly already: HeldWait;
-        }>;
-        yieldTo(child: ExactRef<"subagent">): void;
-    };
-    readonly subagents?: {
-        readReport?(ref: string, offset: number): Promise<{
-            readonly text: string;
-            readonly offset: number;
-            readonly total: number;
-            readonly nextOffset: number | null;
-            readonly state: string;
-        }>;
-        wait(input: {
-            readonly refs?: readonly string[];
-            readonly mode: "any" | "all";
-            readonly timeoutMs: number;
-        }): Promise<{
-            readonly settled: readonly {
-                readonly handle: SubagentHandle;
-                readonly report: SubagentReport;
-            }[];
-            readonly pending: readonly SubagentHandle[];
-            readonly timedOut: boolean;
-        }>;
-        steer(ref: string, text: string, when: "now" | "next"): void;
-    };
-    readonly invokeSkill?: (input: {
-        readonly skill: string;
-        readonly parameters: Readonly<Record<string, unknown>>;
-        readonly mode: SkillInvocationMode;
-        readonly source?: SkillInvocationSource;
-        readonly selectionReason?: string;
-    }) => Promise<SkillReceipt>;
-    readonly findSkills?: (input: {
-        readonly query?: string;
-        readonly limit?: number;
-    }) => Promise<readonly SkillFound[]>;
-    readonly readSkill?: (input: {
-        readonly skill: string;
-        readonly part?: string;
-    }) => Promise<SkillReadResult>;
-    readonly handOff?: (input: {
-        readonly character: string;
-        readonly drop: readonly string[];
-        readonly why: string | undefined;
-    }) => Promise<{
-        readonly to: string;
-        readonly dropped: readonly string[];
-    }>;
-    readonly runScript?: (input: {
-        readonly script: CodeScript;
-    }) => Promise<CodeRun>;
-    readonly orchestration?: SessionControlSurface;
-    readonly board?: TaskBoardSurface;
-    readonly fetchPage?: (url: string) => Promise<{
-        readonly text: string;
-        readonly truncated: boolean;
-    }>;
-    readonly webSearch?: (input: {
-        readonly query: string;
-        readonly limit?: number;
-        readonly includeDomains?: readonly string[];
-        readonly excludeDomains?: readonly string[];
-        readonly freshness?: "day" | "week" | "month" | "year";
-    }) => Promise<{
-        readonly hits: readonly {
-            readonly title: string;
-            readonly url: string;
-            readonly snippet: string | undefined;
-            readonly publishedAt: string | undefined;
-        }[];
-        readonly answer: string | undefined;
-    }>;
-    readonly speak?: (input: {
-        readonly text: string;
-        readonly voice?: string;
-        readonly format?: "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm";
-        readonly speed?: number;
-    }) => Promise<{
-        readonly audio: {
-            readonly id: string;
-        };
-        readonly byteLength: number;
-        readonly mediaType: string | undefined;
-    }>;
-    readonly transcribe?: (input: {
-        readonly audio: ExactRef<"resource">;
-        readonly language?: string;
-        readonly hint?: string;
-    }) => Promise<{
-        readonly text: string;
-        readonly ref: {
-            readonly id: string;
-        };
-        readonly language: string | undefined;
-        readonly durationSeconds: number | undefined;
-    }>;
-    readonly findTools?: (query: string) => readonly {
-        readonly name: string;
-        readonly description: string;
-        readonly parameters: Readonly<Record<string, unknown>>;
-    }[];
-    readonly mcpResources?: (connection?: string) => readonly {
-        readonly connection: string;
-        readonly resources: readonly string[];
-        readonly prompts: readonly string[];
-    }[];
-    readonly readMcpResource?: (input: {
-        readonly connection: string;
-        readonly uri: string;
-        readonly resource?: string;
-        readonly offset?: number;
-        readonly maxBytes?: number;
-    }) => Promise<{
-        readonly text?: string;
-        readonly ref?: string;
-        readonly mimeType: string | undefined;
-        readonly dropped: number;
-        readonly offset?: number;
-        readonly nextOffset?: number;
-        readonly totalBytes?: number;
-        readonly done?: boolean;
-    }>;
-    readonly contextRemaining?: () => {
-        readonly used: number;
-        readonly window: number;
-        readonly basis: string;
-    };
-    readonly sleep?: (ms: number) => Promise<{
-        readonly untilMs: number;
-    }>;
-    readonly acknowledgeInputs?: (items: unknown, at: {
-        readonly toolCallId?: string;
-        readonly binding?: RunBinding;
-    }) => Promise<string>;
-    readonly collaboration?: () => RunBinding | undefined;
-    readonly inputRefs?: (ids: readonly string[]) => readonly InputPointer[];
-    readonly afterWrite?: Readonly<{
-        resolve(path: string, signal: AbortSignal, about: AfterWriteCheckAbout): Promise<string>;
-        answerWithinMs: number;
-        runSignal(): AbortSignal | undefined;
-        maxTimeoutMs: number;
-    }>;
-    readonly readImage?: (path: string) => Promise<{
-        readonly ref: string;
-        readonly mediaType: string;
-        readonly byteLength: number;
-    }>;
-}
-
-composition/core/system-tools-context.d.ts :: TaskBoardSurface
-export interface TaskBoardSurface {
-    plan(input: {
-        readonly nodes: readonly NodeProposal[];
-        readonly idempotencyKey: string | undefined;
-    }): Promise<TaskBoard>;
-    read(input: {
-        readonly board: string;
-        readonly node: string | undefined;
-        readonly state: NodeState | undefined;
-        readonly limit: number | undefined;
-        readonly cursor: string | undefined;
-    }): Promise<{
-        readonly version: number;
-        readonly terminal: boolean;
-        readonly nodes: readonly TaskNode[];
-        readonly cursor: string | undefined;
-    }>;
-    addNode(input: {
-        readonly board: string;
-        readonly version: number;
-        readonly node: NodeProposal;
-    }): Promise<TaskBoard>;
-    rewire(input: {
-        readonly board: string;
-        readonly version: number;
-        readonly node: string;
-        readonly dependsOn: readonly string[];
-        readonly origins?: readonly InputPointer[];
-    }): Promise<TaskBoard>;
-    reassign(input: {
-        readonly board: string;
-        readonly version: number;
-        readonly node: string;
-        readonly assignee: BoardAssignee | undefined;
-        readonly origins?: readonly InputPointer[];
-    }): Promise<TaskBoard>;
-    name?(assignee: BoardAssignee): string;
-    report(input: {
-        readonly board: string;
-        readonly version: number;
-        readonly node: string;
-        readonly note: string;
-        readonly state: NodeState | undefined;
-        readonly inputs?: readonly InputPointer[];
-    }): Promise<TaskBoard>;
-    handOver?(input: {
-        readonly board: string;
-        readonly node: string;
-        readonly to: string;
-        readonly note: string;
-    }): Promise<TaskBoard>;
-}
-
-composition/core/system-tools-context.d.ts :: ToolCall
-export type ToolCall = Parameters<ToolRunner>[0];
-
-composition/core/system-tools.d.ts :: createSystemToolRunner
-export declare function createSystemToolRunner(input: SystemToolInput): ToolRunner;
-
-composition/core/typesafe.d.ts :: TypeSafeInput
-export interface TypeSafeInput extends TypeSafeRequest {
-    readonly protocol: "typesafe";
-    readonly endpoint: string;
-    readonly credentialRef: ExactRef<"credential">;
-    readonly timeoutMs?: number;
-    readonly signal?: AbortSignal;
-}
-
-composition/core/typesafe.d.ts :: TypeSafeSurface
-export interface TypeSafeSurface {
-    evaluate(input: TypeSafeInput): Promise<TypeSafeOutcome>;
-}
 
 composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspection
 export interface NodeRecoveryInspection {
@@ -6244,6 +6125,19 @@ export interface NodeStorageVerificationOptions {
 host/plugin/node-storage-verification.d.ts :: verifyNodeStorageContents
 export declare function verifyNodeStorageContents(options: NodeStorageVerificationOptions): Promise<void>;
 
+host/plugin/node.d.ts :: CommandDispatchContext
+export interface CommandDispatchContext {
+    readonly kind: "run" | "background" | "interactive";
+    readonly commandId?: string;
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly executable: string;
+    readonly argv: readonly string[];
+    readonly cwd: string;
+}
+
+host/plugin/node.d.ts :: CommandDispatchGuard
+export type CommandDispatchGuard = (context: CommandDispatchContext) => void | (() => void) | Promise<void | (() => void)>;
+
 host/plugin/node.d.ts :: createNodeHost
 export declare function createNodeHost(options?: NodeHostOptions): NodeHost;
 
@@ -6258,6 +6152,7 @@ export interface NodeHost extends PrologueHost {
 
 host/plugin/node.d.ts :: NodeHostOptions
 export interface NodeHostOptions extends NetworkDispatchOptions {
+    readonly beforeCommandDispatch?: CommandDispatchGuard;
     readonly memoryStorageFormat?: "indexed-v1";
     readonly memoryObservationCache?: {
         readonly maxEntries: number;
@@ -6616,10 +6511,34 @@ export interface McpLiveSession {
     readonly serverName: string;
 }
 
+mcp/core/lifecycle.d.ts :: McpOutboundRequest
+export interface McpOutboundRequest {
+    readonly transport: "stdio" | "http";
+    readonly method: string;
+    readonly requestId?: number;
+    readonly tool?: Readonly<{
+        readonly name: string;
+        readonly arguments: Readonly<Record<string, unknown>>;
+    }>;
+    readonly sessionId?: string;
+}
+
 mcp/core/lifecycle.d.ts :: McpRequestControl
 export interface McpRequestControl {
     readonly signal?: AbortSignal;
     readonly abort?: McpAbort;
+}
+
+mcp/core/lifecycle.d.ts :: McpRequestGuard
+export interface McpRequestGuard {
+    authorizeRequest(request: McpOutboundRequest): McpRequestGuardLease | void | Promise<McpRequestGuardLease | void>;
+}
+
+mcp/core/lifecycle.d.ts :: McpRequestGuardLease
+export interface McpRequestGuardLease {
+    readonly assertCurrent?: () => void;
+    readonly onDispatched?: () => void;
+    readonly assertResultCurrent?: () => void;
 }
 
 mcp/core/protocol.d.ts :: JsonRpcRequest
@@ -6775,6 +6694,7 @@ export interface HttpServerSpec {
     readonly endpoint: string;
     readonly credentialRef?: ExactRef<"credential">;
     readonly requestTimeoutMs?: number;
+    readonly guard?: McpRequestGuard;
 }
 
 mcp/plugin/http.d.ts :: McpHttpPort
@@ -6795,6 +6715,7 @@ export interface McpHttpPort {
         readonly handle: {
             readonly id: string;
         };
+        readonly beforeDispatch?: () => Promise<() => void>;
         readonly onFrame: (chunk: string) => void;
         readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
     }): Promise<unknown>;
@@ -6902,6 +6823,7 @@ export interface StdioServerSpec {
     readonly cwd?: string;
     readonly envAllowlist?: readonly string[];
     readonly requestTimeoutMs?: number;
+    readonly guard?: McpRequestGuard;
     readonly assertResponseCurrent?: (request: {
         readonly sessionId: string;
         readonly requestId: number;
@@ -8519,6 +8441,14 @@ export interface ProtocolAdapter {
     createParser(emit: (event: ModelEvent) => void): StreamParser;
 }
 
+model/core/adapter.d.ts :: ProtocolCapabilities
+export interface ProtocolCapabilities {
+    readonly protocol: ModelProtocol;
+    readonly supports: readonly ModelKnob[];
+    readonly supportsPromptCache: boolean;
+    readonly supportsNativeContent: boolean;
+}
+
 model/core/adapter.d.ts :: REASONING_EFFORTS
 REASONING_EFFORTS: readonly [
     "low",
@@ -8596,6 +8526,8 @@ export interface ModelCatalog {
     setDisabled(ref: ExactRef<"model">, disabled: boolean): void;
     noteFailure(ref: ExactRef<"model">, why: string): void;
     clearFailure(ref: ExactRef<"model">): void;
+    protocols(): readonly ProtocolCapabilities[];
+    isSupportedProtocol(protocol: string): boolean;
 }
 
 model/core/catalog.d.ts :: ModelEntry
@@ -8639,6 +8571,39 @@ PROBE_MAX_TOKENS = 1
 
 model/core/catalog.d.ts :: PROBE_PROMPT
 PROBE_PROMPT = "ping"
+
+model/core/image-surface.d.ts :: ImageDefaults
+export interface ImageDefaults {
+    readonly protocol: string;
+    readonly endpoint: string;
+    readonly model: string;
+    readonly credentialRef?: ExactRef<"credential">;
+    readonly auth?: "none";
+    readonly timeoutMs?: number;
+}
+
+model/core/image-surface.d.ts :: ImageGenerateInput
+export interface ImageGenerateInput extends ImageRequest {
+    readonly protocol: string;
+    readonly endpoint: string;
+    readonly credentialRef?: ExactRef<"credential">;
+    readonly auth?: "none";
+    readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
+}
+
+model/core/image-surface.d.ts :: ImageReceipt
+export interface ImageReceipt {
+    readonly images: readonly ExactRef<"resource">[];
+    readonly revisedPrompt: string | undefined;
+}
+
+model/core/image-surface.d.ts :: ImageSurface
+export interface ImageSurface {
+    generate(input: ImageGenerateInput): Promise<ImageReceipt>;
+    useDefaults(defaults: ImageDefaults): void;
+    defaults(): ImageDefaults | undefined;
+}
 
 model/core/image.d.ts :: createImageAdapterRegistry
 export declare function createImageAdapterRegistry(adapters: readonly ImageAdapter[]): SelectImageAdapter;
@@ -8744,6 +8709,67 @@ export interface RetrySignal {
     readonly dispatched: boolean;
     readonly retryable: boolean;
     readonly retryAfterMs: number | undefined;
+}
+
+model/core/speech-surface.d.ts :: SpeakInput
+export interface SpeakInput extends SpeechRequest {
+    readonly protocol: string;
+    readonly endpoint: string;
+    readonly credentialRef: ExactRef<"credential">;
+    readonly timeoutMs?: number;
+}
+
+model/core/speech-surface.d.ts :: SpeechDefaults
+export interface SpeechDefaults {
+    readonly protocol: string;
+    readonly endpoint: string;
+    readonly model: string;
+    readonly credentialRef: ExactRef<"credential">;
+    readonly voice?: string;
+    readonly timeoutMs?: number;
+}
+
+model/core/speech-surface.d.ts :: SpeechReceipt
+export interface SpeechReceipt {
+    readonly audio: ExactRef<"resource">;
+    readonly byteLength: number;
+    readonly mediaType: string | undefined;
+}
+
+model/core/speech-surface.d.ts :: SpeechSurface
+export interface SpeechSurface {
+    speak(input: SpeakInput): Promise<SpeechReceipt>;
+    transcribe(input: TranscribeInput): Promise<TranscriptReceipt>;
+    useSpeechDefaults(defaults: SpeechDefaults): void;
+    useTranscriptDefaults(defaults: TranscriptDefaults): void;
+    speechDefaults(): SpeechDefaults | undefined;
+    transcriptDefaults(): TranscriptDefaults | undefined;
+}
+
+model/core/speech-surface.d.ts :: TranscribeInput
+export interface TranscribeInput extends TranscriptRequest {
+    readonly protocol: string;
+    readonly endpoint: string;
+    readonly credentialRef: ExactRef<"credential">;
+    readonly timeoutMs?: number;
+}
+
+model/core/speech-surface.d.ts :: TranscriptDefaults
+export interface TranscriptDefaults {
+    readonly protocol: string;
+    readonly endpoint: string;
+    readonly model: string;
+    readonly credentialRef: ExactRef<"credential">;
+    readonly timeoutMs?: number;
+}
+
+model/core/speech-surface.d.ts :: TranscriptReceipt
+export interface TranscriptReceipt {
+    readonly text: string;
+    readonly ref: ExactRef<"resource">;
+    readonly language: string | undefined;
+    readonly durationSeconds: number | undefined;
+    readonly segments: readonly TranscriptSegment[];
 }
 
 model/core/speech.d.ts :: assertSpeechRequest
@@ -9368,6 +9394,20 @@ export type WireMessage = Readonly<{
     };
 }>;
 
+model/core/typesafe-surface.d.ts :: TypeSafeInput
+export interface TypeSafeInput extends TypeSafeRequest {
+    readonly protocol: "typesafe";
+    readonly endpoint: string;
+    readonly credentialRef: ExactRef<"credential">;
+    readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
+}
+
+model/core/typesafe-surface.d.ts :: TypeSafeSurface
+export interface TypeSafeSurface {
+    evaluate(input: TypeSafeInput): Promise<TypeSafeOutcome>;
+}
+
 model/core/typesafe.d.ts :: TypeSafeOutcome
 export interface TypeSafeOutcome {
     readonly model?: string;
@@ -9469,6 +9509,12 @@ BUILT_IN_SPEECH_ADAPTERS: readonly SpeechAdapter[]
 
 model/plugin/registry.d.ts :: BUILT_IN_TRANSCRIPT_ADAPTERS
 BUILT_IN_TRANSCRIPT_ADAPTERS: readonly TranscriptAdapter[]
+
+model/plugin/registry.d.ts :: isSupportedProtocol
+export declare function isSupportedProtocol(protocol: string): boolean;
+
+model/plugin/registry.d.ts :: listBuiltInProtocols
+export declare function listBuiltInProtocols(): readonly ProtocolCapabilities[];
 
 observability/core/audit.d.ts :: AuditEntry
 export interface AuditEntry {
@@ -10807,6 +10853,26 @@ export interface SubagentRowStore {
     }[]>;
 }
 
+orchestration/core/subagent-report.d.ts :: SubagentEvent
+export type SubagentEvent = {
+    readonly type: "started";
+    readonly handle: SubagentHandle;
+} | {
+    readonly type: "continued";
+    readonly handle: SubagentHandle;
+    readonly run: ExactRef<"run">;
+} | {
+    readonly type: "settled";
+    readonly handle: SubagentHandle;
+    readonly report: SubagentReport;
+} | {
+    readonly type: "reconcile-required";
+    readonly handle: SubagentHandle;
+};
+
+orchestration/core/subagent-report.d.ts :: SubagentListener
+export type SubagentListener = (event: SubagentEvent) => void;
+
 orchestration/core/subagent-report.d.ts :: SubagentReport
 export interface SubagentReport {
     readonly sessionRef: ExactRef<"session">;
@@ -10961,6 +11027,7 @@ export interface SubagentRegistry {
     flush(): Promise<void>;
     list(): readonly SubagentHandle[];
     get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
+    subscribe(listener: SubagentListener): () => void;
     recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls, renewedRoot?: ExactRef<"authorized-root">): Promise<void>;
     recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
     settledOf(ref: ExactRef<"subagent">): Promise<SubagentReport> | undefined;
@@ -12440,10 +12507,12 @@ export interface RegistryWriteReceipt {
 runtime/core/scope.d.ts :: ScopedStorage
 export declare class ScopedStorage extends ScopedStorageView {
     private readonly writer;
-    constructor(writer: HostStorage, identity: RuntimeIdentity);
+    private readonly guard?;
+    constructor(writer: HostStorage, identity: RuntimeIdentity, guard?: StorageGuard | undefined);
     mountMemory(): void;
     private closed;
     close(): void;
+    private assertOpen;
     private write;
     commit(input: StorageCommitInput, assertCurrent?: () => void): Promise<StorageRecord>;
     commitBatch(inputs: readonly StorageCommitInput[], assertCurrent?: () => void): Promise<readonly StorageRecord[]>;
@@ -12486,6 +12555,27 @@ declare class ScopedStorageView {
         id: string;
     }): Promise<Uint8Array>;
 }
+
+runtime/core/scope.d.ts :: StorageGuard
+export interface StorageGuard {
+    onWriteStart?(context: StorageWriteContext): (() => void) | void;
+    beforeWrite?(context: StorageWriteContext): void | (() => void) | Promise<void | (() => void)>;
+}
+
+runtime/core/scope.d.ts :: StorageWriteContext
+export interface StorageWriteContext {
+    readonly operation: StorageWriteOperation;
+    readonly entries: readonly StorageWriteEntry[];
+}
+
+runtime/core/scope.d.ts :: StorageWriteEntry
+export interface StorageWriteEntry {
+    readonly kind: StorageKind;
+    readonly id: string;
+}
+
+runtime/core/scope.d.ts :: StorageWriteOperation
+export type StorageWriteOperation = "commit" | "commitBatch" | "remove" | "purge" | "discard";
 
 runtime/core/slots.d.ts :: ASSEMBLED_ONLY_SLOTS
 ASSEMBLED_ONLY_SLOTS: readonly [
@@ -12655,6 +12745,17 @@ export interface ScenarioPack {
 
 scenario-pack/core/pack.d.ts :: validatePack
 export declare function validatePack(pack: ScenarioPack): void;
+
+scenario-pack/core/session-bindings.d.ts :: PackParameterBranches
+export type PackParameterBranches = (tool: string) => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
+
+scenario-pack/core/session-bindings.d.ts :: PackRoster
+export interface PackRoster {
+    readonly byRole: ReadonlyMap<string, ExactRef<"character">>;
+    readonly plannedBy: ExactRef<"character">;
+    readonly planFirst: boolean;
+    readonly missingSkills: ReadonlyMap<string, readonly string[]>;
+}
 
 scenario-pack/plugin/official.d.ts :: CODING_EXECUTORS
 CODING_EXECUTORS: {
@@ -13946,6 +14047,35 @@ export declare function ingestWebPage(input: {
     readonly onProgress?: (progress: IngestProgress) => void;
 }): Promise<IngestReceipt>;
 
+source/core/search-surface.d.ts :: WebSearchDefaults
+export interface WebSearchDefaults {
+    readonly protocol: string;
+    readonly endpoint: string;
+    readonly credentialRef?: ExactRef<"credential">;
+    readonly timeoutMs?: number;
+}
+
+source/core/search-surface.d.ts :: WebSearchInput
+export interface WebSearchInput extends WebSearchRequest {
+    readonly protocol: string;
+    readonly endpoint: string;
+    readonly credentialRef?: ExactRef<"credential">;
+    readonly timeoutMs?: number;
+}
+
+source/core/search-surface.d.ts :: WebSearchReceipt
+export interface WebSearchReceipt {
+    readonly hits: readonly WebSearchHit[];
+    readonly answer: string | undefined;
+}
+
+source/core/search-surface.d.ts :: WebSearchSurface
+export interface WebSearchSurface {
+    search(input: WebSearchInput): Promise<WebSearchReceipt>;
+    useDefaults(defaults: WebSearchDefaults): void;
+    defaults(): WebSearchDefaults | undefined;
+}
+
 source/core/search.d.ts :: createWebSearchAdapterRegistry
 export declare function createWebSearchAdapterRegistry(adapters: readonly WebSearchAdapter[]): SelectWebSearchAdapter;
 
@@ -14437,6 +14567,14 @@ export interface ToolSpec {
     readonly name: string;
     readonly description: string;
     readonly parameters: Readonly<Record<string, unknown>>;
+}
+
+tool/core/invoke.d.ts :: DynamicTool
+export interface DynamicTool {
+    readonly registration: ToolRegistration;
+    readonly run: ToolRunner;
+    readonly parameterBranches?: () => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
+    readonly afterWriteCheck?: true;
 }
 
 tool/core/invoke.d.ts :: InputQuestion

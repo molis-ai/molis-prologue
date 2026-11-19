@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { createRuntime, OFFICIAL_RESEARCH_PACK, RESEARCH_EXECUTORS, UNKNOWN_COUNT, type CreateRuntimeInput, type Extractor, type ModelEvent, type PrologueError, type Runtime, type UsageReceipt, type WebSearchAdapter } from "../src/index.js";
+import { createRuntime, RESEARCH_EXECUTORS, UNKNOWN_COUNT, type CreateRuntimeInput, type Extractor, type ModelEvent, type PrologueError, type Runtime, type UsageReceipt, type WebSearchAdapter } from "../src/index.js";
+import { OFFICIAL_RESEARCH_PACK } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { readAllBytes } from "../src/resource/core/index.js";
@@ -270,13 +271,13 @@ async function research(over: Partial<CreateRuntimeInput> = {}) {
 }
 
 /** 起一次研究：只给抓取工具，build 模式（只有 build 才有工具出口），只读沙箱。 */
-async function startResearch(f: Awaited<ReturnType<typeof research>>, key: string, task: string, toolNames: string[] = ["fetch-page"]) {
+async function startResearch(f: Awaited<ReturnType<typeof research>>, key: string, task: string, toolNames: string[] | null = ["fetch-page"]) {
   const session = await f.runtime.sessions.create();
   const started = await f.runtime.startAgentRun({
     session,
     rootRef: f.grant.ref,
     start: f.start(task),
-    agent: { idempotencyKey: key, mode: "build", toolNames },
+    agent: { idempotencyKey: key, mode: "build", ...(toolNames === null ? {} : { toolNames }) },
   });
   const events: ModelEvent[] = [];
   started.run.subscribe((event) => events.push(event));
@@ -427,9 +428,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     expect(holder.every((m) => m.role === "tool")).toBe(true);
 
     // 没有记忆候选，哪个作用域都没有；项目里没有新文件。
-    for (const scope of ["user", "app", "character", "session", "project"] as const) {
-      expect(f.runtime.memoryCandidates.list({ scope, owner: r.session.ref.id })).toHaveLength(0);
-    }
+    expect((await f.runtime.store.list({ kind: "memory-candidates" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
     expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(1);
   }, 30_000);
 
@@ -605,9 +604,7 @@ describe("✅ 研究：App 驱动的研究闭环（资料源 → 搜 → 抽取 
     // App 自己形成主张：只拿引用和抽出来的那一句。SDK 里没有「决定」这种对象，也没有谁替它写。
     const claim = { statement: extraction.text, evidence: [extraction.citation] };
     expect(claim.evidence[0]?.sourceRef).toEqual(source.ref);
-    for (const scope of ["user", "app", "character", "session", "project"] as const) {
-      expect(f.runtime.memoryCandidates.list({ scope, owner: "any" })).toHaveLength(0);
-    }
+    expect((await f.runtime.store.list({ kind: "memory-candidates" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
     expect(calls).toHaveLength(1);
   }, 30_000);
 
@@ -879,9 +876,7 @@ describe("✅ 研究：带研究场景包", () => {
 
     // 站点上只有 App 自己摄入的那一次，Agent 没有多抓。
     expect(f.site.hits("/alpha")).toBe(1);
-    for (const scope of ["user", "app", "character", "session", "project"] as const) {
-      expect(f.runtime.memoryCandidates.list({ scope, owner: session.ref.id })).toHaveLength(0);
-    }
+    expect((await f.runtime.store.list({ kind: "memory-candidates" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
   }, 30_000);
 });
 
@@ -969,8 +964,9 @@ describe("✅ 研究：先搜再抓（外部搜索走窄口）", () => {
 
   it("**没设搜索默认配置：工具在闭集里，但调用照实报不可用，站点上零请求**", async () => {
     const f = await research({ webSearchAdapters: [FIXTURE_SEARCH] });
+    expect(f.runtime.systemTools.map((one) => one.name)).toContain("web-search");
     f.script((_b, response, turn) => (turn === 0 ? call(response, "web-search", { query: "pilot conversion" }) : say(response, "I could not search.")));
-    const r = await startResearch(f, "search-unconfigured", "Find the pilot report.", ["web-search"]);
+    const r = await startResearch(f, "search-unconfigured", "Find the pilot report.", null);
     await approveToEnd(f, r.events);
     const result = r.events.find((e): e is ToolResult => e.type === "tool-result" && e.name === "web-search");
     expect(result?.outcome).toBe("failed");

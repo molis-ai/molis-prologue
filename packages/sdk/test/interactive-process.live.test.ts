@@ -64,7 +64,7 @@ describe("交互进程", () => {
   it("连续读取超过保留上限的中文输出，确认过的前缀不重放", async () => {
     const { runtime, mutator } = await ready();
     const expected = "资料🌲\n".repeat(30_000);
-    const plan = mutator.prepareCommand({ executable: process.execPath,
+    const plan = mutator.prepareCommand({ executable: "node",
       argv: ["-e", 'process.stdout.write("资料🌲\\n".repeat(30000))'] });
     const held = await mutator.openInteractive(plan, await runtime.readClock());
     try {

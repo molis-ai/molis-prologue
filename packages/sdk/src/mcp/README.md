@@ -15,7 +15,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** 走 `tool-source` 那条缝（**闭集里还没有，见 §3.7.1**）。
-  - **可用性：** `tool-source` 📋 已设计未建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
+  - **可用性：** `tool-source` 📋 暂未进闭集，整张槽状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。传输级逐请求授权由 `StdioServerSpec.guard` / `HttpServerSpec.guard`（`McpRequestGuard`）提供结构化窄口（含 `tool` 名称与参数、`assertCurrent`、`onDispatched`、`assertResultCurrent`），消费方无需拦截管道或重解析 JSON-RPC 线协议。
 - **可配（`config.<模块>`）：** 连哪些服务器、超时。
 - **不可配（硬边界）：** MCP 来的工具走同一本目录、同一道门，不开旁路。
 

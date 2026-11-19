@@ -101,7 +101,8 @@ function assertRunnable(executable: string): void {
       "A command must be a bare executable name, not a path.",
     );
   }
-  if (NEVER_RUN.includes(executable)) {
+  const stem = executable.replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase();
+  if (NEVER_RUN.includes(stem)) {
     // 硬拒绝：危险档也关不掉。
     throw createPrologueError(
       "COMMAND_DENIED",
@@ -346,7 +347,7 @@ export class NodeProcesses {
     const pid = this.spawnFor(request, {
       keepStdin: true,
       onChild: (child) => {
-        stdin = child.stdin;
+        stdin = child.stdin; stdin?.on("error", () => {});
         stdout = child.stdout;
       },
       onOut: (text) => {

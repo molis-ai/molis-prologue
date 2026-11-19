@@ -10,7 +10,7 @@ import { createSessionLifecycle, createSessionRecoveryInspection, purgeSession, 
 import { memoryRegistryScope, compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAccess, type MemoryAuthority, type MemoryRecoveryInput,
   type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage, type MemorySessionPurgeSelection } from "../../memory/core/index.js";
-import { assembleMemoryOwners } from "../core/memory-owners.js";
+import { assembleMemoryOwners } from "../../memory/core/index.js";
 import { closeFailedRecoveryInitialization, type NodeRecoveryInspectionInput } from "./node-recovery-inspection.js";
 import { recoveryCloseFailure } from "../../host/plugin/node-indexed-records.js";
 import { recoveryPurgeAuthority } from "./node-recovery-purge-authority.js";

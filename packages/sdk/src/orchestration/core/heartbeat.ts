@@ -122,50 +122,35 @@ interface Held {
 
 export function createHeartbeatRegistry(deps: HeartbeatDeps): HeartbeatRegistry {
   const held = new Map<string, Held>();
-  /** 当前排着的那一次定时。**只排最近的一次**，跳完再排下一次。 */
   let disarm: (() => void) | undefined;
+  let lastNowMs = 0;
 
   const view = (one: Held): Heartbeat => ({
-    ref: one.ref,
-    sessionRef: one.sessionRef,
-    state: one.state,
-    everyMs: one.everyMs,
-    beats: one.beats,
-    failures: one.failures,
-    dueAtMs: one.state === "beating" ? one.dueAtMs : undefined,
+    ref: one.ref, sessionRef: one.sessionRef, state: one.state, everyMs: one.everyMs,
+    beats: one.beats, failures: one.failures, dueAtMs: one.state === "beating" ? one.dueAtMs : undefined,
   });
 
   const entryOf = (ref: ExactRef<"heartbeat">): Held => {
     const found = held.get(ref.id);
-    if (found === undefined) {
-      throw createPrologueError("RUNTIME_NOT_READY", "There is no such heartbeat.");
-    }
+    if (found === undefined) throw createPrologueError("RUNTIME_NOT_READY", "There is no such heartbeat.");
     return found;
   };
 
-  /**
-   * 按最近的一次到点重排定时。
-   *
-   * 一条心跳一个定时器的话，几十条会同时醒；这里只排最近那一次，
-   * 跳完了再看下一次是谁。
-   */
-  const rearm = (nowMs: number): void => {
+  const rearm = (nowMs: number, minDelayMs = 0): void => {
     disarm?.();
     disarm = undefined;
     let soonest: number | undefined;
+    let smallestInterval: number | undefined;
     for (const one of held.values()) {
-      if (one.state !== "beating") {
-        continue;
-      }
+      if (one.state !== "beating") continue;
       soonest = soonest === undefined ? one.dueAtMs : Math.min(soonest, one.dueAtMs);
+      smallestInterval = smallestInterval === undefined ? one.everyMs : Math.min(smallestInterval, one.everyMs);
     }
-    if (soonest === undefined) {
-      return;
-    }
-    disarm = deps.arm(Math.max(0, soonest - nowMs), () => {
-      // 定时器只负责叫醒；到底跳不跳还是 `tick` 说了算。
-      void registry.tick(soonest).catch(() => undefined);
-    });
+    if (soonest === undefined) return;
+    const floor = minDelayMs > 0 ? Math.max(minDelayMs, smallestInterval ?? minDelayMs) : 0;
+    const delay = Math.max(floor, soonest - nowMs);
+    const wakeAt = Math.max(soonest, nowMs + delay);
+    disarm = deps.arm(delay, () => { void registry.tick(wakeAt).catch(() => undefined); });
   };
 
   const registry: HeartbeatRegistry = {
@@ -197,6 +182,7 @@ export function createHeartbeatRegistry(deps: HeartbeatDeps): HeartbeatRegistry 
         dueAtMs: now.monotonicMs + input.everyMs,
       };
       held.set(entry.ref.id, entry);
+      lastNowMs = Math.max(lastNowMs, now.monotonicMs);
       rearm(now.monotonicMs);
       return view(entry);
     },
@@ -213,39 +199,25 @@ export function createHeartbeatRegistry(deps: HeartbeatDeps): HeartbeatRegistry 
     stop(ref): Heartbeat {
       const entry = entryOf(ref);
       entry.state = "stopped";
-      disarm?.();
-      disarm = undefined;
+      rearm(lastNowMs);
       return view(entry);
     },
 
     stopAll(): void {
-      for (const one of held.values()) {
-        one.state = "stopped";
-      }
+      for (const one of held.values()) one.state = "stopped";
       disarm?.();
       disarm = undefined;
     },
 
     async tick(nowMs): Promise<HeartbeatReceipt> {
+      lastNowMs = Math.max(lastNowMs, nowMs);
       if (!deps.alive()) {
-        /*
-         * **关掉 Runtime 之后心跳次数为零。**
-         *
-         * 不是「少跳几次」，是一次都不跳，而且表也停了：留着的话，
-         * 下一个进程起来会看见一堆「在跳」的记录，而它们指向的会话
-         * 属于上一个进程。
-         */
         registry.stopAll();
         return { beats: 0, held: "runtime-stopped" };
       }
       if (deps.unsettled() > 0) {
-        /*
-         * **未知副作用挡住自动续跑。**
-         *
-         * 不推 `dueAtMs`：这是「按住」，不是「跳过」——那几笔一收口，
-         * 下一次 tick 就该续上。
-         */
-        rearm(nowMs);
+        // 按住不推 `dueAtMs`，但至少退避一个节奏再重试，避免 0ms 忙等死循环。
+        rearm(nowMs, 1);
         return { beats: 0, held: "unsettled-effects" };
       }
       let beats = 0;

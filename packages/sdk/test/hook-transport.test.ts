@@ -1,16 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  commandHook,
-  createHookBus,
-  httpHook,
-  MAX_VERDICT_CHARS,
-  promptHook,
-  readVerdict,
-  type HookCommandPort,
-  type HookContext,
-  type HookHttpPort,
-  type PrologueError,
-} from "../src/index.js";
+import { createHookBus, MAX_VERDICT_CHARS, readVerdict, type HookCommandPort, type HookContext, type HookHttpPort, type PrologueError } from "../src/index.js";
+import { commandHook, httpHook, promptHook } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 const ROOT = mintRef("authorized-root", "r1");

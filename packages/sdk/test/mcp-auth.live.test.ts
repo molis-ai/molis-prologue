@@ -10,15 +10,8 @@ import {
   randomToken,
   sha256Base64Url,
 } from "../src/mcp/plugin/oauth-node.js";
-import {
-  assertLoopbackRedirect,
-  createMcpAuthStore,
-  createRuntime,
-  readCallback,
-  startAuthorization,
-  type PrologueError,
-  type Runtime,
-} from "../src/index.js";
+import { assertLoopbackRedirect, createRuntime, readCallback, type PrologueError, type Runtime } from "../src/index.js";
+import { createMcpAuthStore, startAuthorization } from "../src/experimental.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 let store: string;

@@ -31,3 +31,4 @@ export {
 /** Internal composition port for the same synchronous per-call guards. */
 export { surfaceCancellation } from "./control-state.js";
 export { assertSurfaceAuthority } from "./surface.js";
+export * from "./surface-tool-resources.js";

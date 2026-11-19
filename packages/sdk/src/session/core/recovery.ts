@@ -130,8 +130,6 @@ export async function closeInterruptedRun(input: {
     { kind: RUN_KIND, id, expectedVersion: record.version, metadata: { ...withoutParked(record.metadata), state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
     { kind: SESSION_KIND, id: session.id, expectedVersion: session.version, metadata: { ...session.metadata, runs }, secureBody: secureBodyFor(session.id) },
   ];
-  // Neither an orphan terminal record nor a dangling Session directory is published. A batch rolls back when a write fails
-  // but a process can still die between its writes (Node and Tauri write in order), so a handed-over answer is queued first:
-  // dying after it leaves the run parked with its answer queued, and the repair closes it without queueing it again.
-  await input.store.commitBatch(input.answered === undefined ? [...closing, ...queue] : [...queue, ...closing]);
+  // Always persist queued unread inputs / handed-over answers before closing the run so a crash between batch items never loses them.
+  await input.store.commitBatch([...queue, ...closing]);
 }

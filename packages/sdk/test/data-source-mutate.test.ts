@@ -1,27 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createDataSourceRegistry,
-  createRuntime,
-  DATA_SOURCE_DEFAULT_RULES,
-  prepareMutation,
-  readResultBlock,
-  runMutation,
-  type ClockReading,
-  type DataSourceDriver,
-  type DataSourceRegistry,
-  type DriverCapabilities,
-  type EffectChain,
-  type ExactRef,
-  type MutationEffect,
-  type MutationEstimate,
-  type MutationRun,
-  type PolicyRule,
-  type PostureInput,
-  type PrologueError,
-  type QueryValue,
-  type ResourceStore,
-  type TableShape,
-} from "../src/index.js";
+import { createRuntime, readResultBlock, type ClockReading, type DataSourceDriver, type DataSourceRegistry, type DriverCapabilities, type EffectChain, type ExactRef, type MutationEffect, type MutationEstimate, type MutationRun, type PolicyRule, type PostureInput, type PrologueError, type QueryValue, type ResourceStore, type TableShape } from "../src/index.js";
+import { createDataSourceRegistry, DATA_SOURCE_DEFAULT_RULES, prepareMutation, runMutation } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const TABLES: readonly TableShape[] = [

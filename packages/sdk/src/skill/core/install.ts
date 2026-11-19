@@ -124,23 +124,38 @@ const CREDENTIAL_PATTERNS: readonly DangerPattern[] = Object.freeze([
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
-/**
- * 来源合规吗。
- *
- * 分开导出，是因为**人点头之前就该看得见这一条**：一个写了分支名的
- * 来源应该在填表那一刻被说出来，而不是点了安装之后才失败。
- */
+function assertSafeRelativeSkillPath(path: string, what: string): void {
+  if (typeof path !== "string" || path.trim().length === 0 || path.includes("\0")) {
+    throw createPrologueError("SKILL_MANIFEST_INVALID", `Invalid ${what}.`);
+  }
+  if (path.startsWith("/") || path.startsWith("\\") || path.includes("\\") || (path.length >= 2 && path[1] === ":")) {
+    throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} must be a safe relative path.`);
+  }
+  for (const segment of path.split("/")) {
+    if (segment === "" || segment === "." || segment === ".." || segment.toLowerCase() === ".git") {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} contains a forbidden path segment.`);
+    }
+  }
+}
+
 export function assertPinnedSource(source: SkillSource): void {
   if (source.kind === "directory") {
+    if (typeof source.path !== "string" || source.path.includes("\0")) {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", "A directory skill source needs a valid path.");
+    }
     return;
   }
+  const repo = source.repository.trim();
+  if (repo.length === 0 || repo.startsWith("-") || /[\0\r\n]/.test(repo) || /^(?:ext|fd|remote)::/i.test(repo)) {
+    throw createPrologueError(
+      "SKILL_SOURCE_NOT_PINNED",
+      "That git repository specifier is not allowed.",
+    );
+  }
+  if (source.subdirectory !== undefined) {
+    assertSafeRelativeSkillPath(source.subdirectory, "skill subdirectory");
+  }
   if (!FULL_SHA.test(source.commit)) {
-    /*
-     * **短 SHA 也不收。**
-     *
-     * 它今天唯一、明天未必：仓库长大之后一个 7 位前缀会指到别的提交上，
-     * 而人是照着今天那一份点的头。分支名同理，只是漂得更快。
-     */
     throw createPrologueError(
       "SKILL_SOURCE_NOT_PINNED",
       `"${source.commit}" is not a full commit sha; pin the exact commit instead of a branch, tag, or short sha.`,
@@ -197,6 +212,7 @@ export async function installSkill(input: {
   readonly patterns?: readonly DangerPattern[];
   readonly limits?: InstallLimits;
 }): Promise<InstalledSkill> {
+  assertSafeRelativeSkillPath(input.id, "skill id");
   assertPinnedSource(input.source);
 
   /*
@@ -228,6 +244,9 @@ export async function installSkill(input: {
     );
   }
 
+  for (const file of pack.files) {
+    assertSafeRelativeSkillPath(file.path, "skill package file path");
+  }
   const findings = scanPackage(pack, input.patterns);
   if (findings.length > 0) {
     /*

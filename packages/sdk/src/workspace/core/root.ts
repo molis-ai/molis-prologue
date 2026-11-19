@@ -76,8 +76,12 @@ const POSTURE_RANK: Readonly<Record<SandboxPosture, number>> = {
 export const READ_ONLY_METADATA = [".git", ".prologue", ".claude", ".husky", "node_modules"] as const;
 
 export function isReadOnlyMetadata(relativePath: string): boolean {
-  const head = relativePath.replace(/^\.\//, "").split("/")[0] ?? "";
-  return (READ_ONLY_METADATA as readonly string[]).includes(head);
+  const parts = relativePath
+    .trim()
+    .replaceAll("\\", "/")
+    .split("/")
+    .filter((part) => part !== "" && part !== ".");
+  return parts.some((part) => (READ_ONLY_METADATA as readonly string[]).includes(part.toLowerCase()));
 }
 
 /** Shared preflight for patch/path changes and checkpoint rewind; Host enforcement still runs at dispatch. */
@@ -553,7 +557,7 @@ export function createWorkspace(input: {
           const candidates = await this.find({ glob: "**", ...(path === undefined ? {} : { path }) });
           const files = [...candidates.paths];
           // 路径指的是单个文件时，find 只会列目录、找不到候选：这份文件本身就是唯一候选。
-          if (path !== undefined && files.length === 0 && ignore.isVisible(rel(path))) {
+          if (path !== undefined && files.length === 0 && ignore.isVisible(at(path))) {
             try {
               await input.host.readFile({ rootRef: ref, path: at(path) });
               files.push(rel(path));
@@ -635,14 +639,9 @@ export function createWorkspace(input: {
         },
 
         async read({ path, lines, fromRoot, forEdit }) {
-          const why = ignore.hiddenBecause(rel(path));
+          const targetPath = fromRoot === true ? rel(path) : at(path);
+          const why = ignore.hiddenBecause(targetPath);
           if (why !== undefined) {
-            /*
-             * **点名也读不到。**
-             *
-             * 过滤列表还不够：模型可以直接说出一个路径。这里拒，而且
-             * 说得出为什么——静默返回空会让它以为文件是空的。
-             */
             throw createPrologueError("WORKSPACE_PATH_HIDDEN", `That path is not readable: ${why}.`);
           }
           // `fromRoot` 只是不叠工作目录那一段。规范化、拒 `..`、拒绝对
@@ -651,7 +650,7 @@ export function createWorkspace(input: {
           // 64KB whole-read cap (up to 2MB); a plain whole read keeps the cap.
           const held = await input.host.readFile({
             rootRef: ref,
-            path: fromRoot === true ? rel(path) : at(path),
+            path: targetPath,
             ...(lines !== undefined || forEdit === true ? { maxBytes: MAX_LARGE_READ } : {}),
           });
           /*

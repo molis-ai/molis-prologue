@@ -1,15 +1,8 @@
 import type { EnvelopeAttachment } from "../../delivery/core/index.js";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import {
-  describeWait,
-  type CollaborationHost,
-  type Continuation,
-  type ContinuationStartAnswer,
-  type RunBinding,
-  type TaskBoardStore,
-  type TaskNode,
-  type WaitRegistry,
-} from "../../orchestration/core/index.js";
+import { describeWait, type WaitRegistry } from "./waits.js";
+import type { CollaborationHost, ContinuationStartAnswer } from "./collaboration-host.js";
+import type { Continuation, RunBinding, TaskBoardStore, TaskNode } from "./taskboard.js";
 
 /**
  * 接续：等待结束之后，这一步由谁、怎样接着干（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「接续」）。

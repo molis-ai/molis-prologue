@@ -1,15 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  acceptAction,
-  CARD_KINDS,
-  CARD_SCHEMA_VERSION,
-  emitCard,
-  MAX_CARD_ITEMS,
-  readCard,
-  type Card,
-  type CardItem,
-  type PrologueError,
-} from "../src/index.js";
+import { CARD_KINDS, CARD_SCHEMA_VERSION, MAX_CARD_ITEMS, type Card, type CardItem, type PrologueError } from "../src/index.js";
+import { acceptAction, emitCard, readCard } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 let seq = 0;

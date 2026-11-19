@@ -6,7 +6,7 @@
  */
 
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { AgentControl } from "../../agent/core/index.js";
+import type { AgentControl } from "./control.js";
 import type { ContextPack } from "../../context/core/index.js";
 import type { PolicySnapshot, SandboxPosture } from "../../effect-policy/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";

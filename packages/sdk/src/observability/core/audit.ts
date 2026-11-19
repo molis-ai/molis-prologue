@@ -1,5 +1,11 @@
 import type { ModelEvent } from "../../model/core/index.js";
-import type { PrologueError } from "../../kernel/core/index.js";
+import {
+  hasRawPath,
+  hasSecretLike,
+  redactRawPaths,
+  redactSecrets,
+  type PrologueError,
+} from "../../kernel/core/index.js";
 
 /**
  * 一次 Run 的安全摘要。**这是投影，不是执行账**——它只读，
@@ -93,17 +99,14 @@ export interface AuditExporter {
   export(entries: readonly AuditEntry[]): void | Promise<void>;
 }
 
-/** 绝对路径与密钥样式。审计里本不该有，送出去之前再挡一道。 */
-const RAW_PATH = /(?:[A-Za-z]:\\|\/(?:Users|home|var|etc|private|tmp|opt|root)\/)[^\s"'`)\]]*/g;
-const SECRET_LIKE = /\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{8,}\b|\bBearer\s+[A-Za-z0-9._-]{8,}/gi;
-
 /**
  * 送出前再脱敏一遍：**无密钥无裸路径**是这一册的硬边界，不靠上游每一处
  * 都记得。原条目不改，回的是新的一份。
  */
 export function redactAuditEntry(entry: AuditEntry): AuditEntry {
   if (entry.detail === undefined) return entry;
-  const detail = entry.detail.replace(RAW_PATH, "[redacted-path]").replace(SECRET_LIKE, "[redacted-secret]");
+  const noPaths = redactRawPaths(entry.detail, "[redacted-path]").text;
+  const detail = redactSecrets(noPaths, "[redacted-secret]").text;
   return detail === entry.detail ? entry : { ...entry, detail };
 }
 
@@ -150,9 +153,10 @@ export function createAuditProjection(sink: AuditSink): {
   const entries: AuditEntry[] = [];
   let seq = 0;
   const push = (entry: AuditEntry): void => {
-    entries.push(entry);
+    const clean = redactAuditEntry(entry);
+    entries.push(clean);
     try {
-      sink.record(entry);
+      sink.record(clean);
     } catch {
       // 指标挂了不影响写入是否发生。
     }
@@ -176,11 +180,5 @@ export function createAuditProjection(sink: AuditSink): {
  */
 export function isPublicErrorClean(error: PrologueError): boolean {
   const text = `${error.code} ${error.safeMessage}`;
-  if (/\/(Users|home|var|etc|private)\//.test(text)) {
-    return false;
-  }
-  if (/sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+/.test(text)) {
-    return false;
-  }
-  return true;
+  return !hasRawPath(text) && !hasSecretLike(text);
 }

@@ -1,7 +1,7 @@
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { inputRefs, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { DEFAULT_BOARD_LIMITS, inputRefs, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
 import { checkScope, normalize, view, wouldCycle } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardEditing {
@@ -15,6 +15,18 @@ export class BoardEditing {
         throw createPrologueError(
           "TASKBOARD_PROPOSAL_INVALID",
           `This board already has a node called "${node.id}"; nothing changed.`,
+        );
+      }
+      if (held.nodes.size >= DEFAULT_BOARD_LIMITS.maxNodes) {
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `This board already has ${String(held.nodes.size)} nodes, at the limit of ${String(DEFAULT_BOARD_LIMITS.maxNodes)}; nothing changed.`,
+        );
+      }
+      if (new Set(node.dependsOn).size !== node.dependsOn.length) {
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `"${node.id}" lists a duplicate dependency; nothing changed.`,
         );
       }
       /*
@@ -96,6 +108,12 @@ export class BoardEditing {
         throw createPrologueError(
           "TASKBOARD_PROPOSAL_INVALID",
           `"${nodeId}" cannot depend on itself; nothing changed.`,
+        );
+      }
+      if (new Set(dependsOn).size !== dependsOn.length) {
+        throw createPrologueError(
+          "TASKBOARD_PROPOSAL_INVALID",
+          `"${nodeId}" lists a duplicate dependency; nothing changed.`,
         );
       }
       const missing = dependsOn.filter((dep) => !held.nodes.has(dep));

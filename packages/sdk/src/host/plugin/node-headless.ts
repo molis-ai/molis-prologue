@@ -113,9 +113,22 @@ export async function createHeadlessHost(options: HeadlessHostOptions = {}): Pro
   const { intake, ...executor } = inner;
   void intake;
 
+  const credentialVars = new Set(Object.values(options.credentials ?? {}).map((name) => name.toUpperCase()));
+  const stripCredentialEnv = <T extends { readonly envAllowlist: readonly string[] }>(request: T): T =>
+    credentialVars.size === 0
+      ? request
+      : { ...request, envAllowlist: request.envAllowlist.filter((name) => !credentialVars.has(name.toUpperCase())) };
+
   return {
     ...executor,
     credentialRefs,
+    runCommand: (request) => executor.runCommand(stripCredentialEnv(request)),
+    ...(executor.startBackgroundCommand === undefined
+      ? {}
+      : { startBackgroundCommand: (request) => executor.startBackgroundCommand!(stripCredentialEnv(request)) }),
+    ...(executor.openInteractive === undefined
+      ? {}
+      : { openInteractive: (request) => executor.openInteractive!(stripCredentialEnv(request)) }),
 
     async handshake(input) {
       const receipt = await inner.handshake(input);

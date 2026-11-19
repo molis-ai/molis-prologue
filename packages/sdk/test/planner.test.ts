@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createGoalRegistry,
-  createTaskBoardStore,
-  DEFAULT_PLAN_LIMITS,
-  goalInputsFrom,
-  planGoals,
-  planTasks,
-  type GoalTreeProposal,
-  type PrologueError,
-} from "../src/index.js";
+import { createGoalRegistry, createTaskBoardStore, DEFAULT_PLAN_LIMITS, type GoalTreeProposal, type PrologueError } from "../src/index.js";
+import { goalInputsFrom, planGoals, planTasks } from "../src/experimental.js";
 
 /** 「重构这三个模块」。 */
 const INTENT = ["把 auth 拆出来", "把 billing 拆出来", "把日志统一"];

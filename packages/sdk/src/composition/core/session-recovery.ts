@@ -4,8 +4,8 @@ import type { AuditEntry } from "../../observability/core/index.js";
 import type { TaskBoardStore } from "../../orchestration/core/index.js";
 import { closeInterruptedRun, interruptedRuns, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport, type SessionState } from "../../session/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
-import { releaseParkedRun, runningAttemptOf, type ParkedRuns } from "./run-parking.js";
-import { formatAskUserAnswer } from "./system-tools-agent.js";
+import { releaseParkedRun, runningAttemptOf, type ParkedRuns } from "../../orchestration/core/index.js";
+import { formatAskUserAnswer } from "../../agent/core/index.js";
 
 /** What the next run reads: the question as the model wrote it and the answer as `ask-user` would have returned it, as data. */
 function answerInput(question: Pending, settled: PendingSettlement): string {

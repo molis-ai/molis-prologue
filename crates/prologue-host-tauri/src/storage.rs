@@ -680,6 +680,9 @@ impl Storage {
         };
         let cipher = self.cipher()?;
         let iv = BASE64.decode(secure.iv).map_err(|_| failed())?;
+        if iv.len() != 12 {
+            return Err(failed());
+        }
         let body = BASE64.decode(secure.body).map_err(|_| failed())?;
         // 认证标签对不上就是内容被改过或密钥不对。不返回半截数据。
         cipher

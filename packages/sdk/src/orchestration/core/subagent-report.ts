@@ -15,6 +15,46 @@ export type SubagentTerminalState = "completed" | "failed" | "cancelled";
 export type SubagentState = "running" | "reconcile-required" | SubagentTerminalState;
 
 /**
+ * Lifecycle events emitted by the subagent registry.
+ *
+ * Observers receive frozen snapshots of committed state transitions. Listener
+ * errors are isolated and never affect dispatch, continuation, or settlement.
+ */
+export type SubagentEvent =
+  | { readonly type: "started"; readonly handle: SubagentHandle }
+  | { readonly type: "continued"; readonly handle: SubagentHandle; readonly run: ExactRef<"run"> }
+  | { readonly type: "settled"; readonly handle: SubagentHandle; readonly report: SubagentReport }
+  | { readonly type: "reconcile-required"; readonly handle: SubagentHandle };
+
+export type SubagentListener = (event: SubagentEvent) => void;
+
+export function createSubagentEventBus(): {
+  readonly subscribe: (listener: SubagentListener) => () => void;
+  readonly emit: (event: SubagentEvent) => void;
+} {
+  const listeners = new Set<SubagentListener>();
+  return {
+    subscribe(listener: SubagentListener): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    emit(event: SubagentEvent): void {
+      if (listeners.size === 0) return;
+      const frozen = Object.freeze(event);
+      for (const listener of [...listeners]) {
+        try {
+          listener(frozen);
+        } catch {
+          // Observer errors must not break registry state transitions.
+        }
+      }
+    },
+  };
+}
+
+/**
  * 父亲收回来的东西。
  *
  * **只有摘要、结构化结果、证据和引用。** 子对话原文、推理过程、大工具
@@ -67,6 +107,77 @@ export function describeSubagentReport(
 }
 
 
+export function recoveredSubagentControls(
+  report: SubagentReport | undefined,
+): import("./subagent.js").SubagentControls {
+  const notLive = (): never => {
+    throw createPrologueError(
+      "SUBAGENT_NOT_RUNNING",
+      "That recovered subagent has no live control; a remote action cannot be cancelled or steered.",
+    );
+  };
+  const settled =
+    report === undefined
+      ? Promise.reject(
+          createPrologueError(
+            "SUBAGENT_NOT_RUNNING",
+            "That recovered subagent has no live control; waiting cannot invent a terminal report.",
+          ),
+        )
+      : Promise.resolve(report);
+  void settled.catch(() => undefined);
+  return { settled, cancel: async () => notLive(), steer: () => notLive() };
+}
+
+export function steerRegisteredSubagent(input: {
+  readonly entry: {
+    readonly handle: SubagentHandle;
+    readonly report: SubagentReport | undefined;
+    readonly live: boolean;
+    readonly controls: import("./subagent.js").SubagentControls;
+  } | undefined;
+  readonly owned: boolean;
+  readonly refresh: () => void;
+  readonly text: string;
+  readonly when: "now" | "next";
+  readonly maxChars: number;
+}): void {
+  const held = input.entry;
+  if (held === undefined || !input.owned) {
+    throw createPrologueError("SUBAGENT_NOT_FOUND", "There is no subagent by that reference.");
+  }
+  input.refresh();
+  if (held.report !== undefined || held.handle.state === "completed" || held.handle.state === "failed" || held.handle.state === "cancelled") {
+    throw createPrologueError(
+      "SUBAGENT_NOT_RUNNING",
+      `That subagent already ended as ${held.handle.state}; it cannot be steered.`,
+    );
+  }
+  if (!held.live) {
+    throw createPrologueError(
+      "SUBAGENT_NOT_RUNNING",
+      "That recovered subagent has no live control; it cannot be steered.",
+    );
+  }
+  if (held.handle.state !== "running") {
+    throw createPrologueError(
+      "SUBAGENT_NOT_RUNNING",
+      `That subagent already ended as ${held.handle.state}; it cannot be steered.`,
+    );
+  }
+  const trimmed = input.text.trim();
+  if (trimmed.length === 0) {
+    throw createPrologueError("AGENT_CONTROL_INVALID", "A steer needs something to say.");
+  }
+  if (trimmed.length > input.maxChars) {
+    throw createPrologueError(
+      "AGENT_CONTROL_INVALID",
+      `A steer may not exceed ${input.maxChars} characters; that is a transcript, not a nudge.`,
+    );
+  }
+  held.controls.steer(trimmed, input.when === "now");
+}
+
 /** 续跑用的两条登记动作：记一次新尝试、记它收工。放进一册好让登记表本体不继续长。 */
 export function attemptRecorder<TEntry extends {
   handle: import("./subagent.js").SubagentHandle;
@@ -79,6 +190,10 @@ export function attemptRecorder<TEntry extends {
   readonly byRef: ReadonlyMap<string, TEntry>;
   readonly save: (entry: TEntry) => Promise<void>;
   readonly refresh: () => void;
+  readonly ownerOf: (handle: import("./subagent.js").SubagentHandle) => string;
+  readonly occupyRoot: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string) => void;
+  readonly releaseOccupied: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string) => void;
+  readonly emit?: (event: SubagentEvent) => void;
 }) {
   return {
     async recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: import("./subagent.js").SubagentControls, renewedRoot?: ExactRef<"authorized-root">): Promise<void> {
@@ -87,6 +202,21 @@ export function attemptRecorder<TEntry extends {
         throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${ref.id}" is not registered.`);
       }
       const before = entry.handle;
+      const prevControls = entry.controls;
+      const prevReport = entry.report;
+      const prevLive = entry.live;
+      // Preserve `handle.workspace` as the immutable original dispatch binding; only `handle.root`
+      // and live occupation move to `renewedRoot`.
+      const prevOccupied =
+        before.workspace === undefined
+          ? undefined
+          : { ...before.workspace, rootRef: before.root ?? before.workspace.rootRef };
+      const nextOccupied =
+        before.workspace === undefined
+          ? undefined
+          : { ...before.workspace, rootRef: renewedRoot ?? before.root ?? before.workspace.rootRef };
+      const owner = input.ownerOf(before);
+      input.occupyRoot(nextOccupied, owner);
       entry.handle = snapshotSubagentHandle({
         ...before,
         run,
@@ -98,7 +228,23 @@ export function attemptRecorder<TEntry extends {
       entry.controls = controls;
       entry.report = undefined;
       entry.live = true;
-      await input.save(entry);
+      try {
+        await input.save(entry);
+      } catch (error) {
+        entry.handle = before;
+        entry.controls = prevControls;
+        entry.report = prevReport;
+        entry.live = prevLive;
+        if (nextOccupied !== undefined && prevOccupied?.rootRef.id !== nextOccupied.rootRef.id) {
+          input.releaseOccupied(nextOccupied, owner);
+        }
+        input.refresh();
+        throw error;
+      }
+      if (prevOccupied !== undefined && nextOccupied !== undefined && prevOccupied.rootRef.id !== nextOccupied.rootRef.id) {
+        input.releaseOccupied(prevOccupied, owner);
+      }
+      input.emit?.({ type: "continued", handle: entry.handle, run });
     },
     recordContinuationEnd(ref: ExactRef<"subagent">, report: import("./subagent.js").SubagentReport): void {
       const entry = input.byRef.get(ref.id);
@@ -106,6 +252,7 @@ export function attemptRecorder<TEntry extends {
       entry.report = report;
       entry.live = false;
       input.refresh();
+      input.emit?.({ type: "settled", handle: entry.handle, report });
       void input.save(entry).catch(() => undefined);
     },
   };

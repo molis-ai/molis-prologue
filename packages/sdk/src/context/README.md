@@ -17,7 +17,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** `context-pack`——这一轮装什么进上下文；`context-compaction`——满了怎么压。
-  - **可用性：** `context-pack` ✅ 已建（收一份打包）；`context-compaction` 📋 **不是形状问题，是功能缺口**：窄口要带压缩的不变量（档位说明、待处理副作用、必需引用、系统工具闭集），而循环一样都不带。穿进去就是本模块的「接到循环」。**先开口子会是个没人调的空缝。****别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
+  - **可用性：** `context-pack` ✅ 已建（收一份 `ContextPack` 打包器）；`context-compaction` ✅ 已建（收一份 `ContextCompactor`，已接到 Agent 循环与分支摘要，SDK 不内置摘要器——没挂就报 `unavailable`，超预算时明确失败而非静默丢历史）。整张槽状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `config.context.instructionNames`（默认 `AGENTS.md` / `CLAUDE.md` / `.prologue/instructions.md`）、`config.context.ignored`、预算档、`config.context.microCompaction`（旧工具观察收成短标记：最近几轮全文、多小的不收；改世界那一笔的回执不收，见 `MicroCompactible.rereadable`）。
 - **不可配（硬边界）：** `HARD_SENSITIVE` 硬敏感名单——配掉就没有笼子。
 

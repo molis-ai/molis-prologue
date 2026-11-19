@@ -12,7 +12,7 @@ import { createMemoryHost } from "../src/testing/api/index.js";
  * 直接调那一步。**不经 `sessions.create`**——包那一侧先校验了一次
  * 规划者，走那条路永远到不了这一步自己的检查。
  */
-import { registerPackRoster } from "../src/composition/core/session-pack-bindings.js";
+import { registerPackRoster } from "../src/scenario-pack/core/session-bindings.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 

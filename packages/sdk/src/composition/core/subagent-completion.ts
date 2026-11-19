@@ -12,7 +12,7 @@ import {
 import { type Session } from "../../session/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { subagentDispatcher } from './subagent-dispatch.js';
-import { subagentReportStateFromEvent } from "./subagent-recovery.js";
+import { subagentReportStateFromEvent } from "../../orchestration/core/index.js";
 type DispatchDeps = Parameters<typeof subagentDispatcher>[0];
 
 /** Both the initial dispatch and continuation use the same input owner and source attestation. */

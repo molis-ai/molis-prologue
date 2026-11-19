@@ -7,7 +7,8 @@ import { ALLOWED, inputRefs, LIVE_CONTINUATION, type BoardLimits, type BoardScop
 export const prune = (held: Held): void => {
   if (held.standing === undefined) return;
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
-  const waitedOn = new Set(nodes.filter((node) => !isTerminal(node.state)).flatMap((node) => node.dependsOn));
+  const active = nodes.filter((node) => !isTerminal(node.state));
+  const waitedOn = new Set(active.flatMap((node) => (node.parent === undefined ? node.dependsOn : [...node.dependsOn, node.parent])));
   const finished = nodes.filter((node) => isTerminal(node.state) && !waitedOn.has(node.id));
   const drop = new Set(finished.slice(0, Math.max(0, finished.length - held.standing.keepFinished)).map((node) => node.id));
   if (drop.size < 1) return;
@@ -91,21 +92,18 @@ export const handedOff = (node: TaskNode): TaskNode => {
 export const wouldCycle = (
   nodes: readonly { readonly id: string; readonly dependsOn: readonly string[] }[],
 ): boolean => {
-  const indegree = new Map(nodes.map((one) => [one.id, one.dependsOn.length] as const));
-  const queue = nodes.filter((one) => one.dependsOn.length === 0).map((one) => one.id);
+  const uniqueDeps = new Map(nodes.map((one) => [one.id, new Set(one.dependsOn)] as const));
+  const indegree = new Map(nodes.map((one) => [one.id, uniqueDeps.get(one.id)?.size ?? 0] as const));
+  const queue = nodes.filter((one) => (indegree.get(one.id) ?? 0) === 0).map((one) => one.id);
   let visited = 0;
   while (queue.length > 0) {
     const at = queue.shift() as string;
     visited += 1;
     for (const node of nodes) {
-      if (!node.dependsOn.includes(at)) {
-        continue;
-      }
+      if (!uniqueDeps.get(node.id)?.has(at)) continue;
       const left = (indegree.get(node.id) ?? 0) - 1;
       indegree.set(node.id, left);
-      if (left === 0) {
-        queue.push(node.id);
-      }
+      if (left === 0) queue.push(node.id);
     }
   }
   return visited !== nodes.length;
@@ -143,7 +141,7 @@ const cascade = (held: Held, from: string): void => {
         // 已经到终态的不改写。
         continue;
       }
-      held.nodes.set(id, next === "cancelled" ? { ...handedOff(node), state: next } : { ...node, state: next });
+      held.nodes.set(id, { ...handedOff(node), state: next });
       queue.push(id);
     }
   }

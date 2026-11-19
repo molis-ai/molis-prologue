@@ -64,6 +64,7 @@ export function createSseAssembler(): {
 } {
   let buffer = "";
   let dataLines: string[] = [];
+  let dataChars = 0;
   let sawData = false;
 
   const dispatch = (into: string[]): void => {
@@ -73,6 +74,7 @@ export function createSseAssembler(): {
       into.push(payload);
     }
     dataLines = [];
+    dataChars = 0;
     sawData = false;
   };
 
@@ -94,8 +96,9 @@ export function createSseAssembler(): {
       return;
     }
     sawData = true;
+    dataChars += value.length + (dataLines.length > 0 ? 1 : 0);
     dataLines.push(value);
-    bound(dataLines.join("\n").length, "response");
+    bound(dataChars, "response");
   };
 
   const drain = (complete: boolean): string[] => {

@@ -1,13 +1,7 @@
 import type { ExactRef } from "../../kernel/core/index.js";
 import type { PrologueHost } from "../../host/core/index.js";
 import { unknownUsage, type UsageLedger } from "../../model/core/index.js";
-import {
-  assertWebSearchLimit,
-  assertWebSearchRequest,
-  type SelectWebSearchAdapter,
-  type WebSearchHit,
-  type WebSearchRequest,
-} from "../../source/core/index.js";
+import { assertWebSearchLimit, assertWebSearchRequest, type SelectWebSearchAdapter, type WebSearchHit, type WebSearchRequest } from "./search.js";
 
 /**
  * 网页搜索接在装配根上。

@@ -1,7 +1,19 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { assertImageCount, assertImageRequest, unknownUsage, type ImagePayload, type ImageRequest, type ImageLimits, type SelectImageAdapter, type UsageLedger } from "../../model/core/index.js";
-import { readAllBytes, type ResourceStore, type ResourceStage } from "../../resource/core/index.js";
+import { assertImageCount, assertImageRequest, type ImagePayload, type ImageRequest, type ImageLimits, type SelectImageAdapter } from "./image.js";
+import { unknownUsage, type UsageLedger } from "./usage.js";
 import type { ModelResponses } from "./model-response.js";
+
+/** Narrow resource port needed by native image generation (keeps `model` independent of `resource`). */
+export interface ImageResourceStage {
+  write(chunk: Uint8Array): void;
+  publish(): { readonly ref: ExactRef<"resource"> };
+  discard(): void;
+}
+export interface ImageResourcePort {
+  readAllBytes(ref: ExactRef<"resource">, maxBytes: number): Promise<Uint8Array>;
+  stage(input: { readonly mediaKind: "binary"; readonly byteLength: number; readonly label: string }): ImageResourceStage;
+  revoke(ref: ExactRef<"resource">): Promise<void>;
+}
 
 export interface ImageReceipt { readonly images: readonly ExactRef<"resource">[]; readonly revisedPrompt: string | undefined }
 export interface ImageGenerateInput extends ImageRequest {
@@ -21,11 +33,11 @@ export interface ImageSurface {
 
 /** Native image protocols share the Runtime model gate, usage ledger and resource store. */
 export function createImageSurface(deps: {
-  readonly responses: ModelResponses; readonly resources: ResourceStore; readonly usage: UsageLedger;
+  readonly responses: ModelResponses; readonly resources: ImageResourcePort; readonly usage: UsageLedger;
   readonly selectAdapter: SelectImageAdapter; readonly assertReady: () => void; readonly defaultTimeoutMs: number;
   readonly limits: ImageLimits;
 }): ImageSurface {
-  const bytesOf = async (ref: ExactRef<"resource">): Promise<ImagePayload> => ({ bytes: await readAllBytes(deps.resources, ref, 4 * 1024 * 1024), mediaType: undefined });
+  const bytesOf = async (ref: ExactRef<"resource">): Promise<ImagePayload> => ({ bytes: await deps.resources.readAllBytes(ref, 4 * 1024 * 1024), mediaType: undefined });
   let defaults: ImageDefaults | undefined;
   return {
     useDefaults(next) { deps.assertReady(); defaults = next; },
@@ -66,7 +78,7 @@ export function createImageSurface(deps: {
       }
       for (const image of ready) validateImage(image, deps.limits.maxImageBytes);
       signal.throwIfAborted();
-      const stages: ResourceStage[] = [], images: ExactRef<"resource">[] = [];
+      const stages: ImageResourceStage[] = [], images: ExactRef<"resource">[] = [];
       try {
         for (const [index, image] of ready.entries()) {
           const stage = deps.resources.stage({ mediaKind: "binary", byteLength: image.bytes.byteLength, label: `generated image ${index + 1}` });

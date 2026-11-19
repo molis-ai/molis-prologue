@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recoverAttempts } from "../src/composition/core/attempt-recovery.js";
+import { recoverAttempts } from "../src/orchestration/core/attempt-recovery.js";
 import { createTaskBoardStore } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import type { AuditEntry } from "../src/observability/core/index.js";

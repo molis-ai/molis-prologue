@@ -14,7 +14,7 @@ import { freezeStart } from "../../agent/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
 import { createDeliveryBox, type EnvelopeScope } from "../../delivery/core/index.js";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { parseExactSkillRef } from "./skill-tools.js";
+import { parseExactSkillRef } from "../../agent/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
 import {
   describeAssignee,
@@ -38,10 +38,10 @@ import {
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import type { ResolvedConfig } from "./config.js";
-import { deriveEnvelopeScope } from "./envelope-scope.js";
+import { deriveEnvelopeScope } from "../../orchestration/core/index.js";
 import type { Runtime } from "./runtime.js";
-import type { SessionControlSurface, TaskBoardSurface } from "./system-tools-context.js";
-import { createSystemToolRunner } from "./system-tools.js";
+import type { SessionControlSurface, TaskBoardSurface } from "../../agent/core/index.js";
+import { createSystemToolRunner } from "../../agent/core/index.js";
 
 export function sessionControlSurface(deps: {
   readonly knownSessions: Set<string>;

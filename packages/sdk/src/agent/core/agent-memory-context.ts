@@ -8,10 +8,19 @@ import {
   type ContextItem, type ContextPack, type ContextMemoryReference, type MemoryMessageProjection,
   type MemoryMessageMeasurement, type TokenCounter,
 } from "../../context/core/index.js";
-import type { FrozenStart } from "../../agent/core/index.js";
-import type { ModelMessage } from "../../model/core/index.js";
-import type { MemoryChoice } from "./agent-run-launch.js";
+import type { FrozenStart } from "./start-input.js";
+import type { ModelEvent, ModelMessage } from "../../model/core/index.js";
 import { RunMemoryAdmission, memoryAssociation as association } from "./agent-memory-admission.js";
+
+/** 一次开跑挑中的记忆。只有引用和版本。 */
+export interface MemoryChoice {
+  readonly retrieval?: NonNullable<Extract<ModelEvent, { type: "memory-recalled" }>["retrieval"]>;
+  readonly method: "pinned" | "recall";
+  readonly segmentation: "given" | "cjk-bigram";
+  readonly injected: readonly { readonly id: string; readonly version: number }[];
+  readonly omitted: readonly { readonly id: string; readonly version: number }[];
+  readonly unavailable: readonly string[];
+}
 
 /** Internal binding; the App's public MemoryStore does not acquire this use gate. */
 export interface RunMemoryBinding {

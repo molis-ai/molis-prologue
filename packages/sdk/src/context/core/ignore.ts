@@ -30,18 +30,38 @@ export const HARD_SENSITIVE = [
 ] as const;
 
 function segments(relativePath: string): readonly string[] {
-  return relativePath.replace(/^\.\//, "").split("/").filter((part) => part !== "" && part !== ".");
+  return relativePath
+    .trim()
+    .replaceAll("\\", "/")
+    .replace(/^\.\//, "")
+    .split("/")
+    .filter((part) => part !== "" && part !== ".");
 }
 
 function hitsHardSensitive(relativePath: string): boolean {
   const parts = segments(relativePath);
-  return parts.some((part) =>
-    HARD_SENSITIVE.some((pattern) =>
+  return parts.some((rawPart) => {
+    const part = rawPart.toLowerCase();
+    if (part === ".env" || part.startsWith(".env.")) {
+      return true;
+    }
+    return HARD_SENSITIVE.some((pattern) =>
       pattern.startsWith(".") && !pattern.includes("/")
         ? part === pattern || part.endsWith(pattern)
         : part === pattern,
-    ),
-  );
+    );
+  });
+}
+
+const REGEX_META = /[.+?^${}()|[\]\\]/g;
+const GLOBSTAR_MARK = "\0";
+
+function escapeGitignorePattern(pattern: string): string {
+  return pattern
+    .replaceAll("**", GLOBSTAR_MARK)
+    .replace(REGEX_META, "\\$&")
+    .replaceAll("*", "[^/]*")
+    .replaceAll(GLOBSTAR_MARK, ".*");
 }
 
 /**
@@ -51,11 +71,12 @@ function hitsHardSensitive(relativePath: string): boolean {
 function lineMatches(pattern: string, relativePath: string): boolean {
   const clean = pattern.trim().replace(/\/+$/, "");
   const parts = segments(relativePath);
-  if (!clean.includes("/") && !clean.includes("*")) {
+  if (!clean.includes("/") && !clean.includes("*") && !clean.includes("?")) {
     return parts.includes(clean);
   }
-  const escaped = clean.replaceAll(".", "\\.").replaceAll("*", "[^/]*");
-  const anchored = clean.startsWith("/") ? `^${escaped.slice(1)}` : `(^|/)${escaped}`;
+  const body = clean.startsWith("/") ? clean.slice(1) : clean;
+  const escaped = escapeGitignorePattern(body);
+  const anchored = clean.startsWith("/") ? `^${escaped}` : `(^|/)${escaped}`;
   return new RegExp(`${anchored}($|/)`).test(parts.join("/"));
 }
 

@@ -1,4 +1,4 @@
-import { watchSubagentAuthority } from "./subagent-authority.js";
+import { watchSubagentAuthority } from "../../orchestration/core/index.js";
 /**
  * **开始一次 Agent 运行。**
  *
@@ -14,10 +14,10 @@ import { watchSubagentAuthority } from "./subagent-authority.js";
  */
 
 import { DEFAULT_MEMORY_POLICY_BUDGETS } from "../../memory/core/index.js";
-import { createRunMemoryExpansion } from "./agent-memory-expansion.js";
+import { createRunMemoryExpansion } from "../../agent/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
-import { acceptSessionInjection } from "./session-injection.js";
+import { acceptSessionInjection } from "../../delivery/core/index.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
 import type { SourceRegistry } from "../../source/core/index.js";
@@ -26,20 +26,20 @@ import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
 import { freezeStart, offersAcknowledgement } from "../../agent/core/index.js";
-import { assembleAgentContext, packToRecipeAndOpening, withRunOpening } from "./agent-context.js";
-import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "./agent-materials.js";
+import { assembleAgentContext, packToRecipeAndOpening, withRunOpening } from "../../agent/core/index.js";
+import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "../../agent/core/index.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { admitAgentStart } from "./agent-run-admission.js";
-import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type SelectedRunMemory } from "./agent-memory-context.js";
+import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type SelectedRunMemory } from "../../agent/core/index.js";
 import type { MemoryModelOrigin } from "../../memory/core/index.js";
-import { parkedRunCheck } from "./run-parking.js";
+import { parkedRunCheck } from "../../orchestration/core/index.js";
 import { bindAgentTools, freezeAgentRecipe } from "./agent-run-recipe.js";
 import { wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
 import { driveAgentRun, watchAgentRun } from "./agent-run-drive.js";
-import { resolveQueuedInputs } from "./agent-run-inputs.js";
-import { openCollaborationAttempt, settleCollaborationAttempt } from "./agent-run-collaboration.js";
+import { resolveQueuedInputs } from "../../agent/core/index.js";
+import { openCollaborationAttempt, settleCollaborationAttempt } from "../../orchestration/core/index.js";
 
 /** 把根上的工作目录和这一次运行给的那一段接起来。两段都在根内。 */
 function joinInsideRoot(base: string, rest: string): string {
@@ -226,6 +226,7 @@ type AgentStartScope = Pick<
     | "input"
     | "assembled"
     | "posture"
+    | "rules"
     | "runtimeConfig"
     | "guardrails"
     | "assembly"
@@ -248,6 +249,7 @@ type AgentStartScope = Pick<
     | "speaks"
     | "runtimeToolRunner"
     | "sessionPacks"
+    | "sessionDynamicTools"
     | "packs"
     | "bindAttachmentsHere"
     | "exporter"
@@ -594,7 +596,7 @@ async function startAgentRunHere(
    * **写不下去就是这一次起不来**：不允许「先跑着，权限稍后补」。
    */
   const policySnapshot = freezePolicy({
-    rules: input.rules ?? [],
+    rules: scope.rules,
     posture: { ...posture, sandbox: frozen.sandbox },
     takenAtMs: (await scope.runtime.readClock()).wallTimeMs,
     mintRef: (id) => mintRef("policy-snapshot", id),

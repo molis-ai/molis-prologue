@@ -11,12 +11,12 @@ import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index
 import { withParamDefaults } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
-import { isToolAllowed, prepareHandoff } from "../../agent/core/index.js";
+import { prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
-import { skillToolsFor } from "./skill-tools.js";
-import { createSystemToolRunner } from "./system-tools.js";
-import type { AfterWriteCheckAbout } from "./system-tools-context.js";
-import { packToMessages } from "./agent-context.js";
+import { skillToolsFor } from "../../agent/core/index.js";
+import { createSystemToolRunner } from "../../agent/core/index.js";
+import type { AfterWriteCheckAbout } from "../../agent/core/index.js";
+import { packToMessages } from "../../agent/core/index.js";
 import { type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 
@@ -66,6 +66,7 @@ export function wireToolRunner(
     | "appMode"
     | "rootless"
     | "installed"
+    | "dynamicTools"
     | "config"
     | "skillSnapshot"
     | "frozenWorkspaces"
@@ -95,11 +96,12 @@ export function wireToolRunner(
     background, waits, lineageOf, characters, sessionDeps, sharedSystemToolDeps,
   } = scope;
   const {
-    rootRef, session, start, runTool, history, noWorkspace, appMode, rootless, installed, config,
+    rootRef, session, start, runTool, history, noWorkspace, appMode, rootless, installed, dynamicTools, config,
     skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, visibleCatalog, ceilingTools,
     splitSpecs, toolSpecs, promptMessages, packFor, assembledContext, splitPack, control, inputHandling,
     evidence, todo, invoker, dispatchChild,
   } = launch;
+  const dynamicByName = new Map(dynamicTools.map((one) => [one.registration.name, one]));
 
   /** A wait on this run's own step, written on the board and in the registry before the run is told it may yield. */
   const armStepWait = async (arrangement: { readonly on: readonly WaitCondition[]; readonly mode: "all" | "any"; readonly until: "success" | "settled";
@@ -127,16 +129,12 @@ export function wireToolRunner(
    * 没法被引用。
    */
   const runSignal: { current: AbortSignal | undefined } = { current: undefined };
-  /*
-   * 写后检查由谁答：和下面 `handOff` 同一条让位顺序。这一次或 Runtime 给了整份执行器，就由它答；否则要这条
-   * 会话的包里有一样标了写后检查，而且这条会话给了它的执行器（可选缝，缺了就是不查）。App 模式下只认后一种：
-   * 整份执行器不算，只有这条会话自己给的执行器才答。按标记认，不按名字认。
-   */
+  const dynamicChecker = dynamicTools.find((one) => one.afterWriteCheck === true);
   const declaredChecker = installed?.pack.tools.find((one) => one.afterWriteCheck === true);
-  const checker = declaredChecker !== undefined && !noWorkspace &&
+  const checkerReg = dynamicChecker?.registration ?? (declaredChecker !== undefined && !noWorkspace &&
     (!appMode && (runTool !== undefined || runtimeToolRunner !== undefined) || installed?.executors.has(declaredChecker.executor) === true)
-    ? declaredChecker
-    : undefined;
+    ? declaredChecker.registration : undefined);
+  const checker = checkerReg !== undefined && !noWorkspace ? checkerReg : undefined;
   const builtinRunner: ToolRunner = noWorkspace || !appMode && (rootRef === undefined || mutator === undefined)
     ? async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent has no tools."); }
     : createSystemToolRunner({
@@ -174,10 +172,10 @@ export function wireToolRunner(
         : {
             afterWrite: {
               maxTimeoutMs: config.tool.maxTimeoutMs,
-              answerWithinMs: checker.registration.timeoutMs,
+              answerWithinMs: checker.timeoutMs,
               runSignal: () => runSignal.current,
               resolve: async (path: string, signal: AbortSignal, afterWriteCheck: AfterWriteCheckAbout): Promise<string> => {
-                const answer = await executor({ registration: checker.registration, args: { path }, signal, afterWriteCheck });
+                const answer = await executor({ registration: checker, args: { path }, signal, afterWriteCheck });
                 return typeof answer === "string" ? answer : answer.text;
               },
             },
@@ -450,25 +448,9 @@ export function wireToolRunner(
             model: ({ protocol }) => speaks.has(protocol),
           },
         });
-        /*
-         * **到这一句才换。** 上面任何一步抛出来，原角色都还在。
-         *
-         * 换完之后 `toolSpecs()` 下一轮现取，拿到的就是新角色那份
-         * 名单——「旧角色的配置不再生效」在这里成立。
-         */
+        // 先把新角色和它的指令重打包成功，再原子切换角色与当前 Prompt；任何失败都不撕裂两者。
+        const repacked = await packFor(receipt.frozen);
         runCells.character = receipt.frozen;
-        /*
-         * **人格也得跟着换。**
-         *
-         * 只换名单的话，模型手上是新角色的工具、自我认知还是旧
-         * 角色的——它会接着按旧角色的假设去做新名单里没有的事，
-         * 那比两样都不生效更坏。
-         *
-         * 重打一包：变的只有角色说明和它绑的长指令，项目约定、
-         * 人的那句话、召回的材料都还是开跑时那一份。**指纹跟着
-         * 换**，否则对方会拿旧前缀的缓存接着用。
-         */
-        const repacked = await packFor(runCells.character);
         runCells.currentPrompt = {
           messages: splitPack(repacked.pack).recipe,
           fingerprint: repacked.pack.fingerprint,
@@ -485,9 +467,7 @@ export function wireToolRunner(
       runScript: async ({ script }) =>
         runCodeScript({
           script,
-          allowed: systemTools
-            .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
-            .map((tool) => tool.name),
+          allowed: toolSpecs().map((tool) => tool.name),
           run: async ({ tool, args }) => {
             const result = await invoker.invoke({
               request: { name: tool, args },
@@ -569,12 +549,10 @@ export function wireToolRunner(
 
   const handOff: ToolRunner = async (callInput) => {
     if (noWorkspace) return builtinRunner(callInput);
-    if (!appMode && runTool !== undefined) {
-      return runTool(callInput);
-    }
-    if (!appMode && runtimeToolRunner !== undefined) {
-      return runtimeToolRunner(callInput);
-    }
+    if (!appMode && runTool !== undefined) return runTool(callInput);
+    if (!appMode && runtimeToolRunner !== undefined) return runtimeToolRunner(callInput);
+    const dynamic = dynamicByName.get(callInput.registration.name);
+    if (dynamic !== undefined) return dynamic.run(callInput);
     const contributed = installed?.pack.tools.find(
       (one) => one.registration.name === callInput.registration.name,
     );

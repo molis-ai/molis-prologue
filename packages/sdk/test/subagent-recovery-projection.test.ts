@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import { createSubagentRegistry, subagentSessionDescendants, type StoredSubagent, type SubagentHandle, type SubagentReport } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import type { Session } from "../src/session/core/index.js";
-import { parkWaitingRuns } from "../src/composition/core/run-parking.js";
-import { refreshClosedSubagentRuns } from "../src/composition/core/subagent-recovery.js";
+import { parkWaitingRuns } from "../src/orchestration/core/run-parking.js";
+import { refreshClosedSubagentRuns } from "../src/orchestration/core/subagent-recovery.js";
 
 const child: SubagentHandle = { ref: mintRef("subagent", "child"), key: "kid", parent: "parent", parentSession: mintRef("session", "parent"), parentRun: mintRef("run", "parent"),
   session: mintRef("session", "child"), run: mintRef("run", "old"), state: "reconcile-required", startedAtMs: 1,

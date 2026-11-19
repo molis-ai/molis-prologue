@@ -1,4 +1,10 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  hasRawPath,
+  hasSecretLike,
+  mintRef,
+  type ExactRef,
+} from "../../kernel/core/index.js";
 
 /**
  * 同一应用里，一个 Session 给另一个 Session 寄一封可恢复的信。
@@ -174,9 +180,11 @@ export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
   notify: "off",
 };
 
-/** 正文里不许出现的东西。**信是要被别人读的。** */
-const SECRET_SHAPED = /\b(?:sk|pk|api|key|token|bearer|secret)[-_][A-Za-z0-9_-]{8,}\b/gi;
-const ABSOLUTE_PATH = /(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-Za-z]:\\[^\s"']*)/g;
+function assertDeliveryTextSafe(text: string, forPeople: boolean, message: string): void {
+  if (hasSecretLike(text, { includeGenericHints: true }) || (!forPeople && hasRawPath(text))) {
+    throw createPrologueError("DELIVERY_BODY_UNSAFE", message);
+  }
+}
 
 export interface DeliveryBox {
   send(input: EnvelopeInput, nowMs: number): Envelope;
@@ -251,10 +259,8 @@ function admitSummaries(attachments: readonly EnvelopeAttachment[], limits: Deli
   for (const one of attachments) {
     chars += one.summary?.length ?? 0;
     if (chars > max) throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "Envelope attachment summaries exceed the body limit.");
-    if (one.summary === undefined) continue;
-    const unsafe = SECRET_SHAPED.test(one.summary) || (!people && ABSOLUTE_PATH.test(one.summary));
-    SECRET_SHAPED.lastIndex = ABSOLUTE_PATH.lastIndex = 0;
-    if (unsafe) throw createPrologueError("DELIVERY_BODY_UNSAFE", "An attachment summary may not carry secrets or absolute paths.");
+    if (one.title !== undefined) assertDeliveryTextSafe(one.title, people, "An attachment title may not carry secrets or absolute paths.");
+    if (one.summary !== undefined) assertDeliveryTextSafe(one.summary, people, "An attachment summary may not carry secrets or absolute paths.");
   }
 }
 
@@ -311,8 +317,10 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     return envelope;
   };
 
-  /** One more entry on an envelope's history; the oldest go when it is full. */
   const note = (entry: Held, event: string, atMs: number, detail?: EnvelopeDetail, late?: true, next?: EnvelopeState): void => {
+    const forPeople = entry.input.audience === "people";
+    if (detail?.note !== undefined) assertDeliveryTextSafe(detail.note, forPeople, "An envelope note may not carry secrets or absolute paths.");
+    if (detail?.by !== undefined) assertDeliveryTextSafe(detail.by, forPeople, "An envelope actor label may not carry secrets or absolute paths.");
     const attachments = detail?.attachments === undefined ? undefined : checkAttachments(detail.attachments);
     if (attachments) admitSummaries(attachments, limits, entry.input.audience);
     if (next !== undefined) entry.state = next;
@@ -421,16 +429,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       }
       // 五、不许携带密钥和裸路径。**信是要被别人读的。**
       // A path in a person's own task is theirs to write; a secret never goes, whoever the reader.
-      if (SECRET_SHAPED.test(request.body) || (!forPeople && ABSOLUTE_PATH.test(request.body))) {
-        SECRET_SHAPED.lastIndex = 0;
-        ABSOLUTE_PATH.lastIndex = 0;
-        throw createPrologueError(
-          "DELIVERY_BODY_UNSAFE",
-          "An envelope may not carry secrets or absolute paths; nothing was queued.",
-        );
-      }
-      SECRET_SHAPED.lastIndex = 0;
-      ABSOLUTE_PATH.lastIndex = 0;
+      assertDeliveryTextSafe(request.body, forPeople, "An envelope may not carry secrets or absolute paths; nothing was queued.");
 
       const entry: Held = {
         ref: mintRef("envelope", input.newId()),
@@ -526,7 +525,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           "That envelope is still open; answer it instead of recording a late reply.",
         );
       }
-      // **只记录。** 状态一个字都不动——取消之后来的答复不能写错原来的任务。
+      assertDeliveryTextSafe(note, entry.input.audience === "people", "A late reply may not carry secrets or absolute paths.");
       entry.lateReplies.push(note.slice(0, 500));
       return moved(entry, view(entry));
     },

@@ -44,14 +44,14 @@ import {
 } from "../../runtime/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
 import type { PackRegistry, ScenarioPack } from "../../scenario-pack/core/index.js";
-import type { ToolRunner } from "../../tool/core/index.js";
+import { freezeDynamicTools, type DynamicTool, type ToolCatalogLimits, type ToolRunner } from "../../tool/core/index.js";
 import type { Runtime } from "./runtime.js";
 import {
   bindSessionPack,
   type PackParameterBranches,
   type PackRoster,
   type SessionPackBinding,
-} from "./session-pack-bindings.js";
+} from "../../scenario-pack/core/index.js";
 
 interface SessionSurfaceDeps {
   readonly recovery: ReturnType<typeof import("./session-recovery.js").sessionRecovery>;
@@ -85,6 +85,8 @@ interface SessionSurfaceDeps {
   readonly providedExecutorNames: Set<string>;
   /** 哪条会话装了哪个包、用哪一组执行器。 */
   readonly sessionPacks: Map<string, SessionPackBinding>;
+  readonly sessionDynamicTools: Map<string, readonly DynamicTool[]>;
+  readonly toolLimits: ToolCatalogLimits;
 }
 
 export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
@@ -251,30 +253,19 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
         readonly pack?: ScenarioPack;
         readonly executors?: Readonly<Record<string, ToolRunner>>;
         readonly parameterBranches?: PackParameterBranches;
+        readonly tools?: readonly DynamicTool[];
       } = {},
     ): Promise<Session> {
       deps.assertReady();
-      // 落盘的 Session 要 Host 真有存储。临时的不用——它显式声明
-      // 不承诺跨进程。
-      if (options.ephemeral !== true) {
-        assertCapability(deps.report, "storage", "A persisted session");
-      }
-      /*
-       * **包在建出会话之前就得站得住。**
-       *
-       * 装不上的话这里抛，而会话还没建——不留一条「装了个半截包」的
-       * 会话。执行器完整性按**这一条**会话核；缺 Host 能力时整包不启用。
-       * 兼容的同一包复用已有目录登记，不把别人的绑定拆掉。
-       */
-      const wanted = options.pack;
-      const binding =
-        wanted === undefined
-          ? undefined
-          : bindPack(wanted, options);
+      if (options.ephemeral !== true) assertCapability(deps.report, "storage", "A persisted session");
+      const dynamic = options.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
+      const binding = options.pack === undefined ? undefined : bindPack(options.pack, options);
       const session = await createSession(deps.sessionDeps(), options);
       deps.knownSessions.add(session.ref.id);
-      if (binding !== undefined) {
-        deps.sessionPacks.set(session.ref.id, binding);
+      if (binding !== undefined) deps.sessionPacks.set(session.ref.id, binding);
+      if (dynamic !== undefined) {
+        if (dynamic.length > 0) deps.sessionDynamicTools.set(session.ref.id, dynamic);
+        else deps.sessionDynamicTools.delete(session.ref.id);
       }
       return session;
     },
@@ -285,28 +276,19 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
         readonly pack?: ScenarioPack;
         readonly executors?: Readonly<Record<string, ToolRunner>>;
         readonly parameterBranches?: PackParameterBranches;
+        readonly tools?: readonly DynamicTool[];
       },
     ): Promise<Session | undefined> {
       deps.assertReady();
       assertCapability(deps.report, "storage", "Opening a persisted session");
       const session = await openSession(deps.sessionDeps(), ref);
-      if (session === undefined) {
-        /*
-         * **没找到就不登记。**
-         *
-         * 先装包再找人的话，一次打错引用会在目录里留下一份没人认的
-         * 贡献——而这条会话根本不存在。
-         */
-        return undefined;
-      }
+      if (session === undefined) return undefined;
       deps.knownSessions.add(session.ref.id);
-      if (options?.pack !== undefined) {
-        /*
-         * 先把依赖全部准备好，成功才替换这一条对**下一次 Run** 的绑定。
-         * 失败走 `bindSessionPack` 的回滚，原绑定和其他会话一个字不改。
-         */
-        const binding = bindPack(options.pack, options);
-        deps.sessionPacks.set(session.ref.id, binding);
+      const dynamic = options?.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
+      if (options?.pack !== undefined) deps.sessionPacks.set(session.ref.id, bindPack(options.pack, options));
+      if (dynamic !== undefined) {
+        if (dynamic.length > 0) deps.sessionDynamicTools.set(session.ref.id, dynamic);
+        else deps.sessionDynamicTools.delete(session.ref.id);
       }
       return session;
     },
@@ -330,8 +312,6 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       };
     },
 
-    import(value: unknown): Promise<Session> {
-      return importSession(deps.sessionDeps(), value);
-    },
+    import(value: unknown): Promise<Session> { deps.assertReady(); return importSession(deps.sessionDeps(), value); },
   };
 }

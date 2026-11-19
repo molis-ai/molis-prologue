@@ -1,4 +1,6 @@
 
+import { redactPublicText } from "../../kernel/core/index.js";
+
 /**
  * 崩溃或重启之后，**列出还开着的东西**。
  *
@@ -89,11 +91,19 @@ export async function listOpenWork(sources: OpenWorkSources): Promise<OpenWorkRe
     try {
       items.push(...(await from()));
     } catch (error) {
+      const rawWhy =
+        typeof error === "object" && error !== null
+          ? typeof (error as { safeMessage?: unknown }).safeMessage === "string"
+            ? (error as { safeMessage: string }).safeMessage
+            : typeof (error as { message?: unknown }).message === "string"
+              ? (error as { message: string }).message
+              : undefined
+          : typeof error === "string" && error.length > 0
+            ? error
+            : undefined;
       unavailable.push({
         kind,
-        why: (error as { safeMessage?: string; message?: string }).safeMessage ??
-          (error as Error).message ??
-          "that source could not be read",
+        why: rawWhy === undefined ? "that source could not be read" : redactPublicText(rawWhy),
       });
     }
   };

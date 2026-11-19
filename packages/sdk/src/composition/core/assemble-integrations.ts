@@ -6,11 +6,11 @@
 
 import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady } from "./runtime-support.js";
-import { createTypeSafeSurface } from "./typesafe.js";
+import { createTypeSafeSurface } from "../../model/core/index.js";
 import { TYPESAFE_SYSTEMONE } from "../../model/plugin/typesafe-systemone.js";
-import { createImageSurface } from "./images.js";
-import { createWebSearchSurface } from "./search.js";
-import { createSpeechSurface } from "./speech.js";
+import { createImageSurface } from "../../model/core/index.js";
+import { createWebSearchSurface } from "../../source/core/index.js";
+import { createSpeechSurface } from "../../model/core/index.js";
 import { createUiControlOwner } from "../../ui-control/core/index.js";
 import type { ToolAbort } from "../../tool/core/index.js";
 import { createSkillRegistry } from "../../skill/core/index.js";
@@ -27,6 +27,7 @@ import {
 } from "../../mcp/core/index.js";
 import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/core/index.js";
 import { createUsageLedger } from "../../model/core/index.js";
+import { readAllBytes } from "../../resource/core/index.js";
 import { redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
 import { mintRef, isPrologueError, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
@@ -46,7 +47,7 @@ export function assembleAudit(
     | "ledgerFailures"
     | "runtimeConfig"
   >,
-): Pick<RuntimeScope, "exporter" | "exportAudit" | "recordAudit" | "usage"> {
+): Pick<RuntimeScope, "exporter" | "exportAudit" | "flushExports" | "recordAudit" | "usage"> {
   const { input, runtimeConfig, assembly, ledgerFailures } = scope;
 
   /*
@@ -100,9 +101,14 @@ export function assembleAudit(
   };
   // 跨次预算。**一个 Runtime 一本账**——每条 Session 一本就不叫「跨次」了。
   const usage = createUsageLedger(runtimeConfig.model.tokenBudget);
+  const drainExports = async (): Promise<void> => {
+    while (exportQueue.length > 0) await flushExports();
+    await exportTail.catch(() => undefined);
+  };
   return {
     exporter,
     exportAudit,
+    flushExports: drainExports,
     recordAudit,
     usage,
   };
@@ -311,10 +317,20 @@ export function assembleModelSurfaces(
 
   const typesafe = createTypeSafeSurface({ responses: modelResponses, adapter: TYPESAFE_SYSTEMONE, usage,
     assertReady: () => assertReady(cells.state), maxResponseBytes: runtimeConfig.model.maxStructuredResponseBytes });
+  const modelResources = {
+    inspect: (ref: ExactRef<"resource">) => resources.inspect(ref),
+    readAllBytes: (ref: ExactRef<"resource">, maxBytes: number) => readAllBytes(resources, ref, maxBytes),
+    stage: (decl: { readonly mediaKind: "binary"; readonly byteLength: number; readonly label: string }) => resources.stage(decl),
+    stageDerived: (
+      decl: { readonly mediaKind: "text"; readonly byteLength: number; readonly label: string },
+      derivation: { readonly parent: ExactRef<"resource">; readonly kind: "output" },
+    ) => resources.stageDerived(decl, derivation),
+    revoke: (ref: ExactRef<"resource">) => resources.revoke(ref),
+  };
   const images = createImageSurface({
     responses: modelResponses,
     limits: runtimeConfig.model.images,
-    resources,
+    resources: modelResources,
     usage,
     selectAdapter: imageAdapters,
     assertReady: () => {
@@ -333,7 +349,7 @@ export function assembleModelSurfaces(
   });
   const speech = createSpeechSurface({
     host: input.host,
-    resources,
+    resources: modelResources,
     usage,
     selectSpeech: speechAdapters,
     selectTranscript: transcriptAdapters,

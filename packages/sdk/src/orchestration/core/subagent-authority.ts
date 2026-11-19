@@ -1,4 +1,6 @@
-import { assertSubagentAuthority, type TaskBoardStore, type SubagentRegistry } from "../../orchestration/core/index.js";
+import { assertSubagentAuthority } from "./subagent-input.js";
+import type { TaskBoardStore } from "./taskboard.js";
+import type { SubagentRegistry } from "./subagent.js";
 import { isTerminalRunState, type Run } from "../../session/core/index.js";
 
 /** Last synchronous fence after receipt preparation, before recording any direct/peer input. */

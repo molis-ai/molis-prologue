@@ -29,6 +29,7 @@ export {
   createAdapterRegistry,
   MAX_REQUEST_BYTES,
   prepareWire,
+  protocolCapabilitiesOf,
   REASONING_EFFORTS,
   withParamDefaults,
   type ModelKnob,
@@ -36,6 +37,7 @@ export {
   type ModelParams,
   type ReasoningEffort,
   type ProtocolAdapter,
+  type ProtocolCapabilities,
   type SelectAdapter,
   type WireAttachment,
   type WireCache,
@@ -133,3 +135,7 @@ export type { TypeSafeRequest, TypeSafeOutcome, TypeSafeAdapter } from "./typesa
 export { inputAcceptedAt, inputFingerprint, snapshotInput, snapshotInputOriginal, validInputOriginal, DEFAULT_INPUT_ORIGINAL_CHARS } from "./input-identity.js";
 
 export { isModelEvent } from "./event-validation.js";
+export * from "./model-response.js";
+export * from "./typesafe-surface.js";
+export * from "./image-surface.js";
+export * from "./speech-surface.js";

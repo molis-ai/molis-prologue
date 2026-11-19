@@ -1,24 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  addCounts,
-  assertFixtureUsable,
-  assertInvariantsHeld,
-  checkReplay,
-  classifyTerminal,
-  compact,
-  contextItem,
-  createConservativeCounter,
-  createRuntime,
-  createUsageLedger,
-  decidePromptCache,
-  packContext,
-  UNKNOWN_COUNT,
-  unknownUsage,
-  type CompactionInvariants,
-  type Fixture,
-  type PrologueError,
-  type TokenCount,
-} from "../src/index.js";
+import { assertInvariantsHeld, classifyTerminal, contextItem, createConservativeCounter, createRuntime, createUsageLedger, decidePromptCache, packContext, UNKNOWN_COUNT, unknownUsage, type CompactionInvariants, type Fixture, type PrologueError, type TokenCount } from "../src/index.js";
+import { addCounts, assertFixtureUsable, checkReplay, compact } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

@@ -1,5 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
-import { sniffMediaType } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText, sniffMediaType } from "../../kernel/core/index.js";
 import { buildMultipart } from "./multipart.js";
 import type {
   SpeechAdapter,
@@ -56,16 +55,26 @@ export const OPENAI_SPEECH: SpeechAdapter = {
       );
     }
     if (bytes[0] === 0x7b) {
-      /*
-       * `{` 开头：这不是音频，是一份错误 JSON。
-       *
-       * 这条路真的会走到：钥匙过期、模型名写错、超配额，OpenAI 都回 200
-       * 之外的状态加一份 JSON。**不拦的话它会被当成一段音频存进资源库**，
-       * 而那份「音频」里写的是错误信息。
-       */
+      let reason: string | undefined;
+      try {
+        const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes.subarray(0, 4096)));
+        const message =
+          typeof parsed === "object" &&
+          parsed !== null &&
+          typeof (parsed as { error?: { message?: unknown } }).error?.message === "string"
+            ? (parsed as { error: { message: string } }).error.message
+            : undefined;
+        if (message !== undefined && message.trim().length > 0) {
+          reason = redactPublicText(message.trim()).slice(0, 160);
+        }
+      } catch {
+        reason = undefined;
+      }
       throw createPrologueError(
         "MODEL_RESPONSE_INVALID",
-        `The speech endpoint returned JSON, not audio: ${new TextDecoder().decode(bytes.subarray(0, 300))}`,
+        reason === undefined
+          ? "The speech endpoint returned JSON instead of audio; nothing was synthesised."
+          : `The speech endpoint returned an error instead of audio: ${reason}`,
       );
     }
     return Object.freeze({

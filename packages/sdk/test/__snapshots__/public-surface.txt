@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1308 个) ==
+== .  (src/index.ts, 1238 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -172,6 +172,7 @@ type DispatchVerdict
 type DocumentParser
 type DomainRegistrar
 type DriverCapabilities
+type DynamicTool
 type Effect
 type EffectChain
 type EffectKind
@@ -365,11 +366,14 @@ type McpHealth
 type McpHttpPort
 type McpHttpSession
 type McpLiveSession
+type McpOutboundRequest
 type McpProcessPort
 type McpPromptContent
 type McpPromptSpec
 type McpRegistry
 type McpRequestControl
+type McpRequestGuard
+type McpRequestGuardLease
 type McpResourceContent
 type McpResourcePort
 type McpResourceSpec
@@ -594,6 +598,7 @@ type PromptCacheDecision
 type PromptCacheMode
 type PromptCacheState
 type ProtocolAdapter
+type ProtocolCapabilities
 type PurgePreview
 type QuarantinedRow
 type QueryBlock
@@ -803,6 +808,10 @@ type SteerReceipt
 type SteerSource
 type StepOutcome
 type StepRunner
+type StorageGuard
+type StorageWriteContext
+type StorageWriteEntry
+type StorageWriteOperation
 type StoredArtifact
 type StoredCandidate
 type StoredMemory
@@ -813,9 +822,11 @@ type SubResult
 type SubagentAuthority
 type SubagentConcurrentSlot
 type SubagentControls
+type SubagentEvent
 type SubagentHandle
 type SubagentInputReceipt
 type SubagentLimits
+type SubagentListener
 type SubagentParentIdentity
 type SubagentRegistry
 type SubagentReport
@@ -931,7 +942,6 @@ value APP_MODE_SYSTEM_TOOLS
 value BUILTIN_HARNESS
 value BUILT_IN_ADAPTERS
 value BUILT_IN_ARTIFACT_TYPES
-value BUILT_IN_CHARACTERS  [experimental]
 value BUILT_IN_IMAGE_ADAPTERS
 value BUILT_IN_SPEECH_ADAPTERS
 value BUILT_IN_STRATEGIES
@@ -940,22 +950,16 @@ value BUILT_IN_WEB_SEARCH_ADAPTERS
 value CARD_KINDS
 value CARD_SCHEMA_VERSION
 value CODING_EXECUTORS
-value DATA_SOURCE_DEFAULT_RULES  [experimental]
 value DEFAULT_BACKGROUND_LIMITS
 value DEFAULT_BOARD_LIMITS
 value DEFAULT_BREAKER_LIMITS
-value DEFAULT_CALLBACK_TIMEOUT_MS  [experimental]
-value DEFAULT_CATALOG_LIMITS  [experimental]
 value DEFAULT_CODE_LIMITS
 value DEFAULT_CONTEXT_WINDOW_TOKENS
-value DEFAULT_DANGER_PATTERNS  [experimental]
 value DEFAULT_DELIVERY_LIMITS
 value DEFAULT_DIAGNOSTIC_COMMANDS
 value DEFAULT_EXPORT_LIMITS
 value DEFAULT_EXTERNAL_LIMITS
 value DEFAULT_EXTRACT_LIMITS
-value DEFAULT_GUARDRAIL_TIMEOUT_MS  [experimental]
-value DEFAULT_HOOK_TIMEOUT_MS  [experimental]
 value DEFAULT_INGEST_LIMITS
 value DEFAULT_INPUT_REMINDERS
 value DEFAULT_INSPECT_LIMITS
@@ -963,7 +967,6 @@ value DEFAULT_INSTALL_LIMITS
 value DEFAULT_INTAKE_LIMITS
 value DEFAULT_MAX_STALLED_TURNS
 value DEFAULT_MCP_ENV_ALLOWLIST
-value DEFAULT_MCP_HTTP_TIMEOUT_MS  [experimental]
 value DEFAULT_MCP_REQUEST_TIMEOUT_MS
 value DEFAULT_MEMORY_FORMATION_LIMITS
 value DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY
@@ -973,12 +976,8 @@ value DEFAULT_PARSE_LIMITS
 value DEFAULT_PLAN_LIMITS
 value DEFAULT_POSTURE
 value DEFAULT_QUERY_LIMITS
-value DEFAULT_REFINE_BUDGET  [experimental]
 value DEFAULT_REMINDER_LIMITS
 value DEFAULT_RESOURCE_LIMITS
-value DEFAULT_RESOURCE_READ_LIMITS  [experimental]
-value DEFAULT_SCHEDULE_LIMITS  [experimental]
-value DEFAULT_SKILL_DIRS  [experimental]
 value DEFAULT_SOURCE_LIMITS
 value DEFAULT_SUBAGENT_LIMITS
 value DEFAULT_TOOL_LIMITS
@@ -987,31 +986,22 @@ value DEFAULT_WAIT_LIMITS
 value DESKTOP_NO_APP_SCOPE
 value DESTRUCTIVE_DATA_SOURCE_LABEL
 value ELICIT_LIMITS
-value EXPORT_FORMAT_VERSION  [experimental]
-value EXPORT_SCHEMA_VERSION  [experimental]
 value HARD_BOUNDARIES
 value HARD_SECRET_PATTERNS
 value HARD_SENSITIVE
 value HISTORY_FILTER_KINDS
 value HOST_CAPABILITIES
-value HUNK_CONTEXT  [experimental]
 value KNOWN_MODE_NAMES
 value MAX_BOARD_INPUT_REFS
 value MAX_BOARD_PAGE
 value MAX_CARD_ITEMS
-value MAX_CARD_PAYLOAD_CHARS  [experimental]
 value MAX_COMPACTION_SUMMARY_BYTES
 value MAX_ENTRY_KEY_CHARS
-value MAX_EXPORT_ROWS  [experimental]
 value MAX_FIND
-value MAX_HOOK_OUTPUT_CHARS  [experimental]
-value MAX_HUNKS  [experimental]
-value MAX_HUNK_LINES  [experimental]
 value MAX_INSTRUCTION_CHARS
 value MAX_INTERVENTION_CHARS
 value MAX_NOTIFY_REASON_CHARS
 value MAX_OBJECTIVE_CHARS
-value MAX_OBJECTIVE_CONDITIONS  [experimental]
 value MAX_READ_LINES
 value MAX_RECIPE_STEPS
 value MAX_REQUEST_BYTES
@@ -1021,7 +1011,6 @@ value MAX_SUBSCRIBER_BUFFER
 value MAX_TAGS
 value MAX_TAG_CHARS
 value MAX_TITLE_CHARS
-value MAX_TODO_CHARS  [experimental]
 value MAX_TODO_ITEMS
 value MAX_UNTRUSTED_CHARS
 value MAX_USAGE_ENTRIES
@@ -1031,9 +1020,7 @@ value MEMORY_META_LIMITS
 value MEMORY_ROW_SHAPE
 value MEMORY_TASK_TEXT_MAX_CHARS
 value NO_RECORDED_TOOL_RESULT
-value OBSERVE_ONLY_EVENTS  [experimental]
-value OFFICIAL_CODING_PACK  [experimental]
-value OFFICIAL_RESEARCH_PACK  [experimental]
+value OFFICIAL_CODING_PACK
 value OPENAI_IMAGES
 value OPENAI_SPEECH
 value OPENAI_TRANSCRIPTIONS
@@ -1044,13 +1031,9 @@ value QUESTIONNAIRE_LIMITS
 value READ_ONLY_METADATA
 value REASONING_EFFORTS
 value REDACTED
-value REDACTED_PATH  [experimental]
 value REMINDER_KINDS
 value RESEARCH_EXECUTORS
-value ROW_DATA_SOURCE_LABEL  [experimental]
 value SESSION_SEARCH_MAX_EXCERPT_CHARS
-value SESSION_SEARCH_MAX_HITS  [experimental]
-value SESSION_SEARCH_MAX_SESSIONS  [experimental]
 value SLOT_NAMES
 value SYSTEM_TOOL_NAMES
 value TAVILY
@@ -1058,24 +1041,17 @@ value UNKNOWN_COUNT
 value WORKSPACE_COMMAND_KIND
 value WORKSPACE_COMMAND_RECEIPT_KIND
 value WORKSPACE_REWIND_KIND
-value acceptAction  [experimental]
-value addCounts  [experimental]
 value afterWriteCheckReceiptKey
 value applyRewind
 value asContextCompactionResult
 value assembleAgentContext
-value assertAnchorUsable  [experimental]
-value assertFixtureUsable  [experimental]
 value assertGlobIsUsable
-value assertIndexFrozen  [experimental]
 value assertIntentUnchanged
 value assertInvariantsHeld
 value assertLoopbackRedirect
-value assertMayElicit  [experimental]
 value assertMemoryMeta
 value assertModeAvailable
 value assertNoImplicitInheritance
-value assertNotSelfAccepted  [experimental]
 value assertPackageUsable
 value assertParamsSupported
 value assertPatternIsSafe
@@ -1086,8 +1062,6 @@ value assertReportIsBounded
 value assertSchemaSupported
 value assertScope
 value assertShapeUnchanged
-value assertSinkTyped  [experimental]
-value assertSnapshotLive  [experimental]
 value assertSpeechRequest
 value assertStructuredSupported
 value assertSupports
@@ -1095,20 +1069,15 @@ value beginIntake
 value bindManifest
 value buildExport
 value buildReminders
-value callOverStdio  [experimental]
 value canSendAgain
 value checkLocalStructure
 value checkPromptArguments
-value checkReplay  [experimental]
 value chunkText
 value classifyTerminal
 value collectReminders
 value collectRun
-value commandHook  [experimental]
-value compact  [experimental]
 value contextItem
 value contextMemoryReference
-value conversationToMessages  [experimental]
 value createAdapterRegistry
 value createAgentControl
 value createArtifactRegistry
@@ -1117,12 +1086,9 @@ value createBackgroundRegistry
 value createBudgetLedger
 value createCharacterRegistry
 value createCircuitBreaker
-value createClaimRegistry  [experimental]
 value createCollectionRegistry
 value createConservativeCounter
-value createDataSourceRegistry  [experimental]
 value createDeliveryBox
-value createEventLog  [experimental]
 value createEvidenceLedger
 value createFunctionEngine
 value createFunctionRegistry
@@ -1133,21 +1099,15 @@ value createHeartbeatRegistry
 value createHookBus
 value createIgnoreRules
 value createImageAdapterRegistry
-value createInterventionStore  [experimental]
 value createLineExporter
 value createLineageGraph
 value createLocalQueue
-value createMcpAuthStore  [experimental]
 value createMcpRegistry
 value createMemoryStore
 value createNotifier
 value createObservationLog
 value createPackRegistry
-value createPluginCatalog  [experimental]
-value createPluginInstaller  [experimental]
 value createPrologueError
-value createProviderCounter  [experimental]
-value createRefineEngine  [experimental]
 value createRegistryStore
 value createResourceLifecycle
 value createResourceStore
@@ -1166,7 +1126,6 @@ value createTaskBoardStore
 value createTodoList
 value createToolCatalog
 value createTranscriptAdapterRegistry
-value createUiControl  [experimental]
 value createUsageLedger
 value createWaitRegistry
 value createWebSearchAdapterRegistry
@@ -1177,18 +1136,13 @@ value defaultExecutor
 value describeAssignee
 value discoverSkills
 value driveBoard
-value dryRun  [experimental]
 value elicitReplyFrom
 value elicitResponse
 value elicitToPending
-value emitCard  [experimental]
 value expandPermissionMode
 value expandPosturePreset
-value exportCollection  [experimental]
-value exportMemories  [experimental]
 value extractFromSource
 value fillSkillBody
-value filterHistory  [experimental]
 value findDeferredTools
 value fingerprintShape
 value fitMemoryItems
@@ -1196,14 +1150,8 @@ value freezePolicy
 value freezeRules
 value freezeStart
 value globToRegExp
-value goalInputsFrom  [experimental]
 value historyFromTurns
 value historyToOpening
-value holderOf  [experimental]
-value httpHandshake  [experimental]
-value httpHook  [experimental]
-value importCollection  [experimental]
-value importMemories  [experimental]
 value inLogicalOrder
 value ingest
 value ingestWebPage
@@ -1213,18 +1161,17 @@ value intersectPermissions
 value intoWaves
 value isAfterWriteCheckOperationKey
 value isCommandAllowed
-value isContextCompactionExcerptResult  [experimental]
 value isContextOverflow
 value isElicitRequest
-value isPlanPosture  [experimental]
 value isPrologueError
-value isPublicErrorClean  [experimental]
 value isReadOnlyMetadata
+value isSupportedProtocol
 value isTerminalEventType
 value isTerminalRunState
 value isToolAllowed
 value leavePlan
 value liftToolCalls
+value listBuiltInProtocols
 value listOpenWork
 value loadPolicySnapshot
 value measureMemoryMessages
@@ -1239,30 +1186,21 @@ value openMcpStdio
 value packContext
 value parseDocument
 value pathSegments
-value permissionUnion  [experimental]
 value pickParser
-value planGoals  [experimental]
 value planRewind
-value planTasks  [experimental]
 value precheckRecipe
 value prepareCodeScript
 value prepareHandoff
-value prepareMcpCall  [experimental]
-value prepareMutation  [experimental]
 value prepareSkillIntent
 value prepareWire
 value projectInputReceipts
 value projectMemoryItems
-value promptHook  [experimental]
-value proposeRepair  [experimental]
 value readCallback
 value readCapabilities
-value readCard  [experimental]
 value readElicitRequest
 value readExport
 value readMcpPrompt
 value readMcpResource
-value readQueryBlock  [experimental]
 value readReportedUsage
 value readResultBlock
 value readVerdict
@@ -1277,22 +1215,17 @@ value repairArguments
 value resolveModeLimits
 value resolveModuleConfig
 value resolveNestedRules
-value resolvePackConfig  [experimental]
 value resolvePosture
 value resolveSlots
 value runCodeScript
 value runGuardrails
-value runMutation  [experimental]
 value runQuery
 value runRecipe
 value scanPackage
 value screenInbound
 value selectInstructions
-value shouldCompact  [experimental]
 value sliceLines
 value splitDeferredTools
-value startAuthorization  [experimental]
-value stdioHandshake  [experimental]
 value surfaceRefusalOf
 value toolsNamedIn
 value trustFor
@@ -1304,14 +1237,98 @@ value validateContextCompactionExcerpts
 value validateManifest
 value validatePack
 value validateQuestionnaireAnswer
-value verifyAcceptance  [experimental]
-value weave  [experimental]
 value withReminders
 value wrapGeneratedSummary
-value wrapHistoricalData  [experimental]
 value wrapRetainedExcerpt
 
-== ./node  (src/node.ts, 17 个) ==
+== ./experimental  (src/experimental.ts, 83 个) ==
+value BUILT_IN_CHARACTERS  [experimental]
+value DATA_SOURCE_DEFAULT_RULES  [experimental]
+value DEFAULT_CALLBACK_TIMEOUT_MS  [experimental]
+value DEFAULT_CATALOG_LIMITS  [experimental]
+value DEFAULT_DANGER_PATTERNS  [experimental]
+value DEFAULT_GUARDRAIL_TIMEOUT_MS  [experimental]
+value DEFAULT_HOOK_TIMEOUT_MS  [experimental]
+value DEFAULT_MCP_HTTP_TIMEOUT_MS  [experimental]
+value DEFAULT_REFINE_BUDGET  [experimental]
+value DEFAULT_RESOURCE_READ_LIMITS  [experimental]
+value DEFAULT_SCHEDULE_LIMITS  [experimental]
+value DEFAULT_SKILL_DIRS  [experimental]
+value EXPORT_FORMAT_VERSION  [experimental]
+value EXPORT_SCHEMA_VERSION  [experimental]
+value HUNK_CONTEXT  [experimental]
+value MAX_CARD_PAYLOAD_CHARS  [experimental]
+value MAX_EXPORT_ROWS  [experimental]
+value MAX_HOOK_OUTPUT_CHARS  [experimental]
+value MAX_HUNKS  [experimental]
+value MAX_HUNK_LINES  [experimental]
+value MAX_OBJECTIVE_CONDITIONS  [experimental]
+value MAX_TODO_CHARS  [experimental]
+value OBSERVE_ONLY_EVENTS  [experimental]
+value OFFICIAL_RESEARCH_PACK  [experimental]
+value REDACTED_PATH  [experimental]
+value ROW_DATA_SOURCE_LABEL  [experimental]
+value SESSION_SEARCH_MAX_HITS  [experimental]
+value SESSION_SEARCH_MAX_SESSIONS  [experimental]
+value acceptAction  [experimental]
+value addCounts  [experimental]
+value assertAnchorUsable  [experimental]
+value assertFixtureUsable  [experimental]
+value assertIndexFrozen  [experimental]
+value assertMayElicit  [experimental]
+value assertNotSelfAccepted  [experimental]
+value assertSinkTyped  [experimental]
+value assertSnapshotLive  [experimental]
+value callOverStdio  [experimental]
+value checkReplay  [experimental]
+value commandHook  [experimental]
+value compact  [experimental]
+value conversationToMessages  [experimental]
+value createClaimRegistry  [experimental]
+value createDataSourceRegistry  [experimental]
+value createEventLog  [experimental]
+value createInterventionStore  [experimental]
+value createMcpAuthStore  [experimental]
+value createPluginCatalog  [experimental]
+value createPluginInstaller  [experimental]
+value createProviderCounter  [experimental]
+value createRefineEngine  [experimental]
+value createUiControl  [experimental]
+value dryRun  [experimental]
+value emitCard  [experimental]
+value exportCollection  [experimental]
+value exportMemories  [experimental]
+value filterHistory  [experimental]
+value goalInputsFrom  [experimental]
+value holderOf  [experimental]
+value httpHandshake  [experimental]
+value httpHook  [experimental]
+value importCollection  [experimental]
+value importMemories  [experimental]
+value isContextCompactionExcerptResult  [experimental]
+value isPlanPosture  [experimental]
+value isPublicErrorClean  [experimental]
+value permissionUnion  [experimental]
+value planGoals  [experimental]
+value planTasks  [experimental]
+value prepareMcpCall  [experimental]
+value prepareMutation  [experimental]
+value promptHook  [experimental]
+value proposeRepair  [experimental]
+value readCard  [experimental]
+value readQueryBlock  [experimental]
+value resolvePackConfig  [experimental]
+value runMutation  [experimental]
+value shouldCompact  [experimental]
+value startAuthorization  [experimental]
+value stdioHandshake  [experimental]
+value verifyAcceptance  [experimental]
+value weave  [experimental]
+value wrapHistoricalData  [experimental]
+
+== ./node  (src/node.ts, 19 个) ==
+type CommandDispatchContext
+type CommandDispatchGuard
 type HeadlessHost
 type HeadlessHostOptions
 type NodeHost

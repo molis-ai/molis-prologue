@@ -172,8 +172,6 @@ function resolveAssemblyPhase(
    * 「这一槽算不算装了」得先知道，才画得出下面那张声明表；而「到底
    * 跑哪一份」得等状态解出来才算数——App 明确关掉的那一槽不该还在跑。
    */
-  // App 填不了的那几槽当场拒——先建出一个回执会撒谎的 Runtime 更糟。
-  assertAppMaySetSlots(input.slots);
   const declaredRails = (input.slots?.guardrail?.impl ?? []) as readonly Guardrail[];
   const assembly = resolveSlots({
     declared: {
@@ -262,6 +260,12 @@ function resolveAssemblyPhase(
           ...(input.slots?.["context-compaction"]?.impl === undefined
             ? {}
             : { "context-compaction": { implementation: "app-supplied" as const } }),
+          ...((input.slots?.["document-parser"]?.impl ?? []).length < 1
+            ? {}
+            : { "document-parser": { implementation: "app-supplied" as const } }),
+          ...(input.slots?.exporter?.impl === undefined
+            ? {}
+            : { exporter: { implementation: "app-supplied" as const } }),
           ...(declaredRails.length > 0
             ? { guardrail: { implementation: "app-supplied" as const } }
             : {}),
@@ -334,6 +338,7 @@ export async function assembleOpening(
    * 或会灾难性回溯的让建 Runtime 失败，不留到写盘那一刻。
    */
   const secretScanner = createSecretScanner(runtimeConfig.workspace.secretPatterns);
+  assertAppMaySetSlots(input.slots);
   if (!Number.isFinite(runtimeConfig.workspace.leaseWaitMs) || runtimeConfig.workspace.leaseWaitMs < 0) {
     throw createPrologueError(
       "RUNTIME_OPTIONS_INVALID",

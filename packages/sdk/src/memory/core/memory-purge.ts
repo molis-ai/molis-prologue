@@ -29,11 +29,13 @@ export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
           return { status: "already-absent" } as const;
         }
         const entry = await mutate(selected.access, ref, options);
-        const committed = records.held.get(ref.id)!;
+        const committed = records.held.get(ref.id);
+        if (committed === undefined) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its purge was being prepared.");
         const guard = () => selected.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(entry, committed.deletedIdentity) }]);
         if (records.input.store !== undefined) {
+          if (committed.at === undefined) throw createPrologueError("STORAGE_CONFLICT", "That memory lost its persisted version before purge commit.");
           await records.input.store.purge(records.scopeOf(entry.scope, entry.owner), ref.id, records.ROW_VERSION,
-            { retainIdentity: true, expectedAt: committed.at!, ...(options.signal === undefined ? {} : { signal: options.signal }),
+            { retainIdentity: true, expectedAt: committed.at, ...(options.signal === undefined ? {} : { signal: options.signal }),
               beforeCommit: guard });
         }
         else {

@@ -1,8 +1,8 @@
 export { assertPatternIsSafe, MAX_FIND } from "./workspace/api/index.js";
 export { MAX_READ_LINES, sliceLines } from "./workspace/api/index.js";
 export type { LineWindow, WorkspaceRead } from "./workspace/api/index.js";
-export { createSystemToolRunner } from "./composition/api/index.js";
-export { afterWriteCheckReceiptKey, isAfterWriteCheckOperationKey } from "./composition/api/index.js";
+export { createSystemToolRunner } from "./agent/api/index.js";
+export { afterWriteCheckReceiptKey, isAfterWriteCheckOperationKey } from "./agent/api/index.js";
 export { intoWaves } from "./tool/api/index.js";
 export {
   findDeferredTools,
@@ -12,15 +12,15 @@ export {
   type DeferredToolNote,
 } from "./tool/api/index.js";
 export type { AgentLoop, AgentLoopInput, AgentModelNetworkPort } from "./agent/api/index.js";
-export type { SessionControlSurface } from "./composition/api/index.js";
+export type { SessionControlSurface } from "./agent/api/index.js";
 export type {
   DispatchPermit,
   DispatchProof,
   DispatchReceipt,
   DispatchState,
 } from "./host/api/index.js";
-export { assembleAgentContext } from "./composition/api/index.js";
-export type { AssembleAgentContext } from "./composition/api/index.js";
+export { assembleAgentContext } from "./agent/api/index.js";
+export type { AssembleAgentContext } from "./agent/api/index.js";
 export type {
   Guardrail,
   GuardrailErrorPolicy,
@@ -28,17 +28,19 @@ export type {
   GuardrailStage,
   GuardrailVerdict,
 } from "./agent/api/index.js";
-export { DEFAULT_GUARDRAIL_TIMEOUT_MS, runGuardrails } from "./agent/api/index.js";
+export {
+  runGuardrails,
+} from "./agent/api/index.js";
 export { DEFAULT_INPUT_REMINDERS, type AppRefResolver, type InputRemindersConfig } from "./agent/api/index.js";
 export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
-export type { PackParameterBranches, PackRoster } from "./composition/api/index.js";
-export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./composition/api/index.js";
+export type { PackParameterBranches, PackRoster } from "./scenario-pack/api/index.js";
+export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./model/api/index.js";
 export type {
   WebSearchDefaults,
   WebSearchInput,
   WebSearchReceipt,
   WebSearchSurface,
-} from "./composition/api/index.js";
+} from "./source/api/index.js";
 export {
   BUILT_IN_WEB_SEARCH_ADAPTERS,
   createWebSearchAdapterRegistry,
@@ -59,7 +61,7 @@ export type {
   TranscribeInput,
   TranscriptDefaults,
   TranscriptReceipt,
-} from "./composition/api/index.js";
+} from "./model/api/index.js";
 export {
   assertSpeechRequest,
   BUILT_IN_SPEECH_ADAPTERS,
@@ -94,10 +96,13 @@ export {
   type ImageSpend,
 } from "./model/api/index.js";
 export type {
+  AgentContextOptions,
+  ModelRequestObserved,
+  ModelRequestObserver,
   SubagentRunOptions,
   SubagentStartedObserver,
   SubagentWorkspaceGrant,
-} from "./composition/api/index.js";
+} from "./agent/api/index.js";
 export type { RandomSource } from "./kernel/api/index.js";
 export { PENDING_QUESTION_TYPES, QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer } from "./effect-policy/api/index.js";
 export {
@@ -111,10 +116,7 @@ export {
   createRuntime,
   APP_MODE_SYSTEM_TOOLS,
   APP_MODE_SURFACE_TOOLS,
-  type AgentContextOptions,
   type CreateRuntimeInput,
-  type ModelRequestObserved,
-  type ModelRequestObserver,
   type Runtime,
   type RuntimeState,
   type ShutdownReceipt,
@@ -142,6 +144,10 @@ export type {
   IdempotentOutcome,
   IdempotentInspection,
   RuntimePreset,
+  StorageGuard,
+  StorageWriteContext,
+  StorageWriteEntry,
+  StorageWriteOperation,
 } from "./runtime/api/index.js";
 export type {
   CommandReceipt,
@@ -209,6 +215,7 @@ export type {
   ModelParams,
   NativeContentBlock,
   ProtocolAdapter,
+  ProtocolCapabilities,
   ReasoningEffort,
   InputHandlingItem,
   InputImpact,
@@ -232,6 +239,8 @@ export {
   assertParamsSupported,
   BUILT_IN_ADAPTERS,
   createAdapterRegistry,
+  isSupportedProtocol,
+  listBuiltInProtocols,
   REASONING_EFFORTS,
   MAX_REQUEST_BYTES,
   prepareWire,
@@ -240,7 +249,6 @@ export {
   createAuditProjection,
   createEvidenceLedger,
   createLineExporter,
-  isPublicErrorClean,
   redactAuditEntry,
 } from "./observability/api/index.js";
 export type {
@@ -315,8 +323,6 @@ export {
 } from "./effect-policy/api/index.js";
 export {
   DEFAULT_POSTURE,
-  dryRun,
-  isPlanPosture,
   expandPosturePreset,
   resolvePosture,
 } from "./effect-policy/api/index.js";
@@ -368,6 +374,7 @@ export {
   SYSTEM_TOOL_NAMES,
 } from "./tool/api/index.js";
 export type {
+  DynamicTool,
   InputQuestion,
   InputQuestionClosed,
   SystemToolAvailability,
@@ -398,19 +405,20 @@ export type {
   WorkspaceRewindReceipt,
 } from "./workspace/api/index.js";
 export {
-  contextItem, contextMemoryReference, fitMemoryItems, projectMemoryItems, measureMemoryMessages,
+  contextItem,
+  contextMemoryReference,
+  fitMemoryItems,
+  projectMemoryItems,
+  measureMemoryMessages,
   screenInbound,
   MAX_UNTRUSTED_CHARS,
   createBudgetLedger,
   createConservativeCounter,
   createIgnoreRules,
-  createProviderCounter,
   HARD_SENSITIVE,
   packContext,
-  conversationToMessages,
   historyFromTurns,
   historyToOpening,
-  wrapHistoricalData,
   NO_RECORDED_TOOL_RESULT,
   resolveNestedRules,
   selectInstructions,
@@ -495,11 +503,9 @@ export type {
 } from "./app-data/api/index.js";
 export {
   buildExport,
-  EXPORT_FORMAT_VERSION,
   readExport,
   redactText,
   REDACTED,
-  REDACTED_PATH,
 } from "./session/api/index.js";
 export type {
   BranchSummarizer,
@@ -531,17 +537,19 @@ export { applyRewind, planRewind } from "./session/api/index.js";
 export {
   DEFAULT_MAX_STALLED_TURNS,
   MAX_OBJECTIVE_CHARS,
-  MAX_OBJECTIVE_CONDITIONS,
 } from "./session/api/index.js";
 export {
   MAX_TAG_CHARS,
   MAX_TAGS,
   MAX_TITLE_CHARS,
   SESSION_SEARCH_MAX_EXCERPT_CHARS,
-  SESSION_SEARCH_MAX_HITS,
-  SESSION_SEARCH_MAX_SESSIONS,
 } from "./session/api/index.js";
-export { addCounts, createUsageLedger, decidePromptCache, UNKNOWN_COUNT, unknownUsage } from "./model/api/index.js";
+export {
+  createUsageLedger,
+  decidePromptCache,
+  UNKNOWN_COUNT,
+  unknownUsage,
+} from "./model/api/index.js";
 export { PROBE_MAX_TOKENS, PROBE_PROMPT, canSendAgain, decideRetry } from "./model/api/index.js";
 export type { RetryDecision, RetryPolicy, RetrySignal } from "./model/api/index.js";
 export type {
@@ -554,9 +562,13 @@ export type {
   UsageReceipt,
   UsageSource,
 } from "./model/api/index.js";
-export { assertInvariantsHeld, compact } from "./context/api/index.js";
+export {
+  assertInvariantsHeld,
+} from "./context/api/index.js";
 export type { CompactionInput, CompactionInvariants, CompactionReceipt } from "./context/api/index.js";
-export { assertFixtureUsable, checkReplay, classifyTerminal } from "./observability/api/index.js";
+export {
+  classifyTerminal,
+} from "./observability/api/index.js";
 export type { Fixture, ReplayOutcome, TerminalClass } from "./observability/api/index.js";
 export { createHookBus } from "./hooks/api/index.js";
 export type {
@@ -569,10 +581,8 @@ export type {
   HookVerdict,
 } from "./hooks/api/index.js";
 export {
-  assertIndexFrozen,
   assertIntentUnchanged,
   createSkillRegistry,
-  DEFAULT_SKILL_DIRS,
   discoverSkills,
   prepareSkillIntent,
 } from "./skill/api/index.js";
@@ -602,7 +612,6 @@ export {
   assertShapeUnchanged,
   createMcpRegistry,
   fingerprintShape,
-  prepareMcpCall,
   redactMcpError,
 } from "./mcp/api/index.js";
 export type {
@@ -611,7 +620,10 @@ export type {
   McpConnectionInput,
   McpHandshake,
   McpHealth,
+  McpOutboundRequest,
   McpRegistry,
+  McpRequestGuard,
+  McpRequestGuardLease,
   McpSnapshot,
   McpToolSpec,
   McpTransport,
@@ -638,9 +650,7 @@ export {
   CODING_EXECUTORS,
   createPackRegistry,
   OFFICIAL_CODING_PACK,
-  OFFICIAL_RESEARCH_PACK,
   RESEARCH_EXECUTORS,
-  resolvePackConfig,
   validatePack,
 } from "./scenario-pack/api/index.js";
 export type {
@@ -658,10 +668,6 @@ export type {
 } from "./scenario-pack/api/index.js";
 export {
   bindManifest,
-  createPluginCatalog,
-  createPluginInstaller,
-  DEFAULT_CATALOG_LIMITS,
-  permissionUnion,
   validateManifest,
 } from "./plugin/api/index.js";
 export type {
@@ -693,7 +699,6 @@ export type {
 export {
   assertScope,
   createSurfaceRefusal,
-  createUiControl,
   DEFAULT_UI_LIMITS,
   DESKTOP_NO_APP_SCOPE,
   redactSurfaceError,
@@ -720,11 +725,6 @@ export type {
   UiSurface,
   UiTarget,
 } from "./ui-control/api/index.js";
-export {
-  assertNotSelfAccepted,
-  createRefineEngine,
-  DEFAULT_REFINE_BUDGET,
-} from "./orchestration/api/index.js";
 export type {
   RefineBudget,
   RefineDeps,
@@ -852,7 +852,6 @@ export type {
   EnvelopeReceipt,
 } from "./delivery/api/index.js";
 export {
-  BUILT_IN_CHARACTERS,
   createCharacterRegistry,
   defaultExecutor,
 } from "./character/api/index.js";
@@ -975,7 +974,6 @@ export {
 export {
   createTodoList,
   MAX_TODO_ITEMS,
-  MAX_TODO_CHARS,
   type TodoEvent,
   type TodoItem,
   type TodoList,
@@ -992,9 +990,6 @@ export {
 export {
   createObservationLog,
   unifiedDiff,
-  HUNK_CONTEXT,
-  MAX_HUNKS,
-  MAX_HUNK_LINES,
   type Hunk,
   type ObservationLog,
   type UnifiedDiff,
@@ -1014,23 +1009,17 @@ export type {
   FunctionPhase,
 } from "./function/api/index.js";
 export {
-  exportCollection,
-  importCollection,
-  EXPORT_SCHEMA_VERSION,
-  MAX_EXPORT_ROWS,
   type CollectionExport,
   type ExportedRow,
   type ImportReceipt,
 } from "./app-data/api/index.js";
 export {
   isContextOverflow,
-  shouldCompact,
   neutralizeFakeMarkers,
   microCompactObservations,
   DEFAULT_MICRO_COMPACTION,
   type MicroCompactionLimits,
   asContextCompactionResult,
-  isContextCompactionExcerptResult,
   renderContextCompactionResult,
   validateContextCompactionExcerpts,
   wrapGeneratedSummary,
@@ -1048,7 +1037,6 @@ export {
 export { readReportedUsage } from "./model/api/index.js";
 export { MAX_USAGE_ENTRIES, type UsageEntry } from "./model/api/index.js";
 export {
-  createEventLog,
   MAX_SUBSCRIBER_BUFFER,
   type EventGap,
   type EventLog,
@@ -1075,10 +1063,12 @@ export {
 export type {
   SubagentControls,
   SubagentAuthority,
+  SubagentEvent,
   SubagentTarget,
   SubagentUserMessage,
   SubagentInputReceipt,
   SubagentHandle,
+  SubagentListener,
   SubagentParentIdentity,
   SubagentRegistry,
   WaitMode,
@@ -1099,7 +1089,6 @@ export {
 } from "./skill/api/index.js";
 export {
   assertPinnedSource,
-  DEFAULT_DANGER_PATTERNS,
   DEFAULT_INSTALL_LIMITS,
   installSkill,
   scanPackage,
@@ -1114,9 +1103,7 @@ export {
 } from "./skill/api/index.js";
 export { createGitSkillFetcher, type SkillFetchPort } from "./skill/api/index.js";
 export {
-  callOverStdio,
   openMcpStdio,
-  stdioHandshake,
   DEFAULT_MCP_ENV_ALLOWLIST,
   DEFAULT_MCP_REQUEST_TIMEOUT_MS,
 } from "./mcp/api/index.js";
@@ -1128,9 +1115,10 @@ export type {
   McpStdioSession,
   StdioServerSpec,
 } from "./mcp/api/index.js";
-export { httpHandshake, openMcpHttp, DEFAULT_MCP_HTTP_TIMEOUT_MS } from "./mcp/api/index.js";
+export {
+  openMcpHttp,
+} from "./mcp/api/index.js";
 export type { HttpServerSpec, McpHttpPort, McpHttpSession } from "./mcp/api/index.js";
-export { OBSERVE_ONLY_EVENTS } from "./hooks/api/index.js";
 export { createRegistryStore } from "./runtime/api/index.js";
 export type {
   RegistryRow,
@@ -1143,11 +1131,6 @@ export type {
 } from "./runtime/api/index.js";
 export { MAX_VERDICT_CHARS, readVerdict } from "./hooks/api/index.js";
 export {
-  commandHook,
-  DEFAULT_HOOK_TIMEOUT_MS,
-  httpHook,
-  MAX_HOOK_OUTPUT_CHARS,
-  promptHook,
   type CommandHookSpec,
   type HookCommandPort,
   type HookDestination,
@@ -1155,10 +1138,8 @@ export {
   type HookPromptPort,
 } from "./hooks/api/index.js";
 export {
-  assertSnapshotLive,
   assertSupports,
   checkPromptArguments,
-  DEFAULT_RESOURCE_READ_LIMITS,
   readCapabilities,
   readMcpPrompt,
   readMcpResource,
@@ -1173,7 +1154,6 @@ export {
   type ResourceSink,
 } from "./mcp/api/index.js";
 export {
-  assertMayElicit,
   ELICIT_LIMITS,
   elicitReplyFrom,
   elicitResponse,
@@ -1186,10 +1166,7 @@ export {
 } from "./mcp/api/index.js";
 export {
   assertLoopbackRedirect,
-  createMcpAuthStore,
-  DEFAULT_CALLBACK_TIMEOUT_MS,
   readCallback,
-  startAuthorization,
   type AuthorizationAttempt,
   type AuthorizationRequest,
   type McpAuthHolding,
@@ -1223,14 +1200,11 @@ export {
   type ReminderSources,
 } from "./context/api/index.js";
 export {
-  proposeRepair,
-  verifyAcceptance,
   type AcceptanceRule,
   type BoundAcceptance,
   type RepairProposal,
 } from "./orchestration/api/index.js";
 export {
-  DEFAULT_SCHEDULE_LIMITS,
   driveBoard,
   MAX_BOARD_INPUT_REFS,
   MAX_BOARD_PAGE,
@@ -1266,17 +1240,12 @@ export {
 } from "./source/api/index.js";
 export {
   DEFAULT_PLAN_LIMITS,
-  goalInputsFrom,
-  planGoals,
-  planTasks,
   type GoalNodeProposal,
   type GoalPlan,
   type GoalTreeProposal,
   type PlanLimits,
 } from "./orchestration/api/index.js";
 export {
-  createClaimRegistry,
-  holderOf,
   type Claim,
   type ClaimInput,
   type ClaimLeasePort,
@@ -1285,10 +1254,7 @@ export {
   type Reentrancy,
 } from "./orchestration/api/index.js";
 export {
-  assertAnchorUsable,
-  createInterventionStore,
   MAX_INTERVENTION_CHARS,
-  weave,
   type Anchor,
   type Intervention,
   type InterventionReceipt,
@@ -1306,7 +1272,6 @@ export {
   type SubResult,
 } from "./orchestration/api/index.js";
 export {
-  filterHistory,
   HISTORY_FILTER_KINDS,
   prepareHandoff,
   type HandoffCharacters,
@@ -1318,8 +1283,6 @@ export {
 export {
   assertPackageUsable,
   DEFAULT_EXPORT_LIMITS,
-  exportMemories,
-  importMemories,
   MEMORY_EXPORT_VERSION,
   type ExportedMemory,
   type ExportedMemoryMeta,
@@ -1330,13 +1293,9 @@ export {
   type RedactionNote,
 } from "./memory/api/index.js";
 export {
-  acceptAction,
   CARD_KINDS,
   CARD_SCHEMA_VERSION,
-  emitCard,
   MAX_CARD_ITEMS,
-  MAX_CARD_PAYLOAD_CHARS,
-  readCard,
   type Card,
   type CardAction,
   type CardInput,
@@ -1346,7 +1305,6 @@ export {
   type CardSink,
 } from "./observability/api/index.js";
 export {
-  assertSinkTyped,
   createNotifier,
   MAX_NOTIFY_REASON_CHARS,
   type Notification,
@@ -1364,7 +1322,6 @@ export {
   type Extractor,
 } from "./source/api/index.js";
 export {
-  createDataSourceRegistry,
   DEFAULT_INSPECT_LIMITS,
   redactDriverError,
   type CapabilityTruth,
@@ -1390,13 +1347,8 @@ export {
   type QueryRequest,
   type QueryValue,
   DEFAULT_QUERY_LIMITS,
-  readQueryBlock,
   readResultBlock,
   runQuery,
-  DATA_SOURCE_DEFAULT_RULES,
-  ROW_DATA_SOURCE_LABEL,
-  prepareMutation,
-  runMutation,
   type MutationDeps,
   type MutationEffect,
   type MutationEstimate,
@@ -1410,9 +1362,9 @@ export {
 
 export type { InterruptedRun, RunRecoveryOperation, RunRecoveryView, SessionRecoveryReport } from "./session/api/index.js";
 
-export type { TypeSafeInput, TypeSafeSurface } from "./composition/api/index.js";
+export type { TypeSafeInput, TypeSafeSurface } from "./model/api/index.js";
 
-export type { AgentRunGrants } from "./composition/api/index.js";
+export type { AgentRunGrants } from "./agent/api/index.js";
 
 export type { MemoryAdoptionAuthorizationRequest } from "./memory/api/index.js";
 export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./memory/api/index.js";

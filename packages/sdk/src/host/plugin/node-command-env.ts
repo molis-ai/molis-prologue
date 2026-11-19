@@ -51,17 +51,42 @@ function rootForms(roots: readonly string[]): string[] {
   });
 }
 
+const BLOCKED_EXACT_ENV = new Set(["NODE_OPTIONS", "PYTHONPATH", "SSH_AUTH_SOCK", "RUBYOPT", "PERL5OPT"]);
+
+export function isBlockedEnvName(name: string): boolean {
+  const upper = name.toUpperCase();
+  return (
+    BLOCKED_EXACT_ENV.has(upper) ||
+    upper.startsWith("LD_") ||
+    upper.startsWith("DYLD_") ||
+    upper.startsWith("AWS_") ||
+    upper.startsWith("GITHUB_") ||
+    upper.endsWith("_KEY") ||
+    upper.endsWith("_SECRET") ||
+    upper.endsWith("_TOKEN") ||
+    upper.endsWith("_PASSWORD") ||
+    upper.endsWith("_CREDENTIAL") ||
+    upper.includes("_SECRET_") ||
+    upper.includes("_TOKEN_") ||
+    upper.includes("_PASSWORD_") ||
+    upper.includes("_CREDENTIAL_")
+  );
+}
+
 /**
  * 一个绝对项都不剩时**不给** `PATH`：给空串等于给一个空项，照样在根里找。
  */
 export function commandEnv(allowlist: readonly string[], roots: readonly string[]): Record<string, string> {
   const env: Record<string, string> = {};
   for (const name of allowlist) {
+    if (isBlockedEnvName(name)) {
+      continue;
+    }
     const value = process.env[name];
     if (value === undefined) {
       continue;
     }
-    if (name !== "PATH") {
+    if (name.toUpperCase() !== "PATH") {
       env[name] = value;
       continue;
     }

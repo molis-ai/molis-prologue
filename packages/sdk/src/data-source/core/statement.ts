@@ -26,36 +26,111 @@ import type { QueryValue, SqlDialect } from "./registry.js";
  * 提前结束，于是后面那截露出来，多条语句那一关会拒掉它。**宁可误拒
  * 一条合法的 MySQL 语句**，也不放过一个看起来像第二条语句的东西。
  */
-function skeletonOf(statement: string): string {
+function unclosed(what: string): never {
+  throw createPrologueError(
+    "DATA_SOURCE_STATEMENT_INVALID",
+    `That statement has an unclosed ${what}; nothing was sent to the database.`,
+  );
+}
+
+function dollarTagAt(statement: string, at: number): string | undefined {
+  const rest = statement.slice(at);
+  const match = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(rest);
+  return match?.[0];
+}
+
+function skeletonOf(statement: string, dialect: SqlDialect): string {
   let out = "";
   let at = 0;
   while (at < statement.length) {
     const ch = statement[at];
-    if (ch === "'" || ch === '"' || ch === "`") {
-      at += 1;
+    // Postgres E'...' or standard / MySQL single-quoted string; handle backslash escapes fail-closed.
+    const isPgEscape =
+      dialect === "postgres" &&
+      (ch === "E" || ch === "e") &&
+      statement[at + 1] === "'" &&
+      (at === 0 || !/[A-Za-z0-9_$]/.test(statement[at - 1] ?? ""));
+    if (isPgEscape || ch === "'" || ch === '"' || ch === "`") {
+      const quote = isPgEscape ? "'" : (ch as string);
+      const allowBackslash = isPgEscape || (quote === "'" && dialect === "mysql");
+      at += isPgEscape ? 2 : 1;
+      let closed = false;
       while (at < statement.length) {
-        if (statement[at] !== ch) {
-          at += 1;
+        if (allowBackslash && statement[at] === "\\") {
+          at += 2;
           continue;
         }
+        if (statement[at] === quote) {
+          if (statement[at + 1] === quote) {
+            at += 2;
+            continue;
+          }
+          at += 1;
+          closed = true;
+          break;
+        }
         at += 1;
-        break;
       }
+      if (!closed) unclosed("quoted literal or identifier");
+      out += " ";
+      continue;
+    }
+    // Postgres dollar-quoted strings: $$...$$ or $tag$...$tag$.
+    if (dialect === "postgres" && ch === "$") {
+      const tag = dollarTagAt(statement, at);
+      if (tag !== undefined) {
+        const end = statement.indexOf(tag, at + tag.length);
+        if (end < 0) unclosed("dollar-quoted string");
+        at = end + tag.length;
+        out += " ";
+        continue;
+      }
+    }
+    // SQLite bracketed identifiers: [ident]
+    if (dialect === "sqlite" && ch === "[") {
+      const end = statement.indexOf("]", at + 1);
+      if (end < 0) unclosed("bracketed identifier");
+      at = end + 1;
       out += " ";
       continue;
     }
     if (ch === "-" && statement[at + 1] === "-") {
-      while (at < statement.length && statement[at] !== "\n") {
-        at += 1;
-      }
+      while (at < statement.length && statement[at] !== "\n") at += 1;
+      out += " ";
+      continue;
+    }
+    // MySQL # line comment.
+    if (dialect === "mysql" && ch === "#") {
+      while (at < statement.length && statement[at] !== "\n") at += 1;
       out += " ";
       continue;
     }
     if (ch === "/" && statement[at + 1] === "*") {
-      at += 2;
-      while (at < statement.length && !(statement[at] === "*" && statement[at + 1] === "/")) {
-        at += 1;
+      // MySQL executable comment /*!50000 ... */ executes its body; expose it to the skeleton!
+      if (dialect === "mysql" && statement[at + 2] === "!") {
+        at += 3;
+        while (at < statement.length && /\d/.test(statement[at] ?? "")) at += 1;
+        out += " ";
+        continue;
       }
+      let depth = 1;
+      at += 2;
+      while (at < statement.length && depth > 0) {
+        if (dialect === "postgres" && statement[at] === "/" && statement[at + 1] === "*") {
+          depth += 1;
+          at += 2;
+        } else if (statement[at] === "*" && statement[at + 1] === "/") {
+          depth -= 1;
+          at += 2;
+        } else {
+          at += 1;
+        }
+      }
+      if (depth !== 0) unclosed("block comment");
+      out += " ";
+      continue;
+    }
+    if (dialect === "mysql" && ch === "*" && statement[at + 1] === "/") {
       at += 2;
       out += " ";
       continue;
@@ -66,26 +141,23 @@ function skeletonOf(statement: string): string {
   return out;
 }
 
-/**
- * 这句里有几个坑，编号对不对得上。
- *
- * **只认两种占位法**：Postgres 的 `$1`，其余方言的 `?`。要具名参数
- * 就得改这里——比让每家 App 自己发明一套好，那样最后总有一家是拼的。
- */
 function holesOf(skeleton: string, dialect: SqlDialect): number {
   if (dialect === "postgres") {
     const seen = new Set<number>();
-    for (const hit of skeleton.matchAll(/\$(\d+)/g)) {
-      seen.add(Number(hit[1]));
+    for (const hit of skeleton.matchAll(/(?<![A-Za-z0-9_])\$(\d+)\b/g)) {
+      const num = Number(hit[1]);
+      if (num < 1) {
+        throw createPrologueError(
+          "DATA_SOURCE_STATEMENT_INVALID",
+          "PostgreSQL parameter numbers must start at $1.",
+        );
+      }
+      seen.add(num);
     }
     let highest = 0;
     for (const one of seen) {
       highest = Math.max(highest, one);
     }
-    /*
-     * `$1, $1, $3` 这种：最大编号是 3，但只给了两个坑。**按最大编号
-     * 要参数**，缺的那个当场说出来——不然驱动会拿到一个 `undefined`。
-     */
     for (let want = 1; want <= highest; want += 1) {
       if (!seen.has(want)) {
         throw createPrologueError(
@@ -99,25 +171,13 @@ function holesOf(skeleton: string, dialect: SqlDialect): number {
   return (skeleton.match(/\?/g) ?? []).length;
 }
 
-/**
- * 出库前把语句和参数核一遍。
- *
- * 核的是**形状**。核不出「这句想干什么」。
- */
 export function assertParameterised(input: {
   readonly statement: string;
   readonly params: readonly QueryValue[];
   readonly dialect: SqlDialect;
 }): string {
-  const skeleton = skeletonOf(input.statement);
+  const skeleton = skeletonOf(input.statement, input.dialect);
   if (/;\s*\S/.test(skeleton)) {
-    /*
-     * 一次一条。
-     *
-     * **不是因为它能防注入**——是因为行数、字节数、影响上限、取消这
-     * 几笔账都是按「一条语句」记的：三条语句挤一次调用，`maxRows`
-     * 该算谁的？顺带堵上了「后面接一条改写」这条最老的路。
-     */
     throw createPrologueError(
       "DATA_SOURCE_STATEMENT_INVALID",
       "That request carries more than one statement; run them one at a time.",
@@ -125,10 +185,6 @@ export function assertParameterised(input: {
   }
   const holes = holesOf(skeleton, input.dialect);
   if (holes !== input.params.length) {
-    /*
-     * 参数比坑多，多出来的那几个只能是已经拼进语句里了；参数比坑少，
-     * 驱动会拿到一个空洞。**两边都在出库之前失败。**
-     */
     throw createPrologueError(
       "DATA_SOURCE_STATEMENT_INVALID",
       `That statement has ${String(holes)} placeholder(s) but ${String(input.params.length)} parameter(s) were given; nothing was sent to the database.`,
@@ -154,4 +210,48 @@ export function assertParameterised(input: {
 /** 领头那个词，小写。骨架里取，所以前面的注释不算数。 */
 export function leadingVerb(skeleton: string): string {
   return (/[A-Za-z_]+/.exec(skeleton)?.[0] ?? "").toLowerCase();
+}
+
+const READ_ONLY_LEADING = new Set(["select", "values", "show", "describe", "desc", "with", "explain"]);
+const WRITE_OR_ADMIN_TOKENS = new Set([
+  "insert", "update", "delete", "merge", "replace", "upsert",
+  "drop", "truncate", "alter", "rename", "grant", "revoke",
+  "create", "copy", "call", "do", "pragma", "attach", "detach", "vacuum", "set",
+]);
+
+/** All lowercase identifier tokens in the stripped SQL skeleton. */
+export function skeletonVerbs(skeleton: string): readonly string[] {
+  return [...skeleton.matchAll(/\b[A-Za-z_]+\b/g)].map((m) => (m[0] as string).toLowerCase());
+}
+
+/** Read-only query gate: only read verbs allowed, never CTE writes / EXPLAIN ANALYZE / DDL / INTO OUTFILE. */
+export function assertReadOnlyStatement(skeleton: string): void {
+  const tokens = skeletonVerbs(skeleton);
+  const first = tokens[0] ?? "";
+  if (!READ_ONLY_LEADING.has(first)) {
+    throw createPrologueError(
+      "DATA_SOURCE_STATEMENT_INVALID",
+      "Read-only queries only allow read statements; write statements must use the mutation path.",
+    );
+  }
+  if (first === "explain" && tokens.includes("analyze")) {
+    throw createPrologueError(
+      "DATA_SOURCE_STATEMENT_INVALID",
+      "EXPLAIN ANALYZE executes the statement and is not permitted on the read-only query path.",
+    );
+  }
+  if (/\binto\s+(?:outfile|dumpfile)\b/i.test(skeleton)) {
+    throw createPrologueError(
+      "DATA_SOURCE_STATEMENT_INVALID",
+      "Writing query results to host files is not permitted on the read-only query path.",
+    );
+  }
+  for (const token of tokens) {
+    if (WRITE_OR_ADMIN_TOKENS.has(token)) {
+      throw createPrologueError(
+        "DATA_SOURCE_STATEMENT_INVALID",
+        `Statement contains "${token}", which is not permitted on the read-only query path.`,
+      );
+    }
+  }
 }

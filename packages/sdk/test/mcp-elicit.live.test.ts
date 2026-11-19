@@ -3,19 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import {
-  assertMayElicit,
-  createRuntime,
-  ELICIT_LIMITS,
-  elicitReplyFrom,
-  elicitResponse,
-  elicitToPending,
-  isElicitRequest,
-  readElicitRequest,
-  type ElicitRequest,
-  type PrologueError,
-  type Runtime,
-} from "../src/index.js";
+import { createRuntime, ELICIT_LIMITS, elicitReplyFrom, elicitResponse, elicitToPending, isElicitRequest, readElicitRequest, type ElicitRequest, type PrologueError, type Runtime } from "../src/index.js";
+import { assertMayElicit } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

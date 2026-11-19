@@ -3,30 +3,8 @@ import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
 /** 上限现在由装配根发下来，测试自己给一份。 */
 const LIMIT = DEFAULT_MODULE_CONFIG.orchestration.maxReportSummaryChars;
 import { describe, expect, it } from "vitest";
-import {
-  assertIndexFrozen,
-  assertIntentUnchanged,
-  assertNoImplicitInheritance,
-  assertReportIsBounded,
-  assertShapeUnchanged,
-  createHookBus,
-  createMcpRegistry,
-  createSkillRegistry,
-  createSubagentTracker,
-  discoverSkills,
-  elicitToPending,
-  readElicitRequest,
-  fingerprintShape,
-  intersectPermissions,
-  prepareMcpCall,
-  prepareSkillIntent,
-  redactMcpError,
-  type EffectivePermissions,
-  type McpHandshake,
-  type PrologueError,
-  type SkillIntent,
-  type SubagentRequest,
-} from "../src/index.js";
+import { assertIntentUnchanged, assertNoImplicitInheritance, assertReportIsBounded, assertShapeUnchanged, createHookBus, createMcpRegistry, createSkillRegistry, createSubagentTracker, discoverSkills, elicitToPending, readElicitRequest, fingerprintShape, intersectPermissions, prepareSkillIntent, redactMcpError, type EffectivePermissions, type McpHandshake, type PrologueError, type SkillIntent, type SubagentRequest } from "../src/index.js";
+import { assertIndexFrozen, prepareMcpCall } from "../src/experimental.js";
 
 function sync(run: () => unknown): PrologueError {
   try {

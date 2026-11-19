@@ -68,8 +68,12 @@
 | `ImageAdapter` | `packages/sdk/src/model/core/image.ts` | 一份**出图**协议（和上面那份平级，两张表各自独立：消息形状、解析、计费单位都不同） | 那个协议不可用；SDK 自带的那条 OpenAI 兼容线仍在 |
 | `FunctionContract` | `packages/sdk/src/function/core/contract.ts` | 函数形状怎么算合法 | 那个函数登记不上 |
 | `AppData` 升级步 | `packages/sdk/src/app-data/core/collection.ts` | 一步形状升级 | 升不上去，落后形状的行不当新行改 |
-| `ToolRunner` | `packages/sdk/src/composition/core/system-tools.ts` | 工具怎么执行（也是 `tool-executor` 那一槽收的东西） | 用内置那套 |
+| `ToolRunner` | `packages/sdk/src/agent/core/system-tools.ts` | 工具怎么执行（也是 `tool-executor` 那一槽收的东西） | 用内置那套 |
 | 循环里那个 `runTool` | `packages/sdk/src/agent/core/loop.ts` | **按次覆盖**的工具执行器（`startAgentRun({ runTool })`） | 用这台 Runtime 的默认那份；换不掉的是它下游那条副作用链 |
+| `StorageGuard` | `packages/sdk/src/composition/core/runtime.ts` | 消费方存储写入前的同步授权栅栏与在途写观察（`createRuntime({ storageGuard })`） | 仅保留 Runtime/Host 自身存储边界，不附加消费方写前检查 |
+| `DynamicTool` | `packages/sdk/src/tool/core/invoke.ts` | Session/Run 级临时动态工具（`sessions.create({ tools })` / `startAgentRun({ tools })`） | 不注入临时工具，仍仅可见系统工具与目录已登记工具 |
+| `CommandDispatchGuard` | `packages/sdk/src/host/plugin/node.ts` | Node Host 进程派生前的消费方复核栅栏（`createNodeHost({ beforeCommandDispatch })`） | 仅保留 Host 沙箱档位与硬拒绝名单，不附加消费方派发复核 |
+| `McpRequestGuard` | `packages/sdk/src/mcp/core/lifecycle.ts` | MCP stdio/HTTP 逐请求同步授权与派发/响应复核（`spec.guard`） | 仅保留 Host 网络/进程门与 MCP 协议校验，不附加消费方逐请求复核 |
 
 ## 一条贯穿全篇的规矩
 

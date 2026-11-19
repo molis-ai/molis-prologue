@@ -7,8 +7,10 @@
  */
 
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import type { AgentCollaboration, RunBinding, SubagentRegistry, TaskBoardStore, TaskNode, WaitCondition, WaitRegistry } from "../../orchestration/core/index.js";
-import { subagentReportKey } from "../../orchestration/core/index.js";
+import type { AgentCollaboration, RunBinding, TaskBoardStore, TaskNode } from "./taskboard.js";
+import type { SubagentRegistry } from "./subagent.js";
+import type { WaitCondition, WaitRegistry } from "./waits.js";
+import { subagentReportKey } from "./subagent-report.js";
 
 /**
  * 板与节点编号的长度上限，和图自己的节点编号上限同一量级。
