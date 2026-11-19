@@ -185,11 +185,11 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
     expect(requests.at(-1)).toContain("CURRENT_WORKSPACE_59");
     expect(next.policy.posture.sandbox).toBe("read-only");
     expect(next.run.ref).not.toEqual(child.run);
-    expect(runtime.subagents.get(child.ref)).toMatchObject({ session: child.session, run: next.run.ref, root: renewedRoot.current, attempts: [child.run, next.run.ref] });
+    expect(runtime.subagents.get(child.ref)).toMatchObject({ session: child.session, run: next.run.ref, root: renewedRoot.current, ...(child.workspace === undefined ? {} : { workspace: child.workspace }), attempts: [child.run, next.run.ref] });
     await expect(runtime.subagents.continue({ ...resume, renewedRoot })).rejects.toMatchObject({ code: "SUBAGENT_NOT_RUNNING" });
     await runtime.shutdown();
     const reopened = await open();
-    expect(reopened.subagents.get(child.ref)).toMatchObject({ session: child.session, run: next.run.ref, root: renewedRoot.current, parentRun: launched.run.ref });
+    expect(reopened.subagents.get(child.ref)).toMatchObject({ session: child.session, run: next.run.ref, root: renewedRoot.current, ...(child.workspace === undefined ? {} : { workspace: child.workspace }), parentRun: launched.run.ref });
     expect(reopened.delivery.list({ to: parent.session.ref }).some(envelope => envelope.attachments.some(one => one.kind === "subagent-result" && one.id === next.run.ref.id))).toBe(true);
   }
 }, 20_000);

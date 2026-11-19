@@ -205,24 +205,22 @@ export function attemptRecorder<TEntry extends {
       const prevControls = entry.controls;
       const prevReport = entry.report;
       const prevLive = entry.live;
-      const nextWorkspace =
-        before.workspace !== undefined && renewedRoot !== undefined
-          ? Object.freeze({
-              ...before.workspace,
-              rootRef: Object.freeze({
-                kind: "authorized-root" as const,
-                id: renewedRoot.id,
-                revision: renewedRoot.revision,
-              }) as ExactRef<"authorized-root">,
-            })
-          : before.workspace;
+      // Preserve `handle.workspace` as the immutable original dispatch binding; only `handle.root`
+      // and live occupation move to `renewedRoot`.
+      const prevOccupied =
+        before.workspace === undefined
+          ? undefined
+          : { ...before.workspace, rootRef: before.root ?? before.workspace.rootRef };
+      const nextOccupied =
+        before.workspace === undefined
+          ? undefined
+          : { ...before.workspace, rootRef: renewedRoot ?? before.root ?? before.workspace.rootRef };
       const owner = input.ownerOf(before);
-      input.occupyRoot(nextWorkspace, owner);
+      input.occupyRoot(nextOccupied, owner);
       entry.handle = snapshotSubagentHandle({
         ...before,
         run,
         ...(renewedRoot === undefined ? {} : { root: renewedRoot }),
-        ...(nextWorkspace === undefined ? {} : { workspace: nextWorkspace }),
         attempts: Object.freeze([...(before.attempts ?? [before.run]), run]),
         state: "running" as const,
       });
@@ -237,14 +235,14 @@ export function attemptRecorder<TEntry extends {
         entry.controls = prevControls;
         entry.report = prevReport;
         entry.live = prevLive;
-        if (nextWorkspace !== undefined && before.workspace?.rootRef.id !== nextWorkspace.rootRef.id) {
-          input.releaseOccupied(nextWorkspace, owner);
+        if (nextOccupied !== undefined && prevOccupied?.rootRef.id !== nextOccupied.rootRef.id) {
+          input.releaseOccupied(nextOccupied, owner);
         }
         input.refresh();
         throw error;
       }
-      if (before.workspace !== undefined && nextWorkspace !== undefined && before.workspace.rootRef.id !== nextWorkspace.rootRef.id) {
-        input.releaseOccupied(before.workspace, owner);
+      if (prevOccupied !== undefined && nextOccupied !== undefined && prevOccupied.rootRef.id !== nextOccupied.rootRef.id) {
+        input.releaseOccupied(prevOccupied, owner);
       }
       input.emit?.({ type: "continued", handle: entry.handle, run });
     },

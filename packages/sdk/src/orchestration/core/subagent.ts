@@ -532,6 +532,16 @@ function rootIdentity(rootRef: ExactRef<"authorized-root">): string {
   return rootRef.id;
 }
 
+/**
+ * Effective live workspace root binding for occupation tracking: keeps `handle.workspace`
+ * as the immutable original dispatch binding while tracking any renewed live `handle.root`.
+ */
+function liveWorkspaceBinding(handle: SubagentHandle): SubagentWorkspaceBinding | undefined {
+  if (handle.workspace === undefined) return undefined;
+  const rootRef = handle.root ?? handle.workspace.rootRef;
+  return rootRef.id === handle.workspace.rootRef.id ? handle.workspace : { ...handle.workspace, rootRef };
+}
+
 export function createSubagentRegistry(input: {
   readonly newId: () => string;
   /**
@@ -642,7 +652,7 @@ export function createSubagentRegistry(input: {
       );
     }
     for (const entry of byRef.values()) {
-      const held = entry.handle.workspace;
+      const held = liveWorkspaceBinding(entry.handle);
       if (
         held !== undefined &&
         rootIdentity(held.rootRef) === id &&
@@ -668,10 +678,11 @@ export function createSubagentRegistry(input: {
       }
     }
     const owner = handleIdentityKey(entry.handle);
+    const liveWorkspace = liveWorkspaceBinding(entry.handle);
     if (isKnownTerminal(state) && !holdsRoot(entry)) {
-      releaseOccupied(entry.handle.workspace, owner);
-    } else if (state === "reconcile-required" && entry.handle.workspace !== undefined) {
-      const id = rootIdentity(entry.handle.workspace.rootRef);
+      releaseOccupied(liveWorkspace, owner);
+    } else if (state === "reconcile-required" && liveWorkspace !== undefined) {
+      const id = rootIdentity(liveWorkspace.rootRef);
       if (!occupied.has(id)) {
         occupied.set(id, owner);
       }
