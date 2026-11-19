@@ -116,7 +116,6 @@ describe("online body-free purge preview on real Node storage", () => {
         await expect(f.view.previewPurge({ ...OWNER, kind: "memory", cursor: JSON.stringify(old) })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
         for (const request of [{ ...OTHER, kind: "memory" as const }, { ...OWNER, kind: "memory-candidate" as const }])
           await expect(f.view.previewPurge({ ...request, cursor })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-        await expect(f.view.previewAdoptionCleanup({ ...OWNER, kind: "memory", cursor })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
         await expect(f.runtime.bindMemory({ ...context, consumer: "other" }).previewPurge({ ...OWNER, kind: "memory", cursor })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
       } else expect(page.exhausted).toBe(true);
     } while (cursor);
@@ -173,7 +172,7 @@ describe("online body-free purge preview on real Node storage", () => {
     const f = await ready();
     const good = await f.runtime.memory.write(input("Good original"));
     // These decoder fixtures use the public Store; ordinary Memory writes cannot create an unknown shape or corrupt row.
-    for (const [id, shape, value] of [["future", 999, {}], ["broken", 8, { text: "Private damaged body" }]] as const)
+    for (const [id, shape, value] of [["future", 999, {}], ["broken", 1, { text: "Private damaged body" }]] as const)
       await f.runtime.store.commit({ kind: "memories", id: `owner.project-project-one.${id}.v1`, expectedVersion: 0,
         metadata: { scope: "owner.project-project-one", rowId: id, version: 1, state: "active", shape }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
     let cursor: string | undefined; const codes: string[] = [], refs: string[] = [];
@@ -227,9 +226,6 @@ describe("online body-free purge preview on real Node storage", () => {
     }
     expect([reads, writes]).toEqual([0, 0]);
     expect(new TextDecoder().decode(await f.runtime.store.readSecure(key))).toContain("Retained canonical body");
-    // Existing offline scoped enumeration is unchanged; whole-App adoption coverage remains its separate owner.
-    expect(await f.view.previewAdoptionCleanup({ ...identity, kind: "memory" }))
-      .toEqual({ outcome: "completed", exhausted: true, items: [], issues: [] });
   });
 
   it("cancels a continuation at its original cursor before scanning and freezes input while scope authorization waits", async () => {

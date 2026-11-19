@@ -159,8 +159,6 @@ export interface ModuleConfig {
     includeBuiltIns?: boolean;
   }>;
   readonly memory?: Readonly<Partial<MemoryPolicyConfig> & {
-    /** 旧自动回复提炼已移除；true 明确报不可用，不转成新 extractor。 */
-    extraction?: boolean;
     /** Model source label only; stored provenance and canonical associations are unchanged. */
     modelOrigin?: MemoryModelOrigin;
     /** 单条记忆最多保留多少个版本快照（含当前版）。默认 20。 */
@@ -279,7 +277,7 @@ export interface ResolvedConfig {
   readonly waits: WaitLimits;
   readonly source: SourceLimits;
   readonly character: Readonly<{ includeBuiltIns: boolean }>;
-  readonly memory: Readonly<Partial<MemoryPolicyConfig> & { extraction: boolean; modelOrigin: MemoryModelOrigin; maxRevisionsPerEntry: number }>;
+  readonly memory: Readonly<Partial<MemoryPolicyConfig> & { modelOrigin: MemoryModelOrigin; maxRevisionsPerEntry: number }>;
   readonly workspace: Readonly<{ secretPatterns: readonly string[]; leaseWaitMs: number }>;
   readonly model: Readonly<{
     tokenBudget: number | undefined;
@@ -373,8 +371,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   source: DEFAULT_SOURCE_LIMITS,
   // 默认不带内置人设：内置的是样例，不是产品默认。
   character: Object.freeze({ includeBuiltIns: false }),
-  // 默认不自动提炼记忆。
-  memory: Object.freeze({ extraction: false, modelOrigin: DEFAULT_MEMORY_MODEL_ORIGIN, preset: DEFAULT_MEMORY_PRESET, maxRevisionsPerEntry: DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY }),
+  memory: Object.freeze({ modelOrigin: DEFAULT_MEMORY_MODEL_ORIGIN, preset: DEFAULT_MEMORY_PRESET, maxRevisionsPerEntry: DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY }),
   // 额外密钥模式默认一条都没有；内置名单不在这里，它不是配置。
   workspace: Object.freeze({
     secretPatterns: Object.freeze([]) as readonly string[],

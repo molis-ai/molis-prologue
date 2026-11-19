@@ -4,7 +4,7 @@ import type { MemoryClassification } from "./policy.js";
 import { assertStoredBusinessIdentity } from "./business-key.js";
 
 /** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
-export const MEMORY_ROW_SHAPE = 9;
+export const MEMORY_ROW_SHAPE = 1;
 
 /**
  * 一条记忆能被谁看见。
@@ -485,7 +485,7 @@ export function encodeMemoryOwner(text: string): string {
 }
 
 export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { readonly scope: MemoryScope; readonly owner: string; readonly id?: string }): Promise<StoredMemory> {
-  if (!Number.isSafeInteger(stored.shape) || stored.shape < 1 || stored.shape > MEMORY_ROW_SHAPE) {
+  if (!Number.isSafeInteger(stored.shape) || stored.shape !== MEMORY_ROW_SHAPE) {
     throw createPrologueError("REGISTRY_SHAPE_AHEAD", "That memory shape is not supported by this writer.");
   }
   const row = stored.value as StoredMemory | null;
@@ -498,7 +498,7 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
     || (row.creationInput !== undefined && typeof row.creationInput !== "string")
     || (row.createdAtMs !== undefined && !Number.isFinite(row.createdAtMs))
     || (row.updatedAtMs !== undefined && !Number.isFinite(row.updatedAtMs))
-    || (row.disabled !== undefined && (stored.shape < 6 || row.paused !== undefined))
+    || (row.disabled !== undefined && row.paused !== undefined)
     || (row.tombstoned && (row.paused !== undefined || row.disabled !== undefined || row.revisions !== undefined || row.prunedThroughVersion !== undefined || row.note !== undefined))
     || (row.note !== undefined && (typeof row.note !== "string" || !row.note.trim() || row.note.length > MEMORY_META_LIMITS.maxShortText))
     || [row.paused, row.disabled].some((state) => state !== undefined && (typeof state?.reason !== "string"
@@ -517,11 +517,10 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
   if (op !== undefined && (typeof op?.id !== "string" || !op.id.trim() || !Number.isSafeInteger(op.expectedVersion)
     || op.expectedVersion < (["create", "cancelCandidate"].includes(op.kind) ? 0 : 1) || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
     || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "renew", "restore", "remove", "purge", "cancelCandidate"].includes(op.kind)
-    || (op.kind === "renew" && (stored.shape < 8 || row.tombstoned))
-    || (op.kind === "restore" && (stored.shape < 9 || row.tombstoned))
-    || (op.kind === "disable" && stored.shape < 6)
-    || (op.kind === "cancelCandidate" && (stored.shape < 7 || (op.expectedVersion === 0 && !row.tombstoned)))
-    || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined || stored.shape < 5))
+    || (op.kind === "renew" && row.tombstoned)
+    || (op.kind === "restore" && row.tombstoned)
+    || (op.kind === "cancelCandidate" && op.expectedVersion === 0 && !row.tombstoned)
+    || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined))
     || (op.before !== undefined && (!["pause", "disable"].includes(op.kind) || op.before === null || typeof op.before !== "object"
       || Object.keys(op.before).sort().join() !== "disabled,paused" || typeof op.before.paused !== "boolean" || typeof op.before.disabled !== "boolean"
       || (op.before.disabled && (op.kind === "pause" || op.before.paused)))))) {
@@ -547,7 +546,7 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
     }
   }
   if (op?.kind === "cancelCandidate") assertCancellationIdentity(row, op);
-  await assertStoredBusinessIdentity(row, stored.shape);
+  await assertStoredBusinessIdentity(row);
   return row;
 }
 

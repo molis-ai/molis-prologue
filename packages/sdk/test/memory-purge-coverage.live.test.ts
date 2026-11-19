@@ -52,7 +52,7 @@ describe("exact Session purge and metadata owner coverage", () => {
     const bad = { sessionRef: { kind: "session", id: selected.sessionRef.id } };
     const row = { id: "legacy", ...value("Private legacy"), tags: [], version: 1, createdAtMs: 1,
       ...(kind === "memory-candidate" ? { state: "pending", meta: bad } : kind === "tombstone" ? { tombstoned: true, deletedIdentity: bad } : { tombstoned: false, meta: bad }) };
-    await f.runtime.store.commit({ ...key, expectedVersion: 0, metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: kind === "tombstone" ? 8 : 1 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
+    await f.runtime.store.commit({ ...key, expectedVersion: 0, metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 1 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
     const before = await f.runtime.store.get(key), body = await f.runtime.store.readSecure(key);
     const page = await f.view.previewPurge({ kind: kind === "memory-candidate" ? kind : "memory", selection: selected });
     expect(page).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "MEMORY_META_INVALID" }] });

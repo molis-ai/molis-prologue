@@ -25,18 +25,12 @@ export const RUN_KIND = "runs";
  */
 export const ENTRIES_KIND = "entries";
 
-/**
- * 一条 Run 落盘记录的明文元数据。
- *
- * `state` 缺省表示旧账：当时只在终态才建记录，按已终态处理，不倒推、不重写。
- */
+/** 一条 Run 落盘记录的明文元数据。 */
 export interface PersistedRun {
   readonly sessionId: string;
   readonly runId: string;
   readonly startedAtMs?: number;
-  readonly state?: string;
-  /** V1: published events were persisted before delivery; absence is a legacy opening-only record. */
-  readonly progressVersion?: 1;
+  readonly state: string;
   /**
    * 正常关机时这一跑只在等人回答这一道题，就停放在它上面：进程走了，题还开着，回答后经恢复交给下一跑。
    * 记题号，和这一跑当时绑着的板上一步（板、节点、代次）。谁能回答、这一步还归不归它，都在回答那一刻按当时的事实现查；

@@ -651,15 +651,6 @@ MEMORY_ROW_SHAPE
 MEMORY_TASK_TEXT_MAX_CHARS
 MemoryAccessTarget
 MemoryAdoptionAuthorizationRequest
-MemoryAdoptionCleanupInput
-MemoryAdoptionCleanupItem
-MemoryAdoptionCleanupPage
-MemoryAdoptionInput
-MemoryAdoptionItem
-MemoryAdoptionPage
-MemoryAdoptionRecord
-MemoryAdoptionVerification
-MemoryAdoptionVerificationInput
 MemoryAppendInput
 MemoryApproval
 MemoryApprovalRequirement
@@ -2572,7 +2563,6 @@ export interface ModuleConfig {
         includeBuiltIns?: boolean;
     }>;
     readonly memory?: Readonly<Partial<MemoryPolicyConfig> & {
-        extraction?: boolean;
         modelOrigin?: MemoryModelOrigin;
         maxRevisionsPerEntry?: number;
     }>;
@@ -2649,7 +2639,6 @@ export interface ResolvedConfig {
         includeBuiltIns: boolean;
     }>;
     readonly memory: Readonly<Partial<MemoryPolicyConfig> & {
-        extraction: boolean;
         modelOrigin: MemoryModelOrigin;
         maxRevisionsPerEntry: number;
     }>;
@@ -2847,10 +2836,7 @@ export interface Runtime {
         readonly memory: MemoryStore;
         readonly candidates: CandidateBox;
         previewPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
-        adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
-        previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
         verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
-        verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
     };
     readonly memoryCandidates: CandidateBox;
     readonly artifacts: ArtifactRegistry;
@@ -3572,7 +3558,6 @@ export interface NodeRecoveryInspection {
     inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
     previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
     verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
-    previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
     close(): Promise<void>;
 }
 
@@ -3610,10 +3595,7 @@ export interface SessionWaitInspectionInput {
 composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenance
 export interface NodeRecoveryMaintenance {
     readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
-    adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
-    verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
     verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
-    previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
     purgeMemory(input: MemoryRecoveryInput & {
         readonly expectedVersion: number;
         readonly operationId: string;
@@ -7037,93 +7019,6 @@ export interface MemoryRecallGrant {
 memory/core/access.d.ts :: MemorySessionState
 export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
 
-memory/core/adoption-cleanup.d.ts :: MemoryAdoptionCleanupInput
-export type MemoryAdoptionCleanupInput = MemoryScopeScanInput;
-
-memory/core/adoption-cleanup.d.ts :: MemoryAdoptionCleanupItem
-export interface MemoryAdoptionCleanupItem {
-    readonly ref: MemoryAdoptionRecord["ref"];
-    readonly expectedVersion: number;
-    readonly identity: {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    };
-    readonly sessionRef: ExactRef<"session">;
-    readonly state: MemoryAdoptionRecord["state"];
-    readonly reason: "session-missing" | "session-purged";
-}
-
-memory/core/adoption-cleanup.d.ts :: MemoryAdoptionCleanupPage
-export interface MemoryAdoptionCleanupPage {
-    readonly outcome: "completed" | "partial" | "cancelled";
-    readonly items: readonly MemoryAdoptionCleanupItem[];
-    readonly issues: readonly {
-        readonly code: string;
-    }[];
-    readonly cursor?: string;
-    readonly exhausted: boolean;
-}
-
-memory/core/adoption-verification.d.ts :: MemoryAdoptionVerification
-export interface MemoryAdoptionVerification {
-    readonly outcome: "complete" | "incomplete" | "needs-reconcile" | "cancelled";
-    readonly exhausted: boolean;
-    readonly cursor?: string;
-}
-
-memory/core/adoption-verification.d.ts :: MemoryAdoptionVerificationInput
-export interface MemoryAdoptionVerificationInput {
-    readonly scopes: readonly {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    }[];
-    readonly limit?: number;
-    readonly cursor?: string;
-    readonly signal?: AbortSignal;
-}
-
-memory/core/adoption.d.ts :: MemoryAdoptionInput
-export interface MemoryAdoptionInput {
-    readonly kind: "memory" | "memory-candidate";
-    readonly scope: MemoryScope;
-    readonly owner: string;
-    readonly limit?: number;
-    readonly cursor?: string;
-    readonly classify: (record: MemoryAdoptionRecord) => MemoryClassification | undefined;
-    readonly signal?: AbortSignal;
-}
-
-memory/core/adoption.d.ts :: MemoryAdoptionItem
-export interface MemoryAdoptionItem {
-    readonly ref: MemoryAdoptionRecord["ref"];
-    readonly version: number;
-    readonly fromShape: number;
-    readonly toShape: number;
-    readonly outcome: "adopted" | "current" | "needs-reconcile" | "conflict" | "unknown";
-    readonly code?: string;
-}
-
-memory/core/adoption.d.ts :: MemoryAdoptionPage
-export interface MemoryAdoptionPage {
-    readonly outcome: "completed" | "partial" | "cancelled";
-    readonly items: readonly MemoryAdoptionItem[];
-    readonly issues: readonly {
-        readonly code: string;
-    }[];
-    readonly cursor?: string;
-    readonly exhausted: boolean;
-}
-
-memory/core/adoption.d.ts :: MemoryAdoptionRecord
-export interface MemoryAdoptionRecord {
-    readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
-    readonly version: number;
-    readonly scope: MemoryScope;
-    readonly owner: string;
-    readonly meta: Omit<MemoryMeta, "evidence" | "appliesWhen">;
-    readonly state: "active" | "paused" | "disabled" | "tombstoned" | "pending" | "accepted" | "promoted" | "discarded" | "expired" | "cancelled";
-}
-
 memory/core/candidate-records.d.ts :: CandidateDecisionReceipt
 export interface CandidateDecisionReceipt {
     readonly outcome: "closed" | "needs-reconcile";
@@ -7706,7 +7601,7 @@ MEMORY_META_LIMITS: Readonly<{
 }>
 
 memory/core/memory-record.d.ts :: MEMORY_ROW_SHAPE
-MEMORY_ROW_SHAPE = 9
+MEMORY_ROW_SHAPE = 1
 
 memory/core/memory-record.d.ts :: MemoryAppendInput
 export interface MemoryAppendInput extends MemoryContent {
@@ -8427,7 +8322,7 @@ memory/core/purge-preview.d.ts :: MemoryPurgePreviewItem
 export type MemoryPurgePreviewItem = TargetIdentity & ({
     readonly kind: "memory";
     readonly ref: MemoryEntry["ref"];
-    readonly state: Exclude<MemoryAdoptionRecord["state"], ScopedCandidate["state"]>;
+    readonly state: "active" | "paused" | "disabled" | "tombstoned";
 } | {
     readonly kind: "memory-candidate";
     readonly ref: ScopedCandidate["ref"];
@@ -9315,7 +9210,7 @@ export type ModelEvent = Readonly<{
 }> | Readonly<{
     type: "run-recovered";
     atMs: number;
-    transcript: "opening-only" | "durable-prefix";
+    transcript: "durable-prefix";
     questions?: readonly {
         ref: ExactRef<"pending">;
         kind: string;

@@ -585,7 +585,7 @@ export type ModelEvent =
    */
   | Readonly<{ type: "tools-found"; names: readonly string[] }>
   /** Explicit recovery of an interrupted Run, never a reconstructed tool transcript. */
-  | Readonly<{ type: "run-recovered"; atMs: number; transcript: "opening-only" | "durable-prefix";
+  | Readonly<{ type: "run-recovered"; atMs: number; transcript: "durable-prefix";
       /** `answered`: answered after the interruption; the answer went to the session's queue as the person's next input. */
       questions?: readonly { ref: ExactRef<"pending">; kind: string; prompt: string; answered?: true }[];
       operations: readonly { effect_id: string; kind: string; summary: string;

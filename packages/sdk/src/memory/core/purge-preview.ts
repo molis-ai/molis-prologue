@@ -1,15 +1,18 @@
 import { createPrologueError, isPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { checkMemoryCancellation, freezeMemoryValue, memoryRegistryScope, MEMORY_REGISTRY_VERSION, type MemoryEntry, type MemoryRowStore, type MemoryScope, type MemoryStoredRow, type StoredMemory } from "./memory-record.js";
-import type { MemoryAccess, MemoryAccessRequest } from "./access.js";
-import type { MemoryAdoptionRecord } from "./adoption.js";
+import type { MemoryAccess, MemoryAccessRequest, MemoryAccessTarget } from "./access.js";
 import type { ScopedCandidate } from "./candidates.js";
 import type { StoredCandidate } from "./candidate-records.js";
 import type { MemorySourceRef } from "./candidate-sources.js";
-import type { LegacyMemoryRow } from "./legacy-memory.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { normalizeMemoryScan, scanMemoryPage, type MemoryScopeScanInput } from "./scope-scan.js";
 
 import { assertSessionPurgeSelection, invalidPurgeSelection, normalizePurgePage, type MemorySessionPurgePreviewInput, type MemorySessionPurgeSelection } from "./purge-selection.js";
+
+export interface DecodedPurgeRow<T> {
+  readonly value: T;
+  readonly target: MemoryAccessTarget;
+}
 
 export interface MemoryScopedPurgePreviewInput extends MemoryScopeScanInput {
   /** Exact canonical binding only. Evidence links never select a target. */
@@ -23,7 +26,7 @@ type TargetIdentity = {
 };
 export type MemoryPurgePreviewItem = TargetIdentity & (
   | { readonly kind: "memory"; readonly ref: MemoryEntry["ref"];
-      readonly state: Exclude<MemoryAdoptionRecord["state"], ScopedCandidate["state"]> }
+      readonly state: "active" | "paused" | "disabled" | "tombstoned" }
   | { readonly kind: "memory-candidate"; readonly ref: ScopedCandidate["ref"]; readonly state: ScopedCandidate["state"];
       /** null means no persisted source identity, not proof that no source exists. Never resolves source bodies. */
       readonly sources: readonly MemorySourceRef[] | null }
@@ -57,7 +60,7 @@ type Value = StoredMemory | StoredCandidate;
 export class MemoryPurgePreview<T extends Value> {
   constructor(private readonly store: Pick<MemoryRowStore, "scanValidated" | "scanIdentities" | "inspectIdentity" | "get"> | undefined,
     private readonly access: MemoryAccess,
-    private readonly decode: (row: MemoryStoredRow, scope: { scope: MemoryScope; owner: string }) => Promise<LegacyMemoryRow<T>>) {}
+    private readonly decode: (row: MemoryStoredRow, scope: { scope: MemoryScope; owner: string }) => Promise<DecodedPurgeRow<T>>) {}
 
   async run(request: MemoryPurgePreviewInput, enqueue: <V>(work: () => Promise<V>) => Promise<V>): Promise<MemoryPurgePreviewPage> {
     if (request !== null && typeof request === "object" && Object.prototype.hasOwnProperty.call(request, "selection")) {
@@ -68,7 +71,7 @@ export class MemoryPurgePreview<T extends Value> {
       });
       return enqueue(() => this.previewSession(fixed));
     }
-    const fixed = normalizeMemoryScan(request as MemoryScopedPurgePreviewInput, this.access, "purge-preview");
+    const fixed = normalizeMemoryScan(request as MemoryScopedPurgePreviewInput, this.access);
     return enqueue(() => this.preview(fixed));
   }
 
@@ -85,7 +88,7 @@ export class MemoryPurgePreview<T extends Value> {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "Recovery inspection requires an exact memory reference.");
     const ref = validateExactRef(held.ref, kind);
     if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "Recovery inspection requires the canonical reference revision.");
-    const fixed = normalizeMemoryScan({ kind, ...held.identity, ...(held.signal === undefined ? {} : { signal: held.signal }) }, this.access, "purge-preview");
+    const fixed = normalizeMemoryScan({ kind, ...held.identity, ...(held.signal === undefined ? {} : { signal: held.signal }) }, this.access);
     const input = fixed.input, permission = { scope: input.scope, owner: input.owner, filter: {} };
     await this.access.authorizeManagement(permission); checkMemoryCancellation(input.signal);
     const scope = memoryRegistryScope(input.scope, input.owner), identity = await store.inspectIdentity(scope, ref.id, MEMORY_REGISTRY_VERSION);
@@ -95,8 +98,8 @@ export class MemoryPurgePreview<T extends Value> {
       const row = await store.get(scope, ref.id, MEMORY_REGISTRY_VERSION);
       if (row === undefined || row.at !== identity.at) throw createPrologueError("STORAGE_CONFLICT", "The inspected memory changed.");
       const decoded = await this.decode(row, input);
-      if (decoded.target.ref.kind !== ref.kind || decoded.target.ref.id !== ref.id || decoded.needsReconcile
-        || "state" in decoded.value && decoded.value.state === "pending" && decoded.value.decision !== undefined)
+      if (decoded.target.ref.kind !== ref.kind || decoded.target.ref.id !== ref.id
+        || ("state" in decoded.value && decoded.value.state === "pending" && decoded.value.decision !== undefined))
         throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The inspected memory has an unresolved identity or decision.");
       result = await this.inspect(decoded, row, input);
     }
@@ -115,7 +118,7 @@ export class MemoryPurgePreview<T extends Value> {
       : { state: identity === undefined ? "absent" : "cleared" });
   }
 
-  private async inspect(decoded: LegacyMemoryRow<T>, row: MemoryStoredRow, input: { readonly signal?: AbortSignal; readonly selection?: MemorySessionPurgeSelection }): Promise<Result> {
+  private async inspect(decoded: DecodedPurgeRow<T>, row: MemoryStoredRow, input: { readonly signal?: AbortSignal; readonly selection?: MemorySessionPurgeSelection }): Promise<Result> {
     const target = decoded.target, request: MemoryAccessRequest = { action: "delete" as const, target,
       ...(input.selection === undefined ? {} : { purgeSelection: input.selection }) };
     if (target.sessionRef !== undefined && this.access.observeSession === undefined)
@@ -160,7 +163,7 @@ export class MemoryPurgePreview<T extends Value> {
       const row = await this.store.get(address, identity.id, 1);
       current(); checkMemoryCancellation(input.signal);
       if (row === undefined || row.at !== identity.at) throw createPrologueError("STORAGE_CONFLICT", "A Session purge scan changed.");
-      let decoded: LegacyMemoryRow<T>;
+      let decoded: DecodedPurgeRow<T>;
       try {
         const raw = row.value as { scope?: MemoryScope; owner?: string } | undefined;
         if (!raw || !["user", "app", "project", "session", "character"].includes(raw.scope!) || typeof raw.owner !== "string" || !raw.owner.trim()
@@ -174,7 +177,9 @@ export class MemoryPurgePreview<T extends Value> {
       }
       current(); checkMemoryCancellation(input.signal);
       if (stableStringify(decoded.target.sessionRef) !== stableStringify(input.selection.sessionRef)) continue;
-      if (decoded.needsReconcile) { issues.push({ code: "STORAGE_RECONCILE_REQUIRED" }); continue; }
+      if ("state" in decoded.value && decoded.value.state === "pending" && decoded.value.decision !== undefined) {
+        issues.push({ code: "STORAGE_RECONCILE_REQUIRED" }); continue;
+      }
       results.push(await this.inspect(decoded, row, input));
       current(); checkMemoryCancellation(input.signal);
     }
@@ -205,7 +210,7 @@ export class MemoryPurgePreview<T extends Value> {
       const { page, scope } = await scanMemoryPage({ scan: this.store?.scanValidated?.bind(this.store) }, fixed);
       checkMemoryCancellation(input.signal);
       for (const row of page.rows) {
-        let decoded: LegacyMemoryRow<T>;
+        let decoded: DecodedPurgeRow<T>;
         try { decoded = await this.decode(row, input); } catch (error) {
           if (isPrologueError(error) && ["MEMORY_NOT_ACCEPTED", "MEMORY_META_INVALID", "REGISTRY_SHAPE_AHEAD", "STORAGE_RECONCILE_REQUIRED"].includes(error.code)) {
             issues.push({ code: error.code }); continue;
@@ -214,7 +219,7 @@ export class MemoryPurgePreview<T extends Value> {
         }
         checkMemoryCancellation(input.signal);
         if (fixed.sessionRef !== undefined && stableStringify(decoded.target.sessionRef) !== stableStringify(fixed.sessionRef)) continue;
-        if (decoded.needsReconcile || ("state" in decoded.value && decoded.value.state === "pending" && decoded.value.decision !== undefined)) {
+        if ("state" in decoded.value && decoded.value.state === "pending" && decoded.value.decision !== undefined) {
           issues.push({ code: "STORAGE_RECONCILE_REQUIRED" }); continue;
         }
         results.push(await this.inspect(decoded, row, input));

@@ -7,9 +7,8 @@ import { assertMemorySourceIdentities, assertMemorySourceRefs, candidateCreation
 import type { MemoryPromotionLatch } from "./promotion.js";
 import type { MemoryExtractor } from "./formation.js";
 import type { ScopedCandidate } from "./candidates.js";
-import { legacyCandidateRow } from "./legacy-memory.js";
 
-export const CANDIDATE_ROW_SHAPE = 5;
+export const CANDIDATE_ROW_SHAPE = 1;
 const ROW_VERSION = MEMORY_REGISTRY_VERSION;
 
 export interface CandidateDecisionReceipt {
@@ -95,11 +94,11 @@ export function assertCandidateIntent(value: Pick<ScopedCandidate, "replacement"
 }
 
 export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { readonly appId: string; readonly scope: MemoryScope; readonly owner: string; readonly id?: string }): Promise<StoredCandidate> {
-  if (!Number.isSafeInteger(stored.shape) || stored.shape < 1 || stored.shape > CANDIDATE_ROW_SHAPE) {
+  if (!Number.isSafeInteger(stored.shape) || stored.shape !== CANDIDATE_ROW_SHAPE) {
     throw createPrologueError("REGISTRY_SHAPE_AHEAD", "That candidate shape is not supported by this writer.");
   }
   const raw = stored.value as StoredCandidate | null;
-  const version = stored.shape === 1 && raw?.version === undefined ? 1 : raw?.version;
+  const version = raw?.version;
   if (!Number.isSafeInteger(stored.at) || stored.at < 1 || raw === null || typeof raw !== "object"
     || typeof raw.id !== "string" || raw.id !== stored.id || raw.scope !== expected.scope || raw.owner !== expected.owner
     || (expected.id !== undefined && raw.id !== expected.id) || typeof raw.text !== "string" || typeof raw.origin !== "string"
@@ -112,16 +111,16 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
   }
   assertMemoryMeta(raw.meta);
   assertCandidateIntent(raw);
-  if ((raw.replacement !== undefined || raw.suggestedBasis !== undefined) && (stored.shape < 5 || raw.creation === undefined)) {
+  if ((raw.replacement !== undefined || raw.suggestedBasis !== undefined) && raw.creation === undefined) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate shape cannot carry a formation intent.");
   }
-  if (raw.resolution !== undefined || raw.state === "cancelled") assertCandidateResolution(raw, stored.shape);
+  if (raw.resolution !== undefined || raw.state === "cancelled") assertCandidateResolution(raw);
   if (raw.decision !== undefined && (typeof raw.decision?.input !== "string" || typeof raw.decision.operationId !== "string"
     || !raw.decision.operationId.trim() || !Number.isSafeInteger(raw.decision.expectedVersion) || raw.decision.expectedVersion < 1)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision cannot be resumed by this writer.");
   }
   if (raw.creation !== undefined) {
-    if (stored.shape < 3 || raw.creation === null || typeof raw.creation !== "object" || typeof raw.creation.input !== "string"
+    if (raw.creation === null || typeof raw.creation !== "object" || typeof raw.creation.input !== "string"
       || typeof raw.creation.operationId !== "string" || !raw.creation.operationId.trim()
       || raw.id !== await candidateCreationId({ appId: expected.appId, scope: raw.scope, owner: raw.owner, operationId: raw.creation.operationId })) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate creation does not match its persistent identity.");
@@ -130,7 +129,7 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate is missing its persistent creation identity.");
   }
   if (raw.sources !== undefined) {
-    if (stored.shape < 3 || raw.creation === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate shape cannot carry source identities.");
+    if (raw.creation === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate shape cannot carry source identities.");
     assertMemorySourceIdentities(raw.sources);
   }
   if (raw.creation !== undefined) {
@@ -170,11 +169,11 @@ export function assertCandidateDecision(row: StoredCandidate, decision: unknown,
   return canonical;
 }
 
-function assertCandidateResolution(row: StoredCandidate, shape: number): void {
+function assertCandidateResolution(row: StoredCandidate): void {
   const resolution = row.resolution, receipt = resolution?.receipt;
   const keys = (value: unknown, allowed: readonly string[]): boolean => value !== null && typeof value === "object" && !Array.isArray(value)
     && Object.keys(value).every((key) => allowed.includes(key));
-  if (shape < 4 || row.state !== "cancelled" || row.decision !== undefined || resolution === undefined || receipt === undefined
+  if (row.state !== "cancelled" || row.decision !== undefined || resolution === undefined || receipt === undefined
     || !keys(resolution, ["expectedVersion", "receipt"]) || !keys(receipt, ["outcome", "candidate", "operationId", "decisionOperationId", "futureCommit", "pastCommit", "target"])
     || !keys(receipt.candidate, ["ref", "version"]) || !keys(receipt.target, ["ref", "observedVersion", "state"])
     || !keys(receipt.candidate.ref, ["kind", "id", "revision"]) || !keys(receipt.target.ref, ["kind", "id", "revision"])
@@ -274,13 +273,15 @@ export class CandidateRecords {
       if (this.held.get(ref.id) !== known) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
       this.held.delete(ref.id); this.versions.delete(ref.id); return undefined;
     }
-    const decoded = await legacyCandidateRow(stored, { ...location, id: ref.id, appId: this.input.appId });
-    if (decoded.needsReconcile) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That unfinished candidate decision must be reconciled before deletion.");
-    if ((this.versions.get(ref.id) ?? 0) > stored.at || (this.held.get(ref.id)?.version ?? 0) > decoded.value.version) {
+    const decoded = await decodeCandidateRow(stored, { ...location, id: ref.id, appId: this.input.appId });
+    if (decoded.state === "pending" && decoded.decision !== undefined) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That unfinished candidate decision must be reconciled before deletion.");
+    }
+    if ((this.versions.get(ref.id) ?? 0) > stored.at || (this.held.get(ref.id)?.version ?? 0) > decoded.version) {
       throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
     }
-    this.remember(decoded.value, stored.at);
-    return decoded.value;
+    this.remember(decoded, stored.at);
+    return decoded;
   };
   /** Creation has a stable id even before this owner has hydrated that scope. */
   readCreation = async (scope: MemoryScope, owner: string, id: string): Promise<StoredCandidate | undefined> => {

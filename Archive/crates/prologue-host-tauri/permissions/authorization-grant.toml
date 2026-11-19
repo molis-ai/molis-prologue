@@ -1,8 +1,0 @@
-[[set]]
-identifier = "authorization-grant"
-description = "Explicit authorization-grant issue/inspect/revoke commands"
-permissions = [
-  "allow-authorization-grant-issue-v1",
-  "allow-authorization-grant-inspect-v1",
-  "allow-authorization-grant-revoke-v1",
-]

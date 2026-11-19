@@ -1,9 +1,0 @@
-[[set]]
-identifier = "model-network"
-description = "Explicit model-network prepare/execute/inspect/cancel commands"
-permissions = [
-  "allow-model-network-prepare-v1",
-  "allow-model-network-execute-v1",
-  "allow-model-network-inspect-v1",
-  "allow-model-network-cancel-v1",
-]

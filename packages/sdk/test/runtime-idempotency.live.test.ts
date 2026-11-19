@@ -52,16 +52,6 @@ describe("执行前占用幂等键：真实磁盘", () => {
     expect(await runtime.idempotent({ command: "a", key: "b.c", fingerprint: "same" }, async () => "second")).toEqual({ value: "second", replayed: false });
   });
 
-  it("旧地址存在歧义时不猜归属，也不自动执行", async () => {
-    const runtime = await ready(home());
-    await runtime.store.commit({ kind: "idempotency", id: "a.b.c", expectedVersion: 0, metadata: { fingerprint: "old", outcome: "ambiguous" } });
-    let calls = 0;
-    for (const pair of [{ command: "a.b", key: "c" }, { command: "a", key: "b.c" }]) {
-      await expect(runtime.idempotent({ ...pair, fingerprint: "old" }, async () => { calls += 1; })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    }
-    expect(calls).toBe(0);
-  });
-
   it("两个 Runtime 同键并发只有一个回调执行，重开回放原结果", async () => {
     const dir = home();
     const first = await ready(dir);
@@ -124,7 +114,7 @@ describe("执行前占用幂等键：真实磁盘", () => {
     expect(readFileSync(log, "utf8")).toBe("effect\n");
   });
 
-  it("占用提交失败时回调次数为零；旧完成记录和 undefined 结果可回放", async () => {
+  it("占用提交失败时回调次数为零；undefined 结果可回放", async () => {
     const dir = home();
     const node = createNodeHost({ storageRoot: join(dir, "store") });
     let failed = false;
@@ -137,8 +127,6 @@ describe("执行前占用幂等键：真实磁盘", () => {
     let calls = 0;
     await expect(runtime.idempotent(args, async () => { calls += 1; })).rejects.toThrow("claim failed");
     expect(calls).toBe(0);
-    await runtime.store.commit({ kind: "idempotency", id: "old.key", expectedVersion: 0, metadata: { fingerprint: "legacy", outcome: "old result" } });
-    expect(await runtime.idempotent({ command: "old", key: "key", fingerprint: "legacy" }, async () => "new")).toEqual({ value: "old result", replayed: true });
     await runtime.idempotent(args, async () => undefined);
     expect(await runtime.idempotent(args, async () => "new")).toEqual({ value: undefined, replayed: true });
   });

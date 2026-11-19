@@ -1,6 +1,0 @@
-{
-  "schemaVersion": 1,
-  "allowedDependencies": {
-    "@tauri-apps/api": "2.11.1"
-  }
-}

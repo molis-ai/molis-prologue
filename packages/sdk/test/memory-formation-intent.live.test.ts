@@ -175,7 +175,7 @@ describe("形成候选的持久决定意图", () => {
     await a.runtime.store.commit({ kind: "memory-candidates", id: stored.id, expectedVersion: stored.version,
       metadata: { ...stored.metadata, ...(corruption === "old-shape" ? { shape: 4 } : {}) }, secureBody: new TextEncoder().encode(JSON.stringify(raw)) });
     const b = await ready({ dir: a.dir });
-    await expect(b.runtime.memoryCandidates.hydrate([OWNER])).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    await expect(b.runtime.memoryCandidates.hydrate([OWNER])).rejects.toMatchObject({ code: corruption === "old-shape" ? "REGISTRY_SHAPE_AHEAD" : "MEMORY_NOT_ACCEPTED" });
     expect(b.state.writes).toBe(0);
   });
   it("显式清除移除新字段及创建正文，重放不能复活候选", async () => {

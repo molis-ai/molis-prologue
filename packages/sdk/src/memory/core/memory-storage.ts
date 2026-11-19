@@ -12,7 +12,6 @@ type MemoryScope,type StoredMemory
 import { assertStorageSegment } from "../../host/core/index.js";
 import { registryRecordId, type RegistryObservation } from "../../runtime/core/index.js";
 import type { MemoryStoreInput } from "./memory.js";
-import { legacyMemoryRow } from "./legacy-memory.js";
 
 export interface Held {
   entry: MemoryEntry;
@@ -149,7 +148,7 @@ export class MemoryRecords {
 
   /** Explicit scoped reads share the same canonical cache and known-absence projection. */
   readScoped = async (ref: ExactRef<"memory">, identity: { readonly scope: MemoryScope; readonly owner: string },
-    options: { readonly signal?: AbortSignal; readonly deleting?: true } = {}) => {
+    options: { readonly signal?: AbortSignal } = {}) => {
     const { id } = ref, { scope, owner } = identity, { signal } = options;
     const known = this.held.get(id), store = this.input.store;
     if (known !== undefined && (known.entry.scope !== scope || known.entry.owner !== owner)) {
@@ -169,19 +168,15 @@ export class MemoryRecords {
       if (known !== undefined) { this.held.delete(id); this.creations.set(id, undefined); }
       return { held: undefined, cost: read.cost };
     }
-    if (options.deleting) {
-      const decoded = await legacyMemoryRow(read.row, { scope, owner, id });
-      if (decoded.needsReconcile) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That legacy memory must be reconciled before deletion.");
-      this.restore(decoded.value, read.row.at);
-    } else this.restore(await decodeMemoryRow(read.row, { scope, owner, id }), read.row.at);
+    this.restore(await decodeMemoryRow(read.row, { scope, owner, id }), read.row.at);
     return { held: this.held.get(id), cost: read.cost };
   };
 
-  reread = async (ref: ExactRef<"memory">, deleting = false): Promise<Held | undefined> => {
+  reread = async (ref: ExactRef<"memory">): Promise<Held | undefined> => {
     this.input.store?.assertReadable?.();
     const known = this.held.get(ref.id);
     if (known === undefined) return undefined;
-    return (await this.readScoped(ref, known.entry, deleting ? { deleting: true } : {})).held;
+    return (await this.readScoped(ref, known.entry)).held;
   };
 
     async hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): Promise<void> {

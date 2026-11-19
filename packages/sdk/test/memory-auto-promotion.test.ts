@@ -87,14 +87,6 @@ describe("旧自动晋升配置明确拒绝", () => {
     },
   );
 
-  it("extraction:false 不会让旧 promotion 配置悄悄生效或被忽略", async () => {
-    const gate = latch("promote");
-    await expect(createRuntime({
-      app: APP, host: createMemoryHost(), config: { memory: { extraction: false } }, memoryPromotion: gate as unknown as MemoryPromotionLatch,
-    })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
-    expect(gate.calls).toBe(0);
-  });
-
   it("已授权召回仍将正文作为外来数据：送到模型的伪系统标记被中和", async () => {
     const fixture = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["save", "read", "manage-read"]);
     const probe: MemoryHostPrepareProbe = {};

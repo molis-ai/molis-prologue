@@ -207,7 +207,7 @@ describe("exact Session input location (real Node + HTTP)", () => {
     if (!key) throw new Error("No input commit observed");
     const row = (await opened.host.storage.get(key))!;
     const body = JSON.parse(new TextDecoder().decode(await opened.host.storage.readSecure(key)));
-    body.records[0].state = "carried";
+    body.inputRecords[0].state = "carried";
     await commit({ ...key, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
     const next = await rig.open(), restored = (await next.runtime.sessions.open(session.ref))!;
     const seen = watchStorage(next.host);
