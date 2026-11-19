@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { MemoryPurgePreview } from "../src/memory/core/purge-preview.js";
-import { createMemoryAccess } from "../src/memory/core/access.js";
-import { legacyMemoryRow } from "../src/memory/core/legacy-memory.js";
-import type { MemoryRowStore } from "../src/memory/core/memory-record.js";
+import { createMemoryAccess, memoryAccessTarget } from "../src/memory/core/access.js";
+import { decodeMemoryRow, restoreMemoryEntry, type MemoryRowStore, type MemoryScope, type MemoryStoredRow } from "../src/memory/core/memory-record.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const owner = { scope: "user" as const, owner: "person" };
 const fixture = memoryFixture("preview-internal", [owner], ["delete", "manage-read"]);
 const cost = { directoryEntries: 1, directoryEnumerations: 1, directoryTraversal: "bounded" as const, metadataReads: 1, bodyReads: 0 };
+const decodeRow = async (row: MemoryStoredRow, scope: { scope: MemoryScope; owner: string }) => {
+  const value = await decodeMemoryRow(row, scope);
+  return { value, target: memoryAccessTarget(restoreMemoryEntry(value), value.deletedIdentity) };
+};
 // Faulty/incomplete Port assemblies are intentionally isolated from the real Node consumer tests.
 const preview = (scanValidated?: MemoryRowStore["scanValidated"]) => new MemoryPurgePreview(scanValidated === undefined ? undefined : { scanValidated, get: async () => undefined },
-  createMemoryAccess({ appId: fixture.binding.appId, context: fixture.binding.context, authority: fixture.memoryAuthority, now: async () => 1 }), legacyMemoryRow);
+  createMemoryAccess({ appId: fixture.binding.appId, context: fixture.binding.context, authority: fixture.memoryAuthority, now: async () => 1 }), decodeRow);
 
 describe("purge preview bounded Port failures", () => {
   it("does not replace a missing persistent scanner with an empty complete result", async () => {
@@ -20,7 +23,7 @@ describe("purge preview bounded Port failures", () => {
     let calls = 0;
     const store = { get: async () => undefined, scan: async () => { calls++; return { rows: [], scanned: 0, exhausted: true, cost }; } };
     const scanner = new MemoryPurgePreview(store,
-      createMemoryAccess({ appId: fixture.binding.appId, context: fixture.binding.context, authority: fixture.memoryAuthority, now: async () => 1 }), legacyMemoryRow);
+      createMemoryAccess({ appId: fixture.binding.appId, context: fixture.binding.context, authority: fixture.memoryAuthority, now: async () => 1 }), decodeRow);
     await expect(scanner.run({ ...owner, kind: "memory" }, work => work())).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
     expect(calls).toBe(0);
   });

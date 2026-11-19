@@ -8,9 +8,7 @@ import { ScopedStorage, registryRecordId, createRegistryReader, createRegistrySt
 import { createSessionLifecycle, createSessionRecoveryInspection, purgeSession, snapshotPurgePreview,
   type PurgePreview, type SessionPurgeReceipt } from "../../session/core/index.js";
 import { memoryRegistryScope, compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
-  type MemoryAccess, type MemoryAuthority, type MemoryAdoptionInput, type MemoryAdoptionPage,
-  type MemoryAdoptionCleanupInput, type MemoryAdoptionCleanupPage,
-  type MemoryAdoptionVerificationInput, type MemoryAdoptionVerification, type MemoryRecoveryInput,
+  type MemoryAccess, type MemoryAuthority, type MemoryRecoveryInput,
   type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage, type MemorySessionPurgeSelection } from "../../memory/core/index.js";
 import { assembleMemoryOwners } from "../core/memory-owners.js";
 import { closeFailedRecoveryInitialization, type NodeRecoveryInspectionInput } from "./node-recovery-inspection.js";
@@ -32,10 +30,7 @@ export interface NodeRecoveryMaintenanceInput {
 }
 export interface NodeRecoveryMaintenance {
   readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
-  adoptStorage(input: MemoryAdoptionInput): Promise<MemoryAdoptionPage>;
-  verifyAdoption(input: MemoryAdoptionVerificationInput): Promise<MemoryAdoptionVerification>;
   verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
-  previewAdoptionCleanup(input: MemoryAdoptionCleanupInput): Promise<MemoryAdoptionCleanupPage>;
   purgeMemory(input: MemoryRecoveryInput & { readonly expectedVersion: number; readonly operationId: string;
     readonly selection?: MemorySessionPurgeSelection }): Promise<{ readonly storageFiles: readonly string[] }>;
   purgeSession(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<SessionPurgeReceipt>;
@@ -160,16 +155,8 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
         }); } finally { fixed.secureBody?.fill(0); }
       },
     } satisfies Pick<HostStorage, "get" | "list" | "readSecure" | "commit">),
-    async adoptStorage(request) {
-      const { classify, ...data } = request, fixed = snapshot(data); own(fixed);
-      return perform(fixed.signal, (access, signal) => (fixed.kind === "memory" ? owners.memoryOwner : owners.candidateOwner).adoptStorage({ ...fixed, classify, signal }, access));
-    },
-    async verifyAdoption(request) { const fixed = snapshot(request); for (const one of fixed.scopes) own(one);
-      return perform(fixed.signal, (access, signal) => owners.verifyAdoption({ ...fixed, signal }, access)); },
     async verifyPurgeCoverage(request) { const fixed = snapshot(request);
       return perform(fixed.signal, (access, signal) => owners.verifyPurgeCoverage({ ...fixed, signal }, access)); },
-    async previewAdoptionCleanup(request) { const fixed = snapshot(request); own(fixed);
-      return perform(fixed.signal, (access, signal) => (fixed.kind === "memory" ? owners.memoryOwner : owners.candidateOwner).previewAdoptionCleanup({ ...fixed, signal }, access)); },
     async purgeMemory(request) { const fixed = snapshot(request); own(fixed.identity);
       return perform(fixed.signal, async (access, signal) => {
         const inspector = memoryInspector(access), exact = { ref: fixed.ref, identity: fixed.identity, signal };

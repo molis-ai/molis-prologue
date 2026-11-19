@@ -34,31 +34,29 @@ export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
     return undefined;
   }
   const held = metadata as Record<string, unknown>;
-  if (typeof held.sessionId !== "string" || typeof held.runId !== "string") {
+  if (typeof held.sessionId !== "string" || typeof held.runId !== "string" || typeof held.state !== "string") {
     return undefined;
   }
   return {
     sessionId: held.sessionId,
     runId: held.runId,
+    state: held.state,
     ...(typeof held.startedAtMs === "number" ? { startedAtMs: held.startedAtMs } : {}),
-    ...(typeof held.state === "string" ? { state: held.state } : {}),
-    ...(held.progressVersion === 1 ? { progressVersion: 1 as const } : {}),
     ...(parkedOf(held.parked) === undefined ? {} : { parked: parkedOf(held.parked)! }),
   };
 }
 
-/** 有明确非终态才算未结束。缺 `state` 的旧记录按已终态处理。 */
+/** 有明确非终态才算未结束。 */
 export function isUnfinishedRun(held: PersistedRun): boolean {
-  return held.state !== undefined && !isTerminalRunState(held.state);
+  return !isTerminalRunState(held.state);
 }
 
 function asMetadata(held: PersistedRun): Record<string, unknown> {
   return {
     sessionId: held.sessionId,
     runId: held.runId,
+    state: held.state,
     ...(held.startedAtMs === undefined ? {} : { startedAtMs: held.startedAtMs }),
-    ...(held.state === undefined ? {} : { state: held.state }),
-    ...(held.progressVersion === undefined ? {} : { progressVersion: held.progressVersion }),
     ...(held.parked === undefined ? {} : { parked: { pending: held.parked.pending, ...(held.parked.step === undefined ? {} : { step: { ...held.parked.step } }) } }),
   };
 }
@@ -112,7 +110,6 @@ export async function persistRunStart(input: {
         runId: input.runId,
         startedAtMs: input.startedAtMs,
         state: "prepared",
-        progressVersion: 1,
       }),
       secureBody: new TextEncoder().encode(serializeEvents(input.events)),
     }, check);
@@ -147,7 +144,7 @@ export async function persistRunProgress(input: {
     throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "The active Run record is no longer writable; progress was not published.");
   }
   const progress = { kind: RUN_KIND, id, expectedVersion: current.version,
-    metadata: asMetadata({ ...held, state: "running", progressVersion: 1 }),
+    metadata: asMetadata({ ...held, state: "running" }),
     secureBody: new TextEncoder().encode(serializeEvents(input.events)),
   };
   if (input.consumeInjection === undefined) await input.store.commit(progress);
@@ -221,7 +218,6 @@ export async function persistRunTerminal(input: {
         runId: input.runId,
         ...(previous.startedAtMs === undefined ? {} : { startedAtMs: previous.startedAtMs }),
         state: input.state,
-        ...(previous.progressVersion === undefined ? {} : { progressVersion: previous.progressVersion }),
       }),
       secureBody: new TextEncoder().encode(serializeEvents(input.events)),
     });

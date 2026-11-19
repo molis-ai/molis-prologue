@@ -1,4 +1,0 @@
-[[set]]
-identifier = "storage-atomic-batch"
-description = "Explicit generic atomic batch commit and inspection command"
-permissions = ["allow-atomic-batch-v1"]

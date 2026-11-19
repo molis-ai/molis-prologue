@@ -51,7 +51,7 @@ export function createMemoryPurgeCoverage(stores: { readonly memory?: Pick<Memor
     for (const row of page.records) {
       if (row.valid && row.cleared) continue;
       if (!row.valid || row.version !== 1 || row.state !== "active" || !known.has(row.scope)
-        || row.shape < 1 || row.shape > (phase === "memory" ? MEMORY_ROW_SHAPE : CANDIDATE_ROW_SHAPE)) {
+        || row.shape !== (phase === "memory" ? MEMORY_ROW_SHAPE : CANDIDATE_ROW_SHAPE)) {
         issues.push({ code: "STORAGE_RECONCILE_REQUIRED" }); break;
       }
     }

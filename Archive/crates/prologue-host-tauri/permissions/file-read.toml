@@ -1,9 +1,0 @@
-[[set]]
-identifier = "file-read"
-description = "Explicit file-read list/find/grep/readText commands"
-permissions = [
-  "allow-file-find-v1",
-  "allow-file-grep-v1",
-  "allow-file-list-v1",
-  "allow-file-read-text-v1",
-]

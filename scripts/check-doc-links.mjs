@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' }).split('\n')
-  .filter(file => file.endsWith('.md') && !file.startsWith('Archive/') && !file.startsWith('grok/'));
+  .filter(file => file.endsWith('.md') && !file.startsWith('grok/'));
 const broken = [];
 for (const file of files) {
   const text = readFileSync(file, 'utf8').replace(/```[\s\S]*?```/g, '');

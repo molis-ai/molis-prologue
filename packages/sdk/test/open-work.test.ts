@@ -287,7 +287,7 @@ describe("查不到和没有打开的分得开", () => {
       metadata: { sessionId, runId: run.ref.id },
     });
     const report = await runtime.listOpenWork();
-    expect(report.unavailable.filter((item) => item.kind === "run")).toEqual([]);
+    expect(report.unavailable.filter((item) => item.kind === "run")).toHaveLength(1);
     expect(report.items.filter((item) => item.kind === "run")).toEqual([]);
   }, 20_000);
 });

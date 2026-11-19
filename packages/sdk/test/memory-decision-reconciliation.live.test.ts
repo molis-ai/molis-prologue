@@ -300,8 +300,9 @@ describe("候选待定决定的取消对账", () => {
       metadata, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
     const reopened = await ready(first.dir); let writes = 0; const reopenedCommit = reopened.host.storage.commit.bind(reopened.host.storage);
     reopened.host.storage.commit = async (input) => { writes += 1; return reopenedCommit(input); };
+    const expectedCode = variant.endsWith("-shape") ? "REGISTRY_SHAPE_AHEAD" : "MEMORY_NOT_ACCEPTED";
     await expect(isCandidate ? reopened.runtime.memoryCandidates.hydrate([OWNER]) : reopened.runtime.memory.hydrate([OWNER]))
-      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      .rejects.toMatchObject({ code: expectedCode });
     expect(writes).toBe(0);
     expect(await reopened.runtime.store.get({ kind, id: record!.id })).toEqual(corrupted);
   });

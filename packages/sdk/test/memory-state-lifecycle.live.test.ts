@@ -268,7 +268,7 @@ describe("memory disable and explicit recovery", () => {
     const reopened = await ready({ root: first.root });
     await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(replaced);
-    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(9);
+    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(1);
     const resumed = await reopened.runtime.memory.resume(entry.ref, condition(replaced, "resume"));
     expect(resumed).toMatchObject({ version: 7, key: KEY, text: "Use bun" });
     expect(resumed.disabled).toBeUndefined();
@@ -427,15 +427,14 @@ describe("memory disable and explicit recovery", () => {
     }
   });
 
-  it.each(["old-shape-disabled", "old-shape-command", "both-states", "empty-reason", "long-reason", "future-shape"] as const)("rejects %s on disk without rewriting it", async (variant) => {
+  it.each(["both-states", "empty-reason", "long-reason", "future-shape"] as const)("rejects %s on disk without rewriting it", async (variant) => {
     const first = await ready(), entry = await first.runtime.memory.write(input());
     await first.runtime.memory.disable(entry.ref, "decision", condition(entry, "disable"));
     const { record, value } = await persisted(first.runtime);
-    if (variant === "old-shape-command") delete value.disabled;
     if (variant === "both-states") value.paused = { reason: "review", atMs: value.updatedAtMs };
     if (variant === "empty-reason") value.disabled.reason = " ";
     if (variant === "long-reason") value.disabled.reason = "x".repeat(201);
-    const shape = variant.startsWith("old-shape") ? 5 : variant === "future-shape" ? 99 : 6;
+    const shape = variant === "future-shape" ? 99 : 1;
     const written = await first.runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
       metadata: { ...record.metadata, shape }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
     const reopened = await ready({ root: first.root }), commit = reopened.host.storage.commit.bind(reopened.host.storage); let writes = 0;
@@ -443,20 +442,6 @@ describe("memory disable and explicit recovery", () => {
     await expect(reopened.runtime.memory.hydrate([OWNER])).rejects.toMatchObject({ code: variant === "future-shape" ? "REGISTRY_SHAPE_AHEAD" : "MEMORY_NOT_ACCEPTED" });
     expect(writes).toBe(0);
     expect((await reopened.runtime.store.get({ kind: "memories", id: record.id }))?.version).toBe(written.version);
-  });
-
-  it("reads existing shape5 state and writes the first disable as the current shape9", async () => {
-    const first = await ready(), entry = await first.runtime.memory.write(input());
-    const paused = await first.runtime.memory.pause(entry.ref, "review", condition(entry, "pause"));
-    const { record, value } = await persisted(first.runtime);
-    await first.runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
-      metadata: { ...record.metadata, shape: 5 }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
-    const reopened = await ready({ root: first.root });
-    await reopened.runtime.memory.hydrate([OWNER]);
-    expect(await reopened.runtime.memory.get(entry.ref)).toEqual(paused);
-    const disabled = await reopened.runtime.memory.disable(entry.ref, "decision", condition(paused, "disable"));
-    expect(disabled.paused).toBeUndefined();
-    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(9);
   });
 });
 
@@ -468,11 +453,6 @@ describe("explicit expired memory renewal", () => {
     let entry = await first.runtime.memory.write({ ...input(), mode: "reject", key: KEY, expectedVersion: 0, operationId: "create",
       tags: ["original"], meta: { expiresAtMs: now + 1, source: "manual", basis: "explicit", approvedBy: { by: "person" } } });
     if (state !== "active") entry = await first.runtime.memory[state === "paused" ? "pause" : "disable"](entry.ref, "person choice", condition(entry, "state"));
-    if (state === "active") {
-      const { record, value } = await persisted(first.runtime);
-      await first.runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
-        metadata: { ...record.metadata, shape: 7 }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
-    }
     now += 2;
     expect((await first.task.memory.recall({ receiptId: "before-renewal", scopes: [OWNER] })).hits).toEqual([]);
     const expiresAtMs = now + 1000, options = condition(entry, "renew");
@@ -490,7 +470,7 @@ describe("explicit expired memory renewal", () => {
     expect(writes).toBe(0);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(renewed);
     const stored = await persisted(reopened.runtime);
-    expect(stored.record.metadata.shape).toBe(9);
+    expect(stored.record.metadata.shape).toBe(1);
     expect(stored.value.lastOperation).toMatchObject({ id: "renew", kind: "renew", expectedVersion: entry.version });
     now = expiresAtMs;
     await expect(reopened.runtime.memory.renew(entry.ref, expiresAtMs, options)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -824,7 +804,7 @@ describe("explicit expired memory renewal", () => {
     const reopened = await ready({ root: first.root, now: () => now });
     const commit = reopened.host.storage.commit.bind(reopened.host.storage); let writes = 0;
     reopened.host.storage.commit = async request => { writes++; return commit(request); };
-    await expect(reopened.runtime.memory.hydrate([OWNER])).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    await expect(reopened.runtime.memory.hydrate([OWNER])).rejects.toMatchObject({ code: corruption === "old-shape" ? "REGISTRY_SHAPE_AHEAD" : "MEMORY_NOT_ACCEPTED" });
     expect(writes).toBe(0);
   });
 });

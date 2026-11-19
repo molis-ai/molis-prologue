@@ -44,16 +44,14 @@ function scriptedNodeHost(storageRoot: string, turns: readonly (readonly string[
 const isMemoryKind = (kind: string) => [`${APP.appId}~memories`, `${APP.appId}~memory-candidates`].includes(kind);
 
 describe("移除自动晋升（真实 Node Host 和磁盘，脚本化模型协议）", () => {
-  it.each(["extraction", "promotion"] as const)("拒绝旧 %s 配置，不请求模型、不提交磁盘记录", async (legacy) => {
+  it("拒绝无效 promotion 配置，不请求模型、不提交磁盘记录", async () => {
     const { host, probe } = scriptedNodeHost(temp("removed-promo-options-"), []);
     const commit = vi.spyOn(host.storage, "commit");
     const commitBatch = vi.spyOn(host.storage, "commitBatch");
     const decide = vi.fn(() => "promote" as const);
     await expect(createRuntime({
       app: APP, host,
-      ...(legacy === "extraction"
-        ? { config: { memory: { extraction: true } } }
-        : { config: { memory: { extraction: false } }, memoryPromotion: { policy: "old-policy", version: 1, decide } as unknown as import("../src/index.js").MemoryPromotionLatch }),
+      memoryPromotion: { policy: "old-policy", version: 1, decide } as unknown as import("../src/index.js").MemoryPromotionLatch,
     })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
     expect(decide).not.toHaveBeenCalled();
     expect(probe).toEqual({ prepared: 0, executed: 0 });

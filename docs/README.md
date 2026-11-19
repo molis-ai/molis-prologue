@@ -11,4 +11,4 @@
 | 最终结果、主线、完成证据下限、工程边界 | [`../GOAL.md`](../GOAL.md) |
 | 当前这一刀如何实现和验收 | [`slices/`](./slices/) 下标记为 active 的切片 |
 
-旧 roadmap、Item、Work Order、评审和实现说明已移入 [`../Archive/`](../Archive/README.md)，全部为 `RETIRED`，不再是开发入口；其中的旧实现可作行为参考，索引在该目录 README。
+旧 roadmap、Item、Work Order、评审与 `Archive/` 旧实现备份已从工作树移除，历史记录留在 Git 中，不再作为开发入口。

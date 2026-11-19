@@ -25,18 +25,17 @@ export type IdempotentInspection<T> =
   | { readonly state: "completed"; readonly value: T };
 
 interface LedgerEntry {
-  readonly command?: string;
-  readonly key?: string;
+  readonly command: string;
+  readonly key: string;
   readonly fingerprint: string;
-  /** 缺省是旧格式的完成记录；claimed 不得被当成空结果回放。 */
-  readonly state?: "claimed" | "completed";
+  readonly state: "claimed" | "completed";
   readonly outcome?: unknown;
 }
 
 /** 只核读者要比的那一项。`outcome` 是什么都行——结果是 `undefined` 时落盘就没有这个字段。 */
 const isLedgerEntry = (value: unknown): value is LedgerEntry =>
-  isPlainRecord(value) && typeof value.fingerprint === "string" &&
-  (value.state === undefined || value.state === "claimed" || value.state === "completed");
+  isPlainRecord(value) && typeof value.command === "string" && typeof value.key === "string" &&
+  typeof value.fingerprint === "string" && (value.state === "claimed" || value.state === "completed");
 
 function completedOutcome(entry: LedgerEntry): unknown {
   if (entry.state === "claimed") {
@@ -57,21 +56,12 @@ async function readEntry(store: ScopedStorage, input: { readonly command: string
   readonly entry: LedgerEntry | undefined;
 }> {
   const held = await store.get({ kind: LEDGER_KIND, id: entryId(input.command, input.key) });
-  if (held !== undefined && !held.tombstoned) {
-    const entry = decodeMetadata(held, isLedgerEntry, "idempotency ledger");
-    if (entry.command !== input.command || entry.key !== input.key) {
-      throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "This stored command identity cannot be verified; nothing was replayed or dispatched.");
-    }
-    return { held, entry };
+  if (held === undefined || held.tombstoned) {
+    return { held, entry: undefined };
   }
-  const legacy = await store.get({ kind: LEDGER_KIND, id: `${input.command}.${input.key}` });
-  if (legacy === undefined || legacy.tombstoned) return { held, entry: undefined };
-  const entry = decodeMetadata(legacy, isLedgerEntry, "idempotency ledger");
-  if (entry.command !== undefined || entry.key !== undefined) {
-    return { held, entry: entry.command === input.command && entry.key === input.key ? entry : undefined };
-  }
-  if (input.command.includes(".") || input.key.includes(".")) {
-    throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A legacy command address is ambiguous; its owner must be reconciled before it can be replayed.");
+  const entry = decodeMetadata(held, isLedgerEntry, "idempotency ledger");
+  if (entry.command !== input.command || entry.key !== input.key) {
+    throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "This stored command identity cannot be verified; nothing was replayed or dispatched.");
   }
   return { held, entry };
 }

@@ -58,22 +58,20 @@ function old(id = "old", meta: MemoryMeta = {}, state: Record<string, unknown> =
 async function seedOld(runtime: Runtime, rows: ReturnType<typeof old>[]) {
   for (const row of rows) {
     await runtime.store.commit({ kind: "memories", id: "owner.app-" + APP.appId + "." + row.id + ".v1", expectedVersion: 0,
-      metadata: { scope: "owner.app-" + APP.appId, rowId: row.id, version: 1, state: "active", shape: 2 },
+      metadata: { scope: "owner.app-" + APP.appId, rowId: row.id, version: 1, state: "active", shape: 1 },
       secureBody: new TextEncoder().encode(JSON.stringify(row)) });
   }
 }
 async function adopted(rows: ReturnType<typeof old>[] = [old()], options: Options = {}) {
   const first = await ready(options);
   await seedOld(first.runtime, rows);
-  const result = await first.runtime.bindMemory(MANAGER).adoptStorage({ ...SCOPE, kind: "memory", classify: () => undefined });
-  expect(result).toMatchObject({ outcome: "completed", exhausted: true, issues: [] });
   await first.runtime.shutdown();
   return ready({ ...options, root: first.root });
 }
 const ref = (id = "old") => ({ kind: "memory" as const, id, revision: 1 });
 const query = (filter?: MemoryRecallFilter) => ({ receiptId: "recall-old", scopes: [SCOPE], readMode: "task" as const, ...(filter === undefined ? {} : { filter }) });
 
-it("adopts without defaults, reopens and uses the original formal metadata through bounded recall and Context", async () => {
+it("reads unclassified formal metadata through bounded recall and Context without inventing defaults", async () => {
   const a = await adopted();
   for (const readMode of ["task", "explicit"] as const) {
     const entry = await a.reader.get(ref(), { readMode });
@@ -84,7 +82,7 @@ it("adopts without defaults, reopens and uses the original formal metadata throu
     expect(await a.reader.toContextItems(result, 500)).toMatchObject([{ ref: ref(), text: TEXT, version: 3 }]);
   }
   const row = await a.runtime.store.get({ kind: "memories", id: "owner.app-" + APP.appId + ".old.v1" });
-  expect(row?.metadata.shape).toBe(9);
+  expect(row?.metadata.shape).toBe(1);
   const value = JSON.parse(new TextDecoder().decode(await a.runtime.store.readSecure({ kind: "memories", id: row!.id })));
   expect(value).toEqual(old());
 });
@@ -129,20 +127,6 @@ it("keeps raw expiry, appliesWhen, source, namespace and inactive-state boundari
   const scoped = a.runtime.bindMemory({ ...READER, facts: { plugins: ["coding-plugin"], objectKinds: ["document"], goals: ["goal-1"] } }).memory;
   expect(await scoped.get(ref("applicable"))).toBeDefined();
   await expect(a.reader.recall({ ...query(), scopes: [{ scope: "user", owner: "bob" }] })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-});
-
-it("rejects adoption of an unclassified entry bound to a missing Session before rewriting its old record", async () => {
-  const a = await ready(), row = old("session", { sessionRef: { kind: "session", id: "missing", revision: 1 } });
-  await seedOld(a.runtime, [row]);
-  const key = { kind: "memories", id: "owner.app-" + APP.appId + ".session.v1" };
-  const before = await a.runtime.store.get(key), commit = a.host.storage.commit.bind(a.host.storage);
-  let writes = 0;
-  a.host.storage.commit = async input => { writes++; return commit(input); };
-  await expect(a.runtime.bindMemory(MANAGER).adoptStorage({ ...SCOPE, kind: "memory", classify: () => undefined }))
-    .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-  expect(writes).toBe(0);
-  expect(await a.runtime.store.get(key)).toEqual(before);
-  expect(JSON.parse(new TextDecoder().decode(await a.runtime.store.readSecure(key)))).toEqual(row);
 });
 
 it.each(["expiry", "grant"])("final %s change during asynchronous permission still rejects old body", async (reason) => {

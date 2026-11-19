@@ -104,7 +104,7 @@ const payloads = {
   "agent-control": fields({ state: oneOf("running", "pausing", "paused", "sleeping") }, { untilMs: number }),
   "model-response-repair": fields({ reason: oneOf("tool-not-declared", "output-truncated", "stop-held", "input-unacknowledged") }),
   "tools-found": fields({ names: strings }),
-  "run-recovered": fields({ atMs: number, transcript: oneOf("opening-only", "durable-prefix"),
+  "run-recovered": fields({ atMs: number, transcript: oneOf("durable-prefix"),
     operations: list(fields({ effect_id: text, kind: text, summary: text, outcome: oneOf("completed", "failed", "not-dispatched", "unknown") })),
   }, { questions: list(fields({ ref: ref("pending"), kind: text, prompt: text }, { answered: oneOf(true) })) }),
   "compaction-started": fields({}),

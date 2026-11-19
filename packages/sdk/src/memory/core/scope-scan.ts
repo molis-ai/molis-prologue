@@ -13,11 +13,10 @@ export interface MemoryScopeScanInput {
   readonly signal?: AbortSignal;
 }
 const invalid = (): never => { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory scope scan request is invalid."); };
-export function normalizeMemoryScan(request: MemoryScopeScanInput, access: MemoryAccess, operation: "adopt" | "cleanup" | "purge-preview") {
+export function normalizeMemoryScan(request: MemoryScopeScanInput, access: MemoryAccess) {
   access.assertManagement();
-  const online = operation === "purge-preview";
-  const input = snapshotMemoryContent(memoryDataFields(request, online ? 7 : 6), access.contentLimits, { signal: true });
-  if (Object.keys(input).some((key) => !["kind", "scope", "owner", "limit", "cursor", "signal", ...(online ? ["sessionRef"] : [])].includes(key))
+  const input = snapshotMemoryContent(memoryDataFields(request, 7), access.contentLimits, { signal: true });
+  if (Object.keys(input).some((key) => !["kind", "scope", "owner", "limit", "cursor", "signal", "sessionRef"].includes(key))
     || !["memory", "memory-candidate"].includes(input.kind) || !["user", "app", "project", "session", "character"].includes(input.scope)
     || typeof input.owner !== "string" || !input.owner.trim()) invalid();
   const selected = (input as MemoryScopeScanInput & { sessionRef?: ExactRef<"session"> }).sessionRef;
@@ -25,9 +24,8 @@ export function normalizeMemoryScan(request: MemoryScopeScanInput, access: Memor
   if (selected !== undefined && Object.keys(selected).some(key => !["kind", "id", "revision"].includes(key))) invalid();
   const limit = input.limit ?? access.management.limits.maxPageItems;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > access.management.limits.maxPageItems) invalid();
-  // Existing adoption cursors keep their identity; cleanup cursors cannot be replayed as adoption.
   const query = stableStringify({ kind: input.kind, scope: input.scope, owner: input.owner, binding: access.management.binding,
-    ...(operation === "adopt" ? {} : { operation, ...(online ? { version: 2, ...(sessionRef === undefined ? {} : { sessionRef }) } : {}) }) });
+    operation: "purge-preview", version: 2, ...(sessionRef === undefined ? {} : { sessionRef }) });
   let cursor: string | undefined;
   if (input.cursor !== undefined) {
     let token: { query: string; cursor: string };

@@ -54,10 +54,10 @@ it.each([401, 429, 503])("HTTP %i survives a real Node Session restart without a
   }
 });
 
-it("older error ledgers without HTTP status remain readable", () => {
-  const events = deserializeEvents(JSON.stringify([{ type: "failed", error: {
+it("error ledgers without HTTP status remain readable", () => {
+  const events = deserializeEvents(JSON.stringify({ formatVersion: 2, events: [{ type: "failed", error: {
     __error: true, name: "PrologueError", message: "safe failure", code: "MODEL_HTTP_ERROR", safeMessage: "safe failure",
-  } }]));
+  } }] }));
   const event = events[0];
   expect(event?.type).toBe("failed");
   if (event?.type !== "failed") throw new Error("Missing failure");
@@ -72,10 +72,12 @@ it("error projection keeps only safe integer HTTP statuses and no arbitrary prop
       status, response: "private-provider-response" });
     const encoded = serializeEvents([{ type: "failed", error } as ModelEvent]);
     expect(encoded).not.toContain("private-provider-response");
-    const decoded = JSON.parse(encoded) as { error: { status?: unknown } }[];
-    expect(decoded[0]!.error.status).toBe(status === 400 || status === 599 ? status : undefined);
-    // A malformed status in a legacy/input ledger is not promoted to a safe error field either.
-    const restored = deserializeEvents(JSON.stringify([{ type: "failed", error: { __error: true, name: "Error", message: "safe", status } }]))[0];
+    const decoded = JSON.parse(encoded) as { formatVersion: number; events: { error: { status?: unknown } }[] };
+    expect(decoded.events[0]!.error.status).toBe(status === 400 || status === 599 ? status : undefined);
+    // A malformed status in a stored ledger is not promoted to a safe error field either.
+    const restored = deserializeEvents(JSON.stringify({ formatVersion: 2, events: [{ type: "failed", error: {
+      __error: true, name: "PrologueError", message: "safe", code: "MODEL_HTTP_ERROR", safeMessage: "safe", status,
+    } }] }))[0];
     if (restored?.type !== "failed") throw new Error("Missing failure");
     expect(restored.error.status).toBe(status === 400 || status === 599 ? status : undefined);
   }

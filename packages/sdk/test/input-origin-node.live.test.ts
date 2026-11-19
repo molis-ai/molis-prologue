@@ -178,8 +178,8 @@ describe("original input identity and Host time (real Node + HTTP)", () => {
     if (!inputKey) throw new Error("No input-owner commit observed");
     const row = (await first.host.storage.get(inputKey))!;
     const body = JSON.parse(new TextDecoder().decode(await first.host.storage.readSecure(inputKey)));
-    delete body.records[0].acceptedAtMs;
-    if (returned) body.records[0].from = { run: "old-carried-run", applied: true, endedBy: { state: "cancelled" } };
+    delete body.inputRecords[0].acceptedAtMs;
+    if (returned) body.inputRecords[0].from = { run: "old-carried-run", applied: true, endedBy: { state: "cancelled" } };
     await first.host.storage.commit({ ...inputKey, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
     rig.clock(2000); const second = await rig.open(); const reopened = (await second.runtime.sessions.open(session.ref))!;
     expect((await reopened.inputQueue()).queued[0]!.acceptedAtMs).toBe(returned ? undefined : 1000);

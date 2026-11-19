@@ -138,7 +138,7 @@ export class MemoryMutations {
       }
       return true;
     };
-    const found = await this.records.reread(ref, command.kind === "remove" || command.kind === "purge");
+    const found = await this.records.reread(ref);
     if (found === undefined) throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
     const action = command.kind === "remove" || command.kind === "purge" ? "delete" : this.action;
     const deactivating = command.kind === "pause" || command.kind === "disable";

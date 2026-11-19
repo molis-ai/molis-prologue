@@ -21,9 +21,8 @@ export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
         assertMemoryPurge(options);
         const selected = await prepareSessionPurge(access, records.input.store, ref, options);
         if (selected.cleared) return { status: "already-absent" } as const;
-        // Old scoped callers retain their original absence semantics.
-        const current = options.identity === undefined ? await records.reread(ref, true)
-          : (await records.readScoped(ref, options.identity, { deleting: true, ...(options.signal === undefined ? {} : { signal: options.signal }) })).held;
+        const current = options.identity === undefined ? await records.reread(ref)
+          : (await records.readScoped(ref, options.identity, options.signal === undefined ? {} : { signal: options.signal })).held;
         selected.assertCurrent();
         if (current === undefined) {
           if (options.selection !== undefined) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The selected original is no longer inspectable.");

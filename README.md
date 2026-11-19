@@ -9,7 +9,6 @@ Prologue 是可独立嵌入 App 的无 UI AI Client / Agent Runtime SDK。
 - `packages/sdk`：唯一 npm 包。已实现 `kernel`、`host`、`composition`、`session`、`model`、`agent`、`tool`、`testing` 八个模块；其余模块由切片带进来，不预建空壳。
 - `crates/prologue-host-contract`、`crates/prologue-host-tauri`：Host 线协议与桌面 Host。
 - 已跑通：两种协议的真实流式模型调用（S1）、授权根内的只读 Agent 工具循环（S2，真实 Host + 真实磁盘 + 真实 Provider）。
-- 旧实现在 [`Archive/`](./Archive/README.md)，全部 `RETIRED`，只作参考，不整树迁回。
 
 当前阶段和开发顺序只看 [`GOAL.md`](./GOAL.md)。
 

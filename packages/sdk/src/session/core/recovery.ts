@@ -112,13 +112,11 @@ export async function closeInterruptedRun(input: {
   if (input.operations.some(operation => operation.outcome === "unknown")) {
     throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "An operation still has an unknown outcome; the run was not closed.");
   }
-  const transcript = held.progressVersion === 1 ? "durable-prefix" : "opening-only";
   const questions = (input.questions ?? []).map(question => question.ref.id === input.answered?.pending ? { ...question, answered: true as const } : question);
   const events: ModelEvent[] = [...opening,
-    { type: "run-recovered", atMs: input.atMs, transcript, operations: input.operations, questions },
-    { type: "failed", error: createPrologueError("RUN_INTERRUPTED", transcript === "durable-prefix"
-      ? "This run was interrupted. Its persisted event prefix and verified operation outcomes were preserved; an unreported tail or usage may still be missing. No operation was replayed."
-      : "This run was interrupted. Only its opening and independently verified operation outcomes were recovered; streaming output and usage are incomplete. No operation was replayed.") },
+    { type: "run-recovered", atMs: input.atMs, transcript: "durable-prefix", operations: input.operations, questions },
+    { type: "failed", error: createPrologueError("RUN_INTERRUPTED",
+      "This run was interrupted. Its persisted event prefix and verified operation outcomes were preserved; an unreported tail or usage may still be missing. No operation was replayed.") },
   ];
   const metadata = decodeMetadata(session, isPersisted, "session");
   const runs = [...(metadata.runs ?? [])];

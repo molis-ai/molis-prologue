@@ -597,14 +597,7 @@ describe("Memory", () => {
   });
 });
 
-describe("旧提炼入口不再装配", () => {
-  it("公开 Runtime 拒绝旧自动提炼请求", async () => {
-    await expect(createRuntime({
-      app: { appId: "workstation.test", appVersion: "1.0.0" },
-      host: createMemoryHost(), config: { memory: { extraction: true } },
-    })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
-  });
-
+describe("记忆候选箱权限边界", () => {
   it("默认 Runtime 不再暴露内存 inbox；无 authority 的持久候选也不能读", async () => {
     const runtime = await createRuntime({
       app: { appId: "workstation.test", appVersion: "1.0.0" }, host: createMemoryHost(),

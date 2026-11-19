@@ -134,29 +134,11 @@ describe("可信来源候选的条件创建与决定", () => {
     expect(reopened.commits()).toBe(1);
   });
 
-  it("旧 shape 2 无来源候选仍可管理并沿原地址人工接受，不伪造来源", async () => {
-    const owner = { scope: "project" as const, owner: "old" }, setup = await ready({ owners: [owner], sources: "none" });
-    const id = "legacy-candidate";
-    const row = { id, version: 1, ...owner, text: "Legacy preference", origin: "legacy conversation", tags: [], state: "pending",
-      createdAtMs: 1000, meta: { kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } } };
-    await setup.runtime.store.commit({ kind: "memory-candidates", id: `owner.project-old.${id}.v1`, expectedVersion: 0,
-      metadata: { scope: "owner.project-old", rowId: id, version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
-    await setup.runtime.memoryCandidates.hydrate([owner]);
-    const ref = (await setup.runtime.memoryCandidates.list(owner))[0]!.ref;
-    expect((await setup.runtime.memoryCandidates.get(ref))?.sources).toBeUndefined();
-    const entry = await setup.runtime.memoryCandidates.accept(ref, DECIDE);
-    expect(entry.ref.id).toBe("once.project.3.old.candidate.legacy-candidate");
-    const reopened = await ready({ dir: setup.dir, owners: [owner], sources: "none" });
-    await reopened.runtime.memoryCandidates.hydrate([owner]);
-    expect((await reopened.runtime.memoryCandidates.accept(ref, DECIDE)).ref).toEqual(entry.ref);
-    expect((await reopened.runtime.memoryCandidates.get(ref))?.sources).toBeUndefined();
-  });
-
-  it.each(["old-shape", "missing-identity", "missing-sources", "different-source-event", "different-source-version"])("%s 不得把带来源候选伪装成旧人工候选", async (corruption) => {
+  it.each(["unknown-shape", "missing-identity", "missing-sources", "different-source-event", "different-source-version"])("%s 不得把带来源候选伪装成人工候选", async (corruption) => {
     const setup = await ready(), candidate = await setup.runtime.memoryCandidates.propose(INPUT, CREATE);
     const stored = (await setup.runtime.store.list({ kind: "memory-candidates" })).records[0]!;
     let secureBody = await setup.runtime.store.readSecure({ kind: "memory-candidates", id: stored.id });
-    if (corruption !== "old-shape") {
+    if (corruption !== "unknown-shape") {
       const raw = JSON.parse(new TextDecoder().decode(secureBody)) as Record<string, unknown> & { sources?: MemorySourceIdentity[] };
       if (corruption === "missing-identity") { delete raw.creation; delete raw.sources; }
       else if (corruption === "missing-sources") delete raw.sources;
@@ -164,13 +146,14 @@ describe("可信来源候选的条件创建与决定", () => {
       secureBody = new TextEncoder().encode(JSON.stringify(raw));
     }
     await setup.runtime.store.commit({ kind: "memory-candidates", id: stored.id, expectedVersion: stored.version,
-      metadata: { ...stored.metadata, ...(corruption === "old-shape" ? { shape: 2 } : {}) }, secureBody });
+      metadata: { ...stored.metadata, ...(corruption === "unknown-shape" ? { shape: 2 } : {}) }, secureBody });
     const committed = setup.commits();
-    await expect(setup.runtime.memoryCandidates.get(candidate.ref)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    await expect(setup.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    const expectedCode = corruption === "unknown-shape" ? "REGISTRY_SHAPE_AHEAD" : "MEMORY_NOT_ACCEPTED";
+    await expect(setup.runtime.memoryCandidates.get(candidate.ref)).rejects.toMatchObject({ code: expectedCode });
+    await expect(setup.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).rejects.toMatchObject({ code: expectedCode });
     expect(setup.commits()).toBe(committed);
     const reopened = await ready({ dir: setup.dir });
-    await expect(reopened.runtime.memoryCandidates.hydrate([OWNER])).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    await expect(reopened.runtime.memoryCandidates.hydrate([OWNER])).rejects.toMatchObject({ code: expectedCode });
     expect(reopened.commits()).toBe(0);
     expect(await setup.runtime.memory.list(OWNER)).toEqual([]);
   });
