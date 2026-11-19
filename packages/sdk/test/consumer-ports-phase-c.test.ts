@@ -116,6 +116,28 @@ describe("Port 1a: StorageGuard on ScopedStorage / createRuntime", () => {
 
     await expect(runtime.sessions.create()).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
   });
+
+  it("supports synchronous storageGuard.beforeWrite fast-path and optional onWriteStart cleanup", async () => {
+    const store = makeTempDir("phase-c-sync-guard-");
+    const fenced: string[] = [];
+    const storageGuard: StorageGuard = {
+      onWriteStart() {
+        return undefined;
+      },
+      beforeWrite(ctx) {
+        return () => {
+          fenced.push(`${ctx.operation}:${ctx.entries.map((entry) => entry.kind).join(",")}`);
+        };
+      },
+    };
+    const host = createNodeHost({ storageRoot: store });
+    const runtime = await createRuntime({ app: APP, host, storageGuard });
+    runtimes.push(runtime);
+
+    const session = await runtime.sessions.create();
+    expect(session.ref.id.length).toBeGreaterThan(0);
+    expect(fenced.some((entry) => entry.includes("sessions"))).toBe(true);
+  });
 });
 
 describe("Port 1b: beforeCommandDispatch on NodeHost", () => {
@@ -303,6 +325,121 @@ describe("Port 1c: McpRequestGuard on HTTP and stdio MCP transports", () => {
       await session.close();
     }
   }, 30_000);
+
+  it("HTTP: fires onDispatched while a slow request is still in flight (before response arrives)", async () => {
+    const store = makeTempDir("phase-c-mcph-inflight-");
+    const host = createNodeHost({ storageRoot: store });
+    const runtime = await createRuntime({ app: APP, host, network: { mcp: true, loopback: true } });
+    runtimes.push(runtime);
+    const port: McpHttpPort = {
+      prepareModelNetwork: (req) => host.prepareModelNetwork(req),
+      executeModelNetwork: (req) => host.executeModelNetwork(req),
+      cancelModelNetwork: (handle) => host.cancelModelNetwork(handle),
+      inspectModelNetwork: (handle) => host.inspectModelNetwork(handle),
+    };
+    const started = await startMcpHttpServer({ slowMs: 300 });
+    servers.push(started.server);
+
+    let markDispatched: (() => void) | undefined;
+    const dispatchedWhileInFlight = new Promise<void>((resolve) => {
+      markDispatched = resolve;
+    });
+    let dispatchedCount = 0;
+    let settled = false;
+    let observedBeforeSettled = false;
+
+    const guard: McpRequestGuard = {
+      authorizeRequest(req) {
+        if (req.method !== "tools/call") return undefined;
+        return {
+          onDispatched() {
+            dispatchedCount += 1;
+            observedBeforeSettled = !settled;
+            markDispatched?.();
+          },
+        };
+      },
+    };
+
+    const session = await openMcpHttp({
+      port,
+      spec: { endpoint: `http://127.0.0.1:${started.port}/mcp`, guard },
+      clientName: "phase-c-inflight-test",
+    });
+    try {
+      const pending = session
+        .request((id) => ({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name: "slow", arguments: { text: "wait" } },
+        }))
+        .finally(() => {
+          settled = true;
+        });
+      await dispatchedWhileInFlight;
+      expect(observedBeforeSettled).toBe(true);
+      expect(dispatchedCount).toBe(1);
+      await pending;
+      expect(dispatchedCount).toBe(1);
+    } finally {
+      await session.close();
+    }
+  }, 30_000);
+
+  it("NodeHost network: does not invoke beforeNetworkDispatch or leak unhandled rejection when cancelled during DNS resolution", async () => {
+    const store = makeTempDir("phase-c-net-cancel-");
+    let resolveCount = 0;
+    let releaseDns: (() => void) | undefined;
+    let dnsEntered: (() => void) | undefined;
+    const dnsReady = new Promise<void>((resolve) => {
+      dnsEntered = resolve;
+    });
+    let dispatchGuardCalls = 0;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const host = createNodeHost({
+        storageRoot: store,
+        async resolveHost() {
+          resolveCount += 1;
+          if (resolveCount === 1) return ["93.184.216.34"];
+          dnsEntered?.();
+          await new Promise<void>((resolve) => {
+            releaseDns = resolve;
+          });
+          return ["93.184.216.34"];
+        },
+        async beforeNetworkDispatch() {
+          dispatchGuardCalls += 1;
+          throw createPrologueError("POLICY_DENIED", "Should never be invoked after abort.");
+        },
+      });
+      await host.allowNetwork({ model: true });
+      const cred = await host.writeCredential({ label: "c", secret: { plaintext: new TextEncoder().encode("sk-test-secret") } });
+      const handle = await host.prepareModelNetwork({
+        channel: "model",
+        endpoint: "https://api.example.com/v1/messages",
+        credentialRef: cred.ref,
+        authScheme: "bearer",
+        body: new TextEncoder().encode("{}"),
+        timeoutMs: 5_000,
+      });
+      const executing = host.executeModelNetwork({ handle, onFrame: () => undefined });
+      await dnsReady;
+      await host.cancelModelNetwork(handle);
+      releaseDns?.();
+      expect(await executing).toBe("cancelled");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(dispatchGuardCalls).toBe(0);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  }, 15_000);
 
   it("stdio: gates tools/call with structured metadata, emits onDispatched, and surfaces EFFECT_RECONCILE_REQUIRED without killing the shared pipe", async () => {
     const project = makeTempDir("phase-c-mcps-proj-");

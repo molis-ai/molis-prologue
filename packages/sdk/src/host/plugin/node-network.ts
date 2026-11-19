@@ -282,8 +282,9 @@ function dispatchDenied(error: unknown): PrologueError {
   return createPrologueError("EFFECT_NOT_AUTHORIZED", `The App refused this network dispatch before sending: ${mapped.safeMessage}`);
 }
 
-async function awaitDispatchGuard<T>(work: T | Promise<T>, signal: AbortSignal): Promise<T> {
+async function awaitDispatchGuard<T>(run: () => T | Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
+  const work = run();
   let abort: (() => void) | undefined;
   let result: T;
   try { result = await Promise.race([work, new Promise<never>((_resolve, reject) => { abort = () => reject(signal.reason); signal.addEventListener("abort", abort, { once: true }); })]); }
@@ -297,8 +298,8 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
   beforeDispatch: Parameters<ModelNetworkPort["executeModelNetwork"]>[0]["beforeDispatch"], signal: AbortSignal): Promise<() => void> {
   let appFence: void | (() => void);
   try {
-    appFence = options.beforeNetworkDispatch === undefined ? undefined : await awaitDispatchGuard(options.beforeNetworkDispatch(), signal);
-    if (channel === "model" && options.beforeModelDispatch) await awaitDispatchGuard(options.beforeModelDispatch(), signal);
+    appFence = options.beforeNetworkDispatch === undefined ? undefined : await awaitDispatchGuard(() => options.beforeNetworkDispatch!(), signal);
+    if (channel === "model" && options.beforeModelDispatch) await awaitDispatchGuard(() => options.beforeModelDispatch!(), signal);
   } catch (error) {
     // Cancellation/deadline retain their meaning; only an App refusal maps to authorization denied.
     if (signal.aborted) throw error;
@@ -306,7 +307,7 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
   }
   signal.throwIfAborted();
   if (appFence !== undefined && typeof appFence !== "function") throw createPrologueError("HOST_RESPONSE_INVALID", "The App dispatch check returned an invalid fence.");
-  const assertCurrent = beforeDispatch === undefined ? undefined : await awaitDispatchGuard(beforeDispatch(), signal);
+  const assertCurrent = beforeDispatch === undefined ? undefined : await awaitDispatchGuard(() => beforeDispatch(), signal);
   if (beforeDispatch !== undefined && typeof assertCurrent !== "function") throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch authorization did not return a fence.");
   return () => {
     signal.throwIfAborted();

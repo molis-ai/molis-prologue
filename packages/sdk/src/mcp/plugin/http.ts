@@ -103,6 +103,7 @@ interface HttpGuardTracker {
 function createHttpGuardTracker(
   lease: McpRequestGuardLease | undefined,
   rpcMethod: string,
+  inspectDispatched: () => Promise<boolean>,
   onResultUnauthorized: (error: ReturnType<typeof unknownMcpResult>) => void,
 ): HttpGuardTracker {
   let reported = false;
@@ -111,10 +112,18 @@ function createHttpGuardTracker(
     reported = true;
     lease?.onDispatched?.();
   };
+  const observeDispatch = (): void => {
+    if (reported || lease?.onDispatched === undefined) return;
+    void inspectDispatched().then((sent) => { if (sent) noteDispatched(); }, () => undefined);
+  };
   return {
-    beforeDispatch: lease?.assertCurrent === undefined
+    beforeDispatch: lease?.assertCurrent === undefined && lease?.onDispatched === undefined
       ? undefined
-      : async () => () => invokeMcpSyncCheck(lease.assertCurrent),
+      : async () => () => {
+          invokeMcpSyncCheck(lease.assertCurrent);
+          // Host marks `dispatched` synchronously immediately after the `beforeSend` fence.
+          if (!reported && lease.onDispatched !== undefined) queueMicrotask(observeDispatch);
+        },
     checkResult(): boolean {
       if (lease?.assertResultCurrent === undefined) return true;
       try {
@@ -480,7 +489,7 @@ export async function openMcpHttp(input: {
           ...(sessionId === undefined ? {} : { sessionId }),
           ...(inputPost.tool === undefined ? {} : { tool: inputPost.tool }),
         });
-        guardTracker = createHttpGuardTracker(lease, inputPost.rpcMethod, (error) => { finish({ ok: false, error }); void stopHostStream(); });
+        guardTracker = createHttpGuardTracker(lease, inputPost.rpcMethod, async () => handle !== undefined && (await input.port.inspectModelNetwork(handle).catch(() => undefined))?.dispatched === true, (error) => { finish({ ok: false, error }); void stopHostStream(); });
         if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) { await abortThis(); return; }
         handle = await prepare(inputPost.body, inputPost.method ?? "POST");
         inflight.set(handle.id, handle);

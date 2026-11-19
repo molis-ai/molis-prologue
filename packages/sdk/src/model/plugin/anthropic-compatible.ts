@@ -308,30 +308,15 @@ function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
   return messages.map((message) => ({ kind: "text", role: message.role, text: message.text }));
 }
 
-function asAnthropicBlocks(content: unknown): unknown[] {
-  if (Array.isArray(content)) return content;
-  if (typeof content === "string") return content.length > 0 ? [{ type: "text", text: content }] : [];
-  return [];
-}
-
-function pushAnthropicMessage(out: { role: string; content: unknown }[], role: string, content: unknown): void {
-  const prev = out[out.length - 1];
-  if (role === "user" && prev !== undefined && prev.role === "user") {
-    prev.content = [...asAnthropicBlocks(prev.content), ...asAnthropicBlocks(content)];
-    return;
-  }
-  out.push({ role, content });
-}
-
 function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
-  const out: { role: string; content: unknown }[] = [];
+  const out: unknown[] = [];
   let pendingResults: unknown[] = [];
 
   function flushResults(): void {
     if (pendingResults.length < 1) {
       return;
     }
-    pushAnthropicMessage(out, "user", pendingResults);
+    out.push({ role: "user", content: pendingResults });
     pendingResults = [];
   }
 
@@ -341,13 +326,16 @@ function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
         continue;
       }
       flushResults();
-      pushAnthropicMessage(out, message.role, message.text);
+      out.push({ role: message.role, content: message.text });
       continue;
     }
     if (message.kind === "assistant-tools") {
       flushResults();
       if (message.native !== undefined && message.native.length > 0) {
-        pushAnthropicMessage(out, "assistant", message.native.map(nativeBlockToAnthropic));
+        out.push({
+          role: "assistant",
+          content: message.native.map(nativeBlockToAnthropic),
+        });
         continue;
       }
       const content: unknown[] = [];
@@ -357,7 +345,7 @@ function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
       for (const call of message.calls) {
         content.push({ type: "tool_use", id: call.id, name: call.name, input: call.input });
       }
-      pushAnthropicMessage(out, "assistant", content);
+      out.push({ role: "assistant", content });
       continue;
     }
     pendingResults.push({

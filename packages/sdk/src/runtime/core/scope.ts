@@ -186,17 +186,35 @@ export class ScopedStorage extends ScopedStorageView {
       entries: Object.freeze(entries.map((entry) => Object.freeze({ kind: entry.kind, id: entry.id }))),
     });
     const onSettled = guard.onWriteStart?.(context);
+    const finish = (work: Promise<T>): Promise<T> =>
+      onSettled === undefined ? work : work.finally(() => onSettled());
+    if (guard.beforeWrite === undefined) {
+      try { return finish(dispatch()); }
+      catch (error) { onSettled?.(); return Promise.reject(error); }
+    }
+    let checked: void | (() => void) | Promise<void | (() => void)>;
+    try { checked = guard.beforeWrite(context); }
+    catch (error) { onSettled?.(); return Promise.reject(error); }
+    const isThenable = checked !== null && checked !== undefined
+      && (typeof checked === "object" || typeof checked === "function")
+      && "then" in checked && typeof (checked as PromiseLike<unknown>).then === "function";
+    if (!isThenable) {
+      try {
+        this.assertOpen();
+        const fence = typeof checked === "function" ? () => invokeSyncFence(checked as () => void) : undefined;
+        fence?.();
+        return finish(dispatch(fence));
+      } catch (error) {
+        onSettled?.();
+        return Promise.reject(error);
+      }
+    }
     return (async () => {
       try {
-        let fence: (() => void) | undefined;
-        if (guard.beforeWrite !== undefined) {
-          const checked = await guard.beforeWrite(context);
-          this.assertOpen();
-          if (typeof checked === "function") {
-            fence = () => invokeSyncFence(checked);
-            fence();
-          }
-        }
+        const resolved = await checked;
+        this.assertOpen();
+        const fence = typeof resolved === "function" ? () => invokeSyncFence(resolved) : undefined;
+        fence?.();
         return await dispatch(fence);
       } finally {
         onSettled?.();
