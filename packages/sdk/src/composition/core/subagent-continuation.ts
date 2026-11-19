@@ -1,5 +1,5 @@
 import type { PolicySnapshot } from "../../effect-policy/core/index.js";
-import { freezeQueuedChoice } from "./agent-run-inputs.js";
+import { freezeQueuedChoice } from "../../agent/core/index.js";
 import { childControls } from "./subagent-completion.js";
 /**
  * **继续一个结束的子代理：同一子任务的新尝试。**
@@ -12,7 +12,7 @@ import type { AgentControl, AgentStartInput } from "../../agent/core/index.js";
 import type { StartRunInput } from "../../model/core/index.js";
 import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { assertReportIsBounded, type SubagentEnvelope, type SubagentHandle, type SubagentRegistry, type SubagentReport } from "../../orchestration/core/index.js";
-import { subagentReportStateFromEvent, type ChildStartBarrier } from "./subagent-recovery.js";
+import { subagentReportStateFromEvent, type ChildStartBarrier } from "../../orchestration/core/index.js";
 import type { Run, SessionOpeningReader } from "../../session/core/index.js";
 import { assertSubagentAuthority, requireSubagentTarget, type SubagentTarget } from "../../orchestration/core/index.js";
 import { claimUnusedWorkspaceRoot } from "../../workspace/core/index.js";

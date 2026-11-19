@@ -11,9 +11,12 @@ export {
   type McpTransport,
 } from "./connection.js";
 export {
+  authorizeMcpRequest,
   cancelledBeforeSend,
   combineMcpSignals,
   createMcpLifecycle,
+  extractMcpToolCall,
+  invokeMcpSyncCheck,
   mcpControlAborted,
   unknownMcpResult,
   whenMcpAborted,
@@ -21,7 +24,10 @@ export {
   type McpConnectAttempt,
   type McpLifecycle,
   type McpLiveSession,
+  type McpOutboundRequest,
   type McpRequestControl,
+  type McpRequestGuard,
+  type McpRequestGuardLease,
 } from "./lifecycle.js";
 export {
   assertShapeUnchanged,

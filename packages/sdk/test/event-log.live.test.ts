@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import { createEventLog, MAX_SUBSCRIBER_BUFFER, type PrologueError } from "../src/index.js";
+import { MAX_SUBSCRIBER_BUFFER, type PrologueError } from "../src/index.js";
+import { createEventLog } from "../src/experimental.js";
 
 let store: string;
 beforeEach(() => {

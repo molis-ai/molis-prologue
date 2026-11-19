@@ -1,15 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createRuntime,
-  isContextOverflow,
-  shouldCompact,
-  createConservativeCounter,
-  type AgentControl,
-  type AgentControlState,
-  type ContextCompactor,
-  type ModelEvent,
-  type Run,
-} from "../src/index.js";
+import { createRuntime, isContextOverflow, createConservativeCounter, type AgentControl, type AgentControlState, type ContextCompactor, type ModelEvent, type Run } from "../src/index.js";
+import { shouldCompact } from "../src/experimental.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

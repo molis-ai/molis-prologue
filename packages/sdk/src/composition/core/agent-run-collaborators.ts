@@ -1,5 +1,5 @@
-import { childWaitLifecycle } from "./run-parking.js";
-import { assertChildInputAuthority } from "./subagent-authority.js";
+import { childWaitLifecycle } from "../../orchestration/core/index.js";
+import { assertChildInputAuthority } from "../../orchestration/core/index.js";
 /**
  * **开始一次 Agent 运行的接线之一：这一次 Run 的协作者。**
  *
@@ -9,7 +9,7 @@ import { assertChildInputAuthority } from "./subagent-authority.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isDefaultExecutor } from "../../character/core/index.js";
 import { createSubagentTracker } from "../../orchestration/core/index.js";
-import type { SessionPackBinding } from "./session-pack-bindings.js";
+import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import { type ModelEvent, assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
@@ -18,7 +18,7 @@ import { type SteerInput, createAgentControl, createInputHandling, createTodoLis
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
 import { subagentWriteback } from "./runtime-subagents.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
-import { runningStepOf } from "./agent-run-collaboration.js";
+import { runningStepOf } from "../../orchestration/core/index.js";
 
 /**
  * **接线一：这一次 Run 的协作者。**
@@ -47,31 +47,14 @@ export function wireRunCollaborators(
     | "boards"
     | "effects"
     | "delivery"
-    | "buildInvoker"
-    | "sessionPacks"
+    | "buildInvoker" | "sessionPacks" | "sessionDynamicTools"
   >,
   launch: Pick<
     AgentLaunch,
-    | "startInput"
-    | "rootRef"
-    | "session"
-    | "start"
-    | "agent"
-    | "subagentOptions"
-    | "config"
-    | "heldCompactor"
-    | "compactAboveTokens"
-    | "windowTokens"
-    | "continueWhenCompactionFails"
-    | "frozenWorkspaces"
-    | "frozen"
-    | "lineageDepth"
-    | "runEffects"
-    | "packed"
-    | "run"
-    | "carried"
-    | "knownKeys"
-    | "installed"
+    | "startInput" | "rootRef" | "session" | "start" | "agent" | "subagentOptions"
+    | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
+    | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run"
+    | "carried" | "knownKeys" | "installed" | "dynamicTools"
   >,
   runCells: RunCells,
 ): Pick<
@@ -238,7 +221,7 @@ export function wireRunCollaborators(
       ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref.id }),
       ...(step === undefined ? {} : { step }),
     };
-  }, runEffects);
+  }, runEffects, launch.dynamicTools.map((one) => one.registration));
   /*
    * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
    * 当前有哪些 Skill，而不是继承上一次的「已经说过了」。
@@ -341,7 +324,7 @@ export function wireRunCollaborators(
       systemTools,
       frozen,
       config,
-      ...childPackDeps(childPackSharing(scope.sessionPacks, session.ref.id, launch.installed), rootRef),
+      ...childPackDeps(childPackSharing(scope.sessionPacks, scope.sessionDynamicTools, session.ref.id, launch.installed, launch.dynamicTools), rootRef),
       runtime: scope.runtime,
       session,
       start,
@@ -394,16 +377,24 @@ function childPackDeps(
 
 function childPackSharing(
   sessionPacks: Pick<RuntimeScope, "sessionPacks">["sessionPacks"],
+  sessionDynamicTools: Pick<RuntimeScope, "sessionDynamicTools">["sessionDynamicTools"],
   parentSessionId: string,
   /** The binding frozen when this Run was admitted; used instead of the live map, which a mid-run `sessions.open` replaces. */
   frozen?: SessionPackBinding,
+  frozenDynamic?: readonly import("../../tool/core/index.js").DynamicTool[],
 ): { readonly bind: (childSessionId: string) => void; readonly tools: () => readonly string[] } {
   const held = () => frozen ?? sessionPacks.get(parentSessionId);
+  const heldDynamic = () => frozenDynamic ?? sessionDynamicTools.get(parentSessionId) ?? [];
   return {
     bind: (childSessionId) => {
       const binding = held();
       if (binding !== undefined) sessionPacks.set(childSessionId, binding);
+      const dynamic = heldDynamic();
+      if (dynamic.length > 0) sessionDynamicTools.set(childSessionId, dynamic);
     },
-    tools: () => held()?.pack.tools.map(tool => tool.registration.name) ?? [],
+    tools: () => [
+      ...(held()?.pack.tools.map((tool) => tool.registration.name) ?? []),
+      ...heldDynamic().map((tool) => tool.registration.name),
+    ],
   };
 }

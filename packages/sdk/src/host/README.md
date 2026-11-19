@@ -36,8 +36,8 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 
 模型请求可携同一 prepared handle 的最终派发复核；它只收紧 Runtime 与 App 权限，不替代 Host 的密钥、网络和地址门。Node 在自身异步准备/guards 后执行，测试 Host 同合同；Tauri 尚不能在原生实际派发处执行此回调，收到该附加约束须在 IPC 前明确拒绝。实现与验收状态见[Memory 最终授权短合同](../../../../docs/slices/memory-strategy.md#s2s3-最终授权分类关闭后的候选与网络边界)，不能把一般 network 能力标记当作支持该约束。
 
-- **槽（可换执行逻辑）：** `host`——原生能力：存储、网络、命令、时钟、沙箱。**现役唯一真的能换的槽。**
-  - **可用性：** `host` ✅ 已建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
+- **槽（可换执行逻辑）：** `host`——原生能力：存储、网络、命令、时钟、沙箱。
+  - **可用性：** `host` ✅ 已建（`createRuntime({ host })`）。其余已建 Runtime 槽的完整状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。Node Host 同时提供 `beforeNetworkDispatch` 与 `beforeCommandDispatch` 两个消费方派发前复核窄口（只收紧，不绕过沙箱档位与硬拒绝）。
 - **可配（`config.<模块>`）：** `network` 放行、超时三档（连接 / 空闲 / 总时长）。吸入上限归 `config.resource.intake`，不在这一层；企业网络（代理 / 额外 CA）是 **Host 的选项**（`createNodeHost({ network })`），不是 Runtime 的 `config`——它描述这台机器。 租约排队的跨进程复核间隔也是 Host 的选项（`createNodeHost({ leaseWaitPollMs })`，默认 50ms）；补丁等不等、等多久归 `config.workspace.leaseWaitMs`。
 - **不可配（硬边界）：** 密钥不进 JavaScript、授权根由 Host 强制解析、派出权威只能 Host 回答；命令的点名扩权（`CommandRequest.grants`，`core/sandbox-grants.ts`）由 Host 执行前再核一遍，报 `sandbox: absent` 的 Host 照跑但**不假装放开了什么**。
   - **Node Host 的边界要读准。** 它是同一进程内的开发 / headless Host：密钥只留在 Host 自己的闭包里，SDK 的域代码拿不到明文；但同进程代码、调试器和内存转储能拿到它，它不是钥匙串级隔离。`secrets: present` 的意思是「这把 Host 能收引用、能注入」，不是「它满足原生 Host 的密钥隔离」。生产桌面路径用 Tauri Host；Node Host 的真实磁盘 / 进程证据可以证明存储和命令语义，**不能**拿来证明「密钥不进 JavaScript」。

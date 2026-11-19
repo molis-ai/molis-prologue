@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, exportMemories, importMemories, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
+import { createRuntime, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
+import { exportMemories, importMemories } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 
 const OWNER = { scope: "user" as const, owner: "alice" };

@@ -1,26 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createAuditProjection,
-  createDataSourceRegistry,
-  createDeliveryBox,
-  createHookBus,
-  createIgnoreRules,
-  createMemoryStore,
-  createRegistryStore,
-  createResourceStore,
-  createRuntime,
-  createToolCatalog,
-  exportMemories,
-  isPublicErrorClean,
-  listOpenWork,
-  migrateCollection,
-  prepareMutation,
-  redactAuditEntry,
-  resolvePosture,
-  runQuery,
-  type ClockReading,
-  type DataSourceDriver,
-} from "../src/index.js";
+import { createAuditProjection, createDeliveryBox, createHookBus, createIgnoreRules, createMemoryStore, createRegistryStore, createResourceStore, createRuntime, createToolCatalog, listOpenWork, migrateCollection, redactAuditEntry, resolvePosture, runQuery, type ClockReading, type DataSourceDriver } from "../src/index.js";
+import { createDataSourceRegistry, exportMemories, isPublicErrorClean, prepareMutation } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createEffectChain } from "../src/effect-policy/core/index.js";
 import { assertClockAdvanced, errorFromUnknown, mintRef } from "../src/kernel/core/index.js";

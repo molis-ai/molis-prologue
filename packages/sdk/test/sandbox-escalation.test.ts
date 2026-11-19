@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, dryRun, freezeRules, type PolicyRule, type Posture } from "../src/index.js";
+import { createRuntime, freezeRules, type PolicyRule, type Posture } from "../src/index.js";
+import { dryRun } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

@@ -4,10 +4,12 @@ import {
   createPrologueError,
   type AppIdentity,
   type ClockReading,
+  type ExactRef,
 } from "../../kernel/core/index.js";
 import {
   HOST_PROTOCOL_MAJOR,
   HOST_PROTOCOL_MINOR,
+  type CommandRequest,
   type HostHandshakeReceipt,
   type HostSandboxPosture,
   type PrologueHost,
@@ -35,7 +37,27 @@ export function readNodeClock(): ClockReading {
   return { wallTimeMs: Date.now(), monotonicMs: performance.now() };
 }
 
+export interface CommandDispatchContext {
+  readonly kind: "run" | "background" | "interactive";
+  readonly commandId?: string;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly executable: string;
+  readonly argv: readonly string[];
+  readonly cwd: string;
+}
+
+/**
+ * Trusted App revocation check before spawning any command or interactive process on `NodeHost`.
+ * May await external authority checks, then return a synchronous read-only denial fence invoked immediately
+ * before `spawn`. Never bypasses Host sandbox posture, `NEVER_RUN`, or workspace containment.
+ */
+export type CommandDispatchGuard = (
+  context: CommandDispatchContext,
+) => void | (() => void) | Promise<void | (() => void)>;
+
 export interface NodeHostOptions extends NetworkDispatchOptions {
+  /** Trusted App revocation check before spawning a foreground, background, or interactive process. */
+  readonly beforeCommandDispatch?: CommandDispatchGuard;
   /** Opt-in physical format for the two Memory kinds declared by Runtime assembly. No migration. */
   readonly memoryStorageFormat?: "indexed-v1";
   /** Ordinary Memory list ciphertext proofs only. Either zero disables reuse.
@@ -101,6 +123,70 @@ function createHostStorage(options: NodeHostOptions) {
   return { storageRoot, storage, closeStorage };
 }
 
+/** Gate foreground, background, and interactive spawns behind posture + optional App sync fence. */
+function createCommandDispatcher(
+  processes: NodeProcesses,
+  assertCommandAllowed: () => void,
+  guard: CommandDispatchGuard | undefined,
+) {
+  const preparing = new Map<string, { cancelled: boolean }>();
+  const invokeSync = (fence: () => void): void => {
+    const result: unknown = fence();
+    if (result !== undefined) {
+      void Promise.resolve(result).catch(() => undefined);
+      throw createPrologueError("EFFECT_NOT_AUTHORIZED", "A command dispatch fence must complete synchronously.");
+    }
+  };
+  const dispatch = async <T>(
+    kind: CommandDispatchContext["kind"],
+    request: CommandRequest,
+    spawn: () => Promise<T>,
+  ): Promise<T> => {
+    assertCommandAllowed();
+    if (guard === undefined) return spawn();
+    const id = request.commandId;
+    const pending = id === undefined ? undefined : { cancelled: false };
+    if (id !== undefined) {
+      if (preparing.has(id)) {
+        throw createPrologueError("COMMAND_DENIED", "That command is already being prepared for dispatch.");
+      }
+      preparing.set(id, pending!);
+    }
+    try {
+      const fence = await guard(Object.freeze({
+        kind,
+        ...(id === undefined ? {} : { commandId: id }),
+        rootRef: request.rootRef,
+        executable: request.executable,
+        argv: Object.freeze([...request.argv]),
+        cwd: request.cwd,
+      }));
+      assertCommandAllowed();
+      if (pending?.cancelled === true) {
+        throw createPrologueError("CANCELLED", "The command was cancelled before dispatch.");
+      }
+      if (typeof fence === "function") invokeSync(fence);
+      if (id !== undefined && preparing.get(id) === pending) preparing.delete(id);
+      return spawn();
+    } finally {
+      if (id !== undefined && preparing.get(id) === pending) preparing.delete(id);
+    }
+  };
+  return {
+    run: (request: CommandRequest) => dispatch("run", request, () => processes.runCommand(request)),
+    background: (request: CommandRequest) => dispatch("background", request, () => processes.startBackground(request)),
+    interactive: (request: CommandRequest) => dispatch("interactive", request, () => processes.openInteractive(request)),
+    async cancel(commandId: string): Promise<boolean> {
+      const pending = preparing.get(commandId);
+      if (pending !== undefined) {
+        pending.cancelled = true;
+        return true;
+      }
+      return processes.cancelCommand(commandId);
+    },
+  };
+}
+
 export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   /**
    * 这一次的沙箱档。**默认最严**——不声明就是只读。
@@ -159,6 +245,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   // 检查点索引和别的落盘放一起。**重启之后还在**。
   const checkpoints = new NodeCheckpoints(resolveForWrite, join(storageRoot, "checkpoints"));
   const processes = new NodeProcesses(resolveForWrite, () => workspace.rootPaths());
+  const commands = createCommandDispatcher(processes, () => assertPostureAllows("command"), options.beforeCommandDispatch);
   const mutation = new NodeMutation(resolveForWrite, checkpoints);
   const dispatch = new NodeDispatchFence(storage, readNodeClock);
 
@@ -241,11 +328,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     async readBytes(input) {
       return workspace.readBytes(input.rootRef, input.path, input.offset, input.length);
     },
-    async startBackgroundCommand(request) {
-      // **放后台不降低门槛**：档位照样每次核。
-      assertPostureAllows("command");
-      return processes.startBackground(request);
-    },
+    startBackgroundCommand: (request) => commands.background(request),
     async readBackgroundOutput(input) {
       return processes.readBackground(input.commandId, input.cursor);
     },
@@ -278,11 +361,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
         onChange: input.onChange,
       });
     },
-    async openInteractive(request) {
-      // **和命令同一道门**：交互进程最容易变成一个不过门的通用执行器。
-      assertPostureAllows("command");
-      return processes.openInteractive(request);
-    },
+    openInteractive: (request) => commands.interactive(request),
     async writeInteractive(input) {
       // 往 stdin 写**也是一次副作用**，不能因为进程已经开着就免检。
       assertPostureAllows("command");
@@ -294,9 +373,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     async closeInteractive(sessionId) {
       return processes.closeInteractive(sessionId);
     },
-    async cancelCommand(commandId) {
-      return processes.cancelCommand(commandId);
-    },
+    cancelCommand: (commandId) => commands.cancel(commandId),
     async listCheckpoints(input) {
       return checkpoints.listCheckpoints(input.rootRef.id, input.sessionId);
     },
@@ -322,10 +399,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       assertPostureAllows("write");
       return mutation.rewindToCheckpoint(input);
     },
-    async runCommand(request) {
-      assertPostureAllows("command");
-      return processes.runCommand(request);
-    },
+    runCommand: (request) => commands.run(request),
     // 字节走 Host 的句柄到句柄搬运，域代码拿不到整份。
     intake,
   };

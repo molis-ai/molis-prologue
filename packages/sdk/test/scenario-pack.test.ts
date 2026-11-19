@@ -1,21 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  CODING_EXECUTORS,
-  createPackRegistry,
-  createRuntime,
-  createToolCatalog,
-  OFFICIAL_CODING_PACK,
-  OFFICIAL_RESEARCH_PACK,
-  RESEARCH_EXECUTORS,
-  resolvePackConfig,
-  validatePack,
-  type PackRegistry,
-  type PolicyRule,
-  type PrologueError,
-  type ToolRegistration,
-  type ScenarioPack,
-  type ToolCatalog,
-} from "../src/index.js";
+import { CODING_EXECUTORS, createPackRegistry, createRuntime, createToolCatalog, OFFICIAL_CODING_PACK, RESEARCH_EXECUTORS, validatePack, type PackRegistry, type PolicyRule, type PrologueError, type ToolRegistration, type ScenarioPack, type ToolCatalog } from "../src/index.js";
+import { OFFICIAL_RESEARCH_PACK, resolvePackConfig } from "../src/experimental.js";
 import { createToolInvoker } from "../src/tool/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 

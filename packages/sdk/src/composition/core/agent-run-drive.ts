@@ -7,13 +7,13 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { createAuditProjection } from "../../observability/core/index.js";
 import { isPrologueError, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
-import { createAgentNetworkBoundary } from "./agent-network-boundary.js";
+import { createAgentNetworkBoundary } from "../../agent/core/index.js";
 import { isTerminalEventType, type RunDriver } from "../../session/core/index.js";
 import { offersAcknowledgement, runAgentLoop } from "../../agent/core/index.js";
-import { revalidateTextResourceBindings } from "./agent-materials.js";
+import { revalidateTextResourceBindings } from "../../agent/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
-import { armBackgroundWake, bindCollaborationRun, settleCollaborationAttempt } from "./agent-run-collaboration.js";
-import { exitOutcome } from "./command-outcome.js";
+import { armBackgroundWake, bindCollaborationRun, settleCollaborationAttempt } from "../../orchestration/core/index.js";
+import { exitOutcome } from "../../agent/core/index.js";
 
 /**
  * **Run 的函数体：开跑之后的那一段。**

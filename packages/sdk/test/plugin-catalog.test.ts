@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createPluginCatalog,
-  type CatalogDraft,
-  type CatalogSource,
-  type PluginCatalog,
-  type PrologueError,
-  type SkillSource,
-} from "../src/index.js";
+import { type CatalogDraft, type CatalogSource, type PluginCatalog, type PrologueError, type SkillSource } from "../src/index.js";
+import { createPluginCatalog } from "../src/experimental.js";
 
 const COMMIT = "b".repeat(40);
 const OTHER = "c".repeat(40);

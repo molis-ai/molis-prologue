@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  proposeRepair,
-  verifyAcceptance,
-  type BoundAcceptance,
-  type CompletionEvidence,
-  type GoalInput,
-  type PrologueError,
-} from "../src/index.js";
+import { type BoundAcceptance, type CompletionEvidence, type GoalInput, type PrologueError } from "../src/index.js";
+import { proposeRepair, verifyAcceptance } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 const GOAL_REF = mintRef("goal", "ship-login-fix@1");

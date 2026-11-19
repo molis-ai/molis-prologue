@@ -8,7 +8,7 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { createWebSearchAdapterRegistry } from "../../source/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { createPackRegistry } from "../../scenario-pack/core/index.js";
-import type { SessionPackBinding } from "./session-pack-bindings.js";
+import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import { type ExactRef, isPrologueError } from "../../kernel/core/index.js";
 import { createSeededRandom, createSystemRandom, ScopedStorage, slotImpl } from "../../runtime/core/index.js";
@@ -22,9 +22,11 @@ import {
 import { BUILT_IN_WEB_SEARCH_ADAPTERS } from "../../source/plugin/registry.js";
 import {
   type ProtocolAdapter,
+  type ProtocolCapabilities,
   type SelectAdapter,
   createAdapterRegistry,
   createModelCatalog,
+  protocolCapabilitiesOf,
   type ResourceBinding,
   createImageAdapterRegistry,
   createSpeechAdapterRegistry,
@@ -43,6 +45,7 @@ import { createWorkspace } from "../../workspace/core/index.js";
 import {
   createToolCatalog,
   resolveSystemTools,
+  type DynamicTool,
   type ToolRunner,
   DEFAULT_TOOL_LIMITS,
 } from "../../tool/core/index.js";
@@ -53,7 +56,7 @@ import {
   type PolicySnapshotStore,
 } from "../../effect-policy/core/index.js";
 import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
-import { checkerParamsOf } from "./checker-params.js";
+import { checkerParamsOf } from "../../orchestration/core/index.js";
 
 /**
  * 原 Review 是否仍能经 Resource 公开分块读口完整读出。
@@ -137,7 +140,7 @@ export function assembleStorage(
 
   // 没人接的事件账失败。**至少留在这里问得出来**，不彻底消失。
   const ledgerFailures: AuditEntry[] = [];
-  const store = new ScopedStorage(input.host.storage, identity);
+  const store = new ScopedStorage(input.host.storage, identity, input.storageGuard);
   const random =
     input.randomSeed === undefined
       ? createSystemRandom()
@@ -270,6 +273,14 @@ export function assembleStorage(
   };
 }
 
+function mergeByProtocol<T extends { readonly protocol: string }>(
+  supplied: readonly T[] | undefined,
+  builtIn: readonly T[],
+): readonly T[] {
+  const extra = supplied ?? [];
+  return [...extra, ...builtIn.filter((one) => !extra.some((given) => given.protocol === one.protocol))];
+}
+
 /**
  * 装配协议线。**App 自带的盖掉同名内置。**
  *
@@ -284,6 +295,7 @@ export function assembleStorage(
 function assembleProtocols(extra: readonly ProtocolAdapter[] | undefined): {
   readonly select: SelectAdapter;
   readonly speaks: ReadonlySet<string>;
+  readonly capabilities: readonly ProtocolCapabilities[];
 } {
   const supplied = extra ?? [];
   const overridden = new Set(supplied.map((one) => one.protocol));
@@ -294,6 +306,7 @@ function assembleProtocols(extra: readonly ProtocolAdapter[] | undefined): {
   return {
     select: createAdapterRegistry(assembled),
     speaks: new Set(assembled.map((one) => one.protocol)),
+    capabilities: Object.freeze(assembled.map(protocolCapabilitiesOf)),
   };
 }
 
@@ -328,6 +341,7 @@ export function assembleCatalogs(
   | "webSearchAdapters"
   | "runtimeToolRunner"
   | "sessionPacks"
+  | "sessionDynamicTools"
   | "providedExecutorNames"
   | "packs"
   | "models"
@@ -356,33 +370,13 @@ export function assembleCatalogs(
    * 计费单位都不同。合成一张表的话，一个只接了出图的 App 会在调语言
    * 模型时拿到一份根本不认识消息的 adapter。
    */
-  const imageAdapters = createImageAdapterRegistry([
-    ...(input.imageAdapters ?? []),
-    ...BUILT_IN_IMAGE_ADAPTERS.filter(
-      (one) => !(input.imageAdapters ?? []).some((given) => given.protocol === one.protocol),
-    ),
-  ]);
+  const imageAdapters = createImageAdapterRegistry(mergeByProtocol(input.imageAdapters, BUILT_IN_IMAGE_ADAPTERS));
   /** 说话和听写**各一张表**：两样常常不是同一家，合成一张就得给只干一样
    * 的那家写两个「调了就抛」的方法。 */
-  const speechAdapters = createSpeechAdapterRegistry([
-    ...(input.speechAdapters ?? []),
-    ...BUILT_IN_SPEECH_ADAPTERS.filter(
-      (one) => !(input.speechAdapters ?? []).some((given) => given.protocol === one.protocol),
-    ),
-  ]);
-  const transcriptAdapters = createTranscriptAdapterRegistry([
-    ...(input.transcriptAdapters ?? []),
-    ...BUILT_IN_TRANSCRIPT_ADAPTERS.filter(
-      (one) => !(input.transcriptAdapters ?? []).some((given) => given.protocol === one.protocol),
-    ),
-  ]);
+  const speechAdapters = createSpeechAdapterRegistry(mergeByProtocol(input.speechAdapters, BUILT_IN_SPEECH_ADAPTERS));
+  const transcriptAdapters = createTranscriptAdapterRegistry(mergeByProtocol(input.transcriptAdapters, BUILT_IN_TRANSCRIPT_ADAPTERS));
   /** 搜索那张表同样独立。**同名不冲突，各管各的。** */
-  const webSearchAdapters = createWebSearchAdapterRegistry([
-    ...(input.webSearchAdapters ?? []),
-    ...BUILT_IN_WEB_SEARCH_ADAPTERS.filter(
-      (one) => !(input.webSearchAdapters ?? []).some((given) => given.protocol === one.protocol),
-    ),
-  ]);
+  const webSearchAdapters = createWebSearchAdapterRegistry(mergeByProtocol(input.webSearchAdapters, BUILT_IN_WEB_SEARCH_ADAPTERS));
   /**
    * Runtime 级的工具执行器。**`startAgentRun` 还能按次覆盖它。**
    *
@@ -403,6 +397,7 @@ export function assembleCatalogs(
    * 冻了它开跑那一刻的名单、配置和这一条的执行器，改这张表碰不到它。
    */
   const sessionPacks = new Map<string, SessionPackBinding>();
+  const sessionDynamicTools = new Map<string, readonly DynamicTool[]>();
   /**
    * 目录启用要看的执行器名字。**只是名字**，不是回调。
    *
@@ -434,7 +429,7 @@ export function assembleCatalogs(
   const models = createModelCatalog(() => {
     cells.nextId += 1;
     return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
-  }, speaks);
+  }, speaks, protocols.capabilities);
   // 协议名单在装配根落一次。加一个协议 = 往 `slots["model-protocol"].impl` 里放一份
   // adapter；Session、Run、Agent 循环一行都不用改。
   /**
@@ -517,6 +512,7 @@ export function assembleCatalogs(
     webSearchAdapters,
     runtimeToolRunner,
     sessionPacks,
+    sessionDynamicTools,
     providedExecutorNames,
     packs,
     models,

@@ -13,6 +13,8 @@ export {
   type PlanningProfile,
   type RosterSlot,
   type ScenarioPack,
+  type PackParameterBranches,
+  type PackRoster,
 } from "../core/index.js";
 export {
   CODING_EXECUTORS,

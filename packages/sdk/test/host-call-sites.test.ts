@@ -41,7 +41,7 @@ const GATES: readonly Gate[] = [
       "workspace/core/mutate-command.ts",
       "workspace/core/checkpoint.ts",
       // 同名的是 `mutatorOf().applyPatch`，不是 Host。
-      "composition/core/system-tools-workspace.ts",
+      "agent/core/system-tools-workspace.ts",
     ],
     why: "写盘和起后台命令都在工作区的变更口里，由它把每一笔送进链。",
   },
@@ -50,10 +50,10 @@ const GATES: readonly Gate[] = [
     files: [
       "workspace/core/mutate-command.ts",
       // 同名的是 `mutatorOf()` 上的方法，不是 Host。
-      "composition/core/system-tools-workspace.ts",
-      "composition/core/system-tools.ts",
+      "agent/core/system-tools-workspace.ts",
+      "agent/core/system-tools.ts",
       // 写后检查：执行器交回的命令也经 `mutatorOf().runCommand` 进链。
-      "composition/core/after-write-check.ts",
+      "agent/core/after-write-check.ts",
       // 下面几处**不过 effect 链**：App 登记 / 传入的传输，由 Host 的沙箱档位与硬拒绝兜底，
       // 不经审批与回执（hooks / MCP 分册、architecture-hygiene.md K2 / K3 写明）。
       "hooks/plugin/transport.ts",
@@ -69,16 +69,16 @@ const GATES: readonly Gate[] = [
     files: [
       "agent/core/loop-model-call.ts",
       // 本 Run 的网络窄口只放 model 通道、自己的句柄，取消/终态关口；工具出网仍走工具链。
-      "composition/core/agent-network-boundary.ts",
+      "agent/core/agent-network-boundary.ts",
       "session/core/run.ts",
-      "composition/core/model-response.ts",
+      "model/core/model-response.ts",
       // 模型探测（`probeModel`）和 MCP 的 HTTP 传输（`connectMcp`）。
       "composition/core/runtime-facades.ts",
       "composition/core/runtime-mcp.ts",
       // 抓一页公开网页（`fetchPageHere`）：`web` 通道，不带钥匙，地址闸在 Host 那一侧。
       "composition/core/assemble-storage.ts",
-      "composition/core/search.ts",
-      "composition/core/speech.ts",
+      "source/core/search-surface.ts",
+      "model/core/speech-surface.ts",
       "hooks/plugin/transport.ts",
       "mcp/plugin/http.ts",
     ],

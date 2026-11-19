@@ -172,16 +172,18 @@ describe("终态分包", () => {
   });
 
   it("公开入口只从各模块 api/ 转出", () => {
-    const entry = readFileSync(join(SRC, "index.ts"), "utf8");
-    const specifiers = [...entry.matchAll(/from "([^"]+)"/g)].map((m) => m[1] ?? "");
-    expect(specifiers.length).toBeGreaterThan(0);
-    for (const specifier of specifiers) {
-      expect(
-        /^\.\/[a-z-]+\/api\/index\.js$/.test(specifier),
-        `公开入口不得引用 ${specifier}；只能从 ./<模块>/api/index.js 转出`,
-      ).toBe(true);
-      const owner = specifier.split("/")[1] ?? "";
-      expect(TERMINAL.includes(owner as (typeof TERMINAL)[number]), `${owner} 不在终态清单内`).toBe(true);
+    for (const file of ["index.ts", "experimental.ts"]) {
+      const entry = readFileSync(join(SRC, file), "utf8");
+      const specifiers = [...entry.matchAll(/from "([^"]+)"/g)].map((m) => m[1] ?? "");
+      expect(specifiers.length, `${file} 不应为空入口`).toBeGreaterThan(0);
+      for (const specifier of specifiers) {
+        expect(
+          /^\.\/[a-z-]+\/api\/index\.js$/.test(specifier),
+          `公开入口 ${file} 不得引用 ${specifier}；只能从 ./<模块>/api/index.js 转出`,
+        ).toBe(true);
+        const owner = specifier.split("/")[1] ?? "";
+        expect(TERMINAL.includes(owner as (typeof TERMINAL)[number]), `${owner} 不在终态清单内`).toBe(true);
+      }
     }
   });
 
@@ -368,6 +370,26 @@ describe("终态分包", () => {
     for (const abs of sources(SRC)) {
       const rel = relative(SRC, abs);
       expect(readFileSync(abs).includes(0), `${rel} 里有字面 NUL 字节；改写成 \\0 转义`).toBe(false);
+    }
+  });
+
+  it("composition/core 只做装配与接线，不得重新长成领域堆积区", () => {
+    const compCore = join(SRC, "composition/core");
+    const files = sources(compCore);
+    const totalLines = files.reduce((sum, abs) => sum + readFileSync(abs, "utf8").split("\n").length, 0);
+    expect(files.length, "composition/core 文件数超出上限；领域逻辑应落回所属模块 core/").toBeLessThanOrEqual(40);
+    expect(totalLines, "composition/core 总行数超出上限；领域逻辑应落回所属模块 core/").toBeLessThanOrEqual(13_500);
+  });
+
+  it("已开工模块的 README 已如实回答 §3.7.4 四问，不留空白模板", () => {
+    for (const name of TERMINAL) {
+      const at = join(SRC, name);
+      if (sources(at).length === 0) continue;
+      const readme = readFileSync(join(at, "README.md"), "utf8");
+      expect(
+        readme.includes("开工前按") || readme.includes("待开工"),
+        `${name}/README.md 仍留有未填写的 §3.7.4 空白模板`,
+      ).toBe(false);
     }
   });
 });

@@ -1,17 +1,7 @@
 import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
 import { describe, expect, it } from "vitest";
-import {
-  contextItem,
-  createConservativeCounter,
-  createIgnoreRules,
-  createProviderCounter,
-  HARD_SENSITIVE,
-  packContext,
-  resolveNestedRules,
-  selectInstructions,
-  trustFor,
-  type PrologueError,
-} from "../src/index.js";
+import { contextItem, createConservativeCounter, createIgnoreRules, HARD_SENSITIVE, packContext, resolveNestedRules, selectInstructions, trustFor, type PrologueError } from "../src/index.js";
+import { createProviderCounter } from "../src/experimental.js";
 
 function failure(run: () => unknown): PrologueError {
   try {

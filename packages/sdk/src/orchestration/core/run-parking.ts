@@ -10,7 +10,10 @@
 import { createPrologueError, isPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
-import { subagentSessionDescendants, type BackgroundRegistry, type SubagentRegistry, type TaskBoardStore } from "../../orchestration/core/index.js";
+import { subagentSessionDescendants } from "./subagent-input.js";
+import type { BackgroundRegistry } from "./background.js";
+import type { SubagentRegistry } from "./subagent.js";
+import type { TaskBoardStore } from "./taskboard.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { parkRunRecord, type Run } from "../../session/core/index.js";
 

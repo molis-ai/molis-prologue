@@ -18,7 +18,7 @@
 import type { AuditEntry } from "../../observability/core/index.js";
 import { isPrologueError } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
-import type { NodeAttempt, TaskBoardStore, TaskNode } from "../../orchestration/core/index.js";
+import type { NodeAttempt, TaskBoardStore, TaskNode } from "./taskboard.js";
 
 interface AttemptRecoveryInput {
   readonly boards: TaskBoardStore;

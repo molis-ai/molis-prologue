@@ -1,6 +1,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { EffectKind } from "../../effect-policy/core/index.js";
 import { forbidsSystemShadow } from "./args-schema.js";
+import { SYSTEM_TOOL_NAMES } from "./system.js";
 
 /** 幂等边界。**未声明就是非幂等**，非幂等的结果未知时不自动重做。 */
 export type ToolIdempotency = "pure" | "caller-key" | "none";
@@ -203,6 +204,81 @@ function validateToolEntry(
   }
   published.set(key, shape);
   return Object.freeze({ ...entry, parameters: Object.freeze({ ...entry.parameters }) });
+}
+
+export function validateDynamicToolRegistrations(
+  entries: readonly ToolRegistration[],
+  limits: ToolCatalogLimits,
+): readonly ToolRegistration[] {
+  const seen = new Set<string>();
+  const validated: ToolRegistration[] = [];
+  for (const entry of entries) {
+    if (entry.name.length < 1 || entry.version.length < 1) {
+      throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a name and a version.");
+    }
+    if (seen.has(entry.name)) {
+      throw createPrologueError(
+        "TOOL_REGISTRATION_INVALID",
+        `Dynamic tool "${entry.name}" was declared more than once.`,
+      );
+    }
+    if ((SYSTEM_TOOL_NAMES as readonly string[]).includes(entry.name) || forbidsSystemShadow(entry.name, entry.effectKind)) {
+      throw createPrologueError(
+        "TOOL_REGISTRATION_INVALID",
+        `"${entry.name}" is a reserved system tool name and cannot be shadowed.`,
+      );
+    }
+    if (!Number.isInteger(entry.timeoutMs) || entry.timeoutMs < 1) {
+      throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a positive timeout.");
+    }
+    if (entry.timeoutMs > limits.maxTimeoutMs) {
+      throw createPrologueError(
+        "TOOL_REGISTRATION_INVALID",
+        `A tool timeout may not exceed the Runtime limit of ${limits.maxTimeoutMs}ms.`,
+      );
+    }
+    seen.add(entry.name);
+    validated.push(Object.freeze({ ...entry, parameters: Object.freeze(structuredClone(entry.parameters)) }));
+  }
+  return Object.freeze(validated);
+}
+
+/**
+ * Overlay Session- or Run-scoped dynamic tools onto a frozen base catalog without mutating the process-global
+ * `ToolCatalog`. Rejects collisions with registered or retired entries in `base` and enforces all catalog invariants.
+ */
+export function overlayFrozenToolCatalog(
+  base: FrozenToolCatalog,
+  dynamic: readonly ToolRegistration[],
+): FrozenToolCatalog {
+  if (dynamic.length === 0) return base;
+  const validated = validateDynamicToolRegistrations(dynamic, base.limits);
+  const overlay = new Map<string, ToolRegistration>();
+  for (const entry of validated) {
+    if (base.get(entry.name) !== undefined || base.unavailable(entry.name) !== undefined) {
+      throw createPrologueError(
+        "TOOL_REGISTRATION_INVALID",
+        `Dynamic tool "${entry.name}" conflicts with a tool already registered in the Runtime catalog.`,
+      );
+    }
+    overlay.set(entry.name, entry);
+  }
+  const all = [...base.list(), ...validated].sort((a, b) => a.name.localeCompare(b.name));
+  const extraFingerprint = [...validated]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((one) => `${one.name}@${one.version}:${shapeOf(one)}`)
+    .join("|");
+  return Object.freeze({
+    limits: base.limits,
+    fingerprint: base.fingerprint.length === 0 ? extraFingerprint : `${base.fingerprint}|${extraFingerprint}`,
+    list: () => [...all],
+    get: (name: string, version?: string) => {
+      const held = overlay.get(name);
+      if (held !== undefined) return version === undefined || held.version === version ? held : undefined;
+      return base.get(name, version);
+    },
+    unavailable: (name: string) => (overlay.has(name) ? undefined : base.unavailable(name)),
+  });
 }
 
 export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMITS): ToolCatalog {

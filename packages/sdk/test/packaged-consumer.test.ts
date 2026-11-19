@@ -17,8 +17,23 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DIST = join(PACKAGE_ROOT, "dist", "index.js");
+const DIST_EXPERIMENTAL = join(PACKAGE_ROOT, "dist", "experimental.js");
 const DIST_NODE = join(PACKAGE_ROOT, "dist", "node.js");
 const DIST_TAURI = join(PACKAGE_ROOT, "dist", "tauri.js");
+
+function collectTransitiveDistGraph(entry: string): Set<string> {
+  const seen = new Set<string>();
+  const walk = (file: string): void => {
+    if (seen.has(file) || !existsSync(file)) return;
+    seen.add(file);
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(/from\s+"(\.[^"]+)"/g)) {
+      walk(join(dirname(file), match[1] as string));
+    }
+  };
+  walk(entry);
+  return seen;
+}
 
 /**
  * 「干净安装的消费者只引入公开包」是场景的验收条件之一。
@@ -57,6 +72,16 @@ describe("打出来的包能被消费", () => {
     copyFileSync(join(PACKAGE_ROOT, "test/fixtures/subagent-consumer.mjs"), join(installed, "consumer.mjs"));
     const result = execFileSync(process.execPath, ["consumer.mjs"], { cwd: installed, encoding: "utf8", timeout: 20_000 });
     expect(result).toContain("Installed SDK: exact child input");
+    // Clean Node install must NOT pull in @tauri-apps/api (it is an optional peerDependency).
+    const pkg = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+      sideEffects?: boolean;
+      peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+    };
+    expect(pkg.dependencies).toBeUndefined();
+    expect(pkg.sideEffects).toBe(false);
+    expect(pkg.peerDependenciesMeta?.["@tauri-apps/api"]?.optional).toBe(true);
+    expect(existsSync(join(installed, "node_modules", "@tauri-apps", "api"))).toBe(false);
   }, 30_000);
 
   it("在包外面起一个 Runtime、跑一次函数、读回自己的记录", () => {
@@ -126,33 +151,25 @@ console.log(JSON.stringify({ sandbox, title: back?.header.title, unattached }));
    * Node Host，任何浏览器侧打包都会被拖进 `node:fs`——既是死重量，
    * 也会冒出一堆「已 externalize」的警告让人以为配错了。
    */
-  it("根入口不含任何 Node 内建模块", () => {
-    const seen = new Set<string>();
-    const walk = (file: string): void => {
-      if (seen.has(file) || !existsSync(file)) {
-        return;
-      }
-      seen.add(file);
-      const source = readFileSync(file, "utf8");
-      for (const match of source.matchAll(/from\s+"(\.[^"]+)"/g)) {
-        const rel = match[1] as string;
-        walk(join(dirname(file), rel));
-      }
-    };
-    walk(DIST);
-
-    const offenders = [...seen].filter((file) =>
-      /from\s+"node:/.test(readFileSync(file, "utf8")),
-    );
-    expect(offenders.map((file) => file.slice(PACKAGE_ROOT.length + 1))).toEqual([]);
+  it("根入口与实验入口不含任何 Node 内建模块", () => {
+    for (const entry of [DIST, DIST_EXPERIMENTAL]) {
+      const seen = collectTransitiveDistGraph(entry);
+      const offenders = [...seen].filter((file) =>
+        /from\s+"node:/.test(readFileSync(file, "utf8")),
+      );
+      expect(offenders.map((file) => file.slice(PACKAGE_ROOT.length + 1))).toEqual([]);
+    }
   });
 
-  it("两个 Host 各自的子入口都在，而且 Tauri 那个也不碰 node:", () => {
+  it("两个 Host 各自的子入口都在，而且 Tauri 传递依赖图也不碰 node:", () => {
     for (const entry of [DIST_NODE, DIST_TAURI]) {
       expect(existsSync(entry)).toBe(true);
     }
-    // Tauri Host 只靠 `invoke`。它进 WebView 包，所以尤其不能带 node:。
-    expect(readFileSync(DIST_TAURI, "utf8")).not.toContain('from "node:');
+    // Walk the full transitive import graph of dist/tauri.js to guarantee browser/WebView safety.
+    const tauriOffenders = [...collectTransitiveDistGraph(DIST_TAURI)].filter((file) =>
+      /from\s+"node:/.test(readFileSync(file, "utf8")),
+    );
+    expect(tauriOffenders.map((file) => file.slice(PACKAGE_ROOT.length + 1))).toEqual([]);
     // Node Host 那个**本来就该**带——它是给 Node 用的。
     const nodeGraph = readFileSync(join(PACKAGE_ROOT, "dist", "host", "plugin", "node.js"), "utf8");
     expect(nodeGraph).toContain("node:");
@@ -170,7 +187,7 @@ console.log(JSON.stringify({ sandbox, title: back?.header.title, unattached }));
    * 走一遍解析。顺带验**反面**：`exports` 是白名单，所以内部路径必须
    * 解析不到——「App 不 deep import SDK 内部」这条纪律就不再只靠人记得。
    */
-  it("按包名解析：四个公开子路径都在，内部路径被 exports 封死", () => {
+  it("按包名解析：五个公开子路径都在，内部路径被 exports 封死", () => {
     const modules = join(consumer, "node_modules", "@prologue");
     mkdirSync(modules, { recursive: true });
     const linked = join(modules, "sdk");
@@ -185,10 +202,11 @@ console.log(JSON.stringify({ sandbox, title: back?.header.title, unattached }));
 import { createRuntime } from "@prologue/sdk";
 import { createMemoryHost } from "@prologue/sdk/testing";
 
-// 一、四个声明过的子路径，Node 自己解析得到，且都落在 dist 里。
+// 一、五个声明过的子路径，Node 自己解析得到，且都落在 dist 里。
 const exported = {};
 for (const spec of [
   "@prologue/sdk",
+  "@prologue/sdk/experimental",
   "@prologue/sdk/node",
   "@prologue/sdk/tauri",
   "@prologue/sdk/testing",
@@ -238,6 +256,7 @@ console.log(JSON.stringify({ exported, sealed, ready }));
     // `exports` 里写了的，一个都不能解析不到。
     expect(result.exported).toEqual({
       "@prologue/sdk": true,
+      "@prologue/sdk/experimental": true,
       "@prologue/sdk/node": true,
       "@prologue/sdk/tauri": true,
       "@prologue/sdk/testing": true,

@@ -1,5 +1,7 @@
-import { createMemoryStoreOwner, createCandidateBoxOwner, createMemoryAdoptionVerifier, createMemoryPurgeCoverage,
-  type StoredMemory, type StoredCandidate } from "../../memory/core/index.js";
+import { createMemoryStoreOwner, type StoredMemory } from "./memory.js";
+import { createCandidateBoxOwner, type StoredCandidate } from "./candidates.js";
+import { createMemoryAdoptionVerifier } from "./adoption-verification.js";
+import { createMemoryPurgeCoverage } from "./purge-coverage.js";
 import { createRegistryStore, createRegistryReader, type ScopedStorage } from "../../runtime/core/index.js";
 
 /** Runtime and offline maintenance bind the same two owners to the same canonical registries. */

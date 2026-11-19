@@ -3,10 +3,13 @@ export {
   createToolCatalog,
   createToolInvoker,
   DEFAULT_TOOL_LIMITS,
+  overlayFrozenToolCatalog,
   resolveSystemTools,
   SYSTEM_TOOL_NAMES,
 } from "../core/index.js";
 export type {
+  DynamicTool,
+  FrozenToolCatalog,
   InputQuestion,
   InputQuestionClosed,
   SystemToolAvailability,

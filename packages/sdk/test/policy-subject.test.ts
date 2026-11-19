@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  dryRun,
-  pathSegments,
-  type PolicyRule,
-  type PolicySubject,
-  type Posture,
-} from "../src/index.js";
+import { pathSegments, type PolicyRule, type PolicySubject, type Posture } from "../src/index.js";
+import { dryRun } from "../src/experimental.js";
 
 const ASKING: Posture = { sandbox: "workspace-write", approval: "on-request", network: true };
 

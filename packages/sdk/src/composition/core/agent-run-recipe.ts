@@ -5,14 +5,14 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { bindAgentEffects } from "./agent-permissions.js";
+import { bindAgentEffects } from "../../agent/core/index.js";
 import { defaultExecutor } from "../../character/core/index.js";
 import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "../../context/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import { createPrologueError, fingerprintText } from "../../kernel/core/index.js";
 import { DENY_ALL } from "../../host/core/index.js";
 import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
-import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "./subagent-workspaces.js";
+import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "../../agent/core/index.js";
 import { applyToolReadiness } from "./system-tool-readiness.js";
 import {
   type SystemToolAvailability,
@@ -28,7 +28,7 @@ import {
   type DeferredSplit,
 } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
-import type { PackParameterBranches } from "./session-pack-bindings.js";
+import type { PackParameterBranches } from "../../scenario-pack/core/index.js";
 
 /**
  * 登记时那一份参数，加上这条会话给的分支。
@@ -122,6 +122,37 @@ function visibleToolSpecs(input: {
   ];
 }
 
+function withDynamicFingerprint(
+  startSnapshot: ReturnType<typeof freezeStart>,
+  dynamicTools: AgentLaunch["dynamicTools"],
+): ReturnType<typeof freezeStart> {
+  if (dynamicTools.length === 0) return startSnapshot;
+  return Object.freeze({
+    ...startSnapshot,
+    fingerprint: fingerprintText(JSON.stringify([
+      startSnapshot.fingerprint,
+      dynamicTools.map((one) => one.registration),
+    ])),
+  });
+}
+
+function buildBranchResolver(
+  installed: AgentLaunch["installed"],
+  dynamicTools: AgentLaunch["dynamicTools"],
+): ((name: string) => ReturnType<PackParameterBranches>) | undefined {
+  const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+  const dynamicBranches = new Map(
+    dynamicTools.filter((one) => one.parameterBranches !== undefined).map((one) => [one.registration.name, one.parameterBranches!]),
+  );
+  const branches = installed?.parameterBranches;
+  if (branches === undefined && dynamicBranches.size === 0) return undefined;
+  return (name: string) => {
+    const dynamic = dynamicBranches.get(name);
+    if (dynamic !== undefined) return dynamic();
+    return branches !== undefined && own.has(name) ? branches(name) : undefined;
+  };
+}
+
 /** Freeze the memory recipe and bind its trusted identity before any asynchronous Run preparation. */
 function freezeAgentMemory(
   scope: Pick<RuntimeScope, "bindRunMemory">,
@@ -162,58 +193,25 @@ function freezeAgentMemory(
 export function freezeAgentRecipe(
   scope: Pick<
     RuntimeScope,
-    | "input"
-    | "assembled"
-    | "posture"
-    | "guardrails"
-    | "compactorImpl"
-    | "workspace"
-    | "tools"
-    | "systemTools" | "images" | "webSearch" | "speech"
-    | "packs"
-    | "skills"
-    | "mcp"
-    | "characters"
-    | "artifacts"
-    | "sources"
-    | "configWith"
-    | "bindRunMemory"
+    | "input" | "assembled" | "posture" | "guardrails" | "compactorImpl" | "workspace" | "tools"
+    | "systemTools" | "images" | "webSearch" | "speech" | "packs" | "skills" | "mcp" | "characters"
+    | "artifacts" | "sources" | "configWith" | "bindRunMemory"
   >,
   launch: Pick<
     AgentLaunch,
-    | "rootRef"
-    | "session"
-    | "agent"
-    | "runCompactor"
-    | "input_context"
-    | "subagentOptions"
-    | "collaboration"
-    | "noWorkspace"
-    | "appMode"
-    | "rootless"
-    | "grants"
-    | "installed"
-    | "appModeAllowed"
+    | "rootRef" | "session" | "agent" | "runCompactor" | "input_context" | "subagentOptions" | "collaboration"
+    | "noWorkspace" | "appMode" | "rootless" | "grants" | "installed" | "dynamicTools" | "appModeAllowed"
   >,
 ): Pick<
   AgentLaunch,
-  | "config"
-  | "heldCompactor"
-  | "compactAboveTokens"
-  | "windowTokens"
-  | "continueWhenCompactionFails"
-  | "visibleHere"
-  | "available"
-  | "skillSnapshot"
-  | "frozenWorkspaces"
-  | "resolved"
-  | "runMemory"
+  | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
+  | "visibleHere" | "available" | "skillSnapshot" | "frozenWorkspaces" | "resolved" | "runMemory"
 > {
   const { input, assembled, posture, guardrails, compactorImpl, workspace, tools, systemTools: declaredSystemTools,
     images, webSearch, speech, packs, skills, mcp, characters, artifacts, sources, configWith } = scope;
   const systemTools = applyToolReadiness(declaredSystemTools, { images, webSearch, speech });
   const { rootRef, agent, runCompactor, input_context, subagentOptions, collaboration, noWorkspace, appMode,
-    rootless, grants, installed, appModeAllowed } = launch;
+    rootless, grants, installed, dynamicTools, appModeAllowed } = launch;
 
   // 包的配置作为一层进来，判据在 `configWith` 上——纯模型调用那条路也用它。
   const config = configWith(installed);
@@ -277,10 +275,13 @@ export function freezeAgentRecipe(
     throw createPrologueError("AGENT_START_INVALID", "A workspace-free Character cannot bind tools, skills, or MCP.");
   }
   if (appMode) {
-    const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+    const own = new Set([
+      ...(installed?.pack.tools.map((one) => one.registration.name) ?? []),
+      ...dynamicTools.map((one) => one.registration.name),
+    ]);
     if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||
         (profile?.input.tools ?? []).some((name) => !own.has(name) && !appModeAllowed.includes(name))) {
-      throw createPrologueError("AGENT_START_INVALID", "An App-tools Character may bind only this Session's pack tools and the root-free system tools, and no skills or MCP.");
+      throw createPrologueError("AGENT_START_INVALID", "An App-tools Character may bind only this Session's pack or dynamic tools and the root-free system tools, and no skills or MCP.");
     }
   }
   const skillSnapshot = skills.snapshot();
@@ -314,6 +315,7 @@ export function freezeAgentRecipe(
     availableToolNames: [
       ...available,
       ...tools.list().map((entry) => entry.name).filter(visibleHere),
+      ...dynamicTools.map((entry) => entry.registration.name),
     ],
     available: {
       skillNames: skillSnapshot
@@ -343,11 +345,12 @@ export function freezeAgentRecipe(
     ...(collaboration === undefined ? {} : { collaboration }),
   });
 
+  const dynamicNames = dynamicTools.map((entry) => entry.registration.name);
   if (grants !== undefined && grants.toolNames.some((name) => !isToolAllowed(startSnapshot, name) ||
-      ![...available, ...tools.list().filter((entry) => visibleHere(entry.name)).map((entry) => entry.name)].includes(name))) {
+      ![...available, ...tools.list().filter((entry) => visibleHere(entry.name)).map((entry) => entry.name), ...dynamicNames].includes(name))) {
     throw createPrologueError("AGENT_START_INVALID", "Run grants may name only tools available to this Run.");
   }
-  const { resolved, runMemory } = freezeAgentMemory(scope, launch, startSnapshot, config);
+  const { resolved, runMemory } = freezeAgentMemory(scope, launch, withDynamicFingerprint(startSnapshot, dynamicTools), config);
   return { config, heldCompactor, compactAboveTokens, windowTokens, continueWhenCompactionFails, visibleHere, available, skillSnapshot, frozenWorkspaces, resolved, runMemory };
 }
 
@@ -385,6 +388,7 @@ export function bindAgentTools(
     | "skillSnapshot"
     | "frozen"
     | "installed"
+    | "dynamicTools"
   >,
   runCells: RunCells,
 ): Pick<
@@ -404,7 +408,7 @@ export function bindAgentTools(
     input, posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
     characters, makeMutator,
   } = scope;
-  const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen, installed } = launch;
+  const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen, installed, dynamicTools } = launch;
 
   // 二、模式限制 ∩ 这一份根的档位。
   /**
@@ -448,8 +452,9 @@ export function bindAgentTools(
    * 少了这一份，包装上了、工具也登记了，而模型从头到尾不知道
    * 它存在。
    */
+  const dynamicRegs = dynamicTools.map((one) => one.registration);
   const visibleCatalog = (): readonly ToolRegistration[] =>
-    tools.list().filter((one) => visibleHere(one.name));
+    [...tools.list().filter((one) => visibleHere(one.name)), ...dynamicRegs];
   const ceilingTools = [
     ...systemTools
       .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
@@ -529,13 +534,7 @@ export function bindAgentTools(
           }]),
           deferred: split.deferred,
         });
-  /*
-   * 这条会话给自己包里的工具加的分支，每次组请求时现问：该加哪几份常常取决于这一跑走到了哪。只问自己包里的，
-   * MCP、App 直接登记的和别的包的都不问。
-   */
-  const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
-  const branches = installed?.parameterBranches;
-  const branchesFor = branches === undefined ? undefined : (name: string) => (own.has(name) ? branches(name) : undefined);
+  const branchesFor = buildBranchResolver(installed, dynamicTools);
   const splitSpecs = (): {
     readonly all: ReturnType<typeof visibleToolSpecs>;
     readonly split: DeferredSplit;

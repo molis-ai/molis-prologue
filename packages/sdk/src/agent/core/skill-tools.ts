@@ -6,7 +6,7 @@
  */
 
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import type { FrozenStart } from "../../agent/core/index.js";
+import type { FrozenStart } from "./start-input.js";
 import type { SystemToolInput } from "./system-tools-context.js";
 import type { SkillFound, SkillReadResult, SkillRegistry } from "../../skill/core/index.js";
 

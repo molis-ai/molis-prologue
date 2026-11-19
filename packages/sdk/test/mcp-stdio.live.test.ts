@@ -4,15 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import {
-  callOverStdio,
-  createRuntime,
-  openMcpStdio,
-  type McpProcessPort,
-  type PrologueError,
-  type Runtime,
-  type StdioServerSpec,
-} from "../src/index.js";
+import { createRuntime, openMcpStdio, type McpProcessPort, type PrologueError, type Runtime, type StdioServerSpec } from "../src/index.js";
+import { callOverStdio } from "../src/experimental.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(HERE, "fixtures", "mcp-server.mjs");

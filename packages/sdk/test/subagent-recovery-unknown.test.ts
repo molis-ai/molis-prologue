@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recoverSubagents } from "../src/composition/core/subagent-recovery.js";
+import { recoverSubagents } from "../src/orchestration/core/subagent-recovery.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 /** 盘上那一行长什么样。字段名跟着 `StoredSubagent` 走。 */

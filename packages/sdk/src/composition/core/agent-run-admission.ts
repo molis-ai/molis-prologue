@@ -8,13 +8,14 @@
 
 import type { RuntimeScope } from "./runtime-scope.js";
 import { APP_MODE_SURFACE_TOOLS, APP_MODE_SYSTEM_TOOLS, assertReady } from "./runtime-support.js";
-import { freezeAgentGrants } from "./agent-permissions.js";
-import { freezeSessionPackBinding } from "./session-pack-bindings.js";
+import { freezeAgentGrants } from "../../agent/core/index.js";
+import { freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
+import { mergeDynamicTools, overlayFrozenToolCatalog } from "../../tool/core/index.js";
 import type { AgentLaunch } from "./agent-run-launch.js";
-import { freezeQueuedChoice } from "./agent-run-inputs.js";
-import { checkCollaboration, freezeCollaboration } from "./agent-run-collaboration.js";
+import { freezeQueuedChoice } from "../../agent/core/index.js";
+import { checkCollaboration, freezeCollaboration } from "../../orchestration/core/index.js";
 
 /**
  * **零、准入：这一次 Agent 运行能不能开始。**
@@ -33,7 +34,9 @@ export function admitAgentStart(
     | "cells"
     | "effects"
     | "workspace"
+    | "tools"
     | "sessionPacks"
+    | "sessionDynamicTools"
     | "subagentRegistry"
     | "recoveringSessions"
     | "surfaces"
@@ -60,10 +63,11 @@ export function admitAgentStart(
   | "rootless"
   | "grants"
   | "installed"
+  | "dynamicTools"
   | "appModeAllowed"
 > {
   const {
-    assembled, assembly, cells, effects, workspace, sessionPacks, subagentRegistry,
+    assembled, assembly, cells, effects, workspace, tools, sessionPacks, sessionDynamicTools, subagentRegistry,
     recoveringSessions, surfaces, boards,
   } = scope;
   const { startInput } = launch;
@@ -161,33 +165,27 @@ export function admitAgentStart(
     );
   }
 
-  /*
-   * 零、这条会话装了什么包。**开跑这一刻读一次，之后这一轮就认它。**
-   *
-   * 「换装只对下一个 Run 生效」是这么成立的：下面所有由它算出来的
-   * 东西（配置、工具名单、技能名单、执行器）都在这一次里冻住，中途
-   * 改那张表碰不到已经开跑的这一个。
-   */
   const installed = freezeSessionPackBinding(sessionPacks.get(session.ref.id));
-  if (noWorkspace && (installed?.pack.tools.length ?? 0) > 0) {
-    throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent cannot use a Session pack that contributes tools.");
+  const dynamicTools = mergeDynamicTools(sessionDynamicTools.get(session.ref.id), startInput.tools, tools.limits);
+  if (dynamicTools.length > 0) overlayFrozenToolCatalog(tools.freeze(), dynamicTools.map((one) => one.registration));
+  if (noWorkspace && ((installed?.pack.tools.length ?? 0) > 0 || dynamicTools.length > 0)) {
+    throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent cannot use a Session pack or dynamic tools.");
   }
-  // The root-free tools an App-tools Run may name: the system ones, plus the interface tools while a surface this
-  // Session may drive is attached. The same list bounds the Run's own tool names and its Character's.
   const appModeAllowed: readonly string[] = surfaces.list().some((one) => one.open && (one.owner === undefined || one.owner.id === session.ref.id))
     ? [...APP_MODE_SYSTEM_TOOLS, ...APP_MODE_SURFACE_TOOLS] : APP_MODE_SYSTEM_TOOLS;
   if (appMode) {
-    // Only this Session's own pack tools and the root-free system tools. A name outside both is refused here,
-    // before anything is frozen, rather than surfacing later as a tool that cannot run.
-    const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+    const own = new Set([
+      ...(installed?.pack.tools.map((one) => one.registration.name) ?? []),
+      ...dynamicTools.map((one) => one.registration.name),
+    ]);
     const allowed = appModeAllowed;
     const outside = (agent.toolNames ?? []).filter((name) => !own.has(name) && !allowed.includes(name));
     if (outside.length > 0) {
-      throw createPrologueError("AGENT_START_INVALID", `An App-tools Agent cannot use ${outside.sort().join(", ")}: only this Session's pack tools and ${allowed.join(", ")}.`);
+      throw createPrologueError("AGENT_START_INVALID", `An App-tools Agent cannot use ${outside.sort().join(", ")}: only this Session's pack or dynamic tools and ${allowed.join(", ")}.`);
     }
   }
 
-  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, noWorkspace, appMode, rootless, grants, installed, appModeAllowed };
+  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, noWorkspace, appMode, rootless, grants, installed, dynamicTools, appModeAllowed };
 }
 
 /** History mode, caller-original access and the new task are one admission decision. */

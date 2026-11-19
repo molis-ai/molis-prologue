@@ -1,17 +1,7 @@
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { describe, expect, it } from "vitest";
-import {
-  assertPackageUsable,
-  createMemoryStore,
-  DEFAULT_EXPORT_LIMITS,
-  exportMemories,
-  importMemories,
-  MEMORY_EXPORT_VERSION,
-  type MemoryPackage,
-  type MemoryStore,
-  type MemoryRowStore,
-  type PrologueError,
-} from "../src/index.js";
+import { assertPackageUsable, createMemoryStore, DEFAULT_EXPORT_LIMITS, MEMORY_EXPORT_VERSION, type MemoryPackage, type MemoryStore, type MemoryRowStore, type PrologueError } from "../src/index.js";
+import { exportMemories, importMemories } from "../src/experimental.js";
 
 let seq = 0;
 const store = (): MemoryStore => createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: memoryFixture("prologue.export", ["alice", "bob", "u-7731"].map((owner) => ({ scope: "user" as const, owner })), ["save", "read", "manage-read", "delete"]).binding });

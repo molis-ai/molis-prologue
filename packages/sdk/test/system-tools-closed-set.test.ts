@@ -12,7 +12,7 @@ import {
   type MemoryHostPrepareProbe,
 } from "../src/testing/api/index.js";
 
-const RUNNER = fileURLToPath(new URL("../src/composition/core/system-tools.ts", import.meta.url));
+const RUNNER = fileURLToPath(new URL("../src/agent/core/system-tools.ts", import.meta.url));
 
 /** 执行器认得哪几个名字。 */
 function handled(): ReadonlySet<string> {

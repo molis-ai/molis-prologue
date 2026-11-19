@@ -116,8 +116,52 @@ export function createScopedStorageReader(host: Pick<HostStorage, "get" | "list"
   return new ScopedStorageView(host, identity);
 }
 
+export type StorageWriteOperation = "commit" | "commitBatch" | "remove" | "purge" | "discard";
+
+export interface StorageWriteEntry {
+  readonly kind: StorageKind;
+  readonly id: string;
+}
+
+export interface StorageWriteContext {
+  readonly operation: StorageWriteOperation;
+  readonly entries: readonly StorageWriteEntry[];
+}
+
+/**
+ * Trusted App write fence and logical write observer on `ScopedStorage`.
+ * Receives logical `kind` names (e.g. `"sessions"`, `"memories"`, `"memory-candidates"`) without exposing the
+ * Runtime's internal owner prefix. Can only tighten/observe; never bypasses Runtime closed state or Host checks.
+ */
+export interface StorageGuard {
+  /** Synchronous notification when a write begins; optional returned cleanup runs in `finally`. */
+  onWriteStart?(context: StorageWriteContext): (() => void) | void;
+  /**
+   * Optional pre-write revocation check. May await external state, then return a synchronous read-only fence
+   * invoked immediately before the Host write (and inside `commitGuarded` when used).
+   */
+  beforeWrite?(context: StorageWriteContext): void | (() => void) | Promise<void | (() => void)>;
+}
+
+function invokeSyncFence(fence: () => void): void {
+  const result: unknown = fence();
+  if (result !== undefined) {
+    void Promise.resolve(result).catch(() => undefined);
+    throw createPrologueError(
+      "EFFECT_NOT_AUTHORIZED",
+      "A storage write authorization fence must complete synchronously.",
+    );
+  }
+}
+
 export class ScopedStorage extends ScopedStorageView {
-  constructor(private readonly writer: HostStorage, identity: RuntimeIdentity) { super(writer, identity); }
+  constructor(
+    private readonly writer: HostStorage,
+    identity: RuntimeIdentity,
+    private readonly guard?: StorageGuard,
+  ) {
+    super(writer, identity);
+  }
   mountMemory(): void { this.writer.mountMemory?.([this.scoped("memories"), this.scoped("memory-candidates")]); }
   private closed = false;
   /** Fence new dispatches after Runtime settlement; an already dispatched Host call cannot be revoked here. */
@@ -125,44 +169,96 @@ export class ScopedStorage extends ScopedStorageView {
     this.closed = true;
   }
 
-  private write<T>(dispatch: () => Promise<T>): Promise<T> {
+  private assertOpen(): void {
     if (this.closed) throw createPrologueError("RUNTIME_NOT_READY", "This Runtime storage is closed.");
-    return dispatch();
+  }
+
+  private write<T>(
+    operation: StorageWriteOperation,
+    entries: readonly StorageWriteEntry[],
+    dispatch: (fence?: () => void) => Promise<T>,
+  ): Promise<T> {
+    this.assertOpen();
+    const guard = this.guard;
+    if (guard === undefined) return dispatch();
+    const context: StorageWriteContext = Object.freeze({
+      operation,
+      entries: Object.freeze(entries.map((entry) => Object.freeze({ kind: entry.kind, id: entry.id }))),
+    });
+    const onSettled = guard.onWriteStart?.(context);
+    return (async () => {
+      try {
+        let fence: (() => void) | undefined;
+        if (guard.beforeWrite !== undefined) {
+          const checked = await guard.beforeWrite(context);
+          this.assertOpen();
+          if (typeof checked === "function") {
+            fence = () => invokeSyncFence(checked);
+            fence();
+          }
+        }
+        return await dispatch(fence);
+      } finally {
+        onSettled?.();
+      }
+    })();
   }
 
   async commit(input: StorageCommitInput, assertCurrent?: () => void): Promise<StorageRecord> {
     if (assertCurrent !== undefined) return (await this.commitBatch([input], assertCurrent))[0]!;
-    return this.strip(await this.write(() => this.writer.commit({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") })));
+    const kind = this.scoped(input.kind);
+    const id = this.own(input.id, "id");
+    return this.strip(
+      await this.write("commit", [{ kind: input.kind, id }], () =>
+        this.writer.commit({ ...input, kind, id }),
+      ),
+    );
   }
 
   async commitBatch(inputs: readonly StorageCommitInput[], assertCurrent?: () => void): Promise<readonly StorageRecord[]> {
-    const scoped = inputs.map((input) => ({
-      ...input,
-      kind: this.scoped(input.kind),
-      id: this.own(input.id, "id"),
-    }));
-    const dispatch = () => {
+    const entries: StorageWriteEntry[] = [];
+    const scoped = inputs.map((input) => {
+      const id = this.own(input.id, "id");
+      entries.push({ kind: input.kind, id });
+      return { ...input, kind: this.scoped(input.kind), id };
+    });
+    const dispatch = (fence?: () => void) => {
       if (assertCurrent === undefined) return this.writer.commitBatch(scoped);
       if (this.writer.commitGuarded === undefined) throw createPrologueError("STORAGE_UNAVAILABLE", "This Host does not support guarded storage commits.");
-      return this.writer.commitGuarded(scoped, assertCurrent);
+      const composed = fence === undefined ? assertCurrent : () => { fence(); assertCurrent(); };
+      return this.writer.commitGuarded(scoped, composed);
     };
-    return (await this.write(dispatch)).map((record) => this.strip(record));
+    return (await this.write("commitBatch", entries, dispatch)).map((record) => this.strip(record));
   }
 
   async remove(input: { kind: StorageKind; id: string; expectedVersion: number }): Promise<StorageRecord> {
-    return this.strip(await this.write(() => this.writer.remove({ ...input, kind: this.scoped(input.kind), id: this.own(input.id, "id") })));
+    const kind = this.scoped(input.kind);
+    const id = this.own(input.id, "id");
+    return this.strip(
+      await this.write("remove", [{ kind: input.kind, id }], () =>
+        this.writer.remove({ ...input, kind, id }),
+      ),
+    );
   }
 
   async purge(input: { kind: StorageKind; id: string }): Promise<void> {
-    await this.write(() => this.writer.purge({ kind: this.scoped(input.kind), id: this.own(input.id, "id") }));
+    const kind = this.scoped(input.kind);
+    const id = this.own(input.id, "id");
+    await this.write("purge", [{ kind: input.kind, id }], () =>
+      this.writer.purge({ kind, id }),
+    );
   }
 
   async discard(input: { kind: StorageKind; id: string; syncDirectory?: boolean }): Promise<void> {
-    await this.write(() => this.writer.discard({
-      kind: this.scoped(input.kind),
-      id: this.own(input.id, "id"),
-      ...(input.syncDirectory === undefined ? {} : { syncDirectory: input.syncDirectory }),
-    }));
+    const kind = this.scoped(input.kind);
+    const id = this.own(input.id, "id");
+    await this.write("discard", [{ kind: input.kind, id }], () =>
+      this.writer.discard({
+        kind,
+        id,
+        ...(input.syncDirectory === undefined ? {} : { syncDirectory: input.syncDirectory }),
+      }),
+    );
   }
 
 }

@@ -31,6 +31,7 @@ import type { SkillRegistry } from "../../skill/core/index.js";
 import type {
   AcknowledgementTargets,
   DeferredSplit,
+  DynamicTool,
   SystemToolName,
   ToolInvoker,
   ToolRegistration,
@@ -38,27 +39,18 @@ import type {
 } from "../../tool/core/index.js";
 import type { WorkspaceMutator } from "../../workspace/core/index.js";
 import type { AgentCollaboration } from "../../orchestration/core/index.js";
-import type { AgentContextOptions } from "./agent-context.js";
-import type { CollaborationCell } from "./agent-run-collaboration.js";
-import type { AgentRunQueued } from "./agent-run-inputs.js";
-import type { AgentRunGrants } from "./agent-permissions.js";
+import type { AgentContextOptions } from "../../agent/core/index.js";
+import type { CollaborationCell } from "../../orchestration/core/index.js";
+import type { AgentRunQueued } from "../../agent/core/index.js";
+import type { AgentRunGrants } from "../../agent/core/index.js";
 import type { ResolvedConfig } from "./config.js";
-import type { SessionPackBinding } from "./session-pack-bindings.js";
-import type { FrozenSubagentWorkspaces, SubagentRunOptions } from "./subagent-workspaces.js";
-import type { SubagentWriteback } from "./subagent-writeback.js";
+import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
+import type { FrozenSubagentWorkspaces, SubagentRunOptions } from "../../agent/core/index.js";
+import type { SubagentWriteback } from "../../orchestration/core/index.js";
 import type { subagentDispatcher } from "./surfaces.js";
 import type { Runtime } from "./runtime.js";
-import type { RunMemoryBinding, RunMemoryContext } from "./agent-memory-context.js";
-
-/** 一次开跑挑中的记忆。只有引用和版本。 */
-export interface MemoryChoice {
-  readonly retrieval?: NonNullable<Extract<ModelEvent, { type: "memory-recalled" }>["retrieval"]>;
-  readonly method: "pinned" | "recall";
-  readonly segmentation: "given" | "cjk-bigram";
-  readonly injected: readonly { readonly id: string; readonly version: number }[];
-  readonly omitted: readonly { readonly id: string; readonly version: number }[];
-  readonly unavailable: readonly string[];
-}
+import type { MemoryChoice, RunMemoryBinding, RunMemoryContext } from "../../agent/core/index.js";
+export type { MemoryChoice };
 
 /** 告诉模型的工具名单：名字、说明、参数形状。 */
 type ToolSpecs = readonly { name: string; description: string; parameters: Readonly<Record<string, unknown>> }[];
@@ -97,6 +89,7 @@ export interface AgentLaunch {
   readonly rootless: boolean;
   readonly grants: AgentRunGrants | undefined;
   readonly installed: SessionPackBinding | undefined;
+  readonly dynamicTools: readonly DynamicTool[];
   readonly appModeAllowed: readonly string[];
 
   // ── 冻配方

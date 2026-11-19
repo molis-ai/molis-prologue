@@ -5,7 +5,7 @@
  * 装配时一次也不调用，所以排在最后，那时前面各相要的东西都已经备好。
  */
 
-import { surfaceToolResources } from "./surface-tool-resources.js";
+import { surfaceToolResources } from "../../ui-control/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope, SharedToolScope, SharedToolDeps } from "./runtime-scope.js";
 import { assertReady } from "./runtime-support.js";
@@ -24,8 +24,8 @@ import {
 } from "../../workspace/core/index.js";
 import { resolveModeLimits } from "../../agent/core/index.js";
 import { taskBoardSurface } from "./surfaces.js";
-import { narrowerSandbox } from "./subagent-workspaces.js";
-import { type ToolInvoker, createToolInvoker } from "../../tool/core/index.js";
+import { narrowerSandbox } from "../../agent/core/index.js";
+import { type ToolInvoker, type ToolRegistration, createToolInvoker, overlayFrozenToolCatalog } from "../../tool/core/index.js";
 import type { EffectChain, EffectOrigin } from "../../effect-policy/core/index.js";
 
 /**
@@ -326,6 +326,7 @@ export function assembleToolDeps(
      */
     origin?: () => EffectOrigin | undefined,
     scopedEffects: EffectChain = effects,
+    dynamicTools?: readonly ToolRegistration[],
   ): ToolInvoker =>
     createToolInvoker({
       ...(origin === undefined ? {} : { origin }),
@@ -351,7 +352,9 @@ export function assembleToolDeps(
        * 每次建调用器都拍一份新快照，所以一次 Run 从头到尾用的是它开跑
        * 那一刻的定义；登记表后来怎么改，都改不动正在跑的这一次。
        */
-      catalog: tools.freeze(),
+      catalog: dynamicTools !== undefined && dynamicTools.length > 0
+        ? overlayFrozenToolCatalog(tools.freeze(), dynamicTools)
+        : tools.freeze(),
       effects: scopedEffects,
       resources,
       observation,
@@ -367,56 +370,52 @@ export function assembleToolDeps(
         cells.nextId += 1;
         return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
       },
-      holdWindowPicture: async (bytes) => {
-        cells.nextId += 1;
-        const stageId = `window-${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
-        const intake = input.host.intake;
-        if (intake !== undefined) {
-          const receipt = await intake.holdBytes({ stageId, bytes });
-          try {
-            const ref = resources.adoptHostBytes(
-              {
-                stageId,
-                byteLength: receipt.byteLength,
-                digest: receipt.digest,
-                label: "target window",
-                mediaType: receipt.mediaType,
-              },
-              (offset, length) => intake.read({ stageId, offset, length }),
-              async () => {
-                await intake.destroy({ stageIds: [stageId] });
-              },
-            );
-            resources.publishHostBytes(ref);
-            return ref;
-          } catch (error) {
-            await intake.destroy({ stageIds: [stageId] });
-            throw error;
-          }
-        }
-        // 内存 Host 没有吸入区。字节留在读回调里，请求体里仍是占位串。
-        const ref = resources.adoptHostBytes(
-          {
-            stageId,
-            byteLength: bytes.byteLength,
-            digest: "window",
-            label: "target window",
-            mediaType: "image/png",
-          },
-          async (offset, length) => {
-            const slice = bytes.subarray(offset, Math.min(bytes.byteLength, offset + length));
-            return { bytes: slice, done: offset + slice.byteLength >= bytes.byteLength };
-          },
-          async () => undefined,
-        );
-        resources.publishHostBytes(ref);
-        return ref;
-      },
+      holdWindowPicture: (bytes) => holdWindowPictureBytes(scope, bytes),
     });
   return {
     sharedSystemToolDeps,
     buildInvoker,
   };
+}
+
+async function holdWindowPictureBytes(
+  scope: Pick<RuntimeScope, "input" | "cells" | "random" | "resources">,
+  bytes: Uint8Array,
+): Promise<ExactRef<"resource">> {
+  scope.cells.nextId += 1;
+  const stageId = `window-${scope.cells.nextId.toString(36)}-${scope.random.nextBelow(0xffffff).toString(36)}`;
+  const intake = scope.input.host.intake;
+  if (intake !== undefined) {
+    const receipt = await intake.holdBytes({ stageId, bytes });
+    try {
+      const ref = scope.resources.adoptHostBytes(
+        {
+          stageId,
+          byteLength: receipt.byteLength,
+          digest: receipt.digest,
+          label: "target window",
+          mediaType: receipt.mediaType,
+        },
+        (offset, length) => intake.read({ stageId, offset, length }),
+        async () => { await intake.destroy({ stageIds: [stageId] }); },
+      );
+      scope.resources.publishHostBytes(ref);
+      return ref;
+    } catch (error) {
+      await intake.destroy({ stageIds: [stageId] });
+      throw error;
+    }
+  }
+  const ref = scope.resources.adoptHostBytes(
+    { stageId, byteLength: bytes.byteLength, digest: "window", label: "target window", mediaType: "image/png" },
+    async (offset, length) => {
+      const slice = bytes.subarray(offset, Math.min(bytes.byteLength, offset + length));
+      return { bytes: slice, done: offset + slice.byteLength >= bytes.byteLength };
+    },
+    async () => undefined,
+  );
+  scope.resources.publishHostBytes(ref);
+  return ref;
 }
 
 /**

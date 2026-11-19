@@ -13,10 +13,10 @@ import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/i
 import { slotImpl } from "../../runtime/core/index.js";
 import { prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
-import { skillToolsFor } from "./skill-tools.js";
-import { createSystemToolRunner } from "./system-tools.js";
-import type { AfterWriteCheckAbout } from "./system-tools-context.js";
-import { packToMessages } from "./agent-context.js";
+import { skillToolsFor } from "../../agent/core/index.js";
+import { createSystemToolRunner } from "../../agent/core/index.js";
+import type { AfterWriteCheckAbout } from "../../agent/core/index.js";
+import { packToMessages } from "../../agent/core/index.js";
 import { type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 
@@ -66,6 +66,7 @@ export function wireToolRunner(
     | "appMode"
     | "rootless"
     | "installed"
+    | "dynamicTools"
     | "config"
     | "skillSnapshot"
     | "frozenWorkspaces"
@@ -95,11 +96,12 @@ export function wireToolRunner(
     background, waits, lineageOf, characters, sessionDeps, sharedSystemToolDeps,
   } = scope;
   const {
-    rootRef, session, start, runTool, history, noWorkspace, appMode, rootless, installed, config,
+    rootRef, session, start, runTool, history, noWorkspace, appMode, rootless, installed, dynamicTools, config,
     skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, visibleCatalog, ceilingTools,
     splitSpecs, toolSpecs, promptMessages, packFor, assembledContext, splitPack, control, inputHandling,
     evidence, todo, invoker, dispatchChild,
   } = launch;
+  const dynamicByName = new Map(dynamicTools.map((one) => [one.registration.name, one]));
 
   /** A wait on this run's own step, written on the board and in the registry before the run is told it may yield. */
   const armStepWait = async (arrangement: { readonly on: readonly WaitCondition[]; readonly mode: "all" | "any"; readonly until: "success" | "settled";
@@ -127,16 +129,12 @@ export function wireToolRunner(
    * 没法被引用。
    */
   const runSignal: { current: AbortSignal | undefined } = { current: undefined };
-  /*
-   * 写后检查由谁答：和下面 `handOff` 同一条让位顺序。这一次或 Runtime 给了整份执行器，就由它答；否则要这条
-   * 会话的包里有一样标了写后检查，而且这条会话给了它的执行器（可选缝，缺了就是不查）。App 模式下只认后一种：
-   * 整份执行器不算，只有这条会话自己给的执行器才答。按标记认，不按名字认。
-   */
+  const dynamicChecker = dynamicTools.find((one) => one.afterWriteCheck === true);
   const declaredChecker = installed?.pack.tools.find((one) => one.afterWriteCheck === true);
-  const checker = declaredChecker !== undefined && !noWorkspace &&
+  const checkerReg = dynamicChecker?.registration ?? (declaredChecker !== undefined && !noWorkspace &&
     (!appMode && (runTool !== undefined || runtimeToolRunner !== undefined) || installed?.executors.has(declaredChecker.executor) === true)
-    ? declaredChecker
-    : undefined;
+    ? declaredChecker.registration : undefined);
+  const checker = checkerReg !== undefined && !noWorkspace ? checkerReg : undefined;
   const builtinRunner: ToolRunner = noWorkspace || !appMode && (rootRef === undefined || mutator === undefined)
     ? async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent has no tools."); }
     : createSystemToolRunner({
@@ -174,10 +172,10 @@ export function wireToolRunner(
         : {
             afterWrite: {
               maxTimeoutMs: config.tool.maxTimeoutMs,
-              answerWithinMs: checker.registration.timeoutMs,
+              answerWithinMs: checker.timeoutMs,
               runSignal: () => runSignal.current,
               resolve: async (path: string, signal: AbortSignal, afterWriteCheck: AfterWriteCheckAbout): Promise<string> => {
-                const answer = await executor({ registration: checker.registration, args: { path }, signal, afterWriteCheck });
+                const answer = await executor({ registration: checker, args: { path }, signal, afterWriteCheck });
                 return typeof answer === "string" ? answer : answer.text;
               },
             },
@@ -551,12 +549,10 @@ export function wireToolRunner(
 
   const handOff: ToolRunner = async (callInput) => {
     if (noWorkspace) return builtinRunner(callInput);
-    if (!appMode && runTool !== undefined) {
-      return runTool(callInput);
-    }
-    if (!appMode && runtimeToolRunner !== undefined) {
-      return runtimeToolRunner(callInput);
-    }
+    if (!appMode && runTool !== undefined) return runTool(callInput);
+    if (!appMode && runtimeToolRunner !== undefined) return runtimeToolRunner(callInput);
+    const dynamic = dynamicByName.get(callInput.registration.name);
+    if (dynamic !== undefined) return dynamic.run(callInput);
     const contributed = installed?.pack.tools.find(
       (one) => one.registration.name === callInput.registration.name,
     );

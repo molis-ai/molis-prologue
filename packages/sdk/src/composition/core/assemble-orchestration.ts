@@ -1,14 +1,14 @@
-import { subagentResultMaterial } from "./subagent-writeback.js";
+import { subagentResultMaterial } from "../../orchestration/core/index.js";
 /**
  * **编排那一侧：子任务、会话簿记、投递与等待。**
  *
  * 这几张表只记这台 Runtime 的进程内事实，互相之间有依赖，所以顺序固定。
  */
 
-import { admitEnvelopeScope } from "./envelope-scope.js";
+import { admitEnvelopeScope } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { createSessionLifecycle, createSessionChildAccess } from "../../session/core/index.js";
-import { createModelResponses } from "./model-response.js";
+import { createModelResponses } from "../../model/core/index.js";
 import { createDeliveryBox, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
 import {
   type StoredSubagent,
@@ -37,11 +37,11 @@ import type { AuditEntry } from "../../observability/core/index.js";
 import { createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { createRegistryStore } from "../../runtime/core/index.js";
 import { runAgentLoop } from "../../agent/core/index.js";
-import { createChildStartBarrier } from "./subagent-recovery.js";
-import { createContinuationDriver } from "./continuations.js";
-import { createContinuationMaterial } from "./session-injection.js";
-import { checkedAgainstParams } from "./checker-params.js";
-import { createParkedRuns } from "./run-parking.js";
+import { createChildStartBarrier } from "../../orchestration/core/index.js";
+import { createContinuationDriver } from "../../orchestration/core/index.js";
+import { createContinuationMaterial } from "../../delivery/core/index.js";
+import { checkedAgainstParams } from "../../orchestration/core/index.js";
+import { createParkedRuns } from "../../orchestration/core/index.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
 
 /**

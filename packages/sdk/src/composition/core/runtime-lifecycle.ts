@@ -10,8 +10,8 @@ import { assertReady } from "./runtime-support.js";
 import { type OpenWorkReport, listOpenWork } from "../../observability/core/index.js";
 import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { type InjectionReceipt, listUnfinishedRuns } from "../../session/core/index.js";
-import { acceptSessionInjection } from "./session-injection.js";
-import { parkWaitingRuns } from "./run-parking.js";
+import { acceptSessionInjection } from "../../delivery/core/index.js";
+import { parkWaitingRuns } from "../../orchestration/core/index.js";
 
 export async function runtimeShutdown(
   scope: Pick<

@@ -8,7 +8,13 @@
  * 这正是 §3.7 那一刀里「插件可装配」的意思：换 Host 是换实现，
  * 而不是让每个消费者都替所有 Host 付代价。
  */
-export { createNodeHost, type NodeHost, type NodeHostOptions } from "./host/plugin/node.js";
+export {
+  createNodeHost,
+  type CommandDispatchContext,
+  type CommandDispatchGuard,
+  type NodeHost,
+  type NodeHostOptions,
+} from "./host/plugin/node.js";
 export { verifyNodeStorageContents, type NodeStorageVerificationOptions } from "./host/plugin/node-storage-verification.js";
 export {
   createHeadlessHost,

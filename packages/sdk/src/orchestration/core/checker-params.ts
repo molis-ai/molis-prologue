@@ -1,5 +1,5 @@
 import { assertSchemaSupported, validateAgainst, type JsonSchema } from "../../model/core/index.js";
-import type { ConditionCheckers } from "../../orchestration/core/index.js";
+import type { ConditionCheckers } from "./external-checks.js";
 import type { CheckerParams } from "../../tool/core/index.js";
 
 /**

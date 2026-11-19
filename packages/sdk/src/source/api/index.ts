@@ -43,3 +43,9 @@ export {
 } from "../core/index.js";
 export { BUILT_IN_WEB_SEARCH_ADAPTERS } from "../plugin/registry.js";
 export { TAVILY } from "../plugin/tavily.js";
+export type {
+  WebSearchDefaults,
+  WebSearchInput,
+  WebSearchReceipt,
+  WebSearchSurface,
+} from "../core/index.js";

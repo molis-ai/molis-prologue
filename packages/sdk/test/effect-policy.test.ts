@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createRuntime,
-  DEFAULT_POSTURE,
-  dryRun,
-  isPlanPosture,
-  resolvePosture,
-  type PolicyRule,
-  type PrologueError,
-} from "../src/index.js";
+import { createRuntime, DEFAULT_POSTURE, resolvePosture, type PolicyRule, type PrologueError } from "../src/index.js";
+import { dryRun, isPlanPosture } from "../src/experimental.js";
 import { createEffectChain } from "../src/effect-policy/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 

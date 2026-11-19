@@ -59,19 +59,15 @@ function explicitExports(source: string): string[] {
 }
 
 /*
- * **experimental**（Q5，2026-10-01）：公开入口里「已实现、已测试，但还没有真实消费者、或没接到
- * Runtime 上」的值。**可以用，但不承诺稳定**——有第二家 App 真去用之前，它的形状可以改，不走
- * 主版本。两类：
+ * **experimental**（`@prologue/sdk/experimental`）：「已实现、已测试，但还没有真实消费者、或没接到
+ * Runtime 上」的值，单独放在 `./experimental` 子路径，不占根入口。**可以用，但不承诺稳定**——有第二家
+ * App 真去用之前，它的形状可以改，不走主版本。
  *
- *  · 积木（54）：src 里没有任何一处用它（只有测试），本机五个消费者也没导入；
- *  · 只在自己文件里用的内部常量 / 函数（31）：外面的 src、测试、消费者都没引用，被顺手导出到了
- *    公开入口。
- *
- * 名单要**诚实**：名字一旦被 src 里别的文件用上，就说明它接到生产代码上了，要从这里摘掉——
- * 下面有一条测试守着。快照里这些名字后面带 `[experimental]`。
+ * 名单要**诚实**：名字一旦被生产代码用上，或有了真实消费者，就晋升到根入口并从这里摘掉——
+ * 下面有一条测试守着。
  */
 const EXPERIMENTAL = words(`
-  DATA_SOURCE_DEFAULT_RULES OFFICIAL_CODING_PACK OFFICIAL_RESEARCH_PACK acceptAction addCounts
+  DATA_SOURCE_DEFAULT_RULES OFFICIAL_RESEARCH_PACK acceptAction addCounts
   assertAnchorUsable assertFixtureUsable assertIndexFrozen assertMayElicit assertNotSelfAccepted
   assertSinkTyped callOverStdio checkReplay commandHook compact conversationToMessages
   createClaimRegistry createDataSourceRegistry createEventLog createInterventionStore
@@ -94,7 +90,7 @@ const EXPERIMENTAL = words(`
 describe("公开面：入口导出的名字与种类", () => {
   it("每个入口导出的名字和种类都写在快照里，增删改名要有意更新", async () => {
     const label = (subpath: string, name: string): string =>
-      subpath === "." && name.startsWith("value ") && EXPERIMENTAL.includes(name.slice("value ".length))
+      subpath === "./experimental" && name.startsWith("value ") && EXPERIMENTAL.includes(name.slice("value ".length))
         ? `${name}  [experimental]`
         : name;
     const text = entries()
@@ -109,10 +105,15 @@ describe("公开面：入口导出的名字与种类", () => {
     await expect(header + text).toMatchFileSnapshot("./__snapshots__/public-surface.txt");
   }, 30_000);
 
-  it("experimental 名单是诚实的：都是根入口导出的值，而且没有被生产代码接上", () => {
-    const root = entries().find((entry) => entry.subpath === ".");
-    const exported = new Set((root?.names ?? []).filter((n) => n.startsWith("value ")).map((n) => n.slice("value ".length)));
-    expect(EXPERIMENTAL.filter((name) => !exported.has(name)), "名单里有不在根入口的值（改名了？删了？）").toEqual([]);
+  it("experimental 名单是诚实的：全部位于 ./experimental 子路径、不污染根入口，且没有被生产代码接上", () => {
+    const allEntries = entries();
+    const root = allEntries.find((entry) => entry.subpath === ".");
+    const expEntry = allEntries.find((entry) => entry.subpath === "./experimental");
+    const rootValues = new Set((root?.names ?? []).filter((n) => n.startsWith("value ")).map((n) => n.slice("value ".length)));
+    const expValues = new Set((expEntry?.names ?? []).filter((n) => n.startsWith("value ")).map((n) => n.slice("value ".length)));
+    expect(EXPERIMENTAL.filter((name) => !expValues.has(name)), "名单里有不在 ./experimental 的值").toEqual([]);
+    expect([...expValues].filter((name) => !EXPERIMENTAL.includes(name)), "./experimental 有未登记在 EXPERIMENTAL 的值").toEqual([]);
+    expect(EXPERIMENTAL.filter((name) => rootValues.has(name)), "experimental 值不得同时挂在根入口").toEqual([]);
     expect(EXPERIMENTAL.filter((name, i, all) => all.indexOf(name) !== i), "名单里有重复").toEqual([]);
 
     const SRC = join(SDK, "src");
@@ -120,7 +121,7 @@ describe("公开面：入口导出的名字与种类", () => {
       for (const entry of readdirSync(at)) {
         const target = join(at, entry);
         if (statSync(target).isDirectory()) walk(target, acc);
-        else if (target.endsWith(".ts") && !target.endsWith(".d.ts") && !/(^|\/)(index|node|tauri)\.ts$/.test(target)) acc.push(target);
+        else if (target.endsWith(".ts") && !target.endsWith(".d.ts") && !/(^|\/)(index|experimental|node|tauri)\.ts$/.test(target)) acc.push(target);
       }
       return acc;
     };
@@ -132,7 +133,7 @@ describe("公开面：入口导出的名字与种类", () => {
       const users = files.filter((f) => word.test(f.text) && !declared.test(f.text));
       if (users.length > 0) wired.push(`${name}（被 ${users.map((u) => u.file.slice(SRC.length + 1)).slice(0, 2).join("、")} 用了）`);
     }
-    expect(wired, "这些名字已经被生产代码用上了，从 EXPERIMENTAL 里摘掉").toEqual([]);
+    expect(wired, "这些名字已经被生产代码用上了，晋升到根入口并从 EXPERIMENTAL 里摘掉").toEqual([]);
   }, 30_000);
 });
 
@@ -151,17 +152,18 @@ describe("公开面：入口导出的名字与种类", () => {
 const TIER_A = words(`
   identity state ledgerFailures capabilityReport assembly store resources hooks skills mcp
   connectMcp refreshMcp disconnectMcp boards delivery background waits characters subagents memory
-  memoryCandidates adoptMcpTools discoverSkillsIn beginIntake effects queue images typesafe
+  bindMemory memoryCandidates adoptMcpTools discoverSkillsIn beginIntake effects queue images typesafe
+  surfaces acceptInjection findAgentStart idempotent
   listOpenWork parseResource tools createToolInvoker createSystemToolRunner createMutator
   startAgentRun readClock credentials sessions workspace inspectIdempotent shutdown
 `);
 
 const TIER_B = words(`
-  capabilities usage usageEntries models probeModel goals bindMemory artifacts sources
+  capabilities usage usageEntries models probeModel goals artifacts sources
   extractFromSource ingestWebPage ingestSourceFrom readMcpResource readMcpPrompt collections
   migrate functions runFunction replayFunction inspectFunction heartbeats webSearch speech
-  surfaces parseDocument collectResources acceptInjection restorePendings posture systemTools
-  harnesses findAgentStart loadPolicySnapshot idempotent resourceLeases
+  parseDocument collectResources restorePendings posture systemTools
+  harnesses loadPolicySnapshot resourceLeases
 `);
 
 const TIER_C = words(`random assembled defaults`);

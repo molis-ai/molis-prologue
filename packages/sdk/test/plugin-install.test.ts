@@ -1,18 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createPluginInstaller,
-  createToolCatalog,
-  type BoundPlugin,
-  type DomainRegistrar,
-  type FetchedPlugin,
-  type PluginInstaller,
-  type PluginManifest,
-  type PluginSource,
-  type PrologueError,
-  type ScanVerdict,
-  type SkillSource,
-  type ToolCatalog,
-} from "../src/index.js";
+import { createToolCatalog, type BoundPlugin, type DomainRegistrar, type FetchedPlugin, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ScanVerdict, type SkillSource, type ToolCatalog } from "../src/index.js";
+import { createPluginInstaller } from "../src/experimental.js";
 
 const COMMIT = "a".repeat(40);
 

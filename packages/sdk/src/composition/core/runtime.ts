@@ -3,16 +3,16 @@ import type { MemoryPurgePreviewInput, MemoryPurgePreviewPage } from "../../memo
 import type { MemoryAdoptionCleanupInput, MemoryAdoptionCleanupPage } from "../../memory/core/index.js";
 import type { MemoryAdoptionInput, MemoryAdoptionPage, MemoryAdoptionVerificationInput, MemoryAdoptionVerification } from "../../memory/core/index.js";
 import type { AgentMemoryControl } from "../../agent/core/index.js";
-import type { AgentRunGrants } from "./agent-permissions.js";
-import type { TypeSafeSurface } from "./typesafe.js";
-import type { ImageSurface } from "./images.js";
-import type { WebSearchSurface } from "./search.js";
-import type { SpeechSurface } from "./speech.js";
+import type { AgentRunGrants } from "../../agent/core/index.js";
+import type { TypeSafeSurface } from "../../model/core/index.js";
+import type { ImageSurface } from "../../model/core/index.js";
+import type { WebSearchSurface } from "../../source/core/index.js";
+import type { SpeechSurface } from "../../model/core/index.js";
 import type { ScreenshotPolicy, UiControl, UiLimits } from "../../ui-control/core/index.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
 import type { NotifySink, DeliveryBox } from "../../delivery/core/index.js";
-import type { ModelRequestObserver } from "./agent-network-boundary.js";
+import type { ModelRequestObserver } from "../../agent/core/index.js";
 import type {
   CandidateBox,
   MemoryCallerContext,
@@ -28,6 +28,7 @@ import type {
   BackgroundRegistry,
   WaitRegistry,
   SubagentHandle,
+  SubagentListener,
   SubagentTarget,
   SubagentUserMessage,
   SubagentInputReceipt,
@@ -68,7 +69,7 @@ import type { StdioServerSpec } from "../../mcp/plugin/stdio.js";
 import type { HttpServerSpec } from "../../mcp/plugin/http.js";
 import type { HookBus } from "../../hooks/core/index.js";
 import type { ScenarioPack } from "../../scenario-pack/core/index.js";
-import type { PackParameterBranches, PackRoster } from "./session-pack-bindings.js";
+import type { PackParameterBranches, PackRoster } from "../../scenario-pack/core/index.js";
 import type {
   UsageBudget,
   UsageEntry,
@@ -105,6 +106,7 @@ import {
   type IdempotentOutcome,
   type IdempotentInspection,
   type RuntimePreset,
+  type StorageGuard,
 } from "../../runtime/core/index.js";
 import type { ModuleConfig } from "./config.js";
 import type {
@@ -153,10 +155,10 @@ import {
   type AppRefResolver,
   type AgentStartInput,
 } from "../../agent/core/index.js";
-import type { SubagentRunOptions } from "./subagent-workspaces.js";
-import type { SessionControlSurface } from "./system-tools-context.js";
-import type { AgentContextOptions, AssembleAgentContext } from "./agent-context.js";
-import type { ToolCatalog, SystemToolAvailability, ToolInvoker, ToolRunner } from "../../tool/core/index.js";
+import type { SubagentRunOptions } from "../../agent/core/index.js";
+import type { SessionControlSurface } from "../../agent/core/index.js";
+import type { AgentContextOptions, AssembleAgentContext } from "../../agent/core/index.js";
+import type { DynamicTool, ToolCatalog, SystemToolAvailability, ToolInvoker, ToolRunner } from "../../tool/core/index.js";
 import type {
   Pending,
   PendingAnswer,
@@ -362,6 +364,8 @@ export interface Runtime {
   readonly subagents: {
     list(): readonly SubagentHandle[];
     get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
+    /** Subscribe to subagent lifecycle transitions (started, continued, settled, reconcile-required). */
+    subscribe(listener: SubagentListener): () => void;
     send(input: SubagentTarget & SubagentUserMessage): Promise<SubagentInputReceipt>;
     /**
      * 掐掉一个。
@@ -773,6 +777,11 @@ export interface Runtime {
     readonly agent: AgentStartInput;
     readonly runTool?: ToolRunner;
     /**
+     * Ephemeral Run-scoped dynamic tools (overlaying any Session-level `tools`). Never mutates the global
+     * `ToolCatalog` or `PackRegistry`; frozen for this Run and executed through the same `ToolInvoker` / `EffectChain`.
+     */
+    readonly tools?: readonly DynamicTool[];
+    /**
      * 这一次的摘要器。起跑时冻结，显式值优先于 Runtime 默认槽。
      *
      * 可以填补未装配的默认槽，**不能绕过明确 disabled 的槽**。
@@ -961,6 +970,11 @@ export interface Runtime {
        * 只问这一条会话自己包里的工具；点了登记里没有的参数，那次请求整体失败。
        */
       readonly parameterBranches?: PackParameterBranches;
+      /**
+       * Ephemeral Session-scoped dynamic tools. Isolated to this Session (and inherited by bounded subagents);
+       * never mutates the process-global `ToolCatalog` or `PackRegistry`. Frozen per Run on start.
+       */
+      readonly tools?: readonly DynamicTool[];
     }): Promise<Session>;
     /**
      * 按精确引用打开。异应用和已清除的都返回 `undefined`。
@@ -977,6 +991,8 @@ export interface Runtime {
         readonly executors?: Readonly<Record<string, ToolRunner>>;
         /** 同 `create` 的那一项；跟着 `pack` 一起换，没给 `pack` 时不看它。 */
         readonly parameterBranches?: PackParameterBranches;
+        /** Replaces this Session's dynamic tools for the next Run (`[]` clears). Omitted keeps existing bindings. */
+        readonly tools?: readonly DynamicTool[];
       },
     ): Promise<Session | undefined>;
     /**
@@ -1063,9 +1079,8 @@ export interface Runtime {
 /**
  * 哪一槽收什么实现。**槽名决定类型**——传错槽在编译期就红。
  *
- * 只列**已经有窄口**的那几个。剩下几槽的窄口还没定形（`agent-loop`、
- * `context-pack`…），给它们传 `impl` 会是类型错误：**没定形的口不该
- * 先开着收东西**，那等于让人往一个还会变的形状里塞实现。
+ * 与 `SLOT_NAMES`（除由 `createRuntime({ host })` 直接注入的 `host` 外）一一对应；
+ * 传入不匹配该槽窄口的实现会在编译期直接报错。
  */
 export interface SlotImplementations {
   /** Bounded asynchronous memory queries; the SDK owns candidate access and final checks. */
@@ -1309,6 +1324,12 @@ export interface CreateRuntimeInput {
    * 实现注入，不是插件槽——检查的真值在 App 一处。
    */
   readonly conditionCheckers?: ConditionCheckers;
+  /**
+   * Trusted App write fence and logical write observer on Runtime storage. Receives logical `kind` names
+   * (`"sessions"`, `"memories"`, `"memory-candidates"`, etc.) without coupling to internal owner prefixes.
+   * Never bypasses Runtime closed state or Host storage guarantees.
+   */
+  readonly storageGuard?: StorageGuard;
   /**
    * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
    * Host 强制、单一写主人、系统工具闭集不是槽。

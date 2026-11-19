@@ -16,7 +16,7 @@ import {
   type PendingQuestionType,
   type PendingSettlement,
 } from "../../effect-policy/core/index.js";
-import type { TodoState } from "../../agent/core/index.js";
+import type { TodoState } from "./todo.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
 import { findSkillsResult, readSkillResult, skillReceiptText } from "./system-tools-skill.js";
 

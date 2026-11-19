@@ -5,16 +5,16 @@
  * 具名装配相以后，那些局部变量就收在这里：一个成员固定、有类型的环境，各相通过返回值按顺序构造，入参只接已经装配的字段。
  */
 
-import type { RunMemoryBinding } from "./agent-memory-context.js";
+import type { RunMemoryBinding } from "../../agent/core/index.js";
 import type { CreateRuntimeInput, Runtime, RuntimeState, ShutdownReceipt } from "./runtime.js";
-import type { ContinuationDriver } from "./continuations.js";
-import type { ParkedRuns } from "./run-parking.js";
-import type { SystemToolInput } from "./system-tools-context.js";
-import type { createModelResponses } from "./model-response.js";
-import type { TypeSafeSurface } from "./typesafe.js";
-import type { ImageSurface } from "./images.js";
-import type { WebSearchSurface } from "./search.js";
-import type { SpeechSurface } from "./speech.js";
+import type { ContinuationDriver } from "../../orchestration/core/index.js";
+import type { ParkedRuns } from "../../orchestration/core/index.js";
+import type { SystemToolInput } from "../../agent/core/index.js";
+import type { createModelResponses } from "../../model/core/index.js";
+import type { TypeSafeSurface } from "../../model/core/index.js";
+import type { ImageSurface } from "../../model/core/index.js";
+import type { WebSearchSurface } from "../../source/core/index.js";
+import type { SpeechSurface } from "../../model/core/index.js";
 import type { UiControl } from "../../ui-control/core/index.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
@@ -45,7 +45,7 @@ import type {
   McpLifecycle,
 } from "../../mcp/core/index.js";
 import type { HookBus } from "../../hooks/core/index.js";
-import type { SessionPackBinding, freezeSessionPackBinding } from "./session-pack-bindings.js";
+import type { SessionPackBinding, freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { AuditEntry, AuditExporter } from "../../observability/core/index.js";
 import type { ExactRef, RuntimeIdentity, ClockReading, RandomSource } from "../../kernel/core/index.js";
 import type {
@@ -81,8 +81,10 @@ import type { ResourceStore, DocumentParser, BoundAttachments } from "../../reso
 import type { Workspace, WorkspaceMutator, SecretScanner } from "../../workspace/core/index.js";
 import type { Guardrail, runAgentLoop } from "../../agent/core/index.js";
 import type {
+  DynamicTool,
   ToolCatalog,
   SystemToolAvailability,
+  ToolRegistration,
   ToolRunner,
   ToolAbort,
   ToolInvoker,
@@ -96,7 +98,7 @@ import type {
   EffectScopeAuthority,
 } from "../../effect-policy/core/index.js";
 import type { PackRegistry } from "../../scenario-pack/core/index.js";
-import type { ChildStartBarrier } from "./subagent-recovery.js";
+import type { ChildStartBarrier } from "../../orchestration/core/index.js";
 
 /**
  * `sharedSystemToolDeps` 要的那一次 Run 的上下文。
@@ -206,6 +208,7 @@ export interface RuntimeScope {
   readonly webSearchAdapters: SelectWebSearchAdapter;
   readonly runtimeToolRunner: ToolRunner | undefined;
   readonly sessionPacks: Map<string, SessionPackBinding>;
+  readonly sessionDynamicTools: Map<string, readonly DynamicTool[]>;
   readonly providedExecutorNames: Set<string>;
   readonly packs: PackRegistry;
   readonly models: ModelCatalog;
@@ -319,7 +322,7 @@ export interface RuntimeScope {
   readonly buildInvoker: (observation?: Readonly<{
       maxLines: number;
       maxBytes: number;
-    }>, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain) => ToolInvoker;
+    }>, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[]) => ToolInvoker;
 
   // ── assembleMutation
   readonly rewindMutator: (rootRef: ExactRef<"authorized-root">, sessionId: string) => RewindWorkspacePort;

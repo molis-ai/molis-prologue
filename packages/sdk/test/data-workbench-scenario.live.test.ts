@@ -4,28 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  createDataSourceRegistry,
-  createRuntime,
-  DATA_SOURCE_DEFAULT_RULES,
-  prepareMutation,
-  readQueryBlock,
-  runMutation,
-  runQuery,
-  type ClockReading,
-  type DataSourceDriver,
-  type EffectChain,
-  type ExactRef,
-  type ModelEvent,
-  type PolicyRule,
-  type PrologueError,
-  type QueryBlock,
-  type QueryDeps,
-  type QueryValue,
-  type ScenarioPack,
-  type TableShape,
-  type ToolRunner,
-} from "../src/index.js";
+import { createRuntime, runQuery, type ClockReading, type DataSourceDriver, type EffectChain, type ExactRef, type ModelEvent, type PolicyRule, type PrologueError, type QueryBlock, type QueryDeps, type QueryValue, type ScenarioPack, type TableShape, type ToolRunner } from "../src/index.js";
+import { createDataSourceRegistry, DATA_SOURCE_DEFAULT_RULES, prepareMutation, readQueryBlock, runMutation } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 
 /**

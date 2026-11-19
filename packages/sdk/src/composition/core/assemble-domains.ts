@@ -1,6 +1,6 @@
 import type { MemoryPurgeCoverageInput } from "../../memory/core/index.js";
 import { assertReady } from "./runtime-support.js";
-import { assembleMemoryOwners } from "./memory-owners.js";
+import { assembleMemoryOwners } from "../../memory/core/index.js";
 /**
  * **领域注册表：角色、记忆、资产、资料来源、函数引擎，以及 Session 层的依赖包。**
  */
@@ -24,7 +24,7 @@ import {
   type MemoryPolicyConfig,
 } from "../../memory/core/index.js";
 import { createSourceRegistry } from "../../source/core/index.js";
-import { freezeSessionPackBinding } from "./session-pack-bindings.js";
+import { freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import { mintRef, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertCapability, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
@@ -42,7 +42,7 @@ import type { ModelEvent, ResourceBinding } from "../../model/core/index.js";
 import { createCollectionRegistry } from "../../app-data/core/index.js";
 import { createFunctionRegistry, createFunctionEngine, isFunctionAttempt, type FunctionAttempt } from "../../function/core/index.js";
 import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
-import { parkedRunCheck } from "./run-parking.js";
+import { parkedRunCheck } from "../../orchestration/core/index.js";
 
 /** Paginate every non-tombstoned function attempt so recovery never drops records past page 1. */
 async function loadAllFunctionAttempts(store: RuntimeScope["store"]): Promise<readonly FunctionAttempt[]> {

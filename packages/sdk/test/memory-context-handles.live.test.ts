@@ -6,8 +6,8 @@ import { expect, it } from "vitest";
 import { contextItem, createPrologueError, createRuntime, projectMemoryItems, type ModelEvent } from "../src/index.js";
 import { createNodeHost, type NodeHostOptions } from "../src/node.js";
 import { memoryAccessTarget } from "../src/memory/core/access.js";
-import { createRunMemoryContext } from "../src/composition/core/agent-memory-context.js";
-import { createAgentNetworkBoundary } from "../src/composition/core/agent-network-boundary.js";
+import { createRunMemoryContext } from "../src/agent/core/agent-memory-context.js";
+import { createAgentNetworkBoundary } from "../src/agent/core/agent-network-boundary.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "prologue.memory-handles", appVersion: "1.0.0" };

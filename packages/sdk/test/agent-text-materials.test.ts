@@ -13,7 +13,7 @@ import {
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { createResourceStore } from "../src/resource/core/index.js";
-import { readFrozenTextMaterials } from "../src/composition/core/agent-materials.js";
+import { readFrozenTextMaterials } from "../src/agent/core/agent-materials.js";
 import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

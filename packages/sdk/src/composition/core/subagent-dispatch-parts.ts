@@ -10,7 +10,7 @@ import type { FrozenStart } from "../../agent/core/index.js";
 import type { SandboxPosture } from "../../effect-policy/core/index.js";
 import type { SystemToolAvailability } from "../../tool/core/index.js";
 import { isToolAllowed } from "../../agent/core/index.js";
-import { settleCollaborationAttempt } from "./agent-run-collaboration.js";
+import { settleCollaborationAttempt } from "../../orchestration/core/index.js";
 /** A child holding a step reads and reports on it; the names themselves are the board tools' own. */
 import { BOARD_TOOL_NAMES } from "../../tool/core/index.js";
 import type { Runtime } from "./runtime.js";
@@ -19,7 +19,7 @@ import {
   type EffectivePermissions,
   type SubagentRequest,
 } from "../../orchestration/core/index.js";
-import { openCollaborationAttempt, type CollaborationCell } from "./agent-run-collaboration.js";
+import { openCollaborationAttempt, type CollaborationCell } from "../../orchestration/core/index.js";
 import {
   MAX_DISPATCH_REFUSAL_CODE_CHARS,
   MAX_DISPATCH_REFUSAL_NOTE_CHARS,
@@ -33,7 +33,7 @@ import {
   selectSubagentWorkspace,
   type FrozenSubagentGrant,
   type FrozenSubagentWorkspaces,
-} from "./subagent-workspaces.js";
+} from "../../agent/core/index.js";
 import type { SubagentWorkspaceBinding } from "../../orchestration/core/index.js";
 
 /** 孩子落在哪：父根、这个名字的授权根，或（App 模式）没有根。 */

@@ -15,13 +15,13 @@ import {
 } from "../../orchestration/core/index.js";
 import { type Session } from "../../session/core/index.js";
 import type { SystemToolAvailability } from "../../tool/core/index.js";
-import { settleCollaborationAttempt, type CollaborationCell } from "./agent-run-collaboration.js";
+import { settleCollaborationAttempt, type CollaborationCell } from "../../orchestration/core/index.js";
 import type { ResolvedConfig } from "./config.js";
 import type { Runtime } from "./runtime.js";
 import { announceChild, attachChildReport, childControls } from "./subagent-completion.js";
-import { type FrozenSubagentWorkspaces, type SubagentStartedObserver } from "./subagent-workspaces.js";
+import { type FrozenSubagentWorkspaces, type SubagentStartedObserver } from "../../agent/core/index.js";
 import { childEnvelope, childPlacement, openDispatchIntent, roleToolNames } from "./subagent-dispatch-parts.js";
-import { createSystemToolRunner } from "./system-tools.js";
+import { createSystemToolRunner } from "../../agent/core/index.js";
 function childStartKey(board: string, step: string): string {
   const plain = `${board}.${step}`;
   return plain.length <= 120 ? plain : `${board}.~${fingerprintText(step)}${step.length.toString(16)}`;

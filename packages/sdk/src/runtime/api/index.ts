@@ -20,6 +20,10 @@ export type {
   IdempotentOutcome,
   IdempotentInspection,
   RuntimePreset,
+  StorageGuard,
+  StorageWriteContext,
+  StorageWriteEntry,
+  StorageWriteOperation,
 } from "../core/index.js";
 export {
   createRegistryStore,

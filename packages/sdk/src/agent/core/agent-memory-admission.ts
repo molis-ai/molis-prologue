@@ -6,7 +6,7 @@ import {
   fitMemoryItems, projectMemoryItems,
   type ContextItem, type ContextMemoryReference, type TokenCounter,
 } from "../../context/core/index.js";
-import type { AgentOpeningMessage } from "../../agent/core/index.js";
+import type { AgentOpeningMessage } from "./compaction-history.js";
 import type { SelectedRunMemory } from "./agent-memory-context.js";
 
 export function memoryAssociation(one: ContextMemoryReference): string {

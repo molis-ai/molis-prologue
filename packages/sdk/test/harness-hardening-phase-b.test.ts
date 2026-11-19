@@ -1,24 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createGoalRegistry,
-  createHeartbeatRegistry,
-  createRuntime,
-  createTaskBoardStore,
-  createToolCatalog,
-  createUiControl,
-  freezeRules,
-  intoWaves,
-  pathSegments,
-  readExport,
-  resolvePosture,
-  type AuditEntry,
-  type ClockReading,
-  type ModelEvent,
-  type PrologueError,
-  type ToolCallRequest,
-  type ToolRegistration,
-  type UiSurface,
-} from "../src/index.js";
+import { createGoalRegistry, createHeartbeatRegistry, createRuntime, createTaskBoardStore, createToolCatalog, freezeRules, intoWaves, pathSegments, readExport, resolvePosture, type AuditEntry, type ClockReading, type ModelEvent, type PrologueError, type ToolCallRequest, type ToolRegistration, type UiSurface } from "../src/index.js";
+import { createUiControl } from "../src/experimental.js";
 import { alwaysDenies, evaluate } from "../src/effect-policy/core/index.js";
 import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-compatible.js";
 import { createOpenAICompatibleParser } from "../src/model/plugin/openai-compatible.js";

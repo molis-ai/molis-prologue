@@ -1,5 +1,11 @@
-import type { ResolvedConfig } from "./config.js";
 import type { ClockReading } from "../../kernel/core/index.js";
+
+/** Context assembly slice needed from module configuration. */
+export interface AgentContextConfig {
+  readonly ignored: readonly string[];
+  readonly instructionNames: readonly string[];
+  readonly maxInstructionChars: number;
+}
 import {
   contextItem,
   contextItemMessageText,
@@ -26,7 +32,7 @@ import {
   type RelevanceJudge,
 } from "../../context/core/index.js";
 
-import { inputIdText, type AgentOpeningMessage } from "../../agent/core/index.js";
+import { inputIdText, type AgentOpeningMessage } from "./compaction-history.js";
 import type { QueuedInput } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import type { WorkspaceReader } from "../../workspace/core/index.js";
@@ -101,7 +107,7 @@ export async function assembleAgentContext(input: ({
    * 按模块分组的配置里 `context` 那一段。**装配根发下来，不走公开面**
    * ——App 在 `startAgentRun` 上不该被逼着再传一次已经配好的东西。
    */
-  readonly config: ResolvedConfig["context"];
+  readonly config: AgentContextConfig;
   /**
    * 这一份授权根上冻住的忽略行。**授权那一刻读到什么就是什么**——
    * 每次运行再读一遍的话，同一次会话里前后两轮会看见不同的文件。

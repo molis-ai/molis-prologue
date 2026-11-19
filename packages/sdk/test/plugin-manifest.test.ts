@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  bindManifest,
-  permissionUnion,
-  validateManifest,
-  type PluginManifest,
-  type PrologueError,
-} from "../src/index.js";
+import { bindManifest, validateManifest, type PluginManifest, type PrologueError } from "../src/index.js";
+import { permissionUnion } from "../src/experimental.js";
 
 function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
   return {

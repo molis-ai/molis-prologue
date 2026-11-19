@@ -2,6 +2,9 @@ export { intoWaves } from "./invoke.js";
 export {
   createToolCatalog,
   DEFAULT_TOOL_LIMITS,
+  overlayFrozenToolCatalog,
+  validateDynamicToolRegistrations,
+  type FrozenToolCatalog,
   type ToolCatalog,
   type ToolCatalogLimits,
   type ToolIdempotency,
@@ -26,6 +29,9 @@ export {
 } from "./system.js";
 export {
   createToolInvoker,
+  freezeDynamicTools,
+  mergeDynamicTools,
+  type DynamicTool,
   type InputQuestion,
   type InputQuestionClosed,
   type ToolAbort,

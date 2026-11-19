@@ -10,7 +10,7 @@
 
 import { isPrologueError } from "../../kernel/core/index.js";
 import { normalizeRelativePath } from "../../host/core/index.js";
-import { isCommandAllowed } from "../../agent/core/index.js";
+import { isCommandAllowed } from "./modes.js";
 import type { EffectGate } from "../../effect-policy/core/index.js";
 import { WORKSPACE_COMMAND_RECEIPT_KIND } from "../../workspace/core/index.js";
 import type { AfterWriteCheckAbout, SystemToolInput, ToolCall, ToolContext } from "./system-tools-context.js";

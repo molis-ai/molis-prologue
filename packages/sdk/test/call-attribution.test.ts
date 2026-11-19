@@ -11,7 +11,7 @@ import {
   type ToolRegistration,
   type ToolRunner,
 } from "../src/index.js";
-import { COLLABORATION_ID_CHARS, runningStepOf } from "../src/composition/core/agent-run-collaboration.js";
+import { COLLABORATION_ID_CHARS, runningStepOf } from "../src/orchestration/core/run-collaboration.js";
 import { ORIGIN_STAMP_CHARS } from "../src/effect-policy/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 

@@ -3,8 +3,8 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady } from "./runtime-support.js";
 import { runtimeStartAgentRun } from "./start-agent-run.js";
 import { continueSubagent } from "./subagent-continuation.js";
-import { createSubagentWriteback } from "./subagent-writeback.js";
-import { acceptSessionInjection } from "./session-injection.js";
+import { createSubagentWriteback } from "../../orchestration/core/index.js";
+import { acceptSessionInjection } from "../../delivery/core/index.js";
 import type { Session } from "../../session/core/index.js";
 import { assertSubagentAuthority, requireSubagentTarget, type SubagentHandle } from "../../orchestration/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
@@ -15,6 +15,7 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
   return {
     list: () => registry.list(),
     get: ref => registry.get(ref),
+    subscribe: listener => registry.subscribe(listener),
     async send(input) {
       assertReady(cells.state);
       const child = requireSubagentTarget(registry, input);

@@ -36,6 +36,7 @@ export type {
   ModelKnob,
   ModelParams,
   ProtocolAdapter,
+  ProtocolCapabilities,
   ReasoningEffort,
   SelectAdapter,
   WireRequest,
@@ -49,7 +50,11 @@ export {
   MAX_REQUEST_BYTES,
   prepareWire,
 } from "../core/index.js";
-export { BUILT_IN_ADAPTERS } from "../plugin/registry.js";
+export {
+  BUILT_IN_ADAPTERS,
+  isSupportedProtocol,
+  listBuiltInProtocols,
+} from "../plugin/registry.js";
 export {
   addCounts,
   createUsageLedger,
@@ -117,3 +122,18 @@ export {
   BUILT_IN_SPEECH_ADAPTERS,
   BUILT_IN_TRANSCRIPT_ADAPTERS,
 } from "../plugin/registry.js";
+export type {
+  ImageDefaults,
+  ImageGenerateInput,
+  ImageReceipt,
+  ImageSurface,
+  SpeakInput,
+  SpeechDefaults,
+  SpeechReceipt,
+  SpeechSurface,
+  TranscribeInput,
+  TranscriptDefaults,
+  TranscriptReceipt,
+  TypeSafeInput,
+  TypeSafeSurface,
+} from "../core/index.js";

@@ -8,12 +8,7 @@
 
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { CharacterInput, CharacterRegistry } from "../../character/core/index.js";
-import {
-  clonePack,
-  type InstalledPack,
-  type PackRegistry,
-  type ScenarioPack,
-} from "../../scenario-pack/core/index.js";
+import { clonePack, type InstalledPack, type PackRegistry, type ScenarioPack } from "./pack.js";
 import type { ToolRunner } from "../../tool/core/index.js";
 
 /**

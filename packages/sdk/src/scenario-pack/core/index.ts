@@ -15,3 +15,4 @@ export {
   type ScenarioPack,
 } from "./pack.js";
 export { clonePack } from "./pack.js";
+export * from "./session-bindings.js";

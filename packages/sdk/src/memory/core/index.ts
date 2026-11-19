@@ -93,3 +93,4 @@ export { assertSessionPurgeSelection } from "./purge-selection.js";
 export { memoryRegistryScope } from "./memory-record.js";
 
 export type { MemoryRecallAttempt } from "./memory-recall.js";
+export * from "./memory-owners.js";

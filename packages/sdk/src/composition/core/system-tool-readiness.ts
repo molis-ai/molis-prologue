@@ -1,7 +1,7 @@
 import type { SystemToolAvailability } from "../../tool/core/index.js";
-import type { ImageSurface } from "./images.js";
-import type { WebSearchSurface } from "./search.js";
-import type { SpeechSurface } from "./speech.js";
+import type { ImageSurface } from "../../model/core/index.js";
+import type { WebSearchSurface } from "../../source/core/index.js";
+import type { SpeechSurface } from "../../model/core/index.js";
 
 /**
  * 系统工具的**可执行**就绪度。

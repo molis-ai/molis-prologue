@@ -26,3 +26,4 @@ export {
   type NotifySink,
   type TerminalOutcome,
 } from "./notify.js";
+export * from "./session-injection.js";

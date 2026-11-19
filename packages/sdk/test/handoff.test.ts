@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createCharacterRegistry,
-  filterHistory,
-  HISTORY_FILTER_KINDS,
-  prepareHandoff,
-  type BindingChecks,
-  type HandoffCharacters,
-  type HistoryEntry,
-  type PrologueError,
-} from "../src/index.js";
+import { createCharacterRegistry, HISTORY_FILTER_KINDS, prepareHandoff, type BindingChecks, type HandoffCharacters, type HistoryEntry, type PrologueError } from "../src/index.js";
+import { filterHistory } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 const FROM = mintRef("character", "general@1");

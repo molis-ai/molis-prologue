@@ -7,9 +7,9 @@
 import type { RuntimeScope } from "./runtime-scope.js";
 import { assertClockAdvanced, mintRef } from "../../kernel/core/index.js";
 import { openSession, listUnfinishedRuns } from "../../session/core/index.js";
-import { recoverSubagents } from "./subagent-recovery.js";
+import { recoverSubagents } from "../../orchestration/core/index.js";
 import { recoverSubagentMessages } from "./subagent-message-recovery.js";
-import { recoverAttempts } from "./attempt-recovery.js";
+import { recoverAttempts } from "../../orchestration/core/index.js";
 
 /**
  * 把落盘的东西读回来：血缘、尝试账、Goal、资产、板、投递、后台命令、等待、队列、

@@ -10,7 +10,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type WorkspaceMutator } from "../../workspace/core/index.js";
 import type { SandboxGrants } from "../../host/core/index.js";
 import { describeWait, type BackgroundTask, type WaitCondition } from "../../orchestration/core/index.js";
-import { isCommandAllowed } from "../../agent/core/index.js";
+import { isCommandAllowed } from "./modes.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
 import { afterWriteCheckOperationKey, checkAfterWrite } from "./after-write-check.js";
 import { exitOutcome } from "./command-outcome.js";

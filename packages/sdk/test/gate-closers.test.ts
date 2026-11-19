@@ -3,18 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  contextItem,
-  createRuntime,
-  dryRun,
-  packContext,
-  createConservativeCounter,
-  resolvePosture,
-  type PolicyRule,
-  type PrologueError,
-  type RewindReview,
-  WORKSPACE_REWIND_KIND,
-} from "../src/index.js";
+import { contextItem, createRuntime, packContext, createConservativeCounter, resolvePosture, type PolicyRule, type PrologueError, type RewindReview, WORKSPACE_REWIND_KIND } from "../src/index.js";
+import { dryRun } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

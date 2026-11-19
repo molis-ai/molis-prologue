@@ -2,9 +2,12 @@ import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelNetworkResponseInfo } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
+  authorizeMcpRequest,
   cancelledBeforeSend,
   encodeJsonRpcPayload,
+  extractMcpToolCall,
   initializeRequest,
+  invokeMcpSyncCheck,
   isError,
   listDeclared,
   listToolsRequest,
@@ -18,7 +21,10 @@ import {
   MCP_HTTP_PROTOCOL_VERSION,
   type JsonRpcRequest,
   type McpCapabilities,
+  type McpOutboundRequest,
   type McpRequestControl,
+  type McpRequestGuard,
+  type McpRequestGuardLease,
 } from "../core/index.js";
 import {
   createHttpJsonAssembler,
@@ -51,6 +57,7 @@ export interface McpHttpPort {
   }): Promise<{ readonly id: string }>;
   executeModelNetwork(input: {
     readonly handle: { readonly id: string };
+    readonly beforeDispatch?: () => Promise<() => void>;
     /** 一块**已经解好码的文本**——出网那一侧就是这么给的，不是字节。 */
     readonly onFrame: (chunk: string) => void;
     readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
@@ -80,6 +87,47 @@ export interface HttpServerSpec {
    */
   readonly credentialRef?: ExactRef<"credential">;
   readonly requestTimeoutMs?: number;
+  /**
+   * Structured per-request authorization guard (pre-send sync fence, dispatch notification, and response check).
+   * Eliminates wire-level JSON-RPC re-parsing at the Host boundary.
+   */
+  readonly guard?: McpRequestGuard;
+}
+
+interface HttpGuardTracker {
+  readonly beforeDispatch: (() => Promise<() => void>) | undefined;
+  checkResult(): boolean;
+  noteDispatched(): void;
+}
+
+function createHttpGuardTracker(
+  lease: McpRequestGuardLease | undefined,
+  rpcMethod: string,
+  onResultUnauthorized: (error: ReturnType<typeof unknownMcpResult>) => void,
+): HttpGuardTracker {
+  let reported = false;
+  const noteDispatched = (): void => {
+    if (reported) return;
+    reported = true;
+    lease?.onDispatched?.();
+  };
+  return {
+    beforeDispatch: lease?.assertCurrent === undefined
+      ? undefined
+      : async () => () => invokeMcpSyncCheck(lease.assertCurrent),
+    checkResult(): boolean {
+      if (lease?.assertResultCurrent === undefined) return true;
+      try {
+        invokeMcpSyncCheck(lease.assertResultCurrent);
+        return true;
+      } catch {
+        noteDispatched();
+        onResultUnauthorized(unknownMcpResult(rpcMethod, "the original response is no longer authorized"));
+        return false;
+      }
+    },
+    noteDispatched,
+  };
 }
 
 export const DEFAULT_MCP_HTTP_TIMEOUT_MS = 30_000;
@@ -233,6 +281,7 @@ export async function openMcpHttp(input: {
     readonly expectReply: boolean;
     readonly requestId?: number;
     readonly rpcMethod: string;
+    readonly tool?: McpOutboundRequest["tool"];
     readonly control?: McpRequestControl;
   }): Promise<Readonly<Record<string, unknown>>> => {
     if (closed) {
@@ -246,6 +295,7 @@ export async function openMcpHttp(input: {
     let settled = false;
     let sealed = false;
     let handle: { readonly id: string } | undefined;
+    let guardTracker: HttpGuardTracker | undefined;
     let cancelJob: Promise<void> | undefined;
     let abortError: unknown | undefined;
     let resolve!: (result: Readonly<Record<string, unknown>>) => void;
@@ -363,6 +413,7 @@ export async function openMcpHttp(input: {
           if (handle !== undefined) {
             const inspected = await input.port.inspectModelNetwork(handle).catch(() => undefined);
             if (inspected?.dispatched === false) dispatched = false;
+            else if (dispatched) guardTracker?.noteDispatched();
           }
           abortError = unknownOrCancel();
           await sendCancelled();
@@ -393,21 +444,12 @@ export async function openMcpHttp(input: {
       let mode: "json" | "sse" | undefined;
 
       const acceptEvent = (payload: string): void => {
-        if (sealed || inputPost.requestId === undefined) {
-          return;
-        }
+        if (sealed || inputPost.requestId === undefined) return;
         const frame = readJsonRpcReply(payload);
-        if (frame === undefined || frame.id !== inputPost.requestId) {
-          return;
-        }
+        if (frame === undefined || frame.id !== inputPost.requestId) return;
+        if (guardTracker && !guardTracker.checkResult()) return;
         if (isError(frame)) {
-          finish({
-            ok: false,
-            error: createPrologueError(
-              "MCP_CALL_FAILED",
-              `That MCP server refused that request (code ${frame.code}).`,
-            ),
-          });
+          finish({ ok: false, error: createPrologueError("MCP_CALL_FAILED", `That MCP server refused that request (code ${frame.code}).`) });
         } else {
           finish({ ok: true, result: frame.result });
         }
@@ -415,109 +457,73 @@ export async function openMcpHttp(input: {
       };
 
       const absorb = (chunk: string): void => {
-        if (sealed && mode !== "sse") {
-          return;
-        }
+        if (guardTracker && !guardTracker.checkResult()) return;
+        if (sealed && mode !== "sse") return;
         if (mode === undefined) {
-          if (isSseMediaType(contentType)) {
-            mode = "sse";
-          } else if (isJsonMediaType(contentType)) {
-            mode = "json";
-          } else {
-            return;
-          }
+          if (isSseMediaType(contentType)) mode = "sse";
+          else if (isJsonMediaType(contentType)) mode = "json";
+          else return;
         }
         if (mode === "sse") {
-          if (sealed) {
-            return;
-          }
-          for (const payload of sse.push(chunk)) {
-            acceptEvent(payload);
-          }
+          if (sealed) return;
+          for (const payload of sse.push(chunk)) acceptEvent(payload);
           return;
         }
-        if (!sealed) {
-          json.push(chunk);
-        }
+        if (!sealed) json.push(chunk);
       };
 
       try {
-        if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) {
-          await abortThis();
-          return;
-        }
+        if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) { await abortThis(); return; }
+        const lease = await authorizeMcpRequest(input.spec.guard, {
+          transport: "http", method: inputPost.rpcMethod,
+          ...(inputPost.requestId === undefined ? {} : { requestId: inputPost.requestId }),
+          ...(sessionId === undefined ? {} : { sessionId }),
+          ...(inputPost.tool === undefined ? {} : { tool: inputPost.tool }),
+        });
+        guardTracker = createHttpGuardTracker(lease, inputPost.rpcMethod, (error) => { finish({ ok: false, error }); void stopHostStream(); });
+        if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) { await abortThis(); return; }
         handle = await prepare(inputPost.body, inputPost.method ?? "POST");
         inflight.set(handle.id, handle);
-        if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) {
-          await abortThis();
-          return;
-        }
+        if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) { await abortThis(); return; }
 
         dispatched = true;
         const outcome = await input.port.executeModelNetwork({
           handle,
+          ...(guardTracker.beforeDispatch === undefined ? {} : { beforeDispatch: guardTracker.beforeDispatch }),
           onResponse: (info) => {
-            if (sealed) {
-              return;
-            }
+            if (sealed || (guardTracker && !guardTracker.checkResult())) return;
             httpStatus = info.status;
             contentType = info.contentType;
-            if (inputPost.captureSession && info.mcpSessionId !== undefined) {
-              sessionId = assertMcpSessionId(info.mcpSessionId);
-            }
-            if (info.status === 404 && sessionId !== undefined && !inputPost.captureSession) {
-              expireSession();
-            }
+            if (inputPost.captureSession && info.mcpSessionId !== undefined) sessionId = assertMcpSessionId(info.mcpSessionId);
+            if (info.status === 404 && sessionId !== undefined && !inputPost.captureSession) expireSession();
           },
           onFrame: absorb,
         });
-        if (settled) {
-          return;
-        }
+        if (dispatched) guardTracker.noteDispatched();
+        if (settled) return;
         if (mode === "sse") {
           for (const event of sse.finish()) acceptEvent(event);
         } else {
           const text = json.finish();
           if (text !== undefined) {
             if (!isJsonMediaType(contentType)) {
-              throw createPrologueError(
-                "MCP_PROTOCOL_UNSUPPORTED",
-                "That MCP response used an unsupported content type.",
-              );
+              throw createPrologueError("MCP_PROTOCOL_UNSUPPORTED", "That MCP response used an unsupported content type.");
             }
             let held: unknown;
-            try {
-              held = JSON.parse(text);
-            } catch {
-              throw createPrologueError(
-                "MCP_PROTOCOL_UNSUPPORTED",
-                "That MCP response was not valid JSON.",
-              );
+            try { held = JSON.parse(text); } catch {
+              throw createPrologueError("MCP_PROTOCOL_UNSUPPORTED", "That MCP response was not valid JSON.");
             }
             const frame = readJsonRpcReplyValue(held);
             if (frame !== undefined && inputPost.requestId !== undefined && frame.id === inputPost.requestId) {
+              if (guardTracker && !guardTracker.checkResult()) return;
               if (isError(frame)) {
-                finish({
-                  ok: false,
-                  error: createPrologueError(
-                    "MCP_CALL_FAILED",
-                    `That MCP server refused that request (code ${frame.code}).`,
-                  ),
-                });
+                finish({ ok: false, error: createPrologueError("MCP_CALL_FAILED", `That MCP server refused that request (code ${frame.code}).`) });
               } else {
                 finish({ ok: true, result: frame.result });
               }
             }
-          } else if (
-            inputPost.expectReply &&
-            contentType !== undefined &&
-            !isJsonMediaType(contentType) &&
-            !isSseMediaType(contentType)
-          ) {
-            throw createPrologueError(
-              "MCP_PROTOCOL_UNSUPPORTED",
-              "That MCP response used an unsupported content type.",
-            );
+          } else if (inputPost.expectReply && contentType !== undefined && !isJsonMediaType(contentType) && !isSseMediaType(contentType)) {
+            throw createPrologueError("MCP_PROTOCOL_UNSUPPORTED", "That MCP response used an unsupported content type.");
           }
         }
 
@@ -566,6 +572,7 @@ export async function openMcpHttp(input: {
         if (!settled && handle !== undefined && ready && inputPost.rpcMethod !== "initialize") {
           const inspected = await input.port.inspectModelNetwork(handle).catch(() => undefined);
           if (inspected?.dispatched !== false) {
+            guardTracker?.noteDispatched();
             finish({ ok: false, error: unknownMcpResult(inputPost.rpcMethod) });
             return;
           }
@@ -590,11 +597,13 @@ export async function openMcpHttp(input: {
     control?: McpRequestControl,
   ): Promise<Readonly<Record<string, unknown>>> => {
     const built = build(nextId++);
+    const tool = extractMcpToolCall(built);
     return post({
       body: new TextEncoder().encode(encodeJsonRpcPayload(built)),
       expectReply: true,
       requestId: built.id,
       rpcMethod: built.method,
+      ...(tool === undefined ? {} : { tool }),
       captureSession: built.method === "initialize",
       ...(control === undefined ? {} : { control }),
     });

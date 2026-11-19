@@ -27,6 +27,78 @@ export interface McpRequestControl {
   readonly abort?: McpAbort;
 }
 
+/** Structured outbound MCP request metadata handed to `McpRequestGuard` (zero JSON-RPC re-parsing). */
+export interface McpOutboundRequest {
+  readonly transport: "stdio" | "http";
+  readonly method: string;
+  readonly requestId?: number;
+  readonly tool?: Readonly<{
+    readonly name: string;
+    readonly arguments: Readonly<Record<string, unknown>>;
+  }>;
+  readonly sessionId?: string;
+}
+
+/** Per-request synchronous authorization lease returned by `McpRequestGuard.authorizeRequest`. */
+export interface McpRequestGuardLease {
+  /** Final synchronous check immediately before bytes leave the transport (and on HTTP redirects). */
+  readonly assertCurrent?: () => void;
+  /** Invoked at most once once the transport confirms dispatch. */
+  readonly onDispatched?: () => void;
+  /**
+   * Synchronous check invoked before accepting response metadata/frames or returning a matched reply.
+   * Throwing marks a dispatched request as `EFFECT_RECONCILE_REQUIRED` without tearing down a shared transport.
+   */
+  readonly assertResultCurrent?: () => void;
+}
+
+/**
+ * Trusted App per-request authorization guard for MCP stdio and HTTP transports.
+ * Can only deny or mark a dispatched reply unknown; never bypasses Host or MCP protocol boundaries.
+ */
+export interface McpRequestGuard {
+  authorizeRequest(
+    request: McpOutboundRequest,
+  ): McpRequestGuardLease | void | Promise<McpRequestGuardLease | void>;
+}
+
+/** Extract structured `tools/call` tool name and arguments from a JSON-RPC request. */
+export function extractMcpToolCall(request: {
+  readonly method: string;
+  readonly params?: Readonly<Record<string, unknown>>;
+}): McpOutboundRequest["tool"] {
+  if (request.method !== "tools/call") return undefined;
+  const name = request.params?.name;
+  const args = request.params?.arguments;
+  if (typeof name !== "string" || args === null || typeof args !== "object" || Array.isArray(args)) {
+    return undefined;
+  }
+  return Object.freeze({ name, arguments: args as Readonly<Record<string, unknown>> });
+}
+
+/** Invoke a synchronous MCP guard check, rejecting Promises or non-undefined returns fail-closed. */
+export function invokeMcpSyncCheck(check: (() => void) | undefined): void {
+  if (check === undefined) return;
+  const result: unknown = check();
+  if (result !== undefined) {
+    void Promise.resolve(result).catch(() => undefined);
+    throw createPrologueError(
+      "EFFECT_NOT_AUTHORIZED",
+      "An MCP authorization check must complete synchronously.",
+    );
+  }
+}
+
+/** Run an optional `McpRequestGuard` on a frozen outbound request descriptor. */
+export async function authorizeMcpRequest(
+  guard: McpRequestGuard | undefined,
+  request: McpOutboundRequest,
+): Promise<McpRequestGuardLease | undefined> {
+  if (guard === undefined) return undefined;
+  const lease = await guard.authorizeRequest(Object.freeze(request));
+  return lease === undefined ? undefined : lease;
+}
+
 /**
  * 一条活着的传输会话。stdio 和 HTTP 都是这个形状。
  *

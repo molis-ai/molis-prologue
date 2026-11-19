@@ -1,17 +1,22 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { PrologueHost } from "../../host/core/index.js";
-import {
-  assertSpeechRequest,
-  unknownUsage,
-  type SelectSpeechAdapter,
-  type SelectTranscriptAdapter,
-  type SpeechRequest,
-  type SpeechSpend,
-  type TranscriptRequest,
-  type TranscriptSegment,
-  type UsageLedger,
-} from "../../model/core/index.js";
-import { readAllBytes, type ResourceStore } from "../../resource/core/index.js";
+import { assertSpeechRequest, type SelectSpeechAdapter, type SelectTranscriptAdapter, type SpeechRequest, type SpeechSpend, type TranscriptRequest, type TranscriptSegment } from "./speech.js";
+import { unknownUsage, type UsageLedger } from "./usage.js";
+
+/** Narrow resource port needed by speech synthesis and transcription (keeps `model` independent of `resource`). */
+export interface SpeechResourceStage {
+  write(chunk: Uint8Array): void;
+  publish(): { readonly ref: ExactRef<"resource"> };
+}
+export interface SpeechResourcePort {
+  inspect(ref: ExactRef<"resource">): { readonly label: string; readonly mediaType?: string | undefined } | undefined;
+  readAllBytes(ref: ExactRef<"resource">, maxBytes: number): Promise<Uint8Array>;
+  stage(input: { readonly mediaKind: "binary"; readonly byteLength: number; readonly label: string }): SpeechResourceStage;
+  stageDerived(
+    input: { readonly mediaKind: "text"; readonly byteLength: number; readonly label: string },
+    derivation: { readonly parent: ExactRef<"resource">; readonly kind: "output" },
+  ): SpeechResourceStage;
+}
 
 /**
  * 说话和听写接在装配根上。
@@ -113,7 +118,7 @@ function reportedCost(spend: SpeechSpend): Record<string, unknown> {
 
 export function createSpeechSurface(deps: {
   readonly host: PrologueHost;
-  readonly resources: ResourceStore;
+  readonly resources: SpeechResourcePort;
   readonly usage: UsageLedger;
   readonly selectSpeech: SelectSpeechAdapter;
   readonly selectTranscript: SelectTranscriptAdapter;
@@ -226,7 +231,7 @@ export function createSpeechSurface(deps: {
        * 发出去再被拒已经花了一次往返，而那一次往返是要把整段音频推上去
        * 的——这里超界的代价比别处大。
        */
-      const bytes = await readAllBytes(deps.resources, input.audio, adapter.maxAudioBytes);
+      const bytes = await deps.resources.readAllBytes(input.audio, adapter.maxAudioBytes);
       const body = adapter.buildBody({
         request: input,
         // 类型**按字节嗅出来的那个**，不按登记的时候说的。

@@ -1,7 +1,8 @@
 import { createPrologueError, isPrologueError, validateExactRef } from "../../kernel/core/index.js";
 import { contextItem } from "../../context/core/index.js";
 import { DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryModelOrigin, type MemoryRecallReference } from "../../memory/core/index.js";
-import type { AgentMemoryControl, AgentMemoryExpansionReceipt, FrozenStart } from "../../agent/core/index.js";
+import type { AgentMemoryControl, AgentMemoryExpansionReceipt } from "./memory-expansion.js";
+import type { FrozenStart } from "./start-input.js";
 import type { RunMemoryBinding, RunMemoryContext } from "./agent-memory-context.js";
 
 /** Race a read without allowing a late result to commit to this Run's pending context. */

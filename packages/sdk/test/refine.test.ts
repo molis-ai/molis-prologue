@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  assertNotSelfAccepted,
-  createRefineEngine,
-  type EffectivePermissions,
-  type PrologueError,
-  type RefineEngine,
-  type RefineRequest,
-  type ReviewVerdict,
-  type Reviewer,
-} from "../src/index.js";
+import { type EffectivePermissions, type PrologueError, type RefineEngine, type RefineRequest, type ReviewVerdict, type Reviewer } from "../src/index.js";
+import { assertNotSelfAccepted, createRefineEngine } from "../src/experimental.js";
 
 const ARTIFACT = { kind: "artifact" as const, id: "a-1", revision: 1 };
 

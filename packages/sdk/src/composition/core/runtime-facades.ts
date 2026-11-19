@@ -19,8 +19,8 @@ import type {
   CredentialDestruction,
 } from "../../host/core/index.js";
 import { openSession } from "../../session/core/index.js";
-import { refreshClosedSubagentRuns } from "./subagent-recovery.js";
-import { createSystemToolRunner } from "./system-tools.js";
+import { refreshClosedSubagentRuns } from "../../orchestration/core/index.js";
+import { createSystemToolRunner } from "../../agent/core/index.js";
 import { applyToolReadiness } from "./system-tool-readiness.js";
 import type { ToolRunner } from "../../tool/core/index.js";
 
@@ -107,6 +107,8 @@ export function runtimeSessions(scope: Pick<
     | "webSearch"
     | "speech"
     | "sessionPacks"
+    | "sessionDynamicTools"
+    | "tools"
     | "providedExecutorNames"
     | "packs"
     | "skills"
@@ -126,7 +128,7 @@ export function runtimeSessions(scope: Pick<
     | "ledgerFailures"
   >): Runtime["sessions"] {
   const {
-    input, assembled, runtimeConfig, cells, report, store, effects, systemTools, images, webSearch, speech, sessionPacks,
+    input, assembled, runtimeConfig, cells, report, store, effects, systemTools, images, webSearch, speech, sessionPacks, sessionDynamicTools, tools,
     providedExecutorNames, packs, skills, subagentStore, subagentRegistry, knownSessions, liveRuns,
     recoveringSessions, startingSessions, characters, sessionDeps, rewindMutator, ledgersOf,
   } = scope;
@@ -177,6 +179,8 @@ export function runtimeSessions(scope: Pick<
     },
     providedExecutorNames,
     sessionPacks,
+    sessionDynamicTools,
+    toolLimits: tools.limits,
   });
 }
 

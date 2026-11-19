@@ -10,14 +10,17 @@ import {
   type ElicitRequest,
 } from "../core/index.js";
 import {
+  authorizeMcpRequest,
   callToolRequest,
   cancelledBeforeSend,
   cancelledNotification,
   combineMcpSignals,
   createFrameReader,
   encodeFrame,
+  extractMcpToolCall,
   initializedNotification,
   initializeRequest,
+  invokeMcpSyncCheck,
   isError,
   listDeclared,
   listToolsRequest,
@@ -31,6 +34,8 @@ import {
   type JsonRpcFrame,
   type JsonRpcRequest,
   type McpRequestControl,
+  type McpRequestGuard,
+  type McpRequestGuardLease,
 } from "../core/index.js";
 
 /**
@@ -75,6 +80,11 @@ export interface StdioServerSpec {
   /** 一次请求等多久。 */
   readonly requestTimeoutMs?: number;
   /**
+   * Structured per-request authorization guard (pre-send sync fence, dispatch notification, and response check).
+   * Eliminates wire-level JSON-RPC re-parsing at the Host boundary.
+   */
+  readonly guard?: McpRequestGuard;
+  /**
    * Check the original request after its reply is matched, before its content can leave the transport.
    * Return undefined synchronously. A throw or another return value leaves the original dispatched effect unknown.
    */
@@ -90,9 +100,15 @@ export const DEFAULT_MCP_REQUEST_TIMEOUT_MS = 30_000;
 type StdioReply = { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
   | { readonly ok: false; readonly error: unknown };
 
-function responseIsCurrent(check: StdioServerSpec["assertResponseCurrent"], sessionId: string, request: JsonRpcRequest): boolean {
+function responseIsCurrent(
+  spec: StdioServerSpec,
+  lease: McpRequestGuardLease | undefined,
+  sessionId: string,
+  request: JsonRpcRequest,
+): boolean {
   try {
-    const result: unknown = check?.({ sessionId, requestId: request.id, method: request.method });
+    invokeMcpSyncCheck(lease?.assertResultCurrent);
+    const result: unknown = spec.assertResponseCurrent?.({ sessionId, requestId: request.id, method: request.method });
     if (result === undefined) return true;
     void Promise.resolve(result).catch(() => undefined);
     return false;
@@ -101,8 +117,14 @@ function responseIsCurrent(check: StdioServerSpec["assertResponseCurrent"], sess
   }
 }
 
-function checkedReply(spec: StdioServerSpec, sessionId: string, request: JsonRpcRequest, frame: JsonRpcFrame): StdioReply {
-  if (!responseIsCurrent(spec.assertResponseCurrent, sessionId, request)) {
+function checkedReply(
+  spec: StdioServerSpec,
+  lease: McpRequestGuardLease | undefined,
+  sessionId: string,
+  request: JsonRpcRequest,
+  frame: JsonRpcFrame,
+): StdioReply {
+  if (!responseIsCurrent(spec, lease, sessionId, request)) {
     return { ok: false, error: unknownMcpResult(request.method, "the original response is no longer authorized") };
   }
   if (isError(frame)) {
@@ -110,6 +132,22 @@ function checkedReply(spec: StdioServerSpec, sessionId: string, request: JsonRpc
     return { ok: false, error: createPrologueError("MCP_CALL_FAILED", `That MCP server refused ${request.method} (code ${frame.code}).`) };
   }
   return { ok: true, result: frame.result };
+}
+
+async function authorizeStdioOutbound(
+  guard: McpRequestGuard | undefined,
+  sessionId: string,
+  method: string,
+  request?: JsonRpcRequest,
+): Promise<McpRequestGuardLease | undefined> {
+  const tool = request === undefined ? undefined : extractMcpToolCall(request);
+  return authorizeMcpRequest(guard, {
+    transport: "stdio",
+    method,
+    sessionId,
+    ...(request === undefined ? {} : { requestId: request.id }),
+    ...(tool === undefined ? {} : { tool }),
+  });
 }
 
 /**
@@ -385,42 +423,28 @@ export async function openMcpStdio(input: {
     const stopListening = whenMcpAborted(control, abortThis);
     void (async () => {
       try {
-        if (mcpControlAborted(control) || closed) {
-          await abortThis();
-          return;
-        }
-        await input.port.writeInteractive({
-          sessionId: opened.sessionId,
-          text: encodeFrame(built),
-        });
+        if (mcpControlAborted(control) || closed) { await abortThis(); return; }
+        const lease = await authorizeStdioOutbound(input.spec.guard, opened.sessionId, built.method, built);
+        if (mcpControlAborted(control) || closed) { await abortThis(); return; }
+        invokeMcpSyncCheck(lease?.assertCurrent);
+        await input.port.writeInteractive({ sessionId: opened.sessionId, text: encodeFrame(built) });
         sent = true;
-        if (mcpControlAborted(control) || closed) {
-          await abortThis();
-          return;
-        }
+        lease?.onDispatched?.();
+        if (mcpControlAborted(control) || closed) { await abortThis(); return; }
 
         const deadline = (await input.now()) + timeoutMs;
         while (!settled) {
           await pump();
-          if (settled) {
-            break;
-          }
+          if (settled) break;
           const frame = arrived.get(built.id);
           if (frame !== undefined) {
             arrived.delete(built.id);
-            if (sealed) {
-              break;
-            }
-            if (mcpControlAborted(control)) {
-              await abortThis();
-              break;
-            }
-            finish(checkedReply(input.spec, opened.sessionId, built, frame));
+            if (sealed) break;
+            if (mcpControlAborted(control)) { await abortThis(); break; }
+            finish(checkedReply(input.spec, lease, opened.sessionId, built, frame));
             break;
           }
-          if (sealed) {
-            break;
-          }
+          if (sealed) break;
           if (closed) {
             finish({
               ok: false,
@@ -470,10 +494,10 @@ export async function openMcpStdio(input: {
     const hello = readInitializeResult(
       await request((id) => initializeRequest(id, input.clientName), handshakeControl),
     );
-    await input.port.writeInteractive({
-      sessionId: opened.sessionId,
-      text: initializedNotification(),
-    });
+    const initLease = await authorizeStdioOutbound(input.spec.guard, opened.sessionId, "notifications/initialized");
+    invokeMcpSyncCheck(initLease?.assertCurrent);
+    await input.port.writeInteractive({ sessionId: opened.sessionId, text: initializedNotification() });
+    initLease?.onDispatched?.();
     const listed = hello.capabilities.tools === false
       ? { tools: [], dropped: 0 }
       : readToolList(await request((id) => listToolsRequest(id), handshakeControl));

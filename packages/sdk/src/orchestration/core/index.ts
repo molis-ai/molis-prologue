@@ -18,7 +18,9 @@ export {
   MAX_STEER_CHARS,
   type SubagentControls,
   type SubagentEnvelope,
+  type SubagentEvent,
   type SubagentHandle,
+  type SubagentListener,
   type SubagentParentIdentity,
   type SubagentRegistry,
   type WaitMode,
@@ -230,3 +232,12 @@ export { createWaitRetention, inspectSessionWaits, type SessionWaitPage } from "
 
 export { subagentReportKey } from "./subagent-report.js";
 export { subagentSessionDescendants, assertSubagentAuthority, requireSubagentTarget, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
+export * from "./continuations.js";
+export * from "./run-collaboration.js";
+export * from "./attempt-recovery.js";
+export * from "./subagent-recovery.js";
+export * from "./subagent-writeback.js";
+export * from "./subagent-authority.js";
+export * from "./envelope-scope.js";
+export * from "./run-parking.js";
+export * from "./checker-params.js";

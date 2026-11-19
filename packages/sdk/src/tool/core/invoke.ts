@@ -26,7 +26,7 @@ import {
 } from "../../effect-policy/core/index.js";
 import type { HookBus } from "../../hooks/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
-import type { FrozenToolCatalog, ToolRegistration } from "./catalog.js";
+import { validateDynamicToolRegistrations, type FrozenToolCatalog, type ToolCatalogLimits, type ToolRegistration } from "./catalog.js";
 import type { SystemToolAvailability } from "./system.js";
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -187,6 +187,66 @@ export interface ToolRunner {
    * 普通执行器——名字碰巧相同不能免过门。
    */
   readonly asksUser?: true;
+}
+
+/**
+ * Ephemeral Session- or Run-scoped tool binding. Lives only on the Session or Run that declares it — never
+ * pollutes the process-global `ToolCatalog` or `PackRegistry` — and runs through the exact same `ToolInvoker`,
+ * `HookBus`, and `EffectChain` cage.
+ */
+export interface DynamicTool {
+  readonly registration: ToolRegistration;
+  readonly run: ToolRunner;
+  /** Optional per-turn JSON Schema branches for declared properties (same contract as `PackParameterBranches`). */
+  readonly parameterBranches?: () => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
+  /** Marks an SDK-invoked after-write check resolver (never offered directly to the model). */
+  readonly afterWriteCheck?: true;
+}
+
+/** Validate and deep-freeze dynamic tool bindings without mutating the process-global catalog. */
+export function freezeDynamicTools(
+  tools: readonly DynamicTool[],
+  limits: ToolCatalogLimits,
+): readonly DynamicTool[] {
+  if (tools.length === 0) return Object.freeze([]);
+  for (const tool of tools) {
+    if (typeof tool.run !== "function") {
+      throw createPrologueError(
+        "TOOL_REGISTRATION_INVALID",
+        `Dynamic tool "${tool.registration?.name ?? ""}" needs a callable runner.`,
+      );
+    }
+  }
+  const validated = validateDynamicToolRegistrations(
+    tools.map((tool) => tool.registration),
+    limits,
+  );
+  return Object.freeze(
+    tools.map((tool, index) =>
+      Object.freeze({
+        registration: validated[index]!,
+        run: tool.run,
+        ...(tool.parameterBranches === undefined ? {} : { parameterBranches: tool.parameterBranches }),
+        ...(tool.afterWriteCheck === true ? { afterWriteCheck: true as const } : {}),
+      }),
+    ),
+  );
+}
+
+/** Combine frozen Session-level and Run-level dynamic tools (Run overrides Session on same name). */
+export function mergeDynamicTools(
+  sessionTools: readonly DynamicTool[] | undefined,
+  runTools: readonly DynamicTool[] | undefined,
+  limits: ToolCatalogLimits,
+): readonly DynamicTool[] {
+  const frozenRun = runTools === undefined ? [] : freezeDynamicTools(runTools, limits);
+  if (sessionTools === undefined || sessionTools.length === 0) return frozenRun;
+  if (frozenRun.length === 0) return sessionTools;
+  const runNames = new Set(frozenRun.map((tool) => tool.registration.name));
+  return Object.freeze([
+    ...sessionTools.filter((tool) => !runNames.has(tool.registration.name)),
+    ...frozenRun,
+  ]);
 }
 
 export interface ToolInvoker {

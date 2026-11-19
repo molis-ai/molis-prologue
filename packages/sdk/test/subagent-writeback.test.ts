@@ -13,8 +13,8 @@ import {
   type SubagentHandle,
   type SubagentReport,
 } from "../src/index.js";
-import { createContinuationMaterial, acceptSessionInjection } from "../src/composition/core/session-injection.js";
-import { createSubagentWriteback, subagentResultMaterial } from "../src/composition/core/subagent-writeback.js";
+import { createContinuationMaterial, acceptSessionInjection } from "../src/delivery/core/session-injection.js";
+import { createSubagentWriteback, subagentResultMaterial } from "../src/orchestration/core/subagent-writeback.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { bound } from "./support/bound.js";
