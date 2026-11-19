@@ -408,7 +408,7 @@ export function createToolInvoker(input: {
     return { registration, isSystem: !useCatalog };
   };
 
-  const checkArgs = (registration: ToolRegistration, args: Readonly<Record<string, unknown>>, isSystem: boolean): void => {
+  const checkArgs = (registration: ToolRegistration, args: Readonly<Record<string, unknown>>): void => {
     for (const name of requiredNames(registration.parameters)) {
       if (args[name] === undefined) {
         throw createPrologueError(
@@ -439,7 +439,7 @@ export function createToolInvoker(input: {
         );
       }
     }
-    checkDeclaredPropertyTypes(registration.name, registration.parameters, args, { checkEnum: !isSystem });
+    checkDeclaredPropertyTypes(registration.name, registration.parameters, args, { checkEnum: false });
   };
 
   /** 超限的部分发布成资源，事件里只留引用。 */
@@ -541,8 +541,8 @@ export function createToolInvoker(input: {
       // 迟到的观察不写进已经结束的 Run。
       throw createPrologueError("TOOL_OBSERVATION_LATE", "This run already finished; the observation is late.");
     }
-    const { registration, isSystem } = resolve(request);
-    checkArgs(registration, request.args, isSystem);
+    const { registration } = resolve(request);
+    checkArgs(registration, request.args);
     input.precheck?.(registration.name, request.args);
 
     /*
@@ -591,7 +591,7 @@ export function createToolInvoker(input: {
           const note = hooked.notes.find(note => note.kind === "deny" || note.kind === "failed" || note.kind === "ask");
           throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Hook blocked "${registration.name}": ${note?.why ?? "This read requires authorization unavailable on the read-only path"}. Nothing was read.`);
         }
-        if (hooked.rewritten !== undefined) { args = hooked.rewritten as Readonly<Record<string, unknown>>; checkArgs(registration, args, isSystem); }
+        if (hooked.rewritten !== undefined) { args = hooked.rewritten as Readonly<Record<string, unknown>>; checkArgs(registration, args); }
       }
       return await finishObservation(registration, await runSafeReadTimed(registration, args, run, signal, request.callId));
     }
@@ -703,7 +703,7 @@ export function createToolInvoker(input: {
         // 改写了输入。**旧批准作废**——新内容有新指纹，所以它是新的一笔，
         // 而不是「同一笔换了参数」。
         args = hooked.rewritten as Readonly<Record<string, unknown>>;
-        checkArgs(registration, args, isSystem);
+        checkArgs(registration, args);
       }
       if (hooked.outcome === "deny") {
         /*

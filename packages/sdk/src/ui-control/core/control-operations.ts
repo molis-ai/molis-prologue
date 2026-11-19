@@ -1,9 +1,9 @@
-import { alwaysDenies, assertScope, isUncertainPolicyCommit } from "../../effect-policy/core/index.js";
+import { alwaysDenies, assertScope, isUncertainPolicyCommit, type EffectKind, type PolicyOutcome } from "../../effect-policy/core/index.js";
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import {
   actPicture, assertActionShape, assessmentOf, createSurfaceRefusal, DEFAULT_UI_LIMITS,
   kindOf, labelOf, readinessOf, redactSurfaceError, surfaceRefusalOf,
-  type Observation, type SurfaceRefusalReason, type UiControl, type UiControlDeps, type UiProposal, type UiReceipt,
+  type Observation, type SurfaceKind, type SurfaceRefusalReason, type UiAction, type UiControl, type UiControlDeps, type UiProposal, type UiReceipt,
 } from "./surface.js";
 import { surfaceCancellation, type SurfaceState } from "./control-state.js";
 
@@ -114,6 +114,12 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
   return observation;
 }
 
+function resolveNavigateRestriction(chain: UiControlDeps["chain"], action: UiAction, surface: SurfaceKind, kind: EffectKind, summary: string, inputFingerprint: string, restrict: PolicyOutcome | undefined): PolicyOutcome | undefined {
+  if (action.what !== "navigate" || restrict === "deny") return restrict;
+  const decision = chain.evaluate({ kind, subject: { what: "surface", surface, scope: new URL(action.url).origin, action: "navigate" }, summary, inputFingerprint });
+  return decision.outcome === "deny" ? "deny" : restrict;
+}
+
 export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, { observationRef, action, now, nowMs, gate, clockMs, cancelled }: Parameters<UiControl["prepare"]>[0]): Promise<UiProposal> {
   const { observations, cancelOriginal, planned } = state;
   const assertNotCancelled = surfaceCancellation(cancelled);
@@ -171,9 +177,13 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
   const assessed = await assessmentOf(seen.target.surface, action, state.expected(seen.target, seen.epoch, seen.identity, seen.scope, assertNotCancelled));
   assertCurrent(seen.target, seen.epoch);
   const label = labelOf(action);
-  // **切应用按要切过去的那个应用判；跳页按目标页面的 origin 判。**
-  const scope = action.what === "app" ? action.app : action.what === "navigate" ? new URL(action.url).origin : seen.scope;
+  const scope = action.what === "app" ? action.app : seen.scope;
   const fingerprint = `ui:${seen.observation.ref.id}:${label}${action.what === "text" ? `:${action.body.id}` : ""}`;
+  const kind = assessed.irreversible ? "mutate-external" : kindOf(action);
+  const summary = assessed.irreversible
+    ? `On this ${seen.target.surface.kind}: ${label}. IRREVERSIBLE${assessed.why === undefined ? "" : ` (${assessed.why})`}: this cannot be undone.`
+    : `On this ${seen.target.surface.kind}: ${label}.`;
+  const restrict = resolveNavigateRestriction(deps.chain, action, seen.target.surface.kind, kind, summary, fingerprint, gate?.restrict);
   const check = (): void => {
     assertCurrent(seen.target, seen.epoch);
     if (seen.target.failedPreparations.has(fingerprint)) throw seen.target.failedPreparations.get(fingerprint);
@@ -181,7 +191,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
   check();
   const preparing = deps.chain.prepare(
     {
-      kind: assessed.irreversible ? "mutate-external" : kindOf(action),
+      kind,
       // **主体里有「对谁动手」。**
       subject: {
         what: "surface",
@@ -189,9 +199,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
         scope,
         action: action.what,
       },
-      summary: assessed.irreversible
-        ? `On this ${seen.target.surface.kind}: ${label}. IRREVERSIBLE${assessed.why === undefined ? "" : ` (${assessed.why})`}: this cannot be undone.`
-        : `On this ${seen.target.surface.kind}: ${label}.`,
+      summary,
       // 内容键里有**那一次观察**。
       inputFingerprint: fingerprint,
       /*
@@ -203,7 +211,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
       ...(gate?.approvalTtlMs === undefined ? {} : { approvalTtlMs: gate.approvalTtlMs }),
     },
     now,
-    gate?.restrict,
+    restrict,
     check,
   ).then(async (effect) => {
     const ref = Object.freeze({ ...effect.ref });

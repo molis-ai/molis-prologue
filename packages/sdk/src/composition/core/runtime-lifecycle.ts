@@ -50,38 +50,38 @@ export async function runtimeShutdown(
 
   if (cells.shutdownPromise !== undefined) return cells.shutdownPromise;
   if (cells.state === "stopped") return { cancelled: 0, reconcileRequired: 0 };
-  // 先封口：关机异步步骤期间任何新请求立刻报 RUNTIME_NOT_READY，且重复关机幂等等待同一收口。
-  cells.state = "stopped";
 
   const shutdownWork = (async (): Promise<ShutdownReceipt> => {
+    const parked = await parkWaitingRuns({
+      live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry, background,
+      boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
+    });
+    waits.close();
+    for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
+    await modelResponses.close();
+    await effects.pendings.endLiveWaits({ park: parked });
+    scope.detachSubscriptions();
+    heartbeats.stopAll();
+    if (!mcpShutdown.signal.aborted) mcpShutdown.abort();
+    for (const one of mcp.list()) {
+      try { mcp.disconnect(one.ref); } catch { /* already disconnected */ }
+    }
+    await mcpLifecycle.closeAll();
+    queue.detachTimers();
+    checkLane.detachTimers();
     let surfaceFailure: { readonly error: unknown } | undefined;
+    try {
+      await scope.settleDetachedSurfaces();
+    } catch (error) {
+      surfaceFailure = { error };
+    }
+    await resources.settle();
+    // 只有走到最终排空阶段才切到 stopped 并封闭存储；此前（如 endLiveWaits 读回失败）保持 ready 可重试。
+    cells.state = "stopped";
     let cancelFailure: { readonly error: unknown } | undefined;
     let cancelled = 0;
     let reconcileRequired = 0;
     try {
-      const parked = await parkWaitingRuns({
-        live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry, background,
-        boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
-      });
-      scope.detachSubscriptions();
-      waits.close();
-      for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
-      await modelResponses.close();
-      await effects.pendings.endLiveWaits({ park: parked });
-      heartbeats.stopAll();
-      if (!mcpShutdown.signal.aborted) mcpShutdown.abort();
-      for (const one of mcp.list()) {
-        try { mcp.disconnect(one.ref); } catch { /* already disconnected */ }
-      }
-      await mcpLifecycle.closeAll();
-      queue.detachTimers();
-      checkLane.detachTimers();
-      try {
-        await scope.settleDetachedSurfaces();
-      } catch (error) {
-        surfaceFailure = { error };
-      }
-      await resources.settle();
       for (const run of [...live]) {
         try {
           if (run.state === "prepared") { await run.cancel(); cancelled += 1; }

