@@ -332,6 +332,7 @@ export function assembleDeliveryAndWaits(
   | "lineageOf"
   | "toldTasks"
   | "continuations"
+  | "detachSubscriptions"
 > {
   const {
     input, runtimeConfig, store, recordAudit, subagentRegistry, knownSessions, domainId, boards, effects, ledgerFailures, receipt, cells, random,
@@ -458,24 +459,22 @@ export function assembleDeliveryAndWaits(
     sources: waitSources(background, delivery, boards, effects),
   }, { access: sessionAccess, retention: createWaitRetention(waitStore) });
   const waits = waitOwner.registry;
-  // Whatever a wait may be waiting on changed: look again.
   const recheckWaits = (): void => { void clockMs().then((at) => waits.check(at)).catch(() => undefined); };
-  background.subscribe((event) => { if (event.type === "ended") recheckWaits(); });
-  delivery.subscribe(() => { recheckWaits(); });
-  boards.subscribe(() => { recheckWaits(); });
-  // A question opened or answered: a wait on a step's questions, or on the question itself, looks again.
-  effects.pendings.subscribe(() => { recheckWaits(); });
-  /** The sessions whose background commands a session may see and wait on: its own, and those that dispatched it. */
+  const unsubs: Array<() => void> = [
+    background.subscribe((event) => { if (event.type === "ended") recheckWaits(); }),
+    delivery.subscribe(() => { recheckWaits(); }),
+    boards.subscribe(() => { recheckWaits(); }),
+    effects.pendings.subscribe(() => { recheckWaits(); }),
+  ];
   const lineageOf = (id: string) => sessionLineage(subagentRegistry, id);
-  /** Commands already told of (a wait fired on them, or a reminder named them). */
   const toldTasks = new Set<string>();
-  waits.subscribe((event) => {
+  unsubs.push(waits.subscribe((event) => {
     if (event.type !== "settled") return;
     event.wait.on.forEach((condition, index) => {
       const seen = event.wait.observations[index]?.status;
       if (condition.kind === "command" && (seen === "satisfied" || seen === "failed")) toldTasks.add(condition.task);
     });
-  });
+  }));
   /** Once a step's wait is over, who goes on with it and how (docs/slices/taskboard-collaboration.md, 接续). */
   const continuations = createContinuationDriver({
     authorizeSession: sessionAccess.authorize,
@@ -507,25 +506,18 @@ export function assembleDeliveryAndWaits(
       });
     },
   });
-  // A continuation that became eligible goes on.
-  boards.subscribe((event) => {
+  unsubs.push(boards.subscribe((event) => {
     if (event.type === "wait" && event.state === "eligible") {
       void continuations.push(event.board, event.nodeId).catch((error: unknown) => {
         ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "continuation-failed", detail: `continuation-push: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
           ...(isPrologueError(error) ? { code: error.code } : {}) });
       });
     }
-  });
+  }));
+  const detachSubscriptions = (): void => { for (const off of unsubs.splice(0)) off(); };
   return {
-    checkLane,
-    notifier,
-    delivery,
-    clockMs,
-    background,
-    waits, purgeSessionWaits: waitOwner.purgeSession,
-    lineageOf,
-    toldTasks,
-    continuations,
+    checkLane, notifier, delivery, clockMs, background,
+    waits, purgeSessionWaits: waitOwner.purgeSession, lineageOf, toldTasks, continuations, detachSubscriptions,
   };
 }
 

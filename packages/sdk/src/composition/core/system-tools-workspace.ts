@@ -42,6 +42,22 @@ function startedKind(
  * 两样状态只属于这一族，所以活在这里而不在共享上下文里：起过的命令各是哪一种，以及
  * 前台命令的次序。
  */
+const MAX_MATCH_PATTERN_CHARS = 256;
+/** Reject nested quantifiers / catastrophic backtracking patterns before compiling model-supplied RegExp. */
+function compileSafeMatchPattern(raw: string): RegExp {
+  if (raw.length > MAX_MATCH_PATTERN_CHARS) {
+    throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"match" must be at most ${String(MAX_MATCH_PATTERN_CHARS)} characters.`);
+  }
+  if (/\([^)]*[+*{][^)]*\)\s*[+*{?]/.test(raw) || /(?:\.\*|\.\+){2,}/.test(raw)) {
+    throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"match" contains a nested quantifier pattern that is not permitted.');
+  }
+  try {
+    return new RegExp(raw);
+  } catch {
+    throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${raw}" is not a valid regular expression.`);
+  }
+}
+
 export function workspaceTools(tool: ToolContext) {
   const { input, ownReader, mutatorOf, readerFor, text } = tool;
 
@@ -357,10 +373,7 @@ export function workspaceTools(tool: ToolContext) {
       if (handles.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"handles" names at least one background command.');
       for (const handle of handles) startedKind(started, handle, input.background);
       const until = args.until === "output" ? "output" : "exit";
-      let match: RegExp | undefined;
-      if (typeof args.match === "string") {
-        try { match = new RegExp(args.match); } catch { throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${args.match}" is not a valid regular expression.`); }
-      }
+      const match = typeof args.match === "string" ? compileSafeMatchPattern(args.match) : undefined;
       if (args.park === true) {
         if (input.waits === undefined || !input.waits.canPark) {
           throw createPrologueError("TOOL_ARGUMENTS_INVALID", "This run cannot wait with its run over (a subagent, or a run bound to no step of a task board): leave out park and wait here.");

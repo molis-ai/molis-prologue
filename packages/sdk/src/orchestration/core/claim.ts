@@ -121,11 +121,11 @@ export function createClaimRegistry(port: ClaimLeasePort): ClaimRegistry {
 
   const acquire = async (input: ClaimInput): Promise<Claim> => {
     const reentrancy = input.reentrancy ?? "unknown";
-    declared.set(input.taskId, reentrancy);
     const lease = await port.acquireLease({
       resource: resourceOf(input.taskId),
       ttlMs: input.ttlMs,
     });
+    declared.set(input.taskId, reentrancy);
     return {
       taskId: input.taskId,
       leaseId: lease.id,
@@ -152,7 +152,8 @@ export function createClaimRegistry(port: ClaimLeasePort): ClaimRegistry {
     },
 
     async reclaim(input): Promise<Claim> {
-      const reentrancy = input.reentrancy ?? declared.get(input.taskId) ?? "unknown";
+      const prior = declared.get(input.taskId);
+      const reentrancy = prior === "unknown" ? "unknown" : (input.reentrancy ?? prior ?? "unknown");
       if (reentrancy === "unknown") {
         /*
          * **说不清就不接。**

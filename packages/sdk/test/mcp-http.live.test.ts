@@ -381,10 +381,10 @@ describe("真的连上一个 HTTP MCP 服务", () => {
 
   it("超时发出 cancelled 通知并走 Host cancel，迟到完成不改未知", async () => {
     const { port: net } = await ready();
-    const { port, seen } = await fixture({ slowMs: 800 });
+    const { port, seen } = await fixture({ slowMs: 1200 });
     const session = await openMcpHttp({
       port: net,
-      spec: { endpoint: `http://127.0.0.1:${port}/mcp`, requestTimeoutMs: 80 },
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp`, requestTimeoutMs: 250 },
       clientName: "prologue-test",
     });
     const failed = await failure(() =>
@@ -409,7 +409,7 @@ describe("真的连上一个 HTTP MCP 服务", () => {
 
   it("超时结算等这一笔 Host execute 真正离开，不只等 cancel 调用", async () => {
     const { port: net } = await ready();
-    const { port, seen } = await fixture({ slowMs: 800 });
+    const { port, seen } = await fixture({ slowMs: 1200 });
     let releaseCleanup!: () => void;
     const cleanupHeld = new Promise<void>((resolve) => {
       releaseCleanup = resolve;
@@ -441,7 +441,7 @@ describe("真的连上一个 HTTP MCP 服务", () => {
     };
     const session = await openMcpHttp({
       port: blocked,
-      spec: { endpoint: `http://127.0.0.1:${port}/mcp`, requestTimeoutMs: 80 },
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp`, requestTimeoutMs: 250 },
       clientName: "prologue-test",
     });
     holdNextExecute = true;

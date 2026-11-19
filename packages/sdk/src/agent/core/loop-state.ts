@@ -85,6 +85,8 @@ interface LoopState {
   // attempt, wait for another threshold's worth of growth, not another tool.
   // This is Run-local; hard-window and provider-overflow checks remain in force.
   compactedContextTokens: number;
+  /** Monotonic counter bumped whenever compaction or memory retirement rewrites history in place. */
+  compactionEpoch: number;
   /**
    * 这一跑**当前**往哪儿发。开始时冻的那份是起点；人中途换了模型，
    * 从下一个边界起这里就是新目标。备选链仍是开始时那份，接在它后面。
@@ -213,12 +215,8 @@ export function openTurnState(): TurnState {
  *
  * 全是同步的、没有副作用：该先问的（输入护栏、预算起点）由调用方在这之前做完。
  */
-export function createLoopScope(
-  input: AgentLoopInput,
-  budget: RunBudget,
-  trip: LoopScope["trip"],
-): LoopScope {
-  const state: LoopState = {
+function initialLoopState(input: AgentLoopInput): LoopState {
+  return {
     lastSent: input.recipe.previousFingerprint,
     toolNameRepaired: false,
     resamples: 0,
@@ -227,6 +225,7 @@ export function createLoopScope(
     continuedText: "",
     compactionsForOverflow: 0,
     compactedContextTokens: 0,
+    compactionEpoch: 0,
     currentTarget: {
       protocol: input.recipe.start.protocol,
       endpoint: input.recipe.start.endpoint,
@@ -237,6 +236,14 @@ export function createLoopScope(
     generationInterrupted: false,
     turn: 0,
   };
+}
+
+export function createLoopScope(
+  input: AgentLoopInput,
+  budget: RunBudget,
+  trip: LoopScope["trip"],
+): LoopScope {
+  const state: LoopState = initialLoopState(input);
   /**
    * 控制面状态每次现取。直接比较 `control.state` 会被收窄成一次快照，
    * 异步之后再比同一属性会变成永假。

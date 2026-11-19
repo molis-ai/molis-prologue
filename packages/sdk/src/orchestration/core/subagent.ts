@@ -694,7 +694,7 @@ export function createSubagentRegistry(input: {
   const bind = (entry: Entry): void => { byKey.set(handleIdentityKey(entry.handle), entry); byRef.set(entry.handle.ref.id, entry); };
 
   return {
-    ...attemptRecorder({ byRef, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection }),
+    ...attemptRecorder({ byRef, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied }),
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
       return byKey.has(scoped) || claiming.has(scoped);
@@ -823,13 +823,16 @@ export function createSubagentRegistry(input: {
         };
         const wrapped: SubagentControls = {
           settled: made.controls.settled.then(async (report) => {
-            if (made.controls.authority !== undefined) entry.handle = snapshotSubagentHandle({ ...entry.handle, authority: made.controls.authority() });
-            settle(entry, report);
-            if (entry.durable && !entry.abandoned) {
-              try {
-                await queueSave(entry);
-              } catch {
-                // 终态已经在登记表里；落盘失败走 onPersistFailure，不把一次成功的孩子改写成失败。
+            if (entry.controls === wrapped) {
+              entry.live = false;
+              if (made.controls.authority !== undefined) entry.handle = snapshotSubagentHandle({ ...entry.handle, authority: made.controls.authority() });
+              settle(entry, report);
+              if (entry.durable && !entry.abandoned) {
+                try {
+                  await queueSave(entry);
+                } catch {
+                  // 终态已经在登记表里；落盘失败走 onPersistFailure，不把一次成功的孩子改写成失败。
+                }
               }
             }
             return report;
@@ -916,35 +919,22 @@ export function createSubagentRegistry(input: {
         return;
       }
       applyProjectedHandle(held);
-      if (held.report !== undefined) {
-        // 已经有终态回报。未知写不能靠取消说成没发生，占用留给对账释放。
+      if (held.report !== undefined || (!held.live && isKnownTerminal(held.handle.state))) {
         return;
       }
-      if (isKnownTerminal(held.handle.state)) {
-        // 已经结束的再掐一次**不是错误**，恢复回来的 completed / failed /
-        // cancelled 也一样——只有没有活控制、终态未知的才拒。
-        return;
-      }
-      if (!held.live || held.handle.state === "reconcile-required") {
+      if (!held.live) {
         throw createPrologueError(
           "SUBAGENT_NOT_RUNNING",
           "That recovered subagent has no live control; cancel cannot reach a remote action.",
         );
       }
-      if (held.handle.state !== "running") {
-        return;
-      }
       await held.controls.cancel();
     },
 
     async cancelAll(parent): Promise<void> {
-      /*
-       * 一个掐不掉不该拦住其余的。**父亲已经取消了**，剩下几个还在
-       * 改文件才是真正的坏结果。
-       */
       await Promise.allSettled(
         [...byRef.values()]
-          .filter((one) => one.live && applyProjectedHandle(one).state === "running")
+          .filter((one) => one.live && one.report === undefined)
           .filter((one) => parent === undefined || ownedByParent(one.handle, parent))
           .map((one) => one.controls.cancel()),
       );
@@ -956,6 +946,14 @@ export function createSubagentRegistry(input: {
         throw createPrologueError("SUBAGENT_NOT_FOUND", "There is no subagent by that reference.");
       }
       applyProjectedHandle(held);
+      if (held.report !== undefined || isKnownTerminal(held.handle.state)) {
+        // 对一个已经结束的说话是**明确的失败**：静默吞掉会让父亲以为
+        // 那句话进去了，然后按它没进去的结果继续干。
+        throw createPrologueError(
+          "SUBAGENT_NOT_RUNNING",
+          `That subagent already ended as ${held.handle.state}; it cannot be steered.`,
+        );
+      }
       if (!held.live) {
         throw createPrologueError(
           "SUBAGENT_NOT_RUNNING",
@@ -963,8 +961,6 @@ export function createSubagentRegistry(input: {
         );
       }
       if (held.handle.state !== "running") {
-        // 对一个已经结束的说话是**明确的失败**：静默吞掉会让父亲以为
-        // 那句话进去了，然后按它没进去的结果继续干。
         throw createPrologueError(
           "SUBAGENT_NOT_RUNNING",
           `That subagent already ended as ${held.handle.state}; it cannot be steered.`,
@@ -1011,7 +1007,7 @@ export function createSubagentRegistry(input: {
 
       const unresolved = (entry: Entry): boolean => {
         applyProjectedHandle(entry);
-        return entry.handle.state === "reconcile-required" && entry.report === undefined;
+        return !entry.live && entry.handle.state === "reconcile-required" && entry.report === undefined;
       };
 
       const assertKnown = (): void => {
@@ -1042,7 +1038,7 @@ export function createSubagentRegistry(input: {
               .map((one) => Object.freeze({ handle: one.handle, report: one.report as SubagentReport })),
           ),
           pending: Object.freeze(
-            held.filter((one) => one.handle.state === "running").map((one) => one.handle),
+            held.filter((one) => one.live && one.report === undefined).map((one) => one.handle),
           ),
           timedOut,
         });

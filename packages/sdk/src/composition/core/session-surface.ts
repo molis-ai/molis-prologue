@@ -330,8 +330,6 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       };
     },
 
-    import(value: unknown): Promise<Session> {
-      return importSession(deps.sessionDeps(), value);
-    },
+    import(value: unknown): Promise<Session> { deps.assertReady(); return importSession(deps.sessionDeps(), value); },
   };
 }

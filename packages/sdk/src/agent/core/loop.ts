@@ -77,6 +77,11 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       onError: input.guards.guardrailOnError,
       isCancelled: input.run.isCancelled,
     });
+    if (input.run.isCancelled() || input.guards.control.shouldStop()) {
+      input.guards.control.settle(input.guards.control.state === "stopped" ? "stopped" : "cancelled");
+      input.run.emit({ type: "cancelled" });
+      return;
+    }
     if (trip("input", verdict)) {
       return;
     }
@@ -156,7 +161,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         return;
       }
     }
-    input.run.emit({
+    done({
       type: "failed",
       error: createPrologueError("TOOL_FAILED", "The agent stopped after too many tool turns."),
     });

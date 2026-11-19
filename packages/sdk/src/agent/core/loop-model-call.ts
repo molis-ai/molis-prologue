@@ -54,7 +54,9 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
   // 既没结束也没失败，和单次调用那边是同一个坑。
   let bound: BoundAttachments;
   try {
-    await refreshMemoryHistory(input, history);
+    if (await refreshMemoryHistory(input, history)) {
+      state.compactionEpoch += 1;
+    }
     // 附件走和单次调用**同一道门**。循环里另开一条路就等于给自己留了
     // 个绕过核对的暗门——第一轮过了不代表后面每一轮都过，中途被撤或
     // 过期要立刻生效。
@@ -276,7 +278,14 @@ function prepareTargetRequest(
    * `required` 档该失败而不失败，`best-effort` 档则是照价收费
    * 而调用方以为省了。
    */
-  const sending = [target.protocol, target.endpoint, target.model, prompt.fingerprint, scope.history.length].join("|");
+  const sending = [
+    target.protocol,
+    target.endpoint,
+    target.model,
+    prompt.fingerprint,
+    state.compactionEpoch,
+    scope.history.length,
+  ].join("|");
   const cache = decidePromptCache({
     state: { mode: input.recipe.start.promptCache ?? "off", fingerprint: state.lastSent },
     fingerprint: sending,

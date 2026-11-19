@@ -259,22 +259,21 @@ interface WaitRecovery {
   readonly retention: { read(): Promise<readonly StoredWait[]>; purgeSession(ref: ExactRef<"session">, current: () => void): Promise<void> };
 }
 
+const OUTCOME: Readonly<Record<Exclude<WaitState, "waiting">, WaitSettlement>> = {
+  satisfied: "satisfied", failed: "failed", expired: "expired", cancelled: "cancelled", "needs-reconciliation": "needs-reconciliation",
+};
+
 export function createStandaloneWaitRegistry(input: WaitRegistryInput): WaitRegistry { return createWaitRegistry(input).registry; }
 export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitRecovery) {
   const limits = input.limits ?? DEFAULT_WAIT_LIMITS;
-  const held = new Map<string, HeldWait>();
-  const listeners = new Set<(event: WaitEvent) => void>();
+  const held = new Map<string, HeldWait>(), listeners = new Set<(event: WaitEvent) => void>(), inFlight = new Map<string, AbortController>();
   const scope = { kind: "global" } as const;
-  let checking: Promise<void> = Promise.resolve();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let closed = false;
-
+  let checking: Promise<void> = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined, closed = false;
   const announce = (event: WaitEvent): void => {
     for (const listener of listeners) {
       try { listener(event); } catch { /* a listener's failure is its own */ }
     }
   };
-  /** Written before it is held: a wait the disk does not have is not one anybody may rely on. */
   const keep = async (wait: HeldWait, type: WaitEvent["type"], current: () => void): Promise<HeldWait> => {
     current(); const frozen = freezeWait(wait);
     if (input.store !== undefined) {
@@ -291,23 +290,15 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     return recovery === undefined ? guarded(() => undefined) : recovery.access.effect(wait.session, guarded);
   };
   const { validate, sessionOf, pathBack, assess } = createWaitObservations(input, held, limits);
-
-  const OUTCOME: Readonly<Record<Exclude<WaitState, "waiting">, WaitSettlement>> = {
-    satisfied: "satisfied", failed: "failed", expired: "expired", cancelled: "cancelled", "needs-reconciliation": "needs-reconciliation",
-  };
-  /** The wait ended: written, then the step's continuation follows from it. */
   const settle = async (wait: HeldWait, state: Exclude<WaitState, "waiting">, observations: readonly ConditionObservation[], nowMs: number, current: () => void, note?: string,
     outcome: WaitSettlement = OUTCOME[state]): Promise<HeldWait> => {
-    inFlight.get(wait.ref.id)?.abort();
-    inFlight.delete(wait.ref.id);
+    inFlight.get(wait.ref.id)?.abort(); inFlight.delete(wait.ref.id);
     const ended = await keep({ ...wait, state, observations, settledAtMs: nowMs, ...(note === undefined ? {} : { note }),
       ...(outcome === "continued" ? { continued: true as const } : {}) }, "settled", current);
     current(); await input.board.settle({ board: wait.scope.board, node: wait.scope.node, wait: wait.ref, outcome, onFailure: wait.onFailure, atMs: nowMs,
       ...(state === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
     return ended;
   };
-
-  /** Look again later while a wait for output, or a deadline, needs it. */
   const schedule = (nowMs: number): void => {
     if (closed) return;
     if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
@@ -319,10 +310,6 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     timer = setTimeout(() => { timer = undefined; void input.now().then((at) => registry.check(at)).catch(() => undefined); }, delay);
     (timer as { unref?: () => void }).unref?.();
   };
-
-  /** Looks in flight, by wait: aborted when the wait ends. At most one round per wait at a time. */
-  const inFlight = new Map<string, AbortController>();
-  /** The next round of looks at a wait's external conditions, in the check lane, when the first of them is due. */
   const plan = async (wait: HeldWait, current: () => void): Promise<HeldWait> => {
     const checks = wait.checks;
     if (checks === undefined || input.checkLane === undefined) return wait;
@@ -334,15 +321,12 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
       wait: wait.ref.id, generation: checks.generation });
     return kept;
   };
-
-  /** An open wait, or the reason it is not one. */
   const open = (id: string): HeldWait => {
     const wait = held.get(id);
     if (wait === undefined) return invalid(`There is no wait ${id}.`);
     if (wait.state !== "waiting") throw createPrologueError("TASKBOARD_CONFLICT", `Wait ${id} is already ${wait.state}.`);
     return wait;
   };
-  /** After the look in progress, never beside it. */
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
     const run = checking.then(work);
     checking = run.then(() => undefined, () => undefined);
@@ -352,7 +336,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
   const registry: WaitRegistry = {
     async arm(submitted, nowMs) {
       const request = structuredClone(submitted);
-      return effect(request, async current => {
+      return inTurn(() => effect(request, async current => {
         const arrangement = request.arrangement;
         if (arrangement.on.length < 1) invalid("A wait names what it waits for.");
         if (arrangement.on.length > limits.maxConditions) invalid(`A step waits on at most ${String(limits.maxConditions)} things at once.`);
@@ -413,7 +397,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         current(); await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: ends || request.runEnded === true ? OUTCOME[first.end] : "result-first",
           onFailure: arrangement.onFailure, atMs: nowMs, ...(ends && first.end === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
         return { wait: ended, already: true };
-      });
+      }));
     },
 
     get(id) { return held.get(id); },
@@ -427,23 +411,28 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     },
 
     check(nowMs) {
-      // One look at a time: two overlapping looks could settle the same wait twice. A failure to write is the caller's to hear.
       const run = checking.then(async () => {
-        for (const wait of [...held.values()]) {
-          if (wait.state !== "waiting") continue;
-          if (!input.sources.holds(wait.scope.board, wait.scope.node, wait.ref.id)) {
-            await effect(wait, current => settle(wait, "cancelled", wait.observations, nowMs, current, "the step no longer waits on it"));
-            continue;
+        let firstError: unknown;
+        let failed = false;
+        try {
+          for (const wait of [...held.values()]) {
+            if (wait.state !== "waiting") continue;
+            try {
+              if (!input.sources.holds(wait.scope.board, wait.scope.node, wait.ref.id)) {
+                await effect(wait, current => settle(wait, "cancelled", wait.observations, nowMs, current, "the step no longer waits on it"));
+                continue;
+              }
+              const now = await assess(wait, nowMs);
+              if (held.get(wait.ref.id)?.state !== "waiting") continue;
+              const end = now.end;
+              if (end !== undefined) await effect(wait, current => settle(wait, end, now.observations, nowMs, current));
+              else if (JSON.stringify(now.observations.map((one) => [one.status, one.note])) !== JSON.stringify(wait.observations.map((one) => [one.status, one.note]))) {
+                await effect(wait, current => keep({ ...wait, observations: now.observations }, "observed", current));
+              }
+            } catch (error) { if (!failed) { failed = true; firstError = error; } }
           }
-          const now = await assess(wait, nowMs);
-          if (held.get(wait.ref.id)?.state !== "waiting") continue;
-          const end = now.end;
-          if (end !== undefined) await effect(wait, current => settle(wait, end, now.observations, nowMs, current));
-          else if (JSON.stringify(now.observations.map((one) => [one.status, one.note])) !== JSON.stringify(wait.observations.map((one) => [one.status, one.note]))) {
-            await effect(wait, current => keep({ ...wait, observations: now.observations }, "observed", current));
-          }
-        }
-        schedule(nowMs);
+        } finally { schedule(nowMs); }
+        if (failed) throw firstError;
       });
       checking = run.catch(() => undefined);
       return run;
@@ -490,12 +479,14 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
       if (due.length < 1) return;
       const controller = new AbortController();
       inFlight.set(wait.ref.id, controller);
-      admitted();
-      const looks = await Promise.all(due.map(({ index, check, attempt }) => lookOnce({
-        checkers: input.checkers as ConditionCheckers, signal: controller.signal, nowMs: input.now, timeoutMs: clampSchedule(check.schedule, limits.external).timeoutMs,
-        request: { check, scope: { board: wait.scope.board, node: wait.scope.node, generation: wait.scope.generation }, wait: { ref: wait.ref, checkGeneration: checks.generation }, attempt },
-      }).then((look) => ({ index, attempt, look }))));
-      if (inFlight.get(wait.ref.id) === controller) inFlight.delete(wait.ref.id);
+      let looks: { index: number; attempt: number; look: Awaited<ReturnType<typeof lookOnce>> }[];
+      try {
+        admitted();
+        looks = await Promise.all(due.map(({ index, check, attempt }) => lookOnce({
+          checkers: input.checkers as ConditionCheckers, signal: controller.signal, nowMs: input.now, timeoutMs: clampSchedule(check.schedule, limits.external).timeoutMs,
+          request: { check, scope: { board: wait.scope.board, node: wait.scope.node, generation: wait.scope.generation }, wait: { ref: wait.ref, checkGeneration: checks.generation }, attempt },
+        }).then((look) => ({ index, attempt, look }))));
+      } finally { if (inFlight.get(wait.ref.id) === controller) inFlight.delete(wait.ref.id); }
       await inTurn(async () => {
         const current = held.get(job.wait);
         const now = await input.now();
@@ -554,6 +545,8 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
 
     close() {
       closed = true;
+      for (const controller of inFlight.values()) controller.abort();
+      inFlight.clear();
       if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
     },
   };

@@ -302,40 +302,16 @@ export function createGoalRegistry(
 
     async accept(ref, outcome): Promise<Goal> {
       const entry = entryOf(ref);
-      if (outcome.goalRef.id !== entry.ref.id) {
-        throw createPrologueError("GOAL_INVALID", "That acceptance outcome is for another goal.");
+      if (entry.state === "draft" || entry.state === "void") {
+        throw createPrologueError("GOAL_NOT_EXECUTABLE", `Goal "${entry.ref.id}" is ${entry.state} and cannot accept an outcome.`);
       }
-      /*
-       * **认不出来的条件编号一律拒**，不分过没过。
-       *
-       * 只在通过那条路上查的话，一份「没过，欠 `made-up-id`」的结论会
-       * 被安静地收下——而它对应的验收条件根本不在这个 Goal 上，人看着
-       * 那条 `unmet` 会去找一件不存在的事。
-       */
-      const unknown = outcome.unmet.filter(
-        (id) => !entry.input.acceptance.some((check) => check.id === id),
-      );
-      if (unknown.length > 0) {
-        throw createPrologueError("GOAL_INVALID", `Unknown acceptance checks: ${unknown.join(", ")}.`);
-      }
+      if (outcome.goalRef.id !== entry.ref.id) throw createPrologueError("GOAL_INVALID", "That acceptance outcome is for another goal.");
+      const unknown = outcome.unmet.filter((id) => !entry.input.acceptance.some((check) => check.id === id));
+      if (unknown.length > 0) throw createPrologueError("GOAL_INVALID", `Unknown acceptance checks: ${unknown.join(", ")}.`);
       if (outcome.passed && outcome.unmet.length > 0) {
-        /*
-         * **「过了，但还欠几条」不是一个结论。**
-         *
-         * 收下它就等于让调用方自己决定「欠几条也算过」——而这一册的
-         * 全部意义就是那个决定不归它。
-         */
-        throw createPrologueError(
-          "GOAL_INVALID",
-          `That outcome says the goal passed while ${outcome.unmet.length} acceptance checks are still unmet.`,
-        );
+        throw createPrologueError("GOAL_INVALID", `That outcome says the goal passed while ${outcome.unmet.length} acceptance checks are still unmet.`);
       }
-      if (!outcome.passed) {
-        // 不通过。**只能追加有界修补，不能把图成功写成 Goal 成功。**
-        // 所以这里不改状态——它还在执行中，欠的东西写在 `unmet` 里。
-        return view(entry);
-      }
-      // **先落盘，再改内存**——同上。
+      if (!outcome.passed) return view(entry);
       await save({ ...entry, state: "satisfied" });
       entry.state = "satisfied";
       return view(entry);

@@ -79,6 +79,9 @@ export function attemptRecorder<TEntry extends {
   readonly byRef: ReadonlyMap<string, TEntry>;
   readonly save: (entry: TEntry) => Promise<void>;
   readonly refresh: () => void;
+  readonly ownerOf: (handle: import("./subagent.js").SubagentHandle) => string;
+  readonly occupyRoot: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string) => void;
+  readonly releaseOccupied: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string) => void;
 }) {
   return {
     async recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: import("./subagent.js").SubagentControls, renewedRoot?: ExactRef<"authorized-root">): Promise<void> {
@@ -87,10 +90,27 @@ export function attemptRecorder<TEntry extends {
         throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${ref.id}" is not registered.`);
       }
       const before = entry.handle;
+      const prevControls = entry.controls;
+      const prevReport = entry.report;
+      const prevLive = entry.live;
+      const nextWorkspace =
+        before.workspace !== undefined && renewedRoot !== undefined
+          ? Object.freeze({
+              ...before.workspace,
+              rootRef: Object.freeze({
+                kind: "authorized-root" as const,
+                id: renewedRoot.id,
+                revision: renewedRoot.revision,
+              }) as ExactRef<"authorized-root">,
+            })
+          : before.workspace;
+      const owner = input.ownerOf(before);
+      input.occupyRoot(nextWorkspace, owner);
       entry.handle = snapshotSubagentHandle({
         ...before,
         run,
         ...(renewedRoot === undefined ? {} : { root: renewedRoot }),
+        ...(nextWorkspace === undefined ? {} : { workspace: nextWorkspace }),
         attempts: Object.freeze([...(before.attempts ?? [before.run]), run]),
         state: "running" as const,
       });
@@ -98,7 +118,22 @@ export function attemptRecorder<TEntry extends {
       entry.controls = controls;
       entry.report = undefined;
       entry.live = true;
-      await input.save(entry);
+      try {
+        await input.save(entry);
+      } catch (error) {
+        entry.handle = before;
+        entry.controls = prevControls;
+        entry.report = prevReport;
+        entry.live = prevLive;
+        if (nextWorkspace !== undefined && before.workspace?.rootRef.id !== nextWorkspace.rootRef.id) {
+          input.releaseOccupied(nextWorkspace, owner);
+        }
+        input.refresh();
+        throw error;
+      }
+      if (before.workspace !== undefined && nextWorkspace !== undefined && before.workspace.rootRef.id !== nextWorkspace.rootRef.id) {
+        input.releaseOccupied(before.workspace, owner);
+      }
     },
     recordContinuationEnd(ref: ExactRef<"subagent">, report: import("./subagent.js").SubagentReport): void {
       const entry = input.byRef.get(ref.id);

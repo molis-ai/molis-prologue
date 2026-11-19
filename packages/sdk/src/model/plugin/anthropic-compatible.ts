@@ -119,6 +119,12 @@ export function anthropicExtraHeaders(): Readonly<Record<string, string>> {
   return { "anthropic-version": ANTHROPIC_VERSION };
 }
 
+const MAX_SSE_BUFFER_CHARS = 16 * 1024 * 1024;
+
+function streamBufferExceededError(): PrologueError {
+  return createPrologueError("MODEL_RESPONSE_INVALID", "The model stream exceeded the maximum SSE buffer size.");
+}
+
 export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => void): import("../core/types.js").StreamParser {
   let buffer = "";
   let closed = false;
@@ -158,15 +164,12 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
   }
 
   function push(chunk: string): void {
-    if (closed) {
-      return;
-    }
+    if (closed) return;
     buffer += chunk;
+    if (buffer.length > MAX_SSE_BUFFER_CHARS) { fail(streamBufferExceededError()); return; }
     const parts = buffer.split("\n");
     buffer = parts.pop() ?? "";
-    for (const line of parts) {
-      consumeLine(line);
-    }
+    for (const line of parts) consumeLine(line);
   }
 
   function consumeLine(line: string): void {
@@ -305,15 +308,30 @@ function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
   return messages.map((message) => ({ kind: "text", role: message.role, text: message.text }));
 }
 
+function asAnthropicBlocks(content: unknown): unknown[] {
+  if (Array.isArray(content)) return content;
+  if (typeof content === "string") return content.length > 0 ? [{ type: "text", text: content }] : [];
+  return [];
+}
+
+function pushAnthropicMessage(out: { role: string; content: unknown }[], role: string, content: unknown): void {
+  const prev = out[out.length - 1];
+  if (role === "user" && prev !== undefined && prev.role === "user") {
+    prev.content = [...asAnthropicBlocks(prev.content), ...asAnthropicBlocks(content)];
+    return;
+  }
+  out.push({ role, content });
+}
+
 function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
-  const out: unknown[] = [];
+  const out: { role: string; content: unknown }[] = [];
   let pendingResults: unknown[] = [];
 
   function flushResults(): void {
     if (pendingResults.length < 1) {
       return;
     }
-    out.push({ role: "user", content: pendingResults });
+    pushAnthropicMessage(out, "user", pendingResults);
     pendingResults = [];
   }
 
@@ -323,16 +341,13 @@ function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
         continue;
       }
       flushResults();
-      out.push({ role: message.role, content: message.text });
+      pushAnthropicMessage(out, message.role, message.text);
       continue;
     }
     if (message.kind === "assistant-tools") {
       flushResults();
       if (message.native !== undefined && message.native.length > 0) {
-        out.push({
-          role: "assistant",
-          content: message.native.map(nativeBlockToAnthropic),
-        });
+        pushAnthropicMessage(out, "assistant", message.native.map(nativeBlockToAnthropic));
         continue;
       }
       const content: unknown[] = [];
@@ -342,13 +357,12 @@ function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
       for (const call of message.calls) {
         content.push({ type: "tool_use", id: call.id, name: call.name, input: call.input });
       }
-      out.push({ role: "assistant", content });
+      pushAnthropicMessage(out, "assistant", content);
       continue;
     }
     pendingResults.push({
       type: "tool_result",
       tool_use_id: message.callId,
-      // 没有图时仍是纯文本。有图时图只在这一条工具结果里，不挂到开头的用户消息上。
       content:
         message.image === undefined
           ? message.text

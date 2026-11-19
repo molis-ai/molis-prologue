@@ -56,12 +56,23 @@ function compactionUsage(
 }
 
 /** Freeze the current source partition only after hooks and memory retirement. */
-async function prepareCompaction(input: AgentLoopInput, history: AgentHistoryRecord[], budget: RunBudget, needsReconcile: () => boolean) {
-  const cancelled = () => input.run.isCancelled() || input.run.signal?.aborted === true || needsReconcile();
+async function prepareCompaction(
+  input: AgentLoopInput,
+  history: AgentHistoryRecord[],
+  budget: RunBudget,
+  needsReconcile: () => boolean,
+  onHistoryRewritten: () => void,
+) {
+  const cancelled = () =>
+    input.run.isCancelled() ||
+    input.guards.control.shouldStop() ||
+    input.run.signal?.aborted === true ||
+    needsReconcile();
   const before = await input.guards.fireCompaction?.("before");
   if (before?.blocked === true) return { status: "skipped" } as const;
-  try { await refreshMemoryHistory(input, history); }
-  catch (error) {
+  try {
+    if (await refreshMemoryHistory(input, history)) onHistoryRewritten();
+  } catch (error) {
     return cancelled() ? { status: "cancelled" } as const : { status: "failed", error: errorFromUnknown(error) } as const;
   }
   const cut = compactTailCut(history);
@@ -79,7 +90,7 @@ async function prepareCompaction(input: AgentLoopInput, history: AgentHistoryRec
 /** 造出「压一次」那一步。需要的几样都显式传进来；压缩水位（`compactedContextTokens`）是它和发出前检查共用的一格。 */
 export function createCompactOnce(parts: {
   readonly input: AgentLoopInput;
-  readonly state: { compactedContextTokens: number };
+  readonly state: { compactedContextTokens: number; compactionEpoch: number };
   readonly history: AgentHistoryRecord[];
   readonly budget: RunBudget;
   readonly windowTokens: number;
@@ -105,53 +116,46 @@ export function createCompactOnce(parts: {
     if (compactor === undefined) {
       return { status: "skipped" };
     }
-    const prepared = await prepareCompaction(input, history, budget, needsReconcile);
+    const prepared = await prepareCompaction(input, history, budget, needsReconcile, () => {
+      state.compactionEpoch += 1;
+    });
     if (prepared.status !== "ready") return prepared;
     const { cut, partitioned } = prepared;
     const olderView = partitioned.older.map(toCompactionRecord);
     const retainedView = partitioned.retained.map(toCompactionRecord);
 
     const signal = input.run.signal;
+    const halted = () =>
+      input.run.isCancelled() ||
+      input.guards.control.shouldStop() ||
+      signal?.aborted === true ||
+      needsReconcile();
     let settled: CompactOnceResult | undefined;
-    const usage = compactionUsage(input, budget, compactionUsageCalls,
-      () => settled === undefined && !input.run.isCancelled() && !signal?.aborted && !needsReconcile());
-    let candidate: Extract<
-      ReturnType<typeof candidateFromCompactionResult>,
-      { kind: "next" }
-    > | undefined;
+    const usage = compactionUsage(input, budget, compactionUsageCalls, () => settled === undefined && !halted());
+    let candidate: Extract<ReturnType<typeof candidateFromCompactionResult>, { kind: "next" }> | undefined;
     let wake: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      wake = resolve;
-    });
+    const gate = new Promise<void>((resolve) => { wake = resolve; });
     const settle = (next: CompactOnceResult): void => {
-      if (settled !== undefined) {
-        return;
-      }
+      if (settled !== undefined) return;
       settled = next;
       wake();
     };
     const onAbort = (): void => settle({ status: "cancelled" });
     const stopReconcileWatch = input.guards.control.subscribe(() => {
-      if (needsReconcile()) {
-        settle({ status: "cancelled" });
-      }
+      if (needsReconcile() || input.guards.control.shouldStop()) settle({ status: "cancelled" });
     });
     if (signal !== undefined) {
       signal.addEventListener("abort", onAbort);
-      if (signal.aborted) {
-        settle({ status: "cancelled" });
-      }
+      if (signal.aborted) settle({ status: "cancelled" });
     }
-    if (input.run.isCancelled() || needsReconcile()) {
-      settle({ status: "cancelled" });
-    }
+    if (halted()) settle({ status: "cancelled" });
 
     const work = Promise.resolve()
       .then(async () => {
         await input.guards.checkMemory?.([...partitioned.older, ...partitioned.retained].map((record) => ({
           text: record.text, ...(record.memory === undefined ? {} : { memory: record.memory }),
         })));
-        if (settled !== undefined || input.run.isCancelled() || signal?.aborted || needsReconcile()) return;
+        if (settled !== undefined || halted()) return;
         return compactor({
           older: olderView,
           reportUsage: usage.report,
@@ -161,13 +165,8 @@ export function createCompactOnce(parts: {
         });
       })
       .then((raw) => {
-        if (settled !== undefined) {
-          return;
-        }
-        if (signal?.aborted === true || input.run.isCancelled() || needsReconcile()) {
-          settle({ status: "cancelled" });
-          return;
-        }
+        if (settled !== undefined) return;
+        if (halted()) { settle({ status: "cancelled" }); return; }
         const built = candidateFromCompactionResult({
           history,
           prefix: prefix(),
@@ -179,21 +178,13 @@ export function createCompactOnce(parts: {
           raw,
           counter: input.guards.tokenCounter,
         });
-        if (built.kind === "skip") {
-          settle({ status: "skipped" });
-          return;
-        }
+        if (built.kind === "skip") { settle({ status: "skipped" }); return; }
         candidate = built;
         settle({ status: "compacted" });
       })
       .catch((error: unknown) => {
-        if (settled !== undefined) {
-          return;
-        }
-        if (signal?.aborted === true || input.run.isCancelled() || needsReconcile()) {
-          settle({ status: "cancelled" });
-          return;
-        }
+        if (settled !== undefined) return;
+        if (halted()) { settle({ status: "cancelled" }); return; }
         settle({ status: "failed", error: errorFromUnknown(error) });
       });
 
@@ -221,24 +212,16 @@ export function createCompactOnce(parts: {
       return { status: "failed", error };
     }
 
-    if (input.run.isCancelled() || signal?.aborted === true || needsReconcile()) {
+    if (halted()) {
       input.run.emit({ type: "compaction-cancelled" });
       return { status: "cancelled" };
     }
 
-    /*
-     * **原子切换**：新前缀一次拼好再换上。中间失败就还用旧的，
-     * 「半新半旧」在结构上不可能出现。迟到的摘要也走不到这里。
-     */
     history.length = 0;
     history.push(...candidate.history);
+    state.compactionEpoch += 1;
     state.compactedContextTokens = visibleTokens();
     input.run.emit({ type: "compacted", replaced: candidate.replaced, usageRecorded: usage.recorded });
-    /*
-     * 压完再叫一声。**这一次挡不住什么**——事已经做了；它是给要记账、
-     * 要画界面的那些钩子用的。挡住只会让调用方以为没压过，而前缀已经
-     * 换了，那才是真正对不上的状态。
-     */
     await input.guards.fireCompaction?.("after");
     return { status: "compacted" };
   };

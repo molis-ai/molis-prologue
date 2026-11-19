@@ -1,4 +1,4 @@
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, redactPublicText } from "../../kernel/core/index.js";
 import type { McpToolSpec } from "./connection.js";
 import { assertShapeUnchanged } from "./invoke.js";
 import { validateAgainst, type JsonSchema } from "../../model/core/index.js";
@@ -332,7 +332,7 @@ export function createMcpLifecycle(currentTools: (connectionId: string) => reado
         ),
       );
       if (held.isError) {
-        throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${held.text}`);
+        throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${redactPublicText(held.text)}`);
       }
       return held.dropped > 0
         ? `${held.text}\n(${held.dropped} non-text block(s) were not read)`

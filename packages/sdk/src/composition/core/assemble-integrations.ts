@@ -46,7 +46,7 @@ export function assembleAudit(
     | "ledgerFailures"
     | "runtimeConfig"
   >,
-): Pick<RuntimeScope, "exporter" | "exportAudit" | "recordAudit" | "usage"> {
+): Pick<RuntimeScope, "exporter" | "exportAudit" | "flushExports" | "recordAudit" | "usage"> {
   const { input, runtimeConfig, assembly, ledgerFailures } = scope;
 
   /*
@@ -100,9 +100,14 @@ export function assembleAudit(
   };
   // 跨次预算。**一个 Runtime 一本账**——每条 Session 一本就不叫「跨次」了。
   const usage = createUsageLedger(runtimeConfig.model.tokenBudget);
+  const drainExports = async (): Promise<void> => {
+    while (exportQueue.length > 0) await flushExports();
+    await exportTail.catch(() => undefined);
+  };
   return {
     exporter,
     exportAudit,
+    flushExports: drainExports,
     recordAudit,
     usage,
   };

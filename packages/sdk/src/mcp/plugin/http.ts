@@ -475,7 +475,7 @@ export async function openMcpHttp(input: {
           return;
         }
         if (mode === "sse") {
-          sse.finish();
+          for (const event of sse.finish()) acceptEvent(event);
         } else {
           const text = json.finish();
           if (text !== undefined) {

@@ -11,7 +11,7 @@ import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index
 import { withParamDefaults } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
-import { isToolAllowed, prepareHandoff } from "../../agent/core/index.js";
+import { prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
 import { skillToolsFor } from "./skill-tools.js";
 import { createSystemToolRunner } from "./system-tools.js";
@@ -450,25 +450,9 @@ export function wireToolRunner(
             model: ({ protocol }) => speaks.has(protocol),
           },
         });
-        /*
-         * **到这一句才换。** 上面任何一步抛出来，原角色都还在。
-         *
-         * 换完之后 `toolSpecs()` 下一轮现取，拿到的就是新角色那份
-         * 名单——「旧角色的配置不再生效」在这里成立。
-         */
+        // 先把新角色和它的指令重打包成功，再原子切换角色与当前 Prompt；任何失败都不撕裂两者。
+        const repacked = await packFor(receipt.frozen);
         runCells.character = receipt.frozen;
-        /*
-         * **人格也得跟着换。**
-         *
-         * 只换名单的话，模型手上是新角色的工具、自我认知还是旧
-         * 角色的——它会接着按旧角色的假设去做新名单里没有的事，
-         * 那比两样都不生效更坏。
-         *
-         * 重打一包：变的只有角色说明和它绑的长指令，项目约定、
-         * 人的那句话、召回的材料都还是开跑时那一份。**指纹跟着
-         * 换**，否则对方会拿旧前缀的缓存接着用。
-         */
-        const repacked = await packFor(runCells.character);
         runCells.currentPrompt = {
           messages: splitPack(repacked.pack).recipe,
           fingerprint: repacked.pack.fingerprint,
@@ -485,9 +469,7 @@ export function wireToolRunner(
       runScript: async ({ script }) =>
         runCodeScript({
           script,
-          allowed: systemTools
-            .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
-            .map((tool) => tool.name),
+          allowed: toolSpecs().map((tool) => tool.name),
           run: async ({ tool, args }) => {
             const result = await invoker.invoke({
               request: { name: tool, args },

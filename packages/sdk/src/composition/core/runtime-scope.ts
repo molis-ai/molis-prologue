@@ -6,7 +6,7 @@
  */
 
 import type { RunMemoryBinding } from "./agent-memory-context.js";
-import type { CreateRuntimeInput, Runtime, RuntimeState } from "./runtime.js";
+import type { CreateRuntimeInput, Runtime, RuntimeState, ShutdownReceipt } from "./runtime.js";
 import type { ContinuationDriver } from "./continuations.js";
 import type { ParkedRuns } from "./run-parking.js";
 import type { SystemToolInput } from "./system-tools-context.js";
@@ -178,6 +178,7 @@ export interface RuntimeScope {
     state: RuntimeState;
     lastClock: ClockReading;
     nextId: number;
+    shutdownPromise?: Promise<ShutdownReceipt> | undefined;
   };
   readonly report: CapabilityReport;
 
@@ -217,6 +218,7 @@ export interface RuntimeScope {
   // ── assembleAudit
   readonly exporter: AuditExporter | undefined;
   readonly exportAudit: (entry: AuditEntry) => void;
+  readonly flushExports: () => Promise<void>;
   readonly recordAudit: (entry: AuditEntry) => void;
   readonly usage: UsageLedger;
 
@@ -295,6 +297,7 @@ export interface RuntimeScope {
   readonly continuations: ContinuationDriver;
   /** The local queue's lane for the wait checks; apart from the App's queue. */
   readonly checkLane: LocalQueue;
+  readonly detachSubscriptions: () => void;
 
   // ── assembleDomains
   readonly characters: CharacterRegistry;

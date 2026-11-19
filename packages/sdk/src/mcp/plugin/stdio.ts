@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
 import type { BackgroundOutput } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
@@ -205,10 +205,12 @@ export async function openMcpStdio(input: {
        */
       reply = { action: "decline" };
     }
-    await input.port.writeInteractive({
-      sessionId: opened.sessionId,
-      text: `${JSON.stringify(elicitResponse(asked.id, reply))}\n`,
-    });
+    if (!closed) {
+      await input.port.writeInteractive({
+        sessionId: opened.sessionId,
+        text: `${JSON.stringify(elicitResponse(asked.id, reply))}\n`,
+      }).catch(() => undefined);
+    }
   };
   /** 已经收到、还没被人认领的帧。按 id 找。 */
   const arrived = new Map<number, JsonRpcFrame>();
@@ -218,71 +220,47 @@ export async function openMcpStdio(input: {
   let ready = false;
   let announcedClosed = false;
   let closeJob: Promise<void> | undefined;
+  let pumping: Promise<void> | undefined;
   const waiters = new Set<() => void>();
 
   const announceClosed = (): void => {
-    if (announcedClosed) {
-      return;
-    }
+    if (announcedClosed) return;
     announcedClosed = true;
     input.onClosed?.();
   };
 
-  const wake = (): void => {
-    for (const one of waiters) {
-      one();
-    }
-  };
+  const wake = (): void => { for (const one of waiters) one(); };
 
   const close = async (): Promise<void> => {
-    if (closeJob !== undefined) {
-      return closeJob;
-    }
+    if (closeJob !== undefined) return closeJob;
     closed = true;
     wake();
-    closeJob = input.port
-      .closeInteractive(opened.sessionId)
-      .catch(() => undefined)
-      .then(() => {
-        announceClosed();
-      });
+    closeJob = input.port.closeInteractive(opened.sessionId).catch(() => undefined).then(() => { announceClosed(); });
     return closeJob;
   };
 
   const pump = async (): Promise<void> => {
-    const slice = await input.port.readInteractive({ sessionId: opened.sessionId, cursor });
-    cursor = slice.cursor;
-    if (slice.stdout.length > 0) {
-      const read = reader.push(slice.stdout);
-      for (const frame of read.frames) {
-        arrived.set(frame.id, frame);
-      }
-      /*
-       * 对方主动发来的那几笔。
-       *
-       * **只答 `elicitation/create`，别的一律不答**——不支持的能力
-       * （`sampling/*`、`roots/*`）答一句「不支持」也是一种答复，而
-       * 这一册明说它们不支持；沉默才是「我们没有这个能力」的样子。
-       */
-      for (const line of read.others) {
-        const asked = readServerRequest(line);
-        if (asked === undefined || !isElicitRequest(asked)) {
-          continue;
+    if (pumping !== undefined) return pumping;
+    const job = (async () => {
+      const slice = await input.port.readInteractive({ sessionId: opened.sessionId, cursor });
+      cursor = slice.cursor;
+      if (slice.stdout.length > 0) {
+        const read = reader.push(slice.stdout);
+        for (const frame of read.frames) arrived.set(frame.id, frame);
+        for (const line of read.others) {
+          const asked = readServerRequest(line);
+          if (asked === undefined || !isElicitRequest(asked)) continue;
+          void answerElicitation(asked);
         }
-        void answerElicitation(asked);
       }
-    }
-    if (slice.done) {
-      /*
-       * 进程自己退了。
-       *
-       * **说出来**，不是接着轮询到超时——「对方挂了」和「对方在想」
-       * 对调用方是两件事：前者该报错，后者该等。
-       */
-      closed = true;
-      wake();
-      announceClosed();
-    }
+      if (slice.done) {
+        closed = true;
+        wake();
+        announceClosed();
+      }
+    })();
+    pumping = job;
+    try { await job; } finally { if (pumping === job) pumping = undefined; }
   };
 
   const waitTick = async (signal: AbortSignal): Promise<void> => {
@@ -574,7 +552,7 @@ export async function callOverStdio(
   );
   if (held.isError) {
     // **跑成了但结果是失败**，和传输失败不是一回事。
-    throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${held.text}`);
+    throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${redactPublicText(held.text)}`);
   }
   return held.dropped > 0
     ? `${held.text}\n(${held.dropped} non-text block(s) were not read)`
