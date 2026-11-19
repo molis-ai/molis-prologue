@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
-import type { Socket } from "node:net";
+import type { LookupFunction, Socket } from "node:net";
+import { isIP } from "node:net";
 import { Readable } from "node:stream";
 import { connect as tlsConnect, rootCertificates } from "node:tls";
 import { createPrologueError } from "../../kernel/core/index.js";
@@ -37,6 +38,20 @@ interface OutboundInit {
   readonly signal: AbortSignal;
   /** Same-send synchronous denial fence; transport waits cannot outlive its authorization. */
   readonly beforeSend: () => void;
+  /** Pre-validated DNS addresses pinned to this exact hop so socket connect never re-resolves. */
+  readonly resolvedAddresses?: readonly string[];
+}
+
+function pinnedLookup(addresses: readonly string[]): LookupFunction {
+  const entries = addresses.map((address) => ({ address, family: isIP(address) || 4 }));
+  const first = entries[0]!;
+  return (_hostname, options, callback) => {
+    if (typeof options === "object" && options !== null && options.all === true) {
+      callback(null, entries);
+      return;
+    }
+    callback(null, first.address, first.family);
+  };
 }
 
 /** 出网传输。没配企业网络时就是全局 `fetch`；配了就是 Host 自己那一条。 */
@@ -183,6 +198,22 @@ export function createOutboundTransport(network: NodeNetworkOptions | undefined)
     return {
       declaration: { proxy: "none", trust: "bundled" },
       async send(url, init) {
+        if (init.resolvedAddresses !== undefined && init.resolvedAddresses.length > 0) {
+          const target = new URL(url);
+          const headers = plainHeaders(init.headers);
+          const path = `${target.pathname}${target.search}`;
+          const secure = target.protocol === "https:";
+          const port = target.port.length > 0 ? Number(target.port) : secure ? 443 : 80;
+          const lookup = pinnedLookup(init.resolvedAddresses);
+          init.beforeSend();
+          return awaitResponse(
+            (onResponse) =>
+              secure
+                ? httpsRequest({ host: target.hostname, port, method: init.method, path, headers, signal: init.signal, lookup }, onResponse)
+                : httpRequest({ host: target.hostname, port, method: init.method, path, headers, signal: init.signal, lookup }, onResponse),
+            init.body,
+          );
+        }
         init.beforeSend();
         return fetch(url, {
           method: init.method,
@@ -212,6 +243,10 @@ export function createOutboundTransport(network: NodeNetworkOptions | undefined)
       const viaProxy = proxy !== undefined && !bypassesProxy(target.hostname, proxy.noProxy);
       const secure = target.protocol === "https:";
       const port = target.port.length > 0 ? Number(target.port) : secure ? 443 : 80;
+      const lookup =
+        init.resolvedAddresses !== undefined && init.resolvedAddresses.length > 0
+          ? pinnedLookup(init.resolvedAddresses)
+          : undefined;
       init.beforeSend();
 
       if (!viaProxy) {
@@ -226,12 +261,21 @@ export function createOutboundTransport(network: NodeNetworkOptions | undefined)
                     path,
                     headers,
                     signal: init.signal,
+                    ...(lookup === undefined ? {} : { lookup }),
                     ...(trust === undefined ? {} : { ca: trust }),
                   },
                   onResponse,
                 )
               : httpRequest(
-                  { host: target.hostname, port, method: init.method, path, headers, signal: init.signal },
+                  {
+                    host: target.hostname,
+                    port,
+                    method: init.method,
+                    path,
+                    headers,
+                    signal: init.signal,
+                    ...(lookup === undefined ? {} : { lookup }),
+                  },
                   onResponse,
                 ),
           init.body,

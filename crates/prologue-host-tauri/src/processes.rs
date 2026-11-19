@@ -244,12 +244,12 @@ impl Processes {
         let id = command_id.to_owned();
         std::thread::spawn(move || {
             let status = child.wait().ok();
-            let _ = out_reader.join();
-            let _ = err_reader.join();
-            // 先从在途表移走，再冻结终态。之后 cancel 不会误报已完成的命令。
+            // Remove from running immediately after reaping so a late cancel never signals a recycled PID.
             if let Ok(mut commands) = running.lock() {
                 commands.remove(&id);
             }
+            let _ = out_reader.join();
+            let _ = err_reader.join();
             let was_cancelled = cancelled
                 .lock()
                 .map(|mut marked| marked.remove(&id))
@@ -404,13 +404,24 @@ impl Processes {
     /// 这条命令跑不跑得。**前台后台同一份判据**——两处各写一遍的话，
     /// 硬拒绝名单迟早只在其中一处生效。
     fn assert_runnable(executable: &str) -> Result<(), HostError> {
-        if executable.contains('/') || executable.contains('\\') {
+        if executable.trim().is_empty() || executable.contains('/') || executable.contains('\\') {
             return Err(HostError::new(
                 "COMMAND_DENIED",
                 "A command must be a bare executable name, not a path.",
             ));
         }
-        if NEVER_RUN.contains(&executable) {
+        let stem = executable
+            .strip_suffix(".exe")
+            .or_else(|| executable.strip_suffix(".EXE"))
+            .or_else(|| executable.strip_suffix(".cmd"))
+            .or_else(|| executable.strip_suffix(".CMD"))
+            .or_else(|| executable.strip_suffix(".bat"))
+            .or_else(|| executable.strip_suffix(".BAT"))
+            .unwrap_or(executable);
+        if NEVER_RUN
+            .iter()
+            .any(|denied| stem.eq_ignore_ascii_case(denied))
+        {
             // 硬拒绝：危险档也关不掉。
             return Err(HostError::new(
                 "COMMAND_DENIED",
@@ -459,13 +470,6 @@ impl Processes {
     ) -> Result<CommandReceipt, HostError> {
         let access = self.write_access()?;
         Self::assert_runnable(executable)?;
-        if NEVER_RUN.contains(&executable) {
-            // 硬拒绝：危险档也关不掉。
-            return Err(HostError::new(
-                "COMMAND_DENIED",
-                format!("Running \"{executable}\" is denied in every posture."),
-            ));
-        }
         if let Some(named) = grants {
             // 坏声明零进程。这台没有 OS 隔离，核过之后没有可放开的东西。
             Self::assert_grants(named)?;
@@ -496,9 +500,20 @@ impl Processes {
             }
         }
 
-        let mut child = command.spawn().map_err(|_| {
-            HostError::new("COMMAND_FAILED", "That executable could not be started.")
-        })?;
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(_) => {
+                if let Some(id) = command_id
+                    && let Ok(mut held) = self.running.lock()
+                {
+                    held.remove(id);
+                }
+                return Err(HostError::new(
+                    "COMMAND_FAILED",
+                    "That executable could not be started.",
+                ));
+            }
+        };
         drop(access);
         let pid = child.id();
         if let Some(id) = command_id {
@@ -653,8 +668,11 @@ fn configured_command(
         command.process_group(0);
     }
     for name in env_allowlist {
+        if is_blocked_env_name(name) {
+            continue;
+        }
         if let Ok(value) = std::env::var(name) {
-            if name != "PATH" {
+            if !name.eq_ignore_ascii_case("PATH") {
                 command.env(name, value);
             } else if let Some(path) = path_outside_roots(&value, roots) {
                 command.env(name, path);
@@ -662,6 +680,26 @@ fn configured_command(
         }
     }
     command
+}
+
+fn is_blocked_env_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "NODE_OPTIONS" | "PYTHONPATH" | "SSH_AUTH_SOCK" | "RUBYOPT" | "PERL5OPT"
+    ) || upper.starts_with("LD_")
+        || upper.starts_with("DYLD_")
+        || upper.starts_with("AWS_")
+        || upper.starts_with("GITHUB_")
+        || upper.ends_with("_KEY")
+        || upper.ends_with("_SECRET")
+        || upper.ends_with("_TOKEN")
+        || upper.ends_with("_PASSWORD")
+        || upper.ends_with("_CREDENTIAL")
+        || upper.contains("_SECRET_")
+        || upper.contains("_TOKEN_")
+        || upper.contains("_PASSWORD_")
+        || upper.contains("_CREDENTIAL_")
 }
 /// **`PATH` 只留授权根之外的绝对项。** 裸名按子进程环境里的 `PATH` 找。`.`、空项、相对项相对子进程的
 /// 目录，也就是授权根；指进任何一个授权根的绝对项（根本身、`<根>/node_modules/.bin`，经符号链接指进去的
@@ -803,8 +841,11 @@ fn decode_bounded(held: &BoundedStream) -> (String, bool) {
 
 fn group_alive(pid: u32) -> bool {
     #[cfg(unix)]
-    unsafe {
-        libc::kill(-(pid as i32), 0) == 0
+    {
+        if pid <= 1 || pid > i32::MAX as u32 {
+            return false;
+        }
+        unsafe { libc::kill(-(pid as i32), 0) == 0 }
     }
     #[cfg(not(unix))]
     {
@@ -826,8 +867,13 @@ fn cancelled_receipt() -> CommandReceipt {
 
 fn kill_group(pid: u32) {
     #[cfg(unix)]
-    unsafe {
-        libc::kill(-(pid as i32), libc::SIGKILL);
+    {
+        if pid <= 1 || pid > i32::MAX as u32 {
+            return;
+        }
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGKILL);
+        }
     }
     #[cfg(not(unix))]
     let _ = pid;

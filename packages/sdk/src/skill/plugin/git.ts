@@ -72,6 +72,33 @@ function assertOk(
  */
 const MAX_DEPTH = 8;
 
+const SAFE_GIT_FLAGS: readonly string[] = Object.freeze([
+  "-c", "core.hooksPath=/dev/null",
+  "-c", "core.fsmonitor=false",
+  "-c", "core.symlinks=false",
+  "-c", "protocol.ext.allow=never",
+]);
+
+function assertSafeGitSource(repository: string, subdirectory: string | undefined): void {
+  const repo = repository.trim();
+  if (repo.length === 0 || repo.startsWith("-") || /[\0\r\n]/.test(repo) || /^(?:ext|fd|remote)::/i.test(repo)) {
+    throw createPrologueError("SKILL_FETCH_FAILED", "That git repository specifier is not allowed.");
+  }
+  if (subdirectory !== undefined) {
+    if (
+      subdirectory.trim().length === 0 ||
+      subdirectory.startsWith("/") ||
+      subdirectory.startsWith("\\") ||
+      subdirectory.includes("\\") ||
+      subdirectory.includes("\0") ||
+      (subdirectory.length >= 2 && subdirectory[1] === ":") ||
+      subdirectory.split("/").some((part) => part === "" || part === "." || part === ".." || part.toLowerCase() === ".git")
+    ) {
+      throw createPrologueError("SKILL_FETCH_FAILED", "That skill subdirectory is invalid.");
+    }
+  }
+}
+
 async function collect(
   port: SkillFetchPort,
   rootRef: ExactRef<"authorized-root">,
@@ -80,76 +107,60 @@ async function collect(
   limits: { readonly maxFiles: number; readonly maxBytes: number },
   into: { path: string; text: string }[],
   depth: number,
+  bytes: { total: number },
 ): Promise<void> {
   if (depth > MAX_DEPTH) {
     throw createPrologueError("SKILL_PACKAGE_TOO_LARGE", `That package nests deeper than ${MAX_DEPTH} directories.`);
   }
   const { entries } = await port.listDir({ rootRef, path: at });
   for (const entry of entries) {
-    /*
-     * `entry.path` 是**相对授权根**的，不是相对 `at` 的——所以包内路径
-     * 要把 base 那一截去掉。拼 `at + name` 会在子目录里拼出重复的一段。
-     */
     const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
-    // `.git` 不进包：它是取包过程的残渣，不是这份 Skill 的内容。
-    if (name === ".git") {
+    if (name.toLowerCase() === ".git") {
       continue;
     }
     const here = base === "" ? entry.path : entry.path.slice(base.length + 1);
     if (entry.kind === "dir") {
-      await collect(port, rootRef, entry.path, base, limits, into, depth + 1);
+      await collect(port, rootRef, entry.path, base, limits, into, depth + 1, bytes);
       continue;
     }
     if (into.length >= limits.maxFiles) {
-      /*
-       * **边取边判上界。**
-       *
-       * 全取完再说「太大了」的话，那些字节已经读进内存了——上界就只是
-       * 一句事后评论。
-       */
       throw createPrologueError(
         "SKILL_PACKAGE_TOO_LARGE",
         `That package has more than ${limits.maxFiles} files.`,
       );
     }
     const file = await port.readFile({ rootRef, path: entry.path });
+    bytes.total += new TextEncoder().encode(file.text).byteLength;
+    if (bytes.total > limits.maxBytes) {
+      throw createPrologueError(
+        "SKILL_PACKAGE_TOO_LARGE",
+        `That package is larger than ${limits.maxBytes} bytes.`,
+      );
+    }
     into.push({ path: here, text: file.text });
   }
 }
 
-/**
- * 造一个取包器。
- *
- * `workRoot` 是取到哪儿去——一个**已经授权过的**根。取包本身不申请
- * 新权限：能取的地方就是人已经点过头的地方。
- */
 export function createGitSkillFetcher(input: {
   readonly port: SkillFetchPort;
   readonly workRoot: ExactRef<"authorized-root">;
-  /** 取到 `workRoot` 下的哪个目录。同一个 id 取两次会**先清掉上一次**。 */
   readonly stagingDir: string;
   readonly timeoutMs?: number;
 }): SkillFetcher {
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return async (source: SkillSource, limits): Promise<FetchedPackage> => {
     const files: { path: string; text: string }[] = [];
+    const bytes = { total: 0 };
     if (source.kind === "directory") {
-      await collect(input.port, input.workRoot, source.path, source.path, limits, files, 0);
+      await collect(input.port, input.workRoot, source.path, source.path, limits, files, 0, bytes);
     } else {
+      assertSafeGitSource(source.repository, source.subdirectory);
       const into = input.stagingDir;
-      /*
-       * **取的是那一次提交,不是那个分支。**
-       *
-       * 先建空仓库再 `fetch <sha>`，而不是 `clone --branch`：后者拿到
-       * 的是「此刻分支指到哪儿」，而人点头点的是那一次提交。
-       *
-       * `--depth 1` 是为了不把整部历史拉下来；`--no-tags` 同理。
-       */
       assertOk(
         await input.port.runCommand({
           rootRef: input.workRoot,
           executable: "git",
-          argv: ["init", "--quiet", into],
+          argv: [...SAFE_GIT_FLAGS, "init", "--quiet", "--", into],
           cwd: ".",
           envAllowlist: NO_ENV,
           timeoutMs,
@@ -160,7 +171,7 @@ export function createGitSkillFetcher(input: {
         await input.port.runCommand({
           rootRef: input.workRoot,
           executable: "git",
-          argv: ["fetch", "--depth", "1", "--no-tags", "--quiet", source.repository, source.commit],
+          argv: [...SAFE_GIT_FLAGS, "fetch", "--depth", "1", "--no-tags", "--quiet", "--", source.repository, source.commit],
           cwd: into,
           envAllowlist: NO_ENV,
           timeoutMs,
@@ -171,7 +182,7 @@ export function createGitSkillFetcher(input: {
         await input.port.runCommand({
           rootRef: input.workRoot,
           executable: "git",
-          argv: ["checkout", "--quiet", "FETCH_HEAD"],
+          argv: [...SAFE_GIT_FLAGS, "checkout", "--quiet", "--force", "FETCH_HEAD"],
           cwd: into,
           envAllowlist: NO_ENV,
           timeoutMs,
@@ -179,18 +190,7 @@ export function createGitSkillFetcher(input: {
         "checking out that commit",
       );
       const from = source.subdirectory === undefined ? into : `${into}/${source.subdirectory}`;
-      await collect(input.port, input.workRoot, from, from, limits, files, 0);
-    }
-
-    let bytes = 0;
-    for (const file of files) {
-      bytes += file.text.length;
-      if (bytes > limits.maxBytes) {
-        throw createPrologueError(
-          "SKILL_PACKAGE_TOO_LARGE",
-          `That package is larger than ${limits.maxBytes} bytes.`,
-        );
-      }
+      await collect(input.port, input.workRoot, from, from, limits, files, 0, bytes);
     }
     return { files: Object.freeze(files) };
   };

@@ -95,9 +95,13 @@ export function openNodeLog(input: {
             closeSync(fd);
           }
         } catch (error) {
+          const code =
+            typeof error === "object" && error !== null && typeof (error as { code?: unknown }).code === "string"
+              ? ` (${(error as { code: string }).code})`
+              : "";
           throw createPrologueError(
             "STORAGE_UNAVAILABLE",
-            `That log record could not be written: ${(error as Error).message}`,
+            `That log record could not be written${code}.`,
           );
         }
         return { at, end: at + line.byteLength };

@@ -1,6 +1,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { describeSandboxGrants, type SandboxGrants } from "../../host/core/index.js";
 import type { Posture } from "./posture.js";
+import { basename, globMatches, isDestructiveCommand, pathSegments as normalizePathSegments } from "./match-helpers.js";
 
 /**
  * 规则来源分层。**地板只能加严**：组织和项目下发的拒绝，
@@ -343,33 +344,12 @@ export function assertScope(kind: SurfaceKind, raw: string): string {
  * 会被问到。各写一份的话，改地板的人只会记得改这一处。
  */
 export function alwaysDenies(subject: PolicySubject): boolean {
+  if (subject.what === "command" && isDestructiveCommand(subject)) return true;
   return ALWAYS_DENIED.some((matcher) => subjectMatches(matcher, subject));
 }
 
-/**
- * 把一条路径切成段。**空段和 `.` 丢掉**——`src//a.ts` 和 `./src/a.ts`
- * 指的是同一处，切出不同的段就等于给规则留了两种写法的缝。
- */
 export function pathSegments(path: string): readonly string[] {
-  return path
-    .replace(/\\/g, "/")
-    .split("/")
-    .filter((segment) => segment.length > 0 && segment !== ".");
-}
-
-/** 取基名：`/usr/bin/rm` 和 `rm` 是同一个可执行文件。 */
-function basename(executable: string): string {
-  const cut = executable.replace(/\\/g, "/").split("/");
-  return cut[cut.length - 1] ?? executable;
-}
-
-/**
- * 极小的通配：`*` 配任意一段字符。**只支持 `*`**——正则会让一条规则
- * 变成一个能跑任意回溯的表达式，那不是写规则的人想承担的东西。
- */
-function globMatches(pattern: string, value: string): boolean {
-  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
-  return new RegExp(`^${escaped}$`, "s").test(value);
+  return normalizePathSegments(path);
 }
 
 /**
@@ -659,7 +639,7 @@ export function freezeRules(rules: readonly PolicyRule[]): readonly PolicyRule[]
   assertValidToolNamePrefixes(rules);
   for (const rule of rules) {
     if (
-      rule.effect === "allow" &&
+      (rule.effect === "allow" || rule.effect === "approved") &&
       FLOOR_ORDER.includes(rule.source) === false &&
       rule.match === undefined &&
       rule.kinds === undefined

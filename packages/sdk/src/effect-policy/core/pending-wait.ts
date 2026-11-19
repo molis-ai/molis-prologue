@@ -114,9 +114,22 @@ export function createPendingWaiters(): {
     },
     armExpiry(id, leftMs, onFire) {
       clearTimer(id);
-      const timer = setTimeout(onFire, Math.max(0, leftMs));
-      timer.unref?.();
-      timers.set(id, timer);
+      const MAX_STEP_MS = 2_147_483_647;
+      const schedule = (remaining: number): void => {
+        const step = Math.min(Math.max(0, remaining), MAX_STEP_MS);
+        const timer = setTimeout(() => {
+          const rest = remaining - step;
+          if (rest > 0) {
+            schedule(rest);
+            return;
+          }
+          timers.delete(id);
+          onFire();
+        }, step);
+        timer.unref?.();
+        timers.set(id, timer);
+      };
+      schedule(Math.max(0, leftMs));
     },
     clearTimer,
   };

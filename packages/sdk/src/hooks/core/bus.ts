@@ -187,9 +187,92 @@ function stricter(a: PolicyOutcome, b: PolicyOutcome): PolicyOutcome {
   return (SEVERITY[a] ?? 0) >= (SEVERITY[b] ?? 0) ? a : b;
 }
 
+const MAX_REENTRANCY_DEPTH = 8;
+const MAX_INFLIGHT_FIRES = 64;
+
+function cloneForHook<T>(value: T): T {
+  try {
+    return structuredClone(value);
+  } catch {
+    if (Array.isArray(value)) return value.slice() as T;
+    if (typeof value === "object" && value !== null) return { ...value };
+    return value;
+  }
+}
+
+function isValidVerdict(value: unknown): value is HookVerdict {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as { kind?: unknown; why?: unknown };
+  switch (record.kind) {
+    case "allow":
+    case "ask":
+    case "later":
+      return record.why === undefined || typeof record.why === "string";
+    case "deny":
+      return typeof record.why === "string";
+    case "rewrite":
+      return "input" in record;
+    default:
+      return false;
+  }
+}
+
+function errorWhy(error: unknown): string {
+  if (typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string") {
+    return (error as { message: string }).message;
+  }
+  return typeof error === "string" && error.length > 0 ? error : "hook failed";
+}
+
+interface FoldState {
+  outcome: PolicyOutcome;
+  rewritten: unknown | undefined;
+  invalidatesApproval: boolean;
+  later: boolean;
+  input: unknown;
+}
+
+function applyVerdict(event: HookEvent, verdict: HookVerdict, state: FoldState): void {
+  switch (verdict.kind) {
+    case "allow":
+      // **只是一个最后一档的允许。** 它加不严也减不松——
+      // 已经是 deny 或 ask 的，不会因为它变松。
+      break;
+    case "ask":
+      state.outcome = stricter(state.outcome, "ask");
+      break;
+    case "deny":
+      state.outcome = stricter(state.outcome, "deny");
+      break;
+    case "rewrite": {
+      if (OBSERVE_ONLY_EVENTS.includes(event)) {
+        state.outcome = stricter(state.outcome, "deny");
+        break;
+      }
+      const next = cloneForHook(verdict.input);
+      state.rewritten = next;
+      state.input = next;
+      // 批的是旧内容。**改了就作废。**
+      state.invalidatesApproval = true;
+      if (verdict.stillAsk === true) {
+        state.outcome = stricter(state.outcome, "ask");
+      }
+      break;
+    }
+    case "later":
+      state.later = true;
+      break;
+    default:
+      state.outcome = stricter(state.outcome, "deny");
+      break;
+  }
+}
+
 export function createHookBus(): HookBus {
   const byEvent = new Map<HookEvent, HookRegistration[]>();
   const byId = new Map<string, HookRegistration>();
+  let syncDepth = 0;
+  let inFlight = 0;
 
   return {
     register(registration): void {
@@ -223,15 +306,6 @@ export function createHookBus(): HookBus {
     },
 
     async fire(context, floor): Promise<HookOutcome> {
-      /*
-       * **钉了会话的那几条只在自己那条会话上响。**
-       *
-       * 判在这儿而不是留给处理器自己看：到了处理器手里，它已经拿到
-       * 别人的工具名和参数了——那时候「别看错」已经晚了。
-       *
-       * 这一次说不出是哪条会话（`origin` 没有 session）时，钉过会话
-       * 的**不响**：认不出归属就不该往下走，而不是「也许是我的」。
-       */
       const registrations = (byEvent.get(context.event) ?? []).filter(
         (one) => one.forSession === undefined || one.forSession === context.origin?.session,
       );
@@ -260,95 +334,82 @@ export function createHookBus(): HookBus {
         };
       }
 
-      let outcome: PolicyOutcome = floor.outcome;
-      let rewritten: unknown | undefined;
-      let invalidatesApproval = false;
-      let later = false;
-      let ran = 0;
-      let input = context.input;
+      if (syncDepth >= MAX_REENTRANCY_DEPTH || inFlight >= MAX_INFLIGHT_FIRES) {
+        return {
+          outcome: "deny",
+          rewritten: undefined,
+          invalidatesApproval: false,
+          ran: 0,
+          notes: [{ id: "hook-bus", kind: "failed", why: "Hook reentrancy limit exceeded." }],
+        };
+      }
 
-      for (const registration of registrations) {
-        ran += 1;
-        let verdict: HookVerdict;
-        try {
-          verdict = await withTimeout(
-            Promise.resolve(registration.handler({ ...context, input })),
-            registration.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-            registration.id,
-          );
-        } catch (error) {
-          // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
-          // 变成允许，是这块最不能有的行为。
+      const state: FoldState = {
+        outcome: floor.outcome,
+        rewritten: undefined,
+        invalidatesApproval: false,
+        later: false,
+        input: context.input,
+      };
+      let ran = 0;
+      inFlight += 1;
+      try {
+        for (const registration of registrations) {
+          ran += 1;
+          let verdict: HookVerdict;
+          try {
+            const handlerContext: HookContext = {
+              ...context,
+              input: cloneForHook(state.input),
+              ...(context.origin === undefined ? {} : { origin: cloneForHook(context.origin) }),
+            };
+            let work: Promise<HookVerdict>;
+            syncDepth += 1;
+            try {
+              work = Promise.resolve(registration.handler(handlerContext));
+            } finally {
+              syncDepth -= 1;
+            }
+            const raw: unknown = await withTimeout(
+              work,
+              registration.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+              registration.id,
+            );
+            if (!isValidVerdict(raw)) {
+              throw new Error(`Hook "${registration.id}" returned an invalid verdict.`);
+            }
+            verdict = raw;
+          } catch (error) {
+            // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
+            // 变成允许，是这块最不能有的行为。
+            notes.push({
+              id: registration.id,
+              kind: "failed",
+              why: errorWhy(error),
+            });
+            if (registration.blocking !== false) {
+              state.outcome = stricter(state.outcome, "deny");
+            }
+            continue;
+          }
+
           notes.push({
             id: registration.id,
-            kind: "failed",
-            why: (error as { message?: string }).message ?? "hook failed",
+            kind: verdict.kind,
+            ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
           });
-          /*
-           * 阻塞型挡住后续；非阻塞型**只记录**。
-           *
-           * 不管哪一种，失败都**加不松**：`stricter` 只往严的方向合并，
-           * 所以一条挂掉的通知型钩子既拦不住这一次，也放不开这一次。
-           */
-          if (registration.blocking !== false) {
-            outcome = stricter(outcome, "deny");
-          }
-          continue;
+          applyVerdict(context.event, verdict, state);
         }
-
-        notes.push({
-          id: registration.id,
-          kind: verdict.kind,
-          ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
-        });
-
-        switch (verdict.kind) {
-          case "allow":
-            // **只是一个最后一档的允许。** 它加不严也减不松——
-            // 已经是 deny 或 ask 的，不会因为它变松。
-            break;
-          case "ask":
-            outcome = stricter(outcome, "ask");
-            break;
-          case "deny":
-            outcome = stricter(outcome, "deny");
-            break;
-          case "rewrite":
-            /*
-             * **只看不改的那几个点上，`rewrite` 按挡住算。**
-             *
-             * 静默降成放行不行——钩子明明想改，我们当没看见。降成 `ask`
-             * 也不行：那几个点上**没有人可问**（压缩和子 Agent 起停不是
-             * 一笔待批的副作用，没有审批界面接得住它），一个永远无人
-             * 回答的询问最后仍然要落到某一边，而那一边不该由沉默来定。
-             *
-             * 所以落到挡住：改不动的那一次就不做。理由留在 `notes` 里，
-             * 人查得到是哪个钩子想改哪个点。
-             */
-            if (OBSERVE_ONLY_EVENTS.includes(context.event)) {
-              outcome = stricter(outcome, "deny");
-              break;
-            }
-            rewritten = verdict.input;
-            input = verdict.input;
-            // 批的是旧内容。**改了就作废。**
-            invalidatesApproval = true;
-            if (verdict.stillAsk === true) {
-              outcome = stricter(outcome, "ask");
-            }
-            break;
-          case "later":
-            later = true;
-            break;
-        }
+      } finally {
+        inFlight -= 1;
       }
 
       return {
         // **稍后求值不是允许。** 它单独是一种状态，会话在此暂停。
         // 但如果已经被拒了，「稍后」不能把拒绝拖成待定。
-        outcome: later && outcome !== "deny" ? "later" : outcome,
-        rewritten,
-        invalidatesApproval,
+        outcome: state.later && state.outcome !== "deny" ? "later" : state.outcome,
+        rewritten: state.rewritten,
+        invalidatesApproval: state.invalidatesApproval,
         ran,
         notes,
       };

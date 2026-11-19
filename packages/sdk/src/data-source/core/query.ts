@@ -6,7 +6,7 @@ import {
   type QueryBlock,
   type QueryValue,
 } from "./registry.js";
-import { assertParameterised } from "./statement.js";
+import { assertParameterised, assertReadOnlyStatement } from "./statement.js";
 
 /**
  * 把有界行集取出来，变成一份结果资源。
@@ -164,13 +164,7 @@ export function readResultBlock(store: ResourceStore, ref: ExactRef<"resource">)
  */
 export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<QueryOutcome> {
   const source = deps.registry.get(request.ref);
-  if (!source.truth.effective.read) {
-    /*
-     * **请求只读而驱动读不了，当场失败。**
-     *
-     * 不「先试试看」——试一次就已经在库上跑了一句，而我们本来就知道
-     * 它不该跑。
-     */
+  if (!source.truth.requested.read || !source.truth.effective.read) {
     throw createPrologueError(
       "DATA_SOURCE_CAPABILITY_MISSING",
       "That data source cannot read; no query was sent.",
@@ -183,7 +177,8 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
       "That driver does not implement read; no query was sent and no other driver was substituted.",
     );
   }
-  assertParameterised({ statement: request.statement, params: request.params, dialect: source.dialect });
+  const skeleton = assertParameterised({ statement: request.statement, params: request.params, dialect: source.dialect });
+  assertReadOnlyStatement(skeleton);
   // 结构对不上就没必要跑：按一份过期的形状取出来的列，装到面板上是错位的。
   deps.registry.assertFresh(request.ref, request.fingerprint);
 

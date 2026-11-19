@@ -29,3 +29,10 @@ export { globToRegExp, assertGlobIsUsable } from "./glob.js";
 export { fingerprintJson, fingerprintText, stableStringify } from "./fingerprint.js";
 export { sniffMediaType } from "./media-type.js";
 export { bytesToLatin1, decodeBase64 } from "./base64.js";
+export {
+  hasRawPath,
+  hasSecretLike,
+  redactPublicText,
+  redactRawPaths,
+  redactSecrets,
+} from "./redact.js";

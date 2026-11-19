@@ -9,14 +9,14 @@ import {
 } from "../../effect-policy/core/index.js";
 import {
   createPrologueError,
-  fingerprintText,
+  stableStringify,
   type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { publishBlock } from "./query.js";
 import { redactDriverError, type DataSourceRegistry, type QueryValue } from "./registry.js";
-import { assertParameterised, leadingVerb } from "./statement.js";
+import { assertParameterised, leadingVerb, skeletonVerbs } from "./statement.js";
 
 /**
  * 对外部库发出一条会改行的语句。
@@ -69,13 +69,24 @@ const ROW_VERBS: readonly string[] = ["insert", "update", "delete", "merge", "re
  * `create` 不在这儿：它不破坏什么。但它也不是改行，所以落到 `unknown`
  * 那一档，照样得问。
  */
-const DESTRUCTIVE_VERBS: readonly string[] = ["drop", "truncate", "alter", "rename", "grant", "revoke"];
+const DESTRUCTIVE_VERBS: readonly string[] = [
+  "drop", "truncate", "alter", "rename", "grant", "revoke",
+  "copy", "do", "call", "pragma", "attach", "detach", "vacuum",
+];
 
-function shapeOf(verb: string): MutationShape {
-  if (DESTRUCTIVE_VERBS.includes(verb)) {
+function shapeOf(skeleton: string): MutationShape {
+  const tokens = skeletonVerbs(skeleton);
+  const first = leadingVerb(skeleton);
+  if (tokens.some((token) => DESTRUCTIVE_VERBS.includes(token))) {
     return "destructive";
   }
-  if (ROW_VERBS.includes(verb)) {
+  if (first === "explain" && tokens.includes("analyze")) {
+    return "destructive";
+  }
+  if (ROW_VERBS.includes(first)) {
+    return "row";
+  }
+  if (first === "with" && tokens.some((token) => ROW_VERBS.includes(token))) {
     return "row";
   }
   return "unknown";
@@ -188,13 +199,7 @@ export async function prepareMutation(
   now: ClockReading,
 ): Promise<MutationProposal> {
   const source = deps.registry.get(request.ref);
-  if (!source.truth.effective.write) {
-    /*
-     * **要写而驱动只读，当场失败。**
-     *
-     * 不「先准备着，执行时再说」——一份准备好的提案会出现在人面前，
-     * 而人按下允许时以为它是能做的。
-     */
+  if (!source.truth.requested.write || !source.truth.effective.write) {
     throw createPrologueError(
       "DATA_SOURCE_CAPABILITY_MISSING",
       "That data source cannot write; nothing was prepared and nothing was sent.",
@@ -207,14 +212,18 @@ export async function prepareMutation(
       "That driver does not implement mutate; nothing was prepared and no other driver was substituted.",
     );
   }
+  const frozenRequest: MutationRequest = Object.freeze({
+    ...request,
+    params: Object.freeze([...request.params]),
+  });
   const skeleton = assertParameterised({
-    statement: request.statement,
-    params: request.params,
+    statement: frozenRequest.statement,
+    params: frozenRequest.params,
     dialect: source.dialect,
   });
-  deps.registry.assertFresh(request.ref, request.fingerprint);
+  deps.registry.assertFresh(frozenRequest.ref, frozenRequest.fingerprint);
 
-  const shape = shapeOf(leadingVerb(skeleton));
+  const shape = shapeOf(skeleton);
   const touchesEveryRow = shape === "row" && !/\bwhere\b/i.test(skeleton);
   let estimate: { readonly rows?: number; readonly tables?: readonly string[] } = {};
   if (typeof driver.explain === "function") {
@@ -268,26 +277,27 @@ export async function prepareMutation(
    * 不算的话，一份在旧结构下批过的提案会在结构变了之后被当成同一笔
    * ——而那正是「过期批准不能复活」要挡的。
    */
-  const inputFingerprint = fingerprintText(
-    [
-      source.id,
-      request.fingerprint,
-      String(request.maxRows),
-      request.statement,
-      JSON.stringify(request.params),
-    ].join(" "),
-  );
+  const inputFingerprint = `data-source:mutate:${stableStringify([
+    source.id,
+    frozenRequest.fingerprint,
+    frozenRequest.maxRows,
+    frozenRequest.statement,
+    frozenRequest.params,
+  ])}`;
   const effect = await deps.chain.prepare(
     {
       kind,
       subject: { what: "other", label },
       summary: preview.summary,
       inputFingerprint,
-      ...(request.approvalTtlMs === undefined ? {} : { approvalTtlMs: request.approvalTtlMs }),
+      ...(frozenRequest.approvalTtlMs === undefined ? {} : { approvalTtlMs: frozenRequest.approvalTtlMs }),
     },
     now,
   );
-  bookOf(deps.chain).set(effect.ref.id, { request, preview });
+  const book = bookOf(deps.chain);
+  if (!book.has(effect.ref.id)) {
+    book.set(effect.ref.id, { request: frozenRequest, preview });
+  }
   return { effect, decision: effect.decision, preview };
 }
 
@@ -326,7 +336,7 @@ export async function runMutation(
          */
         try {
           const source = deps.registry.get(request.ref);
-          if (!source.truth.effective.write) {
+          if (!source.truth.requested.write || !source.truth.effective.write) {
             return false;
           }
           const driver = deps.registry.driverFor(request.ref);
@@ -342,7 +352,10 @@ export async function runMutation(
       run: async (): Promise<void> => {
         const mutate = deps.registry.driverFor(request.ref).mutate;
         if (mutate === undefined) {
-          return;
+          throw createPrologueError(
+            "DATA_SOURCE_CAPABILITY_MISSING",
+            "That driver no longer implements mutate; nothing was executed.",
+          );
         }
         let effect;
         try {
@@ -352,16 +365,6 @@ export async function runMutation(
             maxRows: request.maxRows,
           });
         } catch (error) {
-          /*
-           * **抛出去 = 结果未知**，不是失败。
-           *
-           * 这一侧看不出「连接是在提交前断的还是提交后断的」，只有
-           * 驱动看得出——所以它想说「一行没动」得明说 `rejected`。
-           *
-           * 这里**不脱敏**：下面那个 catch 是所有失败文本出去的唯一
-           * 一个口子，脱在那里。两处都脱的话，测不出到底哪一处在起
-           * 作用——而其中一处删掉不会有任何人发现。
-           */
           throw createPrologueError(
             "EFFECT_RECONCILE_REQUIRED",
             `That mutation's outcome is unknown: ${(error as { message?: string } | undefined)?.message ?? ""}`,
@@ -371,10 +374,17 @@ export async function runMutation(
           rejected = redactDriverError(effect.why);
           throw createPrologueError("DATA_SOURCE_MUTATE_FAILED", rejected);
         }
-        const body =
-          effect.returned === undefined
-            ? undefined
-            : publishBlock(deps.store, `mutation ${effectRef.id} returned`, effect.returned).ref;
+        let body: ExactRef<"resource"> | undefined;
+        if (effect.returned !== undefined) {
+          try {
+            body = publishBlock(deps.store, `mutation ${effectRef.id} returned`, effect.returned).ref;
+          } catch {
+            throw createPrologueError(
+              "EFFECT_RECONCILE_REQUIRED",
+              "The database mutation succeeded, but publishing its returned rows failed; reconcile before retrying.",
+            );
+          }
+        }
         done = { rows: effect.rows, bodyRef: body };
       },
     });

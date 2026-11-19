@@ -14,7 +14,7 @@ import { runtimeHeartbeats, runtimeSessions, runtimeCredentials, runtimeProbeMod
 import { assertReady } from "./runtime-support.js";
 import { ingestWebPage } from "../../source/core/index.js";
 import type { UsageEntry } from "../../model/core/index.js";
-import { type ExactRef, type ClockReading, assertClockAdvanced } from "../../kernel/core/index.js";
+import { type ExactRef, type ClockReading, assertClockAdvanced, validateClockReading } from "../../kernel/core/index.js";
 import {
   assertAssembled,
   assertCapability,
@@ -29,6 +29,16 @@ import type { WorkspaceMutator } from "../../workspace/core/index.js";
 import type { FrozenStart } from "../../agent/core/index.js";
 import type { ToolInvoker } from "../../tool/core/index.js";
 import { loadPolicySnapshot, type PolicySnapshot } from "../../effect-policy/core/index.js";
+
+async function advanceRuntimeClock(
+  host: RuntimeScope["input"]["host"],
+  cells: RuntimeScope["cells"],
+): Promise<ClockReading> {
+  const next = validateClockReading(await host.readClock());
+  assertClockAdvanced(cells.lastClock, next);
+  cells.lastClock = next;
+  return next;
+}
 
 /**
  * 句柄：`Runtime` 接口的实现。
@@ -48,45 +58,24 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
   } = scope;
 
   const runtime: Runtime = {
-    get identity() {
-      return identity;
-    },
-    get state() {
-      return cells.state;
-    },
-    get capabilities() {
-      return receipt.manifest.capabilities;
-    },
-    get usage() {
-      return usage.budget;
-    },
-
-    get ledgerFailures() {
-      return [...ledgerFailures];
-    },
-
-    get capabilityReport() {
-      return report;
-    },
+    get identity() { return identity; },
+    get state() { return cells.state; },
+    get capabilities() { return receipt.manifest.capabilities; },
+    get usage() { return usage.budget; },
+    get ledgerFailures() { return [...ledgerFailures]; },
+    get capabilityReport() { return report; },
     assembly,
     defaults,
-    get assembled() {
-      return assembled;
-    },
+    get assembled() { return assembled; },
     get store() {
-      // 落盘要 Host 真有存储。没有就在这里失败，外部副作用为零，
-      // 而不是给一个假装能落盘的视图。
       assertReady(cells.state);
       assertCapability(report, "storage", "Local persistence");
       return store;
     },
-    get random() {
-      return random;
-    },
-    get models() {
-      return models;
-    },
+    get random() { return random; },
+    get models() { return models; },
     beginIntake(rootRef: ExactRef<"authorized-root">): IntakeBatch {
+      assertReady(cells.state);
       assertAssembled(assembled, "workspace", "Taking in local files");
       return beginIntake({
         intake: input.host.intake,
@@ -160,6 +149,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     extractFromSource: (input) => runtimeExtractFromSource(scope, input),
 
     async ingestWebPage({ ref, url, onProgress }) {
+      assertReady(cells.state);
       return ingestWebPage({
         registry: sources,
         ref,
@@ -185,6 +175,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
 
     async migrate(request): Promise<MigrateReceipt> {
+      assertReady(cells.state);
       return migrateCollection({ store, ...request });
     },
 
@@ -355,10 +346,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
     async readClock(): Promise<ClockReading> {
       assertReady(cells.state);
-      return assertClockAdvanced(
-        cells.lastClock,
-        (cells.lastClock = await input.host.readClock()),
-      );
+      return advanceRuntimeClock(input.host, cells);
     },
     credentials: runtimeCredentials(scope),
     probeModel: (probeInput) => runtimeProbeModel(scope, probeInput),

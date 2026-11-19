@@ -62,7 +62,7 @@ function bareHost(host: string): string {
  */
 function mappedIpv4(host: string): string | undefined {
   const bare = bareHost(host);
-  const match = /^::ffff:(.+)$/.exec(bare);
+  const match = /^(?:::|(?:0{1,4}:){5})ffff:(.+)$/.exec(bare);
   if (match === null) {
     return undefined;
   }
@@ -122,39 +122,33 @@ function isPrivateHost(host: string): boolean {
   if (isLoopbackHost(bare)) {
     return true;
   }
-  // 未指定地址、组播、广播：都不该是出网目标。
+  // 未指定地址、组播、广播、保留网段、IPv4-compatible IPv6 (`::/96`)、NAT64：都不该是出网目标。
   if (bare === "::" || /^0(:0)*$/.test(bare)) return true;
   if (/^ff[0-9a-f]{2}:/i.test(bare)) return true;
+  if (/^64:ff9b:/i.test(bare)) return true;
+  if (/^::(?:\d{1,3}\.){3}\d{1,3}$/.test(bare)) return true;
+  if (/^::[0-9a-f]{1,4}(?::[0-9a-f]{1,4})?$/i.test(bare)) return true;
+  if (/^(?:0{1,4}:){6}[0-9a-f]{1,4}:[0-9a-f]{1,4}$/i.test(bare)) return true;
   if (bare === "255.255.255.255") return true;
-  if (/^2(?:2[4-9]|3\d)\./.test(bare)) return true;
-  // IPv4 私网、链路本地、CGNAT，以及云厂商的元数据地址。
+  if (/^2(?:2[4-9]|3\d|4\d|5[0-5])\./.test(bare)) return true;
+  // IPv4 私网、链路本地、CGNAT、0.0.0.0/8，以及云厂商的元数据地址。
+  if (/^0\./.test(bare)) return true;
   if (/^10\./.test(bare)) return true;
   if (/^192\.168\./.test(bare)) return true;
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(bare)) return true;
   if (/^169\.254\./.test(bare)) return true;
   if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(bare)) return true;
-  if (bare === "0.0.0.0") return true;
   // IPv6 唯一本地地址与链路本地。
   if (/^f[cd][0-9a-f]{2}:/i.test(bare)) return true;
   if (/^fe[89ab][0-9a-f]:/i.test(bare)) return true;
   return false;
 }
 
-/**
- * 这个地址**解析出来的每一个 IP** 是不是都不在私网。
- *
- * 只看主机名不够：`evil.example.com` 看起来是公网名字，A 记录却可以指向
- * `169.254.169.254`。所以放行之前要把它真的解析一遍，**逐个核**——有一个
- * 落在私网就整次拒绝，不做「挑一个公网的连」。
- *
- * 这挡的是「名字是公网、地址是内网」。**连接那一刻再解析一次的竞态
- * （DNS 重绑定）不在这一层**——那要控制 socket 的 connect，随真 OS
- * 隔离那一刀一起做（队列上这条前提本来就这么写的）。
- */
 export function assertResolvedAddressesArePublic(
   hostname: string,
   addresses: readonly string[],
   allowance: NetworkAllowance,
+  plaintextHttp = false,
 ): void {
   if (addresses.length === 0) {
     throw createPrologueError(
@@ -172,6 +166,12 @@ export function assertResolvedAddressesArePublic(
         );
       }
       continue;
+    }
+    if (plaintextHttp) {
+      throw createPrologueError(
+        "NETWORK_TARGET_DENIED",
+        "Plaintext http targets must resolve exclusively to loopback addresses.",
+      );
     }
     if (isPrivateHost(address)) {
       throw createPrologueError(
@@ -199,6 +199,9 @@ export function checkNetworkTarget(rawUrl: string, allowance: NetworkAllowance):
     url = new URL(rawUrl);
   } catch {
     throw createPrologueError("NETWORK_TARGET_DENIED", "The request target was not a usable URL.");
+  }
+  if (url.username.length > 0 || url.password.length > 0) {
+    throw createPrologueError("NETWORK_TARGET_DENIED", "Credentials cannot be embedded in a request URL.");
   }
 
   const loopback = isLoopbackHost(url.hostname);

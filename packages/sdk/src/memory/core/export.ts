@@ -1,5 +1,11 @@
 import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent } from "./content.js";
-import { createPrologueError, isPrologueError, stableStringify } from "../../kernel/core/index.js";
+import {
+  createPrologueError,
+  isPrologueError,
+  redactRawPaths,
+  redactSecrets,
+  stableStringify,
+} from "../../kernel/core/index.js";
 import { assertMemoryMeta, type MemoryBusinessKey, type MemoryEntry, type MemoryMeta, type MemoryScope, type MemoryStore } from "./memory.js";
 import { attachImportIntendedState, type ImportIntendedState } from "./memory-mutations.js";
 import { appendCreationId } from "./memory-storage.js";
@@ -80,40 +86,30 @@ export interface ExportLimits {
 
 export const DEFAULT_EXPORT_LIMITS: ExportLimits = { maxEntries: 5_000 };
 
-/**
- * 长得像密钥的那几种。
- *
- * 和 Skill 安装那份是同一批形状——**故意各写一份**：那一册挡的是
- * 「别人的包里带着密钥」，这一册挡的是「我们自己的包里漏出密钥」。
- * 合成一份的话，改其中一个场景的规则会悄悄改掉另一个。
- */
-const CREDENTIAL = /\b(?:sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
-
-/**
- * 绝对路径。
- *
- * 它不是密钥，但它**泄漏本机布局**：`/Users/someone/work/client-x/`
- * 里的每一段都在说这台机器上有什么。
- */
-const ABSOLUTE_PATH = /(?:^|\s)(?:\/[A-Za-z0-9._-]+){2,}\/?|(?:^|\s)[A-Za-z]:\\[^\s]+/g;
-
 function scrub(text: string): {
   readonly text: string;
   readonly credentials: number;
   readonly paths: number;
 } {
+  const noKeys = redactSecrets(text, "[redacted credential]");
+  const noPaths = redactRawPaths(noKeys.text, "[redacted path]", { includeAnyMultiSegmentUnix: true });
+  return { text: noPaths.text, credentials: noKeys.count, paths: noPaths.count };
+}
+
+function scrubStringList(items: readonly string[]): {
+  readonly items: readonly string[];
+  readonly credentials: number;
+  readonly paths: number;
+} {
   let credentials = 0;
   let paths = 0;
-  const noKeys = text.replace(CREDENTIAL, () => {
-    credentials += 1;
-    return "[redacted credential]";
+  const cleaned = items.map((item) => {
+    const out = scrub(item);
+    credentials += out.credentials;
+    paths += out.paths;
+    return out.text;
   });
-  const noPaths = noKeys.replace(ABSOLUTE_PATH, (hit) => {
-    paths += 1;
-    // 前面那个空白留着：吃掉的话两个词会粘在一起。
-    return `${hit.startsWith(" ") || hit.startsWith("\n") ? hit[0] : ""}[redacted path]`;
-  });
-  return { text: noPaths, credentials, paths };
+  return { items: Object.freeze(cleaned), credentials, paths };
 }
 
 function scrubMeta(meta: MemoryMeta): {
@@ -123,19 +119,35 @@ function scrubMeta(meta: MemoryMeta): {
 } {
   let credentials = 0;
   let paths = 0;
-  const { sessionRef: _sessionRef, appliesWhen, evidence, ...rest } = meta;
+  const { sessionRef: _sessionRef, appliesWhen, evidence, kind, source, namespace, ...rest } = meta;
+  const cleanOptional = (value: string | undefined): string | undefined => {
+    if (value === undefined) return undefined;
+    const out = scrub(value);
+    credentials += out.credentials;
+    paths += out.paths;
+    return out.text;
+  };
+  const cleanKind = cleanOptional(kind);
+  const cleanSource = cleanOptional(source);
+  const cleanNamespace = cleanOptional(namespace);
   let cleanWhen: ExportedMemoryMeta["appliesWhen"] | undefined;
   if (appliesWhen !== undefined) {
-    const { goals: _goals, task, ...whenRest } = appliesWhen;
-    let cleanTask: string | undefined;
-    if (task !== undefined) {
-      const scrubbed = scrub(task);
-      credentials += scrubbed.credentials;
-      paths += scrubbed.paths;
-      cleanTask = scrubbed.text;
-    }
+    const { goals: _goals, task, plugins, objectKinds, objects, ...whenRest } = appliesWhen;
+    const cleanTask = cleanOptional(task);
+    const cleanPlugins = plugins === undefined ? undefined : scrubStringList(plugins);
+    const cleanObjectKinds = objectKinds === undefined ? undefined : scrubStringList(objectKinds);
+    credentials += (cleanPlugins?.credentials ?? 0) + (cleanObjectKinds?.credentials ?? 0);
+    paths += (cleanPlugins?.paths ?? 0) + (cleanObjectKinds?.paths ?? 0);
+    const cleanObjects = objects === undefined ? undefined : Object.freeze(objects.map((obj) => Object.freeze({
+      plugin: cleanOptional(obj.plugin)!,
+      kind: cleanOptional(obj.kind)!,
+      id: cleanOptional(obj.id)!,
+    })));
     const nextWhen = {
       ...whenRest,
+      ...(cleanPlugins === undefined ? {} : { plugins: cleanPlugins.items }),
+      ...(cleanObjectKinds === undefined ? {} : { objectKinds: cleanObjectKinds.items }),
+      ...(cleanObjects === undefined ? {} : { objects: cleanObjects }),
       ...(cleanTask === undefined ? {} : { task: cleanTask }),
     };
     if (Object.keys(nextWhen).length > 0) {
@@ -145,20 +157,23 @@ function scrubMeta(meta: MemoryMeta): {
   let cleanEvidence: ExportedMemoryMeta["evidence"] | undefined;
   if (evidence !== undefined) {
     cleanEvidence = Object.freeze(evidence.map((item) => {
-      const cleanText = item.text === undefined ? undefined : scrub(item.text);
-      const cleanRef = item.ref === undefined ? undefined : scrub(item.ref);
-      credentials += (cleanText?.credentials ?? 0) + (cleanRef?.credentials ?? 0);
-      paths += (cleanText?.paths ?? 0) + (cleanRef?.paths ?? 0);
+      const cleanEvidenceKind = cleanOptional(item.kind)!;
+      const cleanText = cleanOptional(item.text);
+      const cleanRef = cleanOptional(item.ref);
       return Object.freeze({
         ...item,
-        ...(cleanText === undefined ? {} : { text: cleanText.text }),
-        ...(cleanRef === undefined ? {} : { ref: cleanRef.text }),
+        kind: cleanEvidenceKind,
+        ...(cleanText === undefined ? {} : { text: cleanText }),
+        ...(cleanRef === undefined ? {} : { ref: cleanRef }),
       });
     }));
   }
   return {
     meta: Object.freeze({
       ...rest,
+      ...(cleanKind === undefined ? {} : { kind: cleanKind }),
+      ...(cleanSource === undefined ? {} : { source: cleanSource }),
+      ...(cleanNamespace === undefined ? {} : { namespace: cleanNamespace }),
       ...(cleanWhen === undefined ? {} : { appliesWhen: cleanWhen }),
       ...(cleanEvidence === undefined ? {} : { evidence: cleanEvidence }),
     }),
@@ -218,17 +233,36 @@ export async function exportMemories(input: {
   for (const entry of await input.store.getMany([...refs.values()])) {
     const clean = scrub(entry.text);
     const cleanOrigin = scrub(entry.origin);
+    const cleanTags = scrubStringList(entry.tags);
+    const cleanKeyDomain = entry.key === undefined ? undefined : scrub(entry.key.domain);
+    const cleanKeyVal = entry.key === undefined ? undefined : scrub(entry.key.key);
     const cleanMeta = scrubMeta(entry.meta);
     const cleanState = scrubState(entry);
-    credentials += clean.credentials + cleanOrigin.credentials + cleanMeta.credentials + cleanState.credentials;
-    paths += clean.paths + cleanOrigin.paths + cleanMeta.paths + cleanState.paths;
+    credentials +=
+      clean.credentials +
+      cleanOrigin.credentials +
+      cleanTags.credentials +
+      (cleanKeyDomain?.credentials ?? 0) +
+      (cleanKeyVal?.credentials ?? 0) +
+      cleanMeta.credentials +
+      cleanState.credentials;
+    paths +=
+      clean.paths +
+      cleanOrigin.paths +
+      cleanTags.paths +
+      (cleanKeyDomain?.paths ?? 0) +
+      (cleanKeyVal?.paths ?? 0) +
+      cleanMeta.paths +
+      cleanState.paths;
     entries.push(Object.freeze({
       scope: entry.scope,
       owner: entry.owner,
       text: clean.text,
       origin: cleanOrigin.text,
-      tags: Object.freeze([...entry.tags]),
-      ...(entry.key === undefined ? {} : { key: Object.freeze({ ...entry.key }) }),
+      tags: cleanTags.items,
+      ...(cleanKeyDomain === undefined || cleanKeyVal === undefined
+        ? {}
+        : { key: Object.freeze({ domain: cleanKeyDomain.text, key: cleanKeyVal.text }) }),
       meta: cleanMeta.meta,
       state: cleanState.state,
     }));

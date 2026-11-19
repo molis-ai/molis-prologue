@@ -11,10 +11,23 @@ import {
   rmSync,
   writeSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { IntakeReceipt, IntakeSource } from "../core/index.js";
 import type { NodeWorkspace } from "./node-workspace.js";
+
+const STAGE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+function safeIntakeFile(dir: string, stageId: string): string {
+  if (typeof stageId !== "string" || !STAGE_ID.test(stageId)) {
+    throw createPrologueError("RESOURCE_INTAKE_DENIED", "That intake stage id is invalid.");
+  }
+  const target = resolve(dir, stageId);
+  if (dirname(target) !== resolve(dir)) {
+    throw createPrologueError("RESOURCE_INTAKE_DENIED", "That intake stage id escapes the intake store.");
+  }
+  return target;
+}
 
 /** 一次搬多少。**整份从不同时在内存里**——这就是「界面不持有整图」的做法。 */
 const COPY_CHUNK = 64 * 1024;
@@ -68,7 +81,7 @@ export class NodeIntake {
   }
 
   private file(kind: "staged" | "published", stageId: string): string {
-    return join(this.dir(kind), stageId);
+    return safeIntakeFile(this.dir(kind), stageId);
   }
 
   /**
@@ -184,23 +197,21 @@ export class NodeIntake {
       { kind: "authorized-root", id: held.rootId, revision: 1 },
       held.path,
     );
+    if (this.staged.has(input.stageId) || this.published.has(input.stageId) || this.keys.has(input.stageId)) {
+      throw createPrologueError("RESOURCE_INTAKE_DENIED", "That intake stage id is already in use.");
+    }
     const target = this.file("staged", input.stageId);
     const temp = `${target}.partial`;
     const hash = createHash("sha256");
     const buffer = Buffer.alloc(COPY_CHUNK);
+    const key = randomBytes(32);
     let written = 0;
     let sink: number | undefined;
     try {
       sink = openSync(temp, "w", 0o600);
-      // 这一份自己的密钥。**别的暂存毁了不影响它，它毁了也不影响别的。**
-      const key = randomBytes(32);
-      this.keys.set(input.stageId, key);
       for (;;) {
         const got = readSync(opened.handle, buffer, 0, COPY_CHUNK, written);
-        if (got <= 0) {
-          break;
-        }
-        // 摘要算在**明文**上：它要回答「这还是不是那个文件」。
+        if (got <= 0) break;
         hash.update(buffer.subarray(0, got));
         const sealed = this.seal(key, buffer.subarray(0, got));
         writeSync(sink, sealed, 0, sealed.byteLength);
@@ -208,25 +219,22 @@ export class NodeIntake {
       }
       fsyncSync(sink);
     } catch {
+      key.fill(0);
       rmSync(temp, { force: true });
       throw createPrologueError("RESOURCE_INTAKE_DENIED", "The file could not be taken in.");
     } finally {
-      if (sink !== undefined) {
-        closeSync(sink);
-      }
+      if (sink !== undefined) closeSync(sink);
       closeSync(opened.handle);
     }
 
     const digest = hash.digest("hex");
     if (digest !== held.digest || written !== held.byteLength) {
-      // 签发之后文件被改过。发布它就等于发布一份用户没点过的东西。
+      key.fill(0);
       rmSync(temp, { force: true });
-      throw createPrologueError(
-        "RESOURCE_INTAKE_DENIED",
-        "That file changed after its intake source was issued; nothing was taken in.",
-      );
+      throw createPrologueError("RESOURCE_INTAKE_DENIED", "That file changed after its intake source was issued; nothing was taken in.");
     }
     renameSync(temp, target);
+    this.keys.set(input.stageId, key);
     this.staged.add(input.stageId);
     return { byteLength: written, digest, mediaType: held.mediaType };
   }

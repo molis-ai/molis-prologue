@@ -388,12 +388,25 @@ fn with_store<T>(
     run(&store)
 }
 
+/// Reserved internal kinds owned by native Host subsystems (such as the dispatch fence)
+/// cannot be read, forged, or wiped through generic JS storage IPC commands.
+fn reject_reserved_storage_kind(kind: &str) -> Result<(), HostError> {
+    if kind.eq_ignore_ascii_case("dispatch") {
+        return Err(HostError::new(
+            "STORAGE_KEY_INVALID",
+            "That storage kind is reserved for the native Host.",
+        ));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn storage_get(
     kind: String,
     id: String,
     state: State<'_, HostState>,
 ) -> Result<Option<StorageRecord>, HostError> {
+    reject_reserved_storage_kind(&kind)?;
     with_store(&state, |store| store.get(&kind, &id))
 }
 
@@ -404,6 +417,7 @@ fn storage_list(
     cursor: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<StorageListPage, HostError> {
+    reject_reserved_storage_kind(&kind)?;
     with_store(&state, |store| store.list(&kind, limit, cursor.as_deref()))
 }
 
@@ -416,6 +430,7 @@ fn storage_commit(
     secure_body: Option<Vec<u8>>,
     state: State<'_, HostState>,
 ) -> Result<StorageRecord, HostError> {
+    reject_reserved_storage_kind(&kind)?;
     with_store(&state, |store| {
         store.commit(&kind, &id, expected_version, metadata, secure_body)
     })
@@ -450,6 +465,9 @@ fn storage_commit_batch(
     items: Vec<StorageBatchItem>,
     state: State<'_, HostState>,
 ) -> Result<Vec<StorageRecord>, HostError> {
+    for one in &items {
+        reject_reserved_storage_kind(&one.kind)?;
+    }
     with_store(&state, |store| {
         store.commit_batch(
             items
@@ -475,11 +493,13 @@ fn storage_remove(
     expected_version: u64,
     state: State<'_, HostState>,
 ) -> Result<StorageRecord, HostError> {
+    reject_reserved_storage_kind(&kind)?;
     with_store(&state, |store| store.remove(&kind, &id, expected_version))
 }
 
 #[tauri::command]
 fn storage_purge(kind: String, id: String, state: State<'_, HostState>) -> Result<(), HostError> {
+    reject_reserved_storage_kind(&kind)?;
     with_store(&state, |store| store.purge(&kind, &id))
 }
 
@@ -490,6 +510,7 @@ fn storage_discard(
     sync_directory: bool,
     state: State<'_, HostState>,
 ) -> Result<(), HostError> {
+    reject_reserved_storage_kind(&kind)?;
     with_store(&state, |store| store.discard(&kind, &id, sync_directory))
 }
 
@@ -499,6 +520,7 @@ fn storage_read_secure(
     id: String,
     state: State<'_, HostState>,
 ) -> Result<Vec<u8>, HostError> {
+    reject_reserved_storage_kind(&kind)?;
     with_store(&state, |store| store.read_secure(&kind, &id))
 }
 
@@ -1234,6 +1256,12 @@ async fn model_network_execute(
             .network
             .lock()
             .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
+        if !allowance.allows(&channel) {
+            return Err(HostError::new(
+                "NETWORK_CHANNEL_DENIED",
+                format!("Egress on the \"{channel}\" channel is not allowed for this Runtime."),
+            ));
+        }
 
         let started = Instant::now();
         let mut target: CheckedTarget = check_target(&endpoint, &allowance)?;
@@ -1464,23 +1492,25 @@ fn apply_auth_header(headers: &mut HeaderMap, scheme: &str, secret: &str) -> Res
     if scheme == "none" {
         return Ok(());
     }
-    if scheme == "x-api-key" {
-        headers.insert(
-            HeaderName::from_static("x-api-key"),
-            HeaderValue::from_str(secret).map_err(|_| {
-                HostError::new("MODEL_NETWORK_FAILED", "x-api-key header was invalid.")
-            })?,
-        );
+    if scheme == "x-api-key" || scheme == "x-goog-api-key" {
+        let name = if scheme == "x-api-key" {
+            HeaderName::from_static("x-api-key")
+        } else {
+            HeaderName::from_static("x-goog-api-key")
+        };
+        let mut value = HeaderValue::from_str(secret)
+            .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "API key header was invalid."))?;
+        value.set_sensitive(true);
+        headers.insert(name, value);
         return Ok(());
     }
     let mut auth = format!("Bearer {secret}");
-    headers.insert(
-        AUTHORIZATION,
-        HeaderValue::from_str(&auth).map_err(|_| {
-            HostError::new("MODEL_NETWORK_FAILED", "Authorization header was invalid.")
-        })?,
-    );
+    let header_value = HeaderValue::from_str(&auth);
     auth.zeroize();
+    let mut value = header_value
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Authorization header was invalid."))?;
+    value.set_sensitive(true);
+    headers.insert(AUTHORIZATION, value);
     Ok(())
 }
 
@@ -1490,7 +1520,17 @@ fn apply_extra_headers(
 ) -> Result<(), HostError> {
     for (name, value) in extra {
         let lower = name.to_ascii_lowercase();
-        if lower == "authorization" || lower == "x-api-key" || lower == "cookie" {
+        if matches!(
+            lower.as_str(),
+            "authorization"
+                | "x-api-key"
+                | "x-goog-api-key"
+                | "cookie"
+                | "proxy-authorization"
+                | "host"
+                | "transfer-encoding"
+                | "content-length"
+        ) {
             continue;
         }
         let header_name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| {

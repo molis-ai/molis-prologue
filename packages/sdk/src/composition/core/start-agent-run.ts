@@ -226,6 +226,7 @@ type AgentStartScope = Pick<
     | "input"
     | "assembled"
     | "posture"
+    | "rules"
     | "runtimeConfig"
     | "guardrails"
     | "assembly"
@@ -594,7 +595,7 @@ async function startAgentRunHere(
    * **写不下去就是这一次起不来**：不允许「先跑着，权限稍后补」。
    */
   const policySnapshot = freezePolicy({
-    rules: input.rules ?? [],
+    rules: scope.rules,
     posture: { ...posture, sandbox: frozen.sandbox },
     takenAtMs: (await scope.runtime.readClock()).wallTimeMs,
     mintRef: (id) => mintRef("policy-snapshot", id),

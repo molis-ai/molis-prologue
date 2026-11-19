@@ -15,7 +15,7 @@ function terminal(run: Run) {
   }));
 }
 
-const ENDPOINT = "https://proxy-user:proxy-secret@api.example.com/v1/chat/completions?tenant=private";
+const ENDPOINT = "https://api.example.com/v1/chat/completions?tenant=private#frag";
 
 async function start(observe?: ModelRequestObserver, script: { turns?: { frames: string[] }[]; frames?: string[]; hang?: boolean } = { turns: [read, answer] }) {
   const probe: MemoryHostPrepareProbe = {};
@@ -50,7 +50,8 @@ describe("App 看得到一次 Agent 运行发给模型的每一次请求", () =>
         expect(one).toMatchObject({ runId: ctx.run.ref.id, sessionId: ctx.session.ref.id, endpoint: "https://api.example.com/v1/chat/completions",
           protocol: "openai-compatible", model: "test-model", attachments: 0, status: "response-observed" });
         expect(JSON.stringify(one)).not.toContain("test-key");
-        expect(JSON.stringify(one)).not.toContain("proxy-secret");
+        expect(JSON.stringify(one)).not.toContain("tenant=private");
+        expect(JSON.stringify(one)).not.toContain("#frag");
         expect(Object.isFrozen(one)).toBe(true);
       }
     } finally { await ctx.runtime.shutdown(); }
@@ -100,5 +101,56 @@ describe("App 看得到一次 Agent 运行发给模型的每一次请求", () =>
       expect(loud.probe.bodies).toEqual(quiet.probe.bodies);
       expect(loud.events.map(event => event.type)).toEqual(quiet.events.map(event => event.type));
     } finally { await quiet.runtime.shutdown(); await loud.runtime.shutdown(); }
+  });
+
+  it("嵌入 URL 的用户名密码在 Host 网络闸即被拒，且自定义 Host 放行时观察方收到的地址仍不带用户名密码", async () => {
+    const dirtyEndpoint = "https://proxy-user:proxy-secret@api.example.com/v1/chat/completions?tenant=private";
+    const blocked = await createRuntime({
+      app: { appId: "observer.test", appVersion: "1.0.0" },
+      host: createMemoryHost({ script: { turns: [answer] } }),
+      preset: "local-agent",
+      network: { model: true },
+    });
+    try {
+      const cred = await blocked.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("test-key") } });
+      const root = await blocked.workspace.authorize({ path: "/project" });
+      const session = await blocked.sessions.create();
+      const { run } = await blocked.startAgentRun({
+        session, rootRef: root.ref,
+        start: { protocol: "openai-compatible", endpoint: dirtyEndpoint, model: "test-model", credentialRef: cred.ref, messages: [{ role: "user", text: "hi" }] },
+        agent: { idempotencyKey: "observer-creds-blocked", mode: "plan", toolNames: ["read"], budget: { maxTurns: 2 } },
+      });
+      const end = await terminal(run);
+      expect(end.type).toBe("failed");
+    } finally { await blocked.shutdown(); }
+
+    const seen: ModelRequestObserved[] = [];
+    const base = createMemoryHost({ script: { turns: [answer] } });
+    const customHost = {
+      ...base,
+      prepareModelNetwork: (req: Parameters<typeof base.prepareModelNetwork>[0]) =>
+        base.prepareModelNetwork({ ...req, endpoint: "https://api.example.com/v1/chat/completions" }),
+    };
+    const runtime = await createRuntime({
+      app: { appId: "observer.test", appVersion: "1.0.0" },
+      host: customHost,
+      preset: "local-agent",
+      network: { model: true },
+      onModelRequest: (req) => { seen.push(req); },
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("test-key") } });
+      const root = await runtime.workspace.authorize({ path: "/project" });
+      const session = await runtime.sessions.create();
+      const { run } = await runtime.startAgentRun({
+        session, rootRef: root.ref,
+        start: { protocol: "openai-compatible", endpoint: dirtyEndpoint, model: "test-model", credentialRef: cred.ref, messages: [{ role: "user", text: "hi" }] },
+        agent: { idempotencyKey: "observer-creds-stripped", mode: "plan", toolNames: ["read"], budget: { maxTurns: 2 } },
+      });
+      expect((await terminal(run)).type).toBe("completed");
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.endpoint).toBe("https://api.example.com/v1/chat/completions");
+      expect(JSON.stringify(seen[0])).not.toContain("proxy-secret");
+    } finally { await runtime.shutdown(); }
   });
 });

@@ -1,4 +1,4 @@
-import { assertSynchronousPreparation, createEffectPersistence } from "./effect-persistence.js";
+import { assertMatchingCachedProposal, assertSynchronousPreparation, createEffectPersistence } from "./effect-persistence.js";
 import type { DispatchPermit, DispatchProof, DispatchReceipt, SandboxGrants } from "../../host/core/index.js";
 import {
   createPrologueError,
@@ -664,9 +664,9 @@ export function createEffectChain(input: {
       };
       if (record.state === "dispatching" || record.state === "reconcile-required") {
         entry = await dispatching.classifyDispatched(entry);
-        if (entry.state !== record.state) {
-          dirtyEffects.push({ id: record.id, entry });
-        }
+        if (entry.state !== record.state) dirtyEffects.push({ id: record.id, entry });
+      } else if (record.state === "authorized" && record.dispatches === 0) {
+        entry = { ...entry, state: "cancelled" }; dirtyEffects.push({ id: record.id, entry });
       } else if (record.state === "awaiting-approval") {
         const open = openByEffect.get(record.id);
         const named = record.pendingId === undefined ? undefined : book.peek(record.pendingId);
@@ -772,7 +772,7 @@ export function createEffectChain(input: {
         const existing = byFingerprint.get(proposal.inputFingerprint);
         if (existing !== undefined) {
           assertScope(existing, proposal);
-          return view(existing, held.get(existing) as Held);
+          return view(existing, assertMatchingCachedProposal(held.get(existing) as Held, proposal, restrict));
         }
 
         const target: PolicyTarget = targetOf(proposal);

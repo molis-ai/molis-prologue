@@ -71,11 +71,11 @@ fn dispatch_id(fingerprint: &str) -> String {
         .collect()
 }
 
-fn read(store: &Storage, fingerprint: &str) -> Result<Option<Row>, HostError> {
+fn read(store: &Storage, fingerprint: &str) -> Result<Option<(u64, Row)>, HostError> {
     match store.get(KIND, &dispatch_id(fingerprint))? {
         None => Ok(None),
         Some(record) => serde_json::from_value(record.metadata)
-            .map(Some)
+            .map(|row| Some((record.version, row)))
             .map_err(|_| {
                 HostError::new(
                     "HOST_RESPONSE_INVALID",
@@ -85,16 +85,20 @@ fn read(store: &Storage, fingerprint: &str) -> Result<Option<Row>, HostError> {
     }
 }
 
-fn write(store: &Storage, fingerprint: &str, row: &Row) -> Result<(), HostError> {
+fn write(
+    store: &Storage,
+    fingerprint: &str,
+    expected_version: u64,
+    row: &Row,
+) -> Result<(), HostError> {
     let id = dispatch_id(fingerprint);
-    let version = store.get(KIND, &id)?.map(|held| held.version).unwrap_or(0);
     let metadata = serde_json::to_value(row).map_err(|_| {
         HostError::new(
             "HOST_RESPONSE_INVALID",
             "Could not serialize the dispatch row.",
         )
     })?;
-    store.commit(KIND, &id, version, metadata, None)?;
+    store.commit(KIND, &id, expected_version, metadata, None)?;
     Ok(())
 }
 
@@ -107,7 +111,7 @@ pub fn open(
     now_ms: f64,
     next_id: u64,
 ) -> Result<DispatchPermit, HostError> {
-    if let Some(held) = read(store, fingerprint)? {
+    if let Some((_, held)) = read(store, fingerprint)? {
         // 栅栏：不管上一次是成了还是未知，第二次一律拒。
         return Err(HostError::new(
             "EFFECT_ALREADY_DISPATCHED",
@@ -118,13 +122,14 @@ pub fn open(
         ));
     }
     let permit = DispatchPermit {
-        id: format!("dispatch-{next_id}"),
+        id: format!("dispatch-{next_id}-{}", uuid::Uuid::new_v4().simple()),
         fingerprint: fingerprint.to_string(),
         expires_at_ms: now_ms + ttl_ms,
     };
     write(
         store,
         fingerprint,
+        0,
         &Row {
             // 开着但还没回执 —— **就是 `unknown`**。崩在这儿正是要答的那种情况。
             state: "unknown".to_string(),
@@ -134,7 +139,17 @@ pub fn open(
             receipt_id: None,
             ok: None,
         },
-    )?;
+    )
+    .map_err(|error| {
+        if error.code() == "STORAGE_CONFLICT" {
+            HostError::new(
+                "EFFECT_ALREADY_DISPATCHED",
+                "That effect fingerprint already passed the dispatch fence concurrently.",
+            )
+        } else {
+            error
+        }
+    })?;
     Ok(permit)
 }
 
@@ -146,7 +161,7 @@ pub fn close(
     now_ms: f64,
     next_id: u64,
 ) -> Result<DispatchReceipt, HostError> {
-    let held = read(store, &permit.fingerprint)?.ok_or_else(|| {
+    let (version, held) = read(store, &permit.fingerprint)?.ok_or_else(|| {
         HostError::new(
             "CREDENTIAL_USE_TOKEN_SPENT",
             "That dispatch permit is not open.",
@@ -165,10 +180,11 @@ pub fn close(
             "That dispatch permit expired.",
         ));
     }
-    let receipt_id = format!("receipt-{next_id}");
+    let receipt_id = format!("receipt-{next_id}-{}", uuid::Uuid::new_v4().simple());
     write(
         store,
         &permit.fingerprint,
+        version,
         &Row {
             state: "dispatched".to_string(),
             receipt_id: Some(receipt_id.clone()),
@@ -194,7 +210,7 @@ pub fn inspect(store: &Storage, fingerprint: &str) -> Result<DispatchReceipt, Ho
             receipt_id: None,
             ok: None,
         }),
-        Some(held) => Ok(DispatchReceipt {
+        Some((_, held)) => Ok(DispatchReceipt {
             fingerprint: fingerprint.to_string(),
             state: held.state,
             receipt_id: held.receipt_id,
@@ -209,7 +225,7 @@ pub fn settle(
     fingerprint: &str,
     proof: &DispatchProof,
 ) -> Result<DispatchReceipt, HostError> {
-    let held = match read(store, fingerprint)? {
+    let (version, held) = match read(store, fingerprint)? {
         None => return inspect(store, fingerprint),
         Some(held) => held,
     };
@@ -234,6 +250,7 @@ pub fn settle(
             write(
                 store,
                 fingerprint,
+                version,
                 &Row {
                     state: "dispatched".to_string(),
                     ..held
@@ -254,6 +271,7 @@ pub fn settle(
             write(
                 store,
                 fingerprint,
+                version,
                 &Row {
                     state: "not-dispatched".to_string(),
                     receipt_id: None,

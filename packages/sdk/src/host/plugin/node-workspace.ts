@@ -16,7 +16,7 @@ import {
 import { createHash, randomBytes } from "node:crypto";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { isSkippedDir, normalizeRelativePath } from "../core/workspace-path.js";
+import { isProtectedSegment, isSkippedDir, normalizeRelativePath } from "../core/workspace-path.js";
 import type { WorkspaceEntry, WorkspaceGrant, WorkspaceMatch } from "../core/contract.js";
 
 const MAX_LIST = 256;
@@ -325,11 +325,10 @@ export class NodeWorkspace {
       }
     }
     if (canonical !== undefined) {
-      if (canonical !== root && !inside(root, canonical)) {
-        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
-      }
+      assertInsideAndUnprotected(root, canonical);
       return joined;
     }
+    rejectDanglingSymlink(joined);
 
     // 目标和它的父目录都可能还不存在（新建深路径），所以向上找到
     // **最近的已存在祖先**再核。只核直接父目录的话，`src/new.ts`
@@ -347,9 +346,7 @@ export class NodeWorkspace {
       }
     }
     const anchor = realpathSync(probe);
-    if (anchor !== root && !inside(root, anchor)) {
-      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
-    }
+    assertInsideAndUnprotected(root, anchor);
     return joined;
   }
 
@@ -380,9 +377,7 @@ export class NodeWorkspace {
       }
       throw createPrologueError("ROOT_NOT_FOUND", "Path was not found.");
     }
-    if (!inside(root, canonical)) {
-      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
-    }
+    assertInsideAndUnprotected(root, canonical);
     return canonical;
   }
 
@@ -406,10 +401,11 @@ export class NodeWorkspace {
       const full = join(dir, name);
       let stat;
       try {
-        stat = statSync(full);
+        stat = lstatSync(full);
       } catch {
         continue;
       }
+      if (stat.isSymbolicLink()) continue;
       if (stat.isDirectory()) {
         let canonical = full;
         try {
@@ -438,6 +434,32 @@ export class NodeWorkspace {
 function inside(root: string, target: string): boolean {
   const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
   return target === root || target.startsWith(prefix);
+}
+
+function assertInsideAndUnprotected(root: string, canonical: string): void {
+  if (canonical !== root && !inside(root, canonical)) {
+    throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+  }
+  const rel = relative(root, canonical);
+  if (rel === "" || rel === ".") return;
+  for (const segment of rel.replaceAll("\\", "/").split("/")) {
+    if (isProtectedSegment(segment)) {
+      throw createPrologueError(
+        "ROOT_PATH_PROTECTED",
+        `"${segment}" holds engine or VCS metadata and is not readable or writable through the workspace.`,
+      );
+    }
+  }
+}
+
+function rejectDanglingSymlink(joined: string): void {
+  try {
+    if (lstatSync(joined).isSymbolicLink()) {
+      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+    }
+  } catch (error) {
+    if (isPrologueError(error)) throw error;
+  }
 }
 
 /**

@@ -1,5 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { EffectKind } from "../../effect-policy/core/index.js";
+import { forbidsSystemShadow } from "./args-schema.js";
 
 /** 幂等边界。**未声明就是非幂等**，非幂等的结果未知时不自动重做。 */
 export type ToolIdempotency = "pure" | "caller-key" | "none";
@@ -151,75 +152,76 @@ export interface ToolCatalog {
   readonly limits: ToolCatalogLimits;
 }
 
+function shapeOf(entry: ToolRegistration): string {
+  return JSON.stringify({
+    parameters: entry.parameters,
+    effectKind: entry.effectKind,
+    timeoutMs: entry.timeoutMs,
+    description: entry.description,
+  });
+}
+
+function validateToolEntry(
+  entry: ToolRegistration,
+  limits: ToolCatalogLimits,
+  tombstoned: ReadonlySet<string>,
+  published: Map<string, string>,
+): ToolRegistration {
+  if (entry.name.length < 1 || entry.version.length < 1) {
+    throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a name and a version.");
+  }
+  if (forbidsSystemShadow(entry.name, entry.effectKind)) {
+    throw createPrologueError(
+      "TOOL_REGISTRATION_INVALID",
+      `"${entry.name}" is a reserved system tool name and cannot be shadowed in the tool catalog.`,
+    );
+  }
+  if (!Number.isInteger(entry.timeoutMs) || entry.timeoutMs < 1) {
+    throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a positive timeout.");
+  }
+  if (entry.timeoutMs > limits.maxTimeoutMs) {
+    throw createPrologueError(
+      "TOOL_REGISTRATION_INVALID",
+      `A tool timeout may not exceed the Runtime limit of ${limits.maxTimeoutMs}ms.`,
+    );
+  }
+  if (tombstoned.has(entry.name)) {
+    throw createPrologueError(
+      "TOOL_REGISTRATION_INVALID",
+      `"${entry.name}" was tombstoned; that definition is retired and cannot come back.`,
+    );
+  }
+  const key = `${entry.name}@${entry.version}`;
+  const shape = shapeOf(entry);
+  const before = published.get(key);
+  if (before !== undefined && before !== shape) {
+    throw createPrologueError(
+      "TOOL_REGISTRATION_INVALID",
+      `Version "${entry.version}" of "${entry.name}" was already published with a different shape; ` +
+        "a version number is a shape fingerprint, not a serial number.",
+    );
+  }
+  published.set(key, shape);
+  return Object.freeze({ ...entry, parameters: Object.freeze({ ...entry.parameters }) });
+}
+
 export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMITS): ToolCatalog {
   const held = new Map<string, ToolRegistration>();
-  /** 被明确关掉的。和「没登记」分开。 */
   const disabled = new Set<string>();
-  /** 立了墓碑的。**撤不掉。** */
   const tombstoned = new Set<string>();
-  /**
-   * 发布过的每个 `名字@版本` 对应的形状指纹。
-   *
-   * **版本号是形状指纹，不是流水号。** 同一个版本号复用成另一条定义
-   * 之后，模型历史里那条「我调过 write@2」就指不回任何确定的形状——
-   * 回放和审计都成了猜。
-   */
   const published = new Map<string, string>();
-
-  /** 一条定义的形状指纹。名字和版本不算形状，改它们是另一条登记。 */
-  const shapeOf = (entry: ToolRegistration): string =>
-    JSON.stringify({
-      parameters: entry.parameters,
-      effectKind: entry.effectKind,
-      timeoutMs: entry.timeoutMs,
-      description: entry.description,
-    });
 
   const stateOf = (name: string): ToolState =>
     tombstoned.has(name) ? "tombstoned" : disabled.has(name) ? "disabled" : "active";
 
-  /** 能调的那些。停用和墓碑都不算。 */
   const callable = (): readonly ToolRegistration[] =>
     [...held.entries()]
       .filter(([name]) => stateOf(name) === "active")
       .map(([, entry]) => entry)
       .sort((a, b) => a.name.localeCompare(b.name));
 
-  const check = (entry: ToolRegistration): ToolRegistration => {
-    if (entry.name.length < 1 || entry.version.length < 1) {
-      throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a name and a version.");
-    }
-    if (!Number.isInteger(entry.timeoutMs) || entry.timeoutMs < 1) {
-      throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a positive timeout.");
-    }
-    // 单个工具的超时只能更短。想比硬上限更长就是配错了，不静默夹住——
-    // 夹住会让人以为设生效了。
-    if (entry.timeoutMs > limits.maxTimeoutMs) {
-      throw createPrologueError(
-        "TOOL_REGISTRATION_INVALID",
-        `A tool timeout may not exceed the Runtime limit of ${limits.maxTimeoutMs}ms.`,
-      );
-    }
-    if (tombstoned.has(entry.name)) {
-      throw createPrologueError(
-        "TOOL_REGISTRATION_INVALID",
-        `"${entry.name}" was tombstoned; that definition is retired and cannot come back.`,
-      );
-    }
-    const key = `${entry.name}@${entry.version}`;
-    const shape = shapeOf(entry);
-    const before = published.get(key);
-    if (before !== undefined && before !== shape) {
-      // **版本号是形状指纹。** 复用它等于让同一个版本号指向两套形状。
-      throw createPrologueError(
-        "TOOL_REGISTRATION_INVALID",
-        `Version "${entry.version}" of "${entry.name}" was already published with a different shape; ` +
-          "a version number is a shape fingerprint, not a serial number.",
-      );
-    }
-    published.set(key, shape);
-    return Object.freeze({ ...entry, parameters: Object.freeze({ ...entry.parameters }) });
-  };
+  const check = (entry: ToolRegistration): ToolRegistration =>
+    validateToolEntry(entry, limits, tombstoned, published);
 
   return {
     limits,

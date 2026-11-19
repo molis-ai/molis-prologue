@@ -584,8 +584,14 @@ export function labelOf(action: UiAction): string {
     case "text":
       // **不放正文。** 要打的字在资源里，摘要里只说有这么一份。
       return "type text from a resource";
-    case "navigate":
-      return `navigate to ${action.url}`;
+    case "navigate": {
+      try {
+        const parsed = new URL(action.url);
+        return `navigate to ${parsed.origin}${parsed.pathname}`;
+      } catch {
+        return "navigate to an invalid URL";
+      }
+    }
     case "wait":
       return `wait ${String(action.ms)}ms`;
     case "upload":
@@ -678,9 +684,29 @@ export function assertActionShape(action: UiAction, surface: SurfaceKind): void 
       if (carried.length === 0) bad("A file action needs a path.");
       return;
     }
+    case "navigate": {
+      if (surface !== "browser") {
+        bad("Navigation is a browser action; this desktop surface does not navigate.");
+      }
+      if (typeof action.url !== "string" || action.url.trim().length === 0) {
+        bad("A navigation action needs an http or https URL.");
+      }
+      let parsed: URL;
+      try {
+        parsed = new URL(action.url);
+      } catch {
+        bad("A navigation target must be a valid URL.");
+      }
+      if (parsed!.protocol !== "http:" && parsed!.protocol !== "https:") {
+        bad("Navigation only supports http and https URLs.");
+      }
+      if (parsed!.username !== "" || parsed!.password !== "") {
+        bad("Navigation URLs may not contain embedded credentials.");
+      }
+      return;
+    }
     case "key":
     case "text":
-    case "navigate":
       return;
   }
 }

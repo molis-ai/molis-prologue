@@ -1,4 +1,5 @@
 import { CODES, type PrologueErrorCode } from "./error-codes.js";
+import { redactPublicText } from "./redact.js";
 export type { PrologueErrorCode } from "./error-codes.js";
 
 export interface PrologueError extends Error {
@@ -35,49 +36,44 @@ export function isPrologueError(value: unknown): value is PrologueError {
   );
 }
 
+function extractCoded(value: unknown): { readonly code: PrologueErrorCode; readonly message: string } | undefined {
+  if (typeof value !== "object" || value === null || !("code" in value)) {
+    return undefined;
+  }
+  const code = (value as { code?: unknown }).code;
+  if (typeof code !== "string" || !CODES.has(code)) {
+    return undefined;
+  }
+  const rawMessage = value instanceof Error ? value.message : (value as { message?: unknown }).message;
+  const message = typeof rawMessage === "string" ? rawMessage : code;
+  return { code: code as PrologueErrorCode, message };
+}
+
 export function errorFromUnknown(value: unknown): PrologueError {
   if (isPrologueError(value)) {
     return value;
   }
-  if (value instanceof Error && typeof (value as unknown as { code?: unknown }).code === "string") {
-    const code = (value as unknown as { code: string }).code;
-    if (CODES.has(code)) {
-      return createPrologueError(code as PrologueErrorCode, publicMessage(value.message));
-    }
-  }
-  if (typeof value === "object" && value !== null && "code" in value) {
-    const code = (value as { code: unknown }).code;
-    const message = (value as { message?: unknown }).message;
-    if (typeof code === "string" && CODES.has(code)) {
-      return createPrologueError(
-        code as PrologueErrorCode,
-        publicMessage(typeof message === "string" ? message : code),
-      );
-    }
+  const coded = extractCoded(value);
+  if (coded !== undefined) {
+    return createPrologueError(coded.code, publicMessage(redactPublicText(coded.message)));
   }
   return createPrologueError("HOST_RESPONSE_INVALID", describeUnknown(value));
 }
 
 function describeUnknown(value: unknown): string {
   if (typeof value === "string" && value.length > 0) {
-    return publicMessage(redact(value));
+    return publicMessage(redactPublicText(value));
   }
   if (value instanceof Error && value.message.length > 0) {
-    return publicMessage(redact(value.message));
+    return publicMessage(redactPublicText(value.message));
   }
   if (typeof value === "object" && value !== null) {
     const message = (value as { message?: unknown }).message;
     if (typeof message === "string" && message.length > 0) {
-      return publicMessage(redact(message));
+      return publicMessage(redactPublicText(message));
     }
   }
   return "Host returned an unusable response.";
-}
-
-function redact(message: string): string {
-  return message
-    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
-    .replace(/sk-[A-Za-z0-9._-]+/g, "[redacted]");
 }
 
 function publicMessage(message: string): string {

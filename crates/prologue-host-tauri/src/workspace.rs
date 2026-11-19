@@ -433,9 +433,20 @@ pub fn resolve_for_write(
                     "Path is outside the authorized root.",
                 ));
             }
+            assert_canonical_unprotected(&root, &canonical)?;
             return Ok(joined);
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // Dangling symlink: `symlink_metadata` succeeds even when target doesn't exist.
+            if fs::symlink_metadata(&joined)
+                .map(|meta| meta.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                return Err(HostError::new(
+                    "ROOT_PATH_DENIED",
+                    "Path is outside the authorized root.",
+                ));
+            }
             // 不存在：下面走祖先核（新建深路径仍可用）。
         }
         Err(_) => {
@@ -475,7 +486,37 @@ pub fn resolve_for_write(
             "Path is outside the authorized root.",
         ));
     }
+    assert_canonical_unprotected(&root, &anchor)?;
     Ok(joined)
+}
+
+fn is_protected_segment(segment: &str) -> bool {
+    PROTECTED_SEGMENTS
+        .iter()
+        .any(|protected| segment.eq_ignore_ascii_case(protected))
+}
+
+fn assert_canonical_unprotected(root: &Path, canonical: &Path) -> Result<(), HostError> {
+    let Ok(rel) = canonical.strip_prefix(root) else {
+        return Err(HostError::new(
+            "ROOT_PATH_DENIED",
+            "Path is outside the authorized root.",
+        ));
+    };
+    for component in rel.components() {
+        if let std::path::Component::Normal(part) = component {
+            let text = part.to_string_lossy();
+            if is_protected_segment(&text) {
+                return Err(HostError::new(
+                    "ROOT_PATH_PROTECTED",
+                    format!(
+                        "\"{text}\" holds engine or VCS metadata and is not readable or writable through the workspace."
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn resolve_path(root: &Path, relative: &str) -> Result<PathBuf, HostError> {
@@ -493,6 +534,7 @@ fn resolve_path(root: &Path, relative: &str) -> Result<PathBuf, HostError> {
                     "Path is outside the authorized root.",
                 ));
             }
+            assert_canonical_unprotected(root, &canonical)?;
             Ok(canonical)
         }
         Err(_) => {
@@ -537,7 +579,7 @@ fn normalize_relative(relative: &str) -> Result<String, HostError> {
         // 受保护的元数据：能改它们就等于能改执行本身，`.git/config`
         // 这类文件还可能带凭证。所以连读也不放行——但**理由要诚实**：
         // 这条路径在根里，它是被保护的，不是「越根」。
-        if PROTECTED_SEGMENTS.contains(&segment) {
+        if is_protected_segment(segment) {
             return Err(HostError::new(
                 "ROOT_PATH_PROTECTED",
                 format!(
@@ -561,11 +603,15 @@ fn inside(root: &Path, target: &Path) -> bool {
 fn posix_rel(root: &Path, full: &Path) -> String {
     full.strip_prefix(root)
         .map(|value| value.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_else(|_| full.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn skipped(name: &str) -> bool {
-    matches!(name, ".git" | "node_modules" | "dist" | "target")
+    name.eq_ignore_ascii_case(".git")
+        || name.eq_ignore_ascii_case(".prologue")
+        || name.eq_ignore_ascii_case("node_modules")
+        || name.eq_ignore_ascii_case("dist")
+        || name.eq_ignore_ascii_case("target")
 }
 
 fn safe_name(path: &Path) -> String {

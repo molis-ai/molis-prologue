@@ -124,15 +124,34 @@ export async function migrateCollection(input: {
         continue;
       }
 
-      await input.store.commit({
-        kind: input.collectionId,
-        id: record.id,
-        expectedVersion: record.version,
-        metadata: { [SHAPE_KEY]: input.targetVersion, [HEADER_KEY]: shape },
-      });
+      let secureBody: Uint8Array | undefined;
+      if (record.hasSecureBody) {
+        try {
+          secureBody = await input.store.readSecure({ kind: input.collectionId, id: record.id });
+        } catch (error) {
+          const reason =
+            typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string"
+              ? (error as { message: string }).message
+              : "unknown";
+          quarantined.push({ id: record.id, why: `secure body could not be read: ${reason}` });
+          continue;
+        }
+      }
+
+      try {
+        await input.store.commit({
+          kind: input.collectionId,
+          id: record.id,
+          expectedVersion: record.version,
+          metadata: { [SHAPE_KEY]: input.targetVersion, [HEADER_KEY]: shape },
+          ...(secureBody === undefined ? {} : { secureBody }),
+        });
+      } finally {
+        secureBody?.fill(0);
+      }
       migrated.push(record.id);
     }
-    if (page.cursor === undefined) {
+    if (page.cursor === undefined || page.cursor === cursor) {
       break;
     }
     cursor = page.cursor;

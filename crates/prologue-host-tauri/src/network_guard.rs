@@ -64,11 +64,19 @@ fn check_ip(ip: IpAddr, allowance: &NetworkAllowance) -> Result<(), HostError> {
     }
     let private = match ip {
         IpAddr::V4(ip) => {
+            let octets = ip.octets();
             ip.is_private()
                 || ip.is_link_local()
-                || (ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]))
+                || octets[0] == 0
+                || octets[0] >= 240
+                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
         }
-        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local(),
+        IpAddr::V6(ip) => {
+            let seg = ip.segments();
+            let ipv4_compat = seg[0..6] == [0, 0, 0, 0, 0, 0] && !ip.is_loopback();
+            let nat64 = seg[0] == 0x0064 && seg[1] == 0xff9b;
+            ip.is_unique_local() || ip.is_unicast_link_local() || ipv4_compat || nat64
+        }
     };
     // 198.18/15 remains usable for VPN fake-IP routing, as in the Node Host.
     if private
@@ -90,12 +98,18 @@ fn loopback_name(host: &str) -> bool {
 fn checked_addresses(
     addresses: Vec<SocketAddr>,
     allowance: &NetworkAllowance,
+    plaintext_http: bool,
 ) -> Result<Vec<SocketAddr>, HostError> {
     if addresses.is_empty() {
         return Err(denied("The request target did not resolve to any address."));
     }
     for address in &addresses {
         check_ip(address.ip(), allowance)?;
+        if plaintext_http && !normalized(address.ip()).is_loopback() {
+            return Err(denied(
+                "Plaintext http targets must resolve exclusively to loopback addresses.",
+            ));
+        }
     }
     Ok(addresses)
 }
@@ -122,7 +136,7 @@ pub async fn resolve_target(
             .map_err(|_| denied("The request target could not be resolved."))?
             .collect(),
     };
-    checked_addresses(addresses, allowance)
+    checked_addresses(addresses, allowance, target.url.scheme() == "http")
 }
 
 /// 一跳的地址闸。默认拒绝：明文、私网、回环都过不去，
@@ -204,6 +218,9 @@ mod tests {
             "https://[::]",
             "https://100.64.0.1",
             "https://169.254.169.254",
+            "https://0.1.2.3",
+            "https://240.0.0.1",
+            "https://[64:ff9b::127.0.0.1]",
         ] {
             assert!(check_target(raw, &allowance).is_err(), "{raw}");
         }
@@ -215,26 +232,33 @@ mod tests {
         ] {
             assert!(check_target(raw, &allowance).is_ok(), "{raw}");
         }
-        assert!(checked_addresses(vec![], &allowance).is_err());
+        assert!(checked_addresses(vec![], &allowance, false).is_err());
         assert!(
             checked_addresses(
                 vec![
                     "1.1.1.1:443".parse().unwrap(),
                     "[::ffff:192.168.1.2]:443".parse().unwrap()
                 ],
-                &allowance
+                &allowance,
+                false
             )
             .is_err()
         );
+        let with_loopback = NetworkAllowance {
+            loopback: true,
+            ..allowance
+        };
         assert!(
             checked_addresses(
                 vec!["[::ffff:127.0.0.1]:80".parse().unwrap()],
-                &NetworkAllowance {
-                    loopback: true,
-                    ..allowance
-                }
+                &with_loopback,
+                true
             )
             .is_ok()
+        );
+        // Plaintext HTTP (e.g. http://evil.localhost) must never resolve to a public IP.
+        assert!(
+            checked_addresses(vec!["1.1.1.1:80".parse().unwrap()], &with_loopback, true).is_err()
         );
     }
 

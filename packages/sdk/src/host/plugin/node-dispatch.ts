@@ -5,8 +5,8 @@
  * 崩溃之后问「这一笔到底发了没有」只能由这里回答——放在 JavaScript 内存里就答不出。
  */
 
-import { createHash } from "node:crypto";
-import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
+import { createHash, randomUUID } from "node:crypto";
+import { createPrologueError, isPrologueError, type ClockReading } from "../../kernel/core/index.js";
 import {
   decodeMetadata,
   isPlainRecord,
@@ -59,18 +59,17 @@ export class NodeDispatchFence {
     private readonly clock: () => ClockReading,
   ) {}
 
-  private async read(fingerprint: string): Promise<DispatchRow | undefined> {
+  private async readWithVersion(fingerprint: string): Promise<{ readonly version: number; readonly row: DispatchRow } | undefined> {
     const held = await this.storage.get({ kind: "dispatch", id: dispatchId(fingerprint) });
-    return held === undefined ? undefined : decodeMetadata(held, isDispatchRow, "dispatch fence");
+    return held === undefined ? undefined : { version: held.version, row: decodeMetadata(held, isDispatchRow, "dispatch fence") };
   }
 
-  private async write(fingerprint: string, row: DispatchRow): Promise<void> {
-    const before = await this.storage.get({ kind: "dispatch", id: dispatchId(fingerprint) });
+  private async write(fingerprint: string, expectedVersion: number, row: DispatchRow): Promise<void> {
     await this.storage.commit({
       kind: "dispatch",
       id: dispatchId(fingerprint),
       metadata: { ...row },
-      expectedVersion: before?.version ?? 0,
+      expectedVersion,
     });
   }
 
@@ -81,33 +80,43 @@ export class NodeDispatchFence {
    * 字节有没有真的上路——而那正是这一册要答的那个问题。
    */
   async open(input: Parameters<PrologueHost["openDispatch"]>[0]): Promise<DispatchPermit> {
-    const held = await this.read(input.fingerprint);
+    const held = await this.readWithVersion(input.fingerprint);
     if (held !== undefined) {
-      // 栅栏：同一指纹第二次来就拒，不管上一次是成了还是未知。
       throw createPrologueError(
         "EFFECT_ALREADY_DISPATCHED",
-        `That effect fingerprint already passed the dispatch fence (${held.state}).`,
+        `That effect fingerprint already passed the dispatch fence (${held.row.state}).`,
       );
     }
     const permit: DispatchPermit = {
-      id: `dispatch-${this.nextDispatch++}`,
+      id: `dispatch-${this.nextDispatch++}-${randomUUID()}`,
       fingerprint: input.fingerprint,
       expiresAtMs: this.clock().monotonicMs + input.ttlMs,
     };
-    await this.write(input.fingerprint, {
-      state: "unknown",
-      permitId: permit.id,
-      policyReceipt: input.policyReceipt,
-      expiresAtMs: permit.expiresAtMs,
-      receiptId: undefined,
-      ok: undefined,
-    });
+    try {
+      await this.write(input.fingerprint, 0, {
+        state: "unknown",
+        permitId: permit.id,
+        policyReceipt: input.policyReceipt,
+        expiresAtMs: permit.expiresAtMs,
+        receiptId: undefined,
+        ok: undefined,
+      });
+    } catch (error) {
+      if (isPrologueError(error) && error.code === "STORAGE_CONFLICT") {
+        throw createPrologueError(
+          "EFFECT_ALREADY_DISPATCHED",
+          "That effect fingerprint already passed the dispatch fence concurrently.",
+        );
+      }
+      throw error;
+    }
     return permit;
   }
 
   async close(input: Parameters<PrologueHost["closeDispatch"]>[0]): Promise<DispatchReceipt> {
-    const held = await this.read(input.permit.fingerprint);
-    if (held === undefined || held.permitId !== input.permit.id || held.state !== "unknown") {
+    const found = await this.readWithVersion(input.permit.fingerprint);
+    const held = found?.row;
+    if (found === undefined || held === undefined || held.permitId !== input.permit.id || held.state !== "unknown") {
       /*
        * **一次性：用掉就没了。**
        *
@@ -120,8 +129,8 @@ export class NodeDispatchFence {
     if (this.clock().monotonicMs > held.expiresAtMs) {
       throw createPrologueError("CREDENTIAL_USE_TOKEN_EXPIRED", "That dispatch permit expired.");
     }
-    const receiptId = `receipt-${this.nextDispatch++}`;
-    await this.write(input.permit.fingerprint, {
+    const receiptId = `receipt-${this.nextDispatch++}-${randomUUID()}`;
+    await this.write(input.permit.fingerprint, found.version, {
       ...held,
       state: "dispatched",
       receiptId,
@@ -131,7 +140,7 @@ export class NodeDispatchFence {
   }
 
   async inspect(input: Parameters<PrologueHost["inspectDispatch"]>[0]): Promise<DispatchReceipt> {
-    const held = await this.read(input.fingerprint);
+    const held = (await this.readWithVersion(input.fingerprint))?.row;
     if (held === undefined) {
       // 没有这一笔的记录 —— **确定没上路**。
       return { fingerprint: input.fingerprint, state: "not-dispatched", receiptId: undefined, ok: undefined };
@@ -145,8 +154,9 @@ export class NodeDispatchFence {
   }
 
   async settle(input: Parameters<PrologueHost["settleDispatch"]>[0]): Promise<DispatchReceipt> {
-    const held = await this.read(input.fingerprint);
-    if (held === undefined) {
+    const found = await this.readWithVersion(input.fingerprint);
+    const held = found?.row;
+    if (found === undefined || held === undefined) {
       return { fingerprint: input.fingerprint, state: "not-dispatched", receiptId: undefined, ok: undefined };
     }
     if (held.state !== "unknown") {
@@ -163,13 +173,13 @@ export class NodeDispatchFence {
       if (held.receiptId === undefined || held.receiptId !== input.proof.receiptId) {
         return { fingerprint: input.fingerprint, state: "unknown", receiptId: held.receiptId, ok: undefined };
       }
-      await this.write(input.fingerprint, { ...held, state: "dispatched" });
+      await this.write(input.fingerprint, found.version, { ...held, state: "dispatched" });
       return { fingerprint: input.fingerprint, state: "dispatched", receiptId: held.receiptId, ok: held.ok };
     }
     if (input.proof.why.trim().length < 1) {
       return { fingerprint: input.fingerprint, state: "unknown", receiptId: held.receiptId, ok: undefined };
     }
-    await this.write(input.fingerprint, { ...held, state: "not-dispatched", ok: false });
+    await this.write(input.fingerprint, found.version, { ...held, state: "not-dispatched", ok: false });
     return { fingerprint: input.fingerprint, state: "not-dispatched", receiptId: undefined, ok: false };
   }
 }

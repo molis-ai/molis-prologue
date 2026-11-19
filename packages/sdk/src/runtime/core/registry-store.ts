@@ -205,14 +205,30 @@ export function registryRecordId(scope: RegistryScope, id: string, version: numb
   return `${scopeKey(scope)}.${id}.v${version}`;
 }
 
+function assertRowMatchesIdentity(
+  held: Persisted,
+  wantScope: string,
+  id: string,
+  version: number,
+): void {
+  if (held.scope !== wantScope || held.rowId !== id || held.version !== version) {
+    throw createPrologueError(
+      "STORAGE_RECONCILE_REQUIRED",
+      "A registry storage key collided with a row belonging to a different scope or identity.",
+    );
+  }
+}
+
 /** 一次持久读取：校验索引形状，并保证正文来自同一存储版本。 */
-async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure"> & Partial<Pick<ScopedStorage, "observations">>, kind: string, id: string, expectedScope?: string): Promise<RegistryRow<T> | undefined> {
+async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure"> & Partial<Pick<ScopedStorage, "observations">>, kind: string, id: string, expectedScope?: string, expectedIdentity?: { readonly rowId: string; readonly version: number }): Promise<RegistryRow<T> | undefined> {
   const observer = store.observations?.(kind);
   if (observer !== undefined) {
     const source = await observer.capture([id]), record = source.records[0];
     if (record === undefined || record.tombstoned) return undefined;
-    const scope = expectedScope ?? decodeMetadata(record, isPersistedRow, "registry row").scope;
-    return registryObservation<T>(source, scope).rows[0];
+    const held = decodeMetadata(record, isPersistedRow, "registry row");
+    if (expectedScope !== undefined && held.scope !== expectedScope) return undefined;
+    if (expectedIdentity !== undefined && (held.rowId !== expectedIdentity.rowId || held.version !== expectedIdentity.version)) return undefined;
+    return registryObservation<T>(source, held.scope).rows[0];
   }
   const record = await store.get({ kind, id });
   if (record === undefined || record.tombstoned) {
@@ -221,6 +237,7 @@ async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure
   }
   const held = decodeMetadata(record, isPersistedRow, "registry row");
   if (expectedScope !== undefined && held.scope !== expectedScope) return undefined;
+  if (expectedIdentity !== undefined && (held.rowId !== expectedIdentity.rowId || held.version !== expectedIdentity.version)) return undefined;
   let bytes: Uint8Array;
   try {
     bytes = await store.readSecure({ kind, id });
@@ -481,6 +498,7 @@ async function listRegistryRows<T>(input: { readonly store: ScopedStorage; reado
   if (input.store.observations(input.kind) !== undefined) return (await observeRegistryList<T>(input, scope)).flatMap(page => page.rows);
   const want = scopeKey(scope);
   const out: RegistryRow<T>[] = [];
+  const seenCursors = new Set<string>();
   let cursor: string | undefined;
   for (;;) {
     const page = await input.store.list(
@@ -510,9 +528,11 @@ async function listRegistryRows<T>(input: { readonly store: ScopedStorage; reado
         out.push(row);
       }
     }
-    if (page.cursor === undefined) {
-      break;
+    if (page.cursor === undefined) break;
+    if (seenCursors.has(page.cursor)) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "The storage list cursor did not advance.");
     }
+    seenCursors.add(page.cursor);
     cursor = page.cursor;
   }
   return Object.freeze(out);
@@ -547,6 +567,70 @@ async function scanRegistryIdentities(input: { readonly store: ScopedStorageRead
     } });
 }
 
+async function retireRegistryRow(
+  input: { readonly store: ScopedStorage; readonly kind: string },
+  scope: RegistryScope,
+  id: string,
+  version: number,
+): Promise<void> {
+  const recordKey = registryRecordId(scope, id, version);
+  const current = await input.store.get({ kind: input.kind, id: recordKey });
+  if (current === undefined || current.tombstoned) {
+    return;
+  }
+  const held = decodeMetadata(current, isPersistedRow, "registry row");
+  assertRowMatchesIdentity(held, scopeKey(scope), id, version);
+  const bytes = await input.store.readSecure({ kind: input.kind, id: recordKey });
+  try {
+    await input.store.commit({
+      kind: input.kind,
+      id: recordKey,
+      expectedVersion: current.version,
+      metadata: encodeMetadata({ ...held, state: "retired" } satisfies Persisted),
+      secureBody: bytes,
+    });
+  } finally {
+    bytes.fill(0);
+  }
+}
+
+async function purgeRegistryRow(
+  input: { readonly store: ScopedStorage; readonly kind: string },
+  scope: RegistryScope,
+  id: string,
+  version: number,
+  options?: Parameters<RegistryStore<unknown>["purge"]>[3],
+): Promise<void> {
+  const recordKey = registryRecordId(scope, id, version);
+  const current = await input.store.get({ kind: input.kind, id: recordKey });
+  if (current === undefined) {
+    return;
+  }
+  if (!current.tombstoned) {
+    const held = decodeMetadata(current, isPersistedRow, "registry row");
+    assertRowMatchesIdentity(held, scopeKey(scope), id, version);
+  }
+  if (options?.expectedAt !== undefined && current.version !== options.expectedAt) {
+    throw createPrologueError("STORAGE_CONFLICT", "That registry row changed before it could be purged.");
+  }
+  if (!current.tombstoned) {
+    const assertCurrent = await options?.beforeCommit?.();
+    assertCurrent?.();
+    if (options?.signal?.aborted) throw createPrologueError("CANCELLED", "That registry purge was cancelled before commit dispatch.");
+    await input.store.remove({
+      kind: input.kind,
+      id: recordKey,
+      expectedVersion: current.version,
+    });
+  }
+  if (options?.retainIdentity !== true) {
+    const assertCurrent = await options?.beforeCommit?.();
+    assertCurrent?.();
+    if (options?.signal?.aborted) throw createPrologueError("CANCELLED", "That registry purge was cancelled before physical deletion.");
+    await input.store.purge({ kind: input.kind, id: recordKey });
+  }
+}
+
 export function createRegistryStore<T>(input: {
   readonly store: ScopedStorage;
   /** 存储里的种类名。**一张表一个**，不共用。 */
@@ -562,14 +646,11 @@ export function createRegistryStore<T>(input: {
       if (current?.tombstoned) {
         throw createPrologueError("STORAGE_CONFLICT", "A tombstoned registry identity cannot be reused.");
       }
-      /*
-       * **停用过的版本号不能复用。**
-       *
-       * 版本是形状指纹：一次 Run 冻的是「这个 id 的这一版」。让一条新
-       * 定义顶着一个停用过的版本号发布，那次冻住的引用就指向了别的
-       * 东西，而冻住的那一方完全看不出来。
-       */
+      const wantScope = scopeKey(scope);
       const held = current === undefined ? undefined : decodeMetadata(current, isPersistedRow, "registry row");
+      if (held !== undefined) {
+        assertRowMatchesIdentity(held, wantScope, id, version);
+      }
       if (held !== undefined && held.shape > shape) {
         throw createPrologueError("REGISTRY_SHAPE_AHEAD", "A newer registry shape cannot be overwritten by an older writer.");
       }
@@ -587,24 +668,28 @@ export function createRegistryStore<T>(input: {
         id: recordKey,
         expectedVersion: expectedAt ?? current?.version ?? 0,
         metadata: encodeMetadata({
-          scope: scopeKey(scope),
+          scope: wantScope,
           rowId: id,
           version,
           state: "active",
           shape,
         } satisfies Persisted),
-        // 正文进加密体。**真删按密钥作废**，靠的就是它。
         secureBody: encode(value),
       });
       return { id, version, at: committed.version };
     },
 
     async get(scope, id, version): Promise<RegistryRow<T> | undefined> {
-      return readRegistryRow<T>(input.store, input.kind, registryRecordId(scope, id, version));
+      return readRegistryRow<T>(input.store, input.kind, registryRecordId(scope, id, version), scopeKey(scope), { rowId: id, version });
     },
     async identity(scope, id, version) {
       const record = await input.store.get({ kind: input.kind, id: registryRecordId(scope, id, version) });
-      return record === undefined ? undefined : { at: record.version, tombstoned: record.tombstoned };
+      if (record === undefined) return undefined;
+      if (!record.tombstoned) {
+        const held = decodeMetadata(record, isPersistedRow, "registry row");
+        if (held.scope !== scopeKey(scope) || held.rowId !== id || held.version !== version) return undefined;
+      }
+      return { at: record.version, tombstoned: record.tombstoned };
     },
 
     read: (scope, id, version, options) => readRegistryRowWithCost<T>(input, scope, id, version, options),
@@ -613,53 +698,8 @@ export function createRegistryStore<T>(input: {
     scanIdentities: (query) => scanRegistryIdentities(input, query),
     inspectIdentity: createRegistryReader<T>(input).inspectIdentity,
     list: (scope) => listRegistryRows<T>(input, scope),
-
-    async retire(scope, id, version): Promise<void> {
-      const recordKey = registryRecordId(scope, id, version);
-      const current = await input.store.get({ kind: input.kind, id: recordKey });
-      if (current === undefined || current.tombstoned) {
-        // 已经不在了。**再停用一次不是错误。**
-        return;
-      }
-      const held = decodeMetadata(current, isPersistedRow, "registry row");
-      await input.store.commit({
-        kind: input.kind,
-        id: recordKey,
-        expectedVersion: current.version,
-        metadata: encodeMetadata({ ...held, state: "retired" } satisfies Persisted),
-        // 停用**保留正文**：停用不是删除，冻住它的那一次仍然读得到。
-        secureBody: await input.store.readSecure({ kind: input.kind, id: recordKey }),
-      });
-    },
-
-    async purge(scope, id, version, options): Promise<void> {
-      const recordKey = registryRecordId(scope, id, version);
-      const current = await input.store.get({ kind: input.kind, id: recordKey });
-      if (current === undefined) {
-        return;
-      }
-      if (options?.expectedAt !== undefined && current.version !== options.expectedAt) {
-        throw createPrologueError("STORAGE_CONFLICT", "That registry row changed before it could be purged.");
-      }
-      // **先墓碑，再按密钥作废。** 反过来会留下一条指向已作废正文的记录。
-      if (!current.tombstoned) {
-        const assertCurrent = await options?.beforeCommit?.();
-        assertCurrent?.();
-        if (options?.signal?.aborted) throw createPrologueError("CANCELLED", "That registry purge was cancelled before commit dispatch.");
-        await input.store.remove({
-          kind: input.kind,
-          id: recordKey,
-          expectedVersion: current.version,
-        });
-      }
-      // 幂等创建的身份不能复用；墓碑已没有正文，只保留同一记录的身份。
-      if (options?.retainIdentity !== true) {
-        const assertCurrent = await options?.beforeCommit?.();
-        assertCurrent?.();
-        if (options?.signal?.aborted) throw createPrologueError("CANCELLED", "That registry purge was cancelled before physical deletion.");
-        await input.store.purge({ kind: input.kind, id: recordKey });
-      }
-    },
+    retire: (scope, id, version) => retireRegistryRow(input, scope, id, version),
+    purge: (scope, id, version, options) => purgeRegistryRow(input, scope, id, version, options),
 
     async migrate({ scope, to, step }): Promise<{
       readonly migrated: number;
@@ -669,6 +709,7 @@ export function createRegistryStore<T>(input: {
       const steps: number[] = [];
       let migrated = 0;
       for (const row of rows) {
+        if (row.state === "retired") continue;
         if (row.shape > to) {
           /*
            * 这一行比这个构建还新。

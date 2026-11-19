@@ -364,14 +364,15 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
     expect(w.fact<{ n: number }>("SELECT count(*) AS n FROM orders").n).toBe(ROWS);
   }, 30_000);
 
-  it("**读路径上塞进来的改写：在只读连接上被库自己拒掉，库一行没动，也没有绕开审批的写入**", async () => {
+  it("**读路径上塞进来的改写：在只读查询门前直接被拒，库一行没动，也没有绕开审批的写入**", async () => {
     const w = await workbench();
-    const outcome = await runQuery(w.queryDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint, statement: "DELETE FROM orders WHERE id = ?", params: [1] });
-    expect(outcome.state).toBe("failed");
-    if (outcome.state !== "failed") throw new Error("unreachable");
-    expect(outcome.failure).toBe("driver");
-    // 失败理由已脱敏：不带库文件路径。
-    expect(outcome.why).not.toContain(w.home);
+    const error = await runQuery(w.queryDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint, statement: "DELETE FROM orders WHERE id = ?", params: [1] }).then(
+      () => undefined,
+      (failed: unknown) => failed as PrologueError,
+    );
+    expect(error?.code).toBe("DATA_SOURCE_STATEMENT_INVALID");
+    expect(error?.safeMessage ?? "").not.toContain(w.home);
+    expect(w.book.reads).toBe(0);
     expect(w.fact<{ n: number }>("SELECT count(*) AS n FROM orders").n).toBe(ROWS);
     // 写入口一次都没被叫到。
     expect(w.book.mutations).toBe(0);

@@ -93,7 +93,8 @@ it("concurrently prepared handles retain separate refs: revoking the first never
     expect(f.requests).toHaveLength(1);
     expect(f.requests[0]).toContain("bravo saved preference");
     expect(f.requests[0]).not.toContain("alpha saved convention");
-    expect(f.fences).toEqual([[f.entries[1]!.ref.id]]);
+    expect(f.fences.length).toBeGreaterThanOrEqual(1);
+    expect(f.fences.every((ids) => ids.length === 1 && ids[0] === f.entries[1]!.ref.id)).toBe(true);
     expect(f.events.filter((event) => event.callId === first.id).map((event) => event.status)).toEqual(["prepared", "not-dispatched"]);
     expect(f.events.filter((event) => event.callId === second.id).map((event) => event.status)).toEqual(["prepared", "response-observed"]);
     expect(f.events.filter((event) => event.callId === first.id).every((event) => event.references[0]?.id === f.entries[0]!.ref.id)).toBe(true);

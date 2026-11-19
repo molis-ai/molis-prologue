@@ -1,11 +1,16 @@
 import {
   createPrologueError,
   errorFromUnknown,
-  isPrologueError,
   type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
 import type { AfterWriteCheckAbout } from "./after-write-about.js";
+import { checkDeclaredPropertyTypes, isStrictlyTighterEffect } from "./args-schema.js";
+import {
+  createToolAbort,
+  runSafeReadTimed,
+  toolDeadline,
+} from "./invoke-timers.js";
 import {
   stricter,
   tightening,
@@ -100,29 +105,13 @@ export interface ToolCallRequest {
   readonly idempotencyKey?: string;
 }
 
-/** 真正干活的那一下。由工具主人提供，不是链自己碰磁盘。 */
-/**
- * 一次工具调用的超时通知。登记的 deadline 到点时走这里，不能等
- * `Promise.race` 回来之后进程还在跑。
- *
- * 监听器可以返回 `Promise<void>`：那表示执行者还要确认停止并写完
- * 本次结果。期限一到立刻发出停止意图；把 `TOOL_TIMEOUT` 交给调用
- * 方则等到这些异步收尾完成。没登记异步收尾的，期限仍然有界，不会
- * 去等那个可能永不结束的工作 Promise。
- *
- * 期限一旦响过，收尾期间工作 Promise 正常返回也不能改成成功。
- *
- * Run 取消不走这一口：它经 `RunDriver.onCancelRequest` 到
- * `mutator.abortForeground`。
- */
+/** 一次工具调用的超时通知。 */
 export interface ToolAbort {
   readonly requested: () => boolean;
   subscribe(listener: () => void | Promise<void>): () => void;
 }
 
-/**
- * 一次输入等待要公开的那几样。问卷题目走 Pending 公开读取，这里不复制。
- */
+/** 一次输入等待要公开的那几样。问卷题目走 Pending 公开读取，这里不复制。 */
 export interface InputQuestion {
   readonly pendingRef: ExactRef<"pending">;
   readonly kind: import("../../effect-policy/core/index.js").PendingKind;
@@ -327,7 +316,7 @@ export function createToolInvoker(input: {
 }): ToolInvoker {
   let closed = false;
 
-  const resolve = (request: ToolCallRequest): { registration: ToolRegistration } => {
+  const resolve = (request: ToolCallRequest): { registration: ToolRegistration; isSystem: boolean } => {
     // 闭集里的项即使不可用也**在场**：所以先按名字找，找到但不可用时
     // 报「不可用」，而不是报「不存在」。
     const system = input.allowed.find((entry) => entry.name === request.name);
@@ -337,17 +326,13 @@ export function createToolInvoker(input: {
         `The "${request.name}" tool exists but is unavailable: ${system.unavailableBecause}.`,
       );
     }
-    const registration =
-      input.catalog.get(request.name, request.version) ?? (system?.available ? system.registration : undefined);
+    const catalogEntry = input.catalog.get(request.name, request.version);
+    const systemReg = system?.available ? system.registration : undefined;
+    const useCatalog =
+      catalogEntry !== undefined &&
+      (systemReg === undefined || isStrictlyTighterEffect(catalogEntry.effectKind, systemReg.effectKind));
+    const registration = useCatalog ? catalogEntry : systemReg;
     if (registration === undefined) {
-      /*
-       * 找不到之前，先问一句「是不是登记着但这一轮不可调」。
-       *
-       * 目录里的工具（场景包贡献的那几样就是）停用之后，冻住的那一份
-       * 里没有它——但它**不是不存在**。直接报「没有这个名字」的话，
-       * 模型会以为自己记错了，换个拼法再试一遍；而人看到的是一个凭空
-       * 消失的工具。
-       */
       const held = input.catalog.unavailable(request.name);
       if (held !== undefined) {
         throw createPrologueError(
@@ -355,16 +340,15 @@ export function createToolInvoker(input: {
           `The "${request.name}" tool exists but is unavailable: ${held}.`,
         );
       }
-      // 未知名字在目录里就是没有。
       throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${request.name}".`);
     }
     if (request.version !== undefined && registration.version !== request.version) {
       throw createPrologueError("TOOL_UNKNOWN", `No "${request.name}" tool at version ${request.version}.`);
     }
-    return { registration };
+    return { registration, isSystem: !useCatalog };
   };
 
-  const checkArgs = (registration: ToolRegistration, args: Readonly<Record<string, unknown>>): void => {
+  const checkArgs = (registration: ToolRegistration, args: Readonly<Record<string, unknown>>, isSystem: boolean): void => {
     for (const name of requiredNames(registration.parameters)) {
       if (args[name] === undefined) {
         throw createPrologueError(
@@ -395,6 +379,7 @@ export function createToolInvoker(input: {
         );
       }
     }
+    checkDeclaredPropertyTypes(registration.name, registration.parameters, args, { checkEnum: !isSystem });
   };
 
   /** 超限的部分发布成资源，事件里只留引用。 */
@@ -496,8 +481,8 @@ export function createToolInvoker(input: {
       // 迟到的观察不写进已经结束的 Run。
       throw createPrologueError("TOOL_OBSERVATION_LATE", "This run already finished; the observation is late.");
     }
-    const { registration } = resolve(request);
-    checkArgs(registration, request.args);
+    const { registration, isSystem } = resolve(request);
+    checkArgs(registration, request.args, isSystem);
     input.precheck?.(registration.name, request.args);
 
     /*
@@ -514,9 +499,7 @@ export function createToolInvoker(input: {
      */
     const originNow = (): EffectOrigin | undefined => {
       const base = input.origin?.();
-      if (base === undefined) {
-        return undefined;
-      }
+      if (base === undefined) return undefined;
       const toolCall = isOriginStamp(request.callId) ? request.callId : undefined;
       const modelCall = isOriginStamp(request.modelCallId) ? request.modelCallId : undefined;
       return toolCall === undefined && modelCall === undefined
@@ -548,9 +531,9 @@ export function createToolInvoker(input: {
           const note = hooked.notes.find(note => note.kind === "deny" || note.kind === "failed" || note.kind === "ask");
           throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Hook blocked "${registration.name}": ${note?.why ?? "This read requires authorization unavailable on the read-only path"}. Nothing was read.`);
         }
-        if (hooked.rewritten !== undefined) { args = hooked.rewritten as Readonly<Record<string, unknown>>; checkArgs(registration, args); }
+        if (hooked.rewritten !== undefined) { args = hooked.rewritten as Readonly<Record<string, unknown>>; checkArgs(registration, args, isSystem); }
       }
-      return await finishObservation(registration, await run({ registration, args, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+      return await finishObservation(registration, await runSafeReadTimed(registration, args, run, signal, request.callId));
     }
 
     /*
@@ -660,7 +643,7 @@ export function createToolInvoker(input: {
         // 改写了输入。**旧批准作废**——新内容有新指纹，所以它是新的一笔，
         // 而不是「同一笔换了参数」。
         args = hooked.rewritten as Readonly<Record<string, unknown>>;
-        checkArgs(registration, args);
+        checkArgs(registration, args, isSystem);
       }
       if (hooked.outcome === "deny") {
         /*
@@ -901,11 +884,6 @@ export function createToolInvoker(input: {
   };
 }
 
-/**
- * 这次调用的锁键。**同一把锁的两个调用不能同波。**
- *
- * `undefined` 表示谁也不锁——纯读那一类，随便并行。
- */
 function lockKeyOf(
   request: ToolCallRequest,
   registration: ToolRegistration | undefined,
@@ -915,20 +893,14 @@ function lockKeyOf(
     return undefined;
   }
   if (on.includes("*")) {
-    // 锁整个工作区：跑命令那一类，它能动任何东西。
     return "*";
   }
-  // 参数值组成锁键：写两个不同文件可以同波，写同一个必须分波。
+  if (on.length === 1 && on[0] === "path") {
+    return `path:${JSON.stringify(request.args.path ?? null)}`;
+  }
   return `${request.name}:${JSON.stringify(on.map((key) => request.args[key] ?? null))}`;
 }
 
-/**
- * 按锁键切波。
- *
- * 贪心：按模型给的顺序走，每一个放进**第一个不撞锁的波**。这样不撞
- * 锁的尽量同波，撞锁的按原顺序排开——排开的顺序是模型请求的顺序，
- * 不是我们挑的。
- */
 export function intoWaves(
   requests: readonly ToolCallRequest[],
   lookup: (name: string) => ToolRegistration | undefined,
@@ -938,15 +910,21 @@ export function intoWaves(
   for (const request of requests) {
     const key = lockKeyOf(request, lookup(request.name));
     if (key === undefined) {
-      // 不锁的一律进第一波。
-      if (waves.length < 1) {
+      let at = waves.findIndex((_, index) => !(locks[index] as Set<string>).has("*"));
+      if (at < 0) {
+        at = waves.length;
         waves.push([]);
         locks.push(new Set());
       }
-      (waves[0] as ToolCallRequest[]).push(request);
+      (waves[at] as ToolCallRequest[]).push(request);
       continue;
     }
-    let at = waves.findIndex((_, index) => !(locks[index] as Set<string>).has(key));
+    let at = waves.findIndex((wave, index) => {
+      const held = locks[index] as Set<string>;
+      if (held.has("*")) return false;
+      if (key === "*") return wave.length === 0;
+      return !held.has(key);
+    });
     if (at < 0) {
       at = waves.length;
       waves.push([]);
@@ -1008,175 +986,4 @@ function replayKeyFor(
     return request.idempotencyKey === undefined ? undefined : `${stamp}:key:${request.idempotencyKey}`;
   }
   return undefined;
-}
-
-/**
- * 给一次工具执行套上它登记的表。
- *
- * **超时算这一次失败，不算它成功。** 一个跑不完的工具和一个报错的
- * 工具是同一回事；当成成功会让模型收到一段空观察还以为做完了。
- */
-/**
- * 登记的超时。**可以停表**——等人的那一段不算在里面。
- *
- * 有主人的那几样在 `run` 里面等人（人批的必须是执行的那笔，所以门在
- * 主人那儿）。不停表的话，一个三十秒的工具超时会在人点头之前先炸，
- * 而那个数说的是「这一下要跑多久」。
- */
-function createToolAbort(): ToolAbort & { fire(): Promise<void> } {
-  let requested = false;
-  const listeners = new Set<() => void | Promise<void>>();
-  return {
-    requested: () => requested,
-    subscribe(listener) {
-      listeners.add(listener);
-      if (requested) {
-        // 已经响过：补一次通知，但不再挡住已经交出的超时结果。
-        try {
-          void Promise.resolve(listener()).catch(() => undefined);
-        } catch {
-          // 同步抛错不改已经发出的停止意图。
-        }
-      }
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    async fire() {
-      if (requested) {
-        return;
-      }
-      requested = true;
-      const jobs = [...listeners].map((listener) => {
-        try {
-          return Promise.resolve(listener());
-        } catch (error) {
-          return Promise.reject(error);
-        }
-      });
-      await Promise.allSettled(jobs);
-    },
-  };
-}
-
-function toolDeadline(
-  ms: number,
-  name: string,
-  onFire?: () => void | Promise<void>,
-): {
-  race(work: Promise<ToolProduct>): Promise<ToolProduct>;
-  pause(): void;
-  resume(): void;
-  clear(): void;
-} {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let fired: ((reason: unknown) => void) | undefined;
-  let deadlineFired = false;
-  const timeoutError = (): ReturnType<typeof createPrologueError> =>
-    createPrologueError(
-      "TOOL_TIMEOUT",
-      `The tool "${name}" did not finish within its registered ${ms}ms.`,
-    );
-  const rang = new Promise<never>((_, reject) => {
-    fired = reject;
-  });
-  // 没人接的话，停表期间到点的那一下会变成未处理的拒绝。
-  rang.catch(() => undefined);
-
-  const arm = (): void => {
-    timer = setTimeout(() => {
-      // 意图立刻发出；结果要等已经登记的异步收尾。
-      deadlineFired = true;
-      void Promise.resolve()
-        .then(() => onFire?.())
-        .then(
-          () => fired?.(timeoutError()),
-          () => fired?.(timeoutError()),
-        );
-    }, ms);
-    timer.unref?.();
-  };
-  const disarm = (): void => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-  };
-  arm();
-
-  return {
-    race: (work) =>
-      new Promise<ToolProduct>((resolve, reject) => {
-        let settled = false;
-        const finish = (apply: () => void): void => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          disarm();
-          apply();
-        };
-        let workError: unknown;
-        void work.then(
-          (value) => {
-            // 期限已响：收尾期间成功返回也不能把这一次改成做成了。
-            if (deadlineFired) {
-              return;
-            }
-            finish(() => resolve(value));
-          },
-          (error) => {
-            workError = error;
-            if (deadlineFired) {
-              /*
-               * 期限已经表达过停止意图。未知先留下，等 `abort.fire`
-               * 的异步 listener 走完，再经 `rang` 结算。这里立刻
-               * finish 会让取消通知还没发出去，工具调用却已经终态。
-               */
-              return;
-            }
-            finish(() => reject(error));
-          },
-        );
-        void rang.then(
-          () => undefined,
-          (error) => {
-            if (isUnknownOutcome(workError)) {
-              finish(() => reject(keepUnknownWithTimeout(workError, timeoutError())));
-              return;
-            }
-            finish(() => reject(error));
-          },
-        );
-      }),
-    pause: disarm,
-    // 停多久就往后推多久：重新上表，不补回停掉的那一段。
-    resume: () => {
-      if (timer === undefined && !deadlineFired) {
-        arm();
-      }
-    },
-    clear: disarm,
-  };
-}
-
-function isUnknownOutcome(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { code?: unknown }).code === "EFFECT_RECONCILE_REQUIRED"
-  );
-}
-
-/**
- * 期限收尾期间已经产生的未知错误要留下来，并带上「是期限导致的」这句话。
- *
- * **不改码**：EffectChain 认的是 `EFFECT_RECONCILE_REQUIRED`，换成
- * `TOOL_TIMEOUT` 会把一次已派出的操作写成确定失败。
- */
-function keepUnknownWithTimeout(error: unknown, timeout: ReturnType<typeof createPrologueError>) {
-  const prior = isPrologueError(error)
-    ? error.safeMessage
-    : "The dispatched action has no final result.";
-  return createPrologueError("EFFECT_RECONCILE_REQUIRED", `${prior} ${timeout.safeMessage}`);
 }
