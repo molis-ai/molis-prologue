@@ -18,7 +18,8 @@
 内存假 Host 只能证明状态机和拒绝路径，**不算完成证据**。缺 Key 或缺环境时真实证据没跑，切片里必须写「未跑」，不得用跳过或 Mock 顶替。
 
 ## 现状
-- [`subagent-user-input.md`](./subagent-user-input.md)：active（2026-11-16，用户授权的 Molis Work 59 最小上游窗口；可信子输入、原请求只读查询、按尝试回报与任务归属；尚未完成验证）。
+- [`subagent-user-input.md`](./subagent-user-input.md)：工程通过（2026-11-20 结项；#128–#135 已全部合入公开 `main` 并随 `@prologue/sdk@0.1.0-rc.1` 由 Molis Work 第 59 批 #2115 / #2164 正式采用，当前无 `active` 切片）。
+- [`harness-optimization-plan.md`](./harness-optimization-plan.md)：planned（2026-11-20 终校，对应消费 App Molis Work 决定 57／决定 58 的三窗口 Harness 优化规划：窗口 A P0 止血包[含 4 大红队 P0 暗伤、3 处 `kernel/redact` 密钥脱敏、`run.ts` 全序持久屏障、KV-Cache、`edit`、新熔断器与 Tauri 3 处 Bug] / 窗口 B 协议栈、`Two-Zone system`、静态工具面与 `invokeAll` 透传修复、`code-mode`、`read-resource`/`grep-resource`、持久压缩与 Clean Handoff、Memory LRU/Scope、Skill/编排/4 零触发 Hook/5 付费门与观测 / 窗口 C macOS Seatbelt + Linux Bubblewrap 双平台 OS 沙箱与本地出站代理；非 active，尚未开工写码）。
 - [`attachment-order.md`](./attachment-order.md)：工程通过（2026-10-20，两个请求体适配器把图逐张插到最前，几张图整组倒序送给模型；改成按给定顺序一次插到正文前面，11、21、50 张两种协议与真实 Node Host 上实测；不进队列）。
 - [`attachment-placeholder-prefix.md`](./attachment-placeholder-prefix.md)：工程通过（2026-10-20，附件占位串加 `-END` 结尾，互不为开头；一次调用带 11 张以上原图不再被「恰好一处」误判整次拒发，11、21、50 张在真实 Node Host 上实测；不进队列）。
 - [`call-attribution.md`](./call-attribution.md)：工程通过（2026-10-19，BL-162；#54 已合并，评审记下的 K1 至 K5 已补：编号有长度上限、`runningStepOf` 只认「板不在」、内联镜像有类型断言；每一笔副作用的归属上多三项可选的关联：哪次工具调用、哪次模型调用（`usage-recorded.callId`）、绑定节点在跑时任务图上的那一步；只作关联、不作授权，不进指纹；跟着等待与效果落盘，收和读同一个判据；不进队列，挂在「等人」下）。
