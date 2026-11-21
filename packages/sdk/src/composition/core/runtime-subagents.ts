@@ -17,7 +17,7 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
     get: ref => registry.get(ref),
     subscribe: listener => registry.subscribe(listener),
     async send(input) {
-      assertReady(cells.state);
+      assertReady(cells);
       const child = requireSubagentTarget(registry, input);
       assertSubagentAuthority(boards, child, registry);
       return registry.send(input, input);

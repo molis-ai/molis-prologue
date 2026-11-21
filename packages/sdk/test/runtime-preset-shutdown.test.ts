@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createRuntime, HARD_BOUNDARIES, type PrologueError } from "../src/index.js";
+import { describe, expect, it, vi } from "vitest";
+import { createPrologueError, createRuntime, HARD_BOUNDARIES, type PrologueError } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -187,5 +187,122 @@ describe("创建与关闭", () => {
     // 没有在飞的东西时两个计数都是 0，而不是随便报个成功。
     expect(receipt).toEqual({ cancelled: 0, reconcileRequired: 0 });
     expect(runtime.state).toBe("stopped");
+  });
+
+  it("关机进行中并发进入的新业务调用被立刻拒绝，且重复 shutdown 复用同一收口", async () => {
+    const baseHost = createMemoryHost();
+    let pauseClock = false;
+    let shutdownClockCalls = 0;
+    let enteredClock!: () => void;
+    let releaseClock!: () => void;
+    const clockEntered = new Promise<void>((resolve) => { enteredClock = resolve; });
+    const clockGate = new Promise<void>((resolve) => { releaseClock = resolve; });
+    const runtime = await createRuntime({
+      app: APP,
+      host: {
+        ...baseHost,
+        readClock: async () => {
+          if (pauseClock) {
+            shutdownClockCalls += 1;
+            enteredClock();
+            await clockGate;
+          }
+          return baseHost.readClock();
+        },
+      },
+      preset: "local-agent",
+      network: { model: true },
+    });
+    const written = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const root = await runtime.workspace.authorize({ path: "/project" });
+    const session = await runtime.sessions.create();
+
+    pauseClock = true;
+    const firstShutdown = runtime.shutdown();
+    const secondShutdown = runtime.shutdown();
+    await clockEntered;
+
+    // 关机尚未走到最终排空，任何新准入必须立即报 RUNTIME_NOT_READY。
+    expect((await failure(() => runtime.sessions.create())).code).toBe("RUNTIME_NOT_READY");
+    expect((await failure(() => runtime.sessions.open(session.ref))).code).toBe("RUNTIME_NOT_READY");
+    expect((await failure(() => session.startRun(start(written.ref)))).code).toBe("RUNTIME_NOT_READY");
+    expect((await failure(() => runtime.startAgentRun({
+      session,
+      rootRef: root.ref,
+      start: start(written.ref),
+      agent: { idempotencyKey: "late-agent", mode: "build" },
+    }))).code).toBe("RUNTIME_NOT_READY");
+    expect((await failure(() => runtime.connectMcp({
+      ref: { kind: "mcp-connection", id: "late", revision: 1 },
+      transport: { kind: "http", endpoint: "https://mcp.example.com" },
+    }))).code).toBe("RUNTIME_NOT_READY");
+    expect((await failure(() => runtime.listOpenWork())).code).toBe("RUNTIME_NOT_READY");
+
+    releaseClock();
+    const [r1, r2] = await Promise.all([firstShutdown, secondShutdown]);
+    expect(shutdownClockCalls).toBe(1);
+    expect(r1).toEqual({ cancelled: 0, reconcileRequired: 0 });
+    expect(r2).toEqual(r1);
+    expect(runtime.state).toBe("stopped");
+  });
+
+  it("endLiveWaits 失败后不残留僵尸 ready：非关机调用被拒，重试 shutdown 可干净收口", async () => {
+    const baseHost = createMemoryHost();
+    let failPendingCancelOnce = false;
+    const storage: typeof baseHost.storage = {
+      ...baseHost.storage,
+      get: (input) => baseHost.storage.get(input),
+      list: (input) => baseHost.storage.list(input),
+      commit: (input) => baseHost.storage.commit(input),
+      commitBatch: async (inputs) => {
+        if (failPendingCancelOnce && inputs.some((one) => one.kind.endsWith("~pendings"))) {
+          failPendingCancelOnce = false;
+          throw createPrologueError("STORAGE_UNAVAILABLE", "Transient storage failure during endLiveWaits.");
+        }
+        return baseHost.storage.commitBatch(inputs);
+      },
+      remove: (input) => baseHost.storage.remove(input),
+      purge: (input) => baseHost.storage.purge(input),
+      discard: (input) => baseHost.storage.discard(input),
+      readSecure: (input) => baseHost.storage.readSecure(input),
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host: { ...baseHost, storage },
+      preset: "local-agent",
+      network: { model: true },
+    });
+    const credential = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const session = await runtime.sessions.create();
+    const now = await runtime.readClock();
+    const effects = runtime.effects;
+    const pending = await effects.pendings.open({ kind: "text", why: "Need confirmation", ttlMs: 60_000 }, now);
+    const waiting = effects.pendings.whenSettled(pending.ref, now);
+    await vi.waitFor(() => {
+      expect(effects.pendings.hasLiveWaiter(pending.ref)).toBe(true);
+    });
+
+    failPendingCancelOnce = true;
+    expect((await failure(() => runtime.shutdown())).code).toBe("STORAGE_UNAVAILABLE");
+
+    // 关机中途失败后不能假装 ready，且所有非 shutdown() 调用必须被拒，防止误用已关闭的子系统。
+    expect(runtime.state).toBe("failed");
+    expect((await failure(() => runtime.sessions.create())).code).toBe("RUNTIME_NOT_READY");
+    expect((await failure(() => runtime.sessions.open(session.ref))).code).toBe("RUNTIME_NOT_READY");
+    expect((await failure(() => session.startRun(start(credential.ref)))).code).toBe("RUNTIME_NOT_READY");
+    expect((await failure(() => runtime.listOpenWork())).code).toBe("RUNTIME_NOT_READY");
+
+    // 重试 shutdown() 可以成功完成剩余清理并切到 stopped。
+    await runtime.shutdown();
+    expect(runtime.state).toBe("stopped");
+    expect((await waiting).pending.state).toBe("cancelled");
+    expect(effects.pendings.get(pending.ref)?.state).toBe("cancelled");
+    expect(await runtime.shutdown()).toEqual({ cancelled: 0, reconcileRequired: 0 });
   });
 });

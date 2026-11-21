@@ -177,6 +177,7 @@ export class ScopedStorage extends ScopedStorageView {
     operation: StorageWriteOperation,
     entries: readonly StorageWriteEntry[],
     dispatch: (fence?: () => void) => Promise<T>,
+    deferFence = false,
   ): Promise<T> {
     this.assertOpen();
     const guard = this.guard;
@@ -202,7 +203,7 @@ export class ScopedStorage extends ScopedStorageView {
       try {
         this.assertOpen();
         const fence = typeof checked === "function" ? () => invokeSyncFence(checked as () => void) : undefined;
-        fence?.();
+        if (!deferFence) fence?.();
         return finish(dispatch(fence));
       } catch (error) {
         onSettled?.();
@@ -214,7 +215,7 @@ export class ScopedStorage extends ScopedStorageView {
         const resolved = await checked;
         this.assertOpen();
         const fence = typeof resolved === "function" ? () => invokeSyncFence(resolved) : undefined;
-        fence?.();
+        if (!deferFence) fence?.();
         return await dispatch(fence);
       } finally {
         onSettled?.();
@@ -226,9 +227,17 @@ export class ScopedStorage extends ScopedStorageView {
     if (assertCurrent !== undefined) return (await this.commitBatch([input], assertCurrent))[0]!;
     const kind = this.scoped(input.kind);
     const id = this.own(input.id, "id");
+    const scoped = { ...input, kind, id };
+    const hasGuarded = this.writer.commitGuarded !== undefined;
     return this.strip(
-      await this.write("commit", [{ kind: input.kind, id }], () =>
-        this.writer.commit({ ...input, kind, id }),
+      await this.write(
+        "commit",
+        [{ kind: input.kind, id }],
+        (fence) =>
+          fence !== undefined && this.writer.commitGuarded !== undefined
+            ? this.writer.commitGuarded([scoped], fence).then((records) => records[0]!)
+            : this.writer.commit(scoped),
+        hasGuarded,
       ),
     );
   }
@@ -240,13 +249,22 @@ export class ScopedStorage extends ScopedStorageView {
       entries.push({ kind: input.kind, id });
       return { ...input, kind: this.scoped(input.kind), id };
     });
+    const hasGuarded = this.writer.commitGuarded !== undefined;
     const dispatch = (fence?: () => void) => {
-      if (assertCurrent === undefined) return this.writer.commitBatch(scoped);
-      if (this.writer.commitGuarded === undefined) throw createPrologueError("STORAGE_UNAVAILABLE", "This Host does not support guarded storage commits.");
-      const composed = fence === undefined ? assertCurrent : () => { fence(); assertCurrent(); };
+      if (assertCurrent === undefined && fence === undefined) return this.writer.commitBatch(scoped);
+      if (this.writer.commitGuarded === undefined) {
+        if (assertCurrent !== undefined) throw createPrologueError("STORAGE_UNAVAILABLE", "This Host does not support guarded storage commits.");
+        return this.writer.commitBatch(scoped);
+      }
+      const composed =
+        fence === undefined
+          ? assertCurrent!
+          : assertCurrent === undefined
+            ? fence
+            : () => { fence(); assertCurrent(); };
       return this.writer.commitGuarded(scoped, composed);
     };
-    return (await this.write("commitBatch", entries, dispatch)).map((record) => this.strip(record));
+    return (await this.write("commitBatch", entries, dispatch, hasGuarded)).map((record) => this.strip(record));
   }
 
   async remove(input: { kind: StorageKind; id: string; expectedVersion: number }): Promise<StorageRecord> {

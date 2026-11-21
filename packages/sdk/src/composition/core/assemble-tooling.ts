@@ -480,7 +480,7 @@ export function assembleMutation(
       runId,
       sandbox: sandboxCeiling,
     }: Parameters<Runtime["createMutator"]>[0], scopedEffects: EffectChain = effects): WorkspaceMutator => {
-      assertReady(cells.state);
+      assertReady(cells);
       assertAssembled(assembled, "workspace", "Changing files in a project");
       const root = workspace.get(rootRef);
       if (root === undefined) {

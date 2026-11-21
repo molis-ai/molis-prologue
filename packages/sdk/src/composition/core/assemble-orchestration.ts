@@ -7,6 +7,7 @@ import { subagentResultMaterial } from "../../orchestration/core/index.js";
 
 import { admitEnvelopeScope } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
+import { isRuntimeReady } from "./runtime-support.js";
 import { createSessionLifecycle, createSessionChildAccess } from "../../session/core/index.js";
 import { createModelResponses } from "../../model/core/index.js";
 import { createDeliveryBox, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
@@ -212,7 +213,7 @@ export function assembleSessionState(
       cells.nextId += 1;
       return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
     },
-    alive: () => cells.state === "ready",
+    alive: () => isRuntimeReady(cells),
     unsettled: () => effects.openEffects().length,
     arm: (delayMs, fire) => {
       const timer = setTimeout(fire, delayMs);
@@ -424,7 +425,7 @@ export function assembleDeliveryAndWaits(
   /** Steps waiting for a group of things — commands, answers, other steps, questions — with their runs over. */
   const waitStore = createRegistryStore<StoredWait>({ store, kind: "waits" });
   const sessionAccess = createSessionChildAccess(store, scope.sessionLifecycle, () => {
-    if (cells.state !== "starting" && cells.state !== "ready") throw createPrologueError("RUNTIME_NOT_READY", "Runtime is closed.");
+    if ((cells.state !== "starting" && cells.state !== "ready") || cells.stopping === true || cells.shutdownPromise !== undefined) throw createPrologueError("RUNTIME_NOT_READY", "Runtime is closed.");
   });
   const waitOwner = createWaitOwner({
     // 登记时先按检查器自己给的 schema 核参数，再轮到它自己的规则。

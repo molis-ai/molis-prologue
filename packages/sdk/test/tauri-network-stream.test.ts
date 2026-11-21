@@ -76,6 +76,43 @@ describe("Tauri 网络流：单通道双门完成", () => {
     expect(invoke).not.toHaveBeenCalled(); expect(beforeDispatch).not.toHaveBeenCalled();
   });
 
+  it("prepareModelNetwork forwards x-goog-api-key to Rust IPC and still rejects unsupported bounded options", async () => {
+    invoke.mockResolvedValueOnce({ id: "call-gemini" });
+    const host = createTauriHost();
+    const handle = await host.prepareModelNetwork({
+      channel: "model",
+      endpoint: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent",
+      credentialRef: { kind: "credential", id: "cred-gemini", revision: 1 },
+      body: new TextEncoder().encode('{"contents":[]}'),
+      timeoutMs: 10_000,
+      authScheme: "x-goog-api-key",
+    });
+    expect(handle).toEqual({ id: "call-gemini" });
+    expect(invoke).toHaveBeenCalledWith(
+      `${PLUGIN}|model_network_prepare`,
+      expect.objectContaining({
+        channel: "model",
+        authScheme: "x-goog-api-key",
+        method: "POST",
+      }),
+    );
+
+    invoke.mockReset();
+    for (const unsupported of [
+      { channel: "model" as const, authScheme: "none" as const },
+      { channel: "model" as const, authScheme: "x-goog-api-key" as const, maxResponseBytes: 1024 },
+      { channel: "web" as const, authScheme: "none" as const, imageDownloadOf: { id: "call-1" } },
+    ]) {
+      await expect(host.prepareModelNetwork({
+        endpoint: "https://example.com/v1",
+        body: new Uint8Array(),
+        timeoutMs: 5_000,
+        ...unsupported,
+      })).rejects.toMatchObject({ code: "HOST_CAPABILITY_MISSING" });
+    }
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
   async function start(input?: {
     readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
     readonly onFrame?: (chunk: string) => void;

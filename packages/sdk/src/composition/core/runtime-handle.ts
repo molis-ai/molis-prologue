@@ -68,14 +68,14 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     defaults,
     get assembled() { return assembled; },
     get store() {
-      assertReady(cells.state);
+      assertReady(cells);
       assertCapability(report, "storage", "Local persistence");
       return store;
     },
     get random() { return random; },
     get models() { return models; },
     beginIntake(rootRef: ExactRef<"authorized-root">): IntakeBatch {
-      assertReady(cells.state);
+      assertReady(cells);
       assertAssembled(assembled, "workspace", "Taking in local files");
       return beginIntake({
         intake: input.host.intake,
@@ -149,7 +149,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     extractFromSource: (input) => runtimeExtractFromSource(scope, input),
 
     async ingestWebPage({ ref, url, onProgress }) {
-      assertReady(cells.state);
+      assertReady(cells);
       return ingestWebPage({
         registry: sources,
         ref,
@@ -175,7 +175,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
 
     async migrate(request): Promise<MigrateReceipt> {
-      assertReady(cells.state);
+      assertReady(cells);
       return migrateCollection({ store, ...request });
     },
 
@@ -237,7 +237,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     parseDocument: (request) => runtimeParseDocument(scope, request),
 
     async collectResources(): Promise<CollectReceipt> {
-      assertReady(cells.state);
+      assertReady(cells);
       /*
        * **过了保留窗口、又没人握着的，按密钥作废。**
        *
@@ -253,16 +253,16 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     listOpenWork: () => runtimeListOpenWork(scope),
 
     async restorePendings() {
-      assertReady(cells.state);
+      assertReady(cells);
       return effects.pendings.restore(await runtime.readClock());
     },
 
     get effects() {
-      assertReady(cells.state);
+      assertReady(cells);
       return effects;
     },
     get queue() {
-      assertReady(cells.state);
+      assertReady(cells);
       return queue;
     },
     /**
@@ -272,24 +272,24 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
      * 的 Runtime 还能继续截屏。
      */
     get surfaces() {
-      assertReady(cells.state);
+      assertReady(cells);
       return surfaces;
     },
-    get typesafe() { assertReady(cells.state); return typesafe; },
+    get typesafe() { assertReady(cells); return typesafe; },
     get images() {
-      assertReady(cells.state);
+      assertReady(cells);
       return images;
     },
     get webSearch() {
-      assertReady(cells.state);
+      assertReady(cells);
       return webSearch;
     },
     get speech() {
-      assertReady(cells.state);
+      assertReady(cells);
       return speech;
     },
     get harnesses() {
-      assertReady(cells.state);
+      assertReady(cells);
       return harnesses;
     },
     heartbeats: runtimeHeartbeats(scope),
@@ -303,7 +303,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       return applyToolReadiness(systemTools, { images, webSearch, speech });
     },
     createToolInvoker(): ToolInvoker {
-      assertReady(cells.state);
+      assertReady(cells);
       return buildInvoker();
     },
     createSystemToolRunner: (rootRef) => runtimeCreateSystemToolRunner(scope, rootRef),
@@ -312,7 +312,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     refreshMcp: (input) => runtimeRefreshMcp(scope, input),
 
     async disconnectMcp(ref): Promise<void> {
-      assertReady(cells.state);
+      assertReady(cells);
       mcp.disconnect(ref);
       await mcpLifecycle.close(ref.id);
     },
@@ -335,17 +335,17 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       },
       run: () => Promise<T>,
     ): Promise<IdempotentOutcome<T>> {
-      assertReady(cells.state);
+      assertReady(cells);
       assertCapability(report, "storage", "Idempotency keys");
       return runIdempotent(store, idempotentInput, run);
     },
     async inspectIdempotent<T>(input: { readonly command: string; readonly key: string }) {
-      assertReady(cells.state);
+      assertReady(cells);
       assertCapability(report, "storage", "Idempotency keys");
       return inspectIdempotent<T>(store, input);
     },
     async readClock(): Promise<ClockReading> {
-      assertReady(cells.state);
+      assertReady(cells);
       return advanceRuntimeClock(input.host, cells);
     },
     credentials: runtimeCredentials(scope),
@@ -355,7 +355,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
 
     sessions: runtimeSessions(scope),
     get workspace() {
-      assertReady(cells.state);
+      assertReady(cells);
       // 读盘要 Host 真有工作区能力，也要预设装了工作区。
       assertCapability(
         report,

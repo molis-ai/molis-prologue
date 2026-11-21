@@ -106,16 +106,29 @@ describe("硬拒绝是一份不可减的分类表", () => {
   const deniedIn = (subject: PolicySubject) =>
     dryRun(allowEverything, { kind: "mutate-external", subject }, dangerous);
 
-  it("整盘删在危险全开下也拒，写全路径或换参数顺序都一样", () => {
+  it("整盘删在危险全开下也拒，写全路径、后置标志、归一化根路径或带扩展名都一样", () => {
     expect(deniedIn(command("rm", "-rf", "/")).reason).toBe("hard-deny");
-    // 字符串前缀表拦不住这三种同义写法。
+    // 字符串前缀表拦不住这些同义写法。
     expect(deniedIn(command("/bin/rm", "-rf", "/")).reason).toBe("hard-deny");
     expect(deniedIn(command("rm", "-fr", "/")).reason).toBe("hard-deny");
+    expect(deniedIn(command("rm", "/", "-rf")).reason).toBe("hard-deny");
+    expect(deniedIn(command("rm", "-r", "/", "--force")).reason).toBe("hard-deny");
+    expect(deniedIn(command("rm", "-rf", "/.")).reason).toBe("hard-deny");
+    expect(deniedIn(command("rm", "-rf", "/tmp/..")).reason).toBe("hard-deny");
+    expect(deniedIn(command("rm", "-rf", "//*")).reason).toBe("hard-deny");
+    expect(deniedIn(command("rm", "-rf", "/./*")).reason).toBe("hard-deny");
+    expect(deniedIn(command("rm.exe", "-rf", "/")).reason).toBe("hard-deny");
+    expect(deniedIn(command("C:\\tools\\RM.EXE", "-r", "-f", "/*")).reason).toBe("hard-deny");
+    expect(deniedIn(command("rm.cmd", "/", "-rf")).reason).toBe("hard-deny");
+    expect(deniedIn(command("rm.bat", "-rf", "/.")).reason).toBe("hard-deny");
   });
 
   it("禁的是打向根的那一发，不是 `rm` 本身", () => {
     // 全禁 `rm` 的话，工作区里删一个临时文件都得绕路——那会逼人去关闸。
     expect(deniedIn(command("rm", "-rf", "build")).outcome).toBe("allow");
+    expect(deniedIn(command("rm", "-rf", "/tmp/build")).outcome).toBe("allow");
+    expect(deniedIn(command("rm", "-rf", "dist/*")).outcome).toBe("allow");
+    expect(deniedIn(command("rm", "--", "/", "-rf")).outcome).toBe("allow");
   });
 
   it("敏感路径按段拒，`~/.ssh` 之外同名开头的目录不受连累", () => {

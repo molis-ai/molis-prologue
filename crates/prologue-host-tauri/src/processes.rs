@@ -410,14 +410,16 @@ impl Processes {
                 "A command must be a bare executable name, not a path.",
             ));
         }
-        let stem = executable
-            .strip_suffix(".exe")
-            .or_else(|| executable.strip_suffix(".EXE"))
-            .or_else(|| executable.strip_suffix(".cmd"))
-            .or_else(|| executable.strip_suffix(".CMD"))
-            .or_else(|| executable.strip_suffix(".bat"))
-            .or_else(|| executable.strip_suffix(".BAT"))
-            .unwrap_or(executable);
+        let stem = match executable.rsplit_once('.') {
+            Some((prefix, ext))
+                if ext.eq_ignore_ascii_case("exe")
+                    || ext.eq_ignore_ascii_case("cmd")
+                    || ext.eq_ignore_ascii_case("bat") =>
+            {
+                prefix
+            }
+            _ => executable,
+        };
         if NEVER_RUN
             .iter()
             .any(|denied| stem.eq_ignore_ascii_case(denied))
@@ -877,4 +879,34 @@ fn kill_group(pid: u32) {
     }
     #[cfg(not(unix))]
     let _ = pid;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Processes;
+
+    #[test]
+    fn assert_runnable_strips_windows_suffixes_case_insensitively() {
+        for denied in [
+            "rm.exe",
+            "rm.EXE",
+            "rm.Exe",
+            "RM.eXe",
+            "sudo.CmD",
+            "chmod.BaT",
+            "dd.bAt",
+            "mkfs.cMd",
+        ] {
+            let err =
+                Processes::assert_runnable(denied).expect_err(&format!("{denied} must be denied"));
+            assert_eq!(err.code(), "COMMAND_DENIED", "unexpected code for {denied}");
+        }
+
+        for allowed in ["git", "echo.exe", "node.Exe", "tool.CmD", "build.BaT"] {
+            assert!(
+                Processes::assert_runnable(allowed).is_ok(),
+                "{allowed} should be allowed"
+            );
+        }
+    }
 }

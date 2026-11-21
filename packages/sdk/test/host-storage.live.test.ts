@@ -156,4 +156,35 @@ describe("真实 Node Host 的原子存储", () => {
     }
     expect(readdirSync(root)).not.toContain("records");
   });
+
+  it("对外暴露的 NodeHost.storage 拦截保留 kind dispatch（不区分大小写），同时不影响内部派出栅栏和带前缀的 kind", async () => {
+    const host = createNodeHost({ storageRoot: root });
+    for (const reserved of ["dispatch", "DISPATCH", "Dispatch"]) {
+      expect((await asyncFailure(() => host.storage.get({ kind: reserved, id: "e1" }))).code).toBe("STORAGE_KEY_INVALID");
+      expect((await asyncFailure(() => host.storage.list({ kind: reserved }))).code).toBe("STORAGE_KEY_INVALID");
+      expect((await asyncFailure(() => host.storage.commit({ kind: reserved, id: "e1", expectedVersion: 0, metadata: {} }))).code).toBe("STORAGE_KEY_INVALID");
+      expect((await asyncFailure(() => host.storage.commitBatch([{ kind: reserved, id: "e1", expectedVersion: 0, metadata: {} }]))).code).toBe("STORAGE_KEY_INVALID");
+      expect((await asyncFailure(() => host.storage.commitGuarded!([{ kind: reserved, id: "e1", expectedVersion: 0, metadata: {} }], () => undefined))).code).toBe("STORAGE_KEY_INVALID");
+      expect((await asyncFailure(() => host.storage.remove({ kind: reserved, id: "e1", expectedVersion: 1 }))).code).toBe("STORAGE_KEY_INVALID");
+      expect((await asyncFailure(() => host.storage.purge({ kind: reserved, id: "e1" }))).code).toBe("STORAGE_KEY_INVALID");
+      expect((await asyncFailure(() => host.storage.discard({ kind: reserved, id: "e1" }))).code).toBe("STORAGE_KEY_INVALID");
+      expect((await asyncFailure(() => host.storage.readSecure({ kind: reserved, id: "e1" }))).code).toBe("STORAGE_KEY_INVALID");
+      expect(() => host.storage.observations?.(reserved)).toThrow();
+    }
+
+    // 带应用前缀的 kind（例如 ScopedStorage 生成的 <appId>~dispatch）不受影响。
+    const scoped = await host.storage.commit({ kind: "app~dispatch", id: "e1", expectedVersion: 0, metadata: { ok: true } });
+    expect(scoped.kind).toBe("app~dispatch");
+
+    // 内部 NodeDispatchFence 仍可正常读写底层 dispatch 记录。
+    const permit = await host.openDispatch({
+      fingerprint: "eff-1",
+      policyReceipt: "policy-1",
+      ttlMs: 30_000,
+    });
+    const closed = await host.closeDispatch({ permit, ok: true });
+    expect(closed.state).toBe("dispatched");
+    const inspected = await host.inspectDispatch({ fingerprint: "eff-1" });
+    expect(inspected.state).toBe("dispatched");
+  });
 });

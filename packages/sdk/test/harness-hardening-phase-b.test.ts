@@ -200,7 +200,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     }
   });
 
-  it("B2: tool intoWaves isolates '*' & cross-tool path locks, validates schema types/enums, and cancels safe-read", async () => {
+  it("B2: tool intoWaves isolates '*' & cross-tool path locks, validates schema types (leaving enums to handlers), and cancels safe-read", async () => {
     const reg = (name: string, lockOn: readonly string[]): ToolRegistration => ({
       name,
       version: "1",

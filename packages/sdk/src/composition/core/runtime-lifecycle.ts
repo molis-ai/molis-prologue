@@ -50,57 +50,64 @@ export async function runtimeShutdown(
 
   if (cells.shutdownPromise !== undefined) return cells.shutdownPromise;
   if (cells.state === "stopped") return { cancelled: 0, reconcileRequired: 0 };
+  // 同步立起关机守卫：关机窗口期间及关机失败后，非 shutdown() 业务调用立刻被 assertReady 拒绝，绝不把已拆子系统当 "ready" 使用。
+  cells.stopping = true;
 
   const shutdownWork = (async (): Promise<ShutdownReceipt> => {
-    const parked = await parkWaitingRuns({
-      live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry, background,
-      boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
-    });
-    waits.close();
-    for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
-    await modelResponses.close();
-    await effects.pendings.endLiveWaits({ park: parked });
-    scope.detachSubscriptions();
-    heartbeats.stopAll();
-    if (!mcpShutdown.signal.aborted) mcpShutdown.abort();
-    for (const one of mcp.list()) {
-      try { mcp.disconnect(one.ref); } catch { /* already disconnected */ }
-    }
-    await mcpLifecycle.closeAll();
-    queue.detachTimers();
-    checkLane.detachTimers();
-    let surfaceFailure: { readonly error: unknown } | undefined;
     try {
-      await scope.settleDetachedSurfaces();
-    } catch (error) {
-      surfaceFailure = { error };
-    }
-    await resources.settle();
-    // 只有走到最终排空阶段才切到 stopped 并封闭存储；此前（如 endLiveWaits 读回失败）保持 ready 可重试。
-    cells.state = "stopped";
-    let cancelFailure: { readonly error: unknown } | undefined;
-    let cancelled = 0;
-    let reconcileRequired = 0;
-    try {
-      for (const run of [...live]) {
-        try {
-          if (run.state === "prepared") { await run.cancel(); cancelled += 1; }
-          else if (run.state === "running") { await run.cancel(); reconcileRequired += 1; }
-        } catch (error) {
-          cancelFailure = cancelFailure ?? { error };
-        }
+      const parked = await parkWaitingRuns({
+        live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry, background,
+        boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
+      });
+      waits.close();
+      for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
+      await modelResponses.close();
+      await effects.pendings.endLiveWaits({ park: parked });
+      scope.detachSubscriptions();
+      heartbeats.stopAll();
+      if (!mcpShutdown.signal.aborted) mcpShutdown.abort();
+      for (const one of mcp.list()) {
+        try { mcp.disconnect(one.ref); } catch { /* already disconnected */ }
       }
-      live.clear();
-      await Promise.resolve();
-      await subagentRegistry.flush();
-      await background.flush().catch(() => undefined);
-      await scope.flushExports();
-    } finally {
-      scope.store.close();
+      await mcpLifecycle.closeAll();
+      queue.detachTimers();
+      checkLane.detachTimers();
+      let surfaceFailure: { readonly error: unknown } | undefined;
+      try {
+        await scope.settleDetachedSurfaces();
+      } catch (error) {
+        surfaceFailure = { error };
+      }
+      await resources.settle();
+      // 只有走到最终排空阶段才切到 stopped 并封闭存储；此前（如 endLiveWaits 读回失败）转入 failed 以允许重试 shutdown()，且保持 stopping 拦截一切非关机调用。
+      cells.state = "stopped";
+      let cancelFailure: { readonly error: unknown } | undefined;
+      let cancelled = 0;
+      let reconcileRequired = 0;
+      try {
+        for (const run of [...live]) {
+          try {
+            if (run.state === "prepared") { await run.cancel(); cancelled += 1; }
+            else if (run.state === "running") { await run.cancel(); reconcileRequired += 1; }
+          } catch (error) {
+            cancelFailure = cancelFailure ?? { error };
+          }
+        }
+        live.clear();
+        await Promise.resolve();
+        await subagentRegistry.flush();
+        await background.flush().catch(() => undefined);
+        await scope.flushExports();
+      } finally {
+        scope.store.close();
+      }
+      if (surfaceFailure !== undefined) throw surfaceFailure.error;
+      if (cancelFailure !== undefined) throw cancelFailure.error;
+      return { cancelled, reconcileRequired };
+    } catch (error) {
+      if (cells.state !== "stopped") cells.state = "failed";
+      throw error;
     }
-    if (surfaceFailure !== undefined) throw surfaceFailure.error;
-    if (cancelFailure !== undefined) throw cancelFailure.error;
-    return { cancelled, reconcileRequired };
   })().finally(() => {
     cells.shutdownPromise = undefined;
   });
@@ -113,7 +120,7 @@ export async function runtimeListOpenWork(
 ): Promise<OpenWorkReport> {
   const { cells, store, effects, liveRuns } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   return listOpenWork({
     async runs() {
       /*
@@ -214,7 +221,7 @@ export async function runtimeAcceptInjection(
 ): Promise<InjectionReceipt | undefined> {
   const { cells, delivery } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   const envelope = delivery.get(acceptInput.envelope);
   if (envelope.kind !== "inject") {
     throw createPrologueError(

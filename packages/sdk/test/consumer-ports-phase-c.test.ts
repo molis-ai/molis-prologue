@@ -138,6 +138,105 @@ describe("Port 1a: StorageGuard on ScopedStorage / createRuntime", () => {
     expect(session.ref.id.length).toBeGreaterThan(0);
     expect(fenced.some((entry) => entry.includes("sessions"))).toBe(true);
   });
+
+  it("routes commit and commitBatch through commitGuarded without assertCurrent and invokes sync fence exactly once", async () => {
+    const storeDir = makeTempDir("phase-c-guarded-fence-");
+    const baseHost = createNodeHost({ storageRoot: storeDir });
+    let delayGuarded = true;
+    let revoked = false;
+    let fenceCalls = 0;
+    let guardedCalls = 0;
+    const events: string[] = [];
+
+    const wrappedStorage: typeof baseHost.storage = {
+      ...baseHost.storage,
+      get: (input) => baseHost.storage.get(input),
+      list: (input) => baseHost.storage.list(input),
+      commit: (input) => baseHost.storage.commit(input),
+      commitBatch: (inputs) => baseHost.storage.commitBatch(inputs),
+      commitGuarded: async (inputs, assertCurrent) => {
+        guardedCalls += 1;
+        events.push("commitGuarded:enter");
+        if (delayGuarded) {
+          await Promise.resolve();
+          revoked = true;
+        }
+        assertCurrent();
+        events.push("commitGuarded:write");
+        return baseHost.storage.commitGuarded!(inputs, () => undefined);
+      },
+      remove: (input) => baseHost.storage.remove(input),
+      purge: (input) => baseHost.storage.purge(input),
+      discard: (input) => baseHost.storage.discard(input),
+      readSecure: (input) => baseHost.storage.readSecure(input),
+    };
+
+    const runtime = await createRuntime({
+      app: APP,
+      host: { ...baseHost, storage: wrappedStorage },
+      storageGuard: {
+        beforeWrite() {
+          return () => {
+            fenceCalls += 1;
+            events.push("fence");
+            if (revoked) throw createPrologueError("POLICY_DENIED", "Revoked during async commitGuarded preparation.");
+          };
+        },
+      },
+    });
+    runtimes.push(runtime);
+
+    // 1) commit() without assertCurrent: must route through commitGuarded, NOT invoke fence early, and catch revocation during async prep.
+    await expect(
+      runtime.store.commit({ kind: "notes", id: "n1", expectedVersion: 0, metadata: { v: 1 } }),
+    ).rejects.toMatchObject({ code: "POLICY_DENIED" });
+    expect(guardedCalls).toBe(1);
+    expect(fenceCalls).toBe(1);
+    expect(events).toEqual(["commitGuarded:enter", "fence"]);
+    expect(await runtime.store.get({ kind: "notes", id: "n1" })).toBeUndefined();
+
+    // 2) commitBatch() without assertCurrent: same critical-point fence semantics.
+    revoked = false;
+    fenceCalls = 0;
+    guardedCalls = 0;
+    events.length = 0;
+    await expect(
+      runtime.store.commitBatch([{ kind: "notes", id: "n2", expectedVersion: 0, metadata: { v: 1 } }]),
+    ).rejects.toMatchObject({ code: "POLICY_DENIED" });
+    expect(guardedCalls).toBe(1);
+    expect(fenceCalls).toBe(1);
+    expect(events).toEqual(["commitGuarded:enter", "fence"]);
+    expect(await runtime.store.get({ kind: "notes", id: "n2" })).toBeUndefined();
+
+    // 3) With assertCurrent: fence must still be invoked ONCE (not twice), inside commitGuarded before assertCurrent.
+    delayGuarded = false;
+    revoked = false;
+    fenceCalls = 0;
+    guardedCalls = 0;
+    events.length = 0;
+    let callerFenceCalls = 0;
+    await runtime.store.commit(
+      { kind: "notes", id: "n3", expectedVersion: 0, metadata: { v: 1 } },
+      () => { callerFenceCalls += 1; events.push("assertCurrent"); },
+    );
+    expect(guardedCalls).toBe(1);
+    expect(fenceCalls).toBe(1);
+    expect(callerFenceCalls).toBe(1);
+    expect(events).toEqual(["commitGuarded:enter", "fence", "assertCurrent", "commitGuarded:write"]);
+
+    fenceCalls = 0;
+    callerFenceCalls = 0;
+    guardedCalls = 0;
+    events.length = 0;
+    await runtime.store.commitBatch(
+      [{ kind: "notes", id: "n4", expectedVersion: 0, metadata: { v: 1 } }],
+      () => { callerFenceCalls += 1; events.push("assertCurrent"); },
+    );
+    expect(guardedCalls).toBe(1);
+    expect(fenceCalls).toBe(1);
+    expect(callerFenceCalls).toBe(1);
+    expect(events).toEqual(["commitGuarded:enter", "fence", "assertCurrent", "commitGuarded:write"]);
+  });
 });
 
 describe("Port 1b: beforeCommandDispatch on NodeHost", () => {

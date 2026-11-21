@@ -1,4 +1,4 @@
-import { alwaysDenies, assertScope, isUncertainPolicyCommit, type EffectKind, type PolicyOutcome } from "../../effect-policy/core/index.js";
+import { alwaysDenies, assertScope, isUncertainPolicyCommit, type EffectKind, type EffectOrigin, type PolicyOutcome } from "../../effect-policy/core/index.js";
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import {
   actPicture, assertActionShape, assessmentOf, createSurfaceRefusal, DEFAULT_UI_LIMITS,
@@ -114,10 +114,27 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
   return observation;
 }
 
-function resolveNavigateRestriction(chain: UiControlDeps["chain"], action: UiAction, surface: SurfaceKind, kind: EffectKind, summary: string, inputFingerprint: string, restrict: PolicyOutcome | undefined): PolicyOutcome | undefined {
+function resolveNavigateRestriction(
+  chain: UiControlDeps["chain"],
+  action: UiAction,
+  surface: SurfaceKind,
+  kind: EffectKind,
+  summary: string,
+  inputFingerprint: string,
+  restrict: PolicyOutcome | undefined,
+  origin?: EffectOrigin,
+): PolicyOutcome | undefined {
   if (action.what !== "navigate" || restrict === "deny") return restrict;
-  const decision = chain.evaluate({ kind, subject: { what: "surface", surface, scope: new URL(action.url).origin, action: "navigate" }, summary, inputFingerprint });
-  return decision.outcome === "deny" ? "deny" : restrict;
+  const decision = chain.evaluate({
+    kind,
+    subject: { what: "surface", surface, scope: new URL(action.url).origin, action: "navigate" },
+    summary,
+    inputFingerprint,
+    ...(origin === undefined ? {} : { origin }),
+  });
+  if (decision.outcome === "deny") return "deny";
+  if (decision.outcome === "ask") return "ask";
+  return restrict;
 }
 
 export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, { observationRef, action, now, nowMs, gate, clockMs, cancelled }: Parameters<UiControl["prepare"]>[0]): Promise<UiProposal> {
@@ -183,7 +200,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
   const summary = assessed.irreversible
     ? `On this ${seen.target.surface.kind}: ${label}. IRREVERSIBLE${assessed.why === undefined ? "" : ` (${assessed.why})`}: this cannot be undone.`
     : `On this ${seen.target.surface.kind}: ${label}.`;
-  const restrict = resolveNavigateRestriction(deps.chain, action, seen.target.surface.kind, kind, summary, fingerprint, gate?.restrict);
+  const restrict = resolveNavigateRestriction(deps.chain, action, seen.target.surface.kind, kind, summary, fingerprint, gate?.restrict, gate?.origin);
   const check = (): void => {
     assertCurrent(seen.target, seen.epoch);
     if (seen.target.failedPreparations.has(fingerprint)) throw seen.target.failedPreparations.get(fingerprint);
