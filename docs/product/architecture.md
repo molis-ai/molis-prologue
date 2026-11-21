@@ -66,7 +66,7 @@ crates/
 - 29 个模块目录和各自 README **一直存在**，用来钉死落点和职责边界。
 - **未开工的模块里只有一份 README**：不放代码，不建 `core/`/`api/`/`plugin/`，不留占位文件。目录存在不是开工理由——什么时候做由执行队列决定。
 - 已开工的模块内有三个固定落点：`core/` 内部实现与状态，`api/` 该模块对外的入口和类型，`plugin/` 真实适配器。**只创建真的有内容的那几个**——没有适配器就没有 `plugin/`。不为对称生成空目录，也不生成空的 domain / application / ports / adapters。
-- 反向的约束禁止：不得用测试、脚本或 README 要求现役树补齐 `Archive/` 里存在过的旧包。旧包名的去向在 `packages/sdk/src/README.md` 有对照表。
+- 反向的约束禁止：不得用测试、脚本或 README 要求现役树补齐历史 `Archive/`（已于 `#136` 移出工作树）里存在过的旧包。旧包名的去向在 `packages/sdk/src/README.md` 有对照表。
 
 以上由现役结构测试守住，不靠人记得。
 
@@ -276,7 +276,7 @@ Agent 先基于读取到的内容生成变更提案和 Diff。Host 应用前验�
 
 **公开面是快照守着的。** `package.json` 的 `exports` 列出的每个入口，其导出的名字和种类写在 `packages/sdk/test/__snapshots__/public-surface.txt`；增删改名都要有意更新（`pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u`）。`Runtime` 句柄的成员分三档——A 有真实消费者、B 公开能力暂无消费者、C 基础设施 / 诊断回显（成员上标 `@internal`，不是稳定的 App 合同）；新增成员要在 `public-surface.test.ts` 里表态归哪一档，漏了就红。 快照里带 `[experimental]` 的名字（没有真实消费者、或没接到 Runtime 上）不承诺稳定，见 [`packages/sdk/README.md`](../../packages/sdk/README.md)。
 
-`Archive/` 永不进入 build、typecheck、test、package 或发布输入。
+`Archive/` 已于 `#136` 移出工作树（需对照历史行为时按 Git 历史检索），永不迁回或进入 build、typecheck、test、package 或发布输入。
 
 ## 15. 演进规则
 

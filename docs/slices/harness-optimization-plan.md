@@ -64,7 +64,7 @@
 
 - 本计划文档本身**不修改任何源码、不改 `package.json`、不提前勾 `[x]`、不替代各窗口开工时的独立短合同**。
 - 不新增第 30 个 SDK 模块，不为消费 App 的特定产品概念在 Prologue 内核增加业务分支。
-- **CI / 棘轮硬红线**：改动 9 个已超限单元（`node-network.ts` `NodeNetwork`、`run.ts` `startRun`、`invoke.ts`、`chain.ts`、`node-processes.ts` `NodeProcesses`、`tauri.ts`、`system.ts`、`session.ts`、`runtime.ts`）时，新逻辑一律抽外部辅助函数严守 `scripts/quality-ratchet.mjs` 0 增长；窗口 B 严守 `composition/core` 40 文件 / 13,500 行上限（当前 36/40、余 513 行）；`scripts/quality.mjs:51-54` 无条件跑 `cargo` 与 `tauri-contract.test.ts`，Rust/TS 契约须同步保持全绿。
+- **CI / 棘轮硬红线**：全仓现存 **94 个已超限单元**（10 个 `>800` 行行为文件 + 84 个超限函数／类；其中窗口 A/B 高频触碰的热点超限单元包括 `node-network.ts` `NodeNetwork`、`run.ts` `startRun`、`invoke.ts`、`chain.ts`、`node-processes.ts` `NodeProcesses`、`tauri.ts`、`system.ts`、`session.ts`，纯类型文件 `runtime.ts` 不计入行为文件），改动任一已超限单元时新逻辑一律抽外部辅助函数严守 `scripts/quality-ratchet.mjs` 0 增长；窗口 B 严守 `composition/core` 40 文件 / 13,500 行上限（当前 36/40、余 513 行）；`scripts/quality.mjs:51-54` 无条件跑 `cargo` 与 `tauri-contract.test.ts`，Rust/TS 契约须同步保持全绿。
 - 不以内存假 Host 或字符串匹配测试替代真实 Node / Tauri Host 验证；窗口 C 在 macOS 与 Linux 分别要求真实的进程越界与断网拒绝证据。
 
 ## 6. 正常、失败、取消与恢复预期
