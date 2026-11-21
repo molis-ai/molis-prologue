@@ -228,4 +228,63 @@ describe("批准之后那一笔真的落地", () => {
     expect((await it_.onDisk("notes.md")).text).toBe("before\n");
     expect(it_.toolResults().some((one) => one.text.includes("EFFECT_NOT_AUTHORIZED"))).toBe(true);
   });
+
+  it("无策略规则时，tool-before 钩子返回 ask 不能把 owner-gated 工具的 default-deny 降级为待批", async () => {
+    const host = createMemoryHost({
+      network: { model: true },
+      script: {
+        turns: [
+          callTool("c1", "read", { path: "notes.md" }),
+          callTool("c2", "write", { path: "notes.md", text: "after\n" }),
+          say("done"),
+        ],
+      },
+      files: { "notes.md": "before\n" },
+    });
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    runtime.hooks.register({
+      id: "ask-hook",
+      event: "tool-before",
+      handler: (event) => (event.toolName === "write" ? { kind: "ask", why: "hook asks" } : { kind: "allow" }),
+    });
+    const cred = await runtime.credentials.write({
+      label: "k",
+      secret: { plaintext: new TextEncoder().encode("sk-x") },
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const seen: ModelEvent[] = [];
+    const { run } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: {
+        protocol: "anthropic-compatible",
+        endpoint: "https://api.anthropic.com/v1/messages",
+        model: "primary",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "edit notes" }],
+      },
+      agent: { idempotencyKey: "hook-ask-default-deny", mode: "build" },
+    });
+    run.subscribe((event) => {
+      seen.push(event);
+    });
+    await new Promise<void>((resolve) => {
+      const timer = setInterval(() => {
+        if (terminal(seen) !== undefined) {
+          clearInterval(timer);
+          resolve();
+        }
+      }, 5);
+    });
+    expect(seen.filter((one) => one.type === "awaiting-approval")).toHaveLength(0);
+    expect((await host.readFile({ rootRef: grant.ref, path: "notes.md" })).text).toBe("before\n");
+    expect(seen.some((one) => one.type === "tool-result" && one.text.includes("default-deny"))).toBe(true);
+    await runtime.shutdown();
+  });
 });

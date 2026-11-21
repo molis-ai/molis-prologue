@@ -49,11 +49,20 @@ export function globMatches(pattern: string, value: string): boolean {
   return pi === pattern.length;
 }
 
+const WINDOWS_DRIVE_PREFIX = /^[a-zA-Z]:\//;
+
 function isRootDeleteTarget(arg: string): boolean {
   const normalized = arg.replace(/\\/g, "/");
-  if (!normalized.startsWith("/")) return false;
+  let rest: string;
+  if (normalized.startsWith("/")) {
+    rest = normalized.slice(1);
+  } else if (WINDOWS_DRIVE_PREFIX.test(normalized)) {
+    rest = normalized.slice(3);
+  } else {
+    return false;
+  }
   const stack: string[] = [];
-  for (const segment of normalized.split("/")) {
+  for (const segment of rest.split("/")) {
     if (segment.length === 0 || segment === ".") continue;
     if (segment === "..") {
       stack.pop();
@@ -64,13 +73,13 @@ function isRootDeleteTarget(arg: string): boolean {
   return stack.length === 0 || (stack.length === 1 && stack[0] === "*");
 }
 
-/** 捕获拆分/后置标志与路径变体的整盘删除（`rm -r -f /`、`rm / -rf`、`rm -rf /.`、`rm -rf //*`、`rm.exe -rf /`）及 `mkfs.*` 变体。 */
+/** 捕获拆分/后置标志与 POSIX/Windows 根路径变体的整盘删除及大小写/后缀归一化的 `mkfs*`/`dd`/`shutdown`。 */
 export function isDestructiveCommand(subject: {
   readonly executable: string;
   readonly argv: readonly string[];
 }): boolean {
   const base = basename(subject.executable).toLowerCase().replace(/\.(?:exe|cmd|bat)$/, "");
-  if (base === "mkfs" || base.startsWith("mkfs.")) return true;
+  if (base === "mkfs" || base.startsWith("mkfs.") || base === "dd" || base === "shutdown") return true;
   if (base === "rm") {
     let recursive = false;
     let force = false;
