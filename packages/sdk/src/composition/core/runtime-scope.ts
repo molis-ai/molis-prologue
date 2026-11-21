@@ -180,6 +180,7 @@ export interface RuntimeScope {
     state: RuntimeState;
     lastClock: ClockReading;
     nextId: number;
+    stopping?: boolean;
     shutdownPromise?: Promise<ShutdownReceipt> | undefined;
   };
   readonly report: CapabilityReport;

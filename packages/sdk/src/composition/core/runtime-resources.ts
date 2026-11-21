@@ -24,7 +24,7 @@ export async function runtimeParseResource(
     }> {
   const { runtimeConfig, cells, resources, documentParsers } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   const held = resources.inspect(request.ref);
   if (held === undefined) {
     throw createPrologueError(
@@ -102,7 +102,7 @@ export async function runtimeParseDocument(
     }> {
   const { input, assembled, runtimeConfig, cells, resources, documentParsers } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   assertAssembled(assembled, "workspace", "Parsing a document");
   /*
    * **能力检查在读字节之前。**
@@ -207,7 +207,7 @@ export async function runtimeExtractFromSource(
 ) {
   const { input, cells, usage, sources } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   if (input.extractor === undefined) {
     /*
      * **没装就是没有。**
@@ -243,7 +243,7 @@ export async function runtimeIngestSourceFrom(
 ): Promise<IndexBuild> {
   const { assembled, cells, workspace, sources } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   assertAssembled(assembled, "workspace", "Ingesting a source");
   const reader = workspace.reader(
     request.rootRef,
@@ -276,7 +276,7 @@ export async function runtimeDiscoverSkillsIn(
 ): Promise<DiscoveryIndex> {
   const { assembled, runtimeConfig, cells, workspace } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   assertAssembled(assembled, "workspace", "Discovering skills");
   const reader = workspace.reader(rootRef, workspace.ignoreFor(rootRef));
   return discoverSkills({

@@ -107,7 +107,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       ...(policy === undefined ? {} : { policy }),
       captureSession: lifecycle.capture,
       sessionState: (ref) => {
-        assertReady(scope.cells.state);
+        assertReady(scope.cells);
         assertCapability(scope.report, "storage", "Reading a persisted session state");
         return readSessionState(store, ref);
       },
@@ -286,7 +286,7 @@ export function assembleDomains(
 
   const sessionDeps = () => ({
     lifecycle, purgeSessionWaits: scope.purgeSessionWaits,
-    assertMutable: () => assertReady(cells.state),
+    assertMutable: () => assertReady(cells),
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock() }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },
     acquireRunStart: (sessionId: string) => acquireSessionStart(recoveringSessions, startingSessions, liveRuns, sessionId, freed),

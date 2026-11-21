@@ -5,13 +5,12 @@
  * 现在它只负责把几相按顺序接起来。这一相放在最前，是因为它**决定后面每一相能不能开始**。
  */
 
-import type { CreateRuntimeInput, RuntimeState, SlotInput } from "./runtime.js";
+import type { CreateRuntimeInput, SlotInput } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import {
   createPrologueError,
   validateAppIdentity,
   type RuntimeIdentity,
-  type ClockReading,
 } from "../../kernel/core/index.js";
 import {
   buildCapabilityReport,
@@ -388,10 +387,11 @@ export async function assembleOpening(
    * 收成一个对象，是因为它们被好几处闭包和成员**共享着读写**——分到不同的文件
    * 以后，局部变量就没法再这么共享了。其余局部都是装配完就不再变的 `const`。
    */
-  const cells: { state: RuntimeState; lastClock: ClockReading; nextId: number } = {
+  const cells: RuntimeScope["cells"] = {
     state: "ready",
     lastClock: receipt.clockBaseline,
     nextId: 0,
+    stopping: false,
   };
   const report = buildCapabilityReport(
     receipt.manifest.capabilities,

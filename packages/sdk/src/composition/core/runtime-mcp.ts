@@ -37,7 +37,7 @@ export async function runtimeConnectMcp(
 ): Promise<McpSnapshot> {
   const { input, identity, cells, mcpLifecycle, mcpShutdown, mcp, markMcpDead } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   if (mcpShutdown.signal.aborted) {
     throw createPrologueError("RUNTIME_NOT_READY", "Runtime is not ready.");
   }
@@ -160,7 +160,7 @@ export async function runtimeRefreshMcp(
   { ref, signal }: Parameters<Runtime["refreshMcp"]>[0],
 ): Promise<McpSnapshot> {
   const { cells, mcp, mcpShutdown, liveMcp, registeredMcp } = scope;
-  assertReady(cells.state);
+  assertReady(cells);
   const session = liveMcp(ref.id);
   const combined = combineMcpSignals(signal, mcpShutdown.signal);
   const control = combined ? { signal: combined } : undefined;
@@ -199,7 +199,7 @@ export async function runtimeReadMcpResource(
 ) {
   const { runtimeConfig, cells, resources, liveMcp, registeredMcp, mcpResourcePort } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   const session = liveMcp(ref.id);
   return readMcpResource({
     connection: registeredMcp(ref),
@@ -235,7 +235,7 @@ export async function runtimeReadMcpPrompt(
 ) {
   const { cells, liveMcp, registeredMcp, mcpResourcePort } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   const session = liveMcp(ref.id);
   const listed = await mcpResourcePort(session).listPrompts(ref);
   const spec = listed.prompts.find((one) => one.name === name);
@@ -266,7 +266,7 @@ export function runtimeAdoptMcpTools(
 ): readonly string[] {
   const { cells, tools, mcp } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   // 快照取不到就在这里失败——**断开的连接并不进目录**，
   // 那会让一批调不通的工具出现在模型眼前。
   const snapshot = mcp.snapshotOf(ref);

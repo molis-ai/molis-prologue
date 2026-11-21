@@ -316,7 +316,7 @@ export function assembleModelSurfaces(
   } = scope;
 
   const typesafe = createTypeSafeSurface({ responses: modelResponses, adapter: TYPESAFE_SYSTEMONE, usage,
-    assertReady: () => assertReady(cells.state), maxResponseBytes: runtimeConfig.model.maxStructuredResponseBytes });
+    assertReady: () => assertReady(cells), maxResponseBytes: runtimeConfig.model.maxStructuredResponseBytes });
   const modelResources = {
     inspect: (ref: ExactRef<"resource">) => resources.inspect(ref),
     readAllBytes: (ref: ExactRef<"resource">, maxBytes: number) => readAllBytes(resources, ref, maxBytes),
@@ -334,7 +334,7 @@ export function assembleModelSurfaces(
     usage,
     selectAdapter: imageAdapters,
     assertReady: () => {
-      assertReady(cells.state);
+      assertReady(cells);
     },
     defaultTimeoutMs: 120_000,
   });
@@ -343,7 +343,7 @@ export function assembleModelSurfaces(
     usage,
     selectAdapter: webSearchAdapters,
     assertReady: () => {
-      assertReady(cells.state);
+      assertReady(cells);
     },
     defaultTimeoutMs: 30_000,
   });
@@ -354,7 +354,7 @@ export function assembleModelSurfaces(
     selectSpeech: speechAdapters,
     selectTranscript: transcriptAdapters,
     assertReady: () => {
-      assertReady(cells.state);
+      assertReady(cells);
     },
     defaultTimeoutMs: 120_000,
   });

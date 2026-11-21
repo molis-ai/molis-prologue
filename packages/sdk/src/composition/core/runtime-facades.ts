@@ -6,7 +6,7 @@
 
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
-import { assertReady } from "./runtime-support.js";
+import { assertReady, isRuntimeReady } from "./runtime-support.js";
 import { sessionRecovery } from "./session-recovery.js";
 import { sessionSurface } from "./session-surface.js";
 import { PROBE_MAX_TOKENS, PROBE_PROMPT } from "../../model/core/index.js";
@@ -29,7 +29,7 @@ export function runtimeHeartbeats(scope: Pick<RuntimeScope, "cells" | "heartbeat
 
   return {
     async register(input) {
-      assertReady(cells.state);
+      assertReady(cells);
       /*
        * **先确认那条会话真的在。**
        *
@@ -77,7 +77,7 @@ export function runtimeHeartbeats(scope: Pick<RuntimeScope, "cells" | "heartbeat
        * 这一格的完成门就是「关掉 Runtime 后心跳次数为零」——观察得
        * 到零，它才算成立。读时钟要 Runtime 还在，所以先答这一句。
        */
-      if (cells.state !== "ready") {
+      if (!isRuntimeReady(cells)) {
         heartbeats.stopAll();
         return { beats: 0, held: "runtime-stopped" };
       }
@@ -134,7 +134,7 @@ export function runtimeSessions(scope: Pick<
   } = scope;
 
   return sessionSurface({
-    recovery: sessionRecovery({ store, effects, assertReady: () => assertReady(cells.state),
+    recovery: sessionRecovery({ store, effects, assertReady: () => assertReady(cells),
       liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
       pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions,
       sessionState: async (ref) => (await openSession(sessionDeps(), ref))?.state,
@@ -149,7 +149,7 @@ export function runtimeSessions(scope: Pick<
       },
     }),
 
-    assertReady: () => assertReady(cells.state),
+    assertReady: () => assertReady(cells),
     report,
     assembled,
     store,
@@ -191,26 +191,26 @@ export function runtimeCredentials(scope: Pick<RuntimeScope, "input" | "cells">)
     async write(
       writeInput: CredentialWriteInput,
     ): Promise<CredentialSnapshot> {
-      assertReady(cells.state);
+      assertReady(cells);
       return input.host.writeCredential(writeInput);
     },
     async replace(
       replaceInput: CredentialReplaceInput,
     ): Promise<CredentialSnapshot> {
-      assertReady(cells.state);
+      assertReady(cells);
       return input.host.replaceCredential(replaceInput);
     },
     async destroy(
       ref: ExactRef<"credential">,
     ): Promise<CredentialDestruction> {
-      assertReady(cells.state);
+      assertReady(cells);
       return input.host.deleteCredential({ ref });
     },
     async inspect(
       ref: ExactRef<"credential">,
       label: string,
     ): Promise<CredentialSnapshot> {
-      assertReady(cells.state);
+      assertReady(cells);
       return input.host.inspectCredential({ ref, label });
     },
   };
@@ -225,7 +225,7 @@ export async function runtimeProbeModel(
 ) {
   const { input, assembly, cells, models } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   assertSlotReady(assembly, "model-protocol", "Probing a model");
   const probeRef = probeInput.ref;
   const readiness = models.readinessOf(probeRef);
@@ -292,7 +292,7 @@ export function runtimeCreateSystemToolRunner(
 ): ToolRunner {
   const { assembled, runtimeConfig, cells, workspace, callMcpTool, sharedSystemToolDeps } = scope;
 
-  assertReady(cells.state);
+  assertReady(cells);
   assertAssembled(assembled, "workspace", "Running a system tool");
   /**
    * 这一份执行器**不带派子 Agent、不带调用 Skill、也不带编排面**。

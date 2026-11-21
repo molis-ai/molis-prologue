@@ -1086,3 +1086,89 @@ describe("判过之后这一家就不许再换", () => {
     await kit.runtime.shutdown();
   });
 });
+
+describe("跨源导航收紧：不让已批站点给未授权目标免审批放行", () => {
+  it("同源直放、about:blank 仍需审批、未授权或显式 ask 目标必须待批、deny 目标直接拒绝", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      posture: { sandbox: "workspace-write", approval: "on-request" },
+      rules: [
+        { source: "user", effect: "approved", match: { what: "surface", surface: "browser", scope: "https://trusted.example" } },
+        { source: "user", effect: "ask", match: { what: "surface", surface: "browser", action: "navigate" } },
+        { source: "user", effect: "ask", match: { what: "surface", surface: "browser", scope: "https://review.example" } },
+        { source: "user", effect: "deny", match: { what: "surface", surface: "browser", scope: "https://evil.example" } },
+      ],
+    });
+    let ids = 0;
+    const control = createUiControl({
+      chain: runtime.effects,
+      store: runtime.resources,
+      newId: () => `nav-${(ids += 1)}`,
+    });
+    const now = await runtime.readClock();
+    try {
+      const trustedTarget = control.attach(surface({
+        identity: () => "https://trusted.example/home",
+        scope: () => "https://trusted.example",
+      }));
+      const trustedObs = await control.observe({ targetRef: trustedTarget.ref, kind: "dom", nowMs: 0 });
+
+      // ① 已批准站点同源跳转仍直接 authorized。
+      const sameOrigin = await control.prepare({
+        observationRef: trustedObs.ref,
+        action: { what: "navigate", url: "https://trusted.example/settings" },
+        now,
+        nowMs: 0,
+      });
+      expect(sameOrigin.effect.state).toBe("authorized");
+
+      // ② about:blank -> 已批准站点仍在 about:blank 需审批。
+      const blankTarget = control.attach(surface({
+        identity: () => "about:blank",
+        scope: () => "about:blank",
+      }));
+      const blankObs = await control.observe({ targetRef: blankTarget.ref, kind: "dom", nowMs: 1 });
+      const fromBlank = await control.prepare({
+        observationRef: blankObs.ref,
+        action: { what: "navigate", url: "https://trusted.example/home" },
+        now,
+        nowMs: 1,
+      });
+      expect(fromBlank.effect.state).toBe("awaiting-approval");
+      expect(fromBlank.effect.pending).toBeDefined();
+      expect(fromBlank.effect.proposal.subject).toMatchObject({ what: "surface", scope: "about:blank", action: "navigate" });
+
+      // ③ 已批准站点 -> 未授权（命中兜底 ask）或显式 ask 目标源必须进入 awaiting-approval；gate.restrict="allow" 也不能削弱。
+      const toUnapproved = await control.prepare({
+        observationRef: trustedObs.ref,
+        action: { what: "navigate", url: "https://untrusted.example/phish" },
+        now,
+        nowMs: 2,
+      });
+      expect(toUnapproved.effect.state).toBe("awaiting-approval");
+      expect(toUnapproved.effect.pending).toBeDefined();
+
+      const toExplicitAsk = await control.prepare({
+        observationRef: trustedObs.ref,
+        action: { what: "navigate", url: "https://review.example/checkout" },
+        now,
+        nowMs: 3,
+        gate: { restrict: "allow" },
+      });
+      expect(toExplicitAsk.effect.state).toBe("awaiting-approval");
+      expect(toExplicitAsk.effect.pending).toBeDefined();
+
+      // ④ 已批准站点 -> deny 目标源直接拒绝。
+      const toDenied = await control.prepare({
+        observationRef: trustedObs.ref,
+        action: { what: "navigate", url: "https://evil.example/exfil" },
+        now,
+        nowMs: 4,
+      });
+      expect(toDenied.effect.state).toBe("denied");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});

@@ -87,7 +87,7 @@ export function admitAgentStart(
     readOpening,
     subagents: subagentOptions,
   } = startInput;
-  assertReady(cells.state);
+  assertReady(cells);
   assertAssembled(assembled, "agent", "Running an Agent");
   // 会话排队里的输入带不带：形状在这里核、在这里冻（见 `agent-run-inputs.ts`）。
   const queuedChoice = freezeQueuedChoice(startInput.queued);

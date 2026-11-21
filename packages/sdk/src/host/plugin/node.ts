@@ -12,6 +12,7 @@ import {
   type CommandRequest,
   type HostHandshakeReceipt,
   type HostSandboxPosture,
+  type HostStorage,
   type PrologueHost,
 } from "../core/index.js";
 import { homedir } from "node:os";
@@ -247,10 +248,10 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const processes = new NodeProcesses(resolveForWrite, () => workspace.rootPaths());
   const commands = createCommandDispatcher(processes, () => assertPostureAllows("command"), options.beforeCommandDispatch);
   const mutation = new NodeMutation(resolveForWrite, checkpoints);
-  const dispatch = new NodeDispatchFence(storage, readNodeClock);
+  const dispatch = new NodeDispatchFence(dispatchStorageOf(storage), readNodeClock);
 
   return {
-    storage,
+    storage: guardPublicNodeStorage(storage),
     closeStorage,
     async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
       const hostInstanceId = `host-node-${process.pid}`;
@@ -403,4 +404,62 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     // 字节走 Host 的句柄到句柄搬运，域代码拿不到整份。
     intake,
   };
+}
+
+/**
+ * Reserved internal kinds owned by Host subsystems (such as `NodeDispatchFence`'s `"dispatch"`).
+ * Aligned with Tauri `reject_reserved_storage_kind`: public callers cannot read, forge, or wipe
+ * the bare `"dispatch"` bucket through `NodeHost.storage`, while internal `NodeDispatchFence` keeps
+ * using the underlying `NodeStorage` directly.
+ */
+function rejectReservedStorageKind(kind: string): void {
+  if (kind.toLowerCase() === "dispatch") {
+    throw createPrologueError(
+      "STORAGE_KEY_INVALID",
+      "That storage kind is reserved for the Node Host.",
+    );
+  }
+}
+
+const SINGLE_KIND_METHODS = new Set<PropertyKey>([
+  "get", "list", "commit", "remove", "purge", "discard", "readSecure",
+]);
+const BATCH_KIND_METHODS = new Set<PropertyKey>(["commitBatch", "commitGuarded"]);
+
+function dispatchStorageOf(storage: NodeStorage): Pick<HostStorage, "get" | "commit"> {
+  return { get: storage.get.bind(storage), commit: storage.commit.bind(storage) };
+}
+
+function guardPublicNodeStorage(inner: NodeStorage): HostStorage {
+  return new Proxy(inner, {
+    get(target, prop) {
+      const value: unknown = Reflect.get(target, prop, target);
+      if (typeof value !== "function") return value;
+      if (SINGLE_KIND_METHODS.has(prop)) {
+        return async (input: { readonly kind: string }) => {
+          rejectReservedStorageKind(input.kind);
+          return value.call(target, input);
+        };
+      }
+      if (BATCH_KIND_METHODS.has(prop)) {
+        return async (inputs: readonly { readonly kind: string }[], ...rest: unknown[]) => {
+          for (const one of inputs) rejectReservedStorageKind(one.kind);
+          return value.call(target, inputs, ...rest);
+        };
+      }
+      if (prop === "observations") {
+        return (kind: string) => {
+          rejectReservedStorageKind(kind);
+          return value.call(target, kind);
+        };
+      }
+      if (prop === "mountMemory") {
+        return (kinds: readonly string[]) => {
+          for (const kind of kinds) rejectReservedStorageKind(kind);
+          return value.call(target, kinds);
+        };
+      }
+      return value.bind(target);
+    },
+  });
 }

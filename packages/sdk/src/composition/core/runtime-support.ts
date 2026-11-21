@@ -25,8 +25,18 @@ export const APP_MODE_SYSTEM_TOOLS = ["ask-user", "update-todo", "find-tools", "
  */
 export const APP_MODE_SURFACE_TOOLS = ["surface-list", "surface-observe", "surface-act"] as const;
 
-export function assertReady(state: RuntimeState): void {
-  if (state !== "ready") {
+export interface ReadinessCells {
+  readonly state: RuntimeState;
+  readonly stopping?: boolean;
+  readonly shutdownPromise?: Promise<unknown> | undefined;
+}
+
+export function isRuntimeReady(cells: ReadinessCells): boolean {
+  return cells.state === "ready" && cells.stopping !== true && cells.shutdownPromise === undefined;
+}
+
+export function assertReady(cells: ReadinessCells): void {
+  if (!isRuntimeReady(cells)) {
     throw createPrologueError("RUNTIME_NOT_READY", "Runtime is not ready.");
   }
 }

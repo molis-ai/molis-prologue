@@ -49,17 +49,33 @@ export function globMatches(pattern: string, value: string): boolean {
   return pi === pattern.length;
 }
 
-/** 捕获拆分标志的整盘删除（`rm -r -f /`、`rm -rf /*`）及 `mkfs.*` 变体。 */
+function isRootDeleteTarget(arg: string): boolean {
+  const normalized = arg.replace(/\\/g, "/");
+  if (!normalized.startsWith("/")) return false;
+  const stack: string[] = [];
+  for (const segment of normalized.split("/")) {
+    if (segment.length === 0 || segment === ".") continue;
+    if (segment === "..") {
+      stack.pop();
+      continue;
+    }
+    stack.push(segment);
+  }
+  return stack.length === 0 || (stack.length === 1 && stack[0] === "*");
+}
+
+/** 捕获拆分/后置标志与路径变体的整盘删除（`rm -r -f /`、`rm / -rf`、`rm -rf /.`、`rm -rf //*`、`rm.exe -rf /`）及 `mkfs.*` 变体。 */
 export function isDestructiveCommand(subject: {
   readonly executable: string;
   readonly argv: readonly string[];
 }): boolean {
-  const base = basename(subject.executable).toLowerCase();
+  const base = basename(subject.executable).toLowerCase().replace(/\.(?:exe|cmd|bat)$/, "");
   if (base === "mkfs" || base.startsWith("mkfs.")) return true;
   if (base === "rm") {
     let recursive = false;
     let force = false;
     let endOfFlags = false;
+    const positionals: string[] = [];
     for (const arg of subject.argv) {
       if (!endOfFlags && arg === "--") { endOfFlags = true; continue; }
       if (!endOfFlags && arg.startsWith("--")) {
@@ -72,8 +88,12 @@ export function isDestructiveCommand(subject: {
         if (arg.includes("f")) force = true;
         continue;
       }
-      const trimmed = arg.replace(/\/+$/, "") || "/";
-      if (recursive && force && (trimmed === "/" || trimmed === "/*")) return true;
+      positionals.push(arg);
+    }
+    if (recursive && force) {
+      for (const target of positionals) {
+        if (isRootDeleteTarget(target)) return true;
+      }
     }
   }
   return false;

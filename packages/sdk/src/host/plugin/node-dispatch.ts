@@ -55,7 +55,7 @@ export class NodeDispatchFence {
   private nextDispatch = 1;
 
   constructor(
-    private readonly storage: HostStorage,
+    private readonly storage: Pick<HostStorage, "get" | "commit">,
     private readonly clock: () => ClockReading,
   ) {}
 
