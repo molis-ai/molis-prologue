@@ -7,6 +7,7 @@
  */
 
 import { createPrologueError } from "../../kernel/core/index.js";
+import { carryOwnerToolAsk } from "../../effect-policy/core/index.js";
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type WorkspaceMutator } from "../../workspace/core/index.js";
 import type { SandboxGrants } from "../../host/core/index.js";
 import { describeWait, type BackgroundTask, type WaitCondition } from "../../orchestration/core/index.js";
@@ -82,11 +83,11 @@ export function workspaceTools(tool: ToolContext) {
     const { gate } = call;
     let approvalReceived = false;
     const awaitApproval = gate?.awaitApproval;
-    const observedGate = awaitApproval ? { ...gate, awaitApproval: async (...args: Parameters<typeof awaitApproval>) => {
+    const observedGate = awaitApproval ? carryOwnerToolAsk(gate, { ...gate, awaitApproval: async (...args: Parameters<typeof awaitApproval>) => {
       const result = await awaitApproval(...args);
       approvalReceived = args[0].pending?.kind === "effect-approval" && result.state === "authorized";
       return result;
-    } } : gate;
+    } }) : gate;
     const receipt = await mutatorOf().applyPatch(plan, await input.now(), observedGate);
     input.evidence?.noteChange(receipt);
     const applied = `${name === "write" ? "wrote" : "edited"} ${receipt.path} (${name === "write" ? `${receipt.byteLength} bytes, ` : ""}checkpoint ${receipt.checkpointId})\n`

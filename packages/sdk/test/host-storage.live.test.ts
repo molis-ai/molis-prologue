@@ -170,6 +170,7 @@ describe("真实 Node Host 的原子存储", () => {
       expect((await asyncFailure(() => host.storage.discard({ kind: reserved, id: "e1" }))).code).toBe("STORAGE_KEY_INVALID");
       expect((await asyncFailure(() => host.storage.readSecure({ kind: reserved, id: "e1" }))).code).toBe("STORAGE_KEY_INVALID");
       expect(() => host.storage.observations?.(reserved)).toThrow();
+      expect(() => host.storage.mountMemory?.([reserved, "other"])).toThrow();
     }
 
     // 带应用前缀的 kind（例如 ScopedStorage 生成的 <appId>~dispatch）不受影响。
@@ -186,5 +187,47 @@ describe("真实 Node Host 的原子存储", () => {
     expect(closed.state).toBe("dispatched");
     const inspected = await host.inspectDispatch({ fingerprint: "eff-1" });
     expect(inspected.state).toBe("dispatched");
+  });
+
+  it("NodeHost.storage Proxy 只暴露公开 HostStorage 白名单方法，不透传内部成员且保留真实原型", async () => {
+    const host = createNodeHost({ storageRoot: root });
+    for (const internal of [
+      "read", "storageFiles", "closeIndexed", "dir", "file", "secretKey", "root", "key", "indexed",
+    ]) {
+      expect(Reflect.get(host.storage, internal), internal).toBeUndefined();
+      expect(internal in host.storage, internal).toBe(false);
+    }
+    for (const pub of [
+      "get", "list", "commit", "commitBatch", "commitGuarded",
+      "remove", "purge", "discard", "readSecure", "observations", "mountMemory",
+    ]) {
+      expect(typeof Reflect.get(host.storage, pub), pub).toBe("function");
+      expect(pub in host.storage, pub).toBe(true);
+    }
+
+    // 保留真实原型（兼容消费方测试对 NodeStorage.prototype.get 的故障注入）。
+    const proto = Object.getPrototypeOf(host.storage) as {
+      get: typeof host.storage.get;
+      constructor?: { name?: string };
+    };
+    expect(proto).not.toBeNull();
+    expect(proto.constructor?.name).toBe("NodeStorage");
+    expect(typeof proto.get).toBe("function");
+
+    const originalGet = proto.get;
+    let intercepted = 0;
+    proto.get = async function (input) {
+      intercepted += 1;
+      return originalGet.call(this, input);
+    };
+    try {
+      await expect(host.storage.get({ kind: "notes", id: "missing" })).resolves.toBeUndefined();
+      expect(intercepted).toBe(1);
+      // 即便原型被替换，公开 Proxy 仍在前置拦截保留 kind "dispatch"。
+      expect((await asyncFailure(() => host.storage.get({ kind: "dispatch", id: "e1" }))).code).toBe("STORAGE_KEY_INVALID");
+      expect(intercepted).toBe(1);
+    } finally {
+      proto.get = originalGet;
+    }
   });
 });

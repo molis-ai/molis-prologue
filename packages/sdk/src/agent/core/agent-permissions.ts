@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { pathSegments, type EffectChain, type EffectProposal, type EffectScopeAuthority, type PolicyRule } from "../../effect-policy/core/index.js";
+import { carryOwnerToolAsk, pathSegments, type EffectChain, type EffectProposal, type EffectScopeAuthority, type PolicyRule } from "../../effect-policy/core/index.js";
 
 /** Trusted App authority for one Run on its already authorized root. Never inherited. */
 export interface AgentRunGrants {
@@ -55,7 +55,7 @@ export function bindAgentEffects(input: {
       inputFingerprint: `@run-scope:${JSON.stringify([held.id, copied.kind, copied.subject, copied.escalation === true, copied.inputFingerprint])}`,
     };
     input.scopes.set(result, held);
-    return result;
+    return carryOwnerToolAsk(proposal, result);
   };
   const effects = Object.freeze<EffectChain>({ ...input.effects,
     evaluate: (proposal: EffectProposal) => input.effects.evaluate(sealed(proposal)),

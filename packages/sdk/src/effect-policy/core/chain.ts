@@ -1,4 +1,4 @@
-import { assertMatchingCachedProposal, assertSynchronousPreparation, createEffectPersistence } from "./effect-persistence.js";
+import { assertMatchingCachedProposal, assertSynchronousPreparation, createEffectPersistence, resolvePreparedDecision } from "./effect-persistence.js";
 import type { DispatchPermit, DispatchProof, DispatchReceipt, SandboxGrants } from "../../host/core/index.js";
 import {
   createPrologueError,
@@ -26,7 +26,6 @@ import type { Posture } from "./posture.js";
 import { RememberedRules } from "./remembered-rules.js";
 import {
   evaluate,
-  stricter,
   tightening,
   type EffectKind,
   type PolicyDecision,
@@ -769,20 +768,16 @@ export function createEffectChain(input: {
         check?.();
         // 先收下：归属读不回来的提案进门就拒，指纹相同也一样——不让它借一笔已有的效果过关。
         const isolated = isolateProposal(proposal);
+        const said = restrict === "allow" ? undefined : restrict;
+        const effectiveSaid = said === "ask" && input.posture.approval === "never" ? "deny" : said;
         const existing = byFingerprint.get(proposal.inputFingerprint);
         if (existing !== undefined) {
           assertScope(existing, proposal);
-          return view(existing, assertMatchingCachedProposal(held.get(existing) as Held, proposal, restrict));
+          return view(existing, assertMatchingCachedProposal(held.get(existing) as Held, proposal, effectiveSaid));
         }
 
-        const target: PolicyTarget = targetOf(proposal);
-        const ruled = evaluate(remembered.inForce(proposal, scopeOf(proposal)?.rules ?? []), target, input.posture);
-        const said = restrict === "allow" ? undefined : restrict;
-        const merged = stricter(tightening(ruled), said);
-        const decision: PolicyDecision =
-          merged === undefined || merged === ruled.outcome
-            ? ruled
-            : { ...ruled, outcome: merged, reason: "hook-restricted" };
+        const ruled = evaluate(remembered.inForce(proposal, scopeOf(proposal)?.rules ?? []), targetOf(proposal), input.posture);
+        const decision = resolvePreparedDecision(ruled, effectiveSaid, proposal);
 
         const id = input.newId();
         const scoped = scopeOf(proposal);

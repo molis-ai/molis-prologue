@@ -425,6 +425,12 @@ const SINGLE_KIND_METHODS = new Set<PropertyKey>([
   "get", "list", "commit", "remove", "purge", "discard", "readSecure",
 ]);
 const BATCH_KIND_METHODS = new Set<PropertyKey>(["commitBatch", "commitGuarded"]);
+const PUBLIC_STORAGE_METHODS = new Set<PropertyKey>([
+  ...SINGLE_KIND_METHODS,
+  ...BATCH_KIND_METHODS,
+  "observations",
+  "mountMemory",
+]);
 
 function dispatchStorageOf(storage: NodeStorage): Pick<HostStorage, "get" | "commit"> {
   return { get: storage.get.bind(storage), commit: storage.commit.bind(storage) };
@@ -432,9 +438,13 @@ function dispatchStorageOf(storage: NodeStorage): Pick<HostStorage, "get" | "com
 
 function guardPublicNodeStorage(inner: NodeStorage): HostStorage {
   return new Proxy(inner, {
+    has(target, prop) {
+      return PUBLIC_STORAGE_METHODS.has(prop) && Reflect.has(target, prop);
+    },
     get(target, prop) {
+      if (!PUBLIC_STORAGE_METHODS.has(prop)) return undefined;
       const value: unknown = Reflect.get(target, prop, target);
-      if (typeof value !== "function") return value;
+      if (typeof value !== "function") return undefined;
       if (SINGLE_KIND_METHODS.has(prop)) {
         return async (input: { readonly kind: string }) => {
           rejectReservedStorageKind(input.kind);
@@ -453,13 +463,10 @@ function guardPublicNodeStorage(inner: NodeStorage): HostStorage {
           return value.call(target, kind);
         };
       }
-      if (prop === "mountMemory") {
-        return (kinds: readonly string[]) => {
-          for (const kind of kinds) rejectReservedStorageKind(kind);
-          return value.call(target, kinds);
-        };
-      }
-      return value.bind(target);
+      return (kinds: readonly string[]) => {
+        for (const kind of kinds) rejectReservedStorageKind(kind);
+        return value.call(target, kinds);
+      };
     },
   });
 }

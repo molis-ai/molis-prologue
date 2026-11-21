@@ -1171,4 +1171,45 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
       await runtime.shutdown();
     }
   });
+
+  it("无兜底 ask 规则时，default-deny 源站导航至 ask 目标源必须保持 denied（绝不降级为 awaiting-approval）", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      posture: { sandbox: "workspace-write", approval: "on-request" },
+      rules: [
+        { source: "user", effect: "ask", match: { what: "surface", surface: "browser", scope: "https://review.example" } },
+      ],
+    });
+    let ids = 0;
+    const control = createUiControl({
+      chain: runtime.effects,
+      store: runtime.resources,
+      newId: () => `nav-mono-${(ids += 1)}`,
+    });
+    const now = await runtime.readClock();
+    try {
+      for (const [label, origin] of [
+        ["about:blank", "about:blank"],
+        ["未授权源站", "https://unauthorized.example"],
+      ] as const) {
+        const target = control.attach(surface({
+          identity: () => origin,
+          scope: () => origin,
+        }));
+        const obs = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
+        const prepared = await control.prepare({
+          observationRef: obs.ref,
+          action: { what: "navigate", url: "https://review.example/checkout" },
+          now,
+          nowMs: 0,
+        });
+        expect(prepared.effect.state, `${label} 不得被目标 ask 降级为 awaiting-approval`).toBe("denied");
+        expect(prepared.decision).toMatchObject({ outcome: "deny", reason: "default-deny" });
+        expect(prepared.effect.pending).toBeUndefined();
+      }
+    } finally {
+      await runtime.shutdown();
+    }
+  });
 });

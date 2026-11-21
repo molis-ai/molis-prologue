@@ -70,6 +70,41 @@ describe("规则求值", () => {
     expect(dryRun(allowAll, dangerous, FULL)).toMatchObject({ outcome: "deny", reason: "hard-deny" });
   });
 
+  it("硬拒绝命令表对 dd/shutdown 做大小写与 Windows 后缀归一化，并拦截 Windows 盘符根删除而不误伤子路径", () => {
+    const allowAllCommands: PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "command" } }];
+    const cmd = (executable: string, ...argv: string[]) =>
+      dryRun(allowAllCommands, { kind: "mutate-external", subject: { what: "command", executable, argv } }, FULL);
+
+    for (const exe of [
+      "dd", "DD", "dd.exe", "DD.EXE", "dd.cmd", "dd.bat", "/bin/dd", "C:\\tools\\DD.EXE",
+      "shutdown", "SHUTDOWN", "shutdown.exe", "SHUTDOWN.EXE", "shutdown.cmd", "shutdown.bat", "/sbin/shutdown",
+    ]) {
+      expect(cmd(exe, "--help"), exe).toMatchObject({ outcome: "deny", reason: "hard-deny" });
+    }
+    expect(cmd("ddclient", "--daemon").outcome).toBe("allow");
+    expect(cmd("shutdown-hook", "--status").outcome).toBe("allow");
+
+    for (const [exe, argv] of [
+      ["rm", ["-rf", "C:\\"]],
+      ["rm", ["-rf", "C:/"]],
+      ["rm", ["-rf", "c:\\*"]],
+      ["rm.exe", ["-rf", "C:\\*"]],
+      ["rm", ["-rf", "C:\\tmp\\.."]],
+      ["rm", ["-rf", "C:\\tmp\\..\\*"]],
+      ["rm", ["-rf", "C:\\."]],
+      ["C:\\tools\\RM.EXE", ["-r", "-f", "D:\\a\\b\\..\\.."]],
+    ] as const) {
+      expect(cmd(exe, ...argv), `${exe} ${argv.join(" ")}`).toMatchObject({ outcome: "deny", reason: "hard-deny" });
+    }
+    for (const [exe, argv] of [
+      ["rm", ["-rf", "C:\\tmp\\build"]],
+      ["rm", ["-rf", "C:\\project\\dist\\*"]],
+      ["rm.exe", ["-rf", "D:\\workspace\\tmp\\*"]],
+    ] as const) {
+      expect(cmd(exe, ...argv).outcome, `${exe} ${argv.join(" ")}`).toBe("allow");
+    }
+  });
+
   it("组织地板的拒绝，用户规则加不回来", () => {
     const rules: PolicyRule[] = [
       { source: "org", effect: "deny", match: { what: "path" as const, under: ["src"] } },
@@ -538,6 +573,47 @@ describe("关联审批一次提交", () => {
     expect(rejected[0]?.reason).toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
     expect(runtime.effects.get(effect.ref)?.state).toBe(fulfilled[0]?.value.authorized ? "authorized" : "denied");
     expect(runtime.effects.pendings.get(effect.pending!.ref)?.state).toBe("settled");
+  });
+
+  it("策略单调性：default-deny 叠加 restrict=ask 保持 denied，allow 叠加 restrict=ask 在 approval=never 下收紧为 denied", async () => {
+    const askingChain = createEffectChain({
+      newId: () => "mono-1",
+      rules: [],
+      posture: ASKING,
+    });
+    const clock = { wallTimeMs: 100, monotonicMs: 100 };
+    const defaultDenied = await askingChain.prepare({ ...PROPOSAL, inputFingerprint: "fp-mono-default-deny" }, clock, "ask");
+    expect(defaultDenied.state).toBe("denied");
+    expect(defaultDenied.decision).toMatchObject({ outcome: "deny", reason: "default-deny" });
+    expect(defaultDenied.pending).toBeUndefined();
+
+    let seq = 0;
+    const neverChain = createEffectChain({
+      newId: () => `mono-never-${(seq += 1)}`,
+      rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["src"] } }],
+      posture: FULL,
+    });
+    const tightenedAllow = await neverChain.prepare({ ...PROPOSAL, inputFingerprint: "fp-mono-never-allow" }, clock, "ask");
+    expect(tightenedAllow.state).toBe("denied");
+    expect(tightenedAllow.decision).toMatchObject({ outcome: "deny", reason: "hook-restricted" });
+    expect(tightenedAllow.pending).toBeUndefined();
+
+    // 同一指纹先以 allow 缓存，再在 approval=never 下带 restrict="ask" 复查必须拒绝复用。
+    const allowedFirst = await neverChain.prepare({ ...PROPOSAL, inputFingerprint: "fp-mono-never-cached" }, clock);
+    expect(allowedFirst.state).toBe("authorized");
+    const cachedRefused = await asyncFailure(() =>
+      neverChain.prepare({ ...PROPOSAL, inputFingerprint: "fp-mono-never-cached" }, clock, "ask"),
+    );
+    expect(cachedRefused.code).toBe("POLICY_DENIED");
+
+    // 无命中规则在 approval=never 下叠加 restrict="ask" 仍保持 default-deny。
+    const neverDefaultDenied = await neverChain.prepare(
+      { ...PROPOSAL, subject: { what: "path", segments: ["other", "x.ts"] }, inputFingerprint: "fp-mono-never-default" },
+      clock,
+      "ask",
+    );
+    expect(neverDefaultDenied.state).toBe("denied");
+    expect(neverDefaultDenied.decision).toMatchObject({ outcome: "deny", reason: "default-deny" });
   });
 
   it("准备提交被拒绝时不公布提案，并沿用 pending-store-failed 审计", async () => {

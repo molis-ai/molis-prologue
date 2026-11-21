@@ -12,8 +12,8 @@ import {
   toolDeadline,
 } from "./invoke-timers.js";
 import {
-  stricter,
-  tightening,
+  markOwnerToolAsk,
+  stricter, tightening,
   type Effect,
   type EffectChain,
   type EffectGate,
@@ -670,9 +670,8 @@ export function createToolInvoker(input: {
     let args = request.args;
     // 钩子在**策略地板之上**加严。所以先纯求值拿到地板——不先准备一笔
     // 再取消，那会在账上留下一条从没打算做的动作。
-    let restrict: PolicyOutcome | undefined = ownerGated
-      ? input.effects.restriction(proposalFor(args))
-      : undefined;
+    let toolRestrict: PolicyOutcome | undefined = ownerGated ? input.effects.restriction(proposalFor(args)) : undefined;
+    let restrict: PolicyOutcome | undefined = toolRestrict;
     if (input.hooks !== undefined) {
       const ruled = input.effects.evaluate(proposalFor(args));
       /*
@@ -736,9 +735,8 @@ export function createToolInvoker(input: {
        * 合并只往严的方向走：一层把另一层的收紧抹掉的话，两层里就有
        * 一层白说了。
        */
-      restrict = ownerGated
-        ? stricter(hooked.outcome, input.effects.restriction(proposalFor(args)))
-        : hooked.outcome;
+      toolRestrict = ownerGated ? input.effects.restriction(proposalFor(args)) : undefined;
+      restrict = ownerGated ? stricter(hooked.outcome, toolRestrict) : hooked.outcome;
     }
 
     /*
@@ -840,6 +838,7 @@ export function createToolInvoker(input: {
           ...(origin === undefined ? {} : { origin }),
           ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
         };
+        if (toolRestrict === "ask") markOwnerToolAsk(gate);
         body = await deadline.race(run({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
