@@ -1,6 +1,6 @@
 # 受信 App 向指定子任务发话
 
-2026-11-17：active。Molis Work 第 59 批经用户授权的最小上游窗口：可信用户输入与 Session 通知消费已由 #128/#129 合入；本次子问题停放与恢复补口已实现，待本次上游合入与消费方官方包采用。消费方完整产品接线尚未交付。
+2026-11-20：工程通过。Molis Work 第 59 批经用户授权的最小上游窗口：可信用户输入、Session 通知消费、停放子问题恢复、原策略回报、委派/协议分离、可读摘要与根授权重启接续（#128–#135）已全部合入公开 `main`，并随 `@prologue/sdk@0.1.0-rc.1` 由消费方正式采用（Molis Work #2115 / #2164）。本切片结项，腾出唯一 `active` 槽供后续窗口 A 独立短合同开工。
 
 需求主人是[子代理](../product/requirements/engines/orchestration/subagent.md)及既有输入/幂等合同。消费方需要在自己的子任务对话中提交用户原话，并在回执丢失后查询原请求；无需让父模型转述或另派无关任务。
 
@@ -37,7 +37,7 @@ Molis Work 第 59 批接入时发现：原模型边界只消费带 SDK 子代理
 
 本机定向证据：新增 6 项通过，覆盖普通通知的运行中消费、临时 Session、Delivery 完成失败、取消、Run/Session 联合提交失败，以及真实 Node HTTP + 两小时后新进程读取/显式续跑；原 session-inject、subagent-user-input 与 writeback 48 项回归通过。构建、完整类型检查、公开 API 快照、quality-ratchet 和文档链接通过；这些是局部工程证据，Molis Work 双入口产品验收仍在消费仓完成。
 
-## 停放的子问题回答后可继续（2026-11-17，实施中）
+## 停放的子问题回答后可继续（2026-11-17，已合入）
 
 Molis Work 第 59 批 SAI-06/10 的消费者核查发现，原 `answerInterrupted` 可结算停放问题并关闭旧 Run，但只在 `recoverRun` 刷新子代理投影，同进程继续仍被旧 `reconcile-required` 拦住。本片在已授权的最小上游窗口内补齐原恢复链：回答或恢复补交付后，按原 Session/Run 终态刷新原 subagent registry，随后 App 可在当前授权下显式继续同一子任务。答案接受与执行启动分开；任何恢复读取都不自动启动子或父 Run。
 
@@ -56,7 +56,7 @@ Molis Work 第 59 批 SAI-06/10 的消费者核查发现，原 `answerInterrupte
 本次定向工程证据：7 个测试文件 56 项通过，含 6 个真实 Node/HTTP 场景（正常恢复、答案交付失败、投影读取失败、恢复锁内开跑拒绝、父前台等待时关机、停放记录写失败），以及迟到 replay、新尝试、已有回报/权限保留和活跃孙代拒绝。构建、完整类型检查、公开 API 快照、quality-ratchet 与文档链接检查通过；独立只读评审无剩余 Blocker/P1。模型响应为本机协议服务，未声称真实 Provider 或 Molis 产品验收通过。
 
 
-## 接续原策略回报（2026-11-17，实施中）
+## 接续原策略回报（2026-11-17，已合入）
 
 Molis Work 第 59 批同步统一审批 owner 后，需要把一次业务子任务接续的审批来源绑定到该次 Run 的真实策略快照。公开 `continue` 当前只回 `run/control`；`loadPolicySnapshot(id)` 已公开，但 App 无从获得原 id。最小合同是同一返回值增加 `policy: PolicySnapshot`，直接传回原 `startAgentRun` 已冻结并保存的 `started.policy`。这是已授权父子归属及回报窗口的只读补口，不增加授权、重算策略、采用父快照或修改目录权限；目录恢复申请仍由消费方另行裁定。
 
@@ -66,7 +66,7 @@ Molis Work 第 59 批同步统一审批 owner 后，需要把一次业务子任�
 
 本次工程验证：build、typecheck、API、ratchet、现行文档链接与干净安装包消费者通过；continuation safety 5/5、真实 Node Host + 本地脚本 HTTP 的 parked-answer 6/6 通过。相同策略内容允许共用引用，测试以该次冻结时间、原规则及 posture 校验归属；不把 load 的首份时间当作新 Run 时间。真实外部 Provider 与 Molis 最终产品验收尚未运行。本次上游等待精确提交评审与合入。
 
-## 子开场的委派与执行协议分开（2026-11-17，实施中）
+## 子开场的委派与执行协议分开（2026-11-17，已合入）
 
 Molis Work 第 59 批真实界面审阅发现，SDK 将任务板操作协议拼进唯一 user 开场，消费方无法证明哪一段是父代理委派原文。沿已授权的可信输入/父子回报窗口，本片保留逐字 instruction 为唯一 user，SDK 固定板操作说明独立 system；删除来自模型的重复标题，board/node 以编码引用数据表达。Context 装配尊重现有 system 角色，以 developer 必需项入包，其他消息语义不扩改。Run 开场与出网同取 prompt-submit 后消息；hook 改写不能造成记录和模型所见不一致。显式 Session 续聊不将旧 system 协议恢复为当前步骤。
 
@@ -76,7 +76,7 @@ SAI-03/04/07：验证真实 Node/HTTP 出网与开场角色一致，委派原文
 
 本片工程证据：build、完整 typecheck、公开 API、quality-ratchet、现行文档链接与干净离线消费者通过；五个定向文件 25/25 通过，含真实 Node/HTTP 与新进程读取。独立只读合同及实现评审无剩余 Blocker/P1。模型响应为本机 HTTP 协议服务，Molis 真实 Provider、最终产品展示及用户验收分别在消费仓完成；没有以此关闭目录重授权待决项。
 
-## 原父回报的可读摘要（2026-11-17，实施中）
+## 原父回报的可读摘要（2026-11-17，已合入）
 
 Molis Work 第 59 批 D 轨实物复核发现，父对话直接显示原 peer 协议里的内部执行引用。沿已授权的父子归属与回报窗口，保留模型正文及原 Delivery/Session 消费链，在原 Envelope 的附件中固定该次结果的摘要，供 App 按结构化来源展示。不新增消息账、查询服务、自动续跑或目录重授权。
 
