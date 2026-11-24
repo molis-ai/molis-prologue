@@ -255,4 +255,40 @@ describe("每轮发出前的微压缩（经 Agent 循环）", () => {
     expect(count(bodies.at(-1) ?? "", "observation compacted")).toBe(0);
     await runtime.shutdown();
   });
+
+  it("非有限数值（NaN / Infinity）不会把最近轮次全部抹掉，且 createRuntime 拒绝非法 microCompaction 配置", async () => {
+    const records: Rec[] = [{ kind: "text", role: "user", text: "go" }, ...turn(1), ...turn(2), ...turn(3), ...turn(4)];
+    for (const bad of [
+      { keepRecentTurns: 2, minBytes: 512, stepTurns: Number.NaN },
+      { keepRecentTurns: 2, minBytes: 512, stepTurns: Number.POSITIVE_INFINITY },
+      { keepRecentTurns: Number.NaN, minBytes: 512, stepTurns: 1 },
+      { keepRecentTurns: 2, minBytes: Number.NaN, stepTurns: 1 },
+    ]) {
+      const results = microCompactObservations(records, bad).filter((one) => one.kind === "tool-result");
+      // 无论传入 NaN 还是 Infinity，最近两轮绝不被误压！
+      expect(results.slice(-2).every((one) => one.text === "y".repeat(2_000))).toBe(true);
+    }
+
+    for (const invalid of [
+      { stepTurns: 0 },
+      { stepTurns: -2 },
+      { stepTurns: Number.NaN },
+      { stepTurns: Number.POSITIVE_INFINITY },
+      { keepRecentTurns: -1 },
+      { keepRecentTurns: 1.5 },
+      { minBytes: -10 },
+    ]) {
+      let code: string | undefined;
+      try {
+        await createRuntime({
+          app: APP,
+          host: createMemoryHost({}),
+          config: { context: { microCompaction: invalid } },
+        });
+      } catch (error) {
+        code = (error as { code?: string }).code;
+      }
+      expect(code).toBe("RUNTIME_OPTIONS_INVALID");
+    }
+  });
 });

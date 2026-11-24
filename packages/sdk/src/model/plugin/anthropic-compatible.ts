@@ -1,5 +1,6 @@
 import { createPrologueError, stableStringify, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelParams } from "../core/adapter.js";
+import { repairArguments } from "../core/repair.js";
 import { UNKNOWN_FRAME_LIMIT } from "../core/types.js";
 import { readReportedUsage } from "../core/usage.js";
 import type {
@@ -14,6 +15,7 @@ import {
   createAnthropicContentCollector,
   nativeBlockToAnthropic,
 } from "./anthropic-content.js";
+import { attachWireImages, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -26,30 +28,20 @@ interface AnthropicWireMessage {
   content: unknown;
 }
 
-function applyAnthropicAttachments(
-  messages: AnthropicWireMessage[],
-  attachIndex: number | undefined,
-  attachments: readonly { readonly placeholder: string; readonly mediaType: string }[] | undefined,
-): void {
-  if (attachments === undefined || attachments.length === 0) return;
-  const target = attachIndex === undefined ? undefined : messages[attachIndex];
-  if (target === undefined) {
-    throw createPrologueError(
-      "MODEL_REQUEST_INVALID",
-      "An attachment needs a user message to hang on; nothing was sent.",
-    );
+function isUnparseableToolJson(raw: string): boolean {
+  return raw.trim().length > 0 && repairArguments(raw) === undefined;
+}
+
+function hasTruncatedAnthropicTools(
+  tools: readonly { readonly name: string; readonly json: string; readonly stopped: boolean }[],
+  emittedTools: number,
+): boolean {
+  for (let at = emittedTools; at < tools.length; at += 1) {
+    const tool = tools[at]!;
+    if (tool.name.length < 1) continue;
+    if (!tool.stopped || isUnparseableToolJson(tool.json)) return true;
   }
-  const blocks =
-    typeof target.content === "string"
-      ? [{ type: "text", text: target.content }]
-      : [...(target.content as unknown[])];
-  blocks.unshift(
-    ...attachments.map((attachment) => ({
-      type: "image",
-      source: { type: "base64", media_type: attachment.mediaType, data: attachment.placeholder },
-    }) as never),
-  );
-  target.content = blocks;
+  return false;
 }
 
 function markMessageBreakpoint(message: AnthropicWireMessage): boolean {
@@ -146,7 +138,10 @@ export function buildAnthropicCompatibleBody(input: {
     // 2026 年的 Messages API 把力度放在 `output_config` 里，不在 `thinking` 里。
     payload.output_config = { effort: params.reasoningEffort };
   }
-  applyAnthropicAttachments(messages, attachIndex, input.attachments);
+  attachWireImages(messages, attachIndex, input.attachments, (attachment) => ({
+    type: "image",
+    source: { type: "base64", media_type: attachment.mediaType, data: attachment.placeholder },
+  }));
   if (input.cache?.useCache === true) {
     applyAnthropicCacheBreakpoints(messages, systemBreakpoints);
   }
@@ -174,6 +169,21 @@ function streamBufferExceededError(): PrologueError {
   return createPrologueError("MODEL_RESPONSE_INVALID", "The model stream exceeded the maximum SSE buffer size.");
 }
 
+export function anthropicTerminalEvent(lastStop: StopReason | undefined): ModelEvent {
+  if (lastStop === "refusal" || lastStop === "content-filter") {
+    return {
+      type: "failed",
+      error: createPrologueError(
+        "MODEL_REFUSED",
+        lastStop === "refusal"
+          ? "The model declined to answer this request."
+          : "The provider's content filter stopped this response.",
+      ),
+    };
+  }
+  return { type: "completed", stopReason: lastStop ?? "unknown" };
+}
+
 export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => void): import("../core/types.js").StreamParser {
   let buffer = "";
   let closed = false;
@@ -195,7 +205,7 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
     const tools = collector.tools();
     for (let at = emittedTools; at < tools.length; at += 1) {
       const tool = tools[at] as (typeof tools)[number];
-      if (!all && !tool.stopped) {
+      if (!all && (!tool.stopped || isUnparseableToolJson(tool.json))) {
         return;
       }
       emittedTools = at + 1;
@@ -312,6 +322,11 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
       buffer = "";
     }
     if (outcome === "completed") {
+      if (lastStop === "max-tokens" && hasTruncatedAnthropicTools(collector.tools(), emittedTools)) {
+        collector.fail(); closed = true;
+        emit({ type: "failed", error: createPrologueError("MODEL_OUTPUT_TRUNCATED", "The model stopped at max-tokens while streaming tool arguments; truncated tool calls were not executed.") });
+        return;
+      }
       emitReadyTools(true);
     }
     collector.complete({ outcome, stopReason: lastStop, flushed });
@@ -320,25 +335,8 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
       emit({ type: "cancelled" });
       return;
     }
-    /*
-     * **拒答和内容过滤是失败，不是完成。**
-     *
-     * 把它们发成 `completed` 等于让调用方以为拿到了答案——而对方明说
-     * 它没有回答。
-     */
-    if (lastStop === "refusal" || lastStop === "content-filter") {
-      emit({
-        type: "failed",
-        error: createPrologueError(
-          "MODEL_REFUSED",
-          lastStop === "refusal"
-            ? "The model declined to answer this request."
-            : "The provider's content filter stopped this response.",
-        ),
-      });
-      return;
-    }
-    emit({ type: "completed", stopReason: lastStop ?? "unknown" });
+    // 拒答和内容过滤是失败，不是完成。
+    emit(anthropicTerminalEvent(lastStop));
   }
 
   function fail(error: PrologueError): void {
@@ -351,15 +349,6 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
   }
 
   return { push, finish, fail, nativeContent: () => collector.nativeContent() };
-}
-
-function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
-  return messages.map((message) => ({
-    kind: "text",
-    role: message.role,
-    text: message.text,
-    ...(message.zone === undefined ? {} : { zone: message.zone }),
-  }));
 }
 
 function anthropicMessages(transcript: readonly WireMessage[]): {

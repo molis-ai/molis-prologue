@@ -1,7 +1,7 @@
 import { freezeStart, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { createPrologueError, fingerprintText, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { ModelEvent } from "../../model/core/index.js";
+import type { ModelEvent, ModelMessage } from "../../model/core/index.js";
 import {
   SubagentPlacement, assertNoImplicitInheritance,
   createSubagentTracker,
@@ -11,6 +11,7 @@ import {
   type SubagentHandle,
   type SubagentRegistry,
   type SubagentReport,
+  type SubagentRequest,
   type TaskBoardStore
 } from "../../orchestration/core/index.js";
 import { type Session } from "../../session/core/index.js";
@@ -59,6 +60,22 @@ function heldStepNote(board: string, node: string): string {
     "board-report, ending it as succeeded or failed. If you end without finishing it, it goes back to the " +
     "one who dispatched you.",
   ].join("\n");
+}
+function childMessagesForSubagent(
+  parentMessages: readonly ModelMessage[],
+  request: SubagentRequest,
+  childBoardTools: readonly string[],
+  board: string,
+  node: string,
+): readonly ModelMessage[] {
+  const inheritedStatic = request.cacheSafeFork === true
+    ? parentMessages.filter((message) => message.role === "system" && message.zone !== "dynamic")
+    : [];
+  return [
+    ...inheritedStatic,
+    ...(childBoardTools.length < 1 ? [] : [{ role: "system" as const, zone: "dynamic" as const, text: heldStepNote(board, node) }]),
+    { role: "user", text: request.instruction },
+  ];
 }
 interface ChildWaitLifecycle {
   readonly parentCancelled?: () => boolean;
@@ -137,6 +154,7 @@ export function subagentDispatcher(deps: {
    * directory, not a second holder of the round's capability tools.
    */
   readonly appTools?: readonly string[];
+  readonly appToolEffects?: ReadonlyMap<string, string>;
   readonly runtime: Runtime;
   readonly session: Session;
   readonly start: Parameters<Runtime["startAgentRun"]>[0]["start"];
@@ -246,7 +264,7 @@ export function subagentDispatcher(deps: {
     const envelope = childEnvelope({
       systemTools,
       frozen,
-      appTools: deps.appTools ?? [],
+      appTools: deps.appTools ?? [], ...(deps.appToolEffects === undefined ? {} : { appToolEffects: deps.appToolEffects }),
       request,
       hasPlacement: placement !== undefined,
       roleTools: roleToolNames(runtime, request.characterRef),
@@ -312,8 +330,8 @@ export function subagentDispatcher(deps: {
           // The other narrowing axes: a continuation intersects with these instead of the Runtime's wider defaults.
           envelope: Object.freeze({
             network: { model: effective.network.model, web: effective.network.web },
-            mode: frozen.limits.mode,
-            ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
+            mode: request.cacheSafeFork === true ? "plan" : frozen.limits.mode,
+            ...(request.cacheSafeFork === true ? { sandbox: "read-only" } : childSandbox === undefined ? {} : { sandbox: childSandbox }),
             ...(frozen.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: frozen.askUserReferenceKinds }),
           }),
           ...(childRootRef === undefined ? {} : { root: childRootRef }),
@@ -396,10 +414,7 @@ export function subagentDispatcher(deps: {
             collaboration: { board: plan.ref.id, node: step.node },
             start: {
               ...start,
-              messages: [
-                ...(childBoardTools.length < 1 ? [] : [{ role: "system" as const, zone: "dynamic" as const, text: heldStepNote(plan.ref.id, step.node) }]),
-                { role: "user", text: request.instruction },
-              ],
+              messages: childMessagesForSubagent(start.messages, request, childBoardTools, plan.ref.id, step.node),
               /*
                * **子任务有自己的预算。** 不给的话它花的是父亲那一
                * 本，于是「一个跑飞的孩子」和「父亲自己跑飞」在账上

@@ -210,7 +210,7 @@ export interface AgentLaunch {
  *
  *  · `currentRunId`：驱动器一开跑就填；工具在循环里跑，所以写盘那一刻必然已填；
  *  · `character`：这一次由哪个角色干活，同 Run 接管换的就是它；
- *  · `currentPrompt`：循环每一轮现取的那份配方（接管后重打一包放到这里，指纹跟着换）；
+ *  · `currentPrompt`：循环每一轮现取的那份配方（接管后重打一包放到这里，内置循环另按 Static `system` 算缓存前缀）；
  *  · `requestRunCancel` / `flushRunProgress` / `emitToRun`：Run 一开跑才有的出口；
  *  · `remindedChecks`：已经报过的检查数，只报新的；
  *  · `foundTools`：`find-tools` 交出过形状的延后工具，之后的请求声明它们；

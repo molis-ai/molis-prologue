@@ -72,8 +72,8 @@ export function createModelBoundary(parts: {
         }
         continue;
       }
-      history.push(...openingToHistory(input.recipe.takeMemory?.() ?? []));
-      history.push(...openingToHistory(await input.recipe.receiveInjections?.() ?? []));
+      history.push(...openingToHistory(input.recipe.takeMemory?.() ?? [], { assignAnchor: false }));
+      history.push(...openingToHistory(await input.recipe.receiveInjections?.() ?? [], { assignAnchor: false }));
       await input.guards.control.waitForSteers();
       if (input.guards.control.shouldStop() || input.run.isCancelled()) return false;
       if (input.guards.control.shouldHaltAtBoundary()) continue;

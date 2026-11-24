@@ -6,7 +6,6 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { modelDefaultsFor } from "./config.js";
 import type { WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { withParamDefaults } from "../../model/core/index.js";
@@ -586,9 +585,8 @@ export function wireToolRunner(
   const packed = {
     ...start,
     ...(rootRef === undefined ? {} : { rootRef }),
-    // 显式盖默认。循环那条路读的是这份 `recipe.start`，所以在这里合，
-    // 不能只指望 Session 那一层——它合的那份循环看不见。
-    params: withParamDefaults(modelDefaultsFor(config.model, scope.selectAdapter, start.protocol), start.params),
+    // 显式盖默认（includeUsage 在循环内按每个实际命中的 target 协议判定，支持跨协议 fallback / switchModel）。
+    params: withParamDefaults({ reasoningEffort: config.model.reasoningEffort }, start.params),
     // 循环仍收原已装配 recipe；Session 的开场记账由 start-agent-run 另交 caller 输入。
     // 续聊的原历史和 Context 沿 opening 接入，这里只交本轮新用户任务。
     messages:

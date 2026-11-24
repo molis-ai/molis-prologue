@@ -203,7 +203,7 @@ export async function driveAgentRun(
           random,
         },
         recipe: {
-          start: packed,
+          start: packed, ...(config.model.includeUsage === undefined ? {} : { defaultIncludeUsage: config.model.includeUsage }),
           frozen,
           toolSpecs,
           requestTools,
@@ -212,8 +212,7 @@ export async function driveAgentRun(
            * 前缀每一轮现取，和上面那份工具名单同一个道理：接管换了
            * 角色之后，下一轮拿到的是新角色那一包。
            *
-           * 指纹跟着包一起来。**不是历史条数**——压缩之后条数可能
-           * 一样而内容已经换了一份。
+           * `fingerprint` 是完整包指纹（供自定义 `agent-loop` 槽消费）；内置循环另算 Static `system` 缓存前缀。
            */
           prompt: () => runCells.currentPrompt,
           // 人说的那句话、已提交的双方文本、召回的材料进历史，长了让位给摘要。

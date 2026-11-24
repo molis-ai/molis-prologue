@@ -1,9 +1,11 @@
 import type { ClockPort, ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
 import {
   createPrologueError,
+  fingerprintText,
   isPrologueError,
   mintRef,
   errorFromUnknown,
+  stableStringify,
   type ExactRef,
   type PrologueError,
 } from "../../kernel/core/index.js";
@@ -235,6 +237,24 @@ function replayPublishedUnderPrivacy(
     const outward = visibleUnderPrivacy(event, isPrivate());
     if (outward !== undefined) listener(outward);
   }
+}
+
+/**
+ * Single-shot Run prompt-cache fingerprint matching the Agent loop's Two-Zone contract:
+ * when Static `system` messages are present, the cached prefix is keyed on them (ignoring
+ * Dynamic `system` notes and trailing user turns); otherwise hashes non-dynamic messages.
+ */
+export function singleShotCacheFingerprint(start: StartRunInput): string {
+  const staticSystem = start.messages
+    .filter((message) => message.role === "system" && message.zone !== "dynamic")
+    .map((message) => message.text);
+  const basis =
+    staticSystem.length > 0
+      ? staticSystem
+      : start.messages
+          .filter((message) => message.zone !== "dynamic")
+          .map((message) => [message.role, message.text]);
+  return fingerprintText(stableStringify([start.protocol, start.endpoint, start.model, basis]));
 }
 
 export function startRun(input: RunStartInput): Run {
@@ -481,7 +501,7 @@ export function startRun(input: RunStartInput): Run {
       // 收费而调用方以为省了。两种都比直接失败坏。
       const cache = decidePromptCache({
         state: { mode: input.start.promptCache ?? "off", fingerprint: input.previousFingerprint },
-        fingerprint: input.start.messages.map((message) => message.text).join("\u0000"),
+        fingerprint: singleShotCacheFingerprint(input.start),
         providerSupports: adapter.supportsPromptCache,
       });
       // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。

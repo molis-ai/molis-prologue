@@ -417,7 +417,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       context: Object.freeze({
         ...resolved.context,
         ...strip(layer.context),
-        microCompaction: Object.freeze({ ...resolved.context.microCompaction, ...strip(layer.context?.microCompaction) }),
+        microCompaction: microCompaction(resolved.context.microCompaction, layer.context?.microCompaction),
       }),
       tool: Object.freeze({
         ...resolved.tool,
@@ -463,7 +463,12 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...(layer.memory?.limits === undefined ? {} : { limits: Object.freeze({ ...resolved.memory.limits, ...strip(layer.memory.limits) }) }),
       }),
       workspace: Object.freeze({ ...resolved.workspace, ...strip(layer.workspace) }),
-      model: Object.freeze({ ...resolved.model, ...strip(layer.model), images: Object.freeze({ ...resolved.model.images, ...strip(layer.model?.images) }) }),
+      model: Object.freeze({
+        ...resolved.model,
+        ...strip(layer.model),
+        ...(layer.model?.includeUsage === undefined ? {} : { includeUsage: optionalBoolean(layer.model.includeUsage, "model.includeUsage") }),
+        images: Object.freeze({ ...resolved.model.images, ...strip(layer.model?.images) }),
+      }),
     });
   }
   if (resolved.tool.askUserReferenceKinds !== undefined && !(resolved.tool.askUserQuestionTypes ?? []).includes("reference")) {
@@ -558,6 +563,27 @@ function memoryMaxRevisions(value: unknown): number {
 function inputOriginalLimit(value: number): number {
   if (!Number.isSafeInteger(value) || value < 1) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "session.maxInputOriginalChars must be a positive safe integer.");
   return value;
+}
+
+function optionalBoolean(value: unknown, name: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "boolean") throw createPrologueError("RUNTIME_OPTIONS_INVALID", `${name} must be a boolean.`);
+  return value;
+}
+
+function microCompaction(base: MicroCompactionLimits, layer: Partial<MicroCompactionLimits> | undefined): MicroCompactionLimits {
+  if (layer === undefined) return base;
+  const next = { ...base, ...strip(layer) };
+  const stepTurns = next.stepTurns ?? 1;
+  if (!Number.isSafeInteger(next.keepRecentTurns) || next.keepRecentTurns < 0 ||
+      !Number.isSafeInteger(next.minBytes) || next.minBytes < 0 ||
+      !Number.isSafeInteger(stepTurns) || stepTurns < 1) {
+    throw createPrologueError(
+      "RUNTIME_OPTIONS_INVALID",
+      "context.microCompaction requires non-negative safe integers for keepRecentTurns/minBytes and a positive safe integer for stepTurns.",
+    );
+  }
+  return Object.freeze(next);
 }
 
 /** Resolve session-level model parameter defaults for a protocol without failing unrelated protocols on opt-in `includeUsage`. */

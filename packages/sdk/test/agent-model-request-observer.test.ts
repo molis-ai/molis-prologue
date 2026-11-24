@@ -289,4 +289,150 @@ describe("App 看得到一次 Agent 运行发给模型的每一次请求", () =>
       await runtime.shutdown();
     }
   });
+
+  it("取消与中途断网时的时延与状态码语义：首帧前取消有 durationMs 无 ttftMs/httpStatus；首帧后取消与中途断网保留 ttftMs、durationMs 与 httpStatus=200", async () => {
+    // 1) 首帧前取消：推进虚拟钟 60ms 后取消 → durationMs=60、无 ttftMs、无 httpStatus。
+    {
+      const seen: ModelRequestObserved[] = [];
+      const base = createMemoryHost({ script: { frames: [], hang: true } });
+      let dispatched!: () => void;
+      const onDispatched = new Promise<void>((resolve) => { dispatched = resolve; });
+      const host = {
+        ...base,
+        executeModelNetwork: (req: Parameters<typeof base.executeModelNetwork>[0]) => {
+          dispatched();
+          return base.executeModelNetwork(req);
+        },
+      };
+      const runtime = await createRuntime({
+        app: { appId: "observer.cancel.pre", appVersion: "1.0.0" },
+        host,
+        preset: "local-agent",
+        network: { model: true },
+        onModelRequest: (req) => { seen.push(req); },
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+        const root = await runtime.workspace.authorize({ path: "/project" });
+        const { run } = await runtime.startAgentRun({
+          session: await runtime.sessions.create(),
+          rootRef: root.ref,
+          start: { protocol: "openai-compatible", endpoint: ENDPOINT, model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "hi" }] },
+          agent: { idempotencyKey: "cancel-before-frame", mode: "plan", toolNames: ["read"] },
+        });
+        const ended = terminal(run);
+        await onDispatched;
+        base.clock.advance(60);
+        await run.cancel();
+        expect((await ended).type).toBe("cancelled");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(seen).toHaveLength(1);
+        expect(seen[0]!.status).not.toBe("response-observed");
+        expect(seen[0]!.durationMs).toBe(60);
+        expect(seen[0]!.ttftMs).toBeUndefined();
+        expect(seen[0]!.httpStatus).toBeUndefined();
+      } finally {
+        await runtime.shutdown();
+      }
+    }
+
+    // 2) 首帧后取消：t+35ms 收到首帧、t+75ms 取消 → status=response-observed, httpStatus=200, ttftMs=35, durationMs=75。
+    {
+      const seen: ModelRequestObserved[] = [];
+      const base = createMemoryHost({});
+      let firstFrameSent!: () => void;
+      let cancelStream: (() => void) | undefined;
+      const waitFrame = new Promise<void>((resolve) => { firstFrameSent = resolve; });
+      const host = {
+        ...base,
+        executeModelNetwork: (req: Parameters<typeof base.executeModelNetwork>[0]) =>
+          new Promise<"completed" | "cancelled">((resolve) => {
+            cancelStream = () => resolve("cancelled");
+            base.clock.advance(35);
+            req.onFrame('data: {"choices":[{"delta":{"content":"partial"}}]}\n');
+            firstFrameSent();
+          }),
+        cancelModelNetwork: async (handle: Parameters<typeof base.cancelModelNetwork>[0]) => {
+          cancelStream?.();
+          return base.cancelModelNetwork(handle);
+        },
+      };
+      const runtime = await createRuntime({
+        app: { appId: "observer.cancel.post", appVersion: "1.0.0" },
+        host,
+        preset: "local-agent",
+        network: { model: true },
+        onModelRequest: (req) => { seen.push(req); },
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+        const root = await runtime.workspace.authorize({ path: "/project" });
+        const { run } = await runtime.startAgentRun({
+          session: await runtime.sessions.create(),
+          rootRef: root.ref,
+          start: { protocol: "openai-compatible", endpoint: ENDPOINT, model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "hi" }] },
+          agent: { idempotencyKey: "cancel-after-frame", mode: "plan", toolNames: ["read"] },
+        });
+        const ended = terminal(run);
+        await waitFrame;
+        base.clock.advance(40);
+        await run.cancel();
+        expect((await ended).type).toBe("cancelled");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(seen).toHaveLength(1);
+        expect(seen[0]!.status).toBe("response-observed");
+        expect(seen[0]!.httpStatus).toBe(200);
+        expect(seen[0]!.ttftMs).toBe(35);
+        expect(seen[0]!.durationMs).toBe(75);
+      } finally {
+        await runtime.shutdown();
+      }
+    }
+
+    // 3) 首帧后中途断网（无 HTTP status 的 MODEL_NETWORK_FAILED）：仍记录 httpStatus=200、ttftMs=25、durationMs=55、status=response-observed。
+    {
+      const seen: ModelRequestObserved[] = [];
+      const base = createMemoryHost({});
+      const host = {
+        ...base,
+        executeModelNetwork: async (req: Parameters<typeof base.executeModelNetwork>[0]) => {
+          base.clock.advance(25);
+          req.onFrame('data: {"choices":[{"delta":{"content":"half"}}]}\n');
+          base.clock.advance(30);
+          throw Object.assign(new Error("connection reset mid-stream"), {
+            name: "PrologueError",
+            code: "MODEL_NETWORK_FAILED",
+            dispatched: true,
+            retryable: false,
+          });
+        },
+      };
+      const runtime = await createRuntime({
+        app: { appId: "observer.midstream.drop", appVersion: "1.0.0" },
+        host,
+        preset: "local-agent",
+        network: { model: true },
+        defaults: { retry: { maxAttempts: 1, baseDelayMs: 1, maxDelayMs: 2 } },
+        onModelRequest: (req) => { seen.push(req); },
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+        const root = await runtime.workspace.authorize({ path: "/project" });
+        const { run } = await runtime.startAgentRun({
+          session: await runtime.sessions.create(),
+          rootRef: root.ref,
+          start: { protocol: "openai-compatible", endpoint: ENDPOINT, model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "hi" }] },
+          agent: { idempotencyKey: "midstream-drop", mode: "plan", toolNames: ["read"] },
+        });
+        expect((await terminal(run)).type).toBe("failed");
+        expect(seen).toHaveLength(1);
+        expect(seen[0]!.status).toBe("response-observed");
+        expect(seen[0]!.httpStatus).toBe(200);
+        expect(seen[0]!.ttftMs).toBe(25);
+        expect(seen[0]!.durationMs).toBe(55);
+      } finally {
+        await runtime.shutdown();
+      }
+    }
+  });
 });

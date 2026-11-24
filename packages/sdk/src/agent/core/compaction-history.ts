@@ -104,10 +104,12 @@ function toolOrigin(name: string, callId: string): string | undefined {
  */
 export function openingToHistory(
   opening: readonly AgentOpeningMessage[],
+  options?: { readonly assignAnchor?: boolean },
 ): AgentHistoryRecord[] {
+  const assignAnchor = options?.assignAnchor !== false;
   const hasExplicitAnchor = opening.some((message) => message.attachHere === true);
   let fallbackAnchor = -1;
-  if (!hasExplicitAnchor) {
+  if (assignAnchor && !hasExplicitAnchor) {
     for (let i = opening.length - 1; i >= 0; i -= 1) {
       const message = opening[i]!;
       const source: ContextCompactionSource =
@@ -189,6 +191,7 @@ function toWireMessage(
         ...(record.source === undefined ? {} : { source: record.source }),
         ...(record.origin === undefined ? {} : { origin: record.origin }),
       }),
+      ...(record.attachHere === true ? { attachHere: true as const } : {}),
     };
   }
   return {

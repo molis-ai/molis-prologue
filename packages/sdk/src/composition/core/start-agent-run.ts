@@ -23,7 +23,7 @@ import type { FrozenCharacter } from "../../character/core/index.js";
 import type { SourceRegistry } from "../../source/core/index.js";
 import { historyFromTurns } from "../../context/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
-import { type ExactRef, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
+import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
 import { freezeStart, offersAcknowledgement } from "../../agent/core/index.js";
 import { assembleAgentContext, packToRecipeAndOpening, withRunOpening } from "../../agent/core/index.js";
@@ -492,7 +492,7 @@ async function startAgentRunHere(
             text:
               parameters === undefined
                 ? `${summary}\nThis skill takes no parameters; omit parameters or pass an empty object.`
-                : `${summary}\nparameters: ${JSON.stringify(parameters)}`,
+                : `${summary}\nparameters: ${stableStringify(parameters)}`,
           };
         })
     : [];
@@ -576,9 +576,8 @@ async function startAgentRunHere(
   /*
    * 循环每一轮现取的那份配方。
    *
-   * 开跑时是上面这一包；接管换了角色之后，那一步会重打一包放到
-   * 这里，下一轮自然拿到新的人格。**指纹跟着包一起换**——提示
-   * 缓存按它判前缀变没变。
+   * 开跑时是上面这一包；接管换了角色之后，那一步会重打一包放到这里，下一轮自然拿到新的人格。
+   * `fingerprint` 是完整 `ContextPack` 指纹（供自定义 `agent-loop` 槽消费）；内置循环另算 Static `system` 缓存前缀。
    */
   runCells.currentPrompt = {
     messages: opened.recipe,

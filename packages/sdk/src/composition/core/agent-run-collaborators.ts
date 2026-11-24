@@ -369,8 +369,16 @@ function acceptedSteerPrompt(steerId: string, input: SteerInput, atMs: number): 
 function childPackDeps(
   sharing: ReturnType<typeof childPackSharing>,
   rootRef: ExactRef<"authorized-root"> | undefined,
-): { readonly bindChildPack: (childSessionId: string) => void; readonly appTools?: readonly string[]; readonly rootRef?: ExactRef<"authorized-root"> } {
-  return rootRef === undefined ? { bindChildPack: sharing.bind, appTools: sharing.tools() } : { bindChildPack: sharing.bind, rootRef };
+): {
+  readonly bindChildPack: (childSessionId: string) => void;
+  readonly appTools?: readonly string[];
+  readonly appToolEffects?: ReadonlyMap<string, string>;
+  readonly rootRef?: ExactRef<"authorized-root">;
+} {
+  const appToolEffects = sharing.toolEffects();
+  return rootRef === undefined
+    ? { bindChildPack: sharing.bind, appTools: sharing.tools(), appToolEffects }
+    : { bindChildPack: sharing.bind, rootRef, appToolEffects };
 }
 
 function childPackSharing(
@@ -380,7 +388,11 @@ function childPackSharing(
   /** The binding frozen when this Run was admitted; used instead of the live map, which a mid-run `sessions.open` replaces. */
   frozen?: SessionPackBinding,
   frozenDynamic?: readonly import("../../tool/core/index.js").DynamicTool[],
-): { readonly bind: (childSessionId: string) => void; readonly tools: () => readonly string[] } {
+): {
+  readonly bind: (childSessionId: string) => void;
+  readonly tools: () => readonly string[];
+  readonly toolEffects: () => ReadonlyMap<string, string>;
+} {
   const held = () => frozen ?? sessionPacks.get(parentSessionId);
   const heldDynamic = () => frozenDynamic ?? sessionDynamicTools.get(parentSessionId) ?? [];
   return {
@@ -394,5 +406,11 @@ function childPackSharing(
       ...(held()?.pack.tools.map((tool) => tool.registration.name) ?? []),
       ...heldDynamic().map((tool) => tool.registration.name),
     ],
+    toolEffects: () => {
+      const effects = new Map<string, string>();
+      for (const tool of held()?.pack.tools ?? []) effects.set(tool.registration.name, tool.registration.effectKind);
+      for (const tool of heldDynamic()) effects.set(tool.registration.name, tool.registration.effectKind);
+      return effects;
+    },
   };
 }

@@ -60,6 +60,7 @@ interface PreparedCall {
   /** Held only until the request's outcome is reported; then dropped, so a long run does not keep every body. */
   request?: ObservedRequest | undefined;
   startedAtMs?: number;
+  firstTokenAtMs?: number;
   firstTokenPromise?: Promise<number | undefined>;
   ttftMs?: number;
   durationMs?: number;
@@ -101,12 +102,17 @@ function reportRequest(call: PreparedCall, status: CallStatus, input: {
   if (call.request === undefined || input.observe === undefined || input.run === undefined) return;
   const { request } = call;
   call.request = undefined;
+  const ttftMs =
+    call.ttftMs ??
+    (call.startedAtMs !== undefined && call.firstTokenAtMs !== undefined
+      ? Math.max(0, call.firstTokenAtMs - call.startedAtMs)
+      : undefined);
   try {
     input.observe(Object.freeze({
       runId: input.run.runId, sessionId: input.run.sessionId, callId: call.handle.id, endpoint: request.endpoint,
       ...(request.target === undefined ? {} : { protocol: request.target.protocol, model: request.target.model }),
       body: request.body, attachments: request.attachments, status,
-      ...(call.ttftMs === undefined ? {} : { ttftMs: call.ttftMs }),
+      ...(ttftMs === undefined ? {} : { ttftMs }),
       ...(call.durationMs === undefined ? {} : { durationMs: call.durationMs }),
       ...(call.httpStatus === undefined ? {} : { httpStatus: call.httpStatus }),
       ...(request.observation === undefined ? {} : {
@@ -118,16 +124,32 @@ function reportRequest(call: PreparedCall, status: CallStatus, input: {
   } catch { /* the observer's failure is the App's; the run goes on */ }
 }
 
-function noteFirstResponse(call: PreparedCall, now: () => Promise<ClockReading>): void {
+function noteFirstResponse(call: PreparedCall, now: () => Promise<ClockReading>, defaultOkStatus: boolean): void {
   call.observed = true;
+  if (defaultOkStatus && call.httpStatus === undefined) call.httpStatus = 200;
   if (call.request !== undefined && call.firstTokenPromise === undefined) {
-    call.firstTokenPromise = now().then((reading) => reading.monotonicMs, () => undefined);
+    try {
+      call.firstTokenPromise = now().then(
+        (reading) => {
+          call.firstTokenAtMs = reading.monotonicMs;
+          return reading.monotonicMs;
+        },
+        () => undefined,
+      );
+    } catch {
+      call.firstTokenPromise = Promise.resolve(undefined);
+    }
   }
 }
 
 async function finishTiming(call: PreparedCall, now: () => Promise<ClockReading>): Promise<void> {
   if (call.request === undefined || call.startedAtMs === undefined) return;
-  const endedAtMs = (await now().catch(() => undefined))?.monotonicMs;
+  let endedAtMs: number | undefined;
+  try {
+    endedAtMs = (await now()).monotonicMs;
+  } catch {
+    endedAtMs = undefined;
+  }
   const firstAtMs = call.firstTokenPromise === undefined ? undefined : await call.firstTokenPromise;
   if (endedAtMs !== undefined) call.durationMs = Math.max(0, endedAtMs - call.startedAtMs);
   if (firstAtMs !== undefined) call.ttftMs = Math.max(0, firstAtMs - call.startedAtMs);
@@ -204,7 +226,11 @@ export function createAgentNetworkBoundary(input: {
         await assertOpen();
         assertActive();
         call.started = true;
-        if (call.request !== undefined) call.startedAtMs = (await input.now()).monotonicMs;
+        if (call.request !== undefined) {
+          call.startedAtMs = (await input.now()).monotonicMs;
+          assertActive();
+        }
+        const defaultOkOnData = request.onResponse === undefined;
         const outcome = await input.host.executeModelNetwork({
           ...request,
           ...(call.memory === undefined && input.assertCurrent === undefined ? {} : { beforeDispatch: async () => {
@@ -223,9 +249,9 @@ export function createAgentNetworkBoundary(input: {
               assertActive();
             };
           } }),
-          onFrame: (frame) => { if (!closed) { noteFirstResponse(call, input.now); request.onFrame(frame); } },
-          ...(request.onResponse === undefined ? {} : { onResponse: (info) => { if (!closed) { call.httpStatus = info.status; noteFirstResponse(call, input.now); request.onResponse?.(info); } } }),
-          ...(request.onBytes === undefined ? {} : { onBytes: (bytes) => { if (!closed) { noteFirstResponse(call, input.now); request.onBytes?.(bytes); } } }),
+          onFrame: (frame) => { if (!closed) { noteFirstResponse(call, input.now, defaultOkOnData); request.onFrame(frame); } },
+          ...(request.onResponse === undefined ? {} : { onResponse: (info) => { if (!closed) { call.httpStatus = info.status; noteFirstResponse(call, input.now, false); request.onResponse?.(info); } } }),
+          ...(request.onBytes === undefined ? {} : { onBytes: (bytes) => { if (!closed) { noteFirstResponse(call, input.now, defaultOkOnData); request.onBytes?.(bytes); } } }),
         });
         if (outcome === "completed") { call.observed = true; if (call.httpStatus === undefined) call.httpStatus = 200; }
         return outcome;
@@ -250,9 +276,21 @@ export function createAgentNetworkBoundary(input: {
       closed = true;
       input.memory?.admission.close();
       for (const call of handles.values()) {
-        settle(call);
         // Cancellation cannot hold the terminal state open. Unknown is not unused.
         void input.host.cancelModelNetwork(call.handle).catch(() => undefined);
+        if (call.settled) continue;
+        call.settled = true;
+        const status: CallStatus = call.observed
+          ? "response-observed"
+          : !call.started
+            ? "not-dispatched"
+            : "dispatched-or-unknown";
+        reportMemory(call, status, input);
+        if (call.request !== undefined && call.started && call.durationMs === undefined && call.startedAtMs !== undefined) {
+          void finishTiming(call, input.now).finally(() => reportRequest(call, status, input));
+        } else {
+          reportRequest(call, status, input);
+        }
       }
     },
   };

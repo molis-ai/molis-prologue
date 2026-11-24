@@ -12,8 +12,8 @@ import type { ModelMessage } from "../../model/core/index.js";
 export interface CacheSafeForkInput {
   /** Parent's frozen Static `system` texts (shared verbatim across sibling forks). */
   readonly staticSystem: readonly string[];
-  /** Optional shared conversation prefix messages before the fork diverges. */
-  readonly sharedPrefix?: readonly ModelMessage[];
+  /** Optional shared user conversation prefix messages before the fork diverges (pass system instructions via `staticSystem`/`dynamicNotes` and prior assistant turns via Session `history: "session"`). */
+  readonly sharedPrefix?: readonly { readonly role: "user"; readonly text: string }[];
   /** Fork-specific directives placed in the Dynamic `system` zone (never mutates Static cache prefix). */
   readonly dynamicNotes?: readonly string[];
   /** Fork-specific user task appended at the tail. */
@@ -34,7 +34,7 @@ export interface CacheSafeForkPlan {
   readonly mode: "plan";
   readonly sandbox: "read-only";
   readonly network: { readonly model: true; readonly web: false };
-  /** Stable FNV-1a hash of `[staticSystem, toolNames]` — identical across sibling forks. */
+  /** Stable FNV-1a hash of `[staticSystem, sharedPrefix, toolNames]` — identical across sibling forks. */
   readonly staticPrefixHash: string;
 }
 
@@ -77,19 +77,24 @@ export function prepareCacheSafeFork(input: CacheSafeForkInput): CacheSafeForkPl
     }
   }
   const toolNames = Object.freeze([...uniqueNames].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+  const sharedPrefix = (input.sharedPrefix ?? []).map((message): ModelMessage => {
+    if (message === null || typeof message !== "object" || message.role !== "user" || typeof message.text !== "string") {
+      throw createPrologueError(
+        "AGENT_START_INVALID",
+        'Cache-safe fork sharedPrefix entries must have role "user" and string text; pass system instructions via staticSystem/dynamicNotes and prior assistant turns via Session history.',
+      );
+    }
+    return Object.freeze({ role: "user" as const, text: message.text });
+  });
   const messages: ModelMessage[] = [
     ...input.staticSystem.map((text): ModelMessage => Object.freeze({ role: "system", zone: "static", text })),
     ...(input.dynamicNotes ?? []).map((text): ModelMessage => Object.freeze({ role: "system", zone: "dynamic", text })),
-    ...(input.sharedPrefix ?? []).map((message): ModelMessage =>
-      Object.freeze({
-        role: message.role,
-        text: message.text,
-        ...(message.zone === undefined ? {} : { zone: message.zone }),
-      }),
-    ),
+    ...sharedPrefix,
     Object.freeze({ role: "user" as const, text: input.instruction }),
   ];
-  const staticPrefixHash = fingerprintText(stableStringify([input.staticSystem, toolNames]));
+  const staticPrefixHash = fingerprintText(
+    stableStringify([input.staticSystem, sharedPrefix.map((message) => message.text), toolNames]),
+  );
   return Object.freeze({
     messages: Object.freeze(messages),
     toolNames,
