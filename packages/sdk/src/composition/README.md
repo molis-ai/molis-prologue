@@ -114,4 +114,10 @@ App-tools 模式允许 `board-wait`，仅接 App 登记的只读外部检查器�
 
 `Runtime.subagents.continue` 的返回值包含该次新 Run 已冻结的 `policy`，与 `startAgentRun` 相同；消费 App 用此原引用标记审批来源，并可经 `loadPolicySnapshot(policy.ref.id)` 读回。它不改变权限，也不采用父 Run 的策略。
 
-子开场保留唯一 user 委派原文；SDK 板操作协议独立 system，不混入模型生成的标题。Context 将 system 作为 developer 必需项，Run 开场和出网同取 prompt-submit 后输入；显式续聊不重放旧 system 协议。见[子输入合同](../../../../docs/slices/subagent-user-input.md#子开场的委派与执行协议分开2026-11-17实施中)。
+子开场保留唯一 user 委派原文；SDK 板操作协议独立 system（子代理 `heldStepNote` 落入 Dynamic `system` 区），不混入模型生成的标题。Context 将 system 作为 developer 必需项，Run 开场和出网同取 prompt-submit 后输入；显式续聊（`history: "session"`）从历史中不重放旧 Run 的 system 协议、Session 账仍只记录本轮新 `user`，但保留本轮调用方传入的 Static/Dynamic `system` 进入 `packContext` 以维持跨轮 KV-Cache 前缀一致。见[子输入合同](../../../../docs/slices/subagent-user-input.md#子开场的委派与执行协议分开2026-11-17实施中)。
+
+## 窗口 A/B 装配边界（`dynamicInstructions`、`includeUsage` 与 `cacheSafeFork`）
+
+- **全模式 `dynamicInstructions`**：`context.dynamicInstructions` 在带授权根、`workspace: "none"` 与 `workspace: "app"` 三种运行模式下统一进入 Dynamic `system` 区（保留 `trust: "instruction"`）。
+- **按目标协议解析 `config.model.includeUsage`**：单次 Run 通过 `modelDefaultsFor` 按协议能力下发；Agent 循环在每次目标请求前按当前命中的 target 协议判定，支持跨协议 fallback 与中途 `switchModel` 而不误发或漏发。
+- **`cacheSafeFork` 跨续跑硬锁定**：以 `cacheSafeFork: true` 派出的只读子代理会持久化锁定标记，`Runtime.subagents.continue` 继续该子代理时强制保持 `mode: "plan"`、`sandbox: "read-only"`、`network.web: false` 与原只读工具上界，不得在续跑中提权放宽。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

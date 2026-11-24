@@ -169,7 +169,7 @@ function streamBufferExceededError(): PrologueError {
   return createPrologueError("MODEL_RESPONSE_INVALID", "The model stream exceeded the maximum SSE buffer size.");
 }
 
-export function anthropicTerminalEvent(lastStop: StopReason | undefined): ModelEvent {
+function anthropicTerminalEvent(lastStop: StopReason | undefined): ModelEvent {
   if (lastStop === "refusal" || lastStop === "content-filter") {
     return {
       type: "failed",
@@ -506,19 +506,12 @@ function deltaText(parsed: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * 与 `isUnparseableToolJson` 及 OpenAI 兼容解析器对齐：先经 `repairArguments`
+ * 修复围栏、尾随逗号或二次字符串包裹，修不动才退回 `{}` 交工具层按 schema 报缺参。
+ */
 function parseArgs(raw: string): Record<string, unknown> {
-  if (raw.trim().length < 1) {
-    return {};
-  }
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    return {};
-  }
-  return {};
+  return repairArguments(raw) ?? {};
 }
 
 function isError(parsed: unknown): boolean {

@@ -242,7 +242,8 @@ function replayPublishedUnderPrivacy(
 /**
  * Single-shot Run prompt-cache fingerprint matching the Agent loop's Two-Zone contract:
  * when Static `system` messages are present, the cached prefix is keyed on them (ignoring
- * Dynamic `system` notes and trailing user turns); otherwise hashes non-dynamic messages.
+ * Dynamic `system` notes and trailing user turns); otherwise hashes all messages including
+ * dynamic-only `system` blocks so changing them invalidates the single-shot cache prefix.
  */
 export function singleShotCacheFingerprint(start: StartRunInput): string {
   const staticSystem = start.messages
@@ -251,9 +252,7 @@ export function singleShotCacheFingerprint(start: StartRunInput): string {
   const basis =
     staticSystem.length > 0
       ? staticSystem
-      : start.messages
-          .filter((message) => message.zone !== "dynamic")
-          .map((message) => [message.role, message.text]);
+      : start.messages.map((message) => [message.role, message.zone ?? "static", message.text]);
   return fingerprintText(stableStringify([start.protocol, start.endpoint, start.model, basis]));
 }
 

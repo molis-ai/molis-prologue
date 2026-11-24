@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type ModelRequestObserved, type ModelRequestObserver, type Run } from "../src/index.js";
+import { createAgentNetworkBoundary } from "../src/agent/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const read = { frames: [
@@ -434,5 +435,69 @@ describe("App 看得到一次 Agent 运行发给模型的每一次请求", () =>
         await runtime.shutdown();
       }
     }
+  });
+
+  it("executeModelNetwork 在 await now() 期间触发 close() 时状态为 not-dispatched 且绝不调用 host.executeModelNetwork", async () => {
+    const seen: ModelRequestObserved[] = [];
+    const base = createMemoryHost({ network: { model: true } });
+    await base.handshake({ app: { appId: "observer.race", appVersion: "1.0.0" } });
+    const cred = await base.writeCredential({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+    let executeCalls = 0;
+    let enteredClock!: () => void;
+    let releaseClock!: () => void;
+    const clockEntered = new Promise<void>((resolve) => { enteredClock = resolve; });
+    const clockBarrier = new Promise<void>((resolve) => { releaseClock = resolve; });
+    let holdNextClock = false;
+
+    const boundary = createAgentNetworkBoundary({
+      host: {
+        prepareModelNetwork: (req) => base.prepareModelNetwork(req),
+        executeModelNetwork: (req) => {
+          executeCalls += 1;
+          return base.executeModelNetwork(req);
+        },
+        cancelModelNetwork: (handle) => base.cancelModelNetwork(handle),
+        inspectModelNetwork: (handle) => base.inspectModelNetwork(handle),
+      },
+      now: async () => {
+        if (holdNextClock) {
+          holdNextClock = false;
+          enteredClock();
+          await clockBarrier;
+        }
+        return base.readClock();
+      },
+      deadlineMs: undefined,
+      observe: (req) => { seen.push(req); },
+      run: { runId: "run-race", sessionId: "sess-race" },
+    });
+
+    const handle = await boundary.port.prepareModelNetwork(
+      {
+        channel: "model",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        credentialRef: cred.ref,
+        authScheme: "bearer",
+        timeoutMs: 5_000,
+        body: new TextEncoder().encode("{}"),
+      },
+      { messages: [], target: { protocol: "openai-compatible", model: "m" } },
+    );
+
+    holdNextClock = true;
+    const execution = boundary.port.executeModelNetwork({
+      handle,
+      onFrame: () => {},
+    }).catch((error: unknown) => error);
+
+    await clockEntered;
+    boundary.close();
+    releaseClock();
+
+    const err = await execution;
+    expect(err).toMatchObject({ code: "AGENT_CONTROL_INVALID" });
+    expect(executeCalls).toBe(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.status).toBe("not-dispatched");
   });
 });

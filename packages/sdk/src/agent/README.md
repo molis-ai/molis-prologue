@@ -120,3 +120,9 @@ App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds 
 ## 可寻址 Memory 的压缩保留
 
 `agent.memory.addressable` 为按 Run 冻结的 App 选择，默认 false。已验证的可寻址单源 Memory entry 保持不可信 context-data / preserve=false，但在 string / excerpts 压缩中保留原块，不进入摘要器任何输入分区；不新增 history 状态。refresh / retire 优先，失效整块退出，最终发送前门与失败/取消原子性不变。原 Memory 额度不退款，保留块每次继续占窗口；不足明确失败。用户是否启用归 App 界面，compactor 仍可换，身份同源与授权门不可配。见 [C1 短合同](../../../../docs/slices/memory-strategy.md#memory-v0-c1可寻址-canonical-context2026-11-04本地增量)。
+
+## KV-Cache、Two-Zone `system` 与请求观测（窗口 A/B）
+
+- **Two-Zone 缓存指纹与 `visibleTokens`**：内置循环的缓存指纹基于目标身份、Static `system` 前缀哈希（`prefixHash`）、工具面哈希（`toolsFingerprint`）、`compactionEpoch` 与阶梯微压缩切点（`microCompactionCutKey`），不含逐轮递增的 `history.length` 与 Dynamic `system`；`visibleTokens` 按微压缩后的 `sentHistory` 计量而非原始未压历史。
+- **动态指令、附件锚点与静态工具面**：`AgentContextOptions.dynamicInstructions` 将易变指令放进 Dynamic `system` 区并保持 `trust: "instruction"`，运行期非法的 `ModelMessage.zone` 直接由 `contextItem` 拒绝；开场原始 `user` 任务标记 `attachHere: true`（含全量压缩后保留任务），使 `start.attachments` 不漂移至后续数据块、`tool_result` 或 steer；`acknowledge-inputs` 的目标 schema 静态包含 `todo`，不随 `hasTodos()` 轮中翻转；`recipe.defaultIncludeUsage` 在每轮按实际命中 target 的协议能力决定是否下发 `includeUsage`。
+- **请求观测边界**：`ModelRequestObserved` 在结算时提供脱敏标量观测字段（`ttftMs`、`durationMs`、`httpStatus`、`prefixHash`、`toolsHash`、`promptIncludesCache`）；若在 `executeModelNetwork` 尚未真正调用 `host.executeModelNetwork` 前（如读取时钟等待期间）关闭边界，状态准确报 `not-dispatched` 而非 `dispatched-or-unknown`。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

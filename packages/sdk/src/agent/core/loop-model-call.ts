@@ -27,7 +27,7 @@ import {
   type RetrySignal,
   type ToolCall,
 } from "../../model/core/index.js";
-import { isContextOverflow, microCompactObservations, type MemoryMessageProjection } from "../../context/core/index.js";
+import { isContextOverflow, type MemoryMessageProjection } from "../../context/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import { isToolCallable } from "./start-input.js";
 import {
@@ -35,7 +35,7 @@ import {
   historyToRequest,
   type AgentHistoryRecord,
 } from "./compaction-history.js";
-import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
+import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 import type { ModelRequestObservationContext } from "./loop-contract.js";
 
 import { refreshMemoryHistory } from "./loop-boundary.js";
@@ -107,7 +107,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
         let fits = false;
         if (input.guards.continueWhenCompactionFails === true) {
           try {
-            const visible = input.guards.microCompaction === undefined ? history : microCompactObservations(history, input.guards.microCompaction);
+            const visible = sentHistoryOf(history, input.guards.microCompaction);
             assertWindowFits({ prefix: prefix(), history: visible, windowTokens, tools: input.recipe.toolSpecs(), counter: input.guards.tokenCounter });
             fits = true;
           } catch { /* 放不下：照旧失败 */ }
@@ -126,7 +126,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
     }
     assertWindowFits({
       prefix: prefix(),
-      history: input.guards.microCompaction === undefined ? history : microCompactObservations(history, input.guards.microCompaction),
+      history: sentHistoryOf(history, input.guards.microCompaction),
       windowTokens,
       tools: input.recipe.toolSpecs(),
       counter: input.guards.tokenCounter,
@@ -355,10 +355,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
   } = scope;
   const parserEmit = createParserEmit(scope, turnState);
   // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
-  const sentHistory =
-    input.guards.microCompaction === undefined
-      ? history
-      : microCompactObservations(history, input.guards.microCompaction);
+  const sentHistory = sentHistoryOf(history, input.guards.microCompaction);
   /** 这一步窗口图的占位串。只服务这一次模型调用，不写进历史。 */
   const windowPlaceholders = new Map<string, string>();
   let windowSubstitutions: BoundAttachments["substitutions"] = [];

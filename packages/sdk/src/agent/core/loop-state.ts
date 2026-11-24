@@ -11,6 +11,7 @@ import { createPrologueError, type ClockReading } from "../../kernel/core/index.
 import type { ModelNetworkHandle } from "../../host/core/index.js";
 import type {
   ModelEvent,
+  ModelMessage,
   ModelTarget,
   StopReason,
   ToolCall,
@@ -238,11 +239,11 @@ function initialLoopState(input: AgentLoopInput): LoopState {
   };
 }
 
-function toPrefixWire(messages: readonly { readonly role: "system" | "user" | "assistant"; readonly text: string; readonly zone?: "static" | "dynamic" }[]): readonly WireMessage[] {
+function toPrefixWire(messages: readonly ModelMessage[]): readonly WireMessage[] {
   return messages.map((message) => ({ kind: "text" as const, role: message.role, text: message.text, ...(message.zone === undefined ? {} : { zone: message.zone }) }));
 }
 
-function sentHistoryOf(history: readonly AgentHistoryRecord[], limits: MicroCompactionLimits | undefined): readonly AgentHistoryRecord[] {
+export function sentHistoryOf(history: readonly AgentHistoryRecord[], limits: MicroCompactionLimits | undefined): readonly AgentHistoryRecord[] {
   return limits === undefined ? history : microCompactObservations(history, limits);
 }
 

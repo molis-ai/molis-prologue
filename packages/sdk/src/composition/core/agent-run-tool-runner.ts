@@ -38,7 +38,7 @@ export function wireToolRunner(
     | "resources"
     | "effects"
     | "workspace"
-    | "systemTools" | "selectAdapter"
+    | "systemTools"
     | "speaks"
     | "runtimeToolRunner"
     | "mcp"

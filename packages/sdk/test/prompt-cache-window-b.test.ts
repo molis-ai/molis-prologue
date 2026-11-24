@@ -14,7 +14,7 @@ import {
 import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-compatible.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { childEnvelope } from "../src/composition/core/subagent-dispatch-parts.js";
-import { freezeStart } from "../src/agent/core/index.js";
+import { assembleAgentContext, freezeStart } from "../src/agent/core/index.js";
 import { historyToWire, toolResultRecord } from "../src/agent/core/compaction-history.js";
 import { microCompactObservations } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
@@ -167,6 +167,7 @@ describe("Two-Zone system（Static 缓存区 + Dynamic 非缓存区，同保留 
           credentialRef: cred.ref,
           promptCache: "best-effort",
           messages: [
+            { role: "system", text: "STATIC-APP-RULES" },
             { role: "system", zone: "dynamic", text: "DYNAMIC-MSG-V2" },
             { role: "user", text: "Turn 2" },
           ],
@@ -180,17 +181,49 @@ describe("Two-Zone system（Static 缓存区 + Dynamic 非缓存区，同保留 
       const b1 = JSON.parse(probe.bodies![0]!) as { system: Array<{ text: string; cache_control?: unknown }> };
       const b2 = JSON.parse(probe.bodies![1]!) as { system: Array<{ text: string; cache_control?: unknown }> };
       expect(b1.system).toHaveLength(2);
+      expect(b1.system[0]!.text).toContain("STATIC-APP-RULES");
       expect(b1.system[0]!.cache_control).toEqual({ type: "ephemeral" });
       expect(b1.system[1]!.text).toBe("DYNAMIC-STATE-V1");
       expect(b1.system[1]!.cache_control).toBeUndefined();
-      // 第二轮 history: "session" 保留动态区（不含 cache_control），且动态区内容按新轮次更新。
+      // 第二轮 history: "session" 保留 Static system 与动态区：Static 缓存块与 prefixHash 字节一致，动态区按新轮次更新且不挂 cache_control。
+      expect(b2.system).toHaveLength(2);
+      expect(b2.system[0]).toEqual(b1.system[0]);
+      expect(b2.system[0]!.text).toContain("STATIC-APP-RULES");
       expect(b2.system[1]!.text).toContain("DYNAMIC-STATE-V2");
       expect(b2.system[1]!.text).toContain("DYNAMIC-MSG-V2");
       expect(b2.system[1]!.cache_control).toBeUndefined();
       expect(observed).toHaveLength(2);
+      expect(observed[1]!.prefixHash).toBe(observed[0]!.prefixHash);
+      // Session 账本在 history: "session" 下仍只记录本轮新 user，不把静态/动态 system 写进会话账。
+      const r2Prompts = (await session.replay(r2.run.ref)).filter(
+        (event): event is Extract<ModelEvent, { type: "prompt" }> => event.type === "prompt",
+      );
+      expect(r2Prompts.map((event) => ({ role: event.role, text: event.text }))).toEqual([
+        { role: "user", text: "Turn 2" },
+      ]);
     } finally {
       await runtime.shutdown();
     }
+  });
+
+  it("运行期非法 system zone 不静默退回 static，由 contextItem 直接报 CONTEXT_SOURCE_MISSING", async () => {
+    let code: string | undefined;
+    try {
+      await assembleAgentContext({
+        workspace: "none",
+        messages: [
+          { role: "system", zone: "bogus" as "static", text: "BAD-ZONE" },
+          { role: "user", text: "hi" },
+        ],
+        options: {},
+        config: { ignored: [], instructionNames: [], maxInstructionChars: 32_768 },
+        rootIgnoreLines: [],
+        now: async () => ({ wallTimeMs: 1_700_000_000_000, monotonicMs: 1 }),
+      });
+    } catch (error) {
+      code = (error as PrologueError).code;
+    }
+    expect(code).toBe("CONTEXT_SOURCE_MISSING");
   });
 });
 
