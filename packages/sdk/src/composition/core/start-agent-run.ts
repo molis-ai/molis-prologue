@@ -530,12 +530,12 @@ async function startAgentRunHere(
       // 和它实际能读到的文件对不上。
 
       // 钩子改写过的那一份。没改就是原来那一份。
-      // 显式续聊只把本轮新用户任务送进 `messages`；历史走 conversation，
-      // 按原角色和数据来源入模，不经过 source:user 那条扁平路径，
-      // 也不把旧工具调用放进待执行队列。
+      // 显式续聊保留本轮 `system`（含 Static 缓存前缀与 Dynamic 提示）与本轮新 `user` 任务，
+      // 仅剔除 `assistant`；历史走 conversation 按原角色和数据来源入模，
+      // 不经过 source:user 那条扁平路径，也不把旧工具调用放进待执行队列。
       messages:
         history === "session"
-          ? promptMessages.filter((message) => message.role === "user" || (message.role === "system" && message.zone === "dynamic"))
+          ? promptMessages.filter((message) => message.role === "user" || message.role === "system")
           : promptMessages,
       options: input_context ?? {},
       config: config.context,

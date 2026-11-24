@@ -466,7 +466,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       model: Object.freeze({
         ...resolved.model,
         ...strip(layer.model),
-        ...(layer.model?.includeUsage === undefined ? {} : { includeUsage: optionalBoolean(layer.model.includeUsage, "model.includeUsage") }),
+        ...(layer.model?.includeUsage === undefined ? {} : { includeUsage: booleanOption(layer.model.includeUsage, "model.includeUsage") }),
         images: Object.freeze({ ...resolved.model.images, ...strip(layer.model?.images) }),
       }),
     });
@@ -565,8 +565,7 @@ function inputOriginalLimit(value: number): number {
   return value;
 }
 
-function optionalBoolean(value: unknown, name: string): boolean | undefined {
-  if (value === undefined) return undefined;
+function booleanOption(value: unknown, name: string): boolean {
   if (typeof value !== "boolean") throw createPrologueError("RUNTIME_OPTIONS_INVALID", `${name} must be a boolean.`);
   return value;
 }

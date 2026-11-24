@@ -225,11 +225,11 @@ export function createAgentNetworkBoundary(input: {
       try {
         await assertOpen();
         assertActive();
-        call.started = true;
         if (call.request !== undefined) {
           call.startedAtMs = (await input.now()).monotonicMs;
           assertActive();
         }
+        call.started = true;
         const defaultOkOnData = request.onResponse === undefined;
         const outcome = await input.host.executeModelNetwork({
           ...request,

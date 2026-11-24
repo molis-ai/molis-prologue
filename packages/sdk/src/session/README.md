@@ -31,8 +31,8 @@ Run 启动将端点形状交给 Model 的同一预检窄口，避免与目录登
 `collectRun` 从原 Run 的已提交事件收集有界文本、模型与用量回执，保留原终态与引用；调用方提供取消/截止 signal、正文与事件数量上限及可选观察器。取消或超限只取消原 Run，不产生第二执行或自动重试。同步回放与实时订阅使用同样清理语义。详见 [有界结果合同](../../../../docs/slices/bounded-run-results.md)。
 
 - **槽（可换执行逻辑）：** 无。这个模块没有第二家 App 一定要换的执行逻辑。
-- **可配（`config.<模块>`）：** `config.session.branchSummaryChars`（默认 2000）、列表分页；`config.session.maxEntries` / `maxEntryBytes`（App 自有条目的上限）。
-- **不可配（硬边界）：** 导出脱敏正则；事件顺序与游标。
+- **可配（`config.<模块>`）：** `config.session.branchSummaryChars`（默认 2000）、列表分页；`config.session.maxEntries` / `maxEntryBytes`（App 自有条目的上限）。单次 `startRun` 接受按协议感知的 `modelParamDefaults`（`includeUsage` 仅对声明支持该能力的协议生效，不误伤跨协议调用）。
+- **不可配（硬边界）：** 导出脱敏正则；事件顺序与游标；单次 Run 的 `singleShotCacheFingerprint` 对齐 Two-Zone 合同——存在 Static `system` 时按 Static `system` 键控缓存前缀（忽略 Dynamic `system` 与尾部用户轮），无 Static `system` 时对全部消息（含仅 Dynamic `system` 块）求哈希，确保仅 Dynamic `system` 变化时正常触发缓存失效。
 - **清除：** 原预览、永久结束屏障及无正文回执不可配置，也不增加插件槽。App 固定原决定并选择重试时机；业务删除确认与进度展示归 App。Session 不替 App 清理其业务记录。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**

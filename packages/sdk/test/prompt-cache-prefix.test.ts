@@ -706,4 +706,65 @@ describe("单次 startRun Two-Zone 缓存指纹与 Agent 循环一致", () => {
     expect(fail.terminal.type === "failed" && fail.terminal.error.code).toBe("MODEL_PROMPT_CACHE_UNAVAILABLE");
     expect(fail.prepareCount).toBe(0);
   });
+
+  it("仅有 Dynamic system（无 Static system）时修改 Dynamic system 会使单次缓存指纹失效；有 Static system 时仍保持稳定", async () => {
+    const dynOnlyV1 = {
+      protocol: "anthropic-compatible" as const,
+      endpoint: "https://api.anthropic.com/v1/messages",
+      model: "claude",
+      credentialRef: mintRef("credential", "c1"),
+      promptCache: "required" as const,
+      messages: [
+        { role: "system" as const, zone: "dynamic" as const, text: "DYNAMIC-ONLY-V1" },
+        { role: "user" as const, text: "same question" },
+      ],
+    };
+    const dynOnlyV2 = {
+      ...dynOnlyV1,
+      messages: [
+        { role: "system" as const, zone: "dynamic" as const, text: "DYNAMIC-ONLY-V2" },
+        { role: "user" as const, text: "same question" },
+      ],
+    };
+    const fpV1 = singleShotCacheFingerprint(dynOnlyV1);
+    const fpV2 = singleShotCacheFingerprint(dynOnlyV2);
+    expect(fpV2).not.toBe(fpV1);
+
+    // 对照：一旦存在 Static system，修改 Dynamic system 不改指纹。
+    const withStaticV1 = {
+      ...dynOnlyV1,
+      messages: [{ role: "system" as const, text: "STATIC-CORE" }, ...dynOnlyV1.messages],
+    };
+    const withStaticV2 = {
+      ...dynOnlyV2,
+      messages: [{ role: "system" as const, text: "STATIC-CORE" }, ...dynOnlyV2.messages],
+    };
+    expect(singleShotCacheFingerprint(withStaticV2)).toBe(singleShotCacheFingerprint(withStaticV1));
+
+    // required 模式下，仅 Dynamic system 变化时必须在发出前拒绝，零出网。
+    const probe: MemoryHostPrepareProbe = {};
+    const host = createMemoryHost({ script: { turns: [{ frames: ANSWER }] }, network: { model: true } }, probe);
+    await host.handshake({ app: APP });
+    const cred = await host.writeCredential({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const run = startRun({
+      runRef: mintRef("run", "r-dyn-only"),
+      start: { ...dynOnlyV2, credentialRef: cred.ref },
+      host,
+      startedAtMs: 1,
+      selectAdapter: createAdapterRegistry(BUILT_IN_ADAPTERS),
+      bindAttachments: () => ({ wire: [], substitutions: [] }),
+      assertBindable: () => {},
+      usage: createUsageLedger(),
+      previousFingerprint: fpV1,
+      onTerminal: async () => {},
+    });
+    const terminal = await new Promise<ModelEvent>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+      });
+    });
+    expect(terminal.type).toBe("failed");
+    expect(terminal.type === "failed" && terminal.error.code).toBe("MODEL_PROMPT_CACHE_UNAVAILABLE");
+    expect(probe.prepareCount ?? 0).toBe(0);
+  });
 });

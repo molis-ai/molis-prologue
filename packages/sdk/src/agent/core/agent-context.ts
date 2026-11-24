@@ -95,7 +95,7 @@ function toMessageContextItems(
         source: message.role === "system" ? "developer" : "user",
         origin: message.role === "system" ? (message.zone === "dynamic" ? "system:dynamic" : "system") : "user",
         text: message.text,
-        ...(message.role === "system" && message.zone === "dynamic" ? { zone: "dynamic" as const } : {}),
+        ...(message.role === "system" && message.zone !== undefined ? { zone: message.zone } : {}),
         required: true,
       }),
     ),

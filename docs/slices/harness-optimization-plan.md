@@ -1,6 +1,6 @@
 # Harness 工程全景优化计划（三窗口消费前置 · 2026-11-23 增补版）
 
-- **状态**：`planned`（2026-11-19 立项，2026-11-20 经两轮对抗式红队终校校准，对应消费 App Molis Work 决定 57 与决定 58；2026-11-23 经用户批准决策 #1 增补双仓二轮审计新发现的 4 项 SDK KV-Cache 修复至窗口 A/B；前序 [`subagent-user-input.md`](./subagent-user-input.md) 已结项为 `工程通过`）
+- **状态**：`in-progress`（窗口 A/B 的 KV-Cache、Two-Zone `system`、`attachHere`、`includeUsage`、`MODEL_OUTPUT_TRUNCATED`、静态 `acknowledge-inputs`、阶梯微压缩与 `imageRef` 过期、`AuthenticatedEnvelopes` LRU、`ModelRequestObserved` 标量观测与只读 `Cache-Safe Fork` 已于 PR #142、#143 及合并后审计修复落地；窗口 A/B 其余子项与窗口 C 全部保持 `planned`。2026-11-19 立项，2026-11-20 经两轮对抗式红队终校校准，对应消费 App Molis Work 决定 57 与决定 58；2026-11-23 经用户批准决策 #1 增补双仓二轮审计新发现的 4 项 SDK KV-Cache 修复至窗口 A/B；前序 [`subagent-user-input.md`](./subagent-user-input.md) 已结项为 `工程通过`）
 - **所属队列与总则**：遵循 [`AGENTS.md`](../../AGENTS.md)、[`GOAL.md`](../../GOAL.md)、[`architecture.md`](../product/architecture.md) 与 [`requirement-order.md`](./requirement-order.md)；全部实现严格落在 [`packages/sdk/src/README.md`](../../packages/sdk/src/README.md) 封闭的 29 个模块及 `crates/prologue-host-tauri/` 内，**不新增第 30 个模块**。
 - **执行方式**：分三个消费前置窗口顺序推进（窗口 A → 窗口 B → 窗口 C）；每个窗口开工前再拆成单一 `active` 短合同，并按 [`README.md`](./README.md) 下限在真实 Node / Tauri Host 上补齐 live 证据与干净包消费验证。
 
@@ -26,6 +26,16 @@
 ## 3. 分窗口范围、调用链与落点模块
 
 所有改动沿既有公开入口 `createRuntime → Session → Agent / Model / Tool / Effect-Policy → Host Port` 推进，**不引入第二套执行核、第二套状态账或越权暗门**。
+
+### 当前落地状态（2026-11-24）
+
+- **已落地（PR #142、PR #143 及合并后审计修复）**：
+  - **窗口 A2 缓存子集**：Agent 缓存指纹移除逐轮递增的 `scope.history.length` 并纳入静态 `system` 前缀、`toolsFingerprint`、`compactionEpoch`、`microCompactionCutKey`（单次 `singleShotCacheFingerprint` 同步按 Two-Zone 对齐，仅含 Dynamic `system` 时参与哈希防漏失效）；`start.attachments` 经 `attachHere` 永久锚定在原始 `user` 任务消息上（全量压缩保留任务后仍不漂移）；Anthropic 严守 ≤4 断点（仅静态 `system` 挂 `{ type: "ephemeral" }`、动态区不挂、`messages.length >= 2` 才加对话断点）；Anthropic `max_tokens` 截断工具 JSON 以 `MODEL_OUTPUT_TRUNCATED` 拒执行，且双协议 `parseArgs` 均走 `repairArguments`；`UsageLedger`/`RunBudget` 纳入 `cacheRead`/`cacheWrite`（按 `promptIncludesCache` 区分 OpenAI/Anthropic 防重复计费）；OpenAI `stream_options.include_usage` 为 opt-in（`params.includeUsage` / `config.model.includeUsage`，按实际命中协议判定）。
+  - **窗口 B1/B2/B3/B4 缓存、观测与只读分叉子集**：Two-Zone `system`（`ModelMessage.zone` / `ContextItem.zone` + `AgentContextOptions.dynamicInstructions`，含 `workspace: "none"`/`"app"`，两区同保 `trust: "instruction"` 守 `S-13`）；`history: "session"` 续聊保留本轮 Static/Dynamic `system`（Session 账仍仅记本轮 `user`）；子代理 `heldStepNote` 迁入 Dynamic `system`；全部出网 JSON 走 `stableStringify` 且 `dynamicTools` 确定性排序；`acknowledge-inputs` `todo` 目标静态化；阶梯微压缩 `config.context.microCompaction.stepTurns`（默认 4）同步剥离旧观察 `imageRef` 且 `visibleTokens` 计量 `sentHistory`；`AuthenticatedEnvelopes` 升级为 1024 LRU；`ModelRequestObserved` 补 `ttftMs`/`durationMs`/`httpStatus`/`prefixHash`/`toolsHash`/`promptIncludesCache`（未派发前关闭报 `not-dispatched`）；只读 `Cache-Safe Fork`（`prepareCacheSafeFork` / `SubagentRequest.cacheSafeFork`，强制 `safe-read` / `plan` / `read-only` / `web: false`，并锁跨 `subagents.continue`）。
+- **仍处 `planned`（尚未实施）**：
+  - 窗口 A 剩余：A1（4 大红队 P0 暗伤 + 3 处 `kernel/redact` 脱敏）、A2 其余 4 项非缓存协议项、A3（`edit` `$` 防损坏与 `replaceAll`、`session/core/run.ts` 全序持久屏障）、A4（新滑动窗口熔断器、控制面/钩子/Tauri 3 处 Bug）。
+  - 窗口 B 剩余：`openai-responses` 协议适配器、DeepSeek `reasoning_content` 工具轮回放、`apply_patch`/`read-resource`/`grep-resource`/修 `ToolInvoker.invokeAll` 并行波/结构化 `code-mode`、持久化跨轮 `compaction-checkpoint`、Clean Handoff 与会话树父指针、`SKILL.md` Frontmatter、`FrozenCharacter.model` 路由、4 零触发 Hook、5 付费面预算门与其余收敛项。
+  - 窗口 C 全部：双平台 OS 沙箱（Seatbelt / Bubblewrap）、Host 本地出站域控代理、Tauri `"hook"` 独立通道与背压。
 
 ### 窗口 A：P0 止血包（对接消费 App 第 91 批 91A）
 
@@ -62,7 +72,7 @@
 
 ## 5. 不包含项与工程红线
 
-- 本计划文档本身**不修改任何源码、不改 `package.json`、不提前勾 `[x]`、不替代各窗口开工时的独立短合同**。
+- 尚未实施的 `planned` 子项不提前勾 `[x]`，开工前须另立独立 `active` 短合同；已落地子集见上方「当前落地状态」。
 - 不新增第 30 个 SDK 模块，不为消费 App 的特定产品概念在 Prologue 内核增加业务分支。
 - **CI / 棘轮硬红线**：全仓现存 **94 个已超限单元**（10 个 `>800` 行行为文件 + 84 个超限函数／类；其中窗口 A/B 高频触碰的热点超限单元包括 `node-network.ts` `NodeNetwork`、`run.ts` `startRun`、`invoke.ts`、`chain.ts`、`node-processes.ts` `NodeProcesses`、`tauri.ts`、`system.ts`、`session.ts`，纯类型文件 `runtime.ts` 不计入行为文件），改动任一已超限单元时新逻辑一律抽外部辅助函数严守 `scripts/quality-ratchet.mjs` 0 增长；窗口 B 严守 `composition/core` 40 文件 / 13,500 行上限（当前 36/40、余 513 行）；`scripts/quality.mjs:51-54` 无条件跑 `cargo` 与 `tauri-contract.test.ts`，Rust/TS 契约须同步保持全绿。
 - 不以内存假 Host 或字符串匹配测试替代真实 Node / Tauri Host 验证；窗口 C 在 macOS 与 Linux 分别要求真实的进程越界与断网拒绝证据。

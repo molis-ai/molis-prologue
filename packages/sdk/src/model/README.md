@@ -30,8 +30,8 @@
 
 - **槽（可换执行逻辑）：** `model-protocol`——协议翻译：请求体与流解析。内置实现在 `plugin/`。
   - **可用性：** `model-protocol` ✅ 已建（`slots["model-protocol"].impl`，自带的盖掉同名内置）。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `defaults.retry`、超时三档、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、备选链。
-- **不可配（硬边界）：** 旋钮闭集：协议不支持哪个就在发出前失败，不静默降级。
+- **可配（`config.<模块>`）：** `defaults.retry`、超时三档、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、备选链。
+- **不可配（硬边界）：** 旋钮闭集：协议不支持哪个就在发出前失败，不静默降级；双协议在 `max-tokens` 截断且工具参数 JSON 不可修复时统一以 `MODEL_OUTPUT_TRUNCATED` 失败并零次发出 `tool-call`（可修复的工具参数 JSON 在双协议上统一经 `repairArguments` 解析）。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
@@ -86,5 +86,5 @@ Agent 的公开事件可附带工具结果 outcome（returned/failed）和安全
 
 ## Prompt KV-Cache、Two-Zone `system` 与确定性序列化（窗口 A/B）
 
-- **硬边界**：`ModelMessage.zone`（`"static" | "dynamic"`）只区分缓存稳定性，不改变 `trust`（两区均为 `instruction`，守消费 App `S-13`）；`start.attachments` 通过 `attachHere` 永久锚定在原始 `user` 任务消息上，不漂移至尾部数据块、`tool_result` 或 steer；Anthropic `cache_control` 严格 ≤4 断点且默认 `{ type: "ephemeral" }`（禁默认 `ttl: "1h"`），仅静态 `system` 块挂断点、动态 `system` 块不挂断点；`UsageLedger` / `RunBudget` 计入 `cacheRead`/`cacheWrite`（OpenAI `promptIncludesCache: true` 时不重复计 `cacheRead`）；出网 JSON 统一走 `stableStringify` 确定性键序序列化。
+- **硬边界**：`ModelMessage.zone`（`"static" | "dynamic"`）只区分缓存稳定性，不改变 `trust`（两区均为 `instruction`，守消费 App `S-13`）；`start.attachments` 通过 `attachHere` 永久锚定在原始 `user` 任务消息上，不漂移至尾部数据块、`tool_result` 或 steer；Anthropic `cache_control` 严格 ≤4 断点且默认 `{ type: "ephemeral" }`（禁默认 `ttl: "1h"`），仅静态 `system` 块挂断点、动态 `system` 块不挂断点；Anthropic 与 OpenAI 在 `max-tokens` 截断且工具参数 JSON 不可修复时统一报 `MODEL_OUTPUT_TRUNCATED` 并零次发出 `tool-call`（可修复工具参数 JSON 统一走 `repairArguments`）；`UsageLedger` / `RunBudget` 计入 `cacheRead`/`cacheWrite`（OpenAI `promptIncludesCache: true` 时不重复计 `cacheRead`）；出网 JSON 统一走 `stableStringify` 确定性键序序列化。
 - **可装配与可配置**：协议适配器仍经既有 `model-protocol` 槽注入；OpenAI `stream_options.include_usage` 为 opt-in 旋钮（`params.includeUsage` 或 `config.model.includeUsage`），`openai-compatible` 保持 `supportsPromptCache: false` 且不无条件发 `prompt_cache_key`。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

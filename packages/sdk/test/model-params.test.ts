@@ -453,6 +453,26 @@ describe("Anthropic max_tokens 截断工具参数 JSON 护栏", () => {
     expect(terminal?.type === "failed" && terminal.error.code).toBe("MODEL_OUTPUT_TRUNCATED");
   });
 
+  it.each([
+    ["尾随逗号", '{"path":"a.ts",}', { path: "a.ts" }],
+    ["Markdown 围栏 JSON", '```json\n{"path":"b.ts"}\n```', { path: "b.ts" }],
+    ["二次字符串包裹", '"{\\"path\\":\\"c.ts\\"}"', { path: "c.ts" }],
+  ] as const)("可修复工具参数 JSON（%s）经 repairArguments 发出修复后的参数而非空对象", (_label, partialJson, expectedInput) => {
+    const events: ModelEvent[] = [];
+    const parser = createAnthropicCompatibleParser((event) => events.push(event));
+    parser.push('data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"read"}}\n');
+    parser.push(`data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: partialJson } })}\n`);
+    parser.push('data: {"type":"content_block_stop","index":0}\n');
+    parser.push('data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}\n');
+    parser.push('data: {"type":"message_stop"}\n');
+    parser.finish("completed");
+
+    const calls = events.filter((e): e is Extract<ModelEvent, { type: "tool-call" }> => e.type === "tool-call");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.call).toEqual({ id: "t1", name: "read", input: expectedInput });
+    expect(events.at(-1)).toEqual({ type: "completed", stopReason: "tool-use" });
+  });
+
   it("端到端 Agent 运行：Anthropic max_tokens 截断工具参数时不执行工具并落 MODEL_OUTPUT_TRUNCATED", async () => {
     let executed = 0;
     const host = createMemoryHost({
