@@ -126,4 +126,4 @@ createNodeHost返回的NodeHost专有closeStorage仅关闭该Host的原Node存�
 
 普通 Memory list 的有界暖读证明只归同一活 Host 的实际密钥保管期：每次真实读全封套，完整 kind/id/字节一致且此前成功认证才可复用。Host 不保存正文；变更、缺失、坏字节、写入/purge、关闭或恢复新实例撤销旧证明，不按 mtime/version 猜测，不在错误后回旧值。容量只影响冷暖读取，不影响权限；Host 可不提供该可选能力，原严格路径保留。此为对前述单观察链合同的明确扩展，见[暖读短合同](../../../../docs/slices/memory-strategy.md#受限暖读复用与只读授权输入合同2026-11-07用户批准本地实现)。
 
-可选 NodeHostOptions.memoryObservationCache 由 Host 装配者设 maxEntries/maxBytes，默认 1024 条、16 MiB 完整封套字节；任一为 0 禁用保留，容量淘汰只转冷读。maxBytes 是保留序列化字节的预算，不声称等于 JavaScript 堆内存。现有恢复 access 不延长密钥保管期，仍走原严格读取；无新增 Runtime 槽或终端用户设置。
+可选 NodeHostOptions.memoryObservationCache 由 Host 装配者设 maxEntries/maxBytes，默认 1024 条、16 MiB 完整封套字节；任一为 0 禁用保留，容量淘汰只转冷读，命中时提升至队尾按 LRU 淘汰（避免高频热条目被 FIFO 提前驱逐）。maxBytes 是保留序列化字节的预算，不声称等于 JavaScript 堆内存。现有恢复 access 不延长密钥保管期，仍走原严格读取；无新增 Runtime 槽或终端用户设置。

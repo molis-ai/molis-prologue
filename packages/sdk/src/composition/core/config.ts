@@ -31,7 +31,7 @@ import {
 import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
 import { DEFAULT_INPUT_QUEUE_LIMITS } from "../../session/core/index.js";
 import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
-import type { ReasoningEffort } from "../../model/core/index.js";
+import type { ModelParamDefaults, ModelProtocol, ReasoningEffort, SelectAdapter } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { freezeReferenceKinds, isPendingQuestionType, PENDING_QUESTION_TYPES, type PendingQuestionType } from "../../effect-policy/core/index.js";
 
@@ -189,6 +189,8 @@ export interface ModuleConfig {
      * 第一次调用就失败，不静默丢掉。
      */
     reasoningEffort?: ReasoningEffort;
+    /** Opt-in streaming usage reporting for protocols that support it (e.g. OpenAI `stream_options.include_usage`). */
+    includeUsage?: boolean;
   }>;
 }
 
@@ -282,6 +284,7 @@ export interface ResolvedConfig {
   readonly model: Readonly<{
     tokenBudget: number | undefined;
     reasoningEffort: ReasoningEffort | undefined;
+    includeUsage: boolean | undefined;
     images: ImageLimits;
     maxStructuredResponseBytes: number;
   }>;
@@ -382,6 +385,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   model: Object.freeze({
     tokenBudget: undefined,
     reasoningEffort: undefined,
+    includeUsage: undefined,
     images: DEFAULT_IMAGE_LIMITS,
     maxStructuredResponseBytes: 4 * 1024 * 1024,
   }),
@@ -554,4 +558,24 @@ function memoryMaxRevisions(value: unknown): number {
 function inputOriginalLimit(value: number): number {
   if (!Number.isSafeInteger(value) || value < 1) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "session.maxInputOriginalChars must be a positive safe integer.");
   return value;
+}
+
+/** Resolve session-level model parameter defaults for a protocol without failing unrelated protocols on opt-in `includeUsage`. */
+export function modelDefaultsFor(
+  model: ResolvedConfig["model"],
+  selectAdapter: SelectAdapter,
+  protocol?: ModelProtocol,
+): ModelParamDefaults {
+  let supportsIncludeUsage = protocol === undefined;
+  if (protocol !== undefined && model.includeUsage !== undefined) {
+    try {
+      supportsIncludeUsage = selectAdapter(protocol).supports.includes("includeUsage");
+    } catch {
+      supportsIncludeUsage = false;
+    }
+  }
+  return {
+    reasoningEffort: model.reasoningEffort,
+    ...(model.includeUsage !== undefined && supportsIncludeUsage ? { includeUsage: model.includeUsage } : {}),
+  };
 }

@@ -14,6 +14,7 @@ export type {
   ResourceBinding,
   StartRunInput,
   SteerSource,
+  SystemZone,
   InputOriginal,
   StreamParser,
   TodoItem,

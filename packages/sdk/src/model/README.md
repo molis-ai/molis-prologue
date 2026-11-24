@@ -83,3 +83,8 @@ ModelParams 的 thinking 是显式闭集参数；协议未声明支持则发出�
 ## 命令回执消费
 
 Agent 的公开事件可附带工具结果 outcome（returned/failed）和安全 errorCode；字段缺失的旧记录不证明成功。command-receipt 只携带 callId、commandId、effectRef 与固定 Resource 引用，正文不进入事件。语义见 [命令回执消费合同](../../../../docs/slices/command-receipt-consumption.md)。
+
+## Prompt KV-Cache、Two-Zone `system` 与确定性序列化（窗口 A/B）
+
+- **硬边界**：`ModelMessage.zone`（`"static" | "dynamic"`）只区分缓存稳定性，不改变 `trust`（两区均为 `instruction`，守消费 App `S-13`）；`start.attachments` 通过 `attachHere` 永久锚定在原始 `user` 任务消息上，不漂移至尾部数据块、`tool_result` 或 steer；Anthropic `cache_control` 严格 ≤4 断点且默认 `{ type: "ephemeral" }`（禁默认 `ttl: "1h"`），仅静态 `system` 块挂断点、动态 `system` 块不挂断点；`UsageLedger` / `RunBudget` 计入 `cacheRead`/`cacheWrite`（OpenAI `promptIncludesCache: true` 时不重复计 `cacheRead`）；出网 JSON 统一走 `stableStringify` 确定性键序序列化。
+- **可装配与可配置**：协议适配器仍经既有 `model-protocol` 槽注入；OpenAI `stream_options.include_usage` 为 opt-in 旋钮（`params.includeUsage` 或 `config.model.includeUsage`），`openai-compatible` 保持 `supportsPromptCache: false` 且不无条件发 `prompt_cache_key`。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

@@ -277,6 +277,31 @@ describe("用量", () => {
     expect(error.message).toContain("unknown");
   });
 
+  it("Anthropic 风格账单把 cacheRead 和 cacheWrite 计入总消耗；OpenAI promptIncludesCache 不重复计 cacheRead", () => {
+    const anthropicLedger = createUsageLedger(100);
+    anthropicLedger.record({
+      ...unknownUsage(),
+      input: reported(10),
+      output: reported(5),
+      cacheRead: reported(70),
+      cacheWrite: reported(20),
+    });
+    expect(anthropicLedger.budget.spentTokens).toBe(105);
+    expect(sync(() => anthropicLedger.assertCanDispatch()).code).toBe("MODEL_BUDGET_EXCEEDED");
+
+    const openaiLedger = createUsageLedger(100);
+    openaiLedger.record({
+      ...unknownUsage(),
+      input: reported(80),
+      output: reported(10),
+      cacheRead: reported(60),
+      promptIncludesCache: true,
+    });
+    // prompt_tokens(80) 已包含 cached_tokens(60)，总计应为 80 + 10 = 90，而非 150。
+    expect(openaiLedger.budget.spentTokens).toBe(90);
+    expect(() => openaiLedger.assertCanDispatch()).not.toThrow();
+  });
+
   it("不设上限就不限", () => {
     const ledger = createUsageLedger();
     ledger.record({ ...unknownUsage(), input: reported(1_000_000), output: reported(1_000_000) });

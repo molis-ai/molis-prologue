@@ -26,6 +26,12 @@ export interface UsageReceipt {
    * **换算不出来就是 `unknown`**——不把不同厂家的数字当同一货币加总。
    */
   readonly cost: { readonly source: UsageSource; readonly amount: number | undefined; readonly currency: string | undefined };
+  /**
+   * Whether `input.tokens` already includes `cacheRead.tokens` (e.g. OpenAI `prompt_tokens` includes `cached_tokens`;
+   * Anthropic `input_tokens` excludes `cache_read_input_tokens` and `cache_creation_input_tokens`).
+   * Absent means `false`.
+   */
+  readonly promptIncludesCache?: boolean;
 }
 
 export const UNKNOWN_COUNT: TokenCount = Object.freeze({ source: "unknown", tokens: undefined });
@@ -57,12 +63,14 @@ export function mergeUsageSnapshot(previous: UsageReceipt | undefined, next: Usa
   const prior = previous ?? unknownUsage();
   const count = (before: TokenCount, after: TokenCount): TokenCount =>
     after.source === "unknown" || after.tokens === undefined ? before : after;
+  const promptIncludesCache = next.promptIncludesCache ?? prior.promptIncludesCache;
   return {
     input: count(prior.input, next.input),
     output: count(prior.output, next.output),
     cacheRead: count(prior.cacheRead, next.cacheRead),
     cacheWrite: count(prior.cacheWrite, next.cacheWrite),
     cost: next.cost.source === "unknown" || next.cost.amount === undefined ? prior.cost : next.cost,
+    ...(promptIncludesCache === undefined ? {} : { promptIncludesCache }),
   };
 }
 
@@ -147,6 +155,11 @@ export function createUsageLedger(limitTokens?: number): UsageLedger {
       }
       add(receipt.input);
       add(receipt.output);
+      // 缓存读写同样消耗额度；OpenAI 线 `prompt_tokens` 已含 `cached_tokens`（`promptIncludesCache: true`），不重复累加 `cacheRead`。
+      if (receipt.promptIncludesCache !== true) {
+        add(receipt.cacheRead);
+      }
+      add(receipt.cacheWrite);
     },
 
     assertCanDispatch(): void {
@@ -226,5 +239,7 @@ export function readReportedUsage(raw: unknown): UsageReceipt | undefined {
     cacheWrite: counted(cacheWrite),
     // 折算不出费用就是未知——不同厂家的价目表不在这里。
     cost: { source: "unknown", amount: undefined, currency: undefined },
+    // OpenAI `prompt_tokens` already includes `prompt_tokens_details.cached_tokens`.
+    ...(openaiIn !== undefined ? { promptIncludesCache: true } : {}),
   };
 }

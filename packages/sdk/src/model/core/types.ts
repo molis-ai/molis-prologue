@@ -32,9 +32,21 @@ export type StreamParser = {
   nativeContent?(): readonly NativeContentBlock[] | undefined;
 };
 
+/**
+ * Cache-stability zone for `role: "system"` instructions.
+ *
+ * - `"static"` (default): cached system prefix shared across turns and sibling runs.
+ * - `"dynamic"`: volatile per-turn or per-subagent system instructions that retain
+ *   `trust: "instruction"` (preserving security boundary S-13) while sitting outside
+ *   the static cache breakpoint so they never invalidate the static KV-cache.
+ */
+export type SystemZone = "static" | "dynamic";
+
 export interface ModelMessage {
   readonly role: "system" | "user" | "assistant";
   readonly text: string;
+  /** Optional cache zone for `role: "system"` messages. Defaults to `"static"`. */
+  readonly zone?: SystemZone;
 }
 
 export interface ToolCall {
@@ -66,7 +78,15 @@ export type NativeContentBlock =
     }>;
 
 export type WireMessage =
-  | Readonly<{ kind: "text"; role: "system" | "user" | "assistant"; text: string }>
+  | Readonly<{
+      kind: "text";
+      role: "system" | "user" | "assistant";
+      text: string;
+      /** Cache-stability zone for `role: "system"` instructions. Defaults to `"static"`. */
+      zone?: SystemZone;
+      /** Explicit anchor for `start.attachments`; keeps attachments pinned to the original user task across tool turns and steers. */
+      attachHere?: true;
+    }>
   | Readonly<{
       kind: "assistant-tools";
       text: string;

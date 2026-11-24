@@ -96,6 +96,8 @@ BUILT_IN_TRANSCRIPT_ADAPTERS
 BUILT_IN_WEB_SEARCH_ADAPTERS
 BUILTIN_HARNESS
 BuiltInStrategy
+CacheSafeForkInput
+CacheSafeForkPlan
 CandidateBox
 CandidateDecisionReceipt
 CandidateRowStore
@@ -825,6 +827,7 @@ PostureInput
 PosturePreset
 PosturePresetName
 precheckRecipe
+prepareCacheSafeFork
 prepareCodeScript
 prepareHandoff
 prepareSkillIntent
@@ -1128,6 +1131,7 @@ SurfaceRefusalReason
 SYSTEM_TOOL_NAMES
 SystemToolAvailability
 SystemToolName
+SystemZone
 TableShape
 TakenSteer
 TaskBoard
@@ -1386,6 +1390,10 @@ export interface AgentContextOptions {
     readonly windowTokens?: number;
     readonly compactAboveTokens?: number;
     readonly continueWhenCompactionFails?: boolean;
+    readonly dynamicInstructions?: readonly {
+        readonly origin: string;
+        readonly text: string;
+    }[];
 }
 
 agent/core/agent-context.d.ts :: assembleAgentContext
@@ -1445,6 +1453,12 @@ export interface ModelRequestObserved {
     readonly body: Uint8Array;
     readonly attachments: number;
     readonly status: "not-dispatched" | "dispatched-or-unknown" | "response-observed";
+    readonly ttftMs?: number;
+    readonly durationMs?: number;
+    readonly httpStatus?: number;
+    readonly prefixHash?: string;
+    readonly toolsHash?: string;
+    readonly promptIncludesCache?: boolean;
 }
 
 agent/core/agent-network-boundary.d.ts :: ModelRequestObserver
@@ -1538,6 +1552,7 @@ export type AgentOpeningMessage = {
     readonly memory?: ContextMemoryProjection;
     readonly origin?: string;
     readonly preserve?: boolean;
+    readonly attachHere?: true;
 };
 
 agent/core/control.d.ts :: AgentControl
@@ -1833,7 +1848,15 @@ export interface AgentModelNetworkPort extends Omit<ModelNetworkPort, "prepareMo
             readonly protocol: ModelProtocol;
             readonly model: string;
         };
+        readonly observation?: ModelRequestObservationContext;
     }): ReturnType<ModelNetworkPort["prepareModelNetwork"]>;
+}
+
+agent/core/loop-contract.d.ts :: ModelRequestObservationContext
+export interface ModelRequestObservationContext {
+    readonly prefixHash: string;
+    readonly toolsHash: string;
+    readonly promptIncludesCache?: boolean;
 }
 
 agent/core/loop.d.ts :: runAgentLoop
@@ -2964,6 +2987,7 @@ export interface ModuleConfig {
         maxStructuredResponseBytes?: number;
         tokenBudget?: number;
         reasoningEffort?: ReasoningEffort;
+        includeUsage?: boolean;
     }>;
 }
 
@@ -3038,6 +3062,7 @@ export interface ResolvedConfig {
     readonly model: Readonly<{
         tokenBudget: number | undefined;
         reasoningEffort: ReasoningEffort | undefined;
+        includeUsage: boolean | undefined;
         images: ImageLimits;
         maxStructuredResponseBytes: number;
     }>;
@@ -3638,12 +3663,14 @@ export interface MicroCompactible {
     readonly preserve?: boolean;
     readonly retained?: boolean;
     readonly rereadable?: boolean;
+    readonly imageRef?: unknown;
 }
 
 context/core/compaction.d.ts :: MicroCompactionLimits
 export interface MicroCompactionLimits {
     readonly keepRecentTurns: number;
     readonly minBytes: number;
+    readonly stepTurns?: number;
 }
 
 context/core/compaction.d.ts :: microCompactObservations
@@ -3955,6 +3982,7 @@ export interface ContextItem {
     readonly truncated: boolean;
     readonly required: boolean;
     readonly scopePath?: string;
+    readonly zone?: "static" | "dynamic";
     readonly screening: InboundScreening;
     readonly personApproved: boolean;
 }
@@ -3967,6 +3995,7 @@ export interface ContextItemInput {
     readonly text: string;
     readonly required?: boolean;
     readonly scopePath?: string;
+    readonly zone?: "static" | "dynamic";
     readonly personApproved?: boolean;
 }
 
@@ -8395,7 +8424,7 @@ model/core/adapter.d.ts :: MAX_REQUEST_BYTES
 MAX_REQUEST_BYTES: number
 
 model/core/adapter.d.ts :: ModelKnob
-export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "reasoningEffort";
+export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "reasoningEffort" | "includeUsage";
 
 model/core/adapter.d.ts :: ModelParams
 export interface ModelParams {
@@ -8406,6 +8435,7 @@ export interface ModelParams {
     readonly structured?: StructuredRequest;
     readonly thinking?: "adaptive" | "disabled";
     readonly reasoningEffort?: ReasoningEffort;
+    readonly includeUsage?: boolean;
 }
 
 model/core/adapter.d.ts :: prepareWire
@@ -8426,6 +8456,7 @@ export interface ProtocolAdapter {
     readonly authScheme: ModelAuthScheme;
     readonly supports: readonly ModelKnob[];
     readonly supportsPromptCache: boolean | undefined;
+    readonly promptIncludesCache?: boolean;
     extraHeaders(): Readonly<Record<string, string>>;
     mapToolNames?(names: readonly string[]): ReadonlyMap<string, string>;
     readonly supportsNativeContent?: boolean;
@@ -9282,6 +9313,7 @@ model/core/types.d.ts :: ModelMessage
 export interface ModelMessage {
     readonly role: "system" | "user" | "assistant";
     readonly text: string;
+    readonly zone?: SystemZone;
 }
 
 model/core/types.d.ts :: ModelProtocol
@@ -9348,6 +9380,9 @@ export type StreamParser = {
     nativeContent?(): readonly NativeContentBlock[] | undefined;
 };
 
+model/core/types.d.ts :: SystemZone
+export type SystemZone = "static" | "dynamic";
+
 model/core/types.d.ts :: TodoItem
 export interface TodoItem {
     readonly id: string;
@@ -9378,6 +9413,8 @@ export type WireMessage = Readonly<{
     kind: "text";
     role: "system" | "user" | "assistant";
     text: string;
+    zone?: SystemZone;
+    attachHere?: true;
 }> | Readonly<{
     kind: "assistant-tools";
     text: string;
@@ -9484,6 +9521,7 @@ export interface UsageReceipt {
         readonly amount: number | undefined;
         readonly currency: string | undefined;
     };
+    readonly promptIncludesCache?: boolean;
 }
 
 model/core/usage.d.ts :: UsageSource
@@ -9993,6 +10031,35 @@ export interface StoredBackgroundTask {
     readonly startedAtMs: number;
     readonly endedAtMs?: number;
 }
+
+orchestration/core/cache-safe-fork.d.ts :: CacheSafeForkInput
+export interface CacheSafeForkInput {
+    readonly staticSystem: readonly string[];
+    readonly sharedPrefix?: readonly ModelMessage[];
+    readonly dynamicNotes?: readonly string[];
+    readonly instruction: string;
+    readonly tools: readonly {
+        readonly name: string;
+        readonly effectKind: string;
+    }[];
+    readonly parentTools?: readonly string[];
+}
+
+orchestration/core/cache-safe-fork.d.ts :: CacheSafeForkPlan
+export interface CacheSafeForkPlan {
+    readonly messages: readonly ModelMessage[];
+    readonly toolNames: readonly string[];
+    readonly mode: "plan";
+    readonly sandbox: "read-only";
+    readonly network: {
+        readonly model: true;
+        readonly web: false;
+    };
+    readonly staticPrefixHash: string;
+}
+
+orchestration/core/cache-safe-fork.d.ts :: prepareCacheSafeFork
+export declare function prepareCacheSafeFork(input: CacheSafeForkInput): CacheSafeForkPlan;
 
 orchestration/core/claim.d.ts :: Claim
 export interface Claim {
@@ -11061,6 +11128,7 @@ export interface SubagentRequest {
     readonly anchor?: ExactRef<"run">;
     readonly workspace?: string;
     readonly node?: string;
+    readonly cacheSafeFork?: true;
 }
 
 orchestration/core/subagent.d.ts :: SubagentTracker

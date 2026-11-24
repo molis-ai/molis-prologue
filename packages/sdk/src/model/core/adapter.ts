@@ -49,7 +49,12 @@ export type ModelKnob =
    * **没声明就是不支持**，设置后发出前失败。SDK 不按模型名猜哪一档
    * 合法：对方不认的档位由对方拒，这边不删也不换一档再发。
    */
-  | "reasoningEffort";
+  | "reasoningEffort"
+  /**
+   * 流式请求里显式要对方回传用量（例如 OpenAI `stream_options.include_usage`）。
+   * **默认不发**（opt-in），避免不认 `stream_options` 的兼容端点直接报错。
+   */
+  | "includeUsage";
 
 export const ALL_KNOBS: readonly ModelKnob[] = [
   "temperature",
@@ -59,6 +64,7 @@ export const ALL_KNOBS: readonly ModelKnob[] = [
   "structuredOutput",
   "thinking",
   "reasoningEffort",
+  "includeUsage",
 ];
 
 /**
@@ -95,6 +101,11 @@ export interface ModelParams {
    * Anthropic 线上可以同时给，组合起来什么效果由对方定，这里不替调用方判。
    */
   readonly reasoningEffort?: ReasoningEffort;
+  /**
+   * Opt-in streaming usage reporting (e.g. OpenAI `stream_options.include_usage: true`).
+   * Omitted or `false` sends nothing, preserving compatibility with gateways that reject `stream_options`.
+   */
+  readonly includeUsage?: boolean;
 }
 
 /**
@@ -167,6 +178,11 @@ export interface ProtocolAdapter {
    * 一律按缺处理，这里也一样。
    */
   readonly supportsPromptCache: boolean | undefined;
+  /**
+   * Whether reported `input` tokens on this protocol already include `cacheRead` tokens
+   * (`true` for OpenAI `prompt_tokens`, `false` for Anthropic `input_tokens`).
+   */
+  readonly promptIncludesCache?: boolean;
   extraHeaders(): Readonly<Record<string, string>>;
   /**
    * 这一次规范名到线上名的映射。**只负责名字**，不改消息、不改参数。
@@ -254,6 +270,7 @@ const KNOB_KEYS: Readonly<Record<ModelKnob, keyof ModelParams>> = {
   structuredOutput: "structured",
   thinking: "thinking",
   reasoningEffort: "reasoningEffort",
+  includeUsage: "includeUsage",
 };
 
 const THINKING_VALUES: ReadonlySet<string> = new Set(["adaptive", "disabled"]);
@@ -303,6 +320,12 @@ export function assertParamsSupported(adapter: ProtocolAdapter, params: ModelPar
     throw createPrologueError(
       "MODEL_PARAM_UNSUPPORTED",
       `reasoningEffort must be one of ${REASONING_EFFORTS.join(", ")}. The request was not sent.`,
+    );
+  }
+  if (params.includeUsage !== undefined && typeof params.includeUsage !== "boolean") {
+    throw createPrologueError(
+      "MODEL_PARAM_UNSUPPORTED",
+      "includeUsage must be a boolean. The request was not sent.",
     );
   }
 }

@@ -75,6 +75,31 @@ export interface AgentContextOptions {
    * it and tries again once another `compactAboveTokens` has come in. Off by default: a failed compaction ends the run.
    */
   readonly continueWhenCompactionFails?: boolean;
+  /**
+   * Volatile per-turn or per-subagent system instructions placed in the uncached Dynamic `system` zone.
+   * Retain `trust: "instruction"` (`source: "developer"`) so security boundary S-13 holds without busting Static KV-cache.
+   */
+  readonly dynamicInstructions?: readonly { readonly origin: string; readonly text: string }[];
+}
+
+function toMessageContextItems(
+  messages: readonly ModelMessage[],
+  dynamicInstructions?: readonly { readonly origin: string; readonly text: string }[],
+): ContextItem[] {
+  return [
+    ...(dynamicInstructions ?? []).map((entry) =>
+      contextItem({ source: "developer", origin: entry.origin, text: entry.text, zone: "dynamic", required: true }),
+    ),
+    ...messages.map((message) =>
+      contextItem({
+        source: message.role === "system" ? "developer" : "user",
+        origin: message.role === "system" ? (message.zone === "dynamic" ? "system:dynamic" : "system") : "user",
+        text: message.text,
+        ...(message.role === "system" && message.zone === "dynamic" ? { zone: "dynamic" as const } : {}),
+        required: true,
+      }),
+    ),
+  ];
 }
 
 
@@ -276,10 +301,8 @@ export async function assembleAgentContext(input: ({
           ...(entry.required === true ? { required: true } : {}),
         }),
       ),
-      // The App/SDK's system instructions and the caller's task retain separate sources. Both are required.
-      ...input.messages.map((message) =>
-        contextItem({ source: message.role === "system" ? "developer" : "user", origin: message.role === "system" ? "system" : "user", text: message.text, required: true }),
-      ),
+      // The App/SDK's system instructions (static & dynamic zones) and the caller's task retain separate sources. Both are required.
+      ...toMessageContextItems(input.messages, options.dynamicInstructions),
     ],
     windowTokens: options.windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS,
     counter: input.counter ?? createConservativeCounter(),
@@ -293,11 +316,15 @@ export async function assembleAgentContext(input: ({
 
 /** 把打好的包摊成模型消息。指令在前、用户在后，顺序由包决定。 */
 export function packToMessages(pack: ContextPack): readonly ModelMessage[] {
-  return pack.items.map((item) => ({
-    // Data stays a separate, explicitly labelled reference message on the wire.
-    role: item.trust === "instruction" && item.source !== "user" ? ("system" as const) : ("user" as const),
-    text: contextItemMessageText(item),
-  }));
+  return pack.items.map((item) => {
+    const isSystem = item.trust === "instruction" && item.source !== "user";
+    return {
+      // Data stays a separate, explicitly labelled reference message on the wire.
+      role: isSystem ? ("system" as const) : ("user" as const),
+      text: contextItemMessageText(item),
+      ...(isSystem && item.zone === "dynamic" ? { zone: "dynamic" as const } : {}),
+    };
+  });
 }
 
 function compactionSourceFromPack(source: ContextPack["items"][number]["source"]): ContextCompactionSource {
@@ -325,6 +352,7 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
     readonly source: ContextCompactionSource;
     readonly origin?: string;
     readonly preserve: boolean;
+    readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
   }[];
 } {
@@ -335,12 +363,20 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
     readonly source: ContextCompactionSource;
     readonly origin?: string;
     readonly preserve: boolean;
+    readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
   }[] = [];
+  let lastUserIndex = -1;
+  for (let i = pack.items.length - 1; i >= 0; i -= 1) {
+    if (pack.items[i]!.source === "user") {
+      lastUserIndex = i;
+      break;
+    }
+  }
   const projection = canonical === undefined ? undefined : projectMemoryItems(pack.items, canonical);
   for (const [index, item] of pack.items.entries()) {
     if (item.trust === "instruction" && item.source !== "user") {
-      recipe.push({ role: "system", text: item.text });
+      recipe.push({ role: "system", text: item.text, ...(item.zone === "dynamic" ? { zone: "dynamic" as const } : {}) });
       continue;
     }
     const origin = boundedCompactionOrigin(item.origin);
@@ -349,6 +385,7 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
       text: contextItemMessageText(item),
       source: compactionSourceFromPack(item.source),
       preserve: item.source === "user",
+      ...(index === lastUserIndex ? { attachHere: true as const } : {}),
       ...(projection?.[index]?.memory === undefined ? {} : { memory: projection[index].memory }),
       ...(origin === undefined ? {} : { origin }),
     });

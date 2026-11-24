@@ -56,11 +56,11 @@ function scriptedNodeHost(storageRoot: string, turns: readonly (readonly string[
 const count = (text: string, needle: string) => text.split(needle).length - 1;
 
 describe("旧工具观察微压缩（真实 Node Host、真文件、真磁盘事件账）", () => {
-  it("真文件读六次：第六轮之后的请求里前两次是标记，磁盘上的事件账六条全文都在", async () => {
+  it("真文件读八次（默认阶梯 stepTurns=4）：第八轮之后的请求里前四次批收为标记，磁盘上的事件账八条全文都在", async () => {
     const project = temp("micro-proj-");
     writeFileSync(join(project, "notes.md"), `${"real notes line\n".repeat(120)}`);
-    const { host, bodies } = scriptedNodeHost(temp("micro-store-"), [...Array.from({ length: 6 }, (_, i) => readCall(`c${i + 1}`)), says("done")]);
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" } });
+    const { host, bodies } = scriptedNodeHost(temp("micro-store-"), [...Array.from({ length: 8 }, (_, i) => readCall(`c${i + 1}`)), says("done")]);
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" }, config: { agent: { maxTurns: 12 } } });
     runtimes.push(runtime);
     const grant = await runtime.workspace.authorize({ path: project });
     const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
@@ -86,12 +86,12 @@ describe("旧工具观察微压缩（真实 Node Host、真文件、真磁盘事
     });
     expect(end.type).toBe("completed");
     const last = bodies.at(-1) ?? "";
-    expect(count(last, "observation compacted: read")).toBe(2);
+    expect(count(last, "observation compacted: read")).toBe(4);
     expect(count(last, "real notes line")).toBeGreaterThanOrEqual(4 * 120);
-    // 磁盘上的事件账：六条工具结果原样，没有一条是标记。
+    // 磁盘上的事件账：八条工具结果原样，没有一条是标记。
     const replayed = await session.replay(run.ref);
     const results = replayed.filter((one): one is Extract<ModelEvent, { type: "tool-result" }> => one.type === "tool-result");
-    expect(results).toHaveLength(6);
+    expect(results).toHaveLength(8);
     expect(results.every((one) => one.text.includes("real notes line") && !one.text.includes("compacted"))).toBe(true);
   }, 30_000);
 });

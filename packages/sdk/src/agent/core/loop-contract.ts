@@ -33,6 +33,12 @@ import type { FrozenStart } from "./start-input.js";
 import type { AgentControl } from "./control.js";
 import type { AgentOpeningMessage } from "./compaction-history.js";
 
+export interface ModelRequestObservationContext {
+  readonly prefixHash: string;
+  readonly toolsHash: string;
+  readonly promptIncludesCache?: boolean;
+}
+
 /** The Agent binds its actual message projection to each prepared handle; Host stays unchanged. */
 export interface AgentModelNetworkPort extends Omit<ModelNetworkPort, "prepareModelNetwork"> {
   prepareModelNetwork(
@@ -41,6 +47,8 @@ export interface AgentModelNetworkPort extends Omit<ModelNetworkPort, "prepareMo
       readonly messages: readonly MemoryMessageProjection[];
       /** Which target this request is for: an App watching its run's requests reads the model from here, not from the body. */
       readonly target?: { readonly protocol: ModelProtocol; readonly model: string };
+      /** Static prefix / tools fingerprints and protocol cache accounting flag for ModelRequestObserved. */
+      readonly observation?: ModelRequestObservationContext;
     },
   ): ReturnType<ModelNetworkPort["prepareModelNetwork"]>;
 }

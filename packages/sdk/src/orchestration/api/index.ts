@@ -16,6 +16,9 @@ export {
   type SubagentTarget,
   type SubagentUserMessage,
   type SubagentInputReceipt,
+  prepareCacheSafeFork,
+  type CacheSafeForkInput,
+  type CacheSafeForkPlan,
 } from "../core/index.js";
 export {
   createGoalRegistry,

@@ -26,6 +26,7 @@ const anthropicCompatible: ProtocolAdapter = {
   supports: ["temperature", "maxOutputTokens", "toolChoice", "thinking", "reasoningEffort"],
   // 这条线有 cache_control。
   supportsPromptCache: true,
+  promptIncludesCache: false,
   supportsNativeContent: true,
   extraHeaders: () => anthropicExtraHeaders(),
   mapToolNames: mapBuiltInToolNames,
@@ -51,11 +52,13 @@ const openaiCompatible: ProtocolAdapter = {
     "parallelToolCalls",
     "structuredOutput",
     "reasoningEffort",
+    "includeUsage",
   ],
   // OpenAI 兼容线由对方自动做前缀缓存，**没有可以由我们打开的字段**。
   // 声明 `false` 而不是 `undefined`：我们确实知道它没有这个开关，
   // 不是探不出来。
   supportsPromptCache: false,
+  promptIncludesCache: true,
   extraHeaders: () => NO_HEADERS,
   mapToolNames: mapBuiltInToolNames,
   buildBody: (input) => buildOpenAICompatibleBody(input),

@@ -25,7 +25,7 @@ import { freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import { mintRef, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertCapability, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
-import { resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
+import { modelDefaultsFor, resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
 import {
   createSession,
   createSessionLifecycle,
@@ -295,10 +295,8 @@ export function assembleDomains(
      * 模型参数的默认档按**这条会话**冻住的配置算：装了包的会话拿包那
      * 一层，没装的拿 Runtime 那一份。显式给的盖它，合并在 Session 里做。
      */
-    modelParamDefaults: (sessionId: string) => ({
-      reasoningEffort: configWith(freezeSessionPackBinding(sessionPacks.get(sessionId))).model
-        .reasoningEffort,
-    }),
+    modelParamDefaults: (sessionId: string, protocol?: import("../../model/core/index.js").ModelProtocol) =>
+      modelDefaultsFor(configWith(freezeSessionPackBinding(sessionPacks.get(sessionId))).model, selectAdapter, protocol),
     /*
      * 生成分支摘要和压缩共用一个摘要器：两件事要的是同一样东西
      * ——「把一长段对话收成一小段」。分两个槽只会让装配的人挂两遍

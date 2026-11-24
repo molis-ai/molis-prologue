@@ -19,7 +19,7 @@ const pointer = fields({ session: text, input: text });
 const source = oneOf("reported", "estimated", "unknown");
 const count = fields({ source }, { tokens: natural });
 const usage = fields({ input: count, output: count, cacheRead: count, cacheWrite: count,
-  cost: fields({ source }, { amount: number, currency: text }) });
+  cost: fields({ source }, { amount: number, currency: text }) }, { promptIncludesCache: boolean });
 const target = fields({ protocol: text, model: text });
 const subagent = { ref: ref("subagent"), session: ref("session"), run: ref("run"), parentSession: ref("session"), parentRun: ref("run") };
 const about = { about: pointer };

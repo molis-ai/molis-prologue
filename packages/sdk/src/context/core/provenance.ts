@@ -113,6 +113,8 @@ export interface ContextItem {
   readonly required: boolean;
   /** 只在某些路径下生效（嵌套规则用）。 */
   readonly scopePath?: string;
+  /** Cache-stability zone for system instructions (`"dynamic"` sits outside the static cache breakpoint while keeping `trust: "instruction"`). */
+  readonly zone?: "static" | "dynamic";
   /**
    * 入站筛选结果。**每条都筛**：指令档也可能是从仓库里读来的一份
    * `AGENTS.md`，而那份文件也是外面来的。
@@ -129,6 +131,8 @@ export interface ContextItemInput {
   readonly text: string;
   readonly required?: boolean;
   readonly scopePath?: string;
+  /** Cache-stability zone for system instructions. Never alters `trust`. */
+  readonly zone?: "static" | "dynamic";
   /**
    * 人看过筛选理由后放行。
    *
@@ -163,6 +167,9 @@ export function contextItem(input: ContextItemInput): ContextItem {
   if (input.memory !== undefined && input.source !== "memory-recall") {
     throw createPrologueError("CONTEXT_SOURCE_MISSING", "Only memory data may carry a memory context association.");
   }
+  if (input.zone !== undefined && input.zone !== "static" && input.zone !== "dynamic") {
+    throw createPrologueError("CONTEXT_SOURCE_MISSING", `Unknown context zone "${String(input.zone)}".`);
+  }
   const memory = input.memory === undefined ? undefined : contextMemoryReference(input.memory);
   const trust = trustFor(input.source);
   const overLimit = trust === "data" && input.text.length > MAX_UNTRUSTED_CHARS;
@@ -180,6 +187,7 @@ export function contextItem(input: ContextItemInput): ContextItem {
     truncated: overLimit,
     required: input.required === true,
     ...(input.scopePath === undefined ? {} : { scopePath: input.scopePath }),
+    ...(input.zone === "dynamic" && trust === "instruction" && input.source !== "user" ? { zone: "dynamic" as const } : {}),
     // 筛的是**截过之后**那一段：进模型的是哪一段就筛哪一段，否则被切掉
     // 的尾巴会替留下来的那截背锅（或者替它脱罪）。
     screening: screenInbound(text),

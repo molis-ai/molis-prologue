@@ -332,7 +332,6 @@ async function startAgentRunHere(
     remindedChecks: 0,
     foundTools: new Set(),
     collaboration: undefined,
-    hasTodos: () => false,
     acknowledgementTargets: undefined,
   };
   const admitted = Object.assign(pending, admitAgentStart(scope, pending, childContinuation !== undefined));
@@ -536,7 +535,7 @@ async function startAgentRunHere(
       // 也不把旧工具调用放进待执行队列。
       messages:
         history === "session"
-          ? promptMessages.filter((message) => message.role === "user")
+          ? promptMessages.filter((message) => message.role === "user" || (message.role === "system" && message.zone === "dynamic"))
           : promptMessages,
       options: input_context ?? {},
       config: config.context,

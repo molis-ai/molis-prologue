@@ -126,6 +126,28 @@ describe("这一跑的四个上限", () => {
     budget.record(counted(1_000_000));
     budget.assertCanDispatch(at(10 ** 9));
   });
+
+  it("RunBudget 计入 cacheRead/cacheWrite（Anthropic），且对 promptIncludesCache（OpenAI）不重复计 cacheRead", () => {
+    const ant = createRunBudget({ limits: { maxTurns: 99, maxTokens: 100 }, startedAt: at(0) });
+    ant.record({
+      ...counted(10),
+      output: { source: "reported", tokens: 5 },
+      cacheRead: { source: "reported", tokens: 70 },
+      cacheWrite: { source: "reported", tokens: 20 },
+    });
+    expect(ant.spent.tokens).toBe(105);
+    expect(failure(() => ant.assertCanDispatch(at(0))).code).toBe("AGENT_BUDGET_EXCEEDED");
+
+    const oai = createRunBudget({ limits: { maxTurns: 99, maxTokens: 100 }, startedAt: at(0) });
+    oai.record({
+      ...counted(80),
+      output: { source: "reported", tokens: 10 },
+      cacheRead: { source: "reported", tokens: 60 },
+      promptIncludesCache: true,
+    });
+    expect(oai.spent.tokens).toBe(90);
+    expect(() => oai.assertCanDispatch(at(0))).not.toThrow();
+  });
 });
 
 describe("参数先修再解析", () => {

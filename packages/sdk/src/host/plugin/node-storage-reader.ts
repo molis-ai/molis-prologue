@@ -63,9 +63,12 @@ class AuthenticatedEnvelopes {
   clear(): void { this.entries.clear(); this.bytes = 0; }
   find(kind: string, id: string, bytes: Buffer | undefined, key: Buffer | undefined): AuthenticatedEnvelope | undefined {
     const address = JSON.stringify([kind, id]), held = this.entries.get(address);
-    if (held !== undefined && (bytes === undefined || held.key !== key || !held.bytes.equals(bytes))) {
+    if (held === undefined) return undefined;
+    if (bytes === undefined || held.key !== key || !held.bytes.equals(bytes)) {
       this.entries.delete(address); this.bytes -= held.bytes.byteLength; return undefined;
     }
+    // Promote on hit (LRU): Map iteration order is insertion order, so re-inserting moves hot entries to the tail.
+    this.entries.delete(address); this.entries.set(address, held);
     return held;
   }
   retain(kind: string, id: string, held: AuthenticatedEnvelope): object | undefined {

@@ -556,14 +556,14 @@ export function bindAgentTools(
       ...(branchesFor === undefined ? {} : { branchesFor }),
     });
     /*
-     * `acknowledge-inputs` 只提这一轮收的目标：注入了 `appRefs` 解析器才有 app-ref，名单里有任务图工具才有
-     * board-node，名单里有 `update-todo` 或清单此刻有项才有 todo。登记的那一份照旧全；校验拿组请求时冻住的
-     * 那一份 `targets` 拒（见 `requestTools`）。
+     * `acknowledge-inputs` 的 schema 按本轮静态能力冻结：注入了 `appRefs` 解析器才有 app-ref，名单里有任务图工具才有
+     * board-node，todo 恒定静态保留（不再随运行中 `todo.items.length` 翻转改写 `tools[]`，防止破坏 KV-Cache；
+     * 指向不存在的 todo 项时仍由执行期 `checkOwnTargets` 以 `AGENT_INPUT_REF_REJECTED` 拒绝）。
      */
     const targets = acknowledgementTargets({
       toolNames: visible.map((one) => one.name),
       appRefs: input.appRefs !== undefined,
-      todos: runCells.hasTodos(),
+      todos: true,
     });
     const all = targets.appRef && targets.boardNode && targets.todo ? visible : visible.map((one) =>
       one.name === "acknowledge-inputs" ? { ...one, parameters: acknowledgeInputsParameters(targets) } : one);

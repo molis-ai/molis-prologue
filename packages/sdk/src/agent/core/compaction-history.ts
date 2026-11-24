@@ -54,6 +54,8 @@ export type AgentHistoryRecord = WireMessage & {
   readonly origin?: string;
   readonly preserve?: boolean;
   readonly retained?: boolean;
+  /** Permanent anchor for `start.attachments` on this run's original user task record. */
+  readonly attachHere?: true;
   /** 工具观察：`false` 表示它是改世界那一笔的回执（或结果未知），微压缩不收。见 `MicroCompactible.rereadable`。 */
   readonly rereadable?: boolean;
   /**
@@ -71,6 +73,7 @@ export type AgentOpeningMessage = {
   readonly memory?: ContextMemoryProjection;
   readonly origin?: string;
   readonly preserve?: boolean;
+  readonly attachHere?: true;
 };
 
 type CompactCandidate =
@@ -102,12 +105,28 @@ function toolOrigin(name: string, callId: string): string | undefined {
 export function openingToHistory(
   opening: readonly AgentOpeningMessage[],
 ): AgentHistoryRecord[] {
-  return opening.map((message) => {
+  const hasExplicitAnchor = opening.some((message) => message.attachHere === true);
+  let fallbackAnchor = -1;
+  if (!hasExplicitAnchor) {
+    for (let i = opening.length - 1; i >= 0; i -= 1) {
+      const message = opening[i]!;
+      const source: ContextCompactionSource =
+        message.source ??
+        (message.role === "assistant" ? "assistant" : message.role === "user" ? "user" : "runtime");
+      const preserve = message.preserve ?? source === "user";
+      if (message.role === "user" && source === "user" && preserve) {
+        fallbackAnchor = i;
+        break;
+      }
+    }
+  }
+  return opening.map((message, index) => {
     const source: ContextCompactionSource =
       message.source ??
       (message.role === "assistant" ? "assistant" : message.role === "user" ? "user" : "runtime");
     const preserve = message.preserve ?? source === "user";
     const origin = boundedCompactionOrigin(message.origin);
+    const attachHere = message.attachHere === true || index === fallbackAnchor;
     return {
       kind: "text" as const,
       role: message.role,
@@ -115,6 +134,7 @@ export function openingToHistory(
       source,
       ...(origin === undefined ? {} : { origin }),
       preserve,
+      ...(attachHere ? { attachHere: true as const } : {}),
       ...(message.memory === undefined ? {} : { memory: copyMemoryProjection(message.memory) }),
     };
   });
@@ -171,7 +191,12 @@ function toWireMessage(
       }),
     };
   }
-  return { kind: "text", role: record.role, text: record.text };
+  return {
+    kind: "text",
+    role: record.role,
+    text: record.text,
+    ...(record.attachHere === true ? { attachHere: true as const } : {}),
+  };
 }
 
 export function historyToWire(

@@ -4,6 +4,7 @@ import {
   assertParamsSupported,
   createAdapterRegistry,
   createRuntime,
+  listBuiltInProtocols,
   MAX_REQUEST_BYTES,
   prepareWire,
   type ModelParams,
@@ -136,6 +137,7 @@ describe("协议名单", () => {
   it("旋钮是闭集：adapter 声明不出名单以外的东西", () => {
     // 这条守的是「加旋钮必须改闭集」，不是运行时行为。
     expect([...ALL_KNOBS].sort()).toEqual([
+      "includeUsage",
       "maxOutputTokens",
       "parallelToolCalls",
       "reasoningEffort",
@@ -145,6 +147,106 @@ describe("协议名单", () => {
       "thinking",
       "toolChoice",
     ]);
+  });
+});
+
+describe("OpenAI 兼容线 opt-in stream_options.include_usage", () => {
+  it("默认不发 stream_options 也不发 prompt_cache_key，supportsPromptCache 保持 false", async () => {
+    const { runtime, session, start, probe } = await startWith({}, "openai-compatible");
+    try {
+      const run = await session.startRun(start);
+      await new Promise<void>((resolve) => {
+        run.subscribe((event) => {
+          if (event.type === "completed" || event.type === "failed") resolve();
+        });
+      });
+      const body = JSON.parse(probe.bodyText ?? "{}") as Record<string, unknown>;
+      expect("stream_options" in body).toBe(false);
+      expect("prompt_cache_key" in body).toBe(false);
+      expect(listBuiltInProtocols().find((p) => p.protocol === "openai-compatible")?.supportsPromptCache).toBe(
+        false,
+      );
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("显式传入 includeUsage: true 时仅写 stream_options.include_usage，不发 prompt_cache_key", async () => {
+    const { runtime, session, start, probe } = await startWith({ includeUsage: true }, "openai-compatible");
+    try {
+      const run = await session.startRun(start);
+      await new Promise<void>((resolve) => {
+        run.subscribe((event) => {
+          if (event.type === "completed" || event.type === "failed") resolve();
+        });
+      });
+      const body = JSON.parse(probe.bodyText ?? "{}") as Record<string, unknown>;
+      expect(body.stream_options).toEqual({ include_usage: true });
+      expect("prompt_cache_key" in body).toBe(false);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("anthropic 线显式传入 includeUsage 时发出前失败且出网次数为零", async () => {
+    const { runtime, session, start, probe } = await startWith({ includeUsage: true }, "anthropic-compatible");
+    try {
+      const error = await failure(() => session.startRun(start));
+      expect(error.code).toBe("MODEL_PARAM_UNSUPPORTED");
+      expect(error.message).toContain("includeUsage");
+      expect(probe.prepareCount ?? 0).toBe(0);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("Runtime 级 config.model.includeUsage 仅对支持该旋钮的协议生效，不阻断同实例的 anthropic 调用", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ network: { model: true } }, probe),
+      network: { model: true },
+      config: { model: { includeUsage: true } },
+    });
+    try {
+      const written = await runtime.credentials.write({
+        label: "k",
+        secret: { plaintext: new TextEncoder().encode("secret-value") },
+      });
+      const session = await runtime.sessions.create();
+      const openRun = await session.startRun({
+        protocol: "openai-compatible",
+        endpoint: "https://example.com/v1",
+        model: "m",
+        credentialRef: written.ref,
+        messages: [{ role: "user", text: "hi" }],
+      });
+      await new Promise<void>((resolve) => {
+        openRun.subscribe((event) => {
+          if (event.type === "completed" || event.type === "failed") resolve();
+        });
+      });
+      const openBody = JSON.parse(probe.bodyText ?? "{}") as Record<string, unknown>;
+      expect(openBody.stream_options).toEqual({ include_usage: true });
+      expect("prompt_cache_key" in openBody).toBe(false);
+
+      const anthropicRun = await session.startRun({
+        protocol: "anthropic-compatible",
+        endpoint: "https://api.anthropic.com/v1/messages",
+        model: "m",
+        credentialRef: written.ref,
+        messages: [{ role: "user", text: "hi" }],
+      });
+      await new Promise<void>((resolve) => {
+        anthropicRun.subscribe((event) => {
+          if (event.type === "completed" || event.type === "failed") resolve();
+        });
+      });
+      const anthropicBody = JSON.parse(probe.bodyText ?? "{}") as Record<string, unknown>;
+      expect("stream_options" in anthropicBody).toBe(false);
+    } finally {
+      await runtime.shutdown();
+    }
   });
 });
 
