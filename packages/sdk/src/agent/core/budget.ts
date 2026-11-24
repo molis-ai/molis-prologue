@@ -128,7 +128,10 @@ export function createRunBudget(input: {
     },
 
     record(receipt): void {
-      for (const count of [receipt.input, receipt.output]) {
+      const counts = receipt.promptIncludesCache === true
+        ? [receipt.input, receipt.output, receipt.cacheWrite]
+        : [receipt.input, receipt.output, receipt.cacheRead, receipt.cacheWrite];
+      for (const count of counts) {
         if (count.source === "unknown" || count.tokens === undefined) {
           continue;
         }

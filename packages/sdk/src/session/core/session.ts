@@ -311,7 +311,7 @@ export interface SessionDeps {
    * 自己的默认，只把它和这一次显式给的合起来再走同一条预检——所以配了
    * 一档而 adapter 不支持，失败和调用方自己写错一样，发出前、零出网。
    */
-  readonly modelParamDefaults?: (sessionId: string) => ModelParamDefaults;
+  readonly modelParamDefaults?: (sessionId: string, protocol?: StartRunInput["protocol"]) => ModelParamDefaults;
   /**
    * 生成分支摘要的那个人。**由装配给**（和压缩共用一个槽）——
    * 写摘要要么调模型、要么按规则截，两样都是产品判断。
@@ -657,7 +657,7 @@ function makeSession(
           // 只消费装配根已经打包的注入，迟到注入留给模型边界。
           const carried = (await readInjected()).filter(one => injectionIds === undefined || injectionIds.has(one.envelope));
           // 显式盖默认。合出来的那份和调用方直接写全一样，下面走同一条预检。
-          const defaults = deps.modelParamDefaults?.(seed.id);
+          const defaults = deps.modelParamDefaults?.(seed.id, start.protocol);
           const withDefaults: StartRunInput =
             defaults === undefined
               ? start

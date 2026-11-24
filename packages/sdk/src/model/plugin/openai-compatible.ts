@@ -10,6 +10,37 @@ import type {
 
 const TEXT_ENCODER = new TextEncoder();
 
+interface OpenAIWireMessage {
+  role: string;
+  content: unknown;
+  tool_calls?: unknown;
+  tool_call_id?: string;
+}
+
+function applyOpenAIAttachments(
+  messages: OpenAIWireMessage[],
+  attachIndex: number | undefined,
+  attachments: readonly { readonly placeholder: string; readonly mediaType: string }[] | undefined,
+): void {
+  if (attachments === undefined || attachments.length === 0) return;
+  const target = attachIndex === undefined ? undefined : messages[attachIndex];
+  if (target === undefined) {
+    throw createPrologueError(
+      "MODEL_REQUEST_INVALID",
+      "An attachment needs a user message to hang on; nothing was sent.",
+    );
+  }
+  const blocks =
+    typeof target.content === "string" ? [{ type: "text", text: target.content }] : [...(target.content as unknown[])];
+  blocks.unshift(
+    ...attachments.map((attachment) => ({
+      type: "image_url",
+      image_url: { url: `data:${attachment.mediaType};base64,${attachment.placeholder}` },
+    })),
+  );
+  target.content = blocks;
+}
+
 export function buildOpenAICompatibleBody(input: {
   readonly model: string;
   readonly messages: readonly ModelMessage[];
@@ -19,35 +50,19 @@ export function buildOpenAICompatibleBody(input: {
   readonly attachments?: readonly { readonly placeholder: string; readonly mediaType: string }[];
 }): Uint8Array {
   const params = input.params ?? {};
+  const { messages, attachIndex } = openaiMessages(input.transcript ?? textTranscript(input.messages));
   const payload: Record<string, unknown> = {
     model: input.model,
     stream: true,
-    messages: openaiMessages(input.transcript ?? textTranscript(input.messages)),
+    messages,
   };
+  if (params.includeUsage === true) {
+    payload.stream_options = { include_usage: true };
+  }
   if (params.temperature !== undefined) {
     payload.temperature = params.temperature;
   }
-  if (input.attachments !== undefined && input.attachments.length > 0) {
-    const messages = payload.messages as { role: string; content: unknown }[];
-    const last = messages.findLast((message) => message.role === "user");
-    if (last === undefined) {
-      throw createPrologueError(
-        "MODEL_REQUEST_INVALID",
-        "An attachment needs a user message to hang on; nothing was sent.",
-      );
-    }
-    // 这个协议的 content 平时是字符串；带图时必须升成分块数组。
-    const blocks =
-      typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...(last.content as unknown[])];
-    // 图按给定的顺序排在正文前面，一次插进去；逐张插到最前会把顺序整个倒过来。
-    blocks.unshift(
-      ...input.attachments.map((attachment) => ({
-        type: "image_url",
-        image_url: { url: `data:${attachment.mediaType};base64,${attachment.placeholder}` },
-      })),
-    );
-    last.content = blocks;
-  }
+  applyOpenAIAttachments(messages, attachIndex, input.attachments);
   if (params.maxOutputTokens !== undefined) {
     payload.max_tokens = params.maxOutputTokens;
   }
@@ -394,10 +409,21 @@ function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
   return messages.map((message) => ({ kind: "text", role: message.role, text: message.text }));
 }
 
-function openaiMessages(transcript: readonly WireMessage[]): unknown[] {
-  const out: unknown[] = [];
+function openaiMessages(transcript: readonly WireMessage[]): {
+  readonly messages: OpenAIWireMessage[];
+  readonly attachIndex: number | undefined;
+} {
+  const out: OpenAIWireMessage[] = [];
+  let explicitAttach: number | undefined;
+  let lastTextUser: number | undefined;
   for (const message of transcript) {
     if (message.kind === "text") {
+      if (message.role === "user") {
+        lastTextUser = out.length;
+        if (message.attachHere === true) {
+          explicitAttach = out.length;
+        }
+      }
       out.push({ role: message.role, content: message.text });
       continue;
     }
@@ -430,7 +456,7 @@ function openaiMessages(transcript: readonly WireMessage[]): unknown[] {
             ],
     });
   }
-  return out;
+  return { messages: out, attachIndex: explicitAttach ?? lastTextUser };
 }
 
 /** 推理增量。OpenAI 兼容线上常见的是 `reasoning_content` 或 `reasoning`。 */

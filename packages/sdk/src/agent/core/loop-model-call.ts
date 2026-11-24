@@ -8,6 +8,8 @@
 import {
   createPrologueError,
   errorFromUnknown,
+  fingerprintText,
+  stableStringify,
   type RandomSource,
 } from "../../kernel/core/index.js";
 import type { ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
@@ -254,6 +256,18 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
   return parserEmit;
 }
 
+function microCompactionCutKey(
+  rawHistory: readonly AgentHistoryRecord[],
+  sentHistory: readonly AgentHistoryRecord[],
+): string {
+  if (sentHistory === rawHistory) return "none";
+  const compacted: number[] = [];
+  for (let i = 0; i < sentHistory.length; i += 1) {
+    if (sentHistory[i] !== rawHistory[i]) compacted.push(i);
+  }
+  return compacted.length === 0 ? "none" : compacted.join(",");
+}
+
 /** Freeze one target's prompt and final transcript together before creating any request handle. */
 function prepareTargetRequest(
   scope: LoopScope,
@@ -266,25 +280,25 @@ function prepareTargetRequest(
   const { input, state } = scope;
   const adapter = input.wire.selectAdapter(target.protocol);
   const prompt = input.recipe.prompt();
+  const tools = input.recipe.requestTools?.() ?? input.recipe.toolSpecs();
+  const listedTools = input.recipe.listedToolNames?.() ?? [];
+  const toolsFingerprint = fingerprintText(stableStringify([tools, listedTools]));
+  const cutKey = microCompactionCutKey(scope.history, history);
   const projected = historyToRequest(
     prompt.messages.map((message) => ({ kind: "text" as const, ...message })), history, target, images,
   );
   /*
-   * 前缀指纹要把**目标身份**也算进去。
-   *
-   * 备选链让「一轮里换模型」成为可能，而对方那边的缓存前缀是
-   * 一家一份的。只按内容算指纹的话，切到一个从没见过这段前缀
-   * 的 Provider 时指纹完全相同，于是我们照样带上缓存字段——
-   * `required` 档该失败而不失败，`best-effort` 档则是照价收费
-   * 而调用方以为省了。
+   * 前缀指纹只含真正会改写缓存前缀的维：目标身份、提示配方、工具面、压缩代次与微压缩切点。
+   * **不包含 `scope.history.length`**：多轮工具循环往尾巴追加消息不会破坏已有前缀缓存。
    */
   const sending = [
     target.protocol,
     target.endpoint,
     target.model,
     prompt.fingerprint,
+    toolsFingerprint,
     state.compactionEpoch,
-    scope.history.length,
+    cutKey,
   ].join("|");
   const cache = decidePromptCache({
     state: { mode: input.recipe.start.promptCache ?? "off", fingerprint: state.lastSent },
@@ -296,8 +310,8 @@ function prepareTargetRequest(
     model: target.model,
     messages: prompt.messages,
     params: input.recipe.start.params ?? {},
-    tools: input.recipe.requestTools?.() ?? input.recipe.toolSpecs(),
-    listedTools: input.recipe.listedToolNames?.() ?? [],
+    tools,
+    listedTools,
     transcript: projected.transcript,
     attachments: bound.wire,
     cache: { useCache: cache.useCache },

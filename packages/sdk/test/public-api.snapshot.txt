@@ -1538,6 +1538,7 @@ export type AgentOpeningMessage = {
     readonly memory?: ContextMemoryProjection;
     readonly origin?: string;
     readonly preserve?: boolean;
+    readonly attachHere?: true;
 };
 
 agent/core/control.d.ts :: AgentControl
@@ -2964,6 +2965,7 @@ export interface ModuleConfig {
         maxStructuredResponseBytes?: number;
         tokenBudget?: number;
         reasoningEffort?: ReasoningEffort;
+        includeUsage?: boolean;
     }>;
 }
 
@@ -3038,6 +3040,7 @@ export interface ResolvedConfig {
     readonly model: Readonly<{
         tokenBudget: number | undefined;
         reasoningEffort: ReasoningEffort | undefined;
+        includeUsage: boolean | undefined;
         images: ImageLimits;
         maxStructuredResponseBytes: number;
     }>;
@@ -8395,7 +8398,7 @@ model/core/adapter.d.ts :: MAX_REQUEST_BYTES
 MAX_REQUEST_BYTES: number
 
 model/core/adapter.d.ts :: ModelKnob
-export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "reasoningEffort";
+export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "reasoningEffort" | "includeUsage";
 
 model/core/adapter.d.ts :: ModelParams
 export interface ModelParams {
@@ -8406,6 +8409,7 @@ export interface ModelParams {
     readonly structured?: StructuredRequest;
     readonly thinking?: "adaptive" | "disabled";
     readonly reasoningEffort?: ReasoningEffort;
+    readonly includeUsage?: boolean;
 }
 
 model/core/adapter.d.ts :: prepareWire
@@ -9378,6 +9382,7 @@ export type WireMessage = Readonly<{
     kind: "text";
     role: "system" | "user" | "assistant";
     text: string;
+    attachHere?: true;
 }> | Readonly<{
     kind: "assistant-tools";
     text: string;
@@ -9484,6 +9489,7 @@ export interface UsageReceipt {
         readonly amount: number | undefined;
         readonly currency: string | undefined;
     };
+    readonly promptIncludesCache?: boolean;
 }
 
 model/core/usage.d.ts :: UsageSource

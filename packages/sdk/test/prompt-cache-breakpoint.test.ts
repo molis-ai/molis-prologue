@@ -80,3 +80,66 @@ it("多轮时只挂最后一条用户消息，前面的不动", () => {
     { role: "user", content: [{ type: "text", text: "三", cache_control: { type: "ephemeral" } }] },
   ]);
 });
+
+function countCacheControls(node: unknown): Array<Record<string, unknown>> {
+  const found: Array<Record<string, unknown>> = [];
+  const walk = (value: unknown) => {
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+      return;
+    }
+    if (value !== null && typeof value === "object") {
+      const record = value as Record<string, unknown>;
+      if (record.cache_control !== undefined) {
+        found.push(record.cache_control as Record<string, unknown>);
+      }
+      for (const child of Object.values(record)) walk(child);
+    }
+  };
+  walk(node);
+  return found;
+}
+
+it("有系统段且多轮对话（messages.length >= 2）时，挂静态 system + 对话尾滚动断点，总数 <= 4 且默认 ephemeral 无 ttl", () => {
+  const turn2 = decode(buildAnthropicCompatibleBody({
+    model: "m",
+    messages: [],
+    transcript: [
+      { kind: "text", role: "system", text: "静态系统规则" },
+      { kind: "text", role: "user", text: "任务" },
+      { kind: "assistant-tools", text: "", calls: [{ id: "c1", name: "read", input: { path: "a.ts" } }] },
+      { kind: "tool-result", callId: "c1", name: "read", text: "file-a" },
+    ],
+    cache: { useCache: true },
+  }));
+  expect(turn2.system).toEqual([{ type: "text", text: "静态系统规则", cache_control: { type: "ephemeral" } }]);
+  const turn2Controls = countCacheControls(turn2);
+  expect(turn2Controls).toHaveLength(2);
+  expect(turn2Controls.every((c) => c.type === "ephemeral" && !("ttl" in c))).toBe(true);
+  expect(turn2.messages[2]?.content).toEqual([
+    { type: "tool_result", tool_use_id: "c1", content: "file-a", cache_control: { type: "ephemeral" } },
+  ]);
+
+  const longTranscript = [
+    { kind: "text" as const, role: "system" as const, text: "静态系统规则" },
+    { kind: "text" as const, role: "user" as const, text: "任务" },
+    ...Array.from({ length: 8 }, (_, idx) => [
+      { kind: "assistant-tools" as const, text: "", calls: [{ id: `c${idx}`, name: "read", input: { path: `${idx}.ts` } }] },
+      { kind: "tool-result" as const, callId: `c${idx}`, name: "read", text: `file-${idx}` },
+    ]).flat(),
+  ];
+  const turn9 = decode(buildAnthropicCompatibleBody({
+    model: "m",
+    messages: [],
+    transcript: longTranscript,
+    cache: { useCache: true },
+  }));
+  const turn9Controls = countCacheControls(turn9);
+  expect(turn9Controls.length).toBeLessThanOrEqual(4);
+  expect(turn9Controls).toHaveLength(3);
+  expect(turn9Controls.every((c) => c.type === "ephemeral" && !("ttl" in c))).toBe(true);
+  // 倒数第二条和最后一条 user(tool_result) 消息各带一个滚动断点，更早的轮次不带。
+  expect(countCacheControls(turn9.messages.at(-1))).toHaveLength(1);
+  expect(countCacheControls(turn9.messages.at(-3))).toHaveLength(1);
+  expect(countCacheControls(turn9.messages.slice(0, -3))).toHaveLength(0);
+});

@@ -18,6 +18,79 @@ import {
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
 const DEFAULT_MAX_TOKENS = 4096;
+const MAX_CACHE_BREAKPOINTS = 4;
+const EPHEMERAL_CACHE = Object.freeze({ type: "ephemeral" as const });
+
+interface AnthropicWireMessage {
+  role: string;
+  content: unknown;
+}
+
+function applyAnthropicAttachments(
+  messages: AnthropicWireMessage[],
+  attachIndex: number | undefined,
+  attachments: readonly { readonly placeholder: string; readonly mediaType: string }[] | undefined,
+): void {
+  if (attachments === undefined || attachments.length === 0) return;
+  const target = attachIndex === undefined ? undefined : messages[attachIndex];
+  if (target === undefined) {
+    throw createPrologueError(
+      "MODEL_REQUEST_INVALID",
+      "An attachment needs a user message to hang on; nothing was sent.",
+    );
+  }
+  const blocks =
+    typeof target.content === "string"
+      ? [{ type: "text", text: target.content }]
+      : [...(target.content as unknown[])];
+  blocks.unshift(
+    ...attachments.map((attachment) => ({
+      type: "image",
+      source: { type: "base64", media_type: attachment.mediaType, data: attachment.placeholder },
+    }) as never),
+  );
+  target.content = blocks;
+}
+
+function markMessageBreakpoint(message: AnthropicWireMessage): boolean {
+  if (typeof message.content === "string") {
+    if (message.content.length < 1) return false;
+    message.content = [{ type: "text", text: message.content, cache_control: { ...EPHEMERAL_CACHE } }];
+    return true;
+  }
+  if (!Array.isArray(message.content) || message.content.length < 1) return false;
+  const blocks = [...(message.content as Record<string, unknown>[])];
+  const tail = blocks.at(-1);
+  if (tail === undefined) return false;
+  blocks[blocks.length - 1] = { ...tail, cache_control: { ...EPHEMERAL_CACHE } };
+  message.content = blocks;
+  return true;
+}
+
+function applyAnthropicCacheBreakpoints(
+  messages: AnthropicWireMessage[],
+  systemBreakpoints: number,
+): void {
+  // With a cached system prefix, wait until multi-message turns (`messages.length >= 2`) before adding conversation breakpoints.
+  if (systemBreakpoints > 0 && messages.length < 2) return;
+  let remaining = MAX_CACHE_BREAKPOINTS - systemBreakpoints;
+  if (remaining < 1) return;
+  const eligible: number[] = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i]!;
+    if (msg.role !== "user") continue;
+    const nonEmpty = typeof msg.content === "string" ? msg.content.length > 0 : Array.isArray(msg.content) && msg.content.length > 0;
+    if (nonEmpty) eligible.push(i);
+  }
+  if (eligible.length < 1) return;
+  const targets = eligible.length >= 3 && remaining >= 2
+    ? [eligible[eligible.length - 2]!, eligible[eligible.length - 1]!]
+    : [eligible[eligible.length - 1]!];
+  for (const index of targets) {
+    if (remaining < 1) break;
+    if (markMessageBreakpoint(messages[index]!)) remaining -= 1;
+  }
+}
 
 export function buildAnthropicCompatibleBody(input: {
   readonly model: string;
@@ -34,19 +107,23 @@ export function buildAnthropicCompatibleBody(input: {
     .filter((message) => message.kind === "text" && message.role === "system")
     .map((message) => message.text)
     .join("\n");
+  const { messages, attachIndex } = anthropicMessages(transcript);
   const payload: Record<string, unknown> = {
     model: input.model,
     max_tokens: params.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
     stream: true,
-    messages: anthropicMessages(transcript),
+    messages,
   };
+  let systemBreakpoints = 0;
   if (system.length > 0) {
     // 缓存打开时给系统段挂 cache_control——这条线就是靠它标缓存断点的。
     // **不打开就不加字段**，`off` 的行为要和「没有缓存这回事」一样。
-    payload.system =
-      input.cache?.useCache === true
-        ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }]
-        : system;
+    if (input.cache?.useCache === true) {
+      payload.system = [{ type: "text", text: system, cache_control: { ...EPHEMERAL_CACHE } }];
+      systemBreakpoints = 1;
+    } else {
+      payload.system = system;
+    }
   }
   if (params.temperature !== undefined) {
     payload.temperature = params.temperature;
@@ -58,48 +135,9 @@ export function buildAnthropicCompatibleBody(input: {
     // 2026 年的 Messages API 把力度放在 `output_config` 里，不在 `thinking` 里。
     payload.output_config = { effort: params.reasoningEffort };
   }
-  if (input.attachments !== undefined && input.attachments.length > 0) {
-    // 图片挂在最后一条用户消息上。体里放的是占位串，**Host 在派出那一刻
-    // 换成真内容**——所以这份 JSON 从头到尾没有整图。
-    const messages = payload.messages as { role: string; content: unknown }[];
-    const last = messages.findLast((message) => message.role === "user");
-    if (last === undefined) {
-      throw createPrologueError(
-        "MODEL_REQUEST_INVALID",
-        "An attachment needs a user message to hang on; nothing was sent.",
-      );
-    }
-    // 纯文本消息的 content 是字符串；带图时得先升成分块数组。
-    const blocks =
-      typeof last.content === "string"
-        ? [{ type: "text", text: last.content }]
-        : [...(last.content as unknown[])];
-    // 图按给定的顺序排在正文前面，一次插进去；逐张插到最前会把顺序整个倒过来。
-    blocks.unshift(
-      ...input.attachments.map((attachment) => ({
-        type: "image",
-        source: { type: "base64", media_type: attachment.mediaType, data: attachment.placeholder },
-      }) as never),
-    );
-    last.content = blocks;
-  }
-  if (input.cache?.useCache === true && system.length < 1) {
-    // 没有系统段（有界文字只发一条用户消息）时，断点挂在最后一条用户消息的
-    // 末块上。不挂的话档位打开了、体里却一个缓存字段都没有——`required`
-    // 照价收费而调用方以为命中了。附件已经先排进去，所以末块是正文。
-    const messages = payload.messages as { role: string; content: unknown }[];
-    const last = messages.findLast((message) => message.role === "user");
-    if (last !== undefined) {
-      const blocks =
-        typeof last.content === "string"
-          ? [{ type: "text", text: last.content }]
-          : [...(last.content as Record<string, unknown>[])];
-      const tail = blocks.at(-1);
-      if (tail !== undefined) {
-        blocks[blocks.length - 1] = { ...tail, cache_control: { type: "ephemeral" } };
-        last.content = blocks;
-      }
-    }
+  applyAnthropicAttachments(messages, attachIndex, input.attachments);
+  if (input.cache?.useCache === true) {
+    applyAnthropicCacheBreakpoints(messages, systemBreakpoints);
   }
   if (input.tools !== undefined && input.tools.length > 0) {
     payload.tools = input.tools.map((tool) => ({
@@ -308,9 +346,14 @@ function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
   return messages.map((message) => ({ kind: "text", role: message.role, text: message.text }));
 }
 
-function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
-  const out: unknown[] = [];
+function anthropicMessages(transcript: readonly WireMessage[]): {
+  readonly messages: AnthropicWireMessage[];
+  readonly attachIndex: number | undefined;
+} {
+  const out: AnthropicWireMessage[] = [];
   let pendingResults: unknown[] = [];
+  let explicitAttach: number | undefined;
+  let lastTextUser: number | undefined;
 
   function flushResults(): void {
     if (pendingResults.length < 1) {
@@ -326,6 +369,12 @@ function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
         continue;
       }
       flushResults();
+      if (message.role === "user") {
+        lastTextUser = out.length;
+        if (message.attachHere === true) {
+          explicitAttach = out.length;
+        }
+      }
       out.push({ role: message.role, content: message.text });
       continue;
     }
@@ -368,7 +417,7 @@ function anthropicMessages(transcript: readonly WireMessage[]): unknown[] {
     });
   }
   flushResults();
-  return out;
+  return { messages: out, attachIndex: explicitAttach ?? lastTextUser };
 }
 
 /** 推理增量。Anthropic 线是 `thinking_delta`。 */

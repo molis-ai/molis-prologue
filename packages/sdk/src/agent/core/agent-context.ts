@@ -325,6 +325,7 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
     readonly source: ContextCompactionSource;
     readonly origin?: string;
     readonly preserve: boolean;
+    readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
   }[];
 } {
@@ -335,8 +336,16 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
     readonly source: ContextCompactionSource;
     readonly origin?: string;
     readonly preserve: boolean;
+    readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
   }[] = [];
+  let lastUserIndex = -1;
+  for (let i = pack.items.length - 1; i >= 0; i -= 1) {
+    if (pack.items[i]!.source === "user") {
+      lastUserIndex = i;
+      break;
+    }
+  }
   const projection = canonical === undefined ? undefined : projectMemoryItems(pack.items, canonical);
   for (const [index, item] of pack.items.entries()) {
     if (item.trust === "instruction" && item.source !== "user") {
@@ -349,6 +358,7 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
       text: contextItemMessageText(item),
       source: compactionSourceFromPack(item.source),
       preserve: item.source === "user",
+      ...(index === lastUserIndex ? { attachHere: true as const } : {}),
       ...(projection?.[index]?.memory === undefined ? {} : { memory: projection[index].memory }),
       ...(origin === undefined ? {} : { origin }),
     });

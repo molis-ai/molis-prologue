@@ -76,7 +76,7 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
         cacheRead: { source: "reported", tokens: 20 }, cacheWrite: { source: "reported", tokens: 5 },
         cost: { source: "unknown", amount: undefined, currency: undefined },
       });
-      expect(runtime.usage).toMatchObject({ spentTokens: 107, unknownCalls: 0 });
+      expect(runtime.usage).toMatchObject({ spentTokens: 132, unknownCalls: 0 });
       expect(runtime.usageEntries()).toHaveLength(1);
       expect(runtime.usageEntries()[0]?.receipt).toEqual(recorded[0]?.receipt);
       expect(runtime.usageEntries()[0]?.atMs).toBeGreaterThan(0);
@@ -116,7 +116,7 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
         expect(finals(seen)).toHaveLength(1);
         expect(finals(seen)[0]?.receipt.input.tokens).toBe(100);
         expect(finals(seen)[0]?.receipt.output.tokens).toBe(3);
-        expect(runtime.usage.spentTokens).toBe(103);
+        expect(runtime.usage.spentTokens).toBe(128);
         expect(finals(await session.replay(run.ref))).toEqual(finals(seen));
       } finally { await runtime.shutdown(); }
     }
@@ -136,7 +136,7 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
       const seen = await observed;
       expect(seen.at(-1)?.type).toBe("cancelled");
       expect(finals(seen)).toHaveLength(1);
-      expect(runtime.usage.spentTokens).toBe(100);
+      expect(runtime.usage.spentTokens).toBe(125);
       expect(finals(await session.replay(run.ref))).toEqual(finals(seen));
     } finally { await runtime.shutdown(); }
     const never = await setup(path, { fail: { code: "MODEL_NETWORK_FAILED", message: "not dispatched" }, failSignal: { dispatched: false } });
@@ -149,7 +149,7 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
   });
 
   it("uses the settled total to prevent the next dispatch", async () => {
-    const { runtime, execute, probe } = await setup(path, { frames: FRAMES }, 107);
+    const { runtime, execute, probe } = await setup(path, { frames: FRAMES }, 132);
     try {
       expect((await observe(await execute())).at(-1)?.type).toBe("completed");
       let failed = false;
@@ -187,7 +187,7 @@ it("Agent starts a fresh usage snapshot for each model call and records each onc
     expect(finals(seen)[1]?.receipt.input.source).toBe("unknown");
     expect(finals(seen)[1]?.receipt.cacheRead.source).toBe("unknown");
     expect(new Set(finals(seen).map(e => e.callId)).size).toBe(2);
-    expect(runtime.usage).toMatchObject({ spentTokens: 109, unknownCalls: 1 });
+    expect(runtime.usage).toMatchObject({ spentTokens: 134, unknownCalls: 1 });
     expect(runtime.usageEntries()).toHaveLength(2);
   } finally { await runtime.shutdown(); }
 });

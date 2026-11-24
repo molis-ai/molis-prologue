@@ -66,7 +66,13 @@ export type NativeContentBlock =
     }>;
 
 export type WireMessage =
-  | Readonly<{ kind: "text"; role: "system" | "user" | "assistant"; text: string }>
+  | Readonly<{
+      kind: "text";
+      role: "system" | "user" | "assistant";
+      text: string;
+      /** Explicit anchor for `start.attachments`; keeps attachments pinned to the original user task across tool turns and steers. */
+      attachHere?: true;
+    }>
   | Readonly<{
       kind: "assistant-tools";
       text: string;
