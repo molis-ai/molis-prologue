@@ -100,6 +100,8 @@ export interface AgentLoopInput {
      * 参数仍按真 schema 核。同样每一轮现取。不给就是没有。
      */
     readonly listedToolNames?: () => readonly string[];
+    /** Optional session/runtime default for `params.includeUsage`, applied per target only when its adapter declares `"includeUsage"` support and `start.params?.includeUsage` is omitted. */
+    readonly defaultIncludeUsage?: boolean;
     /**
      * 这一轮的**前缀**：打好的包和它的指纹。
      *
@@ -107,9 +109,8 @@ export interface AgentLoopInput {
      * 由新角色干活，而角色说明就在这份包里。定死一份的话，换完角色
      * 模型手上是新名单、自我认知还是旧的——那比两样都不生效更坏。
      *
-     * **指纹要跟着包一起来。** 提示缓存按它判前缀变没变；换了包而
-     * 指纹不动，对方会拿旧前缀的缓存接着用。也**不能拿历史条数当
-     * 指纹**：压缩之后条数可能一样而内容已经换了一份。
+     * `fingerprint` 是完整 `ContextPack` 指纹，保留给自定义 `agent-loop` 槽消费；
+     * 内置循环按 Static `system`（`prefixHash`）、工具面（`toolsHash`）、压缩代次与微压缩切点判缓存前缀。
      */
     readonly prompt: () => {
       readonly messages: StartRunInput["messages"];

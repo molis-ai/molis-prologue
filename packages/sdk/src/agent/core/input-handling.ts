@@ -353,8 +353,8 @@ export function createInputHandling(deps: {
         }
       }
       /*
-       * 这一轮没提的那一种（没注入解析器的 app-ref、名单里没有任务图工具的 board-node、名单里没有 `update-todo`
-       * 而清单又是空的 todo）：不去问谁、不读清单，整笔拒。
+       * 这一轮未放行的目标种类（没注入解析器的 app-ref、名单里没有任务图工具的 board-node、或显式关闭的 todo）：
+       * 不去问谁、不读清单，整笔拒。默认 todo 静态放行，不存在的 todo id 由下方 `checkOwnTargets` 逐项拒掉。
        */
       const kinds = new Set(items.flatMap((one) => one.targets.map((t) => t.kind)));
       if (kinds.has("app-ref") && !at.targets.appRef) reject(NO_APP_REFS);

@@ -7,6 +7,7 @@ import type {
   ModelEvent, ModelMessage, ToolSpec, WireMessage ,
   StopReason,
 } from "../core/types.js";
+import { attachWireImages, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -15,30 +16,6 @@ interface OpenAIWireMessage {
   content: unknown;
   tool_calls?: unknown;
   tool_call_id?: string;
-}
-
-function applyOpenAIAttachments(
-  messages: OpenAIWireMessage[],
-  attachIndex: number | undefined,
-  attachments: readonly { readonly placeholder: string; readonly mediaType: string }[] | undefined,
-): void {
-  if (attachments === undefined || attachments.length === 0) return;
-  const target = attachIndex === undefined ? undefined : messages[attachIndex];
-  if (target === undefined) {
-    throw createPrologueError(
-      "MODEL_REQUEST_INVALID",
-      "An attachment needs a user message to hang on; nothing was sent.",
-    );
-  }
-  const blocks =
-    typeof target.content === "string" ? [{ type: "text", text: target.content }] : [...(target.content as unknown[])];
-  blocks.unshift(
-    ...attachments.map((attachment) => ({
-      type: "image_url",
-      image_url: { url: `data:${attachment.mediaType};base64,${attachment.placeholder}` },
-    })),
-  );
-  target.content = blocks;
 }
 
 export function buildOpenAICompatibleBody(input: {
@@ -62,7 +39,10 @@ export function buildOpenAICompatibleBody(input: {
   if (params.temperature !== undefined) {
     payload.temperature = params.temperature;
   }
-  applyOpenAIAttachments(messages, attachIndex, input.attachments);
+  attachWireImages(messages, attachIndex, input.attachments, (attachment) => ({
+    type: "image_url",
+    image_url: { url: `data:${attachment.mediaType};base64,${attachment.placeholder}` },
+  }));
   if (params.maxOutputTokens !== undefined) {
     payload.max_tokens = params.maxOutputTokens;
   }
@@ -403,15 +383,6 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
   }
 
   return { push, finish, fail };
-}
-
-function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
-  return messages.map((message) => ({
-    kind: "text",
-    role: message.role,
-    text: message.text,
-    ...(message.zone === undefined ? {} : { zone: message.zone }),
-  }));
 }
 
 function openaiMessages(transcript: readonly WireMessage[]): {

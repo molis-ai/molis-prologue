@@ -1773,6 +1773,7 @@ export interface AgentLoopInput {
         readonly toolSpecs: () => readonly ToolSpec[];
         readonly requestTools?: () => readonly ToolSpec[];
         readonly listedToolNames?: () => readonly string[];
+        readonly defaultIncludeUsage?: boolean;
         readonly prompt: () => {
             readonly messages: StartRunInput["messages"];
             readonly fingerprint: string;
@@ -10035,7 +10036,10 @@ export interface StoredBackgroundTask {
 orchestration/core/cache-safe-fork.d.ts :: CacheSafeForkInput
 export interface CacheSafeForkInput {
     readonly staticSystem: readonly string[];
-    readonly sharedPrefix?: readonly ModelMessage[];
+    readonly sharedPrefix?: readonly {
+        readonly role: "user";
+        readonly text: string;
+    }[];
     readonly dynamicNotes?: readonly string[];
     readonly instruction: string;
     readonly tools: readonly {

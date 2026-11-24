@@ -312,10 +312,17 @@ function prepareTargetRequest(
     providerSupports: adapter.supportsPromptCache,
   });
   // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。
+  // `config.model.includeUsage` 按每个实际命中的 target 协议判定，避免跨协议 fallback / switchModel 误伤或漏带。
+  const params =
+    input.recipe.start.params?.includeUsage === undefined &&
+    input.recipe.defaultIncludeUsage !== undefined &&
+    adapter.supports.includes("includeUsage")
+      ? { ...input.recipe.start.params, includeUsage: input.recipe.defaultIncludeUsage }
+      : input.recipe.start.params ?? {};
   const wired = prepareWire(adapter, {
     model: target.model,
     messages: prompt.messages,
-    params: input.recipe.start.params ?? {},
+    params,
     tools,
     listedTools,
     transcript: projected.transcript,

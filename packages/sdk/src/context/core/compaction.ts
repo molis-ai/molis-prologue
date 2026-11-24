@@ -486,8 +486,14 @@ export function microCompactObservations<T extends MicroCompactible>(
   records: readonly T[],
   limits: MicroCompactionLimits = DEFAULT_MICRO_COMPACTION,
 ): readonly T[] {
-  const keep = Math.max(0, Math.floor(limits.keepRecentTurns));
-  const step = Math.max(1, Math.floor(limits.stepTurns ?? 1));
+  const keep = Number.isFinite(limits.keepRecentTurns)
+    ? Math.max(0, Math.floor(limits.keepRecentTurns))
+    : DEFAULT_MICRO_COMPACTION.keepRecentTurns;
+  const minBytes = Number.isFinite(limits.minBytes)
+    ? Math.max(0, Math.floor(limits.minBytes))
+    : DEFAULT_MICRO_COMPACTION.minBytes;
+  const rawStep = limits.stepTurns ?? 1;
+  const step = Number.isFinite(rawStep) ? Math.max(1, Math.floor(rawStep)) : 1;
   const turnStarts: number[] = [];
   for (let index = 0; index < records.length; index += 1) {
     if (records[index]!.kind === "assistant-tools") turnStarts.push(index);
@@ -516,7 +522,7 @@ export function microCompactObservations<T extends MicroCompactible>(
         text: text.length > 0 ? `${text}\n[window image expired]` : "[window image expired]",
       } as T;
     }
-    if (bytes < limits.minBytes && !hasImage) {
+    if (bytes < minBytes && !hasImage) {
       return record;
     }
     changed = true;

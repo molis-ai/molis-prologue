@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type ModelTarget, type ScenarioPack, type ToolRunner } from "../src/index.js";
+import { createRuntime, type ContextCompactor, type ModelEvent, type ModelTarget, type ScenarioPack, type ToolRunner } from "../src/index.js";
 import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-compatible.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
+import { BUILT_IN_ADAPTERS } from "../src/model/plugin/registry.js";
+import { singleShotCacheFingerprint, startRun } from "../src/session/core/index.js";
+import { createAdapterRegistry, createUsageLedger } from "../src/model/core/index.js";
+import { mintRef } from "../src/kernel/core/index.js";
 import {
   createMemoryHost,
   type MemoryHostOptions,
@@ -520,4 +524,186 @@ describe("start.attachments 永久锚定在原始用户任务消息（零前缀�
       }
     },
   );
+
+  it("全量历史压缩（ContextCompactor）后 + 注入消息：start.attachments 仍锚定在保留的原用户消息上，不被注入消息或摘要偷走", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const bigFile = `${"line-of-code-content-padding\n".repeat(400)}`;
+    const readTurn = (id: string) => ({
+      frames: [
+        `data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"${id}","name":"read"}}\n`,
+        'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"a.ts\\"}"}}\n',
+        'data: {"type":"content_block_stop"}\n',
+        'data: {"type":"message_stop"}\n',
+      ],
+    });
+    const baseHost = createMemoryHost(
+      {
+        script: { turns: [readTurn("c1"), readTurn("c2"), readTurn("c3"), readTurn("c4"), { frames: ANSWER }] },
+        files: { "a.ts": bigFile },
+        capabilities: { "resource.intake": "present" },
+      },
+      probe,
+    );
+    const host = {
+      ...baseHost,
+      intake: {
+        open: async () => ({
+          ref: { kind: "intake-source" as const, id: "shot-comp", revision: 1 },
+          byteLength: PNG.byteLength,
+          digest: "d-comp",
+          mediaType: "image/png",
+        }),
+        stage: async () => ({ byteLength: PNG.byteLength, digest: "d-comp", mediaType: "image/png" }),
+        holdBytes: async () => ({ byteLength: PNG.byteLength, digest: "d-comp", mediaType: "image/png" }),
+        publish: async () => {},
+        discard: async () => {},
+        destroy: async () => ({ destroyed: [] }),
+        read: async () => ({ bytes: PNG, done: true }),
+      },
+    };
+    let compacted = 0;
+    const compactor: ContextCompactor = async () => {
+      compacted += 1;
+      return "COMPACTED-SUMMARY-TEXT";
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      randomSeed: 11,
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const grant = await runtime.workspace.authorize({ path: "/project" });
+      const batch = runtime.beginIntake(grant.ref);
+      const photo = await batch.add("shot.png");
+      await batch.publish();
+      const sender = await runtime.sessions.create();
+      const session = await runtime.sessions.create();
+      let injected = false;
+      const { run } = await runtime.startAgentRun({
+        session,
+        rootRef: grant.ref,
+        start: {
+          protocol: "anthropic-compatible",
+          endpoint: "https://api.anthropic.com/v1/messages",
+          model: "primary",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "ORIGINAL-COMPACTED-TASK" }],
+          attachments: [{ ref: photo.ref, as: "original" }],
+        },
+        agent: { idempotencyKey: "attach-compaction", mode: "plan" },
+        compactor,
+        context: { compactAboveTokens: 1, windowTokens: 40_000 },
+      });
+      const seen: ModelEvent[] = [];
+      await new Promise<void>((resolve) => {
+        run.subscribe((event) => {
+          seen.push(event);
+          if (!injected && event.type === "tool-result") {
+            injected = true;
+            const nowMs = 1_700_000_000_000;
+            const sent = runtime.delivery.send({
+              from: sender.ref,
+              to: session.ref,
+              kind: "inject",
+              body: "MID-RUN-INJECTED-NOTE",
+              idempotencyKey: "inj-1",
+            }, nowMs);
+            runtime.delivery.markDelivered(sent.ref, nowMs);
+            void runtime.acceptInjection({ envelope: sent.ref, accepted: true });
+          }
+          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+            resolve();
+          }
+        });
+      });
+      const last = seen.at(-1);
+      expect(last?.type === "failed" ? last.error : last?.type).toBe("completed");
+      expect(compacted).toBeGreaterThanOrEqual(1);
+      expect(seen.some((e) => e.type === "compacted")).toBe(true);
+      const finalBody = JSON.parse(probe.bodies!.at(-1)!) as { messages: Array<{ role: string; content: unknown }> };
+      const attached = finalBody.messages.filter((m) => JSON.stringify(m.content).includes("PROLOGUE-ATTACHMENT-"));
+      expect(attached).toHaveLength(1);
+      // 全量压缩后，附件仍然且唯一地锚定在保留下来的 ORIGINAL-COMPACTED-TASK（retained: true）上，绝不跳到摘要或注入消息上！
+      expect(JSON.stringify(attached[0]!.content)).toContain("ORIGINAL-COMPACTED-TASK");
+      expect(JSON.stringify(attached[0]!.content)).not.toContain("COMPACTED-SUMMARY-TEXT");
+      expect(JSON.stringify(attached[0]!.content)).not.toContain("MID-RUN-INJECTED-NOTE");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("单次 startRun Two-Zone 缓存指纹与 Agent 循环一致", () => {
+  it("有 Static system 时仅改 Dynamic system 或用户消息不触发 required 缓存失效；改 Static system 才在发出前失败", async () => {
+    const firstStart = {
+      protocol: "anthropic-compatible" as const,
+      endpoint: "https://api.anthropic.com/v1/messages",
+      model: "claude",
+      credentialRef: mintRef("credential", "c1"),
+      promptCache: "required" as const,
+      messages: [
+        { role: "system" as const, zone: "static" as const, text: "STATIC-PREFIX" },
+        { role: "system" as const, zone: "dynamic" as const, text: "DYNAMIC-V1" },
+        { role: "user" as const, text: "question 1" },
+      ],
+    };
+    const prev = singleShotCacheFingerprint(firstStart);
+    const sameStatic = {
+      ...firstStart,
+      messages: [
+        { role: "system" as const, zone: "static" as const, text: "STATIC-PREFIX" },
+        { role: "system" as const, zone: "dynamic" as const, text: "DYNAMIC-V2" },
+        { role: "user" as const, text: "question 2" },
+      ],
+    };
+    const changedStatic = {
+      ...firstStart,
+      messages: [
+        { role: "system" as const, zone: "static" as const, text: "STATIC-PREFIX-CHANGED" },
+        { role: "system" as const, zone: "dynamic" as const, text: "DYNAMIC-V1" },
+        { role: "user" as const, text: "question 1" },
+      ],
+    };
+    expect(singleShotCacheFingerprint(sameStatic)).toBe(prev);
+    expect(singleShotCacheFingerprint(changedStatic)).not.toBe(prev);
+
+    const runOne = async (start: typeof firstStart) => {
+      const probe: MemoryHostPrepareProbe = {};
+      const host = createMemoryHost({ script: { turns: [{ frames: ANSWER }] }, network: { model: true } }, probe);
+      await host.handshake({ app: APP });
+      const cred = await host.writeCredential({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const selectAdapter = createAdapterRegistry(BUILT_IN_ADAPTERS);
+      const run = startRun({
+        runRef: mintRef("run", "r1"),
+        start: { ...start, credentialRef: cred.ref },
+        host,
+        startedAtMs: 1,
+        selectAdapter,
+        bindAttachments: () => ({ wire: [], substitutions: [] }),
+        assertBindable: () => {},
+        usage: createUsageLedger(),
+        previousFingerprint: prev,
+        onTerminal: async () => {},
+      });
+      const terminal = await new Promise<ModelEvent>((resolve) => {
+        run.subscribe((event) => {
+          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+        });
+      });
+      return { terminal, prepareCount: probe.prepareCount ?? 0 };
+    };
+
+    const ok = await runOne(sameStatic);
+    expect(ok.terminal.type === "failed" ? ok.terminal.error : ok.terminal.type).toBe("completed");
+    expect(ok.prepareCount).toBe(1);
+
+    const fail = await runOne(changedStatic);
+    expect(fail.terminal.type).toBe("failed");
+    expect(fail.terminal.type === "failed" && fail.terminal.error.code).toBe("MODEL_PROMPT_CACHE_UNAVAILABLE");
+    expect(fail.prepareCount).toBe(0);
+  });
 });

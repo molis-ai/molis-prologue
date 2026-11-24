@@ -7,10 +7,12 @@ import {
   listBuiltInProtocols,
   MAX_REQUEST_BYTES,
   prepareWire,
+  type ModelEvent,
   type ModelParams,
   type PrologueError,
   type ProtocolAdapter,
 } from "../src/index.js";
+import { createAnthropicCompatibleParser } from "../src/model/plugin/anthropic-compatible.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -244,6 +246,259 @@ describe("OpenAI 兼容线 opt-in stream_options.include_usage", () => {
       });
       const anthropicBody = JSON.parse(probe.bodyText ?? "{}") as Record<string, unknown>;
       expect("stream_options" in anthropicBody).toBe(false);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("非布尔 config.model.includeUsage 在 createRuntime 时即以 RUNTIME_OPTIONS_INVALID 拒绝", async () => {
+    const err = await failure(() =>
+      createRuntime({
+        app: APP,
+        host: createMemoryHost({ network: { model: true } }),
+        network: { model: true },
+        config: { model: { includeUsage: "yes" as unknown as boolean } },
+      }),
+    );
+    expect(err.code).toBe("RUNTIME_OPTIONS_INVALID");
+  });
+
+  it("Agent 循环跨协议 fallback（OpenAI↔Anthropic）与 control.switchModel 按目标协议实时应用 config.model.includeUsage", async () => {
+    const waitEnd = (run: { subscribe: (fn: (event: ModelEvent) => void) => () => void }) =>
+      new Promise<ModelEvent>((resolve) => {
+        run.subscribe((event) => {
+          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+        });
+      });
+
+    // 1) OpenAI 主目标失败 → fallback 到 Anthropic：OpenAI 带 stream_options，Anthropic 不带且不报 MODEL_PARAM_UNSUPPORTED。
+    {
+      const probe: MemoryHostPrepareProbe = {};
+      const host = createMemoryHost(
+        {
+          script: {
+            fail: { code: "MODEL_HTTP_ERROR", message: "503", status: 503 },
+            failTimes: 1,
+            failSignal: { dispatched: true, retryable: true },
+            turns: [{ frames: ['data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"fb-ant"}}\n', 'data: {"type":"message_stop"}\n'] }],
+          },
+        },
+        probe,
+      );
+      const runtime = await createRuntime({
+        app: APP,
+        host,
+        preset: "local-agent",
+        network: { model: true },
+        config: { model: { includeUsage: true } },
+        defaults: { retry: { maxAttempts: 1, baseDelayMs: 1, maxDelayMs: 2 } },
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+        const root = await runtime.workspace.authorize({ path: "/project" });
+        const { run } = await runtime.startAgentRun({
+          session: await runtime.sessions.create(),
+          rootRef: root.ref,
+          start: {
+            protocol: "openai-compatible",
+            endpoint: "https://api.openai.com/v1/chat/completions",
+            model: "gpt-primary",
+            credentialRef: cred.ref,
+            fallback: [{ protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "claude-fb" }],
+            messages: [{ role: "user", text: "hi" }],
+          },
+          agent: { idempotencyKey: "fb-oai-to-ant", mode: "plan", toolNames: ["read"] },
+        });
+        expect((await waitEnd(run)).type).toBe("completed");
+        expect(probe.bodies).toHaveLength(2);
+        expect(JSON.parse(probe.bodies![0]!).stream_options).toEqual({ include_usage: true });
+        expect("stream_options" in JSON.parse(probe.bodies![1]!)).toBe(false);
+      } finally {
+        await runtime.shutdown();
+      }
+    }
+
+    // 2) Anthropic 主目标失败 → fallback 到 OpenAI：Anthropic 不带，OpenAI fallback 自动带上 stream_options.include_usage。
+    {
+      const probe: MemoryHostPrepareProbe = {};
+      const host = createMemoryHost(
+        {
+          script: {
+            fail: { code: "MODEL_HTTP_ERROR", message: "503", status: 503 },
+            failTimes: 1,
+            failSignal: { dispatched: true, retryable: true },
+            turns: [{ frames: ['data: {"choices":[{"index":0,"delta":{"content":"fb-oai"}}]}\n', "data: [DONE]\n"] }],
+          },
+        },
+        probe,
+      );
+      const runtime = await createRuntime({
+        app: APP,
+        host,
+        preset: "local-agent",
+        network: { model: true },
+        config: { model: { includeUsage: true } },
+        defaults: { retry: { maxAttempts: 1, baseDelayMs: 1, maxDelayMs: 2 } },
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+        const root = await runtime.workspace.authorize({ path: "/project" });
+        const { run } = await runtime.startAgentRun({
+          session: await runtime.sessions.create(),
+          rootRef: root.ref,
+          start: {
+            protocol: "anthropic-compatible",
+            endpoint: "https://api.anthropic.com/v1/messages",
+            model: "claude-primary",
+            credentialRef: cred.ref,
+            fallback: [{ protocol: "openai-compatible", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-fb" }],
+            messages: [{ role: "user", text: "hi" }],
+          },
+          agent: { idempotencyKey: "fb-ant-to-oai", mode: "plan", toolNames: ["read"] },
+        });
+        expect((await waitEnd(run)).type).toBe("completed");
+        expect(probe.bodies).toHaveLength(2);
+        expect("stream_options" in JSON.parse(probe.bodies![0]!)).toBe(false);
+        expect(JSON.parse(probe.bodies![1]!).stream_options).toEqual({ include_usage: true });
+      } finally {
+        await runtime.shutdown();
+      }
+    }
+
+    // 3) 运行中 control.switchModel 从 Anthropic 切到 OpenAI：切后的 OpenAI 轮带上 stream_options.include_usage。
+    {
+      const probe: MemoryHostPrepareProbe = {};
+      const host = createMemoryHost(
+        {
+          script: {
+            turns: [
+              {
+                frames: [
+                  'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"c1","name":"read"}}\n',
+                  'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"a.ts\\"}"}}\n',
+                  'data: {"type":"content_block_stop"}\n',
+                  'data: {"type":"message_stop"}\n',
+                ],
+              },
+              { frames: ['data: {"choices":[{"index":0,"delta":{"content":"after-switch"}}]}\n', "data: [DONE]\n"] },
+            ],
+          },
+          files: { "a.ts": "export const a = 1;\n" },
+        },
+        probe,
+      );
+      const runtime = await createRuntime({
+        app: APP,
+        host,
+        preset: "local-agent",
+        network: { model: true },
+        config: { model: { includeUsage: true } },
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+        const root = await runtime.workspace.authorize({ path: "/project" });
+        const { run, control } = await runtime.startAgentRun({
+          session: await runtime.sessions.create(),
+          rootRef: root.ref,
+          start: {
+            protocol: "anthropic-compatible",
+            endpoint: "https://api.anthropic.com/v1/messages",
+            model: "claude-primary",
+            credentialRef: cred.ref,
+            messages: [{ role: "user", text: "read a.ts" }],
+          },
+          agent: { idempotencyKey: "switch-ant-to-oai", mode: "plan", toolNames: ["read"] },
+        });
+        let switched = false;
+        run.subscribe((event) => {
+          if (!switched && event.type === "tool-result") {
+            switched = true;
+            control.switchModel({
+              protocol: "openai-compatible",
+              endpoint: "https://api.openai.com/v1/chat/completions",
+              model: "gpt-switched",
+            });
+          }
+        });
+        expect((await waitEnd(run)).type).toBe("completed");
+        expect(probe.bodies).toHaveLength(2);
+        expect("stream_options" in JSON.parse(probe.bodies![0]!)).toBe(false);
+        expect(JSON.parse(probe.bodies![1]!).stream_options).toEqual({ include_usage: true });
+      } finally {
+        await runtime.shutdown();
+      }
+    }
+  });
+});
+
+describe("Anthropic max_tokens 截断工具参数 JSON 护栏", () => {
+  it.each([
+    ["未收到 content_block_stop", false],
+    ["收到 content_block_stop 但 JSON 未闭合", true],
+  ] as const)("stop_reason=max_tokens 且 tool_use 参数截断（%s）：报 MODEL_OUTPUT_TRUNCATED 且发出零次 tool-call", (_label, withStop) => {
+    const events: ModelEvent[] = [];
+    const parser = createAnthropicCompatibleParser((event) => events.push(event));
+    parser.push('data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"read"}}\n');
+    parser.push('data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"a.ts"}}\n');
+    if (withStop) {
+      parser.push('data: {"type":"content_block_stop","index":0}\n');
+    }
+    parser.push('data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n');
+    parser.push('data: {"type":"message_stop"}\n');
+    parser.finish("completed");
+
+    expect(events.filter((e) => e.type === "tool-call")).toHaveLength(0);
+    const terminal = events.at(-1);
+    expect(terminal?.type).toBe("failed");
+    expect(terminal?.type === "failed" && terminal.error.code).toBe("MODEL_OUTPUT_TRUNCATED");
+  });
+
+  it("端到端 Agent 运行：Anthropic max_tokens 截断工具参数时不执行工具并落 MODEL_OUTPUT_TRUNCATED", async () => {
+    let executed = 0;
+    const host = createMemoryHost({
+      script: {
+        turns: [
+          {
+            frames: [
+              'data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"read"}}\n',
+              'data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"a."}}\n',
+              'data: {"type":"content_block_stop","index":0}\n',
+              'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n',
+              'data: {"type":"message_stop"}\n',
+            ],
+          },
+        ],
+      },
+      files: { "a.ts": "export const a = 1;\n" },
+    });
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true } });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+      const root = await runtime.workspace.authorize({ path: "/project" });
+      const { run } = await runtime.startAgentRun({
+        session: await runtime.sessions.create(),
+        rootRef: root.ref,
+        start: {
+          protocol: "anthropic-compatible",
+          endpoint: "https://api.anthropic.com/v1/messages",
+          model: "claude",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "read a.ts" }],
+        },
+        agent: { idempotencyKey: "ant-trunc-tool", mode: "plan", toolNames: ["read"] },
+        runTool: async () => { executed += 1; return "should-not-run"; },
+      });
+      const events: ModelEvent[] = [];
+      const terminal = await new Promise<ModelEvent>((resolve) => {
+        run.subscribe((event) => {
+          events.push(event);
+          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+        });
+      });
+      expect(executed).toBe(0);
+      expect(events.filter((e) => e.type === "tool-call")).toHaveLength(0);
+      expect(terminal.type).toBe("failed");
+      expect(terminal.type === "failed" && terminal.error.code).toBe("MODEL_OUTPUT_TRUNCATED");
     } finally {
       await runtime.shutdown();
     }

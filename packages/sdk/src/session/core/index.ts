@@ -39,6 +39,7 @@ export {
 export {
   isTerminalEventType,
   isTerminalRunState,
+  singleShotCacheFingerprint,
   startRun,
   type Run,
   type RunDriver,

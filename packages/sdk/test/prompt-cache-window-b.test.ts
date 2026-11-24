@@ -540,4 +540,328 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     const wire = historyToWire(sent, undefined, new Map([["o2", "@@win-3@@"]]));
     expect(wire.filter((m) => m.kind === "tool-result" && m.image !== undefined)).toHaveLength(1);
   });
+
+  it("端到端 dispatch-subagent({ cacheSafeFork: true })：保留父级 Static system、共享 prefixHash、拒写工具且续跑锁定 plan/read-only/no-web", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const observed: ModelRequestObserved[] = [];
+    const parentTurn = {
+      frames: [
+        'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"d-ok","name":"dispatch-subagent"}}\n',
+        'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"fork-ro\\",\\"instruction\\":\\"inspect a.ts\\",\\"tools\\":[\\"read\\"],\\"cacheSafeFork\\":true}"}}\n',
+        'data: {"type":"content_block_stop"}\n',
+        'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"d-bad","name":"dispatch-subagent"}}\n',
+        'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"fork-mut\\",\\"instruction\\":\\"write a.ts\\",\\"tools\\":[\\"write\\"],\\"cacheSafeFork\\":true}"}}\n',
+        'data: {"type":"content_block_stop"}\n',
+        'data: {"type":"message_stop"}\n',
+      ],
+    };
+    const host = createMemoryHost(
+      {
+        script: {
+          turns: [
+            parentTurn,
+            { frames: ANT_OK }, // child fork-ro
+            { frames: ANT_OK }, // parent finish
+            { frames: ANT_OK }, // continuation read-only ok
+          ],
+        },
+        files: { "a.ts": "export const a = 1;\n" },
+        network: { model: true, web: true },
+      },
+      probe,
+    );
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true, web: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      onModelRequest: (req) => { observed.push(req); },
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+      const root = await runtime.workspace.authorize({ path: "/project", posture: "workspace-write" });
+      const session = await runtime.sessions.create();
+      const board = await runtime.boards.admit({
+        nodes: [{ id: "root", title: "Root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }],
+      });
+      const events: ModelEvent[] = [];
+      const { run } = await runtime.startAgentRun({
+        session,
+        rootRef: root.ref,
+        collaboration: { board: board.ref.id, node: "root" },
+        start: {
+          protocol: "anthropic-compatible",
+          endpoint: "https://api.anthropic.com/v1/messages",
+          model: "claude",
+          credentialRef: cred.ref,
+          promptCache: "best-effort",
+          messages: [
+            { role: "system", text: "PARENT-STATIC-CACHE-PREFIX" },
+            { role: "system", zone: "dynamic", text: "PARENT-VOLATILE-STATE" },
+            { role: "user", text: "fork read-only" },
+          ],
+        },
+        agent: {
+          idempotencyKey: "parent-csf-e2e",
+          mode: "build",
+          sandbox: "workspace-write",
+          network: { model: true, web: true },
+          toolNames: ["dispatch-subagent", "read", "write", "board-read", "board-report"],
+        },
+      });
+      run.subscribe((event) => events.push(event));
+      expect((await waitTerminal(run)).type).toBe("completed");
+
+      // 写工具分叉被 SUBAGENT_ESCALATION 拒绝（无第二个子代理登记），只读分叉成功登记。
+      const handles = runtime.subagents.list();
+      expect(handles).toHaveLength(1);
+      const childHandle = handles[0]!;
+      expect(childHandle.tools).toEqual(["read"]);
+      expect(childHandle.envelope?.mode).toBe("plan");
+      expect(childHandle.envelope?.sandbox).toBe("read-only");
+      expect(childHandle.envelope?.network).toEqual({ model: true, web: false });
+
+      const failedTool = events.find((e) => e.type === "tool-result" && e.callId === "d-bad");
+      expect(failedTool?.type === "tool-result" && failedTool.text).toContain("SUBAGENT_ESCALATION");
+
+      // 对比父级与子级请求的 Anthropic system 块：子级继承父级 Static system（含 cache_control）、不含动态笔记与 heldStepNote，共享同一 prefixHash！
+      const parentObs = observed.find((o) => o.sessionId === session.ref.id)!;
+      const childObs = observed.find((o) => o.sessionId === childHandle.session.id)!;
+      expect(parentObs).toBeDefined();
+      expect(childObs).toBeDefined();
+      expect(childObs.prefixHash).toBe(parentObs.prefixHash);
+      const parentBody = JSON.parse(new TextDecoder().decode(parentObs.body)) as { system: Array<{ text: string; cache_control?: unknown }> };
+      const childBody = JSON.parse(new TextDecoder().decode(childObs.body)) as { system: Array<{ text: string; cache_control?: unknown }> };
+      expect(childBody.system[0]).toEqual(parentBody.system[0]);
+      expect(childBody.system[0]!.text).toContain("PARENT-STATIC-CACHE-PREFIX");
+      expect(childBody.system[0]!.cache_control).toEqual({ type: "ephemeral" });
+      expect(JSON.stringify(childBody.system)).not.toContain("PARENT-VOLATILE-STATE");
+      expect(JSON.stringify(childBody.system)).not.toContain("Your task step reference");
+
+      // 续跑该 cacheSafeFork 子代理时，尝试提权至 build / workspace-write / web: true 必须一律以 SUBAGENT_ESCALATION 拒绝！
+      const baseContinueStart = {
+        protocol: "anthropic-compatible" as const,
+        endpoint: "https://api.anthropic.com/v1/messages",
+        model: "claude",
+        credentialRef: cred.ref,
+        messages: [{ role: "user" as const, text: "continue" }],
+      };
+      const expectEscalate = async (agent: Parameters<typeof runtime.subagents.continue>[0]["agent"]) => {
+        let caught: PrologueError | undefined;
+        try {
+          await runtime.subagents.continue({ child: childHandle.ref, start: baseContinueStart, agent });
+        } catch (error) {
+          caught = error as PrologueError;
+        }
+        expect(caught?.code).toBe("SUBAGENT_ESCALATION");
+      };
+      await expectEscalate({ idempotencyKey: "cont-build", mode: "build" });
+      await expectEscalate({ idempotencyKey: "cont-write-sb", mode: "plan", sandbox: "workspace-write" });
+      await expectEscalate({ idempotencyKey: "cont-web", mode: "plan", network: { model: true, web: true } });
+
+      // 维持 plan + read-only 续跑正常放行。
+      const cont = await runtime.subagents.continue({
+        child: childHandle.ref,
+        start: baseContinueStart,
+        agent: { idempotencyKey: "cont-ro-ok", mode: "plan", sandbox: "read-only" },
+      });
+      expect((await waitTerminal(cont.run)).type).toBe("completed");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("端到端 workspace: 'app' 动态工具 + cacheSafeFork: true：safe-read 动态工具放行并执行，mutate-external 动态工具被 SUBAGENT_ESCALATION 拒绝", async () => {
+    let readCalls = 0;
+    let mutateCalls = 0;
+    const dynamicTools: readonly DynamicTool[] = [
+      {
+        registration: {
+          name: "lookup-doc",
+          version: "1",
+          description: "Read a document",
+          parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
+          effectKind: "safe-read",
+          timeoutMs: 5_000,
+          idempotency: "pure",
+        },
+        run: async () => { readCalls += 1; return { text: "doc-content" }; },
+      },
+      {
+        registration: {
+          name: "delete-doc",
+          version: "1",
+          description: "Delete a document",
+          parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
+          effectKind: "mutate-external",
+          timeoutMs: 5_000,
+          idempotency: "none",
+        },
+        run: async () => { mutateCalls += 1; return { text: "deleted" }; },
+      },
+    ];
+    const host = createMemoryHost({
+      script: {
+        turns: [
+          {
+            frames: [
+              'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"d-app-ok","name":"dispatch-subagent"}}\n',
+              'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"app-ro\\",\\"instruction\\":\\"lookup 1\\",\\"tools\\":[\\"lookup-doc\\"],\\"cacheSafeFork\\":true}"}}\n',
+              'data: {"type":"content_block_stop"}\n',
+              'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"d-app-bad","name":"dispatch-subagent"}}\n',
+              'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"app-mut\\",\\"instruction\\":\\"delete 1\\",\\"tools\\":[\\"delete-doc\\"],\\"cacheSafeFork\\":true}"}}\n',
+              'data: {"type":"content_block_stop"}\n',
+              'data: {"type":"message_stop"}\n',
+            ],
+          },
+          // Child calls lookup-doc
+          {
+            frames: [
+              'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"c-read","name":"lookup-doc"}}\n',
+              'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"id\\":\\"1\\"}"}}\n',
+              'data: {"type":"content_block_stop"}\n',
+              'data: {"type":"message_stop"}\n',
+            ],
+          },
+          { frames: ANT_OK }, // child done
+          { frames: ANT_OK }, // parent done
+        ],
+      },
+    });
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+      const session = await runtime.sessions.create();
+      const board = await runtime.boards.admit({
+        nodes: [{ id: "root", title: "Root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }],
+      });
+      const events: ModelEvent[] = [];
+      const { run } = await runtime.startAgentRun({
+        session,
+        workspace: "app",
+        tools: dynamicTools,
+        collaboration: { board: board.ref.id, node: "root" },
+        start: {
+          protocol: "anthropic-compatible",
+          endpoint: "https://api.anthropic.com/v1/messages",
+          model: "claude",
+          credentialRef: cred.ref,
+          messages: [{ role: "system", text: "APP-STATIC" }, { role: "user", text: "dispatch app forks" }],
+        },
+        agent: {
+          idempotencyKey: "app-csf-parent",
+          mode: "build",
+          toolNames: ["dispatch-subagent", "lookup-doc", "delete-doc"],
+        },
+      });
+      run.subscribe((event) => events.push(event));
+      expect((await waitTerminal(run)).type).toBe("completed");
+      expect(readCalls).toBe(1);
+      expect(mutateCalls).toBe(0);
+      const badResult = events.find((e) => e.type === "tool-result" && e.callId === "d-app-bad");
+      expect(badResult?.type === "tool-result" && badResult.text).toContain("SUBAGENT_ESCALATION");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("prepareCacheSafeFork 拒绝非 user 的 sharedPrefix（AGENT_START_INVALID），且直接送入 runtime.startAgentRun 两 sibling 共享前缀缓存", async () => {
+    for (const badRole of ["system", "assistant"] as const) {
+      let caught: PrologueError | undefined;
+      try {
+        prepareCacheSafeFork({
+          staticSystem: ["CORE"],
+          sharedPrefix: [{ role: badRole as unknown as "user", text: "bad" }],
+          instruction: "check",
+          tools: [{ name: "read", effectKind: "safe-read" }],
+        });
+      } catch (error) {
+        caught = error as PrologueError;
+      }
+      expect(caught?.code).toBe("AGENT_START_INVALID");
+    }
+
+    const planA = prepareCacheSafeFork({
+      staticSystem: ["SHARED-CORE-RULES"],
+      sharedPrefix: [{ role: "user", text: "Shared prompt context" }],
+      dynamicNotes: ["Branch A note"],
+      instruction: "Inspect A",
+      tools: [{ name: "read", effectKind: "safe-read" }],
+    });
+    const planB = prepareCacheSafeFork({
+      staticSystem: ["SHARED-CORE-RULES"],
+      sharedPrefix: [{ role: "user", text: "Shared prompt context" }],
+      dynamicNotes: ["Branch B note"],
+      instruction: "Inspect B",
+      tools: [{ name: "read", effectKind: "safe-read" }],
+    });
+    const planDifferentPrefix = prepareCacheSafeFork({
+      staticSystem: ["SHARED-CORE-RULES"],
+      sharedPrefix: [{ role: "user", text: "Different context" }],
+      instruction: "Inspect C",
+      tools: [{ name: "read", effectKind: "safe-read" }],
+    });
+    expect(planA.staticPrefixHash).toBe(planB.staticPrefixHash);
+    expect(planA.staticPrefixHash).not.toBe(planDifferentPrefix.staticPrefixHash);
+
+    // 端到端把两份 plan 直接喂进 runtime.startAgentRun，验证两条只读运行共享完全一致的 Static system 块、prefixHash 与 toolsHash。
+    const observed: ModelRequestObserved[] = [];
+    const host = createMemoryHost({ script: { turns: [{ frames: ANT_OK }, { frames: ANT_OK }] } });
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "read-only" },
+      onModelRequest: (req) => { observed.push(req); },
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+      const root = await runtime.workspace.authorize({ path: "/project", posture: "read-only" });
+      for (const [id, plan] of [["fork-a", planA], ["fork-b", planB]] as const) {
+        const session = await runtime.sessions.create();
+        const { run } = await runtime.startAgentRun({
+          session,
+          rootRef: root.ref,
+          start: {
+            protocol: "anthropic-compatible",
+            endpoint: "https://api.anthropic.com/v1/messages",
+            model: "claude",
+            credentialRef: cred.ref,
+            promptCache: "best-effort",
+            messages: plan.messages,
+          },
+          agent: {
+            idempotencyKey: id,
+            mode: plan.mode,
+            sandbox: plan.sandbox,
+            network: plan.network,
+            toolNames: plan.toolNames,
+          },
+        });
+        expect((await waitTerminal(run)).type).toBe("completed");
+      }
+      expect(observed).toHaveLength(2);
+      expect(observed[0]!.prefixHash).toBe(observed[1]!.prefixHash);
+      expect(observed[0]!.toolsHash).toBe(observed[1]!.toolsHash);
+      const b0 = JSON.parse(new TextDecoder().decode(observed[0]!.body)) as { system: Array<{ text: string; cache_control?: unknown }> };
+      const b1 = JSON.parse(new TextDecoder().decode(observed[1]!.body)) as { system: Array<{ text: string; cache_control?: unknown }> };
+      expect(b0.system[0]).toEqual(b1.system[0]);
+      expect(b0.system[0]!.cache_control).toEqual({ type: "ephemeral" });
+      expect(b0.system[1]!.text).toContain("Branch A note");
+      expect(b1.system[1]!.text).toContain("Branch B note");
+      expect(b0.system[1]!.cache_control).toBeUndefined();
+      expect(b1.system[1]!.cache_control).toBeUndefined();
+    } finally {
+      await runtime.shutdown();
+    }
+  });
 });

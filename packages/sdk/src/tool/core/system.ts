@@ -199,11 +199,11 @@ export interface AcknowledgementTargets {
   readonly appRef: boolean;
   /** 这一轮的名单里有任务图工具（`BOARD_TOOL_NAMES`）。 */
   readonly boardNode: boolean;
-  /** 这一轮的名单里有 `update-todo`，或者算这一份时这一跑的待办清单不是空的。两样都没有，就没有哪一项可指。 */
+  /** 这一轮是否放行 todo 目标；默认静态开启，避免运行中 todo 列表变动改写 tools[] 破坏 KV-Cache。 */
   readonly todo: boolean;
 }
 
-/** 只看这一轮实际注入了什么、列了哪些工具（含只列名字的延后工具）、清单里有没有项，不看角色或宿主是谁。 */
+/** 根据本轮静态能力生成目标集合（不依赖运行中动态 todo 数量）；实际不存在的 todo 项仍由执行期校验拒掉。 */
 export function acknowledgementTargets(turn: {
   readonly toolNames: readonly string[];
   readonly appRefs: boolean;
@@ -561,11 +561,9 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "Your step goes on with its result once that step ends, finished or not. " +
             "Use it when nothing useful can happen until it is done.",
         },
-        maxToolCalls: {
-          type: "number",
-          description: "How many tool calls the subagent may make. It gets its own budget.",
-        },
+        maxToolCalls: { type: "number", description: "How many tool calls the subagent may make. It gets its own budget." },
         maxTurns: { type: "number", description: "How many turns the subagent may take." },
+        cacheSafeFork: { type: "boolean", description: "Read-only KV-cache-safe fork (safe-read tools only, plan mode, read-only sandbox, no web)." },
         workspace: {
           type: "string",
           description:

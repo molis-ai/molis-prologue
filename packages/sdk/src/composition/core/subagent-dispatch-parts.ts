@@ -81,6 +81,7 @@ export function childEnvelope(input: {
   readonly systemTools: readonly SystemToolAvailability[];
   readonly frozen: FrozenStart;
   readonly appTools: readonly string[];
+  readonly appToolEffects?: ReadonlyMap<string, string>;
   readonly request: SubagentRequest;
   readonly roleTools: readonly string[];
   readonly hasPlacement: boolean;
@@ -109,6 +110,11 @@ export function childEnvelope(input: {
   }
   if (request.cacheSafeFork === true) {
     const effectByName = new Map<string, string>(input.systemTools.map((tool) => [tool.name, tool.registration.effectKind]));
+    if (input.appToolEffects !== undefined) {
+      for (const [name, effectKind] of input.appToolEffects) {
+        if (!effectByName.has(name)) effectByName.set(name, effectKind);
+      }
+    }
     assertCacheSafeForkTools(
       request.tools.map((name) => ({ name, effectKind: effectByName.get(name) ?? "unknown" })),
     );

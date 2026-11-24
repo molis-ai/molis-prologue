@@ -138,6 +138,37 @@ function describeNode(
   ].join("\n");
 }
 
+/** Parse and validate `dispatch-subagent` arguments into the narrow request payload. */
+function parseDispatchRequest(
+  args: ToolCall["args"],
+  tool: Pick<ToolContext, "text" | "exactCharacter">,
+): Parameters<NonNullable<ToolContext["input"]["dispatchSubagent"]>>[0] {
+  // **名单必须显式给。** 省略不等于继承父亲已经批准过的集合。
+  if (!Array.isArray(args.tools)) {
+    throw createPrologueError(
+      "TOOL_ARGUMENTS_INVALID",
+      'A subagent needs an explicit "tools" list; omitting it does not inherit this run\'s tools.',
+    );
+  }
+  if (args.cacheSafeFork !== undefined && typeof args.cacheSafeFork !== "boolean") {
+    throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"cacheSafeFork" must be a boolean.');
+  }
+  return {
+    idempotencyKey: tool.text(args.idempotencyKey, "idempotencyKey"),
+    instruction: tool.text(args.instruction, "instruction"),
+    tools: (args.tools as unknown[]).map((name) => String(name)),
+    // 让出隐含后台：让出的父亲不站着等。
+    background: args.background === true || args.yield === true,
+    // 点名的角色在这儿从字符串变成精确版本引用（不按名字取最新）。
+    ...(args.character === undefined ? {} : { characterRef: tool.exactCharacter(tool.text(args.character, "character")) }),
+    ...(typeof args.maxToolCalls === "number" ? { maxToolCalls: args.maxToolCalls } : {}),
+    ...(typeof args.maxTurns === "number" ? { maxTurns: args.maxTurns } : {}),
+    ...(typeof args.workspace === "string" ? { workspace: args.workspace } : {}),
+    ...(args.node === undefined ? {} : { node: subagentNode(args.node) }),
+    ...(args.cacheSafeFork === true ? { cacheSafeFork: true as const } : {}),
+  };
+}
+
 /** 这一族的执行体。 */
 export function collaborationTools(tool: ToolContext) {
   const { input, text, exactCharacter } = tool;
@@ -156,34 +187,7 @@ export function collaborationTools(tool: ToolContext) {
         throw createPrologueError("TOOL_ARGUMENTS_INVALID",
           'Only a top-level run bound to a step yields; dispatch with "background" and collect the result with await-subagents.');
       }
-      // **名单必须显式给。** 省略不等于继承父亲已经批准过的集合。
-      if (!Array.isArray(args.tools)) {
-        throw createPrologueError(
-          "TOOL_ARGUMENTS_INVALID",
-          'A subagent needs an explicit "tools" list; omitting it does not inherit this run\'s tools.',
-        );
-      }
-      const dispatched = await input.dispatchSubagent({
-        idempotencyKey: text(args.idempotencyKey, "idempotencyKey"),
-        instruction: text(args.instruction, "instruction"),
-        tools: (args.tools as unknown[]).map((name) => String(name)),
-        // 让出隐含后台：让出的父亲不站着等。
-        background: args.background === true || args.yield === true,
-        /*
-         * 点名的角色在这儿从字符串变成引用。**模型给的字符串只在
-         * 这一层校验一次**，往里就只有已验证的引用。
-         *
-         * 要精确到版本：没有「按名字取最新」——那会让同一句派出在
-         * 档案改版之后悄悄换一份人格。
-         */
-        ...(args.character === undefined
-          ? {}
-          : { characterRef: exactCharacter(text(args.character, "character")) }),
-        ...(typeof args.maxToolCalls === "number" ? { maxToolCalls: args.maxToolCalls } : {}),
-        ...(typeof args.maxTurns === "number" ? { maxTurns: args.maxTurns } : {}),
-        ...(typeof args.workspace === "string" ? { workspace: args.workspace } : {}),
-        ...(args.node === undefined ? {} : { node: subagentNode(args.node) }),
-      }, afterDispatch !== undefined);
+      const dispatched = await input.dispatchSubagent(parseDispatchRequest(args, tool), afterDispatch !== undefined);
       /*
        * 说得出这活是谁干的。**派了三个角色出去就得分得清**——只说
        * 「一个子 Agent 完成了」的话，父亲手上三份摘要长得一样。
