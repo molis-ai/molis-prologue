@@ -43,12 +43,10 @@ export interface SubagentRequest {
    * 在 fork / 子 Provider / 工具之前失败。
    */
   readonly workspace?: string;
-  /**
-   * The step the subagent takes on: a ready step under the step the dispatching run is bound to. It passes to the
-   * subagent's session before it starts, so only it reports on it while it runs; whatever it leaves unfinished passes
-   * back to the dispatching session when it ends. Omitted: a new step under the dispatching run's own is added for it.
-   */
+  /** Step owned by this subagent while running (returns to dispatcher if unfinished). Omitted: adds a new step. */
   readonly node?: string;
+  /** Read-only KV-cache-safe fork (`safe-read` tools only, `mode: "plan"`, `sandbox: "read-only"`, `network.web: false`). */
+  readonly cacheSafeFork?: true;
 }
 
 /** 受信 App 回收来源用的那一份：展示 id 加真实根引用。 */

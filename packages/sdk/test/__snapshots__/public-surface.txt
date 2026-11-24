@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1238 个) ==
+== .  (src/index.ts, 1242 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -60,6 +60,8 @@ type BranchSummarizer
 type BreakerLimits
 type BudgetLedger
 type BuiltInStrategy
+type CacheSafeForkInput
+type CacheSafeForkPlan
 type CandidateBox
 type CandidateDecisionReceipt
 type CandidateRowStore
@@ -845,6 +847,7 @@ type SurfaceRefusal
 type SurfaceRefusalReason
 type SystemToolAvailability
 type SystemToolName
+type SystemZone
 type TableShape
 type TakenSteer
 type TaskBoard
@@ -1189,6 +1192,7 @@ value pathSegments
 value pickParser
 value planRewind
 value precheckRecipe
+value prepareCacheSafeFork
 value prepareCodeScript
 value prepareHandoff
 value prepareSkillIntent

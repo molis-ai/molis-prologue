@@ -229,11 +229,11 @@ export function freezeDynamicTools(
         ...(tool.parameterBranches === undefined ? {} : { parameterBranches: tool.parameterBranches }),
         ...(tool.afterWriteCheck === true ? { afterWriteCheck: true as const } : {}),
       }),
-    ),
+    ).sort((a, b) => (a.registration.name < b.registration.name ? -1 : a.registration.name > b.registration.name ? 1 : 0)),
   );
 }
 
-/** Combine frozen Session-level and Run-level dynamic tools (Run overrides Session on same name). */
+/** Combine frozen Session-level and Run-level dynamic tools in deterministic name order (Run overrides Session). */
 export function mergeDynamicTools(
   sessionTools: readonly DynamicTool[] | undefined,
   runTools: readonly DynamicTool[] | undefined,
@@ -243,10 +243,10 @@ export function mergeDynamicTools(
   if (sessionTools === undefined || sessionTools.length === 0) return frozenRun;
   if (frozenRun.length === 0) return sessionTools;
   const runNames = new Set(frozenRun.map((tool) => tool.registration.name));
-  return Object.freeze([
-    ...sessionTools.filter((tool) => !runNames.has(tool.registration.name)),
-    ...frozenRun,
-  ]);
+  return Object.freeze(
+    [...sessionTools.filter((tool) => !runNames.has(tool.registration.name)), ...frozenRun]
+      .sort((a, b) => (a.registration.name < b.registration.name ? -1 : a.registration.name > b.registration.name ? 1 : 0)),
+  );
 }
 
 export interface ToolInvoker {

@@ -564,7 +564,7 @@ describe("只提这一轮收的目标：注入了解析器才有 app-ref，名�
   }
 });
 
-describe("只在这一轮收得下时才提 todo：名单里有 update-todo，或者组这一次请求时清单不是空的", () => {
+describe("acknowledge-inputs schema 静态保留 todo（不随 hasTodos() 轮中翻转改写 tools[]）", () => {
   const ackTextOf = (body: string | undefined): string =>
     JSON.stringify(((JSON.parse(body ?? "{}") as { tools?: { function?: { name?: string; parameters?: unknown } }[] }).tools ?? [])
       .find((one) => one.function?.name === "acknowledge-inputs")?.function?.parameters);
@@ -581,8 +581,7 @@ describe("只在这一轮收得下时才提 todo：名单里有 update-todo，�
     { listed: true, written: true },
   ];
   for (const { listed, written } of cases) {
-    const offered = listed || written;
-    it(`update-todo ${listed ? "列了" : "没列"}、App ${written ? "在这一次请求之前写了清单" : "没写清单"}：todo ${offered ? "提" : "不提"}；硬写 todo、later-step 不带目标也不带 note，说明和报错都只点这一轮收的`, async () => {
+    it(`update-todo ${listed ? "列了" : "没列"}、App ${written ? "在这一次请求之前写了清单" : "没写清单"}：schema 恒定带 todo；清单缺该项时仍按执行期实时校验报 AGENT_INPUT_REF_REJECTED`, async () => {
       const { host, bodies } = scripted(({ n, ids }) =>
         n === 0 ? says("first")
           : n === 1 ? calls(
@@ -595,31 +594,24 @@ describe("只在这一轮收得下时才提 todo：名单里有 update-todo，�
       try {
         const toolNames = listed ? ["acknowledge-inputs", "update-todo"] : ["acknowledge-inputs"];
         const one = await start("go", { toolNames });
-        // 补充和清单在第一段回复说完时一起到：下一次请求组好的时候清单已经有那一项。
         if (written) one.run.subscribe((event) => { if (event.type === "text-delta" && event.text === "first") one.todo.replace([{ text: "readme usage", id: "readme" }]); });
         steerAfterFirst(one, { text: "add README usage afterwards" });
         expect((await one.ended).type).toBe("completed");
         expect(toolNamesOf(bodies[1]).sort()).toEqual(toolNames);
 
+        // schema 在所有组合下保持静态一致，不因待办清单为空/非空而变化。
         const text = ackTextOf(bodies[1]);
-        expect(text).toContain(`"enum":${JSON.stringify(offered ? ["input", "todo", "pending"] : ["input", "pending"])}`);
-        expect(text.includes("todo"), "todo 出现在说明或 schema 里").toBe(offered);
-        expect(text).toContain(offered
-          ? "later-step: handle at a later step (point at a todo target, or say which step in note); "
-          : "later-step: handle at a later step (say which step in note); ");
+        expect(ackTextOf(bodies[0])).toBe(text);
+        expect(text).toContain(`"enum":${JSON.stringify(["input", "todo", "pending"])}`);
+        expect(text).toContain("later-step: handle at a later step (point at a todo target, or say which step in note); ");
 
-        // 硬写的 todo：提了就按清单核（有那一项才收）；没提就整笔拒，不去读清单。
+        // 执行期仍按清单实时核：存在才收，不存在仍以 AGENT_INPUT_REF_REJECTED 拒。
         expect(toolResult(one.seen, "todo")).toMatchObject(written ? { outcome: "returned" } : { outcome: "failed", errorCode: "AGENT_INPUT_REF_REJECTED" });
         if (!written) {
-          expect(resultOf(one.seen, "todo")).toContain(offered
-            ? `There is no todo item "readme" in this run's list.`
-            : "This turn lists no update-todo tool and this run's todo list was empty, so it has no item to point at; remove the todo targets.");
+          expect(resultOf(one.seen, "todo")).toContain(`There is no todo item "readme" in this run's list.`);
         }
-        // later-step 只剩 note 可用时，报错只说 note。
         expect(toolResult(one.seen, "bare")).toMatchObject({ outcome: "failed", errorCode: "TOOL_ARGUMENTS_INVALID" });
-        expect(resultOf(one.seen, "bare")).toContain(offered
-          ? '"later-step" needs a todo target, or a note saying which step.'
-          : '"later-step" needs a note saying which step.');
+        expect(resultOf(one.seen, "bare")).toContain('"later-step" needs a todo target, or a note saying which step.');
         expect(toolResult(one.seen, "noted")).toMatchObject({ outcome: "returned" });
         expect(recordedKinds(one.seen)).toEqual(written ? ["todo"] : []);
       } finally {
@@ -628,17 +620,17 @@ describe("只在这一轮收得下时才提 todo：名单里有 update-todo，�
     });
   }
 
-  it("一轮中途 App 才写进清单的，这一轮照样不提、照样拒；下一次请求才提、才收（校验认请求里那一份，不在调用时另算）", async () => {
+  it("轮中 App 写入清单后，前后两轮 tools[] 字节级保持一致（零 KV-Cache 漂移），且实时校验准确识别新写入项", async () => {
     let list: { replace(entries: readonly { readonly text: string; readonly id?: string }[]): void } | undefined;
     const { host, bodies } = scripted(({ n, ids }) => {
       if (n === 0) return says("first");
       const point = (id: string) => calls(ack(id, [{ input: ids[0], treatment: "later-step", targets: [{ kind: "todo", id: "readme" }] }]));
-      // 这一次请求已经组好、发出去了，App 才写清单：模型这一轮看到的说明里没有 todo。
-      if (n === 1) {
+      if (n === 1) return point("before-todo");
+      if (n === 2) {
         list?.replace([{ text: "readme usage", id: "readme" }]);
-        return point("mid-turn");
+        return point("after-todo");
       }
-      return n === 2 ? point("next-turn") : says("done");
+      return says("done");
     });
     const { runtime, start } = await boot(host);
     try {
@@ -646,10 +638,12 @@ describe("只在这一轮收得下时才提 todo：名单里有 update-todo，�
       list = one.todo;
       steerAfterFirst(one, { text: "add README usage afterwards" });
       expect((await one.ended).type).toBe("completed");
-      expect(ackTextOf(bodies[1])).toContain('"enum":["input","pending"]');
-      expect(ackTextOf(bodies[2])).toContain('"enum":["input","todo","pending"]');
-      expect(toolResult(one.seen, "mid-turn")).toMatchObject({ outcome: "failed", errorCode: "AGENT_INPUT_REF_REJECTED" });
-      expect(toolResult(one.seen, "next-turn")).toMatchObject({ outcome: "returned" });
+      // 跨 todo.replace 前后三轮请求，`acknowledge-inputs` schema 一字未改。
+      expect(ackTextOf(bodies[0])).toBe(ackTextOf(bodies[1]));
+      expect(ackTextOf(bodies[1])).toBe(ackTextOf(bodies[2]));
+      expect(ackTextOf(bodies[1])).toContain('"enum":["input","todo","pending"]');
+      expect(toolResult(one.seen, "before-todo")).toMatchObject({ outcome: "failed", errorCode: "AGENT_INPUT_REF_REJECTED" });
+      expect(toolResult(one.seen, "after-todo")).toMatchObject({ outcome: "returned" });
       expect(recordedKinds(one.seen)).toEqual(["todo"]);
     } finally {
       await runtime.shutdown();

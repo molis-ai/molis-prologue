@@ -178,6 +178,11 @@ export interface ProtocolAdapter {
    * 一律按缺处理，这里也一样。
    */
   readonly supportsPromptCache: boolean | undefined;
+  /**
+   * Whether reported `input` tokens on this protocol already include `cacheRead` tokens
+   * (`true` for OpenAI `prompt_tokens`, `false` for Anthropic `input_tokens`).
+   */
+  readonly promptIncludesCache?: boolean;
   extraHeaders(): Readonly<Record<string, string>>;
   /**
    * 这一次规范名到线上名的映射。**只负责名字**，不改消息、不改参数。

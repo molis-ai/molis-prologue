@@ -36,6 +36,7 @@ import {
   type AgentHistoryRecord,
 } from "./compaction-history.js";
 import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
+import type { ModelRequestObservationContext } from "./loop-contract.js";
 
 import { refreshMemoryHistory } from "./loop-boundary.js";
 
@@ -106,7 +107,8 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
         let fits = false;
         if (input.guards.continueWhenCompactionFails === true) {
           try {
-            assertWindowFits({ prefix: prefix(), history, windowTokens, tools: input.recipe.toolSpecs(), counter: input.guards.tokenCounter });
+            const visible = input.guards.microCompaction === undefined ? history : microCompactObservations(history, input.guards.microCompaction);
+            assertWindowFits({ prefix: prefix(), history: visible, windowTokens, tools: input.recipe.toolSpecs(), counter: input.guards.tokenCounter });
             fits = true;
           } catch { /* 放不下：照旧失败 */ }
         }
@@ -124,7 +126,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
     }
     assertWindowFits({
       prefix: prefix(),
-      history,
+      history: input.guards.microCompaction === undefined ? history : microCompactObservations(history, input.guards.microCompaction),
       windowTokens,
       tools: input.recipe.toolSpecs(),
       counter: input.guards.tokenCounter,
@@ -283,19 +285,23 @@ function prepareTargetRequest(
   const tools = input.recipe.requestTools?.() ?? input.recipe.toolSpecs();
   const listedTools = input.recipe.listedToolNames?.() ?? [];
   const toolsFingerprint = fingerprintText(stableStringify([tools, listedTools]));
+  const staticSystem = prompt.messages
+    .filter((message) => message.role === "system" && message.zone !== "dynamic")
+    .map((message) => message.text);
+  const prefixHash = fingerprintText(stableStringify(staticSystem));
   const cutKey = microCompactionCutKey(scope.history, history);
   const projected = historyToRequest(
     prompt.messages.map((message) => ({ kind: "text" as const, ...message })), history, target, images,
   );
   /*
-   * 前缀指纹只含真正会改写缓存前缀的维：目标身份、提示配方、工具面、压缩代次与微压缩切点。
-   * **不包含 `scope.history.length`**：多轮工具循环往尾巴追加消息不会破坏已有前缀缓存。
+   * 前缀指纹只含真正会改写缓存前缀的维：目标身份、静态系统前缀、工具面、压缩代次与微压缩切点。
+   * **不包含 `scope.history.length` 与 Dynamic `system` 区**：多轮追加与动态系统提示不会破坏静态前缀缓存。
    */
   const sending = [
     target.protocol,
     target.endpoint,
     target.model,
-    prompt.fingerprint,
+    prefixHash,
     toolsFingerprint,
     state.compactionEpoch,
     cutKey,
@@ -316,7 +322,12 @@ function prepareTargetRequest(
     attachments: bound.wire,
     cache: { useCache: cache.useCache },
   }, emit);
-  return { wired, sending, messages: projected.messages };
+  const observation: ModelRequestObservationContext = {
+    prefixHash,
+    toolsHash: toolsFingerprint,
+    ...(adapter.promptIncludesCache === undefined ? {} : { promptIncludesCache: adapter.promptIncludesCache }),
+  };
+  return { wired, sending, messages: projected.messages, observation };
 }
 
 /**
@@ -394,14 +405,14 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
      * **每换一个目标就重新走一遍准备**：换协议要换 adapter，换模型
      * 要换请求体。沿用上一个目标的请求体就是拿 A 的线发给 B。
      */
-    let messages: readonly MemoryMessageProjection[];
+    let messages: readonly MemoryMessageProjection[], observation: ModelRequestObservationContext;
     try {
       // 备选是另一笔调用；前一个目标已记账时，仍须在派出前服从预算。
       input.run.usage.assertCanDispatch();
       budget.assertCanDispatch(await input.run.now());
       const prepared = prepareTargetRequest(scope, target, sentHistory, windowPlaceholders, bound, parserEmit);
       turnState.wired = prepared.wired;
-      messages = prepared.messages;
+      messages = prepared.messages; observation = prepared.observation;
       /*
        * 记在**准备成功之后**：同一个目标重发时算出同一个指纹，所以
        * 重试不会被判成「前缀变了」；换了目标或下一轮，指纹就不同了。
@@ -446,7 +457,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           timeoutMs: callTimeoutMs,
           authScheme: ready.authScheme,
           extraHeaders: ready.extraHeaders,
-        }, { messages, target: { protocol: target.protocol, model: target.model } });
+        }, { messages, target: { protocol: target.protocol, model: target.model }, observation });
         state.liveHandle = handle;
         input.run.setHandleId(handle.id);
         abortLiveGeneration();

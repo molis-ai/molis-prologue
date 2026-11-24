@@ -1,6 +1,6 @@
 import { repairArguments } from "../core/repair.js";
 import { readReportedUsage } from "../core/usage.js";
-import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelParams } from "../core/adapter.js";
 import { UNKNOWN_FRAME_LIMIT } from "../core/types.js";
 import type {
@@ -104,7 +104,7 @@ export function buildOpenAICompatibleBody(input: {
       payload.parallel_tool_calls = params.parallelToolCalls;
     }
   }
-  return TEXT_ENCODER.encode(JSON.stringify(payload));
+  return TEXT_ENCODER.encode(stableStringify(payload));
 }
 
 
@@ -406,42 +406,53 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
 }
 
 function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
-  return messages.map((message) => ({ kind: "text", role: message.role, text: message.text }));
+  return messages.map((message) => ({
+    kind: "text",
+    role: message.role,
+    text: message.text,
+    ...(message.zone === undefined ? {} : { zone: message.zone }),
+  }));
 }
 
 function openaiMessages(transcript: readonly WireMessage[]): {
   readonly messages: OpenAIWireMessage[];
   readonly attachIndex: number | undefined;
 } {
-  const out: OpenAIWireMessage[] = [];
+  const staticSystem: OpenAIWireMessage[] = [];
+  const dynamicSystem: OpenAIWireMessage[] = [];
+  const body: OpenAIWireMessage[] = [];
   let explicitAttach: number | undefined;
   let lastTextUser: number | undefined;
   for (const message of transcript) {
     if (message.kind === "text") {
+      if (message.role === "system") {
+        (message.zone === "dynamic" ? dynamicSystem : staticSystem).push({ role: "system", content: message.text });
+        continue;
+      }
       if (message.role === "user") {
-        lastTextUser = out.length;
+        lastTextUser = body.length;
         if (message.attachHere === true) {
-          explicitAttach = out.length;
+          explicitAttach = body.length;
         }
       }
-      out.push({ role: message.role, content: message.text });
+      body.push({ role: message.role, content: message.text });
       continue;
     }
     if (message.kind === "assistant-tools") {
       // 便携序列化：只送信文和工具事实。原生思考/签名不能改写成这段
       // 协议的普通文字，也不能在这条线上新开一套 reasoning 协议。
-      out.push({
+      body.push({
         role: "assistant",
         content: message.text.length > 0 ? message.text : null,
         tool_calls: message.calls.map((call) => ({
           id: call.id,
           type: "function",
-          function: { name: call.name, arguments: JSON.stringify(call.input) },
+          function: { name: call.name, arguments: stableStringify(call.input) },
         })),
       });
       continue;
     }
-    out.push({
+    body.push({
       role: "tool",
       tool_call_id: message.callId,
       content:
@@ -456,7 +467,12 @@ function openaiMessages(transcript: readonly WireMessage[]): {
             ],
     });
   }
-  return { messages: out, attachIndex: explicitAttach ?? lastTextUser };
+  const offset = staticSystem.length + dynamicSystem.length;
+  const rawAttach = explicitAttach ?? lastTextUser;
+  return {
+    messages: [...staticSystem, ...dynamicSystem, ...body],
+    attachIndex: rawAttach === undefined ? undefined : rawAttach + offset,
+  };
 }
 
 /** 推理增量。OpenAI 兼容线上常见的是 `reasoning_content` 或 `reasoning`。 */

@@ -372,7 +372,10 @@ describe("检查器说出参数形状：board-wait 照它写类型，登记时�
       const params = paramsOf(bodies[0]!);
       expect(params?.["type"]).toBe("object");
       expect((params?.["anyOf"] as { title: string }[]).map((one) => one.title)).toEqual(["file@1", "job@2"]);
-      expect(JSON.stringify(params)).toContain('"status":{"type":"array","items":{"type":"string"}}');
+      expect((params?.["anyOf"] as Array<{ properties?: Record<string, unknown> }>)[1]?.properties?.status).toEqual({
+        type: "array",
+        items: { type: "string" },
+      });
     } finally {
       await runtime.shutdown();
     }

@@ -67,12 +67,15 @@ export interface ContextPack {
 const SOURCE_RANK: Readonly<Record<string, number>> = {
   developer: 0,
   "project-instructions": 1,
-  user: 2,
 };
 
 function order(items: readonly ContextItem[]): readonly ContextItem[] {
-  const rank = (item: ContextItem): number =>
-    item.trust === "instruction" ? (SOURCE_RANK[item.source] ?? 2) : 3;
+  const rank = (item: ContextItem): number => {
+    if (item.trust !== "instruction") return 4;
+    if (item.source === "user") return 3;
+    if (item.zone === "dynamic") return 2;
+    return SOURCE_RANK[item.source] ?? 1;
+  };
   return [...items]
     .map((item, index) => ({ item, index }))
     .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
@@ -97,6 +100,9 @@ function fingerprintOf(
     // `origin` 也进指纹：同一段字从两个不同的页面来，是两包不同的上下文。
     for (const chunk of [item.source, item.trust, item.origin, String(item.required), item.text]) {
       mix(chunk);
+    }
+    if (item.zone === "dynamic") {
+      mix("zone:dynamic");
     }
   }
   for (const message of conversation) {

@@ -15,6 +15,7 @@ import { settleCollaborationAttempt } from "../../orchestration/core/index.js";
 import { BOARD_TOOL_NAMES } from "../../tool/core/index.js";
 import type { Runtime } from "./runtime.js";
 import {
+  assertCacheSafeForkTools,
   intersectPermissions,
   type EffectivePermissions,
   type SubagentRequest,
@@ -94,7 +95,7 @@ export function childEnvelope(input: {
    * tool list does not name them: reading its step and reporting on it is how the step comes back, and neither tool
    * touches a directory. Planning and revising stay with the dispatcher (`BOARD_TOOL_NAMES` minus these two).
    */
-  const stepBoardTools = input.hasPlacement
+  const stepBoardTools = input.hasPlacement && input.request.cacheSafeFork !== true
     ? BOARD_TOOL_NAMES.filter((name) => name === "board-read" || name === "board-report")
       .filter((name) => input.systemTools.some((tool) => tool.name === name && tool.available))
     : [];
@@ -106,7 +107,13 @@ export function childEnvelope(input: {
   if (roleTools.some((name) => !(request.tools as readonly string[]).includes(name))) {
     request = { ...request, tools: [...new Set([...request.tools, ...roleTools])] as typeof request.tools };
   }
-  const effective = intersectPermissions({
+  if (request.cacheSafeFork === true) {
+    const effectByName = new Map<string, string>(input.systemTools.map((tool) => [tool.name, tool.registration.effectKind]));
+    assertCacheSafeForkTools(
+      request.tools.map((name) => ({ name, effectKind: effectByName.get(name) ?? "unknown" })),
+    );
+  }
+  const rawEffective = intersectPermissions({
     parent: {
       // 父亲的有效名单 = 本 Run **真正开着**的那些：装配了、而且没被开始输入收窄掉。不是闭集全体。
       // 孩子自己那一步的两件 board 工具由派发者给：父名单里没有也照样进孩子的交（见上）。
@@ -121,6 +128,12 @@ export function childEnvelope(input: {
     ],
     policyAllowed: [...input.systemTools.map((tool) => tool.name), ...input.appTools],
   });
+  const effective: EffectivePermissions = request.cacheSafeFork === true
+    ? {
+        tools: [...rawEffective.tools].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+        network: { model: rawEffective.network.model, web: false },
+      }
+    : rawEffective;
   return { request, effective, childBoardTools };
 }
 

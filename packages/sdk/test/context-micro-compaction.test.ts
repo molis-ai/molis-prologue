@@ -22,7 +22,7 @@ const readCall = (id: string) => ({
   ],
 });
 
-type Rec = { kind: string; text?: string; name?: string; callId?: string; preserve?: boolean; retained?: boolean; rereadable?: boolean; role?: string };
+type Rec = { kind: string; text?: string; name?: string; callId?: string; preserve?: boolean; retained?: boolean; rereadable?: boolean; role?: string; imageRef?: { kind: "resource"; id: string; revision: number } };
 const turn = (n: number, size = 2_000): Rec[] => [
   { kind: "assistant-tools", text: "" },
   { kind: "tool-result", name: "read", callId: `c${n}`, text: "y".repeat(size) },
@@ -74,12 +74,51 @@ describe("microCompactObservations（纯函数）", () => {
     expect(readable[0]?.text).toContain("observation compacted: save (s1)");
   });
 
-  it("默认：最近 4 轮、512 字节以下不收", () => {
-    expect(DEFAULT_MICRO_COMPACTION).toEqual({ keepRecentTurns: 4, minBytes: 512 });
+  it("默认：最近 4 轮、512 字节以下不收、步长 4 轮分批收", () => {
+    expect(DEFAULT_MICRO_COMPACTION).toEqual({ keepRecentTurns: 4, minBytes: 512, stepTurns: 4 });
+  });
+
+  it("阶梯分批（stepTurns: 4）：第 1~7 轮零改写，第 8 轮一次收前 4 轮，第 9~11 轮切点冻结保前缀稳定", () => {
+    const mk = (n: number): Rec[] => [{ kind: "text", role: "user", text: "go" }, ...Array.from({ length: n }, (_, i) => turn(i + 1)).flat()];
+    // 6 轮、7 轮未凑满 1 个步长批次（eligible < 4）：原样返回，不破坏前缀。
+    const six = mk(6);
+    expect(microCompactObservations(six, DEFAULT_MICRO_COMPACTION)).toBe(six);
+    const seven = mk(7);
+    expect(microCompactObservations(seven, DEFAULT_MICRO_COMPACTION)).toBe(seven);
+    // 8 轮（eligible = 4）：一次把前 4 轮收成标记，后 4 轮全文。
+    const eight = microCompactObservations(mk(8), DEFAULT_MICRO_COMPACTION).filter((one) => one.kind === "tool-result");
+    expect(eight.slice(0, 4).every((one) => one.text?.includes("observation compacted"))).toBe(true);
+    expect(eight.slice(4).every((one) => one.text === "y".repeat(2_000))).toBe(true);
+    // 10 轮（eligible = 6 → floor(6/4)*4 = 4）：切点仍停在 4，前 8 轮前缀字节级不变！
+    const ten = microCompactObservations(mk(10), DEFAULT_MICRO_COMPACTION).filter((one) => one.kind === "tool-result");
+    expect(ten.slice(0, 4).every((one) => one.text?.includes("observation compacted"))).toBe(true);
+    expect(ten.slice(4).every((one) => one.text === "y".repeat(2_000))).toBe(true);
+  });
+
+  it("微压缩旧观察时同步过期并清除旧 imageRef（即使正文短于 minBytes），最近窗口保留 imageRef", () => {
+    const imgRef = (n: number) => ({ kind: "resource" as const, id: `win-${n}`, revision: 1 });
+    const shotTurn = (n: number): Rec[] => [
+      { kind: "assistant-tools", text: "" },
+      { kind: "tool-result", name: "surface-observe", callId: `s${n}`, text: "captured window", imageRef: imgRef(n) },
+    ];
+    const records: Rec[] = [{ kind: "text", role: "user", text: "inspect" }, ...shotTurn(1), ...shotTurn(2), ...shotTurn(3)];
+    const out = microCompactObservations(records, { keepRecentTurns: 1, minBytes: 512, stepTurns: 1 });
+    const results = out.filter((one) => one.kind === "tool-result");
+    // 旧两轮：即使正文只有 15 字节（< 512），因携带 imageRef 仍被微压并清除 imageRef。
+    expect(results[0]?.imageRef).toBeUndefined();
+    expect("imageRef" in (results[0] ?? {})).toBe(false);
+    expect(results[0]?.text).toContain("image expired");
+    expect(results[1]?.imageRef).toBeUndefined();
+    expect(results[1]?.text).toContain("image expired");
+    // 最近一轮原样保留 imageRef 与原文。
+    expect(results[2]?.imageRef).toEqual(imgRef(3));
+    expect(results[2]?.text).toBe("captured window");
+    // 原数组一字不改。
+    expect(records[2]?.imageRef).toEqual(imgRef(1));
   });
 });
 
-async function runReads(count: number, config?: { keepRecentTurns?: number; minBytes?: number }) {
+async function runReads(count: number, config?: { keepRecentTurns?: number; minBytes?: number; stepTurns?: number }) {
   const probe: MemoryHostPrepareProbe = {};
   const turns = [...Array.from({ length: count }, (_, i) => readCall(`c${i + 1}`)), says("done")];
   const runtime = await createRuntime({
@@ -88,7 +127,10 @@ async function runReads(count: number, config?: { keepRecentTurns?: number; minB
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
-    ...(config === undefined ? {} : { config: { context: { microCompaction: config } } }),
+    config: {
+      agent: { maxTurns: Math.max(12, count + 2) },
+      ...(config === undefined ? {} : { context: { microCompaction: config } }),
+    },
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
@@ -135,13 +177,14 @@ async function saveThenReads() {
     tools: [{ executor: "save", registration: { name: "save", version: "1", description: "save a record",
       parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
       effectKind: "mutate-external" as const, gate: "broker" as const, timeoutMs: 5000, idempotency: "none" as const } }] };
-  const turns = [callTool("s1", "save", JSON.stringify({ id: "r-42" })), ...Array.from({ length: 5 }, (_, i) => readCall(`c${i + 1}`)), says("done")];
+  const turns = [callTool("s1", "save", JSON.stringify({ id: "r-42" })), ...Array.from({ length: 7 }, (_, i) => readCall(`c${i + 1}`)), says("done")];
   const runtime = await createRuntime({
     app: APP,
     host: createMemoryHost({ script: { turns: turns.map((one) => ({ frames: [...one.frames] })) }, files: { "a.ts": BIG } }, probe),
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
+    config: { agent: { maxTurns: 12 } },
     rules: [{ source: "runtime", effect: "allow", match: { what: "tool", name: "save" } }],
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
@@ -169,22 +212,22 @@ async function saveThenReads() {
 }
 
 describe("每轮发出前的微压缩（经 Agent 循环）", () => {
-  it("读六次：最后一次请求里前两次是标记、后四次全文；事件账六条全文都在", async () => {
-    const { runtime, seen, end, bodies } = await runReads(6);
+  it("读八次（默认阶梯 stepTurns=4）：前七次零改写保前缀，第八次后前四次批收、后四次全文；事件账八条全文都在", async () => {
+    const { runtime, seen, end, bodies } = await runReads(8);
     expect(end.type).toBe("completed");
     const last = bodies.at(-1) ?? "";
-    expect(count(last, "observation compacted: read")).toBe(2);
+    expect(count(last, "observation compacted: read")).toBe(4);
     expect(count(last, "xxxxxxxxxx")).toBeGreaterThanOrEqual(4);
-    // 第五次请求（已有 4 轮观察）还什么都不收。
-    expect(count(bodies[4] ?? "", "observation compacted")).toBe(0);
-    // 事件账：六条工具结果原样。
+    // 第七次请求（已有 6 轮观察，未满一批步长）还什么都不收。
+    expect(count(bodies[6] ?? "", "observation compacted")).toBe(0);
+    // 事件账：八条工具结果原样。
     const results = seen.filter((one): one is Extract<ModelEvent, { type: "tool-result" }> => one.type === "tool-result");
-    expect(results).toHaveLength(6);
+    expect(results).toHaveLength(8);
     expect(results.every((one) => one.text.includes("xxxxxxxxxx") && !one.text.includes("compacted"))).toBe(true);
     await runtime.shutdown();
   });
 
-  it("改了一次再读五次：最后一次请求里那笔修改的回执全文还在，旧的读收成标记；修改只发生一次", async () => {
+  it("改了一次再读七次：最后一次请求里那笔修改的回执全文还在，旧的读批收成标记；修改只发生一次", async () => {
     const { runtime, end, bodies, saves, receipt } = await saveThenReads();
     expect(end.type).toBe("completed");
     expect(saves).toHaveLength(1);
@@ -193,21 +236,21 @@ describe("每轮发出前的微压缩（经 Agent 循环）", () => {
     expect(last).toContain("do not call save again");
     expect(count(last, "p".repeat(1_500))).toBe(1);
     expect(last).not.toContain("observation compacted: save");
-    // 五次读里最早的一次已经出了最近四轮：它照常收成标记。
-    expect(count(last, "observation compacted: read")).toBe(1);
+    // 前 4 轮里的 1 笔 save（rereadable: false）保留，其余 3 笔旧读批收成标记。
+    expect(count(last, "observation compacted: read")).toBe(3);
     expect(receipt.length).toBeGreaterThan(512);
     await runtime.shutdown();
   });
 
-  it("App 配 keepRecentTurns: 1：只有最近一次全文", async () => {
-    const { runtime, end, bodies } = await runReads(4, { keepRecentTurns: 1 });
+  it("App 配 keepRecentTurns: 1, stepTurns: 1：逐轮滚动，只有最近一次全文", async () => {
+    const { runtime, end, bodies } = await runReads(4, { keepRecentTurns: 1, stepTurns: 1 });
     expect(end.type).toBe("completed");
     expect(count(bodies.at(-1) ?? "", "observation compacted: read")).toBe(3);
     await runtime.shutdown();
   });
 
   it("minBytes 抬高到观察之上：什么都不收", async () => {
-    const { runtime, end, bodies } = await runReads(6, { minBytes: 100_000 });
+    const { runtime, end, bodies } = await runReads(8, { minBytes: 100_000 });
     expect(end.type).toBe("completed");
     expect(count(bodies.at(-1) ?? "", "observation compacted")).toBe(0);
     await runtime.shutdown();

@@ -292,7 +292,7 @@ describe("多轮追加保持缓存有效，工具清单或微压缩变更触发�
       network: { model: true },
       posture: { sandbox: "workspace-write" },
       randomSeed: 5,
-      config: { context: { microCompaction: { keepRecentTurns: 1, minBytes: 512 } } },
+      config: { context: { microCompaction: { keepRecentTurns: 1, minBytes: 512, stepTurns: 1 } } },
       defaults: { retry: { maxAttempts: 1, baseDelayMs: 1, maxDelayMs: 2 } },
     });
     try {

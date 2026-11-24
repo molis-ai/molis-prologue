@@ -272,6 +272,51 @@ describe("indexed complete bytes and storage lifecycle, real synthetic Node file
     }
   });
 
+  it("authenticated observation cache evicts least-recently-used entry (LRU) instead of FIFO", async () => {
+    const root = fresh();
+    const host = createNodeHost({
+      storageRoot: root,
+      exclusiveOwner: true,
+      memoryStorageFormat: "indexed-v1",
+      memoryObservationCache: { maxEntries: 2, maxBytes: 16_384 },
+    });
+    const runtime = await createRuntime({ app: APP, host });
+    runtimes.add(runtime);
+    try {
+      await put(host, "a", "private-a");
+      await put(host, "b", "private-b");
+      await put(host, "c", "private-c");
+      const reader = host.storage.observations!(KINDS[0])!;
+      const read = async (id: string, proof?: object) => {
+        const observed = (await reader.pagePrefix!({ prefix: id, limit: 1, retainAuthentication: true })).observation;
+        return observed.readAuthenticatedMany!([{ id, ...(proof === undefined ? {} : { proof }) }])[0]!;
+      };
+      // Populate cache with [a, b].
+      const coldA = await read("a");
+      const proofA = coldA.proof!;
+      coldA.body!.fill(0);
+      const coldB = await read("b");
+      const proofB = coldB.proof!;
+      coldB.body!.fill(0);
+      // Access "a" with its proof -> warm hit promotes "a" to tail ([b, a]).
+      const warmA = await read("a", proofA);
+      expect(warmA).toEqual({ proof: proofA });
+      // Load "c" -> capacity 2 evicts LRU head "b" (NOT "a"), leaving [a, c].
+      const coldC = await read("c");
+      coldC.body!.fill(0);
+      // "a" must still be a warm hit (no body re-decoded).
+      const stillWarmA = await read("a", proofA);
+      expect(stillWarmA).toEqual({ proof: proofA });
+      // "b" was evicted, so passing proofB must cold-read and return decoded body.
+      const evictedB = await read("b", proofB);
+      expect(new TextDecoder().decode(evictedB.body)).toBe("private-b");
+      evictedB.body!.fill(0);
+    } finally {
+      await runtime.shutdown();
+      await host.closeStorage();
+    }
+  });
+
   it("proofs reject cross-App use and cannot survive writes, purge, close or a new Host", async () => {
     const { host, root, runtime } = await opened(); await put(host, "a", "first-private");
     const other = await createRuntime({ app: { ...APP, appId: "indexed.other" }, host }); runtimes.add(other);

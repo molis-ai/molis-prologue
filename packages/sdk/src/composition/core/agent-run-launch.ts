@@ -215,7 +215,7 @@ export interface AgentLaunch {
  *  · `remindedChecks`：已经报过的检查数，只报新的；
  *  · `foundTools`：`find-tools` 交出过形状的延后工具，之后的请求声明它们；
  *  · `collaboration`：开了尝试之后的绑定位置（见 `agent-run-collaboration.ts`），没绑的跑一直是 `undefined`；
- *  · `hasTodos` / `acknowledgementTargets`：待办清单有没有项，和这一轮请求带出去的 `acknowledge-inputs` 目标种类。
+ *  · `acknowledgementTargets`：这一轮请求带出去的 `acknowledge-inputs` 目标种类。
  */
 export interface RunCells {
   readonly assertCurrent?: () => void;
@@ -233,8 +233,6 @@ export interface RunCells {
   foundTools: Set<string>;
   /** 开了尝试之后才有：这一跑绑定的位置和那次尝试。板工具、`acknowledge-inputs` 都从这里取，不从模型参数读。 */
   collaboration: CollaborationCell | undefined;
-  /** 这一跑的待办清单此刻有没有项。清单在协作者那一段才造（`agent-run-collaborators.ts`），造好之前一直是空的。 */
-  hasTodos: () => boolean;
   /**
    * 这一轮请求带出去的 `acknowledge-inputs` 目标种类：组请求时冻住（`requestTools`），校验认它。还没组过请求时没有。
    */

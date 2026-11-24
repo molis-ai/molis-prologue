@@ -1,6 +1,6 @@
-import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, type ClockReading } from "../../kernel/core/index.js";
 import type { ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
-import type { AgentModelNetworkPort } from "./loop-contract.js";
+import type { AgentModelNetworkPort, ModelRequestObservationContext } from "./loop-contract.js";
 import type { MemoryMessageMeasurement } from "../../context/core/index.js";
 import type { ModelEvent, ModelProtocol } from "../../model/core/index.js";
 import type { RunMemoryContext } from "./agent-memory-context.js";
@@ -30,6 +30,18 @@ export interface ModelRequestObserved {
   /** How many attachment substitutions the Host fills in at dispatch; their bytes are not in `body`. */
   readonly attachments: number;
   readonly status: "not-dispatched" | "dispatched-or-unknown" | "response-observed";
+  /** Monotonic milliseconds from dispatch start to first response frame/bytes (omitted if none observed). */
+  readonly ttftMs?: number;
+  /** Monotonic milliseconds from dispatch start to settlement (omitted if never started). */
+  readonly durationMs?: number;
+  /** Observed HTTP status code (from response or `MODEL_HTTP_ERROR`; omitted on pre-response cancel/network failure). */
+  readonly httpStatus?: number;
+  /** Stable FNV-1a hex hash of the Static `system` prefix (excludes Dynamic `system` zone). */
+  readonly prefixHash?: string;
+  /** Stable FNV-1a hex hash of the declared/listed tool specifications for this request. */
+  readonly toolsHash?: string;
+  /** Whether this protocol's reported `input` tokens already include `cacheRead` (OpenAI: `true`, Anthropic: `false`). */
+  readonly promptIncludesCache?: boolean;
 }
 
 /** Called synchronously and never awaited; what it throws is dropped. It cannot change, hold or fail the run. */
@@ -38,6 +50,7 @@ export type ModelRequestObserver = (request: ModelRequestObserved) => void;
 interface ObservedRequest {
   readonly endpoint: string;
   readonly target?: { readonly protocol: ModelProtocol; readonly model: string };
+  readonly observation?: ModelRequestObservationContext;
   readonly body: Uint8Array;
   readonly attachments: number;
 }
@@ -46,6 +59,11 @@ interface PreparedCall {
   readonly memory?: MemoryMessageMeasurement;
   /** Held only until the request's outcome is reported; then dropped, so a long run does not keep every body. */
   request?: ObservedRequest | undefined;
+  startedAtMs?: number;
+  firstTokenPromise?: Promise<number | undefined>;
+  ttftMs?: number;
+  durationMs?: number;
+  httpStatus?: number;
   started: boolean;
   observed: boolean;
   settled: boolean;
@@ -84,10 +102,35 @@ function reportRequest(call: PreparedCall, status: CallStatus, input: {
   const { request } = call;
   call.request = undefined;
   try {
-    input.observe(Object.freeze({ runId: input.run.runId, sessionId: input.run.sessionId, callId: call.handle.id, endpoint: request.endpoint,
+    input.observe(Object.freeze({
+      runId: input.run.runId, sessionId: input.run.sessionId, callId: call.handle.id, endpoint: request.endpoint,
       ...(request.target === undefined ? {} : { protocol: request.target.protocol, model: request.target.model }),
-      body: request.body, attachments: request.attachments, status }));
+      body: request.body, attachments: request.attachments, status,
+      ...(call.ttftMs === undefined ? {} : { ttftMs: call.ttftMs }),
+      ...(call.durationMs === undefined ? {} : { durationMs: call.durationMs }),
+      ...(call.httpStatus === undefined ? {} : { httpStatus: call.httpStatus }),
+      ...(request.observation === undefined ? {} : {
+        prefixHash: request.observation.prefixHash,
+        toolsHash: request.observation.toolsHash,
+        ...(request.observation.promptIncludesCache === undefined ? {} : { promptIncludesCache: request.observation.promptIncludesCache }),
+      }),
+    }));
   } catch { /* the observer's failure is the App's; the run goes on */ }
+}
+
+function noteFirstResponse(call: PreparedCall, now: () => Promise<ClockReading>): void {
+  call.observed = true;
+  if (call.request !== undefined && call.firstTokenPromise === undefined) {
+    call.firstTokenPromise = now().then((reading) => reading.monotonicMs, () => undefined);
+  }
+}
+
+async function finishTiming(call: PreparedCall, now: () => Promise<ClockReading>): Promise<void> {
+  if (call.request === undefined || call.startedAtMs === undefined) return;
+  const endedAtMs = (await now().catch(() => undefined))?.monotonicMs;
+  const firstAtMs = call.firstTokenPromise === undefined ? undefined : await call.firstTokenPromise;
+  if (endedAtMs !== undefined) call.durationMs = Math.max(0, endedAtMs - call.startedAtMs);
+  if (firstAtMs !== undefined) call.ttftMs = Math.max(0, firstAtMs - call.startedAtMs);
 }
 
 /** 一次 Run 的模型能力：只给网络窄口，关口后迟到的准备与帧不能重新派出。 */
@@ -139,7 +182,9 @@ export function createAgentNetworkBoundary(input: {
       // Copied before any await, so what the observer gets is what this run handed the Host.
       // An image this run's model returned is fetched through the same port; it is not a request to the model.
       const watched: ObservedRequest | undefined = input.observe === undefined || request.imageDownloadOf !== undefined ? undefined : { endpoint: bareEndpoint(request.endpoint),
-        ...(context?.target === undefined ? {} : { target: context.target }), body: request.body.slice(), attachments: request.attachments?.length ?? 0 };
+        ...(context?.target === undefined ? {} : { target: context.target }),
+        ...(context?.observation === undefined ? {} : { observation: context.observation }),
+        body: request.body.slice(), attachments: request.attachments?.length ?? 0 };
       await assertOpen();
       assertActive();
       const handle = await input.host.prepareModelNetwork(request);
@@ -159,6 +204,7 @@ export function createAgentNetworkBoundary(input: {
         await assertOpen();
         assertActive();
         call.started = true;
+        if (call.request !== undefined) call.startedAtMs = (await input.now()).monotonicMs;
         const outcome = await input.host.executeModelNetwork({
           ...request,
           ...(call.memory === undefined && input.assertCurrent === undefined ? {} : { beforeDispatch: async () => {
@@ -177,14 +223,18 @@ export function createAgentNetworkBoundary(input: {
               assertActive();
             };
           } }),
-          onFrame: (frame) => { if (!closed) { call.observed = true; request.onFrame(frame); } },
-          ...(request.onResponse === undefined ? {} : { onResponse: (info) => { if (!closed) { call.observed = true; request.onResponse?.(info); } } }),
-          ...(request.onBytes === undefined ? {} : { onBytes: (bytes) => { if (!closed) { call.observed = true; request.onBytes?.(bytes); } } }),
+          onFrame: (frame) => { if (!closed) { noteFirstResponse(call, input.now); request.onFrame(frame); } },
+          ...(request.onResponse === undefined ? {} : { onResponse: (info) => { if (!closed) { call.httpStatus = info.status; noteFirstResponse(call, input.now); request.onResponse?.(info); } } }),
+          ...(request.onBytes === undefined ? {} : { onBytes: (bytes) => { if (!closed) { noteFirstResponse(call, input.now); request.onBytes?.(bytes); } } }),
         });
-        if (outcome === "completed") call.observed = true;
+        if (outcome === "completed") { call.observed = true; if (call.httpStatus === undefined) call.httpStatus = 200; }
         return outcome;
+      } catch (error) {
+        if (isPrologueError(error) && typeof error.status === "number") call.httpStatus = error.status;
+        throw error;
       } finally {
         if (!closed) {
+          await finishTiming(call, input.now);
           const state = await input.host.inspectModelNetwork(call.handle).catch(() => undefined);
           if (!closed) settle(call, state?.dispatched);
         }

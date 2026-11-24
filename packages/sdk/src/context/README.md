@@ -71,3 +71,8 @@ Agent 压缩可用显式 excerpts 空数组表达“不新增摘录”，仍须�
 ## 可寻址 Memory 投影
 
 canonical `ContextMemoryReference.modelIdentity?: { scope }` 由 Runtime 从授权 snapshot 派生；ID 复用 ref。模型 JSON 在既有数据包装加入 memory.id / scope；完整包装计量。canonical 校验拒绝伪造或删除注解，以及带可寻址来源的 summary / excerpt / 混源 entry，正文必须完全一致。它是投影事实而非授权；自定义 context-pack 仍不能创建 Memory provenance。硬边界与 App 选择见 [C1 短合同](../../../../docs/slices/memory-strategy.md#memory-v0-c1可寻址-canonical-context2026-11-04本地增量)。
+
+## Two-Zone `system` 与阶梯微压缩（窗口 B）
+
+- **硬边界**：`ContextItem.zone: "dynamic"` 仅作用于系统指令（`trust === "instruction" && source !== "user"`），不改变 `trust` 也不绕过入站注入筛查；打包排序为静态 `developer` → 静态 `project-instructions` → 动态 `system` → `user` → `data`。`microCompactObservations` 在切点收起旧工具观察时同步过期并剥离旧 `imageRef`，防止历史截图每轮重发。
+- **App 可配置**：`config.context.microCompaction` 新增 `stepTurns`（`DEFAULT_MICRO_COMPACTION.stepTurns = 4`，按批推进切点保 KV-Cache 前缀稳定；设 `1` 恢复逐轮滚动）；`AgentContextOptions.dynamicInstructions` 供 App 显式注入动态系统区指令。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

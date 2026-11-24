@@ -114,7 +114,7 @@ export function admitAgentStart(
         agent.workingDirectory !== undefined || (agent.skillNames?.length ?? 0) > 0 ||
         (agent.mcpConnections?.length ?? 0) > 0 || (agent.mount?.sources?.length ?? 0) > 0 ||
         (agent.mount?.artifacts?.length ?? 0) > 0 ||
-        Object.keys(input_context ?? {}).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails"].includes(key))) {
+        Object.keys(input_context ?? {}).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails", "dynamicInstructions"].includes(key))) {
       throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent requires explicit toolNames: [] and cannot carry a root, tools, subagents, or workspace context.");
     }
   } else if (rootRef === undefined || workspace.get(rootRef) === undefined) {
@@ -228,7 +228,7 @@ function appModeRefusal(input: {
       input.agent.workingDirectory !== undefined || (input.agent.skillNames?.length ?? 0) > 0 ||
       (input.agent.mcpConnections?.length ?? 0) > 0 || (input.agent.mount?.sources?.length ?? 0) > 0 ||
       (input.agent.mount?.artifacts?.length ?? 0) > 0 ||
-      Object.keys((input.input_context ?? {}) as Readonly<Record<string, unknown>>).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails"].includes(key))) {
+      Object.keys((input.input_context ?? {}) as Readonly<Record<string, unknown>>).some((key) => !["windowTokens", "compactAboveTokens", "continueWhenCompactionFails", "dynamicInstructions"].includes(key))) {
     return "An App-tools Agent names its tools explicitly and cannot carry a root, runner, child workspaces, skills, MCP, mounts, or workspace context.";
   }
   return undefined;

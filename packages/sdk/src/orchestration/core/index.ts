@@ -27,6 +27,12 @@ export {
   type WaitOutcome,
 } from "./subagent.js";
 export {
+  assertCacheSafeForkTools,
+  prepareCacheSafeFork,
+  type CacheSafeForkInput,
+  type CacheSafeForkPlan,
+} from "./cache-safe-fork.js";
+export {
   SUBAGENT_ROW_SHAPE,
   SUBAGENT_ROW_VERSION,
   type StoredSubagent,

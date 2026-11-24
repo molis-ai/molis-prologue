@@ -150,7 +150,7 @@ describe("会话给自己包里的工具参数加分支", () => {
     expect(inputOf(one.requests[0] ?? [])).toEqual({ description: GENERIC_INPUT.description, anyOf: [ORDER_BRANCH, GENERIC_INPUT] });
     // 顶层的参数名和必填项不变：Tool 那道门核的正是这两样。
     const sent = lookupIn(one.requests[0] ?? [])?.input_schema;
-    expect(Object.keys((sent?.properties ?? {}) as object)).toEqual(["thing", "input"]);
+    expect(Object.keys((sent?.properties ?? {}) as object).sort()).toEqual(["input", "thing"]);
     expect(sent?.required).toEqual(["thing", "input"]);
     expect(sent?.additionalProperties).toBe(false);
 

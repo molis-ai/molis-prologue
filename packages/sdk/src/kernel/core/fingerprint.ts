@@ -48,6 +48,9 @@ export function fingerprintJson(value: unknown): string {
  * 会让「有这个键但没值」和「没这个键」算出不同的指纹。
  */
 export function stableStringify(value: unknown): string {
+  if (value !== null && typeof value === "object" && typeof (value as { toJSON?: unknown }).toJSON === "function") {
+    value = (value as { toJSON(): unknown }).toJSON();
+  }
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value) ?? "null";
   }
@@ -55,7 +58,7 @@ export function stableStringify(value: unknown): string {
     return `[${value.map(stableStringify).join(",")}]`;
   }
   const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, held]) => held !== undefined)
+    .filter(([, held]) => held !== undefined && typeof held !== "function" && typeof held !== "symbol")
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return `{${entries.map(([key, held]) => `${JSON.stringify(key)}:${stableStringify(held)}`).join(",")}}`;
 }

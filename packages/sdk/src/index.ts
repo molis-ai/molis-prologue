@@ -210,6 +210,7 @@ export type {
   ModelEvent,
   ModelMessage,
   ModelProtocol,
+  SystemZone,
   ModelResolution,
   ModelKnob,
   ModelParams,
@@ -634,8 +635,11 @@ export {
   createSubagentTracker,
   DEFAULT_SUBAGENT_LIMITS,
   intersectPermissions,
+  prepareCacheSafeFork,
 } from "./orchestration/api/index.js";
 export type {
+  CacheSafeForkInput,
+  CacheSafeForkPlan,
   EffectivePermissions,
   SubagentConcurrentSlot,
   SubagentLimits,

@@ -1,4 +1,4 @@
-import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelParams } from "../core/adapter.js";
 import { UNKNOWN_FRAME_LIMIT } from "../core/types.js";
 import { readReportedUsage } from "../core/usage.js";
@@ -103,8 +103,12 @@ export function buildAnthropicCompatibleBody(input: {
 }): Uint8Array {
   const params = input.params ?? {};
   const transcript = input.transcript ?? textTranscript(input.messages);
-  const system = transcript
-    .filter((message) => message.kind === "text" && message.role === "system")
+  const staticSystem = transcript
+    .filter((message) => message.kind === "text" && message.role === "system" && message.zone !== "dynamic")
+    .map((message) => message.text)
+    .join("\n");
+  const dynamicSystem = transcript
+    .filter((message) => message.kind === "text" && message.role === "system" && message.zone === "dynamic")
     .map((message) => message.text)
     .join("\n");
   const { messages, attachIndex } = anthropicMessages(transcript);
@@ -115,14 +119,21 @@ export function buildAnthropicCompatibleBody(input: {
     messages,
   };
   let systemBreakpoints = 0;
-  if (system.length > 0) {
-    // 缓存打开时给系统段挂 cache_control——这条线就是靠它标缓存断点的。
+  if (staticSystem.length > 0 || dynamicSystem.length > 0) {
+    // 缓存打开时只给静态系统区挂 cache_control，动态系统区不挂断点以免每轮刷新整段系统缓存。
     // **不打开就不加字段**，`off` 的行为要和「没有缓存这回事」一样。
     if (input.cache?.useCache === true) {
-      payload.system = [{ type: "text", text: system, cache_control: { ...EPHEMERAL_CACHE } }];
-      systemBreakpoints = 1;
+      const blocks: Record<string, unknown>[] = [];
+      if (staticSystem.length > 0) {
+        blocks.push({ type: "text", text: staticSystem, cache_control: { ...EPHEMERAL_CACHE } });
+        systemBreakpoints = 1;
+      }
+      if (dynamicSystem.length > 0) {
+        blocks.push({ type: "text", text: dynamicSystem });
+      }
+      payload.system = blocks;
     } else {
-      payload.system = system;
+      payload.system = [staticSystem, dynamicSystem].filter((part) => part.length > 0).join("\n");
     }
   }
   if (params.temperature !== undefined) {
@@ -150,7 +161,7 @@ export function buildAnthropicCompatibleBody(input: {
         params.toolChoice === "required" ? { type: "any" } : { type: params.toolChoice };
     }
   }
-  return TEXT_ENCODER.encode(JSON.stringify(payload));
+  return TEXT_ENCODER.encode(stableStringify(payload));
 }
 
 export function anthropicExtraHeaders(): Readonly<Record<string, string>> {
@@ -343,7 +354,12 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
 }
 
 function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
-  return messages.map((message) => ({ kind: "text", role: message.role, text: message.text }));
+  return messages.map((message) => ({
+    kind: "text",
+    role: message.role,
+    text: message.text,
+    ...(message.zone === undefined ? {} : { zone: message.zone }),
+  }));
 }
 
 function anthropicMessages(transcript: readonly WireMessage[]): {

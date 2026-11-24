@@ -153,4 +153,140 @@ describe("App 看得到一次 Agent 运行发给模型的每一次请求", () =>
       expect(JSON.stringify(seen[0])).not.toContain("proxy-secret");
     } finally { await runtime.shutdown(); }
   });
+
+  it("汇报 Window B 标量观测字段：ttftMs、durationMs、httpStatus、prefixHash、toolsHash 与 promptIncludesCache", async () => {
+    const seen: ModelRequestObserved[] = [];
+    const base = createMemoryHost({ script: { turns: [read, answer] }, files: { "a.ts": "export const a = 1;\n" } });
+    // 通过虚拟时钟在 dispatch → first frame → completion 间推进确定毫秒数。
+    const host = {
+      ...base,
+      executeModelNetwork: async (req: Parameters<typeof base.executeModelNetwork>[0]) => {
+        base.clock.advance(45);
+        return base.executeModelNetwork({
+          ...req,
+          onFrame: (frame) => {
+            req.onFrame(frame);
+            base.clock.advance(15);
+          },
+        });
+      },
+    };
+    const runtime = await createRuntime({
+      app: { appId: "observer.scalars", appVersion: "1.0.0" },
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      onModelRequest: (req) => { seen.push(req); },
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("test-key") } });
+      const root = await runtime.workspace.authorize({ path: "/project" });
+      const session = await runtime.sessions.create();
+      const { run } = await runtime.startAgentRun({
+        session, rootRef: root.ref,
+        start: {
+          protocol: "openai-compatible", endpoint: ENDPOINT, model: "test-model", credentialRef: cred.ref,
+          messages: [{ role: "system", text: "STATIC-POLICY" }, { role: "user", text: "Inspect a.ts" }],
+        },
+        agent: { idempotencyKey: "scalars-oai", mode: "plan", toolNames: ["read"], budget: { maxTurns: 4 } },
+      });
+      expect((await terminal(run)).type).toBe("completed");
+      expect(seen).toHaveLength(2);
+      for (const one of seen) {
+        expect(one.httpStatus).toBe(200);
+        expect(one.ttftMs).toBe(45);
+        expect(one.durationMs).toBeGreaterThanOrEqual(45);
+        expect(one.prefixHash).toMatch(/^[0-9a-f]{8}$/);
+        expect(one.toolsHash).toMatch(/^[0-9a-f]{8}$/);
+        expect(one.promptIncludesCache).toBe(true);
+      }
+      // 两轮共享同一个静态前缀与工具面指纹。
+      expect(seen[0]!.prefixHash).toBe(seen[1]!.prefixHash);
+      expect(seen[0]!.toolsHash).toBe(seen[1]!.toolsHash);
+
+      // Anthropic 协议：promptIncludesCache 为 false，且 Dynamic system 不同时 prefixHash 保持一致。
+      const antSeen: ModelRequestObserved[] = [];
+      const antHost = createMemoryHost({
+        script: {
+          turns: [
+            { frames: ['data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}\n', 'data: {"type":"message_stop"}\n'] },
+            { frames: ['data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ok2"}}\n', 'data: {"type":"message_stop"}\n'] },
+          ],
+        },
+      });
+      const antRuntime = await createRuntime({
+        app: { appId: "observer.ant", appVersion: "1.0.0" },
+        host: antHost,
+        preset: "local-agent",
+        network: { model: true },
+        onModelRequest: (req) => { antSeen.push(req); },
+      });
+      try {
+        const antCred = await antRuntime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+        const antRoot = await antRuntime.workspace.authorize({ path: "/project" });
+        const s1 = await antRuntime.sessions.create();
+        const s2 = await antRuntime.sessions.create();
+        const r1 = await antRuntime.startAgentRun({
+          session: s1, rootRef: antRoot.ref,
+          start: {
+            protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "claude", credentialRef: antCred.ref,
+            messages: [{ role: "system", text: "STATIC-SYSTEM" }, { role: "system", zone: "dynamic", text: "DYNAMIC-A" }, { role: "user", text: "hi" }],
+          },
+          agent: { idempotencyKey: "ant-dyn-a", mode: "plan", toolNames: ["read"] },
+        });
+        expect((await terminal(r1.run)).type).toBe("completed");
+        const r2 = await antRuntime.startAgentRun({
+          session: s2, rootRef: antRoot.ref,
+          start: {
+            protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "claude", credentialRef: antCred.ref,
+            messages: [{ role: "system", text: "STATIC-SYSTEM" }, { role: "system", zone: "dynamic", text: "DYNAMIC-B" }, { role: "user", text: "hi" }],
+          },
+          agent: { idempotencyKey: "ant-dyn-b", mode: "plan", toolNames: ["read"] },
+        });
+        expect((await terminal(r2.run)).type).toBe("completed");
+        expect(antSeen).toHaveLength(2);
+        expect(antSeen[0]!.promptIncludesCache).toBe(false);
+        expect(antSeen[1]!.promptIncludesCache).toBe(false);
+        expect(antSeen[0]!.prefixHash).toBe(antSeen[1]!.prefixHash);
+        expect(antSeen[0]!.toolsHash).toBe(antSeen[1]!.toolsHash);
+      } finally {
+        await antRuntime.shutdown();
+      }
+
+      // HTTP 非 2xx 错误：记录 httpStatus（如 429）且仍保留 MODEL_HTTP_ERROR 失败语义。
+      const errSeen: ModelRequestObserved[] = [];
+      const errHost = createMemoryHost({
+        script: { fail: { code: "MODEL_HTTP_ERROR", message: "rate limited", status: 429 }, failTimes: 1, failSignal: { dispatched: true, retryable: false } },
+      });
+      const errRuntime = await createRuntime({
+        app: { appId: "observer.err", appVersion: "1.0.0" },
+        host: errHost,
+        preset: "local-agent",
+        network: { model: true },
+        defaults: { retry: { maxAttempts: 1, baseDelayMs: 1, maxDelayMs: 2 } },
+        onModelRequest: (req) => { errSeen.push(req); },
+      });
+      try {
+        const errCred = await errRuntime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+        const errRoot = await errRuntime.workspace.authorize({ path: "/project" });
+        const errSession = await errRuntime.sessions.create();
+        const { run: errRun } = await errRuntime.startAgentRun({
+          session: errSession, rootRef: errRoot.ref,
+          start: { protocol: "openai-compatible", endpoint: ENDPOINT, model: "m", credentialRef: errCred.ref, messages: [{ role: "user", text: "hi" }] },
+          agent: { idempotencyKey: "err-429", mode: "plan", toolNames: ["read"] },
+        });
+        const ended = await terminal(errRun);
+        expect(ended.type).toBe("failed");
+        expect(ended.type === "failed" && ended.error.code).toBe("MODEL_HTTP_ERROR");
+        expect(errSeen).toHaveLength(1);
+        expect(errSeen[0]!.httpStatus).toBe(429);
+        expect(errSeen[0]!.ttftMs).toBeUndefined();
+        expect(errSeen[0]!.durationMs).toBeGreaterThanOrEqual(0);
+      } finally {
+        await errRuntime.shutdown();
+      }
+    } finally {
+      await runtime.shutdown();
+    }
+  });
 });

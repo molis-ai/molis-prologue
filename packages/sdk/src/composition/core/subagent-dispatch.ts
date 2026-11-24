@@ -33,6 +33,7 @@ function childStartInput(runtime: Runtime, parent: FrozenStart, input: {
   readonly permissions: ReturnType<typeof intersectPermissions>;
   readonly sandbox?: AgentStartInput["sandbox"];
   readonly grantedTools: readonly string[];
+  readonly cacheSafeFork?: true;
 }): AgentStartInput {
   const reads = parent.memory.facts !== undefined && parent.memory.recall && input.characterRef !== undefined
     && runtime.characters.resolve(input.characterRef).input.memoryPolicy?.recall === true;
@@ -40,14 +41,15 @@ function childStartInput(runtime: Runtime, parent: FrozenStart, input: {
     ...(parent.memory.consumer === undefined ? {} : { consumer: parent.memory.consumer, currentScene: parent.memory.currentScene! }),
     facts: parent.memory.facts, recall: false, write: false,
   };
+  const sandbox = input.cacheSafeFork === true ? "read-only" : input.sandbox;
   return {
-    idempotencyKey: input.idempotencyKey, mode: parent.limits.mode, toolNames: input.permissions.tools,
+    idempotencyKey: input.idempotencyKey, mode: input.cacheSafeFork === true ? "plan" : parent.limits.mode, toolNames: input.permissions.tools,
     ...(parent.memory.facts === undefined ? {} : { memory }),
     ...(parent.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: parent.askUserReferenceKinds }),
     ...(input.grantedTools.length === 0 ? {} : { grantedTools: input.grantedTools }),
     ...(input.characterRef === undefined ? {} : { characterRef: input.characterRef }),
     network: { model: input.permissions.network.model, web: input.permissions.network.web },
-    ...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
+    ...(sandbox === undefined ? {} : { sandbox }),
   };
 }
 function heldStepNote(board: string, node: string): string {
@@ -395,7 +397,7 @@ export function subagentDispatcher(deps: {
             start: {
               ...start,
               messages: [
-                ...(childBoardTools.length < 1 ? [] : [{ role: "system" as const, text: heldStepNote(plan.ref.id, step.node) }]),
+                ...(childBoardTools.length < 1 ? [] : [{ role: "system" as const, zone: "dynamic" as const, text: heldStepNote(plan.ref.id, step.node) }]),
                 { role: "user", text: request.instruction },
               ],
               /*
@@ -418,7 +420,7 @@ export function subagentDispatcher(deps: {
                 }),
             },
             agent: childStartInput(runtime, frozen, {
-              idempotencyKey: startKey, permissions: effective, grantedTools: childBoardTools,
+              idempotencyKey: startKey, permissions: effective, grantedTools: childBoardTools, ...(request.cacheSafeFork === true ? { cacheSafeFork: true as const } : {}),
               ...(request.characterRef === undefined ? {} : { characterRef: request.characterRef }),
               ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
             }),

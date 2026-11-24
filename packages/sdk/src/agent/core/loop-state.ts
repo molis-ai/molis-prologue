@@ -18,7 +18,7 @@ import type {
   WireMessage,
   WireRequest,
 } from "../../model/core/index.js";
-import { createConservativeCounter } from "../../context/core/index.js";
+import { createConservativeCounter, microCompactObservations, type MicroCompactionLimits } from "../../context/core/index.js";
 import type { ToolObservation } from "../../tool/core/index.js";
 import { createCircuitBreaker, type CircuitBreaker } from "./circuit-breaker.js";
 import type { RunBudget } from "./budget.js";
@@ -238,6 +238,14 @@ function initialLoopState(input: AgentLoopInput): LoopState {
   };
 }
 
+function toPrefixWire(messages: readonly { readonly role: "system" | "user" | "assistant"; readonly text: string; readonly zone?: "static" | "dynamic" }[]): readonly WireMessage[] {
+  return messages.map((message) => ({ kind: "text" as const, role: message.role, text: message.text, ...(message.zone === undefined ? {} : { zone: message.zone }) }));
+}
+
+function sentHistoryOf(history: readonly AgentHistoryRecord[], limits: MicroCompactionLimits | undefined): readonly AgentHistoryRecord[] {
+  return limits === undefined ? history : microCompactObservations(history, limits);
+}
+
 export function createLoopScope(
   input: AgentLoopInput,
   budget: RunBudget,
@@ -281,17 +289,11 @@ export function createLoopScope(
    * 和历史分开有两个后果，两个都是要的：接管之后这里拿到的是新角色
    * 那一份；压缩压不到它——压的是发生过的事，而配方不是发生过的事。
    */
-  const prefix = (): readonly WireMessage[] => [
-    ...input.recipe.prompt().messages.map((message) => ({
-      kind: "text" as const,
-      role: message.role,
-      text: message.text,
-    })),
-  ];
+  const prefix = (): readonly WireMessage[] => toPrefixWire(input.recipe.prompt().messages);
   /** 发生过的事：开场那几条，加这一跑里攒出来的。压缩只收这一段。 */
   const history: AgentHistoryRecord[] = openingToHistory(input.recipe.opening);
   const visibleTokens = (): number => (input.guards.tokenCounter ?? createConservativeCounter()).count(
-    modelVisibleText(prefix(), history, input.recipe.toolSpecs()),
+    modelVisibleText(prefix(), sentHistoryOf(history, input.guards.microCompaction), input.recipe.toolSpecs()),
   ).tokens;
   const runCancelled = (): boolean =>
     input.run.isCancelled() || input.guards.control.shouldStop();

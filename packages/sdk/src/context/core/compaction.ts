@@ -439,11 +439,17 @@ export interface MicroCompactionLimits {
   readonly keepRecentTurns: number;
   /** 小于这个字节数的观察不值得收——标记本身也占地方。 */
   readonly minBytes: number;
+  /**
+   * 阶梯分批步长：每累计满 `stepTurns` 轮旧工具观察才推进一次切点，
+   * 使批次之间线上前缀保持稳定以命中 KV-Cache（`1` = 逐轮滚动）。
+   */
+  readonly stepTurns?: number;
 }
 
 export const DEFAULT_MICRO_COMPACTION: MicroCompactionLimits = Object.freeze({
   keepRecentTurns: 4,
   minBytes: 512,
+  stepTurns: 4,
 });
 
 /** 这一层只认得的几个字段。Agent 的历史记录满足它，别的模块的也可以。 */
@@ -461,6 +467,8 @@ export interface MicroCompactible {
    * 不说就按原来的判据（只看大小与轮次）。
    */
   readonly rereadable?: boolean;
+  /** 旧工具观察附带的窗口图引用：微压缩切过这一轮时同步过期移除，避免每轮重发旧截图。 */
+  readonly imageRef?: unknown;
 }
 
 function kilobytes(bytes: number): string {
@@ -470,9 +478,8 @@ function kilobytes(bytes: number): string {
 /**
  * 把较旧的工具观察收成短标记。**纯函数**：回一份新数组，原记录一个字不改。
  *
- * 轮次从末尾往前数：每条 `assistant-tools` 记录开一轮，它后面的 `tool-result`
- * 归这一轮。最后 `keepRecentTurns` 轮的观察原样；再往前的、正文超过
- * `minBytes` 的换成标记——标记里只有工具名、调用 id 和原大小，**没有原文**。
+ * 轮次按 `assistant-tools` 顺序切分：最后 `keepRecentTurns` 轮全文保留；更早的轮次按 `stepTurns`
+ * 分批推进切点，切点之前的观察凡正文超过 `minBytes` 或携带 `imageRef` 的一律收成短标记并清除过期 `imageRef`。
  * 说了 `rereadable: false` 的回执不收：它拿不回来，再调就是再做一次。
  */
 export function microCompactObservations<T extends MicroCompactible>(
@@ -480,38 +487,45 @@ export function microCompactObservations<T extends MicroCompactible>(
   limits: MicroCompactionLimits = DEFAULT_MICRO_COMPACTION,
 ): readonly T[] {
   const keep = Math.max(0, Math.floor(limits.keepRecentTurns));
-  // 从末尾往前找第 keep 条 assistant-tools：它以及它之后的都保留全文。
-  let seen = 0;
-  let cutoff = records.length;
-  for (let index = records.length - 1; index >= 0; index -= 1) {
-    if (records[index]!.kind === "assistant-tools") {
-      seen += 1;
-      if (seen >= keep) {
-        cutoff = index;
-        break;
-      }
-    }
+  const step = Math.max(1, Math.floor(limits.stepTurns ?? 1));
+  const turnStarts: number[] = [];
+  for (let index = 0; index < records.length; index += 1) {
+    if (records[index]!.kind === "assistant-tools") turnStarts.push(index);
   }
-  if (seen < keep) {
-    // 还没攒够那么多轮：全都算最近的。
-    return records;
-  }
+  const eligible = turnStarts.length - keep;
+  if (eligible < 1) return records;
+  const compactTurns = Math.floor(eligible / step) * step;
+  if (compactTurns < 1) return records;
+  const cutoff = compactTurns < turnStarts.length ? turnStarts[compactTurns]! : records.length;
   let changed = false;
   const out = records.map((record, index) => {
-    if (index >= cutoff || record.kind !== "tool-result" || record.preserve === true || record.retained === true
-      || record.rereadable === false) {
+    if (index >= cutoff || record.kind !== "tool-result" || record.preserve === true || record.retained === true) {
       return record;
     }
     const text = record.text ?? "";
     const bytes = utf8ByteLength(text);
-    if (bytes < limits.minBytes) {
+    const hasImage = record.imageRef !== undefined;
+    if (record.rereadable === false) {
+      // Preserve non-rereadable mutation receipts verbatim (never tell the model to call it again),
+      // but expire any attached old window screenshot so it is not re-sent on every subsequent turn.
+      if (!hasImage) return record;
+      changed = true;
+      const { imageRef: _expired, ...rest } = record;
+      return {
+        ...rest,
+        text: text.length > 0 ? `${text}\n[window image expired]` : "[window image expired]",
+      } as T;
+    }
+    if (bytes < limits.minBytes && !hasImage) {
       return record;
     }
     changed = true;
     const who = `${record.name ?? "tool"}${record.callId === undefined ? "" : ` (${record.callId})`}`;
+    const detail = hasImage ? `${kilobytes(bytes)}, image expired` : kilobytes(bytes);
+    const { imageRef: _expired, ...rest } = record;
     return {
-      ...record,
-      text: `[observation compacted: ${who} — ${kilobytes(bytes)}; call it again if you need it]`,
+      ...rest,
+      text: `[observation compacted: ${who} — ${detail}; call it again if you need it]`,
     } as T;
   });
   return changed ? out : records;
