@@ -376,7 +376,7 @@ function makeSession(
   /** 这条 Session 开过的 Run，含还没到终态的。清除要扫到它们。 */
   const startedRunIds = new Set<string>(seed.runs);
   let state = seed.state;
-  if (seed.ephemeral) deps.lifecycle.bindEphemeral(seed.id, () => state);
+  const ephemeralLease = seed.ephemeral ? deps.lifecycle.bindEphemeral(seed.id, () => state) : undefined; // 句柄的闭包握着它：句柄没了，生命周期表跟着放。
   let version = seed.version;
   /** 清除已经开始、还没把 `state` 改成 purged。迟到的开始提交要看见它。 */
   let purging = false;
@@ -901,7 +901,7 @@ function makeSession(
         }
         terminal.clear(); order.length = 0; annotations.clear(); queued.clear(); startedRunIds.clear();
         ephemeralInjected.length = 0; ephemeralInjectionReceipts.clear();
-        state = "purged";
+        state = "purged"; ephemeralLease?.purged();
       } finally { purging = false; }
     },
   };
