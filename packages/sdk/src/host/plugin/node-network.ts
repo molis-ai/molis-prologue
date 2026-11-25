@@ -38,6 +38,7 @@ import {
 } from "../core/index.js";
 import type { NodeCredentials } from "./node-credentials.js";
 import { spliceAttachments, type NodeIntake } from "./node-intake.js";
+import { NodeNetworkCalls, spentPermit } from "./node-network-calls.js";
 
 /** 一次性许可的存活时间。prepare 到 execute 是同一个用户动作。 */
 const USE_TOKEN_TTL_MS = 60_000;
@@ -54,32 +55,6 @@ interface UseToken {
    */
   readonly secret: string;
   readonly expiresAtMs: number;
-}
-
-interface CallRecord {
-  endpoint: string;
-  /** 签发许可时的来源。重定向换了来源就不能把认证头带过去。 */
-  credentialOrigin: string;
-  /** 一次性许可的 id，不是长期密钥的 id。 */
-  useTokenId: string;
-  body: Uint8Array;
-  /** 派出那一刻要替进体里的附件。**内容不在这里，只有 stageId。** */
-  attachments: readonly { readonly placeholder: string; readonly stageId: string }[];
-  timeoutMs: number;
-  connectTimeoutMs: number;
-  idleTimeoutMs: number;
-  authScheme: string;
-  extraHeaders: Record<string, string>;
-  method: ModelNetworkMethod;
-  imageDownload: boolean;
-  maxResponseBytes?: number;
-  channel: string;
-  status: ModelNetworkInspectStatus;
-  abort: AbortController;
-  /** 见 `ModelNetworkInspect`。**默认是不许重发的那一边。** */
-  dispatched: boolean;
-  retryable: boolean;
-  retryAfterMs: number | undefined;
 }
 
 /**
@@ -362,8 +337,8 @@ function requestHeaders(extraHeaders: Readonly<Record<string, string>>, authSche
 }
 
 export class NodeNetwork {
-  private readonly calls = new Map<string, CallRecord>();
   private readonly useTokens = new Map<string, UseToken>();
+  private readonly calls = new NodeNetworkCalls((useTokenId) => { this.useTokens.delete(useTokenId); });
   private nextToken = 1;
   // 默认全拒。App 不声明就一次也出不去。
   private allowance: NetworkAllowance = DENY_ALL;
@@ -393,13 +368,13 @@ export class NodeNetwork {
         "That HTTP method is not allowed on this network channel.",
       );
     }
-    const download = input.imageDownloadOf === undefined ? undefined : this.calls.get(input.imageDownloadOf.id);
+    const download = input.imageDownloadOf === undefined ? undefined : this.calls.parent(input.imageDownloadOf.id);
     if (input.maxResponseBytes !== undefined && (!Number.isSafeInteger(input.maxResponseBytes) || input.maxResponseBytes < 1)) throw createPrologueError("MODEL_REQUEST_INVALID", "A response bound must be a positive byte count.");
     if (input.imageDownloadOf !== undefined && (input.channel !== "model" || method !== "GET" || !download || download.channel !== "model" || download.status !== "completed" || download.imageDownload || input.authScheme !== "none" || input.credentialRef !== undefined || input.body.byteLength !== 0 || Object.keys(input.extraHeaders ?? {}).length || input.attachments?.length || input.maxResponseBytes === undefined)) throw createPrologueError("MODEL_REQUEST_INVALID", "Image downloads require a completed model call and no credentials or request content.");
     if (method === "GET" && !download) throw createPrologueError("MODEL_REQUEST_INVALID", "GET is reserved for model image downloads.");
     const wanted = parseEndpointUrl(input.endpoint);
     const localNoAuth = this.allowance.loopback === true && isLoopbackHost(wanted.hostname) && input.credentialRef === undefined;
-    if (download && (wanted.username || wanted.password || wanted.protocol !== "https:" && !(localNoAuth && wanted.origin === new URL(download.endpoint).origin) || isLoopbackHost(wanted.hostname) && wanted.origin !== new URL(download.endpoint).origin)) throw createPrologueError("NETWORK_TARGET_DENIED", "An image download needs public HTTPS or its original loopback model origin.");
+    if (download && (wanted.username || wanted.password || wanted.protocol !== "https:" && !(localNoAuth && wanted.origin === download.origin) || isLoopbackHost(wanted.hostname) && wanted.origin !== download.origin)) throw createPrologueError("NETWORK_TARGET_DENIED", "An image download needs public HTTPS or its original loopback model origin.");
     if (input.channel === "model" && input.authScheme === "none" && !download && !localNoAuth) {
       throw createPrologueError(
         "MODEL_NETWORK_FAILED",
@@ -407,7 +382,7 @@ export class NodeNetwork {
       );
     }
     // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。
-    const targetAllowance = download ? { ...this.allowance, loopback: localNoAuth && wanted.origin === new URL(download.endpoint).origin } : this.allowance;
+    const targetAllowance = download ? { ...this.allowance, loopback: localNoAuth && wanted.origin === download.origin } : this.allowance;
     const target = checkNetworkTarget(input.endpoint, targetAllowance);
     /*
      * 名字过了闸还不够——**把它真的解析一遍，逐个地址核**。
@@ -449,7 +424,7 @@ export class NodeNetwork {
     });
     const id = `call-${this.nextCall}`;
     this.nextCall += 1;
-    this.calls.set(id, {
+    this.calls.add(id, {
       endpoint: target.url,
       credentialOrigin: target.origin,
       useTokenId,
@@ -473,6 +448,7 @@ export class NodeNetwork {
       dispatched: false,
       retryable: false,
       retryAfterMs: undefined,
+      executing: false,
     });
     return { id };
   }
@@ -480,55 +456,266 @@ export class NodeNetwork {
   async execute(
     input: Parameters<ModelNetworkPort["executeModelNetwork"]>[0],
   ): Promise<ModelNetworkExecuteOutcome> {
-    const record = this.calls.get(input.handle.id);
-    if (record === undefined) {
-      throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown model network handle.");
+    const record = this.calls.start(input.handle.id);
+    if (record === "cancelled") {
+      return "cancelled";
     }
-    // status 由 cancelModelNetwork 跨闭包改写，读写都走这两个入口，
-    // 免得 TypeScript 把它收窄成赋值那一刻的字面量。
-    const setStatus = (next: ModelNetworkInspectStatus): void => {
-      if (record.status === "cancelled") {
-        return;
-      }
-      record.status = next;
-    };
-    const isCancelled = (): boolean => record.status === "cancelled";
-    let deliveredResponse = false;
-    const emitFrame = (chunk: string): void => {
-      if (isCancelled() || chunk.length === 0) {
-        return;
-      }
-      input.onFrame(chunk);
-    };
-    /**
-     * 正文按字节交。**传了 `onBytes` 就不再解码，也不再调 `onFrame`。**
-     *
-     * 音频和图片的字节 UTF-8 解不出来，会变成替换字符——而一份解码过
-     * 的音频不是一份坏掉的音频，它是一份别的东西。
-     */
-    const emitBytes = (chunk: Uint8Array): void => {
-      if (isCancelled() || chunk.byteLength === 0 || input.onBytes === undefined) {
-        return;
-      }
-      input.onBytes(chunk);
-    };
-    const emitResponse = (info: ModelNetworkResponseInfo): void => {
-      if (isCancelled() || deliveredResponse || input.onResponse === undefined) {
-        return;
-      }
-      deliveredResponse = true;
-      input.onResponse(info);
-    };
+    // 不论怎么出去（完成、失败、取消、抛错），到头就放掉大字段。
+    try {
+      // status 由 cancelModelNetwork 跨闭包改写，读写都走这两个入口，
+      // 免得 TypeScript 把它收窄成赋值那一刻的字面量。
+      const setStatus = (next: ModelNetworkInspectStatus): void => {
+        if (record.status === "cancelled") {
+          return;
+        }
+        record.status = next;
+      };
+      const isCancelled = (): boolean => record.status === "cancelled";
+      let deliveredResponse = false;
+      const emitFrame = (chunk: string): void => {
+        if (isCancelled() || chunk.length === 0) {
+          return;
+        }
+        input.onFrame(chunk);
+      };
+      /**
+       * 正文按字节交。**传了 `onBytes` 就不再解码，也不再调 `onFrame`。**
+       *
+       * 音频和图片的字节 UTF-8 解不出来，会变成替换字符——而一份解码过
+       * 的音频不是一份坏掉的音频，它是一份别的东西。
+       */
+      const emitBytes = (chunk: Uint8Array): void => {
+        if (isCancelled() || chunk.byteLength === 0 || input.onBytes === undefined) {
+          return;
+        }
+        input.onBytes(chunk);
+      };
+      const emitResponse = (info: ModelNetworkResponseInfo): void => {
+        if (isCancelled() || deliveredResponse || input.onResponse === undefined) {
+          return;
+        }
+        deliveredResponse = true;
+        input.onResponse(info);
+      };
 
-    // 消费许可：取走（用过即废），再核过期。重放同一个 handle
-    // 时表里已经没有它了，出网次数为零。
-    const token = this.useTokens.get(record.useTokenId);
-    this.useTokens.delete(record.useTokenId);
+      const secret = this.takePermit(record.useTokenId);
+      /*
+       * `none` 是**这一次没有钥匙**（公开网页那一类），不是「钥匙丢了」。
+       * 两者混起来的话，一次正常的网页抓取会报「凭证不可用」。
+       */
+      if (record.authScheme !== "none" && secret.length < 1) {
+        throw createPrologueError("MODEL_NETWORK_FAILED", "Credential is not available.");
+      }
+      if (isCancelled()) {
+        return "cancelled";
+      }
+      setStatus("running");
+      const headers = requestHeaders(record.extraHeaders, record.authScheme, secret);
+
+      // 手动跟重定向。自动跟随会把认证头一路带过去——一个 302 就能
+      // 把密钥送到别的主机，或把请求引到元数据地址。所以每一跳都
+      // 重新过地址闸并核来源，第一跳干净不代表后面还干净。
+      // 附件在这一刻才替进体里。和密钥同一条路子：**内容从头到尾
+      // 没进过域代码**，也不在任何回执或事件里。
+      const body = await spliceAttachments(record.body, record.attachments, this.deps.intake);
+      if (isCancelled()) {
+        return "cancelled";
+      }
+
+      /*
+       * **连接和空闲分开计时。**
+       *
+       * 连上那一段用 `connectTimeoutMs`；拿到响应之后换成「帧与帧之间」
+       * 的空闲表，每收到一块就重置。一个总超时会在流还在正常吐字的时候
+       * 把它掐掉，而这正是长回答最容易踩的。
+       */
+      const signal = AbortSignal.any([
+        record.abort.signal,
+        AbortSignal.timeout(record.connectTimeoutMs),
+      ]);
+      let target: CheckedTarget = { url: record.endpoint, origin: record.credentialOrigin };
+      let response: Response | undefined;
+      for (let hop = 0; ; hop += 1) {
+        if (isCancelled()) {
+          return "cancelled";
+        }
+        let dispatchedBeforeSend = record.dispatched;
+        let assertCurrent: () => void;
+        let resolvedAddresses: readonly string[] | undefined;
+        try {
+          resolvedAddresses = await assertTargetResolves(target.url, this.allowance, this.deps.resolveHost);
+          assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
+          assertCurrent();
+        } catch (error) {
+          if (isCancelled()) return "cancelled";
+          setStatus("failed");
+          throw error;
+        }
+        response = await this.deps.outbound
+          .send(target.url, {
+            method: record.method,
+            headers,
+            ...(record.method === "GET" ? {} : { body }),
+            ...(resolvedAddresses === undefined ? {} : { resolvedAddresses }),
+            signal,
+            beforeSend: () => {
+              dispatchedBeforeSend = record.dispatched;
+              assertCurrent();
+              record.dispatched = true;
+            },
+          })
+          .catch((error: unknown) => {
+          if (isCancelled()) {
+            return undefined;
+          }
+          const cause = (error as { cause?: { code?: unknown } }).cause;
+          const code = typeof cause?.code === "string" ? cause.code : "";
+          // Say which way it failed: "fetch failed" alone does not tell a refused connection from a dropped one.
+          if (code && error instanceof Error && !error.message.includes(code)) error.message = `${error.message} (${code})`;
+          if (NEVER_LEFT.has(code)) {
+            // Only this attempt is known not to have left; never erase an earlier hop or CONNECT.
+            record.dispatched = dispatchedBeforeSend;
+            record.retryable = !dispatchedBeforeSend;
+          } else if (this.options.retryUnansweredModelCalls === true && record.channel === "model" && DROPPED_CONNECTION.has(code)) {
+            // No response came back at all: sent again if the App chose so. It may have reached the provider, so it
+            // stays "dispatched" (its usage is recorded as unknown), and only the retry policy bounds how often.
+            record.retryable = true;
+          }
+          setStatus("failed");
+          throw errorFromUnknown(error);
+        });
+        if (isCancelled() || response === undefined) {
+          return "cancelled";
+        }
+        if (response.status < 300 || response.status >= 400) {
+          break;
+        }
+        if (record.imageDownload) {
+          await response.body?.cancel();
+          throw createPrologueError("NETWORK_TARGET_DENIED", "Image downloads cannot follow redirects.");
+        }
+        if (hop >= MAX_REDIRECTS) {
+          setStatus("failed");
+          throw createPrologueError(
+            "NETWORK_TARGET_DENIED",
+            "The request kept redirecting past the hop limit.",
+          );
+        }
+        const location = response.headers.get("location");
+        if (location === null) {
+          setStatus("failed");
+          throw createPrologueError(
+            "MODEL_NETWORK_FAILED",
+            "The provider returned a redirect without a target.",
+          );
+        }
+        // 换来源就在这里失败，认证头不会送到新来源去；下一跳开头的 assertTargetResolves 会复核并钉死解析 IP。
+        target = checkRedirectTarget(location, target, record.credentialOrigin, this.allowance);
+      }
+      const declaredLength = Number(response.headers.get("content-length"));
+      if (record.maxResponseBytes !== undefined && declaredLength > record.maxResponseBytes) {
+        await response.body?.cancel();
+        setStatus("failed");
+        throw createPrologueError("MODEL_RESPONSE_INVALID", "The model response exceeded its byte limit.");
+      }
+      if (!response.ok) {
+        // 只认对方自己说的。400 这类是请求本身不对，重发一百次也一样。
+        record.retryable = PROVIDER_SAYS_RETRY.has(response.status);
+        record.retryAfterMs = record.retryable
+          ? parseRetryAfter(response.headers.get("retry-after"), this.deps.clock().wallTimeMs)
+          : undefined;
+        if (input.onResponse !== undefined) {
+          emitResponse(readResponseInfo(response, record.channel === "mcp"));
+        } else {
+          setStatus("failed");
+          throw createPrologueError(
+            "MODEL_HTTP_ERROR",
+            `The model provider rejected the request (${response.status}).`, { status: response.status },
+          );
+        }
+      } else if (input.onResponse !== undefined) {
+        emitResponse(readResponseInfo(response, record.channel === "mcp"));
+      }
+      if (response.body === null) {
+        if (isCancelled()) {
+          return "cancelled";
+        }
+        setStatus("completed");
+        return "completed";
+      }
+      const decoder = new TextDecoder();
+      /*
+       * 空闲表：每收到一块就重置。**停了才算挂了**——收得慢不算。
+       */
+      let idle: NodeJS.Timeout | undefined;
+      const armIdle = (): void => {
+        if (idle !== undefined) {
+          clearTimeout(idle);
+        }
+        idle = setTimeout(() => {
+          record.abort.abort(
+            createPrologueError(
+              "MODEL_NETWORK_FAILED",
+              `The model stream went quiet for more than ${record.idleTimeoutMs}ms.`,
+            ),
+          );
+        }, record.idleTimeoutMs);
+        // 这个定时器不该把进程钉住不退出。
+        idle.unref?.();
+      };
+      try {
+        armIdle();
+        let receivedBytes = 0;
+        for await (const chunk of response.body) {
+          receivedBytes += chunk.byteLength;
+          if (record.maxResponseBytes !== undefined && receivedBytes > record.maxResponseBytes) throw createPrologueError("MODEL_RESPONSE_INVALID", "The model response exceeded its byte limit.");
+          if (isCancelled()) {
+            return "cancelled";
+          }
+          armIdle();
+          if (input.onBytes === undefined) {
+            emitFrame(decoder.decode(chunk, { stream: true }));
+          } else {
+            emitBytes(chunk);
+          }
+        }
+      } catch (error) {
+        if (isCancelled()) {
+          return "cancelled";
+        }
+        throw errorFromUnknown(error);
+      } finally {
+        if (idle !== undefined) {
+          clearTimeout(idle);
+        }
+      }
+      /*
+       * 解码器手里可能还压着半个字符，收尾时交出来。
+       *
+       * **按字节那条路走到这儿是空的**：那条路一次都没喂过解码器，所以
+       * `decode()` 回空串，`emitFrame` 当场返回。不为它加一道判断——
+       * 一道永远不改变结果的判断和没有它是同一件事。
+       */
+      emitFrame(decoder.decode());
+      if (isCancelled()) {
+        return "cancelled";
+      }
+      setStatus("completed");
+      return "completed";
+    } finally {
+      this.calls.settle(input.handle.id, record);
+    }
+  }
+
+  /**
+   * 消费许可：取走（用过即废），再核过期。重放同一个 handle 时表里已经没有它了，出网次数为零。
+   * 交回的是许可里那一份钥匙，不回表里再查——查到的可能已经被轮换过了。
+   */
+  private takePermit(useTokenId: string): string {
+    const token = this.useTokens.get(useTokenId);
+    this.useTokens.delete(useTokenId);
     if (token === undefined) {
-      throw createPrologueError(
-        "CREDENTIAL_USE_TOKEN_SPENT",
-        "This request's one-time credential permit was already used or never issued.",
-      );
+      throw spentPermit();
     }
     if (this.deps.clock().monotonicMs > token.expiresAtMs) {
       throw createPrologueError(
@@ -536,220 +723,12 @@ export class NodeNetwork {
         "This request's one-time credential permit expired before dispatch.",
       );
     }
-    // 用许可里那一份，不回表里再查——查到的可能已经被轮换过了。
-    const secret = token.secret;
-    /*
-     * `none` 是**这一次没有钥匙**（公开网页那一类），不是「钥匙丢了」。
-     * 两者混起来的话，一次正常的网页抓取会报「凭证不可用」。
-     */
-    if (record.authScheme !== "none" && secret.length < 1) {
-      throw createPrologueError("MODEL_NETWORK_FAILED", "Credential is not available.");
-    }
-    if (isCancelled()) {
-      return "cancelled";
-    }
-    setStatus("running");
-    const headers = requestHeaders(record.extraHeaders, record.authScheme, secret);
-
-    // 手动跟重定向。自动跟随会把认证头一路带过去——一个 302 就能
-    // 把密钥送到别的主机，或把请求引到元数据地址。所以每一跳都
-    // 重新过地址闸并核来源，第一跳干净不代表后面还干净。
-    // 附件在这一刻才替进体里。和密钥同一条路子：**内容从头到尾
-    // 没进过域代码**，也不在任何回执或事件里。
-    const body = await spliceAttachments(record.body, record.attachments, this.deps.intake);
-    if (isCancelled()) {
-      return "cancelled";
-    }
-
-    /*
-     * **连接和空闲分开计时。**
-     *
-     * 连上那一段用 `connectTimeoutMs`；拿到响应之后换成「帧与帧之间」
-     * 的空闲表，每收到一块就重置。一个总超时会在流还在正常吐字的时候
-     * 把它掐掉，而这正是长回答最容易踩的。
-     */
-    const signal = AbortSignal.any([
-      record.abort.signal,
-      AbortSignal.timeout(record.connectTimeoutMs),
-    ]);
-    let target: CheckedTarget = { url: record.endpoint, origin: record.credentialOrigin };
-    let response: Response | undefined;
-    for (let hop = 0; ; hop += 1) {
-      if (isCancelled()) {
-        return "cancelled";
-      }
-      let dispatchedBeforeSend = record.dispatched;
-      let assertCurrent: () => void;
-      let resolvedAddresses: readonly string[] | undefined;
-      try {
-        resolvedAddresses = await assertTargetResolves(target.url, this.allowance, this.deps.resolveHost);
-        assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
-        assertCurrent();
-      } catch (error) {
-        if (isCancelled()) return "cancelled";
-        setStatus("failed");
-        throw error;
-      }
-      response = await this.deps.outbound
-        .send(target.url, {
-          method: record.method,
-          headers,
-          ...(record.method === "GET" ? {} : { body }),
-          ...(resolvedAddresses === undefined ? {} : { resolvedAddresses }),
-          signal,
-          beforeSend: () => {
-            dispatchedBeforeSend = record.dispatched;
-            assertCurrent();
-            record.dispatched = true;
-          },
-        })
-        .catch((error: unknown) => {
-        if (isCancelled()) {
-          return undefined;
-        }
-        const cause = (error as { cause?: { code?: unknown } }).cause;
-        const code = typeof cause?.code === "string" ? cause.code : "";
-        // Say which way it failed: "fetch failed" alone does not tell a refused connection from a dropped one.
-        if (code && error instanceof Error && !error.message.includes(code)) error.message = `${error.message} (${code})`;
-        if (NEVER_LEFT.has(code)) {
-          // Only this attempt is known not to have left; never erase an earlier hop or CONNECT.
-          record.dispatched = dispatchedBeforeSend;
-          record.retryable = !dispatchedBeforeSend;
-        } else if (this.options.retryUnansweredModelCalls === true && record.channel === "model" && DROPPED_CONNECTION.has(code)) {
-          // No response came back at all: sent again if the App chose so. It may have reached the provider, so it
-          // stays "dispatched" (its usage is recorded as unknown), and only the retry policy bounds how often.
-          record.retryable = true;
-        }
-        setStatus("failed");
-        throw errorFromUnknown(error);
-      });
-      if (isCancelled() || response === undefined) {
-        return "cancelled";
-      }
-      if (response.status < 300 || response.status >= 400) {
-        break;
-      }
-      if (record.imageDownload) {
-        await response.body?.cancel();
-        throw createPrologueError("NETWORK_TARGET_DENIED", "Image downloads cannot follow redirects.");
-      }
-      if (hop >= MAX_REDIRECTS) {
-        setStatus("failed");
-        throw createPrologueError(
-          "NETWORK_TARGET_DENIED",
-          "The request kept redirecting past the hop limit.",
-        );
-      }
-      const location = response.headers.get("location");
-      if (location === null) {
-        setStatus("failed");
-        throw createPrologueError(
-          "MODEL_NETWORK_FAILED",
-          "The provider returned a redirect without a target.",
-        );
-      }
-      // 换来源就在这里失败，认证头不会送到新来源去；下一跳开头的 assertTargetResolves 会复核并钉死解析 IP。
-      target = checkRedirectTarget(location, target, record.credentialOrigin, this.allowance);
-    }
-    const declaredLength = Number(response.headers.get("content-length"));
-    if (record.maxResponseBytes !== undefined && declaredLength > record.maxResponseBytes) {
-      await response.body?.cancel();
-      setStatus("failed");
-      throw createPrologueError("MODEL_RESPONSE_INVALID", "The model response exceeded its byte limit.");
-    }
-    if (!response.ok) {
-      // 只认对方自己说的。400 这类是请求本身不对，重发一百次也一样。
-      record.retryable = PROVIDER_SAYS_RETRY.has(response.status);
-      record.retryAfterMs = record.retryable
-        ? parseRetryAfter(response.headers.get("retry-after"), this.deps.clock().wallTimeMs)
-        : undefined;
-      if (input.onResponse !== undefined) {
-        emitResponse(readResponseInfo(response, record.channel === "mcp"));
-      } else {
-        setStatus("failed");
-        throw createPrologueError(
-          "MODEL_HTTP_ERROR",
-          `The model provider rejected the request (${response.status}).`, { status: response.status },
-        );
-      }
-    } else if (input.onResponse !== undefined) {
-      emitResponse(readResponseInfo(response, record.channel === "mcp"));
-    }
-    if (response.body === null) {
-      if (isCancelled()) {
-        return "cancelled";
-      }
-      setStatus("completed");
-      return "completed";
-    }
-    const decoder = new TextDecoder();
-    /*
-     * 空闲表：每收到一块就重置。**停了才算挂了**——收得慢不算。
-     */
-    let idle: NodeJS.Timeout | undefined;
-    const armIdle = (): void => {
-      if (idle !== undefined) {
-        clearTimeout(idle);
-      }
-      idle = setTimeout(() => {
-        record.abort.abort(
-          createPrologueError(
-            "MODEL_NETWORK_FAILED",
-            `The model stream went quiet for more than ${record.idleTimeoutMs}ms.`,
-          ),
-        );
-      }, record.idleTimeoutMs);
-      // 这个定时器不该把进程钉住不退出。
-      idle.unref?.();
-    };
-    try {
-      armIdle();
-      let receivedBytes = 0;
-      for await (const chunk of response.body) {
-        receivedBytes += chunk.byteLength;
-        if (record.maxResponseBytes !== undefined && receivedBytes > record.maxResponseBytes) throw createPrologueError("MODEL_RESPONSE_INVALID", "The model response exceeded its byte limit.");
-        if (isCancelled()) {
-          return "cancelled";
-        }
-        armIdle();
-        if (input.onBytes === undefined) {
-          emitFrame(decoder.decode(chunk, { stream: true }));
-        } else {
-          emitBytes(chunk);
-        }
-      }
-    } catch (error) {
-      if (isCancelled()) {
-        return "cancelled";
-      }
-      throw errorFromUnknown(error);
-    } finally {
-      if (idle !== undefined) {
-        clearTimeout(idle);
-      }
-    }
-    /*
-     * 解码器手里可能还压着半个字符，收尾时交出来。
-     *
-     * **按字节那条路走到这儿是空的**：那条路一次都没喂过解码器，所以
-     * `decode()` 回空串，`emitFrame` 当场返回。不为它加一道判断——
-     * 一道永远不改变结果的判断和没有它是同一件事。
-     */
-    emitFrame(decoder.decode());
-    if (isCancelled()) {
-      return "cancelled";
-    }
-    setStatus("completed");
-    return "completed";
+    return token.secret;
   }
 
   async cancel(handle: ModelNetworkHandle): Promise<void> {
-    const record = this.calls.get(handle.id);
-    if (record === undefined) {
-      return;
-    }
-    record.status = "cancelled";
-    if (record.abort.signal.aborted) {
+    const record = this.calls.cancel(handle.id);
+    if (record === undefined || record.abort.signal.aborted) {
       return;
     }
     try {
@@ -760,16 +739,6 @@ export class NodeNetwork {
   }
 
   async inspect(handle: ModelNetworkHandle): Promise<ModelNetworkInspect> {
-    const record = this.calls.get(handle.id);
-    if (record === undefined) {
-      // 连这次调用都不认得，就更说不出它有没有出去过。按不许重发算。
-      return { status: "failed", dispatched: true, retryable: false, retryAfterMs: undefined };
-    }
-    return {
-      status: record.status,
-      dispatched: record.dispatched,
-      retryable: record.retryable,
-      retryAfterMs: record.retryAfterMs,
-    };
+    return this.calls.inspect(handle.id);
   }
 }

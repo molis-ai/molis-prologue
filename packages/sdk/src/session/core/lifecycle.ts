@@ -1,32 +1,86 @@
 import type { ExactRef } from "../../kernel/core/index.js";
 
-/** Session-owned, Runtime-local invalidation; persisted state remains the only state authority. */
+type EphemeralState = () => "active" | "archived" | "purged";
+
+/** 一条会话在这台 Runtime 里的控制态：代数、在途的状态变更、写链，和临时会话的状态。 */
+interface Held {
+  generation: number;
+  /** `begin` 开了、还没结束的状态变更。 */
+  pending: number;
+  /** 写链上还没走完的活。 */
+  queued: number;
+  tail: Promise<void>;
+  ephemeral?: EphemeralState;
+}
+
+/** 临时会话握着的那一份。句柄（和它的闭包）还在，表就认得它。 */
+export interface EphemeralLease {
+  /** 已清除：此后只答 `purged`，不再握着会话的状态闭包。 */
+  purged(): void;
+}
+
+/**
+ * Session-owned, Runtime-local invalidation; persisted state remains the only state authority.
+ *
+ * **表只弱引用每条会话的控制态。** 常驻进程里每用过一条会话就留一份、永不放手，会话越多堆越大——
+ * 临时会话更糟：它的状态闭包握着整份会话内存态。所以一份控制态只在还有人看得见它的时候活着：
+ *
+ * - 写链上有活、或有在途的状态变更：表自己钉住它；
+ * - `capture` 给出去的检查还在：检查握着它，所以之后的 `begin` 一定打在**同一份**上，旧代数不会被误判为可用；
+ * - 临时会话的句柄还在：句柄握着 `bindEphemeral` 交回的租约。
+ *
+ * 这几样都没有了，就没有谁还能分辨它和一份新建的（代数 0、无在途）——回收它不改任何答复。
+ */
+const PURGED: EphemeralState = () => "purged";
+
 export function createSessionLifecycle() {
-  const sessions = new Map<string, { generation: number; pending: number; tail: Promise<void>; ephemeral?: () => "active" | "archived" | "purged" }>();
-  const control = (id: string) => {
-    let held = sessions.get(id);
-    if (held === undefined) { held = { generation: 0, pending: 0, tail: Promise.resolve() }; sessions.set(id, held); }
+  const sessions = new Map<string, WeakRef<Held>>();
+  /** 有活在走的那几份。只有它们是表自己强引用的。 */
+  const busy = new Set<Held>();
+  const forget = new FinalizationRegistry<string>((id) => {
+    // 同一个 id 可能已经换上了新的一份；只删已经死掉的那个。
+    if (sessions.get(id)?.deref() === undefined) sessions.delete(id);
+  });
+  const control = (id: string): Held => {
+    let held = sessions.get(id)?.deref();
+    if (held === undefined) {
+      held = { generation: 0, pending: 0, queued: 0, tail: Promise.resolve() };
+      sessions.set(id, new WeakRef(held));
+      forget.register(held, id);
+    }
     return held;
+  };
+  const settle = (held: Held): void => {
+    if (held.pending === 0 && held.queued === 0) busy.delete(held);
   };
   return Object.freeze({
     /** One Session-owned write lane across handles; the App still owns exclusive use of its store. */
     serialize<T>(id: string, work: () => Promise<T>): Promise<T> {
       const held = control(id);
+      held.queued++; busy.add(held);
       const run = held.tail.then(work, work);
-      held.tail = run.then(() => undefined, () => undefined);
+      const done = (): void => { held.queued--; settle(held); };
+      held.tail = run.then(done, done);
       return run;
     },
-    bindEphemeral(id: string, state: () => "active" | "archived" | "purged"): void { control(id).ephemeral = state; },
-    ephemeral(id: string) { return sessions.get(id)?.ephemeral?.(); },
+    /** 临时会话的状态。返回的租约要由会话自己握着：表不替它续命。 */
+    bindEphemeral(id: string, state: EphemeralState): EphemeralLease {
+      const held = control(id);
+      held.ephemeral = state;
+      return Object.freeze({ purged: () => { held.ephemeral = PURGED; } });
+    },
+    ephemeral(id: string) { return sessions.get(id)?.deref()?.ephemeral?.(); },
     capture(ref: ExactRef<"session">): () => boolean {
       const held = control(ref.id), generation = held.generation, available = held.pending === 0;
       return () => available && held.pending === 0 && held.generation === generation;
     },
     begin(id: string): () => void {
       const held = control(id);
-      held.generation++; held.pending++;
-      return () => { held.generation++; held.pending--; };
+      held.generation++; held.pending++; busy.add(held);
+      return () => { held.generation++; held.pending--; settle(held); };
     },
+    /** 诊断：表里还认得几条会话（含已无人引用、等回收的）。 */
+    tracked(): number { return sessions.size; },
   });
 }
 
