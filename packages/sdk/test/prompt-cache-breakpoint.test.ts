@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { createRuntime } from "../src/index.js";
 import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-compatible.js";
+import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const app = { appId: "prologue.cache-breakpoint", appVersion: "1.0.0" };
@@ -142,4 +143,34 @@ it("有系统段且多轮对话（messages.length >= 2）时，挂静态 system 
   expect(countCacheControls(turn9.messages.at(-1))).toHaveLength(1);
   expect(countCacheControls(turn9.messages.at(-3))).toHaveLength(1);
   expect(countCacheControls(turn9.messages.slice(0, -3))).toHaveLength(0);
+});
+
+it("纯图片无正文的用户消息不发空 text 块（Anthropic/OpenAI 一致），且 Anthropic 缓存断点直接落在图片块上", () => {
+  const antNoCache = decode(buildAnthropicCompatibleBody({
+    model: "m",
+    messages: [{ role: "user", text: "" }],
+    attachments: [{ placeholder: "@@img@@", mediaType: "image/png" }],
+  }));
+  expect(antNoCache.messages[0]!.content).toEqual([
+    { type: "image", source: { type: "base64", media_type: "image/png", data: "@@img@@" } },
+  ]);
+
+  const antCached = decode(buildAnthropicCompatibleBody({
+    model: "m",
+    messages: [{ role: "user", text: "" }],
+    attachments: [{ placeholder: "@@img@@", mediaType: "image/png" }],
+    cache: { useCache: true },
+  }));
+  expect(antCached.messages[0]!.content).toEqual([
+    { type: "image", source: { type: "base64", media_type: "image/png", data: "@@img@@" }, cache_control: { type: "ephemeral" } },
+  ]);
+
+  const oai = decode(buildOpenAICompatibleBody({
+    model: "m",
+    messages: [{ role: "user", text: "" }],
+    attachments: [{ placeholder: "@@img@@", mediaType: "image/png" }],
+  }));
+  expect(oai.messages[0]!.content).toEqual([
+    { type: "image_url", image_url: { url: "data:image/png;base64,@@img@@" } },
+  ]);
 });

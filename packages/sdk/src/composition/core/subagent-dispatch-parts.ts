@@ -79,6 +79,7 @@ export function childPlacement(input: {
  */
 export function childEnvelope(input: {
   readonly systemTools: readonly SystemToolAvailability[];
+  readonly catalogTools?: readonly { readonly name: string; readonly effectKind: string }[];
   readonly frozen: FrozenStart;
   readonly appTools: readonly string[];
   readonly appToolEffects?: ReadonlyMap<string, string>;
@@ -110,6 +111,9 @@ export function childEnvelope(input: {
   }
   if (request.cacheSafeFork === true) {
     const effectByName = new Map<string, string>(input.systemTools.map((tool) => [tool.name, tool.registration.effectKind]));
+    for (const tool of input.catalogTools ?? []) {
+      if (!effectByName.has(tool.name)) effectByName.set(tool.name, tool.effectKind);
+    }
     if (input.appToolEffects !== undefined) {
       for (const [name, effectKind] of input.appToolEffects) {
         if (!effectByName.has(name)) effectByName.set(name, effectKind);

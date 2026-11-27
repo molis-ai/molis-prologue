@@ -41,7 +41,7 @@ export interface CallRecord {
 
 /** 一次调用到头之后留下的全部：`inspect` 的四个答复，和改图下载回看父调用时要核的三样。 */
 export interface SettledCall {
-  status: ModelNetworkInspectStatus;
+  readonly status: ModelNetworkInspectStatus;
   readonly dispatched: boolean;
   readonly retryable: boolean;
   readonly retryAfterMs: number | undefined;
@@ -51,6 +51,8 @@ export interface SettledCall {
   readonly origin: string;
   /** 取消在 `execute` 之前就到了：第一次 `execute` 仍答 `cancelled`，之后按许可已用算。 */
   executed: boolean;
+  /** 准备后未执行即超过许可 TTL 被清扫：后续再执行明确报过期而非已消费。 */
+  readonly expired?: boolean;
 }
 
 /**
@@ -104,6 +106,12 @@ export class NodeNetworkCalls {
         settled.executed = true;
         return "cancelled";
       }
+      if (settled.expired === true) {
+        throw createPrologueError(
+          "CREDENTIAL_USE_TOKEN_EXPIRED",
+          "This request's one-time credential permit expired before dispatch.",
+        );
+      }
       throw spentPermit();
     }
     if (record.executing) {
@@ -113,20 +121,25 @@ export class NodeNetworkCalls {
     return record;
   }
 
-  /** 调用到头：大字段放掉，只留小记录；小记录超出上限就忘掉最早的。 */
-  settle(id: string, record: CallRecord): void {
+  /** 调用到头：大字段放掉，只留小记录；非终态一律归为 `failed`；小记录超出上限就忘掉最早的。 */
+  settle(id: string, record: CallRecord, options?: { readonly expired?: boolean }): void {
     if (this.live.get(id) !== record) return;
     this.live.delete(id);
     this.releasePermit(record.useTokenId);
+    const status: ModelNetworkInspectStatus =
+      record.status === "completed" || record.status === "cancelled" || record.status === "failed"
+        ? record.status
+        : "failed";
     this.settled.set(id, {
-      status: record.status,
+      status,
       dispatched: record.dispatched,
       retryable: record.retryable,
       retryAfterMs: record.retryAfterMs,
       channel: record.channel,
       imageDownload: record.imageDownload,
-      origin: new URL(record.endpoint).origin,
+      origin: record.credentialOrigin,
       executed: record.executing,
+      ...(options?.expired === true ? { expired: true } : {}),
     });
     for (const oldest of this.settled.keys()) {
       if (this.settled.size <= MAX_SETTLED_CALLS) break;
@@ -134,16 +147,23 @@ export class NodeNetworkCalls {
     }
   }
 
+  /** 清扫已超过许可 TTL 且从未进入 `execute` 的孤儿准备记录，释放请求体与明文许可。 */
+  sweepExpired(isExpired: (useTokenId: string) => boolean): void {
+    for (const [id, record] of this.live) {
+      if (!record.executing && isExpired(record.useTokenId)) {
+        this.settle(id, record, { expired: true });
+      }
+    }
+  }
+
   /**
    * 记下取消。交回还要打断的那一次在途调用（已经进了 `execute` 的）。
    *
-   * 还没派出的就此到头，体和许可现在就放掉；到头之后的取消照旧只改答复。
+   * 还没派出的就此到头，体和许可现在就放掉；已经到头的调用终态不可改写（与 Tauri Host 一致）。
    */
   cancel(id: string): CallRecord | undefined {
     const record = this.live.get(id);
     if (record === undefined) {
-      const settled = this.settled.get(id);
-      if (settled !== undefined) settled.status = "cancelled";
       return undefined;
     }
     record.status = "cancelled";

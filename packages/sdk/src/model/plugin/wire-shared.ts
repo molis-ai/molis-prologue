@@ -1,14 +1,25 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { assertValidMessageZone } from "../core/adapter.js";
 import type { ModelMessage, WireMessage } from "../core/types.js";
 
-/** Lift simple `ModelMessage[]` into `WireMessage[]`, preserving Two-Zone `zone`. */
+/** Lift simple `ModelMessage[]` into `WireMessage[]`, validating and preserving Two-Zone `zone`. */
 export function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
-  return messages.map((message) => ({
-    kind: "text",
-    role: message.role,
-    text: message.text,
-    ...(message.zone === undefined ? {} : { zone: message.zone }),
-  }));
+  return messages.map((message) => {
+    assertValidMessageZone(message.role, message.zone);
+    return {
+      kind: "text",
+      role: message.role,
+      text: message.text,
+      ...(message.zone === undefined ? {} : { zone: message.zone }),
+    };
+  });
+}
+
+/** Validate Two-Zone `zone` values on every text entry of a wire transcript. */
+export function assertValidTranscriptZones(transcript: readonly WireMessage[]): void {
+  for (const message of transcript) {
+    if (message.kind === "text") assertValidMessageZone(message.role, message.zone);
+  }
 }
 
 /**
@@ -31,7 +42,9 @@ export function attachWireImages<T extends { content: unknown }>(
   }
   const blocks =
     typeof target.content === "string"
-      ? [{ type: "text", text: target.content }]
+      ? target.content.length > 0
+        ? [{ type: "text", text: target.content }]
+        : []
       : [...(target.content as unknown[])];
   blocks.unshift(...attachments.map(buildBlock));
   target.content = blocks;

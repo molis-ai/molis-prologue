@@ -120,4 +120,4 @@ App-tools 模式允许 `board-wait`，仅接 App 登记的只读外部检查器�
 
 - **全模式 `dynamicInstructions`**：`context.dynamicInstructions` 在带授权根、`workspace: "none"` 与 `workspace: "app"` 三种运行模式下统一进入 Dynamic `system` 区（保留 `trust: "instruction"`）。
 - **按目标协议解析 `config.model.includeUsage`**：单次 Run 通过 `modelDefaultsFor` 按协议能力下发；Agent 循环在每次目标请求前按当前命中的 target 协议判定，支持跨协议 fallback 与中途 `switchModel` 而不误发或漏发。
-- **`cacheSafeFork` 跨续跑硬锁定**：以 `cacheSafeFork: true` 派出的只读子代理会持久化锁定标记，`Runtime.subagents.continue` 继续该子代理时强制保持 `mode: "plan"`、`sandbox: "read-only"`、`network.web: false` 与原只读工具上界，不得在续跑中提权放宽。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
+- **`cacheSafeFork` 跨续跑硬锁定**：以 `cacheSafeFork: true` 派出的只读子代理会持久化派生权限信封（`envelope`：`mode: "plan"`、`sandbox: "read-only"`、`network: { model, web: false }`）与原只读工具上界（含系统工具、目录/MCP 工具及会话工具的 `effectKind` 核验），`Runtime.subagents.continue` 继续该子代理时按同一持久化 `envelope` 强制收窄、不得在续跑中提权放宽；子代理与父级共享同一精确 `rootRef` 且处于 `sandbox: "read-only"` 时，继承父级经 `prompt-submit` 钩子后的冻结静态 `system` 消息及 `projectTrusted`/`homeInstructions`/`nestedRules` 上下文标记以共享 KV-Cache 前缀。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

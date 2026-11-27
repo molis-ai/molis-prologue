@@ -56,12 +56,12 @@ interface ObservedRequest {
 }
 interface PreparedCall {
   readonly handle: ModelNetworkHandle;
-  readonly memory?: MemoryMessageMeasurement;
+  memory?: MemoryMessageMeasurement | undefined;
   /** Held only until the request's outcome is reported; then dropped, so a long run does not keep every body. */
   request?: ObservedRequest | undefined;
   startedAtMs?: number;
   firstTokenAtMs?: number;
-  firstTokenPromise?: Promise<number | undefined>;
+  firstTokenPromise?: Promise<number | undefined> | undefined;
   ttftMs?: number;
   durationMs?: number;
   httpStatus?: number;
@@ -191,6 +191,7 @@ export function createAgentNetworkBoundary(input: {
     const status: CallStatus = call.observed ? "response-observed" : !call.started || dispatched === false ? "not-dispatched" : "dispatched-or-unknown";
     reportMemory(call, status, input);
     reportRequest(call, status, input);
+    call.memory = undefined; call.request = undefined; call.firstTokenPromise = undefined;
   };
   const port = Object.freeze<AgentModelNetworkPort>({
     async prepareModelNetwork(request, context) {
@@ -276,9 +277,9 @@ export function createAgentNetworkBoundary(input: {
       closed = true;
       input.memory?.admission.close();
       for (const call of handles.values()) {
+        if (call.settled) continue;
         // Cancellation cannot hold the terminal state open. Unknown is not unused.
         void input.host.cancelModelNetwork(call.handle).catch(() => undefined);
-        if (call.settled) continue;
         call.settled = true;
         const status: CallStatus = call.observed
           ? "response-observed"
@@ -286,10 +287,12 @@ export function createAgentNetworkBoundary(input: {
             ? "not-dispatched"
             : "dispatched-or-unknown";
         reportMemory(call, status, input);
+        call.memory = undefined;
         if (call.request !== undefined && call.started && call.durationMs === undefined && call.startedAtMs !== undefined) {
-          void finishTiming(call, input.now).finally(() => reportRequest(call, status, input));
+          void finishTiming(call, input.now).finally(() => { reportRequest(call, status, input); call.request = undefined; call.firstTokenPromise = undefined; });
         } else {
           reportRequest(call, status, input);
+          call.request = undefined; call.firstTokenPromise = undefined;
         }
       }
     },

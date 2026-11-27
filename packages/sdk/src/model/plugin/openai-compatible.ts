@@ -7,7 +7,7 @@ import type {
   ModelEvent, ModelMessage, ToolSpec, WireMessage ,
   StopReason,
 } from "../core/types.js";
-import { attachWireImages, textTranscript } from "./wire-shared.js";
+import { assertValidTranscriptZones, attachWireImages, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -27,7 +27,9 @@ export function buildOpenAICompatibleBody(input: {
   readonly attachments?: readonly { readonly placeholder: string; readonly mediaType: string }[];
 }): Uint8Array {
   const params = input.params ?? {};
-  const { messages, attachIndex } = openaiMessages(input.transcript ?? textTranscript(input.messages));
+  const transcript = input.transcript ?? textTranscript(input.messages);
+  assertValidTranscriptZones(transcript);
+  const { messages, attachIndex } = openaiMessages(transcript);
   const payload: Record<string, unknown> = {
     model: input.model,
     stream: true,
@@ -202,9 +204,13 @@ function finishReasonOf(parsed: unknown): StopReason | undefined {
   }
 }
 
-export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void): import("../core/types.js").StreamParser {
+export function createOpenAICompatibleParser(
+  emit: (event: ModelEvent) => void,
+  options?: { readonly promptIncludesCache?: boolean },
+): import("../core/types.js").StreamParser {
   let buffer = "";
   let closed = false;
+  const usageOptions = { promptIncludesCache: options?.promptIncludesCache ?? true };
   /** 对方报的停止原因。没报就是 `unknown`。 */
   let lastStop: StopReason | undefined;
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
@@ -213,20 +219,15 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
   const content = createContentSplitter(emit);
 
   /**
-   * 下标小于 `below` 的调用已经收完整了——这条线上一个调用的参数可以
-   * 跨好几帧，只有**下一个下标开始**才说明上一个结束了。那时就发，
-   * 不等 `[DONE]`；只有一个调用时仍然等收尾，和原来一样。
+   * 下标小于 `below` 且具备非空可解析参数的调用按序先发；空参数或坏 JSON 留到 `finish` 再判是否截断。
    */
   function emitToolsBelow(below: number): void {
-    const ready = [...toolAcc.entries()]
-      .filter(([index, acc]) => index < below && acc.name.length > 0 && !emittedIndexes.has(index))
-      .sort((left, right) => left[0] - right[0]);
-    for (const [index, acc] of ready) {
+    const ordered = [...toolAcc.entries()].filter(([index]) => index < below).sort((a, b) => a[0] - b[0]);
+    for (const [index, acc] of ordered) {
+      if (emittedIndexes.has(index)) continue;
+      if (acc.name.length < 1 || acc.args.trim().length < 1 || repairArguments(acc.args) === undefined) break;
       emittedIndexes.add(index);
-      emit({
-        type: "tool-call",
-        call: { id: acc.id.length > 0 ? acc.id : acc.name, name: acc.name, input: parseArgs(acc.args) },
-      });
+      emit({ type: "tool-call", call: { id: acc.id.length > 0 ? acc.id : acc.name, name: acc.name, input: parseArgs(acc.args) } });
     }
   }
 
@@ -293,7 +294,7 @@ export function createOpenAICompatibleParser(emit: (event: ModelEvent) => void):
      * 对方报的用量。**报了才发**——没报就是没有，由上层按估的算，
      * 而估的和报的在账上分得开。
      */
-    const usage = readReportedUsage((parsed as { usage?: unknown }).usage);
+    const usage = readReportedUsage((parsed as { usage?: unknown }).usage, usageOptions);
     if (usage !== undefined) {
       emit({ type: "usage", receipt: usage });
     }
@@ -542,7 +543,7 @@ function hasTruncatedToolArgs(
 ): boolean {
   for (const [index, acc] of toolAcc.entries()) {
     if (acc.name.length < 1 || emitted.has(index)) continue;
-    if (acc.args.trim().length > 0 && repairArguments(acc.args) === undefined) {
+    if (acc.args.trim().length < 1 || repairArguments(acc.args) === undefined) {
       return true;
     }
   }

@@ -70,7 +70,7 @@ export async function previewSessionPurge(store: ScopedStorageReader, id: string
 }
 
 /** Session owns the original decision, irreversible barrier, child cleanup and terminal receipt. */
-export async function purgeSession(deps: Pick<SessionDeps, "store" | "lifecycle" | "assertMutable" | "purgeSessionWaits">, submitted: PurgePreview): Promise<SessionPurgeReceipt> {
+export async function purgeSession(deps: Pick<SessionDeps, "store" | "lifecycle" | "assertMutable" | "purgeSessionWaits" | "onPurge">, submitted: PurgePreview): Promise<SessionPurgeReceipt> {
   const preview = snapshotPurgePreview(submitted), id = preview.sessionRef.id;
   if (!preview.destroysKey || preview.atVersion < 1) throw stale();
   deps.assertMutable?.();
@@ -105,6 +105,7 @@ export async function purgeSession(deps: Pick<SessionDeps, "store" | "lifecycle"
         record = await deps.store.commit({ kind: SESSION_KIND, id, expectedVersion: record.version,
           metadata: encodeMetadata({ state: "purged", purge: { preview, phase: "complete" } }) });
       }
+      deps.onPurge?.(id);
       return Object.freeze({ state: "purged", preview: decision.preview, version: record.version });
     });
   } finally { finish(); }
@@ -112,7 +113,7 @@ export async function purgeSession(deps: Pick<SessionDeps, "store" | "lifecycle"
 
 
 /** Ephemeral state stays with its original Session handle; only its child effects share the existing lane. */
-export async function purgeEphemeralSession(deps: Pick<SessionDeps, "lifecycle" | "assertMutable" | "purgeSessionWaits">,
+export async function purgeEphemeralSession(deps: Pick<SessionDeps, "lifecycle" | "assertMutable" | "purgeSessionWaits" | "onPurge">,
   preview: PurgePreview, version: number, markPurged: () => void): Promise<void> {
   const finish = deps.lifecycle.begin(preview.sessionRef.id);
   try {
@@ -120,6 +121,7 @@ export async function purgeEphemeralSession(deps: Pick<SessionDeps, "lifecycle" 
     await deps.lifecycle.serialize(preview.sessionRef.id, async () => {
       deps.assertMutable?.(); markPurged();
       await deps.purgeSessionWaits?.(preview.sessionRef, () => deps.assertMutable?.());
+      deps.onPurge?.(preview.sessionRef.id);
     });
   } finally { finish(); }
 }

@@ -1,4 +1,4 @@
-import { freezeStart, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
+import { freezeStart, type AgentContextOptions, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { createPrologueError, fingerprintText, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent, ModelMessage } from "../../model/core/index.js";
@@ -77,6 +77,34 @@ function childMessagesForSubagent(
     { role: "user", text: request.instruction },
   ];
 }
+function childContextForSubagent(input: {
+  readonly request: SubagentRequest;
+  readonly rootRef: ExactRef<"authorized-root"> | undefined;
+  readonly childRootRef: ExactRef<"authorized-root"> | undefined;
+  readonly childSandbox: AgentStartInput["sandbox"] | undefined;
+  readonly parentContext: AgentContextOptions | undefined;
+  readonly compactAboveTokens: number;
+  readonly windowTokens: number;
+  readonly continueWhenCompactionFails: boolean | undefined;
+}): AgentContextOptions {
+  const sameRoot =
+    input.rootRef !== undefined &&
+    input.childRootRef !== undefined &&
+    input.childRootRef.id === input.rootRef.id &&
+    input.childRootRef.revision === input.rootRef.revision;
+  const inherited =
+    input.request.cacheSafeFork === true && sameRoot && input.childSandbox === "read-only"
+      ? input.parentContext
+      : undefined;
+  return {
+    compactAboveTokens: input.compactAboveTokens,
+    windowTokens: input.windowTokens,
+    ...(input.continueWhenCompactionFails === true ? { continueWhenCompactionFails: true } : {}),
+    ...(inherited?.projectTrusted === true ? { projectTrusted: true } : {}),
+    ...(inherited?.homeInstructions === undefined ? {} : { homeInstructions: inherited.homeInstructions }),
+    ...(inherited?.nestedRules === undefined ? {} : { nestedRules: inherited.nestedRules }),
+  };
+}
 interface ChildWaitLifecycle {
   readonly parentCancelled?: () => boolean;
   readonly onParentCancel?: (listener: () => void) => () => void;
@@ -135,7 +163,7 @@ export function subagentDispatcher(deps: {
    * 一个函数而不是一个值。
    */
   readonly emitToRun?: (event: ModelEvent) => void;
-  readonly systemTools: readonly SystemToolAvailability[];
+  readonly systemTools: readonly SystemToolAvailability[]; readonly catalogTools?: readonly { readonly name: string; readonly effectKind: string }[];
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly config: ResolvedConfig;
   /**
@@ -157,7 +185,7 @@ export function subagentDispatcher(deps: {
   readonly appToolEffects?: ReadonlyMap<string, string>;
   readonly runtime: Runtime;
   readonly session: Session;
-  readonly start: Parameters<Runtime["startAgentRun"]>[0]["start"];
+  readonly start: Parameters<Runtime["startAgentRun"]>[0]["start"]; readonly parentPromptMessages?: readonly ModelMessage[]; readonly parentContext?: AgentContextOptions;
   /**
    * 这一跑冻住的子目录上限。不给就是未配置，沿用父根；也不隐式传给孙子。
    */
@@ -262,7 +290,7 @@ export function subagentDispatcher(deps: {
      * child still never gets a tool its parent does not have.
      */
     const envelope = childEnvelope({
-      systemTools,
+      systemTools, ...(deps.catalogTools === undefined ? {} : { catalogTools: deps.catalogTools }),
       frozen,
       appTools: deps.appTools ?? [], ...(deps.appToolEffects === undefined ? {} : { appToolEffects: deps.appToolEffects }),
       request,
@@ -407,6 +435,11 @@ export function subagentDispatcher(deps: {
            * 压缩只接这次冻住的实现和两个标量。孩子自己组装指令和历史，
            * 自己的取消信号、事件和用量；不把父亲的包、信任或权限借过来。
            */
+          const childAgent = childStartInput(runtime, frozen, {
+            idempotencyKey: startKey, permissions: effective, grantedTools: childBoardTools, ...(request.cacheSafeFork === true ? { cacheSafeFork: true as const } : {}),
+            ...(request.characterRef === undefined ? {} : { characterRef: request.characterRef }),
+            ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
+          });
           const childRun = await runtime.startAgentRun({
             session: child,
             ...(childRootRef === undefined ? { workspace: "app" as const } : { rootRef: childRootRef }),
@@ -414,7 +447,7 @@ export function subagentDispatcher(deps: {
             collaboration: { board: plan.ref.id, node: step.node },
             start: {
               ...start,
-              messages: childMessagesForSubagent(start.messages, request, childBoardTools, plan.ref.id, step.node),
+              messages: childMessagesForSubagent(deps.parentPromptMessages ?? start.messages, request, childBoardTools, plan.ref.id, step.node),
               /*
                * **子任务有自己的预算。** 不给的话它花的是父亲那一
                * 本，于是「一个跑飞的孩子」和「父亲自己跑飞」在账上
@@ -434,17 +467,9 @@ export function subagentDispatcher(deps: {
                   },
                 }),
             },
-            agent: childStartInput(runtime, frozen, {
-              idempotencyKey: startKey, permissions: effective, grantedTools: childBoardTools, ...(request.cacheSafeFork === true ? { cacheSafeFork: true as const } : {}),
-              ...(request.characterRef === undefined ? {} : { characterRef: request.characterRef }),
-              ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
-            }),
+            agent: childAgent,
             ...(deps.compactor === undefined ? {} : { compactor: deps.compactor }),
-            context: {
-              compactAboveTokens: deps.compactAboveTokens,
-              windowTokens: deps.windowTokens,
-              ...(deps.continueWhenCompactionFails === true ? { continueWhenCompactionFails: true } : {}),
-            },
+            context: childContextForSubagent({ request, rootRef, childRootRef, childSandbox: childAgent.sandbox, parentContext: deps.parentContext, compactAboveTokens: deps.compactAboveTokens, windowTokens: deps.windowTokens, continueWhenCompactionFails: deps.continueWhenCompactionFails }),
           }).catch(async (error: unknown) => {
             await abandon(error);
             throw error;

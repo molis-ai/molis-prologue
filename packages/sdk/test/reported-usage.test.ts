@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   readReportedUsage,
   createRuntime,
+  createUsageLedger,
+  prepareWire,
   MAX_USAGE_ENTRIES,
   type ModelEvent,
+  type ProtocolAdapter,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -57,6 +60,60 @@ describe("读对方报的用量", () => {
     expect(readReportedUsage({ prompt_tokens: 1, completion_tokens: 1 })?.cost.source).toBe(
       "unknown",
     );
+  });
+
+  it("显式 promptIncludesCache 覆盖字段名嗅探，且 prepareWire 将 adapter 声明传播到 usage 事件", () => {
+    // OpenAI Responses API 风格载荷（input_tokens），由 adapter 显式声明 promptIncludesCache: true。
+    const responsesStyle = readReportedUsage(
+      { input_tokens: 120, output_tokens: 15, cache_read_input_tokens: 100 },
+      { promptIncludesCache: true },
+    );
+    expect(responsesStyle?.promptIncludesCache).toBe(true);
+    expect(responsesStyle?.input).toEqual({ source: "reported", tokens: 120 });
+    expect(responsesStyle?.cacheRead).toEqual({ source: "reported", tokens: 100 });
+
+    // prompt_tokens 载荷由 adapter 显式声明 promptIncludesCache: false（按 UsageReceipt 合同省略即 false，不再把 cacheRead 当作已计入 input）。
+    const nonInclusive = readReportedUsage(
+      { prompt_tokens: 50, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 40 } },
+      { promptIncludesCache: false },
+    );
+    expect(nonInclusive?.promptIncludesCache).toBeUndefined();
+    const ledger = createUsageLedger();
+    ledger.record(nonInclusive!, 1);
+    expect(ledger.budget.spentTokens).toBe(100);
+
+    // 自定义 ProtocolAdapter 声明 promptIncludesCache: true：prepareWire 自动补齐缺失该标记的 usage 事件。
+    const customAdapter: ProtocolAdapter = {
+      protocol: "openai-responses-custom",
+      authScheme: "bearer",
+      supports: [],
+      supportsPromptCache: true,
+      promptIncludesCache: true,
+      extraHeaders: () => ({}),
+      buildBody: () => new TextEncoder().encode("{}"),
+      createParser: (onEvent) => ({
+        push: () => {
+          onEvent({
+            type: "usage",
+            receipt: {
+              input: { source: "reported", tokens: 100 },
+              output: { source: "reported", tokens: 10 },
+              cacheRead: { source: "reported", tokens: 80 },
+              cacheWrite: { source: "unknown", tokens: undefined },
+              cost: { source: "unknown", amount: undefined, currency: undefined },
+            },
+          });
+        },
+        finish: () => { onEvent({ type: "completed", stopReason: "end" }); },
+        fail: (error) => { onEvent({ type: "failed", error }); },
+      }),
+    };
+    const seen: ModelEvent[] = [];
+    const wire = prepareWire(customAdapter, { model: "m", messages: [{ role: "user", text: "hi" }], params: {} }, (e) => seen.push(e));
+    wire.parser.push("frame");
+    wire.parser.finish("completed");
+    const usage = seen.find((e): e is Extract<ModelEvent, { type: "usage" }> => e.type === "usage");
+    expect(usage?.receipt.promptIncludesCache).toBe(true);
   });
 });
 
