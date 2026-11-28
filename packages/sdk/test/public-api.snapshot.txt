@@ -8479,6 +8479,7 @@ export interface ProtocolCapabilities {
     readonly supports: readonly ModelKnob[];
     readonly supportsPromptCache: boolean;
     readonly supportsNativeContent: boolean;
+    readonly promptIncludesCache: boolean;
 }
 
 model/core/adapter.d.ts :: REASONING_EFFORTS
@@ -9474,7 +9475,9 @@ model/core/usage.d.ts :: MAX_USAGE_ENTRIES
 MAX_USAGE_ENTRIES = 500
 
 model/core/usage.d.ts :: readReportedUsage
-export declare function readReportedUsage(raw: unknown): UsageReceipt | undefined;
+export declare function readReportedUsage(raw: unknown, options?: {
+    readonly promptIncludesCache?: boolean;
+}): UsageReceipt | undefined;
 
 model/core/usage.d.ts :: TokenCount
 export interface TokenCount {

@@ -163,7 +163,7 @@ export function assembleDomains(
     | "runSeals"
     | "resources"
     | "selectAdapter"
-    | "sessionPacks"
+    | "sessionPacks" | "sessionDynamicTools" | "knownSessions" | "subagentLineage"
     | "startingSessions"
     | "usage"
   > & MemoryDomainScope,
@@ -285,7 +285,7 @@ export function assembleDomains(
       : resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, input.config);
 
   const sessionDeps = () => ({
-    lifecycle, purgeSessionWaits: scope.purgeSessionWaits,
+    lifecycle, purgeSessionWaits: scope.purgeSessionWaits, onPurge: (id: string) => { scope.knownSessions.delete(id); sessionPacks.delete(id); scope.sessionDynamicTools.delete(id); scope.subagentLineage.delete(id); },
     assertMutable: () => assertReady(cells),
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock() }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },

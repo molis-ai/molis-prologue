@@ -336,6 +336,21 @@ function requestHeaders(extraHeaders: Readonly<Record<string, string>>, authSche
   return headers;
 }
 
+/** 准备新调用前顺手清扫已过期且从未执行的孤儿调用与明文许可，释放请求体与密钥副本。 */
+function sweepExpiredPermits(
+  useTokens: Map<string, UseToken>,
+  calls: NodeNetworkCalls,
+  nowMs: number,
+): void {
+  calls.sweepExpired((useTokenId) => {
+    const token = useTokens.get(useTokenId);
+    return token !== undefined && token.expiresAtMs <= nowMs;
+  });
+  for (const [id, token] of useTokens) {
+    if (token.expiresAtMs <= nowMs) useTokens.delete(id);
+  }
+}
+
 export class NodeNetwork {
   private readonly useTokens = new Map<string, UseToken>();
   private readonly calls = new NodeNetworkCalls((useTokenId) => { this.useTokens.delete(useTokenId); });
@@ -355,6 +370,7 @@ export class NodeNetwork {
   }
 
   async prepare(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle> {
+    sweepExpiredPermits(this.useTokens, this.calls, this.deps.clock().monotonicMs);
     if (!isChannelAllowed(this.allowance, input.channel)) {
       throw createPrologueError(
         "NETWORK_CHANNEL_DENIED",
@@ -409,8 +425,7 @@ export class NodeNetwork {
       throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown credential.");
     }
     // 出网前签发一次性许可；prepared call 只握许可 id。
-    const useTokenId = `use-${this.nextToken}`;
-    this.nextToken += 1;
+    const useTokenId = `use-${this.nextToken++}`;
     // 没钥匙的那一次也签一张许可——**派出栅栏对两种出网一视同仁**。
     this.useTokens.set(useTokenId, {
       credentialId: input.credentialRef?.id ?? "",
@@ -422,8 +437,7 @@ export class NodeNetwork {
           : (this.deps.credentials.get(input.credentialRef.id) as { secret: string }).secret,
       expiresAtMs: this.deps.clock().monotonicMs + USE_TOKEN_TTL_MS,
     });
-    const id = `call-${this.nextCall}`;
-    this.nextCall += 1;
+    const id = `call-${this.nextCall++}`;
     this.calls.add(id, {
       endpoint: target.url,
       credentialOrigin: target.origin,
@@ -717,7 +731,7 @@ export class NodeNetwork {
     if (token === undefined) {
       throw spentPermit();
     }
-    if (this.deps.clock().monotonicMs > token.expiresAtMs) {
+    if (this.deps.clock().monotonicMs >= token.expiresAtMs) {
       throw createPrologueError(
         "CREDENTIAL_USE_TOKEN_EXPIRED",
         "This request's one-time credential permit expired before dispatch.",

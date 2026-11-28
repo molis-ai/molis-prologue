@@ -261,7 +261,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       const dynamic = options.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
       const binding = options.pack === undefined ? undefined : bindPack(options.pack, options);
       const session = await createSession(deps.sessionDeps(), options);
-      deps.knownSessions.add(session.ref.id);
+      if (options.ephemeral !== true) deps.knownSessions.add(session.ref.id);
       if (binding !== undefined) deps.sessionPacks.set(session.ref.id, binding);
       if (dynamic !== undefined) {
         if (dynamic.length > 0) deps.sessionDynamicTools.set(session.ref.id, dynamic);

@@ -145,7 +145,7 @@ export function assembleSessionState(
     | "input"
     | "random"
     | "receipt"
-    | "store"
+    | "store" | "sessionPacks" | "sessionDynamicTools" | "subagentLineage"
   >,
 ): Pick<
   RuntimeScope,
@@ -172,7 +172,7 @@ export function assembleSessionState(
    * 投递用它判「收件人存在且有权」。**按身份隔离的存储已经保证了
    * 打不开别人的 Session**，所以这里只需要「见过没见过」。
    */
-  const sessionLifecycle = createSessionLifecycle();
+  const sessionLifecycle = createSessionLifecycle({ onEphemeralReleased: (id) => { scope.sessionPacks.delete(id); scope.sessionDynamicTools.delete(id); scope.subagentLineage.delete(id); } });
   const knownSessions = new Set<string>();
   /**
    * 这一次进程里还没对外发布终态的 Run。
@@ -378,7 +378,7 @@ export function assembleDeliveryAndWaits(
     store: createRegistryStore<StoredEnvelope>({ store, kind: "envelopes" }),
     // 这台 Runtime 上建过或打开过的 Session 才收得到信。
     // **一个从没见过的引用不该收信**——那要么是打错了，要么是别的应用的。
-    canReceive: (session) => knownSessions.has(session.id),
+    canReceive: (session) => knownSessions.has(session.id) || (scope.sessionLifecycle.ephemeral(session.id) !== undefined && scope.sessionLifecycle.ephemeral(session.id) !== "purged"),
     // agents 受众的信只在任务图上相邻的步骤之间走；位置不合规矩的信不入队。
     admitScope: (request, original) => admitEnvelopeScope(boards, request, original),
     limits: runtimeConfig.delivery,

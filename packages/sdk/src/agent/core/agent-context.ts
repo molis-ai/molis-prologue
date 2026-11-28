@@ -1,4 +1,4 @@
-import type { ClockReading } from "../../kernel/core/index.js";
+import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
 
 /** Context assembly slice needed from module configuration. */
 export interface AgentContextConfig {
@@ -90,15 +90,18 @@ function toMessageContextItems(
     ...(dynamicInstructions ?? []).map((entry) =>
       contextItem({ source: "developer", origin: entry.origin, text: entry.text, zone: "dynamic", required: true }),
     ),
-    ...messages.map((message) =>
-      contextItem({
+    ...messages.map((message) => {
+      if (message.role !== "system" && message.zone !== undefined) {
+        throw createPrologueError("MODEL_REQUEST_INVALID", `Message zone is only valid on system messages, not "${message.role}".`);
+      }
+      return contextItem({
         source: message.role === "system" ? "developer" : "user",
         origin: message.role === "system" ? (message.zone === "dynamic" ? "system:dynamic" : "system") : "user",
         text: message.text,
         ...(message.role === "system" && message.zone !== undefined ? { zone: message.zone } : {}),
         required: true,
-      }),
-    ),
+      });
+    }),
   ];
 }
 

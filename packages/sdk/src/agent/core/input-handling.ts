@@ -362,7 +362,7 @@ export function createInputHandling(deps: {
         reject("This run lists no task-board tool, so it has no step to point at; remove the board-node targets.");
       }
       if (kinds.has("todo") && !at.targets.todo) {
-        reject("This turn lists no update-todo tool and this run's todo list was empty, so it has no item to point at; remove the todo targets.");
+        reject("This turn does not accept todo targets; remove the todo targets.");
       }
       // 任务图节点、待办、问题：都是这个 SDK 自己的事实，先于问 App 核。每个不同的目标只读一次，不跨调用缓存。
       await checkOwnTargets(items.flatMap((one) => one.targets), at.binding?.board);

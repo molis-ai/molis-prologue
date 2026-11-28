@@ -2628,7 +2628,7 @@ dependencies = [
 
 [[package]]
 name = "prologue-host-contract"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -2637,7 +2637,7 @@ dependencies = [
 
 [[package]]
 name = "prologue-host-tauri"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",

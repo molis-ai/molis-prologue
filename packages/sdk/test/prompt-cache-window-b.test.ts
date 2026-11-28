@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUILT_IN_ADAPTERS,
   contextItem,
   createConservativeCounter,
   createRuntime,
   packContext,
   prepareCacheSafeFork,
+  prepareWire,
   type DynamicTool,
   type ModelEvent,
   type ModelRequestObserved,
@@ -13,6 +15,7 @@ import {
 } from "../src/index.js";
 import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-compatible.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
+import { textTranscript } from "../src/model/plugin/wire-shared.js";
 import { childEnvelope } from "../src/composition/core/subagent-dispatch-parts.js";
 import { assembleAgentContext, freezeStart } from "../src/agent/core/index.js";
 import { historyToWire, toolResultRecord } from "../src/agent/core/compaction-history.js";
@@ -224,6 +227,61 @@ describe("Two-Zone system（Static 缓存区 + Dynamic 非缓存区，同保留 
       code = (error as PrologueError).code;
     }
     expect(code).toBe("CONTEXT_SOURCE_MISSING");
+  });
+
+  it("非 system 消息带 zone 或单次/线协议路径传入非法 zone 一律报 MODEL_REQUEST_INVALID", async () => {
+    const expectCode = (fn: () => unknown) => {
+      let caught: PrologueError | undefined;
+      try { fn(); } catch (error) { caught = error as PrologueError; }
+      expect(caught?.code).toBe("MODEL_REQUEST_INVALID");
+    };
+    const badSystem = [{ role: "system" as const, zone: "bogus" as "static", text: "x" }, { role: "user" as const, text: "hi" }];
+    const badUser = [{ role: "user" as const, zone: "dynamic" as unknown as never, text: "hi" }];
+    const badAssistant = [{ role: "user" as const, text: "hi" }, { role: "assistant" as const, zone: "static" as unknown as never, text: "ok" }];
+    const ant = BUILT_IN_ADAPTERS.find((one) => one.protocol === "anthropic-compatible")!;
+
+    for (const bad of [badSystem, badUser, badAssistant]) {
+      expectCode(() => textTranscript(bad));
+      expectCode(() => buildAnthropicCompatibleBody({ model: "m", messages: bad }));
+      expectCode(() => buildOpenAICompatibleBody({ model: "m", messages: bad }));
+      expectCode(() => prepareWire(ant, { model: "m", messages: bad, params: {} }, () => {}));
+    }
+
+    // assembleAgentContext 对非 system 角色的 zone 也拒绝（MODEL_REQUEST_INVALID）。
+    let ctxCode: string | undefined;
+    try {
+      await assembleAgentContext({
+        workspace: "none",
+        messages: badUser,
+        options: {},
+        config: { ignored: [], instructionNames: [], maxInstructionChars: 32_768 },
+        rootIgnoreLines: [],
+        now: async () => ({ wallTimeMs: 1_700_000_000_000, monotonicMs: 1 }),
+      });
+    } catch (error) {
+      ctxCode = (error as PrologueError).code;
+    }
+    expect(ctxCode).toBe("MODEL_REQUEST_INVALID");
+
+    // 单次 session.startRun() 入口也同步拦截非法 zone（零出网）。
+    const probe: MemoryHostPrepareProbe = {};
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost({ script: { frames: ANT_OK } }, probe), network: { model: true } });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+      const session = await runtime.sessions.create();
+      for (const bad of [badSystem, badUser]) {
+        await expect(session.startRun({
+          protocol: "anthropic-compatible",
+          endpoint: "https://api.anthropic.com/v1/messages",
+          model: "claude",
+          credentialRef: cred.ref,
+          messages: bad,
+        })).rejects.toMatchObject({ code: "MODEL_REQUEST_INVALID" });
+      }
+      expect(probe.prepareCount ?? 0).toBe(0);
+    } finally {
+      await runtime.shutdown();
+    }
   });
 });
 
@@ -893,6 +951,181 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       expect(b1.system[1]!.text).toContain("Branch B note");
       expect(b0.system[1]!.cache_control).toBeUndefined();
       expect(b1.system[1]!.cache_control).toBeUndefined();
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("PRL-11：childEnvelope 识别 catalogTools/MCP 的 effectKind；cacheSafeFork 继承 prompt-submit 钩子改写后的静态 system，并仅在同根只读下传播 projectTrusted", async () => {
+    // 1) childEnvelope 识别 catalogTools：safe-read 放行，mutate-external 拒绝（SUBAGENT_ESCALATION）。
+    const checkRuntime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({}),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    try {
+      const parent = freezeStart({
+        start: { idempotencyKey: "p-cat", mode: "build", toolNames: ["mcp-read", "mcp-write"] },
+        posture: { sandbox: "workspace-write", approval: "on-request", network: true },
+        assembled: { workspace: true },
+        networkCeiling: { model: true, web: false, mcp: false, hook: false },
+        defaultMaxTurns: 8,
+        diagnosticCommands: [],
+        availableToolNames: ["mcp-read", "mcp-write"],
+      });
+      const catalogTools = [
+        { name: "mcp-read", effectKind: "safe-read" as const },
+        { name: "mcp-write", effectKind: "mutate-external" as const },
+      ];
+      const ok = childEnvelope({
+        systemTools: checkRuntime.systemTools,
+        catalogTools,
+        frozen: parent,
+        appTools: ["mcp-read", "mcp-write"],
+        roleTools: [],
+        hasPlacement: true,
+        request: { idempotencyKey: "cat-ok", instruction: "read via mcp", tools: ["mcp-read"], cacheSafeFork: true },
+      });
+      expect(ok.effective.tools).toEqual(["mcp-read"]);
+      let err: PrologueError | undefined;
+      try {
+        childEnvelope({
+          systemTools: checkRuntime.systemTools,
+          catalogTools,
+          frozen: parent,
+          appTools: ["mcp-read", "mcp-write"],
+          roleTools: [],
+          hasPlacement: true,
+          request: { idempotencyKey: "cat-bad", instruction: "write via mcp", tools: ["mcp-write"], cacheSafeFork: true },
+        });
+      } catch (caught) {
+        err = caught as PrologueError;
+      }
+      expect(err?.code).toBe("SUBAGENT_ESCALATION");
+    } finally {
+      await checkRuntime.shutdown();
+    }
+
+    // 2) 端到端：父级带 projectTrusted: true + AGENTS.md + prompt-submit 钩子追加静态 system；
+    //    同根 read-only cacheSafeFork 子代理完整命中父级静态前缀（含钩子注入与 AGENTS.md）；
+    //    跨不同 workspace root 的 cacheSafeFork 子代理绝不传播 projectTrusted，不读取目标根的 AGENTS.md。
+    const observed: ModelRequestObserved[] = [];
+    const baseHost = createMemoryHost({
+      script: {
+        turns: [
+          {
+            frames: [
+              'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"d-same","name":"dispatch-subagent"}}\n',
+              'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"fork-same-root\\",\\"instruction\\":\\"inspect same\\",\\"tools\\":[\\"read\\"],\\"cacheSafeFork\\":true}"}}\n',
+              'data: {"type":"content_block_stop"}\n',
+              'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"d-other","name":"dispatch-subagent"}}\n',
+              'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"fork-other-root\\",\\"instruction\\":\\"inspect other\\",\\"tools\\":[\\"read\\"],\\"workspace\\":\\"other\\",\\"cacheSafeFork\\":true}"}}\n',
+              'data: {"type":"content_block_stop"}\n',
+              'data: {"type":"message_stop"}\n',
+            ],
+          },
+          { frames: ANT_OK }, // same-root child
+          { frames: ANT_OK }, // other-root child
+          { frames: ANT_OK }, // parent finish
+        ],
+      },
+      files: {
+        "AGENTS.md": "TRUSTED-ROOT-A-RULES\n",
+      },
+    });
+    let rootSeq = 0;
+    const toBaseRoot = (ref: { readonly kind: "authorized-root"; readonly id: string; readonly revision: number }) => ({
+      ...ref,
+      id: "root-1",
+    });
+    const host: typeof baseHost = {
+      ...baseHost,
+      authorizeRoot: async (req) => {
+        const granted = await baseHost.authorizeRoot(req);
+        rootSeq += 1;
+        return { ...granted, ref: { ...granted.ref, id: `root-${String(rootSeq)}` } };
+      },
+      listDir: (req) => baseHost.listDir({ ...req, rootRef: toBaseRoot(req.rootRef) }),
+      readFile: (req) => baseHost.readFile({ ...req, rootRef: toBaseRoot(req.rootRef) }),
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      onModelRequest: (req) => { observed.push(req); },
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+      const rootA = await runtime.workspace.authorize({ path: "/project-a", posture: "workspace-write" });
+      const rootB = await runtime.workspace.authorize({ path: "/project-b", posture: "read-only" });
+      const session = await runtime.sessions.create();
+      const board = await runtime.boards.admit({
+        nodes: [{ id: "root", title: "Root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }],
+      });
+      // 仅对父会话的 prompt-submit 注入一条静态 system（子会话不触发该 session 钩子，全靠继承 promptMessages）。
+      runtime.hooks.register({
+        id: "parent-static-hook",
+        event: "prompt-submit",
+        forSession: session.ref.id,
+        handler: (ctx) => {
+          const messages = (ctx.input as { messages: Array<{ role: string; text: string; zone?: string }> }).messages;
+          return {
+            kind: "rewrite",
+            input: [{ role: "system", zone: "static", text: "HOOK-INJECTED-STATIC" }, ...messages],
+          };
+        },
+      });
+      const { run } = await runtime.startAgentRun({
+        session,
+        rootRef: rootA.ref,
+        collaboration: { board: board.ref.id, node: "root" },
+        context: { projectTrusted: true },
+        subagents: { workspaces: [{ id: "other", rootRef: rootB.ref }] },
+        start: {
+          protocol: "anthropic-compatible",
+          endpoint: "https://api.anthropic.com/v1/messages",
+          model: "claude",
+          credentialRef: cred.ref,
+          promptCache: "best-effort",
+          messages: [{ role: "system", text: "PARENT-STATIC-BASE" }, { role: "user", text: "fork both" }],
+        },
+        agent: {
+          idempotencyKey: "parent-csf-ctx",
+          mode: "build",
+          sandbox: "workspace-write",
+          toolNames: ["dispatch-subagent", "read"],
+        },
+      });
+      expect((await waitTerminal(run)).type).toBe("completed");
+
+      const handles = runtime.subagents.list();
+      expect(handles).toHaveLength(2);
+      const sameChild = handles.find((h) => h.key.includes("fork-same-root"))!;
+      const otherChild = handles.find((h) => h.key.includes("fork-other-root"))!;
+      const parentObs = observed.find((o) => o.sessionId === session.ref.id)!;
+      const sameObs = observed.find((o) => o.sessionId === sameChild.session.id)!;
+      const otherObs = observed.find((o) => o.sessionId === otherChild.session.id)!;
+
+      const decodeSystem = (obs: ModelRequestObserved) =>
+        (JSON.parse(new TextDecoder().decode(obs.body)) as { system: Array<{ text: string; cache_control?: unknown }> }).system;
+      const parentSys = decodeSystem(parentObs);
+      const sameSys = decodeSystem(sameObs);
+      const otherSys = decodeSystem(otherObs);
+
+      // 同根 read-only 子代理：完整继承 HOOK-INJECTED-STATIC 与 TRUSTED-ROOT-A-RULES，Static system 与 prefixHash 同父级字节一致！
+      expect(sameSys[0]).toEqual(parentSys[0]);
+      expect(sameSys[0]!.text).toContain("HOOK-INJECTED-STATIC");
+      expect(sameSys[0]!.text).toContain("TRUSTED-ROOT-A-RULES");
+      expect(sameObs.prefixHash).toBe(parentObs.prefixHash);
+
+      // 异根子代理：继承静态系统消息，但绝不传播 projectTrusted，因此绝不读取目标根的 AGENTS.md！
+      expect(otherSys[0]!.text).toContain("HOOK-INJECTED-STATIC");
+      expect(JSON.stringify(otherSys)).not.toContain("TRUSTED-ROOT-A-RULES");
     } finally {
       await runtime.shutdown();
     }

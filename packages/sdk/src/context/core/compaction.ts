@@ -442,6 +442,8 @@ export interface MicroCompactionLimits {
   /**
    * 阶梯分批步长：每累计满 `stepTurns` 轮旧工具观察才推进一次切点，
    * 使批次之间线上前缀保持稳定以命中 KV-Cache（`1` = 逐轮滚动）。
+   * `DEFAULT_MICRO_COMPACTION.stepTurns` 与 Runtime `config.context.microCompaction.stepTurns` 默认均为 `4`；
+   * 直接调用 `microCompactObservations(records, { keepRecentTurns, minBytes })` 省略本项时回落到 `1` 以保持向后兼容。
    */
   readonly stepTurns?: number;
 }

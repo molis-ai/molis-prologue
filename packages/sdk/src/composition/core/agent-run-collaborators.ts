@@ -10,15 +10,33 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { isDefaultExecutor } from "../../character/core/index.js";
 import { createSubagentTracker } from "../../orchestration/core/index.js";
 import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
-import { type ModelEvent, assertParamsSupported } from "../../model/core/index.js";
+import { type ModelEvent, type ModelMessage, assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
-import { type SteerInput, createAgentControl, createInputHandling, createTodoList } from "../../agent/core/index.js";
+import { type AgentContextOptions, type SteerInput, createAgentControl, createInputHandling, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
 import { subagentWriteback } from "./runtime-subagents.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { runningStepOf } from "../../orchestration/core/index.js";
+
+function snapshotParentForSubagent(
+  promptMessages: readonly ModelMessage[],
+  context: AgentContextOptions | undefined,
+): { readonly parentPromptMessages: readonly ModelMessage[]; readonly parentContext?: AgentContextOptions } {
+  const parentPromptMessages = Object.freeze(promptMessages.map((m) => Object.freeze({ ...m })));
+  if (context === undefined) return { parentPromptMessages };
+  const parentContext: AgentContextOptions = Object.freeze({
+    ...(context.projectTrusted === true ? { projectTrusted: true } : {}),
+    ...(context.homeInstructions === undefined
+      ? {}
+      : { homeInstructions: Object.freeze(context.homeInstructions.map((one) => Object.freeze({ ...one }))) }),
+    ...(context.nestedRules === undefined
+      ? {}
+      : { nestedRules: Object.freeze(context.nestedRules.map((one) => Object.freeze({ ...one }))) }),
+  });
+  return { parentPromptMessages, parentContext };
+}
 
 /**
  * **接线一：这一次 Run 的协作者。**
@@ -36,7 +54,7 @@ export function wireRunCollaborators(
     | "runtimeConfig"
     | "ledgerFailures"
     | "live"
-    | "systemTools"
+    | "systemTools" | "tools"
     | "selectAdapter"
     | "fireObserved"
     | "subagentConcurrent"
@@ -51,7 +69,7 @@ export function wireRunCollaborators(
   >,
   launch: Pick<
     AgentLaunch,
-    | "startInput" | "rootRef" | "session" | "start" | "agent" | "subagentOptions"
+    | "startInput" | "rootRef" | "session" | "start" | "promptMessages" | "input_context" | "agent" | "subagentOptions"
     | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
     | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run"
     | "carried" | "knownKeys" | "installed" | "dynamicTools"
@@ -80,7 +98,7 @@ export function wireRunCollaborators(
     rootRef, session, start, subagentOptions, config, heldCompactor,
     compactAboveTokens, windowTokens, continueWhenCompactionFails, frozenWorkspaces, frozen,
     lineageDepth, runEffects, carried, knownKeys,
-  } = launch;
+  } = launch; const subagentParent = snapshotParentForSubagent(launch.promptMessages, launch.input_context);
 
   runCells.requestRunCancel = async () => undefined;
   runCells.flushRunProgress = undefined;
@@ -319,13 +337,13 @@ export function wireRunCollaborators(
         void writeback.onChildSettled(handle, report);
       },
       onChildInput: (handle, inputId) => writeback.onUserInput(handle, inputId),
-      systemTools,
+      systemTools, catalogTools: scope.tools.list(),
       frozen,
       config,
       ...childPackDeps(childPackSharing(scope.sessionPacks, scope.sessionDynamicTools, session.ref.id, launch.installed, launch.dynamicTools), rootRef),
       runtime: scope.runtime,
       session,
-      start,
+      start, ...subagentParent,
       ...(frozenWorkspaces === undefined ? {} : { workspaces: frozenWorkspaces }),
       ...(subagentOptions?.onStarted === undefined
         ? {}

@@ -13,6 +13,7 @@ import { visibleUnderPrivacy } from "./metadata.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import {
   assertParamsSupported,
+  assertValidMessageZone,
   checkLocalStructure,
   assertModelEndpoint,
   decidePromptCache,
@@ -98,6 +99,7 @@ export function assertRunStartable(input: {
   if (!Array.isArray(input.start.messages) || input.start.messages.length < 1 && !input.queuedOpening) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "messages are required.");
   }
+  for (const message of input.start.messages) assertValidMessageZone(message.role, message.zone);
   return adapter;
 }
 

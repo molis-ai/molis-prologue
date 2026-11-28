@@ -177,6 +177,44 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     expect(events.some((e) => e.type === "tool-call")).toBe(false);
   });
 
+  it("B2: OpenAI adapter fails with MODEL_OUTPUT_TRUNCATED on empty-arg truncated tool_call and holds empty/malformed lower-index tool_call", () => {
+    // 1) Empty arguments under finish_reason: "length" must fail with MODEL_OUTPUT_TRUNCATED (never emit {}).
+    const emptyEvents: ModelEvent[] = [];
+    const emptyParser = createOpenAICompatibleParser((event) => emptyEvents.push(event));
+    emptyParser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c_empty","function":{"name":"write","arguments":""}}]}}]}\n');
+    emptyParser.push('data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n');
+    emptyParser.push("data: [DONE]\n");
+    emptyParser.finish("completed");
+    expect(emptyEvents.some((e) => e.type === "tool-call")).toBe(false);
+    const emptyFailed = emptyEvents.at(-1);
+    expect(emptyFailed?.type === "failed" && emptyFailed.error.code).toBe("MODEL_OUTPUT_TRUNCATED");
+
+    // 2) Normal zero-arg tool_call under finish_reason: "tool_calls" still emits {} and completes.
+    const normalEvents: ModelEvent[] = [];
+    const normalParser = createOpenAICompatibleParser((event) => normalEvents.push(event));
+    normalParser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c_zero","function":{"name":"list_roots","arguments":""}}]}}]}\n');
+    normalParser.push('data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n');
+    normalParser.push("data: [DONE]\n");
+    normalParser.finish("completed");
+    const normalCalls = normalEvents.filter((e): e is Extract<ModelEvent, { type: "tool-call" }> => e.type === "tool-call");
+    expect(normalCalls).toHaveLength(1);
+    expect(normalCalls[0]!.call).toEqual({ id: "c_zero", name: "list_roots", input: {} });
+    expect(normalEvents.at(-1)).toEqual({ type: "completed", stopReason: "tool-use" });
+
+    // 3) Multi-tool stream where index 0 is empty/malformed when index 1 starts, then truncated on length:
+    // index 0 must NOT be emitted early on index 1 arrival.
+    const multiEvents: ModelEvent[] = [];
+    const multiParser = createOpenAICompatibleParser((event) => multiEvents.push(event));
+    multiParser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c0","function":{"name":"write","arguments":"{\\"path\\":\\"a.ts"}}]}}]}\n');
+    multiParser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c1","function":{"name":"read","arguments":"{\\"path\\":\\"b.ts\\"}"}}]}}]}\n');
+    multiParser.push('data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n');
+    multiParser.push("data: [DONE]\n");
+    multiParser.finish("completed");
+    expect(multiEvents.some((e) => e.type === "tool-call")).toBe(false);
+    const multiFailed = multiEvents.at(-1);
+    expect(multiFailed?.type === "failed" && multiFailed.error.code).toBe("MODEL_OUTPUT_TRUNCATED");
+  });
+
   it("B2: session export structurally redacts secrets & paths without JSON syntax crash on quotes", async () => {
     const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
     try {

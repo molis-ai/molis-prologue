@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ContextCompactor, type ModelEvent, type ModelTarget, type ScenarioPack, type ToolRunner } from "../src/index.js";
+import { createRuntime, type ContextCompactor, type ModelEvent, type ModelRequestObserved, type ModelTarget, type ScenarioPack, type ToolRunner } from "../src/index.js";
+import { assembleAgentContext } from "../src/agent/core/index.js";
 import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-compatible.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { BUILT_IN_ADAPTERS } from "../src/model/plugin/registry.js";
@@ -154,6 +155,22 @@ describe("换目标就让本地前缀失效", () => {
     // 不失败，但换过去了——不让调用方以为省了钱。
     expect(seen.at(-1)?.type).toBe("completed");
     expect(seen.filter((one) => one.type === "fallback")).toHaveLength(1);
+  });
+
+  it("首轮主目标未派出即失败（dispatched: false）时，不污染 lastSent，`required` 档允许切到备选目标完成", async () => {
+    const { seen, probe } = await agentRun({
+      script: {
+        frames: ANSWER,
+        fail: { code: "MODEL_NETWORK_FAILED", message: "connect refused before send" },
+        failTimes: 1,
+        failSignal: { dispatched: false, retryable: true },
+      },
+      promptCache: "required",
+      fallback: [SECOND],
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(seen.filter((one) => one.type === "fallback")).toHaveLength(1);
+    expect(probe.prepareCount).toBe(2);
   });
 });
 
@@ -766,5 +783,65 @@ describe("单次 startRun Two-Zone 缓存指纹与 Agent 循环一致", () => {
     expect(terminal.type).toBe("failed");
     expect(terminal.type === "failed" && terminal.error.code).toBe("MODEL_PROMPT_CACHE_UNAVAILABLE");
     expect(probe.prepareCount ?? 0).toBe(0);
+  });
+
+  it("Agent 循环仅有 Dynamic system（无 Static system）时 prefixHash 随 Dynamic 内容变化，与单次 startRun 对齐", async () => {
+    const observed: ModelRequestObserved[] = [];
+    const probe: MemoryHostPrepareProbe = {};
+    const host = createMemoryHost({ script: { turns: [{ frames: ANSWER }, { frames: ANSWER }] } }, probe);
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      onModelRequest: (req) => { observed.push(req); },
+      slots: {
+        "context-pack": {
+          implementation: "dyn-only-pack",
+          impl: async (arg) => {
+            const assembled = await assembleAgentContext(arg);
+            return {
+              ...assembled,
+              pack: { ...assembled.pack, items: assembled.pack.items.filter((item) => item.origin !== "runtime:clock") },
+            };
+          },
+        },
+      },
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      for (const [key, dyn] of [["dyn-only-1", "DYN-ONLY-A"], ["dyn-only-2", "DYN-ONLY-B"]] as const) {
+        const session = await runtime.sessions.create();
+        const { run } = await runtime.startAgentRun({
+          session,
+          workspace: "app",
+          start: {
+            protocol: "anthropic-compatible",
+            endpoint: "https://api.anthropic.com/v1/messages",
+            model: "claude",
+            credentialRef: cred.ref,
+            promptCache: "best-effort",
+            messages: [{ role: "system", zone: "dynamic", text: dyn }, { role: "user", text: "hi" }],
+          },
+          agent: { idempotencyKey: key, mode: "plan", toolNames: [] },
+        });
+        const terminal = await new Promise<ModelEvent>((resolve) => {
+          run.subscribe((event) => {
+            if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+          });
+        });
+        expect(terminal.type).toBe("completed");
+      }
+      expect(observed).toHaveLength(2);
+      // 确认发出去的确实只有未缓存的 dynamic system 块（无 static system）。
+      const b0 = JSON.parse(probe.bodies![0]!) as { system: Array<{ text: string; cache_control?: unknown }> };
+      const b1 = JSON.parse(probe.bodies![1]!) as { system: Array<{ text: string; cache_control?: unknown }> };
+      expect(b0.system).toEqual([{ type: "text", text: "DYN-ONLY-A" }]);
+      expect(b1.system).toEqual([{ type: "text", text: "DYN-ONLY-B" }]);
+      // 无 static system 时回退对 dynamic system 取哈希，不再退化成常量 []。
+      expect(observed[0]!.prefixHash).not.toBe(observed[1]!.prefixHash);
+    } finally {
+      await runtime.shutdown();
+    }
   });
 });

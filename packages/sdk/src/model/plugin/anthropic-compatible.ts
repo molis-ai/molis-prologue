@@ -14,8 +14,9 @@ import type {
 import {
   createAnthropicContentCollector,
   nativeBlockToAnthropic,
+  type CollectedAnthropicTool,
 } from "./anthropic-content.js";
-import { attachWireImages, textTranscript } from "./wire-shared.js";
+import { assertValidTranscriptZones, attachWireImages, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -32,14 +33,18 @@ function isUnparseableToolJson(raw: string): boolean {
   return raw.trim().length > 0 && repairArguments(raw) === undefined;
 }
 
+function isEmptyOrUnparseableTool(tool: CollectedAnthropicTool): boolean {
+  return !tool.hasExplicitArgs || tool.json.trim().length < 1 || isUnparseableToolJson(tool.json);
+}
+
 function hasTruncatedAnthropicTools(
-  tools: readonly { readonly name: string; readonly json: string; readonly stopped: boolean }[],
+  tools: readonly CollectedAnthropicTool[],
   emittedTools: number,
 ): boolean {
   for (let at = emittedTools; at < tools.length; at += 1) {
     const tool = tools[at]!;
     if (tool.name.length < 1) continue;
-    if (!tool.stopped || isUnparseableToolJson(tool.json)) return true;
+    if (!tool.stopped || isEmptyOrUnparseableTool(tool)) return true;
   }
   return false;
 }
@@ -95,6 +100,7 @@ export function buildAnthropicCompatibleBody(input: {
 }): Uint8Array {
   const params = input.params ?? {};
   const transcript = input.transcript ?? textTranscript(input.messages);
+  assertValidTranscriptZones(transcript);
   const staticSystem = transcript
     .filter((message) => message.kind === "text" && message.role === "system" && message.zone !== "dynamic")
     .map((message) => message.text)
@@ -184,9 +190,13 @@ function anthropicTerminalEvent(lastStop: StopReason | undefined): ModelEvent {
   return { type: "completed", stopReason: lastStop ?? "unknown" };
 }
 
-export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => void): import("../core/types.js").StreamParser {
+export function createAnthropicCompatibleParser(
+  emit: (event: ModelEvent) => void,
+  options?: { readonly promptIncludesCache?: boolean },
+): import("../core/types.js").StreamParser {
   let buffer = "";
   let closed = false;
+  const usageOptions = { promptIncludesCache: options?.promptIncludesCache ?? false };
   /** 对方报的停止原因。没报就是 `unknown`——**不默认成 end**。 */
   let lastStop: StopReason | undefined;
   const collector = createAnthropicContentCollector();
@@ -196,22 +206,17 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
   let emittedTools = 0;
 
   /**
-   * 把收完整的工具调用发出去。**流还没结束时也发**：一个 `tool_use` 块到了
-   * `content_block_stop` 就是完整的，等到 `message_stop` 再发只是让循环白等。
-   * `all` 为真是收尾——没收到 stop 的也按手上的发，和原来一样。
+   * 把收完整的工具调用发出去。**流还没结束时也发**：有非空合法参数的 `tool_use` 块到了
+   * `content_block_stop` 就先发，空参数或未可解析的留到 `message_delta` / `finish` 再判是否截断。
    * 只发前缀：中间有一块没收完，后面的等它，顺序不能乱。
    */
   function emitReadyTools(all: boolean): void {
     const tools = collector.tools();
     for (let at = emittedTools; at < tools.length; at += 1) {
       const tool = tools[at] as (typeof tools)[number];
-      if (!all && (!tool.stopped || isUnparseableToolJson(tool.json))) {
-        return;
-      }
+      if (!all && (!tool.stopped || isEmptyOrUnparseableTool(tool))) return;
       emittedTools = at + 1;
-      if (tool.name.length < 1) {
-        continue;
-      }
+      if (tool.name.length < 1) continue;
       const call = {
         id: tool.id.length > 0 ? tool.id : `tool-${flushed.length + 1}`,
         name: tool.name,
@@ -289,8 +294,8 @@ export function createAnthropicCompatibleParser(emit: (event: ModelEvent) => voi
      * 和 `message_delta` 的 `usage` 上——两处形状一样，读同一份。
      */
     const usage =
-      readReportedUsage((parsed as { usage?: unknown }).usage) ??
-      readReportedUsage(((parsed as { message?: { usage?: unknown } }).message ?? {}).usage);
+      readReportedUsage((parsed as { usage?: unknown }).usage, usageOptions) ??
+      readReportedUsage(((parsed as { message?: { usage?: unknown } }).message ?? {}).usage, usageOptions);
     if (usage !== undefined) {
       emit({ type: "usage", receipt: usage });
     }

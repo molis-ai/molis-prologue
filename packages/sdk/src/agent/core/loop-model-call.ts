@@ -288,7 +288,13 @@ function prepareTargetRequest(
   const staticSystem = prompt.messages
     .filter((message) => message.role === "system" && message.zone !== "dynamic")
     .map((message) => message.text);
-  const prefixHash = fingerprintText(stableStringify(staticSystem));
+  const prefixBasis =
+    staticSystem.length > 0
+      ? staticSystem
+      : prompt.messages
+          .filter((message) => message.role === "system")
+          .map((message) => [message.zone ?? "static", message.text]);
+  const prefixHash = fingerprintText(stableStringify(prefixBasis));
   const cutKey = microCompactionCutKey(scope.history, history);
   const projected = historyToRequest(
     prompt.messages.map((message) => ({ kind: "text" as const, ...message })), history, target, images,
@@ -409,19 +415,14 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
      * **每换一个目标就重新走一遍准备**：换协议要换 adapter，换模型
      * 要换请求体。沿用上一个目标的请求体就是拿 A 的线发给 B。
      */
-    let messages: readonly MemoryMessageProjection[], observation: ModelRequestObservationContext;
+    let messages: readonly MemoryMessageProjection[], observation: ModelRequestObservationContext, preparedSending: string;
     try {
       // 备选是另一笔调用；前一个目标已记账时，仍须在派出前服从预算。
       input.run.usage.assertCanDispatch();
       budget.assertCanDispatch(await input.run.now());
       const prepared = prepareTargetRequest(scope, target, sentHistory, windowPlaceholders, bound, parserEmit);
       turnState.wired = prepared.wired;
-      messages = prepared.messages; observation = prepared.observation;
-      /*
-       * 记在**准备成功之后**：同一个目标重发时算出同一个指纹，所以
-       * 重试不会被判成「前缀变了」；换了目标或下一轮，指纹就不同了。
-       */
-      state.lastSent = prepared.sending;
+      messages = prepared.messages; observation = prepared.observation; preparedSending = prepared.sending;
     } catch (error) {
       done({ type: "failed", error: errorFromUnknown(error) });
       return "end";
@@ -480,6 +481,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           });
           ready.parser.finish(outcome);
           if (outcome === "completed" || frameBytes > 0 || (await input.wire.host.inspectModelNetwork(handle)).dispatched) {
+            state.lastSent = preparedSending;
             await recordUsage();
           }
         } else {
@@ -501,6 +503,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         break targets;
       } catch (error) {
         const signal = await readRetrySignal(input.wire.host, handle, frameBytes);
+        if (frameBytes > 0 || signal?.dispatched) state.lastSent = preparedSending;
         if (frameBytes > 0 || (signal?.dispatched && (runCancelled() || state.generationInterrupted || needsReconcile()))) {
           await recordUsage();
         }

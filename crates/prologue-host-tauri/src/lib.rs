@@ -27,6 +27,7 @@ pub mod testing {
 
 mod credential;
 mod dispatch;
+mod network_calls;
 mod network_guard;
 mod storage;
 
@@ -46,6 +47,7 @@ mod workspace;
 use crate::mutation::{
     CheckpointSummary, Mutation, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt,
 };
+use crate::network_calls::{NetworkCalls, PreparedCall, StartOutcome, UseToken};
 use crate::network_guard::{
     CheckedTarget, MAX_REDIRECTS, NetworkAllowance, check_redirect, check_target,
 };
@@ -66,38 +68,12 @@ use zeroize::Zeroize;
 
 const KEYRING_SERVICE: &str = "prologue.credential";
 
-struct PreparedCall {
-    endpoint: String,
-    /// 签发许可时的来源。重定向换了来源就不能把认证头带过去。
-    credential_origin: String,
-    /// 一次性许可的 id，不是长期密钥的 id。用过即废。
-    use_token_id: String,
-    body: Vec<u8>,
-    timeout_ms: u64,
-    auth_scheme: String,
-    extra_headers: HashMap<String, String>,
-    method: String,
-    channel: String,
-    status: String,
-    /// 确定没上线才是 false；其余保守 true。
-    dispatched: bool,
-    cancel: watch::Sender<bool>,
-}
-
-/// 出网前签发的一次性许可。消费一次就从表里删掉，不能存成可重放的密钥。
-struct UseToken {
-    credential_id: String,
-    expires_at_ms: f64,
-}
-
 struct HostState {
     /// 这次构建真的授予了哪几档。**握手照它报。**
     grants: HostGrants,
     host_instance_id: String,
     /// 单调钟的原点。进程活着期间只增不减。
     started_at: Instant,
-    /// 未消费的一次性许可。进程退出即全部失效——不落盘。
-    use_tokens: Mutex<HashMap<String, UseToken>>,
     /// App 声明的出网放行。默认全拒，不落盘。
     network: Mutex<NetworkAllowance>,
     /// 本机原子存储。写入串行，避免两条命令同时改同一条记录。
@@ -111,7 +87,8 @@ struct HostState {
     credential_write: Mutex<()>,
     /// 派出许可与回执的发号器。单调，不复用。
     next_dispatch: Mutex<u64>,
-    calls: Mutex<HashMap<String, PreparedCall>>,
+    /// 出网调用与一次性许可簿：到头立刻释放请求体与未用许可，只留有界终态元数据。
+    calls: Mutex<NetworkCalls>,
     /// 授权根的表，和进程主人共用一份（命令的 `PATH` 要躲开这些根）。
     roots: Arc<Mutex<HashMap<String, PathBuf>>>,
     /// 这一次的沙箱档。**默认最严**——不声明就是只读。
@@ -274,10 +251,9 @@ pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
             app.manage(HostState {
                 grants,
                 host_instance_id: Uuid::new_v4().to_string(),
-                calls: Mutex::new(HashMap::new()),
+                calls: Mutex::new(NetworkCalls::new()),
                 roots: Arc::clone(&roots),
                 started_at: Instant::now(),
-                use_tokens: Mutex::new(HashMap::new()),
                 network: Mutex::new(NetworkAllowance::default()),
                 store: Mutex::new(Storage::new(store_root(app))),
                 mutation: Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?)),
@@ -1060,34 +1036,22 @@ fn model_network_prepare(
         }
     };
     // 出网前签发一次性许可。prepared call 只握许可 id；
-    // 长期密钥的 id 留在许可表里，execute 消费一次就删掉。
+    // 长期密钥的 id 留在许可表里，execute 消费一次或取消即删掉。
     // 没钥匙的那一次也签一张——派出栅栏对两种出网一视同仁。
     let use_token_id = format!("use-{}", Uuid::new_v4());
     let now_ms = state.started_at.elapsed().as_secs_f64() * 1000.0;
-    state
-        .use_tokens
-        .lock()
-        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?
-        .insert(
-            use_token_id.clone(),
-            UseToken {
-                credential_id,
-                expires_at_ms: now_ms + USE_TOKEN_TTL_MS,
-            },
-        );
-
     let id = format!("call-{}", Uuid::new_v4());
     let (cancel, _) = watch::channel(false);
     let mut calls = state
         .calls
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    calls.insert(
+    calls.prepare(
         id.clone(),
         PreparedCall {
             endpoint: target.url.to_string(),
             credential_origin: target.origin,
-            use_token_id,
+            use_token_id: use_token_id.clone(),
             body,
             timeout_ms: timeout_ms.max(1),
             auth_scheme,
@@ -1096,8 +1060,15 @@ fn model_network_prepare(
             channel,
             status: "prepared".to_string(),
             dispatched: false,
+            executing: false,
             cancel,
         },
+        use_token_id,
+        UseToken {
+            credential_id,
+            expires_at_ms: now_ms + USE_TOKEN_TTL_MS,
+        },
+        now_ms,
     );
     Ok(ModelNetworkHandle { id })
 }
@@ -1142,6 +1113,19 @@ fn finish_network(
     Ok(outcome.to_string())
 }
 
+struct SettleOnDrop<'a> {
+    state: &'a HostState,
+    id: &'a str,
+}
+
+impl Drop for SettleOnDrop<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut calls) = self.state.calls.lock() {
+            calls.settle(self.id);
+        }
+    }
+}
+
 #[tauri::command]
 async fn model_network_execute(
     handle: ModelNetworkHandle,
@@ -1153,70 +1137,34 @@ async fn model_network_execute(
 ) -> Result<String, HostError> {
     let with_response = with_response.unwrap_or(false);
     let binary = binary.unwrap_or(false);
-    let (
+    let now_ms = state.started_at.elapsed().as_secs_f64() * 1000.0;
+    let started_call = {
+        let mut calls = state
+            .calls
+            .lock()
+            .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
+        calls.start(&handle.id, now_ms)?
+    };
+    let live = match started_call {
+        StartOutcome::Cancelled => return finish_network(&on_frame, "cancelled"),
+        StartOutcome::Execute(live) => live,
+    };
+    let settle_guard = SettleOnDrop {
+        state: &state,
+        id: &handle.id,
+    };
+    let crate::network_calls::StartedLiveCall {
         endpoint,
         credential_origin,
-        use_token_id,
+        credential_id,
         body,
         timeout_ms,
         auth_scheme,
         extra_headers,
         method,
         channel,
-        already_cancelled,
         mut cancel_rx,
-    ) = {
-        let calls = state
-            .calls
-            .lock()
-            .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-        let call = calls.get(&handle.id).ok_or_else(|| {
-            HostError::new("MODEL_NETWORK_FAILED", "Unknown model network handle.")
-        })?;
-        (
-            call.endpoint.clone(),
-            call.credential_origin.clone(),
-            call.use_token_id.clone(),
-            call.body.clone(),
-            call.timeout_ms,
-            call.auth_scheme.clone(),
-            call.extra_headers.clone(),
-            call.method.clone(),
-            call.channel.clone(),
-            call.status == "cancelled",
-            call.cancel.subscribe(),
-        )
-    };
-
-    // 消费许可：从表里取走（用过即废），再核过期。
-    // 重放同一个 handle 时表里已经没有它了，出网次数为零。
-    // **先占许可，再改成 running**：重复执行被拒时必须留下原来的终态。
-    let credential_id = {
-        let now_ms = state.started_at.elapsed().as_secs_f64() * 1000.0;
-        let token = state
-            .use_tokens
-            .lock()
-            .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?
-            .remove(&use_token_id)
-            .ok_or_else(|| {
-                HostError::new(
-                    "CREDENTIAL_USE_TOKEN_SPENT",
-                    "This request's one-time credential permit was already used or never issued.",
-                )
-            })?;
-        if now_ms > token.expires_at_ms {
-            return Err(HostError::new(
-                "CREDENTIAL_USE_TOKEN_EXPIRED",
-                "This request's one-time credential permit expired before dispatch.",
-            ));
-        }
-        token.credential_id
-    };
-    if already_cancelled || *cancel_rx.borrow() {
-        set_status(&state, &handle.id, "cancelled")?;
-        return finish_network(&on_frame, "cancelled");
-    }
-    set_status(&state, &handle.id, "running")?;
+    } = *live;
 
     // running 之后任何失败都要结束 PreparedCall；cancelled / dispatched 不改写。
     let executed = async {
@@ -1436,13 +1384,15 @@ async fn model_network_execute(
         finish_network(&on_frame, "completed")
     }
     .await;
-    match executed {
+    let outcome = match executed {
         Ok(outcome) => Ok(outcome),
         Err(error) => {
             let _ = set_status(&state, &handle.id, "failed");
             Err(error)
         }
-    }
+    };
+    drop(settle_guard);
+    outcome
 }
 
 #[tauri::command]
@@ -1454,12 +1404,7 @@ fn model_network_cancel(
         .calls
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    if let Some(call) = calls.get_mut(&handle.id) {
-        if call.status != "completed" && call.status != "failed" {
-            call.status = "cancelled".to_string();
-        }
-        let _ = call.cancel.send(true);
-    }
+    calls.cancel(&handle.id);
     Ok(())
 }
 
@@ -1472,20 +1417,7 @@ fn model_network_inspect(
         .calls
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    Ok(match calls.get(&handle.id) {
-        Some(call) => ModelNetworkInspect {
-            status: call.status.clone(),
-            dispatched: call.dispatched,
-            retryable: false,
-            retry_after_ms: None,
-        },
-        None => ModelNetworkInspect {
-            status: "failed".to_string(),
-            dispatched: true,
-            retryable: false,
-            retry_after_ms: None,
-        },
-    })
+    Ok(calls.inspect(&handle.id))
 }
 
 fn apply_auth_header(headers: &mut HeaderMap, scheme: &str, secret: &str) -> Result<(), HostError> {
@@ -1555,11 +1487,7 @@ fn set_status(state: &HostState, id: &str, status: &str) -> Result<(), HostError
         .calls
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    if let Some(call) = calls.get_mut(id)
-        && (call.status != "cancelled" || status == "cancelled")
-    {
-        call.status = status.to_string();
-    }
+    calls.set_status(id, status);
     Ok(())
 }
 
@@ -1568,9 +1496,7 @@ fn mark_dispatched(state: &HostState, id: &str) -> Result<(), HostError> {
         .calls
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    if let Some(call) = calls.get_mut(id) {
-        call.dispatched = true;
-    }
+    calls.mark_dispatched(id);
     Ok(())
 }
 

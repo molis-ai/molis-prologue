@@ -203,7 +203,10 @@ export function addCounts(a: TokenCount, b: TokenCount): TokenCount {
  * 两条协议的字段名不一样，但**形状是同一个**：输入、输出、缓存读、
  * 缓存写。认不出的字段一律不猜——**没报就是未知，不是零**。
  */
-export function readReportedUsage(raw: unknown): UsageReceipt | undefined {
+export function readReportedUsage(
+  raw: unknown,
+  options?: { readonly promptIncludesCache?: boolean },
+): UsageReceipt | undefined {
   if (typeof raw !== "object" || raw === null) {
     return undefined;
   }
@@ -229,6 +232,8 @@ export function readReportedUsage(raw: unknown): UsageReceipt | undefined {
   }
   const counted = (value: number | undefined): TokenCount =>
     value === undefined ? UNKNOWN_COUNT : { source: "reported", tokens: value };
+  const promptIncludesCache =
+    options?.promptIncludesCache !== undefined ? options.promptIncludesCache : openaiIn !== undefined;
 
   return {
     input: counted(input),
@@ -239,7 +244,7 @@ export function readReportedUsage(raw: unknown): UsageReceipt | undefined {
     cacheWrite: counted(cacheWrite),
     // 折算不出费用就是未知——不同厂家的价目表不在这里。
     cost: { source: "unknown", amount: undefined, currency: undefined },
-    // OpenAI `prompt_tokens` already includes `prompt_tokens_details.cached_tokens`.
-    ...(openaiIn !== undefined ? { promptIncludesCache: true } : {}),
+    // Explicit adapter flag takes precedence over wire field-name fallback (`prompt_tokens`); absent means false.
+    ...(promptIncludesCache ? { promptIncludesCache: true } : {}),
   };
 }

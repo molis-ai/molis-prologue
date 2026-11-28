@@ -33,7 +33,7 @@ export interface EphemeralLease {
  */
 const PURGED: EphemeralState = () => "purged";
 
-export function createSessionLifecycle() {
+export function createSessionLifecycle(options?: { readonly onEphemeralReleased?: (id: string) => void }) {
   const sessions = new Map<string, WeakRef<Held>>();
   /** 有活在走的那几份。只有它们是表自己强引用的。 */
   const busy = new Set<Held>();
@@ -41,6 +41,13 @@ export function createSessionLifecycle() {
     // 同一个 id 可能已经换上了新的一份；只删已经死掉的那个。
     if (sessions.get(id)?.deref() === undefined) sessions.delete(id);
   });
+  const onEphemeralReleased = options?.onEphemeralReleased;
+  const forgetEphemeral =
+    onEphemeralReleased === undefined
+      ? undefined
+      : new FinalizationRegistry<string>((id) => {
+          if (sessions.get(id)?.deref() === undefined) onEphemeralReleased(id);
+        });
   const control = (id: string): Held => {
     let held = sessions.get(id)?.deref();
     if (held === undefined) {
@@ -67,6 +74,7 @@ export function createSessionLifecycle() {
     bindEphemeral(id: string, state: EphemeralState): EphemeralLease {
       const held = control(id);
       held.ephemeral = state;
+      forgetEphemeral?.register(held, id);
       return Object.freeze({ purged: () => { held.ephemeral = PURGED; } });
     },
     ephemeral(id: string) { return sessions.get(id)?.deref()?.ephemeral?.(); },
@@ -77,7 +85,12 @@ export function createSessionLifecycle() {
     begin(id: string): () => void {
       const held = control(id);
       held.generation++; held.pending++; busy.add(held);
-      return () => { held.generation++; held.pending--; settle(held); };
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        held.generation++; held.pending--; settle(held);
+      };
     },
     /** 诊断：表里还认得几条会话（含已无人引用、等回收的）。 */
     tracked(): number { return sessions.size; },

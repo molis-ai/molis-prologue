@@ -873,7 +873,9 @@ describe("Port 3: runtime.subagents.subscribe() & protocol capability query", ()
     const builtIn = listBuiltInProtocols();
     expect(builtIn.map((p) => p.protocol)).toEqual(["anthropic-compatible", "openai-compatible"]);
     expect(builtIn.find((p) => p.protocol === "anthropic-compatible")?.supportsPromptCache).toBe(true);
+    expect(builtIn.find((p) => p.protocol === "anthropic-compatible")?.promptIncludesCache).toBe(false);
     expect(builtIn.find((p) => p.protocol === "openai-compatible")?.supportsPromptCache).toBe(false);
+    expect(builtIn.find((p) => p.protocol === "openai-compatible")?.promptIncludesCache).toBe(true);
     expect(isSupportedProtocol("anthropic-compatible")).toBe(true);
     expect(isSupportedProtocol("openai-compatible")).toBe(true);
     expect(isSupportedProtocol("nonexistent-protocol")).toBe(false);
@@ -904,6 +906,7 @@ describe("Port 3: runtime.subagents.subscribe() & protocol capability query", ()
       supports: ["temperature"],
       supportsPromptCache: true,
       supportsNativeContent: false,
+      promptIncludesCache: false,
     });
   });
 });

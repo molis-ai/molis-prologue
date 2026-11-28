@@ -31,7 +31,7 @@ const anthropicCompatible: ProtocolAdapter = {
   extraHeaders: () => anthropicExtraHeaders(),
   mapToolNames: mapBuiltInToolNames,
   buildBody: (input) => buildAnthropicCompatibleBody(input),
-  createParser: (emit) => createAnthropicCompatibleParser(emit),
+  createParser: (emit) => createAnthropicCompatibleParser(emit, { promptIncludesCache: false }),
 };
 
 /**
@@ -62,7 +62,7 @@ const openaiCompatible: ProtocolAdapter = {
   extraHeaders: () => NO_HEADERS,
   mapToolNames: mapBuiltInToolNames,
   buildBody: (input) => buildOpenAICompatibleBody(input),
-  createParser: (emit) => createOpenAICompatibleParser(emit),
+  createParser: (emit) => createOpenAICompatibleParser(emit, { promptIncludesCache: true }),
 };
 
 /**

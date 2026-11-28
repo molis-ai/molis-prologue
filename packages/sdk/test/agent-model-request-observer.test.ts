@@ -500,4 +500,59 @@ describe("App 看得到一次 Agent 运行发给模型的每一次请求", () =>
     expect(seen).toHaveLength(1);
     expect(seen[0]!.status).toBe("not-dispatched");
   });
+
+  it("已完成调用在 boundary.close() 时不再对 Host 发起冗余 cancelModelNetwork，且结算即释放大请求体副本", async () => {
+    const { setFlagsFromString } = await import("node:v8");
+    const { runInNewContext } = await import("node:vm");
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+
+    const base = createMemoryHost({ script: { turns: [answer] }, network: { model: true } });
+    await base.handshake({ app: { appId: "observer.settled-close", appVersion: "1.0.0" } });
+    const cred = await base.writeCredential({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
+    let cancelCalls = 0;
+    let bodyRef: WeakRef<Uint8Array> | undefined;
+
+    const boundary = createAgentNetworkBoundary({
+      host: {
+        prepareModelNetwork: (req) => base.prepareModelNetwork(req),
+        executeModelNetwork: (req) => base.executeModelNetwork(req),
+        cancelModelNetwork: (handle) => {
+          cancelCalls += 1;
+          return base.cancelModelNetwork(handle);
+        },
+        inspectModelNetwork: (handle) => base.inspectModelNetwork(handle),
+      },
+      now: () => base.readClock(),
+      deadlineMs: undefined,
+      observe: (req) => {
+        bodyRef = new WeakRef(req.body);
+      },
+      run: { runId: "run-settled", sessionId: "sess-settled" },
+    });
+
+    const runOne = async () => {
+      const handle = await boundary.port.prepareModelNetwork(
+        {
+          channel: "model",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          credentialRef: cred.ref,
+          authScheme: "bearer",
+          timeoutMs: 5_000,
+          body: new Uint8Array(1 << 20).fill(0x78),
+        },
+        { messages: [], target: { protocol: "openai-compatible", model: "m" } },
+      );
+      expect(await boundary.port.executeModelNetwork({ handle, onFrame: () => {} })).toBe("completed");
+      return handle;
+    };
+    const handle = await runOne();
+    // 结算完成但 boundary 尚未 close：观察副本已交付且不再由 boundary 持有，应可被 GC 回收。
+    for (let round = 0; round < 6; round++) { gc(); await new Promise((resolve) => setTimeout(resolve, 0)); }
+    expect(bodyRef?.deref()).toBeUndefined();
+    // close() 跳过已 settled 的调用，不触发任何 host.cancelModelNetwork。
+    boundary.close();
+    expect(cancelCalls).toBe(0);
+    expect(await base.inspectModelNetwork(handle)).toMatchObject({ status: "completed", dispatched: true });
+  });
 });

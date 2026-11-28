@@ -1,4 +1,14 @@
+import { sameJsonValue } from "../core/adapter.js";
 import type { NativeContentBlock, StopReason, ToolCall } from "../core/types.js";
+
+export interface CollectedAnthropicTool {
+  readonly id: string;
+  readonly name: string;
+  json: string;
+  readonly stopped: boolean;
+  /** Whether this `tool_use` block received a non-empty start `input` object or any non-whitespace `input_json_delta`. */
+  readonly hasExplicitArgs: boolean;
+}
 
 /**
  * 按 content_block start/delta/stop 收集 Anthropic 原生块。
@@ -12,7 +22,7 @@ type AnthropicContentCollector = {
   /** 坏 JSON、未知帧：公开事件仍可走，原生续接不能当完整。 */
   noteInvalid(): void;
   /** 按出现顺序的 tool_use 块。`stopped` 为真的那一块已经收完整——可以在流还没结束时就发出去。 */
-  tools(): readonly { readonly id: string; readonly name: string; json: string; readonly stopped: boolean }[];
+  tools(): readonly CollectedAnthropicTool[];
   complete(input: {
     readonly outcome: "completed" | "cancelled";
     readonly stopReason: StopReason | undefined;
@@ -22,17 +32,39 @@ type AnthropicContentCollector = {
   nativeContent(): readonly NativeContentBlock[] | undefined;
 };
 
+type ToolUseBlock = {
+  kind: "tool_use";
+  id: string;
+  name: string;
+  json: string;
+  stopped: boolean;
+  receivedDelta: boolean;
+  hasExplicitArgs: boolean;
+};
+
 type OpenBlock =
   | { kind: "thinking"; thinking: string; signature: string; stopped: boolean }
   | { kind: "redacted_thinking"; data: string; stopped: boolean }
   | { kind: "text"; text: string; stopped: boolean }
-  | { kind: "tool_use"; id: string; name: string; json: string; stopped: boolean }
+  | ToolUseBlock
   | { kind: "invalid"; stopped: boolean };
+
+function appendToolDelta(tool: ToolUseBlock, partial: string): void {
+  if (!tool.receivedDelta) {
+    tool.receivedDelta = true;
+    tool.json = partial;
+  } else {
+    tool.json += partial;
+  }
+  if (partial.trim().length > 0) {
+    tool.hasExplicitArgs = true;
+  }
+}
 
 export function createAnthropicContentCollector(): AnthropicContentCollector {
   const blocks = new Map<number, OpenBlock>();
   const order: number[] = [];
-  const tools: Array<{ id: string; name: string; json: string; stopped: boolean }> = [];
+  const tools: ToolUseBlock[] = [];
   let broken = false;
   let closed = false;
   let sawMessageStop = false;
@@ -143,11 +175,7 @@ export function createAnthropicContentCollector(): AnthropicContentCollector {
           broken = true;
         }
         if (typeof partial === "string" && tool !== undefined) {
-          if (tool.json === "{}") {
-            tool.json = partial;
-          } else {
-            tool.json += partial;
-          }
+          appendToolDelta(tool, partial);
         }
         return "tool";
       }
@@ -274,12 +302,16 @@ function startBlock(raw: unknown): OpenBlock {
     const id = (raw as { id?: unknown }).id;
     const name = (raw as { name?: unknown }).name;
     const input = (raw as { input?: unknown }).input;
+    const hasExplicitArgs =
+      typeof input === "object" && input !== null && !Array.isArray(input) && Object.keys(input).length > 0;
     return {
       kind: "tool_use",
       id: typeof id === "string" ? id : "",
       name: typeof name === "string" ? name : "",
       json: input !== undefined ? JSON.stringify(input) : "",
       stopped: false,
+      receivedDelta: false,
+      hasExplicitArgs,
     };
   }
   return { kind: "invalid", stopped: false };
@@ -343,35 +375,7 @@ function toolUseMatches(
       call !== undefined &&
       block.id === call.id &&
       block.name === call.name &&
-      jsonEqual(block.input, call.input)
+      sameJsonValue(block.input, call.input)
     );
   });
-}
-
-function jsonEqual(left: unknown, right: unknown): boolean {
-  if (left === right) {
-    return true;
-  }
-  if (left === null || right === null || typeof left !== typeof right) {
-    return left === right;
-  }
-  if (Array.isArray(left) || Array.isArray(right)) {
-    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
-      return false;
-    }
-    return left.every((item, index) => jsonEqual(item, right[index]));
-  }
-  if (typeof left !== "object" || typeof right !== "object") {
-    return false;
-  }
-  const leftKeys = Object.keys(left as Record<string, unknown>).sort();
-  const rightKeys = Object.keys(right as Record<string, unknown>).sort();
-  if (leftKeys.length !== rightKeys.length) {
-    return false;
-  }
-  return leftKeys.every(
-    (key, index) =>
-      key === rightKeys[index] &&
-      jsonEqual((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]),
-  );
 }

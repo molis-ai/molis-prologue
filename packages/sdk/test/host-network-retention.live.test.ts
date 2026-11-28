@@ -6,6 +6,11 @@ import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
+import { NodeNetwork } from "../src/host/plugin/node-network.js";
+import { createOutboundTransport } from "../src/host/plugin/node-outbound.js";
+import { NodeCredentials } from "../src/host/plugin/node-credentials.js";
+import { NodeIntake } from "../src/host/plugin/node-intake.js";
+import { NodeWorkspace } from "../src/host/plugin/node-workspace.js";
 
 setFlagsFromString("--expose-gc");
 const gc = runInNewContext("gc") as () => void;
@@ -23,6 +28,11 @@ beforeAll(async () => {
       if (request.url === "/image") {
         response.writeHead(200, { "content-type": "image/png", "content-length": String(PIXEL.byteLength) });
         response.end(PIXEL);
+        return;
+      }
+      if (request.url === "/error-500") {
+        response.writeHead(500, { "content-type": "application/json" });
+        response.end("{\"error\":\"boom\"}");
         return;
       }
       response.writeHead(200, { "content-type": "application/json" });
@@ -94,5 +104,65 @@ describe("真实 Node Host：到头的模型调用不再握着请求体", () => 
       channel: "model", endpoint: `${origin}/image`, method: "GET", body: new Uint8Array(0), timeoutMs: 10_000,
       authScheme: "none", imageDownloadOf: download, maxResponseBytes: 1024,
     })).rejects.toMatchObject({ code: "MODEL_REQUEST_INVALID" });
+  });
+
+  it("已完成或已失败的调用，事后 cancelModelNetwork 绝不改写终态且不破坏改图父调用检查", async () => {
+    // 1) completed 后迟到 cancel：inspect 保持 completed，且仍可作为 imageDownloadOf 父调用。
+    const parent = await callOnce(16);
+    await host.cancelModelNetwork(parent.handle);
+    expect(await host.inspectModelNetwork(parent.handle)).toEqual({
+      status: "completed", dispatched: true, retryable: false, retryAfterMs: undefined,
+    });
+    const download = await host.prepareModelNetwork({
+      channel: "model", endpoint: `${origin}/image`, method: "GET", body: new Uint8Array(0), timeoutMs: 10_000,
+      authScheme: "none", imageDownloadOf: parent.handle, maxResponseBytes: 1024,
+    });
+    expect(await host.executeModelNetwork({ handle: download, onFrame: () => undefined, onBytes: () => undefined })).toBe("completed");
+
+    // 2) execute 失败（HTTP 500 或响应体超限）：终态归一为 failed（绝非 running/prepared），事后 cancel 不改写为 cancelled。
+    const errHandle = await host.prepareModelNetwork({
+      channel: "model", endpoint: `${origin}/error-500`, body: new Uint8Array(8), timeoutMs: 10_000, authScheme: "none",
+    });
+    await expect(host.executeModelNetwork({ handle: errHandle, onFrame: () => undefined })).rejects.toMatchObject({ code: "MODEL_HTTP_ERROR" });
+    expect(await host.inspectModelNetwork(errHandle)).toMatchObject({ status: "failed", dispatched: true });
+    await host.cancelModelNetwork(errHandle);
+    expect(await host.inspectModelNetwork(errHandle)).toMatchObject({ status: "failed", dispatched: true });
+
+    const capHandle = await host.prepareModelNetwork({
+      channel: "model", endpoint: `${origin}/image`, method: "GET", body: new Uint8Array(0), timeoutMs: 10_000,
+      authScheme: "none", imageDownloadOf: parent.handle, maxResponseBytes: 1,
+    });
+    await expect(host.executeModelNetwork({ handle: capHandle, onFrame: () => undefined, onBytes: () => undefined })).rejects.toMatchObject({ code: "MODEL_RESPONSE_INVALID" });
+    expect(await host.inspectModelNetwork(capHandle)).toMatchObject({ status: "failed", dispatched: true });
+  });
+
+  it("只 prepare 不 execute 的孤儿调用在许可过期后由下次 prepare 扫除，释放请求体并报 CREDENTIAL_USE_TOKEN_EXPIRED", async () => {
+    let nowMs = 1_000;
+    const net = new NodeNetwork({
+      outbound: createOutboundTransport(undefined),
+      resolveHost: async () => ["127.0.0.1"],
+      credentials: new NodeCredentials(),
+      intake: new NodeIntake(new NodeWorkspace(), storageRoot),
+      clock: () => ({ wallTimeMs: nowMs, monotonicMs: nowMs }),
+    }, {});
+    net.allow({ model: true, web: false, mcp: false, loopback: true } as never);
+    const prepareOrphan = async () => {
+      const body = new Uint8Array(1 << 20).fill(0x41);
+      const handle = await net.prepare({
+        channel: "model", endpoint: `${origin}/v1/chat/completions`, body, timeoutMs: 10_000, authScheme: "none",
+      });
+      return { handle, body: new WeakRef(body) };
+    };
+    const orphan = await prepareOrphan();
+    // 推进时钟越过 60s 许可 TTL 后再准备一次新调用：扫除过期孤儿并放掉大 body。
+    nowMs += 60_001;
+    const fresh = await net.prepare({
+      channel: "model", endpoint: `${origin}/v1/chat/completions`, body: new Uint8Array(8), timeoutMs: 10_000, authScheme: "none",
+    });
+    net.cancel(fresh);
+    for (let round = 0; round < 6; round++) { gc(); await new Promise((resolve) => setTimeout(resolve, 0)); }
+    expect(orphan.body.deref()).toBeUndefined();
+    expect(await net.inspect(orphan.handle)).toEqual({ status: "failed", dispatched: false, retryable: false, retryAfterMs: undefined });
+    await expect(net.execute({ handle: orphan.handle, onFrame: () => undefined })).rejects.toMatchObject({ code: "CREDENTIAL_USE_TOKEN_EXPIRED" });
   });
 });

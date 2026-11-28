@@ -111,6 +111,7 @@ function freezeProtocolCapabilities(
             supports: Object.freeze([]),
             supportsPromptCache: false,
             supportsNativeContent: false,
+            promptIncludesCache: false,
           }),
         ),
   );

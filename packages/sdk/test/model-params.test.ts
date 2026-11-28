@@ -454,6 +454,48 @@ describe("Anthropic max_tokens 截断工具参数 JSON 护栏", () => {
   });
 
   it.each([
+    ["无 delta + content_block_stop", false],
+    ["空 partial_json delta + content_block_stop", true],
+  ] as const)("stop_reason=max_tokens 且 tool_use 空参数截断（%s）：不发 tool-call 并报 MODEL_OUTPUT_TRUNCATED", (_label, withEmptyDelta) => {
+    const events: ModelEvent[] = [];
+    const parser = createAnthropicCompatibleParser((event) => events.push(event));
+    parser.push('data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t-empty","name":"write","input":{}}}\n');
+    if (withEmptyDelta) {
+      parser.push('data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}}\n');
+    }
+    parser.push('data: {"type":"content_block_stop","index":0}\n');
+    parser.push('data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n');
+    parser.push('data: {"type":"message_stop"}\n');
+    parser.finish("completed");
+
+    expect(events.filter((e) => e.type === "tool-call")).toHaveLength(0);
+    const terminal = events.at(-1);
+    expect(terminal?.type).toBe("failed");
+    expect(terminal?.type === "failed" && terminal.error.code).toBe("MODEL_OUTPUT_TRUNCATED");
+  });
+
+  it.each([
+    ["无 delta", false],
+    ["空 partial_json delta", true],
+  ] as const)("正常零参数 tool_use（stop_reason=tool_use，%s）仍发出 input: {} 并完成", (_label, withEmptyDelta) => {
+    const events: ModelEvent[] = [];
+    const parser = createAnthropicCompatibleParser((event) => events.push(event));
+    parser.push('data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t-zero","name":"list_roots","input":{}}}\n');
+    if (withEmptyDelta) {
+      parser.push('data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}}\n');
+    }
+    parser.push('data: {"type":"content_block_stop","index":0}\n');
+    parser.push('data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}\n');
+    parser.push('data: {"type":"message_stop"}\n');
+    parser.finish("completed");
+
+    const calls = events.filter((e): e is Extract<ModelEvent, { type: "tool-call" }> => e.type === "tool-call");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.call).toEqual({ id: "t-zero", name: "list_roots", input: {} });
+    expect(events.at(-1)).toEqual({ type: "completed", stopReason: "tool-use" });
+  });
+
+  it.each([
     ["尾随逗号", '{"path":"a.ts",}', { path: "a.ts" }],
     ["Markdown 围栏 JSON", '```json\n{"path":"b.ts"}\n```', { path: "b.ts" }],
     ["二次字符串包裹", '"{\\"path\\":\\"c.ts\\"}"', { path: "c.ts" }],

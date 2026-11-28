@@ -223,6 +223,7 @@ export interface ProtocolCapabilities {
   readonly supports: readonly ModelKnob[];
   readonly supportsPromptCache: boolean;
   readonly supportsNativeContent: boolean;
+  readonly promptIncludesCache: boolean;
 }
 
 export function protocolCapabilitiesOf(adapter: ProtocolAdapter): ProtocolCapabilities {
@@ -231,7 +232,58 @@ export function protocolCapabilitiesOf(adapter: ProtocolAdapter): ProtocolCapabi
     supports: Object.freeze([...adapter.supports]),
     supportsPromptCache: adapter.supportsPromptCache === true,
     supportsNativeContent: adapter.supportsNativeContent === true,
+    promptIncludesCache: adapter.promptIncludesCache === true,
   });
+}
+
+/** Validate runtime `zone` on a message: only `"static" | "dynamic"` on `role: "system"` is allowed. */
+export function assertValidMessageZone(role: string, zone: unknown): void {
+  if (zone === undefined) return;
+  if (role !== "system") {
+    throw createPrologueError(
+      "MODEL_REQUEST_INVALID",
+      `Message zone is only valid on system messages, not "${role}".`,
+    );
+  }
+  if (zone !== "static" && zone !== "dynamic") {
+    throw createPrologueError(
+      "MODEL_REQUEST_INVALID",
+      `Unknown system message zone "${String(zone)}"; expected "static" or "dynamic".`,
+    );
+  }
+}
+
+function assertValidRequestZones(
+  messages: readonly ModelMessage[],
+  transcript: readonly WireMessage[] | undefined,
+): void {
+  for (const message of messages) assertValidMessageZone(message.role, message.zone);
+  if (transcript !== undefined) {
+    for (const message of transcript) {
+      if (message.kind === "text") assertValidMessageZone(message.role, message.zone);
+    }
+  }
+}
+
+function withAdapterUsageSemantics(
+  emit: (event: ModelEvent) => void,
+  promptIncludesCache: boolean | undefined,
+): (event: ModelEvent) => void {
+  if (promptIncludesCache === undefined) return emit;
+  return (event) => {
+    if (event.type === "usage") {
+      if (promptIncludesCache && event.receipt.promptIncludesCache !== true) {
+        emit({ ...event, receipt: { ...event.receipt, promptIncludesCache: true } });
+        return;
+      }
+      if (!promptIncludesCache && event.receipt.promptIncludesCache !== undefined) {
+        const { promptIncludesCache: _dropped, ...rest } = event.receipt;
+        emit({ ...event, receipt: rest });
+        return;
+      }
+    }
+    emit(event);
+  };
 }
 
 /**
@@ -350,6 +402,7 @@ export function prepareWire(
   emit: (event: ModelEvent) => void,
 ): WireRequest {
   assertParamsSupported(adapter, input.params);
+  assertValidRequestZones(input.messages, input.transcript);
   const names = collectToolNames(input.tools, input.transcript, input.listedTools);
   const mapping = adapter.mapToolNames?.(names);
   const wired =
@@ -379,6 +432,7 @@ export function prepareWire(
   }
   // 声明过的，加上只列了名字的：后者在 `find-tools` 的说明里，模型照名字调用照收，参数仍在 Tool 那道门按真 schema 核。
   const declared = new Set([...(input.tools ?? []).map((tool) => tool.name), ...(input.listedTools ?? [])]);
+  const forward = withAdapterUsageSemantics(emit, adapter.promptIncludesCache);
   return {
     body,
     authScheme: adapter.authScheme,
@@ -400,8 +454,8 @@ export function prepareWire(
        * 的合同里也写着那两道门继续独立核工具和权限。
        */
       mapping === undefined || mapping.size === 0
-        ? emit
-        : restoreToolNames(emit, names, mapping, declared, input.listedTools ?? []),
+        ? forward
+        : restoreToolNames(forward, names, mapping, declared, input.listedTools ?? []),
     ),
   };
 }
@@ -530,7 +584,7 @@ function nativeMatchesRewrittenCalls(
   return true;
 }
 
-function sameJsonValue(left: unknown, right: unknown): boolean {
+export function sameJsonValue(left: unknown, right: unknown): boolean {
   if (left === right) {
     return true;
   }
