@@ -830,7 +830,7 @@ export function createToolInvoker(input: {
          * （停哪条循环是本块的事，链不认识循环）。
          *
          * 登记的超时是「这一下要跑多久」，不是审批期限。不塞进 gate；
-         * 链用自己的默认，主人仍可显式写 `approvalTtlMs`。
+         * 不给期限的审批永不过期，主人仍可显式写有限的 `approvalTtlMs`。
          */
         const origin = originNow();
         const gate: EffectGate = {
@@ -848,7 +848,7 @@ export function createToolInvoker(input: {
         await input.effects.dispatch(effect.ref, {
           recheck,
           run: async () => {
-            body = await deadline.race(run({ registration, args, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+            body = await deadline.race(run({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
           },
         });
       }

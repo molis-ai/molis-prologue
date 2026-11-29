@@ -29,7 +29,6 @@ export type {
   AgentStartInput,
   FrozenStart,
   KnownModeName,
-  LeavePlanTicket,
   ModeLimits,
   SteerInput,
   SteerReceipt,

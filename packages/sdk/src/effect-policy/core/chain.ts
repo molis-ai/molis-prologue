@@ -92,7 +92,7 @@ export interface EffectProposal {
    * 不解析工作区业务、不复制正文。没有/读不到就不能假装可审查。
    */
   readonly reviewRef?: ExactRef<"resource">;
-  /** 等人的存活时间。 */
+  /** 等人的存活时间。**不给（或非有限数）就永不过期**；只有 App 给的有限值才计时，到点按拒绝收口。 */
   readonly approvalTtlMs?: number;
 }
 
@@ -124,7 +124,7 @@ export interface EffectGate {
   readonly restrict?: PolicyOutcome;
   /** 谁在要。**主人不知道这个**：它不认识 Run，也不认识角色。 */
   readonly origin?: EffectOrigin;
-  /** 这个问题能站多久。不给就用链的默认。 */
+  /** 这个问题能站多久。不给就永不过期（链没有默认倒计时）。 */
   readonly approvalTtlMs?: number;
   /**
    * 这一笔落到等人上了：**发事件，然后停下来等**。
@@ -183,8 +183,7 @@ export interface EffectChain {
    * 记下一条人批过的规则（只收 `approved` 那一档）。
    *
    * 给了 `run` 就**只活这一轮**：只认 `origin.run` 正好是这一次的提案；不落盘，不进
-   * `remembered()`；这一轮走到终态时由装配根 `releaseRun` 扔掉。已经结束的那一轮绑不上
-   * （`RUN_NOT_RUNNING`）——留一条永远不会生效的规则，等于让 App 以为人那一下点成了。
+   * `remembered()`；这一轮走到终态时由装配根 `releaseRun` 扔掉。对已经结束的那一轮，它什么都不做。
    *
    * **按来源认是安全的，因为它只会更窄**：同一条规则不绑，就是给所有提案的；绑了，伪造来源
    * 的人拿到的也不会多于不绑时本来就给出去的。没有来源的提案一律不认。
@@ -199,13 +198,10 @@ export interface EffectChain {
    * 说过的，人也得说得回来，而不是只能重启。只活一轮的那几条也一样收得回。
    */
   forget(match: RuleMatcher): number;
-  /**
-   * 这一轮结束了：绑在它上面的批准全部扔掉，之后也绑不上。回来的是扔了几条。
-   *
-   * 装配根在每次 Run 走到终态时叫一次。**不靠这一下也安全**——那几条本来就只认这一轮的提案；
-   * 这一下管的是「说扔就真扔了」，以及别留一条永远用不上的规则在内存里。
-   */
+  /** 这一轮结束了：绑在它上面的「只这一轮」批准全部扔掉，回来扔了几条。装配根每次 Run 终态叫一次；长期批准不动。 */
   releaseRun(run: ExactRef<"run">): number;
+  /** 这一轮的收场：关掉它还开着的等待（有无等待者都关，关联审批跟着取消）、取消它已批未派的。幂等；结果未知的照旧对账。 */
+  endRun(run: ExactRef<"run">): Promise<void>;
   /** 可选取消信号结束原未派出提案；持久成功后才唤醒等待。 */
   whenSettled(ref: ExactRef<"effect">, now: ClockReading, signal?: AbortSignal): Promise<Effect>;
   /**
@@ -244,8 +240,6 @@ export interface DispatchAuthority {
   }): Promise<DispatchReceipt>;
 }
 
-const DEFAULT_APPROVAL_TTL_MS = 10 * 60 * 1000;
-
 export interface Held {
   state: EffectState;
   proposal: EffectProposal;
@@ -257,11 +251,13 @@ export interface Held {
 
 /** 收下一份提案：归属过 `freezeOrigin` 的判据（不合规就 `EFFECT_ORIGIN_INVALID`），空归属不留。 */
 function isolateProposal(proposal: EffectProposal): EffectProposal {
-  const { origin: given, ...rest } = proposal;
+  const { origin: given, approvalTtlMs, ...rest } = proposal;
   const reviewRef = proposal.reviewRef;
   const origin = freezeOrigin(given);
   return {
     ...rest,
+    // 非有限数的期限 = 没有期限，不落成 JSON `null`。
+    ...(approvalTtlMs === undefined || !Number.isFinite(approvalTtlMs) ? {} : { approvalTtlMs }),
     ...(origin === undefined ? {} : { origin }),
     ...(reviewRef === undefined
       ? {}
@@ -320,7 +316,7 @@ function isolateRecoveryPending(id: string, entry: HeldPending): Pending {
     effectRef:
       effectRef === undefined ? undefined : mintRef(effectRef.kind, effectRef.id, effectRef.revision),
     origin: origin === undefined ? undefined : { ...origin },
-    expiresAtMs: entry.expiresAtMs,
+    ...(entry.expiresAtMs === undefined ? {} : { expiresAtMs: entry.expiresAtMs }),
     preparedAtMs: entry.preparedAtMs,
   };
 }
@@ -351,7 +347,7 @@ function asStoredProposal(proposal: EffectProposal): StoredEffectRecord["proposa
     summary: proposal.summary,
     inputFingerprint: proposal.inputFingerprint,
     reviewRef: proposal.reviewRef,
-    approvalTtlMs: proposal.approvalTtlMs,
+    approvalTtlMs: proposal.approvalTtlMs !== undefined && Number.isFinite(proposal.approvalTtlMs) ? proposal.approvalTtlMs : undefined,
   };
 }
 
@@ -382,18 +378,6 @@ export function createEffectChain(input: {
    */
   readonly reviewAvailable?: (ref: ExactRef<"resource">) => boolean | Promise<boolean>;
 }): EffectChain {
-
-  /*
-   * 只活一轮的批准，按 Run 分开放。**只在内存里**：重启之后那一轮已经不在了，落了盘的
-   * 「这一轮都准」就是一张永久通行证。
-   */
-
-  /*
-   * 已经走到终态、扔过一次的那几轮。**为的是让「绑到一轮已经结束的 Run 上」当场失败**，而
-   * 不是悄悄留下一条永远不会生效的规则——App 会以为人点的那一下起作用了。每轮一个 id，
-   * 随 Runtime 一起没。
-   */
-
   const remembered = new RememberedRules(input.rules);
   const effectScopes = new Map<string, EffectScopeAuthority>();
   const scopeOf = (request: object): EffectScopeAuthority | undefined => {
@@ -543,7 +527,7 @@ export function createEffectChain(input: {
           book.notifyCommitted(id);
           return;
         }
-        if (next.state === "expired") {
+        if (next.state === "expired" && next.deadlineWallMs !== undefined && next.expiresAtMs !== undefined) {
           await pendingEffects.expireLinked({
             wallTimeMs: next.deadlineWallMs,
             monotonicMs: next.expiresAtMs,
@@ -570,10 +554,12 @@ export function createEffectChain(input: {
           if (entry === undefined) {
             continue;
           }
-          if (entry.state === "open") {
-            await pendingEffects.cancelPendingOne(mintRef("pending", id));
-          } else {
+          if (entry.state !== "open") {
             book.notifyCommitted(id);
+          } else if (entry.origin?.run !== undefined) {
+            await pendingEffects.cancelPendingOne(mintRef("pending", id)); // 它那一跑随关机结束
+          } else {
+            book.waits.detach(id); // 不属于哪一跑：题在盘上仍开着，重启后照样答得了
           }
         }
       });
@@ -619,15 +605,6 @@ export function createEffectChain(input: {
 
     for (const one of loaded.pendings) {
       const revived = reviveHeldPending(one.held, now);
-      if (revived.status === "unrecoverable") {
-        pendingRecoveryIssue =
-          pendingRecoveryIssue ??
-          createPrologueError(
-            "STORAGE_RECONCILE_REQUIRED",
-            "A stored pending had no usable cross-process deadline and was not revived as an approval.",
-          );
-        continue;
-      }
       if (revived.status === "ended") {
         continue;
       }
@@ -661,11 +638,10 @@ export function createEffectChain(input: {
         dispatches: record.dispatches,
         preparedAtMs: record.preparedAtMs,
       };
+      // 已批未派的保持已批：重启不收回批准（那一跑结束或 App `cancel` 才收）。
       if (record.state === "dispatching" || record.state === "reconcile-required") {
         entry = await dispatching.classifyDispatched(entry);
         if (entry.state !== record.state) dirtyEffects.push({ id: record.id, entry });
-      } else if (record.state === "authorized" && record.dispatches === 0) {
-        entry = { ...entry, state: "cancelled" }; dirtyEffects.push({ id: record.id, entry });
       } else if (record.state === "awaiting-approval") {
         const open = openByEffect.get(record.id);
         const named = record.pendingId === undefined ? undefined : book.peek(record.pendingId);
@@ -770,14 +746,21 @@ export function createEffectChain(input: {
         const isolated = isolateProposal(proposal);
         const said = restrict === "allow" ? undefined : restrict;
         const effectiveSaid = said === "ask" && input.posture.approval === "never" ? "deny" : said;
-        const existing = byFingerprint.get(proposal.inputFingerprint);
-        if (existing !== undefined) {
-          assertScope(existing, proposal);
-          return view(existing, assertMatchingCachedProposal(held.get(existing) as Held, proposal, effectiveSaid));
-        }
-
         const ruled = evaluate(remembered.inForce(proposal, scopeOf(proposal)?.rules ?? []), targetOf(proposal), input.posture);
         const decision = resolvePreparedDecision(ruled, effectiveSaid, proposal);
+        const existing = byFingerprint.get(proposal.inputFingerprint);
+        const cached = existing === undefined ? undefined : held.get(existing);
+        // 按指纹复用只在同一会话、同一跑里；别处拿同一指纹来照常过门。此刻规则说拒就拒，旧批准不再算数。
+        if (existing !== undefined && cached !== undefined
+            && cached.proposal.origin?.session === isolated.origin?.session && cached.proposal.origin?.run === isolated.origin?.run) {
+          assertScope(existing, proposal);
+          const reused = assertMatchingCachedProposal(cached, proposal, effectiveSaid);
+          if (decision.outcome === "deny" && reused.dispatches === 0
+              && (reused.state === "authorized" || reused.state === "awaiting-approval")) {
+            return view(existing, await pendingEffects.denyCached(existing, reused, decision));
+          }
+          return view(existing, reused);
+        }
 
         const id = input.newId();
         const scoped = scopeOf(proposal);
@@ -804,7 +787,7 @@ export function createEffectChain(input: {
               {
                 kind: "effect-approval",
                 why: decision.why ?? proposal.summary,
-                ttlMs: proposal.approvalTtlMs ?? DEFAULT_APPROVAL_TTL_MS,
+                ...(isolated.approvalTtlMs === undefined ? {} : { ttlMs: isolated.approvalTtlMs }),
                 effectRef: mintRef("effect", id),
                 ...(isolated.origin === undefined ? {} : { origin: isolated.origin }),
               },
@@ -867,10 +850,11 @@ export function createEffectChain(input: {
         return view(id, entry);
       }
       const open = book.peek(pending.id);
-      const leftMs = Math.max(0, (open?.expiresAtMs ?? now.monotonicMs) - now.monotonicMs);
+      // 没有期限（App 没给有限 TTL）就不挂定时器：等到人答、取消或这一跑结束为止。
+      const deadline = open === undefined ? now.monotonicMs : open.expiresAtMs;
       return new Promise<Effect>((resolve, reject) => {
         const cleanup = (): void => {
-          clearTimeout(timer);
+          if (timer !== undefined) clearTimeout(timer);
           signal?.removeEventListener("abort", cancel);
           const remaining = waiters.get(id)?.filter(one => one !== finish);
           if (remaining?.length) waiters.set(id, remaining);
@@ -890,7 +874,8 @@ export function createEffectChain(input: {
         const list = waiters.get(id) ?? [];
         list.push(finish);
         waiters.set(id, list);
-        const timer = setTimeout(() => {
+        const leftMs = deadline === undefined ? undefined : Math.max(0, deadline - now.monotonicMs);
+        const timer = leftMs === undefined ? undefined : setTimeout(() => {
           void enqueue(async () => {
             await pendingEffects.expireLinked(nowPlus(now, leftMs));
             const list2 = waiters.get(id);
@@ -903,7 +888,7 @@ export function createEffectChain(input: {
             }
           }).catch(fail);
         }, leftMs);
-        timer.unref?.();
+        timer?.unref?.();
         signal?.addEventListener("abort", cancel, { once: true });
         if (signal?.aborted) cancel();
       });
@@ -926,6 +911,8 @@ export function createEffectChain(input: {
     cancel(ref: ExactRef<"effect">): Promise<Effect> {
       return enqueue(() => pendingEffects.cancelEffectOne(ref));
     },
+
+    endRun: (run) => enqueue(() => pendingEffects.endRun(run)),
 
     hydrate(now: ClockReading): Promise<void> {
       return enqueue(() => hydrateOne(now));

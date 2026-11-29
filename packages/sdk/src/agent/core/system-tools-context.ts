@@ -155,10 +155,10 @@ export interface SystemToolInput {
   readonly mutator?: WorkspaceMutator | undefined;
   readonly pendings: PendingLedger;
   /**
-   * 普通提问能等多久。开跑冻结。不给沿用现有 10 分钟。
+   * 普通提问能等多久。开跑冻结。**不给就一直等**，直到人答、取消或这一跑结束；只有 App 显式配的有限值才计时。
    * 模型参数不能改这个数。
    */
-  readonly inputWaitTtlMs?: number;
+  readonly inputWaitTtlMs?: number | undefined;
   /** `ask-user` 能问的题型；不给就是原来的纯选择题。见 `config.tool.askUserQuestionTypes`。 */
   readonly askUserQuestionTypes?: readonly PendingQuestionType[];
   /** 对象引用题能要的种类；不给就是任意字符串。见 `config.tool.askUserReferenceKinds`。 */

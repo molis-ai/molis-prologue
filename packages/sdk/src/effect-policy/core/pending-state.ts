@@ -119,8 +119,11 @@ export interface PendingRequest {
   readonly options?: readonly PendingOption[];
   /** `questionnaire` 才有。准备时冻住，回答时不接受新题也不接受新选项。 */
   readonly questions?: readonly PendingQuestion[];
-  /** 相对现在多久过期。过期判定走 Host 时钟。 */
-  readonly ttlMs: number;
+  /**
+   * 相对现在多久过期。**不给（或不是有限数）就永不过期**：等待只因显式回答、拒绝、取消或那一跑
+   * 结束而关闭，SDK 不替人设倒计时。只有 App 显式给的有限值才计时，过期判定走 Host 时钟。
+   */
+  readonly ttlMs?: number;
   /** 副作用审批才有：这一笔动作的引用。 */
   readonly effectRef?: ExactRef<"effect">;
   /** 谁在要。见 `EffectOrigin`——**引擎记的，不是调用方说的**。 */
@@ -149,7 +152,8 @@ export interface Pending {
   readonly origin: EffectOrigin | undefined;
   /** 为哪条输入问的；没有就没有这一栏。 */
   readonly about?: PendingAbout;
-  readonly expiresAtMs: number;
+  /** 本进程单调钟上的期限。**没有这一栏就是永不过期**（App 没给有限 TTL）。 */
+  readonly expiresAtMs?: number;
   /** 实际准备时刻。墙钟，不从 TTL 反推。 */
   readonly preparedAtMs: number;
 }
@@ -216,6 +220,7 @@ export interface PendingOutcome {
  *
  * `deadlineWallMs` 是跨进程可比较的墙钟期限；`expiresAtMs` 是本进程
  * 单调钟。恢复时用墙钟剩多少去换新的单调钟，不重置、不延长 TTL。
+ * 两栏要么都在（App 给了有限 TTL），要么都不在（永不过期）。
  */
 export interface HeldPending {
   readonly kind: PendingKind;
@@ -226,8 +231,8 @@ export interface HeldPending {
   readonly effectRef: ExactRef<"effect"> | undefined;
   readonly origin: EffectOrigin | undefined;
   readonly about?: PendingAbout;
-  readonly expiresAtMs: number;
-  readonly deadlineWallMs: number;
+  readonly expiresAtMs?: number;
+  readonly deadlineWallMs?: number;
   readonly preparedAtMs: number;
   readonly adjusted: Readonly<Record<string, unknown>> | undefined;
   /**
@@ -400,7 +405,7 @@ function assertOpenRequest(request: PendingRequest): void {
 
 export function createHeldPending(request: PendingRequest, now: ClockReading): HeldPending {
   assertOpenRequest(request);
-  const ttlMs = Number.isFinite(request.ttlMs) ? Math.max(0, request.ttlMs) : 0;
+  const ttlMs = request.ttlMs !== undefined && Number.isFinite(request.ttlMs) ? Math.max(0, request.ttlMs) : undefined;
   return {
     kind: request.kind,
     state: "open",
@@ -410,8 +415,7 @@ export function createHeldPending(request: PendingRequest, now: ClockReading): H
     effectRef: request.effectRef,
     origin: freezeOrigin(request.origin),
     ...(request.about === undefined ? {} : { about: freezeAbout(request.about) as PendingAbout }),
-    expiresAtMs: now.monotonicMs + ttlMs,
-    deadlineWallMs: now.wallTimeMs + ttlMs,
+    ...(ttlMs === undefined ? {} : { expiresAtMs: now.monotonicMs + ttlMs, deadlineWallMs: now.wallTimeMs + ttlMs }),
     preparedAtMs: now.wallTimeMs,
     adjusted: undefined,
   };
@@ -428,14 +432,14 @@ export function viewPending(id: string, entry: HeldPending): Pending {
     effectRef: entry.effectRef,
     origin: entry.origin,
     ...(entry.about === undefined ? {} : { about: entry.about }),
-    expiresAtMs: entry.expiresAtMs,
+    ...(entry.expiresAtMs === undefined ? {} : { expiresAtMs: entry.expiresAtMs }),
     preparedAtMs: entry.preparedAtMs,
   };
 }
 
-/** 过期判定只看 Host 给的单调钟，不看系统时钟。 */
+/** 过期判定只看 Host 给的单调钟，不看系统时钟。没有期限的等待永不过期。 */
 export function expireHeldIfDue(entry: HeldPending, now: ClockReading): HeldPending {
-  if (entry.state === "open" && now.monotonicMs >= entry.expiresAtMs) {
+  if (entry.state === "open" && entry.expiresAtMs !== undefined && now.monotonicMs >= entry.expiresAtMs) {
     return { ...entry, state: "expired" };
   }
   return entry;
@@ -567,8 +571,8 @@ export function answerHeldPending(
         questions: current.questions,
         effectRef: current.effectRef,
         origin: current.origin,
-        expiresAtMs: current.expiresAtMs,
-        deadlineWallMs: current.deadlineWallMs,
+        ...(current.expiresAtMs === undefined ? {} : { expiresAtMs: current.expiresAtMs }),
+        ...(current.deadlineWallMs === undefined ? {} : { deadlineWallMs: current.deadlineWallMs }),
         preparedAtMs: current.preparedAtMs,
         adjusted: undefined,
       };
@@ -581,22 +585,20 @@ export function answerHeldPending(
   }
 }
 
-type RevivedPending =
-  | { readonly status: "open" | "expired" | "ended"; readonly held: HeldPending }
-  | { readonly status: "unrecoverable" };
+type RevivedPending = { readonly status: "open" | "expired" | "ended"; readonly held: HeldPending };
 
 /**
  * 把落盘记录换到新进程的单调钟上。
  *
- * 没有有效墙钟期限的旧数据不得复活为可批准。已结束的保持终态，
- * 不进可回答集合。
+ * 已结束的保持终态，不进可回答集合。**没有期限的等待跨重启照样开着**——重启不是关闭等待的理由；
+ * 有期限的用墙钟剩多少去换新的单调钟，不重置、不延长。
  */
 export function reviveHeldPending(entry: HeldPending, now: ClockReading): RevivedPending {
   if (entry.state === "settled" || entry.state === "cancelled") {
     return { status: "ended", held: entry };
   }
-  if (!Number.isFinite(entry.deadlineWallMs) || entry.deadlineWallMs <= 0) {
-    return { status: "unrecoverable" };
+  if (entry.deadlineWallMs === undefined) {
+    return entry.state === "expired" ? { status: "expired", held: entry } : { status: "open", held: entry };
   }
   const remaining = entry.deadlineWallMs - now.wallTimeMs;
   if (remaining <= 0 || entry.state === "expired") {

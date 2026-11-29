@@ -89,6 +89,8 @@ export async function runtimeShutdown(
           try {
             if (run.state === "prepared") { await run.cancel(); cancelled += 1; }
             else if (run.state === "running") { await run.cancel(); reconcileRequired += 1; }
+            // 这一跑随关机结束：它留下的等待与已批未派的那几笔要在存储封闭前关上（终态订阅那一下不等它落盘）。
+            await effects.endRun(run.ref);
           } catch (error) {
             cancelFailure = cancelFailure ?? { error };
           }
