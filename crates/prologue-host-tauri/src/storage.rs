@@ -24,10 +24,15 @@ use zeroize::Zeroize;
 
 const KEYRING_SERVICE: &str = "prologue.storage";
 const KEY_ID: &str = "record-key-v1";
-/// 和 Node Host 那张表一字不差。不锁格式版本。
+/// 和 Node Host 同名同列的一张表。加密正文的形状不同（这里 `tag` 接在 `body` 尾部，Node 单独存），
+/// 两台 Host 从不共用一个落盘位置。不锁格式版本。
 const RECORDS_TABLE: &str = "CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id))";
 /// SQLite 锁等待：真实物理上限（L5），不是业务限额。
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+/// `-wal` 在检查点之后截到的上限（字节）：旧页面镜像不在盘上长留。L5 磁盘卫生，不是业务限额。
+const JOURNAL_SIZE_LIMIT: u64 = 16 * 1024 * 1024;
+/// 另一个进程正在导入旧目录时最多再等几轮锁（每轮一个锁等待）。L5 物理等待。
+const IMPORT_LOCK_ROUNDS: usize = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,6 +86,9 @@ pub struct StorageListPage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,
     pub cost: StorageListCost,
+    /// Ids on this page whose stored envelope could not be read; left out of `records`, the page goes on.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub damaged: Vec<String>,
 }
 
 fn invalid(field: &str) -> HostError {
@@ -118,39 +126,75 @@ fn safe_segment(value: &str, field: &str) -> Result<String, HostError> {
     Ok(value.to_string())
 }
 
-/// 磁盘满和配额是稳定错误；锁等太久是冲突；其余写不出可用结果的一律进对账。
-fn sqlite_error(error: rusqlite::Error) -> HostError {
+/// Where a failure happened decides what it means: only a failed COMMIT leaves the outcome unknown.
+#[derive(Clone, Copy, PartialEq)]
+enum Phase {
+    Open,
+    Before,
+    Commit,
+}
+
+fn is_busy(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(ErrorCode::DatabaseBusy) | Some(ErrorCode::DatabaseLocked)
+    )
+}
+
+/// `STORAGE_CONFLICT` 只留给版本核对；锁等太久是「这次没写成、可以再试」；磁盘满就是磁盘满；
+/// 只有提交那一步失败才是真不知道写没写成。
+fn sqlite_failure(error: rusqlite::Error, phase: Phase) -> HostError {
     match error.sqlite_error_code() {
-        Some(ErrorCode::DiskFull) => HostError::new(
-            "STORAGE_QUOTA_EXCEEDED",
-            "The local store ran out of space; nothing was committed.",
-        ),
+        Some(ErrorCode::DiskFull) => quota(),
         Some(ErrorCode::DatabaseBusy) | Some(ErrorCode::DatabaseLocked) => HostError::new(
-            "STORAGE_CONFLICT",
-            "Another writer held the local store for too long; nothing was committed.",
+            "STORAGE_UNAVAILABLE",
+            "Another process held the local store for too long; nothing was committed. Try again.",
         ),
-        _ => reconcile(),
+        _ => match phase {
+            Phase::Commit => reconcile(),
+            Phase::Open => HostError::new(
+                "STORAGE_RECONCILE_REQUIRED",
+                "The local store could not be opened: records.sqlite is damaged or is not a Prologue store. Move it aside or restore a backup.",
+            ),
+            Phase::Before => unavailable(),
+        },
     }
 }
 
+fn sqlite_error(error: rusqlite::Error) -> HostError {
+    sqlite_failure(error, Phase::Before)
+}
+
+fn quota() -> HostError {
+    HostError::new(
+        "STORAGE_QUOTA_EXCEEDED",
+        "The local store ran out of space; nothing was committed.",
+    )
+}
+
+fn unavailable() -> HostError {
+    HostError::new(
+        "STORAGE_UNAVAILABLE",
+        "The local store could not complete this operation; nothing was committed.",
+    )
+}
+
+/// 磁盘满：POSIX ENOSPC/EDQUOT/EFBIG 与 Windows ERROR_DISK_FULL / ERROR_HANDLE_DISK_FULL。
 fn io_error(error: std::io::Error) -> HostError {
     if matches!(
         error.raw_os_error(),
-        Some(28) | Some(69) | Some(122) | Some(27)
+        Some(28) | Some(69) | Some(122) | Some(27) | Some(112) | Some(39)
     ) {
-        HostError::new(
-            "STORAGE_QUOTA_EXCEEDED",
-            "The local store ran out of space; nothing was committed.",
-        )
+        quota()
     } else {
-        reconcile()
+        unavailable()
     }
 }
 
 fn reconcile() -> HostError {
     HostError::new(
         "STORAGE_RECONCILE_REQUIRED",
-        "A local write did not report a usable result; it was not retried.",
+        "A local commit did not report a usable result; it was not retried. Read the record back before continuing.",
     )
 }
 
@@ -163,21 +207,43 @@ fn decode(bytes: &[u8]) -> Result<StoredEnvelope, HostError> {
     })
 }
 
+/// A row as a write sees it: missing, readable, or damaged (a write may replace or delete a damaged row).
+enum Held {
+    Missing,
+    Damaged,
+    Readable(StoredEnvelope),
+}
+
 fn encode(envelope: &StoredEnvelope) -> Result<Vec<u8>, HostError> {
     serde_json::to_vec(envelope)
         .map_err(|_| HostError::new("STORAGE_RECONCILE_REQUIRED", "Could not encode the record."))
 }
 
-fn read_in(conn: &Connection, kind: &str, id: &str) -> Result<Option<StoredEnvelope>, HostError> {
+fn raw_in(conn: &Connection, kind: &str, id: &str) -> Result<Option<Vec<u8>>, HostError> {
     conn.query_row(
         "SELECT envelope FROM records WHERE kind=?1 AND id=?2",
         params![kind, id],
         |row| row.get::<_, Vec<u8>>(0),
     )
     .optional()
-    .map_err(sqlite_error)?
-    .map(|bytes| decode(&bytes))
-    .transpose()
+    .map_err(sqlite_error)
+}
+
+/// The exact read stays loud about a damaged row.
+fn read_in(conn: &Connection, kind: &str, id: &str) -> Result<Option<StoredEnvelope>, HostError> {
+    raw_in(conn, kind, id)?
+        .map(|bytes| decode(&bytes))
+        .transpose()
+}
+
+fn held_in(conn: &Connection, kind: &str, id: &str) -> Result<Held, HostError> {
+    Ok(match raw_in(conn, kind, id)? {
+        None => Held::Missing,
+        Some(bytes) => match serde_json::from_slice::<StoredEnvelope>(&bytes) {
+            Ok(envelope) => Held::Readable(envelope),
+            Err(_) => Held::Damaged,
+        },
+    })
 }
 
 fn write_in(
@@ -246,11 +312,20 @@ impl Storage {
             let mut raw = match entry.get_password() {
                 Ok(text) => BASE64.decode(text).map_err(|_| unavailable())?,
                 Err(keyring::Error::NoEntry) => {
-                    let minted = Aes256Gcm::generate_key(OsRng);
-                    entry
-                        .set_password(&BASE64.encode(minted))
-                        .map_err(|_| unavailable())?;
-                    minted.to_vec()
+                    // Two processes must not both mint and overwrite each other's key: hold an OS lock
+                    // (released if the process dies) and look again before minting.
+                    let _minting = KeyMintLock::acquire(&self.root);
+                    match entry.get_password() {
+                        Ok(text) => BASE64.decode(text).map_err(|_| unavailable())?,
+                        Err(keyring::Error::NoEntry) => {
+                            let minted = Aes256Gcm::generate_key(OsRng);
+                            entry
+                                .set_password(&BASE64.encode(minted))
+                                .map_err(|_| unavailable())?;
+                            minted.to_vec()
+                        }
+                        Err(_) => return Err(unavailable()),
+                    }
                 }
                 Err(_) => return Err(unavailable()),
             };
@@ -278,33 +353,28 @@ impl Storage {
 
     fn open(&self) -> Result<Connection, HostError> {
         fs::create_dir_all(&self.root).map_err(io_error)?;
-        let unopenable = |error: rusqlite::Error| match sqlite_error(error) {
-            failure if failure.code() == "STORAGE_RECONCILE_REQUIRED" => HostError::new(
-                "STORAGE_RECONCILE_REQUIRED",
-                "The local store could not be opened: records.sqlite is damaged or is not a Prologue store. Move it aside or restore a backup.",
-            ),
-            failure => failure,
-        };
+        let unopenable = |error: rusqlite::Error| sqlite_failure(error, Phase::Open);
         let conn = Connection::open(self.root.join("records.sqlite")).map_err(unopenable)?;
         conn.busy_timeout(BUSY_TIMEOUT).map_err(unopenable)?;
         conn.execute_batch(&format!(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; {RECORDS_TABLE};"
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA journal_size_limit={JOURNAL_SIZE_LIMIT}; {RECORDS_TABLE};"
         ))
         .map_err(unopenable)?;
         import_legacy_files(&self.root, &conn)?;
         Ok(conn)
     }
 
-    /// One write transaction: reads, CAS and writes all under the SQLite write lock. Any error rolls the whole batch back.
+    /// One write transaction: reads, CAS and writes all under the SQLite write lock. Any error before
+    /// COMMIT rolls the whole batch back for certain; only a failed COMMIT leaves the outcome unknown.
     fn transaction<T>(
         &self,
         work: impl FnOnce(&Transaction<'_>) -> Result<T, HostError>,
     ) -> Result<T, HostError> {
         self.with_db(|conn| {
-            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
-                .map_err(sqlite_error)?;
+            let tx = begin(conn)?;
             let result = work(&tx)?;
-            tx.commit().map_err(sqlite_error)?;
+            tx.commit()
+                .map_err(|error| sqlite_failure(error, Phase::Commit))?;
             Ok(result)
         })
     }
@@ -335,7 +405,9 @@ impl Storage {
             .map(|envelope| Self::record(&kind, &id, &envelope)))
     }
 
-    /// 按 id 升序的一页。游标就是上一页最后一个 id——同进程信任，不加密封（AGENTS §3.5.1）。
+    /// 按 id 升序的一页。游标是 `~` + 上一页最后一个 id——同进程信任，不加密封（AGENTS §3.5.1）。
+    /// `~` 不会开头一个 id，也不出现在旧版密封游标的 base64url 里：升级前留下的游标被干净地拒绝。
+    /// 读不出的坏行不拖垮整个 kind：跳过、点名、照常往下翻。
     pub fn list(
         &self,
         kind: &str,
@@ -345,12 +417,15 @@ impl Storage {
         let kind = safe_segment(kind, "kind")?;
         let after = cursor
             .map(|value| {
-                safe_segment(value, "id").map_err(|_| {
-                    HostError::new(
-                        "STORAGE_KEY_INVALID",
-                        "The storage list cursor is invalid for this store and kind.",
-                    )
-                })
+                value
+                    .strip_prefix('~')
+                    .and_then(|id| safe_segment(id, "id").ok())
+                    .ok_or_else(|| {
+                        HostError::new(
+                            "STORAGE_KEY_INVALID",
+                            "This storage list cursor is from an earlier store layout or another source; start the listing again.",
+                        )
+                    })
             })
             .transpose()?
             .unwrap_or_default();
@@ -372,18 +447,23 @@ impl Storage {
         })?;
         let more = rows.len() > limit;
         let mut records = Vec::new();
+        let mut damaged = Vec::new();
         for (id, bytes) in rows.iter().take(limit) {
-            records.push(Self::record(&kind, id, &decode(bytes)?));
+            match serde_json::from_slice::<StoredEnvelope>(bytes) {
+                Ok(envelope) => records.push(Self::record(&kind, id, &envelope)),
+                Err(_) => damaged.push(id.clone()),
+            }
         }
+        let scanned = rows.len().min(limit);
         let cursor = if more {
-            records.last().map(|one| one.id.clone())
+            rows.get(limit - 1).map(|(id, _)| format!("~{id}"))
         } else {
             None
         };
-        let scanned = records.len();
         Ok(StorageListPage {
             records,
             cursor,
+            damaged,
             cost: StorageListCost {
                 scanned,
                 directory_entries: 0,
@@ -446,10 +526,18 @@ impl Storage {
             }
             planned.push((kind, id, expected, metadata, secure));
         }
+        // Fetch (or mint) the key before taking the write lock: a keychain prompt must not hold every writer up.
+        if planned.iter().any(|(_, _, _, _, secure)| secure.is_some()) {
+            self.with_cipher(|_| ())?;
+        }
         self.transaction(|tx| {
             let mut written = Vec::with_capacity(planned.len());
             for (kind, id, expected, metadata, secure) in planned {
-                let held = read_in(tx, &kind, &id)?.map(|one| one.version).unwrap_or(0);
+                // A damaged row has no readable version; like a missing one it is replaced by a write expecting 0.
+                let held = match held_in(tx, &kind, &id)? {
+                    Held::Readable(one) => one.version,
+                    Held::Missing | Held::Damaged => 0,
+                };
                 if held != expected {
                     return Err(HostError::new(
                         "STORAGE_CONFLICT",
@@ -481,9 +569,12 @@ impl Storage {
     ) -> Result<StorageRecord, HostError> {
         let (kind, id) = (safe_segment(kind, "kind")?, safe_segment(id, "id")?);
         self.transaction(|tx| {
-            let current = read_in(tx, &kind, &id)?.ok_or_else(|| {
-                HostError::new("STORAGE_NOT_FOUND", "There is no such record to remove.")
-            })?;
+            let Held::Readable(current) = held_in(tx, &kind, &id)? else {
+                return Err(HostError::new(
+                    "STORAGE_NOT_FOUND",
+                    "There is no readable record to remove.",
+                ));
+            };
             if current.version != expected_version {
                 return Err(HostError::new(
                     "STORAGE_CONFLICT",
@@ -506,17 +597,19 @@ impl Storage {
     }
 
     /// 物理清除只对墓碑生效；记录已经不在就是已经清掉了（幂等）。
+    /// 物理清除只对墓碑和读不出的坏行生效；不在就是已经清掉了（幂等）。清完让旧页面镜像尽早离盘。
     pub fn purge(&self, kind: &str, id: &str) -> Result<(), HostError> {
         let (kind, id) = (safe_segment(kind, "kind")?, safe_segment(id, "id")?);
         self.transaction(|tx| {
-            let Some(current) = read_in(tx, &kind, &id)? else {
-                return Ok(());
-            };
-            if !current.tombstoned {
-                return Err(HostError::new(
-                    "STORAGE_CONFLICT",
-                    "Only a tombstoned record may be purged; tombstone it first.",
-                ));
+            match held_in(tx, &kind, &id)? {
+                Held::Missing => return Ok(()),
+                Held::Readable(current) if !current.tombstoned => {
+                    return Err(HostError::new(
+                        "STORAGE_CONFLICT",
+                        "Only a tombstoned record may be purged; tombstone it first.",
+                    ));
+                }
+                Held::Readable(_) | Held::Damaged => {}
             }
             tx.execute(
                 "DELETE FROM records WHERE kind=?1 AND id=?2",
@@ -524,7 +617,13 @@ impl Storage {
             )
             .map_err(sqlite_error)?;
             Ok(())
-        })
+        })?;
+        // Best effort: a busy checkpoint changes nothing committed.
+        let _ = self.with_db(|conn| {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+            Ok(())
+        });
+        Ok(())
     }
 
     /// 索引已经作废的密文块。不读、不写墓碑；不在也成功。
@@ -576,52 +675,112 @@ fn import_legacy_files(root: &Path, conn: &Connection) -> Result<(), HostError> 
     if !legacy.is_dir() {
         return Ok(());
     }
-    conn.execute_batch(META_TABLE).map_err(sqlite_error)?;
-    let tx =
-        Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(sqlite_error)?;
-    let done = tx
-        .query_row(
-            "SELECT 1 FROM prologue_meta WHERE key=?1",
-            params![LEGACY_IMPORT],
-            |_| Ok(()),
-        )
-        .optional()
-        .map_err(sqlite_error)?
-        .is_some();
     let mut skipped = Vec::new();
-    if !done {
-        let mut imported = 0usize;
-        for (kind, id, bytes) in read_legacy_records(&legacy, &mut skipped) {
+    let mut round = 0usize;
+    while !import_marked(conn) {
+        // Another process importing holds the write lock: wait it out instead of failing startup.
+        let tx = match Transaction::new_unchecked(conn, TransactionBehavior::Immediate) {
+            Ok(tx) => tx,
+            Err(error) if is_busy(&error) && round < IMPORT_LOCK_ROUNDS => {
+                round += 1;
+                continue;
+            }
+            Err(error) if is_busy(&error) => {
+                return Err(HostError::new(
+                    "STORAGE_UNAVAILABLE",
+                    "Another process is still importing the earlier storage layout; open the Host again shortly.",
+                ));
+            }
+            Err(error) => return Err(sqlite_error(error)),
+        };
+        tx.execute_batch(META_TABLE).map_err(sqlite_error)?;
+        if !import_marked(&tx) {
+            let mut imported = 0usize;
+            // One file at a time: the whole legacy store never sits in memory.
+            stream_legacy_records(&legacy, &mut skipped, |kind, id, bytes| {
+                tx.execute(
+                    "INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?1,?2,?3)",
+                    params![kind, id, bytes],
+                )
+                .map_err(sqlite_error)?;
+                imported += 1;
+                Ok(())
+            })?;
             tx.execute(
-                "INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?1,?2,?3)",
-                params![kind, id, bytes],
+                "INSERT INTO prologue_meta(key,value) VALUES(?1,?2)",
+                params![
+                    LEGACY_IMPORT,
+                    serde_json::json!({ "imported": imported, "skipped": skipped.len() })
+                        .to_string()
+                ],
             )
             .map_err(sqlite_error)?;
-            imported += 1;
         }
-        tx.execute(
-            "INSERT INTO prologue_meta(key,value) VALUES(?1,?2)",
-            params![
-                LEGACY_IMPORT,
-                serde_json::json!({ "imported": imported, "skipped": skipped.len() }).to_string()
-            ],
-        )
-        .map_err(sqlite_error)?;
+        tx.commit()
+            .map_err(|error| sqlite_failure(error, Phase::Commit))?;
     }
-    tx.commit().map_err(sqlite_error)?;
     retire_legacy_folder(root, &legacy, &skipped);
     Ok(())
+}
+
+fn import_marked(conn: &Connection) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM prologue_meta WHERE key=?1",
+        params![LEGACY_IMPORT],
+        |_| Ok(()),
+    )
+    .is_ok()
+}
+
+/// `BEGIN IMMEDIATE`, with one more full lock wait before giving up.
+fn begin(conn: &Connection) -> Result<Transaction<'_>, HostError> {
+    match Transaction::new_unchecked(conn, TransactionBehavior::Immediate) {
+        Ok(tx) => Ok(tx),
+        Err(error) if is_busy(&error) => {
+            Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(sqlite_error)
+        }
+        Err(error) => Err(sqlite_error(error)),
+    }
+}
+
+/// An OS advisory lock on `key.lock` in the store root while a new keychain key is minted.
+/// The OS releases it when the process exits, so a crash never leaves a lock behind.
+struct KeyMintLock(#[allow(dead_code)] Option<fs::File>);
+
+impl KeyMintLock {
+    fn acquire(root: &Path) -> Self {
+        let _ = fs::create_dir_all(root);
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(root.join("key.lock"))
+            .ok();
+        #[cfg(unix)]
+        if let Some(handle) = &file {
+            use std::os::fd::AsRawFd;
+            // SAFETY: flock on a file descriptor this struct owns; released on drop or process exit.
+            unsafe {
+                libc::flock(handle.as_raw_fd(), libc::LOCK_EX);
+            }
+        }
+        Self(file)
+    }
 }
 
 const META_TABLE: &str =
     "CREATE TABLE IF NOT EXISTS prologue_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);";
 const LEGACY_IMPORT: &str = "legacy-json-records";
 
-/// Every importable legacy envelope; `.json` files that could not be read as one go to `skipped` (`kind/file`).
-fn read_legacy_records(legacy: &Path, skipped: &mut Vec<String>) -> Vec<(String, String, Vec<u8>)> {
-    let mut rows = Vec::new();
+/// Hand every importable legacy envelope to `insert`, one file at a time; `.json` files that could not be read as one go to `skipped` (`kind/file`).
+fn stream_legacy_records(
+    legacy: &Path,
+    skipped: &mut Vec<String>,
+    mut insert: impl FnMut(&str, &str, &[u8]) -> Result<(), HostError>,
+) -> Result<(), HostError> {
     for kind in entries(legacy, true) {
         let Ok(kind) = safe_segment(&kind, "kind") else {
+            skipped.push(format!("{kind}/"));
             continue;
         };
         for name in entries(&legacy.join(&kind), false) {
@@ -634,13 +793,13 @@ fn read_legacy_records(legacy: &Path, skipped: &mut Vec<String>) -> Vec<(String,
                 Some((id, bytes))
             });
             match read {
-                Some((id, bytes)) => rows.push((kind.clone(), id, bytes)),
+                Some((id, bytes)) => insert(&kind, &id, &bytes)?,
                 // 单条坏文件留在备份目录里，不拖垮整库。
                 None => skipped.push(format!("{kind}/{name}")),
             }
         }
     }
-    rows
+    Ok(())
 }
 
 /// 导入已经提交之后的收尾，**尽力而为**：记下跳过的文件，再把旧目录改名留作备份。

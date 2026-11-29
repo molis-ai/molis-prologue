@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -118,6 +118,23 @@ describe("授权根靠配置点名，不是靠人点", () => {
     // 名字像子目录、其实在外面的兄弟目录也拒。
     mkdirSync(`${work}-sibling`);
     expect((await failure(() => runtime.workspace.authorize({ path: `${work}-sibling` }))).code).toBe("ROOT_PATH_DENIED");
+    await runtime.shutdown();
+  });
+
+  it("**只授权检查过的那条真实路径**：指向外面的符号链接拒，`..` 开头的子目录名照样是子目录，大小写不敏感的盘不误拒", async () => {
+    const { store, work } = scratch();
+    const outside = mkdtempSync(join(tmpdir(), "prologue-outside-"));
+    symlinkSync(outside, join(work, "escape"));
+    mkdirSync(join(work, "..cache"));
+    const runtime = await agent(headless({ storageRoot: store, allowedRoots: [work] }));
+    expect((await failure(() => runtime.workspace.authorize({ path: join(work, "escape") }))).code).toBe("ROOT_PATH_DENIED");
+    expect((await runtime.workspace.authorize({ path: join(work, "..cache") })).ref.kind).toBe("authorized-root");
+    const shouted = work.toUpperCase();
+    if (shouted !== work && existsSync(shouted)) {
+      const loud = await agent(headless({ storageRoot: join(store, "loud"), allowedRoots: [shouted] }));
+      expect((await loud.workspace.authorize({ path: work })).ref.kind).toBe("authorized-root");
+      await loud.shutdown();
+    }
     await runtime.shutdown();
   });
 

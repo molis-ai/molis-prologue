@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createNodeHost, type NodeHostOptions } from "../../src/node.js";
 import type { HostStorage } from "../../src/host/core/index.js";
 
@@ -36,7 +37,10 @@ export function testNodeHost(options: NodeHostOptions = {}) {
 
 function storedRows(root: string): { kind: string; id: string; envelope: Buffer }[] {
   if (!existsSync(join(root, "records.sqlite"))) return [];
-  const db = new DatabaseSync(join(root, "records.sqlite"), { readOnly: true });
+  // Read without leaving a trace: immutable when every committed page is already in the main file.
+  const uri = pathToFileURL(join(root, "records.sqlite")); uri.searchParams.set("mode", "ro");
+  if (!existsSync(join(root, "records.sqlite-wal"))) uri.searchParams.set("immutable", "1");
+  const db = new DatabaseSync(uri.href, { readOnly: true });
   try {
     return db.prepare("SELECT kind,id,envelope FROM records ORDER BY kind,id").all()
       .map((row) => ({ kind: String(row.kind), id: String(row.id), envelope: Buffer.from(row.envelope as Uint8Array) }));

@@ -37,6 +37,8 @@ export interface StorageListPage {
   readonly cursor?: string;
   /** Actual work reported by this Host; omission means unknown, never zero. */
   readonly cost?: StorageListCost;
+  /** Ids on this page whose stored envelope could not be read. They are left out of `records`; the page and cursor go on. */
+  readonly damaged?: readonly string[];
 }
 
 export interface StorageListCost {
@@ -73,6 +75,8 @@ export interface StorageObservationReader {
   capture(ids: readonly string[]): Promise<StorageObservation>;
   page(input: { readonly limit: number; readonly cursor?: string; readonly retainAuthentication?: true }): Promise<{
     readonly observation: StorageObservation; readonly cursor?: string; readonly cost: StorageListCost;
+    /** Issued ids whose stored envelope could not be read; their records are `undefined`. */
+    readonly damaged?: readonly string[];
   }>;
   /** Optional candidate address range, not scope authority. Same bounded page rules;
    * its cursor continues only inside this prefix. */

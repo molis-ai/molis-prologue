@@ -472,3 +472,63 @@ fn a_damaged_store_file_fails_with_an_actionable_error_and_is_left_alone() {
     );
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// Overwrite one row with bytes that are not an envelope (a host-envelope fault fixture).
+fn damage(dir: &std::path::Path, id: &str) {
+    let conn = rusqlite::Connection::open(dir.join("records.sqlite")).unwrap();
+    conn.execute(
+        "UPDATE records SET envelope=?1 WHERE kind='notes' AND id=?2",
+        rusqlite::params![b"{torn".to_vec(), id],
+    )
+    .unwrap();
+}
+
+/// 坏掉的一行不拖垮整个 kind：列表跳过并点名它、游标照常往下；精确读照样报对账；
+/// 版本 0 的写覆盖它，清除也删得掉；升级前留下的游标被干净地拒绝。
+#[test]
+fn a_damaged_row_is_skipped_by_listing_and_can_be_replaced_or_purged() {
+    let dir = temp_dir("damaged-row");
+    let store = test_storage(&dir);
+    for id in ["a", "b", "c"] {
+        store
+            .commit("notes", id, 0, serde_json::json!({ "id": id }), None)
+            .unwrap();
+    }
+    damage(&dir, "b");
+    let first = store.list("notes", 2, None).unwrap();
+    assert_eq!(
+        first
+            .records
+            .iter()
+            .map(|one| one.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["a"]
+    );
+    assert_eq!(first.damaged, vec!["b".to_string()]);
+    let second = store.list("notes", 2, first.cursor.as_deref()).unwrap();
+    assert_eq!(second.records[0].id, "c");
+    assert_eq!(
+        store.get("notes", "b").unwrap_err().code(),
+        "STORAGE_RECONCILE_REQUIRED"
+    );
+    assert_eq!(
+        store
+            .commit("notes", "b", 0, serde_json::json!({ "fixed": true }), None)
+            .unwrap()
+            .version,
+        1
+    );
+    damage(&dir, "c");
+    store
+        .purge("notes", "c")
+        .expect("a damaged row can be purged");
+    assert_eq!(store.list("notes", 10, None).unwrap().records.len(), 2);
+    assert_eq!(
+        store
+            .list("notes", 1, Some("c2VhbGVkLWN1cnNvci1mcm9tLWJlZm9yZQ"))
+            .unwrap_err()
+            .code(),
+        "STORAGE_KEY_INVALID"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

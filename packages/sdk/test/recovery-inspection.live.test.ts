@@ -1,5 +1,6 @@
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -49,6 +50,32 @@ describe("offline recovery inspection through public Node entry points", () => {
     const reader = await open(f.options);
     expect(await reader.inspectSession({ ref: session.ref })).toEqual({ state: "present", preview, sessionState });
     await reader.close(); expect(bytes(f.root)).toEqual(before);
+  });
+
+  it("opens read-only: no WAL or shared-memory file appears and nothing on disk changes", async () => {
+    const f = await ready(); await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" });
+    await f.stop(); await f.host.closeStorage();
+    const names = readdirSync(f.root).sort(), before = bytes(f.root);
+    expect(names).not.toContain("records.sqlite-wal");
+    const source = await open(f.options);
+    expect((await source.sessionTerminations({})).items).toEqual([]);
+    expect(readdirSync(f.root).sort()).toEqual(names);
+    await source.close();
+    expect(readdirSync(f.root).sort()).toEqual(names); expect(bytes(f.root)).toEqual(before);
+  });
+
+  it("reads a never-imported legacy layout without creating a database, importing or renaming anything", async () => {
+    const f = await ready(); await f.stop(); await f.host.closeStorage();
+    const legacy = directory();
+    writeFileSync(join(legacy, "storage.key"), randomBytes(32));
+    mkdirSync(join(legacy, "records", INDEX), { recursive: true });
+    writeFileSync(join(legacy, "records", INDEX, "index.json"), JSON.stringify({ version: 3, updatedAtMs: 1, metadata: { schema: 1 }, tombstoned: false }));
+    const names = readdirSync(legacy).sort();
+    const source = await open({ ...f.options, storageRoot: legacy });
+    expect(await source.storage.get({ kind: INDEX, id: "index" })).toMatchObject({ version: 3, metadata: { schema: 1 } });
+    await source.close();
+    expect(readdirSync(legacy).sort()).toEqual(names);
+    expect(existsSync(join(legacy, "records", INDEX, "index.json"))).toBe(true);
   });
 
   it("requires the synchronous App barrier before reading or creating anything", async () => {
@@ -184,7 +211,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it.each(["version", "metadata"] as const)("rejects a damaged %s instead of returning an empty complete page", async damage => {
+  it.each(["version", "metadata"] as const)("skips a damaged %s Session in listings while its exact inspection stays loud", async damage => {
     const f = await ready(); const session = await f.runtime.sessions.create(); await session.appendEntry({ key: "x", data: "Private" }); await f.stop();
     // Host-envelope fault fixture: ordinary public Session writes cannot produce this corruption.
     const db = new DatabaseSync(join(f.root, "records.sqlite"));
@@ -196,7 +223,7 @@ describe("offline recovery inspection through public Node entry points", () => {
       db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from(JSON.stringify(value)), ...where);
     } finally { db.close(); }
     const before = bytes(f.root), source = await open(f.options);
-    await expect(source.sessionTerminations({})).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect((await source.sessionTerminations({})).items).toEqual([]);
     await expect(source.inspectSession({ ref: session.ref })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     expect(bytes(f.root)).toEqual(before);
   });

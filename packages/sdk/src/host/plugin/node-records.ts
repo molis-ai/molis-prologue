@@ -1,10 +1,15 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment, isPlainRecord } from "../core/storage-contract.js";
 
-/** 磁盘上的记录形状。App 看不到这个，它是 Host 的内部事实。 */
+/**
+ * 库里的记录形状。App 看不到这个，它是 Host 的内部事实。
+ * 和原生 Host 那张表同名同列，但加密正文的形状不同（这里 `tag` 单独存，原生把它接在 `body` 尾部）——
+ * 两台 Host 从不共用一个落盘位置。
+ */
 export interface StoredEnvelope {
   readonly version: number;
   readonly updatedAtMs: number;
@@ -22,93 +27,165 @@ export function isStoredEnvelope(value: unknown): value is StoredEnvelope {
   return secure === undefined || (isPlainRecord(secure) && typeof secure.iv === "string" && typeof secure.tag === "string" && typeof secure.body === "string");
 }
 
+/** A stored row whose envelope cannot be read: listings skip it, a write may replace or delete it. */
+export const DAMAGED = Symbol("damaged");
+export function tryDecodeEnvelope(bytes: Buffer): StoredEnvelope | typeof DAMAGED {
+  try {
+    const value: unknown = JSON.parse(bytes.toString("utf8"));
+    return isStoredEnvelope(value) ? value : DAMAGED;
+  } catch {
+    return DAMAGED;
+  }
+}
+export function decodeEnvelope(bytes: Buffer): StoredEnvelope {
+  const value = tryDecodeEnvelope(bytes);
+  if (value === DAMAGED) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A stored record could not be decoded; it needs to be reconciled by hand.");
+  return value;
+}
+
 /**
- * 同一张表，和以前 `indexed-v1` 一字不差：已经是 SQLite 的旧库原样打开，不转换。
+ * 和以前 `indexed-v1` 同一张表：已经是 SQLite 的旧库原样打开，不转换。
  * 不锁 `user_version`——格式没有版本号可以拒读。
  */
-const RECORDS_TABLE = "CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id))";
-/** SQLite 锁等待：真实物理上限（L5），不是业务限额。多进程写同一库时排队而不是立刻报冲突。 */
-const SQLITE_BUSY_TIMEOUT_MS = 5_000;
+export const RECORDS_TABLE = "CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id))";
+/** SQLite 锁等待：真实物理上限（L5），不是业务限额。多进程写同一库时排队而不是立刻报错。 */
+export const SQLITE_BUSY_TIMEOUT_MS = 5_000;
+/** `-wal` 在检查点之后截到的上限：旧页面镜像不在盘上长留（L5 磁盘卫生，不是业务限额）。 */
+const JOURNAL_SIZE_LIMIT = 16 * 1024 * 1024;
 const SQLITE_BUSY = 5, SQLITE_LOCKED = 6, SQLITE_FULL = 13;
 
-/** 磁盘满和配额是稳定错误，不能让调用方以为写成功了。 */
-export function storageFailure(error: unknown, unusable = "A local write did not report a usable result; it was not retried."): PrologueError {
-  const code = (error as { code?: unknown } | undefined)?.code;
+export type StoragePhase = "open" | "read" | "write" | "commit";
+export function isBusy(error: unknown): boolean {
   const sqlite = (error as { errcode?: unknown } | undefined)?.errcode;
   const primary = typeof sqlite === "number" ? sqlite & 0xff : undefined;
-  if (code === "ENOSPC" || code === "EDQUOT" || code === "EFBIG" || primary === SQLITE_FULL)
+  return primary === SQLITE_BUSY || primary === SQLITE_LOCKED;
+}
+
+/**
+ * 稳定错误码只说清一件事。`STORAGE_CONFLICT` 只留给版本核对；锁等太久是「这次没写成、可以再试」；
+ * 只有提交那一步失败才是真不知道写没写成（`STORAGE_RECONCILE_REQUIRED`）。
+ */
+export function storageFailure(error: unknown, phase: StoragePhase): PrologueError {
+  const code = (error as { code?: unknown } | undefined)?.code;
+  const sqlite = (error as { errcode?: unknown } | undefined)?.errcode;
+  if (code === "ENOSPC" || code === "EDQUOT" || code === "EFBIG" || (typeof sqlite === "number" && (sqlite & 0xff) === SQLITE_FULL))
     return createPrologueError("STORAGE_QUOTA_EXCEEDED", "The local store ran out of space; nothing was committed.");
-  if (primary === SQLITE_BUSY || primary === SQLITE_LOCKED)
-    return createPrologueError("STORAGE_CONFLICT", "Another writer held the local store for too long; nothing was committed.");
-  return createPrologueError("STORAGE_RECONCILE_REQUIRED", unusable);
+  if (isBusy(error))
+    return createPrologueError("STORAGE_UNAVAILABLE", "Another process held the local store for too long; nothing was committed. Try again.");
+  if (phase === "commit")
+    return createPrologueError("STORAGE_RECONCILE_REQUIRED", "A local commit did not report a usable result; it was not retried. Read the record back before continuing.");
+  if (phase === "open")
+    return createPrologueError("STORAGE_RECONCILE_REQUIRED", "The local store could not be opened: records.sqlite is damaged or is not a Prologue store. Move it aside or restore a backup.");
+  return createPrologueError("STORAGE_UNAVAILABLE", "The local store could not complete this operation; nothing was committed.");
 }
 
 export interface RecordsTransaction {
-  read(kind: string, id: string): StoredEnvelope | undefined;
+  read(kind: string, id: string): StoredEnvelope | typeof DAMAGED | undefined;
   write(kind: string, id: string, envelope: StoredEnvelope): void;
   remove(kind: string, id: string): void;
+}
+
+/** Writable: WAL, full sync, secure delete, a bounded `-wal`, then the one-time legacy import. */
+function openWritable(root: string): DatabaseSync {
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(join(root, "records.sqlite"), { allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
+  try {
+    db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA journal_size_limit=${JOURNAL_SIZE_LIMIT}; ${RECORDS_TABLE}`);
+    importLegacyRecords(db, root);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+/**
+ * Read-only: no new file, no `-wal`/`-shm`, no journal-mode switch, no import or rename.
+ * A layout whose legacy JSON was never imported is read from a private in-memory copy instead.
+ */
+function readOnlyUri(path: string): string {
+  const uri = pathToFileURL(path); uri.searchParams.set("mode", "ro");
+  // No `-wal` means every committed page is in the main file: read it as immutable so SQLite creates no `-wal`/`-shm`.
+  // With a `-wal` left behind (a writer that did not close), read through it; those files already exist.
+  if (!existsSync(`${path}-wal`)) uri.searchParams.set("immutable", "1");
+  return uri.href;
+}
+
+function openReadOnly(root: string): DatabaseSync {
+  const path = join(root, "records.sqlite");
+  if (existsSync(path)) {
+    const db = new DatabaseSync(readOnlyUri(path), { readOnly: true, allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
+    try {
+      if (!legacyPending(db, root)) return db;
+    } catch (error) { db.close(); throw error; }
+    db.close();
+  }
+  const memory = new DatabaseSync(":memory:", { allowExtension: false });
+  try {
+    memory.exec(RECORDS_TABLE);
+    if (existsSync(path)) {
+      memory.prepare("ATTACH DATABASE ? AS disk").run(readOnlyUri(path));
+      memory.exec("INSERT INTO records SELECT kind,id,envelope FROM disk.records; DETACH DATABASE disk");
+    }
+    copyLegacyRecords(memory, root);
+    return memory;
+  } catch (error) { memory.close(); throw error; }
+}
+
+function prepareStatements(db: DatabaseSync) {
+  const prepare = (sql: string): StatementSync => db.prepare(sql);
+  return {
+    get: prepare("SELECT envelope FROM records WHERE kind=? AND id=?"),
+    put: prepare("INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"),
+    remove: prepare("DELETE FROM records WHERE kind=? AND id=?"),
+    page: prepare("SELECT id,envelope FROM records WHERE kind=? ORDER BY id LIMIT ?"),
+    pageAfter: prepare("SELECT id,envelope FROM records WHERE kind=? AND id>? ORDER BY id LIMIT ?"),
+    range: prepare("SELECT id,envelope FROM records WHERE kind=? AND id>=? AND id<? ORDER BY id LIMIT ?"),
+    rangeAfter: prepare("SELECT id,envelope FROM records WHERE kind=? AND id>=? AND id<? AND id>? ORDER BY id LIMIT ?"),
+    sealed: prepare("SELECT 1 AS sealed FROM records WHERE CASE WHEN json_valid(CAST(envelope AS TEXT)) THEN json_type(CAST(envelope AS TEXT),'$.secure') END IS NOT NULL LIMIT 1"),
+  };
 }
 
 /**
  * Node Host 的唯一存储引擎：一个 SQLite 文件，WAL，一条长连接。
  *
- * 拥有：连接、事务和旧 JSON 目录的一次性导入。不拥有：版本 CAS、加密和公开投影——那是 `NodeStorage`。
- * 跨进程写由 SQLite 自己的写锁串住（`BEGIN IMMEDIATE`）；进程崩在事务中途，SQLite 自己回滚，
- * 没有要人清的写声明。
+ * 拥有：连接与事务。不拥有：版本 CAS、加密和公开投影——那是 `NodeStorage`。旧 JSON 目录的一次性导入见本文件末尾。
+ * 跨进程写由 SQLite 自己的写锁串住（`BEGIN IMMEDIATE`）；进程崩在事务中途，SQLite 自己回滚，没有要人清的写声明。
  */
 export class NodeRecords {
   private readonly db: DatabaseSync;
-  private readonly statements: {
-    readonly get: StatementSync; readonly put: StatementSync; readonly remove: StatementSync;
-    readonly page: StatementSync; readonly pageAfter: StatementSync;
-    readonly range: StatementSync; readonly rangeAfter: StatementSync;
-  };
+  private readonly statements: ReturnType<typeof prepareStatements>;
+  private readonly readOnly: boolean;
 
-  constructor(readonly root: string) {
+  constructor(readonly root: string, options: { readonly readOnly?: boolean } = {}) {
     let db: DatabaseSync | undefined;
     try {
-      mkdirSync(root, { recursive: true, mode: 0o700 });
-      db = new DatabaseSync(join(root, "records.sqlite"), { allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
-      db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; ${RECORDS_TABLE}`);
+      db = options.readOnly === true ? openReadOnly(root) : openWritable(root);
+      this.statements = prepareStatements(db);
     } catch (error) {
-      try { db?.close(); } catch { /* Nothing was opened for use. */ }
-      throw storageFailure(error, "The local store could not be opened: records.sqlite is damaged or is not a Prologue store. Move it aside or restore a backup.");
+      try { db?.close(); } catch { /* Nothing was handed out. */ }
+      throw isPrologueError(error) ? error : storageFailure(error, "open");
     }
     this.db = db;
-    const prepare = (sql: string) => this.db.prepare(sql);
-    this.statements = {
-      get: prepare("SELECT envelope FROM records WHERE kind=? AND id=?"),
-      put: prepare("INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"),
-      remove: prepare("DELETE FROM records WHERE kind=? AND id=?"),
-      page: prepare("SELECT id,envelope FROM records WHERE kind=? ORDER BY id LIMIT ?"),
-      pageAfter: prepare("SELECT id,envelope FROM records WHERE kind=? AND id>? ORDER BY id LIMIT ?"),
-      range: prepare("SELECT id,envelope FROM records WHERE kind=? AND id>=? AND id<? ORDER BY id LIMIT ?"),
-      rangeAfter: prepare("SELECT id,envelope FROM records WHERE kind=? AND id>=? AND id<? AND id>? ORDER BY id LIMIT ?"),
-    };
-    try {
-      this.importLegacyFiles();
-    } catch (error) {
-      this.db.close();
-      throw error;
-    }
+    this.readOnly = options.readOnly === true;
   }
 
   get isOpen(): boolean { return this.db.isOpen; }
 
   close(): void {
     try { if (this.db.isOpen) this.db.close(); }
-    catch (error) { throw storageFailure(error); }
+    catch (error) { throw storageFailure(error, "write"); }
   }
 
   private open(): void {
     if (!this.db.isOpen) throw createPrologueError("STORAGE_UNAVAILABLE", "This Node storage was closed.");
   }
 
-  /** 原样字节。坏行由调用方按单条处理，不在这里炸掉整页。 */
+  /** 原样字节，不解码；读者决定一条坏行是整次失败（精确读）还是跳过（列表）。 */
   bytes(kind: string, id: string): Buffer | undefined {
     this.open();
     let held: unknown;
-    try { held = this.statements.get.get(kind, id)?.envelope; } catch (error) { throw storageFailure(error); }
+    try { held = this.statements.get.get(kind, id)?.envelope; } catch (error) { throw storageFailure(error, "read"); }
     return held instanceof Uint8Array ? Buffer.from(held) : undefined;
   }
 
@@ -130,102 +207,159 @@ export class NodeRecords {
         rows = after === undefined ? this.statements.range.all(kind, prefix, upper, take) : this.statements.rangeAfter.all(kind, prefix, upper, after, take);
       }
     } catch (error) {
-      throw storageFailure(error);
+      throw storageFailure(error, "read");
     }
     const kept = rows.slice(0, limit);
-    return {
-      ids: kept.map(row => String(row.id)),
-      bytes: kept.map(row => Buffer.from(row.envelope as Uint8Array)),
-      more: rows.length > limit,
-    };
+    return { ids: kept.map(row => String(row.id)), bytes: kept.map(row => Buffer.from(row.envelope as Uint8Array)), more: rows.length > limit };
   }
 
-  /** 一个写事务：读、算、写全在 SQLite 写锁里。抛错就整批回滚，盘上一条都没动。 */
+  /** Whether any stored record carries an encrypted body — a key that never sealed anything may be replaced. */
+  hasSealedBodies(): boolean {
+    this.open();
+    try { return this.statements.sealed.get() !== undefined; } catch (error) { throw storageFailure(error, "read"); }
+  }
+
+  /** 让 `-wal` 里被清除记录的旧页面镜像尽早离盘。尽力而为：有读者占着时下次再截。 */
+  checkpoint(): void {
+    try { this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* A busy checkpoint changes nothing committed. */ }
+  }
+
+  /**
+   * 一个写事务：读、算、写全在 SQLite 写锁里。提交之前的任何失败都整批回滚，盘上一条都没动；
+   * 只有提交那一步失败才是真不知道写没写成。
+   */
   transaction<T>(work: (tx: RecordsTransaction) => T): T {
     this.open();
+    if (this.readOnly) throw createPrologueError("STORAGE_UNAVAILABLE", "This recovery view of the Node store is read-only.");
+    this.begin();
     const { get, put, remove } = this.statements;
+    let result: T;
     try {
-      this.db.exec("BEGIN IMMEDIATE");
-    } catch (error) {
-      throw storageFailure(error);
-    }
-    try {
-      const result = work({
+      result = work({
         read: (kind, id) => {
           const held = get.get(kind, id)?.envelope;
-          return held instanceof Uint8Array ? decodeEnvelope(Buffer.from(held)) : undefined;
+          return held instanceof Uint8Array ? tryDecodeEnvelope(Buffer.from(held)) : undefined;
         },
         write: (kind, id, envelope) => { put.run(kind, id, Buffer.from(JSON.stringify(envelope))); },
         remove: (kind, id) => { remove.run(kind, id); },
       });
-      this.db.exec("COMMIT");
-      return result;
     } catch (error) {
-      try { if (this.db.isTransaction) this.db.exec("ROLLBACK"); } catch { /* SQLite 在连接上自己收尾。 */ }
-      // A refusal from `work` (CAS conflict, encryption) is already the answer; anything else is a write we cannot vouch for.
+      this.rollback();
+      // A refusal from `work` (CAS conflict, encryption) is already the answer.
       if (isPrologueError(error)) throw error;
-      throw storageFailure(error);
+      throw storageFailure(error, "write");
+    }
+    try {
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.rollback();
+      throw storageFailure(error, "commit");
+    }
+    return result;
+  }
+
+  /** One more full lock wait before giving up: a writer that briefly overran is not worth an error. */
+  private begin(): void {
+    for (let attempt = 0; ; attempt += 1) {
+      try { this.db.exec("BEGIN IMMEDIATE"); return; }
+      catch (error) { if (!isBusy(error) || attempt >= 1) throw storageFailure(error, "write"); }
     }
   }
 
-  /**
-   * 旧版把每条记录写成 `records/<kind>/<id>.json`。开库时一次性导进来，旧目录改名留作备份。
-   *
-   * 「已经导过」的标记和导入的行在**同一个事务**里提交：死在提交之前，什么都没导、下次重来；
-   * 提交之后，再开库（含另一个进程同时开库）一律不再导，不会把后来删掉的记录导回来。
-   * 宽容：认不出的文件跳过不炸，名单写进备份目录的 `import-skipped.json`；已经在库里的行不覆盖。
-   * 没有双写、没有开关——导完就只剩 SQLite 这一份。
-   */
-  private importLegacyFiles(): void {
-    const legacy = join(this.root, "records");
-    if (!existsSync(legacy)) return;
-    let skipped: readonly string[] = [];
-    try {
-      this.db.exec(META_TABLE);
-      this.db.exec("BEGIN IMMEDIATE");
-      if (this.db.prepare("SELECT 1 AS done FROM prologue_meta WHERE key=?").get(LEGACY_IMPORT) === undefined) {
-        const found = readLegacyRecords(legacy);
-        const insert = this.db.prepare("INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?,?,?)");
-        for (const [kind, id, bytes] of found.rows) insert.run(kind, id, bytes);
-        this.db.prepare("INSERT INTO prologue_meta(key,value) VALUES(?,?)")
-          .run(LEGACY_IMPORT, JSON.stringify({ imported: found.rows.length, skipped: found.skipped.length }));
-        skipped = found.skipped;
-      }
-      this.db.exec("COMMIT");
-    } catch (error) {
-      try { if (this.db.isTransaction) this.db.exec("ROLLBACK"); } catch { /* 连接自己收尾。 */ }
-      throw storageFailure(error);
-    }
-    retireLegacyFolder(legacy, skipped);
+  private rollback(): void {
+    try { if (this.db.isTransaction) this.db.exec("ROLLBACK"); } catch { /* SQLite 在连接上自己收尾。 */ }
   }
 }
 
+/*
+ * 旧版把每条记录写成 `records/<kind>/<id>.json`。开库时一次性导进来，旧目录改名留作备份。
+ *
+ * 「已经导过」的标记和导入的行在**同一个事务**里提交：死在提交之前，什么都没导、下次重来；
+ * 提交之后，再开库（含另一个进程同时开库）一律不再导，不会把后来删掉的记录导回来。
+ * 一个文件一个文件地读、插，不把整个旧库装进内存。认不出的文件跳过不炸，名单写进备份目录的
+ * `import-skipped.json`；已经在库里的行不覆盖。没有双写、没有开关——导完就只剩 SQLite 这一份。
+ */
 const META_TABLE = "CREATE TABLE IF NOT EXISTS prologue_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)";
 const LEGACY_IMPORT = "legacy-json-records";
+/** 另一个进程正在导入时最多再等几轮锁（每轮一个锁等待）。L5 物理等待，不是业务限额。 */
+const IMPORT_LOCK_ROUNDS = 12;
 
-/** Every importable legacy envelope, plus the `.json` files that could not be read as one (`kind/file`). */
-function readLegacyRecords(legacy: string): { rows: [string, string, Buffer][]; skipped: string[] } {
-  const rows: [string, string, Buffer][] = [], skipped: string[] = [];
-  for (const kind of safeEntries(legacy, true)) {
-    for (const name of safeEntries(join(legacy, kind), false)) {
+function importMarked(db: DatabaseSync): boolean {
+  try { return db.prepare("SELECT 1 AS done FROM prologue_meta WHERE key=?").get(LEGACY_IMPORT) !== undefined; }
+  catch { return false; } // No marker table yet: nothing was imported.
+}
+
+/** A legacy folder whose contents never reached this database. */
+function legacyPending(db: DatabaseSync, root: string): boolean {
+  return existsSync(join(root, "records")) && !importMarked(db);
+}
+
+/** Stream every importable legacy envelope into `insert`; return the `.json` files that could not be read as one. */
+function streamLegacy(legacy: string, insert: (kind: string, id: string, bytes: Buffer) => void): string[] {
+  const skipped: string[] = [];
+  for (const kind of entries(legacy, true)) {
+    try { assertStorageSegment(kind, "kind"); } catch { skipped.push(`${kind}/`); continue; }
+    for (const name of entries(join(legacy, kind), false)) {
       if (!name.endsWith(".json")) continue;
+      let bytes: Buffer;
       try {
         const id = assertStorageSegment(name.slice(0, -".json".length), "id");
-        const bytes = readFileSync(join(legacy, kind, name));
-        if (!isStoredEnvelope(JSON.parse(bytes.toString("utf8")))) throw new Error("not an envelope");
-        rows.push([kind, id, bytes]);
+        bytes = readFileSync(join(legacy, kind, name));
+        if (tryDecodeEnvelope(bytes) === DAMAGED) throw new Error("not an envelope");
+        insert(kind, id, bytes);
       } catch {
         // 单条坏文件留在备份目录里，不拖垮整库。
         skipped.push(`${kind}/${name}`);
       }
     }
   }
-  return { rows, skipped };
+  return skipped;
+}
+
+/** Writable open: import once under the write lock, waiting out a concurrent importer rather than failing startup. */
+function importLegacyRecords(db: DatabaseSync, root: string): void {
+  const legacy = join(root, "records");
+  if (!existsSync(legacy)) return;
+  let skipped: readonly string[] = [];
+  for (let round = 0; !importMarked(db); round += 1) {
+    try { db.exec("BEGIN IMMEDIATE"); }
+    catch (error) {
+      if (isBusy(error) && round < IMPORT_LOCK_ROUNDS) continue;
+      if (isBusy(error)) throw createPrologueError("STORAGE_UNAVAILABLE", "Another process is still importing the earlier storage layout; open the Host again shortly.");
+      throw storageFailure(error, "write");
+    }
+    try {
+      db.exec(META_TABLE);
+      if (!importMarked(db)) {
+        const insert = db.prepare("INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?,?,?)");
+        let imported = 0;
+        skipped = streamLegacy(legacy, (kind, id, bytes) => { insert.run(kind, id, bytes); imported += 1; });
+        db.prepare("INSERT INTO prologue_meta(key,value) VALUES(?,?)").run(LEGACY_IMPORT, JSON.stringify({ imported, skipped: skipped.length }));
+      }
+    } catch (error) {
+      try { if (db.isTransaction) db.exec("ROLLBACK"); } catch { /* 连接自己收尾。 */ }
+      throw storageFailure(error, "write");
+    }
+    try { db.exec("COMMIT"); }
+    catch (error) {
+      try { if (db.isTransaction) db.exec("ROLLBACK"); } catch { /* 连接自己收尾。 */ }
+      throw storageFailure(error, "commit");
+    }
+  }
+  retireLegacyFolder(legacy, skipped);
+}
+
+/** Read-only recovery view: copy the never-imported legacy rows into a private in-memory database; nothing on disk changes. */
+function copyLegacyRecords(db: DatabaseSync, root: string): void {
+  const legacy = join(root, "records");
+  if (!existsSync(legacy)) return;
+  const insert = db.prepare("INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?,?,?)");
+  streamLegacy(legacy, (kind, id, bytes) => { insert.run(kind, id, bytes); });
 }
 
 /**
  * 导入已经提交之后的收尾，**尽力而为**：记下跳过的文件，再把旧目录改名留作备份。
- * 任何一步失败都不影响已导入的数据——标记已经挡住了第二次导入；目录原样留着，下次开库再试改名。
+ * 任何一步失败都不影响已导入的数据——标记已经挡住第二次导入；目录原样留着，下次开库再试改名。
  */
 function retireLegacyFolder(legacy: string, skipped: readonly string[]): void {
   try {
@@ -236,24 +370,13 @@ function retireLegacyFolder(legacy: string, skipped: readonly string[]): void {
   }
 }
 
-/** 目录里叫得出安全片段名的条目；隐藏文件和别的杂物不认。 */
-function safeEntries(dir: string, directories: boolean): string[] {
+/** 目录里的条目名；隐藏文件和别的杂物不认。 */
+function entries(dir: string, directories: boolean): string[] {
   try {
     return readdirSync(dir, { withFileTypes: true })
       .filter(entry => !entry.name.startsWith(".") && (directories ? entry.isDirectory() : entry.isFile()))
-      .map(entry => entry.name)
-      .filter(name => {
-        if (!directories) return true;
-        try { assertStorageSegment(name, "kind"); return true; } catch { return false; }
-      });
+      .map(entry => entry.name);
   } catch {
     return [];
   }
-}
-
-export function decodeEnvelope(bytes: Buffer): StoredEnvelope {
-  let value: unknown;
-  try { value = JSON.parse(bytes.toString("utf8")); } catch { value = undefined; }
-  if (!isStoredEnvelope(value)) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A stored record could not be decoded; it needs to be reconciled by hand.");
-  return value;
 }

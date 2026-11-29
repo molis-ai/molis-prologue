@@ -94,7 +94,9 @@ export class TauriStorage implements HostStorage {
     }
     const records = page.records.map((entry) => this.record(entry));
     const cost = listCost(page.cost);
-    return typeof page.cursor === "string" ? { records, cost, cursor: page.cursor } : { records, cost };
+    // Ids the native store could not read; tolerant: anything else in that field is ignored, not fatal.
+    const damaged = Array.isArray(page.damaged) ? page.damaged.filter((id): id is string => typeof id === "string") : [];
+    return { records, cost, ...(typeof page.cursor === "string" ? { cursor: page.cursor } : {}), ...(damaged.length === 0 ? {} : { damaged }) };
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {

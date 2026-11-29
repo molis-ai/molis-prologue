@@ -1,9 +1,9 @@
 import { createCipheriv, randomBytes } from "node:crypto";
-import { chmodSync, closeSync, existsSync, fsyncSync, openSync, readFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment, type HostStorage, type StorageCommitInput, type StorageListPage, type StorageObservationReader, type StorageRecord } from "../core/storage-contract.js";
-import { decodeEnvelope, NodeRecords, storageFailure, type RecordsTransaction, type StoredEnvelope } from "./node-records.js";
+import { DAMAGED, decodeEnvelope, NodeRecords, storageFailure, type RecordsTransaction, type StoredEnvelope } from "./node-records.js";
 import { AuthenticatedEnvelopes, createObservationReader, decryptStoredBody, DEFAULT_OBSERVATION_CACHE, toStorageRecord,
   type NodeObservationCacheOptions } from "./node-storage-observations.js";
 
@@ -13,6 +13,8 @@ const KEY_BYTES = 32;
 export interface NodeStorageOptions {
   /** Recovery handles open only a store that already exists; they never mint a key or a fresh store. */
   readonly existingOnly?: boolean;
+  /** Recovery inspection: nothing on disk changes — no new file, WAL, journal-mode switch, import or key. */
+  readonly readOnly?: boolean;
   /** Authenticated-body reuse across list pages. Either zero disables reuse. */
   readonly observationCache?: NodeObservationCacheOptions;
 }
@@ -27,12 +29,14 @@ export class NodeStorage implements HostStorage {
   private readonly records: NodeRecords;
   private readonly cache: AuthenticatedEnvelopes;
   private key: Buffer | undefined;
+  private readonly readOnly: boolean;
 
   constructor(private readonly root: string, options: NodeStorageOptions = {}) {
-    if (options.existingOnly === true && !existsSync(join(root, KEY_FILE)))
+    this.readOnly = options.readOnly === true;
+    if ((options.existingOnly === true || this.readOnly) && !existsSync(join(root, KEY_FILE)))
       throw createPrologueError("STORAGE_UNAVAILABLE", "There is no existing Node store at that location.");
     this.cache = new AuthenticatedEnvelopes({ ...(options.observationCache ?? DEFAULT_OBSERVATION_CACHE) });
-    this.records = new NodeRecords(root);
+    this.records = new NodeRecords(root, { readOnly: this.readOnly });
   }
 
   /** Idempotent. Stop every sharing Runtime and App I/O first; a closed store cannot be reopened. */
@@ -63,7 +67,7 @@ export class NodeStorage implements HostStorage {
   async list(input: { kind: string; limit?: number; cursor?: string }): Promise<StorageListPage> {
     const page = await this.observations(input.kind).page({ limit: input.limit ?? 100, ...(input.cursor === undefined ? {} : { cursor: input.cursor }) });
     return { records: page.observation.records.filter((record): record is StorageRecord => record !== undefined), cost: page.cost,
-      ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
+      ...(page.cursor === undefined ? {} : { cursor: page.cursor }), ...(page.damaged === undefined ? {} : { damaged: page.damaged }) };
   }
 
   async readSecure(input: { kind: string; id: string }): Promise<Uint8Array> {
@@ -87,7 +91,9 @@ export class NodeStorage implements HostStorage {
     }
   }
 
-  private envelopeFor(input: StorageCommitInput, current: StoredEnvelope | undefined): StoredEnvelope {
+  /** A damaged row has no readable version; like a missing one it is replaced by a write expecting version 0. */
+  private envelopeFor(input: StorageCommitInput, held: StoredEnvelope | typeof DAMAGED | undefined): StoredEnvelope {
+    const current = held === DAMAGED ? undefined : held;
     if ((current?.version ?? 0) !== input.expectedVersion) {
       throw createPrologueError("STORAGE_CONFLICT", `This record is at version ${current?.version ?? 0}, not the expected ${input.expectedVersion}.`);
     }
@@ -117,6 +123,8 @@ export class NodeStorage implements HostStorage {
   private commitAll(inputs: readonly StorageCommitInput[]): StorageRecord[] {
     if (new Set(inputs.map(input => `${input.kind}\0${input.id}`)).size !== inputs.length)
       throw createPrologueError("STORAGE_CONFLICT", "A storage batch cannot write the same record twice.");
+    // Obtain the key before taking the write lock: minting does file I/O nobody should wait behind.
+    if (inputs.some(input => input.secureBody !== undefined)) this.secretKey();
     return this.write(inputs, tx => inputs.map(input => {
       const envelope = this.envelopeFor(input, tx.read(input.kind, input.id));
       tx.write(input.kind, input.id, envelope);
@@ -128,7 +136,7 @@ export class NodeStorage implements HostStorage {
   async remove(input: { kind: string; id: string; expectedVersion: number }): Promise<StorageRecord> {
     return this.write([input], tx => {
       const current = tx.read(input.kind, input.id);
-      if (current === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "There is no such record to remove.");
+      if (current === undefined || current === DAMAGED) throw createPrologueError("STORAGE_NOT_FOUND", "There is no readable record to remove.");
       if (current.version !== input.expectedVersion)
         throw createPrologueError("STORAGE_CONFLICT", `This record is at version ${current.version}, not the expected ${input.expectedVersion}.`);
       const envelope: StoredEnvelope = { version: current.version + 1, updatedAtMs: Date.now(), metadata: {}, tombstoned: true };
@@ -137,14 +145,15 @@ export class NodeStorage implements HostStorage {
     });
   }
 
-  /** 物理清除只对墓碑生效；记录已经不在就是已经清掉了（幂等）。 */
+  /** 物理清除只对墓碑和读不出的坏行生效；记录已经不在就是已经清掉了（幂等）。清完让旧页面镜像尽早离盘。 */
   async purge(input: { kind: string; id: string }): Promise<void> {
     this.write([input], tx => {
       const current = tx.read(input.kind, input.id);
       if (current === undefined) return;
-      if (!current.tombstoned) throw createPrologueError("STORAGE_CONFLICT", "Only a tombstoned record may be purged; tombstone it first.");
+      if (current !== DAMAGED && !current.tombstoned) throw createPrologueError("STORAGE_CONFLICT", "Only a tombstoned record may be purged; tombstone it first.");
       tx.remove(input.kind, input.id);
     });
+    this.records.checkpoint();
   }
 
   /**
@@ -158,33 +167,52 @@ export class NodeStorage implements HostStorage {
   /**
    * 加密密钥由 Host 保管。文件权限压到仅本人可读；拿不到密钥就抛，
    * **绝不退成明文**——那是完成门明确禁止的降级。
+   *
+   * 铸新钥匙先写临时文件并落稳，再原子地挂到位：崩在中间不会留下半把钥匙。尺寸不对的钥匙文件只有在
+   * 它从没封过任何正文时才换一把新的——否则换掉就等于丢掉那些正文。
    */
   private secretKey(): Buffer {
     if (this.key !== undefined) return this.key;
     const path = join(this.root, KEY_FILE);
     try {
-      if (existsSync(path)) {
-        const held = readFileSync(path);
-        if (held.byteLength !== KEY_BYTES) {
-          held.fill(0);
-          throw new Error("key file was the wrong size");
-        }
-        return this.key = held;
-      }
-      const minted = randomBytes(KEY_BYTES);
-      const handle = openSync(path, "wx", 0o600);
-      try {
-        writeSync(handle, minted);
-        fsyncSync(handle);
-      } finally {
-        closeSync(handle);
-      }
-      chmodSync(path, 0o600);
-      return this.key = minted;
+      const held = existsSync(path) ? readFileSync(path) : undefined;
+      if (held?.byteLength === KEY_BYTES) return this.key = held;
+      held?.fill(0);
+      if (this.readOnly || (held !== undefined && this.records.hasSealedBodies())) throw new Error("no usable key");
+      return this.key = mintKey(path, held !== undefined);
     } catch (error) {
-      const failure = storageFailure(error);
+      const failure = storageFailure(error, "write");
       if (failure.code === "STORAGE_QUOTA_EXCEEDED") throw failure;
       throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "The Host could not obtain a storage key, so nothing was written in the clear.");
     }
+  }
+}
+
+/** Temp file + fsync, then link (first minter wins) or rename (replacing a key that never sealed anything). */
+function mintKey(path: string, replace: boolean): Buffer {
+  const minted = randomBytes(KEY_BYTES), temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+  const handle = openSync(temp, "wx", 0o600);
+  try {
+    writeSync(handle, minted);
+    fsyncSync(handle);
+  } finally {
+    closeSync(handle);
+  }
+  try {
+    if (replace) renameSync(temp, path);
+    else {
+      try { linkSync(temp, path); }
+      catch (error) {
+        if ((error as { code?: unknown }).code !== "EEXIST") throw error;
+        // Another process minted first: use its key, not ours.
+        minted.fill(0);
+        const theirs = readFileSync(path);
+        if (theirs.byteLength !== KEY_BYTES) throw new Error("key file was the wrong size");
+        return theirs;
+      }
+    }
+    return minted;
+  } finally {
+    rmSync(temp, { force: true });
   }
 }

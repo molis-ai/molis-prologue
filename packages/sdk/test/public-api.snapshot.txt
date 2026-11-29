@@ -6041,6 +6041,7 @@ export interface StorageListPage {
     readonly records: readonly StorageRecord[];
     readonly cursor?: string;
     readonly cost?: StorageListCost;
+    readonly damaged?: readonly string[];
 }
 
 host/core/storage-contract.d.ts :: StorageObservation
@@ -6074,6 +6075,7 @@ export interface StorageObservationReader {
         readonly observation: StorageObservation;
         readonly cursor?: string;
         readonly cost: StorageListCost;
+        readonly damaged?: readonly string[];
     }>;
     pagePrefix?(input: {
         readonly prefix: string;

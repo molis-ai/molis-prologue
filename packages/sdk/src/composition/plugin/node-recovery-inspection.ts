@@ -140,7 +140,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
   await access.authorizeAdoption({ scopes });
   for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} });
   current();
-  const node = new NodeStorage(root, { existingOnly: true });
+  const node = new NodeStorage(root, { readOnly: true });
   const pending = new Set<Promise<unknown>>();
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> => {

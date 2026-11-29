@@ -1,7 +1,7 @@
 import { createDecipheriv } from "node:crypto";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment, type StorageObservation, type StorageObservationReader, type StorageRecord } from "../core/storage-contract.js";
-import { decodeEnvelope, type NodeRecords, type StoredEnvelope } from "./node-records.js";
+import { DAMAGED, decodeEnvelope, tryDecodeEnvelope, type NodeRecords, type StoredEnvelope } from "./node-records.js";
 
 export interface NodeObservationCacheOptions {
   readonly maxEntries: number;
@@ -36,10 +36,16 @@ export function decryptStoredBody(secure: NonNullable<StoredEnvelope["secure"]>,
   }
 }
 
-/** A plain continuation: the last id of the previous page. Same-process trust needs no sealing (AGENTS §3.5.1). */
+/**
+ * A plain continuation: `~` + the last id of the previous page. Same-process trust needs no sealing (AGENTS §3.5.1).
+ * The `~` cannot start an id or appear in the base64url of an older sealed cursor, so a cursor kept from before
+ * this layout is refused cleanly instead of being read as an id.
+ */
 export function cursorAfter(cursor: string | undefined, prefix?: string): string | undefined {
   if (cursor === undefined) return undefined;
-  const id = assertStorageSegment(cursor, "id");
+  if (!cursor.startsWith("~"))
+    throw createPrologueError("STORAGE_KEY_INVALID", "This storage list cursor is from an earlier store layout or another source; start the listing again.");
+  const id = assertStorageSegment(cursor.slice(1), "id");
   if (prefix !== undefined && !id.startsWith(prefix))
     throw createPrologueError("STORAGE_KEY_INVALID", "The storage list cursor does not belong to this prefix.");
   return id;
@@ -183,8 +189,16 @@ export function createObservationReader(kind: string, source: ObservationSource)
     assertReadable();
     const limit = Math.min(Math.max(input.limit, 1), BATCH_BOUND);
     const found = records.page(kind, limit, cursorAfter(input.cursor, prefix), prefix), last = found.ids.at(-1);
-    return { observation: observation(Object.freeze(found.ids), found.bytes, undefined, undefined, input.retainAuthentication),
-      ...(found.more && last !== undefined ? { cursor: last } : {}),
+    // One unreadable row must not hide its whole kind: list it as absent, name it, keep paging.
+    const damaged: string[] = [];
+    const bytes = found.bytes.map((raw, index) => {
+      if (tryDecodeEnvelope(raw) !== DAMAGED) return raw;
+      damaged.push(found.ids[index]!);
+      return undefined;
+    });
+    return { observation: observation(Object.freeze(found.ids), bytes, undefined, undefined, input.retainAuthentication),
+      ...(found.more && last !== undefined ? { cursor: `~${last}` } : {}),
+      ...(damaged.length === 0 ? {} : { damaged: Object.freeze(damaged) }),
       cost: { scanned: found.ids.length, directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "bounded" as const, metadataReads: found.ids.length } };
   };
   return {

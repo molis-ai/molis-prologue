@@ -317,7 +317,7 @@ describe("登记表落盘", () => {
     } finally { await runtime.shutdown(); await host.closeStorage(); }
   });
 
-  it("only ordinary scoped list excludes a physically foreign bad envelope; full validation still rejects it", async () => {
+  it("one unreadable envelope is skipped and named; every other row in the kind still lists", async () => {
     const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host });
     try {
@@ -328,8 +328,14 @@ describe("登记表落盘", () => {
       try { db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from("{}"), `${APP.appId}~memories`, "session.s2.broken.v1"); }
       finally { db.close(); }
       expect(await rows.list(S1)).toEqual([{ id: "target", at: 1, version: 1, state: "active", shape: 1, value: { title: "retained" } }]);
-      await expect(rows.list(S2)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-      await expect(rows.scanValidated(S1, { limit: 1000 })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      expect(await rows.list(S2)).toEqual([]);
+      expect((await rows.scanValidated(S1, { limit: 1000 })).rows.map(row => row.id)).toEqual(["target"]);
+      const page = await host.storage.list({ kind: `${APP.appId}~memories` });
+      expect(page.records.map(record => record.id)).toEqual(["session.s1.target.v1"]);
+      expect(page.damaged).toEqual(["session.s2.broken.v1"]);
+      // The exact read stays loud; a write expecting version 0 replaces the bad row.
+      await expect(host.storage.get({ kind: `${APP.appId}~memories`, id: "session.s2.broken.v1" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      await expect(host.storage.commit({ kind: `${APP.appId}~memories`, id: "session.s2.broken.v1", expectedVersion: 0, metadata: {} })).resolves.toMatchObject({ version: 1 });
       await runtime.shutdown(); await host.closeStorage();
     } finally { await runtime.shutdown(); await host.closeStorage(); }
   });

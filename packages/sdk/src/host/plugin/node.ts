@@ -19,7 +19,7 @@ import {
 } from "../core/index.js";
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, relative, resolve, isAbsolute } from "node:path";
+import { join, relative, resolve, isAbsolute, sep } from "node:path";
 import { NodeCheckpoints } from "./node-checkpoints.js";
 import { NodeCredentials } from "./node-credentials.js";
 import { NodeDispatchFence } from "./node-dispatch.js";
@@ -132,19 +132,28 @@ function createHostStorage(options: NodeHostOptions) {
   return { storageRoot, storage, closeStorage };
 }
 
-/** Configured roots, canonicalized once: `/tmp` and `/private/tmp` are the same place on macOS. */
-function allowedRootsOf(roots: readonly string[] | undefined): ((path: string) => void) | undefined {
+/**
+ * Configured roots, canonicalized once with the OS's own spelling (`realpathSync.native`): `/tmp` and `/private/tmp`
+ * are the same place on macOS, and a case-insensitive disk spells a folder one way only.
+ * Returns the canonical path that was checked; the caller authorizes exactly that path, requiring it to still be canonical,
+ * so a symlink swapped in between cannot widen the grant.
+ */
+function allowedRootsOf(roots: readonly string[] | undefined): ((path: string) => string) | undefined {
   if (roots === undefined) return undefined;
   const named = roots.map((one) => {
-    try { return realpathSync(resolve(one)); }
+    try { return realpathSync.native(resolve(one)); }
     catch { throw createPrologueError("ROOT_NOT_FOUND", "A configured authorized root does not exist; nothing was authorized."); }
   });
   return (path) => {
     let canonical: string;
-    try { canonical = realpathSync(resolve(path)); }
+    try { canonical = realpathSync.native(resolve(path)); }
     catch { throw createPrologueError("ROOT_NOT_FOUND", "The folder does not exist."); }
-    const inside = named.some((root) => { const rest = relative(root, canonical); return rest === "" || (!rest.startsWith("..") && !isAbsolute(rest)); });
+    const inside = named.some((root) => {
+      const rest = relative(root, canonical);
+      return rest === "" || (rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest));
+    });
     if (!inside) throw createPrologueError("ROOT_PATH_DENIED", "That folder is outside this Host's configured roots; nothing was authorized.");
+    return canonical;
   };
 }
 
@@ -358,8 +367,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     inspectDispatch: (input) => dispatch.inspect(input),
     settleDispatch: (input) => dispatch.settle(input),
     async authorizeRoot(input) {
-      assertAllowedRoot?.(input.path);
-      return workspace.authorize(input.path, input.requireCanonical === true);
+      if (assertAllowedRoot === undefined) return workspace.authorize(input.path, input.requireCanonical === true);
+      return workspace.authorize(assertAllowedRoot(input.path), true);
     },
     async listDir(input) {
       return workspace.list(input.rootRef, input.path);

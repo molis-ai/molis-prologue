@@ -1,5 +1,7 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+> **2026-11-29（113-7）：** 本页描述的`memoryStorageFormat: "indexed-v1"`、`mountMemory()`、`NodeRecoveryCloseFailure` 与恢复句柄的前后双轨复鉴已被替换为所有 kind 共用的单一 SQLite 引擎、幂等的 `closeStorage()` 与打开时一次性鉴权（inspection 只读打开）（见 [`slimming-batch-113.md`](./slimming-batch-113.md) `PS-09` / `OM-C18`）。下文保留原文作历史记录。
+
 ## MEM-10 / MEM-11 / MEM-19：单条有界版本、恢复与版本化导出导入 v2（2026-11-14）
 
 **本刀合同。** 消费 App（Molis Work 第 31 批）落齐 Memory P1 单条版本恢复、结构化导出导入 v2、单写主人收口与通用关联对象条件。
