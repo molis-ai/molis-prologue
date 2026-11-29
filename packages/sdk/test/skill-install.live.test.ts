@@ -8,6 +8,8 @@ import { createGitSkillFetcher } from "../src/skill/plugin/git.js";
 import { createRuntime, installSkill, type PrologueError, type Runtime } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+/** 这些用例的来源是本机仓库路径（不出网）；名字一律解析成一个公网地址。 */
+const EGRESS = { resolveHost: async () => ["93.184.216.34"] };
 let origin: string;
 let work: string;
 let store: string;
@@ -59,7 +61,7 @@ async function ready(stagingDir = "staged"): Promise<{
   const grant = await runtime.workspace.authorize({ path: work });
   return {
     runtime,
-    fetch: createGitSkillFetcher({ port: host, workRoot: grant.ref, stagingDir }),
+    fetch: createGitSkillFetcher({ port: host, workRoot: grant.ref, stagingDir, egress: EGRESS }),
   };
 }
 
@@ -225,6 +227,7 @@ describe("从一个真仓库把 Skill 装进来", () => {
         },
         workRoot: grant.ref,
         stagingDir: "staged",
+        egress: EGRESS,
       });
       await withEnv(
         { HTTPS_PROXY: "http://proxy.example:3128", SSH_AUTH_SOCK: "/tmp/agent.sock", GIT_SSH_COMMAND: "touch /tmp/pwned",
@@ -271,7 +274,7 @@ describe("从一个真仓库把 Skill 装进来", () => {
 
   it.each([
     ["远端助手 foo::", "foo::https://example.com/r.git"],
-    ["git:// 明文协议", "git://127.0.0.1:1/r.git"],
+    ["git:// 明文协议", "git://example.com/r.git"],
   ])("**%s 被 protocol.allow 挡住，不起任何传输**", async (_name, repository) => {
     const { runtime, fetch } = await ready();
     try {

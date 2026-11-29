@@ -7,8 +7,10 @@ import {
   createGitSkillFetcher,
   createRuntime,
   installSkill,
+  type PrologueError,
   type SkillFetchPort,
 } from "../src/index.js";
+import { mintRef } from "../src/kernel/core/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const SKILL_TEXT =
@@ -57,6 +59,7 @@ describe("公开入口把现有取包器交给消费 App", () => {
         port,
         workRoot: grant.ref,
         stagingDir: "staged",
+        egress: { resolveHost: async () => { throw new Error("a directory source resolves nothing"); } },
       });
       const source = { kind: "directory" as const, path: "" };
       const pack = await fetch(source, { maxFiles: 200, maxBytes: 1_000_000 });
@@ -83,5 +86,107 @@ describe("公开入口把现有取包器交给消费 App", () => {
     } finally {
       await runtime.shutdown();
     }
+  });
+});
+
+describe("git 自己连网，连之前过同一把出网地址闸", () => {
+  /** 一个记账的假 Host：只记 git 命令，不真连。 */
+  function bench(resolved: Readonly<Record<string, readonly string[]>> = {}, loopback = false) {
+    const argvs: (readonly string[])[] = [];
+    const resolvedNames: string[] = [];
+    const fetch = createGitSkillFetcher({
+      port: {
+        runCommand: async (request) => {
+          argvs.push(request.argv);
+          return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
+        },
+        listDir: async () => ({ entries: [] }),
+        readFile: async () => ({ path: "", text: "" }),
+      },
+      workRoot: mintRef("authorized-root", "work"),
+      stagingDir: "staged",
+      egress: {
+        loopback,
+        resolveHost: async (name) => {
+          resolvedNames.push(name);
+          const found = resolved[name];
+          if (found === undefined) throw new Error("NXDOMAIN");
+          return found;
+        },
+      },
+    });
+    const go = (repository: string) =>
+      fetch({ kind: "git", repository, commit: "main" }, { maxFiles: 10, maxBytes: 10_000 });
+    return { argvs, resolvedNames, go };
+  }
+
+  const refused = async (go: () => Promise<unknown>): Promise<PrologueError> => {
+    try {
+      await go();
+    } catch (error) {
+      return error as PrologueError;
+    }
+    throw new Error("expected a refusal");
+  };
+
+  it.each([
+    ["云元数据（https）", "https://169.254.169.254/latest/meta-data.git"],
+    ["私网（https）", "https://10.0.0.5/team/skills.git"],
+    ["私网（ssh://）", "ssh://git@192.168.1.20/skills.git"],
+    ["私网（scp 写法）", "git@172.16.4.2:team/skills.git"],
+    ["链路本地 IPv6（scp 写法）", "git@[fe80::1]:skills.git"],
+    ["回环（默认关）", "https://127.0.0.1:8443/skills.git"],
+    ["localhost（默认关）", "ssh://localhost/skills.git"],
+  ])("**%s → NETWORK_TARGET_DENIED，git 一次都不起**", async (_name, repository) => {
+    const kit = bench();
+    const error = await refused(() => kit.go(repository));
+    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+    expect(error.safeMessage).toContain("must be on a public host");
+    expect(kit.argvs).toEqual([]);
+  });
+
+  it("**名字当下解析到内网 → 拒**；所有地址都核，混一个内网的也拒", async () => {
+    const kit = bench({ "git.internal.example": ["10.9.8.7"], "mixed.example": ["93.184.216.34", "169.254.169.254"] });
+    expect((await refused(() => kit.go("https://git.internal.example/r.git"))).code).toBe("NETWORK_TARGET_DENIED");
+    expect((await refused(() => kit.go("git@mixed.example:r.git"))).code).toBe("NETWORK_TARGET_DENIED");
+    expect(kit.resolvedNames).toEqual(["git.internal.example", "mixed.example"]);
+    expect(kit.argvs).toEqual([]);
+  });
+
+  it("**解析不了 → 拒**，消息说清楚，不回显任何连接输出", async () => {
+    const kit = bench();
+    const error = await refused(() => kit.go("https://nowhere.invalid/r.git"));
+    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+    expect(error.safeMessage).toContain("could not be resolved");
+    expect(kit.argvs).toEqual([]);
+  });
+
+  it("**回环跟 Host 的回环开关走**：打开了就放行", async () => {
+    const kit = bench({}, true);
+    await kit.go("https://127.0.0.1:8443/skills.git");
+    expect(kit.argvs.length).toBeGreaterThan(0);
+  });
+
+  it("**公网主机照常取，argv 不变，而且关掉了重定向**", async () => {
+    const kit = bench({ "github.com": ["140.82.112.3"] });
+    await kit.go("https://github.com/acme/skills.git");
+    await kit.go("git@github.com:acme/skills.git");
+    const fetches = kit.argvs.filter((argv) => argv.includes("fetch"));
+    expect(fetches).toHaveLength(2);
+    expect(fetches[0]!.slice(fetches[0]!.indexOf("fetch"))).toEqual(
+      ["fetch", "--depth", "1", "--no-tags", "--quiet", "--", "https://github.com/acme/skills.git", "main"],
+    );
+    for (const argv of kit.argvs) {
+      expect(argv).toContain("http.followRedirects=false");
+      expect(argv).toContain("protocol.allow=never");
+    }
+  });
+
+  it("**本机路径不出网，不解析**", async () => {
+    const kit = bench();
+    await kit.go("/srv/skills/repo");
+    await kit.go("file:///srv/skills/repo");
+    expect(kit.resolvedNames).toEqual([]);
+    expect(kit.argvs.length).toBeGreaterThan(0);
   });
 });

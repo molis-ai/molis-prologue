@@ -363,6 +363,7 @@ FunctionReceipt
 FunctionRegistry
 FunctionRunInput
 FunctionValidators
+GitEgress
 globToRegExp
 Goal
 GoalInput
@@ -13409,12 +13410,19 @@ export type StepOutcome = {
 skill/core/recipe.d.ts :: StepRunner
 export type StepRunner = (step: RecipeStep) => Promise<string>;
 
+skill/plugin/git-target.d.ts :: GitEgress
+export interface GitEgress {
+    readonly loopback?: boolean;
+    readonly resolveHost: (hostname: string) => Promise<readonly string[]>;
+}
+
 skill/plugin/git.d.ts :: createGitSkillFetcher
 export declare function createGitSkillFetcher(input: {
     readonly port: SkillFetchPort;
     readonly workRoot: ExactRef<"authorized-root">;
     readonly stagingDir: string;
     readonly timeoutMs?: number;
+    readonly egress: GitEgress;
 }): SkillFetcher;
 
 skill/plugin/git.d.ts :: SkillFetchPort

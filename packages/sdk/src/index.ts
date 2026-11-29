@@ -1068,7 +1068,7 @@ export {
   type SkillFetcher,
   type SkillSource,
 } from "./skill/api/index.js";
-export { createGitSkillFetcher, type SkillFetchPort } from "./skill/api/index.js";
+export { createGitSkillFetcher, type GitEgress, type SkillFetchPort } from "./skill/api/index.js";
 export {
   openMcpStdio,
   DEFAULT_MCP_ENV_ALLOWLIST,

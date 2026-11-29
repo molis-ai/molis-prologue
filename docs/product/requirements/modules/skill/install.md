@@ -11,6 +11,7 @@
 守的是真边界：
 - **来源说明符不能变成 git 参数注入**——仓库或引用以 `-` 开头、`ext::` / `fd::` 这类会跑命令的传输、带控制字符或空白的，拒绝，取包一步都不走。
 - **取包时仓库自带的 hook、子模块、LFS 过滤器都不跑，外面的 git 配置也进不来。** 每条命令带 `SAFE_GIT_FLAGS`：`core.hooksPath=/dev/null`、`submodule.recurse=false`、LFS 过滤器清空、`protocol.allow=never` 只开 https / ssh / 人点名的本地路径（`foo::addr` 这类远端助手、`git://` 一律不开）、凭据助手清空、`core.sshCommand=ssh`。环境只透传 `PATH` 与代理变量；不给 `HOME` / `XDG_CONFIG_HOME`（`~/.gitconfig` 里的 `url.*.insteadOf` / `core.sshCommand` / `credential.helper` 读不到），不给任何 `GIT_*`；Host 再按硬名单剥掉 `SSH_AUTH_SOCK` 等。
+- **git 连网之前过同一把出网地址闸**：git 自己连网、不经 Host 出网通道，所以起 git 之前按 Host 的地址判断核来源主机（https / ssh / scp 写法都认）——私网、链路本地、云元数据一律拒（`NETWORK_TARGET_DENIED`，git 一次都不起、没有连接输出可回显），回环跟 App 给 Host 的回环开关走，解析出的每个地址都核；重定向关闭。本机路径（`file://`、绝对/相对路径）不出网，不核。DNS 重绑定在这条路上钉不住，这里不假装。
 - **私有 Skill 仓库只能走 HTTPS**（凭据由 App 提供），**不支持 SSH agent 认证**；认证失败时取包错误会直接这样提示。
 - **短 SHA**：服务端不认这个 want 时才退回到「登记远端、按分支取提交树（`--filter=blob:none`）、再按短号检出」；网络或认证失败不退回。
 - **包内路径不能逃出包根，大小有界**；失败时盘上零残留。

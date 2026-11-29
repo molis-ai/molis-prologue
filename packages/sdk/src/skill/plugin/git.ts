@@ -1,6 +1,7 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { WorkspaceEntry } from "../../host/core/index.js";
 import type { FetchedPackage, SkillFetcher, SkillSource } from "../core/index.js";
+import { assertGitTargetPublic, type GitEgress } from "./git-target.js";
 
 /**
  * 真去把一份 Skill 取回来。
@@ -122,6 +123,8 @@ const SAFE_GIT_FLAGS: readonly string[] = Object.freeze([
   "-c", "protocol.file.allow=user",
   "-c", "credential.helper=",
   "-c", "core.sshCommand=ssh",
+  // 重定向一跳都不跟：跳到哪儿这里核不了，干脆不跳。
+  "-c", "http.followRedirects=false",
 ]);
 
 function assertSafeGitSource(repository: string, subdirectory: string | undefined): void {
@@ -191,6 +194,11 @@ export function createGitSkillFetcher(input: {
   readonly workRoot: ExactRef<"authorized-root">;
   readonly stagingDir: string;
   readonly timeoutMs?: number;
+  /**
+   * git 自己连网、不经 Host 出网通道，所以连之前要核地址（见 `git-target`）。
+   * **必填**：没有它就无从判断要连的主机是不是内网。
+   */
+  readonly egress: GitEgress;
 }): SkillFetcher {
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return async (source: SkillSource, limits): Promise<FetchedPackage> => {
@@ -200,6 +208,8 @@ export function createGitSkillFetcher(input: {
       await collect(input.port, input.workRoot, source.path, source.path, limits, files, 0, bytes);
     } else {
       assertSafeGitSource(source.repository, source.subdirectory);
+      // 地址不过闸就一次 git 都不起，也就没有一段连接错误可回显。
+      await assertGitTargetPublic(source.repository, input.egress);
       const into = input.stagingDir;
       const git = (argv: readonly string[], cwd: string) =>
         input.port.runCommand({
