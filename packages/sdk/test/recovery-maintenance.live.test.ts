@@ -20,7 +20,7 @@ afterEach(async () => {
 function directory() { const root = mkdtempSync(join(tmpdir(), "prologue-maintenance-")); roots.push(root); return root; }
 async function ready() {
   const root = directory(), host = createNodeHost({ storageRoot: root });
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const authority: MemoryAuthority = { ...fixture.memoryAuthority,
     authorizeAdoption: async request => request.appId === APP.appId
       && request.scopes.every(one => one.scope === OWNER.scope && one.owner === OWNER.owner),
@@ -75,15 +75,11 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     await reopened.close(); expect(bytes(f.root)).toEqual(after);
   });
 
-  it("keeps purge coverage and cleanup on the same bounded owners without ordinary startup", async () => {
+  it("keeps cleanup on the same bounded owners without ordinary startup", async () => {
     const f = await ready(), session = await f.runtime.sessions.create();
     const memory = f.runtime.bindMemory({ ...f.options.memory.context, sessionRef: session.ref });
     const formal = await memory.memory.write({ ...OWNER, text: "Bound original", origin: "person", meta: { sessionRef: session.ref } });
     const preview = await session.previewPurge(); await f.stop(); const writer = await open({ ...f.options, sessionPurges: [preview] });
-    let cursor: string | undefined;
-    do { const page = await writer.verifyPurgeCoverage({ operationId: "coverage-bound", knownScopes: [OWNER], ...(cursor === undefined ? {} : { cursor }) });
-      expect(page.status).toBe("covered"); cursor = page.cursor;
-    } while (cursor);
     await writer.purgeSession({ ref: session.ref });
     await writer.purgeMemory({ ref: formal.ref, identity: OWNER, expectedVersion: 1, operationId: "cleanup" });
   });
@@ -99,12 +95,12 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it("rejects stale Memory versions without altering the target; an absent target is already done", async () => {
+  it("rejects stale Memory versions and an absent target without altering anything", async () => {
     const f = await ready(), formal = await f.runtime.memory.write({ ...OWNER, text: "Version one", origin: "person" });
     await f.runtime.memory.update(formal.ref, { text: "Version two" }, { expectedVersion: 1, operationId: "update" }); await f.stop();
     const before = bytes(f.root), writer = await open(f.options);
     await expect(writer.purgeMemory({ ref: formal.ref, identity: OWNER, expectedVersion: 1, operationId: "stale" })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    expect(await writer.purgeMemory({ ref: { ...formal.ref, id: "missing" }, identity: OWNER, expectedVersion: 1, operationId: "missing" })).toEqual({ status: "already-absent" });
+    await expect(writer.purgeMemory({ ref: { ...formal.ref, id: "missing" }, identity: OWNER, expectedVersion: 1, operationId: "missing" })).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
     expect(bytes(f.root)).toEqual(before);
   });
 
@@ -135,12 +131,11 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     const record = (await f.runtime.store.get(key))!, secureBody = await f.runtime.store.readSecure(key), { scope: _scope, ...metadata } = record.metadata;
     await f.runtime.store.commit({ ...key, expectedVersion: record.version, metadata, secureBody }); await f.stop();
     const before = bytes(f.root), writer = await open(f.options);
-    expect(await writer.verifyPurgeCoverage({ operationId: "coverage-bad", knownScopes: [OWNER] })).toMatchObject({ status: "needs-reconcile" });
     await expect(writer.purgeMemory({ ref: formal.ref, identity: OWNER, expectedVersion: 1, operationId: "remove" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it("does not repair or delete an actual unfinished candidate acceptance", async () => {
+  it("does not repair an unfinished candidate acceptance, but may delete its candidate", async () => {
     const f = await ready(), candidate = await f.runtime.memoryCandidates.propose({ ...OWNER, text: "Original candidate", origin: "person" }, { expectedVersion: 0, operationId: "propose" });
     const commit = f.host.storage.commit.bind(f.host.storage);
     f.host.storage.commit = async request => {
@@ -150,18 +145,19 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     await expect(f.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("interrupted candidate completion");
     f.host.storage.commit = commit;
     const original = f.runtime.bindMemory(f.options.memory.context), beforeOriginal = bytes(f.root);
-    expect(await original.previewPurge({ kind: "memory-candidate", ...OWNER })).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
+    expect(await original.previewPurge({ kind: "memory-candidate", ...OWNER })).toMatchObject({ outcome: "completed", items: [{ ref: candidate.ref }], issues: [] });
     expect(bytes(f.root)).toEqual(beforeOriginal);
     await f.stop(); const before = bytes(f.root), writer = await open(f.options);
-    await expect(writer.purgeMemory({ ref: candidate.ref, identity: OWNER, expectedVersion: 1, operationId: "remove" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    await writer.close(); expect(bytes(f.root)).toEqual(before);
+    // A half-made decision no longer blocks deletion of its candidate.
+    await expect(writer.purgeMemory({ ref: candidate.ref, identity: OWNER, expectedVersion: 1, operationId: "remove" })).resolves.toEqual({ status: "purged" });
+    await writer.close(); expect(bytes(f.root)).not.toEqual(before);
   });
 
   it.each(["cancel", "revoke", "close"] as const)("honors %s after a permission wait before dispatch", async action => {
     const f = await ready(), formal = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
     const gate = barrier(), abort = new AbortController(); let held = false, authorized = true;
     const authority: MemoryAuthority = { ...f.options.memory.authority, authorize: async requests => {
-      if (held && requests.some(one => one.action === "delete")) { gate.enter(); await gate.held; } return true;
+      if (held && requests.some(one => one.action === "write")) { gate.enter(); await gate.held; } return true;
     } };
     const writer = await open({ ...f.options, memory: { ...f.options.memory, authority }, assertCurrent: () => {
       if (!authorized) throw createPrologueError("MEMORY_SCOPE_DENIED", "App maintenance was revoked.");
@@ -171,7 +167,7 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     await gate.entered; let closed: Promise<void> | undefined;
     if (action === "cancel") abort.abort(); if (action === "revoke") authorized = false; if (action === "close") closed = writer.close();
     gate.release(); await expect(operation).rejects.toMatchObject({ code: action === "revoke" ? "MEMORY_SCOPE_DENIED" : "CANCELLED" });
-    if (closed) { await closed; await expect(writer.verifyPurgeCoverage({ operationId: "after-close", knownScopes: [OWNER] })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" }); }
+    if (closed) { await closed; await expect(writer.purgeMemory({ ref: formal.ref, identity: OWNER, expectedVersion: 1, operationId: "after-close" })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" }); }
     expect(bytes(f.root)).toEqual(before);
   });
 

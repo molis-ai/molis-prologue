@@ -18,7 +18,7 @@ function policy(): MemoryPolicyConfig {
     kinds: { values: [{ id: "fact", label: "Fact" }], default: "fact" },
     lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
   }, budgets: { maxItems: 10, maxCandidates: 20, maxScanned: 100, maxChars: 1000, timeoutMs: 5000 },
-  matrix: { default: { actions: ["save", "read", "manage-read", "delete"], formation: [],
+  matrix: { default: { actions: ["write", "read"], formation: [],
     read: { modes: ["task", "explicit", "resident"], algorithm: "custom-query" } } } };
 }
 async function setup(recaller: MemoryRecaller, config = policy()) {

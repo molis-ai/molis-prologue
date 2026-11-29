@@ -19,7 +19,7 @@ const runtimes = new Set<Runtime>();
 afterEach(async () => { vi.restoreAllMocks(); syncBuiltinESMExports(); for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear(); });
 async function setup(observationCache?: { readonly maxEntries: number; readonly maxBytes: number }) {
   const root = mkdtempSync(join(tmpdir(), "prologue-indexed-memory-synthetic-"));
-  const fixture = memoryFixture(APP.appId, [OWNER, FOREIGN], ["save", "read", "manage-read", "delete", "propose", "accept"]);
+  const fixture = memoryFixture(APP.appId, [OWNER, FOREIGN], ["write", "read", "approve"]);
   const control = { grant: async (_requests: readonly MemoryAuthorizationRequest[]) => true,
     current: (_requests: readonly MemoryAuthorizationRequest[]): void => {},
     purge: async () => true };
@@ -185,7 +185,7 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
       const winner = await memory.list(OWNER);
       expect(winner[0]).toBe(canonical); expect(newest).toBeDefined(); expect(newest).not.toBe(proof);
     };
-    const memory = createMemoryStore({ newId: () => "unused", binding: memoryFixture(APP.appId, [OWNER, FOREIGN], ["read", "manage-read"]).binding,
+    const memory = createMemoryStore({ newId: () => "unused", binding: memoryFixture(APP.appId, [OWNER, FOREIGN], ["read"]).binding,
       store: { ...rows, observations: scope => {
         const reader = rows.observations!(scope);
         const wrap = (source: RegistryObservation<StoredMemory>): RegistryObservation<StoredMemory> => ({ ...source,
@@ -434,37 +434,20 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
     await expect(f.memory.recall({ receiptId: "selected", scopes: [OWNER], text: "alpha", limits: { maxScanned: 1 } })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
   });
 
-  it("cold maintenance purges idempotently: a repeat completes and a missing target answers already-absent", async () => {
+  it("cold maintenance purges idempotently: a repeat answers already-absent and a missing target is not found", async () => {
     const f = await setup(), a = await write(f, "erase"), candidate = await f.runtime.memoryCandidates.propose({ ...OWNER, text: "candidate", origin: "person" }, { expectedVersion: 0, operationId: "candidate-create" });
     await f.runtime.shutdown();
     const maintenance = await openNodeRecoveryMaintenance(f.options);
     try {
       const target = { ref: a.ref, identity: OWNER, expectedVersion: 1, operationId: "erase-original" };
       expect(await maintenance.purgeMemory(target)).toEqual({ status: "purged" });
-      expect(await maintenance.purgeMemory(target)).toEqual({ status: "purged" });
+      expect(await maintenance.purgeMemory(target)).toEqual({ status: "already-absent" });
       expect(await maintenance.purgeMemory({ ref: candidate.ref, identity: OWNER, expectedVersion: 1, operationId: "erase-candidate" })).toEqual({ status: "purged" });
-      expect(await maintenance.purgeMemory({ ...target, ref: { ...a.ref, id: "missing" } })).toEqual({ status: "already-absent" });
+      await expect(maintenance.purgeMemory({ ...target, ref: { ...a.ref, id: "missing" } })).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
     } finally { await maintenance.close(); }
     const inspection = await openNodeRecoveryInspection(f.options);
     try { expect((await inspection.inspectMemory({ ref: a.ref, identity: OWNER })).state).toBe("cleared"); }
     finally { await inspection.close(); }
-  });
-
-  it("maintenance still rejects an empty or unselected page changed during final authorization", async () => {
-    for (const initial of [false, true]) {
-      const f = await setup(); let existing: MemoryEntry | undefined;
-      if (initial) existing = await write(f, "unselected");
-      let calls = 0;
-      f.control.purge = async () => {
-        if (++calls === 2) {
-          if (existing) await f.runtime.memory.update(existing.ref, { text: "changed" }, { expectedVersion: 1, operationId: "page-change" });
-          else await write(f, "inserted into empty page");
-        }
-        return true;
-      };
-      const view = f.runtime.bindMemory(f.options.memory.context);
-      await expect(view.verifyPurgeCoverage({ operationId: "coverage", knownScopes: [OWNER], limit: 1 })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    }
   });
 
   it("a deletion whose commit answer is lost reports reconcile, and maintenance completes the same decision", async () => {
@@ -475,7 +458,7 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
     vi.restoreAllMocks();
     await f.runtime.shutdown();
     const maintenance = await openNodeRecoveryMaintenance(f.options);
-    try { expect(await maintenance.purgeMemory({ ref: a.ref, identity: OWNER, expectedVersion: 1, operationId: "unknown-delete" })).toEqual({ status: "purged" }); }
+    try { expect(await maintenance.purgeMemory({ ref: a.ref, identity: OWNER, expectedVersion: 1, operationId: "unknown-delete" })).toEqual({ status: "already-absent" }); }
     finally { await maintenance.close(); }
     expect(readFileSync(join(f.root, "records.sqlite")).length).toBeGreaterThan(0);
   });

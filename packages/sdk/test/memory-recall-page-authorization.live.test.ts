@@ -24,15 +24,14 @@ function policy(): MemoryPolicyConfig {
     lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" },
       { id: "temporary", label: "Temporary", retention: "expiry" }, { id: "conversation", label: "Conversation", retention: "session" }], default: "lasting" },
   }, budgets: { maxScanned: 100, maxCandidates: 20, maxItems: 20, maxChars: 4000, timeoutMs: 5000 },
-  matrix: { default: { actions: ["save", "read", "manage-read", "delete"], formation: [], read: { modes: ["task", "explicit"], algorithm: "keyword" } } } };
+  matrix: { default: { actions: ["write", "read"], formation: [], read: { modes: ["task", "explicit"], algorithm: "keyword" } } } };
 }
 /** The same policy, compiled for a bare MemoryAccess with the reader wiring the Runtime would declare. */
-const accessPolicy = () => compileMemoryPolicy(policy(), { appId: "test.app", recallAlgorithms: ["keyword"],
-  enforcedBudgets: ["maxScanned", "maxCandidates", "maxItems", "maxChars", "timeoutMs"] });
+const accessPolicy = () => compileMemoryPolicy(policy(), { appId: "test.app", recallAlgorithms: ["keyword"] });
 type Batch = readonly MemoryAuthorizationRequest[];
 const ids = (batch: Batch) => batch.map((one) => one.target.ref.id);
 const sorted = (values: readonly string[]) => [...values].sort();
-const isRead = (batch: Batch) => batch.length > 0 && batch.every((one) => one.action === "read" || one.action === "manage-read");
+const isRead = (batch: Batch) => batch.length > 0 && batch.every((one) => one.action === "read");
 async function setup(options: { each?: boolean; indexed?: boolean; answer?: (batch: Batch) => unknown; during?: () => Promise<void> } = {}) {
   const root = mkdtempSync(join(tmpdir(), "prologue-recall-page-authorization-"));
   roots.push(root);

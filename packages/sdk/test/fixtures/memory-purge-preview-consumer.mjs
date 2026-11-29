@@ -9,7 +9,7 @@ const root = mkdtempSync(join(tmpdir(), "prologue-purge-preview-installed-"));
 const app = { appId: "prologue.purge-preview-consumer", appVersion: "1.0.0" };
 const scope = { scope: "project", owner: "original-project" }, other = { scope: "project", owner: "other-project" };
 const context = { consumer: "person", currentScene: "coding", purpose: "management" };
-const actions = ["save", "propose", "accept", "delete", "read", "manage-read"];
+const actions = ["write", "approve", "read"];
 let runtime, adoptionCalls = 0, writes = 0, selectedPersonalSession;
 const previewAll = async (view, kind, identity, selection = {}) => {
   let cursor; const items = [];
@@ -40,7 +40,7 @@ const ready = async () => {
     authorize: async requests => requests.every(request => actions.includes(request.action)
       && (request.target.scope === "project" && [scope.owner, other.owner].includes(request.target.owner)
         || request.target.scope === "user" && request.target.owner === "person"
-          && (request.action !== "delete" || request.target.sessionRef?.id === selectedPersonalSession))),
+          && (request.action !== "write" || request.target.sessionRef?.id === selectedPersonalSession))),
     authorizeManagement: async request => ({ allowed: request.scope === "project" && [scope.owner, other.owner].includes(request.owner)
       || request.scope === "user" && request.owner === "person" }),
     authorizeAdoption: async () => { adoptionCalls++; return false; },

@@ -2,8 +2,8 @@ import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./f
 import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, isPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import { MEMORY_META_LIMITS, freezeMemoryValue, freezeOwnedMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryObjectRef, type MemoryScope } from "./memory-record.js";
-import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy, ResolvedMemoryReadPolicy } from "./policy.js";
-import { DEFAULT_MEMORY_POLICY_LIMITS } from "./policy.js";
+import type { CompiledMemoryPolicy, MemoryClassification, MemoryOperation, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy, ResolvedMemoryReadPolicy } from "./policy.js";
+import { DEFAULT_MEMORY_POLICY_LIMITS, policyActionOf } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
 import type { MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest, MemorySessionPurgeSelection } from "./purge-selection.js";
 import type { MemoryManagementFilter } from "./management.js";
@@ -90,7 +90,8 @@ export interface MemoryAccessTarget {
 }
 
 export interface MemoryAccessRequest {
-  readonly action: MemoryPolicyAction;
+  /** Internal operation; the App authority receives only its policy action. */
+  readonly action: MemoryOperation;
   readonly target: MemoryAccessTarget;
   readonly before?: MemoryAccessTarget;
   readonly readMode?: MemoryReadMode;
@@ -98,7 +99,14 @@ export interface MemoryAccessRequest {
   /** Original Session deletion decision; valid only on delete requests. */
   readonly purgeSelection?: MemorySessionPurgeSelection;
 }
-export interface MemoryAuthorizationRequest extends MemoryAccessRequest {
+export interface MemoryAuthorizationRequest extends Omit<MemoryAccessRequest, "action"> {
+  /** The matrix action this request needs. */
+  readonly action: MemoryPolicyAction;
+  /**
+   * The exact operation, so an App authority can refuse e.g. deletes while allowing edits: `save` (create, or edit
+   * when `before` is set), `propose`, `accept`, `promote`, `read`, `manage-read` or `delete`.
+   */
+  readonly operation: MemoryOperation;
   readonly appId: string;
   readonly context: MemoryCallerContext;
 }
@@ -168,7 +176,7 @@ export interface MemoryAccess {
   readonly readAction: "read" | "manage-read";
   readonly management: Readonly<{
     binding: string;
-    limits: Readonly<{ maxPageItems: number; maxScanRecords: number; maxBatchItems: number; maxRevisionsPerEntry: number }>;
+    limits: Readonly<{ maxPageItems: number; maxScanRecords: number; maxBatchItems: number; maxRevisionsPerEntry: number; maxKeywords: number }>;
   }>;
   assertAvailable(): void;
   assertManagement(): void;
@@ -191,7 +199,6 @@ export interface MemoryAccess {
   checkCommitted(request: MemoryAccessRequest): Promise<MemoryAccessPolicy | undefined>;
   /** One formal dispatch: source gate has finished; authorization and both lifetimes close together. */
   checkCandidateCommit(request: MemoryAccessRequest, candidate: MemoryAccessRequest, expiresAtMs?: number): Promise<() => void>;
-  checkCandidateCommitted(request: MemoryAccessRequest, candidate: MemoryAccessRequest): Promise<void>;
   checkMany(requests: readonly MemoryAccessRequest[]): Promise<readonly (MemoryAccessPolicy | undefined)[]>;
   /** Internal list path only: data snapshots may be shared, authorization never is. */
   checkReadBatch(requests: readonly MemoryReadAccessRequest[]): Promise<readonly (MemoryAccessPolicy | undefined)[]>;
@@ -286,10 +293,11 @@ function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: 
     && (target.sessionRef === undefined || stableStringify(target.sessionRef) === stableStringify(request.target.sessionRef));
   if (policy === undefined) {
     if (!management && !reclassify && !candidateAdoption) denied();
-    if (compiled !== undefined && !compiled.managementActions({ ...context, ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }).includes(management ? request.action : "manage-read")) denied();
+    if (compiled !== undefined && request.action !== "delete" && !compiled.managementActions({ ...context, ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }).includes("read")) denied();
     return undefined;
   }
-  if (!policy.actions.includes(request.action) && !(reclassify && policy.actions.includes("manage-read"))) denied();
+  // Deletion is never blocked by the matrix; the App authority alone decides it.
+  if (request.action !== "delete" && !policy.actions.includes(policyActionOf(request.action)) && !(reclassify && policy.actions.includes("read"))) denied();
   if (request.action === "read" && !policy.read.modes.includes(request.readMode ?? "task")) denied();
   if (["save", "propose", "accept", "promote"].includes(request.action) && !before) {
     if (target.key !== undefined && !policy.write.keyDomains.includes(target.key.domain)) denied();
@@ -435,8 +443,8 @@ async function checkReadEach(each: ReadEach, requests: readonly MemoryReadAccess
   const open = fixed.flatMap((_, at) => proven(at) ? [at] : []);
   const firstLife = await lifecycleAllowed(each, open.map((at) => fixed[at]!), open.map((at) => local[at]!.policy));
   const asked = open.filter((_, index) => firstLife[index]);
-  const authorized = asked.map((at) => owned ? Object.freeze({ appId: each.appId, context: each.ownedContext(), ...fixed[at]! })
-    : freezeMemoryValue({ appId: each.appId, context: each.context, ...fixed[at]! }));
+  const authorized = asked.map((at) => owned ? Object.freeze({ appId: each.appId, context: each.ownedContext(), ...fixed[at]!, action: policyActionOf(fixed[at]!.action), operation: fixed[at]!.action })
+    : freezeMemoryValue({ appId: each.appId, context: each.context, ...fixed[at]!, action: policyActionOf(fixed[at]!.action), operation: fixed[at]!.action }));
   const raw: unknown = asked.length === 0 ? [] : await each.authorizeEach(authorityInput(authorized, owned, each.frozenReadInput));
   // One snapshot of the answer: holes, getters and proxies are read once, then validated.
   const answers: readonly unknown[] = Array.isArray(raw) ? Array.from(raw as readonly unknown[]) : [];
@@ -453,6 +461,22 @@ async function checkReadEach(each: ReadEach, requests: readonly MemoryReadAccess
   return Object.freeze(result);
 }
 
+/**
+ * Session-bound rows: management may read archived Sessions; everything else needs an active Session that is
+ * the caller's own, or (reads only) one of its Runtime-bound ancestors in the same subagent lineage.
+ */
+async function checkMemorySessions(guarded: readonly MemoryAccessRequest[], context: MemoryCallerContext,
+  sessionState: MemorySessionState | undefined, lineage: readonly string[] | undefined): Promise<void> {
+  for (const request of guarded) for (const ref of [request.target.sessionRef, request.before?.sessionRef]) {
+    if (ref === undefined) continue;
+    const state = await sessionState?.(ref);
+    if (request.action === "manage-read") {
+      if (state !== "active" && state !== "archived") denied();
+    } else if (state !== "active" || (context.sessionRef?.id !== ref.id
+      && !(request.action === "read" && lineage?.includes(ref.id) === true))) denied();
+  }
+}
+
 export function createMemoryAccess(input: {
   readonly appId: string;
   readonly context?: MemoryCallerContext;
@@ -462,6 +486,8 @@ export function createMemoryAccess(input: {
   readonly now: () => Promise<number>;
   readonly sessionState?: MemorySessionState;
   readonly captureSession?: (ref: ExactRef<"session">) => () => boolean;
+  /** Runtime-bound ancestor Sessions of this Run (same lineage); their Session memory is readable, never writable. */
+  readonly sessionLineage?: readonly string[];
 }): MemoryAccess {
   if (input.maxRevisionsPerEntry !== undefined && (!Number.isSafeInteger(input.maxRevisionsPerEntry) || input.maxRevisionsPerEntry < 1)) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "memory.maxRevisionsPerEntry must be a positive safe integer.");
@@ -472,6 +498,7 @@ export function createMemoryAccess(input: {
     maxScanRecords: baseLimits.maxScanRecords,
     maxBatchItems: baseLimits.maxBatchItems,
     maxRevisionsPerEntry: input.maxRevisionsPerEntry ?? baseLimits.maxRevisionsPerEntry,
+    maxKeywords: baseLimits.maxKeywords,
   });
   const context = freezeCallerContext(input.context);
   // The authority historically sees ordinary JSON objects, including nested
@@ -489,15 +516,7 @@ export function createMemoryAccess(input: {
       || !input.policy.taxonomy.scenes.values.some((scene) => scene.id === context!.currentScene))) denied();
   };
   const assertManagement = (): void => { assertAvailable(); if (context!.purpose !== "management") denied(); };
-  const checkSessionStates = async (guarded: readonly MemoryAccessRequest[]): Promise<void> => {
-    for (const request of guarded) for (const ref of [request.target.sessionRef, request.before?.sessionRef]) {
-      if (ref === undefined) continue;
-      const state = await input.sessionState?.(ref);
-      if (request.action === "manage-read") {
-        if (state !== "active" && state !== "archived") denied();
-      } else if (context!.sessionRef?.id !== ref.id || state !== "active") denied();
-    }
-  };
+  const checkSessionStates = (guarded: readonly MemoryAccessRequest[]) => checkMemorySessions(guarded, context!, input.sessionState, input.sessionLineage);
   const checkLifecycles = async (requests: readonly MemoryAccessRequest[], policies: readonly (MemoryAccessPolicy | undefined)[],
     committed: boolean, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false): Promise<void> => {
     const guarded = requests.filter((request) => request.action !== "delete");
@@ -525,8 +544,8 @@ export function createMemoryAccess(input: {
     // both actual expiry checks still happen together below before dispatch.
     await checkLifecycles(fixed, policies, committed || candidateExpiry !== undefined, undefined, retiring, deactivating, renewing);
     const authorized = ownedReads === undefined
-      ? freezeMemoryValue(fixed.map((request) => ({ appId: input.appId, context: context!, ...request })))
-      : Object.freeze(fixed.map((request) => Object.freeze({ appId: input.appId, context: ownedContext(), ...request })));
+      ? freezeMemoryValue(fixed.map((request) => ({ appId: input.appId, context: context!, ...request, action: policyActionOf(request.action), operation: request.action })))
+      : Object.freeze(fixed.map((request) => Object.freeze({ appId: input.appId, context: ownedContext(), ...request, action: policyActionOf(request.action), operation: request.action })));
     // Only explicitly opted-in owned reads share this frozen snapshot; all other inputs remain independent copies.
     if (fixed.length > 0 && await authorize!(authorityInput(authorized, ownedReads !== undefined, frozenReadInput)) !== true) denied();
     await checkLifecycles(fixed, policies, committed, candidateExpiry, retiring, deactivating, renewing);
@@ -592,10 +611,6 @@ export function createMemoryAccess(input: {
         || request.target.ref.kind !== "memory" || candidate.target.ref.kind !== "memory-candidate") denied();
       return (await checkMany([request, candidate], false, expiresAtMs)).assertCurrent;
     },
-    checkCandidateCommitted: async (request: MemoryAccessRequest, candidate: MemoryAccessRequest) => {
-      if (request.action !== "promote" || candidate.action !== "promote" || request.target.ref.kind !== "memory" || candidate.target.ref.kind !== "memory-candidate") denied();
-      await checkMany([request, candidate], true);
-    },
     checkMany: async (requests: readonly MemoryAccessRequest[]) => (await checkMany(requests)).policies,
     checkReadBatch: async (requests: readonly MemoryReadAccessRequest[]) => (await checkMany(requests, false, undefined, false, false, false, requests)).policies,
     checkRetainedReads: async (requests: readonly MemoryAccessRequest[]) => { await checkMany(requests, false, undefined, true); },
@@ -611,7 +626,7 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
   authorizePurgeInspection: async () => unavailable(),
   prepareNew: unavailable, prepareAdoption: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(), authorizeManagement: async () => unavailable(), authorizeAdoption: async () => unavailable(),
-  check: async () => unavailable(), checkCurrent: async () => unavailable(), checkDeactivation: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkCandidateCommitted: async () => unavailable(), checkMany: async () => unavailable(), checkReadBatch: async () => unavailable(), checkRetainedReads: async () => unavailable(),
+  check: async () => unavailable(), checkCurrent: async () => unavailable(), checkDeactivation: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkMany: async () => unavailable(), checkReadBatch: async () => unavailable(), checkRetainedReads: async () => unavailable(),
 });
 
 type MemoryTargetEntry = {

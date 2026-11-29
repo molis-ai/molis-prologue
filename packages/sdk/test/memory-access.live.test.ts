@@ -23,7 +23,7 @@ function policy(): MemoryPolicyConfig {
     kinds: { values: [{ id: "habit", label: "Habit" }], default: "habit" },
     lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" },
       { id: "temporary", label: "Temporary", retention: "expiry" }, { id: "conversation", label: "Conversation", retention: "session" }], default: "lasting" },
-  }, matrix: { default: { actions: ["save", "propose", "accept", "read", "manage-read", "delete"], formation: [],
+  }, matrix: { default: { actions: ["write", "approve", "read"], formation: [],
     read: { modes: ["explicit", "task"] }, write: { classes: { scenes: ["coding", "assistant"] } } } } };
 }
 async function ready(options: { indexed?: boolean; root?: string; appId?: string; policy?: MemoryPolicyConfig; noAuthority?: boolean; vector?: VectorBackend;
@@ -89,7 +89,7 @@ describe("分类与统一记忆访问门", () => {
       kinds: { values: [{ id: "habit", label: "Habit" }, { id: "fact", label: "Fact" }], default: "habit" },
       extra: [{ id: "region", label: "Region", cardinality: "one", values: [{ id: "east", label: "East" }, { id: "west", label: "West" }] }],
     }, matrix: { ...base.matrix, rows: [
-      { id: "west-read-off", selector: { extra: { region: ["west"] } }, deniedActions: ["read"] },
+      { id: "west-read-off", selector: { extra: { region: ["west"] } }, read: { modes: [] } },
       { id: "fact-explicit", selector: { kinds: ["fact"] }, read: { modes: ["explicit"] } },
     ] } };
     const { runtime, host, root, grants, requests } = await ready({ policy: configured, indexed: true });
@@ -255,9 +255,9 @@ describe("分类与统一记忆访问门", () => {
     const candidate = await runtime.memoryCandidates.propose(input("Approved habit"), { expectedVersion: 0, operationId: "propose-180" });
     requests.length = 0;
     const accepted = await runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" });
-    expect(requests.filter((request) => request.action === "accept").map((request) => request.target.ref.kind)).toContain("memory");
-    expect(requests.filter((request) => request.action === "accept").map((request) => request.target.ref.kind)).toContain("memory-candidate");
-    expect(requests.some((request) => request.action === "save")).toBe(false);
+    expect(requests.filter((request) => request.action === "approve").map((request) => request.target.ref.kind)).toContain("memory");
+    expect(requests.filter((request) => request.action === "approve").map((request) => request.target.ref.kind)).toContain("memory-candidate");
+    expect(requests.some((request) => request.action === "write")).toBe(false);
     const pack = await exportMemories({ store: runtime.memory, scopes: [OWNER], ownerMapping: {} });
     grants.enabled = false;
     await expect(runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -278,10 +278,10 @@ describe("分类与统一记忆访问门", () => {
     expect(await task(first.runtime, "coding").memory.list(OWNER)).toEqual([]);
     const deniedPolicy = policy();
     const denied = await ready({ root: first.root, policy: { ...deniedPolicy, matrix: { ...deniedPolicy.matrix,
-      rows: [{ id: "deny-management", selector: { consumers: ["manager"] }, deniedActions: ["manage-read", "delete"] }] } } });
+      rows: [{ id: "deny-management", selector: { consumers: ["manager"] }, deniedActions: ["read", "write"] }] } } });
     await denied.runtime.memory.hydrate([OWNER]);
     await expect(denied.runtime.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    await expect(denied.runtime.memory.remove(entry.ref, { expectedVersion: 1, operationId: "denied" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    // Deletion is never a matrix action; only the App authority can refuse it.
     const off = await ready({ root: first.root, policy: { ...policy(), preset: "off" } });
     expect((await off.runtime.memory.list(OWNER))[0]?.meta).toEqual({});
     await off.runtime.memory.remove(entry.ref, { expectedVersion: 1, operationId: "allowed" });
@@ -336,7 +336,7 @@ describe("分类与统一记忆访问门", () => {
     let now = 1_000_000, expireRead = false, writes = 0, saveChecks = 0;
     const { runtime, host } = await ready({ onAuthorize: async (request) => {
       if (request.action === "read" && expireRead) now = 1_001_001;
-      if (request.action === "save" && request.target.version === 2 && ++saveChecks === 2) now = 1_002_001;
+      if (request.action === "write" && request.target.version === 2 && ++saveChecks === 2) now = 1_002_001;
     } });
     const clock = await host.readClock(); host.readClock = async () => ({ ...clock, wallTimeMs: now });
     const expiring = await runtime.memory.write({ ...input("Expires during authority"), meta: { classification: { scenes: ["coding"], lifecycle: "temporary" }, expiresAtMs: 1_001_000 } });
@@ -486,7 +486,7 @@ describe("分类与统一记忆访问门", () => {
       expect(authorized).toHaveLength(3); expect(checked).toHaveLength(3);
       for (const [at, request] of authorized.entries()) {
         expect(request).toBe(checked[at]); expect(isDeepStrictEqual(request.context, context)).toBe(true);
-        expect(request.action).toBe(purpose === "management" ? "manage-read" : "read");
+        expect(request.action).toBe("read");
       }
       reading = false;
       expect(await manager.get(entry.ref)).toEqual(entry);
@@ -523,7 +523,7 @@ describe("分类与统一记忆访问门", () => {
     let denyFormal = false;
     const { runtime, host, grants } = await ready({ onAuthorize: async (request) => {
       // A read-only permission service may answer differently for candidate and formal targets.
-      grants.enabled = !(denyFormal && request.action === "accept" && request.target.ref.kind === "memory");
+      grants.enabled = !(denyFormal && request.action === "approve" && request.target.ref.kind === "memory");
     } });
     const target = await runtime.memory.write(input("Target"));
     const create = await runtime.memoryCandidates.propose(input("Candidate create"), { expectedVersion: 0, operationId: "propose-301" });
@@ -561,7 +561,7 @@ describe("分类与统一记忆访问门", () => {
       const started = new Promise<void>((resolve) => { entered = resolve; });
       const blocked = new Promise<void>((resolve) => { release = resolve; });
       const { runtime } = await ready({ onAuthorize: async (request) => {
-        if (armed && request.action === "manage-read" && request.target.ref.kind === "memory-candidate") {
+        if (armed && request.action === "read" && request.target.ref.kind === "memory-candidate") {
           armed = false; entered(); await blocked;
         }
       } });
@@ -627,7 +627,7 @@ describe("分类与统一记忆访问门", () => {
     for (const mode of ["getMany", "list", "recall", "context", "candidate-list", "export"] as const) {
       let armed = false, firstId: string | undefined;
       const { runtime, grants } = await ready({ onAuthorize: async (request) => {
-        if (!armed || !["read", "manage-read"].includes(request.action)) return;
+        if (!armed || !["read"].includes(request.action)) return;
         if (firstId === undefined) firstId = request.target.ref.id;
         else if (request.target.ref.id !== firstId) grants.deniedIds = [firstId];
       } });

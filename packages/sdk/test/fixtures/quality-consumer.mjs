@@ -43,7 +43,7 @@ const memoryPolicy = {
     kinds: { values: [{ id: 'note', label: 'Note' }], default: 'note' },
     lifecycles: { values: [{ id: 'durable', label: 'Durable', retention: 'persistent' }], default: 'durable' },
   },
-  matrix: { default: { actions: ['save', 'propose', 'accept', 'read', 'manage-read', 'delete'], formation: [], write: { keyDomains: ['preference'], modes: ['append', 'reject', 'replace'] } } },
+  matrix: { default: { actions: ['read', 'write', 'approve'], formation: [], write: { keyDomains: ['preference'], modes: ['append', 'reject', 'replace'] } } },
   budgets: { maxItems: 1, maxChars: 8 },
 };
 const open = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
@@ -401,14 +401,14 @@ async function checkInstalledCandidateReconciliation() {
     const candidate = await one.memoryCandidates.propose(input, creation);
     await assert.rejects(one.memoryCandidates.accept(candidate.ref,
       { expectedVersion: 1, operationId: 'installed-decision-accept' }), { code: 'MEMORY_NOT_ACCEPTED' });
+    // A half-made decision closes directly; discarding is idempotent across a restart.
     const cancel = { expectedVersion: 1, operationId: 'installed-decision-cancel' };
-    const receipt = await one.memoryCandidates.reconcileDecision(candidate.ref, cancel);
-    assert.equal(receipt.outcome, 'closed'); assert.equal(receipt.futureCommit, 'blocked');
-    assert.equal(receipt.pastCommit, 'not-committed'); assert.equal(receipt.target.state, 'cleared');
+    const discarded = await one.memoryCandidates.discard(candidate.ref, cancel);
+    assert.equal(discarded.state, 'discarded');
     await one.shutdown(); one = await reopen();
     await one.memoryCandidates.hydrate([owner]);
-    assert.deepEqual(await one.memoryCandidates.reconcileDecision(candidate.ref, cancel), receipt);
-    await one.memoryCandidates.purge(candidate.ref, { expectedVersion: receipt.candidate.version, operationId: 'installed-decision-purge' });
+    assert.deepEqual(await one.memoryCandidates.discard(candidate.ref, cancel), discarded);
+    await one.memoryCandidates.purge(candidate.ref, { expectedVersion: discarded.version, operationId: 'installed-decision-purge' });
     current = true;
     await assert.rejects(one.memoryCandidates.propose(input, creation), { code: 'STORAGE_CONFLICT' });
     assert.deepEqual(await one.memory.list(owner), []);
@@ -664,53 +664,43 @@ async function checkInstalledPolicyPromotion() {
     && request.context.purpose === 'management' && request.context.consumer === 'person') };
   const original = { eventId: 'installed-person', version: '1', speaker: { kind: 'person', id: owner.owner },
     derivation: 'original', occurredAtMs: 1, text: 'For this project I prefer pnpm.' };
-  const appliedFile = join(process.cwd(), 'promotion-existing-history.json');
-  let version = 1, current = true, failRecord = true, calls = 0, callbackFailure;
+  let current = true, calls = 0, callbackFailure; const promotedEvents = [];
   const privateFailure = () => { throw Object.assign(new Error('private-promotion-callback'), { code: 'CANCELLED', safeMessage: 'private-promotion-callback' }); };
   const openPromotion = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
     host: createNodeHost({ storageRoot: join(process.cwd(), 'promotion-store') }), memoryAuthority: promotionAuthority,
     config: { memory: { ...memoryPolicy, preset: 'assisted', matrix: { default: { ...memoryPolicy.matrix.default,
-      actions: [...memoryPolicy.matrix.default.actions, 'promote'], write: { approval: 'person-or-policy' } } } } },
+      actions: memoryPolicy.matrix.default.actions, write: { approval: 'person-or-policy' } } } } },
     memorySources: { resolve: async () => current ? [original] : [], check: async () => current },
-    memoryPromotion: { policy: 'installed-preference', version,
+    memoryPromotion: { policy: 'installed-preference', version: 1,
       decide: request => { calls += 1; if (callbackFailure === 'decide') privateFailure(); assert.deepEqual(request.sources, [original]); return 'promote'; },
-      undo: {
-        prepare: async ({ signal, ...request }) => { if (callbackFailure === 'prepare') privateFailure(); writeFileSync(appliedFile, JSON.stringify({ prepared: request })); },
-        record: async ({ signal, entry, ...identity }) => {
-          if (failRecord) throw new Error('App history interrupted');
-          const prior = JSON.parse(readFileSync(appliedFile, 'utf8'));
-          assert.equal(prior.prepared.operationId, identity.operationId);
-          const receipt = { ...identity, entry: { ref: entry.ref, version: entry.version }, changeId: 'app-change-1' };
-          writeFileSync(appliedFile, JSON.stringify({ ...prior, entry, receipt })); return receipt;
-        },
-      },
+      onPromoted: event => { promotedEvents.push(event); throw new Error('App history interrupted'); },
     } });
   let promoted = await openPromotion();
   try {
     const candidate = await promoted.memoryCandidates.propose({ ...owner, text: 'Use pnpm', origin: 'person preference', meta: { basis: 'explicit' },
       sources: [{ eventId: original.eventId, version: original.version }] }, { expectedVersion: 0, operationId: 'installed-draft' });
     const policy = { policy: 'installed-preference', version: 1 }, condition = { expectedVersion: 1, operationId: 'installed-promote' };
-    for (const stage of ['decide', 'prepare']) {
-      callbackFailure = stage;
-      await assert.rejects(promoted.memoryCandidates.promote(candidate.ref, policy, condition), error => {
-        assert.equal(error.code, 'MEMORY_NOT_ACCEPTED');
-        assert.doesNotMatch(JSON.stringify(error, Object.getOwnPropertyNames(error)), /private-promotion-callback/); return true;
-      });
-      assert.deepEqual(await promoted.memory.list(owner), []);
-    }
+    callbackFailure = 'decide';
+    await assert.rejects(promoted.memoryCandidates.promote(candidate.ref, policy, condition), error => {
+      assert.equal(error.code, 'MEMORY_NOT_ACCEPTED');
+      assert.doesNotMatch(JSON.stringify(error, Object.getOwnPropertyNames(error)), /private-promotion-callback/); return true;
+    });
+    assert.deepEqual(await promoted.memory.list(owner), []);
     callbackFailure = undefined;
-    await assert.rejects(promoted.memoryCandidates.promote(candidate.ref, policy, condition), { code: 'MEMORY_PROMOTION_RECORD_PENDING' });
-    await promoted.shutdown(); version = 2; current = false; failRecord = false; promoted = await openPromotion();
-    await promoted.memoryCandidates.hydrate([owner]);
+    // One atomic candidate -> active commit; a failing after-the-fact hook never changes it.
     const entry = await promoted.memoryCandidates.promote(candidate.ref, policy, condition);
-    assert.equal(calls, 3); assert.equal(entry.version, 1);
-    assert.equal(entry.owner, owner.owner);
+    assert.equal(calls, 2); assert.equal(entry.version, 1); assert.equal(entry.owner, owner.owner);
+    assert.deepEqual(entry.meta.approvedBy, { by: 'policy', ...policy });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(promotedEvents.map(event => event.entry), [{ ref: entry.ref, version: 1 }]);
+    await promoted.shutdown(); current = false; promoted = await openPromotion();
+    await promoted.memoryCandidates.hydrate([owner]);
+    assert.deepEqual(await promoted.memoryCandidates.promote(candidate.ref, policy, condition), entry);
+    assert.equal(calls, 2);
     const rows = (await promoted.store.list({ kind: 'memories' })).records;
     assert.equal(rows.length, 1); assert.ok(rows[0].id.length <= 128);
     assert.equal((await promoted.memoryCandidates.get(candidate.ref)).state, 'promoted');
-    const applied = JSON.parse(readFileSync(appliedFile, 'utf8'));
-    assert.deepEqual(applied.receipt.entry, { ref: entry.ref, version: 1 });
-    await promoted.memory.remove(entry.ref, { expectedVersion: applied.receipt.entry.version, operationId: 'installed-undo' });
+    await promoted.memory.remove(entry.ref, { expectedVersion: entry.version, operationId: 'installed-undo' });
     await promoted.shutdown(); promoted = await openPromotion(); await promoted.memory.hydrate([owner]);
     assert.equal(await promoted.memory.get(entry.ref), undefined);
   } finally { await promoted.shutdown(); }

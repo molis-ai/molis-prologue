@@ -14,9 +14,7 @@ export type MemoryPurgeInspection =
   | { readonly purpose: "session-purge"; readonly selection: MemorySessionPurgeSelection;
       readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
       readonly identity: { readonly scope: MemoryScope; readonly owner: string };
-      readonly expectedVersion: number; readonly operationId: string }
-  | { readonly purpose: "owner-coverage"; readonly operationId: string;
-      readonly knownScopes: readonly { readonly scope: MemoryScope; readonly owner: string }[] };
+      readonly expectedVersion: number; readonly operationId: string };
 export type MemoryPurgeInspectionAuthorizationRequest = MemoryPurgeInspection & {
   readonly appId: string; readonly context: MemoryCallerContext;
 };
@@ -26,7 +24,7 @@ export interface MemorySessionPurgePreviewInput {
   readonly limit?: number; readonly cursor?: string; readonly signal?: AbortSignal;
 }
 export const invalidPurgeSelection = (): never => { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That purge selection is invalid."); };
-export function assertPurgeOperation(value: string): void {
+function assertPurgeOperation(value: string): void {
   if (typeof value !== "string" || !value.trim()) invalidPurgeSelection();
 }
 export function assertSessionPurgeSelection(selection: MemorySessionPurgeSelection): void {
@@ -57,41 +55,39 @@ export function normalizePurgePage<T extends { readonly cursor?: string; readonl
 }
 
 /** Only delete requests for the already selected canonical binding may carry the grant. */
-export function sessionPurgeAccess(access: MemoryAccess, selection: MemorySessionPurgeSelection,
-  refresh?: () => Promise<() => void>): MemoryAccess {
+export function sessionPurgeAccess(access: MemoryAccess, selection: MemorySessionPurgeSelection, current: () => void): MemoryAccess {
   const selected = (request: MemoryAccessRequest): MemoryAccessRequest => {
     if (request.action !== "delete" || stableStringify(request.target.sessionRef) !== stableStringify(selection.sessionRef)
       || request.before !== undefined && stableStringify(request.before.sessionRef) !== stableStringify(selection.sessionRef))
       throw createPrologueError("MEMORY_SCOPE_DENIED", "That original is outside the fixed Session deletion.");
     return { ...request, purgeSelection: selection };
   };
+  // The selection grant's synchronous current check rides on every delete fence: a revoke stops the commit.
   return { ...access,
-    async check(request) { const current = await refresh?.(); const value = await access.check(selected(request)); current?.(); return value; },
+    async check(request) { current(); const value = await access.check(selected(request)); current(); return value; },
     async checkCurrent(requests, options) {
-      const current = await refresh?.(), entries = await access.checkCurrent(requests.map(selected), options);
-      const check = () => { entries(); current?.(); }; check(); return check;
+      const entries = await access.checkCurrent(requests.map(selected), options);
+      const check = () => { entries(); current(); }; check(); return check;
     },
   };
 }
 
-/** Cleared is accepted only with the App's same-operation durable full-tuple proof. */
+/**
+ * One purge-inspection authorization for a selected Session deletion. Only a retained cleared identity at
+ * exactly the caller's scope/owner proves already-absent; nothing at that identity is a not-found error.
+ */
 export async function prepareSessionPurge(access: MemoryAccess, store: Pick<MemoryRowStore, "inspectIdentity"> | undefined,
   ref: ExactRef<"memory"> | ExactRef<"memory-candidate">, options: MemoryPurgeOptions) {
-  if (options.selection === undefined) return { access, cleared: false, assertCurrent: () => {} };
+  if (options.selection === undefined) return { access, absent: false, assertCurrent: () => {} };
   assertSessionPurgeSelection(options.selection);
   if (options.identity === undefined) invalidPurgeSelection();
-  const request = freezeMemoryValue({ purpose: "session-purge" as const, selection: options.selection, ref,
-    identity: options.identity!, expectedVersion: options.expectedVersion, operationId: options.operationId });
-  const refresh = async () => {
-    checkMemoryCancellation(options.signal);
-    const current = await access.authorizePurgeInspection(request);
-    return () => { current(); checkMemoryCancellation(options.signal); };
-  };
-  const current = await refresh();
+  checkMemoryCancellation(options.signal);
+  const current = await access.authorizePurgeInspection(freezeMemoryValue({ purpose: "session-purge" as const, selection: options.selection, ref,
+    identity: options.identity!, expectedVersion: options.expectedVersion, operationId: options.operationId }));
   if (store?.inspectIdentity === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Session purge requires canonical identity inspection.");
   const identity = await store.inspectIdentity(memoryRegistryScope(options.identity!.scope, options.identity!.owner), ref.id, 1);
-  current();
-  if (identity === undefined) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "Absence does not prove the original Session deletion.");
-  const final = await refresh(); final();
-  return { access: sessionPurgeAccess(access, options.selection, refresh), cleared: identity.tombstoned, assertCurrent: final };
+  current(); checkMemoryCancellation(options.signal);
+  if (identity === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
+  const assertCurrent = () => { current(); checkMemoryCancellation(options.signal); };
+  return { access: sessionPurgeAccess(access, options.selection, assertCurrent), absent: identity.tombstoned, assertCurrent };
 }

@@ -1,6 +1,5 @@
 import { createMemoryStoreOwner, type StoredMemory } from "./memory.js";
 import { createCandidateBoxOwner, type StoredCandidate } from "./candidates.js";
-import { createMemoryPurgeCoverage } from "./purge-coverage.js";
 import { createRegistryStore, createRegistryReader, type ScopedStorage } from "../../runtime/core/index.js";
 
 /** Runtime and offline maintenance bind the same two owners to the same canonical registries. */
@@ -21,6 +20,5 @@ export function assembleMemoryOwners(input: {
   const memoryRegistry = registry<StoredMemory>("memories"), candidateRegistry = registry<StoredCandidate>("memory-candidates");
   const memoryOwner = createMemoryStoreOwner({ ...input.memory, store: memoryRegistry });
   const candidateOwner = createCandidateBoxOwner({ ...input.candidates, appId: input.appId, memory: memoryOwner, store: candidateRegistry });
-  return { memoryOwner, candidateOwner,
-    verifyPurgeCoverage: createMemoryPurgeCoverage({ memory: memoryRegistry, candidates: candidateRegistry }) };
+  return { memoryOwner, candidateOwner };
 }

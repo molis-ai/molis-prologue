@@ -301,7 +301,7 @@ export interface StoredMemory {
   readonly lastOperation?: {
     readonly id: string;
     readonly expectedVersion: number;
-    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "renew" | "restore" | "remove" | "purge" | "cancelCandidate";
+    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "renew" | "restore" | "remove" | "purge";
     readonly input: string;
     /** Pause and disable only: whether the entry was already paused or disabled, so a replay asks the Authority its first question. */
     readonly before?: { readonly paused: boolean; readonly disabled: boolean };
@@ -513,13 +513,17 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
     }
     assertMemoryMeta(row.deletedIdentity);
   }
+  if ((row.lastOperation?.kind as string | undefined) === "cancelCandidate") {
+    // A retired decision-cancellation barrier carries no body; the row reads as its plain state.
+    const { lastOperation: _retired, ...plain } = row;
+    return decodeMemoryRow({ ...stored, value: plain }, expected);
+  }
   const op = row.lastOperation;
   if (op !== undefined && (typeof op?.id !== "string" || !op.id.trim() || !Number.isSafeInteger(op.expectedVersion)
-    || op.expectedVersion < (["create", "cancelCandidate"].includes(op.kind) ? 0 : 1) || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
-    || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "renew", "restore", "remove", "purge", "cancelCandidate"].includes(op.kind)
+    || op.expectedVersion < (op.kind === "create" ? 0 : 1) || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
+    || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "renew", "restore", "remove", "purge"].includes(op.kind)
     || (op.kind === "renew" && row.tombstoned)
     || (op.kind === "restore" && row.tombstoned)
-    || (op.kind === "cancelCandidate" && op.expectedVersion === 0 && !row.tombstoned)
     || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined))
     || (op.before !== undefined && (!["pause", "disable"].includes(op.kind) || op.before === null || typeof op.before !== "object"
       || Object.keys(op.before).sort().join() !== "disabled,paused" || typeof op.before.paused !== "boolean" || typeof op.before.disabled !== "boolean"
@@ -545,25 +549,8 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored restore operation is invalid.");
     }
   }
-  if (op?.kind === "cancelCandidate") assertCancellationIdentity(row, op);
   await assertStoredBusinessIdentity(row);
   return row;
-}
-
-function assertCancellationIdentity(row: StoredMemory, operation: NonNullable<StoredMemory["lastOperation"]>): void {
-  const invalid = (): never => { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory cancellation identity is invalid."); };
-  let value: Record<string, unknown>;
-  try { value = JSON.parse(operation.input) as typeof value; } catch { invalid(); }
-  if (value! === null || typeof value! !== "object" || Array.isArray(value!)
-    || Object.keys(value!).some((key) => !["appId", "scope", "owner", "candidate", "candidateVersion", "decisionOperationId", "target", "targetExpectedVersion"].includes(key))) invalid();
-  const candidate = value!.candidate as ExactRef<"memory-candidate">, target = value!.target as ExactRef<"memory">;
-  if (typeof value!.appId !== "string" || !value!.appId || value!.scope !== row.scope || value!.owner !== row.owner
-    || typeof value!.decisionOperationId !== "string" || !value!.decisionOperationId
-    || !Number.isSafeInteger(value!.candidateVersion) || (value!.candidateVersion as number) < 1
-    || value!.targetExpectedVersion !== operation.expectedVersion
-    || candidate?.kind !== "memory-candidate" || typeof candidate.id !== "string" || candidate.revision !== 1
-    || target?.kind !== "memory" || target.id !== row.id || target.revision !== 1
-    || [candidate, target].some((ref) => Object.keys(ref).some((key) => !["kind", "id", "revision"].includes(key)))) invalid();
 }
 
 export function restoreMemoryEntry(row: StoredMemory): MemoryEntry {

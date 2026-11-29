@@ -25,6 +25,7 @@
 | #155 | `LeavePlanTicket`；`DomainRegistrar.revoke(pluginId)` → `withdraw(pluginId)`；`leavePlan()` 不再收 ticket / `currentPlanFingerprint` / `currentPolicyFingerprint`，现为 `leavePlan({ limits? })` |
 | #159 | `createCircuitBreaker`、`DEFAULT_BREAKER_LIMITS`、`BreakerLimits`、`CircuitBreaker`、`Trip`、`TripReason`；`config.agent.breaker` → `config.agent.repeatNotice`；`circuit-tripped` 事件、`RunState "circuit-tripped"`、`TerminalOutcome "tripped"` → 非终态事件 `repeat-noticed { kind, count, tool? }` |
 | #161 | `assertShapeUnchanged`；两处类型上的 `shapeFingerprint` |
+| 本 PR（记忆） | `MemoryPromotionLatch` → `MemoryPromotionPolicy`（`{ policy, version, decide, onPromoted? }`，删 `undo`）；删 `MemoryPromotionPreparation`、`MemoryPromotionApplied`、`MemoryPromotionReceipt`、`MemoryPromotionPendingError`；删 `CandidateDecisionReceipt`、`CandidateBox.reconcileDecision`、候选态 `"cancelled"`；删 `verifyPurgeCoverage`（`bindMemory()`、`NodeRecoveryInspection`、`NodeRecoveryMaintenance` 三处）与 `MemoryPurgeCoverageInput` / `MemoryPurgeCoveragePage`；`MemoryPolicyAction` 改为 `"read" \| "write" \| "approve"`（矩阵 `actions` / `deniedActions` 要改写）；`MemoryAuthorizationRequest.action` 随之为三值；删矩阵 `read.unclassifiedModes`；`memoryKeywords(text, maxKeywords?)` |
 | 本 PR | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
@@ -39,6 +40,7 @@ App 若按错误码分支，要改：
 | #154 | `AGENT_INPUT_REF_REJECTED` |
 | #155 | `AGENT_LEAVE_PLAN_STALE` |
 | #161 | `MCP_SHAPE_DRIFTED` |
+| 本 PR（记忆） | `MEMORY_PROMOTION_RECORD_PENDING` |
 | #162 | `SKILL_VERSION_REQUIRED`、`SKILL_PERMISSION_ESCALATION`、`SKILL_DISCOVERY_INVALID`、`SKILL_SCAN_REJECTED`、`CHARACTER_ESCALATION`、`CHARACTER_BINDING_UNAVAILABLE`；`SKILL_SOURCE_NOT_PINNED` → `SKILL_SOURCE_INVALID` |
 
 ### 新增的必填参数
@@ -92,28 +94,6 @@ App 若按错误码分支，要改：
 14. **Agent 间消息（#153）**：消息里的真密钥打码后照常送达。
 15. **数据源（#153）**：读必须走只读方式打开的连接；UPSERT 改为行变更走审批。
 
-### 存储（本 PR）
-
-19. **单一 SQLite 存储，旧存储不迁移。**
-    - Node 与 Tauri 都是落盘位置下一个 `records.sqlite`（WAL），所有 kind 一张表。
-    - 0.1.0-rc 之前的本机存储不迁移：旧的 `records/<kind>/<id>.json` 目录既不读也不动，文件原样留在盘上；新库照常建在旁边。
-    - App 若要保留旧开发数据，需自己重建（Molis Work 的开发 Home 直接重建即可）。
-20. **错误码的意思变了。**
-    - `STORAGE_CONFLICT` 只表示版本冲突。
-    - 锁等待超时、提交之前的失败都报 `STORAGE_UNAVAILABLE`：确定没写，可以再试。
-    - 只有提交本身失败才报 `STORAGE_RECONCILE_REQUIRED`。
-    - 磁盘满或配额用尽报 `STORAGE_QUOTA_EXCEEDED`。
-    - 开库时只有 SQLite 认定的坏文件才报「库坏了」（`STORAGE_RECONCILE_REQUIRED`）；权限、路径问题报 `STORAGE_UNAVAILABLE`。
-21. **坏行不拖垮整个 kind。**
-    - 列表和批量观察跳过读不出的那一行，在 `damaged` 里点名，游标照常。
-    - 精确 `get` 仍报 `STORAGE_RECONCILE_REQUIRED`；按版本 0 写可以覆盖它，`purge` 能删掉它。
-22. **列表游标格式变了**：现在是 `~<id>`；升级前保存的游标报 `STORAGE_KEY_INVALID`，从头再列即可。
-23. **恢复句柄**：
-    - inspection 只读打开，盘上什么都不变（不建库、不建 `-wal`/`-shm`、不切日志模式）。
-    - inspection / maintenance 打开时鉴权一次，之后每次调用只过 App 的同步 `assertCurrent` 与取消。
-    - `purgeMemory` 幂等：目标已不在答 `already-absent`。
-24. **观察读**：Node Host 对所有 kind 都提供 `observations(kind)`。App 若自己包了 `host.storage.get` / `list` 做计数或注入，读路径可能已经不经过它们。
-
 ### Skill 与角色
 
 16. **Skill / Character 无版本（#162）。**
@@ -128,6 +108,41 @@ App 若按错误码分支，要改：
     - 私有仓库请用 HTTPS（`SSH_AUTH_SOCK` 仍被 Host 拦）。
     - 私网、链路本地、云元数据地址报 `NETWORK_TARGET_DENIED`，git 不会启动。
 
+### 记忆（本 PR）
+
+19. **授权请求带细粒度 `operation`。** `MemoryAuthorizationRequest` 除三值 `action` 外带 `operation: MemoryOperation`（`save`（有 `before` 时为编辑）/ `propose` / `accept` / `promote` / `read` / `manage-read` / `delete`）。删除从不被矩阵拦，只由 App authority 决定；要只拒删除，按 `operation === "delete"` 判断。`manual` 预设因 `write` 涵盖提议而允许 propose；`deniedActions: ["read"]` 同时关掉管理读。
+20. **清除的不存在结果分清。** 只有调用方点名的 scope/owner 上保留了已清除墓碑才回 `already-absent`（成功）；点名身份上什么都没有回 `STORAGE_NOT_FOUND`；本 Runtime 已在别的 scope/owner 下见过这条时回 `MEMORY_SCOPE_DENIED`。不点名身份、条目已不在时仍幂等成功。
+21. **半途决定的候选可直接删。** 已占用但未完成接受/晋升的候选可直接 `discard` / `expire` / `purge`，在线/离线删除预览把它列为普通可清除项，不再报 `STORAGE_RECONCILE_REQUIRED`。旧的 `cancelled` 候选按 `discarded` 读出。
+22. **关闭半途决定会封住正式目标。** 关闭前在这条候选自己的删除授权下封住该决定的正式目标，另一 Runtime 迟到的提交失败、不留正式条目：
+    - 创建：目标地址留一条无正文墓碑（不带 `sessionRef`），迟到创建报 `MEMORY_NOT_ACCEPTED`。
+    - 替换：未被动过的目标正文、元数据、`updatedAtMs` 不变，领域版本前进一版。仍持有旧版本的读者/编辑者下一次修改得到 `STORAGE_CONFLICT`；该条历史（含导出）多一条与当前相同的修订。
+    - 已提交的正式条目保留，由 App 决定。
+23. **策略晋升改为一次原子提交。** `decide` 返回 `"promote"` 后直接 `candidate → active`；`onPromoted` 只做事后通知，失败被忽略。推断或无来源候选能否晋升由 `decide` 判断。恢复一条已占用的策略晋升时，新提交前重跑已登记策略；被 hold/拒绝时占用释放回 pending（版本 +1），人仍可接受。未装配提炼器或晋升策略不再让建 Runtime 失败，只在调用时不可用；任何配置的预算（含 `budgetTokens`）都执行。
+24. **形成逐条校验。** 一条坏草稿只把该槽报 `rejected`，合法兄弟照常落候选，整体为 `partial`；被拒草稿都是可见项，未声明的槽按位置记 `#<序号>` 作 `slotId`。`maxDrafts` 默认 3 → 16。来源按不同目标逐个解析，结果不一致即拒绝。
+25. **召回与读取放宽。** 缺分类的正式条目按同配方 explicit/task 模式可读（不再要 `unclassifiedModes`）；关键词保留两字符技术词（上限 `config.memory.limits.maxKeywords`）；`scopes: []` 的召回回 `none`；子代理 Run 可读（不可写）祖先 Session 绑定的记忆。
+
+### 存储（本 PR）
+
+26. **单一 SQLite 存储，旧存储不迁移。**
+    - Node 与 Tauri 都是落盘位置下一个 `records.sqlite`（WAL），所有 kind 一张表。
+    - 0.1.0-rc 之前的本机存储不迁移：旧的 `records/<kind>/<id>.json` 目录既不读也不动，文件原样留在盘上；新库照常建在旁边。
+    - App 若要保留旧开发数据，需自己重建（Molis Work 的开发 Home 直接重建即可）。
+27. **错误码的意思变了。**
+    - `STORAGE_CONFLICT` 只表示版本冲突。
+    - 锁等待超时、提交之前的失败都报 `STORAGE_UNAVAILABLE`：确定没写，可以再试。
+    - 只有提交本身失败才报 `STORAGE_RECONCILE_REQUIRED`。
+    - 磁盘满或配额用尽报 `STORAGE_QUOTA_EXCEEDED`。
+    - 开库时只有 SQLite 认定的坏文件才报「库坏了」（`STORAGE_RECONCILE_REQUIRED`）；权限、路径问题报 `STORAGE_UNAVAILABLE`。
+28. **坏行不拖垮整个 kind。**
+    - 列表和批量观察跳过读不出的那一行，在 `damaged` 里点名，游标照常。
+    - 精确 `get` 仍报 `STORAGE_RECONCILE_REQUIRED`；按版本 0 写可以覆盖它，`purge` 能删掉它。
+29. **列表游标格式变了**：现在是 `~<id>`；升级前保存的游标报 `STORAGE_KEY_INVALID`，从头再列即可。
+30. **恢复句柄**：
+    - inspection 只读打开，盘上什么都不变（不建库、不建 `-wal`/`-shm`、不切日志模式）。
+    - inspection / maintenance 打开时鉴权一次，之后每次调用只过 App 的同步 `assertCurrent` 与取消。
+    - `purgeMemory`：已完成的清除（点名身份上留着已清除墓碑）答 `already-absent`；点名身份上什么都没有报 `STORAGE_NOT_FOUND`（与记忆一节的口径相同）。
+31. **观察读**：Node Host 对所有 kind 都提供 `observations(kind)`。App 若自己包了 `host.storage.get` / `list` 做计数或注入，读路径可能已经不经过它们。
+
 ## C. 新增（可选）
 
 - `EffectChain.endRun`、`PolicyRule.escalation?` / `grants?`、`InnerCallScope`、`QueueDeps.retry?`。
@@ -138,6 +153,7 @@ App 若按错误码分支，要改：
 - `AuditKind "tool-names-ignored"`、`edit` 的 `replaceAll?`。
 - `StructuredMode "auto"`、`strict?`、`JsonSchema` 索引签名、可选 `formatVersion`。
 - `SkillReceipt.contentFingerprint`、Skill 安装结果 `warnings`、`maxBodyChars?`。
+- 记忆（本 PR）：`MemoryOperation`、`MemoryAuthorizationRequest.operation`、`MemoryPromoted`、`MemoryPromotionPolicy.onPromoted?`、`MemoryPolicyLimits.maxKeywords`。
 - 本 PR：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
 
 ## D. 注意事项
@@ -146,6 +162,7 @@ App 若按错误码分支，要改：
   - 本地路径和 `file://` 由 git 直接读，不经 Host 路径闸。
   - 不要把目录列表、包声明或模型输出里的本地路径转手交进来。
   - 只想读授权根里的内容，用 `kind: "directory"`。
+- **单字母 scp 主机（本 PR）**：`a:repo.git` 在非 Windows 上按主机 `a` 过地址闸；Windows 上按盘符当本地路径；判断不了平台时以 `NETWORK_TARGET_DENIED` 拒绝。要写本地路径，请用绝对路径或 `file://`。
 
 ## 未合入分支（合入后并入上面各节）
 
@@ -160,7 +177,3 @@ App 若按错误码分支，要改：
   - `EffectKind` 为 `read | local_write | exec | external_send | destructive`。
   - `AgentMode` 收为 2 态；删 `PermissionMode` / `PosturePreset*` / `ApprovalPosture`，新增 `ApprovalPolicy` 等。
   - 界面操作按站点问一次；升级后旧的界面批准会各再问一次。
-- **记忆**：
-  - 授权请求带 `operation: MemoryOperation`。
-  - `MemoryPromotion*` 类型改名，删 `verifyPurgeCoverage`。
-  - 清理不存在的条目回 `STORAGE_NOT_FOUND`。

@@ -5,7 +5,7 @@ import { decodeMemoryRow, restoreMemoryEntry, type MemoryRowStore, type MemorySc
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const owner = { scope: "user" as const, owner: "person" };
-const fixture = memoryFixture("preview-internal", [owner], ["delete", "manage-read"]);
+const fixture = memoryFixture("preview-internal", [owner], ["write", "read"]);
 const cost = { directoryEntries: 1, directoryEnumerations: 1, directoryTraversal: "bounded" as const, metadataReads: 1, bodyReads: 0 };
 const decodeRow = async (row: MemoryStoredRow, scope: { scope: MemoryScope; owner: string }) => {
   const value = await decodeMemoryRow(row, scope);

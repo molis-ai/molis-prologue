@@ -20,12 +20,16 @@ export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
       return records.enqueueCreation(async () => {
         assertMemoryPurge(options);
         const selected = await prepareSessionPurge(access, records.input.store, ref, options);
-        if (selected.cleared) return { status: "already-absent" } as const;
+        if (selected.absent) return { status: "already-absent" } as const;
         const current = options.identity === undefined ? await records.reread(ref)
           : (await records.readScoped(ref, options.identity, options.signal === undefined ? {} : { signal: options.signal })).held;
         selected.assertCurrent();
         if (current === undefined) {
-          if (options.selection !== undefined) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The selected original is no longer inspectable.");
+          // A caller-named identity must hold the original; only an unnamed, already-gone entry is idempotent.
+          if (options.identity !== undefined) {
+            const cleared = await records.input.store?.identity?.(records.scopeOf(options.identity.scope, options.identity.owner), ref.id, records.ROW_VERSION);
+            if (cleared?.tombstoned !== true) throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
+          }
           return { status: "already-absent" } as const;
         }
         const entry = await mutate(selected.access, ref, options);

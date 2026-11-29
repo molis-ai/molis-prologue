@@ -52,6 +52,8 @@ describe("exporter 槽（真实 Node Host、真文件）", () => {
   it("内置 JSONL exporter 经 App 的 emit 追加到真文件：每行可解析、按 seq 有序、没有裸路径", async () => {
     const project = temp("exp-proj-");
     const out = join(temp("exp-out-"), "audit.jsonl");
+    // Readiness, not a delay: resolves once the line for the completed run has actually been appended.
+    const completedWritten = Promise.withResolvers<void>();
     const runtime = await createRuntime({
       app: APP,
       host: scriptedNodeHost(temp("exp-store-"), [readCall, says("done")]),
@@ -63,7 +65,10 @@ describe("exporter 槽（真实 Node Host、真文件）", () => {
           implementation: "jsonl-file",
           version: "1",
           // I/O 是 App 的：SDK 只交序列化好的行。
-          impl: createLineExporter({ emit: (lines) => appendFile(out, lines, "utf8") }),
+          impl: createLineExporter({ emit: async (lines) => {
+            await appendFile(out, lines, "utf8");
+            if (lines.includes('"kind":"run-completed"')) completedWritten.resolve();
+          } }),
         },
       },
     });
@@ -88,7 +93,7 @@ describe("exporter 槽（真实 Node Host、真文件）", () => {
       });
     });
     expect(end.type).toBe("completed");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await completedWritten.promise;
     const text = readFileSync(out, "utf8");
     const entries = text.trim().split("\n").map((line) => JSON.parse(line) as AuditEntry);
     expect(entries[0]?.kind).toBe("run-started");

@@ -25,7 +25,7 @@ afterEach(async () => {
 async function ready() {
   const root = mkdtempSync(join(tmpdir(), "prologue-maintenance-index-")); roots.push(root);
   const host = createNodeHost({ storageRoot: root });
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
   const authority: MemoryAuthority = { ...fixture.memoryAuthority, authorizeAdoption: async () => true };
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: authority });
   try {

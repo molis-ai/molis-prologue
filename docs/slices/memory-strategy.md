@@ -2,6 +2,20 @@
 
 > **2026-11-29（113-7）：** 本页描述的`memoryStorageFormat: "indexed-v1"`、`mountMemory()`、`NodeRecoveryCloseFailure` 与恢复句柄的前后双轨复鉴已被替换为所有 kind 共用的单一 SQLite 引擎、幂等的 `closeStorage()` 与打开时一次性鉴权（inspection 只读打开）（见 [`slimming-batch-113.md`](./slimming-batch-113.md) `PS-09` / `OM-C18`）。下文保留原文作历史记录。
 
+## 2026-11-29 第 113-7 批瘦身更正（优先于下文旧条款）
+
+[瘦身合同](./slimming-batch-113.md)（`PS-11`、`OM-M03`/`M04`/`M08`/`M09`/`M10`/`M14`/`M16`、`XC-P21`）已在本模块落地以下变化；下文历史短合同中与之冲突的句子失效，不再逐段改写：
+
+- **决定对账删除**：`memoryCandidates.reconcileDecision`、取消回执与 `cancelled` 候选态已删除；待决候选（含半途占用的决定）可直接 `discard` / `expire` / `purge`，在线/离线删除预览把它列为普通可清除项。关闭一条已占用决定的候选时，先用正式写主人自己的 CAS 封住该决定的正式目标（创建地址留无正文墓碑，未动过的替换目标前进一版），另一 Runtime 迟到的提交因此失败、不留正式条目（底线 #4）；已提交的正式条目保留由 App 决定。封存只在这条候选自己已获准、可撤权中止的删除检查下提交，不再向 App 为正式条目另要一次 `delete`（正式条目并未被删除）。替换封存保留正文、元数据与 `updatedAtMs`，只把领域版本前进一版：仍持有旧版本的读者/编辑者下一次修改会得到 `STORAGE_CONFLICT`，该条历史（含导出）多一条与当前相同的修订。创建封存的无正文墓碑不带 `sessionRef`，不会出现在 Session 删除预览里，且保留的身份照样挡住 `expectedAt: 0` 的迟到创建。恢复的策略晋升若被重跑的策略 hold 或拒绝，占用在未提交时 CAS 释放回无决定的 pending，人仍可接受。旧 `cancelled` 候选按 `discarded` 读出，正式记录上旧的取消屏障操作被忽略。
+- **owner coverage 删除**：`verifyPurgeCoverage` 已删除。清除时只有在调用方点名的身份上保留了已清除墓碑才幂等返回 `already-absent`；点名身份上什么都没有（含点错 scope/owner）报 `STORAGE_NOT_FOUND`，不报成功。Session 选择清除只做一次 purge-inspection 授权，同步当前检查仍随每次删除派发。
+- **策略晋升改原子**：`memoryPromotion` 为 `{ policy, version, decide, onPromoted? }`，删除 `undo.prepare` / `undo.record` 与 `MEMORY_PROMOTION_RECORD_PENDING`；推断或无来源候选能否晋升由 App `decide` 判断。恢复一条已占用的策略晋升时，正式写主人在新提交前重跑已登记策略（名称、版本与 `decide`），崩溃后改了策略不会提交旧批准。
+- **策略动作 7 → 3**：`read | write | approve`；删除不受矩阵拦截。授权请求另带细粒度 `operation`（`save`/`propose`/`accept`/`promote`/`read`/`manage-read`/`delete`），App authority 可据此只拒删除。`manual` 预设因 `write` 涵盖提议而允许 propose；`deniedActions: ["read"]` 同时关掉管理读。`read.unclassifiedModes` 删除，缺分类条目按同配方 explicit/task 模式可读。
+- **装配不再因可选件缺失失败**：提炼器、晋升策略未装配只在调用时 `unavailable`；任何配置的预算都执行（删除 `enforcedBudgets` 拒配）。
+- **形成与召回放宽**：草稿逐条独立校验，每条被拒草稿都是可见的 `rejected` 项（未声明槽按位置记 `#<序号>`），`maxDrafts` 默认 16（`config.memory.formation`）；来源按不同目标逐个解析，结果不一致即拒绝；引文按空白/全半角归一比对；关键词保留两字符技术词，上限 `config.memory.limits.maxKeywords`。
+- **同血缘子代理**：子代理 Run 可读（不可写）祖先 Session 的 `sessionRef` 记忆，其它 Session 仍关闭。
+
+尚未落地、仍待后续刀的部分（单表 `MemoryRecord`、单一 `authorize(req)`、平铺 `AgentStartInput.memory`、读路径法医删除等）见瘦身合同原条款。
+
 ## MEM-10 / MEM-11 / MEM-19：单条有界版本、恢复与版本化导出导入 v2（2026-11-14）
 
 **本刀合同。** 消费 App（Molis Work 第 31 批）落齐 Memory P1 单条版本恢复、结构化导出导入 v2、单写主人收口与通用关联对象条件。
@@ -23,7 +37,7 @@
 
 **2026-10-25 实施前合同。** 准确主线基底 `0ff107a616efd88e4e489727cf6f2b00581992a7`。消费 App 恢复旧 Home 时，需在关闭原件所属 Session 后继续发现、清理原 Memory，并在项目 Ledger 收尾前证明不存在未知归属；不能为此启动普通 Runtime，不能把 scoped 页穷尽或全库采用验证冒充 metadata coverage。沿原 Node inspection/maintenance 接出已有 Memory 能力，同一 PR 完成，不新增扫描器、状态机或跨项目执行阶段。
 
-两个 Node handle 增加 `verifyPurgeCoverage(MemoryPurgeCoverageInput)`，只复用原 `createMemoryPurgeCoverage` 与 Registry `scanIdentities`，保持 status/issues/cursor/exhausted 及原分页语义；unknown owner/header/shape 为 needs-reconcile，不交 owner/ref/正文。`NodeRecoveryInspection.previewMemoryPurge` 扩为已有 `MemoryPurgePreviewInput` 的互斥 scope 或 Session selection；两个工厂的 memory 输入增加可选 `purgeSelections`，在首个 await 前校验、复制并冻结原 `{kind,sessionRef,operationId}`。`NodeRecoveryMaintenance.purgeMemory` 可带同一 selection，原 owner 沿 `prepareSessionPurge` 核原 tuple 和 canonical binding；无 selection 的 scoped 行为保留。
+（2026-11-29 已被本文顶部「第 113-7 批瘦身更正」取代）两个 Node handle 增加 `verifyPurgeCoverage(MemoryPurgeCoverageInput)`，只复用原 `createMemoryPurgeCoverage` 与 Registry `scanIdentities`，保持 status/issues/cursor/exhausted 及原分页语义；unknown owner/header/shape 为 needs-reconcile，不交 owner/ref/正文。`NodeRecoveryInspection.previewMemoryPurge` 扩为已有 `MemoryPurgePreviewInput` 的互斥 scope 或 Session selection；两个工厂的 memory 输入增加可选 `purgeSelections`，在首个 await 前校验、复制并冻结原 `{kind,sessionRef,operationId}`。`NodeRecoveryMaintenance.purgeMemory` 可带同一 selection，原 owner 沿 `prepareSessionPurge` 核原 tuple 和 canonical binding；无 selection 的 scoped 行为保留。
 
 新权限必须同时有原 `authorizePurgeInspection` 和同步 `assertPurgeInspectionCurrent`。工厂保留这两个真实 callback 并叠加本实例 current/取消/close；缺任一口在扫描前拒绝，异步或非 void current 拒绝。adoption、普通 management、scopes 或 person 标识不授新权限。coverage 的 knownScopes 必须属于打开时固定 scopes，App 专用 callback 仍核原 operation 与可信完整关系集。Session selection 必须属于打开时集合、通过本 purpose 的当前许可；entry delete policy/authority 与固定 scope 仍求交。Session 删除仍另受 sessionPurges 原 preview 集合限制。
 
@@ -51,9 +65,9 @@ Session inspection 原主人另保留每次 exact/termination 页的版本证明
 
 **2026-10-25 已冻结合同。** 沿 Memory 与 Registry 原主人补齐 Molis 清除范围与归属覆盖（App spec eb8004d）。旧 Session 原件没有 App Index 或 Session 已缺失，仍须按 canonical sessionRef 找到；纯 source/evidence 关联不属于选择。项目清除须证明全部现存 Memory/候选元数据 owner 都在可信 App 关系投影中；无法归属的历史原件明确 needs-reconcile，不猜项目或逆 hash。
 
-原 bindMemory.previewPurge 增加互斥 selection={kind:"session",sessionRef,operationId}；原 scope/owner/sessionRef 模式不变。MemoryPurgeOptions 可带同一 selection，同时必须给精确 identity、原 domain expectedVersion、子 operationId。新 authorizePurgeInspection/assertPurgeInspectionCurrent 明确区分 session-preview、session-purge、owner-coverage；缺任一口在扫描前拒绝。实际删除仍经原逐 entry policy/authority、owner 队列、domain version 和 Registry/Host CAS，selection 仅供受限 delete 授权，不授创建/修改/接受权限。交付及提交前同步复核撤权和取消。
+（2026-11-29 已被本文顶部「第 113-7 批瘦身更正」取代）原 bindMemory.previewPurge 增加互斥 selection={kind:"session",sessionRef,operationId}；原 scope/owner/sessionRef 模式不变。MemoryPurgeOptions 可带同一 selection，同时必须给精确 identity、原 domain expectedVersion、子 operationId。新 authorizePurgeInspection/assertPurgeInspectionCurrent 明确区分 session-preview、session-purge、owner-coverage；缺任一口在扫描前拒绝。实际删除仍经原逐 entry policy/authority、owner 队列、domain version 和 Registry/Host CAS，selection 仅供受限 delete 授权，不授创建/修改/接受权限。交付及提交前同步复核撤权和取消。
 
-bindMemory.verifyPurgeCoverage({operationId,knownScopes,limit?,cursor?,signal?}) 只返回 status/issues/cursor/exhausted，不返 owner、ref、正文或数量。它沿现 scanIdentities 证明 metadata owner/shape 覆盖；选中对象才经原 decoder 检查 pending decision/reservation，不能称全库正文健康。Session 扫描内部按合法 header 地址 get，再从 row.scope/owner 重算完整地址核对，不从点号推业务归属。坏 header、地址冲突、未知 shape 不当空。游标绑定 caller、原 operation 与完整 knownScopes/selection；关系集变化须重取第一页。Host 游标不是快照：App 持目标 hold，合法新写先记不可重绑定关系，不可跨变更丢页，也不可用最后一页覆盖先前失败。
+（2026-11-29 已被本文顶部「第 113-7 批瘦身更正」取代）bindMemory.verifyPurgeCoverage({operationId,knownScopes,limit?,cursor?,signal?}) 只返回 status/issues/cursor/exhausted，不返 owner、ref、正文或数量。它沿现 scanIdentities 证明 metadata owner/shape 覆盖；选中对象才经原 decoder 检查 pending decision/reservation，不能称全库正文健康。Session 扫描内部按合法 header 地址 get，再从 row.scope/owner 重算完整地址核对，不从点号推业务归属。坏 header、地址冲突、未知 shape 不当空。游标绑定 caller、原 operation 与完整 knownScopes/selection；关系集变化须重取第一页。Host 游标不是快照：App 持目标 hold，合法新写先记不可重绑定关系，不可跨变更丢页，也不可用最后一页覆盖先前失败。
 
 新 selection 删除遇 absent 失败；canonical cleared 仅在 App 对同一原持久计划完整 tuple（ref/identity/expectedVersion/parent+child operation）授权且当前有效时允许原操作重试收口。墓碑没有 Session/operation，SDK 不捏造这种证明，不以 Host version 代替 domain version，不加删除 registry。旧 scoped absent 行为不变。
 
@@ -536,7 +550,7 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 
 `core/policy.ts` 拥有完整的校验与策略求解职责；不独立建包、服务、DSL 或动态 registry。`compileMemoryPolicy` 绑定装配根提供的 appId 和已装能力，产出分类校验与 `resolve`。调用 consumer/currentScene 由可信 facade 绑定；本次 currentScene 决定匹配行，条目的多场景标签只参与可见集合过滤，不将不适用场景的规则交进来。common 没有特殊放权语义。
 
-动作区分 save/propose/accept/promote/read/manage-read/delete；编辑、恢复、改类经 save 及对应扩权批准。off 保留授权管理读/删；manual 无自动形成，矩阵可允许可信显式保存/接受和 explicit read；reviewed 可形成候选并 task/explicit read；assisted 另可策略晋升。resident 要显式选择具体条目，不能从整类推断。没有匹配行/default 则业务动作关闭；默认配方和矩阵许可仍受 Host/角色/使用方/总开关求交。
+（2026-11-29 已被本文顶部「第 113-7 批瘦身更正」取代）动作区分 save/propose/accept/promote/read/manage-read/delete；编辑、恢复、改类经 save 及对应扩权批准。off 保留授权管理读/删；manual 无自动形成，矩阵可允许可信显式保存/接受和 explicit read；reviewed 可形成候选并 task/explicit read；assisted 另可策略晋升。resident 要显式选择具体条目，不能从整类推断。没有匹配行/default 则业务动作关闭；默认配方和矩阵许可仍受 Host/角色/使用方/总开关求交。
 
 精确行先覆盖默认配方中显式给出的字段，再对同时命中的精确行求交；动作/可见值取交集、deny 优先、审批更严、预算较小、同方式 TTL 较短。潜在重叠的算法或保留方式冲突在编译配置时失败，不能依赖行顺序。数值默认属于 memory，场景可变上限进配置；身份、唯一写口、来源核验、CAS、期限与撤权不能被策略计算关闭。
 
@@ -583,7 +597,7 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 
 ## S2 决定对账：取消待定决定并允许清除候选
 
-`memoryCandidates.reconcileDecision(ref, options)` 是管理命令：停止既有待定决定，封住它将来的正式写入，不重新执行接受或晋升。options 继续使用 expectedVersion / operationId / signal；原决定及正式目标只从持久 reservation 解析，调用方不能替换目标、正文或授权。未占用的候选继续使用 discard / purge。本片不称完整来源遗忘，不删除已提交或后来编辑的正式记忆。
+（2026-11-29 已被本文顶部「第 113-7 批瘦身更正」取代）`memoryCandidates.reconcileDecision(ref, options)` 是管理命令：停止既有待定决定，封住它将来的正式写入，不重新执行接受或晋升。options 继续使用 expectedVersion / operationId / signal；原决定及正式目标只从持久 reservation 解析，调用方不能替换目标、正文或授权。未占用的候选继续使用 discard / purge。本片不称完整来源遗忘，不删除已提交或后来编辑的正式记忆。
 
 回执只带候选与目标引用、观察版本、原决定及本次操作身份，以及 `outcome: closed | needs-reconcile`、`futureCommit: blocked | unknown`、`pastCommit: committed | not-committed | unknown`。closed 必须已证明原决定不能再产生正式写入；它不代表历史从未提交。目标当前版本高于旧条件、最后操作已不可辨时，可以报告未来已封住、历史未知，保留当前正式条目供 App 另行明确决定。存储或取消使证明/候选收尾不完整时返回 needs-reconcile；同操作可跨重启继续。
 
@@ -628,7 +642,7 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 
 **复杂度与主人。** 复用 MemoryAccess 的整批授权、正式与候选唯一写主人、现 guard/beforeCommit、Registry CAS、每个 prepared handle 的实际 Context 投影，以及 Host 已有取消/超时。当前必须补的是这些既有窄口之间的最终同步复核与等待顺序；不新建授权账本、全局 currentCaller、最后请求缓存、存储事务框架、策略槽或持久 shape。分类语义归 App，canonical 目标与提交归 Memory，实际派发归 Host。后续续期、历史、批量及 Coding 形成触发不混入本刀。
 
-**同步当前许可。** `MemoryAuthority.authorize(requests)` 保留原异步 boolean 合同；新增可选 `assertCurrent(requests): void`，仅对同次已获准的精确请求收紧，不能授予被拒权限，必须同步完成。Access 冻结本批请求并返回捕获该批请求的同步复核函数；不得跨并发调用借用身份或目标。缺少此口的旧 authorizer 仍只承诺原授权 decision point，不能声称同时覆盖之后的 App 权限变化。Molis 的动态分类策略必须装配该口，以同次可信 caller/attempt 和当前策略复核全部 target/before。生命周期、当前来源等异步核验仍保留；普通读取在交付前执行复核，写入把最后一次 guard 的复核经现 beforeCommit 交给 Registry，在 await 完成后、取消检查与 Host commit 派发的同一同步段执行。无持久 store 的路径也必须执行；晋升 undo.prepare 之后使用重新检查得到的复核，不复用准备前结果。原已提交事实、App 历史准备与待对账语义保持，不把跨库流程宣称为原子事务。
+**同步当前许可。**（2026-11-29 已被本文顶部「第 113-7 批瘦身更正」取代） `MemoryAuthority.authorize(requests)` 保留原异步 boolean 合同；新增可选 `assertCurrent(requests): void`，仅对同次已获准的精确请求收紧，不能授予被拒权限，必须同步完成。Access 冻结本批请求并返回捕获该批请求的同步复核函数；不得跨并发调用借用身份或目标。缺少此口的旧 authorizer 仍只承诺原授权 decision point，不能声称同时覆盖之后的 App 权限变化。Molis 的动态分类策略必须装配该口，以同次可信 caller/attempt 和当前策略复核全部 target/before。生命周期、当前来源等异步核验仍保留；普通读取在交付前执行复核，写入把最后一次 guard 的复核经现 beforeCommit 交给 Registry，在 await 完成后、取消检查与 Host commit 派发的同一同步段执行。无持久 store 的路径也必须执行；晋升 undo.prepare 之后使用重新检查得到的复核，不复用准备前结果。原已提交事实、App 历史准备与待对账语义保持，不把跨库流程宣称为原子事务。
 
 **逐条答复（2026-11-12）。** `MemoryAuthority` 新增可选 `authorizeEach(requests): Promise<readonly boolean[]>`，只为 read/manage-read 而问：第 i 项为 true 当且仅当对 `authorize([requests[i]])` 会给出许可，一次调用答复一页里的每条请求。召回在扫描页（合格条目多于一条且身份不重复）上、管理列表在逐页读取时先用它。每条照旧先过本地策略，并在第一次等待之前各自捕获 Session 证明（同 checkMany）；再过两次生命周期检查（同一页共用一次时间），证明在交付前再核一次；任一项不过只去掉该条。答复先取一份快照，须恰为每条一个 boolean，否则 `HOST_RESPONSE_INVALID`，整次失败而非跳过；Authority 抛错同样失败，不变成被拒。获准的条目合成一次 `assertCurrent` 同步复核；这次合并复核拒绝时，这一页退回原来的整批与逐条授权。没有这个方法的 Authority 不进入这条路径，Host 调用次序与改前相同。它只减少等待次数，不新增授权，不改变哪条条目可见。
 
@@ -663,7 +677,7 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 
 ## S2 版本化策略晋升与可恢复撤销记录
 
-本刀闭合可信 App 策略决定 → 撤销准备 → 原正式 CAS → App 历史回执 → 候选关联。复用 `createRuntime({memoryPromotion})` 实例，不新增槽、注册表、持久表或存储 shape。完整实例必须提供固定 policy/version、decide 与 undo.prepare/record；装配根据此推导 promotionAvailable/undoAvailable，不接受调用方 capability 布尔值。旧仅有 decide 的自动回复门闩仍拒绝，Agent 最终回复自动管道不恢复。Molis 的来源、assisted 配方和现有 ledger 接线另行验收。
+（2026-11-29 已被本文顶部「第 113-7 批瘦身更正」取代）本刀闭合可信 App 策略决定 → 撤销准备 → 原正式 CAS → App 历史回执 → 候选关联。复用 `createRuntime({memoryPromotion})` 实例，不新增槽、注册表、持久表或存储 shape。完整实例必须提供固定 policy/version、decide 与 undo.prepare/record；装配根据此推导 promotionAvailable/undoAvailable，不接受调用方 capability 布尔值。旧仅有 decide 的自动回复门闩仍拒绝，Agent 最终回复自动管道不恢复。Molis 的来源、assisted 配方和现有 ledger 接线另行验收。
 
 `decide` 只收到当前获准的 canonical 候选、预期创建/替换、原 operation 身份及由 SDK Source Port 解析的完整有界原件；新自动决定必须有可信来源。它返回 promote 或 hold，hold 抛明确拒绝且不占用候选。来源引用相等不证明语义 explicit，独立重复按 eventId 而非重试/版本计数；是否满足产品规则由版本化 App 实现决定，模型无批准入口。调用 by 必须与实际实例一致，新策略不能接管旧未提交决定。
 
@@ -703,7 +717,7 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 
 ## S1 未分类正式记忆的显式只读许可
 
-本片补齐存量采用后保留原合法读取范围的 P0 合同。App 在既有矩阵 recipe.read 显式声明 `unclassifiedModes: ["explicit", "task"]` 的子集，缺省为空；只对 canonical 正式条目的 classification 完全缺失生效，不给 candidate、resident、保存、形成或晋升增加许可。已有存储没有逐条 adopted 标记，本入口不伪称证明采用来源；普通新写继续要求合法分类。scope/owner/namespace/source/kind 与当前消费方许可仍由原 authority 复核，App 只能在已确认的旧合法范围启用。
+（2026-11-29 已被本文顶部「第 113-7 批瘦身更正」取代）本片补齐存量采用后保留原合法读取范围的 P0 合同。App 在既有矩阵 recipe.read 显式声明 `unclassifiedModes: ["explicit", "task"]` 的子集，缺省为空；只对 canonical 正式条目的 classification 完全缺失生效，不给 candidate、resident、保存、形成或晋升增加许可。已有存储没有逐条 adopted 标记，本入口不伪称证明采用来源；普通新写继续要求合法分类。scope/owner/namespace/source/kind 与当前消费方许可仍由原 authority 复核，App 只能在已确认的旧合法范围启用。
 
 未分类只读许可与同一 recipe 的 actions、read.modes、算法、预算求交，按可信 consumer/currentScene 和实际 kind 匹配；off、未知/停用 kind、停用当前 scene 和匹配 deny 仍拒绝。缺分类不能证明 lifecycle/extra/retention 约束：同一已知范围若有依赖这些未知事实的 selector、visible 或 retention 规则，则保守拒绝该未分类读取，不忽略限制而扩大权限。`read.visible.scenes` 仍只约束已分类成员；unclassifiedModes 是独立显式许可，不把未分类条目解释成当前 scene 或 common。已分类 resolve/validateClassification 路径保持原规则，包括同一 scene 下 visible 排除仍拒绝。
 

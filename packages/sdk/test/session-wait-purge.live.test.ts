@@ -23,7 +23,7 @@ function barrier() {
 async function fixture(extra: Partial<Parameters<typeof createRuntime>[0]> = {}) {
   const root = mkdtempSync(join(tmpdir(), "prologue-wait-purge-")); roots.push(root);
   const host = createNodeHost({ storageRoot: root });
-  const memory = memoryFixture(APP.appId, [], ["read", "manage-read", "delete"]);
+  const memory = memoryFixture(APP.appId, [], ["read", "write"]);
   const authority: MemoryAuthority = { ...memory.memoryAuthority, authorizeAdoption: async () => true };
   const runtime = await createRuntime({ app: APP, host, config: memory.config, memoryAuthority: authority, ...extra }); runtimes.add(runtime);
   const options = { storageRoot: root, app: APP, assertCurrent: () => {}, memory: { policy: memory.config.memory, context: memory.binding.context, authority, scopes: [] } };

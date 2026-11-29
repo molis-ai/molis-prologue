@@ -12,12 +12,12 @@ const denied = () => Object.assign(new Error("current deletion denied"), { code:
 
 describe("Memory owners consume the final fence without a persistent store", () => {
   it("preserves a candidate when deletion is revoked while the access Port returns its prepared fence", async () => {
-    const fixture = memoryFixture(APP, [OWNER], ["propose", "delete", "manage-read"]);
+    const fixture = memoryFixture(APP, [OWNER], ["write", "read"]);
     let allowed = true, holdDeletion = false;
     const entered = deferred(), release = deferred();
     const access = createMemoryAccess({ ...fixture.binding, policy: compileMemoryPolicy(fixture.binding.policy, { appId: APP }),
       now: async () => 1000, authority: { ...fixture.memoryAuthority,
-        assertCurrent: requests => { if (!allowed && requests.some(request => request.action === "delete")) throw denied(); },
+        assertCurrent: requests => { if (!allowed && requests.some(request => request.action === "write")) throw denied(); },
       } });
     // Same owner Port and real decision; only its asynchronous delivery is paused.
     const delayed = { ...access, async checkCurrent(...args: Parameters<typeof access.checkCurrent>) {
@@ -37,11 +37,11 @@ describe("Memory owners consume the final fence without a persistent store", () 
   });
 
   it("rechecks a formal tombstone's exact identity before removing its in-memory record", async () => {
-    const fixture = memoryFixture(APP, [OWNER], ["save", "delete", "manage-read"]);
+    const fixture = memoryFixture(APP, [OWNER], ["write", "read"]);
     let physicalDelete = false;
     const access = createMemoryAccess({ ...fixture.binding, policy: compileMemoryPolicy(fixture.binding.policy, { appId: APP }),
       now: async () => 1000, authority: { ...fixture.memoryAuthority, assertCurrent: requests => {
-        if (!physicalDelete && requests.some(request => request.action === "delete" && request.target.tombstoned && !request.before)) throw denied();
+        if (!physicalDelete && requests.some(request => request.action === "write" && request.target.tombstoned && !request.before)) throw denied();
       } } });
     const memory = createMemoryStoreOwner({ newId: () => "formal" }).bind(access);
     const entry = await memory.write({ ...OWNER, text: "forget me", origin: "person" });
@@ -53,12 +53,12 @@ describe("Memory owners consume the final fence without a persistent store", () 
   });
 
   it("retains a formal tombstone when cancellation arrives during final deletion authorization", async () => {
-    const fixture = memoryFixture(APP, [OWNER], ["save", "delete", "manage-read"]);
+    const fixture = memoryFixture(APP, [OWNER], ["write", "read"]);
     const entered = deferred(), release = deferred(), controller = new AbortController();
     const memory = createMemoryStore({ newId: () => "cancel-formal", now: async () => 1000,
       binding: { ...fixture.binding, authority: { ...fixture.memoryAuthority, async authorize(requests) {
         const allowed = await fixture.memoryAuthority.authorize(requests);
-        if (requests.some(request => request.action === "delete" && request.target.tombstoned && !request.before)) {
+        if (requests.some(request => request.action === "write" && request.target.tombstoned && !request.before)) {
           entered.resolve(); await release.promise;
         }
         return allowed;

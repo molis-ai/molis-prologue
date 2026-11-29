@@ -22,8 +22,8 @@ function policy(): MemoryPolicyConfig {
     kinds: { values: [{ id: "convention", label: "Convention" }, { id: "retired", label: "Retired", enabled: false }], default: "convention" },
     lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
     extra: [{ id: "channel", label: "Channel", cardinality: "one", values: [{ id: "work", label: "Work" }] }],
-  }, matrix: { default: { actions: ["save", "read", "manage-read", "delete"], formation: [],
-    read: { modes: ["explicit", "task", "resident"], unclassifiedModes: ["explicit", "task"] } } } };
+  }, matrix: { default: { actions: ["write", "read"], formation: [],
+    read: { modes: ["explicit", "task", "resident"] } } } };
 }
 type Options = { root?: string; config?: MemoryPolicyConfig; network?: boolean };
 async function ready(options: Options = {}) {
@@ -87,11 +87,11 @@ it("reads unclassified formal metadata through bounded recall and Context withou
   expect(value).toEqual(old());
 });
 
-it("is closed by default and never changes classified visible restrictions or permits resident", async () => {
+it("reads under the recipe's explicit/task modes by default and never changes classified visible restrictions or permits resident", async () => {
   const config = policy();
   const first = await adopted([old()], { config: { ...config, matrix: { default: { ...config.matrix.default, read: { modes: ["task", "explicit"] } } } } });
-  await expect(first.reader.get(ref())).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-  expect((await first.reader.recall(query())).hits).toEqual([]);
+  expect(await first.reader.get(ref())).toMatchObject({ text: TEXT });
+  expect((await first.reader.recall(query())).hits).toHaveLength(1);
   const a = await adopted([old(), old("classified", { classification: { scenes: ["coding"], lifecycle: "lasting" } })],
     { config: { ...config, matrix: { default: { ...config.matrix.default, read: { ...config.matrix.default!.read, visible: { scenes: ["other"] } } } } } });
   expect(await a.reader.get(ref())).toMatchObject({ text: TEXT });

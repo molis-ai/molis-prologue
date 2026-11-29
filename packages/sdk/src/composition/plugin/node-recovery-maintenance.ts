@@ -8,7 +8,7 @@ import { createSessionLifecycle, createSessionRecoveryInspection, purgeSession, 
   type PurgePreview, type SessionPurgeReceipt } from "../../session/core/index.js";
 import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAccess, type MemoryAuthority, type MemoryRecoveryInput,
-  type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage, type MemorySessionPurgeSelection } from "../../memory/core/index.js";
+  type MemorySessionPurgeSelection } from "../../memory/core/index.js";
 import { assembleMemoryOwners } from "../../memory/core/index.js";
 import { closeFailedRecoveryInitialization, narrowPurgeInspection, type NodeRecoveryInspectionInput } from "./node-recovery-inspection.js";
 
@@ -26,8 +26,7 @@ export interface NodeRecoveryMaintenanceInput {
 }
 export interface NodeRecoveryMaintenance {
   readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
-  verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
-  /** Idempotent: a target that is already gone answers `already-absent` instead of failing. */
+  /** Idempotent: a deletion that already completed (cleared tombstone kept) answers `already-absent`; nothing at the identity is `STORAGE_NOT_FOUND`. */
   purgeMemory(input: MemoryRecoveryInput & { readonly expectedVersion: number; readonly operationId: string;
     readonly selection?: MemorySessionPurgeSelection }): Promise<{ readonly status: "purged" | "already-absent" }>;
   purgeSession(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<SessionPurgeReceipt>;
@@ -69,16 +68,14 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     ...(supplied.authorizeManagement === undefined ? {} : { authorizeManagement: supplied.authorizeManagement.bind(supplied) }),
     ...(supplied.authorizeAdoption === undefined ? {} : { authorizeAdoption: supplied.authorizeAdoption.bind(supplied) }),
     ...narrowPurgeInspection(supplied, scopes, input.memory.purgeSelections, current) };
-  const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId,
-    extractorAvailable: false, promotionAvailable: false, undoAvailable: false, recallAlgorithms: ["keyword"],
-    enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"] });
+  const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId, recallAlgorithms: ["keyword"] });
   const lifecycle = createSessionLifecycle(), now = async () => readNodeClock().wallTimeMs;
   let store: ScopedStorage;
   /** Memory owners still ask for each delete; the handle only keeps them inside its fixed scopes and actions. */
   const accessFor = (signal?: AbortSignal) => {
     const guard = () => current(signal), session = store === undefined ? undefined : createSessionRecoveryInspection(store);
     const scoped: MemoryAuthority = { ...authority,
-      async authorize(requests) { guard(); for (const request of requests) { own(request.target); if (!["manage-read", "delete"].includes(request.action)) throw denied(); }
+      async authorize(requests) { guard(); for (const request of requests) { own(request.target); if (!["manage-read", "delete"].includes(request.operation)) throw denied(); }
         return authority.authorize(requests); },
       assertCurrent(requests) { guard(); const result: unknown = authority.assertCurrent?.(requests);
         if (result !== undefined) { void Promise.resolve(result).catch(() => undefined); throw denied(); } },
@@ -134,13 +131,17 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
         }); } finally { fixed.secureBody?.fill(0); }
       },
     } satisfies Pick<HostStorage, "get" | "list" | "readSecure" | "commit">),
-    async verifyPurgeCoverage(request) { const fixed = snapshot(request);
-      return perform(fixed.signal, (access, signal) => owners.verifyPurgeCoverage({ ...fixed, signal }, access)); },
     async purgeMemory(request) { const fixed = snapshot(request); own(fixed.identity);
       return perform(fixed.signal, async (access, signal) => {
         const inspector = memoryInspector(access), exact = { ref: fixed.ref, identity: fixed.identity, signal };
         // A selected purge's original owner checks its independent grant before reading any target.
-        if (fixed.selection === undefined && (await inspector.inspect(exact)).state === "absent") return Object.freeze({ status: "already-absent" as const });
+        // Nothing at the named identity is an error (a wrong scope/owner must not pass as done); a retained cleared
+        // tombstone means this deletion already completed.
+        if (fixed.selection === undefined) {
+          const state = (await inspector.inspect(exact)).state;
+          if (state === "absent") throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
+          if (state === "cleared") return Object.freeze({ status: "already-absent" as const });
+        }
         const options = { expectedVersion: fixed.expectedVersion, operationId: fixed.operationId, identity: fixed.identity, signal,
           ...(fixed.selection === undefined ? {} : { selection: fixed.selection }) };
         if (fixed.ref.kind === "memory") await owners.memoryOwner.bind(access).purge(fixed.ref, options);

@@ -17,7 +17,7 @@ function policy(version = 1): MemoryPolicyConfig {
     scenes: { values: [{ id: "coding", label: "Coding" }, { id: "assistant", label: "Assistant" }], default: ["coding"] },
     kinds: { values: [{ id: "habit", label: "Habit" }, { id: "fact", label: "Fact" }], default: "habit" },
     lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
-  }, matrix: { default: { actions: ["save", "manage-read", "read", "delete"], formation: [], read: { modes: ["explicit", "task"] },
+  }, matrix: { default: { actions: ["write", "read"], formation: [], read: { modes: ["explicit", "task"] },
     write: { classes: { scenes: ["coding", "assistant"] } } } } };
 }
 async function ready(options: { root?: string; version?: number; limits?: MemoryPolicyConfig["limits"]; authorize?: (requests: readonly MemoryAuthorizationRequest[]) => boolean | Promise<boolean> } = {}) {
@@ -136,7 +136,7 @@ describe("bounded memory management", () => {
   it("uses one query-start Host clock for expiry filtering across internal pages", async () => {
     let armed = false, at = 0;
     const { runtime, host } = await ready({ authorize: (requests) => {
-      if (armed && requests.some((request) => request.action === "manage-read")) { armed = false; at += 2_000; }
+      if (armed && requests.some((request) => request.action === "read")) { armed = false; at += 2_000; }
       return true;
     } });
     const clock = host.readClock.bind(host); at = (await clock()).wallTimeMs;
@@ -322,7 +322,7 @@ describe("bounded memory management", () => {
   it.each(["purge", "update"] as const)("rechecks a selected row after an initial grant waits for another Runtime to %s", async (change) => {
     let effect: (() => Promise<void>) | undefined;
     const first = await ready({ authorize: async (requests) => {
-      if (effect !== undefined && requests.some((request) => request.action === "manage-read")) {
+      if (effect !== undefined && requests.some((request) => request.action === "read")) {
         const run = effect; effect = undefined; await run();
       }
       return true;

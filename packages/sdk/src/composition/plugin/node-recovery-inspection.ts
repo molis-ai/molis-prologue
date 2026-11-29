@@ -5,11 +5,10 @@ import { NodeStorage } from "../../host/plugin/node-storage.js";
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
 import { createScopedStorageReader, createRegistryReader } from "../../runtime/core/index.js";
 import { createSessionRecoveryInspection, snapshotPurgePreview, type PurgePreview, type SessionInspection, type SessionTerminationPage } from "../../session/core/index.js";
-import { assertSessionPurgeSelection, compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection, createMemoryPurgeCoverage,
+import { assertSessionPurgeSelection, compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAuthority, type MemoryCallerContext, type MemoryPolicyConfig, type MemoryScope,
   type MemoryRecoveryInput, type MemoryInspection, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage,
-  type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage, type MemorySessionPurgeSelection,
-  type MemoryPurgeInspectionAuthorizationRequest } from "../../memory/core/index.js";
+  type MemorySessionPurgeSelection, type MemoryPurgeInspectionAuthorizationRequest } from "../../memory/core/index.js";
 
 export interface NodeRecoveryInspectionInput {
   readonly storageRoot: string;
@@ -43,7 +42,6 @@ export interface NodeRecoveryInspection {
   inspectSessionWaits(input: SessionWaitInspectionInput): Promise<SessionWaitPage>;
   inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
   previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
-  verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
   close(): Promise<void>;
 }
 export async function closeFailedRecoveryInitialization(reason: unknown, close: () => Promise<void>): Promise<never> {
@@ -69,11 +67,8 @@ export function narrowPurgeInspection(supplied: MemoryAuthority,
   };
   const narrow = (request: MemoryPurgeInspectionAuthorizationRequest) => {
     current();
-    if (request.purpose === "owner-coverage") for (const scope of request.knownScopes) own(scope);
-    else {
-      if (!fixed.has(stableStringify(request.selection))) throw refused();
-      if (request.purpose === "session-purge") own(request.identity);
-    }
+    if (!fixed.has(stableStringify(request.selection))) throw refused();
+    if (request.purpose === "session-purge") own(request.identity);
   };
   const authorize = supplied.authorizePurgeInspection?.bind(supplied);
   const check = supplied.assertPurgeInspectionCurrent?.bind(supplied);
@@ -124,9 +119,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     ...(supplied.authorizeAdoption === undefined ? {} : { authorizeAdoption: supplied.authorizeAdoption.bind(supplied) }),
     ...narrowPurgeInspection(supplied, scopes, input.memory.purgeSelections, current),
   };
-  const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId,
-    extractorAvailable: false, promotionAvailable: false, undoAvailable: false,
-    recallAlgorithms: ["keyword"], enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"] });
+  const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId, recallAlgorithms: ["keyword"] });
   let sessions: ReturnType<typeof createSessionRecoveryInspection>;
   const baseAccess = createMemoryAccess({ appId: app.appId, context, authority, policy, now: async () => readNodeClock().wallTimeMs,
     sessionState: ref => sessions.state(ref) });
@@ -157,7 +150,6 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
   const sessionWaits = createWaitInspection(sessions, createRegistryReader({ store, kind: "waits" }), current);
   const registries = { memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) };
   const memory = createMemoryRecoveryInspection({ appId: app.appId, access, ...registries });
-  const coverage = createMemoryPurgeCoverage(registries);
   const perform = <T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, verify?: (value: T) => Promise<void>): Promise<T> => {
     const combined = AbortSignal.any([stop.signal, ...(signal === undefined ? [] : [signal])]);
     const promise = (async () => {
@@ -185,8 +177,6 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     async inspectMemory(request) { const fixed = snapshot(request); own(fixed.identity); return perform(fixed.signal, signal => memory.inspect({ ...fixed, signal })); },
     async previewMemoryPurge(request) { const fixed = snapshot(request); if (!("selection" in fixed)) own(fixed);
       return perform(fixed.signal, signal => memory.preview({ ...fixed, signal })); },
-    async verifyPurgeCoverage(request) { const fixed = snapshot(request);
-      return perform(fixed.signal, signal => coverage({ ...fixed, signal }, access)); },
     close,
   } satisfies NodeRecoveryInspection);
   } catch (error) { return closeFailedRecoveryInitialization(error, close); }

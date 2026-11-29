@@ -21,7 +21,7 @@ afterEach(async () => {
 async function ready(root = mkdtempSync(join(tmpdir(), "prologue-memory-mutation-"))) {
   if (!roots.includes(root)) roots.push(root);
   const host = withoutObservations(createNodeHost({ storageRoot: root }));
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: fixture.memoryAuthority });
   runtimes.push(runtime);
   return { root, host, runtime };
@@ -225,8 +225,8 @@ describe("记忆条件修改与最后操作恢复", () => {
       import {createRuntime} from ${JSON.stringify(sdk)};
       import {createNodeHost} from ${JSON.stringify(nodeSdk)};
       const runtime=await createRuntime({app:${JSON.stringify(APP)},host:createNodeHost({storageRoot:process.argv[1]}),
-        config:${JSON.stringify(memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]).config)},
-        memoryAuthority:{defaultContext:{consumer:'test-person',currentScene:'coding',purpose:'management'},authorize:async rows=>rows.every(r=>r.appId===${JSON.stringify(APP.appId)}&&r.target.scope==='user'&&r.target.owner==='alice'&&r.target.namespace===undefined&&['save','read','manage-read','delete'].includes(r.action))}});
+        config:${JSON.stringify(memoryFixture(APP.appId, [OWNER], ["write", "read"]).config)},
+        memoryAuthority:{defaultContext:{consumer:'test-person',currentScene:'coding',purpose:'management'},authorize:async rows=>rows.every(r=>r.appId===${JSON.stringify(APP.appId)}&&r.target.scope==='user'&&r.target.owner==='alice'&&r.target.namespace===undefined&&['write','read'].includes(r.action))}});
       await runtime.memory.hydrate([${JSON.stringify(OWNER)}]);
       const entry=(await runtime.memory.list(${JSON.stringify(OWNER)}))[0];
       process.send({kind:'ready',version:entry.version});
